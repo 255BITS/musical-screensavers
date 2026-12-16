@@ -2,13 +2,22 @@
 
 **Midwinter Express** brings four Christmas scenes to Steam Game Mode on Bazzite. A flock of lights forms a reindeer above a frozen lake. A toy train passes a village clock. A cat curls up by the fire. Then 65,536 moving lights build a tree over the water.
 
-![The four scenes captured from Bazzite in Steam Game Mode](previews/four-scenes.jpg)
+<a href="https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-express-trailer.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="previews/trailer.webp">
+    <img src="previews/trailer.jpg" alt="Watch the Midwinter Express trailer. A tree of light above the lake." width="100%">
+  </picture>
+</a>
+
+**[Watch the 53-second trailer](https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-express-trailer.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-express-1.0.0.zip)** · [Full release and soundtrack](https://github.com/255BITS/musical-screensavers/releases/tag/v1.0.0)
 
 [Prebuilt screensaver](dist/midwinter-express/index.html) · [Installation](#install-or-restore) · [Framework Home](integrations/framework-home) · [How ParticleGAN animates the scenes](#particlegan)
 
 Steam opens one offline HTML file. The saver draws every frame locally. Play your own music through Bazzite and the lights pick up the beat. In silence the snow, train, fire and lights keep moving. The screensaver never plays a track itself.
 
 ## On the TV
+
+![All four scenes captured on Bazzite in Steam Game Mode](previews/four-scenes.jpg)
 
 Open **Steam → Settings → Customization → Screensaver** and choose **midwinter-express** under **User Created**. Preview starts it immediately. Use a controller button or Escape to dismiss it. The existing idle, game, sleep and display settings control when Steam shows it.
 
@@ -40,6 +49,8 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 ## Install or restore
 
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-express-1.0.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
 ```sh
@@ -66,6 +77,7 @@ npm ci
 npm run build
 npm test
 npm run check:graphics
+npm run package
 ```
 
 Set `CHROME_BIN` to a Chromium binary if there is no cached Playwright headless shell. Set `ANGLE_BACKEND=gl` to use OpenGL instead of Vulkan for offline rendering. The graphics checks open the actual offline release, check motion and resizing with and without WebGL, and compare GPU generator outputs to the CPU using a separate QA build. The final HTML has no QA controls or performance logging.
@@ -76,6 +88,8 @@ SCENE=illumination MUSIC=1 npm run preview -- 1280 720 0 2 5
 ```
 
 Use monotonically increasing times in seconds. Other values of `SCENE` are `railway` and `hearth`. The screenshots go to `build/frames`. `npm run movie` synthesizes the original demo waltz, analyzes it through the same playback meter and renders 1,584 frames using the four-scene excerpt edit. It also requires NumPy, an H.264-capable Chromium WebCodecs encoder and FFmpeg. The movie illustrates one run with shorter visits and chosen cuts. It is never installed into Steam.
+
+`npm run trailer` makes the separate 1080p60 trailer with close-up camera moves, animated titles and a stereo mix of the original *Midwinter Waltz* and sound effects. See the [trailer production notes](tools/trailer) for prerequisites, shot timings and how to change the edit.
 
 For a hardware integration test with the saver dismissed and no active playback, `python3 -B tests/route.py --detailed` checks three isolated tones on a temporary silent sink. It checks route preservation and monitor shutdown. The Python unit tests work without a running audio server.
 

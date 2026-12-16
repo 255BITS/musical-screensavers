@@ -1,5 +1,6 @@
 *.pgn binary
 *.jpg binary
+*.webp binary
 *.mp4 binary
 *.patch -whitespace
 dist/** linguist-generated=true -whitespace -diff

@@ -1,4 +1,5 @@
 import { excerpt, playScore } from './cut.mjs';
+import { trailerCut } from './trailer/cut.mjs';
 import { readFileSync } from 'node:fs';
 import { beat } from './music.mjs';
 import { chromium } from 'playwright-core';
@@ -40,8 +41,9 @@ export async function launch({ disable = false } = {}) {
 }
 export async function open(browser, width, height, file = 'build/qa/index.html') {
   const page = await browser.newPage({ viewport: { width, height } });
-  if (process.env.FILM === '1') {
-    await page.addInitScript({ content: 'window.testCut=' + excerpt.toString() });
+  if (['1', 'trailer'].includes(process.env.FILM)) {
+    const director = process.env.FILM === 'trailer' ? trailerCut : excerpt;
+    await page.addInitScript({ content: 'window.testCut=' + director.toString() });
     const levels = JSON.parse(readFileSync('build/waltz.json', 'utf8'));
     await page.addInitScript(playScore, { levels });
   }

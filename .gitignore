@@ -6,3 +6,4 @@ __pycache__/
 previews/*.mp4
 dist/*.zip
 dist/*SHA256SUMS*
+previews/*.flac

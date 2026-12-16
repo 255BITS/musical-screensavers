@@ -9,12 +9,17 @@
     "test": "node --test tests/*.test.mjs && python3 -B -m unittest discover -s tests",
     "check:graphics": "node tools/build.mjs && node tools/smoke.mjs && node tools/build.mjs --qa && node tools/compare.mjs",
     "preview": "node tools/build.mjs --qa && node tools/render.mjs",
-    "movie": "node tools/build.mjs --qa && python3 -B -m tools.score && node tools/movie.mjs"
+    "movie": "node tools/build.mjs --qa && python3 -B -m tools.score && node tools/movie.mjs",
+    "package": "npm run build && python3 -B tools/package.py",
+    "trailer": "node tools/build.mjs --qa && python3 -B -m tools.score && python3 -B -m tools.trailer.foley && node tools/movie.mjs --trailer && node tools/trailer/finish.mjs",
+    "trailer:finish": "python3 -B -m tools.trailer.foley && node tools/trailer/finish.mjs",
+    "check:trailer": "node tools/trailer/check.mjs"
   },
   "dependencies": {
     "three": "0.180.0"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
     "esbuild": "0.28.2",
     "playwright-core": "1.61.1"
   }

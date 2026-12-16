@@ -1,0 +1,39 @@
+# Midwinter Express
+
+To see the animation, open `dist/midwinter-express/index.html` in a WebGL2 browser. The browser preview runs in quiet mode. The Steam version can also follow Bazzite's sound output.
+
+## Install in Steam Game Mode
+
+Sign in as the user who runs Steam. Unzip the package and open a terminal in the folder with this file. The prebuilt animation needs no npm installation or internet access.
+
+```sh
+python3 tools/install.py
+```
+
+Open **Steam → Settings → Customization → Screensaver**. Choose **midwinter-express** under **User Created** and select **Preview**. Use your normal idle timeout. Press a controller button or Escape to leave.
+
+## Let the lights follow the music
+
+This optional helper requires Python 3.10 or newer, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
+
+```sh
+python3 tools/audio-install.py
+systemctl --user is-active midwinter-audio.service
+```
+
+Start music before or during the saver. The helper checks the active playback output while the saver is open. It never requests a microphone. The latest levels stay in one local file. The helper never saves audio samples or changes the output or volume. Any audio routed through Bazzite can animate the lights.
+
+If the scene stays quiet, run `pactl list short sink-inputs` in a terminal while a song plays. Music played on another device needs to reach Bazzite. For Framework Home, choose **Play on → Soundbar** from the TV or laptop. **This browser** on a laptop plays only there. Direct hardware output can bypass the system mixer.
+
+## Update or remove
+
+The installer leaves a different existing HTML file untouched. To update a known previous version, use `python3 tools/install.py --previous OLD_SHA256` with the digest of the previous installation. Use the matching older package to remove a changed meter before installing a new one.
+
+Keep the animation and stop audio response by running the first command below. To remove everything, first select a different screensaver in Steam, then run both commands from the matching release.
+
+```sh
+python3 tools/audio-install.py --remove
+python3 tools/install.py --remove
+```
+
+The standalone HTML includes Three.js and ParticleGAN license notices. The source, optional Framework Home patch, trailer and original score are in [Musical Screensavers](https://github.com/255BITS/musical-screensavers).

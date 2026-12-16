@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { trailerCut } from '../tools/trailer/cut.mjs';
+
+test('the trailer cuts exactly on the score and preserves every rail frame', () => {
+  // The test renderer injects this function into the page without module scope.
+  const cut = trailerCut();
+  const frames = [];
+  const starts = [];
+  for (let i = 0; i < 3168; ) {
+    const changed = cut.advance(i / 60);
+    const s = cut.current;
+    if (changed || !i) {
+      starts.push([s.name, i]);
+      assert.equal(s.elapsed, 0);
+    }
+    assert.ok(s.elapsed >= 0 && s.elapsed < s.length);
+    if (s.name === 'railway') {
+      frames.push(i);
+      i++;
+    } else {
+      i += 2;
+    }
+  }
+  assert.deepEqual(starts, [
+    ['illumination', 0],
+    ['wishes', 192],
+    ['railway', 768],
+    ['hearth', 1536],
+    ['illumination', 2304],
+  ]);
+  assert.deepEqual(
+    frames,
+    Array.from({ length: 768 }, (_, i) => 768 + i)
+  );
+  assert.equal(cut.visits, starts.length);
+});
+
+test('all camera moves have finite coordinates and follow the locomotive both ways', () => {
+  for (const direction of [0, Math.PI]) {
+    const cut = trailerCut();
+    let looks = 0;
+    const offsets = [];
+    const engine = { rotation: { y: direction }, position: { x: 0 } };
+    for (const shot of cut.entries) {
+      shot.world = {
+        scene: {
+          getObjectByName(name) {
+            assert.equal(name, 'Midwinter Express');
+            return engine;
+          },
+        },
+        camera: {
+          position: { x: -0.28, z: 7.3 },
+          setViewOffset(...args) {
+            offsets.push(args[2]);
+          },
+        },
+        updates: [],
+        look(eye, target, fov) {
+          assert.ok([...eye, ...target, fov].every(Number.isFinite));
+          assert.ok(fov > 0 && fov < 90);
+          looks++;
+        },
+      };
+      assert.equal(shot.world.updates.length, 1);
+    }
+    for (let i = 0; i < 3168; i++) {
+      cut.advance(i / 60);
+      const s = cut.current;
+      engine.position.x = Math.cos(direction) * (s.elapsed - 6.4);
+      s.world.updates[0](s.elapsed);
+    }
+    assert.equal(looks, 3168);
+    assert.equal(offsets.length, 864);
+    assert.equal(offsets[0], 0);
+    assert.equal(offsets.at(-1), 451);
+    assert.ok(offsets.every((x, i) => !i || x >= offsets[i - 1]));
+  }
+});
