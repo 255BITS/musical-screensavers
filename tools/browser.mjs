@@ -1,0 +1,72 @@
+import { excerpt, playScore } from './cut.mjs';
+import { readFileSync } from 'node:fs';
+import { beat } from './music.mjs';
+import { chromium } from 'playwright-core';
+import { readdirSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export async function launch({ disable = false } = {}) {
+  const root = process.env.HOME + '/.cache/ms-playwright';
+  const cache =
+    existsSync(root) &&
+    readdirSync(root)
+      .filter((x) => x.startsWith('chromium_headless_shell-'))
+      .sort()
+      .at(-1);
+  const executablePath =
+    process.env.CHROME_BIN ||
+    (cache ? join(root, cache, 'chrome-headless-shell-linux64/chrome-headless-shell') : undefined);
+  const args = disable
+    ? ['--disable-webgl']
+    : process.env.ANGLE_BACKEND === 'gl'
+      ? [
+          '--enable-gpu',
+          '--ignore-gpu-blocklist',
+          '--use-angle=gl',
+          '--use-gl=angle',
+          '--ozone-platform=headless',
+        ]
+      : [
+          '--enable-gpu',
+          '--ignore-gpu-blocklist',
+          '--use-angle=vulkan',
+          '--enable-features=Vulkan',
+          '--disable-vulkan-surface',
+          '--use-gl=angle',
+          '--ozone-platform=headless',
+        ];
+  return chromium.launch({ executablePath, headless: true, args });
+}
+export async function open(browser, width, height, file = 'build/qa/index.html') {
+  const page = await browser.newPage({ viewport: { width, height } });
+  if (process.env.FILM === '1') {
+    await page.addInitScript({ content: 'window.testCut=' + excerpt.toString() });
+    const levels = JSON.parse(readFileSync('build/waltz.json', 'utf8'));
+    await page.addInitScript(playScore, { levels });
+  }
+  if (process.env.SEED)
+    await page.addInitScript((seed) => {
+      window.testSeed = seed;
+    }, Number(process.env.SEED));
+  if (process.env.MUSIC === '1') await page.addInitScript({ content: 'window.testMusic=' + beat.toString() });
+  if (process.env.SCENE)
+    await page.addInitScript((name) => {
+      window.testScene = name;
+    }, process.env.SCENE);
+  const errors = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+    console.log(msg.type(), msg.text().slice(0, 2000));
+  });
+  page.on('pageerror', (e) => {
+    errors.push(e.message);
+    console.error(e);
+  });
+  page.on('request', (req) => {
+    if (!req.url().startsWith('file:')) errors.push('Network request ' + req.url());
+  });
+  await page.goto(pathToFileURL(file).href);
+  if (errors.length) throw new Error(errors.join('\n'));
+  return { page, errors };
+}

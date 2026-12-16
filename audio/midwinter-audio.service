@@ -1,0 +1,19 @@
+[Unit]
+Description=Midwinter Express playback levels for the Christmas screensaver
+PartOf=gamescope-session-plus@ogui-steam.service
+After=pipewire-pulse.service
+ConditionPathExists=%h/.steam/root/config/uioverrides/screensavers/midwinter-express/index.html
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -IB %h/.local/share/midwinter-express/meter.py
+UMask=0077
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+LimitCORE=0
+Nice=5
+
+[Install]
+WantedBy=gamescope-session-plus@ogui-steam.service

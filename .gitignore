@@ -1,0 +1,8 @@
+build/
+node_modules/
+__pycache__/
+*.pyc
+.ruff_cache/
+previews/*.mp4
+dist/*.zip
+dist/*SHA256SUMS*

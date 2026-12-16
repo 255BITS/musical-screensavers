@@ -1,0 +1,132 @@
+import * as T from 'three';
+import { uniform, shader, billboards, additive, noCull } from './world.js';
+import { noiseGLSL } from './shaders.js';
+import { random, clamp } from './random.js';
+
+// Many tongues of flame, with hot cores, drifting pockets and a luminous
+// lower bank. The rear flame can be seen between the split logs and the
+// shallower front flame. Independent embers rise out of the gaps.
+const fireVertex = /* glsl */ `
+varying vec2 v;
+void main(){
+  v=uv;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+}
+`;
+const fireFragment = /* glsl */ `
+${noiseGLSL}
+varying vec2 v;
+uniform float clock,layer,heat;
+uniform vec4 sound;
+uniform float windShift;
+void main(){
+  float t=clock*.91+layer*31.;
+  vec2 p=vec2(v.x*2.-1.,v.y);
+  float base=1.-smoothstep(.66,1.,abs(p.x));
+  float drift=(.174*sin(t*1.823)+.11*sin(4.484*t)+.13*windShift);
+  float height=(.69+.33*heat+.051*sound.x+.092*sound.w)*(1.-.33*abs(p.x));
+  float y=p.y/height;
+  float x=p.x+drift*y*y;
+  vec2 feed=vec2(x*3.16,y*1.46-t*1.178);
+  float perturb=fbm(feed*vec2(1.,1.72)+t*.21);
+  float distort=(perturb-.5)*(.63*y+.044);
+  x+=distort+.053*sin(13.*y-4.77*t+6.*p.x)*y;
+  vec2 flow=vec2(x*6.,y*2.68-t*2.89);
+  float flame=noise(flow)*.59+.255*noise(flow*2.17+21.)+.155*noise(flow*5.-t*.687);
+  float low=noise(vec2(x*2.99+sin(t*.83),t*1.84));
+  float fuel=.48+.29*low+.16*base-.16*cos(x*12.+.27*sin(t*7.))
+    -.15*cos(x*23.-.46*sin(t*3.71))-.091*layer;
+  float field=fuel+flame*1.141+perturb*.57-y*1.431-.807;
+  float fade=smoothstep(0.,.052,p.y)*(1.-smoothstep(.78,.99,p.y))*base;
+  float wisps=smoothstep(-.19,.013,field);
+  float red=smoothstep(-.018,.036,field);
+  float yellow=smoothstep(.127,.252,field);
+  float white=smoothstep(.364,.497,field);
+  vec3 fire=vec3(.69,.059,.004)*wisps+vec3(1.396,.311,.004)*red+
+    vec3(1.11,.663,.031)*yellow+vec3(1.48,1.17,.501)*white;
+  fire+=vec3(.46,.115,.011)*exp(-y*2.88)*smoothstep(-.66,.21,field);
+  gl_FragColor=vec4(fire*fade*(1.-.27*layer),1.);
+}
+`;
+
+const emberVertex = /* glsl */ `
+attribute vec4 motion,temper;
+uniform float clock,windShift,heat;
+uniform vec4 sound;
+varying vec2 p;
+varying vec3 light;
+void main(){
+  float age=fract(clock*temper.y+temper.x);
+  float release=floor(clock*temper.y+temper.x);
+  float seed=motion.x*23.+release*7.72;
+  float phase=motion.w*7.65;
+  float q=age*(1.91-.91*age);
+  vec3 pt=vec3(motion.x*(.944-.42*q),q*motion.y, motion.z);
+  pt.x+=q*(.158*sin(4.48*age+seed)+.18*windShift+.075*sin(15.*age+phase));
+  pt.z+=.135*sin(1.47*phase+age*5.14);
+  float strength=smoothstep(0.,.076,age)*(1.-smoothstep(.449,.999,age));
+  float swarm=.5+.5*sin(seed+phase+clock*.76);
+  float v=smoothstep(.616-.27*heat-.17*sound.z,.96,swarm);
+  light=mix(vec3(4.1,.45,.016),vec3(6.,2.49,.381),temper.w)*v*strength*(.72+sound.z*.6);
+  vec4 eye=modelViewMatrix*vec4(pt,1.);
+  p=position.xy;
+  eye.xy+=p*temper.z*vec2(1.,1.72)*(1.-age*.49);
+  gl_Position=projectionMatrix*eye;
+}
+`;
+const emberFragment = /* glsl */ `
+varying vec2 p;
+varying vec3 light;
+void main(){
+  float d=dot(p,p);
+  float v=.95*exp(-d*25.)+.19*exp(-d*4.);
+  gl_FragColor=vec4(light*v,1.);
+}
+`;
+export function fire(w, x, y, z) {
+  const heat = uniform(0.41);
+  for (const [i, dx, dy, dz, width, h] of [
+    [0, 0, 0, -0.521, 2.291, 1.939],
+    [0.678, -0.048, 0.09, -0.169, 2.08, 1.58],
+    [1, 0.023, -0.024, 0.127, 1.92, 0.975],
+  ]) {
+    const mat = shader({ ...w.uniforms, layer: uniform(i), heat }, fireVertex, fireFragment, additive);
+    const mesh = new T.Mesh(new T.PlaneGeometry(width, h), mat);
+    mesh.position.set(x + dx, y + dy + h * 0.5, z + dz);
+    mesh.renderOrder = 2;
+    w.scene.add(mesh);
+  }
+  const rng = random(w.seed ^ 113),
+    n = 331;
+  const v = new Float32Array(8),
+    q = new Float32Array(2),
+    motion = [],
+    temper = [];
+  for (let k = 0; k < n; k++) {
+    w.models.nets.kindle.sample(rng, 0.36, v);
+    w.models.nets.plume.sample(rng, 0.31, q);
+    motion.push(v[0] * 0.93 + q[0] * 0.21, 1.378 + 0.516 * v[4] + q[1] * 0.232, v[2] * 0.531, v[1]);
+    temper.push(rng(), 0.692 - 0.198 * v[5], 0.019 + 0.022 * rng(), rng());
+  }
+  const g = billboards(n, { motion: [motion, 4], temper: [temper, 4] });
+  const m = shader({ ...w.uniforms, heat }, emberVertex, emberFragment, additive);
+  const ash = noCull(g, m, 6);
+  ash.position.set(x, y + 0.131, z + 0.035);
+  w.scene.add(ash);
+  let intensity = 0.48,
+    goal = 0.48,
+    wait = 0;
+  const tint = w.uniforms.localTint.value[0];
+  w.simulations.push((dt, air, t) => {
+    wait -= dt;
+    if (wait <= 0) {
+      w.models.nets.draft.sample(rng, 0.27, v);
+      goal = clamp(0.444 + 0.402 * v[1], 0.098, 0.851);
+      wait = 0.25 + 0.781 * rng();
+    }
+    intensity += (goal - intensity) * (1 - Math.exp(-dt * 4.41));
+    heat.value = intensity + 0.18 * air.spectrum.bass + 0.136 * air.pulse;
+    const l = 2.817 + heat.value * 2.225 + 0.301 * Math.sin(t * 7.73);
+    tint.set(l, l * 0.227, l * 0.041, 1.47);
+  });
+}

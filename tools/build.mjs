@@ -1,0 +1,83 @@
+import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+
+const models = {};
+for (const name of [
+  'crystal',
+  'star',
+  'fir',
+  'bauble',
+  'stag',
+  'cane',
+  'bell',
+  'gift',
+  'snowman',
+  'gingerbread',
+  'ribbon',
+  'plume',
+  'sparks',
+  'draft',
+  'lace',
+  'flight',
+  'kindle',
+  'cadence',
+  'bough',
+  'filament',
+]) {
+  const path = 'models/' + name;
+  const bytes = await readFile(path + '.pgn').catch((e) => {
+    if (process.argv.includes('--working') && e.code === 'ENOENT') return null;
+    throw e;
+  });
+  if (!bytes) continue;
+  if (
+    createHash('sha256').update(bytes).digest('hex') !==
+    JSON.parse(await readFile(path + '.json', 'utf8')).sha256
+  ) {
+    throw new Error('Invalid digest for ' + name);
+  }
+  models[name] = bytes.toString('base64');
+}
+const qa = process.argv.includes('--qa');
+const result = await build({
+  entryPoints: ['src/main.js'],
+  write: false,
+  bundle: true,
+  format: 'iife',
+  target: 'chrome115',
+  minify: true,
+  legalComments: 'none',
+  charset: 'utf8',
+  define: {
+    MIDWINTER_METER: String(process.argv.includes('--meter')),
+    MIDWINTER_WEIGHTS: JSON.stringify(models),
+    MIDWINTER_QA: String(qa),
+  },
+});
+const script = result.outputFiles[0].text.replaceAll(/<\/script/gi, '<\\/script');
+const hash = createHash('sha256').update(script).digest('base64');
+const licenses = (
+  await Promise.all(['three-MIT', 'ParticleGAN-MIT'].map((f) => readFile('notices/' + f + '.txt', 'utf8')))
+).join('\n');
+const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; connect-src 'self'; img-src data: blob:; media-src 'self'">
+<title>Midwinter Express</title>
+<style>
+html,body,canvas{display:block;width:100%;height:100%;margin:0;overflow:hidden;cursor:none}
+body{background:#030918}
+</style>
+</head>
+<body><canvas aria-label="Animated Christmas scenes"></canvas>
+<script>${script}</script>
+<!--
+${licenses}
+-->
+</body></html>\n`;
+const out = qa ? 'build/qa' : 'dist/midwinter-express';
+await mkdir(out, { recursive: true });
+await writeFile(out + '/index.tmp', html);
+await rename(out + '/index.tmp', out + '/index.html');
+console.log(out, Buffer.byteLength(html), 'bytes', Object.keys(models));

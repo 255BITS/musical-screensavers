@@ -1,0 +1,259 @@
+import { world } from './world.js';
+import { Parts, stone, wood, snow, iron, CANDLE, ICE, PI, RIGHT, bow } from './craft.js';
+import { random, mix, clamp, smooth } from './random.js';
+import { sky, lake, peaks, snowfall } from './weather.js';
+import { fir, forest, garland, lantern } from './greens.js';
+import { train } from './engine.js';
+import { trainMotion } from './track.js';
+import { chalet, clockTower, hamlet } from './village.js';
+import { sparks } from './lights.js';
+const { cos, sin } = Math;
+const track = 3.3,
+  span = 5.01;
+const blocks = [0x946457, 0xa66e4d, 0x875452, 0x875849, 0xb27657, 0x8f584d].map(stone);
+
+function viaduct(b) {
+  // A continuous deck with true arched openings, individual wedge stones,
+  // ice on the coping and a lit evergreen swag hung between each pair.
+  const r = 1.943,
+    h = 0.485,
+    half = span / 2;
+  const cut = [
+    [-half, -0.361],
+    [-half, 2.881],
+    [half, 2.881],
+    [half, -0.361],
+    [r, -0.361],
+  ];
+  for (let j = 0; j <= 28; j++) cut.push([cos((j * PI) / 28) * r, h + sin((j * PI) / 28) * r]);
+  cut.push([-r, -0.361]);
+  for (let arch = -6; arch <= 6; arch++)
+    b.at(arch * span, 0, 0, null, () => {
+      b.polygon(stone(0x664542), cut, 0, 1.687);
+      for (let j = 0; j < 17; j++) {
+        const a = ((j + 0.5) * PI) / 17,
+          p = blocks[(arch * 13 + j + 170) % 6];
+        b.at(0, h, 0, [0, 0, a - RIGHT], () => {
+          const k = j === 8;
+          b.polygon(
+            k ? stone(0xc99365) : p,
+            [
+              [-0.173, r - 0.027],
+              [0.173, r - 0.027],
+              [0.204, r + 0.31],
+              [-0.204, r + 0.31],
+            ],
+            0,
+            k ? 1.931 : 1.807,
+            0.008
+          );
+        });
+      }
+      b.box(stone(0x735657), -half, 0.223, 0, 1.321, 0.894, 1.836);
+      b.box(stone(0x8b6b68), -half, 0.689, 0, 1.411, 0.183, 1.974);
+      b.box(snow, -half, 0.811, 0.963, 1.328, 0.094, 0.192);
+      b.box(stone(0x9a6a58), -half, 1.688, 0.956, 0.449, 2.117, 0.408);
+      b.box(stone(0x936755), -half, 2.724, 1.014, 0.648, 0.278, 0.477);
+      b.box(snow, -half, 2.884, 1.014, 0.69, 0.111, 0.462);
+      for (let j = 0; j < 9; j++)
+        b.box(blocks[j % 6], ((j - 4) * span) / 9, 2.78, 0.91, span / 9 - 0.021, 0.315, 0.218);
+      b.box(0x463641, 0, 2.918, 0, span, 0.185, 2.064);
+      b.box(snow, 0, 3.041, 0, span, 0.156, 2.027);
+      for (let j = 0; j < 14; j++) {
+        const x = ((j - 6.5) * span) / 14;
+        b.box(wood(0x62362c), x, 3.151, 0, 0.169, 0.113, 1.476);
+        if (b.random() < 0.78) {
+          const drop = 0.11 + b.random() ** 2 * 0.38;
+          b.cyl(snow, x, 2.993 - 0.47 * drop, 1.031, 0.012, drop, null, 5, 3.5);
+        }
+      }
+      for (const s of [-1, 1]) b.box(iron, 0, 3.249, 0.455 * s, span, 0.102, 0.1);
+      garland(b, (u) => [(u - 0.5) * span, 2.964 - 0.509 * sin(u * PI), 1.113], 39, 0.101);
+      bow(b, -half, 2.843, 1.243, 0.325);
+      if (Math.abs(arch) < 5) {
+        for (let j = 0; j < 21; j++) {
+          const u = (j + 0.5) / 21,
+            a = u * PI;
+          b.lamp(
+            (u - 0.5) * span,
+            2.96 - 0.509 * sin(a),
+            1.26,
+            0.027,
+            j % 3 ? CANDLE : 0xffe593,
+            3.42,
+            9,
+            18 + arch * 1.36 + u * 1.36
+          );
+        }
+        lantern(b, -half, 3.091, -0.887, 0.575);
+      }
+    });
+}
+function hills(w, b) {
+  forest(b, -49, 49, -23, 3.5, 122, 2.69, 8.55, 5);
+  b.ball(snow, 0, 0.31, -20, 61, 4.63, 8.44, null, 48);
+  hamlet(b, { z: -17.3, y: 4.34, n: 15, step: 3.9, scale: 0.9, seed: w.seed + 319 });
+  forest(b, -30, 30, -13.36, 3.46, 29, 2.62, 5.232, 1.8);
+  b.ball(snow, 0, -0.52, -9.701, 52, 4.081, 6.713, null, 48);
+  for (let j = -6; j <= 6; j++) {
+    if (j === -2 || j === 1) continue;
+    const x = j * 4.25 + 0.66;
+    const s = 0.85 + b.random() * 0.31;
+    const z = -8.397 - b.random() * 1.38;
+    const y = 2.869 - 0.13 * (x / 12) ** 2;
+    chalet(b, x, y, z, s, (b.random() - 0.5) * 0.627, { fancy: true, smoke: j % 3 === 0 });
+    fir(b, x + 1.877, y, z + 1.32, 2.623 + b.random() * 1.93, { detail: 1, broad: 0.213 });
+  }
+  for (let j = -21; j <= 21; j++) {
+    const x = j * 1.37 + 0.539;
+    const z = -4.061 - b.random() * 1.167;
+    fir(b, x, 1.216, z, 1.775 + b.random() * 1.691, { detail: 1, broad: 0.21 });
+    if (j % 2 === 1) lantern(b, x, 1.876, z + 0.529, 0.491);
+    b.ball(
+      snow,
+      x + 0.3 * (b.random() - 0.5),
+      0.462,
+      -4.893 + b.random() * 0.931,
+      1.66 + b.random() * 0.76,
+      1.503 + b.random() * 0.42,
+      1.79
+    );
+    for (let k = 0; k < 3; k++) {
+      const r = 0.44 + b.random() * 0.93;
+      const ox = x + (b.random() - 0.5) * 1.353,
+        oz = -2.634 + b.random() * 0.81;
+      const yf = r * (0.46 + b.random() * 0.49);
+      b.pebble(stone(0x3d3d53), ox, 0.235, oz, r, yf, r * 0.824, [0.11, 0.389 * k, 0.116]);
+      b.ball(snow, ox, 0.243 + yf * 0.64, oz, r * 0.755, 0.153 + 0.134 * r, r * 0.604, null, 8);
+    }
+    if (j % 2 === 0) {
+      b.box(wood(0x43222a), x, 0.435, -1.849, 0.14, 0.921, 0.19);
+      b.lamp(x, 0.978, -1.849, 0.072, CANDLE, 4.5, 11, j * 0.212);
+    }
+  }
+  clockTower(w, b, -7.7, 2.91, -9.101, 0.913, 0.24);
+  fir(b, 4.831, 2.87, -7.216, 7.302, { festive: true, iced: true, hero: true, broad: 0.25 });
+  w.point(2, -7.493, 6.95, -6.65, 0xffb447, 1.58, 6);
+  w.point(3, 5.064, 5.39, -5.15, CANDLE, 2.148, 5);
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 8; k++) {
+      const x = s * (12.29 + 1.74 * k);
+      b.ball(snow, x, -0.938, 4.323, 3.481, 1.908, 3.207);
+      fir(b, x, 0.628, 3.83 + 0.42 * b.random(), 3.465 + b.random() * 4.16, { detail: 1, broad: 0.275 });
+    }
+    b.ball(snow, s * 10.897, -0.53, 5.044, 2.679, 1.009, 1.596);
+    lantern(b, s * 10.04, 0.38, 4.814, 0.773);
+    w.point(s < 0 ? 4 : 5, s * 10.04, 2.102, 5.098, CANDLE, 3.035, 4);
+  }
+}
+
+export function railway(models, seed) {
+  const rng = random(seed ^ 4235);
+  const w = world(models, {
+    seed,
+    sky: 0x6677b1,
+    fill: 0x41254c,
+    light: 0xd78c65,
+    dir: [0.41, 0.31, 0.79],
+    fog: 0x423861,
+    fade: [13.51, 36.54],
+  });
+  w.uniforms.viaduct.value = 1;
+  const heavens = sky(w, {
+    moon: [-0.053, 0.252, -1],
+    radius: 0.034,
+    dawn: 0xfda17d,
+    twilight: 0x4e558d,
+    midnight: 0x090e35,
+    aurora: 0.401,
+  });
+  peaks(w, { h: 14.7, y: -2.48, z: -37, seed: seed ^ 99 });
+  const b = new Parts(w, seed ^ 88);
+  hills(w, b);
+  viaduct(b);
+  b.bake();
+  const engine = train(w);
+  lake(w, { level: 0, z: 6, depth: 23, waves: 0.73, tint: 0x101b38 });
+  snowfall(w, { count: 4760, speed: 0.724, size: 1.03 });
+  const burst = sparks(w, { seed: seed ^ 6694, max: 1872 });
+  const head = w.point(0, 0, track + 1.5, 0.319, 0xffc764, 4.21, 4.072);
+  const cabin = w.point(1, 0, track + 1.454, 1.871, 0xffaf58, 1.269, 5.176);
+  w.exposure = 0.818;
+  w.bloom = 0.31;
+  let time = 0,
+    duration = 30,
+    motion,
+    sign = 1,
+    cooldown = 0.31,
+    origin = 0,
+    style = 0;
+  let lastStyle = -1;
+  w.begin = (start = 0, length = 30) => {
+    time = start;
+    duration = length;
+    sign = rng() < 0.5 ? 1 : -1;
+    style = (lastStyle + 1 + Math.floor(rng() * (lastStyle < 0 ? 3 : 2))) % 3;
+    lastStyle = style;
+    motion = trainMotion(time, duration);
+    origin = -4.716 - rng() * 1.6;
+    engine.root.rotation.y = sign > 0 ? 0 : PI;
+  };
+  w.begin();
+  w.simulations.push((dt, air, t) => {
+    motion.update(t, air);
+    const dist = motion.at(t);
+    const x = sign * (origin + dist);
+    if (air.justBeat || t - w.uniforms.resonance.value.x > 4.65 + rng() * 0.21) {
+      w.uniforms.resonance.value.set(t, Math.abs(x) < 9 ? x : rng() * 15 - 7.5);
+    }
+    cooldown -= dt;
+    if (cooldown <= 0 || (air.justBeat && cooldown < 0.43)) {
+      if (origin + dist < 14.3) {
+        burst(
+          t,
+          Math.floor(31 + air.pulse * 117),
+          [x + 1.301 * sign, track + 2.406, 0.045],
+          0xff8728,
+          0.713 + air.pulse * 1.27,
+          [-sign * 0.577, 1.27 + 0.553 * air.pulse, 0.015],
+          0.83
+        );
+      } else {
+        // Sparkle around the parcels as the last car crosses the bridge.
+        burst(
+          t,
+          Math.floor(19 + air.pulse * 69),
+          [x - 14.738 * sign, track + 2.178, 0.341],
+          rng() > 0.61 ? ICE : 0xffb939,
+          1.175 + 0.617 * air.pulse,
+          [0, 0.912, 0],
+          0.774
+        );
+      }
+      cooldown = 0.46 + rng() * 0.856;
+    }
+  });
+  w.updates.push((t) => {
+    // Use one continuous axle position for the train, lamps and reflection.
+    const u = clamp((t - time) / duration),
+      dist = motion.at(t),
+      x = sign * (origin + dist);
+    engine.root.position.set(x, track, 0);
+    engine.drive(dist);
+    head.x = x + sign * 2.639;
+    cabin.x = x - sign * 0.287;
+    const glide = smooth(0, 1, u),
+      angle = sin(PI * u);
+    const eyeX = sign * (mix(-0.28, 5.66, glide) + (style === 1 ? 1.52 : 4.05) * (1 - glide));
+    const targetX = sign * mix(-2.86, 4.63, glide);
+    const close = style === 1 ? sin(PI * u * 0.94) : 1 - glide;
+    const z = style === 2 ? 18.051 - 2.671 * angle : 17.16 - 4.73 * close;
+    const y = style === 0 ? 5.684 - 3.181 * glide : style === 1 ? 2.87 + 2.18 * angle : 6.31 - 2.35 * angle;
+    w.look([eyeX, y, z], [targetX, 4.229 + 0.409 * glide, 0], style === 1 ? 37.746 : 39.921);
+    w.focus = z;
+    w.aperture = 0.82;
+    heavens.uniforms.aurora.value = 0.295 + 0.193 * w.air.level;
+    w.bloom = 0.298 + 0.036 * w.air.sparkle;
+  });
+  return w;
+}

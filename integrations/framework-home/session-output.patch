@@ -1,0 +1,254 @@
+diff --git a/README.md b/README.md
+index 4e82cb7f09f872e07bd3d379d2458aad11b4349e..df164a358e95da658a551e32f79158f13b00cdef 100644
+--- a/README.md
++++ b/README.md
+@@ -19,9 +19,9 @@ Drop the finished file in **`~/Music/Shared/` on the Framework**. On a laptop or
+ 
+ - Tap a heart in **Music** or say **“Alexa, favorite this song.”** Select **Favorites → Play favorites** or say **“Alexa, play my favorites.”** Shared songs have one household favorites list across the TV, owner screens and speakers.
+ - The trash button asks before removing a song from the library. Use **Music → Deleted → Restore** to get it back with its heart. [How sharing and recovery work](docs/music-and-show.md#favorites-and-deleted-songs)
+-- **“Alexa, play this on all speakers”** joins the other available rooms to the current Music Assistant queue using Sendspin. The four Echos and the Soundbar must be available with just one playing session. Keep the TV on HDMI 1 to hear the soundbar. **“Alexa, just here”** brings it back to one room.
++- **“Alexa, play this on all speakers”** joins the other available rooms to the current Music Assistant queue using Sendspin. The four Echos and the Soundbar must be available with just one playing session. The Soundbar player follows Bazzite’s current audio output. **“Alexa, just here”** brings it back to one room.
+ - Try **“Alexa, next song”**, **“Alexa, pause music”**, **“Alexa, resume music”**, **“Alexa, what song is this?”** and **“Alexa, stop the music.”**
+-- To move a shared track already playing in the browser, use **Move this song to all speakers**. To play in one room, choose its tile in **Music** and select a track. Say **“Alexa, play music on the soundbar”** from any paired Echo to play through HDMI. **“Alexa, play everywhere”** joins the other rooms to the current song.
++- To move a shared track already playing in the browser, use **Move this song to all speakers**. To play in one room, choose its tile in **Music** and select a track. Say **“Alexa, play music on the soundbar”** from any paired Echo to play through Bazzite. **“Alexa, play everywhere”** joins the other rooms to the current song.
+ - **“Alexa, play music”** starts local songs until one Spotify account is connected. **Music → Music sources → Music Assistant** opens private setup. The account holder must sign in. [Setup, pitch preference and limits](docs/music-and-show.md#spotify)
+ - The Show keeps its Christmas clock and countdown when idle. Below the time, [Denver weather](docs/music-and-show.md#kitchen-screen) shows the current temperature in °F, conditions and today's high and low. Tap the scene for a surprise. The owner dashboard serves a preview at `/show/`.
+ 
+diff --git a/bazzite/dashboard.py b/bazzite/dashboard.py
+index 51a8b68142a4c3b0ffa997b79f929bd740e8a670..7e0ceb932d0fdf58e6b0f013e93af30a378219f2 100644
+--- a/bazzite/dashboard.py
++++ b/bazzite/dashboard.py
+@@ -8,7 +8,10 @@ import signal
+ import sys
+ from pathlib import Path
+ 
+-from link import HOST, LINK, ROOT, TV_PORT, finish, tunnel
++if __package__:
++    from .link import HOST, ROOT, TV_PORT, finish, tunnel
++else:
++    from link import HOST, ROOT, TV_PORT, finish, tunnel
+ 
+ PREFS = {
+     "browser.shell.checkDefaultBrowser": False,
+@@ -70,11 +73,7 @@ def command(base, *, test=False):
+         "--socket=x11",
+         "--env=MOZ_ENABLE_WAYLAND=0",
+         "--env=MOZ_DBUS_REMOTE=0",
+-        *(
+-            ["--nosocket=pulseaudio", "--nodevice=all"]
+-            if test
+-            else ["--env=PULSE_SINK=" + json.loads((LINK / "audio.json").read_text())["sink"]]
+-        ),
++        *(["--nosocket=pulseaudio", "--nodevice=all"] if test else []),
+         "--command=env",
+         "org.mozilla.firefox",
+         "XDG_CONFIG_HOME=" + str(base / "config"),
+diff --git a/bazzite/framework-home-soundbar.service b/bazzite/framework-home-soundbar.service
+index 52f0ab8bd38e092c56749a68e5ca3fe177df0129..8b254986baf1749901fdcb57fa4773ce679d66c2 100644
+--- a/bazzite/framework-home-soundbar.service
++++ b/bazzite/framework-home-soundbar.service
+@@ -1,5 +1,5 @@
+ [Unit]
+-Description=Framework Home soundbar (Sendspin, HDMI output only)
++Description=Framework Home soundbar (Sendspin, Bazzite session output)
+ Wants=pipewire-pulse.socket
+ After=pipewire-pulse.socket
+ StartLimitIntervalSec=0
+diff --git a/bazzite/soundbar.py b/bazzite/soundbar.py
+index 6d999d85815d96f2269c035d01db1c6aef595a4b..2985273dda2c64500580d7cd86ed6bfb47646ade 100644
+--- a/bazzite/soundbar.py
++++ b/bazzite/soundbar.py
+@@ -5,26 +5,32 @@ import json
+ import os
+ import signal
+ 
+-from link import HOST, LINK, ROOT, finish, tunnel
++if __package__:
++    from .link import HOST, ROOT, finish, tunnel
++else:
++    from link import HOST, ROOT, finish, tunnel
+ 
+ 
+-def audio_path():
+-    # Use the exact physical sink, even when Remote Play is the session default.
+-    audio = json.loads((LINK / "audio.json").read_text())
+-    if not audio["sink"].startswith("alsa_output.") or not audio["device"]:
+-        raise ValueError("Expected the configured physical audio sink")
+-    return audio
++def playback_env():
++    # Leave the target unset. WirePlumber can move a running stream when
++    # Steam starts or stops Remote Play. Name it in the normal app mixer.
++    env = os.environ.copy()
++    env.pop("PULSE_SINK", None)
++    env.pop("PIPEWIRE_NODE", None)
++    env["PIPEWIRE_ALSA"] = (
++        'application.name="Framework Home" node.name="framework-home-soundbar" '
++        'node.description="Framework Home Soundbar" media.name="Soundbar" media.role=Music'
++    )
++    return env
+ 
+ 
+ async def run():
+-    audio = audio_path()
+     settings = ROOT / "speaker"
+     settings.mkdir(mode=0o700, exist_ok=True)
+     config = settings / "settings-daemon.json"
+     if not config.exists():
+         with config.open("x") as f:
+             json.dump({"player_volume": 68, "player_muted": False}, f)
+-    env = dict(os.environ, PULSE_SINK=audio["sink"])
+     async with tunnel(False) as port:
+         # The explicit URL puts the client in outbound-only mode (no discovery listener).
+         proc = await asyncio.create_subprocess_exec(
+@@ -34,8 +40,10 @@ async def run():
+             "Soundbar",
+             "--url",
+             f"ws://{HOST}:{port}/sendspin",
++            # Use PipeWire's session PCM. Physical PortAudio names can resolve
++            # to a direct JACK connection invisible to the system app mixer.
+             "--audio-device",
+-            audio["device"],
++            "pipewire",
+             "--hardware-volume",
+             "false",
+             "--disable-mpris",
+@@ -46,10 +54,10 @@ async def run():
+             "--manufacturer",
+             "Bazzite",
+             "--product-name",
+-            "HDMI soundbar",
++            "Soundbar",
+             "--log-level",
+             "WARNING",
+-            env=env,
++            env=playback_env(),
+         )
+         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, proc.terminate)
+         try:
+diff --git a/docs/bazzite.md b/docs/bazzite.md
+index ff43017c4cdaed12bb8fee38bc3ddbf5e10cd35b..570aefdc894e47b3a4a217a3a5f8612bbb41b0d6 100644
+--- a/docs/bazzite.md
++++ b/docs/bazzite.md
+@@ -23,7 +23,8 @@ On HDMI 1, open **Framework Home** from the Steam library and choose **Music**.
+ - **Soundbar** is the TV's default destination. Select another room before picking a song to play there. The remote's on-screen + and − controls adjust the selected room in five-point steps, up to 80%.
+ - **“Alexa, play music on the soundbar”** starts music there from any paired Echo. **“Alexa, play local music on the soundbar”** requests the shared library. Say **“Alexa, turn it up on the soundbar”** to direct a volume request there.
+ - Once a song is playing, say **“Alexa, play everywhere”** or choose **Play on all speakers**. An existing Music Assistant queue remains the source. The Echos and Soundbar must be available. If multiple queues are playing, stop the extra sessions first. Use **Just here** for one room or **Stop all** to end playback and separate the speakers.
+-- Keep the TV powered, on HDMI 1 and sending audio to the soundbar. The client can be connected even with a silent TV. Use the TV controls above to wake the screen. The soundbar controls its own physical volume. The computer's connector number and the TV input number can differ. Sendspin synchronizes the clients. Extra TV and soundbar processing delay needs a listening test.
++- **Soundbar** is the paired Bazzite player. The Steam tile, a laptop controlling that player, and voice commands all use the same session output. Select HDMI in Bazzite and HDMI 1 on the TV for the physical soundbar. When Steam routes playback to another output, the music follows it. A laptop set to **This browser** plays locally.
++- The stream appears in the system mixer as **Framework Home**. A playback visualizer can follow that output. Sendspin handles the group clock. Extra latency from the TV, wireless speakers or streaming may affect how well you hear the other rooms in sync.
+ 
+ The audio client runs independently of the Steam tile. Closing the app leaves the soundbar available to the Echos and laptop. A game or another app may also be audible. Home never changes the system audio default, the Steam streaming sink or other apps' volume.
+ 
+@@ -42,7 +43,7 @@ Keep owner sign-in, Spotify setup, personal files, uploads, private inventory, h
+ | Framework | `deploy/tv-channel` | Routes the paired key only to the dashboard, Sendspin or the dedicated display socket. |
+ | Bazzite | `framework-home-hdmi.service` | Connects out to the Framework over the paired SSH channel. Accepts only Home, HDMI 1 and standby and returns the result. |
+ | Bazzite | `framework-home-hdmi-once.service` | Selects HDMI 1 for the Ugoos Home button independently of the Echo connection. |
+-| Bazzite | `framework-home-soundbar.service` | Runs the [Sendspin client](https://github.com/Sendspin/sendspin-python-cli) in a dedicated Python environment. It connects out and uses the saved HDMI device. |
++| Bazzite | `framework-home-soundbar.service` | Runs the [Sendspin client](https://github.com/Sendspin/sendspin-python-cli) in a dedicated Python environment. It connects out and uses PipeWire’s session output. |
+ | Bazzite | `~/.local/bin/framework-home-tv` | Runs Firefox Flatpak in kiosk mode with a dedicated profile. The loopback bridge on port 18757 exists only while the app is running. |
+ 
+ ## Check or repair
+@@ -73,24 +74,25 @@ systemctl --user is-active framework-home-tv framework-home-voice framework-home
+ home-music status
+ ```
+ 
+-On Bazzite, check the independent client and its HDMI output. Do not change the default sink.
++On Bazzite, check the independent client and the current session output during a song.
+ 
+ ```sh
+ cd ~/.local/share/framework-home-tv
+ systemctl --user is-active framework-home-soundbar
+ pactl list short sinks
+ pactl get-default-sink
++pactl list short sink-inputs
+ test ! -f steam.pending || printf '%s\n' 'Waiting for the next Game Mode start'
+ ```
+ 
+-If Bazzite reports the output offline after changing AV equipment, check the exact sink and output description in `link/audio.json`. Compare with `pactl list sinks` and `spin-env/bin/sendspin --help`. Restore the HDMI connection before restarting the soundbar service between songs. If the app opens offline, **Try again** reconnects without resending a previous command. Bazzite must be able to reach the Framework using its reserved LAN address.
++Check that `spin-env/bin/sendspin audio-devices list` shows the `pipewire` device. The service uses that session PCM without a fixed physical endpoint. Check the output selector and the per-app mixer in Bazzite if music goes to an unexpected device. If the app opens offline, **Try again** reconnects without resending a previous command. Bazzite must be able to reach the Framework using its reserved LAN address.
+ 
+ ### Restore a known pairing
+ 
+ 1. Restore the Framework services and music state together. The [server snapshot](operations.md) includes the configured music pins. The client identity, pairing store, SSH key and local audio settings belong to Bazzite. Keep credentials and any separate backups private. Reuse an existing pairing when the identities still match.
+ 2. On the Framework install `deploy/framework-home-tv.service` in `~/.config/systemd/user/`. Keep `deploy/tv-channel` executable in the live tree. Run `systemctl --user daemon-reload` and `systemctl --user enable --now framework-home-tv`. Do not expose the Unix socket or publish container ports.
+ 3. On Bazzite restore the files under `bazzite/` to `~/.local/share/framework-home-tv/program/` and the executable launcher to `~/.local/bin/framework-home-tv`. The client uses a Python 3.13 virtual environment in `spin-env`. Install `program/requirements-sendspin.txt` there. Use the system Python with `vdf` for the launcher installer. Firefox is the system Flatpak `org.mozilla.firefox`.
+-4. Restore the private `link/` directory. It contains the pinned host key in `known_hosts`, the Framework `user@host` in `destination`, a dedicated `id_ed25519` key pair, and `audio.json` with `sink` and `device`. Restore the paired `speaker/` state and original Sendspin identity. Limit directories to mode 0700 and private files to 0600. Never reuse an owner SSH key or browser profile.
++4. Restore the private `link/` directory. It contains the pinned host key in `known_hosts`, the Framework `user@host` in `destination`, and a dedicated `id_ed25519` key pair. A legacy `audio.json` can stay in place. The current client and dashboard ignore it. Restore the paired `speaker/` state and original Sendspin identity. Limit directories to mode 0700 and private files to 0600. Never reuse an owner SSH key or browser profile.
+ 5. Install `program/framework-home-soundbar.service` under `~/.config/systemd/user/` and run `systemctl --user daemon-reload` followed by `systemctl --user enable --now framework-home-soundbar`. Check the five output pins on the Framework.
+ 
+ ### Restore the display link
+diff --git a/docs/music-and-show.md b/docs/music-and-show.md
+index f41b535bdc3772f79001c01de28d0781ba9f2b0a..32021f8c51669398e64e8eca5ce653f5ddac3a35 100644
+--- a/docs/music-and-show.md
++++ b/docs/music-and-show.md
+@@ -4,7 +4,7 @@
+ 
+ Open **Music** on a personal device and tap a song. A fresh tab or reload selects **This browser**. Your queue plays through the browser's audio output, even if a speaker is playing something else. You can pause, seek, change volume or add another song to the queue without pairing a player.
+ 
+-If you chose a room earlier in this tab, select **Play on → This browser** to bring back the browser controls. Changing the selection leaves existing room playback alone. The shared TV still defaults to **Soundbar**.
++If you chose a room earlier in this tab, select **Play on → This browser** to bring back the browser controls. Changing the selection leaves existing room playback alone. The shared TV defaults to **Soundbar**. Choosing **Soundbar** from a laptop or the TV sends the same room queue to Bazzite’s current output. Music played in a laptop browser stays on that laptop.
+ 
+ ## Browse and create music folders
+ 
+diff --git a/tests/test_soundbar.py b/tests/test_soundbar.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..53e2f254f1d0fddcae8dfc2c3b62e711640fcb33
+--- /dev/null
++++ b/tests/test_soundbar.py
+@@ -0,0 +1,56 @@
++"""Check Bazzite playback without an actual player, a user session, or a TV."""
++
++import asyncio
++import json
++from contextlib import asynccontextmanager
++from unittest.mock import AsyncMock, Mock
++
++from bazzite import dashboard, soundbar
++
++
++async def test_soundbar_uses_session_output_and_preserves_pairing(tmp_path, monkeypatch):
++    # Model an upgrade from a machine with stale pins and an existing volume.
++    monkeypatch.setattr(soundbar, "ROOT", tmp_path)
++    settings = tmp_path / "speaker"
++    settings.mkdir()
++    config = settings / "settings-daemon.json"
++    before = json.dumps({"player_volume": 48, "player_muted": True}).encode()
++    config.write_bytes(before)
++    monkeypatch.setenv("PULSE_SINK", "alsa_output.old")
++    monkeypatch.setenv("PIPEWIRE_NODE", "old")
++    monkeypatch.setenv("PIPEWIRE_ALSA", "target.object=old")
++    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/test")
++
++    @asynccontextmanager
++    async def tunnel(dashboard):
++        assert not dashboard
++        yield 19000
++
++    player = Mock(wait=AsyncMock(return_value=0), returncode=0)
++    launch = AsyncMock(return_value=player)
++    monkeypatch.setattr(soundbar, "tunnel", tunnel)
++    monkeypatch.setattr(asyncio, "create_subprocess_exec", launch)
++    monkeypatch.setattr(asyncio.get_running_loop(), "add_signal_handler", Mock())
++    assert await soundbar.run() == 0
++    launch.assert_awaited_once()
++    args, kwargs = launch.await_args
++    assert args[args.index("--name") + 1] == "Soundbar"
++    assert args[args.index("--audio-device") + 1] == "pipewire"
++    assert args[args.index("--hardware-volume") + 1] == "false"
++    assert args[args.index("--unpaired-access") + 1] == "false"
++    assert args[args.index("--settings-dir") + 1] == str(settings)
++    assert args[args.index("--url") + 1] == "ws://127.0.0.1:19000/sendspin"
++    assert config.read_bytes() == before
++    env = kwargs["env"]
++    assert not {"PIPEWIRE_NODE", "PULSE_SINK"}.intersection(env)
++    assert "target.object" not in env["PIPEWIRE_ALSA"]
++    assert 'application.name="Framework Home"' in env["PIPEWIRE_ALSA"]
++    assert env["XDG_RUNTIME_DIR"] == "/run/user/test"
++
++
++def test_dashboard_leaves_audio_routing_to_steam_and_isolates_screen_tests(tmp_path):
++    args = dashboard.command(tmp_path)
++    assert not any("PULSE_SINK" in a or "PIPEWIRE_NODE" in a for a in args)
++    assert "--nosocket=pulseaudio" not in args
++    check = dashboard.command(tmp_path / "screen-check", test=True)
++    assert {"--nosocket=pulseaudio", "--nodevice=all"}.issubset(check)
