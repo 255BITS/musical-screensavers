@@ -42,6 +42,11 @@ export async function launch({ disable = false } = {}) {
 export async function open(browser, width, height, file = 'build/qa/index.html') {
   const page = await browser.newPage({ viewport: { width, height } });
   if (['1', 'trailer'].includes(process.env.FILM)) {
+    // The scenic cut takes place on Christmas Eve. Freeze the calendar
+    // for this render only, leaving the frame clock and live saver alone.
+    if (process.env.FILM === '1') {
+      await page.clock.setFixedTime(new Date(2026, 11, 24, 12));
+    }
     const director = process.env.FILM === 'trailer' ? trailerCut : excerpt;
     await page.addInitScript({ content: 'window.testCut=' + director.toString() });
     const levels = JSON.parse(readFileSync('build/waltz.json', 'utf8'));

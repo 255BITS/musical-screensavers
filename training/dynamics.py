@@ -33,6 +33,11 @@ OUTPUTS = {
     "drowse": 8,
     "village": 8,
     "express": 8,
+    "overture": 12,
+    "vantage": 12,
+    "mischief": 12,
+    "carillon": 12,
+    "verse": 12,
 }
 
 
@@ -45,7 +50,99 @@ def target(name, count, rng, *, stratified=False):
         uniforms = (uniforms + ranks) / count
     a, b, c, d, e, f, g, h = uniforms * 2 - 1
     sign = torch.sign(h)
-    if name == "village":
+    if name in ("overture", "vantage", "mischief", "verse"):
+        # Joint laws of a phrase and a coherent response. No recordings,
+        # timeline or labels are needed. The renderer conditions by sampling
+        # nearby learned codes, then evaluates the generator again.
+        tanh = torch.tanh
+        drive = tanh(1.46 * a + 0.23 * c)
+        color = tanh(1.29 * b - 0.18 * a)  # bass-heavy to bright
+        rhythm = tanh(1.34 * c + 0.35 * a)
+        rise = tanh(1.41 * d + 0.32 * c)
+        values = [drive, color, rhythm, rise]
+        if name == "overture":
+            # Scene affinities, pacing, softness of the cut, palette and
+            # intensity. Overlapping affinities allow very different shows.
+            values += [
+                tanh(0.96 * e + 0.54 * color - 0.36 * rhythm + 0.17 * drive),
+                tanh(0.92 * f + 0.52 * rhythm - 0.44 * color + 0.36 * drive),
+                tanh(1.09 * g - 0.59 * drive - 0.41 * rhythm - 0.22 * rise),
+                tanh(0.96 * h + 0.51 * rise + 0.31 * drive + 0.38 * color),
+                tanh(0.68 * e - 0.61 * rhythm - 0.43 * rise + 0.43 * h),
+                tanh(0.61 * g - 0.67 * rhythm - 0.4 * drive),
+                tanh(0.84 * f + 0.46 * g - 0.45 * color),
+                tanh(0.72 * h + 0.56 * drive + 0.42 * rise + 0.26 * rhythm),
+            ]
+        elif name == "vantage":
+            # The visual center travels less on close passes. An energetic
+            # passage favors a low tracking shot or an ascending crane move.
+            side = tanh(1.61 * e + 0.31 * f)
+            lift = tanh(1.42 * f + 0.35 * rise)
+            distance = tanh(1.18 * g - 0.32 * drive + 0.34 * lift)
+            sweep = tanh(1.11 * h + 0.42 * rhythm - 0.45 * side)
+            values += [
+                side,
+                lift,
+                distance,
+                sweep,
+                tanh(0.77 * h + 0.49 * lift + 0.26 * color),
+                tanh(-0.67 * distance + 0.49 * rise + 0.44 * f),
+                tanh(-0.59 * side + 0.63 * g + 0.38 * color),
+                tanh(0.64 * rhythm + 0.54 * drive + 0.59 * e - 0.42 * h),
+            ]
+        elif name == "mischief":
+            # A drowsy yawn, washing, kneading, watching and reaching.
+            # Alert behaviors couple ear and head orientation, paw extension
+            # and a more animated tail. A soft song can still get a pounce.
+            attention = tanh(0.44 * drive + 0.43 * rhythm + 0.47 * rise + 0.54 * g)
+            interest = tanh(1.41 * e + 0.48 * attention)
+            gaze = tanh(1.36 * f + 0.36 * h)
+            lift = tanh(0.67 * attention + 0.57 * color + 0.58 * h)
+            values += [
+                interest,
+                gaze,
+                lift,
+                tanh(0.72 * g + 0.57 * interest + 0.36 * attention),
+                tanh(-0.54 * gaze + 0.56 * color + 0.64 * g),
+                tanh(0.83 * h + 0.52 * rhythm + 0.31 * interest),
+                tanh(0.64 * attention + 0.67 * g - 0.36 * f),
+                tanh(0.78 * f - 0.39 * h + 0.48 * attention),
+            ]
+        else:
+            # A motif, trajectory and timing for the lettering and flocks.
+            # Related controls give the strokes and the lights one rhythm.
+            hand = tanh(1.59 * e + 0.13 * color)
+            flourish = tanh(1.21 * f + 0.58 * rise + 0.37 * drive)
+            hold = tanh(0.72 * g - 0.56 * rhythm - 0.31 * drive)
+            direction = tanh(1.56 * h + 0.31 * f)
+            values += [
+                hand,
+                flourish,
+                hold,
+                direction,
+                tanh(0.96 * g + 0.45 * color - 0.51 * f),
+                tanh(0.89 * h - 0.58 * rise + 0.48 * e),
+                tanh(0.72 * flourish + 0.57 * g + 0.41 * drive),
+                tanh(1.27 * g - 0.56 * direction + 0.48 * rhythm),
+            ]
+    elif name == "carillon":
+        # An instantaneous accent, separate from the slower phrase. A deep
+        # note carries weight and a long wave. Treble lights a narrow crest.
+        tanh = torch.tanh
+        lo, mid, hi = (tanh(1.46 * x + 0.25 * e) for x in (a, b, c))
+        onset = tanh(1.49 * d + 0.21 * (lo + hi))
+        weight = tanh(0.93 * lo + 0.58 * onset + 0.34 * f)
+        shimmer = tanh(0.84 * hi + 0.67 * onset + 0.39 * g)
+        values = [
+            lo, mid, hi, onset, weight, shimmer,
+            tanh(0.56 * mid + 0.52 * onset + 0.58 * g),
+            tanh(0.59 * weight - 0.61 * shimmer + 0.58 * h),
+            tanh(0.77 * hi - 0.71 * lo + 0.54 * f),
+            tanh(1.29 * f + 0.37 * mid - 0.36 * e),
+            tanh(1.48 * h - 0.34 * f),
+            tanh(0.73 * weight - 0.48 * hi - 0.41 * onset + 0.5 * g),
+        ]
+    elif name == "village":
         # Open, snowy valleys have more air between the houses and
         # cooler light. A sheltered hollow has denser woods and warm lamps.
         clearing = torch.tanh(1.3 * a + 0.21 * b)
@@ -312,13 +409,15 @@ def reference(name, seed):
     return score
 
 
-def fit(name, steps, out, *, stratified=False):
+def fit(name, steps, out, *, stratified=False, latent=Z):
     dim = OUTPUTS[name]
     torch.manual_seed(0)
     rng = torch.Generator().manual_seed(601)
-    recipe = get_recipe("unified_v20", z_dim=Z, num_particles=N, total_steps=steps, batch_size=64)
+    if latent != Z and (dim != 12 or latent != 8):
+        raise ValueError("Only the 12-output CPU networks support eight inputs")
+    recipe = get_recipe("unified_v20", z_dim=latent, num_particles=N, total_steps=steps, batch_size=64)
     prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=0)
-    trainer = GANTrainer(recipe, network(Z, dim, 0), network(dim, 1, 1), prior=prior, seed=0)
+    trainer = GANTrainer(recipe, network(latent, dim, 0), network(dim, 1, 1), prior=prior, seed=0)
     valid = reference(name, 923)
     z0 = prior.z.detach().clone()
     initial = trainer.G(z0).detach()
@@ -346,7 +445,7 @@ def fit(name, steps, out, *, stratified=False):
     print(name, "selected", selected, "holdout W1", metrics, flush=True)
     if not torch.isfinite(fitted).all() or metrics[1] >= metrics[0] * 0.7:
         raise RuntimeError(f"{name} failed to generalize")
-    data = struct.pack("<4sHHHH", b"PGN2", H, N, Z, dim)
+    data = struct.pack("<4sHHHH", b"PGN2", H, N, latent, dim)
     data += b"".join(v.numpy().astype("<f4").tobytes() for v in tensors)
     refs = {i: fitted[i].tolist() for i in (0, 17, 258, 1014, 1535)}
     meta = {
@@ -354,7 +453,7 @@ def fit(name, steps, out, *, stratified=False):
         "particlegan": PIN,
         "recipe": "unified_v20",
         "count": N,
-        "z_dim": Z,
+        "z_dim": latent,
         "out_dim": dim,
         "hidden": H,
         "torch": torch.__version__,
@@ -379,6 +478,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--names", nargs="+", choices=OUTPUTS, default=list(OUTPUTS))
     parser.add_argument("--steps", type=int, default=3200)
+    parser.add_argument("--latent", type=int, choices=[Z, 8], default=Z)
     parser.add_argument("--out", type=Path, default=Path("models"))
     parser.add_argument(
         "--stratified",
@@ -389,4 +489,4 @@ if __name__ == "__main__":
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     for k in args.names:
-        fit(k, args.steps, args.out, stratified=args.stratified)
+        fit(k, args.steps, args.out, stratified=args.stratified, latent=args.latent)

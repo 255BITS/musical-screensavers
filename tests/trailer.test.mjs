@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { excerpt } from '../tools/cut.mjs';
 import { trailerCut } from '../tools/trailer/cut.mjs';
+import { models } from './load.mjs';
+import { tabbyPerformance } from '../src/tabby.js';
 
 test('the trailer cuts exactly on the score and preserves every rail frame', () => {
   // The test renderer injects this function into the page without module scope.
@@ -104,6 +106,7 @@ test('the scenic cut keeps both train trips continuous through every rail frame'
     ['railway', 768],
     ['railway', 1152],
     ['hearth', 1536],
+    ['hearth', 1920],
     ['illumination', 2304],
   ]);
   assert.deepEqual(
@@ -113,4 +116,20 @@ test('the scenic cut keeps both train trips continuous through every rail frame'
   assert.notEqual(cut.entries[1].seed, cut.entries[2].seed);
   assert.equal(trailerCut().titles, false);
   assert.notEqual(cut.titles, false);
+});
+
+test('the two previews show different tabby behavior on the quiet opening draw', () => {
+  function gestures(cut) {
+    return cut.entries
+      .filter((s) => s.name === 'hearth')
+      .map((s) => {
+        const cat = tabbyPerformance(models.nets, s.seed);
+        cat.begin(s.start, s.length);
+        const pose = cat.pose(0);
+        assert.ok(pose.start > 0 && pose.start + pose.pace * 3.5 < 5);
+        return pose.action;
+      });
+  }
+  assert.deepEqual(gestures(excerpt()), ['wash', 'bat']);
+  assert.deepEqual(gestures(trailerCut()), ['yawn']);
 });

@@ -106,7 +106,7 @@ export function trailerCut() {
     shot('wishes', 3.2, wishes),
     shot('railway', 12.8, railway, { seed: 11, start: -3.14 }),
     shot('railway', 19.2, (w, t) => railway(w, t + 6.4), { seed: 36, start: -4.17 }),
-    shot('hearth', 25.6, hearth, { seed: 713, start: -3.92, length: 15 }),
+    shot('hearth', 25.6, hearth, { seed: 13, start: -3.92, length: 15 }),
     shot('illumination', 38.4, finale),
   ];
   return {

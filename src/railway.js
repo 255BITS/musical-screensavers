@@ -1,4 +1,5 @@
 import { world } from './world.js';
+import { dedication } from './inscription.js';
 import { Parts, stone, wood, snow, iron, CANDLE, PI, RIGHT, bow } from './craft.js';
 import { random, mix, clamp, smooth } from './random.js';
 import { sky, lake, peaks, snowfall } from './weather.js';
@@ -151,11 +152,11 @@ function hills(w, b) {
   }
 }
 
-export function railway(models, seed) {
+export function railway(models, seed, showTitle = true) {
   const rng = random(seed ^ 4235);
   const w = world(models, {
     seed,
-    fields: { village: 2, frost: 40, swell: 16, veil: 8, draft: 4, express: 2 },
+    fields: { village: 2, frost: 40, swell: 16, veil: 8, draft: 4, express: 2, lace: 16 },
     sky: 0x6677b1,
     fill: 0x41254c,
     light: 0xd78c65,
@@ -191,6 +192,7 @@ export function railway(models, seed) {
   const head = w.point(0, 0, track + 1.5, 0.319, 0xffc764, 4.21, 4.072);
   const cabin = w.point(1, 0, track + 1.454, 1.871, 0xffaf58, 1.269, 5.176);
   w.exposure = 0.818;
+  const pen = showTitle && dedication(w, 'railway');
   w.bloom = 0.31;
   let time = 0,
     duration = 30,
@@ -220,8 +222,8 @@ export function railway(models, seed) {
     w.uniforms.keyLight.value.copy(sunlight).multiplyScalar(1 + 0.19 * site[2]);
     profile = models.nets.express.sample(route, 0.27);
     sign = profile[7] < 0 ? 1 : -1;
-    style = Math.floor(clamp(0.5 + 0.63 * profile[5], 0, 0.99999) * 3);
-    if (style === lastStyle) style = (style + (profile[4] > 0 ? 1 : 2)) % 3;
+    style = Math.floor(clamp(0.5 + 0.576 * profile[5] + 0.204 * w.take.shot[7], 0, 0.99999) * 5);
+    if (style === lastStyle) style = (style + (profile[4] > 0 ? 1 : 4)) % 5;
     lastStyle = style;
     motion = trainMotion(time, duration, profile[4]);
     origin = -5.516 - 0.875 * profile[2];
@@ -248,6 +250,20 @@ export function railway(models, seed) {
     engine.drive(dist);
     head.x = x + sign * 2.639;
     cabin.x = x - sign * 0.287;
+    const view = w.take.shot;
+    const width = Math.min(0.66 / w.camera.aspect, 0.54);
+    const title = (w.titleState = pen
+      ? pen(t, t - time, duration, {
+          x: 0.5 - sign * Math.min(0.259, 0.46 - width / 2),
+          y: 0.775,
+          width,
+          height: 0.625 * width * w.camera.aspect,
+        })
+      : null);
+    const present = title?.cover || 0;
+    const follow = style === 3 ? 1 - smooth(0.23, 0.65, u) : 0;
+    const water = style === 4 ? 1 - 0.79 * present : 0;
+    w.clarity.value = 0.24 + water * 0.71;
     const glide = smooth(0, 1, u),
       angle = sin(PI * u);
     const eyeX = sign * (mix(-0.28, 5.66, glide) + (style === 1 ? 1.52 : 4.05) * (1 - glide));
@@ -255,12 +271,22 @@ export function railway(models, seed) {
     const close = style === 1 ? sin(PI * u * 0.94) : 1 - glide;
     const z = style === 2 ? 18.051 - 2.671 * angle : 17.16 - 4.73 * close;
     const y = style === 0 ? 5.684 - 3.181 * glide : style === 1 ? 2.87 + 2.18 * angle : 6.31 - 2.35 * angle;
+    // Track from ahead of the engine, or skim the arches from the ice.
+    // Blend out of the tracking shot before the final carriage clears.
+    const depth = mix(mix(z + 0.876 * profile[3] + 1.484 * view[6], 8.19, follow), 16.97, water);
+    const focusX = mix(targetX + 0.598 * w.director[0] + 0.877 * view[7], x + sign * 0.527, follow);
+    const focusY = mix(3.94 + 0.409 * glide + 0.32 * profile[3] + 0.673 * view[8], 4.62, follow);
+    const high = mix(Math.max(1.153, y + 0.881 * profile[5] + 1.548 * view[5]), 5.42, follow);
     w.look(
-      [eyeX + profile[1] * 1.187, y + 0.881 * profile[5], z + 0.876 * profile[3]],
-      [targetX + 0.598 * w.director[0], 4.229 + 0.409 * glide + 0.32 * profile[3], 0],
-      style === 1 ? 37.746 : 39.921
+      [
+        mix(eyeX + profile[1] * 1.187 + 2.19 * view[4], x + sign * (8.16 - 3.1 * angle), follow),
+        mix(high, 1.39 + 0.49 * view[5], water),
+        depth,
+      ],
+      [focusX, mix(focusY, 1.884 + 0.34 * view[8], water) + present * 2.24, 0],
+      (style === 1 ? 37.746 : 39.921) + 4.93 * water
     );
-    w.focus = z;
+    w.focus = Math.hypot(depth, w.camera.position.x - focusX);
     w.aperture = 0.82;
     heavens.uniforms.aurora.value = 0.295 + 0.135 * w.layout[6] + 0.145 * site[6] + 0.193 * w.air.level;
     w.bloom = 0.298 + 0.036 * w.air.sparkle;

@@ -12,7 +12,7 @@ python3 tools/install.py
 
 Open **Steam → Settings → Customization → Screensaver**. Choose **midwinter-express** under **User Created** and select **Preview**. Use your normal idle timeout. Press a controller button or Escape to leave.
 
-In the paired Framework Home TV app on Bazzite, choose **Screensaver** in the left rail to start it immediately. Back or B returns to the dashboard. Reopen the Steam tile after updating the launcher or the installation.
+In the paired Framework Home TV app on Bazzite, choose **Screensaver** in the left rail to start it immediately. Back or B returns to the dashboard. Reopen the Steam tile once after installing or updating the launcher. With the current launcher, later HTML updates load the next time you choose **Screensaver**.
 
 ## Let the lights follow the music
 

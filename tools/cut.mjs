@@ -2,12 +2,14 @@
 // an excerpt of each one, preserving both live simulations during a dissolve.
 export function excerpt() {
   const clips = [
-    { name: 'wishes', in: 0 },
+    // Arrive with the sleigh and stay for the writing on the lake.
+    { name: 'wishes', in: 0, seed: 1, start: -2.85 },
     // Two fresh crossings from different moments of the normal orbit.
     // Keep the edit on the downbeat as the trains exchange directions.
-    { name: 'railway', in: 12.8, seed: 11, start: -3.14 },
-    { name: 'railway', in: 19.2, seed: 36, start: -4.17, fade: 0 },
-    { name: 'hearth', in: 25.6, seed: 713, start: -1.69, length: 15 },
+    { name: 'railway', in: 12.8, seed: 28, start: -3.14 },
+    { name: 'railway', in: 19.2, seed: 19, start: -13.4, length: 26, fade: 0 },
+    { name: 'hearth', in: 25.6, seed: 23, start: -4.18, length: 15 },
+    { name: 'hearth', in: 32, seed: 2, start: -4.55, length: 15, fade: 0.62 },
     { name: 'illumination', in: 38.4, seed: 713, length: 28 },
   ];
   const entries = clips.map((c) => ({ start: 0, length: 31, fade: 1.31, elapsed: 0, ...c }));

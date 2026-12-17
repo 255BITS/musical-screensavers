@@ -1,6 +1,6 @@
 # ParticleGAN in Midwinter Express
 
-The saver runs 27 trained generators. Every model in 1.1 comes directly from the upstream [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` trainer. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+The saver runs 35 trained generators. Every model in 1.2 comes directly from the upstream [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` trainer. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
@@ -94,7 +94,40 @@ The higher-dimensional generators also tend to concentrate samples. The water mo
 * The crystal lit 87.10% of the drawing with 93.07% of lights near a line. Using 64 stratified draws and extending training to 5,200 steps lowered W1 from 0.01083 to 0.01044, but lit only 85.61% with 90.53% near a line. The release keeps the 3,800-step run.
 * For water we stratified each of the eight independent factors that produce a training example and independently shuffled each factor within the batch. With the same 2,400-step schedule this Latin hypercube experiment lowered W1 to 0.05643. Target → G rose to 1.234 and spacing fell to 0.358. The release keeps independent draws.
 
-The 13 released two-dimensional generators all passed the 0.022 test limit. Their mean W1 was 0.01051 and the ten line drawings ranged from 87.10% to 100% lit. Each motion generator improved on initialization, but these higher-dimensional errors have a different scale.
+The 13 two-dimensional generators in 1.1 all passed the 0.022 test limit. Their mean W1 was 0.01051 and the ten line drawings ranged from 87.10% to 100% lit. Each motion generator improved on initialization, but these higher-dimensional errors have a different scale.
+
+## Music and whole scenes in 1.2
+
+Five new ParticleGANs learn joint distributions of four sound measurements and eight visual controls. We train on synthetic examples from [dynamics.py](dynamics.py). Each independent driver covers its range within a minibatch, with a different permutation per driver. Only `GANTrainer.step` changes the networks and particle table. We select among checkpoints from that run by validation W1 and a bound on extreme outputs.
+
+At runtime [listen](../src/score.js) compares the first four outputs of all 1,536 learned rows to the sound. It draws two rows without replacement with weights proportional to `exp(−distance² / temperature)`, interpolates a short way between their input codes and evaluates the generator again. This makes a close musical match more likely while letting the same chord lead to different gestures. The audio measurements never enter a training run. No one’s music is saved.
+
+| Model | What its eight controls drive | Input dimensions used | W1, 6 inputs | W1, 8 inputs | Spacing, 6 → 8 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Overture | Scene preference, duration, dissolve, color and energy | 8 | 0.08526 | 0.08396 | 0.408 → 0.469 |
+| Vantage | Camera position, direction, range and travel time | 6 | 0.10659 | 0.12087 | 0.452 → 0.576 |
+| Mischief | The tabby's intent, gaze, lift, paw, head and tail | 8 | 0.09575 | 0.09794 | 0.392 → 0.440 |
+| Carillon | Attack weight, sparkle, sweep, color and decay | 6 | 0.07603 | 0.07861 | 0.416 → 0.444 |
+| Verse | Motif, writing direction, timing, palette and movement | 8 | 0.11081 | 0.11087 | 0.440 → 0.477 |
+
+Each run had 4,000 GAN updates. All ten exported candidates produced 1,536 distinct output rows. Eight inputs helped the spacing and target coverage of Overture, Mischief and Verse with little change in W1. Six inputs gave a closer fit for Vantage and Carillon. The chosen spacing ratios still range from 0.416 to 0.477. The generated rows are closer together than independent draws from the synthetic distribution. These are single-seed comparisons, and we used the reported measurements to choose among configurations. They do not establish that every mode is covered.
+
+### Where repetition came from
+
+* **Reading a single output.** In 1,000 quiet draws, one control from Verse left both ends of a 16-slot list unused. A joint reading of hand, direction and color reached both ends. We also removed a duplicate snowflake slot. [The test](../tests/score.test.mjs) checks all 15 shapes and nine lake messages separately under quiet, bass-heavy and bright conditions.
+* **Repeating whole visits.** A two-scene cooldown could still leave the railway returning on every third visit. To keep the selection musical, Overture ranks the eligible scenes. The selector first rules out an exact repeat of a recent sequence if it can, while guaranteeing the first tour and a bounded wait. The [comparison](../tools/variety.mjs) holds seeds and input timing fixed and switches off only that loop check for the control.
+
+`npm run check:variety` simulates 24 seeds × 80 visits per condition. It counts every position at which the previous six scenes were immediately repeated in order, so overlapping windows count. In this run the check reduced those matches from 327 to 0 in silence, 299 to 0 under bass and 57 to 0 under treble. With the same beat and level, changing from bass to treble changed the first 24 transitions for all 24 seeds. These results leave room for longer loops and natural returns to a favorite scene.
+
+### Three new outlines
+
+| Model | Selected GAN step | W1 | Lights near outline | Outline lit |
+| --- | ---: | ---: | ---: | ---: |
+| Dove | 4,600 of 5,200 | 0.01077 | 96.04% | 96.73% |
+| Sleigh | 3,000 of 3,800 | 0.00930 | 91.26% | 99.50% |
+| Stocking | 3,800 of 3,800 | 0.00734 | 95.65% | 98.51% |
+
+The first dove run used 3,800 steps and all 64 draws stratified from the start. It lit 90.64% of the outline with 85.60% of lights near the wire. A longer schedule with 128 independent warmup batches and 60 stratified draws thereafter lit 97.39%, with 93.41% near the wire. The selected 64-draw version kept more lights on the contour while covering nearly as much of it. No extra loss or position correction follows any of these runs.
 
 ## Reproduce locally
 
@@ -107,9 +140,13 @@ python3 training/outline.py --models build/retrained
 python3 training/dynamics.py --names draft lace flight kindle cadence --out build/retrained
 python3 training/dynamics.py --names bough filament --steps 4000 --out build/retrained
 python3 training/dynamics.py --names frost veil swell flame drowse express village --steps 2400 --out build/retrained
+python3 training/dynamics.py --names overture mischief verse --latent 8 --steps 4000 --stratified --out build/retrained
+python3 training/dynamics.py --names vantage carillon --latent 6 --steps 4000 --stratified --out build/retrained
 python3 training/measure.py --models build/retrained
 python3 training/test_measure.py
 ```
+
+For the two-width comparison, run each of the five names with both `--latent 6` and `--latent 8` in separate output folders. Use `training/measure.py --names overture mischief verse vantage carillon --models FOLDER` on each. For the two alternate dove schedules, add `--names dove --steps 3800 --warmup 0 --strata 64` or `--names dove --steps 5200 --warmup 128 --strata 60` to the point training command, with distinct output folders.
 
 To reproduce just the first 400 steps of the ribbon comparison, start in a fresh checkpoint directory. The two plans have different checkpoint names. Omitting `--until` resumes to the full budget.
 
@@ -136,4 +173,4 @@ python3 training/measure.py --names swell --models build/stratified
 
 [outline.py](outline.py) reopens each exported 2D model, checks the digest, runs the generator, verifies its test W1 and measures the clean outlines. Use `python3 training/outline.py --names stag snowman --radius .024` to make the distance limit stricter. Smoke, sparks and ribbon are distributions with width, so they have no wire metric.
 
-[dynamics.py](dynamics.py) trains the other 14 generators directly on synthetic joint distributions of motion, anatomy controls, audio response, lighting and layout. Each uses 1,536 six-dimensional latent rows, two hidden layers of 48 and eight or twelve outputs. Validation and testing each use 80 random projections plus the coordinate axes. The cat's timing was studied from [Grendelkhan's slow-motion tabby](https://commons.wikimedia.org/wiki/File:Cat_yawning_in_slow_motion.webm). We animated an original articulated model and used synthetic gesture parameters for training. No footage is bundled.
+[dynamics.py](dynamics.py) trains the other 19 generators directly on synthetic joint distributions of motion, anatomy controls, audio response, lighting and layout. Each uses 1,536 latent rows of six or eight dimensions, two hidden layers of 48 and eight or twelve outputs. Validation and testing each use 80 random projections plus the coordinate axes. The cat's timing was studied from [Grendelkhan's slow-motion tabby](https://commons.wikimedia.org/wiki/File:Cat_yawning_in_slow_motion.webm). We animated an original articulated model and used synthetic gesture parameters for training. No footage is bundled.

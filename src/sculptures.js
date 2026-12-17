@@ -98,6 +98,9 @@ export const motifs = [
   'gift',
   'snowman',
   'gingerbread',
+  'dove',
+  'stocking',
+  'sleigh',
   'lace',
   'helix',
 ];
@@ -113,19 +116,42 @@ const colors = {
   gift: [0xff2a56, 0x40cfa2, 0xff5e12],
   snowman: [0x81d5ff, 0xc3f4ff, 0x4cc7ee],
   gingerbread: [0xff9b3a, 0xf47412, 0xffca76],
+  dove: [0xffeeb2, 0x89eaff, 0xffbd84],
+  stocking: [0xff1437, 0x35ea9d, 0xff3855],
+  sleigh: [0xffae35, 0xff344a, 0xffdb80],
   helix: [0xffb420, 0x38efba, 0xff3a18],
 };
-export function pose(models, name, rng, count) {
+export function pose(models, name, rng, count, verse) {
   const palette = colors[name];
   const tint = palette[Math.floor(rng() * palette.length)];
   if (name === 'lace') return { name, tint, xyz: growCrystal(models, rng, count) };
   if (name === 'helix') return { name, tint, xyz: helix(models, rng, count) };
+  // Keep the same point budget for a duet. Both bells get their own
+  // latent draws, with a shared suspension angle and spacing from Verse.
+  if (name === 'bell' && verse?.[10] > 0) {
+    const xyz = new Float32Array(count * 3);
+    const split = Math.floor(count / 2);
+    const lean = 0.31 + 0.113 * verse[8];
+    const gap = 0.48 + 0.055 * verse[10];
+    for (const side of [-1, 1]) {
+      const offset = side < 0 ? 0 : split * 3;
+      const part = pose(models, name, rng, side < 0 ? split : count - split).xyz;
+      for (let i = 0; i < part.length; i += 3) {
+        const x = part[i],
+          y = part[i + 1];
+        xyz[offset + i] = gap * side + 0.565 * (x * cos(lean) - side * y * sin(lean));
+        xyz[offset + i + 1] = 0.565 * (y * cos(lean) + side * x * sin(lean));
+        xyz[offset + i + 2] = part[i + 2] * 0.66;
+      }
+    }
+    return { name, tint, xyz, gap };
+  }
   const net = models.nets[name],
     xyz = new Float32Array(count * 3);
   const start = Math.floor(rng() * net.count),
     stride = 1 + 2 * Math.floor(rng() * (net.count / 2));
   const tilt = ['star', 'crystal'].includes(name) ? (rng() - 0.5) * 0.85 : (rng() - 0.5) * 0.141;
-  const mirror = (name === 'stag' || name === 'cane') && rng() < 0.5 ? -1 : 1;
+  const mirror = ['stag', 'cane', 'dove', 'sleigh', 'stocking'].includes(name) && rng() < 0.5 ? -1 : 1;
   const width = 0.942 + rng() * 0.105,
     depth = 0.04 + rng() * 0.148;
   for (let i = 0; i < count; i++) {
@@ -137,5 +163,5 @@ export function pose(models, name, rng, count) {
     xyz[3 * i + 1] = -x * sin(tilt) + y * cos(tilt);
     xyz[3 * i + 2] = (rng() - 0.5) * depth;
   }
-  return { name, tint, xyz };
+  return { name, tint, xyz, mirror };
 }

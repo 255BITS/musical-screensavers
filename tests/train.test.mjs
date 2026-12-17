@@ -136,7 +136,7 @@ test('fresh express samples repaint and reorder the same rolling stock between v
   assert.equal(models.nets.express.evaluations - before, 96);
   assert.equal(palette.size, 5);
   assert.equal(orders.size, 8);
-  assert.equal(views.size, 3);
+  assert.equal(views.size, 5);
   assert.equal(roofs.size, 3);
   assert.ok(locations.size > 90);
   assert.equal(loads.size, 2);

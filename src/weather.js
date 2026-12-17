@@ -2,7 +2,7 @@ import * as T from 'three';
 import { vec, surface, Parts } from './craft.js';
 import { random, mix } from './random.js';
 import { shader, uniform, billboards, noCull, color } from './world.js';
-import { noiseGLSL } from './shaders.js';
+import { accents, noiseGLSL } from './shaders.js';
 import { fieldsGLSL } from './neural.js';
 import { buffer } from './post.js';
 
@@ -17,6 +17,7 @@ void main(){
 const skyFragment = /* glsl */ `
 ${noiseGLSL}
 ${fieldsGLSL}
+${accents}
 uniform int veilRow;
 uniform float clock,aurora;
 uniform float bands[12];
@@ -56,7 +57,8 @@ void main(){
   int k=int(key);
   float note=mix(bands[k],bands[min(k+1,11)],smoothstep(0.,1.,fract(key)));
   float bend=.067*fold.x+.039*fold.y+.018*ray.y+.026*note-.01*sound.x;
-  float bottom=.171+bend+.059*sin(x*2.1-t*.154+.78*fold.w);
+  float pulse=crest(.5+.63*x);
+  float bottom=.155+bend+.042*grade.y+.059*sin(x*2.1-t*.154+.78*fold.w)-.044*pulse;
   float altitude=h-bottom;
   float column=sat(.49+.29*ray.w+.25*ray.x+.14*fold.z);
   float strength=(.24+.76*sq(.5+.5*sin(x*3.8+t*.12+.51*fold.y)))*column;
@@ -66,7 +68,10 @@ void main(){
   float high=exp(-abs(altitude-.096-.074*fold.w-.027*ray.x)*21.);
   vec3 aur=mix(vec3(.009,.49,.29),vec3(.066,.086,.46),smoothstep(.015,.21,altitude+.054*ray.x));
   aur=mix(aur,vec3(.318,.049,.239),sat(.06+.08*fold.z+.38*note*sound.y));
-  col+=(veil*aur+high*vec3(.131,.045,.336))*strength*aurora*(1.+.372*note);
+  aur=mix(aur,vec3(.45,.045,.21),.51*max(0.,grade.x));
+  aur=mix(aur,vec3(.024,.282,.596),.59*max(0.,-grade.x));
+  aur=mix(aur,glintColor(),.34*pulse);
+  col+=(veil*aur+high*vec3(.131,.045,.336))*strength*aurora*(1.+.61*note+1.77*pulse+.28*strike.y);
   // Milky wisps just above the mountain silhouettes.
   float cloud=.53+.29*fieldAt(neuralB,veilRow,8,vec2(uv.x*4.+t*.041,uv.y*33.+v)).x+.16*fold.x;
   col+=smoothstep(.46,.82,cloud)*exp(-abs(h-.085)*11.)*vec3(.18,.08,.108);
@@ -172,6 +177,7 @@ export function peaks(w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}
 
 const snowVertex = /* glsl */ `
 ${fieldsGLSL}
+${accents}
 uniform int frostRow;
 uniform float clock;
 uniform vec3 volume, offset;
@@ -204,8 +210,10 @@ void main(){
   float a=t*.71+id*25.+2.08*facet.x+facet.w;
   p=position.xy;
   float diameter=size*(1.6+defocus*2.3)+depth*.0005;
-  eye.xy+=p*diameter;
+  float crestLight=crest(.5+.06*v.x-.055*v.y);
+  eye.xy+=p*diameter*(1.+(.63*crestLight+.41*strike.y)*smoothstep(.55,.94,id));
   float energy=(.58+.37*facet.z+.16*sin(a))*(1.+.51*sound.z*smoothstep(.62,1.,id));
+  energy*=1.+.63*crestLight*id;
   energy*=smoothstep(.24,1.92,depth)*(1.-smoothstep(volume.z*.61,volume.z*1.05,depth));
   vec3 edge=abs(v-center)/volume;
   energy*=1.-smoothstep(.42,.50,max(max(edge.x,edge.y),edge.z));
@@ -287,7 +295,9 @@ void main(){
 `;
 const waterFragment = /* glsl */ `
 ${fieldsGLSL}
+${accents}
 uniform int swellRow;
+uniform float clarity;
 uniform float clock,waves;
 uniform vec4 sound;
 uniform vec2 ripple;
@@ -309,9 +319,10 @@ void main(){
   vec2 delta=vec2(.0034*crossWave.w+.0017*wave.w,
     (n+h+v-1.5)*.025+.0045*capillary.w)*waves*(.96+.22*sound.x);
   float age=max(0.,clock-ripple.x);
-  float radial=length(p-vec2(ripple.y,-1.17))-age*4.16;
+  float radial=length(p-vec2(ripple.y,-1.17))-age*6.51;
   float ring=exp(-abs(radial)*1.562-age*.828)*sin(radial*10.6+wave.y*.7);
-  delta.y+=ring*.015*waves*(.83+.32*wave.x);
+  delta.y+=ring*.018*waves*(.83+.32*wave.x);
+  delta*=1.-.37*clarity;
   vec3 col=texture2D(mirror,uv+delta).rgb;
   col=.54*col+.23*(texture2D(mirror,uv+delta*.65+vec2(.002,.003)).rgb+
     texture2D(mirror,uv+delta*1.22-vec2(.002,.004)).rgb);
@@ -319,7 +330,10 @@ void main(){
   col*=smoothstep(.0,.033,min(edge.x,edge.y));
   float fres=1.-abs(normalize(cameraPosition-pos).y);
   col*=vec3(.67,.78,.91)*(.51+.42*fres)*(.87+.26*n);
-  col+=pool*(.65+.32*v+.21*n)+vec3(.096,.215,.245)*max(0.,ring)*waves;
+  float light=crest(.5+.067*p.x+.032*p.y);
+  col*=1.+.28*clarity+.39*light;
+  col+=pool*(.65+.32*v+.21*n)+mix(vec3(.096,.215,.245),glintColor(),.33)*max(0.,ring)*waves;
+  col+=vec3(.16,.37,.53)*light*smoothstep(1.89,2.65,n+h+v)*(.37+.73*wave.y);
   col+=vec3(.11,.14,.19)*smoothstep(2.,2.74,n+h+v+.14*capillary.w)*waves;
   gl_FragColor=vec4(col,1.);
 }
@@ -330,13 +344,17 @@ export function lake(w, { level = 0, width = 130, depth = 32, z = 6, waves = 1, 
     other = new T.PerspectiveCamera();
   const vp = new T.Matrix4();
   const ripple = uniform(new T.Vector2(-100, 0));
+  const clarity = uniform(0);
+  w.clarity = clarity;
   w.simulations.push((dt, air, t) => {
-    if (air.justBeat && t - ripple.value.x > 0.741) ripple.value.set(t, 2.69 * air.wind);
+    if (air.accent.fresh && t - ripple.value.x > 0.61)
+      ripple.value.set(t, 2.69 * air.wind + 3.5 * air.accent.code[9]);
   });
   const material = shader(
     {
       ...w.uniforms,
       ripple,
+      clarity,
       mirror: uniform(reflection.texture),
       mirrorVP: uniform(vp),
       pool: uniform(color(tint)),
@@ -351,7 +369,10 @@ export function lake(w, { level = 0, width = 130, depth = 32, z = 6, waves = 1, 
   w.scene.add(plane);
   const d = vec();
   w.reflect = (renderer, width, height) => {
-    reflection.setSize(Math.max(1, Math.round(width * 0.4)), Math.max(1, Math.round(height * 0.4)));
+    // Stable resolution throughout a take. The low lake view resolves
+    // individual lights and strokes in the reflected image.
+    const scale = w.mirrorScale || 0.4;
+    reflection.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
     other.copy(w.camera);
     other.layers.disable(1);
     // The reflected camera reverses vertical framing as well as pitch.

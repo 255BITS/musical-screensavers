@@ -15,7 +15,7 @@ try {
     const visits = [];
     const counts = { wishes: 0, hearth: 0, railway: 0, illumination: 0 };
     const warm = [];
-    let visit;
+    let visit, inventory;
     for (let t = 0; t < 930; ) {
       const f = window.preview.draw(t);
       if (f.visits !== visits.length) {
@@ -28,6 +28,10 @@ try {
           start: t,
           titleSeen: false,
           layout: f.site,
+          gesture: f.cat?.action,
+          words: f.title?.words,
+          shot: f.shot,
+          wake: 0,
           peak: 0,
           maxDistance: 0,
           minDistance: 1e3,
@@ -41,16 +45,24 @@ try {
       const r = Math.hypot(f.eye[0], f.eye[2]);
       visit.maxDistance = Math.max(r, visit.maxDistance);
       visit.minDistance = Math.min(r, visit.minDistance);
-      if (f.cat) visit.peak = Math.max(visit.peak, f.cat.jaw);
+      if (f.cat) {
+        visit.peak = Math.max(visit.peak, f.cat.jaw);
+        visit.wake = Math.max(visit.wake, f.cat.up);
+      }
       if (f.title?.reveal > 1 && f.title.fade > 0.99) visit.titleSeen = true;
-      if (f.visits >= 6 && f.blend === 0) warm.push([f.geometries, f.textures]);
+      if (f.visits >= 6 && f.blend === 0) {
+        const current = window.preview.inventory().join(',');
+        if (inventory && current !== inventory) throw Error('Geometry was rebuilt between visits');
+        inventory = current;
+        warm.push([f.geometries - f.shown, f.textures, f.geometries]);
+      }
       t += f.scene === 'hearth' ? 0.5 : 2;
     }
     return { visits, counts, warm, glError: gl.getError() };
   });
   assert.deepEqual(errors, []);
   const { visits, counts, warm, glError } = result;
-  console.log('Visits', counts, 'resident geometry / texture counts', new Set(warm.map(String)));
+  console.log('Visits', counts, 'geometry overhead, textures, uploads', new Set(warm.map(String)));
   assert.equal(glError, 0);
   assert.ok(Object.values(counts).every((n) => n >= 3));
   assert.equal(new Set(visits.slice(0, 4).map((v) => v.scene)).size, 4);
@@ -64,7 +76,12 @@ try {
   for (const v of visits.slice(0, -1)) {
     const previous = last[v.scene];
     if (v.start) assert.equal(v.blend, 1);
-    if (previous) assert.deepEqual(v.layout, previous.layout);
+    if (previous) {
+      assert.deepEqual(v.layout, previous.layout);
+      assert.notDeepEqual(v.shot, previous.shot);
+      if (v.words) assert.notEqual(v.words, previous.words);
+    }
+    if (v.words) assert.ok(v.titleSeen, v.scene + ' missed the greeting');
     if (v.scene === 'railway' && previous) {
       assert.notEqual(v.train.finish, previous.train.finish);
       assert.notEqual(v.train.style, previous.train.style);
@@ -73,7 +90,11 @@ try {
       assert.ok(v.titleSeen && v.maxDistance - v.minDistance > 3);
       if (previous) assert.equal(v.side, -previous.side);
     }
-    if (v.scene === 'hearth') assert.ok(v.peak > 0.62, 'cat never yawned');
+    if (v.scene === 'hearth') {
+      assert.ok(v.wake > 0.41, 'cat never woke');
+      if (v.gesture === 'yawn') assert.ok(v.peak > 0.62, 'missed the yawn');
+      if (previous) assert.notEqual(v.gesture, previous.gesture);
+    }
     last[v.scene] = v;
   }
   console.log('Rendered', visits.length, 'visits over', visits.at(-1).start, 'simulated seconds.');

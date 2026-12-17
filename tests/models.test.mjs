@@ -11,11 +11,11 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 27);
+  assert.equal(names.length, 35);
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    14
+    19
   );
 });
 test('model format is checked', () => {
@@ -43,11 +43,11 @@ for (const name of names)
       assert.equal(info.prior_sigma, 0);
       assert.ok(gan <= 0.022);
       assert.equal(info.sampling, 'stratified');
-      if (['crystal', 'ribbon', 'sparks'].includes(name))
+      if (['crystal', 'ribbon', 'sparks', 'dove', 'sleigh', 'stocking'].includes(name))
         assert.equal(info.recipe_options.rhbi_thermal_tau, 0.021);
     } else {
       assert.ok([8, 12].includes(info.out_dim));
-      assert.equal(info.z_dim, 6);
+      assert.equal(info.z_dim, ['overture', 'mischief', 'verse'].includes(name) ? 8 : 6);
     }
     const points = generate(bytes);
     const dim = info.out_dim || 2;

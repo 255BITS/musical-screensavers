@@ -118,8 +118,7 @@ export function everlight(canvas, models, seed = 175) {
   const rand = random(seed);
   const air = new Currents(models, random(seed ^ 514));
   let last = 0,
-    rotation = rand() * TAU,
-    wave = -50;
+    rotation = rand() * TAU;
   const sky = background(models, seed),
     bulbs = palettes.map(sprite);
   const title = greeting();
@@ -202,7 +201,6 @@ export function everlight(canvas, models, seed = 175) {
     last = t;
     if (dt) {
       air.advance(dt, music);
-      if (air.justBeat) wave = t;
       rotation += dt * (0.235 + 0.196 * air.level + 0.142 * air.rotation);
     }
     const s = Math.max(canvas.height / 950, canvas.width / 2460);
@@ -253,13 +251,14 @@ export function everlight(canvas, models, seed = 175) {
     for (const p of motes) {
       const h = p.t;
       const band = music.detail?.[Math.min(11, Math.floor((1 - h) * 12))] ?? music.level;
-      const lift = Math.exp(-((1 - h - (t - wave) * 1.39) ** 2) * 73);
+      const { phase, strength, code, body, glint } = air.accent;
+      const lift = strength * Math.exp(-(((code[10] < 0 ? h : 1 - h) - phase) ** 2) * (73 + 31 * code[7]));
       const a = p.phase + rotation + air.wind * (1 - h) * 0.071;
       const radius =
         (11 + h * 280) *
         p.distance *
         (p.ribbon ? 1 : 0.93 + 0.13 * cos(h * 32)) *
-        (1 + 0.087 * band + 0.137 * lift);
+        (1 + 0.087 * band + 0.137 * lift + 0.057 * body);
       const x = cos(a) * radius,
         z = sin(a) * radius;
       const y =
@@ -268,7 +267,8 @@ export function everlight(canvas, models, seed = 175) {
         (0.63 + sin(a) * 0.29) * (0.76 + 0.24 * cos(t * 1.67 + p.a)) * (1 + 0.526 * band + 0.42 * lift)
       );
       const size =
-        (p.ribbon ? p.radius * 0.62 : p.radius) * (1 + z * 0.0013 + 0.311 * air.sparkle + 0.187 * band);
+        (p.ribbon ? p.radius * 0.62 : p.radius) *
+        (1 + z * 0.0013 + 0.311 * air.sparkle + 0.187 * band + 0.381 * glint + 0.46 * lift);
       light(x, y, size, p.color, brightness);
       if (size > 17 && brightness > 0.81) twinkle(x, y, size * 0.85, (brightness - 0.81) * 5);
       if (h > 0.63 && p.radius > 9) {

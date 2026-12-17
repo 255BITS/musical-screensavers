@@ -276,19 +276,20 @@ export function hearth(models, seed) {
   w.aperture = 1.861;
   const phase = Math.PI * w.director[0] + w.director[1];
   w.updates.push((t) => {
+    const view = w.take.shot;
     const p = phase + t * 0.122,
       z = 8.97 + 0.546 * cos(p * 0.91);
     const cat = w.catState;
     const f = cat.focus;
-    const close = 5.049 + 0.269 * w.director[4] + 0.225 * cos(p);
+    const close = 5.234 + 0.465 * view[6] + 0.156 * cos(p);
     w.look(
       [
-        mix(0.612 * sin(p), -0.756 + 0.396 * w.director[3] + 0.174 * sin(p), f),
-        mix(2.273 + 0.263 * sin(p * 0.773), 1.27 + 0.12 * cos(p) + 0.087 * cat.up, f),
+        mix(0.72 * sin(p) + 1.07 * view[4], -0.553 + 0.926 * view[4] + 0.135 * sin(p), f),
+        mix(2.273 + 0.263 * sin(p * 0.773) + 0.42 * view[5], 1.29 + 0.36 * view[5] + 0.101 * cat.up, f),
         mix(z, close, f),
       ],
       [
-        mix(-0.222 + 0.291 * cos(p * 0.767), -0.146 + 0.046 * cat.turn, f),
+        mix(-0.222 + 0.291 * cos(p * 0.767) + 0.326 * view[8], -0.182 + 0.051 * cat.follow, f),
         mix(2.117 + 0.087 * sin(p), 0.836 + 0.114 * cat.up, f),
         mix(0.133, 2.077, f),
       ],

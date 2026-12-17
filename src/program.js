@@ -1,11 +1,24 @@
 import { mix, random, smooth, clamp } from './random.js';
 import { silence } from './audio.js';
+import { listen, Phrase } from './score.js';
+
+// Only scene names are kept. The candidate supplies the last name in
+// a pair of identical sequences of up to 32 visits each.
+const memory = 2 * 32 - 1;
+
+export const menu = [
+  ['wishes', 31, 51, 1.55],
+  ['railway', 26, 37, 1.01],
+  ['hearth', 26, 43, 0.95],
+  ['illumination', 31, 44, 1.17],
+];
 
 // Every miniature keeps its own elapsed simulation time. It stops advancing
 // when out of sight and can continue from its last state on the next visit.
 export class Program {
   constructor(seed, menu, only, director) {
     this.director = director;
+    this.phrase = new Phrase();
     this.rng = random(seed ^ 0x1811227);
     this.entries = menu.map(([name, min, max, weight = 1]) => ({
       name,
@@ -19,40 +32,67 @@ export class Program {
     this.still = this.entries.find((row) => row.name === only);
     this.history = [];
     this.time = 0;
-    this.current = this.select(silence);
+    this.current = this.select();
     this.outgoing = null;
     this.blend = 0;
     this.visits = 1;
   }
-  select(music) {
-    const eligible = this.entries.filter((e) => !this.history.includes(e.name));
+  select() {
+    const cooldown = Math.min(2, Math.max(1, this.entries.length - 2));
+    const recent = this.history.slice(0, cooldown);
+    const eligible = this.entries.filter((e) => !recent.includes(e.name));
     const must = eligible.filter((e) => e.misses >= this.entries.length + 1);
     const firstTour = eligible.filter((e) => !e.visits);
+    // A steady rhythm can favor two scenes so consistently that the
+    // fairness rule puts the other two on alternate laps. Break an exact
+    // repeating phrase when another scene can follow the same music.
     const options = must.length ? must : firstTour.length ? firstTour : eligible;
-    const scene = this.director?.sample(this.rng, 0.18);
-    const score = (entry) => {
-      let x = entry.weight + 0.23 * entry.misses;
-      if (entry.name === 'wishes') x += this.history.length ? 0.86 * music.level : 2.6;
-      if (entry.name === 'railway') x += music.mid * 0.82;
-      if (entry.name === 'hearth') x += 0.31 * (1 - music.level);
-      return scene ? x * clamp(1 + 0.46 * scene[this.entries.indexOf(entry) % 4], 0.5, 1.5) : x;
-    };
-    let ticket = this.rng() * options.reduce((v, e) => v + score(e), 0);
-    const pick = this.still || options.find((e) => (ticket -= score(e)) < 0) || options.at(-1);
+    // One joint sample directs both the cut and the incoming scene. Keep
+    // the recent-history veto and a bounded wait even on a sustained note.
+    const sound = this.phrase.sound.slice();
+    // No music has arrived when the first scene is assembled. Draw a full
+    // prior sample so a freshly opened saver doesn't always start at rest.
+    const score = this.history.length
+      ? listen(this.director, this.rng, sound)
+      : this.director.sample(this.rng, 0.143);
+    const channels = { wishes: 4, railway: 5, hearth: 6, illumination: 7 };
+    const rank = (e) => score[channels[e.name]] + 0.14 * e.misses + 0.22 * (e.weight - 1);
+    const pick =
+      this.still ||
+      options.reduce((a, b) => {
+        const x = this.period(a.name),
+          y = this.period(b.name);
+        // Prefer no loop, then the longer one if both would repeat.
+        if (x !== y) return x > y ? a : b;
+        return rank(a) > rank(b) ? a : b;
+      });
+    pick.score = score;
+    pick.sound = sound;
     for (const entry of this.entries) entry.misses = entry === pick ? 0 : entry.misses + 1;
     this.history.unshift(pick.name);
-    this.history.length = Math.min(this.history.length, Math.min(2, Math.max(1, this.entries.length - 2)));
+    this.history.length = Math.min(this.history.length, memory);
     pick.visits++;
     pick.start = pick.elapsed;
     pick.age = 0;
-    pick.length = mix(pick.min, pick.max, scene ? clamp(0.5 + 0.601 * scene[4]) : this.rng());
-    pick.fade = mix(1.42, 2.19, scene ? clamp(0.5 + 0.594 * scene[7]) : this.rng());
+    pick.length = mix(pick.min, pick.max, clamp(0.5 + 0.618 * score[8]));
+    pick.fade = mix(1.42, 2.19, clamp(0.5 + 0.603 * score[9]));
     return pick;
+  }
+  period(name) {
+    const past = this.history;
+    for (let n = 3; 2 * n <= past.length + 1; n++) {
+      if (past[n - 1] !== name) continue;
+      let k = 0;
+      while (k < n - 1 && past[k] === past[n + k]) k++;
+      if (k === n - 1) return n;
+    }
+    return Infinity;
   }
   advance(time, music = silence, ready = true) {
     if (time < this.time) throw new Error('Simulation time must move forward');
     const dt = time - this.time;
     this.time = time;
+    this.phrase.advance(dt, music);
     const a = this.current;
     a.age += dt;
     a.elapsed += dt;
@@ -69,7 +109,7 @@ export class Program {
     const hit = music.beat > 0.29 && music.level > 0.05;
     if (wait < 3.36 && (!ready || (!hit && wait < (music.level > 0.1 ? 1.12 : 0)))) return false;
     this.outgoing = a;
-    this.current = this.select(music);
+    this.current = this.select();
     this.blend = 1;
     this.visits++;
     return true;

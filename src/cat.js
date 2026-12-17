@@ -1,6 +1,6 @@
-import { sleepCycle } from './drowse.js';
+import { tabbyPerformance } from './tabby.js';
 import { smooth } from './random.js';
-import { Parts, velvet, knit, gold, PI, lit } from './craft.js';
+import { Parts, velvet, knit, gold, PI, lit, vec } from './craft.js';
 
 const tabby = velvet(0xf19843),
   stripe = velvet(0xa94c20),
@@ -64,17 +64,26 @@ export function dozing(w, x, z, yaw = 0.37) {
     }
     body.curve(stripe, path, 0.026 + i * 0.002, false, 12, 6);
   }
-  const feet = new Parts(w);
+  const torso = body.bake();
+  torso.position.set(x, 0.313, z);
+  torso.rotation.y = yaw;
+  const paws = [];
   for (let i = 0; i < 2; i++) {
+    const feet = new Parts(w);
     feet.ball(tabby, -0.541 + 0.231 * i, 0.121, 0.221, 0.257, 0.118, 0.199, [0, 0.354, 0], 20);
     feet.ball(cream, -0.661 + 0.232 * i, 0.095, 0.342, 0.163, 0.094, 0.141, null, 16);
     for (const s of sides)
       feet.ball(cream, -0.663 + 0.232 * i + 0.069 * s, 0.085, 0.414, 0.065, 0.064, 0.074);
+    paws.push(feet.bake(torso));
   }
-  const torso = body.bake();
-  torso.position.set(x, 0.313, z);
-  torso.rotation.y = yaw;
-  const paws = feet.bake(torso);
+  // The paw pivots and slides relative to the shoulder as the foreleg
+  // extends. Fit the segment to both joints, including during a swipe.
+  const limb = new Parts(w);
+  limb.ball(tabby, 0, 0, 0, 0.123, 0.59, 0.116, null, 18);
+  const foreleg = limb.bake(torso);
+  const up = vec(0, 1, 0),
+    shoulder = vec(-0.348, 0.252, 0.112),
+    arm = vec();
   const bib = new Parts(w);
   bib.ball(tabby, 0, 0, -0.034, 0.317, 0.325, 0.301, null, 24);
   bib.ball(cream, 0, -0.043, 0.128, 0.256, 0.281, 0.152, null, 24);
@@ -200,28 +209,60 @@ export function dozing(w, x, z, yaw = 0.37) {
   }
   tail.ball(cream, -0.193, 0.13, 0.45, 0.143, 0.088, 0.096, [0, -0.12, -0.18]);
   const curl = tail.bake(torso);
-  const cycle = sleepCycle(w.models.nets.drowse, w.seed);
-  w.begin = cycle.begin;
+  // A little wandering snow crystal gives the eyes and paws one target.
+  const mote = new Parts(w);
+  const ice = lit(0xffdf9b, 2.74);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * PI) / 3;
+    const arm = (r, d) => [r * cos(a) - d * sin(a), r * sin(a) + d * cos(a), 0];
+    mote.rod(ice, [0, 0, 0], arm(0.058, 0), 0.0034, 5);
+    for (const s of sides) mote.rod(ice, arm(0.026, 0), arm(0.042, 0.013 * s), 0.0023, 5);
+  }
+  mote.glow(0, 0, 0, 0.216, 0xffcd67, 1.244, 0, 0.49);
+  const crystal = mote.bake(torso);
+  const cycle = tabbyPerformance(w.models.nets, w.seed);
+  w.begin = (t, length) => cycle.begin(t, length, w.take.sound);
+  w.simulations.push((_dt, air, time) => cycle.step(time, air));
   w.updates.push((t) => {
     const p = (w.catState = cycle.pose(t));
-    const breath = sin(t * 2.516 + 0.38 * sin(t * 0.461));
+    const breath = sin(t * 2.516 * p.breath + 0.38 * sin(t * 0.461));
     const lift = p.up * 0.306 + p.height * 0.052;
     torso.scale.y = 1 + 0.021 * breath;
     neck.position.set(-0.373, 0.311 + 0.426 * lift, 0.077);
     neck.scale.y = 1 + 1.27 * lift;
-    paws.position.set(-p.paw * 0.112, 0.007 * p.paw, p.paw * 0.088);
+    for (let i = 0; i < paws.length; i++) {
+      const pad = Math.max(0, sides[i] * p.knead);
+      const bat = i === 0 ? p.reach : 0;
+      const rub = i === 0 ? p.rub : 0;
+      paws[i].position.set(
+        -p.paw * 0.112 - 0.106 * pad - 0.203 * bat + 0.137 * rub,
+        0.007 * p.paw + 0.089 * pad + 0.195 * bat + 0.219 * rub,
+        0.088 * p.paw + 0.088 * pad + 0.182 * bat + 0.082 * rub
+      );
+    }
+    arm.set(-0.519, 0.119, 0.236).add(paws[0].position).sub(shoulder);
+    foreleg.position.copy(shoulder).addScaledVector(arm, 0.5);
+    foreleg.scale.y = arm.length();
+    foreleg.quaternion.setFromUnitVectors(up, arm.normalize());
+    crystal.visible = p.mote > 0.005;
+    if (crystal.visible) {
+      crystal.position.set(p.moteX, p.moteY, p.moteZ);
+      crystal.rotation.z = t * 1.76 + p.reach * 0.34;
+      crystal.scale.setScalar(p.mote * (1 + 0.28 * w.air.accent.glint));
+    }
     face.position.set(-0.476 - 0.024 * p.up, 0.37 + lift - 0.017 * p.nod, 0.143 - 0.047 * p.up);
     face.rotation.set(
-      0.159 - 0.192 * p.up - 0.383 * p.height + 0.11 * p.nod,
+      0.159 - 0.192 * p.up - 0.383 * p.height + 0.11 * p.nod + p.pitch,
       -0.19 + 0.245 * p.turn - 0.038 * p.up,
       -0.221 + 0.217 * p.up + 0.072 * p.roll + 0.013 * breath
     );
     for (let i = 0; i < 2; i++) {
       const s = sides[i];
       const squint = p.eyes * (1 + 0.11 * s * p.turn);
-      eyes[i].visible = squint > 0.049;
+      eyes[i].position.x = 0.157 * s + 0.015 * p.follow;
+      eyes[i].visible = squint > 0.149;
       eyes[i].scale.y = Math.max(0.015, squint);
-      closed[i].visible = squint < 0.084;
+      closed[i].visible = squint <= 0.149;
       closed[i].rotation.x = -0.047 * p.spread;
       whiskers[i].rotation.z = s * (0.222 * p.spread + 0.031 * breath - 0.06 * p.nod);
       whiskers[i].rotation.y = s * 0.237 * p.spread;
@@ -246,7 +287,7 @@ export function dozing(w, x, z, yaw = 0.37) {
     tongue.scale.set(0.64 + 0.36 * curlUp, Math.max(0.028, 0.893 * curlUp + 0.78 * p.lick), 1);
     tongue.rotation.set(-0.224 + 0.42 * p.lick, 0.12 * p.turn, 0.36 * p.lick - 0.08 * p.turn);
     tongue.position.set(0.022 * p.lick, -0.195 - 0.216 * p.jaw, 0.379 - 0.031 * p.jaw + 0.009 * p.lick);
-    curl.rotation.x = 0.014 * cos(t * 0.581) + 0.059 * p.paw * sin(t * 5.1) + 0.087 * p.ear;
+    curl.rotation.x = 0.014 * cos(t * 0.581) + 0.059 * p.paw * sin(t * 5.1) + 0.087 * p.ear + p.tail;
     curl.rotation.y = -0.057 * p.paw;
   });
 }

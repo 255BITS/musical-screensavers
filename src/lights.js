@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { vec } from './craft.js';
 import { random, clamp } from './random.js';
+import { accents } from './shaders.js';
 import { fieldsGLSL } from './neural.js';
 import { Swarm } from './swarm.js';
 import { shader, uniform, noCull, additive, billboards } from './world.js';
@@ -13,23 +14,26 @@ uniform vec3 tintA,tintB;
 uniform vec4 sound;
 uniform float bands[12];
 uniform vec3 base;
-uniform float loose;
+${accents}
+uniform float loose,visibility;
 uniform float tailEnergy;
-uniform float hue;
+uniform float hue,span;
 attribute vec4 id;
 attribute vec4 pointLife;
 varying vec2 p;
 varying vec4 tint;
 void main(){
   float t=clock;
-  vec3 pt=pointLife.xyz;
+  vec3 pt=pointLife.xyz*span;
   vec4 mote=texelFetch(neuralA,fieldCell(kindleRow,gl_InstanceID%2048),0);
   pt+=mote.xyz*(.019+.038*loose+.012*sound.z);
   float tail=id.w;
   float head=1.-step(.001,tail);
   vec4 eye=viewMatrix*vec4(pt+base,1.);
   float energy=.71+.28*sin(t*(1.51+id.y)+91.*id.x)+.19*sin(t*3.+id.z*314.);
+  float sweep=crest(.5+pt.x*.101+pt.y*.053);
   float size=(.074+.097*id.z*id.z)*(.84+.31*energy+.18*mote.w);
+  size*=1.+.21*strike.x+.49*sweep;
   float glitter=pow(max(0.,sin(id.y*71.+t*1.65)),19.)*head;
   p=position.xy;
   eye.xy+=p*size*(.69+.31*head+.48*glitter+.24*sound.z);
@@ -42,7 +46,9 @@ void main(){
   float amount=head+(1.-head)*(.047+.74*tailEnergy)*exp(-tail*2.9);
   float tone=bands[int(clamp(6.+pt.y*1.82,0.,11.))];
   float react=1.+sound.y*.136+sound.z*id.y*.51+sound.w*.413+tone*.547;
-  tint=vec4(col*energy*amount*react,glitter);
+  col=mix(col,glintColor(),.46*sweep);
+  react*=1.+2.31*sweep+.78*strike.y*smoothstep(.32,.86,id.x);
+  tint=vec4(col*energy*amount*react*visibility,glitter+.31*sweep);
   gl_Position=projectionMatrix*eye;
 }
 `;
@@ -82,15 +88,24 @@ export function lightShow(w, base, seed) {
       base: uniform(vec(...base)),
       tintA: uniform(new T.Color()),
       tintB: uniform(new T.Color()),
+      visibility: uniform(1),
       loose: uniform(0),
       tailEnergy: uniform(0),
       hue: uniform(0),
+      span: uniform(1),
     },
     vertex,
     fragment,
     additive
   );
-  w.scene.add(noCull(g, mat, 4));
+  const flock = noCull(g, mat, 4);
+  w.scene.add(flock);
+  w.showFlock = (opacity, height, scale) => {
+    mat.uniforms.visibility.value = opacity;
+    mat.uniforms.base.value.y = height;
+    flock.visible = opacity > 0.001;
+    mat.uniforms.span.value = scale;
+  };
   function remember() {
     const data = history;
     data.copyWithin(stride, 0, data.length - stride);

@@ -2,12 +2,13 @@ import * as T from 'three';
 import { Parts, gold, star, CANDLE, ICE } from './craft.js';
 import { fieldsGLSL } from './neural.js';
 import { world, uniform, shader, noCull, additive } from './world.js';
-import { noiseGLSL } from './shaders.js';
+import { accents, noiseGLSL } from './shaders.js';
 import { lake, snowfall } from './weather.js';
 import { random, clamp, TAU, mix, smooth } from './random.js';
 import { inscription } from './inscription.js';
 
 const starlight = /* glsl */ `
+${accents}
 uniform float clock,spin,windShift,pixels,mood,shine,flutter;
 uniform vec4 sound;
 uniform float bands[12];
@@ -56,7 +57,8 @@ void main(){
       impulse+=note.y*exp(-front*front*291.-max(0.,t)*.68);
     }
     impulse=min(1.11,impulse);
-    float r=(3.046-2.952*h)*(1.+.063*sound.x+.046*impulse+.041*band);
+    float sweep=crest(h);
+    float r=(3.046-2.952*h)*(1.+.063*sound.x+.046*impulse+.041*band+.069*strike.x+.034*sweep);
     float y=.974+6.747*h;
     if(tree){
       // 128 different boughs. The learned local curve of each needle
@@ -99,8 +101,9 @@ void main(){
       star*=smoothstep(.511,1.,phase);
     }
     col=mix(col,vec3(1.,.648,.167),band*.246);
-    size*=1.+.216*band;
-    energy*=.964+.13*sound.z+.26*shine+.832*band;
+    col=mix(col,glintColor(),.5*sweep);
+    size*=1.+.216*band+.32*sweep+.22*strike.y*phase;
+    energy*=(.964+.13*sound.z+.26*shine+.832*band)*(1.+1.65*sweep+.52*strike.y*phase);
   }else{
     // Four independent comet wakes. The live filament network supplies
     // velocities and cross sections, and flight supplies new destinations.
@@ -352,7 +355,7 @@ export function illumination(models, seed, showTitle = true) {
     wait = 0.24,
     flutter = 0,
     spin = rng() * TAU;
-  const path = w.director[5] < 0 ? -1 : 1;
+  let path = w.director[5] < 0 ? -1 : 1;
   const from = w.director[0] * Math.PI + w.layout[7];
   const title = showTitle ? inscription(w) : null;
   const travel = random(seed ^ 0x90c577);
@@ -364,6 +367,7 @@ export function illumination(models, seed, showTitle = true) {
     start = at;
     duration = length;
     framing = models.nets.flight.sample(travel, 0.291);
+    path = w.take.shot[4] + framing[5] < 0 ? -1 : 1;
     side = side ? -side : framing[3] < 0 ? -1 : 1;
   };
   w.begin();
@@ -377,16 +381,16 @@ export function illumination(models, seed, showTitle = true) {
     wait -= dt;
     change -= dt;
     if (change <= 0 || (air.justBeat && change < 1.46)) {
-      goal += ((rng() < 0.5 ? -1 : 1) * TAU) / 3;
-      change = 8.861 + rng() * 11.174;
+      goal += ((w.take.shot[7] < 0 ? -1 : 1) * TAU) / 3;
+      change = 11.6 - w.take.shot[11] * 4.8;
     }
     mood += (goal - mood) * (1 - Math.exp(-dt * 0.689));
-    if (air.justBeat || wait <= 0) {
+    if (air.accent.fresh || wait <= 0) {
       const p = models.nets.draft.sample(rng, 0.34);
       waves[cursor].set(
         t,
         0.747 + 0.273 * air.pulse,
-        air.justBeat ? 0.03 : rng(),
+        air.accent.fresh ? 0.5 + air.accent.code[9] * 0.477 : clamp(0.5 + p[3] * 0.56),
         0.437 + 0.226 * p[1] + 0.217 * air.level
       );
       cursor = (cursor + 1) % waves.length;
@@ -396,24 +400,33 @@ export function illumination(models, seed, showTitle = true) {
     flutter *= Math.exp(-dt * 1.751);
     spin += dt * (0.413 + 0.891 * air.level + 0.213 * air.rotation + 0.264 * air.response[10]);
     offset += dt * (0.198 + 0.058 * air.rotation + 0.127 * air.level);
-    turn += path * dt * (0.127 + 0.04 * air.energy);
+    turn += path * dt * (0.127 + 0.04 * air.energy + 0.055 * w.take.shot[11]);
   });
   w.bloom = 0.214;
   w.exposure = 0.781;
   w.updates.push((t) => {
-    const q = clamp((t - start) / duration);
+    const progress = clamp((t - start) / duration);
+    const q = progress + 0.119 * w.take.verse[9] * Math.sin(Math.PI * progress);
     // Come out of the branches, circle the whole tree while the lights
     // write their message, skim the lake, then come round the other side.
     const wide = smooth(0, 0.21, q);
     const pass = smooth(0.674, 0.847, q) * (1 - smooth(0.855, 1, q));
     const arc = Math.sin(Math.PI * q);
-    const a = from + turn + 0.491 * framing[0] * arc + 0.314 * pass * framing[1];
+    const lens = w.take.shot;
+    const a = from + turn + 0.491 * framing[0] * arc + 0.314 * pass * framing[1] + 0.3 * lens[7];
     const portrait = w.camera.aspect < 1.21;
     const distance = portrait ? Math.max(20.43, 11.37 / w.camera.aspect) : 14.268;
-    const full = distance + 0.673 * Math.sin(0.558 * offset + 0.978) + 0.512 * framing[6];
+    const full = distance + 1.23 * lens[6] + 0.673 * Math.sin(0.558 * offset + 0.978) + 0.512 * framing[6];
     const r = mix(mix(7.426 + 1.559 * framing[2], full, wide), 9.376 + 1.351 * framing[7], pass);
-    const height = 4.269 + 2.823 * Math.cos(q * TAU + framing[8] * 2.43) + 1.916 * framing[4];
-    const y = mix(mix(4.29 + 3.126 * framing[1], height, wide), 1.529 + 0.915 * framing[9], pass);
+    const height =
+      4.269 + 1.682 * lens[5] + 2.823 * Math.cos(q * TAU + framing[8] * 2.43) + 1.916 * framing[4];
+    const dive = smooth(-0.44, 0.7, w.take.verse[7]);
+    const y = mix(
+      mix(4.29 + 3.126 * framing[1], height, wide),
+      1.529 + 0.915 * framing[9] + 5.01 * dive,
+      pass
+    );
+    w.clarity.value = clamp((4.9 - y) / 4);
     const focus = mix(mix(4.25 + 1.88 * framing[1], 4.192, wide), 3.382 + 0.867 * framing[10], pass);
     w.look(
       [r * Math.sin(a), Math.max(0.917, y), r * Math.cos(a)],
@@ -424,7 +437,7 @@ export function illumination(models, seed, showTitle = true) {
     topper.rotation.y = a + 0.315 * Math.sin(offset);
     topper.rotation.x = 0.054 * Math.cos(offset * 1.729) + 0.47 * Math.atan2(8 - y, r);
     topper.scale.setScalar(0.946 + 0.043 * Math.sin(offset * 3.2) + w.air.pulse * 0.094);
-    controls.mood.value = mood + w.air.response[11] * 0.27;
+    controls.mood.value = mood + w.air.response[11] * 0.27 + 1.83 * w.take.score[10];
     controls.spin.value = spin;
     controls.shine.value = w.air.sparkle;
     controls.flutter.value = flutter;

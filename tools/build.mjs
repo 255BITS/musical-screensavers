@@ -14,6 +14,9 @@ for (const name of [
   'gift',
   'snowman',
   'gingerbread',
+  'dove',
+  'sleigh',
+  'stocking',
   'ribbon',
   'plume',
   'sparks',
@@ -31,6 +34,11 @@ for (const name of [
   'drowse',
   'express',
   'village',
+  'overture',
+  'vantage',
+  'mischief',
+  'carillon',
+  'verse',
 ]) {
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {

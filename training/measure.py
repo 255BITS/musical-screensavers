@@ -29,7 +29,9 @@ def load_generator(folder, name, *, initial_prior=False):
     if meta["name"] != name or hashlib.sha256(data).hexdigest() != meta["sha256"]:
         raise ValueError(f"Bad model name or checksum for {name}")
     if name in dynamics.OUTPUTS:
-        count, inputs, outputs = dynamics.N, dynamics.Z, dynamics.OUTPUTS[name]
+        count, inputs, outputs = dynamics.N, meta["z_dim"], dynamics.OUTPUTS[name]
+        if inputs != dynamics.Z and (inputs != 8 or outputs != 12):
+            raise ValueError(f"Bad input count for {name}")
         header = struct.pack("<4sHHHH", b"PGN2", dynamics.H, count, inputs, outputs)
         model = dynamics.network(inputs, outputs, 0)
         score = dynamics.reference(name, 1907)

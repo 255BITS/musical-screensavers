@@ -1,16 +1,18 @@
 import { world } from './world.js';
 import { Parts, snow, CANDLE, ICE } from './craft.js';
-import { random } from './random.js';
+import { random, mix, smooth } from './random.js';
+import { dedication } from './inscription.js';
 import { sky, lake, peaks, snowfall } from './weather.js';
 import { chalet } from './village.js';
 import { fir, forest, lantern } from './greens.js';
 import { lightShow } from './lights.js';
+import { procession } from './procession.js';
 
-export function wishes(models, seed = 732) {
+export function wishes(models, seed = 732, showTitle = true) {
   const rng = random(seed ^ 101);
   const w = world(models, {
     seed,
-    fields: { village: 2, frost: 32, swell: 16, veil: 8, kindle: 16, draft: 4 },
+    fields: { village: 2, frost: 32, swell: 16, veil: 8, kindle: 16, draft: 4, lace: 16 },
     sky: 0x425894,
     fill: 0x1d2148,
     light: 0x748ac2,
@@ -96,19 +98,53 @@ export function wishes(models, seed = 732) {
   const phase = Math.PI * w.director[0] + w.director[1];
   lake(w, { level: 0, z: 2, depth: 30, waves: 0.32, tint: 0x08122d });
   snowfall(w, { count: 3900, speed: 0.68, size: 0.92 });
+  const pen = showTitle && dedication(w, 'wishes');
+  const crossing = pen && procession(w);
+  w.mirrorScale = 0.557;
+  let start = 0,
+    duration = 40;
+  w.begin = (at, length) => {
+    start = at;
+    duration = length;
+    const shot = w.take.shot;
+    curtain.uniforms.moon.value
+      .set((shot[4] > 0 ? -1 : 1) * (0.297 + 0.081 * shot[10]), 0.246 + 0.089 * shot[5], -1)
+      .normalize();
+    curtain.uniforms.moonRadius.value = 0.032 + 0.009 * shot[6];
+  };
   w.bloom = 0.29;
   w.exposure = 0.81;
   w.updates.push((t) => {
-    curtain.uniforms.aurora.value = 0.484 + 0.11 * w.air.energy + 0.24 * w.air.spectrum.mid;
-    w.bloom = 0.285 + 0.04 * w.air.sparkle;
+    const { shot, verse } = w.take;
+    const time = t - start;
+    const narrow = Math.min(1, w.camera.aspect / 1.12);
+    const sign = {
+      size: (9.42 + 0.67 * verse[10]) * narrow,
+      center: 3.34 + 0.17 * shot[8],
+      depth: -1.7,
+    };
+    const title = (w.titleState = pen ? pen(t, time, duration, sign) : null);
+    const crossingNow = crossing ? crossing(time, title, duration, narrow) : 0;
+    const cover = Math.max(title?.cover || 0, crossingNow);
+    // Give the reflected tip of the tallest sculpture room in frame.
+    // Some passes skim the water. Others rise to look into the valley.
+    const sweep = Math.sin(t * 0.156 + phase);
+    const horizon = smooth(-0.79, 0.86, shot[5] - 0.43 * shot[6]);
+    const low = mix(0.94 - 0.66 * horizon, 1, cover);
+    const reach = mix(0.953 + 0.061 * shot[9], 0.863, low);
+    w.showFlock(1 - cover, mix(4.39, 3.74, low), reach * narrow);
+    curtain.uniforms.aurora.value = 0.63 + 0.11 * w.air.energy + 0.27 * w.air.spectrum.mid;
+    w.clarity.value = 0.51 + 0.46 * low;
+    w.bloom = 0.277 + 0.034 * w.air.sparkle + 0.031 * w.air.accent.glint;
+    const distance = 17.89 + 1.67 * shot[6] + 0.53 * Math.cos(t * 0.185 + phase);
     w.look(
       [
-        (1.051 + 0.35 * w.director[3]) * Math.sin(t * 0.112 + phase),
-        1.65 + 0.514 * w.director[4] + 0.706 * Math.cos(t * 0.151 + phase),
-        16.49 + 0.73 * w.director[5] + 0.51 * Math.cos(0.145 * t + phase),
+        (2.47 * shot[4] + (0.738 + 0.44 * shot[7]) * sweep) * (1 - 0.52 * cover),
+        1.09 + 2.34 * (1 - low) + 0.42 * shot[5] + 0.19 * sweep,
+        distance,
       ],
-      [0.34 * Math.sin(0.271 * t), 3.6, -1.2],
-      40
+      [0.49 * shot[10] + 0.22 * sweep, mix(2.66, 0.434, low), -1.66],
+      44.23 + 2.14 * shot[9] + 1.33 * low
     );
   });
   return w;

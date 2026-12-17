@@ -21,7 +21,22 @@ float fbm(vec2 p) {
   return f;
 }
 `;
+// Bounded highlights travel along the bulbs, branches and aurora. The
+// same phase is evaluated in world space for the lake reflection.
+export const accents = /* glsl */ `
+uniform vec4 strike,chase;
+uniform vec2 grade;
+float crest(float u){
+  float p=mix(u,1.-u,step(chase.w,0.));
+  float d=abs(p-chase.y)-chase.x;
+  return strike.w*(1.-smoothstep(.0,chase.z,abs(d)));
+}
+vec3 glintColor(){
+  return mix(vec3(1.,.36,.074),vec3(.124,.78,1.),smoothstep(-.62,.61,strike.z));
+}
+`;
 export const common = /* glsl */ `
+${accents}
 uniform float clock;
 uniform vec4 sound;
 uniform float bands[12];
@@ -139,7 +154,9 @@ void main(){
     rough=.89;
     base*=.78+.48*edge+.14*noise(loc.xy*160.);
   }else if(kind==7){
-    emissive=albedo*(style.y*pulse(style.z))*(.68+.32*nv)*(1.+1.38*chime(pos));
+    float front=crest(.5+.051*pos.x+.033*pos.y);
+    vec3 lacquer=mix(albedo,glintColor(),.33*front);
+    emissive=lacquer*(style.y*pulse(style.z))*(.68+.32*nv)*(1.+1.72*chime(pos)+2.14*front);
     base*=.32;
   }
   vec3 sun=normalize(keyDir);
@@ -190,7 +207,11 @@ void main(){
   float radius=config.x*length(modelMatrix[0].xyz);
   float energy=pulse(config.y)*(1.-mist(-w.z));
   if(viaduct>.5)energy*=1.+2.3*chime((modelMatrix*vec4(positionWorld,1.)).xyz);
-  vColor=vec4(tint*energy,config.z);
+  vec3 at=(modelMatrix*vec4(positionWorld,1.)).xyz;
+  float front=crest(.5+.051*at.x+.033*at.y);
+  energy*=1.+2.62*front+.56*strike.y;
+  radius*=1.+.27*front+.092*strike.x;
+  vColor=vec4(mix(tint,glintColor()*length(tint),.29*front)*energy,config.z);
   vUv=position.xy;
   w.xy+=position.xy*radius;
   w.z+=radius*.132;

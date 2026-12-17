@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { NeuralAtlas } from './neural.js';
 import { random } from './random.js';
+import { Take } from './score.js';
 import { Currents } from './weather-code.js';
 import { silence } from './audio.js';
 import { vec } from './craft.js';
@@ -42,7 +43,8 @@ export function world(models, options = {}) {
     room = 0,
   } = options;
   const seed = options.seed ?? 735,
-    air = new Currents(models, random(seed));
+    air = new Currents(models, random(seed)),
+    take = new Take(models, seed);
   const rng = random(seed ^ 0x29eb5);
   const layout = models.nets.village.sample(rng, 0.22);
   const director = models.nets.flight.sample(rng, 0.24);
@@ -54,6 +56,9 @@ export function world(models, options = {}) {
     expressRow: uniform(0),
     ...atlas?.uniforms,
     sound: uniform(new T.Vector4()),
+    strike: uniform(new T.Vector4()),
+    chase: uniform(new T.Vector4()),
+    grade: uniform(new T.Vector2()),
     bands: uniform(new Float32Array(12)),
     windShift: uniform(0),
     drift: uniform(new T.Vector2()),
@@ -108,6 +113,18 @@ export function world(models, options = {}) {
       air.advance(1 / 30, sample ? sample((tick + 1) / 30 + (this.audioOffset || 0)) : m);
       for (const fn of simulations) fn(1 / 30, air, (tick + 1) / 30);
     }
+    take.advance(t, air);
+    const accent = air.accent,
+      c = accent.code;
+    const strength = 1 + 0.27 * take.score[11];
+    uniforms.strike.value.set(
+      accent.body * strength,
+      accent.glint * strength,
+      c[8],
+      accent.strength * strength * Math.max(0, 1 - 0.68 * accent.phase)
+    );
+    uniforms.chase.value.set(accent.phase, 0.5 + 0.46 * c[9], 0.113 + 0.053 * c[7], c[10]);
+    uniforms.grade.value.set(take.score[10], take.shot[10]);
     uniforms.sound.value.set(m.bass, m.mid, m.high, air.pulse);
     for (let i = 0; i < 12; i++) {
       uniforms.bands.value[i] = m.detail?.[i] ?? (i < 3 ? m.bass : i < 8 ? m.mid : m.high);
@@ -126,6 +143,7 @@ export function world(models, options = {}) {
   }
   return {
     air,
+    take,
     atlas,
     layout,
     director,

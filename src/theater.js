@@ -6,22 +6,16 @@ import { hearth } from './hearth.js';
 import { railway } from './railway.js';
 import { NeuralAtlas } from './neural.js';
 import { wishes } from './wishes.js';
-import { Program } from './program.js';
+import { Program, menu } from './program.js';
 import { silence } from './audio.js';
 
-const menu = [
-  ['wishes', 31, 51, 1.55],
-  ['railway', 26, 37, 1.01],
-  ['hearth', 26, 43, 0.95],
-  ['illumination', 31, 44, 1.17],
-];
 const sets = { wishes, railway, hearth, illumination };
 export function theater(canvas, gl, models, seed) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false, antialias: false });
   const pipeline = new Pipeline(renderer);
   const only = MIDWINTER_QA ? window.testScene : null;
   const program =
-    MIDWINTER_QA && window.testCut ? window.testCut() : new Program(seed, menu, only, models.nets.village);
+    MIDWINTER_QA && window.testCut ? window.testCut() : new Program(seed, menu, only, models.nets.overture);
   function prepare(row) {
     if (!row.world) {
       const start = performance.now();
@@ -35,11 +29,13 @@ export function theater(canvas, gl, models, seed) {
   }
   function enter(row) {
     const w = prepare(row);
+    w.take.begin(row.start ?? 0, row.sound, row.score);
     if (!program.still) w.begin?.(row.start, row.length);
     if (MIDWINTER_QA) w.audioOffset = program.time - row.elapsed;
     if (MIDWINTER_METER) console.info('Midwinter enters', row.name, Math.round(row.length));
     return w;
   }
+  const rendered = MIDWINTER_QA ? new Set() : null;
   let scene = enter(program.current),
     transitionStart = 0,
     transitionFrames = 0;
@@ -88,6 +84,18 @@ export function theater(canvas, gl, models, seed) {
     },
     ...(MIDWINTER_QA
       ? {
+          // A paw, tongue or crystal can first become visible well after
+          // the first tour. Track actual resource identities including
+          // initially hidden geometry, separately from lazy GPU uploads.
+          inventory() {
+            const all = new Set();
+            for (const row of program.entries) {
+              row.world?.scene.traverse((o) => {
+                if (o.geometry) all.add(o.geometry.id);
+              });
+            }
+            return [...all].sort((a, b) => a - b);
+          },
           // Render at a frozen simulation time, muting only one neural
           // output block per draw. This checks that its consumers affect
           // the final pixels, even if GPU inference itself passes.
@@ -124,8 +132,20 @@ export function theater(canvas, gl, models, seed) {
             };
             try {
               const control = diff();
+              // Keep the music and every particle in place. Measure just
+              // the visual contribution of the new attack generator.
+              const accent = scene.air.accent;
+              const { body, glint, strength } = accent;
+              let transient;
+              try {
+                accent.body = accent.glint = accent.strength = 0;
+                transient = diff();
+              } finally {
+                Object.assign(accent, { body, glint, strength });
+              }
               return {
                 control,
+                transient,
                 layers: scene.atlas.blocks.map(({ name, latents }, index) => {
                   mask.value = index * 26;
                   return { name, count: latents.count, ...diff() };
@@ -174,14 +194,19 @@ export function theater(canvas, gl, models, seed) {
         transitionFrames = 0;
       }
       pipeline.draw(scene, program.current.elapsed, program.blend);
-      if (MIDWINTER_QA)
+      if (MIDWINTER_QA) {
+        scene.scene.traverseVisible((o) => {
+          if (o.geometry) rendered.add(o.geometry.id);
+        });
         return {
+          shown: rendered.size,
           ...renderer.info.render,
           ...renderer.info.memory,
           scene: program.current.name,
           blend: program.blend,
           visits: program.visits,
           pose: scene.swarm?.target.name,
+          passage: scene.passage,
           move: scene.swarm?.mode,
           travel: scene.swarm?.progress,
           level: scene.air.level,
@@ -190,7 +215,12 @@ export function theater(canvas, gl, models, seed) {
           title: scene.titleState,
           eye: scene.camera.position.toArray(),
           site: Array.from(scene.layout),
+          shot: Array.from(scene.take.shot),
+          score: Array.from(scene.take.score),
+          accents: scene.air.accent.count,
+          impact: scene.air.accent.body,
         };
+      }
     },
   };
 }

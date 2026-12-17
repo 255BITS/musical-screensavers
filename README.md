@@ -1,15 +1,15 @@
 # Musical Screensavers
 
-**Midwinter Express** brings four musical Christmas scenes to Steam Game Mode on Bazzite. A reindeer made of lights folds into a bauble. A toy train hauls firs over a frozen lake. Stay by the fire long enough and the tabby wakes up, yawns and curls back up. The tree counts down to Christmas in gold.
+**Midwinter Express** brings four musical Christmas scenes to Steam Game Mode on Bazzite. A reindeer made of lights folds into a bauble. A toy train hauls firs over a frozen lake. A sleepy tabby wakes by the fire and bats at a floating snowflake. The tree counts down to Christmas in gold.
 
-<a href="https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-trailer.mp4">
+<a href="https://github.com/255BITS/musical-screensavers/releases/download/v1.2.0/midwinter-express.mp4">
   <picture>
-    <source media="(prefers-reduced-motion: no-preference)" srcset="previews/trailer.webp">
-    <img src="previews/trailer.jpg" alt="Watch the Midwinter Express trailer. A tree of light above the lake." width="100%">
+    <source media="(prefers-reduced-motion: no-preference)" srcset="previews/sleigh.webp">
+    <img src="previews/sleigh.jpg" alt="Watch the music preview. A sleigh and reindeer made of lights cross the lake under the aurora." width="100%">
   </picture>
 </a>
 
-**[Watch the 53-second trailer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-trailer.mp4)** · [Scenic cut](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express.mp4) · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-1.1.0.zip)** · [Full release and soundtrack](https://github.com/255BITS/musical-screensavers/releases/tag/v1.1.0)
+**[Watch the original trailer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-trailer.mp4)** · **[Watch the 1.2 music preview](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.0/midwinter-express.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.0/midwinter-express-1.2.0.zip)** · [Original soundtrack](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-waltz.flac)
 
 [Prebuilt screensaver](dist/midwinter-express/index.html) · [Installation](#install-or-restore) · [Framework Home](integrations/framework-home) · [How ParticleGAN animates the scenes](#particlegan)
 
@@ -21,18 +21,18 @@ Steam opens one offline HTML file. The saver draws every frame locally. Play you
 
 Open **Steam → Settings → Customization → Screensaver** and choose **midwinter-express** under **User Created**. Preview starts it immediately. Use a controller button or Escape to dismiss it. The existing idle, game, sleep and display settings control when Steam shows it.
 
-In the updated [Framework Home TV app](https://github.com/255BITS/framework-home/tree/main/bazzite) on Bazzite, choose **Screensaver** above **Exit to Steam**. Press Back or B to return to the same page while music keeps playing. Use the [current prebuilt file](dist/midwinter-express/index.html) for this feature. The original 1.1.0 download predates it.
+In the updated [Framework Home TV app](https://github.com/255BITS/framework-home/tree/main/bazzite) on Bazzite, choose **Screensaver** above **Exit to Steam**. Press Back or B to return to the same page while music keeps playing. Use the [current prebuilt file](dist/midwinter-express/index.html) and reopen the Steam tile once after updating the launcher. The new launcher reads the installed file again each time you press **Screensaver**.
 
 Music needs to play through **Bazzite**. For Framework Home, choose **Music → Play on → Soundbar** from either the laptop or TV. **This browser** on the laptop plays locally. With the optional playback meter running, start any player on Bazzite before or during the saver. A TV's own Android apps, another HDMI source or a phone playing through its own speakers are outside that audio path. The local HTML preview runs the quiet choreography. Opening it in an ordinary web browser does not give it access to sound.
 
 | Scene | What to look for |
 | --- | --- |
-| [Wishing lake](previews/live-lake.jpg) | Watch 2,048 lights glide between holiday shapes. Music bends their paths, brightens their trails and ripples the lake. |
-| [The railway](previews/live-crossing.jpg) | Look for five enamel finishes, eight car orders, a glazed observation roof and [loads of gifts or fir trees](previews/railway.jpg). Each visit samples a train, camera and valley. The clock tells local time. |
-| [Christmas Eve](previews/live-hearth.jpg) | The cat twitches an ear, raises its head, yawns, licks its nose and falls asleep. Bass feeds the fire. High notes stir the embers. |
+| [Wishing lake](previews/sleigh.jpg) | Watch 2,048 lights make 15 shapes, from a stocking to a pair of swinging bells. Some visits bring [three doves](previews/doves.jpg) or a sleigh pulled by two reindeer. Watch their reflections and [the letters on the water](previews/lake-lettering.jpg). |
+| [The railway](previews/low-bridge.jpg) | Follow the engine or watch from the water as it rolls across the arches. There are five camera paths, five enamel finishes and eight car orders. Look for a [message above the village](previews/rail-lettering.jpg) as the train leaves. |
+| [Christmas Eve](previews/tabby.jpg) | The tabby may yawn and lick his nose, wash a paw, knead the cushion, follow a snowflake or bat it away. A note can twitch his ear or wake him a little early. Bass feeds the fire and high notes stir the embers. |
 | [Tree of lights](previews/live-tree.jpg) | The camera orbits 65,536 lights, moving in for a close look and pulling back for a greeting. Another 2,048 particles trace the lettering. The date follows the TV's local calendar, including “1 day until Christmas” and “Merry Christmas”. |
 
-Two more frames from this Steam preview show the [snowman over the lake](previews/live-snowman.jpg) and [the observation car crossing the bridge](previews/live-smooth.jpg).
+The 1.2 preview uses the original waltz and sets the calendar to Christmas Eve. The installed saver uses the local date and live sound. Earlier Steam frames show the [snowman over the lake](previews/live-snowman.jpg) and [the observation car crossing the bridge](previews/live-smooth.jpg).
 
 Each start gets a new random seed. The first pass visits all four scenes, then the selection accounts for recent visits, audio and how long each scene has been away. Scene lengths vary. Animated dissolves allow both worlds to keep moving.
 
@@ -55,7 +55,7 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 ## Install or restore
 
-For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-1.1.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.0/midwinter-express-1.2.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
@@ -82,6 +82,7 @@ The sources use ES modules. The tested environment had Node 24, Python 3, Chromi
 npm ci
 npm run build
 npm test
+npm run check:variety
 npm run check:graphics
 npm run package
 ```
@@ -101,7 +102,7 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All four scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The saver contains **27 generators**. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All four scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The saver contains **35 generators**. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 ### What runs each frame
 
@@ -109,18 +110,26 @@ A single [WebGL2 pass](src/neural.js) per visible world evaluates independent ge
 
 | Scene | Parallel networks | Samples per draw |
 | --- | --- | ---: |
-| Lake | village, frost, swell, veil, kindle, draft | 9,984 |
-| Railway | village, frost, swell, veil, draft, express | 9,216 |
+| Lake | village, frost, swell, veil, kindle, draft, lace | 12,032 |
+| Railway | village, frost, swell, veil, draft, express, lace | 11,264 |
 | Hearth | village, frost, veil, flame, kindle, draft | 10,496 |
 | Tree | village, frost, swell, veil, bough, filament, lace | 23,040 |
 
-The common networks control light and landscape (`village`), snow (`frost`) and the aurora (`veil`). The others shape water, sparks, air, train lighting, fire, branches, garlands and lettering. The [graphics test](tools/effects.mjs) freezes time, mutes each of the 25 network outputs in turn and checks that the scene changes. An identical control draw must match exactly. The [tour test](tools/tour.mjs) follows several visits to each scene, checking for changes to the train, cat and greeting while tracking GPU resource use.
+The common networks control light and landscape (`village`), snow (`frost`) and the aurora (`veil`). The others shape water, sparks, air, train lighting, fire, branches, garlands and lettering. The [graphics test](tools/effects.mjs) freezes time, mutes each of the 27 network layers in turn and checks that the scene changes. It also isolates the contribution of musical accents while holding the underlying audio fixed. An identical control draw must match exactly. The [tour test](tools/tour.mjs) follows several visits to each scene, checking for changes to the train, cat and greeting while tracking GPU resource use.
 
 ### How a scene is set up
 
-The CPU also evaluates generators. [Program](src/program.js) uses `village` with recent history and music to choose a scene and duration. Scene builders take samples for the skyline, terrain, houses, trees, chimneys and camera. On each [crossing](src/railway.js), `express` supplies a shared set of values for paint, cargo, car order, direction, viewpoint and speed. The [train](src/engine.js) reuses the same meshes and integrates wheel travel continuously. The camera and rail hardware share a clock.
+The CPU also evaluates generators. [Program](src/program.js) uses `overture` with recent history and music to choose a scene and duration. It avoids immediately repeating an entire sequence of up to 32 scenes when another eligible choice is available. Scene builders take samples for the skyline, terrain, houses, trees, chimneys and camera. On each [crossing](src/railway.js), `express` supplies a shared set of values for paint, cargo, car order, direction, viewpoint and speed. The [train](src/engine.js) reuses the same meshes and integrates wheel travel continuously. The camera and rail hardware share a clock.
 
-Thirteen point generators provide shapes and particle clouds. The `cadence` model samples motion compatible with the current spectrum. The `drowse` model gives the cat a different wake time, tempo and pose. The models were trained on synthetic examples. Three.js, articulated geometry, physics, camera rules and shaders turn the samples into an animation. On devices without hardware WebGL2 a separate Canvas tree uses CPU samples.
+Sixteen point generators provide shapes and particle clouds. The `cadence` model samples motion compatible with the current spectrum. The `drowse` model gives the cat a different wake time, tempo and pose. The models were trained on synthetic examples. Three.js, articulated geometry, physics, camera rules and shaders turn the samples into an animation. On devices without hardware WebGL2 a separate Canvas tree uses CPU samples.
+
+### What the music changes
+
+[Five more generators](src/score.js) work at different time scales. Four listen for energy, tone, rhythm and the rise or fall relative to the last few seconds. `overture` chooses among eligible scenes. `vantage` sets destinations for the camera. `mischief` directs the tabby's gestures and `verse` chooses a sculpture or a line from the [handwritten greetings](src/inscription.js) and shapes its motion. The first scene gets an unrestricted opening draw while the meter starts.
+
+`carillon` responds to individual attacks. A bass hit can carry a warm crest across the bridge lights. Treble can light the edges of the snow and send a quick shimmer through the lettering. A held note decays instead of retriggering. The same sound can lead to a different performance next time.
+
+The [training results](training/#music-and-whole-scenes-in-12) include the spacing measurements, a comparison of two input sizes and a test for loops. All generator weights and learned input tables come directly from ParticleGAN checkpoints.
 
 ### Reuse the greeting
 

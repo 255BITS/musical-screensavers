@@ -1,5 +1,6 @@
 import { clamp, mix, smooth, TAU, random } from './random.js';
 import { pose, motifs } from './sculptures.js';
+import { listen, quiet, verseIndex } from './score.js';
 const { sin, cos, sqrt, floor, exp } = Math;
 const SIDE = 36,
   DEPTH = 8,
@@ -57,7 +58,8 @@ export class Swarm {
     this.turn = 0;
     this.yaw = 0;
     this.spin = 0;
-    this.hold = 2.5 + this.rng() * 2.8;
+    this.verse = listen(models.nets.verse, this.rng, quiet);
+    this.hold = 4.04 + 1.53 * this.verse[6];
     this.isMoving = false;
     this.count = 0;
     this.target = this.pick();
@@ -81,13 +83,10 @@ export class Swarm {
     const options = motifs.filter(
       (name) => !this.seen.includes(name) && (this.models.nets[name] || name === 'lace' || name === 'helix')
     );
-    // A growing lace crystal or rotating tree occasionally returns with a
-    // fresh structure between visits to the more recognizable silhouettes.
-    if (options.includes('lace')) options.push('lace');
-    const name = options[floor(this.rng() * options.length)];
+    const name = options[verseIndex(this.verse, options.length)];
     this.seen.unshift(name);
     this.seen.length = Math.min(3, this.seen.length);
-    return pose(this.models, name, this.rng, this.n);
+    return pose(this.models, name, this.rng, this.n, this.verse);
   }
   depart(air) {
     const rng = this.rng,
@@ -97,21 +96,21 @@ export class Swarm {
     this.isMoving = true;
     this.previous = this.target.tint;
     this.origin.set(this.pos);
+    const v = listen(nets.verse, rng, air.phrase.sound, this.verse);
     this.target = this.pick();
     this.target.xyz = arrange(this.origin, this.target.xyz);
     nets.flight.sample(rng, 0.37, this.route);
     const p = nets.draft.sample(rng, 0.36);
     const candidates = dances.filter((m) => !this.moves.includes(m));
-    this.mode =
-      candidates[floor(clamp(0.5 + 0.37 * p[4] + 0.26 * (rng() - 0.5), 0, 0.9999) * candidates.length)];
+    this.mode = candidates[floor(clamp(0.5 + 0.19 * p[4] + 0.44 * v[11], 0, 0.9999) * candidates.length)];
     this.moves.unshift(this.mode);
     this.moves.length = Math.min(2, this.moves.length);
-    this.sign = p[5] + air.rotation * 0.6 < 0 ? -1 : 1;
-    this.duration = clamp(3.03 + 0.68 * p[0] + rng() * 1.21 - 0.29 * air.energy, 2.67, 4.88);
-    this.hold = clamp(3.44 + 1.17 * p[7] + rng() * 3.16, 3.03, 7.16);
+    this.sign = p[5] + air.rotation * 0.6 + v[7] < 0 ? -1 : 1;
+    this.duration = clamp(3.64 + 0.68 * p[0] - 0.61 * v[5] - 0.29 * air.energy, 2.67, 4.88);
+    this.hold = clamp(4.78 + 0.91 * p[7] + 2.39 * v[6], 3.03, 7.16);
     this.orbits = Array.from({ length: 3 + floor(rng() * 5) }, () => nets.flight.sample(rng, 0.44));
-    this.spin = TAU * (0.36 + 0.65 * rng()) * this.sign;
-    this.waves = 2 + floor(rng() * 4);
+    this.spin = TAU * (0.68 + 0.31 * v[5]) * this.sign;
+    this.waves = 2 + floor(1.925 + 1.9 * v[9]);
     this.pressure = 0;
     this.progress = 0;
     for (let i = 0; i < this.n; i++) {
@@ -171,6 +170,7 @@ export class Swarm {
       3.29 +
       0.094 * sin(air.phase * 1.31) +
       0.087 * music.bass +
+      0.172 * air.accent.body +
       0.066 * air.pulse +
       0.14 * air.response[8] * air.level;
     const p = this.pos,
@@ -203,6 +203,20 @@ export class Swarm {
         gy = cy + target[j + 1] * scale + id[k] * 0.036 * cos(time * 1.7 + phase * 18),
         gz = c * scale;
       if (this.target.name === 'stag') gy += 0.085 * sin(time * 2.82 + target[j] * 1.18);
+      if (this.target.name === 'dove') {
+        const wing =
+          smooth(0.15, 0.86, target[j + 1]) * (1 - smooth(0.02, 0.36, target[j] * this.target.mirror));
+        const flap = sin(time * (2.8 + 0.47 * this.verse[5]) + air.travel * 0.18);
+        gy += 0.128 * flap + wing * (0.302 * flap - 0.18);
+        gz += wing * (0.55 + 0.41 * cos(time * 2.8));
+      }
+      if (this.target.name === 'sleigh') gy += 0.185 * sin(time * 1.8 + target[j] * this.target.mirror);
+      if (this.target.name === 'stocking' || this.target.name === 'bell') {
+        const side = this.target.gap ? Math.sign(target[j]) : 1;
+        const top = this.target.gap ? 0.58 : 0.9;
+        const swing = sin(time * (2.27 + this.verse[7] * 0.39)) * 0.115 + air.accent.body * 0.185;
+        gx += side * (top - target[j + 1]) * swing;
+      }
       if (this.target.name === 'lace' || this.target.name === 'crystal') {
         const angle = this.turn * 0.33 + air.wind * 0.051;
         const ox = gx - cx,
