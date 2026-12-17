@@ -90,9 +90,9 @@ export function keys(models, seed) {
       float impulse=smoothstep(-.32,.54,A.x+.49*D.y+.38*F.z+.29*movement.x);
       float velocity=beat(band);
       float idle=bell(5.1*sin(swift*1.83+float(k)*.234+E.y*2.));
-      stroke=sat(impulse*(.84*velocity+.49*pluck[band])+.54*idle*(1.-tone.w));
+      stroke=sat(impulse*(.84*velocity+.49*pluck[band]+.265*punch[band/4])+.54*idle*(1.-tone.w));
       tension=stroke*(.66+.26*B.w+.17*C.z);
-      tint=ramp(sat(float(band)/11.+.2*B.z+.13*movement.z));
+      tint=ramp(sat(float(band)/11.+.2*B.z+.13*movement.z+.143*wash.x));
     }
   `;
   batch(
@@ -222,8 +222,8 @@ export function pendulum(models, seed) {
       float rate=1.57+.543*f;
       float arm=11.84/(rate*rate);
       float local=beat(i);
-      phase=(swift*.86+3.7)*rate+.103*A.z+.163*C.y+.087*E.y;
-      amp=.508+.16*movement.y+.149*local+.061*B.z;
+      phase=(swift*.86+3.7)*rate+.103*A.z+.163*C.y+.087*E.y+.121*wash.y*(f-.5);
+      amp=.508+.16*movement.y+.149*local+.061*B.z+.081*punch[i%3];
       float theta=amp*sin(phase);
       bob=vec3((float(i)-11.5)*.546,2.72-arm*cos(theta),arm*sin(theta));
       hue=ramp(sat(f+.13*movement.z+.091*F.y+.081*D.w));
@@ -537,9 +537,11 @@ export function turntable(models, seed) {
     float groove=sin(294.*r)*(.21+.79*bell(fwidth(r)*44.));
     float space=smoothstep(1.56,1.61,r)*(1.-smoothstep(3.67,3.71,r));
     float gap=smoothstep(.092,.145,abs(sin((r+.32)*8.33)));
-    vec3 iridescence=.58+.39*cos(vec3(1.1,2.4,4.1)+r*13.+2.*view.x);
+    vec3 iridescence=.58+.39*cos(vec3(1.1,2.4,4.1)+r*13.+2.*view.x+.86*wash.y+.54*inflect.z);
     base+=vec3(.19,.27,.43)*spec*(.51+.62*space);
     base+=space*gap*(vec3(.014,.017,.021)+.19*iridescence*spec)*(1.+.47*groove);
+    float trackGlow=bell(6.53*(r-2.65+.9*sin(swift*.61)));
+    base+=space*gap*iridescence*trackGlow*(.04+.123*punch.x+.063*wash.z);
     base+=vec3(.17)*bell((r-3.765)*72.);
     if(radius<1.26){
       float sun=length(disk-vec2(.17,-.23));
@@ -547,7 +549,7 @@ export function turntable(models, seed) {
       if(sun<.64)card=dye[2];
       for(int k=0;k<5;k++){
         float j=float(k);
-        float horizon=.12+.143*j+.163*cos(3.71*disk.x+.67*j)+.091*sin(7.*disk.x-.36*j+.45*die.x);
+        float horizon=.12+.143*j+.163*cos(3.71*disk.x+.67*j)+.091*sin(7.*disk.x-.36*j+.45*die.x+.53*reverb.y);
         if(disk.y>horizon)card=mix(dye[1],dye[0],j*.26);
       }
       if(radius>1.12)card=dye[0];
@@ -617,7 +619,7 @@ export function metropolis(models, seed) {
     vec3 sky(vec3 ray,vec2 xy){
       vec2 p=ray.xy;
       float cloud=fbm(p*vec2(5.,13.)+clock*.024+salt);
-      vec2 moon=p-vec2(.062+.051*lens.x,.274+.094*movement.y);
+      vec2 moon=p-vec2(.062+.051*lens.x,.274+.094*movement.y+.026*reverb.x);
       float d=length(moon);
       vec3 color=mix(vec3(.003,.005,.019),dye[1]*.36,bell(3.47*p.y));
       color+=mix(dye[0],dye[2],.7)*(.23*bell(7.8*d)+.08*cloud*cloud);
@@ -687,14 +689,14 @@ export function metropolis(models, seed) {
       smoothstep(.09,.16,uv.y)*(1.-smoothstep(.57,.71,uv.y));
     float chance=hash21(k+salt+alpha);
     int band=int(mod(k.y,12.));
-    float lit=smoothstep(.65-.131*beat(band),.79,chance);
+    float lit=smoothstep(.65-.131*beat(band)-.058*punch[band%3],.79,chance);
     float screen=smoothstep(.15,.24,st.y)*(1.-smoothstep(.61,.64,st.y))*
       smoothstep(.076,.091,st.x)*(1.-smoothstep(.23,.258,st.x))*step(.45,fract(alpha*.61213));
     float print=step(.32,fract(st.y*51.))*step(.28,hash21(vec2(floor(st.y*51.),2.)));
     float line=bell((edge-.025)*128.)*smoothstep(.42,.52,st.y)+bell((st.y-.97)*152.);
     vec3 tint=mix(paint,vec3(1.,.69,.43),.39*step(.91,chance));
     vec3 base=vec3(.006,.007,.016)+.017*dye[1]+.022*paint*st.x;
-    base+=tint*glass*lit*(.29+.37*beat(band));
+    base+=tint*glass*lit*(.29+.37*beat(band)+.23*punch.z);
     base+=paint*(screen*(.41+print*.67)+line*.58);
     gl_FragColor=vec4(mix(base,dye[1]*.28,fog(at.z)),1.);
   `,
@@ -873,7 +875,7 @@ export function marbles(models, seed) {
       float r=length(at.xz-post.xy);
       float halo=bell((r-.412)*3.17);
       vec3 hue=ramp(float(i)/11.);
-      tile+=hue*(.17+.23*post.w)*(halo+bell((r-.61)*63.));
+      tile+=hue*(.17+.23*post.w+.113*punch[i%3])*(halo+bell((r-.61-.067*inflect.y)*63.));
       tile+=hue*.54*post.z*bell((r-.43-.84*(1.-post.z))*35.);
     }
     for(int i=0;i<16;i++){

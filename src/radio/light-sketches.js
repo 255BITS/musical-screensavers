@@ -1,0 +1,404 @@
+import { TAU, smooth } from '../random.js';
+
+const { sin, cos, abs, PI } = Math;
+const warm = '#ffe9bf',
+  night = '#090524';
+const hue = (h, l = 63, a = 1) => 'hsl(' + h + ' 92% ' + l + '% / ' + a + ')';
+const frac = (x) => x - Math.floor(x);
+
+function line(c, tint, width) {
+  c.lineWidth = width;
+  c.strokeStyle = tint;
+  c.stroke();
+}
+function fill(c, tint, edge, width = 1.73) {
+  c.closePath();
+  c.fillStyle = tint;
+  c.fill();
+  if (edge) line(c, edge, width);
+}
+
+export function agate({ c, t, m, a, b, d, colors, wash, punch, inflect, gradient, w, h }) {
+  c.rotate(0.21 * sin(0.47 * t) + 0.3 * wash[1]);
+  const span = Math.max(w, h) * 1.61;
+  const ink = gradient(-w, 0, w, 0, colors[0], colors[1], colors[2]);
+  const swing = 63 + 54 * punch[0] + 16 * d[33][1];
+  const folds = Array.from({ length: 128 }, (_, i) => {
+    const x = (i / 64 - 1) * span;
+    return [x, 0.71 * sin(0.0041 * x + t * 0.48) + 0.068 * b[i][0] + 0.42 * wash[0]];
+  });
+  for (let j = 0; j < 157; j++) {
+    const y = (j / 78 - 1) * span;
+    const k = j / 157;
+    c.beginPath();
+    for (const [x, z] of folds) {
+      const q = x + 0.16 * y + 213 * sin(0.006 * y + 0.54 * t) + 39 * z;
+      const r = y + 0.28 * x + swing * cos(0.0091 * x + 0.004 * y + 0.83 * t + 0.31 * inflect[0]);
+      const s = 3.2 / (1 + 0.000004 * (q * q + r * r)) + 0.69 * sin(y * 0.01 + 0.38 * t);
+      c.lineTo(q * cos(s) - r * sin(s), q * sin(s) + r * cos(s));
+    }
+    const color = hue(
+      953 * k - 33 * t + 37 * a[j][1] + 51 * wash[0],
+      33 + 27 * sin(j * 0.24 + t) + 17 * m[j % 12],
+      0.77
+    );
+    line(c, color, 24 + 11 * sin(j * 0.34) + 9 * punch[1]);
+    line(c, j % 7 === 0 ? warm : ink, 1.67 + 3 * m[j % 12]);
+  }
+}
+export function iris({ c, t, m, a, b, d, colors, wash, punch, reverb, oval, spot, gradient }) {
+  const r = 83 + 47 * punch[0] + 12 * sin(t * 1.27) + 21 * wash[2];
+  c.rotate(0.23 * t + 0.41 * wash[1]);
+  spot(0, 0, 582, colors[1] + '68');
+  for (let i = 0; i < 12; i++) {
+    c.rotate(TAU / 12);
+    const k = 369 + 24 * a[i][2] + 54 * m[i];
+    const g = gradient(k, 0, k + 391, 91, colors[i % 3] + '78', colors[(i + 1) % 3] + '0c');
+    for (let j = 0; j < 8; j++) {
+      const open = 71 + 16 * j + 34 * sin(0.71 * t) + 51 * wash[3];
+      c.beginPath();
+      c.moveTo(k, 0);
+      c.bezierCurveTo(k + 99, -open, k + 297, -open, k + 408, 91);
+      c.bezierCurveTo(k + 301, open, k + 89, open, k, 0);
+      fill(c, j === 0 ? g : '#00000000', colors[i % 3] + '8f', 2.1);
+    }
+    oval(k, 0, 41, 54, colors[i % 3], 6);
+    oval(k, 0, 25, 33, colors[i % 3] + '7f', 3);
+  }
+  for (let i = 0; i < 432; i++) {
+    const angle = (TAU * i) / 432;
+    const radius = 288 + 37 * cos(12 * angle) + 21 * a[(i / 4) | 0][0] + 21 * m[i % 12];
+    const curl = 57 * cos(t + 2 * angle) + 27 * b[i][3] + 52 * reverb[0];
+    c.rotate(TAU / 432);
+    c.beginPath();
+    c.moveTo(r - 5, 0);
+    c.bezierCurveTo(122, -curl, 211, curl, radius, 0);
+    line(c, hue(24 * t + 137 * sin(angle * 4) + 23 * d[i][1], 61, 0.79), 3.61 + 2.29 * punch[2]);
+    oval(radius, 0, 2.13, 3.61, warm);
+  }
+  oval(0, 0, r, r, night);
+  oval(0, 0, r, r, warm, 4.33);
+  oval(-0.52 * r, -0.61 * r, 12, 9, '#aaf3ff70');
+}
+export function mosaic({ c, t, a, b, d, m, wash, punch, inflect, colors, oval, gradient, w, h }) {
+  c.rotate(0.13 * t + 0.21 * wash[1]);
+  const dx = 231 + 19 * sin(0.31 * t) + 21 * wash[2];
+  const g = gradient(-112, 0, 114, 0, colors[0] + '8f', colors[1] + 'a2', colors[2] + 'a4');
+  const n = Math.ceil((Math.hypot(w, h) * 1.41) / dx);
+  for (let y = -n; y <= n; y++)
+    for (let x = -n; x <= n; x++) {
+      const k = abs(x * 71 + y * 29) % 512;
+      const cx = dx * (x + (y % 2) * 0.5),
+        cy = dx * 0.866 * y;
+      if (cx * cx + cy * cy > 2.14 * (w * w + h * h)) continue;
+      c.save();
+      c.translate(cx, cy);
+      c.rotate(0.3 * sin(t * 0.58) + 0.17 * inflect[2]);
+      const color = hue(53 * k + 0.61 * cx + 0.21 * cy + 18 * t + 71 * d[k][1]);
+      const r = 56 + 17 * m[k % 12] + 4 * a[k][1];
+      for (let j = 0; j < 6; j++) {
+        c.rotate(PI / 3);
+        oval(r * 0.87, 0, r, r * 0.48, g);
+        oval(r * 0.87, 0, r, r * 0.48, color, 2.32);
+        oval(r * 1.14, 0, r * 0.48, r * 0.29, warm, 1.6 + 2 * punch[2]);
+        oval(r * 1.89, 0, 8 + 6 * abs(b[k][1]), 8, colors[j % 3], 2.32);
+      }
+      const dot = 17 + 23 * punch[0];
+      oval(0, 0, dot, dot, night);
+      oval(0, 0, dot, dot, color, 5.1);
+      oval(0, 0, dot * 0.5, dot * 0.5, warm);
+      c.restore();
+    }
+}
+
+// Use a bounded grid on the software renderer. Each pixel follows its
+// own complex orbit. Reuse the small buffer for the whole scene.
+const frames = new WeakMap();
+function raster(id) {
+  if (!frames.has(id)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 416;
+    canvas.height = 234;
+    const ctx = canvas.getContext('2d');
+    frames.set(id, { canvas, ctx, image: ctx.createImageData(canvas.width, canvas.height) });
+  }
+  return frames.get(id);
+}
+export function julia({ c, t, a, b, d, m, punch, wash, inflect, w, h }) {
+  const { canvas, ctx, image } = raster(a),
+    data = image.data;
+  const angle = 0.08 * t + 0.41 * wash[1] + 0.27 * a[0][2];
+  const scale = 0.0087 + 0.0029 * sin(0.236 * t + 0.21 * d[0][1]) + 0.0014 * wash[2];
+  const dx = scale * cos(angle),
+    dy = scale * sin(angle);
+  const x0 = -0.77 + 0.043 * cos(0.068 * t + 0.48 * b[33][0]);
+  const y0 = 0.136 + 0.034 * sin(t * 0.14) + 0.009 * inflect[0];
+  const palette = Array.from({ length: 64 }, (_, i) => {
+    const u = i * 0.331 + 0.46 * t + 0.53 * wash[0];
+    const k = (0.63 + 0.37 * m[i % 12]) * (0.84 + 0.26 * punch[2]);
+    return [0, 2.08, 4.19].map((a) => 12 + (117 + 91 * k) * (0.5 + 0.49 * cos(u + a)));
+  });
+  let j = 0;
+  for (let row = -117; row < 117; row++)
+    for (let col = -208; col < 208; col++) {
+      let x = dx * col - dy * row - 0.14,
+        y = dy * col + dx * row,
+        trap = 1;
+      let k = 0;
+      for (; k < 36; k++) {
+        const r = x * x + y * y;
+        if (r > 9) break;
+        trap = Math.min(trap, abs(r - 0.41));
+        [x, y] = [x * x - y * y + x0, 2 * x * y + y0];
+      }
+      const v = palette[(k * 2 + Math.floor(19 * trap)) % 64];
+      const exposure =
+        (k === 36 ? 0.38 : 0.68) + 0.46 * Math.exp(-12 * trap) + 0.19 * punch[0] * sin(k * 0.7 + t);
+      data[j++] = v[0] * exposure;
+      data[j++] = v[1] * exposure;
+      data[j++] = v[2] * exposure;
+      data[j++] = 255;
+    }
+  ctx.putImageData(image, 0, 0);
+  const unit = Math.max(w, (h * 16) / 9) * 1.26;
+  c.drawImage(canvas, -unit, (-unit * 9) / 16, 2 * unit, (unit * 9) / 8);
+}
+export function eclipse({ t, c, oval, spot, a, b, d, m, wash, punch, inflect, colors }) {
+  const r = 246 + 24 * wash[2];
+  spot(0, 0, 713, colors[2] + '99');
+  c.rotate(0.081 * t);
+  c.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 12; i++) {
+    c.rotate(TAU / 12);
+    for (let j = 0; j < 23; j++) {
+      const k = 23 * i + j;
+      const x = 327 + 176 * m[i] + 77 * cos(2.7 * i + 0.48 * t) + 129 * a[k][1] + 56 * punch[0];
+      const y = 117 + 83 * b[k][0] + 31 * inflect[1];
+      c.beginPath();
+      c.moveTo(r * 0.73, -76);
+      c.bezierCurveTo(x, -y, x + 119 * d[k][2], y, r * 0.77, 71);
+      line(c, colors[(j / 8) | 0] + '85', 0.91 + 1.38 * punch[2]);
+    }
+  }
+  c.globalCompositeOperation = 'source-over';
+  spot(0, 0, r * 1.48, '#ffffa8dc');
+  oval(0, 0, r, r, colors[2]);
+  oval(0, 0, r, r, warm, 7.14);
+  spot(r * cos(t * 0.17), r * sin(t * 0.17), 156, '#fffde3d8');
+  oval(16 * cos(0.33 * t), 15 * sin(0.26 * t), r - 3, r - 3, '#040716');
+}
+export function vitrail({ c, t, m, a, b, d, oval, colors, wash, punch, inflect, w, h }) {
+  const distance = Math.hypot(w, h) * 1.38;
+  for (let j = 12; j >= 0; j--) {
+    const q = (j + frac(t * 0.58)) / 13;
+    const r = distance * Math.pow(q, 2.16);
+    c.save();
+    c.translate(98 * cos(0.24 * t + 2 * q), 64 * sin(0.36 * t + 3 * q));
+    c.rotate(0.24 * t + q * (1.17 + 0.21 * wash[1]) + 0.24 * sin(12 * q + 0.11 * inflect[0]));
+    c.globalAlpha = smooth(0, 0.147, q) * (1 - smooth(0.917, 1, q));
+    for (let i = 0; i < 12; i++) {
+      const k = i + 12 * ((j - Math.floor(t * 0.58) + 1024) & 15);
+      const y = r * (0.144 + 0.061 * m[i] + 0.013 * d[k][0]);
+      c.rotate(TAU / 12);
+      c.beginPath();
+      c.moveTo(1.13 * r, -r * 0.311);
+      c.lineTo(1.13 * r, r * 0.311);
+      c.quadraticCurveTo(0.156 * r, 0.0, 1.13 * r, -0.311 * r);
+      fill(c, colors[k % 3] + 'a0', night, 4);
+      oval(r, 0, r * 0.22, y * 0.85, night);
+      oval(r, 0, r * 0.216, y * 0.81, warm, 2);
+      for (let l = 0; l < 7; l++) {
+        const phi = (l * TAU) / 7 + 0.27 * b[k][3] + 0.42 * wash[3];
+        oval(
+          r + 0.116 * r * cos(phi),
+          y * 0.46 * sin(phi),
+          r * 0.053,
+          y * (0.231 + 0.146 * punch[0]),
+          hue(45 * i + 21 * t + 81 * a[k][0])
+        );
+      }
+      oval(r, 0, y * 0.286, y * 0.286, colors[2], 3 + 2 * punch[2]);
+    }
+    c.restore();
+  }
+}
+export function mirage({
+  c,
+  t,
+  w,
+  h,
+  rect,
+  oval,
+  line,
+  spot,
+  a,
+  b,
+  d,
+  m,
+  wash,
+  punch,
+  inflect,
+  gradient,
+  colors,
+}) {
+  const x = w * 1.31,
+    y = h * 1.39;
+  const moon = -156 + 46 * sin(0.34 * t) + 61 * wash[1];
+  const moonY = -164 + 27 * cos(0.19 * t);
+  const r = 154 + 17 * punch[0] + 14 * wash[2];
+  rect(-x, -y, x * 2, y + 61, gradient(0, -y * 0.76, 0, 73, night, colors[1], colors[2], warm));
+  for (let i = 0; i < 314; i++)
+    oval(x * a[i][1], -y * abs(d[i][1]), 1.87 + 1.31 * m[i % 12], 1.82, '#ffffffad');
+  spot(moon, moonY, 274, warm + '85');
+  c.save();
+  c.translate(moon, moonY);
+  c.rotate(0.39 + 0.093 * wash[0]);
+  oval(0, 0, r * 1.53, r * 0.286, colors[0], 14, PI, TAU);
+  oval(0, 0, r, r, gradient(-r, r, r, -r, night, colors[1], warm));
+  for (let i = 0; i < 12; i++)
+    oval(0, 0, r * (1.23 + i * 0.031), r * (0.219 + 0.0061 * i), i % 3 ? colors[0] : warm, 2, 0, PI);
+  c.restore();
+  oval(281, -152, 62, 62, gradient(219, -113, 324, -197, night, colors[0]));
+  for (let j = 0; j < 2; j++) {
+    c.beginPath();
+    c.moveTo(-x, 83);
+    for (let i = 0; i <= 164; i++) {
+      const q = i / 82 - 1;
+      const k = i + 161 * j;
+      c.lineTo(
+        q * x,
+        51 -
+          (42 + 84 * b[k][0] + 79 * (1 + sin(12 * q + t * 0.17 + j))) * abs(q) * (1 - j * 0.37) -
+          26 * m[i % 12]
+      );
+    }
+    c.lineTo(x, 83);
+    fill(c, j ? night : '#371f60');
+  }
+  rect(-x, 61, 2 * x, y, gradient(0, 61, 0, y, colors[1], '#131147', '#050728'));
+  for (let i = 0; i < 482; i++) {
+    const v = frac(t * 0.169 + i * 0.618);
+    const px = moon + 143 * b[i][2] + v * 112 * cos(47 * v + t + i);
+    const width = 43 + 63 * abs(a[i][1]) + 43 * m[i % 12];
+    const py = 61 + y * v * v;
+    c.globalAlpha = (0.31 + 0.36 * d[i][3] + 0.26 * punch[3]) * (1 - v);
+    line(px - width, py, px + width, py, i % 2 ? warm : colors[2], 2.57 + v * 3.71);
+    const small = 312 + 91 * a[i][0] + inflect[0] * 64 * v;
+    line(small - width * 0.4, py, small + width * 0.4, py, colors[0], 1.8 + v * 4.31);
+  }
+}
+export function trefoil({ c, t, a, b, d, m, oval, wash, punch, inflect, spot }) {
+  const beads = [];
+  const tilt = 0.38 * sin(0.21 * t) + 0.34 * wash[1];
+  c.rotate(0.16 * t);
+  spot(0, 0, 471, '#522bc953');
+  for (let i = 0; i < 486; i++) {
+    const u = (i * TAU) / 486,
+      q = 3 * u + 0.21 * t;
+    const r = 244 + (119 + 21 * wash[2]) * cos(q);
+    const z = 118 * sin(q) + 11 * d[i][0];
+    const x = r * cos(2 * u),
+      y = r * sin(2 * u);
+    const size = 53 + 9 * m[i % 12] + 7 * a[i][3] + 13 * punch[0] * cos(4 * u + t);
+    beads.push({ x, y: y * cos(tilt) - z * sin(tilt), z: z * cos(tilt) + y * sin(tilt), size, i });
+  }
+  for (const { x, y, i, size } of beads.sort((q, r) => q.z - r.z)) {
+    const hueAt = (360 * i) / 486 + 27 * t + 17 * b[i][1];
+    oval(x, y, size, size, hue(hueAt, 34));
+    oval(x - size * 0.17, y - size * 0.19, size * 0.72, size * 0.74, hue(hueAt + 43, 56));
+    oval(x - size * 0.3, y - size * 0.31, size * 0.34, size * 0.42, hue(hueAt + 81, 76));
+    if (i % 9 === 0) oval(x, y, size, size, warm, 2.91 + 1.73 * inflect[0]);
+  }
+}
+export function harmonograph({ c, t, a, b, d, colors, m, spot, meter, wash, punch, inflect }) {
+  c.rotate(0.088 * t + 0.23 * wash[1]);
+  spot(0, 0, 396, colors[1] + '42');
+  c.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 12; i++) {
+    const phase = (i - 6) * (0.131 + 0.041 * wash[3]) + 0.063 * a[i][1];
+    for (let j = 0; j < 12; j++) {
+      c.beginPath();
+      for (let l = 0; l <= 24; l++) {
+        const age = (j + l / 24) / 12;
+        const q = t * 0.67 + phase - TAU * age;
+        const r = 232 + 43 * sin(3 * q + 0.16 * t) + 21 * b[i][2] + 32 * punch[0];
+        const y = 128 + 42 * d[i][3] + 41 * meter.ago(i, Math.floor(121 * age));
+        const x = r * cos(q * 2) + y * cos(5 * q + 0.23 * t + phase + 0.26 * inflect[1]);
+        const h = r * sin(q * 2) - y * sin(5 * q + 0.23 * t + phase);
+        c.lineTo(x, h);
+        if (!j && !l) spot(x, h, 33 + 21 * m[i], colors[i % 3] + '8c');
+      }
+      line(c, hue(i * 28 + 17 * t, 51, (12 - j) * 0.044), 2.21 + 3.71 * m[i]);
+    }
+  }
+}
+export function bloom({ c, t, a, b, d, m, gradient, oval, spot, punch, wash, inflect, colors }) {
+  c.rotate(0.16 * t + 0.21 * wash[1]);
+  spot(0, 0, 452, colors[1] + '5c');
+  const start = Math.floor(t * 0.039 * 233);
+  for (let i = 232; i >= 0; i--) {
+    const j = (((i - start) % 233) + 233) % 233;
+    const q = (i + frac(t * 0.039 * 233)) / 233;
+    const k = Math.sqrt(q);
+    const r = k * 281;
+    const scale = smooth(0, 0.08, q) * (1 - smooth(0.856, 1, q));
+    const extent = (73 + k * 117 + 42 * m[j % 12] + 21 * a[j][0]) * scale;
+    const width = scale * (29 + k * 41 + 13 * punch[1] + 14 * b[j][0]);
+    const angle = j * 2.39996 + 0.12 * sin(4.71 * q + t) + 0.13 * inflect[0] * k;
+    const h = 132 * k + 18 * t + 29 * d[j][0] + 66 * wash[0];
+    c.save();
+    c.rotate(angle);
+    c.translate(r, 0);
+    c.rotate(0.41 * sin(12 * q - t) + 0.18 * punch[0]);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.bezierCurveTo(extent * 0.41, -width, extent * 0.7, -width, extent, 0);
+    c.bezierCurveTo(extent * 0.71, width, extent * 0.42, width, 0, 0);
+    fill(c, gradient(0, 0, extent, 0, night, hue(h, 42), hue(h + 32, 74)), hue(h, 79), 2.27);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.quadraticCurveTo(0.81 * extent, width * 0.27, extent, 0);
+    line(c, '#fffdbc70', 1.8);
+    c.restore();
+  }
+  spot(0, 0, 87, colors[2] + 'df');
+  for (let i = 0; i < 81; i++) oval(a[i][2] * 47, d[i][3] * 49, 4, 4, warm);
+}
+export function lava({ c, t, w, h, a, b, d, m, punch, inflect, wash }) {
+  const state = raster(a);
+  const { canvas, ctx, image } = state;
+  const width = canvas.width,
+    height = canvas.height;
+  const grid = (state.grid ??= new Float32Array(width * height));
+  grid.fill(0);
+  for (let i = 0; i < 21; i++) {
+    const q = t * (0.263 + 0.077 * a[i][1]) + 2.4 * i + d[i][1];
+    const x = width * 0.5 + 121 * cos(q) + 17 * b[i][2] + 11 * inflect[1];
+    const y = height * 0.5 + 69 * sin(q * 0.81 + 0.93 * i) + 9 * a[i][0];
+    const r = 24 + 13 * m[i % 12] + 7 * d[i][3] + 8 * punch[i % 4];
+    const rr = 1 / (r * r);
+    for (let row = Math.max(1, Math.floor(y - 1.5 * r)); row < Math.min(height - 1, y + 1.5 * r); row++) {
+      const dy = (row - y) ** 2;
+      for (let j = Math.max(1, Math.floor(x - 1.5 * r)); j < Math.min(width - 1, x + 1.5 * r); j++) {
+        const f = Math.max(0, 1 - 0.47 * rr * ((x - j) ** 2 + dy));
+        grid[row * width + j] += f * f;
+      }
+    }
+  }
+  const data = image.data;
+  for (let i = 0; i < grid.length; i++) {
+    const g = grid[i];
+    if (g < 0.183) {
+      data[i * 4 + 3] = 0;
+      continue;
+    }
+    const n = grid[i + 1] + grid[i + width] - grid[i - 1] - grid[i - width];
+    const shade = 126 + 81 * Math.max(-1, Math.min(1, n * 12)) + 43 * Math.exp(-7 * (g - 0.18));
+    for (let j = 0; j < 3; j++)
+      data[4 * i + j] = shade * (0.66 + 0.49 * sin(j * 2.091 + 4.6 * g + 0.41 * t + 1.73 * wash[0]));
+    data[i * 4 + 3] = Math.min(255, 2217 * (g - 0.183));
+  }
+  ctx.putImageData(image, 0, 0);
+  const r = Math.min(w, (h * 16) / 9) * 1.16;
+  c.drawImage(canvas, -r, (-r * 9) / 16, r * 2, (r * 9) / 8);
+}

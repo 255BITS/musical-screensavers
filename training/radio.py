@@ -1,10 +1,9 @@
-"""Synthetic music and movement examples for the year-round collection.
+"""Joint distributions of musical phrases, movement and local structure."""
 
-All variables are generated at training time. The actual sound stays on the
-player. A scene is a distribution of correlated choices, never a timeline.
-"""
-
+import json
 import math
+from functools import cache
+from pathlib import Path
 
 import torch
 
@@ -33,7 +32,26 @@ SCORES = {
     "helix": (0.64, 0.54, 0.50, 0.72, -0.47, 0.91, 0.73, 0.46),
     "terrain": (0.85, 0.58, 0.80, 0.83, 0.53, 0.46, -0.78, 0.89),
 }
-DIRECTORS = ("setlist", *SCORES)
+REEF = {
+    "eclipse": (0.96, 0.64, 0.82, 0.91, -0.65, 0.34, 0.81, 0.57),
+    "vitrail": (0.66, 1.08, 0.94, 0.73, 0.47, -0.72, -0.65, 0.84),
+    "comb": (0.43, 0.91, 0.39, 0.56, -0.34, 0.87, 0.66, -0.37),
+    "mirage": (0.58, -0.67, 0.42, 0.96, 0.53, 0.78, 0.94, 0.22),
+    "octopus": (0.87, 0.82, 0.71, 0.54, 0.27, 0.92, -0.61, 0.43),
+    "moonbell": (0.74, -0.53, 0.54, 0.82, -0.45, -0.69, 0.78, -0.46),
+    "manta": (0.61, 0.55, 0.35, 0.94, 0.82, -0.41, -0.76, 0.29),
+    "cuttle": (0.49, 1.04, 0.86, 0.65, -0.33, 0.55, 1.06, 0.76),
+    "trefoil": (0.82, 0.58, 0.76, -0.39, 0.68, 0.81, -0.54, 0.91),
+    "harmonograph": (0.38, 0.94, 0.89, 0.73, -0.48, 0.36, 0.85, 0.68),
+    "bloom": (0.68, -0.77, 0.54, 1.02, -0.61, -0.73, 0.98, 0.52),
+    "lava": (0.97, -0.49, 0.58, 0.69, 0.56, 0.44, 0.73, -0.25),
+    "agate": (0.82, 0.91, 0.72, 0.87, 0.41, -0.94, 0.88, 0.53),
+    "iris": (1.03, 0.74, 0.98, 0.45, -0.79, 0.22, -0.77, 0.76),
+    "mosaic": (0.41, 0.93, 1.05, 0.84, 0.52, -0.85, 0.63, 0.93),
+    "julia": (0.78, -0.89, 0.69, 0.82, -0.63, 0.64, 1.07, 0.46),
+}
+TEXTURES = ("cilia", "tendril", "chromatophore", "corona", "facet", "viscous")
+DIRECTORS = ("setlist", *SCORES, *REEF)
 FIELDS = (
     "drift",
     "orbit",
@@ -47,7 +65,14 @@ FIELDS = (
     "braid",
     "caustic",
     "overtone",
+    *TEXTURES,
 )
+
+
+@cache
+def phrases():
+    codes = Path(__file__).with_name("phrases.json")
+    return torch.tensor(json.loads(codes.read_text()), dtype=torch.float32) / 127
 
 
 def sequence(name, a, b, c, d, e, f, g, h):
@@ -56,6 +81,24 @@ def sequence(name, a, b, c, d, e, f, g, h):
     tone = t(1.33 * b - 0.16 * a)
     attack = t(1.31 * c + 0.35 * a)
     rise = t(1.43 * d + 0.31 * c)
+    if name in REEF:
+        # Equal mixture of phrases measured from two instrumental scores
+        # and broad synthetic coverage for music outside their range.
+        codes = phrases()
+        index = ((a + 1) * len(codes)).long().clamp_max(len(codes) - 1)
+        measured = codes[index].unbind(1)
+        level, tone, attack, rise = (
+            torch.where(a < 0, x, y)
+            for x, y in zip(
+                measured,
+                (
+                    t(1.42 * (2 * a - 1) + 0.28 * c),
+                    t(1.33 * b - 0.16 * (2 * a - 1)),
+                    t(1.31 * c + 0.35 * (2 * a - 1)),
+                    rise,
+                ),
+            )
+        )
     if name == "setlist":
         # Four musical affinities followed by duration, transition,
         # position within a family and the strength of the arrangement.
@@ -70,7 +113,9 @@ def sequence(name, a, b, c, d, e, f, g, h):
             0.94 * h - 0.31 * e + 0.71 * level + 0.39 * rise,
         )
     else:
-        low, bright, hit, change, follow, sway, hue, speed = SCORES[name]
+        low, bright, hit, change, follow, sway, hue, speed = (
+            REEF[name] if name in REEF else SCORES[name]
+        )
         weight = t(low * (level - 0.61 * tone) + 0.42 * g)
         spark = t(bright * tone + hit * attack + 0.27 * h)
         impulse = t(change * rise + 0.49 * attack + 0.51 * f)
@@ -256,6 +301,91 @@ def field(name, a, b, c, d, e, f, g, h):
             f + 0.53 * sin(2 * phase + e),
             g + 0.46 * cos(3 * phase + f),
             h - 0.38 * b + 0.37 * g,
+        )
+    elif name == "cilia":
+        # Adjacent comb plates pass a narrow spectral highlight down a row.
+        phase = math.pi * a + 0.58 * b
+        speed = 1.19 * c - 0.56 * d
+        v = (
+            0.81 * cos(phase) + 0.33 * e,
+            0.82 * sin(phase) + 0.28 * f,
+            speed,
+            d + 0.34 * a,
+            e - 0.43 * d,
+            f + 0.51 * sin(2 * phase + g),
+            g + 0.41 * speed,
+            h - 0.48 * e,
+        )
+    elif name == "tendril":
+        # Roll at the tip follows a wave of curvature along the arm.
+        curl = t(1.27 * a + 0.47 * b)
+        wave = math.pi * c - 0.75 * curl
+        v = (
+            curl,
+            b - 0.39 * d,
+            0.74 * cos(wave) + 0.27 * g,
+            0.71 * sin(wave) + 0.34 * d,
+            e + 0.47 * curl,
+            f - 0.54 * curl.abs(),
+            g + 0.44 * f,
+            h - 0.41 * f + 0.25 * d,
+        )
+    elif name == "chromatophore":
+        # Pigment sacs open in a travelling patch above reflective cells.
+        spread = t(1.38 * b + 0.61 * sin(3.34 * a))
+        depth = t(1.24 * c - 0.55 * spread)
+        v = (
+            1.12 * a,
+            spread,
+            depth,
+            d + 0.52 * depth,
+            e + 0.41 * spread,
+            f - 0.66 * depth,
+            g + 0.44 * f + 0.32 * d,
+            h - 0.48 * g,
+        )
+    elif name == "corona":
+        # Arches bridge two footpoints around a magnetized rim.
+        theta = math.pi * a + 0.45 * f
+        radius = 0.72 + 0.35 * b
+        arch = t(1.31 * c - 0.43 * d)
+        v = (
+            radius * cos(theta),
+            radius * sin(theta),
+            arch,
+            d + 0.58 * b,
+            e + 0.39 * arch,
+            f - 0.43 * d,
+            g + 0.48 * arch,
+            h + 0.47 * e - 0.35 * b,
+        )
+    elif name == "facet":
+        # Cut, tilt and edge width determine refraction and spectral split.
+        angle = math.pi * b + 0.34 * a
+        slope = t(1.36 * c + 0.46 * f)
+        v = (
+            a - 0.41 * slope,
+            0.79 * cos(angle) + 0.27 * d,
+            0.78 * sin(angle) + 0.32 * e,
+            slope,
+            e - 0.55 * slope,
+            f + 0.41 * d,
+            g - 0.71 * a,
+            h + 0.65 * slope,
+        )
+    elif name == "viscous":
+        # A buoyant bulb pulls the surrounding thin film into a neck.
+        lift = t(1.29 * c + 0.43 * b)
+        strain = t(d - 0.73 * lift + 0.34 * f)
+        v = (
+            a + 0.38 * sin(2.82 * b),
+            b + 0.47 * strain,
+            lift,
+            strain,
+            e + 0.51 * lift,
+            f - 0.48 * strain,
+            1.13 * g + 0.46 * a,
+            h + 0.56 * g - 0.32 * d,
         )
     else:
         raise ValueError(name)

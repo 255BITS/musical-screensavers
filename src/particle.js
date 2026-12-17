@@ -1,19 +1,24 @@
+import { unpackModel } from './weights.js';
+
 // CPU inference keeps the small generative models independent of the drawing
 // engine. The learned latent table, biases and all kernels are in the bundle.
 export class ParticleGAN {
   constructor(bytes) {
     const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const magic = data.getUint32(0);
-    const motion = magic === 0x50474e32;
+    const conditional = magic === 0x50474e33;
+    const motion = conditional || magic === 0x50474e32;
+    this.conditions = conditional ? 16 : 0;
     const h = (this.width = data.getUint16(4, true));
     const n = (this.count = data.getUint16(6, true));
     const z = (this.latent = motion ? data.getUint16(8, true) : 2);
     const out = (this.outputs = motion ? data.getUint16(10, true) : 2);
+    const inputs = (this.inputs = z + this.conditions);
     const header = motion ? 12 : 8;
     const valid = motion
-      ? h === 48 && n === 1536 && (out === 8 || out === 12) && (z === 6 || z === 8)
+      ? h === 48 && n === 1536 && (out === 8 || (!conditional && out === 12)) && (z === 6 || z === 8)
       : magic === 0x50474e31 && h === 32 && n === 2048;
-    if (!valid || bytes.length !== header + 4 * (n * z + h * (z + 1) + h * (h + 1) + out * (h + 1))) {
+    if (!valid || bytes.length !== header + 4 * (n * z + h * (inputs + 1) + h * (h + 1) + out * (h + 1))) {
       throw new Error('Invalid Midwinter ParticleGAN model');
     }
     const v = (this.weights = new Float32Array(
@@ -22,14 +27,14 @@ export class ParticleGAN {
       (bytes.length - header) / 4
     ));
     this.prior = v.subarray(0, n * z);
-    this.code = new Float32Array(z);
+    this.code = new Float32Array(inputs);
     this.left = new Float32Array(h);
     this.right = new Float32Array(h);
     this.evaluations = 0;
   }
   run(code, offset, output, index) {
     const h = this.width,
-      z = this.latent,
+      z = this.inputs,
       m = this.outputs,
       v = this.weights;
     const a = this.left,
@@ -62,9 +67,12 @@ export class ParticleGAN {
     this.evaluations++;
     return output;
   }
-  table() {
+  table(condition) {
     const out = new Float32Array(this.count * this.outputs);
-    for (let i = 0; i < this.count; i++) this.run(this.prior, i * this.latent, out, i * this.outputs);
+    for (let i = 0; i < this.count; i++) {
+      if (this.conditions) this.between(i, i, 0, out, i * this.outputs, condition);
+      else this.run(this.prior, i * this.latent, out, i * this.outputs);
+    }
     return out;
   }
   // Interpolate *latent codes*, then evaluate the nonlinear network.
@@ -78,23 +86,22 @@ export class ParticleGAN {
       at
     );
   }
-  between(i, j, amount, target, at = 0) {
+  between(i, j, amount, target, at = 0, condition) {
     const z = this.latent;
+    // A PGN3 generator receives the actual frame after the latent code.
+    // Only the learned style interpolates between rows of the prior.
+    if (this.conditions) {
+      if (condition?.length !== this.conditions) throw Error('Missing audio condition');
+      this.code.set(condition, z);
+    }
     for (let k = 0; k < z; k++) {
       this.code[k] = (1 - amount) * this.prior[i * z + k] + amount * this.prior[j * z + k];
     }
     return this.run(this.code, 0, target, at);
   }
 }
-export function generate(bytes) {
-  return new ParticleGAN(bytes).table();
-}
-function decode(encoded) {
-  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(encoded);
-  const binary = atob(encoded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
+export function generate(bytes, condition) {
+  return new ParticleGAN(bytes).table(condition);
 }
 
 // A visit uses a small subset of the collection. Decode each weight
@@ -116,7 +123,7 @@ export function infer(models) {
   const result = { nets };
   for (const [key, encoded] of Object.entries(models)) {
     defer(nets, key, () => {
-      const net = new ParticleGAN(decode(encoded));
+      const net = new ParticleGAN(unpackModel(encoded));
       // Directors match incoming sound to rows of a learned joint law.
       if (net.outputs === 12 && key !== 'flight' && key !== 'cadence') net.context = net.table();
       return net;

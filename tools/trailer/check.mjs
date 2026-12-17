@@ -1,11 +1,12 @@
 // Decode every frame. The winter trailer alternates 30 and 60 Hz scenes.
-// Night Drive draws a new frame every 1/30 second for the whole film.
+// Each music film draws a new frame every 1/30 second for the whole film.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 
-const gallery = process.argv[2] === '--music';
+const reef = process.argv[2] === '--reef';
+const gallery = reef || process.argv[2] === '--music';
 const path = gallery
-  ? process.argv[3] || 'previews/music-visuals.mp4'
+  ? process.argv[3] || (reef ? 'previews/electric-reef.mp4' : 'previews/music-visuals.mp4')
   : process.argv[2] || 'previews/midwinter-express-trailer.mp4';
 const fps = gallery ? 30 : 60;
 const duration = gallery ? 64 : 52.8;

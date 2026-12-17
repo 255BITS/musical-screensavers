@@ -132,7 +132,7 @@ function openings(Director) {
 }
 const fixed = openings(FixedAngles);
 const varied = openings(Playlist);
-assert.ok(varied > 19.5 && varied > fixed);
+assert.ok(varied > 35 && varied > fixed);
 
 // Keep the seed, loudness and beat fixed. Count the next five decisions
 // before the constraint to finish the rotation starts dominating the music.

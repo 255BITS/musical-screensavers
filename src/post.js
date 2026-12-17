@@ -180,6 +180,7 @@ export class Pipeline {
       return;
     }
     if (world.generate) world.generate(renderer);
+    if (world.prepass) world.prepass(renderer, source.width, source.height);
     if (world.reflect) world.reflect(renderer, source.width, source.height);
     renderer.setRenderTarget(source);
     renderer.render(world.scene, world.camera);

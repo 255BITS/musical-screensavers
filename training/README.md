@@ -1,6 +1,6 @@
 # ParticleGAN in Midwinter Express
 
-The saver includes 93 trained generators. Every model in 1.4 comes directly from the upstream [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` trainer. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+The saver includes **117 trained generators**. Version 1.5 uses [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` throughout. Of these generators, 115 use `GANTrainer.step` and the two [music-conditioned generators](#electric-reef-in-15) use the same recipe's components with paired sound inputs. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
@@ -36,7 +36,7 @@ Think of casting the particles' shadows onto a ruler. Each step drew 4,096 fresh
 
 ## What changed inside the GAN training run
 
-[train.py](train.py) keeps the same 2 → 32 → 32 → 2 generator, 2,048 learned inputs, 2 → 32 → 32 → 1 critic and 64-example batches. Each optimization step is a call to [GANTrainer.step](https://github.com/HyperGAN/ParticleGAN/blob/03ab6ad137bbc519f9ebe3217d55690718a15888/particlegan/training.py). The [upstream loss](https://github.com/HyperGAN/ParticleGAN/blob/03ab6ad137bbc519f9ebe3217d55690718a15888/particlegan/_unified_v20/loss.py) has its own coupling and transport terms. GAN-only here means the unmodified ParticleGAN training algorithm owns every update.
+[train.py](train.py) keeps the same 2 → 32 → 32 → 2 generator, 2,048 learned inputs, 2 → 32 → 32 → 1 critic and 64-example batches. Each optimization step is a call to [GANTrainer.step](https://github.com/HyperGAN/ParticleGAN/blob/03ab6ad137bbc519f9ebe3217d55690718a15888/particlegan/training.py). The [upstream loss](https://github.com/HyperGAN/ParticleGAN/blob/03ab6ad137bbc519f9ebe3217d55690718a15888/particlegan/_unified_v20/loss.py) has its own coupling and transport terms. For these outlines the unmodified ParticleGAN trainer owns every update.
 
 1. **Show the whole wire more often.** Split cumulative arc length into equal-probability intervals. Draw a random position inside each, shuffle the order, and add the same small scatter as before. For two-stream clouds, sample along both streams. Some runs start with 128 ordinary random batches or keep four independent draws per batch. None of this matches a generated point to a training target.
 2. **Settle the network gradually.** Start the recipe's cosine decay at 32% of its run. Set its learning rate floors for network and prior to 5.5% of their starting rates. The reindeer comparison shows that the schedule alone did little.
@@ -100,7 +100,7 @@ The 13 two-dimensional generators in 1.1 all passed the 0.022 test limit. Their 
 
 Five new ParticleGANs learn joint distributions of four sound measurements and eight visual controls. We train on synthetic examples from [dynamics.py](dynamics.py). Each independent driver covers its range within a minibatch, with a different permutation per driver. Only `GANTrainer.step` changes the networks and particle table. We select among checkpoints from that run by validation W1 and a bound on extreme outputs.
 
-At runtime [listen](../src/score.js) compares the first four outputs of all 1,536 learned rows to the sound. It draws two rows without replacement with weights proportional to `exp(−distance² / temperature)`, interpolates a short way between their input codes and evaluates the generator again. This makes a close musical match more likely while letting the same chord lead to different gestures. The audio measurements never enter a training run. No one’s music is saved.
+At runtime [listen](../src/score.js) compares the first four outputs of all 1,536 learned rows to the sound. It draws two rows without replacement with weights proportional to `exp(−distance² / temperature)`, interpolates a short way between their input codes and evaluates the generator again. This makes a close musical match more likely while letting the same chord lead to different gestures. These five generators train on synthetic data. See the [1.5 experiments](#electric-reef-in-15) for the later use of measured audio.
 
 | Model | What its eight controls drive | Input dimensions used | W1, 6 inputs | W1, 8 inputs | Spacing, 6 → 8 |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -185,7 +185,7 @@ The [20 pieces](../src/radio/catalog.js) share a library of twelve movement fiel
 
 A whole rotation plays every piece once, so counting a full rotation can hide a poor opening selection. In [8,192 simulated launches](../tools/variety.mjs) with fixed angles for the five pieces in each group, the least common opener appeared **1.20%** of the time and the most common appeared **14.58%**. This was a bias in how the player interpreted two outputs. We kept the same checkpoint. At the start of each rotation, the [playlist](../src/radio/playlist.js) now takes a pair of independent draws per group, turns one by a quarter turn and adds them to choose a fresh orientation. With the same seeds, opening shares ranged from **4.31% to 6.02%**. A perfectly even selection would give 5% each.
 
-In a second test we held the opening seed, beat and level fixed, swapped the bass and treble values and counted the groups chosen for the next five pieces. The sequence differed for **125 of 128 seeds**. Of the 640 choices per condition, the light group appeared 103 times with bass and 276 with treble. Instruments and machines appeared 287 times with bass and 210 with treble. Run `npm run check:variety` to repeat both tests. The cues are synthetic. These counts measure the behavior of the player, including its history rules.
+In a second test we held the opening seed, beat and level fixed, swapped the bass and treble values and counted the groups chosen for the next five pieces. The sequence differed for **125 of 128 seeds**. Of the 640 choices per condition, the light group appeared 103 times with bass and 276 with treble. Instruments and machines appeared 287 times with bass and 210 with treble. Run `npm run check:variety` on the `v1.4.0` tag to repeat both tests on the original 20 pieces. The cues are synthetic. These counts measure the behavior of the player, including its history rules.
 
 ### Paired training runs
 
@@ -220,9 +220,84 @@ python3 training/measure.py --initial-prior --names "${directors[@]}" "${fields[
 
 The last two commands read the released weights. Pass `--models build/music-6` or `--models build/music-8` to measure one of the new candidate sets.
 
+## Electric Reef in 1.5
+
+Two new generators take the **current music as input**. They run together at 30 Hz in all 36 music visuals. The [player](../src/radio/response.js) interpolates between learned input rows over several seconds. It feeds each generator six style coordinates plus the same [16 measurements](../src/radio/features.js) from the current sound. These are twelve frequency bands, the beat and edge detectors and the changes in low and high energy relative to their recent averages.
+
+* **Downbeat** uses its eight outputs for four short accents and their direction, shear, color split and rebound. The iris contracts, an octopus changes its grip and the eclipse throws arcs along the limb.
+* **Afterglow** controls temperature, twist, focus, stretch, tilt, color separation, shadow depth and the length of a wake. Slower envelopes carry these between notes.
+
+The two generators are 22 → 48 → 48 → 8 networks. Each has a learned table of 1,536 six-dimensional inputs. The 16 measurements bypass that table. [PGN3](../src/neural.js) stores the learned rows and generator parameters. The artwork, surfaces and envelope times are authored. The GANs generate motion and color controls.
+
+### What they heard during training
+
+We ran the original waltz and *Night Drive* through the playback analyzer. [The encoder](phrases.mjs) splits each score in time, using the first 75% for training, the next 12.5% for validation and the last 12.5% for testing. The same moment with and without the live meter filter stays in one split. This gives 5,256 training, 876 validation and 876 test observations at 30 Hz. Adjacent frames and the two versions of a moment are correlated. A third score, *Electric Reef*, was written after checkpoint selection.
+
+Each batch contains 32 observations from the training scores, 16 with frequency bands boosted or dropped, eight sparse attacks or silence and eight draws from a [playback calibration histogram](calibration.json). For that one calibration, the Bazzite helper supplied meter levels during playback. We pooled them by low, middle and high energy, onset and rising bass. We discarded groups with fewer than eight observations. Each of the 81 remaining rows holds a weight (rounded square root of the count, capped at 32) and 16 five-bit means. There is no sequence, timestamp, recording or song identifier in that file. The installed player does no training or logging.
+
+[The training code](response.py) defines a distribution of visual gestures for each sound. For instance, a bass attack favors displacement over fine glints, but the shape of the rebound can vary. Six independently drawn factors vary the target gestures. The discriminator sees the same musical condition with real and generated gestures. We use the component API of ParticleGAN `unified_v20` to keep that pairing through the discriminator and generator updates, including the learned prior, critic penalty, losses and learning-rate schedule.
+
+### Did the music squeeze out the randomness?
+
+**Yes, in the first runs.** The single-gesture critics learned to recognize a good response to each sound, yet the generators largely ignored their style inputs. To test this, hold the music fixed, change the learned row and measure the mean absolute movement in the eight outputs. Divide by the corresponding movement between two target gestures at that same sound. A ratio near 1 is the desired amount of variation.
+
+We changed what the critic could see. With two gestures it saw their average and signed difference. A second variant exposed the absolute difference as well. With four or eight gestures it saw their mean, two individual deviations and 2.5 times the per-channel standard deviation. Every group shares one sound. The critic can now reject a batch of nearly identical performances, even when the average looks convincing.
+
+| Held-out audio, six style inputs | Selected step | Projected W1 | Alignment | Shuffled | Variation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Downbeat, single | 3,900 | 0.04753 | 0.994 | 0.000 | 12.1% |
+| **Downbeat, eight** | **5,600** | **0.02096** | **0.900** | **0.007** | **105.4%** |
+| Afterglow, single | 4,500 | 0.08266 | 0.990 | 0.000 | 8.7% |
+| **Afterglow, eight** | **2,300** | **0.04322** | **0.776** | **−0.001** | **94.9%** |
+
+Alignment averages the eight Pearson correlations between predictions and the gesture at zero target style, over 1,536 sampled observations. Shuffling breaks the pairing by rolling the predictions. The loss of some alignment as variation increases is expected. The released models each gave 1,536 distinct gestures at every fixed condition checked. Their mean effective covariance ranks were 3.98 and 3.95 out of eight. These tests check for neglect of the music or the style input. They cannot prove all modes are present.
+
+[All 20 trials](response-results.txt) use seed 0, 6,000 steps and 64 audio observations per step. Larger groups cost more generator evaluations. Every 100 steps we rank finite checkpoints with peak magnitude below 2.4 by validation W1 plus 0.11 times mean channel-wise relative variation error plus 0.39 times the error of the eight-draw mean against the central gesture. These measurements only select intact checkpoints. Both winners use six style inputs and eight gestures per sound.
+
+### A new score
+
+On *Electric Reef*, the selected models gave alignment of **0.909 and 0.779** against shuffled values of −0.006 and −0.002, with **103.7% and 95.8%** of target variation. This is one new composition, with 3,840 observations across the direct and filtered versions. Run `python3 training/audition.py --reef` after encoding the scores to repeat this test.
+
+[The playback test](../tools/gestures.mjs) also follows the actual JS envelopes over 16 different styles. The two four-on-the-floor sections have 56 kicks. We compare the four ticks from 33 to 133 ms after each kick to four from 167 to 67 ms before it. In this run every kick increased the bass accent for every style. With simulated meter filtering its mean rose from 0.40 to 0.84. This measures the control signal on a known score. It says nothing about Bluetooth or display latency.
+
+### Directors and movement fields
+
+The 16 additional [scene directors](radio.py) draw half their sound keys from 410 slow phrase measurements on the training portions of the two original scores. Random combinations cover the rest. Six new movement fields model cilia, reaching arms, skin pigment, solar filaments, facets and viscous flow. The same procedure as in 1.4 selected the input width for each of these 22 generators. [All 44 candidates](reef-widths.txt) are measured against the same reference distributions for their role.
+
+| Mean across 22 roles | Test W1 | Target → G | G → target | Spacing |
+| --- | ---: | ---: | ---: | ---: |
+| Six inputs | 0.09433 | 1.211 | 0.917 | 0.456 |
+| Eight inputs | 0.09486 | 1.198 | 0.917 | 0.478 |
+| Released widths | 0.09387 | 1.199 | 0.917 | 0.477 |
+| Released generators with initial input tables | 0.15854 | 1.246 | 1.014 | 0.642 |
+
+The chosen spacing ratios range from 0.384 to 0.611. Some local crowding remains. Resetting the learned rows increased spacing and worsened the fit. The release uses the original rows from the selected GAN checkpoints.
+
+### Repeat the comparisons
+
+Install the Python requirements below. Encode all three scores as in the next section, then run these commands in Bash. The output directories are separate from the shipped models.
+
+```bash
+directors=(eclipse vitrail comb mirage octopus moonbell manta cuttle trefoil harmonograph bloom lava agate iris mosaic julia)
+fields=(cilia tendril chromatophore corona facet viscous)
+for z in 6 8; do
+  python3 training/dynamics.py --names "${directors[@]}" --latent "$z" --steps 3800 --stratified --out "build/reef/z$z"
+  python3 training/dynamics.py --names "${fields[@]}" --latent "$z" --steps 3200 --stratified --out "build/reef/z$z"
+  for trial in solo:1 pairs:2 distance:2 quartet:4 octet:8; do
+    extra=()
+    if [[ $trial == distance:2 ]]; then extra=(--distance); fi
+    for name in downbeat afterglow; do
+      python3 training/response.py --name "$name" --latent "$z" --pack "${trial#*:}" "${extra[@]}" --out "build/reef/${trial%:*}/z$z"
+    done
+  done
+done
+python3 training/compare_inputs.py --reef --six build/reef/z6 --eight build/reef/z8
+python3 training/audition.py --compare build/reef
+```
+
 ## Reproduce locally
 
-Run in a separate Python environment from the repository root. The released weights use the pinned CPU builds and deterministic initialization. Different numerical libraries or processors can change which checkpoint wins.
+Run in a separate Python environment from the repository root. The released weights use the pinned CPU builds and deterministic initialization. Different numerical libraries or processors can change which checkpoint wins. For the audio features, also install Node.js and the [score prerequisites](../README.md#build-and-verify).
 
 ```sh
 python3 -m pip install -r training/requirements.txt
@@ -240,8 +315,21 @@ python3 training/dynamics.py --names garden keys metropolis ferro --latent 6 --s
 python3 training/dynamics.py --names setlist orrery pulsar rings stardust redshift medusa shoal murmuration dunes pendulum turntable marbles silks prism helix terrain --latent 8 --steps 3800 --stratified --out build/retrained
 python3 training/dynamics.py --names impact circuit braid --latent 6 --steps 3200 --stratified --out build/retrained
 python3 training/dynamics.py --names drift orbit tide pinion calyx strata machined caustic overtone --latent 8 --steps 3200 --stratified --out build/retrained
+python3 -B -m tools.score
+python3 -B -m tools.night_drive
+python3 -B -m tools.electric_reef
+node training/phrases.mjs --reef
+python3 training/dynamics.py --names eclipse comb cuttle trefoil agate iris --latent 6 --steps 3800 --stratified --out build/retrained
+python3 training/dynamics.py --names vitrail mirage octopus moonbell manta harmonograph bloom lava mosaic julia --latent 8 --steps 3800 --stratified --out build/retrained
+python3 training/dynamics.py --names chromatophore viscous --latent 6 --steps 3200 --stratified --out build/retrained
+python3 training/dynamics.py --names cilia tendril corona facet --latent 8 --steps 3200 --stratified --out build/retrained
+for name in downbeat afterglow; do
+  python3 training/response.py --name "$name" --latent 6 --pack 8 --out build/retrained
+done
+python3 training/audition.py --models build/retrained --reef
 python3 training/measure.py --models build/retrained
 python3 training/test_measure.py
+python3 training/test_response.py
 ```
 
 For the two-width comparison, run each of the five names with both `--latent 6` and `--latent 8` in separate output folders. Use `training/measure.py --names overture mischief verse vantage carillon --models FOLDER` on each. For the two alternate dove schedules, add `--names dove --steps 3800 --warmup 0 --strata 64` or `--names dove --steps 5200 --warmup 128 --strata 60` to the point training command, with distinct output folders.
@@ -271,4 +359,4 @@ python3 training/measure.py --names swell --models build/stratified
 
 [outline.py](outline.py) reopens each exported 2D model, checks the digest, runs the generator, verifies its test W1 and measures the clean outlines. Use `python3 training/outline.py --names stag snowman --radius .024` to make the distance limit stricter. Smoke, sparks and ribbon are distributions with width, so they have no wire metric.
 
-[dynamics.py](dynamics.py) trains the other 72 generators directly on synthetic joint distributions of motion, anatomy controls, audio response, lighting and layout. Each uses 1,536 latent rows of six or eight dimensions, two hidden layers of 48 and eight or twelve outputs. Validation and testing each use 80 random projections plus the coordinate axes. The cat's timing was studied from [Grendelkhan's slow-motion tabby](https://commons.wikimedia.org/wiki/File:Cat_yawning_in_slow_motion.webm). We animated an original articulated model and used synthetic gesture parameters for training. No footage is bundled.
+[dynamics.py](dynamics.py) trains 94 generators on joint distributions of motion, anatomy controls, audio response, lighting and layout. Each uses 1,536 latent rows of six or eight dimensions, two hidden layers of 48 and eight or twelve outputs. Validation and testing each use 80 random projections plus the coordinate axes. The cat's timing was studied from [Grendelkhan's slow-motion tabby](https://commons.wikimedia.org/wiki/File:Cat_yawning_in_slow_motion.webm). We animated an original articulated model and used synthetic gesture parameters for training. No footage is bundled.

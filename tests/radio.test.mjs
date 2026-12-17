@@ -13,15 +13,17 @@ import { pieces, names, families, fields, radioModels } from '../src/radio/catal
 import { shows } from '../src/radio/index.js';
 import { sketches } from '../src/radio/sketches.js';
 import { Spectrum } from '../src/radio/meter.js';
+import { poseArms } from '../src/radio/octopus.js';
+import { Phrase } from '../src/score.js';
 import { Table, radius, bumper, width, depth } from '../src/radio/table.js';
 
 const { nets } = models;
 const list = (seed) => programFor(music, seed, null, nets);
 
 test('each musical piece has a director and a unique trio of parallel fields on both renderers', () => {
-  assert.equal(names.length, 20);
+  assert.equal(names.length, 36);
   assert.equal(families.length, 4);
-  assert.equal(fields.length, 12);
+  assert.equal(fields.length, 18);
   assert.equal(new Set(names.map((name) => pieces[name].slice(1).sort().join('/'))).size, names.length);
   for (const map of [shows, sketches]) assert.deepEqual(Object.keys(map).sort(), [...names].sort());
   for (const name of names) assert.equal(new Set(pieces[name].slice(1)).size, 3, name);
@@ -61,7 +63,7 @@ test('brief launches also give every piece a chance to open', () => {
   }
   for (const [name, total] of hits) {
     const share = total / count;
-    assert.ok(share > 0.02 && share < 0.085, name + ' opening share ' + share);
+    assert.ok(share > 0.4 / names.length && share < 1.7 / names.length, name + ' opening share ' + share);
   }
 });
 
@@ -109,7 +111,7 @@ test('five complete shuffled cycles never repeat a family or replay a recent vis
     openings.add(order[0]);
     sequences.add(order.join(','));
   }
-  assert.ok(openings.size >= 12);
+  assert.ok(openings.size >= 23);
   assert.equal(sequences.size, 64);
 });
 
@@ -152,14 +154,14 @@ test('the setlist waits for a beat with an upper bound even for a sustained note
   assert.equal(a.current.name, b.current.name);
 });
 
-test('equally loud music steers the order and all 20 individual performances', () => {
+test('equally loud music steers the order and all individual performances', () => {
   const bass = { ...silence, bass: 0.94, high: 0.03, mid: 0.41, level: 0.57, beat: 0.61 };
   const high = { ...bass, high: bass.bass, bass: bass.high };
   const order = (music) => {
     const p = list(9111);
     let t = 0;
     const result = [];
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < names.length; i++) {
       result.push(p.current.name);
       for (let j = 0; j < 8; j++) p.advance(++t, music);
       p.skip();
@@ -170,7 +172,7 @@ test('equally loud music steers the order and all 20 individual performances', (
   const order1 = order(bass),
     order2 = order(high);
   assert.deepEqual(order1, order(bass));
-  assert.ok(order1.filter((n, i) => n !== order2[i]).length >= 10);
+  assert.ok(order1.filter((n, i) => n !== order2[i]).length >= names.length / 2);
   for (const name of ['setlist', ...names]) {
     const net = nets[name];
     const average = (tone) => {
@@ -252,4 +254,56 @@ test('the table stays bounded over a full performance, with actual collisions an
   assert.ok(strikes >= 40);
   assert.ok(overlap < 0.002);
   assert.notDeepEqual(a.path, b.path);
+});
+test('eight arms curl independently without stretching the segments or flipping their local frames', () => {
+  const knots = 97,
+    stride = knots * 4;
+  for (const seed of [19, 353, 7107]) {
+    const rng = random(seed);
+    const arms = Array.from({ length: 8 }, () => nets.tendril.sample(rng, 0.19));
+    const data = new Float32Array(16 * stride).fill(NaN);
+    const lengths = new Float64Array(8);
+    const meter = new Spectrum(nets, seed);
+    const director = new Movement(nets.octopus, seed);
+    const phrase = new Phrase();
+    const reach = new Float32Array(8);
+    const swing = new Float32Array(8);
+    for (let tick = 0; tick < 480; tick++) {
+      const t = tick / 30;
+      const spectrum = tick < 90 || tick > 380 ? silence : beat(t);
+      phrase.advance(1 / 30, spectrum);
+      const air = {
+        spectrum,
+        phrase,
+        level: spectrum.level,
+        accent: { body: spectrum.beat, fresh: spectrum.beat > 0.9 },
+      };
+      meter.step(1 / 30, air);
+      director.step(1 / 30, air);
+      if (tick % 5) continue;
+      poseArms(data, arms, t, director.pose, meter);
+      assert.ok(data.every(Number.isFinite));
+      for (let arm = 0; arm < 8; arm++) {
+        const base = 2 * arm * stride;
+        for (let k = 1; k < knots; k++) {
+          const i = base + k * 4,
+            j = i + stride;
+          const d = Math.hypot(data[i] - data[i - 4], data[i + 1] - data[i - 3], data[i + 2] - data[i - 2]);
+          if (!tick && k === 1) lengths[arm] = d;
+          assert.ok(d > 0.02 && Math.abs(d - lengths[arm]) < 1e-6);
+          assert.ok(data[i + 3] > 0 && data[i + 3] < data[i - 1]);
+          // The shader crosses this axis with Z to orient the suction cups.
+          assert.ok(Math.hypot(data[j], data[j + 1]) > 0.25);
+          assert.ok(Math.abs(Math.hypot(data[j], data[j + 1], data[j + 2]) - 1) < 1e-6);
+          const dot = data[j] * data[j - 4] + data[j + 1] * data[j - 3] + data[j + 2] * data[j - 2];
+          assert.ok(dot > 0.9);
+        }
+        const tip = base + stride - 4;
+        if (!tick) reach[arm] = data[tip];
+        swing[arm] = Math.max(swing[arm], Math.abs(data[tip] - reach[arm]));
+      }
+    }
+    assert.equal(new Set(lengths).size, 8);
+    assert.ok(swing.every((d) => d > 0.5));
+  }
 });

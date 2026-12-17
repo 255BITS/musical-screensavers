@@ -1,0 +1,474 @@
+import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
+import { attachHistory, history } from './history.js';
+import { shader } from '../world.js';
+import { studio, stageGLSL, sheet, scatter, backdrop, additive } from './stage.js';
+
+// An isosurface keeps the necks continuous as the wax joins and parts.
+// Only the compact field runs on the CPU. The shader samples all three
+// neural fields at the moving surface to make folds of iridescent color.
+export function lava(models, seed) {
+  const w = studio(models, seed, 'lava', { bloom: 0.117, exposure: 0.87 });
+  w.palette(
+    [0xff2774, 0x7331f7, 0xffad5a],
+    [0x1debc2, 0x3249d8, 0xff4caa],
+    [0xfc5b0d, 0xb5006f, 0x37efff],
+    [0x85ff41, 0x1178be, 0xbc4cff]
+  );
+  backdrop(
+    w,
+    `
+    vec3 sky(vec3 ray,vec2 xy){
+      vec2 p=turn(lens.w*.32)*xy;
+      float u=.52+.46*sin(p.x*2.41+swift*.29);
+      vec3 color=mix(dye[1],dye[0],u);
+      return color*.047*bell(1.06*length(p))+.02*dye[2]*bell((p.y+.69)*4.)
+        +dye[1]*.031*bell(p.x-.64)+vec3(.003,.002,.012);
+    }
+  `
+  );
+  const vert = `
+    varying vec3 localPosition,worldNormal;
+    void main(){
+      localPosition=position;
+      worldNormal=normalize(normal);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }
+  `;
+  const frag =
+    stageGLSL +
+    `
+    varying vec3 localPosition,worldNormal;
+    void main(){
+      vec3 n=normalize(worldNormal),p=localPosition;
+      vec3 v=normalize(cameraPosition-p);
+      vec2 uv=turn(.24*p.z+.16*wash.y)*p.xy;
+      float t=.18*swift;
+      vec4 wax=fieldAt(neuralA,field1,16,5.6*uv+t+salt);
+      vec4 film=fieldAt(neuralB,field2,8,turn(t*.26)*n.xy*1.4+3.*uv-.74*t);
+      vec4 heat=fieldAt(neuralA,field3,8,uv*8.1+.52*t+.26*n.xz);
+      vec3 lamp=normalize(vec3(-.81,.67,.23));
+      float side=dot(lamp,n);
+      float viewAngle=sat(dot(v,n));
+      float edge=pow(1.-viewAngle,2.91);
+      float fold=1.21*n.y+.49*n.x+.38*film.y+.27*heat.z+.58*wax.x+.21*wash.x;
+      float a=.48+.46*cos(3.7*fold+3.2*p.y-.73*t+.49*inflect.y);
+      float swirl=.5+.5*cos(11.8*fold+8.94*uv.y+.9*sin(6.2*n.x)+2.3*t);
+      float layer=bell((swirl-.73)*6.4);
+      vec3 interior=ramp(a+.09*swirl-.21*heat.y);
+      vec3 rim=mix(dye[2],dye[1],sat(.59+.49*wax.z+.32*n.x));
+      vec3 color=interior*(.234+.331*side+.38*swirl+.19*film.z)*(.51+.43*viewAngle);
+      float flame=bell(2.14*(fold+.21*sin(1.74*t+.27*heat.z)));
+      color+=rim*(.047+.14*layer+.387*edge+.364*flame*(.27+punch.y));
+      color+=dye[0]*(.15+.37*punch.x)*bell((viewAngle-.61-.17*heat.x)*6.62);
+      vec3 ray=reflect(-v,n);
+      float stripe=bell(6.4*(ray.y-.71))*bell(1.62*(ray.x+.23));
+      float point=pow(sat(dot(ray,normalize(vec3(.36,.41,.84)))),162.);
+      color+=vec3(.87,.96,1.)*(.51*stripe+1.49*point+edge*(.24+.38*punch.z));
+      color+=dye[2]*.293*layer*flame*punch.w;
+      gl_FragColor=vec4(color,1.);
+    }
+  `;
+  const wax = new MarchingCubes(48, shader(w.uniforms, vert, frag), false, false, 32000);
+  wax.frustumCulled = false;
+  w.scene.add(wax);
+  const drops = Array.from({ length: 21 }, (_, i) => w.sample(i % 3));
+  w.updates.push(() => {
+    const t = w.time,
+      v = w.movement.pose,
+      { punch, inflect, wash, reverb } = w.meter.response;
+    wax.reset();
+    for (let i = 0; i < drops.length; i++) {
+      const a = drops[i],
+        phase = i * 2.39996 + a[2] * 1.76;
+      const f = t * (0.252 + 0.072 * a[0]) + 0.193 * wash[1] + phase;
+      const x = 0.5 + (0.219 + 0.079 * Math.sin(phase) + 0.017 * reverb[0]) * Math.cos(f) + 0.019 * v[9];
+      const y =
+        0.5 +
+        (0.176 + 0.033 * a[5]) * Math.sin(0.68 * f + 0.52 * phase + 0.17 * a[3]) +
+        0.034 * inflect[0] * Math.sin(phase);
+      const z = 0.5 + 0.198 * Math.sin(0.82 * f + phase * 0.59) + 0.048 * a[1];
+      const size = i % 4 === 0 ? 0.35 : 0.91 + 0.24 * a[6] + 0.17 * reverb[2];
+      const note = w.meter.values[i % 12];
+      const fuel = size * (0.81 + 0.29 * note + 0.21 * punch[i % 4] + 0.19 * Math.sin(1.47 * f + a[4]));
+      wax.addBall(x, y, z, Math.max(0.17, fuel), 53);
+    }
+    wax.update();
+    const angle = 0.48 * Math.sin(t * 0.188) + 0.36 * v[4];
+    const r = 2.07 + 0.19 * v[6] + 0.11 * Math.cos(0.136 * t);
+    w.view(
+      [r * Math.sin(angle), 0.197 * v[5], r * Math.cos(angle)],
+      [0.12 * v[8], 0.083 * v[7], 0],
+      39,
+      1.27
+    );
+  });
+  scatter(
+    w,
+    302,
+    `
+    float y=fract(u+(.082+.029*sin(id+salt))*swift+.046*A.w);
+    p=vec3(.29*A.x+2.46*B.x+.077*C.x,y*2.36-1.18,.71*D.z+.44*E.w-.14);
+    size=.0027+.017*sq(F.w)+.006*beat(idx);
+    paint=ramp(.43+.47*E.w);
+    alpha=falloff(y)*(.43+.36*punch.z);
+  `,
+    {
+      fragment: `
+    float r=length(st);
+    gl_FragColor=vec4(paint,alpha*(.73*exp(-121.*(r-.67)*(r-.67))+.36*exp(-3.61*r*r)));
+  `,
+    }
+  );
+  return w;
+}
+// A periodic frame built from the torus normal closes exactly after two
+// laps. The stripes, metal collars and orbiting lights all ride this frame.
+const braid = `
+  vec3 center,radial,along,crosswise;
+  vec4 weave,orbit,gem;
+  float gauge;
+  void knot(float a){
+    float t=.21*swift;
+    vec2 phase=vec2(cos(2.*a),sin(2.*a));
+    vec2 turn3=vec2(cos(3.*a+t),sin(3.*a+t));
+    weave=fieldAt(neuralA,field1,16,vec2(cos(a),sin(a))*3.4+t+salt);
+    orbit=fieldAt(neuralB,field2,8,turn3*2.15-.36*t);
+    gem=fieldAt(neuralA,field3,8,phase*2.87+.61*t);
+    vec3 outward=vec3(phase,0.), tangent=vec3(-phase.y,phase.x,0.);
+    float sweep=.814+.14*movement.y+.123*wash.y+.043*weave.x;
+    float radius=1.76+sweep*turn3.x+.147*movement.z+.086*orbit.y;
+    float bank=.98+.27*movement.w+.12*reverb.z;
+    center=outward*radius+vec3(0.,0.,bank*turn3.y+.074*gem.z);
+    radial=vec3(phase*turn3.x,turn3.y);
+    along=normalize(tangent*radius*2.+vec3(-3.*phase*sweep*turn3.y,3.*turn3.x*bank));
+    crosswise=normalize(cross(along,radial));
+    radial=cross(crosswise,along);
+    float hit=bell(2.08*sin(3.*a-1.92*t+.37*inflect.z));
+    gauge=.371+.051*weave.y+.022*gem.w+.031*wash.z+.132*hit*punch.x;
+  }
+  vec3 strand(float b){
+    return cos(b)*radial+sin(b)*crosswise;
+  }
+`;
+export function trefoil(models, seed) {
+  const w = studio(models, seed, 'trefoil', { bloom: 0.107, exposure: 0.92 });
+  w.palette(
+    [0x12fde2, 0x250479, 0xff4e77],
+    [0xff334e, 0x651fcb, 0xffc457],
+    [0x70ffa5, 0x0079be, 0xff3865],
+    [0x6583ff, 0x57058a, 0xffbd29]
+  );
+  backdrop(
+    w,
+    `
+    vec3 sky(vec3 ray,vec2 xy){
+      vec2 q=turn(.017*swift)*xy;
+      float r=length(q);
+      float ripple=bell(9.3*sin(5.4*r-.29*swift));
+      return mix(dye[1],dye[0],.43+.4*sin(q.y*2.7))*(.114+.067*ripple)*bell(1.31*r)+vec3(.004,.002,.011);
+    }
+  `
+  );
+  const extras = 'varying vec3 shell;varying vec2 coat;';
+  sheet(
+    w,
+    1,
+    304,
+    56,
+    `
+    float a=tau*st.x,b=tau*st.y;
+    knot(a);
+    shell=strand(b);
+    coat=vec2(weave.z,gem.y);
+    p=center+gauge*shell;
+    paint=ramp(.53+.29*orbit.x+.39*gem.x+.22*weave.w);
+  `,
+    {
+      code: braid + extras,
+      fragmentCode: extras,
+      fragment: `
+    float a=tau*st.x,b=tau*st.y;
+    float stepper=st.y*7.+st.x*23.-.33*swift+.41*coat.x+.24*inflect.y;
+    float edge=smoothstep(.84,.96,cos(tau*stepper));
+    float lane=bell(5.7*cos(pi*stepper));
+    vec3 n=normalize(shell);
+    vec3 v=normalize(cameraPosition-at);
+    float viewAngle=sat(dot(n,v));
+    vec3 ref=reflect(-v,n);
+    float f=.52+.47*cos(b+7.*a-.73*swift+.83*coat.y+.93*wash.y);
+    float hit=bell(4.1*sin(3.*a-.38*swift+.17*inflect.x));
+    float side=.47+.45*dot(n,normalize(vec3(-.71,.43,.43)));
+    float bandLight=sin(b*4.+13.*a+.51*swift);
+    vec3 enamel=mix(paint,ramp(f),.74);
+    vec3 gloss=mix(dye[0],dye[2],sat(.46+.46*ref.x));
+    vec3 color=enamel*(.13+.58*side+.083*bandLight+.14*hit)
+      +gloss*.72*pow(1.-viewAngle,2.32);
+    color*=.61+.26*cos(stepper*tau)+.16*side;
+    color+=.42*paint*lane*(.42+.72*punch.y);
+    color+=mix(dye[2],vec3(1.,.78,.52),.38)*edge*(.13+.25*hit+.27*punch.z);
+    float reflection=bell(12.61*(ref.y-.71))+.48*bell(18.21*(ref.x+.86));
+    color+=gloss*.44*reflection+vec3(.68,.84,.94)*bell(12.*(ref.y+.41))*bell(3.2*ref.x);
+    color+=dye[0]*hit*(.36+.64*punch.w)*lane;
+    gl_FragColor=vec4(color,1.);
+  `,
+    }
+  );
+  // Thin oblique inlays and a second spiral of illuminated beads.
+  sheet(
+    w,
+    90,
+    40,
+    3,
+    `
+    float a=id*tau/90.+(st.y-.5)*.007;
+    knot(a);
+    float b=st.x*tau;
+    float liftRing=.014+.025*sin(pi*st.y)+mod(id,3.)*.004;
+    p=center+strand(b)*(gauge+liftRing);
+    float lightLine=.14+.93*sq(sin(tau*st.y+.14*A.x));
+    paint=mix(ramp(.82+.17*E.x),vec3(.81,.54,.29),.58)
+      *lightLine*(.68+.35*D.y+.34*beat(idx));
+  `,
+    { code: braid }
+  );
+  scatter(
+    w,
+    1800,
+    `
+    float a=tau*u+swift*.178;
+    knot(a);
+    float b=a*12.-swift*.91+pi*mod(id,2.);
+    p=center+strand(b+E.y*.061)*(gauge+.128+.063*B.y+.064*punch.y);
+    float flash=bell(5.4*sin(a*7.+.68*swift));
+    size=(.036+.056*flash+.012*A.x)*(1.+.42*beat(idx));
+    paint=ramp(.56+.38*D.x+.23*flash)+.21;
+    alpha=.51+.38*flash+.29*punch.w;
+  `,
+    { code: braid }
+  );
+  w.updates.push(() => {
+    const t = w.time,
+      v = w.movement.pose,
+      a = 0.173 * t + 0.72 * v[4];
+    const r = 8.26 + 0.91 * v[6] + 0.46 * Math.cos(t * 0.34);
+    w.view(
+      [r * 0.47 * Math.cos(a), r * 0.43 * Math.sin(a) + 0.57 * v[5], r * 0.89],
+      [0.31 * v[7], 0.35 * v[8], 0],
+      41,
+      1.14
+    );
+  });
+  return w;
+}
+// The newest point of each pen is live. Read the corresponding delay
+// along each tail so that a note physically travels around the drawing.
+const pens =
+  history +
+  `
+  vec2 circle(float a){return vec2(cos(a),sin(a));}
+  vec3 pen(float a,float voice,float time,float swell) {
+    float drift=.38*movement.y+.21*wash.y;
+    float key=floor(5.38+1.61*sin(salt));
+    float chord=floor(2.44+.77*cos(salt*.75));
+    float spread=(.466+.22*movement.w+.26*reverb.w)*voice;
+    vec2 x=circle(chord*a+.11*time+spread+.131*A.z);
+    vec2 y=circle(-key*a+.33*time+drift-spread+.08*C.w);
+    vec2 l=circle((key+chord)*a+.27*F.y-.39*time);
+    float r=1.83+.21*movement.x+.16*wash.z+.28*voice;
+    float amp=.74+.36*sin(.36*time+voice)+.19*swell+.14*punch.x*voice;
+    vec2 p=x*r+y*amp+l*(.17+.11*B.w);
+    float z=1.06*sin((chord+1.)*a+.32*time+.48*voice+.26*D.z);
+    vec3 q=vec3(p,z+.38*(swell-.28));
+    q.xz=turn(.91*sin(.083*time)+.36*movement.z+.17*E.w)*q.xz;
+    q.yz=turn(.64*cos(.061*time)+.37*lens.w)*q.yz;
+    return q;
+  }
+  float level(int k,float t){
+    return mix(ago(k,int(t)),ago(k,int(t)+1),fract(t));
+  }
+`;
+export function harmonograph(models, seed) {
+  const w = studio(models, seed, 'harmonograph', { bloom: 0.176, exposure: 0.89 });
+  attachHistory(w);
+  w.palette(
+    [0x5efae8, 0x316bf5, 0xff358f],
+    [0xf34784, 0xff6529, 0xffeb6a],
+    [0xff3caa, 0x752dfa, 0x1effd4],
+    [0xff8521, 0x216ddd, 0x33e98c]
+  );
+  backdrop(
+    w,
+    `
+    vec3 sky(vec3 ray,vec2 xy){
+      float d=length(xy);
+      return vec3(.001,.002,.009)+(.054*bell(2.13*d)+.015*bell(4.63*(d-.58)))*dye[1];
+    }
+  `
+  );
+  sheet(
+    w,
+    60,
+    540,
+    1,
+    `
+    int band=idx%12;
+    float voice=(float(band)-5.5)/5.5,age=st.x,trail=floor(id/12.);
+    decode(band);
+    float track=age*(1.037+.244*reverb.w)+trail*.0087;
+    float a=.64*swift-track*tau+.391*voice+.18*E.x;
+    float delay=age*116.+trail;
+    float swell=level(band,delay);
+    float time=swift-delay*.028;
+    p=pen(a,voice,time,swell);
+    vec3 tangent=pen(a+.001,voice,time,swell)-p;
+    vec3 side=normalize(cross(tangent,cameraPosition-p));
+    float pulse=bell((swell-.9)*3.31);
+    float lead=bell(age*51.);
+    p+=side*(st.y-.5)*(.029+.034*swell+.051*lead+.019*punch.w);
+    paint=ramp(.5+.41*voice+.18*A.x+.13*sin(a*6.+.19*time+.36*inflect.z));
+    paint+=.28*lead+.094*pulse;
+    alpha=(.417+.65*swell+.52*lead+.37*punch.y*pulse)*pow(1.-age,.86)*exp(-.76*trail);
+  `,
+    {
+      code: pens,
+      material: additive,
+      fragment: `
+    gl_FragColor=vec4(paint,alpha*bell((st.y-.5)*3.56));
+  `,
+    }
+  );
+  scatter(
+    w,
+    12 * 56,
+    `
+    int band=idx%12;
+    float voice=(float(band)-5.5)/5.5,age=floor(id/12.)/56.;
+    decode(band);
+    float a=.64*swift-age*(1.037+.244*reverb.w)*tau+.391*voice+.18*E.x;
+    float delay=age*116.;
+    float vol=level(band,delay);
+    p=pen(a,voice,swift-delay*.028,vol);
+    float lead=1.-step(.001,age);
+    size=.046+.073*vol+lead*(.081+.079*punch.z);
+    paint=ramp(.5+.41*voice+.18*B.z)+.49*lead;
+    alpha=(.13+1.21*lead+.32*vol)*(1.-age);
+  `,
+    { code: pens }
+  );
+  w.updates.push(() => {
+    const t = w.time,
+      v = w.movement.pose;
+    w.view(
+      [1.43 * v[4], 1.58 * v[5], 8.97 + 0.78 * v[6] + 0.67 * Math.cos(0.21 * t)],
+      [0.29 * v[7], 0.18 * v[8], 0],
+      42,
+      1.14
+    );
+  });
+  return w;
+}
+// The golden angle spaces the blades on a continuous spiral. Each grows
+// from a bud, opens, curls back and shrinks before returning to the center.
+export function bloom(models, seed) {
+  const w = studio(models, seed, 'bloom', { bloom: 0.128, exposure: 0.91 });
+  w.palette(
+    [0xd32aa4, 0x5327ca, 0xffc927],
+    [0xf31e51, 0x72154f, 0xff9f34],
+    [0x0fd4ce, 0x3923c5, 0xff619d],
+    [0xff852f, 0xaa1674, 0xe9ff67]
+  );
+  backdrop(
+    w,
+    `
+    vec3 sky(vec3 ray,vec2 xy){
+      float r=length(xy);
+      float a=atan(xy.y,xy.x);
+      float wave=.56+.41*sin(a*13.+2.62*r-.22*swift);
+      float veil=bell(2.11*(r-.67))*(.38+.55*wave);
+      return vec3(.003,.001,.017)+dye[1]*.174*veil+dye[0]*.024*bell(r-.7);
+    }
+  `
+  );
+  const extras = 'varying float wave,edgeLight;';
+  sheet(
+    w,
+    233,
+    17,
+    12,
+    `
+    float age=fract(u+.029*swift);
+    float start=smoothstep(.0,.082,age);
+    float end=1.-smoothstep(.868,1.,age);
+    float x=st.x,y=st.y*2.-1.;
+    float q=sqrt(age);
+    float a=id*2.3999632+.187*swift+.39*movement.y+.51*wash.y*q;
+    float vol=beat(idx);
+    float roll=7.41*age-.83*swift+.47*movement.x+.22*E.y;
+    wave=bell(2.83*sin(roll));
+    float hinge=1.34-1.81*age+.36*cos(roll)+.16*D.w+.28*wash.w;
+    hinge+=.18*vol+.39*wave*punch.x+.12*A.z;
+    float lengthScale=(.47+.69*q+.17*B.y)*start*end;
+    float span=pow(max(.0,sin(pi*x)),.717)*(.16+.22*q+.063*C.y)*start*end;
+    float curve=sin(3.7*x+.42*A.x)*.223+.15*x*B.z;
+    float r=2.09*q+.048*A.y+x*lengthScale*cos(hinge-curve);
+    float width=(y+.42*x*movement.z+.19*punch.y*inflect.x)*span;
+    float z=.51-1.17*age+x*lengthScale*sin(hinge-curve);
+    z+=span*(.49*y*y+.17*y*D.z+.23*abs(y)-.064*abs(sin(y*17.)));
+    float fold=.16*cos(y*5.7+x*2.1)+.33*A.x;
+    p=vec3(turn(a)*vec2(r,width),z);
+    float tint=.43+.34*sin(5.4*age-.32*swift+.61*B.z)+.29*F.z+.12*vol;
+    edgeLight=.19+.22*C.z+.23*F.w+.12*fold;
+    paint=ramp(tint);
+    alpha=.59+.34*E.x+.29*wave*vol;
+  `,
+    {
+      code: extras,
+      fragmentCode: extras,
+      fragment: `
+    vec3 n=normalize(cross(dFdx(at),dFdy(at)));
+    vec3 eye=normalize(cameraPosition-at);
+    float x=st.x,y=abs(st.y*2.-1.);
+    float vein=bell(y*24.);
+    float rim=smoothstep(.888,.996,y);
+    float tip=smoothstep(.69,1.,x);
+    float silk=.47+.48*cos(36.*y-7.42*x);
+    float light=sat(dot(n,normalize(vec3(.61,.52,.47))));
+    float sheen=pow(sat(dot(n,normalize(eye+vec3(.64,.74,.23)))),18.);
+    float thin=sq(1.-sat(dot(eye,n)));
+    vec3 tint=mix(paint,dye[2],sat(tip*(.61+.36*wave)+.133*silk+.34*vein));
+    float body=(.19+.72*light+.14*silk+.15*wave+.53*thin)*(.42+.7*x)*alpha;
+    vec3 color=tint*body;
+    color+=dye[2]*(.48*vein+.63*rim+.34*tip)*(.36+edgeLight+.42*wave*punch.w);
+    color+=vec3(1.,.76,.61)*(.23*sheen+.38*rim*wave*punch.z);
+    gl_FragColor=vec4(color,1.);
+  `,
+    }
+  );
+  scatter(
+    w,
+    904,
+    `
+    float age=fract(u+.093*swift);
+    float a=2.39996*id+.187*swift+age*.49*C.z;
+    float r=2.91*pow(age,1.47)+.17*age*E.x+.082*D.y;
+    p=vec3(turn(a)*vec2(r,0.),.73+.49*sin(age*pi)+.26*B.x+.41*age*F.z);
+    paint=mix(dye[2],dye[0],age)+.17;
+    size=(.053+.046*beat(idx)+.015*A.z)*(1.-.62*age);
+    alpha=falloff(age)*(.213+.41*punch.z+.21*B.w);
+  `
+  );
+  w.updates.push(() => {
+    const t = w.time,
+      v = w.movement.pose,
+      a = t * 0.116 + 0.63 * v[4];
+    const r = 7.86 + 0.79 * v[6] + 0.74 * Math.sin(0.14 * t);
+    const tilt = 0.57 * Math.sin(0.17 * t + 0.72 * v[5]);
+    w.view(
+      [r * Math.sin(tilt) * Math.cos(a), r * Math.sin(tilt) * Math.sin(a), r * Math.cos(tilt)],
+      [0.27 * v[7], 0.34 * v[8], 0.14],
+      44,
+      1.08
+    );
+  });
+  return w;
+}

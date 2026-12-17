@@ -3,39 +3,7 @@ import { Parts, brass, lit, RIGHT } from '../craft.js';
 import { TAU } from '../random.js';
 import { studio, backdrop, scatter, sheet, additive } from './stage.js';
 
-function water(w, deep) {
-  backdrop(
-    w,
-    `
-    vec3 sky(vec3 ray,vec2 xy){
-      vec2 uv=ray.xy/max(.17,-ray.z);
-      float depth=max(.14,uv.y+.57);
-      float ceiling=smoothstep(.15,.5,uv.y);
-      vec2 q=vec2((uv.x-.49)/depth,1./depth);
-      vec4 ripple=fieldAt(neuralA,field3,8,q*vec2(5.,3.)+.14*clock);
-      float lens=noise(vec2(q.x*14.+clock*.25,clock*.58));
-      float shafts=.16+.96*lens*lens+.51*noise(vec2(91.*q.x,clock*.49));
-      float occlusion=exp(-2.63*length(uv-vec2(.41,.65)));
-      float caustic=fbm((q+vec2(.034*clock,0.))*vec2(5.,14.)+.3*ripple.xy);
-      vec3 color=vec3(.002,.005,.023)+vec3(.004,.061,.138)*depth*depth;
-      vec3 light=vec3(.13,.65,.74)*shafts*occlusion*depth*
-        (1.+ceiling*(3.8*caustic*caustic-.36)+.29*ripple.z);
-      return (color+light)*${deep ? '.51' : '1.21'};
-    }`
-  );
-  scatter(
-    w,
-    7460,
-    `
-    float k=fract(id*.0742+swift*.023+.051*C.y);
-    p=vec3(21.*(fract(id*.85192)-.5),k*13.-6.5,-17.+21.*fract(id*.17361));
-    p+=.89*A.xyz+.46*D.xyz+.58*E.xyz;
-    size=(.025+.06*pow(fract(id*.734),6.))*(1.+.48*F.z);
-    paint=mix(vec3(.26,.72,.98),dye[2],.4);
-    alpha=falloff(k)*(.16+.18*D.z+.24*beat(idx))*smoothstep(-16.,0.,p.z);
-  `
-  );
-}
+import { water } from './ocean.js';
 
 export function medusa(models, seed) {
   const w = studio(models, seed, 'medusa', { bloom: 0.143 });
@@ -51,12 +19,12 @@ export function medusa(models, seed) {
     void animal(int n){
       decode(n*57+12);
       float i=float(n);
-      phase=2.16*swift+i*2.5+2.1*A.z;
-      vital=beat(n);
-      flex=.5+.5*sin(phase+.31*sin(.74*phase));
-      radius=1.12+.087*C.z-.253*flex-.109*vital;
+      phase=(2.16+.19*sin(i*6.32+salt))*swift+i*2.5+1.44*A.z+.51*F.w;
+      vital=.83*beat(n)+.33*punch.x;
+      flex=.5+.5*sin(phase+.31*sin(.74*phase)+.16*inflect.x);
+      radius=1.12+.087*C.z-.253*flex-.109*vital-.071*punch.w;
       center=vec3(.53*sin(.41*swift+i*3.)+.38*A.x+.23*movement.x,
-        .91+.37*sin(.57*swift+i)+.21*A.y+.166*cos(phase)+.14*lift,
+        .91+.37*sin(.57*swift+i)+.21*A.y+.166*cos(phase)+.14*lift+.095*wash.z,
         .39*sin(.26*swift)+.56*A.z);
       scale=1.218+.071*D.y;
       if(n>0){
@@ -65,8 +33,8 @@ export function medusa(models, seed) {
           -7.8+14.*age,-2.5-.91*i+1.13*E.y);
         scale=(.56+.34*fract(i*.715)+.21*B.z)*falloff(age)+.0001;
       }
-      tilt=turn(.32*sin(.41*swift+1.37*i)+.24*movement.y+.13*E.w);
-      hue=mix(dye[0],dye[1],sat(.65+.4*C.w+.26*E.x+.13*movement.z));
+      tilt=turn(.32*sin(.41*swift+1.37*i)+.24*movement.y+.13*E.w+.134*wash.y);
+      hue=mix(dye[0],dye[1],sat(.65+.4*C.w+.26*E.x+.13*movement.z+.19*wash.x));
     }
     vec3 ocean(vec3 pt){
       pt.xy=tilt*pt.xy;
@@ -103,7 +71,10 @@ export function medusa(models, seed) {
     float spot=bell(6.*length(fract(alveoli)-.5))*smoothstep(.51,.93,st.y);
     float rim=bell((st.y-.976)*66.)+.25*bell((st.y-.892)*112.);
     float cells=fbm(at.xy*9.+at.z*3.);
-    float shine=.063+.33*edge+.16*ribs+.087*cells+1.23*rim+.69*spot;
+    float spiral=bell(8.2*sin(3.*st.x*tau-1.41*swift+4.72*st.y+.37*inflect.z));
+    float pulse=bell(12.*(st.y-fract(.49*swift+.049*inflect.x)));
+    float shine=.061+.32*edge+.16*ribs+.087*cells+1.18*rim+.69*spot;
+    shine+=.29*spiral*(.33+punch.z)*st.y+.46*punch.w*pulse*(.21+ribs+edge);
     gl_FragColor=vec4(paint+vec3(.18,.1,.09)*rim,shine*alpha);
   `,
     }
@@ -148,13 +119,13 @@ export function medusa(models, seed) {
     float sway=age*(.19+.18*movement.y+.09*beat(j));
     vec2 tail=vec2(r*cos(a),r*sin(a))+
       sway*vec2(cos(lag+.7*a),sin(lag+driftA.z))+
-      age*vec2(.27*driftA.x+.31*coil.z+.126*folds,.24*driftB.w+.31*coil.y);
+      age*vec2(.27*driftA.x+.31*coil.z+.126*folds+.15*reverb.x,.24*driftB.w+.31*coil.y);
     tail.x+=side*wisp*(1.-.69*age);
     tail.y+=veil?.13*folds:0.;
     p=ocean(vec3(tail.x,y-age*d,tail.y));
     float hot=bell((age-fract(.54*swift+.081*strand))/.081);
-    paint=mix(hue,dye[2],(veil?.29:.76)+.17*hot);
-    alpha=(veil?.176:.474)*(.74+.29*driftF.y)*shimmer(hot+beat(j))*(1.-smoothstep(.51,1.,age));
+    paint=mix(hue,dye[2],(veil?.29:.71)+.17*hot+.097*inflect.z);
+    alpha=(veil?.176:.474)*(.74+.29*driftF.y)*shimmer(hot+beat(j))*(.94+.85*hot*punch.y)*(1.-smoothstep(.51,1.,age));
   `,
     {
       code: pose,
@@ -204,13 +175,13 @@ export function shoal(models, seed) {
   );
   const school = `
     vec3 trackFish(float a,float layer,float shell){
-      float ring=3.45+1.4*C.y+.57*B.x+.69*shell+.42*movement.y;
+      float ring=3.45+1.4*C.y+.57*B.x+.69*shell+.42*movement.y+.33*wash.z+.23*punch.x*layer;
       vec3 q=vec3(ring*cos(a),0.,ring*sin(a));
       q.y=(.97+.71*movement.x)*sin(2.*a+swift*.36)+
         .51*sin(3.*a+.52*swift)+1.36*layer;
       q.x+=1.33*sin(swift*.28+layer*.34);
       q.yz=turn(.24*movement.y+.14*layer)*q.yz;
-      q.xy=turn(.19+.22*movement.z)*q.xy;
+      q.xy=turn(.19+.22*movement.z+.12*reverb.x)*q.xy;
       return q;
     }
     vec3 swim(vec3 local){
@@ -224,7 +195,7 @@ export function shoal(models, seed) {
       float scale=.247+.082*A.x+.056*D.w+.054*F.x;
       float strength=beat(idx);
       float flap=sin(swift*10.+id*.7-local.x*5.+C.x);
-      float flex=.147+.105*strength+.057*B.y;
+      float flex=.147+.105*strength+.057*B.y+.071*punch.y;
       local.z+=flap*flex*sq(local.x+.35);
       vec3 fish=dir*local.x+up*local.y+side*local.z;
       float waver=.21*strength+.046*sin(t*3.+.5*swift);
@@ -349,11 +320,11 @@ export function garden(models, seed) {
     float layer=j/4.;
     float side=2.*st.x-1., y=st.y;
     float breath=.5+.5*cos(swift*.61-.67*j+B.w*.96);
-    float fold=.073+.86*layer+.39*breath+.29*beat(idx)+.149*movement.x;
+    float fold=.073+.86*layer+.39*breath+.29*beat(idx)+.149*movement.x+.17*wash.w+.18*punch.x*layer;
     float lengthP=(2.88-1.46*layer)*(.95+.107*A.w+.061*E.z);
     float widthP=(.651-.31*layer)*(.98+.17*A.z+.136*D.y);
     float width=widthP*pow(max(0.,sin(pi*y)),.71);
-    float lip=pow(y,3.)*(.36+.154*C.y+.11*beat(idx+4));
+    float lip=pow(y,3.)*(.36+.154*C.y+.11*beat(idx+4)+.084*punch.z);
     float r=.307-.16*layer+y*lengthP*cos(fold)+.16*sin(pi*y);
     float h=-.73+.136*j+y*lengthP*sin(fold)+lip+.39*width*side*side;
     h+=.087*B.x*y+.11*F.x*width*side;
@@ -530,9 +501,9 @@ export function murmuration(models, seed) {
     float group=fract(id*.618033);
     float turn1=swift*.32;
     float q=(group-.5)*6.7+.59*A.y;
-    float swirl=turn1+.58*q+.78*movement.y;
+    float swirl=turn1+.58*q+.78*movement.y+.27*wash.y;
     float arc=.53*turn1+.61*q;
-    float width=.51+.42*cos(arc*2.6+turn1)+.24*beat(idx);
+    float width=.51+.42*cos(arc*2.6+turn1)+.24*beat(idx)+.31*punch.x*bell(2.4*sin(q+turn1));
     vec2 eddy=turn(swirl*1.91)*vec2(A.x+.74*E.y,B.z+.67*C.z);
     float x=1.77*q+.94*sin(1.6*swirl)+.67*B.x+width*eddy.x;
     float y=.69+1.07*sin(swirl)+.62*cos(1.73*arc)+.39*cos(3.5*arc+movement.x);
@@ -544,7 +515,7 @@ export function murmuration(models, seed) {
     float tip=.77*flap*bend+.52*sin(bend*pi);
     vec3 bird=vec3(s,tip+.22*st.y*(1.-.79*bend),st.y*.44*(1.-bend));
     bird.yz=turn(.58*D.x)*bird.yz;
-    bird.xy=turn(.43*cos(swirl)+.61*B.z)*bird.xy;
+    bird.xy=turn(.43*cos(swirl)+.61*B.z+.11*inflect.y)*bird.xy;
     bird.xz=turn(.17*E.z+.54*cos(swirl))*bird.xz;
     p=focal+bird*(.053+.039*wings);
     paint=mix(vec3(.006,.004,.018),dye[0]*.13,sat(.19-.091*z));
@@ -592,9 +563,9 @@ export function dunes(models, seed) {
     float elevation(vec2 x){
       vec2 q=x*vec2(.31,.47);
       vec4 wind=fieldAt(neuralA,field1,16,q*.42+vec2(swift*.059,0.));
-      float peak=q.y+sin(q.x+.44*sin(q.y*.68))+.72*sin(q.x*.49+q.y*.39)+.29*wind.y;
+      float peak=q.y+sin(q.x+.44*sin(q.y*.68))+.72*sin(q.x*.49+q.y*.39)+.29*wind.y+.138*wash.y;
       float slip=1.-sqrt(max(.0,1.-.9999*cos(peak)));
-      return 1.69*slip+.49*sin(q.y+.77*q.x)+.48*wind.z+.67*sin(.58*q.x-q.y*.43);
+      return (1.69+.147*punch.x)*slip+.49*sin(q.y+.77*q.x)+.48*wind.z+.67*sin(.58*q.x-q.y*.43);
     }
   `;
   sheet(

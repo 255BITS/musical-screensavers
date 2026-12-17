@@ -1,8 +1,9 @@
+import { packModel } from './weights.mjs';
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 
-import { radioModels } from '../src/radio/catalog.js';
+import { radioModels, responseModels } from '../src/radio/catalog.js';
 import { seasonalModels } from '../src/holidays/catalog.js';
 
 const models = {};
@@ -44,6 +45,7 @@ for (const name of [
   'verse',
   ...seasonalModels,
   ...radioModels,
+  ...responseModels,
 ]) {
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {
@@ -64,7 +66,7 @@ for (const name of [
   if (createHash('sha256').update(bytes).digest('hex') !== info.sha256) {
     throw new Error('Invalid digest for ' + name);
   }
-  models[name] = bytes.toString('base64');
+  models[name] = packModel(bytes);
 }
 const qa = process.argv.includes('--qa');
 const result = await build({
@@ -86,7 +88,9 @@ const script = result.outputFiles[0].text.replaceAll(/<\/script/gi, '<\\/script'
 const hash = createHash('sha256').update(script).digest('base64');
 const licenses = (
   await Promise.all(
-    ['three-MIT', 'ParticleGAN-MIT', 'lettering'].map((f) => readFile('notices/' + f + '.txt', 'utf8'))
+    ['three-MIT', 'fflate-MIT', 'ParticleGAN-MIT', 'lettering'].map((f) =>
+      readFile('notices/' + f + '.txt', 'utf8')
+    )
   )
 ).join('\n');
 const html = `<!doctype html>

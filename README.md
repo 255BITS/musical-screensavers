@@ -1,23 +1,27 @@
 # Musical Screensavers
 
-**Midwinter Express** plays 20 music visuals year round on Bazzite. The regular screensaver switches to holiday shows when a celebration approaches. Steam Game Mode and Framework Home use the same offline file.
+**Electric Reef** brings the year-round collection to **36 music visuals**. An octopus curls eight independent arms, comb jellies send rainbows down their sides and a solar eclipse opens into a tunnel of stained glass. Two new ParticleGANs hear the music through Bazzite's playback meter.
 
-In **Framework Home on Bazzite**, press **Y** or select **Music visuals** for the collection on any date. Press **Y** again for the next piece. **B** or **Back** takes you back to the dashboard. The next regular launch follows the calendar.
+On Bazzite, choose **Music visuals** in **Framework Home** or press **Y**. Press **Y** again for the next piece. **B** or **Back** returns to the dashboard. The music collection keeps playing through a holiday change or an idle timeout. The next regular **Screensaver** launch follows the calendar.
 
-[![Nine frames from the collection including a turntable, a drive through rain, a black hole, a brass orrery, a lotus, jellyfish, a flock at sunset, liquid metal and a mountain range](previews/music-visuals.webp)](https://github.com/255BITS/musical-screensavers/releases/download/v1.4.0/music-visuals.mp4)
+[![Nine frames from Electric Reef including a galaxy, octopus, comb jellies, manta ray, eclipse, iris, marbling, moon jelly and flower](previews/electric-reef.webp)](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/electric-reef.mp4)
 
-**[Watch Night Drive · 64 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.4.0/music-visuals.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.4.0/midwinter-express-1.4.0.zip)** · [Install or update](#install-or-restore)
+**[Watch Electric Reef · 64 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/electric-reef.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/midwinter-express-1.5.0.zip)** · [Install or update](#install-or-restore)
 
 ## Music visuals
 
-| Group | What to look for |
+| Collection | Pieces |
 | --- | --- |
-| Instruments and machines | Watch a turntable's meters respond, piano keys lift across twelve frequency bands, pendulums fall in and out of step, glass marbles bounce off musical bumpers, or a rain-soaked highway race under city lights. |
-| Space | Follow a brass orrery, skim a ringed planet, see light bend around a black hole, drift through a spiral galaxy, or fly down a tunnel of colored arches. |
-| Living landscapes | Swim with jellyfish or a shoal of fish, follow dragonflies over lotus flowers, watch a flock turn at sunset, or float above dunes in a balloon. |
-| Light | Trace threads of silk, a rose window, a drop of liquid metal, a double helix, or a landscape built from the last few seconds of sound. |
+| Ocean | Moon jelly, comb jellies, octopus, cuttlefish, manta ray, drifting jellyfish and a shoal of fish |
+| Space and night skies | Solar eclipse, twin moons on water, a spiral galaxy, a brass orrery, a ringed planet, a black hole and a tunnel of colored arches |
+| Living landscapes | Dragonflies over lotus flowers, a flock at sunset and balloons over the dunes |
+| Instruments and machines | Piano, turntable, pendulums, musical marbles and a rain-soaked highway |
+| Optical effects | A stained-glass tunnel, marbled ink, a contracting iris, a hyperbolic mosaic, a Julia fractal, a rose window, woven silk, liquid metal, a double helix and a landscape built from sound |
+| Moving sculptures | A trefoil knot, a twelve-pen harmonograph, an unfolding dahlia and a lava lamp |
 
-Every rotation visits all 20 before any repeats. The [playlist](src/radio/playlist.js) alternates groups and keeps the last six pieces out of the opening choices for the next rotation. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. A full rotation takes about 13 minutes.
+Every rotation visits all 36 pieces before any repeats. The [playlist](src/radio/playlist.js) alternates four groups and remembers the last six picks across rotations. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. A full rotation takes about 22 minutes.
+
+[Watch Night Drive · the first 20 pieces](https://github.com/255BITS/musical-screensavers/releases/download/v1.4.0/music-visuals.mp4) · [Earlier preview frames](previews/music-visuals.webp)
 
 ## Holiday shows
 
@@ -81,7 +85,18 @@ The 1.2.1 preview uses the original waltz and sets the calendar to Christmas Eve
 
 Each start gets a new random seed. The Christmas rotation visits every active scene once, then the selection accounts for recent visits, audio and how long each scene has been away. Scene lengths vary. Animated dissolves allow both worlds to keep moving.
 
-The railway targets 60 fps. The other scenes and crossfades target 30 fps. Axle position, rods and the headlight follow the continuous camera clock. Snow and light trails interpolate between physics steps. The renderer caps its internal drawing buffer at 2,560 pixels on the longer side, with presentation at the display’s resolution. If music visuals run below 25.5 fps for 2.4 seconds of steady playback, they can reduce that cap as far as 1,280 pixels. After at least 12 smooth seconds, the next piece can try a higher resolution. This leaves the physics, music timing and holiday rendering unchanged. Steam's 3,840 × 2,161 view on the test TV gave a 2,560 × 1,442 buffer. WebGL2 with floating-point color buffers gives the full show. The Canvas 2D fallback includes 20 animated illustrations with the same music controls, a sound-reactive Christmas tree and seasonal particle scenes. It follows the same local calendar.
+The railway targets 60 fps. The other scenes and crossfades target 30 fps. Axle position, rods and the headlight follow the continuous camera clock. Snow and light trails interpolate between physics steps. The renderer caps its internal drawing buffer at 2,560 pixels on the longer side, with presentation at the display’s resolution. If music visuals run below 25.5 fps for 2.4 seconds of steady playback, they can reduce that cap as far as 1,280 pixels. After at least 12 smooth seconds, the next piece can try a higher resolution. This leaves the physics, music timing and holiday rendering unchanged. Steam's 3,840 × 2,161 view on the test TV gave a 2,560 × 1,442 buffer. WebGL2 with floating-point color buffers gives the full show. The Canvas 2D fallback includes 36 animated illustrations with the same music controls, a sound-reactive Christmas tree and seasonal particle scenes. It follows the same local calendar.
+
+### Galaxy performance
+
+The spiral keeps its 91,840 stars. [Stardust](src/radio/space.js) draws 2,048 foreground glints at full resolution, soft star clusters at half width and height and diffuse gas at 5/32 scale. The renderer combines all three layers in linear light before the shared glow pass.
+
+| Drawing buffer | 1.4.0 | 1.5.0 |
+| --- | ---: | ---: |
+| 1920 × 1080 | 20.9 ms | 8.2 ms |
+| 2560 × 1440 | 35.8 ms | 13.8 ms |
+
+These are medians per frame across seven alternating batches of 14 and 13 frames respectively on Bazzite's Radeon 760M, in headless Chromium 160 with ANGLE Vulkan. The [benchmark](tools/benchmark.mjs) uses seed 713, the same music and a GPU readback once per batch. The player separately caps presentation at 30 fps. To compare two QA builds, run `WIDTH=2560 FRAMES=13 GROUPS_COUNT=7 node tools/benchmark.mjs path/to/old.html build/qa/index.html`.
 
 ## Files and privacy
 
@@ -91,16 +106,17 @@ The paths below are relative to the Steam user's home directory.
 | --- | --- |
 | `.steam/root/config/uioverrides/screensavers/midwinter-express/index.html` | The entire saver, including rendering code, weights and licenses. |
 | `.steam/root/config/uioverrides/screensavers/midwinter-express/bands.json` | One private 112-byte record holding the timestamp, six overall controls and twelve frequency levels. It is overwritten in place and cleared to quiet on stop. |
+| `.steam/root/config/uioverrides/screensavers/midwinter-express/playing.json` | The updated Framework Home TV launcher publishes a brief expiration time while the general collection is visible. |
 | `.local/share/midwinter-express/meter.py` | On-demand playback analysis for the optional helper. |
 | `.config/systemd/user/midwinter-audio.service` | The helper runs with the Bazzite Game Mode user session. |
 
 Steam's local screensaver origin and the paired Bazzite TV viewer can read the latest levels. The TV launcher serves the same HTML and meter on a separate, temporary loopback address. It checks the TV origin and uses a fresh path for each launch. With no open saver, the helper sleeps on an inotify watch. With the saver open, it watches for playback changes. It chooses a running output with an active stream and explicitly opens that output's monitor. When several are active it prefers the default output, then HDMI. It never requests a microphone, changes the sound route, writes raw audio, stores a listening history, opens a network port or sends data off the machine. The service is restricted to local Unix sockets. The monitor closes after playback stops or about 1.1 seconds after the last request. Missing or stale data fades to quiet mode.
 
-The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample hops, 12 bands from 32 Hz to 10.5 kHz and transient detection. It can react to **any** Bazzite playback, including dialogue and system sounds. Model training and the demo score use synthetic inputs. The production file contains neither the preview score nor test playback.
+The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample hops, 12 bands from 32 Hz to 10.5 kHz and transient detection. It can react to **any** Bazzite playback, including dialogue and system sounds. The two new response models trained on original instrumental scores, generated variations and [81 unordered calibration summaries](training/calibration.json) of Bazzite playback. The summaries contain coarse frequency levels and onset measurements, with no recording, track names, timestamps or playback order. The installed saver runs inference locally. It includes no calibration log, music or test playback.
 
 ## Install or restore
 
-For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.4.0/midwinter-express-1.4.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/midwinter-express-1.5.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
@@ -137,12 +153,14 @@ Set `CHROME_BIN` to a Chromium binary if there is no cached Playwright headless 
 ```sh
 SCENE=wishes SEED=709 npm run preview -- 1280 720 0 3 8 14
 SCENE=illumination MUSIC=1 npm run preview -- 1280 720 0 2 5
-DATE=2027-07-09 SCENE=medusa MUSIC=1 npm run preview -- 1280 720 0 3 9
+DATE=2027-07-09 SCENE=octopus MUSIC=1 npm run preview -- 1280 720 0 3 9
 ```
 
 Use monotonically increasing times in seconds. Other winter values of `SCENE` are `railway` and `hearth`. QA previews default to December 17. Set `DATE` to a local timestamp such as `2026-12-24T12:00:00` and omit `SCENE` to exercise the calendar. This sets the preview browser's clock only. The screenshots go to `build/frames`. `npm run movie` synthesizes the original demo waltz, analyzes it through the same playback meter and renders 3,168 video frames on a 60 Hz timeline, with a fresh draw for each railway frame. It also requires NumPy, an H.264-capable Chromium WebCodecs encoder and FFmpeg. The movie illustrates one run with shorter visits and chosen cuts. It is never installed into Steam.
 
-`npm run movie:music` cuts all 20 music visuals to the original 32-bar score [Night Drive](tools/night_drive.py). It uses the same meter and movie prerequisites, with 1,920 frames at 1080p30. Run `npm run check:music` to decode and verify the result. A local file preview also accepts `#music` in the address or **Y** on the keyboard.
+`npm run movie:reef` renders the [Electric Reef edit](tools/cut.mjs) and [original score](tools/electric_reef.py) at 1080p30. `npm run check:reef` decodes all 1,920 frames, checks motion, verifies timing and checks the stereo mix. `npm run check:gestures` tests the response to the scored kick pattern with 16 different styles, with and without the monitor filter.
+
+`npm run movie:music` cuts the original 20 visuals to the original 32-bar score [Night Drive](tools/night_drive.py). It uses the same meter and movie prerequisites, with 1,920 frames at 1080p30. Run `npm run check:music` to decode and verify the result. A local file preview also accepts `#music` in the address or **Y** on the keyboard.
 
 `npm run trailer` makes the separate 1080p60 trailer with close-up camera moves, animated titles and a stereo mix of the original *Midwinter Waltz* and sound effects. See the [trailer production notes](tools/trailer) for prerequisites, shot timings and how to change the edit.
 
@@ -150,7 +168,7 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 29 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The saver contains **93 generators**. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 45 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The saver contains **117 generators**. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 ### What runs each frame
 
@@ -163,7 +181,7 @@ A single [WebGL2 pass](src/neural.js) per visible world evaluates independent ge
 | Hearth | village, frost, veil, flame, kindle, draft | 10,496 |
 | Tree | village, frost, swell, veil, bough, filament, lace | 23,040 |
 
-Each [music visual](src/radio/catalog.js) combines three fields of 2,048, 1,024 and 1,024 samples. The 20 combinations are distinct. In a dissolve, both scenes keep responding to playback. The old scene releases its buffers afterward.
+Each [music visual](src/radio/catalog.js) combines three fields of 2,048, 1,024 and 1,024 samples. The 36 combinations are distinct. In a dissolve, both scenes keep responding to playback. The old scene releases its buffers afterward.
 
 Each [holiday](src/holidays/catalog.js) adds three fields of 2,048 samples each. They share the same GPU pass with the sky, the lettering when present, and any local water, snow or lighting fields. The packed weights and inputs support six- and eight-dimensional generators side by side.
 
@@ -171,13 +189,17 @@ In the original four scenes, the common networks control light and landscape (`v
 
 ### How a scene is set up
 
-The CPU also evaluates generators. The music collection adds one `setlist` model for the rotation, a director for each of the 20 pieces and 12 shared fields. The [spectrum](src/radio/meter.js) tracks peaks and attacks independently in twelve bands. The helix and terrain carry a rolling history of about four seconds. The marbles follow collision physics at 120 Hz with musical impulses from the bumpers.
+The CPU also evaluates generators. The music collection adds one `setlist` model for the rotation, 36 directors, 18 shared movement fields and two conditional generators. The [spectrum](src/radio/meter.js) tracks peaks and attacks independently in twelve bands. The helix, terrain and harmonograph carry a rolling history of about four seconds. The marbles follow collision physics at 120 Hz with musical impulses from the bumpers.
 
 For Christmas, [Program](src/program.js) uses `overture` with recent history and music to choose a scene and duration. It avoids immediately repeating an entire sequence of up to 32 scenes when another eligible choice is available. Scene builders take samples for the skyline, terrain, houses, trees, chimneys and camera. On each [crossing](src/railway.js), `express` supplies a shared set of values for paint, cargo, car order, direction, viewpoint and speed. The [train](src/engine.js) reuses the same meshes and integrates wheel travel continuously. The camera and rail hardware share a clock.
 
-Twenty-one point generators provide shapes and particle clouds. The `cadence` model samples motion compatible with the current spectrum. The `drowse` model gives the cat a different wake time, tempo and pose. The models were trained on synthetic examples. Three.js, articulated geometry, physics, camera rules and shaders turn the samples into an animation. The Canvas fallback draws from the active holiday's models on the CPU.
+Twenty-one point generators provide shapes and particle clouds. The `cadence` model samples motion compatible with the current spectrum. The `drowse` model gives the cat a different wake time, tempo and pose. The Christmas models were trained on synthetic examples. Three.js, articulated geometry, physics, camera rules and shaders turn the samples into an animation. The Canvas fallback draws from the active holiday's models on the CPU.
 
 ### What the music changes
+
+Every music visual feeds two [conditional ParticleGANs](src/radio/response.js) twelve frequency bands, two attack signals and two changes relative to recent levels. At 30 Hz, `downbeat` controls quick changes such as a contracting pupil, the height of solar arcs and bright strands sliding through a fold of silk. `afterglow` shapes slower changes in color, twist, focus and depth. A learned style drifts between phrases. The same note can get a different interpretation each time.
+
+The [graphics checks](tools/radio.mjs) freeze the camera clock and music, then mute the direct outputs of each network separately. They check the pixels in each of the 36 scenes. The [training results](training/#electric-reef-in-15) compare the first runs with the selected checkpoints and test the selected pair on an independent score.
 
 [Five more generators](src/score.js) work at different time scales. Four listen for energy, tone, rhythm and the rise or fall relative to the last few seconds. `overture` chooses among eligible scenes. `vantage` sets destinations for the camera. `mischief` directs the tabby's gestures and `verse` chooses a sculpture or a line from the [handwritten greetings](src/inscription.js) and shapes its motion. The first scene gets an unrestricted opening draw while the meter starts.
 
@@ -191,7 +213,7 @@ The [lighting rules](src/lighting.js) keep each beat local.
 * **The tree, lettering, flying figures and embers** share a softer shimmer. Simultaneous musical cues add up to at most 30% extra particle intensity and 6.5% extra radius in the shimmer pass.
 * **The surroundings** keep moving with the music. Snow follows the wind, the aurora follows longer phrases and bass stirs the lake. A beat never raises the whole scene’s bloom. The [water shader](src/weather.js) softens bright reflections before they reach that pass.
 
-The [music visuals results](training/#music-visuals-in-14) compare matched pairs of ParticleGAN runs for all 33 models. The [holiday training results](training/#the-holiday-programs-in-13) compare input widths, check for crowding and measure variety on Christmas Day. The [original music experiments](training/#music-and-whole-scenes-in-12) include a test for loops. All generator weights and learned input tables come directly from ParticleGAN checkpoints.
+The [music visuals results](training/#music-visuals-in-14) compare matched pairs of ParticleGAN runs for the first 33 models. The [holiday training results](training/#the-holiday-programs-in-13) compare input widths, check for crowding and measure variety on Christmas Day. The [original music experiments](training/#music-and-whole-scenes-in-12) include a test for loops. All generator weights and learned input tables come directly from ParticleGAN checkpoints.
 
 ### Reuse the greeting
 

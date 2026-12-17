@@ -3,9 +3,14 @@ import assert from 'node:assert/strict';
 import { pack, Latents, NeuralAtlas } from '../src/neural.js';
 import { models } from './load.mjs';
 
-test('GPU upload contains every weight and bias in shader order', () => {
+test('GPU upload accepts only unconditional fields and preserves shader order', () => {
   assert.throws(() => pack(models.nets.star), /PGN2/);
-  for (const name of Object.keys(models.nets).filter((k) => models.nets[k].outputs === 8)) {
+  for (const net of Object.values(models.nets)) {
+    if (net.conditions) assert.throws(() => pack(net), /PGN2/);
+  }
+  for (const name of Object.keys(models.nets).filter(
+    (k) => models.nets[k].outputs === 8 && !models.nets[k].conditions
+  )) {
     const net = models.nets[name],
       data = pack(net);
     let j = net.prior.length,

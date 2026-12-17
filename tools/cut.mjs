@@ -27,6 +27,32 @@ export const galleryClips = [
   return { name, seed, in: Math.max(0, time - 0.6 * fade), fade };
 });
 
+// Electric Reef keeps the breakdown for the moon jelly and lands the
+// eclipse on the first downbeat after the pickup.
+export const reefClips = [
+  ['stardust', 0, 2067704634],
+  ['medusa', 4, 2191386903],
+  ['octopus', 8, 2067704634],
+  ['cuttle', 14, 2067704634],
+  ['comb', 17, 2067704634],
+  ['manta', 20, 2067704634],
+  ['eclipse', 24, 2560541880],
+  ['iris', 28, 2067704634],
+  ['mosaic', 30, 763791026],
+  ['vitrail', 32, 600263607],
+  ['agate', 36, 2067704634],
+  ['moonbell', 40, 2067704634],
+  ['lava', 44, 2300998452],
+  ['julia', 48, 2067704634],
+  ['trefoil', 52, 2300998452],
+  ['harmonograph', 54, 2067704634],
+  ['bloom', 56, 2202058308],
+  ['mirage', 60, 160747124],
+].map(([name, time, seed]) => {
+  const fade = [4, 8, 20, 40, 44, 60].includes(time) ? 0.8 : time === 24 ? 0.267 : 0.4;
+  return { name, seed, in: Math.max(0, time - 0.5 * fade), fade };
+});
+
 // Serialized into the offline renderer, so keep the director self-contained.
 export function excerpt(gallery) {
   const clips = gallery || [

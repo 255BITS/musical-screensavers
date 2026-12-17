@@ -1,4 +1,4 @@
-"""Read-only coverage and clustering diagnostics for every shipped generator."""
+"""Read-only coverage and clustering diagnostics for shipped PGN1/PGN2 generators."""
 
 import argparse
 import hashlib

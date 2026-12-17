@@ -1,0 +1,308 @@
+import { studio, backdrop } from './stage.js';
+
+// Full-frame optical pieces. Each domain has its own set of animated
+// vector fields, with detailed features evaluated at display resolution.
+function optics(models, seed, name, palettes, glass) {
+  const w = studio(models, seed, name, { bloom: 0.106, exposure: 0.864 });
+  w.palette(...palettes);
+  backdrop(
+    w,
+    `
+    // Work in linear RGB. Use saturated inks for the small structures
+    // and reserve the palest highlights for approaching fronts.
+    vec3 wheel(float hue){
+      vec3 c=.5+.5*cos(tau*(hue+vec3(.0,.664,.332)));
+      return c*c;
+    }
+    vec3 spectrumInk(float hue){
+      float key=hue+.103*wash.x+.05*reverb.y;
+      float k=.5+.5*sin(tau*key);
+      return mix(wheel(key+.08*movement.z),ramp(k),.48);
+    }
+    float line(float x,float width){
+      float d=abs(x);
+      return 1.-smoothstep(width,width+max(fwidth(x),.00001),d);
+    }
+    float trace(float t,float width){
+      float a=max(.0001,fwidth(t));
+      float x=abs(fract(t+.5)-.5);
+      return sat((width-x)/a+.5)*min(1.,2.*width/a);
+    }
+    float grain(vec2 coord) {
+      return .004*(hash21(floor(coord*1135.))-.5);
+    }
+    vec4 first(vec2 p){return fieldAt(neuralA,field1,16,p);}
+    vec4 second(vec2 p){return fieldAt(neuralB,field2,8,p);}
+    vec4 third(vec2 p){return fieldAt(neuralA,field3,8,p);}
+    ${glass}
+  `
+  );
+  w.updates.push(() => {
+    const t = w.time,
+      v = w.movement.pose;
+    w.view([0.12 * Math.sin(0.11 * t) + 0.16 * v[4], 0.16 * v[5], 3.7 + 0.3 * v[6]], [0, 0, 0], 42, 1.22);
+  });
+  return w;
+}
+
+// Swirling pigment baths. Two moving vortices fold each layer of color
+// through the next. Fine gold veins follow the contour of the liquid.
+export function agate(models, seed) {
+  return optics(
+    models,
+    seed,
+    'agate',
+    [
+      [0x12f2da, 0x191272, 0xff532b],
+      [0x954bff, 0x260966, 0xffb75b],
+      [0xfa134e, 0x1f0764, 0x17ffe3],
+      [0x0f47e8, 0x602699, 0xffb237],
+    ],
+    `
+    vec2 vortex(vec2 p,vec2 center,float strength) {
+      vec2 d=p-center;
+      return center+turn(strength/(1.+1.97*dot(d,d)))*d;
+    }
+    vec3 sky(vec3 ray,vec2 xy){
+      float t=.236*swift;
+      vec2 p=turn(.146*t+.49*lens.w)*xy*(.992+.142*movement.x);
+      p+=.246*lens.xy+.17*vec2(sin(.91*t),cos(.69*t));
+      vec2 l=vec2(-.81+.37*sin(t),.41*cos(.68*t));
+      vec2 r=vec2(.77+.31*cos(.89*t),.37*sin(.71*t));
+      vec4 basin=first(.93*p+.41*t+salt);
+      p=vortex(p,l,4.2+1.58*cos(.74*t)+.63*wash.y+.35*basin.y);
+      p=vortex(p,r,-4.84+1.3*sin(t)+.37*reverb.x);
+      vec4 raylet=second(p*1.81+basin.xy*.17-.23*t);
+      // A few octaves of alternating shears approximate a flowing oil
+      // film. Audio bends the narrow fringes without jerking the whole bath.
+      vec2 q=p+.16*basin.zw+.139*raylet.xy;
+      for(int i=1;i<6;i++){
+        float size=float(i);
+        q.x+=.387*sin(size*2.1*q.y+.94*t+raylet.z+.32*movement.y)/size;
+        q.y+=.441*sin(size*1.93*q.x+.74*t+basin.w-.21*wash.z)/size;
+      }
+      vec4 seam=third(q*2.83-.39*t);
+      float flow=.65*q.x+.51*q.y+.189*sin(5.*q.y+t)+.152*seam.x+.134*movement.z;
+      float surge=bell(2.72*sin(3.1*flow-.87*swift));
+      float x=flow*2.26+.121*sin(q.x*7.-t)+.12*seam.z+.058*punch.x*surge+.041*inflect.y*sin(5.3*q.x-t);
+      float ink=.5+.5*sin(tau*x);
+      float dark=.5+.5*cos(9.71*flow+.42*seam.y+t);
+      float comb=trace(x*5.+.073*raylet.z,.114);
+      float accent=trace(x*2.-.114,.026+.026*punch.z);
+      float edge=trace(x*3.12+.26,.033);
+      vec3 color=spectrumInk(.58*x+.089*t+.14*seam.x);
+      vec3 pool=mix(dye[1]*.06, color, (.23+.98*ink)*(.13+.81*dark));
+      pool*=.31+.76*smoothstep(.03,.28,ink)+.13*comb;
+      pool+=mix(dye[2],vec3(1.,.69,.18),.55)*accent*(.28+.67*dark+.83*surge*punch.w);
+      pool+=dye[0]*(.17+.76*punch.y)*edge+vec3(.31,.49,.54)*comb*surge*.16;
+      float bubbles=bell(8.6*sin(3.4*flow+.21*sin(11.*q.y)-.76*swift+inflect.z));
+      pool+=bubbles*surge*dye[2]*(.08+.82*punch.x);
+      return pool/(1.+.33*dot(xy,xy))+grain(xy);
+    }
+  `
+  );
+}
+
+// A circular pupil with independent sphincter, radial fibers, ring muscle,
+// and an outer halo of little eyespots. The eyelid never covers the room.
+export function iris(models, seed) {
+  return optics(
+    models,
+    seed,
+    'iris',
+    [
+      [0xe67aff, 0x4934fe, 0x43ffd4],
+      [0xf53365, 0x8737ff, 0xf9d653],
+      [0x20ffb9, 0x1676f4, 0xff8645],
+      [0xff993a, 0xe12984, 0x43e4ff],
+    ],
+    `
+    vec3 sky(vec3 ray,vec2 xy){
+      float t=swift*.32;
+      vec2 p=xy*(.89+.108*lens.z+.09*cos(.66*t));
+      p-=.16*lens.xy+.071*vec2(cos(t*.89),sin(t*.59));
+      float r=length(p),a=atan(p.y,p.x);
+      float spin=t*.34+.36*movement.w;
+      vec2 ring=turn(spin)*p;
+      vec4 arc=first(2.8*ring+.19*t+salt),petal=second(5.2*ring-.37*t);
+      vec4 cord=third(turn(-.28*t)*9.1*p+.063*t);
+      float count=floor(11.1+3.8*sin(salt));
+      float pupil=.181+.036*sin(1.67*t)+.033*wash.z+.088*punch.x;
+      float angle=a+spin+.076*arc.y+.034*petal.w+.22*r;
+      float ridges=cos(count*angle+.26*sin(3.*a+t));
+      float outer=.728+.078*ridges+.029*petal.y+.053*wash.w;
+      float x=(r-pupil)/max(.14,outer-pupil);
+      float taper=smoothstep(.0,.119,x)*(1.-smoothstep(.64,1.,x));
+      float curled=angle+.014*cord.z+.063*sin(6.37*r+1.63*t+.74*petal.x)+.057*wash.y*x;
+      float strand=trace(curled*17.348+.14*cord.w,.116);
+      float fiber=trace(curled*28.648+.36*sin(12.*x+t),.143);
+      float ringlets=trace(6.4*x+.22*petal.x-.63*t,.156);
+      float energy=bell(8.1*(x-fract(.38*swift)));
+      float heat=.27+.46*strand+.31*fiber+.142*ringlets+.33*energy;
+      vec3 c=spectrumInk(.131*t+.52*x+.146*ridges+.16*arc.z+.082*sin(5.*a-t));
+      c*=heat*taper*(.76+.43*petal.w+.66*energy*punch.w);
+      c+=dye[2]*strand*(.12+.53*punch.z)*taper;
+      c+=mix(dye[0],dye[2],.5+.41*arc.x)*(line(r-pupil,.008)+.62*line(r-outer,.004));
+      c+=dye[1]*.173*bell((r-pupil)*25.);
+      float periphery=(a-.42*spin)*count/tau;
+      float q=abs(fract(periphery+.5)-.5);
+      float oval=length(vec2(q*3.4,(r-.902-.048*petal.x)*7.1));
+      float spots=bell(7.*(oval-.77))+.73*bell(9.*(oval-.46));
+      float fringe=trace(3.7*r+.15*ridges+.18*arc.w-.53*t,.046);
+      float vane=abs(sin(pi*periphery+.38*arc.x));
+      float shape=1.19+.23*cos(tau*periphery)+.15*cord.y+.106*punch.x;
+      float feather=bell((r-shape)*4.38);
+      float quill=trace(5.*vane+r*7.+.46*cord.z-.49*t,.129);
+      float tip=bell(22.*(shape+.063*cos(31.*r-1.54*t)-r));
+      vec3 glow=spectrumInk(.61*r-.131*t+.23*arc.z);
+      c+=glow*spots*(.46+.48*punch.y);
+      c+=spectrumInk(.41*r+.18*cord.w+.26*t+.21*vane)*smoothstep(.87,1.,r)*
+        (feather*(.12+.43*quill+.25*vane*vane)+tip*(.26+.45*punch.w));
+      c+=glow*fringe*smoothstep(.73,.91,r)*(.056+.23*cord.y*cord.y+.13*punch.x);
+      c+=glow*.12*bell((r-.95)*3.2);
+      c+=vec3(.26,.62,.92)*.36*bell(61.*(r-pupil*.85))*bell(5.8*(a-2.32));
+      return vec3(.002,.001,.011)+c/(.96+.21*r*r)+grain(xy);
+    }
+  `
+  );
+}
+// A {6,4} tiling on a Poincare disk. Fold into one twelfth of a hexagon,
+// then reflect across a circle orthogonal to the disk. Reflection outside
+// the unit circle continues the miniature tiles into the corners.
+export function mosaic(models, seed) {
+  return optics(
+    models,
+    seed,
+    'mosaic',
+    [
+      [0x1febc1, 0x123da8, 0xfbb838],
+      [0xf3359b, 0x4e20bb, 0xffad49],
+      [0x3ddaff, 0x1238af, 0x8cff7f],
+      [0xff6850, 0x741b9f, 0x4cffe8],
+    ],
+    `
+    vec2 tile(vec2 p){
+      const vec2 center=vec2(1.41421356,0.);
+      for(int i=0;i<8;i++){
+        p=abs(p);
+        if(p.y>.57735027*p.x)p=abs(mat2(.5,-.8660254,.8660254,.5)*p);
+        vec2 d=p-center;
+        float dd=dot(d,d);
+        if(dd>=.999999)break;
+        p=center+d/max(dd,.00001);
+      }
+      return p;
+    }
+    vec3 sky(vec3 ray,vec2 xy){
+      float t=swift*.146;
+      vec2 p=xy*(.721+.135*lens.z+.13*sin(.78*t)+.039*wash.z);
+      p=turn(.37*t+.28*lens.w)*p;
+      float outside=dot(p,p);
+      p/=max(1.,outside);
+      vec4 glass=first(.9*vec2(sin(.73*t),cos(.53*t))+salt);
+      vec2 a=.467*vec2(cos(t+.23*glass.x),sin(1.51*t))+.132*movement.xy;
+      vec2 v=vec2(1.+dot(a,p),a.x*p.y-a.y*p.x);
+      vec2 q=mat2(v.x,-v.y,v.y,v.x)*(p+a)/max(dot(v,v),.0001);
+      float detail=1.-smoothstep(.897,.988,length(q));
+      vec2 h=tile(q);
+      float r=length(h), angle=atan(h.y,h.x);
+      vec4 caustic=second(5.*h+.28*t+salt);
+      vec4 wing=third(8.*h-.47*t);
+      float scallop=cos(6.*angle);
+      float ridge=length(h-vec2(1.41421356,0.))-1.;
+      float petal=length((h-vec2(.236+.046*glass.w,0.))*vec2(.73,1.36));
+      float gem=length(h-vec2(.421,.211));
+      float flare=bell(10.*(r+.11-fract(2.6*t)*.88));
+      float enamel=bell(7.1*(.69-petal*3.+.16*glass.w))*(1.-.79*smoothstep(.26,.46,gem));
+      float raylet=abs(h.x*.5-h.y*.866);
+      float cut=trace(10.3*petal+.13*sin(12.41*angle+t)+.21*caustic.y,.103);
+      float vine=line(petal-.11-.02*wing.y-.014*wash.y,.006);
+      float center=line(r-.126-.041*scallop-.019*punch.x,.006);
+      float stars=line(gem-.086,.006)+line(gem-.061,.002);
+      float lattice=line(ridge,.009)+.37*line(ridge-.026,.003);
+      vec3 ink=spectrumInk(.48*scallop+.02*reverb.x+.19*wing.x+.94*r-.26*t);
+      vec3 turquoise=mix(dye[0],dye[1],sat(.36+.37*caustic.z+.5*scallop));
+      float light=bell(18.*(petal-.07))+.51*bell(21.*(r-.28));
+      vec3 color=turquoise*(.044+.092*cut+.49*light)*(.29+.8*flare);
+      color+=ink*(.36*cut+1.21*center+.61*vine+stars)*(.69+.55*punch.w);
+      color+=wheel(.44+.32*wing.z+.064*length(q)-.31*t+.27*wash.x)*enamel*(.32+.58*punch.y);
+      color+=dye[2]*(.37*lattice+.68*vine+.43*stars+.32*center+.13*line(raylet,.003));
+      color*=.54+.4*bell(1.84*length(q));
+      color+=dye[0]*(.29+.75*punch.z)*line(h.y-.02,.003)*bell(7.*(r-.278));
+      color+=mix(ink,dye[2],.73)*bell(12.*r)*(1.+1.18*punch.x);
+      color+=dye[2]*flare*.153*smoothstep(.54,.93,cut)*(.23+beat(6));
+      vec3 midnight=vec3(.003,.003,.024)+dye[1]*.021;
+      return mix(midnight,midnight+color,detail)+grain(xy);
+    }
+  `
+  );
+}
+
+// Sample a moving complex quadratic. A repelling fixed point anchors
+// close passes. A derivative estimate keeps the coastline fine at any zoom.
+export function julia(models, seed) {
+  return optics(
+    models,
+    seed,
+    'julia',
+    [
+      [0xff6c33, 0x470698, 0x18ffbf],
+      [0x0bd5ff, 0x6912c7, 0xffc34b],
+      [0x0affe1, 0x1c0e8e, 0xff3b85],
+      [0xfc398d, 0x5f00ba, 0xffc97c],
+    ],
+    `
+    vec2 squareC(vec2 z){ return vec2(z.x*z.x-z.y*z.y,2.*z.x*z.y); }
+    vec2 rootC(vec2 p){
+      return sqrt(max(vec2(0.),.5*(length(p)+vec2(p.x,-p.x))))*vec2(1.,sign(p.y));
+    }
+    vec3 sky(vec3 ray,vec2 xy){
+      float t=.127*swift;
+      vec4 liquid=first(vec2(t*.49+.19,1.83+salt));
+      vec4 spin=second(vec2(.31*t+salt,.62));
+      vec4 knot=third(vec2(.21*t-.56,salt));
+      float sweep=.5+.5*sin(t*.97+.66*liquid.z+.61*movement.w);
+      vec2 c=vec2(-.745,.119)+vec2(.012,.037)*vec2(sin(.54*t+.27*liquid.x),cos(.58*t+.38*spin.z));
+      c+=.005*vec2(knot.y,liquid.w);
+      // Follow inverse iterates of the outer fixed point. The weak
+      // inner fixed point spends long stretches inside solid islands.
+      vec2 fixedPoint=.5*(vec2(1.,0.)+rootC(vec2(1.,0.)-4.*c));
+      vec2 pivot=-rootC(rootC(-fixedPoint-c)-c);
+      for(int j=0;j<5;j++)pivot=-rootC(pivot-c);
+      float zoom=exp(-3.34*sweep-.26*lens.z-.21*wash.z);
+      vec2 p=turn(.49*t+.61*movement.x+.27*spin.x)*(xy+.29*lens.xy)*zoom;
+      vec2 z=p+pivot*(.154+.846*smoothstep(.0,.612,sweep)-.26*zoom*sweep);
+      float n=0.,m=dot(z,z),deriv=1.,trap=1000.,axis=1.0,petals=100.;
+      for(int i=0;i<52;i++){
+        if(m>64.)break;
+        deriv=min(1.e22,deriv*max(.0001,4.*m));
+        z=squareC(z)+c;
+        m=dot(z,z);
+        trap=min(trap,abs(m-.41-.061*knot.x));
+        axis=min(axis,abs(z.y+.13*spin.x));
+        if(i<7)petals=min(petals,abs(length(z-vec2(.21,-.34))-.43));
+        n++;
+      }
+      float inside=1.-step(64.,m);
+      float smoothN=n+1.-log2(max(1.,.5*log(max(m,1.))));
+      float dist=.5*sqrt(max(.0,m)/max(1.e-13,deriv))*log(max(m,1.));
+      float edge=exp(-48.*dist/max(zoom,.04));
+      float width=.016+.007*punch.z;
+      float filament=exp(-trap/width);
+      float curl=exp(-axis/.013);
+      float bands=log2(max(1.,smoothN));
+      float fire=bell(3.45*sin(bands*3.19-.83*swift+.21*inflect.x));
+      float index=.38*bands+.84*petals+.14*liquid.y+.16*spin.w+.76*trap+.13*wash.y-.413*t;
+      vec3 ink=spectrumInk(index);
+      float water=.5+.5*cos(5.87*smoothN-3.6*t+.46*knot.z);
+      float waves=.145+.28*water+.22*fire+.18*punch.x*fire;
+      vec3 base=ink*waves*(.14+.91*smoothstep(.31,4.2,bands));
+      base+=mix(dye[1],dye[2],sat(filament))*(.17*curl+.53*filament)*(.41+.82*edge+.61*punch.y);
+      base=mix(base,dye[1]*(.06+.26*curl)+.14*ink*filament,inside);
+      base+=spectrumInk(index+.227)*exp(-21.*petals)*(.21+.29*punch.x+.21*fire);
+      base+=dye[0]*edge*(.28+.38*fire*punch.w)*(1.-inside);
+      return base+.031*dye[1]+grain(xy);
+    }
+  `
+  );
+}

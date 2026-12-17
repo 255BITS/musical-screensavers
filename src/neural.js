@@ -58,7 +58,7 @@ function texture(data, width, height) {
   return tex;
 }
 export function pack(net) {
-  if (net.width !== 48 || net.outputs !== 8 || ![6, 8].includes(net.latent))
+  if (net.conditions || net.width !== 48 || net.outputs !== 8 || ![6, 8].includes(net.latent))
     throw Error('Expected a PGN2 generator with eight outputs');
   const params = new Float32Array(49 * 26 * 4);
   let pointer = net.prior.length,

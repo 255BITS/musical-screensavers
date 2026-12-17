@@ -4,9 +4,11 @@ import { execFileSync } from 'node:child_process';
 import { launch, open } from './browser.mjs';
 
 const trailer = process.argv.includes('--trailer');
-const gallery = process.argv.includes('--music');
+const reef = process.argv.includes('--reef');
+const gallery = reef || process.argv.includes('--music');
+const preview = reef ? 'electric-reef' : 'music-visuals';
 assert(!(gallery && trailer), 'Choose one film per render');
-const film = gallery ? 'music' : trailer ? 'trailer' : 'demo';
+const film = reef ? 'reef' : gallery ? 'music' : trailer ? 'trailer' : 'demo';
 const width = 1920,
   height = 1080,
   fps = gallery ? 30 : 60,
@@ -80,7 +82,7 @@ try {
         return { frames, scene: status.scene, pose: status.pose, data: btoa(s) };
       };
     },
-    { width, height, fps, bitrate: trailer ? 32800000 : gallery ? 14500000 : 12300000 }
+    { width, height, fps, bitrate: trailer ? 32800000 : reef ? 19700000 : gallery ? 14500000 : 12300000 }
   );
   const step = fps,
     started = performance.now();
@@ -118,7 +120,7 @@ if (!trailer) {
     '-i',
     output,
     '-i',
-    gallery ? 'build/night-drive.wav' : 'build/waltz.wav',
+    reef ? 'build/electric-reef.wav' : gallery ? 'build/night-drive.wav' : 'build/waltz.wav',
     '-c:v',
     'copy',
     '-c:a',
@@ -128,11 +130,15 @@ if (!trailer) {
     '-movflags',
     '+faststart',
     '-metadata',
-    gallery ? 'title=Night Drive · Musical Screensavers' : 'title=Midwinter Express',
+    reef
+      ? 'title=Electric Reef · Musical Screensavers'
+      : gallery
+        ? 'title=Night Drive · Musical Screensavers'
+        : 'title=Midwinter Express',
     `build/${film}.mp4`,
   ]);
   if (gallery) {
-    const select = [1.5, 15, 19, 29, 34, 39, 43, 49, 61]
+    const select = (reef ? [2, 10, 18, 22, 26.5, 29, 38, 42, 58] : [1.5, 15, 19, 29, 34, 39, 43, 49, 61])
       .map((t) => 'eq(n,' + Math.round(t * fps) + ')')
       .join('+');
     execFileSync('ffmpeg', [
@@ -149,12 +155,9 @@ if (!trailer) {
       '1',
       '-quality',
       '92',
-      'build/music-visuals.webp',
+      `build/${preview}.webp`,
     ]);
-    await rename('build/music-visuals.webp', 'previews/music-visuals.webp');
+    await rename(`build/${preview}.webp`, `previews/${preview}.webp`);
   }
-  await rename(
-    `build/${film}.mp4`,
-    gallery ? 'previews/music-visuals.mp4' : 'previews/midwinter-express.mp4'
-  );
+  await rename(`build/${film}.mp4`, gallery ? `previews/${preview}.mp4` : 'previews/midwinter-express.mp4');
 }

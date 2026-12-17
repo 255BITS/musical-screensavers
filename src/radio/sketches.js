@@ -1,3 +1,5 @@
+import * as abstracts from './light-sketches.js';
+import * as reef from './reef-sketches.js';
 import { TAU, smooth } from '../random.js';
 
 const { sin, cos, abs, PI } = Math;
@@ -549,6 +551,8 @@ function terrain({ w, h, c, meter, t, a, b, d, rect, oval, gradient, colors }) {
   }
 }
 export const sketches = {
+  ...reef,
+  ...abstracts,
   orrery,
   pulsar,
   rings,

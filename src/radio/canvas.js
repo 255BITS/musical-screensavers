@@ -8,7 +8,7 @@ import { Spectrum } from './meter.js';
 import { Table } from './table.js';
 import { sketches } from './sketches.js';
 
-// Flat illustrations for browsers without accelerated WebGL. All twenty
+// Flat illustrations for browsers without accelerated WebGL. All scenes
 // use the same music interpretation, director and three learned fields
 // as their 3D counterparts. Reuse a single layer for the dissolve.
 function paper(c) {
@@ -66,7 +66,7 @@ function sheet(models, row) {
   const rng = random(seed);
   const air = new Currents(models, random(seed ^ 2145));
   const driver = new Movement(models.nets[name], seed);
-  const meter = new Spectrum();
+  const meter = new Spectrum(models.nets, seed);
   if (MIDWINTER_QA) row.meter = meter;
   const nets = pieces[name].slice(1).map((n) => models.nets[n]);
   const sample = (i) => nets[i].sample(rng, 0.183);
@@ -86,6 +86,10 @@ function sheet(models, row) {
     colors,
     table,
     meter,
+    punch: meter.response.punch,
+    inflect: meter.response.inflect,
+    wash: meter.response.wash,
+    reverb: meter.response.reverb,
     m: meter.values,
     v: driver.pose,
   };
@@ -108,7 +112,7 @@ function sheet(models, row) {
     const w = width / (2 * s),
       h = height / (2 * s);
     rect(-w, -h, 2 * w, 2 * h, gradient(0, -h, 0, h, '#030714', '#141733', '#080315'));
-    const t = driver.tempo + 0.52 * meter.travel;
+    const t = driver.tempo + 0.52 * meter.travel + meter.response.flow;
     const v = data.v;
     for (let i = 0; i < 512; i++) {
       const x = w * (fields[0][i][0] + 0.51 * fields[1][i][3]) + 0.036 * w * Math.cos(t + i);

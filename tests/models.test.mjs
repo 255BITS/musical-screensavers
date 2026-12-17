@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { catalog, seasonalModels } from '../src/holidays/catalog.js';
-import { radioModels, fields } from '../src/radio/catalog.js';
+import { radioModels, fields, responseModels } from '../src/radio/catalog.js';
 import { generate } from '../src/particle.js';
+import { packModel } from '../tools/weights.mjs';
+import { unpackModel } from '../src/weights.js';
 
 const names = readdirSync('models')
   .filter((f) => f.endsWith('.json'))
@@ -13,18 +15,24 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 93);
+  assert.equal(names.length, 117);
   assert.equal(new Set(seasonalModels).size, 25);
-  assert.equal(new Set(radioModels).size, 33);
-  for (const name of [...seasonalModels, ...radioModels]) assert.ok(names.includes(name), name);
+  assert.equal(new Set(radioModels).size, 55);
+  for (const name of [...seasonalModels, ...radioModels, ...responseModels])
+    assert.ok(names.includes(name), name);
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    72
+    96
   );
 });
-test('the 33 music models match the paired training results', () => {
-  const rows = readFileSync('training/music-widths.txt', 'utf8').trim().split('\n').slice(1);
+test('all directors and fields match the paired training results', () => {
+  const rows = ['music', 'reef'].flatMap((group) =>
+    readFileSync('training/' + group + '-widths.txt', 'utf8')
+      .trim()
+      .split('\n')
+      .slice(1)
+  );
   const tested = [];
   for (const row of rows) {
     const [name, ...columns] = row.split(/\s+/);
@@ -72,7 +80,29 @@ for (const name of names)
       if (['dial', 'butterfly'].includes(name)) assert.equal(info.recipe_options.rhbi_thermal_tau, 0.00525);
     } else {
       assert.ok([8, 12].includes(info.out_dim));
-      if (radioModels.includes(name)) {
+      if (responseModels.includes(name)) {
+        assert.equal(info.condition_dim, 16);
+        assert.equal(info.condition.length, 16);
+        assert.equal(info.out_dim, 8);
+        assert.equal(info.sampling, 'measured-audio');
+        assert.ok([6, 8].includes(info.z_dim));
+        assert.equal(info.steps, 6000);
+        assert.equal(info.pack, 8);
+        assert.equal(info.distance, false);
+        const { aligned, shuffled, variation, expected, center_error } = info.holdout;
+        assert.equal(aligned.length, info.out_dim);
+        assert.ok(aligned.every((value) => value > 0.4));
+        assert.ok(Math.abs(shuffled) < 0.05);
+        assert.ok(center_error < 0.11);
+        assert.equal(variation.length, info.out_dim);
+        assert.equal(expected.length, info.out_dim);
+        variation.forEach((value, i) => {
+          const ratio = value / expected[i];
+          assert.ok(ratio > 0.72 && ratio < 1.32, name + ' channel ' + i + ' has collapsed or overshot');
+        });
+        assert.throws(() => generate(bytes, new Float32Array(12)), /condition/);
+        assert.throws(() => generate(bytes), /condition/);
+      } else if (radioModels.includes(name)) {
         const director = !fields.includes(name);
         assert.equal(info.sampling, 'latin-hypercube');
         assert.equal(info.out_dim, director ? 12 : 8);
@@ -86,7 +116,8 @@ for (const name of names)
         assert.equal(info.z_dim, ['carousel', 'plumage'].includes(name) ? 6 : 8);
       } else assert.equal(info.z_dim, ['overture', 'mischief', 'verse'].includes(name) ? 8 : 6);
     }
-    const points = generate(bytes);
+    assert.equal(Buffer.compare(bytes, unpackModel(packModel(bytes))), 0, name + ' lost bytes');
+    const points = generate(bytes, info.condition);
     const dim = info.out_dim || 2;
     assert.equal(points.length, info.count * dim);
     assert.ok(points.every((x) => Number.isFinite(x) && Math.abs(x) < (info.out_dim ? 2.6 : 1.35)));

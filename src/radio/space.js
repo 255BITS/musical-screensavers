@@ -1,31 +1,8 @@
 import * as T from 'three';
 import { Parts, RIGHT, gold, brass, metal, lit } from '../craft.js';
 import { TAU } from '../random.js';
-import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
-
-// A fixed celestial sphere. Sample the sprite over its footprint so small
-// stars don't blink as a camera glides under them.
-const heavens = /* glsl */ `
-float pinpoints(vec2 p,float chance){
-  vec2 cell=floor(p);
-  float k=hash21(cell+salt);
-  vec2 q=fract(p)-.14-.72*fract(k*vec2(187.7,344.5));
-  float blur=max(length(fwidth(p)),.01);
-  float radius=.021+.066*pow(fract(94.1*k),5.);
-  float v=radius*radius+.12*blur*blur;
-  return step(k,chance)*exp(-dot(q,q)/v)*radius*radius/v;
-}
-vec3 heavens(vec3 ray){
-  vec2 uv=vec2(atan(ray.x,-ray.z),asin(ray.y));
-  vec2 p=turn(.59+.31*movement.z)*uv*5.1+salt;
-  float v=fbm(p*.82);
-  float lane=bell((p.y-salt+2.*v)*.41);
-  vec3 haze=mix(vec3(.013,.035,.098),vec3(.164,.047,.13),v);
-  float stars=pinpoints(uv*64.,.12)+pinpoints(uv*137.,.094)*.61;
-  return vec3(.0017,.003,.009)+haze*(.113+.74*lane)*v*v
-    +mix(vec3(.5,.74,1.),vec3(1.,.79,.51),sat(1.8*v-.4))*stars;
-}
-`;
+import { studio, backdrop, scatter, sheet, batch, additive, lightLayers } from './stage.js';
+import { heavens } from './sky.js';
 
 export function orrery(models, seed) {
   const w = studio(models, seed, 'orrery', {
@@ -144,7 +121,10 @@ export function orrery(models, seed) {
     arm.position.y = 0.16;
     w.updates.push(() => {
       arm.rotation.set(
-        RIGHT + 0.32 * Math.sin(w.time * 0.54 + j) + w.meter.values[4 * j] * 0.69,
+        RIGHT +
+          0.32 * Math.sin(w.time * 0.54 + j) +
+          w.meter.values[4 * j] * 0.69 +
+          0.19 * w.meter.response.punch[j],
         w.time * (0.75 - 0.197 * j),
         w.time * 0.46 + j * 2.09
       );
@@ -158,18 +138,20 @@ export function orrery(models, seed) {
     float k=float(j),r=1.12+.414*k+max(0.,k-3.)*.164;
     float theta=.19*swift/r+tau*fract(id*.618)+.86*A.x+.33*D.z;
     p=vec3(cos(theta)*r,-.97+.078*k,sin(theta)*r);
-    p.y+=.07*B.y+(.12+.18*E.z)*beat(j)+.057*C.x;
+    p.y+=.07*B.y+(.12+.18*E.z)*beat(j)+.057*C.x+.21*punch.x*sin(theta+.82*k)+.19*wash.w*E.y;
     size=.039+.018*B.z+.013*F.x+.027*pluck[j];
     paint=mix(dye[0],dye[2],sat(.46+.55*A.w+.37*E.y));
-    alpha=.079+.53*beat(j)+.34*crest(u);
+    alpha=.079+.53*beat(j)+.34*crest(u)+.15*punch.z;
   `
   );
   w.updates.push(() => {
     const v = w.movement.pose;
     planets.forEach(
-      ({ g, angle, speed }, i) => (g.rotation.y = angle + speed * w.time + 0.029 * w.meter.values[i])
+      ({ g, angle, speed }, i) =>
+        (g.rotation.y =
+          angle + speed * w.time + 0.029 * w.meter.values[i] + 0.064 * w.meter.response.wash[1] * Math.cos(i))
     );
-    const turn = w.time * 0.084 + 0.68 * v[4],
+    const turn = w.time * 0.084 + 0.68 * v[4] + 0.077 * w.meter.response.reverb[0],
       incline = 0.414 + 0.22 * v[5] + 0.091 * Math.sin(0.27 * w.time);
     const r = 10.9 + 1.31 * v[6];
     w.view(
@@ -200,16 +182,16 @@ export function pulsar(models, seed) {
     vec4 disc(float r, vec3 p, float shift){
       if(r>9.6 || r<1.84)return vec4(0.);
       float u=log(r), omega=2.72*swift/pow(r,.91);
-      vec2 vel=turn(omega+u*4.3)*vec2(dot(p,vec3(pole().y,-pole().x,0.)),p.z);
+      vec2 vel=turn(omega+u*(4.3+.27*wash.y))*vec2(dot(p,vec3(pole().y,-pole().x,0.)),p.z);
       vec4 fil=fieldAt(neuralA,field1,16,vel*6.+u*vec2(11.,4.));
       vec4 tide=fieldAt(neuralB,field2,8,vec2(u*16.,swift*.8)+vel*1.45);
       float cloud=fbm(vel*5.+u*21.+.5*fil.xy+vec2(salt,3.*sin(u)));
       float distanceBand=sat((u-.68)/1.58);
       int ring=int(distanceBand*11.999);
-      float line=64.*u+.96*tide.x+2.*cloud+.36*fil.w+1.26*beat(ring);
+      float line=64.*u+.96*tide.x+2.*cloud+.36*fil.w+1.26*beat(ring)+.69*inflect.z+.54*punch.x*bell(3.41*sin(3.19*u-.63*swift));
       float bands=noise(vec2(.64*line+.73*tide.y,vel.x+salt))+
         .43*noise(vec2(1.7*line,vel.y*3.))+.24*noise(vec2(4.1*line,.4*fil.z));
-      float Doppler=sat(.47+.65*shift+.074*movement.z);
+      float Doppler=sat(.47+.65*shift+.074*movement.z+.13*wash.x);
       float heat=1.-smoothstep(1.97,9.3,r);
       float opacity=smoothstep(1.86,2.26,r)*(1.-smoothstep(5.14,9.45,r+.74*cloud+.32*tide.z));
       float intensity=(.22+1.21*cloud)*pow(bands+.035,2.7);
@@ -225,7 +207,7 @@ export function pulsar(models, seed) {
       vec3 e=normalize(ray-z*dot(ray,z));
       float phi=atan(max(.018,dot(z,y)),-dot(e,y));
       float delta=asin(min(.999,b/length(cameraPosition)));
-      float shadow=1.37+.032*movement.x;
+      float shadow=1.37+.032*movement.x+.041*punch.y;
       float chord=smoothstep(shadow-.018,shadow+.026,b);
       float angle=1.12/max(.31,b-.56)+.33*exp(-3.6*abs(b-shadow));
       vec3 light=heavens(normalize(ray*cos(angle)-e*sin(angle)));
@@ -338,12 +320,12 @@ export function rings(models, seed) {
         float dust=gravel(r);
         float pol=atan(dot(pt,vec3(Y.y,-Y.x,0.)),pt.z);
         vec4 grain=fieldAt(neuralB,field1,16,vec2(r*21.,pol*1.24+swift*.13));
-        float lines=noise(vec2(r*53.+.16*grain.x,salt));
+        float lines=noise(vec2(r*53.+.16*grain.x+.62*inflect.z,salt));
         float broad=noise(vec2(r*11.,salt));
         float l=.29+.42*lines+.51*broad;
         int band=int(11.999*sat((r-2.7)/2.74));
-        float a=beat(band);
-        vec3 ice=mix(dye[1],dye[2],sat(.28+.55*broad+.36*grain.w+.33*a));
+        float a=beat(band)+.47*punch.z*bell(3.48*sin(r*6.-1.16*swift));
+        vec3 ice=mix(dye[1],dye[2],sat(.28+.55*broad+.36*grain.w+.33*a+.19*wash.x));
         float occluded=(1.-smoothstep(2.09,2.27,length(cross(pt,sun))))*step(dot(pt,sun),0.);
         space=mix(space,ice*(.25+lines*.4+.34*broad)*mix(1.,.071,occluded)*shimmer(a+.69*crest((r-2.7)*.37)),sat(dust*l));
       }
@@ -384,9 +366,10 @@ export function rings(models, seed) {
 }
 
 const glimmer = `
-  float radius2=dot(st,st);
+  vec2 uv=st*.74;
+  float radius2=dot(uv,uv);
   float core=exp(-radius2*75.);
-  float spikes=exp(-29.*min(abs(st.x),abs(st.y)))*exp(-4.*sqrt(radius2));
+  float spikes=exp(-29.*min(abs(uv.x),abs(uv.y)))*exp(-4.*sqrt(radius2));
   float halo=.052*exp(-radius2*4.)+.29*exp(-radius2*21.);
   gl_FragColor=vec4(paint,(core+halo+.45*spikes)*alpha);
 `;
@@ -397,8 +380,12 @@ export function stardust(models, seed) {
   backdrop(
     w,
     `${heavens}
+    uniform vec2 pixelStep;
+    uniform sampler2D clusterLayer,gasLayer;
     vec3 sky(vec3 ray,vec2 xy){
-      return heavens(ray)*.56+vec3(.013,.008,.03)*bell(xy.y);
+      vec2 uv=gl_FragCoord.xy*pixelStep;
+      return heavens(ray)*.56+vec3(.013,.008,.03)*bell(xy.y)
+        +texture2D(clusterLayer,uv).rgb+texture2D(gasLayer,uv).rgb;
     }`
   );
   // Stable star IDs hold an arm as local fields drift. The built-up light
@@ -411,46 +398,61 @@ export function stardust(models, seed) {
     float winding=3.23+.77*movement.x;
     float theta=tau*mod(id,arms)/arms+winding*log(d+.133)+swift*.054;
     float haze=coin.y<.25?1.:.18;
-    float width=(haze+.152)*(1.+.32*movement.y);
+    float width=(haze+.152)*(1.+.32*movement.y+.13*wash.y);
     theta+=width*(1.4*C.z+.73*B.z+.62*E.x)+2.68*haze*(coin.z-.5)+.19*A.x;
     float r=6.78*d+(.086+.39*d)*A.y+.16*D.w+.062*E.w+.063*b;
     float pinch=.71*bell(5.9*d)+.17+.7*haze;
     float h=pinch*(.83*A.z+.43*C.x+.16*F.z+.6*(coin.y-.48));
     h+=.52*movement.w*d*sin(theta*2.+swift*.31)+.127*b*B.z;
     p=vec3(r*cos(theta),h,r*sin(theta));
-    float nursery=bell(2.5*D.y+sin(theta*3.2+swift*.17));
+    float nursery=bell(2.5*D.y+sin(theta*3.2+swift*.17+.25*reverb.x));
     float gas=.45*E.z+.26*B.y+.61*d+.24*F.x;
-    vec3 dust=mix(dye[1],dye[2],sat(.68+gas-.61*nursery));
+    vec3 dust=mix(dye[1],dye[2],sat(.68+gas-.61*nursery+.24*wash.x));
     paint=mix(vec3(1.,.93,.72),mix(dye[0],dust,smoothstep(.06,.42,d)),smoothstep(.002,.097,d));
     float lane=bell((C.z+.39*B.z+.38*E.x-.34)*4.2);
+    float wave=bell((d+.12-fract(swift*.16)*1.32)*10.);
     float power=(1.-smoothstep(.72,1.,d))*(.68+.39*D.x+.21*E.w)
-      *(1.-.87*lane)*(.23+.68*smoothstep(.04,.4,d));
+      *(1.-.87*lane)*(.23+.68*smoothstep(.04,.4,d))*(1.+wave*(.22+.63*punch.w)+.32*nursery*punch.x);
   `;
-  scatter(
+  const clusters = scatter(
     w,
     91840,
     spiral +
       `
-    size=(.042+.042*coin.z+.015*A.w)*(.72+.34*d);
+    size=.77*(.042+.042*coin.z+.015*A.w)*(.72+.34*d);
     alpha=(.12+.74*coin.y*coin.y)*power*shimmer(.79*b+.56*crest(d));
   `,
-    { points: true }
+    {
+      points: true,
+      // Recover the bright center of a point after bilinear reconstruction.
+      // Match integrated light and drop the near-transparent outer edge.
+      fragment: `
+        float r2=dot(st,st);
+        float light=1.21*exp(-5.9*r2)+.103*exp(-1.72*r2);
+        gl_FragColor=vec4(paint,alpha*light);
+      `,
+    }
   );
-  scatter(
+  const gas = scatter(
     w,
     2560,
     spiral +
       `
     size=.38+.27*coin.y+.12*B.z;
     alpha=power*.044*(.97+gas)*(.61+d);
-  `
+  `,
+    { points: true }
   );
+  lightLayers(w, [
+    ['clusterLayer', 0.5, clusters],
+    ['gasLayer', 0.15625, gas],
+  ]);
   scatter(
     w,
     2048,
     spiral +
       `
-    size=(.081+.27*pow(coin.y,5.))*(.91+.41*b+.27*B.x);
+    size=.74*(.081+.27*pow(coin.y,5.))*(.91+.41*b+.27*B.x+.24*punch.z*coin.z);
     angle=.062*clock+.143*E.w;
     paint+=.41;
     alpha=power*(.65+coin.z*2.7)*shimmer(pluck[idx%12]);
@@ -487,7 +489,8 @@ export function redshift(models, seed) {
   // follows a smooth rail and the carriage leans into each turn.
   const rail = `
     vec3 route(float z,float facet,float radius,float side){
-      float a=(facet+.5)*tau/12.+.32*sin(z*.058+swift*.18)+.39*lens.w;
+      float a=(facet+.5)*tau/12.+.32*sin(z*.058+swift*.18)+.39*lens.w+.174*wash.y+.054*inflect.z;
+      radius+=.166*punch.x*sin(.37*z+2.6*swift)+.16*wash.z;
       vec2 center=vec2(1.3*sin(z*.064+.41*swift),.86*cos(z*.076+.31*swift));
       vec2 pos=turn(a)*vec2(radius,side*.26795*radius);
       return vec3(pos+center,z);

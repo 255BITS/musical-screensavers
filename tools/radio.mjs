@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { launch, open } from './browser.mjs';
-import { names, pieces } from '../src/radio/catalog.js';
+import { names, pieces, responseModels } from '../src/radio/catalog.js';
 
 process.env.TZ = 'America/Denver';
 process.env.DATE = '2027-07-09T18:47:00';
@@ -115,6 +115,11 @@ async function gallery(browser, canvas) {
           info.textures,
           info.geometries,
           info.programs,
+          fx
+            ? Object.values(fx.gestures)
+                .map((g) => g.changed)
+                .join('/')
+            : '',
           fx?.layers.map((field) => field.name + ' ' + field.changed).join(' ') ?? ''
         );
       assert.deepEqual(errors, []);
@@ -133,6 +138,14 @@ async function gallery(browser, canvas) {
         assert.notDeepEqual(pose, info.direction);
         assert.ok(info.spectrum.some((x) => x > 0.2));
         assert.equal(fx.control.error, 0, name + ' changes on the same tick');
+        assert.deepEqual(Object.keys(fx.gestures), responseModels);
+        for (const model of responseModels) {
+          const changed = fx.gestures[model].changed / (width * height);
+          assert.ok(
+            changed > (pieces[name][0] === 'light' ? 0.1 : 0.02),
+            name + ' lost its direct ' + model + ' response ' + changed
+          );
+        }
         assert.deepEqual(
           fx.layers.map((layer) => layer.name),
           pieces[name].slice(1)
@@ -387,7 +400,7 @@ async function spectrumProbe(browser, canvas) {
   }
   console.log(
     canvas ? 'Canvas' : 'WebGL',
-    'all 20 responded to the detailed bands, minimum pixel change',
+    'all ' + names.length + ' responded to the detailed bands, minimum pixel change',
     (100 * least).toFixed(2) + '%'
   );
 }

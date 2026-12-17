@@ -2,7 +2,7 @@
 
 To see the animation, open `dist/midwinter-express/index.html` in a WebGL2 browser. The browser preview runs in quiet mode. The Steam version can also follow Bazzite's sound output.
 
-Leave **midwinter-express** selected. It follows the date and time on the Bazzite machine and switches even while open. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. Outside the three-week lead-up to a major holiday, the default is a rotation of 20 music visuals. Christmas takes priority until December 26. Groundhog Day takes over for February 2 only.
+Leave **midwinter-express** selected. The regular entry follows the Bazzite machine’s local date. A holiday show can roll over at midnight. Once the music collection starts, it keeps playing until you dismiss it, even if Steam calls the seasonal entry again. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. Outside the three-week lead-up to a major holiday, the default is a rotation of 36 music visuals. Christmas takes priority until December 26. Groundhog Day takes over for February 2 only.
 
 ## Install in Steam Game Mode
 
@@ -16,7 +16,7 @@ Open **Steam → Settings → Customization → Screensaver**. Choose **midwinte
 
 In the paired Framework Home TV app on Bazzite, choose **Screensaver** in the left rail to start it immediately. Back or B returns to the dashboard. Reopen the Steam tile once after installing or updating the launcher. With the current launcher, later HTML updates load the next time you choose **Screensaver**.
 
-Choose **Music visuals** or press **Y** in Framework Home to skip the holidays for this session. Press **Y** during a holiday to switch to the collection or during a visual to advance to the next one. The next regular launch follows the calendar. Only the paired TV gets these controls. In a browser preview of the local file, the Y key works too.
+Choose **Music visuals** or press **Y** in Framework Home to skip the holidays for this session. Press **Y** during a holiday to switch to the collection or during a visual to advance to the next one. The next regular launch follows the calendar. Use the updated Framework Home launcher with version 1.5 or later of the saver to keep Steam’s own holiday viewer from covering an open music show. Only the paired TV gets these controls. In a browser preview of the local file, the Y key works too.
 
 ## Let the lights follow the music
 

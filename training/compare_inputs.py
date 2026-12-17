@@ -10,7 +10,8 @@ from seasonal import DIRECTORS, FIELDS
 
 import radio
 
-MUSIC = (*radio.DIRECTORS, *radio.FIELDS)
+REEF = (*radio.REEF, *radio.TEXTURES)
+MUSIC = tuple(n for n in (*radio.DIRECTORS, *radio.FIELDS) if n not in REEF)
 HOLIDAYS = (*DIRECTORS, *FIELDS)
 
 
@@ -54,10 +55,15 @@ if __name__ == "__main__":
     parser.add_argument("--six", type=Path, required=True)
     parser.add_argument("--eight", type=Path, required=True)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--names", nargs="+", choices=(*HOLIDAYS, *MUSIC))
-    group.add_argument("--music", action="store_true", help="All year-round models")
+    group.add_argument("--names", nargs="+", choices=(*HOLIDAYS, *MUSIC, *REEF))
+    group.add_argument("--music", action="store_true", help="Night Drive models")
+    group.add_argument(
+        "--reef", action="store_true", help="Electric Reef scenes and fields"
+    )
     torch.set_num_threads(1)
     args = parser.parse_args()
     compare_inputs(
-        args.six, args.eight, MUSIC if args.music else args.names or HOLIDAYS
+        args.six,
+        args.eight,
+        MUSIC if args.music else REEF if args.reef else args.names or HOLIDAYS,
     )

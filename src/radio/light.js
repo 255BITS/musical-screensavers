@@ -1,3 +1,4 @@
+import { attachHistory, history } from './history.js';
 import * as T from 'three';
 import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
 
@@ -25,17 +26,19 @@ export function silks(models, seed) {
       float fx=x*1.76+.63*sin(x*.89-t);
       vec4 g=fieldAt(neuralA,field1,16,vec2(1.12*x-.36*t,k*.17+t*.43));
       vec4 curl=fieldAt(neuralB,field2,8,vec2(2.41*x+.16*t,phase+.217*t));
-      float radius=1.42+.69*sin(1.34*x+t+phase)+.49*movement.x;
-      float a=fx-.73*t+phase+.38*g.z;
+      float crestLine=bell(2.61*sin(1.3*x-2.4*t+.42*phase));
+      float radius=1.41+.68*sin(1.34*x+t+phase)+.44*movement.x+.26*wash.w;
+      radius+=.46*crestLine*punch.x;
+      float a=fx-.73*t+phase+.38*g.z+.38*wash.y+.23*inflect.x;
       float height=radius*sin(a)+.43*cos(3.4*x+.84*t)+.34*g.w;
       float wave=1.37*cos(a)+.43*curl.y+.51*sin(t*.47+phase);
-      float angle=2.6*x+1.43*cos(t*.79+phase)+.52*curl.z+movement.w;
-      float width=(.54+.143*B.y+.316*beat(int(k)))*(.83+.43*sin(a*.62+t));
+      float angle=2.6*x+1.43*cos(t*.79+phase)+.52*curl.z+movement.w+.56*reverb.x+.43*inflect.y;
+      float width=(.59+.143*B.y+.28*beat(int(k))+.28*punch.y*crestLine)*(.83+.43*sin(a*.62+t));
       vec2 q=turn(angle)*vec2(side*width,(side*side-.5)*.46*width);
       height+=q.x+.37*E.z+.17*sin(3.*a+F.w+side*3.);
-      height+=.3*sin(t+phase)*movement.y;
+      height+=.32*sin(t+phase)*(movement.y+.53*reverb.z);
       wave+=q.y;
-      return vec3(x*2.48+.96*cos(a+.49*t),height,wave);
+      return vec3(x*2.48+.96*cos(a+.49*t)+.43*wash.z*sin(phase),height,wave);
     }
   `;
   sheet(
@@ -48,7 +51,8 @@ export function silks(models, seed) {
     float a=sin(id*2.399+.917*x+.531*swift);
     p=fiber(id,x,side);
     paint=ramp(sat(.52+.46*a+.21*D.z+.11*E.x+.168*movement.z));
-    alpha=(.32+.14*A.x+.11*B.z)*(.86+.43*beat(idx));
+    float path=bell(2.61*sin(x*1.3-1.224*swift+.42*id*2.39996));
+    alpha=(.36+.13*A.x+.11*B.z)*(.87+.43*beat(idx)+.43*punch.w*path);
   `,
     {
       material: additive,
@@ -63,7 +67,8 @@ export function silks(models, seed) {
     float streak=pow(.5+.5*cos(twill*tau),5.)/(1.+2.6*fwidth(twill));
     float gleam=pow(.5+.5*cos(st.y*tau*8.),7.);
     float rim=bell((st.y-.019)*112.)+.76*bell((st.y-.976)*139.);
-    float light=.114+.35*edge+.93*streak+.346*gleam+1.16*rim;
+    float light=.148+.38*edge+.93*streak+.346*gleam+1.16*rim;
+    light+=.62*rim*punch.z+.19*gleam*bell(3.1*sin(17.*st.x-1.64*swift));
     gl_FragColor=vec4(paint+.083*edge,alpha*light);
   `,
     }
@@ -78,11 +83,11 @@ export function silks(models, seed) {
     vec3 jitter=.16*A.xyz+.12*F.xyz;
     decode(k);
     p=fiber(float(k),v*8.-4.,side)+jitter;
-    size=.032+.021*D.x+.017*beat(k);
+    size=.033+.019*D.x+.016*beat(k)+.012*punch.z;
     paint=ramp(sat(.49+.47*sin(id*2.399+v*7.336+.531*swift)+.21*D.z+.11*E.x+.168*movement.z));
     alpha=falloff(v)*(.264+.162*B.z+.38*beat(k));
   `,
-    { code: silk }
+    { code: silk, points: true }
   );
   w.updates.push(() => {
     const v = w.movement.pose;
@@ -105,9 +110,9 @@ export function prism(models, seed) {
   const rose = `
     const float petals=${order}.;
     float angular(float a,float n){return abs(mod(a*n/tau+.5,1.)-.5)*tau/n;}
-    mat2 rot(){return turn(.093*swift+.36*lens.w);}
+    mat2 rot(){return turn(.093*swift+.36*lens.w+.29*reverb.x);}
     vec2 center(){return vec2(.37*lens.x+.16*sin(swift*.24),.12*lens.y);}
-    float scale(){return 1.08+.129*lens.z+.048*tone.x;}
+    float scale(){return 1.08+.129*lens.z+.087*wash.z+.032*tone.x;}
   `;
   backdrop(
     w,
@@ -121,42 +126,46 @@ export function prism(models, seed) {
       vec4 lensing=fieldAt(neuralA,field1,16,uv*9.+.24*swift);
       vec4 color=fieldAt(neuralA,field2,8,uv*6.-.19*swift);
       float crystal=fbm(uv*47.+lensing.zw*.48);
-      float swirl=.084*sin(.76*swift+7.*r)+.046*lensing.z;
+      float swirl=.084*sin(.76*swift+7.*r)+.046*lensing.z+.097*wash.y*r+.037*inflect.y*sin(7.*r);
       vec3 light=vec3(.002,.008,.019);
       // When one wheel covers the next, leave a warm inlay along
       // the bevel, then a narrow, dark lead line.
       for(int i=4;i>=0;i--){
         float j=float(i);
         float n=i==4?petals*2.:petals;
-        float alpha=angular(phi+.5*j*tau/petals+swirl+.062*j*sin(.54*swift),n);
+        float alpha=angular(phi+.5*j*tau/petals+swirl+.062*j*sin(.54*swift)+.043*(j-2.)*inflect.x,n);
         vec2 q=vec2(cos(alpha),sin(alpha))*r;
-        float rad=.163*pow(1.817,j);
+        float activeRing=bell((r-.42-.29*j)*3.41);
+        float rad=.163*pow(1.817,j)*(1.+.114*punch.x*(1.-.21*j));
         float outwards=beat(i*2);
         vec2 g=q/rad;
         float u=g.x+.046*lensing.y+.035*outwards;
         float v=g.y*n/tau;
         float width=abs(u-.657)*1.46+v;
         float cusp=length(vec2(u-.59,v*.94));
-        float outline=mix(width,cusp*1.39,.36+.26*movement.x);
+        float outline=mix(width,cusp*1.39,.41+.26*movement.x+.2*wash.w);
         if(outline>.615)continue;
         float wall=min(.615-outline,v*2.4);
         float line=min(abs(outline-.46),abs(u-.65)*.83);
         float edge=min(wall,line);
-        float phase=.141*j+.46*smoothstep(.64,.66,u)+.24*smoothstep(.45,.47,outline)+.077*color.w;
+        float phase=.141*j+.46*smoothstep(.64,.66,u)+.24*smoothstep(.45,.47,outline)+.117*color.w+.041*wash.x+.079*punch.y*activeRing;
         vec3 hue=ramp(.5+.49*sin(phase*tau+movement.z+.21*swift));
         float tex=.43+.67*crystal+.24*lensing.x;
         float facet=dot(normalize(vec2(u-.65,v+.001)),vec2(-.56,.74));
         float glint=bell((u+v*.67-.72+.09*sin(swift*.56+j))*16.);
-        light=hue*(.21+.46*facet+.24*glint)*tex;
+        light=hue*(.196+.46*facet+(.24+.43*punch.w)*glint)*tex;
         light+=hue*(.18*step(v,.114)+.11*step(.46,outline));
         light=mix(light,vec3(.009,.005,.016),1.-smoothstep(.005,.024,edge));
         light+=vec3(.89,.47,.119)*bell((wall-.041)*81.)*.78;
-        light+=hue*(.22+.44*beat(i*2+1))*bell((line-.032)*56.);
+        light+=hue*(.22+.44*beat(i*2+1)+.46*punch.z)*bell((line-.032)*56.);
       }
       vec4 soul=fieldAt(neuralB,field3,8,uv*14.+.613*swift);
       light+=dye[2]*(.15+.074*soul.x)*bell(r*6.);
       float jewel=length(uv-vec2(.848+.076*movement.y,0.));
       light+=dye[2]*(.74+.37*soul.z)*(bell((jewel-.084)*172.)+bell(jewel*26.));
+      float crown=bell(22.*(r-.34+.06*cos(petals*phi+.91*swift)));
+      float enamel=bell(5.3*sin(d*petals+.7*r+.41*soul.z));
+      light+=mix(dye[2],dye[0],sat(.49+.48*soul.y))*crown*(.38+.58*enamel+.41*punch.w);
       light*=1.-.63*smoothstep(.82,1.73,r);
       return light;
     }`
@@ -166,7 +175,7 @@ export function prism(models, seed) {
     7056,
     `
     float r=.21+1.39*fract(id*.1826)+.082*D.z;
-    float a=id*tau/petals+.091*E.w+.083*B.x+.041*swift;
+    float a=id*tau/petals+.091*E.w+.083*B.x+.041*swift+.139*inflect.w;
     vec2 uv=turn(a)*vec2(r,0.);
     vec2 pt=transpose(rot())*uv*scale()+center();
     p=vec3(pt*3.62,.047*F.x+.18*C.y);
@@ -197,20 +206,21 @@ export function ferro(models, seed) {
     vec3 polish(vec3 n,vec3 p,float glaze){
       vec3 v=normalize(cameraPosition-p),r=reflect(-v,n);
       float fresnel=pow(1.-sat(dot(n,v)),2.1);
-      float s=r.y+.11*sin(.39*swift+2.6*r.x);
+      float s=r.y+.11*sin(.39*swift+2.6*r.x+.71*wash.y);
       vec3 tint=ramp(sat(.51+.47*r.x+.18*movement.z));
       float strip=bell((s-.42)*16.)+.57*bell((s+.47)*24.);
       float window=bell((r.x+.73)*8.)*smoothstep(.21,.29,r.y);
       float sun=pow(sat(dot(r,normalize(vec3(.39,.87,.21)))),19.);
       vec3 reflectance=mix(dye[0],dye[2],smoothstep(-.36,.36,r.x));
-      vec3 sheen=.54+.45*cos((r.y+r.z*.6+glaze)*6.4+vec3(.1,2.1,4.1)+movement.z);
+      vec3 sheen=.54+.45*cos((r.y+r.z*.6+glaze)*6.4+vec3(.1,2.1,4.1)+movement.z+.68*wash.x+.72*inflect.z);
       vec3 c=vec3(.004,.006,.018)+tint*(.029+.12*sat(s));
       c+=reflectance*strip*.82+.82*sun+vec3(.42,.59,.78)*window;
       c+=fresnel*(.46*reflectance+.32*sheen);
-      return c+.36*sheen*(.17+.67*fresnel+.54*strip);
+      float flare=bell(16.31*(r.z-.68+.21*wash.w));
+      return c+.34*sheen*(.17+.67*fresnel+.54*strip)+reflectance*flare*(.13+.38*punch.z);
     }
     vec3 spin(vec3 v){
-      v.xz=turn(.146*swift+.37*lens.x)*v.xz;
+      v.xz=turn(.146*swift+.37*lens.x+.32*reverb.x)*v.xz;
       v.xy=turn(.18*swift+.39*lens.w)*v.xy;
       return v;
     }
@@ -244,13 +254,15 @@ export function ferro(models, seed) {
       float band=v*11.;
       int k=int(band);
       float energy=mix(beat(k),beat(min(11,k+1)),smoothstep(.0,1.,fract(band)));
-      float pulse=.58*energy+.23*tone.w+.53*crest(v);
-      vec3 nodes=d*(11.2+2.8*movement.y)+.48*f.xyz+.71*h.zyx;
+      float wave=bell(7.64*(v+.16-1.32*fract(swift*.41)));
+      float pulse=.58*energy+.19*tone.w+.5*crest(v)+.56*wave*punch.w;
+      vec3 nodes=d*(10.82+2.47*movement.y+.81*wash.z)+.48*f.xyz+.71*h.zyx;
       vec3 spines=.5+.5*cos(2.*nodes+sin(nodes.zxy));
       float serration=pow(max(0.,spines.x*spines.y*spines.z),2.13);
       float shape=sin(4.31*d.z+2.3*d.x+.74*swift)*cos(3.17*d.y-.57*swift);
-      float lobes=.32*shape+.21*f.w+.29*g.w+.163*h.y;
-      float radius=1.93+lobes+.089*pulse+(.19+.52*pulse+.13*movement.x)*serration;
+      float lobes=(.31+.21*punch.x)*shape+.21*f.w+.29*g.w+.163*h.y;
+      lobes+=.18*wave*(.51+punch.y)+.21*inflect.y*d.y*d.x;
+      float radius=1.93+lobes+.089*pulse+(.17+.55*pulse+.13*movement.x+.32*punch.x)*serration;
       return radius*d*vec3(1.26+.13*movement.w,.96,1.06);
     }
   `,
@@ -265,7 +277,7 @@ export function ferro(models, seed) {
     144,
     `
     float a=id*2.4+.29*swift+.32*A.x;
-    float r=2.92+.62*B.z+.41*E.w+.26*C.y+.51*cos(1.63*a+swift*.17);
+    float r=2.92+.62*B.z+.41*E.w+.26*C.y+.51*cos(1.63*a+swift*.17)+.33*punch.w*D.z;
     float y=.94*sin(2.*a+.31*swift)+1.21*F.z+.58*D.x;
     vec3 root=vec3(1.29*r*cos(a),y,r*sin(a));
     float size=(.034+.23*pow(fract(id*.146),5.))*(.97+.26*C.z+.21*beat(idx));
@@ -298,30 +310,6 @@ export function ferro(models, seed) {
   });
   return w;
 }
-// A circular texture, one row per 30 Hz sample, shared between the two
-// history visualizations. It contains twelve magnitudes, never PCM.
-function attachHistory(w) {
-  const tex = new T.DataTexture(w.meter.history, 12, 128, T.RedFormat, T.FloatType);
-  w.uniforms.historyMap = { value: tex };
-  w.uniforms.headRow = { value: 0 };
-  w.updates.push(() => {
-    w.uniforms.headRow.value = w.meter.head;
-    tex.needsUpdate = true;
-  });
-  w.dispose = () => tex.dispose();
-}
-const history = `
-  uniform highp sampler2D historyMap;
-  uniform int headRow;
-  float ago(int column,int delay){
-    return texelFetch(historyMap,ivec2(column,(headRow-delay)&127),0).r;
-  }
-  float historyAt(float column,int delay){
-    int k=int(clamp(column,0.,11.));
-    float a=ago(k,delay),b=ago(min(k+1,11),delay);
-    return mix(a,b,smoothstep(0.,1.,fract(column)));
-  }
-`;
 
 export function helix(models, seed) {
   const w = studio(models, seed, 'helix', { bloom: 0.157 });
@@ -344,12 +332,14 @@ export function helix(models, seed) {
     vec3 helix(float v,float side,float phase,float swell){
       vec4 twist=fieldAt(neuralA,field1,16,vec2(v*.59-.42*swift,swift*.27));
       vec4 wave=fieldAt(neuralB,field2,8,vec2(v*.76-.22*swift,3.5));
-      float angle=v*(1.32+.24*movement.y)+.84*swift+.46*twist.w+.37*wave.y+phase;
-      float radius=1.32+.27*twist.y+.17*wave.x+.23*movement.x+.31*swell;
+      float angle=v*(1.32+.24*movement.y+.135*wash.y)+.84*swift+.46*twist.w+.37*wave.y+phase;
+      float front=bell(2.61*sin(.83*abs(v)-1.97*swift+.29*inflect.z));
+      angle+=.31*inflect.x+.43*front*punch.y;
+      float radius=1.32+.27*twist.y+.17*wave.x+.23*movement.x+.31*swell+.34*front*(.36+punch.x);
       vec3 p=vec3(v,radius*cos(angle)*side,radius*sin(angle)*side);
       p.y+=.76*sin(.57*v-.38*swift)+.26*twist.z;
       p.z+=1.36*cos(v*.42+.29*swift)+.27*wave.w;
-      p.xy=turn(.36*lens.w+.146*sin(swift*.16))*p.xy;
+      p.xy=turn(.36*lens.w+.146*sin(swift*.16)+.27*reverb.x)*p.xy;
       return p;
     }
     float swelling(float x){
@@ -366,7 +356,7 @@ export function helix(models, seed) {
     `
     float x=20.*st.x-10.;
     float side=mod(id,2.)*2.-1.;
-    float theta=(id-9.)*.023+.041*F.y;
+    float theta=(id-9.)*.023+.041*F.y+.027*punch.y*B.x;
     p=helix(x,side*(1.+.067*B.y+.021*st.y),theta,swelling(x));
     paint=mix(dye[0],dye[2],step(.0,side));
     alpha=falloff(st.x)*(.27+.14*E.w+.19*beat(idx));
@@ -385,11 +375,13 @@ export function helix(models, seed) {
     vec3 mid=helix(x,side,0.,swelling(x));
     vec2 tangent=(helix(x,1.,0.,swelling(x))-helix(x,-1.,0.,swelling(x))).xy;
     p=mid;
-    p.xy+=normalize(vec2(-tangent.y,tangent.x)+vec2(.0001,0.))*(st.x-.5)*(.037+.079*a);
+    p.xy+=normalize(vec2(-tangent.y,tangent.x)+vec2(.0001,0.))*(st.x-.5)*(.032+.068*a+.043*punch.w);
     paint=mix(dye[0],dye[2],st.y);
     float r=abs(side);
     float width=sat(.81-a*.78+.13*B.w+.037*D.y);
-    alpha=(.21+.56*a)*smoothstep(width-.14,width,r)*falloff(u);
+    float spark=bell(10.*(side-.84*sin(swift*3.41+x+.44*B.y)));
+    paint+=spark*.61*mix(dye[1],vec3(1.),punch.z);
+    alpha=((.21+.56*a)*smoothstep(width-.14,width,r)+spark*(.43+.79*punch.w))*falloff(u);
   `,
     { code: dna, material: additive }
   );
@@ -416,14 +408,14 @@ export function helix(models, seed) {
     float x=20.*v-10.;
     float side=mod(id,2.)*2.-1.;
     float band=swelling(x);
-    float sigma=.16+.43*pow(fract(id*.1931),4.);
+    float sigma=.128+(.41+.29*punch.z)*pow(fract(id*.1931),4.);
     p=helix(x,side*(1.+sigma*C.z),A.x*sigma,band);
     p+=sigma*(E.xyz+.39*D.xyz);
     size=.043+.019*F.x+.021*band;
     paint=mix(dye[0],dye[2],sat(.52+.48*side+.27*D.z));
-    alpha=falloff(v)*(.41+.18*B.y+.21*band);
+    alpha=falloff(v)*(.36+.18*B.y+.21*band);
   `,
-    { code: dna }
+    { code: dna, points: true }
   );
   w.updates.push(() => {
     const v = w.movement.pose;
@@ -440,16 +432,21 @@ export function terrain(models, seed) {
     `
     vec3 sky(vec3 ray,vec2 xy){
       vec2 uv=ray.xy/max(.12,-ray.z);
-      vec2 sun=uv-vec2(.17*movement.x,.139+.069*movement.y);
+      vec2 sun=uv-vec2(.17*movement.x+.039*reverb.x,.144+.066*movement.y+.034*wash.z);
       float d=length(sun);
-      float scale=.167+.016*movement.z;
+      float scale=.154+.016*movement.z+.023*punch.x;
       vec3 color=vec3(.002,.002,.012)+dye[1]*.24*bell(3.9*uv.y);
       color+=dye[2]*(.46*bell(8.71*uv.y)+.44*bell(3.11*d));
       float y=sun.y/scale;
-      float stripe=1.-smoothstep(.38-.29*y,.42-.29*y,fract((-y+.23)*7.7));
+      float stripe=1.-smoothstep(.38-.29*y+.16*punch.y,.42-.29*y+.16*punch.y,fract((-y+.23)*7.7));
       float disk=y>.24?1.:1.-stripe*sat(.61-.86*y);
       vec3 light=mix(dye[2]*1.6,vec3(1.68,1.18,.32),smoothstep(-.51,1.,y));
       color+=light*disk*(1.-smoothstep(scale-.0006,scale+.0006,d));
+      float a=atan(sun.y,sun.x);
+      float arc=bell(241.*(d-scale-.018-.012*wash.w));
+      float ridge=bell(61.*(d-scale-.046));
+      float raylet=bell(7.2*sin(a*23.+.21*swift));
+      color+=ramp(.49+.41*cos(4.*a+.32*swift))*(.53*arc+.67*ridge*raylet*(.28+punch.z));
       return color;
     }`
   );
@@ -479,9 +476,12 @@ export function terrain(models, seed) {
       vec4 road=fieldAt(neuralB,field3,8,uv*.64);
       float level=.46+.27*tone.w+.21*flow.x+.19*peak.y+.16*road.z;
       float wall=pow(abs(x-.5)*2.,2.7);
-      float summit=1.62*wall+.44*peak.z+.52*flow.z+.46*sin(uv.x+uv.y);
-      float h=level+summit+(1.63+.69*movement.x+.37*peak.x)*energy;
+      float summit=(1.62+.73*wash.y)*wall+.44*peak.z+.52*flow.z+.46*sin(uv.x+uv.y);
+      float h=level+summit+(1.73+.67*movement.x+.37*peak.x+.43*wash.w)*energy;
+      float front=bell(14.3*(age+.11-1.21*fract(.24*swift)));
+      h+=front*(.49+.62*punch.w)+.43*energy*punch.x;
       float width=17.1+29.3*age;
+      x+=.043*inflect.x*front+.087*wash.y*sin(3.86*age+.29*clock);
       return vec3((x-.5)*width,-2.67+h-.83*age,5.41-age*27.);
     }
   `;
@@ -506,7 +506,7 @@ export function terrain(models, seed) {
     float glint=bell(q.x*1.44)*bell(q.y*1.57);
     float near=1.-smoothstep(.03,.94,st.y);
     vec3 fill=mix(vec3(.006,.006,.028),dye[1]*.113,.71+.21*alpha);
-    vec3 c=fill+paint*(.86*row+.22*col+.81*glint)*(.71+.33*alpha);
+    vec3 c=fill+paint*((.87+.45*punch.y)*row+.23*col+(.83+.72*punch.z)*glint)*(.71+.33*alpha);
     gl_FragColor=vec4(mix(dye[2]*.376+dye[1]*.13,c,near),1.);
   `,
     }

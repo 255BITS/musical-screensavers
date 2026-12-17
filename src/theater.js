@@ -236,6 +236,28 @@ export function theater(canvas, gl, models, seed, mode = {}) {
               } finally {
                 Object.assign(accent, { body, glint, strength });
               }
+              // Ablate only the direct gesture outputs of each conditioned
+              // model. Clock, prior, spectrum, atlas and the integrated
+              // tempo remain identical between the renders.
+              const gestures = {};
+              const response = scene.meter?.response;
+              if (response) {
+                for (const [name, x, y] of [
+                  ['downbeat', 'punch', 'inflect'],
+                  ['afterglow', 'wash', 'reverb'],
+                ]) {
+                  const a = response[x].slice(),
+                    b = response[y].slice();
+                  try {
+                    response[x].fill(0);
+                    response[y].fill(0);
+                    gestures[name] = diff();
+                  } finally {
+                    response[x].set(a);
+                    response[y].set(b);
+                  }
+                }
+              }
               // Keep each lamp's own generated flicker, mute only its
               // musical cue. Glass and the halo share the same role.
               const lamps = {};
@@ -250,6 +272,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
                 control,
                 transient,
                 lamps,
+                gestures,
                 layers: scene.atlas.blocks.map(({ name, latents }, index) => {
                   mask.value = index * 26;
                   return { name, count: latents.count, ...diff() };

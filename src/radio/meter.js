@@ -1,10 +1,12 @@
+import { Response } from './response.js';
 import { clamp, mix } from '../random.js';
 
 // Envelope followers per band keep a low kick out of the treble. Two
 // rates catch fast attacks and let the shape settle over several frames.
 // The rolling strip carries only levels. Its oldest row is 4.27 s old.
 export class Spectrum {
-  constructor() {
+  constructor(nets, seed) {
+    this.response = nets && new Response(nets, seed);
     this.values = new Float32Array(12);
     this.peaks = new Float32Array(12);
     this.attacks = new Float32Array(12);
@@ -17,6 +19,7 @@ export class Spectrum {
   }
   step(dt, air) {
     const music = air.spectrum;
+    this.response?.step(dt, music);
     const values = this.values,
       peaks = this.peaks;
     let sum = 0,

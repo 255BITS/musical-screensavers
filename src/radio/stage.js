@@ -5,6 +5,7 @@ import { Movement } from '../holidays/direction.js';
 import { noiseGLSL, accents } from '../shaders.js';
 import { fieldsGLSL } from '../neural.js';
 import { pieces } from './catalog.js';
+import { controls } from './response.js';
 import { Spectrum } from './meter.js';
 
 export function studio(models, seed, name, options = {}) {
@@ -21,7 +22,7 @@ export function studio(models, seed, name, options = {}) {
     seed,
   });
   const rng = (w.rng = random(seed ^ 0x6b1c21));
-  const meter = (w.meter = new Spectrum());
+  const meter = (w.meter = new Spectrum(models.nets, seed));
   const action = (w.movement = new Movement(models.nets[name], seed));
   const u = w.uniforms;
   // Each studio samples its own trained arrangement for geometry, colors
@@ -31,6 +32,7 @@ export function studio(models, seed, name, options = {}) {
   w.time = 0;
   w.bloom = options.bloom ?? 0.117;
   w.exposure = options.exposure ?? 0.97;
+  for (const key of controls) u[key] = uniform(meter.response[key]);
   Object.assign(u, {
     field1: u[a + 'Row'],
     field2: u[b + 'Row'],
@@ -67,7 +69,7 @@ export function studio(models, seed, name, options = {}) {
     u.lens.value.fromArray(v, 4);
     u.tone.value.set(meter.low, meter.mid, meter.high, meter.drive);
     u.lift.value = action.lift;
-    u.swift.value = w.time = action.tempo + 0.52 * meter.travel;
+    u.swift.value = w.time = action.tempo + 0.52 * meter.travel + meter.response.flow;
     u.travel.value = meter.travel;
     u.pitch.value = meter.centroid;
   });
@@ -89,11 +91,15 @@ uniform int field1,field2,field3;
 uniform float clock,swift,lift,travel,salt,pitch;
 uniform float spectrum[12],pluck[12];
 uniform vec4 tone,lens,movement,sound;
+// Downbeat: bass, body, detail, attack / direction, shear, split, rebound.
+// Afterglow: temperature, twist, focus, stretch / tilt, color, depth, trail.
+uniform vec4 punch,inflect,wash,reverb;
 uniform vec3 dye[3];
 const float pi=3.14159265359,tau=6.28318530718;
 mat2 turn(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
 float beat(int n){return spectrum[n%12];}
 vec3 ramp(float x){
+  x+=.086*wash.x+.044*reverb.y;
   return mix(mix(dye[0],dye[1],smoothstep(.0,.55,x)),dye[2],smoothstep(.47,1.,x));
 }
 float bell(float x){return exp(-x*x);}
@@ -270,3 +276,40 @@ export function sheet(w, n, x, y, body, options) {
   return batch(w, new T.PlaneGeometry(1, 1, x, y), n, body, options);
 }
 export { additive };
+// Broad luminous kernels need far fewer samples than sharp foreground
+// detail. Draw each scale in linear light using the same camera, geometry
+// and live field atlas. All objects still belong to the main scene.
+export function lightLayers(w, layers) {
+  const black = new T.Color(0);
+  const texel = new T.Vector2();
+  w.uniforms.pixelStep = uniform(texel);
+  const buffers = layers.map(([name, scale, ...objects], index) => {
+    const buffer = new T.WebGLRenderTarget(1, 1, {
+      type: T.HalfFloatType,
+      depthBuffer: false,
+      stencilBuffer: false,
+    });
+    objects.forEach((mesh) => mesh.layers.set(1 + index));
+    w.uniforms[name] = uniform(buffer.texture);
+    return { buffer, scale };
+  });
+  w.prepass = (renderer, width, height) => {
+    texel.set(1 / width, 1 / height);
+    const { scene, camera } = w;
+    const mask = camera.layers.mask,
+      background = scene.background;
+    scene.background = black;
+    try {
+      buffers.forEach(({ buffer, scale }, i) => {
+        camera.layers.set(i + 1);
+        buffer.setSize(Math.ceil(width * scale), Math.ceil(height * scale));
+        renderer.setRenderTarget(buffer);
+        renderer.render(scene, camera);
+      });
+    } finally {
+      camera.layers.mask = mask;
+      scene.background = background;
+    }
+  };
+  w.dispose = () => buffers.forEach(({ buffer }) => buffer.dispose());
+}
