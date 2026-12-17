@@ -8,6 +8,7 @@ import { almanac, countdown, clockHands, greetingFor } from './calendar.js';
 import { catalog } from './catalog.js';
 import { celebration, dialMotion } from './canvas-day.js';
 import { Movement } from './direction.js';
+import { visualCanvas } from '../radio/canvas.js';
 
 const { sin, cos } = Math;
 const palettes = {
@@ -280,19 +281,27 @@ function canvasScene(canvas, models, seed, entry) {
   return { draw, resize };
 }
 
-export function calendarCanvas(canvas, models, seed) {
-  const current = almanac();
+export function calendarCanvas(canvas, models, seed, mode = {}) {
+  const current = almanac(mode);
   let key, scene, origin;
   function select(event, t) {
     if (key === event.key) return;
     key = event.key;
     origin = t;
-    scene =
-      event.name === 'christmas' ? everlight(canvas, models, seed) : canvasScene(canvas, models, seed, event);
+    if (event.name === 'music') scene = visualCanvas(canvas, models, seed);
+    else
+      scene =
+        event.name === 'christmas'
+          ? everlight(canvas, models, seed)
+          : canvasScene(canvas, models, seed, event);
   }
   select(current(), 0);
   return {
     resize: () => scene.resize(),
+    music() {
+      mode.musicOnly = true;
+      scene.skip?.();
+    },
     draw(t, music = silence) {
       const date = new Date(),
         event = current(date);

@@ -18,6 +18,8 @@ from seasonal import DIRECTORS, FIELDS, field, sequence
 from torch import nn
 from train import PIN
 
+import radio
+
 N, Z, H = 1536, 6, 48
 OUTPUTS = {
     "draft": 8,
@@ -41,6 +43,8 @@ OUTPUTS = {
     "verse": 12,
     **dict.fromkeys(DIRECTORS, 12),
     **dict.fromkeys(FIELDS, 8),
+    **dict.fromkeys(radio.DIRECTORS, 12),
+    **dict.fromkeys(radio.FIELDS, 8),
 }
 
 
@@ -53,7 +57,11 @@ def target(name, count, rng, *, stratified=False):
         uniforms = (uniforms + ranks) / count
     a, b, c, d, e, f, g, h = uniforms * 2 - 1
     sign = torch.sign(h)
-    if name in DIRECTORS:
+    if name in radio.DIRECTORS:
+        values = radio.sequence(name, a, b, c, d, e, f, g, h)
+    elif name in radio.FIELDS:
+        values = radio.field(name, a, b, c, d, e, f, g, h)
+    elif name in DIRECTORS:
         values = sequence(name, a, b, c, d, e, f, g, h)
     elif name in FIELDS:
         values = field(name, a, b, c, d, e, f, g, h)

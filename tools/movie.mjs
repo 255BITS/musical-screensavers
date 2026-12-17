@@ -4,19 +4,22 @@ import { execFileSync } from 'node:child_process';
 import { launch, open } from './browser.mjs';
 
 const trailer = process.argv.includes('--trailer');
+const gallery = process.argv.includes('--music');
+assert(!(gallery && trailer), 'Choose one film per render');
+const film = gallery ? 'music' : trailer ? 'trailer' : 'demo';
 const width = 1920,
   height = 1080,
-  fps = 60,
-  count = Math.round(fps * 52.8);
+  fps = gallery ? 30 : 60,
+  count = Math.round(fps * (gallery ? 64 : 52.8));
 process.env.SEED = process.env.SEED || (trailer ? '103' : '709');
-process.env.FILM = trailer ? 'trailer' : '1';
-const output = trailer ? 'build/trailer.264' : 'build/demo.264';
+process.env.FILM = film === 'demo' ? '1' : film;
+const output = `build/${film}.264`;
 const file = await createFile(output, 'w');
 const browser = await launch();
 try {
   const { page, errors } = await open(browser, width, height);
   await page.evaluate(
-    ({ width, height, fps, trailer }) => {
+    ({ width, height, fps, bitrate }) => {
       const canvas = document.querySelector('canvas');
       if (canvas.width !== width || canvas.height !== height) throw Error('unexpected frame size');
       if (!window.preview.compare || !window.testMusic) throw Error('missing WebGL or score');
@@ -41,7 +44,7 @@ try {
         width,
         height,
         framerate: fps,
-        bitrate: trailer ? 32800000 : 12300000,
+        bitrate,
         latencyMode: 'quality',
       });
       window.renderClip = async (start, amount, final) => {
@@ -77,7 +80,7 @@ try {
         return { frames, scene: status.scene, pose: status.pose, data: btoa(s) };
       };
     },
-    { width, height, fps, trailer }
+    { width, height, fps, bitrate: trailer ? 32800000 : gallery ? 14500000 : 12300000 }
   );
   const step = fps,
     started = performance.now();
@@ -115,7 +118,7 @@ if (!trailer) {
     '-i',
     output,
     '-i',
-    'build/waltz.wav',
+    gallery ? 'build/night-drive.wav' : 'build/waltz.wav',
     '-c:v',
     'copy',
     '-c:a',
@@ -125,8 +128,33 @@ if (!trailer) {
     '-movflags',
     '+faststart',
     '-metadata',
-    'title=Midwinter Express',
-    'build/demo.mp4',
+    gallery ? 'title=Night Drive · Musical Screensavers' : 'title=Midwinter Express',
+    `build/${film}.mp4`,
   ]);
-  await rename('build/demo.mp4', 'previews/midwinter-express.mp4');
+  if (gallery) {
+    const select = [1.5, 15, 19, 29, 34, 39, 43, 49, 61]
+      .map((t) => 'eq(n,' + Math.round(t * fps) + ')')
+      .join('+');
+    execFileSync('ffmpeg', [
+      '-loglevel',
+      'error',
+      '-y',
+      '-threads',
+      '3',
+      '-i',
+      `build/${film}.mp4`,
+      '-vf',
+      `select='${select}',scale=512:288:flags=lanczos,tile=3x3:padding=2:color=0x0b0d19`,
+      '-frames:v',
+      '1',
+      '-quality',
+      '92',
+      'build/music-visuals.webp',
+    ]);
+    await rename('build/music-visuals.webp', 'previews/music-visuals.webp');
+  }
+  await rename(
+    `build/${film}.mp4`,
+    gallery ? 'previews/music-visuals.mp4' : 'previews/midwinter-express.mp4'
+  );
 }

@@ -89,16 +89,41 @@ export class ParticleGAN {
 export function generate(bytes) {
   return new ParticleGAN(bytes).table();
 }
+function decode(encoded) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(encoded);
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// A visit uses a small subset of the collection. Decode each weight
+// table on demand, then make subsequent reads ordinary property accesses.
+function defer(object, name, load) {
+  Object.defineProperty(object, name, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      const value = load();
+      Object.defineProperty(object, name, { value, enumerable: true });
+      return value;
+    },
+  });
+}
+
 export function infer(models) {
-  // These are the only direct lookups. The other generators run in
-  // parallel in the atlas or when the world needs a fresh sample.
-  const lookups = new Set(['cadence', 'frost', 'ribbon', 'crystal', 'lace']);
-  const result = { nets: {} };
+  const nets = {};
+  const result = { nets };
   for (const [key, encoded] of Object.entries(models)) {
-    const net = new ParticleGAN(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
-    result.nets[key] = net;
-    if (lookups.has(key)) result[key] = net.table();
-    if (net.outputs === 12 && !lookups.has(key) && key !== 'flight') net.context = net.table();
+    defer(nets, key, () => {
+      const net = new ParticleGAN(decode(encoded));
+      // Directors match incoming sound to rows of a learned joint law.
+      if (net.outputs === 12 && key !== 'flight' && key !== 'cadence') net.context = net.table();
+      return net;
+    });
+  }
+  for (const key of ['cadence', 'frost', 'ribbon', 'crystal', 'lace']) {
+    if (Object.hasOwn(nets, key)) defer(result, key, () => nets[key].table());
   }
   return result;
 }

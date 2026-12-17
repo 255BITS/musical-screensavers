@@ -8,6 +8,11 @@ import torch
 from measure import compare, load_generator
 from seasonal import DIRECTORS, FIELDS
 
+import radio
+
+MUSIC = (*radio.DIRECTORS, *radio.FIELDS)
+HOLIDAYS = (*DIRECTORS, *FIELDS)
+
 
 def evaluate(directory, name, width):
     points, meta = load_generator(directory, name)
@@ -37,18 +42,22 @@ def compare_inputs(six, eight, names):
         if steps != other:
             raise ValueError(f"Unmatched training budgets for {name}")
         chosen = 6 if a <= b else 8
-        print(f"{name:14}  {chosen} ", end="")
-        for w1, gap, offset, spread in (narrow, wide):
-            print(f"  {w1:7.5f} {gap:7.3f} {offset:7.3f}  {spread:7.3f} ", end="")
-        print(flush=True)
+        stats = [
+            f"{w1:7.5f} {gap:7.3f} {offset:7.3f}    {spread:7.3f}"
+            for w1, gap, offset, spread in (narrow, wide)
+        ]
+        print(f"{name:14}  {chosen}   {stats[0]}   {stats[1]}", flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--six", type=Path, required=True)
     parser.add_argument("--eight", type=Path, required=True)
-    names = (*DIRECTORS, *FIELDS)
-    parser.add_argument("--names", nargs="+", choices=names, default=names)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--names", nargs="+", choices=(*HOLIDAYS, *MUSIC))
+    group.add_argument("--music", action="store_true", help="All year-round models")
     torch.set_num_threads(1)
     args = parser.parse_args()
-    compare_inputs(args.six, args.eight, args.names)
+    compare_inputs(
+        args.six, args.eight, MUSIC if args.music else args.names or HOLIDAYS
+    )

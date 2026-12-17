@@ -18,18 +18,23 @@ const dates = [
   ['2026-12-31T23:59:50', 'midnight-lead-2027', 1, 10],
   ['2026-12-31T23:59:59', 'midnight-lead-2027', 1, 1],
   ['2027-01-01T00:00:00', 'midnight-day-2027', 0],
-  ['2027-01-02T00:00:00', 'woodchuck-lead-2027', 31],
+  ['2027-01-02T00:00:00', 'music', null],
+  ['2027-01-24T00:00:00', 'courtship-lead-2027', 21],
+  ['2027-02-01T23:59:59', 'courtship-lead-2027', 13],
   ['2027-02-02T00:00:00', 'woodchuck-day-2027', 0],
   ['2027-02-03T00:00:00', 'courtship-lead-2027', 11],
   ['2027-02-14T00:00:00', 'courtship-day-2027', 0],
-  ['2027-02-15T00:00:00', 'equinox-lead-2027', 33],
+  ['2027-02-15T00:00:00', 'music', null],
+  ['2027-02-27T00:00:00', 'equinox-lead-2027', 21],
   ['2027-03-20T00:00:00', 'equinox-day-2027', 0],
-  ['2027-03-21T00:00:00', 'spring-2027', null],
-  ['2027-06-01T00:00:00', 'summer-2027', null],
-  ['2027-09-01T00:00:00', 'autumn-2027', null],
-  ['2027-11-01T00:00:00', 'christmas-lead-2027', 54],
+  ['2027-03-21T00:00:00', 'music', null],
+  ['2027-06-01T00:00:00', 'music', null],
+  ['2027-09-01T00:00:00', 'music', null],
+  ['2027-11-01T00:00:00', 'music', null],
+  ['2027-12-03T23:59:59', 'music', null],
+  ['2027-12-04T00:00:00', 'christmas-lead-2027', 21],
   ['2028-03-19T23:59:59', 'equinox-day-2028', 0],
-  ['2028-03-20T00:00:00', 'spring-2028', null],
+  ['2028-03-20T00:00:00', 'music', null],
 ];
 const width = 768,
   height = 432;
@@ -173,9 +178,9 @@ async function clockChange(browser) {
   assert.ok(again.geometries <= queued.geometries + 1);
   assert.ok(again.textures <= queued.textures + 1);
   const skipped = await at('2027-01-02T06:00:00');
-  assert.equal(skipped.edition, 'woodchuck-lead-2027');
+  assert.equal(skipped.edition, 'music');
   assert.equal(skipped.staged, false);
-  assert.equal(skipped.days, 31);
+  assert.equal(skipped.days, null);
   const previous = await at('2027-12-30T19:00:00');
   assert.equal(previous.staged, false);
   const woke = await at('2028-01-01T07:00:00');

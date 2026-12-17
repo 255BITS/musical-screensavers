@@ -1,6 +1,6 @@
 # ParticleGAN in Midwinter Express
 
-The saver runs 60 trained generators. Every model in 1.3 comes directly from the upstream [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` trainer. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+The saver includes 93 trained generators. Every model in 1.4 comes directly from the upstream [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` trainer. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
@@ -175,6 +175,51 @@ python3 training/compare_inputs.py --six build/trial-6 --eight build/trial-8
 python3 training/measure.py --initial-prior --names musicbox midnight woodchuck courtship equinox carousel gilt streamer skyline cascade confetti pelt burrow catkin plumage petal lantern meadow nectar monarch
 ```
 
+## Music visuals in 1.4
+
+The [20 pieces](../src/radio/catalog.js) share a library of twelve movement fields. Each piece uses three in parallel and has its own director. A separate director, `setlist`, steers which piece comes next. That makes **33 new ParticleGANs**.
+
+[The training examples](radio.py) pair four sound measurements with eight related controls. A rising phrase might change a camera tilt, spread the flock and speed up the next turn. We generate these examples from random factors with a separate set of correlations for each piece. The movement fields learn other joint distributions, such as the inclination, position and velocity of an orbit. At playback, the director responds to a few seconds of music. [Twelve shorter envelopes](../src/radio/meter.js) can drive individual keys and other details as soon as the sound changes. The trained models supply the choices and motion parameters. Geometry, physics, shaders and the renderer turn them into the picture.
+
+### Short sessions and musical variety
+
+A whole rotation plays every piece once, so counting a full rotation can hide a poor opening selection. In [8,192 simulated launches](../tools/variety.mjs) with fixed angles for the five pieces in each group, the least common opener appeared **1.20%** of the time and the most common appeared **14.58%**. This was a bias in how the player interpreted two outputs. We kept the same checkpoint. At the start of each rotation, the [playlist](../src/radio/playlist.js) now takes a pair of independent draws per group, turns one by a quarter turn and adds them to choose a fresh orientation. With the same seeds, opening shares ranged from **4.31% to 6.02%**. A perfectly even selection would give 5% each.
+
+In a second test we held the opening seed, beat and level fixed, swapped the bass and treble values and counted the groups chosen for the next five pieces. The sequence differed for **125 of 128 seeds**. Of the 640 choices per condition, the light group appeared 103 times with bass and 276 with treble. Instruments and machines appeared 287 times with bass and 210 with treble. Run `npm run check:variety` to repeat both tests. The cues are synthetic. These counts measure the behavior of the player, including its history rules.
+
+### Paired training runs
+
+We used a batch of 64, stratified the eight factors independently and trained the two input widths for the same number of steps. As in 1.3 the score uses validation W1, coverage and spacing to choose between completed ParticleGAN runs. [All 33 pairs](music-widths.txt) include both test errors, both directions of the distance check and the relative spacing. The `z` column records the width in the release.
+
+| Mean across 33 roles | Test W1 | Target → G | G → target | Spacing |
+| --- | ---: | ---: | ---: | ---: |
+| Six inputs | 0.10079 | 1.178 | 0.949 | 0.465 |
+| Eight inputs | 0.09975 | 1.148 | 0.947 | 0.493 |
+| Released widths | 0.09948 | 1.151 | 0.948 | 0.494 |
+| Released generators with their initial input tables | 0.14422 | 1.192 | 1.064 | 0.719 |
+
+The selector kept six inputs for `garden`, `keys`, `metropolis`, `ferro`, `impact`, `circuit` and `braid`. The other 26 use eight. In the rounded results, eight inputs gave smaller target gaps in 32 pairs and larger spacing in 23. The selected runs reduced mean test W1 from **0.40078 at initialization to 0.09948**.
+
+**There is still clustering.** All 66 candidates produced 1,536 distinct outputs each. The released models have only 45.4% to 58.5% of the median nearest-neighbor spacing of independent target samples. The learned input tables retained 49.2% to 81.5% of their initial spacing. Putting the initial inputs back in memory increased output spacing and worsened test W1 on every model. This suggests that learning the particle table contributes to both the fit and the crowding. These single-seed tests cannot rule out missing modes. No spacing correction or separate optimizer runs after the GAN.
+
+We ran both widths of each pair on the same CPU. We used an AMD Ryzen AI Max+ for `helix`, `metropolis`, `pendulum`, `marbles`, `ferro`, `impact`, `braid`, `overtone`, `caustic`, `silks`, `circuit` and an Intel Core Ultra for the rest. On a repeat of the six-input `setlist` on the other CPU, test W1 changed from 0.10193 to 0.10211. Both selected step 2,800. Rechecking the same 66 exported checkpoints on both machines reproduced the entire comparison table at the printed precision.
+
+Use the Python environment described below. These commands train both candidates for every role.
+
+```bash
+directors=(setlist orrery pulsar rings stardust redshift medusa shoal garden murmuration dunes keys pendulum turntable metropolis marbles silks prism ferro helix terrain)
+fields=(drift orbit tide pinion calyx strata machined impact circuit braid caustic overtone)
+for z in 6 8; do
+  python3 training/dynamics.py --names "${directors[@]}" --latent "$z" --steps 3800 --stratified --out "build/music-$z"
+  python3 training/dynamics.py --names "${fields[@]}" --latent "$z" --steps 3200 --stratified --out "build/music-$z"
+done
+python3 training/compare_inputs.py --six build/music-6 --eight build/music-8 --music
+python3 training/measure.py --names "${directors[@]}" "${fields[@]}"
+python3 training/measure.py --initial-prior --names "${directors[@]}" "${fields[@]}"
+```
+
+The last two commands read the released weights. Pass `--models build/music-6` or `--models build/music-8` to measure one of the new candidate sets.
+
 ## Reproduce locally
 
 Run in a separate Python environment from the repository root. The released weights use the pinned CPU builds and deterministic initialization. Different numerical libraries or processors can change which checkpoint wins.
@@ -191,6 +236,10 @@ python3 training/dynamics.py --names vantage carillon --latent 6 --steps 4000 --
 python3 training/dynamics.py --names musicbox midnight woodchuck courtship equinox --latent 8 --steps 4200 --stratified --out build/retrained
 python3 training/dynamics.py --names carousel plumage --latent 6 --steps 3200 --stratified --out build/retrained
 python3 training/dynamics.py --names gilt streamer skyline cascade confetti pelt burrow catkin petal lantern meadow nectar monarch --latent 8 --steps 3200 --stratified --out build/retrained
+python3 training/dynamics.py --names garden keys metropolis ferro --latent 6 --steps 3800 --stratified --out build/retrained
+python3 training/dynamics.py --names setlist orrery pulsar rings stardust redshift medusa shoal murmuration dunes pendulum turntable marbles silks prism helix terrain --latent 8 --steps 3800 --stratified --out build/retrained
+python3 training/dynamics.py --names impact circuit braid --latent 6 --steps 3200 --stratified --out build/retrained
+python3 training/dynamics.py --names drift orbit tide pinion calyx strata machined caustic overtone --latent 8 --steps 3200 --stratified --out build/retrained
 python3 training/measure.py --models build/retrained
 python3 training/test_measure.py
 ```
@@ -222,4 +271,4 @@ python3 training/measure.py --names swell --models build/stratified
 
 [outline.py](outline.py) reopens each exported 2D model, checks the digest, runs the generator, verifies its test W1 and measures the clean outlines. Use `python3 training/outline.py --names stag snowman --radius .024` to make the distance limit stricter. Smoke, sparks and ribbon are distributions with width, so they have no wire metric.
 
-[dynamics.py](dynamics.py) trains the other 39 generators directly on synthetic joint distributions of motion, anatomy controls, audio response, lighting and layout. Each uses 1,536 latent rows of six or eight dimensions, two hidden layers of 48 and eight or twelve outputs. Validation and testing each use 80 random projections plus the coordinate axes. The cat's timing was studied from [Grendelkhan's slow-motion tabby](https://commons.wikimedia.org/wiki/File:Cat_yawning_in_slow_motion.webm). We animated an original articulated model and used synthetic gesture parameters for training. No footage is bundled.
+[dynamics.py](dynamics.py) trains the other 72 generators directly on synthetic joint distributions of motion, anatomy controls, audio response, lighting and layout. Each uses 1,536 latent rows of six or eight dimensions, two hidden layers of 48 and eight or twelve outputs. Validation and testing each use 80 random projections plus the coordinate axes. The cat's timing was studied from [Grendelkhan's slow-motion tabby](https://commons.wikimedia.org/wiki/File:Cat_yawning_in_slow_motion.webm). We animated an original articulated model and used synthetic gesture parameters for training. No footage is bundled.

@@ -2,6 +2,7 @@ import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 
+import { radioModels } from '../src/radio/catalog.js';
 import { seasonalModels } from '../src/holidays/catalog.js';
 
 const models = {};
@@ -42,6 +43,7 @@ for (const name of [
   'carillon',
   'verse',
   ...seasonalModels,
+  ...radioModels,
 ]) {
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {
@@ -92,18 +94,20 @@ const html = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; connect-src 'self'; img-src data: blob:; media-src 'self'">
 <meta name="framework-home" content="midwinter-v1">
+<meta name="framework-music" content="visuals-v1">
 <title>Midwinter Express</title>
 <style>
 html,body,canvas{display:block;width:100%;height:100%;margin:0;overflow:hidden;cursor:none}
 body{background:#030918}
 </style>
 </head>
-<body><canvas aria-label="Animated seasonal scenes"></canvas>
+<body><canvas aria-label="Music visuals and animated holiday scenes"></canvas>
 <script>${script}</script>
 <!--
 ${licenses}
 -->
 </body></html>\n`;
+if (Buffer.byteLength(html) > 8 * 1024 * 1024) throw new Error('Exceeds the Framework Home viewer limit');
 const out = qa ? 'build/qa' : 'dist/midwinter-express';
 await mkdir(out, { recursive: true });
 await writeFile(out + '/index.tmp', html);

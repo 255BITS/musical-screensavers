@@ -14,8 +14,10 @@ import { clearShapes } from './craft.js';
 import { smooth } from './random.js';
 import { almanac, calendar } from './holidays/calendar.js';
 import { holidays } from './holidays/index.js';
+import { shows } from './radio/index.js';
+import { Resolution } from './radio/resolution.js';
 
-const sets = { wishes, railway, hearth, illumination, ...holidays };
+const sets = { wishes, railway, hearth, illumination, ...holidays, ...shows };
 
 function schedule(entry, seed, only, nets) {
   if (MIDWINTER_QA && window.testCut) return window.testCut();
@@ -30,6 +32,7 @@ function retire(renderer, program) {
     if (!world) continue;
     world.atlas?.dispose();
     world.reflection?.dispose();
+    world.dispose?.();
     world.scene.traverse((o) => {
       if (o.isInstancedMesh) resources.add(o);
       if (o.geometry) resources.add(o.geometry);
@@ -44,11 +47,11 @@ function retire(renderer, program) {
   renderer.renderLists.dispose();
   clearShapes();
 }
-export function theater(canvas, gl, models, seed) {
+export function theater(canvas, gl, models, seed, mode = {}) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false, antialias: false });
   const pipeline = new Pipeline(renderer);
   const only = MIDWINTER_QA ? window.testScene : null;
-  const today = almanac();
+  const today = almanac(mode);
   let edition = today();
   let program = schedule(edition, seed, only, models.nets);
   let origin = 0,
@@ -57,6 +60,9 @@ export function theater(canvas, gl, models, seed) {
   function prepare(row, active = program, event = edition) {
     if (!row.world) {
       const start = performance.now();
+      // The gallery releases the outgoing buffers after every dissolve.
+      // Build the new set with independent attribute storage.
+      if (event.name === 'music') clearShapes();
       row.world = sets[row.name](models, row.seed ?? seed, active.titles, event);
       if (MIDWINTER_METER)
         console.info('Midwinter built', row.name, Math.round(performance.now() - start), 'ms');
@@ -75,13 +81,38 @@ export function theater(canvas, gl, models, seed) {
   let scene = enter(program.current),
     transitionStart = 0,
     transitionFrames = 0;
-  const resize = () => {
-    const [w, h] = viewport(2560);
+  let resolution = new Resolution();
+  const fit = () => {
+    const [w, h] = viewport(resolution.limit);
+    if (
+      canvas.width === w &&
+      canvas.height === h &&
+      pipeline.source.width === w &&
+      pipeline.source.height === h
+    )
+      return;
     renderer.setSize(w, h, false);
     pipeline.resize(w, h);
   };
-  resize();
+  const resize = () => {
+    resolution = new Resolution();
+    fit();
+  };
+  fit();
   renderer.info.autoReset = false;
+  // Compile against the same linear HDR destination used for drawing.
+  // Compiling against the screen creates a second sRGB program per shader
+  // and still leaves the real one to link at the start of the dissolve.
+  function prime(w) {
+    const saved = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(pipeline.source);
+      renderer.compile(w.scene, w.camera);
+      w.generate?.(renderer);
+    } finally {
+      renderer.setRenderTarget(saved);
+    }
+  }
   // Compile each other scene once, several seconds apart, in quiet gaps.
   // Never build a stale world after a wall-clock change.
   function warmup(active) {
@@ -97,16 +128,7 @@ export function theater(canvas, gl, models, seed) {
             requestIdleCallback(
               () => {
                 if (active !== program || document.hidden || row.visits || gl.isContextLost()) return;
-                const w = prepare(row);
-                if (gl.getExtension('KHR_parallel_shader_compile')) {
-                  renderer.compileAsync(w.scene, w.camera).catch(() => {});
-                } else {
-                  renderer.compile(w.scene, w.camera);
-                }
-                if (w.generate) {
-                  w.generate(renderer);
-                  renderer.setRenderTarget(null);
-                }
+                prime(prepare(row));
               },
               { timeout: 1800 }
             ),
@@ -146,6 +168,10 @@ export function theater(canvas, gl, models, seed) {
   }
   return {
     resize,
+    music() {
+      mode.musicOnly = true;
+      if (edition.name === 'music') program.skip();
+    },
     get frameRate() {
       return program.current.name === 'railway' && !program.outgoing ? 60 : 30;
     },
@@ -261,6 +287,9 @@ export function theater(canvas, gl, models, seed) {
         // is needed during the dissolve. Keep the audio and GL context.
         // Never carry yesterday's number over the stroke of midnight.
         // Only the scenery dissolves. Ring in January on a quicker beat.
+        // Restore full resolution before capturing the final image.
+        // Resizing in the middle of a dissolve would clear that image.
+        if (edition.name === 'music') resize();
         scene.ending = true;
         dissolve = scene.countdown && next.name === 'midnight' && next.phase === 'day' ? 0.748 : 1.37;
         pipeline.draw(scene, program.current.elapsed, 0, pipeline.last);
@@ -283,8 +312,28 @@ export function theater(canvas, gl, models, seed) {
         }
         warmup(program);
       }
+      const departing = program.outgoing;
       const changed = program.advance(t - origin, music, !scene.swarm?.isMoving);
+      if (edition.name === 'music') {
+        if (departing && departing !== program.outgoing) {
+          retire(renderer, { entries: [departing] });
+          if (MIDWINTER_QA) rendered.clear();
+          else if (resolution.next()) fit();
+        }
+        if (program.upcoming && !program.upcoming.world) {
+          prime(prepare(program.upcoming));
+        }
+        if (
+          !MIDWINTER_QA &&
+          !program.outgoing &&
+          !program.upcoming &&
+          program.current.elapsed > 2.6 &&
+          resolution.sample(t, Math.max(canvas.width, canvas.height))
+        )
+          fit();
+      }
       if (changed) {
+        if (edition.name === 'music') crossover = -Infinity;
         scene = enter(program.current);
         if (MIDWINTER_METER) {
           transitionStart = t;
@@ -312,6 +361,10 @@ export function theater(canvas, gl, models, seed) {
         });
         return {
           shown: rendered.size,
+          layers: program.entries.length,
+          upcoming: program.upcoming?.name,
+          remaining: program.current.length - program.current.elapsed,
+          spectrum: scene.meter && Array.from(scene.meter.values),
           ...renderer.info.render,
           ...renderer.info.memory,
           scene: program.current.name,

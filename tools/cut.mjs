@@ -1,7 +1,35 @@
 // For the demo movie only. Each scene runs at normal speed. The edit shows
 // an excerpt of each one, preserving both live simulations during a dissolve.
-export function excerpt() {
-  const clips = [
+export const galleryClips = [
+  // Bring the new image into focus on the first beat of its bar.
+  ['turntable', 0, 2067704634],
+  ['keys', 4, 1642285546],
+  ['pendulum', 8, 2191386903],
+  ['marbles', 10, 2067704634],
+  ['metropolis', 12, 2067704634],
+  ['redshift', 16, 798934057],
+  ['pulsar', 18, 2067704634],
+  ['rings', 20, 2067704634],
+  ['stardust', 24, 1642285546],
+  ['orrery', 28, 2067704634],
+  ['garden', 32, 2067704634],
+  ['medusa', 36, 2191386903],
+  ['shoal', 40, 2067704634],
+  ['murmuration', 42, 2717766324],
+  ['dunes', 44, 2067704634],
+  ['ferro', 48, 2067704634],
+  ['helix', 50, 2067704634],
+  ['prism', 52, 1086820326],
+  ['silks', 54, 2067704634],
+  ['terrain', 58, 2067704634],
+].map(([name, time, seed]) => {
+  const fade = [4, 16, 24, 28, 32, 36, 40, 48, 54, 58].includes(time) ? 0.8 : 0.5;
+  return { name, seed, in: Math.max(0, time - 0.6 * fade), fade };
+});
+
+// Serialized into the offline renderer, so keep the director self-contained.
+export function excerpt(gallery) {
+  const clips = gallery || [
     // Arrive with the sleigh and stay for the writing on the lake.
     { name: 'wishes', in: 0, seed: 1, start: -2.85 },
     // Two fresh crossings from different moments of the normal orbit.
@@ -31,6 +59,11 @@ export function excerpt() {
       this.outgoing = q < 1 && index > 0 ? entries[index - 1] : null;
       if (this.outgoing) this.outgoing.elapsed = t - this.outgoing.in;
       this.blend = this.outgoing ? 1 - q * q * (3 - 2 * q) : 0;
+      if (gallery && t >= 63) {
+        const w = this.current.world;
+        w.fullExposure ??= w.exposure;
+        w.exposure = w.fullExposure * Math.max(0, 64 - t) ** 2.4;
+      }
       return changed;
     },
   };

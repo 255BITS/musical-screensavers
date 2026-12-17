@@ -1,0 +1,587 @@
+import * as T from 'three';
+import { Parts, RIGHT, gold, brass, metal, lit } from '../craft.js';
+import { TAU } from '../random.js';
+import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
+
+// A fixed celestial sphere. Sample the sprite over its footprint so small
+// stars don't blink as a camera glides under them.
+const heavens = /* glsl */ `
+float pinpoints(vec2 p,float chance){
+  vec2 cell=floor(p);
+  float k=hash21(cell+salt);
+  vec2 q=fract(p)-.14-.72*fract(k*vec2(187.7,344.5));
+  float blur=max(length(fwidth(p)),.01);
+  float radius=.021+.066*pow(fract(94.1*k),5.);
+  float v=radius*radius+.12*blur*blur;
+  return step(k,chance)*exp(-dot(q,q)/v)*radius*radius/v;
+}
+vec3 heavens(vec3 ray){
+  vec2 uv=vec2(atan(ray.x,-ray.z),asin(ray.y));
+  vec2 p=turn(.59+.31*movement.z)*uv*5.1+salt;
+  float v=fbm(p*.82);
+  float lane=bell((p.y-salt+2.*v)*.41);
+  vec3 haze=mix(vec3(.013,.035,.098),vec3(.164,.047,.13),v);
+  float stars=pinpoints(uv*64.,.12)+pinpoints(uv*137.,.094)*.61;
+  return vec3(.0017,.003,.009)+haze*(.113+.74*lane)*v*v
+    +mix(vec3(.5,.74,1.),vec3(1.,.79,.51),sat(1.8*v-.4))*stars;
+}
+`;
+
+export function orrery(models, seed) {
+  const w = studio(models, seed, 'orrery', {
+    sky: 0xc2c9ee,
+    fill: 0x162039,
+    light: 0xffd99d,
+    bloom: 0.095,
+    exposure: 0.815,
+  });
+  w.palette([0x52d8e9, 0xff9121, 0xffdf99], [0x829bff, 0xffc789, 0xf07942]);
+  backdrop(
+    w,
+    `${heavens}
+    vec3 sky(vec3 ray,vec2 xy) {
+      float rim=length(xy*vec2(.76,1.1));
+      return heavens(ray)*.43+vec3(.013,.047,.075)*bell(.99*rim)
+        +vec3(.024,.012,.008)*bell((xy.y+.6)*1.9);
+    }`
+  );
+  const b = new Parts(w, seed),
+    lapis = metal(0x112740, 0.53),
+    copper = metal(0xc26545, 0.83);
+  const dial = (p, r, y, thick) => b.ring(p, 0, y, 0, r, thick, [RIGHT], 112);
+  // A turned plinth, astrolabe, and enamel hour scale under the ecliptic.
+  b.lathe(
+    brass,
+    0,
+    0,
+    0,
+    [
+      [0, -2.8],
+      [1.18, -2.8],
+      [1.18, -2.48],
+      [1.09, -2.45],
+      [1, -2.33],
+      [0.68, -2.29],
+      [0.51, -2.16],
+      [0.44, -1.78],
+      [0.52, -1.69],
+      [0.54, -1.64],
+      [0, -1.64],
+    ],
+    64
+  );
+  for (let j = 0; j < 4; j++) dial(j % 2 ? lapis : gold, 1.13 - 0.25 * j, -2.47 + 0.095 * j, 0.04);
+  b.cyl(lapis, 0, -1.61, 0, 1.54, 0.2, null, 80);
+  for (const r of [0.2, 0.6, 0.93, 1.54, 2.97, 3.43, 3.64]) dial(gold, r, -1.49, 0.027);
+  for (let i = 0; i < 144; i++) {
+    const main = i % 12 === 0,
+      half = i % 3 === 0;
+    b.at(0, -1.49, 0, [0, (TAU * i) / 144], () => {
+      b.box(
+        main ? lit(0xffdda8, 1.2) : brass,
+        0,
+        0.004,
+        3.42,
+        main ? 0.05 : 0.023,
+        0.032,
+        main ? 0.39 : half ? 0.29 : 0.14
+      );
+      if (main) {
+        b.rod(lapis, [0, -0.04, 1.38], [0, -0.04, 3.64], 0.056);
+        b.rod(brass, [0, 0.005, 1.38], [0, 0.005, 3.12], 0.024);
+        b.ball(lit(0x70f5ff, 1.39), 0, 0, 3.11, 0.082);
+      }
+    });
+  }
+  b.cyl(gold, 0, -0.91, 0, 0.118, 1.63);
+  for (let j = 0; j < 8; j++)
+    b.cyl(j % 2 ? lapis : copper, 0, -1.44 + j * 0.12, 0, 0.319 - 0.018 * j, 0.094, null, 36);
+  b.ball(lit(0xffc56c, 2.82), 0, 0.16, 0, 0.585, 0.585, 0.585, null, 40);
+  b.glow(0, 0.16, 0, 2.27, 0xffac32, 0.89, 0, 0.15);
+  for (let j = 0; j < 15; j++) b.ring(gold, 0, 0.16, 0, 0.606, 0.009, [0, (Math.PI * j) / 15], 64);
+  w.point(0, 0, 0.16, 0, 0xffb343, 0.77, 5.8);
+  for (const s of [-1, 1]) {
+    b.cyl(brass, 0, 0.16 + s * 0.65, 0, 0.118, 0.127);
+    b.ball(gold, 0, 0.16 + s * 0.742, 0, 0.069);
+  }
+  const colors = [0xaac7dd, 0xe67545, 0x178bd9, 0xa83424, 0xfeb870, 0xf5dea5, 0x5fefe0, 0x3159b8];
+  const planets = [];
+  for (let j = 0; j < 8; j++) {
+    const r = 1.12 + 0.414 * j + Math.max(0, j - 3) * 0.164;
+    const a = w.sample(0),
+      c = w.sample(1);
+    dial(j % 2 ? metal(0x456178, 0.45) : metal(0x935334, 0.4), r, -0.97 + j * 0.078, 0.012);
+    const radius = [0.113, 0.167, 0.196, 0.148, 0.342, 0.268, 0.205, 0.219][j];
+    const h = 0.18 + 0.331 * a[3] + 0.12 * (j % 2),
+      armY = -0.97 + 0.078 * j;
+    const f = new Parts(w);
+    f.rod(brass, [0, armY, 0], [r, armY, 0], 0.027);
+    f.cyl(gold, r, armY, 0, 0.068, 0.11);
+    f.rod(copper, [r, armY, 0], [r, h, 0], 0.021);
+    f.cyl(gold, r, h - radius, 0, 0.084, 0.089);
+    f.ball(metal(colors[j], 0.38), r, h, 0, radius, radius, radius, null, 32);
+    f.at(r, h, 0, [0.23, 0.28, -0.33 + 0.1 * c[0]], () => {
+      f.ring(gold, 0, 0, 0, radius + 0.002, 0.006, [RIGHT], 44);
+      if (j === 5)
+        for (let k = 0; k < 4; k++)
+          f.ring(k % 2 ? copper : gold, 0, 0, 0, radius * (1.32 + k * 0.13), 0.016, [RIGHT], 48);
+      if (j === 4 || j === 2) {
+        f.rod(gold, [-radius, 0, 0], [-radius * 1.72, 0.08, 0], 0.011);
+        f.ball(metal(0xe5e4e3), -radius * 1.72, 0.08, 0, 0.056);
+      }
+    });
+    planets.push({
+      g: f.bake(),
+      angle: j * 2.4 + 0.47 * a[0] + 0.27 * c[3],
+      speed: (0.79 + 0.18 * a[4]) / r ** 1.27,
+    });
+  }
+  b.bake();
+  for (let j = 0; j < 3; j++) {
+    b.ring(j === 2 ? copper : gold, 0, 0, 0, 0.83 + 0.14 * j, 0.013, null, 64);
+    b.ball(gold, 0.83 + 0.14 * j, 0, 0, 0.051);
+    const arm = b.bake();
+    arm.position.y = 0.16;
+    w.updates.push(() => {
+      arm.rotation.set(
+        RIGHT + 0.32 * Math.sin(w.time * 0.54 + j) + w.meter.values[4 * j] * 0.69,
+        w.time * (0.75 - 0.197 * j),
+        w.time * 0.46 + j * 2.09
+      );
+    });
+  }
+  scatter(
+    w,
+    5040,
+    `
+    int j=idx%8;
+    float k=float(j),r=1.12+.414*k+max(0.,k-3.)*.164;
+    float theta=.19*swift/r+tau*fract(id*.618)+.86*A.x+.33*D.z;
+    p=vec3(cos(theta)*r,-.97+.078*k,sin(theta)*r);
+    p.y+=.07*B.y+(.12+.18*E.z)*beat(j)+.057*C.x;
+    size=.039+.018*B.z+.013*F.x+.027*pluck[j];
+    paint=mix(dye[0],dye[2],sat(.46+.55*A.w+.37*E.y));
+    alpha=.079+.53*beat(j)+.34*crest(u);
+  `
+  );
+  w.updates.push(() => {
+    const v = w.movement.pose;
+    planets.forEach(
+      ({ g, angle, speed }, i) => (g.rotation.y = angle + speed * w.time + 0.029 * w.meter.values[i])
+    );
+    const turn = w.time * 0.084 + 0.68 * v[4],
+      incline = 0.414 + 0.22 * v[5] + 0.091 * Math.sin(0.27 * w.time);
+    const r = 10.9 + 1.31 * v[6];
+    w.view(
+      [r * Math.sin(turn), r * Math.sin(incline) - 0.33, r * Math.cos(turn)],
+      [0, -0.62 + 0.32 * v[7], 0],
+      34,
+      1.43
+    );
+  });
+  return w;
+}
+// Two crossings of the accretion plane. Advancing the angular coordinate
+// bends the far side above the shadow and reveals a smaller underside.
+// This is an analytic lens effect, not a numerical relativistic integrator.
+export function pulsar(models, seed) {
+  const w = studio(models, seed, 'pulsar', { bloom: 0.138, exposure: 0.854 });
+  w.palette([0xc11d12, 0xff9328, 0x8ad3ff], [0x7d22e0, 0xfc6254, 0x3bedff], [0xcb2e27, 0xffb454, 0x79a6ff]);
+  const plane = `
+    vec3 pole(){
+      float tilt=.5*movement.y+.26*sin(swift*.12);
+      return vec3(-sin(tilt),cos(tilt),0.);
+    }
+  `;
+  backdrop(
+    w,
+    `${heavens}
+    ${plane}
+    vec4 disc(float r, vec3 p, float shift){
+      if(r>9.6 || r<1.84)return vec4(0.);
+      float u=log(r), omega=2.72*swift/pow(r,.91);
+      vec2 vel=turn(omega+u*4.3)*vec2(dot(p,vec3(pole().y,-pole().x,0.)),p.z);
+      vec4 fil=fieldAt(neuralA,field1,16,vel*6.+u*vec2(11.,4.));
+      vec4 tide=fieldAt(neuralB,field2,8,vec2(u*16.,swift*.8)+vel*1.45);
+      float cloud=fbm(vel*5.+u*21.+.5*fil.xy+vec2(salt,3.*sin(u)));
+      float distanceBand=sat((u-.68)/1.58);
+      int ring=int(distanceBand*11.999);
+      float line=64.*u+.96*tide.x+2.*cloud+.36*fil.w+1.26*beat(ring);
+      float bands=noise(vec2(.64*line+.73*tide.y,vel.x+salt))+
+        .43*noise(vec2(1.7*line,vel.y*3.))+.24*noise(vec2(4.1*line,.4*fil.z));
+      float Doppler=sat(.47+.65*shift+.074*movement.z);
+      float heat=1.-smoothstep(1.97,9.3,r);
+      float opacity=smoothstep(1.86,2.26,r)*(1.-smoothstep(5.14,9.45,r+.74*cloud+.32*tide.z));
+      float intensity=(.22+1.21*cloud)*pow(bands+.035,2.7);
+      vec3 gas=mix(dye[0]*.58,dye[1],heat*heat);
+      gas=mix(gas,dye[2],pow(Doppler,4.)*.96);
+      gas=mix(gas,vec3(1.,.92,.76),.54*heat*smoothstep(.44,1.94,intensity));
+      return vec4(gas*(.09+intensity)*(.093+heat*heat*1.87)*(.54+1.41*Doppler)
+        *shimmer(.66*pluck[ring]+.5*crest(distanceBand)),opacity);
+    }
+    vec3 sky(vec3 ray,vec2 xy){
+      vec3 z=normalize(cameraPosition), y=pole();
+      float b=max(.002,length(cross(cameraPosition,ray)));
+      vec3 e=normalize(ray-z*dot(ray,z));
+      float phi=atan(max(.018,dot(z,y)),-dot(e,y));
+      float delta=asin(min(.999,b/length(cameraPosition)));
+      float shadow=1.37+.032*movement.x;
+      float chord=smoothstep(shadow-.018,shadow+.026,b);
+      float angle=1.12/max(.31,b-.56)+.33*exp(-3.6*abs(b-shadow));
+      vec3 light=heavens(normalize(ray*cos(angle)-e*sin(angle)));
+      float edge=b-shadow;
+      float doppler=dot(cross(z,e),y);
+      for(int i=1;i>=0;i--){
+        float s=phi+pi*float(i);
+        float inv=sin(s+delta)+.71*(1.-cos(s))/b;
+        vec3 radial=z*cos(s)+e*sin(s);
+        vec4 layer=disc(b/max(.013,inv),radial,doppler);
+        light=mix(light,layer.rgb,layer.a*(i==1?.62:1.));
+      }
+      vec4 flux=fieldAt(neuralA,field3,8,vec2(dot(y,e),doppler)*4.+.73*swift);
+      vec3 shine=mix(dye[1],dye[2],smoothstep(.16,.98,doppler));
+      float photon=exp(-abs(edge)*51.)*2.1+bell(edge*7.)*.21;
+      float aura=exp(-abs(edge)*1.82)*.093+bell(dot(y,e)*b*1.72)*.098;
+      return light*chord+shine*((photon*(1.+.27*flux.z)+aura*(1.+.41*flux.y))*
+        (.66+.38*doppler)*smoothstep(-.46,-.035,edge));
+    }`
+  );
+  scatter(
+    w,
+    11220,
+    `
+    float r=2.35+6.23*fract(id*.08151)+.35*A.w;
+    float a=tau*fract(id*.618)+2.7*swift/r+.43*C.y+B.x;
+    vec3 normalD=pole();
+    p=vec3(r*cos(a)*normalD.y,-r*cos(a)*normalD.x,r*sin(a))+
+      normalD*(.154*A.z+.143*D.x+.097*E.y+sat(r*.4-1.)*.14*beat(idx));
+    angle=atan(normalD.y,normalD.x)-.5*pi;
+    float impact=length(cross(cameraPosition,normalize(p-cameraPosition)));
+    shape=vec2(1.4+.67*F.w,.53);
+    size=.036+.013*F.x+.027*beat(idx);
+    paint=mix(dye[1],dye[2],smoothstep(-.15,.68,-cos(a)));
+    alpha=smoothstep(1.42,1.71,impact)*(.22+.28*B.w+.21*pluck[idx%12])
+      *(1.-smoothstep(6.,9.,r));
+  `,
+    { code: plane }
+  );
+  w.updates.push(() => {
+    const v = w.movement.pose,
+      t = w.time;
+    const tilt = 0.5 * v[9] + 0.26 * Math.sin(t * 0.12);
+    const h = 4.7 + 1.86 * v[5] + 1.34 * Math.cos(t * 0.226);
+    w.view(
+      [-Math.sin(tilt) * h + 0.82 * v[4], Math.cos(tilt) * h, 24],
+      [0.72 * v[4], 0.26 * v[7], 0],
+      18.7 + 2.41 * v[6],
+      1.53
+    );
+  });
+  return w;
+}
+export function rings(models, seed) {
+  const w = studio(models, seed, 'rings', { bloom: 0.093, exposure: 0.885 });
+  w.palette([0x614162, 0xf29e6e, 0xffedaf], [0x213071, 0x46c2da, 0xd0f4ff], [0x633468, 0xdb7393, 0xffdeb3]);
+  // Ray-sphere intersections let the ring system cast a moving shadow
+  // on the clouds, and let the planet eclipse individual ringlets.
+  const equator = `
+    vec3 axis(){
+      vec2 x=turn(-.36+.29*movement.w+.1*cos(swift*.15))*vec2(0.,1.);
+      return vec3(x,0.);
+    }
+    float hit(vec3 origin,vec3 dir,float r) {
+      float h=dot(dir,origin), g=h*h+r*r-dot(origin,origin);
+      return g<0.?1e3:-h-sqrt(g);
+    }
+  `;
+  backdrop(
+    w,
+    `
+    ${heavens}
+    ${equator}
+    float gravel(float r){
+      float v=smoothstep(2.65,3.13,r)*(1.-smoothstep(5.43,5.51,r));
+      v*=.22+.78*smoothstep(3.32,3.35,r);
+      v*=1.-.91*smoothstep(4.31,4.34,r)*(1.-smoothstep(4.53,4.56,r));
+      v*=1.-.62*bell((r-5.17)*91.);
+      return v+.17*bell((r-5.72)*25.);
+    }
+    vec3 sky(vec3 ray,vec2 xy){
+      vec3 eye=cameraPosition,Y=axis();
+      vec3 sun=normalize(vec3(-1.,.7,.215+.43*lens.x));
+      vec3 space=heavens(ray)*.67;
+      float halo=length(cross(eye,ray))-2.21;
+      float t=hit(eye,ray,2.21);
+      float v=-dot(Y,eye)/(dot(Y,ray)+1e-6);
+      if(t<100.){
+        vec3 pt=eye+ray*t;
+        vec3 n=pt/2.21;
+        float h=dot(n,Y);
+        vec2 u=vec2(atan(dot(n,vec3(Y.y,-Y.x,0.)),n.z),h);
+        vec2 k=vec2(4.1*u.x+swift*.57+sin(14.*h),h*34.)+salt;
+        vec4 eddy=fieldAt(neuralA,field2,8,k*.41);
+        float cloud=fbm(k+eddy.xz*.47);
+        float curl=h+.039*(cloud-.5)+.008*eddy.y;
+        float swirls=.28*fbm(k*vec2(2.,3.)+.32*eddy.z);
+        float layer=noise(vec2(salt,curl*24.+.5*swirls));
+        float pigment=swirls+.48*layer+.13*cloud+.163*noise(vec2(curl*71.,salt))+.17*(1.-h*h);
+        float diffuse=dot(n,sun);
+        float scale=-dot(pt,Y)/dot(sun,Y);
+        float shadow=scale>0.?gravel(length(pt+sun*scale)):0.;
+        float edge=pow(1.-sat(dot(-ray,n)),3.7);
+        vec3 base=ramp(sat(pigment))*(.007+(.068+.98*sat(diffuse))*(1.-.75*shadow));
+        space=base+vec3(.008,.011,.029)+dye[2]*edge*(.05+.59*sat(diffuse+.34));
+      }else space+=dye[2]*exp(-halo*15.)*(.19+.13*dot(sun,normalize(eye-ray*dot(ray,eye))));
+      if(v>0. && v<t){
+        vec3 pt=eye+v*ray;
+        float r=length(pt);
+        float dust=gravel(r);
+        float pol=atan(dot(pt,vec3(Y.y,-Y.x,0.)),pt.z);
+        vec4 grain=fieldAt(neuralB,field1,16,vec2(r*21.,pol*1.24+swift*.13));
+        float lines=noise(vec2(r*53.+.16*grain.x,salt));
+        float broad=noise(vec2(r*11.,salt));
+        float l=.29+.42*lines+.51*broad;
+        int band=int(11.999*sat((r-2.7)/2.74));
+        float a=beat(band);
+        vec3 ice=mix(dye[1],dye[2],sat(.28+.55*broad+.36*grain.w+.33*a));
+        float occluded=(1.-smoothstep(2.09,2.27,length(cross(pt,sun))))*step(dot(pt,sun),0.);
+        space=mix(space,ice*(.25+lines*.4+.34*broad)*mix(1.,.071,occluded)*shimmer(a+.69*crest((r-2.7)*.37)),sat(dust*l));
+      }
+      return space;
+    }`
+  );
+  // An outer halo of ice crystals. Discard those behind the sphere.
+  scatter(
+    w,
+    17020,
+    `
+    float a=tau*fract(id*.980143)+swift*.031+.25*A.x+.12*C.y;
+    float r=5.59+.147*A.z+.087*E.x+pow(hash21(vec2(id,salt)),6.)*2.56;
+    vec3 Y=axis();
+    p=vec3(Y.y,-Y.x,0.)*r*cos(a)+vec3(0.,0.,r*sin(a));
+    p+=Y*(.063*C.w+.083*E.z+.056*A.y+.061*D.x*beat(idx));
+    vec3 v=p-cameraPosition;
+    float sun=dot(normalize(p),normalize(vec3(-1.,.71,.27)));
+    size=(.046+.023*B.x+.021*F.x)*(.54+.74*hash21(vec2(salt,id)));
+    paint=mix(dye[1],dye[2],sat(.42+.58*D.x+.31*E.y));
+    alpha=step(length(v),hit(cameraPosition,normalize(v),2.21))*
+      (.215+.17*sun+.19*beat(idx)+.106*B.y);
+  `,
+    { code: equator }
+  );
+  w.updates.push(() => {
+    const v = w.movement.pose;
+    const tilt = -0.36 + 0.29 * v[11] + 0.1 * Math.cos(0.15 * w.time);
+    const h = 2.39 + 0.86 * v[5] + 0.47 * Math.sin(w.time * 0.233);
+    w.view(
+      [-Math.sin(tilt) * h, Math.cos(tilt) * h, 10.66 + 1.21 * v[6]],
+      [0.83 * Math.sin(0.17 * w.time) + 0.69 * v[4], 0.48 * v[7], 0],
+      33.2,
+      1.52
+    );
+  });
+  return w;
+}
+
+const glimmer = `
+  float radius2=dot(st,st);
+  float core=exp(-radius2*75.);
+  float spikes=exp(-29.*min(abs(st.x),abs(st.y)))*exp(-4.*sqrt(radius2));
+  float halo=.052*exp(-radius2*4.)+.29*exp(-radius2*21.);
+  gl_FragColor=vec4(paint,(core+halo+.45*spikes)*alpha);
+`;
+
+export function stardust(models, seed) {
+  const w = studio(models, seed, 'stardust', { bloom: 0.132, exposure: 0.83 });
+  w.palette([0xff894e, 0xed4c68, 0x59c8ff], [0xfbb34c, 0x932df9, 0x89cfff], [0xffc77b, 0xeb4882, 0x6f87f2]);
+  backdrop(
+    w,
+    `${heavens}
+    vec3 sky(vec3 ray,vec2 xy){
+      return heavens(ray)*.56+vec3(.013,.008,.03)*bell(xy.y);
+    }`
+  );
+  // Stable star IDs hold an arm as local fields drift. The built-up light
+  // of faint stars reveals the spiral even in complete silence.
+  const spiral = `
+    float arms=floor(3.4+1.16*sin(salt));
+    vec3 coin=vec3(hash21(vec2(id,salt)),hash21(vec2(id,42.)),hash21(vec2(salt,id)));
+    float d=pow(coin.x,1.57);
+    float b=beat(int(11.99*d));
+    float winding=3.23+.77*movement.x;
+    float theta=tau*mod(id,arms)/arms+winding*log(d+.133)+swift*.054;
+    float haze=coin.y<.25?1.:.18;
+    float width=(haze+.152)*(1.+.32*movement.y);
+    theta+=width*(1.4*C.z+.73*B.z+.62*E.x)+2.68*haze*(coin.z-.5)+.19*A.x;
+    float r=6.78*d+(.086+.39*d)*A.y+.16*D.w+.062*E.w+.063*b;
+    float pinch=.71*bell(5.9*d)+.17+.7*haze;
+    float h=pinch*(.83*A.z+.43*C.x+.16*F.z+.6*(coin.y-.48));
+    h+=.52*movement.w*d*sin(theta*2.+swift*.31)+.127*b*B.z;
+    p=vec3(r*cos(theta),h,r*sin(theta));
+    float nursery=bell(2.5*D.y+sin(theta*3.2+swift*.17));
+    float gas=.45*E.z+.26*B.y+.61*d+.24*F.x;
+    vec3 dust=mix(dye[1],dye[2],sat(.68+gas-.61*nursery));
+    paint=mix(vec3(1.,.93,.72),mix(dye[0],dust,smoothstep(.06,.42,d)),smoothstep(.002,.097,d));
+    float lane=bell((C.z+.39*B.z+.38*E.x-.34)*4.2);
+    float power=(1.-smoothstep(.72,1.,d))*(.68+.39*D.x+.21*E.w)
+      *(1.-.87*lane)*(.23+.68*smoothstep(.04,.4,d));
+  `;
+  scatter(
+    w,
+    91840,
+    spiral +
+      `
+    size=(.042+.042*coin.z+.015*A.w)*(.72+.34*d);
+    alpha=(.12+.74*coin.y*coin.y)*power*shimmer(.79*b+.56*crest(d));
+  `,
+    { points: true }
+  );
+  scatter(
+    w,
+    2560,
+    spiral +
+      `
+    size=.38+.27*coin.y+.12*B.z;
+    alpha=power*.044*(.97+gas)*(.61+d);
+  `
+  );
+  scatter(
+    w,
+    2048,
+    spiral +
+      `
+    size=(.081+.27*pow(coin.y,5.))*(.91+.41*b+.27*B.x);
+    angle=.062*clock+.143*E.w;
+    paint+=.41;
+    alpha=power*(.65+coin.z*2.7)*shimmer(pluck[idx%12]);
+  `,
+    { fragment: glimmer }
+  );
+  w.updates.push(() => {
+    const t = w.time,
+      v = w.movement.pose,
+      a = t * 0.092 + v[4] * 0.45;
+    const h = 0.652 + 0.414 * v[5] + 0.131 * Math.sin(t * 0.16);
+    const r = 11.22 + 1.94 * v[6] + 0.87 * Math.sin(0.17 * t);
+    w.view(
+      [r * Math.sin(a) * Math.cos(h), r * Math.sin(h), r * Math.cos(a) * Math.cos(h)],
+      [0.78 * v[7], 0.17 * v[8], 0.39 * v[10]],
+      42,
+      1.37
+    );
+  });
+  return w;
+}
+export function redshift(models, seed) {
+  const w = studio(models, seed, 'redshift', { bloom: 0.161 });
+  w.palette([0x34e5ff, 0x4522c2, 0xff5341], [0x87ffd9, 0x1126ba, 0xff9c15], [0x329bff, 0xdb1a7a, 0xffd66e]);
+  backdrop(
+    w,
+    `${heavens}
+    vec3 sky(vec3 ray,vec2 xy){
+      float r=length(ray.xy);
+      return heavens(ray)*.3+dye[1]*.33*bell(12.*r)+dye[0]*.19*bell(43.*r);
+    }`
+  );
+  // Twelve faces run on separate bands. The center of the passage
+  // follows a smooth rail and the carriage leans into each turn.
+  const rail = `
+    vec3 route(float z,float facet,float radius,float side){
+      float a=(facet+.5)*tau/12.+.32*sin(z*.058+swift*.18)+.39*lens.w;
+      vec2 center=vec2(1.3*sin(z*.064+.41*swift),.86*cos(z*.076+.31*swift));
+      vec2 pos=turn(a)*vec2(radius,side*.26795*radius);
+      return vec3(pos+center,z);
+    }
+    float track(){return swift*3.4+travel*4.3;}
+  `;
+  sheet(
+    w,
+    12,
+    4,
+    152,
+    `
+    p=route(3.-st.y*119.,id,4.9,2.*st.x-1.);
+    paint=mix(dye[0],dye[2],smoothstep(-.36,.35,C.x+A.z+.44*movement.z));
+    alpha=beat(idx);
+  `,
+    {
+      code: rail,
+      fragment: `
+    float z=-at.z+swift*3.4+travel*4.3;
+    float tile=fract(z/5.);
+    float edge=abs(st.x-.5);
+    vec2 local=vec2(st.x,tile);
+    float strip=bell((edge-.451)*105.);
+    float dark=smoothstep(.01,.023,min(.5-edge,min(tile,1.-tile)));
+    float stripe=step(.32,edge)*step(edge,.386)*step(.51,fract(tile*16.));
+    float dash=smoothstep(.21,.28,tile)*(1.-smoothstep(.76,.79,tile));
+    vec3 base=vec3(.009,.016,.039)*dark*(1.6+.39*cos(tile*7.5));
+    base+=paint*(.08*bell((edge-.46)*9.)+.05*stripe+.48*strip*(.24+dash));
+    base+=dye[1]*.082*(.29+fbm(local*vec2(3.,16.)));
+    gl_FragColor=vec4(mix(base*(.86+.51*alpha),dye[1]*.22,smoothstep(26.,114.,-at.z)),1.);
+  `,
+    }
+  );
+  batch(
+    w,
+    new T.BoxGeometry(),
+    12 * 23 * 4,
+    `
+    int face=(idx/4)%12;
+    int kind=idx%4;
+    float f=float(face), ring=float(idx/48);
+    float z=4.-mod(ring*5.-track(),115.);
+    float strength=beat(face);
+    vec3 q=position;
+    float span=kind<2?1.01:kind==2?.72:.42;
+    float r=kind==0?4.57+q.y*.54:kind==1?4.24+q.y*.05:4.43+.19*q.y;
+    float t=kind<2?0.:kind==2?.48:-.41;
+    float dz=kind==0?.57:kind==1?.16:.28;
+    if(kind>1) t+=.17*E.w;
+    r-=.24*strength+.078*C.w+.11*movement.x;
+    p=route(z+q.z*dz+(kind>1?.38:0.),f,r,2.*q.x*span+t);
+    vec3 hue=mix(dye[0],dye[2],smoothstep(-.43,.53,A.x+.71*D.z+.43*movement.z));
+    float d=smoothstep(14.,106.,-p.z);
+    float mark=(kind==1||kind==3)?1.:0.;
+    float hot=.66*strength+.57*crest(f/12.);
+    paint=mix(vec3(.024,.046,.081)*(.88+.39*normal.z),hue*(.55+.56*F.y)*shimmer(hot),mark);
+    paint=mix(paint,dye[1]*.14,d);
+    alpha=mark;
+  `,
+    {
+      code: rail,
+      fragment: `
+    float rim=min(min(st.x,1.-st.x),min(st.y,1.-st.y));
+    gl_FragColor=vec4(max(paint,vec3(0.))+vec3(.093,.156,.29)*bell(rim*35.)*(1.-alpha),1.);
+  `,
+    }
+  );
+  // Trails are short strips along the rail with a tapered leading edge.
+  sheet(
+    w,
+    2600,
+    1,
+    4,
+    `
+    float z=2.-mod(117.*fract(id*.3821)-track()*1.71,117.);
+    float k=fract(id*.1637);
+    float dist=2.41+1.33*k+.27*E.y;
+    float taper=.013*(.16+st.y)*(.92+.27*D.w);
+    float a=mod(id,12.)+.43*C.y+.15*B.x;
+    p=route(z+(st.y-1.)*(1.41+.96*A.z+1.3*tone.x),a,dist,(st.x-.5)*taper);
+    paint=mix(dye[0],dye[2],sat(.52+.73*B.y+.31*F.w));
+    alpha=(.73+.65*beat(idx))*st.y*smoothstep(-87.,-22.,z);
+  `,
+    { code: rail, material: additive }
+  );
+  w.updates.push(() => {
+    const v = w.movement.pose;
+    w.view(
+      [1.3 * Math.sin(0.41 * w.time) + 0.6 * v[4], 0.86 * Math.cos(0.31 * w.time) + 0.51 * v[5], 0.6],
+      [1.3 * Math.sin(0.41 * w.time - 0.77), 0.86 * Math.cos(0.31 * w.time - 0.92), -12],
+      73 + 7 * v[6],
+      1.01
+    );
+  });
+  return w;
+}

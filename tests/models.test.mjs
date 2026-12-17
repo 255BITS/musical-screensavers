@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { catalog, seasonalModels } from '../src/holidays/catalog.js';
+import { radioModels, fields } from '../src/radio/catalog.js';
 import { generate } from '../src/particle.js';
 
 const names = readdirSync('models')
@@ -12,14 +13,30 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 60);
+  assert.equal(names.length, 93);
   assert.equal(new Set(seasonalModels).size, 25);
-  for (const name of seasonalModels) assert.ok(names.includes(name), name);
+  assert.equal(new Set(radioModels).size, 33);
+  for (const name of [...seasonalModels, ...radioModels]) assert.ok(names.includes(name), name);
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    39
+    72
   );
+});
+test('the 33 music models match the paired training results', () => {
+  const rows = readFileSync('training/music-widths.txt', 'utf8').trim().split('\n').slice(1);
+  const tested = [];
+  for (const row of rows) {
+    const [name, ...columns] = row.split(/\s+/);
+    const [width, ...stats] = columns.map(Number);
+    assert.ok(radioModels.includes(name) && [6, 8].includes(width), name);
+    assert.ok(stats.length === 8 && stats.every((n) => Number.isFinite(n) && n > 0), name);
+    const meta = JSON.parse(readFileSync('models/' + name + '.json'));
+    assert.equal(meta.z_dim, width, name);
+    assert.ok(Math.abs(meta.holdout_w1[1] - stats[width === 6 ? 0 : 4]) < 0.0000051, name);
+    tested.push(name);
+  }
+  assert.deepEqual(tested.sort(), [...radioModels].sort());
 });
 test('model format is checked', () => {
   assert.throws(() => generate(new Uint8Array(8192)), /Invalid/);
@@ -55,7 +72,13 @@ for (const name of names)
       if (['dial', 'butterfly'].includes(name)) assert.equal(info.recipe_options.rhbi_thermal_tau, 0.00525);
     } else {
       assert.ok([8, 12].includes(info.out_dim));
-      if (seasonalModels.includes(name)) {
+      if (radioModels.includes(name)) {
+        const director = !fields.includes(name);
+        assert.equal(info.sampling, 'latin-hypercube');
+        assert.equal(info.out_dim, director ? 12 : 8);
+        assert.equal(info.steps, director ? 3800 : 3200);
+        assert.ok([6, 8].includes(info.z_dim));
+      } else if (seasonalModels.includes(name)) {
         const director = Object.hasOwn(catalog, name);
         assert.equal(info.sampling, 'latin-hypercube');
         assert.equal(info.out_dim, director ? 12 : 8);

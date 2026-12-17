@@ -1,0 +1,262 @@
+"""Synthetic music and movement examples for the year-round collection.
+
+All variables are generated at training time. The actual sound stays on the
+player. A scene is a distribution of correlated choices, never a timeline.
+"""
+
+import math
+
+import torch
+
+# Each score pairs a musical phrase with a different performance. In order:
+# sensitivity to bass, brightness, attack and change, coupling of the camera
+# to the action, sway, color shift and the relative speed of the next move.
+SCORES = {
+    "orrery": (0.48, 0.68, 0.35, 0.43, 0.40, 0.65, -0.41, 0.19),
+    "pulsar": (0.94, -0.55, 0.63, 0.80, -0.70, 0.21, 0.38, 0.74),
+    "rings": (0.50, 0.39, 0.26, 0.77, 0.36, -0.31, 0.78, -0.27),
+    "stardust": (0.35, 0.95, 0.53, 0.72, -0.25, 0.81, 0.64, 0.31),
+    "redshift": (0.76, 0.34, 1.02, 0.65, -0.63, 0.53, -0.28, 0.91),
+    "medusa": (0.54, 0.70, 0.48, 0.86, 0.56, 0.44, 0.51, -0.21),
+    "shoal": (0.61, -0.65, 0.82, 0.41, -0.52, 0.98, 0.29, 0.72),
+    "garden": (0.37, 0.85, 0.37, 0.93, 0.68, -0.48, 0.69, 0.14),
+    "murmuration": (0.64, 0.81, 0.66, -0.37, -0.32, 0.96, -0.53, 0.66),
+    "dunes": (0.43, -0.42, 0.24, 0.88, 0.46, 0.35, 0.88, -0.33),
+    "keys": (0.58, 0.79, 0.94, 0.37, 0.48, -0.64, -0.39, 0.81),
+    "pendulum": (0.80, -0.73, 0.84, 0.33, -0.45, 0.86, 0.43, 0.67),
+    "turntable": (0.73, 0.32, 0.56, 0.47, 0.53, 0.29, -0.87, 0.28),
+    "metropolis": (0.85, 0.85, 0.72, 0.72, -0.58, -0.68, 0.67, 0.79),
+    "marbles": (0.86, 0.41, 0.97, 0.48, 0.66, 0.37, 0.37, 0.75),
+    "silks": (0.42, -0.76, 0.67, 0.97, -0.26, 0.75, 0.89, 0.29),
+    "prism": (0.57, 0.89, 0.91, 0.54, 0.75, 0.22, -0.35, 0.85),
+    "ferro": (0.97, -0.79, 0.65, 0.34, -0.71, -0.46, 0.57, 0.36),
+    "helix": (0.64, 0.54, 0.50, 0.72, -0.47, 0.91, 0.73, 0.46),
+    "terrain": (0.85, 0.58, 0.80, 0.83, 0.53, 0.46, -0.78, 0.89),
+}
+DIRECTORS = ("setlist", *SCORES)
+FIELDS = (
+    "drift",
+    "orbit",
+    "tide",
+    "pinion",
+    "calyx",
+    "strata",
+    "machined",
+    "impact",
+    "circuit",
+    "braid",
+    "caustic",
+    "overtone",
+)
+
+
+def sequence(name, a, b, c, d, e, f, g, h):
+    t = torch.tanh
+    level = t(1.42 * a + 0.28 * c)
+    tone = t(1.33 * b - 0.16 * a)
+    attack = t(1.31 * c + 0.35 * a)
+    rise = t(1.43 * d + 0.31 * c)
+    if name == "setlist":
+        # Four musical affinities followed by duration, transition,
+        # position within a family and the strength of the arrangement.
+        v = (
+            1.17 * e - 0.47 * tone + 0.56 * rise,
+            1.18 * f - 0.53 * level - 0.35 * attack + 0.29 * tone,
+            1.16 * g + 0.64 * attack - 0.48 * tone + 0.22 * level,
+            1.21 * h + 0.64 * tone + 0.48 * level,
+            0.82 * e - 0.40 * h - 0.54 * attack - 0.45 * rise,
+            0.65 * f + 0.44 * g - 0.65 * attack,
+            0.76 * g - 0.63 * f + 0.46 * h + 0.37 * tone,
+            0.94 * h - 0.31 * e + 0.71 * level + 0.39 * rise,
+        )
+    else:
+        low, bright, hit, change, follow, sway, hue, speed = SCORES[name]
+        weight = t(low * (level - 0.61 * tone) + 0.42 * g)
+        spark = t(bright * tone + hit * attack + 0.27 * h)
+        impulse = t(change * rise + 0.49 * attack + 0.51 * f)
+        # Pan, tilt, lens, turn, gesture, spread, palette and timing.
+        v = (
+            1.23 * e + follow * spark - 0.32 * h,
+            1.03 * f + 0.64 * impulse + 0.26 * weight,
+            1.07 * h + follow * weight - 0.32 * rise,
+            0.94 * g + sway * e + 0.36 * spark,
+            0.87 * g + 0.87 * weight + 0.39 * impulse,
+            0.96 * h - 0.33 * f + 0.75 * spark + change * rise,
+            1.11 * f + hue * tone + 0.49 * e - 0.39 * level,
+            0.77 * e - 0.74 * g + speed * attack + 0.43 * level + 0.37 * rise,
+        )
+    return [level, tone, attack, rise, *(t(x) for x in v)]
+
+
+def field(name, a, b, c, d, e, f, g, h):
+    """Related positions, forces, color and structure of a local feature."""
+    t = torch.tanh
+    sin, cos = torch.sin, torch.cos
+    if name == "drift":
+        # Dust lanes spiral outward. Hot blue motes have a thinner disc.
+        angle = math.pi * a + 0.84 * b
+        r = 0.61 + 0.35 * b
+        v = (
+            r * cos(angle),
+            r * sin(angle),
+            c * (0.68 - 0.22 * d),
+            d + 0.51 * b,
+            0.56 * c + e,
+            f - 0.47 * d,
+            1.14 * g - 0.41 * r,
+            h + 0.25 * f + 0.46 * b,
+        )
+    elif name == "orbit":
+        # Inclined, slightly eccentric ellipse with tangential velocity.
+        theta = math.pi * a
+        r = 0.75 + 0.28 * b - 0.13 * c * cos(theta)
+        v = (
+            r * cos(theta),
+            r * sin(theta),
+            c + 0.44 * b,
+            d + 0.31 * c,
+            -0.6 * sin(theta) + 0.59 * e,
+            0.64 * cos(theta) + 0.61 * f,
+            g - 0.41 * b,
+            h + 0.25 * d,
+        )
+    elif name == "tide":
+        # A rising eddy and a trailing region of slow downward flow.
+        turn = math.pi * d + 0.72 * a
+        lift = t(1.14 * b - 0.63 * a * a + 0.29 * c)
+        v = (
+            1.21 * a + 0.24 * lift,
+            lift,
+            0.71 * c + 0.42 * b,
+            0.75 * cos(turn) + 0.40 * e,
+            0.82 * sin(turn) + 0.42 * f,
+            g + 0.43 * lift,
+            h - 0.53 * g,
+            0.41 * c + 0.51 * e + 0.72 * d,
+        )
+    elif name == "pinion":
+        # Fin or wing. Longer spans coast more and turn less tightly.
+        span = t(1.38 * a - 0.41 * b)
+        v = (
+            span,
+            b - 0.57 * span,
+            c - 0.46 * span,
+            d + 0.35 * b,
+            0.91 * e + 0.61 * c,
+            1.08 * f - 0.38 * e,
+            g - 0.44 * a,
+            0.66 * h + 0.42 * d + 0.34 * span,
+        )
+    elif name == "calyx":
+        # Radial fan, leaf tilt, breadth, pigment and delayed unfurling.
+        angle = math.pi * a
+        r = 0.68 + 0.31 * b
+        v = (
+            cos(angle) * r,
+            sin(angle) * r,
+            0.48 * b + 0.81 * c,
+            1.08 * d - 0.39 * b,
+            e + 0.37 * c,
+            f - 0.32 * d,
+            g + 0.48 * f,
+            0.77 * h - 0.59 * b + 0.27 * e,
+        )
+    elif name == "strata":
+        # Asymmetric windward and leeward slopes of a moving ridge.
+        ripple = sin(math.pi * a + 0.62 * c)
+        slip = t(1.5 * b + 0.78 * ripple)
+        v = (
+            a,
+            slip,
+            c - 0.51 * slip,
+            d + 0.54 * b,
+            e - 0.47 * ripple,
+            1.15 * f + 0.34 * d,
+            g + 0.55 * e,
+            h + 0.23 * c - 0.5 * slip,
+        )
+    elif name == "machined":
+        # Turned brass, glaze, bevel, phase, gear stroke and wear.
+        phi = math.pi * c + 0.53 * f
+        wear = t(0.92 * a + 0.34 * e)
+        v = (
+            wear,
+            1.17 * b - 0.63 * wear,
+            0.73 * cos(phi) + 0.31 * g,
+            0.78 * sin(phi) + 0.39 * d,
+            e + 0.37 * d,
+            f + 0.46 * b,
+            g + 0.38 * c,
+            h - 0.43 * wear,
+        )
+    elif name == "impact":
+        # Strike strength and direction, damping, duration and rebound.
+        impulse = t(1.4 * a + 0.47 * c)
+        damping = t(1.27 * d - 0.47 * impulse)
+        v = (
+            impulse,
+            b - 0.38 * a,
+            c + 0.37 * b,
+            damping,
+            e - 0.65 * damping,
+            f + 0.68 * impulse,
+            g - 0.41 * d + 0.39 * f,
+            h + 0.39 * a,
+        )
+    elif name == "circuit":
+        # Facade height, window spacing, occupancy, sign and lane flow.
+        height = t(1.42 * a - 0.83 * b.abs() + 0.41)
+        v = (
+            height,
+            b + 0.38 * c,
+            1.13 * c + 0.52 * height,
+            d - 0.51 * height,
+            e + 0.39 * d,
+            f - 0.42 * e,
+            g + 0.63 * b,
+            h + 0.41 * f,
+        )
+    elif name == "braid":
+        # A twisted pair of strands seen in a moving normal frame.
+        phase = math.pi * a + 1.41 * d
+        r = 0.71 + 0.36 * b
+        v = (
+            cos(phase) * r,
+            sin(phase) * r,
+            1.13 * c + 0.38 * b,
+            d,
+            0.83 * e + 0.44 * sin(phase),
+            0.73 * f - 0.48 * cos(phase),
+            g + 0.41 * c,
+            1.16 * h + 0.33 * d,
+        )
+    elif name == "caustic":
+        # Diverging rays, paired edge tints and soft spectral separation.
+        s = t(1.36 * a + 0.51 * d)
+        v = (
+            s,
+            b + 0.39 * s,
+            c - 0.52 * s,
+            0.92 * d + 0.42 * c,
+            1.12 * e - 0.45 * c,
+            f + 0.32 * b,
+            g + 0.71 * s,
+            h - 0.51 * s,
+        )
+    elif name == "overtone":
+        # Coupled slow and fast phases with independent envelope and decay.
+        phase = math.pi * a
+        amp = 0.66 + 0.37 * b
+        v = (
+            amp * cos(phase),
+            amp * sin(phase),
+            1.16 * c + 0.35 * a,
+            d + 0.48 * b,
+            e - 0.46 * d,
+            f + 0.53 * sin(2 * phase + e),
+            g + 0.46 * cos(3 * phase + f),
+            h - 0.38 * b + 0.37 * g,
+        )
+    else:
+        raise ValueError(name)
+    return [t(x) for x in v]

@@ -1,30 +1,23 @@
 # Framework Home playback
 
-In **Music**, choosing **Soundbar** on the TV or a laptop sends the shared queue to the paired Bazzite player. It appears in the PipeWire mixer as **Framework Home**. **This browser** stays on the device running the tab. Use Soundbar for a laptop-controlled light show.
+In **Music**, choosing **Soundbar** on the TV or laptop sends the shared queue to the paired Bazzite player. The stream appears in the system mixer as **Framework Home**. Choosing **This browser** on the laptop keeps the audio on the laptop. Select **Soundbar** to run the light show on the TV while controlling the queue from the laptop.
 
-The old player used a physical device name that selected a direct JACK connection on the test machine. The system mixer saw no regular playback stream. This patch uses the PipeWire session PCM with no device target. The dashboard also leaves its output to the session. Volume stays under the player's software control. The patch leaves the system default, other apps, pairing, volume limits and private dashboard permissions alone.
+In the [Bazzite TV app](https://github.com/255BITS/framework-home/tree/main/bazzite), **Screensaver** follows the calendar. Choose **Music visuals** or press **Y** for the non-holiday rotation. Y also switches from a running holiday and skips within the rotation. B closes the viewer without stopping playback.
 
-[session-output.patch](session-output.patch) is an optional change to [255BITS/framework-home](https://github.com/255BITS/framework-home) based on commit `89458221f065acb191bb528b0a67116530359491`. It is already installed on the original Bazzite host. The standalone saver works with ordinary Bazzite playback without this integration.
+## Install or update
 
-## Reproduce on another paired system
+Use the current [Framework Home](https://github.com/255BITS/framework-home) checkout and its [paired TV instructions](https://github.com/255BITS/framework-home/blob/main/docs/bazzite.md). Update the paired TV dashboard assets on the Framework and the launcher including `screensaver.py` on Bazzite. Install [Midwinter Express 1.4 or later](../../INSTALL.md) on Bazzite and reopen the Steam tile once. The launcher checks which buttons the file supports. The browser on a laptop has no screensaver controls.
 
-Use the Framework Home checkout with its development environment. Save the absolute path to this patch in `PATCH` before changing directories.
+[Soundbar PR #1](https://github.com/255BITS/framework-home/pull/1) includes the session audio route, the Sendspin clock adapter and the private timing controls. Install `soundbar.py` and `soundbar_clock.py` together with the matching service and environment. On Bazzite, verify that `spin-env/bin/sendspin audio-devices list` includes `pipewire`. Update the player between songs and preserve its private pairing directory and volume settings.
 
-```sh
-git apply --check "$PATCH"
-git apply "$PATCH"
-python -m pytest -q tests/test_soundbar.py tests/test_bazzite.py
-```
+The player uses the PipeWire session device with no physical output pinned. The dashboard leaves its output to the session too. Bazzite decides where playback goes. The meter follows the active output without changing it. A fixed physical device could bypass the application mixer and make the music invisible to a visualizer.
 
-On the Bazzite player, verify `spin-env/bin/sendspin audio-devices list` includes `pipewire`. With Soundbar idle and ungrouped, back up the current three program files and the installed service file. From the patched Framework Home checkout on that machine run the following as the Steam user.
+During a song, compare the selected output to the running streams.
 
 ```sh
-p="$HOME/.local/share/framework-home-tv/program"
-install -m 600 bazzite/soundbar.py bazzite/dashboard.py bazzite/framework-home-soundbar.service "$p/"
-install -m 600 bazzite/framework-home-soundbar.service "$HOME/.config/systemd/user/"
-systemctl --user daemon-reload
-systemctl --user restart framework-home-soundbar
-systemctl --user is-active framework-home-soundbar
+pactl get-default-sink
+pactl list short sinks
+pactl list short sink-inputs
 ```
 
-Relaunch the TV dashboard for its browser setting to take effect. Start a shared song and compare `pactl get-default-sink`, `pactl list short sinks` and `pactl list short sink-inputs`. The Soundbar stream should follow the active session output. To roll back, restore the four backed-up files and repeat the service reload and restart. All private pairing files stay on the paired machine.
+The [original patch](session-output.patch) is archived for Framework Home commit `89458221f065acb191bb528b0a67116530359491`. Current installations include those routing changes.

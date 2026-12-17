@@ -1,10 +1,14 @@
-// Decode every frame, keeping 30 Hz scene holds separate from the 60 Hz railway.
+// Decode every frame. The winter trailer alternates 30 and 60 Hz scenes.
+// Night Drive draws a new frame every 1/30 second for the whole film.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 
-const path = process.argv[2] || 'previews/midwinter-express-trailer.mp4';
-const fps = 60;
-const duration = 52.8;
+const gallery = process.argv[2] === '--music';
+const path = gallery
+  ? process.argv[3] || 'previews/music-visuals.mp4'
+  : process.argv[2] || 'previews/midwinter-express-trailer.mp4';
+const fps = gallery ? 30 : 60;
+const duration = gallery ? 64 : 52.8;
 const frameCount = fps * duration;
 const probe = JSON.parse(
   execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', path], { encoding: 'utf8' })
@@ -13,7 +17,7 @@ const video = probe.streams.find((s) => s.codec_type === 'video');
 const audio = probe.streams.find((s) => s.codec_type === 'audio');
 assert.deepEqual(
   [video.codec_name, video.width, video.height, video.avg_frame_rate, Number(video.nb_frames)],
-  ['h264', 1920, 1080, '60/1', frameCount]
+  ['h264', 1920, 1080, fps + '/1', frameCount]
 );
 assert.deepEqual([audio.codec_name, audio.channels, Number(audio.sample_rate)], ['aac', 2, 48000]);
 for (const stream of [video, audio]) {
@@ -52,22 +56,22 @@ if (report.error) throw report.error;
 assert.equal(report.status, 0, report.stderr);
 const decoded = [...report.stdout.matchAll(/pts_time:([\d.e+-]+)\s+lavfi.signalstats.YDIF=([\d.e+-]+)/g)];
 assert.equal(decoded.length, frameCount);
-let railFrames = 0;
+let moving = 0;
 for (let i = 0; i < decoded.length; ++i) {
   const [, pts, difference] = decoded[i];
   assert.ok(Math.abs(Number(pts) - i / fps) < 0.0001, 'Unexpected timestamp at frame ' + i);
-  if (i >= 768 && i < 1536) {
-    assert.ok(Number(difference) > 0, 'Repeated train frame at ' + pts + ' seconds');
-    railFrames++;
+  if (gallery ? i > 0 : i >= 768 && i < 1536) {
+    assert.ok(Number(difference) > 0, 'Repeated frame at ' + pts + ' seconds');
+    moving++;
   }
 }
-assert.equal(railFrames, 768);
+assert.equal(moving, gallery ? frameCount - 1 : 768);
 for (const [, event, time] of report.stderr.matchAll(
   /(freeze_start|silence_start|black_start)\s*[:=]\s*([\d.e+-]+)/g
 )) {
   // Allow only the closing fade and the tail of the last chord.
-  assert.ok(Number(time) >= 51.74, event + ' at ' + time + ' seconds');
+  assert.ok(Number(time) >= duration - 1.06, event + ' at ' + time + ' seconds');
 }
 const peak = Number(report.stderr.match(/max_volume:\s*([-0-9.]+) dB/)?.[1]);
 assert.ok(peak > -12 && peak < 0, 'Unexpected audio peak ' + peak);
-console.log(decoded.length, 'frames at', fps, 'fps,', railFrames, 'moving train frames, peak', peak, 'dBFS');
+console.log(decoded.length, 'frames at', fps, 'fps,', moving, 'motion checks, peak', peak, 'dBFS');

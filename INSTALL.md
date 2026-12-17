@@ -2,7 +2,7 @@
 
 To see the animation, open `dist/midwinter-express/index.html` in a WebGL2 browser. The browser preview runs in quiet mode. The Steam version can also follow Bazzite's sound output.
 
-Leave **midwinter-express** selected. It follows the date and time on the Bazzite machine and switches even while open. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. From the day after the equinox through October 31, the scenery changes with the season and the countdown rests.
+Leave **midwinter-express** selected. It follows the date and time on the Bazzite machine and switches even while open. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. Outside the three-week lead-up to a major holiday, the default is a rotation of 20 music visuals. Christmas takes priority until December 26. Groundhog Day takes over for February 2 only.
 
 ## Install in Steam Game Mode
 
@@ -15,6 +15,8 @@ python3 tools/install.py
 Open **Steam → Settings → Customization → Screensaver**. Choose **midwinter-express** under **User Created** and select **Preview**. Use your normal idle timeout. Press a controller button or Escape to leave.
 
 In the paired Framework Home TV app on Bazzite, choose **Screensaver** in the left rail to start it immediately. Back or B returns to the dashboard. Reopen the Steam tile once after installing or updating the launcher. With the current launcher, later HTML updates load the next time you choose **Screensaver**.
+
+Choose **Music visuals** or press **Y** in Framework Home to skip the holidays for this session. Press **Y** during a holiday to switch to the collection or during a visual to advance to the next one. The next regular launch follows the calendar. Only the paired TV gets these controls. In a browser preview of the local file, the Y key works too.
 
 ## Let the lights follow the music
 
@@ -40,4 +42,4 @@ python3 tools/audio-install.py --remove
 python3 tools/install.py --remove
 ```
 
-The standalone HTML includes Three.js and ParticleGAN license notices. The source, optional Framework Home patch, trailer and original score are in [Musical Screensavers](https://github.com/255BITS/musical-screensavers).
+The standalone HTML includes Three.js and ParticleGAN license notices. The source, Framework Home integration notes, preview films and original scores are in [Musical Screensavers](https://github.com/255BITS/musical-screensavers).

@@ -1,0 +1,272 @@
+import * as T from 'three';
+import { world, uniform, color, shader, billboards, additive, noCull } from '../world.js';
+import { random, clamp, TAU } from '../random.js';
+import { Movement } from '../holidays/direction.js';
+import { noiseGLSL, accents } from '../shaders.js';
+import { fieldsGLSL } from '../neural.js';
+import { pieces } from './catalog.js';
+import { Spectrum } from './meter.js';
+
+export function studio(models, seed, name, options = {}) {
+  const [, a, b, c] = pieces[name];
+  const w = world(models, {
+    sky: 0xacc6fe,
+    fill: 0x442461,
+    light: 0xffdaa5,
+    dir: [-0.43, 0.85, 0.38],
+    fog: 0x0c1229,
+    fade: [18, 45],
+    ...options,
+    fields: { [a]: 16, [b]: 8, [c]: 8 },
+    seed,
+  });
+  const rng = (w.rng = random(seed ^ 0x6b1c21));
+  const meter = (w.meter = new Spectrum());
+  const action = (w.movement = new Movement(models.nets[name], seed));
+  const u = w.uniforms;
+  // Each studio samples its own trained arrangement for geometry, colors
+  // and the initial lens. Use later phrases to perform within that layout.
+  w.design = action.pose.slice();
+  w.sample = (i, blend = 0.19) => models.nets[[a, b, c][i]].sample(rng, blend);
+  w.time = 0;
+  w.bloom = options.bloom ?? 0.117;
+  w.exposure = options.exposure ?? 0.97;
+  Object.assign(u, {
+    field1: u[a + 'Row'],
+    field2: u[b + 'Row'],
+    field3: u[c + 'Row'],
+    villageRow: u[a + 'Row'],
+    tone: uniform(new T.Vector4()),
+    movement: uniform(new T.Vector4()),
+    lens: uniform(new T.Vector4()),
+    spectrum: uniform(meter.values),
+    pluck: uniform(meter.attacks),
+    swift: uniform(0),
+    travel: uniform(0),
+    lift: uniform(0),
+    pitch: uniform(0.5),
+    salt: uniform(rng() * 193.31),
+    dye: uniform([color(0x69e9fa), color(0xed5d78), color(0xffcb63)]),
+  });
+  w.palette = (...sets) => {
+    const v = w.design;
+    const chosen =
+      sets[
+        Math.floor(sets.length * clamp(0.5 + 0.324 * v[10] + 0.257 * v[5] + 0.287 * (rng() - 0.5), 0, 0.9999))
+      ];
+    u.dye.value = chosen.map((c) => color(c));
+    return chosen;
+  };
+  w.simulations.push((dt, air) => {
+    meter.step(dt, air);
+    action.step(dt, air);
+  });
+  w.updates.push(() => {
+    const v = action.pose;
+    u.movement.value.fromArray(v, 8);
+    u.lens.value.fromArray(v, 4);
+    u.tone.value.set(meter.low, meter.mid, meter.high, meter.drive);
+    u.lift.value = action.lift;
+    u.swift.value = w.time = action.tempo + 0.52 * meter.travel;
+    u.travel.value = meter.travel;
+    u.pitch.value = meter.centroid;
+  });
+  w.view = (eye, at, fov = 41, fit = 1.27) => {
+    const expand = Math.max(1, fit / w.camera.aspect);
+    const angle = (720 / TAU) * Math.atan(expand * Math.tan((fov * TAU) / 720));
+    w.look(eye, at, clamp(angle, 16, 97));
+    w.focus = w.camera.position.distanceTo(new T.Vector3(...at));
+    w.aperture = 0;
+  };
+  return w;
+}
+
+export const stageGLSL = /* glsl */ `
+${noiseGLSL}
+${fieldsGLSL}
+${accents}
+uniform int field1,field2,field3;
+uniform float clock,swift,lift,travel,salt,pitch;
+uniform float spectrum[12],pluck[12];
+uniform vec4 tone,lens,movement,sound;
+uniform vec3 dye[3];
+const float pi=3.14159265359,tau=6.28318530718;
+mat2 turn(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
+float beat(int n){return spectrum[n%12];}
+vec3 ramp(float x){
+  return mix(mix(dye[0],dye[1],smoothstep(.0,.55,x)),dye[2],smoothstep(.47,1.,x));
+}
+float bell(float x){return exp(-x*x);}
+float falloff(float t){return smoothstep(0.,.11,t)*(1.-smoothstep(.86,1.,t));}
+`;
+
+// Sample three different neural fields in one vertex. Endpoints renew in
+// staggered groups. The stable index also provides a fixed particle ID.
+const attributes = /* glsl */ `
+${stageGLSL}
+vec4 A,B,C,D,E,F;
+float id;
+int idx;
+void decode(int i){
+  idx=i; id=float(i);
+  ivec2 a=fieldCell(field1,i&2047);
+  ivec2 b=fieldCell(field2,(i*137)&1023);
+  ivec2 c=fieldCell(field3,(i*43)&1023);
+  A=texelFetch(neuralA,a,0); B=texelFetch(neuralB,a,0);
+  C=texelFetch(neuralA,b,0); D=texelFetch(neuralB,b,0);
+  E=texelFetch(neuralA,c,0); F=texelFetch(neuralB,c,0);
+}
+`;
+
+export function backdrop(w, fragment) {
+  // Unproject rays for a camera that can actually move through the set.
+  const vert = /* glsl */ `
+    varying vec3 direction;
+    varying vec2 xy;
+    void main(){
+      xy=position.xy*vec2(projectionMatrix[1][1]/projectionMatrix[0][0],1.);
+      vec4 v=inverse(projectionMatrix)*vec4(position.xy,1.,1.);
+      direction=transpose(mat3(viewMatrix))*v.xyz;
+      gl_Position=vec4(position.xy,1.,1.);
+    }
+  `;
+  const frag = /* glsl */ `
+    ${stageGLSL}
+    varying vec2 xy;
+    varying vec3 direction;
+    ${fragment}
+    void main(){
+      gl_FragColor=vec4(max(sky(normalize(direction),xy),vec3(0.)),1.);
+    }
+  `;
+  const m = shader(w.uniforms, vert, frag, { depthWrite: false });
+  const o = noCull(new T.PlaneGeometry(2, 2), m, -100);
+  w.scene.add(o);
+  return o;
+}
+
+// World-space particles with shaped, antialiased kernels. The vertex body
+// supplies a center, radius, aspect and color in linear light.
+export function scatter(w, n, body, options = {}) {
+  const {
+    glow = true,
+    points = false,
+    code = '',
+    order = 5,
+    fragment = `
+    float r2=dot(st,st);
+    float intensity=exp(-r2*8.3)+.099*exp(-r2*2.6);
+    gl_FragColor=vec4(paint,intensity*alpha);
+  `,
+  } = options;
+  const vert = /* glsl */ `
+    ${attributes}
+    ${points ? 'uniform float targetHeight;' : 'varying vec2 st;'}
+    varying vec3 paint;
+    varying float alpha;
+    ${code}
+    void main(){
+      decode(${points ? 'gl_VertexID' : 'gl_InstanceID'});
+      float u=(id+.5)/${n}.;
+      vec3 p=vec3(0.);
+      vec2 shape=vec2(1.);
+      float size=.035, angle=0.;
+      paint=vec3(1.);
+      alpha=1.;
+      ${body}
+      vec4 eye=modelViewMatrix*vec4(p,1.);
+      ${
+        points
+          ? `
+        gl_PointSize=max(1.,size*projectionMatrix[1][1]*targetHeight/max(.01,-eye.z));
+      `
+          : `
+        st=position.xy;
+        eye.xy+=turn(angle)*(st*shape)*size;
+      `
+      }
+      gl_Position=projectionMatrix*eye;
+    }
+  `;
+  const frag = /* glsl */ `
+    ${points ? '' : 'varying vec2 st;'}
+    varying vec3 paint;
+    varying float alpha;
+    void main(){
+      ${points ? 'vec2 st=gl_PointCoord*2.-1.;' : ''}
+      ${fragment}
+    }
+  `;
+  const uniforms = points ? { ...w.uniforms, targetHeight: uniform(0) } : w.uniforms;
+  const m = shader(uniforms, vert, frag, glow ? additive : { transparent: true, depthWrite: false });
+  if (points) {
+    // Small round stars need just one vertex evaluation per star. Only
+    // gl_VertexID is read, so a draw range replaces the position buffer.
+    const g = new T.BufferGeometry();
+    g.setDrawRange(0, n);
+    const cloud = new T.Points(g, m);
+    cloud.frustumCulled = false;
+    cloud.renderOrder = order;
+    cloud.onBeforeRender = (renderer) => {
+      uniforms.targetHeight.value = (renderer.getRenderTarget() || renderer.domElement).height;
+    };
+    w.scene.add(cloud);
+    return cloud;
+  }
+  const mesh = noCull(billboards(n, {}), m, order);
+  w.scene.add(mesh);
+  return mesh;
+}
+
+export function batch(w, base, n, body, options = {}) {
+  const {
+    order = 0,
+    code = '',
+    fragment = 'gl_FragColor=vec4(paint,alpha);',
+    material = {},
+    parent = w.scene,
+  } = options;
+  const geometry = new T.InstancedBufferGeometry();
+  geometry.index = base.index;
+  for (const [key, value] of Object.entries(base.attributes)) geometry.setAttribute(key, value);
+  geometry.instanceCount = n;
+  const vert = /* glsl */ `
+    ${attributes}
+    varying vec2 st;
+    varying vec3 paint;
+    varying vec3 at;
+    varying float alpha;
+    ${code}
+    void main(){
+      decode(gl_InstanceID);
+      st=uv;
+      float u=(id+.5)/${n}.;
+      vec3 p=position;
+      paint=vec3(1.);
+      alpha=1.;
+      ${body}
+      at=p;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+    }
+  `;
+  const frag = /* glsl */ `
+    ${stageGLSL}
+    varying vec2 st;
+    varying vec3 paint;
+    varying vec3 at;
+    varying float alpha;
+    ${options.fragmentCode ?? ''}
+    void main(){${fragment}}
+  `;
+  const mesh = noCull(
+    geometry,
+    shader(w.uniforms, vert, frag, { side: T.DoubleSide, forceSinglePass: true, ...material }),
+    order
+  );
+  parent.add(mesh);
+  return mesh;
+}
+export function sheet(w, n, x, y, body, options) {
+  return batch(w, new T.PlaneGeometry(1, 1, x, y), n, body, options);
+}
+export { additive };

@@ -7,28 +7,34 @@ process.env.TZ = 'America/Denver';
 test('calendar rolls into and out of every celebration on the local date', () => {
   const current = almanac();
   for (const [iso, expected, phase, days] of [
-    ['2026-11-01', 'christmas', 'lead', 54],
+    ['2026-11-01', 'music', 'default', null],
+    ['2026-12-03', 'music', 'default', null],
+    ['2026-12-04', 'christmas', 'lead', 21],
     ['2026-12-24', 'christmas', 'lead', 1],
     ['2026-12-25', 'musicbox', 'day', 0],
     ['2026-12-26', 'midnight', 'lead', 6],
     ['2026-12-31', 'midnight', 'lead', 1],
     ['2027-01-01', 'midnight', 'day', 0],
-    ['2027-01-02', 'woodchuck', 'lead', 31],
-    ['2027-02-01', 'woodchuck', 'lead', 1],
+    ['2027-01-02', 'music', 'default', null],
+    ['2027-01-23', 'music', 'default', null],
+    ['2027-01-24', 'courtship', 'lead', 21],
+    ['2027-02-01', 'courtship', 'lead', 13],
     ['2027-02-02', 'woodchuck', 'day', 0],
     ['2027-02-03', 'courtship', 'lead', 11],
     ['2027-02-13', 'courtship', 'lead', 1],
     ['2027-02-14', 'courtship', 'day', 0],
-    ['2027-02-15', 'equinox', 'lead', 33],
+    ['2027-02-15', 'music', 'default', null],
+    ['2027-02-26', 'music', 'default', null],
+    ['2027-02-27', 'equinox', 'lead', 21],
     ['2027-03-14', 'equinox', 'lead', 6],
     ['2027-03-19', 'equinox', 'lead', 1],
     ['2027-03-20', 'equinox', 'day', 0],
-    ['2027-03-21', 'equinox', 'spring', null],
-    ['2027-06-01', 'equinox', 'summer', null],
-    ['2027-10-31', 'equinox', 'autumn', null],
+    ['2027-03-21', 'music', 'default', null],
+    ['2027-06-01', 'music', 'default', null],
+    ['2027-10-31', 'music', 'default', null],
     ['2028-02-29', 'equinox', 'lead', 19],
     ['2028-03-19', 'equinox', 'day', 0],
-    ['2028-03-20', 'equinox', 'spring', null],
+    ['2028-03-20', 'music', 'default', null],
   ]) {
     for (const time of ['00:00:00', '23:59:59.999']) {
       const d = new Date(iso + 'T' + time);
@@ -44,6 +50,18 @@ test('calendar rolls into and out of every celebration on the local date', () =>
   assert.equal(current(new Date(2026, 11, 31)).year, 2027);
   assert.deepEqual(greetingFor(current(new Date(2027, 0, 1))), { heading: 'Happy', script: 'New Year' });
   assert.equal(current(new Date(2027, 0, 1)).year, 2027);
+});
+
+test('one launch can enter music early and stay there through midnight', () => {
+  const manual = { musicOnly: false };
+  const current = almanac(manual);
+  const eve = new Date(2026, 11, 24, 23, 59, 59);
+  const noon = new Date(2026, 11, 25, 12);
+  assert.equal(current(eve).name, 'christmas');
+  manual.musicOnly = true;
+  assert.equal(current(eve).name, 'music');
+  assert.equal(current(noon).name, 'music');
+  assert.equal(almanac()(noon).name, 'musicbox');
 });
 
 test('the last minute stays in sync with wall time, even after a pause', () => {
@@ -63,7 +81,9 @@ test('each civil year has exactly five special dates', { timeout: 5000 }, () => 
       for (let d = new Date(y, 0, 1, 12); d < last; d.setDate(d.getDate() + 1)) {
         const event = calendar(d);
         if (event.days === 0) found.push(event.name);
-        assert.ok(event.days === null || (event.days >= 0 && event.days <= 54));
+        if (event.name === 'woodchuck') assert.equal(event.days, 0);
+        assert.equal(event.name === 'music', event.days === null);
+        assert.ok(event.days === null || (event.days >= 0 && event.days <= 21));
       }
       assert.deepEqual(found, ['midnight', 'woodchuck', 'courtship', 'equinox', 'musicbox']);
     }

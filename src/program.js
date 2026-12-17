@@ -1,4 +1,5 @@
 import { mix, random, smooth, clamp } from './random.js';
+import { Playlist } from './radio/playlist.js';
 import { silence } from './audio.js';
 import { listen, Phrase } from './score.js';
 
@@ -17,6 +18,7 @@ export const menu = [
 // The other holidays use an uninterrupted world with new musical poses
 // and camera moves inside each one.
 export function programFor(entry, seed, only, nets) {
+  if (entry.name === 'music') return new Playlist(seed, only, nets.setlist);
   if (entry.name === 'christmas') return new Program(seed, menu, only, nets.overture);
   if (entry.name === 'musicbox') {
     return new Program(seed, [['musicbox', 34, 48, 1.5], ...menu], only, nets.overture, nets.musicbox);

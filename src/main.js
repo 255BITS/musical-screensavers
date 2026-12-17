@@ -7,7 +7,11 @@ import { theater } from './theater.js';
 import { seedForRun } from './random.js';
 import { homeFrame, monitor } from './audio.js';
 const listen = monitor();
-let notifyHome = homeFrame(location, window.parent !== window);
+const paired = homeFrame(location, window.parent !== window);
+let notifyHome = paired;
+// Only the paired TV parent can issue a live cue. A fragment also lets an
+// offline preview start directly in the collection. Never store a preference.
+const mode = { musicOnly: (paired || location.protocol === 'file:') && location.hash === '#music' };
 const seed = MIDWINTER_QA ? (window.testSeed ?? 713) : seedForRun();
 const models = infer(MIDWINTER_WEIGHTS);
 let canvas = document.querySelector('canvas');
@@ -25,17 +29,30 @@ function fallback() {
   const replacement = canvas.cloneNode(false);
   canvas.replaceWith(replacement);
   canvas = replacement;
-  renderer = calendarCanvas(canvas, models, seed);
+  renderer = calendarCanvas(canvas, models, seed, mode);
 }
 if (accelerated) {
   try {
     canvas.addEventListener('webglcontextlost', fallback, { once: true });
-    renderer = theater(canvas, gl, models, seed);
+    renderer = theater(canvas, gl, models, seed, mode);
   } catch (error) {
     console.error(error);
     fallback();
   }
 } else fallback();
+if (paired)
+  addEventListener('message', (event) => {
+    if (
+      event.source === window.parent &&
+      event.origin === 'http://127.0.0.1:18757' &&
+      event.data === 'midwinter-music'
+    )
+      renderer.music();
+  });
+if (location.protocol === 'file:')
+  addEventListener('keydown', (e) => {
+    if (!e.repeat && !e.altKey && !e.metaKey && !e.ctrlKey && e.key?.toLowerCase() === 'y') renderer.music();
+  });
 const check = watchSize(() => renderer.resize());
 const time = animationClock();
 const start = performance.now();
@@ -95,7 +112,7 @@ function frame(now) {
   }
   requestAnimationFrame(frame);
 }
-if (MIDWINTER_QA) window.preview = { ...renderer, gpu };
+if (MIDWINTER_QA) window.preview = { ...renderer, gpu, listen };
 else {
   if (MIDWINTER_METER)
     console.info('Midwinter Express', gpu, 'started at', innerWidth, innerHeight, devicePixelRatio);

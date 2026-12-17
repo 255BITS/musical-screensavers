@@ -1,5 +1,8 @@
 import { marchEquinox } from './equinox-date.js';
 
+export const music = Object.freeze({ name: 'music', phase: 'default', key: 'music', days: null });
+const lead = 21;
+
 // Read local fields, then subtract civil dates. Neither 23-hour days nor
 // 25-hour days can change the number on a countdown.
 const civil = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
@@ -9,6 +12,7 @@ export function calendar(date = new Date()) {
   const today = civil(date);
   function event(name, target, title) {
     const days = (civil(target) - today) / 86400000;
+    if (days > lead) return music;
     const phase = days === 0 ? 'day' : 'lead';
     return {
       name,
@@ -20,15 +24,11 @@ export function calendar(date = new Date()) {
     };
   }
   if (today === Date.UTC(year, 0, 1)) return event('midnight', date, 'New Year');
-  if (today <= Date.UTC(year, 1, 2)) return event('woodchuck', new Date(year, 1, 2), 'Groundhog Day');
+  // A one-day guest in the Valentine run, with no countdown of its own.
+  if (today === Date.UTC(year, 1, 2)) return event('woodchuck', date, 'Groundhog Day');
   if (today <= Date.UTC(year, 1, 14)) return event('courtship', new Date(year, 1, 14), "Valentine's Day");
   const spring = marchEquinox(year);
   if (today <= civil(spring)) return event('equinox', spring, 'Spring');
-  if (today < Date.UTC(year, 10, 1)) {
-    // No already-passed celebrations or year-long countdowns.
-    const phase = date.getMonth() < 5 ? 'spring' : date.getMonth() < 8 ? 'summer' : 'autumn';
-    return { name: 'equinox', phase, days: null, year, key: phase + '-' + year };
-  }
   if (today < Date.UTC(year, 11, 25)) return event('christmas', new Date(year, 11, 25), 'Christmas');
   if (today === Date.UTC(year, 11, 25)) return event('musicbox', date, 'Christmas');
   return event('midnight', new Date(year + 1, 0, 1), 'New Year');
@@ -36,9 +36,10 @@ export function calendar(date = new Date()) {
 
 // Shared by the two renderers. The wall clock is independent of the
 // simulation clock, including on the first frame after sleep.
-export function almanac() {
+export function almanac(mode) {
   let key, entry;
   return (date = new Date()) => {
+    if (mode?.musicOnly) return music;
     const current = civil(date) + date.getTimezoneOffset();
     if (current !== key) {
       key = current;

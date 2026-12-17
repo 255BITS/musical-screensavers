@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { launch, open } from './browser.mjs';
 
 const target = 'dist/midwinter-express/index.html';
 const release = await readFile(target, 'utf8');
+assert.ok(release.slice(0, 1024).includes('<meta name="framework-music" content="visuals-v1">'));
+assert.ok(Buffer.byteLength(release) <= 8 * 1024 * 1024);
 const code = release.match(/<script>([\s\S]+)<\/script>/)[1];
 assert.ok(release.includes("'sha256-" + createHash('sha256').update(code).digest('base64') + "'"));
 assert.ok(release.includes("connect-src 'self'"));
@@ -28,6 +31,60 @@ for (const forbidden of [
 ]) {
   assert.ok(!release.includes(forbidden), forbidden);
 }
+// Exercise the production timing loop under a controlled slow display.
+// Drive the browser callbacks without adding debug hooks to the release.
+async function slowDisplay(browser) {
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  try {
+    await page.clock.setFixedTime(new Date(2027, 6, 3));
+    await page.addInitScript(() => {
+      let callbacks = [],
+        time;
+      window.requestAnimationFrame = (callback) => callbacks.push(callback);
+      window.advance = (frames) => {
+        time ??= performance.now();
+        for (let i = 0; i < frames; i++) {
+          const next = callbacks;
+          callbacks = [];
+          time += 125;
+          for (const callback of next) callback(time);
+        }
+        const canvas = document.querySelector('canvas');
+        const gl = canvas.getContext('webgl2');
+        if (!gl || gl.isContextLost() || gl.getError()) throw Error('Lost the production canvas');
+        const pixels = new Uint8Array(128 * 128 * 4);
+        gl.readPixels(
+          canvas.width / 2 - 64,
+          canvas.height / 2 - 64,
+          128,
+          128,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          pixels
+        );
+        if (!pixels.some((value, i) => i % 4 !== 3 && value > 10)) throw Error('Empty frame after resize');
+        return [canvas.width, canvas.height];
+      };
+    });
+    await page.goto(pathToFileURL(target).href);
+    assert.deepEqual(await page.evaluate(() => window.advance(20)), [1600, 900]);
+    assert.deepEqual(await page.evaluate(() => window.advance(24)), [1280, 720]);
+    // Restore the calendar size before the old picture dissolves.
+    await page.clock.setFixedTime(new Date(2027, 11, 22));
+    assert.deepEqual(await page.evaluate(() => window.advance(1)), [1600, 900]);
+    assert.deepEqual(await page.evaluate(() => window.advance(15)), [1600, 900]);
+    assert.deepEqual(errors, []);
+    console.log('Slow music playback adapted and the next holiday resumed at full size.');
+  } finally {
+    await page.close();
+  }
+}
+
 // Only the browser clock changes. Leave the release code, its CSP and
 // the independent animation clock untouched throughout.
 process.env.DATE = '2026-12-31T23:59:59';
@@ -93,6 +150,8 @@ for (const disable of [false, true]) {
     }
     await surface.dispose();
     assert.deepEqual(errors, []);
+    await page.close();
+    if (!disable) await slowDisplay(b);
     console.log(
       disable ? 'Canvas fallback' : 'WebGL2',
       'production startup, motion, resize, midnight, fallback and offline checks passed.'

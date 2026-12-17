@@ -1,19 +1,14 @@
 """Compose and meter the optional demo waltz. No player or captured audio inputs."""
 
-import json
 import math
-import wave
-from pathlib import Path
 
 import numpy as np
 
-from audio.meter import HOP, Envelopes, Spectrum
+from .soundtrack import RATE, render_score
 
-RATE = 48000
 BEAT = 8 / 15
 DURATION = 52.8
 TAU = math.tau
-out = Path("build")
 gen = np.random.default_rng(67317)
 music = np.zeros((round(DURATION * RATE), 2))
 
@@ -207,28 +202,13 @@ music = np.tanh(music * 0.861)
 music *= 0.806 / np.max(abs(music))
 music[-RATE:] *= np.linspace(1, 0, RATE)[:, None]
 pcm = (music * 32767).astype("<i2")
-with wave.open(str(out / "waltz.wav"), "wb") as f:
-    f.setparams((2, 2, RATE, len(pcm), "NONE", ""))
-    f.writeframes(pcm.tobytes())
-# Use the installed meter's exact signal analysis. Store only this generated
-# score's envelope, for frame-accurate offline preview rendering.
-meter = Spectrum()
-env = Envelopes()
-down = pcm[::2]
-levels = []
-try:
-    for j in range(0, len(down) - HOP + 1, HOP):
-        row = env.feed(meter.measure(down[j : j + HOP].tobytes()))
-        levels.append([round(x, 4) for x in row])
-finally:
-    meter.close()
-(out / "waltz.json").write_text(json.dumps(levels, separators=(",", ":")))
+hops = render_score("waltz", pcm)
 print(
     "Original preview waltz",
     DURATION,
     "seconds, RMS",
     20 * np.log10(np.std(music)),
     "dBFS",
-    len(levels),
+    hops,
     "hops",
 )
