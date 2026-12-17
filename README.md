@@ -38,7 +38,7 @@ Steam opens one offline HTML file. The saver draws every frame locally. Play mus
 
 ## The calendar
 
-Use the same **midwinter-express** selection year round. The [calendar](src/holidays/calendar.js) reads the Bazzite machine's local time, including after sleep. It changes the scene in place, even when the viewer stays open overnight. No season menu, clock service or date setting is needed.
+Use the same **midwinter-express** selection year round. The [calendar](src/holidays/calendar.js) reads the Bazzite machine's local time, including after sleep. Holiday shows follow the date overnight. Once the general music collection is running, it stays on until you dismiss it. The next regular launch checks the calendar again.
 
 | Dates on the TV | Program |
 | --- | --- |
@@ -66,7 +66,7 @@ In the last two minutes of December 31, the WebGL renderer prepares January offs
 
 Open **Steam → Settings → Customization → Screensaver** and choose **midwinter-express** under **User Created**. Preview starts it immediately. Use a controller button or Escape to dismiss it. The existing idle, game, sleep and display settings control when Steam shows it.
 
-In the updated [Framework Home TV app](https://github.com/255BITS/framework-home/tree/main/bazzite) on Bazzite, choose **Screensaver** above **Exit to Steam** for the calendar. While a holiday is playing, **Y** switches to music visuals for that session. Press Back or B to return to the same page while music keeps playing. Use the [current prebuilt file](dist/midwinter-express/index.html) and reopen the Steam tile once after updating the launcher. The launcher reads the installed file on each launch. Both buttons appear only on a compatible paired TV. Steam's own idle screen still dismisses on input.
+In the updated [Framework Home TV app](https://github.com/255BITS/framework-home/tree/main/bazzite) on Bazzite, choose **Screensaver** above **Exit to Steam** for the calendar. While a holiday is playing, **Y** switches to music visuals for that session. Press Back or B to return to the same page while music keeps playing. Use the [current prebuilt file](dist/midwinter-express/index.html) and reopen the Steam tile once after updating the launcher. The launcher reads the installed file on each launch. Both buttons appear only on a compatible paired TV. While the general collection plays, the updated Bazzite launcher asks Steam to hold its own idle screen. A five-second timestamp in `playing.json` guards against a second viewer starting anyway. Closing or hiding the music viewer lets the hold expire. Steam's own idle screen still dismisses on input.
 
 Music needs to play through **Bazzite**. For Framework Home, choose **Music → Play on → Soundbar** from either the laptop or TV. **This browser** on the laptop plays locally. With the optional playback meter running, start any player on Bazzite before or during the saver. A TV's own Android apps, another HDMI source or a phone playing through its own speakers are outside that audio path. The local HTML preview runs the quiet choreography. Opening it in an ordinary web browser does not give it access to sound.
 

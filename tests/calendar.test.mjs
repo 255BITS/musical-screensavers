@@ -64,6 +64,19 @@ test('one launch can enter music early and stay there through midnight', () => {
   assert.equal(almanac()(noon).name, 'musicbox');
 });
 
+test('automatic music survives calendar changes until the next viewer', () => {
+  const mode = {};
+  const show = almanac(mode);
+  const first = new Date(2027, 0, 1);
+  const summer = new Date(2027, 6, 1);
+  const winter = new Date(2027, 11, 4);
+  assert.equal(show(first).name, 'midnight');
+  assert.equal(show(summer).name, 'music');
+  assert.equal(show(winter).name, 'music');
+  assert.equal(almanac(mode)(winter).name, 'music');
+  assert.equal(almanac({})(winter).name, 'christmas');
+});
+
 test('the last minute stays in sync with wall time, even after a pause', () => {
   assert.equal(countdown(new Date(2026, 11, 30, 23, 59, 30)), null);
   assert.equal(countdown(new Date(2026, 11, 31, 23, 58, 59)), null);

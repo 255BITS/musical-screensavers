@@ -26,17 +26,41 @@ export function decode(record, now = Date.now()) {
 // per-launch path is also the only directory where it exposes the meter.
 export function homeFrame(url, framed) {
   return (
-    framed &&
-    url.origin === 'http://127.0.0.2:18757' &&
-    /^\/[a-f0-9]{48}\/index\.html$/.test(url.pathname)
+    framed && url.origin === 'http://127.0.0.2:18757' && /^\/[a-f0-9]{48}\/index\.html$/.test(url.pathname)
   );
 }
 
+export const steamViewer = (url) => url.hostname === 'uioverride-midwinter-express.steamscreensavers.host';
+
+// Steam may start a second viewer over Framework Home. Only that Steam
+// origin can consult this short lease, once at startup. Missing and
+// expired files both leave the calendar in charge.
+export async function playing() {
+  try {
+    const response = await fetch('./playing.json', {
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'error',
+      signal: AbortSignal.timeout(1200),
+    });
+    if (!response.ok) return false;
+    const expiry = await response.json();
+    const left = expiry - Date.now();
+    return Number.isSafeInteger(expiry) && left > 0 && left <= 5000;
+  } catch {
+    return false;
+  }
+}
+
+export function follow(from, to, dt, fine, beat) {
+  const tau = fine ? (to > from ? 0.033 : 0.112) : to > from ? (beat ? 0.018 : 0.048) : beat ? 0.089 : 0.2;
+  return from + (to - from) * (1 - Math.exp(-dt / tau));
+}
+
 // No microphone or Web Audio permissions. Ordinary previews stay offline.
-export function monitor() {
-  const active =
-    location.hostname === 'uioverride-midwinter-express.steamscreensavers.host' ||
-    homeFrame(location, window.parent !== window);
+export function monitor(mode) {
+  const home = homeFrame(location, window.parent !== window);
+  const active = steamViewer(location) || home;
   const current = { ...silence, detail: new Float32Array(12) };
   let target = silence,
     deadline = 0,
@@ -47,7 +71,8 @@ export function monitor() {
   async function read() {
     busy = true;
     try {
-      const response = await fetch('./bands.json?v=' + ++seq, {
+      const mark = home && mode.musicOnly ? '&music=1' : '';
+      const response = await fetch('./bands.json?v=' + ++seq + mark, {
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'error',
@@ -85,14 +110,11 @@ export function monitor() {
     const dt = clamp((now - then) / 1000, 0.001, 0.2);
     then = now;
     for (const key in silence) {
-      const tau =
-        target[key] > current[key] ? (key === 'beat' ? 0.018 : 0.048) : key === 'beat' ? 0.089 : 0.2;
-      current[key] += (target[key] - current[key]) * (1 - Math.exp(-dt / tau));
+      current[key] = follow(current[key], target[key], dt, false, key === 'beat');
     }
     for (let i = 0; i < 12; i++) {
       const x = target.detail?.[i] ?? (i < 3 ? target.bass : i < 8 ? target.mid : target.high);
-      const tau = x > current.detail[i] ? 0.033 : 0.112;
-      current.detail[i] += (x - current.detail[i]) * (1 - Math.exp(-dt / tau));
+      current.detail[i] = follow(current.detail[i], x, dt, true, false);
     }
     return current;
   };

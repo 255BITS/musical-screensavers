@@ -234,6 +234,7 @@ async function playback(browser, paired) {
         });
       if (path === base + 'index.html') return route.fulfill({ contentType: 'text/html', body: html });
       if (path.startsWith(base + 'bands.json?v=')) {
+        if (path.endsWith('&music=1') !== paired) bad.push('Unexpected TV activity marker');
         reads++;
         const stamp = day.getTime() - (band < 0 ? 5000 : 0);
         const bins = Array.from({ length: 12 }, (_, i) => (i === band ? 255 : 0));
@@ -277,6 +278,42 @@ async function playback(browser, paired) {
       paired ? 'TV' : 'Steam',
       'meter followed three isolated bands and returned to silence on stale records'
     );
+  } finally {
+    await page.close();
+  }
+}
+
+async function secondViewer(browser) {
+  const page = await browser.newPage({ viewport: { width, height } });
+  const base = 'https://uioverride-midwinter-express.steamscreensavers.host/';
+  const day = new Date('2026-12-25T10:00:00');
+  await page.clock.setFixedTime(day);
+  const html = await readFile('build/qa/index.html');
+  const bad = [];
+  let expiry,
+    reads = 0;
+  page.on('pageerror', (e) => bad.push(e.message));
+  await page.route('**/*', (route) => {
+    const path = route.request().url();
+    if (path === base + 'index.html') return route.fulfill({ contentType: 'text/html', body: html });
+    if (path === base + 'playing.json') {
+      reads++;
+      return expiry === null ? route.abort() : route.fulfill({ json: expiry });
+    }
+    bad.push(path);
+    return route.abort();
+  });
+  try {
+    for (const delta of [2400, -100, 900000, null]) {
+      expiry = delta === null ? null : day.getTime() + delta;
+      await page.goto(base + 'index.html');
+      await page.waitForFunction(() => !!window.preview);
+      const info = await page.evaluate(() => window.preview.draw(0));
+      assert.equal(info.edition, delta === 2400 ? 'music' : 'musicbox-day-2026');
+    }
+    assert.deepEqual(bad, []);
+    assert.equal(reads, 4);
+    console.log('Steam respected an active general show and ignored missing or expired timestamps.');
   } finally {
     await page.close();
   }
@@ -366,6 +403,7 @@ for (const canvas of [false, true]) {
     await shortcut(browser);
     await playback(browser, false);
     await playback(browser, true);
+    await secondViewer(browser);
   } finally {
     await browser.close();
   }

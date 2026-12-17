@@ -54,6 +54,14 @@ async function rollover(browser, canvas) {
   for (let pass = 0; pass < (canvas ? 1 : 2); pass++) {
     for (const [iso, key, days, seconds] of dates) {
       await page.clock.setFixedTime(new Date(iso));
+      if (last === 'music' && key !== last) {
+        const live = await page.evaluate((t) => window.preview.draw(t), t);
+        assert.equal(live.edition, 'music', iso + ' interrupted a general show');
+        await page.reload();
+        await page.evaluate(() => (window.original = document.querySelector('canvas')));
+        t = 0;
+        last = undefined;
+      }
       const outcome = await page.evaluate(
         ({ t, canvas, still }) => {
           const p = window.preview;
@@ -183,6 +191,10 @@ async function clockChange(browser) {
   assert.equal(skipped.days, null);
   const previous = await at('2027-12-30T19:00:00');
   assert.equal(previous.staged, false);
+  assert.equal(previous.edition, 'music');
+  await page.reload();
+  t = 0;
+  assert.equal((await at('2027-12-30T19:00:00')).edition, 'midnight-lead-2028');
   const woke = await at('2028-01-01T07:00:00');
   assert.equal(woke.edition, 'midnight-day-2028');
   assert.equal(woke.title.words, 'Happy New Year');

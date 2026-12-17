@@ -74,12 +74,14 @@ async function slowDisplay(browser) {
     await page.goto(pathToFileURL(target).href);
     assert.deepEqual(await page.evaluate(() => window.advance(20)), [1600, 900]);
     assert.deepEqual(await page.evaluate(() => window.advance(24)), [1280, 720]);
-    // Restore the calendar size before the old picture dissolves.
+    // Keep the general show and its performance setting through a calendar
+    // change. The next launch opens the holiday at the original size.
     await page.clock.setFixedTime(new Date(2027, 11, 22));
+    assert.deepEqual(await page.evaluate(() => window.advance(15)), [1280, 720]);
+    await page.reload();
     assert.deepEqual(await page.evaluate(() => window.advance(1)), [1600, 900]);
-    assert.deepEqual(await page.evaluate(() => window.advance(15)), [1600, 900]);
     assert.deepEqual(errors, []);
-    console.log('Slow music playback adapted and the next holiday resumed at full size.');
+    console.log('Music stayed adapted until the holiday opened on a fresh launch.');
   } finally {
     await page.close();
   }

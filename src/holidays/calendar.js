@@ -44,6 +44,9 @@ export function almanac(mode) {
     if (current !== key) {
       key = current;
       entry = calendar(date);
+      // Once general playback begins the calendar gets another chance on
+      // the next launch. The same latch survives WebGL context loss.
+      if (mode && entry === music) mode.musicOnly = true;
     }
     return entry;
   };
