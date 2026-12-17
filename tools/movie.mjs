@@ -5,10 +5,11 @@ import { launch, open } from './browser.mjs';
 
 const trailer = process.argv.includes('--trailer');
 const reef = process.argv.includes('--reef');
-const gallery = reef || process.argv.includes('--music');
-const preview = reef ? 'electric-reef' : 'music-visuals';
+const crossings = process.argv.includes('--crossings');
+const gallery = crossings || reef || process.argv.includes('--music');
+const preview = crossings ? 'crossings' : reef ? 'electric-reef' : 'music-visuals';
 assert(!(gallery && trailer), 'Choose one film per render');
-const film = reef ? 'reef' : gallery ? 'music' : trailer ? 'trailer' : 'demo';
+const film = crossings ? 'crossings' : reef ? 'reef' : gallery ? 'music' : trailer ? 'trailer' : 'demo';
 const width = 1920,
   height = 1080,
   fps = gallery ? 30 : 60,
@@ -82,7 +83,12 @@ try {
         return { frames, scene: status.scene, pose: status.pose, data: btoa(s) };
       };
     },
-    { width, height, fps, bitrate: trailer ? 32800000 : reef ? 19700000 : gallery ? 14500000 : 12300000 }
+    {
+      width,
+      height,
+      fps,
+      bitrate: trailer ? 32800000 : crossings ? 21400000 : reef ? 19700000 : gallery ? 14500000 : 12300000,
+    }
   );
   const step = fps,
     started = performance.now();
@@ -120,7 +126,13 @@ if (!trailer) {
     '-i',
     output,
     '-i',
-    reef ? 'build/electric-reef.wav' : gallery ? 'build/night-drive.wav' : 'build/waltz.wav',
+    crossings
+      ? 'build/crossings.wav'
+      : reef
+        ? 'build/electric-reef.wav'
+        : gallery
+          ? 'build/night-drive.wav'
+          : 'build/waltz.wav',
     '-c:v',
     'copy',
     '-c:a',
@@ -130,15 +142,23 @@ if (!trailer) {
     '-movflags',
     '+faststart',
     '-metadata',
-    reef
-      ? 'title=Electric Reef · Musical Screensavers'
-      : gallery
-        ? 'title=Night Drive · Musical Screensavers'
-        : 'title=Midwinter Express',
+    crossings
+      ? 'title=Crossings · Musical Screensavers'
+      : reef
+        ? 'title=Electric Reef · Musical Screensavers'
+        : gallery
+          ? 'title=Night Drive · Musical Screensavers'
+          : 'title=Midwinter Express',
     `build/${film}.mp4`,
   ]);
   if (gallery) {
-    const select = (reef ? [2, 10, 18, 22, 26.5, 29, 38, 42, 58] : [1.5, 15, 19, 29, 34, 39, 43, 49, 61])
+    const select = (
+      crossings
+        ? [4, 10, 16, 20, 24, 30, 36, 42, 48]
+        : reef
+          ? [2, 10, 18, 22, 26.5, 29, 38, 42, 58]
+          : [1.5, 15, 19, 29, 34, 39, 43, 49, 61]
+    )
       .map((t) => 'eq(n,' + Math.round(t * fps) + ')')
       .join('+');
     execFileSync('ffmpeg', [

@@ -1,4 +1,4 @@
-import { animationClock } from './clock.js';
+import { animationClock, frameQueue } from './clock.js';
 import { watchSize } from './viewport.js';
 import { infer } from './particle.js';
 import { calendarCanvas } from './holidays/canvas.js';
@@ -33,8 +33,9 @@ function startViewer() {
   const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl ? 'WebGL2' : 'Canvas';
   const accelerated =
     gl && gl.getExtension('EXT_color_buffer_float') && !/SwiftShader|llvmpipe|softpipe/i.test(gpu);
-  let renderer;
+  let renderer, queue;
   function fallback() {
+    queue = undefined;
     const replacement = canvas.cloneNode(false);
     canvas.replaceWith(replacement);
     canvas = replacement;
@@ -44,6 +45,7 @@ function startViewer() {
     try {
       canvas.addEventListener('webglcontextlost', fallback, { once: true });
       renderer = theater(canvas, gl, models, seed, mode);
+      queue = frameQueue(gl);
     } catch (error) {
       console.error(error);
       fallback();
@@ -73,17 +75,18 @@ function startViewer() {
     worst = 0;
   const intervals = MIDWINTER_METER ? [] : null;
   function frame(now) {
-    if (now >= next - 0.65 && !document.hidden) {
+    if (now >= next - 0.65 && !document.hidden && (!queue || queue.ready())) {
       check();
       const music = listen(now);
       const elapsed = time(now);
       try {
-        renderer.draw(elapsed, music);
+        renderer.draw(elapsed, music, now / 1000);
       } catch (error) {
         console.error(error);
         fallback();
-        renderer.draw(elapsed, music);
+        renderer.draw(elapsed, music, now / 1000);
       }
+      queue?.submitted();
       if (notifyHome) {
         notifyHome = false;
         window.parent.postMessage('midwinter-ready', 'http://127.0.0.1:18757');

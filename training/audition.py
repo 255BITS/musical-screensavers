@@ -20,19 +20,20 @@ EXPERIMENTS = {
 
 
 @torch.no_grad()
-def load(folder, name):
+def load(folder, name, count=N):
     meta = json.loads((folder / f"{name}.json").read_bytes())
     data = (folder / f"{name}.pgn").read_bytes()
     width = meta["z_dim"]
     if (
         hashlib.sha256(data).hexdigest() != meta["sha256"]
-        or data[:12] != struct.pack("<4sHHHH", b"PGN3", H, N, width, CHANNELS)
+        or data[:12] != struct.pack("<4sHHHH", b"PGN3", H, count, width, CHANNELS)
+        or meta["count"] != count
         or meta["condition_dim"] != FEATURES
         or meta["name"] != name
     ):
         raise ValueError(f"Bad header or checksum for {name}")
     net = network(width + FEATURES, CHANNELS, 0)
-    prior = torch.empty(N, width)
+    prior = torch.empty(count, width)
     raw = torch.tensor(np.frombuffer(data, offset=12, dtype="<f4"))
     cursor = 0
     for p in [prior, *net.parameters()]:

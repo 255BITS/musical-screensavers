@@ -99,7 +99,7 @@ export class Program {
     pick.start = pick.elapsed;
     pick.age = 0;
     pick.length = mix(pick.min, pick.max, clamp(0.5 + 0.618 * score[8]));
-    pick.fade = mix(1.42, 2.19, clamp(0.5 + 0.603 * score[9]));
+    pick.fade = mix(2.29, 3.09, clamp(0.5 + 0.603 * score[9]));
     return pick;
   }
   period(name) {

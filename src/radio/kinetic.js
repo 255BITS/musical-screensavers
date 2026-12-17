@@ -596,7 +596,7 @@ export function turntable(models, seed) {
     arm.rotation.y = w.uniforms.armAngle.value = angle;
     needles.forEach(
       (n, i) =>
-        (n.rotation.y = 0.747 - 1.43 * (i ? w.meter.high : w.meter.low) - 0.072 * Math.sin(t * 2.2 + i))
+        (n.rotation.y = 0.747 - 1.43 * (i ? w.movement.high : w.movement.low) - 0.072 * Math.sin(t * 2.2 + i))
     );
     const a = 0.32 * Math.sin(0.154 * w.time) + 0.19 * v[4],
       h = 0.94 + 0.23 * v[5],
@@ -630,7 +630,7 @@ export function metropolis(models, seed) {
   // The road and architecture use the same distance counter so that
   // the paint, viaducts and lead cars keep pace through a speed change.
   const road = `
-    float mile(){return swift*6.42+3.6*travel;}
+    float mile(){return swift*3.17+.84*travel;}
     float fog(float z){return smoothstep(6.,124.,-z);}
   `;
   sheet(
@@ -646,8 +646,8 @@ export function metropolis(models, seed) {
       fragment: `
     float lane=abs(at.x),z=-at.z+mile();
     vec2 uv=vec2(at.x,z);
-    float damp=fbm(uv*vec2(.84,2.7)+salt);
-    vec4 rain=fieldAt(neuralA,field3,8,uv*vec2(.87,2.1));
+    float damp=fbm(uv*vec2(.84,2.04)+salt);
+    vec4 rain=fieldAt(neuralA,field3,8,uv*vec2(.87,1.46));
     float ripples=damp+.132*rain.x;
     float edge=bell((lane-5.12)*17.);
     float stripe=smoothstep(.4,.44,fract(.178*z))*(1.-smoothstep(.91,.94,fract(.178*z)));
@@ -689,7 +689,7 @@ export function metropolis(models, seed) {
       smoothstep(.09,.16,uv.y)*(1.-smoothstep(.57,.71,uv.y));
     float chance=hash21(k+salt+alpha);
     int band=int(mod(k.y,12.));
-    float lit=smoothstep(.65-.131*beat(band)-.058*punch[band%3],.79,chance);
+    float lit=smoothstep(.65-.102*beat(band)-.052*punch[band%3],.79,chance);
     float screen=smoothstep(.15,.24,st.y)*(1.-smoothstep(.61,.64,st.y))*
       smoothstep(.076,.091,st.x)*(1.-smoothstep(.23,.258,st.x))*step(.45,fract(alpha*.61213));
     float print=step(.32,fract(st.y*51.))*step(.28,hash21(vec2(floor(st.y*51.),2.)));
@@ -792,13 +792,13 @@ export function metropolis(models, seed) {
     w,
     11400,
     `
-    float v=fract(id*.18165+clock*.891+.046*A.y);
+    float v=fract(id*.18165+clock*.632+.046*A.y);
     p=vec3(13.6*(fract(id*.0527)-.5),8.9*(1.-v),3.-mod(27.*fract(id*.737)-mile(),27.));
     p+=.57*E.xyz+.37*C.xyz+.53*F.xyz;
     paint=mix(dye[0],dye[2],smoothstep(-3.,3.,p.x+.67*B.z));
     angle=.14+.12*E.z;shape=vec2(.134,2.37);
     size=.068+.025*B.y+.022*tone.z;
-    alpha=falloff(v)*(.19+.11*beat(idx));
+    alpha=falloff(v)*(.14+.11*beat(idx)+.048*glintHit.z);
   `,
     { code: road }
   );
@@ -824,7 +824,7 @@ export function marbles(models, seed) {
   w.uniforms.headRow = { value: 0 };
   w.uniforms.posts = { value: table.posts.map(() => new T.Vector4()) };
   w.dispose = () => path.dispose();
-  w.simulations.push((dt) => table.advance(dt, w.movement.tempo, w.meter, w.movement.pose));
+  w.simulations.push((dt) => table.advance(dt, w.movement.action.tempo, w.meter, w.movement.action.pose));
   w.updates.push(() => {
     path.needsUpdate = true;
     w.uniforms.headRow.value = table.head;

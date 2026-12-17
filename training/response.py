@@ -122,14 +122,14 @@ def choreography(name, x, style):
     return torch.stack(gestures, 1).tanh()
 
 
-def game(recipe, net, prior, pack, distance):
+def game(recipe, net, prior, pack, distance, *, temporal=0.0):
     """ParticleGAN component API for a paired continuous condition.
 
     Passing [z, x] into G as one tensor keeps the condition attached even
     when unified_v20 replays a subset of inputs for its internal probes.
     """
 
-    def joint(x, y):
+    def single(x, y):
         if pack == 1:
             return torch.cat((x, y), 1)
         # Multiple gestures under the same sound let the discriminator
@@ -149,8 +149,24 @@ def game(recipe, net, prior, pack, distance):
             return torch.cat((x, 0.5 * (a + b), a - b, 1.5 * (a - b).abs()), 1)
         return torch.cat((x, 0.5 * (a + b), 1.7 * (a - b)), 1)
 
+    def joint(x, y):
+        if not temporal:
+            return single(x, y)
+        # Keep each musical path together. A critic that only sees separate
+        # instants cannot tell that styles were swapped half way through.
+        here, before = x.chunk(2)
+        draws, past = y.view(pack, 2, len(here), CHANNELS).unbind(1)
+        delta = temporal * (draws - past)
+        speed = delta.mean(0)
+        spread = ((delta - speed).square().mean(0) + 1e-7).sqrt()
+        return torch.cat(
+            (single(here, draws.reshape(-1, CHANNELS)), here - before, speed, spread),
+            1,
+        )
+
     groups = 4 if pack >= 4 else pack + int(distance)
-    critic = network(FEATURES + groups * CHANNELS, 1, 1)
+    extra = FEATURES + 2 * CHANNELS if temporal else 0
+    critic = network(FEATURES + groups * CHANNELS + extra, 1, 1)
     loss = recipe.make_loss()
     gen, disc = recipe.make_optimizers(
         net, critic, prior, ema_critic=copy.deepcopy(critic)
@@ -166,7 +182,12 @@ def game(recipe, net, prior, pack, distance):
         scale_learning_rates(step, recipe, (gen, disc), rates, prior, penalty=penalty)
         judge.std = input_noise_std(recipe, step)
         sigma = output_noise_std(recipe, step)
-        z, indices = prior.sample(pack * len(x))
+        batch = len(x) // 2 if temporal else len(x)
+        z, indices = prior.sample(pack * batch)
+        if temporal:
+            # One latent row per path, shared across both evaluations.
+            z = z.view(pack, batch, -1).repeat(1, 2, 1).reshape(2 * pack * batch, -1)
+            indices = indices.view(pack, batch).repeat(1, 2).reshape(-1)
         proposed = net(torch.cat((z, x.repeat(pack, 1)), 1))
         if sigma:
             proposed = proposed + sigma * torch.randn(proposed.shape, generator=noise)

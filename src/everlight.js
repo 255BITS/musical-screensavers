@@ -2,7 +2,7 @@
 // Snow, light strands, orbiting motes, reflections and the tree are independent.
 import { shimmer } from './lighting.js';
 import { random, TAU, clamp, wrap, smooth, mix } from './random.js';
-import { greeting, framing, cue } from './greetings.js';
+import { christmas, greeting, framing, cue } from './greetings.js';
 import { Currents } from './weather-code.js';
 import { silence } from './audio.js';
 import { viewport } from './viewport.js';
@@ -196,7 +196,7 @@ export function everlight(canvas, models, seed = 175) {
     }
   }
   resize();
-  function draw(t, music = silence) {
+  function draw(t, music = silence, date, event, ending = false) {
     if (MIDWINTER_QA && window.testMusic) music = window.testMusic(t);
     const dt = clamp(t - last, 0, 0.133);
     last = t;
@@ -327,7 +327,7 @@ export function everlight(canvas, models, seed = 175) {
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    if (reveal > -0.21 && fade > 0) {
+    if (!ending && reveal > -0.21 && fade > 0) {
       ctx.save();
       ctx.resetTransform();
       const w = box.width * canvas.width,
@@ -363,6 +363,14 @@ export function everlight(canvas, models, seed = 175) {
       }
       ctx.restore();
     }
+    if (MIDWINTER_QA)
+      return {
+        scene: 'illumination',
+        edition: event.key,
+        days: event.days,
+        title: ending ? null : christmas(date),
+        level: air.level,
+      };
   }
   return { draw, resize };
 }

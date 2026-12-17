@@ -1,6 +1,6 @@
 // Internal pixel budget for live playback. Keep the display size and
 // simulation clock unchanged. Ignore short stalls, including shader
-// preparation and two-world dissolves. A higher setting can be tried
+// preparation and scene changes. A higher setting can be tried
 // once per piece, after sustained smooth playback of the previous one.
 export class Resolution {
   constructor() {
@@ -8,10 +8,14 @@ export class Resolution {
     this.clear();
   }
   clear() {
-    this.start = null;
+    this.start = this.last = null;
     this.frames = this.smooth = 0;
   }
   sample(seconds, pixels) {
+    // Sample the real display cadence. The animation clock deliberately
+    // caps large steps and would hide sustained low refresh rates.
+    if (this.last !== null && seconds - this.last > 1) this.clear();
+    this.last = seconds;
     if (this.start === null) {
       this.start = seconds;
       return false;

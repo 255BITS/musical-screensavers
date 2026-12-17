@@ -1,4 +1,4 @@
-import { excerpt, galleryClips, reefClips, playScore } from './cut.mjs';
+import { excerpt, crossingClips, galleryClips, reefClips, playScore } from './cut.mjs';
 import { trailerCut } from './trailer/cut.mjs';
 import { readFileSync } from 'node:fs';
 import { beat } from './music.mjs';
@@ -39,7 +39,7 @@ export async function launch({ disable = false } = {}) {
         ];
   return chromium.launch({ executablePath, headless: true, args });
 }
-export async function open(browser, width, height, file = 'build/qa/index.html') {
+export async function open(browser, width, height, file = 'build/qa/index.html', setup) {
   const page = await browser.newPage({ viewport: { width, height } });
   if (file === 'build/qa/index.html' || process.env.DATE) {
     // QA fixtures must still exercise the original winter tour in July.
@@ -48,21 +48,22 @@ export async function open(browser, width, height, file = 'build/qa/index.html')
     const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T12:00:00' : value);
     await page.clock.setFixedTime(date);
   }
-  if (['1', 'trailer', 'music', 'reef'].includes(process.env.FILM)) {
+  if (['1', 'trailer', 'music', 'reef', 'crossings'].includes(process.env.FILM)) {
     // The scenic cut takes place on Christmas Eve. Freeze the calendar
     // for this render only, leaving the frame clock and live saver alone.
     if (process.env.FILM === '1') {
       await page.clock.setFixedTime(new Date(2026, 11, 24, 12));
     }
     const reef = process.env.FILM === 'reef';
-    const gallery = reef || process.env.FILM === 'music';
+    const crossings = process.env.FILM === 'crossings';
+    const gallery = crossings || reef || process.env.FILM === 'music';
     if (gallery) await page.clock.setFixedTime(new Date(2027, 6, 9, 12));
     const director = process.env.FILM === 'trailer' ? trailerCut : excerpt;
     const cut = gallery
-      ? `() => (${director})(${JSON.stringify(reef ? reefClips : galleryClips)})`
+      ? `() => (${director})(${JSON.stringify(crossings ? crossingClips : reef ? reefClips : galleryClips)})`
       : director.toString();
     await page.addInitScript({ content: 'window.testCut=' + cut });
-    const score = reef ? 'electric-reef' : gallery ? 'night-drive' : 'waltz';
+    const score = crossings ? 'crossings' : reef ? 'electric-reef' : gallery ? 'night-drive' : 'waltz';
     const levels = JSON.parse(readFileSync('build/' + score + '.json', 'utf8'));
     await page.addInitScript(playScore, { levels });
   }
@@ -87,6 +88,7 @@ export async function open(browser, width, height, file = 'build/qa/index.html')
   page.on('request', (req) => {
     if (!req.url().startsWith('file:')) errors.push('Network request ' + req.url());
   });
+  if (setup) await setup(page);
   await page.goto(pathToFileURL(file).href);
   if (errors.length) throw new Error(errors.join('\n'));
   return { page, errors };

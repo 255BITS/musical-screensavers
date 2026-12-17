@@ -44,5 +44,5 @@ export const pieces = {
 export const families = [...new Set(Object.values(pieces).map(([group]) => group))];
 export const names = Object.keys(pieces);
 export const fields = [...new Set(Object.values(pieces).flatMap(([, ...local]) => local))];
-export const responseModels = ['downbeat', 'afterglow'];
+export const responseModels = ['downbeat', 'afterglow', 'legato'];
 export const radioModels = ['setlist', ...names, ...fields];

@@ -50,3 +50,12 @@ test('sustained frame loss lowers resolution, with recovery on a later cut only'
   for (let i = 0; i < 200; i++) assert.ok(!low.sample(i / 13, 960));
   assert.equal(low.limit, 2560);
 });
+test('one sleep does not cut the pixel budget, but sustained 15 Hz still does', () => {
+  const r = new Resolution();
+  for (let i = 0; i <= 60; i++) assert.ok(!r.sample(i / 30, 2560));
+  for (let i = 0; i <= 85; i++) assert.ok(!r.sample(2000 + i / 30, 2560));
+  assert.equal(r.limit, 2560);
+  r.next();
+  for (let i = 0; i <= 40; i++) r.sample(2004 + i / 15, Math.min(2560, r.limit));
+  assert.equal(r.limit, 1728);
+});

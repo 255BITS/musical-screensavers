@@ -42,7 +42,7 @@ async function gallery(browser, canvas) {
         await page.evaluate(
           ({ index, canvas, count }) => {
             const p = window.preview;
-            const snap = p.draw(window.at + 2.61);
+            const snap = p.draw(window.at + 3.34);
             const first = window.pixels();
             const info = p.draw(window.at + 3.78);
             const second = window.pixels();
@@ -82,7 +82,7 @@ async function gallery(browser, canvas) {
               transition = p.draw(window.at);
             }
             start = p.draw(window.at + 0.34);
-            end = p.draw(window.at + 2.54);
+            end = p.draw(window.at + 3.21);
             window.pixels();
             return {
               info,
@@ -183,7 +183,7 @@ async function gallery(browser, canvas) {
     // A manual selection is scoped to the active viewer, even when the
     // wall clock moves to a special date while the music is playing.
     await page.clock.setFixedTime(new Date(2027, 11, 25, 12));
-    const locked = await page.evaluate(() => window.preview.draw(window.at + 3));
+    const locked = await page.evaluate(() => window.preview.draw(window.at + 3.45));
     assert.equal(locked.edition, 'music');
     assert.deepEqual(errors, []);
     return order;

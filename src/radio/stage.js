@@ -6,6 +6,7 @@ import { noiseGLSL, accents } from '../shaders.js';
 import { fieldsGLSL } from '../neural.js';
 import { pieces } from './catalog.js';
 import { controls } from './response.js';
+import { Motion } from './motion.js';
 import { Spectrum } from './meter.js';
 
 export function studio(models, seed, name, options = {}) {
@@ -23,7 +24,8 @@ export function studio(models, seed, name, options = {}) {
   });
   const rng = (w.rng = random(seed ^ 0x6b1c21));
   const meter = (w.meter = new Spectrum(models.nets, seed));
-  const action = (w.movement = new Movement(models.nets[name], seed));
+  const action = new Movement(models.nets[name], seed);
+  const motion = (w.movement = new Motion(name, action, meter));
   const u = w.uniforms;
   // Each studio samples its own trained arrangement for geometry, colors
   // and the initial lens. Use later phrases to perform within that layout.
@@ -32,7 +34,8 @@ export function studio(models, seed, name, options = {}) {
   w.time = 0;
   w.bloom = options.bloom ?? 0.117;
   w.exposure = options.exposure ?? 0.97;
-  for (const key of controls) u[key] = uniform(meter.response[key]);
+  for (const key of controls) u[key] = uniform(motion.response[key]);
+  u.glintHit = uniform(meter.response.punch);
   Object.assign(u, {
     field1: u[a + 'Row'],
     field2: u[b + 'Row'],
@@ -41,7 +44,7 @@ export function studio(models, seed, name, options = {}) {
     tone: uniform(new T.Vector4()),
     movement: uniform(new T.Vector4()),
     lens: uniform(new T.Vector4()),
-    spectrum: uniform(meter.values),
+    spectrum: uniform(motion.resonance),
     pluck: uniform(meter.attacks),
     swift: uniform(0),
     travel: uniform(0),
@@ -60,18 +63,20 @@ export function studio(models, seed, name, options = {}) {
     return chosen;
   };
   w.simulations.push((dt, air) => {
+    motion.capture();
     meter.step(dt, air);
     action.step(dt, air);
   });
-  w.updates.push(() => {
-    const v = action.pose;
+  w.updates.push((_, fraction) => {
+    motion.read(fraction);
+    const v = motion.pose;
     u.movement.value.fromArray(v, 8);
     u.lens.value.fromArray(v, 4);
-    u.tone.value.set(meter.low, meter.mid, meter.high, meter.drive);
-    u.lift.value = action.lift;
-    u.swift.value = w.time = action.tempo + 0.52 * meter.travel + meter.response.flow;
-    u.travel.value = meter.travel;
-    u.pitch.value = meter.centroid;
+    u.tone.value.set(motion.low, motion.mid, motion.high, motion.drive);
+    u.lift.value = motion.lift;
+    u.swift.value = w.time = motion.time;
+    u.travel.value = motion.travel;
+    u.pitch.value = motion.centroid;
   });
   w.view = (eye, at, fov = 41, fit = 1.27) => {
     const expand = Math.max(1, fit / w.camera.aspect);
@@ -94,6 +99,9 @@ uniform vec4 tone,lens,movement,sound;
 // Downbeat: bass, body, detail, attack / direction, shear, split, rebound.
 // Afterglow: temperature, twist, focus, stretch / tilt, color, depth, trail.
 uniform vec4 punch,inflect,wash,reverb;
+// Legato follows the moving weight of a phrase. Spark keeps the initial
+// attack for small highlights even as a larger surface catches up.
+uniform vec4 mass,lean,glintHit;
 uniform vec3 dye[3];
 const float pi=3.14159265359,tau=6.28318530718;
 mat2 turn(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}

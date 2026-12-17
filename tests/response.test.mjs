@@ -108,3 +108,58 @@ test('each model evaluates once per tick across style changes, reproducibly and 
   }
   responseModels.forEach((name, i) => assert.equal(models.nets[name].evaluations - counts[i], 2700));
 });
+test('a strong new entrance may accelerate the body but a held note cannot retrigger it', () => {
+  const full = { bass: 1, mid: 0.94, high: 0.87, level: 1, edge: 0.98, beat: 0.96 };
+  const r = new Response(models.nets, 91);
+  const steps = (n, voice) => {
+    for (let i = 0; i < n; i++) r.step(dt, voice);
+  };
+  steps(180, silence);
+  steps(90, { ...full, beat: 0.59, edge: 0.56 });
+  assert.equal(r.accents, 0);
+  steps(150, silence);
+  steps(5, full);
+  assert.equal(r.accents, 1);
+  assert.ok(r.emphasis > 0.5);
+  steps(65, silence);
+  steps(4, full);
+  assert.equal(r.accents, 1);
+  steps(420, full);
+  assert.equal(r.accents, 1);
+  assert.ok(r.emphasis < 0.00001);
+  steps(120, silence);
+  steps(4, full);
+  assert.equal(r.accents, 2);
+});
+
+test('body movement follows repeated kicks without snapping to their attack strength', () => {
+  const voice = new Response(models.nets, 7302);
+  let punch = 0,
+    mass = 0,
+    delta = 0,
+    plain = 0,
+    calm = 0;
+  for (let j = 0; j < 60 * 30; j++) {
+    const before = voice.mass.slice(),
+      hit = voice.punch.slice();
+    voice.step(dt, beat(j * dt));
+    for (let i = 0; i < 4; i++) {
+      delta = Math.max(delta, Math.abs(voice.mass[i] - before[i]));
+      plain += Math.abs(voice.punch[i] - hit[i]);
+      calm += Math.abs(voice.mass[i] - before[i]);
+    }
+    punch = Math.max(punch, voice.punch[0]);
+    mass = Math.max(mass, voice.mass[0]);
+  }
+  assert.ok(punch > 0.76 && mass > 0.4);
+  assert.ok(calm < plain * 0.54 && delta < 0.18);
+  assert.ok(voice.accents < 5);
+});
+test('opening over a loud track permits local highlights while the level settles', () => {
+  const r = new Response(models.nets, 719);
+  const note = { bass: 1, mid: 1, high: 1, level: 1, edge: 1, beat: 1 };
+  r.step(dt, note);
+  assert.ok(Math.max(...r.punch) > 0.55);
+  for (let j = 0; j < 150; j++) r.step(dt, note);
+  assert.equal(r.accents, 0);
+});

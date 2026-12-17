@@ -149,9 +149,12 @@ export function orrery(models, seed) {
     planets.forEach(
       ({ g, angle, speed }, i) =>
         (g.rotation.y =
-          angle + speed * w.time + 0.029 * w.meter.values[i] + 0.064 * w.meter.response.wash[1] * Math.cos(i))
+          angle +
+          speed * w.time +
+          0.029 * w.movement.resonance[i] +
+          0.064 * w.movement.response.wash[1] * Math.cos(i))
     );
-    const turn = w.time * 0.084 + 0.68 * v[4] + 0.077 * w.meter.response.reverb[0],
+    const turn = w.time * 0.084 + 0.68 * v[4] + 0.077 * w.movement.response.reverb[0],
       incline = 0.414 + 0.22 * v[5] + 0.091 * Math.sin(0.27 * w.time);
     const r = 10.9 + 1.31 * v[6];
     w.view(
@@ -452,7 +455,7 @@ export function stardust(models, seed) {
     2048,
     spiral +
       `
-    size=.74*(.081+.27*pow(coin.y,5.))*(.91+.41*b+.27*B.x+.24*punch.z*coin.z);
+    size=.74*(.081+.27*pow(coin.y,5.))*(.91+.41*b+.27*B.x+.25*glintHit.z*coin.z);
     angle=.062*clock+.143*E.w;
     paint+=.41;
     alpha=power*(.65+coin.z*2.7)*shimmer(pluck[idx%12]);
@@ -489,13 +492,13 @@ export function redshift(models, seed) {
   // follows a smooth rail and the carriage leans into each turn.
   const rail = `
     vec3 route(float z,float facet,float radius,float side){
-      float a=(facet+.5)*tau/12.+.32*sin(z*.058+swift*.18)+.39*lens.w+.174*wash.y+.054*inflect.z;
-      radius+=.166*punch.x*sin(.37*z+2.6*swift)+.16*wash.z;
+      float a=(facet+.5)*tau/12.+.32*sin(z*.058+swift*.18)+.39*lens.w+.078*wash.y+.038*lean.z;
+      radius+=.097*mass.x*sin(.37*z+2.6*swift)+.142*wash.z;
       vec2 center=vec2(1.3*sin(z*.064+.41*swift),.86*cos(z*.076+.31*swift));
       vec2 pos=turn(a)*vec2(radius,side*.26795*radius);
       return vec3(pos+center,z);
     }
-    float track(){return swift*3.4+travel*4.3;}
+    float track(){return swift*1.42+travel*.29;}
   `;
   sheet(
     w,
@@ -510,13 +513,15 @@ export function redshift(models, seed) {
     {
       code: rail,
       fragment: `
-    float z=-at.z+swift*3.4+travel*4.3;
+    float z=-at.z+swift*1.42+travel*.29;
     float tile=fract(z/5.);
     float edge=abs(st.x-.5);
     vec2 local=vec2(st.x,tile);
-    float strip=bell((edge-.451)*105.);
+    float footprint=max(.0095,fwidth(st.x));
+    float strip=bell((edge-.451)/footprint)*.0095/footprint;
     float dark=smoothstep(.01,.023,min(.5-edge,min(tile,1.-tile)));
-    float stripe=step(.32,edge)*step(edge,.386)*step(.51,fract(tile*16.));
+    float stripe=smoothstep(.316,.331,edge)*(1.-smoothstep(.376,.391,edge));
+    stripe*=.5-.5*sin(tau*16.*tile)*(1.-smoothstep(.1,.68,fwidth(z)*3.2));
     float dash=smoothstep(.21,.28,tile)*(1.-smoothstep(.76,.79,tile));
     vec3 base=vec3(.009,.016,.039)*dark*(1.6+.39*cos(tile*7.5));
     base+=paint*(.08*bell((edge-.46)*9.)+.05*stripe+.48*strip*(.24+dash));
@@ -541,12 +546,12 @@ export function redshift(models, seed) {
     float t=kind<2?0.:kind==2?.48:-.41;
     float dz=kind==0?.57:kind==1?.16:.28;
     if(kind>1) t+=.17*E.w;
-    r-=.24*strength+.078*C.w+.11*movement.x;
+    r-=.117*strength+.078*C.w+.11*movement.x;
     p=route(z+q.z*dz+(kind>1?.38:0.),f,r,2.*q.x*span+t);
     vec3 hue=mix(dye[0],dye[2],smoothstep(-.43,.53,A.x+.71*D.z+.43*movement.z));
     float d=smoothstep(14.,106.,-p.z);
     float mark=(kind==1||kind==3)?1.:0.;
-    float hot=.66*strength+.57*crest(f/12.);
+    float hot=.54*strength+.47*crest(f/12.)+.32*glintHit[face%3];
     paint=mix(vec3(.024,.046,.081)*(.88+.39*normal.z),hue*(.55+.56*F.y)*shimmer(hot),mark);
     paint=mix(paint,dye[1]*.14,d);
     alpha=mark;
@@ -559,8 +564,11 @@ export function redshift(models, seed) {
   `,
     }
   );
-  // Trails are short strips along the rail with a tapered leading edge.
-  sheet(
+  // Widen distant trails in proportion to their depth and conserve
+  // their energy. A subpixel ribbon otherwise vanishes for a whole
+  // frame each time its center falls between two pixel centers.
+  w.uniforms.railHeight = { value: 720 };
+  const trails = sheet(
     w,
     2600,
     1,
@@ -571,12 +579,23 @@ export function redshift(models, seed) {
     float dist=2.41+1.33*k+.27*E.y;
     float taper=.013*(.16+st.y)*(.92+.27*D.w);
     float a=mod(id,12.)+.43*C.y+.15*B.x;
-    p=route(z+(st.y-1.)*(1.41+.96*A.z+1.3*tone.x),a,dist,(st.x-.5)*taper);
+    float atZ=z+(st.y-1.)*(1.41+.96*A.z+1.22*mass.x);
+    float width=max(taper*1.78,21.*max(1.,-atZ+.6)/(dist*railHeight*projectionMatrix[1][1]));
+    p=route(atZ,a,dist,(st.x-.5)*width);
     paint=mix(dye[0],dye[2],sat(.52+.73*B.y+.31*F.w));
-    alpha=(.73+.65*beat(idx))*st.y*smoothstep(-87.,-22.,z);
+    alpha=(.73+.65*beat(idx))*st.y*smoothstep(-87.,-22.,z)*taper/width;
   `,
-    { code: rail, material: additive }
+    {
+      code: rail + 'uniform float railHeight;',
+      material: additive,
+      fragment: `
+      float kernel=(1.-smoothstep(.04,.5,abs(st.x-.5)))*1.85;
+      gl_FragColor=vec4(paint,kernel*alpha);`,
+    }
   );
+  trails.onBeforeRender = (renderer) => {
+    w.uniforms.railHeight.value = (renderer.getRenderTarget() || renderer.domElement).height;
+  };
   w.updates.push(() => {
     const v = w.movement.pose;
     w.view(

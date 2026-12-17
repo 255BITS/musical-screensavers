@@ -54,7 +54,7 @@ export class Currents {
     this.t = 0;
     this.delay = 0;
     this.gate = 0;
-    this.pulse = 0;
+    this.pulse = this.swell = this.shine = 0;
     this.sparkle = 0;
     this.beats = 0;
     this.gusts = 0;
@@ -91,6 +91,10 @@ export class Currents {
     this.pulse = Math.max(a.beat, this.pulse * Math.exp(-dt * 7.5));
     this.sparkle = Math.max(a.edge, a.high * 0.56, this.sparkle * Math.exp(-dt * 5.9));
     if (this.justBeat) this.pulse = Math.max(this.pulse, 0.45 + 0.19 * code[4]);
+    // The neural inputs steer whole fields. Preserve the original fast
+    // accents for individual lights and ease the motion of the field.
+    this.swell = mix(this.swell, this.pulse, -Math.expm1(-dt * 5.25));
+    this.shine = mix(this.shine, this.sparkle, -Math.expm1(-dt * 5.85));
     let gust = 0,
       spin = 0,
       speed = 0;

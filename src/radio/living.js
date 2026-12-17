@@ -416,7 +416,7 @@ export function garden(models, seed) {
       const r = 2.71 + 0.58 * Math.sin(w.time * 0.71 + i) + 0.43 * motion[2];
       bug.position.set(
         Math.cos(a) * r,
-        1.15 + 0.41 * Math.sin(2.1 * a) + 0.32 * w.meter.values[i + 6],
+        1.15 + 0.41 * Math.sin(2.1 * a) + 0.32 * w.movement.resonance[i + 6],
         Math.sin(a) * r
       );
       bug.rotation.set(0.13, Math.PI - a, 0.16);
@@ -677,7 +677,7 @@ export function dunes(models, seed) {
     group.scale.setScalar(j === 0 ? 1.09 : 0.87 + 0.37 * fire[6]);
     w.updates.push(() => {
       const t = w.time,
-        air = w.meter.values[j];
+        air = w.movement.resonance[j];
       group.position.set(
         x + 1.36 * Math.sin(0.126 * t + motion[2] * 3),
         base + 0.346 * Math.sin(0.373 * t + 0.61 * j) + 0.22 * w.meter.drive,

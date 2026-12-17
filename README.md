@@ -1,12 +1,33 @@
 # Musical Screensavers
 
-**Electric Reef** brings the year-round collection to **36 music visuals**. An octopus curls eight independent arms, comb jellies send rainbows down their sides and a solar eclipse opens into a tunnel of stained glass. Two new ParticleGANs hear the music through Bazzite's playback meter.
+**Crossings** brings eight music-driven transitions to the 36 music visuals and the holiday shows. Watch a wave peel a galaxy away to reveal a school of jellyfish. A flock of fireflies carries their colors into the arms of an octopus. Then ribbons of light weave a new scene through the gaps.
 
-On Bazzite, choose **Music visuals** in **Framework Home** or press **Y**. Press **Y** again for the next piece. **B** or **Back** returns to the dashboard. The music collection keeps playing through a holiday change or an idle timeout. The next regular **Screensaver** launch follows the calendar.
+On Bazzite, choose **Music visuals** in **Framework Home** or press **Y**. Press **Y** again for the next piece. During a transition, extra presses queue one skip. **B** or **Back** returns to the dashboard. The music collection keeps playing through a holiday change or an idle timeout. The next regular **Screensaver** launch follows the calendar.
 
-[![Nine frames from Electric Reef including a galaxy, octopus, comb jellies, manta ray, eclipse, iris, marbling, moon jelly and flower](previews/electric-reef.webp)](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/electric-reef.mp4)
+[![Nine midpoints in Crossings, from the galaxy and jellyfish to stained glass, a moonlit lake and a dahlia](previews/crossings.webp)](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings.mp4)
 
-**[Watch Electric Reef · 64 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/electric-reef.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/midwinter-express-1.5.0.zip)** · [Install or update](#install-or-restore)
+**[Watch Crossings · 64 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/midwinter-express-1.6.0.zip)** · [Install or update](#install-or-restore)
+
+## How one scene becomes the next
+
+The [director](src/transitions/direction.js) considers both scenes and the current musical phrase. One ParticleGAN suggests a transition, a second draws the path and particle streams, and a third decides how long to spend on each part of the journey. It learns that a small area in the middle of an octopus can matter more than a whole corner of dark water. Each transition keeps its direction through the next beat. Music can still bend the light along the moving edge.
+
+| Transition | What moves |
+| --- | --- |
+| Wave | A crest refracts the two views along a trail of foam. |
+| Spiral | Seven curved blades open around a moving center. |
+| Honeycomb | Beveled hexagons turn in groups, each at its own angle. |
+| Fireflies | A stream of small lights picks up color on one side and carries it to the other. |
+| Wormhole | A circular lens pulls both views through a ring of light. |
+| Ribbons | Neighboring strips of silk cross in opposite directions. |
+| Ink | A drop spreads through curling veins of color. |
+| Folds | The scene creases into alternating illuminated and shaded faces. |
+
+The player avoids the last three transitions. Automatic changes take about 2.3 to 3.2 seconds. The animation on a **Y** skip within the gallery takes 1.34 seconds once the new scene is ready. Both scenes keep moving. At a calendar change the player captures the previous picture without its old date, even if a transition is already in progress. The midnight countdown has a shorter handoff.
+
+**[Download the interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings-lab.html)** and open it locally. Pick any two music visuals, a transition and a piece of music. Scrub the two views together to see how the timing network changes the reveal. The pictures stay still for this experiment. Sound starts off.
+
+The film has a [directed running order](tools/cut.mjs) so you can see every effect in a minute. The live show chooses as it goes. The [training notes](training/#crossings-in-16) explain where the movement comes from and how we tested it.
 
 ## Music visuals
 
@@ -21,7 +42,7 @@ On Bazzite, choose **Music visuals** in **Framework Home** or press **Y**. Press
 
 Every rotation visits all 36 pieces before any repeats. The [playlist](src/radio/playlist.js) alternates four groups and remembers the last six picks across rotations. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. A full rotation takes about 22 minutes.
 
-[Watch Night Drive · the first 20 pieces](https://github.com/255BITS/musical-screensavers/releases/download/v1.4.0/music-visuals.mp4) · [Earlier preview frames](previews/music-visuals.webp)
+[Watch Electric Reef · the underwater collection](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/electric-reef.mp4) · [Watch Night Drive · the first 20 pieces](https://github.com/255BITS/musical-screensavers/releases/download/v1.4.0/music-visuals.mp4) · [Earlier preview frames](previews/music-visuals.webp)
 
 ## Holiday shows
 
@@ -83,9 +104,15 @@ Music needs to play through **Bazzite**. For Framework Home, choose **Music → 
 
 The 1.2.1 preview uses the original waltz and sets the calendar to Christmas Eve. The installed saver uses the local date and live sound. Earlier Steam frames show the [snowman over the lake](previews/live-snowman.jpg) and [the observation car crossing the bridge](previews/live-smooth.jpg).
 
-Each start gets a new random seed. The Christmas rotation visits every active scene once, then the selection accounts for recent visits, audio and how long each scene has been away. Scene lengths vary. Animated dissolves allow both worlds to keep moving.
+Each start gets a new random seed. The Christmas rotation visits every active scene once, then the selection accounts for recent visits, audio and how long each scene has been away. Scene lengths vary with the performance.
 
-The railway targets 60 fps. The other scenes and crossfades target 30 fps. Axle position, rods and the headlight follow the continuous camera clock. Snow and light trails interpolate between physics steps. The renderer caps its internal drawing buffer at 2,560 pixels on the longer side, with presentation at the display’s resolution. If music visuals run below 25.5 fps for 2.4 seconds of steady playback, they can reduce that cap as far as 1,280 pixels. After at least 12 smooth seconds, the next piece can try a higher resolution. This leaves the physics, music timing and holiday rendering unchanged. Steam's 3,840 × 2,161 view on the test TV gave a 2,560 × 1,442 buffer. WebGL2 with floating-point color buffers gives the full show. The Canvas 2D fallback includes 36 animated illustrations with the same music controls, a sound-reactive Christmas tree and seasonal particle scenes. It follows the same local calendar.
+The railway targets 60 fps. The other scenes and transitions target 30 fps. Axle position, rods and the headlight follow the continuous camera clock. Snow and light trails interpolate between physics steps. The renderer caps its internal drawing buffer at 2,560 pixels on the longer side, with presentation at the display’s resolution. If music visuals run below 25.5 fps for 2.4 seconds of steady playback, they can reduce that cap as far as 1,280 pixels. After at least 12 smooth seconds, the next piece can try a higher resolution. This leaves the physics, music timing and holiday rendering unchanged. Steam's 3,840 × 2,161 view on the test TV gave a 2,560 × 1,442 buffer. WebGL2 with floating-point color buffers gives the full show. The Canvas 2D fallback includes 36 animated illustrations with the same music controls, a sound-reactive Christmas tree and seasonal particle scenes. It follows the same local calendar.
+
+### Transition performance
+
+The [transition benchmark](tools/benchmark-crossings.mjs) measured 16 automatic handoffs on Bazzite's Radeon 760M at 2560 × 1440 in headless Chromium 160 with ANGLE Vulkan. The median time per frame during each crossing ranged from 19.4 to 27.8 ms, against a 33.3 ms budget. Each median covers three batches of 13 frames with a GPU readback at the end of each batch. Two scenes are active throughout.
+
+Automatic transitions prepare the next world up to 4.5 seconds ahead. An early **Y** skip can arrive before its shaders and geometry are ready. In eight simulated cold starts the slowest of the first five frames took 51 ms with a blocking readback per frame. The live viewer keeps the current world moving while the next shaders link, and limits the GPU queue to two frames. The animation [clock](src/clock.js) limits how much motion can arrive at once after a stall. [Motion and timing measurements](training/crossings.md) include the commands to repeat these comparisons.
 
 ### Galaxy performance
 
@@ -116,7 +143,7 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 ## Install or restore
 
-For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/midwinter-express-1.5.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/midwinter-express-1.6.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
@@ -158,6 +185,10 @@ DATE=2027-07-09 SCENE=octopus MUSIC=1 npm run preview -- 1280 720 0 3 9
 
 Use monotonically increasing times in seconds. Other winter values of `SCENE` are `railway` and `hearth`. QA previews default to December 17. Set `DATE` to a local timestamp such as `2026-12-24T12:00:00` and omit `SCENE` to exercise the calendar. This sets the preview browser's clock only. The screenshots go to `build/frames`. `npm run movie` synthesizes the original demo waltz, analyzes it through the same playback meter and renders 3,168 video frames on a 60 Hz timeline, with a fresh draw for each railway frame. It also requires NumPy, an H.264-capable Chromium WebCodecs encoder and FFmpeg. The movie illustrates one run with shorter visits and chosen cuts. It is never installed into Steam.
 
+`npm run movie:crossings` synthesizes the [Crossings score](tools/crossings_score.py), analyzes its spectrum and renders twelve transitions at 1080p30. `npm run check:crossings` decodes all 1,920 frames and checks the stereo mix. Run `DENSE=1 node tools/crossings.mjs` after a QA build to inspect every frame of eight manual transitions on both renderers. The [pixel tests](tools/crossings.mjs) check the exact entry and exit, motion on repeated timestamps, retention of detail from both scenes and how much the midpoint differs from a flat dissolve.
+
+`npm run lab:crossings` captures all 36 general scenes, builds the score and writes `build/crossings-lab.html`. It includes ten trained networks, the two renderers, the scene stills and three short audio excerpts. `npm run check:lab` exercises the controls, endpoints, repeatability, sound and offline behavior on both renderers. `node tools/lab/motion.mjs` compares the actual frame changes with and without learned timing. Set `CANVAS=1` to test the fallback. The experiment and film are separate downloads and stay out of the TV bundle.
+
 `npm run movie:reef` renders the [Electric Reef edit](tools/cut.mjs) and [original score](tools/electric_reef.py) at 1080p30. `npm run check:reef` decodes all 1,920 frames, checks motion, verifies timing and checks the stereo mix. `npm run check:gestures` tests the response to the scored kick pattern with 16 different styles, with and without the monitor filter.
 
 `npm run movie:music` cuts the original 20 visuals to the original 32-bar score [Night Drive](tools/night_drive.py). It uses the same meter and movie prerequisites, with 1,920 frames at 1080p30. Run `npm run check:music` to decode and verify the result. A local file preview also accepts `#music` in the address or **Y** on the keyboard.
@@ -168,11 +199,11 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 45 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The saver contains **117 generators**. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 45 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The saver contains **128 generators**. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 ### What runs each frame
 
-A single [WebGL2 pass](src/neural.js) per visible world evaluates independent generators in parallel. Each fragment runs a small network and writes eight outputs. The scene and its reflections read the same results. During a Christmas scene dissolve both visible worlds run. On calendar changes, the renderer captures the previous view without its text and releases its resources before drawing the next one. The screen never needs to fetch weights or rendered footage.
+A single [WebGL2 pass](src/neural.js) per visible world evaluates independent generators in parallel. Each fragment runs a small network and writes eight outputs. The scene and its reflections read the same results. Both worlds render during a Christmas scene change. On calendar changes, the renderer captures the previous view without its text and releases its resources before drawing the next one. The screen never needs to fetch weights or rendered footage.
 
 | Scene | Parallel networks | Samples per draw |
 | --- | --- | ---: |
@@ -181,15 +212,17 @@ A single [WebGL2 pass](src/neural.js) per visible world evaluates independent ge
 | Hearth | village, frost, veil, flame, kindle, draft | 10,496 |
 | Tree | village, frost, swell, veil, bough, filament, lace | 23,040 |
 
-Each [music visual](src/radio/catalog.js) combines three fields of 2,048, 1,024 and 1,024 samples. The 36 combinations are distinct. In a dissolve, both scenes keep responding to playback. The old scene releases its buffers afterward.
+Each [music visual](src/radio/catalog.js) combines three fields of 2,048, 1,024 and 1,024 samples. The 36 combinations are distinct. During a transition, both scenes keep responding to playback. The old scene releases its buffers afterward.
 
 Each [holiday](src/holidays/catalog.js) adds three fields of 2,048 samples each. They share the same GPU pass with the sky, the lettering when present, and any local water, snow or lighting fields. The packed weights and inputs support six- and eight-dimensional generators side by side.
 
 In the original four scenes, the common networks control light and landscape (`village`), snow (`frost`) and the aurora (`veil`). The others shape water, sparks, air, train lighting, fire, branches, garlands and lettering. The [graphics test](tools/effects.mjs) freezes time, mutes each of the 27 network layers in turn and checks that the scene changes. It also mutes the beat on each lamp type in turn while holding the music fixed. House lights and carriage lights must respond in the railway shot. Steady lights and an identical control draw must both match the reference frame exactly. The [tour test](tools/tour.mjs) follows several visits to each scene, checking for changes to the train, cat and greeting while tracking GPU resource use.
 
+The ten [transition networks](src/transitions/direction.js) run on the CPU. Each effect has its own path generator. It samples 25 points on one path and a pair of controls for each of 80 particle streams. The [WebGL compositor](src/transitions/gl.js) uses both live images, bending their coordinates around the moving front and drawing 7,680 particles. [Canvas](src/transitions/paper.js) uses the same networks with simpler masks and 2,160 motes. The shapes of the masks and the rules of refraction are authored. The generator supplies the motion, focus, breadth, rotation, curl, refraction strength and tint.
+
 ### How a scene is set up
 
-The CPU also evaluates generators. The music collection adds one `setlist` model for the rotation, 36 directors, 18 shared movement fields and two conditional generators. The [spectrum](src/radio/meter.js) tracks peaks and attacks independently in twelve bands. The helix, terrain and harmonograph carry a rolling history of about four seconds. The marbles follow collision physics at 120 Hz with musical impulses from the bumpers.
+The CPU also evaluates generators. The music collection adds one `setlist` model for the rotation, 36 directors, 18 shared movement fields and three conditional generators. The [spectrum](src/radio/meter.js) tracks peaks and attacks independently in twelve bands. The helix, terrain and harmonograph carry a rolling history of about four seconds. The marbles follow collision physics at 120 Hz with musical impulses from the bumpers.
 
 For Christmas, [Program](src/program.js) uses `overture` with recent history and music to choose a scene and duration. It avoids immediately repeating an entire sequence of up to 32 scenes when another eligible choice is available. Scene builders take samples for the skyline, terrain, houses, trees, chimneys and camera. On each [crossing](src/railway.js), `express` supplies a shared set of values for paint, cargo, car order, direction, viewpoint and speed. The [train](src/engine.js) reuses the same meshes and integrates wheel travel continuously. The camera and rail hardware share a clock.
 
@@ -197,9 +230,11 @@ Twenty-one point generators provide shapes and particle clouds. The `cadence` mo
 
 ### What the music changes
 
-Every music visual feeds two [conditional ParticleGANs](src/radio/response.js) twelve frequency bands, two attack signals and two changes relative to recent levels. At 30 Hz, `downbeat` controls quick changes such as a contracting pupil, the height of solar arcs and bright strands sliding through a fold of silk. `afterglow` shapes slower changes in color, twist, focus and depth. A learned style drifts between phrases. The same note can get a different interpretation each time.
+Every music visual feeds the original two [conditional ParticleGANs](src/radio/response.js) twelve frequency bands, two attack signals and two changes relative to recent levels. At 30 Hz, `downbeat` controls quick changes such as a contracting pupil, the height of solar arcs and bright strands sliding through a fold of silk. `afterglow` shapes slower changes in color, twist, focus and depth. A learned style drifts between phrases. The same note can get a different interpretation each time.
 
-The [graphics checks](tools/radio.mjs) freeze the camera clock and music, then mute the direct outputs of each network separately. They check the pixels in each of the 36 scenes. The [training results](training/#electric-reef-in-15) compare the first runs with the selected checkpoints and test the selected pair on an independent score.
+The third network, `legato`, hears how the same sound has changed over [three time scales](src/radio/memory.js). The weight of a gesture can build over a few frames while a small light responds immediately. A strong attack after a lull can pull the larger shapes along sooner. A sustained note cannot keep retriggering that accent. The [animation clock](src/clock.js) spreads recovery from missed frames over several draws. Display timing and the local calendar still use real time.
+
+The [graphics checks](tools/radio.mjs) freeze the camera clock and music, then mute the direct outputs of each network separately. They check the pixels in each of the 36 scenes. The [training results](training/#crossings-in-16) include checks for conditional collapse, temporal continuity and the response to held-out music.
 
 [Five more generators](src/score.js) work at different time scales. Four listen for energy, tone, rhythm and the rise or fall relative to the last few seconds. `overture` chooses among eligible scenes. `vantage` sets destinations for the camera. `mischief` directs the tabby's gestures and `verse` chooses a sculpture or a line from the [handwritten greetings](src/inscription.js) and shapes its motion. The first scene gets an unrestricted opening draw while the meter starts.
 

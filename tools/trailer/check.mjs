@@ -4,9 +4,15 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 const reef = process.argv[2] === '--reef';
-const gallery = reef || process.argv[2] === '--music';
+const crossings = process.argv[2] === '--crossings';
+const gallery = crossings || reef || process.argv[2] === '--music';
 const path = gallery
-  ? process.argv[3] || (reef ? 'previews/electric-reef.mp4' : 'previews/music-visuals.mp4')
+  ? process.argv[3] ||
+    (crossings
+      ? 'previews/crossings.mp4'
+      : reef
+        ? 'previews/electric-reef.mp4'
+        : 'previews/music-visuals.mp4')
   : process.argv[2] || 'previews/midwinter-express-trailer.mp4';
 const fps = gallery ? 30 : 60;
 const duration = gallery ? 64 : 52.8;

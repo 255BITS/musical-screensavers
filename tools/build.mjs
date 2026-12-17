@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 
 import { radioModels, responseModels } from '../src/radio/catalog.js';
+import { passageModels } from '../src/transitions/direction.js';
 import { seasonalModels } from '../src/holidays/catalog.js';
 
 const models = {};
@@ -46,6 +47,7 @@ for (const name of [
   ...seasonalModels,
   ...radioModels,
   ...responseModels,
+  ...passageModels,
 ]) {
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {

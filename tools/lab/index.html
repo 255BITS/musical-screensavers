@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'sha256-STYLE_HASH'; img-src data:; media-src data:">
+<title>Crossings · ParticleGAN timing study</title>
+<style>BUNDLE_STYLE</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg viewBox="-28 -28 56 56" width="54" height="54" aria-hidden="true">
+        <g fill="none" stroke="currentColor" stroke-width="1.6">
+          <ellipse rx="25" ry="10" transform="rotate(-60)"/>
+          <ellipse rx="25" ry="10" transform="rotate(-30)"/>
+          <ellipse rx="25" ry="10"/>
+          <ellipse rx="25" ry="10" transform="rotate(30)"/>
+          <ellipse rx="25" ry="10" transform="rotate(60)"/>
+          <ellipse rx="25" ry="10" transform="rotate(90)"/>
+        </g>
+        <circle r="4" fill="currentColor"/>
+      </svg>
+      <div><div class="eyebrow">255BITS &nbsp;/&nbsp; Musical Screensavers</div><h1>Crossings</h1></div>
+    </div>
+    <p>Two views of one ParticleGAN transition.<br>Only the timing changes.</p>
+  </header>
+
+  <div class="setup">
+    <label>From<select id="from"></select></label>
+    <button class="icon" id="swap" aria-label="Swap scenes" title="Swap scenes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg>
+    </button>
+    <label>To<select id="to"></select></label>
+    <label>Transition<select id="style"></select></label>
+    <label>Music<select id="music"></select></label>
+    <button id="take">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h2c6 0 7 12 13 12h3l-3-3M3 18h2c2 0 3-1 5-3.5M14 9c1.5-2 2-3 5-3h2l-3-3"/></svg>
+      New variation
+    </button>
+  </div>
+
+  <div class="pair" aria-label="Timing comparison">
+    <figure>
+      <figcaption><h2>Learned timing</h2><span>Path <output id="phaseA"></output></span></figcaption>
+      <canvas id="left" width="960" height="540" aria-label="Transition with the Pace network"></canvas>
+      <canvas class="ruler" id="durationA" width="960" height="10" aria-label="Time spent in each eighth of the path"></canvas>
+    </figure>
+    <figure>
+      <figcaption><h2>Path alone</h2><span>Path <output id="phaseB"></output></span></figcaption>
+      <canvas id="right" width="960" height="540" aria-label="The same path with endpoint easing only"></canvas>
+      <canvas class="ruler" id="durationB" width="960" height="10" aria-label="Time spent in each eighth without the Pace network"></canvas>
+    </figure>
+  </div>
+
+  <div class="transport">
+    <button id="play" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path id="glyph" d="M4 2L18 10L4 18Z"/></svg><span>Play</span></button>
+    <div class="scrub">
+      <canvas id="wave" aria-hidden="true" width="1200" height="66"></canvas>
+      <input type="range" id="position" min="0" max="90" value="43" aria-label="Transition position">
+    </div>
+    <output id="elapsed" for="position"></output>
+    <button id="sound" aria-label="Sound" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path id="speaker" d="M17 9l5 6m0-6l-5 6"/></svg>
+      <span>Sound off</span>
+    </button>
+  </div>
+  <footer>
+    <p>Drag through the music to compare timing on the same path. Each strip divides the transition into eight stages. Longer segments get more time.</p>
+    <p>Both pictures stay still here so you can isolate the effect. In the screensaver, both scenes keep moving. <span id="status" role="status">Preparing the views…</span></p>
+  </footer>
+  <noscript>Enable JavaScript to run the local ParticleGANs.</noscript>
+</main>
+<script>BUNDLE_JS</script>
+<!-- NOTICES -->
+</body></html>

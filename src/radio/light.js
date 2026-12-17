@@ -28,11 +28,11 @@ export function silks(models, seed) {
       vec4 curl=fieldAt(neuralB,field2,8,vec2(2.41*x+.16*t,phase+.217*t));
       float crestLine=bell(2.61*sin(1.3*x-2.4*t+.42*phase));
       float radius=1.41+.68*sin(1.34*x+t+phase)+.44*movement.x+.26*wash.w;
-      radius+=.46*crestLine*punch.x;
+      radius+=.45*crestLine*mass.x;
       float a=fx-.73*t+phase+.38*g.z+.38*wash.y+.23*inflect.x;
       float height=radius*sin(a)+.43*cos(3.4*x+.84*t)+.34*g.w;
       float wave=1.37*cos(a)+.43*curl.y+.51*sin(t*.47+phase);
-      float angle=2.6*x+1.43*cos(t*.79+phase)+.52*curl.z+movement.w+.56*reverb.x+.43*inflect.y;
+      float angle=2.6*x+1.43*cos(t*.79+phase)+.52*curl.z+movement.w+.56*reverb.x+.39*lean.y;
       float width=(.59+.143*B.y+.28*beat(int(k))+.28*punch.y*crestLine)*(.83+.43*sin(a*.62+t));
       vec2 q=turn(angle)*vec2(side*width,(side*side-.5)*.46*width);
       height+=q.x+.37*E.z+.17*sin(3.*a+F.w+side*3.);
@@ -68,7 +68,7 @@ export function silks(models, seed) {
     float gleam=pow(.5+.5*cos(st.y*tau*8.),7.);
     float rim=bell((st.y-.019)*112.)+.76*bell((st.y-.976)*139.);
     float light=.148+.38*edge+.93*streak+.346*gleam+1.16*rim;
-    light+=.62*rim*punch.z+.19*gleam*bell(3.1*sin(17.*st.x-1.64*swift));
+    light+=.64*rim*glintHit.z+.19*gleam*bell(3.1*sin(17.*st.x-1.64*swift));
     gl_FragColor=vec4(paint+.083*edge,alpha*light);
   `,
     }
@@ -133,10 +133,10 @@ export function prism(models, seed) {
       for(int i=4;i>=0;i--){
         float j=float(i);
         float n=i==4?petals*2.:petals;
-        float alpha=angular(phi+.5*j*tau/petals+swirl+.062*j*sin(.54*swift)+.043*(j-2.)*inflect.x,n);
+        float alpha=angular(phi+.5*j*tau/petals+swirl+.062*j*sin(.54*swift)+.031*(j-2.)*lean.x,n);
         vec2 q=vec2(cos(alpha),sin(alpha))*r;
         float activeRing=bell((r-.42-.29*j)*3.41);
-        float rad=.163*pow(1.817,j)*(1.+.114*punch.x*(1.-.21*j));
+        float rad=.163*pow(1.817,j)*(1.+.105*mass.x*(1.-.21*j));
         float outwards=beat(i*2);
         vec2 g=q/rad;
         float u=g.x+.046*lensing.y+.035*outwards;
@@ -157,7 +157,7 @@ export function prism(models, seed) {
         light+=hue*(.18*step(v,.114)+.11*step(.46,outline));
         light=mix(light,vec3(.009,.005,.016),1.-smoothstep(.005,.024,edge));
         light+=vec3(.89,.47,.119)*bell((wall-.041)*81.)*.78;
-        light+=hue*(.22+.44*beat(i*2+1)+.46*punch.z)*bell((line-.032)*56.);
+        light+=hue*(.22+.44*beat(i*2+1)+.46*glintHit.z)*bell((line-.032)*56.);
       }
       vec4 soul=fieldAt(neuralB,field3,8,uv*14.+.613*swift);
       light+=dye[2]*(.15+.074*soul.x)*bell(r*6.);
@@ -260,9 +260,9 @@ export function ferro(models, seed) {
       vec3 spines=.5+.5*cos(2.*nodes+sin(nodes.zxy));
       float serration=pow(max(0.,spines.x*spines.y*spines.z),2.13);
       float shape=sin(4.31*d.z+2.3*d.x+.74*swift)*cos(3.17*d.y-.57*swift);
-      float lobes=(.31+.21*punch.x)*shape+.21*f.w+.29*g.w+.163*h.y;
+      float lobes=(.31+.21*mass.x)*shape+.21*f.w+.29*g.w+.163*h.y;
       lobes+=.18*wave*(.51+punch.y)+.21*inflect.y*d.y*d.x;
-      float radius=1.93+lobes+.089*pulse+(.17+.55*pulse+.13*movement.x+.32*punch.x)*serration;
+      float radius=1.93+lobes+.089*pulse+(.17+.55*pulse+.13*movement.x+.32*mass.x)*serration;
       return radius*d*vec3(1.26+.13*movement.w,.96,1.06);
     }
   `,
@@ -334,8 +334,8 @@ export function helix(models, seed) {
       vec4 wave=fieldAt(neuralB,field2,8,vec2(v*.76-.22*swift,3.5));
       float angle=v*(1.32+.24*movement.y+.135*wash.y)+.84*swift+.46*twist.w+.37*wave.y+phase;
       float front=bell(2.61*sin(.83*abs(v)-1.97*swift+.29*inflect.z));
-      angle+=.31*inflect.x+.43*front*punch.y;
-      float radius=1.32+.27*twist.y+.17*wave.x+.23*movement.x+.31*swell+.34*front*(.36+punch.x);
+      angle+=.28*lean.x+.39*front*mass.y;
+      float radius=1.32+.27*twist.y+.17*wave.x+.23*movement.x+.31*swell+.34*front*(.36+mass.x);
       vec3 p=vec3(v,radius*cos(angle)*side,radius*sin(angle)*side);
       p.y+=.76*sin(.57*v-.38*swift)+.26*twist.z;
       p.z+=1.36*cos(v*.42+.29*swift)+.27*wave.w;
@@ -434,11 +434,11 @@ export function terrain(models, seed) {
       vec2 uv=ray.xy/max(.12,-ray.z);
       vec2 sun=uv-vec2(.17*movement.x+.039*reverb.x,.144+.066*movement.y+.034*wash.z);
       float d=length(sun);
-      float scale=.154+.016*movement.z+.023*punch.x;
+      float scale=.154+.016*movement.z+.023*mass.x;
       vec3 color=vec3(.002,.002,.012)+dye[1]*.24*bell(3.9*uv.y);
       color+=dye[2]*(.46*bell(8.71*uv.y)+.44*bell(3.11*d));
       float y=sun.y/scale;
-      float stripe=1.-smoothstep(.38-.29*y+.16*punch.y,.42-.29*y+.16*punch.y,fract((-y+.23)*7.7));
+      float stripe=1.-smoothstep(.38-.29*y+.137*mass.y,.42-.29*y+.137*mass.y,fract((-y+.23)*7.7));
       float disk=y>.24?1.:1.-stripe*sat(.61-.86*y);
       vec3 light=mix(dye[2]*1.6,vec3(1.68,1.18,.32),smoothstep(-.51,1.,y));
       color+=light*disk*(1.-smoothstep(scale-.0006,scale+.0006,d));
@@ -479,7 +479,7 @@ export function terrain(models, seed) {
       float summit=(1.62+.73*wash.y)*wall+.44*peak.z+.52*flow.z+.46*sin(uv.x+uv.y);
       float h=level+summit+(1.73+.67*movement.x+.37*peak.x+.43*wash.w)*energy;
       float front=bell(14.3*(age+.11-1.21*fract(.24*swift)));
-      h+=front*(.49+.62*punch.w)+.43*energy*punch.x;
+      h+=front*(.49+.56*mass.w)+.39*energy*mass.x;
       float width=17.1+29.3*age;
       x+=.043*inflect.x*front+.087*wash.y*sin(3.86*age+.29*clock);
       return vec3((x-.5)*width,-2.67+h-.83*age,5.41-age*27.);

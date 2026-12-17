@@ -8,6 +8,7 @@ export class Spectrum {
   constructor(nets, seed) {
     this.response = nets && new Response(nets, seed);
     this.values = new Float32Array(12);
+    this.resonance = new Float32Array(12);
     this.peaks = new Float32Array(12);
     this.attacks = new Float32Array(12);
     this.history = new Float32Array(128 * 12);
@@ -32,6 +33,7 @@ export class Spectrum {
       const diff = pressure - values[i];
       this.attacks[i] = Math.max(diff, Math.exp(-dt * 8.4) * this.attacks[i]);
       const v = (values[i] = mix(values[i], pressure, -Math.expm1(-dt * (diff > 0 ? 36 : 5.95))));
+      this.resonance[i] = mix(this.resonance[i], v, -Math.expm1(-dt * 8.65));
       this.history[this.head * 12 + i] = v;
       sum += v;
       moment += v * i;
@@ -41,7 +43,8 @@ export class Spectrum {
     this.mid = (values[3] + values[4] + values[5] + values[6] + values[7]) / 5;
     this.high = (values[8] + values[9] + values[10] + values[11]) / 4;
     this.drive = mix(this.drive, 0.53 * air.level + (0.47 * sum) / 12, -Math.expm1(-dt * 4.7));
-    this.travel += dt * (0.86 * this.drive + 0.45 * this.low + 0.74 * air.accent.body);
+    this.travel +=
+      dt * (0.59 * this.drive + 0.28 * this.low + 0.32 * (this.response?.mass[3] ?? air.accent.body));
   }
   ago(band, ticks) {
     return this.history[12 * ((this.head - ticks) & 127) + band];

@@ -75,7 +75,7 @@ export function lava(models, seed) {
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose,
-      { punch, inflect, wash, reverb } = w.meter.response;
+      { punch, inflect, wash, reverb } = w.movement.response;
     wax.reset();
     for (let i = 0; i < drops.length; i++) {
       const a = drops[i],
@@ -88,7 +88,7 @@ export function lava(models, seed) {
         0.034 * inflect[0] * Math.sin(phase);
       const z = 0.5 + 0.198 * Math.sin(0.82 * f + phase * 0.59) + 0.048 * a[1];
       const size = i % 4 === 0 ? 0.35 : 0.91 + 0.24 * a[6] + 0.17 * reverb[2];
-      const note = w.meter.values[i % 12];
+      const note = w.movement.resonance[i % 12];
       const fuel = size * (0.81 + 0.29 * note + 0.21 * punch[i % 4] + 0.19 * Math.sin(1.47 * f + a[4]));
       wax.addBall(x, y, z, Math.max(0.17, fuel), 53);
     }

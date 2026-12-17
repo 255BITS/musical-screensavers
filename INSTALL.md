@@ -16,7 +16,7 @@ Open **Steam → Settings → Customization → Screensaver**. Choose **midwinte
 
 In the paired Framework Home TV app on Bazzite, choose **Screensaver** in the left rail to start it immediately. Back or B returns to the dashboard. Reopen the Steam tile once after installing or updating the launcher. With the current launcher, later HTML updates load the next time you choose **Screensaver**.
 
-Choose **Music visuals** or press **Y** in Framework Home to skip the holidays for this session. Press **Y** during a holiday to switch to the collection or during a visual to advance to the next one. The next regular launch follows the calendar. Use the updated Framework Home launcher with version 1.5 or later of the saver to keep Steam’s own holiday viewer from covering an open music show. Only the paired TV gets these controls. In a browser preview of the local file, the Y key works too.
+Choose **Music visuals** or press **Y** in Framework Home to skip the holidays for this session. Press **Y** during a holiday to switch to the collection or during a visual to advance to the next one. A scene change takes a few seconds. Pressing **Y** while the images are changing queues one more skip. The next regular launch follows the calendar. Use the updated Framework Home launcher with version 1.5 or later of the saver to keep Steam’s own holiday viewer from covering an open music show. Only the paired TV gets these controls. In a browser preview of the local file, the Y key works too.
 
 ## Let the lights follow the music
 

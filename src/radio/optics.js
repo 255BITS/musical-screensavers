@@ -84,11 +84,11 @@ export function agate(models, seed) {
       vec4 seam=third(q*2.83-.39*t);
       float flow=.65*q.x+.51*q.y+.189*sin(5.*q.y+t)+.152*seam.x+.134*movement.z;
       float surge=bell(2.72*sin(3.1*flow-.87*swift));
-      float x=flow*2.26+.121*sin(q.x*7.-t)+.12*seam.z+.058*punch.x*surge+.041*inflect.y*sin(5.3*q.x-t);
+      float x=flow*2.26+.121*sin(q.x*7.-t)+.12*seam.z+.05*mass.x*surge+.037*lean.y*sin(5.3*q.x-t);
       float ink=.5+.5*sin(tau*x);
       float dark=.5+.5*cos(9.71*flow+.42*seam.y+t);
       float comb=trace(x*5.+.073*raylet.z,.114);
-      float accent=trace(x*2.-.114,.026+.026*punch.z);
+      float accent=trace(x*2.-.114,.026+.026*glintHit.z);
       float edge=trace(x*3.12+.26,.033);
       vec3 color=spectrumInk(.58*x+.089*t+.14*seam.x);
       vec3 pool=mix(dye[1]*.06, color, (.23+.98*ink)*(.13+.81*dark));
@@ -127,7 +127,7 @@ export function iris(models, seed) {
       vec4 arc=first(2.8*ring+.19*t+salt),petal=second(5.2*ring-.37*t);
       vec4 cord=third(turn(-.28*t)*9.1*p+.063*t);
       float count=floor(11.1+3.8*sin(salt));
-      float pupil=.181+.036*sin(1.67*t)+.033*wash.z+.088*punch.x;
+      float pupil=.181+.036*sin(1.67*t)+.033*wash.z+.082*mass.x;
       float angle=a+spin+.076*arc.y+.034*petal.w+.22*r;
       float ridges=cos(count*angle+.26*sin(3.*a+t));
       float outer=.728+.078*ridges+.029*petal.y+.053*wash.w;
@@ -141,7 +141,7 @@ export function iris(models, seed) {
       float heat=.27+.46*strand+.31*fiber+.142*ringlets+.33*energy;
       vec3 c=spectrumInk(.131*t+.52*x+.146*ridges+.16*arc.z+.082*sin(5.*a-t));
       c*=heat*taper*(.76+.43*petal.w+.66*energy*punch.w);
-      c+=dye[2]*strand*(.12+.53*punch.z)*taper;
+      c+=dye[2]*strand*(.12+.53*glintHit.z)*taper;
       c+=mix(dye[0],dye[2],.5+.41*arc.x)*(line(r-pupil,.008)+.62*line(r-outer,.004));
       c+=dye[1]*.173*bell((r-pupil)*25.);
       float periphery=(a-.42*spin)*count/tau;
@@ -150,7 +150,7 @@ export function iris(models, seed) {
       float spots=bell(7.*(oval-.77))+.73*bell(9.*(oval-.46));
       float fringe=trace(3.7*r+.15*ridges+.18*arc.w-.53*t,.046);
       float vane=abs(sin(pi*periphery+.38*arc.x));
-      float shape=1.19+.23*cos(tau*periphery)+.15*cord.y+.106*punch.x;
+      float shape=1.19+.23*cos(tau*periphery)+.15*cord.y+.106*mass.x;
       float feather=bell((r-shape)*4.38);
       float quill=trace(5.*vane+r*7.+.46*cord.z-.49*t,.129);
       float tip=bell(22.*(shape+.063*cos(31.*r-1.54*t)-r));
@@ -217,7 +217,7 @@ export function mosaic(models, seed) {
       float raylet=abs(h.x*.5-h.y*.866);
       float cut=trace(10.3*petal+.13*sin(12.41*angle+t)+.21*caustic.y,.103);
       float vine=line(petal-.11-.02*wing.y-.014*wash.y,.006);
-      float center=line(r-.126-.041*scallop-.019*punch.x,.006);
+      float center=line(r-.126-.041*scallop-.019*mass.x,.006);
       float stars=line(gem-.086,.006)+line(gem-.061,.002);
       float lattice=line(ridge,.009)+.37*line(ridge-.026,.003);
       vec3 ink=spectrumInk(.48*scallop+.02*reverb.x+.19*wing.x+.94*r-.26*t);
@@ -228,7 +228,7 @@ export function mosaic(models, seed) {
       color+=wheel(.44+.32*wing.z+.064*length(q)-.31*t+.27*wash.x)*enamel*(.32+.58*punch.y);
       color+=dye[2]*(.37*lattice+.68*vine+.43*stars+.32*center+.13*line(raylet,.003));
       color*=.54+.4*bell(1.84*length(q));
-      color+=dye[0]*(.29+.75*punch.z)*line(h.y-.02,.003)*bell(7.*(r-.278));
+      color+=dye[0]*(.29+.75*glintHit.z)*line(h.y-.02,.003)*bell(7.*(r-.278));
       color+=mix(ink,dye[2],.73)*bell(12.*r)*(1.+1.18*punch.x);
       color+=dye[2]*flare*.153*smoothstep(.54,.93,cut)*(.23+beat(6));
       vec3 midnight=vec3(.003,.003,.024)+dye[1]*.021;
@@ -269,7 +269,7 @@ export function julia(models, seed) {
       vec2 fixedPoint=.5*(vec2(1.,0.)+rootC(vec2(1.,0.)-4.*c));
       vec2 pivot=-rootC(rootC(-fixedPoint-c)-c);
       for(int j=0;j<5;j++)pivot=-rootC(pivot-c);
-      float zoom=exp(-3.34*sweep-.26*lens.z-.21*wash.z);
+      float zoom=exp(-3.34*sweep-.26*lens.z-.164*wash.z);
       vec2 p=turn(.49*t+.61*movement.x+.27*spin.x)*(xy+.29*lens.xy)*zoom;
       vec2 z=p+pivot*(.154+.846*smoothstep(.0,.612,sweep)-.26*zoom*sweep);
       float n=0.,m=dot(z,z),deriv=1.,trap=1000.,axis=1.0,petals=100.;

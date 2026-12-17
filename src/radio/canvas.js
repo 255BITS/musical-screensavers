@@ -5,12 +5,13 @@ import { Movement } from '../holidays/direction.js';
 import { Playlist } from './playlist.js';
 import { pieces } from './catalog.js';
 import { Spectrum } from './meter.js';
+import { Motion } from './motion.js';
 import { Table } from './table.js';
 import { sketches } from './sketches.js';
 
 // Flat illustrations for browsers without accelerated WebGL. All scenes
 // use the same music interpretation, director and three learned fields
-// as their 3D counterparts. Reuse a single layer for the dissolve.
+// as their 3D counterparts. Reuse one layer to draw the departing view.
 function paper(c) {
   const rect = (x, y, w, h, color) => {
     c.fillStyle = color;
@@ -67,6 +68,7 @@ function sheet(models, row) {
   const air = new Currents(models, random(seed ^ 2145));
   const driver = new Movement(models.nets[name], seed);
   const meter = new Spectrum(models.nets, seed);
+  const motion = new Motion(name, driver, meter);
   if (MIDWINTER_QA) row.meter = meter;
   const nets = pieces[name].slice(1).map((n) => models.nets[n]);
   const sample = (i) => nets[i].sample(rng, 0.183);
@@ -86,12 +88,9 @@ function sheet(models, row) {
     colors,
     table,
     meter,
-    punch: meter.response.punch,
-    inflect: meter.response.inflect,
-    wash: meter.response.wash,
-    reverb: meter.response.reverb,
-    m: meter.values,
-    v: driver.pose,
+    ...motion.response,
+    m: motion.resonance,
+    v: motion.pose,
   };
   let step = 0;
   return (pad, music) => {
@@ -99,11 +98,13 @@ function sheet(models, row) {
     const end = Math.floor(row.elapsed * 30 + 0.0001);
     if (!MIDWINTER_QA && end > step + 5) step = end - 5;
     for (; step < end; step++) {
+      motion.capture();
       air.advance(1 / 30, music);
       meter.step(1 / 30, air);
       driver.step(1 / 30, air);
       table?.advance(1 / 30, driver.tempo, meter, driver.pose);
     }
+    motion.read(row.elapsed * 30 - step);
     const { width, height } = c.canvas;
     const s = Math.min(height / 900, width / 1090);
     c.save();
@@ -112,7 +113,7 @@ function sheet(models, row) {
     const w = width / (2 * s),
       h = height / (2 * s);
     rect(-w, -h, 2 * w, 2 * h, gradient(0, -h, 0, h, '#030714', '#141733', '#080315'));
-    const t = driver.tempo + 0.52 * meter.travel + meter.response.flow;
+    const t = motion.time;
     const v = data.v;
     for (let i = 0; i < 512; i++) {
       const x = w * (fields[0][i][0] + 0.51 * fields[1][i][3]) + 0.036 * w * Math.cos(t + i);
@@ -129,35 +130,35 @@ function sheet(models, row) {
     return air.level;
   };
 }
-export function visualCanvas(canvas, models, seed) {
+export function visualCanvas(canvas, models, seed, crossing) {
   const only = MIDWINTER_QA ? window.testScene : null;
   const program = new Playlist(seed, only, models.nets.setlist);
   const pad = paper(canvas.getContext('2d', { alpha: false }));
-  const buffer = document.createElement('canvas');
-  const overlay = paper(buffer.getContext('2d', { alpha: false }));
+  const overlay = paper(crossing.layer);
   function resize() {
     const [x, y] = viewport(1600);
-    for (const layer of [canvas, buffer]) {
-      if (layer.width !== x) layer.width = x;
-      if (layer.height !== y) layer.height = y;
-    }
+    if (canvas.width !== x) canvas.width = x;
+    if (canvas.height !== y) canvas.height = y;
+    pad.c.resetTransform();
   }
   resize();
   const prepare = (row) => (row.sketch ??= sheet(models, row));
   return {
     resize,
+    get name() {
+      return program.current.name;
+    },
     skip: () => program.skip(),
     draw(t, music) {
-      program.advance(t, music);
+      const changed = program.advance(t, music);
       const { current, upcoming, outgoing, blend } = program;
+      if (changed) {
+        crossing.fixed = null;
+        crossing.begin(outgoing.name, current.name, current.fade);
+      }
       if (upcoming) prepare(upcoming);
       const level = prepare(current)(pad, music);
-      if (outgoing) {
-        prepare(outgoing)(overlay, music);
-        pad.c.globalAlpha = blend;
-        pad.c.drawImage(buffer, 0, 0);
-        pad.c.globalAlpha = 1;
-      }
+      if (outgoing) prepare(outgoing)(overlay, music);
       if (MIDWINTER_QA)
         return {
           scene: current.name,

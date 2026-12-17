@@ -1,0 +1,100 @@
+"""Negative controls for cue leakage, conditional collapse and temporal drift."""
+
+import gzip
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import torch
+from audition import load
+from crossings import NAMES, PARTICLES, PATHS, Probe, cards, pairs, target
+
+
+class CrossingTests(unittest.TestCase):
+    def test_no_ordered_pair_leaks_between_splits(self):
+        train, valid, test = [
+            set(map(tuple, pairs(p).tolist())) for p in ("train", "valid", "holdout")
+        ]
+        self.assertEqual((len(train), len(valid), len(test)), (1480, 250, 250))
+        scenes = range(len(cards()))
+        all_pairs = {(i, j) for i in scenes for j in scenes if i != j}
+        self.assertEqual(train | valid | test, all_pairs)
+        self.assertFalse(train & valid or valid & test or train & test)
+        self.assertTrue(torch.equal(pairs("holdout"), pairs("reef")))
+
+    def test_ignoring_style_can_hide_behind_perfect_alignment(self):
+        rng = torch.Generator().manual_seed(26)
+        prior = torch.randn(PARTICLES, 6, generator=rng)
+        sound = torch.rand(128, 4, generator=rng) * 2 - 1
+        for name in ["segue", *PATHS]:
+            with (
+                self.subTest(name=name),
+                patch("crossings.observations", return_value=sound),
+            ):
+                probe = Probe(name, "holdout")
+
+                def ignore_style(x, name=name):
+                    return target(name, x[:, 6:], torch.zeros_like(x[:, :6]))
+
+                bad = probe.check(ignore_style, prior)
+                self.assertGreater(bad["aligned"], 0.999)
+                self.assertLess(abs(bad["shuffled"]), 0.1)
+                self.assertEqual(bad["variation"], 0)
+                self.assertEqual(bad["spread_error"], 1)
+
+    def test_good_marginals_can_still_ignore_the_cue(self):
+        # Preserve every output and the entire projected distribution.
+        # Reassign the results to the wrong conditions in a fixed order.
+        rng = torch.Generator().manual_seed(180)
+        sound = torch.rand(128, 4, generator=rng) * 2 - 1
+        style = torch.rand(PARTICLES, 6, generator=rng) * 2 - 1
+        with patch("crossings.observations", return_value=sound):
+            probe = Probe("ribbons", "holdout")
+
+        def right(x):
+            return target("ribbons", x[:, 6:], x[:, :6])
+
+        good = probe.check(right, style)
+        wrong = probe.check(lambda x: right(x).roll(67, 0), style)
+        self.assertAlmostEqual(good["w1"], wrong["w1"], places=6)
+        self.assertAlmostEqual(good["variation"], wrong["variation"], places=6)
+        self.assertGreater(good["center_alignment"], 0.9)
+        self.assertLess(abs(wrong["center_alignment"]), 0.1)
+
+    def test_clock_training_archive_is_finite_and_complete(self):
+        data = gzip.decompress(Path(__file__).with_name("coverage.bin.gz").read_bytes())
+        rows = np.frombuffer(data, dtype="<f4", offset=32).reshape(-1, 24)
+        self.assertEqual(rows.shape, (8064, 24))
+        self.assertTrue(np.isfinite(rows).all())
+        self.assertTrue((rows[:, 16:] >= 0).all())
+        self.assertTrue((rows[:, 16:].sum(axis=1) > 0.9).all())
+        self.assertEqual(np.unique(rows[:, :8], axis=0).shape[0], 2 * len(PATHS))
+
+    def test_saved_priors_and_temporal_evidence(self):
+        models = Path(__file__).resolve().parents[1] / "models"
+        for name in NAMES:
+            with self.subTest(name=name):
+                net, z, meta = load(models, name, PARTICLES)
+                self.assertEqual(torch.unique(z, dim=0).shape[0], PARTICLES)
+                self.assertTrue(torch.isfinite(z).all())
+                self.assertGreater(meta["gan_prior_shift"], 0.001)
+                self.assertEqual(meta["pack"], 8)
+                self.assertEqual(
+                    meta["temporal"] > 0, name in PATHS or name == "legato"
+                )
+                self.assertLess(meta["holdout_w1"][1], meta["holdout_w1"][0])
+                if name not in PATHS:
+                    continue
+                # Use fresh cue values so this also runs without any encoded songs.
+                rng = torch.Generator().manual_seed(122)
+                with patch(
+                    "crossings.observations",
+                    return_value=torch.rand(191, 4, generator=rng) * 2 - 1,
+                ):
+                    probe = Probe(name, "holdout")
+                result = probe.check(net, z)
+                self.assertGreater(result["center_alignment"], 0.8)
+                self.assertLess(abs(result["variation"] - 1), 0.21)
+                self.assertLess(abs(result["speed_ratio"] - 1), 0.21)
+                self.assertLess(abs(result["shuffled"]), 0.11)

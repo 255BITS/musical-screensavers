@@ -56,7 +56,7 @@ export function eclipse(models, seed) {
       vec3 fire=ramp(.31+.6*prominence+.16*current.w-.17*r+.19*wash.x);
       float rim=bell(33.*(r-edge+.006));
       float flash=bell(6.83*length(d-vec2(sin(t*2.),cos(t*2.))));
-      float reach=.46+.58*ray+.16*wash.z+.36*punch.x*prominence;
+      float reach=.46+.58*ray+.16*wash.z+.32*mass.x*prominence;
       float fog=exp(-above/max(.23,reach));
       vec3 flareLight=mix(dye[1],dye[2],.61+.14*current.y);
       vec3 color=fire*fog*(.42*ray+.18*wind)
@@ -82,7 +82,7 @@ export function eclipse(models, seed) {
     float longitude=tau*(arm+.28*C.x)/12.+.087*swift+.17*movement.z+.09*wash.y;
     float heave=.6+.31*sin(drift)+.19*B.y+.13*D.x;
     float force=beat(band);
-    float rise=.51+heave*(.64+.54*layer)+.37*force+.36*punch.x*(.5+.5*cos(arm));
+    float rise=.51+heave*(.64+.54*layer)+.37*force+.36*mass.x*(.5+.5*cos(arm));
     vec3 c=A.xyz;
     decode(gl_InstanceID);
     float side=sin(theta)*(.074*E.w+.15*A.z+.031*inflect.y);
@@ -138,13 +138,13 @@ export function eclipse(models, seed) {
 // A moving nave of twelve twisted bays. Build the glass, its embossed
 // leading, and the floating ribs from the same continuous cross-section.
 const nave = `
-  float phase(float z){return z-.93*swift;}
+  float phase(float z){return z-.58*swift;}
   vec3 tunnel(float a,float z,float depth){
     float wave=phase(z);
     float ray=cos(6.*a+.44*sin(.87*wave));
     float r=2.37+.19*ray+.063*cos(12.*a)+.17*sin(wave*.81)+depth;
-    r+=.13*movement.x+.17*sin(3.*a-.32*wave)*wash.y;
-    float angle=a+.102*wave+.23*sin(.49*wave+.71*movement.w)+.22*reverb.x;
+    r+=.13*movement.x+.12*sin(3.*a-.32*wave)*lean.y;
+    float angle=a+.102*wave+.23*sin(.49*wave+.71*movement.w)+.14*reverb.x;
     return vec3(vec2(cos(angle),sin(angle))*r+
       vec2(.74*sin(.23*wave+.39*movement.y),.57*cos(.27*wave+.43*movement.z)),z);
   }
@@ -201,7 +201,7 @@ export function vitrail(models, seed) {
     float seam=abs(abs(q.x)-1.), arch=abs(abs(q.y)-1.87);
     float bars=min(seam,arch);
     float rim=abs(r-.83);
-    float petal=r-.435-.216*leaf-.067*glass.y-.103*punch.x;
+    float petal=r-.435-.216*leaf-.067*glass.y-.089*mass.x;
     float knot=length(abs(q)-vec2(.5,1.36+.11*flint.w));
     float panel=abs(q.y)-.73*abs(q.x)-.892;
     float tip=abs(q.x)+abs(q.y)*.33-.91;
@@ -222,7 +222,7 @@ export function vitrail(models, seed) {
     float pane=(.083+.31*vol+.22*cloud+.18*flower.y+.37*pulse*punch.w);
     vec3 color=ink*max(.05,pane)*joint*(1.-.68*spoke);
     color+=mix(halo,dye[1],.46)*bell(veins*8.)*joint*(.19+.47*punch.y);
-    color+=halo*anther*(.64+.76*punch.z)+vec3(1.,.57,.21)*(.38*trim+.13*glint);
+    color+=halo*anther*(.64+.76*glintHit.z)+vec3(1.,.57,.21)*(.38*trim+.13*glint);
     color*=.31+.71*bell((depth-5.21)*.23);
     color*=.54+.69*smoothstep(.0,.108,bars);
     float haze=smoothstep(7.,26.,depth);
@@ -238,7 +238,7 @@ export function vitrail(models, seed) {
     4,
     `
     float arch=floor(id/12.);
-    float d=mod(2.9*arch+1.27-.93*swift,46.4);
+    float d=mod(2.9*arch+1.27-.58*swift,46.4);
     float z=1.27-d;
     float x=st.x;
     float across=.11*(st.y-.5);
@@ -256,12 +256,12 @@ export function vitrail(models, seed) {
     w,
     1104,
     `
-    float z=mod(.93*swift+id*.35157,31.)-29.8;
+    float z=mod(.58*swift+id*.35157,31.)-29.8;
     float a=tau*fract(id*.618034);
     p=tunnel(a,z,-.37-.27*A.x-.152*B.z-.15*C.w);
     size=.025+.06*sq(F.y)+.027*punch.z;
     paint=ramp(.74+.28*E.x);
-    alpha=(.56+.66*beat(idx))*(1.-smoothstep(11.,21.,-z));
+    alpha=(.56+.47*beat(idx)+.25*glintHit.z)*(1.-smoothstep(11.,21.,-z));
   `,
     { code: nave }
   );

@@ -82,13 +82,13 @@ test('five complete shuffled cycles never repeat a family or replay a recent vis
         assert.ok(!order.slice(-6).includes(row.name), row.name + ' repeated too soon');
         assert.notEqual(pieces[row.name][0], pieces[order.at(-1)]?.[0]);
         assert.ok(row.length >= 27.5 && row.length <= 52.5);
-        assert.ok(row.fade >= 1.24 && row.fade <= 2.42);
+        assert.ok(row.fade >= 2.28 && row.fade <= 3.16);
         assert.ok(!seeds.has(row.seed));
         seeds.add(row.seed);
         bag.add(row.name);
         order.push(row.name);
         assert.equal(playlist.entries.length, 1);
-        t += row.length - 4;
+        t += row.length - row.elapsed - 4;
         assert.ok(!playlist.advance(t, i % 2 ? beat(t) : silence));
         assert.equal(playlist.entries.length, 2);
         const pending = playlist.upcoming;
@@ -125,16 +125,16 @@ test('preparation happens once, skips coalesce, and at most two pieces are held'
   p.skip();
   assert.equal(p.advance(t + 0.01), true);
   assert.equal(p.current, queued);
-  assert.equal(p.current.fade, 0.72);
+  assert.equal(p.current.fade, 1.34);
   assert.equal(p.visits, 2);
   p.skip();
   p.skip();
   assert.equal(p.advance(t + 0.42), false);
-  assert.equal(p.advance(t + 0.76), true);
+  assert.equal(p.advance(t + 1.39), true);
   assert.equal(p.outgoing, queued);
   assert.equal(p.visits, 3);
   assert.ok(!p.entries.includes(first));
-  p.advance(t + 2.01);
+  p.advance(t + 2.76);
   assert.equal(p.entries.length, 1);
   assert.throws(() => p.advance(0), /forward/);
 });
@@ -306,4 +306,31 @@ test('eight arms curl independently without stretching the segments or flipping 
     assert.equal(new Set(lengths).size, 8);
     assert.ok(swing.every((d) => d > 0.5));
   }
+});
+test('an unlinked skip never freezes the old world or consumes an extra selection', () => {
+  const p = list(119),
+    old = p.current;
+  p.skip();
+  assert.equal(p.advance(2, beat(0), false), false);
+  const incoming = p.upcoming;
+  for (let tick = 1; tick <= 45; tick++) {
+    if (tick % 9 === 0) p.skip();
+    assert.equal(p.advance(2 + tick / 30, beat(1), false), false);
+    assert.equal(p.current, old);
+    assert.equal(p.upcoming, incoming);
+    assert.equal(p.entries.length, 2);
+    assert.equal(p.blend, 0);
+    assert.equal(incoming.elapsed, 0);
+  }
+  assert.equal(old.elapsed, 3.5);
+  assert.equal(p.advance(3.55, beat(0), true), true);
+  assert.equal(p.outgoing, old);
+  assert.equal(p.current, incoming);
+  assert.equal(p.current.fade, 1.34);
+  assert.equal(p.advance(3.55, beat(1), true), false);
+  assert.equal(p.blend, 1);
+  assert.equal(p.advance(5, beat(0), false), false);
+  assert.equal(p.upcoming, null);
+  assert.equal(p.entries.length, 1);
+  assert.equal(p.visits, 2);
 });

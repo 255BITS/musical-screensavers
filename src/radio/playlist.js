@@ -84,13 +84,13 @@ export class Playlist {
       visits: 1,
       seed: Math.floor(rng() * 4294967296),
       length: mix(27.5, 52.5, clamp(0.5 + 0.48 * score[8])),
-      fade: mix(1.24, 2.42, clamp(0.5 + 0.48 * score[9])),
+      fade: mix(2.28, 3.16, clamp(0.5 + 0.48 * score[9])),
     };
   }
   skip() {
     if (!this.still) this.requested = true;
   }
-  advance(time, music = silence) {
+  advance(time, music = silence, ready = true) {
     if (time < this.time) throw Error('Simulation time must move forward');
     const dt = time - this.time;
     this.time = time;
@@ -110,12 +110,14 @@ export class Playlist {
       this.upcoming = this.select();
       this.entries.push(this.upcoming);
     }
+    // The current world keeps advancing until its successor can draw.
+    if (!ready) return false;
     // Cut near a transient, with a short deadline even in silence.
     if (!this.requested && (wait < -1.5 || (wait < (music.level > 0.04 ? 1.23 : 0) && music.beat < 0.28)))
       return false;
     this.current = this.upcoming;
     this.upcoming = null;
-    if (this.requested) this.current.fade = 0.72;
+    if (this.requested) this.current.fade = 1.34;
     this.requested = false;
     this.outgoing = active;
     this.blend = 1;

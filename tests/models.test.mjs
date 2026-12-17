@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { catalog, seasonalModels } from '../src/holidays/catalog.js';
 import { radioModels, fields, responseModels } from '../src/radio/catalog.js';
+import { passageModels } from '../src/transitions/direction.js';
 import { generate } from '../src/particle.js';
 import { packModel } from '../tools/weights.mjs';
 import { unpackModel } from '../src/weights.js';
@@ -15,15 +16,15 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 117);
+  assert.equal(names.length, 128);
   assert.equal(new Set(seasonalModels).size, 25);
   assert.equal(new Set(radioModels).size, 55);
-  for (const name of [...seasonalModels, ...radioModels, ...responseModels])
+  for (const name of [...seasonalModels, ...radioModels, ...responseModels, ...passageModels])
     assert.ok(names.includes(name), name);
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    96
+    107
   );
 });
 test('all directors and fields match the paired training results', () => {
@@ -65,7 +66,8 @@ for (const name of names)
     assert.ok(info.validation.some(([step]) => step === info.selected));
     assert.equal(info.validation.at(-1)[0], info.steps);
     assert.equal(info.batch, 64);
-    assert.equal(info.count, info.out_dim ? 1536 : 2048);
+    const compact = passageModels.includes(name) || name === 'legato';
+    assert.equal(info.count, compact ? 384 : info.out_dim ? 1536 : 2048);
     assert.equal(info.hidden, info.out_dim ? 48 : 32);
     if (!info.out_dim) {
       assert.equal(info.prior_sigma, 0);
@@ -80,7 +82,25 @@ for (const name of names)
       if (['dial', 'butterfly'].includes(name)) assert.equal(info.recipe_options.rhbi_thermal_tau, 0.00525);
     } else {
       assert.ok([8, 12].includes(info.out_dim));
-      if (responseModels.includes(name)) {
+      if (compact) {
+        const sequence = name !== 'pace' && name !== 'segue';
+        assert.equal(info.condition_dim, 16);
+        assert.equal(info.condition.length, 16);
+        assert.equal(info.out_dim, 8);
+        assert.equal(
+          info.sampling,
+          { pace: 'rendered-coverage', legato: 'score-history' }[name] ?? 'scene-pairs'
+        );
+        assert.ok([6, 8].includes(info.z_dim));
+        assert.ok([5000, 8200].includes(info.steps));
+        assert.ok([4, 8].includes(info.pack));
+        assert.equal(info.temporal > 0, sequence);
+        const h = info.holdout;
+        assert.ok(h.aligned > 0.58 && h.center_alignment > 0.77 && Math.abs(h.shuffled) < 0.05);
+        assert.ok(h.center_error < 0.13 && h.spread_error < 0.12 && Math.abs(h.variation - 1) < 0.15);
+        if (sequence) assert.ok(h.velocity_error < 0.56 && Math.abs(h.speed_ratio - 1) < 0.16);
+        assert.throws(() => generate(bytes), /condition/);
+      } else if (responseModels.includes(name)) {
         assert.equal(info.condition_dim, 16);
         assert.equal(info.condition.length, 16);
         assert.equal(info.out_dim, 8);

@@ -17,6 +17,8 @@ for (const forbidden of [
   'testScene',
   'testSeed',
   'testMusic',
+  'testTransition',
+  'testPlates',
   'omitBlock',
   'muteLamp',
   'testCut',
@@ -46,13 +48,21 @@ async function slowDisplay(browser) {
       let callbacks = [],
         time;
       window.requestAnimationFrame = (callback) => callbacks.push(callback);
-      window.advance = (frames) => {
+      window.advance = async (frames) => {
+        const context = document.querySelector('canvas').getContext('webgl2');
+        const sample = new Uint8Array(4);
         time ??= performance.now();
         for (let i = 0; i < frames; i++) {
           const next = callbacks;
           callbacks = [];
           time += 125;
           for (const callback of next) callback(time);
+          // Deliver each synthetic refresh in its own task and drain the
+          // GPU, as an 8 Hz display would between these simulated ticks.
+          context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, sample);
+          // Read the last frame below before the browser presents and
+          // discards its drawing buffer.
+          if (i + 1 < frames) await new Promise((resolve) => setTimeout(resolve, 0));
         }
         const canvas = document.querySelector('canvas');
         const gl = canvas.getContext('webgl2');
@@ -128,26 +138,37 @@ for (const disable of [false, true]) {
       await page.waitForFunction((old) => document.querySelector('canvas') !== old, surface);
       // Compare a small patch of sky well clear of the lettering and
       // the moving figure. Its palette must change with the calendar.
-      const sky = async () =>
-        page.evaluate(async () => {
-          await new Promise((resolve) => {
-            let frames = 8;
-            function next() {
-              if (--frames === 0) resolve();
-              else requestAnimationFrame(next);
-            }
-            requestAnimationFrame(next);
-          });
+      await page.evaluate(() => {
+        window.sky = () => {
           const canvas = document.querySelector('canvas');
           const ctx = canvas.getContext('2d');
           const data = ctx.getImageData(7, Math.floor(0.35 * canvas.height), 72, 12).data;
           let green = 0;
           for (let i = 1; i < data.length; i += 4) green += data[i];
           return (green * 4) / data.length;
-        });
-      const before = await sky();
+        };
+      });
+      await page.waitForFunction(() => window.sky() > 19);
+      const before = await page.evaluate(() => window.sky());
       await page.clock.setFixedTime(new Date(2027, 1, 14));
-      const after = await sky();
+      // A holiday change travels across the picture. Eight refreshes
+      // in, this patch can still be on the departing side. Require a
+      // sustained change even after a slow fallback completes.
+      const after = await page.evaluate(async (before) => {
+        const start = performance.now();
+        let since;
+        while (performance.now() - start < 15000) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const now = performance.now();
+          if (now - start < 1800) continue;
+          const value = window.sky();
+          if (value > 10 && value < before - 9) {
+            since ??= now;
+            if (now - since > 180) return value;
+          } else since = undefined;
+        }
+        throw Error('Sky failed to settle, green channel ' + before + ' to ' + window.sky());
+      }, before);
       assert.ok(before > after + 9 && after > 10, 'Canvas did not change palettes after context loss');
     }
     await surface.dispose();

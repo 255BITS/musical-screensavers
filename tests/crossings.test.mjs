@@ -1,0 +1,147 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  Crossings,
+  instruments,
+  lanes,
+  mapClock,
+  paceCondition,
+  samplePath,
+} from '../src/transitions/direction.js';
+import cards from '../src/transitions/scenes.json' with { type: 'json' };
+import { names } from '../src/radio/catalog.js';
+import { menu } from '../src/program.js';
+import { catalog } from '../src/holidays/catalog.js';
+import { models } from './load.mjs';
+import { beat } from '../tools/music.mjs';
+import { silence } from '../src/audio.js';
+
+const scenes = Object.keys(cards);
+const nets = models.nets;
+const loud = { bass: 0.88, mid: 0.36, high: 0.13, beat: 0.9, level: 0.86, edge: 0.9 };
+function play(kind, { seed = 3345, from = 'octopus', to = 'pulsar', input = loud, aspect = 16 / 9 } = {}) {
+  const show = new Crossings(nets, seed);
+  for (let i = 1; i <= 146; i++) show.listen(i / 30, input);
+  const pass = show.begin(from, to, 2.65, { kind, aspect });
+  return { pass, show };
+}
+function distance(x, y) {
+  return Math.hypot(...x.map((v, i) => v - y[i])) / Math.sqrt(x.length);
+}
+
+test('every ordered scene pair gets a complete, monotone crossing with a repeat guard', () => {
+  assert.deepEqual(
+    scenes.toSorted(),
+    [...names, ...menu.map((row) => row[0]), ...Object.keys(catalog)].toSorted()
+  );
+  assert.equal(scenes.length, 45);
+  for (const row of Object.values(cards)) assert.ok(row.length === 8 && row.every((x) => Math.abs(x) <= 1));
+  const show = new Crossings(nets, 111);
+  const prior = [];
+  const uses = new Map(instruments.map((s) => [s, 0]));
+  let t = 0;
+  for (const from of scenes)
+    for (const to of scenes) {
+      if (from === to) continue;
+      t += 6.37;
+      show.listen(t, beat(t));
+      const cue = show.begin(from, to, 2.4);
+      assert.ok(!prior.slice(-3).includes(cue.kind));
+      prior.push(cue.kind);
+      if (prior.length >= 18) assert.equal(new Set(prior.slice(-18)).size, instruments.length);
+      uses.set(cue.kind, uses.get(cue.kind) + 1);
+      assert.equal(cue.source, from);
+      assert.equal(cue.destination, to);
+      assert.equal(cue.controls[0], 0);
+      assert.equal(cue.strands.length, lanes * 16);
+      assert.ok(cue.strands.every(Number.isFinite));
+      let prev = 0;
+      for (let i = 1; i < 72; i++) {
+        show.now = t + i / 30;
+        const { controls: c } = show.sample();
+        assert.ok(c[0] >= prev && c[0] - prev < 0.085);
+        assert.ok(c.every((v) => Math.abs(v) <= 1));
+        prev = c[0];
+      }
+      assert.ok(prev > 0.97);
+      show.now = t + 2.4;
+      assert.equal(show.sample(), null);
+      assert.equal(show.active, null);
+    }
+  assert.equal(show.count, 45 * 44);
+  for (const [kind, count] of uses)
+    assert.ok(count > 110 && count < 490, kind + ' selected ' + count + ' times');
+});
+
+test('clock inversion is continuous at knots and cannot overshoot', () => {
+  const points = [0, 0.02, 0.17, 0.35, 0.61, 0.7, 0.81, 0.95, 1];
+  for (let i = 1; i < 8; i++) {
+    const q = points[i];
+    assert.equal(mapClock(points, q), i / 8);
+    const e = 1e-7;
+    const a = (mapClock(points, q) - mapClock(points, q - e)) / e;
+    const b = (mapClock(points, q + e) - mapClock(points, q)) / e;
+    assert.ok(Math.abs(a - b) < 0.001);
+  }
+  assert.equal(mapClock(points, 0), 0);
+  assert.equal(mapClock(points, 1), 1);
+  let at = 0;
+  for (let j = 1; j <= 10000; j++) {
+    const next = mapClock(points, j / 10000);
+    assert.ok(next > at && next <= 1);
+    at = next;
+  }
+});
+
+for (const kind of instruments) {
+  test(kind + ' holds its latent through a gesture and responds to both views and the music', () => {
+    const base = play(kind).pass;
+    assert.deepEqual(base, play(kind).pass);
+    for (const change of [{ from: 'railway' }, { to: 'garden' }, { input: silence }, { seed: 6246 }]) {
+      const other = play(kind, change).pass;
+      assert.ok(
+        distance(base.points, other.points) > 0.065,
+        'weak trajectory response ' + JSON.stringify(change)
+      );
+      assert.ok(distance(base.scores, other.scores) > 0.05, 'weak route response');
+      assert.ok(distance(base.strands, other.strands) > 0.06);
+    }
+    const portrait = play(kind, { aspect: 9 / 16 }).pass;
+    assert.deepEqual(portrait.points, base.points);
+    assert.ok(distance(base.knots, portrait.knots) > 0.0005);
+    assert.ok(paceCondition(base, 16 / 9).every((x) => Math.abs(x) <= 1));
+    const end = new Float32Array(8);
+    samplePath(base, 1, end);
+    assert.equal(end[0], 1);
+    const { show, pass } = play(kind, { input: silence });
+    const reference = play(kind, { input: silence });
+    const evaluated = nets[kind].evaluations;
+    let highlights = 0;
+    for (let j = 1; j < 78; j++) {
+      show.listen(pass.start + j / 30, loud);
+      reference.show.listen(pass.start + j / 30, silence);
+      const a = show.sample().controls,
+        b = reference.show.sample().controls;
+      assert.deepEqual(a.slice(0, 6), b.slice(0, 6));
+      highlights += Math.abs(a[6] - b[6]) + Math.abs(a[7] - b[7]);
+      assert.strictEqual(show.sample(), pass);
+      assert.ok(pass.sound[3] > reference.pass.sound[3]);
+    }
+    assert.ok(highlights > 3, kind + ' missed a change during the passage');
+    assert.equal(nets[kind].evaluations - evaluated, 154);
+  });
+}
+
+test('a known cue consumes exactly one routing draw, one clock, and one family of trajectories', () => {
+  const used = () => [nets.segue, nets.pace, ...instruments.map((k) => nets[k])].map((n) => n.evaluations);
+  const before = used();
+  const { pass } = play(undefined);
+  assert.deepEqual(
+    used().map((n, i) => n - before[i]),
+    [1, 1, ...instruments.map((k) => (k === pass.kind ? 25 + 2 * lanes : 0))]
+  );
+  assert.throws(() => play('unknown'), /Unknown transition/);
+  const show = new Crossings(nets, 8);
+  show.listen(15, beat(15));
+  assert.equal(show.begin('hearth', 'illumination', 2, { kind: 'ink', elapsed: 3, aspect: 1.5 }), null);
+});

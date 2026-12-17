@@ -8,6 +8,7 @@ import { almanac, countdown, clockHands, greetingFor } from './calendar.js';
 import { catalog } from './catalog.js';
 import { celebration, dialMotion } from './canvas-day.js';
 import { Movement } from './direction.js';
+import { Paper } from '../transitions/paper.js';
 import { visualCanvas } from '../radio/canvas.js';
 
 const { sin, cos } = Math;
@@ -149,7 +150,7 @@ function canvasScene(canvas, models, seed, entry) {
     if (canvas.height !== height) canvas.height = height;
   }
   resize();
-  function draw(t, music, date, event) {
+  function draw(t, music, date, event, ending = false) {
     const dt = clamp(t - prev, 0, 0.164);
     prev = t;
     if (dt) {
@@ -235,7 +236,7 @@ function canvasScene(canvas, models, seed, entry) {
     }
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
-    if (words && q < 0.7) {
+    if (!ending && words && q < 0.7) {
       titles.update(t, trails, seed ^ 829, seconds > 1 ? greetingFor(event, seconds - 1) : null);
       const a = shot.width * width,
         b = shot.height * h;
@@ -283,31 +284,81 @@ function canvasScene(canvas, models, seed, entry) {
 
 export function calendarCanvas(canvas, models, seed, mode = {}) {
   const current = almanac(mode);
-  let key, scene, origin;
-  function select(event, t) {
-    if (key === event.key) return;
-    key = event.key;
+  const paper = new Paper(canvas, models.nets, seed);
+  let entry,
+    scene,
+    origin,
+    bridge,
+    request = false;
+  const name = () => scene.name ?? (entry.name === 'christmas' ? 'illumination' : entry.name);
+  function select(event, t, music, date, manual) {
+    if (entry?.key === event.key) return;
+    let previous,
+      quick = false;
+    if (scene) {
+      previous = name();
+      quick = entry.name === 'midnight' && event.name === 'midnight' && event.phase === 'day';
+      if (manual) {
+        bridge = { scene, entry, origin };
+      } else {
+        // Keep yesterday's date or a countdown off today's screen.
+        scene.draw(t - origin, music, date, entry, true);
+        if (paper.fixed) paper.paint();
+        paper.freeze();
+      }
+    }
+    entry = event;
     origin = t;
-    if (event.name === 'music') scene = visualCanvas(canvas, models, seed);
-    else
-      scene =
-        event.name === 'christmas'
+    scene =
+      event.name === 'music'
+        ? visualCanvas(canvas, models, seed, paper)
+        : event.name === 'christmas'
           ? everlight(canvas, models, seed)
           : canvasScene(canvas, models, seed, event);
+    if (previous) paper.begin(previous, name(), quick ? 0.748 : 1.74);
   }
   select(current(), 0);
   return {
-    resize: () => scene.resize(),
+    resize() {
+      scene.resize();
+      paper.resize();
+    },
+    ...(MIDWINTER_QA ? { plates: () => paper.plates } : {}),
     music() {
-      mode.musicOnly = true;
-      scene.skip?.();
+      request = true;
     },
     draw(t, music = silence) {
+      if (MIDWINTER_QA && window.testMusic) music = window.testMusic(t);
+      paper.motion.listen(t, music);
+      const busy = paper.motion.sample();
+      if (!busy) {
+        bridge = null;
+        paper.fixed = null;
+      }
+      const manual = request && !busy;
+      if (manual) {
+        request = false;
+        mode.musicOnly = true;
+        scene.skip?.();
+      }
       const date = new Date(),
         event = current(date);
-      select(event, t);
-      if (MIDWINTER_QA && window.testMusic) music = window.testMusic(t);
-      return scene.draw(t - origin, music, date, event);
+      select(event, t, music, date, manual);
+      if (bridge) {
+        bridge.scene.draw(t - bridge.origin, music, date, bridge.entry);
+        paper.layer.drawImage(canvas, 0, 0);
+        paper.c.resetTransform();
+      }
+      const info = scene.draw(t - origin, music, date, event);
+      const pass = paper.paint();
+      if (MIDWINTER_QA && info)
+        return {
+          ...info,
+          transition: pass?.kind,
+          duration: pass?.duration,
+          route: pass && Array.from(pass.controls),
+          blend: pass ? 1 - smooth(0, pass.duration, t - pass.start) : 0,
+        };
     },
   };
 }

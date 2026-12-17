@@ -206,8 +206,8 @@ export class NeuralAtlas {
     this.chord.set(
       0.043 * air.wind + 0.067 * p[8],
       0.056 * p[5],
-      0.081 * p[6] + 0.061 * air.sparkle,
-      0.077 * p[7] + 0.041 * air.pulse
+      0.081 * p[6] + 0.061 * air.shine,
+      0.077 * p[7] + 0.041 * air.swell
     );
     let changed = false;
     for (const block of this.blocks) if (block.latents.step(t, air.level)) changed = true;

@@ -54,6 +54,24 @@ export const reefClips = [
 });
 
 // Serialized into the offline renderer, so keep the director self-contained.
+// The viewer normally chooses the transition. For this film each of
+// the eight instruments gets a solo, with the midpoint on a scored cue.
+export const crossingClips = [
+  ['stardust', 0, 2067704634, 0],
+  ['medusa', 4, 2191386903, 2.86, 'wave'],
+  ['octopus', 10, 2067704634, 3.08, 'fireflies'],
+  ['comb', 16, 2067704634, 2.76, 'ribbons'],
+  ['eclipse', 20, 2560541880, 2.52, 'spiral'],
+  ['redshift', 24, 798934057, 2.36, 'wormhole'],
+  ['vitrail', 30, 1642285546, 2.74, 'honeycomb'],
+  ['mirage', 36, 2191386903, 3.06, 'folds'],
+  ['bloom', 42, 2067704634, 3.04, 'ink'],
+  ['iris', 48, 2067704634, 2.48, 'spiral'],
+  ['agate', 52, 2191386903, 2.51, 'wave'],
+  ['manta', 56, 2067704634, 2.49, 'ribbons'],
+  ['moonbell', 60, 2191386903, 2.95, 'fireflies'],
+].map(([name, at, seed, fade, transition]) => ({ name, seed, transition, fade, in: at - 0.5 * fade }));
+
 export function excerpt(gallery) {
   const clips = gallery || [
     // Arrive with the sleigh and stay for the writing on the lake.

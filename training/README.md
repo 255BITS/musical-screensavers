@@ -1,6 +1,6 @@
 # ParticleGAN in Midwinter Express
 
-The saver includes **117 trained generators**. Version 1.5 uses [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` throughout. Of these generators, 115 use `GANTrainer.step` and the two [music-conditioned generators](#electric-reef-in-15) use the same recipe's components with paired sound inputs. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+The saver includes **128 trained generators**. Version 1.6 uses [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` throughout. Of these generators, 115 use `GANTrainer.step` and 13 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15) and [eleven additions in Crossings](#crossings-in-16). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
@@ -295,6 +295,16 @@ python3 training/compare_inputs.py --reef --six build/reef/z6 --eight build/reef
 python3 training/audition.py --compare build/reef
 ```
 
+## Crossings in 1.6
+
+Why does an octopus seem to appear all at once in a spiral? The center opens first. That can reveal most of the animal before the blades have crossed much of the screen. `pace` learns to spend more time there from a set of measured reveals. [Try the comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings-lab.html). Drag to 1.43 seconds. The jellyfish, octopus, spiral, cue and latent draws match across both panes. Only the timing network changes.
+
+[![Jellyfish to octopus with the learned clock on the left and the same spiral without the clock on the right](../previews/crossings-lab.webp)](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings-lab.html)
+
+We trained eleven new conditional ParticleGANs across [60 trials](crossing-results.txt). `segue` chooses a type of transition, eight networks draw the paths and particle streams, and `pace` assigns time along those paths. A separate model called `legato` follows the weight of the music inside the 36 general scenes. In 896 held-out transitions, adding the timing network reduced the mean error in how much of the subject was visible from 19.3 to 8.7 percentage points. All eight effects improved on this measure.
+
+The first router and clock experiments lost most of their variation at a fixed cue. Showing the discriminator eight gestures for one cue recovered that variation. Comparing two times with the same style also helped the moving generators. The [experiment log](crossings.md) covers these failures, how the models were selected, which parts are authored, the limits of the tests and how to repeat them.
+
 ## Reproduce locally
 
 Run in a separate Python environment from the repository root. The released weights use the pinned CPU builds and deterministic initialization. Different numerical libraries or processors can change which checkpoint wins. For the audio features, also install Node.js and the [score prerequisites](../README.md#build-and-verify).
@@ -327,9 +337,15 @@ for name in downbeat afterglow; do
   python3 training/response.py --name "$name" --latent 6 --pack 8 --out build/retrained
 done
 python3 training/audition.py --models build/retrained --reef
+node training/memory.mjs
+node training/reveals.mjs --restore
+python3 training/crossings.py --out build/retrained --names segue
+python3 training/crossings.py --out build/retrained --temporal 4.8 --names legato honeycomb fireflies
+python3 training/crossings.py --out build/retrained --temporal 6.4 --steps 8200 --names wave spiral ink wormhole ribbons folds
+python3 training/crossings.py --out build/retrained --steps 8200 --names pace
+python3 training/audit_crossings.py --models build/retrained
 python3 training/measure.py --models build/retrained
-python3 training/test_measure.py
-python3 training/test_response.py
+python3 -B -m unittest discover -s training
 ```
 
 For the two-width comparison, run each of the five names with both `--latent 6` and `--latent 8` in separate output folders. Use `training/measure.py --names overture mischief verse vantage carillon --models FOLDER` on each. For the two alternate dove schedules, add `--names dove --steps 3800 --warmup 0 --strata 64` or `--names dove --steps 5200 --warmup 128 --strata 60` to the point training command, with distinct output folders.

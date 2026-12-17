@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { Crossings } from './transitions/direction.js';
 import { Pipeline } from './post.js';
 import { viewport } from './viewport.js';
 import { illumination } from './illumination.js';
@@ -28,7 +29,15 @@ function schedule(entry, seed, only, nets) {
 // never closed. Instanced meshes own additional buffers beyond geometry.
 function retire(renderer, program) {
   const resources = new Set();
-  for (const { world } of program.entries) {
+  for (const row of program.entries) {
+    // A calendar rollover may interrupt the next scene's lookahead.
+    // Three must keep its material records until shader polling ends.
+    if (row.linking) {
+      const release = () => retire(renderer, { entries: [{ world: row.world }] });
+      row.linking.then(release, release);
+      continue;
+    }
+    const { world } = row;
     if (!world) continue;
     world.atlas?.dispose();
     world.reflection?.dispose();
@@ -50,6 +59,18 @@ function retire(renderer, program) {
 export function theater(canvas, gl, models, seed, mode = {}) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false, antialias: false });
   const pipeline = new Pipeline(renderer);
+  const crossings = new Crossings(models.nets, seed);
+  let request = false,
+    bridge;
+  const primed = new WeakSet();
+  function beginCrossing(from, length, elapsed = 0) {
+    const kind = MIDWINTER_QA ? (program.current.transition ?? window.testTransition) : undefined;
+    crossings.begin(from, program.current.name, length, {
+      kind,
+      elapsed,
+      aspect: canvas.width / canvas.height,
+    });
+  }
   const only = MIDWINTER_QA ? window.testScene : null;
   const today = almanac(mode);
   let edition = today();
@@ -60,7 +81,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
   function prepare(row, active = program, event = edition) {
     if (!row.world) {
       const start = performance.now();
-      // The gallery releases the outgoing buffers after every dissolve.
+      // The gallery releases the outgoing buffers after each handoff.
       // Build the new set with independent attribute storage.
       if (event.name === 'music') clearShapes();
       row.world = sets[row.name](models, row.seed ?? seed, active.titles, event);
@@ -81,7 +102,8 @@ export function theater(canvas, gl, models, seed, mode = {}) {
   let scene = enter(program.current),
     transitionStart = 0,
     transitionFrames = 0;
-  let resolution = new Resolution();
+  let resolution = new Resolution(),
+    displayStart;
   const fit = () => {
     const [w, h] = viewport(resolution.limit);
     if (
@@ -102,13 +124,25 @@ export function theater(canvas, gl, models, seed, mode = {}) {
   renderer.info.autoReset = false;
   // Compile against the same linear HDR destination used for drawing.
   // Compiling against the screen creates a second sRGB program per shader
-  // and still leaves the real one to link at the start of the dissolve.
-  function prime(w) {
+  // and still leaves the real one to link at the start of the crossing.
+  function prime(w, queued) {
+    if (primed.has(w)) return;
+    primed.add(w);
     const saved = renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(pipeline.source);
-      renderer.compile(w.scene, w.camera);
-      w.generate?.(renderer);
+      if (queued && !MIDWINTER_QA) {
+        // Link against the HDR target. Three polls the driver's parallel
+        // compilation extension while the current world keeps moving.
+        queued.linking = renderer.compileAsync(w.scene, w.camera);
+        const finish = () => {
+          queued.linking = null;
+        };
+        queued.linking.then(finish, finish);
+      } else {
+        renderer.compile(w.scene, w.camera);
+        w.generate?.(renderer);
+      }
     } finally {
       renderer.setRenderTarget(saved);
     }
@@ -137,6 +171,17 @@ export function theater(canvas, gl, models, seed, mode = {}) {
       });
   }
   warmup(program);
+  // Start compiling both passage programs during the first visit. The
+  // live renderer will otherwise link them when it is drawing two worlds.
+  if (MIDWINTER_QA) {
+    if (!program.still) pipeline.prime();
+  } else
+    requestIdleCallback(
+      () => {
+        if (!gl.isContextLost()) pipeline.prime();
+      },
+      { timeout: 1400 }
+    );
 
   // The last second is a poor time to build and upload a whole world.
   // In the final two minutes, use separate frames to assemble the January
@@ -162,15 +207,14 @@ export function theater(canvas, gl, models, seed, mode = {}) {
       world.date = midnight;
       january = { program: active, key: event.key, world };
     } else {
-      pipeline.draw(january.world, 0, 0, pipeline.last);
+      pipeline.draw(january.world, 0, null, pipeline.last);
       january.ready = true;
     }
   }
   return {
     resize,
     music() {
-      mode.musicOnly = true;
-      if (edition.name === 'music') program.skip();
+      request = true;
     },
     get frameRate() {
       return program.current.name === 'railway' && !program.outgoing ? 60 : 30;
@@ -245,16 +289,15 @@ export function theater(canvas, gl, models, seed, mode = {}) {
                 for (const [name, x, y] of [
                   ['downbeat', 'punch', 'inflect'],
                   ['afterglow', 'wash', 'reverb'],
+                  ['legato', 'mass', 'lean'],
                 ]) {
-                  const a = response[x].slice(),
-                    b = response[y].slice();
+                  const channels = [response, scene.movement.last.response].flatMap((r) => [r[x], r[y]]);
+                  const saved = channels.map((v) => v.slice());
                   try {
-                    response[x].fill(0);
-                    response[y].fill(0);
+                    for (const v of channels) v.fill(0);
                     gestures[name] = diff();
                   } finally {
-                    response[x].set(a);
-                    response[y].set(b);
+                    channels.forEach((v, i) => v.set(saved[i]));
                   }
                 }
               }
@@ -284,6 +327,15 @@ export function theater(canvas, gl, models, seed, mode = {}) {
               this.draw(t);
             }
           },
+          // Only the integration tests read back these two source images.
+          plates() {
+            return [pipeline.last, pipeline.front].map((target) => {
+              const { width, height } = target;
+              const bytes = new Uint8Array(width * height * 4);
+              renderer.readRenderTargetPixels(target, 0, 0, width, height, bytes);
+              return bytes;
+            });
+          },
           compare(names) {
             const atlas = new NeuralAtlas(
               models.nets,
@@ -300,23 +352,40 @@ export function theater(canvas, gl, models, seed, mode = {}) {
           },
         }
       : {}),
-    draw(t, music = silence) {
+    draw(t, music = silence, displayTime = t) {
       if (MIDWINTER_QA && window.testMusic) music = window.testMusic(t);
       renderer.info.reset();
+      crossings.listen(t, music);
+      const busy = crossings.sample();
+      if (bridge && !busy) {
+        retire(renderer, bridge.program);
+        bridge = null;
+      }
+      let manual = false;
+      if (request && !busy) {
+        request = false;
+        mode.musicOnly = true;
+        if (edition.name === 'music') program.skip();
+        else manual = true;
+      }
       const date = new Date();
       const next = today(date);
       if (next.key !== edition.key && !(MIDWINTER_QA && window.testCut)) {
-        // The old scene is rendered one last time, then only its image
-        // is needed during the dissolve. Keep the audio and GL context.
-        // Never carry yesterday's number over the stroke of midnight.
-        // Only the scenery dissolves. Ring in January on a quicker beat.
-        // Restore full resolution before capturing the final image.
-        // Resizing in the middle of a dissolve would clear that image.
-        if (edition.name === 'music') resize();
-        scene.ending = true;
-        dissolve = scene.countdown && next.name === 'midnight' && next.phase === 'day' ? 0.748 : 1.37;
-        pipeline.draw(scene, program.current.elapsed, 0, pipeline.last);
-        retire(renderer, program);
+        const previous = program.current.name;
+        dissolve = scene.countdown && next.name === 'midnight' && next.phase === 'day' ? 0.748 : 1.74;
+        if (manual) {
+          // Keep the holiday moving when Y takes us into the gallery.
+          bridge = { program, world: scene, elapsed: program.current.elapsed + (t - origin - program.time) };
+        } else {
+          // Never carry yesterday's number over the stroke of midnight.
+          if (busy && program.outgoing) {
+            const prior = program.outgoing;
+            prior.world.ending = true;
+            pipeline.draw(prior.world, prior.elapsed, null, pipeline.last);
+          }
+          pipeline.hold(scene, program.current.elapsed, busy);
+          retire(renderer, program);
+        }
         if (MIDWINTER_QA) rendered.clear();
         origin = crossover = t;
         edition = next;
@@ -332,32 +401,65 @@ export function theater(canvas, gl, models, seed, mode = {}) {
           }
           program = schedule(edition, seed, only, models.nets);
           scene = enter(program.current);
+          // Y can also come from a holiday. Give the incoming gallery
+          // shaders the first few invisible ticks to link in parallel.
+          if (manual && !MIDWINTER_QA) prime(scene, program.current);
         }
+        beginCrossing(previous, dissolve);
         warmup(program);
       }
       const departing = program.outgoing;
-      const changed = program.advance(t - origin, music, !scene.swarm?.isMoving);
+      // A QA draw can advance a whole show in one JavaScript turn.
+      // It must not wait for asynchronous shader compilation.
+      const future = program.upcoming;
+      const ready =
+        edition.name !== 'music'
+          ? !scene.swarm?.isMoving
+          : MIDWINTER_QA || (!!future?.world && primed.has(future.world) && !future.linking);
+      const changed = program.advance(t - origin, music, ready);
       if (edition.name === 'music') {
+        // A slow device must be able to lower its pixel budget even
+        // while animation time is deliberately running behind.
+        displayStart ??= displayTime;
         if (departing && departing !== program.outgoing) {
           retire(renderer, { entries: [departing] });
           if (MIDWINTER_QA) rendered.clear();
           else if (resolution.next()) fit();
         }
-        if (program.upcoming && !program.upcoming.world) {
-          prime(prepare(program.upcoming));
+        // Spread construction, shader compilation and the first upload
+        // across separate frames of the lookahead window.
+        const queued = program.upcoming;
+        if (queued && !queued.uploaded && queued.preparedAt !== t) {
+          queued.preparedAt = t;
+          if (!queued.world) {
+            prepare(queued);
+            // A cold Y press starts the link now. Automatic selection
+            // has several seconds to spread the work across more ticks.
+            if (program.requested) prime(queued.world, queued);
+          } else if (!primed.has(queued.world)) prime(queued.world, queued);
+          else if (!queued.linking) {
+            pipeline.upload(queued.world);
+            queued.uploaded = true;
+          }
         }
         if (
           !MIDWINTER_QA &&
           !program.outgoing &&
           !program.upcoming &&
-          program.current.elapsed > 2.6 &&
-          resolution.sample(t, Math.max(canvas.width, canvas.height))
+          displayTime - displayStart > 2.6 &&
+          resolution.sample(displayTime, Math.max(canvas.width, canvas.height))
         )
           fit();
       }
       if (changed) {
         if (edition.name === 'music') crossover = -Infinity;
         scene = enter(program.current);
+        if (program.outgoing)
+          beginCrossing(
+            program.outgoing.name,
+            program.current.fade,
+            program.current.age ?? program.current.elapsed
+          );
         if (MIDWINTER_METER) {
           transitionStart = t;
           transitionFrames = 0;
@@ -366,24 +468,46 @@ export function theater(canvas, gl, models, seed, mode = {}) {
       scene.music = music;
       scene.date = date;
       scene.holiday = next;
-      if (program.outgoing) {
-        if (MIDWINTER_METER) transitionFrames++;
-        const b = program.outgoing;
-        b.world.music = music;
-        pipeline.draw(b.world, b.elapsed, 0, pipeline.last);
+      const blend = Math.max(program.blend, 1 - smooth(0, dissolve, t - crossover));
+      const crossing = blend > 0 ? crossings.sample() : null;
+      const outgoing = program.outgoing || bridge;
+      // Even the widest edge is off screen while the front is below
+      // (.094 + .018 - .095) / 1.188. Both worlds still advance.
+      const opening = outgoing && crossing?.controls[0] < 0.014;
+      if (outgoing) {
+        if (MIDWINTER_METER && !bridge) transitionFrames++;
+        outgoing.world.music = music;
+        outgoing.world.date = date;
+        const elapsed = outgoing.elapsed + (bridge ? t - crossover : 0);
+        // Use the empty first frames to spread out work on manual skips.
+        pipeline.draw(outgoing.world, elapsed, null, opening ? null : pipeline.last);
       } else if (MIDWINTER_METER && transitionFrames) {
-        console.info('Midwinter dissolve fps', (transitionFrames / (t - transitionStart)).toFixed(2));
+        console.info('Midwinter transition fps', (transitionFrames / (t - transitionStart)).toFixed(2));
         transitionFrames = 0;
       }
-      const blend = Math.max(program.blend, 1 - smooth(0, dissolve, t - crossover));
       if (!(MIDWINTER_QA && window.testCut)) prepareJanuary(date, next, blend);
-      pipeline.draw(scene, program.current.elapsed, blend);
+      if (opening) {
+        // On a cold skip, upload geometry while the edge is offscreen.
+        // Visible coverage always takes the regular full-size path.
+        if (
+          edition.name === 'music' &&
+          !program.current.uploaded &&
+          !program.current.linking &&
+          (primed.has(scene) || crossing.controls[0] > 0)
+        ) {
+          pipeline.upload(scene, program.current.elapsed);
+          program.current.uploaded = true;
+        } else scene.animate(program.current.elapsed, canvas.width / canvas.height);
+      } else pipeline.draw(scene, program.current.elapsed, crossing);
       if (MIDWINTER_QA) {
         scene.scene.traverseVisible((o) => {
           if (o.geometry) rendered.add(o.geometry.id);
         });
         return {
           shown: rendered.size,
+          transition: crossing?.kind,
+          duration: crossing?.duration,
+          route: crossing && Array.from(crossing.controls),
           layers: program.entries.length,
           upcoming: program.upcoming?.name,
           remaining: program.current.length - program.current.elapsed,

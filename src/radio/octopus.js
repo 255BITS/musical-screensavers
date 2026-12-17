@@ -10,7 +10,7 @@ const knots = 97;
 // length as a wave travels from the muscular crown into a coiled tip.
 // Arms, cups and the interbrachial web read a single spine texture.
 export function poseArms(coords, arms, time, pose, meter) {
-  const { punch, wash, inflect } = meter.response;
+  const { mass: punch, wash, lean: inflect } = meter.response;
   const stride = 4 * knots;
   for (let i = 0; i < 8; i++) {
     const j = i >> 1,
@@ -39,7 +39,7 @@ export function poseArms(coords, arms, time, pose, meter) {
       const theta =
         angle +
         0.12 * Math.cos(phase * 0.6 + u * 3) +
-        (0.32 + 0.19 * meter.values[(i + 2) % 12]) * wave * swell +
+        (0.32 + 0.19 * meter.resonance[(i + 2) % 12]) * wave * swell +
         0.26 * pose[9] * swell +
         curve * roll * 5.53 +
         0.191 * wash[3] * swell +
@@ -106,7 +106,7 @@ export function octopus(models, seed) {
   w.uniforms.armature = uniform(texture);
   w.dispose = () => texture.dispose();
   w.updates.push(() => {
-    poseArms(cords, arms, w.time, w.movement.pose, w.meter);
+    poseArms(cords, arms, w.time, w.movement.pose, w.movement);
     texture.needsUpdate = true;
   });
 
@@ -168,7 +168,7 @@ export function octopus(models, seed) {
     p=base+up*r*(1.02+.27*lip)+disk*st.y*width;
     float spark=bell(7.*(k-fract(.52*swift+.06*float(arm))));
     paint=mix(vec3(.28,.035,.116),vec3(1.,.46,.29),.84*lip);
-    paint=mix(paint,dye[2],sat((.19+.88*spark+.38*punch.z)*lip+.15*A.z));
+    paint=mix(paint,dye[2],sat((.19+.88*spark+.38*glintHit.z)*lip+.15*A.z));
     alpha=.86+.42*spark+.21*F.x;
   `,
     {
@@ -208,7 +208,7 @@ export function octopus(models, seed) {
     `
     vec3 q=orb(st);
     if(idx==0){
-      float swell=.96+.073*cos(swift*1.63)+.054*punch.x;
+      float swell=.96+.073*cos(swift*1.63)+.054*mass.x;
       p=q*vec3(.971*swell,1.136/swell,.872*swell)*(1.+.144*q.y);
       p.xz*=1.+.032*cos(9.*st.x*tau)*cos(st.y*pi)*sin(pi*st.y);
       p.x+=.11*sin(.61*swift)*(1.+q.y);

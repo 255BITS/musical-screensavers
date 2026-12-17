@@ -106,16 +106,16 @@ async function rollover(browser, canvas) {
         key + ' empty or overexposed, mean ' + outcome.mean + ' contrast ' + outcome.contrast
       );
       if (canvas && key.startsWith('christmas-')) {
-        assert.equal(f, undefined);
-      } else {
-        assert.equal(f.edition, key, iso);
-        assert.equal(f.days, days, iso);
-        assert.equal(f.countdown ?? undefined, seconds, iso);
-        if (days === null) assert.ok(!f.title);
-        if (seconds)
-          assert.match(outcome.title.words ?? outcome.title.script, new RegExp('\\b' + seconds + ' second'));
-        if (days === 0 && !canvas) assert.equal(f.scene, key.split('-')[0]);
+        assert.equal(f.scene, 'illumination');
+        assert.equal(f.title.script, 'Christmas');
       }
+      assert.equal(f.edition, key, iso);
+      assert.equal(f.days, days, iso);
+      assert.equal(f.countdown ?? undefined, seconds, iso);
+      if (days === null) assert.ok(!f.title);
+      if (seconds)
+        assert.match(outcome.title.words ?? outcome.title.script, new RegExp('\\b' + seconds + ' second'));
+      if (days === 0 && !canvas) assert.equal(f.scene, key.split('-')[0]);
       if (!canvas) {
         if (last && last !== key) {
           assert.equal(outcome.first, 1, iso);

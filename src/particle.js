@@ -16,7 +16,10 @@ export class ParticleGAN {
     const inputs = (this.inputs = z + this.conditions);
     const header = motion ? 12 : 8;
     const valid = motion
-      ? h === 48 && n === 1536 && (out === 8 || (!conditional && out === 12)) && (z === 6 || z === 8)
+      ? h === 48 &&
+        (n === 1536 || (conditional && n === 384)) &&
+        (out === 8 || (!conditional && out === 12)) &&
+        (z === 6 || z === 8)
       : magic === 0x50474e31 && h === 32 && n === 2048;
     if (!valid || bytes.length !== header + 4 * (n * z + h * (inputs + 1) + h * (h + 1) + out * (h + 1))) {
       throw new Error('Invalid Midwinter ParticleGAN model');
@@ -88,10 +91,10 @@ export class ParticleGAN {
   }
   between(i, j, amount, target, at = 0, condition) {
     const z = this.latent;
-    // A PGN3 generator receives the actual frame after the latent code.
+    // PGN3 takes a spectrum or a complete scene cue after the latent code.
     // Only the learned style interpolates between rows of the prior.
     if (this.conditions) {
-      if (condition?.length !== this.conditions) throw Error('Missing audio condition');
+      if (condition?.length !== this.conditions) throw Error('Missing model condition');
       this.code.set(condition, z);
     }
     for (let k = 0; k < z; k++) {

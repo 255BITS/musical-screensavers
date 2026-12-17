@@ -48,7 +48,7 @@ test('a beat can move a transition into the musical window', () => {
   assert.equal(p.advance(end - 1.2, beat(1), false), false);
   assert.equal(p.advance(end - 1.1, beat(1)), true);
   assert.equal(p.blend, 1);
-  p.advance(end + 1.21);
+  p.advance(end - 1.1 + p.current.fade + 0.01);
   assert.equal(p.blend, 0);
   assert.throws(() => p.advance(end), /forward/);
 });

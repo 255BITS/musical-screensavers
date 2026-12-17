@@ -1,14 +1,43 @@
-// An animation-frame timestamp can be earlier than performance.now() at
-// setup. Give the first actual frame time zero. Bound a resume gap to
-// five physics ticks so time spent asleep cannot skip an entire scene.
+// Animation and the holiday calendar have separate clocks. Keep normal
+// cadence exact. After a missed paint, repay at most a tenth of each
+// frame instead of jumping across five simulation steps in one draw.
 export function animationClock() {
   let previous;
-  let elapsed = 0;
+  let elapsed = 0,
+    pending = 0;
   return (now) => {
     if (previous === undefined) previous = now;
-    const delta = Math.min(1000 / 6, Math.max(0, now - previous));
+    const dt = Math.max(0, now - previous);
     previous = Math.max(now, previous);
-    elapsed += delta;
+    if (dt >= 250) {
+      // A wake or a background tab starts from the last visible pose.
+      pending = 0;
+      elapsed += 1000 / 30;
+    } else {
+      const step = Math.min(50, dt + Math.min(pending, 0.1 * dt));
+      pending = Math.min(100, Math.max(0, pending + dt - step));
+      elapsed += step;
+    }
     return elapsed / 1000;
+  };
+}
+
+// A slow driver can accept seconds of queued work before blocking the
+// browser. Allow a second draw while the first completes, then poll on
+// the next display tick. The zero timeout never waits on the GPU.
+export function frameQueue(gl) {
+  const queue = [];
+  return {
+    ready() {
+      if (queue.length < 2) return true;
+      if (gl.clientWaitSync(queue[0], 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+      gl.deleteSync(queue.shift());
+      return true;
+    },
+    submitted() {
+      const ticket = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (ticket) queue.push(ticket);
+      else while (queue.length) gl.deleteSync(queue.shift());
+    },
   };
 }
