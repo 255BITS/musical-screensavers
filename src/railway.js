@@ -1,3 +1,4 @@
+import { bloom } from './lighting.js';
 import { world } from './world.js';
 import { dedication } from './inscription.js';
 import { Parts, stone, wood, snow, iron, CANDLE, PI, RIGHT, bow } from './craft.js';
@@ -153,7 +154,6 @@ function hills(w, b) {
 }
 
 export function railway(models, seed, showTitle = true) {
-  const rng = random(seed ^ 4235);
   const w = world(models, {
     seed,
     fields: { village: 2, frost: 40, swell: 16, veil: 8, draft: 4, express: 2, lace: 16 },
@@ -193,7 +193,7 @@ export function railway(models, seed, showTitle = true) {
   const cabin = w.point(1, 0, track + 1.454, 1.871, 0xffaf58, 1.269, 5.176);
   w.exposure = 0.818;
   const pen = showTitle && dedication(w, 'railway');
-  w.bloom = 0.31;
+  w.bloom = bloom.railway;
   let time = 0,
     duration = 30,
     motion,
@@ -233,14 +233,7 @@ export function railway(models, seed, showTitle = true) {
     engine.root.rotation.y = sign > 0 ? 0 : PI;
   };
   w.begin();
-  w.simulations.push((dt, air, t) => {
-    motion.update(t, air);
-    const dist = motion.at(t);
-    const x = sign * (origin + dist);
-    if (air.justBeat || t - w.uniforms.resonance.value.x > 4.65 + rng() * 0.21) {
-      w.uniforms.resonance.value.set(t, Math.abs(x) < 9 ? x : rng() * 15 - 7.5);
-    }
-  });
+  w.simulations.push((dt, air, t) => motion.update(t, air));
   w.updates.push((t) => {
     // Use one continuous axle position for the train, lamps and reflection.
     const u = clamp((t - time) / duration),
@@ -263,7 +256,7 @@ export function railway(models, seed, showTitle = true) {
     const present = title?.cover || 0;
     const follow = style === 3 ? 1 - smooth(0.23, 0.65, u) : 0;
     const water = style === 4 ? 1 - 0.79 * present : 0;
-    w.clarity.value = 0.24 + water * 0.71;
+    w.clarity.value = 0.21 + water * 0.24;
     const glide = smooth(0, 1, u),
       angle = sin(PI * u);
     const eyeX = sign * (mix(-0.28, 5.66, glide) + (style === 1 ? 1.52 : 4.05) * (1 - glide));
@@ -271,7 +264,7 @@ export function railway(models, seed, showTitle = true) {
     const close = style === 1 ? sin(PI * u * 0.94) : 1 - glide;
     const z = style === 2 ? 18.051 - 2.671 * angle : 17.16 - 4.73 * close;
     const y = style === 0 ? 5.684 - 3.181 * glide : style === 1 ? 2.87 + 2.18 * angle : 6.31 - 2.35 * angle;
-    // Track from ahead of the engine, or skim the arches from the ice.
+    // Track from ahead of the engine, or see the arches from the bank.
     // Blend out of the tracking shot before the final carriage clears.
     const depth = mix(mix(z + 0.876 * profile[3] + 1.484 * view[6], 8.19, follow), 16.97, water);
     const focusX = mix(targetX + 0.598 * w.director[0] + 0.877 * view[7], x + sign * 0.527, follow);
@@ -280,16 +273,16 @@ export function railway(models, seed, showTitle = true) {
     w.look(
       [
         mix(eyeX + profile[1] * 1.187 + 2.19 * view[4], x + sign * (8.16 - 3.1 * angle), follow),
-        mix(high, 1.39 + 0.49 * view[5], water),
+        mix(high, 2.52 + 0.49 * view[5], water),
         depth,
       ],
-      [focusX, mix(focusY, 1.884 + 0.34 * view[8], water) + present * 2.24, 0],
+      [focusX, mix(focusY, 2.65 + 0.34 * view[8], water) + present * 2.24, 0],
       (style === 1 ? 37.746 : 39.921) + 4.93 * water
     );
     w.focus = Math.hypot(depth, w.camera.position.x - focusX);
     w.aperture = 0.82;
-    heavens.uniforms.aurora.value = 0.295 + 0.135 * w.layout[6] + 0.145 * site[6] + 0.193 * w.air.level;
-    w.bloom = 0.298 + 0.036 * w.air.sparkle;
+    heavens.uniforms.aurora.value =
+      0.295 + 0.135 * w.layout[6] + 0.145 * site[6] + 0.106 * w.air.phrase.energy;
   });
   return w;
 }

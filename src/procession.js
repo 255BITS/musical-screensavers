@@ -51,17 +51,17 @@ void main() {
   p.z+=.189*slot;
   p*=flight.z;
   p.x=flight.y*(p.x+mix(-11.2,11.2,u));
-  p.y+=3.74+(.919+route.x*.51)*amp;
+  p.y+=(birds?4.49:4.92)+(.919+route.x*.51)*amp;
   p.z+=-3.56+1.24*amp*route.y;
   p+=.026*mote.xyz;
   vec4 eye=viewMatrix*vec4(p,1.);
   disk=position.xy;
   float signal=crest(.5+p.x*.061);
   float sparkle=pow(max(0.,sin(clock*(1.31+mote.y)+171.*figure.w)),17.);
-  float size=.056+.056*figure.w+.037*sparkle+.026*strike.x+.049*signal;
+  float size=(.056+.056*figure.w+.029*sparkle)*shimmerSize(.45*strike.x+.83*signal);
   eye.xy+=disk*size;
   tint=mix(ink,vec3(1.,.936,.677),.163+.636*sparkle);
-  tint*=route.w*(.75+.29*mote.z+.64*strike.y+1.85*signal);
+  tint*=route.w*(.75+.29*mote.z)*shimmer(.43*strike.y+.94*signal);
   gl_Position=projectionMatrix*eye;
 }
 `;

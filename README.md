@@ -13,7 +13,7 @@
 
 [Prebuilt screensaver](dist/midwinter-express/index.html) · [Installation](#install-or-restore) · [Framework Home](integrations/framework-home) · [How ParticleGAN animates the scenes](#particlegan)
 
-Steam opens one offline HTML file. The saver draws every frame locally. Play your own music through Bazzite and the lights pick up the beat. In silence the snow, train, fire and lights keep moving. The screensaver never plays a track itself.
+Steam opens one offline HTML file. The saver draws every frame locally. Play music through Bazzite and watch the beat travel through the houses and train cars. In silence the snow, train, fire and lights keep moving. The screensaver never plays a track itself.
 
 ## On the TV
 
@@ -27,8 +27,8 @@ Music needs to play through **Bazzite**. For Framework Home, choose **Music → 
 
 | Scene | What to look for |
 | --- | --- |
-| [Wishing lake](previews/sleigh.jpg) | Watch 2,048 lights make 15 shapes, from a stocking to a pair of swinging bells. Some visits bring [three doves](previews/doves.jpg) or a sleigh pulled by two reindeer. Watch their reflections and [the letters on the water](previews/lake-lettering.jpg). |
-| [The railway](previews/low-bridge.jpg) | Follow the engine or watch from the water as it rolls across the arches. There are five camera paths, five enamel finishes and eight car orders. Look for a [message above the village](previews/rail-lettering.jpg) as the train leaves. |
+| [Wishing lake](previews/sleigh.jpg) | Watch 2,048 lights make 15 shapes, from a stocking to a pair of swinging bells. Some visits bring [three doves](previews/doves.jpg) or a sleigh pulled by two reindeer. Look for [a greeting above the cottages](previews/lake-lettering.jpg) and a trail of color on the ripples. |
+| [The railway](previews/low-bridge.jpg) | Follow the engine or watch from the bank as it rolls across the arches. There are five camera paths, five enamel finishes and eight car orders. Look for a [message above the village](previews/rail-lettering.jpg) as the train leaves. |
 | [Christmas Eve](previews/tabby.jpg) | The tabby may yawn and lick his nose, wash a paw, knead the cushion, follow a snowflake or bat it away. A note can twitch his ear or wake him a little early. Bass feeds the fire and high notes stir the embers. |
 | [Tree of lights](previews/live-tree.jpg) | The camera orbits 65,536 lights, moving in for a close look and pulling back for a greeting. Another 2,048 particles trace the lettering. The date follows the TV's local calendar, including “1 day until Christmas” and “Merry Christmas”. |
 
@@ -115,7 +115,7 @@ A single [WebGL2 pass](src/neural.js) per visible world evaluates independent ge
 | Hearth | village, frost, veil, flame, kindle, draft | 10,496 |
 | Tree | village, frost, swell, veil, bough, filament, lace | 23,040 |
 
-The common networks control light and landscape (`village`), snow (`frost`) and the aurora (`veil`). The others shape water, sparks, air, train lighting, fire, branches, garlands and lettering. The [graphics test](tools/effects.mjs) freezes time, mutes each of the 27 network layers in turn and checks that the scene changes. It also isolates the contribution of musical accents while holding the underlying audio fixed. An identical control draw must match exactly. The [tour test](tools/tour.mjs) follows several visits to each scene, checking for changes to the train, cat and greeting while tracking GPU resource use.
+The common networks control light and landscape (`village`), snow (`frost`) and the aurora (`veil`). The others shape water, sparks, air, train lighting, fire, branches, garlands and lettering. The [graphics test](tools/effects.mjs) freezes time, mutes each of the 27 network layers in turn and checks that the scene changes. It also mutes the beat on each lamp type in turn while holding the music fixed. House lights and carriage lights must respond in the railway shot. Steady lights and an identical control draw must both match the reference frame exactly. The [tour test](tools/tour.mjs) follows several visits to each scene, checking for changes to the train, cat and greeting while tracking GPU resource use.
 
 ### How a scene is set up
 
@@ -127,7 +127,13 @@ Sixteen point generators provide shapes and particle clouds. The `cadence` model
 
 [Five more generators](src/score.js) work at different time scales. Four listen for energy, tone, rhythm and the rise or fall relative to the last few seconds. `overture` chooses among eligible scenes. `vantage` sets destinations for the camera. `mischief` directs the tabby's gestures and `verse` chooses a sculpture or a line from the [handwritten greetings](src/inscription.js) and shapes its motion. The first scene gets an unrestricted opening draw while the meter starts.
 
-`carillon` responds to individual attacks. A bass hit can carry a warm crest across the bridge lights. Treble can light the edges of the snow and send a quick shimmer through the lettering. A held note decays instead of retriggering. The same sound can lead to a different performance next time.
+`carillon` responds to individual attacks. A bass hit can carry a warm wave along the cottage windows and coach roofs. A held note decays instead of retriggering. The same sound can lead to a different performance next time.
+
+The [lighting rules](src/lighting.js) keep each beat local.
+
+* **Houses and train cars** get the strongest accents. Each window or bulb and its halo share a lighting role and a note. The halo keeps a fixed radius.
+* **The tree, lettering, flying figures and embers** share a softer shimmer. Simultaneous musical cues add up to at most 30% extra particle intensity and 6.5% extra radius in the shimmer pass.
+* **The surroundings** keep moving with the music. Snow follows the wind, the aurora follows longer phrases and bass stirs the lake. A beat never raises the whole scene’s bloom. The [water shader](src/weather.js) softens bright reflections before they reach that pass.
 
 The [training results](training/#music-and-whole-scenes-in-12) include the spacing measurements, a comparison of two input sizes and a test for loops. All generator weights and learned input tables come directly from ParticleGAN checkpoints.
 

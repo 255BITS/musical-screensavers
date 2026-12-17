@@ -57,8 +57,7 @@ void main(){
   int k=int(key);
   float note=mix(bands[k],bands[min(k+1,11)],smoothstep(0.,1.,fract(key)));
   float bend=.067*fold.x+.039*fold.y+.018*ray.y+.026*note-.01*sound.x;
-  float pulse=crest(.5+.63*x);
-  float bottom=.155+bend+.042*grade.y+.059*sin(x*2.1-t*.154+.78*fold.w)-.044*pulse;
+  float bottom=.155+bend+.042*grade.y+.059*sin(x*2.1-t*.154+.78*fold.w);
   float altitude=h-bottom;
   float column=sat(.49+.29*ray.w+.25*ray.x+.14*fold.z);
   float strength=(.24+.76*sq(.5+.5*sin(x*3.8+t*.12+.51*fold.y)))*column;
@@ -67,16 +66,15 @@ void main(){
     .53*smoothstep(-.06,.04,altitude)*exp(-abs(altitude)*5.1);
   float high=exp(-abs(altitude-.096-.074*fold.w-.027*ray.x)*21.);
   vec3 aur=mix(vec3(.009,.49,.29),vec3(.066,.086,.46),smoothstep(.015,.21,altitude+.054*ray.x));
-  aur=mix(aur,vec3(.318,.049,.239),sat(.06+.08*fold.z+.38*note*sound.y));
+  aur=mix(aur,vec3(.318,.049,.239),sat(.06+.08*fold.z+.12*note*sound.y));
   aur=mix(aur,vec3(.45,.045,.21),.51*max(0.,grade.x));
   aur=mix(aur,vec3(.024,.282,.596),.59*max(0.,-grade.x));
-  aur=mix(aur,glintColor(),.34*pulse);
-  col+=(veil*aur+high*vec3(.131,.045,.336))*strength*aurora*(1.+.61*note+1.77*pulse+.28*strike.y);
+  col+=(veil*aur+high*vec3(.131,.045,.336))*strength*aurora;
   // Milky wisps just above the mountain silhouettes.
   float cloud=.53+.29*fieldAt(neuralB,veilRow,8,vec2(uv.x*4.+t*.041,uv.y*33.+v)).x+.16*fold.x;
   col+=smoothstep(.46,.82,cloud)*exp(-abs(h-.085)*11.)*vec3(.18,.08,.108);
   float md=length(d-moon)/moonRadius;
-  col+=vec3(.9,.65,.45)*(.49*exp(-md*.96)+.082*exp(-md*.245));
+  col+=vec3(.9,.65,.45)*(.33*exp(-md*.96)+.06*exp(-md*.245));
   if(md<1.02){
     vec2 disc=(d.xy-moon.xy)/moonRadius;
     float relief=fbm(disc*4.7);
@@ -177,13 +175,11 @@ export function peaks(w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}
 
 const snowVertex = /* glsl */ `
 ${fieldsGLSL}
-${accents}
 uniform int frostRow;
 uniform float clock;
 uniform vec3 volume, offset;
 uniform float pace, scale;
 uniform vec2 drift;
-uniform vec4 sound;
 uniform float follow;
 attribute vec4 flake;
 attribute vec2 fall;
@@ -210,10 +206,10 @@ void main(){
   float a=t*.71+id*25.+2.08*facet.x+facet.w;
   p=position.xy;
   float diameter=size*(1.6+defocus*2.3)+depth*.0005;
-  float crestLight=crest(.5+.06*v.x-.055*v.y);
-  eye.xy+=p*diameter*(1.+(.63*crestLight+.41*strike.y)*smoothstep(.55,.94,id));
-  float energy=(.58+.37*facet.z+.16*sin(a))*(1.+.51*sound.z*smoothstep(.62,1.,id));
-  energy*=1.+.63*crestLight*id;
+  // The music carries the snow on the wind. Flakes keep their own size
+  // and only catch light as the generated facets turn.
+  eye.xy+=p*diameter;
+  float energy=clamp(.54+.31*facet.z+.13*sin(a),0.,1.);
   energy*=smoothstep(.24,1.92,depth)*(1.-smoothstep(volume.z*.61,volume.z*1.05,depth));
   vec3 edge=abs(v-center)/volume;
   energy*=1.-smoothstep(.42,.50,max(max(edge.x,edge.y),edge.z));
@@ -270,7 +266,7 @@ export function snowfall(
       offset: uniform(vec(...offset)),
       scale: uniform(size),
       pace: uniform(speed),
-      snowTint: uniform(color(tint, 1.56)),
+      snowTint: uniform(color(tint, 1.31)),
       follow: uniform(+follow),
     },
     snowVertex,
@@ -295,7 +291,6 @@ void main(){
 `;
 const waterFragment = /* glsl */ `
 ${fieldsGLSL}
-${accents}
 uniform int swellRow;
 uniform float clarity;
 uniform float clock,waves;
@@ -316,25 +311,31 @@ void main(){
   vec4 crossWave=fieldAt(neuralA,swellRow,16,p*vec2(1.52,17.)+vec2(.21*t,t)+wave.wy*.21);
   vec4 capillary=fieldAt(neuralB,swellRow,16,p*vec2(2.95,26.)+vec2(-.5*t,-1.26*t)+crossWave.zx*.31);
   float n=sat(.5+.5*crossWave.x), h=sat(.5+.47*capillary.y),v=sat(.5+.42*wave.x);
-  vec2 delta=vec2(.0034*crossWave.w+.0017*wave.w,
-    (n+h+v-1.5)*.025+.0045*capillary.w)*waves*(.96+.22*sound.x);
+  vec2 delta=vec2(.013*crossWave.w+.008*wave.w,
+    (n+h+v-1.5)*.06+.021*capillary.w)*waves*(.96+.22*sound.x);
   float age=max(0.,clock-ripple.x);
   float radial=length(p-vec2(ripple.y,-1.17))-age*6.51;
   float ring=exp(-abs(radial)*1.562-age*.828)*sin(radial*10.6+wave.y*.7);
   delta.y+=ring*.018*waves*(.83+.32*wave.x);
-  delta*=1.-.37*clarity;
-  vec3 col=texture2D(mirror,uv+delta).rgb;
-  col=.54*col+.23*(texture2D(mirror,uv+delta*.65+vec2(.002,.003)).rgb+
-    texture2D(mirror,uv+delta*1.22-vec2(.002,.004)).rgb);
+  // Stretch the reflected lights down the changing slopes. Reuse the
+  // same three taps at every resolution, even in the 60 fps train shot.
+  float grazing=1.-abs(normalize(cameraPosition-pos).y);
+  float rough=waves*(1.-.59*clarity);
+  delta*=1.-.33*clarity;
+  vec2 streak=vec2(.004+.005*wave.z,.012+.032*h)*rough;
+  vec3 col=.42*texture2D(mirror,uv+delta).rgb+
+    .29*(texture2D(mirror,uv+delta*.52+streak).rgb+texture2D(mirror,uv+delta*1.31-streak).rgb);
   vec2 edge=min(uv,1.-uv);
   col*=smoothstep(.0,.033,min(edge.x,edge.y));
-  float fres=1.-abs(normalize(cameraPosition-pos).y);
-  col*=vec3(.67,.78,.91)*(.51+.42*fres)*(.87+.26*n);
-  float light=crest(.5+.067*p.x+.032*p.y);
-  col*=1.+.28*clarity+.39*light;
-  col+=pool*(.65+.32*v+.21*n)+mix(vec3(.096,.215,.245),glintColor(),.33)*max(0.,ring)*waves;
-  col+=vec3(.16,.37,.53)*light*smoothstep(1.89,2.65,n+h+v)*(.37+.73*wave.y);
-  col+=vec3(.11,.14,.19)*smoothstep(2.,2.74,n+h+v+.14*capillary.w)*waves;
+  // Roll off very bright sources before bloom. A moon, a lit window or
+  // a line of gold lettering should leave a glimmer on the surface.
+  float peak=max(col.r,max(col.g,col.b));
+  col/=1.+.59*peak;
+  float fres=.205+.68*sq(sq(grazing));
+  col*=vec3(.64,.77,.92)*fres*(.63+.63*n+.17*clarity);
+  col+=pool*(.79+.57*v+.38*n);
+  col+=vec3(.041,.087,.118)*max(0.,ring)*waves;
+  col+=vec3(.049,.08,.114)*smoothstep(2.,2.74,n+h+v+.14*capillary.w)*waves;
   gl_FragColor=vec4(col,1.);
 }
 `;
@@ -369,8 +370,7 @@ export function lake(w, { level = 0, width = 130, depth = 32, z = 6, waves = 1, 
   w.scene.add(plane);
   const d = vec();
   w.reflect = (renderer, width, height) => {
-    // Stable resolution throughout a take. The low lake view resolves
-    // individual lights and strokes in the reflected image.
+    // Keep the reflection target stable throughout a take.
     const scale = w.mirrorScale || 0.4;
     reflection.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
     other.copy(w.camera);

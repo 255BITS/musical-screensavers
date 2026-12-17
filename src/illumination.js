@@ -2,6 +2,7 @@ import * as T from 'three';
 import { Parts, gold, star, CANDLE, ICE } from './craft.js';
 import { fieldsGLSL } from './neural.js';
 import { world, uniform, shader, noCull, additive } from './world.js';
+import { bloom } from './lighting.js';
 import { accents, noiseGLSL } from './shaders.js';
 import { lake, snowfall } from './weather.js';
 import { random, clamp, TAU, mix, smooth } from './random.js';
@@ -80,7 +81,7 @@ void main(){
       col=mix(col,candle,impulse*.41);
       col=mix(col,accent,smoothstep(.956,.991,phase));
       float point=sat(.49+.65*b.w+.113*b.x);
-      energy=(.47+.989*point)*(.563+.487*spark)*(.53+.531*u)*(1.+.76*impulse);
+      energy=(.47+.989*point)*(.563+.487*spark)*(.53+.531*u);
       energy*=.049+smoothstep(.46,.97,phase)*.187;
       size=.029+.035*point+.026*phase;
       if(phase>.982){size*=1.657;energy*=3.879;}
@@ -96,14 +97,15 @@ void main(){
       col=mix(mix(amber,candle,.48+.53*b.y),accent,lane);
       col=mix(col,vec3(1.,.938,.679),.467*star+.258*impulse);
       size=.064+.081*randoms.z+.028*star;
-      energy=(.464+.982*spark+.37*b.z)*(1.+.441*impulse)*smoothstep(0.,.041,h)*(1.-smoothstep(.96,1.,h));
+      energy=(.464+.982*spark+.37*b.z)*smoothstep(0.,.041,h)*(1.-smoothstep(.96,1.,h));
       energy*=.079;
       star*=smoothstep(.511,1.,phase);
     }
     col=mix(col,vec3(1.,.648,.167),band*.246);
-    col=mix(col,glintColor(),.5*sweep);
-    size*=1.+.216*band+.32*sweep+.22*strike.y*phase;
-    energy*=(.964+.13*sound.z+.26*shine+.832*band)*(1.+1.65*sweep+.52*strike.y*phase);
+    col=mix(col,glintColor(),.29*sweep);
+    float cue=.34*band+.14*shine+.46*impulse+.61*sweep+.23*strike.y*phase;
+    size*=shimmerSize(cue);
+    energy*=shimmer(cue);
   }else{
     // Four independent comet wakes. The live filament network supplies
     // velocities and cross sections, and flight supplies new destinations.
@@ -120,7 +122,7 @@ void main(){
     float fade=smoothstep(.001,.094,u)*(1.-smoothstep(.927,1.,u));
     vec3 comet=mix(vec3(.31,.69,1.),accent,v2.w);
     col=mix(candle,comet,clamp(v3.w+q*.44,0.,1.));
-    energy=fade*(.188+.619*star)*(.27+.681*spark)*(1.-.76*q)*(1.+sound.z*.57);
+    energy=fade*(.188+.619*star)*(.27+.681*spark)*(1.-.76*q)*shimmer(.49*sound.z);
     size=.043+.121*phase+.181*star*(1.-q);
   }
   vec4 eye=viewMatrix*vec4(center,1.);
@@ -402,7 +404,7 @@ export function illumination(models, seed, showTitle = true) {
     offset += dt * (0.198 + 0.058 * air.rotation + 0.127 * air.level);
     turn += path * dt * (0.127 + 0.04 * air.energy + 0.055 * w.take.shot[11]);
   });
-  w.bloom = 0.214;
+  w.bloom = bloom.illumination;
   w.exposure = 0.781;
   w.updates.push((t) => {
     const progress = clamp((t - start) / duration);
@@ -436,7 +438,7 @@ export function illumination(models, seed, showTitle = true) {
     w.titleState = title?.(t, q, side);
     topper.rotation.y = a + 0.315 * Math.sin(offset);
     topper.rotation.x = 0.054 * Math.cos(offset * 1.729) + 0.47 * Math.atan2(8 - y, r);
-    topper.scale.setScalar(0.946 + 0.043 * Math.sin(offset * 3.2) + w.air.pulse * 0.094);
+    topper.scale.setScalar(0.946 + 0.043 * Math.sin(offset * 3.2) + w.air.pulse * 0.041);
     controls.mood.value = mood + w.air.response[11] * 0.27 + 1.83 * w.take.score[10];
     controls.spin.value = spin;
     controls.shine.value = w.air.sparkle;

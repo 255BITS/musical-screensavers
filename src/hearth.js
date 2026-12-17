@@ -1,3 +1,4 @@
+import { bloom } from './lighting.js';
 import { contacts } from './shadows.js';
 import { world } from './world.js';
 import {
@@ -297,7 +298,7 @@ export function hearth(models, seed) {
     );
     w.focus = mix(z - 0.791, close - 2.157, f);
     w.aperture = mix(1.86, 1.44, f);
-    w.bloom = 0.238 + 0.021 * w.air.sparkle - 0.074 * f;
+    w.bloom = bloom.hearth - 0.037 * f;
     w.exposure = 0.844 - 0.046 * f;
   });
   return w;

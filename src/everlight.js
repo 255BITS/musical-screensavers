@@ -1,5 +1,6 @@
 // A second renderer for Steam builds without WebGL. Works entirely in Canvas2D.
 // Snow, light strands, orbiting motes, reflections and the tree are independent.
+import { shimmer } from './lighting.js';
 import { random, TAU, clamp, wrap, smooth, mix } from './random.js';
 import { greeting, destinations, framing, cue } from './greetings.js';
 import { Currents } from './weather-code.js';
@@ -227,7 +228,7 @@ export function everlight(canvas, models, seed = 175) {
           8 * cos(x * 0.016 - t * 0.31) +
           62 * i;
         ctx.globalAlpha = clamp(
-          (0.44 + 0.34 * sin(x * 0.005 + t * 0.36 + v[4])) * (0.89 + 0.34 * v[7] + 0.21 * music.mid)
+          (0.44 + 0.34 * sin(x * 0.005 + t * 0.36 + v[4])) * (0.89 + 0.34 * v[7] + 0.12 * air.phrase.energy)
         );
         ctx.drawImage(curtains[i], x, y - 360, 6, 360);
       }
@@ -263,17 +264,16 @@ export function everlight(canvas, models, seed = 175) {
         z = sin(a) * radius;
       const y =
         123 + h * 590 + (0.137 + 0.117 * cos(q * TAU + heading[0])) * z + (1.7 + 4.36 * band) * sin(t + p.a);
+      const cue = clamp(0.36 * band + 0.69 * lift + 0.23 * glint + 0.14 * air.sparkle);
       const brightness = clamp(
-        (0.63 + sin(a) * 0.29) * (0.76 + 0.24 * cos(t * 1.67 + p.a)) * (1 + 0.526 * band + 0.42 * lift)
+        (0.63 + sin(a) * 0.29) * (0.76 + 0.24 * cos(t * 1.67 + p.a)) * (1 + shimmer.energy * cue)
       );
-      const size =
-        (p.ribbon ? p.radius * 0.62 : p.radius) *
-        (1 + z * 0.0013 + 0.311 * air.sparkle + 0.187 * band + 0.381 * glint + 0.46 * lift);
+      const size = (p.ribbon ? p.radius * 0.62 : p.radius) * (1 + z * 0.0013) * (1 + shimmer.radius * cue);
       light(x, y, size, p.color, brightness);
       if (size > 17 && brightness > 0.81) twinkle(x, y, size * 0.85, (brightness - 0.81) * 5);
       if (h > 0.63 && p.radius > 9) {
         const yy = 759 + (750 - y) * 0.74;
-        ctx.globalAlpha = brightness * 0.29;
+        ctx.globalAlpha = brightness * 0.16;
         ctx.drawImage(
           bulbs[p.color],
           x - size * 2 + (6 + 7 * p.ripple[3]) * sin(yy * 0.16 + t + p.ripple[1]),
@@ -298,7 +298,7 @@ export function everlight(canvas, models, seed = 175) {
       ctx.lineTo(sin(a) * r, 100 - cos(a) * r);
     }
     ctx.fill();
-    twinkle(0, 100, 65 + 27 * air.pulse, 0.34 + 0.28 * sin(t * 1.75) + 0.316 * air.sparkle);
+    twinkle(0, 100, 65 * (1 + shimmer.radius * air.pulse), 0.34 + 0.21 * sin(t * 1.75) + 0.09 * air.sparkle);
     ctx.restore();
     if (models.crystal) {
       const points = models.crystal;

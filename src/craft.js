@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { random } from './random.js';
+import { lamp } from './lighting.js';
 
 export const PI = Math.PI,
   RIGHT = PI / 2;
@@ -13,7 +14,12 @@ export const snow = { color: 0xe1edff, type: 3 };
 export const knit = (color, style = 1) => ({ color, type: 4, amount: style });
 export const stone = (color) => ({ color, type: 5 });
 export const velvet = (color) => ({ color, type: 6 });
-export const lit = (color, power = 2, pulse = 0) => ({ color, type: 7, amount: power, pulse });
+export const lit = (color, power = 2, pulse = 0, type = lamp.steady) => ({
+  color,
+  type,
+  amount: power,
+  pulse,
+});
 export const gold = metal(0xffb441),
   brass = metal(0xd98932, 0.76),
   iron = metal(0x293145, 0.68);
@@ -204,7 +210,8 @@ export class Parts {
   }
   glow(x, y, z, radius, tint = CANDLE, power = 1, phase = 0, star = 0) {
     pos.set(x, y, z).applyMatrix4(this.frame);
-    color.set(tint).multiplyScalar(power);
+    // Pass a lit material for a halo with the same tint, phase and musical role.
+    color.set(tint.color ?? tint).multiplyScalar(power);
     this.lamps.push(
       pos.x,
       pos.y,
@@ -213,13 +220,15 @@ export class Parts {
       color.g,
       color.b,
       radius * this.frame.getMaxScaleOnAxis(),
-      phase,
-      star
+      tint.pulse ?? phase,
+      star,
+      tint.type ?? lamp.steady
     );
   }
-  lamp(x, y, z, r, tint = CANDLE, energy = 5, halo = 8, phase = 0, star = 0) {
-    this.ball(lit(tint, energy, phase), x, y, z, r, r, r, null, 8);
-    if (halo) this.glow(x, y, z, r * halo, tint, energy * 0.18, phase, star);
+  lamp(x, y, z, r, tint = CANDLE, energy = 5, halo = 8, phase = 0, star = 0, type = lamp.steady) {
+    const paint = lit(tint, energy, phase, type);
+    this.ball(paint, x, y, z, r, r, r, null, 8);
+    if (halo) this.glow(x, y, z, r * halo, paint, energy * 0.18, phase, star);
   }
   bake(parent = this.world.scene) {
     const root = new T.Group();

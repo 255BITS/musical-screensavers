@@ -7,6 +7,7 @@ import { railway } from './railway.js';
 import { NeuralAtlas } from './neural.js';
 import { wishes } from './wishes.js';
 import { Program, menu } from './program.js';
+import { lamp } from './lighting.js';
 import { silence } from './audio.js';
 
 const sets = { wishes, railway, hearth, illumination };
@@ -99,7 +100,7 @@ export function theater(canvas, gl, models, seed) {
           // Render at a frozen simulation time, muting only one neural
           // output block per draw. This checks that its consumers affect
           // the final pixels, even if GPU inference itself passes.
-          effects(t) {
+          effects(t, checkLamps = false) {
             const frame = () => {
               this.draw(t);
               const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
@@ -143,15 +144,27 @@ export function theater(canvas, gl, models, seed) {
               } finally {
                 Object.assign(accent, { body, glint, strength });
               }
+              // Keep each lamp's own generated flicker, mute only its
+              // musical cue. Glass and the halo share the same role.
+              const lamps = {};
+              if (checkLamps) {
+                for (const [name, id] of Object.entries(lamp)) {
+                  scene.uniforms.muteLamp.value = id;
+                  lamps[name] = diff();
+                }
+                scene.uniforms.muteLamp.value = 0;
+              }
               return {
                 control,
                 transient,
+                lamps,
                 layers: scene.atlas.blocks.map(({ name, latents }, index) => {
                   mask.value = index * 26;
                   return { name, count: latents.count, ...diff() };
                 }),
               };
             } finally {
+              scene.uniforms.muteLamp.value = 0;
               mask.value = -1;
               this.draw(t);
             }

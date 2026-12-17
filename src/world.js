@@ -53,6 +53,7 @@ export function world(models, options = {}) {
   scene.background = color(fog);
   const atlas = options.fields ? new NeuralAtlas(models.nets, options.fields, seed) : null;
   const uniforms = {
+    ...(typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA ? { muteLamp: uniform(0) } : {}),
     expressRow: uniform(0),
     ...atlas?.uniforms,
     sound: uniform(new T.Vector4()),
@@ -71,7 +72,6 @@ export function world(models, options = {}) {
     fogRange: uniform(new T.Vector2(fade[0], fade[1] * (1 + 0.19 * layout[0]))),
     room: uniform(room),
     viaduct: uniform(0),
-    resonance: uniform(new T.Vector2(-20, 0)),
     localPos: uniform(ten(() => new T.Vector4(0, 0, 0, 1))),
     localTint: uniform(ten(() => new T.Vector4(0, 0, 0, 0))),
   };
@@ -85,10 +85,10 @@ export function world(models, options = {}) {
     return uniforms.localPos.value[index].set(x, y, z, 1 / (range * range));
   }
   function glowMesh(data) {
-    const array = new T.InstancedInterleavedBuffer(new Float32Array(data), 9);
-    const g = billboards(data.length / 9, {});
+    const array = new T.InstancedInterleavedBuffer(new Float32Array(data), 10);
+    const g = billboards(data.length / 10, {});
     ['positionWorld', 'tint', 'config'].forEach((key, i) => {
-      g.setAttribute(key, new T.InterleavedBufferAttribute(array, 3, i * 3));
+      g.setAttribute(key, new T.InterleavedBufferAttribute(array, key === 'config' ? 4 : 3, i * 3));
     });
     return noCull(g, glow, 5);
   }

@@ -1,5 +1,6 @@
 import { wood, lit, stone, snow, gold, brass, iron, metal, star, CANDLE, RIGHT, PI, Parts } from './craft.js';
 import { garland, wreath, fir } from './greens.js';
+import { lamp } from './lighting.js';
 import { plume } from './plume.js';
 import { TAU, random, clamp } from './random.js';
 
@@ -10,12 +11,12 @@ const sides = [-1, 1],
   roof = [0x153a49, 0x821b21, 0x354163, 0x11545b];
 const plaster = [0xe8b871, 0xc06951, 0xd49059, 0x719e99, 0xd18268, 0xd8c29f, 0xb76840];
 const shutters = [0x12554c, 0x882631, 0x26434e];
-function windowLight(b, x, y, z, yaw, width = 0.44, h = 0.604, slats = false) {
+function windowLight(b, x, y, z, yaw, width = 0.44, h = 0.604, slats = false, type = lamp.steady) {
   const rng = b.random,
-    lamp = b.world.models.nets.village.sample(rng, 0.23),
-    litUp = lamp[2] + 0.16 * b.world.layout[2] > -0.624;
-  const tint = lamp[6] < -0.23 ? 0xff8c2a : 0xffbe61;
-  const paint = litUp ? lit(tint, 1.563 + 0.66 * lamp[2], -22 - 17 * lamp[7]) : 0x263048;
+    room = b.world.models.nets.village.sample(rng, 0.23),
+    litUp = room[2] + 0.16 * b.world.layout[2] > -0.624;
+  const tint = room[6] < -0.23 ? 0xff8c2a : 0xffbe61;
+  const paint = litUp ? lit(tint, 1.563 + 0.66 * room[2], -22 - 17 * room[7] - rng(), type) : 0x263048;
   b.at(x, y, z, [0, yaw, 0], () => {
     b.box(timber, 0, 0, 0, width + 0.092, h + 0.084, 0.06);
     b.box(paint, 0, 0, 0.041, width, h, 0.033);
@@ -23,7 +24,7 @@ function windowLight(b, x, y, z, yaw, width = 0.44, h = 0.604, slats = false) {
     b.box(timber, 0, 0, 0.072, 0.028, h, 0.028);
     b.box(trim, 0, -h * 0.5 - 0.048, 0.067, width + 0.2, 0.081, 0.19);
     b.box(snow, 0, -h * 0.5, 0.119, width + 0.186, 0.052, 0.11);
-    if (litUp) b.glow(0, 0.024, 0.137, h * 1.29, tint, 0.69, -23 * rng());
+    if (litUp) b.glow(0, 0.024, 0.137, h * 1.29, paint, 0.69);
     if (slats) {
       const p = shutters[Math.floor(rng() * shutters.length)];
       for (const s of sides) {
@@ -70,33 +71,46 @@ export function chalet(b, x, y, z, size = 1, yaw = 0, { fancy = true, smoke = fa
         b.box(snow, s * 1.005, 3.279, 0, 2.66, 0.176, 3.165, [0, 0, slant]);
         b.box(snow, s * 1.958, 2.394, 0, 0.22, 0.224, 3.176);
         for (const h of [0.855, 1.918]) {
-          windowLight(b, 1.015 * s, h, 1.237, 0, 0.467, 0.592, fancy);
-          for (const j of sides) windowLight(b, 1.6 * s, h, j * 0.526, RIGHT * s, 0.451, 0.585);
+          windowLight(b, 1.015 * s, h, 1.237, 0, 0.467, 0.592, fancy, lamp.house);
+          for (const j of sides)
+            windowLight(b, 1.6 * s, h, j * 0.526, RIGHT * s, 0.451, 0.585, false, lamp.house);
         }
         if (!fancy) continue;
         for (let k = 0; k < 15; k++) {
           const u = (k + 0.3) / 15;
           const h = 3.828 - u * 1.715;
-          b.lamp(s * (u * 1.901), h, 1.567, 0.033, k % 3 ? 0xffcd61 : 0xff802e, 3.68, 7.4, k * 0.311 + s);
+          b.lamp(
+            s * (u * 1.901),
+            h,
+            1.567,
+            0.033,
+            k % 3 ? 0xffcd61 : 0xff802e,
+            3.68,
+            7.4,
+            k * 0.311 + s,
+            0,
+            lamp.house
+          );
           if (rng() > 0.43)
             b.cyl(snow, s * (u * 1.901), h - 0.025, 1.421, 0.018, 0.09 + 0.34 * rng(), null, 4, 2.1);
           if (k % 2 === 0)
             b.ball(snow, s * (u * 1.94), h + 0.374, 1.528, 0.237, 0.099, 0.101, [0, 0, slant], 8);
         }
       }
-      windowLight(b, 0, 1.971, 1.237, 0, 0.467, 0.592);
+      windowLight(b, 0, 1.971, 1.237, 0, 0.467, 0.592, false, lamp.house);
       b.box(timber, 0, 0.613, 1.223, 0.722, 1.303, 0.154);
       b.box(roofColor, 0, 0.641, 1.315, 0.61, 1.258, 0.073);
-      b.box(lit(CANDLE, 1.34), 0, 0.961, 1.359, 0.422, 0.38, 0.02);
+      b.box(lit(CANDLE, 1.34, 0, lamp.house), 0, 0.961, 1.359, 0.422, 0.38, 0.02);
       b.box(timber, 0, 0.961, 1.383, 0.039, 0.38, 0.033);
       b.box(timber, 0, 0.961, 1.383, 0.434, 0.039, 0.033);
       b.box(snow, 0, 0.134, 1.442, 1.031, 0.176, 0.499);
       b.ball(gold, 0.219, 0.602, 1.392, 0.047);
       b.cyl(timber, 0, 3.062, 1.241, 0.33, 0.104, [RIGHT, 0, 0], 16);
-      b.cyl(lit(0xffb849, 1.703), 0, 3.062, 1.302, 0.261, 0.042, [RIGHT, 0, 0], 16);
+      const attic = lit(0xffb849, 1.703, 0, lamp.house);
+      b.cyl(attic, 0, 3.062, 1.302, 0.261, 0.042, [RIGHT, 0, 0], 16);
       b.box(timber, 0, 3.062, 1.34, 0.55, 0.04, 0.041);
       b.box(timber, 0, 3.062, 1.34, 0.04, 0.55, 0.041);
-      b.glow(0, 3.062, 1.401, 0.847, CANDLE, 0.68);
+      b.glow(0, 3.062, 1.401, 0.847, attic, 0.68);
       if (fancy) {
         b.box(timber, 0, 1.445, 1.497, 2.836, 0.153, 0.5);
         b.box(trim, 0, 1.764, 1.742, 2.682, 0.054, 0.066);

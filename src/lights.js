@@ -33,10 +33,10 @@ void main(){
   float energy=.71+.28*sin(t*(1.51+id.y)+91.*id.x)+.19*sin(t*3.+id.z*314.);
   float sweep=crest(.5+pt.x*.101+pt.y*.053);
   float size=(.074+.097*id.z*id.z)*(.84+.31*energy+.18*mote.w);
-  size*=1.+.21*strike.x+.49*sweep;
+  size*=shimmerSize(.39*strike.x+.84*sweep+.21*sound.z);
   float glitter=pow(max(0.,sin(id.y*71.+t*1.65)),19.)*head;
   p=position.xy;
-  eye.xy+=p*size*(.69+.31*head+.48*glitter+.24*sound.z);
+  eye.xy+=p*size*(.69+.31*head+.37*glitter);
   vec3 col=mix(tintA,tintB,pointLife.w);
   float wisp=.5+.5*sin(id.x*27.8+t*.84+pt.y*.34);
   vec3 second=mix(vec3(.046,.58,1.),vec3(1.,.064,.196),.5+.41*sin(hue+id.x*7.));
@@ -45,10 +45,9 @@ void main(){
   col=mix(col,vec3(1.,.37,.07),tail*.49);
   float amount=head+(1.-head)*(.047+.74*tailEnergy)*exp(-tail*2.9);
   float tone=bands[int(clamp(6.+pt.y*1.82,0.,11.))];
-  float react=1.+sound.y*.136+sound.z*id.y*.51+sound.w*.413+tone*.547;
-  col=mix(col,glintColor(),.46*sweep);
-  react*=1.+2.31*sweep+.78*strike.y*smoothstep(.32,.86,id.x);
-  tint=vec4(col*energy*amount*react*visibility,glitter+.31*sweep);
+  float cue=.36*tone+.17*sound.z*id.y+.24*sound.w+.76*sweep+.28*strike.y*smoothstep(.32,.86,id.x);
+  col=mix(col,glintColor(),.27*sweep);
+  tint=vec4(col*energy*amount*shimmer(cue)*visibility,glitter+.13*sweep);
   gl_Position=projectionMatrix*eye;
 }
 `;
@@ -61,7 +60,7 @@ void main(){
   float inner=exp(-d*d*72.);
   float corona=.36*exp(-d*5.4);
   float rays=exp(-min(abs(p.x),abs(p.y))*52.-d*3.)*tint.a;
-  gl_FragColor=vec4(tint.rgb*(inner*3.9+corona+rays*2.35)*(1.-d*d),1.);
+  gl_FragColor=vec4(tint.rgb*(inner*4.3+corona+rays*2.35)*(1.-d*d),1.);
 }
 `;
 

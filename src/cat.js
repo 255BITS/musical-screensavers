@@ -1,5 +1,6 @@
 import { tabbyPerformance } from './tabby.js';
 import { smooth } from './random.js';
+import { shimmer } from './lighting.js';
 import { Parts, velvet, knit, gold, PI, lit, vec } from './craft.js';
 
 const tabby = velvet(0xf19843),
@@ -248,7 +249,7 @@ export function dozing(w, x, z, yaw = 0.37) {
     if (crystal.visible) {
       crystal.position.set(p.moteX, p.moteY, p.moteZ);
       crystal.rotation.z = t * 1.76 + p.reach * 0.34;
-      crystal.scale.setScalar(p.mote * (1 + 0.28 * w.air.accent.glint));
+      crystal.scale.setScalar(p.mote * (1 + shimmer.radius * w.air.accent.glint));
     }
     face.position.set(-0.476 - 0.024 * p.up, 0.37 + lift - 0.017 * p.nod, 0.143 - 0.047 * p.up);
     face.rotation.set(

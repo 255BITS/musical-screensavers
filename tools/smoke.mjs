@@ -12,6 +12,7 @@ assert.ok(release.includes('bands.json'));
 for (const forbidden of [
   'testMusic',
   'omitBlock',
+  'muteLamp',
   'testCut',
   'Midwinter performance',
   'Midwinter GPU deviations',

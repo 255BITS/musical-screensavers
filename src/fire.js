@@ -1,3 +1,4 @@
+import { lightingGLSL } from './lighting.js';
 import * as T from 'three';
 import { uniform, shader, billboards, additive, noCull } from './world.js';
 import { fieldsGLSL } from './neural.js';
@@ -55,6 +56,7 @@ void main(){
 `;
 
 const emberVertex = /* glsl */ `
+${lightingGLSL}
 ${fieldsGLSL}
 uniform int kindleRow;
 attribute vec4 motion,temper;
@@ -80,7 +82,7 @@ void main(){
   float strength=smoothstep(0.,.076,age)*(1.-smoothstep(.449,.999,age));
   float swarm=.5+.5*sin(seed+phase+clock*.76);
   float v=smoothstep(.616-.27*heat-.17*sound.z,.96,swarm);
-  light=mix(vec3(4.1,.45,.016),vec3(6.,2.49,.381),temper.w)*v*strength*(.72+sound.z*.6+.317*thermal.y+1.47*strike.y);
+  light=mix(vec3(4.1,.45,.016),vec3(6.,2.49,.381),temper.w)*v*strength*(.72+.317*thermal.y)*shimmer(.56*sound.z+.81*strike.y);
   vec4 eye=modelViewMatrix*vec4(pt,1.);
   p=position.xy;
   eye.xy+=p*temper.z*vec2(1.,1.72)*(1.-age*.49+.24*spark.w);
@@ -138,7 +140,7 @@ export function fire(w, x, y, z) {
       wait = 0.581 + 0.342 * v[5];
     }
     intensity += (goal - intensity) * (1 - Math.exp(-dt * 4.41));
-    heat.value = intensity + 0.18 * air.spectrum.bass + 0.136 * air.pulse + 0.327 * air.accent.body;
+    heat.value = intensity + 0.12 * air.spectrum.bass + 0.086 * air.pulse + 0.21 * air.accent.body;
     const l = 2.817 + heat.value * 2.225 + 0.301 * Math.sin(t * 7.73);
     tint.set(l, l * 0.227, l * 0.041, 1.47);
   });

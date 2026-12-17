@@ -1,3 +1,5 @@
+import { lamp, lightingGLSL } from './lighting.js';
+
 export const noiseGLSL = /* glsl */ `
 float sat(float x){return clamp(x,0.,1.);}
 float sq(float x){return x*x;}
@@ -21,9 +23,9 @@ float fbm(vec2 p) {
   return f;
 }
 `;
-// Bounded highlights travel along the bulbs, branches and aurora. The
-// same phase is evaluated in world space for the lake reflection.
+// The same phase is evaluated in world space for the lake reflection.
 export const accents = /* glsl */ `
+${lightingGLSL}
 uniform vec4 strike,chase;
 uniform vec2 grade;
 float crest(float u){
@@ -52,13 +54,6 @@ uniform vec4 localTint[10];
 uniform float room,viaduct;
 uniform highp sampler2D neuralB;
 uniform int villageRow,expressRow;
-uniform vec2 resonance;
-float chime(vec3 p) {
-  float r=abs(p.x-resonance.y);
-  float age=clock-resonance.x;
-  return exp(-abs(r-age*11.)*1.27)*exp(-age*.93)*viaduct*
-    (1.-smoothstep(.1,.71,abs(p.z-1.15)));
-}
 float mist(float dist) {
   float t=max(0.,dist-fogRange.x) / fogRange.y;
   return 1.-exp(-t*(.6+t));
@@ -66,17 +61,28 @@ float mist(float dist) {
 float flicker(float t){
   return .88+.09*sin(t*6.56)+.075*sin(13.52*t)+.068*sin(t*2.21)*sin(t*15.89);
 }
-float pulse(float p){
+${typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA ? 'uniform int muteLamp;' : ''}
+// Phase selects a network cell and a note, never the lighting role.
+// Candle flicker and slow fairy-light twinkles continue in silence.
+float twinkle(float p,int kind){
   if(p==0.)return 1.;
-  ivec2 cell=ivec2(int(abs(p)*49.) & 127,villageRow+(int(abs(p)*5.) & 1));
+  int first=kind==${lamp.coach}?expressRow:villageRow;
+  ivec2 cell=ivec2(int(abs(p)*49.) & 127,first+(int(abs(p)*5.) & 1));
   vec4 lantern=texelFetch(neuralB,cell,0);
-  if(viaduct>.5 && abs(p)<14.){
-    cell.y=expressRow+(cell.y-villageRow);
-    lantern=texelFetch(neuralB,cell,0);
-  }
-  if(p<0.)return flicker(clock-.02*p+.5*lantern.x)*(1.+.162*lantern.z);
-  float note=bands[int(mod(floor(p*2.17),12.))];
-  return .64+.196*sin(clock*1.52+p+lantern.y)+.142*lantern.z+.065*lantern.w+.22*sound.w+.739*note;
+  if(p<0.)return flicker(clock-.02*p+.5*lantern.x)*(1.+.12*lantern.z);
+  return .77+.136*sin(clock*1.52+p+lantern.y)+.112*lantern.z+.057*lantern.w;
+}
+float accentAt(vec3 at,float p,int kind){
+  ${typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA ? 'if(kind==muteLamp)return 0.;' : ''}
+  if(kind!=${lamp.house} && kind!=${lamp.coach})return 0.;
+  float note=bands[int(mod(floor(abs(p)*2.17),12.))];
+  float wave=crest(.5+.051*at.x+.033*at.y);
+  return clamp(.86*wave+note*(.42+.24*strike.y),0.,1.);
+}
+vec3 lampLight(vec3 tint,vec3 at,float p,int kind){
+  float cue=accentAt(at,p,kind);
+  vec3 color=mix(tint,glintColor()*length(tint),.26*cue);
+  return color*mix(twinkle(p,kind),2.03,cue);
 }
 `;
 export const solidVertex = /* glsl */ `
@@ -153,10 +159,8 @@ void main(){
   }else if(kind==6) {
     rough=.89;
     base*=.78+.48*edge+.14*noise(loc.xy*160.);
-  }else if(kind==7){
-    float front=crest(.5+.051*pos.x+.033*pos.y);
-    vec3 lacquer=mix(albedo,glintColor(),.33*front);
-    emissive=lacquer*(style.y*pulse(style.z))*(.68+.32*nv)*(1.+1.72*chime(pos)+2.14*front);
+  }else if(kind>=${lamp.steady}){
+    emissive=lampLight(albedo,pos,style.z,kind)*style.y*(.68+.32*nv);
     base*=.32;
   }
   vec3 sun=normalize(keyDir);
@@ -199,19 +203,16 @@ void main(){
 `;
 export const glowVertex = /* glsl */ `
 ${common}
-attribute vec3 positionWorld, tint, config;
+attribute vec3 positionWorld, tint;
+attribute vec4 config;
 varying vec2 vUv;
 varying vec4 vColor;
 void main(){
   vec4 w=modelViewMatrix*vec4(positionWorld,1.);
   float radius=config.x*length(modelMatrix[0].xyz);
-  float energy=pulse(config.y)*(1.-mist(-w.z));
-  if(viaduct>.5)energy*=1.+2.3*chime((modelMatrix*vec4(positionWorld,1.)).xyz);
   vec3 at=(modelMatrix*vec4(positionWorld,1.)).xyz;
-  float front=crest(.5+.051*at.x+.033*at.y);
-  energy*=1.+2.62*front+.56*strike.y;
-  radius*=1.+.27*front+.092*strike.x;
-  vColor=vec4(mix(tint,glintColor()*length(tint),.29*front)*energy,config.z);
+  vec3 light=lampLight(tint,at,config.y,int(config.w+.5));
+  vColor=vec4(light*(.77*(1.-mist(-w.z))),config.z);
   vUv=position.xy;
   w.xy+=position.xy*radius;
   w.z+=radius*.132;

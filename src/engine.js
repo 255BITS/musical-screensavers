@@ -15,6 +15,7 @@ import {
   parcel,
   star,
 } from './craft.js';
+import { lamp } from './lighting.js';
 import { fir, wreath } from './greens.js';
 import { TAU, clamp } from './random.js';
 import { plume } from './plume.js';
@@ -249,9 +250,10 @@ function observation(w, parent) {
     for (let i = -2; i <= 2; i++) {
       const x = i * 0.342;
       b.box(brass, x, 0.166, side * 0.43, 0.325, 0.279, 0.031);
-      b.box(lit(0xffb446, 1.33, 6 + i * 0.832), x, 0.167, side * 0.452, 0.269, 0.224, 0.021);
+      const glass = lit(0xffb446, 1.33, 6 + i * 0.832, lamp.coach);
+      b.box(glass, x, 0.167, side * 0.452, 0.269, 0.224, 0.021);
       b.box(wood(0x512728), x, 0.167, side * 0.47, 0.022, 0.231, 0.016);
-      b.glow(x, 0.163, side * 0.484, 0.36, CANDLE, 0.226, 6 + i * 0.832);
+      b.glow(x, 0.163, side * 0.484, 0.36, glass, 0.226);
     }
     b.box(brass, 0.904 * side, 0.171, 0, 0.028, 0.247, 0.668);
     b.box(lemon, 0.921 * side, 0.171, 0, 0.015, 0.194, 0.613);
@@ -282,20 +284,11 @@ function coach(w, parent, index, body, kind) {
       for (let m = 0; m < 6; m++) {
         const x = (m - 2.5) * 0.55;
         b.soft(wood(0x683222), x, 1.469, s * 0.594, 0.503, 0.763, 0.068, null, 0.12);
-        b.soft(
-          lit(m % 3 ? 0xffb446 : 0xff8022, 1.39, 0.65 + index + m * 0.33),
-          x,
-          1.462,
-          s * 0.641,
-          0.422,
-          0.65,
-          0.05,
-          null,
-          0.23
-        );
+        const glass = lit(m % 3 ? 0xffb446 : 0xff8022, 1.39, 0.65 + index + m * 0.33, lamp.coach);
+        b.soft(glass, x, 1.462, s * 0.641, 0.422, 0.65, 0.05, null, 0.23);
         b.box(0x53212a, x, 1.593, s * 0.68, 0.444, 0.03, 0.033);
         b.box(0x542022, x, 1.465, s * 0.68, 0.023, 0.66, 0.031);
-        b.glow(x, 1.505, s * 0.693, 0.64, 0xffac37, 0.39);
+        b.glow(x, 1.505, s * 0.693, 0.64, glass, 0.39);
         b.box(brass, x, 0.877, s * 0.61, 0.27, 0.035, 0.035);
         const length = 0.094 + 0.093 * b.random();
         // Red velvet curtain valance and small brass pulls at each seat.
@@ -305,7 +298,7 @@ function coach(w, parent, index, body, kind) {
         if (m === 2 || m === 3) {
           b.cyl(0x173731, x, 1.278, 0.69 * s, 0.142, 0.311, null, 7, 0.044);
           b.cyl(0x0a4c37, x, 1.431, 0.69 * s, 0.097, 0.175, null, 7, 0.014);
-          b.lamp(x, 1.539, 0.715 * s, 0.018, 0xffebac, 2.6, 5, 1 + index);
+          b.lamp(x, 1.539, 0.715 * s, 0.018, 0xffebac, 2.6, 5, 1 + index, 0, lamp.coach);
         }
       }
       for (let i = 0; i <= 18; i++)
@@ -317,7 +310,9 @@ function coach(w, parent, index, body, kind) {
           i % 3 ? CANDLE : 0xff361a,
           4.5,
           7.3,
-          index * 0.72 + i * 0.61
+          index * 0.72 + i * 0.61,
+          0,
+          lamp.coach
         );
     }
     for (const end of [-1, 1]) {

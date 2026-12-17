@@ -54,7 +54,7 @@ void main(){
   vec3 foil=pow(paper.rgb,vec3(1.96))*vec3(1.86,1.59,1.08);
   float wave=crest(p.x*.76+.24*p.y);
   foil*=mix(vec3(1.),vec3(.66,1.24,2.44),max(0.,hand.w)*.74);
-  foil*=1.+.26*ray+.08*sound.y+.72*wave+.21*strike.y;
+  foil*=(1.+.19*ray)*shimmer(.14*sound.y+.61*wave+.21*strike.y);
   foil+=vec3(.93,.54,.22)*(2.68*flash+ray*.189);
   float a=alpha+shade*(1.-alpha);
   vec3 c=(foil*alpha+vec3(.002,.003,.013)*shade*(1.-alpha))/max(.0001,a);
@@ -77,7 +77,7 @@ void main(){
   float drift=1.-smoothstep(-.21,.031,age);
   float shine=max(0.,cos(clock*(2.14+facet.y)+target.z*137.));
   float light=smoothstep(-.238,-.098,age)*(1.-smoothstep(.019,.166,age));
-  float glint=pow(shine,29.)*(.151+.297*sound.z)*smoothstep(.11,.25,age);
+  float glint=pow(shine,29.)*(.151+.039*sound.z)*smoothstep(.11,.25,age);
   vec2 center=target.xy;
   float twist=hand.y*drift*4.37+arm.z;
   vec2 path=vec2(-.16*hand.z+.16*arm.x,.241*arm.z+.075*facet.x);
@@ -85,13 +85,13 @@ void main(){
   center.y+=drift*.061*sin(5.1*clock+facet.z*4.+target.x*6.);
   center+=(1.-fade)*vec2(.056*facet.w,.119+.114*arm.w);
   vec2 p=titleBox.xy+(center-.5)*titleBox.zw;
-  float r=(.0045+.0038*target.z+.0021*facet.y)*(1.+.27*sound.z+.42*shine);
+  float r=(.0045+.0038*target.z+.0021*facet.y)*(1.+.42*shine)*shimmerSize(sound.z);
   disk=position.xy;
   p+=disk*r*titleBox.zw*vec2(1.,1.6);
   gl_Position=projectTitle(p);
   gold=mix(vec3(1.,.388,.048),vec3(1.,.87,.496),.5+.41*arm.y);
   gold=mix(gold,vec3(.31,.83,1.),max(.0,hand.w)*.77);
-  gold*=fade*(glint*(1.+3.*crest(target.x))+light*(1.72+.89*facet.w+1.37*shine));
+  gold*=fade*(glint*shimmer(crest(target.x))+light*(1.72+.89*facet.w+1.37*shine));
 }
 `;
 const light = /* glsl */ `
