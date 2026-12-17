@@ -2,14 +2,14 @@
 
 **Midwinter Express** brings four musical Christmas scenes to Steam Game Mode on Bazzite. A reindeer made of lights folds into a bauble. A toy train hauls firs over a frozen lake. A sleepy tabby wakes by the fire and bats at a floating snowflake. The tree counts down to Christmas in gold.
 
-<a href="https://github.com/255BITS/musical-screensavers/releases/download/v1.2.0/midwinter-express.mp4">
+<a href="https://github.com/255BITS/musical-screensavers/releases/download/v1.2.1/midwinter-express.mp4">
   <picture>
     <source media="(prefers-reduced-motion: no-preference)" srcset="previews/sleigh.webp">
     <img src="previews/sleigh.jpg" alt="Watch the music preview. A sleigh and reindeer made of lights cross the lake under the aurora." width="100%">
   </picture>
 </a>
 
-**[Watch the original trailer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-trailer.mp4)** · **[Watch the 1.2 music preview](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.0/midwinter-express.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.0/midwinter-express-1.2.0.zip)** · [Original soundtrack](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-waltz.flac)
+**[Watch the original trailer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-trailer.mp4)** · **[Watch the 1.2.1 music preview](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.1/midwinter-express.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.1/midwinter-express-1.2.1.zip)** · [Original soundtrack](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-waltz.flac)
 
 [Prebuilt screensaver](dist/midwinter-express/index.html) · [Installation](#install-or-restore) · [Framework Home](integrations/framework-home) · [How ParticleGAN animates the scenes](#particlegan)
 
@@ -17,7 +17,7 @@ Steam opens one offline HTML file. The saver draws every frame locally. Play mus
 
 ## On the TV
 
-![The lake, express, tabby by the fire and Christmas countdown in Steam Game Mode on Bazzite](previews/four-scenes.jpg)
+![The lake, express, tabby by the fire and Christmas countdown in the 1.2.1 preview](previews/four-scenes.jpg)
 
 Open **Steam → Settings → Customization → Screensaver** and choose **midwinter-express** under **User Created**. Preview starts it immediately. Use a controller button or Escape to dismiss it. The existing idle, game, sleep and display settings control when Steam shows it.
 
@@ -30,9 +30,9 @@ Music needs to play through **Bazzite**. For Framework Home, choose **Music → 
 | [Wishing lake](previews/sleigh.jpg) | Watch 2,048 lights make 15 shapes, from a stocking to a pair of swinging bells. Some visits bring [three doves](previews/doves.jpg) or a sleigh pulled by two reindeer. Look for [a greeting above the cottages](previews/lake-lettering.jpg) and a trail of color on the ripples. |
 | [The railway](previews/low-bridge.jpg) | Follow the engine or watch from the bank as it rolls across the arches. There are five camera paths, five enamel finishes and eight car orders. Look for a [message above the village](previews/rail-lettering.jpg) as the train leaves. |
 | [Christmas Eve](previews/tabby.jpg) | The tabby may yawn and lick his nose, wash a paw, knead the cushion, follow a snowflake or bat it away. A note can twitch his ear or wake him a little early. Bass feeds the fire and high notes stir the embers. |
-| [Tree of lights](previews/live-tree.jpg) | The camera orbits 65,536 lights, moving in for a close look and pulling back for a greeting. Another 2,048 particles trace the lettering. The date follows the TV's local calendar, including “1 day until Christmas” and “Merry Christmas”. |
+| [Tree of lights](previews/tree.jpg) | The camera orbits 65,536 lights, moving in for a close look and pulling back for a greeting. Another 2,048 particles trace the lettering. The date follows the TV's local calendar, including “1 day until Christmas” and “Merry Christmas”. |
 
-The 1.2 preview uses the original waltz and sets the calendar to Christmas Eve. The installed saver uses the local date and live sound. Earlier Steam frames show the [snowman over the lake](previews/live-snowman.jpg) and [the observation car crossing the bridge](previews/live-smooth.jpg).
+The 1.2.1 preview uses the original waltz and sets the calendar to Christmas Eve. The installed saver uses the local date and live sound. Earlier Steam frames show the [snowman over the lake](previews/live-snowman.jpg) and [the observation car crossing the bridge](previews/live-smooth.jpg).
 
 Each start gets a new random seed. The first pass visits all four scenes, then the selection accounts for recent visits, audio and how long each scene has been away. Scene lengths vary. Animated dissolves allow both worlds to keep moving.
 
@@ -55,7 +55,7 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 ## Install or restore
 
-For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.0/midwinter-express-1.2.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.1/midwinter-express-1.2.1.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
