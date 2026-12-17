@@ -12,7 +12,7 @@ test('GPU upload contains every weight and bias in shader order', () => {
       block = 0;
     assert.equal(data.length, 49 * 26 * 4);
     for (const [n, m] of [
-      [6, 48],
+      [net.latent, 48],
       [48, 48],
       [48, 8],
     ]) {
@@ -28,22 +28,31 @@ test('GPU upload contains every weight and bias in shader order', () => {
   }
 });
 
-test('each group evolves continuously through new latent destinations', () => {
-  const field = new Latents(models.nets.bough, 8192, 1827);
-  for (let i = 0; i < 12; i++) {
-    const t = field.ends[i],
-      chord = [0, 0.037, 0, -0.09];
-    const before = field.reference(i, t, chord);
-    field.renew(i, t, 0.61);
-    const after = field.reference(i, t, chord);
-    const next = field.reference(i, t + 3, chord);
-    assert.ok(after.every((x, k) => Math.abs(x - before[k]) < 1e-6));
-    assert.notDeepEqual(after, next);
-  }
-});
+for (const name of ['bough', 'carousel', 'gilt', 'skyline'])
+  test(name + ' evolves continuously through new latent destinations', () => {
+    const net = models.nets[name];
+    const field = new Latents(net, 8192, 1827);
+    for (let i = 0; i < 12; i++) {
+      const t = field.ends[i],
+        chord = [0, 0.037, 0, -0.09];
+      const before = field.reference(i, t, chord);
+      const saved = field.data.slice(i * 20 + 8, i * 20 + 16);
+      field.renew(i, t, 0.61);
+      assert.deepEqual(field.data.slice(i * 20, i * 20 + 8), saved);
+      assert.ok(
+        saved.slice(net.latent).every((x) => x === 0),
+        'padding should stay at zero'
+      );
+      assert.ok(saved.slice(0, net.latent).every((x) => Number.isFinite(x) && x !== 0));
+      const after = field.reference(i, t, chord);
+      const next = field.reference(i, t + 3, chord);
+      assert.ok(after.every((x, k) => Math.abs(x - before[k]) < 1e-6));
+      assert.notDeepEqual(after, next);
+    }
+  });
 
 test('parallel generator rows retain their own parameters after latent renewals', () => {
-  const rows = { village: 2, flame: 16, frost: 48, veil: 8, express: 2 };
+  const rows = { village: 2, gilt: 16, flame: 16, carousel: 16, frost: 48, skyline: 16, veil: 8, express: 2 };
   const atlas = new NeuralAtlas(models.nets, rows, 184);
   let offset = 0;
   for (const [block, { name, latents, offset: row }] of atlas.blocks.entries()) {
@@ -57,7 +66,7 @@ test('parallel generator rows retain their own parameters after latent renewals'
     );
     latents.step(50, 0.81);
     for (let i = 0; i < latents.count; i++)
-      assert.equal(atlas.inputs.image.data[16 * (offset * 128 + i) + 15], block * 26);
+      assert.equal(atlas.inputs.image.data[20 * (offset * 128 + i) + 19], block * 26);
     offset += rows[name];
   }
   assert.equal(atlas.output.height, offset);

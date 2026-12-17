@@ -6,33 +6,68 @@ import { hearth } from './hearth.js';
 import { railway } from './railway.js';
 import { NeuralAtlas } from './neural.js';
 import { wishes } from './wishes.js';
-import { Program, menu } from './program.js';
+import { programFor } from './program.js';
 import { lamp } from './lighting.js';
 import { silence } from './audio.js';
 
-const sets = { wishes, railway, hearth, illumination };
+import { clearShapes } from './craft.js';
+import { smooth } from './random.js';
+import { almanac, calendar } from './holidays/calendar.js';
+import { holidays } from './holidays/index.js';
+
+const sets = { wishes, railway, hearth, illumination, ...holidays };
+
+function schedule(entry, seed, only, nets) {
+  if (MIDWINTER_QA && window.testCut) return window.testCut();
+  return programFor(entry, seed, only, nets);
+}
+
+// Discard the old cast on an edition change, even if the viewer is
+// never closed. Instanced meshes own additional buffers beyond geometry.
+function retire(renderer, program) {
+  const resources = new Set();
+  for (const { world } of program.entries) {
+    if (!world) continue;
+    world.atlas?.dispose();
+    world.reflection?.dispose();
+    world.scene.traverse((o) => {
+      if (o.isInstancedMesh) resources.add(o);
+      if (o.geometry) resources.add(o.geometry);
+      if (o.material) {
+        resources.add(o.material);
+        const ink = o.material.uniforms?.ink?.value;
+        if (ink) resources.add(ink);
+      }
+    });
+  }
+  for (const resource of resources) resource.dispose();
+  renderer.renderLists.dispose();
+  clearShapes();
+}
 export function theater(canvas, gl, models, seed) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false, antialias: false });
   const pipeline = new Pipeline(renderer);
   const only = MIDWINTER_QA ? window.testScene : null;
-  const program =
-    MIDWINTER_QA && window.testCut ? window.testCut() : new Program(seed, menu, only, models.nets.overture);
-  function prepare(row) {
+  const today = almanac();
+  let edition = today();
+  let program = schedule(edition, seed, only, models.nets);
+  let origin = 0,
+    crossover = -Infinity,
+    dissolve = 1.37;
+  function prepare(row, active = program, event = edition) {
     if (!row.world) {
       const start = performance.now();
-      row.world = MIDWINTER_QA
-        ? sets[row.name](models, row.seed ?? seed, program.titles)
-        : sets[row.name](models, seed);
+      row.world = sets[row.name](models, row.seed ?? seed, active.titles, event);
       if (MIDWINTER_METER)
         console.info('Midwinter built', row.name, Math.round(performance.now() - start), 'ms');
     }
     return row.world;
   }
-  function enter(row) {
-    const w = prepare(row);
+  function enter(row, active = program, event = edition) {
+    const w = prepare(row, active, event);
     w.take.begin(row.start ?? 0, row.sound, row.score);
-    if (!program.still) w.begin?.(row.start, row.length);
-    if (MIDWINTER_QA) w.audioOffset = program.time - row.elapsed;
+    if (!active.still) w.begin?.(row.start, row.length);
+    if (MIDWINTER_QA) w.audioOffset = origin + active.time - row.elapsed;
     if (MIDWINTER_METER) console.info('Midwinter enters', row.name, Math.round(row.length));
     return w;
   }
@@ -48,9 +83,10 @@ export function theater(canvas, gl, models, seed) {
   resize();
   renderer.info.autoReset = false;
   // Compile each other scene once, several seconds apart, in quiet gaps.
-  // The number of worlds, shaders and render targets is fixed for the run.
-  if (!MIDWINTER_QA) {
-    program.entries
+  // Never build a stale world after a wall-clock change.
+  function warmup(active) {
+    if (MIDWINTER_QA) return;
+    active.entries
       .filter((e) => !e.world)
       .forEach((row, i) => {
         // If the express opens the show, do the heavy geometry assembly
@@ -60,7 +96,7 @@ export function theater(canvas, gl, models, seed) {
           () =>
             requestIdleCallback(
               () => {
-                if (document.hidden || row.visits || gl.isContextLost()) return;
+                if (active !== program || document.hidden || row.visits || gl.isContextLost()) return;
                 const w = prepare(row);
                 if (gl.getExtension('KHR_parallel_shader_compile')) {
                   renderer.compileAsync(w.scene, w.camera).catch(() => {});
@@ -77,6 +113,36 @@ export function theater(canvas, gl, models, seed) {
           3800 + i * 5100
         );
       });
+  }
+  warmup(program);
+
+  // The last second is a poor time to build and upload a whole world.
+  // In the final two minutes, use separate frames to assemble the January
+  // scene and draw it offscreen at time zero. Only the calendar can put
+  // it on screen. A wake or a skipped midnight can bypass either step.
+  let january;
+  function prepareJanuary(date, entry, blend) {
+    if (entry.name !== 'midnight' || entry.days !== 1 || date.getHours() !== 23 || date.getMinutes() < 58) {
+      if (january) {
+        retire(renderer, january.program);
+        january = null;
+      }
+      return;
+    }
+    if (blend || program.time < 0.35 || january?.ready) return;
+    if (!january) {
+      const midnight = new Date(entry.year, 0, 1);
+      const event = calendar(midnight);
+      const active = programFor(event, seed, only, models.nets);
+      // The old cast releases its geometry buffers on the stroke of twelve.
+      clearShapes();
+      const world = enter(active.current, active, event);
+      world.date = midnight;
+      january = { program: active, key: event.key, world };
+    } else {
+      pipeline.draw(january.world, 0, 0, pipeline.last);
+      january.ready = true;
+    }
   }
   return {
     resize,
@@ -188,7 +254,36 @@ export function theater(canvas, gl, models, seed) {
     draw(t, music = silence) {
       if (MIDWINTER_QA && window.testMusic) music = window.testMusic(t);
       renderer.info.reset();
-      const changed = program.advance(t, music, !scene.swarm?.isMoving);
+      const date = new Date();
+      const next = today(date);
+      if (next.key !== edition.key && !(MIDWINTER_QA && window.testCut)) {
+        // The old scene is rendered one last time, then only its image
+        // is needed during the dissolve. Keep the audio and GL context.
+        // Never carry yesterday's number over the stroke of midnight.
+        // Only the scenery dissolves. Ring in January on a quicker beat.
+        scene.ending = true;
+        dissolve = scene.countdown && next.name === 'midnight' && next.phase === 'day' ? 0.748 : 1.37;
+        pipeline.draw(scene, program.current.elapsed, 0, pipeline.last);
+        retire(renderer, program);
+        if (MIDWINTER_QA) rendered.clear();
+        origin = crossover = t;
+        edition = next;
+        if (january?.key === edition.key) {
+          program = january.program;
+          scene = january.world;
+          if (MIDWINTER_QA) scene.audioOffset = origin;
+          january = null;
+        } else {
+          if (january) {
+            retire(renderer, january.program);
+            january = null;
+          }
+          program = schedule(edition, seed, only, models.nets);
+          scene = enter(program.current);
+        }
+        warmup(program);
+      }
+      const changed = program.advance(t - origin, music, !scene.swarm?.isMoving);
       if (changed) {
         scene = enter(program.current);
         if (MIDWINTER_METER) {
@@ -197,6 +292,8 @@ export function theater(canvas, gl, models, seed) {
         }
       }
       scene.music = music;
+      scene.date = date;
+      scene.holiday = next;
       if (program.outgoing) {
         if (MIDWINTER_METER) transitionFrames++;
         const b = program.outgoing;
@@ -206,7 +303,9 @@ export function theater(canvas, gl, models, seed) {
         console.info('Midwinter dissolve fps', (transitionFrames / (t - transitionStart)).toFixed(2));
         transitionFrames = 0;
       }
-      pipeline.draw(scene, program.current.elapsed, program.blend);
+      const blend = Math.max(program.blend, 1 - smooth(0, dissolve, t - crossover));
+      if (!(MIDWINTER_QA && window.testCut)) prepareJanuary(date, next, blend);
+      pipeline.draw(scene, program.current.elapsed, blend);
       if (MIDWINTER_QA) {
         scene.scene.traverseVisible((o) => {
           if (o.geometry) rendered.add(o.geometry.id);
@@ -216,7 +315,15 @@ export function theater(canvas, gl, models, seed) {
           ...renderer.info.render,
           ...renderer.info.memory,
           scene: program.current.name,
-          blend: program.blend,
+          blend,
+          edition: next.key,
+          days: next.days,
+          countdown: scene.countdown,
+          staged: january?.ready ?? false,
+          performance: scene.performance,
+          programs: renderer.info.programs.length,
+          movement: scene.movement?.index,
+          direction: scene.movement && Array.from(scene.movement.pose),
           visits: program.visits,
           pose: scene.swarm?.target.name,
           passage: scene.passage,

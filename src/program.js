@@ -13,11 +13,23 @@ export const menu = [
   ['illumination', 31, 44, 1.17],
 ];
 
+// December 25 always opens with the special, even for a short visit.
+// The other holidays use an uninterrupted world with new musical poses
+// and camera moves inside each one.
+export function programFor(entry, seed, only, nets) {
+  if (entry.name === 'christmas') return new Program(seed, menu, only, nets.overture);
+  if (entry.name === 'musicbox') {
+    return new Program(seed, [['musicbox', 34, 48, 1.5], ...menu], only, nets.overture, nets.musicbox);
+  }
+  return new Program(seed, [[entry.name, 1, 1]], only, nets[entry.name]);
+}
+
 // Every miniature keeps its own elapsed simulation time. It stops advancing
 // when out of sight and can continue from its last state on the next visit.
 export class Program {
-  constructor(seed, menu, only, director) {
+  constructor(seed, menu, only, director, guest) {
     this.director = director;
+    this.guest = guest;
     this.phrase = new Phrase();
     this.rng = random(seed ^ 0x1811227);
     this.entries = menu.map(([name, min, max, weight = 1]) => ({
@@ -30,6 +42,7 @@ export class Program {
       visits: 0,
     }));
     this.still = this.entries.find((row) => row.name === only);
+    this.opening = guest && this.entries[0];
     this.history = [];
     this.time = 0;
     this.current = this.select();
@@ -55,10 +68,19 @@ export class Program {
     const score = this.history.length
       ? listen(this.director, this.rng, sound)
       : this.director.sample(this.rng, 0.143);
-    const channels = { wishes: 4, railway: 5, hearth: 6, illumination: 7 };
-    const rank = (e) => score[channels[e.name]] + 0.14 * e.misses + 0.22 * (e.weight - 1);
+    const channels = { wishes: 4, railway: 5, hearth: 6, illumination: 7, musicbox: 10 };
+    // On Christmas Day the overture follows the song, while an
+    // independent draw from the holiday director can take the same
+    // sustained note somewhere new. Each world gets a different output.
+    const guest = this.guest?.sample(this.rng, 0.213);
+    const rank = (e) => {
+      const k = channels[e.name] ?? 7;
+      const weight = guest ? 0.423 * score[k] + 0.828 * guest[k] : score[k];
+      return weight + 0.14 * e.misses + 0.22 * (e.weight - 1);
+    };
     const pick =
       this.still ||
+      (!this.history.length && this.opening) ||
       options.reduce((a, b) => {
         const x = this.period(a.name),
           y = this.period(b.name);

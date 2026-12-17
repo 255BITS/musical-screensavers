@@ -153,7 +153,7 @@ function hills(w, b) {
   }
 }
 
-export function railway(models, seed, showTitle = true) {
+export function railway(models, seed, showTitle = true, edition) {
   const w = world(models, {
     seed,
     fields: { village: 2, frost: 40, swell: 16, veil: 8, draft: 4, express: 2, lace: 16 },
@@ -192,7 +192,7 @@ export function railway(models, seed, showTitle = true) {
   const head = w.point(0, 0, track + 1.5, 0.319, 0xffc764, 4.21, 4.072);
   const cabin = w.point(1, 0, track + 1.454, 1.871, 0xffaf58, 1.269, 5.176);
   w.exposure = 0.818;
-  const pen = showTitle && dedication(w, 'railway');
+  const pen = showTitle && dedication(w, 'railway', edition);
   w.bloom = bloom.railway;
   let time = 0,
     duration = 30,

@@ -30,7 +30,7 @@ def load_generator(folder, name, *, initial_prior=False):
         raise ValueError(f"Bad model name or checksum for {name}")
     if name in dynamics.OUTPUTS:
         count, inputs, outputs = dynamics.N, meta["z_dim"], dynamics.OUTPUTS[name]
-        if inputs != dynamics.Z and (inputs != 8 or outputs != 12):
+        if inputs not in (dynamics.Z, 8):
             raise ValueError(f"Bad input count for {name}")
         header = struct.pack("<4sHHHH", b"PGN2", dynamics.H, count, inputs, outputs)
         model = dynamics.network(inputs, outputs, 0)

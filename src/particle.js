@@ -11,7 +11,7 @@ export class ParticleGAN {
     const out = (this.outputs = motion ? data.getUint16(10, true) : 2);
     const header = motion ? 12 : 8;
     const valid = motion
-      ? h === 48 && n === 1536 && ((out === 8 && z === 6) || (out === 12 && (z === 6 || z === 8)))
+      ? h === 48 && n === 1536 && (out === 8 || out === 12) && (z === 6 || z === 8)
       : magic === 0x50474e31 && h === 32 && n === 2048;
     if (!valid || bytes.length !== header + 4 * (n * z + h * (z + 1) + h * (h + 1) + out * (h + 1))) {
       throw new Error('Invalid Midwinter ParticleGAN model');
@@ -93,13 +93,12 @@ export function infer(models) {
   // These are the only direct lookups. The other generators run in
   // parallel in the atlas or when the world needs a fresh sample.
   const lookups = new Set(['cadence', 'frost', 'ribbon', 'crystal', 'lace']);
-  const scores = new Set(['overture', 'vantage', 'carillon', 'mischief', 'verse']);
   const result = { nets: {} };
   for (const [key, encoded] of Object.entries(models)) {
     const net = new ParticleGAN(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
     result.nets[key] = net;
     if (lookups.has(key)) result[key] = net.table();
-    if (scores.has(key)) net.context = net.table();
+    if (net.outputs === 12 && !lookups.has(key) && key !== 'flight') net.context = net.table();
   }
   return result;
 }

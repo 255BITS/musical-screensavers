@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from particlegan import GANTrainer, get_recipe, init
+from seasonal import DIRECTORS, FIELDS, field, sequence
 from torch import nn
 from train import PIN
 
@@ -38,6 +39,8 @@ OUTPUTS = {
     "mischief": 12,
     "carillon": 12,
     "verse": 12,
+    **dict.fromkeys(DIRECTORS, 12),
+    **dict.fromkeys(FIELDS, 8),
 }
 
 
@@ -50,7 +53,11 @@ def target(name, count, rng, *, stratified=False):
         uniforms = (uniforms + ranks) / count
     a, b, c, d, e, f, g, h = uniforms * 2 - 1
     sign = torch.sign(h)
-    if name in ("overture", "vantage", "mischief", "verse"):
+    if name in DIRECTORS:
+        values = sequence(name, a, b, c, d, e, f, g, h)
+    elif name in FIELDS:
+        values = field(name, a, b, c, d, e, f, g, h)
+    elif name in ("overture", "vantage", "mischief", "verse"):
         # Joint laws of a phrase and a coherent response. No recordings,
         # timeline or labels are needed. The renderer conditions by sampling
         # nearby learned codes, then evaluates the generator again.
@@ -413,8 +420,8 @@ def fit(name, steps, out, *, stratified=False, latent=Z):
     dim = OUTPUTS[name]
     torch.manual_seed(0)
     rng = torch.Generator().manual_seed(601)
-    if latent != Z and (dim != 12 or latent != 8):
-        raise ValueError("Only the 12-output CPU networks support eight inputs")
+    if latent not in (Z, 8):
+        raise ValueError("Expected six or eight latent dimensions")
     recipe = get_recipe("unified_v20", z_dim=latent, num_particles=N, total_steps=steps, batch_size=64)
     prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=0)
     trainer = GANTrainer(recipe, network(latent, dim, 0), network(dim, 1, 1), prior=prior, seed=0)

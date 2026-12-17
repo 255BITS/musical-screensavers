@@ -3,7 +3,7 @@ import { billboards, noCull, shader } from './world.js';
 
 // Small, soft contact shadows on horizontal surfaces. All footprints
 // share a single instanced draw, including shadows in the lake reflection.
-export function contacts(w, shapes) {
+export function contacts(w, shapes, parent = w.scene) {
   const loc = [],
     footprint = [];
   for (const [x, y, z, rx, rz, opacity = 0.66, angle = 0] of shapes) {
@@ -34,5 +34,5 @@ void main(){
 }`,
     { transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true }
   );
-  w.scene.add(noCull(mesh, m, -1));
+  parent.add(noCull(mesh, m, -1));
 }

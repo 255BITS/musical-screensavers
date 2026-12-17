@@ -23,6 +23,7 @@ import { sky, peaks, snowfall } from './weather.js';
 import { mix, TAU } from './random.js';
 import { mantel, candle } from './mantel.js';
 import { dozing } from './cat.js';
+import { nightcap } from './holidays/nightcap.js';
 import { plume } from './plume.js';
 
 const dark = wood(0x42202a),
@@ -215,7 +216,7 @@ function cocoa(w, b) {
   w.point(9, x - 0.328, 1.291, z - 0.36, CANDLE, 1.437, 2.389);
 }
 
-export function hearth(models, seed) {
+export function hearth(models, seed, _showTitle, edition) {
   const w = world(models, {
     seed,
     fields: { village: 2, frost: 48, veil: 8, flame: 16, kindle: 4, draft: 4 },
@@ -256,7 +257,8 @@ export function hearth(models, seed) {
   mantel(w, b, mark);
   presents(w, b);
   cocoa(w, b);
-  dozing(w, 0.081, 1.916, 0.137);
+  const face = dozing(w, 0.081, 1.916, 0.137);
+  if (edition?.name === 'musicbox') nightcap(w, face);
   b.bake();
   contacts(w, [
     [0.086, 0.054, 2.025, 1.66, 1.051, 0.89, 0.148],

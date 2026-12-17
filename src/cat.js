@@ -291,4 +291,5 @@ export function dozing(w, x, z, yaw = 0.37) {
     curl.rotation.x = 0.014 * cos(t * 0.581) + 0.059 * p.paw * sin(t * 5.1) + 0.087 * p.ear + p.tail;
     curl.rotation.y = -0.057 * p.paw;
   });
+  return face;
 }

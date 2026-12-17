@@ -1,8 +1,8 @@
 import * as T from 'three';
 import { fieldsGLSL } from './neural.js';
 import { billboards, shader, uniform, additive, noCull } from './world.js';
-import { cue, destinations, framing, greeting } from './greetings.js';
-import { random, smooth } from './random.js';
+import { cue, framing, greeting } from './greetings.js';
+import { smooth } from './random.js';
 import { verseIndex } from './score.js';
 import { accents } from './shaders.js';
 
@@ -40,13 +40,14 @@ void main(){
 const letters = /* glsl */ `
 ${layout}
 uniform sampler2D ink;
+uniform float shadeStrength;
 varying vec2 st;
 void main(){
   vec2 p=(st-titleBox.xy)/titleBox.zw+.5;
-  float shade=(1.-smoothstep(.22,.84,length((p-.5)*vec2(1.,.81))))*.677*
+  float shade=(1.-smoothstep(.22,.84,length((p-.5)*vec2(1.,.81))))*shadeStrength*
     smoothstep(-.08,.39,reveal)*fade;
   if(signpost.x>0.)shade*=.28;
-  vec4 paper=texture2D(ink,clamp(p,0.,1.));
+  vec4 paper=texture2D(ink,clamp(vec2(p.x,1.-p.y),0.,1.));
   float age=reveal-arrival(p);
   float alpha=paper.a*smoothstep(-.029,.096,age)*fade;
   float flash=exp(-abs(age-.046)*27.);
@@ -107,13 +108,20 @@ void main(){
 
 // A screen-space dedication or a physical sign above the lake. The latter
 // goes through the real and mirrored cameras with the same particle paths.
-export function inscription(w, message, placed = false) {
-  const source = greeting(message);
-  const ink = new T.CanvasTexture(source.canvas);
+export function inscription(w, message, placed = false, crest = w.emblem) {
+  const source = greeting(message, crest);
+  // The particle sampler already reads the entire canvas. Upload its
+  // top-down RGBA bytes once, without a second canvas read or CPU flip.
+  const ink = new T.DataTexture();
+  ink.generateMipmaps = true;
+  ink.magFilter = T.LinearFilter;
+  ink.minFilter = T.LinearMipmapLinearFilter;
   const box = new T.Vector4();
   const u = {
     ...w.uniforms,
     ink: uniform(ink),
+    // Keep the gold readable over sunlit snow and grass.
+    shadeStrength: uniform(w.emblem ? 0.836 : 0.677),
     titleBox: uniform(box),
     signpost: uniform(new T.Vector3()),
     hand: uniform(new T.Vector4()),
@@ -134,7 +142,7 @@ export function inscription(w, message, placed = false) {
     mesh.visible = false;
     w.scene.add(mesh);
   }
-  return (t, q, side, position) => {
+  return (t, q, side, position, following) => {
     const v = w.take.verse;
     u.hand.value.set(v[11], v[5], v[7], v[8]);
     const { balance, reveal, fade } = cue(q);
@@ -146,16 +154,17 @@ export function inscription(w, message, placed = false) {
       w.camera.setViewOffset(fw, 1000, frame.shiftX * fw * balance, frame.shiftY * 1000 * balance, fw, 1000);
     }
     // Rasterize when the visit starts, before the pen enters the shot.
-    if (q < 0.7 && source.update(t)) {
+    const data = q < 0.7 && source.update(t, g.attributes.target.array, w.seed ^ 78234, following);
+    if (data) {
+      ink.image = { data, width: source.canvas.width, height: source.canvas.height };
       ink.needsUpdate = true;
-      destinations(source.canvas, g.attributes.target.array, random(w.seed ^ 78234));
       g.attributes.target.needsUpdate = true;
     }
     if (placed) box.set(0.5, 0.5, 1, 1);
     else box.set(x, y + 0.007 * Math.sin(t * 0.41), width, height);
     u.reveal.value = reveal;
     u.fade.value = fade;
-    plane.visible = motes.visible = reveal > -0.239 && fade > 0.0001;
+    plane.visible = motes.visible = !w.ending && reveal > -0.239 && fade > 0.0001;
     return { balance, reveal, fade, side, x: box.x, y: box.y, width: box.z, height: box.w };
   };
 }
@@ -182,12 +191,35 @@ const greetings = {
     ['Home for', 'Christmas'],
   ],
 };
-export function dedication(w, scene) {
+const christmasDay = {
+  wishes: [
+    ['Merry', 'Christmas'],
+    ['Comfort and', 'Joy'],
+    ['Joy to', 'the World'],
+    ['A Christmas', 'Wish'],
+    ['Peace on', 'Earth'],
+  ],
+  railway: [
+    ['Home for', 'Christmas'],
+    ['Special delivery', 'Just for You'],
+    ['All aboard', 'the Christmas Star'],
+    ['Next stop', 'Christmas Morning'],
+    ['A very merry', 'Christmas'],
+  ],
+};
+
+export function dedication(w, scene, edition) {
   if (typeof document === 'undefined') return null;
   const lake = scene === 'wishes';
-  const lines = greetings[scene];
+  const festive = edition?.name === 'musicbox';
+  const lines = (festive ? christmasDay : greetings)[scene];
   let previous, current, hand, onset, span;
-  const pen = inscription(w, () => ({ heading: current[0], script: current[1] }), lake);
+  const pen = inscription(
+    w,
+    () => ({ heading: current[0], script: current[1] }),
+    lake,
+    festive ? w.models.nets.carol.table() : null
+  );
   return (t, age, duration, position) => {
     const v = w.take.verse;
     if (hand !== v) {

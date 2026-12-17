@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { catalog, seasonalModels } from '../src/holidays/catalog.js';
 import { generate } from '../src/particle.js';
 
 const names = readdirSync('models')
@@ -11,11 +12,13 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 35);
+  assert.equal(names.length, 60);
+  assert.equal(new Set(seasonalModels).size, 25);
+  for (const name of seasonalModels) assert.ok(names.includes(name), name);
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    19
+    39
   );
 });
 test('model format is checked', () => {
@@ -43,11 +46,22 @@ for (const name of names)
       assert.equal(info.prior_sigma, 0);
       assert.ok(gan <= 0.022);
       assert.equal(info.sampling, 'stratified');
-      if (['crystal', 'ribbon', 'sparks', 'dove', 'sleigh', 'stocking'].includes(name))
+      if (
+        ['crystal', 'ribbon', 'sparks', 'dove', 'sleigh', 'stocking', 'carol', 'sunrise', 'heart'].includes(
+          name
+        )
+      )
         assert.equal(info.recipe_options.rhbi_thermal_tau, 0.021);
+      if (['dial', 'butterfly'].includes(name)) assert.equal(info.recipe_options.rhbi_thermal_tau, 0.00525);
     } else {
       assert.ok([8, 12].includes(info.out_dim));
-      assert.equal(info.z_dim, ['overture', 'mischief', 'verse'].includes(name) ? 8 : 6);
+      if (seasonalModels.includes(name)) {
+        const director = Object.hasOwn(catalog, name);
+        assert.equal(info.sampling, 'latin-hypercube');
+        assert.equal(info.out_dim, director ? 12 : 8);
+        assert.equal(info.steps, director ? 4200 : 3200);
+        assert.equal(info.z_dim, ['carousel', 'plumage'].includes(name) ? 6 : 8);
+      } else assert.equal(info.z_dim, ['overture', 'mischief', 'verse'].includes(name) ? 8 : 6);
     }
     const points = generate(bytes);
     const dim = info.out_dim || 2;

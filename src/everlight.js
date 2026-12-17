@@ -2,7 +2,7 @@
 // Snow, light strands, orbiting motes, reflections and the tree are independent.
 import { shimmer } from './lighting.js';
 import { random, TAU, clamp, wrap, smooth, mix } from './random.js';
-import { greeting, destinations, framing, cue } from './greetings.js';
+import { greeting, framing, cue } from './greetings.js';
 import { Currents } from './weather-code.js';
 import { silence } from './audio.js';
 import { viewport } from './viewport.js';
@@ -210,7 +210,7 @@ export function everlight(canvas, models, seed = 175) {
     const aspect = canvas.width / canvas.height;
     const box = framing(aspect, Math.floor(t / period) % 2 ? 1 : -1);
     const cx = sin(t * 0.117) * 65;
-    if (title.update(t)) destinations(title.canvas, arrivals, random(seed ^ 618));
+    title.update(t, arrivals, seed ^ 618);
     ctx.setTransform(s, 0, 0, s, canvas.width / 2, (canvas.height - 950 * s) / 2);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;

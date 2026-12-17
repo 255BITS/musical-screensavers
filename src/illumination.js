@@ -292,7 +292,7 @@ function hall(w, rng) {
   return topper;
 }
 
-export function illumination(models, seed, showTitle = true) {
+export function illumination(models, seed, showTitle = true, edition) {
   const w = world(models, {
     seed,
     fields: { village: 2, frost: 10, swell: 16, veil: 8, bough: 64, filament: 64, lace: 16 },
@@ -359,7 +359,8 @@ export function illumination(models, seed, showTitle = true) {
     spin = rng() * TAU;
   let path = w.director[5] < 0 ? -1 : 1;
   const from = w.director[0] * Math.PI + w.layout[7];
-  const title = showTitle ? inscription(w) : null;
+  const crest = edition?.name === 'musicbox' ? models.nets.carol.table() : null;
+  const title = showTitle ? inscription(w, undefined, false, crest) : null;
   const travel = random(seed ^ 0x90c577);
   let start = 0,
     duration = 36,

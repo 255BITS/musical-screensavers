@@ -2,6 +2,8 @@
 
 To see the animation, open `dist/midwinter-express/index.html` in a WebGL2 browser. The browser preview runs in quiet mode. The Steam version can also follow Bazzite's sound output.
 
+Leave **midwinter-express** selected. It follows the date and time on the Bazzite machine and switches even while open. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. From the day after the equinox through October 31, the scenery changes with the season and the countdown rests.
+
 ## Install in Steam Game Mode
 
 Sign in as the user who runs Steam. Unzip the package and open a terminal in the folder with this file. The prebuilt animation needs no npm installation or internet access.

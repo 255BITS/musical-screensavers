@@ -1,5 +1,5 @@
 import lettering from './lettering.json' with { type: 'json' };
-import { clamp, smooth, TAU } from './random.js';
+import { clamp, random, smooth, TAU } from './random.js';
 
 // Work with local calendar fields, then count whole dates independently
 // of the clock change on a 23- or 25-hour day.
@@ -145,11 +145,55 @@ function crystal(g) {
 
 // The two strings form a reusable title. A single antialiased canvas gives
 // the clean final strokes and the exact destination of every arriving light.
-export function card(canvas, { heading, script }) {
+function emblem(g, points) {
+  g.save();
+  g.translate(800, 168);
+  // Coordinates come directly from G at its learned prior, in Y-up space.
+  g.fillStyle = '#ffdf99';
+  for (let i = 0; i < points.length; i += 2) {
+    const r = i % 8 ? 2.35 : 3.41;
+    g.beginPath();
+    g.arc(points[i] * 128, -points[i + 1] * 128, r, 0, TAU);
+    g.fill();
+  }
+  const line = g.createLinearGradient(-387, 0, 387, 0);
+  line.addColorStop(0, '#ffd48300');
+  line.addColorStop(0.5, '#ffe19f');
+  line.addColorStop(1, '#ffd48300');
+  g.strokeStyle = line;
+  g.lineWidth = 3;
+  for (const side of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(174 * side, 0);
+    g.lineTo(387 * side, 0);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(157 * side, 0);
+    g.lineTo(174 * side, -9);
+    g.lineTo(191 * side, 0);
+    g.lineTo(174 * side, 9);
+    g.fill();
+  }
+  g.restore();
+}
+
+// Reuse the bundled display face for the small New Year date window.
+export function yearStamp(year) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 560;
+  canvas.height = 192;
+  const g = canvas.getContext('2d');
+  g.translate(-520, 0);
+  text(g, String(year), 'display', 150, 522, 171, 0.088);
+  return canvas;
+}
+
+export function card(canvas, { heading, script }, crest) {
   canvas.width = 1600;
   canvas.height = 1000;
   const g = canvas.getContext('2d', { willReadFrequently: true });
-  crystal(g);
+  if (crest) emblem(g, crest);
+  else crystal(g);
   text(g, heading.toUpperCase(), 'display', 462, 1290, 144, 0.08);
   text(g, script, 'script', 750, 1433, 361, 0);
   const stroke = g.createLinearGradient(97, 0, 1503, 0);
@@ -192,24 +236,59 @@ export function destinations(canvas, positions, rng) {
     positions[3 * i + 1] = 1 - (Math.floor(p / width) + 0.5) / height;
     positions[3 * i + 2] = rng();
   }
+  // Reuse the exact pixels behind the particles for the texture upload.
+  return new Uint8Array(mask.buffer, mask.byteOffset, mask.byteLength);
 }
 
 // The renderer may stay open over midnight. Refresh the texture once on
 // a change of text, never per frame. The clock source can also be a custom
 // message function when another scene needs its own two-line greeting.
-export function greeting(message = christmas) {
-  const canvas = document.createElement('canvas');
+export function greeting(message = christmas, crest) {
+  let canvas = document.createElement('canvas');
   let signature,
+    spare,
+    prepared,
+    points,
+    pixels,
     next = -Infinity;
-  function update(t) {
+  // While a number is visible, paint the next card and locate its
+  // particles on separate frames. Always check the actual words before
+  // swapping, since the TV can skip seconds or wake on another date.
+  function update(t, targets, seed, following) {
     if (t < next) return false;
-    next = t + 0.5;
+    next = t + (crest ? 0 : 0.5);
     const words = message(new Date());
     const key = JSON.stringify(words);
-    if (signature === key) return false;
+    if (signature === key) {
+      if (following) {
+        const wanted = JSON.stringify(following);
+        if (prepared !== wanted) {
+          spare ??= document.createElement('canvas');
+          card(spare, following, crest);
+          prepared = wanted;
+          pixels = null;
+        } else if (!pixels) {
+          points ??= new Float32Array(targets.length);
+          pixels = destinations(spare, points, random(seed));
+        }
+      }
+      return false;
+    }
     signature = key;
-    card(canvas, words);
-    return true;
+    const hit = key === prepared;
+    prepared = undefined;
+    if (hit) [canvas, spare] = [spare, canvas];
+    else card(canvas, words, crest);
+    const data = hit && pixels;
+    pixels = null;
+    if (!data) return destinations(canvas, targets, random(seed));
+    targets.set(points);
+    return data;
   }
-  return { canvas, update };
+  return {
+    get canvas() {
+      return canvas;
+    },
+    update,
+  };
 }

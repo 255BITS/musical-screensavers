@@ -1,7 +1,7 @@
 import { animationClock } from './clock.js';
 import { watchSize } from './viewport.js';
 import { infer } from './particle.js';
-import { everlight } from './everlight.js';
+import { calendarCanvas } from './holidays/canvas.js';
 import { theater } from './theater.js';
 
 import { seedForRun } from './random.js';
@@ -25,7 +25,7 @@ function fallback() {
   const replacement = canvas.cloneNode(false);
   canvas.replaceWith(replacement);
   canvas = replacement;
-  renderer = everlight(canvas, models, seed);
+  renderer = calendarCanvas(canvas, models, seed);
 }
 if (accelerated) {
   try {

@@ -1,6 +1,6 @@
 # ParticleGAN in Midwinter Express
 
-The saver runs 35 trained generators. Every model in 1.2 comes directly from the upstream [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` trainer. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+The saver runs 60 trained generators. Every model in 1.3 comes directly from the upstream [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` trainer. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
@@ -129,6 +129,52 @@ Each run had 4,000 GAN updates. All ten exported candidates produced 1,536 disti
 
 The first dove run used 3,800 steps and all 64 draws stratified from the start. It lit 90.64% of the outline with 85.60% of lights near the wire. A longer schedule with 128 independent warmup batches and 60 stratified draws thereafter lit 97.39%, with 93.41% near the wire. The selected 64-draw version kept more lights on the contour while covering nearly as much of it. No extra loss or position correction follows any of these runs.
 
+## The holiday programs in 1.3
+
+The five scores each use a 12-output director, three eight-output movement fields and a 2D point generator. [The catalog](../src/holidays/catalog.js) pairs the models. [The sampler](seasonal.py) gives each director its own musical correlations and each field its own distribution of gestures or positions. A director learns four sound measures alongside eight controls. [Movement](../src/holidays/direction.js) samples the director at phrase boundaries and steers the opening gesture as the first audio arrives. The GPU evaluates the movement fields alongside the other networks each frame.
+
+### Input width and crowding
+
+We trained both six- and eight-input versions of all 20 directors and fields. We used 4,200 steps for each director and 3,200 for each field, a stratified batch of 64, seed 601 for the synthetic draws and seed 0 for the trainer. Every candidate produced 1,536 distinct outputs. [compare_inputs.py](compare_inputs.py) ranks a pair by the lower value of `validation W1 × (target → G) / min(1, spacing)^0.35`. This penalizes gaps and crowding when choosing between finished checkpoints. The score never feeds gradients into training. The W1 below is measured on separate test samples.
+
+| Mean across 20 models | Test W1 | Target → G | Spacing |
+| --- | ---: | ---: | ---: |
+| Six inputs | 0.09584 | 1.173 | 0.479 |
+| Eight inputs | 0.09578 | 1.144 | 0.510 |
+| Released widths | 0.09531 | 1.145 | 0.512 |
+| Same released generators, initial inputs | 0.13831 | 1.178 | 0.693 |
+
+Eight inputs reduced target gaps in 18 pairs and increased spacing in 15 pairs. The score selected six inputs for `carousel` and `plumage` and eight for the others. Output spacing in the release ranges from 0.464 to 0.580 of the independent control. All 20 learned input tables also became more crowded, retaining 51.5% to 88.4% of their initial median spacing. Substituting the initial inputs in memory increased mean output spacing and worsened test W1 on every model. These single-seed runs show local clustering. Unique outputs alone cannot diagnose or rule out a missing mode.
+
+There was a separate source of visible repetition. With one repeating musical cue, 125 of 128 seeds followed the Christmas Day opener with the same scene. Giving the holiday director a vote alongside Overture brought that count to 78. [The variety test](../tools/variety.mjs) now measures the order of the four remaining scenes. The same cue produced 18 of the 24 possible orders, silence produced 20 and varying music produced all 24.
+
+### The five outlines
+
+Each selected GAN checkpoint produced 2,048 distinct points. The radius is 0.036 and the clean contour has 8,192 test locations, as above.
+
+| Model | Selected GAN step | W1 | Lights near outline | Outline lit |
+| --- | ---: | ---: | ---: | ---: |
+| Carol | 3,100 of 4,400 | 0.00830 | 98.68% | 99.23% |
+| Dial | 4,400 of 4,600 | 0.01192 | 95.21% | 93.97% |
+| Sunrise | 4,300 of 4,600 | 0.00943 | 99.56% | 96.94% |
+| Heart | 3,800 of 3,800 | 0.00595 | 100% | 98.78% |
+| Butterfly | 7,900 of 8,400 | 0.00820 | 92.04% | 98.29% |
+
+The dial reproduced the cooling stall. At step 1,000 with `--tau .021`, just 5 of 2,048 prior rows moved by more than 0.000001 in the previous 100 steps. The gradient scale was 0.000001 and recent prior gradient RMS was 7.2 × 10⁻⁹. With only the upstream threshold changed to `--tau .00525`, 1,969 rows moved, the scale was 1 and the RMS was 0.00521. Over the same 4,600 steps, test W1 fell from 0.02501 (rejected) to 0.01192. Extending training to 8,400 steps lit 94.68% of the contour but dropped the fraction of points near it to 93.95%. We kept the shorter run. Two other tests changing warmup or stratification lit less than 89%.
+
+The first butterfly used 5,000 steps, 128 warmup batches and a threshold of 0.021. It lit 97.45% of the contour with 88.92% of lights near it. Extending the schedule, doubling warmup and lowering the threshold together improved both measurements. These runs do not isolate any one change. All five exports contain only the selected ParticleGAN weights and learned inputs.
+
+To repeat the paired experiment, use the environment below and separate candidate directories.
+
+```sh
+for z in 6 8; do
+  python3 training/dynamics.py --names musicbox midnight woodchuck courtship equinox --latent "$z" --steps 4200 --stratified --out "build/trial-$z"
+  python3 training/dynamics.py --names carousel gilt streamer skyline cascade confetti pelt burrow catkin plumage petal lantern meadow nectar monarch --latent "$z" --steps 3200 --stratified --out "build/trial-$z"
+done
+python3 training/compare_inputs.py --six build/trial-6 --eight build/trial-8
+python3 training/measure.py --initial-prior --names musicbox midnight woodchuck courtship equinox carousel gilt streamer skyline cascade confetti pelt burrow catkin plumage petal lantern meadow nectar monarch
+```
+
 ## Reproduce locally
 
 Run in a separate Python environment from the repository root. The released weights use the pinned CPU builds and deterministic initialization. Different numerical libraries or processors can change which checkpoint wins.
@@ -142,6 +188,9 @@ python3 training/dynamics.py --names bough filament --steps 4000 --out build/ret
 python3 training/dynamics.py --names frost veil swell flame drowse express village --steps 2400 --out build/retrained
 python3 training/dynamics.py --names overture mischief verse --latent 8 --steps 4000 --stratified --out build/retrained
 python3 training/dynamics.py --names vantage carillon --latent 6 --steps 4000 --stratified --out build/retrained
+python3 training/dynamics.py --names musicbox midnight woodchuck courtship equinox --latent 8 --steps 4200 --stratified --out build/retrained
+python3 training/dynamics.py --names carousel plumage --latent 6 --steps 3200 --stratified --out build/retrained
+python3 training/dynamics.py --names gilt streamer skyline cascade confetti pelt burrow catkin petal lantern meadow nectar monarch --latent 8 --steps 3200 --stratified --out build/retrained
 python3 training/measure.py --models build/retrained
 python3 training/test_measure.py
 ```
@@ -173,4 +222,4 @@ python3 training/measure.py --names swell --models build/stratified
 
 [outline.py](outline.py) reopens each exported 2D model, checks the digest, runs the generator, verifies its test W1 and measures the clean outlines. Use `python3 training/outline.py --names stag snowman --radius .024` to make the distance limit stricter. Smoke, sparks and ribbon are distributions with width, so they have no wire metric.
 
-[dynamics.py](dynamics.py) trains the other 19 generators directly on synthetic joint distributions of motion, anatomy controls, audio response, lighting and layout. Each uses 1,536 latent rows of six or eight dimensions, two hidden layers of 48 and eight or twelve outputs. Validation and testing each use 80 random projections plus the coordinate axes. The cat's timing was studied from [Grendelkhan's slow-motion tabby](https://commons.wikimedia.org/wiki/File:Cat_yawning_in_slow_motion.webm). We animated an original articulated model and used synthetic gesture parameters for training. No footage is bundled.
+[dynamics.py](dynamics.py) trains the other 39 generators directly on synthetic joint distributions of motion, anatomy controls, audio response, lighting and layout. Each uses 1,536 latent rows of six or eight dimensions, two hidden layers of 48 and eight or twelve outputs. Validation and testing each use 80 random projections plus the coordinate axes. The cat's timing was studied from [Grendelkhan's slow-motion tabby](https://commons.wikimedia.org/wiki/File:Cat_yawning_in_slow_motion.webm). We animated an original articulated model and used synthetic gesture parameters for training. No footage is bundled.

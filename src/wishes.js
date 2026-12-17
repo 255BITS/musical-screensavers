@@ -9,7 +9,7 @@ import { fir, forest, lantern } from './greens.js';
 import { lightShow } from './lights.js';
 import { procession } from './procession.js';
 
-export function wishes(models, seed = 732, showTitle = true) {
+export function wishes(models, seed = 732, showTitle = true, edition) {
   const rng = random(seed ^ 101);
   const w = world(models, {
     seed,
@@ -99,7 +99,7 @@ export function wishes(models, seed = 732, showTitle = true) {
   const phase = Math.PI * w.director[0] + w.director[1];
   lake(w, { level: 0, z: 2, depth: 30, waves: 0.87, tint: 0x08122d });
   snowfall(w, { count: 3900, speed: 0.68, size: 0.92 });
-  const pen = showTitle && dedication(w, 'wishes');
+  const pen = showTitle && dedication(w, 'wishes', edition);
   const crossing = pen && procession(w);
   w.mirrorScale = 0.557;
   let start = 0,

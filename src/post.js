@@ -39,6 +39,7 @@ uniform sampler2D src, depth, b0,b1,b2,b3,b4;
 uniform float exposure, glow, focus, aperture, previousMix, time;
 uniform vec2 texel, clip;
 uniform sampler2D outgoing;
+uniform vec4 inscription;
 ${noiseGLSL}
 float linearZ(vec2 p){
   float z=texture2D(depth,p).x;
@@ -54,6 +55,10 @@ float occlusion(vec2 dir,float z){
   return smoothstep(.002,.021,h)*(1.-smoothstep(.03,.19,h));
 }
 void main(){
+  if(previousMix>=1.){
+    gl_FragColor=texture2D(outgoing,st);
+    return;
+  }
   vec2 center=st-.5;
   float z=linearZ(st);
   vec3 c=texture2D(src,st).rgb;
@@ -67,6 +72,12 @@ void main(){
   }
   c*=1.-.093*ao;
   float coc=clamp(abs(focus-z)/z*aperture,0.,9.);
+  // A screen-space title is already on the focal plane. Do not use
+  // the depth of water or grass behind it to blur its fine strokes.
+  if(inscription.z>0.) {
+    vec2 d=abs(st-inscription.xy)/inscription.zw;
+    coc*=smoothstep(.478,.628,max(d.x,d.y));
+  }
   if(coc>.62) {
     vec3 total=c;
     float weights=1.;
@@ -132,6 +143,7 @@ export class Pipeline {
       glow: uniform(0.4),
       focus: uniform(10),
       aperture: uniform(0),
+      inscription: uniform(new T.Vector4(0, 0, 0, 0)),
       previousMix: uniform(0),
       outgoing: uniform(null),
       time: uniform(0),
@@ -159,6 +171,14 @@ export class Pipeline {
     const { renderer, source, end, cut, filter } = this;
     const u = end.uniforms;
     world.animate(time, source.width / source.height);
+    // The very first frame of a dissolve still shows only the old
+    // picture. Advance the incoming simulation but skip its hidden draw.
+    if (previousMix === 1) {
+      u.previousMix.value = 1;
+      u.outgoing.value = this.last.texture;
+      this.renderPass(end, target);
+      return;
+    }
     if (world.generate) world.generate(renderer);
     if (world.reflect) world.reflect(renderer, source.width, source.height);
     renderer.setRenderTarget(source);
@@ -183,6 +203,8 @@ export class Pipeline {
     u.clip.value.set(world.camera.near, world.camera.far);
     u.focus.value = world.focus;
     u.aperture.value = world.aperture;
+    if (world.letterBox) u.inscription.value.copy(world.letterBox);
+    else u.inscription.value.set(0, 0, 0, 0);
     u.previousMix.value = previousMix;
     u.outgoing.value = previousMix > 0 ? this.last.texture : null;
     this.renderPass(end, target);

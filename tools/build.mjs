@@ -2,6 +2,8 @@ import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 
+import { seasonalModels } from '../src/holidays/catalog.js';
+
 const models = {};
 for (const name of [
   'crystal',
@@ -39,6 +41,7 @@ for (const name of [
   'mischief',
   'carillon',
   'verse',
+  ...seasonalModels,
 ]) {
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {
@@ -95,7 +98,7 @@ html,body,canvas{display:block;width:100%;height:100%;margin:0;overflow:hidden;c
 body{background:#030918}
 </style>
 </head>
-<body><canvas aria-label="Animated Christmas scenes"></canvas>
+<body><canvas aria-label="Animated seasonal scenes"></canvas>
 <script>${script}</script>
 <!--
 ${licenses}

@@ -41,6 +41,11 @@ PLANS = {
     "sleigh": (3800, 128, 64),
     "dove": (5200, 128, 64),
     "stocking": (3800, 0, 64),
+    "carol": (4400, 128, 64),
+    "dial": (4600, 128, 64),
+    "sunrise": (4600, 128, 64),
+    "heart": (3800, 0, 64),
+    "butterfly": (8400, 256, 64),
 }
 NAMES = tuple(PLANS)
 
@@ -75,7 +80,78 @@ def wire(name):
             ]
         )
 
-    if name == "crystal":
+    if name == "carol":
+        # Two beamed notes with an open, curved staff.
+        for x, y in [(-0.57, -0.52), (0.42, -0.28)]:
+            arc(x, y, 0.274, 0.186)
+            line((x + 0.27, y), (x + 0.27, y + 1.16))
+        line((-0.3, 0.64), (0.69, 0.88), (0.69, 0.66), (-0.3, 0.42), (-0.3, 0.64))
+        line((-1, -0.74), (-0.64, -0.88), (-0.19, -0.92), (0.39, -0.8), (0.89, -0.56))
+    elif name == "dial":
+        arc(0, 0, 0.96, 0.96)
+        for k in range(12):
+            a = math.tau * k / 12
+            line(polar(a, 0.67 if k % 3 == 0 else 0.76), polar(a, 0.89))
+        line((-0.34, 0.36), (0, 0), (0, 0.69))
+        arc(0, 0, 0.11, 0.11)
+    elif name == "sunrise":
+        arc(0, -0.22, 0.54, 0.54, 0, math.pi)
+        for k in range(9):
+            a = math.pi * (k - 4) / 10
+            line(
+                *[
+                    (x, y - 0.22)
+                    for x, y in [polar(a, 0.67), polar(a, 1.06 if k % 2 == 0 else 0.89)]
+                ]
+            )
+        line((-1, -0.22), (1, -0.22))
+        line((-0.65, -0.46), (0.65, -0.46))
+        line((-0.32, -0.67), (0.32, -0.67))
+    elif name == "heart":
+        line(
+            *[
+                (
+                    0.061 * math.sin(a) ** 3 * 16,
+                    0.058
+                    * (
+                        13 * math.cos(a)
+                        - 5 * math.cos(2 * a)
+                        - 2 * math.cos(3 * a)
+                        - math.cos(4 * a)
+                    )
+                    + 0.12,
+                )
+                for a in np.linspace(0, math.tau, 109)
+            ]
+        )
+    elif name == "butterfly":
+        for side in (-1, 1):
+
+            def wing(*xy, side=side):
+                line(*[(x * side, y) for x, y in xy])
+
+            wing(
+                (0.04, 0.14),
+                (0.29, 0.54),
+                (0.59, 0.77),
+                (0.88, 0.84),
+                (0.97, 0.74),
+                (0.92, 0.41),
+                (0.79, 0.14),
+                (0.52, -0.035),
+                (0.68, -0.16),
+                (0.75, -0.43),
+                (0.64, -0.69),
+                (0.48, -0.78),
+                (0.32, -0.71),
+                (0.09, -0.35),
+                (0.04, 0.14),
+            )
+            wing((0.06, 0.03), (0.52, -0.035))
+            wing((0.02, 0.18), (0.1, 0.48), (0.21, 0.6))
+            arc(0.59 * side, 0.39, 0.134, 0.127)
+        line((0, 0.26), (0, -0.56))
+    elif name == "crystal":
         for k in range(6):
             a = k * math.pi / 3
             line((0, 0), polar(a, 1))
@@ -471,7 +547,19 @@ def train(
     stream = torch.Generator().manual_seed(stream_seed)
     valid = score_fn(batch, 2331, torch.arange(48) * math.pi / 48, 8)
     options = {**DECAY}
-    if tau is None and name in {"ribbon", "crystal", "sparks", "dove", "sleigh", "stocking"}:
+    if tau is None and name in {"dial", "butterfly"}:
+        tau = 0.00525
+    if tau is None and name in {
+        "ribbon",
+        "crystal",
+        "sparks",
+        "dove",
+        "sleigh",
+        "stocking",
+        "carol",
+        "sunrise",
+        "heart",
+    }:
         tau = 0.021
     if tau is not None:
         options["rhbi_thermal_tau"] = tau

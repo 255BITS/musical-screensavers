@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { launch, open } from './browser.mjs';
+import { catalog } from '../src/holidays/catalog.js';
 const names = process.argv.slice(2);
 const browser = await launch();
 try {
@@ -30,6 +31,7 @@ try {
           'kindle',
           'lace',
           'draft',
+          ...Object.values(catalog).flatMap(({ fields }) => fields),
         ]
   );
   console.log(gpu, results);

@@ -2,7 +2,8 @@
 // bass and treble runs are the low and high bins in each generated hit.
 import assert from 'node:assert/strict';
 import { models } from '../tests/load.mjs';
-import { Program, menu } from '../src/program.js';
+import { Program, menu, programFor } from '../src/program.js';
+import { beat } from './music.mjs';
 import { silence } from '../src/audio.js';
 
 class WithoutLoopCheck extends Program {
@@ -75,3 +76,26 @@ assert.ok(treble.counts.wishes > bass.counts.wishes);
 const changed = bass.orders.filter((order, i) => order !== treble.orders[i]).length;
 console.log('Different first 24 transitions at the same beat and level', changed, '/', seeds);
 assert.ok(changed >= 0.9 * seeds);
+// Stress the Christmas Day opening by sampling exactly on every other
+// kick. Also exercise silence and a shifting point in the same music.
+for (const [label, sound] of [
+  ['on beat', beat],
+  ['silent', () => silence],
+  ['varying', (t) => beat(0.833 * t)],
+]) {
+  const order = new Set();
+  const follows = new Map();
+  for (let seed = 72; seed < 200; seed++) {
+    const day = programFor({ name: 'musicbox' }, seed, null, models.nets);
+    const next = [];
+    for (let t = 1; t <= 300 && next.length < 4; t++)
+      if (day.advance(t, sound(t))) next.push(day.current.name);
+    assert.equal(new Set(next).size, 4);
+    order.add(next.join());
+    follows.set(next[0], (follows.get(next[0]) ?? 0) + 1);
+  }
+  console.log('Christmas Day', label, order.size, 'of 24 opening orders', Object.fromEntries(follows));
+  assert.ok(order.size >= 15);
+  assert.equal(follows.size, 4);
+  assert.ok(Math.max(...follows.values()) < 0.73 * 128);
+}

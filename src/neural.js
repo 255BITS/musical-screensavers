@@ -2,6 +2,9 @@ import * as T from 'three';
 import { random, smooth } from './random.js';
 import { screenVertex } from './shaders.js';
 const uniform = (value) => ({ value });
+// Two endpoints padded to eight inputs, then start time, duration and
+// the row of this generator in the parameter texture.
+const stride = 20;
 
 // Evaluate a batch of PGN2 generators in WebGL2. A row stores four
 // neurons. Columns 0..47 are input weights and column 48 is their bias.
@@ -21,19 +24,20 @@ vec4 madd(vec4 a,int k,int r){
   return w(k,r)*a.x+w(k+1,r)*a.y+w(k+2,r)*a.z+w(k+3,r)*a.w;
 }
 void main(){
-  ivec2 p=ivec2(gl_FragCoord.xy)*ivec2(4,1);
+  ivec2 p=ivec2(gl_FragCoord.xy)*ivec2(${stride / 4},1);
   vec4 a=texelFetch(inputs,p,0);
   vec4 b=texelFetch(inputs,p+ivec2(1,0),0);
   vec4 c=texelFetch(inputs,p+ivec2(2,0),0);
   vec4 d=texelFetch(inputs,p+ivec2(3,0),0);
-  base=int(d.w);
+  vec4 meta=texelFetch(inputs,p+ivec2(4,0),0);
+  base=int(meta.w);
   ${typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA ? 'if(base==omitBlock){leftOut=vec4(0.);rightOut=vec4(0.);return;}' : ''}
-  float u=smoothstep(b.z,b.z+b.w,clock);
+  float u=smoothstep(meta.x,meta.x+meta.y,clock);
   a=mix(a,c,u)+chord;
-  b.xy=mix(b.xy,d.xy,u)+chord.zw*.76;
+  b=mix(b,d,u)+chord.zwxy*.76;
   vec4 layer[12];
   for(int m=0;m<12;++m){
-    layer[m]=activate(w(48,m)+madd(a,0,m)+w(4,m)*b.x+w(5,m)*b.y);
+    layer[m]=activate(w(48,m)+madd(a,0,m)+madd(b,4,m));
   }
   vec4 lhs=w(48,24),rhs=w(48,25);
   for(int m=0;m<12;++m){
@@ -54,13 +58,13 @@ function texture(data, width, height) {
   return tex;
 }
 export function pack(net) {
-  if (net.width !== 48 || net.outputs !== 8 || net.latent !== 6)
+  if (net.width !== 48 || net.outputs !== 8 || ![6, 8].includes(net.latent))
     throw Error('Expected a PGN2 generator with eight outputs');
   const params = new Float32Array(49 * 26 * 4);
   let pointer = net.prior.length,
     row = 0;
   for (const [n, m] of [
-    [6, 48],
+    [net.latent, 48],
     [48, 48],
     [48, 8],
   ]) {
@@ -76,7 +80,7 @@ export function pack(net) {
 }
 
 export class Latents {
-  constructor(net, count, seed, data = new Float32Array(count * 16)) {
+  constructor(net, count, seed, data = new Float32Array(count * stride)) {
     this.count = count;
     this.net = net;
     this.rng = random(seed);
@@ -85,7 +89,7 @@ export class Latents {
     this.ends = new Float64Array(12);
     for (let i = 0; i < count; i++) {
       const home = (this.anchors[i] = Math.floor(this.rng() * net.count));
-      this.data.set(net.prior.subarray(home * 6, home * 6 + 6), i * 16 + 8);
+      this.data.set(net.prior.subarray(home * net.latent, (home + 1) * net.latent), i * stride + 8);
     }
     for (let j = 0; j < this.ends.length; j++) this.renew(j, -j * 0.314, 0);
   }
@@ -94,16 +98,17 @@ export class Latents {
     const length = 4.9 + rng() * 2.71 - 1.3 * level;
     this.ends[group] = t + length;
     for (let i = group; i < this.count; i += this.ends.length) {
-      const at = i * 16;
+      const at = i * stride;
       const j = anchors[i],
         k = Math.floor(rng() * net.count);
       const portion = 0.082 + rng() * (0.302 + 0.169 * level);
-      data.copyWithin(at, at + 8, at + 14);
-      for (let d = 0; d < 6; d++) {
-        data[at + 8 + d] = (1 - portion) * net.prior[j * 6 + d] + portion * net.prior[k * 6 + d];
+      data.copyWithin(at, at + 8, at + 16);
+      for (let d = 0; d < net.latent; d++) {
+        data[at + 8 + d] =
+          (1 - portion) * net.prior[j * net.latent + d] + portion * net.prior[k * net.latent + d];
       }
-      data[at + 6] = t;
-      data[at + 7] = length;
+      data[at + 16] = t;
+      data[at + 17] = length;
     }
   }
   step(t, level) {
@@ -117,11 +122,11 @@ export class Latents {
   }
   reference(index, time, chord) {
     const d = this.data,
-      i = index * 16;
-    const u = smooth(d[i + 6], d[i + 6] + d[i + 7], time);
-    const z = new Float32Array(6);
-    for (let k = 0; k < 6; k++) {
-      const delta = k < 4 ? chord[k] : chord[k - 2] * 0.76;
+      i = index * stride;
+    const u = smooth(d[i + 16], d[i + 16] + d[i + 17], time);
+    const z = new Float32Array(this.net.latent);
+    for (let k = 0; k < z.length; k++) {
+      const delta = k < 4 ? chord[k] : chord[(k - 2) % 4] * 0.76;
       z[k] = (1 - u) * d[i + k] + u * d[i + 8 + k] + delta;
     }
     return this.net.run(z, 0, new Float32Array(8), 0);
@@ -134,7 +139,7 @@ export class NeuralAtlas {
   constructor(nets, rows, seed) {
     const width = 128;
     const height = Object.values(rows).reduce((a, b) => a + b, 0);
-    const input = new Float32Array(width * height * 16);
+    const input = new Float32Array(width * height * stride);
     const packed = new Float32Array(Object.keys(rows).length * 49 * 26 * 4);
     this.blocks = [];
     this.uniforms = {};
@@ -150,15 +155,14 @@ export class NeuralAtlas {
         net,
         count,
         seed ^ Math.imul(block + 1, 0x61c88647),
-        input.subarray(offset * width * 16, (offset + size) * width * 16)
+        input.subarray(offset * width * stride, (offset + size) * width * stride)
       );
-      // The final input channel is unused by the six-dimensional prior.
-      for (let i = 0; i < count; i++) latents.data[i * 16 + 15] = block * 26;
+      for (let i = 0; i < count; i++) latents.data[i * stride + 19] = block * 26;
       this.blocks.push({ name, latents, offset });
       this.uniforms[name + 'Row'] = uniform(offset);
       offset += size;
     }
-    this.inputs = texture(input, width * 4, height);
+    this.inputs = texture(input, width * (stride / 4), height);
     this.params = texture(packed, 49, 26 * this.blocks.length);
     this.output = new T.WebGLRenderTarget(width, height, {
       count: 2,

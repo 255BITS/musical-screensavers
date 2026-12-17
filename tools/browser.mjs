@@ -41,6 +41,13 @@ export async function launch({ disable = false } = {}) {
 }
 export async function open(browser, width, height, file = 'build/qa/index.html') {
   const page = await browser.newPage({ viewport: { width, height } });
+  if (file === 'build/qa/index.html' || process.env.DATE) {
+    // QA fixtures must still exercise the original winter tour in July.
+    // The production bundle always reads the real local wall clock.
+    const value = process.env.DATE || '2026-12-17';
+    const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T12:00:00' : value);
+    await page.clock.setFixedTime(date);
+  }
   if (['1', 'trailer'].includes(process.env.FILM)) {
     // The scenic cut takes place on Christmas Eve. Freeze the calendar
     // for this render only, leaving the frame clock and live saver alone.
