@@ -1,11 +1,11 @@
 import * as T from 'three';
 import { Parts, gold, star, CANDLE, ICE } from './craft.js';
-import { NeuralField } from './neural.js';
+import { fieldsGLSL } from './neural.js';
 import { world, uniform, shader, noCull, additive } from './world.js';
 import { noiseGLSL } from './shaders.js';
 import { lake, snowfall } from './weather.js';
-import { sparks } from './lights.js';
-import { random, clamp, TAU } from './random.js';
+import { random, clamp, TAU, mix, smooth } from './random.js';
+import { inscription } from './inscription.js';
 
 const starlight = /* glsl */ `
 uniform float clock,spin,windShift,pixels,mood,shine,flutter;
@@ -13,7 +13,8 @@ uniform vec4 sound;
 uniform float bands[12];
 uniform vec4 waves[6];
 uniform vec4 arcs[16];
-uniform highp sampler2D needlesA,needlesB,strandA,strandB;
+${fieldsGLSL}
+uniform int boughRow,filamentRow;
 attribute vec4 randoms;
 varying vec4 tint;
 varying float glitter;
@@ -28,7 +29,7 @@ vec3 palette(vec3 green,vec3 champagne,vec3 winter){
 void main(){
   int index=gl_VertexID;
   int row=(index*607+49)%8192;
-  ivec2 uv=ivec2(row%128,row/128);
+  ivec2 uv=fieldCell(index<49152 ? boughRow:filamentRow,row);
   float phase=randoms.w;
   vec3 center;
   float size,energy;
@@ -40,8 +41,8 @@ void main(){
   float spark=.64+.29*sin(71.*phase+clock*2.384)+.095*cos(randoms.y*251.+clock*4.47);
   if(index<61440){
     bool tree=index<49152;
-    vec4 a=tree?texelFetch(needlesA,uv,0):texelFetch(strandA,uv,0);
-    vec4 b=tree?texelFetch(needlesB,uv,0):texelFetch(strandB,uv,0);
+    vec4 a=texelFetch(neuralA,uv,0);
+    vec4 b=texelFetch(neuralB,uv,0);
     float h=tree?randoms.y:fract(randoms.y+.0197*spin);
     float octave=clamp(h*12.-.5,0.,11.);
     int key=int(octave);
@@ -55,7 +56,7 @@ void main(){
       impulse+=note.y*exp(-front*front*291.-max(0.,t)*.68);
     }
     impulse=min(1.11,impulse);
-    float r=(3.046-2.952*h)*(1.+.063*sound.x+.126*impulse+.084*band);
+    float r=(3.046-2.952*h)*(1.+.063*sound.x+.046*impulse+.041*band);
     float y=.974+6.747*h;
     if(tree){
       // 128 different boughs. The learned local curve of each needle
@@ -68,7 +69,7 @@ void main(){
       float offset=a.y*r*.376;
       float sag=a.z*(.721-.392*h);
       float sway=(.031+.021*b.y)*u*sin(clock*1.97+phi*5.29+h*3.18);
-      y+=sag+.141*impulse*u+sway;
+      y+=sag+.069*impulse*u+sway;
       center=ring(phi,reach+drift*.63,y)+ring(phi+1.570796,offset,0.);
       center.y+=drift*(.398+.241*b.x);
       vec3 leaf=palette(vec3(.009,.414,.136),vec3(1.,.331,.023),vec3(.037,.339,.878));
@@ -103,7 +104,7 @@ void main(){
   }else{
     // Four independent comet wakes. The live filament network supplies
     // velocities and cross sections, and flight supplies new destinations.
-    vec4 a=texelFetch(strandA,uv,0),b=texelFetch(strandB,uv,0);
+    vec4 a=texelFetch(neuralA,uv,0),b=texelFetch(neuralB,uv,0);
     int lane=(index%4)*4;
     vec4 v0=arcs[lane],v1=arcs[lane+1],v2=arcs[lane+2],v3=arcs[lane+3];
     float t=(clock-v0.w)/v1.w;
@@ -145,7 +146,7 @@ void main(){
 }
 `;
 
-function canopy(w, branch, filament, control, rng) {
+function canopy(w, control, rng) {
   // Attribute ranges describe boughs, two interleaved garlands and four
   // comet trails. The generator outputs are shared by all three groups.
   const attrs = new Float32Array(65536 * 4);
@@ -167,10 +168,6 @@ function canopy(w, branch, filament, control, rng) {
       ...w.uniforms,
       ...control,
       pixels: px,
-      needlesA: uniform(branch.output.textures[0]),
-      needlesB: uniform(branch.output.textures[1]),
-      strandA: uniform(filament.output.textures[0]),
-      strandB: uniform(filament.output.textures[1]),
     },
     starlight,
     sparkFragment,
@@ -197,13 +194,17 @@ void main(){
 const stageFragment = /* glsl */ `
 ${noiseGLSL}
 varying vec3 d;
+${fieldsGLSL}
+uniform int veilRow;
 uniform float clock;
 void main(){
   vec3 n=normalize(d);
   vec2 uv=vec2(atan(n.z,n.x),asin(clamp(n.y,-1.,1.)));
   float t=clock*.023;
-  float v=fbm(n.xz*4.2+uv.y*1.118+vec2(-t,t*.37));
-  float u=fbm(n.zx*3.5+vec2(uv.y*4.26-t*.3,uv.y));
+  vec4 fold=fieldAt(neuralA,veilRow,8,n.xz*4.2+uv.y*1.118+vec2(-t,t*.37));
+  vec4 ray=fieldAt(neuralB,veilRow,8,n.zx*3.5+vec2(uv.y*4.26-t*.3,uv.y));
+  float v=clamp(.51+.44*fold.x+.21*ray.z,0.,1.);
+  float u=clamp(.49+.42*ray.w+.13*fold.z,0.,1.);
   float mist=exp(-abs(uv.y-.079)*5.81)*(.27+.91*u);
   vec3 c=mix(vec3(.002,.004,.011),vec3(.003,.024,.032),u)*(.573+.43*v);
   c+=mix(vec3(.047,.019,.044),vec3(.016,.037,.092),v)*mist;
@@ -219,9 +220,10 @@ function hall(w, rng) {
   // Distant lights are independent of the tree and maintain parallax
   // when the camera arcs through the scene.
   for (let i = 0; i < 3210; i++) {
-    const a = rng() * TAU,
-      r = 10.26 + 25 * rng(),
-      y = 0.224 + 23 * rng() ** 3;
+    const site = w.models.nets.village.sample(rng, 0.2);
+    const a = rng() * TAU + 0.29 * site[5],
+      r = 10.56 + 25 * clamp(0.5 + 0.5 * site[3]),
+      y = 0.224 + 23 * clamp(0.5 + 0.58 * site[4]) ** 3;
     const tint = [0xffb24e, 0x57449c, 0x238581, 0x3879b1, 0xefa147][i % 5];
     b.glow(
       r * Math.sin(a),
@@ -229,7 +231,7 @@ function hall(w, rng) {
       r * Math.cos(a),
       0.056 + 1.34 * rng() ** 4,
       tint,
-      0.216 + 0.674 * rng(),
+      0.542 + 0.316 * site[2],
       a + 103 * rng(),
       i % 29 === 0 ? 0.84 : 0
     );
@@ -285,9 +287,10 @@ function hall(w, rng) {
   return topper;
 }
 
-export function illumination(models, seed) {
+export function illumination(models, seed, showTitle = true) {
   const w = world(models, {
     seed,
+    fields: { village: 2, frost: 10, swell: 16, veil: 8, bough: 64, filament: 64, lace: 16 },
     sky: 0x393647,
     fill: 0x311933,
     light: 0xffb347,
@@ -296,8 +299,6 @@ export function illumination(models, seed) {
     fade: [13, 37],
   });
   const rng = random(seed ^ 77721);
-  const branch = new NeuralField(models.nets.bough, seed ^ 618);
-  const strand = new NeuralField(models.nets.filament, seed ^ 92);
   const vectors = (n) => Array.from({ length: n }, () => new T.Vector4(-218, 0, 0, 1));
   const arcs = vectors(16),
     waves = vectors(6);
@@ -309,21 +310,11 @@ export function illumination(models, seed) {
     shine: uniform(0),
     flutter: uniform(0),
   };
-  canopy(w, branch, strand, controls, rng);
+  canopy(w, controls, rng);
   const topper = hall(w, rng);
   lake(w, { level: 0, z: 0, depth: 103, waves: 0.282, tint: 0x040617 });
   snowfall(w, { count: 1124, size: 1.16, speed: 0.531, tint: 0xc6bede });
-  let tested = false;
-  w.generate = (renderer) => {
-    branch.compute(renderer, w);
-    strand.compute(renderer, w);
-    if (MIDWINTER_METER && !tested) {
-      tested = true;
-      console.info('Midwinter GPU deviations', branch.check(renderer), strand.check(renderer));
-    }
-  };
   const born = [-10, -10, -10, -10];
-  const burst = sparks(w, { seed: seed ^ 4321, max: 1236 });
   function fly(j, now, level) {
     const start = 4 * j;
     const p = models.nets.flight.sample(rng, 0.423);
@@ -359,11 +350,23 @@ export function illumination(models, seed) {
   for (let j = 0; j < 4; j++) fly(j, -j * 0.696, 0);
   let cursor = 0,
     wait = 0.24,
-    flare = 0,
     flutter = 0,
     spin = rng() * TAU;
-  const path = rng() < 0.5 ? -1 : 1;
-  const from = rng() * TAU;
+  const path = w.director[5] < 0 ? -1 : 1;
+  const from = w.director[0] * Math.PI + w.layout[7];
+  const title = showTitle ? inscription(w) : null;
+  const travel = random(seed ^ 0x90c577);
+  let start = 0,
+    duration = 36,
+    framing = w.director,
+    side = 0;
+  w.begin = (at = 0, length = 36) => {
+    start = at;
+    duration = length;
+    framing = models.nets.flight.sample(travel, 0.291);
+    side = side ? -side : framing[3] < 0 ? -1 : 1;
+  };
+  w.begin();
   let offset = 0,
     turn = 0,
     mood = (Math.floor(rng() * 3) * TAU) / 3,
@@ -388,20 +391,8 @@ export function illumination(models, seed) {
       );
       cursor = (cursor + 1) % waves.length;
       wait = 1.096 + 2.56 * rng();
-      flutter = clamp(flutter + 0.198 + 0.08 * air.pulse, 0, 0.416);
-      if (flare <= 0) {
-        burst(
-          t,
-          Math.floor(104 + air.pulse * 117),
-          [0, 8.086, 0],
-          rng() > 0.173 ? CANDLE : ICE,
-          1.558 + 0.991 * rng(),
-          [0, 1.3, 0]
-        );
-        flare = 1.164 + rng() * 2.712;
-      }
+      flutter = clamp(flutter + 0.064 + 0.026 * air.pulse, 0, 0.146);
     }
-    flare -= dt;
     flutter *= Math.exp(-dt * 1.751);
     spin += dt * (0.413 + 0.891 * air.level + 0.213 * air.rotation + 0.264 * air.response[10]);
     offset += dt * (0.198 + 0.058 * air.rotation + 0.127 * air.level);
@@ -409,13 +400,29 @@ export function illumination(models, seed) {
   });
   w.bloom = 0.214;
   w.exposure = 0.781;
-  w.updates.push(() => {
-    const a = from + turn;
-    const r = 13.456 + 0.803 * Math.sin(0.558 * offset + 0.978);
-    const y = 3.816 + 1.674 * Math.cos(offset * 0.674 + 0.941);
-    w.look([r * Math.sin(a), y, r * Math.cos(a)], [0.129 * Math.cos(a), 4.089, 0], 41.78);
+  w.updates.push((t) => {
+    const q = clamp((t - start) / duration);
+    // Come out of the branches, circle the whole tree while the lights
+    // write their message, skim the lake, then come round the other side.
+    const wide = smooth(0, 0.21, q);
+    const pass = smooth(0.674, 0.847, q) * (1 - smooth(0.855, 1, q));
+    const arc = Math.sin(Math.PI * q);
+    const a = from + turn + 0.491 * framing[0] * arc + 0.314 * pass * framing[1];
+    const portrait = w.camera.aspect < 1.21;
+    const distance = portrait ? Math.max(20.43, 11.37 / w.camera.aspect) : 14.268;
+    const full = distance + 0.673 * Math.sin(0.558 * offset + 0.978) + 0.512 * framing[6];
+    const r = mix(mix(7.426 + 1.559 * framing[2], full, wide), 9.376 + 1.351 * framing[7], pass);
+    const height = 4.269 + 2.823 * Math.cos(q * TAU + framing[8] * 2.43) + 1.916 * framing[4];
+    const y = mix(mix(4.29 + 3.126 * framing[1], height, wide), 1.529 + 0.915 * framing[9], pass);
+    const focus = mix(mix(4.25 + 1.88 * framing[1], 4.192, wide), 3.382 + 0.867 * framing[10], pass);
+    w.look(
+      [r * Math.sin(a), Math.max(0.917, y), r * Math.cos(a)],
+      [0, focus, 0],
+      42.316 + 0.682 * framing[11]
+    );
+    w.titleState = title?.(t, q, side);
     topper.rotation.y = a + 0.315 * Math.sin(offset);
-    topper.rotation.x = 0.048 * Math.cos(offset * 1.729);
+    topper.rotation.x = 0.054 * Math.cos(offset * 1.729) + 0.47 * Math.atan2(8 - y, r);
     topper.scale.setScalar(0.946 + 0.043 * Math.sin(offset * 3.2) + w.air.pulse * 0.094);
     controls.mood.value = mood + w.air.response[11] * 0.27;
     controls.spin.value = spin;

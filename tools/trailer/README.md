@@ -1,6 +1,6 @@
 # Making the Midwinter Express trailer
 
-[Watch the release cut](https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-express-trailer.mp4) · [Listen to Midwinter Waltz](https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-waltz.flac)
+[Watch the release cut](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-trailer.mp4) · [Listen to Midwinter Waltz](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-waltz.flac)
 
 The trailer runs 52.8 seconds at 1920 × 1080. It uses the screensaver's geometry, shaders, ParticleGAN weights and audio analysis. The camera paths, shot order, titles and music belong to this edit. Steam only needs the standalone HTML and, for music response, the local meter.
 
@@ -22,8 +22,8 @@ Set `CHROME_BIN` to the browser executable if there is no Playwright headless sh
 | --- | --- | --- |
 | 0–3.2 | Drift through the garlands as the snowflake opens | First two bars of the waltz |
 | 3.2–12.8 | Follow the lights over the lake | Glass notes and a ripple of chimes |
-| 12.8–25.6 | Track the rods, cut wide at the viaduct, then turn toward the engine | Pairs of rail clicks on the beat and a two-part whistle |
-| 25.6–38.4 | Start at the cat's eye level and pull back to the hearth | Purr, low hiss and individual sparks |
+| 12.8–25.6 | Track the blue engine, cut wide, then turn toward the oncoming red train at 19.2 seconds | Pairs of rail clicks on the beat and a two-part whistle |
+| 25.6–38.4 | Catch the tabby waking up and yawning, then pull back to the hearth | Purr, low hiss and individual sparks |
 | 38.4–52.8 | Pull out from the branches, shift the tree left and draw the title | Chimes rise to the last chord |
 
 1. [The score](../score.py) synthesizes the 32-bar *Midwinter Waltz* in stereo, then runs that music through the [playback meter](../../audio/meter.py). The film reads those measured levels at each frame. [Sound effects](foley.py) are synthesized separately. No microphone, recordings or external samples are required.
@@ -33,7 +33,7 @@ Set `CHROME_BIN` to the browser executable if there is no Playwright headless sh
 
 Run `sh tools/trailer/cover.sh` with an FFmpeg build that includes `libwebp_anim` to update the repository cover. It loops 2.6 seconds of the last shot. The still poster is the fallback for reduced motion.
 
-For the alternate scenic edit, run `ANGLE_BACKEND=gl SEED=709 npm run movie`. It uses the same score with the regular camera paths, dissolves, and no titles or added effects. To export just the waltz after either render, run
+For the alternate scenic edit, run `ANGLE_BACKEND=gl SEED=709 npm run movie`. It uses the same score with the regular camera paths, the live Christmas countdown and dissolves. The music plays on its own without trailer effects. To export just the waltz after either render, run
 
 ```sh
 ffmpeg -i build/waltz.wav -c:a flac -compression_level 8 \

@@ -1,4 +1,4 @@
-// Five pieces of the same live renderer, cut on waltz bars. The camera
+// Six pieces of the same live renderer, cut on waltz bars. The camera
 // operates in model space. No screen captures or pre-rendered backgrounds.
 export function trailerCut() {
   const sat = (x) => Math.min(1, Math.max(0, x));
@@ -83,14 +83,15 @@ export function trailerCut() {
     w.look([r * Math.sin(a), y, r * Math.cos(a)], [0, 4.137, 0], 42.38 + 0.83 * finish);
     w.camera.setViewOffset(1920, 1080, 451 * finish, 0, 1920, 1080);
   }
-  function shot(name, at, camera) {
+  function shot(name, at, camera, { seed, start = 0, length = 30 } = {}) {
     let simulation;
     return {
       name,
       at,
-      start: 0,
+      start,
+      seed,
       elapsed: 0,
-      length: 30,
+      length,
       get world() {
         return simulation;
       },
@@ -103,12 +104,14 @@ export function trailerCut() {
   const entries = [
     shot('illumination', 0, crane),
     shot('wishes', 3.2, wishes),
-    shot('railway', 12.8, railway),
-    shot('hearth', 25.6, hearth),
+    shot('railway', 12.8, railway, { seed: 11, start: -3.14 }),
+    shot('railway', 19.2, (w, t) => railway(w, t + 6.4), { seed: 36, start: -4.17 }),
+    shot('hearth', 25.6, hearth, { seed: 713, start: -3.92, length: 15 }),
     shot('illumination', 38.4, finale),
   ];
   return {
     entries,
+    titles: false,
     current: entries[0],
     time: 0,
     visits: 1,

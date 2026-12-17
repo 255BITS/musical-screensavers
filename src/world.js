@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { NeuralAtlas } from './neural.js';
 import { random } from './random.js';
 import { Currents } from './weather-code.js';
 import { silence } from './audio.js';
@@ -42,21 +43,27 @@ export function world(models, options = {}) {
   } = options;
   const seed = options.seed ?? 735,
     air = new Currents(models, random(seed));
+  const rng = random(seed ^ 0x29eb5);
+  const layout = models.nets.village.sample(rng, 0.22);
+  const director = models.nets.flight.sample(rng, 0.24);
   const camera = new T.PerspectiveCamera(43, 16 / 9, 0.1, 230);
   const scene = new T.Scene();
   scene.background = color(fog);
+  const atlas = options.fields ? new NeuralAtlas(models.nets, options.fields, seed) : null;
   const uniforms = {
+    expressRow: uniform(0),
+    ...atlas?.uniforms,
     sound: uniform(new T.Vector4()),
     bands: uniform(new Float32Array(12)),
     windShift: uniform(0),
     drift: uniform(new T.Vector2()),
     clock: uniform(0),
-    skyLight: uniform(color(sky)),
-    bounce: uniform(color(fill)),
-    keyLight: uniform(color(light)),
-    keyDir: uniform(vec(...dir)),
+    skyLight: uniform(color(sky, 1 + layout[1] * 0.15)),
+    bounce: uniform(color(fill, 1 + layout[6] * 0.18)),
+    keyLight: uniform(color(light, 1 + layout[2] * 0.17)),
+    keyDir: uniform(vec(dir[0] + 0.091 * layout[5], dir[1], dir[2] + 0.112 * layout[7])),
     fogColor: uniform(color(fog)),
-    fogRange: uniform(new T.Vector2(...fade)),
+    fogRange: uniform(new T.Vector2(fade[0], fade[1] * (1 + 0.19 * layout[0]))),
     room: uniform(room),
     viaduct: uniform(0),
     resonance: uniform(new T.Vector2(-20, 0)),
@@ -119,6 +126,14 @@ export function world(models, options = {}) {
   }
   return {
     air,
+    atlas,
+    layout,
+    director,
+    generate: atlas
+      ? function (renderer) {
+          atlas.compute(renderer, this);
+        }
+      : null,
     seed,
     simulations,
     scene,

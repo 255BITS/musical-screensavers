@@ -12,7 +12,6 @@ import {
   PI,
   RIGHT,
   CANDLE,
-  ICE,
   knit,
   star,
   parcel,
@@ -20,11 +19,10 @@ import {
 import { fir, forest, garland } from './greens.js';
 import { chalet } from './village.js';
 import { sky, peaks, snowfall } from './weather.js';
-import { random, TAU } from './random.js';
+import { mix, TAU } from './random.js';
 import { mantel, candle } from './mantel.js';
 import { dozing } from './cat.js';
 import { plume } from './plume.js';
-import { sparks } from './lights.js';
 
 const dark = wood(0x42202a),
   beam = wood(0x643220);
@@ -129,7 +127,7 @@ function presents(w, b) {
   w.point(1, 2.302, 2.225, 1.259, 0xffba69, 1.321, 4.711);
   w.point(6, 2.894, 3.879, -0.074, CANDLE, 0.937, 3.166);
   w.point(7, 2.666, 0.85, 1.988, 0xffad48, 0.994, 3.489);
-  w.point(8, -0.888, 1.633, 4.019, 0xffbf76, 0.946, 4.35);
+  w.point(8, -0.888, 1.633, 4.019, 0xffdcac, 1.314, 4.35);
 }
 function cocoa(w, b) {
   const x = -3.367,
@@ -219,6 +217,7 @@ function cocoa(w, b) {
 export function hearth(models, seed) {
   const w = world(models, {
     seed,
+    fields: { village: 2, frost: 48, veil: 8, flame: 16, kindle: 4, draft: 4 },
     sky: 0x765967,
     fill: 0x532d32,
     light: 0x836f99,
@@ -227,7 +226,6 @@ export function hearth(models, seed) {
     fade: [12, 29],
     room: 1,
   });
-  const rng = random(seed ^ 981);
   const b = new Parts(w, seed ^ 238);
   sky(w, {
     midnight: 0x071441,
@@ -273,40 +271,33 @@ export function hearth(models, seed) {
     [mark + 1.594, 2.81, 0.129, 0.981, 0.532, 0.727],
     [mark - 1.594, 2.81, 0.129, 0.981, 0.532, 0.727],
   ]);
-  const burst = sparks(w, { seed: seed ^ 93, max: 311 });
-  let wait = 0.981;
-  w.simulations.push((dt, air, t) => {
-    wait -= dt;
-    if (wait < 0 || (wait < 1 && air.justBeat)) {
-      const u = rng(),
-        a = rng() * PI - PI * 0.5;
-      const r = 1.214 * (1 - u * 0.934);
-      burst(
-        t,
-        Math.floor(9 + air.sparkle * 26),
-        [2.772 + sin(a) * r, 0.917 + u * 3.264, -0.057 + cos(a) * r],
-        rng() < 0.813 ? CANDLE : ICE,
-        0.513,
-        [0, 0.18, 0.12],
-        0.631
-      );
-      wait = 0.687 + rng() * 2.11;
-    }
-  });
   w.exposure = 0.844;
   w.focus = 8.11;
   w.aperture = 1.861;
-  const phase = rng() * TAU;
+  const phase = Math.PI * w.director[0] + w.director[1];
   w.updates.push((t) => {
     const p = phase + t * 0.122,
       z = 8.97 + 0.546 * cos(p * 0.91);
+    const cat = w.catState;
+    const f = cat.focus;
+    const close = 5.049 + 0.269 * w.director[4] + 0.225 * cos(p);
     w.look(
-      [0.612 * sin(p), 2.273 + 0.263 * sin(p * 0.773), z],
-      [-0.222 + 0.291 * cos(p * 0.767), 2.117 + 0.087 * sin(p), 0.133],
-      39.717
+      [
+        mix(0.612 * sin(p), -0.756 + 0.396 * w.director[3] + 0.174 * sin(p), f),
+        mix(2.273 + 0.263 * sin(p * 0.773), 1.27 + 0.12 * cos(p) + 0.087 * cat.up, f),
+        mix(z, close, f),
+      ],
+      [
+        mix(-0.222 + 0.291 * cos(p * 0.767), -0.146 + 0.046 * cat.turn, f),
+        mix(2.117 + 0.087 * sin(p), 0.836 + 0.114 * cat.up, f),
+        mix(0.133, 2.077, f),
+      ],
+      mix(39.717, 32.94 + Math.max(0, 1.45 - w.camera.aspect) * 23, f)
     );
-    w.focus = z - 0.791;
-    w.bloom = 0.238 + 0.021 * w.air.sparkle;
+    w.focus = mix(z - 0.791, close - 2.157, f);
+    w.aperture = mix(1.86, 1.44, f);
+    w.bloom = 0.238 + 0.021 * w.air.sparkle - 0.074 * f;
+    w.exposure = 0.844 - 0.046 * f;
   });
   return w;
 }

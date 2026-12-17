@@ -90,11 +90,14 @@ export function generate(bytes) {
   return new ParticleGAN(bytes).table();
 }
 export function infer(models) {
+  // These are the only direct lookups. The other generators run in
+  // parallel in the atlas or when the world needs a fresh sample.
+  const lookups = new Set(['cadence', 'frost', 'ribbon', 'crystal', 'lace']);
   const result = { nets: {} };
   for (const [key, encoded] of Object.entries(models)) {
     const net = new ParticleGAN(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
     result.nets[key] = net;
-    result[key] = net.table();
+    if (lookups.has(key)) result[key] = net.table();
   }
   return result;
 }

@@ -15,7 +15,22 @@ try {
         }),
       };
     },
-    names.length ? names : ['bough', 'filament']
+    names.length
+      ? names
+      : [
+          'bough',
+          'filament',
+          'frost',
+          'veil',
+          'swell',
+          'flame',
+          'drowse',
+          'express',
+          'village',
+          'kindle',
+          'lace',
+          'draft',
+        ]
   );
   console.log(gpu, results);
   assert.equal(errors.length, 0);

@@ -81,3 +81,76 @@ test('rounded browser time never repeats a train, wheel, headlight or snow posit
     delete globalThis.MIDWINTER_QA;
   }
 });
+
+test('fresh express samples repaint and reorder the same rolling stock between visits', () => {
+  const w = railway(models, 713);
+  const engine = w.scene.getObjectByName('Midwinter Express');
+  const cars = ['cabin-1', 'cabin-2', 'presents-3', 'cabin-4'].map((name) => engine.getObjectByName(name));
+  const firs = engine.getObjectByName('Firs'),
+    parcels = engine.getObjectByName('Parcels');
+  const meshes = () => {
+    const ids = [];
+    engine.traverse((o) => {
+      if (o.isMesh) ids.push(o.uuid, o.geometry.uuid);
+    });
+    return ids.sort();
+  };
+  const initial = meshes();
+  const hill = w.scene.getObjectByName('Village');
+  const tower = w.uniforms.localPos.value[2];
+  const localX = (tower.x - hill.position.x) / hill.scale.x;
+  const outlook = engine.getObjectByName('Observation lantern');
+  const roofs = new Set(),
+    locations = new Set();
+  const palette = new Set(),
+    loads = new Set(),
+    orders = new Set(),
+    views = new Set(),
+    timings = new Set();
+  const before = models.nets.express.evaluations;
+  for (let i = 0; i < 96; i++) {
+    const last = w.consist;
+    w.begin(i * 34, 31);
+    const { finish, load, order, slot, style, pace, panorama } = w.consist;
+    assert.notEqual(finish, last.finish);
+    assert.notEqual(style, last.style);
+    assert.deepEqual([...order].sort(), [1, 2, 3, 4]);
+    assert.equal(order[slot], 3);
+    assert.deepEqual(
+      order.map((id) => cars[id - 1].position.x),
+      [-6.995, -10.897, -14.8, -18.705]
+    );
+    assert.equal(firs.visible, load === 'firs');
+    assert.equal(parcels.visible, load === 'parcels');
+    assert.deepEqual(meshes(), initial);
+    assert.ok(Math.abs((tower.x - hill.position.x) / hill.scale.x - localX) < 1e-10);
+    assert.equal(outlook.parent, cars[panorama - 1]);
+    locations.add(hill.position.x);
+    roofs.add(panorama);
+    palette.add(finish);
+    loads.add(load);
+    orders.add(order.join());
+    views.add(style);
+    timings.add(pace);
+  }
+  assert.equal(models.nets.express.evaluations - before, 96);
+  assert.equal(palette.size, 5);
+  assert.equal(orders.size, 8);
+  assert.equal(views.size, 3);
+  assert.equal(roofs.size, 3);
+  assert.ok(locations.size > 90);
+  assert.equal(loads.size, 2);
+  assert.ok(timings.size > 90);
+});
+
+test('neural pace changes the trip continuously without drifting off the track', () => {
+  const slow = trainMotion(4, 30, -1),
+    fast = trainMotion(4, 30, 1);
+  assert.ok(fast.at(19) - slow.at(19) > 0.27);
+  assert.ok(Math.abs(fast.at(34) - slow.at(34)) < 1e-10);
+  for (const train of [slow, fast])
+    for (const t of [4.001, 10, 17, 28, 33.999, 34, 34.001]) {
+      const speed = (train.at(t + 0.0001) - train.at(t - 0.0001)) / 0.0002;
+      assert.ok(speed > 1 && speed < 1.29);
+    }
+});

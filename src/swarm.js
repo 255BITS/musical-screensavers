@@ -4,7 +4,33 @@ const { sin, cos, sqrt, floor, exp } = Math;
 const SIDE = 36,
   DEPTH = 8,
   CELLS = SIDE * SIDE * DEPTH;
-export const dances = ['braid', 'spiral', 'bloom', 'cascade', 'rivers', 'flight'];
+export const dances = ['ripple', 'pendulum', 'sail', 'braid', 'rivers', 'flight'];
+
+// Route nearby lights together when a new sculpture is chosen. Each
+// destination is used once. The generated sculpture itself stays intact.
+export function arrange(start, end) {
+  const count = start.length / 3;
+  const from = Uint16Array.from({ length: count }, (_, i) => i);
+  const to = from.slice();
+  const points = new Float32Array(end.length);
+  function divide(i, j, axis) {
+    if (j - i <= 1) {
+      const a = from[i] * 3,
+        b = to[i] * 3;
+      points[a] = end[b];
+      points[a + 1] = end[b + 1];
+      points[a + 2] = end[b + 2];
+      return;
+    }
+    from.subarray(i, j).sort((a, b) => start[a * 3 + axis] - start[b * 3 + axis]);
+    to.subarray(i, j).sort((a, b) => end[a * 3 + axis] - end[b * 3 + axis]);
+    const middle = (i + j) >>> 1;
+    divide(i, middle, 1 - axis);
+    divide(middle, j, 1 - axis);
+  }
+  divide(0, count, 0);
+  return points;
+}
 
 // Integrate in world space. No starting trajectory or frame index is
 // needed to keep flying. The velocity grid lets neighbors carry one another
@@ -16,6 +42,7 @@ export class Swarm {
     this.n = n;
     this.pos = new Float32Array(n * 3);
     this.velocity = new Float32Array(n * 3);
+    this.origin = new Float32Array(n * 3);
     this.traits = new Float32Array(n * 8);
     this.delay = new Float32Array(n);
     this.color = new Float32Array(n);
@@ -69,18 +96,19 @@ export class Swarm {
     this.age = 0;
     this.isMoving = true;
     this.previous = this.target.tint;
+    this.origin.set(this.pos);
     this.target = this.pick();
+    this.target.xyz = arrange(this.origin, this.target.xyz);
     nets.flight.sample(rng, 0.37, this.route);
     const p = nets.draft.sample(rng, 0.36);
     const candidates = dances.filter((m) => !this.moves.includes(m));
     this.mode =
       candidates[floor(clamp(0.5 + 0.37 * p[4] + 0.26 * (rng() - 0.5), 0, 0.9999) * candidates.length)];
-    if (air.justBeat && rng() < 0.44 && candidates.includes('bloom')) this.mode = 'bloom';
     this.moves.unshift(this.mode);
     this.moves.length = Math.min(2, this.moves.length);
     this.sign = p[5] + air.rotation * 0.6 < 0 ? -1 : 1;
-    this.duration = clamp(3.22 + 1.16 * p[0] + rng() * 1.65 - 0.61 * air.energy, 2.32, 5.64);
-    this.hold = clamp(2.85 + 1.53 * p[7] + rng() * 2.86, 2.12, 6.41);
+    this.duration = clamp(3.03 + 0.68 * p[0] + rng() * 1.21 - 0.29 * air.energy, 2.67, 4.88);
+    this.hold = clamp(3.44 + 1.17 * p[7] + rng() * 3.16, 3.03, 7.16);
     this.orbits = Array.from({ length: 3 + floor(rng() * 5) }, () => nets.flight.sample(rng, 0.44));
     this.spin = TAU * (0.36 + 0.65 * rng()) * this.sign;
     this.waves = 2 + floor(rng() * 4);
@@ -120,9 +148,9 @@ export class Swarm {
     const music = air.spectrum;
     if (!this.isMoving) {
       this.pressure += dt * (1 + 0.37 * air.energy);
-      if (air.justBeat) this.pressure += 0.49 + air.pulse * 0.3;
+      if (air.justBeat) this.pressure += 0.23 + air.pulse * 0.14;
       if (
-        this.age > 1.92 &&
+        this.age > 2.58 &&
         (this.pressure > this.hold || (air.justBeat && this.pressure > this.hold * 0.66))
       )
         this.depart(air);
@@ -142,14 +170,14 @@ export class Swarm {
     const scale =
       3.29 +
       0.094 * sin(air.phase * 1.31) +
-      0.18 * music.bass +
-      0.21 * air.pulse +
+      0.087 * music.bass +
+      0.066 * air.pulse +
       0.14 * air.response[8] * air.level;
     const p = this.pos,
       v = this.velocity,
       id = this.traits,
       target = this.target.xyz;
-    const drag = exp(-dt * (6.7 - 3.48 * free));
+    const drag = exp(-dt * (7.15 - 0.47 * free));
     const mode = this.mode,
       time = air.t,
       path = this.route;
@@ -170,9 +198,9 @@ export class Swarm {
       const phase = this.delay[i];
       const a = target[j] * ca + target[j + 2] * sa,
         c = target[j + 2] * ca - target[j] * sa;
-      const pulse = 0.046 * (1 + air.sparkle * 1.45) * sin(time * 2.04 + i * 3.134);
+      const pulse = 0.021 * (1 + air.sparkle * 0.58) * sin(time * 2.04 + i * 3.134);
       let gx = cx + a * scale + pulse,
-        gy = cy + target[j + 1] * scale + id[k] * 0.071 * cos(time * 1.7 + phase * 18),
+        gy = cy + target[j + 1] * scale + id[k] * 0.036 * cos(time * 1.7 + phase * 18),
         gz = c * scale;
       if (this.target.name === 'stag') gy += 0.085 * sin(time * 2.82 + target[j] * 1.18);
       if (this.target.name === 'lace' || this.target.name === 'crystal') {
@@ -184,68 +212,57 @@ export class Swarm {
       }
       const band = music.detail?.[clamp(floor(6 + 1.82 * y), 0, 11)] || 0;
       const intensity = air.pulse * (0.48 + 0.52 * phase) + band * 0.294;
-      gx += band * (0.098 * x + 0.119 * id[k] * phase);
-      gz += band * 0.466 * id[k + 2];
+      gx += band * (0.034 * x + 0.054 * id[k] * phase);
+      gz += band * 0.235 * id[k + 2];
       const swirl = 0.24 * air.wind + 0.18 * air.rotation;
       const lag = moving ? clamp((u - 0.18 * phase) / 0.82) : 1;
-      const d = moving ? smooth(0, 0.31, lag) * (1 - smooth(0.53, 0.948, lag)) : 0;
-      this.color[i] = smooth(0.16, 0.92, lag);
-      if (moving && d > 0.0001) {
-        const lane = i % this.orbits.length;
-        const line = this.orbits[lane];
-        const f = clamp(lag * 0.844 + 0.19 * id[k + 2] + (i % 19) * 0.007);
-        const b = 1 - f,
-          s0 = b * b * b,
-          s1 = 3 * b * b * f,
-          s2 = 3 * b * f * f,
-          s3 = f * f * f;
-        const ax = line[0] * s0 + line[3] * s1 + line[6] * s2 + line[9] * s3;
-        const ay = line[1] * s0 + line[4] * s1 + line[7] * s2 + line[10] * s3;
-        const az = line[2] * s0 + line[5] * s1 + line[8] * s2 + line[11] * s3;
-        let dx, dy, dz;
-        const q = (i % 129) / 129,
-          r = 0.47 + q * 3.96;
-        const a = angleOffset + (TAU * lane) / this.orbits.length + 2.7 * id[k + 2];
-        if (mode === 'spiral') {
-          const phi =
-            angleOffset +
-            (TAU * (i % this.waves)) / this.waves +
-            r * (0.76 + 0.32 * path[5]) +
-            id[k + 2] * 0.25;
-          dx = r * cos(phi) * 1.26;
-          dy = r * sin(phi) * 0.833;
-          dz = az * 3.8 + cos(phi) * 0.64;
-        } else if (mode === 'bloom') {
-          const phi = (TAU * (i % 19)) / 19 + angleOffset * 0.4 + 0.159 * id[k];
-          const petal = 2.72 + 1.51 * cos(phi * this.waves + angleOffset) + id[k + 3] * 0.41;
-          dx = cos(phi) * petal * 1.25 + ax;
-          dy = sin(phi) * petal * 0.84 + ay;
-          dz = az * r + id[k + 2];
-        } else if (mode === 'cascade') {
-          const side = i % 2 ? 1 : -1;
-          const l = clamp(q * 0.83 + f * 0.44 - 0.14);
-          dx = side * (4.96 - 4.8 * l) + ax * 1.56;
-          dy = -2.69 + sin(l * 3.43) * 5.88 + ay * 1.52;
-          dz = sin(a) * 1.33 + az * 1.17;
+      const blend = smooth(0, 1, lag);
+      const d = 4 * blend * (1 - blend);
+      this.color[i] = blend;
+      if (moving && blend < 1) {
+        const begin = this.origin;
+        const sx = begin[j],
+          sy = begin[j + 1],
+          sz = begin[j + 2];
+        const route = this.orbits[i % this.orbits.length];
+        const f = lag,
+          b = 1 - f;
+        // Every intermediate pose is carried by the nearby contours. A
+        // passing current bends them, with zero kick at either endpoint.
+        const ax =
+          b * b * b * route[0] + 3 * b * b * f * route[3] + 3 * b * f * f * route[6] + f * f * f * route[9];
+        const ay =
+          b * b * b * route[1] + 3 * b * b * f * route[4] + 3 * b * f * f * route[7] + f * f * f * route[10];
+        const az =
+          b * b * b * route[2] + 3 * b * b * f * route[5] + 3 * b * f * f * route[8] + f * f * f * route[11];
+        let x0 = mix(sx, gx, blend),
+          y0 = mix(sy, gy, blend);
+        const bend = angleOffset + 0.58 * path[1];
+        const lane = 0.66 * sx + 0.29 * sy;
+        if (mode === 'ripple') {
+          y0 += d * 0.51 * sin(lane * 1.83 + bend);
+        } else if (mode === 'pendulum') {
+          const theta = d * (0.14 + 0.13 * path[0]) * this.sign;
+          const xx = x0 * cos(theta) - y0 * sin(theta);
+          y0 = x0 * sin(theta) + y0 * cos(theta);
+          x0 = xx;
+        } else if (mode === 'sail') {
+          x0 += 0.44 * d * sin(0.78 * sy + bend);
+          y0 += 0.51 * d * (1 - 0.072 * sx * sx);
         } else if (mode === 'braid') {
-          const phi = q * TAU * (1.54 + path[3] * 0.6) + angleOffset + ((i % 3) * TAU) / 3;
-          dx = (q - 0.5) * 9.95;
-          dy = 1.24 * sin(phi) + sin(q * TAU + angleOffset) * 1.29 + id[k] * 0.23;
-          dz = 1.52 * cos(phi) + az;
+          y0 += d * 0.29 * sin(lane * this.waves + bend);
+          x0 += d * 0.34 * cos(lane + this.sign * bend);
         } else if (mode === 'rivers') {
-          const j = ((i * 563) % this.models.nets.ribbon.count) * 2;
-          const y = this.models.ribbon[j + 1];
-          dx = this.models.ribbon[j] * 5.16 + ax * 0.73;
-          dy = y * 2.86 + 1.37 * sin(a * 0.64) + path[1] * 0.57;
-          dz = az * 4.1 + id[k] * 0.3;
+          const j0 = ((i * 563) % this.models.nets.ribbon.count) * 2;
+          x0 += d * 0.24 * this.models.ribbon[j0];
+          y0 += d * (0.32 * this.models.ribbon[j0 + 1] + 0.59 * sin(lane + bend));
         } else {
-          dx = 6.9 * ax + 1.13 * id[k];
-          dy = 5.42 * ay + 1.07 * id[k + 1];
-          dz = 5.88 * az;
+          x0 += d * 0.81 * path[6];
+          y0 += d * 0.73 * path[7];
         }
-        gx = mix(gx, dx, d);
-        gy = mix(gy, dy, d);
-        gz = mix(gz, dz, d);
+        gx = x0 + d * 0.32 * ax;
+        gy = y0 + d * 0.36 * ay;
+        gz = mix(sz, gz, blend) + d * (0.69 * az + 0.47 * sin(lane + bend));
       }
       const ex = gx - x,
         ey = gy - y,
@@ -277,21 +294,15 @@ export class Swarm {
         flowX -= omega * oy;
         flowY += omega * ox;
       }
-      const flowStrength = 2.2 + d * 23 + air.pulse * 4.5;
-      fx += flowX * flowStrength + air.wind * 1.57 + id[k] * intensity * 12 - y * swirl;
-      fy += flowY * flowStrength + id[k + 1] * intensity * 12 + x * swirl;
-      fz += id[k + 2] * (0.42 + intensity * 22) + d * azimuth(time, phase) * 7;
-      if (air.justBeat) {
-        const impulse = (0.445 + air.pulse) * (0.36 + 0.8 * phase);
-        vx += (id[k] * 0.72 + x * 0.28) * impulse;
-        vy += (id[k + 1] * 0.72 + y * 0.28) * impulse;
-        vz += id[k + 2] * impulse;
-      }
+      const flowStrength = 1.12 + d * 4.7 + air.pulse * 1.33;
+      fx += flowX * flowStrength + air.wind * 0.78 + id[k] * intensity * 2.71 - y * swirl;
+      fy += flowY * flowStrength + id[k + 1] * intensity * 2.71 + x * swirl;
+      fz += id[k + 2] * (0.42 + intensity * 6.31) + d * azimuth(time, phase) * 2.22;
       vx = vx * drag + fx * dt;
       vy = vy * drag + fy * dt;
       vz = vz * drag + fz * dt;
       const speed2 = vx * vx + vy * vy + vz * vz;
-      const limit = speed2 > 295 ? 17.17 / sqrt(speed2) : 1;
+      const limit = speed2 > 21.16 ? 4.6 / sqrt(speed2) : 1;
       vx *= limit;
       vy *= limit;
       vz *= limit;
@@ -303,7 +314,7 @@ export class Swarm {
       v[j] = vx;
       v[j + 1] = vy;
       v[j + 2] = vz;
-      totalSpeed += speed2;
+      totalSpeed += vx * vx + vy * vy + vz * vz;
     }
     this.speed = sqrt(totalSpeed / count);
     this.error = sqrt(err / count);

@@ -6,7 +6,7 @@ import { launch, open } from './browser.mjs';
 const trailer = process.argv.includes('--trailer');
 const width = 1920,
   height = 1080,
-  fps = trailer ? 60 : 30,
+  fps = 60,
   count = Math.round(fps * 52.8);
 process.env.SEED = process.env.SEED || (trailer ? '103' : '709');
 process.env.FILM = trailer ? 'trailer' : '1';
@@ -16,7 +16,7 @@ const browser = await launch();
 try {
   const { page, errors } = await open(browser, width, height);
   await page.evaluate(
-    ({ width, height, fps }) => {
+    ({ width, height, fps, trailer }) => {
       const canvas = document.querySelector('canvas');
       if (canvas.width !== width || canvas.height !== height) throw Error('unexpected frame size');
       if (!window.preview.compare || !window.testMusic) throw Error('missing WebGL or score');
@@ -36,12 +36,12 @@ try {
         },
       });
       enc.configure({
-        codec: fps === 60 ? 'avc1.4d402a' : 'avc1.4d4028',
+        codec: 'avc1.4d402a',
         avc: { format: 'annexb' },
         width,
         height,
         framerate: fps,
-        bitrate: fps === 60 ? 32800000 : 9150000,
+        bitrate: trailer ? 32800000 : 12300000,
         latencyMode: 'quality',
       });
       window.renderClip = async (start, amount, final) => {
@@ -77,7 +77,7 @@ try {
         return { frames, scene: status.scene, pose: status.pose, data: btoa(s) };
       };
     },
-    { width, height, fps }
+    { width, height, fps, trailer }
   );
   const step = fps,
     started = performance.now();
@@ -109,7 +109,7 @@ if (!trailer) {
     'error',
     '-y',
     '-r',
-    '30',
+    String(fps),
     '-f',
     'h264',
     '-i',

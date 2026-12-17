@@ -3,11 +3,14 @@
 export function excerpt() {
   const clips = [
     { name: 'wishes', in: 0 },
-    { name: 'railway', in: 16 },
-    { name: 'hearth', in: 28.8 },
-    { name: 'illumination', in: 38.4 },
+    // Two fresh crossings from different moments of the normal orbit.
+    // Keep the edit on the downbeat as the trains exchange directions.
+    { name: 'railway', in: 12.8, seed: 11, start: -3.14 },
+    { name: 'railway', in: 19.2, seed: 36, start: -4.17, fade: 0 },
+    { name: 'hearth', in: 25.6, seed: 713, start: -1.69, length: 15 },
+    { name: 'illumination', in: 38.4, seed: 713, length: 28 },
   ];
-  const entries = clips.map((c) => ({ ...c, start: 0, length: 31, elapsed: 0 }));
+  const entries = clips.map((c) => ({ start: 0, length: 31, fade: 1.31, elapsed: 0, ...c }));
   return {
     entries,
     time: 0,
@@ -22,7 +25,7 @@ export function excerpt() {
       this.current = entries[index];
       this.current.elapsed = t - this.current.in;
       this.visits = index + 1;
-      const q = Math.min(1, this.current.elapsed / 1.31);
+      const q = this.current.fade ? Math.min(1, this.current.elapsed / this.current.fade) : 1;
       this.outgoing = q < 1 && index > 0 ? entries[index - 1] : null;
       if (this.outgoing) this.outgoing.elapsed = t - this.outgoing.in;
       this.blend = this.outgoing ? 1 - q * q * (3 - 2 * q) : 0;

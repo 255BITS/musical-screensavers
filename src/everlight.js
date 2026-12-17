@@ -1,6 +1,7 @@
 // A second renderer for Steam builds without WebGL. Works entirely in Canvas2D.
 // Snow, light strands, orbiting motes, reflections and the tree are independent.
-import { random, TAU, clamp, wrap } from './random.js';
+import { random, TAU, clamp, wrap, smooth, mix } from './random.js';
+import { greeting, destinations, framing, cue } from './greetings.js';
 import { Currents } from './weather-code.js';
 import { silence } from './audio.js';
 import { viewport } from './viewport.js';
@@ -31,12 +32,13 @@ function sprite(rgb) {
   g.fill();
   return c;
 }
-function background() {
+function background(models, seed) {
   const c = document.createElement('canvas');
   c.width = 2600;
   c.height = 1000;
   const g = c.getContext('2d');
-  const r = random(231);
+  const r = random(seed ^ 231);
+  const scene = models.nets.village.sample(r, 0.22);
   const sky = g.createLinearGradient(0, 0, 0, 1000);
   for (const [y, col] of [
     [0, '#02051b'],
@@ -62,6 +64,7 @@ function background() {
     g.fillStyle = col;
     const ridge = (x) =>
       535 +
+      31 * scene[1] +
       k * 43 -
       Math.min(1, Math.abs(x - 1300) / 950) * (105 + k * 16) +
       (k < 3 ? 56 : 15) * sin(0.009 * x + k * 3) +
@@ -74,7 +77,10 @@ function background() {
     if (k < 2) continue;
     for (let x = 0; x < 2600; x += 7 + r() * k * k * 1.75) {
       const dist = Math.abs(x - 1300);
-      const h = (0.18 + r() * 0.78) * (18 + (k - 2) ** 2 * 19) * (0.12 + clamp((dist - 100) / 495));
+      const h =
+        (0.18 + clamp(0.5 + 0.52 * models.nets.village.sample(r, 0.17)[4]) * 0.78) *
+        (18 + (k - 2) ** 2 * 19) *
+        (0.12 + clamp((dist - 100) / 495));
       const y = ridge(x) + h * 0.2;
       g.beginPath();
       g.moveTo(x, y - h);
@@ -114,8 +120,13 @@ export function everlight(canvas, models, seed = 175) {
   let last = 0,
     rotation = rand() * TAU,
     wave = -50;
-  const sky = background(),
+  const sky = background(models, seed),
     bulbs = palettes.map(sprite);
+  const title = greeting();
+  const arrivals = new Float32Array(512 * 3);
+  const heading = models.nets.flight.sample(rand, 0.28);
+  const period = 39 + 7 * heading[5];
+  const tiles = Array.from({ length: 840 }, () => models.nets.veil.sample(rand, 0.28));
   // One cached texture for each curtain, sampled at different offsets.
   const curtains = ['5,188,146', '98,93,210'].map((col) => {
     const tile = document.createElement('canvas');
@@ -139,17 +150,24 @@ export function everlight(canvas, models, seed = 175) {
       h = pow(layer, 0.7);
     const ribbon = i < 880,
       t = ribbon ? i / 880 : h;
-    const code = models.nets.filament.sample(rand, 0.34);
+    const code = (ribbon ? models.nets.filament : models.nets.bough).sample(rand, 0.34);
     const phase = ribbon ? t * TAU * 5.6 + code[0] * 0.124 : TAU * rand();
-    const distance = ribbon ? 1.014 + code[1] * 0.041 : pow(rand(), 0.38);
+    const distance = ribbon ? 1.014 + code[1] * 0.041 : pow(clamp(0.536 + 0.51 * code[0]), 0.48);
     const color = ribbon
       ? i % 12 === 0
         ? 1
         : 0
       : [1, 1, 1, 2, 2, 3, 3, 4, 0, 0, 5][Math.floor(rand() * 11)];
-    return { t, phase, a: rand() * TAU, distance, color, radius: 3 + pow(rand(), 3.6) * 19, ribbon };
+    const ripple = models.nets.swell.sample(rand, 0.2);
+    return { t, phase, a: rand() * TAU, distance, color, radius: 3 + pow(rand(), 3.6) * 19, ribbon, ripple };
   });
-  const snow = Array.from({ length: 650 }, () => [rand(), rand(), rand(), rand() * TAU]);
+  const snow = Array.from({ length: 650 }, () => [
+    rand(),
+    rand(),
+    rand(),
+    rand() * TAU,
+    models.nets.frost.sample(rand, 0.17),
+  ]);
   const stars = Array.from({ length: 110 }, () => [
     (rand() - 0.5) * 2350,
     rand() * 520,
@@ -188,7 +206,12 @@ export function everlight(canvas, models, seed = 175) {
       rotation += dt * (0.235 + 0.196 * air.level + 0.142 * air.rotation);
     }
     const s = Math.max(canvas.height / 950, canvas.width / 2460);
+    const q = wrap(t, period) / period;
+    const { balance, reveal, fade } = cue(q);
+    const aspect = canvas.width / canvas.height;
+    const box = framing(aspect, Math.floor(t / period) % 2 ? 1 : -1);
     const cx = sin(t * 0.117) * 65;
+    if (title.update(t)) destinations(title.canvas, arrivals, random(seed ^ 618));
     ctx.setTransform(s, 0, 0, s, canvas.width / 2, (canvas.height - 950 * s) / 2);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
@@ -196,13 +219,18 @@ export function everlight(canvas, models, seed = 175) {
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 2; i++) {
       for (let x = -1260; x < 1260; x += 6) {
+        const v = tiles[420 * i + (x + 1260) / 6];
         const y =
           268 +
+          33 * v[0] +
+          23 * v[1] * cos(t * 0.49 + v[3]) +
           54 * sin(x * 0.006 + t * 0.27 + i) +
           78 * sin(x * 0.002 + t * 0.14 + i) +
           8 * cos(x * 0.016 - t * 0.31) +
           62 * i;
-        ctx.globalAlpha = (0.44 + 0.34 * sin(x * 0.005 + t * 0.36)) * (0.86 + 0.14 * cos(x * 0.09));
+        ctx.globalAlpha = clamp(
+          (0.44 + 0.34 * sin(x * 0.005 + t * 0.36 + v[4])) * (0.89 + 0.34 * v[7] + 0.21 * music.mid)
+        );
         ctx.drawImage(curtains[i], x, y - 360, 6, 360);
       }
     }
@@ -211,7 +239,15 @@ export function everlight(canvas, models, seed = 175) {
       light(x, y, r * 1.7, 4, l * 0.7);
       if (l > 0.95) twinkle(x, y, r * 0.8, (l - 0.95) * 12);
     }
-    ctx.translate(cx, 6 * cos(0.21 * t));
+    ctx.save();
+    const fit = Math.min(1, canvas.height / (s * 950), canvas.width / (s * 689));
+    const zoom = fit * mix(1 + 0.113 * sin(q * TAU + 0.349), aspect < 1.21 ? 0.746 : 1, balance);
+    ctx.translate(
+      cx * (1 - 0.84 * balance) - (box.shiftX * balance * canvas.width) / s,
+      475 - (box.shiftY * balance * canvas.height) / s + 6 * cos(0.21 * t)
+    );
+    ctx.scale(zoom, zoom);
+    ctx.translate(0, -475);
     light(0, 675, 540, 3, 0.13);
     light(0, 531, 420, 0, 0.14);
     for (const p of motes) {
@@ -226,7 +262,8 @@ export function everlight(canvas, models, seed = 175) {
         (1 + 0.087 * band + 0.137 * lift);
       const x = cos(a) * radius,
         z = sin(a) * radius;
-      const y = 123 + h * 590 + 0.137 * z + (1.7 + 4.36 * band) * sin(t + p.a);
+      const y =
+        123 + h * 590 + (0.137 + 0.117 * cos(q * TAU + heading[0])) * z + (1.7 + 4.36 * band) * sin(t + p.a);
       const brightness = clamp(
         (0.63 + sin(a) * 0.29) * (0.76 + 0.24 * cos(t * 1.67 + p.a)) * (1 + 0.526 * band + 0.42 * lift)
       );
@@ -239,8 +276,8 @@ export function everlight(canvas, models, seed = 175) {
         ctx.globalAlpha = brightness * 0.29;
         ctx.drawImage(
           bulbs[p.color],
-          x - size * 2 + 7 * sin(yy * 0.16 + t),
-          yy - size * 0.22,
+          x - size * 2 + (6 + 7 * p.ripple[3]) * sin(yy * 0.16 + t + p.ripple[1]),
+          yy - size * 0.22 + 4.1 * p.ripple[0] * sin(2.36 * t + p.ripple[5]),
           size * 4,
           size * 0.44
         );
@@ -262,6 +299,7 @@ export function everlight(canvas, models, seed = 175) {
     }
     ctx.fill();
     twinkle(0, 100, 65 + 27 * air.pulse, 0.34 + 0.28 * sin(t * 1.75) + 0.316 * air.sparkle);
+    ctx.restore();
     if (models.crystal) {
       const points = models.crystal;
       for (let n = 0; n < 6; n++) {
@@ -279,14 +317,52 @@ export function everlight(canvas, models, seed = 175) {
         ctx.translate(-x, -y);
       }
     }
-    for (const [u, v, d, a] of snow) {
-      const y = wrap(v * 1100 + (15 + d * d * 72) * t, 1100) - 75;
-      const x = wrap(u * 2650 + t * 3 + air.travel * 31 + cos(a + t * 0.47) * d * 52, 2650) - 1325;
+    for (const [u, v, d, a, f] of snow) {
+      const y = wrap(v * 1100 + (15 + d * d * 72 + 10 * f[1]) * t, 1100) - 75;
+      const x =
+        wrap(u * 2650 + t * 3 + air.travel * 31 + cos(a + t * 0.47 + f[4]) * d * (52 + 24 * f[2]), 2650) -
+        1325;
       const s = d ** 4;
-      light(x, y, 3 + 12 * s + (d > 0.978 ? 18 : 0), 4, 0.18 + 0.42 * d);
+      light(x, y, 3 + 12 * s * (1 + 0.42 * f[0]) + (d > 0.978 ? 18 : 0), 4, 0.18 + 0.42 * d);
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+    if (reveal > -0.21 && fade > 0) {
+      ctx.save();
+      ctx.resetTransform();
+      const w = box.width * canvas.width,
+        h = box.height * canvas.height;
+      const x = canvas.width * box.x,
+        y = canvas.height * (1 - box.y);
+      ctx.translate(x, y);
+      const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.75 * w);
+      pool.addColorStop(0, '#040922ec');
+      pool.addColorStop(0.56, '#030719aa');
+      pool.addColorStop(1, '#04061800');
+      ctx.globalAlpha = smooth(-0.164, 0.256, reveal) * fade;
+      ctx.fillStyle = pool;
+      ctx.fillRect(-w, -w, 2 * w, 2 * w);
+      ctx.globalAlpha = smooth(0.054, 0.834, reveal) * fade;
+      ctx.drawImage(title.canvas, -w * 0.5, -h * 0.5, w, h);
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < arrivals.length; i += 3) {
+        const u = arrivals[i],
+          v = arrivals[i + 1];
+        const k = i * 8;
+        const age = reveal - u * 0.559 - 0.32 * (1 - v);
+        const a = smooth(-0.24, -0.076, age) * (1 - smooth(0.04, 0.19, age)) * fade;
+        if (!a) continue;
+        const flow = 1 - smooth(-0.21, 0.022, age);
+        light(
+          w * (u - 0.5 + 0.16 * models.lace[k] * flow),
+          h * (0.5 - v + 0.246 * flow * models.lace[k + 2]),
+          w * (0.009 + 0.013 * arrivals[i + 2]),
+          1,
+          a
+        );
+      }
+      ctx.restore();
+    }
   }
   return { draw, resize };
 }

@@ -1,10 +1,13 @@
 import * as T from 'three';
 import { vec } from './craft.js';
 import { random, clamp } from './random.js';
+import { fieldsGLSL } from './neural.js';
 import { Swarm } from './swarm.js';
-import { shader, uniform, noCull, additive, billboards, color } from './world.js';
+import { shader, uniform, noCull, additive, billboards } from './world.js';
 
 const vertex = /* glsl */ `
+${fieldsGLSL}
+uniform int kindleRow;
 uniform float clock;
 uniform vec3 tintA,tintB;
 uniform vec4 sound;
@@ -20,11 +23,13 @@ varying vec4 tint;
 void main(){
   float t=clock;
   vec3 pt=pointLife.xyz;
+  vec4 mote=texelFetch(neuralA,fieldCell(kindleRow,gl_InstanceID%2048),0);
+  pt+=mote.xyz*(.019+.038*loose+.012*sound.z);
   float tail=id.w;
   float head=1.-step(.001,tail);
   vec4 eye=viewMatrix*vec4(pt+base,1.);
   float energy=.71+.28*sin(t*(1.51+id.y)+91.*id.x)+.19*sin(t*3.+id.z*314.);
-  float size=(.076+.104*id.z*id.z)*(.84+.31*energy);
+  float size=(.074+.097*id.z*id.z)*(.84+.31*energy+.18*mote.w);
   float glitter=pow(max(0.,sin(id.y*71.+t*1.65)),19.)*head;
   p=position.xy;
   eye.xy+=p*size*(.69+.31*head+.48*glitter+.24*sound.z);
@@ -119,73 +124,4 @@ export function lightShow(w, base, seed) {
   });
   w.swarm = swarm;
   return swarm;
-}
-
-const emberVertex = /* glsl */ `
-uniform float clock,windShift;
-uniform vec4 sound;
-attribute vec4 startAt,throwing;
-attribute vec4 birthColor;
-varying vec2 p;
-varying vec4 tint;
-void main(){
-  float t=clock-startAt.w;
-  float life=t/throwing.w;
-  if(life<0.||life>1.){
-    gl_Position=vec4(2.,2.,2.,1.);p=vec2(0.);tint=vec4(0.);
-    return;
-  }
-  float travel=1.-exp(-t*1.31);
-  vec3 pt=startAt.xyz+throwing.xyz*travel;
-  pt.y-=1.13*t*t;
-  pt.x+=.29*t*windShift;
-  vec4 eye=modelViewMatrix*vec4(pt,1.);
-  float fade=(1.-smoothstep(.29,1.,life))*smoothstep(0.,.1,pt.y);
-  p=position.xy;
-  eye.xy+=p*birthColor.a*(1.-.45*life);
-  gl_Position=projectionMatrix*eye;
-  tint=vec4(birthColor.rgb*fade*(.85+sound.z*.33)*(.92+.34*cos(38.*life+throwing.y*7.)),0.);
-}
-`;
-// Time-stamped emissions are allocated from a bounded ring. Spent sparks
-// are reused, so a long listening session doesn't grow the scene graph.
-export function sparks(w, { max = 2048, parent = w.scene, seed = 881 } = {}) {
-  const rng = random(seed);
-  const g = billboards(max, {
-    startAt: [new Float32Array(max * 4).fill(5000), 4],
-    throwing: [new Float32Array(max * 4).fill(1), 4],
-    birthColor: [new Float32Array(max * 4), 4],
-  });
-  const { startAt, throwing, birthColor } = g.attributes;
-  for (const a of [startAt, throwing, birthColor]) a.setUsage(T.DynamicDrawUsage);
-  const mat = shader(w.uniforms, emberVertex, fragment, additive);
-  parent.add(noCull(g, mat, 6));
-  let cursor = 0;
-  const sample = new Float32Array(8);
-  const grains = new Float32Array(2);
-  const jitter = random(seed ^ 0x5f18);
-  return (t, n, origin, tint, radius = 1, speed = [0, 0, 0], spread = 1) => {
-    const c = color(tint, 1.4);
-    for (let i = 0; i < n; i++) {
-      w.models.nets.kindle.sample(rng, 0.28, sample);
-      // A second model splits a jet into small rising forks. Treble
-      // separates the forks without changing the heavy grains' momentum.
-      w.models.nets.sparks.sample(jitter, 0.19, grains);
-      const s = (0.93 + sample[4] * 0.64) * radius;
-      const separation = (0.138 + 0.384 * w.air.sparkle) * radius;
-      const time = clamp((1.145 + 0.64 * sample[5]) * spread, 0.29, 2.92);
-      const b = 0.48 + rng() * 0.72;
-      startAt.setXYZW(cursor, ...origin, t + rng() * 0.094);
-      throwing.setXYZW(
-        cursor,
-        speed[0] + sample[0] * s + grains[0] * separation,
-        speed[1] + sample[1] * s + 0.49 + grains[1] * separation,
-        speed[2] + sample[2] * s,
-        time
-      );
-      birthColor.setXYZW(cursor, c.r * b, c.g * b, c.b * b, (0.057 + rng() * 0.083) * (0.58 + 0.19 * radius));
-      cursor = (cursor + 1) % max;
-    }
-    startAt.needsUpdate = throwing.needsUpdate = birthColor.needsUpdate = true;
-  };
 }

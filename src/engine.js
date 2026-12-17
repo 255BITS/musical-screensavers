@@ -15,8 +15,8 @@ import {
   parcel,
   star,
 } from './craft.js';
-import { wreath } from './greens.js';
-import { TAU } from './random.js';
+import { fir, wreath } from './greens.js';
+import { TAU, clamp } from './random.js';
 import { plume } from './plume.js';
 
 const { sin, cos } = Math;
@@ -190,6 +190,80 @@ function locomotive(w, parent, detailed) {
   };
 }
 
+function cargo(w, parent) {
+  // Build both loads once so a fresh train never rebuilds the meshes in motion.
+  const parcels = new Parts(w, w.seed ^ 9338);
+  const evergreens = new Parts(w, w.seed ^ 7201);
+  const tilt = w.models.nets.express.sample(parcels.random, 0.22);
+  for (let i = 0; i < 5; i++) {
+    const col = [enamel, 0xf4b41a, 0x128e73, 0xc22e44, 0x284f7d][i];
+    const x = (i - 2) * 0.65;
+    const height = 0.72 + 0.18 * tilt[i];
+    parcel(
+      parcels,
+      x,
+      0,
+      0.112 * tilt[7 - i],
+      0.598,
+      height,
+      0.63,
+      col,
+      i % 2 ? enamel : gold,
+      0.12 * tilt[5 - i]
+    );
+    if (i === 1 || i === 2)
+      parcel(
+        parcels,
+        x + 0.067,
+        height + 0.006,
+        0,
+        0.498,
+        0.42,
+        0.45,
+        i === 1 ? 0xc62b25 : 0x12867a,
+        i === 1 ? gold : white,
+        0.16 * tilt[i]
+      );
+    parcel(evergreens, x, 0, 0.294 * Math.sign(tilt[i]), 0.495, 0.39, 0.391, col, gold, 0.27 * tilt[i]);
+  }
+  for (const side of [-1, 0, 1])
+    fir(evergreens, side * 1.054, 0, 0, side === 0 ? 1.811 : 1.246, {
+      broad: 0.29,
+      festive: true,
+      iced: true,
+      detail: 1,
+    });
+  const loads = [parcels.bake(parent), evergreens.bake(parent)];
+  loads[0].name = 'Parcels';
+  loads[1].name = 'Firs';
+  for (const load of loads) load.position.y = 1.337;
+  return loads;
+}
+
+// A glazed roof over the observation car. The entire lantern can move
+// between the three passenger cars while retaining its geometry.
+function observation(w, parent) {
+  const b = new Parts(w);
+  b.box(evergreen, 0, 0.153, 0, 1.79, 0.337, 0.851);
+  for (const side of [-1, 1]) {
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 0.342;
+      b.box(brass, x, 0.166, side * 0.43, 0.325, 0.279, 0.031);
+      b.box(lit(0xffb446, 1.33, 6 + i * 0.832), x, 0.167, side * 0.452, 0.269, 0.224, 0.021);
+      b.box(wood(0x512728), x, 0.167, side * 0.47, 0.022, 0.231, 0.016);
+      b.glow(x, 0.163, side * 0.484, 0.36, CANDLE, 0.226, 6 + i * 0.832);
+    }
+    b.box(brass, 0.904 * side, 0.171, 0, 0.028, 0.247, 0.668);
+    b.box(lemon, 0.921 * side, 0.171, 0, 0.015, 0.194, 0.613);
+  }
+  b.soft(iron, 0, 0.357, 0, 1.99, 0.135, 1.019, null, 0.234);
+  b.soft(snow, 0, 0.447, 0, 1.932, 0.084, 0.978, null, 0.366);
+  const roof = b.bake(parent);
+  roof.name = 'Observation lantern';
+  roof.position.y = 2.151;
+  return roof;
+}
+
 function coach(w, parent, index, body, kind) {
   const b = new Parts(w, index * 817 + 456);
   const l = kind === 'tender' ? 2.15 : 3.516;
@@ -208,7 +282,17 @@ function coach(w, parent, index, body, kind) {
       for (let m = 0; m < 6; m++) {
         const x = (m - 2.5) * 0.55;
         b.soft(wood(0x683222), x, 1.469, s * 0.594, 0.503, 0.763, 0.068, null, 0.12);
-        b.soft(lit(m % 3 ? 0xffb446 : 0xff8022, 1.39), x, 1.462, s * 0.641, 0.422, 0.65, 0.05, null, 0.23);
+        b.soft(
+          lit(m % 3 ? 0xffb446 : 0xff8022, 1.39, 0.65 + index + m * 0.33),
+          x,
+          1.462,
+          s * 0.641,
+          0.422,
+          0.65,
+          0.05,
+          null,
+          0.23
+        );
         b.box(0x53212a, x, 1.593, s * 0.68, 0.444, 0.03, 0.033);
         b.box(0x542022, x, 1.465, s * 0.68, 0.023, 0.66, 0.031);
         b.glow(x, 1.505, s * 0.693, 0.64, 0xffac37, 0.39);
@@ -254,30 +338,60 @@ function coach(w, parent, index, body, kind) {
           z = (b.random() - 0.5) * 0.84;
         b.pebble(0x191826, x, 1.338 + 0.118 * (1 - x * x) + b.random() * 0.098, z, 0.161, 0.128, 0.136);
       }
-    } else {
-      for (let i = 0; i < 5; i++) {
-        const col = [enamel, 0xf4b41a, 0x128e73, 0xc22e44, 0x284f7d][i];
-        parcel(
-          b,
-          (i - 2) * 0.65,
-          1.337,
-          (b.random() - 0.5) * 0.28,
-          0.598,
-          0.57 + 0.38 * b.random(),
-          0.63,
-          col,
-          i % 2 ? enamel : gold,
-          (b.random() - 0.5) * 0.25
-        );
-      }
-      parcel(b, -0.55, 2.146, 0, 0.61, 0.422, 0.496, 0xc62b25, gold, 0.1);
-      parcel(b, 0.061, 2.093, 0, 0.46, 0.435, 0.437, 0x12867a, white, -0.145);
     }
   }
   b.bake(parent);
   return wheels(w, parent, [-half + 0.424, half - 0.424], 0.265, 0.492, false);
 }
 
+// Enamel, cab, observation coach and mail car. Trim and window temperature
+// are continuous so even two runs from the same family have different light.
+const finishes = [
+  ['pine', 0x07765a, 0x9f1425, 0x184652, 0xd22333],
+  ['cobalt', 0x1b4694, 0x12395a, 0x2d645d, 0xb51c37],
+  ['cranberry', 0xd01a23, 0x036454, 0x164e60, 0xb81228],
+  ['plum', 0x802154, 0x262c61, 0xa02e32, 0x155e53],
+  ['vermilion', 0xdf3921, 0x9d1727, 0x16423b, 0x137151],
+];
+const paints = [
+  enamel.color,
+  evergreen.color,
+  0x164e60,
+  0xb81228,
+  gold.color,
+  brass.color,
+  0xffb446,
+  0xff8022,
+];
+function paintShop(root) {
+  const targets = [];
+  const c = new T.Color();
+  root.traverse((mesh) => {
+    if (!mesh.instanceColor) return;
+    const indices = [];
+    for (let k = 0; k < mesh.count; k++) {
+      mesh.getColorAt(k, c);
+      const paint = paints.indexOf(c.getHex());
+      if (paint >= 0) indices.push([k, paint]);
+    }
+    if (indices.length) targets.push({ mesh, indices });
+  });
+  return (style, trim, light) => {
+    const swatch = finishes[style].slice(1).map((rgb) => new T.Color(rgb));
+    for (const [warm, cool, amount] of [
+      [gold.color, 0xffefd0, trim],
+      [brass.color, 0xc59c86, trim],
+      [0xff8e2f, 0xffcc6a, light],
+      [0xff721f, 0xff9a34, light],
+    ])
+      swatch.push(new T.Color(warm).lerp(new T.Color(cool), amount));
+    for (const { mesh, indices } of targets) {
+      for (const [k, paint] of indices) mesh.setColorAt(k, swatch[paint]);
+      mesh.instanceColor.needsUpdate = true;
+    }
+  };
+}
+const index = (v, n) => Math.floor(clamp(0.5 + 0.57 * v, 0, 0.99999) * n);
 // Local +X is forward. Distances are in track units; no frame-count motion.
 export function train(w, { detailed = true } = {}) {
   const root = new T.Group();
@@ -291,14 +405,40 @@ export function train(w, { detailed = true } = {}) {
     [-14.8, 0xb81228, 'presents'],
     [-18.705, 0x164e60, 'cabin'],
   ];
-  for (const [x, finish, kind] of list) {
+  const cars = list.map(([x, finish, kind], i) => {
     const car = new T.Group();
+    car.name = kind + '-' + i;
     root.add(car);
     car.position.x = x;
-    drivers.push(coach(w, car, drivers.length, finish, kind));
-  }
+    drivers.push(coach(w, car, i + 1, finish, kind));
+    return car;
+  });
+  const loads = cargo(w, cars[3]);
+  const roof = observation(w, cars[1]);
+  const paint = paintShop(root);
+  let last = -1;
   return {
     root,
+    configure(code) {
+      let style = index(code[0], finishes.length);
+      if (style === last) style = (style + 1 + index(code[1], finishes.length - 1)) % finishes.length;
+      last = style;
+      paint(style, clamp(0.42 + 0.57 * code[1]), clamp(0.51 + 0.47 * code[6]));
+      const order = code[7] > 0 ? [1, 4, 2] : [2, 1, 4];
+      const panorama = order[index(code[5], 3)];
+      cars[panorama].add(roof);
+      roof.scale.set(1 + 0.36 * code[4], 0.96 + 0.242 * code[1], 1);
+      const slot = index(code[7] > 0 ? code[2] : -code[2], 4);
+      order.splice(slot, 0, 3);
+      order.forEach((id, i) => {
+        cars[id].position.x = list[i + 1][0];
+      });
+      const trees = code[3] > 0.06;
+      loads[0].visible = !trees;
+      loads[1].visible = trees;
+      loads[trees ? 1 : 0].scale.y = 1 + 0.19 * clamp(code[3], -1, 1);
+      return { finish: finishes[style][0], order, panorama, load: trees ? 'firs' : 'parcels', slot };
+    },
     drive: (distance) => {
       for (const advance of drivers) advance(distance);
     },

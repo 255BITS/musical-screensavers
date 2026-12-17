@@ -24,6 +24,13 @@ for (const name of [
   'cadence',
   'bough',
   'filament',
+  'frost',
+  'veil',
+  'swell',
+  'flame',
+  'drowse',
+  'express',
+  'village',
 ]) {
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {
@@ -31,10 +38,17 @@ for (const name of [
     throw e;
   });
   if (!bytes) continue;
+  const info = JSON.parse(await readFile(path + '.json', 'utf8'));
   if (
-    createHash('sha256').update(bytes).digest('hex') !==
-    JSON.parse(await readFile(path + '.json', 'utf8')).sha256
+    info.name !== name ||
+    info.recipe !== 'unified_v20' ||
+    info.holdout_w1?.length !== 2 ||
+    Object.keys(info).some((key) => key.includes('refine')) ||
+    !info.validation?.some(([step]) => step === info.selected)
   ) {
+    throw new Error('Expected a direct ParticleGAN checkpoint for ' + name);
+  }
+  if (createHash('sha256').update(bytes).digest('hex') !== info.sha256) {
     throw new Error('Invalid digest for ' + name);
   }
   models[name] = bytes.toString('base64');
@@ -58,7 +72,9 @@ const result = await build({
 const script = result.outputFiles[0].text.replaceAll(/<\/script/gi, '<\\/script');
 const hash = createHash('sha256').update(script).digest('base64');
 const licenses = (
-  await Promise.all(['three-MIT', 'ParticleGAN-MIT'].map((f) => readFile('notices/' + f + '.txt', 'utf8')))
+  await Promise.all(
+    ['three-MIT', 'ParticleGAN-MIT', 'lettering'].map((f) => readFile('notices/' + f + '.txt', 'utf8'))
+  )
 ).join('\n');
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

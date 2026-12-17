@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Program } from '../src/program.js';
+import { models } from './load.mjs';
 import { beat } from '../tools/music.mjs';
 const menu = [
   ['wishes', 31, 51, 1.55],
@@ -10,7 +11,7 @@ const menu = [
 ];
 
 function tour(seed, music) {
-  const p = new Program(seed, menu);
+  const p = new Program(seed, menu, null, models.nets.village);
   const order = [p.current.name],
     begins = [0];
   for (let j = 1; j < 42000; j++) {
@@ -37,13 +38,15 @@ function tour(seed, music) {
   return { order, begins };
 }
 test('long-running scenes vary, respect their bounds and play fairly', () => {
+  const before = models.nets.village.evaluations;
   const a = tour(890, false);
+  assert.equal(models.nets.village.evaluations - before, a.order.length);
   assert.deepEqual(a, tour(890, false));
   assert.notDeepEqual(a.order, tour(1273, false).order);
   assert.notDeepEqual(a.begins, tour(890, true).begins);
 });
 test('a beat can move a transition into the musical window', () => {
-  const p = new Program(45, menu);
+  const p = new Program(45, menu, null, models.nets.village);
   const end = p.current.length;
   assert.equal(p.advance(end - 1.5, beat(1)), false);
   assert.equal(p.advance(end - 1.2, beat(1), false), false);

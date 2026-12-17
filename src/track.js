@@ -2,8 +2,11 @@
 // a physics tick. Integrate the cruise profile in closed form. At each
 // audio tick only the extra pull from the music changes. Sample the
 // intervening travel without ever advancing the simulation from a draw.
-export function trainMotion(start, duration) {
+export function trainMotion(start, duration, pace = 0) {
+  // A loaded mail train eases into its run. Integrate a signed, zero-net
+  // variation so all consists clear the same stretch of bridge on time.
   const speed = 34.91 / duration;
+  const sway = Math.max(-1, Math.min(1, pace)) * 0.034;
   const ramp = Math.PI / duration;
   const inertia = 0.29;
   let anchor = start,
@@ -25,7 +28,9 @@ export function trainMotion(start, duration) {
     },
     at(t) {
       const age = Math.max(0, t - start);
-      const cruise = 0.921 * age + (0.144 / ramp) * (1 - Math.cos(ramp * Math.min(age, duration)));
+      const phase = ramp * Math.min(age, duration);
+      const cruise =
+        0.921 * age + (0.144 / ramp) * (1 - Math.cos(phase)) + (sway / (2 * ramp)) * Math.sin(phase) ** 2;
       return speed * (cruise + extra + coast(Math.max(0, t - anchor)));
     },
   };

@@ -1,8 +1,9 @@
 """Train the tiny ParticleGANs that choreograph Midwinter Express.
 
 Run from the project root. No photos, game files, or user data are inputs.
-The fit uses independent random draws of lengths along the wire sculptures
-and paths through the plumes. All visible points come from G(learned z).
+Each stratified minibatch covers the entire wire or both streams of a plume.
+Validation and test points remain independent draws. Only the upstream
+GANTrainer updates G, D and the particle prior.
 """
 
 import hashlib
@@ -20,21 +21,34 @@ from torch import nn
 
 PIN = "03ab6ad137bbc519f9ebe3217d55690718a15888"
 COUNT, HIDDEN, BATCH = 2048, 32, 64
-NAMES = (
-    "crystal",
-    "fir",
-    "star",
-    "stag",
-    "bauble",
-    "plume",
-    "ribbon",
-    "sparks",
-    "bell",
-    "cane",
-    "gift",
-    "snowman",
-    "gingerbread",
-)
+DECAY = {"lr_anneal_start": 0.32, "lr_floor": 0.055, "network_lr_floor": 0.055}
+# Budget, number of initial independent batches, number of stratified
+# draws per later batch. The remaining 64 - strata draws are independent.
+PLANS = {
+    "crystal": (3800, 0, 60),
+    "fir": (3800, 0, 64),
+    "star": (3200, 128, 64),
+    "stag": (3800, 0, 64),
+    "bauble": (3800, 128, 64),
+    "plume": (3200, 0, 64),
+    "ribbon": (3800, 0, 60),
+    "sparks": (3800, 0, 60),
+    "bell": (3800, 128, 64),
+    "cane": (3800, 128, 64),
+    "gift": (3800, 0, 60),
+    "snowman": (3800, 128, 64),
+    "gingerbread": (3800, 128, 64),
+}
+NAMES = tuple(PLANS)
+
+
+def minibatch(ordinary, balanced, stream, step, warmup, strata):
+    if step <= warmup or not strata:
+        return ordinary(BATCH, stream)
+    points = balanced(strata, stream)
+    if strata == BATCH:
+        return points
+    return torch.cat([points, ordinary(BATCH - strata, stream)])
 
 
 def polar(angle, radius):
@@ -54,9 +68,7 @@ def wire(name):
         line(
             *[
                 (x + dx, y + dy)
-                for dx, dy in (
-                    polar(k * math.pi / 5, r if k % 2 == 0 else r * ratio) for k in range(11)
-                )
+                for dx, dy in (polar(k * math.pi / 5, r if k % 2 == 0 else r * ratio) for k in range(11))
             ]
         )
 
@@ -276,20 +288,34 @@ def wire(name):
     return segments, lengths.cumsum(0) / lengths.sum()
 
 
-def sampler(name):
+def sampler(name, *, stratified=False):
     path = wire(name)
 
     def batch(n, generator):
         def u():
             return torch.rand(n, generator=generator)
 
-        t = u()
+        if stratified:
+            # One independent, jittered draw per equal-probability interval.
+            # Shuffle to avoid matching a fixed batch position to a region.
+            offsets = u()
+            v = (torch.randperm(n, generator=generator) + offsets) / n
+            if path is not None:
+                segments, cdf = path
+                index = torch.searchsorted(cdf, v).clamp_max(len(cdf) - 1)
+                low = torch.cat((torch.zeros(1), cdf))[index]
+                alpha = (v - low) / (cdf[index] - low)
+                xy = torch.lerp(segments[index, 0], segments[index, 1], alpha[:, None])
+                return xy + torch.randn(n, 2, generator=generator) * 0.012
+            t = (v * 2).frac()
+        else:
+            t = u()
         jitter = torch.randn(n, 2, generator=generator)
         if path is not None:
             segments, cdf = path
             ab = segments[torch.searchsorted(cdf, u()).clamp_max(len(cdf) - 1)]
             return torch.lerp(ab[:, 0], ab[:, 1], t[:, None]) + jitter * 0.012
-        side = (u() > 0.5).float() * 2 - 1
+        side = ((v if stratified else u()) > 0.5).float() * 2 - 1
         if name == "plume":
             # A tight jet near the chimney breaking into two curling eddies.
             a = t * 6.6
@@ -351,67 +377,136 @@ def unpack(weights):
     return g, nn.Parameter(z.clone())
 
 
-def train(name, out, steps, refine):
+def train(
+    name,
+    out,
+    *,
+    steps=None,
+    checkpoints=None,
+    warmup=None,
+    strata=None,
+    sigma=0.0,
+    tau=None,
+    stream_seed=1729,
+    trace=False,
+    until=None,
+):
+    limit, early, width = PLANS[name]
+    steps = limit if steps is None else steps
+    warmup = early if warmup is None else warmup
+    strata = width if strata is None else strata
+    if steps < 1 or warmup < 0 or not 0 <= strata <= BATCH or not math.isfinite(sigma) or sigma < 0:
+        raise ValueError("Invalid training plan")
+    if until is not None and (until <= 0 or until >= steps or until % 100 or checkpoints is None):
+        raise ValueError("--until requires --checkpoints and a multiple of 100 below the GAN budget")
     torch.manual_seed(0)
+    train_batch = sampler(name, stratified=True)
     batch = sampler(name)
-    stream = torch.Generator().manual_seed(1729)
+    stream = torch.Generator().manual_seed(stream_seed)
     valid = score_fn(batch, 2331, torch.arange(48) * math.pi / 48, 8)
+    options = {**DECAY}
+    if tau is None and name in {"ribbon", "crystal", "sparks"}:
+        tau = 0.021
+    if tau is not None:
+        options["rhbi_thermal_tau"] = tau
+    plan = {
+        "name": name,
+        "steps": steps,
+        "particlegan": PIN,
+        "batch": BATCH,
+        "recipe_options": options,
+        "warmup": warmup,
+        "strata": strata,
+        "prior_sigma": float(sigma),
+        "stream_seed": stream_seed,
+        "sampler": "arc-v2",
+    }
     recipe = get_recipe(
-        "unified_v20", total_steps=steps, z_dim=2, num_particles=COUNT, batch_size=BATCH
+        "unified_v20", total_steps=steps, z_dim=2, num_particles=COUNT, batch_size=BATCH, **options
     )
-    prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=0)
+    prior = init.deterministic_orthogonal_(recipe.make_prior(sigma=sigma), seed=0)
     trainer = GANTrainer(recipe, network(2, 0), network(1, 1), prior=prior, seed=0)
     z0 = prior.z.detach().clone()
     initial_pts = trainer.G(z0).detach()
     best = math.inf
     curve = []
-    for n in range(1, steps + 1):
-        trainer.step(batch(BATCH, stream))
+    selected = weights = None
+    checkpoint = None
+    if checkpoints is not None:
+        checkpoints.mkdir(parents=True, exist_ok=True)
+        key = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()[:16]
+        checkpoint = checkpoints / f"{name}-{key}.pt"
+        if checkpoint.exists():
+            saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            if saved["plan"] != plan:
+                raise ValueError("Mismatched training stream")
+            trainer.load_state_dict(saved["trainer"])
+            stream.set_state(saved["stream"])
+            best, curve, selected, weights = (saved[k] for k in ("best", "curve", "selected", "weights"))
+            print(name, "resuming after", trainer.completed_steps, flush=True)
+    if until and trainer.completed_steps >= until:
+        raise ValueError("The saved run already reached this step")
+    previous = trainer.prior.z.detach().clone()
+    for n in range(trainer.completed_steps + 1, (until or steps) + 1):
+        real = minibatch(batch, train_batch, stream, n, warmup, strata)
+        trainer.step(real)
         if n % 100 and n != steps:
             continue
         with torch.no_grad():
-            score = valid(trainer.G(trainer.prior.z))
+            prediction = trainer.G(trainer.prior.z)
+            if not torch.isfinite(prediction).all():
+                raise ValueError(f"non-finite GAN at step {n}")
+            score = valid(prediction)
             curve.append([n, round(score, 7)])
-            if score < best:
+            extent = prediction.abs().max().item()
+            if score < best and extent < 1.35:
                 best, selected, weights = score, n, snapshot(trainer.G, trainer.prior.z)
-            if n % 500 == 0 or n == steps:
-                print(name, "gan", n, round(score, 6), flush=True)
+            if checkpoint is not None and (n % 400 == 0 or n in (until, steps)):
+                tmp = checkpoint.with_suffix(".tmp")
+                torch.save(
+                    {
+                        "plan": plan,
+                        "trainer": trainer.state_dict(),
+                        "stream": stream.get_state(),
+                        "best": best,
+                        "curve": curve,
+                        "selected": selected,
+                        "weights": weights,
+                    },
+                    tmp,
+                )
+                tmp.replace(checkpoint)
+            if trace:
+                z = trainer.prior.z
+                delta = (z - previous).abs().amax(1)
+                rows = int((delta > 1e-6).sum())
+                state = trainer.opt_g.state.get(z, {})
+                recent = state.get("fast_rms")
+                detail = f", prior gradient RMS {float(recent):.3g}" if recent is not None else ""
+                record = getattr(trainer.opt_d, "record", None)
+                scale = getattr(record, "_thermal_scale", None)
+                if scale is not None:
+                    detail += f", thermal scale {scale:.4g}"
+                print(
+                    f"{name} {n} W1 {score:.6f}, max {extent:.3f}, moved {rows}/{COUNT} rows, mean change {delta.mean():.3g}{detail}",
+                    flush=True,
+                )
+                previous.copy_(z)
+            elif n % 400 == 0 or n == steps:
+                print(name, "gan", n, round(score, 6), "max", round(extent, 4), flush=True)
+    if until:
+        print(name, "paused at", until, "of", steps, flush=True)
+        return
+    if not math.isfinite(best):
+        raise ValueError(f"{name} did not produce a bounded checkpoint")
     g, z = unpack(weights)
-    gan_pts = g(z).detach()
     shift = (z.detach() - z0).abs().mean().item()
     if shift == 0 or best >= valid(initial_pts):
         raise ValueError(f"{name}: no successful adversarial fit")
-    # Fine branches need additional coverage. Refine G and the same learned
-    # particles with sliced optimal transport on fresh target draws.
-    opt = torch.optim.Adam(
-        [{"params": g.parameters(), "lr": 0.00034}, {"params": [z], "lr": 0.0028}],
-        betas=(0.9, 0.98),
-        foreach=False,
-    )
-    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, refine))
-    start = z.detach().clone()
-    polish, selected_refine = [], 0
-    for n in range(1, refine + 1):
-        basis = axes((torch.arange(16) + torch.rand((), generator=stream)) * math.pi / 16)
-        target = (batch(2 * COUNT, stream) @ basis).sort(0).values.view(COUNT, 2, -1)
-        err = (g(z) @ basis).sort(0).values[:, None, :] - target
-        loss = err.square().mean() + 0.047 * err.abs().mean() + 0.00028 * (z - start).square().mean()
-        opt.zero_grad(set_to_none=True)
-        loss.backward()
-        opt.step()
-        schedule.step()
-        if n % 100 and n != refine:
-            continue
-        with torch.no_grad():
-            score = valid(g(z))
-            polish.append([n, round(score, 7)])
-            if score < best:
-                best, selected_refine, weights = score, n, snapshot(g, z)
     with torch.no_grad():
-        gen, latent = unpack(weights)
-        points = gen(latent)
+        points = g(z)
         test = score_fn(batch, 9967, (torch.arange(71) + 0.5) * math.pi / 71, 24)
-        holdout = [round(test(p), 7) for p in (initial_pts, gan_pts, points)]
+        holdout = [round(test(p), 7) for p in (initial_pts, points)]
         print(name, "independent W1", holdout, flush=True)
         if not torch.isfinite(points).all() or holdout[-1] > 0.022:
             raise ValueError(f"insufficient coverage for {name}")
@@ -430,13 +525,16 @@ def train(name, out, steps, refine):
         "batch": BATCH,
         "selected": selected,
         "gan_prior_shift": shift,
-        "refine": refine,
-        "selected_refine": selected_refine,
+        "sampling": "stratified" if strata else "independent",
+        "warmup": warmup,
+        "strata": strata,
+        "stream_seed": stream_seed,
+        "prior_sigma": sigma,
+        "recipe_options": options,
         "holdout_w1": holdout,
         "reference": references,
         "sha256": hashlib.sha256(data).hexdigest(),
         "validation": curve,
-        "refinement": polish,
     }
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{name}.pgn").write_bytes(data)
@@ -447,10 +545,19 @@ if __name__ == "__main__":
     p = ArgumentParser()
     p.add_argument("--names", nargs="+", choices=NAMES, default=NAMES)
     p.add_argument("--out", type=Path, default=Path("models"))
-    p.add_argument("--steps", type=int, default=2400)
-    p.add_argument("--refine", type=int, default=1400)
-    args = p.parse_args()
+    p.add_argument("--steps", type=int, help="Override the GAN budget for every selected model")
+    p.add_argument("--warmup", type=int, help="Initial GAN steps with independent draws")
+    p.add_argument("--strata", type=int, help="Stratified draws per batch after warmup (0 to 64)")
+    p.add_argument(
+        "--sigma", type=float, default=0.0, help="Optional ParticleGAN latent noise for diagnostics"
+    )
+    p.add_argument("--tau", type=float, help="Override the native rhbi_thermal_tau cooling threshold")
+    p.add_argument("--stream-seed", type=int, default=1729, help="Seed for training examples only")
+    p.add_argument("--trace", action="store_true", help="Report prior activity every 100 steps")
+    p.add_argument("--until", type=int, help="Pause at a checkpoint without changing the GAN schedule")
+    p.add_argument("--checkpoints", type=Path, help="Write and resume local trainer snapshots here")
+    args = vars(p.parse_args())
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    for name in args.names:
-        train(name, args.out, args.steps, args.refine)
+    for name in args.pop("names"):
+        train(name, **args)

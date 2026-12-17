@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { excerpt } from '../tools/cut.mjs';
 import { trailerCut } from '../tools/trailer/cut.mjs';
 
 test('the trailer cuts exactly on the score and preserves every rail frame', () => {
@@ -26,6 +27,7 @@ test('the trailer cuts exactly on the score and preserves every rail frame', () 
     ['illumination', 0],
     ['wishes', 192],
     ['railway', 768],
+    ['railway', 1152],
     ['hearth', 1536],
     ['illumination', 2304],
   ]);
@@ -77,4 +79,38 @@ test('all camera moves have finite coordinates and follow the locomotive both wa
     assert.equal(offsets.at(-1), 451);
     assert.ok(offsets.every((x, i) => !i || x >= offsets[i - 1]));
   }
+});
+
+test('the scenic cut keeps both train trips continuous through every rail frame', () => {
+  const cut = excerpt();
+  const starts = [];
+  const frames = [];
+  for (let i = 0; i < 3168; ) {
+    const t = i / 60;
+    const changed = cut.advance(t);
+    const shot = cut.current;
+    if (changed || i === 0) starts.push([shot.name, i]);
+    if (shot.name === 'railway') {
+      if (i === 1152) assert.equal(cut.outgoing, null);
+      frames.push(i);
+      i++;
+    } else i += 2;
+    assert.ok(shot.elapsed >= 0 && shot.elapsed - shot.start < shot.length);
+    if (cut.outgoing) assert.ok(cut.outgoing.elapsed > 0);
+    assert.ok(cut.blend >= 0 && cut.blend <= 1);
+  }
+  assert.deepEqual(starts, [
+    ['wishes', 0],
+    ['railway', 768],
+    ['railway', 1152],
+    ['hearth', 1536],
+    ['illumination', 2304],
+  ]);
+  assert.deepEqual(
+    frames,
+    Array.from({ length: 768 }, (_, i) => i + 768)
+  );
+  assert.notEqual(cut.entries[1].seed, cut.entries[2].seed);
+  assert.equal(trailerCut().titles, false);
+  assert.notEqual(cut.titles, false);
 });

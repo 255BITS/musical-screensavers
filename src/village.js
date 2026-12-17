@@ -1,7 +1,7 @@
 import { wood, lit, stone, snow, gold, brass, iron, metal, star, CANDLE, RIGHT, PI, Parts } from './craft.js';
 import { garland, wreath, fir } from './greens.js';
 import { plume } from './plume.js';
-import { TAU, random } from './random.js';
+import { TAU, random, clamp } from './random.js';
 
 const timber = wood(0x52272a),
   trim = wood(0x773627),
@@ -12,9 +12,10 @@ const plaster = [0xe8b871, 0xc06951, 0xd49059, 0x719e99, 0xd18268, 0xd8c29f, 0xb
 const shutters = [0x12554c, 0x882631, 0x26434e];
 function windowLight(b, x, y, z, yaw, width = 0.44, h = 0.604, slats = false) {
   const rng = b.random,
-    litUp = rng() > 0.104;
-  const tint = rng() < 0.28 ? 0xff8c2a : 0xffbe61;
-  const paint = litUp ? lit(tint, 0.92 + 1.29 * rng(), -rng() * 44) : 0x263048;
+    lamp = b.world.models.nets.village.sample(rng, 0.23),
+    litUp = lamp[2] + 0.16 * b.world.layout[2] > -0.624;
+  const tint = lamp[6] < -0.23 ? 0xff8c2a : 0xffbe61;
+  const paint = litUp ? lit(tint, 1.563 + 0.66 * lamp[2], -22 - 17 * lamp[7]) : 0x263048;
   b.at(x, y, z, [0, yaw, 0], () => {
     b.box(timber, 0, 0, 0, width + 0.092, h + 0.084, 0.06);
     b.box(paint, 0, 0, 0.041, width, h, 0.033);
@@ -35,8 +36,10 @@ function windowLight(b, x, y, z, yaw, width = 0.44, h = 0.604, slats = false) {
 }
 export function chalet(b, x, y, z, size = 1, yaw = 0, { fancy = true, smoke = false } = {}) {
   const rng = b.random;
-  const wall = plaster[Math.floor(rng() * plaster.length)],
-    roofColor = roof[Math.floor(rng() * roof.length)];
+  const house = b.world.models.nets.village.sample(rng, 0.21);
+  const paint = (colors, value) => colors[Math.floor(clamp(0.5 + 0.56 * value, 0, 0.999) * colors.length)];
+  const wall = paint(plaster, house[0]),
+    roofColor = paint(roof, house[1]);
   b.at(
     x,
     y,
@@ -208,12 +211,14 @@ export function hamlet(
 ) {
   const rand = random(seed);
   for (let i = 0; i < n; i++) {
-    const dx = (i - (n - 1) * 0.5) * step + (rand() - 0.5) * step * 0.181;
-    const s = (0.753 + 0.319 * rand()) * scale;
-    const dz = rand() * scale * 1.12;
-    chalet(b, x + dx, y, z + dz, s, (rand() - 0.5) * 0.747, { fancy: warm, smoke: warm && i % 3 === 1 });
+    const lot = b.world.models.nets.village.sample(rand, 0.17);
+    const dx =
+      (i - (n - 1) * 0.5) * step * (1 + 0.062 * b.world.layout[0]) + clamp(lot[3], -1, 1) * step * 0.091;
+    const s = (0.906 + 0.169 * lot[4]) * scale;
+    const dz = (0.56 + 0.61 * lot[7]) * scale;
+    chalet(b, x + dx, y, z + dz, s, 0.442 * lot[5], { fancy: warm, smoke: warm && lot[6] > 0.216 });
     if (i % 2 === 0)
-      fir(b, x + dx + step * 0.47, y - 0.173, z + dz + s, s * (2.56 + rand() * 2.29), {
+      fir(b, x + dx + step * 0.47, y - 0.173, z + dz + s, s * (3.62 + lot[1] * 1.21), {
         detail: warm ? 1 : 0,
         broad: 0.191,
       });

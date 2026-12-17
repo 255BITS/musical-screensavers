@@ -1,10 +1,11 @@
-import { mix, random, smooth } from './random.js';
+import { mix, random, smooth, clamp } from './random.js';
 import { silence } from './audio.js';
 
 // Every miniature keeps its own elapsed simulation time. It stops advancing
 // when out of sight and can continue from its last state on the next visit.
 export class Program {
-  constructor(seed, menu, only) {
+  constructor(seed, menu, only, director) {
+    this.director = director;
     this.rng = random(seed ^ 0x1811227);
     this.entries = menu.map(([name, min, max, weight = 1]) => ({
       name,
@@ -28,12 +29,13 @@ export class Program {
     const must = eligible.filter((e) => e.misses >= this.entries.length + 1);
     const firstTour = eligible.filter((e) => !e.visits);
     const options = must.length ? must : firstTour.length ? firstTour : eligible;
+    const scene = this.director?.sample(this.rng, 0.18);
     const score = (entry) => {
       let x = entry.weight + 0.23 * entry.misses;
       if (entry.name === 'wishes') x += this.history.length ? 0.86 * music.level : 2.6;
       if (entry.name === 'railway') x += music.mid * 0.82;
       if (entry.name === 'hearth') x += 0.31 * (1 - music.level);
-      return x;
+      return scene ? x * clamp(1 + 0.46 * scene[this.entries.indexOf(entry) % 4], 0.5, 1.5) : x;
     };
     let ticket = this.rng() * options.reduce((v, e) => v + score(e), 0);
     const pick = this.still || options.find((e) => (ticket -= score(e)) < 0) || options.at(-1);
@@ -43,8 +45,8 @@ export class Program {
     pick.visits++;
     pick.start = pick.elapsed;
     pick.age = 0;
-    pick.length = mix(pick.min, pick.max, this.rng());
-    pick.fade = mix(1.42, 2.19, this.rng());
+    pick.length = mix(pick.min, pick.max, scene ? clamp(0.5 + 0.601 * scene[4]) : this.rng());
+    pick.fade = mix(1.42, 2.19, scene ? clamp(0.5 + 0.594 * scene[7]) : this.rng());
     return pick;
   }
   advance(time, music = silence, ready = true) {

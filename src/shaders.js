@@ -35,6 +35,8 @@ uniform vec3 keyDir;
 uniform vec4 localPos[10];
 uniform vec4 localTint[10];
 uniform float room,viaduct;
+uniform highp sampler2D neuralB;
+uniform int villageRow,expressRow;
 uniform vec2 resonance;
 float chime(vec3 p) {
   float r=abs(p.x-resonance.y);
@@ -51,9 +53,15 @@ float flicker(float t){
 }
 float pulse(float p){
   if(p==0.)return 1.;
-  if(p<0.)return flicker(clock-.02*p);
+  ivec2 cell=ivec2(int(abs(p)*49.) & 127,villageRow+(int(abs(p)*5.) & 1));
+  vec4 lantern=texelFetch(neuralB,cell,0);
+  if(viaduct>.5 && abs(p)<14.){
+    cell.y=expressRow+(cell.y-villageRow);
+    lantern=texelFetch(neuralB,cell,0);
+  }
+  if(p<0.)return flicker(clock-.02*p+.5*lantern.x)*(1.+.162*lantern.z);
   float note=bands[int(mod(floor(p*2.17),12.))];
-  return .61+.24*sin(clock*1.52+p)+.14*sin(clock*2.7+p*1.6)+.22*sound.w+.739*note;
+  return .64+.196*sin(clock*1.52+p+lantern.y)+.142*lantern.z+.065*lantern.w+.22*sound.w+.739*note;
 }
 `;
 export const solidVertex = /* glsl */ `

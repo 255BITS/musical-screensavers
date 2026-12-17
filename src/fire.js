@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { uniform, shader, billboards, additive, noCull } from './world.js';
-import { noiseGLSL } from './shaders.js';
+import { fieldsGLSL } from './neural.js';
 import { random, clamp } from './random.js';
 
 // Many tongues of flame, with hot cores, drifting pockets and a luminous
@@ -14,7 +14,8 @@ void main(){
 }
 `;
 const fireFragment = /* glsl */ `
-${noiseGLSL}
+${fieldsGLSL}
+uniform int flameRow;
 varying vec2 v;
 uniform float clock,layer,heat;
 uniform vec4 sound;
@@ -23,20 +24,24 @@ void main(){
   float t=clock*.91+layer*31.;
   vec2 p=vec2(v.x*2.-1.,v.y);
   float base=1.-smoothstep(.66,1.,abs(p.x));
-  float drift=(.174*sin(t*1.823)+.11*sin(4.484*t)+.13*windShift);
-  float height=(.69+.33*heat+.051*sound.x+.092*sound.w)*(1.-.33*abs(p.x));
-  float y=p.y/height;
-  float x=p.x+drift*y*y;
-  vec2 feed=vec2(x*3.16,y*1.46-t*1.178);
-  float perturb=fbm(feed*vec2(1.,1.72)+t*.21);
-  float distort=(perturb-.5)*(.63*y+.044);
-  x+=distort+.053*sin(13.*y-4.77*t+6.*p.x)*y;
-  vec2 flow=vec2(x*6.,y*2.68-t*2.89);
-  float flame=noise(flow)*.59+.255*noise(flow*2.17+21.)+.155*noise(flow*5.-t*.687);
-  float low=noise(vec2(x*2.99+sin(t*.83),t*1.84));
-  float fuel=.48+.29*low+.16*base-.16*cos(x*12.+.27*sin(t*7.))
-    -.15*cos(x*23.-.46*sin(t*3.71))-.091*layer;
-  float field=fuel+flame*1.141+perturb*.57-y*1.431-.807;
+  vec4 bed=fieldAt(neuralA,flameRow,16,vec2(p.x*2.6+t*.17,1.37*t));
+  float height=(.67+.28*heat+.051*sound.x+.092*sound.w+.116*bed.y)*(1.-.33*abs(p.x));
+  float y=p.y/max(.36,height);
+  float x=p.x+(.228*bed.z+.13*windShift)*y*y;
+  // The first network outputs set column width, lift and lean. Its
+  // second head curls and breaks up the leading edge as it rises.
+  vec2 feed=vec2(x*3.16,y*2.52-t*1.48);
+  vec4 updraft=fieldAt(neuralA,flameRow,16,feed);
+  vec4 twist=fieldAt(neuralB,flameRow,16,feed+vec2(.33*updraft.z,.17*bed.y));
+  x+=(updraft.z*.267+.21*twist.x)*(.13+y);
+  vec2 flow=vec2(x*(6.-1.06*updraft.w),y*2.98-t*2.89);
+  vec4 tip=fieldAt(neuralA,flameRow,16,flow);
+  vec4 fringe=fieldAt(neuralB,flameRow,16,flow*2.43+21.+.26*tip.zw);
+  vec4 core=fieldAt(neuralA,flameRow,16,flow*vec2(4.3,4.79)+fringe.zy*.25-.65*t);
+  float flame=.48+.217*tip.x+.128*fringe.w+.096*twist.y+.062*fringe.z+.082*core.x;
+  float fuel=.625+.119*bed.x+.16*base-.16*cos(x*12.+.83*bed.z)
+    -.15*cos(x*23.-.61*twist.x)-.091*layer;
+  float field=fuel+flame*1.141+.157*updraft.y+.084*twist.w-y*1.431-.522;
   float fade=smoothstep(0.,.052,p.y)*(1.-smoothstep(.78,.99,p.y))*base;
   float wisps=smoothstep(-.19,.013,field);
   float red=smoothstep(-.018,.036,field);
@@ -45,17 +50,22 @@ void main(){
   vec3 fire=vec3(.69,.059,.004)*wisps+vec3(1.396,.311,.004)*red+
     vec3(1.11,.663,.031)*yellow+vec3(1.48,1.17,.501)*white;
   fire+=vec3(.46,.115,.011)*exp(-y*2.88)*smoothstep(-.66,.21,field);
-  gl_FragColor=vec4(fire*fade*(1.-.27*layer),1.);
+  gl_FragColor=vec4(fire*fade*(.82-.31*layer),1.);
 }
 `;
 
 const emberVertex = /* glsl */ `
+${fieldsGLSL}
+uniform int kindleRow;
 attribute vec4 motion,temper;
 uniform float clock,windShift,heat;
 uniform vec4 sound;
 varying vec2 p;
 varying vec3 light;
 void main(){
+  ivec2 cell=fieldCell(kindleRow,gl_InstanceID);
+  vec4 spark=texelFetch(neuralA,cell,0);
+  vec4 thermal=texelFetch(neuralB,cell,0);
   float age=fract(clock*temper.y+temper.x);
   float release=floor(clock*temper.y+temper.x);
   float seed=motion.x*23.+release*7.72;
@@ -64,13 +74,14 @@ void main(){
   vec3 pt=vec3(motion.x*(.944-.42*q),q*motion.y, motion.z);
   pt.x+=q*(.158*sin(4.48*age+seed)+.18*windShift+.075*sin(15.*age+phase));
   pt.z+=.135*sin(1.47*phase+age*5.14);
+  pt+=q*vec3(.381*spark.x,.251*spark.y+.253*thermal.x,.239*spark.z);
   float strength=smoothstep(0.,.076,age)*(1.-smoothstep(.449,.999,age));
   float swarm=.5+.5*sin(seed+phase+clock*.76);
   float v=smoothstep(.616-.27*heat-.17*sound.z,.96,swarm);
-  light=mix(vec3(4.1,.45,.016),vec3(6.,2.49,.381),temper.w)*v*strength*(.72+sound.z*.6);
+  light=mix(vec3(4.1,.45,.016),vec3(6.,2.49,.381),temper.w)*v*strength*(.72+sound.z*.6+.317*thermal.y);
   vec4 eye=modelViewMatrix*vec4(pt,1.);
   p=position.xy;
-  eye.xy+=p*temper.z*vec2(1.,1.72)*(1.-age*.49);
+  eye.xy+=p*temper.z*vec2(1.,1.72)*(1.-age*.49+.24*spark.w);
   gl_Position=projectionMatrix*eye;
 }
 `;
@@ -104,7 +115,7 @@ export function fire(w, x, y, z) {
     temper = [];
   for (let k = 0; k < n; k++) {
     w.models.nets.kindle.sample(rng, 0.36, v);
-    w.models.nets.plume.sample(rng, 0.31, q);
+    w.models.nets.sparks.sample(rng, 0.31, q);
     motion.push(v[0] * 0.93 + q[0] * 0.21, 1.378 + 0.516 * v[4] + q[1] * 0.232, v[2] * 0.531, v[1]);
     temper.push(rng(), 0.692 - 0.198 * v[5], 0.019 + 0.022 * rng(), rng());
   }
@@ -120,9 +131,9 @@ export function fire(w, x, y, z) {
   w.simulations.push((dt, air, t) => {
     wait -= dt;
     if (wait <= 0) {
-      w.models.nets.draft.sample(rng, 0.27, v);
+      w.models.nets.flame.sample(rng, 0.27, v);
       goal = clamp(0.444 + 0.402 * v[1], 0.098, 0.851);
-      wait = 0.25 + 0.781 * rng();
+      wait = 0.581 + 0.342 * v[5];
     }
     intensity += (goal - intensity) * (1 - Math.exp(-dt * 4.41));
     heat.value = intensity + 0.18 * air.spectrum.bass + 0.136 * air.pulse;

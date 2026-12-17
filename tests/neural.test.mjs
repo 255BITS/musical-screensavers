@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pack, Latents } from '../src/neural.js';
+import { pack, Latents, NeuralAtlas } from '../src/neural.js';
 import { models } from './load.mjs';
 
 test('GPU upload contains every weight and bias in shader order', () => {
   assert.throws(() => pack(models.nets.star), /PGN2/);
-  for (const name of ['bough', 'filament']) {
+  for (const name of Object.keys(models.nets).filter((k) => models.nets[k].outputs === 8)) {
     const net = models.nets[name],
       data = pack(net);
     let j = net.prior.length,
@@ -40,4 +40,27 @@ test('each group evolves continuously through new latent destinations', () => {
     assert.ok(after.every((x, k) => Math.abs(x - before[k]) < 1e-6));
     assert.notDeepEqual(after, next);
   }
+});
+
+test('parallel generator rows retain their own parameters after latent renewals', () => {
+  const rows = { village: 2, flame: 16, frost: 48, veil: 8, express: 2 };
+  const atlas = new NeuralAtlas(models.nets, rows, 184);
+  let offset = 0;
+  for (const [block, { name, latents, offset: row }] of atlas.blocks.entries()) {
+    assert.equal(row, offset);
+    assert.equal(atlas.uniforms[name + 'Row'].value, offset);
+    assert.equal(latents.count, rows[name] * 128);
+    const span = 49 * 26 * 4;
+    assert.deepEqual(
+      atlas.params.image.data.slice(block * span, (block + 1) * span),
+      pack(models.nets[name])
+    );
+    latents.step(50, 0.81);
+    for (let i = 0; i < latents.count; i++)
+      assert.equal(atlas.inputs.image.data[16 * (offset * 128 + i) + 15], block * 26);
+    offset += rows[name];
+  }
+  assert.equal(atlas.output.height, offset);
+  assert.equal(atlas.output.textures.length, 2);
+  atlas.dispose();
 });

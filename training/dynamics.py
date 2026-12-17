@@ -18,13 +18,154 @@ from torch import nn
 from train import PIN
 
 N, Z, H = 1536, 6, 48
-OUTPUTS = {"draft": 8, "lace": 8, "flight": 12, "kindle": 8, "cadence": 12, "bough": 8, "filament": 8}
+OUTPUTS = {
+    "draft": 8,
+    "lace": 8,
+    "flight": 12,
+    "kindle": 8,
+    "cadence": 12,
+    "bough": 8,
+    "filament": 8,
+    "flame": 8,
+    "swell": 8,
+    "veil": 8,
+    "frost": 8,
+    "drowse": 8,
+    "village": 8,
+    "express": 8,
+}
 
 
-def target(name, count, rng):
-    a, b, c, d, e, f, g, h = torch.rand(8, count, generator=rng) * 2 - 1
+def target(name, count, rng, *, stratified=False):
+    uniforms = torch.rand(8, count, generator=rng)
+    if stratified:
+        # A Latin hypercube minibatch spreads each independent driver over
+        # its full range. Permute each row separately to keep them independent.
+        ranks = torch.stack([torch.randperm(count, generator=rng) for _ in range(8)])
+        uniforms = (uniforms + ranks) / count
+    a, b, c, d, e, f, g, h = uniforms * 2 - 1
     sign = torch.sign(h)
-    if name == "bough":
+    if name == "village":
+        # Open, snowy valleys have more air between the houses and
+        # cooler light. A sheltered hollow has denser woods and warm lamps.
+        clearing = torch.tanh(1.3 * a + 0.21 * b)
+        ridge = torch.tanh(0.87 * c - 0.53 * clearing)
+        light = torch.tanh(0.83 * e - 0.52 * clearing + 0.26 * ridge)
+        values = [
+            clearing,
+            ridge,
+            light,
+            torch.tanh(0.68 * d + 0.48 * clearing),
+            torch.tanh(0.66 * f + 0.36 * c),
+            torch.tanh(0.72 * g - 0.47 * ridge),
+            torch.tanh(0.72 * h + 0.31 * light),
+            torch.tanh(0.85 * b + 0.3 * clearing - 0.27 * c),
+        ]
+    elif name == "express":
+        # A train family relates the lacquer to the trim and lanterns.
+        # Parcel loads affect how the driver enters and how the shot follows.
+        enamel = torch.tanh(1.48 * a + 0.32 * b)
+        trim = torch.tanh(0.59 * enamel + 0.69 * c)
+        load = torch.tanh(1.13 * d + 0.37 * h)
+        height = torch.tanh(0.67 * f + 0.49 * load)
+        values = [
+            enamel,
+            trim,
+            load,
+            height,
+            torch.tanh(0.71 * e - 0.49 * load),
+            torch.tanh(0.93 * g + 0.38 * height),
+            torch.tanh(0.73 * b - 0.31 * trim),
+            torch.tanh(0.84 * h + 0.37 * f - 0.22 * height),
+        ]
+    elif name == "flame":
+        # Hot rising columns lengthen and narrow, the tip trails behind
+        # the base and bends into a roll. Cool down-drafts open dark gaps.
+        hot = torch.tanh(1.3 * a + 0.48 * c)
+        lift = torch.tanh(1.04 * hot + 0.46 * e)
+        lean = torch.tanh(0.94 * b + 0.38 * f)
+        width = torch.tanh(0.79 * d - 0.66 * lift)
+        values = [
+            hot,
+            lift,
+            lean,
+            width,
+            torch.tanh(0.67 * f - 0.58 * lean),
+            torch.tanh(0.92 * g + 0.38 * lift),
+            torch.tanh(0.72 * b + 0.59 * d + 0.39 * h),
+            torch.tanh(0.81 * hot - 0.56 * width + 0.4 * c),
+        ]
+    elif name == "swell":
+        # Wind-aligned long swells, short capillary ripples and bright
+        # ridges. A slope vector carries its transverse restoring force.
+        theta = math.pi * b
+        gain = 0.67 + 0.24 * e
+        crest = torch.tanh(1.36 * torch.sin(theta) + 0.38 * f)
+        pitch = torch.tanh(1.17 * a + 0.26 * h)
+        slope = torch.cos(theta) * gain
+        cross = torch.tanh(0.71 * c + 0.31 * f)
+        values = [
+            slope,
+            crest,
+            pitch,
+            cross,
+            torch.tanh(-0.64 * pitch + 0.5 * d),
+            torch.tanh(0.86 * slope + 0.39 * g),
+            torch.tanh(0.59 * h - 0.48 * cross),
+            torch.tanh(0.86 * crest + 0.42 * d + 0.21 * b),
+        ]
+    elif name == "veil":
+        # Folds of an auroral arc. Pale tops, dense green lower fringes
+        # and isolated rays whose brightness increases near the rim.
+        theta = math.pi * a
+        fold = theta.sin() * (0.68 + 0.2 * c)
+        rim = torch.tanh(0.84 * theta.cos() + 0.38 * d)
+        ray = torch.tanh(1.23 * b - 0.35 * fold)
+        values = [
+            fold,
+            rim,
+            ray,
+            torch.tanh(0.62 * rim + 0.66 * e),
+            torch.tanh(0.85 * f - 0.41 * ray),
+            torch.tanh(0.77 * g + 0.52 * fold),
+            torch.tanh(0.7 * h + 0.35 * e),
+            torch.tanh(0.81 * b + 0.61 * rim + 0.16 * f),
+        ]
+    elif name == "frost":
+        # More massive flakes descend faster. Light plates precess
+        # and flutter, tilted faces briefly catch the sky.
+        radius = torch.tanh(1.21 * a + 0.21 * d)
+        fall = torch.tanh(0.85 * radius + 0.67 * b - 0.38 * c)
+        flutter = torch.tanh(0.66 * c - 0.79 * fall + 0.33 * h)
+        tilt = math.pi * e
+        values = [
+            radius,
+            fall,
+            flutter,
+            torch.tanh(0.61 * f + 0.31 * flutter),
+            tilt.sin() * 0.86,
+            tilt.cos() * 0.86,
+            torch.tanh(0.81 * g + 0.29 * radius),
+            sign * (0.63 + 0.19 * d - 0.12 * fall),
+        ]
+    elif name == "drowse":
+        # Synthetic coordinated gesture parameters. Timing relationships
+        # come from observation of a real tabby. No video is a model input.
+        sleepy = torch.tanh(1.16 * a + 0.22 * d)
+        lift = torch.tanh(0.75 * b - 0.61 * sleepy)
+        jaw = torch.tanh(0.63 * lift + 0.73 * c)
+        glance = torch.tanh(1.04 * e + 0.3 * g)
+        values = [
+            sleepy,
+            lift,
+            jaw,
+            glance,
+            torch.tanh(0.73 * f + 0.45 * lift),
+            torch.tanh(0.57 * g + 0.59 * jaw),
+            torch.tanh(0.91 * h - 0.31 * glance),
+            torch.tanh(0.66 * d + 0.51 * sleepy - 0.33 * jaw),
+        ]
+    elif name == "bough":
         # Needles along a tapering branch. Pairs grow off the stem,
         # curve up at the tips and catch different amounts of frost.
         t = (0.5 + 0.5 * a) ** 0.82
@@ -171,7 +312,7 @@ def reference(name, seed):
     return score
 
 
-def fit(name, steps, out):
+def fit(name, steps, out, *, stratified=False):
     dim = OUTPUTS[name]
     torch.manual_seed(0)
     rng = torch.Generator().manual_seed(601)
@@ -184,7 +325,7 @@ def fit(name, steps, out):
     best = math.inf
     history = []
     for step in range(1, steps + 1):
-        trainer.step(target(name, 64, rng))
+        trainer.step(target(name, 64, rng, stratified=stratified))
         if step % 100 and step != steps:
             continue
         with torch.no_grad():
@@ -227,6 +368,8 @@ def fit(name, steps, out):
         "sha256": hashlib.sha256(data).hexdigest(),
         "validation": history,
     }
+    if stratified:
+        meta["sampling"] = "latin-hypercube"
     out.mkdir(exist_ok=True, parents=True)
     (out / (name + ".pgn")).write_bytes(data)
     (out / (name + ".json")).write_text(json.dumps(meta, indent=2) + "\n")
@@ -237,8 +380,13 @@ if __name__ == "__main__":
     parser.add_argument("--names", nargs="+", choices=OUTPUTS, default=list(OUTPUTS))
     parser.add_argument("--steps", type=int, default=3200)
     parser.add_argument("--out", type=Path, default=Path("models"))
+    parser.add_argument(
+        "--stratified",
+        action="store_true",
+        help="Stratify each independent input to the training examples",
+    )
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     for k in args.names:
-        fit(k, args.steps, args.out)
+        fit(k, args.steps, args.out, stratified=args.stratified)

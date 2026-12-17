@@ -11,6 +11,7 @@ assert.ok(release.includes("connect-src 'self'"));
 assert.ok(release.includes('bands.json'));
 for (const forbidden of [
   'testMusic',
+  'omitBlock',
   'testCut',
   'Midwinter performance',
   'Midwinter GPU deviations',

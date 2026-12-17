@@ -1,12 +1,11 @@
 import { world } from './world.js';
-import { Parts, stone, wood, snow, iron, CANDLE, ICE, PI, RIGHT, bow } from './craft.js';
+import { Parts, stone, wood, snow, iron, CANDLE, PI, RIGHT, bow } from './craft.js';
 import { random, mix, clamp, smooth } from './random.js';
 import { sky, lake, peaks, snowfall } from './weather.js';
 import { fir, forest, garland, lantern } from './greens.js';
 import { train } from './engine.js';
 import { trainMotion } from './track.js';
 import { chalet, clockTower, hamlet } from './village.js';
-import { sparks } from './lights.js';
 const { cos, sin } = Math;
 const track = 3.3,
   span = 5.01;
@@ -97,11 +96,12 @@ function hills(w, b) {
   b.ball(snow, 0, -0.52, -9.701, 52, 4.081, 6.713, null, 48);
   for (let j = -6; j <= 6; j++) {
     if (j === -2 || j === 1) continue;
-    const x = j * 4.25 + 0.66;
-    const s = 0.85 + b.random() * 0.31;
-    const z = -8.397 - b.random() * 1.38;
+    const lot = w.models.nets.village.sample(b.random, 0.19);
+    const x = j * 4.25 + 0.66 + 0.32 * lot[3];
+    const s = 0.993 + 0.153 * lot[4];
+    const z = -9.087 - 0.73 * lot[7];
     const y = 2.869 - 0.13 * (x / 12) ** 2;
-    chalet(b, x, y, z, s, (b.random() - 0.5) * 0.627, { fancy: true, smoke: j % 3 === 0 });
+    chalet(b, x, y, z, s, lot[5] * 0.345, { fancy: true, smoke: lot[6] > 0.23 });
     fir(b, x + 1.877, y, z + 1.32, 2.623 + b.random() * 1.93, { detail: 1, broad: 0.213 });
   }
   for (let j = -21; j <= 21; j++) {
@@ -131,10 +131,14 @@ function hills(w, b) {
       b.lamp(x, 0.978, -1.849, 0.072, CANDLE, 4.5, 11, j * 0.212);
     }
   }
-  clockTower(w, b, -7.7, 2.91, -9.101, 0.913, 0.24);
-  fir(b, 4.831, 2.87, -7.216, 7.302, { festive: true, iced: true, hero: true, broad: 0.25 });
-  w.point(2, -7.493, 6.95, -6.65, 0xffb447, 1.58, 6);
-  w.point(3, 5.064, 5.39, -5.15, CANDLE, 2.148, 5);
+  const towerX = -7.7 + 0.734 * w.layout[3],
+    towerScale = 0.913 + 0.072 * w.layout[1];
+  const firX = 4.831 + 0.661 * w.layout[4],
+    firHeight = 7.302 + 0.921 * w.layout[0];
+  clockTower(w, b, towerX, 2.91, -9.101, towerScale, 0.24 + 0.099 * w.layout[5]);
+  fir(b, firX, 2.87, -7.216, firHeight, { festive: true, iced: true, hero: true, broad: 0.25 });
+  w.point(2, towerX + 0.207, 2.91 + 4.425 * towerScale, -6.65, 0xffb447, 1.58, 6);
+  w.point(3, firX + 0.233, 2.87 + 0.345 * firHeight, -5.15, CANDLE, 2.148, 5);
   for (const s of [-1, 1]) {
     for (let k = 0; k < 8; k++) {
       const x = s * (12.29 + 1.74 * k);
@@ -151,6 +155,7 @@ export function railway(models, seed) {
   const rng = random(seed ^ 4235);
   const w = world(models, {
     seed,
+    fields: { village: 2, frost: 40, swell: 16, veil: 8, draft: 4, express: 2 },
     sky: 0x6677b1,
     fill: 0x41254c,
     light: 0xd78c65,
@@ -169,13 +174,20 @@ export function railway(models, seed) {
   });
   peaks(w, { h: 14.7, y: -2.48, z: -37, seed: seed ^ 99 });
   const b = new Parts(w, seed ^ 88);
+  // Keep the clock hands, smoke and local lights anchored to their lots.
+  // Only the hill moves when the valley is resampled. Rails stay fixed.
+  const first = w.scene.children.length;
   hills(w, b);
+  const props = w.scene.children.slice(first);
+  const hill = b.bake();
+  hill.name = 'Village';
+  hill.add(...props);
+  const lamps = w.uniforms.localPos.value.slice(2, 6).map((lamp) => [lamp, lamp.clone()]);
   viaduct(b);
   b.bake();
   const engine = train(w);
   lake(w, { level: 0, z: 6, depth: 23, waves: 0.73, tint: 0x101b38 });
   snowfall(w, { count: 4760, speed: 0.724, size: 1.03 });
-  const burst = sparks(w, { seed: seed ^ 6694, max: 1872 });
   const head = w.point(0, 0, track + 1.5, 0.319, 0xffc764, 4.21, 4.072);
   const cabin = w.point(1, 0, track + 1.454, 1.871, 0xffaf58, 1.269, 5.176);
   w.exposure = 0.818;
@@ -184,18 +196,38 @@ export function railway(models, seed) {
     duration = 30,
     motion,
     sign = 1,
-    cooldown = 0.31,
     origin = 0,
     style = 0;
-  let lastStyle = -1;
+  const route = random(seed ^ 0x5de41);
+  const valley = random(seed ^ 0x76b25d);
+  const skyColor = w.uniforms.skyLight.value.clone();
+  const sunlight = w.uniforms.keyLight.value.clone();
+  let lastStyle = -1,
+    profile,
+    site;
   w.begin = (start = 0, length = 30) => {
     time = start;
     duration = length;
-    sign = rng() < 0.5 ? 1 : -1;
-    style = (lastStyle + 1 + Math.floor(rng() * (lastStyle < 0 ? 3 : 2))) % 3;
+    site = models.nets.village.sample(valley, 0.19);
+    hill.position.set(1.41 * site[3], 0, -0.456 * site[7]);
+    hill.scale.set(1 + 0.062 * site[0], 1 + 0.047 * site[1], 1);
+    for (const [lamp, p] of lamps) {
+      lamp.x = hill.position.x + p.x * hill.scale.x;
+      lamp.y = p.y * hill.scale.y;
+      lamp.z = hill.position.z + p.z;
+    }
+    w.uniforms.skyLight.value.copy(skyColor).multiplyScalar(1 + 0.221 * site[5]);
+    w.uniforms.keyLight.value.copy(sunlight).multiplyScalar(1 + 0.19 * site[2]);
+    profile = models.nets.express.sample(route, 0.27);
+    sign = profile[7] < 0 ? 1 : -1;
+    style = Math.floor(clamp(0.5 + 0.63 * profile[5], 0, 0.99999) * 3);
+    if (style === lastStyle) style = (style + (profile[4] > 0 ? 1 : 2)) % 3;
     lastStyle = style;
-    motion = trainMotion(time, duration);
-    origin = -4.716 - rng() * 1.6;
+    motion = trainMotion(time, duration, profile[4]);
+    origin = -5.516 - 0.875 * profile[2];
+    w.consist = { ...engine.configure(profile), style, sign, pace: profile[4] };
+    head.w = 1 / (4.072 + 0.686 * profile[6]) ** 2;
+    cabin.w = 1 / (5.176 + 0.513 * profile[6]) ** 2;
     engine.root.rotation.y = sign > 0 ? 0 : PI;
   };
   w.begin();
@@ -205,32 +237,6 @@ export function railway(models, seed) {
     const x = sign * (origin + dist);
     if (air.justBeat || t - w.uniforms.resonance.value.x > 4.65 + rng() * 0.21) {
       w.uniforms.resonance.value.set(t, Math.abs(x) < 9 ? x : rng() * 15 - 7.5);
-    }
-    cooldown -= dt;
-    if (cooldown <= 0 || (air.justBeat && cooldown < 0.43)) {
-      if (origin + dist < 14.3) {
-        burst(
-          t,
-          Math.floor(31 + air.pulse * 117),
-          [x + 1.301 * sign, track + 2.406, 0.045],
-          0xff8728,
-          0.713 + air.pulse * 1.27,
-          [-sign * 0.577, 1.27 + 0.553 * air.pulse, 0.015],
-          0.83
-        );
-      } else {
-        // Sparkle around the parcels as the last car crosses the bridge.
-        burst(
-          t,
-          Math.floor(19 + air.pulse * 69),
-          [x - 14.738 * sign, track + 2.178, 0.341],
-          rng() > 0.61 ? ICE : 0xffb939,
-          1.175 + 0.617 * air.pulse,
-          [0, 0.912, 0],
-          0.774
-        );
-      }
-      cooldown = 0.46 + rng() * 0.856;
     }
   });
   w.updates.push((t) => {
@@ -249,10 +255,14 @@ export function railway(models, seed) {
     const close = style === 1 ? sin(PI * u * 0.94) : 1 - glide;
     const z = style === 2 ? 18.051 - 2.671 * angle : 17.16 - 4.73 * close;
     const y = style === 0 ? 5.684 - 3.181 * glide : style === 1 ? 2.87 + 2.18 * angle : 6.31 - 2.35 * angle;
-    w.look([eyeX, y, z], [targetX, 4.229 + 0.409 * glide, 0], style === 1 ? 37.746 : 39.921);
+    w.look(
+      [eyeX + profile[1] * 1.187, y + 0.881 * profile[5], z + 0.876 * profile[3]],
+      [targetX + 0.598 * w.director[0], 4.229 + 0.409 * glide + 0.32 * profile[3], 0],
+      style === 1 ? 37.746 : 39.921
+    );
     w.focus = z;
     w.aperture = 0.82;
-    heavens.uniforms.aurora.value = 0.295 + 0.193 * w.air.level;
+    heavens.uniforms.aurora.value = 0.295 + 0.135 * w.layout[6] + 0.145 * site[6] + 0.193 * w.air.level;
     w.bloom = 0.298 + 0.036 * w.air.sparkle;
   });
   return w;

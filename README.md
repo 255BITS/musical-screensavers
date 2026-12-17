@@ -1,15 +1,15 @@
 # Musical Screensavers
 
-**Midwinter Express** brings four Christmas scenes to Steam Game Mode on Bazzite. A flock of lights forms a reindeer above a frozen lake. A toy train passes a village clock. A cat curls up by the fire. Then 65,536 moving lights build a tree over the water.
+**Midwinter Express** brings four musical Christmas scenes to Steam Game Mode on Bazzite. A reindeer made of lights folds into a bauble. A toy train hauls firs over a frozen lake. Stay by the fire long enough and the tabby wakes up, yawns and curls back up. The tree counts down to Christmas in gold.
 
-<a href="https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-express-trailer.mp4">
+<a href="https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-trailer.mp4">
   <picture>
     <source media="(prefers-reduced-motion: no-preference)" srcset="previews/trailer.webp">
     <img src="previews/trailer.jpg" alt="Watch the Midwinter Express trailer. A tree of light above the lake." width="100%">
   </picture>
 </a>
 
-**[Watch the 53-second trailer](https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-express-trailer.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-express-1.0.0.zip)** · [Full release and soundtrack](https://github.com/255BITS/musical-screensavers/releases/tag/v1.0.0)
+**[Watch the 53-second trailer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-trailer.mp4)** · [Scenic cut](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express.mp4) · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-1.1.0.zip)** · [Full release and soundtrack](https://github.com/255BITS/musical-screensavers/releases/tag/v1.1.0)
 
 [Prebuilt screensaver](dist/midwinter-express/index.html) · [Installation](#install-or-restore) · [Framework Home](integrations/framework-home) · [How ParticleGAN animates the scenes](#particlegan)
 
@@ -17,7 +17,7 @@ Steam opens one offline HTML file. The saver draws every frame locally. Play you
 
 ## On the TV
 
-![All four scenes captured on Bazzite in Steam Game Mode](previews/four-scenes.jpg)
+![The lake, express, tabby by the fire and Christmas countdown in Steam Game Mode on Bazzite](previews/four-scenes.jpg)
 
 Open **Steam → Settings → Customization → Screensaver** and choose **midwinter-express** under **User Created**. Preview starts it immediately. Use a controller button or Escape to dismiss it. The existing idle, game, sleep and display settings control when Steam shows it.
 
@@ -25,12 +25,16 @@ Music needs to play through **Bazzite**. For Framework Home, choose **Music → 
 
 | Scene | What to look for |
 | --- | --- |
-| [Wishing lake](previews/live-lake.jpg) | 2,048 lights follow neighboring lights and changing air currents. A beat can break a formation, send a ripple across the water or call up another shower of sparks. |
-| [The railway](previews/live-crossing.jpg) | A steam train crosses a stone viaduct from either direction. The village clock follows the system clock. Music sends waves along the bridge lights and changes the exhaust and sparks. |
-| [Christmas Eve](previews/live-hearth.jpg) | A sleepy tabby watches over the hearth. Bass feeds the flames, high notes stir up embers, and different bulbs follow different frequency ranges. |
-| [Tree of lights](previews/live-tree.jpg) | The GPU runs two ParticleGAN generators each frame. Their outputs shape 49,152 points on 128 branches, 12,288 on two garlands and 4,096 in four comet trails. Bass launches waves up the tree. Other bands illuminate individual sections. |
+| [Wishing lake](previews/live-lake.jpg) | Watch 2,048 lights glide between holiday shapes. Music bends their paths, brightens their trails and ripples the lake. |
+| [The railway](previews/live-crossing.jpg) | Look for five enamel finishes, eight car orders, a glazed observation roof and [loads of gifts or fir trees](previews/railway.jpg). Each visit samples a train, camera and valley. The clock tells local time. |
+| [Christmas Eve](previews/live-hearth.jpg) | The cat twitches an ear, raises its head, yawns, licks its nose and falls asleep. Bass feeds the fire. High notes stir the embers. |
+| [Tree of lights](previews/live-tree.jpg) | The camera orbits 65,536 lights, moving in for a close look and pulling back for a greeting. Another 2,048 particles trace the lettering. The date follows the TV's local calendar, including “1 day until Christmas” and “Merry Christmas”. |
 
-Each start gets a new random seed. The first pass visits all four scenes, then the selection accounts for recent visits, audio and how long each scene has been away. Scene lengths vary. Animated dissolves allow both worlds to keep moving. The railway targets 60 fps. The other scenes and crossfades target 30 fps. Axle position, rods and the headlight follow the continuous camera clock. Snow and light trails interpolate between physics steps. The renderer caps its internal drawing buffer at 2,560 pixels on the longer side, with presentation at the display's resolution. Steam's 3,840 × 2,161 view on the test TV gave a 2,560 × 1,442 buffer. WebGL2 with floating-point color buffers gives the full show. The software path draws a separate sound-reactive tree in Canvas 2D.
+Two more frames from this Steam preview show the [snowman over the lake](previews/live-snowman.jpg) and [the observation car crossing the bridge](previews/live-smooth.jpg).
+
+Each start gets a new random seed. The first pass visits all four scenes, then the selection accounts for recent visits, audio and how long each scene has been away. Scene lengths vary. Animated dissolves allow both worlds to keep moving.
+
+The railway targets 60 fps. The other scenes and crossfades target 30 fps. Axle position, rods and the headlight follow the continuous camera clock. Snow and light trails interpolate between physics steps. The renderer caps its internal drawing buffer at 2,560 pixels on the longer side, with presentation at the display's resolution. Steam's 3,840 × 2,161 view on the test TV gave a 2,560 × 1,442 buffer. WebGL2 with floating-point color buffers gives the full show. The software path draws a separate sound-reactive tree in Canvas 2D.
 
 ## Files and privacy
 
@@ -49,7 +53,7 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 ## Install or restore
 
-For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.0.0/midwinter-express-1.0.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-1.1.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
@@ -87,7 +91,7 @@ SCENE=wishes SEED=709 npm run preview -- 1280 720 0 3 8 14
 SCENE=illumination MUSIC=1 npm run preview -- 1280 720 0 2 5
 ```
 
-Use monotonically increasing times in seconds. Other values of `SCENE` are `railway` and `hearth`. The screenshots go to `build/frames`. `npm run movie` synthesizes the original demo waltz, analyzes it through the same playback meter and renders 1,584 frames using the four-scene excerpt edit. It also requires NumPy, an H.264-capable Chromium WebCodecs encoder and FFmpeg. The movie illustrates one run with shorter visits and chosen cuts. It is never installed into Steam.
+Use monotonically increasing times in seconds. Other values of `SCENE` are `railway` and `hearth`. The screenshots go to `build/frames`. `npm run movie` synthesizes the original demo waltz, analyzes it through the same playback meter and renders 3,168 video frames on a 60 Hz timeline, with a fresh draw for each railway frame. It also requires NumPy, an H.264-capable Chromium WebCodecs encoder and FFmpeg. The movie illustrates one run with shorter visits and chosen cuts. It is never installed into Steam.
 
 `npm run trailer` makes the separate 1080p60 trailer with close-up camera moves, animated titles and a stereo mix of the original *Midwinter Waltz* and sound effects. See the [trailer production notes](tools/trailer) for prerequisites, shot timings and how to change the edit.
 
@@ -95,19 +99,33 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-The 20 small networks are trained with the [ParticleGAN implementation](https://github.com/255BITS/ParticleGAN/tree/03ab6ad137bbc519f9ebe3217d55690718a15888) at commit `03ab6ad137bbc519f9ebe3217d55690718a15888`. Synthetic geometry and motion distributions are defined in `training/`. The generator and its learned latent table are both exported. The browser interpolates latent codes and evaluates the networks at runtime. Explicit force integration, projection, lighting and camera motion are also part of the animation.
+All four scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The saver contains **27 generators**. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
-* Thirteen 2D generators use 2,048 latent rows and two hidden layers of 32. They run 2,400 `unified_v20` adversarial updates, then up to 1,400 additional sliced transport refinement steps for point coverage.
-* Seven motion and structure generators use 1,536 six-dimensional latent rows, two hidden layers of 48, and eight or twelve outputs. They fit changing air currents, snowflake growth, curved flight paths, spark traits, synthetic sound-to-motion responses, boughs and filaments. The first five run 3,200 adversarial steps and the two tree networks run 4,000. The audio model samples near compatible spectra from a joint distribution.
-* The tree computes two batches of 8,192 live samples using WebGL2 multiple render targets. The tree's points reuse these attributes in both camera views. Each group drifts toward fresh latent destinations. The lake uses a fixed 30 Hz velocity simulation, neighborhood alignment, short-range repulsion, drag, eddies and six recent trail positions per light.
+### What runs each frame
 
-Each model has a JSON sidecar with its training recipe, chosen checkpoint, error measurements on held-out samples, PyTorch reference values and a SHA-256 digest. The build rejects missing or mismatched weights. Three.js and ParticleGAN license notices are in `notices/` and embedded in the HTML.
+A single [WebGL2 pass](src/neural.js) per visible world evaluates independent generators in parallel. Each fragment runs a small network and writes eight outputs. The scene and its reflections read the same results. During a dissolve both worlds run. The screen never needs to fetch weights or rendered footage.
 
-Training is optional. To reproduce it, use a separate Python 3.11+ environment with the pinned dependencies. The shipped models used CPU PyTorch. A different build of the numerical libraries can alter checkpoint selection.
+| Scene | Parallel networks | Samples per draw |
+| --- | --- | ---: |
+| Lake | village, frost, swell, veil, kindle, draft | 9,984 |
+| Railway | village, frost, swell, veil, draft, express | 9,216 |
+| Hearth | village, frost, veil, flame, kindle, draft | 10,496 |
+| Tree | village, frost, swell, veil, bough, filament, lace | 23,040 |
 
-```sh
-python3 -m pip install -r training/requirements.txt
-python3 training/train.py --out build/retrained
-python3 training/dynamics.py --names draft lace flight kindle cadence --out build/retrained
-python3 training/dynamics.py --names bough filament --steps 4000 --out build/retrained
+The common networks control light and landscape (`village`), snow (`frost`) and the aurora (`veil`). The others shape water, sparks, air, train lighting, fire, branches, garlands and lettering. The [graphics test](tools/effects.mjs) freezes time, mutes each of the 25 network outputs in turn and checks that the scene changes. An identical control draw must match exactly. The [tour test](tools/tour.mjs) follows several visits to each scene, checking for changes to the train, cat and greeting while tracking GPU resource use.
+
+### How a scene is set up
+
+The CPU also evaluates generators. [Program](src/program.js) uses `village` with recent history and music to choose a scene and duration. Scene builders take samples for the skyline, terrain, houses, trees, chimneys and camera. On each [crossing](src/railway.js), `express` supplies a shared set of values for paint, cargo, car order, direction, viewpoint and speed. The [train](src/engine.js) reuses the same meshes and integrates wheel travel continuously. The camera and rail hardware share a clock.
+
+Thirteen point generators provide shapes and particle clouds. The `cadence` model samples motion compatible with the current spectrum. The `drowse` model gives the cat a different wake time, tempo and pose. The models were trained on synthetic examples. Three.js, articulated geometry, physics, camera rules and shaders turn the samples into an animation. On devices without hardware WebGL2 a separate Canvas tree uses CPU samples.
+
+### Reuse the greeting
+
+[inscription](src/inscription.js) takes a world with a `lace` field and an optional function returning two lines. [The default](src/greetings.js) checks the calendar even if the saver stays up overnight. To change the message, replace the `inscription(w)` call in [illumination.js](src/illumination.js) and rebuild.
+
+```js
+inscription(w, () => ({ heading: 'An evening on', script: 'The Lake' }))
 ```
+
+The text uses embedded outlines and a system serif fallback. The same strokes guide the arriving particles. The [font](notices/lettering.txt), Three.js and ParticleGAN notices are embedded in the offline file.

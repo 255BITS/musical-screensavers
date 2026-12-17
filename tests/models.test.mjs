@@ -7,6 +7,17 @@ import { generate } from '../src/particle.js';
 const names = readdirSync('models')
   .filter((f) => f.endsWith('.json'))
   .map((n) => n.slice(0, -5));
+test('all screen generators have matching weights and training records', () => {
+  const files = readdirSync('models')
+    .filter((f) => f.endsWith('.pgn'))
+    .map((f) => f.slice(0, -4));
+  assert.equal(names.length, 27);
+  assert.deepEqual(files.sort(), [...names].sort());
+  assert.equal(
+    names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
+    14
+  );
+});
 test('model format is checked', () => {
   assert.throws(() => generate(new Uint8Array(8192)), /Invalid/);
 });
@@ -17,9 +28,27 @@ for (const name of names)
     assert.equal(createHash('sha256').update(bytes).digest('hex'), info.sha256);
     assert.equal(info.recipe, 'unified_v20');
     assert.ok(info.gan_prior_shift > 0);
-    const [untrained, gan, final] = info.holdout_w1;
-    assert.ok(gan < untrained * 0.7);
-    if (final) assert.ok(final < gan && final < 0.02);
+    assert.equal(info.name, name);
+    assert.equal(info.particlegan, '03ab6ad137bbc519f9ebe3217d55690718a15888');
+    assert.equal(info.holdout_w1.length, 2);
+    assert.ok(!Object.keys(info).some((key) => key.includes('refine')));
+    const [untrained, gan] = info.holdout_w1;
+    assert.ok(gan > 0 && gan < untrained * 0.7);
+    assert.ok(info.validation.some(([step]) => step === info.selected));
+    assert.equal(info.validation.at(-1)[0], info.steps);
+    assert.equal(info.batch, 64);
+    assert.equal(info.count, info.out_dim ? 1536 : 2048);
+    assert.equal(info.hidden, info.out_dim ? 48 : 32);
+    if (!info.out_dim) {
+      assert.equal(info.prior_sigma, 0);
+      assert.ok(gan <= 0.022);
+      assert.equal(info.sampling, 'stratified');
+      if (['crystal', 'ribbon', 'sparks'].includes(name))
+        assert.equal(info.recipe_options.rhbi_thermal_tau, 0.021);
+    } else {
+      assert.ok([8, 12].includes(info.out_dim));
+      assert.equal(info.z_dim, 6);
+    }
     const points = generate(bytes);
     const dim = info.out_dim || 2;
     assert.equal(points.length, info.count * dim);

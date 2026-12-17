@@ -14,6 +14,7 @@ FILES = (
     "tools/audio-install.py",
     "notices/ParticleGAN-MIT.txt",
     "notices/three-MIT.txt",
+    "notices/lettering.txt",
 )
 
 

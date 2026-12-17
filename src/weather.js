@@ -3,6 +3,7 @@ import { vec, surface, Parts } from './craft.js';
 import { random, mix } from './random.js';
 import { shader, uniform, billboards, noCull, color } from './world.js';
 import { noiseGLSL } from './shaders.js';
+import { fieldsGLSL } from './neural.js';
 import { buffer } from './post.js';
 
 const skyVertex = /* glsl */ `
@@ -15,6 +16,8 @@ void main(){
 `;
 const skyFragment = /* glsl */ `
 ${noiseGLSL}
+${fieldsGLSL}
+uniform int veilRow;
 uniform float clock,aurora;
 uniform float bands[12];
 uniform vec4 sound;
@@ -37,10 +40,14 @@ void main(){
   float h=uv.y;
   vec3 col=mix(dawn,twilight,smoothstep(-.05,.19,h));
   col=mix(col,midnight,smoothstep(.038,.58,h));
-  float v=fbm(uv*vec2(3.7,5.4)+vec2(t*.003,3.));
+  // Slow magnetic folds and narrow ionized rays use different channels
+  // and spatial scales of the same generated auroral sheet.
+  vec4 fold=fieldAt(neuralA,veilRow,8,vec2(uv.x*6.8+.079*t,1.+.081*t+drift.x*.066));
+  vec4 ray=fieldAt(neuralB,veilRow,8,vec2(uv.x*93.-.58*t+fold.x,3.+.158*t));
+  float v=sat(.49+.36*fold.x+.11*ray.z+.14*fold.w);
   col+=vec3(.020,.016,.046)*sq(v)*1.72;
   vec2 st=uv*vec2(max(.42,cos(h)),1.);
-  float star=(stars(st*89.,t,.84)+stars(st*41.+.13,t,.93)*1.7)*smoothstep(.035,.28,h);
+  float star=(stars(st*89.,t,.84)+stars(st*41.+.13,t,.93)*1.7)*smoothstep(.035,.28,h)*(.92+.32*ray.z);
   col+=vec3(.7,.82,1.)*star;
   // Multiple strands of the northern lights, with independent fine folds
   // and a moving lower edge. Keep them out of the moon's brightest area.
@@ -48,21 +55,20 @@ void main(){
   float key=clamp((x+.613)*9.4,0.,11.);
   int k=int(key);
   float note=mix(bands[k],bands[min(k+1,11)],smoothstep(0.,1.,fract(key)));
-  float bend=.069*sin(5.2*x+t*.102+drift.x*.083)+.036*cos(10.*x-t*.084);
-  bend+=.038*note-.012*sound.x;
-  float bottom=.165+bend+.063*sin(x*2.1-t*.154)+.026*noise(vec2(x*15.,t*.17));
+  float bend=.067*fold.x+.039*fold.y+.018*ray.y+.026*note-.01*sound.x;
+  float bottom=.171+bend+.059*sin(x*2.1-t*.154+.78*fold.w);
   float altitude=h-bottom;
-  float column=.5+.29*noise(vec2(x*280.+t*1.15,7.))+.27*noise(vec2(x*75.-t*.61,8.));
-  float strength=(.15+.85*sq(.5+.5*sin(x*3.8+t*.12)))*column;
-  float folded=altitude+.014*sin(33.*x+t*.21);
-  float veil=smoothstep(-.032,.02,folded)*exp(-abs(folded)*10.)+
+  float column=sat(.49+.29*ray.w+.25*ray.x+.14*fold.z);
+  float strength=(.24+.76*sq(.5+.5*sin(x*3.8+t*.12+.51*fold.y)))*column;
+  float folded=altitude+.013*sin(33.*x+t*.21+1.81*fold.x);
+  float veil=smoothstep(-.032,.02,folded)*exp(-abs(folded)*(10.-2.*ray.w))+
     .53*smoothstep(-.06,.04,altitude)*exp(-abs(altitude)*5.1);
-  float high=exp(-abs(altitude-.085-.09*cos(x*4.2-t*.129))*21.);
-  vec3 aur=mix(vec3(.009,.49,.29),vec3(.066,.086,.46),smoothstep(.015,.21,altitude));
-  aur=mix(aur,vec3(.318,.049,.239),.38*note*sound.y);
+  float high=exp(-abs(altitude-.096-.074*fold.w-.027*ray.x)*21.);
+  vec3 aur=mix(vec3(.009,.49,.29),vec3(.066,.086,.46),smoothstep(.015,.21,altitude+.054*ray.x));
+  aur=mix(aur,vec3(.318,.049,.239),sat(.06+.08*fold.z+.38*note*sound.y));
   col+=(veil*aur+high*vec3(.131,.045,.336))*strength*aurora*(1.+.372*note);
   // Milky wisps just above the mountain silhouettes.
-  float cloud=fbm(vec2(uv.x*4.+t*.006,uv.y*33.+v));
+  float cloud=.53+.29*fieldAt(neuralB,veilRow,8,vec2(uv.x*4.+t*.041,uv.y*33.+v)).x+.16*fold.x;
   col+=smoothstep(.46,.82,cloud)*exp(-abs(h-.085)*11.)*vec3(.18,.08,.108);
   float md=length(d-moon)/moonRadius;
   col+=vec3(.9,.65,.45)*(.49*exp(-md*.96)+.082*exp(-md*.245));
@@ -90,12 +96,12 @@ export function sky(
   const mat = shader(
     {
       ...w.uniforms,
-      moon: uniform(vec(...moon).normalize()),
-      moonRadius: uniform(radius),
+      moon: uniform(vec(moon[0] + w.layout[5] * 0.085, moon[1] + w.layout[7] * 0.035, moon[2]).normalize()),
+      moonRadius: uniform(radius * (1 + 0.18 * w.layout[3])),
       dawn: uniform(color(dawn)),
       twilight: uniform(color(twilight)),
       midnight: uniform(color(midnight)),
-      aurora: uniform(aurora),
+      aurora: uniform(aurora * (1 + 0.21 * w.layout[6])),
     },
     skyVertex,
     skyFragment,
@@ -117,12 +123,15 @@ export function peaks(w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}
       steps = 7;
     const crest = [];
     let last = 0;
+    const weather = w.models.nets.village.sample(rand, 0.17);
     for (let i = 0; i <= res; i++) {
       const x = (i - res / 2) * 1.37;
-      last = last * 0.87 + (rand() - 0.5) * 0.15;
+      const slope = w.models.nets.village.sample(rand, 0.23);
+      last = last * 0.87 + slope[1] * 0.062;
       const amp =
         0.54 +
-        0.157 * Math.sin(x * 0.19 + row * 5) +
+        0.056 * w.layout[1] +
+        (0.157 + 0.036 * weather[1]) * Math.sin(x * 0.19 + row * 5 + weather[0]) +
         0.113 * Math.cos(x * 0.43 - row * 0.67) +
         0.166 * Math.cos(0.084 * x + row) +
         last;
@@ -162,6 +171,8 @@ export function peaks(w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}
 }
 
 const snowVertex = /* glsl */ `
+${fieldsGLSL}
+uniform int frostRow;
 uniform float clock;
 uniform vec3 volume, offset;
 uniform float pace, scale;
@@ -169,26 +180,32 @@ uniform vec2 drift;
 uniform vec4 sound;
 uniform float follow;
 attribute vec4 flake;
+attribute vec2 fall;
 varying vec2 p;
 varying vec3 state;
 void main(){
   float id=flake.w;
   float t=clock;
   vec3 v=flake.xyz*volume;
-  v.y-=drift.y*(.37+.85*fract(id*83.39))*pace;
-  v.x+=drift.x*pace*(.63+.65*fract(id*7.1))+sin(t*.623+id*98.)*.38*pace+sin(t*.311+id*47.)*.31*pace;
-  v.z+=sin(t*.732+id*87.)*.35*pace;
+  ivec2 address=fieldCell(frostRow,gl_InstanceID);
+  vec4 crystal=texelFetch(neuralA,address,0);
+  vec4 facet=texelFetch(neuralB,address,0);
+  float turn=t*.62+id*98.;
+  float flutter=clamp(.34+.24*crystal.z,.05,.68);
+  v.y+=(-drift.y*fall.x+.156*crystal.y+.072*facet.z*sin(turn))*pace;
+  v.x+=(drift.x*fall.y+sin(turn+facet.x)*flutter+.28*crystal.w+.31*facet.y)*pace;
+  v.z+=(cos(turn*.83+facet.w)*flutter+.23*facet.x)*pace;
   vec3 center=offset+cameraPosition*follow;
   v=mod(v,volume)-.5*volume+center;
   vec4 eye=viewMatrix*modelMatrix*vec4(v,1.);
   float depth=-eye.z;
   float defocus=1.-smoothstep(.52,4.38,depth);
-  float size=(.008+.023*id*id)*scale;
-  float a=t*.8+id*25.;
+  float size=(.008+.022*id*id)*scale*clamp(1.+.41*crystal.x,.60,1.53);
+  float a=t*.71+id*25.+2.08*facet.x+facet.w;
   p=position.xy;
   float diameter=size*(1.6+defocus*2.3)+depth*.0005;
   eye.xy+=p*diameter;
-  float energy=(.2+.84*fract(id*711.609))*(1.+.51*sound.z*smoothstep(.62,1.,id));
+  float energy=(.58+.37*facet.z+.16*sin(a))*(1.+.51*sound.z*smoothstep(.62,1.,id));
   energy*=smoothstep(.24,1.92,depth)*(1.-smoothstep(volume.z*.61,volume.z*1.05,depth));
   vec3 edge=abs(v-center)/volume;
   energy*=1.-smoothstep(.42,.50,max(max(edge.x,edge.y),edge.z));
@@ -225,7 +242,19 @@ export function snowfall(
   } = {}
 ) {
   const rand = random(seed);
-  const g = billboards(count, { flake: [Array.from({ length: count * 4 }, () => rand()), 4] });
+  // Give each flake its own terminal velocity. A changing velocity times
+  // an ever-growing clock would teleport flakes after a long session.
+  const falls = new Float32Array(count * 2);
+  const net = w.models.nets.frost;
+  for (let j = 0; j < count; j++) {
+    const k = ((j * 89 + 17) % net.count) * net.outputs;
+    falls[j * 2] = 0.81 + 0.32 * w.models.frost[k + 1];
+    falls[j * 2 + 1] = 0.95 + 0.26 * w.models.frost[k + 3];
+  }
+  const g = billboards(count, {
+    flake: [Array.from({ length: count * 4 }, () => rand()), 4],
+    fall: [falls, 2],
+  });
   const mat = shader(
     {
       ...w.uniforms,
@@ -257,6 +286,8 @@ void main(){
 }
 `;
 const waterFragment = /* glsl */ `
+${fieldsGLSL}
+uniform int swellRow;
 uniform float clock,waves;
 uniform vec4 sound;
 uniform vec2 ripple;
@@ -269,21 +300,27 @@ void main(){
   vec2 uv=mirrored.xy/mirrored.w*.5+.5;
   float t=clock*.49;
   vec2 p=pos.xz;
-  float n=noise(p*vec2(1.52,17.)+vec2(.21*t,t));
-  float h=noise(p*vec2(2.95,26.)+vec2(-.5*t,-1.26*t));
-  float v=noise(p*vec2(.45,3.51)+vec2(t*.07,t*.53));
-  vec2 delta=vec2((n-.5)*.006,(n+h+v-1.5)*.025+sin(23.*p.y+t)*.004)*waves;
+  // Long slopes, capillary wavelets and crests come from two learned
+  // output heads. World coordinates keep them attached to the surface.
+  vec4 wave=fieldAt(neuralA,swellRow,16,p*vec2(.45,3.51)+vec2(t*.07,t*.53));
+  vec4 crossWave=fieldAt(neuralA,swellRow,16,p*vec2(1.52,17.)+vec2(.21*t,t)+wave.wy*.21);
+  vec4 capillary=fieldAt(neuralB,swellRow,16,p*vec2(2.95,26.)+vec2(-.5*t,-1.26*t)+crossWave.zx*.31);
+  float n=sat(.5+.5*crossWave.x), h=sat(.5+.47*capillary.y),v=sat(.5+.42*wave.x);
+  vec2 delta=vec2(.0034*crossWave.w+.0017*wave.w,
+    (n+h+v-1.5)*.025+.0045*capillary.w)*waves*(.96+.22*sound.x);
   float age=max(0.,clock-ripple.x);
   float radial=length(p-vec2(ripple.y,-1.17))-age*4.16;
-  float ring=exp(-abs(radial)*1.562-age*.828)*sin(radial*10.6);
-  delta.y+=ring*.022*waves;
+  float ring=exp(-abs(radial)*1.562-age*.828)*sin(radial*10.6+wave.y*.7);
+  delta.y+=ring*.015*waves*(.83+.32*wave.x);
   vec3 col=texture2D(mirror,uv+delta).rgb;
   col=.54*col+.23*(texture2D(mirror,uv+delta*.65+vec2(.002,.003)).rgb+
     texture2D(mirror,uv+delta*1.22-vec2(.002,.004)).rgb);
+  vec2 edge=min(uv,1.-uv);
+  col*=smoothstep(.0,.033,min(edge.x,edge.y));
   float fres=1.-abs(normalize(cameraPosition-pos).y);
   col*=vec3(.67,.78,.91)*(.51+.42*fres)*(.87+.26*n);
   col+=pool*(.65+.32*v+.21*n)+vec3(.096,.215,.245)*max(0.,ring)*waves;
-  col+=vec3(.11,.14,.19)*smoothstep(1.98,2.66,n+h+v)*waves;
+  col+=vec3(.11,.14,.19)*smoothstep(2.,2.74,n+h+v+.14*capillary.w)*waves;
   gl_FragColor=vec4(col,1.);
 }
 `;
@@ -316,6 +353,13 @@ export function lake(w, { level = 0, width = 130, depth = 32, z = 6, waves = 1, 
   w.reflect = (renderer, width, height) => {
     reflection.setSize(Math.max(1, Math.round(width * 0.4)), Math.max(1, Math.round(height * 0.4)));
     other.copy(w.camera);
+    other.layers.disable(1);
+    // The reflected camera reverses vertical framing as well as pitch.
+    // Otherwise a portrait lens shift clamps the lake to a single texel row.
+    if (other.view?.enabled) {
+      other.view.offsetY = -other.view.offsetY;
+      other.updateProjectionMatrix();
+    }
     other.position.y = 2 * level - w.camera.position.y;
     w.camera.getWorldDirection(d);
     d.y = -d.y;

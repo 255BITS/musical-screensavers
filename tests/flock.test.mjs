@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { random } from '../src/random.js';
 import { models } from './load.mjs';
-import { Swarm } from '../src/swarm.js';
+import { Swarm, arrange, dances } from '../src/swarm.js';
 import { Currents } from '../src/weather-code.js';
 import { pose, motifs } from '../src/sculptures.js';
 import { silence } from '../src/audio.js';
@@ -31,13 +31,18 @@ function play(seed, musical, seconds = 36, size = 256) {
       const motif = flock.target.name,
         move = flock.mode;
       assert.ok(!log.slice(-2).some(([n, d]) => n === motif || d === move));
+      assert.ok(dances.includes(move));
       log.push([motif, move]);
       times.push(i);
     }
     if (i % 10 === 0) {
       path.push(...flock.pos.subarray(0, 3));
       assert.ok(flock.pos.every((x) => Number.isFinite(x) && Math.abs(x) < 10));
-      assert.ok(flock.velocity.every((x) => Number.isFinite(x) && Math.abs(x) < 17.2));
+      assert.ok(flock.speed <= 4.60001);
+      for (let j = 0; j < flock.velocity.length; j += 3) {
+        const v = flock.velocity;
+        assert.ok(v[j] * v[j] + v[j + 1] * v[j + 1] + v[j + 2] * v[j + 2] <= 4.60001 ** 2);
+      }
     }
   }
   return { log, path, times, beats: air.beats, gusts: air.gusts };
@@ -82,4 +87,21 @@ test('full flock remains bounded with changing music and no immediate repeats', 
   const a = play(219, true, 90, 2048);
   assert.ok(a.log.length >= 9);
   assert.ok(new Set(a.log.map((v) => v[1])).size >= 4);
+});
+
+test('neighboring lights keep every generated destination and take shorter routes', () => {
+  const n = 2048;
+  const rng = random(147);
+  const from = pose(models, 'stag', rng, n).xyz;
+  const to = pose(models, 'star', rng, n).xyz;
+  const previous = from.slice(),
+    target = to.slice();
+  const arranged = arrange(from, to);
+  assert.deepEqual(from, previous);
+  assert.deepEqual(to, target);
+  const positions = (points) =>
+    Array.from({ length: n }, (_, i) => points.subarray(i * 3, i * 3 + 3).join(',')).sort();
+  assert.deepEqual(positions(arranged), positions(target));
+  const cost = (points) => points.reduce((sum, p, i) => sum + (p - from[i]) ** 2, 0);
+  assert.ok(cost(arranged) < cost(target) * 0.5);
 });

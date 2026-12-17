@@ -4,12 +4,13 @@ import { random } from './random.js';
 import { sky, lake, peaks, snowfall } from './weather.js';
 import { chalet } from './village.js';
 import { fir, forest, lantern } from './greens.js';
-import { lightShow, sparks } from './lights.js';
+import { lightShow } from './lights.js';
 
 export function wishes(models, seed = 732) {
   const rng = random(seed ^ 101);
   const w = world(models, {
     seed,
+    fields: { village: 2, frost: 32, swell: 16, veil: 8, kindle: 16, draft: 4 },
     sky: 0x425894,
     fill: 0x1d2148,
     light: 0x748ac2,
@@ -91,27 +92,8 @@ export function wishes(models, seed = 732) {
     }
   }
   b.bake();
-  const swarm = lightShow(w, [0, 5.0, -1.73], seed ^ 801);
-  const burst = sparks(w, { seed: seed ^ 428 });
-  let shower = 1.22 + rng() * 3;
-  const phase = rng() * 6.28;
-  w.simulations.push((dt, air, t) => {
-    shower -= dt;
-    if (shower < 0 || (air.justBeat && shower < 1.14)) {
-      const k = Math.floor(rng() * swarm.n) * 3;
-      const [x, y, z] = swarm.pos.subarray(k, k + 3);
-      const v = swarm.velocity;
-      burst(
-        t,
-        Math.ceil(64 + air.pulse * 117),
-        [x, 5 + y, z - 1.73],
-        rng() < 0.56 ? 0xffbd48 : swarm.target.tint,
-        1.26 + 2.54 * rng(),
-        [v[k] * 0.24, v[k + 1] * 0.24 + 0.4, v[k + 2] * 0.17]
-      );
-      shower = 0.91 + rng() * (air.level > 0.1 ? 1.45 : 3.51);
-    }
-  });
+  lightShow(w, [0, 5.0, -1.73], seed ^ 801);
+  const phase = Math.PI * w.director[0] + w.director[1];
   lake(w, { level: 0, z: 2, depth: 30, waves: 0.32, tint: 0x08122d });
   snowfall(w, { count: 3900, speed: 0.68, size: 0.92 });
   w.bloom = 0.29;
@@ -121,9 +103,9 @@ export function wishes(models, seed = 732) {
     w.bloom = 0.285 + 0.04 * w.air.sparkle;
     w.look(
       [
-        1.051 * Math.sin(t * 0.112 + phase),
-        1.65 + 0.706 * Math.cos(t * 0.151 + phase),
-        16.49 + 0.51 * Math.cos(0.145 * t + phase),
+        (1.051 + 0.35 * w.director[3]) * Math.sin(t * 0.112 + phase),
+        1.65 + 0.514 * w.director[4] + 0.706 * Math.cos(t * 0.151 + phase),
+        16.49 + 0.73 * w.director[5] + 0.51 * Math.cos(0.145 * t + phase),
       ],
       [0.34 * Math.sin(0.271 * t), 3.6, -1.2],
       40

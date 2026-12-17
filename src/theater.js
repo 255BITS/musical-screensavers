@@ -4,7 +4,7 @@ import { viewport } from './viewport.js';
 import { illumination } from './illumination.js';
 import { hearth } from './hearth.js';
 import { railway } from './railway.js';
-import { NeuralField } from './neural.js';
+import { NeuralAtlas } from './neural.js';
 import { wishes } from './wishes.js';
 import { Program } from './program.js';
 import { silence } from './audio.js';
@@ -20,11 +20,14 @@ export function theater(canvas, gl, models, seed) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false, antialias: false });
   const pipeline = new Pipeline(renderer);
   const only = MIDWINTER_QA ? window.testScene : null;
-  const program = MIDWINTER_QA && window.testCut ? window.testCut() : new Program(seed, menu, only);
+  const program =
+    MIDWINTER_QA && window.testCut ? window.testCut() : new Program(seed, menu, only, models.nets.village);
   function prepare(row) {
     if (!row.world) {
       const start = performance.now();
-      row.world = sets[row.name](models, seed);
+      row.world = MIDWINTER_QA
+        ? sets[row.name](models, row.seed ?? seed, program.titles)
+        : sets[row.name](models, seed);
       if (MIDWINTER_METER)
         console.info('Midwinter built', row.name, Math.round(performance.now() - start), 'ms');
     }
@@ -85,19 +88,67 @@ export function theater(canvas, gl, models, seed) {
     },
     ...(MIDWINTER_QA
       ? {
+          // Render at a frozen simulation time, muting only one neural
+          // output block per draw. This checks that its consumers affect
+          // the final pixels, even if GPU inference itself passes.
+          effects(t) {
+            const frame = () => {
+              this.draw(t);
+              const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+              gl.readPixels(
+                0,
+                0,
+                gl.drawingBufferWidth,
+                gl.drawingBufferHeight,
+                gl.RGBA,
+                gl.UNSIGNED_BYTE,
+                pixels
+              );
+              return pixels;
+            };
+            const reference = frame();
+            const mask = scene.atlas.u.omitBlock;
+            const diff = () => {
+              const pixels = frame();
+              let changed = 0,
+                error = 0;
+              for (let i = 0; i < reference.length; i += 4) {
+                const d =
+                  Math.abs(reference[i] - pixels[i]) +
+                  Math.abs(reference[i + 1] - pixels[i + 1]) +
+                  Math.abs(reference[i + 2] - pixels[i + 2]);
+                if (d >= 3) changed++;
+                error += d;
+              }
+              return { changed, error };
+            };
+            try {
+              const control = diff();
+              return {
+                control,
+                layers: scene.atlas.blocks.map(({ name, latents }, index) => {
+                  mask.value = index * 26;
+                  return { name, count: latents.count, ...diff() };
+                }),
+              };
+            } finally {
+              mask.value = -1;
+              this.draw(t);
+            }
+          },
           compare(names) {
-            return names.map((name) => {
-              const field = new NeuralField(models.nets[name], seed, 64, 32);
-              field.compute(renderer, scene);
-              const delta = field.check(renderer);
+            const atlas = new NeuralAtlas(
+              models.nets,
+              Object.fromEntries(names.map((name) => [name, 2])),
+              seed
+            );
+            try {
+              atlas.compute(renderer, scene);
+              return atlas.check(renderer);
+            } finally {
               renderer.setRenderTarget(null);
-              field.output.dispose();
-              field.mesh.geometry.dispose();
-              field.mesh.material.dispose();
-              field.inputs.dispose();
-              field.u.params.value.dispose();
-              return { name, delta };
-            });
+              atlas.dispose();
+            }
           },
         }
       : {}),
@@ -134,6 +185,11 @@ export function theater(canvas, gl, models, seed) {
           move: scene.swarm?.mode,
           travel: scene.swarm?.progress,
           level: scene.air.level,
+          train: scene.consist,
+          cat: scene.catState,
+          title: scene.titleState,
+          eye: scene.camera.position.toArray(),
+          site: Array.from(scene.layout),
         };
     },
   };

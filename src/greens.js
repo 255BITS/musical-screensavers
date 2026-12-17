@@ -92,7 +92,9 @@ export function fir(
   { iced = true, hero = false, festive = false, detail = 1, broad = 0.28 } = {}
 ) {
   const rand = b.random;
-  const seed = rand() * TAU;
+  const shape = b.world.models.nets.bough.sample(rand, 0.21);
+  const seed = shape[0] * Math.PI + shape[4] * 0.741;
+  broad *= 1 + 0.117 * shape[1];
   b.at(
     x,
     y,
@@ -105,7 +107,7 @@ export function fir(
         const v = layer / count,
           r = broad * (1 - 0.878 * v);
         const a = 0.105 + v * 0.799;
-        const turn = layer * 1.8;
+        const turn = layer * (1.8 + 0.136 * shape[6]);
         if (!hero || layer < 11) {
           const g = tier(detail ? 16 : 10, layer % 3);
           const length = hero ? r * 0.92 : r * 1.2;
@@ -117,10 +119,11 @@ export function fir(
         if (hero) {
           const arms = Math.ceil(19 - 9 * v);
           for (let j = 0; j < arms; j++) {
-            const theta = ((j + rand() * 0.16) * TAU) / arms + turn;
-            const l = r * (0.91 + 0.18 * rand());
-            const o = [-0.16 * rand(), theta, (rand() - 0.5) * 0.38];
-            const y = a + 0.033 + 0.028 * rand();
+            const growth = b.world.models.nets.bough.sample(rand, 0.24);
+            const theta = ((j + 0.11 * growth[1]) * TAU) / arms + turn;
+            const l = r * (1 + 0.137 * growth[0]);
+            const o = [-0.08 + 0.125 * growth[2], theta, 0.21 * growth[4]];
+            const y = a + 0.047 + 0.019 * growth[3];
             const green = leafKinds[Math.floor(rand() * leafKinds.length)];
             b.part(branchGeo(false, true), green, 0, y, 0, l, l, l, o);
             if (iced) b.part(branchGeo(true, true), snow, 0, y + 0.006, 0, l * 0.88, l, l * 0.94, o);
@@ -218,10 +221,12 @@ export function fir(
 export function forest(b, x0, x1, z, y, n, low, high, deep = 2, detail = 0) {
   const rand = b.random;
   for (let k = 0; k < n; k++) {
-    const x = x0 + ((k + rand()) / n) * (x1 - x0);
-    fir(b, x, y, z + (rand() - 0.5) * deep, low + rand() * (high - low), {
+    const tree = b.world.models.nets.village.sample(rand, 0.18);
+    const x = x0 + ((k + 0.5 + 0.47 * tree[3]) / n) * (x1 - x0);
+    const height = Math.max(0, Math.min(1, 0.53 + 0.46 * tree[1] - 0.1 * b.world.layout[0]));
+    fir(b, x, y, z + tree[7] * 0.53 * deep, low + height * (high - low), {
       detail,
-      broad: 0.18 + rand() * 0.104,
+      broad: 0.231 + 0.057 * tree[4],
     });
   }
 }

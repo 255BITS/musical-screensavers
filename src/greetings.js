@@ -1,0 +1,215 @@
+import lettering from './lettering.json' with { type: 'json' };
+import { clamp, smooth, TAU } from './random.js';
+
+// Work with local calendar fields, then count whole dates independently
+// of the clock change on a 23- or 25-hour day.
+export function christmas(date = new Date()) {
+  const y = date.getFullYear(),
+    month = date.getMonth(),
+    day = date.getDate();
+  const next = y + Number(month === 11 && day > 25);
+  const days = (Date.UTC(next, 11, 25) - Date.UTC(y, month, day)) / 86400000;
+  return {
+    heading: days === 0 ? 'Merry' : days + (days === 1 ? ' day until' : ' days until'),
+    script: 'Christmas',
+  };
+}
+
+export function framing(aspect, side = 1) {
+  if (aspect < 1.21) {
+    const width = Math.min(0.911, 0.532 / aspect);
+    return { x: 0.5, y: 0.162, width, height: width * aspect * 0.625, shiftX: 0, shiftY: 0.162 };
+  }
+  const width = Math.min(0.478, 1.087 / aspect);
+  const split = Math.min(0.233, 0.525 / aspect);
+  return {
+    x: 0.5 + side * split,
+    y: 0.504,
+    width,
+    height: width * aspect * 0.625,
+    shiftX: side * split,
+    shiftY: 0,
+  };
+}
+
+// Independent reveal, hold and fade intervals. The reveal parameter also
+// drives the front of the particle trail from the flake to the underline.
+export function cue(q) {
+  return {
+    balance: smooth(0.084, 0.244, q) * (1 - smooth(0.638, 0.794, q)),
+    reveal: clamp((q - 0.213) / 0.106, -1, 1.55),
+    fade: 1 - smooth(0.542, 0.667, q),
+  };
+}
+
+function text(g, words, kind, base, maxWidth, fontSize, gap) {
+  const { em, letters } = lettering[kind];
+  const chars = Array.from(words);
+  g.save();
+  const gradient = g.createLinearGradient(0, base - fontSize * 0.69, 0, base + fontSize * 0.023);
+  for (const [p, c] of [
+    [0, '#fff4d1'],
+    [0.24, '#ffda98'],
+    [0.49, '#fff0c0'],
+    [0.85, '#ffcc78'],
+    [1, '#fac77e'],
+  ])
+    gradient.addColorStop(p, c);
+  g.fillStyle = gradient;
+  if (chars.every((c) => letters[c])) {
+    const track = gap * em;
+    const length = chars.reduce((w, c) => w + letters[c][0] + track, -track);
+    const scale = Math.min(fontSize / em, maxWidth / Math.max(1, length));
+    g.translate(800 - (length * scale) / 2 - (kind === 'script' ? 18 : 0), base);
+    g.scale(scale, -scale);
+    g.strokeStyle = gradient;
+    g.lineJoin = 'round';
+    g.lineWidth = kind === 'display' ? 10 : 1.8;
+    for (const c of chars) {
+      const [width, path] = letters[c];
+      if (path) {
+        const glyph = new Path2D(path);
+        g.stroke(glyph);
+        g.fill(glyph);
+      }
+      g.translate(width + track, 0);
+    }
+  } else {
+    g.font = (kind === 'script' ? 'italic ' : '') + fontSize + 'px serif';
+    g.textAlign = 'center';
+    g.fillText(words, 800, base, maxWidth);
+  }
+  g.restore();
+}
+function crystal(g) {
+  g.save();
+  g.translate(800, 169);
+  g.lineCap = 'round';
+  g.strokeStyle = '#ffe8b3';
+  g.fillStyle = '#ffcf7b';
+  g.lineWidth = 3.45;
+  for (let i = 0; i < 6; i++) {
+    g.rotate(TAU / 6);
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(0, -107);
+    for (const side of [-1, 1]) {
+      for (const [h, r] of [
+        [33, 22],
+        [56, 24],
+        [76, 15],
+      ]) {
+        g.moveTo(0, -h);
+        g.lineTo(side * r, -h - 0.91 * r);
+      }
+      g.moveTo(0, 0);
+      g.lineTo(side * 11, -23);
+      g.lineTo(0, -43);
+    }
+    g.stroke();
+    g.beginPath();
+    g.arc(0, -107, 4.3, 0, TAU);
+    g.fill();
+    g.save();
+    g.rotate(TAU / 12);
+    g.beginPath();
+    g.moveTo(0, -14);
+    g.lineTo(0, -42);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(0, -34);
+    g.lineTo(-5, -46);
+    g.lineTo(0, -60);
+    g.lineTo(5, -46);
+    g.fill();
+    g.restore();
+  }
+  for (const side of [-1, 1]) {
+    g.save();
+    g.scale(side, 1);
+    const rule = g.createLinearGradient(150, 0, 490, 0);
+    rule.addColorStop(0, '#ffdb99');
+    rule.addColorStop(1, '#ffdb9900');
+    g.fillStyle = rule;
+    g.fillRect(154, -1.1, 336, 2.2);
+    g.beginPath();
+    g.moveTo(143, 0);
+    g.lineTo(153, -6);
+    g.lineTo(166, 0);
+    g.lineTo(153, 6);
+    g.fill();
+    g.restore();
+  }
+  g.restore();
+}
+
+// The two strings form a reusable title. A single antialiased canvas gives
+// the clean final strokes and the exact destination of every arriving light.
+export function card(canvas, { heading, script }) {
+  canvas.width = 1600;
+  canvas.height = 1000;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  crystal(g);
+  text(g, heading.toUpperCase(), 'display', 462, 1290, 144, 0.08);
+  text(g, script, 'script', 750, 1433, 361, 0);
+  const stroke = g.createLinearGradient(97, 0, 1503, 0);
+  for (const [x, c] of [
+    [0, '#ffbd6900'],
+    [0.42, '#fff2c6'],
+    [0.67, '#ffd077'],
+    [1, '#ffbd6900'],
+  ])
+    stroke.addColorStop(x, c);
+  g.strokeStyle = stroke;
+  g.lineWidth = 2.91;
+  g.beginPath();
+  for (let k = 0; k <= 96; k++) {
+    const u = k / 96;
+    g.lineTo(97 + 1406 * u, 897 - 39 * (2 * u - 1) ** 2 - 7 * Math.sin(TAU * u));
+  }
+  g.stroke();
+  return canvas;
+}
+
+export function destinations(canvas, positions, rng) {
+  const { width, height } = canvas;
+  const mask = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  const count = positions.length / 3;
+  let ink = 0;
+  for (let i = 3; i < mask.length; i += 4) ink += mask[i];
+  if (!ink) throw Error('The title has no strokes');
+  // Stratified, alpha-weighted coverage also catches very fine strokes.
+  let sum = 0,
+    cell = 0;
+  for (let i = 0; i < count; i++) {
+    const rank = ((i + rng()) * ink) / count;
+    while (sum <= rank && cell < mask.length / 4) {
+      sum += mask[4 * cell + 3];
+      cell++;
+    }
+    const p = cell - 1;
+    positions[3 * i] = ((p % width) + 0.5) / width;
+    positions[3 * i + 1] = 1 - (Math.floor(p / width) + 0.5) / height;
+    positions[3 * i + 2] = rng();
+  }
+}
+
+// The renderer may stay open over midnight. Refresh the texture once on
+// a change of text, never per frame. The clock source can also be a custom
+// message function when another scene needs its own two-line greeting.
+export function greeting(message = christmas) {
+  const canvas = document.createElement('canvas');
+  let signature,
+    next = -Infinity;
+  function update(t) {
+    if (t < next) return false;
+    next = t + 0.5;
+    const words = message(new Date());
+    const key = JSON.stringify(words);
+    if (signature === key) return false;
+    signature = key;
+    card(canvas, words);
+    return true;
+  }
+  return { canvas, update };
+}
