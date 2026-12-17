@@ -1,6 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decode } from '../src/audio.js';
+import { decode, homeFrame } from '../src/audio.js';
+
+test('only the paired Bazzite viewer uses the local meter outside Steam', () => {
+  const host = 'http://127.0.0.2:18757';
+  const path = '/' + 'af'.repeat(24) + '/index.html';
+  assert.ok(homeFrame(new URL(host + path), true));
+  assert.equal(homeFrame(new URL(host + path), false), false);
+  for (const url of [
+    'file:///index.html',
+    'http://127.0.0.1:18757' + path,
+    'http://127.0.0.2:80' + path,
+    'https://example.org' + path,
+    host + '/index.html',
+    host + '/short/index.html',
+    host + path + '/other',
+  ]) {
+    assert.equal(homeFrame(new URL(url), true), false);
+  }
+});
 
 test('discard old or malformed playback data and bound every control', () => {
   assert.equal(decode([118, 0, 0, 0, 0, 0, 0], 700), null);

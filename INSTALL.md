@@ -12,6 +12,8 @@ python3 tools/install.py
 
 Open **Steam → Settings → Customization → Screensaver**. Choose **midwinter-express** under **User Created** and select **Preview**. Use your normal idle timeout. Press a controller button or Escape to leave.
 
+In the paired Framework Home TV app on Bazzite, choose **Screensaver** in the left rail to start it immediately. Back or B returns to the dashboard. Reopen the Steam tile after updating the launcher or the installation.
+
 ## Let the lights follow the music
 
 This optional helper requires Python 3.10 or newer, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.

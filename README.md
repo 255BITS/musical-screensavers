@@ -21,6 +21,8 @@ Steam opens one offline HTML file. The saver draws every frame locally. Play you
 
 Open **Steam → Settings → Customization → Screensaver** and choose **midwinter-express** under **User Created**. Preview starts it immediately. Use a controller button or Escape to dismiss it. The existing idle, game, sleep and display settings control when Steam shows it.
 
+In the updated [Framework Home TV app](https://github.com/255BITS/framework-home/tree/main/bazzite) on Bazzite, choose **Screensaver** above **Exit to Steam**. Press Back or B to return to the same page while music keeps playing. Use the [current prebuilt file](dist/midwinter-express/index.html) for this feature. The original 1.1.0 download predates it.
+
 Music needs to play through **Bazzite**. For Framework Home, choose **Music → Play on → Soundbar** from either the laptop or TV. **This browser** on the laptop plays locally. With the optional playback meter running, start any player on Bazzite before or during the saver. A TV's own Android apps, another HDMI source or a phone playing through its own speakers are outside that audio path. The local HTML preview runs the quiet choreography. Opening it in an ordinary web browser does not give it access to sound.
 
 | Scene | What to look for |
@@ -47,7 +49,7 @@ The paths below are relative to the Steam user's home directory.
 | `.local/share/midwinter-express/meter.py` | On-demand playback analysis for the optional helper. |
 | `.config/systemd/user/midwinter-audio.service` | The helper runs with the Bazzite Game Mode user session. |
 
-Steam's local screensaver origin reads the latest levels. With no open saver, the helper sleeps on an inotify watch. With the saver open, it watches for playback changes. It chooses a running output with an active stream and explicitly opens that output's monitor. When several are active it prefers the default output, then HDMI. It never requests a microphone, changes the sound route, writes raw audio, stores a listening history, opens a network port or sends data off the machine. The service is restricted to local Unix sockets. The monitor closes after playback stops or about 1.1 seconds after the last request. Missing or stale data fades to quiet mode.
+Steam's local screensaver origin and the paired Bazzite TV viewer can read the latest levels. The TV launcher serves the same HTML and meter on a separate, temporary loopback address. It checks the TV origin and uses a fresh path for each launch. With no open saver, the helper sleeps on an inotify watch. With the saver open, it watches for playback changes. It chooses a running output with an active stream and explicitly opens that output's monitor. When several are active it prefers the default output, then HDMI. It never requests a microphone, changes the sound route, writes raw audio, stores a listening history, opens a network port or sends data off the machine. The service is restricted to local Unix sockets. The monitor closes after playback stops or about 1.1 seconds after the last request. Missing or stale data fades to quiet mode.
 
 The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample hops, 12 bands from 32 Hz to 10.5 kHz and transient detection. It can react to **any** Bazzite playback, including dialogue and system sounds. Model training and the demo score use synthetic inputs. The production file contains neither the preview score nor test playback.
 

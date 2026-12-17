@@ -22,10 +22,21 @@ export function decode(record, now = Date.now()) {
   return decoded;
 }
 
-// No microphone or web audio permissions. Only Steam's local origin can
-// read the latest mapped band levels beside the offline screensaver.
+// The Bazzite launcher serves this same file in a sandboxed TV frame. Its
+// per-launch path is also the only directory where it exposes the meter.
+export function homeFrame(url, framed) {
+  return (
+    framed &&
+    url.origin === 'http://127.0.0.2:18757' &&
+    /^\/[a-f0-9]{48}\/index\.html$/.test(url.pathname)
+  );
+}
+
+// No microphone or Web Audio permissions. Ordinary previews stay offline.
 export function monitor() {
-  const active = location.hostname === 'uioverride-midwinter-express.steamscreensavers.host';
+  const active =
+    location.hostname === 'uioverride-midwinter-express.steamscreensavers.host' ||
+    homeFrame(location, window.parent !== window);
   const current = { ...silence, detail: new Float32Array(12) };
   let target = silence,
     deadline = 0,

@@ -80,6 +80,7 @@ const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; connect-src 'self'; img-src data: blob:; media-src 'self'">
+<meta name="framework-home" content="midwinter-v1">
 <title>Midwinter Express</title>
 <style>
 html,body,canvas{display:block;width:100%;height:100%;margin:0;overflow:hidden;cursor:none}

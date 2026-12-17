@@ -5,8 +5,9 @@ import { everlight } from './everlight.js';
 import { theater } from './theater.js';
 
 import { seedForRun } from './random.js';
-import { monitor } from './audio.js';
+import { homeFrame, monitor } from './audio.js';
 const listen = monitor();
+let notifyHome = homeFrame(location, window.parent !== window);
 const seed = MIDWINTER_QA ? (window.testSeed ?? 713) : seedForRun();
 const models = infer(MIDWINTER_WEIGHTS);
 let canvas = document.querySelector('canvas');
@@ -55,6 +56,10 @@ function frame(now) {
       console.error(error);
       fallback();
       renderer.draw(elapsed, music);
+    }
+    if (notifyHome) {
+      notifyHome = false;
+      window.parent.postMessage('midwinter-ready', 'http://127.0.0.1:18757');
     }
     if (MIDWINTER_METER && now - start < 192000) {
       frames++;
