@@ -8,7 +8,7 @@ A song title rises through jellyfish, lands on a railway bridge or falls into a 
 
 Open the downloaded HTML and press **Space** to hear *Gravity*. Its six movements share one recording and one favorite. You can hear the letters too. The [score](tools/gravity.py) uses the points of each character to tune an instrument and plays it with the same networks that move the words.
 
-**Play your name.** Open the [offline lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/crossings-lab.html), choose **Weight** and set **Music** to **Title music**. Type your name, turn on sound and press **Play**. Six notes come in from one scene. The other answers with the letters in reverse order.
+**Play your name.** Open the [offline lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/crossings-lab.html), choose **Weight**, set **Motion** to **Both** and **Music** to **Title music**. Type your name, turn on sound and press **Play**. Six notes come in from one scene. The other answers with the letters in reverse order.
 
 **N** moves to the next track, **Y** changes the scene and **Z** restores a song removed from the local queue. Drop your own files to hear them. Nothing is uploaded or deleted from disk.
 
@@ -27,6 +27,8 @@ In the paired **Framework Home** app on Bazzite, start **Music visuals** or **Sc
 [![The title Midwinter Waltz forms in gold next to a miniature train with three playable railcars](previews/now-playing-railway.jpg)](PLAYER.md)
 
 [Gravity](training/gravity.md) adds 49 ParticleGANs. A word arrives from a local feature of the picture and can leave through a different one after a transition. Neighbours share momentum. The passing type briefly bends the light underneath it.
+
+[![Sea Silk among the jellyfish and Moonfall above the koi. The words disperse as the octopus and the moonlit lake come into view.](previews/gravity-duet.webp)](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/gravity.mp4)
 
 [Watch Lightwriting · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/lightwriting.mp4). [Lightwriting](training/lightwriting.md) adds 28 ParticleGANs for the light, position, pressure and motion of the ink. The title finds room beside the subject, then stays put while the music travels through it. When two pictures meet, the change in colour follows their moving edge across each word. A title can appear on a musical accent, drift away and leave the screen to the scene.
 

@@ -183,7 +183,7 @@ done
 python training/audit_inertia.py --matched build/gravity-critic
 ```
 
-Generate the string plate and the four frames from the released movie with the following commands.
+Use the commands below to make the string plate, four stills and the [side-by-side loop](../previews/gravity-duet.webp). The loop plays two crops of the released film 38.4 seconds apart at normal speed. Only the last 0.6 seconds of each excerpt overlap the start to close the loop.
 
 ```sh
 python -B -m tools.gravity
@@ -191,4 +191,5 @@ node tools/engraving.mjs --preview
 ffmpeg -v error -nostdin -threads 3 -filter_threads 1 -i previews/gravity.mp4 -an \
   -vf "select='eq(n,105)+eq(n,420)+eq(n,1080)+eq(n,1674)',scale=960:540:flags=lanczos,tile=2x2:padding=2:color=0x0b0e22" \
   -frames:v 1 -q:v 2 -update 1 -y previews/gravity.jpg
+sh tools/trailer/gravity.sh
 ```
