@@ -450,7 +450,13 @@ class Probe:
     def __init__(self, name, split, scale=1.0):
         count = PARTICLES * 4
         rng = torch.Generator().manual_seed(
-            {"valid": 691, "holdout": 1391, "reef": 2911, "afterimages": 4013}[split]
+            {
+                "valid": 691,
+                "holdout": 1391,
+                "reef": 2911,
+                "afterimages": 4013,
+                "lightwriting": 6101,
+            }[split]
         )
         self.x, aux = draw(name, split, rng, count)
         self.past = self.x if name in ("pace", "relay", *lightwriting.STILLS) else aux

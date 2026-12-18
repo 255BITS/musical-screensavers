@@ -1,4 +1,5 @@
 import { contour, water, facets } from './contour.js';
+import { inlay, dip } from './inlay.js';
 import { glassPen } from './glass.js';
 import { Exposure } from './exposure.js';
 import { flourish } from './flourishes.js';
@@ -97,6 +98,16 @@ function mirror(c, spot, plate, style, amount) {
   c.restore();
 }
 
+function sample(row, index, z) {
+  return row[index] + (row[index + 12] - row[index]) * z;
+}
+
+function tintAt(a, b, tint, sheen, value, keyRGB, local, brightness, offset) {
+  const base = mix(a, b, tint) / 255;
+  const hue = Math.max(0.137, unit(base * (1 + 1.42 * (local - keyRGB)) + brightness));
+  return 255 * mix(Math.max(0.093, unit(value * (hue + offset))), 1, sheen);
+}
+
 // The hard-to-read part of the gathering is short. A lead strand arrives
 // first, the bulk of the ink follows, and a small number of tips stay free.
 // The landing is exact even when a title is interrupted mid-stroke.
@@ -162,6 +173,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu) {
   const style = { turn, out, arch, incline, phase, wave, gleam, body, sweeping, amount, opacity };
   const curve = (style.curve = contour(spot, sound, style, reduced, frame));
   if (!reduced) {
+    style.surfaceLight = inlay(spot, frame, sound, style);
     filament(c, take, spot, path, paint, sound);
     water(spot, frame, sound, style);
     flourish(c, take, spot, paint, sound, style, frame);
@@ -172,13 +184,10 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu) {
   }
   plate.begin(left, cy, width, em, stage.density);
   const { dots } = line;
-  c.save();
-  c.lineWidth = 0.96 * gain;
-  c.lineCap = 'round';
-  c.globalCompositeOperation = 'lighter';
-  c.fillStyle = c.strokeStyle = paint.primary;
-  let last = 0,
-    inkCount = 0;
+  const airborne = !reduced && (out || enter < 1);
+  if (airborne) plate.flights(dots.length / 4);
+  const gleamX = 0.5 + 0.78 * sin(t * 0.78 + features[7]);
+  let inkCount = 0;
   for (let i = 0; i < dots.length; i += 4) {
     const x0 = scale * dots[i],
       y0 = scale * dots[i + 1],
@@ -197,13 +206,12 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu) {
     const z = pos - j;
     const v = smooth(z);
     const knot = j * 12;
-    const local = (i) => mix(curve[knot + i], curve[knot + 12 + i], z);
     const at = j * 8;
     const delay = mix(script[at + 4], script[at + 12], v);
     const light = mix(script[at + 6], script[at + 14], v);
     const front = turn === 2 ? abs(u * 2 - 1) : turn === 0 ? u : 1 - u;
     const wait = 0.44 * front + 0.135 * h + 0.034 * (1 + delay) + 0.018 * (1 + tip);
-    const gathered = reduced ? 1 : out ? 1 - smooth((exit - wait) * 3.18) : smooth((enter - wait) * 3.18);
+    const gathered = !airborne ? 1 : out ? 1 - smooth((exit - wait) * 3.18) : smooth((enter - wait) * 3.18);
     if (gathered <= 0) continue;
     const distance = figure === 2 ? abs(u * 2 - 1) : figure === 0 ? u : 1 - u;
     const crest = wave ? wave * smooth(1 - 4.1 * abs(distance - phase)) : 0;
@@ -213,19 +221,21 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu) {
     const angle = seed * tau + 1.1 * t + 2.42 * edge;
     const dust = reduced
       ? 0
-      : smooth((shine - 0.83) * 6) * smooth((h - 0.77) * 5) * (0.59 + 0.24 * tip + 0.34 * gleam + local(11));
+      : smooth((shine - 0.83) * 6) *
+        smooth((h - 0.77) * 5) *
+        (0.59 + 0.24 * tip + 0.34 * gleam + sample(curve, knot + 11, z));
     let x = left + x0,
       y = cy + y0;
     if (!reduced) {
       const sway = mix(script[at + 5], script[at + 13], v);
       const lift = mix(script[at + 1], script[at + 9], v);
       x +=
-        -local(2) * y0 +
+        -sample(curve, knot + 2, z) * y0 +
         em *
           (0.022 * cos(1.51 * t + 3.75 * u) + 0.006 * cos(angle) + dust * (0.104 * nx + 0.086 * cos(angle)));
       y +=
-        y0 * local(1) +
-        em * local(0) +
+        y0 * sample(curve, knot + 1, z) +
+        em * sample(curve, knot + 0, z) +
         incline * (u - 0.5) +
         arch * (4 * u * (1 - u) - 0.48) +
         em *
@@ -257,54 +267,51 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu) {
     if (arrived > 0) {
       const pigment = unit(0.49 + (1.4 * y0) / em + 0.14 * ny + 0.06 * nx + 0.15 * ripple + 0.12 * voice[7]);
       const wet = unit(0.48 + 0.24 * edge + 0.18 * core + 0.19 * tip + 0.11 * shine);
-      const lit = reduced ? 0 : smooth(1 - 3.5 * abs(u - 0.5 - 0.78 * sin(t * 0.78 + features[7])));
-      const key = local(3) + 0.17 * (nx * local(8) + ny * local(9));
+      const lit = reduced ? 0 : smooth(1 - 3.5 * abs(u - gleamX));
+      const key =
+        sample(curve, knot + 3, z) +
+        0.17 * (nx * sample(curve, knot + 8, z) + ny * sample(curve, knot + 9, z));
       const gleaming = unit(
         key + 0.23 * vivid + 0.04 * wet + 0.46 * crest + 0.15 * flash - 0.13 * ny + 0.23 * lit + 0.22 * sweep
       );
       const r = gain * (1.33 + 0.26 * seed - 0.17 * thickness + 0.17 * wet + 0.09 * vivid);
+      const layer = reduced ? null : dip(spot.inlay, u, y0 / em, nx, ny, tip, edge, core, pigment, gleaming);
+      const tint = layer ? layer[0] : pigment;
+      const sheen = layer ? layer[1] : gleaming;
+      const value = layer ? layer[2] : 1;
+      const split = layer ? layer[3] : 0;
+      const red = sample(curve, knot + 4, z),
+        green = sample(curve, knot + 5, z),
+        blue = sample(curve, knot + 6, z),
+        brightness = 0.067 * sample(curve, knot + 7, z);
+      const keyRGB = 0.25 * red + 0.59 * green + 0.16 * blue;
+      const { first, second } = paint;
       plate.grain(
         x,
         y,
         r,
         arrived * (0.92 + 0.31 * seed + 0.36 * wet),
-        pigment,
-        gleaming,
         pens[k + 2],
-        pens[k + 3]
+        pens[k + 3],
+        tintAt(first[0], second[0], tint, sheen, value, keyRGB, red, brightness, split),
+        tintAt(first[1], second[1], tint, sheen, value, keyRGB, green, brightness, -0.17 * split),
+        tintAt(first[2], second[2], tint, sheen, value, keyRGB, blue, brightness, -split)
       );
       inkCount++;
     }
-    if (gathered < 0.975) {
+    if (airborne && gathered < 0.975) {
       const hue = unit(0.48 + 0.44 * dye + 0.23 * seed - 0.16 * h);
       const color = hue < 0.44 ? 0 : hue < 0.79 ? 1 : 2;
-      if (color !== last) {
-        c.fillStyle = color === 0 ? paint.primary : color === 1 ? paint.secondary : paint.white;
-        last = color;
-      }
       const flux = unit(0.46 + 0.21 * flare + 0.29 * gleam + 0.27 * seed + 0.18 * depth);
       const alpha = opacity * smooth(8 * gathered) * (1 - arrived) * flux;
       const r = gain * (0.41 + 0.57 * seed + 0.18 * depth + 0.19 * flux);
-      c.globalAlpha = alpha * (0.15 + 0.28 * h + 0.19 * gathered);
-      c.fillRect(x - r, y - r, 2 * r, 2 * r);
-      if (i % 68 === 0 && flux > 0.51) {
-        c.globalAlpha = 0.86 * alpha;
-        c.fillRect(x - 1.3 * r, y - 1.3 * r, 2.6 * r, 2.6 * r);
-      }
+      plate.jet(color, x, y, r, alpha * (0.15 + 0.28 * h + 0.19 * gathered));
+      if (i % 68 === 0 && flux > 0.51) plate.jet(color, x, y, 1.3 * r, 0.86 * alpha);
     }
   }
-  c.restore();
+  if (airborne) plate.scatter(c, paint);
   if (inkCount) {
-    plate.develop(
-      c,
-      paint.first,
-      paint.second,
-      reduced ? take.amount : opacity,
-      unit(0.79 + 0.21 * spot.shade),
-      curve,
-      em,
-      width
-    );
+    plate.develop(c, reduced ? take.amount : opacity, unit(0.79 + 0.21 * spot.shade));
     if (style.facets) mirror(c, spot, plate, style, amount);
   }
   return spot;

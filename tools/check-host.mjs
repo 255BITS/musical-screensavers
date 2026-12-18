@@ -26,6 +26,7 @@ const files = new Map(
       'flight',
       'flourishes',
       'glass',
+      'inlay',
       'light',
       'lightwriting',
       'materials',

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { catalog, seasonalModels } from '../src/holidays/catalog.js';
 import { emblems, radioModels, fields, responseModels } from '../src/radio/catalog.js';
-import { pens, trails, cardPens } from '../src/transport/materials.js';
+import { pens, trails, cardPens, surfaces } from '../src/transport/materials.js';
 import { passageModels } from '../src/transitions/direction.js';
 import { generate } from '../src/particle.js';
 import { packModel } from '../tools/weights.mjs';
@@ -267,6 +267,7 @@ for (const name of names)
             silkweed: 'tidal-filaments',
             dewfall: 'surface-impacts',
             crosslight: 'transition-ink',
+            ...Object.fromEntries(surfaces.map((id) => [id, 'reflected-ink'])),
             ...Object.fromEntries(cardPens.map((id) => [id, 'holiday-ink'])),
             ...Object.fromEntries(trails.map((id) => [id, 'musical-trails'])),
           }[name] ?? 'scene-pairs'

@@ -82,7 +82,7 @@ def diversity(folder, name):
     )
 
 
-def evaluate(folder, names):
+def evaluate(folder, names, lightwriting=False):
     print(
         "name set W1 aligned null spread center_error wrong_input_error sensitivity velocity_error fixed/redrawn"
     )
@@ -90,6 +90,8 @@ def evaluate(folder, names):
         sets = ["holdout", "reef"]
         if name not in STILLS:
             sets.append("afterimages")
+            if lightwriting and name != "crosslight":
+                sets.append("lightwriting")
         for split in sets:
             _, h = verify(folder, name, split)
             mae, shuffled, effect, _ = responsiveness(folder, name, split)
@@ -174,6 +176,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", type=Path, default=Path("models"))
     parser.add_argument("--names", choices=list(SOURCES), nargs="+")
+    parser.add_argument(
+        "--lightwriting",
+        action="store_true",
+        help="Also test on the separate Lightwriting score",
+    )
     parser.add_argument("--paired", type=Path, help="Matched anemone fits")
     args = parser.parse_args()
     torch.set_num_threads(1)
@@ -181,4 +188,4 @@ if __name__ == "__main__":
     if args.paired:
         paired(args.paired)
     else:
-        evaluate(args.models, args.names or list(SOURCES))
+        evaluate(args.models, args.names or list(SOURCES), args.lightwriting)

@@ -1,6 +1,6 @@
 # Lightwriting
 
-In the jellyfish scene the song name grows tentacles. At the lake it leaves a broken reflection. A line can start in one picture and let go in another. The letter shapes remain the same. Twenty-two new conditional ParticleGANs handle different parts of that performance.
+In the jellyfish scene the song name grows tentacles. At the lake it leaves a broken reflection. A line can start in one picture and let go in another. The letter shapes remain the same. Twenty-eight new conditional ParticleGANs handle different parts of that performance.
 
 ## How a song finds its place
 
@@ -11,7 +11,8 @@ In the jellyfish scene the song name grows tentacles. At the lake it leaves a br
 5. **Crosslight** samples the same transition that is moving across the picture. The viewer sends a 64 × 10 grid of coverage values. At nine places along the bent line the player measures the edge and its direction. The network shapes the local lift, glint and transfer of colour. It keeps the same latent sample for the entire pass. With an older viewer the player can still use the two scans along the control rail.
 6. **Moonglade** breaks a reflection into 28 horizontal strips of light. The generator places each one in a moving wave field, taking the music and the brightness of the scene into account. The viewer projects the horizon through the camera for both sides of a crossing. A line can stay high in the sky while its image breaks up on the lake. The ripple samples the transition at the surface, where the timing can differ from that of the word.
 7. **Silkweed** grows a translucent comb from the lowest particles in a word. One prior row follows 17 points from the root to the tip. **Dewfall** uses the gap to the water when choosing the drift, recoil and expanding wake of a drop. Both read the music, the angle and colour of the ink and a continuous phase. The [renderer](../src/transport/flourishes.js) joins the samples, keeps roots attached to letters and constrains a splash to land on the water.
-8. **Hoarfrost**, **Garland** and **Goldleaf** put moving pressure, timing and glints into seasonal inscriptions, including those in the standalone Steam viewer. See [holiday ink](../src/holiday-ink.js) for the holiday assignments and the shared WebGL and Canvas sampling code.
+8. **Nacre**, **Kiln**, **Dichroic**, **Mica**, **Lacquer** and **Brass** give the strokes their [surface](../src/transport/inlay.js). One learned prior row travels with the word. Each generator reads the music, the local light from Glaze and the angles of two incident waves at 45 places. Both renderers sample this field at each grain, including the slope from Hairline. During a transition only the two visible surfaces run. They meet where Crosslight sees the actual edge of the new picture.
+9. **Hoarfrost**, **Garland** and **Goldleaf** put moving pressure, timing and glints into seasonal inscriptions, including those in the standalone Steam viewer. See [holiday ink](../src/holiday-ink.js) for the holiday assignments and the shared WebGL and Canvas sampling code.
 
 The renderer anchors the two ends of each flight, interpolates neighbouring samples, limits highlights and draws the light. A reflected stroke is an optical effect of the same particles. There is no second alphabet for reflections and no fitted path stored in the viewer. The [training examples](lightwriting.py) are authored distributions, including variations in a hand, exposed to the discriminator during training. We keep the chosen generator and its learned prior intact. The [packing check](../tools/quills.mjs) verifies that the player and the public model files contain the same bytes.
 
@@ -24,6 +25,27 @@ We held the music fixed and swapped the transition geometry under Crosslight. Me
 For the two smallest gestures we kept the same phases and changed only the music. The errors rose from 0.0377 to 0.1461 for Silkweed and from 0.0370 to 0.1412 for Dewfall. We compared two fits per model by validation score. With six inputs, a scale of 0.42, a temporal weight of 3.2 and 4,900 steps the scores were 0.0630 and 0.0599. With eight inputs, a scale of 0.37, a weight of 3.8 and 4,600 steps they were 0.0688 and 0.0608. These runs changed several parameters and the seed. They select a whole checkpoint without isolating the effect of any single change.
 
 For every model we also held the cue constant and evaluated the entire prior, repeating this at 24 cues. All 384 rows gave distinct outputs at every tested cue. The last section of the report gives the effective rank of each output cloud, measured by the entropy of its covariance spectrum, and the fraction of raw coordinates outside the renderer's range. Distinct rows alone would say little about whether the model uses its inputs or concentrates them into a narrow band.
+
+### Does a new piece of music make a difference?
+
+We kept all three movements of the [Lightwriting score](../tools/lightwriting.py) outside the training and selection sets. We encoded the 60 seconds twice, once directly and once through the meter filter, retaining 3,600 pairs of neighbouring frames in their own file. Across the 24 time-varying generators with music as the test input, mean absolute error on this score was 0.0382. When we shifted the music relative to each sampled cue it rose to 0.1073. Every generator's error at least doubled. These numbers measure agreement with the authored distribution at its central style. Aesthetic judgements still need playback. The three static probes use image or type data, and Crosslight has its own paired recordings of transition geometry.
+
+We compared two condition scales for each surface. Both fits used seed 0, 4,900 steps, six latent dimensions, groups of four and a temporal weight of 3.2. We used the lower validation score to select the complete checkpoint. The final two columns measure the selected generator on the separate Lightwriting score.
+
+| Ink | Score at 0.42 | Score at 0.325 | Correct music | Shifted music |
+| --- | ---: | ---: | ---: | ---: |
+| Nacre | **0.05918** | 0.06035 | 0.03769 | 0.07754 |
+| Kiln | 0.05804 | **0.05693** | 0.03226 | 0.10909 |
+| Dichroic | 0.06211 | **0.05687** | 0.03469 | 0.08433 |
+| Mica | **0.05953** | 0.06263 | 0.03742 | 0.09137 |
+| Lacquer | 0.06103 | **0.05891** | 0.03598 | 0.09293 |
+| Brass | **0.05913** | 0.06147 | 0.03518 | 0.09894 |
+
+To repeat the two fits change `--scale` between 0.42 and 0.325 and give each its own output folder.
+
+```sh
+python training/crossings.py --names nacre kiln dichroic mica lacquer brass --scale 0.42 --steps 4900 --pack 4 --seed 0 --latent 6 --temporal 3.2 --out build/shells
+```
 
 ### Why scale the condition?
 
@@ -42,10 +64,11 @@ At the smaller scale the motion was closer to the target across all three pairs 
 Use the [pinned environment](README.md) and run from the project root. The four compressed training tables contain signed observations and labels. Prepare the five original scores as in [Afterimages](afterimages.md). Replaying the fits from the published tables requires no browser or private music.
 
 ```sh
-node training/memory.mjs --afterimages
-python training/reproduce.py --names lightwell glaze hairline rubato swash anemone orbits cadenza cinders waterline lattice rosette argent voltaic auroral hoarfrost garland goldleaf crosslight moonglade silkweed dewfall --out build/pens --run
-python training/audit_lightwriting.py --models build/pens
-python training/audit_lightwriting.py
+python -B -m tools.lightwriting
+node training/memory.mjs --afterimages --lightwriting
+python training/reproduce.py --names nacre kiln dichroic mica lacquer brass lightwell glaze hairline rubato swash anemone orbits cadenza cinders waterline lattice rosette argent voltaic auroral hoarfrost garland goldleaf crosslight moonglade silkweed dewfall --out build/pens --run
+python training/audit_lightwriting.py --lightwriting --models build/pens
+python training/audit_lightwriting.py --lightwriting
 ```
 
 Run the matched comparison with one CPU thread per process.

@@ -17,30 +17,67 @@ export class Exposure {
       this.surface.width = w;
       this.surface.height = h;
       this.image = this.c.createImageData(w, h);
-      this.mass = new Float32Array(w * h);
-      this.color = new Float32Array(w * h);
-      this.shine = new Float32Array(w * h);
-    } else {
-      this.mass.fill(0);
-      this.color.fill(0);
-      this.shine.fill(0);
-    }
+      this.light = new Float32Array(w * h * 4);
+    } else this.light.fill(0);
     this.w = w;
     this.h = h;
   }
 
+  // Flights add light. The order of the three inks is immaterial, so
+  // queue the real deposits by colour. A long name can otherwise force
+  // several thousand Canvas paint changes on a single frame.
+  flights(count) {
+    const size = (count + Math.ceil(count / 17)) * 4;
+    if (!this.buffers || this.buffers[0].length < size) {
+      this.buffers = Array.from({ length: 3 }, () => new Float64Array(size));
+      this.ends = new Uint32Array(3);
+    }
+    this.ends.fill(0);
+  }
+
+  jet(colour, x, y, r, alpha) {
+    if (alpha <= 0) return;
+    const buf = this.buffers[colour],
+      n = this.ends[colour];
+    buf[n] = x - r;
+    buf[n + 1] = y - r;
+    buf[n + 2] = 2 * r;
+    buf[n + 3] = alpha;
+    this.ends[colour] += 4;
+  }
+
+  scatter(c, paint) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 3; k++) {
+      const end = this.ends[k],
+        buf = this.buffers[k];
+      if (!end) continue;
+      c.fillStyle = k === 0 ? paint.primary : k === 1 ? paint.secondary : paint.white;
+      for (let i = 0; i < end; i += 4) {
+        c.globalAlpha = buf[i + 3];
+        c.fillRect(buf[i], buf[i + 1], buf[i + 2], buf[i + 2]);
+      }
+    }
+    c.restore();
+  }
+
   // The learned local tangent is a double-angle vector. Use it directly
   // as a symmetric quadratic form, without a branch at a vertical stem.
-  grain(x, y, r, pressure, tint, light, tx, ty) {
-    const { scale, w, h, mass, color, shine } = this;
+  grain(x, y, r, pressure, tx, ty, red, green, blue) {
+    const { scale, w, h, light } = this;
     const u = (x - this.left) * scale - 0.5,
       v = (y - this.top) * scale - 0.5;
-    const radius = Math.max(1.13, r * scale),
-      limit = radius * 1.27;
-    const left = Math.max(0, Math.ceil(u - limit)),
-      right = Math.min(w - 1, Math.floor(u + limit));
-    const top = Math.max(0, Math.ceil(v - limit)),
-      bottom = Math.min(h - 1, Math.floor(v + limit));
+    // The diagonal of the inverse form gives the exact axis-aligned
+    // bounds. Visit only the part of the plate that can receive ink.
+    const radius = Math.max(1.13, r * scale);
+    const aspect = radius / Math.sqrt(1 - 0.0576 * (tx * tx + ty * ty));
+    const rx = aspect * Math.sqrt(1 + 0.24 * tx);
+    const ry = aspect * Math.sqrt(1 - 0.24 * tx);
+    const left = Math.max(0, Math.ceil(u - rx)),
+      right = Math.min(w - 1, Math.floor(u + rx));
+    const top = Math.max(0, Math.ceil(v - ry)),
+      bottom = Math.min(h - 1, Math.floor(v + ry));
     const inverse = 1 / (radius * radius);
     const a = (1 - 0.24 * tx) * inverse,
       b = -0.48 * ty * inverse,
@@ -49,55 +86,34 @@ export class Exposure {
       const dy = j - v;
       const base = 1 - d * dy * dy,
         side = b * dy;
-      let k = j * w + left;
-      for (let i = left; i <= right; i++, k++) {
+      let k = 4 * (j * w + left);
+      for (let i = left; i <= right; i++, k += 4) {
         const dx = i - u,
           amount = base - dx * (a * dx + side);
         if (amount <= 0) continue;
         const ink = amount * amount * pressure;
-        mass[k] += ink;
-        color[k] += tint * ink;
-        shine[k] += light * ink;
+        light[k] += red * ink;
+        light[k + 1] += green * ink;
+        light[k + 2] += blue * ink;
+        light[k + 3] += ink;
       }
     }
   }
 
-  develop(c, first, second, alpha, shadow, curve, em, width) {
-    const { scale, w, h, mass, color, shine, image } = this;
+  develop(c, alpha, shadow) {
+    const { scale, w, h, light, image } = this;
     const pixels = image.data;
-    const keys = this.keys?.length === w * 4 ? this.keys : (this.keys = new Float32Array(w * 4));
-    for (let i = 0; i < w; i++) {
-      const u = Math.max(0, Math.min(8, (8 * (i / scale - 0.75 * em)) / width));
-      const cell = Math.min(7, Math.floor(u));
-      for (let step = 0; step < 4; step++) {
-        const j = cell * 12 + 4 + step;
-        keys[i * 4 + step] = curve[j] + (curve[j + 12] - curve[j]) * (u - cell);
-      }
-      const base = i * 4;
-      const d = 0.25 * keys[base] + 0.59 * keys[base + 1] + 0.16 * keys[base + 2];
-      for (let h = 0; h < 3; h++) keys[base + h] = 1 + 1.42 * (keys[base + h] - d);
-    }
-    const r = first[0],
-      g = first[1],
-      b = first[2];
-    const red = second[0] - r,
-      green = second[1] - g,
-      blue = second[2] - b;
-    for (let i = 0; i < mass.length; i++) {
-      const energy = mass[i],
-        k = 4 * i;
+    for (let k = 0; k < light.length; k += 4) {
+      const energy = light[k + 3];
       if (energy < 0.006) {
         pixels[k + 3] = 0;
         continue;
       }
-      const tint = color[i] / energy;
-      const gleam = Math.min(1, shine[i] / energy + 0.047 * Math.min(2.15, energy));
-      const pigment = 1 - gleam;
-      const j = (i % w) * 4;
-      const luminous = 255 * gleam + 17 * keys[j + 3] * pigment;
-      pixels[k] = (r + tint * red) * pigment * keys[j] + luminous;
-      pixels[k + 1] = (g + tint * green) * pigment * keys[j + 1] + luminous;
-      pixels[k + 2] = (b + tint * blue) * pigment * keys[j + 2] + luminous;
+      const glint = 0.047 * Math.min(2.15, energy);
+      const exposure = (1 - glint) / energy;
+      pixels[k] = light[k] * exposure + 255 * glint;
+      pixels[k + 1] = light[k + 1] * exposure + 255 * glint;
+      pixels[k + 2] = light[k + 2] * exposure + 255 * glint;
       const fall = 1 / (1 + energy);
       pixels[k + 3] = 255 * (1 - fall * fall);
     }

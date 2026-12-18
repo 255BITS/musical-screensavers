@@ -28,6 +28,7 @@ FILES = (
     "src/transport/flight.js",
     "src/transport/flourishes.js",
     "src/transport/glass.js",
+    "src/transport/inlay.js",
     "src/transport/light.js",
     "src/transport/lightwriting.js",
     "src/transport/materials.js",

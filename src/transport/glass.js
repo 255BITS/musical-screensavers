@@ -1,3 +1,4 @@
+import { columns, rows } from './inlay.js';
 import { facets } from './contour.js';
 import { vertices } from './nibs.js';
 
@@ -12,6 +13,7 @@ layout(location=2) in vec4 stroke;
 uniform sampler2D flight;
 uniform vec4 stage,base,origin,axes,life,accent,sound,hand,pen[18],curve[27];
 uniform float reveal[9];
+uniform vec4 surface[${2 * columns * rows}];
 uniform vec3 first,second;
 out vec4 pigment;
 out vec3 ellipse;
@@ -69,8 +71,27 @@ void main(){
   float glint=1.-smoothstep(0.,1.,3.5*abs(u-0.5-0.78*sin(t*0.78+hand.z)));
   float reflected=0.17*dot(keyLight.xy,nib.xy)+form.w;
   float specular=clamp(reflected+0.14*vivid+0.03*wet+0.48*crest+0.14*sound.w-0.16*nib.y+0.27*glint+0.22*tap,0.,1.);
+  // The curved surface moves with the grains. Keep the small bevel
+  // in register with the local pressure field even on a falling letter.
+  float v=clamp(2.13*home.y/em+0.14*nib.y+0.056*nib.x,-1.,1.);
+  float row=2.+2.*v;
+  int line=min(3,int(row));
+  int k=2*(9*line+j);
+  float fy=row-float(line);
+  vec4 wash=mix(mix(surface[k],surface[k+2],q),mix(surface[k+18],surface[k+20],q),fy);
+  vec4 beam=mix(mix(surface[k+1],surface[k+3],q),mix(surface[k+19],surface[k+21],q),fy);
+  float seam=v-0.76*wash.w+0.092*nib.x;
+  float rim=clamp(1.08-4.46*abs(seam),0.,1.);
+  float lip=rim*rim*(3.-2.*rim)*(0.58+0.42*beam.x);
+  float shadow=clamp(1.-4.8*abs(seam-0.206),0.,1.)*(0.5-0.5*beam.w);
+  float bevel=clamp(0.84*stroke.y+0.29*stroke.z-0.52*stroke.w+0.14*abs(nib.y),-1.,1.)*beam.y;
+  tint=clamp(tint+0.61*wash.x+0.25*seam*beam.z,0.,1.);
+  specular=clamp(0.79*specular+0.37*wash.z+0.48*lip+0.21*bevel,0.,1.);
+  float value=clamp(0.925+0.31*wash.y+0.17*bevel-0.23*shadow+0.082*lip,0.54,1.24);
+  float split=0.2*beam.z+0.057*seam*beam.w;
   vec3 dye=mix(first,second,tint);
   dye=clamp(dye*(1.+1.42*(hue.rgb-dot(hue.rgb,vec3(.25,.59,.16))))+0.067*hue.w,0.137,1.);
+  dye=clamp(value*(dye+vec3(split,-0.17*split,-split)),0.093,1.);
   vec3 ink=mix(dye,vec3(1.),specular);
   float p=clamp(0.53+0.31*flame.x+0.25*sound.z+0.27*seed+0.25*path.z,0.,1.);
   vec3 mist=mix(first,second,clamp(0.32+0.55*flame.y+0.43*seed-0.21*h,0.,1.));
@@ -104,6 +125,8 @@ const light = `#version 300 es
 precision highp float;
 uniform sampler2D ink;
 uniform vec4 exposure,water,facet[${2 * facets}];
+uniform vec2 extent;
+uniform float contrast[9];
 out vec4 color;
 vec4 film(vec2 st){return texture(ink,st);}
 vec4 develop(vec4 value) {
@@ -124,9 +147,16 @@ void main(){
     film(st+r*vec2(1.4,-4.2))+film(st-r*vec2(1.4,-4.2)));
   vec4 mark=develop(core+near*0.10);
   vec4 haze=develop(0.55*near+0.23*outer);
-  float shadow=exposure.y*min(1.,haze.a*1.5);
-  vec4 base=vec4(0.005,0.009,0.056,1.)*shadow;
-  base+=haze*0.22;
+  // The backdrop is different under each letter. Return a little of
+  // the local pigment in the penumbra instead of outlining dark water.
+  float u=clamp((gl_FragCoord.x-extent.x)*extent.y,0.,8.);
+  int index=min(7,int(u));
+  float light=mix(contrast[index],contrast[index+1],u-float(index));
+  float key=smoothstep(-0.4,0.85,light);
+  float dark=clamp(0.31+0.43*key+0.19*exposure.y,0.19,0.86);
+  float shadow=dark*min(1.,haze.a*1.19);
+  vec4 base=vec4(0.013,0.014,0.052,1.)*shadow;
+  base+=haze*(0.176-0.068*key);
   base.a=min(1.,base.a);
   color=exposure.x*(mark+(1.-mark.a)*base);
   float h=(water.x-gl_FragCoord.y)/exposure.z;
@@ -285,6 +315,7 @@ export function glassPen(canvas) {
     gl.uniform4f(brush.at('hand'), incline, arch, spot.features[7], voice[7]);
     gl.uniform4fv(brush.at('pen[0]'), script);
     gl.uniform4fv(brush.at('curve[0]'), style.curve);
+    gl.uniform4fv(brush.at('surface[0]'), style.surfaceLight);
     gl.uniform1fv(brush.at('reveal[0]'), reveal);
     gl.uniform3fv(
       brush.at('first'),
@@ -315,7 +346,11 @@ export function glassPen(canvas) {
       em,
       amount * (style.reflection ?? 0)
     );
-    gl.uniform4f(print.at('exposure'), opacity, 0.71 + 0.26 * spot.shade, density, surface - original);
+    gl.uniform4f(print.at('exposure'), opacity, spot.shade, density, surface - original);
+    gl.uniform2f(print.at('extent'), left * density, 8 / (span * density));
+    const stops = (spot.under ??= new Float32Array(9));
+    for (let i = 0; i < 9; i++) stops[i] = style.curve[12 * i + 7];
+    gl.uniform1fv(print.at('contrast[0]'), stops);
     // Most of the time the ink fits in a narrow strip. Restrict the
     // nine-tap light resolve to the part that can contain moving grains.
     if (take.enter === 1 && !out) {

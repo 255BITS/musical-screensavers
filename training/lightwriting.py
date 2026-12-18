@@ -30,7 +30,9 @@ TRAILS = (
 )
 CARDS = ("hoarfrost", "goldleaf", "garland")
 STILLS = ("lightwell", "hairline", "glaze")
+SURFACES = ("nacre", "kiln", "dichroic", "mica", "lacquer", "brass")
 SOURCES = {
+    **dict.fromkeys(SURFACES, "reflected-ink"),
     "lightwell": "rendered-crops",
     "hairline": "learned-strokes",
     "glaze": "incident-light",
@@ -89,6 +91,36 @@ def draw(name, split, rng, count, sample, observations):
 
     def random():
         return torch.rand(count, 1, generator=rng)
+
+    if name in SURFACES:
+        # Sample a small patch of the stroke in grazing light. The angular
+        # coordinates have no seam. A hand, position and illumination stay
+        # together across a pair, while both waves and the music advance.
+        u, v, key, nx, ny = (2 * random() - 1 for _ in range(5))
+        a, b = (math.tau * random() for _ in range(2))
+
+        def face(dt, music):
+            p = a - 1.26 * dt
+            q = b + 0.84 * dt
+            return torch.cat(
+                (
+                    u,
+                    v,
+                    p.sin(),
+                    p.cos(),
+                    q.sin(),
+                    q.cos(),
+                    (p - q).sin(),
+                    (p - q).cos(),
+                    key,
+                    nx,
+                    ny,
+                    music[:, [4, 5, 6, 3, 15]],
+                ),
+                1,
+            )
+
+        return face(0, now), face(0.021 + 0.048 * random(), past)
 
     if name in ("silkweed", "dewfall"):
         # A point along an arm, or an impact across the width of the
@@ -233,7 +265,114 @@ def draw(name, split, rng, count, sample, observations):
     return inputs(p, now), inputs((p - 0.025 - 0.075 * random()).clamp_min(0), past)
 
 
+def inlay(name, x, style):
+    """Teach D six families of reflected light over the same printing.
+
+    Outputs describe the wash of colour, diffuse light and specular
+    response, where two layers meet, the return along that meeting
+    line, the bevel, dispersion and the dark or light side of the fold.
+    These examples supply distributions. None ship in the player.
+    """
+    u, v, s, co, i, j, h, k, key, nx, ny, bass, mid, air, tap, rise = x.unbind(1)
+    a, b, c, d, e, f = style.unbind(1)
+    rim = 0.34 * nx + 0.42 * ny
+    glow = 0.38 * key + 0.22 * tap
+    if name == "nacre":
+        # A cool transparent shell. Caustics turn from violet to cyan
+        # behind a pearly white lip at the crest of each wave.
+        sample = (
+            -0.62 * v + 0.74 * h + 0.28 * mid,
+            0.34 * co + glow - 0.26 * k + 0.28 * bass,
+            0.41 + 0.52 * j - 0.37 * ny + 0.43 * air,
+            0.55 * s - 0.28 * i + 0.23 * nx + 0.22 * bass,
+            0.55 + 0.38 * co - 0.34 * h + 0.44 * rise,
+            0.34 + rim + 0.42 * s - 0.23 * mid,
+            -0.37 + 0.65 * i - 0.28 * s + 0.37 * air,
+            0.49 * k - 0.34 * v + 0.29 * mid - 0.23 * u,
+        )
+    elif name == "kiln":
+        # Cooling veins with a dark rind and a bright hot edge.
+        heat = 0.58 * bass + 0.42 * rise - 0.31 * v
+        sample = (
+            0.43 * s + heat - 0.36 * j,
+            -0.24 + heat + glow - 0.48 * co,
+            -0.92 + 0.49 * air + 0.33 * k + 0.28 * ny,
+            0.33 * i + 0.35 * h - 0.21 * ny + 0.29 * mid,
+            0.59 + glow + 0.51 * s + 0.32 * mid,
+            -0.69 + 0.46 * i + 0.41 * tap - 0.26 * nx,
+            0.81 + 0.58 * co - 0.33 * air + 0.21 * u,
+            -0.45 + 0.77 * j + 0.43 * bass + 0.37 * nx,
+        )
+    elif name == "dichroic":
+        # Opposing films. The edge splits the two dyes and the direction
+        # of the spectrum changes at oblique angles.
+        sample = (
+            1.08 * k - 0.55 * s + 0.51 * mid,
+            -0.14 + 0.42 * i + glow - 0.32 * co,
+            -0.57 + 0.65 * h + 0.53 * air - rim,
+            0.55 * s - 0.47 * j + 0.29 * v + 0.34 * bass,
+            0.26 + 0.72 * co + 0.42 * i + 0.47 * tap,
+            0.76 * j + 0.45 * ny + 0.41 * mid,
+            1.22 * h + 0.56 * nx - 0.43 * u + 0.42 * rise,
+            0.84 * s - 0.35 * v - 0.44 * k + 0.41 * air,
+        )
+    elif name == "mica":
+        # Pale flakes in two planes. One catches the light while the
+        # other stays in a cooler shadow.
+        facet = 0.48 * (s + i) + 0.27 * nx - 0.22 * ny
+        sample = (
+            0.58 * co + 0.35 * k - 0.38 * mid,
+            0.71 * facet + glow + 0.31 * bass,
+            0.39 + 0.62 * j - 0.36 * h + 0.37 * air,
+            facet - 0.31 * v + 0.25 * rise,
+            0.51 + 0.36 * u + 0.29 * ny + 0.54 * tap - 0.35 * co,
+            0.81 + 0.49 * k + 0.38 * mid - 0.22 * nx,
+            -0.41 + 0.43 * i + 0.32 * air - 0.43 * key,
+            0.5 * h - 0.42 * j + 0.29 * rim + 0.46 * bass,
+        )
+    elif name == "lacquer":
+        # Fine grooves, a bright stripe that opens with a hit and a
+        # second, dimmer reflection travelling in the other direction.
+        sample = (
+            0.89 * j + 0.54 * v - 0.48 * air,
+            -0.31 + 0.69 * s + glow + 0.39 * bass,
+            -0.47 + 0.44 * k + 0.39 * mid + 0.27 * ny,
+            0.41 * i + 0.22 * co + 0.34 * tap - 0.24 * nx,
+            0.74 + 0.45 * rise + 0.49 * h - 0.31 * ny,
+            -0.47 + 0.47 * co - 0.41 * air + 0.37 * u,
+            -0.23 + 0.58 * k + 0.23 * rim + 0.44 * bass,
+            -0.42 + 0.66 * s + 0.42 * mid + 0.34 * i,
+        )
+    elif name == "brass":
+        # A band of sky and a dark reflected horizon across curved metal.
+        sample = (
+            0.68 * v + 0.52 * co - 0.42 * rise,
+            -0.25 - 0.88 * v + 0.41 * k + glow + 0.36 * bass,
+            0.67 * i + 0.52 * key + 0.43 * air - 0.38 * nx,
+            0.32 * j - 0.42 * ny + 0.32 * mid - 0.18 * u,
+            0.68 + 0.61 * s + 0.52 * tap + 0.33 * ny,
+            0.66 + 0.48 * h + 0.51 * rise + 0.32 * rim,
+            0.56 + 0.43 * k + 0.48 * mid - 0.33 * v,
+            -0.57 + 0.54 * co - 0.49 * i + 0.47 * bass,
+        )
+    else:
+        raise ValueError(name)
+    variation = (
+        0.32 * a,
+        0.26 * b,
+        0.33 * c,
+        0.24 * d,
+        0.31 * e,
+        0.32 * f,
+        0.28 * a - 0.26 * d,
+        0.29 * b + 0.28 * c,
+    )
+    return torch.stack([p + q for p, q in zip(sample, variation)], 1).tanh()
+
+
 def target(name, x, style, measured):
+    if name in SURFACES:
+        return inlay(name, x, style)
     a, b, c, d, e, f = style.unbind(1)
     if name in STILLS:
         # Draw the same measured subject in several hands. The held-out
