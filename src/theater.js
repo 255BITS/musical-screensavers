@@ -499,6 +499,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
           program.current.uploaded = true;
         } else scene.animate(program.current.elapsed, canvas.width / canvas.height);
       } else pipeline.draw(scene, program.current.elapsed, crossing);
+      mode.cue?.(t, program.current.name, crossing, music, canvas.width / canvas.height);
       if (MIDWINTER_QA) {
         scene.scene.traverseVisible((o) => {
           if (o.geometry) rendered.add(o.geometry.id);

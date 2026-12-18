@@ -43,6 +43,49 @@ class CrossingTests(unittest.TestCase):
                 self.assertEqual(bad["variation"], 0)
                 self.assertEqual(bad["spread_error"], 1)
 
+    def test_counterpoint_follows_music_scene_and_anchor_without_rerolling(self):
+        # Keep all nine anchors on the same prior, as they are during playback.
+        # Swapping one cue must move the drawing. Holding the cue fixed must
+        # still allow different draws of the learned particle table.
+        name = "counterpoint"
+        models = Path(__file__).resolve().parents[1] / "models"
+        net, prior, meta = load(models, name, PARTICLES)
+        self.assertGreater(meta["temporal"], 0)
+        self.assertGreater(meta["gan_prior_shift"], 0.001)
+        rng = torch.Generator().manual_seed(66)
+        now = torch.rand(228, 16, generator=rng) * 2 - 1
+        past = (now + 0.04 * torch.randn(now.shape, generator=rng)).clamp(-1, 1)
+        with patch("crossings.observations", return_value=torch.cat((now, past), 1)):
+            probe = Probe(name, "holdout")
+        x, earlier = probe.x, probe.past
+        self.assertTrue(torch.equal(x[:, -1], earlier[:, -1]))
+        self.assertLess((x[:, :6] - earlier[:, :6]).abs().max(), 0.081)
+        z = prior.repeat(4, 1)
+
+        @torch.no_grad()
+        def generate(code, cues):
+            return net(torch.cat((code, cues), 1))
+
+        sample = generate(z, x)
+        shifted = generate(z.roll(59, 0), earlier)
+        self.assertLess(
+            (sample - generate(z, earlier)).abs().mean(),
+            (sample - shifted).abs().mean() * 0.25,
+        )
+        fixed = generate(prior, x[8].expand(PARTICLES, -1))
+        self.assertEqual(torch.unique(fixed, dim=0).size(0), PARTICLES)
+        self.assertGreater(fixed.std(0).min(), 0.05)
+        for field in [slice(0, 6), slice(6, 15), slice(15, 16)]:
+            cues = x.clone()
+            cues[:, field] = x[:, field].roll(113, 0)
+            moved = generate(z, cues) - sample
+            style = torch.zeros(len(x), 6)
+            goal = target(name, cues, style) - target(name, x, style)
+            # Check direction, including on independently varied contrasts.
+            self.assertGreater(
+                torch.cosine_similarity(moved.flatten(), goal.flatten(), dim=0), 0.72
+            )
+
     def test_good_marginals_can_still_ignore_the_cue(self):
         # Preserve every output and the entire projected distribution.
         # Reassign the results to the wrong conditions in a fixed order.

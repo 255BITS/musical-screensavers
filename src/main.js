@@ -1,3 +1,5 @@
+import { sceneCues, localSpectrum } from './transport/cue.js';
+import { mountPlayer } from './transport/controls.js';
 import { animationClock, frameQueue } from './clock.js';
 import { watchSize } from './viewport.js';
 import { infer } from './particle.js';
@@ -8,10 +10,15 @@ import { seedForRun } from './random.js';
 import { homeFrame, monitor, playing, steamViewer } from './audio.js';
 import { calendar } from './holidays/calendar.js';
 const paired = homeFrame(location, window.parent !== window);
+const homeOrigin = 'http://127.0.0.1:18757';
 let notifyHome = paired;
-// Only the paired TV parent can issue a live cue. A fragment also lets an
-// offline preview start directly in the collection. Never store a preference.
-const mode = { musicOnly: (paired || location.protocol === 'file:') && location.hash === '#music' };
+// An optional self-hosted copy is tied to exactly one origin by the
+// player kit. The installed file has no such attribute or network adapter.
+const host = document.currentScript?.dataset.playerOrigin;
+const canConnect = host
+  ? location.origin === host && window.top === window && !steamViewer(location)
+  : location.protocol === 'file:';
+const mode = { musicOnly: (paired || canConnect) && location.hash === '#music' };
 if (steamViewer(location) && calendar().name !== 'music') {
   playing().then((active) => {
     mode.musicOnly = active;
@@ -23,6 +30,7 @@ function startViewer() {
   const listen = monitor(mode);
   const seed = MIDWINTER_QA ? (window.testSeed ?? 713) : seedForRun();
   const models = infer(MIDWINTER_WEIGHTS);
+  if (paired) mode.cue = sceneCues((cue) => window.parent.postMessage(cue, homeOrigin), models.nets, seed);
   let canvas = document.querySelector('canvas');
   const gl = canvas.getContext('webgl2', {
     alpha: false,
@@ -53,18 +61,37 @@ function startViewer() {
   } else fallback();
   if (paired)
     addEventListener('message', (event) => {
-      if (
-        event.source === window.parent &&
-        event.origin === 'http://127.0.0.1:18757' &&
-        event.data === 'midwinter-music'
-      )
+      if (event.source === window.parent && event.origin === homeOrigin && event.data === 'midwinter-music')
         renderer.music();
     });
-  if (location.protocol === 'file:')
+  if (canConnect) attachPlayer();
+  function attachPlayer() {
+    let controls;
+    // A local embedder can supply its own player. The paired TV owns its
+    // controller in its trusted parent instead. Steam keeps its idle policy.
+    window.Midwinter = {
+      connect(provider) {
+        const meter = provider?.spectrum?.bind(provider);
+        const current = mountPlayer(document.body, provider);
+        controls?.destroy();
+        controls = current;
+        mode.cue = sceneCues(current.scene, models.nets, seed);
+        mode.spectrum = meter;
+        return () => {
+          if (current !== controls) return;
+          controls.destroy();
+          mode.cue = mode.spectrum = controls = null;
+        };
+      },
+      next: () => renderer.music(),
+    };
     addEventListener('keydown', (e) => {
-      if (!e.repeat && !e.altKey && !e.metaKey && !e.ctrlKey && e.key?.toLowerCase() === 'y')
-        renderer.music();
+      if (e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented) return;
+      if (!e.repeat && e.key?.toLowerCase() === 'y') renderer.music();
+      else if (controls?.key(e.key === 'Tab' && e.shiftKey ? 'Shift+Tab' : e.key, e.repeat))
+        e.preventDefault();
     });
+  }
   const check = watchSize(() => renderer.resize());
   const time = animationClock();
   const start = performance.now();
@@ -77,7 +104,15 @@ function startViewer() {
   function frame(now) {
     if (now >= next - 0.65 && !document.hidden && (!queue || queue.ready())) {
       check();
-      const music = listen(now);
+      let music = listen(now);
+      if (mode.spectrum) {
+        try {
+          music = localSpectrum(mode.spectrum, music);
+        } catch {
+          mode.spectrum = null;
+          console.warn('Local music meter unavailable');
+        }
+      }
       const elapsed = time(now);
       try {
         renderer.draw(elapsed, music, now / 1000);
@@ -89,7 +124,7 @@ function startViewer() {
       queue?.submitted();
       if (notifyHome) {
         notifyHome = false;
-        window.parent.postMessage('midwinter-ready', 'http://127.0.0.1:18757');
+        window.parent.postMessage('midwinter-ready', homeOrigin);
       }
       if (MIDWINTER_METER && now - start < 192000) {
         frames++;

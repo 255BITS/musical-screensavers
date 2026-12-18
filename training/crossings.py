@@ -86,6 +86,21 @@ def draw(name, split, rng, count):
         return sample(observations("memory", split)).chunk(2, dim=1)
     src, dst = sample(pairs(split)).unbind(1)
     a, b = cards()[src], cards()[dst]
+    if name == "counterpoint":
+        # One spatial anchor in a still scene or a crossing, at two consecutive
+        # music ticks. In each split the ordered pairs and score excerpts are disjoint.
+        now, past = sample(observations("memory", split)).chunk(2, dim=1)
+        anchor = 2 * rand(1) - 1
+        q = torch.where(rand(1) < 0.52, 0.0, rand(1))
+        earlier = (q - 0.04 * rand(1)).clamp_min(0)
+
+        def inputs(progress, history):
+            profile = torch.lerp(a[:, :6], b[:, :6], progress)
+            return torch.cat(
+                (profile, history[:, :8], history[:, 15:16], anchor), dim=1
+            )
+
+        return inputs(q, now), inputs(earlier, past)
     music = sample(observations("sound", split))
     if split == "train":
         # Cover unusual combinations as well as the actual scores.
@@ -132,6 +147,32 @@ def target(name, x, style, reveal=None):
         accent += 0.062 * x[:, 15:16] * swing()[0]
         return ((0.28 + 5.76 * volume).log() / 1.5 + accent).clamp(-1.04, 1.0)
     a, b, c, d, e, f = style.unbind(1)
+    if name == "counterpoint":
+        # A bass phrase bends the whole staff. High notes break into separate
+        # lights. Detailed or bright areas leave the player more breathing room.
+        cx, cy, size, light, warm, detail, lo, mid, hi, hit, L, M, Ht, P, attack, u = (
+            x.unbind(1)
+        )
+        crest = 1 - u.square()
+        bend = torch.sin(2.8 * u + 0.96 * a + 0.64 * cx)
+        tension = 0.45 * M + 0.35 * L + 0.20 * P
+        return torch.stack(
+            (
+                0.46 * bend + 0.23 * tension + 0.18 * cy + 0.18 * b,
+                0.42 * L + 0.24 * size + 0.21 * c + 0.14 * u * a,
+                0.34 * hi + 0.24 * attack - 0.21 * detail + 0.18 * d + 0.11 * bend,
+                0.37 * u + 0.21 * cx + 0.24 * (mid - M) + 0.22 * e,
+                0.49 * warm + 0.24 * (L - Ht) + 0.16 * f + 0.13 * u,
+                0.30 * hit + 0.22 * attack - 0.26 * light + 0.24 * d + 0.08 * f,
+                0.45 * Ht
+                + 0.20 * (2 * crest - 1)
+                - 0.17 * detail
+                + 0.23 * c * u
+                + 0.13 * b,
+                0.27 * lo + 0.33 * tension - 0.16 * light + 0.19 * f + 0.12 * a,
+            ),
+            1,
+        ).clamp(-1, 1)
     if name == "legato":
         # Direct transients belong to the lights. Body motion follows the
         # weight behind them and the contrast to the preceding phrase.
@@ -380,7 +421,8 @@ def train(name, steps, out, latent, pack, temporal, seed):
         batch_size=BATCH,
     )
     prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=seed)
-    net = network(latent + FEATURES, CHANNELS, seed)
+    width = 32 if name == "counterpoint" else H
+    net = network(latent + FEATURES, CHANNELS, seed, width)
     if name in ("segue", "pace") and temporal:
         raise ValueError("The scene router and clock have no time coordinate")
     update = game(recipe, net, prior, pack, False, temporal=temporal)
@@ -417,7 +459,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
     if weights is None:
         raise ValueError("No eligible checkpoint")
     test = Probe(name, "holdout")
-    net = network(latent + FEATURES, CHANNELS, seed)
+    net = network(latent + FEATURES, CHANNELS, seed, width)
     initial = test.check(net, z0)
     with torch.no_grad():
         for p, q in zip(net.parameters(), weights[1:], strict=True):
@@ -426,7 +468,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
         assert rank(valid.check(net, weights[0])) == best
         row = test.x[70]
         points = net(torch.cat((weights[0], row.expand(PARTICLES, -1)), 1))
-    data = struct.pack("<4sHHHH", b"PGN3", H, PARTICLES, latent, CHANNELS)
+    data = struct.pack("<4sHHHH", b"PGN3", width, PARTICLES, latent, CHANNELS)
     data += b"".join(v.numpy().astype("<f4").tobytes() for v in weights)
     meta = {
         "name": name,
@@ -435,7 +477,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
         "count": PARTICLES,
         "seed": seed,
         "z_dim": latent,
-        "hidden": H,
+        "hidden": width,
         "condition_dim": FEATURES,
         "out_dim": CHANNELS,
         "pack": pack,
@@ -448,9 +490,11 @@ def train(name, steps, out, latent, pack, temporal, seed):
         "gan_prior_shift": (weights[0] - z0).abs().mean().item(),
         "holdout_w1": [initial["w1"], fitted["w1"]],
         "validation": history,
-        "sampling": {"legato": "score-history", "pace": "rendered-coverage"}.get(
-            name, "scene-pairs"
-        ),
+        "sampling": {
+            "legato": "score-history",
+            "pace": "rendered-coverage",
+            "counterpoint": "scene-music-anchors",
+        }.get(name, "scene-pairs"),
         "holdout": fitted,
         "condition": row.tolist(),
         "reference": {i: points[i].tolist() for i in (0, 17, 79, 184, PARTICLES - 1)},
@@ -464,7 +508,9 @@ def train(name, steps, out, latent, pack, temporal, seed):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--names", required=True, nargs="+", choices=NAMES)
+    p.add_argument(
+        "--names", required=True, nargs="+", choices=(*NAMES, "counterpoint")
+    )
     p.add_argument("--steps", type=int, default=5000)
     p.add_argument("--pack", type=int, choices=(1, 4, 8), default=8)
     p.add_argument("--temporal", type=float, default=0.0)

@@ -1,0 +1,159 @@
+// Exercise the release in the same two origins as the paired TV. Playwright
+// fulfills every request in memory. There is no server, room API or sound.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { launch } from './browser.mjs';
+import { beat } from './music.mjs';
+
+const parent = 'http://127.0.0.1:18757';
+const child = 'http://127.0.0.2:18757';
+const path = child + '/' + 'f0'.repeat(24) + '/';
+const files = new Map(
+  await Promise.all(
+    ['art', 'controls', 'seals'].map(async (name) => [
+      parent + '/' + name + '.js',
+      await readFile('src/transport/' + name + '.js'),
+    ])
+  )
+);
+const viewer = await readFile('dist/midwinter-express/index.html');
+const fallback = process.argv.includes('--canvas');
+const width = Number(process.env.WIDTH || (fallback ? 960 : 1920));
+const height = Math.round((width * 9) / 16);
+const browser = await launch({ disable: fallback });
+try {
+  const page = await browser.newPage({ viewport: { width, height } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text().slice(0, 160));
+  });
+  const start = Date.now();
+  await page.route('**/*', (route) => {
+    const url = route.request().url().split('#', 1)[0];
+    if (url === parent + '/')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><style>body{margin:0;background:#080a1a}iframe{display:block;width:100vw;height:100vh;border:0}</style>
+       <script type=module>
+       import {mountPlayer} from './controls.js';
+       const viewer=document.createElement('iframe');
+       viewer.inert=true;
+       viewer.sandbox='allow-scripts allow-same-origin';
+       viewer.src='${path}index.html#music';
+       const track={id:'test',title:'Electric Reef',artist:'Midwinter Express',output:'Soundbar',duration:64,position:21,playing:true};
+       const actions=[];
+       let controls, last;
+       window.events=[];
+       window.actions=actions;
+       addEventListener('keydown',e=>{
+         if(e.key==='y') viewer.contentWindow.postMessage('midwinter-music','${child}');
+         else if(controls?.key(e.key,e.repeat)) e.preventDefault();
+       });
+       addEventListener('message',e=>{
+         if(e.origin!=='${child}' || e.source!==viewer.contentWindow)return;
+         if(e.data==='midwinter-ready'){
+           controls=mountPlayer(document.body,{
+             read:()=>track,
+             play:()=>{track.playing=true;actions.push('play')},
+             pause:()=>{track.playing=false;actions.push('pause')},
+             favorite:(_,wanted)=>{track.favorite=wanted;actions.push('heart')},
+             trash:()=>actions.push('trash'),
+           });
+         } else if(e.data?.type==='midwinter-scene' && controls){
+           controls.scene(e.data);
+           const {from,to,phase,reveal,notes}=e.data;
+           const now=performance.now();
+           window.events.push({from,to,phase,now,delay:now-last,length:reveal?.length,active:notes?.some(x=>x!==0)});
+           last=now;
+         }
+       });
+       document.body.append(viewer);
+       </script>`,
+      });
+    if (files.has(url)) return route.fulfill({ contentType: 'text/javascript', body: files.get(url) });
+    if (url === path + 'index.html') return route.fulfill({ contentType: 'text/html', body: viewer });
+    if (url.startsWith(path + 'bands.json?')) {
+      const { bass, mid, high, beat: hit, level, edge } = beat((Date.now() - start) / 1000);
+      return route.fulfill({ json: [Date.now(), bass, mid, high, hit, level, edge] });
+    }
+    errors.push('Unexpected request ' + url);
+    return route.abort();
+  });
+  page.setDefaultTimeout(22000);
+  await page.goto(parent);
+  const host = page.locator('.midwinter-player');
+  await host.locator('h2').waitFor();
+  const gpu = await page.frames()[1].evaluate(() => {
+    const gl = document.querySelector('canvas').getContext('webgl2');
+    return gl?.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL) || 'Canvas';
+  });
+  console.log('Display', width, height, gpu);
+  assert.equal(gpu === 'Canvas', fallback);
+  const heart = host.locator('button.favorite');
+  await page.keyboard.press('ArrowRight');
+  await heart.evaluate((el) =>
+    Promise.all(
+      el
+        .closest('.deck')
+        .getAnimations()
+        .map((a) => a.finished)
+    )
+  );
+  const rect = await heart.boundingBox();
+  await heart.evaluate((el) => (window.target = el));
+  await page.waitForFunction(() => window.events.length >= 5);
+  for (let i = 0; i < 2; i++) {
+    const first = await page.evaluate(() => window.events.length);
+    await page.keyboard.press('y');
+    await page.waitForFunction(
+      (k) => window.events.slice(k).some((e) => e.from !== e.to && e.phase > 0.12),
+      first
+    );
+    if (i === 0) {
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Space');
+    } else {
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('ArrowLeft');
+    }
+    await page.waitForFunction(
+      (k) =>
+        window.events.slice(k).some((e) => e.from !== e.to) &&
+        window.events.at(-1).from === window.events.at(-1).to,
+      first
+    );
+    const crossing = await page.evaluate(
+      (k) => window.events.slice(k).filter((row) => row.from !== row.to),
+      first
+    );
+    const delays = crossing
+      .slice(1)
+      .map((x) => x.delay)
+      .sort((a, b) => a - b);
+    console.log(
+      crossing[0].from,
+      'to',
+      crossing[0].to,
+      crossing.length,
+      'samples in',
+      Math.round(crossing.at(-1).now - crossing[0].now),
+      'ms. Median, p95',
+      ...[0.5, 0.95].map((q) => Math.round(delays[Math.floor(delays.length * q)]))
+    );
+    assert.ok(crossing.every((e) => e.length === 128 && e.active));
+    assert.ok(crossing.length > 8);
+    assert.ok(await heart.evaluate((el) => el === window.target && el.matches(':focus')));
+    assert.deepEqual(await heart.boundingBox(), rect);
+    assert.equal(await heart.getAttribute('aria-pressed'), 'true');
+    assert.equal(await host.locator('.number').innerText(), '68%');
+    assert.deepEqual(await page.evaluate(() => window.actions), ['heart', 'pause', 'play']);
+  }
+  assert.deepEqual(errors, []);
+  console.log('Both transitions finished, focus and action targets stayed in place.');
+} finally {
+  await browser.close();
+}

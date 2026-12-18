@@ -351,6 +351,7 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
       }
       const info = scene.draw(t - origin, music, date, event);
       const pass = paper.paint();
+      mode.cue?.(t, name(), pass, music, canvas.width / canvas.height);
       if (MIDWINTER_QA && info)
         return {
           ...info,

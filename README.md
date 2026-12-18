@@ -1,14 +1,30 @@
 # Musical Screensavers
 
+**Now Playing** gives every visual a music player. A tiny octopus swims beside your song, a brass wheel marks your place on the railway and the galaxy carries a moon around the playhead. The artwork changes with the scene. Your song, remaining percentage and focused control stay put through all eight transitions.
+
+[![Electric Reef playing under the octopus with 65 percent remaining, pause, favorite and trash](previews/now-playing.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/now-playing.html)
+
+**[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/midwinter-express-1.7.0.zip) · [Connect your own player](PLAYER.md)
+
+Open the downloaded HTML and press **Space** to hear *Electric Reef*. **N** moves to the next track, **Y** changes the scene and **Z** restores a song removed from the local queue. You can also drop your own files. Nothing is uploaded or deleted from disk.
+
+In the paired **Framework Home** app on Bazzite, start **Music visuals** or **Screensaver**. With a song playing, use the **D-pad** and **A** or **OK** to pause, play, favorite or move it to Deleted. When idle, press **A** to see the song and destination before pressing **A** to play. A laptop can control the same **Soundbar** session. The heart and trash use the Shared library. Trash starts on **Cancel**. **B** cancels the prompt or returns to the dashboard. Use **Music → Deleted → Restore** to recover a track.
+
+[![The railway plays Midwinter Waltz with a moving locomotive, brass controls and a wheel on the track](previews/now-playing-railway.jpg)](PLAYER.md)
+
+A new [ParticleGAN](training/#now-playing-in-17) shapes the progress ribbon from the music, scene and nine positions across the screen. A wave, spiral or flock of fireflies can reach the title and Play at different times. The controls respond throughout. The player supplies the title, clock and actions.
+
+## Crossings
+
 **Crossings** brings eight music-driven transitions to the 36 music visuals and the holiday shows. Watch a wave peel a galaxy away to reveal a school of jellyfish. A flock of fireflies carries their colors into the arms of an octopus. Then ribbons of light weave a new scene through the gaps.
 
 On Bazzite, choose **Music visuals** in **Framework Home** or press **Y**. Press **Y** again for the next piece. During a transition, extra presses queue one skip. **B** or **Back** returns to the dashboard. The music collection keeps playing through a holiday change or an idle timeout. The next regular **Screensaver** launch follows the calendar.
 
 [![Nine midpoints in Crossings, from the galaxy and jellyfish to stained glass, a moonlit lake and a dahlia](previews/crossings.webp)](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings.mp4)
 
-**[Watch Crossings · 64 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings.mp4)** · **[Download the offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/midwinter-express-1.6.0.zip)** · [Install or update](#install-or-restore)
+**[Watch Crossings · 64 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings.mp4)** · [Install or update](#install-or-restore)
 
-## How one scene becomes the next
+### How one scene becomes the next
 
 The [director](src/transitions/direction.js) considers both scenes and the current musical phrase. One ParticleGAN suggests a transition, a second draws the path and particle streams, and a third decides how long to spend on each part of the journey. It learns that a small area in the middle of an octopus can matter more than a whole corner of dark water. Each transition keeps its direction through the next beat. Music can still bend the light along the moving edge.
 
@@ -93,7 +109,7 @@ Open **Steam → Settings → Customization → Screensaver** and choose **midwi
 
 In the updated [Framework Home TV app](https://github.com/255BITS/framework-home/tree/main/bazzite) on Bazzite, choose **Screensaver** above **Exit to Steam** for the calendar. While a holiday is playing, **Y** switches to music visuals for that session. Press Back or B to return to the same page while music keeps playing. Use the [current prebuilt file](dist/midwinter-express/index.html) and reopen the Steam tile once after updating the launcher. The launcher reads the installed file on each launch. Both buttons appear only on a compatible paired TV. While the general collection plays, the updated Bazzite launcher asks Steam to hold its own idle screen. A five-second timestamp in `playing.json` guards against a second viewer starting anyway. Closing or hiding the music viewer lets the hold expire. Steam's own idle screen still dismisses on input.
 
-Music needs to play through **Bazzite**. For Framework Home, choose **Music → Play on → Soundbar** from either the laptop or TV. **This browser** on the laptop plays locally. With the optional playback meter running, start any player on Bazzite before or during the saver. A TV's own Android apps, another HDMI source or a phone playing through its own speakers are outside that audio path. The local HTML preview runs the quiet choreography. Opening it in an ordinary web browser does not give it access to sound.
+Music needs to play through **Bazzite**. For Framework Home, choose **Music → Play on → Soundbar** from either the laptop or TV. **This browser** on the laptop plays locally. With the optional playback meter running, start any player on Bazzite before or during the saver. A TV's own Android apps, another HDMI source or a phone playing through its own speakers are outside that audio path. The unmodified HTML preview runs the quiet choreography. The separate interactive demo reacts to its own player. A browser preview has no access to other applications’ audio.
 
 | Scene | What to look for |
 | --- | --- |
@@ -143,7 +159,7 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 ## Install or restore
 
-For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/midwinter-express-1.6.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/midwinter-express-1.7.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
@@ -185,6 +201,8 @@ DATE=2027-07-09 SCENE=octopus MUSIC=1 npm run preview -- 1280 720 0 3 9
 
 Use monotonically increasing times in seconds. Other winter values of `SCENE` are `railway` and `hearth`. QA previews default to December 17. Set `DATE` to a local timestamp such as `2026-12-24T12:00:00` and omit `SCENE` to exercise the calendar. This sets the preview browser's clock only. The screenshots go to `build/frames`. `npm run movie` synthesizes the original demo waltz, analyzes it through the same playback meter and renders 3,168 video frames on a 60 Hz timeline, with a fresh draw for each railway frame. It also requires NumPy, an H.264-capable Chromium WebCodecs encoder and FFmpeg. The movie illustrates one run with shorter visits and chosen cuts. It is never installed into Steam.
 
+Run `npm run player:demo` to synthesize all three original tracks and build `build/now-playing.html`. This needs Python with NumPy and FFmpeg with MP3 encoding. `npm run check:player` also exercises local files, self-hosted callbacks, the sandboxed viewer and both graphics paths. `npm run preview:player` captures all 45 scenes with sample track details. See [PLAYER.md](PLAYER.md) for the same callback interface used by Framework Home.
+
 `npm run movie:crossings` synthesizes the [Crossings score](tools/crossings_score.py), analyzes its spectrum and renders twelve transitions at 1080p30. `npm run check:crossings` decodes all 1,920 frames and checks the stereo mix. Run `DENSE=1 node tools/crossings.mjs` after a QA build to inspect every frame of eight manual transitions on both renderers. The [pixel tests](tools/crossings.mjs) check the exact entry and exit, motion on repeated timestamps, retention of detail from both scenes and how much the midpoint differs from a flat dissolve.
 
 `npm run lab:crossings` captures all 36 general scenes, builds the score and writes `build/crossings-lab.html`. It includes ten trained networks, the two renderers, the scene stills and three short audio excerpts. `npm run check:lab` exercises the controls, endpoints, repeatability, sound and offline behavior on both renderers. `node tools/lab/motion.mjs` compares the actual frame changes with and without learned timing. Set `CANVAS=1` to test the fallback. The experiment and film are separate downloads and stay out of the TV bundle.
@@ -199,7 +217,7 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 45 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The saver contains **128 generators**. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 45 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The saver contains **129 generators**. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 ### What runs each frame
 
@@ -217,6 +235,8 @@ Each [music visual](src/radio/catalog.js) combines three fields of 2,048, 1,024 
 Each [holiday](src/holidays/catalog.js) adds three fields of 2,048 samples each. They share the same GPU pass with the sky, the lettering when present, and any local water, snow or lighting fields. The packed weights and inputs support six- and eight-dimensional generators side by side.
 
 In the original four scenes, the common networks control light and landscape (`village`), snow (`frost`) and the aurora (`veil`). The others shape water, sparks, air, train lighting, fire, branches, garlands and lettering. The [graphics test](tools/effects.mjs) freezes time, mutes each of the 27 network layers in turn and checks that the scene changes. It also mutes the beat on each lamp type in turn while holding the music fixed. House lights and carriage lights must respond in the railway shot. Steady lights and an identical control draw must both match the reference frame exactly. The [tour test](tools/tour.mjs) follows several visits to each scene, checking for changes to the train, cat and greeting while tracking GPU resource use.
+
+[Counterpoint](src/transport/counterpoint.js) evaluates nine positions across the player with a shared, slowly changing latent code. Its outputs shape the height, spacing, twist, lights and accents of the ribbon. The small holiday symbols use a subset of the learned point clouds, with hand-drawn animated symbols for the other scenes. The song details and button targets come from ordinary text and controls. [The shared component](src/transport/controls.js) keeps those targets alive throughout a crossing.
 
 The ten [transition networks](src/transitions/direction.js) run on the CPU. Each effect has its own path generator. It samples 25 points on one path and a pair of controls for each of 80 particle streams. The [WebGL compositor](src/transitions/gl.js) uses both live images, bending their coordinates around the moving front and drawing 7,680 particles. [Canvas](src/transitions/paper.js) uses the same networks with simpler masks and 2,160 motes. The shapes of the masks and the rules of refraction are authored. The generator supplies the motion, focus, breadth, rotation, curl, refraction strength and tint.
 

@@ -4,9 +4,15 @@ In **Music**, choosing **Soundbar** on the TV or laptop sends the shared queue t
 
 In the [Bazzite TV app](https://github.com/255BITS/framework-home/tree/main/bazzite), **Screensaver** follows the calendar. Choose **Music visuals** or press **Y** for the non-holiday rotation. Y also switches from a running holiday and skips within the rotation. B closes the viewer without stopping playback. While the general collection plays, the TV launcher requests a temporary idle hold from Steam. It also publishes an expiry time in the local screensaver folder. A second Steam viewer reads that time once and honors a current general session. Closing the viewer releases the hold, and a missing or expired time leaves holiday selection to the calendar.
 
+## Now Playing
+
+Both entry points in the updated paired dashboard show the track, artist, output and percent left. Use the D-pad and A or OK to play, pause, favorite or trash the current recording. When idle, press A to see a song before starting it. Trash initially selects Cancel. B backs out of the prompt. A change of source or track cancels the prompt. Open **Music → Deleted → Restore** to bring a song back.
+
+The paired TV adapter uses the same [callbacks](../../PLAYER.md) as the standalone player. The TV owns the buttons, reads its own audio clock or the current Soundbar clock, and looks up the exact Shared track identifier. A matching title alone never enables a library edit. The iframe sends only visual cues. The host checks the frame and origin before animating its controls.
+
 ## Install or update
 
-Use the current [Framework Home](https://github.com/255BITS/framework-home) checkout and its [paired TV instructions](https://github.com/255BITS/framework-home/blob/main/docs/bazzite.md). Update the paired TV dashboard assets on the Framework and the launcher including `screensaver.py` on Bazzite. Install [Midwinter Express 1.5 or later](../../INSTALL.md) on Bazzite and reopen the Steam tile once. The launcher checks which buttons the file supports. The browser on a laptop has no screensaver controls.
+Use the current [Framework Home](https://github.com/255BITS/framework-home) checkout and its [paired TV instructions](https://github.com/255BITS/framework-home/blob/main/docs/bazzite.md). Update the paired TV dashboard assets on the Framework and the launcher including `screensaver.py` on Bazzite. Install [Midwinter Express 1.7 or later](../../INSTALL.md) on Bazzite and reopen the Steam tile once. The launcher checks which buttons the file supports. The browser on a laptop has no screensaver controls.
 
 [Soundbar PR #1](https://github.com/255BITS/framework-home/pull/1) includes the session audio route, the Sendspin clock adapter and the private timing controls. Install `soundbar.py` and `soundbar_clock.py` together with the matching service and environment. On Bazzite, verify that `spin-env/bin/sendspin audio-devices list` includes `pipewire`. Update the player between songs and preserve its private pairing directory and volume settings.
 

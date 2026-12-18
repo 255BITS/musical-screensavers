@@ -400,10 +400,14 @@ def target(name, count, rng, *, stratified=False):
     return cloud + 0.018 * torch.randn(cloud.shape, generator=rng)
 
 
-def network(ni, no, seed):
+def network(ni, no, seed, width=H):
     return init.deterministic_orthogonal_(
         nn.Sequential(
-            nn.Linear(ni, H), nn.LeakyReLU(0.2), nn.Linear(H, H), nn.LeakyReLU(0.2), nn.Linear(H, no)
+            nn.Linear(ni, width),
+            nn.LeakyReLU(0.2),
+            nn.Linear(width, width),
+            nn.LeakyReLU(0.2),
+            nn.Linear(width, no),
         ),
         seed=seed,
     )

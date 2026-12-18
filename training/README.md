@@ -1,6 +1,6 @@
 # ParticleGAN in Midwinter Express
 
-The saver includes **128 trained generators**. Version 1.6 uses [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` throughout. Of these generators, 115 use `GANTrainer.step` and 13 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15) and [eleven additions in Crossings](#crossings-in-16). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+The saver includes **129 trained generators**. Version 1.7 uses [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` throughout. Of these generators, 115 use `GANTrainer.step` and 14 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15), [eleven additions in Crossings](#crossings-in-16) and [one for the player](#now-playing-in-17). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
@@ -305,6 +305,37 @@ We trained eleven new conditional ParticleGANs across [60 trials](crossing-resul
 
 The first router and clock experiments lost most of their variation at a fixed cue. Showing the discriminator eight gestures for one cue recovered that variation. Comparing two times with the same style also helped the moving generators. The [experiment log](crossings.md) covers these failures, how the models were selected, which parts are authored, the limits of the tests and how to repeat them.
 
+## Now Playing in 1.7
+
+The progress ribbon follows two clocks. The player reports elapsed seconds. The [Counterpoint network](../models/counterpoint.json) draws the movement around that position. A bass phrase can bend the ribbon and a cymbal can light up its beads without moving the marker forward in the song.
+
+[Counterpoint](../src/transport/counterpoint.js) runs the same conditional ParticleGAN at nine positions across the screen. All nine use a common row from its learned prior, interpolated to another row over several seconds. The sixteen input conditions are six values from the current scene profile, four fast and four slower music measurements, onset contrast and horizontal position. The profile follows the learned clock through a crossing. The eight outputs shape vertical displacement, separation, bead radius, twist, color balance, light, strand spacing and emphasis. Two scan lines of the [transition field](../src/transport/cue.js) bring the new artwork in at different positions.
+
+### What failed in training
+
+A generator can follow every change in the music while ignoring almost all of its own style inputs. In our single-draw trial, alignment with the center of the desired response distribution reached **0.994**, but the change induced by swapping learned rows at a fixed cue was just **7.8%** of the reference change. This is evidence of conditional collapse in that run. Counting distinct outputs alone would have missed it.
+
+We trained [six candidates](counterpoint-results.txt) from seed zero. The discriminator sees the cue and, for packed runs, statistics across independent draws of the same cue. The temporal version also sees the change from the preceding sample while each style stays fixed. The [training examples](crossings.py) define a distribution of movements that depend on the scene and music. They are synthetic choreography driven by measured spectra. Only the adversarial game updates the generator and learned prior.
+
+| Draws per cue | Temporal scale | Steps | Validation score ↓ | Held-out variation | Held-out motion error ↓ |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 5,000 | 0.15988 | 0.078 | 0.212 |
+| 8 | 0 | 5,000 | 0.06748 | 1.027 | 0.411 |
+| 4 | 2.4 | 5,000 | 0.05528 | 1.040 | 0.245 |
+| 8 | 4.8 | 5,000 | 0.04800 | 1.073 | 0.153 |
+| 8 | 3.6 | 8,200 | 0.04452 | 0.959 | 0.139 |
+| **8** | **4.8** | **8,200** | **0.04281** | **1.027** | **0.106** |
+
+Variation is the ratio of average absolute differences between two styles to the same statistic for the training distribution. A value near one is desirable. Motion error is the mean absolute difference between predicted and target changes divided by the mean absolute target change. The 3.6 trial used eight latent dimensions. All others used six. The [existing validation score](crossings.py) combines projected distribution error, spread, center and motion error. The lowest score selected **step 7,700**. No weights or prior rows were refined afterward. These comparisons describe one seed.
+
+### Did it listen to the music?
+
+The training pool has 1,480 ordered scene pairs, with 250 reserved for validation and 250 for evaluation. The [meter encoder](memory.mjs) uses early sections of *Night Drive* and *Midwinter Waltz* plus synthetic rests, attacks and chords for training. Later sections of those scores supply validation and evaluation. Both filtered and direct measurements stay on the same side of the split. The full *Electric Reef* score is held out from this network.
+
+On *Electric Reef*, alignment was **0.851** and fell to **−0.008** when the same predictions were assigned to the wrong cues. Changing only the music while retaining the scene, position and latent row produced **99.4%** of the reference change in magnitude. Variation was 1.040, the speed ratio was 0.993 and the motion error was 0.110. The 384 learned rows gave 384 distinct outputs at the fixed test cue. On the separate held-out excerpts, keeping the same row between adjacent samples produced **12.2%** of the movement caused by switching rows every frame. These tests measure the exported network before the viewer's smoothing and do not measure artistic preference.
+
+Run [the audit](audit_counterpoint.py) after encoding the meter data. Its default mode checks the exported model against the selected validation and held-out measurements. To repeat the comparison, train once per row in [the results file](counterpoint-results.txt) with the listed `--seed`, `--latent`, `--pack`, `--temporal` and `--steps` values. Use `--names counterpoint --out build/counterpoint/TRIAL` with a different folder per row, then run `python3 training/audit_counterpoint.py --trials build/counterpoint`. The asterisk marks the winner.
+
 ## Reproduce locally
 
 Run in a separate Python environment from the repository root. The released weights use the pinned CPU builds and deterministic initialization. Different numerical libraries or processors can change which checkpoint wins. For the audio features, also install Node.js and the [score prerequisites](../README.md#build-and-verify).
@@ -344,6 +375,8 @@ python3 training/crossings.py --out build/retrained --temporal 4.8 --names legat
 python3 training/crossings.py --out build/retrained --temporal 6.4 --steps 8200 --names wave spiral ink wormhole ribbons folds
 python3 training/crossings.py --out build/retrained --steps 8200 --names pace
 python3 training/audit_crossings.py --models build/retrained
+python3 training/crossings.py --out build/retrained --names counterpoint --pack 8 --temporal 4.8 --steps 8200
+python3 training/audit_counterpoint.py --models build/retrained
 python3 training/measure.py --models build/retrained
 python3 -B -m unittest discover -s training
 ```

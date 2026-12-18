@@ -1,4 +1,4 @@
-"""Make a small offline release with only the files used at install time."""
+"""Package the Steam installation and the optional offline player kit."""
 
 import hashlib
 import json
@@ -11,6 +11,12 @@ FILES = (
     "audio/midwinter-audio.service",
     "dist/midwinter-express/index.html",
     "tools/install.py",
+    "tools/attach-player.mjs",
+    "PLAYER.md",
+    "examples/playlist.js",
+    "src/transport/art.js",
+    "src/transport/seals.js",
+    "src/transport/controls.js",
     "tools/audio-install.py",
     "notices/ParticleGAN-MIT.txt",
     "notices/three-MIT.txt",

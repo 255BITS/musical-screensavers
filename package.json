@@ -2,13 +2,13 @@
   "name": "midwinter-express",
   "description": "An offline collection of music-reactive screensavers for Steam Game Mode",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.7.0",
   "type": "module",
   "scripts": {
     "build": "node tools/build.mjs",
     "test": "node --test tests/*.test.mjs && python3 -B -m unittest discover -s tests",
     "check:variety": "node tools/variety.mjs",
-    "check:graphics": "node tools/build.mjs && node tools/smoke.mjs && node tools/build.mjs --qa && node tools/compare.mjs && node tools/effects.mjs && node tools/tour.mjs && node tools/check-coverage.mjs && node tools/holidays.mjs && node tools/radio.mjs && node tools/crossings.mjs",
+    "check:graphics": "node tools/build.mjs && node tools/smoke.mjs && node tools/build.mjs --qa && node tools/compare.mjs && node tools/effects.mjs && node tools/tour.mjs && node tools/check-coverage.mjs && node tools/holidays.mjs && node tools/radio.mjs && node tools/crossings.mjs && node tools/check-player.mjs && node tools/check-host.mjs && node tools/check-host.mjs --canvas",
     "preview": "node tools/build.mjs --qa && node tools/render.mjs",
     "lab:crossings": "node tools/build.mjs --qa && python3 -B -m tools.crossings_score && node tools/lab/capture.mjs && node tools/lab/bundle.mjs",
     "check:lab": "node tools/lab/check.mjs",
@@ -23,7 +23,10 @@
     "check:gestures": "python3 -B -m tools.electric_reef && node tools/gestures.mjs",
     "check:reef": "node tools/trailer/check.mjs --reef",
     "check:music": "node tools/trailer/check.mjs --music",
-    "check:trailer": "node tools/trailer/check.mjs"
+    "check:trailer": "node tools/trailer/check.mjs",
+    "player:demo": "npm run build && python3 -B -m tools.electric_reef && python3 -B -m tools.crossings_score && python3 -B -m tools.night_drive && node tools/player-demo.mjs",
+    "check:player": "npm run player:demo && node tools/check-player.mjs --demo && node tools/check-host.mjs && node tools/check-host.mjs --canvas",
+    "preview:player": "node tools/build.mjs --qa && node tools/player-preview.mjs"
   },
   "dependencies": {
     "three": "0.180.0"

@@ -1,0 +1,105 @@
+import { catalog } from '../holidays/catalog.js';
+import { Response } from '../radio/response.js';
+import { counterpoint } from './counterpoint.js';
+import { grid, trace } from '../transitions/paper.js';
+
+// Sample the same learned transition that draws the scene. Two scan lines
+// pass through the controls and the song's progress ribbon. This lets a lens
+// change the middle first, or a wave travel from either side. No GPU readback.
+const width = 64;
+function scanLines() {
+  const mask = { data: new Uint8ClampedArray(width * 8) };
+  const rim = { data: new Uint8ClampedArray(width * 8) };
+  let field, serial, aspect;
+  return (pass, ratio) => {
+    if (serial !== pass.serial || aspect !== ratio) {
+      serial = pass.serial;
+      aspect = ratio;
+      field = grid(pass, width, 10, ratio).subarray(8 * width * 5);
+    }
+    trace(pass, field, mask, rim, ratio);
+    return Uint8Array.from({ length: width * 2 }, (_, i) => 255 - mask.data[i * 4 + 3]);
+  };
+}
+
+// Reuse the holiday's actual ParticleGAN drawing in miniature. Quantize a
+// subset of its learned points to the size of a 64-pixel seal. No image URL,
+// markup or path commands pass to the parent.
+function drawings(nets) {
+  const cache = new Map();
+  return (name) => {
+    const key = catalog[name]?.motif ?? { illumination: 'fir', wishes: 'crystal' }[name];
+    if (!key) return null;
+    if (!cache.has(key)) {
+      const net = nets[key];
+      const points = new Float32Array(1536);
+      for (let i = 0; i < 768; i++) {
+        const row = (i * 53) % net.count;
+        net.between(row, row, 0, points, i * 2);
+      }
+      cache.set(
+        key,
+        Int8Array.from(points, (v) => Math.max(-127, Math.min(127, Math.round(v * 100))))
+      );
+    }
+    return cache.get(key);
+  };
+}
+
+// One continuous voice for the instruments, including during preloads,
+// Christmas scenes and handoffs between two different playback worlds.
+export function sceneCues(send, nets, seed) {
+  const sound = new Response(nets, seed ^ 0x95e22a41);
+  const scan = scanLines();
+  const drawing = drawings(nets);
+  const perform = counterpoint(nets.counterpoint, seed);
+  let last = -Infinity,
+    step,
+    previous,
+    moving = false,
+    ticks = 0;
+  return (time, name, pass, music, ratio) => {
+    const tick = Math.floor(time * 30);
+    if (step == null || tick < step || tick - step > 6) step = tick - 1;
+    while (step < tick) {
+      sound.step(1 / 30, music);
+      step++;
+      ticks++;
+    }
+    if (!pass && !moving && previous === name && time >= last && time - last < 0.064) return;
+    previous = name;
+    last = time;
+    moving = !!pass;
+    send({
+      type: 'midwinter-scene',
+      from: pass?.source ?? name,
+      to: name,
+      phase: pass?.controls[0] ?? 1,
+      reveal: pass ? scan(pass, ratio) : null,
+      notes: perform(ticks, name, pass, sound.memory.data),
+      before: pass ? drawing(pass.source) : null,
+      motif: drawing(name),
+      bend: pass?.controls[5] ?? 0,
+      level: 0.3 * music.level + 0.46 * sound.mass[3] + 0.24 * sound.mass[1],
+      bass: 0.59 * sound.mass[0] + 0.41 * sound.punch[0],
+      high: 0.35 * sound.punch[2] + 0.38 * sound.mass[2] + 0.27 * music.high,
+      wash: sound.wash[1],
+    });
+    ticks = 0;
+  };
+}
+
+// Optional for offline players. Accept just the normalized meter channels
+// used by Midwinter, never a media stream or an AudioContext.
+export function localSpectrum(read, fallback) {
+  if (!read) return fallback;
+  const record = read();
+  if (!record || (record.length !== 6 && record.length !== 18)) return fallback;
+  const levels = [];
+  for (let i = 0; i < record.length; i++) {
+    if (!Number.isFinite(record[i])) return fallback;
+    levels.push(Math.max(0, Math.min(1, record[i])));
+  }
+  const [bass, mid, high, beat, level, edge] = levels;
+  return { bass, mid, high, beat, level, edge, detail: levels.length === 18 ? levels.slice(6) : undefined };
+}

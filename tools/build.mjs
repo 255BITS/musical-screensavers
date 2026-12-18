@@ -48,6 +48,7 @@ for (const name of [
   ...radioModels,
   ...responseModels,
   ...passageModels,
+  'counterpoint',
 ]) {
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {

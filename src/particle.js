@@ -16,7 +16,7 @@ export class ParticleGAN {
     const inputs = (this.inputs = z + this.conditions);
     const header = motion ? 12 : 8;
     const valid = motion
-      ? h === 48 &&
+      ? (h === 48 || (conditional && h === 32 && n === 384)) &&
         (n === 1536 || (conditional && n === 384)) &&
         (out === 8 || (!conditional && out === 12)) &&
         (z === 6 || z === 8)
