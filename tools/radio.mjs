@@ -14,6 +14,11 @@ delete process.env.SCENE;
 const width = 640,
   height = 360;
 
+// Revisit the first rotation with different staging and clock choices.
+// Each check removes exactly one network at the same instant, with all
+// other inputs held fixed. A quiet score by itself can't pass this test.
+const survey = process.argv.includes('--gestures');
+const failures = [];
 async function gallery(browser, canvas) {
   const { page, errors } = await open(browser, width, height);
   const order = [],
@@ -37,7 +42,7 @@ async function gallery(browser, canvas) {
     assert.equal(initial.gl, !canvas);
     assert.equal(initial.frame.edition, 'music');
     assert.equal(initial.frame.layers, 1);
-    for (let i = 0; i < names.length * 2; i++) {
+    for (let i = 0; i < names.length * (survey ? 1 : 2); i++) {
       const { info, luma, contrast, white, change, fx, pose, transition, start, end, preload } =
         await page.evaluate(
           ({ index, canvas, count }) => {
@@ -141,10 +146,16 @@ async function gallery(browser, canvas) {
         assert.deepEqual(Object.keys(fx.gestures), responseModels);
         for (const model of responseModels) {
           const changed = fx.gestures[model].changed / (width * height);
-          assert.ok(
-            changed > (pieces[name][0] === 'light' ? 0.1 : 0.02),
-            name + ' lost its direct ' + model + ' response ' + changed
-          );
+          const visible = changed > (pieces[name][0] === 'light' ? 0.1 : 0.02);
+          if (survey && changed < (pieces[name][0] === 'light' ? 0.15 : 0.03)) {
+            const signal = fx.gestures[model].signal.flat().map((x) => x.toFixed(3));
+            console.log('Quiet', name, model, changed.toFixed(3), ...signal);
+          }
+          if (!visible) {
+            const error = name + ' lost its direct ' + model + ' response ' + changed;
+            if (survey) failures.push('Seed ' + process.env.SEED + ' ' + error);
+            else assert.fail(error);
+          }
         }
         assert.deepEqual(
           fx.layers.map((layer) => layer.name),
@@ -179,7 +190,7 @@ async function gallery(browser, canvas) {
       }
     }
     assert.equal(new Set(order.slice(0, names.length)).size, names.length);
-    assert.equal(new Set(order.slice(names.length)).size, names.length);
+    if (!survey) assert.equal(new Set(order.slice(names.length)).size, names.length);
     // A manual selection is scoped to the active viewer, even when the
     // wall clock moves to a special date while the music is playing.
     await page.clock.setFixedTime(new Date(2027, 11, 25, 12));
@@ -258,7 +269,7 @@ async function playback(browser, paired) {
     });
     await page.goto(paired ? home : base + 'index.html');
     const frame = paired ? page.frames()[1] : page.mainFrame();
-    let time = 0;
+    let tick = 0;
     for (band of [0, 5, 11, -1]) {
       const old = reads;
       const sample = await frame.waitForFunction(
@@ -273,11 +284,17 @@ async function playback(browser, paired) {
         { polling: 24, timeout: 10000 }
       );
       const music = await sample.jsonValue();
-      time += 1.35;
-      const info = await frame.evaluate(({ time, music }) => window.preview.draw(time, music), {
-        time,
-        music,
-      });
+      // Exercise the attack and release at the live cadence. A single seek
+      // of over a second looks like a wake from sleep to the Canvas clock.
+      const info = await frame.evaluate(
+        ({ tick, music }) => {
+          let result;
+          for (let i = 1; i <= 40; i++) result = window.preview.draw((tick + i) / 30, music);
+          return result;
+        },
+        { tick, music }
+      );
+      tick += 40;
       assert.ok(reads > old);
       assert.equal(info.edition, 'music');
       assert.equal(info.scene, 'keys');
@@ -405,20 +422,69 @@ async function spectrumProbe(browser, canvas) {
   );
 }
 
-let order;
-for (const canvas of [false, true]) {
-  const browser = await launch({ disable: canvas });
+if (survey) {
+  const seeds = process.argv.slice(3).map(Number);
+  if (!seeds.length)
+    seeds.push(
+      946,
+      880245,
+      8092,
+      27972,
+      8182,
+      83493,
+      615,
+      634830,
+      339,
+      776,
+      2301,
+      29565,
+      1097,
+      719,
+      45800,
+      931,
+      211,
+      239430,
+      74307,
+      388,
+      5593,
+      319,
+      148383,
+      8119
+    );
+  const browser = await launch();
   try {
-    const cycle = await gallery(browser, canvas);
-    if (order) assert.deepEqual(cycle, order);
-    order = cycle;
-    await spectrumProbe(browser, canvas);
-    await shortcut(browser);
-    await playback(browser, false);
-    await playback(browser, true);
-    await secondViewer(browser);
+    for (const seed of seeds) {
+      assert.ok(Number.isSafeInteger(seed));
+      console.log('Seed ' + seed);
+      process.env.SEED = String(seed);
+      await gallery(browser, false);
+    }
   } finally {
     await browser.close();
   }
+  assert.deepEqual(failures, []);
+  console.log(
+    seeds.length * names.length,
+    'scene visits,',
+    seeds.length * names.length * responseModels.length,
+    'network checks passed.'
+  );
+} else {
+  let order;
+  for (const canvas of [false, true]) {
+    const browser = await launch({ disable: canvas });
+    try {
+      const cycle = await gallery(browser, canvas);
+      if (order) assert.deepEqual(cycle, order);
+      order = cycle;
+      await spectrumProbe(browser, canvas);
+      await shortcut(browser);
+      await playback(browser, false);
+      await playback(browser, true);
+      await secondViewer(browser);
+    } finally {
+      await browser.close();
+    }
+  }
+  console.log('Two full rotations, field masking, handoffs and manual shortcuts passed.');
 }
-console.log('Two full rotations, field masking, handoffs and manual shortcuts passed.');

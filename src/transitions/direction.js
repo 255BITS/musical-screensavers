@@ -1,6 +1,7 @@
 import subjects from './subjects.json' with { type: 'json' };
 import cards from './scenes.json' with { type: 'json' };
 import { clamp, mix, random, smooth } from '../random.js';
+import { relay } from './relay.js';
 import { Phrase } from '../score.js';
 
 export const instruments = [
@@ -12,10 +13,16 @@ export const instruments = [
   'ribbons',
   'ink',
   'folds',
+  'lotus',
+  'droplets',
+  'weave',
+  'comet',
 ];
-export const passageModels = ['segue', 'pace', ...instruments];
+export const passageModels = ['segue', 'pace', 'relay', ...instruments];
 const steps = 24;
 export const lanes = 80;
+const radial = (k) => k === 1 || k === 4 || k === 6 || k === 8;
+const rotationWindow = 18;
 
 function phase(x, t) {
   x[12] = 2 * t - 1;
@@ -56,7 +63,11 @@ function path(model, rng, a, b, sound) {
     model.between(id, key, 0.19, strands, 16 * i, phase(x, 0.17));
     model.between(id, key, 0.19, strands, 16 * i + 8, phase(x, 0.83));
   }
-  return { points, schedule, strands, key, next, portion, condition: x, live: new Float32Array(8) };
+  // Keep one set of material decisions through the whole crossing.
+  // Sample early and late strands of this path's generator. Re-evaluating
+  // them every tick could change the petal count or teleport a raindrop.
+  const motif = Float32Array.from([1, 18, 43, 61], (i) => clamp(strands[i], -1, 1));
+  return { points, schedule, strands, motif, key, next, portion, condition: x, live: new Float32Array(8) };
 }
 
 // Project both subject distributions onto the axis of the upcoming
@@ -72,7 +83,7 @@ function framing(pass, aspect, x) {
     xx = mean(2),
     yy = mean(3);
   const k = pass.choice;
-  if (k === 1 || k === 4 || k === 6) {
+  if (radial(k)) {
     const fx = 0.27 * pass.points[4 * steps + 1],
       fy = 0.32 * pass.points[4 * steps + 2];
     const size = Math.hypot((1 + Math.abs(fx)) * aspect, 1 + Math.abs(fy));
@@ -80,7 +91,10 @@ function framing(pass, aspect, x) {
     x[10] = clamp((Math.sqrt(Math.max(spread, 0)) / size - 0.44) * 5.2, -1, 1);
     x[11] = clamp(4.1 * (Math.hypot(aspect * fx, fy) / size - 0.073), -1, 1);
   } else {
-    const angle = (k === 3 ? 0.54 : 0) + (k === 7 ? 0.21 : k === 5 ? 0.24 : 0.324) * pass.turn;
+    const angle =
+      (k === 3 ? 0.54 : k === 10 ? 0.64 : 0) +
+      (k === 7 ? 0.21 : k === 5 ? 0.24 : k === 10 ? 0.174 : k === 11 ? 0.147 : k === 9 ? 0.225 : 0.324) *
+        pass.turn;
     const c = Math.cos(angle) * pass.hand,
       s = -Math.sin(angle);
     const center = c * u + s * v;
@@ -89,14 +103,33 @@ function framing(pass, aspect, x) {
     x[11] = clamp(5 * (Math.sqrt(Math.max(variance, 0)) - 0.47), -1, 1);
   }
 }
+// Code related movements near each other without merging their identities.
+// A crest and ribbons sweep sideways, folds and honeycomb open by tile,
+// and fireflies, droplets and weave expose many small areas together.
+// Keep the other half of the input vector for this particular performance.
+const families = [0, 1, 2, 3, 4, 0, 5, 2, 6, 3, 3, 7];
+const accents = { 5: 4, 7: 0, 9: 5, 10: 2 };
+const viewScale = Math.fround(0.35);
+const framingScale = Math.fround(0.72);
+const speedScale = Math.fround(1.42);
 export function paceCondition(pass, aspect) {
   const x = new Float32Array(16);
   x.fill(-0.25, 0, 8);
-  x[pass.choice] = pass.paper ? 0.71 : 0.98;
+  x[families[pass.choice]] = pass.paper ? 0.71 : 0.98;
+  const accent = accents[pass.choice];
+  if (accent !== undefined) x[accent] = 0.07;
   x[8] = clamp(Math.log(aspect), -1, 1);
   x[9] = clamp(0.41 * pass.turn, -1, 1);
   framing(pass, aspect, x);
-  for (let j = 1; j <= 3; j++) x[11 + j] = clamp(6.5 * (pass.schedule[(j * steps) / 4] - j * 0.25), -1, 1);
+  // Use the same float32 features as the archived training examples.
+  x[8] *= viewScale;
+  x[9] *= viewScale;
+  x[10] *= framingScale;
+  x[11] *= framingScale;
+  for (let j = 1; j <= 3; j++) {
+    const travel = Math.fround(6.5 * (pass.schedule[(j * steps) / 4] - j * 0.25));
+    x[11 + j] = clamp(speedScale * travel, -1, 1);
+  }
   x[15] = pass.urgency;
   return x;
 }
@@ -186,18 +219,20 @@ export class Crossings {
       Math.floor(rng() * router.count),
       Math.floor(rng() * router.count),
       0.16,
-      new Float32Array(8),
+      new Float32Array(instruments.length),
       0,
       condition
     );
     let choice = -1,
       best = -Infinity;
+    const missing = instruments.length - new Set(recent).size;
     for (let i = 0; i < instruments.length; i++) {
       const last = recent.indexOf(i);
       if (last >= 0 && last < 3) continue;
-      // Avoid the three most recent forms. Give an absent one a turn
-      // before it can go two rotations without an appearance.
-      const vote = scores[i] + (last < 0 && recent.length === 15 ? 4 : last < 0 ? 0.13 : 0.015 * last);
+      // Only spend the last slots in a rotation on forms it hasn't seen.
+      // On the next tick at most one previously covered form can expire.
+      if (last >= 0 && rotationWindow - recent.length <= missing) continue;
+      const vote = scores[i] + (last < 0 ? 0.13 : 0.015 * last);
       if (vote > best) {
         best = vote;
         choice = i;
@@ -208,13 +243,13 @@ export class Crossings {
       choice = instruments.indexOf(override);
     }
     recent.unshift(choice);
-    if (recent.length > 15) recent.pop();
+    if (recent.length >= rotationWindow) recent.pop();
     const kind = instruments[choice];
     const curve = path(nets[kind], rng, a, b, phrase.sound);
     const center = (8 * steps) / 2;
     const v = curve.points;
-    const turn = 2.42 * v[center + 3] + 0.42 * scores[(choice + 1) % 8];
-    const hand = v[center + 5] + 0.55 * v[center + 1] + 0.25 * scores[(choice + 4) % 8];
+    const turn = 2.42 * v[center + 3] + 0.42 * scores[(choice + 1) % instruments.length];
+    const hand = v[center + 5] + 0.55 * v[center + 1] + 0.25 * scores[(choice + 4) % instruments.length];
     this.active = {
       ...curve,
       kind,
@@ -233,6 +268,7 @@ export class Crossings {
       sound: new Float32Array(4),
       scores,
     };
+    this.active.trails = relay(nets.relay, this.active, phrase.sound);
     // Training can measure the field before the timing model exists.
     if (!raw) this.active.knots = clock(nets.pace, rng, this.active, aspect);
     return this.sample();

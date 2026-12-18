@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'sha256-STYLE_HASH'; img-src data:; media-src data:">
-<title>Crossings · ParticleGAN timing study</title>
+<title>Crossings · ParticleGAN transition lab</title>
 <style>BUNDLE_STYLE</style>
 </head>
 <body>
@@ -24,7 +24,11 @@
       </svg>
       <div><div class="eyebrow">255BITS &nbsp;/&nbsp; Musical Screensavers</div><h1>Crossings</h1></div>
     </div>
-    <p>Two views of one ParticleGAN transition.<br>Only the timing changes.</p>
+    <div class="study" role="group" aria-label="Inspect a ParticleGAN transition">
+      <button id="timing" aria-pressed="true">Timing</button>
+      <button id="musicInput" aria-pressed="false">Music input</button>
+      <button id="flights" aria-pressed="false">Light trails</button>
+    </div>
   </header>
 
   <div class="setup">
@@ -41,16 +45,33 @@
     </button>
   </div>
 
+  <input type="file" id="file" accept="audio/*" hidden>
+  <div class="song" hidden>
+    <span id="track"></span>
+    <div class="scrub">
+      <canvas id="whole" width="1200" height="60" aria-hidden="true"></canvas>
+      <input id="cue" type="range" min="0" max="0" value="0" aria-label="Start of three-second excerpt">
+    </div>
+    <output for="cue" id="window"></output>
+    <button class="icon" id="forget" title="Remove song from the lab" aria-label="Remove song from the lab">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19L19 5"/></svg>
+    </button>
+  </div>
+  <p role="status" id="local"></p>
+
   <div class="pair" aria-label="Timing comparison">
     <figure>
-      <figcaption><h2>Learned timing</h2><span>Path <output id="phaseA"></output></span></figcaption>
-      <canvas id="left" width="960" height="540" aria-label="Transition with the Pace network"></canvas>
+      <figcaption><h2>Full transition</h2><span>Path <output id="phaseA"></output></span></figcaption>
+      <canvas id="left" width="960" height="540" aria-label="The full ParticleGAN transition"></canvas>
       <canvas class="ruler" id="durationA" width="960" height="10" aria-label="Time spent in each eighth of the path"></canvas>
     </figure>
     <figure>
-      <figcaption><h2>Path alone</h2><span>Path <output id="phaseB"></output></span></figcaption>
-      <canvas id="right" width="960" height="540" aria-label="The same path with endpoint easing only"></canvas>
-      <canvas class="ruler" id="durationB" width="960" height="10" aria-label="Time spent in each eighth without the Pace network"></canvas>
+      <figcaption><h2 id="comparison">Path alone</h2><span>Path <output id="phaseB"></output></span></figcaption>
+      <div class="compare">
+        <canvas id="right" width="960" height="540" aria-labelledby="comparison"></canvas>
+        <canvas id="paths" width="960" height="540" aria-label="Learned flight paths of eighty light trails" hidden></canvas>
+      </div>
+      <canvas class="ruler" id="durationB" width="960" height="10" aria-label="Time spent in each eighth of the comparison"></canvas>
     </figure>
   </div>
 
@@ -67,8 +88,8 @@
     </button>
   </div>
   <footer>
-    <p>Drag through the music to compare timing on the same path. Each strip divides the transition into eight stages. Longer segments get more time.</p>
-    <p>Both pictures stay still here so you can isolate the effect. In the screensaver, both scenes keep moving. <span id="status" role="status">Preparing the views…</span></p>
+    <p><span id="note"></span> Each strip divides the transition into eight stages. Longer segments get more time.</p>
+    <p>Drop a song to try any three seconds. The lab uses two stills and runs entirely on this device. Both scenes move in the screensaver. <span id="status" role="status">Preparing the views…</span></p>
   </footer>
   <noscript>Enable JavaScript to run the local ParticleGANs.</noscript>
 </main>

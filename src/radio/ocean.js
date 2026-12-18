@@ -11,8 +11,11 @@ export function water(w, deep, violet = false) {
       float ceiling=smoothstep(.15,.5,uv.y);
       vec2 q=vec2((uv.x-.49)/depth,1./depth);
       vec4 ripple=fieldAt(neuralA,field3,8,q*vec2(5.,3.)+.14*clock);
-      float lens=noise(vec2(q.x*14.+clock*.25,clock*.58));
-      float shafts=.16+.96*lens*lens+.51*noise(vec2(91.*q.x,clock*.49));
+      // Refraction follows the long tail of a chord. Only the ceiling
+      // and the moving shafts shear. The animal's pose stays independent.
+      vec2 drift=.29*vec2(reverb.x+.38*wash.x,reverb.z-.57*wash.w);
+      float lens=noise(vec2(q.x*14.+clock*.25,clock*.58)+drift);
+      float shafts=.16+.96*lens*lens+.51*noise(vec2(91.*q.x,clock*.49)+drift.yx);
       float occlusion=exp(-2.63*length(uv-vec2(.41,.65)));
       float caustic=fbm((q+vec2(.034*clock,0.))*vec2(5.,14.)+.3*ripple.xy);
       vec3 color=vec3(.002,.005,.023)+vec3(.004,.061,.138)*depth*depth;
@@ -93,13 +96,14 @@ export const pigment = `
   gl_FragColor=vec4(lit*alpha,1.);
 `;
 
-export const eye = (wavy = false) => `
+export const eye = (wavy = false, follow = false) => `
   float r=length(paint.xy);
   float t=atan(paint.y,paint.x);
   float spokes=.5+.5*sin(43.*t+3.4*sin(t*13.)+8.*r);
   vec3 color=mix(vec3(.19,.042,.006),vec3(1.48,.73,.125),sat(.4+paint.y+.41*spokes));
   float blink=1.-.91*pow(.5+.5*sin(.75*swift+.89*cos(swift*.65)),69.);
   vec2 q=paint.xy+vec2(.086*lens.x,.067*sin(swift*.9));
+  ${follow ? 'q-=gaze.xy*vec2(.039,.065)*(.5+.5*gaze.w);' : ''}
   q.y+=${wavy ? '.167*cos(q.x*10.)' : '.069*cos(q.x*5.)'};
   float pupil=length(q/vec2(.6,(.162+.067*punch.x)*blink));
   float border=smoothstep(.71,.9,r);

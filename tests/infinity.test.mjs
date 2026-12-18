@@ -68,7 +68,7 @@ test('Lava and Julia can alternate on the software renderer without sharing orbi
     const canvas = createCanvas(576, 324);
     const c = canvas.getContext('2d');
     c.translate(288, 162);
-    const field = () => Array.from({ length: 512 }, (_, i) => [Math.cos(i), Math.sin(i), 0, 0]);
+    const field = () => Array.from({ length: 512 }, (_, i) => [Math.cos(i), Math.sin(i), 0, 0, 0, 0, 0, 0]);
     const zero = new Float32Array(12);
     const row = {
       c,
@@ -81,9 +81,18 @@ test('Lava and Julia can alternate on the software renderer without sharing orbi
       wash: zero,
       inflect: zero,
     };
-    const bubbles = { ...row, a: field() };
+    const bubbles = {
+      ...row,
+      a: field(),
+      design: zero.slice(),
+      v: zero,
+      reverb: zero,
+      tideIn: zero,
+      tideOut: zero,
+    };
     const spiral = { ...row, a: field(), v: zero };
-    for (let t = 0; t < 2; t++) {
+    for (let t = 0; t < 4; t++) {
+      bubbles.design[6] = [-0.7, -0.1, 0.2, 0.65][t];
       for (const [scene, values] of [
         [lava, bubbles],
         [julia, spiral],

@@ -11,7 +11,7 @@ export function tabbyPerformance(nets, seed) {
   const rng = random(seed ^ 0x39298);
   const cycle = sleepCycle(nets.drowse, seed);
   const recent = [];
-  let code, action, start, pace, nextEar, twitch, direction, delay;
+  let code, action, start, pace, nextEar, twitch, direction, delay, toy;
   function begin(t = 0, length = 36, sound = quiet) {
     cycle.begin(t, length);
     const wake = cycle.pose(t);
@@ -24,6 +24,10 @@ export function tabbyPerformance(nets, seed) {
     const intent = 0.54 * code[4] + 0.211 * code[7] - 0.16 * code[9];
     const index = Math.floor(clamp(0.5 + intent, 0, 0.999) * options.length);
     action = options[index];
+    // The same Mischief sample casts a visitor. Keep gesture selection,
+    // wake time and the next visit's latent draws independent of the prop.
+    const guest = 0.71 * code[8] - 0.52 * code[7] - 0.23 * code[11];
+    toy = guest < -0.18 ? 0 : guest < 0.19 ? 1 : 2;
     recent.unshift(action);
     recent.length = Math.min(2, recent.length);
     nextEar = t + 1.22;
@@ -59,6 +63,8 @@ export function tabbyPerformance(nets, seed) {
     const startle = Math.sin(11.58 * ears) * Math.exp(-4.96 * ears);
     const wave = Math.sin((u - 1.78) * (1.65 + 0.42 * code[9]) + 0.42 * code[5]);
     p.action = action;
+    p.toy = toy;
+    p.flap = u * (6.87 + 1.61 * code[7]) + 0.673 * code[11];
     p.tail = 0.12 * startle + awake * (0.043 + 0.046 * code[11]) * Math.sin(u * speed * 5.32);
     p.ear += 0.87 * direction * startle;
     p.knead = p.rub = p.reach = p.pitch = p.mote = p.follow = 0;
@@ -90,7 +96,7 @@ export function tabbyPerformance(nets, seed) {
       p.nod += lick * active;
       p.roll = active * (-0.79 + 0.31 * wave);
     } else {
-      // One stray snow crystal passes his nose. When batted, it rises
+      // A small light passes his nose. When batted, it rises
       // from the moving paw at contact and spins out of reach.
       const bat = action === 'bat';
       const strike = 2.86 + 0.614 * code[9];
@@ -112,4 +118,21 @@ export function tabbyPerformance(nets, seed) {
     return p;
   }
   return { begin, pose, step };
+}
+
+// Reuse three trained outlines in the hearth close-up. Evaluate a fixed
+// subset once, outside the gesture. The snow and fire networks keep
+// moving the individual lights as the tabby watches them.
+export function visitorFields(nets, count) {
+  const fields = {};
+  for (const key of ['crystal', 'star', 'butterfly']) {
+    const net = nets[key],
+      dots = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      const k = (i * 673) % net.count;
+      net.run(net.prior, k * net.latent, dots, 2 * i);
+    }
+    fields[key] = [dots, 2];
+  }
+  return fields;
 }

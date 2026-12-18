@@ -970,7 +970,183 @@ function prism(c, s, t, a, b, v, f) {
   c.restore();
   disc(c, a, b, f, 31);
 }
+// Small versions of the worlds, sharing their pose and energy. Leave a
+// clear center for the learned symbol, even at controller focus.
+function polar(c, s, t, a, b, v, f) {
+  const sky = c.createLinearGradient(0, -48, 0, 32);
+  sky.addColorStop(0, '#191842');
+  sky.addColorStop(1, '#061b29');
+  c.beginPath();
+  c.arc(0, 0, 42, 0, tau);
+  fill(c, sky, 0.95);
+  c.save();
+  c.clip();
+  for (let x = -40; x <= 40; x += 2) {
+    const wave = sin(x * 0.088 + t * 0.91) + 0.48 * cos(x * 0.19 - 0.65 * t);
+    const y = -15 + 8 * wave;
+    line(c, [x, y, x + 5, y - 27 - 10 * v], wave > 0.3 ? b : a, 2, 0.27 + 0.23 * f + 0.12 * wave);
+    dot(c, x, y, 1.1, a, 0.8);
+  }
+  c.beginPath();
+  for (let x = -42; x <= 42; x += 2) {
+    c.lineTo(x, 28 - 8 * Math.abs(sin(x * 0.1)) - 6 * cos(x * 0.25));
+  }
+  stroke(c, b, 1.65, 0.8);
+  for (let i = 0; i < 3; i++) {
+    const w = 24 - i * 6,
+      x = 4 * cos(0.7 * t + i);
+    line(c, [x - w, 30 + i * 4, x + w, 30 + i * 4], a, 1.35, 0.9 - i * 0.15);
+  }
+  c.restore();
+  ring(c, 0, 0, 41, 41, 0, 0, tau, a, 2, 0.74);
+}
+
+function magnetar(c, s, t, a, b, v, f) {
+  for (let i = 0; i < 7; i++) {
+    const q = (i * tau) / 7 + 0.16 * t;
+    const depth = 12 + (2 + 5 * v) * (1 + sin(t + i * 3));
+    ring(
+      c,
+      36 * cos(q),
+      36 * sin(q),
+      depth,
+      9 + 0.7 * i,
+      q + 0.27 * sin(0.9 * t + i),
+      -2.34,
+      2.34,
+      i % 3 ? a : b,
+      1.7,
+      0.63 + 0.27 * f
+    );
+  }
+  dot(c, 0, 0, 38, '#240d19', 0.94);
+  ring(c, 0, 0, 37, 37, 0, 0, tau, a, 3.5, 0.95);
+  for (let i = 0; i < 3; i++) {
+    const arg = t * 0.25 + (i * tau) / 3;
+    ring(c, 0, 0, 32, 32, 0, arg, arg + 1.05, b, 1.9, 0.63);
+    glint(c, 37 * cos(arg), 37 * sin(arg), 3 + 2 * v, b, 0.88);
+  }
+}
+
+function koi(c, s, t, a, b, v, f) {
+  dot(c, 0, 0, 39, '#052127', 0.9);
+  for (let i = 0; i < 2; i++) {
+    c.save();
+    c.rotate(i * PI + t * 0.33);
+    const ink = i ? a : b;
+    // Long tails bend into the wake of the other fish.
+    const y = -8 + 6 * sin(t * 1.6 + i * PI);
+    c.beginPath();
+    c.moveTo(22, 24);
+    c.bezierCurveTo(4, 49, -38, 46, -43, y);
+    c.quadraticCurveTo(-35, y + 6, -32, y + 17);
+    c.quadraticCurveTo(-24, 31, -15, 26);
+    c.bezierCurveTo(-32, 32, -25, 18, -32, y);
+    c.quadraticCurveTo(-12, 27, 12, 18);
+    c.quadraticCurveTo(28, 14, 22, 24);
+    fill(c, ink, 0.64 + 0.26 * f);
+    stroke(c, ink, 1.5, 0.93);
+    dot(c, 14, 23, 2.1, '#15212b');
+    dot(c, 0, 29, 5 + 2 * v, i ? b : a, 0.83);
+    c.restore();
+  }
+}
+
+function nautilus(c, s, t, a, b, v, f) {
+  dot(c, 0, 0, 38, '#221834', 0.94);
+  c.rotate(0.19 * sin(t * 0.6));
+  const shell = (i) => 27 + 18 * i;
+  for (let i = 0; i < 13; i++) {
+    const u = i / 13,
+      q = u * tau,
+      r = shell(u);
+    c.beginPath();
+    c.arc(0, 0, r, q, q + 0.478);
+    c.quadraticCurveTo(
+      (r + 2) * cos(q + 0.1),
+      (r + 2) * sin(q + 0.1),
+      23 * cos(q - 0.13),
+      23 * sin(q - 0.13)
+    );
+    stroke(c, i % 2 ? a : b, 2.1, 0.7 + 0.22 * f);
+  }
+  for (let i = 0; i < 6; i++) {
+    const tip = 13 + 8 * i,
+      y = 47 - i * 6 + 7 * cos(t + i * 0.72);
+    c.beginPath();
+    c.moveTo(31, -4);
+    c.bezierCurveTo(51 + 4 * v, 6, tip + 20, y + 15, tip, y);
+    stroke(c, i % 2 ? b : a, 1.9, 0.8);
+  }
+}
+
+function tesla(c, s, t, a, b, v, f) {
+  dot(c, 0, 0, 36, '#0a1033', 0.95);
+  for (let i = 0; i < 6; i++) {
+    c.save();
+    c.rotate(t * 0.18 + (i * PI) / 3);
+    const q = i + t * 0.92;
+    const w = 5 + 3 * sin(q) + 5 * v;
+    line(
+      c,
+      [32, 0, 39, -w, 42, w * 0.5, 49, -w * 0.2, 52 + 3 * cos(q), w],
+      i % 2 ? b : a,
+      2,
+      0.72 + 0.23 * f
+    );
+    ring(c, 0, 0, 34, 34, 0, -0.33, 0.32, a, 2.4, 0.9);
+    dot(c, 53 + 3 * cos(q), w, 2.5, b, 0.94);
+    c.restore();
+  }
+}
+function cymatics(c, s, t, a, b, v, f) {
+  dot(c, 0, 0, 37, '#071630', 0.93);
+  for (let i = 0; i < 96; i++) {
+    const q = (tau * i) / 96;
+    const u = sin(4 * q - 0.32 * t);
+    const r = 35 + 9 * u + 4 * cos(2 * q - t) * v;
+    dot(c, r * cos(q), r * sin(q), 1.15 + 0.8 * f, u > 0 ? a : b, 0.91);
+    if (!(i % 2)) dot(c, (74 - r) * cos(q), (74 - r) * sin(q), 1.5, u > 0 ? b : a, 0.85);
+  }
+}
+function opal(c, s, t, a, b, v, f) {
+  bulb(c, a, b, f);
+  for (let i = 0; i < 3; i++) {
+    const q = (tau * i) / 3 + t * 0.216;
+    const x = 41 * cos(q),
+      y = 41 * sin(q),
+      r = 6 + 3 * i + 1.5 * v;
+    dot(c, x, y, r, '#182549', 0.74);
+    ring(c, x, y, r, r, 0, 0, PI, i % 2 ? a : b, 1.6, 0.93);
+    ring(c, x, y, r, r, 0, PI, tau, i % 2 ? b : a, 1.6, 0.83);
+    ring(c, x, y, r * 0.65, r * 0.65, 0, 3.56, 4.64, '#fff', 1.83, 0.85);
+  }
+}
+function vault(c, s, t, a, b, v, f) {
+  for (let i = 0; i < 3; i++) {
+    const r = 43 - 6 * i,
+      top = 2 * i - 6;
+    c.beginPath();
+    c.moveTo(-r, 32);
+    c.arc(0, top, r, PI, tau);
+    c.lineTo(r, 32);
+    c.closePath();
+    if (!i) fill(c, '#160f37', 0.94);
+    stroke(c, i % 2 ? a : b, 2, 0.58 + 0.24 * f + 0.11 * sin(i * 0.72 + t));
+    for (const side of [-1, 1]) line(c, [r * side, 32, (r + 6) * side, 39], a, 1.88, 0.91);
+  }
+  glint(c, 0, -42, 5 + 2 * v, '#fff', 0.88);
+}
+
 const forms = {
+  polar,
+  magnetar,
+  koi,
+  nautilus,
+  tesla,
+  cymatics,
+  opal,
+  vault,
   train: carriage,
   arms: tentacles,
   tide: jelly,

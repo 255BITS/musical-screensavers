@@ -36,3 +36,15 @@ test('a tabby wakes, squints at the peak of the yawn, licks its nose and dozes o
   assert.ok(times.size > 55);
   assert.equal(net.evaluations - before, 130);
 });
+
+test('even the latest, slowest wake returns focus before a musical cut', () => {
+  const slow = { sample: () => new Float32Array(8).fill(1) };
+  const cycle = sleepCycle(slow, 11);
+  for (const length of [26, 30, 43]) {
+    cycle.begin(0, length);
+    const { start, pace } = cycle.pose(0);
+    assert.ok(start >= 5.2);
+    assert.equal(cycle.pose(start + pace * 3).focus, 1);
+    assert.ok(cycle.pose(length - 1.25).focus < 1e-8);
+  }
+});

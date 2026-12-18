@@ -2,8 +2,7 @@ import * as T from 'three';
 import { fieldsGLSL } from './neural.js';
 import { billboards, shader, uniform, additive, noCull } from './world.js';
 import { cue, framing, greeting } from './greetings.js';
-import { smooth } from './random.js';
-import { verseIndex } from './score.js';
+import { winterVerse } from './verses.js';
 import { accents } from './shaders.js';
 
 const layout = /* glsl */ `
@@ -171,74 +170,17 @@ export function inscription(w, message, placed = false, crest = w.emblem) {
 
 // Handwritten lines keep the message readable. The verse generator chooses
 // which one, the pen direction, shape of the flight, timing, color and scale.
-const greetings = {
-  wishes: [
-    ['All is', 'Bright'],
-    ['Under the', 'Northern Lights'],
-    ['Make a', 'Wish'],
-    ['A little', 'Christmas Magic'],
-    ['Let it', 'Snow'],
-    ['Silent', 'Night'],
-    ['Peace on', 'Earth'],
-    ['Winter', 'Wonderland'],
-    ['A sky full of', 'Stars'],
-  ],
-  railway: [
-    ['Next stop', 'Christmas'],
-    ['All aboard', 'Midwinter Express'],
-    ['Northbound', 'At Midnight'],
-    ['Special delivery', 'North Pole'],
-    ['Home for', 'Christmas'],
-  ],
-};
-const christmasDay = {
-  wishes: [
-    ['Merry', 'Christmas'],
-    ['Comfort and', 'Joy'],
-    ['Joy to', 'the World'],
-    ['A Christmas', 'Wish'],
-    ['Peace on', 'Earth'],
-  ],
-  railway: [
-    ['Home for', 'Christmas'],
-    ['Special delivery', 'Just for You'],
-    ['All aboard', 'the Christmas Star'],
-    ['Next stop', 'Christmas Morning'],
-    ['A very merry', 'Christmas'],
-  ],
-};
-
 export function dedication(w, scene, edition) {
   if (typeof document === 'undefined') return null;
-  const lake = scene === 'wishes';
-  const festive = edition?.name === 'musicbox';
-  const lines = (festive ? christmasDay : greetings)[scene];
-  let previous, current, hand, onset, span;
+  const verse = winterVerse(scene, edition);
   const pen = inscription(
     w,
-    () => ({ heading: current[0], script: current[1] }),
-    lake,
-    festive ? w.models.nets.carol.table() : null
+    verse.message,
+    scene === 'wishes',
+    edition?.name === 'musicbox' ? w.models.nets.carol.table() : null
   );
   return (t, age, duration, position) => {
-    const v = w.take.verse;
-    if (hand !== v) {
-      hand = v;
-      const choices = lines.filter((p) => p !== current && p !== previous);
-      previous = current;
-      current = choices[verseIndex(v, choices.length)];
-      span = (lake ? 17.3 : 13.64) + 2.967 * v[6];
-      onset = lake ? (0.46 + 0.194 * v[9]) * duration : duration - 6.31 + 1.384 * v[9];
-    }
-    const q = (age - onset) / span + 0.412;
-    const state = pen(t, q, 0, position);
-    return {
-      ...state,
-      words: current.join(' '),
-      writingAt: t + (0.266 - q) * span,
-      opensAt: onset - 0.354 * span,
-      endsAt: onset + 0.364 * span,
-      cover: smooth(0.068, 0.186, q) * (1 - smooth(0.636, 0.771, q)),
-    };
+    const { q, ...state } = verse.read(t, age, duration, w.take.verse);
+    return { ...pen(t, q, 0, position), ...state };
   };
 }

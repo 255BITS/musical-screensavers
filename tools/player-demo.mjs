@@ -4,6 +4,7 @@ import { withPlayer } from './attach-player.mjs';
 
 const tracks = [];
 for (const [id, title] of [
+  ['afterimages', 'Afterimages'],
   ['electric-reef', 'Electric Reef'],
   ['crossings', 'Crossings'],
   ['night-drive', 'Night Drive'],

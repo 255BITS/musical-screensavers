@@ -2,6 +2,7 @@ import * as T from 'three';
 import { Parts, RIGHT, gold, brass, metal, lit } from '../craft.js';
 import { TAU } from '../random.js';
 import { studio, backdrop, scatter, sheet, batch, additive, lightLayers } from './stage.js';
+import { satellites, transit, concourse } from './encounters.js';
 import { heavens } from './sky.js';
 
 export function orrery(models, seed) {
@@ -109,6 +110,7 @@ export function orrery(models, seed) {
     });
     planets.push({
       g: f.bake(),
+      trail: new T.Vector4(r, h, 0, 0.82 + 0.23 * c[7] + 0.18 * a[5]),
       angle: j * 2.4 + 0.47 * a[0] + 0.27 * c[3],
       speed: (0.79 + 0.18 * a[4]) / r ** 1.27,
     });
@@ -130,6 +132,27 @@ export function orrery(models, seed) {
       );
     });
   }
+  // Trace the actual planetary gears. A traveling reflection crosses
+  // each enamel track on a note while the planet keeps its own speed.
+  w.uniforms.gears = { value: planets.map((p) => p.trail) };
+  sheet(
+    w,
+    8,
+    2,
+    56,
+    `
+    vec4 gear=gears[idx];
+    float lag=st.y;
+    float angle=gear.z-lag*gear.w;
+    float ribbon=(st.x-.5)*(.071+.031*B.z+.063*punch[idx%3]);
+    float radius=gear.x+ribbon;
+    p=vec3(radius*cos(angle),gear.y,-radius*sin(angle));
+    paint=mix(dye[0],dye[2],sat(.57+.42*A.w+.16*E.y));
+    float light=bell(5.*sin(2.73*lag-.97*swift+F.z+.62*inflect.y));
+    alpha=sq(1.-lag)*(.14+.24*beat(idx)+light*(.23+.52*punch.y));
+  `,
+    { code: 'uniform vec4 gears[8];', material: additive }
+  );
   scatter(
     w,
     5040,
@@ -138,7 +161,8 @@ export function orrery(models, seed) {
     float k=float(j),r=1.12+.414*k+max(0.,k-3.)*.164;
     float theta=.19*swift/r+tau*fract(id*.618)+.86*A.x+.33*D.z;
     p=vec3(cos(theta)*r,-.97+.078*k,sin(theta)*r);
-    p.y+=.07*B.y+(.12+.18*E.z)*beat(j)+.057*C.x+.21*punch.x*sin(theta+.82*k)+.19*wash.w*E.y;
+    p.y+=.07*B.y+(.12+.18*E.z)*beat(j)+.057*C.x+(.12*punch.x+.086*inflect.w)*sin(theta+.82*k)+.19*wash.w*E.y;
+    p.y+=.069*inflect.x*cos(3.*theta-1.76*swift+E.z);
     size=.039+.018*B.z+.013*F.x+.027*pluck[j];
     paint=mix(dye[0],dye[2],sat(.46+.55*A.w+.37*E.y));
     alpha=.079+.53*beat(j)+.34*crest(u)+.15*punch.z;
@@ -146,14 +170,14 @@ export function orrery(models, seed) {
   );
   w.updates.push(() => {
     const v = w.movement.pose;
-    planets.forEach(
-      ({ g, angle, speed }, i) =>
-        (g.rotation.y =
-          angle +
-          speed * w.time +
-          0.029 * w.movement.resonance[i] +
-          0.064 * w.movement.response.wash[1] * Math.cos(i))
-    );
+    planets.forEach(({ g, angle, speed, trail }, i) => {
+      g.rotation.y =
+        angle +
+        speed * w.time +
+        0.029 * w.movement.resonance[i] +
+        0.064 * w.movement.response.wash[1] * Math.cos(i);
+      trail.z = g.rotation.y;
+    });
     const turn = w.time * 0.084 + 0.68 * v[4] + 0.077 * w.movement.response.reverb[0],
       incline = 0.414 + 0.22 * v[5] + 0.091 * Math.sin(0.27 * w.time);
     const r = 10.9 + 1.31 * v[6];
@@ -276,9 +300,24 @@ export function pulsar(models, seed) {
 export function rings(models, seed) {
   const w = studio(models, seed, 'rings', { bloom: 0.093, exposure: 0.885 });
   w.palette([0x614162, 0xf29e6e, 0xffedaf], [0x213071, 0x46c2da, 0xd0f4ff], [0x633468, 0xdb7393, 0xffdeb3]);
+  const route = satellites(w.design);
+  w.uniforms.cyclone = {
+    value: new T.Vector4(route.latitude, route.width, route.longitude, route.circulation),
+  };
+  const lunar = (w.uniforms.lunar = { value: new Float32Array(4) });
+  const shepherd = (w.uniforms.shepherd = { value: new Float32Array(4) });
   // Ray-sphere intersections let the ring system cast a moving shadow
   // on the clouds, and let the planet eclipse individual ringlets.
   const equator = `
+    uniform vec4 lunar,shepherd;
+    vec3 center(vec4 satellite,vec3 pole) {
+      return vec3(pole.y,-pole.x,0.)*satellite.x+pole*satellite.y+vec3(0.,0.,satellite.z);
+    }
+    float shade(vec3 delta,vec3 light,float r) {
+      float axial=dot(delta,light);
+      float width=.02+.011*max(axial,0.);
+      return smoothstep(0.,.13,axial)*(1.-smoothstep(r-width,r+width,length(cross(delta,light))));
+    }
     vec3 axis(){
       vec2 x=turn(-.36+.29*movement.w+.1*cos(swift*.15))*vec2(0.,1.);
       return vec3(x,0.);
@@ -293,6 +332,35 @@ export function rings(models, seed) {
     `
     ${heavens}
     ${equator}
+    uniform vec4 cyclone;
+    // Two scales of impact basin. Keep the mineral grain locked to
+    // the rock, with a changing glimmer in the icy seams on its dark side.
+    float crater(vec2 q){
+      vec2 tile=floor(q);
+      vec2 d=fract(q)-.5+.284*(vec2(hash21(tile),hash21(tile+6.24))-.5);
+      float size=.062+.224*pow(hash21(tile-7.11),2.);
+      float r=length(d)/size;
+      float inner=1.-smoothstep(.5,1.,r);
+      return .44*bell(6.1*(r-1.02))-.39*inner+.17*inner*dot(d,vec2(.77,.64))/size;
+    }
+    vec3 stone(vec3 n,vec3 ray,vec3 centerPt,vec3 sun,bool inner){
+      vec2 rock=vec2(atan(n.x,n.z),asin(clamp(n.y,-1.,1.)));
+      vec2 q=rock*vec2(1.1,1.74)+salt+vec2(swift*.082,0.);
+      float ridges=fbm(q*4.1);
+      float ancient=crater(q*2.9)+.48*crater(q*8.1);
+      float face=sat(dot(n,-ray));
+      vec3 slate=mix(vec3(.173,.109,.097),vec3(.906,.882,.71),sat(ridges+.45*ancient));
+      vec3 ice=mix(slate,dye[2],inner?.46:.17);
+      float day=dot(sun,n)+.069*ancient;
+      float night=shade(-centerPt,sun,2.21);
+      ice*=max(.154,.7+.53*ridges+.63*ancient);
+      ice*=.032+.97*sat(day)*(1.-.94*night);
+      float crack=bell(22.*(ridges-.62));
+      vec4 rill=fieldAt(neuralB,field3,8,q+.19*tideOut.xy);
+      ice+=dye[1]*(.01+.164*crack*(.47+.32*rill.w+.29*punch.y))*(1.-smoothstep(-.53,.54,day));
+      ice+=dye[2]*sq(1.-face)*(.046+.19*sat(day+.32));
+      return ice;
+    }
     float gravel(float r){
       float v=smoothstep(2.65,3.13,r)*(1.-smoothstep(5.43,5.51,r));
       v*=.22+.78*smoothstep(3.32,3.35,r);
@@ -303,11 +371,19 @@ export function rings(models, seed) {
     vec3 sky(vec3 ray,vec2 xy){
       vec3 eye=cameraPosition,Y=axis();
       vec3 sun=normalize(vec3(-1.,.7,.215+.43*lens.x));
+      if(cyclone.x<0.)sun=reflect(sun,Y);
       vec3 space=heavens(ray)*.67;
       float halo=length(cross(eye,ray))-2.21;
+      vec3 moon=center(lunar,Y),little=center(shepherd,Y);
       float t=hit(eye,ray,2.21);
+      float big=hit(eye-moon,ray,lunar.w);
+      float small=shepherd.w>0.?hit(eye-little,ray,shepherd.w):1e3;
       float v=-dot(Y,eye)/(dot(Y,ray)+1e-6);
-      if(t<100.){
+      if(min(big,small)<t){
+        t=min(big,small);
+        vec3 centerPt=small<big?little:moon;
+        space=stone(normalize(eye+t*ray-centerPt),ray,centerPt,sun,small<big);
+      }else if(t<100.){
         vec3 pt=eye+ray*t;
         vec3 n=pt/2.21;
         float h=dot(n,Y);
@@ -320,10 +396,35 @@ export function rings(models, seed) {
         float layer=noise(vec2(salt,curl*24.+.5*swirls));
         float pigment=swirls+.48*layer+.13*cloud+.163*noise(vec2(curl*71.,salt))+.17*(1.-h*h);
         float diffuse=dot(n,sun);
-        float scale=-dot(pt,Y)/dot(sun,Y);
+        float pitchSun=dot(sun,Y);
+        float scale=-dot(pt,Y)/(abs(pitchSun)<.0001?.0001:pitchSun);
         float shadow=scale>0.?gravel(length(pt+sun*scale)):0.;
+        shadow=max(shadow,shade(moon-pt,sun,lunar.w));
         float edge=pow(1.-sat(dot(-ray,n)),3.7);
-        vec3 base=ramp(sat(pigment))*(.007+(.068+.98*sat(diffuse))*(1.-.75*shadow));
+        // Carry a long-lived storm along the cloud belt. The curl carries
+        // the same bands into the vortex before the eye becomes visible.
+        float longitude=mod(u.x+.137*swift+cyclone.z+pi,tau)-pi;
+        vec2 storm=vec2(.552*longitude,h-cyclone.x)/cyclone.y;
+        float radius=length(storm);
+        // Low notes thicken a cloud belt. The planet itself stays in orbit.
+        pigment+=.079*mass.x*sin(19.*h+2.83*longitude)+.051*lean.y;
+        vec3 material=ramp(sat(pigment));
+        if(radius<1.79){
+          float edge=1.-smoothstep(1.06,1.76,radius);
+          vec2 swirled=turn(cyclone.w*(5.62*bell(radius*1.12)+.447*edge))*storm;
+          vec4 flow=fieldAt(neuralB,field3,8,swirled+.013*swift);
+          vec2 ridge=vec2(3.7*swirled.x,15.*swirled.y)+.163*flow.yz+salt;
+          float lace=fbm(ridge+.253*eddy.xz)+.117*eddy.y;
+          float r=radius+.119*(lace-.5)+.032*flow.w;
+          float rain=.244*noise(vec2(7.55*r+lace,salt))+.53*lace+.188;
+          float wall=bell(12.1*(r-.717))+.69*bell(19.*(r-1.01));
+          vec3 cloud=mix(dye[0],dye[2],sat(rain+.13*flow.y));
+          cloud=mix(cloud,mix(vec3(.67,.189,.064),dye[1],.46)*(.43+rain),1.-smoothstep(.46,.789,r));
+          cloud+=dye[2]*(.37*wall+.054*mass.y*edge);
+          cloud*=.36+.64*smoothstep(.061,.228,r);
+          material=mix(material,cloud,.83*edge);
+        }
+        vec3 base=material*(.007+(.068+.98*sat(diffuse))*(1.-.75*shadow));
         space=base+vec3(.008,.011,.029)+dye[2]*edge*(.05+.59*sat(diffuse+.34));
       }else space+=dye[2]*exp(-halo*15.)*(.19+.13*dot(sun,normalize(eye-ray*dot(ray,eye))));
       if(v>0. && v<t){
@@ -339,6 +440,7 @@ export function rings(models, seed) {
         float a=beat(band)+.47*punch.z*bell(3.48*sin(r*6.-1.16*swift));
         vec3 ice=mix(dye[1],dye[2],sat(.28+.55*broad+.36*grain.w+.33*a+.19*wash.x));
         float occluded=(1.-smoothstep(2.09,2.27,length(cross(pt,sun))))*step(dot(pt,sun),0.);
+        occluded=max(occluded,shade(moon-pt,sun,lunar.w));
         space=mix(space,ice*(.25+lines*.4+.34*broad)*mix(1.,.071,occluded)*shimmer(a+.69*crest((r-2.7)*.37)),sat(dust*l));
       }
       return space;
@@ -355,21 +457,27 @@ export function rings(models, seed) {
     p=vec3(Y.y,-Y.x,0.)*r*cos(a)+vec3(0.,0.,r*sin(a));
     p+=Y*(.063*C.w+.083*E.z+.056*A.y+.061*D.x*beat(idx));
     vec3 v=p-cameraPosition;
-    float sun=dot(normalize(p),normalize(vec3(-1.,.71,.27)));
+    vec3 lamp=normalize(vec3(-1.,.7,.215+.43*lens.x));
+    float sun=dot(normalize(p),lunar.y<0.?reflect(lamp,Y):lamp);
     size=(.046+.023*B.x+.021*F.x)*(.54+.74*hash21(vec2(salt,id)));
     paint=mix(dye[1],dye[2],sat(.42+.58*D.x+.31*E.y));
-    alpha=step(length(v),hit(cameraPosition,normalize(v),2.21))*
+    vec3 ray=normalize(v);
+    float stop=min(hit(cameraPosition,ray,2.21),hit(cameraPosition-center(lunar,Y),ray,lunar.w));
+    if(shepherd.w>0.)stop=min(stop,hit(cameraPosition-center(shepherd,Y),ray,shepherd.w));
+    alpha=step(length(v),stop)*
       (.215+.17*sun+.19*beat(idx)+.106*B.y);
   `,
     { code: equator }
   );
   w.updates.push(() => {
     const v = w.movement.pose;
+    transit(route, w.time, false, lunar.value);
+    transit(route, w.time, true, shepherd.value);
     const tilt = -0.36 + 0.29 * v[11] + 0.1 * Math.cos(0.15 * w.time);
-    const h = 2.39 + 0.86 * v[5] + 0.47 * Math.sin(w.time * 0.233);
+    const h = route.side * (2.39 + 0.86 * v[5] + 0.47 * Math.sin(w.time * 0.233));
     w.view(
       [-Math.sin(tilt) * h, Math.cos(tilt) * h, 10.66 + 1.21 * v[6]],
-      [0.83 * Math.sin(0.17 * w.time) + 0.69 * v[4], 0.48 * v[7], 0],
+      [0.83 * Math.sin(0.17 * w.time) + 0.69 * v[4], route.side * 0.48 * v[7], 0],
       33.2,
       1.52
     );
@@ -422,7 +530,7 @@ export function stardust(models, seed) {
     vec3 dust=mix(dye[1],dye[2],sat(.68+gas-.61*nursery+.24*wash.x));
     paint=mix(vec3(1.,.93,.72),mix(dye[0],dust,smoothstep(.06,.42,d)),smoothstep(.002,.097,d));
     float lane=bell((C.z+.39*B.z+.38*E.x-.34)*4.2);
-    float wave=bell((d+.12-fract(swift*.16)*1.32)*10.);
+    float wave=bell((d+.31-fract(swift*.13)*1.62)*10.);
     float power=(1.-smoothstep(.72,1.,d))*(.68+.39*D.x+.21*E.w)
       *(1.-.87*lane)*(.23+.68*smoothstep(.04,.4,d))*(1.+wave*(.22+.63*punch.w)+.32*nursery*punch.x);
   `;
@@ -488,27 +596,63 @@ export function stardust(models, seed) {
 }
 export function redshift(models, seed) {
   const w = studio(models, seed, 'redshift', { bloom: 0.161 });
-  w.palette([0x34e5ff, 0x4522c2, 0xff5341], [0x87ffd9, 0x1126ba, 0xff9c15], [0x329bff, 0xdb1a7a, 0xffd66e]);
+  const passage = concourse(w.design);
+  if (passage.hall === 2) w.palette([0x13efc9, 0x384597, 0xffc655], [0xf6bb42, 0x6d145b, 0x5ceafa]);
+  else if (passage.hall === 1) w.palette([0xc6efff, 0x6552c8, 0xff8d55], [0x85fcfc, 0x16499a, 0xf7b04c]);
+  else
+    w.palette([0x34e5ff, 0x4522c2, 0xff5341], [0x87ffd9, 0x1126ba, 0xff9c15], [0x329bff, 0xdb1a7a, 0xffd66e]);
+  const { hall, side, fold, twist, tilt, speed } = passage;
+  w.uniforms.passage = { value: new T.Vector4(hall, fold, twist * side, speed) };
+  w.uniforms.outlook = { value: new T.Vector2(side, tilt) };
   backdrop(
     w,
     `${heavens}
+    uniform vec4 passage;
+    uniform vec2 outlook;
     vec3 sky(vec3 ray,vec2 xy){
       float r=length(ray.xy);
-      return heavens(ray)*.3+dye[1]*.33*bell(12.*r)+dye[0]*.19*bell(43.*r);
+      vec3 c=heavens(ray)+dye[1]*.33*bell(12.*r)+dye[0]*.19*bell(43.*r);
+      if(passage.x!=1.)return c*.5;
+      // An orbit seen through successive windows. The view belongs
+      // to the sky so the horizon cannot rotate with the carriage.
+      vec2 uv=ray.xy/max(.31,-ray.z);
+      vec2 center=vec2(outlook.x*(1.16+.21*sin(.14*swift)),outlook.y+.23*cos(.17*swift));
+      vec2 q=turn(.28*outlook.x+.26*outlook.y)*(uv-center)/.83;
+      float d=length(q);
+      float air=bell(8.*(d-1.));
+      c+=mix(dye[0],dye[1],.31)*air*.63;
+      if(d<1.){
+        vec3 n=vec3(q,sqrt(max(0.,1.-d*d)));
+        vec2 p=q+vec2(.12*swift,.17*n.z);
+        float gas=fbm(p*vec2(4.2,12.));
+        float bands=.5+.5*cos(23.*p.y+2.75*gas+.61*n.x);
+        float day=sat(dot(n,normalize(vec3(-.73*outlook.x,.67,-.24))));
+        vec3 land=mix(dye[1]*.39,dye[2],sat(.96*gas+.34*bands));
+        c=mix(vec3(.006,.011,.039),land,.096+.88*day)+.43*air*dye[0];
+      }
+      float satellite=length(uv+center*.67)-.133;
+      c+=dye[2]*.59*bell(61.*satellite);
+      if(satellite<0.) c=mix(c,vec3(.012,.008,.031),smoothstep(.0,.009,-satellite));
+      return c;
     }`
   );
   // Twelve faces run on separate bands. The center of the passage
   // follows a smooth rail and the carriage leans into each turn.
   const rail = `
+    uniform vec4 passage;
     vec3 route(float z,float facet,float radius,float side){
-      float a=(facet+.5)*tau/12.+.32*sin(z*.058+swift*.18)+.39*lens.w+.078*wash.y+.038*lean.z;
-      radius+=.097*mass.x*sin(.37*z+2.6*swift)+.142*wash.z;
+      float a=(facet+.5)*tau/12.+passage.z*sin(z*.058+swift*.18)+.39*lens.w+.037*wash.y+.024*tideOut.y+.029*lean.z;
+      a+=passage.y*2.33*sin(.097*z+.29*swift);
+      radius+=.047*mass.x*sin(.37*z+2.14*swift)+.094*wash.z;
       vec2 center=vec2(1.3*sin(z*.064+.41*swift),.86*cos(z*.076+.31*swift));
-      vec2 pos=turn(a)*vec2(radius,side*.26795*radius);
+      // Interpolate between the two radii at shared corners. All
+      // twelve faces meet even when alternate vertices fold inward.
+      float fold=passage.y*cos(facet*pi);
+      vec2 pos=turn(a)*vec2(1.-fold*side,(side-fold)*.26794919)*radius;
       return vec3(pos+center,z);
     }
     // Share the same arc length between the wall, ribs and streaks.
-    float track(){return swift*1.11+travel*.077;}
+    float track(){return passage.x==1.?mix(.71*clock,swift*passage.w,.54)+travel*.057:swift*passage.w+travel*.077;}
   `;
   sheet(
     w,
@@ -523,6 +667,8 @@ export function redshift(models, seed) {
     {
       code: rail,
       fragmentCode: rail,
+      material: { transparent: hall === 1 },
+      order: -1,
       fragment: `
     float z=-at.z+track();
     float tile=fract(z/5.);
@@ -537,7 +683,25 @@ export function redshift(models, seed) {
     vec3 base=vec3(.009,.016,.039)*dark*(1.6+.39*cos(tile*7.5));
     base+=paint*(.08*bell((edge-.46)*9.)+.05*stripe+.48*strip*(.24+dash));
     base+=dye[1]*.082*(.29+fbm(local*vec2(3.,16.)));
-    gl_FragColor=vec4(mix(base*(.86+.51*alpha),dye[1]*.22,smoothstep(26.,114.,-at.z)),1.);
+    vec2 uv=abs(local-.5);
+    float coverage=1.;
+    if(passage.x==1.){
+      float pane=length(max(uv-vec2(.303,.277),0.))-.091;
+      // Blend the actual glass into the sky over the pixel footprint.
+      // A binary hole can flicker across an entire ring of windows.
+      float fw=clamp(fwidth(pane),.006,.129);
+      float edge=smoothstep(-1.32*fw,1.32*fw,pane);
+      coverage=mix(.17+.17*bell(9.*pane),1.,edge);
+      base+=paint*(.16+.24*alpha+.16*punch.z)*bell((pane-.016)/fw)*.006/fw;
+    }else if(passage.x==2.){
+      float leaf=uv.x*1.32+uv.y;
+      float etched=abs(abs(leaf-.34)-.048);
+      float fw=max(.011,fwidth(leaf));
+      vec3 enamel=mix(paint,dye[2],smoothstep(.02,.22,uv.x));
+      base+=enamel*(.19+.36*alpha+.09*punch.y)*bell(etched/fw)*.011/fw;
+      base+=paint*bell(6.*leaf)*(.27+.55*alpha);
+    }
+    gl_FragColor=vec4(mix(base*(.86+.51*alpha),dye[1]*.22,smoothstep(26.,114.,-at.z)),coverage);
   `,
     }
   );
@@ -557,13 +721,19 @@ export function redshift(models, seed) {
     float t=kind<2?0.:kind==2?.48:-.41;
     float dz=kind==0?.57:kind==1?.16:.28;
     if(kind>1) t+=.17*E.w;
-    r-=.117*strength+.078*C.w+.11*movement.x;
-    p=route(z+q.z*dz+(kind>1?.38:0.),f,r,2.*q.x*span+t);
+    // Lift the lit plaque out of its bracket on both axes. Coplanar
+    // faces used to trade depth on even a microscopic camera change.
+    if(kind==3) r-=.054;
+    // Keep the struts under the slow envelope. The bright inlay and
+    // passing tracers still respond at the front of the note.
+    r-=.062*strength+.044*mass[face%3]+.064*C.w+.083*movement.x;
+    p=route(z+q.z*dz+(kind==3?.427:kind==2?.38:0.),f,r,2.*q.x*span+t);
     vec3 hue=mix(dye[0],dye[2],smoothstep(-.43,.53,A.x+.71*D.z+.43*movement.z));
     float d=smoothstep(14.,106.,-p.z);
     float mark=(kind==1||kind==3)?1.:0.;
-    float hot=.51*strength+.45*crest(f/12.)+.395*glintHit[face%3];
+    float hot=.394*strength+.391*crest(f/12.)+.49*glintHit[face%3]+.073*punch.y;
     paint=mix(vec3(.024,.046,.081)*(.88+.39*normal.z),hue*(.55+.56*F.y)*shimmer(hot),mark);
+    if(passage.x==1.)paint*=mix(1.26,.82,mark);
     paint=mix(paint,dye[1]*.14,d);
     alpha=mark;
   `,
@@ -594,7 +764,7 @@ export function redshift(models, seed) {
     float width=max(taper*1.78,21.*max(1.,-atZ+.6)/(dist*railHeight*projectionMatrix[1][1]));
     p=route(atZ,a,dist,(st.x-.5)*width);
     paint=mix(dye[0],dye[2],sat(.52+.73*B.y+.31*F.w));
-    alpha=(.71+.62*beat(idx)+.11*glintHit.z)*st.y*smoothstep(-87.,-22.,z)*taper/width;
+    alpha=(.68+.61*beat(idx)+.21*glintHit.z)*st.y*smoothstep(-87.,-22.,z)*taper/width;
   `,
     {
       code: rail + 'uniform float railHeight;',

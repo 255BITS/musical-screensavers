@@ -5,30 +5,48 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, rename } from 'node:fs/promises';
 import { launch, open } from './browser.mjs';
-import { excerpt, playScore } from './cut.mjs';
+import { excerpt, playScore, afterimagesClips } from './cut.mjs';
 
 const fps = 30;
-const levels = JSON.parse(await readFile('build/electric-reef.json', 'utf8'));
-const cues = [
-  { name: 'railway', in: 0, fade: 0, seed: 28, start: -3.14 },
-  { name: 'medusa', in: 3.62, fade: 2.76, transition: 'wave', seed: 2191386903 },
-  { name: 'octopus', in: 7.69, fade: 2.62, transition: 'fireflies', seed: 2067704634 },
-  { name: 'mosaic', in: 11.77, fade: 2.46, transition: 'spiral', seed: 2067704634 },
-  { name: 'julia', in: 15.85, fade: 2.3, transition: 'honeycomb', seed: 2067704634 },
-  { name: 'pulsar', in: 19.66, fade: 2.68, transition: 'ribbons', seed: 6709 },
-];
+const afterimages = process.argv.includes('--afterimages');
+const cut = afterimages
+  ? { name: 'afterimages', title: 'Afterimages', audio: 'afterimages', start: 0, duration: 52 }
+  : { name: 'now-playing', title: 'Electric Reef', audio: 'electric-reef', start: 40, duration: 64 };
+const length = cut.duration - cut.start + 1;
+const levels = JSON.parse(await readFile('build/' + cut.audio + '.json', 'utf8'));
+const cues = afterimages
+  ? afterimagesClips
+  : [
+      { name: 'railway', in: 0, fade: 0, seed: 28, start: -3.14 },
+      { name: 'medusa', in: 3.62, fade: 2.76, transition: 'wave', seed: 2191386903 },
+      { name: 'octopus', in: 7.69, fade: 2.62, transition: 'fireflies', seed: 2067704634 },
+      { name: 'mosaic', in: 11.77, fade: 2.46, transition: 'spiral', seed: 2067704634 },
+      { name: 'julia', in: 15.85, fade: 2.3, transition: 'honeycomb', seed: 2067704634 },
+      { name: 'pulsar', in: 19.66, fade: 2.68, transition: 'ribbons', seed: 6709 },
+    ];
 // Press play at 1s. Favorite during the wave. Leave Cancel selected
 // as the honeycomb opens, then return to playback with the arrows.
-const keys = {
-  30: 'Enter',
-  111: 'ArrowRight',
-  146: 'Enter',
-  409: 'ArrowRight',
-  431: 'Enter',
-  504: 'Escape',
-  544: 'ArrowLeft',
-  569: 'ArrowLeft',
-};
+// In the new film the controls fall idle before the first reveal.
+// Wake the favorite on a crossing, let it settle, then return to play.
+const keys = afterimages
+  ? {
+      30: 'Enter',
+      217: 'ArrowRight',
+      268: 'Enter',
+      633: 'ArrowLeft',
+      1160: 'ArrowRight',
+      1280: 'ArrowLeft',
+    }
+  : {
+      30: 'Enter',
+      111: 'ArrowRight',
+      146: 'Enter',
+      409: 'ArrowRight',
+      431: 'Enter',
+      504: 'Escape',
+      544: 'ArrowLeft',
+      569: 'ArrowLeft',
+    };
 
 async function loadTimeline(page) {
   await page.clock.install({ time: new Date('2026-12-17T11:57:00') });
@@ -39,22 +57,21 @@ async function loadTimeline(page) {
   await page.addInitScript(playScore, { levels });
 }
 
-function startPlayer() {
+function startPlayer(cut) {
   const canvas = document.querySelector('canvas');
   if (canvas.width !== 1920 || canvas.height !== 1080 || !window.preview.compare)
     throw new Error('Expected 1080p hardware WebGL');
-  // Keep the score, meter and playback clock aligned. The film begins
-  // paused at bar 21 and ends on the last chord of the original recording.
+  // Play on frame 30. The score, meter and transport share a timeline.
   const score = window.testMusic;
   const quiet = { bass: 0, mid: 0, high: 0, level: 0, beat: 0, edge: 0, detail: Array(12).fill(0) };
-  window.testMusic = (t) => (t < 1 ? quiet : score(t + 39));
+  window.testMusic = (t) => (t < 1 ? quiet : score(t + cut.start - 1));
   const song = {
-    id: 'reef',
-    title: 'Electric Reef',
+    id: cut.audio,
+    title: cut.title,
     artist: 'Midwinter Express',
     output: 'Soundbar',
-    duration: 64,
-    position: 40,
+    duration: cut.duration,
+    position: cut.start,
     playing: false,
     favorite: false,
   };
@@ -77,7 +94,7 @@ function startPlayer() {
   const root = document.querySelector('.midwinter-player').shadowRoot;
   const starts = new WeakMap();
   window.renderPlayer = (t) => {
-    if (song.playing) song.position = 39 + t;
+    if (song.playing) song.position = cut.start + t - 1;
     const { scene, transition } = window.preview.draw(t);
     // CSS and Web Animations run on the compositor clock. Sample them on
     // the same timeline as the page, regardless of how long encoding takes.
@@ -123,9 +140,9 @@ function encoder() {
       '-i',
       'pipe:0',
       '-ss',
-      '40',
+      String(cut.start),
       '-i',
-      'build/electric-reef.wav',
+      'build/' + cut.audio + '.wav',
       '-map',
       '0:v',
       '-map',
@@ -133,7 +150,7 @@ function encoder() {
       '-map_metadata',
       '-1',
       '-vf',
-      'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,fade=t=out:st=24.15:d=0.83',
+      'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,fade=t=out:st=' + (length - 0.85) + ':d=0.83',
       '-c:v',
       'libx264',
       '-crf',
@@ -163,12 +180,12 @@ function encoder() {
       '-b:a',
       '224k',
       '-metadata',
-      'title=Now Playing · Electric Reef',
+      'title=Now Playing · ' + cut.title,
       '-metadata',
       'artist=Musical Screensavers',
       '-movflags',
       '+faststart',
-      'build/now-playing.mp4',
+      'build/' + cut.name + '.mp4',
     ],
     { stdio: ['pipe', 'ignore', 'inherit'] }
   );
@@ -178,20 +195,21 @@ delete process.env.FILM;
 delete process.env.MUSIC;
 delete process.env.SCENE;
 process.env.SEED = '709';
-process.env.DATE = '2026-12-17';
+process.env.DATE = afterimages ? '2027-07-09' : '2026-12-17';
 const browser = await launch();
 let movie;
 try {
   const { page, errors } = await open(browser, 1920, 1080, 'build/qa/index.html', loadTimeline);
   const session = await page.context().newCDPSession(page);
-  await page.evaluate(startPlayer);
+  await page.evaluate(startPlayer, cut);
   movie = encoder();
   const done = once(movie, 'close');
   let clock = 0,
     fixed,
-    last = 40;
+    last = cut.start;
   const seen = new Set();
-  for (let i = 0; i < 25 * fps; i++) {
+  const crossings = new Set();
+  for (let i = 0; i < length * fps; i++) {
     if (keys[i]) await page.keyboard.press(keys[i]);
     const row = await page.evaluate((t) => window.renderPlayer(t), i / fps);
     const next = Math.round(((i + 1) * 1000) / fps);
@@ -204,9 +222,11 @@ try {
       assert.deepEqual(row.rect, fixed);
       assert.ok(row.playing);
     }
-    if (i === 146) assert.equal(row.transition, 'wave');
-    if (i >= 146) assert.ok(row.favorite);
-    assert.equal(row.confirming, i >= 431 && i < 504);
+    if (row.transition) crossings.add(row.transition);
+    const heart = afterimages ? 268 : 146;
+    if (i === heart) assert.equal(row.transition, afterimages ? 'droplets' : 'wave');
+    if (i >= heart) assert.ok(row.favorite);
+    assert.equal(row.confirming, !afterimages && i >= 431 && i < 504);
     if (row.confirming) assert.ok(row.cancel);
     assert.equal(row.extra, false);
     assert.ok(row.position >= last && row.position <= last + 1 / fps + 1e-6);
@@ -223,11 +243,15 @@ try {
     [...seen],
     cues.map((c) => c.name)
   );
-  assert.ok(Math.abs(last - (64 - 1 / fps)) < 1e-6);
+  assert.deepEqual(
+    [...crossings],
+    cues.slice(1).map((c) => c.transition)
+  );
+  assert.ok(Math.abs(last - (cut.duration - 1 / fps)) < 1e-6);
   movie.stdin.end();
   assert.equal((await done)[0], 0, 'FFmpeg failed');
   await mkdir('previews', { recursive: true });
-  await rename('build/now-playing.mp4', 'previews/now-playing.mp4');
+  await rename('build/' + cut.name + '.mp4', 'previews/' + cut.name + '.mp4');
 } finally {
   if (movie && !movie.stdin.writableEnded) movie.stdin.destroy();
   await browser.close();

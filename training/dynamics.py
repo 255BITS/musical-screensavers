@@ -149,7 +149,12 @@ def target(name, count, rng, *, stratified=False):
         weight = tanh(0.93 * lo + 0.58 * onset + 0.34 * f)
         shimmer = tanh(0.84 * hi + 0.67 * onset + 0.39 * g)
         values = [
-            lo, mid, hi, onset, weight, shimmer,
+            lo,
+            mid,
+            hi,
+            onset,
+            weight,
+            shimmer,
             tanh(0.56 * mid + 0.52 * onset + 0.58 * g),
             tanh(0.59 * weight - 0.61 * shimmer + 0.58 * h),
             tanh(0.77 * hi - 0.71 * lo + 0.54 * f),
@@ -286,12 +291,20 @@ def target(name, count, rng, *, stratified=False):
         tip = (0.84 - 0.64 * t) * needle
         length = 2 * t - 1 + tip * 0.19
         spread = side * tip * 0.951 + 0.067 * f
-        sag = -0.48 * t - 0.24 * (t * math.pi).sin() + 0.24 * needle + 0.205 * c + 0.12 * t**5
+        sag = (
+            -0.48 * t
+            - 0.24 * (t * math.pi).sin()
+            + 0.24 * needle
+            + 0.205 * c
+            + 0.12 * t**5
+        )
         frost = torch.tanh(0.69 * c + 0.58 * needle + 0.47 * e)
         turn = torch.tanh(0.87 * d + 0.36 * side + 0.11 * c)
         weight = torch.tanh(0.44 * e + 0.56 * g + 0.16 * f)
         curl = torch.tanh(1.65 * f + 0.55 * a + 0.36 * side)
-        brightness = torch.tanh(0.42 * c + 0.37 * frost + 0.52 * h + 0.28 * needle - 0.26)
+        brightness = torch.tanh(
+            0.42 * c + 0.37 * frost + 0.52 * h + 0.28 * needle - 0.26
+        )
         values = [length, spread, sag, frost, turn, weight, curl, brightness]
     elif name == "filament":
         # A twisted bundle of fine strands and isolated bright beads.
@@ -320,7 +333,20 @@ def target(name, count, rng, *, stratified=False):
         trail = torch.tanh(0.79 * mid - 0.43 * onset + 0.44 * g)
         tempo = torch.tanh(0.45 * lo + 0.63 * onset + 0.39 * g)
         hue = torch.tanh(0.61 * hi - 0.61 * lo + 0.59 * h)
-        values = [lo, mid, hi, onset, density, lift, flare, spin, breadth, trail, tempo, hue]
+        values = [
+            lo,
+            mid,
+            hi,
+            onset,
+            density,
+            lift,
+            flare,
+            spin,
+            breadth,
+            trail,
+            tempo,
+            hue,
+        ]
     elif name == "draft":
         # Broad slow air currents or small quick eddies. Continuous signed
         # circulation is anti-correlated with the size of the moving cell.
@@ -369,7 +395,9 @@ def target(name, count, rng, *, stratified=False):
             x = r * ang.cos()
             y = (0.62 + 0.18 * g) * ang.sin() + f * 0.136
             z = 0.72 * torch.sin(ang * 2 + tilt) * (0.62 + d * 0.29)
-            values.extend([x, y * tilt.cos() - z * tilt.sin(), y * tilt.sin() + z * tilt.cos()])
+            values.extend(
+                [x, y * tilt.cos() - z * tilt.sin(), y * tilt.sin() + z * tilt.cos()]
+            )
     elif name == "kindle":
         # Paired jets, fans, halos and short showers. Tiny fragments
         # cool fastest, while a hot launch lasts longer and drifts farther.
@@ -380,7 +408,9 @@ def target(name, count, rng, *, stratified=False):
             mode == 0,
             0.18 * g + sign * 0.65,
             torch.where(
-                mode == 1, 1.35 * c, torch.where(mode == 2, c * math.pi, 0.35 * c + sign * 2.24)
+                mode == 1,
+                1.35 * c,
+                torch.where(mode == 2, c * math.pi, 0.35 * c + sign * 2.24),
             ),
         )
         length = 0.723 + 0.24 * v
@@ -428,20 +458,159 @@ def reference(name, seed):
     return score
 
 
-def fit(name, steps, out, *, stratified=False, latent=Z):
+# Follow-up experiments on thin distributions. The coefficient is applied
+# to the two density inputs of D. No coefficient touches the exported G.
+DENSITY_SCALE = {"slender": 0.025, "filament": 0.06, "curves": 0.28, "accord": 0.17}
+GROUPED = (
+    "matched",
+    "moments",
+    "density",
+    "neighbors",
+    "cross",
+    "forte",
+    "octet",
+    "chords",
+    "arcs",
+    *DENSITY_SCALE,
+)
+
+
+class Neighborhood(nn.Module):
+    """Give D the local density surrounding each point, on both sides.
+
+    The optimizer evaluates a stack of perturbed copies as one tensor.
+    Keep each 64-row group independent so probes never see their twins.
+    This is a discriminator feature. Only GANTrainer updates the generator.
+    """
+
+    def __init__(self, features="neighbors"):
+        super().__init__()
+        if features not in GROUPED:
+            raise ValueError("Unknown neighborhood features")
+        self.features = features
+
+    def forward(self, points):
+        count, dimensions = points.shape
+        # Octet sees only seven neighbors in the same minibatch. This
+        # lets a thin support retain high local density inside a mode.
+        group = min(8 if self.features == "octet" else 64, count)
+        if not group or count % group:
+            raise ValueError("Expected one group or a stack of complete groups")
+        # Factorial controls keep D's shape, parameters and initialization.
+        # Mask just the tested inputs, never change G or the training set.
+        if self.features in {"matched", "moments"}:
+            squares = (
+                0.72 * points.square()
+                if self.features == "moments"
+                else torch.zeros_like(points)
+            )
+            return torch.cat([points, squares, points.new_zeros((count, 2))], dim=1)
+        cloud = points.reshape(-1, group, dimensions)
+        local = (cloud[:, :, None, :] - cloud[:, None, :, :]).square().mean(-1)
+        unseen = torch.eye(group, device=points.device, dtype=points.dtype)
+        nearby = torch.exp(-8 * local) * (1 - unseen)
+        density = nearby.sum(-1).reshape(count, 1) / (max(group - 1, 1) * 0.08)
+        peak = nearby.square().sum(-1).add(1e-6).sqrt().reshape(count, 1)
+        squares = (
+            0.72 * points.square()
+            if self.features != "density"
+            else torch.zeros_like(points)
+        )
+        if self.features in {"chords", "arcs"}:
+            context = [points, squares, points.new_zeros((count, 2))]
+        else:
+            scale = DENSITY_SCALE.get(self.features)
+            if scale is not None:
+                density = scale * density
+                peak = scale * peak
+            context = [points, squares, density, peak]
+        if self.features in {"accord", "chords"}:
+            # Expose all off-diagonal products, once per pair.
+            i, j = torch.triu_indices(dimensions, dimensions, 1, device=points.device)
+            x = points[:, i]
+            if self.features == "chords":
+                x = 0.67 * x
+            context.append(x * points[:, j])
+        if self.features in {"curves", "arcs"}:
+            # An alternative experiment on Flight. Four consecutive points
+            # give three velocities and two changes in direction.
+            if dimensions != 12:
+                raise ValueError("Flight needs four positions in 3D")
+            path = points.reshape(-1, 4, 3)
+            delta = path[:, 1:] - path[:, :-1]
+            speed = delta.square().sum(dim=-1)
+            turns = torch.linalg.cross(delta[:, 1:], delta[:, :-1]).flatten(1)
+            if self.features == "arcs":
+                speed, turns = 0.57 * speed, 0.63 * turns
+            context.extend(
+                [
+                    path.square().sum(dim=-1),
+                    speed,
+                    (delta[:, 1:] * delta[:, :-1]).sum(dim=-1),
+                    turns,
+                ]
+            )
+        if self.features in {"cross", "forte"}:
+            # For a director, each row is four music coordinates followed
+            # by eight pose coordinates. Expose their products to D so it
+            # can test which motion belongs to each musical condition.
+            if dimensions != 12:
+                raise ValueError(
+                    "Cross features need four music and eight pose coordinates"
+                )
+            products = points[:, :4, None] * points[:, None, 4:]
+            if self.features == "forte":
+                # Strengthen the joint observations for directors with
+                # weak musical association on the two validation sets.
+                # The loss and the inputs to G stay the same.
+                products = 2.4 * products
+            context.append(products.reshape(count, 32))
+        return torch.cat(context, dim=1)
+
+
+def fit(
+    name,
+    steps,
+    out,
+    *,
+    stratified=False,
+    latent=Z,
+    seed=0,
+    features="point",
+    bounded=False,
+):
     dim = OUTPUTS[name]
-    torch.manual_seed(0)
+    torch.manual_seed(seed)
     rng = torch.Generator().manual_seed(601)
     if latent not in (Z, 8):
         raise ValueError("Expected six or eight latent dimensions")
-    recipe = get_recipe("unified_v20", z_dim=latent, num_particles=N, total_steps=steps, batch_size=64)
-    prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=0)
-    trainer = GANTrainer(recipe, network(latent, dim, 0), network(dim, 1, 1), prior=prior, seed=0)
+    recipe = get_recipe(
+        "unified_v20", z_dim=latent, num_particles=N, total_steps=steps, batch_size=64
+    )
+    prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=seed)
+    if features in GROUPED:
+        # Measure the discriminator width with the actual features. This
+        # also checks that the control case has the expected coordinates.
+        view = Neighborhood(features)
+        width = view(torch.zeros(64, dim)).shape[1]
+        critic = nn.Sequential(view, network(width, 1, seed + 1))
+    elif features == "point":
+        critic = network(dim, 1, seed + 1)
+    else:
+        raise ValueError(f"Unknown critic: {features}")
+    generator = network(latent, dim, seed)
+    # Include this transfer in the adversarial game from step one. PGN4
+    # carries the same layer into both inference engines, without editing
+    # any learned row or running a separate optimization after the game.
+    if bounded:
+        generator.append(nn.Tanh())
+    trainer = GANTrainer(recipe, generator, critic, prior=prior, seed=seed)
     valid = reference(name, 923)
     z0 = prior.z.detach().clone()
     initial = trainer.G(z0).detach()
     best = math.inf
     history = []
+    closest = math.inf
     for step in range(1, steps + 1):
         trainer.step(target(name, 64, rng, stratified=stratified))
         if step % 100 and step != steps:
@@ -451,20 +620,39 @@ def fit(name, steps, out, *, stratified=False, latent=Z):
             score = valid(points)
             history.append([step, round(score, 6)])
             # Reject errant latent rows even if the average fit is good.
-            if score < best and points.abs().max().item() <= 1.6:
+            extents = points.abs().amax(dim=1)
+            peak = extents.max().item()
+            closest = min(closest, peak)
+            if score < best and peak <= 1.6:
                 best, selected = score, step
                 fitted = points.clone()
-                tensors = [v.detach().clone() for v in (trainer.prior.z, *trainer.G.parameters())]
+                tensors = [
+                    v.detach().clone()
+                    for v in (trainer.prior.z, *trainer.G.parameters())
+                ]
             if step % 400 == 0 or step == steps:
-                print(name, step, round(score, 6), flush=True)
+                print(
+                    name,
+                    step,
+                    round(score, 6),
+                    "max",
+                    round(peak, 4),
+                    "rows over 1.6",
+                    int((extents > 1.6).sum()),
+                    "closest",
+                    round(closest, 4),
+                    flush=True,
+                )
     if not math.isfinite(best):
-        raise ValueError("No bounded fit")
+        raise ValueError(
+            f"No bounded fit. Smallest maximum amplitude was {closest:.5f}"
+        )
     holdout = reference(name, 1907)
     metrics = [round(holdout(p), 7) for p in [initial, fitted]]
     print(name, "selected", selected, "holdout W1", metrics, flush=True)
     if not torch.isfinite(fitted).all() or metrics[1] >= metrics[0] * 0.7:
         raise RuntimeError(f"{name} failed to generalize")
-    data = struct.pack("<4sHHHH", b"PGN2", H, N, latent, dim)
+    data = struct.pack("<4sHHHH", b"PGN4" if bounded else b"PGN2", H, N, latent, dim)
     data += b"".join(v.numpy().astype("<f4").tobytes() for v in tensors)
     refs = {i: fitted[i].tolist() for i in (0, 17, 258, 1014, 1535)}
     meta = {
@@ -486,6 +674,12 @@ def fit(name, steps, out, *, stratified=False, latent=Z):
         "sha256": hashlib.sha256(data).hexdigest(),
         "validation": history,
     }
+    if bounded:
+        meta["activation"] = "tanh"
+    if features != "point":
+        meta["critic"] = features
+    if seed:
+        meta["seed"] = seed
     if stratified:
         meta["sampling"] = "latin-hypercube"
     out.mkdir(exist_ok=True, parents=True)
@@ -497,6 +691,23 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--names", nargs="+", choices=OUTPUTS, default=list(OUTPUTS))
     parser.add_argument("--steps", type=int, default=3200)
+    parser.add_argument(
+        "--bounded",
+        action="store_true",
+        help="Use a tanh output layer in training and deployment.",
+    )
+    parser.add_argument(
+        "--features",
+        choices=("point", *GROUPED),
+        default="point",
+        help="Extra discriminator inputs. Matched, moments and density are ablations.",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Initialize G, D and the prior. Validation and test examples stay fixed.",
+    )
     parser.add_argument("--latent", type=int, choices=[Z, 8], default=Z)
     parser.add_argument("--out", type=Path, default=Path("models"))
     parser.add_argument(
@@ -508,4 +719,13 @@ if __name__ == "__main__":
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     for k in args.names:
-        fit(k, args.steps, args.out, stratified=args.stratified, latent=args.latent)
+        fit(
+            k,
+            args.steps,
+            args.out,
+            stratified=args.stratified,
+            latent=args.latent,
+            seed=args.seed,
+            features=args.features,
+            bounded=args.bounded,
+        )

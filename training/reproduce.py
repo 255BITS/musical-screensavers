@@ -1,0 +1,212 @@
+"""Recover exact training commands for the shipped top-level generators."""
+
+import argparse
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MODELS = ROOT / "models"
+
+
+def recipe(tag, m):
+    """Read the generator type from the weights and the settings from its sidecar."""
+    name = m["name"]
+    common = ["--steps", m["steps"]]
+    if tag == b"PGN1":
+        common += [
+            "--warmup",
+            m["warmup"],
+            "--strata",
+            m["strata"],
+            "--sigma",
+            m["prior_sigma"],
+            "--stream-seed",
+            m["stream_seed"],
+        ]
+        tau = m["recipe_options"].get("rhbi_thermal_tau")
+        if tau is not None:
+            common += ["--tau", tau]
+        return "points", ["train.py", "--names", name, *common]
+    common += ["--latent", m["z_dim"]]
+    if tag == b"PGN3":
+        common += ["--pack", m["pack"]]
+        if m["sampling"] == "measured-audio":
+            if m["distance"]:
+                common.append("--distance")
+            return "response", ["response.py", "--name", name, *common]
+        return "crossings", [
+            "crossings.py",
+            "--names",
+            name,
+            "--temporal",
+            m["temporal"],
+            "--seed",
+            m["seed"],
+            *common,
+        ]
+    if tag not in (b"PGN2", b"PGN4"):
+        raise ValueError(f"Unknown network format for {name}")
+    if m.get("sampling") == "latin-hypercube":
+        common.append("--stratified")
+    if tag == b"PGN4":
+        common += ["--bounded", "--features", m["critic"]]
+    return "motion", [
+        "dynamics.py",
+        "--names",
+        name,
+        "--seed",
+        m.get("seed", 0),
+        *common,
+    ]
+
+
+def plan(weights, out):
+    data = weights.read_bytes()
+    meta = json.loads(weights.with_suffix(".json").read_text())
+    if (
+        weights.stem != meta["name"]
+        or hashlib.sha256(data).hexdigest() != meta["sha256"]
+    ):
+        raise ValueError(f"Check the training record for {weights}")
+    group, args = recipe(data[:4], meta)
+    return group, invocation(args, out)
+
+
+def invocation(args, out):
+    command = [sys.executable, "-B", "training/" + args[0], *args[1:], "--out", out]
+    return list(map(str, command))
+
+
+def trials(out, names=None):
+    """Recover both widths of every challenger in the two motion ledgers."""
+    root = Path(__file__).parent
+    new = {
+        line.split()[0]
+        for line in (root / "afterimages-widths.txt").read_text().splitlines()[1:]
+    }
+    for group in ("gallery", "calendar"):
+        source = root / f"{group}-trials.txt"
+        for row in source.read_text().splitlines()[1:]:
+            name, method, _, z, steps = row.split()[:5]
+            if names and name not in names:
+                continue
+            baseline = method == "previous"
+            if baseline and name not in new:
+                continue  # These are bit-for-bit exports from v1.9.0.
+            if method not in (
+                "previous",
+                "neighbors",
+                "cross",
+                "forte",
+                "moments",
+                "octet",
+                "curves",
+                "accord",
+                "arcs",
+                "chords",
+                "slender",
+                "filament",
+            ):
+                raise ValueError(f"Unknown discriminator {method}")
+            for width in ("6", "8") if baseline else (z,):
+                directory = out / (method + width)
+                meta = {
+                    "name": name,
+                    "sampling": "latin-hypercube",
+                    "critic": method,
+                    "steps": int(steps),
+                    "z_dim": int(width),
+                    # The ordinary eight-input Tesla baseline used seed 91.
+                    "seed": 91 if baseline and name == "tesla" and width == "8" else 0,
+                }
+                _, args = recipe(b"PGN2" if baseline else b"PGN4", meta)
+                yield invocation(args, directory)
+
+
+def crossing_trials(out):
+    """Replay all conditional trials, including the two temporal weights of Undertow."""
+    rows = Path(__file__).with_name("crossing-trials.txt").read_text().splitlines()
+    for row in rows[1:]:
+        name, trial, pack, temporal, width, seed, steps = row.split()[:7]
+        label = trial.removesuffix("*")
+        if label not in {"match" + width, "decay" + width} or width not in {"6", "8"}:
+            raise ValueError(f"Unexpected trial {trial}")
+        meta = {
+            "name": name,
+            "sampling": "conditional",
+            "steps": int(steps),
+            "z_dim": int(width),
+            "temporal": float(temporal),
+            "pack": int(pack),
+            "seed": int(seed),
+        }
+        _, args = recipe(b"PGN3", meta)
+        yield invocation(args, out / label)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--names", nargs="+", choices=sorted(p.stem for p in MODELS.glob("*.pgn"))
+    )
+    selection.add_argument(
+        "--group", choices=["points", "response", "crossings", "motion"]
+    )
+    parser.add_argument(
+        "--trials",
+        action="store_true",
+        help="Rebuild all Afterimages motion candidates, or use --group crossings for conditional trials",
+    )
+    parser.add_argument("--out", type=Path, default=Path("build/retrained"))
+    parser.add_argument(
+        "--run", action="store_true", help="Execute each command as well as printing it"
+    )
+    args = parser.parse_args()
+    out = args.out.resolve()
+    if out.is_relative_to(MODELS.resolve()):
+        parser.error("Use an output folder outside the shipped models")
+    files = sorted(MODELS.glob("*.pgn"))
+    if args.names:
+        files = [MODELS / (name + ".pgn") for name in dict.fromkeys(args.names)]
+    if args.trials:
+        if args.group == "crossings":
+            jobs = [(None, "crossings", command) for command in crossing_trials(out)]
+        else:
+            if args.group and args.group != "motion":
+                parser.error("--trials requires the motion or crossings group")
+            jobs = [(None, "motion", command) for command in trials(out, args.names)]
+            if args.names:
+                unknown = set(args.names) - {cmd[4] for _, _, cmd in jobs}
+                if unknown:
+                    parser.error(
+                        "No motion comparison for " + ", ".join(sorted(unknown))
+                    )
+    else:
+        jobs = [(p, *plan(p, out)) for p in files]
+    env = dict(
+        os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1"
+    )
+    for path, group, command in jobs:
+        if args.group and args.group != group:
+            continue
+        print(shlex.join(command), flush=True)
+        if args.run:
+            subprocess.run(command, env=env, cwd=ROOT, check=True)
+            if path is None:
+                continue
+            same = (out / path.name).read_bytes() == path.read_bytes()
+            print(
+                path.stem,
+                "identical" if same else "different bytes, check measures",
+                flush=True,
+            )
+
+
+if __name__ == "__main__":
+    main()

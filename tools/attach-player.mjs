@@ -1,5 +1,6 @@
 // Make a separate player from the prebuilt viewer and a trusted script.
 // Keep the Steam file intact, with no new server or remote script permission.
+import { musicMeter } from '../examples/meter.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -38,6 +39,7 @@ export async function withPlayer(source, { calendar = false, media = false, orig
     '\n;if(' +
     allowed +
     ' && window.Midwinter){\n' +
+    (media ? 'window.Midwinter.musicMeter=' + musicMeter.toString() + ';\n' : '') +
     source.replaceAll(/\r\n?/g, '\n').replaceAll(/<\/script/gi, '<\\/script') +
     '\n}\n';
   return html

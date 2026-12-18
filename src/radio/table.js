@@ -33,7 +33,7 @@ export class Table {
       const outside = i < 8;
       const x = outside ? 4.3 * Math.cos(theta) : (i - 9.5) * 1.84;
       const y = outside ? 2.26 * Math.sin(theta) : i % 2 ? -0.46 : 0.46;
-      return { x: x + 0.19 * a[2], y: y + 0.18 * a[3], w: 1 + 0.34 * a[4], hit: 0 };
+      return { x: x + 0.19 * a[2], y: y + 0.18 * a[3], w: 1 + 0.34 * a[4], phase: Math.PI * a[5], hit: 0 };
     });
     this.balls = Array.from({ length: 16 }, (_, i) => {
       const v = sample(0),
@@ -54,6 +54,15 @@ export class Table {
     this.path = new Float32Array(4 * 16 * 32);
     this.head = 0;
     for (let j = 0; j < 32; j++) this.record();
+  }
+  // Each bumper carries two luminous arcs. Circuit sets their phase
+  // and speed. A note opens them without moving the collision surface.
+  rim(i, time, punch, inflect) {
+    const p = this.posts[i];
+    const note = punch[i % 3];
+    const angle = p.phase + (i % 2 ? -1 : 1) * time * p.w + 0.72 * inflect[i % 4];
+    const reach = 0.59 + 0.098 * note + 0.047 * inflect[1];
+    return { angle, reach, note };
   }
   record() {
     this.head = (this.head + 1) & 31;

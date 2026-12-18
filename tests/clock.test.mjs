@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { animationClock, frameQueue } from '../src/clock.js';
+import { animationClock, frameQueue, paperClock } from '../src/clock.js';
 
 test('early first frame, repeated timestamps and resume cannot rewind or skip the show', () => {
   const sample = animationClock();
@@ -86,4 +86,27 @@ test('two pending frames back off without blocking the browser or accumulating f
   draw();
   assert.equal(freed.length, 122);
   assert.equal(queue.ready(), true);
+});
+
+test('paper draws replay every note between captures on a scene-local clock', () => {
+  const simulate = (times) => {
+    const notes = [];
+    const play = paperClock((dt, note, t) => {
+      assert.equal(dt, 1 / 30);
+      notes.push([Math.round(t * 30), note]);
+    });
+    for (const t of times) play(t, -1, t + 41, (u) => Math.round(u * 30));
+    return notes;
+  };
+  const dense = simulate(Array.from({ length: 121 }, (_, i) => i / 30));
+  assert.deepEqual(simulate([0, 1.45, 1.45, 4]), dense);
+  assert.equal(dense.length, 120);
+  assert.deepEqual(dense[0], [1, 1231]);
+  assert.deepEqual(dense.at(-1), [120, 1350]);
+  const notes = [];
+  const show = paperClock((_, note) => notes.push(note));
+  show(0, 1);
+  show(45, 2);
+  show(45, 3);
+  assert.deepEqual(notes, [2, 2, 2, 2, 2]);
 });

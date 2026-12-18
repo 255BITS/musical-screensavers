@@ -50,8 +50,27 @@ REEF = {
     "mosaic": (0.41, 0.93, 1.05, 0.84, 0.52, -0.85, 0.63, 0.93),
     "julia": (0.78, -0.89, 0.69, 0.82, -0.63, 0.64, 1.07, 0.46),
 }
-TEXTURES = ("cilia", "tendril", "chromatophore", "corona", "facet", "viscous")
-DIRECTORS = ("setlist", *SCORES, *REEF)
+AFTERIMAGES = {
+    "polar": (0.59, 0.92, 0.42, 1.03, 0.38, 0.69, -0.91, -0.29),
+    "magnetar": (1.12, -0.42, 0.84, 0.87, -0.61, 0.48, 0.54, 0.86),
+    "koi": (0.65, 0.84, 0.59, 0.69, 0.64, -0.73, 0.72, 0.36),
+    "nautilus": (0.76, -0.64, 0.47, 0.94, -0.52, 0.91, 0.61, -0.38),
+    "tesla": (0.93, 0.77, 1.12, 0.82, 0.56, 0.49, -0.78, 0.93),
+    "cymatics": (1.04, -0.86, 0.65, 0.72, -0.53, -0.68, 0.79, 0.65),
+    "opal": (0.41, 1.08, 0.61, 0.95, 0.71, -0.47, 1.05, -0.24),
+    "vault": (0.88, 0.73, 0.84, 0.98, -0.75, 0.58, -0.94, 0.74),
+}
+TEXTURES = (
+    "cilia",
+    "tendril",
+    "chromatophore",
+    "corona",
+    "facet",
+    "viscous",
+)
+MATERIALS = ("fins", "plasma", "interference", "quartz")
+MUSICAL = {**REEF, **AFTERIMAGES}
+DIRECTORS = ("setlist", *SCORES, *MUSICAL)
 FIELDS = (
     "drift",
     "orbit",
@@ -66,6 +85,7 @@ FIELDS = (
     "caustic",
     "overtone",
     *TEXTURES,
+    *MATERIALS,
 )
 
 
@@ -81,7 +101,7 @@ def sequence(name, a, b, c, d, e, f, g, h):
     tone = t(1.33 * b - 0.16 * a)
     attack = t(1.31 * c + 0.35 * a)
     rise = t(1.43 * d + 0.31 * c)
-    if name in REEF:
+    if name in MUSICAL:
         # Equal mixture of phrases measured from two instrumental scores
         # and broad synthetic coverage for music outside their range.
         codes = phrases()
@@ -114,7 +134,7 @@ def sequence(name, a, b, c, d, e, f, g, h):
         )
     else:
         low, bright, hit, change, follow, sway, hue, speed = (
-            REEF[name] if name in REEF else SCORES[name]
+            MUSICAL[name] if name in MUSICAL else SCORES[name]
         )
         weight = t(low * (level - 0.61 * tone) + 0.42 * g)
         spark = t(bright * tone + hit * attack + 0.27 * h)
@@ -386,6 +406,66 @@ def field(name, a, b, c, d, e, f, g, h):
             f - 0.48 * strain,
             1.13 * g + 0.46 * a,
             h + 0.56 * g - 0.32 * d,
+        )
+    elif name == "fins":
+        # A swimming stroke. The tail follows the body with a phase lag.
+        phase = math.pi * a + 0.43 * b
+        reach = 0.84 + 0.38 * c
+        load = t(1.22 * d + 0.52 * reach * cos(phase))
+        v = (
+            reach * cos(phase),
+            reach * sin(phase),
+            c - 0.53 * load,
+            load,
+            0.77 * sin(phase - 1.31) + 0.54 * e,
+            f + 0.53 * c + 0.28 * load,
+            g - 0.51 * f,
+            h - 0.46 * load + 0.29 * b,
+        )
+    elif name == "plasma":
+        # Paired magnetic footpoints and correlated branch height and twist.
+        feet = t(1.4 * b + 0.46 * c)
+        flux = t(1.21 * d + 0.66 * feet + 0.39 * a)
+        v = (
+            1.23 * a - 0.34 * feet,
+            feet,
+            c + 0.57 * flux,
+            flux,
+            e - 0.48 * a + 0.26 * g,
+            f + 0.46 * feet - 0.31 * e,
+            g + 0.57 * flux,
+            h + 0.51 * d - 0.43 * b,
+        )
+    elif name == "interference":
+        # Thickness and slope in a thin film, followed by coupled fringe phases.
+        wave = math.pi * a + 0.47 * d
+        thick = t(1.18 * e - 0.46 * c + 0.51 * sin(wave))
+        v = (
+            0.83 * sin(wave) + 0.32 * b,
+            0.79 * cos(wave) + 0.39 * c,
+            c - 0.43 * d,
+            d + 0.52 * b,
+            thick,
+            f + 0.73 * sin(2.2 * thick + b),
+            g + 0.64 * sin(2.9 * thick + c),
+            h + 0.51 * cos(3.7 * thick + d),
+        )
+    elif name == "quartz":
+        # Crystal growth around a hexagonal prism. Taller columns taper.
+        face = math.pi * a
+        span = (0.67 + 0.37 * b) / cos(
+            (face + math.pi / 6) % (math.pi / 3) - math.pi / 6
+        )
+        height = t(c + 0.68 * d - 0.55 * b)
+        v = (
+            span * cos(face),
+            span * sin(face),
+            height,
+            d - 0.48 * height,
+            e + 0.42 * cos(3 * face),
+            f - 0.46 * e + 0.48 * height,
+            g - 0.55 * c + 0.44 * b,
+            h + 0.58 * height,
         )
     else:
         raise ValueError(name)

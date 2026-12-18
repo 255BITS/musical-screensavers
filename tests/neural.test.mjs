@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pack, Latents, NeuralAtlas } from '../src/neural.js';
 import { models } from './load.mjs';
+import { readFileSync } from 'node:fs';
+import { ParticleGAN } from '../src/transport/network.js';
 
 test('GPU upload accepts only unconditional fields and preserves shader order', () => {
   assert.throws(() => pack(models.nets.star), /PGN2/);
@@ -57,7 +59,18 @@ for (const name of ['bough', 'carousel', 'gilt', 'skyline'])
   });
 
 test('parallel generator rows retain their own parameters after latent renewals', () => {
-  const rows = { village: 2, gilt: 16, flame: 16, carousel: 16, frost: 48, skyline: 16, veil: 8, express: 2 };
+  const rows = {
+    fins: 8,
+    village: 2,
+    gilt: 16,
+    quartz: 16,
+    flame: 16,
+    carousel: 16,
+    frost: 48,
+    skyline: 16,
+    veil: 8,
+    express: 2,
+  };
   const atlas = new NeuralAtlas(models.nets, rows, 184);
   let offset = 0;
   for (const [block, { name, latents, offset: row }] of atlas.blocks.entries()) {
@@ -71,10 +84,68 @@ test('parallel generator rows retain their own parameters after latent renewals'
     );
     latents.step(50, 0.81);
     for (let i = 0; i < latents.count; i++)
-      assert.equal(atlas.inputs.image.data[20 * (offset * 128 + i) + 19], block * 26);
+      assert.equal(
+        atlas.inputs.image.data[20 * (offset * 128 + i) + 19],
+        block * 26 + (latents.net.bounded ? 0.5 : 0)
+      );
     offset += rows[name];
   }
   assert.equal(atlas.output.height, offset);
   assert.equal(atlas.output.textures.length, 2);
   atlas.dispose();
+});
+
+test('Undertow changes all three input clouds before the shared atlas draws', () => {
+  const atlas = new NeuralAtlas(models.nets, { fins: 16, tendril: 8, interference: 8 }, 43);
+  let rendered = 0;
+  const renderer = {
+    setRenderTarget(output) {
+      assert.equal(output, atlas.output);
+    },
+    render() {
+      rendered++;
+    },
+  };
+  const w = {
+    uniforms: { clock: { value: 2 } },
+    air: { wind: 0, swell: 0, shine: 0, level: 0.4, response: new Float32Array(12) },
+  };
+  const take = (voice) => {
+    w.movement = { response: voice };
+    atlas.compute(renderer, w);
+    const chord = atlas.chord.toArray();
+    return atlas.blocks.map(({ latents }) => latents.reference(40, 2, chord));
+  };
+  const x = new Float32Array([0.66, -0.53, 0.48, -0.28]),
+    zero = new Float32Array(4);
+  const baseline = take(null);
+  assert.deepEqual(take({ tideIn: zero, tideOut: zero }), baseline);
+  const crest = take({ tideIn: x, tideOut: zero });
+  const returnFlow = take({ tideIn: zero, tideOut: x });
+  for (let i = 0; i < 3; i++) {
+    assert.notDeepEqual(baseline[i], crest[i]);
+    assert.notDeepEqual(baseline[i], returnFlow[i]);
+    assert.notDeepEqual(crest[i], returnFlow[i]);
+  }
+  assert.equal(rendered, 4);
+  atlas.dispose();
+});
+
+test('PGN4 applies its learned output activation to the field and director, also between prior rows', () => {
+  for (const name of ['tesla', 'fins']) {
+    const data = readFileSync('models/' + name + '.pgn');
+    const net = models.nets[name];
+    assert.equal(data.subarray(0, 4).toString(), 'PGN4');
+    assert.equal(net.bounded, true);
+    // Strip just the activation flag in a memory copy. PGN2 has identical
+    // biases, kernels and latent storage. A clamp would not match this test.
+    data[3] = 50;
+    const affine = new ParticleGAN(data);
+    for (const mix of [0, 0.41, 1]) {
+      const y = net.between(19, 137, mix, new Float32Array(net.outputs));
+      const x = affine.between(19, 137, mix, new Float32Array(net.outputs));
+      assert.ok(y.every((v, i) => Math.abs(v - Math.tanh(x[i])) < 1e-6));
+      assert.ok(y.some((v, i) => Math.abs(v - x[i]) > 0.01));
+    }
+  }
 });

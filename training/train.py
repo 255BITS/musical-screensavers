@@ -46,6 +46,14 @@ PLANS = {
     "sunrise": (4600, 128, 64),
     "heart": (3800, 0, 64),
     "butterfly": (8400, 256, 64),
+    "summit": (4600, 128, 64),
+    "sunburst": (4600, 128, 64),
+    "carp": (5400, 128, 64),
+    "whorl": (4600, 128, 64),
+    "bolt": (4400, 0, 64),
+    "nodal": (4600, 128, 64),
+    "bubbles": (4800, 0, 64),
+    "arch": (4800, 128, 64),
 }
 NAMES = tuple(PLANS)
 
@@ -70,17 +78,97 @@ def wire(name):
         paths.extend(itertools.pairwise(points))
 
     def arc(cx, cy, rx, ry, start=0.0, end=math.tau):
-        line(*[(cx + rx * math.cos(t), cy + ry * math.sin(t)) for t in np.linspace(start, end, 48)])
+        line(
+            *[
+                (cx + rx * math.cos(t), cy + ry * math.sin(t))
+                for t in np.linspace(start, end, 48)
+            ]
+        )
 
     def star(x, y, r, ratio=0.44):
         line(
             *[
                 (x + dx, y + dy)
-                for dx, dy in (polar(k * math.pi / 5, r if k % 2 == 0 else r * ratio) for k in range(11))
+                for dx, dy in (
+                    polar(k * math.pi / 5, r if k % 2 == 0 else r * ratio)
+                    for k in range(11)
+                )
             ]
         )
 
-    if name == "carol":
+    if name == "summit":
+        line((-1, -0.54), (-0.35, 0.41), (0.26, -0.54))
+        line((-0.01, -0.13), (0.44, 0.7), (1, -0.54), (-1, -0.54))
+        line((-0.57, 0.09), (-0.33, -0.04), (-0.13, 0.08))
+        line((0.24, 0.33), (0.45, 0.17), (0.61, 0.34))
+        star(-0.51, 0.74, 0.22)
+        line((-0.62, -0.77), (0.62, -0.77))
+    elif name == "sunburst":
+        arc(0, 0, 0.53, 0.53)
+        for i in range(8):
+            a = math.pi * i / 4
+            line(polar(a - 0.1, 0.69), polar(a, 1.04), polar(a + 0.1, 0.69))
+        arc(-0.025, 0.0, 0.32, 0.32, 1.9, 3.5)
+    elif name == "carp":
+        # Plump fish in profile, with a swallowtail and a separate eye.
+        arc(0.13, 0, 0.84, 0.491, -2.73, 2.73)
+        line((-0.64, 0.196), (-1, 0.514), (-0.923, 0), (-1, -0.514), (-0.64, -0.196))
+        arc(0.655, 0, 0.314, 0.443, 1.86, 4.42)
+        arc(0.64, 0.102, 0.086, 0.086)
+        line((0.27, 0.484), (-0.36, 0.77), (-0.25, 0.435))
+        line((0.27, -0.484), (-0.18, -0.677), (-0.14, -0.452))
+        line((0.14, 0.122), (-0.233, -0.154), (0.121, -0.072))
+    elif name == "whorl":
+
+        def spiral(a):
+            r = 1.03 * math.exp(0.174 * a)
+            return r * math.cos(a), r * math.sin(a)
+
+        line(*[spiral(a) for a in np.linspace(-4.7 * math.pi, 0.0, 228)])
+        for a in np.linspace(-1.76 * math.pi, 0.0, 9):
+            line(spiral(a), spiral(a - math.tau))
+    elif name == "bolt":
+        line(
+            (0.12, 1.04),
+            (-0.68, -0.157),
+            (-0.143, -0.157),
+            (-0.48, -1.04),
+            (0.784, 0.203),
+            (0.173, 0.203),
+            (0.6, 1.04),
+            (0.12, 1.04),
+        )
+        line((-0.84, 0.327), (-0.49, 0.863))
+        line((0.37, -0.527), (0.819, -0.1))
+    elif name == "nodal":
+        line(
+            *[
+                polar(a, 0.618 + 0.357 * math.cos(6 * a))
+                for a in np.linspace(0, math.tau, 241)
+            ]
+        )
+        arc(0, 0, 0.138, 0.138)
+    elif name == "bubbles":
+        for x, y, r in [
+            (-0.256, -0.192, 0.708),
+            (0.542, 0.645, 0.321),
+            (0.679, -0.478, 0.193),
+            (-0.488, 0.786, 0.162),
+        ]:
+            arc(x, y, r, r)
+            arc(x, y, r * 0.67, r * 0.67, 1.74, 2.93)
+    elif name == "arch":
+        for r in (0.395, 0.807):
+            line((-r, -0.88), (-r, 0.204))
+            arc(0, 0.204, r, r, 0, math.pi)
+            line((r, 0.204), (r, -0.88))
+        line((-1, -0.88), (1, -0.88))
+        for i in range(7):
+            a = math.pi * i / 6
+            line(*[(r * math.cos(a), 0.204 + r * math.sin(a)) for r in (0.395, 0.807)])
+        line((-0.8, -0.327), (-0.4, -0.327))
+        line((0.4, -0.327), (0.8, -0.327))
+    elif name == "carol":
         # Two beamed notes with an open, curved staff.
         for x, y in [(-0.57, -0.52), (0.42, -0.28)]:
             arc(x, y, 0.274, 0.186)

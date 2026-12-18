@@ -1,6 +1,6 @@
 # Add a player to Musical Screensavers
 
-The song title forms from particles. Play and Pause share the largest object. The heart and bin appear when your player supports them. A moving light follows the song clock. You can operate the same buttons as they transform into railcars, jellyfish, planets and other pieces of each scene.
+The song title forms from particles. Play and Pause share the largest object. The heart and bin appear when your player supports them. A moving light follows the song clock. You can operate the same buttons as they transform into railcars, jellyfish, koi, spiral shells and other pieces of each scene.
 
 Watch for a name at the start of a track, then on occasional musical accents. The same lettering carries across songs. Long titles continue in short phrases. The full name stays available to assistive technology even while the particles are gone.
 
@@ -10,7 +10,7 @@ The selected control gets the brightest light. Leave the controls alone for just
 
 ## Try the controls
 
-[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.9.0/now-playing.html) and open it in a browser. It starts paused with three original scores. No account or server is needed.
+[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.10.0/now-playing.html) and open it in a browser. It starts paused with four original scores. Press **Space** to start *Afterimages*. No account or server is needed.
 
 | Action | Controller in Framework Home | Keyboard |
 | --- | --- | --- |
@@ -34,7 +34,11 @@ Start in the extracted installer directory or the project root. This command use
 node tools/attach-player.mjs examples/playlist.js my-player.html --media
 ```
 
-Open `my-player.html` and choose audio files. The [playlist example](examples/playlist.js) uses the browser's audio element for transport and a local Web Audio analyser for the meter. It reads only the music you supply. Copy the example and replace the functions to use another player.
+Open `my-player.html` and choose audio files. The [playlist example](examples/playlist.js) uses the browser's audio element for transport. Copy the example and replace its functions to use another player.
+
+With `--media`, `Midwinter.musicMeter(sampleRate)` supplies the [local stereo meter](examples/meter.mjs). It measures the same twelve bands, three broad envelopes, level, beat and edge as the Bazzite meter. It adds power from both channels so sounds panned wide stay visible. Only the player's output goes to the meter. It never opens a microphone.
+
+Pass arrays of floating-point samples to `meter.read(left, right, end)`. The window contains `meter.size` samples up to but excluding `end` and advances by `meter.hop`. With mono audio, use the same array for both channels. The returned array contains the 18 controls for `spectrum()` and is reused on every call. Use `.slice()` to keep a frame. Call `meter.reset()` between tracks. At 24 kHz, the window and hop are exactly 1,024 and 512 samples. Other rates use the nearest power-of-two window and a similar hop duration.
 
 The smallest adapter needs three functions. This one plays an audio file served next to a self-hosted viewer.
 

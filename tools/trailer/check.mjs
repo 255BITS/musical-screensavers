@@ -5,14 +5,23 @@ import { execFileSync, spawnSync } from 'node:child_process';
 
 const reef = process.argv[2] === '--reef';
 const crossings = process.argv[2] === '--crossings';
-const player = process.argv[2] === '--player';
+const afterimages = process.argv[2] === '--afterimages';
+const player = afterimages || process.argv[2] === '--player';
 const gallery = player || crossings || reef || process.argv[2] === '--music';
-const film = player ? 'now-playing' : crossings ? 'crossings' : reef ? 'electric-reef' : 'music-visuals';
+const film = afterimages
+  ? 'afterimages'
+  : player
+    ? 'now-playing'
+    : crossings
+      ? 'crossings'
+      : reef
+        ? 'electric-reef'
+        : 'music-visuals';
 const path = gallery
   ? process.argv[3] || 'previews/' + film + '.mp4'
   : process.argv[2] || 'previews/midwinter-express-trailer.mp4';
 const fps = gallery ? 30 : 60;
-const duration = player ? 25 : gallery ? 64 : 52.8;
+const duration = afterimages ? 53 : player ? 25 : gallery ? 64 : 52.8;
 const frameCount = fps * duration;
 const probe = JSON.parse(
   execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', path], { encoding: 'utf8' })

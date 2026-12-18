@@ -1,4 +1,4 @@
-import { clamp, mix, random, smooth } from './random.js';
+import { clamp, mix, random, smooth, wrap } from './random.js';
 
 // The first four outputs of each 12-D score model describe the sound for
 // which the other eight are a response. Sample from the compatible part
@@ -37,7 +37,10 @@ export function listen(net, rng, sound, out = new Float32Array(12), temperature 
 // direction and color from the same joint sample so both ends of a
 // vocabulary stay reachable, even during an entire quiet evening.
 export function verseIndex(v, count) {
-  return Math.floor(clamp(0.5 + 0.52 * v[4] + 0.27 * v[7] - 0.23 * v[8], 0, 0.99999) * count);
+  // The same gesture can span the end of the list. Wrap it back into the
+  // vocabulary so a big flourish doesn't always choose the last shape.
+  const turn = 0.5 + 0.52 * v[4] + 0.27 * v[7] - 0.23 * v[8];
+  return Math.floor(wrap(turn, 1) * count);
 }
 
 export const quiet = [-0.72, 0, -0.65, 0];

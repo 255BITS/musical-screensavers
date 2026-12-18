@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { launch } from './browser.mjs';
 import { beat } from './music.mjs';
+import { concert } from './rotation.mjs';
+import { names } from '../src/radio/catalog.js';
 
 const parent = 'http://127.0.0.1:18757';
 const child = 'http://127.0.0.2:18757';
@@ -16,8 +18,10 @@ const files = new Map(
   )
 );
 const book = await readFile('models/letterpress/alphabets.bin');
-const viewer = await readFile('dist/midwinter-express/index.html');
+const viewer = await readFile(process.env.VIEWER || 'dist/midwinter-express/index.html');
 const fallback = process.argv.includes('--canvas');
+const tour = process.argv.includes('--tour');
+const rotation = process.argv.includes('--rotation') && (await concert());
 const width = Number(process.env.WIDTH || (fallback ? 960 : 1920));
 const height = Math.round((width * 9) / 16);
 const browser = await launch({ disable: fallback });
@@ -58,7 +62,7 @@ try {
          if(e.origin!=='${child}' || e.source!==viewer.contentWindow)return;
          if(e.data==='midwinter-ready'){
            controls=mountPlayer(document.body,{
-             read:()=>track,
+             read:${rotation ? rotation.provider(start) : '()=>track'},
              play:()=>{track.playing=true;actions.push('play')},
              pause:()=>{track.playing=false;actions.push('pause')},
              favorite:(_,wanted)=>{track.favorite=wanted;actions.push('heart')},
@@ -80,12 +84,34 @@ try {
     if (files.has(url)) return route.fulfill({ contentType: 'text/javascript', body: files.get(url) });
     if (url === path + 'index.html') return route.fulfill({ contentType: 'text/html', body: viewer });
     if (url.startsWith(path + 'bands.json?')) {
+      if (rotation) {
+        if (!url.endsWith('&music=1')) errors.push('Viewer lost the music lease');
+        return route.fulfill({ json: rotation.sample(start) });
+      }
+      if (tour && process.env.SILENT) return route.fulfill({ json: [Date.now(), 0, 0, 0, 0, 0, 0] });
       const { bass, mid, high, beat: hit, level, edge } = beat((Date.now() - start) / 1000);
       return route.fulfill({ json: [Date.now(), bass, mid, high, hit, level, edge] });
     }
     errors.push('Unexpected request ' + url);
     return route.abort();
   });
+  if ((tour || rotation) && process.env.SEED) {
+    // Keep order repeatable across two release builds. Override only the
+    // seed requested once by the child viewer in this isolated browser.
+    await page.addInitScript(
+      ({ seed, origin }) => {
+        if (location.origin !== origin) return;
+        const random = crypto.getRandomValues.bind(crypto);
+        crypto.getRandomValues = (view) => {
+          if (!(view instanceof Uint32Array) || view.length !== 1) return random(view);
+          crypto.getRandomValues = random;
+          view[0] = seed;
+          return view;
+        };
+      },
+      { seed: Number(process.env.SEED), origin: child }
+    );
+  }
   page.setDefaultTimeout(22000);
   await page.goto(parent);
   const host = page.locator('.midwinter-player');
@@ -97,6 +123,14 @@ try {
   });
   console.log('Display', width, height, gpu);
   assert.equal(gpu === 'Canvas', fallback);
+  if (rotation) await rotation.observe(page, host, fallback);
+  else await manual(page, host);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}
+
+async function manual(page, host) {
   const heart = host.locator('button.favorite');
   await page.keyboard.press('ArrowRight');
   await heart.evaluate((el) =>
@@ -110,8 +144,11 @@ try {
   const rect = await heart.boundingBox();
   await heart.evaluate((el) => (window.target = el));
   await page.waitForFunction(() => window.events.length >= 5);
-  for (let i = 0; i < 2; i++) {
-    const first = await page.evaluate(() => window.events.length);
+  const order = [],
+    intervals = [],
+    latencies = [];
+  for (let i = 0; i < (tour ? names.length - 1 : 2); i++) {
+    const [first, start] = await page.evaluate(() => [window.events.length, performance.now()]);
     await page.keyboard.press('y');
     await page.waitForFunction(
       (k) => window.events.slice(k).some((e) => e.from !== e.to && e.phase > 0.12),
@@ -121,7 +158,7 @@ try {
       await page.keyboard.press('Enter');
       await page.keyboard.press('Space');
       await page.keyboard.press('Space');
-    } else {
+    } else if (i === 1) {
       await page.keyboard.press('ArrowRight');
       await page.keyboard.press('Enter');
       await page.keyboard.press('Escape');
@@ -137,19 +174,37 @@ try {
       (k) => window.events.slice(k).filter((row) => row.from !== row.to),
       first
     );
+    if (!i) order.push(crossing[0].from);
+    assert.equal(crossing[0].from, order.at(-1));
+    order.push(crossing[0].to);
+    assert.ok(
+      crossing.every(
+        (e, j) =>
+          e.to === order.at(-1) &&
+          e.from === order.at(-2) &&
+          e.phase >= (crossing[j - 1]?.phase ?? 0) &&
+          e.phase <= 1
+      ),
+      'A skip jumped backward or changed destinations'
+    );
+    const latency = Math.round(crossing[0].now - start);
+    latencies.push(latency);
     const delays = crossing
       .slice(1)
       .map((x) => x.delay)
       .sort((a, b) => a - b);
+    intervals.push(...delays);
     console.log(
       crossing[0].from,
       'to',
       crossing[0].to,
+      latency,
+      'ms until first cue,',
       crossing.length,
       'samples in',
       Math.round(crossing.at(-1).now - crossing[0].now),
-      'ms. Median, p95',
-      ...[0.5, 0.95].map((q) => Math.round(delays[Math.floor(delays.length * q)]))
+      'ms. Median, p95, max',
+      ...[0.5, 0.95, 1].map((q) => Math.round(delays[Math.ceil(delays.length * q) - 1]))
     );
     assert.ok(crossing.every((e) => e.length === 128 && e.active));
     assert.ok(crossing.length > 8);
@@ -160,8 +215,15 @@ try {
     assert.equal(await host.locator('h2').textContent(), 'Electric Reef');
     assert.deepEqual(await page.evaluate(() => window.actions), ['heart', 'pause', 'play']);
   }
-  assert.deepEqual(errors, []);
-  console.log('Both transitions finished, focus and action targets stayed in place.');
-} finally {
-  await browser.close();
+  if (tour) {
+    assert.deepEqual(order.toSorted(), names.toSorted());
+    const stats = (numbers) => {
+      const ranked = numbers.toSorted((a, b) => a - b);
+      return [0.5, 0.95, 0.99, 1].map((q) => Math.round(ranked[Math.ceil(q * ranked.length) - 1]));
+    };
+    console.log('Median, p95, p99, max in ms');
+    console.log(order.length, 'scenes. Input to first cue', stats(latencies));
+    console.log(intervals.length, 'intervals between cues', stats(intervals));
+  }
+  console.log(order.length - 1, 'transitions finished, focus and action targets stayed in place.');
 }

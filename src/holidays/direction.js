@@ -13,11 +13,13 @@ export function musicalPose(net, rng, sound, out) {
 // move and performance. A new attack may bring the next move in early.
 // Steps follow the same fixed simulation ticks as the music analysis.
 export class Movement {
-  constructor(net, seed) {
+  constructor(net, seed, arrival) {
     this.rng = random(seed ^ 0x763aea);
     this.net = net;
     this.index = 0;
-    this.pose = net.sample(this.rng, 0.145).map((x) => clamp(x, -1, 1));
+    this.pose = arrival
+      ? musicalPose(net, this.rng, arrival)
+      : net.sample(this.rng, 0.145).map((x) => clamp(x, -1, 1));
     this.from = this.pose.slice();
     this.to = net.sample(this.rng, 0.12).map((x) => clamp(x, -1, 1));
     // Discrete actions such as who leads a duet must survive a change
@@ -53,8 +55,8 @@ export class Movement {
     const c = this.pose;
     this.tempo += dt * (1 + 0.22 * c[11] + 0.29 * air.level + 0.35 * air.accent.body);
     this.phase = clamp(this.elapsed / this.duration);
-    // There is no audio history when the saver first opens. Once a
-    // phrase has arrived, steer the current move toward it from the
+    // The opening may come from silence or the previous piece. Once
+    // a fresh phrase arrives, steer the current move toward it from the
     // current pose, without restarting the time of the action.
     if (this.index === 0 && !this.pivot && this.elapsed >= 1.12) {
       this.from.set(c);

@@ -2,7 +2,7 @@
 
 To see the animation, open `dist/midwinter-express/index.html` in a WebGL2 browser. The browser preview runs in quiet mode. The Steam version can also follow Bazzite's sound output.
 
-Leave **midwinter-express** selected. The regular entry follows the Bazzite machine’s local date. A holiday show can roll over at midnight. Once the music collection starts, it keeps playing until you dismiss it, even if Steam calls the seasonal entry again. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. Outside the three-week lead-up to a major holiday, the default is a rotation of 36 music visuals. Christmas takes priority until December 26. Groundhog Day takes over for February 2 only.
+Leave **midwinter-express** selected. The regular entry follows the Bazzite machine’s local date. A holiday show can roll over at midnight. Once the music collection starts, it keeps playing until you dismiss it, even if Steam calls the seasonal entry again. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. Outside the three-week lead-up to a major holiday, the default is a rotation of 44 music visuals. Christmas takes priority until December 26. Groundhog Day takes over for February 2 only.
 
 ## Control your music
 
@@ -10,7 +10,7 @@ In **Framework Home** on the paired Bazzite TV, start either animation and use t
 
 Update the [Framework Home TV dashboard](https://github.com/255BITS/framework-home/tree/main/bazzite) for the controls. Its Shared library remembers favorites. Trash asks for confirmation and moves the named song to **Deleted** across the house. Restore it from **Music → Deleted**. An unrecognized source can drive the visuals without library access. Steam's own idle screen still dismisses on input.
 
-For an independent player with three included tracks, download [now-playing.html](https://github.com/255BITS/musical-screensavers/releases/download/v1.9.0/now-playing.html) and open it locally. Press Space to begin. See [PLAYER.md](PLAYER.md) to use your own callbacks or add the optional heart and trash buttons.
+For an independent player with four included tracks, download [now-playing.html](https://github.com/255BITS/musical-screensavers/releases/download/v1.10.0/now-playing.html) and open it locally. Press Space to begin. See [PLAYER.md](PLAYER.md) to use your own callbacks or add the optional heart and trash buttons.
 
 ## Install in Steam Game Mode
 

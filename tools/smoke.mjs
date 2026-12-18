@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
+import { decodePairs } from '../src/digits.js';
 import { launch, open } from './browser.mjs';
 
 const target = 'dist/midwinter-express/index.html';
@@ -11,7 +13,12 @@ assert.ok(Buffer.byteLength(release) <= 8 * 1024 * 1024);
 const code = release.match(/<script>([\s\S]+)<\/script>/)[1];
 assert.ok(release.includes("'sha256-" + createHash('sha256').update(code).digest('base64') + "'"));
 assert.ok(release.includes("connect-src 'self'"));
-assert.ok(release.includes('bands.json'));
+// Inspect the exact second script a browser will execute, too.
+const literals = code.match(/"[^"\\]{100000,}"/g);
+assert.equal(literals?.length, 1);
+const viewer = inflateRawSync(decodePairs(JSON.parse(literals[0]))).toString();
+assert.ok(release.includes("'sha256-" + createHash('sha256').update(viewer).digest('base64') + "'"));
+assert.ok(viewer.includes('bands.json'));
 for (const forbidden of [
   'window.preview',
   'testScene',
@@ -31,7 +38,7 @@ for (const forbidden of [
   '<iframe',
   '<img',
 ]) {
-  assert.ok(!release.includes(forbidden), forbidden);
+  assert.ok(!release.includes(forbidden) && !viewer.includes(forbidden), forbidden);
 }
 // Exercise the production timing loop under a controlled slow display.
 // Drive the browser callbacks without adding debug hooks to the release.

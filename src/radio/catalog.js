@@ -10,6 +10,8 @@ export const pieces = {
   vitrail: ['sky', 'facet', 'circuit', 'orbit'],
   comb: ['sky', 'cilia', 'tide', 'overtone'],
   mirage: ['sky', 'strata', 'corona', 'caustic'],
+  polar: ['sky', 'interference', 'quartz', 'tide'],
+  magnetar: ['sky', 'plasma', 'corona', 'viscous'],
 
   medusa: ['living', 'tide', 'braid', 'caustic'],
   shoal: ['living', 'pinion', 'tide', 'caustic'],
@@ -20,6 +22,8 @@ export const pieces = {
   moonbell: ['living', 'cilia', 'tendril', 'caustic'],
   manta: ['living', 'pinion', 'tide', 'chromatophore'],
   cuttle: ['living', 'chromatophore', 'cilia', 'braid'],
+  koi: ['living', 'fins', 'chromatophore', 'caustic'],
+  nautilus: ['living', 'fins', 'tendril', 'interference'],
 
   keys: ['kinetic', 'impact', 'machined', 'overtone'],
   pendulum: ['kinetic', 'overtone', 'impact', 'orbit'],
@@ -30,6 +34,8 @@ export const pieces = {
   harmonograph: ['kinetic', 'overtone', 'braid', 'drift'],
   bloom: ['kinetic', 'calyx', 'facet', 'machined'],
   lava: ['kinetic', 'viscous', 'tide', 'impact'],
+  tesla: ['kinetic', 'plasma', 'machined', 'circuit'],
+  cymatics: ['kinetic', 'quartz', 'overtone', 'impact'],
 
   silks: ['light', 'braid', 'tide', 'drift'],
   prism: ['light', 'caustic', 'calyx', 'overtone'],
@@ -40,9 +46,22 @@ export const pieces = {
   iris: ['light', 'corona', 'calyx', 'overtone'],
   mosaic: ['light', 'facet', 'caustic', 'pinion'],
   julia: ['light', 'viscous', 'drift', 'braid'],
+  opal: ['light', 'interference', 'viscous', 'caustic'],
+  vault: ['light', 'quartz', 'facet', 'interference'],
 };
 export const families = [...new Set(Object.values(pieces).map(([group]) => group))];
 export const names = Object.keys(pieces);
 export const fields = [...new Set(Object.values(pieces).flatMap(([, ...local]) => local))];
-export const responseModels = ['downbeat', 'afterglow', 'legato'];
+// A separate point generator for each Afterimages title emblem.
+export const emblems = {
+  polar: 'summit',
+  magnetar: 'sunburst',
+  koi: 'carp',
+  nautilus: 'whorl',
+  tesla: 'bolt',
+  cymatics: 'nodal',
+  opal: 'bubbles',
+  vault: 'arch',
+};
+export const responseModels = ['downbeat', 'afterglow', 'legato', 'undertow'];
 export const radioModels = ['setlist', ...names, ...fields];

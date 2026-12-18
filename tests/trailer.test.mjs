@@ -133,3 +133,23 @@ test('the two previews show different tabby behavior on the quiet opening draw',
   assert.deepEqual(gestures(excerpt()), ['wash', 'bat']);
   assert.deepEqual(gestures(trailerCut()), ['yawn']);
 });
+
+test('long benchmark cuts keep their exposure across cold and warm arrivals', () => {
+  const clips = [
+    { name: 'polar', in: 0 },
+    { name: 'koi', in: 66 },
+  ];
+  const live = excerpt(clips);
+  live.current.world = { exposure: 0.95 };
+  live.advance(64);
+  assert.equal(live.current.world.exposure, 0.95);
+  assert.equal(live.advance(66), true);
+  assert.equal(live.current.name, 'koi');
+  assert.equal(live.current.world, undefined);
+  const film = excerpt(clips, 63);
+  film.current.world = { exposure: 0.95 };
+  film.advance(63.5);
+  assert.equal(film.current.world.exposure, 0.95 * 0.5 ** 2.4);
+  film.advance(64);
+  assert.equal(film.current.world.exposure, 0);
+});

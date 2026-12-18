@@ -1,5 +1,5 @@
-import { random, clamp, TAU } from '../random.js';
-import { viewport } from '../viewport.js';
+import { paperClock } from '../clock.js';
+import { random, clamp } from '../random.js';
 import { Currents } from '../weather-code.js';
 import { Movement } from '../holidays/direction.js';
 import { Playlist } from './playlist.js';
@@ -9,64 +9,16 @@ import { Motion } from './motion.js';
 import { Table } from './table.js';
 import { sketches } from './sketches.js';
 
+import { paper } from '../pad.js';
+
 // Flat illustrations for browsers without accelerated WebGL. All scenes
 // use the same music interpretation, director and three learned fields
 // as their 3D counterparts. Reuse one layer to draw the departing view.
-function paper(c) {
-  const rect = (x, y, w, h, color) => {
-    c.fillStyle = color;
-    c.fillRect(x, y, w, h);
-  };
-  function oval(x, y, w, h, color, width = 0, from = 0, to = TAU) {
-    if (w <= 0 || h <= 0) return;
-    c.beginPath();
-    c.ellipse(x, y, w, h, 0, from, to);
-    if (width) {
-      c.strokeStyle = color;
-      c.lineWidth = width;
-      c.stroke();
-    } else {
-      c.fillStyle = color;
-      c.fill();
-    }
-  }
-  function line(x, y, a, b, color, width = 1) {
-    c.strokeStyle = color;
-    c.lineWidth = width;
-    c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(a, b);
-    c.stroke();
-  }
-  function spot(x, y, r, color) {
-    if (r <= 0) return;
-    const aura = c.createRadialGradient(x, y, 0, x, y, r);
-    aura.addColorStop(0, color);
-    aura.addColorStop(1, color.slice(0, 7) + '00');
-    rect(x - r, y - r, 2 * r, 2 * r, aura);
-  }
-  function bead(x, y, r, color) {
-    if (r <= 0) return;
-    const g = c.createRadialGradient(x - r * 0.32, y - r * 0.39, 0, x, y, r * 1.08);
-    g.addColorStop(0, '#ffffec');
-    g.addColorStop(0.27, color);
-    g.addColorStop(0.81, '#10162a');
-    g.addColorStop(1, color);
-    oval(x, y, r, r, g);
-  }
-  function gradient(x, y, xx, yy, ...colors) {
-    const g = c.createLinearGradient(x, y, xx, yy);
-    colors.forEach((t, i) => g.addColorStop(i / (colors.length - 1), t));
-    return g;
-  }
-  return { c, rect, line, oval, spot, bead, gradient };
-}
-
 function sheet(models, row) {
   const { name, seed } = row;
   const rng = random(seed);
   const air = new Currents(models, random(seed ^ 2145));
-  const driver = new Movement(models.nets[name], seed);
+  const driver = new Movement(models.nets[name], seed, row.arrival);
   const meter = new Spectrum(models.nets, seed);
   const motion = new Motion(name, driver, meter);
   row.pose = motion.pose;
@@ -83,6 +35,7 @@ function sheet(models, row) {
   ];
   const colors = hues[Math.floor(clamp(0.5 + 0.37 * driver.pose[9] + 0.21 * driver.pose[6], 0, 0.9999) * 4)];
   const data = {
+    design: driver.pose.slice(),
     a: fields[0],
     b: fields[1],
     d: fields[2],
@@ -93,19 +46,16 @@ function sheet(models, row) {
     m: motion.resonance,
     v: motion.pose,
   };
-  let step = 0;
-  return (pad, music) => {
+  const advance = paperClock((dt, music) => {
+    motion.capture();
+    air.advance(dt, music);
+    meter.step(dt, air);
+    driver.step(dt, air);
+    table?.advance(dt, driver.tempo, meter, driver.pose);
+  });
+  return (pad, music, now) => {
     const { c, rect, gradient } = pad;
-    const end = Math.floor(row.elapsed * 30 + 0.0001);
-    if (!MIDWINTER_QA && end > step + 5) step = end - 5;
-    for (; step < end; step++) {
-      motion.capture();
-      air.advance(1 / 30, music);
-      meter.step(1 / 30, air);
-      driver.step(1 / 30, air);
-      table?.advance(1 / 30, driver.tempo, meter, driver.pose);
-    }
-    motion.read(row.elapsed * 30 - step);
+    motion.read(advance(row.elapsed, music, now));
     const { width, height } = c.canvas;
     const s = Math.min(height / 900, width / 1090);
     c.save();
@@ -116,13 +66,20 @@ function sheet(models, row) {
     rect(-w, -h, 2 * w, 2 * h, gradient(0, -h, 0, h, '#030714', '#141733', '#080315'));
     const t = motion.time;
     const v = data.v;
+    const { tideIn, tideOut } = data;
     for (let i = 0; i < 512; i++) {
-      const x = w * (fields[0][i][0] + 0.51 * fields[1][i][3]) + 0.036 * w * Math.cos(t + i);
-      const y = h * (fields[2][i][2] + 0.61 * fields[1][i][2]) + 0.047 * h * Math.sin(t * 0.56 + i);
+      const x =
+        w * (fields[0][i][0] + 0.51 * fields[1][i][3]) +
+        0.036 * w * Math.cos(t + i + 0.93 * tideIn[0]) +
+        0.029 * w * tideOut[1];
+      const y =
+        h * (fields[2][i][2] + 0.61 * fields[1][i][2]) +
+        0.047 * h * Math.sin(t * 0.56 + i + 0.71 * tideOut[2]) +
+        0.034 * h * tideIn[3];
       const size = 1.6 + 0.68 * fields[2][i][0] + meter.values[i % 12] * 1.29;
       rect(x, y, size, size, '#bedff246');
     }
-    c.translate(49 * v[4], 28 * v[5]);
+    c.translate(49 * v[4] + 11 * tideOut[0], 28 * v[5] + 8 * tideOut[3]);
     const zoom = 0.967 + 0.076 * v[6];
     c.scale(zoom, zoom);
     c.lineJoin = c.lineCap = 'round';
@@ -136,16 +93,8 @@ export function visualCanvas(canvas, models, seed, crossing) {
   const program = new Playlist(seed, only, models.nets.setlist);
   const pad = paper(canvas.getContext('2d', { alpha: false }));
   const overlay = paper(crossing.layer);
-  function resize() {
-    const [x, y] = viewport(1600);
-    if (canvas.width !== x) canvas.width = x;
-    if (canvas.height !== y) canvas.height = y;
-    pad.c.resetTransform();
-  }
-  resize();
   const prepare = (row) => (row.sketch ??= sheet(models, row));
   return {
-    resize,
     get pose() {
       return program.current.pose;
     },
@@ -161,8 +110,8 @@ export function visualCanvas(canvas, models, seed, crossing) {
         crossing.begin(outgoing.name, current.name, current.fade);
       }
       if (upcoming) prepare(upcoming);
-      const level = prepare(current)(pad, music);
-      if (outgoing) prepare(outgoing)(overlay, music);
+      const level = prepare(current)(pad, music, crossing.motion.now);
+      if (outgoing) prepare(outgoing)(overlay, music, crossing.motion.now);
       if (MIDWINTER_QA)
         return {
           scene: current.name,

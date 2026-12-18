@@ -5,12 +5,15 @@ import { clamp, random, smooth } from './random.js';
 // gesture sample. Times are relative to the first twitch, in real seconds.
 export function sleepCycle(net, seed) {
   const rng = random(seed ^ 0x3c686d);
+  const settle = 10.014;
   let code, start, pace, repeat;
   function begin(t = 0, length = Infinity) {
     code = net.sample(rng, 0.21);
-    const room = Math.max(0, Math.min(29, length - 15));
-    start = t + 5.2 + room * clamp(0.48 + 0.52 * code[0]);
     pace = 1 + 0.146 * clamp(code[7], -1, 1);
+    // Even a long stretch should release the camera before the earliest
+    // musical cut. Short film crops deliberately start inside the gesture.
+    const room = clamp(length - 5.2 - 1.25 - settle * pace, 0, 29);
+    start = t + 5.2 + room * clamp(0.48 + 0.52 * code[0]);
     repeat = length === Infinity;
   }
   begin();
@@ -42,7 +45,7 @@ export function sleepCycle(net, seed) {
       spread: open * (1 + 0.142 * code[5]),
       paw: arc(1.306, 2.386, 3.361, 4.918) * (0.824 + 0.213 * code[4]),
       nod,
-      focus: arc(-4.981, 0.71, 5.317, 10.014),
+      focus: arc(-4.981, 0.71, 5.317, settle),
     };
   }
   return { begin, pose };

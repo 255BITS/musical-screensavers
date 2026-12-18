@@ -1,14 +1,16 @@
+import { paperClock } from '../clock.js';
 import { clamp, random, smooth, TAU } from '../random.js';
 import { viewport } from '../viewport.js';
 import { silence } from '../audio.js';
 import { Currents } from '../weather-code.js';
 import { cue, framing, greeting } from '../greetings.js';
-import { everlight } from '../everlight.js';
+import { winterAlbum } from './folio.js';
 import { almanac, countdown, clockHands, greetingFor } from './calendar.js';
 import { catalog } from './catalog.js';
 import { celebration, dialMotion } from './canvas-day.js';
 import { Movement } from './direction.js';
 import { Paper } from '../transitions/paper.js';
+import { Resolution } from '../radio/resolution.js';
 import { visualCanvas } from '../radio/canvas.js';
 
 const { sin, cos } = Math;
@@ -143,20 +145,12 @@ function canvasScene(canvas, models, seed, entry) {
   const titles = greeting(() => words, emblem);
   const trails = new Float32Array(512 * 3);
   const day = entry.phase === 'day';
-  let prev = 0;
-  function resize() {
-    const [width, height] = viewport(1920);
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-  }
-  resize();
-  function draw(t, music, date, event, ending = false) {
-    const dt = clamp(t - prev, 0, 0.164);
-    prev = t;
-    if (dt) {
-      air.advance(dt, music);
-      movement.step(dt, air);
-    }
+  const advance = paperClock((dt, music) => {
+    air.advance(dt, music);
+    movement.step(dt, air);
+  });
+  function draw(t, music, date, event, ending = false, now = t) {
+    advance(t, music, now);
     const left = entry.name === 'equinox';
     const seconds = entry.name === 'midnight' ? countdown(date) : null;
     words = greetingFor(event, seconds);
@@ -279,18 +273,34 @@ function canvasScene(canvas, models, seed, entry) {
         level: air.level,
       };
   }
-  return { draw, resize, pose: movement.pose };
+  return { draw, pose: movement.pose };
 }
 
 export function calendarCanvas(canvas, models, seed, mode = {}) {
   const current = almanac(mode);
-  const paper = new Paper(canvas, models.nets, seed);
+  // Size both moving plates together. Use a separate budget for the
+  // short two-scene interval so it cannot lower the following piece.
+  const quality = new Resolution(1600, 960);
+  let mixing = false;
+  function fit() {
+    const limit = mixing ? Math.max(736, Math.round((quality.limit * 0.54) / 32) * 32) : quality.limit;
+    const [w, h] = viewport(limit);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    paper.c.resetTransform();
+  }
+  const paper = new Paper(canvas, models.nets, seed, () => {
+    if (!mixing) quality.next();
+    mixing = true;
+    fit();
+  });
+  fit();
   let entry,
     scene,
     origin,
     bridge,
     request = false;
-  const name = () => scene.name ?? (entry.name === 'christmas' ? 'illumination' : entry.name);
+  const name = () => scene.name ?? entry.name;
   function select(event, t, music, date, manual) {
     if (entry?.key === event.key) return;
     let previous,
@@ -302,7 +312,7 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
         bridge = { scene, entry, origin };
       } else {
         // Keep yesterday's date or a countdown off today's screen.
-        scene.draw(t - origin, music, date, entry, true);
+        scene.draw(t - origin, music, date, entry, true, t);
         if (paper.fixed) paper.paint();
         paper.freeze();
       }
@@ -312,26 +322,35 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
     scene =
       event.name === 'music'
         ? visualCanvas(canvas, models, seed, paper)
-        : event.name === 'christmas'
-          ? everlight(canvas, models, seed)
+        : event.name === 'christmas' || event.name === 'musicbox'
+          ? winterAlbum(canvas, models, seed, event, paper, () => canvasScene(canvas, models, seed, event))
           : canvasScene(canvas, models, seed, event);
     if (previous) paper.begin(previous, name(), quick ? 0.748 : 1.74);
   }
   select(current(), 0);
   return {
     resize() {
-      scene.resize();
+      fit();
       paper.resize();
     },
     ...(MIDWINTER_QA ? { plates: () => paper.plates } : {}),
     music() {
       request = true;
     },
-    draw(t, music = silence) {
+    draw(t, music = silence, displayTime) {
       if (MIDWINTER_QA && window.testMusic) music = window.testMusic(t);
       paper.motion.listen(t, music);
       const busy = paper.motion.sample();
       if (!busy) {
+        if (mixing) {
+          mixing = false;
+          quality.clear();
+          fit();
+        } else if (
+          Number.isFinite(displayTime) &&
+          quality.sample(displayTime, Math.max(canvas.width, canvas.height))
+        )
+          fit();
         bridge = null;
         paper.fixed = null;
       }
@@ -345,11 +364,11 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
         event = current(date);
       select(event, t, music, date, manual);
       if (bridge) {
-        bridge.scene.draw(t - bridge.origin, music, date, bridge.entry);
+        bridge.scene.draw(t - bridge.origin, music, date, bridge.entry, false, t, true);
         paper.layer.drawImage(canvas, 0, 0);
         paper.c.resetTransform();
       }
-      const info = scene.draw(t - origin, music, date, event);
+      const info = scene.draw(t - origin, music, date, event, false, t);
       const pass = paper.paint();
       mode.cue?.(t, name(), pass, music, canvas.width / canvas.height, scene.pose);
       if (MIDWINTER_QA && info)

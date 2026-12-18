@@ -1,4 +1,5 @@
 import { studio, sheet, scatter } from './stage.js';
+import { squadron, glide, livery } from './encounters.js';
 import { water, normals, globe, pigment, eye } from './ocean.js';
 
 // The central swimmer banks past the camera, revealing the pale ventral
@@ -7,23 +8,33 @@ export function manta(models, seed) {
   const w = studio(models, seed, 'manta', { bloom: 0.126, exposure: 0.93 });
   w.palette([0x1431a1, 0x06d4fe, 0x52ffd1], [0x264ded, 0x00edc4, 0xacfef3], [0x2440b7, 0x956bff, 0x29f5ff]);
   water(w, false);
+  const group = squadron(w.design);
+  const count = [1, 2, 5][group.formation];
+  w.uniforms.wingPlan = { value: new Float32Array([group.formation, group.above, group.lead, group.speed]) };
   const pose = `
+    uniform vec4 wingPlan;
     vec3 pivot;
     float phase,span,scale;
     mat2 bank,face;
     void ray(int n){
-      decode(n*73+16);
+      readFields(n*73+16);
       float i=float(n);
-      phase=(1.61+.13*cos(i+salt))*swift+i*1.27+.86*A.w+.38*B.x;
+      phase=(wingPlan.w+.13*cos(i+salt))*swift+i*1.27+.86*A.w+.38*B.x;
       span=3.96+.31*A.x+.24*movement.y;
       scale=1.;
-      bank=turn(.23*sin(.51*swift+i*2.)+.194*movement.w+.12*D.w);
-      face=turn(.42*sin(.32*swift+2.*i)+.42*lens.w);
+      bank=turn(.197*sin(.51*swift+i*2.)+.117*movement.w+.088*D.w);
+      face=turn(.36*sin(.32*swift+2.*i)+.34*lens.w);
       pivot=vec3(.46*sin(.26*swift),.31*sin(phase+.64)+.34*C.y,.43*sin(swift*.47));
-      if(n>0){
-        scale=.57+.22*B.y+.094*E.x;
-        pivot+=vec3((n%2==0?-1.:1.)*(5.1+2.47*fract(i*.72)+A.z),
-          3.1*cos(3.8*i+.31*swift)+D.z,-4.2-i*1.96+1.94*E.z);
+      if(wingPlan.x==1.){
+        float side=n==0?wingPlan.z:-wingPlan.z;
+        scale=.668+.057*B.y;
+        pivot+=vec3(side*(2.86+.167*cos(swift*.41)),.44*side*wingPlan.y,side*.73);
+      }else if(n>0){
+        float side=n%2==0?-1.:1.;
+        float lag=sin(.29*swift+2.31*i);
+        scale=.373+.091*B.y+.048*E.x;
+        pivot+=vec3(side*(n<3?3.91:4.18)+.43*A.z+.44*lag,
+          wingPlan.y*(-1.18+.59*lag+.35*D.z),(n<3?-2.54:3.4)+.51*E.z);
       }
     }
     vec3 swim(vec3 p){
@@ -46,9 +57,9 @@ export function manta(models, seed) {
       return swim(vec3(width,h,mix(leading,trailing,v)));
     }
   `;
-  sheet(
+  const wings = sheet(
     w,
-    14,
+    2 * count,
     92,
     32,
     `
@@ -92,21 +103,26 @@ export function manta(models, seed) {
     }
     // Let the bass pick out the leading edge even during a slow bank.
     skin+=dye[1]*glintHit.x*(.165*fringe+.21*fire*stripe+.036*rim);
-    float shimmer=noise(local*6.41+vec2(.21*swift,0.)+web*.52);
+    // A bar of refracted light sweeps both sides of the fin as each
+    // note trails off. No change to the silhouette or the pilot fish.
+    vec2 drift=vec2(.38*reverb.z+.11*wash.x,.22*reverb.y+.17*wash.w);
+    float shimmer=noise(local*6.41+vec2(.21*swift,0.)+web*.52+drift);
     float beam=bell(14.*(shimmer-.64));
     vec3 lit=skin*(.79+.39*n.y+.43*beam+.119*wash.z);
     lit+=rim*(.073+.18*sat(n.y))*dye[2]+.086*beam*dye[1];
     float lip=bell(38.*(y-.023))*bell(8.7*x);
     lit*=1.-.93*lip;
-    lit=mix(vec3(.005,.055,.116),lit,smoothstep(.34,1.,alpha));
+    lit=mix(vec3(.005,.055,.116),lit,smoothstep(.166,.844,alpha));
     gl_FragColor=vec4(lit,1.);
   `,
     }
   );
+  if (typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA)
+    w.subject = { mesh: wings, instances: group.formation === 1 ? 4 : 2, kind: group.formation };
   // Two unfurling cephalic fins, a long whip tail and a swept dorsal fin.
   sheet(
     w,
-    14,
+    2 * count,
     42,
     14,
     `
@@ -132,7 +148,7 @@ export function manta(models, seed) {
   );
   sheet(
     w,
-    14,
+    2 * count,
     18,
     14,
     `
@@ -154,7 +170,7 @@ export function manta(models, seed) {
   );
   sheet(
     w,
-    7,
+    count,
     84,
     8,
     `
@@ -171,7 +187,7 @@ export function manta(models, seed) {
   );
   sheet(
     w,
-    7,
+    count,
     15,
     9,
     `
@@ -182,6 +198,61 @@ export function manta(models, seed) {
   `,
     { code: pose }
   );
+  // Small striped fish swim in the ray's slipstream. Follow the
+  // spine without inheriting the wing flap. Each tail and lateral
+  // line reads a separate row from the three moving fields.
+  const escorts =
+    pose +
+    `
+    vec3 pilot(vec3 local){
+      vec4 course=A, lane=B, tint=E, wake=F;
+      int k=idx;
+      int leader=wingPlan.x==1.?k%2:0;
+      float flank=(wingPlan.x==1.?k/2:k)%2==0?-1.:1.;
+      ray(leader);
+      float idling=sin(.61*swift+float(k)*1.37+.61*wake.x);
+      float drift=1.11+.25*float(k/2)+.29*lane.z+.23*idling;
+      float ahead=1.18+.46*course.y-.57*float(k/2)+.61*idling;
+      vec3 escort=vec3(flank*drift,wingPlan.y*(.88+.18*tint.w+.27*lane.y),ahead);
+      float size=.41+.079*course.z+.067*tint.z;
+      float phase0=swift*10.1+float(k)*2.4;
+      local.x+=sin(phase0+3.1*local.z)*(.02+.24*sq(.5-local.z));
+      local.xz=turn(.23*idling+.33*lane.z)*local.xz;
+      float amber=sat(.5+.42*tint.x+.241*course.w);
+      paint=mix(vec3(.29,.79,.84),vec3(1.,.53,.116),amber)*(.93+.27*beat(k));
+      return swim(escort+size*local);
+    }
+  `;
+  sheet(
+    w,
+    group.escorts,
+    16,
+    8,
+    `
+    float h=sin(pi*st.x);
+    float r=.127*max(.0,h)*(.92+.27*cos(st.x*pi))+.014;
+    p=pilot(vec3(r*cos(st.y*tau),1.38*r*sin(st.y*tau),.5-st.x));
+  `,
+    {
+      code: escorts,
+      fragment: `
+    float stripe=smoothstep(.28,.63,cos(st.x*29.))*smoothstep(.14,.32,st.x);
+    float eyes=bell(28.*(st.x-.139))*abs(cos(st.y*tau));
+    gl_FragColor=vec4(paint*(1.-.79*max(stripe,eyes)),1.);`,
+    }
+  );
+  sheet(
+    w,
+    group.escorts,
+    4,
+    2,
+    `
+    float f=st.x*2.-1.;
+    float k=st.y;
+    p=pilot(vec3(0.,f*(.026+.126*k),-.47-k*(.11+.087*abs(f))));
+  `,
+    { code: escorts }
+  );
   // A line of light peels off each wing tip as the animal glides forward.
   scatter(
     w,
@@ -190,7 +261,7 @@ export function manta(models, seed) {
     vec4 silk=A,seed=E;
     float x=fract(1.4186*id+.271*swift);
     float signX=idx%2==0?-1.:1.;
-    ray(0);
+    ray(wingPlan.x==1.?(idx/2)%2:0);
     p=wing(signX*(.99-.14*fract(.0641*id)),.83,.1);
     p+=vec3(silk.x*.39,.61*seed.y+.67*sin(x*8.-phase),-6.31)*x;
     p+=.19*silk.xyz+vec3(.365*seed.x,.23*seed.z,.1)*x;
@@ -203,14 +274,12 @@ export function manta(models, seed) {
   w.updates.push(() => {
     const v = w.movement.pose,
       t = w.time;
-    const a = 0.43 * Math.sin(0.24 * t) + 0.32 * v[4],
-      r = 9.84 + 0.96 * v[6],
-      h = 0.61 * Math.cos(0.22 * t) + 0.26 * v[5];
+    const { yaw: a, distance: r, pitch: h, fov, fit } = glide(group, t, v);
     w.view(
       [r * Math.sin(a) * Math.cos(h), r * Math.sin(h), r * Math.cos(a) * Math.cos(h)],
-      [0.41 * v[7], 0, -0.36],
-      39.1,
-      1.53
+      [0.31 * Math.sin(0.26 * t) + 0.113 * v[7], 0, -0.33],
+      fov,
+      fit
     );
   });
   return w;
@@ -219,9 +288,27 @@ export function manta(models, seed) {
 // from the traveling bands of pigment across its dorsal mantle.
 export function cuttle(models, seed) {
   const w = studio(models, seed, 'cuttle', { bloom: 0.106, exposure: 0.92 });
-  w.palette([0x7e168b, 0xfc515c, 0xffcf52], [0x221791, 0xf7269b, 0x42ffe1], [0x202798, 0xff5637, 0x54fefa]);
+  const ensemble = livery(w.design);
+  const actors = ensemble.partner ? 2 : 1;
+  if (ensemble.pattern === 1) w.palette([0x26177f, 0x18babe, 0xffe28d], [0x211453, 0x576cef, 0x59ecce]);
+  else if (ensemble.pattern === 2) w.palette([0x9b1d37, 0xff8c36, 0x91eced], [0xb01c4a, 0xf84437, 0xffec91]);
+  else
+    w.palette([0x7e168b, 0xfc515c, 0xffcf52], [0x221791, 0xf7269b, 0x42ffe1], [0x202798, 0xff5637, 0x54fefa]);
   water(w, true, true);
+  w.uniforms.ensemble = {
+    value: new Float32Array([actors, ensemble.direction, ensemble.pattern, ensemble.frequency]),
+  };
+  const group = 'uniform vec4 ensemble;';
   const swim = `
+    ${group}
+    float partner;
+    // Preserve the fields read for each instance, then index that
+    // animal's own eyes, mantle, lateral fins and ten arms locally.
+    void castRole(int parts){
+      partner=float(idx/parts);
+      idx=idx%parts;
+      id=float(idx);
+    }
     float shape(float x){
       return pow(max(.0,sin(pi*x)),.63)*(.86+.31*x+.077*punch.x+.081*sin(1.6*swift));
     }
@@ -230,34 +317,44 @@ export function cuttle(models, seed) {
       return vec3(-3.32+4.67*x,.91*r*cos(a)+.31*x-.09,.95*r*sin(a));
     }
     vec3 cruise(vec3 q) {
-      float wave=.52*swift;
+      float wave=.52*swift+2.12*partner;
       q.y+=.13*cos(.96*q.x+wave)+.14*sin(wave*1.12);
-      q.yz=turn(.53*sin(.21*swift+.51*movement.x)+.38*movement.z)*q.yz;
+      q.yz=turn(.53*sin(.21*swift+.51*movement.x+2.14*partner)+.38*movement.z)*q.yz;
       q.xy=turn(.14*sin(wave)+.14*lens.w)*q.xy;
       q.xz=turn(.23*cos(.71*wave)+.21*wash.y)*q.xz;
+      float facing=(1.-2.*partner)*ensemble.y;
+      q.xz*=facing;
+      if(ensemble.x>1.){
+        float rise=.823+.178*sin(.29*swift+.087*tideOut.z);
+        q*=.619-.04*partner;
+        q+=vec3(-facing*(2.289+.172*cos(.47*swift)),rise*facing,.67*sin(.31*swift)*facing);
+      }
       return q;
     }
     float finWave(float x){
-      return sin(33.*x+4.67*swift+.29*sin(11.*x-.74*swift)+.42*inflect.z);
+      return sin(33.*x+4.67*swift+.29*sin(11.*x-.74*swift)+.42*inflect.z+2.29*partner);
     }
   `;
   const skin = { code: swim + globe, fragmentCode: normals, fragment: pigment };
   sheet(
     w,
-    1,
+    actors,
     148,
     92,
     `
+    castRole(1);
     float x=st.x,a=tau*st.y;
     vec4 cells=fieldAt(neuralA,field1,16,vec2(x*6.,3.*sin(a)+.081*swift));
     vec4 comb=fieldAt(neuralB,field2,8,vec2(x*4.1,cos(a)*8.));
     vec3 body=mantle(x,a);
     body.yz*=1.+.054*cells.x+.042*comb.y;
     p=cruise(body);
+    alpha=partner;
     paint=vec3(.54*cells.y+.339*comb.w,.27*D.x+.26*F.w,.44*A.x+.26*E.w);
   `,
     {
       ...skin,
+      fragmentCode: normals + group,
       fragment: `
     vec3 n=viewNormal(at);
     vec3 v=normalize(cameraPosition-at);
@@ -265,7 +362,8 @@ export function cuttle(models, seed) {
     vec2 q=vec2(x*1.66,st.y*2.36+.074*sin(3.*y));
     float grain=noise(8.*q+.36*paint.z);
     float sweep=5.76*x+.26*cos(3.*y)+.36*grain+.13*paint.x+.102*inflect.y;
-    float pulse=.5+.5*cos(1.79*swift-7.*x+paint.y);
+    float response=ensemble.w*swift+pi*alpha+.42*tideIn.w+.29*tideOut.y;
+    float pulse=.5+.5*cos(response-7.*x+paint.y);
     float stripes=cos(tau*(sweep+.17*swift+.22*pulse));
     float pale=smoothstep(.23,.77,stripes);
     vec3 red=mix(dye[0],dye[1],sat(pulse+wash.x*.63));
@@ -275,9 +373,23 @@ export function cuttle(models, seed) {
     pores.x+=.5*mod(floor(pores.y),2.);
     float spots=bell(5.2*length(fract(pores)-.5))*(.38+hash21(floor(pores)+salt));
     pigment=mix(pigment,dye[2],sat(emerald+.83*spots*pow(pulse,3.)+.16*inflect.w));
+    if(ensemble.z==1.){
+      vec2 cell=vec2(x*7.2+grain*.41,st.y*9.+.29*sin(13.*x+paint.x));
+      cell.x+=.5*mod(floor(cell.y),2.);
+      float r=length(fract(cell)-.5);
+      float ocellus=bell((r-.24-.052*pulse)*21.);
+      pigment=mix(dye[0]*.36,red,.21+.27*grain+.31*spots);
+      pigment+=ocellus*mix(dye[1],dye[2],.34+.47*pulse)*(.44+.52*pulse);
+      pigment*=.47+.53*smoothstep(.094,.194,r);
+    }
+    if(ensemble.z==2.){
+      float blotch=fbm(vec2(13.*x+paint.y,3.61*sin(y+.61*paint.z))+.31*grain);
+      pigment=mix(red*.29,mix(dye[0],dye[1],pulse),smoothstep(.32,.58,blotch));
+      pigment+=dye[2]*(.32*spots+.48*bell(18.*(blotch-.59-.043*inflect.z)));
+    }
     float edge=sq(1.-sat(dot(v,n)));
     float light=sat(.51+.55*dot(n,normalize(vec3(-.35,1.,.36))));
-    float beat=bell(6.3*(x-fract(swift*.42)))*(.38+.84*punch.w);
+    float beat=bell(6.3*(x+.43-1.86*fract(response/tau)))*(.38+.84*punch.w);
     vec3 color=pigment*(.26+.8*light*light)+edge*vec3(.19,.32,.67);
     color+=dye[2]*beat*(.19+.91*spots+.32*pale)+.23*punch.z*emerald;
     gl_FragColor=vec4(color,1.);
@@ -286,10 +398,11 @@ export function cuttle(models, seed) {
   );
   sheet(
     w,
-    2,
+    actors * 2,
     186,
     18,
     `
+    castRole(2);
     float x=st.x,k=st.y,s=2.*id-1.;
     vec3 body=mantle(x,s*pi*.5);
     float wave=finWave(x);
@@ -316,10 +429,11 @@ export function cuttle(models, seed) {
   );
   sheet(
     w,
-    3,
+    actors * 3,
     58,
     44,
     `
+    castRole(3);
     vec3 q=orb(st);
     if(idx==0)p=q*vec3(.864,.691,.87)+vec3(1.31,.107,0.);
     else p=q*vec3(.44,.416,.308)+vec3(1.51,.307,.645*(2.*id-3.));
@@ -331,10 +445,11 @@ export function cuttle(models, seed) {
   );
   sheet(
     w,
-    2,
+    actors * 2,
     42,
     28,
     `
+    castRole(2);
     float s=2.*id-1.;
     vec3 q=orb(st);
     p=cruise(vec3(1.555,.326,.856*s)+q*vec3(.329,.261,.151));
@@ -346,17 +461,18 @@ export function cuttle(models, seed) {
   // a slowly moving phrase, while short accents run along their ridges.
   sheet(
     w,
-    10,
+    actors * 10,
     72,
     14,
     `
+    castRole(10);
     int j=idx%5;
     float x=st.x,a=tau*st.y;
     float side=idx<5?-1.:1.;
     float angle=side*(.38+float(j)*.63);
     float phase=2.41*id+1.51*D.z+.87*swift;
     float wiggle=sin(phase+7.1*x);
-    float strike=pow(.5+.5*sin(.61*swift+1.21*movement.w),6.);
+    float strike=pow(.5+.5*sin(.61*swift+1.21*movement.w+.44*mass.x+partner*pi),6.);
     float reach=j==2?1.81+.79*strike:1.21+.22*C.x;
     float t=x*(1.+.136*wiggle);
     float r=.149*pow(1.-x,1.31)+.019+(j==2?.136*bell(14.*(x-.89)):0.);
@@ -375,12 +491,14 @@ export function cuttle(models, seed) {
     3968,
     `
     float side=idx%2==0?-1.:1.;
+    partner=ensemble.x>1.?float((idx/2)%2):0.;
     float age=fract(.719*id+.26*swift);
     float k=.14+.81*fract(.237*id+.186*C.z);
     vec3 q=mantle(k,side*pi*.5);
     q.z+=side*(.32+.22*B.y);
     q.y+=.22*finWave(k)+.29*C.y;
-    p=cruise(q)+age*(vec3(-5.6,.9*sin(k*8.+swift),.35)+1.4*A.xyz+.63*F.xyz);
+    float facing=(1.-2.*partner)*ensemble.y;
+    p=cruise(q)+age*(vec3(-5.6*facing,.9*sin(k*8.+swift),.35)+1.4*A.xyz+.63*F.xyz);
     size=.013+.026*fract(id*.372);
     paint=mix(dye[2],dye[1],sat(.42+.61*E.y+.28*wash.x));
     alpha=falloff(age)*(.184+.36*punch.z+.23*beat(idx));
@@ -390,13 +508,21 @@ export function cuttle(models, seed) {
   w.updates.push(() => {
     const v = w.movement.pose,
       t = w.time;
-    const a = 0.36 + 0.27 * v[4] + 0.34 * Math.sin(0.21 * t);
-    const r = 9.35 + 0.77 * v[6] + 0.49 * Math.cos(t * 0.41);
+    const a = ensemble.partner
+      ? 0.114 * v[4] + 0.157 * Math.sin(0.21 * t)
+      : ensemble.direction * (0.33 + 0.24 * v[4] + 0.34 * Math.sin(0.21 * t));
+    const r = (ensemble.partner ? 10.11 : 9.35) + 0.64 * v[6] + 0.43 * Math.cos(t * 0.41);
     w.view(
       [Math.sin(a) * r, 1.39 + v[5] + 1.9 * Math.sin(0.29 * t), Math.cos(a) * r],
-      [0.24 + 0.55 * Math.sin(0.34 * t) + 0.31 * v[4], 0.26 * Math.sin(0.71 * t), 0],
-      37,
-      1.49
+      [
+        ensemble.partner
+          ? 0.144 * v[4]
+          : ensemble.direction * (0.24 + 0.55 * Math.sin(0.34 * t) + 0.31 * v[4]),
+        0.26 * Math.sin(0.71 * t),
+        0,
+      ],
+      ensemble.partner ? 39.5 : 37,
+      ensemble.partner ? 1.67 : 1.49
     );
   });
   return w;

@@ -1,4 +1,4 @@
-"""Read-only coverage and clustering diagnostics for shipped PGN1/PGN2 generators."""
+"""Read-only coverage and clustering diagnostics for shipped point and motion generators."""
 
 import argparse
 import hashlib
@@ -32,17 +32,31 @@ def load_generator(folder, name, *, initial_prior=False):
         count, inputs, outputs = dynamics.N, meta["z_dim"], dynamics.OUTPUTS[name]
         if inputs not in (dynamics.Z, 8):
             raise ValueError(f"Bad input count for {name}")
-        header = struct.pack("<4sHHHH", b"PGN2", dynamics.H, count, inputs, outputs)
-        model = dynamics.network(inputs, outputs, 0)
+        bounded = meta.get("activation") == "tanh"
+        header = struct.pack(
+            "<4sHHHH",
+            b"PGN4" if bounded else b"PGN2",
+            dynamics.H,
+            count,
+            inputs,
+            outputs,
+        )
+        model = dynamics.network(inputs, outputs, meta.get("seed", 0))
+        if bounded:
+            model.append(torch.nn.Tanh())
         score = dynamics.reference(name, 1907)
     else:
         count, inputs = train.COUNT, 2
         header = struct.pack("<4sHH", b"PGN1", train.HIDDEN, count)
         model = train.network(2, 0)
-        score = train.score_fn(train.sampler(name), 9967, (torch.arange(71) + 0.5) * math.pi / 71, 24)
+        score = train.score_fn(
+            train.sampler(name), 9967, (torch.arange(71) + 0.5) * math.pi / 71, 24
+        )
     if not data.startswith(header):
         raise ValueError(f"Bad generator shape for {name}")
-    params = torch.from_numpy(np.frombuffer(data, dtype="<f4", offset=len(header)).copy())
+    params = torch.from_numpy(
+        np.frombuffer(data, dtype="<f4", offset=len(header)).copy()
+    )
     latent = params[: inputs * count].view(count, inputs)
     pos = latent.numel()
     if initial_prior:
@@ -56,7 +70,8 @@ def load_generator(folder, name, *, initial_prior=False):
             **meta.get("recipe_options", {}),
         )
         prior = train.init.deterministic_orthogonal_(
-            recipe.make_prior(sigma=meta.get("prior_sigma", 0)), seed=0
+            recipe.make_prior(sigma=meta.get("prior_sigma", 0)),
+            seed=meta.get("seed", 0),
         )
         initial = prior.z.detach()
         initial_score = score(model(initial))
@@ -92,7 +107,11 @@ def spacing(values):
 
 def ratios(samples, real, control):
     """Compare equally sized clouds. The control is a second independent target sample."""
-    if samples.shape != real.shape or samples.shape != control.shape or len(samples) < 2:
+    if (
+        samples.shape != real.shape
+        or samples.shape != control.shape
+        or len(samples) < 2
+    ):
         raise ValueError("Need three clouds of equal shape with at least two rows")
     test = torch.cdist(real, samples)
     baseline = torch.cdist(real, control)
@@ -110,7 +129,9 @@ def compare(name, samples, repeats):
     rows = []
     for i in range(repeats):
         rng = torch.Generator().manual_seed(41583 + i)
-        rows.append(ratios(samples, target(name, rng).double(), target(name, rng).double()))
+        rows.append(
+            ratios(samples, target(name, rng).double(), target(name, rng).double())
+        )
     return np.mean(rows, axis=0)
 
 
@@ -133,7 +154,9 @@ if __name__ == "__main__":
         + ("    z ratio" if args.initial_prior else "")
     )
     for name in args.names:
-        points, meta = load_generator(args.models, name, initial_prior=args.initial_prior)
+        points, meta = load_generator(
+            args.models, name, initial_prior=args.initial_prior
+        )
         w1 = meta.get("reset_w1", meta["holdout_w1"][-1])
         latent_ratio = f" {meta['prior_spacing']:10.3f}" if args.initial_prior else ""
         unique = len(np.unique(points, axis=0))

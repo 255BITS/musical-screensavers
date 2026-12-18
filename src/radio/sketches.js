@@ -1,5 +1,20 @@
+import * as afterimages from './afterimages-sketches.js';
 import * as abstracts from './light-sketches.js';
 import * as reef from './reef-sketches.js';
+import {
+  concourse,
+  roost,
+  chimes,
+  shoaling,
+  chimePitch,
+  procession,
+  valley,
+  winding,
+  loom,
+  caravan,
+  satellites,
+  transit,
+} from './encounters.js';
 import { TAU, smooth } from '../random.js';
 
 const { sin, cos, abs, PI } = Math;
@@ -57,13 +72,42 @@ function pulsar({ c, t, m, v, oval, spot, gradient, a, b, d, colors }) {
     c.globalAlpha = 1;
   }
 }
-function rings({ c, t, m, v, a, b, d, oval, spot, gradient, colors }) {
+function rings({ c, t, m, v, a, b, d, oval, spot, gradient, colors, design }) {
+  const route = satellites(design);
+  function moon(small, near) {
+    const [x0, y0, z, r0] = transit(route, t, small);
+    if (!r0 || near !== z > 0) return;
+    const scale = 116 / (1 - 0.047 * z);
+    const x = x0 * scale,
+      y = (route.side * 0.214 * z - y0 * 0.976) * scale,
+      r = r0 * scale;
+    c.save();
+    oval(
+      x,
+      y,
+      r,
+      r,
+      gradient(x - r, y - r, x + 0.87 * r, y + 0.18 * r, '#fff7d6', '#a39284', '#252345', '#080d24')
+    );
+    c.clip();
+    for (let i = 0; i < 33; i++) {
+      const h = x + r * 0.931 * cos(i * 1.781) * frac(i * 0.791),
+        k = y + r * 0.86 * sin(i * 4.387);
+      const size = r * (0.015 + 0.133 * frac(i * 0.469));
+      oval(h, k, size, size, '#24142475');
+      oval(h, k, size, size, '#ffdfaf70', 0.7 + 0.63 * m[i % 12], 0.1, 1.84);
+    }
+    c.restore();
+  }
   c.rotate(-0.32 + 0.29 * v[7]);
+  moon(false, false);
+  moon(true, false);
   for (let j = 0; j < 2; j++) {
     for (let i = 0; i < 143; i++) {
       const r = 342 + i * 2.4 + 1.3 * d[i][3] + 0.65 * m[i % 12];
       if (r > 491 && r < 524) continue;
-      oval(0, 0, r, r * 0.214, i % 5 ? colors[i % 3] + 'b6' : ivory, 1.57, PI * (1 - j), PI * (2 - j));
+      const half = route.side > 0 ? 1 - j : j;
+      oval(0, 0, r, r * 0.214, i % 5 ? colors[i % 3] + 'b6' : ivory, 1.57, PI * half, PI * (1 + half));
     }
     if (j) break;
     spot(0, 0, 372, colors[0] + '86');
@@ -75,9 +119,39 @@ function rings({ c, t, m, v, a, b, d, oval, spot, gradient, colors }) {
       oval(0, y - 81, 324, 111 + 6 * a[i][0], i % 2 ? colors[1] + 'b2' : ivory + '7a', 3.4, 0, PI);
       if (i % 3 === 0) oval(196 * sin(t * 0.16 + 1.93 * i), y, 33 + 19 * b[i][2], 3, colors[2] + '99');
     }
-    oval(0, 0, 256, 256, gradient(-246, -98, 237, 74, '#ffdc9661', '#2b265338', '#070e2bf6'));
+    const phase = route.longitude + 0.137 * t;
+    const width = route.width * 257;
+    const h = -route.latitude * 256;
+    const x = -Math.sqrt(256 ** 2 - h * h) * sin(phase);
+    if (cos(phase) > 0) {
+      c.save();
+      c.translate(x, h);
+      c.scale(1.7 * cos(phase), 1);
+      c.globalAlpha = smooth(0, 0.31, cos(phase));
+      for (let j = 13; j >= 1; j--) {
+        const r = width * (0.072 * j + 0.023 * d[j][2]);
+        const cloud = j === 10 || j === 7 ? ivory : j < 8 ? '#ba543c' : colors[j % 3] + '9c';
+        oval(0, 0, r, r, cloud);
+      }
+      for (let i = 0; i < 106; i++) {
+        const q = i / 106,
+          u = q * width,
+          angle = route.circulation * (23 * q + t * 0.17);
+        oval(u * cos(angle), u * sin(angle), 2.41 + 2 * a[i][0], 1.69, ivory + '9a');
+      }
+      c.restore();
+    }
+    oval(
+      0,
+      0,
+      256,
+      256,
+      gradient(-246, -98 * route.side, 237, 74 * route.side, '#ffdc9661', '#2b265338', '#070e2bf6')
+    );
     c.restore();
   }
+  moon(true, true);
+  moon(false, true);
 }
 function stardust({ c, t, m, v, a, b, d, rect, spot, colors }) {
   c.rotate(0.36 * v[7]);
@@ -95,29 +169,80 @@ function stardust({ c, t, m, v, a, b, d, rect, spot, colors }) {
   spot(0, 0, 296, colors[2] + '99');
   spot(0, 0, 127, ivory);
 }
-function redshift({ c, t, m, v, a, b, d, line, oval, colors }) {
-  c.translate(88 * sin(0.31 * t), 76 * cos(0.34 * t));
+function redshift({ c, w, t, m, v, a, b, d, design, punch, tideOut, line, oval, spot, colors }) {
+  const { hall, twist, fold, tilt, side, speed } = concourse(design);
+  if (hall === 1) {
+    c.save();
+    const x = side * w * (0.92 + 0.11 * sin(0.14 * t));
+    const y = -410 * tilt - 135 * cos(0.17 * t);
+    const r = Math.min(466, w * 0.54);
+    spot(x, y, r * 1.41, colors[0] + 'b7');
+    const g = c.createRadialGradient(x - side * r * 0.58, y - r * 0.78, 0, x, y, r);
+    g.addColorStop(0, colors[2]);
+    g.addColorStop(0.42, colors[1]);
+    g.addColorStop(0.974, '#150d35');
+    g.addColorStop(1, colors[0]);
+    oval(x, y, r, r, g);
+    c.translate(x, y);
+    c.rotate(-0.25 * side);
+    c.beginPath();
+    c.arc(0, 0, r, 0, TAU);
+    c.clip();
+    for (let i = 0; i < 73; i++) {
+      const h = (i / 36 - 1) * r;
+      oval(0, h, 1.29 * r, 0.19 * r, colors[2] + '30', 1.1 + 2.3 * (1 + d[i][0]), 0.03, PI);
+    }
+    c.restore();
+    spot(-x * 0.67, -y * 0.67, 104, colors[2] + '66');
+    oval(-x * 0.67, -y * 0.67, 68, 68, '#0c0d26');
+    oval(-x * 0.67, -y * 0.67, 68, 68, colors[2], 3.2);
+  }
+  c.translate(89 * sin(0.31 * t), 68 * cos(0.34 * t));
   c.rotate(0.32 * sin(0.28 * t) + 0.54 * v[4]);
-  for (let i = 0; i < 24; i++) {
-    const age = frac(i / 24 + t * 0.083);
-    const r = 28 / (1.008 - age);
-    const turn = 0.33 * sin(t * 0.19 + age * 5) + 0.11 * d[i][2];
+  const rail = t * speed * 0.33;
+  const rim = (k, j) => {
+    const depth = (k - frac(rail)) / 24;
+    const id = (k + Math.floor(rail)) % d.length;
+    const z = depth * 115;
+    const turn = side * twist * sin(0.19 * t - z * 0.056) + fold * 2.33 * sin(0.29 * t - 0.097 * z);
+    const theta = turn + (j * TAU) / 12;
+    const r = (61 / (0.005 + depth)) * (1 + 0.043 * a[id][0]) * (1 + (j % 2 ? -fold : fold));
+    return [r * cos(theta), r * sin(theta)];
+  };
+  spot(0, 0, 139, colors[1] + '80');
+  c.save();
+  for (let k = 24; k > 0; k--) {
+    const depth = (k - frac(rail)) / 24;
+    const r = 61 / (0.005 + depth);
+    c.globalAlpha = 1 - smooth(0.41, 0.99, depth);
+    const id = (k + Math.floor(rail)) % a.length;
     for (let j = 0; j < 12; j++) {
-      const q = turn + (j * TAU) / 12;
-      const p = q + TAU / 12;
-      const r1 = r * (1 + 0.042 * a[i][0]);
-      line(r1 * cos(q), r1 * sin(q), r1 * cos(p), r1 * sin(p), colors[j % 3], r * (0.011 + 0.026 * m[j]));
+      const [x, y] = rim(k, j);
+      const [u, v] = rim(k, j + 1);
+      const [p, q] = rim(k + 1, j);
+      const hue = colors[(j + Math.floor(2.5 + 1.8 * b[id][0])) % 3];
+      const hit = punch[j % 3];
+      line(x, y, p, q, '#142745', r * 0.062);
+      line(x, y, p, q, hue + 'c4', r * (0.006 + 0.008 * hit));
+      line(x, y, u, v, '#101838', r * 0.071);
+      line(x, y, u, v, hue + 'aa', r * (0.006 + 0.012 * m[j]));
+      const inset = 0.16 + 0.1 * a[(j + id) % a.length][1];
       line(
-        r * cos(q),
-        r * sin(q),
-        r * 1.39 * cos(q),
-        r * 1.39 * sin(q),
-        colors[(j + 1) % 3] + '93',
-        r * (0.004 + 0.002 * b[i][1])
+        x + (u - x) * inset,
+        y + (v - y) * inset,
+        x * 0.59 + u * 0.41,
+        y * 0.59 + v * 0.41,
+        hue,
+        r * (0.023 + 0.015 * hit)
       );
+      if (hall === 2) {
+        const gain = 0.12 + 0.04 * tideOut[j % 4];
+        line(x, y, (x + u) * (0.5 + gain), (y + v) * (0.5 + gain), colors[2] + 'a8', r * 0.006);
+        line(u, v, (x + u) * (0.5 + gain), (y + v) * (0.5 + gain), colors[2] + 'a8', r * 0.006);
+      }
     }
   }
-  oval(0, 0, 21, 21, '#111827');
+  c.restore();
 }
 
 function ocean({ w, h, rect, gradient, spot }) {
@@ -127,15 +252,26 @@ function ocean({ w, h, rect, gradient, spot }) {
 function medusa(s) {
   ocean(s);
   const { c, t, a, b, d, spot, oval, m, colors } = s;
+  const { duet, side, spacing, height, lag } = procession(s.design);
   for (let i = 8; i >= 0; i--) {
-    const angle = i * 2.39 + 0.57 * t;
-    const x = i ? (i % 2 ? 1 : -1) * (391 + 247 * abs(a[i][2])) : 0;
+    const partner = i === 1 && duet;
+    const angle = (partner ? -lag : i * 2.39) + 0.57 * t;
+    const x = partner
+      ? side * (spacing * 139 - 166)
+      : i
+        ? (i % 2 ? 1 : -1) * (391 + 247 * abs(a[i][2]))
+        : duet
+          ? -164 * side
+          : 0;
     c.save();
-    c.translate(x + 48 * sin(angle), i ? 283 * b[i][2] : -93 + 39 * cos(angle));
+    c.translate(
+      x + 48 * sin(angle),
+      partner ? -68 - 91 * height + 37 * cos(angle) : i ? 283 * b[i][2] : -93 + 39 * cos(angle)
+    );
     c.rotate(0.23 * sin(angle));
-    const f = i ? 0.26 + 0.18 * d[i][1] : 1;
+    const f = partner ? 0.76 : i ? 0.26 + 0.18 * d[i][1] : 1;
     c.scale(f, f);
-    const r = 173 + 19 * sin(t * 2.4 + i) - 24 * m[i];
+    const r = 173 + 19 * sin(t * 2.4 + (partner ? -lag : i)) - 24 * m[i];
     spot(0, 0, 263, colors[1] + '5f');
     for (let j = 0; j < 22; j++) {
       const k = i * 22 + j;
@@ -160,28 +296,76 @@ function medusa(s) {
 }
 function shoal(s) {
   ocean(s);
-  const { t, c, m, a, b, d, colors } = s;
+  const { t, c, m, a, b, d, colors, oval, punch, wash, mass } = s;
+  const { course, hand, space, tilt, below } = shoaling(s.design);
+  c.save();
+  c.rotate(tilt);
+  c.scale(hand, 1);
+  if (course === 1) {
+    for (let j = 0; j < 176; j++) {
+      const u = frac(0.73317 * j + 0.078 * t + 0.041 * b[j][1]);
+      const y = 480 - 960 * u;
+      const x =
+        (47 + 22 * a[j][0] + 0.048 * abs(y)) * cos(2.31 * j + 0.012 * y - 0.84 * t) +
+        36 * sin(0.008 * y + 0.33 * t) +
+        16 * d[j][2];
+      const r = (2.1 + 6 * frac(0.417 * j) ** 4) * (1 + 0.21 * punch[2]);
+      c.globalAlpha = 0.41 * sin(PI * u);
+      oval(x, y, r, r * 0.86, '#a6faff', 1.2);
+      oval(x + 0.27 * r, y - 0.46 * r, 0.25 * r, 0.21 * r, '#ffffff');
+    }
+    c.globalAlpha = 1;
+  }
   for (let i = 0; i < 976; i++) {
     const j = i & 511;
-    const angle = TAU * frac(i * 0.618034) + t * 0.32 + 0.43 * d[j][0];
+    const angle = TAU * frac(i * 0.618034) + t * (course ? 0.36 : 0.32) + 0.43 * d[j][0];
     const dist = 493 + 126 * a[j][1] + 63 * b[j][2];
-    const scale = 9 + 6 * cos(angle) + 4 * a[j][2] + 4 * m[i % 12];
-    const y = 167 * sin(2 * angle + 0.34 * t) + 134 * b[j][0] + 54 * d[j][2];
+    const side = i % 2 ? 1 : -1;
+    const layer = 0.61 * b[j][0] + 0.59 * d[j][2];
+    const ca = cos(angle),
+      sa = sin(angle);
+    const scale = Math.max(2, 9 + 5.4 * sa + 4 * a[j][2] + 2.6 * m[i % 12] + 1.4 * mass[1]);
+    let x, y, dx, dy;
+    if (course === 1) {
+      const rise = 2 * angle + 1.87 * layer - 0.43 * t;
+      const h = 2.24 * layer + 0.66 * sin(rise);
+      const radius = dist * 0.61 + 58 * h + 16 * h * h + 70 * space;
+      const slope = (58 + 32 * h) * 1.32 * cos(rise);
+      const pitch = below ? 0.42 : -0.45;
+      x = radius * ca;
+      y = radius * sa * pitch - 92 * h;
+      dx = slope * ca - radius * sa;
+      dy = pitch * (slope * sa + radius * ca) - 121.44 * cos(rise);
+    } else if (course === 2) {
+      x = side * (273 + space * 106 + dist * 0.52 * ca);
+      y = 112 * layer + 94 * sin(2 * angle + 0.24 * t) + 75 * side * sin(0.31 * t + 1.12);
+      dx = -side * dist * 0.52 * sa;
+      dy = 188 * cos(2 * angle + 0.24 * t);
+    } else {
+      x = dist * ca + 83 * sin(t * 0.29);
+      y = 167 * sin(2 * angle + 0.34 * t) + 151 * layer;
+      dx = -dist * sa;
+      dy = 334 * cos(2 * angle + 0.34 * t);
+    }
     c.save();
-    c.translate(dist * cos(angle) + 83 * sin(t * 0.29), y);
-    c.rotate(Math.atan2(0.56 * cos(2 * angle + 0.34 * t), -sin(angle)) + 0.29 * a[j][3]);
+    c.translate(x, y);
+    c.rotate(Math.atan2(dy, dx) + 0.29 * a[j][3]);
     c.scale(scale, scale);
+    const flick = (0.12 + 0.09 * punch[1] + 0.07 * wash[0]) * sin(10 * t + j);
     c.beginPath();
     c.moveTo(0.81, 0);
     c.quadraticCurveTo(0.27, -0.61, -0.69, 0);
-    c.lineTo(-1.29, -0.397);
-    c.lineTo(-1.22, 0.36 + 0.14 * cos(8 * t + j));
+    c.lineTo(-1.29, -0.37 + flick);
+    c.lineTo(-1.09, flick);
+    c.lineTo(-1.29, 0.37 + flick);
     c.lineTo(-0.69, 0);
     c.quadraticCurveTo(0.27, 0.57, 0.81, 0);
-    c.fillStyle = i % 11 ? colors[i % 2] : colors[2];
+    c.fillStyle = !(i % 11) || (course === 2 && side < 0 && i % 6) ? colors[2] : colors[(i >> 1) % 2];
     c.fill();
+    if (scale > 12) oval(0.41, -0.05, 0.065, 0.065, '#11233d');
     c.restore();
   }
+  c.restore();
 }
 function garden({ c, t, a, b, d, oval, spot, gradient, m, colors }) {
   spot(0, 0, 748, '#08776c9e');
@@ -215,11 +399,47 @@ function garden({ c, t, a, b, d, oval, spot, gradient, m, colors }) {
   spot(0, 0, 99, ivory);
   for (let j = 0; j < 120; j++) oval(67 * a[j][0], 67 * d[j][1], 3, 3, gold);
 }
-function murmuration({ c, w, h, t, m, a, b, d, gradient, oval, rect, line }) {
-  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, 206, '#622679', '#ec7063', '#ffda77'));
-  oval(156, 38, 98, 98, ivory);
+function murmuration({
+  c,
+  w,
+  h,
+  t,
+  m,
+  a,
+  b,
+  d,
+  gradient,
+  oval,
+  rect,
+  line,
+  spot,
+  design,
+  punch,
+  mass,
+  tideOut,
+}) {
+  const { light, flock, sun, lighthouse, speed, season } = roost(design);
+  const night = light === 2;
+  const sky = night
+    ? ['#0a113c', '#584888', '#6dcdcc']
+    : light === 1
+      ? ['#477eb0', '#e88db4', '#ffebae']
+      : ['#622679', '#ec7063', '#ffda77'];
+  const sx = sun * 1740,
+    sy = night ? -147 : 38;
   const horizon = h * 0.52;
-  rect(-2 * w, horizon, 4 * w, 2 * h, gradient(0, horizon, 0, h, '#cf5f52', '#1a153b'));
+  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, horizon, ...sky));
+  if (night)
+    for (let i = 0; i < 414; i++) {
+      const x = (frac(i * 0.7721 + 0.39 * a[i][3]) - 0.5) * 3 * w;
+      const y = -h * 1.41 * frac(i * 0.381 + 0.37 * b[i][1]);
+      oval(x, y, 1.3, 1.3, '#cbcde9a9');
+    }
+  spot(sx, sy, 275, night ? '#cffaff51' : '#ffd963ab');
+  oval(sx, sy, night ? 69 : 98, night ? 69 : 98, night ? '#c5efff' : ivory);
+  if (night && season < 0.35) oval(sx - 44 - 29 * season, sy + 11, 63, 62, '#374673');
+  rect(-2 * w, horizon, 4 * w, 2 * h, gradient(0, horizon, 0, h, night ? '#252b59' : '#cf5f52', '#0d1134'));
+  const hills = night ? ['#24365f', '#182649', '#101b38', ink] : ['#b4524b', '#753246', '#43213c', ink];
   for (let i = 0; i < 4; i++) {
     c.beginPath();
     c.moveTo(-2 * w, horizon);
@@ -230,62 +450,195 @@ function murmuration({ c, w, h, t, m, a, b, d, gradient, oval, rect, line }) {
     }
     c.lineTo(2 * w, horizon);
     c.closePath();
-    c.fillStyle = ['#b4524b', '#753246', '#43213c', ink][i];
+    c.fillStyle = hills[i];
     c.fill();
   }
-  for (let j = 0; j < 158; j++) {
-    const y = frac(j * 0.13441);
-    const x = 157 + sin(0.9 * t + 0.76 * j) * 61 + 46 * b[j][2];
-    line(x - 61, horizon + 333 * y, x + 32, horizon + 333 * y, '#ffc85775', 3);
+  const x0 = lighthouse * 1580;
+  if (light > 0) {
+    c.save();
+    c.translate(x0, horizon);
+    c.beginPath();
+    c.moveTo(-29, 0);
+    c.lineTo(-12, -155);
+    c.lineTo(12, -155);
+    c.lineTo(29, 0);
+    c.fillStyle = ink;
+    c.fill();
+    oval(0, 0, 126, 33, ink);
+    rect(-21, -155, 42, 5, ink);
+    rect(-12, -173, 24, 19, ink);
+    line(-17, -173, 0, -188, ink, 6);
+    line(17, -173, 0, -188, ink, 6);
+    const beam = 432 * sin(0.49 * t + 0.43 * season + 0.09 * tideOut[3]);
+    c.fillStyle = gradient(0, 0, beam || 1, 0, '#ffc9806e', '#ffc98000');
+    c.beginPath();
+    c.moveTo(0, -164);
+    c.lineTo(beam, -132);
+    c.lineTo(beam, -196);
+    c.fill();
+    spot(0, -164, 51, '#ffd992cf');
+    rect(-9, -170, 18, 12, ivory);
+    c.restore();
   }
+  for (let j = 0; j < 184; j++) {
+    const y = frac(j * 0.13441);
+    const x = sx + sin(0.91 * t + 0.76 * j) * 61 + 46 * b[j][2];
+    line(x - 61, horizon + 333 * y, x + 32, horizon + 333 * y, night ? '#9ac8fc89' : '#ffc85775', 3);
+    if (light > 0) {
+      const tx = x0 + 31 * sin(0.86 * t + 0.53 * j) + 34 * a[j][3];
+      line(tx - 17, horizon + 234 * y, tx + 14, horizon + 234 * y, '#ffbe6155', 1.72);
+    }
+  }
+  const phase = t * speed * 0.32;
   for (let i = 0; i < 2532; i++) {
-    const j = i & 511,
-      theta = frac(i * 0.3141) * TAU + t * 0.24;
-    const x = 739 * cos(theta) + 119 * a[j][2];
-    const y = -102 + 109 * sin(theta * 2 + t * 0.25) + 87 * b[j][0] + 43 * d[j][3];
-    const flap = (3.5 + 2.5 * m[j % 12]) * sin(10 * t + i);
+    const j = i & 511;
+    const g = frac(i * 0.618033);
+    const q = (g - 0.5) * 6.7 + 0.59 * a[j][1];
+    const wing = i % 2 ? 1 : -1;
+    const turn = wing * 0.81 * q + phase + 0.31 * tideOut[0];
+    const angle = g * TAU + 0.93 * phase + 0.19 * a[j][1];
+    const swell = 1 + 0.17 * sin(3 * angle - 0.74 * phase) + 0.12 * tideOut[1];
+    let x = 1.78 * q + 1.1 * sin(turn),
+      y = 0.61;
+    if (flock === 2) {
+      x = 3.74 * cos(angle) * swell;
+      y += 1.94 * sin(angle) * swell + 0.53 * cos(2 * angle + phase);
+    } else if (flock === 1) y += wing * (0.64 + 0.54 * sin(phase * 0.51)) + 0.97 * sin(turn);
+    else y += 1.07 * sin(phase + 0.58 * q) + 0.62 * cos(0.92 * phase + q);
+    const spread = 91 + 44 * m[j % 12] + 41 * cos(q + 0.31 * t) + 20 * mass[0];
+    x = x * 126 + spread * a[j][2] + 59 * b[j][1];
+    y = -126 * y + spread * b[j][0] + 43 * d[j][3];
+    const flap = (3.51 + 2.47 * m[j % 12] + 0.86 * punch[j % 3]) * sin(10 * t + i);
     line(x - 4.6, y + flap, x, y, ink, 1.96);
     line(x, y, x + 4.6, y + flap, ink, 1.96);
   }
 }
-function dunes({ c, w, h, t, m, rect, gradient, a, b, d, oval, line, spot }) {
-  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, 68, '#0a5882', '#96c0c2', '#ffe7a3'));
-  spot(-0.5 * w, -111, 251, '#ffc469ba');
-  oval(-0.5 * w, -111, 65, 65, '#fffbe6');
-  for (let i = 0; i < 6; i++) {
+function dunes({ c, w, h, t, m, rect, gradient, a, b, d, oval, line, spot, design, wash, punch }) {
+  const plan = caravan(design),
+    night = plan.hour === 1,
+    dusk = plan.hour === 2;
+  const sky = night
+    ? ['#030821', '#27285a', '#ae96ab']
+    : dusk
+      ? ['#291549', '#de464f', '#ffbd68']
+      : ['#0a5882', '#96c0c2', '#ffe7a3'];
+  const colors = night
+    ? ['#101238', '#342c5c', '#6c8fc2']
+    : dusk
+      ? ['#491339', '#b33027', '#ff842a']
+      : ['#6a283b', '#bc4d24', '#ffc161'];
+  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, 68, ...sky));
+  if (night)
+    for (let i = 0; i < 272; i++) {
+      const x = w * 1.25 * sin(i * 39.51 + a[i][0]),
+        y = (-h * (i + 1)) / 237;
+      const r = 1.32 + 0.82 * b[i][1] + 0.36 * cos(t * 0.81 + i);
+      oval(x, y, r, r, i % 5 ? '#c7c9ffac' : '#ffe4b4cd');
+    }
+  const x = -plan.side * w * 0.49,
+    y = -174 - plan.rise * 81,
+    radius = dusk ? 107 : 67;
+  spot(x, y, night ? 151 : 312, night ? '#889ff7ad' : '#ffc469ba');
+  oval(x, y, radius, radius, night ? '#fff5bc' : '#fffbe6');
+  if (night) oval(x + plan.side * 25, y - 14, 59, 59, '#242457');
+  if (plan.hour) {
+    for (let j = 2; j >= 0; j--) {
+      const left = plan.side * (j === 0 ? -0.26 : j === 1 ? -0.63 : 0.06) * w;
+      const size = [216, 139, 123][j];
+      for (const side of [-1, 1]) {
+        c.beginPath();
+        c.moveTo(left, 69 - size);
+        c.lineTo(left + side * size * 1.16, 69);
+        c.lineTo(left + 0.33 * plan.side * size, 69);
+        c.closePath();
+        c.fillStyle = gradient(0, 69 - size, 0, 69, colors[side === plan.side ? 0 : 1], sky[2]);
+        c.fill();
+      }
+    }
+  }
+  for (let i = 0; i < 7; i++) {
     c.beginPath();
     c.moveTo(-2 * w, 2 * h);
-    for (let j = 0; j <= 161; j++) {
-      const x = (j / 161 - 0.5) * 4 * w;
+    for (let j = 0; j <= 201; j++) {
+      const x = (j / 201 - 0.5) * 4 * w;
       const y =
-        13 +
-        i * 73 +
-        74 * sin(0.0054 * x + i * 1.7 + 0.096 * t) +
-        56 * cos(x * 0.009 + 2.2 * i) +
-        8 * a[j][0];
+        69 +
+        i * 65 +
+        64 * sin(0.0054 * x + i * 1.7 + 0.096 * t) +
+        47 * cos(x * 0.009 + 2.2 * i) +
+        5 * a[j][0] +
+        11 * wash[1];
       c.lineTo(x, y);
     }
     c.lineTo(2 * w, 2 * h);
     c.closePath();
-    c.fillStyle = gradient(-w, 0, w, 0, '#ffc161', i % 2 ? '#ac3b25' : '#6a283b', '#f88323');
+    c.fillStyle = gradient(
+      -w * plan.side,
+      0,
+      w * plan.side,
+      0,
+      colors[2],
+      i % 2 ? colors[1] : colors[0],
+      colors[2]
+    );
     c.fill();
+    c.strokeStyle = night ? '#a0e7ff77' : '#ffd39c77';
+    c.lineWidth = 1.9 + 1.24 * punch[2];
+    c.stroke();
   }
   for (let j = 7; j >= 0; j--) {
     c.save();
+    const near = !j || (j === 1 && plan.two);
+    const cx = near ? (j ? -246 : plan.two ? 192 : 115) * plan.side : 804 * b[j][1];
     c.translate(
-      (j ? 763 * b[j][1] : 98) + 107 * sin(0.21 * t + j),
-      -172 + 129 * d[j][2] + 41 * cos(t * 0.39 + j)
+      cx + 79 * sin(0.136 * t + j),
+      near ? -161 + 26 * sin(t * 0.36 + j) - 42 * plan.rise : -145 + 94 * d[j][2] + 32 * cos(t * 0.39 + j)
     );
-    const r = j ? 0.21 + 0.16 * a[j][2] : 1;
-    c.scale(r, r);
+    const scale = j === 0 ? 1 : near ? 0.83 : 0.239 + 0.114 * a[j][2];
+    c.scale(scale, scale);
     for (const side of [-1, 1]) line(32 * side, 91, 18 * side, 162, ink, 3);
     rect(-19, 151, 38, 32, '#4f201e');
-    for (let i = 0; i < 5; i++) oval(0, 0, 117 - 22 * i, 133, i % 2 ? '#eb4b34' : '#ffb630');
-    spot(0, 92, 43 + 71 * m[j], '#ffff81de');
+    rect(-22, 149, 44, 6, '#b9793c');
+    const trim = night ? '#670e3d' : dusk ? '#381134' : '#c32625',
+      glow = night ? '#eb6642' : dusk ? '#b74a2b' : '#fba536';
+    c.save();
+    c.beginPath();
+    c.ellipse(0, 0, 117, 133, 0, 0, TAU);
+    c.clip();
+    for (let i = 0; i < 5; i++) oval(0, 0, 117 - 22 * i, 133, i % 2 ? trim : glow);
+    if (plan.weave === 2) {
+      for (const offset of [-1, 0, 1])
+        for (let i = -3; i <= 3; i++) {
+          c.save();
+          c.translate(44 * i, 51 * offset);
+          c.rotate(PI / 4);
+          rect(-12, -12, 24, 24, ink);
+          rect(-7, -7, 14, 14, '#ffdc65');
+          c.restore();
+        }
+    } else {
+      for (const y of [-22, 17]) {
+        c.beginPath();
+        for (let i = -5; i <= 5; i++) c.lineTo(i * 24, y + (i % 2 === 0 ? 0 : plan.weave === 1 ? 19 : 4));
+        c.strokeStyle = '#ffeb95';
+        c.lineWidth = 7;
+        c.stroke();
+      }
+    }
+    rect(
+      -119,
+      -143,
+      238,
+      288,
+      gradient(-117 * plan.side, 0, 117 * plan.side, 0, '#fff7c256', '#fff67800', '#220c38c4')
+    );
+    spot(0, 86, (night ? 121 : 57) + 63 * m[j], '#ffe073d0');
+    c.restore();
+    line(0, 125, 0, 144, '#fff2af', 7 + 6 * punch[0]);
     c.restore();
   }
 }
-function keys({ t, c, m, a, b, d, rect, gradient, line, spot, colors }) {
+function keys({ t, c, m, a, b, d, rect, gradient, line, spot, colors, wash, reverb }) {
   c.rotate(-0.08 + 0.043 * sin(t * 0.22));
   rect(-746, -351, 1492, 702, '#49231c');
   rect(-715, -324, 1430, 648, ink);
@@ -305,24 +658,58 @@ function keys({ t, c, m, a, b, d, rect, gradient, line, spot, colors }) {
         rect(x - 13, -23, 26, 181 + y * 14, gradient(x - 13, 0, x + 12, 0, '#07040f', '#24163b', '#070512'));
       else
         rect(x - 24, -28, 48, 326 + y * 21, gradient(x - 24, 0, x + 24, 0, '#d4b989', '#fff9e7', '#eadcbf'));
+      const echo = 79 + wash[3] * 32 + reverb[2] * 21 + sin(0.007 * x + t) * 20;
+      const reach = black ? 13 : 24;
+      rect(
+        x - reach,
+        echo - 34,
+        reach * 2,
+        68,
+        gradient(0, echo - 34, 0, echo + 34, col + '00', col + '39', col + '00')
+      );
       if (y > 0.34) rect(x - 11, (black ? 134 : 273) + y * 19, 22, 5, col);
     }
   rect(-718, -38, 1436, 13, gold);
 }
-function pendulum({ t, c, m, a, b, d, line, oval, bead, spot, colors }) {
+function pendulum({
+  t,
+  c,
+  m,
+  a,
+  b,
+  d,
+  line,
+  oval,
+  bead,
+  spot,
+  colors,
+  design,
+  tideOut,
+  mass,
+  punch,
+  inflect,
+}) {
+  const tuning = chimes(design);
   c.rotate(-0.064);
   line(-775, -321, 775, -321, gold, 9);
   for (let i = 0; i < 24; i++) {
     const x = (i - 11.5) * 58;
-    const f = 1.51 + (0.613 * i) / 24;
-    const swing = (0.49 + 0.26 * m[i % 12]) * sin((t + 2.4) * f + 0.16 * a[i][0] + 0.15 * b[i][2]);
+    const f = 1.57 + 0.543 * chimePitch(tuning, i);
+    const phase = (t * 0.86 + tuning.lead) * f + 0.16 * a[i][0] + 0.15 * b[i][2];
+    const swing = (0.49 + 0.105 * m[i % 12] + 0.116 * mass[i % 3] + 0.052 * tideOut[1]) * sin(phase);
+    const age = frac(phase / PI);
     const dx = 63 * sin(swing),
       y = -321 + (1414 * cos(swing)) / (f * f);
     const color = colors[Math.floor(i / 8)];
     for (const side of [-1, 1]) line(x + side * 19, -321, x + dx, y, ivory, 1.8);
     bead(x + dx, y, 25 + 2.3 * d[i][1], color);
-    spot(x + dx, y, 74, color + '47');
-    oval(x + dx * 0.5, 346, 38, 14, color + '70', 2);
+    spot(x + dx, y, 68 + 24 * punch[i % 3], color + '47');
+    oval(x + dx * 0.5, 346, 38 + 7 * inflect[1], 14 + 3 * inflect[0], color + '55', 2);
+    const r = 5 + 133 * age;
+    c.globalAlpha = smooth(0, 0.11, age) * (1 - smooth(0.22, 0.97, age));
+    oval(x, 346, r, 0.262 * r, color + 'b3', 2.1);
+    oval(x, 346, 0.81 * r, 0.208 * r, color + '71', 1.3);
+    c.globalAlpha = 1;
   }
 }
 function turntable({ c, clock, t, m, a, b, d, rect, gradient, bead, line, oval, colors }) {
@@ -384,12 +771,21 @@ function metropolis({ t, w, h, m, rect, gradient, a, b, d, line, oval, colors })
     line(x, y, x - 3, y + 13, '#98c5ff76');
   }
 }
-function marbles({ table, line, rect, oval, bead, spot, colors }) {
+function marbles({ table, t, c, punch, inflect, line, rect, oval, bead, spot, colors }) {
   rect(-654, -379, 1308, 758, '#9d5424');
   rect(-632, -354, 1264, 708, ink);
   table.posts.forEach(({ x, y, hit }, i) => {
     const r = colors[i % 3];
-    spot(x * 108, y * 108, 97, r + '4c');
+    const { angle, reach, note } = table.rim(i, t, punch, inflect);
+    spot(x * 108, y * 108, 92 + 19 * note, r + '4c');
+    const arc = 0.53 + 0.67 * note;
+    c.strokeStyle = r;
+    c.lineWidth = 2.6 + note * 1.9;
+    for (const a of [angle, angle + PI]) {
+      c.beginPath();
+      c.arc(x * 108, y * 108, reach * 108, a - arc, a + arc);
+      c.stroke();
+    }
     bead(x * 108, y * 108, 43, r);
     oval(x * 108, y * 108, 46 + 66 * hit, 46 + 66 * hit, r, 2);
   });
@@ -404,15 +800,80 @@ function marbles({ table, line, rect, oval, bead, spot, colors }) {
         table.path[q] * 108,
         table.path[q + 1] * 108,
         color + '9c',
-        7 - 0.21 * j
+        (6 + 4 * punch[i % 3]) * (1 - j / 32)
       );
     }
     bead(x * 108, y * 108, 22, color);
   });
 }
-function silks({ t, c, a, b, d, m, gradient, colors }) {
-  const paint = gradient(-720, 0, 720, 0, ...colors);
+function silks({ t, c, a, b, d, m, gradient, colors, design, v, tideIn, lean, wash, punch, bead, spot }) {
+  const plan = loom(design);
   c.globalCompositeOperation = 'lighter';
+  if (plan.fold) {
+    t *= 0.47;
+    const wings = plan.fold === 1;
+    if (wings) c.rotate(-0.62 * plan.lift - 0.091 * sin(0.47 * t) - 0.097 * lean[1]);
+    spot(0, 0, 568, colors[1] + '30');
+    if (wings) for (const side of [-1, 1]) spot(287 * side, 0, 381, colors[2] + '18');
+    for (let i = 0; i < 156; i++) {
+      const k = i % 12,
+        lane = Math.floor(k * 0.5),
+        side = k % 2 ? 1 : -1;
+      const width = 44 * d[i][0] + 29 * m[k] * a[i][1];
+      const base = (TAU * k) / 12,
+        theta = t * 0.52 + 0.13 * b[i][3] + 0.091 * wash[1];
+      c.beginPath();
+      for (let j = 0; j <= 104; j++) {
+        const q = j / 104,
+          u = TAU * q,
+          offset = 1.69 * sin(u * 3 + 0.61 * t + lane) + 0.17 * d[i][2];
+        if (wings) {
+          const tip = 0.5 - 0.5 * cos(u),
+            arc = sin(0.5 * u);
+          const front = lane < 3,
+            scale = 0.71 + 0.143 * (lane % 3) + 0.049 * b[i][0] + 0.051 * tideIn[2];
+          const angle = 0.32 + 0.286 * sin(t * 1.48 + plan.width) + 0.129 * lean[0] + 0.126 * tip;
+          const x = scale * ((front ? 519 : 348) * tip + arc * width * cos(offset));
+          const h = (front ? 168 : -192) * (tip - 0.083 * sin(2 * u) * arc);
+          const y =
+            scale *
+            (h +
+              sin(u) * (front ? 162 : 129) * arc +
+              arc * (16 * sin(6 * u + t + lane) + width * sin(offset) + 12 * v[9]));
+          c.lineTo(side * (7 + x * cos(angle)), -y);
+        } else {
+          const phi =
+            base +
+            plan.wind *
+              (u * (1.04 + 0.39 * plan.width) + theta + 0.24 * sin(1.13 * t + base) + 0.11 * b[k][1]);
+          const r =
+            41 + 709 * q * q + q * (53 * a[i][2] + 49 * cos(3 * phi + t) + 46 * v[10]) + width * cos(offset);
+          c.lineTo(1.36 * r * cos(phi) + 44 * tideIn[0], -r * sin(phi) - 51 * lean[1]);
+        }
+      }
+      c.strokeStyle = colors[(Math.floor(i / 2) + Math.floor(lane / 3)) % 3];
+      c.globalAlpha = 0.224 + 0.176 * m[k] + 0.111 * punch[k % 4];
+      c.lineWidth = i % 11 ? 2.28 : 4.7;
+      c.stroke();
+    }
+    if (wings) {
+      c.globalAlpha = 0.88;
+      for (let j = 0; j < 26; j++)
+        bead(0, 109 - j * 7.1, 5 + 8 * sin(j * 0.135) + 2 * a[j][0], colors[j % 3]);
+      for (const s of [-1, 1]) {
+        const x = s * (72 + 12 * v[8] + 13 * sin(4.13 + 1.29 * t));
+        c.beginPath();
+        c.moveTo(s * 4, -56);
+        c.quadraticCurveTo(0.21 * x, -148, x, -206);
+        c.strokeStyle = colors[2];
+        c.lineWidth = 2;
+        c.stroke();
+        bead(x, -206, 6, colors[0]);
+      }
+    }
+    return;
+  }
+  const paint = gradient(-720, 0, 720, 0, ...colors);
   for (let i = 0; i < 174; i++) {
     const j = i % 12,
       turn = (TAU * j) / 12;
@@ -424,8 +885,8 @@ function silks({ t, c, a, b, d, m, gradient, colors }) {
       c.lineTo(x, y);
     }
     c.strokeStyle = paint;
-    c.globalAlpha = 0.16 + 0.11 * m[j];
-    c.lineWidth = 1.39;
+    c.globalAlpha = 0.19 + 0.14 * m[j];
+    c.lineWidth = 1.86;
     c.stroke();
   }
 }
@@ -513,7 +974,68 @@ function ferro({ c, t, m, a, b, d, oval, gradient, bead, colors }) {
   }
   oval(0, 0, 16, 16, ivory);
 }
-function helix({ t, c, meter, a, b, d, spot, line, bead, colors }) {
+function helix({
+  t,
+  c,
+  meter,
+  a,
+  b,
+  d,
+  spot,
+  line,
+  bead,
+  colors,
+  design,
+  wash,
+  reverb,
+  mass,
+  tideIn,
+  punch,
+}) {
+  const plan = winding(design);
+  if (plan.knot) {
+    c.rotate(plan.tilt + 0.061 * sin(0.19 * t) + 0.112 * reverb[0]);
+    const ring = plan.knot === 1,
+      count = 168;
+    const strands = [[], []];
+    for (let i = 0; i < count; i++) {
+      const u = (i * TAU) / count,
+        phi = u + (ring ? 0.16 * t : 0);
+      const h = meter.ago(i % 12, Math.floor(110 * abs(1 - (i * 2) / count)));
+      const depth = ring ? 0.41 * sin(phi) + 0.12 * cos(3 * phi) : 0.39 * cos(u);
+      const scale = 1 + 0.27 * depth;
+      const cx = scale * (ring ? 419 * cos(phi) : 464 * sin(u));
+      const cy = scale * (ring ? (229 + 17 * plan.depth) * sin(phi) : 194 * sin(2 * u));
+      const nx = ring ? -229 * cos(phi) : -388 * cos(2 * u),
+        ny = ring ? -419 * sin(phi) : 464 * cos(u);
+      const phase =
+        u * plan.turns + 0.69 * t + 0.17 * a[i][0] + 0.14 * d[i][1] + 0.43 * wash[1] + 0.28 * tideIn[2];
+      const r = (scale * (69 + 7 * b[i][1] + 14 * h + 9 * mass[1]) * cos(phase)) / Math.hypot(nx, ny);
+      const dx = nx * r,
+        dy = ny * r;
+      for (let j = 0; j < 2; j++) {
+        const s = j * 2 - 1,
+          color = colors[2 * j];
+        const x = cx + s * dx,
+          y = cy + s * dy;
+        strands[j].push([x, y, (6 + s * 2 * sin(phase) + 2 * h) * scale]);
+        if (i % 2 === 0)
+          line(x, y, x - s * dx * (h + 0.13), y - s * dy * (h + 0.13), color + 'bf', 2.9 + 1.9 * punch[j]);
+      }
+    }
+    for (let j = 0; j < 2; j++) {
+      const color = colors[2 * j],
+        strand = strands[j];
+      for (let i = 0; i < count; i++) {
+        const [x, y, r] = strand[i],
+          [u, v] = strand[(i + 1) % count];
+        line(x, y, u, v, color, 3.3);
+        spot(x, y, 3.6 * r, color + '6b');
+        if (i % 2 === 0) bead(x, y, r, color);
+      }
+    }
+    return;
+  }
   c.rotate(0.26 * sin(0.27 * t));
   for (let i = 0; i < 116; i++) {
     const x = 14 * i - 811;
@@ -531,13 +1053,38 @@ function helix({ t, c, meter, a, b, d, spot, line, bead, colors }) {
     }
   }
 }
-function terrain({ w, h, c, meter, t, a, b, d, rect, oval, gradient, colors }) {
+function terrain({ w, h, c, meter, t, a, b, d, rect, oval, gradient, colors, design, m }) {
   rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#010921', '#b22988', ink));
   c.save();
-  oval(0, -162, 157, 157, gradient(0, -319, 0, 0, ivory, '#ff2371'));
+  const land = valley(design);
+  c.translate(land.longitude * 958, -land.altitude * 879);
+  const zoom = 1 + land.radius * 6.4;
+  c.translate(0, -158);
+  c.scale(zoom, zoom);
+  c.translate(0, 162);
+  c.save();
+  oval(0, -162, 157, 157, gradient(0, -319, 0, 0, ivory, colors[2]));
   c.clip();
   for (let k = 0; k < 8; k++) rect(-159, -164 + 21 * k, 318, k + 2, '#ad2080');
   c.restore();
+  if (land.moon) {
+    const x = 157 * land.side * (1.09 + 0.47 * cos(0.141 * t)),
+      y = -189 - 53 * sin(0.21 * t);
+    oval(x, y, 84, 84, gradient(x, y - 88, x, y + 84, '#080632', '#39104f'));
+    oval(x, y, 84, 84, colors[0], 2.1);
+  }
+  c.restore();
+  if (land.city)
+    for (let j = 0; j < 2; j++)
+      for (let i = 0; i < Math.min(500, Math.ceil(w / 9) + 3); i++) {
+        const k = i + j * 147;
+        const top = -12 + 28 * j - 47 * d[k % 512][0] - 62 * abs(d[k % 512][2]) ** 4;
+        const x = (i - Math.ceil(w / 9) * 0.5) * 18 + 5 * sin(0.23 * t + 0.2 * j);
+        rect(x, top, 16, 281, j ? ink : '#461763');
+        for (let n = 0; n < 9; n++)
+          if (b[(i + 47 * n) % 512][2] > 0.09)
+            rect(x + 4, top + 4 + n * 6, 7, 2, colors[k % 3] + (m[k % 12] > 0.37 ? 'aa' : '54'));
+      }
   for (let j = 63; j >= 0; j--) {
     const xScale = (1 - j / 95) * w;
     c.beginPath();
@@ -568,6 +1115,7 @@ function terrain({ w, h, c, meter, t, a, b, d, rect, oval, gradient, colors }) {
 }
 export const sketches = {
   ...reef,
+  ...afterimages,
   ...abstracts,
   orrery,
   pulsar,

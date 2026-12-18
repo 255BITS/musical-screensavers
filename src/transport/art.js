@@ -44,6 +44,14 @@ const settings = {
   iris: ['flower', 0x9affe3, 0xff94d0, 11],
   mosaic: ['glass', 0xffca98, 0xeab1ff, 4],
   julia: ['flower', 0xd9b6ff, 0x8ceadf, 7],
+  polar: ['curtain', 0x98ffcf, 0xbba2ff, 7],
+  magnetar: ['flare', 0xffb77c, 0xffecb4, 6],
+  koi: ['fish', 0xffab85, 0xb6f3c4, 3],
+  nautilus: ['spiral', 0xffe2b3, 0xc99ce8, 8],
+  tesla: ['coil', 0xaeaeff, 0x92fcff, 6],
+  cymatics: ['node', 0xffcb96, 0x82ffe3, 4],
+  opal: ['film', 0x8effe1, 0xffb7ec, 5],
+  vault: ['arcade', 0xdba7ff, 0x8affeb, 5],
   wishes: ['star', 0xa0faef, 0x9fbdff, 6],
   railway: ['wheel', 0xffd481, 0xff9478, 3],
   hearth: ['cat', 0xffd899, 0xff9876, 6],
@@ -114,6 +122,22 @@ function contour(score, x, t, level, band) {
   const { shape, n } = score;
   const p = x * tau;
   switch (shape) {
+    case 'curtain':
+      return (
+        (4 + 4 * level) * sin(1.75 * p + t * 0.63 + band * 0.83) +
+        2.8 * cos(6.75 * p - t * 0.48 + band * 0.44)
+      );
+    case 'flare':
+      return (4 + 3 * level) * (1 - 1.8 * Math.abs(sin(2.5 * p + t * 0.47 + band * 0.3)));
+    case 'spiral':
+    case 'coil':
+      return (4 + 2 * level) * sin(n * p + t * 0.87 + band * 1.42 + 1.5 * sin(p + t * 0.12));
+    case 'node':
+      return (6 + 4 * level) * sin(n * p + band * 0.52) * cos(3 * p + 0.63 * t);
+    case 'film':
+      return (4 + 4 * level) * cos(1.6 * p - 0.5 * t + band * 0.51) + 1.4 * sin(n * p + 0.78 * t);
+    case 'arcade':
+      return (6 + 5 * level) * (0.61 - Math.abs(sin(n * p + 0.16 * t + band * 0.18)));
     case 'fish':
     case 'manta':
     case 'octopus':
@@ -137,15 +161,27 @@ function contour(score, x, t, level, band) {
 function bead(c, score, x, y, r, ink, alpha, i, t) {
   if (alpha < 0.01) return;
   const { shape, n } = score;
-  if (shape === 'keys' || shape === 'record' || shape === 'wheel') {
+  if (shape === 'curtain') {
+    const lean = 3.1 * sin(i * 0.35 - 0.61 * t);
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + lean, y - r * (5 + 3 * sin(0.49 * i + 0.36 * t)));
+    stroke(c, ink, 1.5, 0.74 * alpha);
+  } else if (shape === 'keys' || shape === 'record' || shape === 'wheel') {
     const h = (i % n === 0 ? 4.2 : 1.7) * r;
     c.beginPath();
     c.moveTo(x, y - h);
     c.lineTo(x, y + h);
     stroke(c, ink, 1.5, alpha);
-  } else if (shape === 'glass' || shape === 'star' || shape === 'flower') {
+  } else if (
+    shape === 'glass' ||
+    shape === 'star' ||
+    shape === 'flower' ||
+    shape === 'flare' ||
+    shape === 'arcade'
+  ) {
     glint(c, x, y + sin(t + i) * 2, r * (i % 4 ? 1.7 : 3.7), ink, alpha);
-  } else if ((shape === 'bell' || shape === 'wave') && i % 4 === 0) {
+  } else if ((shape === 'bell' || shape === 'wave' || shape === 'film') && i % 4 === 0) {
     c.beginPath();
     c.arc(x + 2 * sin(t + i), y - 7 - 3 * cos(i - t), r * 1.65, 0, tau);
     stroke(c, ink, 1.25, alpha);
@@ -289,6 +325,55 @@ function ribbonTint(score) {
   return '#' + score.tone.toString(16).padStart(6, '0');
 }
 
+// During a burst of keyboard input a browser can deliver several picture
+// updates in the same turn. Keep the actual masks for the short catch-up.
+// Always use the newest music, motif and title direction. User actions
+// belong to the host and never pass through this buffer.
+export function sceneFeed() {
+  let current = readScene({ type: 'midwinter-scene', from: 'rings', to: 'rings', phase: 1 });
+  const masks = [];
+  let shown;
+  function scene(data) {
+    const next = readScene(data);
+    if (!next) return;
+    const moving = next.a !== next.b && next.reveal;
+    if (!moving || next.a !== current.a || next.b !== current.b || next.mix < current.mix) {
+      masks.length = 0;
+      shown = null;
+    }
+    if (moving) {
+      if (masks.length === 12) masks.shift();
+      masks.push({ mix: next.mix, reveal: next.reveal });
+    }
+    current = next;
+  }
+  function sample(reduced = false) {
+    let frame = current;
+    if (reduced || masks.length <= 2) masks.length = 0;
+    else {
+      // With one cue per draw, even a full queue catches up in eight
+      // draws. An ordinary crossing samples the current phase directly.
+      const step = masks.length >= 7 ? 3 : 2;
+      frame = { ...current, ...masks[step - 1] };
+      masks.splice(0, step);
+    }
+    // A narrow edge can pass a button in a single frame. Limit the
+    // mask's contribution to 0.15 per draw before easing, accounting
+    // for the different weights in revealAt. Never edit the cue itself.
+    if (!reduced && frame.reveal && shown) {
+      const reveal = new Uint8Array(128);
+      for (let i = 0; i < 128; i++) {
+        const limit = i < 64 ? 90 : 56;
+        reveal[i] = Math.max(shown[i] - limit, Math.min(shown[i] + limit, frame.reveal[i]));
+      }
+      frame = { ...frame, reveal };
+    }
+    shown = frame.reveal;
+    return frame;
+  }
+  return { scene, sample };
+}
+
 export function instrument(canvas) {
   const c = canvas.getContext('2d', { alpha: true });
   const stamp = document.createElement('canvas');
@@ -301,7 +386,8 @@ export function instrument(canvas) {
   const direction = new Float32Array(12);
   const title = performanceForTitle();
   const buttons = Array.from({ length: 3 }, () => ({ value: '', since: 0, focus: 0 }));
-  let frame = readScene({ type: 'midwinter-scene', from: 'rings', to: 'rings', phase: 1 });
+  const { scene, sample } = sceneFeed();
+  let frame;
   let layout,
     previous,
     clock = 0,
@@ -326,10 +412,6 @@ export function instrument(canvas) {
       c.lineCap = c.lineJoin = 'round';
     }
   }
-  function scene(data) {
-    const next = readScene(data);
-    if (next) frame = next;
-  }
 
   // Use the reveal at each object, rather than dissolving a shared panel.
   function layer(x, y, u, size, paint, opacity = 1) {
@@ -337,7 +419,7 @@ export function instrument(canvas) {
       if (weight < 0.002) return;
       pen.clearRect(-104, -104, 208, 208);
       pen.save();
-      paint(pen, score, points);
+      paint(pen, score, points, weight);
       pen.restore();
       const r = size * (0.94 + 0.06 * weight);
       c.globalAlpha = weight * opacity;
@@ -441,6 +523,7 @@ export function instrument(canvas) {
   }
   function draw(now, progress, playing, reduced, s) {
     if (!layout) return;
+    frame = sample(reduced);
     const dt = previous === undefined ? 1 / 30 : Math.min(0.068, (now - previous) * 0.001);
     previous = now;
     age += dt;
@@ -486,8 +569,19 @@ export function instrument(canvas) {
       y,
       local,
       compact ? 91 : 125,
-      (g, score, points) =>
-        seal(g, score, clock, unit(bass + 0.23 * note(notes, 0, 7)), high, first, second, points),
+      (g, score, points, weight) =>
+        seal(
+          g,
+          score,
+          clock,
+          unit(bass + 0.23 * note(notes, 0, 7)),
+          high,
+          first,
+          second,
+          points,
+          script,
+          reduced ? 1 : weight
+        ),
       tint
     );
     if (take) {

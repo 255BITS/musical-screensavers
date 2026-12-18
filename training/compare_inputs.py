@@ -11,13 +11,19 @@ from seasonal import DIRECTORS, FIELDS
 import radio
 
 REEF = (*radio.REEF, *radio.TEXTURES)
-MUSIC = tuple(n for n in (*radio.DIRECTORS, *radio.FIELDS) if n not in REEF)
+AFTERIMAGES = (*radio.AFTERIMAGES, *radio.MATERIALS)
+MUSIC = tuple(
+    n for n in (*radio.DIRECTORS, *radio.FIELDS) if n not in REEF + AFTERIMAGES
+)
 HOLIDAYS = (*DIRECTORS, *FIELDS)
 
 
-def evaluate(directory, name, width):
+def evaluate(directory, name, width, *, allow_independent=False):
     points, meta = load_generator(directory, name)
-    if meta["z_dim"] != width or meta["sampling"] != "latin-hypercube":
+    independent = allow_independent and "sampling" not in meta
+    if meta["z_dim"] != width or (
+        not independent and meta.get("sampling") != "latin-hypercube"
+    ):
         raise ValueError(f"Unexpected candidate for {name} in {directory}")
     if len(np.unique(points, axis=0)) != meta["count"]:
         raise ValueError(f"Coincident rows in {directory}/{name}")
@@ -55,15 +61,26 @@ if __name__ == "__main__":
     parser.add_argument("--six", type=Path, required=True)
     parser.add_argument("--eight", type=Path, required=True)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--names", nargs="+", choices=(*HOLIDAYS, *MUSIC, *REEF))
+    group.add_argument(
+        "--names", nargs="+", choices=(*HOLIDAYS, *MUSIC, *REEF, *AFTERIMAGES)
+    )
     group.add_argument("--music", action="store_true", help="Night Drive models")
     group.add_argument(
         "--reef", action="store_true", help="Electric Reef scenes and fields"
+    )
+    group.add_argument(
+        "--afterimages", action="store_true", help="Afterimages scenes and fields"
     )
     torch.set_num_threads(1)
     args = parser.parse_args()
     compare_inputs(
         args.six,
         args.eight,
-        MUSIC if args.music else REEF if args.reef else args.names or HOLIDAYS,
+        MUSIC
+        if args.music
+        else REEF
+        if args.reef
+        else AFTERIMAGES
+        if args.afterimages
+        else args.names or HOLIDAYS,
     )

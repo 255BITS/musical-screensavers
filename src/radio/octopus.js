@@ -3,16 +3,19 @@ import { clamp, smooth } from '../random.js';
 import { uniform } from '../world.js';
 import { studio, sheet, scatter } from './stage.js';
 import { water, eye, pigment, normals, globe } from './ocean.js';
+import { visitors, pursuit } from './encounters.js';
+import { seaAngels, coat } from './sea-angels.js';
 
 const knots = 97;
 
 // Integrate *directions*, not displacements. Each segment retains its
 // length as a wave travels from the muscular crown into a coiled tip.
 // Arms, cups and the interbrachial web read a single spine texture.
-export function poseArms(coords, arms, time, pose, meter) {
-  const { mass: punch, wash, lean: inflect } = meter.response;
+export function poseArms(coords, arms, time, pose, meter, visitor) {
+  const { mass: punch, wash, lean: inflect, tideOut, tideIn } = meter.response;
   const stride = 4 * knots;
   for (let i = 0; i < 8; i++) {
+    const reach = visitor?.arm === i ? visitor.look : 0;
     const j = i >> 1,
       side = i % 2 ? 1 : -1;
     const v = arms[i];
@@ -25,7 +28,7 @@ export function poseArms(coords, arms, time, pose, meter) {
       0.17 * pose[9];
     const length = (3.57 + [-0.21, 0.77, 1.02, 0.45][j] + 0.43 * v[4]) / (knots - 1);
     const phase = i * 2.87 + 1.53 * v[0] - time * (0.83 + 0.107 * v[7]);
-    const twist = 0.28 * Math.sin(0.55 * time + 2.1 * i) + 0.49 * v[2] + 0.21 * wash[1];
+    const twist = 0.28 * Math.sin(0.55 * time + 2.1 * i) + 0.49 * v[2] + 0.21 * wash[1] + 0.17 * tideOut[1];
     const curve = (j % 2 ? -1 : 1) * (0.72 + 0.28 * Math.sin(time * 0.49 + 1.7 * i) + 0.21 * pose[8]);
     const start = 2 * i * stride;
     let x = side * (0.057 + 0.402 * Math.sin(angle));
@@ -36,15 +39,16 @@ export function poseArms(coords, arms, time, pose, meter) {
       const wave = Math.sin(phase + u * 7.11);
       const roll = smooth(0.48 + 0.103 * v[3], 1, u);
       const swell = smooth(0.04, 0.41, u);
-      const theta =
+      let theta =
         angle +
         0.12 * Math.cos(phase * 0.6 + u * 3) +
         (0.32 + 0.19 * meter.resonance[(i + 2) % 12]) * wave * swell +
         0.26 * pose[9] * swell +
         curve * roll * 5.53 +
         0.191 * wash[3] * swell +
+        0.101 * (tideIn[0] * (1 - u) - tideOut[0] * u) * swell +
         0.15 * punch[0] * Math.sin(phase * 0.79 + u * 3);
-      const forward =
+      let forward =
         0.36 -
         0.184 * j +
         0.24 * Math.sin(phase * 0.66 + u * 4.28) +
@@ -52,6 +56,13 @@ export function poseArms(coords, arms, time, pose, meter) {
         0.17 * v[5] +
         0.15 * roll * Math.cos(theta) +
         0.14 * swell * inflect[1];
+      // Unroll the outer arm toward the swimmer. Bend from the shoulder
+      // and retain a small curl at the tip. Segment lengths stay fixed.
+      if (reach > 0) {
+        const weight = reach * smooth(0, 0.23, u);
+        theta += (visitor.angle + 0.14 * wave + 0.87 * curve * roll - theta) * 0.95 * weight;
+        forward += (visitor.depth - forward + 0.082 * wave) * 0.91 * weight;
+      }
       const dx = side * Math.sin(theta) * Math.cos(forward);
       const dy = -Math.cos(theta) * Math.cos(forward);
       const dz = Math.sin(forward);
@@ -100,17 +111,28 @@ export function octopus(models, seed) {
   const w = studio(models, seed, 'octopus', { bloom: 0.126, exposure: 0.94 });
   w.palette([0x5d137b, 0xff6935, 0x4dffec], [0xa01759, 0xff9141, 0x6efdff], [0x271391, 0xf44886, 0x6efcff]);
   water(w, true);
+  const guest = visitors(w.design);
+  const gaze = uniform(new T.Vector4());
+  w.uniforms.gaze = gaze;
+  w.uniforms.coat = uniform(guest.rings);
   const cords = new Float32Array(knots * 4 * 16);
   const texture = new T.DataTexture(cords, knots, 16, T.RGBAFormat, T.FloatType);
   const arms = Array.from({ length: 8 }, () => w.sample(0));
   w.uniforms.armature = uniform(texture);
   w.dispose = () => texture.dispose();
   w.updates.push(() => {
-    poseArms(cords, arms, w.time, w.movement.pose, w.movement);
+    const trail = pursuit(guest, w.time, w.movement.response.tideIn);
+    if (guest.count) gaze.value.set(trail.x, trail.y, trail.z, trail.look);
+    poseArms(cords, arms, w.time, w.movement.pose, w.movement, trail);
     texture.needsUpdate = true;
   });
 
-  const surface = { code: spine, fragmentCode: normals, fragment: pigment };
+  const surface = {
+    code: spine,
+    fragmentCode: normals + 'uniform int coat;',
+    fragment: pigment,
+    finish: coat,
+  };
   sheet(
     w,
     8,
@@ -122,7 +144,7 @@ export function octopus(models, seed) {
     frame(idx,x,a);
     float pad=1.+.056*sin(28.*x+.35*B.y+1.8*swift);
     p=base+r*up*pad;
-    float flash=bell(8.*(x-fract(.49*swift+.079*id+.05*F.w)));
+    float flash=bell(8.*(x-fract(.49*swift+.079*id+.05*F.w)))*falloff(x);
     paint=vec3(x*1.49+.08*A.x,st.y+.08*C.y,.93+.44*C.z+.29*E.y-.73*x+.56*flash);
     alpha=.94+.41*flash+.17*D.x;
   `,
@@ -166,7 +188,7 @@ export function octopus(models, seed) {
     vec3 disk=axis*sin(t)+side*cos(t);
     float lip=bell(4.7*(st.y-.66));
     p=base+up*r*(1.02+.27*lip)+disk*st.y*width;
-    float spark=bell(7.*(k-fract(.52*swift+.06*float(arm))));
+    float spark=bell(7.*(k-fract(.52*swift+.06*float(arm))))*falloff(k);
     paint=mix(vec3(.28,.035,.116),vec3(1.,.46,.29),.84*lip);
     paint=mix(paint,dye[2],sat((.19+.88*spark+.38*glintHit.z)*lip+.15*A.z));
     alpha=.86+.42*spark+.21*F.x;
@@ -249,8 +271,9 @@ export function octopus(models, seed) {
     p+=vec3(.657*signX,.834,.766);
     paint=q;
   `,
-    { code: globe, fragment: eye() }
+    { code: globe, fragmentCode: 'uniform vec4 gaze;', fragment: eye(false, true) }
   );
+  if (guest.count) seaAngels(w, guest, spine);
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose;
@@ -259,7 +282,11 @@ export function octopus(models, seed) {
     const lift = 0.068 + 0.198 * Math.sin(0.38 * t) + 0.33 * v[5];
     w.view(
       [distance * Math.sin(a), distance * lift, distance * Math.cos(a)],
-      [0.56 * v[4] + 0.28 * Math.sin(0.52 * t), -0.21 + 0.19 * Math.sin(t * 0.63), 0],
+      [
+        0.56 * v[4] + 0.28 * Math.sin(0.52 * t) + (guest.count ? 0.53 * guest.side : 0),
+        -0.21 + 0.19 * Math.sin(t * 0.63),
+        0,
+      ],
       41.2,
       1.53
     );

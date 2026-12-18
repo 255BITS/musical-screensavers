@@ -5,6 +5,17 @@ import { shader, uniform, billboards, noCull, color } from './world.js';
 import { accents, noiseGLSL } from './shaders.js';
 import { fieldsGLSL } from './neural.js';
 import { buffer } from './post.js';
+import { WinterMusic } from './winter-music.js';
+
+function winter(w) {
+  if (w.uniforms.snowWind) return;
+  const music = new WinterMusic(w.models.nets, w.seed);
+  w.uniforms.snowWind = uniform(music.wind);
+  w.uniforms.meteorCourse = uniform(music.course);
+  w.uniforms.meteorLight = uniform(music.light);
+  w.simulations.push((dt, air, t) => music.step(dt, air, t));
+  w.updates.push((_, fraction) => music.read(fraction));
+}
 
 const skyVertex = /* glsl */ `
 varying vec3 dir;
@@ -20,6 +31,7 @@ ${fieldsGLSL}
 ${accents}
 uniform int veilRow;
 uniform float clock,aurora;
+uniform vec4 snowWind,meteorCourse,meteorLight;
 uniform float bands[12];
 uniform vec4 sound;
 uniform vec2 drift;
@@ -56,7 +68,7 @@ void main(){
   float key=clamp((x+.613)*9.4,0.,11.);
   int k=int(key);
   float note=mix(bands[k],bands[min(k+1,11)],smoothstep(0.,1.,fract(key)));
-  float bend=.067*fold.x+.039*fold.y+.018*ray.y+.026*note-.01*sound.x;
+  float bend=.019*snowWind.y+.022*snowWind.x*cos(5.*x+.58*fold.w)+.067*fold.x+.039*fold.y+.018*ray.y+.026*note-.01*sound.x;
   float bottom=.155+bend+.042*grade.y+.059*sin(x*2.1-t*.154+.78*fold.w);
   float altitude=h-bottom;
   float column=sat(.49+.29*ray.w+.25*ray.x+.14*fold.z);
@@ -69,7 +81,25 @@ void main(){
   aur=mix(aur,vec3(.318,.049,.239),sat(.06+.08*fold.z+.12*note*sound.y));
   aur=mix(aur,vec3(.45,.045,.21),.51*max(0.,grade.x));
   aur=mix(aur,vec3(.024,.282,.596),.59*max(0.,-grade.x));
-  col+=(veil*aur+high*vec3(.131,.045,.336))*strength*aurora;
+  float hem=exp(-sq(123.*folded))*(.53+.34*fold.y+.2*ray.w);
+  col+=((veil+.129*hem)*aur+high*vec3(.131,.045,.336))*strength*aurora;
+  // The train follows the same azimuth and descent as the head. Both
+  // are projected onto the sky, including in the lake's mirror pass.
+  if(meteorLight.y>0.){
+    float s=(x-meteorCourse.x)/meteorCourse.y;
+    float altitude=meteorCourse.z-meteorCourse.w*s+meteorLight.w*4.*s*(1.-s);
+    float y=h-altitude;
+    float behind=meteorLight.x-s;
+    float r=length(vec2(behind*meteorCourse.y,y));
+    float a=exp(-r*653.);
+    float sigma=.00065+.0039*max(0.,behind);
+    float line=exp(-sq(y/sigma))*exp(-abs(behind)*8.4);
+    line*=smoothstep(-.006,.0,behind)*smoothstep(.0,.11,s);
+    float tail=line*(.59+.16*ray.x+.19*fold.z);
+    float flare=exp(-r*93.)+.4*exp(-r*35.);
+    vec3 tint=mix(vec3(.39,.71,.91),vec3(.82,.43,.21),sat(.45+.34*snowWind.w));
+    col+=meteorLight.y*meteorLight.z*(tint*(tail+.115*flare)+vec3(2.73,2.44,1.91)*a);
+  }
   // Milky wisps just above the mountain silhouettes.
   float cloud=.53+.29*fieldAt(neuralB,veilRow,8,vec2(uv.x*4.+t*.041,uv.y*33.+v)).x+.16*fold.x;
   col+=smoothstep(.46,.82,cloud)*exp(-abs(h-.085)*11.)*vec3(.18,.08,.108);
@@ -96,6 +126,7 @@ export function sky(
     aurora = 0.48,
   } = {}
 ) {
+  winter(w);
   const mat = shader(
     {
       ...w.uniforms,
@@ -179,6 +210,7 @@ uniform int frostRow;
 uniform float clock;
 uniform vec3 volume, offset;
 uniform float pace, scale;
+uniform vec4 snowWind;
 uniform vec2 drift;
 uniform float follow;
 attribute vec4 flake;
@@ -192,10 +224,10 @@ void main(){
   ivec2 address=fieldCell(frostRow,gl_InstanceID);
   vec4 crystal=texelFetch(neuralA,address,0);
   vec4 facet=texelFetch(neuralB,address,0);
-  float turn=t*.62+id*98.;
+  float turn=t*.62+id*98.+.24*snowWind.w*crystal.z;
   float flutter=clamp(.34+.24*crystal.z,.05,.68);
   v.y+=(-drift.y*fall.x+.156*crystal.y+.072*facet.z*sin(turn))*pace;
-  v.x+=(drift.x*fall.y+sin(turn+facet.x)*flutter+.28*crystal.w+.31*facet.y)*pace;
+  v.x+=(drift.x*fall.y+.119*snowWind.x+.083*snowWind.z*facet.x+sin(turn+facet.x)*flutter+.28*crystal.w+.31*facet.y)*pace;
   v.z+=(cos(turn*.83+facet.w)*flutter+.23*facet.x)*pace;
   vec3 center=offset+cameraPosition*follow;
   v=mod(v,volume)-.5*volume+center;
@@ -203,7 +235,7 @@ void main(){
   float depth=-eye.z;
   float defocus=1.-smoothstep(.52,4.38,depth);
   float size=(.008+.022*id*id)*scale*clamp(1.+.41*crystal.x,.60,1.53);
-  float a=t*.71+id*25.+2.08*facet.x+facet.w;
+  float a=t*.71+id*25.+2.08*facet.x+facet.w+.53*snowWind.y;
   p=position.xy;
   float diameter=size*(1.6+defocus*2.3)+depth*.0005;
   // The music carries the snow on the wind. Flakes keep their own size
@@ -245,6 +277,7 @@ export function snowfall(
     parent = w.scene,
   } = {}
 ) {
+  winter(w);
   const rand = random(seed);
   // Give each flake its own terminal velocity. A changing velocity times
   // an ever-growing clock would teleport flakes after a long session.

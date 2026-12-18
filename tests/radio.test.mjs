@@ -13,6 +13,39 @@ import { pieces, names, families, fields, radioModels } from '../src/radio/catal
 import { shows } from '../src/radio/index.js';
 import { sketches } from '../src/radio/sketches.js';
 import { Spectrum } from '../src/radio/meter.js';
+import {
+  school,
+  chimes,
+  chimePitch,
+  satellites,
+  transit,
+  voyage,
+  jet,
+  lantern,
+  watch,
+  orbit,
+  foam,
+  rosette,
+  resonators,
+  modes,
+  visitors,
+  pursuit,
+  procession,
+  valley,
+  tracery,
+  concourse,
+  roost,
+  squadron,
+  shoaling,
+  glide,
+  livery,
+  winding,
+  loom,
+  marble,
+  caravan,
+  altitude,
+} from '../src/radio/encounters.js';
+import { circulation, waxDrop } from '../src/radio/wax.js';
 import { poseArms } from '../src/radio/octopus.js';
 import { Phrase } from '../src/score.js';
 import { Table, radius, bumper, width, depth } from '../src/radio/table.js';
@@ -21,9 +54,9 @@ const { nets } = models;
 const list = (seed) => programFor(music, seed, null, nets);
 
 test('each musical piece has a director and a unique trio of parallel fields on both renderers', () => {
-  assert.equal(names.length, 36);
+  assert.equal(names.length, 44);
   assert.equal(families.length, 4);
-  assert.equal(fields.length, 18);
+  assert.equal(fields.length, 22);
   assert.equal(new Set(names.map((name) => pieces[name].slice(1).sort().join('/'))).size, names.length);
   for (const map of [shows, sketches]) assert.deepEqual(Object.keys(map).sort(), [...names].sort());
   for (const name of names) assert.equal(new Set(pieces[name].slice(1)).size, 3, name);
@@ -154,6 +187,27 @@ test('the setlist waits for a beat with an upper bound even for a sustained note
   assert.equal(a.current.name, b.current.name);
 });
 
+test('a queued scene borrows one musical phrase until its first frame, without narrowing silent starts', () => {
+  const p = list(6708);
+  assert.equal(p.current.arrival, undefined);
+  p.skip();
+  p.advance(1, silence);
+  assert.equal(p.current.arrival, undefined);
+  const bass = { ...silence, level: 0.51, beat: 0.63, bass: 0.91, mid: 0.37 };
+  const high = { ...bass, high: bass.bass, bass: 0 };
+  p.advance(5, bass);
+  p.skip();
+  assert.equal(p.advance(6, bass, false), false);
+  const { name, seed, arrival } = p.upcoming;
+  const fromMusic = new Movement(nets[name], seed, arrival).pose;
+  assert.deepEqual(fromMusic, musicalPose(nets[name], random(seed ^ 0x763aea), arrival));
+  assert.deepEqual(arrival, p.phrase.sound);
+  assert.notDeepEqual(fromMusic, new Movement(nets[name], seed).pose);
+  assert.equal(p.advance(8, high, true), true);
+  assert.notDeepEqual(arrival, p.phrase.sound);
+  assert.deepEqual(new Movement(nets[name], seed, p.current.arrival).pose, fromMusic);
+});
+
 test('equally loud music steers the order and all individual performances', () => {
   const bass = { ...silence, bass: 0.94, high: 0.03, mid: 0.41, level: 0.57, beat: 0.61 };
   const high = { ...bass, high: bass.bass, bass: bass.high };
@@ -176,10 +230,9 @@ test('equally loud music steers the order and all individual performances', () =
   for (const name of ['setlist', ...names]) {
     const net = nets[name];
     const average = (tone) => {
-      const rng = random(261);
       const acc = new Float64Array(12);
       for (let i = 0; i < 96; i++) {
-        const row = musicalPose(net, rng, [0.44, tone, 0.67, 0.15], new Float32Array(12));
+        const row = new Movement(net, 261 + i * 7177, [0.44, tone, 0.67, 0.15]).pose;
         for (let j = 0; j < 12; j++) acc[j] += row[j] / 96;
       }
       return acc;
@@ -265,6 +318,7 @@ test('eight arms curl independently without stretching the segments or flipping 
     const lengths = new Float64Array(8);
     const meter = new Spectrum(nets, seed);
     const director = new Movement(nets.octopus, seed);
+    const visitor = visitors(director.pose);
     const phrase = new Phrase();
     const reach = new Float32Array(8);
     const swing = new Float32Array(8);
@@ -281,7 +335,7 @@ test('eight arms curl independently without stretching the segments or flipping 
       meter.step(1 / 30, air);
       director.step(1 / 30, air);
       if (tick % 5) continue;
-      poseArms(data, arms, t, director.pose, meter);
+      poseArms(data, arms, t, director.pose, meter, pursuit(visitor, t, meter.response.tideIn));
       assert.ok(data.every(Number.isFinite));
       for (let arm = 0; arm < 8; arm++) {
         const base = 2 * arm * stride;
@@ -333,4 +387,216 @@ test('an unlinked skip never freezes the old world or consumes an extra selectio
   assert.equal(p.upcoming, null);
   assert.equal(p.entries.length, 1);
   assert.equal(p.visits, 2);
+});
+
+test('the pond director varies the cast and the current between visits', () => {
+  const formations = new Set(),
+    sizes = new Set(),
+    headings = new Set(),
+    types = new Set();
+  for (let seed = 1; seed <= 2048; seed++) {
+    const pose = new Movement(nets.koi, seed).pose;
+    const cast = school(pose);
+    assert.deepEqual(school(pose), cast);
+    const { count, inner, outer, markings, current, direction, offset } = cast;
+    assert.ok(count === inner + outer && inner >= 2 && inner <= 4 && outer >= 3 && outer <= 6);
+    assert.ok(offset >= 0 && offset <= 8);
+    types.add(markings);
+    sizes.add(count);
+    headings.add([direction, current].join());
+    formations.add([inner, outer, markings, current, direction].join());
+  }
+  assert.equal(types.size, 2);
+  assert.equal(headings.size, 4);
+  assert.ok(sizes.size >= 4);
+  assert.ok(formations.size >= 24);
+});
+
+test('chambered shells coast through each jet without a change of course or a step at rollover', () => {
+  const seen = new Set(),
+    tide = [0.56, -0.91, 0.43, 0.37];
+  for (let seed = 1; seed <= 512; seed++) {
+    const route = voyage(new Movement(nets.nautilus, seed).pose);
+    seen.add([route.companion, route.facing].join());
+    const cycle = (2 * Math.PI) / route.current;
+    const lamp = lantern(route, 0, tide);
+    assert.ok(Math.abs(lamp - lantern(route, cycle, tide)) < 1e-9);
+    const levels = Array.from({ length: 241 }, (_, i) => lantern(route, (cycle * i) / 240, tide));
+    assert.ok(Math.max(...levels) > 0.83 && Math.min(...levels) < -0.16);
+    for (let i = 1; i < levels.length; i++) assert.ok(Math.abs(levels[i] - levels[i - 1]) < 0.027);
+    const period = (2 * Math.PI) / route.beat;
+    const start = jet(route, 0, tide),
+      finish = jet(route, period, tide);
+    for (const key in start) assert.ok(Math.abs(start[key] - finish[key]) < 1e-9, key);
+    let last = start;
+    for (let i = 1; i <= 240; i++) {
+      const next = jet(route, (period * i) / 240, tide);
+      assert.ok(Math.abs(next.glide - last.glide) < 0.011);
+      assert.ok(Math.abs(next.tilt - last.tilt) < 0.002);
+      assert.ok(Math.abs(next.lift - last.lift) < 0.003);
+      last = next;
+    }
+  }
+  assert.equal(seen.size, 4);
+});
+
+test('discrete art direction varies across visits and remains bounded for a full scene', () => {
+  const designs = {
+    pendulum: [chimes, ({ shape, reverse }) => [shape, reverse], 8],
+    lava: [circulation, ({ course, hand }) => [course, hand], 7],
+    polar: [watch, ({ radius, x }) => [radius > 0, Math.sign(x)], 4],
+    magnetar: [orbit, ({ side, satellites }) => [side, satellites], 4],
+    opal: [foam, ({ twin, turn }) => [twin, Math.sign(turn)], 4],
+    vault: [rosette, ({ sectors, hand }) => [sectors, hand], 8],
+    cymatics: [modes, ({ petals, rotation }) => [petals, rotation], 8],
+    tesla: [resonators, ({ order, depth }) => [order, Math.sign(depth)], 4],
+    octopus: [visitors, ({ count, side, rings }) => [count, side, rings], 12],
+    vitrail: [tracery, ({ petals, twist, tips }) => [petals, twist, tips], 10],
+    terrain: [valley, ({ city, moon, side }) => [city, moon ? side : 0], 5],
+    medusa: [procession, ({ duet, side }) => [duet, side], 4],
+    helix: [winding, ({ knot, turns }) => [knot, knot ? turns : 0], 13],
+    dunes: [caravan, ({ hour, side, two, weave }) => [hour, side, two, weave], 24],
+    agate: [marble, ({ cut, stroke }) => [cut, cut ? stroke : 0], 5],
+    silks: [loom, ({ fold, wind }) => [fold, fold === 2 ? wind : 0], 4],
+    redshift: [concourse, ({ hall, side }) => [hall, side], 6],
+    murmuration: [roost, ({ light, flock }) => [light, flock], 9],
+    shoal: [shoaling, ({ course, hand, below }) => [course, hand, course === 1 && below], 8],
+    manta: [squadron, ({ formation, above }) => [formation, above], 6],
+    cuttle: [livery, ({ partner, pattern, direction }) => [partner, pattern, direction], 12],
+  };
+  for (const [name, [stage, choices, minimum]] of Object.entries(designs)) {
+    const combinations = new Set();
+    for (let seed = 0; seed < 1536; seed++) {
+      const pose = new Movement(nets[name], seed).pose;
+      const cast = stage(pose);
+      assert.deepEqual(cast, stage(pose));
+      assert.ok(
+        Object.values(cast).every((x) => typeof x === 'boolean' || Number.isFinite(x)),
+        name
+      );
+      combinations.add(choices(cast).join());
+      if (name === 'magnetar') assert.ok([1, 3, 4].includes(cast.satellites));
+      if (name === 'dunes') {
+        for (let j = 0; j < 8; j++) {
+          const radius = j === 0 ? 1.09 : j === 1 && cast.two ? 1.19 : 1.24;
+          const y = altitude(cast, j, radius, -1.6 - j * 3.83, -1);
+          assert.ok(y - 0.346 - radius * 1.95 > 3.45, 'Basket touches a crest');
+        }
+      }
+      if (name === 'vault') assert.ok(cast.sectors >= 6 && cast.sectors <= 13);
+      if (name === 'cymatics') assert.ok(cast.petals >= 2 && cast.petals <= 8);
+      if (name === 'tesla') assert.ok(cast.height >= -0.04 && cast.span >= 2.27);
+      if (name === 'octopus') assert.ok([6, 7].includes(cast.arm) && [0, 1, 3, 5].includes(cast.count));
+    }
+    assert.ok(combinations.size >= minimum, name + ' has ' + combinations.size + ' stage arrangements');
+  }
+});
+
+test('the ray camera retains a clear view of the chosen side through a bank', () => {
+  for (let i = 0; i < 35; i++) {
+    const v = new Movement(nets.manta, i * 853).pose;
+    const group = squadron(v);
+    let previous;
+    for (let tick = 0; tick <= 30 * 54; tick++) {
+      const frame = glide(group, tick / 30, v);
+      assert.ok(frame.pitch * group.above > 0.49);
+      assert.ok(frame.distance > 9 && frame.fov > 39 && frame.fov < 49);
+      if (previous) assert.ok(Math.abs(frame.fov - previous.fov) < 0.063);
+      previous = frame;
+    }
+  }
+});
+
+test('sea angels wind up and release a reaching arm smoothly on both sides', () => {
+  const tide = [-0.84, 0.43, 0.82, -0.91],
+    sides = new Set();
+  for (let seed = 0; seed < 64; seed++) {
+    const group = visitors(new Movement(nets.octopus, seed).pose);
+    let last = pursuit(group, 0, tide);
+    let high = 0,
+      low = 1;
+    for (let i = 1; i < 960; i++) {
+      const step = pursuit(group, i / 60, tide);
+      assert.ok(step.x * group.side > 2.6);
+      assert.ok(Math.abs(step.look - last.look) < 0.018);
+      assert.ok(Math.abs(step.depth - last.depth) < 0.012);
+      assert.ok(Math.abs(step.angle - last.angle) < 0.018);
+      high = Math.max(high, step.look);
+      low = Math.min(low, step.look);
+      last = step;
+    }
+    assert.ok(low < 0.01 && (group.count ? high > 0.99 : high === 0));
+    if (group.count) sides.add(group.side);
+  }
+  assert.equal(sides.size, 2);
+});
+
+test('the ring gap stays clear and each moon keeps its orbit through the transit', () => {
+  const kinds = new Set();
+  for (let seed = 1; seed <= 384; seed++) {
+    const route = satellites(new Movement(nets.rings, seed).pose);
+    assert.ok(route.separation - route.radius > 5.72);
+    assert.ok(route.conjunction > 0 && route.conjunction < 27);
+    assert.ok(Math.abs(transit(route, route.conjunction)[0]) < 1e-8);
+    assert.ok(Math.abs(route.latitude) + route.width < 0.87);
+    kinds.add([route.shepherd, route.circulation].join());
+    for (let small of [true, false]) {
+      let prev = transit(route, 0, small);
+      for (let i = 1; i <= 128; i++) {
+        const point = transit(route, i / 30, small);
+        const [x, y, z, r] = point;
+        const distance = Math.hypot(x, y, z);
+        assert.ok(Math.abs(distance - (small ? 4.435 : route.separation)) < 1e-8);
+        if (small) assert.ok(distance - r > 4.34 && distance + r < 4.53);
+        assert.ok(Math.hypot(x - prev[0], y - prev[1], z - prev[2]) < 0.018);
+        prev = point;
+      }
+    }
+  }
+  assert.equal(kinds.size, 4);
+});
+
+test('all pendulum tunings stay clear of the floor', () => {
+  for (let shape = 0; shape < 4; shape++) {
+    for (let i = 0; i < 24; i++) {
+      const f = chimePitch({ shape, reverse: false }, i);
+      assert.ok(f >= 0 && f <= 1);
+      assert.equal(chimePitch({ shape, reverse: true }, i), 1 - f);
+      const arm = 11.84 / (1.57 + 0.543 * f) ** 2;
+      assert.ok(2.72 - arm - 0.259 > -2.845);
+    }
+  }
+});
+
+test('wax flows keep their identity between frames and use the supplied particle fields', () => {
+  const rng = random(628),
+    out = new Float32Array(4);
+  const r = {
+    wash: [0.45, -0.12, 0.43, 0.71],
+    reverb: [0.17, 0.1, 0.08, 0.14],
+    inflect: [0.24, 0.01, 0.29, 0.16],
+    tideIn: [0.19, -0.31, 0.29, 0.16],
+    tideOut: [0.17, 0.14, -0.24, 0.02],
+  };
+  for (const course of [0, 1, 2, 3]) {
+    for (let seed = 0; seed < 24; seed++) {
+      const v = nets.lava.sample(rng, 0.19);
+      const plan = { ...circulation(v), course };
+      const location = (a, t, slot) => waxDrop(plan, t, a, seed % 21, v, r, slot);
+      const net = nets[pieces.lava[1 + (seed % 3)]];
+      const a = net.sample(rng, 0.19);
+      const start = location(a, seed, []);
+      assert.notDeepEqual(start, location(net.sample(rng, 0.19), seed, []));
+      let last = start;
+      for (let j = 1; j < 120; j++) {
+        const next = location(a, seed + j / 30, out);
+        assert.equal(next, out);
+        for (let k = 0; k < 3; k++) {
+          assert.ok(next[k] > 0.18 && next[k] < 0.82);
+          assert.ok(Math.abs(next[k] - last[k]) < 0.014);
+        }
+        last = Array.from(next);
+      }
+    }
+  }
 });

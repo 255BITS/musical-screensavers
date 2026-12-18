@@ -1,3 +1,5 @@
+import { clamp } from './random.js';
+
 // The camera samples the display clock, which need not fall exactly on
 // a physics tick. Integrate the cruise profile in closed form. At each
 // audio tick only the extra pull from the music changes. Sample the
@@ -34,4 +36,27 @@ export function trainMotion(start, duration, pace = 0) {
       return speed * (cruise + extra + coast(Math.max(0, t - anchor)));
     },
   };
+}
+
+// Enamel, cab, observation coach and mail car. Trim and window temperature
+// are continuous so even two runs from the same family have different light.
+export const finishes = [
+  ['pine', 0x07765a, 0x9f1425, 0x184652, 0xd22333],
+  ['cobalt', 0x1b4694, 0x12395a, 0x2d645d, 0xb51c37],
+  ['cranberry', 0xd01a23, 0x036454, 0x164e60, 0xb81228],
+  ['plum', 0x802154, 0x262c61, 0xa02e32, 0x155e53],
+  ['vermilion', 0xdf3921, 0x9d1727, 0x16423b, 0x137151],
+];
+const index = (v, n) => Math.floor(clamp(0.5 + 0.57 * v, 0, 0.99999) * n);
+
+// Keep the same locomotive, observation dome and cargo position on
+// screens using paper cutouts and those using the three-dimensional train.
+export function arrangement(code, last) {
+  let style = index(code[0], finishes.length);
+  if (style === last) style = (style + 1 + index(code[1], finishes.length - 1)) % finishes.length;
+  const order = code[7] > 0 ? [1, 4, 2] : [2, 1, 4];
+  const panorama = order[index(code[5], 3)];
+  const slot = index(code[7] > 0 ? code[2] : -code[2], 4);
+  order.splice(slot, 0, 3);
+  return { style, order, panorama, slot, trees: code[3] > 0.06 };
 }

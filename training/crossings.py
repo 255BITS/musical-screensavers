@@ -13,6 +13,7 @@ from functools import cache
 from pathlib import Path
 
 import numpy as np
+import relay
 import torch
 from dynamics import H, network
 from particlegan import get_recipe, init, serial_autograd
@@ -29,8 +30,12 @@ PATHS = (
     "ribbons",
     "ink",
     "folds",
+    "lotus",
+    "droplets",
+    "weave",
+    "comet",
 )
-NAMES = ("segue", "legato", "pace", *PATHS)
+NAMES = ("segue", "legato", "undertow", "pace", "relay", *PATHS)
 PARTICLES = 384
 SCENES = Path(__file__).resolve().parents[1] / "src/transitions/scenes.json"
 
@@ -46,6 +51,10 @@ SHAPES = {
     "ribbons": (-0.16, 0.69, -0.65, 0.32, 0.79, -0.51, -0.24, 0.35),
     "ink": (-0.57, 0.28, 0.38, 0.63, 0.95, 0.14, -0.48, -0.47),
     "folds": (0.39, -0.49, -0.37, -0.67, 0.23, 0.81, 0.29, 0.12),
+    "lotus": (-0.28, 0.75, 0.46, 0.49, -0.59, 0.24, 0.82, 0.62),
+    "droplets": (0.47, -0.13, -0.44, 0.68, 0.56, 1.07, -0.47, -0.64),
+    "weave": (-0.47, 0.43, 0.13, -0.83, -0.71, -0.35, 0.27, 0.54),
+    "comet": (0.71, -0.84, 0.56, -0.27, 0.96, 0.39, 0.91, -0.28),
 }
 
 
@@ -57,7 +66,7 @@ def pairs(part):
         [(a, b) for a in range(count) for b in range(count) if a != b]
     )
     order = torch.randperm(len(all_pairs), generator=torch.Generator().manual_seed(761))
-    groups = all_pairs[order].split((count * (count - 1) - 500, 250, 250))
+    groups = all_pairs[order].split((count * (count - 1) - 700, 350, 350))
     return groups[{"train": 0, "valid": 1, "holdout": 2, "reef": 2}[part]]
 
 
@@ -82,7 +91,7 @@ def draw(name, split, rng, count):
 
     if name == "pace":
         return sample(observations("reveal", split)).split([FEATURES, CHANNELS], dim=1)
-    if name == "legato":
+    if name in ("legato", "undertow"):
         return sample(observations("memory", split)).chunk(2, dim=1)
     src, dst = sample(pairs(split)).unbind(1)
     a, b = cards()[src], cards()[dst]
@@ -105,6 +114,8 @@ def draw(name, split, rng, count):
     if split == "train":
         # Cover unusual combinations as well as the actual scores.
         music = torch.where(rand(1) < 0.24, 2 * rand(4) - 1, music)
+    if name == "relay":
+        return relay.draw(src, dst, music, rng)
     if name == "segue":
         x = torch.cat((a[:, 2:], b[:, 2:], music), 1)
         return x, x
@@ -136,6 +147,8 @@ def swing():
 
 def target(name, x, style, reveal=None):
     """Draw a related pair of controls by reusing style at two times."""
+    if name == "relay":
+        return relay.target(x, style, reveal)
     if name == "pace":
         # A field with a lot of pixels in flight needs more screen time.
         # D sees the measured volumes and randomly phrased versions of
@@ -198,7 +211,26 @@ def target(name, x, style, reveal=None):
             ),
             1,
         ).clamp(-1, 1)
-    if name == "legato":
+    if name == "undertow":
+        # A crest and a delayed return current. Listen to the direction of a
+        # phrase rather than treating equal levels on its two slopes alike.
+        lo, mid, hi, hit, L, M, Ht, P, L0, M0, H0, P0, sub, snare, air, surge = (
+            x.unbind(1)
+        )
+        left = 0.62 * (L - Ht) + 0.54 * sub - 0.39 * air
+        front = 0.73 * (M - M0) + 0.55 * (hi - H0) + 0.28 * (P - P0)
+        back = 0.68 * (L0 - L) + 0.52 * (M0 - mid) + 0.33 * (P0 - hit)
+        controls = (
+            0.81 * left + 0.49 * (lo - L0) + 0.22 * snare + 0.43 * a,
+            0.94 * front + 0.38 * surge + 0.36 * hi + 0.45 * b,
+            0.62 * (M - L) + 0.51 * snare + 0.46 * (L - L0) + 0.32 * hit + 0.47 * c,
+            0.57 * (lo - L) + 0.61 * surge + 0.48 * (P - P0) + 0.25 * sub + 0.43 * d,
+            0.95 * back - 0.49 * left + 0.41 * e - 0.23 * a,
+            0.76 * (H0 - Ht) + 0.49 * M0 - 0.34 * L0 - 0.39 * front + 0.55 * f,
+            0.78 * (L0 - H0) + 0.56 * air - 0.48 * snare + 0.39 * a + 0.43 * c,
+            0.54 * (P0 - P) + 0.57 * (L0 - M) + 0.43 * Ht + 0.39 * b - 0.35 * d,
+        )
+    elif name == "legato":
         # Direct transients belong to the lights. Body motion follows the
         # weight behind them and the contrast to the preceding phrase.
         lo, mid, hi, hit, L, M, Ht, P, L0, M0, H0, P0, sub, snare, air, surge = (
@@ -298,6 +330,44 @@ def target(name, x, style, reveal=None):
             - 0.52 * b
             - 0.51 * f
             + 0.5 * d,
+            # Bloom, refraction, loom and comet tail. Keep all twelve
+            # votes in the same game, on the same scale and one latent.
+            0.63 * arc
+            + 0.41 * flow
+            + 0.31 * detail
+            + 0.28 * hot
+            - 0.38 * hit
+            + 0.33 * rise
+            + 0.58 * c
+            - 0.59 * d
+            + 0.42 * e,
+            0.69 * flow
+            - 0.43 * hot
+            + 0.45 * tone
+            - 0.32 * rise
+            - 0.24 * detail
+            + 0.19 * (l - L)
+            + 0.59 * b
+            + 0.51 * e
+            - 0.56 * f,
+            -0.64 * arc
+            - 0.48 * flow
+            + 0.43 * detail
+            + 0.33 * (W - w)
+            - 0.38 * energy
+            + 0.28 * hit
+            - 0.52 * a
+            + 0.61 * d
+            + 0.45 * f,
+            0.57 * energy
+            + 0.46 * hit
+            + 0.45 * rise
+            - 0.31 * (l + L)
+            + 0.21 * arc
+            - 0.35 * R
+            + 0.56 * a
+            - 0.56 * c
+            - 0.53 * d,
         )
     else:
         u, v, r, w, U, V, R, W, energy, tone, hit, rise, t, arch, cosine, tide = (
@@ -378,15 +448,16 @@ class Probe:
             {"valid": 691, "holdout": 1391, "reef": 2911}[split]
         )
         self.x, aux = draw(name, split, rng, count)
-        self.past = self.x if name == "pace" else aux
+        self.past = self.x if name in ("pace", "relay") else aux
         style = torch.rand(count, 6, generator=rng) * 2 - 1
         y = target(name, self.x, style, aux)
         other = target(name, self.x, torch.rand(count, 6, generator=rng) * 2 - 1, aux)
         self.variation = (y - other).abs().mean(0)
         self.center = target(name, self.x, torch.zeros_like(style), aux)
         self.delta = y - target(name, self.past, style, aux)
-        directions = normalize(torch.randn(CHANNELS, 64, generator=rng), dim=0)
-        self.basis = torch.cat((torch.eye(CHANNELS), directions), dim=1)
+        channels = y.size(1)
+        directions = normalize(torch.randn(channels, 64, generator=rng), dim=0)
+        self.basis = torch.cat((torch.eye(channels), directions), dim=1)
         self.q = (y @ self.basis).sort(0).values
 
     @torch.no_grad()
@@ -446,11 +517,12 @@ def train(name, steps, out, latent, pack, temporal, seed):
         batch_size=BATCH,
     )
     prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=seed)
+    channels = len(PATHS) if name == "segue" else CHANNELS
     width = 32 if name in ("counterpoint", "calligraphy") else H
-    net = network(latent + FEATURES, CHANNELS, seed, width)
-    if name in ("segue", "pace") and temporal:
-        raise ValueError("The scene router and clock have no time coordinate")
-    update = game(recipe, net, prior, pack, False, temporal=temporal)
+    net = network(latent + FEATURES, channels, seed, width)
+    if name in ("segue", "pace", "relay") and temporal:
+        raise ValueError(f"{name} has no time coordinate")
+    update = game(recipe, net, prior, pack, False, temporal=temporal, channels=channels)
     valid = Probe(name, "valid")
     z0 = prior.z.detach().clone()
     history = []
@@ -464,7 +536,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
             name,
             x.repeat(pack, 1),
             style.repeat(1, 2 if temporal else 1, 1).reshape(-1, 6),
-            before.repeat(pack, 1) if name == "pace" else None,
+            before.repeat(pack, 1) if name in ("pace", "relay") else None,
         )
         with serial_autograd():
             update(step - 1, x, y)
@@ -484,7 +556,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
     if weights is None:
         raise ValueError("No eligible checkpoint")
     test = Probe(name, "holdout")
-    net = network(latent + FEATURES, CHANNELS, seed, width)
+    net = network(latent + FEATURES, channels, seed, width)
     initial = test.check(net, z0)
     with torch.no_grad():
         for p, q in zip(net.parameters(), weights[1:], strict=True):
@@ -493,7 +565,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
         assert rank(valid.check(net, weights[0])) == best
         row = test.x[70]
         points = net(torch.cat((weights[0], row.expand(PARTICLES, -1)), 1))
-    data = struct.pack("<4sHHHH", b"PGN3", width, PARTICLES, latent, CHANNELS)
+    data = struct.pack("<4sHHHH", b"PGN3", width, PARTICLES, latent, channels)
     data += b"".join(v.numpy().astype("<f4").tobytes() for v in weights)
     meta = {
         "name": name,
@@ -504,7 +576,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
         "z_dim": latent,
         "hidden": width,
         "condition_dim": FEATURES,
-        "out_dim": CHANNELS,
+        "out_dim": channels,
         "pack": pack,
         "temporal": temporal,
         "steps": steps,
@@ -517,7 +589,9 @@ def train(name, steps, out, latent, pack, temporal, seed):
         "validation": history,
         "sampling": {
             "legato": "score-history",
+            "undertow": "score-history",
             "pace": "rendered-coverage",
+            "relay": "rendered-light",
             "counterpoint": "scene-music-anchors",
             "calligraphy": "scene-music-anchors",
         }.get(name, "scene-pairs"),

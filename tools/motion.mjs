@@ -171,7 +171,7 @@ try {
         { tape, lead, profiles, maps }
       );
       assert.deepEqual(errors, []);
-      if (!process.env.CANVAS) assert.equal(result.scene, scene);
+      assert.equal(result.scene, scene);
       assert.equal(result.webgl, !process.env.CANVAS);
       const f = result.frames;
       const max = (key) => Math.max(...f.map((x) => x[key])).toFixed(3);

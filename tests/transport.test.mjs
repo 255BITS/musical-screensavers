@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readScene, revealAt } from '../src/transport/art.js';
+import { readScene, revealAt, sceneFeed } from '../src/transport/art.js';
 import { sceneCues, localSpectrum } from '../src/transport/cue.js';
 import { createCanvas } from '@napi-rs/canvas';
 import { createHash } from 'node:crypto';
@@ -16,12 +16,12 @@ const { nets } = models;
 const scenes = Object.keys(cards);
 const message = (to) => ({ type: 'midwinter-scene', from: 'illumination', to, phase: 0.42 });
 
-test('all 45 scenes have a local instrument with a distinct tuning', () => {
-  assert.equal(scenes.length, 45);
+test('all 53 scenes have a local instrument with a distinct tuning', () => {
+  assert.equal(scenes.length, 53);
   const designs = scenes.map((name) => readScene(message(name)).b);
-  assert.equal(new Set(designs.map(({ shape, tone, flare, n }) => [shape, tone, flare, n].join())).size, 45);
+  assert.equal(new Set(designs.map(({ shape, tone, flare, n }) => [shape, tone, flare, n].join())).size, 53);
   assert.ok(new Set(designs.map((x) => x.shape)).size >= 8);
-  assert.equal(new Set(designs.map(habitat)).size, 45);
+  assert.equal(new Set(designs.map(habitat)).size, 53);
   const byName = (name) => habitat(readScene(message(name)).b);
   for (const [name, design] of Object.entries({
     railway: 'train',
@@ -88,7 +88,79 @@ test('viewer input can address local colors but never player commands', () => {
   assert.ok(!('action' in valid) && !('confirm' in valid));
 });
 
-test('the progress ribbon follows eight different learned reveals at the bottom of the frame', () => {
+const pulse = (i, to = 'koi') => ({
+  ...message(to),
+  reveal: new Uint8Array(128).fill(i * 5),
+  phase: i / 50,
+  strike: (50 - i) / 50,
+  notes: new Int8Array(72).fill(i),
+});
+
+test('bunched scene messages replay their masks while music stays live', () => {
+  const feed = sceneFeed();
+  feed.scene(pulse(0));
+  assert.equal(feed.sample().mix, 0);
+  for (let i = 1; i <= 12; i++) feed.scene(pulse(i));
+  let prev = 0;
+  for (let t = 12; t <= 19; t++) {
+    if (t > 12) feed.scene(pulse(t));
+    const frame = feed.sample();
+    const i = Math.round(frame.mix * 50);
+    assert.ok(i > prev && i <= prev + 3);
+    assert.equal(frame.reveal[52], 5 * i);
+    assert.equal(frame.strike, (50 - t) / 50);
+    assert.equal(frame.notes[0], t);
+    prev = i;
+  }
+  assert.equal(prev, 19);
+  for (let i = 20; i <= 44; i++) {
+    feed.scene(pulse(i));
+    assert.equal(feed.sample().mix, i / 50);
+  }
+});
+
+test('a sharp learned edge takes several paints to change the controls', () => {
+  const feed = sceneFeed();
+  const start = pulse(25);
+  start.reveal.fill(0);
+  feed.scene(start);
+  let previous = feed.sample();
+  const complete = pulse(25);
+  complete.reveal.fill(255);
+  feed.scene(complete);
+  for (let n = 0; n < 5; n++) {
+    const current = feed.sample();
+    assert.equal(current.mix, 0.5);
+    for (const rail of [false, true]) {
+      const change = revealAt(current, 0.33, rail) - revealAt(previous, 0.33, rail);
+      assert.ok(change >= 0 && change < 0.23);
+    }
+    previous = current;
+  }
+  assert.deepEqual(previous, readScene(complete));
+  assert.ok(start.reveal.every((x) => x === 0) && complete.reveal.every((x) => x === 255));
+  feed.scene(start);
+  assert.deepEqual(feed.sample(true), readScene(start));
+});
+
+test('stale and unrelated masks cannot leak into the following design', () => {
+  const feed = sceneFeed();
+  const fill = () => {
+    for (let i = 1; i <= 30; i++) feed.scene(pulse(i));
+  };
+  fill();
+  assert.ok(feed.sample().mix >= 19 / 50);
+  assert.equal(feed.sample(true).mix, 30 / 50);
+  assert.equal(feed.sample().mix, 30 / 50);
+  for (const next of [pulse(1), pulse(2, 'vault'), { ...message('koi'), from: 'koi', phase: 1 }]) {
+    fill();
+    feed.scene(next);
+    feed.scene({ ...pulse(3), type: 'invalid' });
+    assert.deepEqual(feed.sample(), readScene(next));
+  }
+});
+
+test('the progress ribbon follows twelve different learned reveals at the bottom of the frame', () => {
   const signatures = new Set();
   for (const kind of instruments) {
     const queue = [];
@@ -266,7 +338,7 @@ for (const [name, channel] of [
     );
   });
 
-test('every seasonal seal uses a bounded point cloud, with no HTML or actions', () => {
+test('each seasonal or Afterimages seal uses a bounded point cloud, with no HTML or actions', () => {
   let cue;
   const signal = sceneCues((m) => (cue = m), nets, 81);
   const patterns = new Set();
@@ -279,5 +351,5 @@ test('every seasonal seal uses a bounded point cloud, with no HTML or actions', 
     assert.ok(decoded.motif.some((n) => n < -30) && decoded.motif.some((n) => n > 30));
     patterns.add(decoded.motif.join());
   }
-  assert.equal(patterns.size, 7);
+  assert.equal(patterns.size, 15);
 });

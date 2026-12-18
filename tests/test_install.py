@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.install import install
+from tools.package import check_viewer
 
 
 def audio_installer():
@@ -17,6 +18,19 @@ def audio_installer():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.apply
+
+
+class PackageTests(unittest.TestCase):
+    def test_only_release_build_with_matching_digest(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "dist/midwinter-express/index.html").read_bytes()
+        check_viewer(html)
+        with self.assertRaisesRegex(ValueError, "release build"):
+            check_viewer(b'<meta name="midwinter-debug" content="1">' + html)
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            check_viewer(html.replace(b"<script>", b"<script> ", 1))
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            check_viewer(html.split(b"</script>", 1)[0])
 
 
 class InstallerTests(unittest.TestCase):

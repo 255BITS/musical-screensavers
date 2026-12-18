@@ -2,12 +2,13 @@ import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { names } from '../../src/radio/catalog.js';
+import cards from '../../src/transitions/scenes.json' with { type: 'json' };
 import { passageModels } from '../../src/transitions/direction.js';
 import { packModel } from '../weights.mjs';
 
 const text = (file) => readFileSync(file, 'utf8');
 const hash = (data) => createHash('sha256').update(data).digest('base64');
+const names = Object.keys(cards);
 const images = Object.fromEntries(
   names.map((name) => [
     name,
@@ -19,13 +20,18 @@ const models = Object.fromEntries(
 );
 // Each extract includes four seconds of prior levels to warm the meter.
 // Audio begins precisely at the cue, with a short ramp at either edge.
-const score = JSON.parse(text('build/crossings.json'));
+const scores = {
+  crossings: JSON.parse(text('build/crossings.json')),
+  afterimages: JSON.parse(text('build/afterimages.json')),
+};
 const clips = [
   ['Bass drop', 22.5],
   ['Glass & strings', 34],
   ['Offbeat', 8],
   ['Quiet', null],
-].map(([name, start]) => {
+  ['Afterimages', 27.5, 'afterimages'],
+].map(([name, start, song = 'crossings']) => {
+  const score = scores[song];
   const levels = Array.from({ length: 211 }, (_, i) => {
     if (start === null) return [0, 0, 0, 0, 0, 0];
     return score[Math.floor(((start - 4 + i / 30) * 24000) / 512)].slice(0, 6);
@@ -41,7 +47,7 @@ const clips = [
           '-t',
           '3',
           '-i',
-          'build/crossings.wav',
+          'build/' + song + '.wav',
           '-af',
           'afade=t=in:d=0.015,afade=t=out:st=2.92:d=0.08',
           '-ac',
@@ -102,4 +108,4 @@ const resultHTML = text('tools/lab/index.html')
   .replace('BUNDLE_JS', () => script)
   .replace('NOTICES', () => notices);
 writeFileSync('build/crossings-lab.html', resultHTML);
-console.log('Standalone timing study', Buffer.byteLength(resultHTML), 'bytes', names.length, 'scenes');
+console.log('Standalone transition lab', Buffer.byteLength(resultHTML), 'bytes', names.length, 'scenes');

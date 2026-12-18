@@ -4,37 +4,59 @@ import { TAU } from '../random.js';
 import { studio, backdrop, scatter, sheet, additive } from './stage.js';
 
 import { water } from './ocean.js';
+import { heavens } from './sky.js';
+import { procession, roost, caravan, altitude, shoaling } from './encounters.js';
 
 export function medusa(models, seed) {
   const w = studio(models, seed, 'medusa', { bloom: 0.143 });
   w.palette([0x2862f8, 0xb54dea, 0xffac5b], [0x544bfb, 0xf043a8, 0xffcd70], [0x324df7, 0x32f7f8, 0xffae97]);
   water(w, true);
+  const parade = procession(w.design);
+  const { duet, side, height, spacing, lag, swing } = parade;
+  // Keep the phase lock in the pose, so the other jelly's tentacles
+  // and crest follow it with the exact same delay.
+  w.uniforms.duet = { value: new T.Vector4(duet ? side : 0, height, spacing, lag) };
+  w.uniforms.listing = { value: swing };
   // The rim, gastric lobes and oral arms share a pulse and a moving
   // attachment frame. Each filament keeps its own lag and tip curl.
   const pose = `
+    uniform vec4 duet;
+    uniform float listing;
     vec3 center;
     mat2 tilt;
     float scale,flex,radius,phase,vital;
     vec3 hue;
     void animal(int n){
-      decode(n*57+12);
+      readFields(n*57+12);
       float i=float(n);
       phase=(2.16+.19*sin(i*6.32+salt))*swift+i*2.5+1.44*A.z+.51*F.w;
-      vital=.83*beat(n)+.33*punch.x;
+      bool partner=duet.x!=0.&&n==1;
+      if(n==0||partner) {
+        float offset=partner?duet.w:0.;
+        phase=(2.02+.18*cos(salt))*swift+.97*listing+.41*tideIn.x-offset;
+      }
+      vital=.71*beat(n)+.28*mass.x+.15*punch.x;
       flex=.5+.5*sin(phase+.31*sin(.74*phase)+.16*inflect.x);
       radius=1.12+.087*C.z-.253*flex-.109*vital-.071*punch.w;
       center=vec3(.53*sin(.41*swift+i*3.)+.38*A.x+.23*movement.x,
         .91+.37*sin(.57*swift+i)+.21*A.y+.166*cos(phase)+.14*lift+.095*wash.z,
         .39*sin(.26*swift)+.56*A.z);
       scale=1.218+.071*D.y;
-      if(n>0){
+      if(partner) {
+        center=vec3(duet.x*(duet.z-.83)+.47*sin(.41*swift-duet.w)+.23*movement.x,
+          .48+duet.y+.33*sin(.57*swift-duet.w)+.15*cos(phase)+.18*lift,
+          -.92+.34*sin(.26*swift-duet.w)+.35*C.w);
+        scale=.94+.08*B.z;
+      }else if(n>0){
         float age=fract(.618*i+.019*swift);
         center+=vec3((n%2==1?1.:-1.)*(3.82+4.1*fract(.117*i)+.88*B.w),
           -7.8+14.*age,-2.5-.91*i+1.13*E.y);
         scale=(.56+.34*fract(i*.715)+.21*B.z)*falloff(age)+.0001;
       }
-      tilt=turn(.32*sin(.41*swift+1.37*i)+.24*movement.y+.13*E.w+.134*wash.y);
-      hue=mix(dye[0],dye[1],sat(.65+.4*C.w+.26*E.x+.13*movement.z+.19*wash.x));
+      if(n==0)center.x-=duet.x*1.01;
+      float leanAngle=partner?-.29*duet.x:.09*listing;
+      tilt=turn(leanAngle+.32*sin(.41*swift+1.37*i)+.24*movement.y+.13*E.w+.134*wash.y);
+      hue=mix(dye[0],dye[1],sat((partner?.24:.65)+.4*C.w+.26*E.x+.13*movement.z+.19*wash.x));
     }
     vec3 ocean(vec3 pt){
       pt.xy=tilt*pt.xy;
@@ -72,7 +94,7 @@ export function medusa(models, seed) {
     float rim=bell((st.y-.976)*66.)+.25*bell((st.y-.892)*112.);
     float cells=fbm(at.xy*9.+at.z*3.);
     float spiral=bell(8.2*sin(3.*st.x*tau-1.41*swift+4.72*st.y+.37*inflect.z));
-    float pulse=bell(12.*(st.y-fract(.49*swift+.049*inflect.x)));
+    float pulse=bell(12.*(st.y-fract(.49*swift+.049*inflect.x)))*falloff(st.y);
     float shine=.061+.32*edge+.16*ribs+.087*cells+1.18*rim+.69*spot;
     shine+=.29*spiral*(.33+punch.z)*st.y+.46*punch.w*pulse*(.21+ribs+edge);
     gl_FragColor=vec4(paint+vec3(.18,.1,.09)*rim,shine*alpha);
@@ -135,11 +157,37 @@ export function medusa(models, seed) {
   `,
     }
   );
+  // Bioluminescent plankton roll away in small vortex rings behind
+  // each contraction. Phases wrap while the wake is transparent.
+  scatter(
+    w,
+    duet ? 8128 : 4736,
+    `
+    vec4 dust=A, saltWater=C,glow=F;
+    float thread=fract(.712815*id+.033*dust.y);
+    float arc=tau*thread;
+    int channel=(idx/2+idx%2*5)%12;
+    int leader=${duet ? 'idx%2' : '0'};
+    animal(leader);
+    float t=fract((phase-1.17)/tau+.21*dust.x+.097*saltWater.y);
+    float swirl=4.91*t+2.64*dust.z+.72*tideOut.y;
+    float tone=beat(channel);
+    float scaleRing=1.031+.24*t+.41*t*t;
+    float dist=radius*scaleRing+.29*t*cos(swirl)+.092*glow.x;
+    float y=-1.97*t+.41*t*sin(swirl)+.57*t*dust.y+.147*glow.z;
+    p=ocean(vec3(dist*cos(arc),y,dist*sin(arc)));
+    p.xz+=t*t*(.46*saltWater.zw+.32*tideOut.zw);
+    paint=mix(hue,dye[2],sat(.351+.29*dust.y+.23*tone));
+    size=(.009+.016*fract(id*.3817)+.01*glow.y)*scale;
+    alpha=falloff(t)*(1.-t*t)*max(0.,.105+.127*glow.z+.217*tone+.153*glintHit.z);
+  `,
+    { points: true, code: pose }
+  );
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose;
     w.view(
-      [1.59 * Math.sin(t * 0.173) + 1.12 * v[4], 0.81 * v[5] - 0.38, 8.44 + 0.5 * v[6]],
+      [1.59 * Math.sin(t * 0.173) + 1.12 * v[4], 0.81 * v[5] - 0.38, 8.44 + 0.5 * v[6] + (duet ? 0.69 : 0)],
       [0.66 * v[7], 0.061 + 0.14 * v[5] + 0.26 * Math.sin(0.57 * t) + 0.085 * Math.cos(t * 2.16), 0],
       41.3,
       1.09
@@ -150,7 +198,9 @@ export function medusa(models, seed) {
 export function shoal(models, seed) {
   const w = studio(models, seed, 'shoal', { bloom: 0.089 });
   w.palette([0x1f6a91, 0x68fff7, 0xffa639], [0x3d47a2, 0x91e1ff, 0xff643b], [0x205770, 0x98fccd, 0xffcc59]);
-  water(w, false);
+  const { course, hand, tilt, space, below } = shoaling(w.design);
+  const low = course === 1 && below;
+  water(w, low);
   // Sea grass bends in the same current as the fish. A few fronds
   // in front of the lens give the camera translation some parallax.
   sheet(
@@ -167,25 +217,79 @@ export function shoal(models, seed) {
     float shore=smoothstep(2.39,6.4,abs(x));
     float h=(.49+.63*shore)*(1.71+.89*C.x+.74*F.y+.47*A.z);
     p=vec3(x,-(9.6-z)*.41-.46+y*h,z);
+    // Carry roots below the frustum even on the downward pass.
+    p.y-=24.*pow(max(0.,1.-y),8.);
+    ${low ? 'p.y-=3.22-1.6*y;' : ''}
     p.x+=y*(.33*sin(y*4.6+swift*.74+z)+.31*C.y+.63*E.z+.21*B.x);
     p.xz+=turn(y*3.+B.w)*vec2(width*(2.*st.x-1.),0.);
     paint=col*(.004+.134*y*y)*(.66+.57*D.z)*(.8+.46*st.x);
     paint=mix(vec3(.001,.024,.059),paint,smoothstep(-16.,-1.,z));
   `
   );
+  if (course === 1) {
+    // Bubbles mark the eye of the current. Run the same three fields
+    // as the school through the narrow wake, with a backlit rim.
+    scatter(
+      w,
+      824,
+      `
+      float k=fract(.73317*id+.078*swift+.041*D.y);
+      float high=k*10.-5.;
+      float a=tau*fract(id*.3465)+high*.64-.84*swift+.68*B.x;
+      float r=.16+.36*fract(id*.735)+.18*A.z+.097*abs(high);
+      p=vec3(r*cos(a),high,r*sin(a));
+      p.x+=.34*sin(high+.33*swift);
+      p+=.34*C.xyz+.22*F.xyz;
+      size=(.036+.088*pow(fract(.417*id),6.))*(1.04+.28*D.z);
+      shape=vec2(1.13,.92);
+      paint=mix(vec3(.28,.89,1.),dye[2],.31+.21*E.z);
+      alpha=falloff(k)*(.34+.21*B.z+.29*beat(idx)+.31*punch.z);
+    `,
+      {
+        fragment: `
+      float d=length(st)-.63;
+      vec2 point=st-vec2(.24,.42);
+      float edge=exp(-64.*d*d);
+      float pearl=exp(-16.*dot(point,point));
+      gl_FragColor=vec4(paint,(edge*.32+.81*pearl)*alpha);
+    `,
+      }
+    );
+  }
+  w.uniforms.currentPlan = { value: new T.Vector4(course, hand, tilt, space) };
   const school = `
+    uniform vec4 currentPlan;
     vec3 trackFish(float a,float layer,float shell){
-      float ring=3.45+1.4*C.y+.57*B.x+.69*shell+.42*movement.y+.33*wash.z+.23*punch.x*layer;
-      vec3 q=vec3(ring*cos(a),0.,ring*sin(a));
-      q.y=(.97+.71*movement.x)*sin(2.*a+swift*.36)+
-        .51*sin(3.*a+.52*swift)+1.36*layer;
-      q.x+=1.33*sin(swift*.28+layer*.34);
+      float ring=3.45+1.4*C.y+.57*B.x+.69*shell+.42*movement.y+.33*wash.z +(.147*mass.x+.029*tideIn.x)*layer;
+      vec3 q;
+      if(currentPlan.x<.5){
+        q=vec3(ring*cos(a),0.,ring*sin(a));
+        q.y=(.97+.71*movement.x)*sin(2.*a+swift*.36)+
+          .51*sin(3.*a+.52*swift)+1.36*layer;
+        q.x+=1.33*sin(swift*.28+layer*.34);
+      }else if(currentPlan.x<1.5){
+        // A vortex with an open core. Two waves climb the column while
+        // the camera glides under the rim looking up at the light.
+        float y=2.24*layer+.66*sin(2.*a+1.87*layer-.43*swift);
+        float radius=max(.8,1.37+.34*ring+.58*y+.19*y*y+currentPlan.w);
+        q=vec3(radius*cos(a),y,radius*sin(a));
+        q.x+=.39*sin(y+.33*swift);
+      }else{
+        // Two gyres meet nose to tail, one passing behind the other.
+        float halfSide=mod(id,2.)*2.-1.;
+        float radius=max(.46,1.94+.50*(ring-3.45));
+        float y=1.14*layer+.82*sin(2.*a+.24*swift)+.48*movement.x;
+        q=vec3(halfSide*(2.07+currentPlan.w+radius*cos(a)),y,
+          1.39*radius*sin(a)+halfSide*(.76+.51*sin(.38*swift)));
+        q.y+=.71*halfSide*sin(.31*swift+1.12);
+      }
+      q.x*=currentPlan.y;
       q.yz=turn(.24*movement.y+.14*layer)*q.yz;
-      q.xy=turn(.19+.22*movement.z+.12*reverb.x)*q.xy;
+      q.xy=turn(.19+currentPlan.z+.22*movement.z+.12*reverb.x)*q.xy;
       return q;
     }
     vec3 swim(vec3 local){
-      float t=fract(id*.618034)*tau+swift*.347+.37*A.z+.21*E.w;
+      float t=fract(id*.618034)*tau+swift*(currentPlan.x<.5?.347:.382)+.37*A.z+.21*E.w;
       float layer=.53*D.x+.41*B.w+.46*A.x;
       float shell=sin(lens.w+2.47*layer)+.67*E.z;
       vec3 path=trackFish(t,layer,shell);
@@ -194,13 +298,19 @@ export function shoal(models, seed) {
       vec3 up=cross(side,dir);
       float scale=.247+.082*A.x+.056*D.w+.054*F.x;
       float strength=beat(idx);
-      float flap=sin(swift*10.+id*.7-local.x*5.+C.x);
-      float flex=.147+.105*strength+.057*B.y+.071*punch.y;
-      local.z+=flap*flex*sq(local.x+.35);
+      // Water carries the school on the longer envelopes. A short
+      // attack travels down the fish, with the strongest flex at the tail.
+      float phase=swift*11.9+id*.7+1.3*C.x;
+      float flap=sin(phase+local.x*5.);
+      float flex=.133+.08*strength+.04*B.y+.096*punch.y+.056*inflect.z;
+      local.z+=flap*flex*(.047+sq(local.x+.16));
+      float roll=.13*sin(phase*.32)+.14*lean.y+.078*inflect.x;
+      local.yz=turn(roll)*local.yz;
       vec3 fish=dir*local.x+up*local.y+side*local.z;
-      float waver=.21*strength+.046*sin(t*3.+.5*swift);
+      float waver=.093*strength+.078*mass.y+.039*wash.w+.046*sin(t*3.+.5*swift);
       float bright=hash21(vec2(id,62.6));
       vec3 pigment=mix(dye[0],dye[1],sat(.37+.53*B.z+.47*D.z+.27*E.y));
+      if(currentPlan.x>1.5&&mod(id,2.)==0.)pigment=mix(pigment,dye[2],.47+.18*F.z);
       if(bright>.883)pigment=dye[2];
       paint=pigment*(.91+.31*F.w);
       alpha=smoothstep(-8.,4.7,path.z);
@@ -214,7 +324,7 @@ export function shoal(models, seed) {
     7,
     `
     float tail=st.x;
-    float height=.036+.151*pow(max(0.,sin(pi*tail)),.79)*(1.26-.84*tail);
+    float height=(.036+.151*pow(max(0.,sin(pi*tail)),.79)*(1.26-.84*tail))*smoothstep(-.019,.09,tail);
     float a=st.y*tau;
     vec3 body=vec3(-.76*tail,height*sin(a),.51*height*cos(a));
     p=swim(body);
@@ -223,13 +333,18 @@ export function shoal(models, seed) {
       code: school,
       fragment: `
     vec3 n=normalize(cross(dFdx(at),dFdy(at)));
-    vec3 key=normalize(vec3(.36,1.,.36));
+    vec3 key=normalize(vec3(.36+.32*inflect.x,1.,.36+.28*inflect.w));
     float flash=pow(sat(dot(n,normalize(normalize(cameraPosition-at)+key))),21.);
     float stripe=bell(9.*sin(st.y*tau));
     float scales=sin(51.*st.x+3.*cos(13.*st.y));
     vec3 lit=paint*(.29+.92*sat(dot(n,key))+.26*stripe+.12*scales);
     float eye=length(vec2(st.x-.138,(abs(st.y-.5)-.45)*2.5));
-    lit+=vec3(.56,1.,1.)*flash*.77;
+    // A broken band of light brushes the scales across the school,
+    // leaving the group free to turn slowly on the longer envelopes.
+    float ray=bell(2.41*sin(.62*at.x+.88*at.y+.71*at.z-.76*swift+.57*inflect.y));
+    float silver=bell(12.8*(abs(st.y-.5)-.242-.028*sin(4.5*st.x)));
+    lit+=vec3(.56,1.,1.)*(flash*.65+(.076+.16*punch.z)*ray*(.49+.51*stripe));
+    lit+=vec3(.55,.89,1.)*silver*ray*(.09+.46*punch.x)*smoothstep(.11,.23,st.x);
     lit*=1.-.91*(1.-smoothstep(.047,.065,eye));
     gl_FragColor=vec4(mix(vec3(.007,.071,.113),lit,.19+.81*alpha),1.);
   `,
@@ -242,7 +357,7 @@ export function shoal(models, seed) {
     4,
     `
     float h=st.y*2.-1.;
-    vec3 fin=vec3(-.722-st.x*(.144+.179*abs(h)),h*(.034+.147*st.x),0.);
+    vec3 fin=vec3(-.722-st.x*(.144+.179*abs(h)),h*(.034+(.133+.041*punch.y)*st.x),0.);
     p=swim(fin);
     paint*=.67;
   `,
@@ -250,10 +365,11 @@ export function shoal(models, seed) {
   );
   w.updates.push(() => {
     const v = w.movement.pose,
-      t = 0.45 * Math.sin(0.166 * w.time) + 0.46 * v[4];
+      t = hand * ((course === 2 ? 0.23 : 0.45) * Math.sin(0.166 * w.time) + 0.46 * v[4]),
+      rise = course === 1 ? (low ? -3.88 : 4.8) + 1.16 * Math.sin(0.205 * w.time) : 0.54;
     w.view(
-      [9.56 * Math.sin(t), 0.54 + 0.7 * v[5], 9.56 * Math.cos(t)],
-      [0.54 * Math.sin(w.time * 0.28) + 0.32 * v[7], 0.11 * v[5], 0],
+      [9.56 * Math.sin(t), rise + 0.7 * v[5], 9.56 * Math.cos(t)],
+      [hand * (0.54 * Math.sin(w.time * 0.28) + 0.32 * v[7]), 0.11 * v[5], 0],
       38.7 + 4.71 * v[6],
       1.44
     );
@@ -440,13 +556,55 @@ export function garden(models, seed) {
 // much more than the sun's vertical streak on the water.
 export function murmuration(models, seed) {
   const w = studio(models, seed, 'murmuration', { bloom: 0.075 });
-  w.palette([0x423372, 0xe66958, 0xffc060], [0x254576, 0xa6538f, 0xffbc78], [0x20284b, 0xff7257, 0xffdda2]);
+  const cove = roost(w.design);
+  const { light, flock, lighthouse, sun, speed, season } = cove;
+  w.uniforms.cove = { value: new T.Vector4(light, flock, sun, lighthouse) };
+  w.uniforms.migration = { value: new T.Vector2(speed, season) };
+  const formation = 'uniform vec4 cove; uniform vec2 migration;';
+  if (light === 2) w.palette([0x141244, 0x3d4788, 0x7acbd7], [0x17143d, 0x505293, 0x87bfe5]);
+  else if (light === 1) w.palette([0x1a4282, 0xf2a79f, 0xffdf82], [0x236979, 0xd686b8, 0xffe392]);
+  else
+    w.palette([0x423372, 0xe66958, 0xffc060], [0x254576, 0xa6538f, 0xffbc78], [0x20284b, 0xff7257, 0xffdda2]);
   backdrop(
     w,
-    `
+    `${heavens}
+    ${formation}
+    // One silhouette and one slowly turning light are shared by
+    // sky and water. The broken reflection uses the same lens.
+    vec3 headland(vec3 sky,vec2 p,float shore){
+      vec2 q=vec2(p.x-cove.w,p.y-shore);
+      float h=q.y, x=abs(q.x);
+      float rock=(.031+.019*noise(vec2(p.x*129.,salt)))*bell(12.9*q.x);
+      float stone=1.-smoothstep(rock,rock+.001,h);
+      vec3 dark=vec3(.004,.006,.019);
+      sky=mix(sky,dark,stone);
+      if(h<.16&&x<.025){
+        float width=.017-.077*h;
+        float deck=1.-smoothstep(.0016,.0024,abs(h-.112));
+        float roof=.015*(1.-smoothstep(.126,.139,h));
+        float hull=max(h<.113?width:h<.125?.009:roof,.016*deck);
+        float enamel=.34+.45*step(.063,h)*(1.-step(.093,h));
+        vec3 wall=mix(dark,vec3(.092,.074,.119),enamel*sat(.61-29.*sign(cove.w)*q.x));
+        if(h>.111)wall=dark;
+        float pane=bell(517.*(q.x+.002*sign(cove.w)))*(bell(386.*(h-.057))+.93*bell(386.*(h-.099)));
+        wall+=vec3(.52,.34,.17)*pane;
+        if(h<.139)sky=mix(sky,wall,1.-smoothstep(hull-.0008,hull+.0007,x));
+      }
+      vec2 lamp=q-vec2(0.,.119);
+      float beam=sin(.49*swift+.43*migration.y+.09*tideOut.w);
+      float cone=bell((lamp.y+.03*lamp.x)/(.003+.061*x))*smoothstep(0.,.046,beam*lamp.x);
+      cone*=abs(beam)*bell(2.47*x);
+      float glow=bell(61.*length(lamp));
+      vec3 amber=vec3(1.,.62,.23);
+      float beamWidth=1.-smoothstep(.003,.005,abs(lamp.y));
+      float lens=beamWidth*(1.-smoothstep(.006,.009,x));
+      sky+=amber*(.32*cone+glow*(.28+.096*mass.z)+lens*.91+1.37*bell(271.*length(lamp)));
+      return sky;
+    }
     vec3 sky(vec3 ray,vec2 xy){
       vec2 uv=ray.xy/abs(ray.z);
-      vec2 sun=vec2(.21*sin(salt)+.09*lens.x,-.028+.027*movement.x);
+      bool night=cove.x==2.;
+      vec2 sun=vec2(cove.z+.046*lens.x,(night?.093:-.026)+.022*movement.x);
       vec2 p=uv;
       float shore=-.186+.009*sin(4.*uv.x);
       float depth=shore-p.y;
@@ -455,7 +613,7 @@ export function murmuration(models, seed) {
         vec2 sea=vec2(uv.x,1.)/max(.084,depth+.08);
         vec4 a=fieldAt(neuralA,field2,8,sea*vec2(2.,4.)+.14*swift);
         facet=noise(sea*vec2(2.1,15.)+.46*a.xz+clock*.57);
-        p.y=2.*shore-p.y+.026*(facet-.39)+.011*a.z;
+        p.y=2.*shore-p.y+(.023+.017*mass.y)*(facet-.39)+.011*a.z;
         p.x+=.032*a.x+.061*facet-.023;
       }
       float h=sat((p.y+.127)*1.73);
@@ -464,11 +622,22 @@ export function murmuration(models, seed) {
       float d=length(p-sun);
       vec2 q=(p+vec2(.007*clock,0.))*vec2(6.5,34.)+salt;
       vec4 clouds=fieldAt(neuralA,field3,8,q*.45);
-      float cloud=fbm(q+clouds.xz*.46+fbm(q*.54));
-      color+=vec3(.51,.23,.074)*bell(d*4.3);
+      float cloud=fbm(q+clouds.xz*.46+fbm(q*.54)+vec2(.119*lean.y,.147*mass.x));
+      cloud+=.053*wash.z*clouds.z+.048*reverb.x*clouds.y;
+      if(night){
+        color+=vec3(.093,.17,.29)*bell(d*4.3);
+        float stars=pinpoints(p*47.,.21)+.52*pinpoints(p*112.,.127);
+        color+=vec3(.74,.82,1.)*stars*smoothstep(-.01,.28,p.y);
+      }else color+=vec3(.51,.23,.074)*bell(d*4.3);
       color=mix(color,dye[0]*.6,smoothstep(.56,.84,cloud)*.71*smoothstep(-.08,.193,p.y));
-      float disk=1.-smoothstep(.061,.062,d);
-      color+=disk*vec3(2.3,2.,.97);
+      float r=night?.047:.064+.009*migration.y;
+      float disk=1.-smoothstep(r-.0008,r+.0005,d);
+      if(night){
+        vec2 moon=(p-sun)/r;
+        float day=smoothstep(-.036,.036,dot(moon,vec2(.92,.4))+.52+.46*migration.y);
+        vec3 phase=mix(vec3(.072,.116,.24),vec3(.72,.93,1.24)*(.84+.64*noise(8.*moon)),day);
+        color=mix(color,phase,disk);
+      }else color+=disk*vec3(2.3,2.,.97);
       // Successive silhouettes pick up less sunlight near the viewer.
       // Above the highest possible summit all five layers are hidden.
       if(p.y < .1) for(int j=0;j<5;j++){
@@ -481,6 +650,7 @@ export function murmuration(models, seed) {
         tint+=dye[2]*.162*bell((p.x-sun.x)*4.)/(1.+i);
         color=mix(color,tint,1.-smoothstep(y-.0015,y,p.y));
       }
+      if(night || cove.x==1.)color=headland(color,p,shore);
       if(depth>0.){
         float shine=bell((p.x-sun.x)*10.);
         float ripple=bell((p.x-sun.x)*21.);
@@ -503,16 +673,33 @@ export function murmuration(models, seed) {
     `
     float s=2.*st.x-1., bend=abs(s);
     float group=fract(id*.618033);
-    float turn1=swift*.32;
+    float turn1=swift*.32*migration.x;
     float q=(group-.5)*6.7+.59*A.y;
     float swirl=turn1+.58*q+.78*movement.y+.27*wash.y;
     float arc=.53*turn1+.61*q;
-    float width=.51+.42*cos(arc*2.6+turn1)+.24*beat(idx)+.31*punch.x*bell(2.4*sin(q+turn1));
+    float width=.51+.42*cos(arc*2.6+turn1)+.24*beat(idx)+(.142*punch.x+.168*mass.x)*bell(2.4*sin(q+turn1));
     vec2 eddy=turn(swirl*1.91)*vec2(A.x+.74*E.y,B.z+.67*C.z);
     float x=1.77*q+.94*sin(1.6*swirl)+.67*B.x+width*eddy.x;
     float y=.69+1.07*sin(swirl)+.62*cos(1.73*arc)+.39*cos(3.5*arc+movement.x);
     y+=width*eddy.y+.31*D.y+.18*B.z+.44*movement.w;
     float z=-2.16+1.93*cos(swirl)+1.48*C.x+1.1*E.z+A.z;
+    // The split and reunion come from one continuous phase. Every
+    // bird keeps its identity through the crossing of the two streams.
+    if(cove.y==1.){
+      float wing=mod(id,2.)*2.-1.;
+      float track=wing*.81*q+turn1+.31*tideOut.x;
+      x=1.79*q+1.1*sin(track)+.71*width*eddy.x+.29*B.x;
+      y=.53+wing*(.64+.54*sin(turn1*.51))+.97*sin(track)
+        +.27*D.y+.47*movement.w+.71*width*eddy.y;
+      z+=1.12*wing*cos(track);
+    }else if(cove.y==2.){
+      float angle=group*tau+.93*turn1+.19*A.y;
+      float wheel=1.+.17*sin(3.*angle-.74*turn1)+.12*tideOut.y;
+      x=(3.74+.32*movement.z)*cos(angle)*wheel+.72*width*eddy.x+.72*B.x;
+      y=.66+1.94*sin(angle)*wheel+.53*cos(2.*angle+turn1)
+        +.27*movement.w+.39*D.y+.81*width*eddy.y;
+      z=-2.64+2.12*cos(angle+.47*turn1)+1.56*C.x+1.36*E.z+.77*A.z;
+    }
     vec3 focal=vec3(x,y,z);
     float flap=sin(12.*swift+id*6.7+.42*B.w+3.*beat(idx));
     float wings=.62+.46*A.x+.23*F.y;
@@ -523,7 +710,8 @@ export function murmuration(models, seed) {
     bird.xz=turn(.17*E.z+.54*cos(swirl))*bird.xz;
     p=focal+bird*(.053+.039*wings);
     paint=mix(vec3(.006,.004,.018),dye[0]*.13,sat(.19-.091*z));
-  `
+  `,
+    { code: formation }
   );
   w.updates.push(() => {
     const v = w.movement.pose;
@@ -546,30 +734,98 @@ export function dunes(models, seed) {
     light: 0xffbd65,
     dir: [-0.8, 0.41, -0.46],
   });
+  const plan = caravan(w.design);
+  const skyCode = 'uniform vec4 flight;';
+  w.uniforms.flight = { value: new T.Vector4(plan.hour, plan.side, plan.weave, plan.rise) };
   w.palette([0x24234b, 0xe95c24, 0xffde83], [0x144459, 0xde2e29, 0xffb142], [0x582252, 0x0b8993, 0xffbd44]);
   backdrop(
     w,
     `
+    uniform vec4 flight;
     vec3 sky(vec3 ray,vec2 xy){
       vec2 uv=ray.xy/max(-ray.z,.21);
       float h=sat(uv.y*1.69+.031);
-      vec3 sky=mix(vec3(1.43,.716,.29),vec3(.058,.39,.56),smoothstep(.0,.458,h));
-      sky=mix(sky,vec3(.006,.061,.239),smoothstep(.36,1.,h));
+      bool dark=flight.x==1.;
+      vec3 glow=dark?vec3(.147,.141,.312):flight.x==2.?vec3(1.21,.344,.112):vec3(1.43,.716,.29);
+      vec3 top=dark?vec3(.002,.004,.027):flight.x==2.?vec3(.062,.013,.148):vec3(.058,.39,.56);
+      vec3 sky=mix(glow,top,smoothstep(.0,.458,h));
+      sky=mix(sky,top*.437,smoothstep(.36,1.,h));
       vec2 q=vec2(uv.x,1.)/max(.11,h+.13)+salt+.012*swift;
       float bank=fbm(q*vec2(2.46,5.1)+noise(q));
       float cloud=smoothstep(.51,.75,bank)*min(.87,2.4*h);
-      float sun=length(uv-vec2(-.39,.146));
-      return mix(sky,vec3(1.42,.76,.47),cloud)+vec3(1.1,.69,.33)*(.41*bell(sun*3.81)
-        +1.94*(1.-smoothstep(.045,.046,sun)));
+      sky=mix(sky,dark?vec3(.058,.052,.141):flight.x==2.?vec3(1.3,.195,.073):vec3(1.42,.76,.47),cloud);
+      vec2 face=uv-vec2(-flight.y*.356,.159+.097*flight.w);
+      float sun=length(face);
+      if(dark){
+        // A disc with a cool earthlit night side and a warm crescent.
+        vec2 local=face/.064;
+        float mask=1.-smoothstep(.976,1.,length(local));
+        float crescent=smoothstep(.932,.968,length(local-vec2(flight.y*.42,.21)));
+        float rock=.56+.47*fbm(local*5.3+salt);
+        sky+=vec3(.063,.074,.137)*bell(9.3*sun);
+        return mix(sky,rock*mix(vec3(.047,.065,.157),vec3(1.91,1.54,.973),crescent),mask);
+      }
+      float radius=flight.x==2.?.101:.046;
+      return sky+vec3(1.1,.69,.33)*(.41*bell(sun*3.81)+1.94*(1.-smoothstep(radius-.0012,radius,sun)));
     }`
   );
+  if (plan.hour === 1) {
+    scatter(
+      w,
+      2736,
+      `
+      float a=fract(id*.618034)*1.92-.96;
+      float h=.017+fract(id*.13719)*.719;
+      if(abs(a+.356*flight.y)<.074 && abs(h-.159-.097*flight.w)<.077)h+=.18;
+      p=vec3(a*119.,5.34+h*119.,-109.);
+      size=(.11+.214*pow(fract(id*.10561),5.))*(.913+.136*A.z);
+      paint=mix(vec3(.53,.84,1.),vec3(1.,.774,.502),sat(.5+.51*D.x));
+      alpha=(.42+.57*pow(fract(id*.614211),3.)+.081*F.y)*(.72+.28*cos(swift*.83+id)+.1*beat(idx));
+    `,
+      { points: true, code: skyCode }
+    );
+  }
+  if (plan.hour !== 0) {
+    // Three low ridges of masonry on the far side of the sand. The
+    // dunes pass in front of them and the lit sides follow the sun.
+    sheet(
+      w,
+      12,
+      1,
+      1,
+      `
+      int j=idx/4;
+      float s=float(j);
+      float side=float(idx%4);
+      float a=(side+.5)*pi*.5+.27;
+      float size=j==0?12.4:j==1?9.6:7.96;
+      vec2 base=turn(a)*vec2(2.*st.x-1.,1.)*size*(1.-st.y)*.891;
+      p=vec3(base.x,st.y*size-1.41,base.y);
+      p+=vec3(flight.y*(-8.2+(j==1?-15.36:j==2?14.:0.)),0.,-35.-s*5.6);
+      paint=vec3(sat(.43-.54*sin(a)*flight.y),s,0.);
+    `,
+      {
+        code: skyCode,
+        fragmentCode: skyCode,
+        fragment: `
+        float row=fract(at.y*4.72);
+        float tile=noise(at.xy*vec2(2.,4.51));
+        float light=(.86+.16*tile+.101*smoothstep(.33,.66,row))*(.53+.43*paint.x);
+        vec3 stone=flight.x==1.?vec3(.044,.061,.153):vec3(.659,.154,.083);
+        vec3 mist=flight.x==1.?vec3(.147,.141,.312):vec3(1.21,.344,.112);
+        float fog=.25+.11*paint.y+.39*(1.-smoothstep(-.5,5.,at.y));
+        gl_FragColor=vec4(mix(stone*light,mist,fog),1.);
+      `,
+      }
+    );
+  }
   const sand = `
     float elevation(vec2 x){
       vec2 q=x*vec2(.31,.47);
       vec4 wind=fieldAt(neuralA,field1,16,q*.42+vec2(swift*.059,0.));
       float peak=q.y+sin(q.x+.44*sin(q.y*.68))+.72*sin(q.x*.49+q.y*.39)+.29*wind.y+.138*wash.y;
       float slip=1.-sqrt(max(.0,1.-.9999*cos(peak)));
-      return (1.69+.147*punch.x)*slip+.49*sin(q.y+.77*q.x)+.48*wind.z+.67*sin(.58*q.x-q.y*.43);
+      return (1.69+.117*mass.x)*slip+.49*sin(q.y+.77*q.x)+.48*wind.z+.67*sin(.58*q.x-q.y*.43);
     }
   `;
   sheet(
@@ -583,23 +839,33 @@ export function dunes(models, seed) {
   `,
     {
       code: sand,
+      fragmentCode: skyCode,
       fragment: `
     vec3 n=normalize(cross(dFdx(at),dFdy(at)));
     if(n.y<0.)n=-n;
-    vec3 sun=normalize(vec3(-.95,.32,-.51));
+    vec3 sun=normalize(vec3(-.95*flight.y,.32,-.51));
     float d=dot(n,sun);
     vec4 grains=fieldAt(neuralB,field2,8,at.xz*.62+vec2(clock*.17,0.));
     float undulation=sin(at.x*14.+at.z*8.+grains.z*3.+noise(at.xz)*5.);
     float dust=hash21(floor(at.xz*136.));
     vec3 base=mix(vec3(.158,.042,.056),vec3(.75,.22,.044),smoothstep(-.08,.15,d));
     base+=vec3(.94,.39,.13)*sat(d);
+    vec3 atmosphere=vec3(1.43,.716,.29);
+    if(flight.x==1.){
+      base=mix(vec3(.019,.011,.054),vec3(.059,.159,.327),smoothstep(-.09,.11,d));
+      base+=vec3(.21,.258,.347)*sat(d);
+      atmosphere=vec3(.147,.141,.312);
+    }else if(flight.x==2.){
+      base*=vec3(.721,.314,.83);
+      atmosphere=vec3(1.21,.344,.112);
+    }
     // A lit ridge and a few windblown grains answer the attack. Keep
     // the broad displacement of the whole dune on the slower envelope.
     float rim=bell((d-.16)*5.4);
-    float sunward=.83+.117*undulation+.13*dust;
+    float sunward=.83+.117*undulation+.13*dust+.067*wash.z*(dust-.5)+.045*reverb.y*undulation;
     base+=vec3(1.,.58,.24)*(.112*glintHit.x*rim+.151*glintHit.z*sat(d)*smoothstep(.68,.94,dust));
     float fog=smoothstep(6.,56.,length(cameraPosition-at));
-    gl_FragColor=vec4(mix(base*sunward,vec3(1.43,.716,.29),fog),1.);
+    gl_FragColor=vec4(mix(base*sunward,atmosphere,fog),1.);
   `,
     }
   );
@@ -611,10 +877,10 @@ export function dunes(models, seed) {
     float h=.24+.87*C.y+.42*A.z+.48*E.y+.42*beat(idx);
     p=vec3(pos.x,elevation(pos)+h,pos.y);
     size=.03+.017*F.x;
-    paint=vec3(1.,.52,.16);
+    paint=flight.x==1.?vec3(.31,.65,.91):vec3(1.,.52,.16);
     alpha=.51*bell(1.13*h)*shimmer(beat(idx));
   `,
-    { code: sand }
+    { code: skyCode + sand }
   );
   const fleet = [];
   for (let j = 0; j < 8; j++) {
@@ -659,35 +925,63 @@ export function dunes(models, seed) {
     `,
         {
           code: 'uniform mat4 gondola[8];',
+          fragmentCode: skyCode,
           fragment: `
       vec3 n=normalize(cross(dFdx(at),dFdy(at)));
-      float sun=sat(dot(n,normalize(vec3(-.91,.38,-.28))));
+      float sun=sat(dot(n,normalize(vec3(-.91*flight.y,.38,-.28))));
       float stripe=st.x*16.;
       float wave=st.y+.047*cos(8.*tau*st.x);
       vec3 fabric=mix(dye[0],paint,step(.5,fract(stripe*.5)));
       if(abs(wave-.57)<.139)fabric=mix(dye[1],dye[2],step(.5,fract(stripe*.5)));
       if(abs(abs(wave-.57)-.16)<.012)fabric=dye[2];
+      if(flight.z==1.) {
+        float chevron=abs(fract(stripe*.5)-.5)*.73;
+        float bands=fract(st.y*3.+chevron);
+        fabric=mix(paint,dye[0],smoothstep(.45,.48,bands));
+        fabric=mix(fabric,dye[2],1.-smoothstep(.033,.046,abs(bands-.47)));
+      }else if(flight.z==2.) {
+        float kite=abs(fract(stripe*.5)-.5)+.829*abs(fract(st.y*4.)-.5);
+        fabric=mix(dye[0],dye[1],1.-smoothstep(.33,.36,kite));
+        fabric=mix(fabric,dye[2],1.-smoothstep(.131,.158,kite));
+        if(abs(st.y-.5)>.319)fabric=paint;
+      }
       float seam=.73+.24*smoothstep(.0,.12,min(fract(stripe),1.-fract(stripe)));
       float d=1./gl_FragCoord.w;
       vec3 c=fabric*seam*(.23+1.34*sun+.163*n.y);
       c+=vec3(1.,.29,.027)*bell((st.y-.17)*5.)*(.16+.42*alpha+.47*glintHit.x);
-      gl_FragColor=vec4(mix(c,vec3(1.,.66,.34),smoothstep(9.,57.,d)*.76),1.);
+      vec3 sky=vec3(1.,.66,.34);
+      if(flight.x==1.){
+        sky=vec3(.137,.105,.25);
+        float lamp=.31+.57*alpha+.18*glintHit.x;
+        c*=.337;
+        c+=seam*lamp*bell((st.y-.29)*2.13)*(vec3(.774,.191,.047)+.83*fabric);
+      }else if(flight.x==2.){
+        sky=vec3(1.,.343,.159);
+        c*=vec3(.91,.64,.72);
+      }
+      gl_FragColor=vec4(mix(c,sky,smoothstep(9.,57.,d)*.76),1.);
     `,
         }
       );
     }
-    const z = j === 0 ? -1.6 : -5.53 - j * 3.83;
+    const companion = j === 1 && plan.two;
+    const z = j === 0 ? -1.6 : companion ? -4.7 : -5.53 - j * 3.83;
     const x =
       j === 0
-        ? 1.57 + 0.71 * v[0]
-        : ([-1, -0.24, -0.51, 0.49, -0.08, 0.285, -0.39, 0.074][j] + 0.04 * motion[2]) * (9 - z);
-    const base = j === 0 ? 4.34 : 3.23 + (9 - z) * (0.147 + 0.09 * v[2]);
-    group.scale.setScalar(j === 0 ? 1.09 : 0.87 + 0.37 * fire[6]);
+        ? plan.side * ((plan.two ? 2.1 : 1.43) + 0.75 * v[0])
+        : companion
+          ? -3.19 * plan.side
+          : plan.side *
+            ([-1, -0.24, -0.51, 0.49, -0.08, 0.285, -0.39, 0.074][j] + 0.085 * motion[2]) *
+            (9 - z);
+    const scale = j === 0 ? 1.09 : companion ? 1.19 : 0.87 + 0.37 * fire[6];
+    const base = altitude(plan, j, scale, z, v[2]);
+    group.scale.setScalar(scale);
     w.updates.push(() => {
       const t = w.time,
         air = w.movement.resonance[j];
       group.position.set(
-        x + 1.36 * Math.sin(0.126 * t + motion[2] * 3),
+        x + (plan.two && j < 2 ? 0.86 : 1.36) * Math.sin(0.126 * t + motion[2] * 3),
         base + 0.346 * Math.sin(0.373 * t + 0.61 * j) + 0.22 * w.meter.drive,
         z + 0.91 * Math.sin(0.16 * t + v[3])
       );
@@ -702,8 +996,8 @@ export function dunes(models, seed) {
   w.updates.push(() => {
     const v = w.movement.pose;
     w.view(
-      [1.33 * Math.sin(0.134 * w.time) + v[4], 3.38 + 0.51 * v[5], 10.31 + 1.07 * v[6]],
-      [0.86 * v[4], 3.28 + 0.21 * v[7], -2],
+      [1.33 * Math.sin(0.134 * w.time) + v[4], 5.27 + 0.51 * v[5], 10.31 + 1.07 * v[6]],
+      [0.86 * v[4], 5.13 + 0.21 * v[7], -2],
       39.4,
       1.39
     );

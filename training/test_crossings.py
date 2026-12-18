@@ -16,7 +16,7 @@ class CrossingTests(unittest.TestCase):
         train, valid, test = [
             set(map(tuple, pairs(p).tolist())) for p in ("train", "valid", "holdout")
         ]
-        self.assertEqual((len(train), len(valid), len(test)), (1480, 250, 250))
+        self.assertEqual((len(train), len(valid), len(test)), (2056, 350, 350))
         scenes = range(len(cards()))
         all_pairs = {(i, j) for i in scenes for j in scenes if i != j}
         self.assertEqual(train | valid | test, all_pairs)
@@ -109,10 +109,35 @@ class CrossingTests(unittest.TestCase):
         self.assertGreater(good["center_alignment"], 0.9)
         self.assertLess(abs(wrong["center_alignment"]), 0.1)
 
+    def test_relay_uses_distinct_light_directions_at_departure_and_arrival(self):
+        import relay
+
+        values, labels = relay.tables()
+        self.assertEqual(values.shape, (53, 2, 40, 5))
+        self.assertEqual(labels.shape, (53, 2, 40, 4))
+        self.assertTrue((values.abs() <= 1).all())
+        self.assertTrue((labels.abs() <= 1).all())
+        # A scene-blind move toward the centre will not pass this test.
+        net, z, _ = load(relay.ROOT / "models", "relay", PARTICLES)
+        rng = torch.Generator().manual_seed(3426)
+        src, dst = pairs("holdout").repeat(4, 1).unbind(1)
+        music = torch.rand(len(src), 4, generator=rng) * 2 - 1
+        cue, aux = relay.draw(src, dst, music, rng)
+        prior = z[torch.randint(len(z), src.shape, generator=rng)]
+        truth = relay.target(cue, torch.zeros(len(src), 6), aux)
+        with torch.no_grad():
+            pred = net(torch.cat([prior, cue], 1))
+            swapped = torch.cat([cue[:, 5:10], cue[:, :5], cue[:, 10:]], 1)
+            wrong = net(torch.cat([prior, swapped], 1))
+        for pair in [slice(0, 2), slice(2, 4)]:
+            correct = (pred[:, pair] - truth[:, pair]).square().mean()
+            reversed_error = (wrong[:, pair] - truth[:, pair]).square().mean()
+            self.assertLess(correct, 0.77 * reversed_error)
+
     def test_clock_training_archive_is_finite_and_complete(self):
         data = gzip.decompress(Path(__file__).with_name("coverage.bin.gz").read_bytes())
         rows = np.frombuffer(data, dtype="<f4", offset=32).reshape(-1, 24)
-        self.assertEqual(rows.shape, (8064, 24))
+        self.assertEqual(rows.shape, (12096, 24))
         self.assertTrue(np.isfinite(rows).all())
         self.assertTrue((rows[:, 16:] >= 0).all())
         self.assertTrue((rows[:, 16:].sum(axis=1) > 0.9).all())
@@ -128,7 +153,8 @@ class CrossingTests(unittest.TestCase):
                 self.assertGreater(meta["gan_prior_shift"], 0.001)
                 self.assertEqual(meta["pack"], 8)
                 self.assertEqual(
-                    meta["temporal"] > 0, name in PATHS or name == "legato"
+                    meta["temporal"] > 0,
+                    name in PATHS or name in ("legato", "undertow"),
                 )
                 self.assertLess(meta["holdout_w1"][1], meta["holdout_w1"][0])
                 if name not in PATHS:

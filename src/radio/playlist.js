@@ -43,7 +43,11 @@ export class Playlist {
   }
   select() {
     const { rng, history, played, net } = this;
+    // The audience is still hearing this phrase as we assemble the
+    // next set. Freeze it for both renderers, including a delayed link.
+    // Silence and cold starts keep access to the entire learned prior.
     const sound = this.phrase.sound.slice();
+    const arrival = history.length && this.phrase.energy > 0.018 ? sound : undefined;
     const score = history.length ? listen(net, rng, sound, undefined, 0.225) : net.sample(rng, 0.192);
     const variation = net.sample(rng, 0.29);
     if (played.size === names.length) played.clear();
@@ -79,6 +83,7 @@ export class Playlist {
       name,
       score,
       sound,
+      arrival,
       elapsed: 0,
       start: 0,
       visits: 1,

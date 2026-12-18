@@ -75,10 +75,31 @@ p {
   font-size: 14px;
   color: var(--muted);
 }
-header p {
-  text-align: right;
-  font-size: 15px;
+.study {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  background: #12121c;
+  border-radius: 13px;
 }
+.study button {
+  min-height: 39px;
+  background: transparent;
+  border-color: transparent;
+  color: #bfbfcd;
+}
+.study button:is(:hover, [aria-pressed='true']) {
+  background: #2a293b;
+  color: var(--text);
+}
+.study button[aria-pressed='true'] {
+  color: #cbffed;
+  background: #193b38;
+}
+.compare {position: relative}
+#paths {position:absolute; inset:0; pointer-events:none}
+#paths[hidden] {display:none}
 .setup {
   display: grid;
   grid-template-columns: 1fr auto 1fr 1fr 1fr auto;
@@ -294,11 +315,20 @@ footer p {
     width: 92%;
     padding-top: 18px;
   }
-  header p {
-    display: none;
-  }
   header {
-    margin-bottom: 16px;
+    align-items: start;
+    margin-bottom: 14px;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .study {
+    align-self: stretch;
+  }
+  .study button {
+    flex: 1 0 auto;
+    padding: 0 4px;
+    font-size: 13px;
+    min-height: 36px;
   }
   .eyebrow {
     font-size: 10px;
@@ -385,4 +415,27 @@ footer p {
   select {
     transition: none;
   }
+}
+
+.song:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+#whole {
+  width: 100%;
+  height: 36px;
+  border-radius: 0;
+}
+#local:not(:empty) { margin-top:10px; color:var(--a) }
+#track { max-width:28%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#window { font-variant-numeric:tabular-nums; color:var(--a) }
+#cue::-webkit-slider-thumb { height:36px; width:2px; background:transparent; box-shadow:none }
+#cue::-moz-range-thumb { height:36px; width:2px; background:transparent; box-shadow:none }
+@media (max-width: 700px) {
+  .song:not([hidden]) { flex-wrap:wrap; gap:6px; font-size:12px }
+  #track { max-width:100%; width:100% }
 }

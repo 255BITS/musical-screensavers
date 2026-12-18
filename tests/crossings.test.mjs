@@ -8,6 +8,8 @@ import {
   paceCondition,
   samplePath,
 } from '../src/transitions/direction.js';
+import { relay, flight } from '../src/transitions/relay.js';
+import signatures from '../src/transitions/relay.json' with { type: 'json' };
 import cards from '../src/transitions/scenes.json' with { type: 'json' };
 import { names } from '../src/radio/catalog.js';
 import { menu } from '../src/program.js';
@@ -34,7 +36,7 @@ test('every ordered scene pair gets a complete, monotone crossing with a repeat 
     scenes.toSorted(),
     [...names, ...menu.map((row) => row[0]), ...Object.keys(catalog)].toSorted()
   );
-  assert.equal(scenes.length, 45);
+  assert.equal(scenes.length, 53);
   for (const row of Object.values(cards)) assert.ok(row.length === 8 && row.every((x) => Math.abs(x) <= 1));
   const show = new Crossings(nets, 111);
   const prior = [];
@@ -55,6 +57,8 @@ test('every ordered scene pair gets a complete, monotone crossing with a repeat 
       assert.equal(cue.controls[0], 0);
       assert.equal(cue.strands.length, lanes * 16);
       assert.ok(cue.strands.every(Number.isFinite));
+      assert.equal(cue.trails.length, lanes * 8);
+      assert.ok(cue.trails.every((v, i) => Math.abs(v) <= 1 && (i % 8 >= 4 || (v > 0 && v < 1))));
       let prev = 0;
       for (let i = 1; i < 72; i++) {
         show.now = t + i / 30;
@@ -68,9 +72,27 @@ test('every ordered scene pair gets a complete, monotone crossing with a repeat 
       assert.equal(show.sample(), null);
       assert.equal(show.active, null);
     }
-  assert.equal(show.count, 45 * 44);
+  assert.equal(show.count, 53 * 52);
   for (const [kind, count] of uses)
     assert.ok(count > 110 && count < 490, kind + ' selected ' + count + ' times');
+});
+
+test('the timing network can distinguish every instrument and renderer without losing the camera', () => {
+  const codes = new Set();
+  for (const kind of instruments) {
+    const { pass } = play(kind);
+    for (const paper of [false, true]) {
+      const cue = { ...pass, paper };
+      const screen = paceCondition(cue, 16 / 9);
+      const portrait = paceCondition(cue, 9 / 16);
+      assert.ok(screen.every((v) => Math.abs(v) <= 1));
+      assert.deepEqual(screen.slice(0, 8), portrait.slice(0, 8));
+      assert.ok(screen[8] > 0 && portrait[8] < 0);
+      assert.equal(screen[15], Math.fround(pass.urgency));
+      codes.add(String(screen.slice(0, 8)));
+    }
+  }
+  assert.equal(codes.size, 2 * instruments.length);
 });
 
 test('clock inversion is continuous at knots and cannot overshoot', () => {
@@ -133,15 +155,78 @@ for (const kind of instruments) {
 }
 
 test('a known cue consumes exactly one routing draw, one clock, and one family of trajectories', () => {
-  const used = () => [nets.segue, nets.pace, ...instruments.map((k) => nets[k])].map((n) => n.evaluations);
+  const used = () =>
+    [nets.segue, nets.pace, nets.relay, ...instruments.map((k) => nets[k])].map((n) => n.evaluations);
   const before = used();
   const { pass } = play(undefined);
   assert.deepEqual(
     used().map((n, i) => n - before[i]),
-    [1, 1, ...instruments.map((k) => (k === pass.kind ? 25 + 2 * lanes : 0))]
+    [1, 1, lanes, ...instruments.map((k) => (k === pass.kind ? 25 + 2 * lanes : 0))]
   );
   assert.throws(() => play('unknown'), /Unknown transition/);
   const show = new Crossings(nets, 8);
   show.listen(15, beat(15));
   assert.equal(show.begin('hearth', 'illumination', 2, { kind: 'ink', elapsed: 3, aspect: 1.5 }), null);
+});
+
+test('light trails use the correct shot, score and renderer and survive the handoff', () => {
+  assert.deepEqual(Object.keys(signatures), scenes);
+  const { show, pass } = play('droplets');
+  const before = pass.trails.slice();
+  const readings = nets.relay.evaluations;
+  for (let i = 0; i < 64; i++) {
+    show.listen(show.now + 1 / 30, beat(i / 30));
+    assert.deepEqual(show.sample().trails, before);
+  }
+  assert.equal(nets.relay.evaluations, readings);
+  const cue = [0.3, 0.2, 0.8, -0.2];
+  const path = relay(nets.relay, pass, cue);
+  assert.deepEqual(path, relay(nets.relay, pass, cue));
+  const changed = (overrides, sound = cue) => relay(nets.relay, { ...pass, ...overrides }, sound);
+  for (const other of [
+    changed({ source: 'vitrail' }),
+    changed({ destination: 'mosaic' }),
+    changed({ paper: true }),
+    changed({}, [-0.8, -0.5, -0.79, 0.7]),
+  ])
+    assert.ok(distance(path, other) > 0.025);
+  for (let i = 0; i < lanes; i++) {
+    const k = i * 8;
+    for (const j of [k, k + 2]) {
+      assert.ok(Math.abs(path[j] * 8 - ((i % 8) + 0.5)) < 2.3);
+      assert.ok(Math.abs(path[j + 1] * 5 - ((Math.floor(i / 8) % 5) + 0.5)) < 2.3);
+    }
+  }
+});
+
+test('flight coordinates match the shader in portrait, landscape and coincident lines', () => {
+  const pass = {
+    choice: 8,
+    hand: 1,
+    trails: [0.25, 0.15, 0.75, 0.15, -0.5, 1, 1, -1],
+    strands: new Float32Array(16),
+    controls: [0.5],
+  };
+  pass.strands[11] = 1;
+  pass.strands[13] = -0.5;
+  const bow = 0.077 + 0.041 * (0.38 + 0.39 * 0.5) - 0.027 * 0.25 + 0.024;
+  for (const [w, h] of [
+    [320, 700],
+    [960, 540],
+    [480, 480],
+  ]) {
+    const reach = bow * Math.min(w, h);
+    const ray = flight(pass, 0, w, h, {});
+    assert.equal(ray.x0, 0.25 * w);
+    assert.equal(ray.x1, 0.75 * w);
+    assert.equal(ray.y0, h * 0.85);
+    assert.equal(ray.nx, 0);
+    assert.ok(Math.abs(ray.ny + reach) < 1e-10);
+    assert.equal(ray.head, 0.56 - 0.087);
+    assert.equal(ray.warm, false);
+    flight({ ...pass, trails: [0.5, 0.5, 0.5, 0.5, 0, 1, 0, 1] }, 0, w, h, ray);
+    assert.ok(Math.abs(ray.ny + reach) < 1e-10);
+    assert.equal(ray.nx, 0);
+    assert.equal(ray.warm, true);
+  }
 });

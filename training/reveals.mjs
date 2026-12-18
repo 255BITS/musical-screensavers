@@ -15,36 +15,47 @@ import {
   mapClock,
   ease,
 } from '../src/transitions/direction.js';
-import { grid, trace } from '../src/transitions/paper.js';
-import { fragment } from '../src/transitions/gl.js';
+import { data, paperMasks, setupMasks } from './masks.mjs';
 import cards from '../src/transitions/scenes.json' with { type: 'json' };
 
 const compare = process.argv.includes('--compare');
 const player = compare && !process.argv.includes('--linear');
 const scenes = Object.keys(cards);
 const ratios = [16 / 9, 16 / 9, 16 / 9, 4 / 3, 21 / 9, 1, 9 / 16];
-const data = fragment.split('vec2 shift=')[0];
-assert.ok(data.includes('float f=smoothstep') && !data.includes('texture2D('));
-const body = 'precision highp float;\n' + data + 'gl_FragColor=vec4(f,f,f,1.); }';
-const vertex =
-  'attribute vec2 vertex; varying vec2 st;void main(){gl_Position=vec4(vertex,0.,1.);st=.5+.5*vertex;}';
 // Archive only measured numbers. Shader precision can vary across GPUs,
 // so keep the exact input matrix for reproducing the selected checkpoint.
 const parts = ['train', 'valid', 'holdout', 'reef'];
 const groups = process.env.QUICK ? [4, 2, 2, 2] : [672, 112, 112, 112];
 const path = 'training/coverage.bin.gz';
-const split = process.env.SPLIT;
+const fresh = process.argv.includes('--afterimages');
+if (fresh) {
+  // Replay an independent score, seed and set of pictures. Never mix
+  // these rows into the training archive or use them for selection.
+  assert.ok(compare && !process.argv.includes('--record') && !process.argv.includes('--restore'));
+  parts.push('afterimages');
+  groups.push(process.env.QUICK ? 2 : 112);
+}
+const split = fresh ? 'afterimages' : process.env.SPLIT;
 if (split) assert.ok(parts.includes(split) && !process.argv.includes('--record'));
 function fingerprint() {
   const hash = createHash('sha256');
   for (const name of ['segue', ...instruments]) hash.update(readFileSync('models/' + name + '.pgn'));
-  hash.update(JSON.stringify(JSON.parse(readFileSync('src/transitions/subjects.json'))));
+  // Tie the measured clock corpus to the masks as well as the
+  // checkpoints. Replacing a scene profile or changing the geometry
+  // of an edge requires fresh measurements, even with the same paths.
+  for (const file of ['subjects', 'scenes']) {
+    hash.update(JSON.stringify(JSON.parse(readFileSync('src/transitions/' + file + '.json'))));
+  }
+  hash.update(data);
+  hash.update(readFileSync('src/transitions/texture.js', 'utf8'));
+  hash.update(readFileSync('src/transitions/paper.js', 'utf8').split('export class Paper')[0]);
+  hash.update(readFileSync('src/transitions/direction.js', 'utf8'));
   return hash.digest();
 }
 if (process.argv.includes('--restore')) {
   assert.ok(!process.env.QUICK && !compare);
   const matrix = gunzipSync(readFileSync(path));
-  assert.ok(matrix.subarray(0, 32).equals(fingerprint()), 'unexpected path weights');
+  assert.ok(matrix.subarray(0, 32).equals(fingerprint()), 'unexpected path, reveal mask or profile');
   let at = 32;
   for (const [i, part] of parts.entries()) {
     const count = groups[i] * instruments.length * 24 * 4;
@@ -70,8 +81,8 @@ function differences(a, b) {
     const d = Math.abs(a[j] - b[j]) + Math.abs(a[j + 1] - b[j + 1]) + Math.abs(a[j + 2] - b[j + 2]);
     mass[i] = Math.min(255, Math.max(0, (d - 18) * 0.86));
   }
-  // The four winter sets share one drawing in the Canvas edition.
-  // Identical frames have no subject contrast, so use equal areas.
+  // If both views are almost dark or their differences are below the
+  // noise floor, weight every part of the screen equally.
   if (!mass.some(Boolean)) mass.fill(1);
   return mass.toString('base64');
 }
@@ -109,25 +120,6 @@ function census(masks, input) {
     }
   }
   return { values, changes, weighted, travel };
-}
-
-function paperMeasure(pass) {
-  const { ratio, weights, controls } = pass;
-  const w = 80,
-    h = 45;
-  const pixels = () => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
-  const mask = pixels(),
-    rim = pixels();
-  const field = grid(pass, w, h, ratio);
-  const gesture = { ...pass, sound: [0, 0, 0, 0] };
-  const masks = controls.map((row) => {
-    gesture.controls = row;
-    trace(gesture, field, mask, rim, ratio);
-    const bytes = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) bytes[i] = 255 - mask.data[4 * i + 3];
-    return bytes;
-  });
-  return census(masks, weights);
 }
 
 function increments(row) {
@@ -169,86 +161,15 @@ function report(measured, part) {
 const browser = await launch();
 try {
   const page = await browser.newPage();
-  await page.addScriptTag({ content: 'window.census=' + census.toString() });
-  await page.evaluate(
-    ({ vertex, body }) => {
-      const cv = document.createElement('canvas');
-      const w = 80,
-        h = 45,
-        columns = 9,
-        rows = 24;
-      cv.width = w * columns;
-      cv.height = h * rows;
-      const gl = cv.getContext('webgl2', { antialias: false });
-      const program = gl.createProgram();
-      function add(type, code) {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, code);
-        gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-        gl.attachShader(program, shader);
-      }
-      add(gl.VERTEX_SHADER, vertex);
-      add(gl.FRAGMENT_SHADER, body);
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
-      gl.useProgram(program);
-      const loc = (name) => gl.getUniformLocation(program, name);
-      const a = gl.getAttribLocation(program, 'vertex');
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-      gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-      gl.enableVertexAttribArray(a);
-      gl.disable(gl.DITHER);
-      // Draw a sheet of contact prints to keep the GPU busy between readbacks.
-      const pixels = new Uint8Array(cv.width * cv.height * 4);
-      window.measure = (passes) => {
-        const results = [];
-        for (let at = 0; at < passes.length; at += rows) {
-          const batch = passes.slice(at, at + rows);
-          batch.forEach(({ choice, turn, hand, salt, ratio, controls }, row) => {
-            gl.uniform1i(loc('style'), choice);
-            gl.uniform1f(loc('turn'), turn);
-            gl.uniform1f(loc('hand'), hand);
-            gl.uniform1f(loc('salt'), salt);
-            gl.uniform2f(loc('aspect'), Math.max(1, ratio), Math.max(1, 1 / ratio));
-            const before = loc('pathA'),
-              after = loc('pathB');
-            controls.forEach((c, col) => {
-              gl.viewport(col * w, row * h, w, h);
-              gl.uniform4fv(before, c.slice(0, 4));
-              gl.uniform4fv(after, c.slice(4));
-              gl.drawArrays(gl.TRIANGLES, 0, 3);
-            });
-          });
-          gl.readPixels(0, 0, cv.width, h * batch.length, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-          if (gl.getError() || gl.isContextLost()) throw Error('Failed to measure the coverage field');
-          for (let row = 0; row < batch.length; row++) {
-            const masks = [];
-            for (let col = 0; col < columns; col++) {
-              const mask = new Uint8Array(w * h);
-              for (let y = 0; y < h; y++) {
-                const p = 4 * ((row * h + y) * cv.width + col * w);
-                for (let x = 0; x < w; x++) mask[y * w + x] = pixels[p + 4 * x];
-              }
-              masks.push(mask);
-            }
-            results.push(window.census(masks, batch[row].weights));
-          }
-        }
-        return results;
-      };
-    },
-    { vertex, body }
-  );
+  await setupMasks(page, census);
   for (const [id, part] of parts.entries()) {
     if ((compare && id < 2) || (split && part !== split)) continue;
     const buf = readFileSync('build/sound-' + part + '.bin');
     const pairs = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
     const measured = instruments.map(() => [[], []]);
     const rng = random(17291 + id);
-    const choices = splits[part === 'reef' ? 'holdout' : part];
-    const seeds = process.env.QUICK ? [19] : [[19, 232], [8831], [4106], [4106]][id];
+    const choices = splits[id >= 2 ? 'holdout' : part];
+    const seeds = process.env.QUICK ? [19] : [[19, 232], [8831], [4106], [4106], [9307]][id];
     const sources = ['gl', 'canvas'].map((engine) => seeds.map((seed) => media(engine, seed)));
     const max = groups[id];
     const rows = [];
@@ -267,7 +188,7 @@ try {
           const weights = differences(choose(scenesAt[a]), choose(scenesAt[b]));
           const ratio = ratios[n % ratios.length];
           const shot = cue.begin(scenes[a], scenes[b], 1, { kind, aspect: ratio, paper, raw: !compare });
-          const { choice, turn, hand, salt } = shot;
+          const { choice, turn, hand, salt, motif } = shot;
           for (const clock of compare ? [false, true] : [false]) {
             const controls = Array.from({ length: 9 }, (_, i) => {
               const v = new Float32Array(8);
@@ -277,7 +198,17 @@ try {
               samplePath(shot, clock ? mapClock(shot.knots, t) : t, v);
               return Array.from(v);
             });
-            samples.push({ choice, turn, hand, salt, ratio, controls, weights, paper });
+            samples.push({
+              choice,
+              turn,
+              hand,
+              salt,
+              motif: Array.from(motif),
+              ratio,
+              controls,
+              weights,
+              paper,
+            });
             inputs.push(paceCondition(shot, ratio));
           }
         }
@@ -288,7 +219,9 @@ try {
       );
       let j = 0;
       for (const [i, sample] of samples.entries()) {
-        const { values, changes, weighted, travel } = sample.paper ? paperMeasure(sample) : gpu[j++];
+        const { values, changes, weighted, travel } = sample.paper
+          ? census(paperMasks(sample), sample.weights)
+          : gpu[j++];
         for (const series of [values, weighted]) {
           assert.equal(series[0], 0, 'source endpoint');
           assert.equal(series[8], 1, 'destination endpoint');

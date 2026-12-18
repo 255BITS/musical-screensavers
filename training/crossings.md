@@ -1,4 +1,8 @@
-# How Crossings learns timing
+# How Crossings learns timing in 1.6
+
+For the current twelve instruments, light transfer and updated timing study, see [Afterimages](afterimages.md#twelve-moving-fronts).
+
+These experiments and commands use the [1.6 source and weights](https://github.com/255BITS/musical-screensavers/tree/v1.6.0). For the 53-scene set, twelve paths, new relay model and revised coverage archive, use the [Afterimages training notes](afterimages.md).
 
 [Open the comparison offline](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings-lab.html) or [watch the film](https://github.com/255BITS/musical-screensavers/releases/download/v1.6.0/crossings.mp4). The comparison holds the pictures still. It runs the same scene selection, path, music and end easing in both panes. The left pane also uses the learned clock. Try changing Spiral to Fireflies, then switch from Bass drop to Quiet without changing the variation.
 

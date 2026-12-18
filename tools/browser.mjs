@@ -60,7 +60,7 @@ export async function open(browser, width, height, file = 'build/qa/index.html',
     if (gallery) await page.clock.setFixedTime(new Date(2027, 6, 9, 12));
     const director = process.env.FILM === 'trailer' ? trailerCut : excerpt;
     const cut = gallery
-      ? `() => (${director})(${JSON.stringify(crossings ? crossingClips : reef ? reefClips : galleryClips)})`
+      ? `() => (${director})(${JSON.stringify(crossings ? crossingClips : reef ? reefClips : galleryClips)}, 63)`
       : director.toString();
     await page.addInitScript({ content: 'window.testCut=' + cut });
     const score = crossings ? 'crossings' : reef ? 'electric-reef' : gallery ? 'night-drive' : 'waltz';

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
+import { tracery } from './encounters.js';
 import { heavens } from './sky.js';
 
 // A sphere actually occults the luminous disc. The camera creeps across
@@ -138,20 +139,23 @@ export function eclipse(models, seed) {
 // A moving nave of twelve twisted bays. Build the glass, its embossed
 // leading, and the floating ribs from the same continuous cross-section.
 const nave = `
-  float advance(){return .478*swift;}
+  uniform vec4 tracery;
+  float advance(){return .407*swift;}
   float phase(float z){return z-advance();}
   vec3 tunnel(float a,float z,float depth){
     float wave=phase(z);
     float ray=cos(6.*a+.44*sin(.87*wave));
     float r=2.37+.19*ray+.063*cos(12.*a)+.17*sin(wave*.81)+depth;
     r+=.13*movement.x+.12*sin(3.*a-.32*wave)*lean.y;
-    float angle=a+.102*wave+.23*sin(.49*wave+.71*movement.w)+.14*reverb.x;
+    float angle=a+tracery.y*(.093*wave+.201*sin(.49*wave+.71*movement.w))+.097*reverb.x;
     return vec3(vec2(cos(angle),sin(angle))*r+
       vec2(.74*sin(.23*wave+.39*movement.y),.57*cos(.27*wave+.43*movement.z)),z);
   }
 `;
 export function vitrail(models, seed) {
   const w = studio(models, seed, 'vitrail', { bloom: 0.125, exposure: 0.9 });
+  const { petals, twist, tips, weave } = tracery(w.design);
+  w.uniforms.tracery = { value: new T.Vector4(petals, twist, tips, weave) };
   w.palette(
     [0x00adc9, 0x4333de, 0xffbc60],
     [0xff4355, 0x670fab, 0x0aefdf],
@@ -198,7 +202,10 @@ export function vitrail(models, seed) {
     vec4 flower=fieldAt(neuralB,field3,8,where+.63);
     float vol=beat(int(mod(floor(cell),12.)));
     float a=atan(q.y,q.x), r=length(q);
-    float leaf=cos(6.*a+.84*flower.x+.34*wash.y);
+    float ray=tracery.x*a+.71*flower.x+.27*wash.y+tracery.w*r+.24*tideIn.y;
+    float leaf=cos(ray);
+    // Rounded or pointed glass, with light following the actual leads.
+    leaf=mix(leaf,2.*pow(.5+.5*leaf,3.)-1.,tracery.z);
     float seam=abs(abs(q.x)-1.), arch=abs(abs(q.y)-1.87);
     float bars=min(seam,arch);
     float rim=abs(r-.83);
@@ -210,7 +217,7 @@ export function vitrail(models, seed) {
       min(abs(panel),min(abs(knot-.26),abs(tip))));
     float leading=min(veins,bars);
     float joint=1.-stroke(leading,.022);
-    float spoke=stroke(sin(6.*a+.84*flower.x+.34*wash.y)*r,.022)*smoothstep(.2,.44,r);
+    float spoke=stroke(sin(ray)*r,.022)*smoothstep(.2,.44,r);
     float glint=stroke(veins-.038,.009);
     float trim=stroke(bars-.042,.018)+.6*stroke(rim-.053,.014);
     float anther=stroke(r-.09,.038)+stroke(knot-.127,.014);
@@ -224,9 +231,11 @@ export function vitrail(models, seed) {
     vec3 halo=mix(dye[0],dye[2],sat(.62+.42*flint.z+.42*leaf));
     float pulse=bell(2.53*sin(depth*.42+swift*1.46+inflect.z));
     float cloud=noise(q*6.7+where)+.36*noise(q*27.2+where);
-    float pane=(.083+.31*vol+.22*cloud+.18*flower.y+.37*pulse*punch.w);
+    float pane=(.083+.31*vol+.22*cloud+.18*flower.y+.34*pulse*mass.w);
     vec3 color=ink*max(.05,pane)*joint*(1.-.68*spoke);
-    color+=mix(halo,dye[1],.46)*bell(veins*8.)*joint*(.19+.47*punch.y);
+    float garland=bell(4.8*sin(a+.51*swift+.43*tideOut.w+.14*bay));
+    color+=mix(halo,dye[1],.46)*bell(veins*8.)*joint*(.17+.35*mass.y+.146*garland);
+    color+=halo*garland*bell(28.*(petal-.061))*(.41+.66*glintHit.y);
     color+=halo*anther*(.58+.81*glintHit.z+.16*glintHit.x)+vec3(1.,.57,.21)*(.38*trim+.13*glint);
     color*=.31+.71*bell((depth-5.21)*.23);
     color*=.54+.69*smoothstep(.0,.108,bars);

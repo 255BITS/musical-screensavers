@@ -5,7 +5,9 @@ export class ParticleGAN {
     const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const magic = data.getUint32(0);
     const conditional = magic === 0x50474e33;
-    const motion = conditional || magic === 0x50474e32;
+    // PGN4 keeps the PGN2 layout and adds the trained tanh output.
+    this.bounded = magic === 0x50474e34;
+    const motion = conditional || this.bounded || magic === 0x50474e32;
     this.conditions = conditional ? 16 : 0;
     const h = (this.width = data.getUint16(4, true));
     const n = (this.count = data.getUint16(6, true));
@@ -16,7 +18,7 @@ export class ParticleGAN {
     const valid = motion
       ? (h === 48 || (conditional && h === 32 && n === 384)) &&
         (n === 1536 || (conditional && n === 384)) &&
-        (out === 8 || (!conditional && out === 12)) &&
+        (out === 8 || (out === 12 && (!conditional || (h === 48 && n === 384)))) &&
         (z === 6 || z === 8)
       : magic === 0x50474e31 && h === 32 && n === 2048;
     if (!valid || bytes.length !== header + 4 * (n * z + h * (inputs + 1) + h * (h + 1) + out * (h + 1))) {
@@ -63,7 +65,7 @@ export class ParticleGAN {
     for (let j = 0; j < m; j++) {
       let y = v[bias + j];
       for (let k = 0; k < h; k++) y += v[kernel++] * b[k];
-      output[index + j] = y;
+      output[index + j] = this.bounded ? Math.tanh(y) : y;
     }
     this.evaluations++;
     return output;

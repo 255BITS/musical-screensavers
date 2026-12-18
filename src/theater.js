@@ -16,7 +16,7 @@ import { smooth } from './random.js';
 import { almanac, calendar } from './holidays/calendar.js';
 import { holidays } from './holidays/index.js';
 import { shows } from './radio/index.js';
-import { Resolution } from './radio/resolution.js';
+import { Resolution, CrossingResolution } from './radio/resolution.js';
 
 const sets = { wishes, railway, hearth, illumination, ...holidays, ...shows };
 
@@ -84,7 +84,10 @@ export function theater(canvas, gl, models, seed, mode = {}) {
       // The gallery releases the outgoing buffers after each handoff.
       // Build the new set with independent attribute storage.
       if (event.name === 'music') clearShapes();
-      row.world = sets[row.name](models, row.seed ?? seed, active.titles, event);
+      // Keep the cue local to this visit. Copying the full model table
+      // would force the lazy weights for other scenes to be decoded.
+      const kit = row.arrival ? Object.assign(Object.create(models), { arrival: row.arrival }) : models;
+      row.world = sets[row.name](kit, row.seed ?? seed, active.titles, event);
       if (MIDWINTER_METER)
         console.info('Midwinter built', row.name, Math.round(performance.now() - start), 'ms');
     }
@@ -103,6 +106,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
     transitionStart = 0,
     transitionFrames = 0;
   let resolution = new Resolution(),
+    overlap = new CrossingResolution(),
     displayStart;
   const fit = () => {
     const [w, h] = viewport(resolution.limit);
@@ -118,6 +122,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
   };
   const resize = () => {
     resolution = new Resolution();
+    overlap = new CrossingResolution();
     fit();
   };
   fit();
@@ -233,6 +238,33 @@ export function theater(canvas, gl, models, seed, mode = {}) {
             }
             return [...all].sort((a, b) => a - b);
           },
+          // Isolate the main subject and overscan the actual camera so
+          // a framing test can find the wing tips outside the viewport.
+          silhouette() {
+            const { mesh, instances, kind } = scene.subject;
+            const { camera, scene: stage } = scene;
+            const old = renderer.getRenderTarget(),
+              bg = stage.background;
+            const count = mesh.geometry.instanceCount;
+            const layers = mesh.layers.mask;
+            const view = camera.clone();
+            view.zoom *= 0.625;
+            view.layers.set(30);
+            view.updateProjectionMatrix();
+            try {
+              mesh.layers.set(30);
+              mesh.geometry.instanceCount = instances;
+              stage.background = new T.Color(0);
+              renderer.setRenderTarget(null);
+              renderer.render(stage, view);
+              return { kind, scale: view.zoom / camera.zoom };
+            } finally {
+              renderer.setRenderTarget(old);
+              stage.background = bg;
+              mesh.geometry.instanceCount = count;
+              mesh.layers.mask = layers;
+            }
+          },
           // Render at a frozen simulation time, muting only one neural
           // output block per draw. This checks that its consumers affect
           // the final pixels, even if GPU inference itself passes.
@@ -281,7 +313,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
                 Object.assign(accent, { body, glint, strength });
               }
               // Ablate only the direct gesture outputs of each conditioned
-              // model. Clock, prior, spectrum, atlas and the integrated
+              // model. Clock, prior, spectrum and the integrated
               // tempo remain identical between the renders.
               const gestures = {};
               const response = scene.meter?.response;
@@ -290,6 +322,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
                   ['downbeat', 'punch', 'inflect'],
                   ['afterglow', 'wash', 'reverb'],
                   ['legato', 'mass', 'lean'],
+                  ['undertow', 'tideIn', 'tideOut'],
                 ]) {
                   const channels = [response, scene.movement.last.response].flatMap((r) => [r[x], r[y]]);
                   // Attack lighting and body displacement now have independent envelopes.
@@ -297,7 +330,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
                   const saved = channels.map((v) => v.slice());
                   try {
                     for (const v of channels) v.fill(0);
-                    gestures[name] = diff();
+                    gestures[name] = { ...diff(), signal: saved.slice(0, 2).map((v) => Array.from(v)) };
                   } finally {
                     channels.forEach((v, i) => v.set(saved[i]));
                   }
@@ -473,6 +506,21 @@ export function theater(canvas, gl, models, seed, mode = {}) {
       const blend = Math.max(program.blend, 1 - smooth(0, dissolve, t - crossover));
       const crossing = blend > 0 ? crossings.sample() : null;
       const outgoing = program.outgoing || bridge;
+      if (!MIDWINTER_QA && edition.name === 'music') {
+        // Keep the screen, controls and final edge at display resolution.
+        // A slow handoff can reduce just the two moving backgrounds.
+        const w = canvas.width,
+          h = canvas.height;
+        const limit = overlap.sample(
+          displayTime,
+          program.outgoing && crossing ? crossing.serial : 0,
+          Math.max(w, h)
+        );
+        const scale = limit / Math.max(w, h);
+        const sw = Math.max(1, Math.round(w * scale)),
+          sh = Math.max(1, Math.round(h * scale));
+        if (pipeline.source.width !== sw || pipeline.source.height !== sh) pipeline.resize(sw, sh);
+      }
       // Even the widest edge is off screen while the front is below
       // (.094 + .018 - .095) / 1.188. Both worlds still advance.
       const opening = outgoing && crossing?.controls[0] < 0.014;

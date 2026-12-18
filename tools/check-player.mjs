@@ -228,7 +228,7 @@ async function demo() {
     const ui = p.locator('.midwinter-player');
     const title = ui.locator('h2');
     await title.waitFor();
-    assert.equal(await title.innerText(), 'Electric Reef');
+    assert.equal(await title.innerText(), 'Afterimages');
     await titleOnly(ui);
     await p.keyboard.press('Enter');
     await check(async () => (await ui.locator('.toggle').getAttribute('aria-label')) === 'Pause');
@@ -236,6 +236,8 @@ async function demo() {
     await p.keyboard.press('ArrowRight');
     await p.keyboard.press('Enter');
     await check(async () => (await ui.locator('.favorite').getAttribute('aria-pressed')) === 'true');
+    await p.keyboard.press('n');
+    await check(async () => (await title.innerText()) === 'Electric Reef');
     await p.keyboard.press('n');
     await check(async () => (await title.innerText()) === 'Crossings');
     await ui.locator('button.trash').click();
@@ -247,10 +249,22 @@ async function demo() {
     await p.keyboard.press('Space');
     await check(async () => (await ui.locator('.toggle').getAttribute('aria-label')) === 'Play');
     // Feed an actual File through the drop handler, including a metacharacter
-    // in the title. A three-second sine wave makes the browser's FFT do work.
+    // in the title. An inverted stereo note goes silent if the input is
+    // mixed to mono. Check the actual levels sent to the screensaver.
     await p.evaluate(() => {
+      const create = window.Midwinter.musicMeter;
+      window.Midwinter.musicMeter = (rate) => {
+        const meter = create(rate),
+          read = meter.read;
+        meter.read = (...args) => {
+          const levels = read(...args);
+          if (levels[1] > 0.6 && levels[10] > 0.7) window.heardStereo = true;
+          return levels;
+        };
+        return meter;
+      };
       const samples = 24000,
-        wav = new Uint8Array(44 + 2 * samples);
+        wav = new Uint8Array(44 + 4 * samples);
       const v = new DataView(wav.buffer);
       const str = (offset, s) => wav.set(new TextEncoder().encode(s), offset);
       str(0, 'RIFF');
@@ -258,14 +272,18 @@ async function demo() {
       str(8, 'WAVEfmt ');
       v.setUint32(16, 16, true);
       v.setUint16(20, 1, true);
-      v.setUint16(22, 1, true);
+      v.setUint16(22, 2, true);
       v.setUint32(24, 8000, true);
-      v.setUint32(28, 16000, true);
-      v.setUint16(32, 2, true);
+      v.setUint32(28, 32000, true);
+      v.setUint16(32, 4, true);
       v.setUint16(34, 16, true);
       str(36, 'data');
-      v.setUint32(40, 2 * samples, true);
-      for (let j = 0; j < samples; j++) v.setInt16(44 + 2 * j, 4000 * Math.sin(j * Math.PI * 0.11), true);
+      v.setUint32(40, 4 * samples, true);
+      for (let j = 0; j < samples; j++) {
+        const x = 4000 * Math.sin(j * Math.PI * 0.11);
+        v.setInt16(44 + 4 * j, x, true);
+        v.setInt16(46 + 4 * j, -x, true);
+      }
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File([wav], 'Glass & Brass.wav', { type: 'audio/wav' }));
       window.dispatchEvent(new DragEvent('drop', { dataTransfer }));
@@ -274,6 +292,7 @@ async function demo() {
     await p.keyboard.press('Space');
     await check(async () => (await ui.locator('.toggle').getAttribute('aria-label')) === 'Pause');
     await titleOnly(ui);
+    await check(() => p.evaluate(() => window.heardStereo));
     await p.keyboard.press('Space');
     await check(async () => (await ui.locator('.toggle').getAttribute('aria-label')) === 'Play');
     await ui.locator('.favorite').click();

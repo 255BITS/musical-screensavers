@@ -1,4 +1,4 @@
-import { unpackModel } from './weights.js';
+import { groupDecoder } from './weights.js';
 import { ParticleGAN } from './transport/network.js';
 
 export { ParticleGAN };
@@ -24,11 +24,13 @@ function defer(object, name, load) {
 export function infer(models) {
   const nets = {};
   const result = { nets };
-  for (const [key, encoded] of Object.entries(models)) {
+  const decode = groupDecoder(models);
+  for (const key of Object.keys(models)) {
     defer(nets, key, () => {
-      const net = new ParticleGAN(unpackModel(encoded));
+      const net = new ParticleGAN(decode(key));
       // Directors match incoming sound to rows of a learned joint law.
-      if (net.outputs === 12 && key !== 'flight' && key !== 'cadence') net.context = net.table();
+      if (!net.conditions && net.outputs === 12 && key !== 'flight' && key !== 'cadence')
+        net.context = net.table();
       return net;
     });
   }

@@ -1,5 +1,6 @@
 import { studio, backdrop } from './stage.js';
 import { orbit, spiral } from './infinity.js';
+import { marble } from './encounters.js';
 
 // Full-frame optical pieces. Each domain has its own set of animated
 // vector fields, with detailed features evaluated at display resolution.
@@ -17,6 +18,10 @@ function optics(models, seed, name, palettes, glass) {
       position.value =
         MIDWINTER_QA && Number.isFinite(window.testPassage) ? window.testPassage : path - Math.floor(path);
     });
+  }
+  if (name === 'agate') {
+    const { cut, stroke, slant, spacing } = marble(w.design);
+    w.uniforms.slab = { value: [cut, stroke, slant, spacing] };
   }
   if (name === 'julia') {
     const { u, v, k, zoom, twist } = orbit(spiral(w.design));
@@ -77,6 +82,78 @@ export function agate(models, seed) {
       [0x0f47e8, 0x602699, 0xffb237],
     ],
     `
+    uniform vec4 slab;
+    float meld(float a,float b){
+      float d=max(0.,.29-abs(a-b));
+      return min(a,b)-.862*d*d;
+    }
+    // A polished cross-section. Growth fronts meet like the boundaries
+    // of adjacent stones. Fine bands hide as they pass below a pixel.
+    vec3 geode(vec2 uv,vec2 xy,float t){
+      vec4 veins=first(uv*1.23+salt+.32*t);
+      vec4 grit=second(uv*3.52+veins.xy*.73-.22*t);
+      vec2 p=uv+.163*veins.zw+.061*grit.xy;
+      float spin=.51*t*slab.y;
+      vec2 d=vec2(cos(spin),sin(spin));
+      vec2 f=vec2(-d.y,d.x);
+      float r=length((p-.31*d)*vec2(.88,1.));
+      r=meld(r,.14+length(p+1.19*d-.66*f));
+      r=meld(r,.22+length(p+1.09*d+.83*f));
+      r=meld(r,.29+length(p-1.61*d+.93*f));
+      vec4 grainy=third(2.76*p+grit.zw*.48-t*.376);
+      float band=r*(4.14+slab.w)+.36*grainy.y+.26*grit.w;
+      band+=.17*sin(8.*p.y+5.2*p.x+.86*t+grit.z)+.157*wash.y+.101*lean.x;
+      float phase=band-.57*t-.093*tideOut.w+.03*(.5*punch.x+.3*punch.z+.2*punch.w)*sin(1.84*band)+.008*inflect.y;
+      float sugar=trace(phase*6.7+grainy.z,.21);
+      float grainLine=trace(phase*3.21-.18*grit.y,.083);
+      float ridge=trace(phase+.15,.074);
+      float rim=trace(phase+.248,.012);
+      float crest=bell(2.51*sin(1.65*r-t*.93+grainy.x*.25));
+      float pool=.5+.5*cos(phase*tau);
+      float depth=.5+.5*cos(.67*band+.61*t+1.42*veins.x);
+      vec3 gem=mix(ramp(.19+.58*pool),spectrumInk(.083*phase+.15*depth+.26*grit.x),.53);
+      vec3 metal=mix(vec3(1.,.422,.079),vec3(1.,.88,.51),depth);
+      vec3 color=mix(.052*dye[1],gem,(.13+.76*pool)*(.21+.95*depth));
+      color*=.75+.26*sugar+.29*grainLine;
+      color+=metal*(.024+.32*depth+.17*crest)*ridge;
+      color+=(.42+.81*glintHit.z)*rim*(metal+gem*crest);
+      color+=gem*(.18+.72*punch.x)*crest*grainLine;
+      color+=(.026+.13*mass.w)*sugar*crest;
+      return color/(1.+.12*dot(xy,xy))+grain(xy);
+    }
+    // Ink raked first in one direction, then with the teeth staggered
+    // on the return stroke. All deformations continue past the frame.
+    vec2 rake(vec2 p,float t,float rate,float drift){
+      float angle=p.x*rate+t*.21;
+      float tooth=cos(angle);
+      float cut=sin(angle);
+      p.y+=drift*tooth/(1.+1.28*cut*cut);
+      p.x+=.112*cut*cos(2.28*p.y+.713*t);
+      return p;
+    }
+    vec3 feather(vec2 uv,vec2 xy,float t){
+      vec4 v=first(vec2(.93,1.13)*uv+salt+.27*t);
+      vec2 p=uv+.19*v.zw;
+      p=rake(p,t,6.61*slab.w,.713*slab.y+.183*reverb.x);
+      vec4 w=second(p*1.34-.28*t);
+      p=rake(p.yx,-t,4.63,-.337-.077*lean.y).yx;
+      p=rake(p,-t,15.13*slab.w,.27+.13*w.x);
+      vec4 ink=third(1.76*p+t*.21);
+      float row=.27*p.x+1.31*p.y+.17*ink.x+.094*sin(3.23*p.x+t);
+      float stroke=row*1.47-.39*t+.24*w.z+.144*wash.y+.021*(.7*punch.y+.3*punch.z)*sin(row);
+      float fold=.5+.5*cos(stroke*tau);
+      float gold=trace(3.17*stroke+.62,.047);
+      float fringe=trace(stroke*7.22+.073*v.x,.134);
+      float vein=trace(stroke+.21,.082);
+      float pulse=bell(2.43*sin(3.43*row-.67*swift+1.06*tideIn.x));
+      vec3 stain=spectrumInk(.43*stroke+.24*ink.z+.28+.076*t+.022*inflect.x*cos(row));
+      vec3 paint=mix(dye[1]*.031,stain,.096+.857*fold);
+      paint*=.65+.36*fringe+.27*sin(5.66*stroke+.13*w.w);
+      paint+=vein*dye[2]*(.27+.34*ink.z+.32*pulse*punch.w);
+      paint+=gold*mix(vec3(.41,.183,.061),vec3(1.,.619,.133),pulse)*(.43+.82*glintHit.x);
+      paint+=dye[0]*(.21+.71*punch.y)*fringe*fold*pulse;
+      return paint/(1.+.16*dot(xy,xy))+grain(xy);
+    }
     vec2 vortex(vec2 p,vec2 center,float strength) {
       vec2 d=p-center;
       return center+turn(strength/(1.+1.97*dot(d,d)))*d;
@@ -85,6 +162,8 @@ export function agate(models, seed) {
       float t=.236*swift;
       vec2 p=turn(.146*t+.49*lens.w)*xy*(.992+.142*movement.x);
       p+=.246*lens.xy+.17*vec2(sin(.91*t),cos(.69*t));
+      if(slab.x==1.)return geode(turn(slab.z)*p,xy,t);
+      if(slab.x==2.)return feather(turn(slab.z)*p,xy,t);
       vec2 l=vec2(-.81+.37*sin(t),.41*cos(.68*t));
       vec2 r=vec2(.77+.31*cos(.89*t),.37*sin(.71*t));
       vec4 basin=first(.93*p+.41*t+salt);
@@ -103,12 +182,15 @@ export function agate(models, seed) {
       float flow=.65*q.x+.51*q.y+.189*sin(5.*q.y+t)+.152*seam.x+.134*movement.z;
       float surge=bell(2.72*sin(3.1*flow-.87*swift));
       float x=flow*2.26+.121*sin(q.x*7.-t)+.12*seam.z+.05*mass.x*surge+.037*lean.y*sin(5.3*q.x-t);
+      // Pressure from the note separates neighboring fringes without
+      // displacing the vortices themselves.
+      x+=.031*(.63*punch.y+.37*punch.x)*sin(2.4*flow+.58*swift)+.012*inflect.x;
       float ink=.5+.5*sin(tau*x);
       float dark=.5+.5*cos(9.71*flow+.42*seam.y+t);
       float comb=trace(x*5.+.073*raylet.z,.114);
       float accent=trace(x*2.-.114,.026+.026*glintHit.z);
       float edge=trace(x*3.12+.26,.033);
-      vec3 color=spectrumInk(.58*x+.089*t+.14*seam.x);
+      vec3 color=spectrumInk(.58*x+.089*t+.14*seam.x+.033*(.22+.78*surge)*(.67*punch.w+.33*punch.x));
       vec3 pool=mix(dye[1]*.06, color, (.23+.98*ink)*(.13+.81*dark));
       pool*=.31+.76*smoothstep(.03,.28,ink)+.13*comb;
       pool+=mix(dye[2],vec3(1.,.69,.18),.55)*accent*(.28+.67*dark+.83*surge*punch.w);
@@ -157,7 +239,7 @@ export function iris(models, seed) {
       float ringlets=trace(6.4*x+.22*petal.x-.63*t,.156);
       float energy=bell(8.1*(x-fract(.38*swift)));
       float heat=.27+.46*strand+.31*fiber+.142*ringlets+.33*energy;
-      vec3 c=spectrumInk(.131*t+.52*x+.146*ridges+.16*arc.z+.082*sin(5.*a-t));
+      vec3 c=spectrumInk(.131*t+.52*x+.146*ridges+.16*arc.z+.082*sin(5.*a-t)+.015*punch.x*petal.y);
       c*=heat*taper*(.76+.43*petal.w+.66*energy*punch.w);
       c+=dye[2]*strand*(.12+.53*glintHit.z)*taper;
       c+=mix(dye[0],dye[2],.5+.41*arc.x)*(line(r-pupil,.008)+.62*line(r-outer,.004));

@@ -67,6 +67,14 @@ for (let k = 0; k < 9; k++) {
   });
   encode(frames, k % 2 === 0, 'train');
 }
+// Optional external check. Keep this recording in its own files so
+// adding a score cannot change any rows used to train or select a fit.
+if (process.argv.includes('--afterimages')) {
+  parts.afterimages = [];
+  phrases.afterimages = [];
+  const frames = JSON.parse(readFileSync('build/afterimages.json'));
+  for (const filter of [false, true]) encode(frames, filter, 'afterimages');
+}
 for (const [key, rows] of Object.entries(parts)) {
   const data = new Float32Array(rows);
   writeFileSync('build/sound-' + key + '.bin', new Float32Array(phrases[key]));

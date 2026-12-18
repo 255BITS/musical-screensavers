@@ -1,7 +1,10 @@
 /* global LAB_MODELS, STILLS, EXCERPTS */
+import { localMusic } from './local.js';
 import * as T from 'three';
 import { infer } from '../../src/particle.js';
 import { Crossings, instruments, ease, mapClock } from '../../src/transitions/direction.js';
+import { flight } from '../../src/transitions/relay.js';
+import { smooth, mix } from '../../src/random.js';
 import { Projection } from '../../src/transitions/gl.js';
 import { Paper } from '../../src/transitions/paper.js';
 import { names } from '../../src/radio/catalog.js';
@@ -47,6 +50,23 @@ const namesOnScreen = {
   iris: 'Iris',
   mosaic: 'Mosaic',
   julia: 'Julia fractal',
+  polar: 'Polar lights',
+  magnetar: 'Magnetar',
+  koi: 'Koi pond',
+  nautilus: 'Nautilus',
+  tesla: 'Tesla coils',
+  cymatics: 'Cymatics',
+  opal: 'Soap films',
+  vault: 'Infinite vault',
+  wishes: 'Winter lake',
+  railway: 'Midwinter Express',
+  hearth: 'Hearth',
+  illumination: 'Christmas tree',
+  musicbox: 'Christmas Day',
+  midnight: 'New Year',
+  woodchuck: 'Groundhog Day',
+  courtship: 'Valentine’s Day',
+  equinox: 'Spring equinox',
 };
 const from = byId('from'),
   to = byId('to'),
@@ -72,6 +92,54 @@ let seed = 13122,
 const audio = new Audio();
 audio.volume = 0.65;
 const images = new Map();
+const studies = {
+  timing: [
+    'Path alone',
+    'The second view takes the same path with simple easing. Watch where the Pace network slows down or catches up.',
+  ],
+  musicInput: [
+    'Silent input',
+    'The second view feeds silence to the same networks. Both use the same scene pair, transition style and random seed.',
+  ],
+  flights: [
+    'Flight paths',
+    'Relay selects two flights per patch. Follow the dots to their landing rings. The diagram shows all 80 paths, including faint ones.',
+  ],
+};
+let study = 'timing';
+const diagram = byId('paths'),
+  pen = diagram.getContext('2d'),
+  ray = {};
+function drawPaths(pass) {
+  const { width: w, height: h } = diagram;
+  pen.clearRect(0, 0, w, h);
+  pen.fillStyle = 'rgba(4,7,19,.63)';
+  pen.fillRect(0, 0, w, h);
+  for (let i = 0; i < pass.trails.length / 8; i++) {
+    const { x0, y0, x1, y1, nx, ny, head, warm } = flight(pass, i, w, h, ray);
+    const u = smooth(0, 1, head);
+    const bend = 4 * u * (1 - u);
+    const x = mix(x0, x1, u) + bend * nx,
+      y = mix(y0, y1, u) + bend * ny;
+    const color = warm ? '#ffca82' : '#76ddff';
+    pen.strokeStyle = color;
+    pen.globalAlpha = 0.64;
+    pen.lineWidth = 1.2;
+    pen.beginPath();
+    pen.moveTo(x0, y0);
+    pen.quadraticCurveTo(0.5 * (x0 + x1) + 2 * nx, 0.5 * (y0 + y1) + 2 * ny, x1, y1);
+    pen.stroke();
+    pen.globalAlpha = 0.96;
+    pen.beginPath();
+    pen.arc(x1, y1, 4.7, 0, 2 * Math.PI);
+    pen.stroke();
+    pen.beginPath();
+    pen.arc(x, y, 2.3 + bend * 1.7, 0, 2 * Math.PI);
+    pen.fillStyle = color;
+    pen.fill();
+    pen.globalAlpha = 1;
+  }
+}
 function plate(name) {
   if (!images.has(name)) {
     const image = new Image();
@@ -84,8 +152,8 @@ function plate(name) {
   return images.get(name);
 }
 
-// Use the same generator, spatial field, endpoint easing and live music in
-// both panes. B removes only the learned clock. Scrubbing is deterministic.
+// Hold the choice and latent draws fixed while isolating clock or audio.
+// Every frame includes its own controls so scrubbing is deterministic.
 function frames(a, b, kind, clip, raw, paper) {
   const show = new Crossings(nets, seed);
   const listen = (i) => {
@@ -159,7 +227,7 @@ function projection(canvas, gl) {
   };
 }
 
-function stage(id, label, ruler, color, raw) {
+function stage(id, label, ruler, color, compare) {
   const canvas = byId(id);
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
   const viewer = projection(canvas, gl);
@@ -167,13 +235,16 @@ function stage(id, label, ruler, color, raw) {
   let path;
   return {
     set(a, b, kind, clip) {
-      path = frames(from.value, to.value, kind, clip, raw, !gl);
+      const quiet = compare && study === 'musicInput';
+      const input = quiet ? excerpts.find((item) => !item.sound) : clip;
+      path = frames(from.value, to.value, kind, input, compare && study === 'timing', !gl);
       viewer.set(a, b, path[0]);
       return path[0].kind;
     },
     draw(at) {
       const p = path[at];
       viewer.draw(p);
+      if (compare && study === 'flights') drawPaths(p);
       byId(label).textContent = Math.round(100 * p.phase) + '%';
       const { width, height } = ctx.canvas;
       ctx.clearRect(0, 0, width, height);
@@ -277,7 +348,14 @@ async function update() {
   const pictures = await Promise.all([plate(from.value), plate(to.value)]);
   if (token !== ticket) return;
   const kind = a.set(...pictures, style.value || undefined, clip);
-  const same = b.set(...pictures, style.value || undefined, clip);
+  const same = b.set(...pictures, kind, clip);
+  const [title, note] = studies[study];
+  byId('comparison').textContent = title;
+  byId('note').textContent =
+    study === 'musicInput' && !clip.sound
+      ? 'The two views match in silence. Pick another music excerpt to hear the difference.'
+      : note;
+  diagram.hidden = study !== 'flights';
   if (same !== kind) throw Error('Mismatched transition');
   style.options[0].textContent = style.value ? 'Automatic' : 'Auto · ' + cap(kind);
   draw(frame === ticks ? preview : frame);
@@ -292,8 +370,14 @@ function refresh() {
   });
 }
 for (const menu of [from, to]) {
-  for (const name of names.toSorted((a, b) => namesOnScreen[a].localeCompare(namesOnScreen[b])))
-    menu.add(new Option(namesOnScreen[name], name));
+  for (const seasonal of [false, true]) {
+    const group = document.createElement('optgroup');
+    group.label = seasonal ? 'Seasonal previews' : 'Music visuals';
+    const list = Object.keys(pictures).filter((name) => names.includes(name) !== seasonal);
+    for (const name of list.toSorted((a, b) => namesOnScreen[a].localeCompare(namesOnScreen[b])))
+      group.append(new Option(namesOnScreen[name], name));
+    menu.append(group);
+  }
   menu.onchange = () => {
     if (from.value === to.value) {
       const other = menu === from ? to : from;
@@ -307,13 +391,23 @@ function sync() {
   to.dataset.last = to.value;
   refresh();
 }
-from.value = 'medusa';
-to.value = 'octopus';
+for (const id of Object.keys(studies)) {
+  byId(id).onclick = () => {
+    if (study === id) return;
+    byId(study).setAttribute('aria-pressed', 'false');
+    study = id;
+    byId(id).setAttribute('aria-pressed', 'true');
+    refresh();
+  };
+}
+from.value = 'polar';
+to.value = 'nautilus';
 style.add(new Option('Automatic', ''));
 for (const kind of instruments) style.add(new Option(cap(kind), kind));
-style.value = 'spiral';
+style.value = 'lotus';
 excerpts.forEach(({ name }, i) => music.add(new Option(name, String(i))));
-music.onchange = style.onchange = refresh;
+style.onchange = refresh;
+localMusic(music, excerpts, refresh, pause);
 byId('swap').onclick = () => {
   [from.value, to.value] = [to.value, from.value];
   sync();

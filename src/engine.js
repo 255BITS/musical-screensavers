@@ -18,6 +18,7 @@ import {
 import { lamp } from './lighting.js';
 import { fir, wreath } from './greens.js';
 import { TAU, clamp } from './random.js';
+import { finishes, arrangement } from './track.js';
 import { plume } from './plume.js';
 
 const { sin, cos } = Math;
@@ -339,15 +340,6 @@ function coach(w, parent, index, body, kind) {
   return wheels(w, parent, [-half + 0.424, half - 0.424], 0.265, 0.492, false);
 }
 
-// Enamel, cab, observation coach and mail car. Trim and window temperature
-// are continuous so even two runs from the same family have different light.
-const finishes = [
-  ['pine', 0x07765a, 0x9f1425, 0x184652, 0xd22333],
-  ['cobalt', 0x1b4694, 0x12395a, 0x2d645d, 0xb51c37],
-  ['cranberry', 0xd01a23, 0x036454, 0x164e60, 0xb81228],
-  ['plum', 0x802154, 0x262c61, 0xa02e32, 0x155e53],
-  ['vermilion', 0xdf3921, 0x9d1727, 0x16423b, 0x137151],
-];
 const paints = [
   enamel.color,
   evergreen.color,
@@ -386,7 +378,6 @@ function paintShop(root) {
     }
   };
 }
-const index = (v, n) => Math.floor(clamp(0.5 + 0.57 * v, 0, 0.99999) * n);
 // Local +X is forward. Distances are in track units; no frame-count motion.
 export function train(w, { detailed = true } = {}) {
   const root = new T.Group();
@@ -415,20 +406,14 @@ export function train(w, { detailed = true } = {}) {
   return {
     root,
     configure(code) {
-      let style = index(code[0], finishes.length);
-      if (style === last) style = (style + 1 + index(code[1], finishes.length - 1)) % finishes.length;
+      const { style, order, panorama, slot, trees } = arrangement(code, last);
       last = style;
       paint(style, clamp(0.42 + 0.57 * code[1]), clamp(0.51 + 0.47 * code[6]));
-      const order = code[7] > 0 ? [1, 4, 2] : [2, 1, 4];
-      const panorama = order[index(code[5], 3)];
       cars[panorama].add(roof);
       roof.scale.set(1 + 0.36 * code[4], 0.96 + 0.242 * code[1], 1);
-      const slot = index(code[7] > 0 ? code[2] : -code[2], 4);
-      order.splice(slot, 0, 3);
       order.forEach((id, i) => {
         cars[id].position.x = list[i + 1][0];
       });
-      const trees = code[3] > 0.06;
       loads[0].visible = !trees;
       loads[1].visible = trees;
       loads[trees ? 1 : 0].scale.y = 1 + 0.19 * clamp(code[3], -1, 1);

@@ -125,7 +125,7 @@ test('Latin titles retain the learned letters around an accent, curly quote or e
   }
 });
 
-test('the 45 actual directors choose all three entrances and retain a single face', () => {
+test('the 53 actual directors choose all three entrances and retain a single face', () => {
   const distribution = [0, 0, 0];
   for (const [i, name] of Object.keys(cards).entries()) {
     let frame;

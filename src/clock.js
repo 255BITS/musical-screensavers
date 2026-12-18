@@ -41,3 +41,24 @@ export function frameQueue(gl) {
     },
   };
 }
+
+// Keep Canvas simulation on the same 30 Hz grid as the atlas. Calendar
+// scenes pause their clocks between visits. During offline replay, sample
+// each intervening note at its original place in the shared performance.
+export function paperClock(step) {
+  let tick = 0;
+  return (
+    elapsed,
+    music,
+    now = elapsed,
+    replay = typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA && window.testMusic
+  ) => {
+    const end = Math.floor(elapsed * 30 + 0.0001);
+    if (!replay && end > tick + 5) tick = end - 5;
+    while (tick < end) {
+      const time = ++tick / 30;
+      step(1 / 30, replay ? replay(now - elapsed + time) : music, time);
+    }
+    return Math.max(0, elapsed * 30 - tick);
+  };
+}

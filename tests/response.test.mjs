@@ -6,6 +6,7 @@ import { Features } from '../src/radio/features.js';
 import { responseModels } from '../src/radio/catalog.js';
 import { beat } from '../tools/music.mjs';
 import { silence } from '../src/audio.js';
+import { WinterMusic } from '../src/winter-music.js';
 
 const dt = 1 / 30;
 function note(bins) {
@@ -162,4 +163,94 @@ test('opening over a loud track permits local highlights while the level settles
   assert.ok(Math.max(...r.punch) > 0.55);
   for (let j = 0; j < 150; j++) r.step(dt, note);
   assert.equal(r.accents, 0);
+});
+
+test('Undertow distinguishes rising and falling phrases at equal bands and level', () => {
+  function phrase(sign) {
+    const r = new Response(models.nets, 373);
+    for (let i = 0; i <= 150; i++) {
+      // The last ten frames are identical. Only the history differs.
+      const level = 0.5 + sign * 0.39 * (Math.min(1, Math.max(0, (i - 100) / 41)) - 1);
+      const previous = [...r.tideIn, ...r.tideOut];
+      r.step(dt, {
+        bass: level,
+        mid: level,
+        high: level,
+        detail: Array(12).fill(level),
+        level,
+        beat: 0.07,
+        edge: 0.08,
+      });
+      for (const [k, v] of [...r.tideIn, ...r.tideOut].entries()) {
+        assert.ok(Math.abs(v - previous[k]) < 0.14, 'Discontinuous tide gesture');
+      }
+    }
+    return r;
+  }
+  const up = phrase(1),
+    down = phrase(-1);
+  assert.ok(up.tideIn[1] > down.tideIn[1] + 0.6);
+  assert.ok(up.tideOut[0] < down.tideOut[0] - 0.35);
+  const net = models.nets.undertow;
+  // Compare a matching row under both memories, without any of the
+  // response filters. Verify both the front and the return current.
+  let front = 0,
+    back = 0;
+  for (let i = 0; i < net.count; i++) {
+    const read = (r) => net.between(i, i, 0, new Float32Array(8), 0, r.memory.data);
+    const a = read(up),
+      b = read(down);
+    if (a[1] - b[1] > 0.28) front++;
+    if (b[4] - a[4] > 0.23) back++;
+  }
+  assert.ok(front > net.count * 0.95 && back > net.count * 0.95);
+});
+
+test('winter wind samples the sound history while each shooting star keeps its original course', () => {
+  const { nets } = models;
+  const left = new WinterMusic(nets, 1171),
+    right = new WinterMusic(nets, 1171);
+  const low = note([0, 1, 2]),
+    high = note([8, 9, 10, 11]);
+  for (let i = 0; i < 160; i++) {
+    left.step(dt, { spectrum: low }, i * dt);
+    right.step(dt, { spectrum: high }, i * dt);
+  }
+  for (const voice of [left, right]) voice.read(0.75);
+  assert.ok(distance(left.wind, right.wind) > 0.05);
+  for (let i = 160; i < 480; i++) left.step(dt, { spectrum: silence }, i * dt);
+  left.read(0);
+  assert.ok(Math.hypot(...left.wind) < 0.00001);
+
+  const spans = new Set();
+  for (let seed = 1; seed <= 18; seed++) {
+    let start = -30,
+      course,
+      age = 1;
+    const score = new WinterMusic(nets, seed);
+    for (let i = 0; i < 1840; i++) {
+      const t = i * dt,
+        justBeat = i % 15 === 0;
+      const last = score.events,
+        earliest = score.next;
+      score.step(dt, { spectrum: beat(t), justBeat }, t);
+      score.read(0.5);
+      const [u, visible] = score.light;
+      if (last !== score.events) {
+        assert.ok(t >= earliest);
+        assert.ok(justBeat || t - earliest > 4.36);
+        assert.ok(t - start >= 19);
+        start = t;
+        course = score.course.slice();
+        spans.add(Math.sign(course[1]));
+        age = 0;
+      }
+      assert.ok(u >= age && u <= 1);
+      if (visible > 0) assert.deepEqual(score.course, course);
+      if (u === 0 || u === 1) assert.equal(visible, 0);
+      age = u;
+    }
+    assert.ok(score.events >= 2 && score.events <= 3);
+  }
+  assert.equal(spans.size, 2);
 });

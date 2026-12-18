@@ -24,7 +24,7 @@ export function studio(models, seed, name, options = {}) {
   });
   const rng = (w.rng = random(seed ^ 0x6b1c21));
   const meter = (w.meter = new Spectrum(models.nets, seed));
-  const action = new Movement(models.nets[name], seed);
+  const action = new Movement(models.nets[name], seed, models.arrival);
   const motion = (w.movement = new Motion(name, action, meter));
   const u = w.uniforms;
   // Each studio samples its own trained arrangement for geometry, colors
@@ -53,13 +53,15 @@ export function studio(models, seed, name, options = {}) {
     salt: uniform(rng() * 193.31),
     dye: uniform([color(0x69e9fa), color(0xed5d78), color(0xffcb63)]),
   });
+  let pigment;
   w.palette = (...sets) => {
     const v = w.design;
     const chosen =
       sets[
         Math.floor(sets.length * clamp(0.5 + 0.324 * v[10] + 0.257 * v[5] + 0.287 * (rng() - 0.5), 0, 0.9999))
       ];
-    u.dye.value = chosen.map((c) => color(c));
+    pigment = chosen.map((c) => color(c));
+    u.dye.value = pigment.map((c) => c.clone());
     return chosen;
   };
   w.simulations.push((dt, air) => {
@@ -70,7 +72,20 @@ export function studio(models, seed, name, options = {}) {
   w.updates.push((_, fraction) => {
     motion.read(fraction);
     const v = motion.pose;
+    const { tideIn, tideOut } = motion.response;
+    // A phrase advances through the material. Work from the original
+    // palette each time, so a sustained chord cannot accumulate exposure.
+    if (pigment)
+      for (let i = 0; i < 3; i++) {
+        const wash = 0.092 * tideIn[i] + 0.117 * tideOut[(i + 1) % 3];
+        const neighbor = (i + (wash > 0 ? 1 : 2)) % 3;
+        u.dye.value[i].copy(pigment[i]).lerp(pigment[neighbor], Math.abs(wash));
+      }
     u.movement.value.fromArray(v, 8);
+    u.movement.value.x += 0.12 * tideIn[0] - 0.07 * tideOut[2];
+    u.movement.value.y += 0.13 * tideIn[2] + 0.084 * tideOut[0];
+    u.movement.value.z += 0.09 * tideOut[1];
+    u.movement.value.w += 0.14 * tideOut[3];
     u.lens.value.fromArray(v, 4);
     u.tone.value.set(motion.low, motion.mid, motion.high, motion.drive);
     u.lift.value = motion.lift;
@@ -101,13 +116,13 @@ uniform vec4 tone,lens,movement,sound;
 uniform vec4 punch,inflect,wash,reverb;
 // Legato follows the moving weight of a phrase. Spark keeps the initial
 // attack for small highlights even as a larger surface catches up.
-uniform vec4 mass,lean,glintHit;
+uniform vec4 mass,lean,glintHit,tideIn,tideOut;
 uniform vec3 dye[3];
 const float pi=3.14159265359,tau=6.28318530718;
 mat2 turn(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
 float beat(int n){return spectrum[n%12];}
 vec3 ramp(float x){
-  x+=.086*wash.x+.044*reverb.y;
+  x+=.086*wash.x+.044*reverb.y+.046*tideIn.w-.031*tideOut.y;
   return mix(mix(dye[0],dye[1],smoothstep(.0,.55,x)),dye[2],smoothstep(.47,1.,x));
 }
 float bell(float x){return exp(-x*x);}
@@ -121,14 +136,19 @@ ${stageGLSL}
 vec4 A,B,C,D,E,F;
 float id;
 int idx;
-void decode(int i){
-  idx=i; id=float(i);
+// A school, a wing or a bell needs a common frame. Looking up that
+// frame must leave the individual strand's ID and its musical lane intact.
+void readFields(int i){
   ivec2 a=fieldCell(field1,i&2047);
   ivec2 b=fieldCell(field2,(i*137)&1023);
   ivec2 c=fieldCell(field3,(i*43)&1023);
   A=texelFetch(neuralA,a,0); B=texelFetch(neuralB,a,0);
   C=texelFetch(neuralA,b,0); D=texelFetch(neuralB,b,0);
   E=texelFetch(neuralA,c,0); F=texelFetch(neuralB,c,0);
+}
+void decode(int i){
+  idx=i; id=float(i);
+  readFields(i);
 }
 `;
 
@@ -259,7 +279,7 @@ export function batch(w, base, n, body, options = {}) {
       paint=vec3(1.);
       alpha=1.;
       ${body}
-      at=p;
+      at=${parent === w.scene ? 'p' : '(modelMatrix * vec4(p,1.)).xyz'};
       gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
     }
   `;
@@ -270,7 +290,9 @@ export function batch(w, base, n, body, options = {}) {
     varying vec3 at;
     varying float alpha;
     ${options.fragmentCode ?? ''}
-    void main(){${fragment}}
+    void main(){${fragment}
+      ${options.finish ?? ''}
+    }
   `;
   const mesh = noCull(
     geometry,

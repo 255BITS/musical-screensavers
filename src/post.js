@@ -5,7 +5,22 @@ import * as T from 'three';
 import { noiseGLSL, screenVertex } from './shaders.js';
 import { Projection } from './transitions/gl.js';
 import { uniform, shader, noCull } from './world.js';
+// A glow band is positive radiance. Round once before storing in the
+// 11/11/10-bit buffers. Some drivers truncate on every write, losing
+// brightness (especially blue) over the fifteen downsample and blur passes.
+// Keep the six red and green mantissa bits and five blue bits. Bias
+// half-way values toward the even neighbor to avoid accumulating error.
+const storeRadiance = /* glsl */ `
+vec4 storeRadiance(vec3 rgb){
+  uvec3 n=floatBitsToUint(max(vec3(0.),rgb));
+  const uvec3 drop=uvec3(17u,17u,18u);
+  const uvec3 mask=(uvec3(1u)<<drop)-1u;
+  n+=(mask>>1u)+((n>>drop)&1u);
+  return vec4(uintBitsToFloat(n&~mask),1.);
+}
+`;
 const extract = /* glsl */ `
+${storeRadiance}
 varying vec2 st;
 uniform vec2 texel;
 uniform sampler2D src;
@@ -20,10 +35,11 @@ void main(){
     c*=smoothstep(.32,1.37,m);
     c*=min(1.,6./(m+.001));
   }
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=storeRadiance(c);
 }
 `;
 const blur = /* glsl */ `
+${storeRadiance}
 varying vec2 st;
 uniform vec2 dir;
 uniform sampler2D src;
@@ -31,7 +47,7 @@ void main(){
   vec3 c=texture2D(src,st).rgb*.227027;
   c+=.3162162*(texture2D(src,st+dir*1.384615).rgb+texture2D(src,st-dir*1.384615).rgb);
   c+=.0702703*(texture2D(src,st+dir*3.230769).rgb+texture2D(src,st-dir*3.230769).rgb);
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=storeRadiance(c);
 }
 `;
 const composite = /* glsl */ `
@@ -100,9 +116,12 @@ void main(){
 }
 `;
 export function buffer(w, h, hdr = true, hasDepth = false) {
+  // Only bloom uses packed RGB. Keep the scene and its reflection
+  // in RGBA16F for blending, negative values and fine color gradients.
+  const packed = hdr && !hasDepth;
   const rt = new T.WebGLRenderTarget(w, h, {
-    type: hdr ? T.HalfFloatType : T.UnsignedByteType,
-    format: T.RGBAFormat,
+    type: packed ? T.UnsignedInt101111Type : hdr ? T.HalfFloatType : T.UnsignedByteType,
+    format: packed ? T.RGBFormat : T.RGBAFormat,
     depthBuffer: hasDepth,
     stencilBuffer: false,
     magFilter: T.LinearFilter,
@@ -212,9 +231,10 @@ export class Pipeline {
         last,
         front,
         {
-          strands: crossing.map.image.data,
+          // Reuse the resident particle lanes during the warm-up draw.
           controls: [0.5, 0, 0, 0, 0, 0, 0, 0],
           sound: [0, 0, 0, 0],
+          motif: [0, 0, 0, 0],
           turn: 0,
           hand: 1,
           salt: 0,

@@ -5,6 +5,7 @@ import json
 import math
 import os
 import select
+import subprocess
 import tempfile
 import time
 import unittest
@@ -16,11 +17,55 @@ from audio import meter
 def tone(frequency, n=10, volume=7911, opposite=True):
     f = math.tau * frequency / meter.RATE
     for k in range(n):
-        values = (int(volume * math.sin(f * (k * meter.HOP + i))) for i in range(meter.HOP))
-        yield array.array("h", (j for v in values for j in (v, -v if opposite else v))).tobytes()
+        values = (
+            int(volume * math.sin(f * (k * meter.HOP + i))) for i in range(meter.HOP)
+        )
+        yield array.array(
+            "h", (j for v in values for j in (v, -v if opposite else v))
+        ).tobytes()
 
 
 class AudioTests(unittest.TestCase):
+    def test_browser_meter(self):
+        """The standalone local player should deliver the same cues as the TV."""
+        try:
+            fft = meter.Spectrum()
+        except OSError as exc:
+            self.skipTest(str(exc))
+        blocks = list(tone(71, 14))
+        blocks += list(tone(950, 11, 1500, False))
+        blocks += [bytes(meter.FRAME)] * 8 + list(tone(7100, 18, 730))
+        blocks += list(tone(173, 10, 12))
+        try:
+            env = meter.Envelopes()
+            tv = [env.feed(fft.measure(block)) for block in blocks]
+        finally:
+            fft.close()
+        probe = """
+        import {readFileSync} from 'node:fs';
+        import {musicMeter} from './examples/meter.mjs';
+        const samples=readFileSync(0), meter=musicMeter();
+        const side=ch => Float32Array.from({length:samples.length/4},
+          (_,i)=>samples.readInt16LE(4*i+2*ch)/32768);
+        const left=side(0),right=side(1),rows=[];
+        for(let i=meter.hop;i<=left.length;i+=meter.hop)rows.push([...meter.read(left,right,i)]);
+        process.stdout.write(JSON.stringify(rows));
+        """
+        player = json.loads(
+            subprocess.check_output(
+                ["node", "--input-type=module", "-e", probe],
+                cwd=Path(__file__).resolve().parents[1],
+                input=b"".join(blocks),
+            )
+        )
+        self.assertEqual(len(player), len(tv))
+        largest = max(
+            abs(x - y)
+            for a, b in zip(tv, player, strict=True)
+            for x, y in zip(a, b, strict=True)
+        )
+        self.assertLess(largest, 0.00001)
+
     def test_spectrum(self):
         try:
             analyzer = meter.Spectrum()
@@ -29,7 +74,20 @@ class AudioTests(unittest.TestCase):
         try:
             with self.assertRaises(ValueError):
                 analyzer.measure(b"")
-            frequencies = [46.875, 94, 156, 240, 400, 700, 1050, 1800, 2700, 4100, 5400, 9100]
+            frequencies = [
+                46.875,
+                94,
+                156,
+                240,
+                400,
+                700,
+                1050,
+                1800,
+                2700,
+                4100,
+                5400,
+                9100,
+            ]
             for i, f in enumerate(frequencies):
                 env = meter.Envelopes()
                 for frame in tone(f, 16):
@@ -61,14 +119,25 @@ class AudioTests(unittest.TestCase):
 
     def test_playback_only(self):
         sinks = "1 ordinary driver RUNNING\n2 hdmi-tv driver RUNNING\n3 silent driver SUSPENDED"
-        sources = "3 microphone input\n4 hdmi-tv.monitor driver\n5 ordinary.monitor driver"
+        sources = (
+            "3 microphone input\n4 hdmi-tv.monitor driver\n5 ordinary.monitor driver"
+        )
         inputs = "5 1\n7 2\n8 3"
-        self.assertEqual(meter.choose_sink(sinks, inputs, "ordinary", sources), "ordinary.monitor")
-        self.assertEqual(meter.choose_sink(sinks, inputs, "missing", sources), "hdmi-tv.monitor")
+        self.assertEqual(
+            meter.choose_sink(sinks, inputs, "ordinary", sources), "ordinary.monitor"
+        )
+        self.assertEqual(
+            meter.choose_sink(sinks, inputs, "missing", sources), "hdmi-tv.monitor"
+        )
         self.assertIsNone(meter.choose_sink(sinks, "", "ordinary", sources))
         self.assertIsNone(meter.choose_sink(sinks, inputs, "ordinary", "1 microphone"))
         self.assertIsNone(meter.choose_sink(sinks, "7 3", "silent", "7 silent.monitor"))
-        for illegal in ["microphone", "@DEFAULT_SOURCE@", "@DEFAULT@.monitor", "alsa_input.test"]:
+        for illegal in [
+            "microphone",
+            "@DEFAULT_SOURCE@",
+            "@DEFAULT@.monitor",
+            "alsa_input.test",
+        ]:
             with self.assertRaises(ValueError):
                 meter.Reader(illegal, None)
 

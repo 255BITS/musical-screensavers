@@ -1,15 +1,19 @@
-import { packModel } from './weights.mjs';
+import { deflateRawSync } from 'node:zlib';
+import { inflateSync } from 'three/addons/libs/fflate.module.js';
+import { decodePairs } from '../src/digits.js';
+import { encodePairs, packGroup } from './weights.mjs';
+import { groupDecoder } from '../src/weights.js';
 import { build } from 'esbuild';
 import { dirname } from 'node:path';
 import { stamps } from '../src/transport/stamps.js';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 
-import { radioModels, responseModels } from '../src/radio/catalog.js';
+import { emblems, radioModels, responseModels } from '../src/radio/catalog.js';
 import { passageModels } from '../src/transitions/direction.js';
 import { seasonalModels } from '../src/holidays/catalog.js';
 
-const models = {};
+const files = {};
 for (const name of [
   'crystal',
   'star',
@@ -48,6 +52,7 @@ for (const name of [
   'verse',
   ...seasonalModels,
   ...radioModels,
+  ...Object.values(emblems),
   ...responseModels,
   ...passageModels,
   'counterpoint',
@@ -72,20 +77,31 @@ for (const name of [
   if (createHash('sha256').update(bytes).digest('hex') !== info.sha256) {
     throw new Error('Invalid digest for ' + name);
   }
-  models[name] = packModel(bytes);
+  files[name] = bytes;
 }
+function checkedGroup(table) {
+  const packed = packGroup(table);
+  const decode = groupDecoder(packed);
+  for (const [name, input] of Object.entries(table)) {
+    if (!input.equals(decode(name))) throw Error('Lossy weight encoding for ' + name);
+  }
+  return packed;
+}
+const models = checkedGroup(files);
 const qa = process.argv.includes('--qa');
+const debug = qa || process.argv.includes('--working') || process.argv.includes('--meter');
 // The paired host can load its own self-contained mark module without
 // Three.js. In the single-file edition, reuse the viewer's lossless codec
 // and unpack only the symbols that appear on this visit.
 const press = JSON.parse(await readFile('models/letterpress/marks.json', 'utf8'));
-const markTables = {};
+const markFiles = {};
 for (const [name, data] of Object.entries(stamps)) {
   const raw = Buffer.from(data, 'base64');
   if (createHash('sha256').update(raw).digest('hex') !== press[name]?.sha256)
     throw new Error('Invalid digest for ' + name);
-  markTables[name] = packModel(raw);
+  markFiles[name] = raw;
 }
+const markTables = checkedGroup(markFiles);
 const result = await build({
   entryPoints: ['src/main.js'],
   plugins: [
@@ -94,10 +110,12 @@ const result = await build({
       setup(builder) {
         builder.onLoad({ filter: /[/\\]transport[/\\]stamps\.js$/ }, ({ path }) => ({
           resolveDir: dirname(path),
-          contents: `import { unpackModel } from '../weights.js';
+          contents: `import { groupDecoder } from '../weights.js';
           export const stamps = {};
-          for (const [name,model] of Object.entries(${JSON.stringify(markTables)})) {
-            Object.defineProperty(stamps, name, {enumerable:true, get:()=>unpackModel(model)});
+          const marks = MIDWINTER_MARKS;
+          const decode = groupDecoder(marks);
+          for (const name of Object.keys(marks)) {
+            Object.defineProperty(stamps, name, {enumerable:true, get:()=>decode(name)});
           }`,
         }));
       },
@@ -112,15 +130,44 @@ const result = await build({
   charset: 'utf8',
   define: {
     MIDWINTER_METER: String(process.argv.includes('--meter')),
-    MIDWINTER_WEIGHTS: JSON.stringify(models),
+    MIDWINTER_WEIGHTS: qa ? JSON.stringify(models) : 'tables.models',
+    MIDWINTER_MARKS: qa ? JSON.stringify(markTables) : 'tables.marks',
     MIDWINTER_QA: String(qa),
     MIDWINTER_ALPHABET: JSON.stringify(
       qa ? (await readFile('models/letterpress/alphabets.bin')).toString('base64') : ''
     ),
   },
 });
-const script = result.outputFiles[0].text.replaceAll(/<\/script/gi, '<\\/script');
-const hash = createHash('sha256').update(script).digest('base64');
+const digest = (script) => "'sha256-" + createHash('sha256').update(script).digest('base64') + "'";
+let script = result.outputFiles[0].text.replaceAll(/<\/script/gi, '<\\/script');
+// Check the clear source before compression hides development hooks.
+if (!debug && (script.includes('window.preview') || script.includes('Midwinter performance')))
+  throw Error('Debug code in release viewer');
+const permissions = [];
+if (!qa) {
+  // Keep the lazy table lookups and the async Steam startup in this closure.
+  const viewer = '((tables)=>{' + script + '})(document.currentScript.tables);';
+  permissions.push(digest(viewer));
+  const compressed = encodePairs(deflateRawSync(Buffer.from(viewer), { level: 9 }));
+  if (new TextDecoder().decode(inflateSync(decodePairs(compressed))) !== viewer)
+    throw Error('Packed viewer does not match its script digest');
+  const boot = await build({
+    entryPoints: ['src/start.js'],
+    bundle: true,
+    write: false,
+    minify: true,
+    format: 'iife',
+    target: 'chrome115',
+    legalComments: 'none',
+    charset: 'utf8',
+  });
+  // Substitute outside the minifier to preserve the literal alphabet.
+  script = boot.outputFiles[0].text.replace(/MIDWINTER_(?:TABLES|SOURCE)/g, (name) =>
+    JSON.stringify(name === 'MIDWINTER_TABLES' ? { models, marks: markTables } : compressed)
+  );
+  if (/<\/script/i.test(script)) throw Error('Invalid packed viewer');
+}
+permissions.unshift(digest(script));
 const licenses = (
   await Promise.all(
     ['three-MIT', 'fflate-MIT', 'ParticleGAN-MIT', 'lettering'].map((f) =>
@@ -131,9 +178,9 @@ const licenses = (
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; connect-src 'self'; img-src data: blob:; media-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src ${permissions.join(' ')}; style-src 'unsafe-inline'; connect-src 'self'; img-src data: blob:; media-src 'self'">
 <meta name="framework-home" content="midwinter-v1">
-<meta name="framework-music" content="visuals-v1">
+<meta name="framework-music" content="visuals-v1">${debug ? '\n<meta name="midwinter-debug" content="1">' : ''}
 <title>Midwinter Express</title>
 <style>
 html,body,canvas{display:block;width:100%;height:100%;margin:0;overflow:hidden;cursor:none}

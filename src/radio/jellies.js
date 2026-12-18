@@ -13,7 +13,7 @@ export function moonbell(models, seed) {
     mat2 pitchBell,spinBell;
     vec3 center;
     void animal(int n){
-      decode(24+n*61);
+      readFields(24+n*61);
       float i=float(n);
       breath=1.71*swift+.55*sin(.68*swift+2.3*A.y)+i*4.117;
       flex=.5+.5*cos(breath+.34*sin(breath));
@@ -56,7 +56,7 @@ export function moonbell(models, seed) {
     float a=tau*st.x;
     p=orient(shell(a,st.y));
     paint=mix(dye[0],dye[1],sat(.54+.21*C.x+.43*st.y+.21*wash.x));
-    alpha=idx==0?.91:.21;
+    alpha=idx==0?.39:.167;
   `,
     {
       ...filigree,
@@ -66,18 +66,24 @@ export function moonbell(models, seed) {
     float rim=pow(1.-sat(dot(n,v)),2.9);
     float a=tau*st.x,h=st.y;
     float band=bell(53.*(h-.962))+.37*bell(74.*(h-.926));
-    float radial=h*23.+.63*sin(8.*a)+.28*sin(swift*1.74+a*5.);
+    // Each canal carries color outward in counterpoint to the
+    // contraction. Keep the fast glints on the rim of the bell.
+    float pulse=sin(11.7*h-2.24*swift+inflect.z+.41*cos(8.*a));
+    float radial=h*23.+.63*sin(8.*a)+.28*sin(swift*1.74+a*5.)+.174*inflect.y*pulse;
     float groove=pow(.5+.5*cos(radial*tau),5.);
-    float canal=8.*a+.37*sin(19.*h+2.*sin(a*8.)+.37*swift);
+    float canal=8.*a+.37*sin(19.*h+2.*sin(a*8.)+.37*swift+.69*inflect.y);
     float spokes=pow(.5+.5*cos(canal),23.);
     float branches=pow(.5+.5*cos(4.*canal+.57*sin(37.*h+canal)),14.);
     float veins=(.48*spokes+.28*branches)*smoothstep(.22,.63,h);
     float pearls=pow(.5+.5*sin(112.*a),6.);
     float flecks=bell((h-.82)*33.)*pearls+groove*.074;
-    float crest=bell(14.*(h-fract(.42*swift)))*(.33+.93*punch.w);
+    float crest=bell(14.*(h-fract(.42*swift+.03*tideIn.x)))*(.33+.93*punch.w);
+    crest*=smoothstep(0.,.13,h)*(1.-smoothstep(.88,1.,h));
     vec3 glow=paint*(.056+.67*rim+veins*(.73+.83*crest)+band*(.93+pearls*.54)+flecks*.56);
     glow+=dye[1]*bell(9.*(h-.9))*(.16+.12*groove+.18*punch.z);
     glow+=dye[2]*(.31*spokes+.17*branches)*crest+.16*rim;
+    glow+=dye[1]*band*pearls*.8*glintHit.z;
+    glow=mix(glow,glow.gbr,.28*glintHit.y*sq(.5+.5*pulse));
     gl_FragColor=vec4(glow,alpha);
   `,
     }
@@ -97,7 +103,7 @@ export function moonbell(models, seed) {
     float z=.357+.12*flex-.036*cos(theta)+.026*sin(st.y*pi);
     p=orient(vec3(h,z));
     paint=mix(dye[2],dye[1],.06+.36*st.y+.068*D.y);
-    alpha=(1.-.46*st.y)*(.72+.48*beat(lobe)+.28*punch.y)*(idx<4?1.35:.19);
+    alpha=(1.-.46*st.y)*(.72+.48*beat(lobe)+.28*punch.y)*(idx<4?.61:.165);
   `,
     {
       ...filigree,
@@ -135,9 +141,9 @@ export function moonbell(models, seed) {
     form.xy+=turn(phase+.4*fold)*vec2(side*width,k*.12*sin(1.2*lag+curl.z));
     form.z+=-k*l+side*width*fold*.46;
     p=orient(form);
-    p.x+=k*(1.28*curl.z+.48*sin(4.*k+.83*lag)+.71*wash.w-.44);
+    p.x+=k*(1.28*curl.z+.48*sin(4.*k+.83*lag)+.71*wash.w+.47*tideOut.x-.44);
     p.y-=k*k*(.27+.26*l);
-    float fire=bell(11.*(k-fract(swift*.43+drift.y*.11)));
+    float fire=bell(11.*(k-fract(swift*.43+drift.y*.11)))*falloff(k);
     paint=mix(dye[1],dye[2],thick?.31+.23*fold:.21+.67*fire);
     alpha=(thick?.165:.363)*(.77+.29*current.z+.52*beat(j)+.66*fire)*(1.-smoothstep(.49,1.,k));
   `,
@@ -190,10 +196,10 @@ export function comb(models, seed) {
     float size,drift,flex,rotation;
     mat2 tilt,roll;
     void creature(int n){
-      decode(n*95+89);
+      readFields(n*95+89);
       float i=float(n);
       drift=swift*.53+2.*A.x+i*2.4;
-      flex=.092*sin(2.45*drift)+.051*punch.x;
+      flex=.092*sin(2.45*drift)+.051*punch.x+.029*tideIn.y;
       tilt=turn(.51*sin(drift*.44)+.39*E.x+.24*lens.w);
       roll=turn(.121*drift+.56*C.y);
       rotation=-drift*.4+.28*F.x;
@@ -244,7 +250,16 @@ export function comb(models, seed) {
     vec2 pearls=vec2(st.x*56.,31.*st.y);
     float spots=bell(6.*length(fract(pearls)-.5));
     float vein=bell(4.8*(st.y-.14))+.52*bell(17.*(st.y-.85));
-    gl_FragColor=vec4(paint,alpha*(.024+.25*edge+.18*furrow+.117*vein+.093*spots));
+    // A ripple of diffracted color along paired ciliary rows. Keep
+    // the bell's physical motion slow, even for dense drum patterns.
+    float current=sin(tau*(st.y-.51*swift)+cos(st.x*8.*tau));
+    vec3 fringe=mix(paint,dye[2],sat(.11+.36*punch.y+.14*inflect.z*current));
+    // Glints chase one another along the combs. A note moves color
+    // through the tissue before the main bell has time to contract.
+    float chase=bell(2.4*cos(st.y*6.94-1.73*swift+inflect.y));
+    fringe=mix(fringe,dye[1],chase*(.18+.64*punch.x));
+    float comb=.154+.044*current+.096*punch.z;
+    gl_FragColor=vec4(fringe,alpha*(.024+.25*edge+comb*furrow+.117*vein+.093*spots));
   `,
     }
   );
@@ -269,10 +284,10 @@ export function comb(models, seed) {
       fragment: `
     float y=st.y;
     float x=st.x-.5;
-    float phase=1.34*y-.437*swift+.148*paint.x+.146*wash.x;
+    float phase=1.34*y-.437*swift+.148*paint.x+.146*wash.x+.11*tideOut.w;
     float light=bell(2.47*sin(phase*pi));
-    vec3 rainbow=.51+.49*cos(tau*(.85*phase+.36*paint.x+vec3(0.,.68,.33))+.71*x);
-    float r=43.*y+.21*cos(11.*y+paint.z)+1.21*x*x;
+    vec3 rainbow=.51+.49*cos(tau*(.85*phase+.36*paint.x+vec3(0.,.68,.33))+.71*x+.91*punch.z+.49*inflect.x);
+    float r=43.*y+.21*cos(11.*y+paint.z)+1.21*x*x+.41*punch.x;
     float k=.5+.5*cos(tau*r);
     float plates=.33+.77*k/(.46+1.72*fwidth(r));
     float flash=bell(21.*(y-fract(.633*swift+.117*paint.x)))*punch.w;
@@ -320,7 +335,7 @@ export function comb(models, seed) {
     float side=idx%2==0?-1.:1.;
     float s=fract(id*.5/56.+.017*cilia.y);
     int strand=idx%2;
-    decode(strand);
+    readFields(strand);
     vec4 originA=A;
     creature(0);
     float phi=8.5*s-1.56*drift;

@@ -5,6 +5,7 @@ import { random } from '../src/random.js';
 import { silence } from '../src/audio.js';
 import { Accent, listen, Phrase, quiet, Take, verseIndex } from '../src/score.js';
 import { tabbyPerformance, gestures } from '../src/tabby.js';
+import { outlines } from '../src/visitors.js';
 import { pose, motifs } from '../src/sculptures.js';
 import { passage, procession } from '../src/procession.js';
 
@@ -114,6 +115,40 @@ test('the tabby varies actions with the song, rests between visits and avoids hi
   assert.notDeepEqual(calm, visits([0.75, -0.52, 0.75, 0.3]));
 });
 
+test('the tabby can follow and bat each trained light without switching targets in flight', () => {
+  const choices = new Set();
+  for (let i = 0; i < 320; i++) {
+    const cat = tabbyPerformance(models.nets, i);
+    const { action, start, pace, toy } = cat.pose(0);
+    if (action !== 'watch' && action !== 'bat') continue;
+    choices.add(action + toy);
+    for (let n = 0; n < 140; n++) {
+      const p = cat.pose(start + n * pace * 0.05);
+      assert.equal(p.toy, toy);
+      assert.ok([p.moteX, p.moteY, p.moteZ, p.flap].every(Number.isFinite));
+    }
+  }
+  assert.deepEqual([...choices].sort(), ['bat0', 'bat1', 'bat2', 'watch0', 'watch1', 'watch2']);
+  const geometry = outlines(models.nets);
+  try {
+    assert.equal(geometry.instanceCount, 512);
+    for (const name of ['star', 'butterfly', 'crystal']) {
+      const a = geometry.attributes[name],
+        net = models.nets[name];
+      const table = net.table();
+      assert.equal(a.count, 512);
+      assert.equal(a.itemSize, 2);
+      for (let i = 0; i < 512; i++) {
+        const j = 2 * ((i * 673) % net.count);
+        assert.equal(a.getX(i), table[j]);
+        assert.equal(a.getY(i), table[j + 1]);
+      }
+    }
+  } finally {
+    geometry.dispose();
+  }
+});
+
 test('a twin bell takes two independent samples without increasing the light count', () => {
   const verse = new Float32Array(12);
   verse[10] = 0.86;
@@ -125,7 +160,14 @@ test('a twin bell takes two independent samples without increasing the light cou
 });
 
 test('quiet, bass-heavy and bright music can all reach the entire sculpture and greeting lists', () => {
-  for (const sound of [quiet, [0.75, -0.5, 0.75, 0.3], [0.63, 0.79, 0.24, 0.34]]) {
+  for (const sound of [
+    quiet,
+    [0.75, -0.5, 0.75, 0.3],
+    [0.63, 0.79, 0.24, 0.34],
+    [0.8, 0.8, 0.9, 0.88],
+    [-0.8, -0.8, -0.8, -0.8],
+    [-0.76, 0.98, -0.62, 0.2],
+  ]) {
     const rng = random(3);
     const words = new Set(),
       shapes = new Uint16Array(motifs.length);

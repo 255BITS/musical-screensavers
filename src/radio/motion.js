@@ -6,7 +6,7 @@ import { controls } from './response.js';
 // display clock drifts past a 30 Hz boundary. The small glints and plucks
 // can still use the very latest attack.
 const rates = {
-  redshift: 0.77,
+  redshift: 0.71,
   vitrail: 0.69,
   metropolis: 0.73,
   mosaic: 0.71,
@@ -15,6 +15,15 @@ const rates = {
   julia: 0.82,
   prism: 0.88,
   terrain: 0.9,
+  cymatics: 0.67,
+  magnetar: 0.78,
+  polar: 0.83,
+  shoal: 0.84,
+  koi: 0.9,
+  nautilus: 0.94,
+  tesla: 0.84,
+  opal: 0.79,
+  vault: 0.74,
 };
 
 function state() {

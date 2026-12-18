@@ -88,8 +88,9 @@ uniform float springWave;
 varying vec3 ink;
 float gust(vec3 p,vec4 v) {
   float gust=sin(p.x*.947+p.z*.161-tempo*1.16+v.x*.591);
-  float passage=crest(.5+.048*p.x+.049*p.z);
-  return .216*gust+.13*v.y+.13*action.y+.127*windShift+.145*lift+.116*sound.x+.078*passage;
+  // A stem carries the weight of the flower. Move it with the filtered
+  // downbeat and let the light cross the tips much faster than the wind.
+  return .216*gust+.13*v.y+.13*action.y+.127*windShift+.197*lift+.116*sound.x;
 }
 `;
 
@@ -120,7 +121,7 @@ function blades(w, anchors, settings) {
       ink=mix(stemTint,tipTint,.439+.418*plant.z+.224*b.z);
       ink*=.347+u*(.686+.258*b.w+.173*a.y);
       float wave=crest(.5+.078*here.x+.04*here.z);
-      ink*=shimmer(.438*wave+.158*sound.y);
+      ink*=shimmer(.458*wave*smoothstep(.39,.95,u)+.158*sound.y);
       ink=mix(ink,fogColor,smoothstep(11.,31.,distance(cameraPosition,p))*.719);
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }
@@ -200,7 +201,7 @@ function flowers(w, anchors, settings) {
       float open=.76+.11*sun+.12*a.w+.11*action.x;
       float heat=crest(.5+.061*here.x+.052*here.z);
       open*=.27+.73*now;
-      open=clamp(open+.227*heat+.13*sound.y,.06,1.16);
+      open=clamp(open+.157*lift+.13*sound.y,.06,1.16);
       float h=(.448+.123*plant.x+.057*field.x)*(.56+.44*now);
       float size=(.436+.119*plant.y+.068*a.y)*(.361+.639*now);
       float u=(part<.5 || part>2.5)?position.y:1.;
@@ -218,7 +219,7 @@ function flowers(w, anchors, settings) {
           int i=int(clamp(floor(2.5+2.41*plant.z+.478*plant.x),0.,4.));
           ink=petals[i]*(.671+u*1.327+.169*b.z);
           ink=mix(ink,vec3(.893,.287,.077),.32*(1.-smoothstep(.013,.161,u)));
-          ink*=shimmer(.251*heat+.064*strike.y);
+          ink*=shimmer((.49*heat+.064*strike.y)*smoothstep(.035,.182,u));
         }else{
           ink=mix(vec3(1.,.553,.061),vec3(.442,.122,.004),smoothstep(.041,.187,u));
         }

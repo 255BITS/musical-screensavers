@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { instruments } from '../../src/transitions/direction.js';
-import { names } from '../../src/radio/catalog.js';
+import cards from '../../src/transitions/scenes.json' with { type: 'json' };
 import { launch } from '../browser.mjs';
 
+const names = Object.keys(cards);
 for (const disable of [false, true]) {
   const browser = await launch({ disable });
   const page = await browser.newPage({ viewport: { width: 1332, height: 800 } });
@@ -34,7 +35,7 @@ for (const disable of [false, true]) {
     await ready();
     assert.equal(await page.locator('#from option').count(), names.length);
     assert.equal(await page.locator('#style option').count(), 1 + instruments.length);
-    assert.equal(await page.locator('#music option').count(), 4);
+    assert.equal(await page.locator('#music option').count(), 6);
     assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'false');
     assert.equal(await page.evaluate(() => window.studyAudio.muted), true);
     for (const [width, height] of [
@@ -93,6 +94,46 @@ for (const disable of [false, true]) {
           fingerprint,
         };
       });
+    const panels = async (study) => {
+      await page.click('#' + study);
+      await ready();
+      assert.equal(await page.locator('#' + study).getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('#paths').isVisible(), study === 'flights');
+      return inspect();
+    };
+    const full = await inspect();
+    const diagram = await panels('flights');
+    assert.equal(diagram.fingerprint, full.fingerprint);
+    assert.ok(diagram.peak < 0.01, 'both draws must agree behind the overlay');
+    assert.ok(
+      await page.evaluate(() => {
+        const c = document.getElementById('paths').getContext('2d');
+        return c.getImageData(0, 0, 960, 540).data.filter((v, i) => i % 4 === 1 && v > 135).length > 800;
+      })
+    );
+    if (!disable && process.argv.includes('--preview')) {
+      await page.locator('#position').evaluate((bar) => {
+        bar.value = '43';
+        bar.dispatchEvent(new Event('input'));
+      });
+      await page.mouse.move(0, 0);
+      await page.screenshot({
+        path: 'previews/afterimages-lab.jpg',
+        type: 'jpeg',
+        quality: 93,
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+    const music = await panels('musicInput');
+    assert.equal(music.fingerprint, full.fingerprint);
+    assert.ok(music.peak > 0.04, 'music reaches the transition');
+    await page.selectOption('#music', '3');
+    await ready();
+    assert.ok((await inspect()).peak < 0.01, 'silence against silence');
+    await page.selectOption('#music', '0');
+    await ready();
+    assert.equal((await panels('timing')).fingerprint, full.fingerprint);
     const signal = [];
     for (const kind of instruments) {
       await page.selectOption('#style', kind);
@@ -125,7 +166,7 @@ for (const disable of [false, true]) {
       assert.notEqual(await page.inputValue('#from'), await page.inputValue('#to'));
       assert.match(await page.locator('#status').textContent(), /Variation 2/);
     }
-    for (const n of ['0', '1', '2', '3']) {
+    for (const n of ['0', '1', '2', '3', '4']) {
       await page.selectOption('#music', n);
       await ready();
       const quiet = n === '3';
@@ -173,6 +214,77 @@ for (const disable of [false, true]) {
         assert.ok(atEnd > 2.99 && paused, 'Incomplete clip ' + n + ' at ' + atEnd);
       }
     }
+    // Try a file of our own with the picker and then drop another one.
+    // The first three seconds are silent, the rest have opposite stereo phases.
+    const inputName = 'Song <for two> & one very long shared performance.wav';
+    const wav = Buffer.alloc(44 + 8000 * 6 * 4);
+    wav.write('RIFF');
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(2, 22);
+    wav.writeUInt32LE(8000, 24);
+    wav.writeUInt32LE(32000, 28);
+    wav.writeUInt16LE(4, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write('data', 36);
+    wav.writeUInt32LE(wav.length - 44, 40);
+    for (let j = 24000; j < 48000; j++) {
+      const x = Math.trunc(9400 * Math.sin(j * 0.086));
+      wav.writeInt16LE(x, 44 + 4 * j);
+      wav.writeInt16LE(-x, 46 + 4 * j);
+    }
+    await page.setInputFiles('#file', { name: inputName, mimeType: 'audio/wav', buffer: wav });
+    await page.locator('.song').waitFor();
+    await ready();
+    assert.equal(await page.locator('#track').textContent(), inputName);
+    assert.ok(+(await page.inputValue('#cue')) > 0);
+    for (const width of [1332, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 880 });
+      assert.ok(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth));
+    }
+    await page.setViewportSize({ width: 1332, height: 800 });
+    const localSound = async (start) => {
+      await page.evaluate((start) => {
+        const selector = document.querySelector('#cue');
+        window.lastClip = window.studyAudio.src;
+        selector.value = start;
+        selector.dispatchEvent(new Event('input'));
+      }, start);
+      await page.waitForFunction(
+        () => window.studyAudio.src !== window.lastClip && window.studyAudio.readyState >= 2
+      );
+      await ready();
+      return page.evaluate(() => {
+        const wav = atob(window.studyAudio.src.split(',')[1]);
+        if (wav.length !== 288044 || wav.slice(0, 4) !== 'RIFF')
+          throw Error('Expected three seconds of stereo PCM');
+        return [...wav.slice(24044, 256044)].some((v) => v.charCodeAt(0) !== 0);
+      });
+    };
+    assert.equal(await localSound('0'), false);
+    assert.equal(await localSound('30'), true);
+    await page.selectOption('#music', '1');
+    await ready();
+    assert.ok(await page.isHidden('.song'));
+    await page.selectOption('#music', '5');
+    await ready();
+    assert.equal(await page.inputValue('#cue'), '30');
+    await page.evaluate(() => {
+      const files = new DataTransfer();
+      files.items.add(new File([new Uint8Array(12)], 'unreadable.wav', { type: 'audio/wav' }));
+      dispatchEvent(new DragEvent('drop', { dataTransfer: files }));
+    });
+    await page.waitForFunction(() =>
+      document.querySelector('#local').textContent.startsWith('Could not read')
+    );
+    assert.equal(await page.inputValue('#music'), '5');
+    await page.click('#forget');
+    await ready();
+    assert.equal(await page.inputValue('#music'), '0');
+    assert.equal(await page.locator('#music option').count(), 6);
+    assert.equal(await page.locator('#track').textContent(), '');
     assert.deepEqual(errors, []);
     console.log(
       disable ? 'Canvas' : 'WebGL',

@@ -1,4 +1,6 @@
 import { TAU, smooth } from '../random.js';
+import { circulation, waxDrop } from './wax.js';
+import { tracery, marble } from './encounters.js';
 import { orbit, spiral, dive } from './infinity.js';
 
 const { sin, cos, abs, PI } = Math;
@@ -19,13 +21,67 @@ function fill(c, tint, edge, width = 1.73) {
   if (edge) line(c, edge, width);
 }
 
-export function agate({ c, t, m, a, b, d, colors, wash, punch, inflect, gradient, w, h }) {
-  c.rotate(0.21 * sin(0.47 * t) + 0.3 * wash[1]);
+export function agate({
+  c,
+  t,
+  m,
+  a,
+  b,
+  d,
+  colors,
+  wash,
+  punch,
+  inflect,
+  gradient,
+  w,
+  h,
+  design,
+  tideIn,
+  mass,
+}) {
+  const plan = marble(design);
+  c.rotate(0.21 * sin(0.47 * t) + 0.3 * wash[1] + (plan.cut ? plan.slant : 0));
+  if (plan.cut === 1) {
+    const spin = t * 0.16 * plan.stroke;
+    const step = Math.hypot(w, h) / 82;
+    c.translate(172 * cos(spin) + 114 * tideIn[0], 129 * sin(spin) + 53 * wash[0]);
+    const seam = gradient(-w, 0, w, 0, '#ff8133', warm, '#ffb749');
+    for (let j = 119; j >= 1; j--) {
+      const u = j * step,
+        flute = j * 0.13,
+        band = m[j % 12];
+      c.beginPath();
+      for (let k = 0; k < 144; k++) {
+        const a0 = (k * TAU) / 144;
+        const q = a0 + flute * 0.15 + 0.046 * t;
+        const ring =
+          1 +
+          0.126 * cos(q * 3 + spin) +
+          0.061 * sin(6 * q + flute + t * 0.17) +
+          0.057 * sin(9 * q + 3 * plan.spacing) +
+          0.018 * b[k][1];
+        const radius = u * ring;
+        c.lineTo(
+          radius * cos(a0) + 53 * sin(flute * 0.56 + t * 0.12),
+          radius * sin(a0) + 32 * cos(0.73 * flute + t * 0.14)
+        );
+      }
+      const luma = 21 + 13 * cos(0.71 * j + 0.418 * t) + 11 * band + 6 * a[j][1];
+      const hueAt = 202 + 42 * plan.stroke + 61 * sin(0.14 * j + spin) + 36 * mass[0] + 21 * plan.slant;
+      const pigment = 'hsl(' + hueAt + ' 69% ' + luma + '%)';
+      // A broad vein with a thinner mineral deposit along its edge.
+      c.closePath();
+      line(c, pigment, step * 1.87);
+      line(c, j % 10 === 3 ? seam : hue(hueAt + 18 * d[j][1], luma + 17, 0.51), 1.37 + 1.01 * punch[j % 4]);
+    }
+    return;
+  }
   const span = Math.max(w, h) * 1.61;
   const ink = gradient(-w, 0, w, 0, colors[0], colors[1], colors[2]);
   const swing = 63 + 54 * punch[0] + 16 * d[33][1];
-  const folds = Array.from({ length: 128 }, (_, i) => {
-    const x = (i / 64 - 1) * span;
+  const steps = plan.cut === 2 ? 229 : 128;
+  const folds = Array.from({ length: steps }, (_, i) => {
+    const x = ((2 * i) / steps - 1) * span;
     return [x, 0.71 * sin(0.0041 * x + t * 0.48) + 0.068 * b[i][0] + 0.42 * wash[0]];
   });
   for (let j = 0; j < 157; j++) {
@@ -33,14 +89,23 @@ export function agate({ c, t, m, a, b, d, colors, wash, punch, inflect, gradient
     const k = j / 157;
     c.beginPath();
     for (const [x, z] of folds) {
+      if (plan.cut === 2) {
+        const phase = x * 0.021 * plan.spacing + 0.221 * t;
+        const u = y + ((146 + 56 * wash[1]) * plan.stroke * cos(phase)) / (1 + 1.3 * sin(phase) ** 2);
+        const p = x + 71 * sin(0.013 * u - 0.17 * t) + 32 * z;
+        c.lineTo(p, u + swing * cos(0.023 * p + 0.11 * t + z) + 19 * sin(0.004 * y + 0.56 * t));
+        continue;
+      }
       const q = x + 0.16 * y + 213 * sin(0.006 * y + 0.54 * t) + 39 * z;
       const r = y + 0.28 * x + swing * cos(0.0091 * x + 0.004 * y + 0.83 * t + 0.31 * inflect[0]);
       const s = 3.2 / (1 + 0.000004 * (q * q + r * r)) + 0.69 * sin(y * 0.01 + 0.38 * t);
       c.lineTo(q * cos(s) - r * sin(s), q * sin(s) + r * cos(s));
     }
     const color = hue(
-      953 * k - 33 * t + 37 * a[j][1] + 51 * wash[0],
-      33 + 27 * sin(j * 0.24 + t) + 17 * m[j % 12],
+      (plan.cut ? 211 + plan.stroke * 76 + 78 * sin(11 * k + 0.37 * t) : 953 * k - 33 * t) +
+        37 * a[j][1] +
+        51 * wash[0],
+      (plan.cut ? 24 : 33) + 22 * sin(j * 0.24 + t) + 13 * m[j % 12],
       0.77
     );
     line(c, color, 24 + 11 * sin(j * 0.34) + 9 * punch[1]);
@@ -226,14 +291,15 @@ export function eclipse({ t, c, oval, spot, a, b, d, m, wash, punch, inflect, co
   spot(r * cos(t * 0.17), r * sin(t * 0.17), 156, '#fffde3d8');
   oval(16 * cos(0.33 * t), 15 * sin(0.26 * t), r - 3, r - 3, '#040716');
 }
-export function vitrail({ c, t, m, a, b, d, oval, colors, wash, punch, inflect, w, h }) {
+export function vitrail({ c, t, m, a, b, d, oval, colors, wash, punch, inflect, w, h, design }) {
+  const { petals, twist, tips } = tracery(design);
   const distance = Math.hypot(w, h) * 1.38;
   for (let j = 12; j >= 0; j--) {
     const q = (j + frac(t * 0.58)) / 13;
     const r = distance * Math.pow(q, 2.16);
     c.save();
     c.translate(98 * cos(0.24 * t + 2 * q), 64 * sin(0.36 * t + 3 * q));
-    c.rotate(0.24 * t + q * (1.17 + 0.21 * wash[1]) + 0.24 * sin(12 * q + 0.11 * inflect[0]));
+    c.rotate(twist * (0.19 * t + q * (1.17 + 0.21 * wash[1])) + 0.24 * sin(12 * q + 0.11 * inflect[0]));
     c.globalAlpha = smooth(0, 0.147, q) * (1 - smooth(0.917, 1, q));
     for (let i = 0; i < 12; i++) {
       const k = i + 12 * ((j - Math.floor(t * 0.58) + 1024) & 15);
@@ -246,12 +312,12 @@ export function vitrail({ c, t, m, a, b, d, oval, colors, wash, punch, inflect, 
       fill(c, colors[k % 3] + 'a0', night, 4);
       oval(r, 0, r * 0.22, y * 0.85, night);
       oval(r, 0, r * 0.216, y * 0.81, warm, 2);
-      for (let l = 0; l < 7; l++) {
-        const phi = (l * TAU) / 7 + 0.27 * b[k][3] + 0.42 * wash[3];
+      for (let l = 0; l < petals; l++) {
+        const phi = (l * TAU) / petals + 0.27 * b[k][3] + 0.42 * wash[3];
         oval(
           r + 0.116 * r * cos(phi),
           y * 0.46 * sin(phi),
-          r * 0.053,
+          r * (tips ? 0.041 : 0.053),
           y * (0.231 + 0.146 * punch[0]),
           hue(45 * i + 21 * t + 81 * a[k][0])
         );
@@ -403,7 +469,9 @@ export function bloom({ c, t, a, b, d, m, gradient, oval, spot, punch, wash, inf
   spot(0, 0, 87, colors[2] + 'df');
   for (let i = 0; i < 81; i++) oval(a[i][2] * 47, d[i][3] * 49, 4, 4, warm);
 }
-export function lava({ c, t, w, h, a, b, d, m, punch, inflect, wash }) {
+export function lava(frame) {
+  const { c, t, w, h, design, v, a, b, d, m, punch, wash } = frame;
+  const plan = circulation(design);
   const state = raster(a);
   const { canvas, ctx, image } = state;
   const width = canvas.width,
@@ -411,10 +479,11 @@ export function lava({ c, t, w, h, a, b, d, m, punch, inflect, wash }) {
   const grid = (state.grid ??= new Float32Array(width * height));
   grid.fill(0);
   for (let i = 0; i < 21; i++) {
-    const q = t * (0.263 + 0.077 * a[i][1]) + 2.4 * i + d[i][1];
-    const x = width * 0.5 + 121 * cos(q) + 17 * b[i][2] + 11 * inflect[1];
-    const y = height * 0.5 + 69 * sin(q * 0.81 + 0.93 * i) + 9 * a[i][0];
-    const r = 24 + 13 * m[i % 12] + 7 * d[i][3] + 8 * punch[i % 4];
+    const field = i % 3 === 0 ? a : i % 3 === 1 ? b : d;
+    const [u, q, z, breathe] = waxDrop(plan, t, field[i], i, v, frame, (state.drop ??= []));
+    const x = width * 0.5 + 339 * (u - 0.5);
+    const y = height * 0.5 - 254 * (q - 0.5);
+    const r = 20 + 7 * m[i % 12] + 2.8 * d[i][3] + 3.1 * punch[i % 4] + 6.1 * breathe + 8.9 * (z - 0.5);
     const rr = 1 / (r * r);
     for (let row = Math.max(1, Math.floor(y - 1.5 * r)); row < Math.min(height - 1, y + 1.5 * r); row++) {
       const dy = (row - y) ** 2;

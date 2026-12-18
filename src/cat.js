@@ -1,5 +1,6 @@
+import { lightVisitor } from './visitors.js';
 import { tabbyPerformance } from './tabby.js';
-import { smooth } from './random.js';
+import { clamp, mix, smooth } from './random.js';
 import { shimmer } from './lighting.js';
 import { Parts, velvet, knit, gold, PI, lit, vec } from './craft.js';
 
@@ -161,16 +162,20 @@ export function dozing(w, x, z, yaw = 0.37) {
     return fan;
   });
   const closed = lids.map((l) => l.bake(face));
+  const pupils = [];
   const eyes = sides.map((s) => {
     const b = new Parts(w);
     b.ball(0x391923, 0, 0, 0, 0.095, 0.075, 0.021, null, 20);
     b.ball(lit(0xadac55, 0.15), 0, 0, 0.009, 0.083, 0.063, 0.021, null, 20);
-    b.ball(0x17212b, -s * 0.012, 0.004, 0.021, 0.048, 0.061, 0.015, null, 18);
+    // Keep the firelight on the cornea while the pupil tracks the visitor.
+    const iris = new Parts(w);
+    iris.ball(0x111824, 0, 0, 0, 0.047, 0.059, 0.015, null, 20);
     b.ball(lit(0xffedcf, 1.93), -0.023, 0.031, 0.036, 0.014, 0.015, 0.006);
     b.ball(lit(0xffdb8c, 0.87), 0.017, -0.016, 0.037, 0.006, 0.006, 0.004);
     const eye = b.bake(face);
     eye.position.set(0.157 * s, -0.01, 0.293);
     eye.rotation.y = s * 0.334;
+    pupils.push(iris.bake(eye));
     return eye;
   });
   const throat = new Parts(w);
@@ -221,6 +226,9 @@ export function dozing(w, x, z, yaw = 0.37) {
   }
   mote.glow(0, 0, 0, 0.216, 0xffcd67, 1.244, 0, 0.49);
   const crystal = mote.bake(torso);
+  const visitor = lightVisitor(w, torso);
+  const gaze = vec(),
+    inverse = face.quaternion.clone();
   const cycle = tabbyPerformance(w.models.nets, w.seed);
   w.begin = (t, length) => cycle.begin(t, length, w.take.sound);
   w.simulations.push((_dt, air, time) => cycle.step(time, air));
@@ -245,7 +253,8 @@ export function dozing(w, x, z, yaw = 0.37) {
     foreleg.position.copy(shoulder).addScaledVector(arm, 0.5);
     foreleg.scale.y = arm.length();
     foreleg.quaternion.setFromUnitVectors(up, arm.normalize());
-    crystal.visible = p.mote > 0.005;
+    visitor(p, t);
+    crystal.visible = p.toy === 0 && p.mote > 0.005;
     if (crystal.visible) {
       crystal.position.set(p.moteX, p.moteY, p.moteZ);
       crystal.rotation.z = t * 1.76 + p.reach * 0.34;
@@ -257,10 +266,26 @@ export function dozing(w, x, z, yaw = 0.37) {
       -0.19 + 0.245 * p.turn - 0.038 * p.up,
       -0.221 + 0.217 * p.up + 0.072 * p.roll + 0.013 * breath
     );
+    // Share tracking between head and eyes. What is left after the
+    // head turn is a small glance in face coordinates. A bat can pass
+    // quite close, so cap the turn before the target leaves the frame.
+    gaze.set(0, 0, 1);
+    if (p.mote > 0) {
+      gaze.set(p.moteX, p.moteY, p.moteZ).sub(face.position);
+      const yaw = clamp(Math.atan2(gaze.x, gaze.z), -0.72, 0.528);
+      const pitch = clamp(Math.atan2(-gaze.y, Math.hypot(gaze.x, gaze.z)), -0.349, 0.446);
+      face.rotation.y = mix(face.rotation.y, yaw, 0.76 * p.mote);
+      face.rotation.x = mix(face.rotation.x, pitch, 0.61 * p.mote);
+      gaze.applyQuaternion(inverse.copy(face.quaternion).invert()).normalize();
+    }
     for (let i = 0; i < 2; i++) {
       const s = sides[i];
       const squint = p.eyes * (1 + 0.11 * s * p.turn);
-      eyes[i].position.x = 0.157 * s + 0.015 * p.follow;
+      const glance = Math.tanh(gaze.x * 4.37) * p.mote;
+      const high = Math.tanh(gaze.y * 3.45) * p.mote;
+      pupils[i].position.set(-s * 0.011 + 0.024 * glance, 0.002 + 0.011 * high, 0.021);
+      pupils[i].scale.set(1 - 0.157 * p.mote - 0.17 * Math.abs(glance), 1 - 0.186 * p.mote, 1);
+      eyes[i].position.x = 0.157 * s;
       eyes[i].visible = squint > 0.149;
       eyes[i].scale.y = Math.max(0.015, squint);
       closed[i].visible = squint <= 0.149;

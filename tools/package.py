@@ -1,5 +1,6 @@
 """Package the Steam installation and the optional offline player kit."""
 
+import base64
 import hashlib
 import json
 import zipfile
@@ -15,6 +16,7 @@ FILES = (
     "PLAYER.md",
     "previews/player-buttons.jpg",
     "examples/playlist.js",
+    "examples/meter.mjs",
     "models/letterpress/alphabets.bin",
     "src/transport/press.js",
     "src/transport/network.js",
@@ -33,13 +35,24 @@ FILES = (
 )
 
 
+def check_viewer(html):
+    # The viewer itself is compressed. Development builds are marked
+    # outside the payload so they cannot slip into the installer ZIP.
+    header, opening, rest = html.partition(b"<script>")
+    script, closing, _ = rest.partition(b"</script>")
+    if b'name="midwinter-debug"' in header or b"window.preview" in script:
+        raise ValueError("Use a release build of Midwinter Express")
+    digest = base64.b64encode(hashlib.sha256(script).digest())
+    if not opening or not closing or b"'sha256-" + digest + b"'" not in header:
+        raise ValueError("Missing or damaged viewer script")
+
+
 def pack(root):
     info = json.loads((root / "package.json").read_text())
     name = f"midwinter-express-{info['version']}"
     dest = root / f"dist/{name}.zip"
     entries = {p: (root / p).read_bytes() for p in FILES}
-    assert b"Midwinter performance" not in entries["dist/midwinter-express/index.html"]
-    assert b"window.preview" not in entries["dist/midwinter-express/index.html"]
+    check_viewer(entries["dist/midwinter-express/index.html"])
     entries["SHA256SUMS"] = "".join(
         f"{hashlib.sha256(data).hexdigest()}  {key}\n" for key, data in entries.items()
     ).encode()

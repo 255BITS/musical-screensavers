@@ -90,10 +90,12 @@ function city(w, b, rng) {
       float note=bands[int(mod(style.w,12.))];
       float t=sin(.56*clock+style.w+g.w*1.41);
       float power=.33+.26*g.z+.28*v.x+.176*t;
-      float sweep=crest(.5+.017*here.x);
+      // A few rooms answer the beat as it climbs each block. Their bands
+      // still carry the tune between crests.
+      float sweep=crest(.48+.017*here.x+.022*here.y)*smoothstep(.061,.5,v.y+.47*g.y);
       vec3 blue=vec3(.193,.66,1.);
       ink=mix(vec3(1.,.466,.122),blue,smoothstep(-.49,.51,style.z+.53*v.z));
-      ink*=clamp(power,.026,.831)+.74*sweep+.55*note*(.67+.41*g.y);
+      ink*=clamp(power,.026,.831)+.58*sweep+.55*note*(.67+.41*g.y);
       ink=mix(ink,vec3(.12,.16,.31),.013*max(0.,-here.z-9.));
       gl_Position=projectionMatrix*viewMatrix*vec4(here+vec3(position.xy*style.xy,0.),1.);
     }
@@ -162,7 +164,12 @@ function clockTower(w, b) {
       b.soft(i % 2 ? navy : alabaster, i * 0.382, 2.648, 0.915, 0.33, 3.259, 0.26);
       for (let j = 0; j < 5; j++) {
         b.box(
-          lit(i % 2 === 0 ? 0xffb84f : 0xff833a, i % 2 === 0 ? 0.94 : 0.46, 0.18 + i * 3.25 + j, lamp.house),
+          lit(
+            i % 2 === 0 ? 0xffb84f : 0xff833a,
+            i % 2 === 0 ? 0.94 : 0.46,
+            0.18 + i * 3.25 + j,
+            (i + j) % 2 ? lamp.steady : lamp.house
+          ),
           i * 0.382,
           1.423 + 0.446 * j,
           1.05,
@@ -328,7 +335,15 @@ function airship(w, rng) {
   b.soft(navy, 0, -1.264, 0, 1.928, 0.483, 0.642, null, 0.27);
   b.soft(copper, 0, -1.482, 0, 1.646, 0.147, 0.568);
   for (let j = 0; j < 7; j++)
-    b.soft(lit(0xffac42, 1.832, 0.18 + j, lamp.house), -0.685 + 0.23 * j, -1.233, 0.329, 0.154, 0.202, 0.033);
+    b.soft(
+      lit(0xffac42, 1.832, 0.18 + j, j % 2 ? lamp.steady : lamp.house),
+      -0.685 + 0.23 * j,
+      -1.233,
+      0.329,
+      0.154,
+      0.202,
+      0.033
+    );
   b.soft(goldLeaf, 0, 0, 0.911, 2.413, 0.892, 0.164, null, 0.21);
   b.soft(midnightBlue, 0, 0, 0.974, 2.337, 0.803, 0.132, null, 0.23);
   const bars = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
@@ -431,7 +446,7 @@ function fountains(w, rng) {
       }
       st=position.xy;
       vec4 eye=modelViewMatrix*vec4(point,1.);
-      float radius=mix(.112,.039,tail)*(.858+.367*b.y)*shimmerSize(strike.y);
+      float radius=mix(.112,.039,tail)*(.858+.367*b.y)*shimmerSize(lift);
       eye.xy+=st*radius;
       gl_Position=projectionMatrix*eye;
       vec3 tint=mix(vec3(1.,.133,.201),vec3(.075,.794,1.),smoothstep(-.54,.526,c.w));
@@ -439,7 +454,7 @@ function fountains(w, rng) {
       hue=mix(hue,vec3(1.,.973,.739),.46*(1.-tail));
       float space=smoothstep(.244,.413,gl_Position.x/gl_Position.w);
       fade*=1.-titleZone*.976*space;
-      hue*=fade*(1.-tail)*(1.818+.341*cos(clock*14.+float(j)*11.))*shimmer(.54*sound.z+.42*strike.y);
+      hue*=fade*(1.-tail)*(1.818+.341*cos(clock*14.+float(j)*11.))*shimmer(.54*sound.z+.47*(1.-tail)*mix(lift,strike.y,smoothstep(-.36,.48,c.y)));
     }
   `,
     /* glsl */ `

@@ -1,5 +1,6 @@
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 import { attachHistory, history } from './history.js';
+import { circulation, waxDrop } from './wax.js';
 import { shader } from '../world.js';
 import { studio, stageGLSL, sheet, scatter, backdrop, additive } from './stage.js';
 
@@ -71,34 +72,31 @@ export function lava(models, seed) {
   const wax = new MarchingCubes(48, shader(w.uniforms, vert, frag), false, false, 32000);
   wax.frustumCulled = false;
   w.scene.add(wax);
+  const course = circulation(w.design);
+  const point = new Float32Array(4);
   const drops = Array.from({ length: 21 }, (_, i) => w.sample(i % 3));
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose,
-      { punch, inflect, wash, reverb } = w.movement.response;
+      { punch, reverb } = w.movement.response;
     wax.reset();
     for (let i = 0; i < drops.length; i++) {
-      const a = drops[i],
-        phase = i * 2.39996 + a[2] * 1.76;
-      const f = t * (0.252 + 0.072 * a[0]) + 0.193 * wash[1] + phase;
-      const x = 0.5 + (0.219 + 0.079 * Math.sin(phase) + 0.017 * reverb[0]) * Math.cos(f) + 0.019 * v[9];
-      const y =
-        0.5 +
-        (0.176 + 0.033 * a[5]) * Math.sin(0.68 * f + 0.52 * phase + 0.17 * a[3]) +
-        0.034 * inflect[0] * Math.sin(phase);
-      const z = 0.5 + 0.198 * Math.sin(0.82 * f + phase * 0.59) + 0.048 * a[1];
+      const a = drops[i];
+      const [x, y, z] = waxDrop(course, t, a, i, v, w.movement.response, point);
       const size = i % 4 === 0 ? 0.35 : 0.91 + 0.24 * a[6] + 0.17 * reverb[2];
       const note = w.movement.resonance[i % 12];
-      const fuel = size * (0.81 + 0.29 * note + 0.21 * punch[i % 4] + 0.19 * Math.sin(1.47 * f + a[4]));
+      const fuel = size * (0.81 + 0.29 * note + 0.21 * punch[i % 4] + point[3]);
       wax.addBall(x, y, z, Math.max(0.17, fuel), 53);
     }
     wax.update();
     const angle = 0.48 * Math.sin(t * 0.188) + 0.36 * v[4];
-    const r = 2.07 + 0.19 * v[6] + 0.11 * Math.cos(0.136 * t);
+    // Frame the full orbit. Fit changes with the camera, never with a note
+    // or the current mesh bounds, so merging drops cannot jerk the lens.
+    const r = 2.445 + 0.067 * v[6] + 0.045 * Math.cos(0.136 * t);
     w.view(
       [r * Math.sin(angle), 0.197 * v[5], r * Math.cos(angle)],
-      [0.12 * v[8], 0.083 * v[7], 0],
-      39,
+      [0.085 * v[8], 0.032 * v[7], 0],
+      44.1,
       1.27
     );
   });

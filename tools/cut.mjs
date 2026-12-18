@@ -72,7 +72,31 @@ export const crossingClips = [
   ['moonbell', 60, 2191386903, 2.95, 'fireflies'],
 ].map(([name, at, seed, fade, transition]) => ({ name, seed, transition, fade, in: at - 0.5 * fade }));
 
-export function excerpt(gallery) {
+// One two-bar phrase for each world in Afterimages. Every transition
+// family gets a single solo. The learned clock handles its local timing.
+export const afterimagesClips = [
+  ['polar', 709, '', 0],
+  ['nautilus', 526, 'lotus', 2.86],
+  ['magnetar', 709, 'droplets', 2.94],
+  ['vault', 2067704634, 'weave', 2.68],
+  ['koi', 709, 'comet', 2.67],
+  ['cymatics', 526, 'ink', 2.46],
+  ['tesla', 709, 'honeycomb', 2.57],
+  ['metropolis', 2067704634, 'wave', 2.25],
+  ['opal', 526, 'folds', 2.53],
+  ['medusa', 2191386903, 'fireflies', 2.84],
+  ['octopus', 2067704634, 'ribbons', 2.92],
+  ['pulsar', 6709, 'wormhole', 2.64],
+  ['julia', 2067704634, 'spiral', 2.98],
+].map(([name, seed, transition, fade], i) => ({
+  name,
+  seed,
+  transition: transition || undefined,
+  fade,
+  in: i === 0 ? 0 : 1 + i * 4 - fade / 2,
+}));
+
+export function excerpt(gallery, fadeAt = Infinity) {
   const clips = gallery || [
     // Arrive with the sleigh and stay for the writing on the lake.
     { name: 'wishes', in: 0, seed: 1, start: -2.85 },
@@ -80,7 +104,7 @@ export function excerpt(gallery) {
     // Keep the edit on the downbeat as the trains exchange directions.
     { name: 'railway', in: 12.8, seed: 28, start: -3.14 },
     { name: 'railway', in: 19.2, seed: 19, start: -13.4, length: 26, fade: 0 },
-    { name: 'hearth', in: 25.6, seed: 23, start: -4.18, length: 15 },
+    { name: 'hearth', in: 25.6, seed: 17, start: -4.18, length: 15 },
     { name: 'hearth', in: 32, seed: 2, start: -4.55, length: 15, fade: 0.62 },
     { name: 'illumination', in: 38.4, seed: 713, length: 28 },
   ];
@@ -103,10 +127,12 @@ export function excerpt(gallery) {
       this.outgoing = q < 1 && index > 0 ? entries[index - 1] : null;
       if (this.outgoing) this.outgoing.elapsed = t - this.outgoing.in;
       this.blend = this.outgoing ? 1 - q * q * (3 - 2 * q) : 0;
-      if (gallery && t >= 63) {
+      // The 64-second films request a final fade. Longer tests and
+      // manual skips can arrive at a world that hasn't loaded yet.
+      if (t >= fadeAt && this.current.world) {
         const w = this.current.world;
         w.fullExposure ??= w.exposure;
-        w.exposure = w.fullExposure * Math.max(0, 64 - t) ** 2.4;
+        w.exposure = w.fullExposure * Math.max(0, fadeAt + 1 - t) ** 2.4;
       }
       return changed;
     },

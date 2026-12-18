@@ -6,7 +6,7 @@ import { instruments } from '../src/transitions/direction.js';
 
 delete process.env.FILM;
 delete process.env.SCENE;
-process.env.SEED = '16577';
+process.env.SEED = '16579'; // Overture picks Hearth then Railway on Christmas Eve.
 process.env.MUSIC = '1';
 process.env.DATE = '2027-07-04';
 const file = process.argv[2] || 'build/qa/index.html';
@@ -112,7 +112,21 @@ async function verify(browser, canvas) {
           const residual = Math.sqrt(Math.max(0, (total - (cov * cov) / variance) / variance));
           const repeat = p.draw(half);
           if (String(center.route) !== String(repeat.route)) throw Error('Moved on a repeated timestamp');
-          const stable = window.diff(result, window.snap());
+          const frozen = window.snap();
+          const stable = window.diff(result, frozen);
+          // Isolate the relay on this exact shot, timestamp and music.
+          window.testNoRelay = true;
+          p.draw(half);
+          const unlit = window.snap();
+          delete window.testNoRelay;
+          let relayed = 0;
+          for (let j = 0; j < unlit.length; j += 4) {
+            const delta =
+              Math.abs(frozen[j] - unlit[j]) +
+              Math.abs(frozen[j + 1] - unlit[j + 1]) +
+              Math.abs(frozen[j + 2] - unlit[j + 2]);
+            if (delta > 12) relayed++;
+          }
           if (dense) {
             for (let i = Math.ceil(0.51 * span * 30); i < span * 30; i++) {
               p.draw(start + i / 30);
@@ -133,6 +147,7 @@ async function verify(browser, canvas) {
             entrance,
             exit,
             stable,
+            relayed,
             residual,
             pixels: all,
             outgoing: departing / all,
@@ -160,6 +175,7 @@ async function verify(browser, canvas) {
       assert.ok(data.center > 0.17 && data.center < 0.84);
       assert.ok(data.entrance < 0.3 && data.exit < 0.3, kind + ' endpoint discontinuity');
       assert.ok(data.stable < 0.005, kind + ' flickered on a frozen frame');
+      assert.ok(data.relayed > 48, kind + ' light relay missing from the composition');
       assert.ok(data.pixels > 4800, kind + ' insufficient contrast to measure');
       assert.ok(
         data.outgoing > 0.055 && data.incoming > 0.055,
@@ -259,4 +275,4 @@ for (const canvas of [false, true]) {
     await browser.close();
   }
 }
-console.log('All eight spatial crossings, both renderers, Y buffering, resize and holiday handoff passed.');
+console.log('All twelve spatial crossings, both renderers, Y buffering, resize and holiday handoff passed.');

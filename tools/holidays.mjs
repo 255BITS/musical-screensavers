@@ -106,8 +106,8 @@ async function rollover(browser, canvas) {
         key + ' empty or overexposed, mean ' + outcome.mean + ' contrast ' + outcome.contrast
       );
       if (canvas && key.startsWith('christmas-')) {
-        assert.equal(f.scene, 'illumination');
-        assert.equal(f.title.script, 'Christmas');
+        assert.ok(['wishes', 'railway', 'hearth', 'illumination'].includes(f.scene));
+        if (f.scene === 'illumination') assert.equal(f.title.script, 'Christmas');
       }
       assert.equal(f.edition, key, iso);
       assert.equal(f.days, days, iso);
@@ -203,7 +203,7 @@ async function clockChange(browser) {
   console.log('Clock rewind, abandoned New Year and sleep across midnight passed.');
   await page.close();
 }
-async function christmasTour(browser) {
+async function christmasTour(browser, canvas) {
   process.env.DATE = '2026-12-25T23:55:00';
   const { page, errors } = await open(browser, width, height);
   const { order, crests, last, resources } = await page.evaluate(() => {
@@ -216,10 +216,10 @@ async function christmasTour(browser) {
     for (; last <= 376; last += 5) {
       const f = p.draw(last);
       if (f.scene !== order.at(-1)) order.push(f.scene);
-      if (f.edition !== 'musicbox-day-2026' || gl.isContextLost() || gl.getError())
+      if (f.edition !== 'musicbox-day-2026' || gl?.isContextLost() || gl?.getError())
         throw Error('Christmas Day changed unexpectedly');
       if (f.scene === 'hearth' && f.cat && !crests.includes('hearth')) crests.push('hearth');
-      if (f.title?.words && !crests.includes(f.scene)) crests.push(f.scene);
+      if ((f.title?.words || f.title?.script) && !crests.includes(f.scene)) crests.push(f.scene);
       resources = [f.geometries, f.textures, f.programs];
       if (order.length > 5 && order.at(-1) === 'musicbox') break;
     }
@@ -237,6 +237,12 @@ async function christmasTour(browser) {
   }, last + 1);
   assert.equal(after.scene, 'midnight');
   assert.equal(after.days, 6);
+  if (canvas) {
+    assert.deepEqual(errors, []);
+    console.log('Christmas Day paper tour', order.join(' '));
+    await page.close();
+    return;
+  }
   assert.ok(
     after.geometries < resources[0] / 2 && after.textures < resources[1] && after.programs < resources[2]
   );
@@ -246,6 +252,84 @@ async function christmasTour(browser) {
     after.textures,
     after.programs,
   ]);
+  await page.close();
+}
+
+// Jump from a live two-plate cut into the general show, then change dates.
+// In particular, an outgoing paper railway must not start another cut.
+async function paperBudget(browser) {
+  process.env.DATE = '2026-12-21';
+  const { page, errors } = await open(browser, 1920, 1080);
+  const frames = await page.evaluate(() => {
+    const c = document.querySelector('canvas'),
+      p = window.preview;
+    const read = (t, display) => {
+      const shot = p.draw(t, undefined, display);
+      if (document.querySelector('canvas') !== c) throw Error('Lost canvas');
+      const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      if (!pixels.some((x, i) => i % 4 !== 3 && x > 90)) throw Error('Empty software buffer');
+      return [c.width, c.height, shot.edition, !!shot.transition];
+    };
+    const first = read(0, 0);
+    // Accelerate the display clock, keeping the simulation clock smooth.
+    for (let i = 1; i <= 20; i++) p.draw(i / 30, undefined, i * 0.247);
+    const slow = read(1, 5.1);
+    p.music();
+    const mid = read(1.7, 5.8);
+    const after = read(5, 9.1);
+    return [first, slow, mid, after];
+  });
+  assert.deepEqual(frames, [
+    [1600, 900, 'christmas-lead-2026', false],
+    [960, 540, 'christmas-lead-2026', false],
+    [736, 414, 'music', true],
+    [960, 540, 'music', false],
+  ]);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function paperTour(browser) {
+  process.env.DATE = '2026-12-19T21:12:00';
+  const { page, errors } = await open(browser, width, height);
+  const { order, transitions, exit, when } = await page.evaluate(() => {
+    const p = window.preview;
+    window.testPlates = true;
+    const order = [],
+      transitions = [];
+    for (let t = 0; t <= 225; t += 0.66) {
+      const f = p.draw(t);
+      if (f.scene === order.at(-1)) continue;
+      if (f.edition !== 'christmas-lead-2026') throw Error('Lost Christmas program');
+      order.push(f.scene);
+      if (order.length < 2) continue;
+      if (!f.transition || f.blend !== 1) throw Error('Missing paper passage');
+      const [a, b] = p.plates();
+      p.draw(t + 0.321);
+      const [c, d] = p.plates();
+      const diff = (u, v) => u.some((x, i) => Math.abs(x - v[i]) > 8);
+      if (!diff(a, b) || !diff(a, c) || !diff(b, d)) throw Error('Stalled image in a live crossing');
+      if (f.scene === 'hearth' && !f.cat) throw Error('Missing tabby performance');
+      if (f.scene === 'illumination' && f.title?.script !== 'Christmas') throw Error('Missing countdown');
+      transitions.push(f.transition);
+      if (order.length >= 5) {
+        p.music();
+        const hold = p.draw(t + 0.55);
+        const exit = p.draw(t + 4);
+        if (hold.scene !== f.scene || exit.edition !== 'music' || !exit.transition)
+          throw Error('Dropped queued skip');
+        return { order, transitions, exit: exit.scene, when: t + 4 };
+      }
+    }
+    throw Error('Incomplete Christmas tour');
+  });
+  assert.deepEqual(new Set(order.slice(0, 4)), new Set(['hearth', 'illumination', 'railway', 'wishes']));
+  await page.clock.setFixedTime(new Date(2026, 11, 25));
+  const check = await page.evaluate((t) => window.preview.draw(t + 4), when);
+  assert.equal(check.edition, 'music');
+  assert.equal(check.scene, exit);
+  assert.deepEqual(errors, []);
+  console.log('Canvas Christmas', order.join(' '), transitions.join(' '), '→', exit);
   await page.close();
 }
 
@@ -307,8 +391,11 @@ for (const canvas of [false, true]) {
     if (!canvas) {
       await clockChange(browser);
       await effects(browser);
-      await christmasTour(browser);
+    } else {
+      await paperTour(browser);
+      await paperBudget(browser);
     }
+    await christmasTour(browser, canvas);
   } finally {
     await browser.close();
   }

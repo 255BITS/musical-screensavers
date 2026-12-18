@@ -58,11 +58,11 @@ def check_motion(folder, name):
     ).item()
 
 
-def compare(root, models):
+def compare(root, models, names=NAMES):
     print(
         "name trial pack temporal latent seed steps selected validation W1 alignment shuffled variation velocity"
     )
-    for name in NAMES:
+    for name in names:
         folders = sorted(p.parent for p in root.glob("*/" + name + ".json"))
         if not folders:
             raise ValueError(f"no candidates for {name}")
@@ -99,7 +99,7 @@ def evaluate(models):
         "name split W1 alignment shuffled variation spread_error center_alignment velocity_error speed_ratio fixed_vs_redraw"
     )
     for name in NAMES:
-        motion = name in PATHS or name == "legato"
+        motion = name in PATHS or name in ("legato", "undertow")
         ratio = check_motion(models, name) if motion else 0
         for split in ["holdout", "reef"]:
             _, h = verify(models, name, split)
@@ -136,12 +136,20 @@ if __name__ == "__main__":
     parser.add_argument("--models", type=Path, default=Path("models"))
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--compare", type=Path)
+    parser.add_argument(
+        "--names",
+        nargs="+",
+        choices=(*NAMES, "counterpoint", "calligraphy"),
+        help="With --compare, audit a specific group of trials",
+    )
     options.add_argument(
         "--write-split",
         type=Path,
         help="Export the ordered scene pairs used in the shader measurements.",
     )
     args = parser.parse_args()
+    if args.names and not args.compare:
+        parser.error("--names requires --compare")
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     if args.write_split:
@@ -152,6 +160,6 @@ if __name__ == "__main__":
             )
         )
     elif args.compare:
-        compare(args.compare, args.models)
+        compare(args.compare, args.models, args.names or NAMES)
     else:
         evaluate(args.models)

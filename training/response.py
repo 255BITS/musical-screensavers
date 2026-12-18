@@ -122,7 +122,7 @@ def choreography(name, x, style):
     return torch.stack(gestures, 1).tanh()
 
 
-def game(recipe, net, prior, pack, distance, *, temporal=0.0):
+def game(recipe, net, prior, pack, distance, *, temporal=0.0, channels=CHANNELS):
     """ParticleGAN component API for a paired continuous condition.
 
     Passing [z, x] into G as one tensor keeps the condition attached even
@@ -137,7 +137,7 @@ def game(recipe, net, prior, pack, distance, *, temporal=0.0):
         if pack >= 4:
             # A minibatch standard deviation per band, evaluated across
             # different priors with the sound held exactly fixed.
-            draws = y.view(pack, len(x), CHANNELS)
+            draws = y.view(pack, len(x), channels)
             mean = draws.mean(0)
             deviations = draws - mean
             std = (deviations.square().mean(0) + 1e-7).sqrt()
@@ -155,18 +155,18 @@ def game(recipe, net, prior, pack, distance, *, temporal=0.0):
         # Keep each musical path together. A critic that only sees separate
         # instants cannot tell that styles were swapped half way through.
         here, before = x.chunk(2)
-        draws, past = y.view(pack, 2, len(here), CHANNELS).unbind(1)
+        draws, past = y.view(pack, 2, len(here), channels).unbind(1)
         delta = temporal * (draws - past)
         speed = delta.mean(0)
         spread = ((delta - speed).square().mean(0) + 1e-7).sqrt()
         return torch.cat(
-            (single(here, draws.reshape(-1, CHANNELS)), here - before, speed, spread),
+            (single(here, draws.reshape(-1, channels)), here - before, speed, spread),
             1,
         )
 
     groups = 4 if pack >= 4 else pack + int(distance)
-    extra = FEATURES + 2 * CHANNELS if temporal else 0
-    critic = network(FEATURES + groups * CHANNELS + extra, 1, 1)
+    extra = FEATURES + 2 * channels if temporal else 0
+    critic = network(FEATURES + groups * channels + extra, 1, 1)
     loss = recipe.make_loss()
     gen, disc = recipe.make_optimizers(
         net, critic, prior, ema_critic=copy.deepcopy(critic)

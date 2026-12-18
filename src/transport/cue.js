@@ -1,4 +1,5 @@
 import { catalog } from '../holidays/catalog.js';
+import { emblems } from '../radio/catalog.js';
 import { Response } from '../radio/response.js';
 import { counterpoint } from './counterpoint.js';
 import { grid, trace } from '../transitions/paper.js';
@@ -22,13 +23,13 @@ function scanLines() {
   };
 }
 
-// Reuse the holiday's actual ParticleGAN drawing in miniature. Quantize a
+// Reuse each scene's actual ParticleGAN drawing in miniature. Quantize a
 // subset of its learned points to the size of a 64-pixel seal. No image URL,
 // markup or path commands pass to the parent.
 function drawings(nets) {
   const cache = new Map();
   return (name) => {
-    const key = catalog[name]?.motif ?? { illumination: 'fir', wishes: 'crystal' }[name];
+    const key = catalog[name]?.motif ?? emblems[name] ?? { illumination: 'fir', wishes: 'crystal' }[name];
     if (!key) return null;
     if (!cache.has(key)) {
       const net = nets[key];
@@ -103,7 +104,7 @@ export function sceneCues(send, nets, seed) {
       level: 0.3 * music.level + 0.46 * sound.mass[3] + 0.24 * sound.mass[1],
       bass: 0.59 * sound.mass[0] + 0.41 * sound.punch[0],
       high: 0.35 * sound.punch[2] + 0.38 * sound.mass[2] + 0.27 * music.high,
-      wash: sound.wash[1],
+      wash: 0.81 * sound.wash[1] + 0.19 * sound.tideOut[1],
     });
     ticks = 0;
   };

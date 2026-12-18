@@ -3,8 +3,9 @@
 // preparation and scene changes. A higher setting can be tried
 // once per piece, after sustained smooth playback of the previous one.
 export class Resolution {
-  constructor() {
-    this.limit = 2560;
+  constructor(maximum = 2560, minimum = 1280) {
+    this.limit = this.maximum = maximum;
+    this.minimum = minimum;
     this.clear();
   }
   clear() {
@@ -27,16 +28,54 @@ export class Resolution {
     this.start = seconds;
     this.frames = 0;
     this.smooth = rate >= 28.5 ? this.smooth + span : 0;
-    if (rate >= 25.5 || pixels <= 1280) return false;
+    if (rate >= 25.5 || pixels <= this.minimum) return false;
     // A severe deficit warrants a larger cut. Round to a multiple of
     // 32 so a 16:9 viewport always gets an even height.
-    this.limit = Math.max(1280, 32 * Math.round((pixels * (rate < 19 ? 0.67 : 0.8)) / 32));
+    this.limit = Math.max(this.minimum, 32 * Math.round((pixels * (rate < 19 ? 0.67 : 0.8)) / 32));
     return true;
   }
   next() {
     const previous = this.limit;
-    if (this.smooth >= 12) this.limit = Math.min(2560, 32 * Math.round((previous * 1.25) / 32));
+    if (this.smooth >= 12) this.limit = Math.min(this.maximum, 32 * Math.round((previous * 1.25) / 32));
     this.clear();
     return this.limit !== previous;
+  }
+}
+
+// Two animated scenes can miss the budget even when either one runs at
+// full size. Measure only the shared interval. Apply its advice to the
+// next pair of offscreen targets, never to a scene or a display canvas.
+export class CrossingResolution {
+  limit = Infinity;
+  smooth = 0;
+
+  sample(now, pass, pixels) {
+    if (this.pass !== pass) {
+      if (this.pass && this.frames >= 15) {
+        const rate = this.frames / this.span;
+        const step = (scale) => 32 * Math.round((this.size * scale) / 32);
+        if (rate < 26) {
+          this.limit = Math.max(896, step(rate < 19 ? 0.72 : 0.86));
+        }
+        this.smooth = rate >= 29 && this.size === this.limit ? this.smooth + 1 : 0;
+        if (this.smooth >= 6) {
+          this.limit = step(1.1);
+          this.smooth = 0;
+        }
+      }
+      this.pass = pass;
+      this.size = Math.min(this.limit, pixels);
+      this.frames = this.span = this.warm = 0;
+    } else if (pass) {
+      // Discard upload time and pauses. Bound a single hitch so it
+      // cannot outweigh a whole passage of smooth motion.
+      const elapsed = now - this.last;
+      if (++this.warm > 3 && elapsed > 0 && elapsed < 0.25) {
+        this.span += Math.min(elapsed, 0.08);
+        this.frames++;
+      }
+    }
+    this.last = now;
+    return pass ? Math.min(pixels, this.size) : pixels;
   }
 }

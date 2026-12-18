@@ -6,7 +6,7 @@ const uniform = (value) => ({ value });
 // the row of this generator in the parameter texture.
 const stride = 20;
 
-// Evaluate a batch of PGN2 generators in WebGL2. A row stores four
+// Evaluate a batch of PGN2 and PGN4 generators in WebGL2. A row stores four
 // neurons. Columns 0..47 are input weights and column 48 is their bias.
 // One fragment computes a full sample. The two attachments hold its
 // eight outputs for every draw using that sample, including reflections.
@@ -47,8 +47,11 @@ void main(){
     lhs+=madd(h,m*4,24);
     rhs+=madd(h,m*4,25);
   }
-  leftOut=lhs;
-  rightOut=rhs;
+  // The integer part selects a block. A half-row flag selects the
+  // output layer once per block, with no extra lookup or draw.
+  bool bounded=fract(meta.w)>.25;
+  leftOut=bounded?tanh(lhs):lhs;
+  rightOut=bounded?tanh(rhs):rhs;
 }
 `;
 function texture(data, width, height) {
@@ -59,7 +62,7 @@ function texture(data, width, height) {
 }
 export function pack(net) {
   if (net.conditions || net.width !== 48 || net.outputs !== 8 || ![6, 8].includes(net.latent))
-    throw Error('Expected a PGN2 generator with eight outputs');
+    throw Error('Expected a PGN2 or PGN4 generator with eight outputs');
   const params = new Float32Array(49 * 26 * 4);
   let pointer = net.prior.length,
     row = 0;
@@ -157,7 +160,7 @@ export class NeuralAtlas {
         seed ^ Math.imul(block + 1, 0x61c88647),
         input.subarray(offset * width * stride, (offset + size) * width * stride)
       );
-      for (let i = 0; i < count; i++) latents.data[i * stride + 19] = block * 26;
+      for (let i = 0; i < count; i++) latents.data[i * stride + 19] = block * 26 + (net.bounded ? 0.5 : 0);
       this.blocks.push({ name, latents, offset });
       this.uniforms[name + 'Row'] = uniform(offset);
       offset += size;
@@ -209,6 +212,17 @@ export class NeuralAtlas {
       0.081 * p[6] + 0.061 * air.shine,
       0.077 * p[7] + 0.041 * air.swell
     );
+    // The music gallery has a paired, learned sweep and return. Apply
+    // both before evaluating the spatial generators. Seasonal atlases
+    // keep their own musicians and can run without a spectrum meter.
+    const voice = w.movement?.response;
+    if (voice?.tideIn) {
+      const { tideIn: a, tideOut: b } = voice;
+      this.chord.x += 0.084 * a[0] + 0.069 * b[2];
+      this.chord.y += 0.081 * a[1] - 0.064 * b[0];
+      this.chord.z += 0.073 * a[2] + 0.082 * b[3];
+      this.chord.w += 0.064 * a[3] - 0.077 * b[1];
+    }
     let changed = false;
     for (const block of this.blocks) if (block.latents.step(t, air.level)) changed = true;
     if (changed) this.inputs.needsUpdate = true;

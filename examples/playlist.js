@@ -5,11 +5,7 @@ const tracks = globalThis.exampleTracks ?? [];
 const removed = [];
 const audio = new Audio();
 audio.preload = 'metadata';
-let current,
-  context,
-  analyser,
-  bins,
-  previousLevel = 0;
+let current, context, tap;
 let serial = tracks.length,
   revision = 0,
   fault = '';
@@ -24,7 +20,7 @@ function select(track, play = false) {
   revision++;
   audio.pause();
   fault = '';
-  previousLevel = 0;
+  tap?.reset();
   current = track;
   open.hidden = !!track;
   if (!track) {
@@ -47,11 +43,9 @@ async function start() {
   fault = '';
   if (!context && !current.score) {
     context = new AudioContext();
-    analyser = context.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.65;
-    bins = new Uint8Array(analyser.frequencyBinCount);
-    context.createMediaElementSource(audio).connect(analyser).connect(context.destination);
+    const source = context.createMediaElementSource(audio);
+    source.connect(context.destination);
+    tap = listen(source);
   }
   if (context?.state === 'suspended') await context.resume();
   if (choice !== revision) return;
@@ -70,29 +64,46 @@ function spectrum() {
     const index = Math.floor((audio.currentTime * 24000) / 512);
     return current.score[index];
   }
-  if (!analyser) return null;
-  analyser.getByteFrequencyData(bins);
-  const bands = [];
-  for (let i = 0; i < 12; i++) {
-    const first = Math.round((32 * Math.pow(2, i * 0.75) * 2048) / context.sampleRate);
-    const limit = Math.round((32 * Math.pow(2, (i + 1) * 0.75) * 2048) / context.sampleRate);
-    let peak = 0;
-    for (let j = first; j < Math.min(bins.length, limit); j++) peak = Math.max(peak, bins[j]);
-    bands.push((peak / 255) ** 2);
-  }
-  const mean = (range) => range.reduce((sum, n) => sum + n, 0) / range.length;
-  const level = mean(bands);
-  const beat = Math.max(0, level - previousLevel) * 6;
-  previousLevel = level;
-  return [
-    mean(bands.slice(0, 3)),
-    mean(bands.slice(3, 8)),
-    mean(bands.slice(8)),
-    beat,
-    level,
-    beat,
-    ...bands,
-  ];
+  return tap?.read() ?? null;
+}
+
+function listen(source) {
+  const { sampleRate } = context;
+  const meter = window.Midwinter.musicMeter(sampleRate);
+  // Leave the play path untouched. Upmix mono only on the meter branch,
+  // then keep left and right separate as on the Bazzite playback sink.
+  const stereo = context.createGain();
+  stereo.channelCount = 2;
+  stereo.channelCountMode = 'explicit';
+  const split = source.connect(stereo).connect(context.createChannelSplitter(2));
+  const span = Math.min(32768, meter.size * 4);
+  const taps = [0, 1].map((i) => {
+    const node = context.createAnalyser();
+    node.fftSize = span;
+    split.connect(node, i);
+    return node;
+  });
+  const left = new Float32Array(span);
+  const right = new Float32Array(span);
+  let head, levels;
+  return {
+    reset() {
+      head = levels = null;
+      meter.reset();
+    },
+    read() {
+      // A slow display may skip several 512-sample hops. Recover the
+      // intervening attacks from the analyser's rolling PCM window.
+      const tail = Math.round(context.currentTime * sampleRate);
+      if (head == null || head < tail - span + meter.size) head = tail;
+      if (head <= tail) {
+        taps[0].getFloatTimeDomainData(left);
+        taps[1].getFloatTimeDomainData(right);
+        for (; head <= tail; head += meter.hop) levels = meter.read(left, right, span + head - tail);
+      }
+      return levels;
+    },
+  };
 }
 
 function next(play = !audio.paused) {

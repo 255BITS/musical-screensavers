@@ -16,7 +16,8 @@ const duration = process.env.COLD ? 1.34 : 2.88;
 const per = +(process.env.FRAMES || (process.env.COLD ? 8 : 13));
 const groups = +(process.env.GROUPS_COUNT || 3);
 const scenes = (
-  process.env.PIECES || 'stardust,medusa,iris,metropolis,octopus,redshift,vitrail,mirage,julia'
+  process.env.PIECES ||
+  'stardust,medusa,iris,metropolis,octopus,redshift,vitrail,mirage,julia,nautilus,magnetar,vault,koi'
 ).split(',');
 const preload = !process.env.COLD;
 const clips = scenes.map((name, i) => ({
@@ -24,7 +25,7 @@ const clips = scenes.map((name, i) => ({
   seed: 7081 + i,
   in: 6 * i,
   fade: duration,
-  transition: instruments[(i + 7) % 8],
+  transition: instruments[(i + instruments.length - 1) % instruments.length],
 }));
 const file = process.argv[2] || 'build/qa/index.html';
 const browser = await launch();

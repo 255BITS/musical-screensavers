@@ -1,0 +1,125 @@
+"""Training plans should be inspectable without PyTorch or a write to models."""
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from training import reproduce
+
+
+class ReproductionTests(unittest.TestCase):
+    def test_every_network_has_a_plan(self):
+        kinds = {}
+        for path in sorted(reproduce.MODELS.glob("*.pgn")):
+            group, argv = reproduce.plan(path, Path("build/retrained"))
+            self.assertIn(path.stem, argv)
+            self.assertIn("--steps", argv)
+            self.assertEqual(argv[-2:], ["--out", "build/retrained"])
+            kinds[group] = kinds.get(group, 0) + 1
+        self.assertEqual(
+            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 19}
+        )
+
+    def test_reruns_use_the_selected_settings(self):
+        def command(name):
+            return reproduce.plan(
+                reproduce.MODELS / (name + ".pgn"), Path("build/mock")
+            )[1]
+
+        bolt = command("bolt")
+        self.assertEqual(bolt[bolt.index("--tau") + 1], "0.00525")
+        self.assertEqual(bolt[bolt.index("--stream-seed") + 1], "391")
+        shoal = command("shoal")
+        for option in ("--stratified", "--features", "--bounded"):
+            self.assertIn(option, shoal)
+        self.assertIn("--name", command("downbeat"))
+        undertow = command("undertow")
+        self.assertEqual(undertow[undertow.index("--temporal") + 1], "6.4")
+
+    def test_trials_cover_paired_alternates_and_new_baselines(self):
+        jobs = list(reproduce.trials(Path("build/all")))
+        # Two widths for 106 fields and directors, 55 music trials,
+        # 21 additional comparisons and twelve new baselines.
+        self.assertEqual(len(jobs), 2 * (106 + 55 + 21 + 12))
+        self.assertEqual(len({(job[4], job[-1]) for job in jobs}), len(jobs))
+        examples = list(
+            reproduce.trials(Path("build/all"), ["tesla", "orrery", "kindle"])
+        )
+        self.assertEqual(len(examples), 6 + 6 + 10)
+        self.assertEqual({job[4] for job in examples}, {"tesla", "orrery", "kindle"})
+        alt = next(job for job in examples if job[-1].endswith("/previous8"))
+        self.assertNotIn("--bounded", alt)
+        self.assertEqual(alt[alt.index("--seed") + 1], "91")
+        self.assertEqual(sum("forte" in job for job in examples), 2)
+        self.assertEqual(sum("moments" in job for job in examples), 2)
+        self.assertEqual(sum("octet" in job for job in examples), 2)
+        for method in ("slender", "filament", "arcs", "chords", "accord", "curves"):
+            self.assertEqual(sum(method in job and "flight" in job for job in jobs), 2)
+
+    def test_crossing_trials_match_selected_weights(self):
+        jobs = list(reproduce.crossing_trials(Path("build/all")))
+        sheet = reproduce.ROOT / "training/crossing-trials.txt"
+        rows = [row.split() for row in sheet.read_text().splitlines()[1:]]
+        self.assertEqual(len(jobs), 38)
+        self.assertEqual(len({(job[4], job[-1]) for job in jobs}), len(jobs))
+        self.assertEqual(len({job[4] for job in jobs}), 18)
+        for row, job in zip(rows, jobs, strict=True):
+            name, trial = row[:2]
+            self.assertEqual(name, job[4])
+            self.assertEqual(Path(job[-1]).name, trial.removesuffix("*"))
+            self.assertEqual(job[2], "training/crossings.py")
+        for name in {job[4] for job in jobs}:
+            group = [r for r in rows if r[0] == name]
+            self.assertEqual(len(group), 4 if name == "undertow" else 2)
+            self.assertEqual({r[4] for r in group}, {"6", "8"})
+            if name == "undertow":
+                self.assertEqual({float(r[3]) for r in group}, {4.8, 6.4})
+                self.assertEqual(len({(r[3], r[4]) for r in group}), 4)
+            else:
+                self.assertEqual(len({(r[2], r[3], r[5], r[6]) for r in group}), 1)
+            (picked,) = [r for r in group if r[1].endswith("*")]
+            self.assertEqual(picked, min(group, key=lambda r: float(r[8])))
+            meta = json.loads((reproduce.MODELS / f"{name}.json").read_text())
+            self.assertEqual(
+                list(map(float, picked[2:8])),
+                [
+                    meta[k]
+                    for k in ("pack", "temporal", "z_dim", "seed", "steps", "selected")
+                ],
+            )
+            self.assertAlmostEqual(
+                float(picked[8]), dict(meta["validation"])[meta["selected"]], places=5
+            )
+
+    def test_wrong_binary_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "bolt.pgn"
+            copy.write_bytes(b"PGN1")
+            copy.with_suffix(".json").write_bytes(
+                (reproduce.MODELS / "bolt.json").read_bytes()
+            )
+            with self.assertRaises(ValueError):
+                reproduce.plan(copy, Path(tmp))
+
+    def test_planning_never_runs_a_trainer(self):
+        with patch.object(reproduce.subprocess, "run") as run:
+            output = io.StringIO()
+            with (
+                patch.object(sys, "argv", ["prog", "--names", "bolt", "bolt"]),
+                redirect_stdout(output),
+            ):
+                reproduce.main()
+            self.assertEqual(len(output.getvalue().splitlines()), 1)
+            args = ["prog", "--out", str(reproduce.MODELS), "--run"]
+            with (
+                patch.object(sys, "argv", args),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                reproduce.main()
+            run.assert_not_called()

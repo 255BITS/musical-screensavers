@@ -30,7 +30,7 @@ export function glint(c, x, y, r, ink, alpha = 1) {
 
 // The small instrument beside the title plays the same music as the scene.
 // Each drawing is centered on the origin, in a disc of radius 32.
-export function seal(c, score, t, bass, high, a, b, points) {
+export function seal(c, score, t, bass, high, a, b, points, script, weight = 1) {
   const { name, shape, n } = score;
   const breath = 1 + 0.054 * sin(1.9 * t) + bass * 0.12;
   c.save();
@@ -43,14 +43,32 @@ export function seal(c, score, t, bass, high, a, b, points) {
     c.fillStyle = light;
     c.globalAlpha = 0.91;
     const step = 1.63 + 0.24 * bass;
+    // Bend the little point cloud along the same nine Calligraphy
+    // anchors as the title. Through a crossing, loosen the edges first.
+    const reach = 1 - weight;
     for (let i = 0; i < points.length; i += 2) {
-      const x = points[i] * 0.272,
+      let x = points[i] * 0.272,
         y = -points[i + 1] * 0.272;
+      if (script) {
+        const p = Math.min(7.999, Math.max(0, 4 + x * 0.117));
+        const j = Math.floor(p),
+          f = p - j,
+          at = 8 * j;
+        const curl = (1 - f) * script[at + 3] + f * script[at + 11];
+        const lift = (1 - f) * script[at + 1] + f * script[at + 9];
+        const loose = reach * (0.26 + 0.0014 * (x * x + y * y));
+        x += curl * (0.046 * y + loose * 9) + loose * x * 0.17;
+        y += lift * (2.08 + loose * 12) + loose * y * 0.14;
+      }
       c.fillRect(x - step / 2, y - step / 2, step, step);
-    }
-    for (let i = 0; i < points.length; i += 86) {
-      const s = Math.sin(i + t * 1.3);
-      if (s > 0.46) glint(c, points[i] * 0.272, -points[i + 1] * 0.272, 2.8 + 1.5 * high, 'white', s * 0.8);
+      if (i % 86 === 0) {
+        const s = sin(i + t * 1.3);
+        if (s > 0.46) {
+          glint(c, x, y, 2.8 + 1.5 * high, 'white', s * 0.8);
+          c.fillStyle = light;
+          c.globalAlpha = 0.91;
+        }
+      }
     }
   } else if (stamps[name]) {
     stamps[name](c, t, breath, high, a, b);
