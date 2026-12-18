@@ -4,7 +4,7 @@ import { musicMeter } from '../examples/meter.mjs';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-for (const name of ['afterimages', 'crossings', 'night-drive', 'electric-reef']) {
+for (const name of ['lightwriting', 'afterimages', 'crossings', 'night-drive', 'electric-reef']) {
   const wave = readFileSync('build/' + name + '.wav');
   const score = JSON.parse(readFileSync('build/' + name + '.json', 'utf8'));
   assert.equal(wave.toString('ascii', 36, 40), 'data');

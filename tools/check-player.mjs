@@ -16,13 +16,14 @@ async function check(fn) {
   }
   assert.fail('Timed out waiting for ' + fn);
 }
-async function open(file) {
+async function open(file, setup) {
   const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text().slice(0, 150));
   });
   p.setDefaultTimeout(6500);
+  if (setup) await p.addInitScript(setup);
   await p.goto(at(file));
   return p;
 }
@@ -231,12 +232,20 @@ async function provider() {
 }
 
 async function demo() {
-  const p = await open('build/now-playing.html');
+  const p = await open('build/now-playing.html', () => {
+    // Seek the demo's real media element without exposing a test hook
+    // in the downloadable page or substituting a simulated player.
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      window.recording = this;
+      return play.call(this);
+    };
+  });
   try {
     const ui = p.locator('.midwinter-player');
     const title = ui.locator('h2');
     await title.waitFor();
-    assert.equal(await title.innerText(), 'Afterimages');
+    assert.equal(await title.innerText(), 'Cœur de mer');
     await titleOnly(ui);
     await p.keyboard.press('Enter');
     await check(async () => (await ui.locator('.toggle').getAttribute('aria-label')) === 'Pause');
@@ -244,6 +253,27 @@ async function demo() {
     await p.keyboard.press('ArrowRight');
     await p.keyboard.press('Enter');
     await check(async () => (await ui.locator('.favorite').getAttribute('aria-pressed')) === 'true');
+    await p.evaluate(() => {
+      window.original = window.recording;
+    });
+    for (const [time, name] of [
+      [20.3, 'Éclipse'],
+      [40.3, 'Lumière d’hiver'],
+      [2.2, 'Cœur de mer'],
+    ]) {
+      await p.evaluate((t) => {
+        window.recording.currentTime = t;
+      }, time);
+      await check(async () => (await title.innerText()) === name);
+      assert.ok(await p.evaluate(() => !window.original.paused && window.original === window.recording));
+      assert.ok(
+        await ui
+          .locator('.favorite')
+          .evaluate((el) => el.matches(':focus') && el.getAttribute('aria-pressed') === 'true')
+      );
+    }
+    await p.keyboard.press('n');
+    await check(async () => (await title.innerText()) === 'Afterimages');
     await p.keyboard.press('n');
     await check(async () => (await title.innerText()) === 'Electric Reef');
     await p.keyboard.press('n');

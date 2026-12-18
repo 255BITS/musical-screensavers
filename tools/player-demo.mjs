@@ -2,8 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { withPlayer } from './attach-player.mjs';
 
+import { movements } from './cut.mjs';
+
 const tracks = [];
-for (const [id, title] of [
+for (const [id, title, chapters] of [
+  ['lightwriting', movements[0][1], movements],
   ['afterimages', 'Afterimages'],
   ['electric-reef', 'Electric Reef'],
   ['crossings', 'Crossings'],
@@ -32,6 +35,7 @@ for (const [id, title] of [
   tracks.push({
     id,
     title,
+    chapters,
     artist: 'Midwinter Express',
     url: 'data:audio/mpeg;base64,' + music.toString('base64'),
     score,

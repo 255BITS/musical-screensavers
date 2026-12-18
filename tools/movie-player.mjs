@@ -5,48 +5,55 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, rename } from 'node:fs/promises';
 import { launch, open } from './browser.mjs';
-import { excerpt, playScore, afterimagesClips } from './cut.mjs';
+import { excerpt, playScore, afterimagesClips, lightwritingClips, movements } from './cut.mjs';
 
 const fps = 30;
 const afterimages = process.argv.includes('--afterimages');
-const cut = afterimages
-  ? { name: 'afterimages', title: 'Afterimages', audio: 'afterimages', start: 0, duration: 52 }
-  : { name: 'now-playing', title: 'Electric Reef', audio: 'electric-reef', start: 40, duration: 64 };
+const lightwriting = process.argv.includes('--lightwriting');
+const cut = lightwriting
+  ? { name: 'lightwriting', title: 'Lightwriting', audio: 'lightwriting', start: 0, duration: 60, movements }
+  : afterimages
+    ? { name: 'afterimages', title: 'Afterimages', audio: 'afterimages', start: 0, duration: 52 }
+    : { name: 'now-playing', title: 'Electric Reef', audio: 'electric-reef', start: 40, duration: 64 };
 const length = cut.duration - cut.start + 1;
 const levels = JSON.parse(await readFile('build/' + cut.audio + '.json', 'utf8'));
-const cues = afterimages
-  ? afterimagesClips
-  : [
-      { name: 'railway', in: 0, fade: 0, seed: 28, start: -3.14 },
-      { name: 'medusa', in: 3.62, fade: 2.76, transition: 'wave', seed: 2191386903 },
-      { name: 'octopus', in: 7.69, fade: 2.62, transition: 'fireflies', seed: 2067704634 },
-      { name: 'mosaic', in: 11.77, fade: 2.46, transition: 'spiral', seed: 2067704634 },
-      { name: 'julia', in: 15.85, fade: 2.3, transition: 'honeycomb', seed: 2067704634 },
-      { name: 'pulsar', in: 19.66, fade: 2.68, transition: 'ribbons', seed: 6709 },
-    ];
+const cues = lightwriting
+  ? lightwritingClips
+  : afterimages
+    ? afterimagesClips
+    : [
+        { name: 'railway', in: 0, fade: 0, seed: 28, start: -3.14 },
+        { name: 'medusa', in: 3.62, fade: 2.76, transition: 'wave', seed: 2191386903 },
+        { name: 'octopus', in: 7.69, fade: 2.62, transition: 'fireflies', seed: 2067704634 },
+        { name: 'mosaic', in: 11.77, fade: 2.46, transition: 'spiral', seed: 2067704634 },
+        { name: 'julia', in: 15.85, fade: 2.3, transition: 'honeycomb', seed: 2067704634 },
+        { name: 'pulsar', in: 19.66, fade: 2.68, transition: 'ribbons', seed: 6709 },
+      ];
 // Press play at 1s. Favorite during the wave. Leave Cancel selected
 // as the honeycomb opens, then return to playback with the arrows.
 // In the new film the controls fall idle before the first reveal.
 // Wake the favorite on a crossing, let it settle, then return to play.
-const keys = afterimages
-  ? {
-      30: 'Enter',
-      217: 'ArrowRight',
-      268: 'Enter',
-      633: 'ArrowLeft',
-      1160: 'ArrowRight',
-      1280: 'ArrowLeft',
-    }
-  : {
-      30: 'Enter',
-      111: 'ArrowRight',
-      146: 'Enter',
-      409: 'ArrowRight',
-      431: 'Enter',
-      504: 'Escape',
-      544: 'ArrowLeft',
-      569: 'ArrowLeft',
-    };
+const keys = lightwriting
+  ? { 30: 'Enter', 128: 'ArrowRight', 160: 'Enter', 492: 'ArrowLeft', 963: 'ArrowRight' }
+  : afterimages
+    ? {
+        30: 'Enter',
+        217: 'ArrowRight',
+        268: 'Enter',
+        633: 'ArrowLeft',
+        1160: 'ArrowRight',
+        1280: 'ArrowLeft',
+      }
+    : {
+        30: 'Enter',
+        111: 'ArrowRight',
+        146: 'Enter',
+        409: 'ArrowRight',
+        431: 'Enter',
+        504: 'Escape',
+        544: 'ArrowLeft',
+        569: 'ArrowLeft',
+      };
 
 async function loadTimeline(page) {
   await page.clock.install({ time: new Date('2026-12-17T11:57:00') });
@@ -67,7 +74,7 @@ function startPlayer(cut) {
   window.testMusic = (t) => (t < 1 ? quiet : score(t + cut.start - 1));
   const song = {
     id: cut.audio,
-    title: cut.title,
+    title: cut.movements?.[0][1] ?? cut.title,
     artist: 'Midwinter Express',
     output: 'Soundbar',
     duration: cut.duration,
@@ -95,6 +102,7 @@ function startPlayer(cut) {
   const starts = new WeakMap();
   window.renderPlayer = (t) => {
     if (song.playing) song.position = cut.start + t - 1;
+    if (cut.movements) song.title = cut.movements.findLast(([start]) => start <= song.position)[1];
     const { scene, transition } = window.preview.draw(t);
     // CSS and Web Animations run on the compositor clock. Sample them on
     // the same timeline as the page, regardless of how long encoding takes.
@@ -109,6 +117,7 @@ function startPlayer(cut) {
     const { x, y, width, height } = heart.getBoundingClientRect();
     return {
       scene,
+      title: root.querySelector('h2')?.textContent,
       transition,
       rect: [x, y, width, height],
       playing: song.playing,
@@ -209,6 +218,7 @@ try {
     last = cut.start;
   const seen = new Set();
   const crossings = new Set();
+  const titles = new Set();
   for (let i = 0; i < length * fps; i++) {
     if (keys[i]) await page.keyboard.press(keys[i]);
     const row = await page.evaluate((t) => window.renderPlayer(t), i / fps);
@@ -217,16 +227,17 @@ try {
     clock = next;
     if (!seen.has(row.scene)) console.log('Frame', i, row.scene, row.transition || '', row.position);
     seen.add(row.scene);
+    if (row.title) titles.add(row.title);
     if (i >= fps) {
       fixed ??= row.rect;
       assert.deepEqual(row.rect, fixed);
       assert.ok(row.playing);
     }
     if (row.transition) crossings.add(row.transition);
-    const heart = afterimages ? 268 : 146;
+    const heart = lightwriting ? 160 : afterimages ? 268 : 146;
     if (i === heart) assert.equal(row.transition, afterimages ? 'droplets' : 'wave');
     if (i >= heart) assert.ok(row.favorite);
-    assert.equal(row.confirming, !afterimages && i >= 431 && i < 504);
+    assert.equal(row.confirming, !lightwriting && !afterimages && i >= 431 && i < 504);
     if (row.confirming) assert.ok(row.cancel);
     assert.equal(row.extra, false);
     assert.ok(row.position >= last && row.position <= last + 1 / fps + 1e-6);
@@ -247,6 +258,7 @@ try {
     [...crossings],
     cues.slice(1).map((c) => c.transition)
   );
+  assert.deepEqual([...titles], cut.movements?.map(([, name]) => name) ?? [cut.title]);
   assert.ok(Math.abs(last - (cut.duration - 1 / fps)) < 1e-6);
   movie.stdin.end();
   assert.equal((await done)[0], 0, 'FFmpeg failed');

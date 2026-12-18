@@ -1,16 +1,25 @@
 // Let the paired release choose a whole show in real time. The browser is
-// headless. Replay the four scores through the meter and change the title
+// headless. Replay the five scores through the meter and change the title
 // independently of the viewer so a stuck scene cannot stall the test clock.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { movements } from './cut.mjs';
 import { names } from '../src/radio/catalog.js';
 
 function playing(songs, start) {
   const total = songs.reduce((n, s) => n + s.ticks, 0);
   let tick = Math.floor(((Date.now() - start) * 24) / 512) % total;
-  for (const { id, title, ticks } of songs) {
-    if (tick < ticks)
-      return { id, title, playing: true, position: (tick * 512) / 24000, duration: (ticks * 512) / 24000 };
+  for (const { id, title, ticks, chapters } of songs) {
+    if (tick < ticks) {
+      const position = (tick * 512) / 24000;
+      return {
+        id,
+        title: chapters?.findLast(([t]) => t <= position)[1] ?? title,
+        playing: true,
+        position,
+        duration: (ticks * 512) / 24000,
+      };
+    }
     tick -= ticks;
   }
 }
@@ -18,7 +27,8 @@ function playing(songs, start) {
 export async function concert() {
   const scores = new Map();
   const songs = [];
-  for (const [id, title] of [
+  for (const [id, title, chapters] of [
+    ['lightwriting', movements[0][1], movements],
     ['afterimages', 'Afterimages'],
     ['electric-reef', 'Electric Reef'],
     ['crossings', 'Crossings'],
@@ -26,7 +36,7 @@ export async function concert() {
   ]) {
     const rows = JSON.parse(await readFile('build/' + id + '.json', 'utf8'));
     scores.set(id, rows);
-    songs.push({ id, title, ticks: rows.length });
+    songs.push({ id, title, chapters, ticks: rows.length });
   }
   let reads = 0;
   return {
@@ -84,17 +94,18 @@ export async function concert() {
               e.phase >= (moving[j - 1]?.phase ?? 0) &&
               e.phase <= 1 &&
               e.length === 128 &&
+              e.veil === 640 &&
               e.active
           )
         );
         assert.ok(await heart.evaluate((el) => el === window.target && el.matches(':focus')));
         assert.deepEqual(await page.evaluate(() => window.actions), []);
         const title = await host.locator('h2').textContent();
-        assert.ok(
-          songs.some((s) => s.title === title),
-          title
+        const recording = songs.find(
+          (s) => s.title === title || s.chapters?.some(([, name]) => name === title)
         );
-        titles.add(title);
+        assert.ok(recording, title);
+        titles.add(recording.id);
         const size = await frame.evaluate(() => {
           const canvas = document.querySelector('canvas');
           const gl = canvas.getContext('webgl2');

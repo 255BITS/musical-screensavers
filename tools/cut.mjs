@@ -96,6 +96,40 @@ export const afterimagesClips = [
   in: i === 0 ? 0 : 1 + i * 4 - fade / 2,
 }));
 
+// One recording with three chapter titles. The film and the standalone
+// playlist update the same track, so playback and its favorite survive.
+export const movements = [
+  [0, 'Cœur de mer'],
+  [20, 'Éclipse'],
+  [40, 'Lumière d’hiver'],
+];
+
+// Start each transition half a flight before its musical landing. Keep
+// the first inscription above the wave and leave the last one to the tree.
+export const lightwritingClips = [
+  ['medusa', 0, 2191386903, 0],
+  ['mirage', 4.375, 160747124, 2.83, 'wave'],
+  ['koi', 10, 709, 2.98, 'droplets'],
+  ['octopus', 15, 2067704634, 3.04, 'ink'],
+  ['eclipse', 20, 2560541880, 2.76, 'wormhole'],
+  ['julia', 25, 2067704634, 3.1, 'spiral'],
+  ['vault', 30, 2067704634, 2.81, 'weave'],
+  ['magnetar', 33.125, 709, 2.4, 'comet'],
+  ['opal', 36.25, 526, 2.58, 'honeycomb'],
+  ['polar', 40, 709, 3.17, 'lotus'],
+  ['railway', 45, 28, 2.72, 'ribbons', -3.14, 26],
+  ['hearth', 49.375, 17, 2.85, 'folds', -4.18, 18],
+  ['illumination', 54.375, 713, 3.08, 'fireflies', -4.7, 20],
+].map(([name, at, seed, fade, transition, start = 0, length = 31]) => ({
+  name,
+  seed,
+  fade,
+  transition,
+  start,
+  length,
+  in: at === 0 ? 0 : 1 + at - fade / 2,
+}));
+
 export function excerpt(gallery, fadeAt = Infinity) {
   const clips = gallery || [
     // Arrive with the sleigh and stay for the writing on the lake.

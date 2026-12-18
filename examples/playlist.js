@@ -157,7 +157,7 @@ window.Midwinter.connect({
     if (!current) return null;
     return {
       id: current.id,
-      title: current.title,
+      title: current.chapters?.findLast(([time]) => time <= audio.currentTime)?.[1] ?? current.title,
       artist: current.artist,
       output: fault || 'Local player',
       duration: Number.isFinite(audio.duration) ? audio.duration : current.duration,

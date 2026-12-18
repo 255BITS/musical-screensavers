@@ -21,6 +21,8 @@
     "preview": "node tools/build.mjs --qa && node tools/render.mjs",
     "lab:crossings": "node tools/build.mjs --qa && python3 -B -m tools.crossings_score && python3 -B -m tools.afterimages && node tools/lab/capture.mjs && node tools/lab/bundle.mjs",
     "check:lab": "node tools/lab/check.mjs",
+    "movie:lightwriting": "node tools/build.mjs --qa && python3 -B -m tools.lightwriting && node tools/movie-player.mjs --lightwriting",
+    "check:lightwriting": "node tools/trailer/check.mjs --lightwriting",
     "movie:afterimages": "node tools/build.mjs --qa && python3 -B -m tools.afterimages && node tools/movie-player.mjs --afterimages",
     "check:afterimages": "node tools/trailer/check.mjs --afterimages",
     "movie:player": "node tools/build.mjs --qa && python3 -B -m tools.electric_reef && node tools/movie-player.mjs",
@@ -37,7 +39,7 @@
     "check:reef": "node tools/trailer/check.mjs --reef",
     "check:music": "node tools/trailer/check.mjs --music",
     "check:trailer": "node tools/trailer/check.mjs",
-    "player:demo": "npm run build && python3 -B -m tools.afterimages && python3 -B -m tools.electric_reef && python3 -B -m tools.crossings_score && python3 -B -m tools.night_drive && node tools/player-demo.mjs",
+    "player:demo": "npm run build && python3 -B -m tools.lightwriting && python3 -B -m tools.afterimages && python3 -B -m tools.electric_reef && python3 -B -m tools.crossings_score && python3 -B -m tools.night_drive && node tools/player-demo.mjs",
     "check:player": "npm run player:demo && node tools/check-scores.mjs && node tools/check-player.mjs --demo && node tools/check-host.mjs && node tools/check-host.mjs --canvas",
     "preview:player": "node tools/build.mjs --qa && node tools/player-preview.mjs"
   },
