@@ -4,6 +4,7 @@ import unittest
 
 import numpy as np
 import torch
+from inkcheck import islands, prefixes
 from letterpress import Mark, footprint, printed
 
 
@@ -49,3 +50,48 @@ class InkTests(unittest.TestCase):
         self.assertLess(footprint(mark, body)["coverage"], 0.94)
         mark[139, :] = 0
         self.assertEqual(footprint(mark, body)["coverage"], 1)
+
+    def test_connected_diagonals_and_separate_dots(self):
+        grid = np.eye(8, dtype=np.uint8) * 255
+        grid[1, 6] = grid[3, 7] = 255
+        labels, n = islands(grid)
+        self.assertEqual(n, 3)
+        self.assertEqual(len(set(labels.diagonal())), 1)
+        with self.assertRaises(ValueError):
+            islands(0 * grid)
+
+    def test_an_accurate_main_letter_cannot_hide_a_missing_accent(self):
+        letter = np.zeros((40, 40), dtype=np.uint8)
+        letter[6:, :] = 255
+        letter[:2, 18:20] = 255
+        x, y = np.meshgrid(np.arange(40), np.arange(6, 40))
+        xy = (np.stack([x.ravel(), y.ravel()], 1) + 0.5) / 40 * 1.7 - 0.85
+        # All samples are in the lower component, very close to the dot.
+        count, report = prefixes(letter, xy, [1, 0, 0, 1, 1])
+        self.assertEqual(count, 2)
+        for em in (32, 48):
+            n, weakest, total = report[em]
+            self.assertGreater(total, 0.99)
+            self.assertEqual(n, 0)
+            self.assertEqual(weakest, 0)
+
+    def test_ink_check_uses_the_visible_prefix_in_permuted_order(self):
+        p = np.zeros((2048, 2))
+        p[:, 0] = -0.7
+        p[(1301 * 200) % 2048, 0] = 0.7
+        n, sizes = prefixes(self.bars, p, [1, 0, 0, 0.4, 0.4])
+        self.assertEqual(n, 2)
+        self.assertEqual(sizes[32][0], 0)
+        self.assertEqual(sizes[48][0], 1)
+
+    def test_training_views_change_no_point_or_learned_prior(self):
+        points = torch.tensor([[0.1, 0.2], [-0.5, 0.75]], requires_grad=True)
+        for name, channels in [("flat", 4), ("ripple", 4), ("xy", 6), ("null4", 6)]:
+            mark = Mark(self.bars, None, critic=name)
+            view = mark.observation()
+            observed = view(points)
+            self.assertEqual(observed.shape, (2, channels))
+            torch.testing.assert_close(observed[:, :2], points)
+            self.assertEqual(list(view.parameters()), [])
+            gradient = torch.autograd.grad(observed[:, 2:].sum(), points)[0]
+            self.assertEqual(bool(gradient.abs().sum() > 0), name in ("ripple", "xy"))

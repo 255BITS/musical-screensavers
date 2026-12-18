@@ -17,6 +17,8 @@ import { stamps } from '../src/transport/stamps.js';
 import { lettering, write } from '../src/transport/ink.js';
 
 const book = readFileSync('models/letterpress/alphabets.bin');
+const perRecord = 24 + 21264;
+const originalLength = 8 + 188 * perRecord;
 const reports = JSON.parse(readFileSync('models/letterpress/marks.json'));
 const marks = ['play', 'pause', 'affection', 'saved', 'bin', 'brush'];
 installAlphabet(new Uint8Array(book));
@@ -43,6 +45,12 @@ test('two complete alphabets, every control and the shaping brush are direct PGN
     assert.ok(info.holdout_w1[1] < info.holdout_w1[0] * 0.14 && info.holdout_w1[1] <= 0.022, name);
     assert.ok(info.precision > 0.97 && info.coverage > 0.94, name);
     assert.ok(info.print_coverage > 0.96, 'rendered strokes in ' + name);
+    if (name.startsWith('roman')) {
+      for (const em of [32, 48]) {
+        const { min_grains, weakest } = info.ink[em];
+        assert.ok(min_grains >= 5 && weakest >= 0.88, `missing stroke in ${name} at ${em}px`);
+      }
+    }
     const generator = new ParticleGAN(bytes);
     assert.equal(generator.count, 2048);
     assert.equal(generator.outputs, 2);
@@ -65,9 +73,20 @@ test('two complete alphabets, every control and the shaping brush are direct PGN
       assert.deepEqual(Array.from(mark.dims), Array.from(new Float32Array(reports[name].layout)));
       check(mark.raw, name, mark.xy);
     }
+  const accents = Array.from({ length: 95 }, (_, i) => i + 161).filter((n) => n !== 173);
+  for (const c of '‘’“”–—…‚„‹›•™№ŒœŠšŽžŸŁłČčĞğİıŞşŘřẞ') accents.push(c.codePointAt(0));
+  assert.equal(accents.length, 128);
+  for (const code of accents) {
+    const mark = letter(String.fromCodePoint(code), true);
+    assert.ok(mark && !mark.shaped, code);
+    assert.equal(letter(String.fromCodePoint(code), false), null);
+    const name = 'roman' + code;
+    assert.deepEqual(Array.from(mark.dims), Array.from(new Float32Array(reports[name].layout)));
+    check(mark.raw, name, mark.xy);
+  }
   assert.deepEqual(Object.keys(stamps), marks);
   for (const name of marks) check(Buffer.from(stamps[name], 'base64'), name, symbol(name));
-  assert.equal(unique.size, 194);
+  assert.equal(unique.size, 322);
   const all = Object.values(reports);
   const mean = (key) => all.reduce((sum, m) => sum + m[key], 0) / all.length;
   assert.ok(mean('coverage') > 0.98);
@@ -84,18 +103,58 @@ test('invalid archive never displaces a working alphabet or changes cached layou
     assert.throws(() => installAlphabet(invalid), /PGF1/);
     invalid[i] ^= 255;
   }
+  for (const key of [33, 233, 0x10000 + 173, 0x10000 + 162, 0x20000 + 233]) {
+    const wrong = Buffer.from(book);
+    wrong.writeUInt32LE(key, originalLength);
+    assert.throws(() => installAlphabet(wrong), /PGF2/);
+  }
   invalid.writeFloatLE(NaN, book.byteLength - 4);
   assert.throws(() => installAlphabet(invalid), /PGF1/);
   assert.throws(() => installAlphabet(book.subarray(0, book.length - 4)), /PGF1/);
   assert.equal(edition(), before);
   assert.equal(letter('A', true), a);
-  assert.equal(letter('é', true), null);
+  assert.ok(letter('é', true));
+  assert.equal(letter('ę', true), null);
   assert.equal(letter('AA', false), null);
   assert.throws(() => symbol('__proto__'), /Unknown mark/);
 });
 
-test('time-sliced inference converges to the same prior without rasterizing ASCII', () => {
-  const name = 'Red Heat / 7';
+test('PGF1 keeps both original faces byte-for-byte without aliasing new letters', () => {
+  assert.equal(book.subarray(0, 4).toString(), 'PGF2');
+  assert.equal(book.readUInt32LE(4), 316);
+  const legacy = Buffer.from(book.subarray(0, originalLength));
+  legacy.write('PGF1');
+  legacy.writeUInt32LE(188, 4);
+  assert.equal(
+    createHash('sha256').update(legacy).digest('hex'),
+    '8e760c8833ef8598403fb06fdc91bfb4bbb967b9e32a24b270d824f2594c26fa'
+  );
+  const accent = letter('é', true).xy;
+  const sans = letter('i', false).xy;
+  assert.notDeepEqual(accent, sans);
+  try {
+    installAlphabet(legacy);
+    assert.equal(letter('é', true), null);
+    assert.deepEqual(letter('i', false).xy, sans);
+  } finally {
+    installAlphabet(new Uint8Array(book));
+  }
+  assert.deepEqual(letter('é', true).xy, accent);
+  assert.deepEqual(letter('i', false).xy, sans);
+});
+
+test('composed and combining accents reach the same PGN1 without a font renderer', () => {
+  const direct = typeset('Café — L’été “À bientôt”', true);
+  const equivalent = typeset('Café — L’été “À bientôt”'.normalize('NFD'), true);
+  assert.equal(direct.width, equivalent.width);
+  for (const [i, span] of direct.spans.entries()) {
+    assert.equal(span.mark, equivalent.spans[i].mark);
+    assert.ok(!span.mark.shaped && span.mark.xy.length === 4096);
+  }
+});
+
+test('time-sliced inference converges to the same prior for mixed Latin text', () => {
+  const name = 'Red Heat / “Été” — 7';
   const prior = typeset(name, true);
   installAlphabet(book.toString('base64'));
   let calls = 0;
@@ -134,7 +193,7 @@ test('the same learned points form a notice, keep moving softly and disperse', (
     assert.notEqual(ink(2).hash, ink(3).hash);
     assert.equal(ink(1.5, { depart: true }).settled, 0);
     assert.equal(ink(0, { reduce: true }).hash, ink(3, { reduce: true }).hash);
-    for (const sample of ['Café', 'إيقاع', '星空', 'e\u0301lan']) {
+    for (const sample of ['Słońce', 'إيقاع', '星空', 'e\u0328lan']) {
       const line = typeset(sample, true);
       assert.equal(line.spans.length, 1);
       assert.ok(line.spans[0].mark.shaped && line.spans[0].mark.xy.length);

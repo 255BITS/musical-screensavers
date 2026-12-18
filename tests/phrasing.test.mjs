@@ -123,7 +123,9 @@ test('Latin titles retain the learned letters around an accent, curly quote or e
   try {
     const spans = scoreLines('L’été 🎵', 820, false)[0].spans;
     assert.equal(spans[0].mark, letter('L', true));
-    assert.ok(spans[1].mark.shaped && spans[2].mark.shaped);
+    assert.equal(spans[1].mark, letter('’', true));
+    assert.equal(spans[2].mark, letter('é', true));
+    assert.equal(spans[4].mark, spans[2].mark);
     assert.equal(spans[3].mark, letter('t', true));
     assert.ok(spans.at(-1).mark.shaped);
     assert.equal(scoreLines('نشيد المساء', 820, false)[0].spans.length, 1);

@@ -16,6 +16,7 @@ import struct
 from pathlib import Path
 
 import numpy as np
+from inkcheck import prefixes
 
 FONTS = {
     "roman": (
@@ -27,7 +28,15 @@ FONTS = {
         "9fa1f6b9fc7d95e0aa49ec75a90ce858e0a4c55b839811eb64abb7798afc94fd",
     ),
 }
-GLYPHS = [family + str(i) for family in FONTS for i in range(33, 127)]
+# The original 188 records keep their old keys and order. A second
+# namespace avoids aliasing an accented Roman letter with a sans mark.
+EXTENDED = [
+    *[i for i in range(161, 256) if i != 173],
+    *map(ord, "‘’“”–—…‚„‹›•™№ŒœŠšŽžŸŁłČčĞğİıŞşŘřẞ"),
+]
+EXTENSION = ["roman" + str(i) for i in EXTENDED]
+TAG = 0x10000
+GLYPHS = [family + str(i) for family in FONTS for i in range(33, 127)] + EXTENSION
 SYMBOLS = ("play", "pause", "affection", "saved", "bin", "brush")
 SIZE = 192
 
@@ -88,7 +97,7 @@ def prepare(path, fonts):
         if hashlib.sha256(file.read_bytes()).hexdigest() != fingerprint:
             raise ValueError(f"Unexpected font build {file}")
         font = ImageFont.truetype(str(file), SIZE, layout_engine=ImageFont.Layout.BASIC)
-        for i in range(33, 127):
+        for i in [*range(33, 127), *(EXTENDED if family == "roman" else ())]:
             c = chr(i)
             mask, (left, top) = font.getmask2(c, mode="L", anchor="ls")
             image = np.asarray(mask, dtype=np.uint8).reshape(mask.size[::-1])
@@ -109,11 +118,12 @@ def prepare(path, fonts):
 
 
 class Mark:
-    def __init__(self, bitmap, layout, stroke_bias=0.0, rim=0.0):
+    def __init__(self, bitmap, layout, stroke_bias=0.0, rim=0.0, critic="point"):
         import torch
 
         self.bitmap = bitmap
         self.layout = layout
+        self.critic = critic
         self.stroke_bias = stroke_bias
         self.rim = rim
         self.digest = hashlib.sha256(
@@ -151,6 +161,82 @@ class Mark:
         self.pixels = torch.tensor(np.stack([x, y], 1)[order], dtype=torch.float32)
         self.scale = torch.tensor([1.7 / bitmap.shape[1], 1.7 / bitmap.shape[0]])
 
+    def observation(self):
+        """Apply the same spatial channels on both sides of ParticleGAN.
+
+        This also exposes them to the recipe's input-space statistics.
+        The first two coordinates stay untouched. No parameters or
+        label-dependent features are added to the generator.
+        """
+        import torch
+        from torch import nn
+
+        mode = self.critic
+
+        class View(nn.Module):
+            def forward(self, points):
+                r2 = points.square().sum(dim=1, keepdim=True)
+                if mode == "belt":
+                    extra = 1.75 * (r2 - 0.5)
+                elif mode == "ripple":
+                    extra = 0.24 * torch.cat([(7 * r2).cos(), (7 * r2).sin()], 1)
+                elif mode == "xy":
+                    w = 8.25 * points
+                    extra = 0.24 * torch.cat([w.sin(), w.cos()], 1)
+                elif mode == "null4":
+                    extra = points.new_zeros((len(points), 4))
+                elif mode == "flat":
+                    extra = torch.zeros_like(points)
+                else:
+                    extra = torch.zeros_like(r2)
+                return torch.cat((points, extra), 1)
+
+        return View()
+
+    def make_critic(self, network):
+        """Give D a direct view of the thickness of round punctuation.
+
+        Apply the same spatial features to both classes. The critic does
+        not know whether a mark is a disk, a loop or several components.
+        No distances to a target or generated/real pairs enter the game.
+        """
+        import torch
+        from torch import nn
+
+        mode = self.critic
+        if mode in ("xy", "null4"):
+            return network(1, 1, inputs=6)
+        if mode in ("belt", "blank", "ripple", "flat"):
+            return network(1, 1, inputs=4 if mode in ("ripple", "flat") else 3)
+
+        class Polar(nn.Module):
+            def forward(self, points):
+                x, y = points.unbind(1)
+                radius = x.square() + y.square()
+                more = torch.stack(
+                    (
+                        radius - 0.5,
+                        (radius - 0.625).abs(),
+                        x.square() - y.square(),
+                        2 * x * y,
+                    ),
+                    1,
+                )
+                if mode == "radial":
+                    # Two frequencies separate the inner and outer ink of
+                    # a small ring even when its angular coverage is good.
+                    phases = torch.stack((5 * radius, 11 * radius), 1)
+                    more = 0.46 * torch.cat((phases.cos(), phases.sin()), 1)
+                if mode == "matched":
+                    more = torch.zeros_like(more)
+                return torch.cat((points, more), 1)
+
+        return nn.Sequential(Polar(), network(1, 1, inputs=6))
+
+    @property
+    def observe(self):
+        return self.critic in ("belt", "blank", "ripple", "flat", "xy", "null4")
+
     def sampler(self, name, stratified=False):
         import torch
 
@@ -168,6 +254,7 @@ class Mark:
             layout=self.layout,
             stroke_bias=self.stroke_bias,
             rim=self.rim,
+            **({"critic": self.critic} if self.critic != "point" else {}),
             target_sha256=self.digest,
             **footprint(self.bitmap, points.detach().numpy()),
         )
@@ -199,10 +286,11 @@ def footprint(bitmap, points):
 
 
 def printed(name, bitmap, points):
-    """Compare a default-sized exposure with the original ink at 1x.
+    """Compare the 1.8 print exposure with the original ink at 1x.
 
-    Reproduce the renderer's budget, permutation and compact radial kernels
-    before color, glow or moving highlights. Use the same pixel grid for
+    Retain the 55px reference print for comparison across versions. We
+    also test the 32px and 48px music title budgets in inkcheck.py.
+    Use the same pixel grid for
     both images. Neither one is ever fed to the optimizer or the viewer.
     """
     if name in SYMBOLS:
@@ -295,6 +383,15 @@ def measure(meta, raw, bitmap):
     meta.setdefault("rim", 0)
     meta.update(footprint(bitmap, points))
     meta["print_coverage"] = printed(meta["name"], bitmap, points)
+    if name.startswith("roman"):
+        count, detail = prefixes(bitmap, points, meta["layout"], SIZE)
+        meta["ink"] = {
+            "components": count,
+            **{
+                str(em): {"min_grains": n, "weakest": weakest, "total": total}
+                for em, (n, weakest, total) in detail.items()
+            },
+        }
     return meta
 
 
@@ -302,15 +399,44 @@ def quality(meta):
     # Rank whole validated generators. Prefer filled strokes and clean
     # counters. Independent holdout W1 is an export gate, never a tiebreak.
     val = dict(meta["validation"])[meta["selected"]]
+    stroke = meta.get("ink", {}).get("32", {}).get("weakest", 1.0)
     return (
         1
         - meta["precision"]
         + 0.7 * (1 - meta["coverage"])
         + 1
         - meta["print_coverage"]
-        + 0.5 * val,
+        + 0.5 * val
+        + max(0, 0.94 - stroke),
         meta["steps"],
     )
+
+
+def check_export(name, meta, layout):
+    # The projected score alone misses rings that have lost their width.
+    # Reject whole exports before replacing the player's book. Do not
+    # consult the holdout when comparing two candidate checkpoints.
+    initial, test = meta["holdout_w1"]
+    if name.startswith("roman"):
+        for em in ("32", "48"):
+            report = meta["ink"][em]
+            if report["min_grains"] < 5 or report["weakest"] < 0.88:
+                raise ValueError(f"Check the smallest stroke in {name} at {em}px")
+    if not (
+        meta["name"] == name
+        and meta["recipe"] == "unified_v20"
+        and meta["layout"] == layout
+        and meta["selected"] in dict(meta["validation"])
+        and meta["steps"] == meta["validation"][-1][0]
+        and meta["distinct"] == 2048
+        and meta["precision"] > 0.97
+        and meta["coverage"] > 0.94
+        and meta["print_coverage"] > 0.96
+        and math.isfinite(initial)
+        and 0 <= test <= 0.022
+        and test < 0.14 * initial
+    ):
+        raise ValueError(f"Check the validated export for {name}")
 
 
 def assemble(folders, masks):
@@ -319,6 +445,7 @@ def assemble(folders, masks):
     dest = Path("models/letterpress")
     dest.mkdir(parents=True, exist_ok=True)
     records, indices, controls, reports = [], set(), [], {}
+    metrics = json.loads(str(masks["metrics"]))
     for name in [*SYMBOLS, *GLYPHS]:
         bitmap = masks[name]
         options = [
@@ -330,19 +457,17 @@ def assemble(folders, masks):
             raise ValueError(f"No validated generator for {name}")
         manifest, meta = min(options, key=lambda pair: quality(pair[1]))
         raw = manifest.with_suffix(".pgn").read_bytes()
-        expected = hashlib.sha256(raw).hexdigest()
-        assert raw[:8] == struct.pack("<4sHH", b"PGN1", 32, 2048)
-        assert expected == meta["sha256"] and len(raw) == 21264
-        assert name == meta["name"] and meta["recipe"] == "unified_v20"
-        assert meta["selected"] in [step for step, _ in meta["validation"]]
-        if meta["distinct"] != 2048 or meta["holdout_w1"][-1] > 0.022:
-            raise ValueError(f"Check the validated export for {name}")
+        check_export(name, meta, metrics.get(name))
+        if meta["sha256"] != hashlib.sha256(raw).hexdigest():
+            raise ValueError(f"Checkpoint changed while packing {name}")
         reports[name] = meta
         if name in SYMBOLS:
             controls.append(f"  {name}: '{base64.b64encode(raw).decode()}',")
             continue
         family = next(key for key in FONTS if name.startswith(key))
         code = int(name[len(family) :]) + (128 if family == "grotesk" else 0)
+        if name in EXTENSION:
+            code += TAG
         assert code not in indices
         indices.add(code)
         records.append(struct.pack("<I5f", code, *meta["layout"]) + raw)
@@ -354,7 +479,7 @@ def assemble(folders, masks):
         "",
     ]
     Path("src/transport/stamps.js").write_text("\n".join(source))
-    binary = struct.pack("<4sI", b"PGF1", len(records)) + b"".join(records)
+    binary = struct.pack("<4sI", b"PGF2", len(records)) + b"".join(records)
     (dest / "alphabets.bin").write_bytes(binary)
     rows = [
         f'  "{name}": ' + json.dumps(data, sort_keys=True, separators=(",", ":"))
@@ -378,7 +503,7 @@ def audit(masks):
     if set(reports) != {*SYMBOLS, *GLYPHS}:
         raise ValueError("Missing or unexpected reports")
     if len(book) != 8 + 21288 * len(GLYPHS) or struct.unpack_from("<4sI", book) != (
-        b"PGF1",
+        b"PGF2",
         len(GLYPHS),
     ):
         raise ValueError("Invalid alphabet header")
@@ -393,9 +518,13 @@ def audit(masks):
     for n in range(len(GLYPHS)):
         pos = 8 + 21288 * n
         code, *layout = struct.unpack_from("<I5f", book, pos)
-        name = ("grotesk" if code >= 128 else "roman") + str(code % 128)
+        if code >= TAG:
+            name = "roman" + str(code - TAG)
+        else:
+            name = ("grotesk" if code >= 128 else "roman") + str(code % 128)
         if (
-            code > 254
+            name != GLYPHS[n]
+            or (code > 254 and code < TAG)
             or name in entries
             or name not in metrics
             or not np.array_equal(layout, np.float32(metrics[name]))
@@ -405,15 +534,30 @@ def audit(masks):
     for name, raw in entries.items():
         expected = reports[name]
         actual = measure(dict(expected), raw, masks[name])
-        if (
-            name != actual["name"]
-            or actual["distinct"] != 2048
-            or actual["layout"] != metrics.get(name)
-        ):
-            raise ValueError(f"Unexpected mark {name}")
-        for key in ["precision", "coverage", "print_coverage"]:
+        check_export(name, actual, metrics.get(name))
+        if actual.get("ink") != expected.get("ink"):
+            raise ValueError(f"Stroke coverage mismatch for {name}")
+        for key in ["precision", "coverage", "print_coverage", "distinct"]:
             if actual[key] != expected[key]:
                 raise ValueError(f"{key} mismatch for {name}")
+    roman = [v["ink"] for v in reports.values() if "ink" in v]
+    print(
+        len(roman),
+        "music title generators,",
+        sum(r["components"] for r in roman),
+        "components",
+    )
+    for em in ("32", "48"):
+        print(
+            em,
+            "px",
+            "fewest grains",
+            min(r[em]["min_grains"] for r in roman),
+            "weakest component",
+            min(r[em]["weakest"] for r in roman),
+            "mean coverage",
+            round(float(np.mean([r[em]["total"] for r in roman])), 6),
+        )
     for style in [*FONTS, "symbols"]:
         marks = [
             r
@@ -455,13 +599,35 @@ def main():
     )
     p.add_argument("--masks", type=Path, default=Path("build/marks.npz"))
     p.add_argument("--out", type=Path, default=Path("build/letterpress"))
-    p.add_argument("--names", nargs="+", choices=[*SYMBOLS, *GLYPHS])
+    subset = p.add_mutually_exclusive_group()
+    subset.add_argument("--names", nargs="+", choices=[*SYMBOLS, *GLYPHS])
+    subset.add_argument(
+        "--extended",
+        action="store_true",
+        help="Train the additional Roman characters only",
+    )
     p.add_argument("--steps", type=int)
     p.add_argument("--stream-seed", type=int, default=1729)
     p.add_argument("--tau", type=float, default=0.0105)
     p.add_argument("--strata", type=int, default=64)
     p.add_argument("--stroke-bias", type=float, default=0.0)
     p.add_argument("--rim", type=float, default=0.0)
+    p.add_argument(
+        "--critic",
+        choices=(
+            "point",
+            "polar",
+            "radial",
+            "matched",
+            "belt",
+            "ripple",
+            "blank",
+            "flat",
+            "xy",
+            "null4",
+        ),
+        default="point",
+    )
     mode.add_argument(
         "--release",
         action="store_true",
@@ -489,7 +655,7 @@ def main():
 
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    names = args.names or [*SYMBOLS, *GLYPHS]
+    names = EXTENSION if args.extended else args.names or [*SYMBOLS, *GLYPHS]
     published = (
         json.loads(Path("models/letterpress/marks.json").read_text())
         if args.release
@@ -515,6 +681,7 @@ def main():
                 metrics.get(name),
                 row.get("stroke_bias", args.stroke_bias),
                 row.get("rim", args.rim),
+                row.get("critic", args.critic),
             )
             try:
                 train(

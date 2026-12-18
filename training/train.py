@@ -567,9 +567,9 @@ def sampler(name, *, stratified=False):
     return batch
 
 
-def network(out, seed):
+def network(out, seed, inputs=2):
     model = nn.Sequential(
-        nn.Linear(2, HIDDEN),
+        nn.Linear(inputs, HIDDEN),
         nn.LeakyReLU(0.2),
         nn.Linear(HIDDEN, HIDDEN),
         nn.LeakyReLU(0.2),
@@ -664,14 +664,19 @@ def train(
         "prior_sigma": float(sigma),
         "stream_seed": stream_seed,
         "sampler": "arc-v2" if subject is None else subject.digest,
+        **({"critic": subject.critic} if getattr(subject, "critic", "point") != "point" else {}),
     }
     recipe = get_recipe(
         "unified_v20", total_steps=steps, z_dim=2, num_particles=COUNT, batch_size=BATCH, **options
     )
     prior = init.deterministic_orthogonal_(recipe.make_prior(sigma=sigma), seed=0)
-    trainer = GANTrainer(recipe, network(2, 0), network(1, 1), prior=prior, seed=0)
+    generator = network(2, 0)
+    critic = subject.make_critic(network) if "critic" in plan else network(1, 1)
+    observe = subject.observation() if getattr(subject, "observe", False) else None
+    actor = nn.Sequential(generator, observe) if observe is not None else generator
+    trainer = GANTrainer(recipe, actor, critic, prior=prior, seed=0)
     z0 = prior.z.detach().clone()
-    initial_pts = trainer.G(z0).detach()
+    initial_pts = generator(z0).detach()
     best = math.inf
     curve = []
     selected = weights = None
@@ -693,18 +698,18 @@ def train(
     previous = trainer.prior.z.detach().clone()
     for n in range(trainer.completed_steps + 1, (until or steps) + 1):
         real = minibatch(batch, train_batch, stream, n, warmup, strata)
-        trainer.step(real)
+        trainer.step(real if observe is None else observe(real))
         if n % 100 and n != steps:
             continue
         with torch.no_grad():
-            prediction = trainer.G(trainer.prior.z)
+            prediction = generator(trainer.prior.z)
             if not torch.isfinite(prediction).all():
                 raise ValueError(f"non-finite GAN at step {n}")
             score = valid(prediction)
             curve.append([n, round(score, 7)])
             extent = prediction.abs().max().item()
             if score < best and extent < 1.35:
-                best, selected, weights = score, n, snapshot(trainer.G, trainer.prior.z)
+                best, selected, weights = score, n, snapshot(generator, trainer.prior.z)
             if checkpoint is not None and (n % 400 == 0 or n in (until, steps)):
                 tmp = checkpoint.with_suffix(".tmp")
                 torch.save(
