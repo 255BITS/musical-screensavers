@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { catalog, seasonalModels } from '../src/holidays/catalog.js';
 import { emblems, radioModels, fields, responseModels } from '../src/radio/catalog.js';
+import { pens, trails, cardPens } from '../src/transport/materials.js';
 import { passageModels } from '../src/transitions/direction.js';
 import { generate } from '../src/particle.js';
 import { packModel } from '../tools/weights.mjs';
@@ -16,7 +17,8 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 156);
+  assert.equal(names.length, 156 + pens.length);
+  assert.equal(new Set(trails).size, 10);
   assert.ok(names.includes('counterpoint') && names.includes('calligraphy'));
   assert.equal(new Set(seasonalModels).size, 25);
   assert.equal(new Set(radioModels).size, 67);
@@ -26,12 +28,13 @@ test('all screen generators have matching weights and training records', () => {
     ...radioModels,
     ...responseModels,
     ...passageModels,
+    ...pens,
   ])
     assert.ok(names.includes(name), name);
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    127
+    127 + pens.length
   );
 });
 // Steps and latent widths of the published calendar fits before the
@@ -208,10 +211,16 @@ for (const name of names)
     assert.ok(info.validation.some(([step]) => step === info.selected));
     assert.equal(info.validation.at(-1)[0], info.steps);
     assert.equal(info.batch, 64);
+    const lettering = pens.includes(name);
     const compact =
-      passageModels.includes(name) || ['legato', 'undertow', 'counterpoint', 'calligraphy'].includes(name);
+      lettering ||
+      passageModels.includes(name) ||
+      ['legato', 'undertow', 'counterpoint', 'calligraphy'].includes(name);
     assert.equal(info.count, compact ? 384 : info.out_dim ? 1536 : 2048);
-    assert.equal(info.hidden, info.out_dim && !['counterpoint', 'calligraphy'].includes(name) ? 48 : 32);
+    assert.equal(
+      info.hidden,
+      info.out_dim && !lettering && !['counterpoint', 'calligraphy'].includes(name) ? 48 : 32
+    );
     if (!info.out_dim) {
       assert.equal(info.prior_sigma, 0);
       assert.ok(gan <= 0.022);
@@ -236,7 +245,7 @@ for (const name of names)
     } else {
       assert.ok([8, 12].includes(info.out_dim));
       if (compact) {
-        const sequence = !['pace', 'segue', 'relay'].includes(name);
+        const sequence = !['pace', 'segue', 'relay', 'hairline', 'glaze', 'lightwell'].includes(name);
         assert.equal(info.condition_dim, 16);
         assert.equal(info.condition.length, 16);
         assert.equal(info.out_dim, name === 'segue' ? 12 : 8);
@@ -249,10 +258,28 @@ for (const name of names)
             undertow: 'score-history',
             counterpoint: 'scene-music-anchors',
             calligraphy: 'scene-music-anchors',
+            hairline: 'learned-strokes',
+            lightwell: 'rendered-crops',
+            glaze: 'incident-light',
+            swash: 'musical-baselines',
+            rubato: 'song-phrasing',
+            ...Object.fromEntries(cardPens.map((id) => [id, 'holiday-ink'])),
+            ...Object.fromEntries(trails.map((id) => [id, 'musical-trails'])),
           }[name] ?? 'scene-pairs'
         );
         assert.ok([6, 8].includes(info.z_dim));
-        assert.ok([5000, 8200].includes(info.steps));
+        if (lettering) {
+          assert.ok(info.condition_scale > 0 && info.condition_scale <= 1);
+          assert.ok(info.steps >= 4000 && info.steps % 100 === 0);
+          assert.equal(
+            new Map(info.validation).get(info.selected),
+            Math.min(...info.validation.map(([, n]) => n)),
+            name
+          );
+          assert.ok(gan < untrained * 0.2, name);
+          assert.ok(info.holdout.center_alignment > 0.87, name);
+          if (sequence) assert.ok(info.holdout.velocity_error < 0.34, name);
+        } else assert.ok([5000, 8200].includes(info.steps));
         assert.ok([4, 8].includes(info.pack));
         assert.equal(info.temporal > 0, sequence);
         const h = info.holdout;

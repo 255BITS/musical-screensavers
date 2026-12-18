@@ -6,7 +6,23 @@ const symbols = new Map();
 const size = 21264;
 const record = size + 24;
 let generation = 0;
-function decode(value) {
+
+// PGF1 uses bit 7 to select the second face. A separate namespace for
+// new titles keeps e.g. U+00E9 distinct from the older sans letter i.
+const tag = 0x10000;
+const extras = '‘’“”–—…‚„‹›•™№ŒœŠšŽžŸŁłČčĞğİıŞşŘřẞ';
+const extended = new Set([
+  ...Array.from({ length: 95 }, (_, i) => 161 + i),
+  ...Array.from(extras, (c) => c.codePointAt(0)),
+]);
+extended.delete(173);
+function lookup(c, roman) {
+  if (c.length !== 1) return;
+  const code = c.charCodeAt(0);
+  if (code <= 126) return letters.get(code + (roman ? 0 : 128));
+  if (roman && extended.has(code)) return letters.get(tag + code);
+}
+export function decode(value) {
   if (typeof value !== 'string') return value;
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(value);
   const binary = atob(value);
@@ -23,19 +39,21 @@ export function installAlphabet(source) {
     throw Error('Invalid alphabet');
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const count = view.getUint32(4, true);
-  if (view.getUint32(0) !== 0x50474631 || count !== 188 || data.length !== 8 + count * record)
-    throw Error('Invalid PGF1 length');
+  const version = view.getUint32(0);
+  const full = version === 0x50474632;
+  const total = full ? 188 + extended.size : 188;
+  if ((!full && version !== 0x50474631) || count !== total || data.length !== 8 + total * record)
+    throw Error('Invalid PGF1/PGF2 length');
   const loaded = new Map();
   for (let i = 0; i < count; i++) {
     const start = 8 + i * record;
     const key = view.getUint32(start, true);
     const dims = new Float32Array(data.buffer, data.byteOffset + start + 4, 5);
     const raw = data.subarray(start + 24, start + record);
+    const allowed = key <= 254 ? (key & 127) >= 33 && (key & 127) <= 126 : full && extended.has(key - tag);
     if (
       loaded.has(key) ||
-      key > 254 ||
-      (key & 127) < 33 ||
-      (key & 127) > 126 ||
+      !allowed ||
       view.getUint32(start + 24) !== 0x50474e31 ||
       view.getUint16(start + 28, true) !== 32 ||
       view.getUint16(start + 30, true) !== 2048 ||
@@ -45,7 +63,7 @@ export function installAlphabet(source) {
       dims[3] <= 0 ||
       dims[4] <= 0
     )
-      throw Error('Invalid PGF1 character');
+      throw Error('Invalid PGF1/PGF2 character');
     loaded.set(key, { dims, raw });
   }
   letters.clear();
@@ -80,10 +98,8 @@ function evaluate(mark, end = Infinity) {
 
 export function prepareType(text, roman, ms = 4) {
   const end = performance.now() + ms;
-  for (const c of text) {
-    const key = c.codePointAt(0);
-    if (key > 126) continue;
-    const mark = letters.get(key + (roman ? 0 : 128));
+  for (const c of String(text).normalize()) {
+    const mark = lookup(c, roman);
     if (mark && !evaluate(mark, end)) return false;
   }
   return true;
@@ -98,8 +114,8 @@ export function symbol(name) {
   return symbols.get(name).xy;
 }
 export function letter(c, roman) {
-  const record = letters.get(c.codePointAt(0) + (roman ? 0 : 128));
-  if (!record || c.length !== 1 || c.charCodeAt(0) > 126) return null;
+  const record = lookup(c, roman);
+  if (!record) return null;
   evaluate(record);
   return record;
 }
@@ -163,7 +179,7 @@ export function typeset(text, roman, titleBook) {
     // surrounding letters with a local font. Split only Latin text into
     // graphemes. Keep joined scripts, combining marks and emoji together.
     const latin = titleBook && /^[\p{Script=Latin}\p{P}\p{N}\p{M}\p{S}]+$/u.test(part);
-    const direct = titleBook !== false && /^[!-~]+$/.test(part) && letters.size > 0;
+    const direct = titleBook !== false && letters.size > 0 && Array.from(part).every((c) => lookup(c, roman));
     const units = direct ? Array.from(part) : latin ? clusters(part) : [part];
     const run = units.map((unit) => (titleBook !== false && letter(unit, roman)) || shape(unit, roman));
     for (const mark of run) {
@@ -226,8 +242,7 @@ export function wrapLines(value, width, rows, roman = false, book) {
         sum += roman ? 0.238 : 0.234;
         continue;
       }
-      const code = ch.codePointAt(0);
-      const mark = book !== false && code <= 126 && letters.get((roman ? 0 : 128) + code);
+      const mark = book !== false && lookup(ch, roman);
       if (mark) {
         sum += mark.dims[0] + (roman ? 0.014 : 0.018);
         continue;

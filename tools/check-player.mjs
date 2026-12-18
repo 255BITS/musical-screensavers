@@ -33,12 +33,16 @@ async function titleOnly(ui) {
   assert.equal(await ui.locator('h2').evaluate((el) => getComputedStyle(el).clipPath), 'inset(50%)');
   await check(
     async () =>
-      await ui.locator('.deck canvas').evaluate((el) => {
+      await ui.locator('.score').evaluate((el) => {
         const { width: w, height: h } = el;
-        return (
-          w > 300 &&
-          Array.from(el.getContext('2d').getImageData(0, 0, w, h).data).some((v, i) => i % 4 === 3 && v > 200)
-        );
+        if (w < 300) return false;
+        const pixels = el.getContext('2d').getImageData(0, 0, w, h).data;
+        let lit = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] > 174 && pixels[i] + pixels[i + 1] + pixels[i + 2] > 290 && ++lit > 300)
+            return true;
+        }
+        return false;
       })
   );
 }

@@ -28,7 +28,26 @@ function light(player) {
     }
     return (sum * 4) / (rgba.length * 3 * 255);
   }
-  return [read('.song', 0.07, 0.65), ...['.toggle', '.favorite', '.trash'].map((x) => read(x, 0.2, 0.8))];
+  // The title lives in the picture. Read the composited layers so an
+  // empty score (or a shadow without lettering) cannot pass the test.
+  const paper = root.querySelector('.score');
+  const glass = root.querySelector('.glass');
+  const exposure = document.createElement('canvas');
+  exposure.width = paper.width;
+  exposure.height = paper.height;
+  const film = exposure.getContext('2d');
+  film.drawImage(paper, 0, 0);
+  film.drawImage(glass, 0, 0);
+  const pixels = film.getImageData(0, 0, paper.width, paper.height).data;
+  let energy = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const a = pixels[i + 3] / 255;
+    energy += (a * (pixels[i] + pixels[i + 1] + pixels[i + 2])) / 765;
+  }
+  // Integrated light over a nominal type area, independent of its
+  // position in the picture and the current frame's pixel density.
+  const type = (energy / (paper.width * paper.height)) * 10000;
+  return [type, ...['.toggle', '.favorite', '.trash'].map((x) => read(x, 0.2, 0.8))];
 }
 
 const browser = await launch();
@@ -39,6 +58,16 @@ try {
   ]) {
     process.env.SCENE = scene;
     const { page, errors } = await open(browser, width, height, 'build/qa/index.html', async (p) => {
+      // Keep a copy strictly for this photometric check. The live
+      // renderer is free to discard the image after compositing.
+      await p.addInitScript(() => {
+        const context = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (kind, options) {
+          if (kind === 'webgl2' && this.classList.contains('glass'))
+            options = { ...options, preserveDrawingBuffer: true };
+          return context.call(this, kind, options);
+        };
+      });
       await p.clock.install({ time: new Date('2027-06-16T11:58:00') });
       await p.clock.pauseAt(new Date('2027-06-16T12:00:00'));
     });
@@ -88,7 +117,7 @@ try {
       const resting = await after(7.35);
       console.log(
         scene,
-        'mean light RGB at title / pause / heart / trash',
+        'title light per 10k pixels and mean RGB at pause / heart / trash',
         on.map(Math.round),
         resting.map(Math.round)
       );

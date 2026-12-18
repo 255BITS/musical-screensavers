@@ -22,7 +22,7 @@ class ReproductionTests(unittest.TestCase):
             self.assertEqual(argv[-2:], ["--out", "build/retrained"])
             kinds[group] = kinds.get(group, 0) + 1
         self.assertEqual(
-            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 19}
+            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 37}
         )
 
     def test_reruns_use_the_selected_settings(self):
@@ -38,6 +38,9 @@ class ReproductionTests(unittest.TestCase):
         for option in ("--stratified", "--features", "--bounded"):
             self.assertIn(option, shoal)
         self.assertIn("--name", command("downbeat"))
+        orbit = command("orbits")
+        self.assertEqual(orbit[orbit.index("--scale") + 1], "0.42")
+        self.assertNotIn("--scale", command("undertow"))
         undertow = command("undertow")
         self.assertEqual(undertow[undertow.index("--temporal") + 1], "6.4")
 

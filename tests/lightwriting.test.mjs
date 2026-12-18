@@ -1,0 +1,325 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createCanvas } from '@napi-rs/canvas';
+import { readScene, sceneFeed } from '../src/transport/art.js';
+import { sceneLight } from '../src/transport/cue.js';
+import { cells, daylight, aperture, incident, meter } from '../src/transport/light.js';
+import { passage } from '../src/transport/flight.js';
+import { Exposure } from '../src/transport/exposure.js';
+import { generator, lanes, nibs, vertices, phrasing } from '../src/transport/nibs.js';
+import { installAlphabet, prepareType } from '../src/transport/press.js';
+import { performanceForTitle, scoreLines } from '../src/transport/phrase.js';
+import { drawLine } from '../src/transport/lightwriting.js';
+import { holidayInk, letteringDust, scriptFor } from '../src/holiday-ink.js';
+import { materials, pens, trails, cardPens } from '../src/transport/materials.js';
+import { quills } from '../src/transport/quills.js';
+import { quillSource } from '../tools/quills.mjs';
+import { overlaps, stageSize, setting, followSource } from '../src/transport/setting.js';
+import catalog from '../src/transitions/scenes.json' with { type: 'json' };
+
+installAlphabet(new Uint8Array(readFileSync('models/letterpress/alphabets.bin')));
+const script = new Float32Array(72);
+const memory = Float32Array.from({ length: 16 }, (_, i) => Math.cos(i * 0.67));
+const voice = new Float32Array(8);
+const sound = {
+  script,
+  voice,
+  memory,
+  clock: 3,
+  dt: 1 / 30,
+  bass: 0.45,
+  air: 0.21,
+  flash: 0.64,
+  level: 0.4,
+  crossing: (x) => x,
+};
+const msg = (name) => ({ type: 'midwinter-scene', from: name, to: name, phase: 1 });
+const stage = { ...stageSize(1280, 720, false), density: 1 };
+const title = 'Blue Hour';
+
+function lamps(x = 25, y = 5) {
+  const samples = new Uint8Array(cells).fill(7);
+  samples.set([255, 233, 120], (32 * y + x) * 3);
+  return samples;
+}
+
+function takeFor(name = title) {
+  const performer = performanceForTitle();
+  const s = { title: name, playing: true, serial: 1 };
+  prepareType(name, true, Infinity);
+  let take;
+  for (let i = 0; i < 150; i++) {
+    take = performer.step(1 / 30, s, script, sound, stage.length, false, false);
+    if (take?.enter === 1) return take;
+  }
+  throw Error('No entrance for ' + name);
+}
+
+test('the player and viewer decode every trained writing generator identically', () => {
+  assert.deepEqual(new Set(Object.keys(materials)), new Set(Object.keys(catalog)));
+  assert.equal(trails.length, 10);
+  assert.deepEqual(Object.keys(quills), pens);
+  assert.equal(quillSource(), readFileSync('src/transport/quills.js', 'utf8'));
+  for (const name of pens) {
+    const {
+      condition_scale: scale,
+      reference,
+      condition,
+    } = JSON.parse(readFileSync('models/' + name + '.json'));
+    const pen = generator(name);
+    const result = new Float32Array(8);
+    assert.deepEqual(Buffer.from(quills[name][1], 'base64'), readFileSync('models/' + name + '.pgn'));
+    assert.equal(pen.scale, scale);
+    for (const [index, ref] of Object.entries(reference)) {
+      pen.run(
+        condition.map((x) => x / scale),
+        Number(index),
+        result
+      );
+      for (let i = 0; i < 8; i++)
+        assert.ok(Math.abs(result[i] - Math.min(1, Math.max(-1, ref[i]))) < 0.00003, name);
+    }
+  }
+});
+
+test('Canvas and bottom-up WebGL readings agree and retain the energy of bright pinpoints', () => {
+  const top = new Uint8Array(128 * 72 * 4),
+    bottom = new Uint8Array(top.length);
+  for (let i = 0; i < top.length; i += 4) top[i + 1] = 51;
+  top[0] = 255;
+  for (let j = 0; j < 72; j++) bottom.set(top.subarray(512 * j, 512 * (j + 1)), 512 * (71 - j));
+  const readings = meter(top);
+  assert.deepEqual(readings, meter(bottom, true));
+  assert.deepEqual([...readings.slice(0, 6)], [64, 51, 0, 0, 51, 0]);
+  for (const rgb of [lamps(), new Uint8Array(cells), new Uint8Array(cells).fill(255), readings]) {
+    const light = daylight(rgb);
+    for (const u of [0, 0.5, 1]) {
+      const cell = aperture(light, u, u, 0.21, 0.08, 1.777);
+      for (const x of [...incident(light, u, u), ...cell.values]) assert.ok(x >= -1 && x <= 1);
+    }
+  }
+});
+
+test('meter never blocks a cue or attaches a late sample to the wrong world', async () => {
+  const meter = sceneLight();
+  const old = lamps(2),
+    current = lamps(20);
+  let release;
+  let reads = 0;
+  function begin() {
+    reads++;
+    return new Promise((ready) => {
+      release = ready;
+    });
+  }
+  assert.equal(meter(begin, 5, 'keys', 1), null);
+  assert.equal(meter(begin, 5.44, 'keys', 1), null);
+  assert.equal(meter(begin, 5.51, 'dunes', 0.76), null);
+  assert.equal(reads, 1);
+  release(old);
+  await Promise.resolve();
+  assert.equal(
+    meter(() => current, 5.62, 'dunes', 0.91),
+    current
+  );
+  assert.equal(meter(begin, 5.72, 'dunes', 1), null);
+  assert.equal(meter(begin, 6.2, 'manta', 0.2), null);
+  assert.equal(
+    meter(
+      () => {
+        throw Error('surface lost');
+      },
+      6.3,
+      'manta',
+      1
+    ),
+    null
+  );
+  assert.equal(
+    meter(() => current, 0, 'manta', 1),
+    current
+  );
+});
+
+test('only bounded local meter, music and geometry arrays enter the host', () => {
+  for (const bad of [null, {}, 'Red Heat', new Float32Array(16), new Uint8Array(51)]) {
+    const frame = readScene({ ...msg('keys'), light: bad, memory: bad, caption: bad });
+    assert.equal(frame.light, null);
+    assert.equal(frame.memory, null);
+    assert.equal(frame.caption, null);
+  }
+  const feed = sceneFeed(),
+    light = lamps();
+  feed.scene({ ...msg('keys'), light, memory: new Int8Array(16), caption: Uint8Array.of(134, 63, 76, 98) });
+  const first = feed.sample();
+  assert.equal(first.light.rgb, light);
+  assert.equal(first.caption[1], 63 / 255);
+  feed.scene(msg('keys'));
+  assert.equal(feed.sample().light, first.light);
+  feed.scene(msg('manta'));
+  assert.equal(feed.sample().light, null);
+});
+
+test('every trail comes from the measured light and meets the exact letter at both limits', () => {
+  const take = takeFor();
+  const frame = readScene({ ...msg('medusa'), light: lamps() });
+  const spot = setting(frame, stage, take, script);
+  assert.ok(spot.source.x > 0.78 && spot.source.y < 0.32);
+  const names = new Set();
+  for (const name of trails) {
+    const path = passage(spot, stage, memory, false, name);
+    assert.equal(path.ribbon.length, 25 * lanes * 8);
+    assert.ok(path.ribbon.every((x) => Number.isFinite(x) && Math.abs(x) <= 1));
+    for (let k = 0; k < lanes; k++) {
+      const sample = (t) => path(t, k, spot.source, 42, 92, 2.61, 0.51, 0.25);
+      const start = sample(0);
+      assert.equal(start.x, spot.source.x * 1280);
+      assert.equal(start.y, spot.source.y * 720);
+      const end = sample(1);
+      assert.ok(Math.hypot(end.x - 42, end.y - 92) < 1e-8);
+      const { x, y } = sample(0.473);
+      names.add(x.toFixed(3) + ' ' + y.toFixed(3));
+      const after = sample(0.473001);
+      assert.ok(Math.hypot(x - after.x, y - after.y) < 0.01);
+    }
+    assert.notDeepEqual(
+      path.ribbon,
+      passage(
+        spot,
+        stage,
+        memory.map((x) => -x),
+        false,
+        name
+      ).ribbon
+    );
+    assert.notDeepEqual(path.ribbon, passage(spot, stage, memory, true, name).ribbon);
+  }
+  assert.equal(names.size, lanes * trails.length);
+});
+
+test('across the gallery, landing sites protect the controls and leave room for an incoming card', () => {
+  const lines = scoreLines('Down by the Sea', stage.length, false);
+  const take = { start: 8, figure: 2, line: lines[0] };
+  for (const name of Object.keys(catalog)) {
+    const frame = readScene({ ...msg(name), light: lamps() });
+    if (materials[name][2] === 'card') frame.caption = [0.745, 0.435, 0.416, 0.5];
+    const spot = setting(frame, stage, take, script);
+    assert.equal(spot.start, materials[name][0]);
+    assert.ok(spot.cx - spot.width * 0.5 >= 0 && spot.cx + spot.width * 0.5 <= stage.width);
+    assert.ok(spot.cy - spot.height >= 0 && spot.cy + spot.height <= stage.height - 132);
+    assert.equal(overlaps(frame.caption, spot.x, spot.y, spot.span, spot.ratio), 0, name);
+    const {
+      cx,
+      cy,
+      source: { x, y },
+    } = spot;
+    const other = readScene({ ...msg('hearth'), light: lamps(1, 9) });
+    for (let i = 0; i < 120; i++) followSource(spot, other, 1 / 30);
+    assert.equal(spot.cx, cx);
+    assert.equal(spot.cy, cy);
+    assert.ok(Math.hypot(spot.source.x - x, spot.source.y - y) < 0.12);
+  }
+});
+
+test('a full crossing leaves one title in place and lets the next material carry its exit', () => {
+  const c = createCanvas(1280, 720).getContext('2d');
+  const plate = new Exposure(createCanvas(1, 1));
+  const take = takeFor();
+  const frame = readScene({ ...msg('medusa'), light: lamps() });
+  const spot = drawLine(c, take, stage, frame, sound, plate);
+  const first = spot.contour.samples.slice();
+  assert.ok(spot.tips.length > 1);
+  assert.equal(spot.start, 'anemone');
+  const dots = take.line.dots.slice();
+  const change = readScene({ ...msg('medusa'), to: 'railway', phase: 0.78, light: lamps(1, 7) });
+  const other = drawLine(
+    c,
+    take,
+    stage,
+    change,
+    { ...sound, clock: 3.1, memory: memory.map((v) => -v) },
+    plate,
+    spot
+  );
+  assert.equal(spot, other);
+  assert.notDeepEqual(spot.contour.samples, first);
+  assert.ok(spot.contour.samples.every(Number.isFinite));
+  assert.deepEqual(take.line.dots, dots);
+  take.exit = 0.64;
+  drawLine(c, take, stage, change, sound, plate, spot);
+  assert.equal(spot.finish, 'argent');
+  assert.notDeepEqual(spot.release.ribbon, spot.gather.ribbon);
+});
+
+test('the GPU uses more direct prior samples without moving the first glyph or redrawing the nib', () => {
+  const { line } = takeFor();
+  const strokes = nibs(line);
+  const pen = generator('hairline');
+  const before = pen.net.evaluations;
+  const stream = vertices(line);
+  assert.equal(before, pen.net.evaluations);
+  assert.ok(stream.length / 12 > (1.5 * line.dots.length) / 4);
+  assert.ok(stream.every(Number.isFinite));
+  for (let n = 0; n < 180; n++) {
+    assert.deepEqual(stream.slice(12 * n, 12 * n + 4), line.dots.slice(4 * n, 4 * n + 4));
+    assert.deepEqual(stream.slice(12 * n + 4, 12 * n + 12), strokes.slice(8 * n, 8 * n + 8));
+  }
+  assert.deepEqual(vertices(line), stream);
+});
+
+test('the same steady music settles, treble and a new onset can still travel through the line', () => {
+  const read = phrasing();
+  const frame = { memory: new Int8Array(16).fill(-97) };
+  const pick = () => read(frame, 1 / 30, false).voice.slice();
+  for (let i = 0; i < 119; i++) pick();
+  const low = pick();
+  assert.ok(pick().every((v, i) => Math.abs(v - low[i]) < 1e-6));
+  frame.memory[2] = frame.memory[6] = frame.memory[3] = frame.memory[15] = 117;
+  const high = pick();
+  assert.ok(Math.abs(high[6] - low[6]) > 0.07);
+  assert.ok(high.every((v, i) => Math.abs(v - low[i]) < 0.87));
+  assert.deepEqual(read(frame, 1 / 30, true).voice, new Float32Array(8));
+});
+
+test('calendar messages use a coherent musical field at the crest, capitals and script', () => {
+  const scene = [
+    'illumination',
+    'railway',
+    'wishes',
+    'musicbox',
+    'midnight',
+    'woodchuck',
+    'courtship',
+    'equinox',
+  ];
+  assert.deepEqual(new Set(scene.map(scriptFor)), new Set(cardPens));
+  const context = createCanvas(640, 420).getContext('2d');
+  context.translate(320, 210);
+  const points = Float32Array.from({ length: 3 * 576 }, (_, i) => (i * 0.41421356) % 1);
+  const style = Float32Array.from({ length: 12 }, (_, i) => Math.cos(i / 3));
+  const muted = { memory: { data: memory.map((x) => -x) }, sparkle: 0.18 };
+  const loud = { memory: { data: memory }, sparkle: 0.8 };
+  const trails = new Float32Array(8 * 576);
+  for (const name of scene) {
+    const pen = holidayInk(name, 3521);
+    const a = pen.read(1, style, muted).slice();
+    assert.deepEqual(a, pen.read(1, style, muted));
+    assert.ok(a.every(Number.isFinite));
+    assert.notDeepEqual(a, pen.read(1, style, loud));
+    const tiny = pen.read(1.00001, style, muted);
+    assert.ok(tiny.every((v, i) => Math.abs(v - a[i]) < 0.001));
+    for (const [reveal, fade] of [
+      [0.47, 1],
+      [1.5, 0.5],
+    ]) {
+      context.clearRect(-320, -210, 640, 420);
+      letteringDust(context, pen, 1, loud, style, points, trails, 430, 276, reveal, fade, '#fff');
+      const pixels = context.getImageData(0, 0, 640, 420).data;
+      assert.ok(
+        pixels.some((v, i) => i % 4 === 3 && v > 32),
+        name
+      );
+    }
+  }
+});

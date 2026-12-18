@@ -5,6 +5,8 @@ import { encodePairs, packGroup } from './weights.mjs';
 import { groupDecoder } from '../src/weights.js';
 import { build } from 'esbuild';
 import { dirname } from 'node:path';
+import { quillSource } from './quills.mjs';
+import { pens } from '../src/transport/materials.js';
 import { stamps } from '../src/transport/stamps.js';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
@@ -13,7 +15,9 @@ import { emblems, radioModels, responseModels } from '../src/radio/catalog.js';
 import { passageModels } from '../src/transitions/direction.js';
 import { seasonalModels } from '../src/holidays/catalog.js';
 
-const files = {};
+const files = {},
+  quillFiles = {},
+  scales = {};
 for (const name of [
   'crystal',
   'star',
@@ -57,6 +61,7 @@ for (const name of [
   ...passageModels,
   'counterpoint',
   'calligraphy',
+  ...pens,
 ]) {
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {
@@ -77,7 +82,12 @@ for (const name of [
   if (createHash('sha256').update(bytes).digest('hex') !== info.sha256) {
     throw new Error('Invalid digest for ' + name);
   }
-  files[name] = bytes;
+  if (pens.includes(name)) {
+    if (!(info.condition_scale > 0 && info.condition_scale <= 1))
+      throw Error('Invalid conditioning for ' + name);
+    quillFiles[name] = bytes;
+    scales[name] = info.condition_scale;
+  } else files[name] = bytes;
 }
 function checkedGroup(table) {
   const packed = packGroup(table);
@@ -102,12 +112,24 @@ for (const [name, data] of Object.entries(stamps)) {
   markFiles[name] = raw;
 }
 const markTables = checkedGroup(markFiles);
+if (quillSource() !== (await readFile('src/transport/quills.js', 'utf8')))
+  throw Error('Stale player weights. Run node tools/quills.mjs');
+const quillTables = checkedGroup(quillFiles);
 const result = await build({
   entryPoints: ['src/main.js'],
   plugins: [
     {
       name: 'player-marks',
       setup(builder) {
+        builder.onLoad({ filter: /[/\\]transport[/\\]quills\.js$/ }, ({ path }) => ({
+          resolveDir: dirname(path),
+          contents: `import { groupDecoder } from '../weights.js';
+          export const quills = {};
+          const decode = groupDecoder(MIDWINTER_QUILLS);
+          for(const [name,scale] of Object.entries(${JSON.stringify(scales)})){
+            Object.defineProperty(quills,name,{enumerable:true,get:()=>[scale,decode(name)]});
+          }`,
+        }));
         builder.onLoad({ filter: /[/\\]transport[/\\]stamps\.js$/ }, ({ path }) => ({
           resolveDir: dirname(path),
           contents: `import { groupDecoder } from '../weights.js';
@@ -131,6 +153,7 @@ const result = await build({
   define: {
     MIDWINTER_METER: String(process.argv.includes('--meter')),
     MIDWINTER_WEIGHTS: qa ? JSON.stringify(models) : 'tables.models',
+    MIDWINTER_QUILLS: qa ? JSON.stringify(quillTables) : 'tables.quills',
     MIDWINTER_MARKS: qa ? JSON.stringify(markTables) : 'tables.marks',
     MIDWINTER_QA: String(qa),
     MIDWINTER_ALPHABET: JSON.stringify(
@@ -163,7 +186,9 @@ if (!qa) {
   });
   // Substitute outside the minifier to preserve the literal alphabet.
   script = boot.outputFiles[0].text.replace(/MIDWINTER_(?:TABLES|SOURCE)/g, (name) =>
-    JSON.stringify(name === 'MIDWINTER_TABLES' ? { models, marks: markTables } : compressed)
+    JSON.stringify(
+      name === 'MIDWINTER_TABLES' ? { models, marks: markTables, quills: quillTables } : compressed
+    )
   );
   if (/<\/script/i.test(script)) throw Error('Invalid packed viewer');
 }

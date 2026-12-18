@@ -1,5 +1,7 @@
 import { clamp, mix, TAU } from './random.js';
 import { silence } from './audio.js';
+import { Memory } from './radio/memory.js';
+import { Features } from './radio/features.js';
 import { Phrase, Accent } from './score.js';
 
 // A cadence sample contains a hypothetical spectrum followed by eight
@@ -45,6 +47,8 @@ export class Currents {
     this.controls = new Float32Array(12);
     this.response = new Float32Array(12);
     this.spectrum = silence;
+    this.features = new Features();
+    this.memory = new Memory();
     this.phrase = new Phrase();
     this.accent = new Accent(models.nets.carillon, rng);
     this.cells = Array.from({ length: 4 }, () => new Float32Array(8));
@@ -70,6 +74,7 @@ export class Currents {
     const nets = this.models.nets;
     this.t += dt;
     this.spectrum = a;
+    this.memory.read(dt, this.features.read(dt, a));
     this.phrase.advance(dt, a);
     this.accent.advance(dt, a);
     this.delay -= dt;

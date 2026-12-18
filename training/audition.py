@@ -6,6 +6,7 @@ import json
 import struct
 from pathlib import Path
 
+import lightwriting
 import numpy as np
 import torch
 from response import CHANNELS, FEATURES, NAMES, H, N, Probe, network, score_rows
@@ -25,7 +26,7 @@ def load(folder, name, count=N):
     data = (folder / f"{name}.pgn").read_bytes()
     width = meta["z_dim"]
     channels = 12 if name == "segue" else CHANNELS
-    hidden = 32 if name in ("counterpoint", "calligraphy") else H
+    hidden = 32 if name in ("counterpoint", "calligraphy", *lightwriting.SOURCES) else H
     if (
         hashlib.sha256(data).hexdigest() != meta["sha256"]
         or data[:12] != struct.pack("<4sHHHH", b"PGN3", hidden, count, width, channels)

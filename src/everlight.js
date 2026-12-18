@@ -1,3 +1,4 @@
+import { holidayInk, letteringDust } from './holiday-ink.js';
 import { paperClock } from './clock.js';
 // A second renderer for Steam builds without WebGL. Works entirely in Canvas2D.
 // Snow, light strands, orbiting motes, reflections and the tree are independent.
@@ -123,6 +124,7 @@ export function everlight(canvas, models, seed = 175) {
   const sky = background(models, seed),
     bulbs = palettes.map(sprite);
   const title = greeting();
+  const pen = holidayInk('illumination', seed);
   const arrivals = new Float32Array(512 * 3);
   const heading = models.nets.flight.sample(rand, 0.28);
   const period = 39 + 7 * heading[5];
@@ -182,13 +184,14 @@ export function everlight(canvas, models, seed = 175) {
     air.advance(dt, music);
     rotation += dt * (0.235 + 0.196 * air.level + 0.142 * air.rotation);
   });
+  let captionArea;
   function draw(t, music = silence, date, event, ending = false, now = t) {
     advance(t, music, now);
     const s = Math.max(canvas.height / 950, canvas.width / 2460);
     const q = wrap(t, period) / period;
     const { balance, reveal, fade } = cue(q);
     const aspect = canvas.width / canvas.height;
-    const box = framing(aspect, Math.floor(t / period) % 2 ? 1 : -1);
+    const box = (captionArea = framing(aspect, Math.floor(t / period) % 2 ? 1 : -1));
     const cx = sin(t * 0.117) * 65;
     title.update(t, arrivals, seed ^ 618);
     ctx.setTransform(s, 0, 0, s, canvas.width / 2, (canvas.height - 950 * s) / 2);
@@ -339,23 +342,7 @@ export function everlight(canvas, models, seed = 175) {
       ctx.fillRect(-w, -w, 2 * w, 2 * w);
       ctx.globalAlpha = smooth(0.054, 0.834, reveal) * fade;
       ctx.drawImage(title.canvas, -w * 0.5, -h * 0.5, w, h);
-      ctx.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < arrivals.length; i += 3) {
-        const u = arrivals[i],
-          v = arrivals[i + 1];
-        const k = i * 8;
-        const age = reveal - u * 0.559 - 0.32 * (1 - v);
-        const a = smooth(-0.24, -0.076, age) * (1 - smooth(0.04, 0.19, age)) * fade;
-        if (!a) continue;
-        const flow = 1 - smooth(-0.21, 0.022, age);
-        light(
-          w * (u - 0.5 + 0.16 * models.lace[k] * flow),
-          h * (0.5 - v + 0.246 * flow * models.lace[k + 2]),
-          w * (0.009 + 0.013 * arrivals[i + 2]),
-          1,
-          a
-        );
-      }
+      letteringDust(ctx, pen, t, air, heading, arrivals, models.lace, w, h, reveal, fade, '#ffdda4');
       ctx.restore();
     }
     if (MIDWINTER_QA)
@@ -367,5 +354,11 @@ export function everlight(canvas, models, seed = 175) {
         level: air.level,
       };
   }
-  return { draw, pose: heading };
+  return {
+    draw,
+    pose: heading,
+    get captionArea() {
+      return captionArea;
+    },
+  };
 }

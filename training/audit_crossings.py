@@ -12,8 +12,8 @@ from crossings import NAMES, PARTICLES, PATHS, Probe, pairs, rank
 
 
 @cache
-def probe(name, split):
-    return Probe(name, split)
+def probe(name, split, scale=1.0):
+    return Probe(name, split, scale)
 
 
 def validation(meta):
@@ -28,7 +28,8 @@ def verify(folder, name, split="holdout"):
         or torch.unique(prior, dim=0).size(0) != PARTICLES
     ):
         raise ValueError(f"bad prior for {name}")
-    scores = probe(name, split).check(net, prior)
+    scale = meta.get("condition_scale", 1)
+    scores = probe(name, split, scale).check(net, prior)
     if not np.isfinite(list(scores.values())).all():
         raise ValueError(f"nonfinite score on {split} for {name}")
     if split == "holdout":
@@ -36,7 +37,9 @@ def verify(folder, name, split="holdout"):
             if not np.isclose(meta["holdout"][k], v, atol=2e-5):
                 raise ValueError(f"{folder}/{name} {k}: {meta['holdout'][k]} vs {v}")
         if not np.isclose(
-            rank(probe(name, "valid").check(net, prior)), validation(meta), atol=2e-5
+            rank(probe(name, "valid", scale).check(net, prior)),
+            validation(meta),
+            atol=2e-5,
         ):
             raise ValueError(f"{name} validation does not match selected step")
     return meta, scores
@@ -46,8 +49,8 @@ def verify(folder, name, split="holdout"):
 def check_motion(folder, name):
     # Compare consecutive positions, then measure an intentionally broken
     # playback which re-rolls the latent between every pair of frames.
-    net, prior, _ = load(folder, name, PARTICLES)
-    p = probe(name, "holdout")
+    net, prior, meta = load(folder, name, PARTICLES)
+    p = probe(name, "holdout", meta.get("condition_scale", 1))
     x = p.x[:PARTICLES]
     before = p.past[:PARTICLES]
     now = net(torch.cat((prior, x), 1))

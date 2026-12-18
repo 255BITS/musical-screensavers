@@ -1,3 +1,4 @@
+import { holidayInk, letteringDust } from '../holiday-ink.js';
 import { paperClock } from '../clock.js';
 import { cue, greeting } from '../greetings.js';
 import { winterVerse } from '../verses.js';
@@ -18,7 +19,8 @@ function dedication(nets, seed, entry, row) {
   const hand = greeting(verse.message, entry.name === 'musicbox' ? nets.carol.table() : null);
   const points = new Float32Array(576 * 3);
   const lace = samples(nets.lace, 576, seed ^ 897);
-  return (pad, v, width, height, ending) => {
+  const pen = holidayInk(row.name, seed);
+  return (pad, v, width, height, ending, air) => {
     const t = row.elapsed;
     const state = verse.read(t, t - row.start, row.length, v);
     const { reveal, fade } = cue(state.q);
@@ -45,20 +47,7 @@ function dedication(nets, seed, entry, row) {
       c.globalAlpha = fade;
       c.drawImage(hand.canvas, -0.5 * a, -0.5 * b, a, b);
       c.restore();
-      c.globalCompositeOperation = 'lighter';
-      c.fillStyle = '#ffd987';
-      for (let i = 0; i < lace.length; i++) {
-        const u = points[i * 3],
-          y = points[i * 3 + 1],
-          f = lace[i];
-        const age = reveal - (direction === 1 ? u : 1 - u) + f[2] * 0.03;
-        const alpha = smooth(-0.225, -0.03, age) * (1 - smooth(0.05, 0.19, age));
-        if (!alpha) continue;
-        const loose = 1 - smooth(-0.235, 0.03, age),
-          r = 1.6 + 1.9 * points[i * 3 + 2];
-        c.globalAlpha = alpha * fade;
-        c.fillRect((u - 0.5 + 0.143 * loose * f[0]) * a, (0.5 - y + 0.218 * loose * f[3]) * b, r, r);
-      }
+      letteringDust(c, pen, t, air, v, points, lace, a, b, reveal, fade, '#ffd987');
       c.restore();
     }
     return ending ? null : state;
@@ -101,7 +90,7 @@ function drawing(canvas, models, seed, entry, row, still) {
         height = canvas.height / scale;
       c.setTransform(scale, 0, 0, scale, canvas.width * 0.5, canvas.height * 0.5);
       stage.paint(pad, air, take, weather, t, width, height);
-      const title = pen ? pen(pad, take.verse, width, height, ending) : null;
+      const title = pen ? pen(pad, take.verse, width, height, ending, air) : null;
       if (MIDWINTER_QA)
         return {
           scene: row.name,
@@ -139,6 +128,9 @@ export function winterAlbum(canvas, models, seed, entry, paper, musicBox) {
   return {
     get name() {
       return program.current.name;
+    },
+    get captionArea() {
+      return program.current.sketch.captionArea;
     },
     get pose() {
       return program.current.sketch.pose;

@@ -12,9 +12,29 @@ const child = 'http://127.0.0.2:18757';
 const path = child + '/' + 'f0'.repeat(24) + '/';
 const files = new Map(
   await Promise.all(
-    ['art', 'controls', 'seals', 'network', 'stamps', 'press', 'ink', 'phrase', 'vessels'].map(
-      async (name) => [parent + '/' + name + '.js', await readFile('src/transport/' + name + '.js')]
-    )
+    [
+      'art',
+      'controls',
+      'seals',
+      'network',
+      'stamps',
+      'press',
+      'ink',
+      'phrase',
+      'vessels',
+      'exposure',
+      'flight',
+      'flourishes',
+      'glass',
+      'light',
+      'lightwriting',
+      'materials',
+      'nibs',
+      'pressure',
+      'quills',
+      'setting',
+      'contour',
+    ].map(async (name) => [parent + '/' + name + '.js', await readFile('src/transport/' + name + '.js')])
   )
 );
 const book = await readFile('models/letterpress/alphabets.bin');
@@ -54,6 +74,7 @@ try {
        let controls, last;
        window.events=[];
        window.actions=actions;
+       window.meter={frames:0,readings:0,peaks:new Set(),memory:0};
        addEventListener('keydown',e=>{
          if(e.key==='y') viewer.contentWindow.postMessage('midwinter-music','${child}');
          else if(controls?.key(e.key,e.repeat)) e.preventDefault();
@@ -70,7 +91,14 @@ try {
            });
          } else if(e.data?.type==='midwinter-scene' && controls){
            controls.scene(e.data);
-           const {from,to,phase,reveal,notes,script,direction}=e.data;
+           const {from,to,phase,reveal,notes,script,direction,light,memory}=e.data;
+           const meter=window.meter;
+           meter.frames++;
+           if(memory instanceof Int8Array && memory.length===16)meter.memory++;
+           if(light instanceof Uint8Array && light.length===1728) {
+             meter.readings++;
+             meter.peaks.add(light.reduce((s,v)=>s+v,0));
+           }
            const now=performance.now();
            window.events.push({from,to,phase,now,delay:now-last,length:reveal?.length,active:direction?.length===12&&direction.some(x=>x!==0)&&notes?.some(x=>x!==0)&&script?.length===72&&script?.some(x=>x!==0)});
            last=now;
@@ -125,6 +153,15 @@ try {
   assert.equal(gpu === 'Canvas', fallback);
   if (rotation) await rotation.observe(page, host, fallback);
   else await manual(page, host);
+  const observed = await page.evaluate(() => ({
+    frames: window.meter.frames,
+    memory: window.meter.memory,
+    readings: window.meter.readings,
+    different: window.meter.peaks.size,
+  }));
+  console.log('Picture and music readings', observed);
+  assert.equal(observed.frames, observed.memory);
+  assert.ok(observed.different >= 2 && observed.readings < observed.frames * 0.5);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

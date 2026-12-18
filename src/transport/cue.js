@@ -47,11 +47,54 @@ function drawings(nets) {
   };
 }
 
+// Send a new 32 x 18 light meter reading at most a few times a second.
+// A missing sample never stalls the music or breaks an older host. Once
+// the incoming scene has majority coverage, meter its new exposure.
+export function sceneLight() {
+  let due = -Infinity,
+    pending = false,
+    scene,
+    reading;
+  return (sample, time, name, phase) => {
+    if (!sample || phase < 0.55) return null;
+    if (scene !== name) {
+      scene = name;
+      due = -Infinity;
+      reading = null;
+    }
+    if (!pending && (time >= due || time < due - 1)) {
+      due = time + 0.34;
+      try {
+        const result = sample();
+        if (result?.then) {
+          pending = true;
+          result.then(
+            (data) => {
+              pending = false;
+              if (scene === name) reading = data;
+            },
+            () => {
+              pending = false;
+            }
+          );
+        } else reading = result;
+      } catch {
+        // Context loss falls back to paper on the next draw.
+        reading = null;
+      }
+    }
+    const value = reading;
+    reading = null;
+    return value;
+  };
+}
+
 // One continuous voice for the instruments, including during preloads,
 // Christmas scenes and handoffs between two different playback worlds.
 export function sceneCues(send, nets, seed) {
   const sound = new Response(nets, seed ^ 0x95e22a41);
   const scan = scanLines();
+  const light = sceneLight();
   const drawing = drawings(nets);
   const perform = counterpoint(nets.counterpoint, seed);
   const write = counterpoint(nets.calligraphy, seed ^ 0x76b4535e);
@@ -64,7 +107,7 @@ export function sceneCues(send, nets, seed) {
   // on the outgoing side so the smaller silhouettes cross on the same cue.
   let direction, source;
   const sent = new Float32Array(4);
-  return (time, name, pass, music, ratio, pose) => {
+  return (time, name, pass, music, ratio, pose, sample, caption) => {
     const tick = Math.floor(time * 30);
     if (step == null || tick < step || tick - step > 6) step = tick - 1;
     while (step < tick) {
@@ -93,6 +136,15 @@ export function sceneCues(send, nets, seed) {
       to: name,
       phase,
       direction,
+      light: light(sample, time, name, phase),
+      // Reserve the holiday message before it arrives. Only the geometry
+      // travels to the player, even on a countdown or custom greeting.
+      caption: caption
+        ? Uint8Array.from([caption.x, 1 - caption.y, caption.width, caption.height], (n) =>
+            Math.max(0, Math.min(255, Math.round(n * 255)))
+          )
+        : null,
+      memory: Int8Array.from(sound.memory.data, (v) => Math.round(127 * Math.max(-1, Math.min(1, v)))),
       reveal: pass ? scan(pass, ratio) : null,
       notes: perform(ticks, name, pass, sound.memory.data),
       script: write(ticks, name, pass, sound.memory.data),

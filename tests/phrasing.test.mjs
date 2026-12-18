@@ -2,7 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCanvas } from '@napi-rs/canvas';
 import { readFileSync } from 'node:fs';
-import { performanceForTitle, scoreLines, sing } from '../src/transport/phrase.js';
+import { readScene } from '../src/transport/art.js';
+import { Exposure } from '../src/transport/exposure.js';
+import { drawLine } from '../src/transport/lightwriting.js';
+import { stageSize } from '../src/transport/setting.js';
+import { performanceForTitle, scoreLines } from '../src/transport/phrase.js';
 import { installAlphabet, letter, prepareType } from '../src/transport/press.js';
 import { sceneCues } from '../src/transport/cue.js';
 import { models } from './load.mjs';
@@ -25,25 +29,28 @@ function run() {
   return { singer, state, step };
 }
 
+const stage = Object.assign(stageSize(980, 504, false), { density: 1 });
 function render(take, clock, script = blank) {
-  const c = createCanvas(980, 362).getContext('2d');
-  sing(
+  const c = createCanvas(980, 504).getContext('2d');
+  const plate = new Exposure(createCanvas(1, 1));
+  const frame = readScene({ type: 'midwinter-scene', phase: 1, from: 'medusa', to: 'medusa' });
+  drawLine(
     c,
     take,
-    { x: 110, y: 218 },
+    stage,
+    frame,
     {
       clock,
       script,
-      first: '#88eeff',
-      second: '#ffc07c',
-      origin: 35,
-      ribbon: 314,
-      phase: 1,
+      dt: 0,
       crossing: () => 1,
+      voice: new Float32Array(8),
+      memory: new Float32Array(16),
       ...quiet,
-    }
+    },
+    plate
   );
-  return c.getImageData(0, 0, 980, 362).data.filter((_, i) => i % 4 === 3);
+  return c.getImageData(0, 0, 980, 504).data.filter((_, i) => i % 4 === 3);
 }
 const bright = (alpha) => alpha.reduce((n, v) => n + Number(v > 95), 0);
 const delta = (a, b) => a.reduce((d, v, i) => d + Math.abs(v - b[i]), 0);

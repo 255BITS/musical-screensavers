@@ -35,6 +35,8 @@ def recipe(tag, m):
     common += ["--latent", m["z_dim"]]
     if tag == b"PGN3":
         common += ["--pack", m["pack"]]
+        if "condition_scale" in m:
+            common += ["--scale", m["condition_scale"]]
         if m["sampling"] == "measured-audio":
             if m["distance"]:
                 common.append("--distance")

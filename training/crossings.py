@@ -12,6 +12,7 @@ import struct
 from functools import cache
 from pathlib import Path
 
+import lightwriting
 import numpy as np
 import relay
 import torch
@@ -89,6 +90,8 @@ def draw(name, split, rng, count):
     def rand(n):
         return torch.rand(count, n, generator=rng)
 
+    if name in lightwriting.SOURCES:
+        return lightwriting.draw(name, split, rng, count, sample, observations)
     if name == "pace":
         return sample(observations("reveal", split)).split([FEATURES, CHANNELS], dim=1)
     if name in ("legato", "undertow"):
@@ -147,6 +150,8 @@ def swing():
 
 def target(name, x, style, reveal=None):
     """Draw a related pair of controls by reusing style at two times."""
+    if name in lightwriting.SOURCES:
+        return lightwriting.target(name, x, style, reveal)
     if name == "relay":
         return relay.target(x, style, reveal)
     if name == "pace":
@@ -442,19 +447,25 @@ def target(name, x, style, reveal=None):
 
 
 class Probe:
-    def __init__(self, name, split):
+    def __init__(self, name, split, scale=1.0):
         count = PARTICLES * 4
         rng = torch.Generator().manual_seed(
-            {"valid": 691, "holdout": 1391, "reef": 2911}[split]
+            {"valid": 691, "holdout": 1391, "reef": 2911, "afterimages": 4013}[split]
         )
         self.x, aux = draw(name, split, rng, count)
-        self.past = self.x if name in ("pace", "relay") else aux
+        self.past = self.x if name in ("pace", "relay", *lightwriting.STILLS) else aux
         style = torch.rand(count, 6, generator=rng) * 2 - 1
         y = target(name, self.x, style, aux)
         other = target(name, self.x, torch.rand(count, 6, generator=rng) * 2 - 1, aux)
         self.variation = (y - other).abs().mean(0)
         self.center = target(name, self.x, torch.zeros_like(style), aux)
         self.delta = y - target(name, self.past, style, aux)
+        # Scale only the conditioning coordinates presented to G and D.
+        # The sampled target, timing differences and all metrics retain
+        # their original units across trials.
+        if scale != 1:
+            self.x = self.x * scale
+            self.past = self.past * scale
         channels = y.size(1)
         directions = normalize(torch.randn(channels, 64, generator=rng), dim=0)
         self.basis = torch.cat((torch.eye(channels), directions), dim=1)
@@ -506,7 +517,11 @@ def rank(values):
     )
 
 
-def train(name, steps, out, latent, pack, temporal, seed):
+def train(name, steps, out, latent, pack, temporal, seed, scale=1.0):
+    if scale != 1 and (name not in lightwriting.SOURCES or not 0 < scale <= 1):
+        raise ValueError(
+            "Condition scaling requires a lettering model and a scale in (0, 1]"
+        )
     torch.manual_seed(seed)
     rng = torch.Generator().manual_seed(601)
     recipe = get_recipe(
@@ -518,12 +533,12 @@ def train(name, steps, out, latent, pack, temporal, seed):
     )
     prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=seed)
     channels = len(PATHS) if name == "segue" else CHANNELS
-    width = 32 if name in ("counterpoint", "calligraphy") else H
+    width = 32 if name in ("counterpoint", "calligraphy", *lightwriting.SOURCES) else H
     net = network(latent + FEATURES, channels, seed, width)
-    if name in ("segue", "pace", "relay") and temporal:
+    if name in ("segue", "pace", "relay", *lightwriting.STILLS) and temporal:
         raise ValueError(f"{name} has no time coordinate")
     update = game(recipe, net, prior, pack, False, temporal=temporal, channels=channels)
-    valid = Probe(name, "valid")
+    valid = Probe(name, "valid", scale)
     z0 = prior.z.detach().clone()
     history = []
     best = math.inf
@@ -536,10 +551,12 @@ def train(name, steps, out, latent, pack, temporal, seed):
             name,
             x.repeat(pack, 1),
             style.repeat(1, 2 if temporal else 1, 1).reshape(-1, 6),
-            before.repeat(pack, 1) if name in ("pace", "relay") else None,
+            before.repeat(pack, 1)
+            if name in ("pace", "relay", *lightwriting.STILLS)
+            else None,
         )
         with serial_autograd():
-            update(step - 1, x, y)
+            update(step - 1, x if scale == 1 else x * scale, y)
         if step % 100 and step != steps:
             continue
         metrics = valid.check(net, prior.z)
@@ -555,7 +572,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
             print(name, step, score, best, flush=True)
     if weights is None:
         raise ValueError("No eligible checkpoint")
-    test = Probe(name, "holdout")
+    test = Probe(name, "holdout", scale)
     net = network(latent + FEATURES, channels, seed, width)
     initial = test.check(net, z0)
     with torch.no_grad():
@@ -576,6 +593,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
         "z_dim": latent,
         "hidden": width,
         "condition_dim": FEATURES,
+        **({"condition_scale": scale} if name in lightwriting.SOURCES else {}),
         "out_dim": channels,
         "pack": pack,
         "temporal": temporal,
@@ -594,6 +612,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
             "relay": "rendered-light",
             "counterpoint": "scene-music-anchors",
             "calligraphy": "scene-music-anchors",
+            **lightwriting.SOURCES,
         }.get(name, "scene-pairs"),
         "holdout": fitted,
         "condition": row.tolist(),
@@ -612,16 +631,26 @@ if __name__ == "__main__":
         "--names",
         required=True,
         nargs="+",
-        choices=(*NAMES, "counterpoint", "calligraphy"),
+        choices=(*NAMES, "counterpoint", "calligraphy", *lightwriting.SOURCES),
     )
     p.add_argument("--steps", type=int, default=5000)
     p.add_argument("--pack", type=int, choices=(1, 4, 8), default=8)
     p.add_argument("--temporal", type=float, default=0.0)
     p.add_argument("--latent", type=int, choices=(6, 8), default=6)
+    p.add_argument("--scale", type=float, default=1.0)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     for n in args.names:
-        train(n, args.steps, args.out, args.latent, args.pack, args.temporal, args.seed)
+        train(
+            n,
+            args.steps,
+            args.out,
+            args.latent,
+            args.pack,
+            args.temporal,
+            args.seed,
+            args.scale,
+        )

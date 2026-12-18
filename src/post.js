@@ -5,6 +5,7 @@ import * as T from 'three';
 import { noiseGLSL, screenVertex } from './shaders.js';
 import { Projection } from './transitions/gl.js';
 import { uniform, shader, noCull } from './world.js';
+import { meter } from './transport/light.js';
 // A glow band is positive radiance. Round once before storing in the
 // 11/11/10-bit buffers. Some drivers truncate on every write, losing
 // brightness (especially blue) over the fifteen downsample and blur passes.
@@ -252,6 +253,30 @@ export class Pipeline {
     this.pass.material = material;
     this.renderer.setRenderTarget(target);
     this.renderer.render(this.pass, this.camera);
+  }
+  // A paired player samples the current exposure at low resolution.
+  // Reuse the tone map, including bloom and focus. A single outstanding
+  // pixel buffer keeps the GPU queue moving during a long draw.
+  light() {
+    const { renderer } = this;
+    const field = (this.field ??= buffer(128, 72, false));
+    const rgba = (this.lightPixels ??= new Uint8Array(128 * 72 * 4));
+    const saved = renderer.getRenderTarget();
+    try {
+      this.renderPass(this.end, field);
+      // Offline QA can step a whole movie in one task, without giving
+      // fences or timers a turn. Use the same pixels for a seek.
+      if (MIDWINTER_QA) {
+        renderer.readRenderTargetPixels(field, 0, 0, 128, 72, rgba);
+        return meter(rgba, true);
+      }
+      const done = renderer.readRenderTargetPixelsAsync(field, 0, 0, 128, 72, rgba);
+      const gl = renderer.getContext();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      return done.then((pixels) => meter(pixels, true));
+    } finally {
+      renderer.setRenderTarget(saved);
+    }
   }
   // Midnight can arrive in the middle of a Christmas transition.
   // Keep that composition intact while removing the outgoing date.

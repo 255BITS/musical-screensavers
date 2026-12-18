@@ -1,10 +1,10 @@
+import { grains } from './pressure.js';
 import { edition, prepareType, typeset } from './press.js';
 
-const { sin, cos, PI } = Math;
+import { precache } from './nibs.js';
 const unit = (x) => Math.min(1, Math.max(0, x));
 const mix = (a, b, k) => a + (b - a) * k;
 const smooth = (x) => unit(x) ** 2 * (3 - 2 * unit(x));
-const tau = 2 * PI;
 
 // One face and one em size per viewport. A scene never chooses the shape
 // of a letter. Long names continue on the next line of the performance.
@@ -43,26 +43,24 @@ export function scoreLines(text, width, compact, book = true) {
 function cloud(line) {
   if (line.dots) return;
   const { em, offset } = line;
-  const dots = [];
+  let size = 0;
+  for (const { mark } of line.spans) size += grains(em, mark);
+  const dots = new Float32Array(size * 4);
+  let n = 0;
   for (const { mark, left } of line.spans) {
     const { xy, dims, shaped } = mark;
-    const [advance, x, y, w, h] = dims;
-    const count = Math.min(
-      xy.length >> 1,
-      Math.ceil(54 + em * em * (shaped ? 0.32 * advance : 0.42 * w * h))
-    );
+    const [, x, y, w, h] = dims;
+    const count = grains(em, mark);
     for (let i = 0; i < count; i++) {
       const j = shaped ? 2 * Math.floor((i * (xy.length / 2)) / count) : 2 * i;
-      const n = dots.length / 4;
-      dots.push(
-        em * (left - offset + x + w * xy[j]),
-        em * (0.338 + y + h * xy[j + 1]),
-        (n * 0.61803398875) % 1,
-        (n * 0.41421356237) % 1
-      );
+      dots[4 * n] = em * (left - offset + x + w * xy[j]);
+      dots[4 * n + 1] = em * (0.338 + y + h * xy[j + 1]);
+      dots[4 * n + 2] = (n * 0.61803398875) % 1;
+      dots[4 * n + 3] = (n * 0.41421356237) % 1;
+      n++;
     }
   }
-  line.dots = new Float32Array(dots);
+  line.dots = dots;
 }
 
 // Track the front of the music relative to its own recent level. The
@@ -106,6 +104,7 @@ export function performanceForTitle() {
     // Pin the source at the first entrance. If the optional archive arrives
     // late, never re-typeset a title in view or switch faces on track skip.
     if (book === undefined && (edition() || time > 0.65)) book = !!edition();
+    const end = !lines ? performance.now() + 2.9 : null;
     if (!lines && book !== undefined && width > 0 && (!book || prepareType(s.title, true, 2.9))) {
       lines = scoreLines(s.title, width, compact, book);
       if (index >= lines.length) index = 0;
@@ -122,7 +121,8 @@ export function performanceForTitle() {
         due = time;
       }
     }
-    const timing = script[36];
+    const vocal = sound.voice;
+    const timing = script[36] + 0.36 * (vocal?.[0] ?? 0);
     const gate = 0.108 + 0.038 * timing - 0.028 * script[38];
     if (active) {
       const a = active;
@@ -164,7 +164,11 @@ export function performanceForTitle() {
       }
       active = null;
     }
-    if (s.prompt || !lines?.length || time < due) return null;
+    if (s.prompt || !lines?.length) return null;
+    // During the breath before a phrase precompute one mark at a time.
+    // On long and mixed-script names, start the music gesture only after
+    // the local pressure field is ready for the entire line.
+    if (!precache(lines[index], end ?? performance.now() + 2.9) || time < due) return null;
     const continuation = index > 0 && index % 2 === 1;
     const repeat = played && !requested && !continuation;
     if (repeat && !s.playing) return null;
@@ -187,14 +191,15 @@ export function performanceForTitle() {
     const line = lines[index];
     cloud(line);
     const rise = reduced ? 0.24 : requested ? 1.16 : 1.97 + 0.32 * timing - 0.18 * accent;
-    const hold = lines.length > 1 ? 2.95 : 4.18 + 0.59 * script[31] + 0.28 * script[5];
+    const hold =
+      lines.length > 1 ? 2.95 : 4.18 + 0.59 * script[31] + 0.28 * script[5] + 0.56 * (vocal?.[1] ?? 0);
     active = {
       sheet,
       line,
       start: time,
       rise,
       release: time + rise + hold,
-      fall: reduced ? 0.24 : 1.78 + 0.31 * script[52],
+      fall: reduced ? 0.24 : 1.78 + 0.31 * script[52] + 0.24 * (vocal?.[2] ?? 0),
       amount: 0,
       enter: 0,
       exit: 0,
@@ -210,146 +215,13 @@ export function performanceForTitle() {
   }
   return {
     step,
+    reset() {
+      lines = sheet = active = null;
+      played = requested = false;
+      index = bed = last = 0;
+    },
     get book() {
       return book;
     },
   };
-}
-
-// Each gesture interpolates the trained script at the actual position
-// of a stroke. Light can race ahead of the heavier baseline on a beat.
-export function sing(c, take, box, signals) {
-  const { line, figure, enter, exit, reduced } = take;
-  const { em, width, dots } = line;
-  if (!dots.length || !enter || width <= 0) return;
-  const { clock, script, bass, air, flash, first, second, origin, ribbon, crossing, phase } = signals;
-  const { x, y } = box;
-  const interrupted = take.cut && enter < 1;
-  const outgoing = exit > 0 && !interrupted;
-  const dissolve = interrupted ? 1 - smooth(exit) : 1;
-  const wave = !reduced && take.wave > 0 ? take.force * sin(PI * take.wave) : 0;
-  const frontWave = 1.38 * take.wave - 0.19;
-  const t = reduced ? 0 : clock;
-  const turn = outgoing ? (figure + 1) % 3 : figure;
-  const travelling = phase > 0 && phase < 1;
-  const energy = reduced ? 0 : bass;
-  const attack = reduced ? 0 : flash;
-  const bright = reduced ? 0 : air;
-  const pen = c.createLinearGradient(x, y - em * 0.54, x, y + em * 0.6);
-  pen.addColorStop(0, first);
-  pen.addColorStop(0.44, '#fffdf1');
-  pen.addColorStop(1, second);
-  c.save();
-  c.fillStyle = pen;
-  const source = origin - x;
-  const rail = (ribbon - y) / em;
-  const step = 1 / Math.max(1, width);
-  const density = em / 48;
-  for (let i = 0; i < dots.length; i += 4) {
-    const x0 = dots[i],
-      y0 = dots[i + 1],
-      seed = dots[i + 2],
-      h = dots[i + 3];
-    const u = unit(x0 * step);
-    const pos = 8 * u;
-    const a = Math.min(7, Math.floor(pos)),
-      k = a * 8,
-      weight = smooth(pos - a);
-    const at = (j) => (reduced ? 0 : mix(script[k + j], script[k + 8 + j], weight));
-    const reach = at(0),
-      lift = at(1),
-      curl = at(2),
-      spread = at(3),
-      delay = at(4),
-      sway = at(5),
-      light = at(6),
-      tail = at(7);
-    const front = turn === 1 ? 1 - u : turn === 2 ? Math.abs(2 * u - 1) : u;
-    const offset = 0.565 * front + 0.18 * h + 0.073 * (0.5 + 0.5 * delay);
-    const come = reduced ? 1 : smooth(enter * 1.83 - offset);
-    const go = outgoing && !reduced ? smooth(exit * 1.83 - offset) : 0;
-    if (come === 0 || go === 1) continue;
-    const gather = come * (1 - go);
-    const far = 1 - gather;
-    // A second strand moves across the living strokes, lifting a few
-    // grains off the surface. No point picks a new random orbit per draw.
-    const spin = seed * tau + 1.02 * t + 1.46 * curl;
-    const ripple = t * 2.12 - 6.52 * u + 1.42 * delay;
-    const crest = sin(ripple);
-    const distance = figure === 1 ? 1 - u : figure === 2 ? Math.abs(2 * u - 1) : u;
-    const liftWave = wave ? smooth(1 - 4.2 * Math.abs(distance - frontWave)) * wave : 0;
-    const sweep = travelling ? Math.sin(PI * crossing(u)) : 0;
-    const glimmer = unit(0.5 + 0.5 * sin(t * 2.39 + seed * 17.1 + 4.23 * u + light));
-    const fringe = reduced ? 0 : smooth((glimmer - 0.84) * 6.25) * smooth((h - 0.78) * 4.55);
-    const thread = reduced
-      ? 0
-      : fringe * (0.76 + 0.25 * tail + 0.29 * bright + 0.32 * sweep + 0.58 * liftWave);
-    const drift = em * (0.009 + 0.028 * thread);
-    let px = x0,
-      py = y0;
-    if (!reduced) {
-      px += em * (0.028 * cos(t * 1.33 + 4.17 * u) + 0.031 * reach) + drift * cos(spin);
-      py +=
-        em *
-        (0.062 * sway -
-          0.053 * lift +
-          (0.043 + 0.046 * energy) * crest +
-          0.024 * sin(1.33 * t + 3.76 * u) -
-          thread * (0.115 + 0.22 * seed) -
-          liftWave * (0.094 + 0.031 * lift));
-      py += drift * sin(spin);
-    }
-    if (far > 0) {
-      const arc = sin(PI * gather);
-      const helix = spin + gather * 4.72;
-      let fromX, fromY;
-      if (turn === 0) {
-        // A pair of arcing threads leaves the scene emblem.
-        fromX = source + em * 0.34 * cos(spin);
-        fromY = 0.28 * sin(spin);
-        px = mix(fromX, px, gather) + arc * em * (0.52 * reach + 0.33 * sin(helix));
-        py =
-          mix(fromY * em, py, gather) -
-          arc *
-            em *
-            (0.64 +
-              0.54 * u +
-              0.35 * lift +
-              (0.26 + 0.14 * spread) * cos(helix) +
-              0.28 * sin(7.2 * u + helix * 0.48));
-      } else if (turn === 1) {
-        // Lift the music ribbon into a line, then let it catch the ink.
-        fromX = x0 + em * (1.24 + 0.69 * reach + 0.52 * cos(spin));
-        fromY = rail + 0.12 * sin(x0 * 0.03 + t + seed);
-        px = mix(fromX, px, gather) + em * arc * (0.54 + 0.18 * spread) * cos(helix);
-        py = mix(fromY * em, py, gather) - em * arc * (0.59 + 0.46 * lift + 0.36 * sin(helix));
-      } else {
-        // Two passing eddies open outwards from the middle.
-        const edge = u < 0.5 ? -1 : 1;
-        fromX = x0 + em * edge * (0.59 + 1.34 * seed + 0.62 * reach);
-        fromY = -1.69 - 1.32 * h - 0.49 * lift;
-        px = mix(fromX, px, gather) + em * arc * edge * (0.77 + 0.37 * spread) * sin(helix);
-        py = mix(fromY * em, py, gather) + em * arc * (0.47 * cos(helix) + 0.33 * curl);
-      }
-    }
-    const lit = unit(
-      0.41 + 0.31 * glimmer + 0.14 * light + 0.14 * crest + 0.19 * attack + 0.29 * sweep + 0.46 * liftWave
-    );
-    const alpha = reduced
-      ? take.amount * 0.84
-      : dissolve * smooth(gather * 4.3) * mix(0.135 + 0.34 * seed, 0.63 + 0.36 * lit, smooth(gather));
-    const size = density * (1.08 + 0.85 * seed + 0.41 * lit - 0.46 * far + 0.18 * liftWave);
-    const xx = x + px,
-      yy = y + py;
-    c.globalAlpha = alpha;
-    c.fillRect(xx - 0.5 * size, yy - 0.5 * size, size, size);
-    if (!reduced && i % 244 === 0 && lit > 0.46) {
-      const tip = (lit - 0.46) * 1.85;
-      const r = density * (2.3 + 2.3 * tip + 2 * far);
-      c.globalAlpha = 0.87 * alpha * tip;
-      c.fillRect(xx - r, yy - 0.39, 2 * r, 0.78);
-      c.fillRect(xx - 0.39, yy - r, 0.78, 2 * r);
-    }
-  }
-  c.restore();
 }

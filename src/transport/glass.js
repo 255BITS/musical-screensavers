@@ -1,0 +1,345 @@
+import { vertices } from './nibs.js';
+
+// Keep this layer in the trusted player. No album art, text or glyph
+// geometry crosses the iframe boundary. Only the generated vertex table
+// changes with a new line. A path texture changes on entrance and exit.
+const points = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 grain;
+layout(location=1) in vec4 nib;
+layout(location=2) in vec4 stroke;
+uniform sampler2D flight;
+uniform vec4 stage,base,origin,axes,life,accent,sound,hand,pen[18],curve[27];
+uniform float reveal[9];
+uniform vec3 first,second;
+out vec4 pigment;
+out vec3 ellipse;
+const float tau=6.283185307;
+void main(){
+  vec2 home=base.z*grain.xy;
+  float u=clamp(home.x/base.w,0.,1.);
+  float seed=grain.z,h=grain.w;
+  int j=min(7,int(8.*u));
+  float f=smoothstep(0.,1.,8.*u-float(j));
+  vec4 a=mix(pen[2*j],pen[2*j+2],f);
+  vec4 b=mix(pen[2*j+1],pen[2*j+3],f);
+  float q=8.*u-float(j);
+  vec4 form=mix(curve[3*j],curve[3*j+3],q);
+  vec4 hue=mix(curve[3*j+1],curve[3*j+4],q);
+  vec4 keyLight=mix(curve[3*j+2],curve[3*j+5],q);
+  float tap=mix(reveal[j],reveal[j+1],f);
+  float wait=life.z>1.5?abs(2.*u-1.):life.z>0.5?1.-u:u;
+  float delay=0.44*wait+0.135*h+0.034*(1.+b.x)+0.018*(1.+stroke.y);
+  float gathered=smoothstep(0.,1.,3.18*(life.x-delay));
+  if(life.y>0.5)gathered=1.-gathered;
+  if(gathered<=0.){
+    gl_Position=vec4(2.,2.,0.,1.);
+    gl_PointSize=1.;
+    return;
+  }
+  float em=stage.w,t=sound.x;
+  float order=accent.z>1.5?abs(2.*u-1.):accent.z>0.5?1.-u:u;
+  float crest=accent.x*(1.-smoothstep(0.,1.,4.1*abs(order-accent.y)));
+  float shine=0.5+0.5*sin(2.16*t+seed*13.1+5.2*u+stroke.y+b.z);
+  float ripple=sin(1.98*t-5.36*u+b.x);
+  float angle=seed*tau+1.1*t+2.42*stroke.z;
+  float dust=smoothstep(0.84,1.,shine)*smoothstep(0.816,1.,h)*(0.56+0.24*stroke.y+0.35*sound.z+keyLight.w);
+  vec2 pos=base.xy+home;
+  pos.x+=-form.z*home.y+em*(0.022*cos(1.51*t+3.75*u)+0.004*cos(angle)+dust*(0.104*nib.x+0.086*cos(angle)));
+  pos.y+=form.x*em+form.y*home.y+hand.x*(u-0.5)+hand.y*(4.*u*(1.-u)-0.48)+em*(0.048*b.y-0.055*a.y+
+    (0.035+0.037*sound.y)*ripple+0.018*sin(1.1*t+4.72*u)+0.004*sin(angle)
+    -0.091*crest+dust*(0.16*nib.y-0.14-0.08*h));
+  vec4 path=vec4(0.),flame=vec4(0.);
+  if(gathered<1.){
+    int lane=min(4,int((0.38*wait+0.62*seed)*5.));
+    float s=gathered*24.;
+    int i=25*lane+min(23,int(s));
+    path=mix(texelFetch(flight,ivec2(0,i),0),texelFetch(flight,ivec2(0,i+1),0),fract(s));
+    flame=mix(texelFetch(flight,ivec2(1,i),0),texelFetch(flight,ivec2(1,i+1),0),fract(s));
+    float turn=3.8*flame.z+t*1.32+tau*(seed+0.72*gathered);
+    float loose=(0.25+0.74*h)*(0.91+0.22*sound.y)*(0.153+0.104*path.w);
+    vec2 arm=vec2(0.69*path.x+loose*sin(turn),axes.z*(path.y+loose*cos(turn)));
+    pos=mix(origin.xy,pos,gathered)+sin(3.14159265*gathered)*axes.w*
+      mat2(axes.x,axes.y,-axes.y,axes.x)*arm;
+  }
+  float vivid=clamp(0.43+0.14*b.z+0.23*shine+0.16*sound.z+0.14*stroke.w+0.53*crest+0.38*tap,0.,1.);
+  float tint=clamp(0.49+1.4*home.y/em+0.14*nib.y+0.06*nib.x+0.15*ripple+0.12*hand.w,0.,1.);
+  float wet=clamp(0.48+0.24*stroke.z+0.18*stroke.w+0.19*stroke.y+0.11*shine,0.,1.);
+  float glint=1.-smoothstep(0.,1.,3.5*abs(u-0.5-0.78*sin(t*0.78+hand.z)));
+  float reflected=0.17*dot(keyLight.xy,nib.xy)+form.w;
+  float specular=clamp(reflected+0.14*vivid+0.03*wet+0.48*crest+0.14*sound.w-0.16*nib.y+0.27*glint+0.22*tap,0.,1.);
+  vec3 dye=mix(first,second,tint);
+  dye=clamp(dye*(1.+1.42*(hue.rgb-dot(hue.rgb,vec3(.25,.59,.16))))+0.067*hue.w,0.137,1.);
+  vec3 ink=mix(dye,vec3(1.),specular);
+  float p=clamp(0.53+0.31*flame.x+0.25*sound.z+0.27*seed+0.25*path.z,0.,1.);
+  vec3 mist=mix(first,second,clamp(0.32+0.55*flame.y+0.43*seed-0.21*h,0.,1.));
+  float airy=1.-smoothstep(0.86,0.988,gathered);
+  float alpha=mix((0.56+0.22*seed+0.14*wet+0.17*keyLight.z+0.16*hue.w)*(1.-0.8*dust),
+    (0.036+0.30*h*h+0.08*flame.w)*p*smoothstep(0.,0.18,gathered),airy);
+  pigment=vec4(mix(ink,mix(mist,vec3(1.),0.43*p*p),airy),max(0.,alpha));
+  float radius=mix(1.24+0.16*seed-0.13*stroke.x+0.26*wet+0.065*vivid,
+    0.63+0.72*seed+0.32*path.z+0.18*p,airy);
+  ellipse=vec3(nib.zw*(1.-airy),dust);
+  gl_PointSize=max(2.18,(em/48.)*2.45*radius*stage.z);
+  gl_Position=vec4((pos/stage.xy-0.5)*vec2(2.,-2.),0.,1.);
+}`;
+const drop = `#version 300 es
+precision highp float;
+in vec4 pigment;
+in vec3 ellipse;
+out vec4 result;
+void main(){
+  vec2 p=(gl_PointCoord-0.5)*2.45;
+  float m=max(0.,1.-dot(p,p)+0.24*dot(ellipse.xy,vec2(p.x*p.x-p.y*p.y,2.*p.x*p.y)));
+  float w=m*m*pigment.a;
+  result=vec4(pigment.rgb*w,w);
+}`;
+const screen = `#version 300 es
+precision highp float;
+void main(){
+  gl_Position=vec4(float((gl_VertexID<<1)&2)*2.-1.,float(gl_VertexID&2)*2.-1.,0.,1.);
+}`;
+const light = `#version 300 es
+precision highp float;
+uniform sampler2D ink;
+uniform vec4 exposure,water;
+out vec4 color;
+vec4 film(vec2 st){return texture(ink,st);}
+vec4 develop(vec4 value) {
+  float d=value.a;
+  float opacity=1.-1./((1.+d)*(1.+d));
+  vec3 rgb=value.rgb/max(0.0001,d);
+  rgb=mix(rgb,vec3(1.),0.15*smoothstep(0.3,3.1,d));
+  return vec4(rgb*opacity,opacity);
+}
+void main(){
+  vec2 px=1./vec2(textureSize(ink,0));
+  vec2 st=gl_FragCoord.xy*px;
+  vec2 r=px*exposure.z;
+  vec4 core=film(st);
+  vec4 near=0.25*(film(st+r*vec2(1.7,0.9))+film(st-r*vec2(1.7,0.9))+
+    film(st+r*vec2(0.9,-1.7))+film(st-r*vec2(0.9,-1.7)));
+  vec4 outer=0.25*(film(st+r*vec2(4.2,1.4))+film(st-r*vec2(4.2,1.4))+
+    film(st+r*vec2(1.4,-4.2))+film(st-r*vec2(1.4,-4.2)));
+  vec4 mark=develop(core+near*0.10);
+  vec4 haze=develop(0.55*near+0.23*outer);
+  float shadow=exposure.y*min(1.,haze.a*1.5);
+  vec4 base=vec4(0.005,0.009,0.056,1.)*shadow;
+  base+=haze*0.22;
+  base.a=min(1.,base.a);
+  color=exposure.x*(mark+(1.-mark.a)*base);
+  float h=(water.x-gl_FragCoord.y)/exposure.z;
+  if(water.y>0. && h>=0. && h<water.y){
+    float d=h/water.y;
+    float f=water.z;
+    float j=sin(h*1.63+1.26*f)+0.42*cos(h*2.7+f);
+    float w=smoothstep(0.13,0.83,0.55+0.45*cos(h*4.1+0.9*f));
+    vec2 uv=st+r*vec2((1.77+4.7*d)*j,h*3.38+2.72*j);
+    vec4 gleam=develop(film(uv)+0.32*film(uv+vec2(3.2*r.x,0.)));
+    color+=gleam*(0.12+0.15*w)*(1.-smoothstep(0.42,1.,d))*exposure.x*water.w;
+  }
+}`;
+
+function program(gl, vs, fs) {
+  const id = gl.createProgram();
+  for (const [kind, source] of [
+    [gl.VERTEX_SHADER, vs],
+    [gl.FRAGMENT_SHADER, fs],
+  ]) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(id, shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(id);
+  const locations = new Map();
+  return {
+    id,
+    select() {
+      gl.useProgram(id);
+    },
+    at(key) {
+      if (!locations.has(key)) locations.set(key, gl.getUniformLocation(id, key));
+      return locations.get(key);
+    },
+  };
+}
+
+function surface(gl, filter) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return texture;
+}
+
+// Fast path for a large screen. The geometry itself is unchanged between
+// frames. Only eight music values per anchor and the light source move.
+// On a device without half-float blending the Canvas pen stays available.
+export function glassPen(canvas) {
+  if (!canvas || typeof WebGL2RenderingContext === 'undefined') return null;
+  const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false });
+  if (!gl) return null;
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  if (
+    !gl.getExtension('EXT_color_buffer_float') ||
+    (dbg && /swiftshader|llvmpipe|softpipe/i.test(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)))
+  ) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return null;
+  }
+  const brush = program(gl, points, drop),
+    print = program(gl, screen, light);
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  const traces = surface(gl, gl.NEAREST);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 2, 125);
+  const path = gl.createBuffer();
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, path);
+  for (let index = 0; index < 3; index++) {
+    gl.enableVertexAttribArray(index);
+    gl.vertexAttribPointer(index, 4, gl.FLOAT, false, 48, index * 16);
+  }
+  gl.bindVertexArray(null);
+  const plate = surface(gl, gl.LINEAR);
+  const target = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, plate, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.disable(gl.DITHER);
+  const reveal = new Float32Array(9);
+  let stage,
+    line,
+    ribbon,
+    count,
+    failed = false,
+    checked = false,
+    visible = false;
+  function ready() {
+    if (failed || gl.isContextLost()) return false;
+    if (checked) return true;
+    for (const pass of [brush, print]) {
+      if (parallel && !gl.getProgramParameter(pass.id, parallel.COMPLETION_STATUS_KHR)) return false;
+      if (!gl.getProgramParameter(pass.id, gl.LINK_STATUS)) {
+        console.warn('Using the Canvas lettering pen', gl.getProgramInfoLog(pass.id));
+        failed = true;
+        return false;
+      }
+    }
+    return (checked = true);
+  }
+  function resize(size) {
+    const w = Math.round(size.width * size.density),
+      h = Math.round(size.height * size.density);
+    if (failed || gl.isContextLost()) return;
+    stage = size;
+    canvas.width = w;
+    canvas.height = h;
+    gl.viewport(0, 0, w, h);
+    gl.bindTexture(gl.TEXTURE_2D, plate);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    failed = gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  function draw(take, spot, trail, paint, music, style) {
+    const { width, height, density } = stage;
+    const { cx, cy, width: span, height: em, scale, source } = spot;
+    const { turn, out, arch, incline, phase, wave, gleam, body, sweeping, amount, opacity } = style;
+    const { clock, script, voice, flash } = music;
+    const left = cx - span / 2;
+    if (line !== take.line) {
+      const cloud = vertices(take.line);
+      count = cloud.length / 12;
+      gl.bindBuffer(gl.ARRAY_BUFFER, path);
+      gl.bufferData(gl.ARRAY_BUFFER, cloud, gl.STATIC_DRAW);
+      line = take.line;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, traces);
+    if (ribbon !== trail.ribbon) {
+      ribbon = trail.ribbon;
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, 125, gl.RGBA, gl.FLOAT, ribbon);
+    }
+    for (let j = 0; j < 9; j++)
+      reveal[j] = sweeping ? Math.sin(Math.PI * music.crossing((left + (j * span) / 8) / width)) : 0;
+    brush.select();
+    gl.uniform4f(brush.at('stage'), width, height, density, em);
+    gl.uniform4f(brush.at('base'), left, cy, scale, span);
+    gl.uniform4f(brush.at('origin'), source.x * width, source.y * height, 0, 0);
+    gl.uniform4fv(brush.at('axes'), trail.axes);
+    gl.uniform4f(brush.at('life'), out ? take.exit : take.enter, out ? 1 : 0, turn, 0);
+    gl.uniform4f(brush.at('accent'), wave, phase, take.figure, 0);
+    gl.uniform4f(brush.at('sound'), clock, body, gleam, flash);
+    gl.uniform4f(brush.at('hand'), incline, arch, spot.features[7], voice[7]);
+    gl.uniform4fv(brush.at('pen[0]'), script);
+    gl.uniform4fv(brush.at('curve[0]'), style.curve);
+    gl.uniform1fv(brush.at('reveal[0]'), reveal);
+    gl.uniform3fv(
+      brush.at('first'),
+      paint.first.map((x) => x / 255)
+    );
+    gl.uniform3fv(
+      brush.at('second'),
+      paint.second.map((x) => x / 255)
+    );
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.POINTS, 0, count);
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    print.select();
+    gl.bindTexture(gl.TEXTURE_2D, plate);
+    const water = spot.zone === 'river' || spot.zone === 'lake' || spot.zone === 'pond';
+    gl.uniform4f(
+      print.at('water'),
+      (height - cy - 0.66 * em) * density,
+      water ? 0.68 * em : 0,
+      clock,
+      amount
+    );
+    gl.uniform4f(print.at('exposure'), opacity, 0.71 + 0.26 * spot.shade, density, 0);
+    // Most of the time the ink fits in a narrow strip. Restrict the
+    // nine-tap light resolve to the part that can contain moving grains.
+    if (take.enter === 1 && !out) {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(
+        Math.floor((left - 1.53 * em) * density),
+        Math.floor((height - cy - 1.6 * em) * density),
+        Math.ceil((span + 3.06 * em) * density),
+        Math.ceil(3.2 * em * density)
+      );
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.SCISSOR_TEST);
+    visible = true;
+  }
+  function clear() {
+    if (visible && !gl.isContextLost()) gl.clear(gl.COLOR_BUFFER_BIT);
+    visible = false;
+  }
+  return {
+    ready,
+    resize,
+    draw,
+    clear,
+    destroy() {
+      gl.deleteBuffer(path);
+      gl.deleteVertexArray(vao);
+      gl.deleteFramebuffer(target);
+      gl.deleteTexture(traces);
+      gl.deleteTexture(plate);
+      gl.deleteProgram(brush.id);
+      gl.deleteProgram(print.id);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    },
+  };
+}

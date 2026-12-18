@@ -1,8 +1,12 @@
+import { cells, daylight } from './light.js';
 import { stroke, dot, glint, seal } from './seals.js';
 import { icon } from './ink.js';
 import { prepareSymbol } from './press.js';
 import { vessel } from './vessels.js';
-import { performanceForTitle, sing } from './phrase.js';
+import { performanceForTitle } from './phrase.js';
+import { phrasing } from './nibs.js';
+import { lightwriting } from './lightwriting.js';
+import { stageSize } from './setting.js';
 
 // The names match the scenes in transitions/scenes.json. The final number
 // tunes a physical detail of the instrument (petals, satellites, strings…).
@@ -87,6 +91,12 @@ export function readScene(data) {
     notes: data.notes instanceof Int8Array && data.notes.length === 72 ? data.notes : null,
     script: data.script instanceof Int8Array && data.script.length === 72 ? data.script : null,
     direction: data.direction instanceof Int8Array && data.direction.length === 12 ? data.direction : null,
+    caption:
+      data.caption instanceof Uint8Array && data.caption.length === 4
+        ? Array.from(data.caption, (n) => n / 255)
+        : null,
+    light: data.light instanceof Uint8Array && data.light.length === cells ? daylight(data.light) : null,
+    memory: data.memory instanceof Int8Array && data.memory.length === 16 ? data.memory : null,
     strike: unit(data.strike),
     sparkle: unit(data.sparkle),
     before: data.before instanceof Int8Array && data.before.length === 1536 ? data.before : null,
@@ -345,6 +355,10 @@ export function sceneFeed() {
       if (masks.length === 12) masks.shift();
       masks.push({ mix: next.mix, reveal: next.reveal });
     }
+    // Carry light until the outgoing world has faded. A direct seek
+    // or a new dominant scene must wait for its own meter reading.
+    const litBy = (f) => (f.mix < 0.55 ? f.a : f.b);
+    if (!next.light && litBy(next) === litBy(current)) next.light = current.light;
     current = next;
   }
   function sample(reduced = false) {
@@ -374,7 +388,7 @@ export function sceneFeed() {
   return { scene, sample };
 }
 
-export function instrument(canvas) {
+export function instrument(canvas, score, glass) {
   const c = canvas.getContext('2d', { alpha: true });
   const stamp = document.createElement('canvas');
   const pen = stamp.getContext('2d');
@@ -385,6 +399,9 @@ export function instrument(canvas) {
     script = new Float32Array(72);
   const direction = new Float32Array(12);
   const title = performanceForTitle();
+  const writing = lightwriting(score, glass);
+  const phrasingFor = phrasing();
+  let stage;
   const buttons = Array.from({ length: 3 }, () => ({ value: '', since: 0, focus: 0 }));
   const { scene, sample } = sceneFeed();
   let frame;
@@ -403,6 +420,18 @@ export function instrument(canvas) {
     layout = next;
     const { width, height } = next;
     const scale = Math.min(2, next.scale * devicePixelRatio);
+    const view = next.viewport;
+    if (
+      !stage ||
+      stage.width !== view.width ||
+      stage.height !== view.height ||
+      stage.density !== scale ||
+      stage.compact !== next.compact
+    ) {
+      stage = stageSize(view.width, view.height, next.compact);
+      stage.density = scale;
+      writing.resize(stage);
+    }
     const w = Math.round(width * scale),
       h = Math.round(height * scale);
     if (canvas.width !== w || canvas.height !== h) {
@@ -550,8 +579,17 @@ export function instrument(canvas) {
     const idle = (now - (s.activeAt ?? 0)) / 1000;
     const intent = s.prompt ? 0 : s.waitingForPlayer ? 1 : 1 - ease(unit((idle - 3.3) / 2.05));
     awake = mix(awake, intent, reduced ? 1 : -Math.expm1(-dt * (intent > awake ? 22 : 9)));
-    const take = title.step(dt, s, script, { level, bass, flash, air }, song.w, compact, reduced);
-    const voice = Math.max(awake, take?.amount ?? 0);
+    const { voice: vocal, memory } = phrasingFor(frame, dt, reduced);
+    const take = title.step(
+      dt,
+      s,
+      script,
+      { level, bass, flash, air, voice: vocal },
+      stage.length,
+      compact,
+      reduced
+    );
+    const voice = awake;
     const tint = unit(0.15 + 0.82 * voice);
     const local = revealAt(frame, pad / width);
     const first = color(frame.a.tone, frame.b.tone, local);
@@ -584,27 +622,27 @@ export function instrument(canvas) {
         ),
       tint
     );
-    if (take) {
-      const span = Math.min(song.w, take.line.width);
-      shade(c, song.x + span * 0.5, y, span * 0.8 + 44, take.line.em * 1.39, 0.79 * take.amount);
-      sing(c, take, song, {
-        clock,
-        script,
-        bass,
-        air,
-        flash,
-        first,
-        second,
-        origin: cx,
-        ribbon: compact ? y + 55 : baseline,
-        crossing: (v) => revealAt(frame, (song.x + span * v) / width),
-        phase: frame.mix,
-      });
-    }
+    writing.draw(take, frame, {
+      dt,
+      clock,
+      script,
+      bass,
+      air,
+      flash,
+      memory,
+      voice: vocal,
+      crossing: (x) => revealAt(frame, x),
+    });
     for (let i = 0; i < 3; i++) button(s, layout.buttons[i], i, dt, reduced);
   }
   return {
     resize,
+    destroy: writing.destroy,
+    clear() {
+      title.reset();
+      writing.draw(null);
+      c.clearRect(0, 0, canvas.width, canvas.height);
+    },
     scene,
     draw,
     script,

@@ -1,3 +1,5 @@
+import { holidayInk, letteringDust } from '../holiday-ink.js';
+import { meter } from '../transport/light.js';
 import { paperClock } from '../clock.js';
 import { clamp, random, smooth, TAU } from '../random.js';
 import { viewport } from '../viewport.js';
@@ -144,11 +146,13 @@ function canvasScene(canvas, models, seed, entry) {
   let words = greetingFor(entry);
   const titles = greeting(() => words, emblem);
   const trails = new Float32Array(512 * 3);
+  const pen = holidayInk(entry.name, seed);
   const day = entry.phase === 'day';
   const advance = paperClock((dt, music) => {
     air.advance(dt, music);
     movement.step(dt, air);
   });
+  let captionArea;
   function draw(t, music, date, event, ending = false, now = t) {
     advance(t, music, now);
     const left = entry.name === 'equinox';
@@ -160,6 +164,7 @@ function canvasScene(canvas, models, seed, entry) {
     const width = canvas.width / scale,
       h = canvas.height / scale;
     const shot = framing(aspect, left ? -1 : 1);
+    captionArea = words ? shot : null;
     const q = seconds !== null ? 0.43 : ((t + 2.85) % 27.6) / 17.181;
     const { balance, reveal, fade } = cue(q);
     const dx = words ? -shot.shiftX * width * balance : 0;
@@ -243,24 +248,7 @@ function canvasScene(canvas, models, seed, entry) {
       ctx.globalAlpha = fade * smooth(0.021, 0.479, reveal);
       ctx.drawImage(titles.canvas, -a * 0.5, -b * 0.5, a, b);
       ctx.shadowBlur = 0;
-      ctx.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 512; i++) {
-        const u = trails[i * 3],
-          v = trails[i * 3 + 1];
-        const age = reveal - 0.625 * u - 0.245 * (1 - v);
-        const factor = smooth(-0.264, -0.081, age) * (1 - smooth(0.018, 0.168, age));
-        if (!factor) continue;
-        ctx.globalAlpha = clamp(factor * fade);
-        ctx.fillStyle = colors[4];
-        const c = fields[2][i],
-          scatter = 1 - smooth(-0.236, 0.021, age);
-        disk(
-          ctx,
-          (u - 0.5 + c[0] * scatter * 0.201) * a,
-          (0.5 - v + c[1] * scatter * 0.31) * b,
-          1.245 + 1.51 * trails[i * 3 + 2]
-        );
-      }
+      letteringDust(ctx, pen, t, air, s, trails, fields[2], a, b, reveal, fade, colors[4]);
       ctx.restore();
     }
     if (MIDWINTER_QA)
@@ -273,7 +261,13 @@ function canvasScene(canvas, models, seed, entry) {
         level: air.level,
       };
   }
-  return { draw, pose: movement.pose };
+  return {
+    draw,
+    pose: movement.pose,
+    get captionArea() {
+      return captionArea;
+    },
+  };
 }
 
 export function calendarCanvas(canvas, models, seed, mode = {}) {
@@ -327,6 +321,17 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
           : canvasScene(canvas, models, seed, event);
     if (previous) paper.begin(previous, name(), quick ? 0.748 : 1.74);
   }
+  let small;
+  function light() {
+    if (!small) {
+      const page = document.createElement('canvas');
+      page.width = 128;
+      page.height = 72;
+      small = page.getContext('2d', { willReadFrequently: true });
+    }
+    small.drawImage(canvas, 0, 0, 128, 72);
+    return meter(small.getImageData(0, 0, 128, 72).data);
+  }
   select(current(), 0);
   return {
     resize() {
@@ -370,7 +375,7 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
       }
       const info = scene.draw(t - origin, music, date, event, false, t);
       const pass = paper.paint();
-      mode.cue?.(t, name(), pass, music, canvas.width / canvas.height, scene.pose);
+      mode.cue?.(t, name(), pass, music, canvas.width / canvas.height, scene.pose, light, scene.captionArea);
       if (MIDWINTER_QA && info)
         return {
           ...info,

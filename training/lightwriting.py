@@ -1,0 +1,399 @@
+"""Adversarial examples for lettering inside a moving picture.
+
+These distributions are for the discriminator only. The viewer receives
+the selected generator and its trainable particle prior. Keep one draw of
+the style across adjacent samples of the same stroke, as in crossings.py.
+"""
+
+import gzip
+import math
+import struct
+from functools import cache
+from pathlib import Path
+
+import numpy as np
+import torch
+
+# Each set describes a type of moving light. Train separate generators so
+# that an orbit or a fork can survive the average over many prior rows.
+TRAILS = (
+    "anemone",
+    "orbits",
+    "cadenza",
+    "cinders",
+    "waterline",
+    "lattice",
+    "rosette",
+    "argent",
+    "voltaic",
+    "auroral",
+)
+CARDS = ("hoarfrost", "goldleaf", "garland")
+STILLS = ("lightwell", "hairline", "glaze")
+SOURCES = {
+    "lightwell": "rendered-crops",
+    "hairline": "learned-strokes",
+    "glaze": "incident-light",
+    "swash": "musical-baselines",
+    "rubato": "song-phrasing",
+    **dict.fromkeys(TRAILS, "musical-trails"),
+    **dict.fromkeys(CARDS, "holiday-ink"),
+}
+
+
+@cache
+def readings(name, split):
+    data = gzip.decompress(
+        Path(__file__).with_name(f"{name}-targets.bin.gz").read_bytes()
+    )
+    sizes = struct.unpack_from("<4I", data)
+    if len(data) != 16 + 24 * sum(sizes):
+        raise ValueError("Invalid lettering observation count")
+    index = ("train", "valid", "holdout", "reef").index(split)
+    values = np.frombuffer(data, dtype="i1", offset=16).reshape(-1, 24)
+    start = sum(sizes[:index])
+    return torch.tensor(values[start : start + sizes[index]], dtype=torch.float32) / 127
+
+
+def draw(name, split, rng, count, sample, observations):
+    if name in STILLS:
+        return sample(readings(name, split)).split((16, 8), dim=1)
+    now, past = sample(observations("memory", split)).chunk(2, dim=1)
+    if name == "rubato":
+        return now, past
+
+    def random():
+        return torch.rand(count, 1, generator=rng)
+
+    if name in CARDS:
+        # In a single hand, vary where and when each line becomes ink.
+        # Use fixed spatial anchors with two neighbouring time samples.
+        x, y, hand, hue = (random() * 2 - 1 for _ in range(4))
+        phase = math.tau * random() + x * 2 + y
+
+        def card(angle, music):
+            return torch.cat(
+                (
+                    x,
+                    y,
+                    2 * x.square() - 1,
+                    (math.pi * x).sin(),
+                    (math.pi * x).cos(),
+                    angle.sin(),
+                    angle.cos(),
+                    (2 * angle).sin(),
+                    (2 * angle).cos(),
+                    hand,
+                    hue,
+                    music[:, [4, 5, 6, 3, 15]],
+                ),
+                1,
+            )
+
+        return card(phase, now), card(phase - 0.19 * random(), past)
+
+    if name == "swash":
+        # Follow one line throughout a pair of adjacent time samples.
+        # An anchor's position never changes, even on a hard transient.
+        u, tilt, arc, fringe, light, width = (random() * 2 - 1 for _ in range(6))
+        phase = random() * math.tau + 2 * u
+
+        def writing(angle, cue):
+            return torch.cat(
+                (
+                    u,
+                    2 * u.square() - 1,
+                    angle.sin(),
+                    angle.cos(),
+                    (angle + u).sin(),
+                    tilt,
+                    arc,
+                    fringe,
+                    light,
+                    width,
+                    cue[:, [4, 5, 6, 3, 7, 15]],
+                ),
+                1,
+            )
+
+        return writing(phase, now), writing(phase - random() * 0.17, past)
+
+    # Signed position across a bundle, destination along the baseline,
+    # direction to the source, gather vs release, and measured source light.
+    lane = random() * 2 - 1
+    anchor = random() * 2 - 1
+    heading = (math.pi * random()).cos()
+    away = (random() > 0.5).float() * 2 - 1
+    light = random().sqrt() * 2 - 1
+
+    def inputs(t, music):
+        phi = math.pi * t
+        return torch.cat(
+            (
+                t * 2 - 1,
+                phi.sin() * 2 - 1,
+                (2 * phi).sin(),
+                (2 * phi).cos(),
+                (4 * phi).sin(),
+                (4 * phi).cos(),
+                lane,
+                anchor,
+                heading,
+                away,
+                light,
+                music[:, [4, 5, 6, 3, 15]],
+            ),
+            1,
+        )
+
+    p = random()
+    return inputs(p, now), inputs((p - 0.025 - 0.075 * random()).clamp_min(0), past)
+
+
+def target(name, x, style, measured):
+    a, b, c, d, e, f = style.unbind(1)
+    if name in STILLS:
+        # Draw the same measured subject in several hands. The held-out
+        # crop or glyph, including its target, never enters training.
+        tilt = torch.stack(
+            (
+                0.13 * a + 0.06 * c,
+                0.28 * b - 0.12 * d,
+                0.24 * c + 0.09 * e,
+                0.17 * d + 0.13 * a,
+                0.23 * e - 0.07 * f,
+                0.27 * f + 0.11 * a,
+                0.23 * b - 0.14 * c,
+                0.22 * d + 0.15 * e,
+            ),
+            1,
+        )
+        return (measured * 1.16 + tilt).tanh()
+    if name == "rubato":
+        (
+            lo,
+            mid,
+            hi,
+            tap,
+            bass,
+            body,
+            air,
+            beat,
+            floor,
+            bed,
+            wash,
+            pulse,
+            kick,
+            voice,
+            bell,
+            rise,
+        ) = x.unbind(1)
+        # Attack and release have different time scales. Sostenuto should
+        # last through the transient at the top of the line.
+        return torch.stack(
+            (
+                0.42 * bed - 0.71 * rise - 0.37 * tap + 0.23 * voice + 0.29 * a,
+                0.57 * body + 0.27 * bed - 0.42 * beat - 0.29 * bell + 0.35 * b,
+                0.58 * wash - 0.53 * air + 0.46 * pulse - 0.25 * bass + 0.34 * c,
+                0.69 * bass + 0.54 * (lo - floor) + 0.26 * kick + 0.31 * d,
+                0.79 * air + 0.36 * (hi - wash) - 0.41 * voice + 0.28 * e,
+                0.53 * mid - 0.41 * lo + 0.65 * voice + 0.28 * rise + 0.36 * f,
+                0.6 * rise + 0.57 * tap + 0.29 * hi - 0.32 * beat + 0.32 * a - 0.11 * e,
+                0.43 * (air - bass)
+                + 0.54 * bell
+                - 0.52 * kick
+                + 0.21 * floor
+                + 0.32 * b
+                + 0.19 * f,
+            ),
+            1,
+        ).tanh()
+    if name in CARDS:
+        x0, y0, rim, u, v, i, j, m, n, hand, hue, bass, mid, air, tap, rise = x.unbind(
+            1
+        )
+        if name == "hoarfrost":
+            # Downward branches, little hollow prisms at the tips.
+            curl = 0.57 * i + 0.65 * u - 0.37 * y0 + 0.19 * m
+            lift = 0.82 + 0.62 * j + 0.47 * rim + 0.18 * hand
+            shape, shine, drift, tint = -0.51, 0.43, -0.54, -0.73
+        elif name == "goldleaf":
+            # Pairs of long, diverging brush trails and upward sparks.
+            curl = 0.88 * x0 - 0.54 * j + 0.35 * hand - 0.46 * m
+            lift = -0.68 + 0.63 * y0 + 0.39 * v + 0.28 * n
+            shape, shine, drift, tint = 0.27, 0.62, 0.73, 0.74
+        else:
+            # Small loops, staggered ribbon edges and an open end.
+            curl = 0.72 * i + 0.43 * u + 0.41 * n - 0.35 * y0
+            lift = 0.84 * j + 0.71 * v + 0.25 * y0 - 0.26 * m
+            shape, shine, drift, tint = 0.68, 0.29, 0.34, 0.17
+        return torch.stack(
+            (
+                curl + 0.26 * bass + 0.21 * hand + 0.32 * a,
+                lift - 0.29 * bass + 0.33 * b + 0.17 * d,
+                shape + 0.69 * u - 0.34 * hand + 0.46 * mid + 0.28 * c,
+                shine + 0.42 * tap + 0.62 * rise + 0.36 * air + 0.25 * j + 0.29 * d,
+                0.53 * m + 0.43 * i + 0.27 * air + 0.44 * x0 + 0.27 * e,
+                drift - 0.37 * j + 0.28 * mid + 0.46 * rim + 0.24 * hand + 0.33 * f,
+                tint
+                + 0.71 * hue
+                + 0.37 * air
+                - 0.42 * bass
+                + 0.36 * v
+                + 0.28 * a
+                - 0.14 * d,
+                0.36 * hand
+                + 0.36 * n
+                + 0.48 * rise
+                - 0.33 * x0
+                - 0.34 * y0
+                + 0.32 * c
+                - 0.22 * f,
+            ),
+            1,
+        ).tanh()
+    if name == "swash":
+        (
+            p,
+            bow,
+            n,
+            m,
+            lobe,
+            tilt,
+            arc,
+            flair,
+            key,
+            span,
+            bass,
+            body,
+            air,
+            tap,
+            bed,
+            hit,
+        ) = x.unbind(1)
+        return torch.stack(
+            (
+                # Local lift and scale, the long sweep of the writing, and
+                # a thinner crest travelling at the speed of the upper voice.
+                0.57 * n
+                + 0.39 * arc
+                - 0.21 * key
+                + 0.24 * bow
+                + 0.21 * body
+                + 0.25 * a,
+                0.38 * tilt
+                - 0.56 * p
+                + 0.44 * m
+                + 0.31 * bass
+                - 0.27 * span
+                + 0.24 * b,
+                0.33 * air + 0.53 * key - 0.34 * lobe + 0.62 * hit + 0.29 * c,
+                0.53 * bow + 0.69 * flair + 0.38 * tap - 0.19 * key + 0.31 * d,
+                0.61 * arc - 0.33 * bow + 0.48 * lobe + 0.36 * bed + 0.32 * e,
+                0.58 * tilt + 0.63 * m - 0.39 * air + 0.22 * body + 0.27 * f,
+                0.68 * flair - 0.44 * p - 0.61 * span + 0.27 * m + 0.28 * c - 0.17 * a,
+                0.49 * n
+                + 0.36 * body
+                - 0.33 * air
+                + 0.35 * key
+                - 0.32 * p
+                + 0.33 * b
+                + 0.22 * e,
+            ),
+            1,
+        ).tanh()
+    t, arc, u, v, r, s, lane, anchor, up, out, light, low, mid, hi, beat, hit = (
+        x.unbind(1)
+    )
+    # In the local frame joining the light to its writing, x is along
+    # the chord, y is across it, and z passes in front of the other lanes.
+    # Store offsets. The renderer pins both ends exactly at the boundary.
+    if name == "anemone":
+        along = 0.38 * v + 0.39 * lane - 0.14 * s + 0.31 * mid
+        across = 0.71 * u + 0.68 * lane + 0.41 * s * lane - 0.34 * r + 0.36 * anchor
+        depth = 0.89 * v - 0.48 * r - 0.31 * anchor
+        scatter, shine, tint, roll, wake = -0.34, 0.11, -0.28, 0.64, 0.42
+    elif name == "orbits":
+        along = -0.93 * u + 0.18 * r + 0.29 * lane
+        across = -0.92 - 0.54 * arc + 0.43 * anchor + 0.32 * lane + 0.19 * up
+        depth = 1.32 * u + 0.47 * lane - 0.23 * out
+        scatter, shine, tint, roll, wake = -0.61, 0.21, 0.26, 0.35, -0.18
+    elif name == "cadenza":
+        along = 0.68 * lane + 0.32 * u + 0.13 * r + 0.32 * low
+        across = 0.64 * r + 0.4 * u + 0.83 * lane + 0.24 * anchor - 0.21 * out
+        depth = 0.77 * s - 0.56 * v + 0.18 * up
+        scatter, shine, tint, roll, wake = -0.51, 0.31, -0.02, -0.33, 0.23
+    elif name == "cinders":
+        along = 0.51 * t - 0.36 * mid + 0.51 * anchor + 0.17 * r
+        across = -1.23 + 0.48 * t + 0.27 * u + 0.67 * lane - 0.29 * light
+        depth = 0.46 * lane + 0.51 * t + 0.47 * v
+        scatter, shine, tint, roll, wake = 0.67, 0.33, 0.65, 0.14, 0.62
+    elif name == "waterline":
+        along = 0.46 * u + 0.4 * lane + 0.23 * anchor + 0.14 * low
+        across = 1.03 + 0.51 * lane - 0.31 * arc + 0.29 * v - 0.19 * r
+        depth = -0.89 * arc - 0.21 * mid + 0.36 * u
+        scatter, shine, tint, roll, wake = 0.12, -0.19, -0.68, -0.16, 0.15
+    elif name == "lattice":
+        along = 0.76 * r.abs() - 0.21 * up + 0.46 * lane - 0.56 * u
+        across = (1.65 * u + 0.79 * lane).clamp(-0.7, 0.7) - 0.42 * lane - 0.51 * up
+        depth = 1.26 * v.abs() - 0.63 + 0.66 * t + 0.21 * low
+        scatter, shine, tint, roll, wake = -0.75, 0.28, -0.22, -0.46, -0.34
+    elif name == "rosette":
+        along = 0.88 * u - 0.47 * r + 0.34 * lane + 0.23 * anchor
+        across = 0.76 * v - 0.42 * s + 0.71 * lane - 0.42 * mid
+        depth = 0.76 * r - 0.64 * u + 0.32 * anchor
+        scatter, shine, tint, roll, wake = 0.19, -0.22, 0.31, 0.75, 0.13
+    elif name == "argent":
+        along = 0.39 * v + 0.57 * lane + 0.38 * s - 0.29 * out
+        across = 0.46 * u - 0.38 * s - 0.76 * up + 0.36 * anchor + 0.53 * lane
+        depth = 0.52 * arc + 0.71 * lane - 0.31 * r
+        scatter, shine, tint, roll, wake = 0.51, 0.25, -0.32, 0.38, -0.22
+    elif name == "voltaic":
+        along = -0.23 * r + 0.31 * up + 0.33 * lane + 0.29 * hit
+        across = 0.71 * r - 0.59 * v + 0.46 * lane * s + 0.58 * lane - 0.26 * anchor
+        depth = 0.83 * s + 0.52 * u - 0.34 * up
+        scatter, shine, tint, roll, wake = -0.52, 0.55, -0.44, -0.11, -0.35
+    elif name == "auroral":
+        along = 0.27 * u + 0.91 * lane - 0.33 * up - 0.26 * anchor
+        across = -0.54 + 0.81 * u + 0.42 * v * lane + 0.58 * lane + 0.47 * mid
+        depth = 0.79 * lane + 0.49 * v - 0.23 * t
+        scatter, shine, tint, roll, wake = 0.02, -0.45, -0.35, -0.61, 0.58
+    else:
+        raise KeyError(name)
+    return torch.stack(
+        (
+            along + 0.17 * low - 0.16 * out + 0.29 * a + 0.11 * c,
+            across + 0.19 * low + 0.17 * out + 0.32 * b - 0.13 * e,
+            depth + 0.18 * hi + 0.36 * c + 0.17 * a,
+            scatter + 0.46 * hi + 0.26 * arc + 0.19 * up + 0.37 * d + 0.21 * b,
+            shine
+            + 0.48 * beat
+            + 0.41 * hit
+            + 0.34 * light
+            - 0.24 * t
+            + 0.32 * e
+            + 0.19 * c,
+            tint
+            + 0.51 * lane
+            + 0.32 * t
+            + 0.37 * (mid - low)
+            - 0.15 * light
+            + 0.32 * f
+            + 0.15 * e,
+            roll
+            + 0.41 * anchor
+            + 0.41 * u
+            + 0.25 * mid
+            + 0.27 * up
+            + 0.33 * b
+            + 0.18 * f,
+            wake
+            + 0.51 * out
+            - 0.42 * hit
+            + 0.36 * arc
+            + 0.38 * low
+            + 0.31 * a
+            - 0.17 * d,
+        ),
+        1,
+    ).tanh()

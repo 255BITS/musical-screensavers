@@ -14,6 +14,7 @@ const style = `
 .sr, h2{position:absolute;width:1px;height:1px;white-space:nowrap;clip-path:inset(50%);overflow:hidden;margin:0}
 .deck{position:absolute;bottom:0;left:50%;width:100%;height:31em;transform:translateX(-50%)}
 canvas{width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
+.deck[hidden]~canvas{display:none}
 .row,.actions,.choices{display:flex;align-items:center}
 .row{position:absolute;bottom:5.45em;height:10em;left:14.8em;right:4.7em;gap:4.4em}
 .song{flex:1 1 auto;overflow:hidden;min-width:0;height:8.5em}
@@ -52,6 +53,8 @@ const html = `<style>${style}</style><div class="layout">
       </div>
     </div>
   </section>
+  <canvas class="score" aria-hidden="true"></canvas>
+  <canvas class="glass" aria-hidden="true"></canvas>
   <div class="notice" role="status" hidden><span class="sr"></span><canvas aria-hidden="true"></canvas></div>
   <section class="ask" role="alertdialog" aria-modal="true" aria-labelledby="question" aria-describedby="target note" hidden>
     <strong class="sr" id="question">Trash this song?</strong>
@@ -107,7 +110,7 @@ export function mountPlayer(parent, provider) {
   const cancel = get('.cancel'),
     confirm = get('.confirm'),
     title = get('h2');
-  const art = instrument(get('.deck canvas'));
+  const art = instrument(get('.deck canvas'), get('.score'), get('.glass'));
   const words = lettering();
   const note = provider.trashNote || 'This will remove the song from your library.';
   const captions = 'Trash this song? Cancel Move to trash ' + note;
@@ -185,6 +188,7 @@ export function mountPlayer(parent, provider) {
     art.resize({
       compact,
       scale,
+      viewport: { width: w / scale, height: h / scale },
       width: deck.width / scale,
       height: deck.height / scale,
       pad: compact ? 25 : 55,
@@ -339,6 +343,7 @@ export function mountPlayer(parent, provider) {
       progress = null;
       if (before) {
         strip.hidden = true;
+        art.clear();
         pick(toggle, false);
       }
       return;
@@ -527,6 +532,7 @@ export function mountPlayer(parent, provider) {
     destroy() {
       closed = true;
       watch.disconnect();
+      art.destroy();
       window.removeEventListener('pointermove', move);
 
       clearTimeout(hideTimer);
