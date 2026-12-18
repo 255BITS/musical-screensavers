@@ -4,7 +4,7 @@
 
 [![Electric Reef playing under the octopus with 65 percent remaining, pause, favorite and trash](previews/now-playing.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/now-playing.html)
 
-**[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/midwinter-express-1.7.0.zip) · [Connect your own player](PLAYER.md)
+[Watch Now Playing · 25 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/now-playing.mp4) · **[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/midwinter-express-1.7.0.zip) · [Connect your own player](PLAYER.md)
 
 Open the downloaded HTML and press **Space** to hear *Electric Reef*. **N** moves to the next track, **Y** changes the scene and **Z** restores a song removed from the local queue. You can also drop your own files. Nothing is uploaded or deleted from disk.
 
@@ -202,6 +202,8 @@ DATE=2027-07-09 SCENE=octopus MUSIC=1 npm run preview -- 1280 720 0 3 9
 Use monotonically increasing times in seconds. Other winter values of `SCENE` are `railway` and `hearth`. QA previews default to December 17. Set `DATE` to a local timestamp such as `2026-12-24T12:00:00` and omit `SCENE` to exercise the calendar. This sets the preview browser's clock only. The screenshots go to `build/frames`. `npm run movie` synthesizes the original demo waltz, analyzes it through the same playback meter and renders 3,168 video frames on a 60 Hz timeline, with a fresh draw for each railway frame. It also requires NumPy, an H.264-capable Chromium WebCodecs encoder and FFmpeg. The movie illustrates one run with shorter visits and chosen cuts. It is never installed into Steam.
 
 Run `npm run player:demo` to synthesize all three original tracks and build `build/now-playing.html`. This needs Python with NumPy and FFmpeg with MP3 encoding. `npm run check:player` also exercises local files, self-hosted callbacks, the sandboxed viewer and both graphics paths. `npm run preview:player` captures all 45 scenes with sample track details. See [PLAYER.md](PLAYER.md) for the same callback interface used by Framework Home.
+
+Run `npm run movie:player` to render the [Now Playing clip](tools/movie-player.mjs) at 1080p30 with hardware WebGL and FFmpeg with libx264. It uses the real controls with a demonstration track. Play starts the final 24 seconds of *Electric Reef*. The favorite press lands midway through a wave. The trash prompt stays on Cancel until Back dismisses it. The renderer checks the remaining percentage, focus and button position. `npm run check:player-movie` decodes all 750 frames of `previews/now-playing.mp4` and checks motion and audio timing.
 
 `npm run movie:crossings` synthesizes the [Crossings score](tools/crossings_score.py), analyzes its spectrum and renders twelve transitions at 1080p30. `npm run check:crossings` decodes all 1,920 frames and checks the stereo mix. Run `DENSE=1 node tools/crossings.mjs` after a QA build to inspect every frame of eight manual transitions on both renderers. The [pixel tests](tools/crossings.mjs) check the exact entry and exit, motion on repeated timestamps, retention of detail from both scenes and how much the midpoint differs from a flat dissolve.
 

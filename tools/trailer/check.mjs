@@ -5,17 +5,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 
 const reef = process.argv[2] === '--reef';
 const crossings = process.argv[2] === '--crossings';
-const gallery = crossings || reef || process.argv[2] === '--music';
+const player = process.argv[2] === '--player';
+const gallery = player || crossings || reef || process.argv[2] === '--music';
+const film = player ? 'now-playing' : crossings ? 'crossings' : reef ? 'electric-reef' : 'music-visuals';
 const path = gallery
-  ? process.argv[3] ||
-    (crossings
-      ? 'previews/crossings.mp4'
-      : reef
-        ? 'previews/electric-reef.mp4'
-        : 'previews/music-visuals.mp4')
+  ? process.argv[3] || 'previews/' + film + '.mp4'
   : process.argv[2] || 'previews/midwinter-express-trailer.mp4';
 const fps = gallery ? 30 : 60;
-const duration = gallery ? 64 : 52.8;
+const duration = player ? 25 : gallery ? 64 : 52.8;
 const frameCount = fps * duration;
 const probe = JSON.parse(
   execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', path], { encoding: 'utf8' })
@@ -76,8 +73,15 @@ assert.equal(moving, gallery ? frameCount - 1 : 768);
 for (const [, event, time] of report.stderr.matchAll(
   /(freeze_start|silence_start|black_start)\s*[:=]\s*([\d.e+-]+)/g
 )) {
+  // Now Playing opens with the track paused. Check for a one-second
+  // lead-in and verify that the first note lands on the Play press.
+  if (player && event === 'silence_start' && Number(time) === 0) continue;
   // Allow only the closing fade and the tail of the last chord.
   assert.ok(Number(time) >= duration - 1.06, event + ' at ' + time + ' seconds');
+}
+if (player) {
+  const onset = Number(report.stderr.match(/silence_end:\s*([\d.e+-]+)/)?.[1]);
+  assert.ok(Math.abs(onset - 1) < 1 / fps, 'Music should start on frame 30');
 }
 const peak = Number(report.stderr.match(/max_volume:\s*([-0-9.]+) dB/)?.[1]);
 assert.ok(peak > -12 && peak < 0, 'Unexpected audio peak ' + peak);

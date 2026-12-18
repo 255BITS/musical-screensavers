@@ -12,6 +12,8 @@
     "preview": "node tools/build.mjs --qa && node tools/render.mjs",
     "lab:crossings": "node tools/build.mjs --qa && python3 -B -m tools.crossings_score && node tools/lab/capture.mjs && node tools/lab/bundle.mjs",
     "check:lab": "node tools/lab/check.mjs",
+    "movie:player": "node tools/build.mjs --qa && python3 -B -m tools.electric_reef && node tools/movie-player.mjs",
+    "check:player-movie": "node tools/trailer/check.mjs --player",
     "movie:crossings": "node tools/build.mjs --qa && python3 -B -m tools.crossings_score && node tools/movie.mjs --crossings",
     "check:crossings": "node tools/trailer/check.mjs --crossings",
     "movie:reef": "node tools/build.mjs --qa && python3 -B -m tools.electric_reef && node tools/movie.mjs --reef",
