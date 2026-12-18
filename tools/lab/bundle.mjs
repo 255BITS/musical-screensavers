@@ -16,13 +16,17 @@ const images = Object.fromEntries(
   ])
 );
 const models = Object.fromEntries(
-  passageModels.map((name) => [name, packModel(readFileSync('models/' + name + '.pgn'))])
+  [...passageModels, 'downbeat', 'afterglow', 'legato', 'undertow', 'calligraphy'].map((name) => [
+    name,
+    packModel(readFileSync('models/' + name + '.pgn')),
+  ])
 );
 // Each extract includes four seconds of prior levels to warm the meter.
 // Audio begins precisely at the cue, with a short ramp at either edge.
 const scores = {
   crossings: JSON.parse(text('build/crossings.json')),
   afterimages: JSON.parse(text('build/afterimages.json')),
+  lightwriting: JSON.parse(text('build/lightwriting.json')),
 };
 const clips = [
   ['Bass drop', 22.5],
@@ -30,11 +34,14 @@ const clips = [
   ['Offbeat', 8],
   ['Quiet', null],
   ['Afterimages', 27.5, 'afterimages'],
+  ['Lightwriting', 20, 'lightwriting'],
 ].map(([name, start, song = 'crossings']) => {
   const score = scores[song];
   const levels = Array.from({ length: 211 }, (_, i) => {
-    if (start === null) return [0, 0, 0, 0, 0, 0];
-    return score[Math.floor(((start - 4 + i / 30) * 24000) / 512)].slice(0, 6);
+    if (start === null) return Array(18).fill(0);
+    const row = score[Math.floor(((start - 4 + i / 30) * 24000) / 512)];
+    if (row.length !== 18) throw Error('Expected all twelve bands for ' + name);
+    return row;
   });
   const wave =
     start === null
@@ -92,13 +99,14 @@ const result = await build({
     MIDWINTER_QA: 'false',
     MIDWINTER_METER: 'false',
     STILLS: JSON.stringify(images),
+    TITLE_BOOK: JSON.stringify(readFileSync('models/letterpress/alphabets.bin').toString('base64')),
     LAB_MODELS: JSON.stringify(models),
     EXCERPTS: JSON.stringify(clips),
   },
 });
 const script = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const style = text('tools/lab/style.css');
-const notices = ['ParticleGAN-MIT', 'three-MIT', 'fflate-MIT']
+const notices = ['ParticleGAN-MIT', 'three-MIT', 'fflate-MIT', 'lettering']
   .map((name) => text('notices/' + name + '.txt'))
   .join('\n');
 const resultHTML = text('tools/lab/index.html')

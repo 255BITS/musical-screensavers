@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { instruments } from '../../src/transitions/direction.js';
 import cards from '../../src/transitions/scenes.json' with { type: 'json' };
 import { launch } from '../browser.mjs';
+import { checkAtlas, checkLettering, inkAt } from './check-lettering.mjs';
 
 const names = Object.keys(cards);
 for (const disable of [false, true]) {
@@ -35,7 +36,7 @@ for (const disable of [false, true]) {
     await ready();
     assert.equal(await page.locator('#from option').count(), names.length);
     assert.equal(await page.locator('#style option').count(), 1 + instruments.length);
-    assert.equal(await page.locator('#music option').count(), 6);
+    assert.equal(await page.locator('#music option').count(), 7);
     assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'false');
     assert.equal(await page.evaluate(() => window.studyAudio.muted), true);
     for (const [width, height] of [
@@ -166,7 +167,7 @@ for (const disable of [false, true]) {
       assert.notEqual(await page.inputValue('#from'), await page.inputValue('#to'));
       assert.match(await page.locator('#status').textContent(), /Variation 2/);
     }
-    for (const n of ['0', '1', '2', '3', '4']) {
+    for (const n of ['0', '1', '2', '3', '4', '5']) {
       await page.selectOption('#music', n);
       await ready();
       const quiet = n === '3';
@@ -214,6 +215,7 @@ for (const disable of [false, true]) {
         assert.ok(atEnd > 2.99 && paused, 'Incomplete clip ' + n + ' at ' + atEnd);
       }
     }
+    await checkLettering(page, ready, !disable && process.argv.includes('--preview'));
     // Try a file of our own with the picker and then drop another one.
     // The first three seconds are silent, the rest have opposite stereo phases.
     const inputName = 'Song <for two> & one very long shared performance.wav';
@@ -263,12 +265,20 @@ for (const disable of [false, true]) {
         return [...wav.slice(24044, 256044)].some((v) => v.charCodeAt(0) !== 0);
       });
     };
+    await page.click('#lettering');
+    await ready();
     assert.equal(await localSound('0'), false);
+    const silence = await inkAt(page, 40);
     assert.equal(await localSound('30'), true);
+    const playing = await inkAt(page, 40);
+    assert.deepEqual(silence.points, playing.points);
+    assert.notEqual(silence.live[0], playing.live[0]);
+    await page.click('#timing');
+    await ready();
     await page.selectOption('#music', '1');
     await ready();
     assert.ok(await page.isHidden('.song'));
-    await page.selectOption('#music', '5');
+    await page.selectOption('#music', '6');
     await ready();
     assert.equal(await page.inputValue('#cue'), '30');
     await page.evaluate(() => {
@@ -279,12 +289,13 @@ for (const disable of [false, true]) {
     await page.waitForFunction(() =>
       document.querySelector('#local').textContent.startsWith('Could not read')
     );
-    assert.equal(await page.inputValue('#music'), '5');
+    assert.equal(await page.inputValue('#music'), '6');
     await page.click('#forget');
     await ready();
     assert.equal(await page.inputValue('#music'), '0');
-    assert.equal(await page.locator('#music option').count(), 6);
+    assert.equal(await page.locator('#music option').count(), 7);
     assert.equal(await page.locator('#track').textContent(), '');
+    if (process.argv.includes('--atlas')) await checkAtlas(page, ready, names, instruments);
     assert.deepEqual(errors, []);
     console.log(
       disable ? 'Canvas' : 'WebGL',

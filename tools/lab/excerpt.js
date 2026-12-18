@@ -92,7 +92,7 @@ export function excerpt(song, tenths) {
       next += meter.hop;
       controls = meter.read(song.left, song.right, next);
     }
-    return controls.slice(0, 6);
+    return controls.slice();
   });
   return { name: song.name, levels, ...wav(song, start) };
 }

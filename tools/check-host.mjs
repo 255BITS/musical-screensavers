@@ -59,13 +59,13 @@ try {
     if (url === parent + '/')
       return route.fulfill({
         contentType: 'text/html',
-        body: `<!doctype html><style>body{margin:0;background:#080a1a}iframe{display:block;width:100vw;height:100vh;border:0}</style>
+        body: `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#080a1a}iframe{display:block;width:100vw;height:100vh;border:0}</style>
        <script type=module>
        import {mountPlayer,warmPlayer} from './controls.js';
        warmPlayer();
        import {installAlphabet,letter} from './press.js';
        installAlphabet(new Uint8Array(await (await fetch('./alphabets.bin')).arrayBuffer()));
-       window.readyType = !!letter('E',true) && !!letter('E',false);
+       window.readyType = !!letter('E',true) && !!letter('E',false) && !!letter('É',true) && !!letter('œ',true);
        const viewer=document.createElement('iframe');
        viewer.inert=true;
        viewer.sandbox='allow-scripts allow-same-origin';

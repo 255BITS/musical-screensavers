@@ -28,6 +28,7 @@
       <button id="timing" aria-pressed="true">Timing</button>
       <button id="musicInput" aria-pressed="false">Music input</button>
       <button id="flights" aria-pressed="false">Light trails</button>
+      <button id="lettering" aria-pressed="false">Lettering</button>
     </div>
   </header>
 
@@ -59,33 +60,46 @@
   </div>
   <p role="status" id="local"></p>
 
-  <div class="pair" aria-label="Timing comparison">
+  <div id="typesetter" hidden>
+    <label>Song title<input id="line" type="text" value="Cœur de mer" placeholder="Cœur de mer" maxlength="60" autocomplete="off" spellcheck="false" dir="auto"></label>
+    <label>Inspect<select id="mark" aria-label="Inspect a letter"></select></label>
+    <p id="recipe"></p>
+  </div>
+
+  <div class="pair" aria-label="Transition comparison">
     <figure>
-      <figcaption><h2>Full transition</h2><span>Path <output id="phaseA"></output></span></figcaption>
-      <canvas id="left" width="960" height="540" aria-label="The full ParticleGAN transition"></canvas>
+      <figcaption><h2 id="lead">Full transition</h2><span>Path <output id="phaseA"></output></span></figcaption>
+      <div class="compare">
+        <canvas id="left" width="960" height="540" aria-label="The full ParticleGAN transition"></canvas>
+        <canvas id="writing" width="960" height="540" aria-hidden="true" hidden></canvas>
+      </div>
       <canvas class="ruler" id="durationA" width="960" height="10" aria-label="Time spent in each eighth of the path"></canvas>
     </figure>
     <figure>
       <figcaption><h2 id="comparison">Path alone</h2><span>Path <output id="phaseB"></output></span></figcaption>
       <div class="compare">
         <canvas id="right" width="960" height="540" aria-labelledby="comparison"></canvas>
+        <div id="microscope" hidden>
+          <canvas id="proof" width="960" height="540" aria-labelledby="comparison"></canvas>
+          <div class="key"><span id="raw"></span><span id="printed"></span></div>
+        </div>
         <canvas id="paths" width="960" height="540" aria-label="Learned flight paths of eighty light trails" hidden></canvas>
       </div>
       <canvas class="ruler" id="durationB" width="960" height="10" aria-label="Time spent in each eighth of the comparison"></canvas>
     </figure>
-  </div>
 
-  <div class="transport">
-    <button id="play" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path id="glyph" d="M4 2L18 10L4 18Z"/></svg><span>Play</span></button>
-    <div class="scrub">
-      <canvas id="wave" aria-hidden="true" width="1200" height="66"></canvas>
-      <input type="range" id="position" min="0" max="90" value="43" aria-label="Transition position">
+    <div class="transport">
+      <button id="play" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path id="glyph" d="M4 2L18 10L4 18Z"/></svg><span>Play</span></button>
+      <div class="scrub">
+        <canvas id="wave" aria-hidden="true" width="1200" height="66"></canvas>
+        <input type="range" id="position" min="0" max="90" value="43" aria-label="Transition position">
+      </div>
+      <output id="elapsed" for="position"></output>
+      <button id="sound" aria-label="Sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path id="speaker" d="M17 9l5 6m0-6l-5 6"/></svg>
+        <span>Sound off</span>
+      </button>
     </div>
-    <output id="elapsed" for="position"></output>
-    <button id="sound" aria-label="Sound" aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path id="speaker" d="M17 9l5 6m0-6l-5 6"/></svg>
-      <span>Sound off</span>
-    </button>
   </div>
   <footer>
     <p><span id="note"></span> Each strip divides the transition into eight stages. Longer segments get more time.</p>

@@ -10,7 +10,7 @@ The selected control gets the brightest light. Leave the controls alone for just
 
 ## Try the controls
 
-[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.10.0/now-playing.html) and open it in a browser. It starts paused with four original scores. Press **Space** to start *Afterimages*. No account or server is needed.
+[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/now-playing.html) and open it in a browser. It starts paused with five original scores. Press **Space** to start *Lightwriting*. The three movement titles share a single favorite and playback position. No account or server is needed.
 
 | Action | Controller in Framework Home | Keyboard |
 | --- | --- | --- |
@@ -133,6 +133,8 @@ window.addEventListener('keydown', onKey)
 
 If the host handles a separate shortcut, call `controls.wake()` on that press to restore the buttons. Pass `true` to request the song name too. `controls.key()` does this for navigation and playback. Playback updates and scene changes leave the idle timer alone.
 
-The [player builder](tools/attach-player.mjs) includes this archive automatically for local and self-hosted players. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The same brush handles scripts outside the two printable ASCII alphabets. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
+The [player builder](tools/attach-player.mjs) includes this archive automatically for local and self-hosted players. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The [PGF2 archive](https://github.com/255BITS/musical-screensavers/blob/v1.11.0/training/letterpress.md) supplies 222 characters for the music titles and 94 for prompts. The reader also accepts the original PGF1 archive. The brush handles the remaining characters and keeps joining scripts together. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
+
+Keep the [transport files](src/transport/) together when updating a host. The title reads the picture’s colours from a 32 × 18 sample and follows a 64 × 10 map of the transition. The viewer can also send a waterline and reserve space for a seasonal greeting. The [lighting and lettering networks](https://github.com/255BITS/musical-screensavers/blob/v1.11.0/training/lightwriting.md) operate in the player, so it can draw a line across two scenes without handing the song name to the viewer. The same callbacks and focused buttons remain active throughout.
 
 The paired Framework Home host uses this path. It accepts scene names, bounded numbers and small typed arrays only from the current viewer frame. The frame receives no song IDs, library credentials or edit commands. `controls.refresh()` reads the latest snapshot immediately. The component also checks it about five times a second.

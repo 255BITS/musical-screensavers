@@ -188,7 +188,8 @@ footer {
   gap: clamp(15px, 1.65vw, 32px);
 }
 .pair {
-  margin: 24px 0 28px;
+  margin: 24px 0 0;
+  row-gap: 28px;
 }
 figure {
   color: var(--a);
@@ -225,6 +226,7 @@ canvas {
   border-radius: 1px;
 }
 .transport {
+  grid-column: 1 / -1;
   gap: 18px;
   align-items: center;
   padding: 16px 0;
@@ -370,6 +372,7 @@ footer p {
   }
   .pair {
     margin: 14px 0;
+    row-gap: 14px;
   }
   figcaption {
     margin: 0 0 6px;
@@ -378,8 +381,8 @@ footer p {
     font-size: 15px;
   }
   .transport {
-    position: sticky;
-    bottom: 0;
+    /* Keep the waveform within reach of both views on a phone. */
+    grid-row: 2;
     gap: 10px;
     background: #0d0d14;
     padding: 10px 0;
@@ -438,4 +441,57 @@ footer p {
 @media (max-width: 700px) {
   .song:not([hidden]) { flex-wrap:wrap; gap:6px; font-size:12px }
   #track { max-width:100%; width:100% }
+}
+
+#writing, #microscope {position:absolute; inset:0; pointer-events:none}
+#writing[hidden] { display:none }
+.key {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  position:absolute;
+  inset:auto 0 6%;
+  text-align:center;
+  font:550 clamp(12px,1.03vw,16px) system-ui,sans-serif;
+  letter-spacing:0.015em;
+}
+#raw { color:var(--a) }
+#typesetter:not([hidden]){
+  display:grid;
+  grid-template-columns:minmax(0,2fr) minmax(138px,1fr) minmax(170px,2.5fr);
+  align-items:center;
+  gap:12px;
+  margin-top:12px;
+}
+#line {
+  min-width:0;
+  width:100%;
+  font:500 16px/1.2 system-ui,sans-serif;
+  color:var(--text);
+  background:var(--surface);
+  border-radius:9px;
+  border:1px solid #3b3b46;
+  min-height:43px;
+  padding:0 12px;
+}
+#recipe {
+  align-self:end;
+  padding-block:11px;
+  color:#bbbaca;
+  font-variant-numeric:tabular-nums;
+}
+@media (min-width:701px) and (max-width:950px) {
+  .study button { padding-inline:8px; font-size:13px }
+  .brand { gap:8px }
+  .brand svg { width:35px }
+  .brand .eyebrow { font-size:9px }
+  h1 { font-size:29px }
+}
+@media (max-width:700px) {
+  #typesetter:not([hidden]){grid-template-columns:minmax(0,1fr) minmax(96px,.65fr);gap:7px}
+  #recipe{grid-column:1/-1; font-size:12px; padding-block:0}
+  #line {min-height:38px}
+}
+@media (max-width:400px){
+  .study{display:grid; grid-template-columns:1fr 1fr}
+  .key {font-size:11px}
 }

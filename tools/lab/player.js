@@ -1,4 +1,5 @@
 /* global LAB_MODELS, STILLS, EXCERPTS */
+import { studyType } from './lettering.js';
 import { localMusic } from './local.js';
 import * as T from 'three';
 import { infer } from '../../src/particle.js';
@@ -101,11 +102,16 @@ const studies = {
     'Silent input',
     'The second view feeds silence to the same networks. Both use the same scene pair, transition style and random seed.',
   ],
+  lettering: [
+    'Under the lens',
+    'The mint points form the selected letter. Follow those same points on the right as the music and light change. Their size is reduced to separate the grains.',
+  ],
   flights: [
     'Flight paths',
     'Relay selects two flights per patch. Follow the dots to their landing rings. The diagram shows all 80 paths, including faint ones.',
   ],
 };
+const lettering = studyType(nets);
 let study = 'timing';
 const diagram = byId('paths'),
   pen = diagram.getContext('2d'),
@@ -239,11 +245,12 @@ function stage(id, label, ruler, color, compare) {
       const input = quiet ? excerpts.find((item) => !item.sound) : clip;
       path = frames(from.value, to.value, kind, input, compare && study === 'timing', !gl);
       viewer.set(a, b, path[0]);
+      if (!compare && study === 'lettering') lettering.prepare(seed, clip, path, a, b);
       return path[0].kind;
     },
     draw(at) {
       const p = path[at];
-      viewer.draw(p);
+      if (!compare || study !== 'lettering') viewer.draw(p);
       if (compare && study === 'flights') drawPaths(p);
       byId(label).textContent = Math.round(100 * p.phase) + '%';
       const { width, height } = ctx.canvas;
@@ -266,6 +273,7 @@ function draw(i) {
   slider.value = String(i);
   a.draw(i);
   b.draw(i);
+  if (study === 'lettering') lettering.draw(i);
   byId('elapsed').textContent = (i / rate).toFixed(2) + ' / 3s';
   const c = byId('wave').getContext('2d');
   c.clearRect(0, 0, 1200, 66);
@@ -347,6 +355,8 @@ async function update() {
   }
   const pictures = await Promise.all([plate(from.value), plate(to.value)]);
   if (token !== ticket) return;
+  lettering.show(study === 'lettering');
+  byId('lead').textContent = study === 'lettering' ? 'Lightwriting' : 'Full transition';
   const kind = a.set(...pictures, style.value || undefined, clip);
   const same = b.set(...pictures, kind, clip);
   const [title, note] = studies[study];
