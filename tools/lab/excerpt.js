@@ -79,14 +79,13 @@ function wav({ left, right }, start) {
   return { sound: 'data:audio/wav;base64,' + btoa(raw), peaks };
 }
 
-export function excerpt(song, tenths) {
-  const start = Math.round((tenths / 10) * rate);
+export function readings(song, start) {
   const meter = musicMeter(rate);
   // Match the bundled score's index, with four seconds to warm up the
   // envelope, the beat detector and the networks ahead of the visible cue.
   let next = Math.floor((start - 4 * rate) / meter.hop) * meter.hop;
   let controls;
-  const levels = Array.from({ length: 211 }, (_, i) => {
+  return Array.from({ length: 211 }, (_, i) => {
     const at = start - 4 * rate + i * 800;
     while (next <= at) {
       next += meter.hop;
@@ -94,5 +93,9 @@ export function excerpt(song, tenths) {
     }
     return controls.slice();
   });
-  return { name: song.name, levels, ...wav(song, start) };
+}
+
+export function excerpt(song, tenths) {
+  const start = Math.round((tenths / 10) * rate);
+  return { name: song.name, levels: readings(song, start), ...wav(song, start) };
 }

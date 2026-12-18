@@ -96,12 +96,56 @@ export const afterimagesClips = [
   in: i === 0 ? 0 : 1 + i * 4 - fade / 2,
 }));
 
+// Gravity is one recording. Six four-bar phrases send the title from
+// one medium into another. The film and the local jukebox share names.
+export const gravity = [
+  [0, 'Gravity'],
+  [9.6, 'Sea Silk'],
+  [19.2, 'Cathedral'],
+  [28.8, 'Night Train'],
+  [38.4, 'Heartbeat'],
+  [48, 'Moonfall'],
+];
+
+export const gravityClips = [
+  ['eclipse', 2560541880, '', 0],
+  ['pulsar', 6709, 'wormhole', 2.9],
+  ['medusa', 2191386903, 'droplets', 2.71],
+  ['octopus', 2067704634, 'ink', 2.83],
+  ['vitrail', 713, 'folds', 2.84],
+  ['julia', 2067704634, 'spiral', 2.93],
+  ['railway', 28, 'ribbons', 2.72, -3.14, 26],
+  ['hearth', 17, 'fireflies', 2.8, -4.18, 18],
+  ['cymatics', 526, 'comet', 2.53],
+  ['prism', 526, 'honeycomb', 2.83],
+  ['koi', 709, 'lotus', 2.87],
+  ['mirage', 160747124, 'wave', 3.12],
+].map(([name, seed, transition, fade, start = 0, length = 31], i) => ({
+  name,
+  seed,
+  transition: transition || undefined,
+  fade,
+  start,
+  length,
+  in: i === 0 ? 0 : 1 + i * 4.8 - fade / 2,
+}));
+
 // One recording with three chapter titles. The film and the standalone
 // playlist update the same track, so playback and its favorite survive.
 export const movements = [
   [0, 'Cœur de mer'],
   [20, 'Éclipse'],
   [40, 'Lumière d’hiver'],
+];
+
+// The demo and the real-time paired playback test use this same order.
+export const playlist = [
+  ['gravity', gravity[0][1], gravity],
+  ['lightwriting', movements[0][1], movements],
+  ['afterimages', 'Afterimages'],
+  ['electric-reef', 'Electric Reef'],
+  ['crossings', 'Crossings'],
+  ['night-drive', 'Night Drive'],
 ];
 
 // Start each transition half a flight before its musical landing. Keep

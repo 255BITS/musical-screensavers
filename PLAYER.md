@@ -4,13 +4,17 @@ The song title forms from particles. Play and Pause share the largest object. Th
 
 Watch for a name at the start of a track, then on occasional musical accents. The same lettering carries across songs. Long titles continue in short phrases. The full name stays available to assistive technology even while the particles are gone.
 
-The selected control gets the brightest light. Leave the controls alone for just over three seconds and they start dimming. After about five seconds only faint marks remain. Moving the pointer brings the buttons back. Navigate to recall the title too. The first press still takes effect, and a trash confirmation stays readable until you choose.
+The selected control gets the brightest light. Leave the controls alone for just over three seconds and they start dimming. After about five seconds only faint buttons remain. The bottom line stays bright whenever the player supplies position and duration. Its star follows the playback clock. A passing phrase sends a wave out from the part of the scene it touched. Moving the pointer brings the buttons back. Navigate to recall the title too. The first press still takes effect, and a trash confirmation stays readable until you choose.
 
 ![Fifteen scenes with the same actions inside different objects, from railcars to jellyfish](previews/player-buttons.jpg)
 
 ## Try the controls
 
-[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/now-playing.html) and open it in a browser. It starts paused with five original scores. Press **Space** to start *Lightwriting*. The three movement titles share a single favorite and playback position. No account or server is needed.
+When music is audible, the played section remembers up to 192 short impressions. Bass strikes reach down and treble reaches up. A scene change can turn those same notes from bubbles into facets. Skipping a section leaves a gap. Switching tracks or closing the player clears the marks. No waveform or listening log is saved.
+
+![One passage on six different strings](previews/gravity-string.png)
+
+[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/now-playing.html) and open it in a browser. It starts paused with six original scores. Press **Space** to start *Gravity*. The six movement titles share a single favorite and playback position. No account or server is needed.
 
 | Action | Controller in Framework Home | Keyboard |
 | --- | --- | --- |
@@ -133,8 +137,29 @@ window.addEventListener('keydown', onKey)
 
 If the host handles a separate shortcut, call `controls.wake()` on that press to restore the buttons. Pass `true` to request the song name too. `controls.key()` does this for navigation and playback. Playback updates and scene changes leave the idle timer alone.
 
-The [player builder](tools/attach-player.mjs) includes this archive automatically for local and self-hosted players. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The [PGF2 archive](https://github.com/255BITS/musical-screensavers/blob/v1.11.0/training/letterpress.md) supplies 222 characters for the music titles and 94 for prompts. The reader also accepts the original PGF1 archive. The brush handles the remaining characters and keeps joining scripts together. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
+The [player builder](tools/attach-player.mjs) includes the archive and all 77 lettering and motion networks for local and self-hosted players. Calling `Midwinter.connect()` directly on a bare Steam file uses its smaller onboard set of 34. The Steam copy fits the 8 MiB viewer limit. Its automatic idle mode has no song metadata. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The [PGF2 archive](https://github.com/255BITS/musical-screensavers/blob/v1.12.0/training/letterpress.md) supplies 222 characters for the music titles and 94 for prompts. The reader also accepts the original PGF1 archive. The brush handles the remaining characters and keeps joining scripts together. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
 
-Keep the [transport files](src/transport/) together when updating a host. The title reads the picture’s colours from a 32 × 18 sample and follows a 64 × 10 map of the transition. The viewer can also send a waterline and reserve space for a seasonal greeting. The [lighting and lettering networks](https://github.com/255BITS/musical-screensavers/blob/v1.11.0/training/lightwriting.md) operate in the player, so it can draw a line across two scenes without handing the song name to the viewer. The same callbacks and focused buttons remain active throughout.
+Keep the [transport files](src/transport/) together when updating a host. The title reads the picture’s colours from a 32 × 18 sample and follows a 64 × 10 map of the transition. The viewer can also send a waterline and reserve space for a seasonal greeting. The [lighting and lettering networks](https://github.com/255BITS/musical-screensavers/blob/v1.12.0/training/lightwriting.md) operate in the player, so it can draw a line across two scenes without handing the song name to the viewer. The same callbacks and focused buttons remain active throughout.
+
+For a separate trusted player page, the optional third argument to `mountPlayer` lets the letters bend the image they touch. The renderer advertises `refraction === 1` on a scene cue. Route only its 16-byte optical reply to that same frame. For example, with an iframe called `viewer` and its trusted origin in `origin`, replace the mount and scene forwarding above with this code.
+
+```js
+let optics = false
+const controls = mountPlayer(container, provider, lens => {
+  if (optics && lens instanceof Uint8Array && lens.buffer.byteLength === 16 && lens.length === 16) {
+    viewer.contentWindow.postMessage({ type: 'midwinter-wake', lens }, origin)
+  }
+})
+function receive(event) {
+  if (event.source !== viewer.contentWindow || event.origin !== origin) return
+  if (event.data?.type !== 'midwinter-scene') return
+  optics = event.data.refraction === 1
+  controls.scene(event.data)
+}
+window.addEventListener('message', receive)
+// Remove this listener when the viewer closes.
+```
+
+The [two optical responses](src/refraction.js) fade out within 235 ms of the last packet. The player builder wires this up internally. The play, pause, favorite and trash callbacks are identical in all three versions.
 
 The paired Framework Home host uses this path. It accepts scene names, bounded numbers and small typed arrays only from the current viewer frame. The frame receives no song IDs, library credentials or edit commands. `controls.refresh()` reads the latest snapshot immediately. The component also checks it about five times a second.

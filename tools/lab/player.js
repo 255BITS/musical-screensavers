@@ -1,4 +1,5 @@
 /* global LAB_MODELS, STILLS, EXCERPTS */
+import { duet } from './instrument.js';
 import { studyType } from './lettering.js';
 import { localMusic } from './local.js';
 import * as T from 'three';
@@ -102,6 +103,10 @@ const studies = {
     'Silent input',
     'The second view feeds silence to the same networks. Both use the same scene pair, transition style and random seed.',
   ],
+  weight: [
+    'Independent letters',
+    'Ligature links neighbours and Binding moves the word together. Both strings remember the four seconds before this clip. Watch them ring as the letters move.',
+  ],
   lettering: [
     'Under the lens',
     'The mint points form the selected letter. Follow those same points on the right as the music and light change. Their size is reduced to separate the grains.',
@@ -111,7 +116,30 @@ const studies = {
     'Relay selects two flights per patch. Follow the dots to their landing rings. The diagram shows all 80 paths, including faint ones.',
   ],
 };
-const lettering = studyType(nets);
+const slot = String(excerpts.length);
+excerpts.push({ name: 'Title music', sound: '' });
+const lettering = studyType(nets, () => {
+  if (music.value !== slot) return false;
+  refresh();
+  return true;
+});
+
+let lastScore;
+function playTitle() {
+  const entry = byId('line');
+  const args = [entry.value.normalize().trim(), entry.defaultValue, from.value, to.value, seed];
+  const key = JSON.stringify(args);
+  if (key !== lastScore) {
+    excerpts[slot] = duet(...args);
+    lastScore = key;
+  }
+  const { voices, sample } = excerpts[slot];
+  byId('recipe').textContent =
+    (sample ? 'Sample · ' : '') +
+    voices +
+    (voices === 1 ? ' voice' : ' voices') +
+    ' · Choose Weight to see the letters move.';
+}
 let study = 'timing';
 const diagram = byId('paths'),
   pen = diagram.getContext('2d'),
@@ -245,7 +273,8 @@ function stage(id, label, ruler, color, compare) {
       const input = quiet ? excerpts.find((item) => !item.sound) : clip;
       path = frames(from.value, to.value, kind, input, compare && study === 'timing', !gl);
       viewer.set(a, b, path[0]);
-      if (!compare && study === 'lettering') lettering.prepare(seed, clip, path, a, b);
+      if (!compare && (study === 'lettering' || study === 'weight'))
+        lettering.prepare(seed, clip, path, a, b);
       return path[0].kind;
     },
     draw(at) {
@@ -273,7 +302,7 @@ function draw(i) {
   slider.value = String(i);
   a.draw(i);
   b.draw(i);
-  if (study === 'lettering') lettering.draw(i);
+  if (study === 'lettering' || study === 'weight') lettering.draw(i);
   byId('elapsed').textContent = (i / rate).toFixed(2) + ' / 3s';
   const c = byId('wave').getContext('2d');
   c.clearRect(0, 0, 1200, 66);
@@ -344,6 +373,11 @@ async function update() {
   const token = ++ticket;
   play.disabled = slider.disabled = true;
   status.textContent = 'Preparing the views…';
+  const pictures = await Promise.all([plate(from.value), plate(to.value)]);
+  if (token !== ticket) return;
+  const musical = music.value === slot;
+  lettering.show(study === 'lettering', study === 'weight', musical);
+  if (musical) playTitle();
   const clip = excerpts[music.value];
   if (clip !== previous) {
     if (clip.sound) audio.src = clip.sound;
@@ -353,10 +387,8 @@ async function update() {
     }
     previous = clip;
   }
-  const pictures = await Promise.all([plate(from.value), plate(to.value)]);
-  if (token !== ticket) return;
-  lettering.show(study === 'lettering');
-  byId('lead').textContent = study === 'lettering' ? 'Lightwriting' : 'Full transition';
+  byId('lead').textContent =
+    study === 'weight' ? 'Linked letters' : study === 'lettering' ? 'Lightwriting' : 'Full transition';
   const kind = a.set(...pictures, style.value || undefined, clip);
   const same = b.set(...pictures, kind, clip);
   const [title, note] = studies[study];
@@ -365,6 +397,9 @@ async function update() {
     study === 'musicInput' && !clip.sound
       ? 'The two views match in silence. Pick another music excerpt to hear the difference.'
       : note;
+  byId('listening').textContent = musical
+    ? 'Turn on sound to hear your title. The first scene plays the notes. The second answers in reverse.'
+    : 'Each strip divides the transition into eight stages. Longer segments get more time.';
   diagram.hidden = study !== 'flights';
   if (same !== kind) throw Error('Mismatched transition');
   style.options[0].textContent = style.value ? 'Automatic' : 'Auto · ' + cap(kind);

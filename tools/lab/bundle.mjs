@@ -16,14 +16,14 @@ const images = Object.fromEntries(
   ])
 );
 const models = Object.fromEntries(
-  [...passageModels, 'downbeat', 'afterglow', 'legato', 'undertow', 'calligraphy'].map((name) => [
-    name,
-    packModel(readFileSync('models/' + name + '.pgn')),
-  ])
+  [...passageModels, 'downbeat', 'afterglow', 'legato', 'undertow', 'calligraphy', 'counterpoint'].map(
+    (name) => [name, packModel(readFileSync('models/' + name + '.pgn'))]
+  )
 );
 // Each extract includes four seconds of prior levels to warm the meter.
 // Audio begins precisely at the cue, with a short ramp at either edge.
 const scores = {
+  gravity: JSON.parse(text('build/gravity.json')),
   crossings: JSON.parse(text('build/crossings.json')),
   afterimages: JSON.parse(text('build/afterimages.json')),
   lightwriting: JSON.parse(text('build/lightwriting.json')),
@@ -35,6 +35,7 @@ const clips = [
   ['Quiet', null],
   ['Afterimages', 27.5, 'afterimages'],
   ['Lightwriting', 20, 'lightwriting'],
+  ['Gravity', 38.4, 'gravity'],
 ].map(([name, start, song = 'crossings']) => {
   const score = scores[song];
   const levels = Array.from({ length: 211 }, (_, i) => {

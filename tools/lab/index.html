@@ -29,6 +29,7 @@
       <button id="musicInput" aria-pressed="false">Music input</button>
       <button id="flights" aria-pressed="false">Light trails</button>
       <button id="lettering" aria-pressed="false">Lettering</button>
+      <button id="weight" aria-pressed="false">Weight</button>
     </div>
   </header>
 
@@ -63,6 +64,7 @@
   <div id="typesetter" hidden>
     <label>Song title<input id="line" type="text" value="Cœur de mer" placeholder="Cœur de mer" maxlength="60" autocomplete="off" spellcheck="false" dir="auto"></label>
     <label>Inspect<select id="mark" aria-label="Inspect a letter"></select></label>
+    <label hidden>Motion<select id="gesture" aria-label="Title motion"><option value="in">Arrival</option><option value="out">Departure</option><option value="both">Both</option></select></label>
     <p id="recipe"></p>
   </div>
 
@@ -72,6 +74,7 @@
       <div class="compare">
         <canvas id="left" width="960" height="540" aria-label="The full ParticleGAN transition"></canvas>
         <canvas id="writing" width="960" height="540" aria-hidden="true" hidden></canvas>
+        <canvas class="wire" id="wireA" width="960" height="74" aria-hidden="true" hidden></canvas>
       </div>
       <canvas class="ruler" id="durationA" width="960" height="10" aria-label="Time spent in each eighth of the path"></canvas>
     </figure>
@@ -79,6 +82,8 @@
       <figcaption><h2 id="comparison">Path alone</h2><span>Path <output id="phaseB"></output></span></figcaption>
       <div class="compare">
         <canvas id="right" width="960" height="540" aria-labelledby="comparison"></canvas>
+        <canvas id="solo" width="960" height="540" aria-hidden="true" hidden></canvas>
+        <canvas class="wire" id="wireB" width="960" height="74" aria-hidden="true" hidden></canvas>
         <div id="microscope" hidden>
           <canvas id="proof" width="960" height="540" aria-labelledby="comparison"></canvas>
           <div class="key"><span id="raw"></span><span id="printed"></span></div>
@@ -102,7 +107,7 @@
     </div>
   </div>
   <footer>
-    <p><span id="note"></span> Each strip divides the transition into eight stages. Longer segments get more time.</p>
+    <p><span id="note"></span> <span id="listening">Each strip divides the transition into eight stages. Longer segments get more time.</span></p>
     <p>Drop a song to try any three seconds. The lab uses two stills and runs entirely on this device. Both scenes move in the screensaver. <span id="status" role="status">Preparing the views…</span></p>
   </footer>
   <noscript>Enable JavaScript to run the local ParticleGANs.</noscript>

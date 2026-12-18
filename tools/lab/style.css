@@ -443,8 +443,9 @@ footer p {
   #track { max-width:100%; width:100% }
 }
 
-#writing, #microscope {position:absolute; inset:0; pointer-events:none}
-#writing[hidden] { display:none }
+#writing, #solo, #microscope {position:absolute; inset:0; pointer-events:none}
+.wire {position:absolute; inset:auto 0 0; pointer-events:none}
+#writing[hidden], #solo[hidden], .wire[hidden], #typesetter label[hidden] { display:none }
 .key {
   display:grid;
   grid-template-columns:1fr 1fr;
@@ -461,6 +462,12 @@ footer p {
   align-items:center;
   gap:12px;
   margin-top:12px;
+}
+@media (min-width:701px){
+  #typesetter.music-only:not([hidden]) { grid-template-columns:minmax(0,2fr) minmax(220px,3.5fr) }
+}
+@media (max-width:700px){
+  .music-only label:first-child {grid-column:1/-1}
 }
 #line {
   min-width:0;
@@ -491,7 +498,9 @@ footer p {
   #recipe{grid-column:1/-1; font-size:12px; padding-block:0}
   #line {min-height:38px}
 }
-@media (max-width:400px){
-  .study{display:grid; grid-template-columns:1fr 1fr}
+@media (max-width:480px){
+  .study{display:grid; grid-template-columns:repeat(6,1fr)}
+  .study button { grid-column:span 2 }
+  .study button:nth-child(4),.study button:nth-child(5) { grid-column:span 3 }
   .key {font-size:11px}
 }

@@ -245,12 +245,38 @@ async function demo() {
     const ui = p.locator('.midwinter-player');
     const title = ui.locator('h2');
     await title.waitFor();
-    assert.equal(await title.innerText(), 'Cœur de mer');
+    assert.equal(await title.innerText(), 'Gravity');
     await titleOnly(ui);
     await p.keyboard.press('Enter');
     await check(async () => (await ui.locator('.toggle').getAttribute('aria-label')) === 'Pause');
     await p.keyboard.press('y');
     await p.keyboard.press('ArrowRight');
+    await p.keyboard.press('Enter');
+    await check(async () => (await ui.locator('.favorite').getAttribute('aria-pressed')) === 'true');
+    await p.evaluate(() => {
+      window.original = window.recording;
+    });
+    for (const [time, name] of [
+      [9.9, 'Sea Silk'],
+      [19.5, 'Cathedral'],
+      [29.2, 'Night Train'],
+      [38.8, 'Heartbeat'],
+      [48.4, 'Moonfall'],
+      [1.2, 'Gravity'],
+    ]) {
+      await p.evaluate((t) => {
+        window.recording.currentTime = t;
+      }, time);
+      await check(async () => (await title.innerText()) === name);
+      assert.ok(await p.evaluate(() => !window.original.paused && window.original === window.recording));
+      assert.ok(
+        await ui
+          .locator('.favorite')
+          .evaluate((el) => el.matches(':focus') && el.getAttribute('aria-pressed') === 'true')
+      );
+    }
+    await p.keyboard.press('n');
+    await check(async () => (await title.innerText()) === 'Cœur de mer');
     await p.keyboard.press('Enter');
     await check(async () => (await ui.locator('.favorite').getAttribute('aria-pressed')) === 'true');
     await p.evaluate(() => {

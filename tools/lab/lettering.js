@@ -1,4 +1,5 @@
 /* global TITLE_BOOK */
+import { weightStudy } from './weight.js';
 import { Response } from '../../src/radio/response.js';
 import { readScene } from '../../src/transport/art.js';
 import { counterpoint } from '../../src/transport/counterpoint.js';
@@ -42,6 +43,7 @@ function exposure(a, b, veil) {
 // memory as the viewer. Store the small inputs, never a filmstrip.
 export function cues(nets, seed, clip, path, before, after) {
   const response = new Response(nets, seed ^ 0x95e22a41);
+  const perform = counterpoint(nets.counterpoint, seed);
   const write = counterpoint(nets.calligraphy, seed ^ 0x76b4535e);
   const read = phrasing();
   const scan = scanLines();
@@ -63,6 +65,8 @@ export function cues(nets, seed, clip, path, before, after) {
       to: pass ? to : from,
       phase,
       veil,
+      reveal: veil?.subarray(-128),
+      notes: perform(1, pass ? to : from, pass, memory),
       shore: h1 == null || h2 == null ? (h1 ?? h2) : mix(h1, h2, phase),
       light: veil ? exposure(a, b, veil) : a,
       script,
@@ -248,7 +252,7 @@ class Magnifier extends Exposure {
   }
 }
 
-export function studyType(nets) {
+export function studyType(nets, rescore) {
   const entry = id('line'),
     menu = id('mark');
   const ink = id('writing');
@@ -256,6 +260,12 @@ export function studyType(nets) {
   c.scale(stage.density, stage.density);
   const plate = new Magnifier();
   const proof = id('proof').getContext('2d');
+  const solo = id('solo').getContext('2d');
+  solo.scale(stage.density, stage.density);
+  const gesture = id('gesture');
+  const strings = ['wireA', 'wireB'].map((key) => id(key).getContext('2d'));
+  let motion,
+    weighted = false;
   let data,
     frames,
     selection,
@@ -264,6 +274,11 @@ export function studyType(nets) {
     delay;
   function draw(index) {
     current = index;
+    if (weighted) {
+      motion.draw(index, c, strings[0], false);
+      motion.draw(index, solo, strings[1], true);
+      return;
+    }
     const frozen = frames[index];
     const { frame, sound } = data[index + 120];
     const spot = { ...frozen.spot, source: { ...frozen.spot.source } };
@@ -294,6 +309,17 @@ export function studyType(nets) {
     if (!frames) frames = sequence(c, entry.defaultValue, data);
     const previous = menu.value || (title === entry.defaultValue ? '1' : '0');
     const { line } = frames[0];
+    if (weighted) {
+      motion = weightStudy(stage, frames, data, gesture.value);
+      id('recipe').textContent =
+        (sample ? 'Sample · ' : '') +
+        motion.label +
+        ' · ' +
+        count.format(line.dots.length / 4) +
+        ' particles';
+      draw(current);
+      return;
+    }
     const letters = new Map();
     for (const key of sample ? entry.defaultValue : title) {
       const glyph = letter(key, true);
@@ -319,21 +345,33 @@ export function studyType(nets) {
     inspect();
   }
   menu.onchange = inspect;
+  gesture.onchange = set;
+  function edit() {
+    clearTimeout(delay);
+    if (!rescore()) set();
+  }
   entry.addEventListener('input', () => {
     clearTimeout(delay);
-    delay = setTimeout(set, 180);
+    delay = setTimeout(edit, 220);
   });
   entry.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) set();
+    if (e.key === 'Enter' && !e.isComposing) edit();
   });
   return {
     draw,
-    show(active) {
-      id('typesetter').hidden = ink.hidden = id('microscope').hidden = !active;
-      if (!active) {
-        clearTimeout(delay);
+    show(active, weight, musical) {
+      clearTimeout(delay);
+      weighted = weight;
+      motion = null;
+      ink.hidden = !active && !weighted;
+      id('typesetter').hidden = ink.hidden && !musical;
+      id('typesetter').classList.toggle('music-only', ink.hidden && musical);
+      id('microscope').hidden = menu.parentElement.hidden = !active;
+      id('solo').hidden = gesture.parentElement.hidden = !weighted;
+      for (const pen of strings) pen.canvas.hidden = !weighted;
+      if (!active && !weighted) {
         data = frames = null;
-        return;
+        if (!musical) return;
       }
       if (!prepared) {
         installAlphabet(TITLE_BOOK);

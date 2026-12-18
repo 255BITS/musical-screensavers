@@ -1,18 +1,22 @@
 # Musical Screensavers
 
-The song name grows tentacles and floats with a school of jellyfish. A wave carries it into a violet sunset. The letters keep their shape, warm in the light of a ringed planet and leave a broken reflection on the water.
+A song title rises through jellyfish, lands on a railway bridge or falls into a black hole. The dots in a capital **G** give it a different swing from a little **i**. When the letters land, watch the light bend and the bottom string ring.
 
-[![Cœur de mer among jellyfish, Éclipse by a star, Lumière d’hiver under the aurora and the Christmas countdown beside a tree](previews/lightwriting.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/lightwriting.mp4)
+[![Gravity by a dark sun, Sea Silk among jellyfish, Night Train in the firelight and Moonfall on the water](previews/gravity.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/gravity.mp4)
 
-**[Watch Lightwriting · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/lightwriting.mp4)** · **[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/midwinter-express-1.11.0.zip) · [Explore transitions](#crossings)
+**[Watch Gravity · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/gravity.mp4)** · **[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/midwinter-express-1.12.0.zip) · [Explore transitions](#crossings)
 
-Open the downloaded HTML and press **Space** to hear *Lightwriting*. Its three movements share one recording and one favorite. **N** moves to the next track, **Y** changes the scene and **Z** restores a song removed from the local queue. Drop your own files to hear them. Nothing is uploaded or deleted from disk.
+Open the downloaded HTML and press **Space** to hear *Gravity*. Its six movements share one recording and one favorite. You can hear the letters too. The [score](tools/gravity.py) uses the points of each character to tune an instrument and plays it with the same networks that move the words.
+
+**Play your name.** Open the [offline lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/crossings-lab.html), choose **Weight** and set **Music** to **Title music**. Type your name, turn on sound and press **Play**. Six notes come in from one scene. The other answers with the letters in reverse order.
+
+**N** moves to the next track, **Y** changes the scene and **Z** restores a song removed from the local queue. Drop your own files to hear them. Nothing is uploaded or deleted from disk.
 
 The collection has 44 music visuals, nine seasonal scenes and 12 ways to move between them. The images run live in WebGL2 or Canvas. The show works offline, with or without sound. [Watch Afterimages · 53 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.10.0/afterimages.mp4)
 
 ## Now Playing
 
-[![The song title Electric Reef and three tiny octopuses carrying Pause, Favorite and Trash](previews/now-playing.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/now-playing.html)
+[![The song title Electric Reef and three tiny octopuses carrying Pause, Favorite and Trash](previews/now-playing.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/now-playing.html)
 
 Watch your song’s name gather out of sparks, ripple on a beat and drift away. Snowy railcars carry Pause, Favorite and Trash. A wave rolls across the tracks, and the railcars become jellyfish. Each scene has its own [playable objects](PLAYER.md). The buttons stay under your thumb throughout the transition.
 
@@ -22,11 +26,13 @@ In the paired **Framework Home** app on Bazzite, start **Music visuals** or **Sc
 
 [![The title Midwinter Waltz forms in gold next to a miniature train with three playable railcars](previews/now-playing-railway.jpg)](PLAYER.md)
 
-[Lightwriting](training/lightwriting.md) adds 28 ParticleGANs for the light, position, pressure and motion of the ink. The title finds room beside the subject, then stays put while the music travels through it. When two pictures meet, the change in colour follows their moving edge across each word. A title can appear on a musical accent, drift away and leave the screen to the scene.
+[Gravity](training/gravity.md) adds 49 ParticleGANs. A word arrives from a local feature of the picture and can leave through a different one after a transition. Neighbours share momentum. The passing type briefly bends the light underneath it.
+
+[Watch Lightwriting · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/lightwriting.mp4). [Lightwriting](training/lightwriting.md) adds 28 ParticleGANs for the light, position, pressure and motion of the ink. The title finds room beside the subject, then stays put while the music travels through it. When two pictures meet, the change in colour follows their moving edge across each word. A title can appear on a musical accent, drift away and leave the screen to the scene.
 
 The music titles keep one serif face through scene changes and skips. [128 more character generators](training/letterpress.md) handle accents, ligatures and punctuation in names like *Cœur de mer* and *Lumière d’hiver*. A trained particle brush handles text that needs local shaping.
 
-Most of the time the scene has the screen to itself. The controls dim after a few seconds. Press the D-pad to bring back the title. The first press still moves the selection.
+Most of the time the scene has the screen to itself. The buttons dim after a few seconds. The progress line stays bright when the player supplies a clock. Bass leaves marks below it, higher notes above. A passing title sets earlier notes ringing. Skipping ahead leaves space for the music the player missed. Press the D-pad to bring back the title. The first press still moves the selection.
 
 Large shapes ease into a kick while small lights catch the attack. In a [matched replay of 45 returning scenes](training/afterimages.md#keeping-the-beat-without-a-jump), 12 large changes in 1.9 fell to zero in 1.10 across 50,490 frame comparisons. The bass lights caught all 56 scored kicks in each of 16 seeded runs.
 
@@ -61,16 +67,21 @@ The [director](src/transitions/direction.js) considers both scenes and the curre
 
 The player avoids the last three transitions. Every 18 consecutive handoffs include all 12 styles. Automatic changes take about 2.3 to 3.2 seconds. The animation on a **Y** skip within the gallery takes 1.34 seconds once the new scene is ready. Both scenes keep moving. At a calendar change the player captures the previous picture without its old date, even if a transition is already in progress. The midnight countdown has a shorter handoff.
 
-[![Polar lights part into petals around a nautilus. The diagram on the right traces the 80 separate flights.](previews/afterimages-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/crossings-lab.html)
+[![Polar lights part into petals around a nautilus. The diagram on the right traces the 80 separate flights.](previews/afterimages-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/crossings-lab.html)
 
-**[Download the transition lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/crossings-lab.html)** and open it locally. Pick two stills, a transition and a music excerpt. Scrub through the cut, then try the four views. Sound starts off.
+**[Download the transition lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/crossings-lab.html)** and open it locally. Pick two stills, a transition and a music excerpt. Scrub through the cut, then try the five views. Sound starts off.
 
 - **Timing** compares the trained clock with simple easing.
 - **Music input** plays the same variation with and without an audio signal to the networks.
 - **Light trails** traces every route from takeoff to landing, even when the particles are faint.
 - **Lettering** lets you type a title and follow one letter through the change of scene. The lab holds the first phrase in view for the whole crossing.
+- **Weight** plays the same music and lighting cues twice. Scrub through an arrival or departure to see how the extra networks keep the letters together.
 
-[![The title Cœur de mer crosses from jellyfish to a moonlit lake. The lens shows all 2,048 points of œ and the 682 selected for this line.](previews/lightwriting-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/crossings-lab.html)
+[![Two versions of the same title in the Weight study](previews/gravity-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/crossings-lab.html)
+
+Select **Weight**, set **Motion** to **Both** and try *Moonlit Tide*. For a fixed soundtrack, choose **Gravity**. To hear the letters, choose **Title music**. Try *iiiiii*, then *WWWWWW*. Swap the scenes and listen for the change in how the notes land. [How the instrument works](training/gravity.md#play-your-name)
+
+[![The title Cœur de mer crosses from jellyfish to a moonlit lake. The lens shows all 2,048 points of œ and the 682 selected for this line.](previews/lightwriting-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/crossings-lab.html)
 
 Select **Jellyfish → Moon lake**, **Wave** and **Lightwriting**. In **Lettering**, choose **2 · œ**. The mint points on the grid are the ones that reach the screen. The lens beside them follows those same points as the light changes. Switch the music to **Quiet** and scrub back to the same instant. The [character generator](training/letterpress.md) stays fixed while the strokes react to what they hear.
 
@@ -215,7 +226,7 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 ## Install or restore
 
-For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/midwinter-express-1.11.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/midwinter-express-1.12.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
@@ -258,15 +269,17 @@ DATE=2027-07-09 SCENE=octopus MUSIC=1 npm run preview -- 1280 720 0 3 9
 
 Use monotonically increasing times in seconds. Other winter values of `SCENE` are `railway` and `hearth`. QA previews default to December 17. Set `DATE` to a local timestamp such as `2026-12-24T12:00:00` and omit `SCENE` to exercise the calendar. This sets the preview browser's clock only. The screenshots go to `build/frames`. `npm run movie` synthesizes the original demo waltz, analyzes it through the same playback meter and renders 3,168 video frames on a 60 Hz timeline, with a fresh draw for each railway frame. It also requires NumPy, an H.264-capable Chromium WebCodecs encoder and FFmpeg. The movie illustrates one run with shorter visits and chosen cuts. It is never installed into Steam.
 
-Use `SEED=58071 SILENT=1 WIDTH=1920 node tools/check-host.mjs --tour` to test the manual skips in a paired browser. For automatic playback run `npm run player:demo` followed by `node tools/check-host.mjs --rotation`. Allow about half an hour. The five scores play through a simulated meter without using the speakers or a music account.
+Use `SEED=58071 SILENT=1 WIDTH=1920 node tools/check-host.mjs --tour` to test the manual skips in a paired browser. For automatic playback run `npm run player:demo` followed by `node tools/check-host.mjs --rotation`. Allow about half an hour. The six scores play through a simulated meter without using the speakers or a music account.
+
+`npm run movie:gravity` creates the [six-part score](tools/gravity.py) and the opening film at 1080p30. `npm run check:gravity` checks each frame and the audio. See [Gravity](training/gravity.md) for the matched recording, momentum and contrast tests.
 
 `npm run movie:lightwriting` synthesizes the [three movements](tools/lightwriting.py) and renders 13 scenes and all 12 transitions at 1080p30. `npm run check:lightwriting` checks the picture, motion and sound. The [lettering benchmark](tools/benchmark-lettering.mjs) measures the work of drawing the particles through each phase of a title.
 
 `npm run movie:afterimages` synthesizes the [Afterimages score](tools/afterimages.py) and renders the 1080p film with the live player and all twelve transitions. `npm run check:afterimages` checks the finished film.
 
-Run `npm run player:demo` to synthesize all five original tracks and build `build/now-playing.html`. This needs Python with NumPy and FFmpeg with MP3 encoding. Run `node tools/check-scores.mjs` to compare the browser’s stereo meter with the Bazzite one on all five scores. `npm run check:player` also exercises local files, self-hosted callbacks, the sandboxed viewer and both graphics paths. `npm run preview:player` captures all 53 scenes with a sample track title. See [PLAYER.md](PLAYER.md) for the same callback interface used by Framework Home.
+Run `npm run player:demo` to synthesize all six original tracks and build `build/now-playing.html`. This needs Python with NumPy and FFmpeg with MP3 encoding. Run `node tools/check-scores.mjs` to compare the browser’s stereo meter with the Bazzite one on all six scores. `npm run check:player` also exercises local files, self-hosted callbacks, the sandboxed viewer and both graphics paths. `npm run preview:player` captures all 53 scenes with a sample track title. See [PLAYER.md](PLAYER.md) for the same callback interface used by Framework Home.
 
-Run `node tools/check-host.mjs --tour` to exercise 43 consecutive Y skips in the paired player. It uses an isolated browser with a simulated dashboard and music meter. It checks the scene order, verifies that the controls keep focus and measures the time from input to the first transition cue. Set `WIDTH=2560` for a 1440p test. For repeatable comparisons, set `SEED=58071 SILENT=1` to keep the same starting seed and remove the live beat. Set `VIEWER` to compare another build. Use `WIDTH=1920 SEED=58071 node tools/check-host.mjs --rotation` after building the five scores to follow an entire rotation with automatic transitions, live title cues and simulated player input.
+Run `node tools/check-host.mjs --tour` to exercise 43 consecutive Y skips in the paired player. It uses an isolated browser with a simulated dashboard and music meter. It checks the scene order, verifies that the controls keep focus and measures the time from input to the first transition cue. Set `WIDTH=2560` for a 1440p test. For repeatable comparisons, set `SEED=58071 SILENT=1` to keep the same starting seed and remove the live beat. Set `VIEWER` to compare another build. Use `WIDTH=1920 SEED=58071 node tools/check-host.mjs --rotation` after building the six scores to follow an entire rotation with automatic transitions, live title cues and simulated player input.
 
 Use `npm run check:response` to replay 24 variations of all 44 music visuals and check each music network's effect on the picture. Use `npm run check:phrasing` to measure the idle, focused and recalled controls on wide and compact screens. `npm run check:infinity` checks the fractal joins and the brightness at the edges. `npm run check:disc` samples both sides of the black hole's shadow at nine camera positions. Run `SEEDS=48 SCENE=manta npm run check:wings` to check the silhouettes against the camera frame. Use `silks` for butterflies and `helix` for the crown and figure eight. Use `npm run check:masks` to compare the moving edges on WebGL and Canvas.
 
@@ -274,7 +287,7 @@ Run `npm run movie:player` to render the [Now Playing clip](tools/movie-player.m
 
 `npm run movie:crossings` synthesizes the [Crossings score](tools/crossings_score.py), analyzes its spectrum and renders twelve transitions at 1080p30. `npm run check:crossings` decodes all 1,920 frames and checks the stereo mix. Run `DENSE=1 node tools/crossings.mjs` after a QA build to inspect every frame of eight manual transitions on both renderers. The [pixel tests](tools/crossings.mjs) check the exact entry and exit, motion on repeated timestamps, retention of detail from both scenes and how much the midpoint differs from a flat dissolve.
 
-`npm run lab:crossings` captures all 53 scenes, builds three scores and writes `build/crossings-lab.html`. Use `npm run check:lab -- --preview` to test both renderers and recreate the flight and lettering previews. The lab includes the 15 transition networks, the musical response and lettering models, scene stills and five excerpts plus silence. The [lettering study](tools/lab/lettering.js) measures the light on each still and samples the moving edge at each meter location. `npm run check:lab` exercises playback, endpoints, scrubbing, local audio, the particle lens and offline behavior. Add `-- --atlas` to check every music character across 53 pairs of scenes. Run `node tools/lab/hold.mjs` to [measure letter movement](training/lightwriting.md#how-much-does-a-readable-letter-move) with and without music. `node tools/lab/motion.mjs` compares the actual frame changes with and without learned timing. Set `CANVAS=1` to test the fallback. The experiment and film are separate downloads and stay out of the TV bundle.
+`npm run lab:crossings` captures all 53 scenes, builds four scores and writes `build/crossings-lab.html`. Use `npm run check:lab -- --preview` to test both renderers and recreate the flight and lettering previews. The lab includes the 15 transition networks, the musical response and lettering models, scene stills and six excerpts plus silence. Add `--weight-preview` to capture the comparison in **Weight**. The [lettering study](tools/lab/lettering.js) measures the light on each still and samples the moving edge at each meter location. `npm run check:lab` exercises playback, endpoints, scrubbing, local audio, the particle lens and offline behavior. Add `-- --atlas` to check every music character across 53 pairs of scenes. Run `node tools/lab/hold.mjs` to [measure letter movement](training/lightwriting.md#how-much-does-a-readable-letter-move) with and without music. `node tools/lab/motion.mjs` compares the actual frame changes with and without learned timing. Set `CANVAS=1` to test the fallback. The experiment and film are separate downloads and stay out of the TV bundle.
 
 `npm run movie:reef` renders the [Electric Reef edit](tools/cut.mjs) and [original score](tools/electric_reef.py) at 1080p30. `npm run check:reef` decodes all 1,920 frames, checks motion, verifies timing and checks the stereo mix. `npm run check:gestures` tests the response to the scored kick pattern with 16 different styles, with and without the monitor filter.
 
@@ -286,7 +299,7 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 53 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The full player uses **506 trained generators**. The standalone Steam viewer carries 184 scene, music, transition and choreography networks plus six marks. The player kit adds 316 glyph networks. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 53 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1). The full player uses **555 trained generators**. The standalone Steam viewer carries 190 scene, music, transition and choreography networks plus six marks. The player kit adds 43 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 ### What runs each frame
 
@@ -304,6 +317,8 @@ Each [music visual](src/radio/catalog.js) combines three fields of 2,048, 1,024 
 Each [holiday](src/holidays/catalog.js) adds three fields of 2,048 samples each. They share the same GPU pass with the sky, the lettering when present, and any local water, snow or lighting fields. The packed weights and inputs support six- and eight-dimensional generators side by side.
 
 In the original four scenes, the common networks control light and landscape (`village`), snow (`frost`) and the aurora (`veil`). The others shape water, sparks, air, train lighting, fire, branches, garlands and lettering. The [graphics test](tools/effects.mjs) freezes time, mutes each of the 27 network layers in turn and checks that the scene changes. It also mutes the beat on each lamp type in turn while holding the music fixed. House lights and carriage lights must respond in the railway shot. Steady lights and an identical control draw must both match the reference frame exactly. The [tour test](tools/tour.mjs) follows several visits to each scene, checking for changes to the train, cat and greeting while tracking GPU resource use.
+
+[The moving title](src/transport/inertia.js) has one pivot per printed mark. The renderer measures the spread of the actual particles, passes the proposals through [two more networks](src/transport/links.js) and transfers the resulting impulse to both the [picture](src/transport/wake.js) and the [progress line](src/transport/groove.js). The lateral position of the playhead comes only from the player clock.
 
 [Counterpoint](src/transport/counterpoint.js) evaluates nine positions across the player with a shared, slowly changing latent code. Its outputs shape the height, spacing, twist, lights and accents of the ribbon. The eight new scenes each have their own [trained emblem](src/transport/seals.js) and moving frame. Koi weave around a carp, for instance, and the nautilus carries a tiny spiral. [Calligraphy](models/calligraphy.json) uses its own prior and the same nine anchors to guide the lettering and the action symbols. The [title renderer](src/transport/phrase.js) animates the points individually. The [symbol renderer](src/transport/ink.js) draws generated clouds inside [scene-specific shapes](src/transport/vessels.js). [The shared component](src/transport/controls.js) keeps accessible names and real focusable buttons behind the artwork throughout a crossing.
 

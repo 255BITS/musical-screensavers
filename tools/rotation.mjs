@@ -1,9 +1,9 @@
 // Let the paired release choose a whole show in real time. The browser is
-// headless. Replay the five scores through the meter and change the title
+// headless. Replay the six scores through the meter and change the title
 // independently of the viewer so a stuck scene cannot stall the test clock.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { movements } from './cut.mjs';
+import { playlist } from './cut.mjs';
 import { names } from '../src/radio/catalog.js';
 
 function playing(songs, start) {
@@ -27,13 +27,7 @@ function playing(songs, start) {
 export async function concert() {
   const scores = new Map();
   const songs = [];
-  for (const [id, title, chapters] of [
-    ['lightwriting', movements[0][1], movements],
-    ['afterimages', 'Afterimages'],
-    ['electric-reef', 'Electric Reef'],
-    ['crossings', 'Crossings'],
-    ['night-drive', 'Night Drive'],
-  ]) {
+  for (const [id, title, chapters] of playlist) {
     const rows = JSON.parse(await readFile('build/' + id + '.json', 'utf8'));
     scores.set(id, rows);
     songs.push({ id, title, chapters, ticks: rows.length });

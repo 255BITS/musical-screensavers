@@ -1,10 +1,14 @@
 # ParticleGAN in Midwinter Express
 
-Version 1.11 has **506 trained generators** in the full player. The Steam file contains 184 scene, audio and choreography networks, five action symbols and one brush. The player adds 316 letter generators. Each scene uses a subset. All use [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20`. Of these, 457 use `GANTrainer.step` and 49 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15), [eleven additions in Crossings](#crossings-in-16), [Counterpoint](#now-playing-in-17), [Calligraphy](#particle-lettering-in-18), [six additions in Afterimages](afterimages.md) and [28 in Lightwriting](lightwriting.md). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+Version 1.12 has **555 trained generators** in the full player. The Steam file contains 190 scene, audio and choreography networks, five action symbols and one brush. The player adds 316 letter generators and 43 more networks for movement and light. Each scene uses a subset. All use [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20`. Of these, 457 use `GANTrainer.step` and 98 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15), [eleven additions in Crossings](#crossings-in-16), [Counterpoint](#now-playing-in-17), [Calligraphy](#particle-lettering-in-18), [six additions in Afterimages](afterimages.md), [28 in Lightwriting](lightwriting.md) and [49 in Gravity](gravity.md). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
 ![Original checkpoint, 1.0 release and new ParticleGAN reindeer](../previews/reindeer.png)
+
+## Gravity in 1.12
+
+[Gravity](gravity.md) measures the weight of each letter's particles and feeds the proposed motion into two more networks, first in neighbouring pairs and then across a word. A second set learns how that movement bends light and excites the played section of a song. See the failed rotation trial, the retrained discriminator, the same phrases played with the coupling removed and the effect of changing just the music, light or mass.
 
 ## Lightwriting in 1.11
 
@@ -465,9 +469,16 @@ node training/reveals.mjs --restore
 python3 training/reproduce.py --names bolt shoal downbeat lotus
 ```
 
-To repeat the entire set of 184 fits, allow several hours. The 322 generators for the [type and action marks](#reproduce-the-lettering) have a separate recipe. The new soundtrack plays in the demo and film. The audio training sets still use the earlier scores. For the extra listening test, generate the [Lightwriting score and meter readings](lightwriting.md#reproduce).
+To repeat the entire set of 233 fits, allow several hours. The 322 generators for the [type and action marks](#reproduce-the-lettering) have a separate recipe. The Gravity soundtrack plays in the demo and film. The audio training sets still use earlier scores. Record the [interactions between the frozen networks](gravity.md#how-the-recordings-were-made) before training their responses.
 
 ```sh
+python3 -B -m tools.afterimages
+python3 -B -m tools.lightwriting
+node training/memory.mjs --afterimages --lightwriting
+node training/contacts.mjs --pairs
+node training/contacts.mjs
+node training/contacts.mjs --loads
+node training/grooves.mjs
 python3 training/reproduce.py --run
 python3 training/outline.py --models build/retrained
 python3 training/audition.py --models build/retrained --reef
@@ -476,6 +487,8 @@ python3 training/audit_crossings.py --models build/retrained
 python3 training/audit_counterpoint.py --models build/retrained
 python3 training/audit_counterpoint.py --name calligraphy --models build/retrained
 python3 training/measure.py --models build/retrained
+python3 training/audit_lightwriting.py --lightwriting --models build/retrained
+python3 training/audit_inertia.py --models build/retrained
 python3 -B -m unittest discover -s training
 ```
 

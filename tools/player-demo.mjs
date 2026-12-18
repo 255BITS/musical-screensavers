@@ -1,17 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { withPlayer } from './attach-player.mjs';
-
-import { movements } from './cut.mjs';
+import { playlist } from './cut.mjs';
 
 const tracks = [];
-for (const [id, title, chapters] of [
-  ['lightwriting', movements[0][1], movements],
-  ['afterimages', 'Afterimages'],
-  ['electric-reef', 'Electric Reef'],
-  ['crossings', 'Crossings'],
-  ['night-drive', 'Night Drive'],
-]) {
+for (const [id, title, chapters] of playlist) {
   const music = execFileSync(
     'ffmpeg',
     [
