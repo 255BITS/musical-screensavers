@@ -73,14 +73,13 @@ function illuminate({ canvas, shade }, tint, bright) {
 
 // Limit the size of each bitmap on small screens, 4K TVs and very long
 // track names. The pages share one baseline and a continuous scroll clock.
-function* compose(text, roman, em, box, min) {
-  const { spans, width } = typeset(text, roman);
+function* compose(text, roman, em, box, min, book) {
+  const { spans, width } = typeset(text, roman, book);
   const fs = Math.max(min, Math.min(em, box / width));
   const full = fs * width;
   const pad = fs * 0.2;
   const particles = [];
-  const pages = [],
-    runs = [];
+  const pages = [];
   let starter = 0;
   const chunk = 620;
   let dst = [];
@@ -100,7 +99,6 @@ function* compose(text, roman, em, box, min) {
       yield* finish(left * fs);
       starter = left * fs;
     }
-    runs.push({ page: pages.length, x: left * fs, first: particles.length });
     const limit = mark.shaped
       ? xy.length
       : Math.min(xy.length, 2 * Math.ceil(315 + fs * fs * Math.sqrt(w * h) * (roman ? 1.35 : 1.02)));
@@ -112,23 +110,13 @@ function* compose(text, roman, em, box, min) {
     }
   }
   yield* finish(full);
-  for (let j = 0; j < runs.length; j++) {
-    const run = runs[j],
-      next = runs[j + 1];
-    const page = pages[run.page];
-    if (runs[j - 1]?.page !== run.page) run.x = page?.x ?? run.x;
-    run.right = next?.page === run.page ? next.x : (page?.x ?? 0) + (page?.w ?? 0);
-    run.end = next?.first ?? particles.length;
-  }
-  return { fs, full, pages, runs, particles: new Float32Array(particles) };
+  return { fs, full, pages, particles: new Float32Array(particles) };
 }
 
-// Use one clock for both typefaces, even when their line lengths differ.
-// Otherwise a long-playing title can jump ahead by a complete scroll cycle
-// as the new face arrives. Move the ink left to uncover the end.
-function pan(dist, t, travel = dist) {
+// Pan over the end of a long message, then return to its beginning.
+function pan(dist, t) {
   if (dist <= 0) return 0;
-  const seconds = travel / 39 + 1.4;
+  const seconds = dist / 39 + 1.4;
   const edge = seconds + 2.6;
   const u = Math.abs((t % (2 * edge)) - edge);
   const k = clamp(1 - (u - 1.3) / seconds);
@@ -147,15 +135,15 @@ export function lettering() {
   let generation = edition();
   // A first visit to a typeface can span several draws. Cache the
   // in-flight exposure as well as the finished line and its colors.
-  function prepare(text, roman, em, box, min, deadline = Infinity) {
+  function prepare(text, roman, em, box, min, deadline = Infinity, book) {
     if (generation !== edition()) {
       cache.clear();
       generation = edition();
     }
-    const key = JSON.stringify([text, roman, em, box, min]);
+    const key = JSON.stringify([text, roman, em, box, min, book]);
     if (!cache.has(key)) {
       if (cache.size >= 10) cache.delete(cache.keys().next().value);
-      cache.set(key, { pending: compose(text, roman, em, box, min), palette: new Map() });
+      cache.set(key, { pending: compose(text, roman, em, box, min, book), palette: new Map() });
     }
     const entry = cache.get(key);
     while (entry.pending) {
@@ -167,8 +155,8 @@ export function lettering() {
     }
     return entry;
   }
-  function paint(text, roman, em, box, tint, min = em * 0.62, bright = '#fffef9') {
-    const { line, palette } = prepare(text, roman, em, box, min);
+  function paint(text, roman, em, box, tint, min = em * 0.62, bright = '#fffef9', book) {
+    const { line, palette } = prepare(text, roman, em, box, min, Infinity, book);
     const light = tint + bright;
     if (!palette.has(light)) {
       if (palette.size >= 2) palette.delete(palette.keys().next().value);
@@ -226,14 +214,7 @@ export function write(c, line, x, y, width, age, alpha, options = {}) {
   if (alpha < 0.002) return;
   const { fs, full, pages, particles } = line;
   const { reduce, center, ink = '#d1f6ff', flow, style = 0, t = age, flash = 0, depart = false } = options;
-  const dx =
-    full > width
-      ? reduce
-        ? 0
-        : pan(full - width, options.scrollAge ?? age, options.travel)
-      : center
-        ? (width - full) / 2
-        : 0;
+  const dx = full > width ? (reduce ? 0 : pan(full - width, age)) : center ? (width - full) / 2 : 0;
   const left = x + dx;
   const progress = reduce ? 1 : smooth(age / 1.38);
   const strength = depart ? 1 - progress : progress;
@@ -324,99 +305,4 @@ export function write(c, line, x, y, width, age, alpha, options = {}) {
     }
   }
   c.restore();
-}
-
-// Keep the title readable through a crossing. Match the same character
-// (or joined script) in each face. Only the glyphs on the passing front
-// change ink. A small cloud lifts out of their actual learned positions
-// and lands on the next set. Both ends use the untouched generator output.
-export function handoff(
-  c,
-  from,
-  to,
-  x,
-  y,
-  width,
-  age,
-  phase,
-  flow,
-  reveal,
-  flash,
-  ink,
-  travel = Math.max(from.full, to.full) - width
-) {
-  if (!from.runs.length || from.runs.length !== to.runs.length) return false;
-  const span = smooth(phase);
-  const lerp = (a, b) => a + (b - a) * span;
-  const full = lerp(from.full, to.full),
-    em = lerp(from.fs, to.fs);
-  const origin = x + (full > width ? pan(full - width, age, travel) : 0);
-  const length = Math.min(width, full);
-  c.save();
-  if (full > width) {
-    c.beginPath();
-    c.rect(x - 3, y - em * 2, width + 6, em * 3.6);
-    c.clip();
-  }
-  function portion(line, run, at, end, alpha) {
-    if (alpha <= 0.001) return;
-    const page = line.pages[run.page];
-    if (!page || run.right <= run.x) return;
-    const ratio = page.img.width / page.w;
-    const top = y - line.fs * 0.7;
-    c.globalAlpha = alpha;
-    c.drawImage(
-      page.img,
-      (run.x - page.x) * ratio,
-      0,
-      (run.right - run.x) * ratio,
-      page.img.height,
-      at,
-      top,
-      end - at + 0.11,
-      page.h
-    );
-  }
-  for (let j = 0; j < from.runs.length; j++) {
-    const a = from.runs[j],
-      b = to.runs[j];
-    const at = origin + lerp(a.x, b.x),
-      end = origin + lerp(a.right, b.right);
-    if (end < x - em || at > x + width + em || end <= at) continue;
-    const k = clamp(((at + end) * 0.5 - x) / length);
-    const col = Math.round(8 * k) * 8;
-    const front = 0.77 * phase + 0.23 * reveal(k * length);
-    const u = smooth((front - 0.109 - 0.57 * k - 0.058 * flow[col + 4]) / 0.211);
-    const amount = smooth((u - 0.31) / 0.38);
-    portion(from, a, at, end, 1 - amount);
-    portion(to, b, at, end, amount);
-    if (u < 0.001 || u > 0.999 || a.end === a.first || b.end === b.first) continue;
-    const curl = flow[col + 2],
-      rise = flow[col + 1],
-      reach = flow[col];
-    const count = Math.min(90, Math.ceil((end - at) * 1.25));
-    for (let i = 0; i < count; i++) {
-      const seed = (i * 0.618034 + 0.382 * j) % 1;
-      const v = smooth(u * 1.45 - 0.45 * seed);
-      const arc = sin(v * PI);
-      if (arc < 0.003) continue;
-      const ia = a.first + 2 * Math.floor(seed * (a.end - a.first) * 0.5);
-      const ib = b.first + 2 * Math.floor(seed * (b.end - b.first) * 0.5);
-      const p = (from.particles[ia] - a.x) / Math.max(1, a.right - a.x);
-      const q = (to.particles[ib] - b.x) / Math.max(1, b.right - b.x);
-      const path = seed * PI * 2 + v * 3 + curl * 2;
-      const px = at + (end - at) * (p + (q - p) * v) + em * arc * (0.51 * reach + 0.32 * cos(path));
-      const py =
-        y +
-        (1 - v) * from.particles[ia + 1] +
-        v * to.particles[ib + 1] -
-        em * arc * (0.51 + 0.51 * seed + 0.32 * rise + 0.24 * sin(path));
-      const size = em * (0.023 + 0.009 * seed + 0.008 * flash);
-      c.fillStyle = i % 4 ? ink : '#fff';
-      c.globalAlpha = arc * (0.53 + 0.42 * seed);
-      c.fillRect(px - size * 0.5, py - size * 0.5, size, size);
-    }
-  }
-  c.restore();
-  return true;
 }

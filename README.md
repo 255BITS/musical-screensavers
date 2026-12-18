@@ -1,10 +1,10 @@
 # Musical Screensavers
 
-Watch the name of your song gather out of sparks. In **Now Playing**, three snowy railcars carry Pause, Favorite and Trash. A wave rolls across the tracks and the railcars become drifting jellyfish. Each of the 45 scenes has its own set of [playable objects](PLAYER.md). They stay under your thumb through all eight transitions.
+Watch the name of your song gather out of sparks, ripple on a beat and drift away. In **Now Playing**, three snowy railcars carry Pause, Favorite and Trash. A wave rolls across the tracks and the railcars become drifting jellyfish. Each of the 45 scenes has its own set of [playable objects](PLAYER.md). They stay under your thumb through all eight transitions.
 
-[![The song title Electric Reef and three tiny octopuses carrying Pause, Favorite and Trash](previews/now-playing.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.8.0/now-playing.html)
+[![The song title Electric Reef and three tiny octopuses carrying Pause, Favorite and Trash](previews/now-playing.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.9.0/now-playing.html)
 
-[Watch Now Playing · 25 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.8.0/now-playing.mp4) · **[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.8.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.8.0/midwinter-express-1.8.0.zip) · [Connect your own player](PLAYER.md)
+[Watch Now Playing · 25 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.9.0/now-playing.mp4) · **[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.9.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.9.0/midwinter-express-1.9.0.zip) · [Connect your own player](PLAYER.md)
 
 Open the downloaded HTML and press **Space** to hear *Electric Reef*. **N** moves to the next track, **Y** changes the scene and **Z** restores a song removed from the local queue. You can also drop your own files. Nothing is uploaded or deleted from disk.
 
@@ -12,7 +12,7 @@ In the paired **Framework Home** app on Bazzite, start **Music visuals** or **Sc
 
 [![The title Midwinter Waltz forms in gold next to a miniature train with three playable railcars](previews/now-playing-railway.jpg)](PLAYER.md)
 
-[ParticleGAN](training/#particle-lettering-in-18) draws each printable ASCII character in two styles. A second set of networks draws the symbols. *Calligraphy* listens to the music and moves the particles into place. As each new scene arrives its colors and letter shapes sweep across the title. *Counterpoint* shapes the line of lights below the name. A single light follows the song clock when one is available.
+[ParticleGAN](training/#title-choreography-in-19) supplies the points for the letters and symbols. A song keeps the same serif lettering through scene changes and skips. *Calligraphy* guides the way those points gather, move to the music and disperse. Most of the time the scene has the screen to itself. The controls dim after a few seconds. Press the D-pad to bring back the title. The first press still moves the selection.
 
 Large shapes ease into a kick while small lights catch the attack. In a [matched replay](training/#music-and-motion) of 45 scenes, the number of large frame changes fell from 75 to 6. The bass lights caught all 56 scored kicks in each of 16 seeded runs.
 
@@ -59,6 +59,14 @@ The film has a [directed running order](tools/cut.mjs) so you can see every effe
 | Moving sculptures | A trefoil knot, a twelve-pen harmonograph, an unfolding dahlia and a lava lamp |
 
 Every rotation visits all 36 pieces before any repeats. The [playlist](src/radio/playlist.js) alternates four groups and remembers the last six picks across rotations. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. A full rotation takes about 22 minutes.
+
+![The near edge of the glowing accretion disk passes in front of the shadow. The lensed far side arcs above it.](previews/accretion.jpg)
+
+The [black hole](src/radio/space.js) draws the nearby gas in front of the shadow. The far side curves over the top, with a second, fainter image below. This is a stylized approximation of [gravitational lensing](https://science.nasa.gov/svs/black-hole-with-accretion-disk-visualization/).
+
+![Three full-frame views of a Julia spiral, the hyperbolic mosaic and the rose window](previews/infinity.jpg)
+
+The [Julia dive](src/radio/infinity.js) can keep zooming through a spiral. It moves between equivalent regions of the same orbit and matches both position and speed at each turn. The mosaic moves through a repeating hyperbolic tiling. The rose window computes the rings within reach of each pixel, including the corners of wide screens.
 
 [Watch Electric Reef · the underwater collection](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/electric-reef.mp4) · [Watch Night Drive · the first 20 pieces](https://github.com/255BITS/musical-screensavers/releases/download/v1.4.0/music-visuals.mp4) · [Earlier preview frames](previews/music-visuals.webp)
 
@@ -163,7 +171,7 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 ## Install or restore
 
-For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.8.0/midwinter-express-1.8.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.9.0/midwinter-express-1.9.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
@@ -207,6 +215,8 @@ Use monotonically increasing times in seconds. Other winter values of `SCENE` ar
 
 Run `npm run player:demo` to synthesize all three original tracks and build `build/now-playing.html`. This needs Python with NumPy and FFmpeg with MP3 encoding. `npm run check:player` also exercises local files, self-hosted callbacks, the sandboxed viewer and both graphics paths. `npm run preview:player` captures all 45 scenes with a sample track title. See [PLAYER.md](PLAYER.md) for the same callback interface used by Framework Home.
 
+Use `npm run check:phrasing` to measure the idle, focused and recalled controls on wide and compact screens. `npm run check:infinity` checks the fractal joins and the brightness at the edges. `npm run check:disc` samples both sides of the black hole's shadow at nine camera positions.
+
 Run `npm run movie:player` to render the [Now Playing clip](tools/movie-player.mjs) at 1080p30 with hardware WebGL and FFmpeg with libx264. It uses the real controls with a demonstration track. Play starts the final 24 seconds of *Electric Reef*. The favorite press lands midway through a wave. The trash prompt stays on Cancel until Back dismisses it. The renderer checks the song clock, focus and button position. `npm run check:player-movie` decodes all 750 frames of `previews/now-playing.mp4` and checks motion and audio timing.
 
 `npm run movie:crossings` synthesizes the [Crossings score](tools/crossings_score.py), analyzes its spectrum and renders twelve transitions at 1080p30. `npm run check:crossings` decodes all 1,920 frames and checks the stereo mix. Run `DENSE=1 node tools/crossings.mjs` after a QA build to inspect every frame of eight manual transitions on both renderers. The [pixel tests](tools/crossings.mjs) check the exact entry and exit, motion on repeated timestamps, retention of detail from both scenes and how much the midpoint differs from a flat dissolve.
@@ -242,7 +252,7 @@ Each [holiday](src/holidays/catalog.js) adds three fields of 2,048 samples each.
 
 In the original four scenes, the common networks control light and landscape (`village`), snow (`frost`) and the aurora (`veil`). The others shape water, sparks, air, train lighting, fire, branches, garlands and lettering. The [graphics test](tools/effects.mjs) freezes time, mutes each of the 27 network layers in turn and checks that the scene changes. It also mutes the beat on each lamp type in turn while holding the music fixed. House lights and carriage lights must respond in the railway shot. Steady lights and an identical control draw must both match the reference frame exactly. The [tour test](tools/tour.mjs) follows several visits to each scene, checking for changes to the train, cat and greeting while tracking GPU resource use.
 
-[Counterpoint](src/transport/counterpoint.js) evaluates nine positions across the player with a shared, slowly changing latent code. Its outputs shape the height, spacing, twist, lights and accents of the ribbon. The small holiday symbols use a subset of the learned point clouds, with hand-drawn animated symbols for the other scenes. [Calligraphy](models/calligraphy.json) uses its own prior and the same nine anchors to guide the lettering and the action symbols. A [point renderer](src/transport/ink.js) draws the generated clouds inside [scene-specific shapes](src/transport/vessels.js). [The shared component](src/transport/controls.js) keeps accessible names and real focusable buttons behind the artwork throughout a crossing.
+[Counterpoint](src/transport/counterpoint.js) evaluates nine positions across the player with a shared, slowly changing latent code. Its outputs shape the height, spacing, twist, lights and accents of the ribbon. The small holiday symbols use a subset of the learned point clouds, with hand-drawn animated symbols for the other scenes. [Calligraphy](models/calligraphy.json) uses its own prior and the same nine anchors to guide the lettering and the action symbols. The [title renderer](src/transport/phrase.js) animates the points individually. The [symbol renderer](src/transport/ink.js) draws generated clouds inside [scene-specific shapes](src/transport/vessels.js). [The shared component](src/transport/controls.js) keeps accessible names and real focusable buttons behind the artwork throughout a crossing.
 
 The ten [transition networks](src/transitions/direction.js) run on the CPU. Each effect has its own path generator. It samples 25 points on one path and a pair of controls for each of 80 particle streams. The [WebGL compositor](src/transitions/gl.js) uses both live images, bending their coordinates around the moving front and drawing 7,680 particles. [Canvas](src/transitions/paper.js) uses the same networks with simpler masks and 2,160 motes. The shapes of the masks and the rules of refraction are authored. The generator supplies the motion, focus, breadth, rotation, curl, refraction strength and tint.
 

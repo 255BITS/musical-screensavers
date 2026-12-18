@@ -21,6 +21,7 @@ FILES = (
     "src/transport/stamps.js",
     "src/transport/art.js",
     "src/transport/ink.js",
+    "src/transport/phrase.js",
     "src/transport/vessels.js",
     "src/transport/seals.js",
     "src/transport/controls.js",

@@ -2,11 +2,15 @@
 
 The song title forms from particles. Play and Pause share the largest object. The heart and bin appear when your player supports them. A moving light follows the song clock. You can operate the same buttons as they transform into railcars, jellyfish, planets and other pieces of each scene.
 
+Watch for a name at the start of a track, then on occasional musical accents. The same lettering carries across songs. Long titles continue in short phrases. The full name stays available to assistive technology even while the particles are gone.
+
+The selected control gets the brightest light. Leave the controls alone for just over three seconds and they start dimming. After about five seconds only faint marks remain. Moving the pointer brings the buttons back. Navigate to recall the title too. The first press still takes effect, and a trash confirmation stays readable until you choose.
+
 ![Fifteen scenes with the same actions inside different objects, from railcars to jellyfish](previews/player-buttons.jpg)
 
 ## Try the controls
 
-[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.8.0/now-playing.html) and open it in a browser. It starts paused with three original scores. No account or server is needed.
+[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.9.0/now-playing.html) and open it in a browser. It starts paused with three original scores. No account or server is needed.
 
 | Action | Controller in Framework Home | Keyboard |
 | --- | --- | --- |
@@ -108,12 +112,12 @@ import { installAlphabet } from './src/transport/press.js'
 
 warmPlayer() // optional, evaluates common symbols during idle time
 const archive = new URL('./models/letterpress/alphabets.bin', import.meta.url)
-const controls = mountPlayer(container, provider)
-fetch(archive)
+await fetch(archive)
   .then(async response => {
     if (response.ok) installAlphabet(new Uint8Array(await response.arrayBuffer()))
   })
   .catch(() => { /* the trained brush keeps drawing the title */ })
+const controls = mountPlayer(container, provider)
 function onKey(event) {
   const key = event.key === 'Tab' && event.shiftKey ? 'Shift+Tab' : event.key
   if (controls.key(key, event.repeat)) event.preventDefault()
@@ -123,6 +127,8 @@ window.addEventListener('keydown', onKey)
 // When closing, remove the key listener and call controls.destroy().
 ```
 
-The [player builder](tools/attach-player.mjs) includes this archive automatically for local and self-hosted players. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The same brush handles scripts outside the two printable ASCII alphabets. Install fonts covering your song titles on the viewing device.
+If the host handles a separate shortcut, call `controls.wake()` on that press to restore the buttons. Pass `true` to request the song name too. `controls.key()` does this for navigation and playback. Playback updates and scene changes leave the idle timer alone.
+
+The [player builder](tools/attach-player.mjs) includes this archive automatically for local and self-hosted players. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The same brush handles scripts outside the two printable ASCII alphabets. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
 
 The paired Framework Home host uses this path. It accepts scene names, bounded numbers and small typed arrays only from the current viewer frame. The frame receives no song IDs, library credentials or edit commands. `controls.refresh()` reads the latest snapshot immediately. The component also checks it about five times a second.

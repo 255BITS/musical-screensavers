@@ -185,7 +185,7 @@ export function pulsar(models, seed) {
     vec4 disc(float r, vec3 p, float shift){
       if(r>9.6 || r<1.84)return vec4(0.);
       float u=log(r), omega=2.72*swift/pow(r,.91);
-      vec2 vel=turn(omega+u*(4.3+.27*wash.y))*vec2(dot(p,vec3(pole().y,-pole().x,0.)),p.z);
+      vec2 vel=turn(u*(4.3+.27*wash.y)-omega)*vec2(dot(p,vec3(pole().y,-pole().x,0.)),p.z);
       vec4 fil=fieldAt(neuralA,field1,16,vel*6.+u*vec2(11.,4.));
       vec4 tide=fieldAt(neuralB,field2,8,vec2(u*16.,swift*.8)+vel*1.45);
       float cloud=fbm(vel*5.+u*21.+.5*fil.xy+vec2(salt,3.*sin(u)));
@@ -207,7 +207,8 @@ export function pulsar(models, seed) {
     vec3 sky(vec3 ray,vec2 xy){
       vec3 z=normalize(cameraPosition), y=pole();
       float b=max(.002,length(cross(cameraPosition,ray)));
-      vec3 e=normalize(ray-z*dot(ray,z));
+      vec3 transverse=ray-z*dot(ray,z);
+      vec3 e=transverse/max(1.e-7,length(transverse));
       float phi=atan(max(.018,dot(z,y)),-dot(e,y));
       float delta=asin(min(.999,b/length(cameraPosition)));
       float shadow=1.37+.032*movement.x+.041*punch.y;
@@ -216,19 +217,24 @@ export function pulsar(models, seed) {
       vec3 light=heavens(normalize(ray*cos(angle)-e*sin(angle)));
       float edge=b-shadow;
       float doppler=dot(cross(z,e),y);
-      for(int i=1;i>=0;i--){
-        float s=phi+pi*float(i);
-        float inv=sin(s+delta)+.71*(1.-cos(s))/b;
-        vec3 radial=z*cos(s)+e*sin(s);
-        vec4 layer=disc(b/max(.013,inv),radial,doppler);
-        light=mix(light,layer.rgb,layer.a*(i==1?.62:1.));
-      }
+      // The indirect image has already rounded the hole. The shadow
+      // cuts off that image and the background sky, not the foreground.
+      vec3 radial=z*cos(phi)+e*sin(phi);
+      float indirect=-sin(phi+delta)+.71*(1.+cos(phi))/b;
+      vec4 underside=disc(b/max(.013,indirect),-radial,doppler);
+      light=mix(light,underside.rgb,.62*underside.a)*chord;
       vec4 flux=fieldAt(neuralA,field3,8,vec2(dot(y,e),doppler)*4.+.73*swift);
       vec3 shine=mix(dye[1],dye[2],smoothstep(.16,.98,doppler));
       float photon=exp(-abs(edge)*51.)*2.1+bell(edge*7.)*.21;
       float aura=exp(-abs(edge)*1.82)*.093+bell(dot(y,e)*b*1.72)*.098;
-      return light*chord+shine*((photon*(1.+.27*flux.z)+aura*(1.+.41*flux.y))*
+      light+=shine*((photon*(1.+.27*flux.z)+aura*(1.+.41*flux.y))*
         (.66+.38*doppler)*smoothstep(-.46,-.035,edge));
+      // A ray that will be captured can still meet luminous gas on its
+      // way in. Composite the direct intersection in front of the rim.
+      float direct=sin(phi+delta)+.71*(1.-cos(phi))/b;
+      vec4 band=disc(b/max(.013,direct),radial,doppler);
+      float nearSide=smoothstep(0.,.16,cos(phi));
+      return mix(light,band.rgb,band.a*mix(chord,1.,nearSide));
     }`
   );
   scatter(
@@ -244,8 +250,11 @@ export function pulsar(models, seed) {
     float impact=length(cross(cameraPosition,normalize(p-cameraPosition)));
     shape=vec2(1.4+.67*F.w,.53);
     size=.036+.013*F.x+.027*beat(idx);
-    paint=mix(dye[1],dye[2],smoothstep(-.15,.68,-cos(a)));
-    alpha=smoothstep(1.42,1.71,impact)*(.22+.28*B.w+.21*pluck[idx%12])
+    paint=mix(dye[1],dye[2],smoothstep(-.15,.68,cos(a)));
+    float front=smoothstep(.14,.62,dot(normalize(cameraPosition),p)/r);
+    float shadow=1.37+.032*movement.x+.041*punch.y;
+    float visible=mix(smoothstep(shadow+.05,shadow+.34,impact),.74,front);
+    alpha=visible*(.22+.28*B.w+.21*pluck[idx%12])
       *(1.-smoothstep(6.,9.,r));
   `,
     { code: plane }

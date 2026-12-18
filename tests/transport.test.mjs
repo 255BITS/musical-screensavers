@@ -4,7 +4,7 @@ import { readScene, revealAt } from '../src/transport/art.js';
 import { sceneCues, localSpectrum } from '../src/transport/cue.js';
 import { createCanvas } from '@napi-rs/canvas';
 import { createHash } from 'node:crypto';
-import { habitat, roman, vessel } from '../src/transport/vessels.js';
+import { habitat, vessel } from '../src/transport/vessels.js';
 import { fraction } from '../src/transport/controls.js';
 import { Crossings, instruments } from '../src/transitions/direction.js';
 import cards from '../src/transitions/scenes.json' with { type: 'json' };
@@ -22,7 +22,6 @@ test('all 45 scenes have a local instrument with a distinct tuning', () => {
   assert.equal(new Set(designs.map(({ shape, tone, flare, n }) => [shape, tone, flare, n].join())).size, 45);
   assert.ok(new Set(designs.map((x) => x.shape)).size >= 8);
   assert.equal(new Set(designs.map(habitat)).size, 45);
-  assert.equal(new Set(designs.map(roman)).size, 2);
   const byName = (name) => habitat(readScene(message(name)).b);
   for (const [name, design] of Object.entries({
     railway: 'train',

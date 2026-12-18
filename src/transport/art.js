@@ -1,7 +1,8 @@
 import { stroke, dot, glint, seal } from './seals.js';
-import { handoff, icon, lettering, write } from './ink.js';
-import { prepareSymbol, prepareType } from './press.js';
-import { roman, vessel } from './vessels.js';
+import { icon } from './ink.js';
+import { prepareSymbol } from './press.js';
+import { vessel } from './vessels.js';
+import { performanceForTitle, sing } from './phrase.js';
 
 // The names match the scenes in transitions/scenes.json. The final number
 // tunes a physical detail of the instrument (petals, satellites, strings…).
@@ -208,7 +209,7 @@ function markerAccent(c, score, x, y, ink, t, light, weight) {
   c.restore();
 }
 
-function rail(c, frame, notes, left, right, y, t, progress, level, a, b) {
+function rail(c, frame, notes, left, right, y, t, progress, level, a, b, opacity) {
   const w = right - left;
   const q = frame.mix,
     f = Math.sin(PI * q);
@@ -240,7 +241,7 @@ function rail(c, frame, notes, left, right, y, t, progress, level, a, b) {
       const k = i / steps;
       c.lineTo(left + w * k, height(k, band));
     }
-    stroke(c, gradient, band ? 0.9 : 1.3, band ? 0.12 : 0.23 + 0.28 * track);
+    stroke(c, gradient, band ? 0.9 : 1.3, opacity * (band ? 0.12 : 0.23 + 0.28 * track));
   }
   const count = Math.ceil(w / 15);
   for (let i = 0; i <= count; i++) {
@@ -250,7 +251,8 @@ function rail(c, frame, notes, left, right, y, t, progress, level, a, b) {
     const strength =
       unit(0.82 + 0.14 * sin(t + i * 4) + 0.24 * note(notes, k, 5)) *
       (k <= marker ? 0.78 : 0.34) *
-      unit(Math.min(k, 1 - k) * 15);
+      unit(Math.min(k, 1 - k) * 15) *
+      opacity;
     const radius =
       (1.22 + 0.54 * cos(i + t) + level * (1.1 + sin(i * 0.71 + t * 2))) * (1 + 0.42 * note(notes, k, 2));
     const ink = i % 2 ? b : a;
@@ -260,13 +262,13 @@ function rail(c, frame, notes, left, right, y, t, progress, level, a, b) {
   }
   if (progress != null) {
     const top = height(progress, 0);
-    dot(c, end, top, 12 + 3 * level + 2.7 * note(notes, marker, 7), a, 0.16);
+    dot(c, end, top, 12 + 3 * level + 2.7 * note(notes, marker, 7), a, 0.16 * opacity);
     const u = sweep(marker);
     const light = unit(level + 0.39 * note(notes, marker, 5));
-    markerAccent(c, frame.a, end, top, b, t, light, 1 - u);
-    markerAccent(c, frame.b, end, top, b, t, light, u);
-    dot(c, end, top, 5, a, 0.7);
-    glint(c, end, top, 7 + level * 3, '#ffffff');
+    markerAccent(c, frame.a, end, top, b, t, light, (1 - u) * opacity);
+    markerAccent(c, frame.b, end, top, b, t, light, u * opacity);
+    dot(c, end, top, 5, a, 0.7 * opacity);
+    glint(c, end, top, 7 + level * 3, '#ffffff', opacity);
   }
 }
 
@@ -297,7 +299,7 @@ export function instrument(canvas) {
   const notes = new Float32Array(72),
     script = new Float32Array(72);
   const direction = new Float32Array(12);
-  const calligraphy = lettering();
+  const title = performanceForTitle();
   const buttons = Array.from({ length: 3 }, () => ({ value: '', since: 0, focus: 0 }));
   let frame = readScene({ type: 'midwinter-scene', from: 'rings', to: 'rings', phase: 1 });
   let layout,
@@ -309,8 +311,7 @@ export function instrument(canvas) {
     bass = 0,
     flash = 0,
     air = 0,
-    title,
-    old;
+    awake = 1;
 
   function resize(next) {
     layout = next;
@@ -331,7 +332,7 @@ export function instrument(canvas) {
   }
 
   // Use the reveal at each object, rather than dissolving a shared panel.
-  function layer(x, y, u, size, paint) {
+  function layer(x, y, u, size, paint, opacity = 1) {
     function part(score, weight, points) {
       if (weight < 0.002) return;
       pen.clearRect(-104, -104, 208, 208);
@@ -339,113 +340,11 @@ export function instrument(canvas) {
       paint(pen, score, points);
       pen.restore();
       const r = size * (0.94 + 0.06 * weight);
-      c.globalAlpha = weight;
+      c.globalAlpha = weight * opacity;
       c.drawImage(stamp, x - r, y - r, 2 * r, 2 * r);
     }
     part(frame.a, 1 - u, frame.before);
     part(frame.b, u, frame.motif);
-  }
-  function namePlate(s, reduced) {
-    const { width, compact, song } = layout;
-    const { x, w, y } = song;
-    if (!title || title.name !== s.title || title.serial !== s.serial) {
-      old = title?.since != null ? { ...title, leave: age } : null;
-      title = { name: s.title, serial: s.serial, since: null, widths: [0, 0] };
-    }
-    const u = revealAt(frame, (x + w * 0.32) / width);
-    const current = u < 0.5 ? frame.a : frame.b;
-    const first = roman(current);
-    // Keep the outgoing title on its own clock. If a new song arrives
-    // while a previous one is still forming, it does not queue or flash.
-    const em = compact ? 35 : 55;
-    const min = compact ? 24 : 33;
-    function prepare(face, ms) {
-      const end = performance.now() + ms;
-      if (!prepareType(title.name, face, ms)) return false;
-      const ready = calligraphy.prepare(title.name, face, em, w, min, end);
-      if (ready) title.widths[+face] = ready.full;
-      return !!ready;
-    }
-    const ready = prepare(first, 3.4);
-    if (ready && title.since === null) title.since = age;
-    const arrival = title.since === null ? 0 : age - title.since;
-    // Finish the other face now, before a handoff needs it. The animation
-    // of the first title has priority while its density is being prepared.
-    const secondReady = ready && (arrival > 0.24 || frame.a !== frame.b) && prepare(!first, 1.35);
-    title.travel = Math.max(w, ...title.widths) - w;
-    const flow = script;
-    const sway = reduced ? 0 : 1.2 * sin(0.81 * clock) + 1.85 * flow[5] + 1.5 * direction[5];
-    const drawName = (word, score, alpha, time, depart = false, retained) => {
-      if (alpha < 0.002) return;
-      const hue = ribbonTint(score);
-      const line = retained ?? calligraphy(word, roman(score), em, w, hue, compact ? 24 : 33);
-      if (!depart && alpha >= 0.5) title.last = { line, score };
-      const dx = Math.min(line.full, w);
-      shade(c, x + dx / 2, y, dx * 0.81 + 45, em * 1.31, 0.72 * alpha * smoothTitle(time, depart));
-      write(c, line, x, y + sway, w, time, alpha, {
-        ink: hue,
-        style: score.n,
-        t: clock,
-        flash,
-        flow,
-        depart,
-        travel: depart ? old.travel : title.travel,
-        scrollAge: depart ? old.leave - old.since : time,
-        reduce: reduced,
-      });
-    };
-    if (old) {
-      const d = (age - old.leave) * 2.24;
-      if (reduced || d > 1.32) old = null;
-      else if (old.last) drawName(old.name, old.last.score, 1 - ease(unit(d * 0.83)), d, true, old.last.line);
-    }
-    // A late archive, a long title or a fast skip must never erase a
-    // legible name while the other style is still running on the CPU.
-    if (!ready) {
-      if (title.last) drawName(title.name, title.last.score, 1, arrival, false, title.last.line);
-      return;
-    }
-    const different = roman(frame.a) !== roman(frame.b);
-    if (different && !secondReady) {
-      drawName(title.name, current, 1, arrival);
-      return;
-    }
-    if (!reduced && frame.a !== frame.b && frame.mix > 0 && frame.mix < 1 && arrival >= 1.38) {
-      const face = (score) =>
-        calligraphy(title.name, roman(score), em, w, ribbonTint(score), compact ? 24 : 33);
-      const from = face(frame.a),
-        to = face(frame.b);
-      const dx = Math.min(w, mix(from.full, to.full, frame.mix));
-      shade(c, x + dx / 2, y, dx * 0.81 + 45, em * 1.31, 0.72);
-      if (
-        handoff(
-          c,
-          from,
-          to,
-          x,
-          y + sway,
-          w,
-          arrival,
-          frame.mix,
-          flow,
-          (offset) => revealAt(frame, (x + offset) / width),
-          flash,
-          ribbonTint(frame.b),
-          title.travel
-        )
-      ) {
-        title.last = u < 0.5 ? { line: from, score: frame.a } : { line: to, score: frame.b };
-        return;
-      }
-    }
-    // A song change has its own arrival and can overlap a scene change.
-    const change = different ? ease(unit((u - 0.31) / 0.38)) : u;
-    drawName(title.name, frame.a, 1 - change, arrival);
-    drawName(title.name, frame.b, change, arrival);
-  }
-  function smoothTitle(time, depart) {
-    const v = ease(unit(time * 1.95));
-    return depart ? 1 - v : v;
   }
   function button(s, pos, i, dt, reduced) {
     if (!pos) return;
@@ -466,17 +365,27 @@ export function instrument(canvas) {
       button.value = key;
     }
     const change = !button.before || reduced ? 1 : ease(unit((age - button.since) / 0.33));
-    button.focus = mix(button.focus, +selected, reduced ? 1 : 1 - Math.exp(-17 * dt));
+    button.focus = mix(button.focus, +selected, reduced || age <= dt ? 1 : 1 - Math.exp(-17 * dt));
     const focus = button.focus;
-    const size = i === 0 ? 1.07 : 0.9;
-    shade(c, x, y, 73, 75, 0.68 + 0.18 * focus);
-    layer(x, y, u, 104 * size, (g, score) => {
-      const tint = ribbonTint(score),
-        flare = '#' + score.flare.toString(16).padStart(6, '0');
-      vessel(g, score, clock, tint, flare, bass, wave, focus, i, flow, direction);
-    });
+    // Gate every part of a miniature, including its shadow and the loose
+    // points. The hit targets and focus order are independent of the art.
+    const strength = mix(0.095 + 0.079 * focus, 0.41 + 0.59 * focus, awake);
+    const size = (i === 0 ? 1.025 : 0.92) * (0.92 + 0.1 * focus);
+    shade(c, x, y, 73, 75, (0.42 + 0.41 * focus) * awake + 0.075 * (1 - awake));
+    layer(
+      x,
+      y,
+      u,
+      104 * size,
+      (g, score) => {
+        const tint = ribbonTint(score),
+          flare = '#' + score.flare.toString(16).padStart(6, '0');
+        vessel(g, score, clock, tint, flare, bass, wave * strength, focus * awake, i, flow, direction);
+      },
+      strength
+    );
     const bright = i === 2 && selected ? '#ff9ca6' : a;
-    const lit = 0.74 + 0.19 * focus + 0.07 * flash;
+    const lit = strength * (0.91 + 0.06 * focus + 0.03 * flash * focus);
     const breath = reduced ? 1 : 1 + 0.029 * level + 0.019 * flow[5] + 0.1 * sin(PI * change);
     c.save();
     c.translate(x, y);
@@ -491,7 +400,7 @@ export function instrument(canvas) {
       const r = 28 + 1.9 * focus;
       c.globalAlpha = lit * power;
       c.drawImage(img, -r, -r, 2 * r, 2 * r);
-      if (reduced) return;
+      if (reduced || strength < 0.2) return;
       const warm = name === 'saved' ? '#ff9fae' : bright;
       const off = change < 1 ? sin(change * PI) : 0;
       for (let j = 0; j < 59; j++) {
@@ -503,7 +412,7 @@ export function instrument(canvas) {
         const px = dx + (4.4 * flow[0] + 9 * cos(phase * 0.64)) * loose;
         const py = dy - (8 + 7 * flow[1] + 6 * sin(j * 0.37)) * loose;
         c.fillStyle = j % 2 ? warm : '#fff';
-        c.globalAlpha = power * (0.34 + 0.52 * wave) * unit(0.21 + loose);
+        c.globalAlpha = strength * strength * power * (0.34 + 0.52 * wave) * unit(0.21 + loose);
         c.fillRect(px, py, 1.36, 1.36);
       }
     }
@@ -515,16 +424,17 @@ export function instrument(canvas) {
       c.arc(0, 0, 49, turn, turn + 2);
       stroke(c, '#fff', 2.6, 0.87);
     }
-    if (selected) {
+    if (focus * awake > 0.015) {
+      const beacon = focus * awake;
       // One clear locator below the selected sculpture.
       const h = 55 + (reduced ? 0 : 1.5 * sin(2 * clock));
-      dot(c, 0, h, 5.2, bright, 0.62);
-      glint(c, 0, h, 8 + 2 * wave, '#fff', 1);
+      dot(c, 0, h, 5.2, bright, 0.62 * beacon);
+      glint(c, 0, h, 8 + 2 * wave, '#fff', beacon);
       for (const d of [-1, 1]) {
         c.beginPath();
         c.moveTo(d * 7, h);
         c.quadraticCurveTo(d * 20, h - 1, d * 26, h - 5);
-        stroke(c, b, 1.35, 0.94);
+        stroke(c, b, 1.35, 0.94 * beacon);
       }
     }
     c.restore();
@@ -554,21 +464,58 @@ export function instrument(canvas) {
     if (!reduced) clock += dt * (motion ? 0.93 + level * 0.55 + 0.22 * note(notes, 0.5, 7) : 0.23);
     const { width, height, compact, song, pad } = layout;
     const y = song.y;
+    const idle = (now - (s.activeAt ?? 0)) / 1000;
+    const intent = s.prompt ? 0 : s.waitingForPlayer ? 1 : 1 - ease(unit((idle - 3.3) / 2.05));
+    awake = mix(awake, intent, reduced ? 1 : -Math.expm1(-dt * (intent > awake ? 22 : 9)));
+    const take = title.step(dt, s, script, { level, bass, flash, air }, song.w, compact, reduced);
+    const voice = Math.max(awake, take?.amount ?? 0);
+    const tint = unit(0.15 + 0.82 * voice);
     const local = revealAt(frame, pad / width);
     const first = color(frame.a.tone, frame.b.tone, local);
     const second = color(frame.a.flare, frame.b.flare, local);
     c.clearRect(0, 0, width, height);
     c.save();
     const end = width - pad;
-    rail(c, frame, notes, pad, end, height - (compact ? 27 : 35), clock, progress, level, first, second);
+    const baseline = height - (compact ? 27 : 35);
+    rail(c, frame, notes, pad, end, baseline, clock, progress, level, first, second, tint);
     c.restore();
     const cx = pad + (compact ? 21 : 33);
-    shade(c, cx, y, 70, 70, 0.58);
-    layer(cx, y, local, compact ? 91 : 125, (g, score, points) =>
-      seal(g, score, clock, unit(bass + 0.23 * note(notes, 0, 7)), high, first, second, points)
+    shade(c, cx, y, 70, 70, 0.58 * tint);
+    layer(
+      cx,
+      y,
+      local,
+      compact ? 91 : 125,
+      (g, score, points) =>
+        seal(g, score, clock, unit(bass + 0.23 * note(notes, 0, 7)), high, first, second, points),
+      tint
     );
-    namePlate(s, reduced);
+    if (take) {
+      const span = Math.min(song.w, take.line.width);
+      shade(c, song.x + span * 0.5, y, span * 0.8 + 44, take.line.em * 1.39, 0.79 * take.amount);
+      sing(c, take, song, {
+        clock,
+        script,
+        bass,
+        air,
+        flash,
+        first,
+        second,
+        origin: cx,
+        ribbon: compact ? y + 55 : baseline,
+        crossing: (v) => revealAt(frame, (song.x + span * v) / width),
+        phase: frame.mix,
+      });
+    }
     for (let i = 0; i < 3; i++) button(s, layout.buttons[i], i, dt, reduced);
   }
-  return { resize, scene, draw, script };
+  return {
+    resize,
+    scene,
+    draw,
+    script,
+    get book() {
+      return title.book;
+    },
+  };
 }

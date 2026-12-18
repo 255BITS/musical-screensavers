@@ -27,22 +27,34 @@ function orrery({ c, t, m, v, oval, line, spot, rect, bead, a, b, d, colors }) {
   bead(0, 0, 67, '#ffb626');
   for (let i = 0; i < 6; i++) oval(0, 0, 75, 4 + 69 * abs(sin(0.52 * t + (PI * i) / 6)), ivory, 1);
 }
-function pulsar({ c, t, m, v, oval, spot, a, b, d, colors }) {
+function pulsar({ c, t, m, v, oval, spot, gradient, a, b, d, colors }) {
   c.rotate(0.38 * v[5]);
   spot(0, 0, 526, colors[0] + '42');
-  for (let j = 0; j < 2; j++) {
+  const tilt = 0.193 + 0.062 * v[4] + 0.039 * sin(t * 0.19);
+  // Far face, inverted underside, then the direct view of approaching
+  // and receding gas. Only the two distant images fall behind the shadow.
+  for (let j = 0; j < 3; j++) {
+    if (j === 2) {
+      spot(0, 0, 211, colors[2] + '96');
+      oval(0, 0, 146, 146, '#010310');
+      oval(0, 0, 147, 147, ivory, 2.3);
+      oval(0, 0, 152, 152, colors[1] + '81', 4);
+    }
     for (let i = 0; i < 126; i++) {
       const r = 191 + 4.9 * i + 7 * a[i][0] + 4 * m[i % 12];
-      const h = j === 0 ? 163 + 0.17 * r + 19 * b[i][1] : r * 0.21;
-      const z = -t * 0.451 + i * 2.41 + d[i][1];
-      const f = (0.5 + 0.5 * cos(z)) * PI * 0.71 + PI * (1 - j);
-      oval(0, 0, r, h, colors[i % 3] + 'c0', 1.87 + 2.43 * m[i % 12], f, f + 0.48 + 0.21 * d[i][2]);
+      const h = j === 0 ? 163 + 0.17 * r + 19 * b[i][1] : j === 1 ? 143 + 0.089 * r + 6 * b[i][2] : r * tilt;
+      const width = j === 1 ? 146 + 0.31 * (r - 146) : r;
+      const start = j === 0 ? PI : 0;
+      const z = -t * (0.28 + 48 / r) + i * 2.41 + d[i][1];
+      const f = (0.5 + 0.5 * cos(z)) * PI * 0.76 + start;
+      const strength = (j === 1 ? 0.38 : 1) * (0.92 - 0.0058 * i);
+      const glint = gradient(-width, 0, width, 0, colors[1], colors[j === 2 ? 0 : i % 3], ivory, colors[2]);
+      c.globalAlpha = strength * 0.19;
+      oval(0, 0, width, h, glint, 2.1, start, start + PI);
+      c.globalAlpha = strength;
+      oval(0, 0, width, h, glint, 1.87 + 2.43 * m[i % 12], f, f + 0.48 + 0.21 * d[i][2]);
     }
-    if (j) {
-      spot(0, 0, 195, colors[2] + '96');
-      oval(0, 0, 146, 146, '#010310');
-      oval(0, 0, 147, 147, ivory, 3);
-    }
+    c.globalAlpha = 1;
   }
 }
 function rings({ c, t, m, v, a, b, d, oval, spot, gradient, colors }) {
@@ -417,12 +429,16 @@ function silks({ t, c, a, b, d, m, gradient, colors }) {
     c.stroke();
   }
 }
-function prism({ t, c, m, a, b, d, v, oval, gradient, colors }) {
+function prism({ t, c, m, a, b, d, v, oval, gradient, colors, w, h }) {
   const order = 10;
   c.rotate(0.14 * t + 0.31 * v[7]);
-  for (let i = 8; i >= 0; i--) {
-    const size = 51 * Math.pow(1.457, i) * (1 + 0.065 * m[i] + 0.061 * a[i][1]);
-    c.rotate(0.31 + 0.127 * sin(t * 0.531 + i + b[i][2]));
+  const outer = Math.max(8, Math.ceil(Math.log((2.1 * Math.hypot(w, h)) / 51) / Math.log(1.457)));
+  const tilt = (i) => 0.31 + 0.127 * sin(t * 0.531 + i + b[i][2]);
+  // Additional layers at the edges must never rotate the original center.
+  for (let i = outer; i > 8; i--) c.rotate(-tilt(i));
+  for (let i = outer; i >= 0; i--) {
+    const size = 51 * Math.pow(1.457, i) * (1 + 0.065 * m[i % 12] + 0.061 * a[i][1]);
+    c.rotate(tilt(i));
     for (let j = 0; j < order; j++) {
       c.save();
       c.rotate((j * TAU) / order);

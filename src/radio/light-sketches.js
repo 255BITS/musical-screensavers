@@ -1,4 +1,5 @@
 import { TAU, smooth } from '../random.js';
+import { orbit, spiral, dive } from './infinity.js';
 
 const { sin, cos, abs, PI } = Math;
 const warm = '#ffe9bf',
@@ -84,13 +85,17 @@ export function mosaic({ c, t, a, b, d, m, wash, punch, inflect, colors, oval, g
   c.rotate(0.13 * t + 0.21 * wash[1]);
   const dx = 231 + 19 * sin(0.31 * t) + 21 * wash[2];
   const g = gradient(-112, 0, 114, 0, colors[0] + '8f', colors[1] + 'a2', colors[2] + 'a4');
-  const n = Math.ceil((Math.hypot(w, h) * 1.41) / dx);
+  const path =
+    MIDWINTER_QA && Number.isFinite(window.testPassage) ? window.testPassage : t * 0.172 + 0.45 * a[11][0];
+  const scroll = Math.floor(path);
+  const radius = Math.hypot(w, h) * 1.14 + dx;
+  const n = Math.ceil(radius / (0.866 * dx)) + 1;
   for (let y = -n; y <= n; y++)
     for (let x = -n; x <= n; x++) {
-      const k = abs(x * 71 + y * 29) % 512;
-      const cx = dx * (x + (y % 2) * 0.5),
+      const k = abs((x + scroll) * 71 + y * 29) % 512;
+      const cx = dx * (x + (y % 2) * 0.5 - frac(path)),
         cy = dx * 0.866 * y;
-      if (cx * cx + cy * cy > 2.14 * (w * w + h * h)) continue;
+      if (cx * cx + cy * cy > radius * radius) continue;
       c.save();
       c.translate(cx, cy);
       c.rotate(0.3 * sin(t * 0.58) + 0.17 * inflect[2]);
@@ -111,8 +116,8 @@ export function mosaic({ c, t, a, b, d, m, wash, punch, inflect, colors, oval, g
     }
 }
 
-// Use a bounded grid on the software renderer. Each pixel follows its
-// own complex orbit. Reuse the small buffer for the whole scene.
+// Julia and Lava each reuse a small software buffer. Allocate scene-specific
+// data only in the scene that owns it.
 const frames = new WeakMap();
 function raster(id) {
   if (!frames.has(id)) {
@@ -120,43 +125,77 @@ function raster(id) {
     canvas.width = 416;
     canvas.height = 234;
     const ctx = canvas.getContext('2d');
-    frames.set(id, { canvas, ctx, image: ctx.createImageData(canvas.width, canvas.height) });
+    frames.set(id, {
+      canvas,
+      ctx,
+      image: ctx.createImageData(canvas.width, canvas.height),
+    });
   }
   return frames.get(id);
 }
-export function julia({ c, t, a, b, d, m, punch, wash, inflect, w, h }) {
-  const { canvas, ctx, image } = raster(a),
+export function julia({ c, t, v, a, b, d, m, punch, wash, inflect, w, h }) {
+  const state = raster(a);
+  const { canvas, ctx, image } = state;
+  const o = (state.orbit ??= orbit(spiral(v)));
+  const { u, v: imag, k } = o,
     data = image.data;
-  const angle = 0.08 * t + 0.41 * wash[1] + 0.27 * a[0][2];
-  const scale = 0.0087 + 0.0029 * sin(0.236 * t + 0.21 * d[0][1]) + 0.0014 * wash[2];
+  const phase =
+    MIDWINTER_QA && Number.isFinite(window.testPassage)
+      ? window.testPassage
+      : frac(0.253 * t + 0.41 * d[0][1]);
+  const angle = 0.035 * t + 0.16 * wash[1] + 0.43 * a[0][2] + 0.31 * v[8];
+  const scale = 0.00039 * Math.exp(-0.135 * v[6] - 0.064 * wash[2]);
   const dx = scale * cos(angle),
     dy = scale * sin(angle);
-  const x0 = -0.77 + 0.043 * cos(0.068 * t + 0.48 * b[33][0]);
-  const y0 = 0.136 + 0.034 * sin(t * 0.14) + 0.009 * inflect[0];
-  const palette = Array.from({ length: 64 }, (_, i) => {
-    const u = i * 0.331 + 0.46 * t + 0.53 * wash[0];
-    const k = (0.63 + 0.37 * m[i % 12]) * (0.84 + 0.26 * punch[2]);
-    return [0, 2.08, 4.19].map((a) => 12 + (117 + 91 * k) * (0.5 + 0.49 * cos(u + a)));
-  });
+  const cx = 21 * v[4] + 11 * cos(0.128 * t + b[33][0]);
+  const cy = 17 * v[5] + 12 * sin(0.11 * t + inflect[0] * 0.33);
+  // Interpolate the palette at fractional escape depth. Integer bands
+  // would pop when a new set of orbit coordinates takes over.
+  const lastDepth = 41;
+  const palette = (state.palette ??= new Float32Array((lastDepth * 4 + 2) * 3));
+  for (let i = 0; i < palette.length / 3; i++) {
+    const z = i / 4;
+    const hue = 0.47 * z - 0.38 * t + 0.56 * wash[0] + 0.32 * d[5][1];
+    const energy =
+      (0.48 + 0.17 * cos(z * 0.93 - 0.67 * t) + 0.22 * punch[2] + 0.17 * m[5] + 0.26 * punch[0]) *
+      (1 - 0.68 * smooth(27, 40, z));
+    for (let j = 0; j < 3; j++) palette[3 * i + j] = 9 + (111 + 103 * cos(hue + 2.094 * j)) * energy;
+  }
+  const point = [0, 0];
   let j = 0;
   for (let row = -117; row < 117; row++)
     for (let col = -208; col < 208; col++) {
-      let x = dx * col - dy * row - 0.14,
-        y = dy * col + dx * row,
-        trap = 1;
-      let k = 0;
-      for (; k < 36; k++) {
-        const r = x * x + y * y;
-        if (r > 9) break;
-        trap = Math.min(trap, abs(r - 0.41));
-        [x, y] = [x * x - y * y + x0, 2 * x * y + y0];
+      dive(o, phase, dx * (col + cx) - dy * (row + cy), dy * (col + cx) + dx * (row + cy), point);
+      let x = point[0],
+        y = point[1],
+        depth = -k * phase,
+        trap = 1,
+        axis = 1,
+        r = 0;
+      for (let i = 0; i < 49; i++) {
+        const p = x + 0.5 * u,
+          q = y + 0.5 * imag;
+        r = p * p + q * q;
+        if (r > 64) break;
+        const window = 0.39 * (1 - smooth(0, 4, depth) + smooth(32, 42, depth));
+        trap = Math.min(trap, abs(r - 0.41) + window);
+        axis = Math.min(axis, abs(q) + window);
+        const next = x * (u + x) - y * (imag + y);
+        y = x * (imag + y) + y * (u + x);
+        x = next;
+        depth++;
       }
-      const v = palette[(k * 2 + Math.floor(19 * trap)) % 64];
-      const exposure =
-        (k === 36 ? 0.38 : 0.68) + 0.46 * Math.exp(-12 * trap) + 0.19 * punch[0] * sin(k * 0.7 + t);
-      data[j++] = v[0] * exposure;
-      data[j++] = v[1] * exposure;
-      data[j++] = v[2] * exposure;
+      const index =
+        4 *
+        Math.min(lastDepth, Math.max(0, depth + 1 - Math.log2(Math.max(1, 0.5 * Math.log(Math.max(1, r))))));
+      const start = Math.floor(index),
+        f = index - start;
+      const filaments = (0.63 + 0.53 * punch[1]) * Math.exp(-38 * trap),
+        shine = Math.exp(-47 * axis);
+      const i = 3 * start;
+      data[j++] = palette[i] * (1 - f) + palette[i + 3] * f + 54 * filaments + 85 * shine;
+      data[j++] = palette[i + 1] * (1 - f) + palette[i + 4] * f + 102 * filaments + 52 * shine;
+      data[j++] = palette[i + 2] * (1 - f) + palette[i + 5] * f + 119 * filaments + 127 * shine;
       data[j++] = 255;
     }
   ctx.putImageData(image, 0, 0);

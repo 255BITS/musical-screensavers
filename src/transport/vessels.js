@@ -2,31 +2,6 @@ import { dot, glint, stroke } from './seals.js';
 
 const { PI, cos, sin } = Math;
 const tau = 2 * PI;
-// Group titles by typeface independently of the artwork on a button.
-const serifs = new Set([
-  'courtship',
-  'equinox',
-  'garden',
-  'bloom',
-  'railway',
-  'illumination',
-  'musicbox',
-  'wishes',
-  'hearth',
-  'orrery',
-  'rings',
-  'pulsar',
-  'eclipse',
-  'mirage',
-  'midnight',
-  'woodchuck',
-  'murmuration',
-  'stardust',
-  'redshift',
-]);
-export function roman({ name }) {
-  return serifs.has(name);
-}
 const materials = {
   railway: 'train',
   octopus: 'arms',

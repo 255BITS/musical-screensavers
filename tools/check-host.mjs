@@ -10,10 +10,9 @@ const child = 'http://127.0.0.2:18757';
 const path = child + '/' + 'f0'.repeat(24) + '/';
 const files = new Map(
   await Promise.all(
-    ['art', 'controls', 'seals', 'network', 'stamps', 'press', 'ink', 'vessels'].map(async (name) => [
-      parent + '/' + name + '.js',
-      await readFile('src/transport/' + name + '.js'),
-    ])
+    ['art', 'controls', 'seals', 'network', 'stamps', 'press', 'ink', 'phrase', 'vessels'].map(
+      async (name) => [parent + '/' + name + '.js', await readFile('src/transport/' + name + '.js')]
+    )
   )
 );
 const book = await readFile('models/letterpress/alphabets.bin');

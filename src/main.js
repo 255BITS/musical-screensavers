@@ -95,8 +95,10 @@ function startViewer() {
     };
     addEventListener('keydown', (e) => {
       if (e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented) return;
-      if (!e.repeat && e.key?.toLowerCase() === 'y') renderer.music();
-      else if (controls?.key(e.key === 'Tab' && e.shiftKey ? 'Shift+Tab' : e.key, e.repeat))
+      if (!e.repeat && e.key?.toLowerCase() === 'y') {
+        controls?.wake();
+        renderer.music();
+      } else if (controls?.key(e.key === 'Tab' && e.shiftKey ? 'Shift+Tab' : e.key, e.repeat))
         e.preventDefault();
     });
   }

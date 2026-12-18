@@ -128,10 +128,11 @@ export function brushSpans(alpha, w, h, spacing, visit, seed = 0) {
   }
 }
 
+const fontFor = (roman) => '600 72px ' + (roman ? '"Noto Serif Display",serif' : 'sans-serif');
 function shape(run, roman) {
   const c = document.createElement('canvas');
   const g = c.getContext('2d', { willReadFrequently: true });
-  const font = '600 72px ' + (roman ? 'serif' : 'sans-serif');
+  const font = fontFor(roman);
   g.font = font;
   const width = Math.ceil(g.measureText(run).width);
   c.width = Math.min(8192, Math.max(24, width + 28));
@@ -152,16 +153,19 @@ function shape(run, roman) {
 
 // Keep joining scripts and combining marks together. For a mixed title
 // a run with shaping is kept intact, even when it contains a Latin word.
-export function typeset(text, roman) {
+export function typeset(text, roman, titleBook) {
   const words = String(text).normalize().replace(/\s+/gu, ' ').trim();
   const spans = [];
   let left = 0;
   const rtl = /[\u0590-\u08ff]/u.test(words);
   for (const part of rtl ? [words] : words.split(' ')) {
-    const direct =
-      /^[!-~]+$/.test(part) &&
-      Array.from(part).every((c) => letters.has(c.charCodeAt(0) + (roman ? 0 : 128)));
-    const run = direct ? Array.from(part, (c) => letter(c, roman)) : [shape(part, roman)];
+    // A curly quote or an accent in a title must not replace all of the
+    // surrounding letters with a local font. Split only Latin text into
+    // graphemes. Keep joined scripts, combining marks and emoji together.
+    const latin = titleBook && /^[\p{Script=Latin}\p{P}\p{N}\p{M}\p{S}]+$/u.test(part);
+    const direct = titleBook !== false && /^[!-~]+$/.test(part) && letters.size > 0;
+    const units = direct ? Array.from(part) : latin ? clusters(part) : [part];
+    const run = units.map((unit) => (titleBook !== false && letter(unit, roman)) || shape(unit, roman));
     for (const mark of run) {
       spans.push({ mark, left });
       left += mark.dims[0] + (roman ? 0.014 : 0.018);
@@ -212,25 +216,25 @@ export function printInscription(c, top = 0, bottom = c.canvas.height) {
 // Alerts have to be understandable before someone confirms. Fit whole
 // words to the measured line width. For unusually long names, keep the
 // beginning and ending in sight at once, even with reduced motion.
-export function wrapLines(value, width, rows) {
+export function wrapLines(value, width, rows, roman = false, book) {
   const text = String(value).normalize().replace(/\s+/gu, ' ').trim();
   const shaped = new Map();
   const length = (part) => {
     let sum = 0;
     for (const ch of part) {
       if (ch === ' ') {
-        sum += 0.234;
+        sum += roman ? 0.238 : 0.234;
         continue;
       }
       const code = ch.codePointAt(0);
-      const mark = code <= 126 && letters.get(128 + code);
+      const mark = book !== false && code <= 126 && letters.get((roman ? 0 : 128) + code);
       if (mark) {
-        sum += mark.dims[0] + 0.018;
+        sum += mark.dims[0] + (roman ? 0.014 : 0.018);
         continue;
       }
       if (!shaped.has(ch)) {
         const c = (measure ??= document.createElement('canvas').getContext('2d'));
-        c.font = '600 72px sans-serif';
+        c.font = fontFor(roman);
         shaped.set(ch, c.measureText(ch).width / 72);
       }
       sum += shaped.get(ch);

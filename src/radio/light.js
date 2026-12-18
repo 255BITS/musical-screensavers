@@ -130,13 +130,18 @@ export function prism(models, seed) {
       vec3 light=vec3(.002,.008,.019);
       // When one wheel covers the next, leave a warm inlay along
       // the bevel, then a narrow, dark lead line.
-      for(int i=4;i>=0;i--){
+      // Pick the five nearby rings per pixel. Each interval spans one
+      // factor of 1.817. A wheel is fully out of reach before it leaves
+      // this window, so there is no last wheel even on an ultrawide.
+      int nearRing=max(0,int(floor(log(r/.163)/log(1.817))));
+      for(int layer=4;layer>=0;layer--){
+        int i=nearRing+layer;
         float j=float(i);
-        float n=i==4?petals*2.:petals;
+        float n=i>=4?petals*2.:petals;
         float alpha=angular(phi+.5*j*tau/petals+swirl+.062*j*sin(.54*swift)+.031*(j-2.)*lean.x,n);
         vec2 q=vec2(cos(alpha),sin(alpha))*r;
         float activeRing=bell((r-.42-.29*j)*3.41);
-        float rad=.163*pow(1.817,j)*(1.+.105*mass.x*(1.-.21*j));
+        float rad=.163*pow(1.817,j)*(1.+.105*mass.x*max(0.,1.-.21*j));
         float outwards=beat(i*2);
         vec2 g=q/rad;
         float u=g.x+.046*lensing.y+.035*outwards;
@@ -153,11 +158,13 @@ export function prism(models, seed) {
         float tex=.43+.67*crystal+.24*lensing.x;
         float facet=dot(normalize(vec2(u-.65,v+.001)),vec2(-.56,.74));
         float glint=bell((u+v*.67-.72+.09*sin(swift*.56+j))*16.);
+        vec3 below=light;
         light=hue*(.196+.46*facet+(.24+.43*punch.w)*glint)*tex;
         light+=hue*(.18*step(v,.114)+.11*step(.46,outline));
         light=mix(light,vec3(.009,.005,.016),1.-smoothstep(.005,.024,edge));
         light+=vec3(.89,.47,.119)*bell((wall-.041)*81.)*.78;
         light+=hue*(.22+.44*beat(i*2+1)+.46*glintHit.z)*bell((line-.032)*56.);
+        light=mix(below,light,smoothstep(.1,.17,r/rad));
       }
       vec4 soul=fieldAt(neuralB,field3,8,uv*14.+.613*swift);
       light+=dye[2]*(.15+.074*soul.x)*bell(r*6.);
@@ -166,7 +173,7 @@ export function prism(models, seed) {
       float crown=bell(22.*(r-.34+.06*cos(petals*phi+.91*swift)));
       float enamel=bell(5.3*sin(d*petals+.7*r+.41*soul.z));
       light+=mix(dye[2],dye[0],sat(.49+.48*soul.y))*crown*(.38+.58*enamel+.41*punch.w);
-      light*=1.-.63*smoothstep(.82,1.73,r);
+      light*=1.-.53*smoothstep(.82,1.73,r);
       return light;
     }`
   );

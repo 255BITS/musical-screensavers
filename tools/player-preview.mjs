@@ -72,7 +72,7 @@ try {
       );
       assert.equal(info, name);
       const ui = page.locator('.midwinter-player');
-      for (let i = 0; i < 35; i++) await page.clock.fastForward(62);
+      for (let i = 0; i < 47; i++) await page.clock.fastForward(62);
       assert.equal(await ui.locator('h2').textContent(), score);
       assert.equal(await ui.locator('.number,.time,.source,.artist,svg').count(), 0);
       const buttons = await ui.locator('.actions button:visible').count();

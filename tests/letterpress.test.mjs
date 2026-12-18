@@ -14,7 +14,7 @@ import {
   wrapLines,
 } from '../src/transport/press.js';
 import { stamps } from '../src/transport/stamps.js';
-import { handoff, lettering, write } from '../src/transport/ink.js';
+import { lettering, write } from '../src/transport/ink.js';
 
 const book = readFileSync('models/letterpress/alphabets.bin');
 const reports = JSON.parse(readFileSync('models/letterpress/marks.json'));
@@ -105,7 +105,7 @@ test('time-sliced inference converges to the same prior without rasterizing ASCI
   assert.ok(prior.spans.every(({ mark }) => !mark.shaped));
 });
 
-test('the same learned points form a title, keep moving softly and disperse', () => {
+test('the same learned points form a notice, keep moving softly and disperse', () => {
   globalThis.document = { createElement: () => createCanvas(1, 1) };
   try {
     const paint = lettering();
@@ -145,65 +145,6 @@ test('the same learned points form a title, keep moving softly and disperse', ()
   }
 });
 
-test('engraving changes along the crossing while the title stays legible', () => {
-  globalThis.document = { createElement: () => createCanvas(1, 1) };
-  try {
-    const paint = lettering();
-    const c = createCanvas(840, 255).getContext('2d');
-    const title = 'Sound Waves';
-    const from = paint(title, true, 55, 740, '#ff4010', 33, '#ffbe80');
-    const to = paint(title, false, 55, 740, '#10d8ff', 33, '#74e2ff');
-    const flow = Float32Array.from({ length: 72 }, (_, i) => 0.4 * Math.sin(0.31 * i));
-    const outputs = [];
-    for (let f = 0; f <= 40; f++) {
-      const phase = f / 40;
-      c.clearRect(0, 0, 840, 255);
-      assert.ok(handoff(c, from, to, 70, 181, 740, 3, phase, flow, () => phase, 0.37, '#fdb6ff'));
-      const rgba = c.getImageData(0, 0, 840, 255).data;
-      let warm = 0,
-        cool = 0,
-        signed = 0,
-        flying = 0;
-      for (let i = 0; i < rgba.length; i += 4) {
-        if (rgba[i + 3] < 112) continue;
-        const x = (i / 4) % 840;
-        if (i < 840 * 4 * 140) {
-          flying++;
-          continue;
-        }
-        if (rgba[i] > rgba[i + 2] + 30) {
-          warm++;
-          signed += x;
-        } else if (rgba[i + 2] > rgba[i] + 30) {
-          cool++;
-          signed -= x;
-        }
-      }
-      assert.ok(warm + cool > 2700, 'title vanished at phase ' + phase);
-      outputs.push({ warm, cool, signed, flying });
-    }
-    assert.equal(outputs[0].cool, 0);
-    assert.equal(outputs.at(-1).warm, 0);
-    const middle = outputs[20];
-    assert.ok(middle.warm > 800 && middle.cool > 800);
-    assert.ok(middle.signed > 0, 'the new ink starts on the left');
-    // The space between words can sit exactly under the front at halfway.
-    // Verify travel over both words and no lingering spray at either end.
-    assert.equal(outputs[0].flying + outputs.at(-1).flying, 0);
-    for (const half of [outputs.slice(1, 20), outputs.slice(21, -1)])
-      assert.ok(half.filter((row) => row.flying > 16).length >= 3, 'the strokes have no loose lights');
-    const wide = title.repeat(12);
-    const one = paint(wide, true, 55, 720, '#fff');
-    const two = paint(wide, false, 55, 720, '#fff');
-    assert.ok(one.pages.length > 3 && two.pages.length > 3);
-    for (let i = 0; i < 9; i++) {
-      assert.ok(handoff(c, one, two, 0, 160, 720, i * 13, 0.5, flow, () => 0.47, 0.23, '#f6efed'));
-    }
-  } finally {
-    delete globalThis.document;
-  }
-});
-
 test('the alert shows both ends of a long title before a choice is made', () => {
   const title = 'An Extremely Long Name for a Little Number About a Very Small Moon';
   const words = wrapLines(title, 22, 3);
@@ -229,51 +170,10 @@ test('the cached exposure can wait across frames without changing a particle', (
     const a = paint(text, true, 55, 690, '#ffcc88', 33);
     const b = direct(text, true, 55, 690, '#ffcc88', 33);
     assert.deepEqual(a.particles, b.particles);
-    assert.deepEqual(a.runs, b.runs);
     assert.deepEqual(
       a.pages.map((p) => p.img.toBuffer('image/png')),
       b.pages.map((p) => p.img.toBuffer('image/png'))
     );
-  } finally {
-    delete globalThis.document;
-  }
-});
-
-test('a long title reveals its end, including on a late scene change', () => {
-  globalThis.document = { createElement: () => createCanvas(1, 1) };
-  try {
-    const paint = lettering(),
-      width = 460;
-    const text = 'A little night music and the silver light over the winding river';
-    const a = paint(text, true, 55, width, '#9fffbc', 33),
-      b = paint(text, false, 55, width, '#bcdfff', 33);
-    const d = Math.max(a.full, b.full) - width;
-    const edge = d / 39 + 4;
-    const c = createCanvas(width, 130).getContext('2d');
-    const flow = new Float32Array(72);
-    function image(phase, age) {
-      c.clearRect(0, 0, width, 130);
-      if (phase === 0 || phase === 1) write(c, phase === 0 ? a : b, 0, 65, width, age, 1, { travel: d });
-      else handoff(c, a, b, 0, 65, width, age, phase, flow, () => phase, 0, '#fff', d);
-      const rgba = c.getImageData(0, 0, width, 130).data;
-      let visible = 0;
-      for (let i = 3; i < rgba.length; i += 4) if (rgba[i] > 128) visible++;
-      assert.ok(visible > 1700, 'empty title at phase ' + phase + ' age ' + age);
-      return rgba;
-    }
-    assert.ok(d > width);
-    const start = image(0, 2 * edge);
-    const end = image(0, 3 * edge);
-    assert.notDeepEqual(start, end);
-    assert.deepEqual(start, image(0, 4 * edge));
-    let last = end;
-    for (let i = 1; i <= 45; i++) {
-      const current = image(i / 45, 3 * edge + i / 30);
-      let delta = 0;
-      for (let k = 3; k < last.length; k += 4) delta += Math.abs(current[k] - last[k]);
-      assert.ok(delta / (width * 130) < 12, 'scroll jumped while switching fonts');
-      last = current;
-    }
   } finally {
     delete globalThis.document;
   }

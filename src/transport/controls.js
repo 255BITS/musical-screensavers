@@ -132,6 +132,24 @@ export function mountPlayer(parent, provider) {
     lastFrame = -Infinity,
     lastRead = -Infinity;
 
+  // Only human input restores the controls. Clock polls, visual cues and
+  // automatic track changes must leave a quiet screen quiet.
+  let activeAt = performance.now(),
+    recall = 0,
+    pointerX,
+    pointerY;
+  function wake(askForTitle = false) {
+    activeAt = performance.now();
+    if (askForTitle) recall++;
+  }
+  function move(event) {
+    if (!current || event.pointerType === 'touch') return;
+    if (pointerX != null && Math.hypot(event.clientX - pointerX, event.clientY - pointerY) < 5) return;
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    wake();
+  }
+
   function say(message) {
     clearTimeout(hideTimer);
     text(get('.notice span'), String(message));
@@ -194,9 +212,10 @@ export function mountPlayer(parent, provider) {
     c.clearRect(0, 0, w, h);
     const t = (now - (pending ? askAt : noticeAt)) * 0.001;
     const small = w < 590;
-    function line(content, em, x, y, span, ink, focus = false) {
-      const job = words(content, false, em, span, ink, em * 0.85);
-      write(c, job, x, y, span, Math.max(0, t) * 1.9 + 1.03, 1, {
+    const book = art.book ?? !!edition();
+    function line(content, em, x, y, span, ink, focus = null, song = false) {
+      const job = words(content, song, em, span, ink, em * 0.85, undefined, song ? book : undefined);
+      write(c, job, x, y, span, Math.max(0, t) * 1.9 + 1.03, focus === false ? 0.57 : 1, {
         center: true,
         reduce: reduced.matches,
         flow: art.script,
@@ -221,12 +240,12 @@ export function mountPlayer(parent, provider) {
     const subject = pending ? get('.target').textContent : get('.notice span').textContent;
     // Layout only when something changes. Use the same learned advances
     // as the nameplate, including when a new alphabet arrives mid-prompt.
-    const key = JSON.stringify([!!pending, subject, w, h, edition()]);
+    const key = JSON.stringify([!!pending, subject, w, h, edition(), book]);
     if (dialogLayout?.key !== key) {
       const span = w * (pending ? 0.88 : 0.92);
       const fs = pending ? (small ? 22 : 30) : small ? 17 : 23;
       const size = small ? 17.5 : 22;
-      const heading = wrapLines(subject, span / fs, pending ? 3 : 2);
+      const heading = wrapLines(subject, span / fs, pending ? 3 : 2, !!pending, book);
       const lines = pending ? wrapLines(note, (w * 0.87) / size, 3) : [];
       dialogLayout = { key, span, fs, heading, size, lines };
     }
@@ -240,7 +259,9 @@ export function mountPlayer(parent, provider) {
         (w - span) / 2,
         center + (i - 0.5 * (heading.length - 1)) * 1.21 * font,
         span,
-        '#abf3ff'
+        '#abf3ff',
+        null,
+        !!pending
       );
     }
     if (!pending) return;
@@ -390,7 +411,14 @@ export function mountPlayer(parent, provider) {
   }
 
   function key(key, repeat = false) {
-    if (!current || closed) return false;
+    if (closed) return false;
+    if (
+      !repeat &&
+      (key.startsWith('Arrow') ||
+        ['Tab', 'Shift+Tab', ' ', 'MediaPlayPause', 'Enter', 'Escape'].includes(key))
+    )
+      wake(!pending);
+    if (!current) return false;
     if (key === 'Escape') {
       if (!pending) return false;
       if (!repeat) dismiss();
@@ -436,6 +464,10 @@ export function mountPlayer(parent, provider) {
       }
       art.draw(now, progress, current.playing, reduced.matches, {
         serial,
+        activeAt,
+        recall,
+        prompt: !!pending,
+        waitingForPlayer: !!locked,
         title: current.title,
         playing: !!current.playing,
         favorite: !!current.favorite,
@@ -449,11 +481,16 @@ export function mountPlayer(parent, provider) {
       prepared = edition();
     animation = requestAnimationFrame(tick);
   }
+  window.addEventListener('pointermove', move, { passive: true });
   root.addEventListener('pointerover', (event) => {
     const button = event.target.closest('button');
-    if (button && !pending && choices().includes(button)) pick(button, false);
+    if (button && choices().includes(button)) {
+      wake(!pending);
+      if (!pending) pick(button, false);
+    }
   });
   root.addEventListener('pointerdown', () => {
+    wake(!pending);
     pressed = current;
   });
   root.addEventListener('pointercancel', () => {
@@ -466,12 +503,16 @@ export function mountPlayer(parent, provider) {
     if (event.detail && start && !sameTrack(start, current)) return;
     const button = event.target.closest('button');
     if (button && choices().includes(button)) {
+      wake(!pending);
       pick(button);
       activate(button);
     }
   });
   root.addEventListener('focusin', (event) => {
-    if (choices().includes(event.target) && selection !== event.target) pick(event.target, false);
+    if (choices().includes(event.target) && selection !== event.target) {
+      wake(!pending);
+      pick(event.target, false);
+    }
   });
   const watch = new ResizeObserver(resize);
   watch.observe(host);
@@ -481,10 +522,12 @@ export function mountPlayer(parent, provider) {
   return {
     key,
     scene: art.scene,
+    wake,
     refresh: update,
     destroy() {
       closed = true;
       watch.disconnect();
+      window.removeEventListener('pointermove', move);
 
       clearTimeout(hideTimer);
       cancelAnimationFrame(animation);

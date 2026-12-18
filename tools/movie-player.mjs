@@ -13,9 +13,9 @@ const cues = [
   { name: 'railway', in: 0, fade: 0, seed: 28, start: -3.14 },
   { name: 'medusa', in: 3.62, fade: 2.76, transition: 'wave', seed: 2191386903 },
   { name: 'octopus', in: 7.69, fade: 2.62, transition: 'fireflies', seed: 2067704634 },
-  { name: 'stardust', in: 11.77, fade: 2.46, transition: 'spiral', seed: 2067704634 },
-  { name: 'agate', in: 15.85, fade: 2.3, transition: 'honeycomb', seed: 2191386903 },
-  { name: 'moonbell', in: 19.66, fade: 2.68, transition: 'ribbons', seed: 2067704634 },
+  { name: 'mosaic', in: 11.77, fade: 2.46, transition: 'spiral', seed: 2067704634 },
+  { name: 'julia', in: 15.85, fade: 2.3, transition: 'honeycomb', seed: 2067704634 },
+  { name: 'pulsar', in: 19.66, fade: 2.68, transition: 'ribbons', seed: 6709 },
 ];
 // Press play at 1s. Favorite during the wave. Leave Cancel selected
 // as the honeycomb opens, then return to playback with the arrows.
