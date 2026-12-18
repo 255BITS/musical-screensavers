@@ -80,7 +80,7 @@ export function manta(models, seed) {
     vec3 skin=dye[0]*(.065+.11*web+.14*stripe)+vec3(.001,.011,.031);
     if(paint.y>0.){
       skin+=dye[1]*(.18*stripe+.066*signal*signal+.23*fringe);
-      skin+=dye[2]*spot*(.54+.67*punch.z+2.27*fire+.43*punch.w);
+      skin+=dye[2]*spot*(.51+.92*glintHit.z+2.27*fire+.38*glintHit.w);
       skin+=dye[2]*stripe*fire*(.3+.56*punch.y);
     }else{
       float crease=y-1.6*x*x;
@@ -90,6 +90,8 @@ export function manta(models, seed) {
       skin*=1.-.84*gill-.57*spot;
       skin+=dye[1]*fringe*.31;
     }
+    // Let the bass pick out the leading edge even during a slow bank.
+    skin+=dye[1]*glintHit.x*(.165*fringe+.21*fire*stripe+.036*rim);
     float shimmer=noise(local*6.41+vec2(.21*swift,0.)+web*.52);
     float beam=bell(14.*(shimmer-.64));
     vec3 lit=skin*(.79+.39*n.y+.43*beam+.119*wash.z);

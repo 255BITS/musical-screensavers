@@ -69,6 +69,7 @@ function sheet(models, row) {
   const driver = new Movement(models.nets[name], seed);
   const meter = new Spectrum(models.nets, seed);
   const motion = new Motion(name, driver, meter);
+  row.pose = motion.pose;
   if (MIDWINTER_QA) row.meter = meter;
   const nets = pieces[name].slice(1).map((n) => models.nets[n]);
   const sample = (i) => nets[i].sample(rng, 0.183);
@@ -145,6 +146,9 @@ export function visualCanvas(canvas, models, seed, crossing) {
   const prepare = (row) => (row.sketch ??= sheet(models, row));
   return {
     resize,
+    get pose() {
+      return program.current.pose;
+    },
     get name() {
       return program.current.name;
     },

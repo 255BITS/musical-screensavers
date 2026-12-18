@@ -1,3 +1,4 @@
+import { printInscription, symbol } from './transport/press.js';
 import lettering from './lettering.json' with { type: 'json' };
 import { clamp, random, smooth, TAU } from './random.js';
 
@@ -143,8 +144,7 @@ function crystal(g) {
   g.restore();
 }
 
-// The two strings form a reusable title. A single antialiased canvas gives
-// the clean final strokes and the exact destination of every arriving light.
+// The crest is drawn separately, after the learned lettering is printed.
 function emblem(g, points) {
   g.save();
   g.translate(800, 168);
@@ -185,6 +185,7 @@ export function yearStamp(year) {
   const g = canvas.getContext('2d');
   g.translate(-520, 0);
   text(g, String(year), 'display', 150, 522, 171, 0.088);
+  printInscription(g);
   return canvas;
 }
 
@@ -192,10 +193,11 @@ export function card(canvas, { heading, script }, crest) {
   canvas.width = 1600;
   canvas.height = 1000;
   const g = canvas.getContext('2d', { willReadFrequently: true });
-  if (crest) emblem(g, crest);
-  else crystal(g);
   text(g, heading.toUpperCase(), 'display', 462, 1290, 144, 0.08);
   text(g, script, 'script', 750, 1433, 361, 0);
+  printInscription(g, 260, 923);
+  if (crest) emblem(g, crest);
+  else crystal(g);
   const stroke = g.createLinearGradient(97, 0, 1503, 0);
   for (const [x, c] of [
     [0, '#ffbd6900'],
@@ -223,10 +225,13 @@ export function destinations(canvas, positions, rng) {
   for (let i = 3; i < mask.length; i += 4) ink += mask[i];
   if (!ink) throw Error('The title has no strokes');
   // Stratified, alpha-weighted coverage also catches very fine strokes.
+  const brush = symbol('brush');
+  const offset = Math.floor(rng() * 2048);
   let sum = 0,
     cell = 0;
   for (let i = 0; i < count; i++) {
-    const rank = ((i + rng()) * ink) / count;
+    const k = 2 * ((i + offset) & 2047);
+    const rank = ((i + clamp(brush[k], 0.01, 0.99)) * ink) / count;
     while (sum <= rank && cell < mask.length / 4) {
       sum += mask[4 * cell + 3];
       cell++;
@@ -234,7 +239,7 @@ export function destinations(canvas, positions, rng) {
     const p = cell - 1;
     positions[3 * i] = ((p % width) + 0.5) / width;
     positions[3 * i + 1] = 1 - (Math.floor(p / width) + 0.5) / height;
-    positions[3 * i + 2] = rng();
+    positions[3 * i + 2] = clamp(brush[k + 1], 0, 1);
   }
   // Reuse the exact pixels behind the particles for the texture upload.
   return new Uint8Array(mask.buffer, mask.byteOffset, mask.byteLength);

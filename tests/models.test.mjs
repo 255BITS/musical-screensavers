@@ -16,8 +16,8 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 129);
-  assert.ok(names.includes('counterpoint'));
+  assert.equal(names.length, 130);
+  assert.ok(names.includes('counterpoint') && names.includes('calligraphy'));
   assert.equal(new Set(seasonalModels).size, 25);
   assert.equal(new Set(radioModels).size, 55);
   for (const name of [...seasonalModels, ...radioModels, ...responseModels, ...passageModels])
@@ -25,7 +25,7 @@ test('all screen generators have matching weights and training records', () => {
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    108
+    109
   );
 });
 test('all directors and fields match the paired training results', () => {
@@ -67,9 +67,9 @@ for (const name of names)
     assert.ok(info.validation.some(([step]) => step === info.selected));
     assert.equal(info.validation.at(-1)[0], info.steps);
     assert.equal(info.batch, 64);
-    const compact = passageModels.includes(name) || ['legato', 'counterpoint'].includes(name);
+    const compact = passageModels.includes(name) || ['legato', 'counterpoint', 'calligraphy'].includes(name);
     assert.equal(info.count, compact ? 384 : info.out_dim ? 1536 : 2048);
-    assert.equal(info.hidden, info.out_dim && name !== 'counterpoint' ? 48 : 32);
+    assert.equal(info.hidden, info.out_dim && !['counterpoint', 'calligraphy'].includes(name) ? 48 : 32);
     if (!info.out_dim) {
       assert.equal(info.prior_sigma, 0);
       assert.ok(gan <= 0.022);
@@ -90,8 +90,12 @@ for (const name of names)
         assert.equal(info.out_dim, 8);
         assert.equal(
           info.sampling,
-          { pace: 'rendered-coverage', legato: 'score-history', counterpoint: 'scene-music-anchors' }[name] ??
-            'scene-pairs'
+          {
+            pace: 'rendered-coverage',
+            legato: 'score-history',
+            counterpoint: 'scene-music-anchors',
+            calligraphy: 'scene-music-anchors',
+          }[name] ?? 'scene-pairs'
         );
         assert.ok([6, 8].includes(info.z_dim));
         assert.ok([5000, 8200].includes(info.steps));

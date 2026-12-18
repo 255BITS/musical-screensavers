@@ -55,7 +55,7 @@ export class Motion {
     last.emphasis = meter.response.emphasis;
     last.drive = meter.drive;
     last.centroid = meter.centroid;
-    for (const key of controls) last.response[key].set(meter.response[key]);
+    for (const key of controls) last.response[key].set(key === 'punch' ? meter.gesture : meter.response[key]);
   }
   read(fraction) {
     const { action, meter, last, response } = this;
@@ -63,11 +63,12 @@ export class Motion {
     fill(this.pose, last.pose, action.pose, f);
     fill(this.resonance, last.resonance, meter.resonance, f);
     const current = meter.response;
-    for (const key of controls) fill(response[key], last.response[key], current[key], f);
+    for (const key of controls)
+      fill(response[key], last.response[key], key === 'punch' ? meter.gesture : current[key], f);
     for (let j = 0; j < 4; j++) {
-      const detail = (j === 2 ? 0.58 : 0.31) + 0.073 * mix(last.emphasis, current.emphasis, f);
+      const detail = (j === 2 ? 0.315 : 0.275) + 0.073 * mix(last.emphasis, current.emphasis, f);
       response.punch[j] = mix(response.mass[j], response.punch[j], detail);
-      response.inflect[j] = mix(response.lean[j], response.inflect[j], 0.36);
+      response.inflect[j] = mix(response.lean[j], response.inflect[j], 0.29);
     }
     const v = this.resonance;
     this.low = (v[0] + v[1] + v[2]) / 3;

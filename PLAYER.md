@@ -1,20 +1,22 @@
 # Add a player to Musical Screensavers
 
-One player stays on screen as the scenes change. The illustration, button rims, colors and song ribbon follow the animation. The buttons themselves stay under your thumb. Play and pause share one button. The number is **percent remaining** in the song. A marker on the ribbon shows elapsed time.
+The song title forms from particles. Play and Pause share the largest object. The heart and bin appear when your player supports them. A moving light follows the song clock. You can operate the same buttons as they transform into railcars, jellyfish, planets and other pieces of each scene.
+
+![Fifteen scenes with the same actions inside different objects, from railcars to jellyfish](previews/player-buttons.jpg)
 
 ## Try the controls
 
-[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/now-playing.html) and open it in a browser. It starts paused with three original scores. No account or server is needed.
+[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.8.0/now-playing.html) and open it in a browser. It starts paused with three original scores. No account or server is needed.
 
 | Action | Controller in Framework Home | Keyboard |
 | --- | --- | --- |
 | Choose a control | D-pad or left stick | Arrows or Tab |
 | Activate it | A or OK | Enter |
-| Play or pause from anywhere in the row | Select the large circle and press A | Space or the play/pause media key |
+| Play or pause from anywhere in the row | Select the largest symbol and press A | Space or the play/pause media key |
 | Switch to the gallery or advance a scene | Y | Y |
 | Cancel a trash prompt | B or Back | Escape |
 
-On the paired TV, **B** or **Back** outside the prompt closes the viewer and leaves playback alone. When idle, press **A** once to see a song and the selected output, then **A** again to start. Framework Home can show **This TV**, the **Soundbar** or its group, including music sent to the soundbar from a laptop. Favorite and trash change the same Shared library as Music. Trash starts on **Cancel**. To reverse a removal, open **Music → Deleted → Restore**. A change of recording or source cancels a pending confirmation. An unrecognized recording gets playback controls only.
+On the paired TV, **B** or **Back** outside the prompt closes the viewer and leaves playback alone. When idle, press **A** once to preview a title, then **A** again to start. Framework Home follows TV playback, the soundbar or its group, including music started on a laptop. Choose the output on the Music page. Favorite and trash change the same Shared library as Music. Trash starts on **Cancel**. To reverse a removal, open **Music → Deleted → Restore**. A change of recording or source cancels a pending confirmation. An unrecognized recording gets playback controls only.
 
 In the offline example, press **N** for the next track or drop audio files on the animation. The heart lasts for this session. Trash removes a queue entry and **Z** brings it back. Original files stay untouched. Reloading resets the demo.
 
@@ -41,7 +43,6 @@ const disconnect = window.Midwinter.connect({
     return {
       id: 'song-1',
       title: 'Afterglow',
-      artist: 'Studio session',
       position: player.currentTime,
       duration: player.duration,
       playing: !player.paused,
@@ -79,7 +80,7 @@ Call `window.Midwinter.connect(provider)` once per player. It returns a disconne
 | `trash(song)` | Optional. Runs only after explicit confirmation of the named track. |
 | `spectrum()` | Optional synchronous array of six normalized values in bass, mid, high, beat, level and edge order. Append twelve low-to-high band levels for greater detail. |
 
-The snapshot needs a stable string or numeric `id`, a `title` and a boolean `playing`. Supply `position` and `duration` in seconds. The percentage rounds up until the end and clamps to 0–100%. Missing or invalid timing displays a dash or **Live** when `live` is true. Use `artist` and `output` for display and `source` for the stable player or room identifier. `ready: true` describes an idle song preview.
+The snapshot needs a stable string or numeric `id`, a `title` and a boolean `playing`. Supply `position` and `duration` in seconds to move the light. If either is missing or invalid, the name and controls still work. The title is the only track text shown. Optional `artist` and `output` fields remain available to callbacks. Use `source` as a stable player or room identifier. `ready: true` describes an idle song preview.
 
 The heart and bin appear independently when the matching function exists. Return the current `favorite` state. Set `canFavorite: false` or `canTrash: false` per recording to hide an action. Set `provider.trashNote` and `provider.trashed` to explain the scope of removal and how to recover a track.
 
@@ -99,11 +100,20 @@ Actions may return promises. Reject with a short user-facing error on failure. U
 
 ### Embed the controls beside an isolated renderer
 
-A host that already owns its player can import `mountPlayer` from [controls.js](src/transport/controls.js). Keep [art.js](src/transport/art.js) and [seals.js](src/transport/seals.js) beside it. Mount into a positioned element over the animation. Supply the same provider as above. The host handles audio metering and key events in this arrangement.
+A host that already owns its player can import `mountPlayer` from [controls.js](src/transport/controls.js). Copy the [transport directory](src/transport/) and [alphabet archive](models/letterpress/alphabets.bin) together, preserving the paths below. Mount into a positioned element over the animation. Supply the same provider as above. The host handles audio metering and key events in this arrangement.
 
 ```js
-import { mountPlayer } from './src/transport/controls.js'
+import { mountPlayer, warmPlayer } from './src/transport/controls.js'
+import { installAlphabet } from './src/transport/press.js'
+
+warmPlayer() // optional, evaluates common symbols during idle time
+const archive = new URL('./models/letterpress/alphabets.bin', import.meta.url)
 const controls = mountPlayer(container, provider)
+fetch(archive)
+  .then(async response => {
+    if (response.ok) installAlphabet(new Uint8Array(await response.arrayBuffer()))
+  })
+  .catch(() => { /* the trained brush keeps drawing the title */ })
 function onKey(event) {
   const key = event.key === 'Tab' && event.shiftKey ? 'Shift+Tab' : event.key
   if (controls.key(key, event.repeat)) event.preventDefault()
@@ -112,5 +122,7 @@ window.addEventListener('keydown', onKey)
 // After verifying a frame's origin and source, call controls.scene(event.data).
 // When closing, remove the key listener and call controls.destroy().
 ```
+
+The [player builder](tools/attach-player.mjs) includes this archive automatically for local and self-hosted players. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The same brush handles scripts outside the two printable ASCII alphabets. Install fonts covering your song titles on the viewing device.
 
 The paired Framework Home host uses this path. It accepts scene names, bounded numbers and small typed arrays only from the current viewer frame. The frame receives no song IDs, library credentials or edit commands. `controls.refresh()` reads the latest snapshot immediately. The component also checks it about five times a second.

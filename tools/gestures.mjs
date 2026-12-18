@@ -59,12 +59,15 @@ for (const filtered of [false, true]) {
     const risen = onsets.filter((x, i) => x > before[i]).length;
     assert.equal(onsets.length, 56);
     assert.ok(mean(onsets) > mean(before) + 0.26, 'bass response too weak at seed ' + seed);
-    assert.ok(risen >= 51, 'missed too many scored attacks at seed ' + seed);
+    assert.ok(risen === 56, 'missed too many scored attacks at seed ' + seed);
     const movement = lift.filter((v) => v > 0).length;
     const peak = (rows) => Math.max(...rows.slice(1).map((v, i) => Math.abs(v - rows[i])));
     const rate = peak(body) / peak(low);
-    assert.ok(movement >= 51 && mean(lift) > 0.075, 'body stopped responding at seed ' + seed);
-    assert.ok(rate < 0.45, 'large shapes snapped as hard as a small light at seed ' + seed);
+    assert.ok(
+      movement >= 55 && mean(lift) > (filtered ? 0.095 : 0.14),
+      'body stopped responding at seed ' + seed
+    );
+    assert.ok(rate < 0.28, 'large shapes snapped as hard as a small light at seed ' + seed);
     assert.ok(meter.response.accents <= 2, 'too many large accents during a steady score');
     trials.push([mean(before), mean(onsets), risen, movement, mean(lift), rate, meter.response.accents]);
   }

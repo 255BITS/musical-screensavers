@@ -53,12 +53,17 @@ export function sceneCues(send, nets, seed) {
   const scan = scanLines();
   const drawing = drawings(nets);
   const perform = counterpoint(nets.counterpoint, seed);
+  const write = counterpoint(nets.calligraphy, seed ^ 0x76b4535e);
   let last = -Infinity,
     step,
     previous,
     moving = false,
     ticks = 0;
-  return (time, name, pass, music, ratio) => {
+  // Follow the director actually on screen. Keep its last twelve outputs
+  // on the outgoing side so the smaller silhouettes cross on the same cue.
+  let direction, source;
+  const sent = new Float32Array(4);
+  return (time, name, pass, music, ratio, pose) => {
     const tick = Math.floor(time * 30);
     if (step == null || tick < step || tick - step > 6) step = tick - 1;
     while (step < tick) {
@@ -66,7 +71,18 @@ export function sceneCues(send, nets, seed) {
       step++;
       ticks++;
     }
-    if (!pass && !moving && previous === name && time >= last && time - last < 0.064) return;
+    // Park at half rate during a held note. A new attack can use the
+    // intervening analysis tick so it reaches the glass on the first beat.
+    if (!pass && !moving && previous === name && time >= last && time - last < 0.064) {
+      if (!ticks || !sound.punch.some((v, i) => v - sent[i] > 0.16)) return;
+    }
+    sent.set(sound.punch);
+    if (previous !== name) source = direction;
+    const phase = pass?.controls[0] ?? 1;
+    direction = Int8Array.from({ length: 12 }, (_, i) => {
+      const to = 127 * Math.min(1, Math.max(-1, pose?.[i] ?? 0));
+      return Math.round(to * phase + (source?.[i] ?? to) * (1 - phase));
+    });
     previous = name;
     last = time;
     moving = !!pass;
@@ -74,9 +90,13 @@ export function sceneCues(send, nets, seed) {
       type: 'midwinter-scene',
       from: pass?.source ?? name,
       to: name,
-      phase: pass?.controls[0] ?? 1,
+      phase,
+      direction,
       reveal: pass ? scan(pass, ratio) : null,
       notes: perform(ticks, name, pass, sound.memory.data),
+      script: write(ticks, name, pass, sound.memory.data),
+      strike: sound.punch[3],
+      sparkle: sound.punch[2],
       before: pass ? drawing(pass.source) : null,
       motif: drawing(name),
       bend: pass?.controls[5] ?? 0,

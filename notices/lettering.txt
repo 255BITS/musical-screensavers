@@ -1,4 +1,6 @@
 Midwinter Display outlines adapted from Noto Serif Display Medium.
+Particle lettering trained from Noto Sans Display SemiBold and
+Noto Serif Display SemiBold.
 Copyright 2010, 2012-2020 Google Inc. and 2015-2020 Google LLC.
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 License: OFL-1.1

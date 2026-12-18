@@ -96,7 +96,8 @@ function startPlayer() {
       rect: [x, y, width, height],
       playing: song.playing,
       favorite: song.favorite,
-      remaining: parseInt(root.querySelector('.number').textContent, 10),
+      position: song.position,
+      extra: !!root.querySelector('.number,.artist,.source,.time'),
       confirming: !root.querySelector('.ask').hidden,
       cancel: root.activeElement?.classList.contains('cancel'),
     };
@@ -188,7 +189,7 @@ try {
   const done = once(movie, 'close');
   let clock = 0,
     fixed,
-    last = 38;
+    last = 40;
   const seen = new Set();
   for (let i = 0; i < 25 * fps; i++) {
     if (keys[i]) await page.keyboard.press(keys[i]);
@@ -196,7 +197,7 @@ try {
     const next = Math.round(((i + 1) * 1000) / fps);
     await page.clock.fastForward(next - clock);
     clock = next;
-    if (!seen.has(row.scene)) console.log('Frame', i, row.scene, row.transition || '', row.remaining + '%');
+    if (!seen.has(row.scene)) console.log('Frame', i, row.scene, row.transition || '', row.position);
     seen.add(row.scene);
     if (i >= fps) {
       fixed ??= row.rect;
@@ -207,8 +208,9 @@ try {
     if (i >= 146) assert.ok(row.favorite);
     assert.equal(row.confirming, i >= 431 && i < 504);
     if (row.confirming) assert.ok(row.cancel);
-    assert.ok(row.remaining <= last && row.remaining >= last - 1);
-    last = row.remaining;
+    assert.equal(row.extra, false);
+    assert.ok(row.position >= last && row.position <= last + 1 / fps + 1e-6);
+    last = row.position;
     assert.deepEqual(errors, []);
     const image = await session.send('Page.captureScreenshot', {
       format: 'jpeg',
@@ -221,7 +223,7 @@ try {
     [...seen],
     cues.map((c) => c.name)
   );
-  assert.equal(last, 1);
+  assert.ok(Math.abs(last - (64 - 1 / fps)) < 1e-6);
   movie.stdin.end();
   assert.equal((await done)[0], 0, 'FFmpeg failed');
   await mkdir('previews', { recursive: true });

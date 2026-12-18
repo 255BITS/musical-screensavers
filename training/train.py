@@ -532,8 +532,9 @@ def train(
     stream_seed=1729,
     trace=False,
     until=None,
+    subject=None,
 ):
-    limit, early, width = PLANS[name]
+    limit, early, width = PLANS[name] if subject is None else subject.plan
     steps = limit if steps is None else steps
     warmup = early if warmup is None else warmup
     strata = width if strata is None else strata
@@ -542,8 +543,9 @@ def train(
     if until is not None and (until <= 0 or until >= steps or until % 100 or checkpoints is None):
         raise ValueError("--until requires --checkpoints and a multiple of 100 below the GAN budget")
     torch.manual_seed(0)
-    train_batch = sampler(name, stratified=True)
-    batch = sampler(name)
+    source = sampler if subject is None else subject.sampler
+    train_batch = source(name, stratified=True)
+    batch = source(name)
     stream = torch.Generator().manual_seed(stream_seed)
     valid = score_fn(batch, 2331, torch.arange(48) * math.pi / 48, 8)
     options = {**DECAY}
@@ -573,7 +575,7 @@ def train(
         "strata": strata,
         "prior_sigma": float(sigma),
         "stream_seed": stream_seed,
-        "sampler": "arc-v2",
+        "sampler": "arc-v2" if subject is None else subject.digest,
     }
     recipe = get_recipe(
         "unified_v20", total_steps=steps, z_dim=2, num_particles=COUNT, batch_size=BATCH, **options
@@ -690,6 +692,8 @@ def train(
         "sha256": hashlib.sha256(data).hexdigest(),
         "validation": curve,
     }
+    if subject is not None:
+        meta.update(subject.report(points))
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{name}.pgn").write_bytes(data)
     (out / f"{name}.json").write_text(json.dumps(meta, indent=2) + "\n")

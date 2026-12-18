@@ -1,0 +1,543 @@
+"""One ParticleGAN per printable mark. The viewer carries weights, not font bitmaps.
+
+Run --prepare with Pillow and Noto installed. Only the training side reads
+the raster. Train the same two-dimensional GAN as the Christmas drawings,
+with stratified samples from the interior of each mark. The coverage report
+measures a frozen snapshot. It cannot move or reject individual particles.
+"""
+
+import argparse
+import base64
+import hashlib
+import json
+import math
+import re
+import struct
+from pathlib import Path
+
+import numpy as np
+
+FONTS = {
+    "roman": (
+        "NotoSerifDisplay-SemiBold.ttf",
+        "74c84080364d7a2a313abb524b8601ba14fe719d6c5cb400599861c38578fa40",
+    ),
+    "grotesk": (
+        "NotoSansDisplay-SemiBold.ttf",
+        "9fa1f6b9fc7d95e0aa49ec75a90ce858e0a4c55b839811eb64abb7798afc94fd",
+    ),
+}
+GLYPHS = [family + str(i) for family in FONTS for i in range(33, 127)]
+SYMBOLS = ("play", "pause", "affection", "saved", "bin", "brush")
+SIZE = 192
+
+
+def controls():
+    from PIL import Image, ImageDraw
+
+    symbols = {}
+    for name in SYMBOLS:
+        bitmap = Image.new("L", (240, 240))
+        d = ImageDraw.Draw(bitmap)
+        if name == "play":
+            vertices = [(44, 28), (218, 120), (44, 212)]
+            d.polygon(vertices, fill=255)
+            d.line(vertices + [vertices[0]], fill=255, width=31, joint="curve")
+            for x, y in vertices:
+                d.ellipse((x - 15, y - 15, x + 15, y + 15), fill=255)
+        elif name == "pause":
+            for x in (31, 144):
+                d.rounded_rectangle((x, 17, x + 65, 223), radius=15, fill=255)
+        elif name in ("affection", "saved"):
+            pts = []
+            for i in range(513):
+                a = i * math.tau / 512
+                h = (
+                    13 * math.cos(a)
+                    - 5 * math.cos(2 * a)
+                    - 2 * math.cos(3 * a)
+                    - math.cos(4 * a)
+                )
+                pts.append(
+                    (round(120 + 6.55 * 16 * math.sin(a) ** 3), round(105 - 6.42 * h))
+                )
+            if name == "saved":
+                d.polygon(pts, fill=255)
+            d.line(pts, fill=255, width=24, joint="curve")
+        elif name == "bin":
+            d.rounded_rectangle((79, 6, 161, 35), radius=13, fill=255)
+            d.rounded_rectangle((19, 33, 221, 57), radius=9, fill=255)
+            d.polygon(
+                [(40, 71), (200, 71), (188, 217), (179, 229), (61, 229), (52, 217)],
+                fill=255,
+            )
+            for x in (83, 135):
+                d.rounded_rectangle((x, 92, x + 22, 203), radius=10, fill=0)
+        else:
+            d.rectangle((0, 0, 239, 239), fill=255)
+        symbols[name] = np.asarray(bitmap)
+    return symbols
+
+
+def prepare(path, fonts):
+    from PIL import ImageFont
+
+    targets, metrics = {}, {}
+    for family, (filename, fingerprint) in FONTS.items():
+        file = fonts / filename
+        if hashlib.sha256(file.read_bytes()).hexdigest() != fingerprint:
+            raise ValueError(f"Unexpected font build {file}")
+        font = ImageFont.truetype(str(file), SIZE, layout_engine=ImageFont.Layout.BASIC)
+        for i in range(33, 127):
+            c = chr(i)
+            mask, (left, top) = font.getmask2(c, mode="L", anchor="ls")
+            image = np.asarray(mask, dtype=np.uint8).reshape(mask.size[::-1])
+            y, x = np.nonzero(image)
+            name = family + str(i)
+            targets[name] = image[y.min() : y.max() + 1, x.min() : x.max() + 1].copy()
+            h, w = targets[name].shape
+            metrics[name] = [
+                round(float(n) / SIZE, 7)
+                for n in (font.getlength(c), left + x.min(), top + y.min(), w, h)
+            ]
+    for name, bitmap in controls().items():
+        y, x = np.nonzero(bitmap)
+        targets[name] = bitmap[y.min() : y.max() + 1, x.min() : x.max() + 1]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path, **targets, metrics=json.dumps(metrics, sort_keys=True))
+    print(len(targets), "training masks", path)
+
+
+class Mark:
+    def __init__(self, bitmap, layout, stroke_bias=0.0, rim=0.0):
+        import torch
+
+        self.bitmap = bitmap
+        self.layout = layout
+        self.stroke_bias = stroke_bias
+        self.rim = rim
+        self.digest = hashlib.sha256(
+            bitmap.tobytes() + str(bitmap.shape).encode()
+        ).hexdigest()
+        self.plan = (3600, 0, 64)
+        y, x = np.nonzero(bitmap)
+
+        # Morton order makes each stratum a small connected patch of ink,
+        # even for a dotted i, the two bars of Pause or a closed counter.
+        def interleave(value):
+            return sum(((value >> i) & 1) << (2 * i) for i in range(10))
+
+        order = np.argsort(interleave(x) + 2 * interleave(y))
+        weight = bitmap[y, x]
+        if stroke_bias:
+            # Hairlines occupy very little area in the serif face. Give the
+            # discriminator more real examples there without changing the
+            # outline, synthesizing points or touching an exported prior.
+            ink = torch.tensor(bitmap, dtype=torch.float32)[None, None] / 255
+            mass = torch.nn.functional.avg_pool2d(ink, 21, stride=1, padding=10)[
+                0, 0
+            ].numpy()
+            weight = weight * np.maximum(0.10, mass[y, x]) ** (-stroke_bias)
+        if rim:
+            # Mix real samples along edges with the interior. This also
+            # includes the inside of holes, such as the center of an O.
+            ink = torch.tensor(bitmap, dtype=torch.float32)[None, None]
+            padded = torch.nn.functional.pad(ink, (1, 1, 1, 1))
+            core = -torch.nn.functional.max_pool2d(-padded, 3, stride=1)
+            border = (ink - core)[0, 0].numpy()[y, x]
+            weight = (1 - rim) * weight / weight.sum() + rim * border / border.sum()
+        cdf = weight[order].cumsum(dtype=np.float64)
+        self.limits = torch.tensor(cdf / cdf[-1], dtype=torch.float32)
+        self.pixels = torch.tensor(np.stack([x, y], 1)[order], dtype=torch.float32)
+        self.scale = torch.tensor([1.7 / bitmap.shape[1], 1.7 / bitmap.shape[0]])
+
+    def sampler(self, name, stratified=False):
+        import torch
+
+        def sample(n, generator):
+            p = torch.rand(n, generator=generator)
+            if stratified:
+                p = (p + torch.randperm(n, generator=generator)) / n
+            xy = self.pixels[torch.searchsorted(self.limits, p)]
+            return (xy + torch.rand((n, 2), generator=generator)) * self.scale - 0.85
+
+        return sample
+
+    def report(self, points):
+        return dict(
+            layout=self.layout,
+            stroke_bias=self.stroke_bias,
+            rim=self.rim,
+            target_sha256=self.digest,
+            **footprint(self.bitmap, points.detach().numpy()),
+        )
+
+
+def footprint(bitmap, points):
+    # Do not threshold a downsampled letter at half opacity. Serif hairlines
+    # can occupy a small fraction of a bin even when they are fully opaque.
+    # 4x supersampling includes narrow glyphs that are smaller than the grid.
+    samples = np.arange(192) + 0.5
+    y, x = [(samples * n / 192).astype(np.int32) for n in bitmap.shape]
+    shape = bitmap[y[:, None], x].reshape(48, 4, 48, 4).mean((1, 3))
+    stroke = np.zeros((80, 80), dtype=bool)
+    stroke[16:64, 16:64] = shape >= 12
+    hits = np.zeros_like(stroke)
+    x, y = (np.floor(points * 48 / 1.7 + 40).astype(int).clip(0, 79)).T
+    hits[y, x] = True
+
+    def within_one(grid):
+        return np.lib.stride_tricks.sliding_window_view(np.pad(grid, 1), (3, 3)).any(
+            axis=(2, 3)
+        )
+
+    return {
+        "coverage": round(float(within_one(hits)[stroke].mean()), 6),
+        "precision": round(float(within_one(stroke)[y, x].mean()), 6),
+        "distinct": len(np.unique(points, axis=0)),
+    }
+
+
+def printed(name, bitmap, points):
+    """Compare a default-sized exposure with the original ink at 1x.
+
+    Reproduce the renderer's budget, permutation and compact radial kernels
+    before color, glow or moving highlights. Use the same pixel grid for
+    both images. Neither one is ever fed to the optimizer or the viewer.
+    """
+    if name in SYMBOLS:
+        width, height = {
+            "play": (37, 43),
+            "pause": (36, 40),
+            "bin": (34, 39),
+            "brush": (40, 40),
+        }.get(name, (41, 36))
+        ink = 0.79
+    else:
+        roman = name.startswith("roman")
+        height, width = np.asarray(bitmap.shape) * 55 / SIZE
+        ink = 55 * (0.0153 if roman else 0.0126)
+        budget = math.ceil(
+            315 + 55 * math.sqrt(width * height) * (1.35 if roman else 1.02)
+        )
+        points = points[(np.arange(min(budget, len(points))) * 1301) % len(points)]
+    w, h = math.ceil(width), math.ceil(height)
+
+    def samples(n, extent, source):
+        return (
+            np.floor((np.arange(4 * n) + 0.5) * source / (4 * extent))
+            .astype(int)
+            .clip(0, source)
+        )
+
+    y, x = samples(h, height, len(bitmap)), samples(w, width, bitmap.shape[1])
+    target = (
+        np.pad(bitmap, ((0, 1), (0, 1)))[y[:, None], x].reshape(h, 4, w, 4).mean((1, 3))
+    )
+    # Four subpixels in each display pixel. Coalesce repeated deposits.
+    density = np.zeros((2 * h, 2 * w))
+    x, y = ((points / 1.7 + 0.5) * [2 * width, 2 * height] - 0.5).T
+    radius = 2 * ink * 2.45
+    offsets = np.arange(-math.ceil(radius), math.ceil(radius) + 1)
+    ix = x.round().astype(int)[:, None] + offsets
+    iy = y.round().astype(int)[:, None] + offsets
+    weight = np.maximum(
+        0,
+        1
+        - (((ix - x[:, None]) ** 2)[:, None, :] + ((iy - y[:, None]) ** 2)[:, :, None])
+        / radius**2,
+    )
+    rows, cols = np.broadcast_arrays(iy[:, :, None], ix[:, None, :])
+    valid = (rows >= 0) & (rows < 2 * h) & (cols >= 0) & (cols < 2 * w) & (weight > 0)
+    np.add.at(density, (rows[valid], cols[valid]), 214 * weight[valid] ** 3)
+    opacity = np.minimum(255, density).reshape(h, 2, w, 2).mean((1, 3))
+    return round(float((opacity[target >= 25.5] >= 25.5).mean()), 6)
+
+
+def replay(raw):
+    # Read the exact PGN1 payload. The packer can audit every frozen
+    # candidate using NumPy without the optimizer or a ParticleGAN install.
+    numbers = np.frombuffer(raw, offset=8, dtype="<f4").astype(np.float64)
+    values = numbers[:4096].reshape(2048, 2)
+    offset = 4096
+    for size in (32, 32, 2):
+        end = offset + values.shape[1] * size
+        kernel = numbers[offset:end].reshape(size, -1)
+        offset = end + size
+        values = values @ kernel.T + numbers[end:offset]
+        if size == 32:
+            values = np.maximum(values, values * 0.2)
+    assert offset == len(numbers)
+    return values
+
+
+def validate(manifest, bitmap):
+    meta = json.loads(manifest.read_text())
+    raw = manifest.with_suffix(".pgn").read_bytes()
+    return measure(meta, raw, bitmap)
+
+
+def measure(meta, raw, bitmap):
+    name = meta["name"]
+    if len(raw) != 21264 or raw[:8] != struct.pack("<4sHH", b"PGN1", 32, 2048):
+        raise ValueError(f"Invalid PGN1 header for {name}")
+    digest = hashlib.sha256(bitmap.tobytes() + str(bitmap.shape).encode()).hexdigest()
+    if (
+        meta["target_sha256"] != digest
+        or meta["sha256"] != hashlib.sha256(raw).hexdigest()
+    ):
+        raise ValueError(f"Generator digest or mask mismatch for {name}")
+    points = replay(raw)
+    for key, ref in meta["reference"].items():
+        if not np.allclose(points[int(key)], ref, atol=2e-5):
+            raise ValueError(f"Reference mismatch for {name}")
+    meta.setdefault("stroke_bias", 0)
+    meta.setdefault("rim", 0)
+    meta.update(footprint(bitmap, points))
+    meta["print_coverage"] = printed(meta["name"], bitmap, points)
+    return meta
+
+
+def quality(meta):
+    # Rank whole validated generators. Prefer filled strokes and clean
+    # counters. Independent holdout W1 is an export gate, never a tiebreak.
+    val = dict(meta["validation"])[meta["selected"]]
+    return (
+        1
+        - meta["precision"]
+        + 0.7 * (1 - meta["coverage"])
+        + 1
+        - meta["print_coverage"]
+        + 0.5 * val,
+        meta["steps"],
+    )
+
+
+def assemble(folders, masks):
+    # Store each intact PGN1 next to its advance and bounding box. Controls
+    # must work offline even in a bare Steam build with no player attached.
+    dest = Path("models/letterpress")
+    dest.mkdir(parents=True, exist_ok=True)
+    records, indices, controls, reports = [], set(), [], {}
+    for name in [*SYMBOLS, *GLYPHS]:
+        bitmap = masks[name]
+        options = [
+            (file, validate(file, bitmap))
+            for folder in folders
+            if (file := folder / (name + ".json")).is_file()
+        ]
+        if not options:
+            raise ValueError(f"No validated generator for {name}")
+        manifest, meta = min(options, key=lambda pair: quality(pair[1]))
+        raw = manifest.with_suffix(".pgn").read_bytes()
+        expected = hashlib.sha256(raw).hexdigest()
+        assert raw[:8] == struct.pack("<4sHH", b"PGN1", 32, 2048)
+        assert expected == meta["sha256"] and len(raw) == 21264
+        assert name == meta["name"] and meta["recipe"] == "unified_v20"
+        assert meta["selected"] in [step for step, _ in meta["validation"]]
+        if meta["distinct"] != 2048 or meta["holdout_w1"][-1] > 0.022:
+            raise ValueError(f"Check the validated export for {name}")
+        reports[name] = meta
+        if name in SYMBOLS:
+            controls.append(f"  {name}: '{base64.b64encode(raw).decode()}',")
+            continue
+        family = next(key for key in FONTS if name.startswith(key))
+        code = int(name[len(family) :]) + (128 if family == "grotesk" else 0)
+        assert code not in indices
+        indices.add(code)
+        records.append(struct.pack("<I5f", code, *meta["layout"]) + raw)
+    source = [
+        "// Generated with training/letterpress.py --pack. Direct PGN1 weights.",
+        "export const stamps = {",
+        *controls,
+        "};",
+        "",
+    ]
+    Path("src/transport/stamps.js").write_text("\n".join(source))
+    binary = struct.pack("<4sI", b"PGF1", len(records)) + b"".join(records)
+    (dest / "alphabets.bin").write_bytes(binary)
+    rows = [
+        f'  "{name}": ' + json.dumps(data, sort_keys=True, separators=(",", ":"))
+        for name, data in reports.items()
+    ]
+    (dest / "marks.json").write_text("{\n" + ",\n".join(rows) + "\n}\n")
+    print(
+        len(controls),
+        "symbols and",
+        len(records),
+        "glyphs",
+        hashlib.sha256(binary).hexdigest(),
+    )
+
+
+def audit(masks):
+    """Recompute the reports from the exact bytes in the browser packages."""
+    root = Path("models/letterpress")
+    book = (root / "alphabets.bin").read_bytes()
+    reports = json.loads((root / "marks.json").read_text())
+    if set(reports) != {*SYMBOLS, *GLYPHS}:
+        raise ValueError("Missing or unexpected reports")
+    if len(book) != 8 + 21288 * len(GLYPHS) or struct.unpack_from("<4sI", book) != (
+        b"PGF1",
+        len(GLYPHS),
+    ):
+        raise ValueError("Invalid alphabet header")
+    module = Path("src/transport/stamps.js").read_text()
+    entries = {
+        k: base64.b64decode(v, validate=True)
+        for k, v in re.findall(r"^  (\w+): '([^']+)',", module, re.MULTILINE)
+    }
+    if set(entries) != set(SYMBOLS):
+        raise ValueError("Missing or unexpected symbols")
+    metrics = json.loads(str(masks["metrics"]))
+    for n in range(len(GLYPHS)):
+        pos = 8 + 21288 * n
+        code, *layout = struct.unpack_from("<I5f", book, pos)
+        name = ("grotesk" if code >= 128 else "roman") + str(code % 128)
+        if (
+            code > 254
+            or name in entries
+            or name not in metrics
+            or not np.array_equal(layout, np.float32(metrics[name]))
+        ):
+            raise ValueError(f"Invalid character record {code}")
+        entries[name] = book[pos + 24 : pos + 21288]
+    for name, raw in entries.items():
+        expected = reports[name]
+        actual = measure(dict(expected), raw, masks[name])
+        if (
+            name != actual["name"]
+            or actual["distinct"] != 2048
+            or actual["layout"] != metrics.get(name)
+        ):
+            raise ValueError(f"Unexpected mark {name}")
+        for key in ["precision", "coverage", "print_coverage"]:
+            if actual[key] != expected[key]:
+                raise ValueError(f"{key} mismatch for {name}")
+    for style in [*FONTS, "symbols"]:
+        marks = [
+            r
+            for name, r in reports.items()
+            if name.startswith(style) or (style == "symbols" and name in SYMBOLS)
+        ]
+        print(style, len(marks), "generators")
+        for key in ("coverage", "precision", "print_coverage"):
+            lowest = min(marks, key=lambda r: r[key])
+            print(
+                key,
+                "mean",
+                round(float(np.mean([r[key] for r in marks])), 6),
+                "lowest",
+                lowest[key],
+                lowest["name"],
+            )
+
+
+def main():
+    p = argparse.ArgumentParser()
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", action="store_true")
+    mode.add_argument("--pack", action="store_true")
+    mode.add_argument(
+        "--audit",
+        action="store_true",
+        help="Check the shipped alphabets against the training masks",
+    )
+    p.add_argument(
+        "--alternatives",
+        nargs="+",
+        type=Path,
+        default=[],
+        help="Folders of complete alternate GAN fits to compare while packing",
+    )
+    p.add_argument(
+        "--font-dir", type=Path, default=Path("/usr/share/fonts/truetype/noto")
+    )
+    p.add_argument("--masks", type=Path, default=Path("build/marks.npz"))
+    p.add_argument("--out", type=Path, default=Path("build/letterpress"))
+    p.add_argument("--names", nargs="+", choices=[*SYMBOLS, *GLYPHS])
+    p.add_argument("--steps", type=int)
+    p.add_argument("--stream-seed", type=int, default=1729)
+    p.add_argument("--tau", type=float, default=0.0105)
+    p.add_argument("--strata", type=int, default=64)
+    p.add_argument("--stroke-bias", type=float, default=0.0)
+    p.add_argument("--rim", type=float, default=0.0)
+    mode.add_argument(
+        "--release",
+        action="store_true",
+        help="Retrain the exact recipe for each released mark",
+    )
+    p.add_argument("--shard", type=int, default=0)
+    p.add_argument("--of", type=int, default=1)
+    args = p.parse_args()
+    if (
+        not 0 <= args.shard < args.of
+        or not 0 <= args.rim < 1
+        or not 0 <= args.stroke_bias <= 2
+    ):
+        p.error("Check requested shard, edge mixture and stroke weights")
+    if args.audit:
+        with np.load(args.masks) as masks:
+            return audit(masks)
+    if args.pack:
+        with np.load(args.masks) as masks:
+            return assemble([args.out, *args.alternatives], masks)
+    if args.prepare:
+        return prepare(args.masks, args.font_dir)
+    import torch
+    from train import train
+
+    torch.set_num_threads(1)
+    torch.use_deterministic_algorithms(True)
+    names = args.names or [*SYMBOLS, *GLYPHS]
+    published = (
+        json.loads(Path("models/letterpress/marks.json").read_text())
+        if args.release
+        else {}
+    )
+    with np.load(args.masks) as masks:
+        metrics = json.loads(str(masks["metrics"]))
+        failures = []
+        for name in names[args.shard :: args.of]:
+            row = published.get(name, {})
+            prior = args.out / (name + ".json")
+            if prior.exists():
+                record = validate(prior, masks[name])
+                if record["name"] != name or (
+                    row and record["sha256"] != row["sha256"]
+                ):
+                    raise ValueError(
+                        f"Stale generator for {name} in {args.out}. Use a fresh output directory."
+                    )
+                continue
+            mark = Mark(
+                masks[name],
+                metrics.get(name),
+                row.get("stroke_bias", args.stroke_bias),
+                row.get("rim", args.rim),
+            )
+            try:
+                train(
+                    name,
+                    args.out,
+                    steps=row.get("steps", args.steps),
+                    subject=mark,
+                    tau=row.get("recipe_options", {}).get("rhbi_thermal_tau", args.tau),
+                    strata=row.get("strata", args.strata),
+                    stream_seed=row.get("stream_seed", args.stream_seed),
+                )
+                if row:
+                    actual = hashlib.sha256(
+                        (args.out / (name + ".pgn")).read_bytes()
+                    ).hexdigest()
+                    if actual != row["sha256"]:
+                        raise ValueError(f"Unexpected release digest for {name}")
+            except ValueError as e:
+                failures.append((name, str(e)))
+                print("Failed", name, e, flush=True)
+        if failures:
+            raise RuntimeError(failures)
+
+
+if __name__ == "__main__":
+    main()

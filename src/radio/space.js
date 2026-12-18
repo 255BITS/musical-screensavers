@@ -498,7 +498,8 @@ export function redshift(models, seed) {
       vec2 pos=turn(a)*vec2(radius,side*.26795*radius);
       return vec3(pos+center,z);
     }
-    float track(){return swift*1.42+travel*.29;}
+    // Share the same arc length between the wall, ribs and streaks.
+    float track(){return swift*1.11+travel*.077;}
   `;
   sheet(
     w,
@@ -512,8 +513,9 @@ export function redshift(models, seed) {
   `,
     {
       code: rail,
+      fragmentCode: rail,
       fragment: `
-    float z=-at.z+swift*1.42+travel*.29;
+    float z=-at.z+track();
     float tile=fract(z/5.);
     float edge=abs(st.x-.5);
     vec2 local=vec2(st.x,tile);
@@ -551,7 +553,7 @@ export function redshift(models, seed) {
     vec3 hue=mix(dye[0],dye[2],smoothstep(-.43,.53,A.x+.71*D.z+.43*movement.z));
     float d=smoothstep(14.,106.,-p.z);
     float mark=(kind==1||kind==3)?1.:0.;
-    float hot=.54*strength+.47*crest(f/12.)+.32*glintHit[face%3];
+    float hot=.51*strength+.45*crest(f/12.)+.395*glintHit[face%3];
     paint=mix(vec3(.024,.046,.081)*(.88+.39*normal.z),hue*(.55+.56*F.y)*shimmer(hot),mark);
     paint=mix(paint,dye[1]*.14,d);
     alpha=mark;
@@ -574,7 +576,7 @@ export function redshift(models, seed) {
     1,
     4,
     `
-    float z=2.-mod(117.*fract(id*.3821)-track()*1.71,117.);
+    float z=2.-mod(117.*fract(id*.3821)-track()*1.59,117.);
     float k=fract(id*.1637);
     float dist=2.41+1.33*k+.27*E.y;
     float taper=.013*(.16+st.y)*(.92+.27*D.w);
@@ -583,7 +585,7 @@ export function redshift(models, seed) {
     float width=max(taper*1.78,21.*max(1.,-atZ+.6)/(dist*railHeight*projectionMatrix[1][1]));
     p=route(atZ,a,dist,(st.x-.5)*width);
     paint=mix(dye[0],dye[2],sat(.52+.73*B.y+.31*F.w));
-    alpha=(.73+.65*beat(idx))*st.y*smoothstep(-87.,-22.,z)*taper/width;
+    alpha=(.71+.62*beat(idx)+.11*glintHit.z)*st.y*smoothstep(-87.,-22.,z)*taper/width;
   `,
     {
       code: rail + 'uniform float railHeight;',

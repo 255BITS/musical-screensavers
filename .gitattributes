@@ -4,3 +4,6 @@
 *.mp4 binary
 *.patch -whitespace
 dist/** linguist-generated=true -whitespace -diff
+models/letterpress/alphabets.bin binary
+models/letterpress/marks.json linguist-generated=true
+src/transport/stamps.js linguist-generated=true

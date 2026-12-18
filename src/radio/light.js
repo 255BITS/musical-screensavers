@@ -468,18 +468,20 @@ export function terrain(models, seed) {
     `
     vec3 mountain(float x,float age,out float energy){
       float column=11.*x;
-      int tick=int(min(127.,age*127.+.001));
-      energy=historyAt(column,tick);
-      vec2 uv=vec2(column,age*14.-clock*3.28);
+      float swell=movingHistory(column,age*127.,energy);
+      vec2 uv=vec2(column,age*14.-clock*2.82);
       vec4 peak=fieldAt(neuralA,field1,16,uv*.81);
       vec4 flow=fieldAt(neuralB,field2,8,uv*.43);
       vec4 road=fieldAt(neuralB,field3,8,uv*.64);
       float level=.46+.27*tone.w+.21*flow.x+.19*peak.y+.16*road.z;
       float wall=pow(abs(x-.5)*2.,2.7);
       float summit=(1.62+.73*wash.y)*wall+.44*peak.z+.52*flow.z+.46*sin(uv.x+uv.y);
-      float h=level+summit+(1.73+.67*movement.x+.37*peak.x+.43*wash.w)*energy;
-      float front=bell(14.3*(age+.11-1.21*fract(.24*swift)));
-      h+=front*(.49+.56*mass.w)+.39*energy*mass.x;
+      // A small displacement on the nearest ridge spans many pixels.
+      // Carry the kick in its light and let its height grow into the view.
+      float arc=smoothstep(.0,.46,age);
+      float h=level+summit+(1.28+.45*arc+.55*movement.x+.34*peak.x+.41*wash.w)*swell;
+      float front=bell(14.3*(age+.19-1.38*fract(.24*swift)));
+      h+=front*(.44+.42*mass.w)+.25*swell*mass.x;
       float width=17.1+29.3*age;
       x+=.043*inflect.x*front+.087*wash.y*sin(3.86*age+.29*clock);
       return vec3((x-.5)*width,-2.67+h-.83*age,5.41-age*27.);
@@ -501,12 +503,12 @@ export function terrain(models, seed) {
       fragment: `
     vec2 grid=st*vec2(44.,127.);
     vec2 q=abs(fract(grid+.5)-.5)/max(vec2(.001),fwidth(grid));
-    float row=bell(q.y*1.94);
+    float row=bell(q.y*1.68)*.88;
     float col=bell(q.x*1.91);
     float glint=bell(q.x*1.44)*bell(q.y*1.57);
     float near=1.-smoothstep(.03,.94,st.y);
     vec3 fill=mix(vec3(.006,.006,.028),dye[1]*.113,.71+.21*alpha);
-    vec3 c=fill+paint*((.87+.45*punch.y)*row+.23*col+(.83+.72*punch.z)*glint)*(.71+.33*alpha);
+    vec3 c=fill+paint*((.87+.45*punch.y)*row+.23*col+(.82+.44*punch.z+.34*glintHit.z)*glint)*(.71+.33*alpha);
     gl_FragColor=vec4(mix(dye[2]*.376+dye[1]*.13,c,near),1.);
   `,
     }
@@ -517,9 +519,8 @@ export function terrain(models, seed) {
     `
     float age=fract(id*.070624+.234*clock);
     float x=fract(id*.8412+.007*E.x);
-    float k=floor(age*127.)/127.;
     float energy;
-    p=mountain(x,k,energy);
+    p=mountain(x,age,energy);
     p.y+=.09+(.26+.66*energy)*abs(D.y)*(.78+.32*B.w);
     size=.048+.024*F.x+.025*energy;
     paint=mix(dye[0],dye[2],sat(.27+.46*energy+.27*A.w));

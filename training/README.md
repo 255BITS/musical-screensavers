@@ -1,6 +1,6 @@
 # ParticleGAN in Midwinter Express
 
-The saver includes **129 trained generators**. Version 1.7 uses [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20` throughout. Of these generators, 115 use `GANTrainer.step` and 14 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15), [eleven additions in Crossings](#crossings-in-16) and [one for the player](#now-playing-in-17). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+Version 1.8 has **324 trained generators** in the full player. The Steam file contains 130 scene, audio and choreography networks, five action symbols and one brush. The player adds 188 letter generators. Each scene uses a subset. All use [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20`. Of these, 309 use `GANTrainer.step` and 15 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15), [eleven additions in Crossings](#crossings-in-16), [Counterpoint](#now-playing-in-17) and [Calligraphy](#particle-lettering-in-18). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
@@ -336,6 +336,93 @@ On *Electric Reef*, alignment was **0.851** and fell to **−0.008** when the sa
 
 Run [the audit](audit_counterpoint.py) after encoding the meter data. Its default mode checks the exported model against the selected validation and held-out measurements. To repeat the comparison, train once per row in [the results file](counterpoint-results.txt) with the listed `--seed`, `--latent`, `--pack`, `--temporal` and `--steps` values. Use `--names counterpoint --out build/counterpoint/TRIAL` with a different folder per row, then run `python3 training/audit_counterpoint.py --trials build/counterpoint`. The asterisk marks the winner.
 
+## Particle lettering in 1.8
+
+Pause the [film](https://github.com/255BITS/musical-screensavers/releases/download/v1.8.0/now-playing.mp4) as the train gives way to the jellyfish. On one side of *Electric Reef* the letters are still gold. On the other they have changed shape. Each letter gives up a few of its own particles. Their destinations come from the trained points of the incoming face.
+
+There are three parts to this effect.
+
+* **The points.** We trained [one 2D GAN per mark](letterpress.py) using Noto Serif Display SemiBold and Noto Sans Display SemiBold. Each face has 94 printable ASCII glyphs plus an advance for spaces. Play, Pause, an empty heart, a full heart, the bin and the brush have six more independent generators. Each stores a learned prior with 2,048 rows and a generator with two 32-unit hidden layers. The [archive](../models/letterpress/alphabets.bin) stores the direct PGN1 weights and five layout numbers per glyph. The six common marks live in a separate [module](../src/transport/stamps.js).
+* **The movement.** [Calligraphy](../models/calligraphy.json) takes the six interpolated scene descriptors, eight music measurements, onset contrast and position. Nine positions share the same slowly evolving style. The eight outputs control reach, lift, curl, spread, timing, sway, glints and loose particles. The incoming scene's director steers the miniatures while the transition field and the learned clock move the front across the lettering. The controls stay in the same place.
+* **The drawing.** The [renderer](../src/transport/ink.js) deposits the points as small lights. Positions come from generator inference, including when the viewer reuses a cached exposure. The button silhouettes, text layout, colors and light kernels are authored. For joined scripts, non-ASCII words, holiday lettering and tiny VU labels, the browser or a supplied outline provides the shape. The brush network scatters the visible points within its ink spans. Those runs do not have a separate GAN for each character. The date, title, subscription to player events and accessible button names are ordinary application data.
+
+### Where thin strokes went
+
+A discriminator that sees uniformly sampled ink sees very few examples of a hairline. A generator can place 2,048 different points inside a letter while dropping part of its stem. We tested extra emphasis on low-density strokes and mixtures of edge and interior samples. Edge examples include the inner edges of counters such as the hole in an O. Stratification over pixels in Morton order helps disconnected marks like Pause. The changes affect the **real training examples**. We keep the adversarial checkpoint with the lowest validation error in each fit and choose a whole fit by its coverage, precision and validation error. No optimization, snapping or rejection of individual outputs follows training.
+
+The [manifest](../models/letterpress/marks.json) includes the selected step, real-data sampling parameters, validation history, independent projected W1, four PyTorch reference points and a digest for every mark. Its measurements answer different questions.
+
+| Measure | What it checks |
+| --- | --- |
+| `coverage` | With each bounding box scaled to a 48 × 48 grid, what fraction of ink bins have a point in the same or a neighboring bin? A bin counts even at 12/255 mean ink so a thin stroke remains visible to the test. |
+| `precision` | What fraction of points are at most one bin from ink on that grid? |
+| `print_coverage` | How much of the intended ink survives the renderer's point budget at 55 px per em or at the size of an icon? We estimate the exposure before glow using four samples per output pixel. Each mask uses a 10% opacity threshold. |
+
+Across all 194 released generators, mean grid coverage was **98.87%**, mean precision **99.95%** and mean print coverage **99.87%**. The lowest print coverage was **98.23%** for the sans-serif closing bracket. The serif tilde reached **94.59%** on the square grid and **100%** at print size. The square test stretches this thin, wide mark vertically.
+
+For the sans-serif **@**, uniform sampling reached 77.13% grid coverage and 74.85% print coverage. The selected fit reached 99.69% and 99.39% respectively. Its precision dropped from 100% to 99.56%. Both fits used 2,048 points.
+
+The independent W1 is measured against the sampling law of that fit. Changing the mixture changes that law. The common grid and exposure compare all fits to the same original glyph. Full point counts or a good projected score alone cannot rule out a missing stroke.
+
+### Did the music erase the style?
+
+The [seven Calligraphy trials](calligraphy-results.txt) use the same music and scene splits as Counterpoint. The single-draw version aligned well with the target center, but retained only **10.1%** of the expected variation when swapping styles. Showing four draws at each cue and the change over time to the discriminator recovered the variation. We selected by the existing validation score.
+
+| Trial | Draws | Temporal scale | Validation ↓ | Held-out variation | Held-out motion error ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Solo | 1 | 0 | 0.16488 | 0.101 | 0.186 |
+| Packed | 8 | 0 | 0.06470 | 1.018 | 0.375 |
+| **Quartet** | **4** | **3.2** | **0.04603** | **1.040** | **0.170** |
+| Eight | 8 | 3.2 | 0.04674 | 1.068 | 0.150 |
+
+Step **8,100 of 8,200** won. On the unseen *Electric Reef* track, alignment with the reference responses was **0.809** and dropped to **−0.030** after shuffling the cues. Changing the music alone produced **102.2%** of the reference change. All 384 learned rows gave distinct outputs at a fixed cue. On held-out passages, keeping a row between neighboring samples produced **11.5%** of the displacement caused by drawing a fresh row each time. These are tests of the trained function before the viewer adds its timing and display rules. See [the training distribution](crossings.py) and [the audit](audit_counterpoint.py).
+
+### Music and motion
+
+The short attack from `downbeat` still reaches local highlights on the current analysis tick. Larger shapes follow a second envelope. It compares the current attack with about 150 ms of recent sound, then eases the change into the slower movement from `legato`. The player can send a fresh accent between two regular updates. Light on the manta's wings, the sun's reflection under the flock and the lit edges of the dunes answer the beat locally. In the fastest moving scenes we also changed the near-camera geometry, filtered distant details and separated lights on the newest spectrum row from motion of the terrain.
+
+In [the score replay](../tools/gestures.mjs), with the monitor filter and 16 seeds, all **56 scored bass hits per seed** raised the short envelope. The weakest run raised the large-form response on 55 of 56. Mean lift in the body channel increased from 0.1021 to 0.1131 over 1.7. The largest ratio of peak body change to peak light change fell from 0.318 to 0.254. These measure the envelopes. They exclude audio-device latency.
+
+We also compared two builds in Chromium with WebGL on a Radeon 760M. Both render the same frames at 320 × 180, 30 Hz. Average each color channel over 4 × 4 blocks. Count a large change when more than 4% of those channel values move by over 45 on a 0–255 scale between frames. A fast intentional movement can also cross that threshold.
+
+| Matched replays | Comparisons | 1.7 large changes | 1.8 large changes |
+| --- | ---: | ---: | ---: |
+| 45 scenes, one seed and score | 16,155 | 75 | 6 |
+| Four fast scenes, three seeds and scores | 4,308 | 231 | 16 |
+
+The second set includes the four corresponding scenes from the first. On the full pass, the average of per-scene median channel changes moved from 2.97 to 2.87. The average 99th percentile of the absolute second difference fell from 5.89 to 5.62. The [graphics checks](../tools/radio.mjs) also mute each musical network separately at a fixed instant and verify its contribution in all 36 music scenes.
+
+To compare releases, build each revision's QA file separately with `node tools/build.mjs --qa`. Keep the older one in `build/previous.html`. In the new checkout, use the same GPU for both passes.
+
+```sh
+npm run check:gestures
+node tools/motion.mjs build/previous.html build/previous.json
+node tools/motion.mjs build/qa/index.html build/current.json
+node tools/motion-report.mjs build/previous.json build/current.json
+```
+
+For the four-scene comparison, set `PIECES=redshift,vitrail,metropolis,terrain` and repeat both replays for each combination of `SEED`, `OFFSET` in seconds and `SCORE` below. Generate the other scores with `python3 -m tools.night_drive` and `python3 -m tools.crossings_score`.
+
+| Seed | Offset | Score |
+| ---: | ---: | --- |
+| 6711 | 23 | electric-reef |
+| 1109 | 41 | night-drive |
+| 9117 | 7 | crossings |
+
+### Reproduce the lettering
+
+Prepare the masks once with Pillow 13.0.0 and FreeType 2.14.3. The [preparation script](letterpress.py) checks the SHA-256 values of both Noto files. Pass `--font-dir` if they are elsewhere. The read-only audit needs just NumPy and the prepared masks. The training step uses the pinned environment below.
+
+```sh
+python3 -m pip install Pillow==13.0.0
+python3 training/letterpress.py --prepare
+python3 training/letterpress.py --audit
+python3 training/letterpress.py --release --out build/letterpress
+python3 training/letterpress.py --pack --out build/letterpress
+```
+
+`--release` reads each selected recipe from the shipped reports and verifies the output digest. For a shorter check, add `--names roman77 grotesk64 bin` to the training run and omit the pack step. To share a full run across processes, give each worker a different `--shard` from 0 to N−1 and the same `--of N`. Pack only after every shard has finished. To compare fresh fits, use separate output directories, omit `--release`, and pass their directories to `--alternatives` when packing. Packing rewrites the released archive, reports and symbol module in the checkout.
+
 ## Reproduce locally
 
 Run in a separate Python environment from the repository root. The released weights use the pinned CPU builds and deterministic initialization. Different numerical libraries or processors can change which checkpoint wins. For the audio features, also install Node.js and the [score prerequisites](../README.md#build-and-verify).
@@ -377,6 +464,8 @@ python3 training/crossings.py --out build/retrained --steps 8200 --names pace
 python3 training/audit_crossings.py --models build/retrained
 python3 training/crossings.py --out build/retrained --names counterpoint --pack 8 --temporal 4.8 --steps 8200
 python3 training/audit_counterpoint.py --models build/retrained
+python3 training/crossings.py --out build/retrained --names calligraphy --pack 4 --temporal 3.2 --steps 8200
+python3 training/audit_counterpoint.py --name calligraphy --models build/retrained
 python3 training/measure.py --models build/retrained
 python3 -B -m unittest discover -s training
 ```

@@ -485,7 +485,11 @@ export function murmuration(models, seed) {
         float shine=bell((p.x-sun.x)*10.);
         float ripple=bell((p.x-sun.x)*21.);
         color=mix(color*.43,dye[0]*.23,sat(depth*2.1));
+        // Break the reflection on cymbal hits. The bass carries the longer
+        // streak just below the sun and the flock keeps its slow spiral.
+        float sparkle=glintHit.z*smoothstep(.46,.72,facet);
         color+=dye[2]*shine*(.11+facet*facet*(ripple+.17)*1.18);
+        color+=dye[2]*bell((p.x-sun.x)*5.3)*(.124*sparkle+.088*glintHit.x*facet);
         color*=.63+.52*facet;
       }
       return color;
@@ -589,7 +593,11 @@ export function dunes(models, seed) {
     float dust=hash21(floor(at.xz*136.));
     vec3 base=mix(vec3(.158,.042,.056),vec3(.75,.22,.044),smoothstep(-.08,.15,d));
     base+=vec3(.94,.39,.13)*sat(d);
+    // A lit ridge and a few windblown grains answer the attack. Keep
+    // the broad displacement of the whole dune on the slower envelope.
+    float rim=bell((d-.16)*5.4);
     float sunward=.83+.117*undulation+.13*dust;
+    base+=vec3(1.,.58,.24)*(.112*glintHit.x*rim+.151*glintHit.z*sat(d)*smoothstep(.68,.94,dust));
     float fog=smoothstep(6.,56.,length(cameraPosition-at));
     gl_FragColor=vec4(mix(base*sunward,vec3(1.43,.716,.29),fog),1.);
   `,
@@ -662,7 +670,7 @@ export function dunes(models, seed) {
       float seam=.73+.24*smoothstep(.0,.12,min(fract(stripe),1.-fract(stripe)));
       float d=1./gl_FragCoord.w;
       vec3 c=fabric*seam*(.23+1.34*sun+.163*n.y);
-      c+=vec3(1.,.29,.027)*bell((st.y-.17)*5.)*(.21+.57*alpha);
+      c+=vec3(1.,.29,.027)*bell((st.y-.17)*5.)*(.16+.42*alpha+.47*glintHit.x);
       gl_FragColor=vec4(mix(c,vec3(1.,.66,.34),smoothstep(9.,57.,d)*.76),1.);
     `,
         }

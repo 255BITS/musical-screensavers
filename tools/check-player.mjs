@@ -27,6 +27,21 @@ async function open(file) {
   return p;
 }
 
+async function titleOnly(ui) {
+  assert.equal(await ui.locator('.number,.time,.artist,.source').count(), 0);
+  assert.doesNotMatch(await ui.locator('.deck').textContent(), /An artist|Phone speakers|\d+%/);
+  assert.equal(await ui.locator('h2').evaluate((el) => getComputedStyle(el).clipPath), 'inset(50%)');
+  await check(
+    async () =>
+      await ui.locator('.deck canvas').evaluate((el) => {
+        const { width: w, height: h } = el;
+        return (
+          w > 300 &&
+          Array.from(el.getContext('2d').getImageData(0, 0, w, h).data).some((v, i) => i % 4 === 3 && v > 200)
+        );
+      })
+  );
+}
 async function provider() {
   const p = await open('dist/midwinter-express/index.html');
   try {
@@ -42,6 +57,7 @@ async function provider() {
         source: 'screen',
         title: 'The <title> & the <b>moon</b>',
         artist: 'An artist',
+        output: 'Phone speakers',
         playing: false,
         favorite: false,
         position: 15,
@@ -83,7 +99,7 @@ async function provider() {
     await toggle.waitFor();
     assert.equal(await ui.locator('h2').textContent(), 'The <title> & the <b>moon</b>');
     assert.equal(await ui.locator('h2 b').count(), 0);
-    assert.equal(await ui.locator('.number').textContent(), '75%');
+    await titleOnly(ui);
     assert.ok(
       await p.evaluate(() => {
         try {
@@ -150,7 +166,8 @@ async function provider() {
     await p.evaluate(() => {
       window.track = { ...window.track, id: 'two', duration: NaN, title: 'In the wings '.repeat(17) };
     });
-    await check(async () => (await ui.locator('.number').textContent()) === '—');
+    await check(async () => (await ui.locator('h2').textContent()).startsWith('In the wings'));
+    await titleOnly(ui);
     await trash.click();
     await p.keyboard.press('Escape');
     assert.ok(!(await ask.isVisible()));
@@ -165,7 +182,7 @@ async function provider() {
     await p.evaluate(() => {
       window.track = { id: 5, playing: true, position: 0, duration: 0, title: 'Radio', live: true };
     });
-    await check(async () => (await ui.locator('.number').textContent()) === 'Live');
+    await check(async () => (await ui.locator('h2').textContent()) === 'Radio');
     for (const [width, height] of [
       [360, 720],
       [844, 390],
@@ -178,11 +195,11 @@ async function provider() {
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       );
       const bounds = await ui.evaluate((host) =>
-        Array.from(host.shadowRoot.querySelectorAll('.song,.time,.actions button')).map((el) =>
+        Array.from(host.shadowRoot.querySelectorAll('.song,.actions button')).map((el) =>
           el.getBoundingClientRect().toJSON()
         )
       );
-      assert.equal(bounds.length, 5);
+      assert.equal(bounds.length, 4);
       for (const [i, r] of bounds.entries()) {
         assert.ok(r.left >= 0 && r.right <= width && r.top > 0 && r.bottom <= height);
         for (const q of bounds.slice(0, i))
@@ -212,9 +229,9 @@ async function demo() {
     const title = ui.locator('h2');
     await title.waitFor();
     assert.equal(await title.innerText(), 'Electric Reef');
-    assert.equal(await ui.locator('.number').innerText(), '100%');
+    await titleOnly(ui);
     await p.keyboard.press('Enter');
-    await check(async () => (await ui.locator('.number').innerText()) !== '100%');
+    await check(async () => (await ui.locator('.toggle').getAttribute('aria-label')) === 'Pause');
     await p.keyboard.press('y');
     await p.keyboard.press('ArrowRight');
     await p.keyboard.press('Enter');
@@ -256,7 +273,7 @@ async function demo() {
     await check(async () => (await title.innerText()) === 'Glass & Brass');
     await p.keyboard.press('Space');
     await check(async () => (await ui.locator('.toggle').getAttribute('aria-label')) === 'Pause');
-    await check(async () => /^\d+%$/.test(await ui.locator('.number').innerText()));
+    await titleOnly(ui);
     await p.keyboard.press('Space');
     await check(async () => (await ui.locator('.toggle').getAttribute('aria-label')) === 'Play');
     await ui.locator('.favorite').click();
@@ -303,7 +320,7 @@ async function selfHosted() {
     await p.goto(origin + '/show');
     const ui = p.locator('.midwinter-player');
     assert.equal(await ui.locator('h2').innerText(), 'A </script> tag');
-    assert.equal(await ui.locator('.number').innerText(), '50%');
+    await titleOnly(ui);
     await ui.locator('button.toggle').click();
     await check(async () => actions.length > 0);
     assert.deepEqual(actions, [['POST', origin + '/pause']]);
@@ -318,7 +335,7 @@ try {
   if (process.argv.includes('--demo')) await demo();
   assert.deepEqual(errors, []);
   console.log(
-    'Provider callbacks, focus, optional actions, handoffs, countdown, confirmation and layout passed.'
+    'Provider callbacks, focus, optional actions, handoffs, title art, confirmation and layout passed.'
   );
 } finally {
   await browser.close();

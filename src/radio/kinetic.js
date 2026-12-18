@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { printInscription } from '../transport/press.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Parts, brass, gold, iron, metal, wood, lit, RIGHT } from '../craft.js';
 import { TAU } from '../random.js';
@@ -361,6 +362,13 @@ function meterFace() {
   card.width = 720;
   card.height = 285;
   const c = card.getContext('2d');
+  const dial = document.createElement('canvas');
+  dial.width = card.width;
+  dial.height = card.height;
+  const labels = dial.getContext('2d', { willReadFrequently: true });
+  labels.translate(360, 358);
+  labels.textAlign = 'center';
+  labels.font = 'bold 25px sans-serif';
   c.fillStyle = '#ffde91';
   c.fillRect(0, 0, 720, 285);
   c.save();
@@ -373,9 +381,11 @@ function meterFace() {
     c.fillStyle = red ? '#c12721' : '#211914';
     c.fillRect(-1.72, -315, 3.44, major ? 31 : 15);
     if (major) {
-      c.font = 'bold 25px sans-serif';
-      c.textAlign = 'center';
-      c.fillText(['−20', '−12', '−9', '−6', '−4', '−2', '0', '+1', '+3'][i / 5], 0, -252);
+      labels.save();
+      labels.fillStyle = c.fillStyle;
+      labels.rotate(-0.76 + (1.52 * i) / 40);
+      labels.fillText(['−20', '−12', '−9', '−6', '−4', '−2', '0', '+1', '+3'][i / 5], 0, -252);
+      labels.restore();
     }
     c.restore();
   }
@@ -389,10 +399,11 @@ function meterFace() {
   c.beginPath();
   c.arc(360, 358, 314, -RIGHT + 0.418, -RIGHT + 0.77);
   c.stroke();
-  c.font = 'bold 34px serif';
-  c.fillStyle = '#201613';
-  c.textAlign = 'center';
-  c.fillText('VU', 360, 207);
+  labels.font = 'bold 34px serif';
+  labels.fillStyle = '#201613';
+  labels.fillText('VU', 0, -151);
+  printInscription(labels);
+  c.drawImage(dial, 0, 0);
   const tex = new T.CanvasTexture(card);
   tex.colorSpace = T.SRGBColorSpace;
   return tex;
@@ -630,7 +641,7 @@ export function metropolis(models, seed) {
   // The road and architecture use the same distance counter so that
   // the paint, viaducts and lead cars keep pace through a speed change.
   const road = `
-    float mile(){return swift*3.17+.84*travel;}
+    float mile(){return swift*2.64+.31*travel;}
     float fog(float z){return smoothstep(6.,124.,-z);}
   `;
   sheet(
@@ -687,6 +698,9 @@ export function metropolis(models, seed) {
     float edge=min(st.x,1.-st.x);
     float glass=smoothstep(.09,.18,uv.x)*(1.-smoothstep(.79,.86,uv.x))*
       smoothstep(.09,.16,uv.y)*(1.-smoothstep(.57,.71,uv.y));
+    // A row of distant windows can be narrower than a screen pixel.
+    // Converge to its expected lit area instead of strobing as it passes.
+    float thin=smoothstep(.34,1.34,max(fwidth(q.x),fwidth(q.y)));
     float chance=hash21(k+salt+alpha);
     int band=int(mod(k.y,12.));
     float lit=smoothstep(.65-.102*beat(band)-.052*punch[band%3],.79,chance);
@@ -696,7 +710,8 @@ export function metropolis(models, seed) {
     float line=bell((edge-.025)*128.)*smoothstep(.42,.52,st.y)+bell((st.y-.97)*152.);
     vec3 tint=mix(paint,vec3(1.,.69,.43),.39*step(.91,chance));
     vec3 base=vec3(.006,.007,.016)+.017*dye[1]+.022*paint*st.x;
-    base+=tint*glass*lit*(.29+.37*beat(band)+.23*punch.z);
+    float light=mix(glass*lit,.405*(.28+.051*beat(band)),thin);
+    base+=tint*light*(.29+.37*beat(band)+.23*punch.z);
     base+=paint*(screen*(.41+print*.67)+line*.58);
     gl_FragColor=vec4(mix(base,dye[1]*.28,fog(at.z)),1.);
   `,
@@ -721,7 +736,7 @@ export function metropolis(models, seed) {
     float rail=bell((at.y-.72)*32.)+.43*bell((at.y-.62)*49.);
     float marker=smoothstep(.34,.43,at.y)*(1.-smoothstep(.49,.52,at.y))*
       smoothstep(.47,.54,st.x)*(1.-smoothstep(.81,.92,st.x));
-    vec3 wall=vec3(.011,.022,.042)+paint*(rail*(.63+.51*alpha)+1.42*marker);
+    vec3 wall=vec3(.011,.022,.042)+paint*(rail*(.63+.51*alpha)+(1.17+.51*glintHit.w)*marker);
     gl_FragColor=vec4(mix(wall,dye[1]*.34,fog(at.z)),1.);
   `,
     }

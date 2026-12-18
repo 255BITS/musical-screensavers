@@ -1,5 +1,7 @@
 import { packModel } from './weights.mjs';
 import { build } from 'esbuild';
+import { dirname } from 'node:path';
+import { stamps } from '../src/transport/stamps.js';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 
@@ -49,6 +51,7 @@ for (const name of [
   ...responseModels,
   ...passageModels,
   'counterpoint',
+  'calligraphy',
 ]) {
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {
@@ -72,8 +75,34 @@ for (const name of [
   models[name] = packModel(bytes);
 }
 const qa = process.argv.includes('--qa');
+// The paired host can load its own self-contained mark module without
+// Three.js. In the single-file edition, reuse the viewer's lossless codec
+// and unpack only the symbols that appear on this visit.
+const press = JSON.parse(await readFile('models/letterpress/marks.json', 'utf8'));
+const markTables = {};
+for (const [name, data] of Object.entries(stamps)) {
+  const raw = Buffer.from(data, 'base64');
+  if (createHash('sha256').update(raw).digest('hex') !== press[name]?.sha256)
+    throw new Error('Invalid digest for ' + name);
+  markTables[name] = packModel(raw);
+}
 const result = await build({
   entryPoints: ['src/main.js'],
+  plugins: [
+    {
+      name: 'player-marks',
+      setup(builder) {
+        builder.onLoad({ filter: /[/\\]transport[/\\]stamps\.js$/ }, ({ path }) => ({
+          resolveDir: dirname(path),
+          contents: `import { unpackModel } from '../weights.js';
+          export const stamps = {};
+          for (const [name,model] of Object.entries(${JSON.stringify(markTables)})) {
+            Object.defineProperty(stamps, name, {enumerable:true, get:()=>unpackModel(model)});
+          }`,
+        }));
+      },
+    },
+  ],
   write: false,
   bundle: true,
   format: 'iife',
@@ -85,6 +114,9 @@ const result = await build({
     MIDWINTER_METER: String(process.argv.includes('--meter')),
     MIDWINTER_WEIGHTS: JSON.stringify(models),
     MIDWINTER_QA: String(qa),
+    MIDWINTER_ALPHABET: JSON.stringify(
+      qa ? (await readFile('models/letterpress/alphabets.bin')).toString('base64') : ''
+    ),
   },
 });
 const script = result.outputFiles[0].text.replaceAll(/<\/script/gi, '<\\/script');
@@ -114,7 +146,8 @@ body{background:#030918}
 ${licenses}
 -->
 </body></html>\n`;
-if (Buffer.byteLength(html) > 8 * 1024 * 1024) throw new Error('Exceeds the Framework Home viewer limit');
+if (!qa && Buffer.byteLength(html) > 8 * 1024 * 1024)
+  throw new Error('Exceeds the Framework Home viewer limit');
 const out = qa ? 'build/qa' : 'dist/midwinter-express';
 await mkdir(out, { recursive: true });
 await writeFile(out + '/index.tmp', html);

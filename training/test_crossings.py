@@ -44,10 +44,14 @@ class CrossingTests(unittest.TestCase):
                 self.assertEqual(bad["spread_error"], 1)
 
     def test_counterpoint_follows_music_scene_and_anchor_without_rerolling(self):
+        for name in ("counterpoint", "calligraphy"):
+            with self.subTest(name=name):
+                self.check_voice(name)
+
+    def check_voice(self, name):
         # Keep all nine anchors on the same prior, as they are during playback.
         # Swapping one cue must move the drawing. Holding the cue fixed must
         # still allow different draws of the learned particle table.
-        name = "counterpoint"
         models = Path(__file__).resolve().parents[1] / "models"
         net, prior, meta = load(models, name, PARTICLES)
         self.assertGreater(meta["temporal"], 0)

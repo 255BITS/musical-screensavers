@@ -86,7 +86,7 @@ def draw(name, split, rng, count):
         return sample(observations("memory", split)).chunk(2, dim=1)
     src, dst = sample(pairs(split)).unbind(1)
     a, b = cards()[src], cards()[dst]
-    if name == "counterpoint":
+    if name in ("counterpoint", "calligraphy"):
         # One spatial anchor in a still scene or a crossing, at two consecutive
         # music ticks. In each split the ordered pairs and score excerpts are disjoint.
         now, past = sample(observations("memory", split)).chunk(2, dim=1)
@@ -147,6 +147,31 @@ def target(name, x, style, reveal=None):
         accent += 0.062 * x[:, 15:16] * swing()[0]
         return ((0.28 + 5.76 * volume).log() / 1.5 + accent).clamp(-1.04, 1.0)
     a, b, c, d, e, f = style.unbind(1)
+    if name == "calligraphy":
+        # A stroke starts in the scenery and turns toward a letter. A single
+        # draw holds across a line of type and the three illuminated symbols.
+        # Learn trajectories, not the clock or the meaning of a button.
+        cx, cy, size, light, warm, detail, lo, mid, hi, hit, L, M, Ht, P, attack, u = (
+            x.unbind(1)
+        )
+        roll = torch.sin(2.1 * u + 0.53 * cy + 0.82 * b)
+        rise = 0.46 * L + 0.32 * M + 0.22 * P
+        air = 0.59 * hi + 0.41 * Ht
+        return torch.stack(
+            (
+                # Reach back into the scene, lift, curl, spread.
+                0.42 * cx - 0.33 * u + 0.21 * (M - L) + 0.25 * a,
+                0.34 * rise - 0.31 * cy - 0.26 * detail + 0.21 * b + 0.14 * roll,
+                0.40 * roll + 0.29 * (lo - mid) + 0.18 * warm + 0.29 * c,
+                0.39 * size + 0.30 * air - 0.24 * light + 0.20 * d + 0.12 * a,
+                # Write timing, sway, scintillation and lift of the loose fringe.
+                0.39 * u - 0.21 * attack - 0.19 * roll + 0.23 * e,
+                0.38 * M + 0.27 * cx + 0.23 * roll + 0.24 * f - 0.12 * b,
+                0.37 * hi + 0.31 * hit + 0.24 * attack - 0.20 * light + 0.21 * d,
+                0.38 * L + 0.27 * Ht + 0.22 * P - 0.22 * detail + 0.29 * f,
+            ),
+            1,
+        ).clamp(-1, 1)
     if name == "counterpoint":
         # A bass phrase bends the whole staff. High notes break into separate
         # lights. Detailed or bright areas leave the player more breathing room.
@@ -421,7 +446,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
         batch_size=BATCH,
     )
     prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=seed)
-    width = 32 if name == "counterpoint" else H
+    width = 32 if name in ("counterpoint", "calligraphy") else H
     net = network(latent + FEATURES, CHANNELS, seed, width)
     if name in ("segue", "pace") and temporal:
         raise ValueError("The scene router and clock have no time coordinate")
@@ -494,6 +519,7 @@ def train(name, steps, out, latent, pack, temporal, seed):
             "legato": "score-history",
             "pace": "rendered-coverage",
             "counterpoint": "scene-music-anchors",
+            "calligraphy": "scene-music-anchors",
         }.get(name, "scene-pairs"),
         "holdout": fitted,
         "condition": row.tolist(),
@@ -509,7 +535,10 @@ def train(name, steps, out, latent, pack, temporal, seed):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "--names", required=True, nargs="+", choices=(*NAMES, "counterpoint")
+        "--names",
+        required=True,
+        nargs="+",
+        choices=(*NAMES, "counterpoint", "calligraphy"),
     )
     p.add_argument("--steps", type=int, default=5000)
     p.add_argument("--pack", type=int, choices=(1, 4, 8), default=8)

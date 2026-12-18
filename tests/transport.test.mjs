@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readScene, revealAt } from '../src/transport/art.js';
 import { sceneCues, localSpectrum } from '../src/transport/cue.js';
+import { createCanvas } from '@napi-rs/canvas';
+import { createHash } from 'node:crypto';
+import { habitat, roman, vessel } from '../src/transport/vessels.js';
 import { fraction } from '../src/transport/controls.js';
 import { Crossings, instruments } from '../src/transitions/direction.js';
 import cards from '../src/transitions/scenes.json' with { type: 'json' };
@@ -18,6 +21,42 @@ test('all 45 scenes have a local instrument with a distinct tuning', () => {
   const designs = scenes.map((name) => readScene(message(name)).b);
   assert.equal(new Set(designs.map(({ shape, tone, flare, n }) => [shape, tone, flare, n].join())).size, 45);
   assert.ok(new Set(designs.map((x) => x.shape)).size >= 8);
+  assert.equal(new Set(designs.map(habitat)).size, 45);
+  assert.equal(new Set(designs.map(roman)).size, 2);
+  const byName = (name) => habitat(readScene(message(name)).b);
+  for (const [name, design] of Object.entries({
+    railway: 'train',
+    octopus: 'arms',
+    medusa: 'tide',
+    hearth: 'fire',
+    stardust: 'stardust',
+  }))
+    assert.equal(byName(name), design);
+});
+
+test('each control has its own silhouette even without the scene palette', () => {
+  const canvas = createCanvas(208, 208);
+  const c = canvas.getContext('2d');
+  const shapes = new Set();
+  function render(name, t, direction = new Float32Array(12)) {
+    c.resetTransform();
+    c.clearRect(0, 0, 208, 208);
+    c.translate(104, 104);
+    const score = readScene(message(name)).b;
+    vessel(c, { ...score, n: 5 }, t, '#eeeeee', '#999999', 0.42, 0.48, 0, 1, new Float32Array(8), direction);
+    const image = c.getImageData(0, 0, 208, 208).data;
+    let visible = 0;
+    for (let i = 3; i < image.length; i += 4) if (image[i] > 126) visible++;
+    assert.ok(visible > 650 && visible < 18500, name + ' appearance');
+    return createHash('sha256').update(image).digest('hex');
+  }
+  for (const name of scenes) {
+    const first = render(name, 0.79);
+    assert.ok(!shapes.has(first), name);
+    shapes.add(first);
+    assert.notEqual(first, render(name, 2.24), name + ' is motionless');
+    assert.notEqual(first, render(name, 0.79, new Float32Array(12).fill(0.71)), name + ' lost its director');
+  }
 });
 
 test('viewer input can address local colors but never player commands', () => {
@@ -34,8 +73,16 @@ test('viewer input can address local colors but never player commands', () => {
     level: -8,
     high: 1e10,
     reveal: new Uint8Array(129),
+    script: new Int8Array(71),
+    direction: new Float32Array(12),
+    strike: NaN,
+    sparkle: 42,
   });
   assert.equal(valid.reveal, null);
+  assert.equal(valid.script, null);
+  assert.equal(valid.direction, null);
+  assert.equal(valid.strike, 0);
+  assert.equal(valid.sparkle, 1);
   assert.equal(valid.level, 0);
   assert.equal(valid.high, 1);
   assert.equal(valid.mix, 1);
@@ -53,7 +100,7 @@ test('the progress ribbon follows eight different learned reveals at the bottom 
       motion.listen(i / 30, beat(i / 30));
       signal(i / 30, 'medusa', null, beat(i / 30), ratio);
     }
-    assert.ok(queue.length >= 14 && queue.length <= 16);
+    assert.ok(queue.length >= 14 && queue.length <= 25);
     queue.length = 0;
     motion.begin('medusa', 'keys', 3, { kind, aspect: ratio });
     for (let i = 0; i <= 90; i++) {
@@ -76,6 +123,8 @@ test('the progress ribbon follows eight different learned reveals at the bottom 
       assert.ok(row.phase >= last && row.phase <= 1);
       last = row.phase;
       const frame = readScene(row);
+      assert.ok(frame.script instanceof Int8Array && frame.script.length === 72);
+      assert.notDeepEqual(frame.script, frame.notes);
       const samples = Array.from({ length: 20 }, (_, i) => revealAt(frame, i / 19, true));
       assert.ok(samples.every((v) => v >= 0 && v <= 1));
       pattern.push(samples.map((v) => Math.round(v * 10)));
@@ -87,6 +136,42 @@ test('the progress ribbon follows eight different learned reveals at the bottom 
     );
   }
   assert.equal(signatures.size, instruments.length);
+});
+
+test('the pose on the controls follows the actual director on either side of a crossing', () => {
+  const frames = [];
+  const send = sceneCues((m) => frames.push(readScene(m)), nets, 93);
+  const pose = new Float32Array(12).fill(-0.8);
+  send(0, 'manta', null, silence, 16 / 9, pose);
+  pose.fill(0.8);
+  const movie = new Crossings(nets, 24);
+  movie.listen(0, silence);
+  movie.begin('manta', 'octopus', 3, { kind: 'wave', aspect: 16 / 9 });
+  for (let i = 0; i <= 90; i++) {
+    movie.listen(i / 30, silence);
+    send(i / 30, 'octopus', movie.sample(), silence, 16 / 9, pose);
+  }
+  assert.equal(frames[0].direction[5], -102);
+  assert.equal(frames.at(-1).direction[5], 102);
+  for (const frame of frames.slice(1)) {
+    assert.ok(Math.abs(frame.direction[5] - (frame.mix - 0.5) * 204) < 2);
+  }
+});
+
+test('an onset wakes up the player on the next analysis tick, a sustained tone keeps the lower rate', () => {
+  const frames = [];
+  const send = sceneCues((msg) => frames.push(msg), nets, 82);
+  const play = (k, sound) => send(k / 30, 'moonbell', null, sound, 16 / 9);
+  for (let i = 0; i <= 30; i++) play(i, silence);
+  assert.equal(frames.length, 16);
+  const hit = { bass: 0.99, mid: 0.82, high: 0.95, level: 1, beat: 0.97, edge: 0.93 };
+  play(31, hit);
+  assert.equal(frames.length, 17);
+  assert.ok(frames.at(-1).strike > 0.55 && frames.at(-1).sparkle > 0.55);
+  play(31.5, hit);
+  assert.equal(frames.length, 17);
+  for (let i = 32; i <= 61; i++) play(i, hit);
+  assert.ok(frames.length >= 32 && frames.length <= 34);
 });
 
 test('a continuing musical voice changes ornaments even before a calendar handoff', () => {
@@ -104,7 +189,7 @@ test('a continuing musical voice changes ornaments even before a calendar handof
   assert.ok(song.every((m) => m.type === 'midwinter-scene' && !('detail' in m)));
 });
 
-test('percent is based on elapsed seconds, and missing timing stays unknown', () => {
+test('the travelling light follows elapsed seconds and has no position for live radio', () => {
   assert.equal(fraction({ position: 12, duration: 60 }), 0.2);
   assert.equal(fraction({ position: -8, duration: 60 }), 0);
   assert.equal(fraction({ position: 68, duration: 60 }), 1);
@@ -132,36 +217,55 @@ test('optional spectrum takes 6 or 18 normalized channels and rejects malformed 
   assert.deepEqual(result.detail, Array(12).fill(0.6));
 });
 
-test('the instrument performs nine live anchors using one evolving prior', () => {
-  function play(name, music, seed = 77) {
-    const frames = [];
-    const signal = sceneCues((m) => frames.push(m.notes), nets, seed);
-    for (let i = 0; i < 720; i++) signal(i / 30, name, null, music(i / 30), 16 / 9);
-    assert.ok(frames.length >= 345 && frames.every((a) => a instanceof Int8Array && a.length === 72));
-    return frames;
-  }
-  const before = nets.counterpoint.evaluations;
-  const scored = play('stardust', beat);
-  assert.equal(nets.counterpoint.evaluations - before, scored.length * 9);
-  assert.deepEqual(play('stardust', beat), scored);
-  const other = play('octopus', beat),
-    quiet = play('stardust', () => silence);
-  const difference = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
-  function meanChange(frames) {
-    return scored.reduce((s, frame, i) => s + difference(frame, frames[i]), 0) / scored.length;
-  }
-  assert.ok(meanChange(quiet) > 10);
-  assert.ok(meanChange(other) > 3);
-  assert.ok(meanChange(play('stardust', beat, 149)) > 5);
-  assert.ok(difference(quiet[25], quiet.at(-1)) > 4);
-  const jumps = quiet.slice(26).map((f, i) => difference(f, quiet[i + 25]));
-  assert.ok(Math.max(...jumps) < 2, 'no abrupt style changes in silence');
-  assert.ok(
-    scored.every(
-      (frame) => new Set(Array.from({ length: 9 }, (_, j) => frame.slice(8 * j, 8 * j + 8).join())).size === 9
-    )
-  );
-});
+for (const [name, channel] of [
+  ['counterpoint', 'notes'],
+  ['calligraphy', 'script'],
+])
+  test(name + ' performs nine live anchors using one evolving prior', () => {
+    function play(scene, music, seed = 77) {
+      const frames = [];
+      const before = nets[name].evaluations;
+      let last,
+        sent = 0;
+      const signal = sceneCues(
+        (m) => {
+          last = m[channel];
+          sent++;
+        },
+        nets,
+        seed
+      );
+      // A new attack can send an extra record. Compare scores on a common
+      // display clock, including the ticks on which the last cue is held.
+      for (let i = 0; i < 720; i++) {
+        signal(i / 30, scene, null, music(i / 30), 16 / 9);
+        frames.push(last);
+      }
+      assert.equal(nets[name].evaluations - before, sent * 9);
+      assert.ok(sent >= 345 && frames.every((a) => a instanceof Int8Array && a.length === 72));
+      return frames;
+    }
+    const scored = play('stardust', beat);
+    assert.deepEqual(play('stardust', beat), scored);
+    const other = play('octopus', beat),
+      quiet = play('stardust', () => silence);
+    const difference = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+    function meanChange(frames) {
+      return scored.reduce((s, frame, i) => s + difference(frame, frames[i]), 0) / scored.length;
+    }
+    assert.ok(meanChange(quiet) > 10);
+    assert.ok(meanChange(other) > 3);
+    assert.ok(meanChange(play('stardust', beat, 149)) > 5);
+    assert.ok(difference(quiet[25], quiet.at(-1)) > 4);
+    const jumps = quiet.slice(26).map((f, i) => difference(f, quiet[i + 25]));
+    assert.ok(Math.max(...jumps) < 2, 'no abrupt style changes in silence');
+    assert.ok(
+      scored.every(
+        (frame) =>
+          new Set(Array.from({ length: 9 }, (_, j) => frame.slice(8 * j, 8 * j + 8).join())).size === 9
+      )
+    );
+  });
 
 test('every seasonal seal uses a bounded point cloud, with no HTML or actions', () => {
   let cue;

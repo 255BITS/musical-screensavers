@@ -1,4 +1,7 @@
 import { stroke, dot, glint, seal } from './seals.js';
+import { handoff, icon, lettering, write } from './ink.js';
+import { prepareSymbol, prepareType } from './press.js';
+import { roman, vessel } from './vessels.js';
 
 // The names match the scenes in transitions/scenes.json. The final number
 // tunes a physical detail of the instrument (petals, satellites, strings…).
@@ -73,6 +76,10 @@ export function readScene(data) {
     mix: unit(data.phase),
     reveal: data.reveal instanceof Uint8Array && data.reveal.length === 128 ? data.reveal : null,
     notes: data.notes instanceof Int8Array && data.notes.length === 72 ? data.notes : null,
+    script: data.script instanceof Int8Array && data.script.length === 72 ? data.script : null,
+    direction: data.direction instanceof Int8Array && data.direction.length === 12 ? data.direction : null,
+    strike: unit(data.strike),
+    sparkle: unit(data.sparkle),
     before: data.before instanceof Int8Array && data.before.length === 1536 ? data.before : null,
     motif: data.motif instanceof Int8Array && data.motif.length === 1536 ? data.motif : null,
     wash: Number.isFinite(data.wash) ? Math.min(1, Math.max(-1, data.wash)) : 0,
@@ -97,54 +104,6 @@ function note(curve, x, channel) {
   const k = unit(x) * 8;
   const i = Math.min(7, Math.floor(k));
   return mix(curve[i * 8 + channel], curve[(i + 1) * 8 + channel], ease(k - i));
-}
-
-function dial(c, score, t, bass, high, a, b) {
-  const { shape, n } = score;
-  c.save();
-  if (shape === 'orbit' || shape === 'record' || shape === 'wheel') {
-    for (let i = 0; i < 2; i++) {
-      const r = 40 + i * 4 + 2 * bass;
-      const start = t * (i ? -0.33 : 0.35) + i * PI;
-      c.beginPath();
-      c.arc(0, 0, r, start, start + 2.1);
-      stroke(c, i ? a : b, 1.6, 0.82);
-      dot(c, r * cos(start), r * sin(start), 2.2, i ? a : b, 0.95);
-    }
-  } else if (shape === 'keys' || shape === 'glass' || shape === 'star') {
-    c.rotate(t * 0.13);
-    const steps = shape === 'keys' ? 36 : n * 6;
-    for (let i = 0; i < steps; i++) {
-      c.rotate(tau / steps);
-      const peak = cos((i * tau * n) / steps - t * 2.5);
-      const range = (shape === 'keys' ? 4.2 : 2.3) + high * 2;
-      c.beginPath();
-      c.moveTo(0, 38);
-      c.lineTo(0, 39.5 + (1 + peak) * range);
-      stroke(c, i % 3 ? a : b, shape === 'keys' ? 2.1 : 1.4, 0.77 + 0.2 * peak);
-      if (shape === 'star' && i % 6 === 0) glint(c, 0, 46, 4, b);
-    }
-  } else {
-    const lobes = shape === 'flower' ? n : 4;
-    for (let i = 0; i < 2; i++) {
-      c.beginPath();
-      for (let j = 0; j <= 80; j++) {
-        const angle = (tau * j) / 80;
-        const r = 40 + i * 2 + (3 + 2 * bass) * cos(lobes * angle + t * (i ? 1 : -1));
-        c.lineTo(r * cos(angle), r * sin(angle));
-      }
-      stroke(c, i ? a : b, 1.65, i ? 0.5 : 0.87);
-    }
-    if (shape === 'bell') {
-      for (let i = 0; i < 5; i++) {
-        const u = t * 0.22 + (tau * i) / 5;
-        c.beginPath();
-        c.arc(45 * cos(u), 45 * sin(u), 2 + 0.94 * sin(t + i) + high, 0, tau);
-        stroke(c, i % 2 ? b : a, 1.2, 0.85);
-      }
-    }
-  }
-  c.restore();
 }
 
 // Shape, pitch and bend are interpolated along the length of the progress
@@ -174,21 +133,6 @@ function contour(score, x, t, level, band) {
   }
 }
 
-const corners = {
-  wheel: 23,
-  cat: 36,
-  manta: 46,
-  fish: 48,
-  octopus: 50,
-  orbit: 50,
-  wave: 42,
-  bell: 50,
-  keys: 18,
-  record: 50,
-  glass: 24,
-  star: 32,
-  flower: 46,
-};
 function bead(c, score, x, y, r, ink, alpha, i, t) {
   if (alpha < 0.01) return;
   const { shape, n } = score;
@@ -278,35 +222,35 @@ function rail(c, frame, notes, left, right, y, t, progress, level, a, b) {
     const split = 1 + 0.26 * note(notes, x, 1) + band * 0.18 * note(notes, x, 6);
     return y + lift + split * mix(u, v, sweep(x)) + crest;
   };
-  const gradient = c.createLinearGradient(left, 0, right, 0);
-  gradient.addColorStop(0, b);
-  gradient.addColorStop(0.55 + 0.19 * note(notes, 0.5, 4), a);
-  gradient.addColorStop(1, b);
   const marker = progress ?? 0;
   const end = left + w * marker;
+  // Only a few strands near the moving light are visible. Let them
+  // disappear at the ends, with no bar separating the scene and title.
+  const gradient = c.createLinearGradient(left, 0, right, 0);
+  gradient.addColorStop(0, 'transparent');
+  gradient.addColorStop(0.1, b);
+  gradient.addColorStop(0.52, a);
+  gradient.addColorStop(0.9, b);
+  gradient.addColorStop(1, 'transparent');
+  const track = Number(frame.a.name === 'railway') * (1 - q) + Number(frame.b.name === 'railway') * q;
+  const steps = Math.ceil(w / 7);
   for (let band = 2; band >= 0; band--) {
     c.beginPath();
-    const steps = Math.ceil(w / 6);
     for (let i = 0; i <= steps; i++) {
       const k = i / steps;
       c.lineTo(left + w * k, height(k, band));
     }
-    stroke(c, gradient, band ? 1 : 2, band ? 0.16 : 0.34);
-    if (marker > 0) {
-      c.save();
-      const path = new Path2D();
-      path.rect(0, 0, end, y + 30);
-      c.clip(path);
-      stroke(c, gradient, band ? 1.2 : 2, band ? 0.38 : 0.98);
-      c.restore();
-    }
+    stroke(c, gradient, band ? 0.9 : 1.3, band ? 0.12 : 0.23 + 0.28 * track);
   }
-  const count = Math.ceil(w / 13);
+  const count = Math.ceil(w / 15);
   for (let i = 0; i <= count; i++) {
     const k = i / count;
     const x = left + k * w;
-    const y0 = height(k, 0);
-    const strength = unit(0.82 + 0.14 * sin(t + i * 4) + 0.24 * note(notes, k, 5)) * (k <= marker ? 1 : 0.48);
+    const y0 = height(k, 0) + (1 - track) * (6 + 13 * note(notes, k, 6)) * sin(t * 0.73 + i * 15.36);
+    const strength =
+      unit(0.82 + 0.14 * sin(t + i * 4) + 0.24 * note(notes, k, 5)) *
+      (k <= marker ? 0.78 : 0.34) *
+      unit(Math.min(k, 1 - k) * 15);
     const radius =
       (1.22 + 0.54 * cos(i + t) + level * (1.1 + sin(i * 0.71 + t * 2))) * (1 + 0.42 * note(notes, k, 2));
     const ink = i % 2 ? b : a;
@@ -321,110 +265,310 @@ function rail(c, frame, notes, left, right, y, t, progress, level, a, b) {
     const light = unit(level + 0.39 * note(notes, marker, 5));
     markerAccent(c, frame.a, end, top, b, t, light, 1 - u);
     markerAccent(c, frame.b, end, top, b, t, light, u);
-    dot(c, end, top, 7, a, 0.78);
-    dot(c, end, top, 4.5, 'white');
+    dot(c, end, top, 5, a, 0.7);
+    glint(c, end, top, 7 + level * 3, '#ffffff');
   }
 }
 
-export function instrument(canvas, strip) {
-  const c = canvas.getContext('2d');
-  const notes = new Float32Array(72);
-  // Composite each transparent ornament as a whole so thin overlapping
-  // strokes dissolve at the same rate as the body and never flicker.
+function shade(c, x, y, w, h, alpha) {
+  c.save();
+  c.translate(x, y);
+  c.scale(w, h);
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+  g.addColorStop(0, 'rgba(1,4,19,.94)');
+  g.addColorStop(0.55, 'rgba(3,6,22,.72)');
+  g.addColorStop(1, 'rgba(3,6,22,0)');
+  c.fillStyle = g;
+  c.globalAlpha = alpha;
+  c.fillRect(-1, -1, 2, 2);
+  c.restore();
+}
+function ribbonTint(score) {
+  return '#' + score.tone.toString(16).padStart(6, '0');
+}
+
+export function instrument(canvas) {
+  const c = canvas.getContext('2d', { alpha: true });
   const stamp = document.createElement('canvas');
-  stamp.width = stamp.height = 216;
   const pen = stamp.getContext('2d');
-  pen.setTransform(2, 0, 0, 2, 108, 108);
-  pen.lineCap = 'round';
-  pen.lineJoin = 'round';
-  function ornament(draw, x, y, progress, t, bass, high, a, b) {
-    function mark(score, weight, turn, points) {
-      if (weight <= 0) return;
-      pen.clearRect(-54, -54, 108, 108);
-      draw(pen, score, t, bass, high, a, b, points);
-      c.save();
-      c.translate(x, y);
-      c.rotate(turn * 0.54);
-      const r = 54 * (1 - 0.19 * (1 - weight));
-      c.globalAlpha = weight;
-      c.drawImage(stamp, -r, -r, 2 * r, 2 * r);
-      c.restore();
-    }
-    mark(frame.a, 1 - progress, progress, frame.before);
-    mark(frame.b, progress, progress - 1, frame.motif);
-  }
+  stamp.width = stamp.height = 312;
+  pen.setTransform(1.5, 0, 0, 1.5, 156, 156);
+  pen.lineCap = pen.lineJoin = 'round';
+  const notes = new Float32Array(72),
+    script = new Float32Array(72);
+  const direction = new Float32Array(12);
+  const calligraphy = lettering();
+  const buttons = Array.from({ length: 3 }, () => ({ value: '', since: 0, focus: 0 }));
   let frame = readScene({ type: 'midwinter-scene', from: 'rings', to: 'rings', phase: 1 });
-  let width,
-    height,
-    compact,
-    play,
-    accent,
+  let layout,
     previous,
     clock = 0,
+    age = 0,
     level = 0,
     high = 0,
-    bass = 0;
+    bass = 0,
+    flash = 0,
+    air = 0,
+    title,
+    old;
 
-  function resize(layout) {
-    ({ width, height, compact, play } = layout);
-    const scale = Math.min(2, layout.scale * devicePixelRatio);
-    canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
-    c.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
+  function resize(next) {
+    layout = next;
+    const { width, height } = next;
+    const scale = Math.min(2, next.scale * devicePixelRatio);
+    const w = Math.round(width * scale),
+      h = Math.round(height * scale);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      c.setTransform(w / width, 0, 0, h / height, 0, 0);
+      c.lineCap = c.lineJoin = 'round';
+    }
   }
   function scene(data) {
     const next = readScene(data);
     if (next) frame = next;
   }
-  function draw(now, progress, playing, reduced) {
-    if (!width) return;
-    const dt = previous == null ? 0 : Math.min(0.11, (now - previous) * 0.001);
+
+  // Use the reveal at each object, rather than dissolving a shared panel.
+  function layer(x, y, u, size, paint) {
+    function part(score, weight, points) {
+      if (weight < 0.002) return;
+      pen.clearRect(-104, -104, 208, 208);
+      pen.save();
+      paint(pen, score, points);
+      pen.restore();
+      const r = size * (0.94 + 0.06 * weight);
+      c.globalAlpha = weight;
+      c.drawImage(stamp, x - r, y - r, 2 * r, 2 * r);
+    }
+    part(frame.a, 1 - u, frame.before);
+    part(frame.b, u, frame.motif);
+  }
+  function namePlate(s, reduced) {
+    const { width, compact, song } = layout;
+    const { x, w, y } = song;
+    if (!title || title.name !== s.title || title.serial !== s.serial) {
+      old = title?.since != null ? { ...title, leave: age } : null;
+      title = { name: s.title, serial: s.serial, since: null, widths: [0, 0] };
+    }
+    const u = revealAt(frame, (x + w * 0.32) / width);
+    const current = u < 0.5 ? frame.a : frame.b;
+    const first = roman(current);
+    // Keep the outgoing title on its own clock. If a new song arrives
+    // while a previous one is still forming, it does not queue or flash.
+    const em = compact ? 35 : 55;
+    const min = compact ? 24 : 33;
+    function prepare(face, ms) {
+      const end = performance.now() + ms;
+      if (!prepareType(title.name, face, ms)) return false;
+      const ready = calligraphy.prepare(title.name, face, em, w, min, end);
+      if (ready) title.widths[+face] = ready.full;
+      return !!ready;
+    }
+    const ready = prepare(first, 3.4);
+    if (ready && title.since === null) title.since = age;
+    const arrival = title.since === null ? 0 : age - title.since;
+    // Finish the other face now, before a handoff needs it. The animation
+    // of the first title has priority while its density is being prepared.
+    const secondReady = ready && (arrival > 0.24 || frame.a !== frame.b) && prepare(!first, 1.35);
+    title.travel = Math.max(w, ...title.widths) - w;
+    const flow = script;
+    const sway = reduced ? 0 : 1.2 * sin(0.81 * clock) + 1.85 * flow[5] + 1.5 * direction[5];
+    const drawName = (word, score, alpha, time, depart = false, retained) => {
+      if (alpha < 0.002) return;
+      const hue = ribbonTint(score);
+      const line = retained ?? calligraphy(word, roman(score), em, w, hue, compact ? 24 : 33);
+      if (!depart && alpha >= 0.5) title.last = { line, score };
+      const dx = Math.min(line.full, w);
+      shade(c, x + dx / 2, y, dx * 0.81 + 45, em * 1.31, 0.72 * alpha * smoothTitle(time, depart));
+      write(c, line, x, y + sway, w, time, alpha, {
+        ink: hue,
+        style: score.n,
+        t: clock,
+        flash,
+        flow,
+        depart,
+        travel: depart ? old.travel : title.travel,
+        scrollAge: depart ? old.leave - old.since : time,
+        reduce: reduced,
+      });
+    };
+    if (old) {
+      const d = (age - old.leave) * 2.24;
+      if (reduced || d > 1.32) old = null;
+      else if (old.last) drawName(old.name, old.last.score, 1 - ease(unit(d * 0.83)), d, true, old.last.line);
+    }
+    // A late archive, a long title or a fast skip must never erase a
+    // legible name while the other style is still running on the CPU.
+    if (!ready) {
+      if (title.last) drawName(title.name, title.last.score, 1, arrival, false, title.last.line);
+      return;
+    }
+    const different = roman(frame.a) !== roman(frame.b);
+    if (different && !secondReady) {
+      drawName(title.name, current, 1, arrival);
+      return;
+    }
+    if (!reduced && frame.a !== frame.b && frame.mix > 0 && frame.mix < 1 && arrival >= 1.38) {
+      const face = (score) =>
+        calligraphy(title.name, roman(score), em, w, ribbonTint(score), compact ? 24 : 33);
+      const from = face(frame.a),
+        to = face(frame.b);
+      const dx = Math.min(w, mix(from.full, to.full, frame.mix));
+      shade(c, x + dx / 2, y, dx * 0.81 + 45, em * 1.31, 0.72);
+      if (
+        handoff(
+          c,
+          from,
+          to,
+          x,
+          y + sway,
+          w,
+          arrival,
+          frame.mix,
+          flow,
+          (offset) => revealAt(frame, (x + offset) / width),
+          flash,
+          ribbonTint(frame.b),
+          title.travel
+        )
+      ) {
+        title.last = u < 0.5 ? { line: from, score: frame.a } : { line: to, score: frame.b };
+        return;
+      }
+    }
+    // A song change has its own arrival and can overlap a scene change.
+    const change = different ? ease(unit((u - 0.31) / 0.38)) : u;
+    drawName(title.name, frame.a, 1 - change, arrival);
+    drawName(title.name, frame.b, change, arrival);
+  }
+  function smoothTitle(time, depart) {
+    const v = ease(unit(time * 1.95));
+    return depart ? 1 - v : v;
+  }
+  function button(s, pos, i, dt, reduced) {
+    if (!pos) return;
+    const { x, y } = pos;
+    const key =
+      i === 0 ? (s.playing ? 'pause' : 'play') : i === 1 ? (s.favorite ? 'saved' : 'affection') : 'bin';
+    const button = buttons[i];
+    const selected = s.focus === i;
+    const u = revealAt(frame, x / layout.width);
+    const a = color(frame.a.tone, frame.b.tone, u),
+      b = color(frame.a.flare, frame.b.flare, u);
+    const k = 8 * (6 + i);
+    const flow = script.subarray(k, k + 8);
+    const wave = unit(air + 0.23 * flow[6] + 0.29 * flash);
+    if (button.value !== key) {
+      button.before = button.value;
+      button.since = age;
+      button.value = key;
+    }
+    const change = !button.before || reduced ? 1 : ease(unit((age - button.since) / 0.33));
+    button.focus = mix(button.focus, +selected, reduced ? 1 : 1 - Math.exp(-17 * dt));
+    const focus = button.focus;
+    const size = i === 0 ? 1.07 : 0.9;
+    shade(c, x, y, 73, 75, 0.68 + 0.18 * focus);
+    layer(x, y, u, 104 * size, (g, score) => {
+      const tint = ribbonTint(score),
+        flare = '#' + score.flare.toString(16).padStart(6, '0');
+      vessel(g, score, clock, tint, flare, bass, wave, focus, i, flow, direction);
+    });
+    const bright = i === 2 && selected ? '#ff9ca6' : a;
+    const lit = 0.74 + 0.19 * focus + 0.07 * flash;
+    const breath = reduced ? 1 : 1 + 0.029 * level + 0.019 * flow[5] + 0.1 * sin(PI * change);
+    c.save();
+    c.translate(x, y);
+    c.scale(size * breath, size * breath);
+    function apply(name, power) {
+      if (!name || power < 0.002) return;
+      // The first frame of a cold launch can precede idle preparation.
+      // Fit each icon in a small time slice. Once a control is in use,
+      // always show its new state on the frame that takes the action.
+      if (!button.before && !prepareSymbol(name, 0.96)) return;
+      const { img, points } = icon(name);
+      const r = 28 + 1.9 * focus;
+      c.globalAlpha = lit * power;
+      c.drawImage(img, -r, -r, 2 * r, 2 * r);
+      if (reduced) return;
+      const warm = name === 'saved' ? '#ff9fae' : bright;
+      const off = change < 1 ? sin(change * PI) : 0;
+      for (let j = 0; j < 59; j++) {
+        const idx = ((j * 103) % 2048) * 2;
+        const phase = j * 5.47 + clock * (0.93 + 0.07 * (j % 6)) + 0.9 * flow[4];
+        const loose = (0.9 + 0.25 * wave) * Math.max(0, sin(phase) * 2.8 - 1.8) ** 2 + off;
+        const dx = ((points[idx] - 32) * r) / 32,
+          dy = ((points[idx + 1] - 32) * r) / 32;
+        const px = dx + (4.4 * flow[0] + 9 * cos(phase * 0.64)) * loose;
+        const py = dy - (8 + 7 * flow[1] + 6 * sin(j * 0.37)) * loose;
+        c.fillStyle = j % 2 ? warm : '#fff';
+        c.globalAlpha = power * (0.34 + 0.52 * wave) * unit(0.21 + loose);
+        c.fillRect(px, py, 1.36, 1.36);
+      }
+    }
+    apply(button.before, 1 - change);
+    apply(key, change);
+    if (s.waiting === i) {
+      const turn = clock * 4.1;
+      c.beginPath();
+      c.arc(0, 0, 49, turn, turn + 2);
+      stroke(c, '#fff', 2.6, 0.87);
+    }
+    if (selected) {
+      // One clear locator below the selected sculpture.
+      const h = 55 + (reduced ? 0 : 1.5 * sin(2 * clock));
+      dot(c, 0, h, 5.2, bright, 0.62);
+      glint(c, 0, h, 8 + 2 * wave, '#fff', 1);
+      for (const d of [-1, 1]) {
+        c.beginPath();
+        c.moveTo(d * 7, h);
+        c.quadraticCurveTo(d * 20, h - 1, d * 26, h - 5);
+        stroke(c, b, 1.35, 0.94);
+      }
+    }
+    c.restore();
+  }
+  function draw(now, progress, playing, reduced, s) {
+    if (!layout) return;
+    const dt = previous === undefined ? 1 / 30 : Math.min(0.068, (now - previous) * 0.001);
     previous = now;
+    age += dt;
     const motion = playing && !reduced;
-    const follow = (value, target) => mix(value, motion ? target : 0, 1 - Math.exp(-dt * 7));
+    const follow = (v, target, rate = 6) => mix(v, motion ? target : 0, 1 - Math.exp(-dt * rate));
     level = follow(level, frame.level);
     bass = follow(bass, frame.bass);
     high = follow(high, frame.high);
-    const smoothing = 1 - Math.exp(-dt * 13);
+    flash = follow(flash, frame.strike, frame.strike > flash ? 43 : 8.7);
+    air = follow(air, frame.sparkle, frame.sparkle > air ? 29 : 8.2);
+    for (let i = 0; i < 12; i++) {
+      const target = reduced ? 0 : (frame.direction?.[i] ?? 0) / 127;
+      direction[i] = mix(direction[i], target, -Math.expm1(-dt * 8));
+    }
     for (let i = 0; i < notes.length; i++) {
-      const target = frame.notes && motion ? frame.notes[i] / 128 : 0;
-      notes[i] = mix(notes[i], target, smoothing);
+      notes[i] = follow(notes[i], (frame.notes?.[i] ?? 0) / 128, 10);
+      // A paused title still arrives in its scene's learned handwriting.
+      const target = reduced ? 0 : (frame.script?.[i] ?? 0) / 128;
+      script[i] = mix(script[i], target, -Math.expm1(-dt * (i % 8 === 6 ? 18 : 6.9)));
     }
-    if (!reduced) clock += dt * (motion ? 0.93 + level * 0.55 + 0.22 * note(notes, 0.5, 7) : 0.22);
-    const u = revealAt(frame, play ? play.x / width : 0.8);
-    const a = color(frame.a.tone, frame.b.tone, u);
-    const b = color(frame.a.flare, frame.b.flare, u);
-    const corner = mix(corners[frame.a.shape], corners[frame.b.shape], u).toFixed(2);
-    if (accent !== a + b + corner) {
-      accent = a + b + corner;
-      strip.style.setProperty('--tone', a);
-      strip.style.setProperty('--flare', b);
-      strip.style.setProperty('--round', corner + '%');
-    }
+    if (!reduced) clock += dt * (motion ? 0.93 + level * 0.55 + 0.22 * note(notes, 0.5, 7) : 0.23);
+    const { width, height, compact, song, pad } = layout;
+    const y = song.y;
+    const local = revealAt(frame, pad / width);
+    const first = color(frame.a.tone, frame.b.tone, local);
+    const second = color(frame.a.flare, frame.b.flare, local);
     c.clearRect(0, 0, width, height);
-    const pad = compact ? 25 : 64;
-    const y = compact ? 64 : height - 101;
-    const local = revealAt(frame, (pad + 31) / width);
-    const first = color(frame.a.tone, frame.b.tone, local),
-      second = color(frame.a.flare, frame.b.flare, local);
-    ornament(seal, pad + 31, y, local, clock, unit(bass + 0.41 * note(notes, 0, 7)), high, first, second);
-    if (play) ornament(dial, play.x, play.y, u, clock, bass, unit(high + 0.45 * note(notes, 0.84, 2)), a, b);
-    const tint = (local + u) / 2;
-    rail(
-      c,
-      frame,
-      notes,
-      pad,
-      width - pad,
-      height - (compact ? 23 : 36),
-      clock + (motion ? 0.28 * frame.wash : 0),
-      progress,
-      level,
-      color(frame.a.tone, frame.b.tone, tint),
-      color(frame.a.flare, frame.b.flare, tint)
+    c.save();
+    const end = width - pad;
+    rail(c, frame, notes, pad, end, height - (compact ? 27 : 35), clock, progress, level, first, second);
+    c.restore();
+    const cx = pad + (compact ? 21 : 33);
+    shade(c, cx, y, 70, 70, 0.58);
+    layer(cx, y, local, compact ? 91 : 125, (g, score, points) =>
+      seal(g, score, clock, unit(bass + 0.23 * note(notes, 0, 7)), high, first, second, points)
     );
+    namePlate(s, reduced);
+    for (let i = 0; i < 3; i++) button(s, layout.buttons[i], i, dt, reduced);
   }
-  return { resize, scene, draw };
+  return { resize, scene, draw, script };
 }

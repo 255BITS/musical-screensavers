@@ -292,6 +292,8 @@ export function theater(canvas, gl, models, seed, mode = {}) {
                   ['legato', 'mass', 'lean'],
                 ]) {
                   const channels = [response, scene.movement.last.response].flatMap((r) => [r[x], r[y]]);
+                  // Attack lighting and body displacement now have independent envelopes.
+                  if (x === 'punch') channels.push(scene.meter.gesture);
                   const saved = channels.map((v) => v.slice());
                   try {
                     for (const v of channels) v.fill(0);
@@ -499,7 +501,14 @@ export function theater(canvas, gl, models, seed, mode = {}) {
           program.current.uploaded = true;
         } else scene.animate(program.current.elapsed, canvas.width / canvas.height);
       } else pipeline.draw(scene, program.current.elapsed, crossing);
-      mode.cue?.(t, program.current.name, crossing, music, canvas.width / canvas.height);
+      mode.cue?.(
+        t,
+        program.current.name,
+        crossing,
+        music,
+        canvas.width / canvas.height,
+        scene.movement?.pose ?? scene.take.shot
+      );
       if (MIDWINTER_QA) {
         scene.scene.traverseVisible((o) => {
           if (o.geometry) rendered.add(o.geometry.id);

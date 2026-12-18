@@ -372,5 +372,5 @@ export function everlight(canvas, models, seed = 175) {
         level: air.level,
       };
   }
-  return { draw, resize };
+  return { draw, resize, pose: heading };
 }

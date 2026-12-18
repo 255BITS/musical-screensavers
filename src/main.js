@@ -1,5 +1,6 @@
 import { sceneCues, localSpectrum } from './transport/cue.js';
-import { mountPlayer } from './transport/controls.js';
+import { mountPlayer, warmPlayer } from './transport/controls.js';
+import { installAlphabet } from './transport/press.js';
 import { animationClock, frameQueue } from './clock.js';
 import { watchSize } from './viewport.js';
 import { infer } from './particle.js';
@@ -67,6 +68,13 @@ function startViewer() {
   if (canConnect) attachPlayer();
   function attachPlayer() {
     let controls;
+    // The trusted host supplies the optional alphabet. A plain Steam copy
+    // includes its brush and buttons and stays within the 8 MiB allowance.
+    const letters = MIDWINTER_QA ? MIDWINTER_ALPHABET : window.midwinterAlphabet;
+    if (typeof letters === 'string' && letters) {
+      installAlphabet(letters);
+      warmPlayer();
+    }
     // A local embedder can supply its own player. The paired TV owns its
     // controller in its trusted parent instead. Steam keeps its idle policy.
     window.Midwinter = {

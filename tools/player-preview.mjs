@@ -26,7 +26,11 @@ try {
     process.env.DATE = dates[name] || (clip ? '2027-07-09' : '2026-12-17');
     process.env.SCENE = name;
     process.env.SEED = String(clip?.seed ?? 709);
-    const { page, errors } = await open(browser, 1280, 720);
+    const { page, errors } = await open(browser, 1280, 720, 'build/qa/index.html', async (page) => {
+      await page.clock.install({ time: new Date('2026-12-17T11:58:00') });
+      await page.clock.pauseAt(new Date('2026-12-17T12:00:00'));
+      await page.clock.setFixedTime(new Date(process.env.DATE + 'T12:00:00'));
+    });
     try {
       const score = reefClips.some((c) => c.name === name)
         ? 'Electric Reef'
@@ -68,9 +72,9 @@ try {
       );
       assert.equal(info, name);
       const ui = page.locator('.midwinter-player');
-      await ui.locator('h2').waitFor();
-      await ui.locator('.deck').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-      assert.equal(await ui.locator('.number').innerText(), '65%');
+      for (let i = 0; i < 35; i++) await page.clock.fastForward(62);
+      assert.equal(await ui.locator('h2').textContent(), score);
+      assert.equal(await ui.locator('.number,.time,.source,.artist,svg').count(), 0);
       const buttons = await ui.locator('.actions button:visible').count();
       assert.equal(buttons, 3);
       const shot = await page.screenshot({ path: out + '/' + name + '.jpg', quality: 93 });

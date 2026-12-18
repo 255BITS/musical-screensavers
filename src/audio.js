@@ -70,6 +70,7 @@ export function monitor(mode) {
   let seq = 0;
   async function read() {
     busy = true;
+    const started = performance.now();
     try {
       const mark = home && mode.musicOnly ? '&music=1' : '';
       const response = await fetch('./bands.json?v=' + ++seq + mark, {
@@ -95,7 +96,9 @@ export function monitor(mode) {
         );
       }
       received++;
-      next = performance.now() + (parsed?.level > 0.01 ? 28 : 95);
+      // Count the round trip as part of the interval. At 30 Hz a 6 ms
+      // read would otherwise leave a whole extra frame between attacks.
+      next = started + (parsed?.level > 0.01 ? 26 : 63);
     } catch (e) {
       if (MIDWINTER_METER && seq <= 3) console.info('Midwinter meter unavailable', String(e));
       next = performance.now() + 3000;

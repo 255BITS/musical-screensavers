@@ -29,8 +29,11 @@ export async function withPlayer(source, { calendar = false, media = false, orig
     ? 'window.top===window && location.origin===' + JSON.stringify(host)
     : "location.protocol==='file:'";
   const start = calendar ? '' : 'if(' + allowed + "&&!location.hash)location.hash='music';\n";
+  const letters = await readFile(new URL('../models/letterpress/alphabets.bin', import.meta.url));
+  const alphabet = 'if(' + allowed + ')window.midwinterAlphabet="' + letters.toString('base64') + '";\n';
   const script =
     start +
+    alphabet +
     original +
     '\n;if(' +
     allowed +

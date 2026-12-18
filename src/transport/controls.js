@@ -1,124 +1,66 @@
 import { instrument } from './art.js';
+export { warmPlayer } from './ink.js';
 
-// Self-contained so the same component can run in a local HTML player or in
-// the trusted host of a sandboxed visualizer. No third-party icons or fonts.
+import { lettering, write } from './ink.js';
+import { prepareType, edition, wrapLines } from './press.js';
+
+// Browser controls retain the same accessible names, pointer targets and
+// focus order while the canvas draws all the visible type and symbols.
 const style = `
-:host {display:block;position:absolute;inset:0;pointer-events:none;z-index:2;
-  color:white;user-select:none;overflow:hidden;text-align:left;letter-spacing:normal;
-  font:500 10px/1.2 DM,system-ui,sans-serif;--night:#080e1f;}
-*,*::before,*::after {box-sizing:border-box}
-[hidden] {display:none!important}
-.veil {position:absolute;inset:auto 0 0;height:23em;pointer-events:none;
-  background:linear-gradient(to top,rgba(3,7,19,.90),rgba(3,7,19,.72) 36%,rgba(3,7,19,.53) 58%,rgba(3,7,19,0));}
-.deck {--tone:#9ef0ff;--flare:#b1bfff;--round:50%;position:absolute;bottom:0;left:50%;
-  transform:translateX(-50%);width:100%;height:18.5em;opacity:1;animation:arrival .68s ease-out;}
-@keyframes arrival{from{opacity:0;translate:0 .55em}}
-canvas {width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
-.row {position:absolute;bottom:10.1em;left:14.4em;right:6.4em;display:flex;align-items:center;
-  transform:translateY(50%);gap:3.8em;text-shadow:0 .15em .6em #01050e;}
-.song {flex:auto;min-width:0;overflow:hidden;white-space:nowrap;padding:.25em 0;line-height:1.25;}
-h2 {margin:0;font:630 3.75em/1.26 DM,system-ui,sans-serif;letter-spacing:-.035em;width:max-content;
-  max-width:none;white-space:nowrap}
-.details {display:flex;align-items:baseline;margin-top:.3em;font-size:1.85em;gap:.63em;}
-.artist {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f1f4fa;}
-.source {display:flex;align-items:center;font-size:.78em;color:var(--tone);letter-spacing:.06em;
-  font-weight:660;white-space:nowrap;text-transform:uppercase;gap:.72em}
-.artist:not([hidden])+.source::before{content:'';height:.3em;width:.3em;border-radius:50%;background:currentColor}
-.time {width:10em;text-align:center;flex:none;font-variant-numeric:tabular-nums;}
-.number{display:block;font-size:3.25em;letter-spacing:-.04em;line-height:1.13;font-weight:560;}
-.caption {display:block;font-size:1.35em;letter-spacing:.12em;font-weight:670;color:var(--tone);
-  text-transform:uppercase;margin-top:.34em}
-.actions,.choices {display:flex;align-items:center;gap:2.1em;pointer-events:auto;cursor:default}
-button {appearance:none;font:inherit;display:grid;place-items:center;position:relative;
-  border:1px solid color-mix(in srgb,var(--tone) 53%,transparent);
-  background:color-mix(in srgb,var(--night) 59%,transparent);color:#fff;
-  border-radius:var(--round);cursor:pointer;padding:0;margin:0;
-  width:5.65em;height:5.65em;outline:0;transition:color .23s,background-color .23s,box-shadow .2s;}
-.toggle {width:6.8em;height:6.8em;margin-right:.85em;border-radius:50%;color:var(--night);
-  background:linear-gradient(143deg,white -15%,var(--tone) 90%);border:0;}
-button:hover,button:focus-visible,.picked{box-shadow:0 0 0 .32em #091326,0 0 0 .56em white,0 0 1.65em .51em #08122399;}
-.favorite[aria-pressed=true] {color:#ffacc6;background:#40172bdb;border-color:#ffa4c6;}
-[aria-pressed=true] .heart {fill:currentColor}
-[aria-busy=true] .waiting::after {content:'';position:absolute;inset:-.87em;border-radius:50%;
-  border:.22em solid transparent;border-top-color:var(--tone);border-left-color:var(--flare);
-  animation:waiting 1s linear infinite;}
-@keyframes waiting{to{transform:rotate(1turn)}}
-button.trash:hover,button.trash.picked,button.trash:focus-visible {color:#ffbec3}
-button svg{width:2.66em;height:2.66em;display:block;pointer-events:none}
-.toggle svg{width:3.3em;height:3.3em;}
-[aria-busy=true] .waiting svg{opacity:.72}
-.notice, .ask {position:absolute;left:50%;transform:translateX(-50%);max-width:90%;
-  border-radius:1em;text-align:center;background:rgba(7,13,30,.96);color:#fafcff;}
-.notice {bottom:1.7em;min-width:12em;z-index:4;pointer-events:none;font-size:1.82em;
-  width:max-content;padding:.67em 1em;}
-.veil:not([hidden])~.notice {bottom:9.1em;}
-.ask {pointer-events:auto;cursor:default;width:47em;top:46%;transform:translate(-50%,-50%);
-  padding:2.65em 2.8em;border-radius:2em;border:1px solid #ffffff50;box-shadow:0 1.1em 5em #0007;
-  max-height:92%;overflow:auto;z-index:3;}
-.ask strong {display:block;font-size:2.45em;line-height:1.1;letter-spacing:-.015em;}
-.target {font-size:2.15em;font-weight:560;margin:.72em 0 .46em;color:#b9e7ff;overflow-wrap:anywhere}
-.note {font-size:1.65em;line-height:1.38;color:#dae3f5;margin:.4em 0 1.6em;}
-.choices {justify-content:center;gap:2.3em}
-.choices button {font-weight:640;border-radius:2em;border-color:#8291a8;background:#243345;
-  width:auto;height:auto;min-width:7.7em;padding:.72em 1em;font-size:1.7em;--tone:white;}
-.choices .confirm {color:#250d16;background:#ffb3bd;border:1px solid #ffacbe}
-.choices .picked,.choices button:focus-visible,.choices button:hover{box-shadow:0 0 0 .15em #091326,0 0 0 .29em white}
-.compact .veil {height:30em}
-.compact .deck {height:24em;}
-.compact .row {left:2.5em;right:2.5em;bottom:0;top:0;transform:none;display:grid;
-  grid-template-columns:1fr auto;grid-template-rows:12.8em 7em;column-gap:1em;row-gap:.6em;}
-.compact .song {margin-left:8em;grid-column:1/3;}
-.compact h2 {font-size:2.98em}
-.compact .details{font-size:1.7em;}
-.compact .time{width:auto;justify-self:start;}
-.compact .number{font-size:2.86em}
-.compact .caption{font-size:1.16em}
-.compact .actions{gap:1.75em;}
-.compact .toggle {margin-right:.6em;}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+:host{display:block;position:absolute;inset:0;pointer-events:none;z-index:2;
+ user-select:none;overflow:hidden;text-align:left;letter-spacing:normal;font:10px/1 system-ui;}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+.sr, h2{position:absolute;width:1px;height:1px;white-space:nowrap;clip-path:inset(50%);overflow:hidden;margin:0}
+.deck{position:absolute;bottom:0;left:50%;width:100%;height:31em;transform:translateX(-50%)}
+canvas{width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
+.row,.actions,.choices{display:flex;align-items:center}
+.row{position:absolute;bottom:5.45em;height:10em;left:14.8em;right:4.7em;gap:4.4em}
+.song{flex:1 1 auto;overflow:hidden;min-width:0;height:8.5em}
+.actions{gap:1.45em;pointer-events:auto}
+button{font:inherit;background:transparent;color:transparent;cursor:pointer;appearance:none;border:0;
+ outline:none;position:relative;width:9.2em;height:9.8em;margin:0;padding:0;touch-action:manipulation}
+.toggle{width:10.2em}
+.notice,.ask{position:absolute;left:50%;transform:translateX(-50%);text-align:center}
+.notice{bottom:17.8em;width:60em;max-width:96%;height:8.4em;z-index:4;pointer-events:none;
+background:radial-gradient(ellipse,#030b1ff5,rgba(3,11,30,.84) 42%,transparent 73%)}
+.ask{pointer-events:auto;cursor:default;top:45%;width:76em;height:40em;max-width:100%;max-height:98%;
+ transform:translate(-50%,-50%);z-index:3;isolation:isolate}
+.ask::before{content:'';position:absolute;inset:-38% -44%;z-index:-1;
+ background:radial-gradient(ellipse,#020714 12%,rgba(3,9,28,.94) 39%,#06152c66 60%,transparent 72%)}
+.choices{position:absolute;bottom:7%;left:17%;height:20%;width:66%;gap:10%}
+.choices button{height:100%;width:45%}
+.compact .deck{height:36em}
+.compact .row{height:19.6em;bottom:4.2em;left:2.4em;right:2.4em;display:grid;gap:.65em;grid-template-rows:8.3em 10.65em;grid-template-columns:100%}
+.compact .song{margin-left:6.4em}
+.compact .actions{justify-content:center;gap:.9em}
+.compact .notice{bottom:23.7em}
+.compact .ask{height:37em;top:44%}
+.compact .choices{width:89%;left:5.5%;gap:10%}
+@media (forced-colors: active){button:focus-visible {outline:.2em solid Highlight}}
 `;
 
-const icons = {
-  play: '<path fill="currentColor" stroke="currentColor" stroke-linejoin="round" d="M6.6 4.7Q6.6 3.3 8 4L20 11.2Q21.4 12 20 12.8L8 20Q6.6 20.7 6.6 19.3Z"/>',
-  pause:
-    '<g fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></g>',
-  heart:
-    '<path d="M12 20.5C10 18.9 2.5 13.6 2.5 8.2A5.2 5.2 0 0 1 12 5.4a5.2 5.2 0 0 1 9.5 2.8c0 5.4-7.5 10.7-9.5 12.3Z"/>',
-  trash:
-    '<path d="M3.7 6.4h16.6M9.2 6V4.1A1.1 1.1 0 0 1 10.3 3h3.4a1.1 1.1 0 0 1 1.1 1.1V6M5.5 6.5l.95 13A1.7 1.7 0 0 0 8.15 21h7.7a1.7 1.7 0 0 0 1.7-1.5l.95-13M10 10v7M14 10v7"/>',
-};
-const icon = (name) =>
-  '<svg aria-hidden="true" viewBox="0 0 24 24" class="' +
-  name +
-  '" stroke="currentColor" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.85">' +
-  icons[name] +
-  '</svg>';
-
 const html = `<style>${style}</style><div class="layout">
-  <div class="veil" hidden></div>
   <section class="deck" aria-label="Now playing" hidden>
     <canvas aria-hidden="true"></canvas>
     <div class="row">
-      <div class="song" aria-live="polite" aria-atomic="true">
-        <h2 dir="auto"></h2>
-        <div class="details"><span class="artist" dir="auto"></span><span class="source"></span></div>
-      </div>
-      <div class="time" role="timer"><span class="number"></span><span class="caption"></span></div>
+      <div class="song" aria-live="polite" aria-atomic="true"><h2 dir="auto"></h2></div>
       <div class="actions" role="group" aria-label="Music controls">
-        <button type="button" class="toggle" aria-label="Play">${icon('play')}${icon('pause')}</button>
-        <button type="button" class="favorite" aria-label="Favorite">${icon('heart')}</button>
-        <button type="button" class="trash" aria-label="Trash song">${icon('trash')}</button>
+        <button type="button" class="toggle" aria-label="Play"></button>
+        <button type="button" class="favorite" aria-label="Favorite"></button>
+        <button type="button" class="trash" aria-label="Trash song"></button>
       </div>
     </div>
   </section>
-  <div class="notice" role="status" hidden></div>
+  <div class="notice" role="status" hidden><span class="sr"></span><canvas aria-hidden="true"></canvas></div>
   <section class="ask" role="alertdialog" aria-modal="true" aria-labelledby="question" aria-describedby="target note" hidden>
-    <strong id="question">Move song to trash?</strong>
-    <p id="target" class="target" dir="auto"></p>
-    <p id="note" class="note"></p>
+    <strong class="sr" id="question">Trash this song?</strong>
+    <p id="target" class="target sr" dir="auto"></p>
+    <p id="note" class="note sr"></p>
+    <canvas aria-hidden="true"></canvas>
     <div class="choices">
-      <button type="button" class="cancel">Cancel</button>
-      <button type="button" class="confirm">Move to trash</button>
+      <button type="button" class="cancel" aria-label="Cancel"><span class="sr">Cancel</span></button>
+      <button type="button" class="confirm" aria-label="Move to trash"><span class="sr">Move to trash</span></button>
     </div>
   </section>
 </div>`;
@@ -135,9 +77,7 @@ function text(node, value) {
 }
 
 function label(node, value) {
-  if (node.title === value) return;
-  node.setAttribute('aria-label', value);
-  node.title = value;
+  if (node.getAttribute('aria-label') !== value) node.setAttribute('aria-label', value);
 }
 
 function sameTrack(a, b) {
@@ -167,7 +107,13 @@ export function mountPlayer(parent, provider) {
   const cancel = get('.cancel'),
     confirm = get('.confirm'),
     title = get('h2');
-  const art = instrument(get('canvas'), strip);
+  const art = instrument(get('.deck canvas'));
+  const words = lettering();
+  const note = provider.trashNote || 'This will remove the song from your library.';
+  const captions = 'Trash this song? Cancel Move to trash ' + note;
+  let prepared = 0,
+    dialogLayout;
+  const main = [toggle, favorite, trash];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let current = null,
     pending = null,
@@ -178,62 +124,151 @@ export function mountPlayer(parent, provider) {
     pressed,
     progress;
   let hideTimer,
-    marquee,
+    serial = 0,
+    scale = 1,
+    noticeAt = 0,
+    askAt = 0,
     animation,
     lastFrame = -Infinity,
     lastRead = -Infinity;
 
   function say(message) {
     clearTimeout(hideTimer);
-    text(notice, message);
+    text(get('.notice span'), String(message));
+    noticeAt = performance.now();
     notice.hidden = false;
     hideTimer = setTimeout(() => {
       notice.hidden = true;
     }, 3000);
   }
 
-  function fitTitle() {
-    marquee?.cancel();
-    const overflow = title.offsetWidth - get('.song').clientWidth;
-    if (overflow <= 1 || reduced.matches) return;
-    const ms = (1000 * overflow) / 39;
-    const duration = ms + 3900;
-    marquee = title.animate(
-      [
-        { transform: 'translateX(0)' },
-        { transform: 'translateX(0)', offset: 2500 / duration },
-        { transform: 'translateX(-' + overflow + 'px)', offset: (ms + 2500) / duration },
-        { transform: 'translateX(-' + overflow + 'px)' },
-      ],
-      { duration, iterations: Infinity, direction: 'alternate', easing: 'linear' }
-    );
-  }
-
   function resize() {
-    if (closed || !current) return;
+    if (closed) return;
     const { width: w, height: h } = host.getBoundingClientRect();
     if (!w || !h) return;
     const compact = (w < 710 && h > 350) || (w < 800 && h >= w);
-    const scale = compact
-      ? Math.min(1.12, w / 385, h / 420)
+    scale = compact
+      ? Math.min(1.12, w / 374, h / 400)
       : Math.min(w / 1030, h / 540, Math.max(0.81, w / 1280));
     host.style.fontSize = 10 * scale + 'px';
     get('.layout').classList.toggle('compact', compact);
-    strip.style.maxWidth = compact ? '68em' : '146em';
-    const deck = strip.getBoundingClientRect(),
-      button = toggle.getBoundingClientRect();
+    strip.style.maxWidth = compact ? '68em' : '156em';
+    if (!current) return;
+    const deck = strip.getBoundingClientRect();
+    function rect(el, center) {
+      if (el.hidden) return null;
+      const b = el.getBoundingClientRect();
+      return {
+        x: (b.x - deck.x + (center ? b.width * 0.5 : 0)) / scale,
+        y: (b.y + b.height * 0.5 - deck.y) / scale,
+        w: b.width / scale,
+      };
+    }
     art.resize({
       compact,
       scale,
       width: deck.width / scale,
       height: deck.height / scale,
-      play: {
-        x: (button.x + button.width / 2 - deck.x) / scale,
-        y: (button.y + button.height / 2 - deck.y) / scale,
-      },
+      pad: compact ? 25 : 55,
+      song: rect(get('.song'), false),
+      buttons: main.map((el) => rect(el, true)),
     });
-    fitTitle();
     lastFrame = -Infinity;
+  }
+
+  function messageArt(now) {
+    const box = pending ? ask : notice;
+    const stage = box.querySelector('canvas');
+    const w = stage.clientWidth / scale,
+      h = stage.clientHeight / scale;
+    if (!w || !h) return;
+    const px = Math.min(2, scale * devicePixelRatio);
+    const width = Math.round(w * px),
+      height = Math.round(h * px);
+    if (stage.width !== width || stage.height !== height) {
+      stage.width = width;
+      stage.height = height;
+    }
+    const c = stage.getContext('2d');
+    c.setTransform(width / w, 0, 0, height / h, 0, 0);
+    c.clearRect(0, 0, w, h);
+    const t = (now - (pending ? askAt : noticeAt)) * 0.001;
+    const small = w < 590;
+    function line(content, em, x, y, span, ink, focus = false) {
+      const job = words(content, false, em, span, ink, em * 0.85);
+      write(c, job, x, y, span, Math.max(0, t) * 1.9 + 1.03, 1, {
+        center: true,
+        reduce: reduced.matches,
+        flow: art.script,
+        ink,
+      });
+      if (focus) {
+        const left = x + span / 2;
+        const r = Math.min(job.full / 2 + 21, span / 2 - 3);
+        c.strokeStyle = ink;
+        c.lineWidth = 2.4;
+        c.beginPath();
+        c.ellipse(left, y + 1, r, em * 0.96, 0, 0, 2 * Math.PI);
+        c.stroke();
+        c.fillStyle = ink;
+        for (const sign of [-1, 1]) {
+          c.beginPath();
+          c.arc(left + sign * r, y + 1, 4.3, 0, 2 * Math.PI);
+          c.fill();
+        }
+      }
+    }
+    const subject = pending ? get('.target').textContent : get('.notice span').textContent;
+    // Layout only when something changes. Use the same learned advances
+    // as the nameplate, including when a new alphabet arrives mid-prompt.
+    const key = JSON.stringify([!!pending, subject, w, h, edition()]);
+    if (dialogLayout?.key !== key) {
+      const span = w * (pending ? 0.88 : 0.92);
+      const fs = pending ? (small ? 22 : 30) : small ? 17 : 23;
+      const size = small ? 17.5 : 22;
+      const heading = wrapLines(subject, span / fs, pending ? 3 : 2);
+      const lines = pending ? wrapLines(note, (w * 0.87) / size, 3) : [];
+      dialogLayout = { key, span, fs, heading, size, lines };
+    }
+    const { span, fs, heading, size, lines } = dialogLayout;
+    const center = pending ? h * 0.337 : h * 0.49;
+    const font = Math.min(fs, (h * (pending ? 0.24 : 0.88)) / (heading.length * 1.21));
+    for (let i = 0; i < heading.length; i++) {
+      line(
+        heading[i],
+        font,
+        (w - span) / 2,
+        center + (i - 0.5 * (heading.length - 1)) * 1.21 * font,
+        span,
+        '#abf3ff'
+      );
+    }
+    if (!pending) return;
+    line(get('#question').textContent, small ? 31 : 42, 0, h * 0.122, w, '#ffd3aa');
+    const body = Math.min(size, (h * 0.216) / (lines.length * 1.23));
+    for (let i = 0; i < lines.length; i++) {
+      line(
+        lines[i],
+        body,
+        w * 0.065,
+        h * 0.58 + (i - 0.5 * (lines.length - 1)) * 1.23 * body,
+        w * 0.87,
+        '#ccdfff'
+      );
+    }
+    const outer = stage.getBoundingClientRect();
+    for (const item of [cancel, confirm]) {
+      const b = item.getBoundingClientRect();
+      line(
+        item === cancel ? 'Cancel' : 'Trash',
+        small ? 23 : 28,
+        (b.x - outer.x) / scale,
+        (b.y + b.height * 0.5 - outer.y) / scale,
+        b.width / scale,
+        item === cancel ? '#9df8ec' : '#ff8b95',
+        selection === item
+      );
+    }
   }
 
   function choices() {
@@ -256,8 +291,9 @@ export function mountPlayer(parent, provider) {
   }
   function prompt(song) {
     pending = song;
-    text(get('.target'), [song.title, song.artist].filter(Boolean).join(' · '));
-    text(get('.note'), provider.trashNote || 'This will remove the song from your library.');
+    text(get('.target'), song.title);
+    askAt = performance.now();
+    text(get('.note'), note);
     strip.inert = true;
     ask.hidden = false;
     notice.hidden = true;
@@ -273,7 +309,7 @@ export function mountPlayer(parent, provider) {
     } catch {
       if (before) say('Player unavailable.');
     }
-    current = item?.id != null && item.title ? { ...item } : null;
+    current = item?.id != null && typeof item.title === 'string' && item.title.trim() ? { ...item } : null;
     if (pending && (!sameTrack(pending, current) || current.canTrash === false)) {
       dismiss(true);
       say('Song changed. Nothing was removed.');
@@ -281,8 +317,7 @@ export function mountPlayer(parent, provider) {
     if (!current) {
       progress = null;
       if (before) {
-        strip.hidden = get('.veil').hidden = true;
-        marquee?.cancel();
+        strip.hidden = true;
         pick(toggle, false);
       }
       return;
@@ -291,55 +326,20 @@ export function mountPlayer(parent, provider) {
       playing = !!s.playing;
     const heart = typeof provider.favorite === 'function' && s.canFavorite !== false;
     const bin = typeof provider.trash === 'function' && s.canTrash !== false;
-    const resizeNeeded =
-      !before ||
-      favorite.hidden === heart ||
-      trash.hidden === bin ||
-      s.title !== before.title ||
-      !!s.ready !== !!before.ready;
-    if (!before) strip.hidden = get('.veil').hidden = false;
-    if (before && title.textContent !== s.title && !reduced.matches) {
-      get('.song').animate(
-        [
-          { opacity: 0.45, translate: '0 3px' },
-          { opacity: 1, translate: '0' },
-        ],
-        { duration: 400, easing: 'ease-out' }
-      );
-    }
+    const resizeNeeded = !before || favorite.hidden === heart || trash.hidden === bin;
+    if (!before) strip.hidden = false;
+    if (!sameTrack(before, s) || before.title !== s.title) serial++;
     text(title, s.title);
-    const artist = get('.artist');
-    text(artist, s.artist || '');
-    artist.hidden = !s.artist;
-    text(
-      get('.source'),
-      [s.ready ? 'Ready' : !playing ? 'Paused' : '', s.output].filter(Boolean).join(' · ') || 'Now playing'
-    );
-    if (!before || playing !== !!before.playing) {
-      label(toggle, playing ? 'Pause' : 'Play');
-      get('svg.play').style.display = playing ? 'none' : '';
-      get('svg.pause').style.display = playing ? '' : 'none';
-    }
+    label(toggle, playing ? 'Pause' : 'Play');
     if (favorite.hidden === heart) favorite.hidden = !heart;
     if (trash.hidden === bin) trash.hidden = !bin;
     label(favorite, s.favorite ? 'Remove from favorites' : 'Add to favorites');
-    if (!before || !!s.favorite !== !!before.favorite) {
+    if (!before || !!s.favorite !== !!before.favorite)
       favorite.setAttribute('aria-pressed', String(!!s.favorite));
-      if (s.favorite && sameTrack(before, s) && !reduced.matches) {
-        get('.heart').animate([{ scale: 0.88 }, { scale: 1.2 }, { scale: 1 }], {
-          duration: 360,
-          easing: 'ease-out',
-        });
-      }
-    }
-    label(trash, 'Trash song');
     if (selection.hidden) pick(toggle, !!root.activeElement || selection.classList.contains('picked'));
-    if (get('.time').hidden !== !!s.ready) get('.time').hidden = !!s.ready;
     const q = fraction(s);
     if (!sameTrack(before, s) || !playing || progress == null || q == null || Math.abs(progress - q) > 0.035)
       progress = q;
-    text(get('.number'), q == null ? (s.live ? 'Live' : '—') : Math.ceil(100 - q * 100 - 1e-8) + '%');
-    text(get('.caption'), q == null ? (s.live ? 'stream' : 'remaining') : 'remaining');
     if (resizeNeeded) resize();
   }
 
@@ -368,7 +368,7 @@ export function mountPlayer(parent, provider) {
         else await provider.play(song);
       } else if (button === favorite) {
         await provider.favorite(song, !song.favorite);
-        if (!closed) say(song.favorite ? 'Removed from favorites' : 'Added to favorites');
+        // The heart fills or empties in place. No extra text over the scene.
       } else if (button === confirm) {
         await provider.trash(song);
         if (!closed) say(provider.trashed || 'Song moved to trash');
@@ -434,11 +434,25 @@ export function mountPlayer(parent, provider) {
         const dt = Math.min(0.12, (now - lastFrame) / 1000);
         progress += (fraction(current) - progress) * (1 - Math.exp(-dt * 9));
       }
-      art.draw(now, progress, current.playing, reduced.matches);
+      art.draw(now, progress, current.playing, reduced.matches, {
+        serial,
+        title: current.title,
+        playing: !!current.playing,
+        favorite: !!current.favorite,
+        focus: pending ? -1 : main.indexOf(selection),
+        waiting: main.findIndex((b) => b.classList.contains('waiting')),
+      });
       lastFrame = now;
     }
+    if (!ask.hidden || !notice.hidden) messageArt(now);
+    else if (current && !trash.hidden && prepared !== edition() && prepareType(captions, false, 1.15))
+      prepared = edition();
     animation = requestAnimationFrame(tick);
   }
+  root.addEventListener('pointerover', (event) => {
+    const button = event.target.closest('button');
+    if (button && !pending && choices().includes(button)) pick(button, false);
+  });
   root.addEventListener('pointerdown', () => {
     pressed = current;
   });
@@ -471,7 +485,7 @@ export function mountPlayer(parent, provider) {
     destroy() {
       closed = true;
       watch.disconnect();
-      marquee?.cancel();
+
       clearTimeout(hideTimer);
       cancelAnimationFrame(animation);
       host.remove();

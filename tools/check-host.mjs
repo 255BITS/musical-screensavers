@@ -10,12 +10,13 @@ const child = 'http://127.0.0.2:18757';
 const path = child + '/' + 'f0'.repeat(24) + '/';
 const files = new Map(
   await Promise.all(
-    ['art', 'controls', 'seals'].map(async (name) => [
+    ['art', 'controls', 'seals', 'network', 'stamps', 'press', 'ink', 'vessels'].map(async (name) => [
       parent + '/' + name + '.js',
       await readFile('src/transport/' + name + '.js'),
     ])
   )
 );
+const book = await readFile('models/letterpress/alphabets.bin');
 const viewer = await readFile('dist/midwinter-express/index.html');
 const fallback = process.argv.includes('--canvas');
 const width = Number(process.env.WIDTH || (fallback ? 960 : 1920));
@@ -36,7 +37,11 @@ try {
         contentType: 'text/html',
         body: `<!doctype html><style>body{margin:0;background:#080a1a}iframe{display:block;width:100vw;height:100vh;border:0}</style>
        <script type=module>
-       import {mountPlayer} from './controls.js';
+       import {mountPlayer,warmPlayer} from './controls.js';
+       warmPlayer();
+       import {installAlphabet,letter} from './press.js';
+       installAlphabet(new Uint8Array(await (await fetch('./alphabets.bin')).arrayBuffer()));
+       window.readyType = !!letter('E',true) && !!letter('E',false);
        const viewer=document.createElement('iframe');
        viewer.inert=true;
        viewer.sandbox='allow-scripts allow-same-origin';
@@ -62,15 +67,17 @@ try {
            });
          } else if(e.data?.type==='midwinter-scene' && controls){
            controls.scene(e.data);
-           const {from,to,phase,reveal,notes}=e.data;
+           const {from,to,phase,reveal,notes,script,direction}=e.data;
            const now=performance.now();
-           window.events.push({from,to,phase,now,delay:now-last,length:reveal?.length,active:notes?.some(x=>x!==0)});
+           window.events.push({from,to,phase,now,delay:now-last,length:reveal?.length,active:direction?.length===12&&direction.some(x=>x!==0)&&notes?.some(x=>x!==0)&&script?.length===72&&script?.some(x=>x!==0)});
            last=now;
          }
        });
        document.body.append(viewer);
        </script>`,
       });
+    if (url === parent + '/alphabets.bin')
+      return route.fulfill({ contentType: 'application/octet-stream', body: book });
     if (files.has(url)) return route.fulfill({ contentType: 'text/javascript', body: files.get(url) });
     if (url === path + 'index.html') return route.fulfill({ contentType: 'text/html', body: viewer });
     if (url.startsWith(path + 'bands.json?')) {
@@ -84,6 +91,7 @@ try {
   await page.goto(parent);
   const host = page.locator('.midwinter-player');
   await host.locator('h2').waitFor();
+  assert.ok(await page.evaluate(() => window.readyType));
   const gpu = await page.frames()[1].evaluate(() => {
     const gl = document.querySelector('canvas').getContext('webgl2');
     return gl?.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL) || 'Canvas';
@@ -149,7 +157,8 @@ try {
     assert.ok(await heart.evaluate((el) => el === window.target && el.matches(':focus')));
     assert.deepEqual(await heart.boundingBox(), rect);
     assert.equal(await heart.getAttribute('aria-pressed'), 'true');
-    assert.equal(await host.locator('.number').innerText(), '68%');
+    assert.equal(await host.locator('.number,.time,.artist,.source').count(), 0);
+    assert.equal(await host.locator('h2').textContent(), 'Electric Reef');
     assert.deepEqual(await page.evaluate(() => window.actions), ['heart', 'pause', 'play']);
   }
   assert.deepEqual(errors, []);

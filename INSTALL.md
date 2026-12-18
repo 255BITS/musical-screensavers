@@ -6,11 +6,11 @@ Leave **midwinter-express** selected. The regular entry follows the Bazzite mach
 
 ## Control your music
 
-In **Framework Home** on the paired Bazzite TV, start either animation and use the **D-pad** to select Play or Pause, Favorite or Trash. **A** or **OK** activates a button. **B** cancels a trash prompt or closes the animation. If the player is idle, press A once to preview a song and again to start. Track information follows **This TV** or **Soundbar**, including the soundbar's group and queues started from a laptop. The marker shows elapsed time and the number shows the percentage left. If the player cannot report timing, the percentage displays a dash.
+In **Framework Home** on the paired Bazzite TV, start either animation and use the **D-pad** to select Play or Pause, Favorite or Trash. **A** or **OK** activates a button. **B** cancels a trash prompt or closes the animation. If the player is idle, press A once to preview a song and again to start. Playback follows the TV or the soundbar, including its group and queues started from a laptop. Only the song title appears. A light travels with the music when the player provides a clock.
 
 Update the [Framework Home TV dashboard](https://github.com/255BITS/framework-home/tree/main/bazzite) for the controls. Its Shared library remembers favorites. Trash asks for confirmation and moves the named song to **Deleted** across the house. Restore it from **Music → Deleted**. An unrecognized source can drive the visuals without library access. Steam's own idle screen still dismisses on input.
 
-For an independent player with three included tracks, download [now-playing.html](https://github.com/255BITS/musical-screensavers/releases/download/v1.7.0/now-playing.html) and open it locally. Press Space to begin. See [PLAYER.md](PLAYER.md) to use your own callbacks or add the optional heart and trash buttons.
+For an independent player with three included tracks, download [now-playing.html](https://github.com/255BITS/musical-screensavers/releases/download/v1.8.0/now-playing.html) and open it locally. Press Space to begin. See [PLAYER.md](PLAYER.md) to use your own callbacks or add the optional heart and trash buttons.
 
 ## Install in Steam Game Mode
 

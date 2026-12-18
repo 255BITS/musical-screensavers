@@ -24,7 +24,7 @@ def load(folder, name, count=N):
     meta = json.loads((folder / f"{name}.json").read_bytes())
     data = (folder / f"{name}.pgn").read_bytes()
     width = meta["z_dim"]
-    hidden = 32 if name == "counterpoint" else H
+    hidden = 32 if name in ("counterpoint", "calligraphy") else H
     if (
         hashlib.sha256(data).hexdigest() != meta["sha256"]
         or data[:12] != struct.pack("<4sHHHH", b"PGN3", hidden, count, width, CHANNELS)

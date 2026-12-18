@@ -1,7 +1,7 @@
-"""Check a music ribbon checkpoint and print validation, holdout and unseen score metrics.
+"""Check the music ribbon and lettering on validation, holdout and unseen scores.
 
-Use --trials only for the comparison archive. The release check runs directly
-on models/counterpoint.pgn and verifies the exported prior as well as G.
+Use --trials only for the comparison archive. The release check verifies
+the exported prior and G of the selected instrument.
 """
 
 import argparse
@@ -12,13 +12,11 @@ from audit_crossings import check_motion, probe, validation, verify
 from audition import load
 from crossings import PARTICLES, target
 
-NAME = "counterpoint"
-
 
 @torch.no_grad()
-def instrument(folder, split):
-    net, prior, _ = load(folder, NAME, PARTICLES)
-    data = probe(NAME, split)
+def instrument(folder, split, name):
+    net, prior, _ = load(folder, name, PARTICLES)
+    data = probe(name, split)
     x = data.x
     z = prior.repeat(4, 1)
     n = len(x)
@@ -30,12 +28,12 @@ def instrument(folder, split):
     # that ignores the music could still learn a good static scene sketch.
     generator = torch.Generator().manual_seed(241)
     style = torch.rand(n, 6, generator=generator) * 2 - 1
-    reference = target(NAME, x, style)
+    reference = target(name, x, style)
     gains = []
     for band in [slice(0, 6), slice(6, 15), slice(15, 16)]:
         other = x.clone()
         other[:, band] = x[:, band].roll(137, 0)
-        force = (target(NAME, other, style) - reference).abs().mean()
+        force = (target(name, other, style) - reference).abs().mean()
         changed = net(torch.cat((z, other), 1))
         gains.append(((response - changed).abs().mean() / force).item())
     # Test prior collapse at one fixed input, before interpolation or clipping.
@@ -54,25 +52,25 @@ def instrument(folder, split):
     }
 
 
-def audit(folder):
-    meta, held = verify(folder, NAME)
-    _, unseen = verify(folder, NAME, "reef")
+def audit(folder, name="counterpoint"):
+    meta, held = verify(folder, name)
+    _, unseen = verify(folder, name, "reef")
     results = {"validation": validation(meta), "holdout": held, "unseen": unseen}
-    results["reroll_ratio"] = check_motion(folder, NAME)
-    results["instrument"] = instrument(folder, "holdout")
-    results["new_score"] = instrument(folder, "reef")
+    results["reroll_ratio"] = check_motion(folder, name)
+    results["instrument"] = instrument(folder, "holdout", name)
+    results["new_score"] = instrument(folder, "reef", name)
     return meta, results
 
 
-def compare(root, release):
+def compare(root, release, name="counterpoint"):
     trials = [
-        (folder, *verify(folder, NAME))
-        for folder in sorted(p.parent for p in root.glob("*/counterpoint.json"))
+        (folder, *verify(folder, name))
+        for folder in sorted(p.parent for p in root.glob(f"*/{name}.json"))
     ]
     if not trials:
-        raise ValueError("Missing Counterpoint trials")
+        raise ValueError(f"Missing {name} trials")
     winner = min(trials, key=lambda row: (validation(row[1]), row[1]["steps"]))
-    if winner[1]["sha256"] != verify(release, NAME)[0]["sha256"]:
+    if winner[1]["sha256"] != verify(release, name)[0]["sha256"]:
         raise ValueError("Release does not match best validation score")
     print(
         "trial seed latent pack temporal steps selected validation W1 velocity variation aligned shuffled"
@@ -96,14 +94,17 @@ def compare(root, release):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--name", choices=["counterpoint", "calligraphy"], default="counterpoint"
+    )
     p.add_argument("--trials", type=Path)
     p.add_argument("--models", type=Path, default=Path("models"))
     args = p.parse_args()
     torch.set_num_threads(1)
     if args.trials:
-        compare(args.trials, args.models)
+        compare(args.trials, args.models, args.name)
     else:
-        meta, result = audit(args.models)
+        meta, result = audit(args.models, args.name)
         print(meta["name"], meta["selected"], meta["sha256"])
         for k, value in result.items():
             print(k, value)

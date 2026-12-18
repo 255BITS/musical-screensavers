@@ -138,7 +138,8 @@ export function eclipse(models, seed) {
 // A moving nave of twelve twisted bays. Build the glass, its embossed
 // leading, and the floating ribs from the same continuous cross-section.
 const nave = `
-  float phase(float z){return z-.58*swift;}
+  float advance(){return .478*swift;}
+  float phase(float z){return z-advance();}
   vec3 tunnel(float a,float z,float depth){
     float wave=phase(z);
     float ray=cos(6.*a+.44*sin(.87*wave));
@@ -214,7 +215,11 @@ export function vitrail(models, seed) {
     float trim=stroke(bars-.042,.018)+.6*stroke(rim-.053,.014);
     float anther=stroke(r-.09,.038)+stroke(knot-.127,.014);
     float typ=.37+.21*glass.z+.21*flower.z;
-    typ+=.19*sign(petal)+.097*sign(panel)+.123*sign(tip)+.16*sign(knot-.26);
+    // Filter the glass boundaries in screen space. A thin petal should
+    // pass continuously across a pixel as the camera travels through it.
+    vec4 borders=vec4(petal,panel,tip,knot-.26);
+    vec4 w=max(vec4(.0001),fwidth(borders)*.78);
+    typ+=dot(2.*smoothstep(-w,w,borders)-1.,vec4(.19,.097,.123,.16));
     vec3 ink=ramp(typ+.091*leaf+.18*wash.x);
     vec3 halo=mix(dye[0],dye[2],sat(.62+.42*flint.z+.42*leaf));
     float pulse=bell(2.53*sin(depth*.42+swift*1.46+inflect.z));
@@ -222,7 +227,7 @@ export function vitrail(models, seed) {
     float pane=(.083+.31*vol+.22*cloud+.18*flower.y+.37*pulse*punch.w);
     vec3 color=ink*max(.05,pane)*joint*(1.-.68*spoke);
     color+=mix(halo,dye[1],.46)*bell(veins*8.)*joint*(.19+.47*punch.y);
-    color+=halo*anther*(.64+.76*glintHit.z)+vec3(1.,.57,.21)*(.38*trim+.13*glint);
+    color+=halo*anther*(.58+.81*glintHit.z+.16*glintHit.x)+vec3(1.,.57,.21)*(.38*trim+.13*glint);
     color*=.31+.71*bell((depth-5.21)*.23);
     color*=.54+.69*smoothstep(.0,.108,bars);
     float haze=smoothstep(7.,26.,depth);
@@ -238,7 +243,7 @@ export function vitrail(models, seed) {
     4,
     `
     float arch=floor(id/12.);
-    float d=mod(2.9*arch+1.27-.58*swift,46.4);
+    float d=mod(2.9*arch+1.27-advance(),46.4);
     float z=1.27-d;
     float x=st.x;
     float across=.11*(st.y-.5);
@@ -256,7 +261,7 @@ export function vitrail(models, seed) {
     w,
     1104,
     `
-    float z=mod(.58*swift+id*.35157,31.)-29.8;
+    float z=mod(advance()+id*.35157,31.)-29.8;
     float a=tau*fract(id*.618034);
     p=tunnel(a,z,-.37-.27*A.x-.152*B.z-.15*C.w);
     size=.025+.06*sq(F.y)+.027*punch.z;
