@@ -1,7 +1,7 @@
 import { constants, deflateRawSync } from 'node:zlib';
 
 import { digits } from '../src/digits.js';
-import { ordered } from '../src/weights.js';
+import { magnitudeOrder, ordered } from '../src/weights.js';
 
 export function encodePairs(bytes) {
   const out = Buffer.allocUnsafe(Math.ceil((bytes.length * 16) / 13));
@@ -27,14 +27,14 @@ export function encodePairs(bytes) {
 
 // Group equal-significance bytes of adjacent floats before DEFLATE.
 // The original header and weights round-trip exactly, including the prior.
-export function packModel(bytes) {
+export function packModel(bytes, strategy = constants.Z_HUFFMAN_ONLY) {
   if (bytes.length % 4) throw Error('Expected a four-byte aligned model');
   const order = Buffer.allocUnsafe(bytes.length);
   const n = bytes.length / 4;
   for (let j = 0; j < 4; j++) for (let i = 0; i < n; i++) order[j * n + i] = bytes[i * 4 + j];
   // Short Huffman blocks separate near-random mantissas from the much
   // narrower exponent distribution. Reuse the same lossless viewer decoder.
-  const packed = deflateRawSync(order, { strategy: constants.Z_HUFFMAN_ONLY, memLevel: 5 });
+  const packed = deflateRawSync(order, { strategy, memLevel: 5 });
   return '~' + encodePairs(packed);
 }
 
@@ -74,6 +74,8 @@ export function packGroup(table) {
     const key = anchor(group);
     const base = group.get(key);
     const diff = Buffer.allocUnsafe(base.length);
+    const order = magnitudeOrder(base);
+    const sorted = Buffer.allocUnsafe(base.length);
     for (const [name, bytes] of group) {
       if (name === key) continue;
       for (let i = 0; i < bytes.length; i += 4) {
@@ -82,7 +84,12 @@ export function packGroup(table) {
         const d = ordered(bytes.readInt32LE(i)) - ordered(base.readInt32LE(i));
         diff.writeInt32LE((d << 1) ^ (d >> 31), i);
       }
-      const delta = [key, packModel(diff)];
+      // The high bytes often contain a long run of zeros when
+      // consecutive references have the same order of magnitude.
+      for (let i = 0; i < order.length; i++) sorted.writeInt32LE(diff.readInt32LE(4 * order[i]), 4 * i);
+      const simple = packModel(diff);
+      const grouped = packModel(sorted, constants.Z_RLE);
+      const delta = grouped.length + 2 < simple.length ? [key, grouped, 9] : [key, simple];
       if (JSON.stringify(delta).length < packed[name].length) packed[name] = delta;
     }
   }

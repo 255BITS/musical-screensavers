@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodePairs, digits } from '../src/digits.js';
-import { groupDecoder } from '../src/weights.js';
+import { groupDecoder, magnitudeOrder, ordered } from '../src/weights.js';
 import { encodePairs, packGroup, packModel } from '../tools/weights.mjs';
 
 test('model text survives JSON and script embedding for every tail size', () => {
@@ -52,4 +52,37 @@ test('the grouped codec round-trips all bits, even across signed zero and overfl
   }
   assert.throws(() => groupDecoder({ bad: ['bad', encoded.single] })('bad'), /reference/);
   assert.throws(() => groupDecoder({ base: encoded.single, bad: ['base', packModel(b)] })('bad'), /delta/);
+});
+
+test('the reference alone fixes a stable order and both delta formats can share it', () => {
+  const words = [
+    0x80000000, 0x3fc00000, 0xffffffff, 0x00000001, 0x80000001, 0xbf800000, 0x3f900000, 0x7f800000,
+  ];
+  const base = Buffer.alloc(4 * words.length);
+  const expected = Buffer.alloc(base.length);
+  const low = Buffer.alloc(base.length);
+  words.forEach((w, i) => {
+    const v = words[words.length - 1 - i];
+    base.writeUInt32LE(w, 4 * i);
+    expected.writeUInt32LE(v, 4 * i);
+    const d = ordered(v) - ordered(w);
+    low.writeInt32LE((d << 1) ^ (d >> 31), 4 * i);
+  });
+  const order = magnitudeOrder(base);
+  assert.deepEqual([...order], [0, 3, 4, 5, 6, 1, 7, 2]);
+  const permutation = Buffer.alloc(base.length);
+  order.forEach((at, i) => permutation.writeInt32LE(low.readInt32LE(4 * at), 4 * i));
+  const decode = groupDecoder({
+    base: packModel(base),
+    old: ['base', packModel(low)],
+    current: ['base', packModel(permutation), 9],
+    unknown: ['base', packModel(low), 8],
+  });
+  for (const key of ['current', 'base', 'old', 'current']) {
+    const copy = decode(key);
+    assert.equal(Buffer.compare(copy, key === 'base' ? base : expected), 0);
+    copy.fill(0);
+  }
+  assert.throws(() => decode('unknown'), /ordering/);
+  assert.throws(() => magnitudeOrder(base.subarray(1)), /reference/);
 });

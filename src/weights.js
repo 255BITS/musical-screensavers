@@ -29,6 +29,22 @@ export function ordered(word) {
   return word ^ ((word >> 31) & 0x7fffffff);
 }
 
+// Given a reference, use only its exponent and leading fraction bit
+// to visit nearby magnitudes consecutively. Relative changes in small
+// weights tend to be larger. Stable counting sort makes the same order
+// available at both ends without storing or transmitting a permutation.
+export function magnitudeOrder(bytes) {
+  if (bytes.length % 4) throw Error('Invalid weight reference');
+  const n = bytes.length / 4;
+  const offsets = new Uint32Array(513);
+  const order = new Uint32Array(n);
+  const bucket = (i) => ((bytes[4 * i + 3] & 127) << 2) | (bytes[4 * i + 2] >> 6);
+  for (let i = 0; i < n; i++) offsets[bucket(i) + 1]++;
+  for (let i = 1; i < offsets.length; i++) offsets[i] += offsets[i - 1];
+  for (let i = 0; i < n; i++) order[offsets[bucket(i)]++] = i;
+  return order;
+}
+
 // A delta has one standalone reference from the same size class. No
 // reference chains, and no need to load every model on the first frame.
 export function groupDecoder(table) {
@@ -36,20 +52,25 @@ export function groupDecoder(table) {
   return (name) => {
     const entry = table[name];
     if (typeof entry === 'string') return unpackModel(entry);
-    const [key, payload] = entry;
+    const [key, payload, mode] = entry;
     if (typeof table[key] !== 'string') throw Error('Invalid weight reference');
-    if (!anchors.has(key)) anchors.set(key, unpackModel(table[key]));
-    const base = anchors.get(key);
+    if (!(entry.length === 2 || (entry.length === 3 && mode === 9))) throw Error('Invalid weight ordering');
+    if (!anchors.has(key)) anchors.set(key, { base: unpackModel(table[key]) });
+    const anchor = anchors.get(key);
+    const { base } = anchor;
     const bytes = unpackModel(payload);
     if (base.length !== bytes.length || bytes.length % 4) throw Error('Invalid weight delta');
     const ref = new DataView(base.buffer, base.byteOffset, base.length);
     const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    const order = mode === 9 ? (anchor.order ??= magnitudeOrder(base)) : null;
+    const result = order ? new DataView(new ArrayBuffer(bytes.length)) : data;
     for (let i = 0; i < bytes.length; i += 4) {
+      const at = order ? 4 * order[i / 4] : i;
       const code = data.getInt32(i, true);
       const delta = (code >>> 1) ^ -(code & 1);
-      const value = ordered(ref.getInt32(i, true)) + delta;
-      data.setInt32(i, ordered(value), true);
+      const value = ordered(ref.getInt32(at, true)) + delta;
+      result.setInt32(at, ordered(value), true);
     }
-    return bytes;
+    return new Uint8Array(result.buffer, result.byteOffset, result.byteLength);
   };
 }
