@@ -4,7 +4,15 @@ import { readFileSync } from 'node:fs';
 import { createCanvas } from '@napi-rs/canvas';
 import { readScene, sceneFeed } from '../src/transport/art.js';
 import { sceneLight } from '../src/transport/cue.js';
-import { cells, daylight, aperture, incident, meter } from '../src/transport/light.js';
+import {
+  edgeInputs,
+  exposureAt,
+  cells,
+  daylight,
+  aperture,
+  incident,
+  meter,
+} from '../src/transport/light.js';
 import { passage } from '../src/transport/flight.js';
 import { Exposure } from '../src/transport/exposure.js';
 import { generator, lanes, nibs, vertices, phrasing } from '../src/transport/nibs.js';
@@ -145,7 +153,8 @@ test('meter never blocks a cue or attaches a late sample to the wrong world', as
 
 test('only bounded local meter, music and geometry arrays enter the host', () => {
   for (const bad of [null, {}, 'Red Heat', new Float32Array(16), new Uint8Array(51)]) {
-    const frame = readScene({ ...msg('keys'), light: bad, memory: bad, caption: bad });
+    const frame = readScene({ ...msg('keys'), light: bad, memory: bad, caption: bad, veil: bad });
+    assert.equal(frame.veil, null);
     assert.equal(frame.light, null);
     assert.equal(frame.memory, null);
     assert.equal(frame.caption, null);
@@ -274,6 +283,62 @@ test('a full crossing leaves one title in place and lets the next material carry
   drawLine(c, take, stage, change, sound, plate, spot);
   assert.equal(spot.finish, 'argent');
   assert.notDeepEqual(spot.release.ribbon, spot.gather.ribbon);
+});
+
+test('a scene changing at the top of the screen reaches the name before the lower controls', () => {
+  const veil = Uint8Array.from({ length: 640 }, (_, i) => (i < 256 ? 255 : 0));
+  assert.equal(exposureAt(veil, 0, 0), 1);
+  assert.equal(exposureAt(veil, 1, 1), 0);
+  assert.ok(Math.abs(exposureAt(veil, 0.5, 0.4) - 0.5) < 1e-6);
+  const cue = edgeInputs(veil, 0.3, 0.4, 0.41);
+  assert.ok(cue[6] < -0.98);
+  assert.equal(cue[5], 0);
+  assert.equal(cue[8], 1);
+  assert.ok(cue.every((x) => Math.abs(x) <= 1));
+  const paper = createCanvas(1280, 720).getContext('2d');
+  function draw(field) {
+    const plate = new Exposure(createCanvas(1, 1));
+    const take = takeFor();
+    const frame = readScene({
+      ...msg('medusa'),
+      to: 'railway',
+      phase: 0.5,
+      veil: field,
+      reveal: new Uint8Array(128),
+    });
+    const layout = setting(readScene(msg('medusa')), stage, take, script);
+    const spot = (take.spot = { ...layout, line: take.line, stage, cy: 144, y: 0.2, pens: nibs(take.line) });
+    spot.gather = passage(spot, stage, memory, false, spot.start);
+    drawLine(paper, take, stage, frame, sound, plate);
+    assert.ok(spot.ornaments.has('cinders'));
+    return spot.contour;
+  }
+  const bright = draw(veil),
+    dark = draw(new Uint8Array(640));
+  assert.ok(bright.cover.every((x) => x > 0.85));
+  assert.ok(dark.cover.every((x) => x < 0.15));
+  assert.notDeepEqual(bright.samples, dark.samples);
+  assert.notDeepEqual(bright.edge, dark.edge);
+});
+
+test('a reflected word joins the ripples on arrival at a lake and leaves with the lake', () => {
+  const c = createCanvas(1280, 720).getContext('2d');
+  const plate = new Exposure(createCanvas(1, 1));
+  const take = takeFor();
+  const dry = readScene(msg('medusa'));
+  const spot = drawLine(c, take, stage, dry, sound, plate);
+  assert.ok(!spot.water);
+  const wet = readScene({ ...msg('medusa'), to: 'mirage', phase: 0.72, veil: new Uint8Array(640).fill(196) });
+  drawLine(c, take, stage, wet, sound, plate);
+  const a = spot.water.slice();
+  assert.equal(a.length, 28 * 8);
+  assert.ok(a.every((v) => Number.isFinite(v) && Math.abs(v) <= 1));
+  assert.ok(new Set(a).size > 200);
+  drawLine(c, take, stage, wet, { ...sound, memory: memory.map((x) => -x) }, plate);
+  assert.notDeepEqual(spot.water, a);
+  const b = spot.water.slice();
+  drawLine(c, take, stage, dry, { ...sound, clock: 5 }, plate);
+  assert.deepEqual(spot.water, b);
 });
 
 test('the GPU uses more direct prior samples without moving the first glyph or redrawing the nib', () => {

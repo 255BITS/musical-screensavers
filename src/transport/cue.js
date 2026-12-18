@@ -4,22 +4,25 @@ import { Response } from '../radio/response.js';
 import { counterpoint } from './counterpoint.js';
 import { grid, trace } from '../transitions/paper.js';
 
-// Sample the same learned transition that draws the scene. Two scan lines
-// pass through the controls and the song's progress ribbon. This lets a lens
-// change the middle first, or a wave travel from either side. No GPU readback.
-const width = 64;
-function scanLines() {
-  const mask = { data: new Uint8ClampedArray(width * 8) };
-  const rim = { data: new Uint8ClampedArray(width * 8) };
+import { veilWidth as width, veilHeight as height } from './light.js';
+
+// Sample the learned transition at the actual height of the ink. The
+// bottom two rows also supply the controls and the progress ribbon.
+// All ten rows come from the same mask, with no GPU readback.
+export function scanLines() {
+  const mask = { data: new Uint8ClampedArray(width * height * 4) };
+  const rim = { data: new Uint8ClampedArray(width * height * 4) };
   let field, serial, aspect;
   return (pass, ratio) => {
     if (serial !== pass.serial || aspect !== ratio) {
       serial = pass.serial;
       aspect = ratio;
-      field = grid(pass, width, 10, ratio).subarray(8 * width * 5);
+      field = grid(pass, width, height, ratio);
     }
     trace(pass, field, mask, rim, ratio);
-    return Uint8Array.from({ length: width * 2 }, (_, i) => 255 - mask.data[i * 4 + 3]);
+    const veil = new Uint8Array(width * height);
+    for (let i = 0; i < veil.length; i++) veil[i] = 255 - mask.data[i * 4 + 3];
+    return veil;
   };
 }
 
@@ -127,6 +130,7 @@ export function sceneCues(send, nets, seed) {
       const to = 127 * Math.min(1, Math.max(-1, pose?.[i] ?? 0));
       return Math.round(to * phase + (source?.[i] ?? to) * (1 - phase));
     });
+    const veil = pass ? scan(pass, ratio) : null;
     previous = name;
     last = time;
     moving = !!pass;
@@ -145,7 +149,8 @@ export function sceneCues(send, nets, seed) {
           )
         : null,
       memory: Int8Array.from(sound.memory.data, (v) => Math.round(127 * Math.max(-1, Math.min(1, v)))),
-      reveal: pass ? scan(pass, ratio) : null,
+      veil,
+      reveal: veil ? veil.subarray(veil.length - width * 2) : null,
       notes: perform(ticks, name, pass, sound.memory.data),
       script: write(ticks, name, pass, sound.memory.data),
       strike: sound.punch[3],

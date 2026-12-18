@@ -35,6 +35,8 @@ SOURCES = {
     "hairline": "learned-strokes",
     "glaze": "incident-light",
     "swash": "musical-baselines",
+    "crosslight": "transition-ink",
+    "moonglade": "musical-reflection",
     "rubato": "song-phrasing",
     **dict.fromkeys(TRAILS, "musical-trails"),
     **dict.fromkeys(CARDS, "holiday-ink"),
@@ -55,7 +57,28 @@ def readings(name, split):
     return torch.tensor(values[start : start + sizes[index]], dtype=torch.float32) / 127
 
 
+@cache
+def crossing_edges(split):
+    # Adjacent frames of the actual twelve masks and their measured song.
+    data = gzip.decompress(Path(__file__).with_name("ink-edge.bin.gz").read_bytes())
+    sizes = struct.unpack_from("<5I", data)
+    if len(data) != 20 + 30 * sum(sizes):
+        raise ValueError("Invalid crossing edge table")
+    index = ("train", "valid", "holdout", "reef", "afterimages").index(split)
+    values = np.frombuffer(data, dtype="i1", offset=20).reshape(-1, 30)
+    start = sum(sizes[:index])
+    return torch.tensor(values[start : start + sizes[index]], dtype=torch.float32) / 127
+
+
 def draw(name, split, rng, count, sample, observations):
+    if name == "crosslight":
+        pair = sample(crossing_edges(split))
+        anchor = torch.rand(count, 1, generator=rng) * 2 - 1
+
+        def mark(samples):
+            return torch.cat((samples[:, :10], anchor, samples[:, 10:]), 1)
+
+        return tuple(map(mark, pair.chunk(2, dim=1)))
     if name in STILLS:
         return sample(readings(name, split)).split((16, 8), dim=1)
     now, past = sample(observations("memory", split)).chunk(2, dim=1)
@@ -64,6 +87,33 @@ def draw(name, split, rng, count, sample, observations):
 
     def random():
         return torch.rand(count, 1, generator=rng)
+
+    if name == "moonglade":
+        # Three counter-travelling waves on a foreshortened surface.
+        u, wind, light, colour = (random() * 2 - 1 for _ in range(4))
+        a, b, c = (random() * math.tau for _ in range(3))
+
+        def water(dt, music):
+            slow, middle, fine = a - 0.73 * dt, b - 1.64 * dt, c + 1.21 * dt
+            return torch.cat(
+                (
+                    u,
+                    2 * u.square() - 1,
+                    slow.sin(),
+                    slow.cos(),
+                    middle.sin(),
+                    middle.cos(),
+                    fine.sin(),
+                    fine.cos(),
+                    wind,
+                    light,
+                    colour,
+                    music[:, [4, 5, 6, 3, 15]],
+                ),
+                1,
+            )
+
+        return water(0, now), water(0.019 + 0.056 * random(), past)
 
     if name in CARDS:
         # In a single hand, vary where and when each line becomes ink.
@@ -169,6 +219,72 @@ def target(name, x, style, measured):
             1,
         )
         return (measured * 1.16 + tilt).tanh()
+    if name == "crosslight":
+        # The moving front can catch ink above and below the control rail.
+        # Learn its weight and direction and the local colour hand-off.
+        p, l, r, up, down, dx, dy, k, edge, phase, u, bass, mid, air, tap, rise = (
+            x.unbind(1)
+        )
+        reach = 0.5 + 0.5 * edge
+        bow = 0.46 * (p - phase) + 0.23 * k
+        return torch.stack(
+            (
+                0.63 * dx - 0.39 * dy - 0.19 * u + 0.21 * mid + 0.34 * a,
+                0.86 * dy + 0.23 * dx + bow - 0.42 * bass - 0.16 * tap + 0.31 * b,
+                0.51 * k + 0.37 * u + 0.28 * (r - up) + 0.38 * air + 0.31 * c,
+                0.45 * (l - down) - 0.52 * dy + 0.29 * mid + 0.24 * bass + 0.34 * d,
+                0.67 * edge + 0.48 * air + 0.43 * rise + 0.22 * tap + 0.28 * e,
+                0.71 * p
+                + 0.27 * (l + r + up + down)
+                + 0.31 * phase
+                + 0.23 * mid
+                + 0.23 * f,
+                -0.51 * k
+                + 0.27 * dy
+                + 0.46 * dx
+                - 0.38 * u
+                + 0.21 * mid
+                + 0.31 * b
+                - 0.16 * d,
+                0.31 * (air - bass)
+                + 0.87 * bow
+                + 0.34 * reach
+                + 0.45 * tap
+                + 0.28 * a
+                + 0.22 * f,
+            ),
+            1,
+        ).tanh()
+    if name == "moonglade":
+        u, depth, s, c0, i, j, m, n, wind, light, colour, bass, mid, air, tap, rise = (
+            x.unbind(1)
+        )
+        # Alternating long bars and short glints. A sustained bass note
+        # stretches the upper bands. Treble breaks their trailing edges.
+        swell = 0.58 * s + 0.35 * i + 0.22 * m
+        return torch.stack(
+            (
+                swell + 0.27 * wind + 0.2 * u + 0.28 * bass * c0 + 0.32 * a,
+                0.66 * j + 0.35 * c0 - 0.32 * n - 0.27 * bass + 0.31 * b,
+                0.58 * n - 0.52 * i + 0.32 * mid - 0.25 * u + 0.28 * light + 0.27 * c,
+                0.47 * colour
+                + 0.56 * s
+                + 0.25 * light
+                + 0.33 * (air - bass)
+                + 0.31 * d,
+                0.61 * c0 - 0.33 * m + 0.34 * u + 0.34 * bass + 0.27 * tap + 0.33 * e,
+                0.57 * m + 0.33 * j + 0.45 * air + 0.59 * rise + 0.29 * f,
+                0.65 * i + 0.44 * wind - 0.29 * u + 0.34 * mid + 0.27 * b + 0.19 * f,
+                -0.76 * u
+                + 0.23 * depth
+                + 0.31 * n
+                + 0.31 * tap
+                - 0.27 * j
+                + 0.32 * a
+                - 0.16 * c,
+            ),
+            1,
+        ).tanh()
     if name == "rubato":
         (
             lo,

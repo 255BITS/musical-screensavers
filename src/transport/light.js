@@ -221,3 +221,39 @@ export function incident(field, x, y, out = new Float32Array(16)) {
   out[15] = signed((lum[k] - (t + b + l + r) * 0.25) * 6);
   return out;
 }
+
+// The same 64 × 10 field is used for training and playback. Values are
+// at pixel centres. Extend the outside columns rather than wrapping a
+// wave across the frame as it reaches the first or last letter.
+export const veilWidth = 64,
+  veilHeight = 10;
+export function exposureAt(veil, x, y) {
+  const u = Math.min(veilWidth - 1, Math.max(0, x * veilWidth - 0.5));
+  const v = Math.min(veilHeight - 1, Math.max(0, y * veilHeight - 0.5));
+  const a = Math.min(veilWidth - 2, Math.floor(u));
+  const b = Math.min(veilHeight - 2, Math.floor(v));
+  const j = a + b * veilWidth;
+  const k = j + veilWidth;
+  const top = veil[j] + (veil[j + 1] - veil[j]) * (u - a);
+  const bottom = veil[k] + (veil[k + 1] - veil[k]) * (u - a);
+  return (top + (bottom - top) * (v - b)) / 255;
+}
+
+export function edgeInputs(veil, x, y, phase, out = new Float32Array(10)) {
+  const p = exposureAt(veil, x, y);
+  const l = exposureAt(veil, x - 0.044, y),
+    r = exposureAt(veil, x + 0.044, y);
+  const t = exposureAt(veil, x, y - 0.082),
+    b = exposureAt(veil, x, y + 0.082);
+  out[0] = 2 * p - 1;
+  out[1] = 2 * l - 1;
+  out[2] = 2 * r - 1;
+  out[3] = 2 * t - 1;
+  out[4] = 2 * b - 1;
+  out[5] = r - l;
+  out[6] = b - t;
+  out[7] = signed(2 * p - 0.5 * (l + r + t + b));
+  out[8] = 8 * p * (1 - p) - 1;
+  out[9] = 2 * phase - 1;
+  return out;
+}

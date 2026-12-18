@@ -57,4 +57,14 @@ export const materials = {
 };
 export const trails = [...new Set(Object.values(materials).flatMap(([a, b]) => [a, b]))];
 export const cardPens = ['hoarfrost', 'goldleaf', 'garland'];
-export const pens = ['lightwell', 'hairline', 'rubato', 'swash', 'glaze', ...trails, ...cardPens];
+export const pens = [
+  'lightwell',
+  'hairline',
+  'rubato',
+  'swash',
+  'glaze',
+  'crosslight',
+  'moonglade',
+  ...trails,
+  ...cardPens,
+];

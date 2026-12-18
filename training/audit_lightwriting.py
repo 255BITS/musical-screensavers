@@ -18,6 +18,9 @@ from lightwriting import SOURCES, STILLS
 def channels(name):
     if name in ("hairline", "glaze", "rubato"):
         return list(range(16))
+    if name == "crosslight":
+        # Shuffle the measured edges only, retaining music and position.
+        return list(range(10))
     if name == "lightwell":
         # Retain the proposed position and width.
         return list(range(9)) + list(range(12, 16))

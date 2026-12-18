@@ -1,3 +1,4 @@
+import { facets } from './contour.js';
 import { vertices } from './nibs.js';
 
 // Keep this layer in the trusted player. No album art, text or glyph
@@ -102,7 +103,7 @@ void main(){
 const light = `#version 300 es
 precision highp float;
 uniform sampler2D ink;
-uniform vec4 exposure,water;
+uniform vec4 exposure,water,facet[${2 * facets}];
 out vec4 color;
 vec4 film(vec2 st){return texture(ink,st);}
 vec4 develop(vec4 value) {
@@ -131,12 +132,19 @@ void main(){
   float h=(water.x-gl_FragCoord.y)/exposure.z;
   if(water.y>0. && h>=0. && h<water.y){
     float d=h/water.y;
-    float f=water.z;
-    float j=sin(h*1.63+1.26*f)+0.42*cos(h*2.7+f);
-    float w=smoothstep(0.13,0.83,0.55+0.45*cos(h*4.1+0.9*f));
-    vec2 uv=st+r*vec2((1.77+4.7*d)*j,h*3.38+2.72*j);
-    vec4 gleam=develop(film(uv)+0.32*film(uv+vec2(3.2*r.x,0.)));
-    color+=gleam*(0.12+0.15*w)*(1.-smoothstep(0.42,1.,d))*exposure.x*water.w;
+    float k=d*${facets}.;
+    int i=min(${facets - 1},int(k));
+    vec4 a=facet[2*i],b=facet[2*i+1];
+    float em=water.z;
+    float drift=em*(.043+.178*d)*(a.x+.37*b.z);
+    float streak=em*(.059+.044*b.x);
+    vec2 uv=st+r*vec2(-drift,h+em*(1.53*float(i)/${facets}.-.107*a.y));
+    vec4 gleam=develop(film(uv)+.36*film(uv-r*vec2(streak,0.))+.16*film(uv+r*vec2(.83*streak,0.)));
+    gleam.rgb*=vec3(.9+.12*a.w,.91,1.-.11*a.w);
+    float wave=clamp(.47+.45*a.z+.23*b.y,0.,1.);
+    float fade=(1.-smoothstep(.41,.99,d))*clamp(.78+.3*b.w,0.,1.);
+    float bars=1.-smoothstep(.42+.19*b.y,1.,fract(k));
+    color+=gleam*(.12+.39*wave)*fade*(.19+.81*bars)*exposure.x*water.w;
   }
 }`;
 
@@ -212,7 +220,7 @@ export function glassPen(canvas) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.blendFunc(gl.ONE, gl.ONE);
   gl.disable(gl.DITHER);
-  const reveal = new Float32Array(9);
+  const quiet = new Float32Array(9);
   let stage,
     line,
     ribbon,
@@ -265,8 +273,7 @@ export function glassPen(canvas) {
       ribbon = trail.ribbon;
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, 125, gl.RGBA, gl.FLOAT, ribbon);
     }
-    for (let j = 0; j < 9; j++)
-      reveal[j] = sweeping ? Math.sin(Math.PI * music.crossing((left + (j * span) / 8) / width)) : 0;
+    const reveal = sweeping ? style.pulse : quiet;
     brush.select();
     gl.uniform4f(brush.at('stage'), width, height, density, em);
     gl.uniform4f(brush.at('base'), left, cy, scale, span);
@@ -298,13 +305,13 @@ export function glassPen(canvas) {
     gl.clear(gl.COLOR_BUFFER_BIT);
     print.select();
     gl.bindTexture(gl.TEXTURE_2D, plate);
-    const water = spot.zone === 'river' || spot.zone === 'lake' || spot.zone === 'pond';
+    if (style.facets) gl.uniform4fv(print.at('facet[0]'), style.facets);
     gl.uniform4f(
       print.at('water'),
-      (height - cy - 0.66 * em) * density,
-      water ? 0.68 * em : 0,
-      clock,
-      amount
+      (height - cy - 0.63 * em) * density,
+      style.facets ? 0.76 * em : 0,
+      em,
+      amount * (style.reflection ?? 0)
     );
     gl.uniform4f(print.at('exposure'), opacity, 0.71 + 0.26 * spot.shade, density, 0);
     // Most of the time the ink fits in a narrow strip. Restrict the

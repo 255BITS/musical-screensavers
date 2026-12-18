@@ -1,4 +1,4 @@
-import { cells, daylight } from './light.js';
+import { cells, daylight, veilWidth, veilHeight } from './light.js';
 import { stroke, dot, glint, seal } from './seals.js';
 import { icon } from './ink.js';
 import { prepareSymbol } from './press.js';
@@ -87,6 +87,7 @@ export function readScene(data) {
     a: scores[data.from],
     b: scores[data.to],
     mix: unit(data.phase),
+    veil: data.veil instanceof Uint8Array && data.veil.length === veilWidth * veilHeight ? data.veil : null,
     reveal: data.reveal instanceof Uint8Array && data.reveal.length === 128 ? data.reveal : null,
     notes: data.notes instanceof Int8Array && data.notes.length === 72 ? data.notes : null,
     script: data.script instanceof Int8Array && data.script.length === 72 ? data.script : null,
@@ -353,7 +354,7 @@ export function sceneFeed() {
     }
     if (moving) {
       if (masks.length === 12) masks.shift();
-      masks.push({ mix: next.mix, reveal: next.reveal });
+      masks.push({ mix: next.mix, reveal: next.reveal, veil: next.veil });
     }
     // Carry light until the outgoing world has faded. A direct seek
     // or a new dominant scene must wait for its own meter reading.

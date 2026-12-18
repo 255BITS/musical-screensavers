@@ -1,5 +1,6 @@
-import { incident } from './light.js';
+import { edgeInputs, incident } from './light.js';
 import { generator } from './nibs.js';
+import { materials } from './materials.js';
 import { mix, unit } from './setting.js';
 
 const { sin, cos } = Math;
@@ -15,10 +16,13 @@ function palette(spot) {
     input: new Float32Array(16),
     response: new Float32Array(8),
     samples: new Float32Array(108),
+    edge: new Float32Array(72),
+    cover: new Float32Array(9),
+    pulse: new Float32Array(9),
   });
 }
 
-export function contour(spot, sound, style, reduced) {
+export function contour(spot, sound, style, reduced, frame) {
   const state = palette(spot);
   const { tint, next, gesture, input: x, response: y, samples } = state;
   if (reduced) return samples.fill(0);
@@ -84,6 +88,11 @@ export function contour(spot, sound, style, reduced) {
     samples[p + 10] = 0.21 * tint[k + 6] + 0.22 * a[3];
     samples[p + 11] = 0.15 * tint[k + 7] + 0.33 * a[6];
   }
+  if (style.sweeping) crosslight(spot, sound, style, frame, state);
+  else {
+    state.edge.fill(0);
+    state.transition = null;
+  }
   for (let j = 0; j <= 8; j++) {
     const a = Math.max(0, j - 1),
       b = Math.min(8, j + 1);
@@ -100,4 +109,113 @@ export function sampleAt(row, u) {
   const pos = unit(u) * 8;
   const j = Math.min(7, Math.floor(pos));
   return (i) => mix(row[j * 12 + i], row[j * 12 + i + 12], pos - j);
+}
+
+// The front crosses the name where the ink actually lies, even when the
+// control row is in a different scene. A sharp boundary may travel many
+// pixels in a single frame. Filter the effect on pressure, not the music.
+function crosslight(spot, sound, style, frame, state) {
+  const { input: x, response: y, samples, edge, cover, pulse } = state;
+  const { memory, dt } = sound;
+  const { width, height: em, seed } = spot;
+  const pen = frame.veil ? generator('crosslight') : null;
+  const follow = -Math.expm1(-dt * 14.6);
+  const first = state.transition !== frame.b;
+  state.transition = frame.b;
+  x[11] = memory[4];
+  x[12] = memory[5];
+  x[13] = memory[6];
+  x[14] = memory[3];
+  x[15] = memory[15];
+  const a = frame.a.tone,
+    b = frame.b.tone;
+  for (let j = 0; j <= 8; j++) {
+    const u = j / 8,
+      d = u - 0.5,
+      p = 12 * j,
+      k = 8 * j;
+    const sx = spot.x + d * spot.span;
+    const sy =
+      spot.y + (em * samples[p] + d * style.incline + style.arch * (0.52 - 4 * d * d)) / spot.stage.height;
+    if (pen) {
+      edgeInputs(frame.veil, sx, sy, frame.mix, x);
+      x[10] = 2 * u - 1;
+      pen.run(x, seed + 467, y);
+    } else {
+      // Older hosts only send the two lower scan lines.
+      x[0] = 2 * sound.crossing(sx) - 1;
+      y.fill(0);
+    }
+    const weight = mix(frame.mix, 0.5 + 0.5 * x[0], 0.91);
+    // A retained latent row is evaluated across the complete line.
+    const q = first ? 1 : follow;
+    for (let i = 0; i < 8; i++) edge[k + i] += q * (y[i] - edge[k + i]);
+    const colour = unit(weight + 0.085 * edge[k + 5] * 4 * weight * (1 - weight));
+    cover[j] += q * (colour - cover[j]);
+    const crest = 4 * cover[j] * (1 - cover[j]) * Math.min(1, frame.mix * 9, (1 - frame.mix) * 9);
+    const bend = Math.min(1, width / (em * 3));
+    pulse[j] = crest * unit(0.81 + 0.32 * edge[k + 4] + 0.18 * edge[k + 7]);
+    samples[p] += crest * bend * (0.118 * edge[k + 1] + 0.064 * edge[k]);
+    samples[p + 1] += crest * 0.079 * edge[k + 2];
+    samples[p + 3] += crest * (0.08 + 0.16 * edge[k + 4]);
+    samples[p + 10] += crest * (0.29 * edge[k + 3] + 0.24 * edge[k + 7]);
+    samples[p + 11] += crest * (0.29 + 0.29 * edge[k + 6]);
+    // As the ink acquires the incoming pigment, preserve the local key
+    // light. Both endpoints are exact, even for a very short transition.
+    const dye = (cover[j] - frame.mix) * Math.min(1, frame.mix * 9, (1 - frame.mix) * 9);
+    for (let c = 0; c < 3; c++) {
+      const shift = 16 - 8 * c;
+      const diff = ((b >> shift) & 255) - ((a >> shift) & 255);
+      samples[p + 4 + c] += (0.84 * dye * diff) / 255;
+    }
+  }
+  style.cover = cover;
+  style.pulse = pulse;
+}
+
+const wet = (scene) => ['river', 'lake', 'pond'].includes(materials[scene.name][2]);
+export const facets = 28;
+// The reflection is another performance of the moving line, sampled
+// through a learned field of surface facets. One hand for all ripples.
+export function water(spot, frame, sound, style) {
+  const before = wet(frame.a),
+    after = wet(frame.b);
+  if (!before && !after) return;
+  const q = style.cover?.[4] ?? frame.mix;
+  const amount = mix(+before, +after, q);
+  if (amount <= 0.001) return;
+  const { input: x, response: y } = palette(spot);
+  const { memory, dt, clock } = sound;
+  const sheet = (spot.water ??= new Float32Array(facets * 8));
+  const pen = generator('moonglade');
+  x[8] = spot.features[1];
+  x[9] = 2 * spot.sourcePower - 1;
+  x[10] = spot.features[5];
+  x[11] = memory[4];
+  x[12] = memory[5];
+  x[13] = memory[6];
+  x[14] = memory[3];
+  x[15] = memory[15];
+  const tilt = spot.features[2] * 2.51;
+  const follow = spot.wet ? -Math.expm1(-dt * 19) : 1;
+  for (let j = 0; j < facets; j++) {
+    const d = j / (facets - 1),
+      u = 2 * d - 1;
+    const low = clock * 0.73 + 6.26 * d + tilt;
+    const mid = clock * 1.64 + 22.7 * d - tilt;
+    const high = clock * -1.21 + 51.46 * d + 2.1 * tilt;
+    x[0] = u;
+    x[1] = 2 * u * u - 1;
+    x[2] = sin(low);
+    x[3] = cos(low);
+    x[4] = sin(mid);
+    x[5] = cos(mid);
+    x[6] = sin(high);
+    x[7] = cos(high);
+    pen.run(x, spot.seed + 41, y);
+    for (let k = 0; k < 8; k++) sheet[8 * j + k] += follow * (y[k] - sheet[8 * j + k]);
+  }
+  spot.wet = true;
+  style.facets = sheet;
+  style.reflection = amount;
 }

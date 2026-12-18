@@ -263,6 +263,8 @@ for (const name of names)
             glaze: 'incident-light',
             swash: 'musical-baselines',
             rubato: 'song-phrasing',
+            moonglade: 'musical-reflection',
+            crosslight: 'transition-ink',
             ...Object.fromEntries(cardPens.map((id) => [id, 'holiday-ink'])),
             ...Object.fromEntries(trails.map((id) => [id, 'musical-trails'])),
           }[name] ?? 'scene-pairs'

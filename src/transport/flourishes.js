@@ -1,3 +1,5 @@
+import { plume } from './nibs.js';
+import { materials } from './materials.js';
 import { sampleAt } from './contour.js';
 import { mix, smooth, unit } from './setting.js';
 
@@ -39,16 +41,48 @@ function trace(c, ink, w, weight) {
 
 // Sample the same bundle as the main stroke. Once the name has formed,
 // keep some of its momentum in a small, scene-specific ornament.
-export function flourish(c, take, spot, paint, music, style) {
+export function flourish(c, take, spot, paint, music, style, frame) {
   const strength = smooth((take.enter - 0.58) / 0.42) * (1 - smooth(take.exit * 3.1));
   if (strength <= 0 || take.reduced) return;
+  const before = materials[frame.a.name];
+  const after = materials[frame.b.name];
+  const change = before[0] !== after[0];
+  function show(material, incoming) {
+    const [name, , zone] = material;
+    const blend = (u) => {
+      if (!change) return 1;
+      const x = 8 * u;
+      const i = Math.min(7, Math.floor(x));
+      const p = style.cover ? mix(style.cover[i], style.cover[i + 1], x - i) : frame.mix;
+      return incoming ? p : 1 - p;
+    };
+    let row = spot.gather.ribbon;
+    if (name !== spot.start) {
+      // Each extra hand is sampled once per line. Keep a completed wave
+      // in the new material until the last particle departs.
+      const bank = (spot.ornaments ??= new Map());
+      if (!bank.has(name)) {
+        const heading = spot.gather.axes[1];
+        bank.set(
+          name,
+          plume(name, spot.seed, spot.hand, false, spot.sourcePower, heading, music.memory).data
+        );
+      }
+      row = bank.get(name);
+    }
+    decorate(c, take, spot, paint, music, style, strength, name, zone, row, blend);
+  }
+  if (change && frame.mix < 1) show(before, false);
+  if (!change || frame.mix > 0) show(after, true);
+}
+
+function decorate(c, take, spot, paint, music, style, strength, start, zone, row, blend) {
   const { script, voice, clock: t, air, flash, bass } = music;
   const { line } = take;
-  const { cx, cy, width: w, height: em, scale, features, start, zone, hand } = spot;
+  const { cx, cy, width: w, height: em, scale, features, hand } = spot;
   const { primary, secondary, white } = paint;
   const { incline, arch, wave, phase } = style;
   const s = (spot.tips ??= tips(line));
-  const row = spot.gather.ribbon;
   const lift = unit(0.45 * air + 0.26 * flash + 0.18 * (1 + voice[4]) + 0.31 * wave);
   const gain = strength * (0.63 + 0.34 * lift);
   const side = hand > 0 ? 1 : -1;
@@ -63,6 +97,7 @@ export function flourish(c, take, spot, paint, music, style) {
   if (start === 'orbits') {
     // A single tipped ellipse. One arc passes behind the name and the
     // front limb carries a little moving satellite.
+    const orbit = (gain * (blend(0) + blend(0.5) + blend(1))) / 3;
     const rx = w * 0.54 + em * 0.5,
       ry = em * (0.67 + 0.084 * bass + 0.11 * features[2]);
     const angle = 0.14 * features[1] + 0.052 * side + 0.028 * sin(t * 0.64);
@@ -71,7 +106,7 @@ export function flourish(c, take, spot, paint, music, style) {
     for (let j = 0; j < 2; j++) {
       c.beginPath();
       c.ellipse(0, 0, rx + 0.11 * em * j, ry + 0.055 * em * j, 0, theta - 3.72 + j * 1.08, theta + 0.52);
-      trace(c, j ? secondary : primary, j ? 0.72 : 1.05, gain * (j ? 0.23 : 0.42));
+      trace(c, j ? secondary : primary, j ? 0.72 : 1.05, orbit * (j ? 0.23 : 0.42));
     }
     for (let j = 0; j < 10; j++) {
       const a = theta - 0.058 * j + 0.012 * row[8 * j + 6];
@@ -81,7 +116,7 @@ export function flourish(c, take, spot, paint, music, style) {
         ry * sin(a),
         j ? 1.16 : 2.32 + 1.51 * lift,
         j ? primary : white,
-        gain * (1 - 0.087 * j)
+        orbit * (1 - 0.087 * j)
       );
     }
   }
@@ -97,7 +132,7 @@ export function flourish(c, take, spot, paint, music, style) {
       const k = 8 * (Math.floor(24 * u) + 25 * (j % 5));
       const x = w * (u - 0.5);
       const depth = unit(0.54 + 0.34 * row[k + 1] + 0.23 * cos(u * 15 - t) + 0.19 * bass);
-      c.globalAlpha = gain * depth * (0.083 + 0.039 * row[k + 4]) * sin(PI * u);
+      c.globalAlpha = gain * blend(u) * depth * (0.083 + 0.039 * row[k + 4]) * sin(PI * u);
       c.fillRect(x, -em * (0.41 + 1.15 * depth), Math.max(1, w / 135), em * (0.47 + 1.18 * depth));
     }
   }
@@ -123,7 +158,7 @@ export function flourish(c, take, spot, paint, music, style) {
     const distance = take.figure === 2 ? Math.abs(2 * u - 1) : take.figure === 0 ? u : 1 - u;
     const crest = wave * smooth(1 - 4.1 * Math.abs(phase - distance));
     const theta = t * (0.8 + 0.31 * row[k + 6]) + seed * tau;
-    const a = gain * room * (0.95 + 0.13 * row[k + 4] + 0.37 * crest + 0.29 * local(10));
+    const a = gain * blend(u) * room * (0.95 + 0.13 * row[k + 4] + 0.37 * crest + 0.29 * local(10));
     if (start === 'anemone') {
       const span = em * (0.98 + 0.51 * seed + 0.47 * row[k + 1] + 0.15 * sin(theta)) * room;
       const sway = 0.21 + 0.14 * row[k + 6] + 0.12 * lift;

@@ -91,7 +91,7 @@ try {
            });
          } else if(e.data?.type==='midwinter-scene' && controls){
            controls.scene(e.data);
-           const {from,to,phase,reveal,notes,script,direction,light,memory}=e.data;
+           const {from,to,phase,reveal,veil,notes,script,direction,light,memory}=e.data;
            const meter=window.meter;
            meter.frames++;
            if(memory instanceof Int8Array && memory.length===16)meter.memory++;
@@ -100,7 +100,7 @@ try {
              meter.peaks.add(light.reduce((s,v)=>s+v,0));
            }
            const now=performance.now();
-           window.events.push({from,to,phase,now,delay:now-last,length:reveal?.length,active:direction?.length===12&&direction.some(x=>x!==0)&&notes?.some(x=>x!==0)&&script?.length===72&&script?.some(x=>x!==0)});
+           window.events.push({from,to,phase,now,delay:now-last,length:reveal?.length,veil:veil?.length,active:direction?.length===12&&direction.some(x=>x!==0)&&notes?.some(x=>x!==0)&&script?.length===72&&script?.some(x=>x!==0)});
            last=now;
          }
        });
@@ -243,7 +243,7 @@ async function manual(page, host) {
       'ms. Median, p95, max',
       ...[0.5, 0.95, 1].map((q) => Math.round(delays[Math.ceil(delays.length * q) - 1]))
     );
-    assert.ok(crossing.every((e) => e.length === 128 && e.active));
+    assert.ok(crossing.every((e) => e.length === 128 && e.veil === 640 && e.active));
     assert.ok(crossing.length > 8);
     assert.ok(await heart.evaluate((el) => el === window.target && el.matches(':focus')));
     assert.deepEqual(await heart.boundingBox(), rect);

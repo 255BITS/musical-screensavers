@@ -72,12 +72,14 @@ test('viewer input can address local colors but never player commands', () => {
     level: -8,
     high: 1e10,
     reveal: new Uint8Array(129),
+    veil: new Uint8Array(641),
     script: new Int8Array(71),
     direction: new Float32Array(12),
     strike: NaN,
     sparkle: 42,
   });
   assert.equal(valid.reveal, null);
+  assert.equal(valid.veil, null);
   assert.equal(valid.script, null);
   assert.equal(valid.direction, null);
   assert.equal(valid.strike, 0);
@@ -91,6 +93,7 @@ test('viewer input can address local colors but never player commands', () => {
 const pulse = (i, to = 'koi') => ({
   ...message(to),
   reveal: new Uint8Array(128).fill(i * 5),
+  veil: new Uint8Array(640).fill(i * 3),
   phase: i / 50,
   strike: (50 - i) / 50,
   notes: new Int8Array(72).fill(i),
@@ -108,6 +111,7 @@ test('bunched scene messages replay their masks while music stays live', () => {
     const i = Math.round(frame.mix * 50);
     assert.ok(i > prev && i <= prev + 3);
     assert.equal(frame.reveal[52], 5 * i);
+    assert.equal(frame.veil[332], 3 * i);
     assert.equal(frame.strike, (50 - t) / 50);
     assert.equal(frame.notes[0], t);
     prev = i;
@@ -185,6 +189,11 @@ test('the progress ribbon follows twelve different learned reveals at the bottom
       queue[0].reveal.every((x) => x === 0),
       kind
     );
+    for (const { veil, reveal } of queue.slice(0, -1)) {
+      assert.equal(veil.length, 640);
+      assert.deepEqual(veil.subarray(512), reveal);
+    }
+    assert.equal(queue.at(-1).veil, null);
     assert.equal(queue.at(-1).reveal, null);
     assert.equal(queue.at(-1).from, 'keys');
     assert.equal(queue.at(-1).phase, 1);

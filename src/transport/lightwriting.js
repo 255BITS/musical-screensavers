@@ -1,4 +1,4 @@
-import { contour } from './contour.js';
+import { contour, water, facets } from './contour.js';
 import { glassPen } from './glass.js';
 import { Exposure } from './exposure.js';
 import { flourish } from './flourishes.js';
@@ -59,20 +59,27 @@ function shade(c, spot, amount) {
   c.restore();
 }
 
-function mirror(c, spot, plate, sound, amount) {
+function mirror(c, spot, plate, style, amount) {
   const { left, top, w, h, surface, scale } = plate;
-  const { height: em, cy, features } = spot;
-  const start = cy + em * 0.68;
-  const t = sound.clock;
-  const amplitude = 0.65 + sound.bass + 0.63 * features[2];
+  const { height: em, cy } = spot;
+  const start = cy + em * 0.63;
+  const band = (em * 0.76) / facets;
+  const sheet = style.facets;
   c.save();
   c.globalCompositeOperation = 'lighter';
-  for (let k = 0; k < 23; k++) {
-    const y = cy + em * (0.62 - k * 0.055);
+  for (let k = 0; k < facets; k++) {
+    const d = k / facets;
+    const j = k * 8;
+    const y = cy + em * (0.63 - d * 1.53 + 0.107 * sheet[j + 1]);
     const row = (y - top) * scale;
     if (row >= h || row < 0) continue;
-    const offset = (sin(1.13 * k + t * 1.64) + 0.36 * cos(k * 5.1 + t)) * amplitude;
-    c.globalAlpha = amount * (0.32 - 0.0091 * k) * (0.73 + 0.27 * sin(0.82 * k - t));
+    const offset = (0.043 + 0.178 * d) * em * (sheet[j] + 0.37 * sheet[j + 6]);
+    const bright = unit(0.47 + 0.45 * sheet[j + 2] + 0.23 * sheet[j + 5]);
+    const spread = em * (0.059 + 0.044 * sheet[j + 4]);
+    const fade = (1 - smooth((d - 0.41) * 1.73)) * unit(0.78 + 0.3 * sheet[j + 7]);
+    const alpha = amount * style.reflection * fade * (0.13 + 0.44 * bright);
+    const pos = start + k * band;
+    c.globalAlpha = alpha;
     c.drawImage(
       surface,
       0,
@@ -80,10 +87,12 @@ function mirror(c, spot, plate, sound, amount) {
       w,
       em * scale * 0.057,
       left + offset,
-      start + k * em * 0.022,
+      pos,
       w / scale,
-      em * 0.018
+      band * (0.71 + 0.22 * sheet[j + 5])
     );
+    c.globalAlpha = alpha * (0.25 + 0.11 * sheet[j + 3]);
+    c.drawImage(surface, 0, row, w, em * scale * 0.052, left + offset + spread, pos, w / scale, band * 0.86);
   }
   c.restore();
 }
@@ -151,10 +160,11 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu) {
   const gleam = unit(0.37 * air + 0.28 * flash + 0.22 * (1 + voice[6]));
   shade(c, spot, reduced ? take.amount : amount);
   const style = { turn, out, arch, incline, phase, wave, gleam, body, sweeping, amount, opacity };
-  const curve = (style.curve = contour(spot, sound, style, reduced));
+  const curve = (style.curve = contour(spot, sound, style, reduced, frame));
   if (!reduced) {
     filament(c, take, spot, path, paint, sound);
-    flourish(c, take, spot, paint, sound, style);
+    water(spot, frame, sound, style);
+    flourish(c, take, spot, paint, sound, style, frame);
   }
   if (spot.gl) {
     gpu.draw(take, spot, path, paint, sound, style);
@@ -197,7 +207,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu) {
     if (gathered <= 0) continue;
     const distance = figure === 2 ? abs(u * 2 - 1) : figure === 0 ? u : 1 - u;
     const crest = wave ? wave * smooth(1 - 4.1 * abs(distance - phase)) : 0;
-    const sweep = sweeping ? sin(PI * sound.crossing((left + x0) / stage.width)) : 0;
+    const sweep = sweeping ? mix(style.pulse[j], style.pulse[j + 1], v) : 0;
     const shine = reduced ? 0 : 0.5 + 0.5 * sin(2.16 * t + seed * 13.1 + 5.2 * u + tip + light);
     const ripple = reduced ? 0 : sin(1.98 * t - 5.36 * u + delay);
     const angle = seed * tau + 1.1 * t + 2.42 * edge;
@@ -295,9 +305,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu) {
       em,
       width
     );
-    if (!reduced && (spot.zone === 'river' || spot.zone === 'lake' || spot.zone === 'pond')) {
-      mirror(c, spot, plate, sound, amount);
-    }
+    if (style.facets) mirror(c, spot, plate, style, amount);
   }
   return spot;
 }
