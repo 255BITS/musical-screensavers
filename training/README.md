@@ -6,6 +6,10 @@ Download the [interactive plots](https://github.com/255BITS/musical-screensavers
 
 ![Original checkpoint, 1.0 release and new ParticleGAN reindeer](../previews/reindeer.png)
 
+## Lightwriting
+
+[Lightwriting](lightwriting.md) adds 18 conditional generators for the placement, light, strokes, phrasing and movement of titles and holiday greetings. The study includes a matched test of motion across adjacent cues and a check of what happens if the networks hear the wrong music or see the wrong light.
+
 ## Afterimages in 1.10
 
 [Read the experiments and reproduction steps](afterimages.md) for the new music, transition, point and movement generators. Five controlled comparisons isolated the largest source of the improvement in spacing. When the discriminator could see local density, the generator learned to spread points more evenly. The [complete table](critic-trials.txt) includes a control that exposes only the squared coordinates.

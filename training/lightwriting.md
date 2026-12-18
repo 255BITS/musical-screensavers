@@ -1,0 +1,83 @@
+# Lightwriting
+
+In the jellyfish scene the song name grows tentacles. At the lake it leaves a broken reflection. A line can start in one picture and let go in another. The letter shapes remain the same. Eighteen new conditional ParticleGANs handle different parts of that performance.
+
+## How a song finds its place
+
+1. The renderer meters its own picture before drawing any player art. It integrates a 128 × 72 sample down to a 32 × 18 RGB light field. WebGL uses asynchronous readback during playback. Switching scenes invalidates a late reading. The host only needs this small field, a reserved rectangle for any holiday greeting, motion cues and a short history of the music. Song names and player commands stay with the host.
+2. **Lightwell** scores candidate positions from local brightness, edges, colour, contrast and the direction of a nearby light. The [layout](../src/transport/setting.js) reserves space for the controls, the greeting and moving subjects such as the tree. It chooses one position for the lifetime of a line. A change in brightness can light up a stroke without displacing the word.
+3. Each letter supplies a stable set of PGN1 particles. **Hairline** reads their neighbourhoods to vary the pressure and direction of the nib. **Glaze** reads the changing colour and brightness under the line. During a hold, **Rubato** responds to 16 channels of musical history and **Swash** bends the baseline at successive anchors. A drum hit can travel across an assembled word. It cannot trigger a fresh layout.
+4. A [scene pairing](../src/transport/materials.js) chooses among **Anemone**, **Orbits**, **Cadenza**, **Cinders**, **Waterline**, **Lattice**, **Rosette**, **Argent**, **Voltaic** and **Auroral**. Each learns a different family of flights. The inputs include position along the flight, lane, destination, lighting, direction and measured musical features. A line keeps its incoming motion through a scene change. The picture visible at release chooses how the ink departs.
+5. **Hoarfrost**, **Garland** and **Goldleaf** put moving pressure, timing and glints into seasonal inscriptions, including those in the standalone Steam viewer. See [holiday ink](../src/holiday-ink.js) for the holiday assignments and the shared WebGL and Canvas sampling code.
+
+The renderer anchors the two ends of each flight, interpolates neighbouring samples, limits highlights and draws the light. A reflected stroke is an optical effect of the same particles. There is no second alphabet for reflections and no fitted path stored in the viewer. The [training examples](lightwriting.py) are authored distributions, including variations in a hand, exposed to the discriminator during training. We keep the chosen generator and its learned prior intact. The [packing check](../tools/quills.mjs) verifies that the player and the public model files contain the same bytes.
+
+## Did the networks learn the inputs?
+
+The [full report](lightwriting-results.txt) measures the frozen generators on unseen samples. The negative control rolls the measured inputs by 163 observations while retaining position and the same prior rows. Lightwell's mean absolute error on the held-out crops was 0.0430 with the right lighting and 0.3856 with mismatched lighting. For Glaze those errors were 0.0758 and 0.3989. Hairline also has a complete unseen **face** as a test. Its error there was 0.0978 versus 0.4244.
+
+For every model we also held the cue constant and evaluated the entire prior, repeating this at 24 cues. All 384 rows gave distinct outputs at every tested cue. The last section of the report gives the effective rank of each output cloud, measured by the entropy of its covariance spectrum, and the fraction of raw coordinates outside the renderer's range. Distinct rows alone would say little about whether the model uses its inputs or concentrates them into a narrow band.
+
+### Why scale the condition?
+
+In early trials some models reproduced the general shape but moved too far between adjacent moments. We trained six [matched Anemone runs](lightwriting-paired.txt), changing only the scale applied to all 16 observations, both in training and at playback. We kept the same temporal critic, seed, six latent inputs, batch, schedule and 1,200 steps in each pair.
+
+| Seed | Velocity error at 1.0 | Velocity error at 0.42 | Speed ratio at 0.42 |
+| --- | ---: | ---: | ---: |
+| 0 | 0.4164 | 0.2250 | 1.017 |
+| 42 | 0.4216 | 0.2257 | 1.024 |
+| 91 | 0.3987 | 0.2347 | 1.044 |
+
+At the smaller scale the motion was closer to the target across all three pairs and retained its speed. The final generators use their own recorded scales. This experiment describes Anemone at one training budget. It does not establish an optimal scale for all ParticleGANs.
+
+## Reproduce
+
+Use the [pinned environment](README.md) and run from the project root. The three compressed training tables contain signed observations and labels. Replaying the fits requires no browser or private music.
+
+```sh
+python training/reproduce.py --names lightwell glaze hairline rubato swash anemone orbits cadenza cinders waterline lattice rosette argent voltaic auroral hoarfrost garland goldleaf --out build/pens --run
+python training/audit_lightwriting.py --models build/pens
+python training/audit_lightwriting.py
+```
+
+Run the matched comparison with one CPU thread per process.
+
+```sh
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for seed in 0 42 91
+do
+  for trial in unit scaled
+  do
+    scale=1
+    if [ "$trial" = scaled ]; then scale=0.42; fi
+    python training/crossings.py --names anemone --seed "$seed" --steps 1200 --latent 6 --temporal 3.2 --pack 4 --scale "$scale" --out "build/pairs/$seed/$trial"
+  done
+done
+python training/audit_lightwriting.py --paired build/pairs
+```
+
+### Where the lighting came from
+
+[Print Light](print-light.mjs) measures local neighbourhoods of the original 188 letter generators. It splits the serif face into 70 training, 12 validation and 12 unseen characters. All 94 sans-serif characters form the independent face test.
+
+The other two tables use 4,452 frames from 53 scenes in both renderers. Each seed contributes six frames per scene. At eight locations per adjacent pair we measure what was visible and how the light changed. That gives 29,680 examples per table. Training uses four seeds over two original scores. Crossings supplies validation, Afterimages the holdout and Electric Reef the independent test. The tables freeze the observations so differences in drivers, renderers or future changes to the art need not change the experiment.
+
+To regenerate the observations in a clean checkout, prepare the five scores as in [Afterimages](afterimages.md), then run the following. Re-recording pictures can produce different tables.
+
+```bash
+node tools/build.mjs --qa
+mkdir -p build/maps
+for mode in gl canvas
+do
+  unset CANVAS
+  if [ "$mode" = canvas ]; then export CANVAS=1; fi
+  for spec in night-drive:1431:4 waltz:2803:11 night-drive:3539:14 waltz:7193:7 crossings:4111:0 electric-reef:5877:17 afterimages:8807:1
+  do
+    IFS=: read -r score seed offset <<< "$spec"
+    SCORE="$score" SEED="$seed" OFFSET="$offset" LEAD=58 TICKS=720 MAPS=1 node tools/motion.mjs build/qa/index.html "build/maps/$mode-$seed.json"
+  done
+done
+unset CANVAS
+node training/print-light.mjs
+node training/print-light.mjs build/maps
+```
