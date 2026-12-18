@@ -87,6 +87,7 @@ export function readScene(data) {
     a: scores[data.from],
     b: scores[data.to],
     mix: unit(data.phase),
+    shore: Number.isFinite(data.shore) ? unit(data.shore) : null,
     veil: data.veil instanceof Uint8Array && data.veil.length === veilWidth * veilHeight ? data.veil : null,
     reveal: data.reveal instanceof Uint8Array && data.reveal.length === 128 ? data.reveal : null,
     notes: data.notes instanceof Int8Array && data.notes.length === 72 ? data.notes : null,

@@ -62,7 +62,7 @@ function shade(c, spot, amount) {
 function mirror(c, spot, plate, style, amount) {
   const { left, top, w, h, surface, scale } = plate;
   const { height: em, cy } = spot;
-  const start = cy + em * 0.63;
+  const start = style.surface;
   const band = (em * 0.76) / facets;
   const sheet = style.facets;
   c.save();

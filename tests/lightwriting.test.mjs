@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createCanvas } from '@napi-rs/canvas';
 import { readScene, sceneFeed } from '../src/transport/art.js';
-import { sceneLight } from '../src/transport/cue.js';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { sceneLight, shore } from '../src/transport/cue.js';
 import {
   edgeInputs,
   exposureAt,
@@ -319,6 +320,63 @@ test('a scene changing at the top of the screen reaches the name before the lowe
   assert.ok(dark.cover.every((x) => x < 0.15));
   assert.notDeepEqual(bright.samples, dark.samples);
   assert.notDeepEqual(bright.edge, dark.edge);
+});
+
+test('the waterline follows the camera and the painted horizon when the lens changes', () => {
+  for (const [x, y, fov] of [
+    [0, 0.52, 46],
+    [0.25, 0.9, 40],
+    [-0.28, 0.43, 78],
+  ]) {
+    const camera = new PerspectiveCamera(fov, 1.72, 0.01, 200);
+    camera.lookAt(x, y, -6);
+    camera.updateMatrixWorld();
+    for (const world of ['polar', 'mirage', 'murmuration']) {
+      const height = shore(world, camera);
+      const ray = new Vector3(0, 1 - 2 * height, 0.5).unproject(camera);
+      assert.ok(Math.abs(ray.y / Math.abs(ray.z) + (world === 'murmuration' ? 0.186 : 0)) < 1e-6);
+    }
+  }
+  assert.equal(shore('koi'), 0);
+  assert.equal(shore('pulsar'), null);
+  assert.equal(readScene({ ...msg('mirage'), shore: Infinity }).shore, null);
+  assert.equal(readScene({ ...msg('mirage'), shore: 9 }).shore, 1);
+});
+
+test('a title left high by a wave reflects on the water and leaves the sky clear', () => {
+  const c = createCanvas(1280, 720).getContext('2d');
+  const plate = new Exposure(createCanvas(1, 1));
+  const take = takeFor('Starlight');
+  const frame = readScene({ ...msg('mirage'), shore: 0.57 });
+  const spot = (take.spot = {
+    ...setting(frame, stage, take, script),
+    line: take.line,
+    stage,
+    y: 0.2,
+    cy: 144,
+    pens: nibs(take.line),
+  });
+  spot.gather = passage(spot, stage, memory, false, spot.start);
+  // Filaments and falling drops are free to cross the sky. Only the
+  // reflected strips copied from the exposure belong below the waterline.
+  const strips = [];
+  const draw = c.drawImage.bind(c);
+  c.drawImage = (surface, ...box) => {
+    if (surface === plate.surface && box.length === 8 && box[3] < 8) strips.push(box[5]);
+    draw(surface, ...box);
+  };
+  const sample = (y, n) => c.getImageData(0, y, 1280, n).data.some((k, i) => i % 4 === 3 && k > 5);
+  drawLine(c, take, stage, frame, sound, plate);
+  assert.ok(sample(90, 110));
+  assert.ok(strips.length > 18 && strips.every((y) => y > 0.57 * 720 && y < 578));
+  assert.ok(sample(411, 167));
+  strips.length = 0;
+  c.clearRect(0, 0, 1280, 720);
+  drawLine(c, take, stage, { ...frame, shore: 0.68 }, sound, plate);
+  assert.ok(strips.length > 18 && strips.every((y) => y >= 0.68 * 720));
+  strips.length = 0;
+  drawLine(c, take, stage, { ...frame, shore: 0.99 }, sound, plate);
+  assert.equal(strips.length, 0, 'no reflection on top of the controls');
 });
 
 test('a reflected word joins the ripples on arrival at a lake and leaves with the lake', () => {

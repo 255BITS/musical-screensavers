@@ -138,7 +138,7 @@ void main(){
     float em=water.z;
     float drift=em*(.043+.178*d)*(a.x+.37*b.z);
     float streak=em*(.059+.044*b.x);
-    vec2 uv=st+r*vec2(-drift,h+em*(1.53*float(i)/${facets}.-.107*a.y));
+    vec2 uv=st+r*vec2(-drift,h+exposure.w+em*(1.53*float(i)/${facets}.-.107*a.y));
     vec4 gleam=develop(film(uv)+.36*film(uv-r*vec2(streak,0.))+.16*film(uv+r*vec2(.83*streak,0.)));
     gleam.rgb*=vec3(.9+.12*a.w,.91,1.-.11*a.w);
     float wave=clamp(.47+.45*a.z+.23*b.y,0.,1.);
@@ -306,24 +306,32 @@ export function glassPen(canvas) {
     print.select();
     gl.bindTexture(gl.TEXTURE_2D, plate);
     if (style.facets) gl.uniform4fv(print.at('facet[0]'), style.facets);
+    const original = cy + 0.63 * em;
+    const surface = style.surface ?? original;
     gl.uniform4f(
       print.at('water'),
-      (height - cy - 0.63 * em) * density,
+      (height - surface) * density,
       style.facets ? 0.76 * em : 0,
       em,
       amount * (style.reflection ?? 0)
     );
-    gl.uniform4f(print.at('exposure'), opacity, 0.71 + 0.26 * spot.shade, density, 0);
+    gl.uniform4f(print.at('exposure'), opacity, 0.71 + 0.26 * spot.shade, density, surface - original);
     // Most of the time the ink fits in a narrow strip. Restrict the
     // nine-tap light resolve to the part that can contain moving grains.
     if (take.enter === 1 && !out) {
+      const x = Math.floor((left - 1.53 * em) * density);
+      const width = Math.ceil((span + 3.06 * em) * density);
+      const y = Math.floor((height - cy - 1.6 * em) * density);
+      const foot = Math.floor((height - surface - 0.76 * em) * density);
       gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(
-        Math.floor((left - 1.53 * em) * density),
-        Math.floor((height - cy - 1.6 * em) * density),
-        Math.ceil((span + 3.06 * em) * density),
-        Math.ceil(3.2 * em * density)
-      );
+      // Resolve a detached reflection on its own. Never shade all the
+      // space between a high title and the bottom of the lake.
+      if (style.facets && foot < y) {
+        const top = Math.min(y, Math.ceil((height - surface) * density));
+        gl.scissor(x, foot, width, top - foot);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      gl.scissor(x, y, width, Math.ceil(3.2 * em * density));
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.SCISSOR_TEST);

@@ -92,6 +92,20 @@ export function sceneLight() {
   };
 }
 
+// Row where the sky ray grazes the lake at the centre of the frame.
+// Solve the same camera ray as the backdrop shader. The flock's estuary is
+// 0.186 below the optical horizon. Canvas uses a painted shore instead.
+export function shore(name, camera) {
+  if (name === 'wishes') return 0.67;
+  if (name === 'koi') return 0;
+  if (!['polar', 'mirage', 'murmuration'].includes(name)) return null;
+  if (!camera) return name === 'polar' ? 0.638 : name === 'mirage' ? 0.589 : 0.76;
+  const r = camera.matrixWorld.elements;
+  const k = name === 'murmuration' ? 0.186 : 0;
+  const y = ((r[9] - k * r[10]) * camera.projectionMatrix.elements[5]) / (r[5] - k * r[6]);
+  return Math.min(1, Math.max(0, (1 - y) * 0.5));
+}
+
 // One continuous voice for the instruments, including during preloads,
 // Christmas scenes and handoffs between two different playback worlds.
 export function sceneCues(send, nets, seed) {
@@ -110,7 +124,7 @@ export function sceneCues(send, nets, seed) {
   // on the outgoing side so the smaller silhouettes cross on the same cue.
   let direction, source;
   const sent = new Float32Array(4);
-  return (time, name, pass, music, ratio, pose, sample, caption) => {
+  return (time, name, pass, music, ratio, pose, sample, caption, camera, outgoing) => {
     const tick = Math.floor(time * 30);
     if (step == null || tick < step || tick - step > 6) step = tick - 1;
     while (step < tick) {
@@ -131,6 +145,8 @@ export function sceneCues(send, nets, seed) {
       return Math.round(to * phase + (source?.[i] ?? to) * (1 - phase));
     });
     const veil = pass ? scan(pass, ratio) : null;
+    const a = pass ? shore(pass.source, outgoing) : null;
+    const b = shore(name, camera);
     previous = name;
     last = time;
     moving = !!pass;
@@ -141,6 +157,7 @@ export function sceneCues(send, nets, seed) {
       phase,
       direction,
       light: light(sample, time, name, phase),
+      shore: a == null || b == null ? (a ?? b) : a + phase * (b - a),
       // Reserve the holiday message before it arrives. Only the geometry
       // travels to the player, even on a countdown or custom greeting.
       caption: caption

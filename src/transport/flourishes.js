@@ -177,7 +177,7 @@ function decorate(c, take, spot, paint, music, style, strength, start, zone, row
       trace(c, ink, 0.79 + 0.58 * seed, 0.56 * a);
       light(c, px, py, 0.81 + 0.82 * lift, white, 0.55 * a);
     } else if (start === 'waterline') {
-      const h = em * (0.83 + 0.19 * seed);
+      const h = Math.max(0.63 * em, (style.surface ?? 0) - cy) + em * (0.2 + 0.19 * seed);
       if (progress < 0.43) {
         const v = progress / 0.43;
         light(c, x, y + (h - y) * v * v, 1.19 + lift, white, a * sin(PI * v * 0.74));

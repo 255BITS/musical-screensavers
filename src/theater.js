@@ -558,7 +558,9 @@ export function theater(canvas, gl, models, seed, mode = {}) {
         canvas.width / canvas.height,
         scene.movement?.pose ?? scene.take.shot,
         () => pipeline.light(),
-        scene.captionArea
+        scene.captionArea,
+        scene.camera,
+        outgoing?.world.camera
       );
       if (MIDWINTER_QA) {
         scene.scene.traverseVisible((o) => {

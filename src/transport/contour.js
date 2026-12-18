@@ -1,4 +1,4 @@
-import { edgeInputs, incident } from './light.js';
+import { edgeInputs, exposureAt, incident } from './light.js';
 import { generator } from './nibs.js';
 import { materials } from './materials.js';
 import { mix, unit } from './setting.js';
@@ -181,8 +181,30 @@ export function water(spot, frame, sound, style) {
   const before = wet(frame.a),
     after = wet(frame.b);
   if (!before && !after) return;
-  const q = style.cover?.[4] ?? frame.mix;
-  const amount = mix(+before, +after, q);
+  // A line can arrive from the open sky. Its image belongs below the
+  // bank, and the crossing reaches the water at a different time.
+  const h = spot.stage.height;
+  const edge = frame.shore ?? 0;
+  const depth = Math.max(0, edge - spot.y);
+  const { width, compact } = spot.stage;
+  const pad = Math.max(0, width - (compact ? 680 : 1560)) * 0.5;
+  const left = spot.cx - spot.width * 0.5;
+  const marks = left < pad + 140 || left + spot.width > width - pad - 380;
+  const floor = h - (marks ? (compact ? 141 : 152) : 59);
+  const space = Math.max(0, floor - h * edge - spot.height);
+  const slack = Math.min(space, h * (0.022 + Math.min(0.115, depth * 0.29)));
+  const start = Math.max(spot.cy + 0.63 * spot.height, h * edge + slack);
+  style.surface = start;
+  style.reflection = 0;
+  if (start >= floor) return;
+  let q = frame.mix;
+  if (frame.veil && before !== after) {
+    const y = (start + 0.32 * spot.height) / h;
+    let visible = 0;
+    for (let j = -2; j <= 2; j++) visible += exposureAt(frame.veil, spot.x + j * 0.2 * spot.span, y);
+    q = mix(q, visible / 5, Math.min(0.91, 7 * q, 7 * (1 - q)));
+  }
+  const amount = mix(+before, +after, q) * unit((floor - start) / (0.79 * spot.height));
   if (amount <= 0.001) return;
   const { input: x, response: y } = palette(spot);
   const { memory, dt, clock } = sound;
