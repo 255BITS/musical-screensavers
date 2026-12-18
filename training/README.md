@@ -1,14 +1,16 @@
 # ParticleGAN in Midwinter Express
 
-Version 1.10 has **350 trained generators** in the full player. The Steam file contains 156 scene, audio and choreography networks, five action symbols and one brush. The player adds 188 letter generators. Each scene uses a subset. All use [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20`. Of these, 329 use `GANTrainer.step` and 21 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15), [eleven additions in Crossings](#crossings-in-16), [Counterpoint](#now-playing-in-17), [Calligraphy](#particle-lettering-in-18) and [six additions in Afterimages](afterimages.md). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+Version 1.11 has **506 trained generators** in the full player. The Steam file contains 184 scene, audio and choreography networks, five action symbols and one brush. The player adds 316 letter generators. Each scene uses a subset. All use [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20`. Of these, 457 use `GANTrainer.step` and 49 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15), [eleven additions in Crossings](#crossings-in-16), [Counterpoint](#now-playing-in-17), [Calligraphy](#particle-lettering-in-18), [six additions in Afterimages](afterimages.md) and [28 in Lightwriting](lightwriting.md). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
 ![Original checkpoint, 1.0 release and new ParticleGAN reindeer](../previews/reindeer.png)
 
-## Lightwriting
+## Lightwriting in 1.11
 
 [Lightwriting](lightwriting.md) adds 28 conditional generators for the placement, light, strokes, phrasing, reflections, surfaces and movement of titles and holiday greetings. The study includes a matched test of motion across adjacent cues and a check of what happens if the networks hear the wrong music or see the wrong light.
+
+[A wider alphabet](letterpress.md) adds 128 trained characters. See why a degree sign can have 2,048 different particles and still lose most of its thickness. The [visual comparison](../previews/degree.svg) shows the points straight out of the generator. For a different failure, follow the [thin bar under the o in №](../previews/numero.svg) through two changes to GAN training.
 
 ## Afterimages in 1.10
 
@@ -362,7 +364,7 @@ There are three parts to this effect.
 
 * **The points.** We trained [one 2D GAN per mark](letterpress.py) using Noto Serif Display SemiBold and Noto Sans Display SemiBold. Each face has 94 printable ASCII glyphs plus an advance for spaces. Play, Pause, an empty heart, a full heart, the bin and the brush have six more independent generators. Each stores a learned prior with 2,048 rows and a generator with two 32-unit hidden layers. The [archive](../models/letterpress/alphabets.bin) stores the direct PGN1 weights and five layout numbers per glyph. The six common marks live in a separate [module](../src/transport/stamps.js).
 * **The movement.** [Calligraphy](../models/calligraphy.json) takes the six interpolated scene descriptors, eight music measurements, onset contrast and position. Nine positions share the same slowly evolving style. The eight outputs control reach, lift, curl, spread, timing, sway, glints and loose particles. The incoming scene's director steers the miniatures while the transition field and the learned clock move the front across the lettering. The controls stay in the same place.
-* **The drawing.** The [renderer](../src/transport/ink.js) deposits the points as small lights. Positions come from generator inference, including when the viewer reuses a cached exposure. The button silhouettes, text layout, colors and light kernels are authored. For joined scripts, non-ASCII words, holiday lettering and tiny VU labels, the browser or a supplied outline provides the shape. The brush network scatters the visible points within its ink spans. Those runs do not have a separate GAN for each character. The date, title, subscription to player events and accessible button names are ordinary application data.
+* **The drawing.** The [renderer](../src/transport/ink.js) deposits the points as small lights. Positions come from generator inference, including when the viewer reuses a cached exposure. The button silhouettes, text layout, colors and light kernels are authored. For joined scripts, characters outside the two alphabets, holiday lettering and tiny VU labels, the browser or a supplied outline provides the shape. The brush network scatters the visible points within its ink spans. Those runs do not have a separate GAN for each character. The date, title, subscription to player events and accessible button names are ordinary application data.
 
 ### Where thin strokes went
 
@@ -376,7 +378,7 @@ The [manifest](../models/letterpress/marks.json) includes the selected step, rea
 | `precision` | What fraction of points are at most one bin from ink on that grid? |
 | `print_coverage` | How much of the intended ink survives the renderer's point budget at 55 px per em or at the size of an icon? We estimate the exposure before glow using four samples per output pixel. Each mask uses a 10% opacity threshold. |
 
-Across all 194 released generators, mean grid coverage was **98.87%**, mean precision **99.95%** and mean print coverage **99.87%**. The lowest print coverage was **98.23%** for the sans-serif closing bracket. The serif tilde reached **94.59%** on the square grid and **100%** at print size. The square test stretches this thin, wide mark vertically.
+Across the original 194 generators in 1.8, mean grid coverage was **98.87%**, mean precision **99.95%** and mean print coverage **99.87%**. The lowest print coverage was **98.23%** for the sans-serif closing bracket. The serif tilde reached **94.59%** on the square grid and **100%** at print size. The square test stretches this thin, wide mark vertically.
 
 For the sans-serif **@**, uniform sampling reached 77.13% grid coverage and 74.85% print coverage. The selected fit reached 99.69% and 99.39% respectively. Its precision dropped from 100% to 99.56%. Both fits used 2,048 points.
 
@@ -441,6 +443,8 @@ python3 training/letterpress.py --release --out build/letterpress
 python3 training/letterpress.py --pack --out build/letterpress
 ```
 
+The [audit](letterpress.md#reproduction) measures all 322 archived generators and checks the shape of every detached stroke in the music titles. It works without PyTorch. The training runs used two CPU families. Their results can differ in the last bits and, over many steps, produce different fits.
+
 `--release` reads each selected recipe from the shipped reports and verifies the output digest. For a shorter check, add `--names roman77 grotesk64 bin` to the training run and omit the pack step. To share a full run across processes, give each worker a different `--shard` from 0 to N−1 and the same `--of N`. Pack only after every shard has finished. To compare fresh fits, use separate output directories, omit `--release`, and pass their directories to `--alternatives` when packing. Packing rewrites the released archive, reports and symbol module in the checkout.
 
 ## Reproduce locally
@@ -461,7 +465,7 @@ node training/reveals.mjs --restore
 python3 training/reproduce.py --names bolt shoal downbeat lotus
 ```
 
-To repeat the entire set of 156 fits, allow several hours. The 194 generators for the [type and action marks](#reproduce-the-lettering) have a separate recipe. The new soundtrack plays in the demo and film. The audio training sets still use the earlier scores.
+To repeat the entire set of 184 fits, allow several hours. The 322 generators for the [type and action marks](#reproduce-the-lettering) have a separate recipe. The new soundtrack plays in the demo and film. The audio training sets still use the earlier scores. For the extra listening test, generate the [Lightwriting score and meter readings](lightwriting.md#reproduce).
 
 ```sh
 python3 training/reproduce.py --run

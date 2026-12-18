@@ -1,0 +1,99 @@
+# What makes the little marks disappear?
+
+A degree sign looked convincing at normal size. Zooming in on the raw generator showed that the ink had contracted to a hairline. Every one of its 2,048 points was different. A second case, the short bar under the o in №, needed a different fix.
+
+[![An ink sample, a thin circle from the control and a thicker ring learned with radial cues. Each panel contains 2,048 points.](../previews/degree.svg)](../previews/degree.svg)
+
+In the [offline lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/crossings-lab.html), click **Lettering**, type **42°** and select **3 · °**. The grid shows the output of the released generator. The highlighted points are the ones the player uses at this size. Scrub to follow their movement and colour in the second pane. Try **№ 9** or **Cœur de mer** next.
+
+## The thickness of a ring
+
+The left panel is a stratified draw from the distribution of real ink. The other two show the network outputs at their learned inputs. All panels use the same scale. The radius is measured from the centre of the cropped mark in model coordinates. In an independent draw of 131,072 reference points, the standard deviation of the radius was 0.03999.
+
+We compared a pair of training observations. Both start with the original two coordinates. The control adds two zeros. The second adds `0.24 cos(7r²)` and `0.24 sin(7r²)`, where `r² = x² + y²`. Moving across the stroke now produces a large change along the two extra channels. ParticleGAN sees the same transformation on real and generated examples, including in the recipe’s input statistics. We also tried putting radial features inside the critic alone. The [full results](rings.txt) include those exploratory runs.
+
+Each pair used the same generator, prior and critic initializations, batch size of 64, 4,200 steps, cooling threshold of 0.00525 and 27% edge sampling. We used three different streams of real examples. These are paired trials with the same initial weights, so they measure sensitivity to the data stream.
+
+| Training view | Radius SD in the picture | Grid coverage | Precision | Projected test W1 |
+| --- | ---: | ---: | ---: | ---: |
+| Two zero channels | 0.01134 | 88.72% | 100% | 0.010519 |
+| Two radial channels | 0.03510 | 98.81% | 99.71% | 0.006737 |
+
+Radius SD is for the pictured pair, stream 1729. The other columns are means over all three pairs. The thicker ring covered more ink in every pair, with a few more stray points. The earlier 55 px print test reported 100% coverage in **both** groups. A soft spot of light can conceal lost width. This is a specific loss of variation along the radius. It gives us evidence of undercoverage, without establishing a general collapse of the GAN.
+
+## The little bar in №
+
+A good score on the whole mark can hide an almost empty stroke. For this experiment we replayed only the particles available to the player at 32 px per em. We changed two things independently.
+
+* **Stroke sampling** changes how often real examples come from small strokes. Starting with ink opacity, multiply the weight of each ink pixel by `max(0.10, local opacity) ** -b`. Local opacity is the mean in a 21 × 21 window. The control uses `b = 0` and the weighted runs use `b = 1.19`. In both cases 20% of the draws come from ink along edges.
+* **Spatial channels** give the discriminator and input statistics four more observations. For each of x and y we append the sine and cosine of 8.25 times the coordinate, scaled by 0.24. The control receives four zeros. Both groups have a six-input critic.
+
+All twelve runs used 4,300 steps, the same three real-data streams as the ring and the same initializations within each pair. The [trial log](strokes.txt) includes each selected step and the independent test score. The first three numeric columns below are means of per-run measurements.
+
+| Stroke sampling | Extra channels | Fewest grains on a component | Weakest component covered | Whole mark covered | Passed W1 gate |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Ordinary | Zeros | 3.3 | 51.72% | 95.08% | 3/3 |
+| Ordinary | Spatial | — | — | — | 0/3 |
+| Weighted | Zeros | 31.3 | 94.61% | 98.60% | 3/3 |
+| Weighted | Spatial | 42.7 | 97.65% | 98.64% | 3/3 |
+
+Sampling accounted for most of the gain. With weighted sampling alone, one run still covered only 86.21% of its weakest component. With both changes, all three exceeded 97%. Spatial observations alone failed the independent W1 limit of 0.022 in every run. The trainer refused to export those three checkpoints, so there are no point or coverage measurements for them. Weighting changes the target distribution. Compare coverage against the fixed mask when comparing weights.
+
+[![Three numero signs from 478 particles each. The magnified bar contains 4, 18 and 42 points in successive panels.](../previews/numero.svg)](../previews/numero.svg)
+
+This is stream 917, the weakest run with weighting alone. All three panels show exactly the first 478 points used at 32 px. The strip below each mark magnifies the two rows of pixels in the bar. White dots mark deposits inside that stroke. The coloured area is the part within range of a deposit.
+
+The published № is the weighted spatial fit for stream 1729. An independent rerun reproduced its bytes. It keeps at least 43 grains on each component at the small size.
+
+## From real ink to playback
+
+[Prepare the masks](letterpress.py) with the pinned builds of Noto Serif Display SemiBold and Noto Sans Display SemiBold at 192 px per em. Each training batch stratifies 64 real draws over the cumulative ink mass in Morton order. This keeps nearby pixels together and spreads the batch across the mark. Jitter stays inside the sampled pixel.
+
+One [ParticleGAN training run](train.py) learns each generator and its 2,048 input rows. Every update uses `GANTrainer.step` with `unified_v20`. Only training uses the extra observation channels. The exported network still maps two coordinates through two 32-unit layers to two coordinates. The packer stores the chosen checkpoint with its prior intact. The measurements never move an individual particle.
+
+Every 100 steps we measure projected W1 over 48 directions on a fixed validation sample. We retain the best valid checkpoint of that run. Test W1 uses a separate sample of 49,152 points and 71 different directions. It gates export. When comparing whole fits during packing, the score uses validation W1 and the measured shapes, including the weakest small stroke. These measurements helped choose the recipes and are diagnostics for these marks.
+
+* **Grid coverage and precision** use a 48 × 48 mask with four samples per axis in each cell. A mean opacity of at least 12/255 counts as ink. Coverage asks how many ink cells have a point within one cell on each axis. Precision asks how many points are that close to ink.
+* **Print coverage** keeps the [earlier reference exposure](README.md#particle-lettering-in-18) for comparison. It counts the intended ink covered by a deposit of at least 10% opacity.
+* **Stroke coverage** uses the [player's budget](../src/transport/pressure.js) and the same permutation of the learned prior. For a direct letter the count is `ceil(62 + 0.59 × em² × width × height)`, capped at 2,048. Width and height are in em. Successive indices advance by 1,301 modulo 2,048. The [audit](inkcheck.py) labels eight-connected regions of opacity at least 32/255 in the original mask. Only particles landing inside a region count toward it. Each ink pixel must be within seven mask pixels on both axes of one of those particles to count as covered.
+
+Across the 222 music characters we found 331 components, including detached accents. Each had to receive at least five grains and reach at least 88% coverage at both sizes.
+
+| Size | Fewest grains on any component | Lowest component coverage | Mean coverage across characters |
+| --- | ---: | ---: | ---: |
+| 32 px | 17 | 95.49% | 99.82% |
+| 48 px | 42 | 97.40% | 99.91% |
+
+These checks measure the points before the [lighting and motion networks](lightwriting.md) act on them. Readability against a moving scene also depends on where the line lands, how bright it is and how long it stays.
+
+## The book
+
+The [PGF2 archive](../models/letterpress/alphabets.bin) retains the original 188 character records byte for byte. It adds 128 serif generators for Latin letters, punctuation and symbols. New keys use 0x10000 plus the Unicode code point so that an accent cannot select an existing sans letter. Of the new generators, 120 use the usual point input, five use the spatial channels, two use the radial pair and one uses a polar view inside the critic.
+
+The player uses the 222 serif characters for songs and the 94 sans characters for prompts. The five action symbols and the brush have six separate generators. A space uses an advance. The [typesetter](../src/transport/press.js) normalizes combined accents. For a character outside the book, or a script that needs joining, local font shaping supplies spans for the learned brush. The lab identifies that case. The brush generates the deposits, and the local font supplies the letter shape. The [manifest](../models/letterpress/marks.json) records the training and checks for each of the 322 generators.
+
+## Reproduction
+
+Run from the repository root. See the [font requirements](README.md#reproduce-the-lettering) and [pinned Python environment](README.md#reproduce-locally). The audit reads masks and the shipped bytes using NumPy. It checks the model and mask digests, layout, reference outputs, coverage and component reports. The independent W1 scores are recorded at training time.
+
+```sh
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python training/letterpress.py --prepare
+python training/letterpress.py --audit
+python -B -m unittest discover -s training -p test_letterpress.py
+```
+
+To repeat the paired studies, use fresh output directories. The two scripts read the same directories without retraining when you omit `--run`.
+
+```sh
+python training/rings.py --run --out build/rings --plot build/degree.svg > build/rings.txt
+python training/strokes.py --run --out build/strokes --plot build/numero.svg > build/strokes.txt
+```
+
+To retrain just the released degree sign and numero sign, run the following.
+
+```sh
+python training/letterpress.py --release --names roman176 roman8470 --out build/replay
+```
+
+The release check requires matching digests. The original fits ran on two CPU families. A change in numerical kernels can change the chosen checkpoint even with identical seeds. Use the audit for a check of the exact public weights on another machine.

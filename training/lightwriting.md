@@ -2,6 +2,8 @@
 
 In the jellyfish scene the song name grows tentacles. At the lake it leaves a broken reflection. A line can start in one picture and let go in another. The letter shapes remain the same. Twenty-eight new conditional ParticleGANs handle different parts of that performance.
 
+The [character study](letterpress.md) covers another 128 generators for accents, symbols and punctuation. It shows how we tested the width of a ring and checked that the short line under the o in № still appears when only a small fraction of the particles reach the screen.
+
 ## How a song finds its place
 
 1. The renderer meters its own picture before drawing any player art. It integrates a 128 × 72 sample down to a 32 × 18 RGB light field. WebGL uses asynchronous readback during playback. Switching scenes invalidates a late reading. The host only needs this small field, a reserved rectangle for any holiday greeting, motion cues and a short history of the music. Song names and player commands stay with the host.
@@ -58,6 +60,22 @@ In early trials some models reproduced the general shape but moved too far betwe
 | 91 | 0.3987 | 0.2347 | 1.044 |
 
 At the smaller scale the motion was closer to the target across all three pairs and retained its speed. The final generators use their own recorded scales. This experiment describes Anemone at one training budget. It does not establish an optimal scale for all ParticleGANs.
+
+## Cost of the moving type
+
+We measured the CPU time spent on the player’s lettering at a 1920 × 1080 viewport. The [benchmark](../tools/benchmark-lettering.mjs) uses the jellyfish scene's cues, a fixed light field and one simulated music step per 1/30 second. It measures from the vocal response through the draw call, including Canvas work or submission to WebGL. It excludes the underlying scene and time for the GPU to finish. These figures are from Chromium on a Radeon 760M system.
+
+| First phrase | Particles | WebGL median / p95 | Canvas median / p95 |
+| --- | ---: | ---: | ---: |
+| Cœur de mer | 4,855 | 0.8 / 1.6 ms | 3.6 / 5.5 ms |
+| I Will Follow You into the Dark (Live in London) | 12,695 | 1.2 / 2.0 ms | 7.5 / 9.6 ms |
+
+The figures describe the readable hold. The benchmark also reports setup, gathering, release and rest. The longest single release draw for the longer name took 21.8 ms in Canvas. Preparation is split over several frames, and the same character positions survive every change of light.
+
+```sh
+SCENE=medusa TITLE='Cœur de mer' node tools/benchmark-lettering.mjs
+CANVAS=1 SCENE=medusa TITLE='Cœur de mer' node tools/benchmark-lettering.mjs
+```
 
 ## Reproduce
 
