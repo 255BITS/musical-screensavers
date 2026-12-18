@@ -10,8 +10,9 @@ precision highp float;
 layout(location=0) in vec4 grain;
 layout(location=1) in vec4 nib;
 layout(location=2) in vec4 stroke;
-uniform sampler2D flight;
-uniform vec4 stage,base,origin,axes,life,accent,sound,hand,pen[18],curve[27];
+layout(location=3) in float run;
+uniform highp sampler2D flight,loads;
+uniform vec4 stage,base,axes,life,accent,sound,hand,pen[18],curve[27];
 uniform float reveal[9];
 uniform vec4 surface[${2 * columns * rows}];
 uniform vec3 first,second;
@@ -32,9 +33,10 @@ void main(){
   vec4 keyLight=mix(curve[3*j+2],curve[3*j+5],q);
   float tap=mix(reveal[j],reveal[j+1],f);
   float wait=life.z>1.5?abs(2.*u-1.):life.z>0.5?1.-u:u;
-  float delay=0.44*wait+0.135*h+0.034*(1.+b.x)+0.018*(1.+stroke.y);
-  float gathered=smoothstep(0.,1.,3.18*(life.x-delay));
-  if(life.y>0.5)gathered=1.-gathered;
+  int id=int(run);
+  vec4 pivot=life.x>0.5?texelFetch(loads,ivec2(0,id),0):vec4(0.,0.,1.,0.);
+  float lag=0.145*(h-0.43)+0.041*b.x+0.024*stroke.y;
+  float gathered=pivot.z-4.*pivot.z*(1.-pivot.z)*lag;
   if(gathered<=0.){
     gl_Position=vec4(2.,2.,0.,1.);
     gl_PointSize=1.;
@@ -53,7 +55,15 @@ void main(){
     (0.035+0.037*sound.y)*ripple+0.018*sin(1.1*t+4.72*u)+0.004*sin(angle)
     -0.091*crest+dust*(0.16*nib.y-0.14-0.08*h));
   vec4 path=vec4(0.),flame=vec4(0.);
+  float bonded=0., transmission=1.;
   if(gathered<1.){
+    vec4 rotor=texelFetch(loads,ivec2(1,id),0);
+    vec4 center=texelFetch(loads,ivec2(2,id),0);
+    vec2 origin=texelFetch(loads,ivec2(3,id),0).xy;
+    vec2 local=pos-pivot.xy;
+    vec2 rigid=center.xy+vec2(dot(rotor.xy,local),dot(rotor.zw,local));
+    float grip=smoothstep(0.,1.,4.6*(0.85+0.19*pivot.w-h));
+    bonded=grip*smoothstep(0.,1.,(pivot.z-0.09)*2.86);
     int lane=min(4,int((0.38*wait+0.62*seed)*5.));
     float s=gathered*24.;
     int i=25*lane+min(23,int(s));
@@ -64,6 +74,19 @@ void main(){
     vec2 arm=vec2(0.69*path.x+loose*sin(turn),axes.z*(path.y+loose*cos(turn)));
     pos=mix(origin.xy,pos,gathered)+sin(3.14159265*gathered)*axes.w*
       mat2(axes.x,axes.y,-axes.y,axes.x)*arm;
+    pos=mix(pos,rigid,grip);
+    flame.x+=0.5*center.z;
+    if(life.y>0.5 && pivot.z<0.85) {
+      vec4 light=texelFetch(loads,ivec2(0,id+int(life.w)),0);
+      vec4 key=texelFetch(loads,ivec2(1,id+int(life.w)),0);
+      float through=smoothstep(0.,1.,(0.85-pivot.z)*2.68)*smoothstep(0.,1.,7.*pivot.z);
+      float border=clamp(0.28+0.43*light.z+0.31*key.w+1.12*dot(light.xy,local)/em,0.,1.);
+      float fall=through*border;
+      pos-=em*fall*(0.12+0.25*h)*light.xy;
+      transmission=1.-fall*clamp(0.61+0.29*light.w+0.13*h,0.,1.);
+      flame.x+=through*(0.41*light.z-0.17*light.w);
+      hue.rgb+=0.67*fall*key.rgb;
+    }
   }
   float vivid=clamp(0.43+0.14*b.z+0.23*shine+0.16*sound.z+0.14*stroke.w+0.53*crest+0.38*tap,0.,1.);
   float tint=clamp(0.49+1.4*home.y/em+0.14*nib.y+0.06*nib.x+0.15*ripple+0.12*hand.w,0.,1.);
@@ -95,10 +118,10 @@ void main(){
   vec3 ink=mix(dye,vec3(1.),specular);
   float p=clamp(0.53+0.31*flame.x+0.25*sound.z+0.27*seed+0.25*path.z,0.,1.);
   vec3 mist=mix(first,second,clamp(0.32+0.55*flame.y+0.43*seed-0.21*h,0.,1.));
-  float airy=1.-smoothstep(0.86,0.988,gathered);
+  float airy=1.-max(bonded,smoothstep(0.86,0.988,gathered));
   float alpha=mix((0.56+0.22*seed+0.14*wet+0.17*keyLight.z+0.16*hue.w)*(1.-0.8*dust),
     (0.036+0.30*h*h+0.08*flame.w)*p*smoothstep(0.,0.18,gathered),airy);
-  pigment=vec4(mix(ink,mix(mist,vec3(1.),0.43*p*p),airy),max(0.,alpha));
+  pigment=vec4(mix(ink,mix(mist,vec3(1.),0.43*p*p),airy),max(0.,alpha)*transmission);
   float radius=mix(1.24+0.16*seed-0.13*stroke.x+0.26*wet+0.065*vivid,
     0.63+0.72*seed+0.32*path.z+0.18*p,airy);
   ellipse=vec3(nib.zw*(1.-airy),dust);
@@ -234,14 +257,18 @@ export function glassPen(canvas) {
   const parallel = gl.getExtension('KHR_parallel_shader_compile');
   const traces = surface(gl, gl.NEAREST);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 2, 125);
+  const loads = surface(gl, gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, 1, 0, gl.RGBA, gl.FLOAT, null);
   const path = gl.createBuffer();
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, path);
   for (let index = 0; index < 3; index++) {
     gl.enableVertexAttribArray(index);
-    gl.vertexAttribPointer(index, 4, gl.FLOAT, false, 48, index * 16);
+    gl.vertexAttribPointer(index, 4, gl.FLOAT, false, 52, index * 16);
   }
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 52, 48);
   gl.bindVertexArray(null);
   const plate = surface(gl, gl.LINEAR);
   const target = gl.createFramebuffer();
@@ -287,17 +314,46 @@ export function glassPen(canvas) {
   }
   function draw(take, spot, trail, paint, music, style) {
     const { width, height, density } = stage;
-    const { cx, cy, width: span, height: em, scale, source } = spot;
+    const { cx, cy, width: span, height: em, scale } = spot;
     const { turn, out, arch, incline, phase, wave, gleam, body, sweeping, amount, opacity } = style;
     const { clock, script, voice, flash } = music;
     const left = cx - span / 2;
     if (line !== take.line) {
       const cloud = vertices(take.line);
-      count = cloud.length / 12;
+      count = cloud.length / 13;
+      gl.bindTexture(gl.TEXTURE_2D, loads);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, 2 * take.line.spans.length, 0, gl.RGBA, gl.FLOAT, null);
       gl.bindBuffer(gl.ARRAY_BUFFER, path);
       gl.bufferData(gl.ARRAY_BUFFER, cloud, gl.STATIC_DRAW);
       line = take.line;
     }
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, loads);
+    if (style.motion)
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        4,
+        take.line.spans.length,
+        gl.RGBA,
+        gl.FLOAT,
+        style.motion.pose
+      );
+    if (style.motion?.light)
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        take.line.spans.length,
+        2,
+        take.line.spans.length,
+        gl.RGBA,
+        gl.FLOAT,
+        style.motion.light
+      );
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, traces);
     if (ribbon !== trail.ribbon) {
       ribbon = trail.ribbon;
@@ -307,9 +363,15 @@ export function glassPen(canvas) {
     brush.select();
     gl.uniform4f(brush.at('stage'), width, height, density, em);
     gl.uniform4f(brush.at('base'), left, cy, scale, span);
-    gl.uniform4f(brush.at('origin'), source.x * width, source.y * height, 0, 0);
+    gl.uniform1i(brush.at('loads'), 1);
     gl.uniform4fv(brush.at('axes'), trail.axes);
-    gl.uniform4f(brush.at('life'), out ? take.exit : take.enter, out ? 1 : 0, turn, 0);
+    gl.uniform4f(
+      brush.at('life'),
+      Number(!!style.motion),
+      Number(!!style.motion?.light),
+      turn,
+      take.line.spans.length
+    );
     gl.uniform4f(brush.at('accent'), wave, phase, take.figure, 0);
     gl.uniform4f(brush.at('sound'), clock, body, gleam, flash);
     gl.uniform4f(brush.at('hand'), incline, arch, spot.features[7], voice[7]);
@@ -346,7 +408,7 @@ export function glassPen(canvas) {
       em,
       amount * (style.reflection ?? 0)
     );
-    gl.uniform4f(print.at('exposure'), opacity, spot.shade, density, surface - original);
+    gl.uniform4f(print.at('exposure'), opacity, paint.rim, density, surface - original);
     gl.uniform2f(print.at('extent'), left * density, 8 / (span * density));
     const stops = (spot.under ??= new Float32Array(9));
     for (let i = 0; i < 9; i++) stops[i] = style.curve[12 * i + 7];
@@ -386,6 +448,7 @@ export function glassPen(canvas) {
       gl.deleteVertexArray(vao);
       gl.deleteFramebuffer(target);
       gl.deleteTexture(traces);
+      gl.deleteTexture(loads);
       gl.deleteTexture(plate);
       gl.deleteProgram(brush.id);
       gl.deleteProgram(print.id);

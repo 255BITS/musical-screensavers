@@ -8,6 +8,7 @@ the controls below update parameters or choose a checkpoint.
 import argparse
 from pathlib import Path
 
+import inertia
 import torch
 from audit_crossings import check_motion, probe, validation, verify
 from audition import load
@@ -16,8 +17,10 @@ from lightwriting import SOURCES, STILLS
 
 
 def channels(name):
-    if name in ("hairline", "glaze", "rubato"):
+    if name in ("hairline", "glaze", "rubato", "meniscus", "gesso", "stylus"):
         return list(range(16))
+    if name in inertia.PICKUPS:
+        return list(range(8))
     if name == "crosslight":
         # Shuffle the measured edges only, retaining music and position.
         return list(range(10))
@@ -188,4 +191,6 @@ if __name__ == "__main__":
     if args.paired:
         paired(args.paired)
     else:
-        evaluate(args.models, args.names or list(SOURCES), args.lightwriting)
+        # Keep the original 28-network audit independently reproducible.
+        names = args.names or [name for name in SOURCES if name not in inertia.NAMES]
+        evaluate(args.models, names, args.lightwriting)

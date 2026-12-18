@@ -152,6 +152,7 @@ export function sceneCues(send, nets, seed) {
     moving = !!pass;
     send({
       type: 'midwinter-scene',
+      refraction: 1,
       from: pass?.source ?? name,
       to: name,
       phase,

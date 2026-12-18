@@ -122,7 +122,28 @@ def choreography(name, x, style):
     return torch.stack(gestures, 1).tanh()
 
 
-def game(recipe, net, prior, pack, distance, *, temporal=0.0, channels=CHANNELS):
+def moving_phase(x, scale):
+    # Condition features for D only. Resolve a wave travelling in either
+    # direction along the letters, even if its mean over a line is zero.
+    s, c, v, f = x[:, 2], x[:, 3], x[:, 7], x[:, 8]
+    return (
+        torch.stack((s * f - c * v, c * f + s * v, s * f + c * v, c * f - s * v), 1)
+        / scale
+    )
+
+
+def game(
+    recipe,
+    net,
+    prior,
+    pack,
+    distance,
+    *,
+    temporal=0.0,
+    channels=CHANNELS,
+    phase_scale=None,
+    velocity_scale=None,
+):
     """ParticleGAN component API for a paired continuous condition.
 
     Passing [z, x] into G as one tensor keeps the condition attached even
@@ -157,15 +178,29 @@ def game(recipe, net, prior, pack, distance, *, temporal=0.0, channels=CHANNELS)
         here, before = x.chunk(2)
         draws, past = y.view(pack, 2, len(here), channels).unbind(1)
         delta = temporal * (draws - past)
+        if velocity_scale is not None:
+            delta = delta * velocity_scale
         speed = delta.mean(0)
         spread = ((delta - speed).square().mean(0) + 1e-7).sqrt()
-        return torch.cat(
-            (single(here, draws.reshape(-1, channels)), here - before, speed, spread),
-            1,
+        evidence = (
+            single(here, draws.reshape(-1, channels)),
+            here - before,
+            speed,
+            spread,
         )
+        if phase_scale is not None:
+            wave = moving_phase(here, phase_scale)
+            # The critic can compare direction of rotation *and* velocity.
+            # Neither this projection nor a desired output is fed to G.
+            evidence += (wave, temporal * (wave - moving_phase(before, phase_scale)))
+        return torch.cat(evidence, 1)
 
     groups = 4 if pack >= 4 else pack + int(distance)
     extra = FEATURES + 2 * channels if temporal else 0
+    if phase_scale is not None:
+        if not temporal or phase_scale <= 0:
+            raise ValueError("Phase critic requires positive scale and paired data")
+        extra += 8
     critic = network(FEATURES + groups * channels + extra, 1, 1)
     loss = recipe.make_loss()
     gen, disc = recipe.make_optimizers(

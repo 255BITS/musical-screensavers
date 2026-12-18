@@ -50,7 +50,27 @@ function light(player) {
   return [type, ...['.toggle', '.favorite', '.trash'].map((x) => read(x, 0.2, 0.8))];
 }
 
-const browser = await launch();
+// Median of the brightest pixel in each column. Integrating the whole
+// strip can mistake a wide faint blur for a legible one-pixel line.
+// The fixture is at about 42%, so the marker stays outside both cuts.
+function railLight(player) {
+  const canvas = player.shadowRoot.querySelector('.deck canvas');
+  const c = canvas.getContext('2d');
+  const w = Math.round(0.16 * canvas.width),
+    h = Math.floor(0.175 * canvas.height);
+  return [0.18, 0.68].map((start) => {
+    const { data } = c.getImageData(start * canvas.width, canvas.height - h, w, h);
+    const peaks = new Float32Array(w);
+    for (let k = 0; k < data.length; k += 4) {
+      const j = (k >> 2) % w;
+      const y = 0.25 * data[k] + 0.59 * data[k + 1] + 0.16 * data[k + 2];
+      peaks[j] = Math.max(peaks[j], (y * data[k + 3]) / 255);
+    }
+    return peaks.sort()[Math.floor(w / 2)];
+  });
+}
+
+const browser = await launch({ disable: process.argv.includes('--canvas') });
 try {
   for (const [scene, width, height] of [
     ['julia', 1280, 720],
@@ -114,7 +134,19 @@ try {
         return ui.evaluate(light);
       }
       const on = await after(2.95);
+      const activeRail = await ui.evaluate(railLight);
       const resting = await after(7.35);
+      const idleRail = await ui.evaluate(railLight);
+      console.log(
+        scene,
+        'played / unplayed, awake then at rest',
+        activeRail.map(Math.round),
+        idleRail.map(Math.round)
+      );
+      for (const [played, unplayed] of [activeRail, idleRail]) {
+        assert.ok(played > 100 && played > 1.55 * unplayed && unplayed > 18);
+      }
+      assert.ok(idleRail[0] > 0.76 * activeRail[0], 'played rail fell asleep with the controls');
       console.log(
         scene,
         'title light per 10k pixels and mean RGB at pause / heart / trash',
@@ -158,6 +190,8 @@ try {
       await after(6.2);
       assert.equal(await ui.locator('.cancel').evaluate((x) => x.matches(':focus')), true);
       assert.ok(await ui.locator('.ask').isVisible());
+      const [quiet] = await ui.evaluate(railLight);
+      assert.ok(quiet < idleRail[0] * 0.62, 'rail competes with deletion prompt');
       await page.keyboard.press('Escape');
       assert.deepEqual(await page.evaluate(() => window.actions), ['heart', 'pause']);
       assert.deepEqual(

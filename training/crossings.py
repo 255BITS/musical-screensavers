@@ -12,6 +12,7 @@ import struct
 from functools import cache
 from pathlib import Path
 
+import inertia
 import lightwriting
 import numpy as np
 import relay
@@ -73,7 +74,15 @@ def pairs(part):
 
 @cache
 def observations(kind, split):
-    cols = {"memory": 32, "sound": 4, "reveal": 24}[kind]
+    cols = {
+        "contacts": 32,
+        "binding": 32,
+        "loads": 32,
+        "grooves": 32,
+        "memory": 32,
+        "sound": 4,
+        "reveal": 24,
+    }[kind]
     path = Path("build") / f"{kind}-{split}.bin"
     return torch.tensor(np.fromfile(path, dtype="<f4").reshape(-1, cols))
 
@@ -523,7 +532,34 @@ def rank(values):
     )
 
 
-def train(name, steps, out, latent, pack, temporal, seed, scale=1.0):
+def velocity_scale(name):
+    # One scale for each channel of D's velocity and velocity spread.
+    # Estimate it only from training pairs with an isolated random stream.
+    # When a letter glides sideways, the large rotation component must
+    # not drown out small erroneous jumps along the quiet axis.
+    rng = torch.Generator().manual_seed(1709)
+    now, before = draw(name, "train", rng, 6144)
+    style = torch.rand(len(now), 6, generator=rng) * 2 - 1
+    rate = (target(name, now, style) - target(name, before, style)).abs().mean(0)
+    return (rate.mean() / rate.clamp_min(1e-5)).sqrt().clamp(0.72, 3.4)
+
+
+def train(
+    name,
+    steps,
+    out,
+    latent,
+    pack,
+    temporal,
+    seed,
+    scale=1.0,
+    phase_critic=False,
+    balance_rate=False,
+):
+    if balance_rate and (name not in inertia.SOURCES or temporal <= 0):
+        raise ValueError("Velocity balance requires a timed body or wake")
+    if phase_critic and (name not in inertia.SOURCES or temporal <= 0):
+        raise ValueError("Phase critic requires a timed body or wake")
     if scale != 1 and (name not in lightwriting.SOURCES or not 0 < scale <= 1):
         raise ValueError(
             "Condition scaling requires a lettering model and a scale in (0, 1]"
@@ -543,7 +579,17 @@ def train(name, steps, out, latent, pack, temporal, seed, scale=1.0):
     net = network(latent + FEATURES, channels, seed, width)
     if name in ("segue", "pace", "relay", *lightwriting.STILLS) and temporal:
         raise ValueError(f"{name} has no time coordinate")
-    update = game(recipe, net, prior, pack, False, temporal=temporal, channels=channels)
+    update = game(
+        recipe,
+        net,
+        prior,
+        pack,
+        False,
+        temporal=temporal,
+        channels=channels,
+        phase_scale=scale if phase_critic else None,
+        velocity_scale=velocity_scale(name) if balance_rate else None,
+    )
     valid = Probe(name, "valid", scale)
     z0 = prior.z.detach().clone()
     history = []
@@ -603,6 +649,8 @@ def train(name, steps, out, latent, pack, temporal, seed, scale=1.0):
         "out_dim": channels,
         "pack": pack,
         "temporal": temporal,
+        **({"phase_critic": True} if phase_critic else {}),
+        **({"balance_rate": True} if balance_rate else {}),
         "steps": steps,
         "batch": BATCH,
         "selected": selected,
@@ -644,6 +692,8 @@ if __name__ == "__main__":
     p.add_argument("--temporal", type=float, default=0.0)
     p.add_argument("--latent", type=int, choices=(6, 8), default=6)
     p.add_argument("--scale", type=float, default=1.0)
+    p.add_argument("--phase-critic", action="store_true")
+    p.add_argument("--balance-rate", action="store_true")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
@@ -659,4 +709,6 @@ if __name__ == "__main__":
             args.temporal,
             args.seed,
             args.scale,
+            args.phase_critic,
+            args.balance_rate,
         )

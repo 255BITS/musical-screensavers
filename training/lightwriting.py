@@ -11,6 +11,7 @@ import struct
 from functools import cache
 from pathlib import Path
 
+import inertia
 import numpy as np
 import torch
 
@@ -29,19 +30,27 @@ TRAILS = (
     "auroral",
 )
 CARDS = ("hoarfrost", "goldleaf", "garland")
-STILLS = ("lightwell", "hairline", "glaze")
+STILLS = ("lightwell", "hairline", "glaze", "meniscus", "gesso")
 SURFACES = ("nacre", "kiln", "dichroic", "mica", "lacquer", "brass")
 SOURCES = {
+    **inertia.SOURCES,
+    **dict.fromkeys(inertia.RESPONSES, "generated-ink-momentum"),
+    "ligature": "generated-letter-pairs",
+    "binding": "generated-word-motion",
     **dict.fromkeys(SURFACES, "reflected-ink"),
     "lightwell": "rendered-crops",
     "hairline": "learned-strokes",
     "glaze": "incident-light",
+    "meniscus": "fine-exposure",
+    "gesso": "measured-ink-contrast",
     "swash": "musical-baselines",
     "crosslight": "transition-ink",
     "moonglade": "musical-reflection",
     "silkweed": "tidal-filaments",
     "dewfall": "surface-impacts",
     "rubato": "song-phrasing",
+    "stylus": "musical-engraving",
+    **dict.fromkeys(inertia.PICKUPS, "engraved-strikes"),
     **dict.fromkeys(TRAILS, "musical-trails"),
     **dict.fromkeys(CARDS, "holiday-ink"),
 }
@@ -75,6 +84,14 @@ def crossing_edges(split):
 
 
 def draw(name, split, rng, count, sample, observations):
+    if name in inertia.PICKUPS:
+        return sample(observations("grooves", split)).chunk(2, dim=1)
+    if name in inertia.RESPONSES:
+        return sample(observations("loads", split)).chunk(2, dim=1)
+    if name == "binding":
+        return sample(observations("binding", split)).chunk(2, dim=1)
+    if name == "ligature":
+        return sample(observations("contacts", split)).chunk(2, dim=1)
     if name == "crosslight":
         pair = sample(crossing_edges(split))
         anchor = torch.rand(count, 1, generator=rng) * 2 - 1
@@ -86,11 +103,14 @@ def draw(name, split, rng, count, sample, observations):
     if name in STILLS:
         return sample(readings(name, split)).split((16, 8), dim=1)
     now, past = sample(observations("memory", split)).chunk(2, dim=1)
-    if name == "rubato":
+    if name in ("rubato", "stylus"):
         return now, past
 
     def random():
         return torch.rand(count, 1, generator=rng)
+
+    if name in inertia.SOURCES:
+        return inertia.pair(name, now, past, random)
 
     if name in SURFACES:
         # Sample a small patch of the stroke in grazing light. The angular
@@ -371,6 +391,18 @@ def inlay(name, x, style):
 
 
 def target(name, x, style, measured):
+    if name in inertia.PICKUPS:
+        return inertia.etch(name, x, style)
+    if name == "stylus":
+        return inertia.stylus(x, style)
+    if name in inertia.RESPONSES:
+        return inertia.displaced(name, x, style)
+    if name == "binding":
+        return inertia.binding(x, style)
+    if name == "ligature":
+        return inertia.neighbours(x, style)
+    if name in inertia.SOURCES:
+        return inertia.target(name, x, style)
     if name in SURFACES:
         return inlay(name, x, style)
     a, b, c, d, e, f = style.unbind(1)

@@ -58,6 +58,101 @@ export const materials = {
 export const trails = [...new Set(Object.values(materials).flatMap(([a, b]) => [a, b]))];
 export const surfaces = [...new Set(Object.values(materials).map((m) => m[3]))];
 export const cardPens = ['hoarfrost', 'goldleaf', 'garland'];
+// One scene can collect a name from the water and send it into orbit.
+// Columns describe the arriving body, departing body, response of the
+// surrounding material and the part of the picture it touches.
+export const gestures = {
+  orrery: ['capture', 'damper', 'chronos', 'orbit'],
+  pulsar: ['induction', 'infall', 'chronos', 'core'],
+  rings: ['capture', 'unspool', 'chronos', 'orbit'],
+  stardust: ['billow', 'infall', 'chronos', 'orbit'],
+  redshift: ['induction', 'slipstream', 'tinder', 'core'],
+  eclipse: ['capture', 'infall', 'chronos', 'core'],
+  vitrail: ['cleave', 'samara', 'shiver', 'pane'],
+  comb: ['mantle', 'refold', 'effervescence', 'reef'],
+  mirage: ['buoyancy', 'infall', 'capillary', 'shore'],
+  polar: ['billow', 'soundings', 'capillary', 'shore'],
+  magnetar: ['induction', 'charcoal', 'chronos', 'core'],
+  medusa: ['mantle', 'soundings', 'effervescence', 'reef'],
+  shoal: ['buoyancy', 'siphon', 'effervescence', 'current'],
+  garden: ['unfurl', 'soundings', 'petals', 'flower'],
+  murmuration: ['snowfall', 'soundings', 'capillary', 'shore'],
+  dunes: ['billow', 'charcoal', 'tinder', 'ridge'],
+  octopus: ['mantle', 'siphon', 'effervescence', 'deep'],
+  moonbell: ['mantle', 'samara', 'petals', 'reef'],
+  manta: ['buoyancy', 'unspool', 'effervescence', 'current'],
+  cuttle: ['mantle', 'flurry', 'effervescence', 'deep'],
+  koi: ['buoyancy', 'soundings', 'capillary', 'pond'],
+  nautilus: ['capture', 'siphon', 'chronos', 'reef'],
+  keys: ['escapement', 'damper', 'shiver', 'keys'],
+  pendulum: ['escapement', 'infall', 'chronos', 'pivot'],
+  turntable: ['coupling', 'infall', 'chronos', 'orbit'],
+  metropolis: ['cleave', 'grounding', 'shiver', 'city'],
+  marbles: ['escapement', 'soundings', 'capillary', 'keys'],
+  trefoil: ['billow', 'refold', 'chronos', 'knot'],
+  harmonograph: ['escapement', 'samara', 'shiver', 'pivot'],
+  bloom: ['unfurl', 'flurry', 'petals', 'flower'],
+  lava: ['updraft', 'unspool', 'tinder', 'heat'],
+  tesla: ['induction', 'grounding', 'shiver', 'core'],
+  cymatics: ['systole', 'flurry', 'capillary', 'pond'],
+  silks: ['billow', 'siphon', 'petals', 'knot'],
+  prism: ['cleave', 'unspool', 'shiver', 'pane'],
+  ferro: ['induction', 'soundings', 'capillary', 'pond'],
+  helix: ['billow', 'damper', 'chronos', 'knot'],
+  terrain: ['escapement', 'refold', 'shiver', 'ridge'],
+  agate: ['billow', 'samara', 'petals', 'pane'],
+  iris: ['unfurl', 'infall', 'petals', 'core'],
+  mosaic: ['cleave', 'infall', 'shiver', 'pane'],
+  julia: ['unfurl', 'unspool', 'petals', 'knot'],
+  opal: ['buoyancy', 'refold', 'shiver', 'pane'],
+  vault: ['cleave', 'flurry', 'shiver', 'city'],
+  wishes: ['buoyancy', 'flurry', 'capillary', 'shore'],
+  railway: ['coupling', 'slipstream', 'tinder', 'rails'],
+  hearth: ['updraft', 'charcoal', 'tinder', 'heat'],
+  illumination: ['snowfall', 'flurry', 'petals', 'tree'],
+  musicbox: ['escapement', 'flurry', 'chronos', 'pivot'],
+  midnight: ['updraft', 'grounding', 'tinder', 'sparks'],
+  woodchuck: ['snowfall', 'samara', 'petals', 'ridge'],
+  courtship: ['systole', 'diastole', 'petals', 'flower'],
+  equinox: ['unfurl', 'diastole', 'petals', 'flower'],
+};
+// Change of medium changes the light a moving mass displaces.
+export const displacement = {
+  capillary: 'tidal',
+  chronos: 'vortex',
+  effervescence: 'bellows',
+  tinder: 'convection',
+  shiver: 'prismatic',
+  petals: 'corolla',
+};
+// All six read the same frozen note and the wire at that exact time.
+// Changes of material follow the local wipe, even in opposite directions.
+export const pickups = {
+  pickup: ['record', 'wheel', 'keys', 'arcade'],
+  reed: ['fish', 'bell', 'octopus', 'manta', 'wave', 'film', 'spiral', 'curtain'],
+  sidereal: ['orbit', 'star', 'coil'],
+  kindling: ['cat', 'flare'],
+  foil: ['glass', 'node'],
+  bract: ['flower'],
+};
+export const movements = [
+  ...new Set(Object.values(gestures).flatMap(([a, b, wake]) => [a, b, wake])),
+  'ripcord',
+  'ligature',
+  'meniscus',
+  'gesso',
+  'binding',
+  ...Object.values(displacement),
+  'resonance',
+  'stylus',
+  ...Object.keys(pickups),
+];
+// The installed 8 MiB Steam viewer can still be opened as a plain file
+// with a minimal adapter. The full player kit supplies the other hands
+// together with its large alphabet. Paired hosts own the whole table.
+export const extraPens = movements.filter(
+  (name) => !['buoyancy', 'escapement', 'infall', 'capillary', 'ripcord', 'ligature'].includes(name)
+);
 export const pens = [
   'lightwell',
   'hairline',
@@ -71,4 +166,5 @@ export const pens = [
   ...trails,
   ...cardPens,
   ...surfaces,
+  ...movements,
 ];

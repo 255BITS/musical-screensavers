@@ -31,6 +31,10 @@ const files = new Map(
       'lightwriting',
       'materials',
       'nibs',
+      'inertia',
+      'links',
+      'wake',
+      'groove',
       'pressure',
       'quills',
       'setting',
@@ -89,6 +93,11 @@ try {
              pause:()=>{track.playing=false;actions.push('pause')},
              favorite:(_,wanted)=>{track.favorite=wanted;actions.push('heart')},
              trash:()=>actions.push('trash'),
+           },lens=>{
+             if(!(lens instanceof Uint8Array) || lens.length!==16) throw Error('Invalid scene pressure');
+             if(lens[3])window.meter.wakes=(window.meter.wakes||0)+1;
+             if(lens[11])window.meter.bends=(window.meter.bends||0)+1;
+             viewer.contentWindow.postMessage({type:'midwinter-wake',lens},'${child}');
            });
          } else if(e.data?.type==='midwinter-scene' && controls){
            controls.scene(e.data);
@@ -159,9 +168,12 @@ try {
     memory: window.meter.memory,
     readings: window.meter.readings,
     different: window.meter.peaks.size,
+    contact: window.meter.wakes,
+    movement: window.meter.bends,
   }));
   console.log('Picture and music readings', observed);
   assert.equal(observed.frames, observed.memory);
+  assert.ok(observed.contact > 0 && observed.movement > 0, 'No response from the moving ink');
   assert.ok(observed.different >= 2 && observed.readings < observed.frames * 0.5);
   assert.deepEqual(errors, []);
 } finally {

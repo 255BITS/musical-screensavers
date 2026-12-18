@@ -257,3 +257,83 @@ export function edgeInputs(veil, x, y, phase, out = new Float32Array(10)) {
   out[9] = 2 * phase - 1;
   return out;
 }
+
+// Nine local light levels and the colour and contrast around a moving
+// body. The discriminator sees finer pixels than this meter can provide.
+// This function is also used to record the coarse side of each pair.
+export function grazing(field, k, x) {
+  const col = k % w,
+    row = Math.floor(k / w);
+  let mean = 0,
+    edge = 0,
+    r = 0,
+    g = 0,
+    b = 0,
+    top = 0;
+  for (let j = 0; j < 9; j++) {
+    const a = Math.max(0, Math.min(w - 1, col + (j % 3) - 1));
+    const d = Math.max(0, Math.min(h - 1, row + Math.floor(j / 3) - 1));
+    const i = w * d + a;
+    const y = field.lum[i];
+    x[j] = signed(2.76 * y - 0.72);
+    const wt = j === 4 ? 4 : 1;
+    top = Math.max(top, y);
+    mean += wt * y;
+    edge += wt * field.edge[i];
+    r += wt * field.rgb[3 * i];
+    g += wt * field.rgb[3 * i + 1];
+    b += wt * field.rgb[3 * i + 2];
+  }
+  const peak = Math.max(r, g, b) + 108;
+  x[9] = (2 * r) / peak - 1;
+  x[10] = (2 * g) / peak - 1;
+  x[11] = (2 * b) / peak - 1;
+  x[12] = signed(0.74 * edge - 0.59);
+  x[13] = signed(4.86 * (top - mean / 12) - 0.49);
+  x[14] = signed(4.14 * (field.lum[k] - mean / 12));
+  x[15] = signed((4 * mean) / 12 - 0.92);
+  return x;
+}
+
+// Compare both tentative inks against the actual patch they will cover.
+// Cues 14 and 15 preserve the sign of the luminance difference. A dark
+// edge next to pale glass should not be treated like ink over charcoal.
+export function underpainting(field, key, first, second, cue) {
+  const { lum, rgb, edge } = field;
+  const x = key % w,
+    y = Math.floor(key / w);
+  let r = 0,
+    g = 0,
+    b = 0,
+    light = 0,
+    noise = 0,
+    peak = 0;
+  for (let j = 0; j < 9; j++) {
+    const k =
+      Math.max(0, Math.min(w - 1, x + (j % 3) - 1)) +
+      w * Math.max(0, Math.min(h - 1, y + Math.floor(j / 3) - 1));
+    const wt = j === 4 ? 4 : 1;
+    r += wt * rgb[3 * k];
+    g += wt * rgb[3 * k + 1];
+    b += wt * rgb[3 * k + 2];
+    light += wt * lum[k];
+    noise += wt * edge[k];
+    peak = Math.max(peak, lum[k]);
+  }
+  light /= 12;
+  cue[0] = signed(r / 1190 - 0.67);
+  cue[1] = signed(g / 1190 - 0.67);
+  cue[2] = signed(b / 1190 - 0.67);
+  cue[3] = signed(3.2 * light - 0.74);
+  cue[4] = signed(0.51 * noise - 0.57);
+  cue[5] = signed(2.2 * peak - 0.8);
+  cue[6] = signed(4.1 * (lum[key] - light));
+  cue[7] = signed((r - b) / 1310);
+  for (let j = 0; j < 3; j++) {
+    cue[8 + j] = (2 * first[j]) / 255 - 1;
+    cue[11 + j] = (2 * second[j]) / 255 - 1;
+  }
+  cue[14] = signed(1.53 * ((0.25 * first[0] + 0.59 * first[1] + 0.16 * first[2]) / 255 - light) - 0.49);
+  cue[15] = signed(1.53 * ((0.25 * second[0] + 0.59 * second[1] + 0.16 * second[2]) / 255 - light) - 0.49);
+  return cue;
+}

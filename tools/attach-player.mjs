@@ -1,5 +1,7 @@
 // Make a separate player from the prebuilt viewer and a trusted script.
 // Keep the Steam file intact, with no new server or remote script permission.
+import { quills } from '../src/transport/quills.js';
+import { extraPens } from '../src/transport/materials.js';
 import { musicMeter } from '../examples/meter.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -32,9 +34,15 @@ export async function withPlayer(source, { calendar = false, media = false, orig
   const start = calendar ? '' : 'if(' + allowed + "&&!location.hash)location.hash='music';\n";
   const letters = await readFile(new URL('../models/letterpress/alphabets.bin', import.meta.url));
   const alphabet = 'if(' + allowed + ')window.midwinterAlphabet="' + letters.toString('base64') + '";\n';
+  const motions = Object.fromEntries(extraPens.map((name) => [name, quills[name]]));
   const script =
     start +
     alphabet +
+    'if(' +
+    allowed +
+    ')window.midwinterQuills=' +
+    JSON.stringify(motions) +
+    ';\n' +
     original +
     '\n;if(' +
     allowed +

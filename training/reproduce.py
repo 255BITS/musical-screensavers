@@ -45,6 +45,8 @@ def recipe(tag, m):
             "crossings.py",
             "--names",
             name,
+            *(["--phase-critic"] if m.get("phase_critic") else []),
+            *(["--balance-rate"] if m.get("balance_rate") else []),
             "--temporal",
             m["temporal"],
             "--seed",
@@ -151,6 +153,33 @@ def crossing_trials(out):
         yield invocation(args, out / label)
 
 
+def gravity_trials(out, names=None):
+    """Recover the exact condition range and discriminator for every trial."""
+    sheet = Path(__file__).with_name("gravity-trials.txt").read_text().splitlines()
+    for line in sheet[1:]:
+        row = dict(zip(sheet[0].split(), line.split(), strict=True))
+        name = row["name"]
+        if names and name not in names:
+            continue
+        label = row["trial"].removesuffix("*")
+        if label not in ("first", "range", "phase", "rate") or not name.isidentifier():
+            raise ValueError("Unexpected trial for " + name)
+        meta = {
+            "name": name,
+            "sampling": row["sampling"],
+            "condition_scale": float(row["scale"]),
+            "phase_critic": int(row["phase_critic"]),
+            "balance_rate": int(row["balance_rate"]),
+            "steps": int(row["steps"]),
+            "seed": int(row["seed"]),
+            "z_dim": int(row["z_dim"]),
+            "pack": int(row["pack"]),
+            "temporal": float(row["temporal"]),
+        }
+        _, args = recipe(b"PGN3", meta)
+        yield invocation(args, out / label)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     selection = parser.add_mutually_exclusive_group()
@@ -160,7 +189,13 @@ def main():
     selection.add_argument(
         "--group", choices=["points", "response", "crossings", "motion"]
     )
-    parser.add_argument(
+    ledgers = parser.add_mutually_exclusive_group()
+    ledgers.add_argument(
+        "--gravity-trials",
+        action="store_true",
+        help="Rebuild the Gravity candidates, optionally filtered by --names",
+    )
+    ledgers.add_argument(
         "--trials",
         action="store_true",
         help="Rebuild all Afterimages motion candidates, or use --group crossings for conditional trials",
@@ -176,7 +211,16 @@ def main():
     files = sorted(MODELS.glob("*.pgn"))
     if args.names:
         files = [MODELS / (name + ".pgn") for name in dict.fromkeys(args.names)]
-    if args.trials:
+    if args.gravity_trials:
+        if args.group:
+            parser.error("--gravity-trials accepts --names only")
+        jobs = [
+            (None, "crossings", command) for command in gravity_trials(out, args.names)
+        ]
+        unknown = set(args.names or []) - {cmd[4] for _, _, cmd in jobs}
+        if unknown:
+            parser.error("No Gravity comparison for " + ", ".join(sorted(unknown)))
+    elif args.trials:
         if args.group == "crossings":
             jobs = [(None, "crossings", command) for command in crossing_trials(out)]
         else:

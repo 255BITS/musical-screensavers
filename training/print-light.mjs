@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { aperture, daylight, meter, incident } from '../src/transport/light.js';
+import { aperture, daylight, meter, incident, grazing, underpainting } from '../src/transport/light.js';
+import { readScene } from '../src/transport/art.js';
+import { palette } from '../src/transport/lightwriting.js';
 import { grains, pressure } from '../src/transport/pressure.js';
 import { installAlphabet, letter } from '../src/transport/press.js';
 import { random, shuffled } from '../src/random.js';
@@ -217,6 +219,10 @@ function glaze(now, later, x, y) {
 function readings(folder) {
   const samples = notebook('lightwell');
   const hues = notebook('glaze');
+  const veil = notebook('meniscus');
+  const proof = notebook('gesso');
+  const brush = random(12707);
+  const select = random(977);
   const rng = random(1643);
   for (const model of ['gl', 'canvas']) {
     for (const [seed, part] of [
@@ -232,8 +238,29 @@ function readings(folder) {
       assert.equal(Object.keys(maps).length, 53);
       for (const scene of Object.values(maps)) {
         assert.equal(scene.webgl, model === 'gl');
+        const light = readScene({ type: 'midwinter-scene', from: scene.scene, to: scene.scene, phase: 1 });
         const fields = scene.data.map(read);
         assert.equal(fields.length, 6);
+        for (const [i, field] of fields.entries()) {
+          const frame = Buffer.from(scene.data[i], 'base64');
+          for (let j = 0; j < 8; j++) {
+            // Even samples cover the full screen. Odd samples see the
+            // stronger of two candidates, retaining fine backlit edges.
+            let key = Math.floor(select() * 576);
+            if (j % 2) {
+              const also = Math.floor(select() * 576);
+              if (field.edge[also] + field.lum[also] > field.edge[key] + field.lum[key]) key = also;
+            }
+            const measured = caustic(frame, key);
+            veil.add(part, grazing(field, key, new Float32Array(16)), measured);
+            const start = (j % 2 ? key : Math.floor(brush() * 576)) * 3;
+            const rgb = Array.from(field.rgb.subarray(start, start + 3));
+            const spot = { source: { rgb }, features: { 5: 2 * brush() - 1 } };
+            const voice = { 7: 2 * brush() - 1 };
+            const [a, b] = palette(spot, light, { voice });
+            proof.add(part, underpainting(field, key, a, b, new Float32Array(16)), gesso(measured, a, b));
+          }
+        }
         for (let i = 0; i < fields.length - 1; i++) {
           for (let j = 0; j < 8; j++) {
             const width = 0.074 + rng() * 0.62;
@@ -251,6 +278,81 @@ function readings(folder) {
   }
   samples.write();
   hues.write();
+  veil.write();
+  proof.write();
+}
+
+// Measure the competing light on the denser capture. A veil of pale
+// pigment favours complementary channels in a patch of similar colour.
+// Deepen the contact shadow on detailed backgrounds, not the whole image.
+function gesso(light, a, b) {
+  const [, , grain, exposure, r, g, blue, high] = light;
+  const surface = [r, g, blue].map((v) => 0.5 + 0.5 * v);
+  const luma = (exposure + 0.69) / 4.26;
+  function screen(color) {
+    const value = (0.25 * color[0] + 0.59 * color[1] + 0.16 * color[2]) / 255;
+    const match = 1 - Math.hypot(...color.map((v, j) => v / 255 - surface[j]));
+    const need = 2.28 * (0.68 - value) + 1.44 * (luma - 0.16) + 0.55 * match + 0.26 * grain - 0.16;
+    return color.map((v, j) => need + 0.74 * (0.54 - v / 255) + 0.49 * (0.54 - surface[j]));
+  }
+  return [
+    ...screen(a),
+    ...screen(b),
+    0.66 * exposure + 0.47 * grain + 0.34 * high,
+    0.46 * exposure + 0.83 * grain + 0.52 * high,
+  ];
+}
+
+// Measure the actual centroid, backlighting, thickness of shadow, hue
+// and peak through an optical footprint on the original 80 x 45 picture.
+// The inference path gets only 32 x 18 cells from the live picture.
+function caustic(data, key) {
+  const x = ((key % 32) + 0.5) * 2.5;
+  const y = 45 - (Math.floor(key / 32) + 0.5) * 2.5;
+  let r = 0,
+    g = 0,
+    b = 0,
+    mass = 0,
+    s = 0,
+    p = 0,
+    xx = 0,
+    yy = 0,
+    peak = 0;
+  for (let j = Math.max(0, Math.floor(y) - 6); j < Math.min(45, Math.ceil(y) + 6); j++) {
+    for (let i = Math.max(0, Math.floor(x) - 6); i < Math.min(80, Math.ceil(x) + 6); i++) {
+      const dx = (i + 0.5 - x) / 2.5,
+        dy = (y - j - 0.5) / 2.5;
+      const wt = Math.exp(-1.04 * (dx * dx + dy * dy));
+      const start = 3 * (j * 80 + i);
+      const a = data[start] / 255,
+        c = data[start + 1] / 255,
+        d = data[start + 2] / 255;
+      const energy = 0.25 * a + 0.59 * c + 0.16 * d;
+      r += wt * a;
+      g += wt * c;
+      b += wt * d;
+      s += wt * energy;
+      p += wt * energy * energy;
+      mass += wt;
+      xx += wt * energy * dx;
+      yy += wt * energy * dy;
+      peak = Math.max(peak, energy * Math.sqrt(wt));
+    }
+  }
+  const lit = Math.max(r, g, b) + 0.039 * mass;
+  const normal = 3.8 / (s + 0.038 * mass);
+  const mean = s / mass;
+  const deviation = Math.sqrt(Math.max(0, p / mass - mean * mean));
+  return [
+    xx * normal,
+    yy * normal,
+    6.2 * deviation - 0.41,
+    4.26 * mean - 0.69,
+    (2 * r) / lit - 1,
+    (2 * g) / lit - 1,
+    (2 * b) / lit - 1,
+    2.47 * peak - 0.78,
+  ];
 }
 
 if (process.argv[2]) readings(process.argv[2]);

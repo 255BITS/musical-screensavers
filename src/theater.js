@@ -58,7 +58,7 @@ function retire(renderer, program) {
 }
 export function theater(canvas, gl, models, seed, mode = {}) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false, antialias: false });
-  const pipeline = new Pipeline(renderer);
+  const pipeline = new Pipeline(renderer, mode.lens);
   const crossings = new Crossings(models.nets, seed);
   let request = false,
     bridge;

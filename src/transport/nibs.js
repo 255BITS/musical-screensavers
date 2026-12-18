@@ -9,6 +9,9 @@ const cache = new WeakMap();
 
 // The conditioning scale belongs to the training run. Keep it separate
 // from the exact PGN3 bytes and the learned latent coordinates.
+export function hasGenerator(name) {
+  return Object.hasOwn(quills, name);
+}
 export function generator(name) {
   if (!bank.has(name)) {
     const [scale, bytes] = quills[name];
@@ -153,8 +156,9 @@ export function vertices(line) {
   const { em, offset, spans } = line;
   const budget = (mark) => Math.min(mark.xy.length >> 1, Math.ceil(2.82 * grains(em, mark)));
   const n = spans.reduce((v, { mark }) => v + budget(mark), 0);
-  const packed = new Float32Array(n * 12);
-  let p = 0;
+  const packed = new Float32Array(n * 13);
+  let p = 0,
+    id = 0;
   for (const { mark, left } of spans) {
     const {
       xy,
@@ -171,13 +175,15 @@ export function vertices(line) {
       const cell =
         Math.min(width - 2, Math.max(1, Math.floor(3 + u * 9))) +
         width * Math.min(16, Math.max(1, Math.floor(12 + v * 9)));
-      const k = p / 12;
+      const k = p / 13;
       packed[p++] = em * (left - offset + u);
       packed[p++] = em * (0.338 + v);
       packed[p++] = (k * 0.61803398875) % 1;
       packed[p++] = (k * 0.41421356237) % 1;
       for (let a = 0; a < 8; a++) packed[p++] = values[8 * cell + a];
+      packed[p++] = id;
     }
+    id++;
   }
   return packed;
 }

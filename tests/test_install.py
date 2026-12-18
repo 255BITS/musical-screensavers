@@ -3,13 +3,14 @@
 import hashlib
 import importlib.util
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from tools.install import install
-from tools.package import check_viewer
+from tools.package import FILES, check_viewer
 
 
 def audio_installer():
@@ -21,6 +22,22 @@ def audio_installer():
 
 
 class PackageTests(unittest.TestCase):
+    def test_local_links_work_in_the_offline_kit(self):
+        root = Path(__file__).resolve().parents[1]
+        for name in FILES:
+            if not name.endswith(".md"):
+                continue
+            text = (root / name).read_text(encoding="utf-8")
+            for link in re.findall(r"\]\(([^ )]+)", text):
+                path = link.partition("#")[0]
+                if not path or "://" in path:
+                    continue
+                with self.subTest(name=name, path=path):
+                    if path.endswith("/"):
+                        self.assertTrue(any(p.startswith(path) for p in FILES))
+                    else:
+                        self.assertIn(path, FILES)
+
     def test_only_release_build_with_matching_digest(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "dist/midwinter-express/index.html").read_bytes()

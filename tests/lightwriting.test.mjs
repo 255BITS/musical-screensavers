@@ -436,11 +436,11 @@ test('the GPU uses more direct prior samples without moving the first glyph or r
   const before = pen.net.evaluations;
   const stream = vertices(line);
   assert.equal(before, pen.net.evaluations);
-  assert.ok(stream.length / 12 > (1.5 * line.dots.length) / 4);
+  assert.ok(stream.length / 13 > (1.5 * line.dots.length) / 4);
   assert.ok(stream.every(Number.isFinite));
   for (let n = 0; n < 180; n++) {
-    assert.deepEqual(stream.slice(12 * n, 12 * n + 4), line.dots.slice(4 * n, 4 * n + 4));
-    assert.deepEqual(stream.slice(12 * n + 4, 12 * n + 12), strokes.slice(8 * n, 8 * n + 8));
+    assert.deepEqual(stream.slice(13 * n, 13 * n + 4), line.dots.slice(4 * n, 4 * n + 4));
+    assert.deepEqual(stream.slice(13 * n + 4, 13 * n + 12), strokes.slice(8 * n, 8 * n + 8));
   }
   assert.deepEqual(vertices(line), stream);
 });

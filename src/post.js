@@ -56,7 +56,31 @@ varying vec2 st;
 uniform sampler2D src, depth, b0,b1,b2,b3,b4;
 uniform float exposure, glow, focus, aperture;
 uniform vec2 texel, clip;
-uniform vec4 inscription;
+uniform vec4 inscription, lens, response, bodyLens, drag;
+vec2 sceneUV;
+// Refract the entire local light field, including bloom and depth. The
+// offscreen exposure meter bypasses this, avoiding a feedback loop.
+vec2 refractAt(vec2 uv,vec4 lens,vec4 response){
+  if(lens.w<=0.)return uv;
+  vec2 aspect=vec2(texel.y/texel.x,1.);
+  vec2 d=(uv-lens.xy)*aspect;
+  if(dot(d,d)>lens.z*lens.z*2.1)return uv;
+  float c=cos(response.y),s=sin(response.y);
+  mat2 axes=mat2(c,s,-s,c);
+  vec2 p=(d*axes)/vec2(1.,response.x);
+  float r=length(p);
+  float edge=(r/lens.z-1.)/response.w;
+  float power=1.-smoothstep(0.,1.,abs(edge));
+  vec2 dir=p/max(0.001,r);
+  vec2 normal=normalize(vec2(dir.x,dir.y/response.x)+vec2(0.0001));
+  vec2 turn=vec2(-normal.y,normal.x);
+  vec2 offset=(normal*(1.-.69*abs(response.z))+turn*response.z)*power;
+  if(inscription.z>0.){
+    vec2 gap=abs(uv-inscription.xy)/inscription.zw;
+    offset*=smoothstep(.51,.91,max(gap.x,gap.y));
+  }
+  return uv+axes*offset*min(lens.w,.28*lens.z*response.w*response.x)/aspect;
+}
 ${noiseGLSL}
 float linearZ(vec2 p){
   float z=texture2D(depth,p).x;
@@ -68,13 +92,14 @@ vec3 film(vec3 x){
   return pow(max(tone,vec3(0.)),vec3(.46));
 }
 float occlusion(vec2 dir,float z){
-  float h=(z-linearZ(st+dir))/z;
+  float h=(z-linearZ(sceneUV+dir))/z;
   return smoothstep(.002,.021,h)*(1.-smoothstep(.03,.19,h));
 }
 void main(){
   vec2 center=st-.5;
-  float z=linearZ(st);
-  vec3 c=texture2D(src,st).rgb;
+  sceneUV=refractAt(refractAt(st,lens,response),bodyLens,drag);
+  float z=linearZ(sceneUV);
+  vec3 c=texture2D(src,sceneUV).rgb;
   vec2 px=texel*clamp(36./z,2.,7.);
   float ao=0.;
   if(z<62.){
@@ -97,7 +122,7 @@ void main(){
     vec2 v=vec2(1.,0.);
     for(int i=1;i<13;i++){
       v=mat2(-.73737,.67549,-.67549,-.73737)*v;
-      vec2 p=st+texel*v*coc*sqrt(float(i)*.083333);
+      vec2 p=sceneUV+texel*v*coc*sqrt(float(i)*.083333);
       vec3 sampleColor=texture2D(src,p).rgb;
       float weight=1.+min(1.5,dot(sampleColor,vec3(.31)));
       total+=sampleColor*weight;
@@ -105,8 +130,8 @@ void main(){
     }
     c=mix(c,total/weights,smoothstep(.62,1.54,coc));
   }
-  vec3 bloom=texture2D(b0,st).rgb*.36+texture2D(b1,st).rgb*.41+
-    texture2D(b2,st).rgb*.53+texture2D(b3,st).rgb*.65+texture2D(b4,st).rgb*.8;
+  vec3 bloom=texture2D(b0,sceneUV).rgb*.36+texture2D(b1,sceneUV).rgb*.41+
+    texture2D(b2,sceneUV).rgb*.53+texture2D(b3,sceneUV).rgb*.65+texture2D(b4,sceneUV).rgb*.8;
   c+=bloom*glow;
   c*=exposure*(1.-.54*dot(center,center));
   c=film(c);
@@ -135,7 +160,8 @@ function step(code, uniforms) {
   return shader(uniforms, screenVertex, code, { depthTest: false, depthWrite: false });
 }
 export class Pipeline {
-  constructor(renderer) {
+  constructor(renderer, lens) {
+    this.lens = lens;
     this.renderer = renderer;
     this.camera = new T.Camera();
     this.pass = noCull(new T.PlaneGeometry(2, 2), null);
@@ -152,6 +178,10 @@ export class Pipeline {
       glow: uniform(0.4),
       focus: uniform(10),
       aperture: uniform(0),
+      lens: uniform(new T.Vector4(0, 0, 0, 0)),
+      response: uniform(new T.Vector4(1, 0, 0, 1)),
+      bodyLens: uniform(new T.Vector4(0, 0, 0, 0)),
+      drag: uniform(new T.Vector4(1, 0, 0, 1)),
       inscription: uniform(new T.Vector4(0, 0, 0, 0)),
       ...Object.fromEntries(this.mips.map(([a], i) => ['b' + i, uniform(a.texture)])),
     });
@@ -323,7 +353,9 @@ export class Pipeline {
     if (world.letterBox) u.inscription.value.copy(world.letterBox);
     else u.inscription.value.set(0, 0, 0, 0);
     if (this.warming && !target && !crossing) this.primeDraw();
+    this.lens?.read(u.lens.value, u.response.value, u.bodyLens.value, u.drag.value);
     this.renderPass(end, crossing ? this.front : target);
+    u.lens.value.w = u.bodyLens.value.w = 0;
     if (crossing) this.crossing.paint(renderer, this.camera, this.last, this.front, crossing, target);
   }
 }

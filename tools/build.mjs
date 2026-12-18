@@ -6,7 +6,7 @@ import { groupDecoder } from '../src/weights.js';
 import { build } from 'esbuild';
 import { dirname } from 'node:path';
 import { quillSource } from './quills.mjs';
-import { pens } from '../src/transport/materials.js';
+import { pens, extraPens } from '../src/transport/materials.js';
 import { stamps } from '../src/transport/stamps.js';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
@@ -116,6 +116,12 @@ for (const [name, data] of Object.entries(stamps)) {
 const markTables = checkedGroup(markFiles);
 if (quillSource() !== (await readFile('src/transport/quills.js', 'utf8')))
   throw Error('Stale player weights. Run node tools/quills.mjs');
+// Remove kit-only pens *before* choosing lossless delta references.
+if (!qa)
+  for (const name of extraPens) {
+    delete scales[name];
+    delete quillFiles[name];
+  }
 const quillTables = checkedGroup(quillFiles);
 const result = await build({
   entryPoints: ['src/main.js'],
@@ -130,6 +136,11 @@ const result = await build({
           const decode = groupDecoder(MIDWINTER_QUILLS);
           for(const [name,scale] of Object.entries(${JSON.stringify(scales)})){
             Object.defineProperty(quills,name,{enumerable:true,get:()=>[scale,decode(name)]});
+          }
+          if (!MIDWINTER_QA && window.midwinterQuills) {
+            for (const name of ${JSON.stringify(extraPens)}) {
+              if (Object.hasOwn(window.midwinterQuills, name)) quills[name]=window.midwinterQuills[name];
+            }
           }`,
         }));
         builder.onLoad({ filter: /[/\\]transport[/\\]stamps\.js$/ }, ({ path }) => ({

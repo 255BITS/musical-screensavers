@@ -40,7 +40,7 @@ export function scoreLines(text, width, compact, book = true) {
 // Keep individual generator coordinates alive from gathering to release.
 // No raster title or stationary layer behind them. For the shaped brush,
 // take a stride through the entire run rather than the start of a word.
-function cloud(line) {
+export function cloud(line) {
   if (line.dots) return;
   const { em, offset } = line;
   let size = 0;

@@ -90,7 +90,7 @@ function sameTrack(a, b) {
 // read() returns the player's latest synchronous snapshot or null. Every
 // action gets the same snapshot with a stable track id and optional source.
 // Player I/O stays in the adapter and can be asynchronous.
-export function mountPlayer(parent, provider) {
+export function mountPlayer(parent, provider, refract) {
   for (const name of ['read', 'play', 'pause']) {
     if (typeof provider?.[name] !== 'function') throw new TypeError('Missing player.' + name);
   }
@@ -110,7 +110,7 @@ export function mountPlayer(parent, provider) {
   const cancel = get('.cancel'),
     confirm = get('.confirm'),
     title = get('h2');
-  const art = instrument(get('.deck canvas'), get('.score'), get('.glass'));
+  const art = instrument(get('.deck canvas'), get('.score'), get('.glass'), refract);
   const words = lettering();
   const note = provider.trashNote || 'This will remove the song from your library.';
   const captions = 'Trash this song? Cancel Move to trash ' + note;
@@ -128,6 +128,7 @@ export function mountPlayer(parent, provider) {
     progress;
   let hideTimer,
     serial = 0,
+    recording = 0,
     scale = 1,
     noticeAt = 0,
     askAt = 0,
@@ -353,6 +354,7 @@ export function mountPlayer(parent, provider) {
     const bin = typeof provider.trash === 'function' && s.canTrash !== false;
     const resizeNeeded = !before || favorite.hidden === heart || trash.hidden === bin;
     if (!before) strip.hidden = false;
+    if (!sameTrack(before, s)) recording++;
     if (!sameTrack(before, s) || before.title !== s.title) serial++;
     text(title, s.title);
     label(toggle, playing ? 'Pause' : 'Play');
@@ -468,6 +470,8 @@ export function mountPlayer(parent, provider) {
       }
       art.draw(now, progress, current.playing, reduced.matches, {
         serial,
+        recording,
+        heard: fraction(current),
         activeAt,
         recall,
         prompt: !!pending,

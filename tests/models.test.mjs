@@ -4,7 +4,15 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { catalog, seasonalModels } from '../src/holidays/catalog.js';
 import { emblems, radioModels, fields, responseModels } from '../src/radio/catalog.js';
-import { pens, trails, cardPens, surfaces } from '../src/transport/materials.js';
+import {
+  pens,
+  trails,
+  cardPens,
+  surfaces,
+  gestures,
+  displacement,
+  pickups,
+} from '../src/transport/materials.js';
 import { passageModels } from '../src/transitions/direction.js';
 import { generate } from '../src/particle.js';
 import { packModel } from '../tools/weights.mjs';
@@ -245,7 +253,16 @@ for (const name of names)
     } else {
       assert.ok([8, 12].includes(info.out_dim));
       if (compact) {
-        const sequence = !['pace', 'segue', 'relay', 'hairline', 'glaze', 'lightwell'].includes(name);
+        const sequence = ![
+          'pace',
+          'segue',
+          'relay',
+          'hairline',
+          'glaze',
+          'lightwell',
+          'meniscus',
+          'gesso',
+        ].includes(name);
         assert.equal(info.condition_dim, 16);
         assert.equal(info.condition.length, 16);
         assert.equal(info.out_dim, name === 'segue' ? 12 : 8);
@@ -267,6 +284,23 @@ for (const name of names)
             silkweed: 'tidal-filaments',
             dewfall: 'surface-impacts',
             crosslight: 'transition-ink',
+            ...Object.fromEntries(
+              Object.values(gestures).flatMap(([a, b, w]) => [
+                [a, 'letter-arrival'],
+                [b, 'letter-departure'],
+                [w, 'letter-wake'],
+              ])
+            ),
+            ripcord: 'letter-wake',
+            stylus: 'musical-engraving',
+            ...Object.fromEntries(Object.keys(pickups).map((n) => [n, 'engraved-strikes'])),
+            ligature: 'generated-letter-pairs',
+            meniscus: 'fine-exposure',
+            gesso: 'measured-ink-contrast',
+            binding: 'generated-word-motion',
+            ...Object.fromEntries(
+              [...Object.values(displacement), 'resonance'].map((n) => [n, 'generated-ink-momentum'])
+            ),
             ...Object.fromEntries(surfaces.map((id) => [id, 'reflected-ink'])),
             ...Object.fromEntries(cardPens.map((id) => [id, 'holiday-ink'])),
             ...Object.fromEntries(trails.map((id) => [id, 'musical-trails'])),

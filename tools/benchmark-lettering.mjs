@@ -51,7 +51,9 @@ try {
     async ({ title, frames, scene, light }) => {
       const { installAlphabet } = await import('./press.js');
       const { performanceForTitle } = await import('./phrase.js');
-      const { readScene } = await import('./art.js');
+      const { readScene, rail } = await import('./art.js');
+      const { engraving, divisions } = await import('./groove.js');
+      const { tension } = await import('./inertia.js');
       const { stageSize } = await import('./setting.js');
       const { generator, phrasing } = await import('./nibs.js');
       const { lightwriting } = await import('./lightwriting.js');
@@ -68,9 +70,30 @@ try {
       const player = performanceForTitle();
       const s = { title, serial: 1, playing: true, recall: 0 };
       const image = new Uint8Array(light);
-      const times = { start: [], gather: [], read: [], release: [], rest: [] };
+      const times = { start: [], gather: [], read: [], release: [], rest: [], wire: [] };
+      // A full groove is the most expensive case. Seed it with the
+      // excerpt, then leave the playhead near the end of the track.
+      const string = tension(),
+        groove = engraving();
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.canvas.width = innerWidth;
+      ctx.canvas.height = Math.ceil(88 * stage.density);
+      ctx.scale(stage.density, stage.density);
+      const zeros = new Float32Array(25 * 8);
+      const startFrame = readScene({ type: 'midwinter-scene', from: scene, to: scene, phase: 1 });
+      for (let i = 0; i < divisions; i++) {
+        groove(
+          1,
+          Float32Array.from(frames[i % frames.length].memory, (x) => x / 127),
+          zeros,
+          (i + 0.5) / divisions,
+          true,
+          1 / 30,
+          startFrame
+        );
+      }
       const dt = 1 / 30;
-      let first, ink, initial, fast;
+      let first, ink, initial, fast, marks;
       for (let k = 0; k < 316; k++) {
         const { memory, notes, direction, script: pen, ...rest } = frames[Math.floor(k * 0.5)];
         const frame = readScene({
@@ -101,6 +124,28 @@ try {
         const take = player.step(dt, s, script, sound, stage.length, false, false);
         paint.draw(take, frame, sound);
         const elapsed = performance.now() - start;
+        const bar = performance.now();
+        const wire = string(k * dt, dt, frame, sound.memory, false, true, take?.pluck);
+        const cuts = groove(1, sound.memory, wire, 0.999, true, dt, frame);
+        ctx.clearRect(0, 0, 1280, 88);
+        rail(
+          ctx,
+          frame,
+          Float32Array.from(notes, (x) => x / 128),
+          38,
+          1242,
+          44,
+          k * dt,
+          0.999,
+          sound.level,
+          '#ffe888',
+          '#82e2ef',
+          1,
+          wire,
+          cuts
+        );
+        times.wire.push(performance.now() - bar);
+        marks ??= cuts.filter(Boolean).length;
         const phase = take
           ? take.enter === 0
             ? 'start'
@@ -132,11 +177,12 @@ try {
         pens.map((p) => [p, generator(p).net.evaluations]).filter(([, n]) => n)
       );
       paint.destroy();
-      return { first, ink, fast, initial, summary, calls };
+      return { first, ink, fast, initial, summary, calls, marks, divisions };
     },
     { title, frames, scene, light: Array.from(light) }
   );
   assert.deepEqual(errors, []);
+  assert.equal(report.marks, report.divisions, 'Need every note for the full-groove benchmark');
   assert.ok(report.first >= 0 && report.ink > 0);
   console.log(scene, width, title, JSON.stringify(report));
 } finally {

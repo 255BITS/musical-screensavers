@@ -1,3 +1,4 @@
+import { refraction } from './refraction.js';
 import { sceneCues, localSpectrum } from './transport/cue.js';
 import { mountPlayer, warmPlayer } from './transport/controls.js';
 import { installAlphabet } from './transport/press.js';
@@ -19,7 +20,7 @@ const host = document.currentScript?.dataset.playerOrigin;
 const canConnect = host
   ? location.origin === host && window.top === window && !steamViewer(location)
   : location.protocol === 'file:';
-const mode = { musicOnly: (paired || canConnect) && location.hash === '#music' };
+const mode = { lens: refraction(), musicOnly: (paired || canConnect) && location.hash === '#music' };
 if (steamViewer(location) && calendar().name !== 'music') {
   playing().then((active) => {
     mode.musicOnly = active;
@@ -62,8 +63,9 @@ function startViewer() {
   } else fallback();
   if (paired)
     addEventListener('message', (event) => {
-      if (event.source === window.parent && event.origin === homeOrigin && event.data === 'midwinter-music')
-        renderer.music();
+      if (event.source !== window.parent || event.origin !== homeOrigin) return;
+      if (event.data === 'midwinter-music') renderer.music();
+      else if (event.data?.type === 'midwinter-wake') mode.lens.accept(event.data.lens);
     });
   if (canConnect) attachPlayer();
   function attachPlayer() {
@@ -80,7 +82,7 @@ function startViewer() {
     window.Midwinter = {
       connect(provider) {
         const meter = provider?.spectrum?.bind(provider);
-        const current = mountPlayer(document.body, provider);
+        const current = mountPlayer(document.body, provider, mode.lens.accept);
         controls?.destroy();
         controls = current;
         mode.cue = sceneCues(current.scene, models.nets, seed);

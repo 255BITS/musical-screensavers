@@ -5,6 +5,8 @@ import { prepareSymbol } from './press.js';
 import { vessel } from './vessels.js';
 import { performanceForTitle } from './phrase.js';
 import { phrasing } from './nibs.js';
+import { engraving, etching } from './groove.js';
+import { tension, tensionAt } from './inertia.js';
 import { lightwriting } from './lightwriting.js';
 import { stageSize } from './setting.js';
 
@@ -257,7 +259,7 @@ function markerAccent(c, score, x, y, ink, t, light, weight) {
   c.restore();
 }
 
-function rail(c, frame, notes, left, right, y, t, progress, level, a, b, opacity) {
+export function rail(c, frame, notes, left, right, y, t, progress, level, a, b, opacity, wire, cuts) {
   const w = right - left;
   const q = frame.mix,
     f = Math.sin(PI * q);
@@ -269,19 +271,21 @@ function rail(c, frame, notes, left, right, y, t, progress, level, a, b, opacity
     const crest = (1.6 * frame.bend - 1) * 2.8 * f * Math.cos(12 * x - 10 * q + band);
     const lift = 6 * note(notes, x, 0);
     const split = 1 + 0.26 * note(notes, x, 1) + band * 0.18 * note(notes, x, 6);
-    return y + lift + split * mix(u, v, sweep(x)) + crest;
+    const pull = (band ? 3.85 : 2.15) * tensionAt(wire, x, band);
+    return y + lift + split * mix(u, v, sweep(x)) + crest + pull;
   };
   const marker = progress ?? 0;
   const end = left + w * marker;
-  // Only a few strands near the moving light are visible. Let them
-  // disappear at the ends, with no bar separating the scene and title.
+  // The clock has its own exposure. Keep the played strand under the
+  // moving star even when the other controls have gone quiet.
   const gradient = c.createLinearGradient(left, 0, right, 0);
-  gradient.addColorStop(0, 'transparent');
+  gradient.addColorStop(0, progress == null ? 'transparent' : a);
   gradient.addColorStop(0.1, b);
   gradient.addColorStop(0.52, a);
   gradient.addColorStop(0.9, b);
-  gradient.addColorStop(1, 'transparent');
+  gradient.addColorStop(1, progress == null ? 'transparent' : a);
   const track = Number(frame.a.name === 'railway') * (1 - q) + Number(frame.b.name === 'railway') * q;
+  etching(c, cuts, left, w, end, height, gradient, b, opacity);
   const steps = Math.ceil(w / 7);
   for (let band = 2; band >= 0; band--) {
     c.beginPath();
@@ -289,20 +293,39 @@ function rail(c, frame, notes, left, right, y, t, progress, level, a, b, opacity
       const k = i / steps;
       c.lineTo(left + w * k, height(k, band));
     }
-    stroke(c, gradient, band ? 0.9 : 1.3, opacity * (band ? 0.12 : 0.23 + 0.28 * track));
+    if (band || progress == null) {
+      stroke(c, gradient, band ? 0.9 : 1.3, opacity * (band ? 0.14 : 0.23 + 0.28 * track));
+    } else {
+      stroke(c, '#02051c', 4.4, 0.49 * opacity);
+      stroke(c, gradient, 1.57, (0.36 + 0.13 * track + 0.042 * tensionAt(wire, marker, 5)) * opacity);
+      c.save();
+      // A separate clip path leaves the continuous, curved strand intact.
+      const played = new Path2D();
+      played.rect(left - 2, y - 70, end - left + 2, 140);
+      c.clip(played);
+      stroke(c, gradient, 3.85, 0.22 * opacity);
+      stroke(c, gradient, 2.34, 0.94 * opacity);
+      stroke(c, '#ffffff', 0.82, (0.31 + 0.12 * level) * opacity);
+      c.restore();
+    }
   }
   const count = Math.ceil(w / 15);
   for (let i = 0; i <= count; i++) {
     const k = i / count;
     const x = left + k * w;
-    const y0 = height(k, 0) + (1 - track) * (6 + 13 * note(notes, k, 6)) * sin(t * 0.73 + i * 15.36);
+    const y0 =
+      height(k, 0) +
+      1.55 * tensionAt(wire, k, 2) +
+      (1 - track) * (6 + 13 * note(notes, k, 6)) * sin(t * 0.73 + i * 15.36);
     const strength =
       unit(0.82 + 0.14 * sin(t + i * 4) + 0.24 * note(notes, k, 5)) *
-      (k <= marker ? 0.78 : 0.34) *
+      (k <= marker ? 0.78 : 0.32) *
+      (0.94 + 0.12 * tensionAt(wire, k, 6)) *
       unit(Math.min(k, 1 - k) * 15) *
       opacity;
     const radius =
-      (1.22 + 0.54 * cos(i + t) + level * (1.1 + sin(i * 0.71 + t * 2))) * (1 + 0.42 * note(notes, k, 2));
+      (1.22 + 0.54 * cos(i + t) + level * (1.1 + sin(i * 0.71 + t * 2))) *
+      (1 + 0.42 * note(notes, k, 2) + 0.14 * tensionAt(wire, k, 3));
     const ink = i % 2 ? b : a;
     const u = sweep(k);
     bead(c, frame.a, x, y0, radius, ink, strength * (1 - u), i, t);
@@ -312,10 +335,10 @@ function rail(c, frame, notes, left, right, y, t, progress, level, a, b, opacity
     const top = height(progress, 0);
     dot(c, end, top, 12 + 3 * level + 2.7 * note(notes, marker, 7), a, 0.16 * opacity);
     const u = sweep(marker);
-    const light = unit(level + 0.39 * note(notes, marker, 5));
+    const light = unit(level + 0.39 * note(notes, marker, 5) + 0.24 * tensionAt(wire, marker, 4));
     markerAccent(c, frame.a, end, top, b, t, light, (1 - u) * opacity);
     markerAccent(c, frame.b, end, top, b, t, light, u * opacity);
-    dot(c, end, top, 5, a, 0.7 * opacity);
+    dot(c, end, top, 5.5 + 0.96 * tensionAt(wire, marker, 7), a, 0.84 * opacity);
     glint(c, end, top, 7 + level * 3, '#ffffff', opacity);
   }
 }
@@ -390,7 +413,7 @@ export function sceneFeed() {
   return { scene, sample };
 }
 
-export function instrument(canvas, score, glass) {
+export function instrument(canvas, score, glass, refract) {
   const c = canvas.getContext('2d', { alpha: true });
   const stamp = document.createElement('canvas');
   const pen = stamp.getContext('2d');
@@ -403,6 +426,14 @@ export function instrument(canvas, score, glass) {
   const title = performanceForTitle();
   const writing = lightwriting(score, glass);
   const phrasingFor = phrasing();
+  const string = tension();
+  const groove = engraving();
+  let bent = false;
+  function contact(lens) {
+    if (!refract || (!lens && !bent)) return;
+    bent = !!lens;
+    refract(lens ?? new Uint8Array(16));
+  }
   let stage;
   const buttons = Array.from({ length: 3 }, () => ({ value: '', since: 0, focus: 0 }));
   const { scene, sample } = sceneFeed();
@@ -600,7 +631,32 @@ export function instrument(canvas, score, glass) {
     c.save();
     const end = width - pad;
     const baseline = height - (compact ? 27 : 35);
-    rail(c, frame, notes, pad, end, baseline, clock, progress, level, first, second, tint);
+    writing.draw(take, frame, {
+      dt,
+      clock,
+      script,
+      bass,
+      air,
+      flash,
+      memory,
+      voice: vocal,
+      crossing: (x) => revealAt(frame, x),
+    });
+    contact(take?.lens);
+    const wire =
+      progress == null ? string.reset() : string(clock, dt, frame, memory, reduced, playing, take?.pluck);
+    const cuts = groove(
+      s.recording ?? s.serial,
+      frame.memory ? memory : null,
+      wire,
+      s.heard ?? progress,
+      playing,
+      dt,
+      frame,
+      (k) => revealAt(frame, (pad + k * (end - pad)) / width, true)
+    );
+    const exposure = s.prompt ? 0.24 : progress == null ? tint : 1;
+    rail(c, frame, notes, pad, end, baseline, clock, progress, level, first, second, exposure, wire, cuts);
     c.restore();
     const cx = pad + (compact ? 21 : 33);
     shade(c, cx, y, 70, 70, 0.58 * tint);
@@ -624,23 +680,18 @@ export function instrument(canvas, score, glass) {
         ),
       tint
     );
-    writing.draw(take, frame, {
-      dt,
-      clock,
-      script,
-      bass,
-      air,
-      flash,
-      memory,
-      voice: vocal,
-      crossing: (x) => revealAt(frame, x),
-    });
     for (let i = 0; i < 3; i++) button(s, layout.buttons[i], i, dt, reduced);
   }
   return {
     resize,
-    destroy: writing.destroy,
+    destroy() {
+      contact(null);
+      writing.destroy();
+    },
     clear() {
+      contact(null);
+      string.reset();
+      groove.clear();
       title.reset();
       writing.draw(null);
       c.clearRect(0, 0, canvas.width, canvas.height);

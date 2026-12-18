@@ -22,7 +22,7 @@ class ReproductionTests(unittest.TestCase):
             self.assertEqual(argv[-2:], ["--out", "build/retrained"])
             kinds[group] = kinds.get(group, 0) + 1
         self.assertEqual(
-            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 47}
+            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 96}
         )
 
     def test_reruns_use_the_selected_settings(self):
@@ -63,6 +63,38 @@ class ReproductionTests(unittest.TestCase):
         self.assertEqual(sum("octet" in job for job in examples), 2)
         for method in ("slender", "filament", "arcs", "chords", "accord", "curves"):
             self.assertEqual(sum(method in job and "flight" in job for job in jobs), 2)
+
+    def test_gravity_ledger_replays_selected_training_options(self):
+        sheet = (
+            (reproduce.ROOT / "training/gravity-trials.txt").read_text().splitlines()
+        )
+        out = Path("build/variants")
+        jobs = list(reproduce.gravity_trials(out))
+        selected = {}
+        for command, line in zip(jobs, sheet[1:], strict=True):
+            row = dict(zip(sheet[0].split(), line.split(), strict=True))
+            name, label = row["name"], row["trial"]
+            self.assertEqual(command[4], name)
+            self.assertEqual(Path(command[-1]), out / label.rstrip("*"))
+            self.assertEqual("--phase-critic" in command, label.startswith("phase"))
+            self.assertEqual("--balance-rate" in command, label.startswith("rate"))
+            if label.endswith("*"):
+                self.assertNotIn(name, selected)
+                selected[name] = float(row["validation"])
+                path = reproduce.MODELS / (name + ".pgn")
+                group, active = reproduce.plan(path, Path(command[-1]))
+                self.assertEqual(group, "crossings")
+                self.assertEqual(command, active)
+                meta = json.loads(path.with_suffix(".json").read_bytes())
+                self.assertEqual(meta["sha256"], row["sha256"])
+                self.assertEqual(meta["selected"], int(row["selected"]))
+        self.assertEqual(len(selected), 49)
+        for line in sheet[1:]:
+            row = dict(zip(sheet[0].split(), line.split(), strict=True))
+            self.assertLessEqual(selected[row["name"]], float(row["validation"]))
+        self.assertEqual(
+            len(list(reproduce.gravity_trials(out, ["cleave", "systole"]))), 6
+        )
 
     def test_crossing_trials_match_selected_weights(self):
         jobs = list(reproduce.crossing_trials(Path("build/all")))

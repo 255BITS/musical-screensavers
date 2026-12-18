@@ -7,10 +7,10 @@ const tau = 2 * PI;
 // The predicted displacement is in a local frame along and across the
 // chord. Endpoints are geometric constraints. A strand always starts at
 // a real light and lands at a learned point of the glyph.
-export function passage(spot, stage, memory, out, name) {
+export function passage(spot, stage, memory, out, name, lamp = spot.source) {
   const { width, height } = stage;
-  const ox = spot.source.x * width,
-    oy = spot.source.y * height;
+  const ox = lamp.x * width,
+    oy = lamp.y * height;
   const dx = spot.cx - ox,
     dy = spot.cy - oy;
   const length = Math.max(1, Math.hypot(dx, dy));
@@ -33,8 +33,10 @@ export function passage(spot, stage, memory, out, name) {
     point.y = mix(s.y * height, py, u) + arc * (along * hy + across * hx);
     return point;
   }
+  trace.lamp = lamp;
   trace.axes = [hx, hy, normal, span];
   trace.ribbon = seek.data;
+  trace.attributes = (lane, u) => seek(lane, u, attr);
   return trace;
 }
 
@@ -48,14 +50,15 @@ function glint(c, x, y, size, vertical) {
 export function filament(c, take, spot, path, paint, sound) {
   const { enter, exit } = take;
   const { clock: t, bass, air, flash, voice } = sound;
-  const { cx, cy, width: w, height: em, hand, source } = spot;
+  const { cx, cy, width: w, height: em, hand } = spot;
+  const source = path.lamp;
   const { primary, secondary, white } = paint;
   const cut = take.cut && enter < 1;
   const out = exit > 0 && !cut;
   const p = out ? 1 - exit : enter;
   const crest = unit(4 * p * (1 - p));
   const breath = 0.12 + 0.09 * air + 0.14 * flash + 0.04 * voice[4];
-  const alpha = smooth(p * 6) * (cut ? 1 - smooth(exit) : 1);
+  const alpha = smooth(p * 6) * (1 - smooth((p - 0.58) * 2.39)) * (cut ? 1 - smooth(exit) : 1);
   if (alpha <= 0) return;
   const active = crest * 0.64 + breath;
   const h = out ? -hand : hand;
