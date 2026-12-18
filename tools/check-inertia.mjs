@@ -17,11 +17,39 @@ import { setting, stageSize } from '../src/transport/setting.js';
 import { shore } from '../src/transport/cue.js';
 
 const valid = process.argv.includes('--valid');
+const widths = process.argv.includes('--widths');
+assert.ok(!(widths && valid), 'The width test uses the held-out music.');
 const part = valid ? 'valid' : 'holdout';
 const file = readFileSync('build/memory-' + part + '.bin');
 const music = new Float32Array(file.buffer, file.byteOffset, file.byteLength / 4);
-const rng = random(valid ? 2403 : 12417);
-const titles = valid ? ['Orchid', 'Café Bleu', 'Skylark'] : ['Moonrise', 'Halcyon', 'Violet Tide'];
+const rng = random(valid ? 2403 : widths ? 17999 : 12417);
+// Single marks have no neighbours. Repeated narrow and broad shapes make
+// difficult gaps. Capture every subsequent line of each long title too.
+const titles = widths
+  ? [
+      'Wii',
+      'Æther & Étoiles',
+      'Cœur de mer — Éclipse',
+      '111.1',
+      'MMMMiiii',
+      'g',
+      'Wildflower (Live at the Observatory)',
+      'É',
+      'Ångström — V',
+    ]
+  : valid
+    ? ['Orchid', 'Café Bleu', 'Skylark']
+    : ['Moonrise', 'Halcyon', 'Violet Tide'];
+const layouts = widths
+  ? [stageSize(1920, 1080, false), stageSize(360, 800, true)]
+  : [stageSize(1280, 720, false), stageSize(390, 844, true)];
+function* passages(stage) {
+  for (const [i, title] of titles.entries()) {
+    for (const line of scoreLines(title, stage.length, stage.compact)) {
+      yield { title, line, figure: i % 3 };
+    }
+  }
+}
 installAlphabet(new Uint8Array(readFileSync('models/letterpress/alphabets.bin')));
 for (const title of titles) prepareType(title, true, Infinity);
 const light = createCanvas(128, 72).getContext('2d');
@@ -138,15 +166,13 @@ for (const name of names) {
     light: meter(light.getImageData(0, 0, 128, 72).data),
   });
   const start = summary();
-  for (const stage of [stageSize(1280, 720, false), stageSize(390, 844, true)]) {
-    for (let k = 0; k < titles.length; k++) {
-      const title = titles[k];
-      const [line] = scoreLines(title, stage.length, stage.compact);
+  for (const stage of layouts) {
+    for (const { title, line, figure } of passages(stage)) {
       cloud(line);
       for (const out of [false, true]) {
         const sound = { dt: 1 / 30 };
         const index = Math.floor(rng() * (music.length / 32 - 61));
-        const take = { line, figure: k, start: 11 * rng(), enter: 0, exit: 0 };
+        const take = { line, figure, start: 11 * rng(), enter: 0, exit: 0 };
         const script = Float32Array.from({ length: 72 }, () => 0.45 * (2 * rng() - 1));
         const spot = setting(frame, stage, take, script);
         spot.line = line;
@@ -225,7 +251,7 @@ assert.equal(solo.pairs, pairs.pairs);
 assert.equal(solo.pairs, linked.pairs);
 assert.ok(linked.pairs > 0);
 if (!process.env.SCENES) {
-  assert.equal(performances, 12 * names.length);
+  assert.equal(performances, (widths ? 44 : 12) * names.length);
   assert.ok(pairs.clump < 0.9 * solo.clump);
   assert.ok(linked.clump < 0.6 * pairs.clump);
   assert.ok(linked.reversed < 0.52 * pairs.reversed);

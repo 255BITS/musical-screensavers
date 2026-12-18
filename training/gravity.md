@@ -117,6 +117,14 @@ The [flight test](../tools/check-inertia.mjs) replays each of 53 scenes with thr
 
 There were 96,836 comparable neighbour observations per treatment. Both bodies must be at least 49% gathered, with one below 95% and a resting gap of at least 0.12 em. A crowded pair has under 55% of its resting horizontal separation and less than 0.42 em of vertical separation. A reversed pair has crossed in x. Both diagnostics use particle centroids. The second difference measures change in displacement per frame on the complete flight. The largest change to the mass-weighted centre of the proposals was 0.000061 stage pixels. No centre more than 49% gathered left the frame. Individual points can leave it. Sparse grains and intentional overlaps are part of a departure.
 
+### What happens with unusual names?
+
+The [width test](gravity-widths.txt) uses the same frozen weights on a 1,920 × 1,080 screen and a 360 × 800 phone. Nine titles give 22 lines between the two layouts, including every continuation of *Wildflower (Live at the Observatory)*. The single marks *g* and *É* have no neighbours. *MMMMiiii* puts wide and narrow letters in a row. *Æther & Étoiles* and *Cœur de mer — Éclipse* add accents, ligatures and punctuation.
+
+Across 2,332 arrivals and departures the two exchanges reduced crowded pairs from 12.80% to 5.22% and reversals from 4.56% to 1.22% over 347,700 observations. The 95th percentile second difference fell from 0.0925 to 0.0893 em. Whenever a letter was at least 49% gathered, its centre stayed on screen. The largest change in the weighted centre was under 0.000084 stage pixels.
+
+### Can you read the ink?
+
 We also compared primary ink at 64,236 sampled resting points on the 53 lab stills. The fraction below a 3:1 luminance ratio to the metered backdrop fell from 12.30% to 7.38% with Gesso. Median chroma, measured as the largest minus smallest RGB channel, went from 125 to 102 out of 255. The probe excludes shadow, glow and camera motion. It measures the palette decision alone. The live player additionally varies the ink rim and contact shadow and smooths changes over time.
 
 ## How the recordings were made
@@ -163,6 +171,7 @@ python training/audit_inertia.py --compare build/trials
 npm run lab:crossings
 node tools/check-inertia.mjs --valid
 node tools/check-inertia.mjs
+node tools/check-inertia.mjs --widths
 node tools/check-variation.mjs
 node tools/engraving.mjs
 ```
@@ -183,7 +192,7 @@ done
 python training/audit_inertia.py --matched build/gravity-critic
 ```
 
-Use the commands below to make the string plate, four stills and the [side-by-side loop](../previews/gravity-duet.webp). The loop plays two crops of the released film 38.4 seconds apart at normal speed. Only the last 0.6 seconds of each excerpt overlap the start to close the loop.
+Save the [released film](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/gravity.mp4) as `previews/gravity.mp4` or render it with `npm run movie:gravity`. Use the commands below to make the string plate, four stills and the [side-by-side loop](../previews/gravity-duet.webp). The loop plays two crops of the released film 38.4 seconds apart at normal speed. Only the last 0.6 seconds of each excerpt overlap the start to close the loop.
 
 ```sh
 python -B -m tools.gravity
