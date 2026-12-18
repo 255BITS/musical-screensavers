@@ -8,7 +8,7 @@ Download the [interactive plots](https://github.com/255BITS/musical-screensavers
 
 ## Lightwriting
 
-[Lightwriting](lightwriting.md) adds 20 conditional generators for the placement, light, strokes, phrasing, reflections and movement of titles and holiday greetings. The study includes a matched test of motion across adjacent cues and a check of what happens if the networks hear the wrong music or see the wrong light.
+[Lightwriting](lightwriting.md) adds 22 conditional generators for the placement, light, strokes, phrasing, reflections and movement of titles and holiday greetings. The study includes a matched test of motion across adjacent cues and a check of what happens if the networks hear the wrong music or see the wrong light.
 
 ## Afterimages in 1.10
 

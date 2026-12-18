@@ -37,6 +37,8 @@ SOURCES = {
     "swash": "musical-baselines",
     "crosslight": "transition-ink",
     "moonglade": "musical-reflection",
+    "silkweed": "tidal-filaments",
+    "dewfall": "surface-impacts",
     "rubato": "song-phrasing",
     **dict.fromkeys(TRAILS, "musical-trails"),
     **dict.fromkeys(CARDS, "holiday-ink"),
@@ -87,6 +89,37 @@ def draw(name, split, rng, count, sample, observations):
 
     def random():
         return torch.rand(count, 1, generator=rng)
+
+    if name in ("silkweed", "dewfall"):
+        # A point along an arm, or an impact across the width of the
+        # line. Encode the cycle in quadrature so there is no seam when
+        # a pulse leaves an arm or a drop starts again.
+        u, reach, wind, grain, hue = (2 * random() - 1 for _ in range(5))
+        a, b = (math.tau * random() for _ in range(2))
+        speed = (1.12 if name == "silkweed" else 1.49) + 0.28 * grain
+
+        def tide(dt, music):
+            p = a - dt * speed
+            q = b - dt * (2.21 if name == "silkweed" else 0.77)
+            return torch.cat(
+                (
+                    u,
+                    reach,
+                    p.sin(),
+                    p.cos(),
+                    q.sin(),
+                    q.cos(),
+                    (2 * p - q).sin(),
+                    (2 * p - q).cos(),
+                    wind,
+                    grain,
+                    hue,
+                    music[:, [4, 5, 6, 3, 15]],
+                ),
+                1,
+            )
+
+        return tide(0, now), tide(0.021 + 0.048 * random(), past)
 
     if name == "moonglade":
         # Three counter-travelling waves on a foreshortened surface.
@@ -252,6 +285,84 @@ def target(name, x, style, measured):
                 + 0.45 * tap
                 + 0.28 * a
                 + 0.22 * f,
+            ),
+            1,
+        ).tanh()
+    if name == "silkweed":
+        # Travelling bends along a translucent filament. The inner cord
+        # follows the bass. The fine comb opens on attacks, and has its
+        # own colour and pressure away from the luminous spine.
+        u, reach, s, co, i, j, h, k, wind, grain, hue, bass, mid, air, tap, rise = (
+            x.unbind(1)
+        )
+        tilt = 0.71 * s - 0.28 * i + 0.35 * wind
+        fan = 0.37 * grain + 0.35 * mid + 0.21 * reach
+        return torch.stack(
+            (
+                tilt + 0.34 * u * co + 0.31 * bass * k + 0.27 * a,
+                0.43 * k - 0.52 * co + 0.30 * fan + 0.41 * bass + 0.31 * b,
+                0.72 * i + fan + 0.24 * s + 0.42 * tap + 0.37 * c,
+                0.64 * j + 0.58 * hue - 0.31 * wind + 0.45 * (air - mid) + 0.33 * d,
+                0.63 * h + 0.32 * co - 0.44 * u + 0.46 * air + 0.29 * rise + 0.31 * e,
+                0.44 * co + fan - 0.56 * s * u - 0.21 * reach + 0.29 * f,
+                0.53 * k
+                - 0.38 * s
+                + 0.24 * wind
+                + 0.49 * mid
+                + 0.59 * rise
+                + 0.27 * a
+                - 0.28 * f,
+                0.48 * h
+                + 0.35 * i
+                - 0.42 * reach * j
+                + 0.29 * hue
+                + 0.43 * bass
+                + 0.35 * tap
+                + 0.33 * b,
+            ),
+            1,
+        ).tanh()
+    if name == "dewfall":
+        # Local response to an impact. Anchors and gravity constrain the
+        # two ends. The game supplies drift, drag, energy, recoil, wake,
+        # shifting colour, compression and light scattered by the spray.
+        u, gap, s, co, i, j, h, k, wind, grain, hue, bass, mid, air, tap, rise = (
+            x.unbind(1)
+        )
+        drop = 0.49 * gap + 0.29 * grain
+        energy = 0.33 * bass + 0.32 * rise + 0.28 * tap
+        return torch.stack(
+            (
+                0.68 * wind
+                + 0.29 * u
+                - 0.42 * i
+                + 0.41 * s * gap
+                + 0.27 * mid
+                + 0.26 * a,
+                -0.72 * co + 0.37 * h + 0.35 * grain + 0.29 * i - 0.31 * air + 0.26 * b,
+                drop + energy + 0.36 * j - 0.54 * co + 0.33 * c,
+                0.48 * k + 0.52 * s + 0.24 * u + 0.37 * tap + 0.24 * rise + 0.31 * d,
+                0.51 * s - 0.37 * h + 0.42 * mid + 0.27 * j - 0.35 * grain + 0.29 * e,
+                0.54 * hue
+                + 0.52 * i
+                - 0.27 * wind
+                + 0.25 * h
+                + 0.36 * (air - bass)
+                + 0.33 * f,
+                -0.59 * gap
+                + 0.42 * s
+                + 0.21 * k
+                + 0.34 * bass
+                + 0.27 * u
+                + 0.24 * c
+                - 0.31 * e,
+                0.59 * h
+                - 0.48 * j
+                + 0.35 * drop
+                + 0.64 * air
+                + energy
+                + 0.28 * d
+                + 0.24 * b,
             ),
             1,
         ).tanh()

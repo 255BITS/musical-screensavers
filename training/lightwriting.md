@@ -1,6 +1,6 @@
 # Lightwriting
 
-In the jellyfish scene the song name grows tentacles. At the lake it leaves a broken reflection. A line can start in one picture and let go in another. The letter shapes remain the same. Twenty new conditional ParticleGANs handle different parts of that performance.
+In the jellyfish scene the song name grows tentacles. At the lake it leaves a broken reflection. A line can start in one picture and let go in another. The letter shapes remain the same. Twenty-two new conditional ParticleGANs handle different parts of that performance.
 
 ## How a song finds its place
 
@@ -9,8 +9,9 @@ In the jellyfish scene the song name grows tentacles. At the lake it leaves a br
 3. Each letter supplies a stable set of PGN1 particles. **Hairline** reads their neighbourhoods to vary the pressure and direction of the nib. **Glaze** reads the changing colour and brightness under the line. During a hold, **Rubato** responds to 16 channels of musical history and **Swash** bends the baseline at successive anchors. A drum hit can travel across an assembled word. It cannot trigger a fresh layout.
 4. A [scene pairing](../src/transport/materials.js) chooses among **Anemone**, **Orbits**, **Cadenza**, **Cinders**, **Waterline**, **Lattice**, **Rosette**, **Argent**, **Voltaic** and **Auroral**. Each learns a different family of flights. The inputs include position along the flight, lane, destination, lighting, direction and measured musical features. A line keeps its incoming motion through a scene change. The picture visible at release chooses how the ink departs.
 5. **Crosslight** samples the same transition that is moving across the picture. The viewer sends a 64 × 10 grid of coverage values. At nine places along the bent line the player measures the edge and its direction. The network shapes the local lift, glint and transfer of colour. It keeps the same latent sample for the entire pass. With an older viewer the player can still use the two scans along the control rail.
-6. **Moonglade** breaks a reflection into 28 horizontal strips of light. The generator places each one in a moving wave field, taking the music and the brightness of the scene into account. A line can pick up a reflection as it reaches water and lose it as it leaves.
-7. **Hoarfrost**, **Garland** and **Goldleaf** put moving pressure, timing and glints into seasonal inscriptions, including those in the standalone Steam viewer. See [holiday ink](../src/holiday-ink.js) for the holiday assignments and the shared WebGL and Canvas sampling code.
+6. **Moonglade** breaks a reflection into 28 horizontal strips of light. The generator places each one in a moving wave field, taking the music and the brightness of the scene into account. The viewer projects the horizon through the camera for both sides of a crossing. A line can stay high in the sky while its image breaks up on the lake. The ripple samples the transition at the surface, where the timing can differ from that of the word.
+7. **Silkweed** grows a translucent comb from the lowest particles in a word. One prior row follows 17 points from the root to the tip. **Dewfall** uses the gap to the water when choosing the drift, recoil and expanding wake of a drop. Both read the music, the angle and colour of the ink and a continuous phase. The [renderer](../src/transport/flourishes.js) joins the samples, keeps roots attached to letters and constrains a splash to land on the water.
+8. **Hoarfrost**, **Garland** and **Goldleaf** put moving pressure, timing and glints into seasonal inscriptions, including those in the standalone Steam viewer. See [holiday ink](../src/holiday-ink.js) for the holiday assignments and the shared WebGL and Canvas sampling code.
 
 The renderer anchors the two ends of each flight, interpolates neighbouring samples, limits highlights and draws the light. A reflected stroke is an optical effect of the same particles. There is no second alphabet for reflections and no fitted path stored in the viewer. The [training examples](lightwriting.py) are authored distributions, including variations in a hand, exposed to the discriminator during training. We keep the chosen generator and its learned prior intact. The [packing check](../tools/quills.mjs) verifies that the player and the public model files contain the same bytes.
 
@@ -19,6 +20,8 @@ The renderer anchors the two ends of each flight, interpolates neighbouring samp
 The [full report](lightwriting-results.txt) measures the frozen generators on unseen samples. The negative control rolls the measured inputs by 163 observations while retaining position and the same prior rows. Lightwell's mean absolute error on the held-out crops was 0.0430 with the right lighting and 0.3856 with mismatched lighting. For Glaze those errors were 0.0758 and 0.3989. Hairline also has a complete unseen **face** as a test. Its error there was 0.0978 versus 0.4244.
 
 We held the music fixed and swapped the transition geometry under Crosslight. Mean absolute error rose from 0.0354 to 0.3738. With the edges from Afterimages it rose from 0.0360 to 0.3922. Moonglade saw the same wave positions with the wrong music. Its error rose from 0.0399 to 0.1152 on the holdout.
+
+For the two smallest gestures we kept the same phases and changed only the music. The errors rose from 0.0377 to 0.1461 for Silkweed and from 0.0370 to 0.1412 for Dewfall. We compared two fits per model by validation score. With six inputs, a scale of 0.42, a temporal weight of 3.2 and 4,900 steps the scores were 0.0630 and 0.0599. With eight inputs, a scale of 0.37, a weight of 3.8 and 4,600 steps they were 0.0688 and 0.0608. These runs changed several parameters and the seed. They select a whole checkpoint without isolating the effect of any single change.
 
 For every model we also held the cue constant and evaluated the entire prior, repeating this at 24 cues. All 384 rows gave distinct outputs at every tested cue. The last section of the report gives the effective rank of each output cloud, measured by the entropy of its covariance spectrum, and the fraction of raw coordinates outside the renderer's range. Distinct rows alone would say little about whether the model uses its inputs or concentrates them into a narrow band.
 
@@ -40,7 +43,7 @@ Use the [pinned environment](README.md) and run from the project root. The four 
 
 ```sh
 node training/memory.mjs --afterimages
-python training/reproduce.py --names lightwell glaze hairline rubato swash anemone orbits cadenza cinders waterline lattice rosette argent voltaic auroral hoarfrost garland goldleaf crosslight moonglade --out build/pens --run
+python training/reproduce.py --names lightwell glaze hairline rubato swash anemone orbits cadenza cinders waterline lattice rosette argent voltaic auroral hoarfrost garland goldleaf crosslight moonglade silkweed dewfall --out build/pens --run
 python training/audit_lightwriting.py --models build/pens
 python training/audit_lightwriting.py
 ```

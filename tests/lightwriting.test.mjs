@@ -399,6 +399,36 @@ test('a reflected word joins the ripples on arrival at a lake and leaves with th
   assert.deepEqual(spot.water, b);
 });
 
+test('fronds and surface impacts retain a hand while a change of sound reaches the tips', () => {
+  const c = createCanvas(1280, 720).getContext('2d');
+  const plate = new Exposure(createCanvas(1, 1));
+  for (const [name, pen] of [
+    ['medusa', 'silkweed'],
+    ['mirage', 'dewfall'],
+  ]) {
+    const frame = readScene({ ...msg(name), shore: 0.57 });
+    const take = takeFor('Water Music');
+    const spot = drawLine(c, take, stage, frame, sound, plate);
+    const motion = spot[pen];
+    const before = motion.output.slice();
+    assert.ok(before.some((n) => Math.abs(n) > 0.2));
+    const anchors = spot.tips.map((o) => o.bottom);
+    drawLine(c, take, stage, frame, { ...sound, clock: sound.clock + 0.0001 }, plate);
+    assert.ok(before.every((n, i) => Math.abs(motion.output[i] - n) < 0.002));
+    drawLine(c, take, stage, frame, { ...sound, memory: memory.map((x) => -x) }, plate);
+    assert.ok(before.some((n, i) => Math.abs(motion.output[i] - n) > 0.05));
+    assert.equal(spot[pen], motion);
+    assert.deepEqual(
+      spot.tips.map((o) => o.bottom),
+      anchors
+    );
+    assert.ok(motion.arms.every(Number.isFinite));
+    if (pen === 'silkweed') {
+      for (let i = 1; i <= 16; i++) assert.ok(motion.arms[i * 6 + 1] > motion.arms[i * 6 - 5]);
+    }
+  }
+});
+
 test('the GPU uses more direct prior samples without moving the first glyph or redrawing the nib', () => {
   const { line } = takeFor();
   const strokes = nibs(line);

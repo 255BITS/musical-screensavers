@@ -65,6 +65,8 @@ export const pens = [
   'glaze',
   'crosslight',
   'moonglade',
+  'silkweed',
+  'dewfall',
   ...trails,
   ...cardPens,
 ];

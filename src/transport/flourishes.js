@@ -1,4 +1,4 @@
-import { plume } from './nibs.js';
+import { generator, plume } from './nibs.js';
 import { materials } from './materials.js';
 import { sampleAt } from './contour.js';
 import { mix, smooth, unit } from './setting.js';
@@ -37,6 +37,137 @@ function trace(c, ink, w, weight) {
   c.lineWidth = w;
   c.globalAlpha = unit(weight);
   c.stroke();
+}
+
+// Use one learned row per stroke tip. Vary position and phase smoothly
+// along the arm or across a drop's flight and wake. The score can change
+// the recoil without starting a new clock or moving the root of the arm.
+function tide(spot, music, name) {
+  const state = (spot[name] ??= {
+    net: generator(name),
+    cue: new Float32Array(16),
+    output: new Float32Array(8),
+    arms: new Float32Array(17 * 6),
+  });
+  const { cue } = state;
+  cue[8] = spot.features[1];
+  cue[10] = spot.features[5];
+  cue[11] = music.memory[4];
+  cue[12] = music.memory[5];
+  cue[13] = music.memory[6];
+  cue[14] = music.memory[3];
+  cue[15] = music.memory[15];
+  return state;
+}
+
+function pull(state, row, u, reach, a, b, grain) {
+  const { net, cue: x, output } = state;
+  x[0] = u;
+  x[1] = reach;
+  x[2] = sin(a);
+  x[3] = cos(a);
+  x[4] = sin(b);
+  x[5] = cos(b);
+  x[6] = sin(2 * a - b);
+  x[7] = cos(2 * a - b);
+  x[9] = grain;
+  return net.run(x, row, output);
+}
+
+function fronds(c, state, row, em, strength, x, y, seed, time, span, ink, pearl) {
+  // A comb and its finer twin share the same bends. Quadratic segments
+  // meet on the midpoint of each successive pair of samples.
+  const { arms } = state;
+  const grain = 2 * seed - 1;
+  const phase = time * (1.12 + 0.28 * grain) + tau * seed;
+  const pulse = 2.21 * time + row;
+  const twinned = seed > 0.41;
+  let power = 0;
+  for (let j = 0; j <= 16; j++) {
+    const v = j / 16;
+    const p = 6 * j;
+    const z = pull(state, row, 2 * v - 1, (2 * span) / em - 2.45, phase - 7.2 * v, pulse - 14.8 * v, grain);
+    const fan = v * (0.054 + 0.05 * z[5]) * em;
+    arms[p] = x + em * v * (0.32 * z[0] + 0.043 * z[2]);
+    arms[p + 1] = y + v * span * (1 + 0.073 * z[1]);
+    arms[p + 2] = arms[p] + fan * (0.9 + 1.5 * z[2]);
+    arms[p + 3] = arms[p + 1] - v * span * (0.14 + 0.082 * z[6]);
+    arms[p + 4] = unit(0.37 + 0.42 * z[4] + 0.27 * z[7]);
+    arms[p + 5] = z[3];
+    power += arms[p + 4];
+  }
+  for (let f = 0; f <= (twinned ? 2 : 0); f += 2) {
+    c.beginPath();
+    c.moveTo(x, y);
+    for (let j = 1; j < 16; j++) {
+      const k = j * 6 + f;
+      const u = arms[k],
+        v = arms[k + 1];
+      c.quadraticCurveTo(u, v, 0.5 * (u + arms[k + 6]), 0.5 * (v + arms[k + 7]));
+    }
+    const end = 96 + f;
+    c.lineTo(arms[end], arms[end + 1]);
+    trace(c, f ? pearl : ink, f ? 0.74 : 0.86 + 0.43 * seed, strength * (f ? 0.21 : 0.42 + 0.016 * power));
+  }
+  for (let j = 1; j <= 16; j++) {
+    const k = j * 6;
+    const w = arms[k + 4];
+    lightDot(c, arms[k], arms[k + 1], 0.44 + 0.67 * w, ink, strength * (0.076 + 0.74 * w * w));
+    if (w > 0.42)
+      lightDot(c, arms[k], arms[k + 1], 0.49, pearl, (w - 0.42) * strength * (0.55 + 0.47 * arms[k + 5]));
+  }
+  light(c, arms[96], arms[97], 0.68 + 1.03 * arms[100], pearl, strength * (0.11 + 0.72 * arms[100]));
+}
+
+function splash(c, state, row, em, strength, x, y, seed, time, u, floor, ink, pearl) {
+  const grain = 2 * seed - 1;
+  const phase = time * (1.49 + 0.28 * grain) + tau * (seed + 0.618 * row);
+  const age = phase / tau - Math.floor(phase / tau);
+  const gap = Math.max(0, floor - y);
+  const reach = unit(gap / (6 * em));
+  const z = pull(state, row, 2 * u - 1, 2 * reach - 1, phase, 0.77 * time + row, grain);
+  const fall = 0.32 + 0.24 * reach;
+  const drift = (0.11 + 0.27 * reach) * em * z[0];
+  const shade = 0.53 + 0.39 * z[5];
+  // A detached drop carries a short tail. Ease the offset to zero at
+  // contact so the expanding arc begins exactly where the drop lands.
+  if (age < fall) {
+    const v = age / fall;
+    const h = v * v;
+    const px = x + drift * v;
+    const py = y + gap * (h + 0.21 * h * (1 - h) * z[1]);
+    const a = strength * smooth(v * 4);
+    light(c, px, py, 1.51 + 0.43 * z[2] + 0.34 * z[7], ink, a * (0.67 + 0.3 * z[7]));
+    lightDot(c, px, py, 0.82, pearl, a * shade);
+    if (gap > 1.3 * em) {
+      c.beginPath();
+      c.moveTo(px, py);
+      c.lineTo(px - 0.034 * drift, py - em * v * (0.13 + 0.091 * z[1]));
+      trace(c, ink, 0.88, a * v * 0.43);
+    }
+  } else {
+    const v = (age - fall) / (1 - fall);
+    const radius = em * (0.023 + v * (0.437 + 0.19 * z[2] + 0.085 * z[4]));
+    const h = radius * (0.17 + 0.062 * z[6]);
+    c.beginPath();
+    c.ellipse(x + drift, floor, radius, h, 0, PI * (0.16 + 0.14 * z[4]), PI * (1.84 + 0.11 * z[4]));
+    trace(c, ink, 1.02, strength * (0.57 + 0.26 * z[7]) * (1 - v));
+    // Brief reflected recoil. It dies before the next drop starts.
+    if (v < 0.34) {
+      const t = v / 0.34;
+      for (const side of [-1, 1]) {
+        const height = (0.079 + 0.041 * z[3] + side * 0.025 * z[2]) * em;
+        light(
+          c,
+          x + drift + side * radius,
+          floor - 4 * t * (1 - t) * height,
+          1.38 - 0.71 * t,
+          pearl,
+          shade * strength * (1 - t) * (0.7 + 0.25 * z[7])
+        );
+      }
+    }
+  }
 }
 
 // Sample the same bundle as the main stroke. Once the name has formed,
@@ -83,6 +214,10 @@ function decorate(c, take, spot, paint, music, style, strength, start, zone, row
   const { primary, secondary, white } = paint;
   const { incline, arch, wave, phase } = style;
   const s = (spot.tips ??= tips(line));
+  const cord = start === 'anemone' ? tide(spot, music, 'silkweed') : null;
+  const wet = ['lake', 'pond', 'river'].includes(zone);
+  const rain =
+    start === 'waterline' || (wet && style.surface !== undefined) ? tide(spot, music, 'dewfall') : null;
   const lift = unit(0.45 * air + 0.26 * flash + 0.18 * (1 + voice[4]) + 0.31 * wave);
   const gain = strength * (0.63 + 0.34 * lift);
   const side = hand > 0 ? 1 : -1;
@@ -159,35 +294,17 @@ function decorate(c, take, spot, paint, music, style, strength, start, zone, row
     const crest = wave * smooth(1 - 4.1 * Math.abs(phase - distance));
     const theta = t * (0.8 + 0.31 * row[k + 6]) + seed * tau;
     const a = gain * blend(u) * room * (0.95 + 0.13 * row[k + 4] + 0.37 * crest + 0.29 * local(10));
-    if (start === 'anemone') {
-      const span = em * (0.98 + 0.51 * seed + 0.47 * row[k + 1] + 0.15 * sin(theta)) * room;
-      const sway = 0.21 + 0.14 * row[k + 6] + 0.12 * lift;
-      let px, py;
-      c.beginPath();
-      for (let b = 0; b <= 24; b++) {
-        const v = b / 24;
-        const pos = k + 8 * b;
-        const curl = 0.63 * row[pos + 1] + 0.44 * sin(theta - v * 6.7 + 0.85 * row[pos + 6]);
-        px = x + em * v * (0.12 * row[pos] + sway * curl);
-        py = y + v * span;
-        if (!b) c.moveTo(px, py);
-        else c.lineTo(px, py);
-        if (b % 3 === 1) lightDot(c, px, py, 0.63 + 0.56 * lift, ink, 0.48 * a);
-      }
-      trace(c, ink, 0.79 + 0.58 * seed, 0.56 * a);
-      light(c, px, py, 0.81 + 0.82 * lift, white, 0.55 * a);
-    } else if (start === 'waterline') {
-      const h = Math.max(0.63 * em, (style.surface ?? 0) - cy) + em * (0.2 + 0.19 * seed);
-      if (progress < 0.43) {
-        const v = progress / 0.43;
-        light(c, x, y + (h - y) * v * v, 1.19 + lift, white, a * sin(PI * v * 0.74));
-      } else {
-        const v = (progress - 0.43) / 0.57;
-        const radius = em * (0.056 + v * (0.29 + 0.16 * row[k + 2]));
-        c.beginPath();
-        c.ellipse(x, h, radius, 0.17 * radius, 0, 0.15 * PI, 1.82 * PI);
-        trace(c, ink, 1.04, a * 0.47 * (1 - v));
-      }
+    const stream = (spot.seed + i * 41) % 384;
+    if (rain && (start === 'waterline' || i % 3 === 1)) {
+      const base = wet ? Math.max(0.63 * em, (style.surface ?? 0) - cy) : 0.63 * em;
+      const floor = base + em * (0.2 + 0.19 * seed);
+      const splashGain = wet ? (style.reflection ?? 0) * (start === 'waterline' ? 1 : 0.69) : 0.74;
+      if (splashGain > 0.001)
+        splash(c, rain, stream, em, a * splashGain, x, y, seed, t, u, floor, ink, white);
+    }
+    if (cord) {
+      const span = em * (0.99 + 0.57 * seed + 0.46 * row[k + 1] + 0.12 * sin(theta)) * room;
+      fronds(c, cord, stream, em, a, x, y, seed, t, span, ink, white);
     } else if (start === 'cinders' || start === 'argent') {
       const fire = start === 'cinders';
       const wind = zone === 'bridge' ? 0.71 : 0.27;

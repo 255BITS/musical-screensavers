@@ -63,6 +63,8 @@ for (const name of [
   'calligraphy',
   ...pens,
 ]) {
+  if (Object.hasOwn(files, name) || Object.hasOwn(quillFiles, name))
+    throw Error('More than one generator uses the name ' + name);
   const path = 'models/' + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {
     if (process.argv.includes('--working') && e.code === 'ENOENT') return null;

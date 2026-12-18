@@ -264,6 +264,8 @@ for (const name of names)
             swash: 'musical-baselines',
             rubato: 'song-phrasing',
             moonglade: 'musical-reflection',
+            silkweed: 'tidal-filaments',
+            dewfall: 'surface-impacts',
             crosslight: 'transition-ink',
             ...Object.fromEntries(cardPens.map((id) => [id, 'holiday-ink'])),
             ...Object.fromEntries(trails.map((id) => [id, 'musical-trails'])),
