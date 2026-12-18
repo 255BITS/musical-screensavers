@@ -42,7 +42,7 @@
     "check:music": "node tools/trailer/check.mjs --music",
     "check:trailer": "node tools/trailer/check.mjs",
     "player:demo": "npm run build && python3 -B -m tools.gravity && python3 -B -m tools.lightwriting && python3 -B -m tools.afterimages && python3 -B -m tools.electric_reef && python3 -B -m tools.crossings_score && python3 -B -m tools.night_drive && node tools/player-demo.mjs",
-    "check:player": "npm run player:demo && node tools/check-scores.mjs && node tools/check-player.mjs --demo && node tools/check-host.mjs && node tools/check-host.mjs --canvas",
+    "check:player": "npm run player:demo && node tools/check-scores.mjs --player build/now-playing.html && node tools/check-player.mjs --demo && node tools/check-host.mjs && node tools/check-host.mjs --canvas",
     "preview:player": "node tools/build.mjs --qa && node tools/player-preview.mjs"
   },
   "dependencies": {

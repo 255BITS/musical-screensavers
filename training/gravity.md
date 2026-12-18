@@ -144,6 +144,16 @@ node training/grooves.mjs
 python training/audit_inertia.py
 ```
 
+The [offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/now-playing.html) also preserves the six original sets of meter readings. Two FFTW builds gave us identical *Lightwriting* audio but rounded three of its 50,616 levels differently, by 0.0001 each. That recording is a separate evaluation set. It never selects a checkpoint.
+
+To use the released readings, download the player outside `build` as `now-playing.html`. Run the commands below in place of the first `node training/memory.mjs` command above. The export checks every stored reading against the newly synthesised audio and the browser meter. It reads the embedded JSON without running the page and needs a new output directory. `--recorded` uses those readings for the gallery scores and the local *Midwinter Waltz* for Christmas.
+
+```sh
+npm run player:demo
+node tools/check-scores.mjs --player now-playing.html --out build/recorded
+node training/memory.mjs --recorded --afterimages --lightwriting
+```
+
 To train just the selected gesture, use `python training/reproduce.py --names systole --out build/selected --run`. To print every trial, use `python training/reproduce.py --gravity-trials`. The following commands rank the candidates, check the saved validation scores against the weights, and display the three-way motion test. The motion test needs the lab stills.
 
 ```sh

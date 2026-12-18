@@ -7,6 +7,14 @@ import { Memory } from '../src/radio/memory.js';
 import { follow } from '../src/audio.js';
 import { random, clamp } from '../src/random.js';
 
+// A released player contains the exact gallery meters, including both
+// independent evaluation songs. The Christmas waltz has its own score.
+function levels(name) {
+  const recorded = process.argv.includes('--recorded') && name !== 'waltz';
+  const folder = recorded ? 'build/recorded/' : 'build/';
+  return JSON.parse(readFileSync(folder + name + '.json'));
+}
+
 const parts = { train: [], valid: [], holdout: [], reef: [] };
 const phrases = { train: [], valid: [], holdout: [], reef: [] };
 function encode(frames, filtered, part) {
@@ -41,7 +49,7 @@ function encode(frames, filtered, part) {
   }
 }
 for (const score of ['night-drive', 'waltz', 'electric-reef']) {
-  const frames = JSON.parse(readFileSync('build/' + score + '.json'));
+  const frames = levels(score);
   for (const filter of [false, true]) encode(frames, filter, score === 'electric-reef' ? 'reef' : null);
 }
 // Add isolated tones, musical rests, stops, starts and held chords in
@@ -73,7 +81,7 @@ for (const name of ['afterimages', 'lightwriting']) {
   if (!process.argv.includes('--' + name)) continue;
   parts[name] = [];
   phrases[name] = [];
-  const frames = JSON.parse(readFileSync('build/' + name + '.json'));
+  const frames = levels(name);
   for (const filter of [false, true]) encode(frames, filter, name);
 }
 for (const [key, rows] of Object.entries(parts)) {
