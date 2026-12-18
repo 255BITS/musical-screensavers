@@ -110,14 +110,14 @@ function drawing(canvas, models, seed, entry, row, still) {
 
 // Each drawing has a scene-local clock. Draw both moving plates through
 // the crossing, then pause the departing one until its next visit.
-export function winterAlbum(canvas, models, seed, entry, paper, musicBox) {
+export function winterAlbum(canvas, models, seed, entry, paper, musicBox, mode) {
   const only = MIDWINTER_QA ? window.testScene : null;
   const program = programFor(entry, seed, only, models.nets);
   function prepare(row) {
     if (!row.sketch) {
       row.sketch =
         row.name === 'illumination'
-          ? everlight(canvas, models, seed)
+          ? everlight(canvas, models, seed, mode)
           : row.name === 'musicbox'
             ? musicBox()
             : drawing(canvas, models, seed, entry, row, program.still);

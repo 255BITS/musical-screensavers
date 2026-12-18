@@ -54,6 +54,16 @@ function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+// One row even on portrait screens. The music controls and the filmmaker
+// use the same units so the leading seal never lands in the line of type.
+export function deckSize(w, h) {
+  const compact = (w < 710 && h > 350) || (w < 800 && h >= w);
+  const scale = compact
+    ? Math.min(1.12, w / 420, h / 550)
+    : Math.min(w / 1030, h / 540, Math.max(0.81, w / 1280));
+  return { compact, scale, inset: ((compact ? 156 : 164) * scale) / h };
+}
+
 export function stageSize(width, height, compact) {
   const scale = compact ? 1 : 1.13;
   return {
@@ -68,15 +78,24 @@ export function stageSize(width, height, compact) {
 // Pick one landing for the entire phrase. Only the light and the pen can
 // drift after this. A scene crossing never reflows, restarts or moves it.
 export function setting(frame, stage, take, script, previous) {
-  const { width, height, scale, compact } = stage;
+  const { width, height, compact } = stage;
   const scene = frame.mix < 0.5 ? frame.a : frame.b;
   const [start, finish, zone] = materials[scene.name];
   const tall = width / height < 1.21;
   const aspect = width / height;
+  // A long holiday song can share the greeting's column. Limit the
+  // reduction to one optical step and never change it during the line.
+  const scale =
+    zone === 'card' && !tall && frame.caption
+      ? Math.max(0.81 * stage.scale, Math.min(stage.scale, (0.448 * width) / take.line.width))
+      : stage.scale;
   const span = (take.line.width * scale) / width;
   const em = (take.line.em * scale) / height;
   const margin = Math.min(0.5, (compact ? 0.064 : 0.095) + span * 0.5);
-  const top = Math.max(zone === 'card' ? 0.096 : 0.151, em * 1.22);
+  const card = zone === 'card';
+  const tree = scene.name === 'illumination';
+  const rising = scene.name === 'woodchuck';
+  const top = card ? Math.max(0.086, em * 0.98) : Math.max(0.151, em * 1.22);
   const bottom = Math.min(0.745, 1 - (compact ? 173 : 168) / height - em * 0.55);
   const high = Math.max(top, bottom);
   // The same prior row judges every site so candidate ordering measures
@@ -110,6 +129,15 @@ export function setting(frame, stage, take, script, previous) {
       const near = previous ? smooth(1 - distance(previous, { x, y }) * 3.6) : 0;
       const edge = (i === 0 || i === cols - 1 ? 0.075 : 0) + (j === 0 || j === rows ? 0.168 : 0);
       const cover = overlaps(frame.caption, x, y, span, em);
+      // The camera shifts the subject away from the greeting. Protect
+      // both the star before it lights and the hat before it rises.
+      const crown = 0.5 - 0.64 * ((frame.caption?.[0] ?? 0.5) - 0.5);
+      const rim = Math.abs(x - crown) - span * 0.5;
+      const star =
+        tree || rising
+          ? smooth((0.081 - rim) / 0.094) * (tall ? smooth((y + 0.6 * em - 0.113) / 0.096) : 1)
+          : 0;
+      const peak = cell ? smooth((cell.values[1] - 0.35) / 0.58) : 0;
       const score =
         v[0] +
         0.14 * v[6] +
@@ -117,7 +145,10 @@ export function setting(frame, stage, take, script, previous) {
         0.41 * centre -
         0.47 * near -
         edge -
-        5 * cover +
+        5 * cover -
+        1.95 * star -
+        (tall && rising ? smooth((y - 0.08) * 9) : 0) -
+        0.44 * peak +
         0.33 * (x - 0.5) * (hand + 0.51 * left) -
         0.37 * Math.abs(y - prefer) -
         0.12 * (frame.light ? cell.values[1] : 0);

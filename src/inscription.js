@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { fieldsGLSL } from './neural.js';
 import { billboards, shader, uniform, additive, noCull } from './world.js';
-import { cue, framing, greeting } from './greetings.js';
+import { cue, framing, greeting, playerInset } from './greetings.js';
 import { holidayInk } from './holiday-ink.js';
 import { winterVerse } from './verses.js';
 import { accents } from './shaders.js';
@@ -175,13 +175,17 @@ export function inscription(w, message, placed = false, crest = w.emblem, scene 
     const v = w.take.verse;
     u.hand.value.set(v[11], v[5], v[7], v[8]);
     const { balance, reveal, fade } = cue(q);
-    const frame = framing(w.camera.aspect, side);
+    const inset = playerInset(w.viewer);
+    const frame = framing(w.camera.aspect, side, inset);
     const { x, y, width, height } = position || frame;
     if (!placed) w.captionArea = position || frame;
     if (placed) u.signpost.value.set(position.size, position.center, position.depth);
     else if (!position) {
       const fw = 1000 * w.camera.aspect;
-      w.camera.setViewOffset(fw, 1000, frame.shiftX * fw * balance, frame.shiftY * 1000 * balance, fw, 1000);
+      // Cap the lift when the tree is already tall in a square viewport.
+      // The star should stay in the sky while the card is being written.
+      const lift = inset ? Math.min(frame.shiftY, 0.154) : frame.shiftY;
+      w.camera.setViewOffset(fw, 1000, frame.shiftX * fw * balance, lift * 1000 * balance, fw, 1000);
     }
     // Rasterize when the visit starts, before the pen enters the shot.
     const data = q < 0.7 && source.update(t, g.attributes.target.array, w.seed ^ 78234, following);

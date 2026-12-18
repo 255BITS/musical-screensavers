@@ -188,7 +188,10 @@ async function provider() {
     });
     await check(async () => (await ui.locator('h2').textContent()) === 'Radio');
     for (const [width, height] of [
+      [320, 568],
       [360, 720],
+      [390, 844],
+      [540, 550],
       [844, 390],
       [1280, 720],
       [1920, 1080],
@@ -204,6 +207,7 @@ async function provider() {
         )
       );
       assert.equal(bounds.length, 4);
+      if (width < 710) assert.ok(Math.abs(bounds[0].top - bounds[1].top) < 12, 'one row on phones');
       for (const [i, r] of bounds.entries()) {
         assert.ok(r.left >= 0 && r.right <= width && r.top > 0 && r.bottom <= height);
         for (const q of bounds.slice(0, i))

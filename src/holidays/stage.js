@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { world, uniform } from '../world.js';
+import { playerInset, portraitCard } from '../greetings.js';
 import { inscription } from '../inscription.js';
 import { listen, verseIndex } from '../score.js';
 import { random, smooth, clamp } from '../random.js';
@@ -87,17 +88,23 @@ export function titles(w, lines, { side = 1, y = 0.55, width = 0.441 } = {}) {
     words = last && active === null ? { heading: last[0], script: last[1] } : greetingFor(w.holiday, active);
     const aspect = w.camera.aspect;
     const portrait = aspect < 1.21;
-    const scale = portrait ? Math.min(0.86, 0.518 / aspect) : Math.min(width, 0.902 / aspect);
+    const inset = playerInset(w.viewer);
+    const scale = portrait
+      ? Math.min(0.86, 0.518 / aspect)
+      : Math.min(width, (inset ? 0.88 : 0.902) / aspect);
     const state = write(
       t,
       q,
       side,
-      {
-        x: portrait ? 0.5 : 0.5 + side * Math.min(0.247, 0.475 / aspect),
-        y: portrait ? 0.17 : y,
-        width: scale,
-        height: scale * aspect * 0.625,
-      },
+      portrait
+        ? portraitCard(aspect, scale, 0.17, inset)
+        : {
+            x: 0.5 + side * Math.min(0.247, 0.475 / aspect),
+            // Keep the top lane clear even when the animal stands up.
+            y: inset && w.holiday.name === 'woodchuck' ? 0.485 : y,
+            width: scale,
+            height: scale * aspect * 0.625,
+          },
       active > 1 ? greetingFor(w.holiday, active - 1) : null
     );
     if (state.reveal > -0.239 && state.fade > 0.001)
@@ -131,8 +138,16 @@ export function frame(w, eye, focus, fov, offset = 0, portraitWidth = 1.19) {
     a = c.aspect;
   const fw = 1000 * a;
   const narrow = a < 1.21;
-  const lens = (360 / Math.PI) * Math.atan(Math.tan((fov * Math.PI) / 360) * Math.max(1, portraitWidth / a));
+  // The hat and burrow share very little sky on a square phone. Pull
+  // back with the original camera move while the greeting is in view.
+  const room =
+    narrow && w.holiday.name === 'woodchuck'
+      ? smooth(0.63, 0.95, a) * smooth(0.162, 0.23, w.captionArea?.shiftY ?? 0)
+      : 0;
+  const fit = portraitWidth * (1 + room * 0.42 * (w.caption ?? 0));
+  const lens = (360 / Math.PI) * Math.atan(Math.tan((fov * Math.PI) / 360) * Math.max(1, fit / a));
   w.look(eye, focus, clamp(lens, 18, 92));
-  const rise = narrow ? (109 + 21 * smooth(1.21, 0.75, a)) * (w.caption ?? 0) : 0;
+  const lift = 1000 * ((w.captionArea?.shiftY ?? 0.162) - 0.162);
+  const rise = narrow ? (109 + 21 * smooth(1.21, 0.75, a) + lift + 13 * room) * (w.caption ?? 0) : 0;
   c.setViewOffset(fw, 1000, narrow ? 0 : fw * offset * Math.min(1, 1.89 / a), rise, fw, 1000);
 }

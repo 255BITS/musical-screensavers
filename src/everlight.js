@@ -5,7 +5,7 @@ import { paperClock } from './clock.js';
 import { silk, branches } from './holidays/glaze.js';
 import { shimmer } from './lighting.js';
 import { random, TAU, clamp, wrap, smooth, mix } from './random.js';
-import { christmas, greeting, framing, cue } from './greetings.js';
+import { christmas, greeting, framing, cue, playerInset } from './greetings.js';
 import { Currents } from './weather-code.js';
 import { silence } from './audio.js';
 
@@ -116,7 +116,7 @@ function background(models, seed) {
   return c;
 }
 
-export function everlight(canvas, models, seed = 175) {
+export function everlight(canvas, models, seed = 175, mode) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const rand = random(seed);
   const air = new Currents(models, random(seed ^ 514));
@@ -191,7 +191,7 @@ export function everlight(canvas, models, seed = 175) {
     const q = wrap(t, period) / period;
     const { balance, reveal, fade } = cue(q);
     const aspect = canvas.width / canvas.height;
-    const box = (captionArea = framing(aspect, Math.floor(t / period) % 2 ? 1 : -1));
+    const box = (captionArea = framing(aspect, Math.floor(t / period) % 2 ? 1 : -1, playerInset(mode)));
     const cx = sin(t * 0.117) * 65;
     title.update(t, arrivals, seed ^ 618);
     ctx.setTransform(s, 0, 0, s, canvas.width / 2, (canvas.height - 950 * s) / 2);

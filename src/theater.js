@@ -88,6 +88,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
       // would force the lazy weights for other scenes to be decoded.
       const kit = row.arrival ? Object.assign(Object.create(models), { arrival: row.arrival }) : models;
       row.world = sets[row.name](kit, row.seed ?? seed, active.titles, event);
+      row.world.viewer = mode;
       if (MIDWINTER_METER)
         console.info('Midwinter built', row.name, Math.round(performance.now() - start), 'ms');
     }

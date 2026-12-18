@@ -5,7 +5,7 @@ import { clamp, random, smooth, TAU } from '../random.js';
 import { viewport } from '../viewport.js';
 import { silence } from '../audio.js';
 import { Currents } from '../weather-code.js';
-import { cue, framing, greeting } from '../greetings.js';
+import { cue, framing, greeting, playerInset } from '../greetings.js';
 import { winterAlbum } from './folio.js';
 import { almanac, countdown, clockHands, greetingFor } from './calendar.js';
 import { catalog } from './catalog.js';
@@ -126,7 +126,7 @@ function background(entry, colors, rng, fields) {
   return sheet;
 }
 
-function canvasScene(canvas, models, seed, entry) {
+function canvasScene(canvas, models, seed, entry, mode) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const rng = random(seed);
   const net = catalog[entry.name];
@@ -163,7 +163,7 @@ function canvasScene(canvas, models, seed, entry) {
     const scale = Math.max(canvas.height / 1000, canvas.width / 2240);
     const width = canvas.width / scale,
       h = canvas.height / scale;
-    const shot = framing(aspect, left ? -1 : 1);
+    const shot = framing(aspect, left ? -1 : 1, playerInset(mode));
     captionArea = words ? shot : null;
     const q = seconds !== null ? 0.43 : ((t + 2.85) % 27.6) / 17.181;
     const { balance, reveal, fade } = cue(q);
@@ -317,8 +317,16 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
       event.name === 'music'
         ? visualCanvas(canvas, models, seed, paper)
         : event.name === 'christmas' || event.name === 'musicbox'
-          ? winterAlbum(canvas, models, seed, event, paper, () => canvasScene(canvas, models, seed, event))
-          : canvasScene(canvas, models, seed, event);
+          ? winterAlbum(
+              canvas,
+              models,
+              seed,
+              event,
+              paper,
+              () => canvasScene(canvas, models, seed, event, mode),
+              mode
+            )
+          : canvasScene(canvas, models, seed, event, mode);
     if (previous) paper.begin(previous, name(), quick ? 0.748 : 1.74);
   }
   let small;

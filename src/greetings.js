@@ -1,3 +1,4 @@
+import { deckSize } from './transport/setting.js';
 import { printInscription, symbol } from './transport/press.js';
 import lettering from './lettering.json' with { type: 'json' };
 import { clamp, random, smooth, TAU } from './random.js';
@@ -16,12 +17,27 @@ export function christmas(date = new Date()) {
   };
 }
 
-export function framing(aspect, side = 1) {
+export function playerInset(mode) {
+  return mode?.cue && innerWidth > 0 && innerHeight > 0 ? deckSize(innerWidth, innerHeight).inset : 0;
+}
+
+// In portrait the greeting lives between the subject and the transport.
+// Give the card a little more sky by lifting the subject with the camera.
+export function portraitCard(aspect, width, y, inset) {
+  if (inset) width = Math.min(width, (0.53 - 0.39 * inset) / aspect);
+  const height = width * aspect * 0.625;
+  const baseline = inset ? Math.max(y, inset + 0.47 * height + 0.016) : y;
+  const shiftY = 0.162 + Math.max(0, baseline - y) * 0.36;
+  return { x: 0.5, y: baseline, width, height, shiftX: 0, shiftY };
+}
+
+export function framing(aspect, side = 1, inset = 0) {
   if (aspect < 1.21) {
     const width = Math.min(0.911, 0.532 / aspect);
-    return { x: 0.5, y: 0.162, width, height: width * aspect * 0.625, shiftX: 0, shiftY: 0.162 };
+    return portraitCard(aspect, width, 0.162, inset);
   }
-  const width = Math.min(0.478, 1.087 / aspect);
+  // Leave a clear band above the crest for the current song on a wide TV.
+  const width = Math.min(0.478, (inset ? 0.88 : 1.087) / aspect);
   const split = Math.min(0.233, 0.525 / aspect);
   return {
     x: 0.5 + side * split,

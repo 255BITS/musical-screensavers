@@ -1,3 +1,4 @@
+import { deckSize } from './setting.js';
 import { instrument } from './art.js';
 export { warmPlayer } from './ink.js';
 
@@ -32,10 +33,9 @@ background:radial-gradient(ellipse,#030b1ff5,rgba(3,11,30,.84) 42%,transparent 7
 .choices{position:absolute;bottom:7%;left:17%;height:20%;width:66%;gap:10%}
 .choices button{height:100%;width:45%}
 .compact .deck{height:36em}
-.compact .row{height:19.6em;bottom:4.2em;left:2.4em;right:2.4em;display:grid;gap:.65em;grid-template-rows:8.3em 10.65em;grid-template-columns:100%}
-.compact .song{margin-left:6.4em}
+.compact .row{height:10.65em;bottom:4.2em;left:8.6em;right:1.65em;gap:.6em}
 .compact .actions{justify-content:center;gap:.9em}
-.compact .notice{bottom:23.7em}
+.compact .notice{bottom:16.1em}
 .compact .ask{height:37em;top:44%}
 .compact .choices{width:89%;left:5.5%;gap:10%}
 @media (forced-colors: active){button:focus-visible {outline:.2em solid Highlight}}
@@ -167,10 +167,9 @@ export function mountPlayer(parent, provider) {
     if (closed) return;
     const { width: w, height: h } = host.getBoundingClientRect();
     if (!w || !h) return;
-    const compact = (w < 710 && h > 350) || (w < 800 && h >= w);
-    scale = compact
-      ? Math.min(1.12, w / 374, h / 400)
-      : Math.min(w / 1030, h / 540, Math.max(0.81, w / 1280));
+    const metrics = deckSize(w, h);
+    const { compact } = metrics;
+    scale = metrics.scale;
     host.style.fontSize = 10 * scale + 'px';
     get('.layout').classList.toggle('compact', compact);
     strip.style.maxWidth = compact ? '68em' : '156em';

@@ -15,7 +15,8 @@ import { holidayInk, letteringDust, scriptFor } from '../src/holiday-ink.js';
 import { materials, pens, trails, cardPens } from '../src/transport/materials.js';
 import { quills } from '../src/transport/quills.js';
 import { quillSource } from '../tools/quills.mjs';
-import { overlaps, stageSize, setting, followSource } from '../src/transport/setting.js';
+import { framing } from '../src/greetings.js';
+import { deckSize, overlaps, stageSize, setting, followSource } from '../src/transport/setting.js';
 import catalog from '../src/transitions/scenes.json' with { type: 'json' };
 
 installAlphabet(new Uint8Array(readFileSync('models/letterpress/alphabets.bin')));
@@ -219,6 +220,29 @@ test('across the gallery, landing sites protect the controls and leave room for 
     assert.equal(spot.cx, cx);
     assert.equal(spot.cy, cy);
     assert.ok(Math.hypot(spot.source.x - x, spot.source.y - y) < 0.12);
+  }
+});
+
+test('portrait holiday cards make room for the real deck, a long lyric and the crest', () => {
+  for (const [w, h] of [
+    [320, 568],
+    [390, 844],
+    [540, 550],
+    [800, 900],
+    [1200, 1440],
+    [720, 1280],
+  ]) {
+    const { compact, inset, scale } = deckSize(w, h);
+    const viewport = stageSize(w / scale, h / scale, compact);
+    const { x, y, width, height } = framing(w / h, -1, inset);
+    assert.ok(y - 0.47 * height > inset);
+    const frame = readScene({ ...msg('woodchuck'), light: lamps() });
+    frame.caption = [x, 1 - y, width, height];
+    for (const line of scoreLines('Everything Is Changing All at Once', viewport.length, compact)) {
+      const spot = setting(frame, viewport, { start: 3, figure: 1, line }, script);
+      assert.ok(spot.cy + spot.height < (1 - inset) * viewport.height, w);
+      assert.equal(overlaps(frame.caption, spot.x, spot.y, spot.span, spot.ratio), 0, w);
+    }
   }
 });
 
