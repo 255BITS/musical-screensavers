@@ -14,7 +14,7 @@ import { followSource, mix, stageSize } from '../../src/transport/setting.js';
 
 const id = (key) => document.getElementById(key);
 const dt = 1 / 30;
-const stage = { ...stageSize(1280, 720, false), density: 0.75 };
+export const stage = { ...stageSize(1280, 720, false), density: 0.75 };
 const count = new Intl.NumberFormat('en-US');
 
 // Meter each photograph once. Measure the moving edge at the centre
@@ -40,7 +40,7 @@ function exposure(a, b, veil) {
 
 // Run the four seconds before the excerpt through the same musical
 // memory as the viewer. Store the small inputs, never a filmstrip.
-function cues(nets, seed, clip, path, before, after) {
+export function cues(nets, seed, clip, path, before, after) {
   const response = new Response(nets, seed ^ 0x95e22a41);
   const write = counterpoint(nets.calligraphy, seed ^ 0x76b4535e);
   const read = phrasing();
@@ -93,7 +93,7 @@ function cues(nets, seed, clip, path, before, after) {
 // Precompute the landing and its slow change of exposure in time order.
 // A drag back to frame 25 then gets the same hand, prior and source light
 // as normal playback. Each still evaluates its own local strokes and water.
-function sequence(ctx, title, recording) {
+export function sequence(ctx, title, recording) {
   const singer = performanceForTitle();
   const player = { title, serial: 1, recall: 0, playing: false };
   prepareType(title, true, Infinity);

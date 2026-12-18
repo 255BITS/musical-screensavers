@@ -61,6 +61,23 @@ In early trials some models reproduced the general shape but moved too far betwe
 
 At the smaller scale the motion was closer to the target across all three pairs and retained its speed. The final generators use their own recorded scales. This experiment describes Anemone at one training budget. It does not establish an optimal scale for all ParticleGANs.
 
+## How much does a readable letter move?
+
+We replayed the 12 scene pairs from the film in the [lab](../tools/lab/hold.mjs) with *Cœur de mer* held in view. Each trial uses two stills, the transition's actual moving edge, a three-second crossing and 91 observations. The second pass shares the lead-in, light fields, transition, starting positions and seeds. Only the lettering receives silence from the start of the crossing. The music continues to drive the transition in both passes.
+
+We tracked the mean position of the deposits in each character, then the mean for the entire line. The table shows the distance in pixels between consecutive observations, scaled to 1920 × 1080 at 30 Hz. Each pass contains 1,080 line movements and 9,720 character movements.
+
+| Input to the lettering | Measurement | Median | 95th percentile | Maximum |
+| --- | --- | ---: | ---: | ---: |
+| Score | Whole line | 0.16 | 0.48 | 0.91 |
+| Silent | Whole line | 0.10 | 0.34 | 0.76 |
+| Score | Single character | 0.37 | 1.49 | 4.25 |
+| Silent | Single character | 0.23 | 0.76 | 3.39 |
+
+Measuring letters separately catches opposing movements that cancel in a line. The music also changes the light. At each instant we compared the mean luma of the deposits before blur and compositing. The median absolute difference between passes was 34.76 on a scale of 0 to 255. These measurements describe one readable phrase with these cues. They exclude gathering, release and reflections. Different scene captures can change the result.
+
+After `npm run lab:crossings`, run `node tools/lab/hold.mjs` from the project root. The check flags a single-frame move of at least 1/20 em for the entire line or 1/8 em for one character. These limits apply to the test. The live player does not use them to clip the animation.
+
 ## Cost of the moving type
 
 We measured the CPU time spent on the player’s lettering at a 1920 × 1080 viewport. The [benchmark](../tools/benchmark-lettering.mjs) uses the jellyfish scene's cues, a fixed light field and one simulated music step per 1/30 second. It measures from the vocal response through the draw call, including Canvas work or submission to WebGL. It excludes the underlying scene and time for the GPU to finish. These figures are from Chromium on a Radeon 760M system.
