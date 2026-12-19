@@ -93,6 +93,29 @@ git archive 9f7c582 models/hammer.json models/hammer.pgn models/felt.json models
 node tools/check-attacks.mjs --extended --uneven build/first models
 ```
 
+## Keeping three voices distinct
+
+Each voice gets its own 384-row table. We compared training setups across the trio because all three strings play the same note clock. The [critic](response.py) can hear two harmonics of the current strike and the change since its last reading. Give it four performances of one note. It can then hear pairs that are too similar, which movements coincide, and whether a velocity belongs to the style playing it. All the new inputs go to the discriminator. The player still runs a 17,452-byte generator per string.
+
+At 39,200 steps the ordinary setup averaged .07537 on validation. Adding this information gave .07198 across the three voices. Brushwire alone scored slightly better with the ordinary setup (.07006 versus .07180). We kept the same critic design on the three voices for its lower average error and much closer match to the reference spacing. Brushwire's mean gap on 256 validation cues dropped from 1.735× to 1.011×. All 384 generated rows were distinct on every cue in every run.
+
+| Voice | First test error | 19,600 | 39,200 | Picked at | Spacing on 256 validation cues |
+|---|---:|---:|---:|---:|---:|
+| Drumhead | .08184 | .07876 | .07597 | 37,700 | 1.022× |
+| Bowed | .08261 | .07616 | .07507 | 36,400 | 1.040× |
+| Brushwire | .07489 | .07361 | .07261 | 27,700 | 1.006× |
+
+These are held-out errors of the checkpoints selected on validation. The score combines projected distance with errors in spread, centre and velocity using [the same weights](crossings.py) throughout. The mean fell from .07978 in the first fits to .07455, a 6.6% reduction. Each longer run matched all 196 validation readings and the selected bytes of its 19,600-step counterpart up to that budget.
+
+```sh
+python3 -B training/crossings.py --recipe unified_v21 --seed 0 \
+    --names drumhead bowed brushwire --pack 4 --latent 6 --temporal 3.2 \
+    --scale .42 --interface both --coupling --critic-view oscillator \
+    --style-critic intervals --steps 39200 --curve-at 4900 9800 19600 39200 \
+    --out build/strings
+python3 -B training/curves.py build/strings --names drumhead bowed brushwire
+```
+
 ## Play the networks back as music
 
 [Overtones](../tools/overtones.py) is six four-bar phrases at 96 bpm. First we record a rhythm section. [The screen's own inference code](../tools/overtones.mjs) plays that recording into the three strings. Two virtual pickups, at positions 8 and 53, turn each string's response into the stereo harmony. We mix those voices with the original performance and run the meter again on the final recording. This last pass is the one you see. Live playback of your own music only changes the picture.
