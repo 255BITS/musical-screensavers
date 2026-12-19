@@ -5,13 +5,81 @@ import unittest
 import numpy as np
 import torch
 from inkcheck import islands, prefixes
-from letterpress import Mark, footprint, printed, screen_angles
+from letterpress import Mark, footprint, printed, relief, screen_angles, section
 
 
 class InkTests(unittest.TestCase):
     def setUp(self):
         self.bars = np.zeros((48, 48), dtype=np.uint8)
         self.bars[:, :14] = self.bars[:, 34:] = 255
+
+    def test_real_width_survives_rotation_and_detects_a_folded_stroke(self):
+        x = torch.linspace(-0.8, 0.8, 64, dtype=torch.float64)
+        line = torch.stack((x, 0.5 * x), 1)
+        thick = line.clone()
+        thick[::2, 1] += 0.086
+        strip = section(thick)
+        self.assertLess(section(line)[:, 4:].abs().max(), 1e-10)
+        self.assertGreater(strip[:, 4:].mean(), 0.003)
+        torch.testing.assert_close(section(thick + 0.28), strip)
+        torch.testing.assert_close(
+            section(torch.stack((thick[:, 1], -thick[:, 0]), 1)), strip
+        )
+        shuffled = torch.arange(64).roll(4)
+        torch.testing.assert_close(section(thick[shuffled]), strip[shuffled])
+        tied = torch.zeros_like(thick)
+        stack = torch.cat((line, thick, tied)).requires_grad_()
+        actual = section(stack)
+        torch.testing.assert_close(actual[64:128], strip)
+        actual.square().mean().backward()
+        self.assertTrue(torch.isfinite(stack.grad).all())
+        self.assertGreater(stack.grad[64:128].abs().mean(), 0)
+        with self.assertRaisesRegex(ValueError, "64"):
+            section(stack[:-1])
+
+    def test_relief_exposes_a_thin_diagonal_and_preserves_the_isotropic_budget(self):
+        mask = np.eye(24, dtype=np.uint8) * 255
+        center, matrix = relief(mask)
+        self.assertGreater(
+            matrix[0, 0] - matrix[0, 1], 5 * (matrix[0, 0] + matrix[0, 1])
+        )
+        np.testing.assert_allclose(matrix, matrix.T, atol=1e-7)
+        other, transposed = relief(self.bars.T)
+        order = [1, 0, 4, 3, 2]
+        _, bars = relief(self.bars)
+        np.testing.assert_allclose(transposed, bars[order][:, order], atol=1e-6)
+        self.assertTrue(np.isfinite(center).all() and np.isfinite(other).all())
+        with self.assertRaises(ValueError):
+            relief(np.zeros_like(mask))
+        x = (torch.arange(24) + 0.5) * (1.7 / 24) - 0.85
+        data = torch.stack((x, x), 1).requires_grad_()
+        live, control, blank = [
+            Mark(mask, None, critic=mode).observation()(data)
+            for mode in ("relief", "plain-relief", "blank-relief")
+        ]
+        torch.testing.assert_close(live[:, :2], data)
+        self.assertFalse(blank[:, 2:].any())
+        torch.testing.assert_close(
+            live[:, 2:].square().mean(), control[:, 2:].square().mean()
+        )
+        live.square().mean().backward()
+        self.assertTrue(torch.isfinite(data.grad).all())
+
+    def test_section_control_keeps_the_same_critic_weights(self):
+        from train import network
+
+        a, b = [
+            Mark(self.bars, None, critic=name) for name in ("section", "blank-section")
+        ]
+        self.assertFalse(a.observe or b.observe)
+        live, empty = a.make_critic(network), b.make_critic(network)
+        for x, y in zip(live.parameters(), empty.parameters(), strict=True):
+            torch.testing.assert_close(x, y)
+        pts = torch.randn(64, 2, generator=torch.Generator().manual_seed(34))
+        for view in (live[0], empty[0]):
+            torch.testing.assert_close(view(pts)[:, :2], pts)
+        self.assertFalse(empty[0](pts)[:, 2:].any())
+        self.assertTrue(live[0](pts)[:, 2:].any())
 
     def test_edge_mixture_samples_actual_ink_and_protects_both_bars(self):
         # A fine CDF of the real pixels is also used when drawing an ordinary

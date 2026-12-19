@@ -40,7 +40,9 @@ TAG = 0x10000
 GLYPHS = [family + str(i) for family in FONTS for i in range(33, 127)] + EXTENSION
 SYMBOLS = ("play", "pause", "affection", "saved", "bin", "brush")
 SIZE = 192
+QUADRATIC = ("relief", "plain-relief", "blank-relief")
 CRITICS = (
+    *QUADRATIC,
     "point",
     "polar",
     "radial",
@@ -55,6 +57,8 @@ CRITICS = (
     "screen",
     "transverse",
     "null8",
+    "section",
+    "blank-section",
 )
 
 
@@ -162,6 +166,74 @@ def screen_angles(ink):
     return np.array(waves, dtype=np.float32) * (2 * math.pi / 1.7)
 
 
+def relief(ink, *, uniform=False):
+    """Give a narrow direction as much voice as a long one in D.
+
+    A slash is thin across a linear direction. Both strokes of an X
+    are close to a single *quadratic* constraint. Condition just these
+    five input channels with the opacity-weighted ink moments. A symmetric
+    inverse square root keeps the result independent of eigenvector signs
+    and of the choice of basis for repeated eigenvalues.
+    """
+    if ink.ndim != 2 or not ink.any():
+        raise ValueError("Need nonempty ink for the quadratic view")
+    iy, ix = np.nonzero(ink)
+    opacity = ink[iy, ix].astype(np.float64)
+    opacity /= opacity.sum()
+    x = (ix + 0.5) * (1.7 / ink.shape[1]) - 0.85
+    y = (iy + 0.5) * (1.7 / ink.shape[0]) - 0.85
+    features = np.stack([x, y, x * x, math.sqrt(2) * x * y, y * y], axis=1)
+    center = opacity @ features
+    residual = features - center
+    scatter = residual.T @ (residual * opacity[:, None])
+    power, axes = np.linalg.eigh(scatter)
+    # Cap the gain of an almost flat coordinate. For the isotropic
+    # control, match the total expected squared output on the ink.
+    power = power.clip(min=0)
+    gain = 0.16 / np.sqrt(power + 0.03**2)
+    if uniform:
+        common = (
+            math.sqrt((gain**2 @ power) / power.sum()) if power.any() else 0.16 / 0.03
+        )
+        matrix = np.eye(5) * common
+    else:
+        matrix = (axes * gain) @ axes.T
+    return center.astype(np.float32), matrix.astype(np.float32)
+
+
+def section(points):
+    """Can the discriminator see a stroke turn into a filament?
+
+    At each grain inspect the other 63 grains of the same minibatch.
+    Four scales give a count and a transverse width. This runs in D
+    on both populations, with no access to the bitmap or the other
+    batch. Probes for distinct games must not become neighbours.
+    """
+    import torch
+
+    count = len(points)
+    width = min(64, count)
+    if not width or count % width:
+        raise ValueError("Expected independent groups of 64 grains")
+    cloud = points.reshape(-1, width, 2)
+    u, v = (cloud[:, :, None] - cloud[:, None]).unbind(-1)
+    xx, xy, yy = u.square(), u * v, v.square()
+    radii = points.new_tensor([0.048, 0.096, 0.192, 0.384])
+    scale = radii.square()
+    kernel = torch.exp(-0.5 * (xx + yy).unsqueeze(-1) / scale)
+    other = 1 - torch.eye(width, device=points.device, dtype=points.dtype)
+    kernel = kernel * other.unsqueeze(-1)
+    count_at = kernel.sum(-2)
+    # In units of the aperture, the scatter has a zero eigenvalue
+    # along a line. det / trace is a smooth lower estimate of the
+    # smaller eigenvalue. Bound both features for a sparse dot.
+    moment = kernel / ((0.25 + count_at).unsqueeze(-2) * scale)
+    a, b, c = ((moment * m.unsqueeze(-1)).sum(-2) for m in (xx, xy, yy))
+    thickness = (a * c - b.square()) / (0.04 + a + c)
+    density = 0.12 * count_at.log1p()
+    return torch.cat((density, 0.38 * thickness), -1).reshape(count, 8)
+
+
 class Mark:
     def __init__(self, bitmap, layout, stroke_bias=0.0, rim=0.0, critic="point"):
         import torch
@@ -224,6 +296,10 @@ class Mark:
         class View(nn.Module):
             def __init__(self):
                 super().__init__()
+                if mode in QUADRATIC:
+                    center, matrix = relief(bitmap, uniform=mode == "plain-relief")
+                    self.register_buffer("center", torch.from_numpy(center))
+                    self.register_buffer("matrix", torch.from_numpy(matrix))
                 if mode in ("screen", "transverse"):
                     waves = torch.from_numpy(screen_angles(bitmap))
                     if mode == "transverse":
@@ -265,6 +341,12 @@ class Mark:
                     extra = torch.cat(
                         (phase.sin() * self.gain, phase.cos() * self.gain), dim=1
                     )
+                elif mode in QUADRATIC:
+                    x, y = points.unbind(1)
+                    terms = torch.stack((x, y, x * x, math.sqrt(2) * x * y, y * y), 1)
+                    extra = (terms - self.center) @ self.matrix
+                    if mode == "blank-relief":
+                        extra = torch.zeros_like(extra)
                 elif mode == "null8":
                     extra = points.new_zeros((len(points), 8))
                 elif mode == "null4":
@@ -288,6 +370,20 @@ class Mark:
         from torch import nn
 
         mode = self.critic
+        if mode in QUADRATIC:
+            return network(1, 1, inputs=7)
+        if mode in ("section", "blank-section"):
+
+            class Strip(nn.Module):
+                def forward(self, points):
+                    extra = (
+                        section(points)
+                        if mode == "section"
+                        else points.new_zeros((len(points), 8))
+                    )
+                    return torch.cat((points, extra), 1)
+
+            return nn.Sequential(Strip(), network(1, 1, inputs=10))
         if mode in ("hatch", "null8", "screen", "transverse"):
             return network(1, 1, inputs=10)
         if mode in ("xy", "null4"):
@@ -322,6 +418,7 @@ class Mark:
     @property
     def observe(self):
         return self.critic in (
+            *QUADRATIC,
             "belt",
             "blank",
             "ripple",
@@ -357,15 +454,20 @@ class Mark:
         )
 
 
-def footprint(bitmap, points):
+def stroke_grid(bitmap):
+    """Occupied cells of the 48 by 48 reporting grid."""
     # Do not threshold a downsampled letter at half opacity. Serif hairlines
     # can occupy a small fraction of a bin even when they are fully opaque.
     # 4x supersampling includes narrow glyphs that are smaller than the grid.
     samples = np.arange(192) + 0.5
     y, x = [(samples * n / 192).astype(np.int32) for n in bitmap.shape]
     shape = bitmap[y[:, None], x].reshape(48, 4, 48, 4).mean((1, 3))
+    return shape >= 12
+
+
+def footprint(bitmap, points):
     stroke = np.zeros((80, 80), dtype=bool)
-    stroke[16:64, 16:64] = shape >= 12
+    stroke[16:64, 16:64] = stroke_grid(bitmap)
     hits = np.zeros_like(stroke)
     x, y = (np.floor(points * 48 / 1.7 + 40).astype(int).clip(0, 79)).T
     hits[y, x] = True

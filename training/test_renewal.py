@@ -70,6 +70,13 @@ class ChoiceTests(unittest.TestCase):
         ):
             self.assertFalse(improves("motion", base, new | issue))
 
+    def test_lower_print_error_cannot_buy_a_thinner_stroke(self):
+        base = {"score": 0.04, "valid": 0.014, "gap": 1.3, "spacing": 0.9}
+        better = dict(base, score=0.02, valid=0.013)
+        self.assertTrue(improves("marks", base, better))
+        for loss in ({"spacing": 0.65}, {"gap": 1.38}, {"valid": 0.017}):
+            self.assertFalse(improves("marks", base, better | loss))
+
     def test_lower_error_cannot_buy_missing_wire_segments(self):
         base = {"score": 0.05, "valid": 0.025, "coverage": 0.99, "precision": 0.985}
         new = dict(base, score=0.04, valid=0.021)

@@ -20,6 +20,7 @@ from audition import load
 from compare_gallery import read
 from crossings import rank
 from curves import measure
+from ink_audit import score_mark
 from letterpress import check_export, open_book, quality, validate
 from letterpress import measure as print_mark
 from measure import load_generator
@@ -169,7 +170,13 @@ def improves(group, base, row):
     if group == "marks":
         # The existing printer rubric trades validation against coverage
         # and print fidelity. No small improvement can remove an accent.
-        return row["valid"] <= base["valid"] * 1.12
+        # A thin stroke can pass a coarse grid check after folding into
+        # a filament. Keep both tests relative to the same ink sample.
+        return (
+            row["valid"] <= base["valid"] * 1.12
+            and row["gap"] <= 1.04 * base["gap"]
+            and row["spacing"] >= 0.85 * min(base["spacing"], 1)
+        )
     if row["valid"] >= base["valid"]:
         return False
     if group == "motion":
@@ -223,6 +230,7 @@ def compare(args):
     reference = args.baseline / "models"
     masks = np.load(args.masks) if "marks" in args.groups else None
     if masks is not None:
+        ink = json.loads(args.ink_report.read_text()) if args.ink_report else None
         originals, _ = open_book(masks, args.baseline)
         layout = json.loads(str(masks["metrics"]))
     challengers = {path.name: path for path in args.candidates}
@@ -260,6 +268,23 @@ def compare(args):
                 raise ValueError(f"Stale candidate {p}")
             fits[label] = inspect(group, folder, name, m)
             sources[label] = (folder, m)
+        if group == "marks":
+            raw = {
+                label: originals[name]
+                if label == "gravity"
+                else (directory / f"{name}.pgn").read_bytes()
+                for label, (directory, _) in sources.items()
+            }
+            details = score_mark(
+                name,
+                masks[name],
+                raw,
+                {k: m for k, (_, m) in sources.items()},
+                cached=ink,
+            )
+            for label, report in fits.items():
+                for field in ("gap", "offset", "spacing"):
+                    report[field] = details[label][field]
         winner = select(group, fits)
         choice = sources[winner][1]
         gate = {}
@@ -323,4 +348,9 @@ if __name__ == "__main__":
     )
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--masks", type=Path, default=Path("build/marks.npz"))
+    parser.add_argument(
+        "--ink-report",
+        type=Path,
+        help="Reuse matching four-draw validation measurements from ink_audit.py",
+    )
     compare(parser.parse_args())

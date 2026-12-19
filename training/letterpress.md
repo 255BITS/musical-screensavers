@@ -72,6 +72,31 @@ The [PGF2 archive](../models/letterpress/alphabets.bin) retains the original 188
 
 The player uses the 222 serif characters for songs and the 94 sans characters for prompts. The five action symbols and the brush have six separate generators. A space uses an advance. The [typesetter](../src/transport/press.js) normalizes combined accents. For a character outside the book, or a script that needs joining, local font shaping supplies spans for the learned brush. The lab identifies that case. The brush generates the deposits, and the local font supplies the letter shape. The [manifest](../models/letterpress/marks.json) records the training and checks for each of the 322 generators.
 
+## Can a perfect outline hide a collapsed stroke?
+
+Yes. The Gravity backslash covered **100%** of the cells in its small reference grid. Nevertheless its median particle separation was just **14.6%** of that in independent ink. A new sample from the stroke lay **3.30 times** as far from its nearest generated grain as it did from the nearest independent reference. All 2,048 output coordinates were different. This is evidence of local bunching, and it has a visible effect on thickness. It does not by itself identify whether the learned prior, the generator or both caused the bunching.
+
+[The ink audit](ink_audit.py) replays all 2,048 prior rows. It samples two new drawings from the same ink distribution, including the reference's bias for strokes and edges. It repeats this four times with separate validation seeds. Distances are measured in the generator's normalized rectangle, before lighting and blur.
+
+* **Gap** is the mean distance from fresh ink to the generated drawing, divided by the same distance to independent ink. Too high means poorly served areas.
+* **Offset** reverses that comparison. It catches grains that escape the intended area.
+* **Spacing** compares the median distance from a grain to its nearest other grain with the median for independent ink. Only self-matches are excluded. A pair of distinct rows with identical outputs counts as zero.
+
+For a mark to replace Gravity, its gap can increase by at most 4%. It must keep at least 85% of the reference spacing up to a ratio of one. The earlier validation, printing and small-component checks still apply. The audit never adjusts an input, an output or a weight.
+
+```sh
+python -B training/ink_audit.py --baseline build/gravity-library --candidates build/print/renew \
+    --out build/ink-valid.json --split valid
+```
+
+Use `--device cuda:0` to share a GPU for the distance matrices. Pass `--ink-report build/ink-valid.json` to [the comparison](compare_renewal.py) to reuse the results. Missing rows are evaluated locally. A changed weight digest, a different reference generator or a test report in place of validation stops the comparison. For a separate measurement use `--split holdout` and a different file name.
+
+### Two ways of teaching the critic about width
+
+The `section` view looks at the 63 other particles in each minibatch, separately for real and generated samples. Within each of four circular windows it measures how much ink is nearby and how far it spreads across a stroke. The determinant of its local scatter matrix vanishes when every neighbour lies along one line. Dividing by the trace with a small floor gives a smooth measure of transverse width. Its control, `blank-section`, keeps the discriminator dimensions and initialization.
+
+The `relief` view asks a geometric question. A slash can almost satisfy a linear equation. An X lies close to the zero set of the product of two such equations. Give the discriminator five more channels for x, y, x², √2 xy and y², centred on the ink. A regularized symmetric whitening matrix gives narrow directions a louder voice. `plain-relief` applies one common scale matched for average squared magnitude. `blank-relief` supplies five zeros. The same observations apply to both populations in the adversarial game. The exported network in all cases still has two inputs and two outputs.
+
 ## Which way do the strokes run?
 
 The two bars of **=** mostly change the amount of ink as you move vertically. Turn the mark on its side and the same changes happen horizontally. Can the discriminator use this hint to find a missing stroke?
