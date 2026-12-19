@@ -32,6 +32,21 @@ for (const disable of process.argv.includes('--canvas') ? [true] : [false, true]
         }
       };
     });
+    if (!disable && process.argv.includes('--antiphon-preview')) {
+      await page.goto(url + '#antiphon');
+      await ready();
+      assert.equal(await page.locator('#antiphon').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('#to').inputValue(), 'octopus');
+      assert.equal(await page.locator('#position').inputValue(), '63');
+      await page.mouse.move(0, 0);
+      await page.screenshot({
+        path: 'previews/antiphon-lab.jpg',
+        quality: 93,
+        fullPage: true,
+        animations: 'disabled',
+      });
+      await page.goto('about:blank');
+    }
     await page.goto(url);
     await ready();
     assert.equal(await page.locator('#from option').count(), names.length);
@@ -163,6 +178,61 @@ for (const disable of process.argv.includes('--canvas') ? [true] : [false, true]
         animations: 'disabled',
       });
     }
+    const history = await panels('antiphon');
+    assert.equal(history.fingerprint, solo.fingerprint, 'The live side plays the very same score');
+    assert.ok(history.peak > 0.01 && history.repeat < 0.01, JSON.stringify(history));
+    const sameDial = () =>
+      page.evaluate(
+        () => document.querySelector('#earA').toDataURL() === document.querySelector('#earB').toDataURL()
+      );
+    for (const id of ['earA', 'earB']) assert.ok(await page.locator('#' + id).isVisible());
+    const atTick = async (n) =>
+      page.locator('#position').evaluate((slider, n) => {
+        slider.value = n;
+        slider.dispatchEvent(new Event('input'));
+      }, n);
+    const equalScores = () =>
+      page.evaluate(
+        () =>
+          document.querySelector('#durationA').toDataURL() ===
+          document.querySelector('#durationB').toDataURL()
+      );
+    assert.equal(await equalScores(), false);
+    for (const name of ['durationA', 'durationB']) {
+      const ruler = page.locator('#' + name);
+      await ruler.scrollIntoViewIfNeeded();
+      const { x, y, width, height } = await ruler.boundingBox();
+      assert.ok(height >= 48);
+      const t = () => page.locator('#position').inputValue();
+      const seekTo = (index) => page.mouse.move(x + ((index + 0.5) * width) / 91, y + height / 2);
+      await seekTo(14);
+      await page.mouse.down();
+      assert.equal(await t(), '14');
+      await seekTo(64);
+      assert.equal(await t(), '64');
+      await seekTo(38);
+      await page.mouse.up();
+      assert.equal(await t(), '38');
+    }
+    await atTick(43);
+    assert.equal(await sameDial(), false);
+    for (const key of await keys.all()) await key.click();
+    assert.ok((await inspect()).peak < 0.01);
+    assert.equal(await sameDial(), true);
+    assert.equal(await equalScores(), true);
+    for (const key of await keys.all()) await key.click();
+    assert.deepEqual(await inspect(), history);
+    assert.equal(await equalScores(), false);
+    await page.selectOption('#music', '3');
+    await ready();
+    assert.ok((await inspect()).peak < 0.01);
+    assert.equal(await sameDial(), true);
+    assert.equal(await equalScores(), true);
+    console.log('Antiphon', history.device, history.peak, history.repeat);
+    await page.click('#overtone');
+    await ready();
+    assert.equal(await page.locator('.arm-score').count(), 0);
+    assert.equal(await page.locator('#durationA').getAttribute('height'), '10');
     await page.selectOption('#music', '0');
     await ready();
     assert.deepEqual(errors, []);

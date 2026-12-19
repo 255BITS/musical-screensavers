@@ -31,6 +31,7 @@
       <button id="lettering" aria-pressed="false">Lettering</button>
       <button id="weight" aria-pressed="false">Weight</button>
       <button id="overtone" aria-pressed="false">Overtones</button>
+      <button id="antiphon" aria-pressed="false">Antiphon</button>
     </div>
   </header>
 
@@ -79,6 +80,7 @@
       <figcaption><h2 id="lead">Full transition</h2><span>Path <output id="phaseA"></output></span></figcaption>
       <div class="compare">
         <canvas id="left" width="960" height="540" aria-label="The full ParticleGAN transition"></canvas>
+        <canvas id="earA" class="response" width="320" height="320" hidden aria-label="Eight arms responding to the rhythm"></canvas>
         <canvas id="writing" width="960" height="540" aria-hidden="true" hidden></canvas>
         <canvas class="wire" id="wireA" width="960" height="74" aria-hidden="true" hidden></canvas>
       </div>
@@ -88,6 +90,7 @@
       <figcaption><h2 id="comparison">Path alone</h2><span>Path <output id="phaseB"></output></span></figcaption>
       <div class="compare">
         <canvas id="right" width="960" height="540" aria-labelledby="comparison"></canvas>
+        <canvas id="earB" class="response" width="320" height="320" hidden aria-label="Eight arms with the network’s timing inputs at rest"></canvas>
         <canvas id="solo" width="960" height="540" aria-hidden="true" hidden></canvas>
         <canvas class="wire" id="wireB" width="960" height="74" aria-hidden="true" hidden></canvas>
         <div id="microscope" hidden>

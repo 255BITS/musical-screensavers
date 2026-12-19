@@ -1,5 +1,6 @@
 /* global LAB_MODELS, STILLS, EXCERPTS */
 import { soundingPlates, soundingTextures } from './strings.js';
+import { armScore, closeup } from './antiphon.js';
 import { duet } from './instrument.js';
 import { studyType } from './lettering.js';
 import { localMusic } from './local.js';
@@ -107,6 +108,10 @@ const studies = {
   overtone: [
     'Sustained motion',
     'Toggle bass, mids or treble to isolate their effect on the picture. The left view carries each new strike across both scenes. Both views keep the same music, timing and path.',
+  ],
+  antiphon: [
+    'Timing inputs at rest',
+    'On the right, Antiphon hears each gap as a long rest. Use the coloured buttons to isolate bass, mids or treble. The audio stays the same.',
   ],
   weight: [
     'Independent letters',
@@ -225,14 +230,16 @@ function projection(canvas, gl) {
     const sheet = new Paper(canvas, nets, 0);
     let image, song;
     return {
-      set(a, b, pass, clip) {
+      set(a, b, pass, clip, control) {
         song = clip
-          ? soundingPlates(nets, seed, clip, [pass.source, pass.destination], [a, b], rate, 120)
+          ? soundingPlates(nets, seed, clip, [pass.source, pass.destination], [a, b], rate, 120, control)
           : null;
+        sheet.stroke = song?.stroke;
         sheet.fixed = a;
         image = b;
         sheet.motion.active = pass;
         sheet.resize();
+        return song?.frames;
       },
       draw(pass, i) {
         if (song) [sheet.fixed, image] = song(i);
@@ -241,6 +248,7 @@ function projection(canvas, gl) {
         sheet.motion.active = pass;
         sheet.motion.now = pass.stamp;
         sheet.paint();
+        return song?.stroke;
       },
     };
   }
@@ -256,10 +264,10 @@ function projection(canvas, gl) {
   const slots = [slot(), slot()];
   let song;
   return {
-    set(a, b, pass, clip) {
+    set(a, b, pass, clip, control) {
       song?.dispose();
       song = clip
-        ? soundingTextures(nets, seed, clip, [pass.source, pass.destination], slots, rate, 120)
+        ? soundingTextures(nets, seed, clip, [pass.source, pass.destination], slots, rate, 120, control)
         : null;
       [a, b].forEach((image, i) => {
         const t = slots[i].texture;
@@ -268,10 +276,12 @@ function projection(canvas, gl) {
           t.needsUpdate = true;
         }
       });
+      return song?.frames;
     },
     draw(pass, i) {
       const plates = song ? song.draw(i, r, camera) : slots;
-      lens.paint(r, camera, plates[0], plates[1], pass, null);
+      lens.paint(r, camera, plates[0], plates[1], pass, null, song?.strip);
+      return song?.stroke;
     },
   };
 }
@@ -281,22 +291,58 @@ function stage(id, label, ruler, color, compare) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
   const viewer = projection(canvas, gl);
   const ctx = byId(ruler).getContext('2d');
-  let path;
+  const dial = byId(compare ? 'earB' : 'earA');
+  const legend = ctx.canvas.getAttribute('aria-label');
+  let path, strip;
+  function seek(e) {
+    if (!strip || slider.disabled) return;
+    const box = ctx.canvas.getBoundingClientRect();
+    const col = Math.floor(((ticks + 1) * (e.clientX - box.left)) / box.width);
+    slider.value = String(Math.max(0, Math.min(ticks, col)));
+    slider.dispatchEvent(new Event('input'));
+  }
+  ctx.canvas.onpointerdown = (e) => {
+    if (!strip || slider.disabled || e.button !== 0 || !e.isPrimary) return;
+    ctx.canvas.setPointerCapture(e.pointerId);
+    seek(e);
+  };
+  ctx.canvas.onpointermove = (e) => {
+    if (ctx.canvas.hasPointerCapture(e.pointerId)) seek(e);
+  };
   return {
     set(a, b, kind, clip) {
       const quiet = compare && study === 'musicInput';
       const input = quiet ? excerpts.find((item) => !item.sound) : clip;
       path = frames(from.value, to.value, kind, input, compare && study === 'timing', !gl);
-      viewer.set(a, b, path[0], !compare && study === 'overtone' ? clip : null);
+      const pair = study === 'antiphon';
+      dial.hidden = !pair;
+      const sequence = viewer.set(
+        a,
+        b,
+        path[0],
+        pair || (!compare && study === 'overtone') ? clip : null,
+        pair && compare
+      );
+      strip = pair ? armScore(sequence) : null;
+      ctx.canvas.classList.toggle('arm-score', pair);
+      ctx.canvas.height = pair ? 128 : 10;
+      ctx.canvas.setAttribute(
+        'aria-label',
+        pair ? 'Movement of all eight arms over time. Use the position slider to inspect each beat.' : legend
+      );
       if (!compare && (study === 'lettering' || study === 'weight'))
         lettering.prepare(seed, clip, path, a, b);
       return path[0].kind;
     },
     draw(at) {
       const p = path[at];
-      if (!compare || study !== 'lettering') viewer.draw(p, at);
+      if (!compare || study !== 'lettering') {
+        const stroke = viewer.draw(p, at);
+        if (study === 'antiphon') closeup(dial, stroke);
+      }
       if (compare && study === 'flights') drawPaths(p);
       byId(label).textContent = Math.round(100 * p.phase) + '%';
+      if (strip) return strip(ctx, at);
       const { width, height } = ctx.canvas;
       ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = color;
@@ -402,26 +448,30 @@ async function update() {
     }
     previous = clip;
   }
-  byId('frets').hidden = study !== 'overtone';
+  byId('frets').hidden = study !== 'overtone' && study !== 'antiphon';
   byId('lead').textContent =
-    study === 'overtone'
-      ? 'Travelling notes'
-      : study === 'weight'
-        ? 'Linked letters'
-        : study === 'lettering'
-          ? 'Lightwriting'
-          : 'Full transition';
+    study === 'antiphon'
+      ? 'With rhythm history'
+      : study === 'overtone'
+        ? 'Travelling notes'
+        : study === 'weight'
+          ? 'Linked letters'
+          : study === 'lettering'
+            ? 'Lightwriting'
+            : 'Full transition';
   const kind = a.set(...pictures, style.value || undefined, clip);
   const same = b.set(...pictures, kind, clip);
   const [title, note] = studies[study];
   byId('comparison').textContent = title;
   byId('note').textContent =
-    (study === 'musicInput' || study === 'overtone') && !clip.sound
+    (study === 'musicInput' || study === 'overtone' || study === 'antiphon') && !clip.sound
       ? 'The two views match in silence. Pick another music excerpt to hear the difference.'
       : note;
   byId('listening').textContent = musical
     ? 'Turn on sound to hear your title. The first scene plays the notes. The second answers in reverse.'
-    : 'Each strip divides the transition into eight stages. Longer segments get more time.';
+    : study === 'antiphon'
+      ? 'Drag along either score. Each row follows one arm, clockwise from the white dot. Both dials use the octopus’s movement data.'
+      : 'Each strip divides the transition into eight stages. Longer segments get more time.';
   diagram.hidden = study !== 'flights';
   if (same !== kind) throw Error('Mismatched transition');
   style.options[0].textContent = style.value ? 'Automatic' : 'Auto · ' + cap(kind);
@@ -481,6 +531,16 @@ style.value = 'lotus';
 excerpts.forEach(({ name }, i) => music.add(new Option(name, String(i))));
 style.onchange = refresh;
 localMusic(music, excerpts, refresh, pause);
+if (location.hash === '#antiphon') {
+  study = 'antiphon';
+  frame = 63;
+  byId('timing').setAttribute('aria-pressed', 'false');
+  byId(study).setAttribute('aria-pressed', 'true');
+  from.value = 'medusa';
+  to.value = 'octopus';
+  style.value = 'fireflies';
+  music.value = String(excerpts.findIndex((x) => x.name === 'Overtones'));
+}
 byId('swap').onclick = () => {
   [from.value, to.value] = [to.value, from.value];
   sync();
