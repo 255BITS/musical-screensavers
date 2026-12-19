@@ -90,7 +90,8 @@ float gust(vec3 p,vec4 v) {
   float gust=sin(p.x*.947+p.z*.161-tempo*1.16+v.x*.591);
   // A stem carries the weight of the flower. Move it with the filtered
   // downbeat and let the light cross the tips much faster than the wind.
-  return .216*gust+.13*v.y+.13*action.y+.127*windShift+.197*lift+.116*sound.x;
+  float push=partAt(0.,.5+.49*sin(.26*p.z),p.x*.055);
+  return .16*push+.216*gust+.13*v.y+.13*action.y+.127*windShift+.197*lift+.116*sound.x;
 }
 `;
 

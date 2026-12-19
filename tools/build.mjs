@@ -4,7 +4,7 @@ import { decodePairs } from '../src/digits.js';
 import { encodePairs, packGroup } from './weights.mjs';
 import { groupDecoder } from '../src/weights.js';
 import { build } from 'esbuild';
-import { dirname } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { quillSource } from './quills.mjs';
 import { pens, extraPens } from '../src/transport/materials.js';
 import { stamps } from '../src/transport/stamps.js';
@@ -161,6 +161,22 @@ const result = await build({
         }));
       },
     },
+    {
+      name: 'compact-shaders',
+      setup(builder) {
+        // esbuild minifies JS but treats our embedded GLSL as opaque text.
+        // Our multiline literals are shaders and CSS. Strip indentation
+        // and whole comment lines, preserving line numbers for shader
+        // diagnostics. Leave third party sources and weight tables alone.
+        if (qa) return;
+        const source = resolve('src') + sep;
+        builder.onLoad({ filter: /\.js$/ }, async ({ path }) => {
+          if (!path.startsWith(source)) return;
+          const code = await readFile(path, 'utf8');
+          return { contents: code.replace(/^[ \t]*\/\/[ \t]+[^\r\n]*|^[ \t]+/gm, '') };
+        });
+      },
+    },
   ],
   write: false,
   bundle: true,
@@ -190,7 +206,7 @@ if (!qa) {
   // Keep the lazy table lookups and the async Steam startup in this closure.
   const viewer = '((tables)=>{' + script + '})(document.currentScript.tables);';
   permissions.push(digest(viewer));
-  const compressed = encodePairs(deflateRawSync(Buffer.from(viewer), { level: 9 }));
+  const compressed = encodePairs(deflateRawSync(Buffer.from(viewer), { level: 9, memLevel: 7 }));
   if (new TextDecoder().decode(inflateSync(decodePairs(compressed))) !== viewer)
     throw Error('Packed viewer does not match its script digest');
   const boot = await build({

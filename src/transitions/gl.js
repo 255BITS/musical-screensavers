@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { screenVertex, noiseGLSL } from '../shaders.js';
 import { additive, billboards, noCull, shader, uniform } from '../world.js';
+import { strikesGLSL } from '../radio/conduction.js';
 import { lanes } from './direction.js';
 import { latticeGLSL } from './texture.js';
 
@@ -214,7 +215,7 @@ void main(){
   float rim=gauss(d*23.);
   float shade=1.;
   float drive=.89+.27*pathB.z+.21*pulse.x;
-  float gleam=.58+.12*pathB.z+.11*pulse.z+.21*pulse.w;
+  float gleam=.58+.12*pathB.z+.061*pulse.z+.047*pulse.w;
   vec2 uv=st*2.-1., metric=(uv-center())*aspect;
   vec2 drift=vec2(0.), lens=vec2(0.);
   vec3 trim=vec3(0.);
@@ -362,8 +363,31 @@ void main(){
   gl_FragColor=vec4(color+(1.-.73*color)*light,1.);
 }`;
 
+// Which flights answer together? Use the local coordinates already
+// produced by this transition's trained reveal field. One full turn
+// moves through all the voices and returns to the first.
+export const sectionGLSL = /* glsl */ `
+float sectionAt(vec4 v) {
+  if(style==0)return .64*v.y+.09*v.z;
+  if(style==1)return v.z/tau;
+  if(style==2)return 2.51*v.z;
+  if(style==3)return 1.82*v.z+.34*v.w;
+  if(style==4)return .76*v.y;
+  if(style==5)return .5*(v.y+v.z);
+  if(style==6)return 1.86*v.z+.49*v.x;
+  if(style==7)return .89*(v.x-.5)*v.y;
+  if(style==8)return v.w/tau;
+  if(style==9)return 1.15*v.z+.61*v.w;
+  if(style==10)return .5*v.y+.19*v.w+.14*v.x;
+  // The two sides of the comet's wake answer in pairs.
+  return .61*v.y+1.38*abs(v.x);
+}
+`;
+
 const flights = /* glsl */ `
 ${field}
+${sectionGLSL}
+${strikesGLSL}
 uniform highp sampler2D profiles;
 varying vec4 paint;
 varying vec2 xy;
@@ -394,6 +418,12 @@ void main(){
     float bow=.077*arc.y+.041*laneAngle+.027*b.y;
     if(style==1||style==4||style==8)bow+=.024*hand;
     if(style==7||style==10)bow*=.37;
+    // Keep both landing sites fixed. A bass stroke bows a flight,
+    // the middle voice winds down it and the treble forks its tail.
+    float seat=sectionAt(v);
+    vec3 pluck=chordAt(.15*(1.-ends.y)+.8*tip,seat);
+    bow+=.096*hand*pluck.x+.076*sin(6.7*tip+3.1*arc.w)*pluck.y;
+    bow+=.079*(part%2==0?1.:-1.)*tip*pluck.z;
     vec2 normal=vec2(-direction.y,direction.x);
     float curve=4.*u*(1.-u);
     vec2 ray=mix(ends.xy,ends.zw,u)+normal*(curve*bow)/aspect;
@@ -405,14 +435,14 @@ void main(){
     float flux=dot(luminous,vec3(.26,.59,.15));
     float pickup=smoothstep(.055,.42,flux);
     float wing=1.-.76*tip;
-    float radius=(1.37+1.33*pickup+.76*pulse.z+.48*arc.z)*wing;
+    float radius=(1.37+1.33*pickup+.24*pulse.z+.48*arc.z)*wing;
     xy=position.xy;
     vec2 shape=mat2(tangent,vec2(-tangent.y,tangent.x))*xy;
     shape+=tangent*xy.x*(.61+3.7*lengthLine);
     vec2 where=ray*2.-1.+shape*radius*2./(aspect*height);
     vec3 hue=mix(vec3(.35,.78,1.),vec3(1.,.68,.32),.5+.5*arc.w);
     float film=curve*wing*(.19+.81*gauss(4.21*d));
-    float alpha=film*(.12+pickup*.74)*(.73+.32*pulse.w+.29*arc.z);
+    float alpha=film*(.12+pickup*.74)*(.79+.073*pulse.w+.29*arc.z);
     paint=vec4(mix(luminous,hue,.37)+.14,alpha);
     gl_Position=alpha>.004?vec4(where,0.,1.):vec4(2.,2.,0.,1.);
     return;
@@ -441,11 +471,16 @@ void main(){
     delta=dir*age*(.27+.071*b.x)+.059*b.yz*age*age;
     life*=.57+2.21*gauss(v.x*5.47);
   }
+  // A local kick along the field, middle notes across it, high
+  // notes part a flock down the centre. Preserve coverage and life.
+  vec3 flick=chordAt(abs(age)*.91,sectionAt(v));
+  delta+=dir*(.066*hand*flick.x)+vec2(-dir.y,dir.x)*
+    (.072*flick.y+.063*flick.z*(part%2==0?1.:-1.));
   vec2 uv=root+.5*delta/aspect;
   float size=hash21(vec2(id+.01,salt));
-  float r=(.74+1.68*size*size)*(style==3?2.4:1.)*(.83+.29*b.z+.14*pulse.z);
+  float r=(.74+1.68*size*size)*(style==3?2.4:1.)*(.83+.29*b.z+.052*pulse.z);
   xy=position.xy;
-  float brightness=(.42+.32*size+.24*pulse.w+.15*pulse.z)*life;
+  float brightness=(.48+.32*size+.043*pulse.w+.061*pulse.z)*life;
   vec2 blob=rot(-turn-a.w)*xy*vec2(1.35+.79*abs(age),1.)*r;
   if(style>=8){
     float reach=style==11?5.71:style==10?3.2:2.11;
@@ -483,6 +518,7 @@ export class Projection {
       pathB: uniform(new T.Vector4()),
       motif: uniform(new T.Vector4()),
       pulse: uniform(new T.Vector4()),
+      voices: uniform(null),
       turn: uniform(0),
       hand: uniform(1),
       height: uniform(1),
@@ -496,7 +532,7 @@ export class Projection {
     this.sparks = noCull(billboards(lanes * 112, {}), dust, 1);
     this.scene.add(this.sparks);
   }
-  paint(renderer, camera, prev, next, pass, target) {
+  paint(renderer, camera, prev, next, pass, target, voices = null) {
     const u = this.u;
     if (pass.strands && this.strands !== pass.strands) {
       this.strands = pass.strands;
@@ -508,6 +544,7 @@ export class Projection {
       this.map.needsUpdate = true;
     }
     if (MIDWINTER_QA) this.sparks.geometry.instanceCount = lanes * (window.testNoRelay ? 96 : 112);
+    u.voices.value = MIDWINTER_QA && window.testMute?.includes?.('flight') ? null : voices;
     u.oldImage.value = prev.texture;
     u.newImage.value = next.texture;
     const short = Math.min(next.width, next.height);

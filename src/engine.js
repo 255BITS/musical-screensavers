@@ -18,7 +18,7 @@ import {
 import { lamp } from './lighting.js';
 import { fir, wreath } from './greens.js';
 import { TAU, clamp } from './random.js';
-import { finishes, arrangement } from './track.js';
+import { finishes, arrangement, suspension } from './track.js';
 import { plume } from './plume.js';
 
 const { sin, cos } = Math;
@@ -267,7 +267,7 @@ function observation(w, parent) {
   return roof;
 }
 
-function coach(w, parent, index, body, kind) {
+function coach(w, parent, bogies, index, body, kind) {
   const b = new Parts(w, index * 817 + 456);
   const l = kind === 'tender' ? 2.15 : 3.516;
   const half = l * 0.5;
@@ -337,7 +337,7 @@ function coach(w, parent, index, body, kind) {
     }
   }
   b.bake(parent);
-  return wheels(w, parent, [-half + 0.424, half - 0.424], 0.265, 0.492, false);
+  return wheels(w, bogies, [-half + 0.424, half - 0.424], 0.265, 0.492, false);
 }
 
 const paints = [
@@ -391,18 +391,24 @@ export function train(w, { detailed = true } = {}) {
     [-14.8, 0xb81228, 'presents'],
     [-18.705, 0x164e60, 'cabin'],
   ];
+  const runningGear = [];
   const cars = list.map(([x, finish, kind], i) => {
     const car = new T.Group();
     car.name = kind + '-' + i;
     root.add(car);
     car.position.x = x;
-    drivers.push(coach(w, car, i + 1, finish, kind));
+    const gear = new T.Group();
+    runningGear.push(gear);
+    root.add(gear);
+    gear.position.x = x;
+    drivers.push(coach(w, car, gear, i + 1, finish, kind));
     return car;
   });
   const loads = cargo(w, cars[3]);
   const roof = observation(w, cars[1]);
   const paint = paintShop(root);
   let last = -1;
+  const positions = [0, 1, 2, 3, 4];
   return {
     root,
     configure(code) {
@@ -412,7 +418,8 @@ export function train(w, { detailed = true } = {}) {
       cars[panorama].add(roof);
       roof.scale.set(1 + 0.36 * code[4], 0.96 + 0.242 * code[1], 1);
       order.forEach((id, i) => {
-        cars[id].position.x = list[i + 1][0];
+        positions[id] = i + 1;
+        runningGear[id].position.x = cars[id].position.x = list[i + 1][0];
       });
       loads[0].visible = !trees;
       loads[1].visible = trees;
@@ -421,6 +428,11 @@ export function train(w, { detailed = true } = {}) {
     },
     drive: (distance) => {
       for (const advance of drivers) advance(distance);
+      for (let i = 0; i < cars.length; i++) {
+        const { dip, pitch, roll } = suspension(w.stroke, positions[i], i);
+        cars[i].position.y = -dip;
+        cars[i].rotation.set(roll, 0, pitch);
+      }
     },
   };
 }

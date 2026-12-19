@@ -116,7 +116,7 @@ function background(models, seed) {
   return c;
 }
 
-export function everlight(canvas, models, seed = 175, mode) {
+export function everlight(canvas, models, seed = 175, mode, stroke) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const rand = random(seed);
   const air = new Currents(models, random(seed ^ 514));
@@ -246,7 +246,8 @@ export function everlight(canvas, models, seed = 175, mode) {
       const band = music.detail?.[Math.min(11, Math.floor((1 - h) * 12))] ?? music.level;
       const { phase, strength, code, body, glint } = air.accent;
       const lift = strength * Math.exp(-(((code[10] < 0 ? h : 1 - h) - phase) ** 2) * (73 + 31 * code[7]));
-      const a = p.phase + rotation + air.wind * (1 - h) * 0.071;
+      const seat = p.phase / TAU;
+      const a = p.phase + 0.11 * stroke.part(1, 1 - h, seat) + rotation + air.wind * (1 - h) * 0.071;
       const radius =
         (11 + h * 280) *
         p.distance *
@@ -255,7 +256,11 @@ export function everlight(canvas, models, seed = 175, mode) {
       const x = cos(a) * radius,
         z = sin(a) * radius;
       const y =
-        123 + h * 590 + (0.137 + 0.117 * cos(q * TAU + heading[0])) * z + (1.7 + 4.36 * band) * sin(t + p.a);
+        123 +
+        h * 590 -
+        p.distance * (18 * stroke.part(0, 1 - h, seat) + 13 * stroke.part(2, h, seat) * sin(a * 2)) +
+        (0.137 + 0.117 * cos(q * TAU + heading[0])) * z +
+        (1.7 + 4.36 * band) * sin(t + p.a);
       const cue = clamp(0.36 * band + 0.69 * lift + 0.23 * glint + 0.14 * air.sparkle);
       const brightness = clamp(
         (0.63 + sin(a) * 0.29) * (0.76 + 0.24 * cos(t * 1.67 + p.a)) * (1 + shimmer.energy * cue)

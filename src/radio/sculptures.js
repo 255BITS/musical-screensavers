@@ -59,13 +59,13 @@ export function lava(models, seed) {
       vec3 rim=mix(dye[2],dye[1],sat(.59+.49*wax.z+.32*n.x));
       vec3 color=interior*(.234+.331*side+.38*swirl+.19*film.z)*(.51+.43*viewAngle);
       float flame=bell(2.14*(fold+.21*sin(1.74*t+.27*heat.z)));
-      color+=rim*(.047+.14*layer+.387*edge+.364*flame*(.27+punch.y));
-      color+=dye[0]*(.15+.37*punch.x)*bell((viewAngle-.61-.17*heat.x)*6.62);
+      color+=rim*(.047+.14*layer+.387*edge+.364*flame*(.27+lightLevel.y));
+      color+=dye[0]*(.15+.37*lightLevel.x)*bell((viewAngle-.61-.17*heat.x)*6.62);
       vec3 ray=reflect(-v,n);
       float stripe=bell(6.4*(ray.y-.71))*bell(1.62*(ray.x+.23));
       float point=pow(sat(dot(ray,normalize(vec3(.36,.41,.84)))),162.);
-      color+=vec3(.87,.96,1.)*(.51*stripe+1.49*point+edge*(.24+.38*punch.z));
-      color+=dye[2]*.293*layer*flame*punch.w;
+      color+=vec3(.87,.96,1.)*(.51*stripe+1.49*point+edge*(.24+.38*lightLevel.z));
+      color+=dye[2]*.293*layer*flame*lightLevel.w;
       gl_FragColor=vec4(color,1.);
     }
   `;
@@ -82,17 +82,19 @@ export function lava(models, seed) {
     wax.reset();
     for (let i = 0; i < drops.length; i++) {
       const a = drops[i];
-      const [x, y, z] = waxDrop(course, t, a, i, v, w.movement.response, point);
+      const [x, y, z] = waxDrop(course, t, a, i, v, w.movement.response, point, w.stroke);
       const size = i % 4 === 0 ? 0.35 : 0.91 + 0.24 * a[6] + 0.17 * reverb[2];
-      const note = w.movement.resonance[i % 12];
-      const fuel = size * (0.81 + 0.29 * note + 0.21 * punch[i % 4] + point[3]);
+      const note = w.meter.lightBands[i % 12];
+      // Neighbouring groups trade mass as a note lands.
+      const trade = (i & 4 ? -1 : 1) * (punch[i % 4] - 0.42);
+      const fuel = size * (0.9 + 0.29 * note + 0.21 * trade + point[3]);
       wax.addBall(x, y, z, Math.max(0.17, fuel), 53);
     }
     wax.update();
     const angle = 0.48 * Math.sin(t * 0.188) + 0.36 * v[4];
     // Frame the full orbit. Fit changes with the camera, never with a note
     // or the current mesh bounds, so merging drops cannot jerk the lens.
-    const r = 2.445 + 0.067 * v[6] + 0.045 * Math.cos(0.136 * t);
+    const r = 2.537 + 0.067 * v[6] + 0.045 * Math.cos(0.136 * t);
     w.view(
       [r * Math.sin(angle), 0.197 * v[5], r * Math.cos(angle)],
       [0.085 * v[8], 0.032 * v[7], 0],
@@ -106,9 +108,9 @@ export function lava(models, seed) {
     `
     float y=fract(u+(.082+.029*sin(id+salt))*swift+.046*A.w);
     p=vec3(.29*A.x+2.46*B.x+.077*C.x,y*2.36-1.18,.71*D.z+.44*E.w-.14);
-    size=.0027+.017*sq(F.w)+.006*beat(idx);
+    size=.0027+.017*sq(F.w)+.006*lightBand(idx);
     paint=ramp(.43+.47*E.w);
-    alpha=falloff(y)*(.43+.36*punch.z);
+    alpha=falloff(y)*(.43+.36*lightLevel.z);
   `,
     {
       fragment: `
@@ -133,16 +135,18 @@ const braid = `
     orbit=fieldAt(neuralB,field2,8,turn3*2.15-.36*t);
     gem=fieldAt(neuralA,field3,8,phase*2.87+.61*t);
     vec3 outward=vec3(phase,0.), tangent=vec3(-phase.y,phase.x,0.);
-    float sweep=.814+.14*movement.y+.123*wash.y+.043*weave.x;
+    // The two sides of a closing loop must receive the same stroke.
+    vec3 draw=chordAt(.5-.5*cos(a),a/tau);
+    float sweep=.814+.118*draw.x+.14*movement.y+.123*wash.y+.043*weave.x;
     float radius=1.76+sweep*turn3.x+.147*movement.z+.086*orbit.y;
-    float bank=.98+.27*movement.w+.12*reverb.z;
+    float bank=.98+.19*draw.y+.27*movement.w+.12*reverb.z;
     center=outward*radius+vec3(0.,0.,bank*turn3.y+.074*gem.z);
     radial=vec3(phase*turn3.x,turn3.y);
     along=normalize(tangent*radius*2.+vec3(-3.*phase*sweep*turn3.y,3.*turn3.x*bank));
     crosswise=normalize(cross(along,radial));
     radial=cross(crosswise,along);
     float hit=bell(2.08*sin(3.*a-1.92*t+.37*inflect.z));
-    gauge=.371+.051*weave.y+.022*gem.w+.031*wash.z+.132*hit*punch.x;
+    gauge=.371+.057*draw.z*cos(3.*a)+.051*weave.y+.022*gem.w+.031*wash.z+.132*hit*punch.x;
   }
   vec3 strand(float b){
     return cos(b)*radial+sin(b)*crosswise;
@@ -202,11 +206,11 @@ export function trefoil(models, seed) {
     vec3 color=enamel*(.13+.58*side+.083*bandLight+.14*hit)
       +gloss*.72*pow(1.-viewAngle,2.32);
     color*=.61+.26*cos(stepper*tau)+.16*side;
-    color+=.42*paint*lane*(.42+.72*punch.y);
-    color+=mix(dye[2],vec3(1.,.78,.52),.38)*edge*(.13+.25*hit+.27*punch.z);
+    color+=.42*paint*lane*(.42+.72*lightLevel.y);
+    color+=mix(dye[2],vec3(1.,.78,.52),.38)*edge*(.13+.25*hit+.27*lightLevel.z);
     float reflection=bell(12.61*(ref.y-.71))+.48*bell(18.21*(ref.x+.86));
     color+=gloss*.44*reflection+vec3(.68,.84,.94)*bell(12.*(ref.y+.41))*bell(3.2*ref.x);
-    color+=dye[0]*hit*(.36+.64*punch.w)*lane;
+    color+=dye[0]*hit*(.36+.64*lightLevel.w)*lane;
     gl_FragColor=vec4(color,1.);
   `,
     }
@@ -238,9 +242,9 @@ export function trefoil(models, seed) {
     float b=a*12.-swift*.91+pi*mod(id,2.);
     p=center+strand(b+E.y*.061)*(gauge+.128+.063*B.y+.064*punch.y);
     float flash=bell(5.4*sin(a*7.+.68*swift));
-    size=(.036+.056*flash+.012*A.x)*(1.+.42*beat(idx));
+    size=(.036+.056*flash+.012*A.x)*(1.+.42*lightBand(idx));
     paint=ramp(.56+.38*D.x+.23*flash)+.21;
-    alpha=.51+.38*flash+.29*punch.w;
+    alpha=.51+.38*flash+.29*lightLevel.w;
   `,
     { code: braid }
   );
@@ -268,13 +272,15 @@ const pens =
     float drift=.38*movement.y+.21*wash.y;
     float key=floor(5.38+1.61*sin(salt));
     float chord=floor(2.44+.77*cos(salt*.75));
-    float spread=(.466+.22*movement.w+.26*reverb.w)*voice;
+    float lag=sat(.294*(swift-time));
+    vec3 drag=chordAt(lag,.39*voice+.03)*(.32+.68*sq(1.-lag));
+    float spread=.129*drag.y+.091*strain().y*voice*(1.-lag)+(.466+.22*movement.w+.26*reverb.w)*voice;
     vec2 x=circle(chord*a+.11*time+spread+.131*A.z);
     vec2 y=circle(-key*a+.33*time+drift-spread+.08*C.w);
     vec2 l=circle((key+chord)*a+.27*F.y-.39*time);
     float r=1.83+.21*movement.x+.16*wash.z+.28*voice;
     float amp=.74+.36*sin(.36*time+voice)+.19*swell+.14*punch.x*voice;
-    vec2 p=x*r+y*amp+l*(.17+.11*B.w);
+    vec2 p=x*(r-.17*drag.x)+y*amp+l*(.17+.11*B.w+.136*drag.z);
     float z=1.06*sin((chord+1.)*a+.32*time+.48*voice+.26*D.z);
     vec3 q=vec3(p,z+.38*(swell-.28));
     q.xz=turn(.91*sin(.083*time)+.36*movement.z+.17*E.w)*q.xz;
@@ -325,7 +331,7 @@ export function harmonograph(models, seed) {
     p+=side*(st.y-.5)*(.029+.034*swell+.051*lead+.019*punch.w);
     paint=ramp(.5+.41*voice+.18*A.x+.13*sin(a*6.+.19*time+.36*inflect.z));
     paint+=.28*lead+.094*pulse;
-    alpha=(.417+.65*swell+.52*lead+.37*punch.y*pulse)*pow(1.-age,.86)*exp(-.76*trail);
+    alpha=(.417+.65*swell+.52*lead+.37*lightLevel.y*pulse)*pow(1.-age,.86)*exp(-.76*trail);
   `,
     {
       code: pens,
@@ -347,7 +353,7 @@ export function harmonograph(models, seed) {
     float vol=level(band,delay);
     p=pen(a,voice,swift-delay*.028,vol);
     float lead=1.-step(.001,age);
-    size=.046+.073*vol+lead*(.081+.079*punch.z);
+    size=.046+.073*vol+lead*(.081+.079*lightLevel.z);
     paint=ramp(.5+.41*voice+.18*B.z)+.49*lead;
     alpha=(.13+1.21*lead+.32*vol)*(1.-age);
   `,
@@ -404,14 +410,22 @@ export function bloom(models, seed) {
     float roll=7.41*age-.83*swift+.47*movement.x+.22*E.y;
     wave=bell(2.83*sin(roll));
     float hinge=1.34-1.81*age+.36*cos(roll)+.16*D.w+.28*wash.w;
-    hinge+=.18*vol+.39*wave*punch.x+.12*A.z;
+    // The outer blades lead. The response unfolds along each hinge
+    // and narrows to a twist at the tip instead of lifting the hub.
+    // Newly shed petals are already invisible. Let the first fully
+    // open row catch the note, with the tip answering the hinge.
+    float lag=.59*max(0.,.88-age);
+    vec3 openBud=vec3(partAt(0.,lag+.31*x,a/tau),
+      partAt(1.,lag+.39*(1.-x),a/tau),partAt(2.,lag+.38*x,a/tau));
+    hinge+=.30*openBud.x+.18*vol+.39*wave*punch.x+.12*A.z;
     float lengthScale=(.47+.69*q+.17*B.y)*start*end;
     float span=pow(max(.0,sin(pi*x)),.717)*(.16+.22*q+.063*C.y)*start*end;
     float curve=sin(3.7*x+.42*A.x)*.223+.15*x*B.z;
+    curve+=.46*openBud.y*x*x;
     float r=2.09*q+.048*A.y+x*lengthScale*cos(hinge-curve);
     float width=(y+.42*x*movement.z+.19*punch.y*inflect.x)*span;
     float z=.51-1.17*age+x*lengthScale*sin(hinge-curve);
-    z+=span*(.49*y*y+.17*y*D.z+.23*abs(y)-.064*abs(sin(y*17.)));
+    z+=span*(.61*openBud.z*y+.49*y*y+.17*y*D.z+.23*abs(y)-.064*abs(sin(y*17.)));
     float fold=.16*cos(y*5.7+x*2.1)+.33*A.x;
     p=vec3(turn(a)*vec2(r,width),z);
     float tint=.43+.34*sin(5.4*age-.32*swift+.61*B.z)+.29*F.z+.12*vol;
@@ -436,8 +450,8 @@ export function bloom(models, seed) {
     vec3 tint=mix(paint,dye[2],sat(tip*(.61+.36*wave)+.133*silk+.34*vein));
     float body=(.19+.72*light+.14*silk+.15*wave+.53*thin)*(.42+.7*x)*alpha;
     vec3 color=tint*body;
-    color+=dye[2]*(.48*vein+.63*rim+.34*tip)*(.36+edgeLight+.42*wave*punch.w);
-    color+=vec3(1.,.76,.61)*(.23*sheen+.38*rim*wave*punch.z);
+    color+=dye[2]*(.48*vein+.63*rim+.34*tip)*(.36+edgeLight+.42*wave*lightLevel.w);
+    color+=vec3(1.,.76,.61)*(.23*sheen+.38*rim*wave*lightLevel.z);
     gl_FragColor=vec4(color,1.);
   `,
     }
@@ -451,8 +465,8 @@ export function bloom(models, seed) {
     float r=2.91*pow(age,1.47)+.17*age*E.x+.082*D.y;
     p=vec3(turn(a)*vec2(r,0.),.73+.49*sin(age*pi)+.26*B.x+.41*age*F.z);
     paint=mix(dye[2],dye[0],age)+.17;
-    size=(.053+.046*beat(idx)+.015*A.z)*(1.-.62*age);
-    alpha=falloff(age)*(.213+.41*punch.z+.21*B.w);
+    size=(.053+.046*lightBand(idx)+.015*A.z)*(1.-.62*age);
+    alpha=falloff(age)*(.213+.41*lightLevel.z+.21*B.w);
   `
   );
   w.updates.push(() => {

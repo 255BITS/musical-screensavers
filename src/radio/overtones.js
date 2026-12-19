@@ -1,6 +1,8 @@
 import { clamp, mix, smooth } from '../random.js';
 import { Hammers, performer } from './attack.js';
 import { contactPoints, geometry } from './soundboard.js';
+import { Strokes, taps } from './stroke.js';
+import { Antiphon, restTiming } from './antiphon.js';
 import { cadence } from '../transport/inertia.js';
 
 export const tuning = {
@@ -10,9 +12,10 @@ export const tuning = {
   bowed: 0.42,
   brushwire: 0.42,
   soundboard: 0.52,
+  antiphon: 0.42,
 };
 export const strings = ['drumhead', 'bowed', 'brushwire'];
-export const taps = 64;
+export { taps };
 const intervals = 32;
 const spread = [0.171, 0.206, 0.112],
   duration = [0.381, 0.325, 0.226];
@@ -20,7 +23,7 @@ const spread = [0.171, 0.206, 0.112],
 // One latent row writes an entire response. Pitch, attack and any
 // simultaneous notes are captured once. A loud drum cannot redraw a
 // half-played cymbal, and a delayed crest travels even across a cut.
-function excite(play, row, lane, cue, key) {
+function excite(play, row, lane, cue, key, placement) {
   const table = new Float32Array((intervals + 1) * 8);
   for (let i = 0; i <= intervals; i++) {
     cadence(cue, i / intervals);
@@ -28,6 +31,7 @@ function excite(play, row, lane, cue, key) {
   }
   return {
     id: key.id,
+    ...placement,
     table,
     age: 0,
     force: key.force,
@@ -81,6 +85,12 @@ export class Overtones {
     this.samples = strings.map(() => new Float32Array(taps * 4));
     this.pixels = new Uint8Array(3 * taps * 4);
     this.weight = new Float32Array(3);
+    this.stroke = new Strokes();
+    this.ensemble = new Antiphon(model('antiphon'));
+    if (typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA) {
+      const play = this.ensemble.play;
+      this.ensemble.play = (x, row) => play(window.testMute?.includes?.('timing') ? restTiming(x) : x, row);
+    }
     this.time = undefined;
     this.active = false;
     this.encode();
@@ -130,6 +140,8 @@ export class Overtones {
     if (reset) {
       for (const list of this.notes) list.length = 0;
       this.keys.reset();
+      this.stroke.reset();
+      this.ensemble.reset();
       dt = 1 / 30;
     }
     // A seek may land halfway through a loud, sustained chord. Establish
@@ -143,7 +155,8 @@ export class Overtones {
         const list = this.notes[lane];
         if (cue) {
           const row = (this.seed + Math.imul(key.id, 73) + lane * 131) >>> 0;
-          list.push(excite(this.strings[lane], row, lane, cue, key));
+          const placement = this.ensemble.place(t, lane, cue, row);
+          list.push(excite(this.strings[lane], row, lane, cue, key, placement));
         } else if (list.at(-1)?.id === key.id) list.at(-1).force = key.force;
       });
     }
@@ -155,6 +168,7 @@ export class Overtones {
         for (const note of this.notes[i]) radiate(note, samples);
       }
       this.encode();
+      this.stroke.update(this.notes, t);
     }
     this.active = active;
     return active;

@@ -1,4 +1,4 @@
-import { clamp, random, wrap } from '../random.js';
+import { clamp, random, TAU, wrap } from '../random.js';
 import { silk } from './glaze.js';
 import { Swarm } from '../swarm.js';
 import { express } from './miniature.js';
@@ -195,7 +195,13 @@ function curtains(nets, seed) {
           14 * drift +
           23 * j +
           21 * wind[2];
-        const h = 203 + 34 * f[3] + 51 * sin(x * 0.0129 + t) + 22 * air.swell + 16 * wind[0];
+        const h =
+          203 +
+          31 * air.stroke.part(1, i / 288, x / 1400) +
+          34 * f[3] +
+          51 * sin(x * 0.0129 + t) +
+          22 * air.swell +
+          16 * wind[0];
         const alpha = clamp(0.149 + 0.112 * f[1] + 0.096 * sin(2 * a + f[4]) + 0.037 * air.shine);
         beams.veil(i, y - 0.65 * h, h, 1.634 * alpha, r, g, b);
       }
@@ -238,7 +244,11 @@ function ripples(nets, seed) {
       const d = y / depth;
       const dy = depth / 108;
       const src = (1 - (y * 1.134 + 0.66 * sin(y * 0.23 + t) + dy * 1.32) / base) * 364;
-      const x = (1 + 5 * d) * (sin(i * 0.68 + t * 1.36 + weather.wind[2]) + f[0] * 1.4 * cos(t * 1.77 + i));
+      const bend = air.stroke;
+      const x =
+        14 * bend.at(0, d) * sin(0.21 * i) +
+        9 * bend.part(2, d, 0.071 * i) +
+        (1 + 5 * d) * (sin(i * 0.68 + t * 1.36 + weather.wind[2]) + f[0] * 1.4 * cos(t * 1.77 + i));
       c.globalAlpha = 0.411 - 0.292 * d;
       c.drawImage(
         pool,
@@ -284,14 +294,17 @@ function lanterns() {
       const x = swarm.pos[i * 3],
         y = swarm.pos[i * 3 + 1],
         z = swarm.pos[i * 3 + 2];
-      const perspective = s * (1 + z * 0.046);
+      const sector = Math.atan2(y, x) / TAU,
+        lag = 0.18 * Math.hypot(x, y);
+      const turn = air.stroke.part(1, lag, sector);
+      const perspective = s * (1 + z * 0.046 + 0.091 * air.stroke.part(0, lag, sector));
       const size = 11 + 1.24 * z + 1.87 * swarm.traits[i * 8 + 2] + 0.116 * s + 3 * air.swell;
       const id = i % 7 ? k : k + 2;
       c.globalAlpha = clamp(0.506 + 0.114 * sin(i + air.phase * 3.4) + 0.106 * air.shine);
       c.drawImage(
         lamps[id % lamps.length],
-        x * perspective - size * 0.5,
-        -y * perspective - size * 0.5,
+        (x - 0.117 * turn * y) * perspective - size * 0.5,
+        -(y + 0.117 * turn * x) * perspective - size * 0.5 - 11 * air.stroke.part(2, lag, sector) * z,
         size,
         size
       );

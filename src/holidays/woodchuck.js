@@ -5,6 +5,7 @@ import { color, uniform, noCull, shader, billboards } from '../world.js';
 import { random, smooth, TAU, mix, clamp } from '../random.js';
 import { peaks, snowfall } from '../weather.js';
 import { fir } from '../greens.js';
+import { whistle } from './whistle.js';
 import { atmosphere, flutter, particleInputs } from './atmosphere.js';
 import { stage, frame, titles, travel } from './stage.js';
 
@@ -365,7 +366,7 @@ function performance(w, rng) {
   };
 }
 
-function animal(w, rng, volumes) {
+function animal(w, rng, volumes, cue) {
   const body = new T.Group(),
     head = new T.Group();
   w.scene.add(body);
@@ -465,8 +466,9 @@ function animal(w, rng, volumes) {
     b.soft(trim, -0.35 + 0.018 * i, 0.562 + 0.071 * i, 0.54, 0.276, 0.042, 0.132, [0.118, 0.141, -0.217]);
   for (let j = 0; j < 6; j++) b.cyl(yarn, -0.495 + j * 0.047, 0.432, 0.521, 0.017, 0.123, [0, 0, -0.246], 6);
   b.bake(body);
+  let hat;
   if (w.special) {
-    b.at(0.012, 0.485, 0, [0.051, 0.23, -0.144], () => {
+    b.at(0, 0, 0, [0.051, 0.23, -0.144], () => {
       b.cyl(velvet(0x221a35), 0, 0.083, 0, 0.592, 0.067, null, 44);
       b.cyl(velvet(0x22243b), 0, 0.348, 0, 0.381, 0.527, null, 44, 1.13);
       b.cyl(velvet(0x0b6886), 0, 0.209, 0, 0.402, 0.14, null, 44, 1.04);
@@ -474,8 +476,9 @@ function animal(w, rng, volumes) {
       b.soft(gold, 0, 0.217, 0.421, 0.156, 0.116, 0.023);
       b.box(0x165069, 0, 0.217, 0.437, 0.111, 0.069, 0.01);
     });
-    b.bake(head);
-    volumes.push([head, 0, 0.749, 0, 0.428], [head, 0.019, 0.963, 0, 0.38]);
+    hat = b.bake(head);
+    hat.position.set(0.012, 0.485, 0);
+    volumes.push([hat, -0.012, 0.264, 0, 0.428], [hat, 0.007, 0.478, 0, 0.38]);
   }
   const play = performance(w, rng);
   w.updates.push((t) => {
@@ -484,17 +487,29 @@ function animal(w, rng, volumes) {
     body.position.y = p.up;
     body.rotation.y = 0.388 * p.turn;
     head.position.set(-0.041 * p.roll, 1.608 + 0.023 * sin(t * 2.46), 0.014);
-    head.rotation.set(p.pitch, 0.729 * p.turn, p.roll, 'YXZ');
+    head.rotation.set(
+      p.pitch + 0.064 * w.stroke.at(0, 0.14),
+      0.729 * p.turn,
+      p.roll - 0.046 * cue.listen,
+      'YXZ'
+    );
+    if (hat) hat.rotation.z = cue.tip;
     nose.position.set(0, -0.038 + p.nose, 0.679 + 0.35 * p.nose);
     lower.position.set(0, -0.189 - p.chatter, 0.534);
     for (const [i, s] of sides.entries()) {
-      ears[i].rotation.set(0.02, s * 0.419, s * (-0.642 + p.ear));
+      const flick = i ? cue.right : cue.left;
+      ears[i].position.y = 0.369 + 0.045 * flick;
+      ears[i].rotation.set(0.02, s * (0.419 - 0.21 * flick), s * (-0.642 + p.ear + 0.32 * flick));
       eyes[i].position.set(s * 0.287 + 0.012 * p.pupil, 0.082, 0.494);
       eyes[i].scale.y = p.lids;
       eyes[i].rotation.y = s * 0.269;
       const z = (i ? p.wave : 0) * (2.137 + 0.289 * sin(phase * 10.35));
       paws[i].rotation.set(
-        -0.724 - 0.25 * w.movement.lift - 0.82 * p.lift + 0.057 * sin(t * 5.6 + i),
+        -0.724 -
+          0.33 * w.stroke.part(1, 0.5, i * 0.5) * (1 - p.wave) -
+          0.25 * w.movement.lift -
+          0.82 * p.lift +
+          0.057 * sin(t * 5.6 + i),
         -s * 0.121,
         s * (z + 0.091 - 0.174 * p.lift),
         'ZXY'
@@ -504,7 +519,7 @@ function animal(w, rng, volumes) {
   });
 }
 // A cardinal alternates between a fence post and the lip of the burrow.
-function cardinal(w, volumes, rng) {
+function cardinal(w, volumes, rng, cue) {
   const b = new Parts(w);
   const red = velvet(0xe82928),
     wine = velvet(0x9e1331);
@@ -512,7 +527,7 @@ function cardinal(w, volumes, rng) {
   b.ball(red, -0.129, 0.323, 0, 0.138, 0.132, 0.129, null, 16);
   b.ball(coal, -0.223, 0.308, 0, 0.063, 0.096, 0.111);
   b.rod(red, [-0.126, 0.389, 0], [-0.026, 0.528, 0], 0.094, 13, 0.019);
-  b.rod(0xff8916, [-0.248, 0.324, 0], [-0.375, 0.318, 0], 0.063, 10, 0.02);
+  b.rod(0xff9721, [-0.248, 0.343, 0], [-0.377, 0.322, 0], 0.047, 10, 0.01);
   for (const s of sides) {
     b.ball(coal, -0.177, 0.349, 0.109 * s, 0.029);
     b.ball(0xffedce, -0.189, 0.361, 0.132 * s, 0.009);
@@ -521,6 +536,9 @@ function cardinal(w, volumes, rng) {
     b.rod(coal, [-0.014, 0.019, 0.063 * s], [-0.082, 0.013, 0.094 * s], 0.011);
   }
   const bird = b.bake();
+  b.rod(0xff7415, [0, 0, 0], [-0.12, 0.014, 0], 0.036, 10, 0.009);
+  const bill = b.bake(bird);
+  bill.position.set(-0.248, 0.294, 0);
   const wings = [];
   for (const s of sides) {
     for (let i = 0; i < 4; i++)
@@ -553,13 +571,15 @@ function cardinal(w, volumes, rng) {
       mix(from[1], to[1], u) + flight * (0.913 + 0.414 * m.pose[9]) + hop,
       mix(from[2], to[2], u)
     );
+    const perched = 1 - flight;
+    bill.rotation.z = 0.57 * cue.call * perched;
     bird.rotation.set(
       0,
       0.36 + 0.24 * sin(m.tempo * 2.27) + flight * 1.32,
-      -0.15 + 0.18 * sin(m.tempo * 4.61)
+      -0.15 + 0.18 * sin(m.tempo * 4.61) - 0.2 * cue.call * perched
     );
     for (const [i, s] of sides.entries()) {
-      wings[i].rotation.x = -s * flight * (1.414 + 1.367 * sin(m.tempo * 32.25));
+      wings[i].rotation.x = -s * (flight * (1.414 + 1.367 * sin(m.tempo * 32.25)) + 0.57 * cue.fan * perched);
     }
   });
 }
@@ -586,8 +606,10 @@ export function woodchuck(models, seed, showTitle, edition) {
   const b = new Parts(w, seed),
     volumes = [];
   woodland(w, b, rng);
-  animal(w, rng, volumes);
-  cardinal(w, volumes, rng);
+  const cue = {};
+  w.updates.push(() => whistle(w.stroke, cue));
+  animal(w, rng, volumes, cue);
+  cardinal(w, volumes, rng, cue);
   clearing(w, volumes);
   w.point(0, 1.304, 1.873, 1.883, 0xffc78d, 0.713, 4.614);
   w.point(1, -0.623, 0.794, 2.671, 0xffb579, 0.391, 4.21);

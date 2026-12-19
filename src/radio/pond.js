@@ -9,7 +9,7 @@ import { school } from './encounters.js';
 const spine = /* glsl */ `
   uniform vec4 formation,route;
   vec2 orbit;
-  float angle, directionOfSwim, scale, depth, stroke, seed, force, span, roll, drift, variety;
+  float seat,angle, directionOfSwim, scale, depth, stroke, seed, force, span, roll, drift, variety;
   void fish(int i) {
     readFields(61*i+71);
     float k=float(i);
@@ -24,6 +24,7 @@ const spine = /* glsl */ `
     directionOfSwim=formation.z*(school?formation.w:1.);
     seed=k*13.11+salt;
     float slot=school?(k-formation.x)/formation.y:k/formation.x;
+    seat=slot+.18*float(school);
     angle=directionOfSwim*swift*(school?.145:.214)+tau*slot
       +.24*salt+.108*A.y+.21*movement.z+.33*drift;
     force=.74*beat((i*5)%12)+.24*mass.x;
@@ -46,6 +47,10 @@ const spine = /* glsl */ `
     a+=.45*(orbit.x-orbit.y)/(orbit.x+orbit.y)*sin(2.*a);
     vec2 dir=vec2(cos(a),sin(a));
     float flex=(.052+.223*sq(s)+.022*force)*sin(stroke-5.22*s+.27*A.w);
+    // A bend changes sign as it travels aft. All cross sections,
+    // pectorals, shadows and both sides of the wake use this tangent.
+    vec4 kick=excitationAt(0.,.073+.62*s);
+    flex+=sq(s)*(.148*shareOf(kick,seat)*cos(stroke-4.31*s)+.075*kick.g);
     vec2 v=dir*(orbit+scale*flex);
     v=turn(route.x+.11*sin(salt)+.056*movement.w)*v;
     return v+vec2(.19*movement.y,.108*movement.x);
@@ -87,8 +92,8 @@ const scales = /* glsl */ `
   float light=.13+.79*sat(dot(n,normalize(vec3(.27,.36,.84))));
   vec2 rays=at.xy*vec2(1.51,.93)+.26*glint.xy+.19*swift;
   float glitter=bell(13.*(fbm(rays)-.52+.041*inflect.w));
-  vec3 color=base*light*(1.+skin*(.27*fleck-.31*rim))*(.78+(.19+.21*punch.x)*glitter+.13*mass.y);
-  float fire=sat(.27+.45*glint.z+.48*punch.z+.16*inflect.z);
+  vec3 color=base*light*(1.+skin*(.27*fleck-.31*rim))*(.78+(.19+.21*lightLevel.x)*glitter+.13*mass.y);
+  float fire=sat(.27+.45*glint.z+.43*lightLevel.z+.23*glintHit.z+.16*inflect.z);
   color+=vec3(1.,.76,.28)*skin*rim*(.11+.41*fleck)*fire;
   color+=vec3(.53,.86,1.)*sq(back)*.17;
   color+=vec3(1.,.92,.72)*pow(sat(dot(n,normalize(v+vec3(-.4,.8,.24)))),34.)*(.24+.69*fire);
@@ -110,7 +115,9 @@ export function koi(models, seed) {
       vec2 p=pos*.61+salt;
       vec4 water=fieldAt(neuralA,field3,8,p*1.44+.132*swift);
       float deep=fbm(p*.54+.13*water.xy);
-      float flow=.14*swift;
+      // The two crossing light paths slide past one another on a
+      // middle note, bending along the flow under the fish.
+      float flow=.14*swift+.047*strain().y*water.x;
       float glint=fbm(1.8*p+.27*water.zw+flow);
       float second=fbm(2.2*p.yx-.19*water.xy-flow);
       // The crossing caustics tighten on high notes while their
@@ -120,7 +127,7 @@ export function koi(models, seed) {
       float l=bell(1.11*length(xy-vec2(.31,.26)));
       vec3 c=mix(vec3(.001,.008,.015),vec3(.004,.086,.113),.32*deep+.56*l);
       c+=dye[0]*(.073+.11*deep+.11*l)*(.89+.28*wash.x);
-      c+=vec3(.086,.43,.47)*sq(caustic)*(.18+.29*l+.13*mass.z+.29*punch.y);
+      c+=vec3(.086,.43,.47)*sq(caustic)*(.18+.29*l+.13*mass.z+.29*lightLevel.y);
       c+=vec3(.19,.38,.45)*.096*sq(second+glint-.92);
       return c;
     }
@@ -170,7 +177,10 @@ export function koi(models, seed) {
     float t=st.x,y=st.y,crest=sin(y*pi);
     float hue=variety;
     if(fin==0){
-      float lateral=(2.*y-1.)*(.093+t*(.39+.17*force));
+      // The two lobes fan open just as the bend reaches the tail.
+      // Reuse the spine's delay at the peduncle. Keep its width fixed.
+      float fan=partAt(0.,.647+.31*t,seat);
+      float lateral=(2.*y-1.)*(.093+t*(.39+.17*force+.21*fan));
       float end=1.418-.133*crest+.018*cos(15.*y)+.044*A.z;
       float wave=.15*sin(stroke-5.3*t);
       p=swim(mix(.926,end,t),lateral+.11*wave*t,.24*lateral+wave*t);
@@ -180,9 +190,11 @@ export function koi(models, seed) {
     }else{
       float s=fin<4?.237:.618;
       float length=fin<4?.66:.376;
-      float fan=(length+.08*force+.06*C.z)*(.92+.23*cos(stroke+.81));
+      // Sweep back from the leading tip, front pair before rear pair.
+      float finBeat=partAt(1.,(1.-t)*.53+.28*s,seat+side*.18);
+      float fan=(length+.08*force+.06*C.z+.238*finBeat)*(.92+.23*cos(stroke+.81));
       p=swim(s+.072*y+t*(.032+.24*y+.066*crest),
-        side*(.73*widthAt(s)+t*fan*(.64+.44*crest-.37*y)),t*(.052+.182*sin(stroke-2.4*t))- .068);
+        side*(.73*widthAt(s)+t*fan*(.64+.44*crest-.37*y)),t*(.052+.182*sin(stroke-2.4*t)+.12*finBeat)- .068);
     }
     paint=vec3(hue,force,fin==1?1.:0.);
   `,
@@ -196,7 +208,7 @@ export function koi(models, seed) {
       vec3 c=mix(vec3(1.,.252,.035),vec3(1.,.87,.58),smoothstep(.19,.83,x));
       c=mix(c,vec3(1.,.54,.08),.66*bell(3.*(paint.x-1.)));
       if(paint.x>2.5)c=mix(vec3(.31,.54,.72),vec3(.85,.89,.96),x);
-      c*=.71+.47*vein+.21*paint.y+.23*punch.z;
+      c*=.71+.47*vein+.21*paint.y+.23*lightLevel.z;
       gl_FragColor=vec4(c,(.69-.4*x+.28*pow(vein,3.))*smoothstep(.0,.06,line)*(1.-smoothstep(.96,1.,line)));
   `,
     }
@@ -248,6 +260,7 @@ export function koi(models, seed) {
     float v=st.x;
     float s=-.085+v*.96;
     float reach=.78*sqrt(v)+.173*v+.027*sin(17.*v+.92*swift);
+    reach+=v*(.14*partAt(2.,v,seat+side*.17)+.1*partAt(0.,v,seat));
     p=swim(s,side*(reach+.056*(st.y-.5)),0.);
     p.z=.581;
     paint=vec3(force,A.x,E.w);
@@ -337,9 +350,10 @@ function lilies(w) {
     readFields(int(flower));
     float t=st.x,s=st.y*2.-1.;
     float spread=sin(pi*pow(t,.87));
-    float r=length*(.039+t)*(.89+.16*grant+.12*punch.y);
+    float fold=partAt(2.,.26*t+.19*layer,theta/tau);
+    float r=length*(.039+t)*(.89+.16*grant+.12*punch.y-.32*t*fold);
     vec2 q=turn(theta)*vec2(r,halfWidth*spread*s);
-    float cup=.21*sq(t)+.081*sq(s)*spread+.13*layer+.028*grant;
+    float cup=(.21+.38*fold)*sq(t)+.081*sq(s)*spread+.13*layer+.028*grant;
     p=mooring(flower)+vec3(q,.099+cup);
     paint=vec3(layer,grant,F.w);
   `,
@@ -356,7 +370,8 @@ function lilies(w) {
     }
   );
   // Surface rings grow out of individual water beads, fading at both
-  // ends of the cycle. A pluck adds a thin inner highlight.
+  // ends of the cycle. Let the treble stretch each pair of rings
+  // along one axis. The centre and the area of each ring stay put.
   sheet(
     w,
     31,
@@ -365,8 +380,10 @@ function lilies(w) {
     /* glsl */ `
     float age=fract((.19+.048*sin(id)) *swift+id*.618);
     float r=.128+1.21*age;
-    p=vec3(position.xy*2.*r+vec2(5.41*A.x+2.61*C.z,3.32*A.y+2.41*B.w),.63);
-    paint=vec3(age,E.y,beat(idx));
+    float spread=1.+.56*partAt(2.,age,id*.38);
+    vec2 axis=turn(E.y*2.8)*(position.xy*vec2(spread,1./spread));
+    p=vec3(axis*2.*r+vec2(5.41*A.x+2.61*C.z,3.32*A.y+2.41*B.w),.63);
+    paint=vec3(age,E.y,lightBand(idx));
     alpha=(.068+.064*D.y+.16*paint.z)*falloff(age)*(1.-age);
   `,
     {

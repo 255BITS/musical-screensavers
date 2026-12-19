@@ -32,6 +32,7 @@ function wave(c, n, point) {
   }
 }
 export function polar({
+  stroke: touch,
   c,
   t,
   design,
@@ -42,7 +43,7 @@ export function polar({
   a,
   b,
   d,
-  m,
+  lightBands,
   mass,
   wash,
   tideOut,
@@ -72,11 +73,14 @@ export function polar({
     const step = (2 * width) / 261;
     for (let j = 0; j < 261; j++) {
       const x = (j - 130) * step;
-      const q = x * 0.0051 * moon.spread + 0.26 * t + 0.86 * z;
-      const u = m[(j >> 4) % 12];
+      const wavefront = j / 261,
+        ray = 0.33 * z + 0.4 * wavefront;
+      const q = 0.22 * touch.part(1, wavefront, ray) + x * 0.0051 * moon.spread + 0.26 * t + 0.86 * z;
+      const u = lightBands[(j >> 4) % 12];
       const y =
         -85 -
         919 * moon.altitude -
+        24 * touch.part(0, wavefront, ray) -
         69 * z +
         73 * sin(q) +
         53 * cos(1.56 * q + 0.94 * a[21][0]) +
@@ -88,7 +92,14 @@ export function polar({
       c.globalAlpha =
         clamp(0.68 + 0.27 * a[j][3] + 0.11 * u) * (r ? 1 - 0.83 * Math.exp(-(((x - mx) / 178) ** 2)) : 1);
       rect(x, y - length, step + 1, length, color);
-      line(x, y - 11, x + 8 * sin(q), y - length * 0.78, green + '37', 1.4);
+      line(
+        x,
+        y - 11,
+        x + 8 * sin(q) + 23 * touch.part(2, wavefront, ray),
+        y - length * 0.78,
+        green + '37',
+        1.4
+      );
       c.globalAlpha = 1;
     }
   }
@@ -127,6 +138,7 @@ export function polar({
 }
 
 export function magnetar({
+  stroke: touch,
   c,
   t,
   w,
@@ -163,8 +175,12 @@ export function magnetar({
     wave(c, 34, (u) => {
       const s = sin(PI * u);
       const at =
-        theta + (0.22 + 0.14 * a[i][1]) * cos(PI * u) + 0.12 * s * sin(5 * u + k + 0.63 * t) + 0.06 * d[i][0];
-      const rr = r - 18 + reach * s;
+        theta +
+        s * (0.149 * touch.part(1, u, k / 12) + 0.086 * touch.part(2, u, k / 12) * sin(14 * u)) +
+        (0.22 + 0.14 * a[i][1]) * cos(PI * u) +
+        0.12 * s * sin(5 * u + k + 0.63 * t) +
+        0.06 * d[i][0];
+      const rr = r - 18 + (reach + 43 * touch.part(0, u, k / 12)) * s;
       return [x + rr * cos(at), y - rr * sin(at)];
     });
     stroke(c, i % 5 ? steel + '68' : light + 'a4', 1.14 + 0.93 * punch[2]);
@@ -203,14 +219,34 @@ export function magnetar({
   }
   c.restore();
 }
-export function koi({ c, t, w, h, design, a, b, d, m, v, rect, oval, gradient, spot, punch, mass, tideIn }) {
+export function koi({
+  stroke: touch,
+  c,
+  t,
+  w,
+  h,
+  design,
+  a,
+  b,
+  d,
+  m,
+  v,
+  rect,
+  oval,
+  gradient,
+  spot,
+  punch,
+  mass,
+  tideIn,
+}) {
   rect(-w * 1.35, -h * 1.36, w * 2.7, h * 2.72, gradient(0, -h, 0, h, '#052334', '#09575f', '#071229'));
   for (let i = 0; i < 60; i++) {
     const x = 1.39 * w * a[i][3] + 27 * sin(0.31 * t + i);
     const y = 1.34 * h * d[i][1] + 23 * cos(0.41 * t + 0.21 * i);
     const f = frac(0.21 * t + i * 0.611);
     c.globalAlpha = 0.39 * sin(PI * f);
-    oval(x, y, 98 * f, 77 * f, '#81edee', 1.7);
+    const stretch = 1 + 0.54 * touch.part(2, f, 0.38 * i);
+    oval(x, y, 98 * f * stretch, (77 * f) / stretch, '#81edee', 1.7);
     c.globalAlpha = 1;
   }
   const group = school(design);
@@ -228,14 +264,22 @@ export function koi({ c, t, w, h, design, a, b, d, m, v, rect, oval, gradient, s
     const size = outer ? 0.63 : 1.244 - 0.1 * group.inner + 0.091 * d[i][2];
     c.scale(size, size);
     const yaw = sin(2.63 * t + i + 0.39 * b[i][4]);
-    const fin = 31 * yaw + 17 * tideIn[0];
+    // The body starts the turn. The fork catches up later and swings
+    // farther. Keep the tail root attached and carry the markings along.
+    const turn = sin(t * 2.31 + i);
+    const bend = 20 * touch.part(0, 0.085, slot) * turn;
+    const tail = 39 * touch.part(0, 0.64, slot) * turn;
+    const fin = 31 * yaw + 0.43 * bend + 0.57 * tail + 17 * tideIn[0];
     const kind = (i + group.offset) % group.markings;
     const ivory = kind === 1 ? '#ffdb75' : kind === 3 ? '#aac6da' : '#e7e9d3';
     spot(-15, 19, 156, '#031b2ddd');
     if (!outer)
       for (const side of [-1, 1]) {
         for (let j = 0; j < 2; j++) {
-          const drift = 6 * j + 2.7 * sin(2.43 * t + i + 0.83 * j);
+          const drift =
+            6 * j +
+            14 * touch.part(2, 0.28 + 0.41 * j, slot + 0.14 * side) +
+            2.7 * sin(2.43 * t + i + 0.83 * j);
           c.beginPath();
           c.moveTo(126 + drift, side * 11);
           c.bezierCurveTo(86, side * (61 + drift), 27, side * (97 + drift), -61, side * (98 + drift));
@@ -245,34 +289,40 @@ export function koi({ c, t, w, h, design, a, b, d, m, v, rect, oval, gradient, s
     for (const sign of [-1, 1]) {
       c.beginPath();
       c.moveTo(-96, fin * 0.5);
-      c.quadraticCurveTo(-139, sign * 44 + fin, -214, sign * (43 + 13 * m[i]) + fin);
+      c.quadraticCurveTo(-139, sign * 44 + fin, -214, sign * (43 + 13 * m[i]) + fin + 0.43 * (tail - bend));
       c.quadraticCurveTo(-164, fin, -124, fin * 0.47);
       fill(c, ivory + 'bc');
       c.beginPath();
       c.moveTo(46, sign * 17);
-      c.quadraticCurveTo(12, sign * (91 + 13 * yaw), -36, sign * 69);
+      c.quadraticCurveTo(
+        12,
+        sign * (91 + 13 * yaw + 42 * touch.part(1, 0.158 + 0.053 * sign, slot + 0.19 * sign)),
+        -36,
+        sign * 69
+      );
       c.lineTo(-7, sign * 28);
       fill(c, ivory + 'ac');
     }
     c.save();
     c.beginPath();
     c.moveTo(113, 0);
-    c.bezierCurveTo(97, -83, 9, -41, -128, fin * 0.48 - 9);
+    c.bezierCurveTo(97, -83, 9, -41 + bend, -128, fin * 0.48 - 9);
     c.lineTo(-128, fin * 0.48 + 9);
-    c.bezierCurveTo(6, 42, 97, 83, 113, 0);
+    c.bezierCurveTo(6, 42 + bend, 97, 83, 113, 0);
     fill(c, gradient(0, -45, 0, 46, '#995429', ivory, '#feedd7', '#b55328'));
     c.clip();
     for (let j = 0; j < 13; j++) {
       const q = b[i * 16 + j];
       oval(
         114 - 17 * j + 8 * q[2],
-        33 * q[0],
+        33 * q[0] + 0.42 * bend * sin((PI * j) / 14) + 0.4 * tail * (j / 13) ** 3,
         19 + 13 * q[4],
         23 + 15 * q[1],
         kind === 1 ? '#ffad22' : kind === 3 && j > 1 ? '#4e738e' : kind === 2 && j % 2 ? '#171621' : '#ed3712'
       );
     }
-    for (let j = 0; j < 13; j++) oval(34 - 10 * j, 0, 20, 36, '#fff9df78', 1.3, 1.3, 4.95);
+    for (let j = 0; j < 13; j++)
+      oval(34 - 10 * j, 0.41 * bend + 0.19 * tail * (j / 12) ** 3, 20, 36, '#fff9df78', 1.3, 1.3, 4.95);
     c.restore();
     for (const sign of [-1, 1]) {
       oval(77, sign * 31, 8, 8, '#ffcb72');
@@ -292,7 +342,8 @@ export function koi({ c, t, w, h, design, a, b, d, m, v, rect, oval, gradient, s
       c.rotate(0.054 * t);
       for (let j = 0; j < 16; j++) {
         c.rotate(2.4);
-        oval(21, 0, (26 - 0.38 * j) * (1 + 0.13 * mass[1]), 12, '#ffc7dbaa');
+        const fold = touch.part(2, 0.054 * j, j * 0.382);
+        oval(21 - 5 * fold, 0, (26 - 0.38 * j) * (1 + 0.13 * mass[1] - 0.32 * fold), 12, '#ffc7dbaa');
       }
       oval(0, 0, 11 + 4 * punch[1], 11, '#ffb13c');
       c.restore();
@@ -301,6 +352,7 @@ export function koi({ c, t, w, h, design, a, b, d, m, v, rect, oval, gradient, s
 }
 
 export function nautilus({
+  stroke: touch,
   c,
   t,
   w,
@@ -385,11 +437,18 @@ export function nautilus({
     oval(101, 192, 118, 88, '#1b1b2b');
     for (let i = 0; i < 59; i++) {
       wave(c, 27, (q) => {
-        const x = 189 + q * (195 + 61 * b[i][3] + 14 * breath) + 18 * sin(7 * q + 0.61 * t + i) * q;
+        // The first fifth of each tentacle is tucked inside the hood.
+        // Start the gesture at the first visible part.
+        const reach = clamp((q - 0.22) / 0.78);
+        const x =
+          189 +
+          q * (195 - 49 * touch.part(0, reach, i * 0.38) + 61 * b[i][3] + 14 * breath) +
+          18 * sin(7 * q + 0.61 * t + i) * q;
         const y =
           144 +
           34 * a[i][2] +
-          (69 * b[i][0] + 39 * d[i][2]) * q +
+          (69 * b[i][0] + 39 * d[i][2] + 43 * touch.part(1, reach, i * 0.38) * b[i][1]) * q +
+          31 * touch.part(2, reach, i * 0.38) * q * q * sin(12 * q + i) +
           q * 34 * sin(7 * q - 0.89 * t + a[i][0]) -
           0.33 * q * q * 62;
         return [x, y];
@@ -412,7 +471,23 @@ export function nautilus({
   }
 }
 
-export function tesla({ c, t, design, a, b, d, m, gradient, rect, line, spot, oval, punch, tideIn }) {
+export function tesla({
+  stroke: touch,
+  c,
+  t,
+  design,
+  a,
+  b,
+  d,
+  m,
+  gradient,
+  rect,
+  line,
+  spot,
+  oval,
+  punch,
+  tideIn,
+}) {
   const layout = resonators(design);
   const pole = (x, y, r) => {
     const g = gradient(x - r, y, x + r, y, '#462136', '#e07d39', '#f3c98a', '#431f2c', '#b36941');
@@ -435,7 +510,7 @@ export function tesla({ c, t, design, a, b, d, m, gradient, rect, line, spot, ov
     const y = 161 + 37 * layout.steps * (k % 2 ? 1 : -1);
     pole(x, y, r);
     wave(c, 26, (u, i) => [
-      x * (1 - 0.26 * u) + 15 * a[i + k * 11][1] * sin(PI * u),
+      x * (1 - 0.26 * u) + 0.49 * x * u * touch.part(1, u, k / 12) + 15 * a[i + k * 11][1] * sin(PI * u),
       y - 3.26 * r - (133 + 63 * m[k]) * u + 17 * cos(i * 0.85 + t * 2.1 + 4 * k),
     ]);
     stroke(c, k % 2 ? '#7b71ffa8' : '#c068ee9a', 1.4 + 2 * m[k]);
@@ -452,6 +527,8 @@ export function tesla({ c, t, design, a, b, d, m, gradient, rect, line, spot, ov
         (u * 2 - 1) * offset -
         sin(PI * u) *
           (99 +
+            63 * touch.part(0, u, j / 5) +
+            32 * touch.part(2, u, j / 5) * cos(17 * u) +
             56 * j +
             43 * sin(12 * u + 0.94 * t + j) +
             16 * tideIn[0] +
@@ -501,9 +578,24 @@ function enamel(colors) {
   return chart;
 }
 
-export function cymatics({ c, t, w, h, design, a, b, d, mass, tideOut, wash, punch, colors }) {
+export function cymatics({
+  stroke: touch,
+  c,
+  t,
+  w,
+  h,
+  design,
+  a,
+  b,
+  d,
+  mass,
+  tideOut,
+  wash,
+  lightLevel,
+  colors,
+}) {
   const layout = modes(design);
-  const phi = 0.074 * t * layout.rotation + 0.21 * wash[0];
+  const phi = 0.051 * t * layout.rotation + 0.11 * wash[0];
   const co = cos(phi) * 0.15,
     si = sin(phi) * 0.15;
   const polished = enamel(colors);
@@ -520,16 +612,45 @@ export function cymatics({ c, t, w, h, design, a, b, d, mass, tideOut, wash, pun
         cos(layout.overtone * u) * cos(v * layout.harmonic);
       const height =
         0.67 * f + 0.54 * sin(3.12 * r - 1.22 * t + 0.29 * b[i][2]) + 0.11 * a[i][0] + 0.18 * tideOut[1];
-      const py = 12 * y + z * (61 + 27 * mass[0] + 9 * d[i][3]) * height - 96;
+      const seat = Math.atan2(v, u) / TAU,
+        delay = Math.min(1, r * 0.18);
+      const antinode = 4.1 * touch.part(0, delay, seat) * sin(3 * r) + 3.6 * touch.part(1, delay, seat) * f;
+      const py = antinode + 12 * y + z * (61 + 27 * mass[0] + 9 * d[i][3]) * height - 96;
       if (abs(py) > h * 1.22 + 52) continue;
       const k = Math.round(32 * clamp(0.46 + 0.39 * height + 0.061 * d[i][1]));
-      const s = z * (7.9 + 0.65 * a[i][3] + 1.3 * punch[1]);
-      c.drawImage(polished, 32 * k, 0, 32, 32, z * x * 19 - s, py - s, s * 2, s * 2);
+      const s = z * (7.9 + 0.65 * a[i][3] + 1.3 * lightLevel[1]);
+      c.drawImage(
+        polished,
+        32 * k,
+        0,
+        32,
+        32,
+        z * x * 19 - s + 3.1 * touch.part(2, delay, seat) * cos(v),
+        py - s,
+        s * 2,
+        s * 2
+      );
     }
   }
 }
 
-export function opal({ c, t, oval, spot, a, b, d, m, colors, punch, mass, wash, design, tideOut }) {
+export function opal({
+  stroke: touch,
+  c,
+  t,
+  oval,
+  spot,
+  a,
+  b,
+  d,
+  m,
+  colors,
+  punch,
+  mass,
+  wash,
+  design,
+  tideOut,
+}) {
   const style = foam(design);
   for (let i = 31; i >= 0; i--) {
     c.save();
@@ -551,6 +672,8 @@ export function opal({ c, t, oval, spot, a, b, d, m, colors, punch, mass, wash, 
       c.clip();
       c.translate(r * 0.5 * side, 0);
     } else c.translate(x, y);
+    const squash = 0.062 * touch.part(0, 0.17, pair ? 0 : i * 0.38);
+    c.scale(1 + squash, 1 / (1 + squash));
     spot(0, 0, r * 1.31, colors[i % 3] + '54');
     const g = c.createRadialGradient(-r * 0.23, -r * 0.29, 0, 0, 0, r);
     g.addColorStop(0, '#523bb261');
@@ -562,8 +685,9 @@ export function opal({ c, t, oval, spot, a, b, d, m, colors, punch, mass, wash, 
     oval(0, 0, r, r, g);
     c.clip();
     for (let k = 0; k < (i ? 8 : 26); k++) {
-      const theta = phase + k * 0.287 + wash[0];
-      const radius = r * (0.36 + 0.46 * abs(cos(theta * 0.8)) + 0.14 * b[k][0]);
+      const theta = phase + k * 0.287 + wash[0] + 0.19 * touch.part(1, k / 20, k / 19);
+      const radius =
+        r * (0.36 + 0.093 * touch.part(2, k / 22, k * 0.117) + 0.46 * abs(cos(theta * 0.8)) + 0.14 * b[k][0]);
       oval(
         0.22 * r * cos(theta),
         0.22 * r * sin(theta),
@@ -589,7 +713,7 @@ export function opal({ c, t, oval, spot, a, b, d, m, colors, punch, mass, wash, 
   }
 }
 
-export function vault({ c, t, a, b, d, m, design, colors, spot, oval, punch, tideOut, mass, w, h }) {
+export function vault({ stroke: touch, c, t, a, b, d, m, design, colors, spot, oval, tideOut, mass, w, h }) {
   const z =
     MIDWINTER_QA && Number.isFinite(window.testPassage) ? window.testPassage : t * 0.208 + 0.34 * a[9][0];
   const phase = frac(z);
@@ -600,22 +724,34 @@ export function vault({ c, t, a, b, d, m, design, colors, spot, oval, punch, tid
     const r = 367 * 2 ** (phase + k);
     if (r > 5 * Math.hypot(w, h) || r < 7) continue;
     c.save();
+    const lag = r / (r + 271);
+    // Use the apparent size of each arch, including through a zoom
+    // seam. A run catches the nearest full arch first, then splits.
+    const sweep = abs(r - 203) / (r + 203);
     c.rotate(hand * winding * (phase + k) + 0.19 * d[0][0]);
     for (let j = 0; j < n; j++) {
       c.rotate(TAU / n);
-      const width = (0.72 * PI * r) / n,
-        top = r * (1.56 + 0.17 * aperture + 0.13 * b[j][2] + 0.16 * m[j % 12]);
+      c.save();
+      const bow = hand * 0.106 * touch.part(1, sweep, j / n);
+      // Hold the feet in place as the keystone and both windows
+      // lean together. The roses turn inside the circular opening.
+      c.transform(1, 0, bow, 1, -bow * 0.57 * r, 0);
+      const chime = touch.part(2, lag, j / n);
+      const width = ((0.72 + 0.083 * chime) * PI * r) / n,
+        top =
+          r *
+          (1.56 - 0.137 * touch.part(0, lag, j / n) + 0.17 * aperture + 0.13 * b[j][2] + 0.16 * m[j % 12]);
       c.beginPath();
       c.moveTo(-width, 0.57 * r);
       c.bezierCurveTo(-width * 1.47, 1.13 * r, -width, 1.41 * r, 0, top);
       c.bezierCurveTo(width, 1.41 * r, 1.47 * width, 1.13 * r, width, 0.57 * r);
       const ink = colors[j % 3];
       stroke(c, ink + '44', r * 0.079);
-      stroke(c, ink + 'ce', r * 0.017 + 0.81 * punch[2]);
+      stroke(c, ink + 'ce', r * 0.017 + 0.81 * mass[2]);
       stroke(c, '#daeeff', r * 0.0031);
       oval(0, r * 1.27, width * 0.57, width * 0.57, ink, r * 0.012);
       for (let i = 0; i < 7; i++) {
-        const angle = (TAU * i) / 7 + 0.37 * t + 0.51 * a[j][3];
+        const angle = (TAU * i) / 7 + 0.37 * t + 0.51 * a[j][3] + 0.78 * chime;
         const s = width * (0.143 + 0.039 * mass[1]);
         oval(
           width * 0.37 * sin(angle),
@@ -629,6 +765,7 @@ export function vault({ c, t, a, b, d, m, design, colors, spot, oval, punch, tid
       for (let i = -1; i <= 1; i += 2) {
         oval(i * 0.54 * width, 0.834 * r, 0.38 * width, 0.23 * r, colors[(j + 2) % 3] + 'b8', r * 0.008);
       }
+      c.restore();
     }
     c.restore();
   }

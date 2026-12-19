@@ -292,8 +292,10 @@ export function dozing(w, x, z, yaw = 0.37) {
       closed[i].rotation.x = -0.047 * p.spread;
       whiskers[i].rotation.z = s * (0.222 * p.spread + 0.031 * breath - 0.06 * p.nod);
       whiskers[i].rotation.y = s * 0.237 * p.spread;
+      // A larger chord can catch one ear without waking the cat.
+      const listen = (0.071 * p.up + 0.211 * w.stroke.spark) * w.stroke.part(2, 0.151, i * 0.5);
       ears[i].rotation.set(
-        0.078 + 0.15 * p.spread + 0.063 * p.ear,
+        listen + 0.078 + 0.15 * p.spread + 0.063 * p.ear,
         -s * (0.09 + 0.28 * p.spread - 0.176 * p.turn),
         s * (-0.183 + 0.117 * p.up - 0.346 * p.spread + (0.304 - 0.128 * s) * p.ear)
       );

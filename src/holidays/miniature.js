@@ -1,5 +1,5 @@
 import { random, clamp, TAU, wrap } from '../random.js';
-import { trainMotion, finishes, arrangement } from '../track.js';
+import { trainMotion, finishes, arrangement, suspension } from '../track.js';
 import { samples, sheet, star } from './cutouts.js';
 
 const dark = '#171729',
@@ -209,8 +209,11 @@ export function express(nets, seed) {
       for (let i = 0; i < smoke.length; i++) {
         const f = smoke[i];
         const u = wrap(distance / 512 + i / smoke.length, 1);
-        const x = 43 - 517 * u + u * f[1] * 72;
-        const y = -175 - 189 * Math.sqrt(u) + u * (36 * f[3] + 24 * sin(t + 2.1 * f[0]));
+        const x = 43 - 517 * u + u * f[1] * 72 + 19 * air.stroke.part(1, u, f[4]) * sin(7 * u);
+        const y =
+          -175 -
+          (189 + 42 * air.stroke.at(0, u) + 21 * air.stroke.part(2, u, f[3])) * Math.sqrt(u) +
+          u * (36 * f[3] + 24 * sin(t + 2.1 * f[0]));
         const r = 13 + u * (48 + 17 * f[7]);
         c.globalAlpha = (1 - u) * 0.286;
         oval(x, y, r * 1.2, r, '#cbd5e2');
@@ -220,8 +223,12 @@ export function express(nets, seed) {
         c.save();
         c.translate(i ? -245 - i * 222 : -276, 0);
         rect(-121, -41, 255, 6, coal);
+        c.save();
+        const { dip, pitch, roll } = suspension(air.stroke, i, i ? plan.order[i - 1] : 0);
+        c.translate(0, 64 * dip);
+        c.rotate(-pitch);
+        c.transform(1, 0, roll, 1, 0, 0);
         c.drawImage(cars[i], -123, -188);
-        for (const side of [-1, 1]) wheel(d, side * (i ? 66 : 42), 19, distance);
         if (i && plan.order[i - 1] !== 3) {
           for (let k = 0; k < 6; k++) {
             const a = 0.5 + 0.5 * sin(t * 1.811 + k * 0.91 + i);
@@ -229,6 +236,8 @@ export function express(nets, seed) {
             spot(-80 + k * 32, -108, 21 + 10 * a + 12 * shine, '#ffe788bc');
           }
         }
+        c.restore();
+        for (const side of [-1, 1]) wheel(d, side * (i ? 66 : 42), 19, distance);
         c.restore();
       }
       c.drawImage(engine, -200, -188);
@@ -247,7 +256,7 @@ export function express(nets, seed) {
         const u = wrap(0.35 * air.fall + 0.786 * i, 1);
         c.globalAlpha = (1 - u) * 0.78;
         rect(
-          41 - 454 * u + 51 * f[0] * u,
+          41 - 454 * u + 51 * f[0] * u + 64 * u * air.stroke.part(2, u, f[2]),
           -175 - u * (203 + 87 * f[4]) + 26 * sin(10 * u + f[6]) * u,
           3,
           3,

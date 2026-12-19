@@ -24,7 +24,7 @@ class ReproductionTests(unittest.TestCase):
             self.assertEqual(argv[-2:], ["--out", "build/retrained"])
             kinds[group] = kinds.get(group, 0) + 1
         self.assertEqual(
-            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 109}
+            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 110}
         )
 
     def test_reruns_use_the_selected_settings(self):
@@ -40,7 +40,7 @@ class ReproductionTests(unittest.TestCase):
         for option in ("--stratified", "--features", "--bounded"):
             self.assertIn(option, shoal)
         self.assertIn("--name", command("downbeat"))
-        for name in ["hammer", "felt", "keel"]:
+        for name in ["hammer", "felt", "keel", "antiphon"]:
             modern = command(name)
             self.assertEqual(modern[modern.index("--recipe") + 1], "unified_v21")
         self.assertEqual("--recipe" in bolt, LEDGER["bolt"]["winner"] != "gravity")

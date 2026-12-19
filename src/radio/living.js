@@ -24,11 +24,16 @@ export function medusa(models, seed) {
     uniform float listing;
     vec3 center;
     mat2 tilt;
-    float scale,flex,radius,phase,vital;
+    float scale,flex,radius,phase,vital,seat;
+    float squeeze(float u) {
+      vec4 kick=excitationAt(0.,.48*u);
+      return .041*kick.r+.094*shareOf(kick,seat)+.032*kick.g;
+    }
     vec3 hue;
     void animal(int n){
       readFields(n*57+12);
       float i=float(n);
+      seat=.382*i;
       phase=(2.16+.19*sin(i*6.32+salt))*swift+i*2.5+1.44*A.z+.51*F.w;
       bool partner=duet.x!=0.&&n==1;
       if(n==0||partner) {
@@ -64,7 +69,8 @@ export function medusa(models, seed) {
       return center+scale*pt;
     }
     float frill(float a){
-      return .064*sin(12.*a+phase)+.024*cos(29.*a+swift*3.);
+      float curl=partAt(2.,.31+.27*cos(a),a/tau);
+      return .064*sin(12.*a+phase+1.33*curl)+.024*cos(29.*a+swift*3.)+.04*curl;
     }
   `;
   sheet(
@@ -79,12 +85,12 @@ export function medusa(models, seed) {
     float y=.13+cos(v)*(.76+.21*flex+.129*vital)+pow(st.y,7.)*frill(a);
     // A kick passes through the umbrella into the frill. Keep the
     // animal's centre and the existing beat of its swimming stroke.
-    vec4 muscle=excitationAt(0.,.58*st.y);
-    r*=1.-.037*muscle.g;
-    y+=.053*muscle.g*cos(v);
+    float muscle=squeeze(st.y);
+    r*=1.-muscle;
+    y+=1.35*muscle*cos(v);
     p=ocean(vec3(r*cos(a),y,r*sin(a)));
     paint=mix(hue,dye[2],.094+.61*st.y*st.y);
-    alpha=(.79+.2*vital)*(1.+.57*muscle.r);
+    alpha=.79+.2*vital;
   `,
     {
       code: pose,
@@ -101,7 +107,7 @@ export function medusa(models, seed) {
     float spiral=bell(8.2*sin(3.*st.x*tau-1.41*swift+4.72*st.y+.37*inflect.z));
     float pulse=bell(12.*(st.y-fract(.49*swift+.049*inflect.x)))*falloff(st.y);
     float shine=.061+.32*edge+.16*ribs+.087*cells+1.18*rim+.69*spot;
-    shine+=.29*spiral*(.33+punch.z)*st.y+.46*punch.w*pulse*(.21+ribs+edge);
+    shine+=.29*spiral*(.33+lightLevel.z)*st.y+.46*lightLevel.w*pulse*(.21+ribs+edge);
     gl_FragColor=vec4(paint+vec3(.18,.1,.09)*rim,shine*alpha);
   `,
     }
@@ -136,7 +142,7 @@ export function medusa(models, seed) {
     bool veil=j<8;
     float a=tau*(veil?strand/8.:(strand-8.)/24.);
     float age=st.y, lag=phase-age*(4.8+1.5*coil.w);
-    float r=veil?.37:radius*.976;
+    float r=veil?.37:radius*.976*(1.-squeeze(1.));
     float y=veil?.21:frill(a);
     float d=(veil?2.24:2.65)+.54*driftF.x+.29*driftB.y;
     float side=st.x*2.-1.;
@@ -148,14 +154,15 @@ export function medusa(models, seed) {
       sway*vec2(cos(lag+.7*a),sin(lag+driftA.z))+
       age*vec2(.27*driftA.x+.31*coil.z+.126*folds+.15*reverb.x,.24*driftB.w+.31*coil.y);
     vec4 impulse=excitationAt(veil?1.:2.,.19+.74*age+.068*coil.y);
-    tail+=vec2(cos(a),sin(a))*(.065*impulse.g)*falloff(age);
+    // The veil turns, then a ripple pulls the fine threads outwards.
+    float reach=shareOf(impulse,a/tau);
+    tail+=turn(a)*vec2(.14*impulse.g+.14*reach,(veil?.34:.18)*reach)*smoothstep(0.,.43,age);
     tail.x+=side*wisp*(1.-.69*age);
     tail.y+=veil?.13*folds:0.;
     p=ocean(vec3(tail.x,y-age*d,tail.y));
     float hot=bell((age-fract(.54*swift+.081*strand))/.081);
-    paint=mix(hue,dye[2],sat((veil?.29:.71)+.17*hot+.097*inflect.z+.32*impulse.a));
-    paint+=mix(hue,dye[2],.54)*impulse.r*1.14;
-    alpha=(veil?.176:.474)*(.74+.29*driftF.y)*shimmer(hot+beat(j))*(.94+.85*hot*punch.y)*(1.-smoothstep(.51,1.,age));
+    paint=mix(hue,dye[2],sat((veil?.29:.71)+.17*hot+.097*inflect.z+.088*impulse.a));
+    alpha=(veil?.176:.474)*(.74+.29*driftF.y)*shimmer(hot+lightBand(j))*(.94+.85*hot*lightLevel.y)*(1.-smoothstep(.51,1.,age));
   `,
     {
       code: pose,
@@ -179,7 +186,11 @@ export function medusa(models, seed) {
     animal(leader);
     float t=fract((phase-1.17)/tau+.21*dust.x+.097*saltWater.y);
     float swirl=4.91*t+2.64*dust.z+.72*tideOut.y;
-    float tone=beat(channel);
+    // Turn a run through one sector of a ring before the wake diffuses.
+    float spin=partAt(1.,t,thread+.5*float(leader));
+    swirl+=1.03*spin;
+    arc+=.21*spin*t;
+    float tone=lightBand(channel);
     float scaleRing=1.031+.24*t+.41*t*t;
     float dist=radius*scaleRing+.29*t*cos(swirl)+.092*glow.x;
     float y=-1.97*t+.41*t*sin(swirl)+.57*t*dust.y+.147*glow.z;
@@ -251,7 +262,7 @@ export function shoal(models, seed) {
       size=(.036+.088*pow(fract(.417*id),6.))*(1.04+.28*D.z);
       shape=vec2(1.13,.92);
       paint=mix(vec3(.28,.89,1.),dye[2],.31+.21*E.z);
-      alpha=falloff(k)*(.34+.21*B.z+.29*beat(idx)+.31*punch.z);
+      alpha=falloff(k)*(.34+.21*B.z+.29*lightBand(idx)+.31*lightLevel.z);
     `,
       {
         fragment: `
@@ -300,6 +311,11 @@ export function shoal(models, seed) {
       float t=fract(id*.618034)*tau+swift*(currentPlan.x<.5?.347:.382)+.37*A.z+.21*E.w;
       float layer=.53*D.x+.41*B.w+.46*A.x;
       float shell=sin(lens.w+2.47*layer)+.67*E.z;
+      // A bow wave splits a school by depth. Each side banks into
+      // the gap and snaps its tail, preserving the body/fin joint.
+      vec3 dart=chordAt(.48+.34*sin(t)+.12*layer,t/tau);
+      layer+=.18*dart.x*sin(2.*t+2.*layer);
+      t+=.041*dart.y;
       vec3 path=trackFish(t,layer,shell);
       vec3 dir=normalize(trackFish(t+.015,layer,shell)-path);
       vec3 side=normalize(cross(dir,vec3(0.,1.,0.)));
@@ -309,10 +325,10 @@ export function shoal(models, seed) {
       // Water carries the school on the longer envelopes. A short
       // attack travels down the fish, with the strongest flex at the tail.
       float phase=swift*11.9+id*.7+1.3*C.x;
-      float flap=sin(phase+local.x*5.);
+      float flap=sin(phase+local.x*5.+1.67*dart.z);
       float flex=.133+.08*strength+.04*B.y+.096*punch.y+.056*inflect.z;
       local.z+=flap*flex*(.047+sq(local.x+.16));
-      float roll=.13*sin(phase*.32)+.14*lean.y+.078*inflect.x;
+      float roll=.57*dart.z*cos(t)+.13*sin(phase*.32)+.14*lean.y+.078*inflect.x;
       local.yz=turn(roll)*local.yz;
       vec3 fish=dir*local.x+up*local.y+side*local.z;
       float waver=.093*strength+.078*mass.y+.039*wash.w+.046*sin(t*3.+.5*swift);
@@ -351,8 +367,8 @@ export function shoal(models, seed) {
     // leaving the group free to turn slowly on the longer envelopes.
     float ray=bell(2.41*sin(.62*at.x+.88*at.y+.71*at.z-.76*swift+.57*inflect.y));
     float silver=bell(12.8*(abs(st.y-.5)-.242-.028*sin(4.5*st.x)));
-    lit+=vec3(.56,1.,1.)*(flash*.65+(.076+.16*punch.z)*ray*(.49+.51*stripe));
-    lit+=vec3(.55,.89,1.)*silver*ray*(.09+.46*punch.x)*smoothstep(.11,.23,st.x);
+    lit+=vec3(.56,1.,1.)*(flash*.65+(.076+.16*lightLevel.z)*ray*(.49+.51*stripe));
+    lit+=vec3(.55,.89,1.)*silver*ray*(.09+.46*lightLevel.x)*smoothstep(.11,.23,st.x);
     lit*=1.-.91*(1.-smoothstep(.047,.065,eye));
     gl_FragColor=vec4(mix(vec3(.007,.071,.113),lit,.19+.81*alpha),1.);
   `,
@@ -395,7 +411,8 @@ export function garden(models, seed) {
       vec2 pt=cameraPosition.xz+ray.xz*(cameraPosition.y+1.06)/f;
       vec4 flow=fieldAt(neuralB,field3,8,pt*.74+.18*swift);
       float wave=fbm(pt*vec2(.78,1.13)+flow.zw*.56+clock*.14);
-      float r=length(pt)+.27*wave;
+      // The compression underneath radiates through the lily pads.
+      float r=length(pt)+.27*wave+.052*strain().x*sin(2.7*length(pt)-swift);
       float surface=pow(.5+.5*cos(r*32.-swift*1.9+wave*3.),7.);
       vec3 water=vec3(.004,.052,.057)*(.75+.47*flow.x)+vec3(.012,.071,.081)*wave*wave;
       return water+surface*vec3(.026,.083,.091)*bell((r-3.)*.48)
@@ -445,17 +462,28 @@ export function garden(models, seed) {
     float side=2.*st.x-1., y=st.y;
     float breath=.5+.5*cos(swift*.61-.67*j+B.w*.96);
     float fold=.073+.86*layer+.39*breath+.29*beat(idx)+.149*movement.x+.17*wash.w+.18*punch.x*layer;
+    // Opposite whorls meet in a slow twist. Hold the root and
+    // let the outer petals take the longer arc.
+    a+=.087*inflect.y*(1.-1.8*layer)*y;
+    fold+=.069*strain().y*cos(a*2.+1.3*j)*y;
+    // The bass lifts from the base. The middle note winds back from
+    // the tips and meets it on the way up the same petal.
+    float lag=.56*(1.-layer);
+    vec3 openBud=vec3(partAt(0.,lag+.12+.28*y,a/tau),
+      partAt(1.,lag+.34*(1.-y),a/tau),partAt(2.,lag+.12+.28*y,a/tau));
+    fold-=.14*openBud.x;
+    a+=.086*openBud.y*smoothstep(0.,.91,y);
     float lengthP=(2.88-1.46*layer)*(.95+.107*A.w+.061*E.z);
     float widthP=(.651-.31*layer)*(.98+.17*A.z+.136*D.y);
     float width=widthP*pow(max(0.,sin(pi*y)),.71);
-    float lip=pow(y,3.)*(.36+.154*C.y+.11*beat(idx+4)+.084*punch.z);
+    float lip=pow(y,3.)*(.36+.196*openBud.z+.154*C.y+.11*beat(idx+4)+.084*punch.z);
     float r=.307-.16*layer+y*lengthP*cos(fold)+.16*sin(pi*y);
     float h=-.73+.136*j+y*lengthP*sin(fold)+lip+.39*width*side*side;
     h+=.087*B.x*y+.11*F.x*width*side;
     vec2 tip=turn(a)*vec2(r,side*width);
     p=bloomAt(flower,vec3(tip.x,h,tip.y));
     paint=ramp(.26+.41*layer+.17*B.z+.126*E.x+.093*movement.z+.044*C.x);
-    alpha=.68+.29*beat(idx);
+    alpha=.68+.29*lightBand(idx);
   `,
     {
       code: flower,
@@ -474,7 +502,7 @@ export function garden(models, seed) {
   );
   const stamen = `
     float a=id*2.4+.31*B.x+swift*.109;
-    float r=.31+.14*A.z+.12*E.w;
+    float r=.31+.14*A.z+.12*E.w+.182*partAt(2.,.14,a/tau);
     float h=.52+.21*beat(idx)+.15*C.w+.13*A.w;
     vec3 spot=vec3(cos(a)*r,h,sin(a)*r);
   `;
@@ -494,7 +522,7 @@ export function garden(models, seed) {
     128,
     stamen +
       `
-    p=spot;size=.092+.024*D.z;paint=vec3(1.,.62,.08)*shimmer(beat(idx));
+    p=spot;size=.092+.024*D.z;paint=vec3(1.,.62,.08)*shimmer(lightBand(idx));
   `,
     {
       fragment: `
@@ -511,9 +539,9 @@ export function garden(models, seed) {
     float a=id*2.39+swift*.41+.37*C.x+.16*F.y;
     float r=.3+3.7*pow(fract(id*.717),2.)+.48*E.x+.32*B.y+.59*y;
     p=vec3(r*cos(a),-.69+3.39*y+.51*A.z,r*sin(a));
-    size=.046+.027*D.z+.037*beat(idx);
+    size=.046+.027*D.z+.037*lightBand(idx);
     paint=mix(vec3(1.,.71,.13),dye[2],.81*y);
-    alpha=falloff(y)*(.267+.24*D.x+.18*beat(idx))*(1.-.47*y);
+    alpha=falloff(y)*(.267+.24*D.x+.18*lightBand(idx))*(1.-.47*y);
   `
   );
   // Hinged pairs of wings pivot about the thorax.
@@ -620,7 +648,9 @@ export function murmuration(models, seed) {
       if(depth>0.){
         vec2 sea=vec2(uv.x,1.)/max(.084,depth+.08);
         vec4 a=fieldAt(neuralA,field2,8,sea*vec2(2.,4.)+.14*swift);
-        facet=noise(sea*vec2(2.1,15.)+.46*a.xz+clock*.57);
+        // Wing beats spread through the flock as the wind wrinkles
+        // the water under it. The shoreline stays attached.
+        facet=noise(sea*vec2(2.1,15.)+.46*a.xz+clock*.57+.69*strain().zy*a.zx);
         p.y=2.*shore-p.y+(.023+.017*mass.y)*(facet-.39)+.011*a.z;
         p.x+=.032*a.x+.061*facet-.023;
       }
@@ -630,7 +660,7 @@ export function murmuration(models, seed) {
       float d=length(p-sun);
       vec2 q=(p+vec2(.007*clock,0.))*vec2(6.5,34.)+salt;
       vec4 clouds=fieldAt(neuralA,field3,8,q*.45);
-      float cloud=fbm(q+clouds.xz*.46+fbm(q*.54)+vec2(.119*lean.y,.147*mass.x));
+      float cloud=fbm(q+clouds.xz*(.46+.16*strain().y)+fbm(q*.54)+vec2(.119*lean.y,.147*mass.x));
       cloud+=.053*wash.z*clouds.z+.048*reverb.x*clouds.y;
       if(night){
         color+=vec3(.093,.17,.29)*bell(d*4.3);
@@ -708,8 +738,15 @@ export function murmuration(models, seed) {
         +.27*movement.w+.39*D.y+.81*width*eddy.y;
       z=-2.64+2.12*cos(angle+.47*turn1)+1.56*C.x+1.36*E.z+.77*A.z;
     }
+    // In a wheel the first and last birds are neighbours. Pass a
+    // closed wave around the rim, or part the two streams in flight.
+    vec3 gust=chordAt(cove.y==2.?.5+.5*cos(tau*group):group,group);
+    float front=group*tau-turn1;
+    x+=.24*gust.x*eddy.x+.17*strain().x*cos(front);
+    y+=.22*gust.x*eddy.y+.33*gust.y*sin(arc*2.)+
+      (.22*strain().y+.084*inflect.y)*sin(front);
     vec3 focal=vec3(x,y,z);
-    float flap=sin(12.*swift+id*6.7+.42*B.w+3.*beat(idx));
+    float flap=sin(12.*swift+id*6.7+.42*B.w+3.*beat(idx)+1.83*gust.z);
     float wings=.62+.46*A.x+.23*F.y;
     float tip=.77*flap*bend+.52*sin(bend*pi);
     vec3 bird=vec3(s,tip+.22*st.y*(1.-.79*bend),st.y*.44*(1.-bend));
@@ -759,7 +796,7 @@ export function dunes(models, seed) {
       vec3 sky=mix(glow,top,smoothstep(.0,.458,h));
       sky=mix(sky,top*.437,smoothstep(.36,1.,h));
       vec2 q=vec2(uv.x,1.)/max(.11,h+.13)+salt+.012*swift;
-      float bank=fbm(q*vec2(2.46,5.1)+noise(q));
+      float bank=fbm(q*vec2(2.46,5.1)+noise(q)+.171*strain().yx*sin(4.*uv.yx+.17*swift));
       float cloud=smoothstep(.51,.75,bank)*min(.87,2.4*h);
       sky=mix(sky,dark?vec3(.058,.052,.141):flight.x==2.?vec3(1.3,.195,.073):vec3(1.42,.76,.47),cloud);
       vec2 face=uv-vec2(-flight.y*.356,.159+.097*flight.w);
@@ -831,7 +868,7 @@ export function dunes(models, seed) {
     float elevation(vec2 x){
       vec2 q=x*vec2(.31,.47);
       vec4 wind=fieldAt(neuralA,field1,16,q*.42+vec2(swift*.059,0.));
-      float peak=q.y+sin(q.x+.44*sin(q.y*.68))+.72*sin(q.x*.49+q.y*.39)+.29*wind.y+.138*wash.y;
+      float peak=q.y+sin(q.x+.44*sin(q.y*.68)+.083*strain().x*wind.x)+.72*sin(q.x*.49+q.y*.39)+.29*wind.y+.138*wash.y;
       float slip=1.-sqrt(max(.0,1.-.9999*cos(peak)));
       return (1.69+.117*mass.x)*slip+.49*sin(q.y+.77*q.x)+.48*wind.z+.67*sin(.58*q.x-q.y*.43);
     }
@@ -854,7 +891,7 @@ export function dunes(models, seed) {
     vec3 sun=normalize(vec3(-.95*flight.y,.32,-.51));
     float d=dot(n,sun);
     vec4 grains=fieldAt(neuralB,field2,8,at.xz*.62+vec2(clock*.17,0.));
-    float undulation=sin(at.x*14.+at.z*8.+grains.z*3.+noise(at.xz)*5.);
+    float undulation=sin(at.x*14.+at.z*8.+grains.z*3.+noise(at.xz)*5.+1.72*strain().z*sin(1.34*at.x-.87*at.z));
     float dust=hash21(floor(at.xz*136.));
     vec3 base=mix(vec3(.158,.042,.056),vec3(.75,.22,.044),smoothstep(-.08,.15,d));
     base+=vec3(.94,.39,.13)*sat(d);
@@ -883,7 +920,9 @@ export function dunes(models, seed) {
     `
     vec2 pos=vec2(-14.+28.*fract(id*.7283+swift*.059),7.-25.*fract(id*.01371));
     float h=.24+.87*C.y+.42*A.z+.48*E.y+.42*beat(idx);
-    p=vec3(pos.x,elevation(pos)+h,pos.y);
+    vec3 gust=chordAt((pos.x+14.)/28.,.071*pos.y);
+    pos.x+=.57*gust.y+.24*gust.z+.42*strain().y*cos(pos.y+.71*swift);
+    p=vec3(pos.x,elevation(pos)+h+.27*gust.z+.16*gust.x,pos.y);
     size=.03+.017*F.x;
     paint=flight.x==1.?vec3(.31,.65,.91):vec3(1.,.52,.16);
     alpha=.51*bell(1.13*h)*shimmer(beat(idx));
@@ -926,7 +965,11 @@ export function dunes(models, seed) {
       float r=pow(max(.0,sin(pi*y)),.544)*(.68+.49*y);
       r+=.192*(1.-y)*(1.-y);
       r*=.986-.018*cos(a*16.);
-      p=vec3(r*sin(a),y*2.34-1.19,r*cos(a));
+      // A burner pulse takes up slack from the mouth to the top
+      // of the envelope, then the gores ripple under a side wind.
+      vec3 puff=chordAt(y,.382*id);
+      r*=1.+y*(.067*puff.x+.027*puff.z*cos(16.*a));
+      p=vec3(r*sin(a)+.13*y*puff.y,y*2.34-1.19,r*cos(a));
       paint=mix(dye[2],dye[1],smoothstep(-.43,.56,C.y+.67*A.z));
       alpha=beat(craft)+.17*F.y;
       p=(gondola[craft]*vec4(p,1.)).xyz;
@@ -998,7 +1041,7 @@ export function dunes(models, seed) {
         0.097 * t + v[6],
         0.083 * Math.sin(0.51 * t + j * 0.38)
       );
-      flame.scale.y = 0.19 + air + 0.16 * Math.sin(11.1 * t + j);
+      flame.scale.y = 0.19 + 0.31 * w.stroke.part(0, 0, 0.382 * j) + air + 0.16 * Math.sin(11.1 * t + j);
     });
   }
   w.updates.push(() => {

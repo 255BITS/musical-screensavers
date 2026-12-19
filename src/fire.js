@@ -1,3 +1,4 @@
+import { strikesGLSL } from './radio/conduction.js';
 import { lightingGLSL } from './lighting.js';
 import * as T from 'three';
 import { uniform, shader, billboards, additive, noCull } from './world.js';
@@ -15,6 +16,7 @@ void main(){
 }
 `;
 const fireFragment = /* glsl */ `
+${strikesGLSL}
 ${fieldsGLSL}
 uniform int flameRow;
 varying vec2 v;
@@ -26,9 +28,14 @@ void main(){
   vec2 p=vec2(v.x*2.-1.,v.y);
   float base=1.-smoothstep(.66,1.,abs(p.x));
   vec4 bed=fieldAt(neuralA,flameRow,16,vec2(p.x*2.6+t*.17,1.37*t));
-  float height=(.67+.28*heat+.051*sound.x+.092*sound.w+.116*bed.y)*(1.-.33*abs(p.x));
+  float height=(.67+.28*heat+.009*sound.x+.017*sound.w+.038+.116*bed.y)*(1.-.33*abs(p.x));
   float y=p.y/max(.36,height);
+  // A puff splits the flame at the log, then folds the two tongues
+  // towards one another. The treble catches sparks above the fire.
+  vec3 draught=chordAt(p.y,p.x*.42+.21*layer);
   float x=p.x+(.228*bed.z+.13*windShift)*y*y;
+  x+=y*(.093*draught.y*sin(p.x*6.+bed.w)+.061*draught.x*bed.x);
+  y+=.043*draught.x*y*cos(9.*p.x)+.061*draught.z*bed.z*y;
   // The first network outputs set column width, lift and lean. Its
   // second head curls and breaks up the leading edge as it rises.
   vec2 feed=vec2(x*3.16,y*2.52-t*1.48);
@@ -56,6 +63,7 @@ void main(){
 `;
 
 const emberVertex = /* glsl */ `
+${strikesGLSL}
 ${lightingGLSL}
 ${fieldsGLSL}
 uniform int kindleRow;
@@ -77,7 +85,7 @@ void main(){
   vec3 pt=vec3(motion.x*(.944-.42*q),q*motion.y, motion.z);
   pt.x+=q*(.158*sin(4.48*age+seed)+.18*windShift+.075*sin(15.*age+phase));
   pt.z+=.135*sin(1.47*phase+age*5.14);
-  pt.y+=q*.22*strike.x;
+  pt.y+=q*(.22*strike.x+.42*partAt(2.,q,motion.w));
   pt+=q*vec3(.381*spark.x,.251*spark.y+.253*thermal.x,.239*spark.z);
   float strength=smoothstep(0.,.076,age)*(1.-smoothstep(.449,.999,age));
   float swarm=.5+.5*sin(seed+phase+clock*.76);
@@ -128,7 +136,8 @@ export function fire(w, x, y, z) {
   const ash = noCull(g, m, 6);
   ash.position.set(x, y + 0.131, z + 0.035);
   w.scene.add(ash);
-  let intensity = 0.48,
+  let warmth = 0,
+    intensity = 0.48,
     goal = 0.48,
     wait = 0;
   const tint = w.uniforms.localTint.value[0];
@@ -140,7 +149,11 @@ export function fire(w, x, y, z) {
       wait = 0.581 + 0.342 * v[5];
     }
     intensity += (goal - intensity) * (1 - Math.exp(-dt * 4.41));
-    heat.value = intensity + 0.12 * air.spectrum.bass + 0.086 * air.pulse + 0.21 * air.accent.body;
+    // The room follows the coals. Let the fast attacks travel through
+    // the individual flame tongues and drifting sparks instead.
+    const fuel = 0.16 * air.spectrum.bass + 0.23 * air.accent.body;
+    warmth += (fuel - warmth) * (1 - Math.exp(-dt * 0.86));
+    heat.value = intensity + warmth;
     const l = 2.817 + heat.value * 2.225 + 0.301 * Math.sin(t * 7.73);
     tint.set(l, l * 0.227, l * 0.041, 1.47);
   });

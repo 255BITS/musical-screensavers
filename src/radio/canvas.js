@@ -14,7 +14,7 @@ import { paper } from '../pad.js';
 // Flat illustrations for browsers without accelerated WebGL. All scenes
 // use the same music interpretation, director and three learned fields
 // as their 3D counterparts. Reuse one layer to draw the departing view.
-function sheet(models, row) {
+function sheet(models, row, stroke) {
   const { name, seed } = row;
   const rng = random(seed);
   const air = new Currents(models, random(seed ^ 2145));
@@ -35,6 +35,7 @@ function sheet(models, row) {
   ];
   const colors = hues[Math.floor(clamp(0.5 + 0.37 * driver.pose[9] + 0.21 * driver.pose[6], 0, 0.9999) * 4)];
   const data = {
+    stroke,
     design: driver.pose.slice(),
     a: fields[0],
     b: fields[1],
@@ -44,6 +45,8 @@ function sheet(models, row) {
     meter,
     ...motion.response,
     m: motion.resonance,
+    lightLevel: meter.lightLevel,
+    lightBands: meter.lightBands,
     v: motion.pose,
   };
   const advance = paperClock((dt, music) => {
@@ -55,7 +58,8 @@ function sheet(models, row) {
   });
   return (pad, music, now) => {
     const { c, rect, gradient } = pad;
-    motion.read(advance(row.elapsed, music, now));
+    data.historyBlend = advance(row.elapsed, music, now);
+    motion.read(data.historyBlend);
     const { width, height } = c.canvas;
     const s = Math.min(height / 900, width / 1090);
     c.save();
@@ -76,7 +80,7 @@ function sheet(models, row) {
         h * (fields[2][i][2] + 0.61 * fields[1][i][2]) +
         0.047 * h * Math.sin(t * 0.56 + i + 0.71 * tideOut[2]) +
         0.034 * h * tideIn[3];
-      const size = 1.6 + 0.68 * fields[2][i][0] + meter.values[i % 12] * 1.29;
+      const size = 1.6 + 0.68 * fields[2][i][0] + meter.lightBands[i % 12] * 1.29;
       rect(x, y, size, size, '#bedff246');
     }
     c.translate(49 * v[4] + 11 * tideOut[0], 28 * v[5] + 8 * tideOut[3]);
@@ -93,7 +97,7 @@ export function visualCanvas(canvas, models, seed, crossing) {
   const program = new Playlist(seed, only, models.nets.setlist);
   const pad = paper(canvas.getContext('2d', { alpha: false }));
   const overlay = paper(crossing.layer);
-  const prepare = (row) => (row.sketch ??= sheet(models, row));
+  const prepare = (row) => (row.sketch ??= sheet(models, row, crossing.stroke));
   return {
     get pose() {
       return program.current.pose;

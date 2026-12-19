@@ -14,11 +14,12 @@ export function manta(models, seed) {
   const pose = `
     uniform vec4 wingPlan;
     vec3 pivot;
-    float phase,span,scale;
+    float phase,span,scale,seat;
     mat2 bank,face;
     void ray(int n){
       readFields(n*73+16);
       float i=float(n);
+      seat=.38*i;
       phase=(wingPlan.w+.13*cos(i+salt))*swift+i*1.27+.86*A.w+.38*B.x;
       span=3.96+.31*A.x+.24*movement.y;
       scale=1.;
@@ -44,12 +45,16 @@ export function manta(models, seed) {
     }
     vec3 wing(float x,float v,float side){
       float u=abs(x);
-      float s=sin(phase-1.74*u-1.06*mix(v,.61,u*u));
+      // A pressure wave crosses the spar. Let the trailing edge
+      // catch up after the leading edge and fold the two tips in turn.
+      vec3 flap=chordAt(.61*u+.34*v*(1.-u),seat+.23*x);
+      float s=sin(phase-1.74*u-1.06*mix(v,.61,u*u)+.42*flap.y);
       float fin=smoothstep(.066,1.08,u);
       float leading=1.43-1.86*pow(u,1.29)+.214*bell((u-.174)*11.);
       float trailing=-.43-1.86*pow(1.-u,2.44);
-      float h=1.53*fin*s*(.92+.16*wash.y+.16*punch.x);
+      float h=1.53*fin*s*(.92+.16*wash.y+.217*strain().x);
       h+=.086*fin*cos(phase-7.*v)*(1.-u)+.067*sin(phase-5.*v)*(1.-u);
+      h+=fin*(-.46*flap.x+.37*flap.z*(v-.37)*(1.-u)+.21*flap.z*u*u);
       float belly=.35*bell(u*4.)+.066*(1.-u);
       float thick=belly*sqrt(max(0.,sin(v*pi)));
       h+=side*thick;
@@ -92,7 +97,7 @@ export function manta(models, seed) {
     if(paint.y>0.){
       skin+=dye[1]*(.18*stripe+.066*signal*signal+.23*fringe);
       skin+=dye[2]*spot*(.51+.92*glintHit.z+2.27*fire+.38*glintHit.w);
-      skin+=dye[2]*stripe*fire*(.3+.56*punch.y);
+      skin+=dye[2]*stripe*fire*(.3+.56*lightLevel.y);
     }else{
       float crease=y-1.6*x*x;
       float gill=pow(.5+.5*cos(96.*crease),7.)*smoothstep(.14,.21,crease)*
@@ -267,7 +272,7 @@ export function manta(models, seed) {
     p+=.19*silk.xyz+vec3(.365*seed.x,.23*seed.z,.1)*x;
     size=.013+.026*fract(id*.3731);
     paint=mix(dye[2],dye[1],sat(.5+.51*seed.z));
-    alpha=falloff(x)*(.163+.254*beat(int(11.*x))+.29*punch.z);
+    alpha=falloff(x)*(.163+.254*lightBand(int(11.*x))+.29*lightLevel.z);
   `,
     { code: pose, points: true }
   );
@@ -310,7 +315,8 @@ export function cuttle(models, seed) {
       id=float(idx);
     }
     float shape(float x){
-      return pow(max(.0,sin(pi*x)),.63)*(.86+.31*x+.077*punch.x+.081*sin(1.6*swift));
+      float jet=partAt(0.,1.-x,partner*.5);
+      return pow(max(.0,sin(pi*x)),.63)*(1.-.102*jet)*(.86+.31*x+.077*punch.x+.081*sin(1.6*swift));
     }
     vec3 mantle(float x,float a){
       float r=shape(x);
@@ -332,7 +338,7 @@ export function cuttle(models, seed) {
       return q;
     }
     float finWave(float x){
-      return sin(33.*x+4.67*swift+.29*sin(11.*x-.74*swift)+.42*inflect.z+2.29*partner);
+      return sin(33.*x+1.38*partAt(1.,1.-x,partner*.5)+4.67*swift+.29*sin(11.*x-.74*swift)+.42*inflect.z+2.29*partner);
     }
   `;
   const skin = { code: swim + globe, fragmentCode: normals, fragment: pigment };
@@ -391,7 +397,7 @@ export function cuttle(models, seed) {
     float light=sat(.51+.55*dot(n,normalize(vec3(-.35,1.,.36))));
     float beat=bell(6.3*(x+.43-1.86*fract(response/tau)))*(.38+.84*punch.w);
     vec3 color=pigment*(.26+.8*light*light)+edge*vec3(.19,.32,.67);
-    color+=dye[2]*beat*(.19+.91*spots+.32*pale)+.23*punch.z*emerald;
+    color+=dye[2]*beat*(.19+.91*spots+.32*pale)+.23*lightLevel.z*emerald;
     gl_FragColor=vec4(color,1.);
   `,
     }
@@ -474,6 +480,9 @@ export function cuttle(models, seed) {
     float wiggle=sin(phase+7.1*x);
     float strike=pow(.5+.5*sin(.61*swift+1.21*movement.w+.44*mass.x+partner*pi),6.);
     float reach=j==2?1.81+.79*strike:1.21+.22*C.x;
+    float dart=partAt(2.,x,id*.1);
+    reach+=(j==2?.47:.11)*dart;
+    angle+=.31*dart*x*side;
     float t=x*(1.+.136*wiggle);
     float r=.149*pow(1.-x,1.31)+.019+(j==2?.136*bell(14.*(x-.89)):0.);
     float spread=.39+.35*x+.16*B.x+.14*wash.w+.19*sin(phase*.61)*x;
@@ -482,7 +491,7 @@ export function cuttle(models, seed) {
         spread*sin(angle)+.21*t*cos(phase+6.*x)+r*cos(a));
     p=cruise(p);
     paint=vec3(x,st.y*.36,.92+.31*A.x+.39*E.w);
-    alpha=1.+.32*bell(11.*(x-fract(.48*swift+.18*D.y)))*punch.w;
+    alpha=1.+.32*bell(11.*(x-fract(.48*swift+.18*D.y)))*lightLevel.w;
   `,
     skin
   );
@@ -501,7 +510,7 @@ export function cuttle(models, seed) {
     p=cruise(q)+age*(vec3(-5.6*facing,.9*sin(k*8.+swift),.35)+1.4*A.xyz+.63*F.xyz);
     size=.013+.026*fract(id*.372);
     paint=mix(dye[2],dye[1],sat(.42+.61*E.y+.28*wash.x));
-    alpha=falloff(age)*(.184+.36*punch.z+.23*beat(idx));
+    alpha=falloff(age)*(.184+.36*lightLevel.z+.23*lightBand(idx));
   `,
     { code: swim, points: true }
   );

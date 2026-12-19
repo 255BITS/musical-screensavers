@@ -3,10 +3,12 @@ import { NeuralAtlas } from './neural.js';
 import { random } from './random.js';
 import { Take } from './score.js';
 import { Currents } from './weather-code.js';
+import { Strokes } from './radio/stroke.js';
 import { silence } from './audio.js';
 import { vec } from './craft.js';
 import { glowVertex, glowFragment, solidVertex, solidFragment } from './shaders.js';
 
+const resting = new Strokes();
 export const uniform = (value) => ({ value });
 export function shader(uniforms, vertexShader, fragmentShader, extra = {}) {
   return new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader, ...extra });
@@ -56,6 +58,7 @@ export function world(models, options = {}) {
     ...(typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA ? { muteLamp: uniform(0) } : {}),
     expressRow: uniform(0),
     ...atlas?.uniforms,
+    voices: uniform(null),
     sound: uniform(new T.Vector4()),
     strike: uniform(new T.Vector4()),
     chase: uniform(new T.Vector4()),
@@ -159,6 +162,7 @@ export function world(models, options = {}) {
     uniforms,
     material,
     glowMesh,
+    stroke: resting,
     point,
     models,
     look,

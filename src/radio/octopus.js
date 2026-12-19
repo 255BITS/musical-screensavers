@@ -7,14 +7,19 @@ import { visitors, pursuit } from './encounters.js';
 import { seaAngels, coat } from './sea-angels.js';
 
 const knots = 97;
+// The model stores the arms in mirrored pairs. Play in the order
+// around the web, from right to left as in the Canvas drawing. A
+// short step should land on a neighbour, including on the suckers.
+const seats = [4, 3, 5, 2, 6, 1, 7, 0];
 
 // Integrate *directions*, not displacements. Each segment retains its
 // length as a wave travels from the muscular crown into a coiled tip.
 // Arms, cups and the interbrachial web read a single spine texture.
-export function poseArms(coords, arms, time, pose, meter, visitor) {
+export function poseArms(coords, arms, time, pose, meter, visitor, stroke) {
   const { mass: punch, wash, lean: inflect, tideOut, tideIn } = meter.response;
   const stride = 4 * knots;
   for (let i = 0; i < 8; i++) {
+    const seat = seats[i] / 8;
     const reach = visitor?.arm === i ? visitor.look : 0;
     const j = i >> 1,
       side = i % 2 ? 1 : -1;
@@ -56,6 +61,17 @@ export function poseArms(coords, arms, time, pose, meter, visitor) {
         0.17 * v[5] +
         0.15 * roll * Math.cos(theta) +
         0.14 * swell * inflect[1];
+      // The crown folds on a kick. Bowed notes bend a group of elbows
+      // out of plane. The answering curl moves around to a different tip.
+      if (stroke) {
+        const bass = stroke.part(0, 0.7 * u, seat);
+        const bow = stroke.part(1, u, seat);
+        const flick = stroke.part(2, u, seat);
+        // Opposing bends at the elbow and tip keep the arm in the
+        // web while making the kick readable through the drifting body.
+        theta += swell * (bass * (0.39 - 0.61 * u) + 0.28 * bow * wave + 0.96 * flick * curve * roll);
+        forward += swell * (0.32 * bow * (1 - 0.73 * u) + 0.103 * flick * wave);
+      }
       // Unroll the outer arm toward the swimmer. Bend from the shoulder
       // and retain a small curl at the tip. Segment lengths stay fixed.
       if (reach > 0) {
@@ -123,7 +139,7 @@ export function octopus(models, seed) {
   w.updates.push(() => {
     const trail = pursuit(guest, w.time, w.movement.response.tideIn);
     if (guest.count) gaze.value.set(trail.x, trail.y, trail.z, trail.look);
-    poseArms(cords, arms, w.time, w.movement.pose, w.movement, trail);
+    poseArms(cords, arms, w.time, w.movement.pose, w.movement, trail, w.stroke);
     texture.needsUpdate = true;
   });
 
@@ -147,8 +163,7 @@ export function octopus(models, seed) {
     p=base+r*up*pad;
     float flash=bell(8.*(x-fract(.49*swift+.079*id+.05*F.w)))*falloff(x);
     paint=vec3(x*1.49+.08*A.x,st.y+.08*C.y,.93+.44*C.z+.29*E.y-.73*x+.56*flash);
-    paint.z+=.57*nerve.r;
-    alpha=.94+.41*flash+.17*D.x+.51*nerve.r;
+    alpha=.94+.41*flash+.17*D.x;
   `,
     surface
   );
@@ -188,14 +203,15 @@ export function octopus(models, seed) {
     float t=st.x*tau;
     float width=.335*r*(.96+.14*C.x+.17*beat(number));
     vec3 disk=axis*sin(t)+side*cos(t);
+    const int seats[8]=int[8](${seats});
+    float grip=partAt(2.,x,float(seats[arm])/8.);
+    width*=1.+.23*grip;
     float lip=bell(4.7*(st.y-.66));
     p=base+up*r*(1.02+.27*lip)+disk*st.y*width;
     float spark=bell(7.*(k-fract(.52*swift+.06*float(arm))))*falloff(k);
     paint=mix(vec3(.28,.035,.116),vec3(1.,.46,.29),.84*lip);
     paint=mix(paint,dye[2],sat((.19+.88*spark+.38*glintHit.z)*lip+.15*A.z));
-    vec4 nerve=excitationAt(2.,k+.11*D.w);
-    paint=mix(paint,dye[2],nerve.r*.86*lip);
-    alpha=.86+.42*spark+.21*F.x+nerve.r*.71;
+    alpha=.86+.42*spark+.21*F.x;
   `,
     {
       code: spine,
@@ -207,8 +223,8 @@ export function octopus(models, seed) {
   `,
     }
   );
-  // Small wakes of plankton on the outer edge of each arm. The high
-  // bands pick out individual pinpricks in the thinning ribbons.
+  // Wake follows the same anatomical order as the web. A high note
+  // peels plankton out from the arm as it reaches the curling tip.
   scatter(
     w,
     6144,
@@ -218,10 +234,12 @@ export function octopus(models, seed) {
     float turn=.33*id+.52*x-.713*swift;
     frame(arm,x,turn);
     p=base+up*(r+.12+.26*x)+vec3(.56*side.xy*D.w,-.23);
-    p+=x*x*(A.xyz+E.xyz)*.67;
+    const int seats[8]=int[8](${seats});
+    float peel=partAt(2.,x,float(seats[arm])/8.);
+    p+=x*x*(A.xyz+E.xyz)*.67+peel*x*(.45*up+.33*side*F.x);
     size=.011+.038*fract(id*.184);
     paint=mix(dye[2],dye[1],sat(.58+.47*C.y));
-    alpha=falloff(x)*(.133+.42*beat(arm+4)+.48*punch.z)*(.61+.48*F.x);
+    alpha=falloff(x)*(.133+.42*lightBand(arm+4)+.48*lightLevel.z)*(.61+.48*F.x);
   `,
     { points: true, code: spine }
   );

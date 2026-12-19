@@ -1,3 +1,4 @@
+import { strikesGLSL } from './radio/conduction.js';
 import * as T from 'three';
 import { vec, surface, Parts } from './craft.js';
 import { random, mix } from './random.js';
@@ -26,6 +27,7 @@ void main(){
 }
 `;
 const skyFragment = /* glsl */ `
+${strikesGLSL}
 ${noiseGLSL}
 ${fieldsGLSL}
 ${accents}
@@ -70,7 +72,7 @@ void main(){
   float note=mix(bands[k],bands[min(k+1,11)],smoothstep(0.,1.,fract(key)));
   float bend=.019*snowWind.y+.022*snowWind.x*cos(5.*x+.58*fold.w)+.067*fold.x+.039*fold.y+.018*ray.y+.026*note-.01*sound.x;
   float bottom=.155+bend+.042*grade.y+.059*sin(x*2.1-t*.154+.78*fold.w);
-  float altitude=h-bottom;
+  float altitude=h-bottom-.027*partAt(1.,.5+.47*x,x*.57)*sin(7.*x+fold.w);
   float column=sat(.49+.29*ray.w+.25*ray.x+.14*fold.z);
   float strength=(.24+.76*sq(.5+.5*sin(x*3.8+t*.12+.51*fold.y)))*column;
   float folded=altitude+.013*sin(33.*x+t*.21+1.81*fold.x);
@@ -205,6 +207,7 @@ export function peaks(w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}
 }
 
 const snowVertex = /* glsl */ `
+${strikesGLSL}
 ${fieldsGLSL}
 uniform int frostRow;
 uniform float clock;
@@ -231,6 +234,10 @@ void main(){
   v.z+=(cos(turn*.83+facet.w)*flutter+.23*facet.x)*pace;
   vec3 center=offset+cameraPosition*follow;
   v=mod(v,volume)-.5*volume+center;
+  // A patch of snow lifts, curls in the crosswind and settles back.
+  vec3 swish=chordAt(.5+.48*sin(.37*v.x),v.z*.078+.037*v.x);
+  v.x+=.127*swish.y*cos(v.y)+.093*swish.z*crystal.z;
+  v.y+=.121*swish.x+.061*swish.z*facet.x;
   vec4 eye=viewMatrix*modelMatrix*vec4(v,1.);
   float depth=-eye.z;
   float defocus=1.-smoothstep(.52,4.38,depth);
@@ -323,6 +330,7 @@ void main(){
 }
 `;
 const waterFragment = /* glsl */ `
+${strikesGLSL}
 ${fieldsGLSL}
 uniform int swellRow;
 uniform float clarity;
@@ -350,6 +358,8 @@ void main(){
   float radial=length(p-vec2(ripple.y,-1.17))-age*6.51;
   float ring=exp(-abs(radial)*1.562-age*.828)*sin(radial*10.6+wave.y*.7);
   delta.y+=ring*.018*waves*(.83+.32*wave.x);
+  vec3 bow=chordAt(.072*abs(p.y),.067*p.x);
+  delta+=waves*vec2(.009*bow.y*wave.z,.017*bow.x*sin(4.6*p.y+wave.x)+.008*bow.z*capillary.x);
   // Stretch the reflected lights down the changing slopes. Reuse the
   // same three taps at every resolution, even in the 60 fps train shot.
   float grazing=1.-abs(normalize(cameraPosition-pos).y);

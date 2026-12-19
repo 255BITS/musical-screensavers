@@ -127,7 +127,7 @@ function background(entry, colors, rng, fields) {
   return sheet;
 }
 
-function canvasScene(canvas, models, seed, entry, mode) {
+function canvasScene(canvas, models, seed, entry, mode, stroke) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const rng = random(seed);
   const net = catalog[entry.name];
@@ -138,7 +138,7 @@ function canvasScene(canvas, models, seed, entry, mode) {
   const dial = entry.name === 'midnight' ? dialMotion(emblem) : null;
   const colors =
     entry.phase === 'day' && dial ? palettes.january : palettes[entry.phase] || palettes[entry.name];
-  const paint = celebration(entry, colors, fields);
+  const paint = celebration(entry, colors, fields, stroke);
   const sky = background(entry, colors, rng, fields);
   const motes = fields[2].map((a) => [rng(), rng(), rng(), ...a]);
   const seal = document.createElement('canvas');
@@ -157,6 +157,7 @@ function canvasScene(canvas, models, seed, entry, mode) {
   function draw(t, music, date, event, ending = false, now = t) {
     advance(t, music, now);
     const left = entry.name === 'equinox';
+    const heart = entry.name === 'courtship';
     const seconds = entry.name === 'midnight' ? countdown(date) : null;
     words = greetingFor(event, seconds);
     const s = movement.pose;
@@ -192,8 +193,29 @@ function canvasScene(canvas, models, seed, entry, mode) {
         v = shape[2 * i + 1];
       const gate = 0.5 + 0.5 * sin(2.745 * t + a[6] * 5.2);
       const lag = (1 - gate) * (spread + 21 * air.accent.body) * (0.69 + 0.31 * wave);
-      const px = 383 + u * wings * 294 + lag * a[3] + s[8] * b[1] * 6;
-      const py = 383 - v * 294 + lag * b[2] + s[9] * a[0] * 6;
+      // Only bend the clock's perimeter. Countdown hands must still
+      // read the time. Follow a wing, a heart lobe or a carousel spoke.
+      const seat = Math.atan2(v, u) / TAU;
+      const path = left ? Math.abs(u) : Math.hypot(u, v);
+      // Play the heart from its centre seam out toward both lobes.
+      const kick = stroke.part(0, heart ? Math.abs(u) : path, seat),
+        bow = stroke.part(1, path, seat);
+      const flex = dial ? smooth(0.47, 0.83, path) : 1;
+      const px =
+        383 +
+        flex * (u * (left ? 52 : 19) * kick - 21 * v * bow) +
+        u * wings * 294 +
+        lag * a[3] +
+        s[8] * b[1] * 6;
+      const py =
+        383 -
+        flex *
+          (26 * u * bow +
+            (left ? 27 * Math.abs(u) : 17 * v) * kick +
+            13 * b[1] * stroke.part(2, path, seat)) -
+        v * 294 +
+        lag * b[2] +
+        s[9] * a[0] * 6;
       const r = 1.76 + 1.48 * gate + 0.717 * b[5] + 0.39 * air.level;
       ink.fillStyle = colors[3 + (i % 3)];
       ink.globalAlpha = 0.127;
@@ -226,8 +248,13 @@ function canvasScene(canvas, models, seed, entry, mode) {
     ctx.globalCompositeOperation = 'lighter';
     for (const a of motes) {
       const k = (a[1] + (air.fall + 0.3 * movement.tempo) * (0.033 + 0.023 * a[2])) % 1;
-      const px = (a[0] - 0.5) * width + 38 * sin(t * 0.87 + a[4] * 6.913) + 32 * a[5] + 22 * air.wind;
-      const py = (entry.name === 'midnight' ? 1 - k : k) * h - h * 0.5;
+      const px =
+        (a[0] - 0.5) * width +
+        43 * stroke.part(1, k, a[0]) * a[4] +
+        38 * sin(t * 0.87 + a[4] * 6.913) +
+        32 * a[5] +
+        22 * air.wind;
+      const py = -28 * stroke.part(2, k, a[0]) + (entry.name === 'midnight' ? 1 - k : k) * h - h * 0.5;
       ctx.fillStyle = colors[a[8] > 0.26 ? 5 : a[8] < -0.14 ? 3 : 4];
       ctx.globalAlpha = clamp(0.391 + 0.217 * a[3] + 0.125 * air.sparkle);
       if (entry.name === 'courtship') {
@@ -290,6 +317,7 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
     mixing = true;
     fit();
   });
+  paper.stroke = resonate.stroke;
   fit();
   let entry,
     scene,
@@ -325,10 +353,10 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
               seed,
               event,
               paper,
-              () => canvasScene(canvas, models, seed, event, mode),
+              () => canvasScene(canvas, models, seed, event, mode, paper.stroke),
               mode
             )
-          : canvasScene(canvas, models, seed, event, mode);
+          : canvasScene(canvas, models, seed, event, mode, paper.stroke);
     if (previous) paper.begin(previous, name(), quick ? 0.748 : 1.74);
   }
   let small;
@@ -354,6 +382,7 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
     },
     draw(t, music = silence, displayTime) {
       if (MIDWINTER_QA && window.testMusic) music = window.testMusic(t);
+      resonate.play(displayTime ?? t, music);
       paper.motion.listen(t, music);
       const busy = paper.motion.sample();
       if (!busy) {
@@ -384,7 +413,7 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
         paper.c.resetTransform();
       }
       const info = scene.draw(t - origin, music, date, event, false, t);
-      const vibration = resonate(displayTime ?? t, music, paper, name());
+      const vibration = resonate.paint(paper, name());
       const pass = paper.paint();
       mode.cue?.(
         t,

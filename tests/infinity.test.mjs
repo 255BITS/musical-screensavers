@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCanvas } from '@napi-rs/canvas';
+import { Strokes } from '../src/radio/stroke.js';
 import { julia, lava } from '../src/radio/light-sketches.js';
 import { spirals, spiral, orbit, dive } from '../src/radio/infinity.js';
 
@@ -77,6 +78,9 @@ test('Lava and Julia can alternate on the software renderer without sharing orbi
       b: field(),
       d: field(),
       m: zero,
+      lightBands: zero,
+      lightLevel: zero,
+      stroke: new Strokes(),
       punch: zero,
       wash: zero,
       inflect: zero,

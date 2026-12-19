@@ -48,7 +48,7 @@ const lacquer = /* glsl */ `
   vec3 porcelain=vec3(1.,.827,.574)*chalk;
   vec3 lacquer=mix(vec3(.151,.021,.009),dye[0],.32+.47*rough);
   vec3 pigment=mix(porcelain,lacquer,stain*smoothstep(.013,.112,-a));
-  float shimmer=.5+.5*cos(11.8*dot(eye,n)+2.56*tide.x+2.91*grain.y+1.38*wash.z+.61*swift+.53*inflect.z);
+  float shimmer=.5+.5*cos(11.8*dot(eye,n)+2.56*tide.x+2.91*grain.y+1.38*wash.z+.61*swift+.53*inflect.z+1.76*strain().z*cos(v));
   vec3 pearl=mix(dye[1],dye[2],shimmer);
   float interior=1.-smoothstep(.08,.79,cos(v)*.53+.46);
   pigment=mix(pigment,mix(vec3(.55,.42,.38),pearl,.49)*chalk,interior*.81);
@@ -58,7 +58,7 @@ const lacquer = /* glsl */ `
   float sheen=(.27+.25*mass.y+.28*punch.z)*wave;
   float shadow=smoothstep(.76,1.,x);
   vec3 lighted=pigment*(light+.1*grain.x+.16*wash.x+.12*mass.y)*(.46+.54*smoothstep(.2,.89,x));
-  lighted+=pearl*(.17*rim+.48*sheen*interior+.78*gloss*(.57+punch.w)+.064*tide.z);
+  lighted+=pearl*(.17*rim+.48*sheen*interior+.78*gloss*(.57+lightLevel.w)+.064*tide.z);
   lighted*=.49+.47*facing;
   float edge=bell(115.*(x-.993));
   lighted+=vec3(.48,.26,.061)*edge*(.57+.38*glintHit.z);
@@ -256,13 +256,16 @@ export function nautilus(models, seed) {
     float phi=tau*fract(id*.618);
     float height=.29+.55*fract(id*.341);
     float power=beat(idx);
-    float fan=.77+.28*A.y+.07*mass.x+.12*power;
+    // First draw the tentacles back into the hood on a jet, then
+    // spread a sector of feelers and coil the fine ends.
+    vec3 fans=chordAt(x,phi/tau);
+    float fan=.77+.28*A.y+.07*mass.x+.12*power+.32*fans.y*x+.23*strain().y*x;
     float time=swift*(.97+.17*sin(id))+.85*C.w+phi;
     float wave=sin(time-6.47*x+.77*D.z);
     float r=(.16+.46*x+.53*x*x)*height;
-    float stretch=1.67+.64*C.x+.38*A.z+.16*movement.x+.104*breath;
+    float stretch=1.67+.64*C.x+.38*A.z+.16*movement.x+.104*breath-.36*fans.x;
     float curl=smoothstep(.43,1.,x)*(.16+.11*C.w);
-    float angle=7.7*x-2.82+.74*D.w+.62*sin(time*.74);
+    float angle=7.7*x+1.87*fans.z-2.82+.74*D.w+.62*sin(time*.74);
     vec2 feel=vec2(cos(phi),sin(phi));
     float width=(.047+.016*E.z)*(.14+pow(1.-x,.76));
     p=vec3(1.74+stretch*x+curl*(cos(angle)-.67),
@@ -280,7 +283,7 @@ export function nautilus(models, seed) {
     float gleam=.45+.45*n.y;
     float spots=.5+.5*sin(34.*st.x+2.3*paint.x);
     vec3 c=mix(vec3(.59,.133,.065),vec3(.92,.66,.37),.12+.53*spots+.28*paint.x);
-    c*=.46+.67*gleam+.22*punch.y+.31*paint.z;
+    c*=.46+.67*gleam+.22*lightLevel.y+.31*paint.z;
     c+=dye[1]*smoothstep(.61,1.,st.x)*(.28+.34*paint.y+.26*glintHit.z);
     gl_FragColor=vec4(c,1.);
   `,
@@ -294,7 +297,7 @@ export function nautilus(models, seed) {
     p=vec3(9.27*A.x+2.2*C.z+.32*sin(.81*swift+id),age*11.-5.5,-4.+4.51*F.y);
     size=.025+.16*pow(fract(id*.1473),4.);
     paint=mix(dye[2],vec3(.63,.9,.96),.65);
-    alpha=(.23+.24*D.w+.17*punch.z)*falloff(age);
+    alpha=(.23+.24*D.w+.17*lightLevel.z)*falloff(age);
   `,
     {
       fragment: /* glsl */ `
@@ -346,7 +349,7 @@ export function nautilus(models, seed) {
       v = w.movement.pose,
       m = w.movement.response;
     const { glide, tilt, lift, breath } = jet(path, t, m.tideIn);
-    w.uniforms.breath.value = breath;
+    w.uniforms.breath.value = breath + 0.84 * w.stroke.at(0, 0.04);
     w.uniforms.lantern.value = lantern(path, t, m.tideOut);
     animal.position.set(
       facing * (-0.84 + 0.45 * Math.sin(0.26 * t) + 0.27 * v[8] + glide + lead),

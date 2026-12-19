@@ -61,8 +61,9 @@ function cloud(c, width) {
   return shade;
 }
 
-function drawing(canvas, models, seed, entry, row, still) {
+function drawing(canvas, models, seed, entry, row, still, stroke) {
   const air = new Currents(models, random(seed ^ 2145));
+  air.stroke = stroke;
   const take = new Take(models, seed);
   const weather = new WinterMusic(models.nets, seed);
   const inside = row.name === 'hearth';
@@ -117,10 +118,10 @@ export function winterAlbum(canvas, models, seed, entry, paper, musicBox, mode) 
     if (!row.sketch) {
       row.sketch =
         row.name === 'illumination'
-          ? everlight(canvas, models, seed, mode)
+          ? everlight(canvas, models, seed, mode, paper.stroke)
           : row.name === 'musicbox'
             ? musicBox()
-            : drawing(canvas, models, seed, entry, row, program.still);
+            : drawing(canvas, models, seed, entry, row, program.still, paper.stroke);
     }
     row.sketch.begin?.();
   }

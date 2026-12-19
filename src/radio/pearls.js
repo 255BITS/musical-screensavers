@@ -43,7 +43,7 @@ export function opal(models, seed) {
     float age=fract(id*.19871+swift*(.029+.012*cos(id)));
     p=vec3(18.*A.x+7.3*C.y,age*19.-9.5,-6.2+5.76*D.w+.51*E.z);
     size=.019+.068*pow(fract(.776*id),5.);
-    alpha=(.25+.13*B.w+.44*beat(idx))*falloff(age);
+    alpha=(.25+.13*B.w+.44*lightBand(idx))*falloff(age);
     paint=ramp(.57+.24*F.z);
   `,
     { order: 0, points: true }
@@ -82,6 +82,11 @@ export function opal(models, seed) {
     }
     float vibration=.021*sin(7.*position.y+.47*k+swift+.97*B.x)
         +.018*cos(5.*position.x+.37*id-.81*swift+.57*E.z);
+    // A quadrupole squash and two smaller capillary modes. Damp all
+    // three at a shared film so twin bubbles never separate.
+    vec3 wobble=chordAt(.5+.5*position.y,k*.381+.17*position.x);
+    vibration+=.068*wobble.x*(1.-3.*sq(position.y))+.079*wobble.y*position.x*position.z
+                 +.024*wobble.z*cos(13.*position.y+.93*k);
     vec3 q=position;
     q.xy*=vec2(1.+.052*wash.y,1.-.046*wash.y);
     p=center+q*r*(1.+vibration*(.51+.37*mass.z));
@@ -136,7 +141,7 @@ export function opal(models, seed) {
       // follows it backwards across the existing spiral. The normal and
       // the silhouette remain governed by the slower pressure.
       float front=sin(11.*height+3.81*whirl-2.71*swift+.46*inflect.w+k);
-      thickness+=.084*front*punch.x+.052*inflect.y*(1.-incidence);
+      thickness+=.135*front*strain().x+.052*inflect.y*(1.-incidence);
       float phase=thickness*sqrt(max(.01,1.-.553*(1.-incidence*incidence)));
       vec3 color=tint(phase);
       float ridge=bell(7.21*(whirl-.52+.18*neck.w));
@@ -149,11 +154,11 @@ export function opal(models, seed) {
       vec3 rainbow=color*exposure*(.71+.52*whirl)+.13*ink*ridge*(.31+punch.y);
       // Thin contour lines remain legible as the liquid winds up.
       float thread=bell((phase-.01-floor(phase+.49))/max(.026,1.19*fwidth(phase)));
-      rainbow+=color*thread*(.13+.26*punch.z)*smoothstep(.29,.52,incidence);
+      rainbow+=color*thread*(.13+.26*lightLevel.z)*smoothstep(.29,.52,incidence);
       float edge=bell(6.47*incidence);
       float thin=bell(25.*(incidence-.241));
       float corona=bell(10.*(incidence-.51-.061*caustic.x));
-      rainbow+=(.64*edge+.31*thin+.13*corona)*(.55+.28*punch.w)*(ink+vec3(.16));
+      rainbow+=(.64*edge+.31*thin+.13*corona)*(.55+.28*lightLevel.w)*(ink+vec3(.16));
       // Curved reflections move with the view vector instead of sticking
       // to screen coordinates. A narrow second reflection catches treble.
       vec3 h=reflected;
@@ -170,7 +175,7 @@ export function opal(models, seed) {
         front
           ? `
       float fringe=bell(103.*junction)+.31*bell(84.*(junction-.033));
-      rainbow+=fringe*(.65+.18*mass.x+.25*punch.y)*mix(vec3(1.),ink,.56);
+      rainbow+=fringe*(.65+.18*mass.x+.25*lightLevel.y)*mix(vec3(1.),ink,.56);
       vec2 screen=gl_FragCoord.xy*pixelStep;
       vec3 bend=refract(-v,n,1./1.328)+v;
       vec2 v2=(mat3(viewMatrix)*bend).xy;

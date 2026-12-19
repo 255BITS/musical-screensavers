@@ -58,6 +58,9 @@ export function polar(models, seed) {
     vec3 lights(vec2 uv, vec4 ribbon, vec4 ice){
       float x=uv.x, y=uv.y;
       float time=swift*.19;
+      // The bottom of each curtain lifts, the fabric fans, then
+      // the long fine rays comb sideways. Keep the moon stationary.
+      vec3 billow=chordAt(.5+.53*x,.58*x+.26*y);
       float sweep=sin(2.9*x+.69*salt+.62*time+.3*movement.y);
       float bend=.24*cos(6.1*x-salt*.74+.53*time)+.16*ribbon.w;
       vec3 sum=vec3(0.);
@@ -68,27 +71,27 @@ export function polar(models, seed) {
         float z=float(layer)/7.;
         float k=x*arcShape.x*(1.04+.42*z)+.16*cos(time*.42+z*4.)+.28*z;
         float arc=sin(k*6.2+.81*time+.46*ribbon.x+salt)+.39*cos(k*12.7-time);
-        float q=k+.32*arc+.081*ribbon.y+.03*wash.z;
+        float q=k+.041*billow.y*sin(3.7*z+4.*x)+.32*arc+.081*ribbon.y+.03*wash.z;
         float base=.196+arcShape.y+.211*z+.024*bend+.084*clear+.054*arc+.067*sweep+.037*cos(q*7.3+.57*salt-time)
           +.034*ribbon.x+.026*ice.z+.033*movement.x;
         float field=sin(2.6*q-time+.45*ice.z-3.7*z);
-        float v=y-base;
+        float v=y-base-.029*billow.x*cos(2.76*z+x)-.011*strain().x*field;
         float lane=clamp(floor(6.+5.81*sin(2.16*k+.83*z+.24*salt)),0.,11.);
-        float energy=beat(int(lane));
-        float height=.084+.067*yaw+.143*energy+.047*mass.y+.042*field;
+        float energy=lightBand(int(lane));
+        float height=.084+.067*yaw+.143*energy+.047*lightLevel.y+.042*field;
         height+=.023*inflect.y*(.56+.44*field);
         float s=v/max(.082,height);
-        float fine=x+.046*s+.061*sin(4.36*k+.091*s-2.51*z)+.022*ribbon.y;
+        float fine=x+.017*billow.z*sin(4.31*z+s)+.0045*strain().y*cos(4.3*z+q)+.046*s+.061*sin(4.36*k+.091*s-2.51*z)+.022*ribbon.y;
         float ray1=noise(vec2(109.*fine+5.7*time,6.3*z+.09*time+salt));
         float ray2=noise(vec2(421.*fine-6.1*time,11.2*z+salt));
         float beams=.17+.85*ray1*ray1+.25*ray2+.21*energy;
         float haze=exp(-1.86*abs(s))*smoothstep(-.19,.09,s);
         float foot=bell(s*12.5);
         float arch=.47+.27*field+.14*cos(q*3.7+2.41*z)+.17*ice.y;
-        float strength=beams*(.13+.76*arch*arch+.13*punch.y);
+        float strength=beams*(.13+.76*arch*arch+.13*lightLevel.y);
         vec3 color=mix(dye[1],dye[2],smoothstep(.01,1.04,s+.21*z+.15*ribbon.z+.15*wash.x+.184*inflect.x));
         color=mix(color,dye[0],.18*(1.-z)+(.19+.082*inflect.z)*smoothstep(.34,1.21,s));
-        sum+=strength*(color*haze*(.89+.32*mass.z)+.26*dye[1]*foot*(.82+.36*punch.w));
+        sum+=strength*(color*haze*(.89+.32*lightLevel.z)+.26*dye[1]*foot*(.82+.36*lightLevel.w));
       }
       return sum*(.976-.84*clear);
     }
@@ -139,7 +142,7 @@ export function polar(models, seed) {
       vec3 reflection=sky*vec3(.39,.42,.54)*(.62+.51*ripple+.16*swell.w)*exp(-1.57*d)
         +vec3(.004,.013,.031)+.008*dye[1]*path;
       float crest=smoothstep(.77,.98,narrow+.27*stir);
-      reflection+=crest*(dye[1]+vec3(.13,.18,.25))*(.046+.14*path+.051*punch.z)*smoothstep(.01,.09,d);
+      reflection+=crest*(dye[1]+vec3(.13,.18,.25))*(.046+.14*path+.051*lightLevel.z)*smoothstep(.01,.09,d);
       float shimmer=bell((x-lunar.x)/(lunar.z+.014+.21*d));
       reflection+=vec3(1.,.82,.61)*shimmer*crest*step(.001,lunar.z)*(.15+.049*lunar.w)*smoothstep(.03,.17,d);
       return mix(sky,reflection,sea)+.0014*(hash21(xy*659.4)-.5);
@@ -153,7 +156,7 @@ export function polar(models, seed) {
     `
     float age=fract(id*.61347+swift*(.038+.011*sin(id)));
     p=vec3(12.*A.x+4.*C.w+1.41*age,1.94-4.84*age+.54*E.y,-5.3+2.7*B.x+1.2*E.x);
-    size=.0054+.0057*sq(sat(.47+.33*C.z))+.0038*beat(idx);
+    size=.0054+.0057*sq(sat(.47+.33*C.z))+.0038*lightBand(idx);
     paint=mix(dye[1],vec3(.82,.91,1.),.71+.26*F.x);
     alpha=(.059+.23*sq(B.z)+.092*glintHit.z)*falloff(age);
   `,
@@ -217,7 +220,7 @@ export function magnetar(models, seed) {
       float jet=pow(.44*haze+.84*rays,3.)*(.26+.85*beam);
       vec3 medium=dye[0]*(.48*haze+.12*jet)+dye[1]*.081;
       return heavens(ray)*1.24+dye[0]*.036*sq(haze)+medium*corona
-        +dye[1]*jet*(.32+.15*mass.x)*exp(-.88*max(0.,gap))
+        +dye[1]*jet*(.32+.15*lightLevel.x)*exp(-.88*max(0.,gap))
         +mix(dye[1],dye[2],.58)*(.32+.31*rays)*exp(-10.*max(0.,gap));
     }
   `
@@ -238,7 +241,7 @@ export function magnetar(models, seed) {
       float churn=.19*swift;
       vec2 p=q*7.+.44*ridge.xy+.21*flux.xw+salt;
       float swirl=fbm(p*.67+churn);
-      p+=vec2(.82*swirl,-.61*swirl);
+      p+=vec2(.82*swirl,-.61*swirl)+.041*strain().zy*ridge.zy;
       vec2 conv=vec2(fbm(p+churn),fbm(p.yx-1.21*churn));
       float belts=fbm((p+conv)*vec2(2.4,6.2)+boil.xy*.35-.41*churn);
       float hot=fbm(7.2*p+4.61*conv+1.56*belts+churn);
@@ -246,11 +249,11 @@ export function magnetar(models, seed) {
       float grain=pow(.82*hot+.32*cells,3.);
       float spot=smoothstep(.65,.98,swirl+.13*ridge.x-.11*flux.y);
       float filament=bell(12.6*(belts-.56+.07*boil.y+.049*wash.z));
-      float temperature=sat(.66*belts+.51*hot+.29*(cells-.5)+.18*flux.z-.72*spot+.1*punch.x+.076*reverb.y*flux.w+.055*wash.z*(hot-spot));
+      float temperature=sat(.66*belts+.51*hot+.29*(cells-.5)+.18*flux.z-.72*spot+.1*lightLevel.x+.076*reverb.y*flux.w+.055*wash.z*(hot-spot));
       vec3 base=mix(vec3(.012,.003,.019),dye[0]*.73,smoothstep(.01,.62,temperature));
       vec3 fire=mix(base,dye[1],smoothstep(.27,.85,temperature));
       fire=mix(fire,dye[2],smoothstep(.63,1.03,temperature+.29*grain));
-      fire*=.22+1.18*sq(temperature)+.84*grain+.19*mass.x;
+      fire*=.22+1.18*sq(temperature)+.84*grain+.19*lightLevel.x;
       fire+=dye[2]*(filament*(.11+.71*grain)*(1.-spot)+limb*(.78+1.67*hot));
       return fire;
     }
@@ -272,10 +275,11 @@ export function magnetar(models, seed) {
     /* glsl */ `
   vec3 coronaPoint(float t,float lane,float f,float reed,float strand,vec3 distortion,float root,float pitchAngle,float amplitude){
     float lit=sin(pi*t);
-    float r=radius-.12+lit*(.81+.37*f+.21*reed)*amplitude;
+    vec3 tug=chordAt(t,lane/12.);
+    float r=radius-.12+lit*(.21*strain().x+.29*tug.x+.088*tug.z*sin(4.*pi*t))+lit*(.81+.37*f+.21*reed)*amplitude;
     float phi=root+(.079+.172*f+.083*A.y)*cos(pi*t)+.116*lit*sin(7.4*t+lane+.38*swift)
         +lit*(.029*strand+.013*distortion.x+.037*sin(14.1*t+1.16*swift+f*2.7));
-    float latitude=pitchAngle+.31*cos(pi*t+1.81*f+lane)+.035*distortion.y;
+    float latitude=pitchAngle+.138*tug.y*lit+.31*cos(pi*t+1.81*f+lane)+.035*distortion.y;
     return primary()+magnetic(phi,latitude)*r;
   }
   `;
@@ -294,7 +298,7 @@ export function magnetar(models, seed) {
     float root=-.08+.168*lane+.116*A.x+.073*movement.w;
     float pulse=.5+.5*cos(.36*swift+lane*1.76+.72*salt);
     float pitchAngle=.41+.32*B.y+.19*E.x+.19*cos(.17*swift+lane);
-    float amplitude=.44+1.02*pulse+.29*A.w+.35*mass.x+.48*beat(band);
+    float amplitude=.44+1.02*pulse+.29*A.w+.16*mass.x+.19*lightLevel.x+.13*beat(band)+.35*lightBand(band);
     vec3 path=coronaPoint(t,lane,f,reed,strand,distortion,root,pitchAngle,amplitude);
     vec3 next=coronaPoint(t+.002,lane,f,reed,strand,distortion,root,pitchAngle,amplitude);
     vec3 across=cross(path-cameraPosition,next-path);
@@ -303,7 +307,7 @@ export function magnetar(models, seed) {
     float crest=bell(10.*(t+.21-1.42*fract(.239*swift+.69*lane+.19*f)));
     float charge=.5+.5*cos(11.3*t-1.71*swift+lane+.69*strand);
     paint=ramp(.24+.37*pulse+.21*D.y+.14*charge+.35*crest+.11*inflect.z);
-    alpha=(.068+.252*charge+.28*crest+.17*punch.z)*(.53+.52*pulse+.33*beat(band));
+    alpha=(.068+.252*charge+.28*crest+.17*lightLevel.z)*(.53+.52*pulse+.33*lightBand(band));
   `,
     {
       code: loops,
@@ -321,7 +325,7 @@ export function magnetar(models, seed) {
     float r=radius+phase*(.52+1.78*phase+.92*A.w+.48*mass.y)+.19*B.x;
     p=primary()+magnetic(theta+.061*phase*sin(17.*phase+id),.17+.29*C.z+.38*D.y)*r;
     paint=ramp(.64+.27*E.w+.13*glintHit.w+.15*F.z);
-    alpha=(.49+.47*C.w+.31*beat(idx))*falloff(phase);
+    alpha=(.49+.47*C.w+.31*lightBand(idx))*falloff(phase);
     size=.009+.016*sq(.45+.37*A.y);
   `,
     { points: true, code: star, order: 3 }
@@ -349,7 +353,7 @@ export function magnetar(models, seed) {
       float sun=sat(dot(n,normalize(primary()-at)));
       float limb=pow(sat(1.-dot(v,n)),3.);
       vec3 c=vec3(.003,.004,.011)*(.54+1.15*h)+dye[1]*sun*sun*(.1+.25*h);
-      c+=dye[2]*limb*sun*(.81+.14*mass.x);
+      c+=dye[2]*limb*sun*(.81+.14*lightLevel.x);
       gl_FragColor=vec4(c,1.);
     `,
     }

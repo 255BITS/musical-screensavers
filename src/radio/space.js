@@ -126,7 +126,8 @@ export function orrery(models, seed) {
         RIGHT +
           0.32 * Math.sin(w.time * 0.54 + j) +
           w.meter.values[4 * j] * 0.69 +
-          0.19 * w.meter.response.punch[j],
+          0.19 * w.meter.response.punch[j] +
+          0.41 * w.stroke.at(j, 0.15 + 0.26 * j),
         w.time * (0.75 - 0.197 * j),
         w.time * 0.46 + j * 2.09
       );
@@ -146,10 +147,11 @@ export function orrery(models, seed) {
     float angle=gear.z-lag*gear.w;
     float ribbon=(st.x-.5)*(.071+.031*B.z+.063*punch[idx%3]);
     float radius=gear.x+ribbon;
-    p=vec3(radius*cos(angle),gear.y,-radius*sin(angle));
+    float pluckGear=partAt(float(idx%3),lag,id*.125);
+    p=vec3(radius*cos(angle),gear.y+.19*sin(pi*lag)*pluckGear,-radius*sin(angle));
     paint=mix(dye[0],dye[2],sat(.57+.42*A.w+.16*E.y));
     float light=bell(5.*sin(2.73*lag-.97*swift+F.z+.62*inflect.y));
-    alpha=sq(1.-lag)*(.14+.24*beat(idx)+light*(.23+.52*punch.y));
+    alpha=sq(1.-lag)*(.14+.24*lightBand(idx)+light*(.23+.52*lightLevel.y));
   `,
     { code: 'uniform vec4 gears[8];', material: additive }
   );
@@ -160,12 +162,14 @@ export function orrery(models, seed) {
     int j=idx%8;
     float k=float(j),r=1.12+.414*k+max(0.,k-3.)*.164;
     float theta=.19*swift/r+tau*fract(id*.618)+.86*A.x+.33*D.z;
-    p=vec3(cos(theta)*r,-.97+.078*k,sin(theta)*r);
+    vec3 gears=chordAt(k/7.,theta/tau);
+    r+=.18*gears.y*sin(theta*2.);
+    p=vec3(cos(theta)*r,-.97+.078*k+.21*gears.x+.12*gears.z*cos(7.*theta),sin(theta)*r);
     p.y+=.07*B.y+(.12+.18*E.z)*beat(j)+.057*C.x+(.12*punch.x+.086*inflect.w)*sin(theta+.82*k)+.19*wash.w*E.y;
     p.y+=.069*inflect.x*cos(3.*theta-1.76*swift+E.z);
     size=.039+.018*B.z+.013*F.x+.027*pluck[j];
     paint=mix(dye[0],dye[2],sat(.46+.55*A.w+.37*E.y));
-    alpha=.079+.53*beat(j)+.34*crest(u)+.15*punch.z;
+    alpha=.079+.53*lightBand(j)+.34*crest(u)+.15*lightLevel.z;
   `
   );
   w.updates.push(() => {
@@ -215,7 +219,10 @@ export function pulsar(models, seed) {
       float cloud=fbm(vel*5.+u*21.+.5*fil.xy+vec2(salt,3.*sin(u)));
       float distanceBand=sat((u-.68)/1.58);
       int ring=int(distanceBand*11.999);
-      float line=64.*u+.96*tide.x+2.*cloud+.36*fil.w+1.26*beat(ring)+.69*inflect.z+.54*punch.x*bell(3.41*sin(3.19*u-.63*swift));
+      // Shear the gas inward around the shadow. Both direct and
+      // lensed images meet the same wave at their point on the disc.
+      vec3 shear=chordAt(1.-distanceBand,atan(vel.y,vel.x)/tau);
+      float line=64.*u+.87*shear.x+.62*shear.y*tide.x+.59*shear.z*sin(11.*u)+.96*tide.x+2.*cloud+.36*fil.w+1.26*beat(ring)+.69*inflect.z+.54*punch.x*bell(3.41*sin(3.19*u-.63*swift));
       float bands=noise(vec2(.64*line+.73*tide.y,vel.x+salt))+
         .43*noise(vec2(1.7*line,vel.y*3.))+.24*noise(vec2(4.1*line,.4*fil.z));
       float Doppler=sat(.47+.65*shift+.074*movement.z+.13*wash.x);
@@ -267,13 +274,16 @@ export function pulsar(models, seed) {
     `
     float r=2.35+6.23*fract(id*.08151)+.35*A.w;
     float a=tau*fract(id*.618)+2.7*swift/r+.43*C.y+B.x;
+    vec3 jet=chordAt((9.-r)*.14,a/tau);
+    a+=.059*jet.y;
+    r-=.19*jet.x;
     vec3 normalD=pole();
     p=vec3(r*cos(a)*normalD.y,-r*cos(a)*normalD.x,r*sin(a))+
-      normalD*(.154*A.z+.143*D.x+.097*E.y+sat(r*.4-1.)*.14*beat(idx));
+      normalD*(.21*jet.z*A.y+.154*A.z+.143*D.x+.097*E.y+sat(r*.4-1.)*.14*beat(idx));
     angle=atan(normalD.y,normalD.x)-.5*pi;
     float impact=length(cross(cameraPosition,normalize(p-cameraPosition)));
     shape=vec2(1.4+.67*F.w,.53);
-    size=.036+.013*F.x+.027*beat(idx);
+    size=.036+.013*F.x+.027*lightBand(idx);
     paint=mix(dye[1],dye[2],smoothstep(-.15,.68,cos(a)));
     float front=smoothstep(.14,.62,dot(normalize(cameraPosition),p)/r);
     float shadow=1.37+.032*movement.x+.041*punch.y;
@@ -357,7 +367,7 @@ export function rings(models, seed) {
       ice*=.032+.97*sat(day)*(1.-.94*night);
       float crack=bell(22.*(ridges-.62));
       vec4 rill=fieldAt(neuralB,field3,8,q+.19*tideOut.xy);
-      ice+=dye[1]*(.01+.164*crack*(.47+.32*rill.w+.29*punch.y))*(1.-smoothstep(-.53,.54,day));
+      ice+=dye[1]*(.01+.164*crack*(.47+.32*rill.w+.29*lightLevel.y))*(1.-smoothstep(-.53,.54,day));
       ice+=dye[2]*sq(1.-face)*(.046+.19*sat(day+.32));
       return ice;
     }
@@ -430,14 +440,16 @@ export function rings(models, seed) {
       if(v>0. && v<t){
         vec3 pt=eye+v*ray;
         float r=length(pt);
-        float dust=gravel(r);
         float pol=atan(dot(pt,vec3(Y.y,-Y.x,0.)),pt.z);
+        vec3 ripple=chordAt((r-2.7)*.37,pol/tau);
+        r+=(.051*ripple.x+.019*strain().x)*sin(3.*pol)+.037*ripple.y*cos(5.*r);
+        float dust=gravel(r);
         vec4 grain=fieldAt(neuralB,field1,16,vec2(r*21.,pol*1.24+swift*.13));
-        float lines=noise(vec2(r*53.+.16*grain.x+.62*inflect.z,salt));
+        float lines=noise(vec2(r*53.+.81*ripple.z+.16*grain.x+.62*inflect.z,salt));
         float broad=noise(vec2(r*11.,salt));
         float l=.29+.42*lines+.51*broad;
         int band=int(11.999*sat((r-2.7)/2.74));
-        float a=beat(band)+.47*punch.z*bell(3.48*sin(r*6.-1.16*swift));
+        float a=lightBand(band)+.47*lightLevel.z*bell(3.48*sin(r*6.-1.16*swift));
         vec3 ice=mix(dye[1],dye[2],sat(.28+.55*broad+.36*grain.w+.33*a+.19*wash.x));
         float occluded=(1.-smoothstep(2.09,2.27,length(cross(pt,sun))))*step(dot(pt,sun),0.);
         occluded=max(occluded,shade(moon-pt,sun,lunar.w));
@@ -455,7 +467,7 @@ export function rings(models, seed) {
     float r=5.59+.147*A.z+.087*E.x+pow(hash21(vec2(id,salt)),6.)*2.56;
     vec3 Y=axis();
     p=vec3(Y.y,-Y.x,0.)*r*cos(a)+vec3(0.,0.,r*sin(a));
-    p+=Y*(.063*C.w+.083*E.z+.056*A.y+.061*D.x*beat(idx));
+    p+=Y*(.21*partAt(2.,(r-5.4)*.37,a/tau)*cos(2.*a)+.063*C.w+.083*E.z+.056*A.y+.061*D.x*beat(idx));
     vec3 v=p-cameraPosition;
     vec3 lamp=normalize(vec3(-1.,.7,.215+.43*lens.x));
     float sun=dot(normalize(p),lunar.y<0.?reflect(lamp,Y):lamp);
@@ -465,7 +477,7 @@ export function rings(models, seed) {
     float stop=min(hit(cameraPosition,ray,2.21),hit(cameraPosition-center(lunar,Y),ray,lunar.w));
     if(shepherd.w>0.)stop=min(stop,hit(cameraPosition-center(shepherd,Y),ray,shepherd.w));
     alpha=step(length(v),stop)*
-      (.215+.17*sun+.19*beat(idx)+.106*B.y);
+      (.215+.17*sun+.19*lightBand(idx)+.106*B.y);
   `,
     { code: equator }
   );
@@ -515,14 +527,21 @@ export function stardust(models, seed) {
     vec3 coin=vec3(hash21(vec2(id,salt)),hash21(vec2(id,42.)),hash21(vec2(salt,id)));
     float d=pow(coin.x,1.57);
     float b=beat(int(11.99*d));
-    float winding=3.23+.77*movement.x;
+    // Wind one arm tighter as its neighbour opens. A vertical
+    // wriggle reaches the edge later. All three point layers agree.
+    vec3 density=chordAt(d,mod(id,arms)/arms);
+    float winding=3.23+.081*density.y+.77*movement.x+.038*strain().y;
     float theta=tau*mod(id,arms)/arms+winding*log(d+.133)+swift*.054;
     float haze=coin.y<.25?1.:.18;
     float width=(haze+.152)*(1.+.32*movement.y+.13*wash.y);
     theta+=width*(1.4*C.z+.73*B.z+.62*E.x)+2.68*haze*(coin.z-.5)+.19*A.x;
-    float r=6.78*d+(.086+.39*d)*A.y+.16*D.w+.062*E.w+.063*b;
+    float r=6.78*d*(1.-.057*density.x)+(.086+.39*d)*A.y+.16*D.w+.062*E.w+.063*b;
     float pinch=.71*bell(5.9*d)+.17+.7*haze;
     float h=pinch*(.83*A.z+.43*C.x+.16*F.z+.6*(coin.y-.48));
+    h+=.173*density.z*sin(2.*theta+coin.y*3.);
+    // A density wave travels out through the plane. At the hub its
+    // radius goes to zero, so the galaxy stays anchored.
+    r+=.113*d*strain().x*cos(9.4*d-.53*swift);
     h+=.52*movement.w*d*sin(theta*2.+swift*.31)+.127*b*B.z;
     p=vec3(r*cos(theta),h,r*sin(theta));
     float nursery=bell(2.5*D.y+sin(theta*3.2+swift*.17+.25*reverb.x));
@@ -532,7 +551,7 @@ export function stardust(models, seed) {
     float lane=bell((C.z+.39*B.z+.38*E.x-.34)*4.2);
     float wave=bell((d+.31-fract(swift*.13)*1.62)*10.);
     float power=(1.-smoothstep(.72,1.,d))*(.68+.39*D.x+.21*E.w)
-      *(1.-.87*lane)*(.23+.68*smoothstep(.04,.4,d))*(1.+wave*(.22+.63*punch.w)+.32*nursery*punch.x);
+      *(1.-.87*lane)*(.23+.68*smoothstep(.04,.4,d))*(1.+wave*(.22+.63*lightLevel.w)+.32*nursery*lightLevel.x);
   `;
   const clusters = scatter(
     w,
@@ -572,7 +591,7 @@ export function stardust(models, seed) {
     2048,
     spiral +
       `
-    size=.74*(.081+.27*pow(coin.y,5.))*(.91+.41*b+.27*B.x+.25*glintHit.z*coin.z);
+    size=.74*(.081+.27*pow(coin.y,5.))*(.91+.41*lightBand(int(11.99*d))+.27*B.x+.25*glintHit.z*coin.z);
     angle=.062*clock+.143*E.w;
     paint+=.41;
     alpha=power*(.65+coin.z*2.7)*shimmer(pluck[idx%12]);
@@ -643,11 +662,15 @@ export function redshift(models, seed) {
     vec3 route(float z,float facet,float radius,float side){
       float a=(facet+.5)*tau/12.+passage.z*sin(z*.058+swift*.18)+.39*lens.w+.037*wash.y+.024*tideOut.y+.029*lean.z;
       a+=passage.y*2.33*sin(.097*z+.29*swift);
-      radius+=.047*mass.x*sin(.37*z+2.14*swift)+.094*wash.z;
+      // A concertina motion down the tunnel. Sample by depth so
+      // adjacent faces still share both corners.
+      vec3 foldWave=chordAt((3.-z)*.016,.089*z);
+      a+=.032*foldWave.y+.026*strain().y*sin(.29*z+.73*swift);
+      radius+=-.16*foldWave.x+.047*mass.x*sin(.37*z+2.14*swift)+.094*wash.z;
       vec2 center=vec2(1.3*sin(z*.064+.41*swift),.86*cos(z*.076+.31*swift));
       // Interpolate between the two radii at shared corners. All
       // twelve faces meet even when alternate vertices fold inward.
-      float fold=passage.y*cos(facet*pi);
+      float fold=(passage.y+.024*foldWave.z)*cos(facet*pi);
       vec2 pos=turn(a)*vec2(1.-fold*side,(side-fold)*.26794919)*radius;
       return vec3(pos+center,z);
     }
@@ -662,7 +685,7 @@ export function redshift(models, seed) {
     `
     p=route(3.-st.y*119.,id,4.9,2.*st.x-1.);
     paint=mix(dye[0],dye[2],smoothstep(-.36,.35,C.x+A.z+.44*movement.z));
-    alpha=beat(idx);
+    alpha=lightBand(idx);
   `,
     {
       code: rail,
@@ -692,13 +715,13 @@ export function redshift(models, seed) {
       float fw=clamp(fwidth(pane),.006,.129);
       float edge=smoothstep(-1.32*fw,1.32*fw,pane);
       coverage=mix(.17+.17*bell(9.*pane),1.,edge);
-      base+=paint*(.16+.24*alpha+.16*punch.z)*bell((pane-.016)/fw)*.006/fw;
+      base+=paint*(.16+.24*alpha+.16*lightLevel.z)*bell((pane-.016)/fw)*.006/fw;
     }else if(passage.x==2.){
       float leaf=uv.x*1.32+uv.y;
       float etched=abs(abs(leaf-.34)-.048);
       float fw=max(.011,fwidth(leaf));
       vec3 enamel=mix(paint,dye[2],smoothstep(.02,.22,uv.x));
-      base+=enamel*(.19+.36*alpha+.09*punch.y)*bell(etched/fw)*.011/fw;
+      base+=enamel*(.19+.36*alpha+.09*lightLevel.y)*bell(etched/fw)*.011/fw;
       base+=paint*bell(6.*leaf)*(.27+.55*alpha);
     }
     gl_FragColor=vec4(mix(base*(.86+.51*alpha),dye[1]*.22,smoothstep(26.,114.,-at.z)),coverage);
@@ -764,7 +787,7 @@ export function redshift(models, seed) {
     float width=max(taper*1.78,21.*max(1.,-atZ+.6)/(dist*railHeight*projectionMatrix[1][1]));
     p=route(atZ,a,dist,(st.x-.5)*width);
     paint=mix(dye[0],dye[2],sat(.52+.73*B.y+.31*F.w));
-    alpha=(.68+.61*beat(idx)+.21*glintHit.z)*st.y*smoothstep(-87.,-22.,z)*taper/width;
+    alpha=(.68+.61*lightBand(idx)+.21*glintHit.z)*st.y*smoothstep(-87.,-22.,z)*taper/width;
   `,
     {
       code: rail + 'uniform float railHeight;',

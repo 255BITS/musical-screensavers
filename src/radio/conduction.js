@@ -14,12 +14,13 @@ function sample(texture) {
 export class Conduction {
   constructor(nets, seed) {
     this.sound = new Overtones(nets, seed);
-    this.strip = sample(new T.DataTexture(this.sound.pixels, taps, 3));
+    this.strip = sample(new T.DataTexture(this.sound.stroke.pixels, taps, 3));
     this.reduce = matchMedia('(prefers-reduced-motion: reduce)');
   }
   attach(world, name, seed) {
     const { packed } = makeBoard(this.sound.mold, name, seed);
     world.board = sample(new T.Data3DTexture(packed, width, height, depth * 2));
+    world.stroke = this.sound.stroke;
     if (world.uniforms?.voices) world.uniforms.voices.value = this.strip;
   }
   play(t, music) {
@@ -31,15 +32,24 @@ export class Conduction {
   bind(world, u) {
     u.voices.value = this.strip;
     u.soundboard.value = world.board;
-    u.sounding.value = this.sound.active ? 1 : 0;
+    u.sounding.value = this.sound.active && !(MIDWINTER_QA && window.testMute?.includes?.('pigment')) ? 1 : 0;
   }
 }
 
 export const strikesGLSL = /* glsl */ `
 uniform highp sampler2D voices;
 vec4 excitationAt(float lane,float distanceAlong) {
-  vec4 a=texture(voices,vec2((.5+63.*clamp(distanceAlong,0.,1.))/64.,(lane+.5)/3.));
+  vec4 a=texture(voices,vec2((.5+${taps - 1}.*clamp(distanceAlong,0.,1.))/${taps}.,(lane+.5)/3.));
   return vec4(a.r,(255.*a.gba-128.)/127.);
+}
+float shareOf(vec4 note,float seat) {
+  float a=6.2831853*seat;
+  float share=clamp(.49*note.r+.51*dot(note.ba,vec2(cos(a),sin(a))),0.,note.r);
+  return share*(.29+.71*share/max(1./255.,note.r));
+}
+float partAt(float lane,float d,float seat){return shareOf(excitationAt(lane,d),seat);}
+vec3 chordAt(float d,float seat) {
+ return vec3(partAt(0.,d,seat),partAt(1.,d,seat),partAt(2.,d,seat));
 }
 `;
 
@@ -58,28 +68,21 @@ vec3 conduct(vec3 c,vec3 hot) {
  vec4 path=texture(soundboard,site);
  vec4 ear=texture(soundboard,site+vec3(0.,0.,.5));
  vec4 lo=excitationAt(0.,path.x), mid=excitationAt(1.,path.y), hi=excitationAt(2.,path.z);
- float peak=max(max(c.r,c.g),c.b);
- float pigment=max(.0,peak-min(min(c.r,c.g),c.b));
- float rim=smoothstep(.013,.26,length(fwidth(c)))+.36*smoothstep(.018,.57,length(hot));
- float mask=smoothstep(.018,.23,peak)*(.36+.37*min(rim,1.)+.34*smoothstep(.038,.3,pigment));
+ // Rotate pigment where the material has texture. Project the change
+ // onto a plane of constant luma, then shorten it to fit the gamut.
+ vec3 luma=vec3(.2126,.7152,.0722);
+ vec3 spin=c.gbr-c.brg;
+ spin-=dot(spin,luma);
+ float rim=smoothstep(.012,.24,length(fwidth(c))+.055*length(hot));
+ float mask=.19+.81*rim;
  if(inscription.z>0.) {
    vec2 gap=abs(st-inscription.xy)/inscription.zw;
    mask*=smoothstep(.48,.87,max(gap.x,gap.y));
  }
- vec3 strength=vec3(lo.r,mid.r,hi.r)*(.27+.82*ear.xyz);
- strength*=vec3(1.,.91,.58+.52*rim);
- float light=dot(strength,vec3(1.));
- strength*=mask/(1.+.58*light);
- vec3 response=lo.gba*ear.r+mid.gba*ear.g+hi.gba*ear.b;
- // Make a crest visible by laying a gently darkening trough behind it.
- float pressure=(.47*response.x+.42*response.y)*mask;
- vec2 flow=vec2(path.w-.5,.5-ear.w);
- vec3 warm=vec3(1.,.6,.29),cool=vec3(.32,.85,1.);
- vec3 accent=mix(warm,cool,clamp(.49+.54*response.z+.26*flow.x,.0,1.));
- vec3 lightness=strength.r*mix(c,warm,.34)+strength.g*mix(c,accent,.46)+strength.b*mix(c,cool,.49);
- vec3 reflected=c*(1.-.58*c);
- c+=lightness*(1.-.73*c)*.75+reflected*pressure*.37;
- c+=(c.gbr-c.brg)*(.27*strength.g+.13*strength.b)*(.8*response.z+flow.y);
- return max(vec3(.0),c);
+ float brush=dot(vec3(lo.r,-mid.r,hi.r),ear.xyz*vec3(.74,1.,.62))+
+             .43*(lo.g+mid.g-hi.g)+dot(vec2(path.w,ear.w)-.5,vec2(lo.b,hi.a));
+ vec3 shift=spin*(.23*clamp(brush,-1.,1.)*mask);
+ vec3 room=mix(c,1.-c,step(vec3(0.),shift))/max(abs(shift),vec3(1e-5));
+ return c+shift*clamp(min(min(room.x,room.y),room.z),0.,1.);
 }
 `;

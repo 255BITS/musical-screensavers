@@ -21,7 +21,7 @@ const edge = (q) =>
 
 // Each drop keeps the same particle for the entire performance.
 // Stay inside the volume even at the peaks of the learned responses.
-export function waxDrop(plan, t, a, i, v, response, out) {
+export function waxDrop(plan, t, a, i, v, response, out, stroke) {
   const { wash, reverb, inflect, tideIn, tideOut } = response;
   const seed = i * 2.39996 + a[2] * 1.76;
   const f = t * (0.252 + 0.072 * a[0]) + 0.193 * wash[1] + seed;
@@ -55,6 +55,18 @@ export function waxDrop(plan, t, a, i, v, response, out) {
     x = 0.179 * side * cos(0.67 * sweep) + (0.09 + 0.028 * a[6]) * sin(roll);
     y = 0.141 * sin(2 * phase) + 0.058 * side * sin(0.67 * sweep) + 0.021 * inflect[0];
     z = 0.151 * side * sin(0.67 * sweep) + 0.107 * cos(roll) + 0.026 * a[1];
+  }
+  // Squeeze the large drops into pairs; small satellites peel off
+  // across their wake. Apply before the soft boundary of the volume.
+  if (stroke) {
+    const seat = seed / TAU,
+      d = 0.5 + 0.43 * sin(phase);
+    const pull = stroke.part(0, d, seat);
+    const slip = stroke.part(1, d, seat);
+    const split = stroke.part(2, d, seat) * (i % 4 === 0 ? 0.052 : 0.014);
+    x += -0.13 * pull * x - 0.16 * slip * y + split * cos(seed);
+    y += 0.054 * pull + 0.1 * slip * x + split * sin(seed);
+    z += 0.028 * slip * cos(seed);
   }
   const angle = plan.tilt + 0.097 * wash[1] + 0.063 * v[10];
   out[0] = 0.5 + edge(x * cos(angle) - y * sin(angle) + 0.019 * v[9]);

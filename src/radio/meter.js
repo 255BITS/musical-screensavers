@@ -10,6 +10,8 @@ export class Spectrum {
     this.values = new Float32Array(12);
     this.gesture = new Float32Array(4);
     this.sustain = new Float32Array(4);
+    this.lightLevel = new Float32Array(4);
+    this.lightBands = new Float32Array(12);
     this.resonance = new Float32Array(12);
     this.peaks = new Float32Array(12);
     this.attacks = new Float32Array(12);
@@ -23,7 +25,10 @@ export class Spectrum {
   step(dt, air) {
     const music = air.spectrum;
     this.response?.step(dt, music);
-    // The shader still receives the raw neural attack for glints. For large
+    // When changing a whole surface (glass, water, a star), light it
+    // from the phrase. Keep the fast, per-note signal for deformation.
+    const light = -Math.expm1(-dt * 0.93);
+    // The shader receives a separate allowance for glints. For large
     // shapes, emphasize the front of a note relative to the previous 150 ms
     // before easing into it. This retains the beat through a dense passage
     // without snapping the camera on each new spectrum reading.
@@ -31,6 +36,8 @@ export class Spectrum {
       const k = -Math.expm1(-6.7 * dt);
       for (let i = 0; i < 4; i++) {
         const hit = this.response.punch[i];
+        const energy = mix(this.response.mass[i], hit, 0.3);
+        this.lightLevel[i] = mix(this.lightLevel[i], energy, light);
         this.sustain[i] = mix(this.sustain[i], hit, k);
         const aim = clamp(hit + 0.8 * (hit - this.sustain[i]), 0, 1.06);
         const rate = aim > this.gesture[i] ? 29 : 47;
@@ -49,6 +56,7 @@ export class Spectrum {
       const diff = pressure - values[i];
       this.attacks[i] = Math.max(diff, Math.exp(-dt * 8.4) * this.attacks[i]);
       const v = (values[i] = mix(values[i], pressure, -Math.expm1(-dt * (diff > 0 ? 36 : 5.95))));
+      this.lightBands[i] = mix(this.lightBands[i], v, light);
       this.resonance[i] = mix(this.resonance[i], v, -Math.expm1(-dt * 8.65));
       this.history[this.head * 12 + i] = v;
       sum += v;

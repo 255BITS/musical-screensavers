@@ -47,7 +47,8 @@ export function seaAngels(w, guest, spine) {
       float far=step(.5,i);
       origin+=far*vec3(${guest.side}.0*(.37+.92*fract(.617*i)+.43*cos(phi)),
         .98*sin(phi*.54+1.3*i)+.3*C.z,-.72*i+.39*E.x);
-      flutter=sin(4.64*swift+phi+.43*tideIn.y);
+      float flap=partAt(2.,.17+.22*i,.382*i);
+      flutter=sin(4.64*swift+phi+.43*tideIn.y+1.21*flap);
       origin.y+=.046*cos(4.64*swift+phi);
       scale=mix(.457,.26+.046*C.y,far);
       tilt=turn(${guest.side}.0*.47+.35*cos(phi*.61)+.31*D.x+.15*tideOut.w);
@@ -72,8 +73,8 @@ export function seaAngels(w, guest, spine) {
     local.y+=t*(.75*flutter+.11*sin(4.*t-2.19*swift));
     local.z=.37*sin(t*2.83-flutter)+.16*st.y*span;
     p=swim(local);
-    paint=mix(vec3(.16,.49,1.),vec3(.75,1.,.83),.47+.27*B.w+.19*beat(idx));
-    alpha=.35+.33*mass.y+.26*beat(idx+6);
+    paint=mix(vec3(.16,.49,1.),vec3(.75,1.,.83),.47+.27*B.w+.19*lightBand(idx));
+    alpha=.35+.33*mass.y+.26*lightBand(idx+6);
   `,
     {
       ...translucent,
@@ -108,7 +109,7 @@ export function seaAngels(w, guest, spine) {
     }
     p=swim(q);
     paint=j==1?vec3(1.12,.37,.11):mix(vec3(.26,.64,1.),dye[2],.23);
-    alpha=j==1?.74+.34*beat(idx):.21+.13*mass.z;
+    alpha=j==1?.74+.34*lightBand(idx):.21+.13*mass.z;
   `,
     translucent
   );
@@ -123,7 +124,7 @@ export function seaAngels(w, guest, spine) {
     p+=.21*dart.xyz;
     paint=mix(dye[2],vec3(1.,.53,.17),.5+.51*spore.y);
     size=.016+.014*dart.z;
-    alpha=falloff(age)*(.27+.45*beat(idx)+.29*glintHit.w);
+    alpha=falloff(age)*(.27+.45*lightBand(idx)+.29*glintHit.w);
   `,
     { code: pose, points: true }
   );

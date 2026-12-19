@@ -391,7 +391,7 @@ function airship(w, rng) {
       -0.19 + 0.235 * sin(a * 0.83),
       0.049 * cos(1.38 * a) + 0.036 * pose[7]
     );
-    prop.rotation.x = tempo * 11.425;
+    prop.rotation.x = tempo * 11.425 + 0.78 * w.stroke.at(2, 0.17);
   });
 }
 
@@ -438,7 +438,11 @@ function fountains(w, rng) {
         if(c.y<-.336)direction.xy=normalize(v.xy+vec2(.0001))*(.746+.094*b.x);
         float drag=1.751+.351*b.x;
         float dist=(1.-exp(-drag*r))*(3.7+1.14*c.z+.79*v.w);
-        point+=dist*direction;
+        // Curl successive fans within the existing shell. A beat
+        // cannot launch a new burst or switch the clock hands.
+        vec3 fan=chordAt(.31*tail+.37*r,float(j)*.39+v.x*.17);
+        direction.xy=rot(.137*fan.y+.076*fan.z*b.x)*direction.xy;
+        point+=dist*(1.+.12*fan.x)*direction;
         point.y+=r*(1.629+.631*b.y)-r*r*(1.613+.382*v.w);
         point.x+=r*r*.296*c.x+.161*windShift*r;
         float fadeOut=1.86+.617*b.z+.231*celebrate;

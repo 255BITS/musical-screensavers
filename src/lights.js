@@ -1,3 +1,4 @@
+import { strikesGLSL } from './radio/conduction.js';
 import * as T from 'three';
 import { vec } from './craft.js';
 import { random, clamp } from './random.js';
@@ -7,6 +8,7 @@ import { Swarm } from './swarm.js';
 import { shader, uniform, noCull, additive, billboards } from './world.js';
 
 const vertex = /* glsl */ `
+${strikesGLSL}
 ${fieldsGLSL}
 uniform int kindleRow;
 uniform float clock;
@@ -29,6 +31,12 @@ void main(){
   pt+=mote.xyz*(.019+.038*loose+.012*sound.z);
   float tail=id.w;
   float head=1.-step(.001,tail);
+  // A ripple moves through the actual silhouette and reaches each
+  // point's trail later. Keep the centre legible and the edges loose.
+  float sector=atan(pt.y,pt.x);
+  vec3 bend=chordAt(.17*length(pt)+.27*tail,sector/6.283185);
+  pt.xy+=vec2(-pt.y,pt.x)*(.074*bend.y+.05*bend.z*mote.z);
+  pt.y+=.23*bend.x*sin(2.*sector)*smoothstep(.1,1.,length(pt));
   vec4 eye=viewMatrix*vec4(pt+base,1.);
   float energy=.71+.28*sin(t*(1.51+id.y)+91.*id.x)+.19*sin(t*3.+id.z*314.);
   float sweep=crest(.5+pt.x*.101+pt.y*.053);

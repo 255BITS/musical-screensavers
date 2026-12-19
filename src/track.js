@@ -38,6 +38,23 @@ export function trainMotion(start, duration, pace = 0) {
   };
 }
 
+// The wheelsets stay on the rails. A little compression reaches the
+// tender first, then the next car in the current formation. Midrange
+// rocks the cabin on its springs, with the glass and load attached.
+export function suspension(stroke, position, car) {
+  const u = 0.052 + 0.21 * position;
+  const seat = car * 0.382;
+  const front = stroke.at(0, u);
+  const rear = stroke.at(0, u + 0.1);
+  const sway = stroke.part(1, u, seat);
+  const tap = stroke.part(2, u, seat);
+  return {
+    dip: 0.036 * (front + rear) - 0.015 * tap,
+    pitch: 0.021 * (rear - front) + 0.012 * sway * (car % 2 ? 1 : -1),
+    roll: 0.039 * sway - 0.024 * tap,
+  };
+}
+
 // Enamel, cab, observation coach and mail car. Trim and window temperature
 // are continuous so even two runs from the same family have different light.
 export const finishes = [

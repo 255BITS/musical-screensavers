@@ -361,8 +361,19 @@ export function musicbox(models, seed, showTitle, edition) {
     for (const { toy, c, phi } of herd) {
       const u = gait + 2 * phi + 0.49 * c[3];
       const lift = 0.186 + 0.058 * c[0] + 0.048 * tilt;
-      toy.position.y = 1.59 + lift * sin(u) + 0.097 * w.movement.lift + 0.065 * c[1];
-      toy.rotation.z = 0.097 * cos(u) + 0.069 * c[2] + 0.069 * w.movement.lift;
+      // Ratchet a gallop around the carousel without changing the
+      // spindle speed. Each rider lands before the following stroke.
+      toy.position.y =
+        1.59 +
+        0.167 * w.stroke.part(0, 0.5 + 0.43 * cos(phi), phi / TAU) +
+        lift * sin(u) +
+        0.097 * w.movement.lift +
+        0.065 * c[1];
+      toy.rotation.z =
+        0.139 * w.stroke.part(1, 0.5 + 0.43 * sin(phi), phi / TAU) +
+        0.097 * cos(u) +
+        0.069 * c[2] +
+        0.069 * w.movement.lift;
       toy.rotation.y = 0.098 * c[4] + 0.104 * sin(gait * 0.485 + c[6]);
     }
     const age = note % 1;
@@ -371,7 +382,7 @@ export function musicbox(models, seed, showTitle, edition) {
     notes.material.uniforms.visibility.value = vis;
     const side = Math.floor(note) % 2 ? 1 : -1;
     notes.position.set((3.32 + 0.34 * sin(age * TAU)) * side, 1.36 + 2.75 * age, 1.02);
-    notes.rotation.z = 0.217 * sin(gait * 0.711);
+    notes.rotation.z = 0.217 * sin(gait * 0.711) + side * 0.337 * w.stroke.at(2, 0.27);
     const balance = write(t);
     const view = travel(w, t);
     const yaw = d[4] * 0.321 + 0.117 * sin(t * 0.118) + 0.045 * w.take.shot[7] + 0.628 * view.side;

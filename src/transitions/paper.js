@@ -58,7 +58,7 @@ export function grid(pass, w, h, ratio = w / h) {
       let a0 = q,
         b0 = r,
         k = 0;
-      const d = v;
+      let d = v;
       if (s === 0) {
         a0 = dx;
         b0 = dy;
@@ -109,6 +109,7 @@ export function grid(pass, w, h, ratio = w / h) {
         const xTile = floor(q * weave),
           yTile = floor(r * weave);
         const over = wrap(xTile + yTile, 2);
+        d = over;
         const axis = over ? (-l * hand * u - c * v) * inv : (c * hand * u - l * v) * inv;
         b0 = over ? xTile : yTile;
         a0 = 0.5 + 0.302 * (1 - 2 * wrap(b0, 2)) * axis + 0.051 * over - 0.026;
@@ -152,17 +153,20 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
       y = data[i++],
       grain = data[i++],
       d = data[i++];
-    let gate,
+    let seat,
+      gate,
       edge = 1,
       innerRim = 0;
     if (s === 0) {
       const q = ca * x - sa * y;
       const r = sa * x + ca * y;
+      const ridge = sin(3.8 * r + turn - 3.1 * p + 0.61 * k);
+      seat = 0.64 * r + 0.09 * ridge;
       const spume = mist(4.25 * q + salt - 2.4 * p, 7 * r + salt + 1.7 * p);
       gate =
         0.5 +
         0.342 * (ca * u - sa * d) * inverse +
-        0.074 * sin(3.8 * r + turn - 3.1 * p + 0.61 * k) +
+        0.074 * ridge +
         0.028 * sin(8.41 * r + 1.7 * k + 7 * p) +
         0.081 * (spume - 0.5);
     } else if (s === 1 || s === 4 || s === 6 || s === 8) {
@@ -172,12 +176,14 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
         z = r / far;
       if (s === 1) {
         const a = atan2(yy, xx) + hand * (0.89 * r - 1.19 * p + 0.26 * v[3]);
+        seat = a / (2 * Math.PI);
         gate =
           0.042 +
           0.85 * z ** 1.29 +
           (0.067 + 0.031 * k) * sin(7 * a + turn) * smooth(0, 0.32, z) +
           0.023 * cos(14 * a + turn * 2);
       } else if (s === 4) {
+        seat = 0.76 * r;
         const theta = atan2(yy, xx);
         const sweep = 0.5 + 0.5 * sin(theta + turn + hand * (0.91 * p - 0.74 * z));
         const outer =
@@ -191,6 +197,7 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
         const petals = 5 + floor(3.5 + 2.4 * motif[0] + 1.1 * sin(salt));
         const theta = atan2(yy, xx) + turn * 0.17 + hand * (0.27 * v[3] + 0.31 * p - 0.39 * z);
         const cycle = petals * theta;
+        seat = cycle / (2 * Math.PI);
         const leaf = cos(cycle);
         const growth = smooth(0, 0.32, z);
         const walk = 0.097 + 0.848 * z ** 1.056;
@@ -218,27 +225,33 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
         const a = q + (1.54 + 0.35 * k) * vx;
         const b = r + (1.54 + 0.35 * k) * vy;
         const ink = mist(a + 0.25 * sin(2 * b + p), b + 0.25 * sin(2 * a + p));
+        seat = 1.86 * ink + 0.49 * (vx + 0.5);
         gate = 0.187 + 0.54 * z + 0.49 * (ink - 0.5) + 0.138 * vx;
       }
     } else if (s === 2) {
+      seat = 2.51 * y;
       gate = 0.5 + 0.281 * (ca * u - sa * d) * inverse - 0.089 * d + x;
       edge = 0.28 + 0.59 * smooth(0.35, 0.49, y);
     } else if (s === 3) {
       const q = x + 0.15 * sin(y * 4 + salt + p);
       const r = y + 0.15 * cos(x * 3 - turn - 2.1 * p);
       const haze = mist(q * 2.21 + salt, r * 2.21 + salt);
+      seat = 1.82 * haze + 0.34 * grain;
       gate = 0.5 + 0.29 * (ca * u - sa * d) * inverse + 0.287 * (haze - 0.5) + 0.14 * (grain - 0.5);
       edge = 0.35 + 0.59 * grain;
     } else if (s === 5) {
       const row = (y + 0.114 * sin(2.6 * x + turn + 1.32 * p) + 0.056 * sin(4.3 * x + y * 3 + k)) * 4.7;
+      seat = 0.5 * row;
       gate =
         0.5 -
         0.269 * clamp(sin(Math.PI * row) * 8, -1, 1) * u +
         0.119 * sin(1.97 * row + turn + 0.28 * k) +
         0.034 * sin(Math.PI * 2 * row);
     } else if (s === 7) {
+      seat = 0.89 * y;
       gate = 0.5 + 0.266 * u + 0.058 * d + x;
     } else if (s === 9) {
+      seat = 1.15 * grain + 0.61 * y;
       gate = x + 0.047 * k + 0.029 * v[1] + 0.017 * v[3] * sin(6 * y);
       edge = 0.75 + 0.25 * sin(13 * grain);
       const depth = p * 1.188 - 0.094 - gate;
@@ -247,6 +260,7 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
       rim.data[j - 2] = 203 + 49 * sin(6 * y + depth * 41);
       rim.data[j - 1] = 255;
     } else if (s === 10) {
+      seat = 0.5 * d + 0.19 * y + 0.14 * grain;
       gate = x + (0.086 + 0.039 * motif[0]) * sin(y * 1.782 + turn + 0.27 * v[3]) + 0.047 * k;
       edge = 0.47 + 0.51 * abs(cos(Math.PI * grain));
     } else {
@@ -255,6 +269,7 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
         ((0.33 + 0.171 * motif[0]) * sin((2.76 + 0.69 * motif[3]) * u + turn + 0.29 * k) +
           0.16 * v[2] +
           0.069 * v[3] * cos(5.47 * u));
+      seat = 0.61 * u + 1.38 * abs(offset);
       const tail = sin(57 * offset + 4.83 * u + 3.1 * k + 0.31 * sin(17 * u));
       gate =
         0.338 +
@@ -270,6 +285,9 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
         : s === 7
           ? smooth(0.29, 0.71, smooth(-0.16, 0.16, f) - 0.32 * y)
           : smooth(-width, width, f);
+    // destination-in reads just alpha. The red byte can carry the
+    // local angle from sectionAt for both flights and nearby motes.
+    mask.data[j - 3] = 255 * (seat - floor(seat));
     mask.data[j] = 255 * (1 - exposed);
     rim.data[j] = 255 * drive * (edge * (1 - smooth(0, 0.041, abs(f))) + innerRim);
   }
@@ -347,6 +365,7 @@ export class Paper {
     c.globalCompositeOperation = 'lighter';
     c.drawImage(this.edge.canvas, 0, 0, w, h);
     const { strands: v, controls, sound, choice } = pass;
+    const stroke = MIDWINTER_QA && window.testMute?.includes?.('flight') ? null : this.stroke;
     c.fillStyle = 'hsl(' + (196 + 72 * controls[7]) + ' 92% 84%)';
     const p = controls[0];
     const size = min(w, h) / 680;
@@ -365,7 +384,7 @@ export class Paper {
       const k = abs(co) + abs(si);
       const x = 0.5 * w * (1 + pass.hand * (u * co - v * si) * k);
       const y = 0.5 * h * (1 + (u * si + v * co) * k);
-      const r = size * (74 + 19 * sound[3]);
+      const r = size * (76 + 6 * sound[3]);
       const flare = c.createRadialGradient(x, y, 0, x, y, r);
       flare.addColorStop(0, '#fffbc4');
       flare.addColorStop(0.26, '#ffad5281');
@@ -385,10 +404,11 @@ export class Paper {
       for (let i = 0; i < lanes; i++) {
         const k = i * 8,
           line = pass.trails;
-        const { x0, y0, x1, y1, nx, ny, head, warm } = flight(pass, i, w, h, this.ray);
+        const { x0, y0, x1, y1, nx, ny, px, py, head, warm } = flight(pass, i, w, h, this.ray);
         const a = ((x0 + x1) * 0.5) / w,
           b = ((y0 + y1) * 0.5) / h;
         const gate = (floor(b * stencil.height) * stencil.width + floor(a * stencil.width)) * 4 + 3;
+        const seat = stencil.data[gate - 3] / 255;
         const seen = 1 - abs(stencil.data[gate] / 127.5 - 1);
         c.fillStyle = warm ? '#ffca82' : '#76ddff';
         for (let j = 0; j < 12; j++) {
@@ -397,10 +417,18 @@ export class Paper {
           const u = t * t * (3 - 2 * t);
           const curve = 4 * u * (1 - u);
           if (!curve) continue;
-          const x = mix(x0, x1, u) + nx * curve;
-          const y = mix(y0, y1, u) + ny * curve;
-          const r = size * (1.47 + 0.44 * line[k + 6] + 0.62 * sound[2]) * (1 - 0.68 * tip);
-          c.globalAlpha = curve * (0.21 + 0.51 * seen) * (0.73 + 0.28 * sound[3] + 0.29 * line[k + 6]);
+          // Keep both ends of the ribbon pinned as in the instanced pass.
+          const d = 0.15 * (1 - line[k + 1]) + 0.8 * tip;
+          const bow = stroke
+            ? min(w, h) *
+              (0.096 * pass.hand * stroke.part(0, d, seat) +
+                0.076 * sin(6.7 * tip + 3.1 * line[k + 7]) * stroke.part(1, d, seat) +
+                0.079 * (j % 2 ? -1 : 1) * tip * stroke.part(2, d, seat))
+            : 0;
+          const x = mix(x0, x1, u) + (nx + px * bow) * curve;
+          const y = mix(y0, y1, u) + (ny + py * bow) * curve;
+          const r = size * (1.47 + 0.44 * line[k + 6] + 0.23 * sound[2]) * (1 - 0.68 * tip);
+          c.globalAlpha = curve * (0.21 + 0.51 * seen) * (0.79 + 0.073 * sound[3] + 0.29 * line[k + 6]);
           c.fillRect(x - r * 0.5, y - r * 0.5, r, r);
         }
       }
@@ -415,9 +443,20 @@ export class Paper {
       if (abs(age) > 0.98) continue;
       const dx = mix(v[k + 1], v[k + 9], p),
         dy = mix(v[k + 2], v[k + 10], p);
-      const r = size * (1.6 + 0.64 * v[k + 6] + 0.59 * sound[2]) * reach;
-      c.globalAlpha = clamp((1 - age * age) * (0.54 + 0.26 * sound[3]) * (0.76 + 0.22 * dy));
-      c.fillRect(x * w + size * dx * age * 48 * reach, y * h + size * dy * age * 37 * reach, r, r);
+      const seat = stencil.data[4 * index] / 255,
+        d = abs(age) * 0.91;
+      const advance = stroke ? 22 * pass.hand * stroke.part(0, d, seat) : 0;
+      const cross = stroke
+        ? 24 * stroke.part(1, d, seat) + 21 * (i % 2 ? -1 : 1) * stroke.part(2, d, seat)
+        : 0;
+      const r = size * (1.6 + 0.64 * v[k + 6] + 0.21 * sound[2]) * reach;
+      c.globalAlpha = clamp((1 - age * age) * (0.59 + 0.058 * sound[3]) * (0.76 + 0.22 * dy));
+      c.fillRect(
+        x * w + size * (dx * (age * 48 * reach + advance) - dy * cross),
+        y * h + size * (dy * (age * 37 * reach + advance) + dx * cross),
+        r,
+        r
+      );
     }
     c.restore();
     return pass;

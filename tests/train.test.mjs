@@ -154,3 +154,45 @@ test('neural pace changes the trip continuously without drifting off the track',
       assert.ok(speed > 1 && speed < 1.29);
     }
 });
+
+test('the springs travel in formation order without moving a single axle off the rails', () => {
+  globalThis.MIDWINTER_QA = false;
+  try {
+    const w = railway(models, 713);
+    const engine = w.scene.getObjectByName('Midwinter Express');
+    const cars = ['tender-0', 'cabin-1', 'cabin-2', 'presents-3', 'cabin-4'].map((name) =>
+      engine.getObjectByName(name)
+    );
+    const axles = [];
+    engine.traverse((o) => {
+      if (o.name === 'Axle') axles.push(o);
+    });
+    const pose = (t) => {
+      w.animate(t, 16 / 9);
+      engine.updateMatrixWorld(true);
+      return axles.map((a) => a.matrixWorld.elements.slice());
+    };
+    const rest = w.stroke;
+    for (let j = 0; j < 6; j++) {
+      const start = j * 34;
+      w.begin(start, 31);
+      const t = start + 1;
+      const before = pose(t);
+      w.stroke = { at: (lane, d) => 1 - d, part: (lane, d, seat) => (lane === 1 ? 1 - d : 0) };
+      const during = pose(t);
+      assert.equal(during.length, 15);
+      assert.deepEqual(during, before);
+      const bodies = [0, ...w.consist.order].map((i) => cars[i]);
+      for (const [index, car] of bodies.entries()) {
+        assert.ok(car.position.y < 0 && car.position.y > -0.07);
+        if (index) assert.ok(car.position.y > bodies[index - 1].position.y);
+        assert.ok(Math.abs(car.rotation.x) > 0);
+      }
+      w.stroke = rest;
+      assert.deepEqual(pose(t), before);
+      for (const car of bodies) assert.ok(car.position.y === 0 && car.rotation.x === 0);
+    }
+  } finally {
+    delete globalThis.MIDWINTER_QA;
+  }
+});

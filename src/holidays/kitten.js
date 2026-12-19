@@ -111,12 +111,13 @@ function arm(d, p, side) {
   c.restore();
 }
 
-function ear(d, side, p) {
+function ear(d, side, p, stroke) {
   const { c, path } = d;
   c.save();
   c.scale(side, 1);
   c.translate(79, -54);
-  c.rotate(-0.102 + 0.127 * p.ear * side - 0.087 * p.up);
+  const listen = (0.071 * p.up + 0.211 * stroke.spark) * stroke.part(2, 0.151, (side + 1) * 0.25);
+  c.rotate(-0.102 + 0.127 * p.ear * side - 0.087 * p.up - listen);
   path('#ffab57', 'M-55-6Q-23-54 18-99Q35-120 40-92Q58-28 35 40Z');
   path('#bb4728', 'M-47-10L17-91Q28-107 35-87Q49-16 32 18Z');
   path(rose, 'M-37-6L22-80Q35-40 26 5Z');
@@ -124,13 +125,13 @@ function ear(d, side, p) {
   c.restore();
 }
 
-function face(d, p, headX, headY, festive) {
+function face(d, p, headX, headY, festive, stroke) {
   const { c, oval, line, path, gradient, box } = d;
   c.save();
   c.translate(headX, headY);
   c.rotate(0.106 * p.roll - 0.074 * (1 - p.up) + p.turn * 0.042);
-  ear(d, -1, p);
-  ear(d, 1, p);
+  ear(d, -1, p, stroke);
+  ear(d, 1, p, stroke);
   oval(0, 2, 129, 102, gradient(0, -87, 0, 96, '#ffb654', '#ec7831', '#ce5125'));
   // The curled white bib and brows remain readable in silhouette.
   path(cream, 'M-124 20Q-78 53-23 12L0-29L20 13Q69 56 125 16Q86 113 0 104Q-79 99-124 20');
@@ -215,7 +216,7 @@ function face(d, p, headX, headY, festive) {
   c.restore();
 }
 
-export function kitten(d, p, t, festive) {
+export function kitten(d, p, t, festive, stroke) {
   const breath = sin(t * 2.516 * p.breath + 0.38 * sin(t * 0.461));
   cushion(d);
   body(d, p, breath);
@@ -225,6 +226,6 @@ export function kitten(d, p, t, festive) {
   const wash = p.action === 'wash';
   if (!wash) arm(d, p, -1);
   arm(d, p, 1);
-  face(d, p, x, y, festive);
+  face(d, p, x, y, festive, stroke);
   if (wash) arm(d, p, -1);
 }

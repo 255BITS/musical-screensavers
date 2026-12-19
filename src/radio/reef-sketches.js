@@ -19,7 +19,7 @@ function paint(c, color, outline, width = 1.8) {
   c.fill();
   if (outline) stroke(c, outline, width);
 }
-function water({ c, w, h, rect, gradient, spot, a, b, d, t, wash, m }) {
+function water({ c, w, h, rect, gradient, spot, a, b, d, t, wash, lightBands, stroke: wave }) {
   const x = 1.34 * w,
     y = 1.36 * h;
   rect(-x, -y, x * 2, y * 2, gradient(0, -y, 0, y, '#0f7199', '#042345', '#080a21', '#030410'));
@@ -37,8 +37,14 @@ function water({ c, w, h, rect, gradient, spot, a, b, d, t, wash, m }) {
   for (let i = 0; i < 207; i++) {
     const u = (0.6 + 0.27 * d[i][0] + i * 0.61803 + t * 0.064) % 1;
     const cx = x * (a[i][2] + 0.61 * b[i][1]) + 36 * sin(i + u * TAU);
-    const s = 1 + 4 * abs(d[i][3]) + 3.7 * m[i % 12];
-    ovalRing(cx, (0.5 - u) * 2 * y, s);
+    const s = 1 + 4 * abs(d[i][3]) + 3.7 * lightBands[i % 12];
+    const seat = cx / 1200,
+      curl = 18 * wave.part(2, u, seat);
+    ovalRing(
+      cx + 37 * wave.part(1, u, seat) + curl * a[i][0],
+      (0.5 - u) * 2 * y - 36 * wave.part(0, u, seat) + curl * d[i][2],
+      s
+    );
   }
   function ovalRing(x, y, s) {
     c.beginPath();
@@ -106,7 +112,10 @@ export function octopus(s) {
       41 + 14 * m[i],
       (u) =>
         (1 - 0.78 * follow) *
-        (4.71 * sin(6.71 * u + phase) +
+        (hand *
+          (0.52 * s.stroke.part(0, u, i / 8) * (1 - 2 * u) + 1.58 * u * u * s.stroke.part(2, u, i / 8)) +
+          0.96 * s.stroke.part(1, u, i / 8) * sin(5 * u + phase) +
+          4.71 * sin(6.71 * u + phase) +
           2.16 * sin(3.1 * u - t + i) +
           hand * (0.57 + 5.4 * u * u + 0.84 * inflect[1])),
       gradient(0, -58, hand * -321, 286, '#9433be', '#f46284', '#803abe', colors[0]),
@@ -114,7 +123,7 @@ export function octopus(s) {
     );
     for (let k = 5; k < 60; k += 3) {
       const [x, y, h] = dots[k],
-        r = 0.21 * h + 0.61;
+        r = (0.21 + 0.057 * s.stroke.part(2, k / 60, i / 8)) * h + 0.61;
       oval(x, y, r, r * 0.78, '#732768');
       oval(x, y, r, r * 0.78, pearl, 1.46);
       if (k % 2) spot(x, y, 2.4 * r, colors[0] + '5d');
@@ -159,7 +168,7 @@ export function octopus(s) {
     eye(s, side * 99, -49, 46, '#ffbf51', guest.count ? guest.side * (0.06 + 0.074 * trail.look) : 0);
   for (let j = guest.count - 1; j >= 0; j--) {
     const phi = 0.82 * t + j * 4.17 + 2 * a[j][0],
-      stroke = sin(4.64 * t + phi);
+      stroke = sin(4.64 * t + phi + 1.21 * s.stroke.part(2, 0.17 + 0.22 * j, 0.382 * j));
     const scale = j ? 0.59 : 1;
     c.save();
     c.translate(
@@ -187,7 +196,7 @@ export function moonbell(s) {
   water(s);
   c.translate(-41 + 98 * sin(0.28 * t), -104 + 31 * cos(1.54 * t));
   c.rotate(0.29 + 0.2 * wash[1] + 0.19 * sin(0.62 * t));
-  const r = 245 + 23 * sin(1.58 * t) - 37 * punch[0];
+  const r = 245 - 27 * s.stroke.at(0, 0.37) + 23 * sin(1.58 * t) - 37 * punch[0];
   spot(0, 0, 447, colors[1] + '63');
   for (let i = 0; i < 62; i++) {
     const h = 364 + 127 * a[i][0] + 36 * m[i % 12],
@@ -197,7 +206,13 @@ export function moonbell(s) {
       const u = j / 38,
         z = 6.16 * u - t * 1.23 + i * 0.723 + d[i][0];
       c.lineTo(
-        x * (1 - u * 0.53) + u * (48 * sin(z) + 71 * b[i][2] + 52 * inflect[0]) + 3 * sin(43 * u + t),
+        x * (1 - u * 0.53) +
+          u *
+            (41 * s.stroke.part(2, u, i * 0.382) * sin(i * 2.41) +
+              48 * sin(z) +
+              71 * b[i][2] +
+              52 * inflect[0]) +
+          3 * sin(43 * u + t),
         u * h
       );
     }
@@ -212,7 +227,7 @@ export function moonbell(s) {
       83,
       326 + 73 * b[i][0],
       19,
-      (u) => 12 * sin(21 * u - t + i) + 4 * sin(8 * u - 1.46 * t),
+      (u) => 1.47 * s.stroke.part(1, u, i / 4) + 12 * sin(21 * u - t + i) + 4 * sin(8 * u - 1.46 * t),
       colors[(i + 1) % 3] + '60',
       ice + 'b9'
     );
@@ -235,8 +250,9 @@ export function moonbell(s) {
   for (let i = 0; i < 4; i++)
     oval(93 * cos(i * 1.57 + t * 0.26), -116 + 37 * sin(i * 1.57 + t * 0.26), 44, 22, pearl, 6);
   for (let i = 0; i < 99; i++) {
-    const q = (PI * i) / 98;
-    oval(r * cos(q), sin(q) * (72 + 13 * cos(q * 24)), 3 + 4 * punch[2], 4, '#fff7d5');
+    const f = i / 98;
+    const q = PI * (f + 0.22 * f * (1 - f) * s.stroke.part(2, f, f));
+    oval(r * cos(q), sin(q) * (72 + 13 * cos(q * 24)), 3 + 4 * s.lightLevel[2], 4, '#fff7d5');
   }
 }
 export function manta(s) {
@@ -288,12 +304,12 @@ function ray(s, group, t, far) {
     c.save();
     c.scale(side, 1);
     const roll = 0.5 + 0.5 * sin(group.speed * t + side * 0.27 + 0.3 * inflect[0]);
-    const lift = 117 - 314 * roll - 53 * punch[0];
-    const tip = 558 - 74 * roll + 26 * b[1 + side][3];
+    const lift = 117 + 64 * s.stroke.part(0, 0.43, side * 0.24) - 314 * roll - 53 * punch[0];
+    const tip = 558 - 37 * s.stroke.part(2, 0.88, side * 0.23) - 74 * roll + 26 * b[1 + side][3];
     c.beginPath();
     c.moveTo(-2, -153);
     c.bezierCurveTo(161, -168, 343, -22 + lift * 0.26, tip, lift);
-    c.bezierCurveTo(tip * 0.76, lift + 83, 291, 173, 86, 168);
+    c.bezierCurveTo(tip * 0.76, lift + 83, 291, 173 + 57 * s.stroke.part(1, 0.21, side * 0.23), 86, 168);
     c.quadraticCurveTo(48, 214, -2, 191);
     paint(c, inkBlue, ice + 'b6', 3);
     c.save();
@@ -368,9 +384,9 @@ function mantle(s, form, t) {
       31 * side,
       PI - 0.33 * side,
       39,
-      289 + 111 * strike,
+      289 + 49 * s.stroke.part(2, 0.61, side * 0.25) + 111 * strike,
       9,
-      (u) => 1.03 * sin(5 * u + 0.81 * t) + 0.27 * side,
+      (u) => 1.03 * sin(5 * u + 0.81 * t) + side * (0.27 + 1.09 * s.stroke.part(2, u, side * 0.25)),
       ink,
       colors[1]
     );
@@ -397,22 +413,36 @@ function mantle(s, form, t) {
     c.moveTo(-151, 0);
     for (let j = 0; j < 121; j++) {
       const x = j / 120,
-        y = sin(x * PI) * (176 + 26 * sin(29 * x + 4.7 * t) + 24 * m[j % 12]) + 31;
+        y =
+          sin(x * PI) *
+            (176 +
+              26 * sin(29 * x + 4.7 * t + 1.54 * s.stroke.part(1, 1 - x, side * 0.17)) +
+              24 * m[j % 12]) +
+          31;
       c.lineTo(-151 + 544 * x, side * y);
     }
     c.lineTo(347, 0);
     paint(c, colors[0] + '71', ice, 3);
   }
-  oval(106, 0, 288, 141 + 13 * punch[0], gradient(99, -147, 119, 152, colors[0], colors[1], colors[2], ink));
+  oval(
+    106,
+    0,
+    288,
+    141 + 13 * punch[0] - 17 * s.stroke.at(0, 0.26),
+    gradient(99, -147, 119, 152, colors[0], colors[1], colors[2], ink)
+  );
   c.save();
   c.clip();
   const response = form.frequency * t + 0.42 * s.tideIn[3] + 0.29 * s.tideOut[1];
+  // A pluck at the head travels along the mantle. Carry it through
+  // stripes, eyespots or blotches without turning up their brightness.
+  const skin = (x, y) => s.stroke.part(2, (x + 120) / 510, y / 320);
   if (form.pattern === 0)
     for (let j = 0; j < 24; j++) {
       const x = 629 * ((j / 24 + response / TAU) % 1) - 202;
       c.beginPath();
       c.moveTo(x, -168);
-      c.quadraticCurveTo(x + 114, 49, x, 164);
+      c.quadraticCurveTo(x + 114 + 43 * skin(x, 0), 49 + 24 * skin(x, 120), x, 164);
       stroke(c, colors[(j + 1) % 3] + '9d', 11 + 6 * m[j % 12]);
     }
   if (form.pattern === 1)
@@ -420,22 +450,26 @@ function mantle(s, form, t) {
       const x = -146 + (j % 8) * 76 + 23 * a[j][0],
         y = -110 + ((j / 8) | 0) * 57 + 21 * d[j][2];
       const pulse = sin(response - 0.011 * x);
-      oval(x, y, 22 + 6 * pulse, 19, ink + '9c');
-      oval(x, y, 22 + 6 * pulse, 19, colors[2], 4 + 2 * pulse);
+      const stretch = 1 + 0.47 * skin(x, y);
+      const rx = (22 + 6 * pulse) * stretch,
+        ry = 19 / stretch;
+      oval(x, y, rx, ry, ink + '9c');
+      oval(x, y, rx, ry, colors[2], 4 + 2 * pulse);
     }
   if (form.pattern === 2)
     for (let j = 0; j < 67; j++) {
       const x = 137 + 335 * a[j][0],
         y = d[j][2] * 161;
       const radius = 23 + 17 * b[j][3] + 6 * sin(response - 0.013 * x);
-      oval(x, y, radius * 1.21, radius, colors[j % 3] + '99');
+      const stretch = 1 + 0.48 * skin(x, y);
+      oval(x, y, (radius * 1.21) / stretch, radius * stretch, colors[j % 3] + '99');
     }
   s.spot(111 - 318 * cos(response), 0, 162, colors[2] + '9d');
   for (let i = 0; i < 351; i++) {
     const x = 136 + 349 * a[i][1],
       y = d[i][0] * 152,
       r = 3 + 5 * abs(b[i][2]);
-    oval(x, y, r, r * 0.74, i % 4 ? '#1320538a' : pearl);
+    oval(x + 11 * skin(x, y), y, r, r * 0.74, i % 4 ? '#1320538a' : pearl);
   }
   c.restore();
   oval(-136, 0, 104, 123, gradient(-146, -93, -97, 131, colors[0], colors[1], '#111143'));
@@ -453,7 +487,7 @@ export function comb(s) {
     );
     c.scale(k, k);
     c.rotate(0.56 * sin(0.33 * t + n) + 0.31 * wash[1] + a[n][2]);
-    const r = 181 + 18 * sin(1.91 * t + n) + 21 * punch[0];
+    const r = 181 + 22 * s.stroke.part(0, 0.114, n * 0.37) + 18 * sin(1.91 * t + n) + 21 * punch[0];
     spot(0, 0, 334, '#06caff3d');
     for (const side of [-1, 1]) {
       for (let i = 0; i < 6; i++) {
@@ -475,11 +509,16 @@ export function comb(s) {
     for (let i = 0; i < 8; i++) {
       const phi = (i * TAU) / 8 + t * 0.46 + 0.36 * d[i + n][0];
       for (let j = 0; j < 49; j++) {
-        const y = j * 10.9 - 260;
+        const y = j * 10.9 - 260 + 11 * s.stroke.part(2, 1 - j / 49, i / 8);
         const span = Math.sqrt(1 - (y * y) / (279 * 279));
-        const x = r * span * cos(phi + 0.29 * sin((4.81 * j) / 49 + t) + 0.16 * reverb[0]);
+        const x =
+          r *
+          span *
+          cos(
+            phi + 0.319 * s.stroke.part(1, j / 49, i / 8) + 0.29 * sin((4.81 * j) / 49 + t) + 0.16 * reverb[0]
+          );
         const hue = 360 * (j / 49 - 0.39 * t + 0.19 * b[i][2] + 0.079 * wash[0]);
-        const radius = span * (9 + 3.6 * m[i] + 4.2 * punch[2]);
+        const radius = span * (9 + 3.6 * s.lightBands[i] + 4.2 * s.lightLevel[2]);
         oval(x, y, radius, 3.35, 'hsl(' + hue + ' 98% 68% / .9)');
         if (j % 3 === 0) oval(x, y, radius * 0.53, 1.86, '#e7ffffce');
       }

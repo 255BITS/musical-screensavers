@@ -63,7 +63,7 @@ export function eclipse(models, seed) {
       vec3 color=fire*fog*(.42*ray+.18*wind)
         +flareLight*exp(-above*6.41)*(.31+.46*ray+.16*flare.z)
         +dye[2]*(1.6*rim+(.83+.4*rough)*(1.-smoothstep(edge-.031,edge,r)));
-      color+=mix(dye[1],vec3(1.),.37)*flash*exp(-4.21*above)*(1.31+1.6*punch.w);
+      color+=mix(dye[1],vec3(1.),.37)*flash*exp(-4.21*above)*(1.31+1.6*lightLevel.w);
       gl_FragColor=vec4(color,1.-smoothstep(4.4,6.4,r));
     `,
   });
@@ -83,10 +83,11 @@ export function eclipse(models, seed) {
     float longitude=tau*(arm+.28*C.x)/12.+.087*swift+.17*movement.z+.09*wash.y;
     float heave=.6+.31*sin(drift)+.19*B.y+.13*D.x;
     float force=beat(band);
-    float rise=.51+heave*(.64+.54*layer)+.37*force+.36*mass.x*(.5+.5*cos(arm));
+    vec3 flare=chordAt(t,arm/12.);
+    float rise=.51+.334*flare.x+heave*(.64+.54*layer)+.37*force+.36*mass.x*(.5+.5*cos(arm));
     vec3 c=A.xyz;
     decode(gl_InstanceID);
-    float side=sin(theta)*(.074*E.w+.15*A.z+.031*inflect.y);
+    float side=sin(theta)*(.132*flare.y+.092*flare.z*sin(theta*4.)+.074*E.w+.15*A.z+.031*inflect.y);
     float arch=sin(theta)*(rise+.16*B.x)+.05*sin(7.*t+drift);
     float r=1.53+arch+.024*(st.y-.5);
     float a=longitude+(.151+.14*layer+.063*c.y)*cos(theta)
@@ -94,7 +95,7 @@ export function eclipse(models, seed) {
     p=vec3(cos(a)*r,sin(a)*r,-.44+.84*width+.4*C.w*sin(theta)+.22*arch*cos(5.7*t+drift));
     float flow=bell(12.*(t+.16-fract(.22*swift+arm*.519+layer*.187)*1.32));
     paint=ramp(.16+.47*layer+.25*c.x+.39*flow+.28*force);
-    alpha=(.146+.15*force+.25*flow*(1.+punch.w)+.13*punch.z*B.w)
+    alpha=(.146+.15*lightBand(band)+.25*flow*(1.+lightLevel.w)+.13*lightLevel.z*B.w)
       *(.78+.52*heave)*falloff(t);
   `,
     {
@@ -114,10 +115,10 @@ export function eclipse(models, seed) {
     float t=tau*u+.086*swift+.26*C.z+.081*E.w+.23*age*D.y;
     float r=1.59+liftOff;
     p=vec3(cos(t)*r,sin(t)*r,-.32+A.z+.27*F.y);
-    size=.02+.025*sq(C.x)+.021*beat(idx);
+    size=.02+.025*sq(C.x)+.021*lightBand(idx);
     shape=vec2(1.+liftOff,.81);angle=t;
     paint=ramp(.6+.37*E.x-.45*age);
-    alpha=falloff(age)*(.21+.35*punch.z+.28*B.w);
+    alpha=falloff(age)*(.21+.35*lightLevel.z+.28*B.w);
   `
   );
   w.updates.push(() => {
@@ -143,11 +144,12 @@ const nave = `
   float advance(){return .407*swift;}
   float phase(float z){return z-advance();}
   vec3 tunnel(float a,float z,float depth){
+    vec3 arch=chordAt((1.27-z)/26.,a/tau);
     float wave=phase(z);
     float ray=cos(6.*a+.44*sin(.87*wave));
     float r=2.37+.19*ray+.063*cos(12.*a)+.17*sin(wave*.81)+depth;
-    r+=.13*movement.x+.12*sin(3.*a-.32*wave)*lean.y;
-    float angle=a+tracery.y*(.093*wave+.201*sin(.49*wave+.71*movement.w))+.097*reverb.x;
+    r+=.027*arch.x*ray+.009*arch.z*cos(12.*a)+.13*movement.x+.12*sin(3.*a-.32*wave)*lean.y;
+    float angle=a+.007*arch.y+tracery.y*(.093*wave+.201*sin(.49*wave+.71*movement.w))+.097*reverb.x;
     return vec3(vec2(cos(angle),sin(angle))*r+
       vec2(.74*sin(.23*wave+.39*movement.y),.57*cos(.27*wave+.43*movement.z)),z);
   }
@@ -200,16 +202,19 @@ export function vitrail(models, seed) {
     vec4 glass=fieldAt(neuralA,field1,16,where+.23);
     vec4 flint=fieldAt(neuralA,field2,8,where+.71);
     vec4 flower=fieldAt(neuralB,field3,8,where+.63);
-    float vol=beat(int(mod(floor(cell),12.)));
+    float vol=lightBand(int(mod(floor(cell),12.)));
     float a=atan(q.y,q.x), r=length(q);
-    float ray=tracery.x*a+.71*flower.x+.27*wash.y+tracery.w*r+.24*tideIn.y;
+    // A travelling flourish in the leadwork rather than a shake of
+    // the tunnel. Keep the outer bars registered with the ribs.
+    vec3 twirl=chordAt(depth/26.,(where.x+.5)/12.);
+    float ray=.24*twirl.y+.39*strain().y*cos(.63*depth)+.17*twirl.z*flower.z+tracery.x*a+.71*flower.x+.27*wash.y+tracery.w*r+.24*tideIn.y;
     float leaf=cos(ray);
     // Rounded or pointed glass, with light following the actual leads.
     leaf=mix(leaf,2.*pow(.5+.5*leaf,3.)-1.,tracery.z);
     float seam=abs(abs(q.x)-1.), arch=abs(abs(q.y)-1.87);
     float bars=min(seam,arch);
     float rim=abs(r-.83);
-    float petal=r-.435-.216*leaf-.067*glass.y-.089*mass.x;
+    float petal=r-.435-.216*leaf-.067*glass.y-.074*mass.x-.041*twirl.x*leaf;
     float knot=length(abs(q)-vec2(.5,1.36+.11*flint.w));
     float panel=abs(q.y)-.73*abs(q.x)-.892;
     float tip=abs(q.x)+abs(q.y)*.33-.91;
@@ -229,12 +234,14 @@ export function vitrail(models, seed) {
     typ+=dot(2.*smoothstep(-w,w,borders)-1.,vec4(.19,.097,.123,.16));
     vec3 ink=ramp(typ+.091*leaf+.18*wash.x);
     vec3 halo=mix(dye[0],dye[2],sat(.62+.42*flint.z+.42*leaf));
-    float pulse=bell(2.53*sin(depth*.42+swift*1.46+inflect.z));
+    // Sweep a shaft of light around the nave as it advances. Its
+    // twelve panes meet it in turn, a half-cycle apart at opposite walls.
+    float pulse=bell(2.53*sin(depth*.42+swift*1.46+inflect.z+tracery.y*pi*st.x));
     float cloud=noise(q*6.7+where)+.36*noise(q*27.2+where);
-    float pane=(.083+.31*vol+.22*cloud+.18*flower.y+.34*pulse*mass.w);
+    float pane=(.083+.31*vol+.22*cloud+.18*flower.y+.34*pulse*lightLevel.w);
     vec3 color=ink*max(.05,pane)*joint*(1.-.68*spoke);
     float garland=bell(4.8*sin(a+.51*swift+.43*tideOut.w+.14*bay));
-    color+=mix(halo,dye[1],.46)*bell(veins*8.)*joint*(.17+.35*mass.y+.146*garland);
+    color+=mix(halo,dye[1],.46)*bell(veins*8.)*joint*(.17+.35*lightLevel.y+.146*garland);
     color+=halo*garland*bell(28.*(petal-.061))*(.41+.66*glintHit.y);
     color+=halo*anther*(.58+.81*glintHit.z+.16*glintHit.x)+vec3(1.,.57,.21)*(.38*trim+.13*glint);
     color*=.31+.71*bell((depth-5.21)*.23);
@@ -255,14 +262,22 @@ export function vitrail(models, seed) {
     float d=mod(2.9*arch+1.27-advance(),46.4);
     float z=1.27-d;
     float x=st.x;
-    float across=.11*(st.y-.5);
-    float wing=sin(x*pi),height=wing*(.41+.23*A.x+.21*beat(idx));
+    // Fold the near ribs back against the glass before the camera
+    // passes them, so a bright arch never fills the edge of the lens.
+    float open=smoothstep(.44,2.86,-z);
+    float across=(.039+.071*open)*(st.y-.5);
+    // Each arch has two springing points. Transfer its weight from
+    // one foot to the other on a note, keeping the span in place.
+    float wing=sin(x*pi),seat=(mod(id,12.)+.5)/12.;
+    vec3 pick=chordAt(d/26.,seat);
+    float sway=.26*pick.x-.17*pick.z+.086*(beat(idx)-lightBand(idx));
+    float height=wing*(.41+.23*A.x+.21*lightBand(idx)+sway*(1.-2.*x));
     float a=tau*(mod(id,12.)+x)/12.;
-    p=tunnel(a,z+across,.032*cos(tau*st.y)-.16-height);
+    p=tunnel(a,z+across,.032*cos(tau*st.y)-.16-height*(.19+.81*open));
     paint=mix(vec3(.14,.071,.027),ramp(.63+.41*D.y+.22*F.x),wing);
-    paint*=.16+.48*sq(sin(st.y*tau))+.35*punch.z*wing;
+    paint*=.16+.48*sq(sin(st.y*tau))+.35*lightLevel.z*wing;
     paint+=vec3(1.,.81,.46)*bell((st.y-.75)*10.)*.76;
-    paint*=1.-smoothstep(6.,24.,d);
+    paint*=(.38+.62*open)*(1.-smoothstep(6.,24.,d));
   `,
     { code: nave }
   );
@@ -273,9 +288,9 @@ export function vitrail(models, seed) {
     float z=mod(advance()+id*.35157,31.)-29.8;
     float a=tau*fract(id*.618034);
     p=tunnel(a,z,-.37-.27*A.x-.152*B.z-.15*C.w);
-    size=.025+.06*sq(F.y)+.027*punch.z;
+    size=.025+.06*sq(F.y)+.027*lightLevel.z;
     paint=ramp(.74+.28*E.x);
-    alpha=(.56+.47*beat(idx)+.25*glintHit.z)*(1.-smoothstep(11.,21.,-z));
+    alpha=(.56+.47*lightBand(idx)+.25*glintHit.z)*(1.-smoothstep(11.,21.,-z));
   `,
     { code: nave }
   );
@@ -306,13 +321,13 @@ export function mirage(models, seed) {
     heavens +
       `
     vec3 planet(vec3 skyColor,vec2 p,vec3 lit,vec3 shaded,float ring){
-      vec2 q=turn(.28+.061*wash.y+.21*movement.w)*p;
+      vec2 q=turn(.28+.061*wash.y+.21*movement.w+.037*inflect.y*ring)*p;
       float r=length(q);
       float y=sqrt(max(0.,1.-r*r));
       float radius=length(q*vec2(1.,5.91));
       float path=smoothstep(1.17,1.21,radius)*(1.-smoothstep(1.67,1.69,radius));
       float band=sin(87.*radius)+.71*sin(170.*radius+.73*swift);
-      vec3 rim=lit*path*ring*(.42+.14*band+.28*punch.z);
+      vec3 rim=lit*path*ring*(.42+.14*band+.28*lightLevel.z);
       skyColor+=lit*(.19*bell((r-1.)*4.6)+.051*bell((r-1.)*1.51));
       skyColor+=rim*step(0.,q.y);
       vec3 norm=vec3(q.x,q.y,y);
@@ -332,11 +347,15 @@ export function mirage(models, seed) {
       float h=abs(p.y);
       vec2 uv=vec2(p.x,h);
       float watery=1.-step(0.,p.y);
+      vec3 swell=chordAt(.74*h,.31*p.x);
       vec2 surface=vec2(p.x*1.82,6.72)/(.266+h)+vec2(t,-4.18*t);
+      // Carry the inclination of the rings down one side of each
+      // reflected crest, reversing it on the other. Pin the shore.
+      surface+=h*vec2(.31*inflect.y,.056*inflect.z)*sin(7.2*h+1.54*p.x-1.3*t);
       vec4 wave=fieldAt(neuralB,field3,8,surface+.21);
       float glint=noise(surface*vec2(1.42,5.5)+wave.x);
-      float ripple=.47*sin(11.4*surface.y+4.72*wave.x+.76*p.x)+.33*wave.z+glint-.5;
-      uv+=watery*(.07+h)*vec2(.062*wave.y,(.164+.18*punch.x)*ripple+.1*wave.w);
+      float ripple=.47*sin(11.4*surface.y+1.62*swell.x+1.01*swell.z*wave.y+4.72*wave.x+.76*p.x)+.33*wave.z+glint-.5;
+      uv+=watery*(.07+h)*vec2(.062*wave.y+(.091*strain().y+.11*swell.y)*cos(10.*h),(.164+.19*strain().x)*ripple+.1*wave.w);
       float x=uv.x,y=uv.y;
       vec4 peaks=fieldAt(neuralA,field1,16,vec2(5.4*x+t*.46,salt+1.));
       vec4 aurora=fieldAt(neuralA,field2,8,vec2(1.73*x-.61*t,salt+2.3));
@@ -349,10 +368,12 @@ export function mirage(models, seed) {
       vec3 top=night+sparkle*.68;
       vec3 color=mix(top,dye[1],.54*bell((y-.312)*2.3))+dawn*haze;
       color+=vec3(.96,.71,.49)*.74*bell(5.26*y)*bell(x*.65);
-      float curtain=y-.76-.151*aurora.x-.182*sin(3.71*x+1.31*t)-.15*wash.w;
-      float textureSky=noise(vec2(21.41*x+.37*y,1.13*t))+.41*sin(74.*x+aurora.z);
+      float curtain=y+.142*swell.y*cos(3.*x)-.76-.151*aurora.x-.182*sin(3.71*x+1.31*t)-.15*wash.w;
+      // A bow pulls the folds of the curtain and their reflection sideways.
+      float pleat=x+.067*swell.y*sin(2.3*y+.43*t);
+      float textureSky=noise(vec2(21.41*pleat+.37*y,1.13*t))+.41*sin(74.*pleat+aurora.z);
       color+=mix(dye[0],dye[1],sat(.49+.36*aurora.z))*bell(5.*curtain)*
-        (.06+.18*textureSky)*(.84+.41*punch.z);
+        (.06+.18*textureSky)*(.84+.41*lightLevel.z);
       color=planet(color,(uv-moon)/max(radius,.22),mix(dye[2],vec3(1.),.39),dye[1],1.);
       vec2 small=vec2(.69+.21*movement.z,.61+.19*sin(t*.63));
       color=planet(color,(uv-small)/.128,dye[0],dye[1],0.);
@@ -364,12 +385,12 @@ export function mirage(models, seed) {
       color=mix(mix(dye[2],dye[1],.71)*(.099+.41*exp(-9.23*y)),color,smoothstep(farEdge-.007,farEdge,y));
       color=mix(night+dye[1]*(.046+.084*peaks.y),color,smoothstep(nearEdge-.004,nearEdge,y));
       color+=dawn*.29*bell(35.*(y-.019));
-      float trail=bell(3.8*(x-moon.x+.23*wave.z));
+      float trail=bell(3.8*(x-moon.x+.23*wave.z+.11*swell.x*sin(11.*h)));
       float trail2=bell(6.7*(x-small.x+.228*wave.y));
       float crestLight=bell(5.24*(ripple-.36));
       vec3 sea=.011*dye[0]+night+color*(.38+.34*glint)*exp(-.72*h);
-      sea+=(trail*dye[2]+trail2*dye[0])*(.08+crestLight*(.76+.81*punch.w))*(.33+.77*glint);
-      sea+=dye[0]*(.046+.118*punch.y)*crestLight*bell(3.81*sin(9.*h-2.71*t));
+      sea+=(trail*dye[2]+trail2*dye[0])*(.08+crestLight*(.76+.81*lightLevel.w))*(.33+.77*glint);
+      sea+=dye[0]*(.046+.118*lightLevel.y)*crestLight*bell(3.81*sin(9.*h-2.71*t));
       return mix(color,sea,watery)+.004*(hash21(xy*378.34)-.5);
     }
   `

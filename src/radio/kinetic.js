@@ -80,7 +80,7 @@ export function keys(models, seed) {
   // frequency meters. The score and the impact field voice the octaves.
   const action = `
     const float offset[12]=float[12](0.,.5,1.,1.5,2.,3.,3.5,4.,4.5,5.,5.5,6.);
-    float keyX,black,stroke,stringX,tension;
+    float keyX,black,stroke,stringX,tension,reflection;
     vec3 tint;
     void note(int k){
       decode(k);
@@ -93,6 +93,14 @@ export function keys(models, seed) {
       float velocity=beat(band);
       float idle=bell(5.1*sin(swift*1.83+float(k)*.234+E.y*2.));
       stroke=sat(impulse*(.84*velocity+.49*pluck[band]+.265*punch[band/4])+.54*idle*(1.-tone.w));
+      // Play the lever, hammer, strings and felt from the same key.
+      // Start each register near the attack and stagger the three
+      // entrances slightly so a full chord rolls up the keyboard.
+      float bank=float(k/20);
+      float rank=.61*float(k%20)/19.+.106*bank;
+      float touch=partAt(bank,rank,float(band)/12.);
+      reflection=stroke;
+      stroke=mix(stroke,1.,.93*touch*touch*(.39+.61*touch));
       tension=stroke*(.66+.26*B.w+.17*C.z);
       tint=ramp(sat(float(band)/11.+.2*B.z+.13*movement.z+.143*wash.x));
     }
@@ -111,8 +119,8 @@ export function keys(models, seed) {
     p+=vec3(keyX,.118,.391);
     vec3 ivory=mix(vec3(.73,.624,.47),vec3(.015,.011,.019),black);
     paint=litMetal(ivory,normal,p,.31);
-    paint+=tint*stroke*(.061+.172*black);
-    alpha=stroke;
+    paint+=tint*reflection*(.061+.172*black);
+    alpha=reflection;
   `,
     {
       code: action + studioLight,
@@ -135,7 +143,7 @@ export function keys(models, seed) {
     note(idx);
     p*=vec3(.155,.39,.34);
     p+=vec3(stringX*1.046,.47+.52*stroke,-.71);
-    paint=litMetal(mix(vec3(.14,.076,.026),tint,.12+.75*stroke),normal,p,.52);
+    paint=litMetal(mix(vec3(.14,.076,.026),tint,.12+.75*reflection),normal,p,.52);
   `,
     { code: action + studioLight }
   );
@@ -152,7 +160,7 @@ export function keys(models, seed) {
     p=vec3(stringX*(1.054-.054*a)+delta*.049+vibrate*sin(pi*a)+.023*(st.x-.5),
       .52+.61*a+.21*stroke*(1.-a)+.11*tension*sin(pi*a),-.61-4.21*a);
     float sustain=bell((a-.49-.36*wash.z-.15*C.z)*4.7);
-    paint=mix(vec3(.549,.317,.107),tint*2.,sat(stroke+.093*B.x+.24*sustain));
+    paint=mix(vec3(.549,.317,.107),tint*2.,sat(reflection+.093*B.x+.24*sustain));
   `,
     { code: action }
   );
@@ -165,7 +173,7 @@ export function keys(models, seed) {
     note(idx);
     p=vec3(keyX+.116*(st.x-.5),.318+black*.24+.23*st.y+.56*stroke*st.y,.529);
     paint=tint;
-    alpha=stroke*1.19*(1.-st.y);
+    alpha=reflection*1.19*(1.-st.y);
   `,
     { code: action, material: additive }
   );
@@ -178,7 +186,7 @@ export function keys(models, seed) {
     note(idx%60);
     p=vec3(keyX+k*.33*force.x,.47+black*.22+k*(1.16+stroke+.44*force.y),.53-k*1.21+.23*k*force.z);
     size=.053+.036*k+.018*F.x;
-    paint=tint;alpha=(1.-k)*stroke*.83;shape=vec2(.58,1.56);
+    paint=tint;alpha=(1.-k)*reflection*.83;shape=vec2(.58,1.56);
   `,
     { code: action }
   );
@@ -236,6 +244,15 @@ export function pendulum(models, seed) {
       float local=beat(i);
       phase=(swift*.86+pickup)*rate+.083*A.z+.123*C.y+.087*E.y+.121*wash.y*(f-.5);
       amp=.497+.139*movement.y+.092*local+.061*B.z+.116*mass[i%3]+.052*tideOut.y;
+      // Let a push travel down the row. Change the angular excursion
+      // and keep the wire taut, including in the reflection and trail.
+      vec3 push=chordAt(float(i)/23.,f);
+      amp+=.085*push.x+.043*push.z*cos(3.*phase);
+      // A coupled row opens and closes like a fan. Keep the ends
+      // in opposition and let the middle bob keep time.
+      float fanAngle=float(i)*(pi/23.);
+      amp+=.064*strain().x*cos(fanAngle);
+      phase+=.119*push.y+.057*push.z+.058*strain().z*sin(fanAngle);
       float theta=amp*sin(phase);
       bob=vec3((float(i)-11.5)*.546,2.72-arm*cos(theta),arm*sin(theta));
       hue=ramp(sat(f+.13*movement.z+.091*F.y+.081*D.w));
@@ -306,7 +323,7 @@ export function pendulum(models, seed) {
     suspend(idx);
     p=vec3(bob.x+position.x*1.41,-2.851,bob.z+position.y*4.1);
     paint=hue;
-    alpha=(.208+.149*beat(idx)+.143*punch[idx%3])/(1.74+.68*bob.y);
+    alpha=(.208+.149*lightBand(idx)+.143*lightLevel[idx%3])/(1.74+.68*bob.y);
   `,
     {
       code: swing,
@@ -359,7 +376,7 @@ export function pendulum(models, seed) {
     float width=.281+.102*punch[k%3]+.06*inflect.z;
     p=vec3(bob.x+width*(st.x-.5)*(1.-lag),2.72-arm*cos(theta),arm*sin(theta));
     paint=hue;
-    alpha=(.34+.33*beat(k)+.14*punch[k%3])*sq(1.-lag);
+    alpha=(.34+.33*lightBand(k)+.14*lightLevel[k%3])*sq(1.-lag);
   `,
     { code: swing, material: additive }
   );
@@ -375,7 +392,7 @@ export function pendulum(models, seed) {
     float r=length(bob.yz-vec2(2.72,0.));
     p=vec3(bob.x,2.72-r*cos(theta),r*sin(theta));
     p.xy+=drift*(.11+.27*lag);
-    paint=hue;size=.043+.019*beat(k);
+    paint=hue;size=.043+.019*lightBand(k);
     alpha=.64*(1.-lag);
   `,
     { code: swing }
@@ -581,10 +598,18 @@ export function turntable(models, seed) {
     vec3 view=normalize(cameraPosition-at);
     float r=radius+.004*sin(7.*disk.x+.48*die.z);
     vec2 dir=local/max(.003,radius);
-    float radial=dot(dir,normalize(vec2(-.47,.73)+.47*view.xz));
+    // A pressure wave travels from the rim to the runout. Catch it in
+    // the softbox reflection: the low register bows the groove, the
+    // high register cuts finer ripples across the same highlight.
+    float seat=atan(dir.y,dir.x+.0001)/tau;
+    vec3 needle=chordAt((3.71-r)/2.15,seat);
+    float cut=.27*needle.x*sin(6.*r+dir.x)+.17*needle.y*dir.y+.15*needle.z*sin(21.*r+7.*dir.x);
+    cut+=.078*strain().z*sin(4.3*r+.32*swift);
+    float radial=dot(turn(cut)*dir,normalize(vec2(-.47,.73)+.47*view.xz));
     float spec=pow(abs(radial),26.)+.42*pow(abs(radial),7.);
     vec3 base=vec3(.012,.015,.022);
-    float groove=sin(294.*r)*(.21+.79*bell(fwidth(r)*44.));
+    r+=.047*needle.x*sin(3.*dir.y)+.027*needle.y*cos(6.*dir.x+2.*r);
+    float groove=sin(294.*r+2.1*needle.z*dir.y)*(.21+.79*bell(fwidth(r)*44.));
     float space=smoothstep(1.56,1.61,r)*(1.-smoothstep(3.67,3.71,r));
     float gap=smoothstep(.092,.145,abs(sin((r+.32)*8.33)));
     vec3 iridescence=.58+.39*cos(vec3(1.1,2.4,4.1)+r*13.+2.*view.x+.86*wash.y+.81*inflect.z+.41*punch.y);
@@ -592,21 +617,24 @@ export function turntable(models, seed) {
     base+=space*gap*(vec3(.014,.017,.021)+.19*iridescence*spec)*(1.+.47*groove);
     // Interrupted arcs of light move along the grooves. Each band
     // catches a different part of the note, even at grazing angles.
-    float arc=bell(2.12*(dir.y-.63*sin(3.14*r-.78*swift+.86*inflect.x)));
-    float voice=mix(punch.x,punch.z,smoothstep(1.59,3.64,r));
+    float arc=bell(2.12*(dir.y-.63*sin(3.14*r-.78*swift+.86*inflect.x+.58*needle.y)));
+    float voice=mix(lightLevel.x,lightLevel.z,smoothstep(1.59,3.64,r));
     // The two arcs trade pigment as the needle crosses a new note.
     iridescence=mix(iridescence,iridescence.zxy,.26*(punch.x+punch.y));
     base+=space*gap*iridescence*(.44*arc+.48*sqrt(arc)+.08)*(.019+.135*voice)*(.78+.36*groove);
-    float trackGlow=bell(5.91*(r-2.65+.82*sin(swift*.61+.34*tideIn.z)+.082*tideOut.y));
-    base+=space*gap*iridescence*trackGlow*(.04+.123*punch.x+.063*wash.z);
+    float trackGlow=bell(5.91*(r-.32*needle.x-2.65+.82*sin(swift*.61+.34*tideIn.z)+.082*tideOut.y));
+    base+=space*gap*iridescence*trackGlow*(.04+.123*lightLevel.x+.063*wash.z);
     base+=vec3(.17)*bell((r-3.765)*72.);
     if(radius<1.26){
-      float sun=length(disk-vec2(.17,-.23));
+      // The little landscape is printed on the spinning label.
+      vec3 swell=chordAt(.6+.35*disk.x,.42*disk.x+.28*disk.y);
+      float sun=length(disk-vec2(.17+.092*swell.y,-.23-.13*swell.x));
       vec3 card=mix(dye[0],dye[1],sat(.56-.6*disk.y));
       if(sun<.64)card=dye[2];
       for(int k=0;k<5;k++){
         float j=float(k);
         float horizon=.12+.143*j+.163*cos(3.71*disk.x+.67*j)+.091*sin(7.*disk.x-.36*j+.45*die.x+.53*reverb.y);
+        horizon+=.12*swell.x*cos(j-.5)+.081*swell.z*sin(9.*disk.x+j);
         if(disk.y>horizon)card=mix(dye[1],dye[0],j*.26);
       }
       if(radius>1.12)card=dye[0];
@@ -642,9 +670,12 @@ export function turntable(models, seed) {
     float r=3.836+.116*B.w+.067*E.w+.09*C.z;
     float pitch=beat(idx);
     float h=fract(id*.177+.32*swift);
-    p=vec3(-1.84+r*cos(a),.62+h*(.39+pitch+.24*F.z),r*sin(a));
+    vec3 skip=chordAt(h,a/tau);
+    r+=.29*h*skip.y;
+    a+=.18*h*skip.z;
+    p=vec3(-1.84+r*cos(a),.62+h*(.39+pitch+.24*F.z+.61*skip.x),r*sin(a));
     size=.047+.024*B.y;
-    paint=ramp(sat(.51+.53*C.z+.22*F.w));alpha=.69*pitch*falloff(h);
+    paint=ramp(sat(.51+.53*C.z+.22*F.w));alpha=(.049+.63*lightBand(idx))*falloff(h);
   `
   );
   w.updates.push((t) => {
@@ -653,7 +684,15 @@ export function turntable(models, seed) {
     arm.rotation.y = w.uniforms.armAngle.value = angle;
     needles.forEach(
       (n, i) =>
-        (n.rotation.y = 0.747 - 1.43 * (i ? w.movement.high : w.movement.low) - 0.072 * Math.sin(t * 2.2 + i))
+        (n.rotation.y =
+          0.747 -
+          Math.min(
+            1.47,
+            1.43 * (i ? w.movement.high : w.movement.low) +
+              0.407 * w.stroke.at(i ? 2 : 0, 0.09) +
+              0.21 * w.stroke.part(1, 0.13, 0.5 * i)
+          ) -
+          0.072 * Math.sin(t * 2.2 + i))
     );
     const a = 0.32 * Math.sin(0.154 * w.time) + 0.19 * v[4],
       h = 0.94 + 0.23 * v[5],
@@ -675,7 +714,9 @@ export function metropolis(models, seed) {
     `
     vec3 sky(vec3 ray,vec2 xy){
       vec2 p=ray.xy;
-      float cloud=fbm(p*vec2(5.,13.)+clock*.024+salt);
+      // The same crosswind parts the clouds and ruffles the puddles.
+      vec2 wind=vec2(.24*inflect.x,.17*inflect.y)*sin(6.*p.yx+.27*swift);
+      float cloud=fbm(p*vec2(5.,13.)+clock*.024+salt+wind);
       vec2 moon=p-vec2(.062+.051*lens.x,.274+.094*movement.y+.026*reverb.x);
       float d=length(moon);
       vec3 color=mix(vec3(.003,.005,.019),dye[1]*.36,bell(3.47*p.y));
@@ -688,6 +729,13 @@ export function metropolis(models, seed) {
   // the paint, viaducts and lead cars keep pace through a speed change.
   const road = `
     float mile(){return swift*2.64+.31*travel;}
+    // The camera moves out of the cone of the approaching headlight
+    // before the car passes. The red tail lenses are diffuse.
+    float beamAt(vec3 p,float heading){
+      if(heading>0.)return 1.;
+      float facing=normalize(cameraPosition-p).z;
+      return .17+.83*smoothstep(.61,.935,facing);
+    }
     float fog(float z){return smoothstep(6.,124.+17.*wash.w,-z);}
     vec3 haze(){return mix(dye[1],dye[0],sat(.16+.15*wash.x+.11*reverb.y));}
     vec3 traffic(float car){
@@ -710,37 +758,50 @@ export function metropolis(models, seed) {
       fragment: `
     float lane=abs(at.x),z=-at.z+mile();
     vec2 uv=vec2(at.x,z);
-    float damp=fbm(uv*vec2(.84,2.04)+salt);
+    // Pressure drives a little cross-current through the puddles.
+    // Paint, building edges, tires and the road coordinates stay put.
+    vec2 current=.24*strain().zx*sin(uv.yx*vec2(1.14,3.6)-.61*swift);
+    current+=vec2(.34*inflect.x,.16*inflect.y)*sin(uv.yx*vec2(.82,2.4)+.53*swift);
+    float damp=fbm(uv*vec2(.84,2.04)+salt+current);
     vec4 rain=fieldAt(neuralA,field3,8,uv*vec2(.87,1.46));
     // The puddles inherit the same Tide field as the road. Slow,
     // low notes widen the reflected neon. A fresh hit breaks up just
     // the bright edge so the whole street never flashes together.
-    float swell=.56*mass.x+.44*mass.y;
+    float swell=.56*lightLevel.x+.44*lightLevel.y;
     // Drizzle hits both tracks at different phases. Treble opens the
     // ripples and the attack catches their rims in reflected signage.
     vec2 cell=uv*vec2(1.43,.857);
     float seed=hash21(floor(cell)+salt);
     float age=fract(1.37*swift+seed*17.43);
     vec2 bead=fract(cell)-.5+.116*vec2(sin(17.*seed),cos(39.*seed));
-    float radius=.019+age*(.293+.032*inflect.z);
+    vec3 spray=chordAt(.18-.017*at.z,.11*at.x);
+    float radius=.019+age*(.293+.032*inflect.z+.135*spray.z);
     float rim=bell((length(bead)-radius)*31.)*falloff(age);
-    float rainlight=rim*(.069+.24*punch.z+.16*punch.w)*smoothstep(.34,.61,damp);
+    float rainlight=rim*(.069+.24*lightLevel.z+.16*lightLevel.w)*smoothstep(.34,.61,damp);
     float ripples=damp+.132*rain.x+.071*swell*rain.y+.042*inflect.y*rain.z;
     float flow=.45*rain.z+.25*rain.x+.15*tideIn.y+.17*lean.x;
-    // The released note outlasts the flash in the windows. Spread its
-    // submerged reflection sideways through the ripples.
+    // Draw the submerged reflection sideways through the ripples.
+    flow+=(.86*spray.x+.49*strain().x)*sin(1.74*at.z+rain.x)+.82*spray.y*rain.y;
     flow+=.32*reverb.z*rain.x+.34*wash.z*rain.y+.24*wash.y*sin(z*.79);
     float edge=bell((lane-5.12)*17.);
     float stripe=smoothstep(.4,.44,fract(.178*z))*(1.-smoothstep(.91,.94,fract(.178*z)));
     float paint=bell((lane-1.86)*19.)*stripe+edge;
-    float r=at.x+(.72+.32*swell)*(ripples-.5)+.23*flow;
+    // A thin wave rolls across the submerged lane lights. It refracts
+    // the paint beneath the puddle but leaves the dry parts of the road.
+    float wave=sin(z*3.64+7.*lane+.52*rain.y);
+    float refract=(.16*spray.x+(.14*spray.z+.125*strain().z)*wave)*smoothstep(.23,.71,ripples);
+    float r=at.x+(.72+.32*swell)*(ripples-.5)+.23*flow+refract;
+    float lineInWater=bell((lane-1.86+refract)*19.)*stripe+edge;
+    paint=mix(paint,lineInWater,.75);
     float hot=bell((abs(r)-3.54)*.92)+.31*bell((abs(r)-2.06)*2.1);
     vec3 signColor=mix(dye[0],dye[2],smoothstep(-.9,1.1,r));
     vec3 base=vec3(.006,.008,.021)+dye[1]*.076;
     base+=signColor*hot*(.015+(.37+.21*swell)*pow(max(0.,ripples),3.));
-    float lights=abs(r)-2.88-.72*flow;
+    // Let the reflected headlight split and rejoin along the wet
+    // road, keeping the line of its source fixed on the passing car.
+    float lights=abs(r)-2.88-.72*flow+.19*spray.y*sin(4.*at.z+1.3*rain.x);
     float wake=bell(lights*(5.4-2.5*swell))*smoothstep(.36,.77,ripples);
-    base+=mix(signColor,dye[2],.23)*(wake*(.076+.146*swell+.105*punch.w)+rainlight*(.18+.69*hot));
+    base+=mix(signColor,dye[2],.23)*(wake*(.076+.146*swell+.105*lightLevel.w)+rainlight*(.18+.69*hot));
     base+=mix(vec3(.47,.57,.65),dye[2],.24)*paint*(.63+.36*damp);
     base+=dye[2]*bell((lane-.84)*2.)*.064*ripples;
     gl_FragColor=vec4(mix(base,haze()*.36,fog(at.z)),1.);
@@ -776,7 +837,7 @@ export function metropolis(models, seed) {
     float thin=smoothstep(.34,1.34,max(fwidth(q.x),fwidth(q.y)));
     float chance=hash21(k+salt+alpha);
     int band=int(mod(k.y,12.));
-    float lit=smoothstep(.65-.102*beat(band)-.052*punch[band%3],.79,chance);
+    float lit=smoothstep(.65-.102*lightBand(band)-.052*lightLevel[band%3],.79,chance);
     float screen=smoothstep(.15,.24,st.y)*(1.-smoothstep(.61,.64,st.y))*
       smoothstep(.076,.091,st.x)*(1.-smoothstep(.23,.258,st.x))*step(.45,fract(alpha*.61213));
     float print=step(.32,fract(st.y*51.))*step(.28,hash21(vec2(floor(st.y*51.),2.)));
@@ -785,8 +846,8 @@ export function metropolis(models, seed) {
     vec3 panes=mix(paint,dye[2],.24*mass.y*row);
     vec3 tint=mix(panes,vec3(1.,.69,.43),.39*step(.91,chance));
     vec3 base=vec3(.006,.007,.016)+.017*dye[1]+.022*paint*st.x;
-    float light=mix(glass*lit,.405*(.28+.051*beat(band)),thin);
-    base+=tint*light*(.26+.29*beat(band)+.21*punch.z+.155*mass[band%3]*row);
+    float light=mix(glass*lit,.405*(.28+.051*lightBand(band)),thin);
+    base+=tint*light*(.26+.29*lightBand(band)+.21*lightLevel.z+.155*lightLevel[band%3]*row);
     base+=paint*(screen*(.41+print*.67)+line*.58);
     gl_FragColor=vec4(mix(base,haze()*.28,fog(at.z)),1.);
   `,
@@ -802,13 +863,14 @@ export function metropolis(models, seed) {
     float z=4.-mod(floor(id/2.)*2.-mile(),136.);
     p=p*vec3(.31,.83,1.993)+vec3(side*5.71,.41,z);
     paint=mix(dye[0],dye[2],step(0.,side));
-    alpha=beat(idx);
+    alpha=lightBand(idx);
   `,
     {
       code: road,
       fragmentCode: road,
       fragment: `
-    float rail=bell((at.y-.72)*32.)+.43*bell((at.y-.62)*49.);
+    float bounce=partAt(0.,.08-.023*at.z,step(0.,at.x)*.5);
+    float rail=bell((at.y-.72)*32.)+.43*bell((at.y-.62+.21*bounce)*49.);
     float marker=smoothstep(.34,.43,at.y)*(1.-smoothstep(.49,.52,at.y))*
       smoothstep(.47,.54,st.x)*(1.-smoothstep(.81,.92,st.x));
     vec3 wall=vec3(.011,.022,.042)+paint*(rail*(.63+.51*alpha)+(1.17+.51*glintHit.w)*marker);
@@ -831,10 +893,19 @@ export function metropolis(models, seed) {
       p=p*vec3(13.2,.071,.21)+vec3(0.,7.19,z+1.23);
       paint=dye[1]*.88;
     }else{
-      p=p*vec3(.89,.061,.37)+vec3(float(kind)-7.51,6.939,z+.21);
+      // Twelve reflectors tilt in sequence. Neighbours hang from
+      // opposite edges and rotate down, clear of the viaduct.
+      float key=(float(kind)-1.5)/12.;
+      vec3 roll=chordAt(key,key);
+      p*=vec3(.89,.061,.37);
+      float hinge=2.*mod(float(kind),2.)-1.;
+      vec2 pin=vec2(0.,.185*hinge);
+      float tip=atan(dot(roll,vec3(1.18,.91,.67)));
+      p.yz=turn(-hinge*tip)*(p.yz-pin)+pin;
+      p+=vec3(float(kind)-7.51,6.915,z+.21);
       // Roll off the strip of light as it passes overhead.
       paint=ramp(sat((float(kind)-2.)/11.+.044*A.x))*
-        (.44+.8*beat(kind-2))*(.64+.36*smoothstep(6.,18.,-z));
+        (.44+.8*lightBand(kind-2))*(.64+.36*smoothstep(6.,18.,-z));
     }
     paint=mix(paint,haze()*.28,fog(p.z));
   `,
@@ -905,6 +976,7 @@ export function metropolis(models, seed) {
           float band=1.-smoothstep(.048,.087,abs(y-.537));
           float bar=smoothstep(.302,.328,x)*(1.-smoothstep(.861,.891,x));
           vec3 lamp=heading>0.?vec3(1.,.035,.009):vec3(.62,.9,1.);
+          lamp*=.46+.54*beamAt(at,heading);
           float grate=.36+.64*smoothstep(.19,.24,abs(fract(9.*x)-.5));
           color+=face*local*lamp*band*mix(.103,1.24,bar)*grate;
           color+=face*local*lamp*bell((y-.452)*131.)*bar*.53;
@@ -913,7 +985,7 @@ export function metropolis(models, seed) {
           float trim=bell(82.*(y-.668))+.37*bell(92.*(y-.258));
           color+=neon*local*trim*.32;
           float reflection=.5+.5*sin(3.74*at.z+2.14*at.x+43.*y+.66*inflect.z);
-          color+=neon*local*(.067+.044*punch.y)*reflection*reflection*smoothstep(.24,.93,x);
+          color+=neon*local*(.067+.044*lightLevel.y)*reflection*reflection*smoothstep(.24,.93,x);
         }else if(alpha<1.5){
           float rim=bell((y-1.137)*73.)+bell((y-.789)*94.);
           float pillar=bell((abs(z+1.91)-.098)*41.);
@@ -941,9 +1013,13 @@ export function metropolis(models, seed) {
     vec3 lane=traffic(car);
     float dir=lane.y,z=lane.z,x=lane.x+.67*side;
     bool glint=(idx%4)<2;
-    p=vec3(x+(st.x-.5)*(glint?.42:.66),glint?.54:.012,
+    // Keep each tail light attached. Only its trail in the water
+    // forks in the wake of the tyres, then closes behind the car.
+    vec3 wake=chordAt(st.y,car*.38197);
+    float split=glint?0.:st.y*(side*1.74*wake.x+1.25*wake.y+.57*wake.z*sin(st.y*11.)+.72*inflect.x);
+    p=vec3(x+split+(st.x-.5)*(glint?.42:.66),glint?.54:.012,
       z+st.y*(glint?1.9:6.2));
-    alpha=sq(1.-st.y)*(1.-fog(z))*(glint?2.31:.27);
+    alpha=sq(1.-st.y)*(1.-fog(z))*(glint?2.31*beamAt(vec3(x,.54,z),dir):.27);
     paint=dir>0.?vec3(1.,.066,.012):vec3(.51,.84,1.);
   `,
     {
@@ -964,7 +1040,7 @@ export function metropolis(models, seed) {
     p=vec3(lane.x+.67*side,.54,z);
     size=.535+.226*smoothstep(2.,10.,-z);shape=vec2(1.,.428);
     paint=dir>0.?vec3(1.,.061,.012):vec3(.42,.81,1.);
-    alpha=(1.-fog(z))*(.91+1.85*smoothstep(2.34,10.,-z));
+    alpha=beamAt(p,dir)*(1.-fog(z))*(.91+1.85*smoothstep(2.34,10.,-z));
   `,
     { code: road }
   );
@@ -976,9 +1052,14 @@ export function metropolis(models, seed) {
     p=vec3(13.6*(fract(id*.0527)-.5),8.9*(1.-v),3.-mod(27.*fract(id*.737)-mile(),27.));
     p+=.57*E.xyz+.37*C.xyz+.53*F.xyz;
     paint=mix(dye[0],dye[2],smoothstep(-3.,3.,p.x+.67*B.z));
-    angle=.14+.12*E.z;shape=vec2(.134,2.37);
+    vec3 gust=chordAt(v,p.x*.053);
+    float crosswind=.43*gust.y+.21*gust.x*v+.32*gust.z*C.x;
+    p.x+=crosswind;
+    p.y+=.36*gust.z*sin(id);
+    angle=.14+.12*E.z+.93*crosswind;
+    shape=vec2(.134,2.37);
     size=.068+.025*B.y+.022*tone.z;
-    alpha=falloff(v)*(.14+.11*beat(idx)+.048*glintHit.z);
+    alpha=falloff(v)*(.14+.11*lightBand(idx)+.048*glintHit.z);
   `,
     { code: road }
   );
@@ -1010,7 +1091,7 @@ export function marbles(models, seed) {
     path.needsUpdate = true;
     w.uniforms.headRow.value = table.head;
     table.posts.forEach(({ x, y, hit }, i) => {
-      w.uniforms.posts.value[i].set(x, y, hit, w.meter.values[i]);
+      w.uniforms.posts.value[i].set(x, y, hit, w.meter.lightBands[i]);
       const { angle, reach, note } = table.rim(i, w.time, w.uniforms.punch.value, w.uniforms.inflect.value);
       w.uniforms.rims.value[i].set(Math.cos(angle), Math.sin(angle), reach, note);
     });
@@ -1063,14 +1144,16 @@ export function marbles(models, seed) {
       // A second pair of arcs on the felt follows the tail of the note.
       // They rotate optically, leaving bumper collisions untouched.
       float spin=.53*wash.y+.41*reverb.x+.78*wash.z*sin(float(i)*2.4+swift);
+      vec3 tap=chordAt(.083*float(i),.382*float(i));
+      spin+=.74*tap.y-.43*tap.z;
       vec2 axis=turn(spin)*rim.xy;
       float along=abs(dot(arm,axis))/max(.01,r);
       float arc=smoothstep(.81-.44*rim.w,.91-.44*rim.w,along);
       vec3 hue=ramp(float(i)/11.);
       float echo=bell((r-.92-.18*wash.z)*14.);
-      tile+=hue*(.14+.22*post.w+.16*rim.w)*halo;
-      tile+=hue*echo*(.21+.39*rim.w)*post.w*sq(1.-along*along);
-      tile+=hue*(.17+.63*arc+.22*rim.w)*bell((r-rim.z)*(58.-23.*arc));
+      tile+=hue*(.14+.38*post.w)*halo;
+      tile+=hue*echo*(.21+.39*post.w)*post.w*sq(1.-along*along);
+      tile+=hue*(.17+.63*arc+.22*rim.w)*bell((r-rim.z-.123*tap.x)*(58.-23.*arc));
       tile+=hue*.54*post.z*bell((r-.43-.84*(1.-post.z))*35.);
     }
     for(int i=0;i<16;i++){
@@ -1088,7 +1171,7 @@ export function marbles(models, seed) {
     `
     vec4 post=posts[idx];
     vec3 hue=ramp(sat(u+.16*C.y+.13*F.w));
-    p*=vec3(.311,.081+.069*post.z,.311);
+    p*=vec3(.311,.081+.069*post.z+.112*partAt(0.,u,id*.382),.311);
     p+=vec3(post.x,.401,post.y);
     paint=litMetal(hue,normal,p,.46)+hue*(.19+.52*post.w+.47*post.z);
   `,
@@ -1108,7 +1191,7 @@ export function marbles(models, seed) {
     p+=vec3(spot.x,.204,spot.y);
     vec3 hue=ramp(sat(u+.143*E.x+.16*D.x));
     vec3 spin=normal;
-    spin.xy=turn(spot.z)*spin.xy;
+    spin.xy=turn(spot.z+.99*partAt(1.,u,id*.382))*spin.xy;
     float iris=bell((spin.x+.31*sin(4.*spin.y+A.x))*3.);
     hue=mix(hue,vec3(.91,.95,.97),.166+.71*iris);
     paint=litMetal(hue,normal,p,1.47);
@@ -1127,9 +1210,13 @@ export function marbles(models, seed) {
     vec2 last=ball(idx,min(31,j+1)).xy;
     vec2 next=ball(idx,max(0,j-1)).xy;
     vec2 t=normalize(next-last+vec2(.0001,0.));
-    vec2 point=here+vec2(t.y,-t.x)*(.088+.033*B.y+.061*punch[idx%3])*(st.x-.5)*(1.-st.y);
+    // Flex the chalk trail, never the simulation. No offset at the
+    // marble or at the far end of the recorded path.
+    vec3 twitch=chordAt(st.y,float(idx)/16.);
+    float curl=sin(pi*st.y)*(.32*twitch.y+.21*twitch.z*sin(13.*st.y));
+    vec2 point=here+vec2(t.y,-t.x)*(curl+(.088+.033*B.y+.061*punch[idx%3])*(st.x-.5)*(1.-st.y));
     p=vec3(point.x,.024,point.y);
-    paint=ramp(sat(u+.14*C.y+.17*F.z));alpha=(.7+.26*punch[idx%3])*sq(1.-st.y);
+    paint=ramp(sat(u+.14*C.y+.17*F.z));alpha=(.7+.26*lightLevel[idx%3])*sq(1.-st.y);
   `,
     { code: paths, material: additive }
   );
@@ -1141,9 +1228,10 @@ export function marbles(models, seed) {
     float age=fract(id*.383);
     vec2 here=ball(j,int(age*29.)).xy;
     here+=age*(.17*A.xy+.16*E.xy+.12*D.xy);
-    p=vec3(here.x,.032+.15*age,here.y);
+    float jump=partAt(2.,age,float(j)*.382);
+    p=vec3(here.x,.032+.15*age+.47*jump*sin(pi*age),here.y);
     size=.05+.021*B.x;
-    paint=ramp(sat(float(j)/16.+.14*C.y));alpha=(1.-age)*(.61+.39*beat(j));
+    paint=ramp(sat(float(j)/16.+.14*C.y));alpha=(1.-age)*(.61+.39*lightBand(j));
   `,
     { code: paths }
   );

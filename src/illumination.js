@@ -1,3 +1,4 @@
+import { strikesGLSL } from './radio/conduction.js';
 import * as T from 'three';
 import { Parts, gold, star, CANDLE, ICE } from './craft.js';
 import { fieldsGLSL } from './neural.js';
@@ -9,6 +10,7 @@ import { random, clamp, TAU, mix, smooth } from './random.js';
 import { inscription } from './inscription.js';
 
 const starlight = /* glsl */ `
+${strikesGLSL}
 ${accents}
 uniform float clock,spin,windShift,pixels,mood,shine,flutter;
 uniform vec4 sound;
@@ -69,6 +71,11 @@ void main(){
       float reach=u*r;
       float drift=(flutter+.248*band)*u*u;
       float phi=randoms.x+spin*.119+.057*windShift*u*b.z+.066*impulse*b.x+drift*.264;
+      // The roots stay on the trunk. Play the flexible end of each
+      // bough, then wind the two garlands in opposite directions.
+      vec3 brush=chordAt(.63*h+.36*u,phi/TAU);
+      phi+=.097*u*brush.y;
+      y+=u*u*(.216*brush.x+.119*brush.z*b.x);
       float offset=a.y*r*.376;
       float sag=a.z*(.721-.392*h);
       float sway=(.031+.021*b.y)*u*sin(clock*1.97+phi*5.29+h*3.18);
@@ -90,6 +97,10 @@ void main(){
       float lane=randoms.x;
       float tilt=spin*.548+TAU*(5.46*h-1.004*h*h+.496*lane);
       float phi=tilt+.041*b.x+.028*a.z+.093*windShift+.052*sound.y;
+      vec3 loopBeat=chordAt(h,tilt/TAU);
+      phi+=.136*loopBeat.y*(2.*lane-1.);
+      r+=.148*loopBeat.x;
+      y+=.137*loopBeat.z;
       float spread=.078+.054*impulse+.034*sound.y;
       r+=.167+.059*cos(tilt*3.+h)+a.x*spread+flutter*(.712+.153*b.w);
       y+=.148*cos(phi*2.48+lane*4.)+a.y*spread+flutter*.19;
@@ -119,6 +130,7 @@ void main(){
     float scatter=.026+q*(.17+.27*randoms.z);
     center=s*s*s*v0.xyz+3.*s*s*u*v1.xyz+3.*s*u*u*v2.xyz+u*u*u*v3.xyz;
     center+=scatter*vec3(a.x,a.y,b.x);
+    center.y+=.49*partAt(2.,q,float(lane)/16.)*u*s;
     float fade=smoothstep(.001,.094,u)*(1.-smoothstep(.927,1.,u));
     vec3 comet=mix(vec3(.31,.69,1.),accent,v2.w);
     col=mix(candle,comet,clamp(v3.w+q*.44,0.,1.));

@@ -9,12 +9,13 @@ export function moonbell(models, seed) {
   // A macro view through the bell. The four horseshoes and the radial
   // canals are beneath the glass, with their own parallax and refraction.
   const bellPose = `
-    float flex,breath,size;
+    float flex,breath,size,seat;
     mat2 pitchBell,spinBell;
     vec3 center;
     void animal(int n){
       readFields(24+n*61);
       float i=float(n);
+      seat=.381*i;
       breath=1.71*swift+.55*sin(.68*swift+2.3*A.y)+i*4.117;
       flex=.5+.5*cos(breath+.34*sin(breath));
       size=2.33+.29*movement.y+.16*A.w;
@@ -29,14 +30,24 @@ export function moonbell(models, seed) {
       pitchBell=turn(-slope);
       spinBell=turn(swift*.153+.65*lens.w+.7*C.y);
     }
+    // The rim rolls up on one side of a scallop and down on the
+    // other. The trailing filaments sample the same deformed edge.
+    float foldPhase(float a){
+      return 8.*a+.48*breath+.83*strain().z;
+    }
     float edgeR(float a){
-      return 1.+.031*sin(8.*a+.48*breath)+.014*cos(16.*a+breath)+.009*sin(37.*a-.87*swift);
+      return 1.+.031*sin(foldPhase(a))+.014*cos(16.*a+breath)+.009*sin(37.*a-.87*swift);
     }
     float span(float q){return 1.-q*q*(.131*flex+.062*punch.x+.029*C.x);}
     vec3 shell(float a,float u){
       float r=sin(u*1.68)*span(u)*mix(1.,edgeR(a),u*u);
-      float z=(.48+.164*flex+.08*punch.x)*cos(1.68*u);
-      z+=.046*u*u*sin(8.*a+.43*breath)+.021*sin(5.*a+swift)*u;
+      // Dish in from crown to scalloped rim. Threads sample this same
+      // shell at their roots, so a strong bass line cannot pull them off.
+      vec4 squeeze=excitationAt(0.,u*.59);
+      float drawIn=.124*shareOf(squeeze,seat)+.054*squeeze.r;
+      r*=1.-drawIn*u;
+      float z=(.48+.164*flex+.08*punch.x+drawIn)*cos(1.68*u);
+      z+=.046*u*u*sin(foldPhase(a)-.05*breath)+.021*sin(5.*a+swift)*u;
       return vec3(r*cos(a),r*sin(a),z);
     }
     vec3 orient(vec3 q){
@@ -56,8 +67,7 @@ export function moonbell(models, seed) {
     float a=tau*st.x;
     p=orient(shell(a,st.y));
     paint=mix(dye[0],dye[1],sat(.54+.21*C.x+.43*st.y+.21*wash.x));
-    vec4 wavefront=excitationAt(0.,st.y*.6);
-    alpha=(idx==0?.39:.167)*(1.+.62*wavefront.r);
+    alpha=idx==0?.39:.167;
   `,
     {
       ...filigree,
@@ -78,10 +88,10 @@ export function moonbell(models, seed) {
     float veins=(.48*spokes+.28*branches)*smoothstep(.22,.63,h);
     float pearls=pow(.5+.5*sin(112.*a),6.);
     float flecks=bell((h-.82)*33.)*pearls+groove*.074;
-    float crest=bell(14.*(h-fract(.42*swift+.03*tideIn.x)))*(.33+.93*punch.w);
+    float crest=bell(14.*(h-fract(.42*swift+.03*tideIn.x)))*(.33+.93*lightLevel.w);
     crest*=smoothstep(0.,.13,h)*(1.-smoothstep(.88,1.,h));
     vec3 glow=paint*(.056+.67*rim+veins*(.73+.83*crest)+band*(.93+pearls*.54)+flecks*.56);
-    glow+=dye[1]*bell(9.*(h-.9))*(.16+.12*groove+.18*punch.z);
+    glow+=dye[1]*bell(9.*(h-.9))*(.16+.12*groove+.18*lightLevel.z);
     glow+=dye[2]*(.31*spokes+.17*branches)*crest+.16*rim;
     glow+=dye[1]*band*pearls*.8*glintHit.z;
     glow=mix(glow,glow.gbr,.28*glintHit.y*sq(.5+.5*pulse));
@@ -104,7 +114,7 @@ export function moonbell(models, seed) {
     float z=.357+.12*flex-.036*cos(theta)+.026*sin(st.y*pi);
     p=orient(vec3(h,z));
     paint=mix(dye[2],dye[1],.06+.36*st.y+.068*D.y);
-    alpha=(1.-.46*st.y)*(.72+.48*beat(lobe)+.28*punch.y)*(idx<4?.61:.165);
+    alpha=(1.-.46*st.y)*(.72+.48*lightBand(lobe)+.28*lightLevel.y)*(idx<4?.61:.165);
   `,
     {
       ...filigree,
@@ -130,25 +140,33 @@ export function moonbell(models, seed) {
     float a=tau*(thick?float(j)/8.:float(j-8)/144.);
     float k=st.y;
     float lag=breath-k*(5.7+drift.y);
-    float phase=a+k*(.95+.87*curl.y)+.18*k*sin(lag);
+    float phase=a+k*(.95+.87*curl.y+.39*strain().y)+.18*k*sin(lag);
     float l=thick?1.099+.22*drift.x:.54+.59*fract(id*.618)+.21*current.x;
     float fold=sin(27.*k+3.43*a-lag);
     float width=thick?.069*(.83+.67*k+.22*fold):.0062;
     float side=2.*st.x-1.;
     vec3 base=shell(a,.988);
     if(thick)base=vec3(.175*cos(a),.175*sin(a),.25);
+    vec4 wavefront=excitationAt(thick?1.:2.,.13+.87*k);
+    float flare=shareOf(wavefront,a/tau);
+    phase+=(.47*wavefront.g+.93*flare)*smoothstep(0.,.42,k);
     vec3 form=base;
+    form.xy+=turn(phase)*vec2(.11*flare,.061*wavefront.g)*smoothstep(0.,.42,k);
     form.xy+=vec2(cos(phase),sin(phase))*k*(thick?.23+.038*fold:.14+.21*curl.w);
     form.xy+=turn(phase+.4*fold)*vec2(side*width,k*.12*sin(1.2*lag+curl.z));
-    form.z+=-k*l+side*width*fold*.46;
+    // After the rim contracts the expelled water draws the trailing
+    // threads together. The ends fan back out in the wake. Keep each
+    // root fixed to the rim, including where the next note overlaps.
+    float jet=partAt(0.,.59+.41*k,seat);
+    float wake=jet*smoothstep(0.,.39,k);
+    form.xy-=vec2(cos(a),sin(a))*wake*(thick?.073:.19)*cos(3.7*k-.81);
+    form.z+=-k*(l+.151*jet)+side*width*fold*.46;
     p=orient(form);
     p.x+=k*(1.28*curl.z+.48*sin(4.*k+.83*lag)+.71*wash.w+.47*tideOut.x-.44);
     p.y-=k*k*(.27+.26*l);
     float fire=bell(11.*(k-fract(swift*.43+drift.y*.11)))*falloff(k);
-    vec4 wavefront=excitationAt(thick?1.:2.,.21+.79*k);
-    paint=mix(dye[1],dye[2],sat((thick?.31+.23*fold:.21+.67*fire)+.33*wavefront.a));
-    paint*=1.+.98*wavefront.r;
-    alpha=(thick?.165:.363)*(.77+.29*current.z+.52*beat(j)+.66*fire)*(1.-smoothstep(.49,1.,k));
+    paint=mix(dye[1],dye[2],sat((thick?.31+.23*fold:.21+.67*fire)+.084*wavefront.a));
+    alpha=(thick?.165:.363)*(.77+.29*current.z+.52*lightBand(j)+.66*fire)*(1.-smoothstep(.49,1.,k));
   `,
       {
         ...filigree,
@@ -165,10 +183,12 @@ export function moonbell(models, seed) {
     vec4 seeds=A;
     float x=fract(id*.23428+swift*.037),a=tau*fract(id*.71309+.004*D.x);
     animal(0);
+    // Flow through the canals with the bell as it contracts.
+    x+=.496*partAt(2.,x,a/tau)*x*(1.-x);
     p=orient(shell(a,x)*(.971+.039*seeds.x));
     size=.023+.017*seeds.y;
     paint=mix(dye[2],dye[1],.5+.45*seeds.w);
-    alpha=falloff(x)*(.188+.57*beat(idx)+.44*punch.z);
+    alpha=falloff(x)*(.188+.57*lightBand(idx)+.44*lightLevel.z);
   `,
     { code: bellPose, points: true }
   );
@@ -225,7 +245,11 @@ export function comb(models, seed) {
       float phi=(u-.5)*pi;
       float r=cos(phi)*(.654+.069*cos(8.*a)+.138*sin(phi)+flex+.064*B.z);
       r*=1.-.22*bell(8.*(u-.264))+.17*cos(2.*a)*bell(7.*(u-.18));
-      float arc=a+rotation+.163*sin(4.*u+drift)+.12*wash.y*u;
+      // A comb jelly contracts along its meridians. The eight rows of
+      // cilia fan out one after another from the aboral pole.
+      vec3 combing=chordAt(1.-u,a/tau);
+      r*=1.+.12*combing.x+.094*combing.z*cos(8.*a);
+      float arc=a+(.21*combing.y+.082*combing.z)*cos(phi)+rotation+.163*sin(4.*u+drift)+.12*wash.y*u;
       float y=(1.028-flex+.163*C.x)*sin(phi);
       y-=.23*bell(8.*(u-.17))*abs(cos(a))*(1.+.32*sin(drift+a*3.));
       return vec3(r*cos(arc)+.083*cos(3.*u+drift),y,r*sin(arc));
@@ -276,10 +300,10 @@ export function comb(models, seed) {
     vec4 phase=A,fade=B;
     creature(idx/8);
     float x=st.y;
-    float width=.081*falloff(x)*(.91+flex+.19*phase.w);
+    float width=.081*falloff(x)*(.91+flex+.19*phase.w+.23*partAt(2.,1.-x,float(i)/8.));
     float a=tau*float(i)/8.+(2.*st.x-1.)*width;
     p=carry(surface(a,.122+.78*x)*1.014);
-    paint=vec3(phase.x+.37*D.y+.24*fade.w+.057*float(idx/8),beat(i+idx/8),drift);
+    paint=vec3(phase.x+.37*D.y+.24*fade.w+.057*float(idx/8),lightBand(i+idx/8),drift);
     alpha=(idx<8?.91:.62)*falloff(x)*(.76+.27*phase.z);
   `,
     {
@@ -293,7 +317,7 @@ export function comb(models, seed) {
     float r=43.*y+.21*cos(11.*y+paint.z)+1.21*x*x+.41*punch.x;
     float k=.5+.5*cos(tau*r);
     float plates=.33+.77*k/(.46+1.72*fwidth(r));
-    float flash=bell(21.*(y-fract(.633*swift+.117*paint.x)))*punch.w;
+    float flash=bell(21.*(y-fract(.633*swift+.117*paint.x)))*lightLevel.w;
     float bright=(.31+2.27*light+1.11*paint.y+1.22*flash)*plates*bell(2.54*x);
     gl_FragColor=vec4((.057+rainbow*rainbow)*bright,alpha);
   `,
@@ -323,7 +347,7 @@ export function comb(models, seed) {
     p=carry(trail);
     float glow=bell(14.*(k-fract(.37*swift+.13*strand.z)));
     paint=mix(dye[1],dye[2],j<2?.74:.44+.23*sin(22.*k));
-    alpha=(j<2?.62:.44)*(.72+.32*beat(idx)+1.13*glow)*(1.-smoothstep(.64,1.,k));
+    alpha=(j<2?.62:.44)*(.72+.32*lightBand(idx)+1.13*glow)*(1.-smoothstep(.64,1.,k));
   `,
     glass
   );
@@ -348,11 +372,14 @@ export function comb(models, seed) {
     trail.z+=s*(.25+.29*sin(phi+.39*B.x));
     float k=st.y;
     float len=(.16+.107*cilia.z)*falloff(s);
-    trail.x+=side*k*len+.006*(st.x-.5);
-    trail.y-=k*len*(.84+.48*cilia.w+.26*sin(k*6.+drift+s*19.));
+    // The fine hairs comb in succession. Rotate each about its root.
+    float flick=1.3*partAt(2.,s,.25*side+.37*s);
+    vec2 hair=vec2(side,-.84-.48*cilia.w-.26*sin(k*6.+drift+s*19.));
+    trail.xy+=k*len*turn(-side*flick)*hair;
+    trail.x+=.006*(st.x-.5);
     p=carry(trail);
     paint=mix(dye[1],dye[2],.72+.25*cilia.w);
-    alpha=(.26+.41*punch.z+.29*beat(idx))*(1.-k);
+    alpha=(.26+.41*lightLevel.z+.29*lightBand(idx))*(1.-k);
   `,
     glass
   );

@@ -1,3 +1,4 @@
+import { strikesGLSL } from '../radio/conduction.js';
 import * as T from 'three';
 import { random } from '../random.js';
 import { fieldsGLSL } from '../neural.js';
@@ -106,6 +107,7 @@ export function atmosphere(
 // Stable per-particle anchors determine flight time. Dynamic GAN samples
 // change the turn, drag, color and arc without wrapping a particle midair.
 export const particleInputs = /* glsl */ `
+${strikesGLSL}
 ${fieldsGLSL}
 ${accents}
 uniform float clock, tempo, celebrate, windShift, lift;
@@ -136,7 +138,9 @@ void main(){
   p.y=center.y+(.5-u)*extent.y;
   p.x+=extent.w*(.618*sin(1.6*t+a.z)+windShift*.77+.41*b.y+.3*action.x);
   p.z+=extent.w*(cos(.873*t)*.71+.38*a.w);
-  p.y+=.15*cos(t+3.4*b.z);
+  vec3 hop=chordAt(u,origin.x+.16*origin.z);
+  p.y+=.15*cos(t+3.4*b.z)+.28*hop.x;
+  p.x+=.39*hop.y*cos(t);
   vec4 view=modelViewMatrix*vec4(p,1.);
   float f=cos(t*1.27+2.1*b.w);
   float d=size*(.81+.34*a.x+.18*spin.z)*(.98+.16*sound.x+.15*lift);
@@ -150,7 +154,7 @@ void main(){
     point.x*=.74+.28*f;
     point.y*=.79+.25*cos(1.6*t);
   #endif
-  float turn=t*(1.16+spin.x)+1.56*a.z+.373*lift;
+  float turn=t*(1.16+spin.x)+1.56*a.z+.373*lift+1.12*hop.z;
   view.xy+=rot(turn)*point*d;
   gl_Position=projectionMatrix*view;
   ink=mix(dye[0],dye[1],smoothstep(-.64,.53,spin.x+.25*b.x));

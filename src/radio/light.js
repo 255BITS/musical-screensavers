@@ -15,7 +15,7 @@ export function silks(models, seed) {
     w,
     `
     vec3 sky(vec3 ray,vec2 xy){
-      // Loose folds cast two bands of color on the dark cloth behind
+      // Loose folds weft two bands of color on the dark cloth behind
       // them. Keep their light budget fixed and let the kick move the seam.
       float pressure=.46*punch.x+.32*punch.y+.22*punch.w;
       float fold=xy.y-.37*sin(xy.x*2.77+.71*swift+.46*tideOut.z)-.16*pressure;
@@ -40,11 +40,22 @@ export function silks(models, seed) {
       vec2 ring=vec2(cos(u),sin(u));
       vec4 braid=fieldAt(neuralA,field1,16,ring*1.92+vec2(.17*t,.53*lane));
       vec4 silk=fieldAt(neuralB,field2,8,ring*1.24+vec2(.37*lane,.22*t));
-      float light=beat(int(k));
-      float turnAngle=.36*silk.y+1.69*sin(u*3.+.61*t+lane)+.57*wash.w+.27*reverb.y;
-      float fold=(.404+.104*D.w+.21*light+.16*mass.x+.091*punch[int(k)%3])*side;
+      float light=lightBand(int(k));
+      // The wings are paired. In the vortex there are twelve separate
+      // sheets, so a single hand-off goes to one neighbour at a time.
+      bool pair=loom.x<1.5;
+      vec3 weft=chordAt(pair?.5-.5*ring.x:v,pair?lane/6.:k/12.);
+      float turnAngle=.57*weft.z+.36*silk.y+1.69*sin(u*3.+.61*t+lane)+.57*wash.w+.27*reverb.y;
+      // A tug travelling along the bias rolls the selvedge. Reserve
+      // changes of cloth area for the phrase, including on the wings.
+      float tug=beat(int(k))-light;
+      turnAngle+=.28*tug*sin(2.*u+lane-.87*t)+.14*weft.y*ring.y;
+      // A passing shear wrinkles the edge even between plucks.
+      // Keep the seam and the silk particles on the same side.
+      turnAngle+=.29*inflect.z*sin(3.*u-lane+.53*t);
+      float fold=(.404+.104*D.w+.21*light+.16*lightLevel.x+.091*lightLevel[int(k)%3])*side;
       vec2 hem=turn(turnAngle)*vec2(fold,(side*side-.5)*.137);
-      if(loom.x<1.5){
+      if(pair){
         // Mirrored strokes of the inner and outer wings. Each silk
         // loops back to the body and catches a different band.
         float level=mod(lane,3.);
@@ -55,7 +66,9 @@ export function silks(models, seed) {
         float point=tip-sin(u*2.)*.083*arc;
         float w=(upper?1.74:-1.976)*point+ring.y*(upper?1.62:1.28)*arc;
         w+=arc*(.136*silk.x+.172*sin(6.*u+t+lane)+hem.y+.137*movement.y);
-        float beatAngle=.32+.286*sin(t*1.48+loom.z)+.163*lean.x+.126*tip+.121*tideOut.w+.049*punch.x*arc;
+        float beatAngle=.32+(.19*weft.x+.11*weft.y*ring.y)*arc+.286*sin(t*1.48+loom.z)+.163*lean.x+.126*tip+.121*tideOut.w+.049*punch.x*arc;
+        // Upper and lower tips counter-rotate about the thorax.
+        beatAngle+=(upper?.108:-.126)*inflect.z*tip+.072*strain().y*ring.y;
         float r=spread*(fan+arc*(.36*braid.z+.69*hem.x))+.045+.057*level;
         float z=r*sin(beatAngle)+arc*(.41*silk.z+.91*hem.x+.298*sin(u*3.+t));
         vec3 p=vec3(hand*r*cos(beatAngle),spread*w,z-1.29);
@@ -65,30 +78,36 @@ export function silks(models, seed) {
       // Twelve spirals converge toward the far side of a throat. Near
       // and far turns move at different angular speeds as the fabric twists.
       float q=(k/12.)*tau;
-      float twist=.24*sin(t*1.13+q)+.172*braid.w+.25*reverb.y+.057*punch.x*sin(q+2.*u);
+      float twist=.119*weft.y*sin(u+q)+.24*sin(t*1.13+q)+.172*braid.w+.25*reverb.y+.057*punch.x*sin(q+2.*u);
+      twist+=.057*inflect.z*cos(2.*u+q-.44*t);
       float a=q+loom.y*(u*(1.04+.39*loom.z)+t*.52+twist+.18*wash.z);
-      float radius=.47+5.28*v*v+v*(.53*silk.w+.52*cos(3.*a+t)+.48*movement.z);
+      // Push at the throat and pull back along the outer turn.
+      float radius=.47+5.28*v*v-.34*weft.x*ring.y+v*(.53*silk.w+.52*cos(3.*a+t)+.48*movement.z);
       float z=-4.6+7.4*v+.86*sin(2.*a+1.43*t+q)+.39*silk.z;
       vec2 xy=turn(a)*vec2(radius+hem.x*(.4+v),hem.y);
       xy.x*=1.28;
       xy+=vec2(.61*tideIn.x,.91*lean.y)+.329*vec2(cos(1.43*t),sin(.917*t));
-      return vec3(xy,z+hem.y*(1.31+v));
+      return vec3(xy,z+hem.y*(1.31+v)+.25*hand*weft.z*ring.y);
     }
     vec3 fiber(float k,float x,float side){
       if(loom.x>0.)return shuttle(k,x,side);
       float t=swift*.51;
       float phase=k*2.39996;
-      float fx=x*1.76+.63*sin(x*.89-t);
+      vec3 hemLift=chordAt(.5+.125*x,k/12.);
+      float fx=.177*hemLift.y+x*1.76+.63*sin(x*.89-t);
       vec4 g=fieldAt(neuralA,field1,16,vec2(1.12*x-.36*t,k*.17+t*.43));
       vec4 curl=fieldAt(neuralB,field2,8,vec2(2.41*x+.16*t,phase+.217*t));
       float crestLine=bell(2.61*sin(1.3*x-2.4*t+.42*phase));
       float radius=1.41+.68*sin(1.34*x+t+phase)+.44*movement.x+.26*wash.w;
-      radius+=.45*crestLine*mass.x;
+      radius+=.45*crestLine*mass.x+.23*hemLift.x;
       float a=fx-.73*t+phase+.38*g.z+.38*wash.y+.23*inflect.x;
+      a+=.062*inflect.z*cos(1.43*x+phase+.69*t);
       float height=radius*sin(a)+.43*cos(3.4*x+.84*t)+.34*g.w;
       float wave=1.37*cos(a)+.43*curl.y+.51*sin(t*.47+phase);
-      float angle=2.6*x+1.43*cos(t*.79+phase)+.52*curl.z+movement.w+.56*reverb.x+.39*lean.y;
-      float width=(.59+.143*B.y+.28*beat(int(k))+.28*punch.y*crestLine)*(.83+.43*sin(a*.62+t));
+      float angle=.65*hemLift.z+2.6*x+1.43*cos(t*.79+phase)+.52*curl.z+movement.w+.56*reverb.x+.39*lean.y;
+      float level=lightBand(int(k));
+      angle+=.27*(beat(int(k))-level)*sin(1.7*x+phase)+.23*punch.y*crestLine;
+      float width=(.59+.143*B.y+.28*level+.28*lightLevel.y*crestLine)*(.83+.43*sin(a*.62+t));
       vec2 q=turn(angle)*vec2(side*width,(side*side-.5)*.46*width);
       height+=q.x+.37*E.z+.17*sin(3.*a+F.w+side*3.);
       height+=.32*sin(t+phase)*(movement.y+.53*reverb.z);
@@ -107,7 +126,7 @@ export function silks(models, seed) {
     p=fiber(id,x,side);
     paint=ramp(sat(.52+.46*a+.21*D.z+.11*E.x+.168*movement.z));
     float path=bell(2.61*sin(x*1.3-1.224*swift+.42*id*2.39996));
-    alpha=(.36+.13*A.x+.11*B.z)*(.87+.43*beat(idx)+.43*punch.w*path);
+    alpha=(.36+.13*A.x+.11*B.z)*(.87+.43*lightBand(idx)+.43*lightLevel.w*path);
     if(loom.x==1.)alpha*=.86+.14*sin(st.x*pi);
     if(loom.x==2.)alpha*=smoothstep(.0,.23,st.x)*(1.-smoothstep(.84,1.,st.x));
   `,
@@ -142,9 +161,9 @@ export function silks(models, seed) {
     vec3 jitter=.16*A.xyz+.12*F.xyz;
     readFields(k);
     p=fiber(float(k),v*8.-4.,side)+jitter;
-    size=.033+.019*D.x+.016*beat(k)+.012*punch.z;
+    size=.033+.019*D.x+.016*lightBand(k)+.012*lightLevel.z;
     paint=ramp(sat(.49+.47*sin(id*2.399+v*7.336+.531*swift)+.21*D.z+.11*E.x+.168*movement.z));
-    alpha=falloff(v)*(.264+.162*B.z+.38*beat(k));
+    alpha=falloff(v)*(.264+.162*B.z+.38*lightBand(k));
     if(loom.x==1.){
       bool feeler=idx%23==0;
       if(feeler||idx%17==0){
@@ -162,7 +181,7 @@ export function silks(models, seed) {
           float a=tau*fract(id*.0931)+.67*swift;
           p=vec3(radius*cos(a),1.89*f-1.15,-.938+radius*sin(a))+.17*jitter;
           size*=1.31;
-          alpha=.31+.18*beat(k);
+          alpha=.31+.18*lightBand(k);
         }
         paint=ramp(sat(.66+.39*E.y+.33*sin(.9*swift+f*3.17)));
         p.xy=turn(.62*loom.w+.091*sin(.235*swift)+.097*lean.y)*p.xy;
@@ -214,6 +233,9 @@ export function prism(models, seed) {
       vec2 p=rot()*(xy-center())/scale();
       float r=max(.0001,length(p));
       float phi=atan(p.y,p.x);
+      // A ratchet between neighbouring crystal wheels. Hold the
+      // common centre and turn alternating wheels against each other.
+      vec3 ratchet=chordAt(r*.72,phi/tau);
       float d=angular(phi,petals);
       vec2 uv=vec2(cos(d),sin(d))*r;
       vec4 lensing=fieldAt(neuralA,field1,16,uv*9.+.24*swift);
@@ -232,10 +254,11 @@ export function prism(models, seed) {
         int i=nearRing+layer;
         float j=float(i);
         float n=i>=4?petals*2.:petals;
-        float alpha=angular(phi+.5*j*tau/petals+swirl+.052*j*sin(.54*swift)+.026*(j-2.)*lean.x,n);
+        float rock=(mod(j,2.)-.5)*(.044*ratchet.y+.021*ratchet.z*cos(phi*n)+.052*strain().y);
+        float alpha=angular(phi+rock+.5*j*tau/petals+swirl+.052*j*sin(.54*swift)+.026*(j-2.)*lean.x,n);
         vec2 q=vec2(cos(alpha),sin(alpha))*r;
         float activeRing=bell((r-.42-.29*j)*3.41);
-        float rad=.163*pow(1.817,j)*(1.+.105*mass.x*max(0.,1.-.21*j));
+        float rad=.163*pow(1.817,j)*(1.-.024*ratchet.x+.105*mass.x*max(0.,1.-.21*j));
         float outwards=beat(i*2);
         vec2 g=q/rad;
         float u=g.x+.046*lensing.y+.035*outwards;
@@ -248,17 +271,17 @@ export function prism(models, seed) {
         float wall=min(.615-outline,v*2.4);
         float line=min(abs(outline-.46),abs(u-.65)*.83);
         float edge=min(wall,line);
-        float phase=.141*j+.46*smoothstep(.64,.66,u)+.24*smoothstep(.45,.47,outline)+.117*color.w+.041*wash.x+.079*punch.y*activeRing;
+        float phase=.141*j+.46*smoothstep(.64,.66,u)+.24*smoothstep(.45,.47,outline)+.117*color.w+.041*wash.x+.079*lightLevel.y*activeRing;
         vec3 hue=ramp(.5+.49*sin(phase*tau+movement.z+.21*swift));
         float tex=.43+.67*crystal+.24*lensing.x;
         float facet=dot(normalize(vec2(u-.65,v+.001)),vec2(-.56,.74));
         float glint=bell((u+v*.67-.72+.09*sin(swift*.56+j))*16.);
         vec3 below=light;
-        light=hue*(.196+.46*facet+(.24+.43*punch.w)*glint)*tex;
+        light=hue*(.196+.46*facet+(.24+.43*lightLevel.w)*glint)*tex;
         light+=hue*(.18*(1.-smoothstep(.114-blur,.114+blur,v))+.11*smoothstep(.46-blur,.46+blur,outline));
         light=mix(light,vec3(.009,.005,.016),1.-smoothstep(.005,.024,edge));
         light+=vec3(.89,.47,.119)*bell((wall-.041)*81.)*.78;
-        light+=hue*(.22+.44*beat(i*2+1)+.46*glintHit.z)*bell((line-.032)*56.);
+        light+=hue*(.22+.44*lightBand(i*2+1)+.46*glintHit.z)*bell((line-.032)*56.);
         light=mix(below,light,smoothstep(.1,.17,r/rad)*(1.-smoothstep(.615-blur,.615+blur,outline)));
       }
       vec4 soul=fieldAt(neuralB,field3,8,uv*14.+.613*swift);
@@ -267,7 +290,7 @@ export function prism(models, seed) {
       light+=dye[2]*(.74+.37*soul.z)*(bell((jewel-.084)*172.)+bell(jewel*26.));
       float crown=bell(22.*(r-.34+.06*cos(petals*phi+.91*swift)));
       float enamel=bell(5.3*sin(d*petals+.7*r+.41*soul.z));
-      light+=mix(dye[2],dye[0],sat(.49+.48*soul.y))*crown*(.38+.58*enamel+.41*punch.w);
+      light+=mix(dye[2],dye[0],sat(.49+.48*soul.y))*crown*(.38+.58*enamel+.41*lightLevel.w);
       light*=1.-.53*smoothstep(.82,1.73,r);
       return light;
     }`
@@ -281,9 +304,9 @@ export function prism(models, seed) {
     vec2 uv=turn(a)*vec2(r,0.);
     vec2 pt=transpose(rot())*uv*scale()+center();
     p=vec3(pt*3.62,.047*F.x+.18*C.y);
-    size=.034+.022*A.z+.021*beat(idx);
+    size=.034+.022*A.z+.021*lightBand(idx);
     paint=mix(dye[2],vec3(.93,.88,1.),sat(E.w+.3));
-    alpha=.42*(.48+.46*B.z+.53*beat(idx));
+    alpha=.42*(.48+.46*B.z+.53*lightBand(idx));
   `,
     { code: rose }
   );
@@ -324,7 +347,7 @@ export function ferro(models, seed) {
       c+=reflectance*strip*.82+.82*sun+vec3(.42,.59,.78)*window;
       c+=fresnel*(.46*reflectance+.32*sheen);
       float flare=bell(16.31*(r.z-.68+.21*wash.w));
-      return c+.34*sheen*(.21+.61*fresnel+.52*strip)+reflectance*flare*(.13+.38*punch.z);
+      return c+.34*sheen*(.21+.61*fresnel+.52*strip)+reflectance*flare*(.13+.38*lightLevel.z);
     }
     vec3 spin(vec3 v){
       v.xz=turn(.136*swift+.37*lens.x+.24*reverb.x)*v.xz;
@@ -365,12 +388,16 @@ export function ferro(models, seed) {
       // samples on either side of a moving spike.
       float wave=bell(7.64*(v+.39-1.78*fract(swift*.306)));
       float pulse=.58*energy+.19*tone.w+.32*crest(v)+.52*wave*mass.w+.13*tideIn.w;
-      vec3 nodes=d*(10.82+2.47*movement.y+.81*wash.z)+.48*f.xyz+.71*h.zyx;
+      // Pressure travels pole to pole. Bend the spines without a
+      // longitude seam, also for the neighbouring normal samples.
+      vec3 pull=chordAt(v,.45*d.x+.21*d.z);
+      vec3 nodes=.51*pull.y*d.yzx+d*(10.82+2.47*movement.y+.81*wash.z)+.48*f.xyz+.71*h.zyx;
       vec3 spines=.5+.5*cos(2.*nodes+sin(nodes.zxy));
       float serration=pow(max(0.,spines.x*spines.y*spines.z),2.13);
       float shape=sin(4.31*d.z+2.3*d.x+.74*swift)*cos(3.17*d.y-.57*swift);
       float lobes=(.31+.21*mass.x)*shape+.21*f.w+.29*g.w+.163*h.y;
       lobes+=.18*wave*(.51+mass.y)+.21*lean.y*d.y*d.x;
+      lobes+=.137*pull.x*shape+.29*pull.z*serration+.122*pull.y*(d.x*d.y-d.z);
       float radius=1.93+lobes+.089*pulse+(.17+.55*pulse+.13*movement.x+.32*mass.x)*serration;
       return radius*d*vec3(1.26+.13*movement.w,.96,1.06);
     }
@@ -388,10 +415,17 @@ export function ferro(models, seed) {
     float a=id*2.4+.29*swift+.32*A.x;
     float r=2.92+.62*B.z+.41*E.w+.26*C.y+.51*cos(1.63*a+swift*.17)+.33*punch.w*D.z;
     float y=.94*sin(2.*a+.31*swift)+1.21*F.z+.58*D.x;
+    // Draw a cluster of satellites toward the nearest magnetic
+    // pole. Stretch along the field and narrow across it.
+    float pull=partAt(1.,.14+.64*fract(.774*id),a/tau);
+    r-=.44*pull;
     vec3 root=vec3(1.29*r*cos(a),y,r*sin(a));
     float size=(.034+.23*pow(fract(id*.146),5.))*(.97+.26*C.z+.21*beat(idx));
-    p=spin(root)+position*size;
-    paint=normal;alpha=.17*B.y;
+    vec3 axis=normalize(spin(root));
+    float stretch=1.+.69*pull;
+    float squeeze=inversesqrt(stretch);
+    p=spin(root)+size*(squeeze*position+(stretch-squeeze)*axis*dot(axis,position));
+    paint=normal+(squeeze/stretch-1.)*axis*dot(axis,normal);alpha=.17*B.y;
   `,
     {
       code: chrome,
@@ -408,7 +442,7 @@ export function ferro(models, seed) {
     float r=3.46+.87*B.z+.41*E.w+.49*C.y;
     p=spin(vec3(1.29*r*cos(a),.94*sin(2.*a+.31*swift)+1.21*F.z+.58*D.x,r*sin(a)));
     paint=ramp(sat(.5+.52*C.z+.36*E.w));
-    size=.024+.016*B.z+.013*beat(idx);
+    size=.024+.016*B.z+.013*lightBand(idx);
     alpha=.23+.23*D.y;
   `,
     { code: chrome }
@@ -462,6 +496,14 @@ export function helix(models, seed) {
       return coil.x==0.?falloff(u):mix(.28,.95,smoothstep(-1.96,1.14,z));
     }
     vec3 helix(float v,float side,float phase,float swell){
+      // Both rails and every rung sample a common twist.
+      float s=.5+v*.05;
+      vec3 plait=chordAt(coil.x>0.?.5-.5*cos(tau*s):s,s);
+      phase+=.29*plait.y+.107*plait.z*cos(tau*s*4.)+.176*strain().y*sin(tau*s*2.-.51*swift);
+      // Opposite sides wind and unwind, meeting at the same twist
+      // after a circuit of a closed coil.
+      phase+=.127*inflect.y*cos(tau*s*3.+.39*swift);
+      swell+=.427*plait.x;
       if(coil.x>0.){
         // Sample on a circle so that the turbulence, winding and lighting
         // return to the same point. The two halves of the eight pass at
@@ -503,10 +545,16 @@ export function helix(models, seed) {
       p.xy=turn(.36*lens.w+.146*sin(swift*.16)+.27*reverb.x)*p.xy;
       return p;
     }
+    // Send an echo down each side of the coil. One follows the bass,
+    // the other follows the treble. Both hear the middle voice at the
+    // seam. A new pitch cannot retune every echo already on the rails.
     float swelling(float x){
-      float age=min(126.,abs(x)*11.);
-      float a=historyAt(pitch*11.,int(age)),b=historyAt(pitch*11.,int(age)+1);
-      return mix(a,b,fract(age));
+      float energy;
+      return movingHistory(5.5+4.67*sin(.1*pi*x),abs(x)*11.,energy);
+    }
+    float rung(int band,float x){
+      float age=abs(x)*11.+1.-historyBlend;
+      return mix(ago(band,int(age)),ago(band,int(age)+1),fract(age));
     }
   `;
   const strands = sheet(
@@ -521,7 +569,7 @@ export function helix(models, seed) {
     p=helix(x,side*(1.+.067*B.y+.021*st.y),theta,swelling(x));
     paint=mix(dye[0],dye[2],step(.0,side));
     paint=mix(paint,dye[1],.32*punch.y*bell(1.82*sin(x-.82*swift)));
-    alpha=strand(st.x,p.z)*(.25+.14*E.w+.19*beat(idx)+.11*punch.y);
+    alpha=strand(st.x,p.z)*(.25+.14*E.w+.19*lightBand(idx)+.11*lightLevel.y);
   `,
     { code: dna, material: additive }
   );
@@ -534,18 +582,24 @@ export function helix(models, seed) {
     32,
     `
     float x=20.*u-10.;
-    float a=ago(idx%12,int(abs(x)*11.));
+    float a=rung(idx%12,x);
     float side=st.y*2.-1.;
-    vec3 mid=helix(x,side,0.,swelling(x));
-    vec2 tangent=(helix(x,1.,0.,swelling(x))-helix(x,-1.,0.,swelling(x))).xy;
-    p=mid;
-    p.xy+=normalize(vec2(-tangent.y,tangent.x)+vec2(.0001,0.))*(st.x-.5)*(.032+.068*a+.043*punch.w);
+    float swell=swelling(x);
+    p=helix(x,side,0.,swell);
+    vec2 tangent=(helix(x,1.,0.,swell)-helix(x,-1.,0.,swell)).xy;
+    // A plucked rung bows, then tips back through its resting line.
+    // Pin both ends. Only its centre can swing past the returning wave.
+    float d=coil.x>0.?.5-.5*cos(tau*u):u;
+    float pick=partAt(2.,d,u)-.73*partAt(2.,.46+.54*d,u);
+    float bend=(1.-side*side)*pick*(.22+.055*B.x);
+    float thickness=(st.x-.5)*(.032+.068*a+.043*lightLevel.w);
+    p.xy+=normalize(vec2(-tangent.y,tangent.x)+vec2(.0001,0.))*(thickness+bend);
     paint=mix(dye[0],dye[2],st.y);
     float r=abs(side);
     float width=sat(.81-a*.78+.13*B.w+.037*D.y);
     float spark=bell(10.*(side-.84*sin(swift*3.41+x+.44*B.y)));
     paint+=spark*.61*mix(dye[1],vec3(1.),punch.z);
-    alpha=((.21+.56*a)*smoothstep(width-.14,width,r)+spark*(.43+.79*punch.w))*strand(u,p.z);
+    alpha=((.21+.56*a)*smoothstep(width-.14,width,r)+spark*(.43+.79*lightLevel.w))*strand(u,p.z);
   `,
     { code: dna, material: additive }
   );
@@ -556,7 +610,7 @@ export function helix(models, seed) {
     `
     float x=20.*((floor(id*.5)+.5)/96.)-10.;
     float side=mod(id,2.)*2.-1.;
-    float pulse=ago((idx/2)%12,int(abs(x)*11.));
+    float pulse=rung((idx/2)%12,x);
     p=helix(x,side,0.,swelling(x))+position*(.061+.021*A.x+.022*E.y+.045*pulse);
     float light=.49+.34*normal.z+.29*normal.y;
     if(coil.x>0.)light*=.63+.41*smoothstep(-1.36,.93,p.z);
@@ -698,7 +752,7 @@ export function terrain(models, seed) {
     `
     vec2 q=vec2(fract(id*.712)-.5,fract(id*.3749));
     p=vec3(q*vec2(73.,16.),-28.)+.54*D.xyz+.74*F.xyz+.77*A.xyz;
-    size=.097+.047*B.x+.073*beat(idx);
+    size=.097+.047*B.x+.073*lightBand(idx);
     paint=mix(dye[0],vec3(1.),.57);
     vec3 sight=normalize(p-cameraPosition);
     vec2 sky=toSun(sight.xy/max(.12,-sight.z))/solarRadius();
@@ -732,13 +786,15 @@ export function terrain(models, seed) {
       float level=.46+.27*tone.w+.21*flow.x+.19*peak.y+.16*road.z;
       float wall=pow(abs(x-.5)*2.,2.7);
       float summit=(1.62+.73*wash.y)*wall+.44*peak.z+.52*flow.z+.46*sin(uv.x+uv.y);
-      // A small displacement on the nearest ridge spans many pixels.
-      // Carry the kick in its light and let its height grow into the view.
+      // Start in the valley, then part the two ridges. Limit vertical
+      // displacement near the lens where a metre spans many pixels.
+      vec3 buckle=chordAt(.72*age+.51*abs(x-.5),x);
       float arc=smoothstep(.0,.46,age);
       float h=level+summit+(1.28+.45*arc+.55*movement.x+.34*peak.x+.41*wash.w)*swell;
       float front=bell(14.3*(age+.23-1.46*fract(.227*swift)));
       h+=front*(.44+.42*mass.w)*(1.-.23*foreground)+.25*swell*mass.x;
-      float width=17.1+29.3*age;
+      h+=(.37*buckle.x+(.153*buckle.z+.091*strain().x)*sin(uv.x*4.))*(.16+.84*arc);
+      float width=17.1+29.3*age+(1.-foreground)*1.84*buckle.y;
       x+=.043*inflect.x*front+.087*wash.y*sin(3.86*age+.29*clock);
       return vec3((x-.5)*width,-2.67+h-.83*age,5.41-age*27.);
     }

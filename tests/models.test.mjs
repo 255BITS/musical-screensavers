@@ -28,7 +28,7 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 162 + pens.length);
+  assert.equal(names.length, 163 + pens.length);
   assert.equal(new Set(trails).size, 10);
   assert.ok(names.includes('counterpoint') && names.includes('calligraphy'));
   assert.equal(new Set(seasonalModels).size, 25);
@@ -46,7 +46,7 @@ test('all screen generators have matching weights and training records', () => {
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    133 + pens.length
+    134 + pens.length
   );
 });
 // Steps and latent widths of the published calendar fits before the
@@ -279,6 +279,7 @@ for (const name of names)
           info.sampling,
           {
             hammer: 'attack-pairs',
+            antiphon: 'ensemble-attacks',
             tremolo: 'string-pressure',
             felt: 'scored-attacks',
             soundboard: 'scene-travel-times',

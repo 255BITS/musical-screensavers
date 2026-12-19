@@ -262,7 +262,13 @@ export function theater(canvas, gl, models, seed, mode = {}) {
               stage.background = new T.Color(0);
               renderer.setRenderTarget(null);
               renderer.render(stage, view);
-              return { kind, scale: view.zoom / camera.zoom };
+              const pressure = [0, 0, 0];
+              const strip = scene.stroke.pixels;
+              for (let k = 0; k < strip.length; k += 4) {
+                const row = Math.floor((3 * k) / strip.length);
+                pressure[row] = Math.max(pressure[row], strip[k]);
+              }
+              return { kind, scale: view.zoom / camera.zoom, pressure };
             } finally {
               renderer.setRenderTarget(old);
               stage.background = bg;

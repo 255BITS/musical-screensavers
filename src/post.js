@@ -364,6 +364,7 @@ export class Pipeline {
     this.renderPass(end, crossing ? this.front : target);
     u.sounding.value = 0;
     u.lens.value.w = u.bodyLens.value.w = 0;
-    if (crossing) this.crossing.paint(renderer, this.camera, this.last, this.front, crossing, target);
+    if (crossing)
+      this.crossing.paint(renderer, this.camera, this.last, this.front, crossing, target, this.music?.strip);
   }
 }

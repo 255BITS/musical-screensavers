@@ -62,7 +62,9 @@ function stocking(w, x, y, z, tint, side, index) {
   const sock = b.bake();
   sock.position.set(x, y, z);
   w.updates.push((t) => {
-    sock.rotation.z = side * 0.16 + 0.023 * sin(t * 1.1 + 1.67 * index) + w.air.wind * 0.039;
+    const swing = w.stroke.swing(index);
+    sock.rotation.z =
+      side * (0.16 + 0.137 * swing) + 0.023 * sin(t * 1.1 + 1.67 * index) + w.air.wind * 0.039;
     sock.rotation.y = 0.16 * side + 0.042 * sin(t * 1.94 + index);
   });
 }

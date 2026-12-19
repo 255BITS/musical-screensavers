@@ -34,11 +34,15 @@ export function water(w, deep, violet = false) {
     float k=fract(id*.0742+swift*.023+.051*C.y);
     p=vec3(21.*(fract(id*.85192)-.5),k*13.-6.5,-17.+21.*fract(id*.17361));
     p+=.89*A.xyz+.46*D.xyz+.58*E.xyz;
+    // Neighbours ride the same pocket of water. A crest rises
+    // from the deep, then curls sideways and sheds finer eddies.
+    vec3 eddy=chordAt(k,.074*p.x+.026*p.z);
+    p.xy+=falloff(k)*vec2(.34*eddy.y+.12*eddy.z*D.x,.31*eddy.x+.12*eddy.z*E.y);
     float closeUp=smoothstep(1.5,4.,p.z)*step(.86,fract(id*.7131));
     size=(.025+.06*pow(fract(id*.734),6.))*(1.+.48*F.z)+.12*closeUp;
     paint=mix(vec3(.26,.72,.98),dye[2],.4);
-    alpha=falloff(k)*(.16+.18*D.z+.24*beat(idx))*smoothstep(-16.,0.,p.z);
-    alpha*=mix(1.,.18,closeUp)*(.9+.41*punch.z);
+    alpha=falloff(k)*(.16+.18*D.z+.24*lightBand(idx))*smoothstep(-16.,0.,p.z);
+    alpha*=mix(1.,.18,closeUp)*(.9+.41*lightLevel.z);
   `
   );
 }

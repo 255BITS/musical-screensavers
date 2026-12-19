@@ -48,31 +48,44 @@ export function cymatics(models, seed) {
     vec4 form=fieldAt(neuralB,field1,16,q*.82+vec2(salt,.091*t));
     vec4 pulse=fieldAt(neuralA,field2,8,q*.61-.18*t);
     float phase=sin(.36*t+salt);
-    float m=modes.y+.47*phase+.16*wash.y;
-    float k=modes.z+.38*cos(.42*t+.72*salt)+.22*mass.y;
-    vec2 plane=q+.129*form.xy+.083*pulse.xy;
+    // Reposition the nodes of the standing wave. The beads ride
+    // across an antinode and the faster notes scatter them tangentially.
+    vec3 crestWave=chordAt(.18*radius,atan(q.y,q.x)/tau);
+    float m=modes.y+.053*crestWave.y+.47*phase+.16*wash.y;
+    float k=modes.z+.38*cos(.42*t+.72*salt)+.22*lightLevel.y;
+    // Alternate lobes bend toward and away from the nodal line.
+    vec2 plane=q+.129*form.xy+.083*pulse.xy+.069*strain().xy*sin(1.3*q.yx+.52*t);
     float cym=cos(plane.x*m)*cos(plane.y*k)-cos(plane.x*k)*cos(plane.y*m);
     float angle=atan(q.y,q.x);
     float petals=cos(angle*modes.x-t*.37+.43*form.w);
-    float concentric=sin(radius*3.43-2.33*t-.62*pulse.w+.42*petals);
+    float concentric=sin(radius*3.43-2.33*t-.62*pulse.w+(.42+.31*strain().z)*petals);
     float timbre=.5+.49*sin(.62*t+salt+.35*movement.w+1.71*modes.w);
     float frequency=11.*sat(.47+.36*sin(angle+1.73*phase)+.17*sin(radius*.93-t));
     int side=int(floor(frequency));
     float amp=mix(beat(side),beat(side+1),fract(frequency));
     float standing=mix(cym*.73,concentric*(.57+.71*petals),.14+.73*timbre);
     float crest=bell(2.62*standing);
-    float amount=(.79+.18*mass.x+.17*movement.y+.21*amp)*(.512+.76*bell(.24*radius));
-    float signal=sin(3.1*radius-2.5*t+.35*E.w);
-    float y=standing*amount+(.116+.23*amp)*signal+.041*A.z+.036*F.x+.16*form.w;
-    y+=.32*mass.y*petals*smoothstep(.0,2.,radius)*bell(radius*.41);
-    float sphere=(.053+.018*crest+.005*B.w+.006*amp)*(1.+.077*punch.x);
+    float sheen=mix(lightBand(side),lightBand(side+1),fract(frequency));
+    float amount=(.79+.18*lightLevel.x+.17*movement.y+.21*sheen)*(.512+.76*bell(.24*radius));
+    // A wave crosses the plate in alternating lobes. The advancing
+    // front displaces loose beads first on one slope, then the next.
+    float skew=sin(3.*angle+.24*t+.32*form.y);
+    float signal=sin(3.1*radius-2.5*t+.35*E.w+(.73+.27*crestWave.y+.48*(amp-sheen))*skew);
+    pos+=vec2(-q.y,q.x)/(.38+radius)*(.041*crestWave.z*signal);
+    float y=.16*crestWave.x*signal+standing*amount+(.116+.23*sheen)*signal+.041*A.z+.036*F.x+.16*form.w;
+    // Raise one side of a standing ripple as its neighbour lands.
+    float nod=.17*(amp-sheen)*skew+.21*(mass.x-lightLevel.x)*sin(angle+radius);
+    y+=(nod+.32*mass.y*petals*bell(radius*.41))*smoothstep(.0,2.,radius);
+    // Keep each sphere close to its cast size. Concentrate the
+    // response in the bead's excursion and the angle of its reflection.
+    float sphere=(.058+.007*crest+.005*B.w+.006*sheen)*(1.+.077*lightLevel.x);
     vec3 origin=vec3(pos.x+.027*C.x,y,pos.y+.032*D.y);
     float dist=-(viewMatrix*vec4(origin,1.)).z;
     float gate=smoothstep(.45,3.3,dist)*(1.-smoothstep(5.36,7.84,radius));
     float blend=.41+.53*standing+.077*form.z+.094*D.y+.16*signal+.097*wash.x;
     blend+=.28*sin(1.96*radius-t+.54*form.w)+.29*crest;
-    float note=bell(4.7*(signal-.41))*(.19+.51*amp+.61*punch.z);
-    float luminance=.51+.31*B.y+.19*amp+.71*crest;
+    float note=bell(4.7*(signal-.41))*(.19+.51*sheen+.61*lightLevel.z);
+    float luminance=.61+.31*B.y+.19*sheen+.48*crest;
     paint=ramp(blend)*luminance;
     metal=mix(paint,dye[2],.74+.17*A.w)*(note+.17*glintHit.w*crest);
     ball=vec4(-dist,sphere,gate,y);
@@ -90,7 +103,7 @@ export function cymatics(models, seed) {
       gl_FragDepth=clip.z/clip.w*.5+.5;
       float sun=sat(dot(n,vec3(-.43,.72,.54)));
       float top=bell(7.71*(n.y-.51*n.x-.47));
-      float glint=bell(11.4*length(n.xy-vec2(-.29,.41)));
+      float glint=bell(11.4*length(n.xy-vec2(-.29+.23*ball.w,.41)));
       float edge=pow(1.-n.z,2.);
       float shadow=smoothstep(-1.6,1.75,ball.w);
       vec3 c=paint*(.049+.73*sun*sun+.13*edge)*(.41+.79*shadow);
@@ -148,7 +161,10 @@ const wire =
     float lane=float(branch), h=beat(branch);
     float speed=swift*(1.14+.21*sin(lane));
     float wave=sin(pi*t);
-    float arch=.653+.24*movement.x+.21*mass.x+.25*wash.y+.33*h;
+    // The two terminals pluck the arc from opposite ends. The forks
+    // take their roots from this exact curve, including its new bend.
+    vec3 arc=chordAt(branch==1?1.-t:t,lane*.38);
+    float arch=.653+.52*arc.x+.24*movement.x+.21*mass.x+.25*wash.y+.33*h;
     float ripple=noise(vec2(t*4.5+.71*speed,.72*speed+salt));
     float jitter=0.;
     float weight=.38;
@@ -158,8 +174,8 @@ const wire =
       q=q*vec2(2.14,1.21)+vec2(1.,3.24);
       weight*=.68;
     }
-    float depth=.46*sin(t*7.+.61*speed+lane)+.27*B.w;
-    float bow=arch*(1.-.58*lane)+.36*A.w+.17*E.y
+    float depth=.44*arc.y*cos(5.*t+lane)+.46*sin(t*7.+.61*speed+lane)+.27*B.w;
+    float bow=.25*arc.z*sin(16.*t+lane)+arch*(1.-.58*lane)+.36*A.w+.17*E.y
        +1.28*(ripple-.5)+.27*sin(7.4*t+.71*swift+lane);
     return mix(terminal(0),terminal(1),t)+vec3(.073*jitter*wave,
       bow*wave+(1.29+.34*inflect.y)*jitter*sqrt(max(0.,wave)),wave*depth);
@@ -371,6 +387,7 @@ export function tesla(models, seed) {
     vec2 q=vec2(nodeID*3.4+branchNoise,swift*.81);
     float flick=noise(q)-.5+.31*(noise(q*3.57)-.5)+.19*(noise(q*9.3)-.5);
     p=mix(source,finish,t);
+    p.x+=h*.53*partAt(2.,t,nodeID*.25)*cos(nodeID*2.4);
     p+=h*(vec3(.31*flick+side*.41,.31+1.29*flick+.36*power,.16*bias.z)+.13*bias);
     p.x+=(st.y-.5)*(.021+.014*power);
     paint=ramp(.23+.48*power+.16*side+.18*D.w);

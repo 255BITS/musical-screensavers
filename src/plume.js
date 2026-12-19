@@ -1,3 +1,4 @@
+import { strikesGLSL } from './radio/conduction.js';
 import { fieldsGLSL } from './neural.js';
 import { random } from './random.js';
 
@@ -5,6 +6,7 @@ import { shader, uniform, color, noCull, billboards } from './world.js';
 import { noiseGLSL } from './shaders.js';
 
 const vertex = /* glsl */ `
+${strikesGLSL}
 ${fieldsGLSL}
 uniform int draftRow,expressRow;
 attribute vec4 particle;
@@ -31,6 +33,9 @@ void main(){
   q.y+=.16*life*sin(t*9.1-life*7.9)+.19*life*sin(11.*release)+.05*sound.x*life;
   q.x+=.41*windShift*life*life+.152*sin(t*14.+seed*6.)*life;
   q.y+=.11*life*cos(phase*.511+seed*14.);
+  vec3 puff=chordAt(life,.23*release+.27*seed);
+  q.y+=smoothstep(0.,.19,life)*(.28*puff.x+.18*puff.z*eddy.y);
+  q.x+=.23*puff.y*sin(9.*life+eddy.w);
   q.xy+=life*vec2(-.38*exhaust.y,.42*exhaust.z);
   q+=life*vec3(.41*eddy.z,.33*eddy.w,.37*sin(seed*73.1)+.4*eddy.x);
   vec4 eye=modelViewMatrix*vec4(q*scale,1.);

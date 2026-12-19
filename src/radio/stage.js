@@ -36,7 +36,7 @@ export function studio(models, seed, name, options = {}) {
   w.bloom = options.bloom ?? 0.117;
   w.exposure = options.exposure ?? 0.97;
   for (const key of controls) u[key] = uniform(motion.response[key]);
-  u.glintHit = uniform(meter.response.punch);
+  u.glintHit = uniform(new T.Vector4());
   Object.assign(u, {
     field1: u[a + 'Row'],
     field2: u[b + 'Row'],
@@ -45,8 +45,9 @@ export function studio(models, seed, name, options = {}) {
     tone: uniform(new T.Vector4()),
     movement: uniform(new T.Vector4()),
     lens: uniform(new T.Vector4()),
-    voices: uniform(null),
     spectrum: uniform(motion.resonance),
+    lightLevel: uniform(meter.lightLevel),
+    lightBands: uniform(meter.lightBands),
     pluck: uniform(meter.attacks),
     swift: uniform(0),
     travel: uniform(0),
@@ -73,6 +74,7 @@ export function studio(models, seed, name, options = {}) {
   });
   w.updates.push((_, fraction) => {
     motion.read(fraction);
+    u.glintHit.value.fromArray(meter.response.punch).multiplyScalar(0.058 + 0.21 * w.stroke.spark);
     const v = motion.pose;
     const { tideIn, tideOut } = motion.response;
     // A phrase advances through the material. Work from the original
@@ -116,14 +118,20 @@ uniform float spectrum[12],pluck[12];
 uniform vec4 tone,lens,movement,sound;
 // Downbeat: bass, body, detail, attack / direction, shear, split, rebound.
 // Afterglow: temperature, twist, focus, stretch / tilt, color, depth, trail.
-uniform vec4 punch,inflect,wash,reverb;
+uniform vec4 punch,inflect,wash,reverb,lightLevel;
+uniform float lightBands[12];
 // Legato follows the moving weight of a phrase. Spark keeps the initial
 // attack for small highlights even as a larger surface catches up.
 uniform vec4 mass,lean,glintHit,tideIn,tideOut;
 uniform vec3 dye[3];
 const float pi=3.14159265359,tau=6.28318530718;
 mat2 turn(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
+// Tension in a resonating body. The strongest voice drives its own
+// axis and puts a smaller load on the others, even between strokes.
+// Motion has already blended the short attack with the slower mass.
+vec3 strain(){return .44*punch.xyz+.18*(punch.yzx+punch.zxy)+.2*punch.www;}
 float beat(int n){return spectrum[n%12];}
+float lightBand(int n){return lightBands[n%12];}
 vec3 ramp(float x){
   x+=.086*wash.x+.044*reverb.y+.046*tideIn.w-.031*tideOut.y;
   return mix(mix(dye[0],dye[1],smoothstep(.0,.55,x)),dye[2],smoothstep(.47,1.,x));

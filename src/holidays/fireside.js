@@ -77,20 +77,25 @@ function mantel(d, rng) {
     polygon('#40815a', x - 6, y + 6, x - 16, y + 19, x + 6, y + 9);
     if (i % 6 === 1) bauble(d, x, y + 9, 11, i % 4 === 1 ? berry : '#edbd58');
   }
+  c.restore();
+}
+
+function stockings(d, stroke) {
+  const { c, path, box } = d;
   for (const sign of [-1, 1]) {
     c.save();
-    c.translate(sign * 256, -303);
-    c.rotate(-sign * 0.223);
+    c.translate(sign * 256 - 162, -303);
+    const swing = 0.14 * stroke.swing(sign > 0 ? 1 : 0);
+    c.rotate(-sign * (0.223 + swing));
     path(sign === 1 ? berry : '#287267', 'M-25 0H28V88H53C96 88 89 142 48 141L-2 140Q-25 138-25 112Z');
     box(-32, -4, 68, 29, 7, snow);
     star(d, 0, 57, 18, snow);
     path(snow, 'M48 88C101 85 84 147 46 142Q32 115 48 88Z');
     c.restore();
   }
-  c.restore();
 }
 
-function evergreen(d, rng, lights) {
+function evergreen(d, rng, lights, ornaments) {
   const { c, rect, box, path, spot, oval, gradient } = d;
   c.save();
   c.translate(486, -376);
@@ -114,7 +119,9 @@ function evergreen(d, rng, lights) {
     }
     for (let j = 0; j < 5; j++) {
       const x = -57 + j * 26 + 15 * rng();
-      bauble(d, x, 62 + 22 * rng(), (9 + rng() * 6) / s, colors[(i * 7 + j) % colors.length]);
+      const y = 62 + 22 * rng();
+      const r = 9 + rng() * 6;
+      ornaments.push([486 + x * s, -376 + i * 82 + y * s - 1.66 * r, r, i, j]);
     }
     c.restore();
   }
@@ -134,7 +141,7 @@ function evergreen(d, rng, lights) {
   c.restore();
 }
 
-function room(seed, lights) {
+function room(seed, lights, ornaments) {
   const rng = random(seed ^ 512);
   return sheet(2600, 1130, (d) => {
     const { rect, line, oval, gradient, spot, box } = d;
@@ -152,7 +159,7 @@ function room(seed, lights) {
     spot(-700, -217, 549, '#2b51736e');
     pane(d);
     mantel(d, rng);
-    evergreen(d, rng, lights);
+    evergreen(d, rng, lights, ornaments);
     oval(-94, 402, 955, 223, '#441731');
     for (let i = 0; i < 5; i++) oval(-94, 402, 936 - 41 * i, 220 - 12 * i, i % 2 ? '#8a2d41' : '#b45540', 8);
     oval(-721, 108, 91, 34, '#342034');
@@ -176,8 +183,13 @@ function chimney(nets, seed) {
     for (const f of heat) {
       const x = 162 * f[0];
       const p = wrap(0.74 * t + f[7] * 3 + f[3] * 0.55, 1);
-      const y = 14 - p * (177 + 53 * f[2] - Math.abs(x) * 0.31 + 28 * air.swell);
-      const a = x + 14 * p * sin(t * (2.8 + f[5]) + 3 * f[2]) + 17 * p * wind[0];
+      const y =
+        14 - p * (177 + 31 * air.stroke.part(0, p, f[0]) + 53 * f[2] - Math.abs(x) * 0.31 + 28 * air.swell);
+      const a =
+        x +
+        36 * p * air.stroke.part(1, p, f[0]) * f[2] +
+        14 * p * sin(t * (2.8 + f[5]) + 3 * f[2]) +
+        17 * p * wind[0];
       const h = (46 + 32 * f[3]) * (1 - p);
       c.globalAlpha = 0.81 - 0.53 * p;
       c.fillStyle = f[1] > 0.1 ? '#ffa637' : '#ff5e21';
@@ -200,7 +212,7 @@ function chimney(nets, seed) {
     for (const f of sparks) {
       const u = wrap(f[7] + air.fall * 0.39 + f[1] * 2, 1);
       const x = f[0] * 144 + sin(t * 2 + f[3] * 12) * 14 + u * 8 * wind[3];
-      const y = -3 - u * (169 + 61 * f[6]);
+      const y = -3 - u * (169 + 76 * air.stroke.part(2, u, f[0]) + 61 * f[6]);
       c.globalAlpha = clamp(1 - u + 0.16 * f[4]);
       rect(x, y, 2.4 + f[3], 5 + 2 * air.shine, '#ffd780');
     }
@@ -242,7 +254,8 @@ export function fireside(models, seed, entry) {
   const nets = models.nets;
   const cycle = tabbyPerformance(nets, seed);
   const bulbs = [];
-  const background = room(seed, bulbs);
+  const ornaments = [];
+  const background = room(seed, bulbs, ornaments);
   const flames = chimney(nets, seed);
   const guest = visitor(nets, seed);
   const snowflakes = samples(nets.frost, 116, seed ^ 302);
@@ -265,10 +278,24 @@ export function fireside(models, seed, entry) {
       c.scale(zoom, zoom);
       c.translate(51 * take.shot[4] + 19 * cat.focus, 13 * take.shot[5] - 36 * cat.focus);
       c.drawImage(background, -1300, -565);
+      stockings(d, air.stroke);
+      // A brush runs along the garland. Pivot each ornament on the
+      // thread. The delayed sample pulls it back after the note passes.
+      const sway = 0.16 * air.stroke.swing(2);
+      for (const [x, y, r, i, j] of ornaments) {
+        const seat = j / 5 + i * 0.13;
+        const path = 0.06 + i * 0.14 + j * 0.058;
+        const catchUp = air.stroke.part(2, path, seat) - 0.84 * air.stroke.part(2, path + 0.28, seat);
+        c.save();
+        c.translate(x, y);
+        c.rotate(sway + 0.59 * catchUp);
+        bauble(d, 0, 1.66 * r, r, colors[(i * 7 + j) % colors.length]);
+        c.restore();
+      }
       for (const [x, y, i, phase] of bulbs) {
         const level = cos(air.phase * 2.682 + phase + wind[1]);
         const accent = air.spectrum.detail?.[(i * 2) % 12] ?? air.shine;
-        spot(x, y, 19 + 6 * level + 14 * accent, lanterns[i] + 'a9');
+        spot(x, y, 21 + 6 * level + 6 * accent, lanterns[i] + 'a9');
       }
       for (const f of snowflakes) {
         const x = -700 + 134 * f[0] + 14 * sin(0.58 * t + f[4] * TAU) + wind[1] * 21;
@@ -279,7 +306,7 @@ export function fireside(models, seed, entry) {
       flames(d, air, wind, t);
       spot(-194, 45, 664 + 44 * air.swell, '#fc722441');
       c.translate(width < 800 ? 42 : 0, 0);
-      kitten(d, cat, t, entry.name === 'musicbox');
+      kitten(d, cat, t, entry.name === 'musicbox', air.stroke);
       guest(d, cat, t, wind);
       c.restore();
     },

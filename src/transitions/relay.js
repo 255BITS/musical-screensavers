@@ -79,8 +79,10 @@ export function flight(pass, i, w, h, out) {
   if (choice === 1 || choice === 4 || choice === 8) bow += 0.024 * hand;
   if (choice === 7 || choice === 10) bow *= 0.37;
   const reach = bow * short;
-  out.nx = length > 0.001 * short ? (dy * reach) / length : 0;
-  out.ny = length > 0.001 * short ? (-dx * reach) / length : -reach;
+  out.px = length > 0.001 * short ? dy / length : 0;
+  out.py = length > 0.001 * short ? -dx / length : -1;
+  out.nx = out.px * reach;
+  out.ny = out.py * reach;
   out.head = (progress - 0.5) * 1.74 + 0.56 + 0.174 * trails[k + 4];
   out.warm = trails[k + 7] >= 0;
   return out;

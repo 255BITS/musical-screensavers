@@ -11,7 +11,7 @@ import { music } from '../src/holidays/calendar.js';
 import { Movement, musicalPose } from '../src/holidays/direction.js';
 import { pieces, names, families, fields, radioModels } from '../src/radio/catalog.js';
 import { shows } from '../src/radio/index.js';
-import { sketches } from '../src/radio/sketches.js';
+import { sketches, coilEcho } from '../src/radio/sketches.js';
 import { Spectrum } from '../src/radio/meter.js';
 import {
   school,
@@ -46,6 +46,7 @@ import {
   altitude,
 } from '../src/radio/encounters.js';
 import { circulation, waxDrop } from '../src/radio/wax.js';
+import { Overtones } from '../src/radio/overtones.js';
 import { poseArms } from '../src/radio/octopus.js';
 import { Phrase } from '../src/score.js';
 import { Table, radius, bumper, width, depth } from '../src/radio/table.js';
@@ -257,6 +258,35 @@ test('equally loud music steers the order and all individual performances', () =
   }
 });
 
+test('a helix splits the music at its centre and the two echoes meet across the seam', () => {
+  const meter = new Spectrum();
+  const write = (band, delay, value) => {
+    meter.history[12 * ((meter.head - delay) & 127) + band] = value;
+  };
+  // Exactly one low band, 55 ticks old. Only one quarter-turn can hear it.
+  write(1, 55, 1);
+  const low = coilEcho(meter, 0.25, 1);
+  assert.ok(low > 0.4 && low <= 0.47);
+  assert.equal(coilEcho(meter, 0.75, 1), 0);
+  write(10, 55, 1);
+  assert.ok(Math.abs(coilEcho(meter, 0.75, 1) - low) < 1e-6);
+  // The new centroid and analysis tick cannot move previous notes.
+  meter.centroid = 0.91;
+  write(10, 0, 1);
+  assert.equal(coilEcho(meter, 0.25, 1), low);
+  meter.head = (meter.head + 1) & 127;
+  assert.equal(coilEcho(meter, 0.25, 0), low);
+  // The same row is still ringing on the second tap of the filter.
+  const second = coilEcho(meter, 0.25, 1);
+  assert.ok(Math.abs(second - (low * 0.35) / 0.47) < 1e-6);
+  assert.ok(Math.abs(coilEcho(meter, 0.25, 0.5) - (low + second) / 2) < 1e-6);
+  write(5, 110, 1);
+  for (const f of [0.1, 0.42, 1]) {
+    assert.ok(coilEcho(meter, 0, f) > 0);
+    assert.ok(Math.abs(coilEcho(meter, 0, f) - coilEcho(meter, 1, f)) < 1e-6);
+  }
+});
+
 test('a single band travels through the history and decays without spilling into the others', () => {
   const spectrum = new Spectrum();
   const step = (music) => spectrum.step(1 / 30, { spectrum: music, level: music.level, accent: { body: 0 } });
@@ -316,6 +346,7 @@ test('eight arms curl independently without stretching the segments or flipping 
     const arms = Array.from({ length: 8 }, () => nets.tendril.sample(rng, 0.19));
     const data = new Float32Array(16 * stride).fill(NaN);
     const lengths = new Float64Array(8);
+    const sound = new Overtones(nets, seed);
     const meter = new Spectrum(nets, seed);
     const director = new Movement(nets.octopus, seed);
     const visitor = visitors(director.pose);
@@ -334,8 +365,9 @@ test('eight arms curl independently without stretching the segments or flipping 
       };
       meter.step(1 / 30, air);
       director.step(1 / 30, air);
+      sound.step(t, spectrum);
       if (tick % 5) continue;
-      poseArms(data, arms, t, director.pose, meter, pursuit(visitor, t, meter.response.tideIn));
+      poseArms(data, arms, t, director.pose, meter, pursuit(visitor, t, meter.response.tideIn), sound.stroke);
       assert.ok(data.every(Number.isFinite));
       for (let arm = 0; arm < 8; arm++) {
         const base = 2 * arm * stride;

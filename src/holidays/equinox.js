@@ -268,12 +268,14 @@ function butterflies(w, rng, perches) {
       float ascent=.5+.5*sin(u+.26*a.z);
       float f=smoothstep(.14,.684,ascent+.086*sound.z+.084*lift);
       vec3 p=home.xyz;
-      p.x+=f*(sin(1.277*u+flight.w)*1.117+.731*b.x);
+      vec3 wingbeat=chordAt(f,.057*home.x+.036*home.z);
+      p.y+=.28*wingbeat.x*f;
+      p.x+=f*(.31*wingbeat.y+sin(1.277*u+flight.w)*1.117+.731*b.x);
       p.z+=f*(cos(1.687*u+home.w)*.793+.668*b.w);
       p.y+=.192+f*(1.49+.971*sin(u)+.794*a.z+.263*action.y+.213*lift);
       float size=(.106+.036*flight.x+.017*a.x)*(.71+.32*f);
       float wing=tempo*(23.283+3.977*flight.y)+home.w*4.+.514*a.y;
-      float bend=.677+(.297+.447*f)*sin(wing);
+      float bend=.677+.49*wingbeat.z+(.297+.447*f)*sin(wing);
       vec3 local=vec3(position.xy,0.)*size;
       local.x=position.x*size*cos(bend);
       local.z=abs(position.x)*size*sin(bend);

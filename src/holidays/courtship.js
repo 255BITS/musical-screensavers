@@ -51,7 +51,7 @@ function feathers(w, parent, side) {
       float l=.5-.5*position.x;
       float span=.577+.396*u-.235*v+.074*a.x+.071*root.w;
       vec3 p=vec3(.523-u*1.13,.127+v*.241+.087*sin(3.14*u),s*(.375+.143*sin(u*3.1416)-v*.135));
-      float opening=fan*(.76+.251*a.y);
+      float opening=fan*(.76+.251*a.y)+.255*partAt(2.,u,.23*s+.12*v);
       p.x-=l*span;
       p.y+=l*(.148+.36*u+.263*opening-.084*v+.059*detail.y)+.146*position.y*(1.03-.21*l);
       p.y+=l*l*(.123*detail.x+.099*b.w+.087*sound.y+.046*sin(4.45*tempo+u*8.+a.z));
@@ -223,7 +223,8 @@ function swan(w, side) {
     const display = action === 'display' ? reply : 0;
     const bow = dive * (lead ? 0.942 : 0.297) + answer * (0.482 + 0.114 * a[10]);
     const glance = (0.881 * drift + 0.13 * side - 0.526 * side * turn) * free;
-    const reach = (a[8] * 0.924 + 0.14 * sin(tempo + side)) * free;
+    const listen = w.stroke.part(0, 0.152, 0.25 * side);
+    const reach = (0.119 * listen + a[8] * 0.924 + 0.14 * sin(tempo + side)) * free;
     const sway = 0.414 * sin(tempo * 0.776 + side);
     const range = 1.992 + 0.27 * a[9] + 0.235 * side * sway + 0.306 * dive + 0.186 * turn;
     root.position.set(
@@ -236,6 +237,7 @@ function swan(w, side) {
     body.position.y = 0.327 + 0.027 * sin(tempo * 1.374 + side * free) + 0.012 * w.air.pulse;
     body.rotation.z = 0.019 * sin(tempo * 1.461 + side * free);
     rings.position.y = 0.018;
+    rings.scale.setScalar(1 + 0.117 * w.stroke.part(0, 0.74, 0.25 * side));
     const end = trace(bow, glance, reach);
     face.position.copy(end);
     face.rotation.set(
@@ -245,6 +247,7 @@ function swan(w, side) {
     );
     fan.value =
       0.162 +
+      0.291 * w.stroke.part(1, 0.31, 0.25 * side) +
       display * (0.843 + 0.178 * cos(tempo * 8.04)) +
       0.289 * answer +
       0.427 * q +

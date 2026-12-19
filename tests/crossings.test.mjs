@@ -19,6 +19,7 @@ import { catalog } from '../src/holidays/catalog.js';
 import { models } from './load.mjs';
 import { beat } from '../tools/music.mjs';
 import { silence } from '../src/audio.js';
+import { paperMasks } from '../training/masks.mjs';
 
 const scenes = Object.keys(cards);
 const nets = models.nets;
@@ -181,6 +182,37 @@ test('a known cue consumes exactly one routing draw, one clock, and one family o
   const show = new Crossings(nets, 8);
   show.listen(15, beat(15));
   assert.equal(show.begin('hearth', 'illumination', 2, { kind: 'ink', elapsed: 3, aspect: 1.5 }), null);
+});
+
+// Taking the magnitude after averaging circular differences catches a
+// repeated pattern even when one of the two is turned or reversed.
+test('all twelve crossings assign different places to the eight directions', () => {
+  function agreement(a, b, sign = 1) {
+    let x = 0,
+      y = 0;
+    for (let j = 0; j < a.length; j++) {
+      const phase = ((a[j] - sign * (b?.[j] ?? 0)) * 2 * Math.PI) / 255;
+      x += Math.cos(phase);
+      y += Math.sin(phase);
+    }
+    return Math.hypot(x, y) / a.length;
+  }
+  for (const ratio of [16 / 9, 1, 9 / 16]) {
+    const others = new Map();
+    for (const kind of instruments) {
+      const show = new Crossings(nets, 45677);
+      const pass = show.begin('koi', 'polar', 2.75, { kind, aspect: ratio, raw: true });
+      const controls = new Float32Array(8);
+      samplePath(pass, 0.5, controls);
+      const [map] = paperMasks({ ...pass, ratio, controls: [controls] }, true);
+      const name = kind + ' at ' + ratio;
+      assert.equal(new Set(map.map((angle) => angle >>> 5)).size, 8, name);
+      assert.ok(agreement(map) < 0.55, name);
+      for (const [key, other] of others)
+        for (const sign of [1, -1]) assert.ok(agreement(map, other, sign) < 0.6, name + ' repeated ' + key);
+      others.set(kind, map);
+    }
+  }
 });
 
 test('light trails use the correct shot, score and renderer and survive the handoff', () => {
