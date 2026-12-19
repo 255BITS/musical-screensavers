@@ -202,3 +202,22 @@ ffmpeg -v error -nostdin -threads 3 -filter_threads 1 -i previews/gravity.mp4 -a
   -frames:v 1 -q:v 2 -update 1 -y previews/gravity.jpg
 sh tools/trailer/gravity.sh
 ```
+
+## Replaying the released instruments after 1.12
+
+The soundtrack doubles as a listening test. Retraining the type and its motion changes how the same notes sound. To keep this test stable, `python -m tools.gravity` now reads the six original performances from [gravity-cues.json.gz](../tools/gravity-cues.json.gz). These are the 1.12 stroke spectra and motion outputs. The synthesiser still calculates every audio sample. We checked the complete WAV, the guide meter and the final meter against the original files byte for byte.
+
+Run `python -m tools.gravity --perform` to play the same composition with the current generators. The output is `build/gravity-live.wav` and `build/gravity-live.json`. It leaves the original test song intact.
+
+To reconstruct the archived inputs independently, start from the repository root after running the default command. This runs the 1.12 version of the instrument in a separate directory.
+
+```sh
+band=$(mktemp -d build/first-band.XXXXXXXX)
+git archive dfa9f06cd99bcf68f16d7dbcf54f1e6794e23db7 src \
+  tools/cut.mjs tools/gravity.mjs tools/voices.mjs models/letterpress package.json \
+  | tar -xf - -C "$band"
+mkdir "$band/build"
+cp build/gravity-guide.json "$band/build/"
+(cd "$band" && node tools/gravity.mjs > score.json)
+gzip -dc tools/gravity-cues.json.gz | cmp - "$band/score.json"
+```

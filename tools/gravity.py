@@ -5,10 +5,13 @@ The pitched foreground combines their performance with a spectrum from the
 actual grains of each letter. The complete master gets its own meter pass.
 """
 
+import argparse
+import gzip
 import json
 import math
 import subprocess
 from functools import cache
+from pathlib import Path
 
 import numpy as np
 
@@ -488,14 +491,29 @@ def master():
     return np.rint(mix * 32767).astype("<i2")
 
 
-def record():
+def record(perform=False):
     rhythm()
     base = np.rint(29000 * np.tanh(percussion + band * duck[:, None])).astype("<i2")
     render_score("gravity-guide", base)
-    parts = json.loads(subprocess.check_output(["node", "tools/gravity.mjs"]))
-    melody(parts)
-    print(render_score("gravity", master()), "meter frames")
+    # The score is also a held-out listening test. Let new motion models
+    # play a separate take without altering the test performance itself.
+    if perform:
+        cues = subprocess.check_output(["node", "tools/gravity.mjs"])
+    else:
+        cues = gzip.decompress(
+            Path(__file__).with_name("gravity-cues.json.gz").read_bytes()
+        )
+    melody(json.loads(cues))
+    print(
+        render_score("gravity-live" if perform else "gravity", master()), "meter frames"
+    )
 
 
 if __name__ == "__main__":
-    record()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--perform",
+        action="store_true",
+        help="Play the current models into gravity-live.wav",
+    )
+    record(parser.parse_args().perform)
