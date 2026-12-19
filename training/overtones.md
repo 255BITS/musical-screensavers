@@ -223,6 +223,15 @@ The trainer reads [the recorded pairs](tremolo.bin.gz). Generate alternative rec
 
 Soundboard receives one position and one brightness. It predicts arrival, strength and a direction. The [player](../src/radio/overtones.js) samples one style at 22 × 13 sites and four brightnesses. These 1,144 calls happen as a scene is prepared. WebGL filters the resulting volume in three dimensions. [Canvas](../src/radio/sounding-paper.js) now precalculates the two spatial interpolations and interpolates the moving brightness and the 64 samples of each string every frame. The map costs 988,416 bytes per cached scene. Canvas keeps at most three.
 
+Each scene uses one eight-slice WebGL texture. The first four slices hold travel times and the next four hold tone. Sampling ends at the centre of the last slice of each set, so a bright highlight cannot pick up values from the other set. This saves one texture per scene, including both scenes in a crossing. The galaxy stays within the player's budget at 23 textures.
+
+We compared this layout with two separate textures on an RTX A6000 just before the Tesla material fix. We played the same bass, mid and treble notes in all 53 scenes, reading 16 images per note at 96 × 54. Of 13,188,096 sampled pixels, nine differed by one code value in a colour channel. To repeat the test, save the earlier QA build from [49fb7b5](https://github.com/255BITS/musical-screensavers/tree/49fb7b5) as `build/dual.html`. Run these commands at the packing commit, with the same browser and GPU for both viewers.
+
+```sh
+node tools/build.mjs --qa
+node tools/check-conduction.mjs --all --against build/dual.html
+```
+
 The [spatial training experiment](lightwriting.py) asks the discriminator to listen to four styles on two adjacent cells of the same photograph. Each pair uses one style across both locations, including on the generated side. The critic hears both the mean change and the spread of changes. At the edge, an outward step goes back into the picture. A control uses the same first cell twice. Both runs preserve the ordinary sequence of locations and style draws. These measurements enter only the adversarial game. There is no additional fitting pass.
 
 With `--critic-view front`, four listening channels modulate distances to the three sources by local brightness. A change in brightness can increase one channel and decrease another. The critic sees the values at the chosen cell and the difference to the next one. Both this experiment and its `--critic-view control` run use the same two-input interface and paired style measurements. Neither gives the generator the measured travel times.

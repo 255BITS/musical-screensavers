@@ -18,9 +18,8 @@ export class Conduction {
     this.reduce = matchMedia('(prefers-reduced-motion: reduce)');
   }
   attach(world, name, seed) {
-    const fields = makeBoard(this.sound.mold, name, seed);
-    const volume = (bytes) => sample(new T.Data3DTexture(bytes, width, height, depth));
-    world.board = { time: volume(fields.time), tone: volume(fields.tone) };
+    const { packed } = makeBoard(this.sound.mold, name, seed);
+    world.board = sample(new T.Data3DTexture(packed, width, height, depth * 2));
     if (world.uniforms?.voices) world.uniforms.voices.value = this.strip;
   }
   play(t, music) {
@@ -31,8 +30,7 @@ export class Conduction {
   }
   bind(world, u) {
     u.voices.value = this.strip;
-    u.transit.value = world.board.time;
-    u.timbre.value = world.board.tone;
+    u.soundboard.value = world.board;
     u.sounding.value = this.sound.active ? 1 : 0;
   }
 }
@@ -50,13 +48,15 @@ vec4 excitationAt(float lane,float distanceAlong) {
 // the material conducts. Dark space stays dark. No camera displacement.
 export const conductionGLSL = /* glsl */ `
 ${strikesGLSL}
-uniform highp sampler3D transit,timbre;
+uniform highp sampler3D soundboard;
 uniform float sounding;
 vec3 conduct(vec3 c,vec3 hot) {
  float y=dot(c,vec3(.25,.61,.14));
- vec3 site=vec3(st.x,1.-st.y,.125+.75*clamp(y,0.,1.));
- vec4 path=texture(transit,site);
- vec4 ear=texture(timbre,site);
+ // Luminance moves only between slice centres 0..3 and 4..7.
+ // Even a saturated pixel cannot interpolate across the join.
+ vec3 site=vec3(st.x,1.-st.y,.0625+.375*clamp(y,0.,1.));
+ vec4 path=texture(soundboard,site);
+ vec4 ear=texture(soundboard,site+vec3(0.,0.,.5));
  vec4 lo=excitationAt(0.,path.x), mid=excitationAt(1.,path.y), hi=excitationAt(2.,path.z);
  float peak=max(max(c.r,c.g),c.b);
  float pigment=max(.0,peak-min(min(c.r,c.g),c.b));

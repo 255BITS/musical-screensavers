@@ -127,7 +127,12 @@ test('signals travel out from three distinct instrument positions in every scene
     all = new Set();
   assert.deepEqual(Object.keys(contactPoints).sort(), Object.keys(gestures).sort());
   for (const [scene, sites] of Object.entries(contactPoints)) {
-    const { time, tone } = makeBoard(p.mold, scene, 439);
+    const { time, tone, packed } = makeBoard(p.mold, scene, 439);
+    assert.equal(packed.byteLength, 2 * time.byteLength);
+    assert.equal(time.buffer, packed.buffer);
+    assert.equal(tone.buffer, packed.buffer);
+    assert.equal(time.byteOffset, packed.byteOffset);
+    assert.equal(tone.byteOffset, time.byteOffset + time.byteLength);
     assert.equal(time.length, 4 * width * height * depth);
     assert.equal(time.length, tone.length);
     all.add(time.slice(120, 240).join());

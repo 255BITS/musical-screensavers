@@ -170,8 +170,12 @@ export const width = 22,
 export function makeBoard(play, name, seed) {
   const sites = contactPoints[name];
   if (!sites) throw Error('Unscored scene ' + name);
-  const time = new Uint8Array(width * height * depth * 4);
-  const tone = new Uint8Array(time.length);
+  // Store the two volumes back to back. The Canvas reader can still
+  // address each independently and WebGL uploads one eight-slice texture.
+  const size = width * height * depth * 4;
+  const packed = new Uint8Array(2 * size);
+  const time = packed.subarray(0, size);
+  const tone = packed.subarray(size);
   const x = new Float32Array(16),
     y = new Float32Array(8);
   let j = 0;
@@ -188,5 +192,5 @@ export function makeBoard(play, name, seed) {
         tone[j + 3] = Math.round(127.5 * (1 + y[7]));
         j += 4;
       }
-  return { time, tone };
+  return { time, tone, packed };
 }

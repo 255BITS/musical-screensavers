@@ -25,9 +25,13 @@ delete process.env.FILM;
 delete process.env.MUSIC;
 process.env.SEED ||= '439';
 const canvas = process.argv.includes('--canvas');
+const compare = process.argv.indexOf('--against');
+const before = compare > 0 && process.argv[compare + 1];
+if (compare > 0) assert.ok(before && !before.startsWith('-'), 'Supply the earlier QA viewer after --against');
+const paired = { images: 0, pixels: 0, different: 0, largest: 0, worstMean: 0 };
 const browser = await launch({ disable: canvas });
-async function play(name, muted) {
-  const { page, errors } = await open(browser, 576, 324);
+async function play(name, muted, file) {
+  const { page, errors } = await open(browser, 576, 324, file);
   try {
     const samples = await page.evaluate(
       ({ name, muted, lanes, silence, canvas }) => {
@@ -90,6 +94,30 @@ function difference(a, b) {
   levels.sort((x, y) => x - y);
   return { mean: sum / n, top: levels[Math.floor(0.95 * n)], fraction: strong / n };
 }
+function compareFrames(name, current, earlier) {
+  for (const [lane, frames] of current.entries()) {
+    assert.equal(frames.length, earlier[lane].length);
+    for (const [j, image] of frames.entries()) {
+      const old = earlier[lane][j];
+      assert.equal(image.length, old.length);
+      let total = 0;
+      for (let k = 0; k < image.length; k += 4) {
+        const r = Math.abs(image[k] - old[k]);
+        const g = Math.abs(image[k + 1] - old[k + 1]);
+        const b = Math.abs(image[k + 2] - old[k + 2]);
+        total += r + g + b;
+        paired.different += Number(r + g + b > 0);
+        paired.largest = Math.max(paired.largest, r, g, b);
+      }
+      paired.images++;
+      paired.pixels += image.length / 4;
+      const mean = (4 * total) / (3 * image.length);
+      paired.worstMean = Math.max(paired.worstMean, mean);
+      assert.ok(mean < 0.05, `${name} ${lanes[lane]} frame ${j} changed by ${mean} levels`);
+    }
+  }
+}
+
 try {
   console.log('scene lane first_frame peak_frame peak_mean p95 fraction_over_8 rest_mean');
   for (const name of selection) {
@@ -97,6 +125,7 @@ try {
     process.env.SCENE = name;
     const off = await play(name, true);
     const on = await play(name, false);
+    if (before) compareFrames(name, on, await play(name, false, before));
     for (const [i, lane] of lanes.entries()) {
       const wave = on[i].map((p, k) => difference(p, off[i][k]));
       const peak = wave.slice(1, 14).reduce((a, b) => (a.mean > b.mean ? a : b));
@@ -117,6 +146,7 @@ try {
       assert.ok(wave.at(-1).mean < 0.12, name + ' stayed on after decay');
     }
   }
+  if (before) console.log('Paired RGB replay', JSON.stringify(paired));
 } finally {
   await browser.close();
 }

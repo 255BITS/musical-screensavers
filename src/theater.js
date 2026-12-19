@@ -40,8 +40,7 @@ function retire(renderer, program) {
     }
     const { world } = row;
     if (!world) continue;
-    world.board?.time.dispose();
-    world.board?.tone.dispose();
+    world.board?.dispose();
     world.atlas?.dispose();
     world.reflection?.dispose();
     world.dispose?.();

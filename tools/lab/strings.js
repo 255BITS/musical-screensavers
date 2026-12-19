@@ -82,7 +82,7 @@ export function soundingTextures(nets, seed, clip, names, slots, rate, start) {
     return world;
   });
   const uniforms = Object.fromEntries(
-    ['plate', 'transit', 'timbre', 'voices', 'sounding'].map((name) => [name, { value: null }])
+    ['plate', 'soundboard', 'voices', 'sounding'].map((name) => [name, { value: null }])
   );
   const mat = new T.ShaderMaterial({
     uniforms,
@@ -117,10 +117,7 @@ export function soundingTextures(nets, seed, clip, names, slots, rate, start) {
       return targets;
     },
     dispose() {
-      for (const world of worlds) {
-        world.board.time.dispose();
-        world.board.tone.dispose();
-      }
+      for (const world of worlds) world.board.dispose();
       for (const target of targets) target.dispose();
       mat.dispose();
       quad.geometry.dispose();
