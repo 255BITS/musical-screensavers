@@ -2,7 +2,7 @@
 // The two renderers store their rows in opposite directions.
 import assert from 'node:assert/strict';
 import { grid, trace } from '../src/transitions/paper.js';
-import { fragment } from '../src/transitions/gl.js';
+import { fragment, sectionGLSL } from '../src/transitions/gl.js';
 
 export const data = fragment.split('vec2 shift=')[0];
 assert.ok(data.includes('float f=smoothstep') && !data.includes('texture2D('));
@@ -10,7 +10,7 @@ const body = 'precision highp float;\n' + data + 'gl_FragColor=vec4(f,f,f,1.); }
 const vertex =
   'attribute vec2 vertex; varying vec2 st;void main(){gl_Position=vec4(vertex,0.,1.);st=.5+.5*vertex;}';
 
-export function paperMasks(pass) {
+export function paperMasks(pass, sections = false) {
   const { ratio, controls } = pass;
   const w = 80,
     h = 45;
@@ -23,13 +23,20 @@ export function paperMasks(pass) {
     gesture.controls = row;
     trace(gesture, field, mask, rim, ratio);
     const bytes = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) bytes[i] = 255 - mask.data[4 * i + 3];
+    for (let i = 0; i < w * h; i++) bytes[i] = sections ? mask.data[4 * i] : 255 - mask.data[4 * i + 3];
     return bytes;
   });
   return masks;
 }
 
-export async function setupMasks(page, census) {
+export async function setupMasks(page, census, sections = false) {
+  // Read the circular address used by the flight vertex shader without
+  // the frame's textures or transport controls.
+  const probe =
+    'precision highp float;\n' +
+    data.split('void main()')[0] +
+    sectionGLSL +
+    'void main(){vec4 aux;gate(st,aux);gl_FragColor=vec4(fract(sectionAt(aux)));}';
   await page.addScriptTag({ content: 'window.census=' + census.toString() });
   await page.evaluate(
     ({ vertex, body }) => {
@@ -101,6 +108,6 @@ export async function setupMasks(page, census) {
         return results;
       };
     },
-    { vertex, body }
+    { vertex, body: sections ? probe : body }
   );
 }

@@ -2,6 +2,7 @@
 // margin. Count both leads in a pair, allow distant followers to exit.
 import assert from 'node:assert/strict';
 import { launch, open } from './browser.mjs';
+import { attack } from './scene-score.mjs';
 
 process.env.DATE = '2027-07-08';
 process.env.MUSIC = '1';
@@ -11,6 +12,8 @@ assert.ok(complete, 'Use SCENE=manta, silks or helix');
 delete process.env.FILM;
 const browser = await launch();
 const cases = [];
+const chord =
+  process.env.STRIKE === '1' ? Array.from({ length: 13 }, (_, i) => attack('chord', i - 3)) : null;
 try {
   for (const ratio of (process.env.ASPECTS || '16:9 4:3 9:16').split(' ')) {
     const [w, h] = ratio.split(':').map(Number);
@@ -21,7 +24,7 @@ try {
       const { page, errors } = await open(browser, w * scale, h * scale, process.argv[2]);
       try {
         const sample = await page.evaluate(
-          ({ expected, complete }) => {
+          ({ expected, complete, chord }) => {
             const canvas = document.querySelector('canvas');
             const gl = canvas.getContext('webgl2');
             const { width: w, height: h } = canvas;
@@ -29,9 +32,22 @@ try {
             const results = [];
             for (let i = 0; i < 20; i++) {
               const time = 0.21 + i * 2.239;
-              const { scene } = window.preview.draw(time);
+              // The long jump between views clears the attack detector.
+              // Hold the same pose and bring all three voices into play
+              // through the independent meter clock, at 30 Hz.
+              let scene;
+              if (chord) {
+                const music = window.testMusic;
+                for (let tick = 0; tick <= 6 + (i % 7); tick++) {
+                  window.testMusic = (t) => ({ ...music(t), packet: chord[tick] });
+                  scene = window.preview.draw(time, undefined, time + tick / 30).scene;
+                }
+                window.testMusic = music;
+              } else scene = window.preview.draw(time).scene;
               if (scene !== expected) throw Error(scene);
-              const { kind, scale } = window.preview.silhouette();
+              const { kind, scale, pressure } = window.preview.silhouette();
+              if (chord && !pressure.every((p) => p > 0))
+                throw Error('Expected a chord at ' + time + ' got ' + pressure);
               // A plain helix and ribbons flowing in from the sides are
               // deliberately wider than the screen. Check the closed forms.
               if (!complete.includes(kind)) return [];
@@ -57,7 +73,7 @@ try {
             }
             return results;
           },
-          { expected: scene, complete }
+          { expected: scene, complete, chord }
         );
         assert.deepEqual(errors, []);
         if (!sample.length) continue;

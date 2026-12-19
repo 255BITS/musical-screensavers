@@ -3,9 +3,10 @@
 // The final one-pixel read drains the graphics queue once per group.
 import assert from 'node:assert/strict';
 import { launch, open } from './browser.mjs';
+import { dates } from './scene-score.mjs';
 
 delete process.env.FILM;
-process.env.DATE ||= '2027-07-04';
+process.env.DATE ||= dates[process.env.SCENE] || '2027-07-04';
 process.env.SEED ||= '713';
 process.env.MUSIC = '1';
 process.env.SCENE ||= 'stardust';

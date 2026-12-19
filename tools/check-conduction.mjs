@@ -1,40 +1,56 @@
 // Replay the same score twice. The control disables only the unsmoothed
 // attack and wave travel. Normal meter, cameras, GANs and animation clock
 // remain active. Compare actual RGB frames, including the return to rest.
+// --timing instead plays a phrase with only Antiphon's five timing cues
+// silenced in the control. Lock the pose and mute pigment on both sides.
 import assert from 'node:assert/strict';
 import { launch, open } from './browser.mjs';
-import { silence } from '../src/audio.js';
 import { contactPoints } from '../src/radio/soundboard.js';
 
-const dates = {
-  wishes: '2026-12-17',
-  railway: '2026-12-17',
-  hearth: '2026-12-17',
-  illumination: '2026-12-17',
-  musicbox: '2026-12-25',
-  midnight: '2027-01-01',
-  woodchuck: '2027-02-02',
-  courtship: '2027-02-14',
-  equinox: '2027-03-20',
-};
+import { silence } from '../src/audio.js';
+import { dates, attack } from './scene-score.mjs';
 const selection = process.argv.includes('--all')
   ? Object.keys(contactPoints)
   : (process.env.SCENES || 'medusa,octopus,julia,eclipse,railway').split(',');
-const lanes = (process.env.LANES || 'bass,mid,high').split(',');
+const timing = process.argv.includes('--timing');
+const lanes = timing ? ['phrase'] : (process.env.LANES || 'bass,mid,high').split(',');
 delete process.env.FILM;
 delete process.env.MUSIC;
 process.env.SEED ||= '439';
 const canvas = process.argv.includes('--canvas');
+// The first note has no history, so both pictures must agree. Then
+// play three quick runs with different intervals and a final chord.
+const run = [
+  [0, 'bass'],
+  [6, 'bass'],
+  [12, 'bass'],
+  [17, 'mid'],
+  [22, 'mid'],
+  [27, 'mid'],
+  [31, 'high'],
+  [35, 'high'],
+  [39, 'high'],
+  [45, 'chord'],
+];
+function phrase(i) {
+  const [at, lane] = run.findLast(([t]) => t <= i) ?? run[0];
+  return { ...silence, packet: attack(lane, i - at) };
+}
+const hits = timing
+  ? { phrase: Array.from({ length: 76 }, (_, i) => phrase(i - 4)) }
+  : Object.fromEntries(
+      lanes.map((lane) => [lane, Array.from({ length: 31 }, (_, i) => attack(lane, i - 4))])
+    );
 const compare = process.argv.indexOf('--against');
 const before = compare > 0 && process.argv[compare + 1];
 if (compare > 0) assert.ok(before && !before.startsWith('-'), 'Supply the earlier QA viewer after --against');
 const paired = { images: 0, pixels: 0, different: 0, largest: 0, worstMean: 0 };
 const browser = await launch({ disable: canvas });
-async function play(name, muted, file) {
+async function play(name, muted, file = process.env.VIEWER) {
   const { page, errors } = await open(browser, 576, 324, file);
   try {
     const samples = await page.evaluate(
-      ({ name, muted, lanes, silence, canvas }) => {
+      ({ name, muted, lanes, hits, canvas, timing }) => {
         const viewer = window.preview;
         const picture = document.querySelector('canvas');
         // The reported GPU is a string even when WebGL is unavailable.
@@ -43,23 +59,19 @@ async function play(name, muted, file) {
         const w = (small.width = 96),
           h = (small.height = 54);
         const ctx = small.getContext('2d', { willReadFrequently: true });
-        if (muted) window.testMute = ['overtones'];
+        if (timing) window.testMute = muted ? ['pigment', 'timing'] : ['pigment'];
+        else if (muted) window.testMute = ['overtones'];
         const results = [];
         let n = 0;
         for (const lane of lanes) {
           const frames = [];
-          for (let i = -4; i <= 26; i++, n++) {
-            const v = i < 0 ? 0 : Math.exp(-0.33 * i);
-            const hit = {
-              ...silence,
-              [lane]: 0.91 * v,
-              level: 0.71 * v,
-              beat: { bass: 0.9, mid: 0.49, high: 0.16 }[lane] * v,
-              edge: { bass: 0, mid: 0.45, high: 0.86 }[lane] * v,
-            };
-            const event = viewer.draw(2 + n / 30, hit);
+          for (let i = -4; i < hits[lane].length - 4; i++, n++) {
+            const t = 2 + n / 30;
+            const event = timing
+              ? viewer.draw(3.125, hits[lane][i + 4], t)
+              : viewer.draw(t, hits[lane][i + 4]);
             if (event.scene !== name) throw Error(name + ' became ' + event.scene);
-            if (i < -1 || (i > 12 && i !== 18 && i !== 26)) continue;
+            if (i < -1 || (!timing && i > 12 && i !== 18 && i !== 26)) continue;
             ctx.drawImage(picture, 0, 0, w, h);
             const pixels = ctx.getImageData(0, 0, w, h).data;
             // Avoid returning millions of boxed scalars from the browser.
@@ -69,7 +81,7 @@ async function play(name, muted, file) {
         }
         return results;
       },
-      { name, muted, lanes, silence, canvas }
+      { name, muted, lanes, hits, canvas, timing }
     );
     assert.deepEqual(errors, []);
     return samples.map((frames) => frames.map((f) => Buffer.from(f, 'base64')));
@@ -118,6 +130,7 @@ function compareFrames(name, current, earlier) {
   }
 }
 
+const failures = [];
 try {
   console.log('scene lane first_frame peak_frame peak_mean p95 fraction_over_8 rest_mean');
   for (const name of selection) {
@@ -128,25 +141,36 @@ try {
     if (before) compareFrames(name, on, await play(name, false, before));
     for (const [i, lane] of lanes.entries()) {
       const wave = on[i].map((p, k) => difference(p, off[i][k]));
-      const peak = wave.slice(1, 14).reduce((a, b) => (a.mean > b.mean ? a : b));
-      const first = wave.findIndex((s) => s.top >= 1) - 1;
+      const peak = wave.slice(1, timing ? -1 : 14).reduce((a, b) => (a.mean > b.mean ? a : b));
+      // On a repeat, a different choice of fin or thread can occupy
+      // less than five percent of the frame. Use the same threshold
+      // as the timing check when reporting its first visible difference.
+      const first = wave.findIndex((s) => (timing ? s.mean >= 0.1 && s.fraction > 0 : s.top >= 1)) - 1;
       console.log(
         'response',
         name,
         lane,
-        first,
+        first === -2 ? '-' : first,
         wave.indexOf(peak) - 1,
         peak.mean.toFixed(3),
         peak.top.toFixed(1),
         peak.fraction.toFixed(3),
         wave.at(-1).mean.toFixed(4)
       );
-      assert.ok(wave[0].mean < 0.12, name + ' differed before the note');
-      assert.ok(peak.mean > 0.14 && first >= 0 && first <= 7, name + ' ' + lane + ' failed to sound');
-      assert.ok(wave.at(-1).mean < 0.12, name + ' stayed on after decay');
+      if (timing) {
+        if (wave.slice(0, 7).some((f) => f.mean > 0.001)) failures.push(name + ' changed on the first note');
+        if (peak.mean < 0.1 || peak.fraction === 0) failures.push(name + ' did not respond to timing');
+        if (wave.at(-1).mean > 0.001) failures.push(name + ' did not settle');
+        continue;
+      }
+      if (wave[0].mean >= 0.12) failures.push(name + ' ' + lane + ' differed before the note');
+      if (!(peak.mean > 0.14 && first >= 0 && first <= 7))
+        failures.push(name + ' ' + lane + ' failed to sound');
+      if (wave.at(-1).mean >= 0.12) failures.push(name + ' ' + lane + ' stayed on after decay');
     }
   }
   if (before) console.log('Paired RGB replay', JSON.stringify(paired));
+  assert.deepEqual(failures, []);
 } finally {
   await browser.close();
 }
