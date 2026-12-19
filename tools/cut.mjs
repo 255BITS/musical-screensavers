@@ -96,6 +96,40 @@ export const afterimagesClips = [
   in: i === 0 ? 0 : 1 + i * 4 - fade / 2,
 }));
 
+// One score, six four-bar phrases. Each ends in a different material.
+// Use one music clock through every cut, including the cold opening.
+export const overtones = [
+  [0, 'Overtones'],
+  [10, 'Moonbow'],
+  [20, 'Bell Glass'],
+  [30, 'Afterburn'],
+  [40, 'Night Bloom'],
+  [50, 'Rain Rings'],
+];
+
+export const overtoneClips = [
+  ['medusa', 2191386903, '', 0],
+  ['octopus', 2067704634, 'ink', 2.9],
+  ['magnetar', 121, 'wormhole', 2.87],
+  ['eclipse', 2560541880, 'comet', 2.72],
+  ['prism', 526, 'honeycomb', 2.7],
+  ['vitrail', 713, 'folds', 2.99],
+  ['dunes', 44, 'fireflies', 2.56],
+  ['lava', 2319, 'wave', 2.76],
+  ['julia', 2067704634, 'spiral', 2.96],
+  ['garden', 32, 'weave', 3.11],
+  ['koi', 709, 'lotus', 2.79],
+  ['polar', 22700, 'droplets', 2.93],
+].map(([name, seed, transition, fade], i) => ({
+  name,
+  seed,
+  transition: transition || undefined,
+  fade,
+  start: 0,
+  length: 31,
+  in: i === 0 ? 0 : 1 + i * 5 - fade / 2,
+}));
+
 // Gravity is one recording. Six four-bar phrases send the title from
 // one medium into another. The film and the local jukebox share names.
 export const gravity = [
@@ -140,6 +174,7 @@ export const movements = [
 
 // The demo and the real-time paired playback test use this same order.
 export const playlist = [
+  ['overtones', overtones[0][1], overtones],
   ['gravity', gravity[0][1], gravity],
   ['lightwriting', movements[0][1], movements],
   ['afterimages', 'Afterimages'],

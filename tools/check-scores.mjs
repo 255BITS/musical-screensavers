@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 // Read only that JSON, never execute any part of the supplied HTML.
 const { values } = parseArgs({ options: { player: { type: 'string' }, out: { type: 'string' } } });
 if (values.out != null && !values.player) throw Error('--out requires --player FILE');
-const names = playlist.map(([name]) => name);
+let names = playlist.map(([name]) => name);
 let scores;
 if (values.player) {
   const html = readFileSync(values.player, 'utf8');
@@ -21,6 +21,9 @@ if (values.player) {
   const end = html.indexOf(';\n', at + marker.length);
   assert.ok(at >= 0 && end > at && at === html.lastIndexOf(marker), 'Expected one embedded playlist');
   const tracks = JSON.parse(html.slice(at + marker.length, end));
+  // Version 1.12 is also a source of frozen training inputs. Accept
+  // exactly its complete sequence or the current complete sequence.
+  if (tracks.length === names.length - 1 && tracks[0]?.id === 'gravity') names = names.slice(1);
   assert.deepEqual(
     tracks.map(({ id }) => id),
     names

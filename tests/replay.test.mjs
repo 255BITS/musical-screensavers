@@ -5,7 +5,31 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { playlist } from '../tools/cut.mjs';
+import { playlist, overtones, overtoneClips } from '../tools/cut.mjs';
+import { gestures } from '../src/transport/materials.js';
+import { names } from '../src/radio/catalog.js';
+import { instruments } from '../src/transitions/direction.js';
+
+test('the new performance uses each exit surface and carries one recording over all eleven crossings', () => {
+  assert.deepEqual(playlist[0], ['overtones', 'Overtones', overtones]);
+  assert.equal(overtones.length, 6);
+  assert.equal(overtoneClips.length, 12);
+  assert.equal(new Set(overtoneClips.map((c) => c.name)).size, 12);
+  const transitions = new Set(),
+    media = new Set();
+  for (const [i, clip] of overtoneClips.entries()) {
+    assert.ok(names.includes(clip.name), clip.name);
+    if (i % 2 === 1) media.add(gestures[clip.name][2]);
+    else assert.equal(overtones[i / 2][0], i * 5);
+    if (!i) continue;
+    assert.ok(instruments.includes(clip.transition));
+    assert.ok(Math.abs(clip.in + clip.fade / 2 - (1 + i * 5)) < 1e-6);
+    assert.ok(clip.in > overtoneClips[i - 1].in + overtoneClips[i - 1].fade);
+    transitions.add(clip.transition);
+  }
+  assert.equal(transitions.size, 11);
+  assert.equal(media.size, 6);
+});
 
 test('recover only verified meter readings and preserve the previous export', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'midwinter-score-'));
@@ -44,6 +68,18 @@ test('recover only verified meter readings and preserve the previous export', (t
   assert.match(recover().stderr, /Expected agreement/);
   assert.ok(!existsSync(path('recorded')));
   last.score[0][17] = 0;
+  const newest = songs.shift();
+  assert.equal(newest.id, 'overtones');
+  // The previous six-track player is still a supported source for
+  // the original 1.12 recordings. An arbitrary subset must fail.
+  const original = songs.shift();
+  assert.notEqual(recover().status, 0);
+  songs.unshift(original);
+  const previous = recover();
+  assert.equal(previous.status, 0, previous.stderr);
+  assert.ok(!existsSync(path('recorded/overtones.json')));
+  rmSync(path('recorded'), { recursive: true });
+  songs.unshift(newest);
   const ok = recover();
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(recover().stderr, /EEXIST/);

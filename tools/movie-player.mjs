@@ -13,70 +13,93 @@ import {
   movements,
   gravity,
   gravityClips,
+  overtoneClips,
+  overtones,
 } from './cut.mjs';
 
 const fps = 30;
 const afterimages = process.argv.includes('--afterimages');
 const lightwriting = process.argv.includes('--lightwriting');
 const mass = process.argv.includes('--gravity');
-const chapters = mass || lightwriting;
-const cut = mass
-  ? { name: 'gravity', title: 'Gravity', audio: 'gravity', start: 0, duration: 60, movements: gravity }
-  : lightwriting
-    ? {
-        name: 'lightwriting',
-        title: 'Lightwriting',
-        audio: 'lightwriting',
-        start: 0,
-        duration: 60,
-        movements,
-      }
-    : afterimages
-      ? { name: 'afterimages', title: 'Afterimages', audio: 'afterimages', start: 0, duration: 52 }
-      : { name: 'now-playing', title: 'Electric Reef', audio: 'electric-reef', start: 40, duration: 64 };
+const live = process.argv.includes('--overtones');
+const chapters = live || mass || lightwriting;
+const cut = live
+  ? {
+      name: 'overtones',
+      title: 'Overtones',
+      audio: 'overtones',
+      start: 0,
+      duration: 60,
+      movements: overtones,
+    }
+  : mass
+    ? { name: 'gravity', title: 'Gravity', audio: 'gravity', start: 0, duration: 60, movements: gravity }
+    : lightwriting
+      ? {
+          name: 'lightwriting',
+          title: 'Lightwriting',
+          audio: 'lightwriting',
+          start: 0,
+          duration: 60,
+          movements,
+        }
+      : afterimages
+        ? { name: 'afterimages', title: 'Afterimages', audio: 'afterimages', start: 0, duration: 52 }
+        : { name: 'now-playing', title: 'Electric Reef', audio: 'electric-reef', start: 40, duration: 64 };
 const length = cut.duration - cut.start + 1;
 const levels = JSON.parse(await readFile('build/' + cut.audio + '.json', 'utf8'));
-const cues = mass
-  ? gravityClips
-  : lightwriting
-    ? lightwritingClips
-    : afterimages
-      ? afterimagesClips
-      : [
-          { name: 'railway', in: 0, fade: 0, seed: 28, start: -3.14 },
-          { name: 'medusa', in: 3.62, fade: 2.76, transition: 'wave', seed: 2191386903 },
-          { name: 'octopus', in: 7.69, fade: 2.62, transition: 'fireflies', seed: 2067704634 },
-          { name: 'mosaic', in: 11.77, fade: 2.46, transition: 'spiral', seed: 2067704634 },
-          { name: 'julia', in: 15.85, fade: 2.3, transition: 'honeycomb', seed: 2067704634 },
-          { name: 'pulsar', in: 19.66, fade: 2.68, transition: 'ribbons', seed: 6709 },
-        ];
+const cues = live
+  ? overtoneClips
+  : mass
+    ? gravityClips
+    : lightwriting
+      ? lightwritingClips
+      : afterimages
+        ? afterimagesClips
+        : [
+            { name: 'railway', in: 0, fade: 0, seed: 28, start: -3.14 },
+            { name: 'medusa', in: 3.62, fade: 2.76, transition: 'wave', seed: 2191386903 },
+            { name: 'octopus', in: 7.69, fade: 2.62, transition: 'fireflies', seed: 2067704634 },
+            { name: 'mosaic', in: 11.77, fade: 2.46, transition: 'spiral', seed: 2067704634 },
+            { name: 'julia', in: 15.85, fade: 2.3, transition: 'honeycomb', seed: 2067704634 },
+            { name: 'pulsar', in: 19.66, fade: 2.68, transition: 'ribbons', seed: 6709 },
+          ];
 // Press play at 1s. Favorite during the wave. Leave Cancel selected
 // as the honeycomb opens, then return to playback with the arrows.
 // In the new film the controls fall idle before the first reveal.
 // Wake the favorite on a crossing, let it settle, then return to play.
-const keys = mass
-  ? { 30: 'Enter', 139: 'ArrowRight', 173: 'Enter', 565: 'ArrowLeft', 1008: 'ArrowRight', 1348: 'ArrowLeft' }
-  : lightwriting
-    ? { 30: 'Enter', 128: 'ArrowRight', 160: 'Enter', 492: 'ArrowLeft', 963: 'ArrowRight' }
-    : afterimages
-      ? {
-          30: 'Enter',
-          217: 'ArrowRight',
-          268: 'Enter',
-          633: 'ArrowLeft',
-          1160: 'ArrowRight',
-          1280: 'ArrowLeft',
-        }
-      : {
-          30: 'Enter',
-          111: 'ArrowRight',
-          146: 'Enter',
-          409: 'ArrowRight',
-          431: 'Enter',
-          504: 'Escape',
-          544: 'ArrowLeft',
-          569: 'ArrowLeft',
-        };
+const keys = live
+  ? { 30: 'Enter', 146: 'ArrowRight', 177: 'Enter', 498: 'ArrowLeft', 1004: 'ArrowRight', 1353: 'ArrowLeft' }
+  : mass
+    ? {
+        30: 'Enter',
+        139: 'ArrowRight',
+        173: 'Enter',
+        565: 'ArrowLeft',
+        1008: 'ArrowRight',
+        1348: 'ArrowLeft',
+      }
+    : lightwriting
+      ? { 30: 'Enter', 128: 'ArrowRight', 160: 'Enter', 492: 'ArrowLeft', 963: 'ArrowRight' }
+      : afterimages
+        ? {
+            30: 'Enter',
+            217: 'ArrowRight',
+            268: 'Enter',
+            633: 'ArrowLeft',
+            1160: 'ArrowRight',
+            1280: 'ArrowLeft',
+          }
+        : {
+            30: 'Enter',
+            111: 'ArrowRight',
+            146: 'Enter',
+            409: 'ArrowRight',
+            431: 'Enter',
+            504: 'Escape',
+            544: 'ArrowLeft',
+            569: 'ArrowLeft',
+          };
 
 async function loadTimeline(page) {
   await page.clock.install({ time: new Date('2026-12-17T11:57:00') });
@@ -257,8 +280,9 @@ try {
       assert.ok(row.playing);
     }
     if (row.transition) crossings.add(row.transition);
-    const heart = mass ? 173 : lightwriting ? 160 : afterimages ? 268 : 146;
-    if (i === heart) assert.equal(row.transition, mass ? 'wormhole' : afterimages ? 'droplets' : 'wave');
+    const heart = live ? 177 : mass ? 173 : lightwriting ? 160 : afterimages ? 268 : 146;
+    if (i === heart)
+      assert.equal(row.transition, live ? 'ink' : mass ? 'wormhole' : afterimages ? 'droplets' : 'wave');
     if (i >= heart) assert.ok(row.favorite);
     assert.equal(row.confirming, !chapters && !afterimages && i >= 431 && i < 504);
     if (row.confirming) assert.ok(row.cancel);
