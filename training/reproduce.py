@@ -9,6 +9,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+if __package__:
+    from .pins import PIN as GRAVITY_PIN
+else:
+    from pins import PIN as GRAVITY_PIN
+
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "models"
 
@@ -17,6 +22,8 @@ def recipe(tag, m):
     """Read the generator type from the weights and the settings from its sidecar."""
     name = m["name"]
     common = ["--steps", m["steps"]]
+    if m.get("recipe") == "unified_v21":
+        common += ["--recipe", m["recipe"]]
     if tag == b"PGN1":
         common += [
             "--warmup",
@@ -46,6 +53,9 @@ def recipe(tag, m):
             "--names",
             name,
             *(["--phase-critic"] if m.get("phase_critic") else []),
+            *(["--critic-view", m["critic_view"]] if m.get("critic_view") else []),
+            *(["--coupling"] if m.get("coupling") else []),
+            *(["--interface", m["interface"]] if m.get("interface") else []),
             *(["--balance-rate"] if m.get("balance_rate") else []),
             "--temporal",
             m["temporal"],
@@ -200,6 +210,12 @@ def main():
         action="store_true",
         help="Rebuild all Afterimages motion candidates, or use --group crossings for conditional trials",
     )
+    for v in ("v20", "v21"):
+        parser.add_argument(
+            f"--{v}-source",
+            type=Path,
+            help=f"ParticleGAN checkout root for {v} commands",
+        )
     parser.add_argument("--out", type=Path, default=Path("build/retrained"))
     parser.add_argument(
         "--run", action="store_true", help="Execute each command as well as printing it"
@@ -241,9 +257,26 @@ def main():
     for path, group, command in jobs:
         if args.group and args.group != group:
             continue
-        print(shlex.join(command), flush=True)
+        source = args.v21_source if "unified_v21" in command else args.v20_source
+        trial = env.copy()
+        prefix = ""
+        if source:
+            source = source.resolve()
+            if not (source / "particlegan" / "__init__.py").is_file():
+                parser.error(f"No ParticleGAN package at {source}")
+            trial["PYTHONPATH"] = os.pathsep.join(
+                filter(None, (str(source), env.get("PYTHONPATH")))
+            )
+            prefix = "PYTHONPATH=" + shlex.quote(trial["PYTHONPATH"]) + " "
+        print(prefix + shlex.join(command), flush=True)
         if args.run:
-            subprocess.run(command, env=env, cwd=ROOT, check=True)
+            if path is None:
+                trial["MIDWINTER_PARTICLEGAN"] = GRAVITY_PIN
+            else:
+                trial["MIDWINTER_PARTICLEGAN"] = json.loads(
+                    path.with_suffix(".json").read_text()
+                )["particlegan"]
+            subprocess.run(command, env=trial, cwd=ROOT, check=True)
             if path is None:
                 continue
             same = (out / path.name).read_bytes() == path.read_bytes()

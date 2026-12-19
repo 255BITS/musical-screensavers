@@ -13,6 +13,8 @@ from pathlib import Path
 
 import inertia
 import numpy as np
+import overtones
+import settling
 import torch
 
 # Each set describes a type of moving light. Train separate generators so
@@ -30,9 +32,13 @@ TRAILS = (
     "auroral",
 )
 CARDS = ("hoarfrost", "goldleaf", "garland")
-STILLS = ("lightwell", "hairline", "glaze", "meniscus", "gesso")
+STILLS = ("lightwell", "hairline", "glaze", "meniscus", "gesso", "felt", "soundboard")
 SURFACES = ("nacre", "kiln", "dichroic", "mica", "lacquer", "brass")
 SOURCES = {
+    **overtones.SOURCES,
+    **settling.SOURCES,
+    "felt": "scored-attacks",
+    "soundboard": "scene-travel-times",
     **inertia.SOURCES,
     **dict.fromkeys(inertia.RESPONSES, "generated-ink-momentum"),
     "ligature": "generated-letter-pairs",
@@ -84,6 +90,12 @@ def crossing_edges(split):
 
 
 def draw(name, split, rng, count, sample, observations):
+    if name in settling.SOURCES:
+        return sample(
+            observations("release" + str(settling.MEDIA.index(name)), split)
+        ).chunk(2, dim=1)
+    if name in overtones.SOURCES:
+        return overtones.draw(name, split, rng, count, sample, observations)
     if name in inertia.PICKUPS:
         return sample(observations("grooves", split)).chunk(2, dim=1)
     if name in inertia.RESPONSES:
@@ -101,7 +113,8 @@ def draw(name, split, rng, count, sample, observations):
 
         return tuple(map(mark, pair.chunk(2, dim=1)))
     if name in STILLS:
-        return sample(readings(name, split)).split((16, 8), dim=1)
+        data = observations(name, split) if name == "felt" else readings(name, split)
+        return sample(data).split((16, 8), dim=1)
     now, past = sample(observations("memory", split)).chunk(2, dim=1)
     if name in ("rubato", "stylus"):
         return now, past
@@ -391,6 +404,10 @@ def inlay(name, x, style):
 
 
 def target(name, x, style, measured):
+    if name in settling.SOURCES:
+        return settling.target(name, x, style)
+    if name in overtones.SOURCES:
+        return overtones.target(name, x, style)
     if name in inertia.PICKUPS:
         return inertia.etch(name, x, style)
     if name == "stylus":

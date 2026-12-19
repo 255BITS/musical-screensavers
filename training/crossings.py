@@ -16,12 +16,13 @@ import inertia
 import lightwriting
 import numpy as np
 import relay
+import settling
 import torch
 from dynamics import H, network
 from particlegan import get_recipe, init, serial_autograd
-from response import BATCH, CHANNELS, FEATURES, game
+from response import BATCH, CHANNELS, FEATURES, VIEWS, TwoInputs, game
 from torch.nn.functional import cosine_similarity, normalize
-from train import PIN
+from train import RECIPES, release_for
 
 PATHS = (
     "wave",
@@ -79,6 +80,10 @@ def observations(kind, split):
         "binding": 32,
         "loads": 32,
         "grooves": 32,
+        **dict.fromkeys((f"release{i}" for i in range(len(settling.MEDIA))), 32),
+        "attacks": 48,
+        "felt": 24,
+        **dict.fromkeys(("strikes0", "strikes1", "strikes2"), 10),
         "memory": 32,
         "sound": 4,
         "reveal": 24,
@@ -465,6 +470,7 @@ class Probe:
                 "reef": 2911,
                 "afterimages": 4013,
                 "lightwriting": 6101,
+                "gravity": 7703,
             }[split]
         )
         self.x, aux = draw(name, split, rng, count)
@@ -544,6 +550,13 @@ def velocity_scale(name):
     return (rate.mean() / rate.clamp_min(1e-5)).sqrt().clamp(0.72, 3.4)
 
 
+def packed(weights, width, latent, channels):
+    header = struct.pack("<4sHHHH", b"PGN3", width, PARTICLES, latent, channels)
+    return header + b"".join(
+        v.detach().numpy().astype("<f4").tobytes() for v in weights
+    )
+
+
 def train(
     name,
     steps,
@@ -555,10 +568,32 @@ def train(
     scale=1.0,
     phase_critic=False,
     balance_rate=False,
+    formulation="unified_v20",
+    interface="joint",
+    curve_at=(),
+    critic_view=None,
+    coupling=False,
 ):
-    if balance_rate and (name not in inertia.SOURCES or temporal <= 0):
+    if any(n < 100 or n % 100 or n > steps for n in curve_at):
+        raise ValueError(
+            "Curve budgets must be positive validation steps within the run"
+        )
+    if critic_view is not None and name not in {
+        "route": PATHS,
+        "contrast": ("legato", "undertow", "rubato", "stylus"),
+        "articulation": ("hammer",),
+        "oscillator": ("drumhead", "bowed", "brushwire"),
+        "control": (name,),
+    }.get(critic_view, ()):
+        raise ValueError(f"Wrong cue type for {name}: {critic_view}")
+    release = release_for(formulation)
+    if balance_rate and (
+        name not in (*inertia.SOURCES, *settling.SOURCES) or temporal <= 0
+    ):
         raise ValueError("Velocity balance requires a timed body or wake")
-    if phase_critic and (name not in inertia.SOURCES or temporal <= 0):
+    if phase_critic and (
+        name not in (*inertia.SOURCES, *settling.SOURCES) or temporal <= 0
+    ):
         raise ValueError("Phase critic requires a timed body or wake")
     if scale != 1 and (name not in lightwriting.SOURCES or not 0 < scale <= 1):
         raise ValueError(
@@ -567,7 +602,7 @@ def train(
     torch.manual_seed(seed)
     rng = torch.Generator().manual_seed(601)
     recipe = get_recipe(
-        "unified_v20",
+        formulation,
         z_dim=latent,
         num_particles=PARTICLES,
         total_steps=steps,
@@ -577,6 +612,8 @@ def train(
     channels = len(PATHS) if name == "segue" else CHANNELS
     width = 32 if name in ("counterpoint", "calligraphy", *lightwriting.SOURCES) else H
     net = network(latent + FEATURES, channels, seed, width)
+    if interface in ("generator", "both"):
+        net = TwoInputs(*net)
     if name in ("segue", "pace", "relay", *lightwriting.STILLS) and temporal:
         raise ValueError(f"{name} has no time coordinate")
     update = game(
@@ -589,6 +626,9 @@ def train(
         channels=channels,
         phase_scale=scale if phase_critic else None,
         velocity_scale=velocity_scale(name) if balance_rate else None,
+        interface=interface,
+        view=critic_view,
+        coupling=coupling,
     )
     valid = Probe(name, "valid", scale)
     z0 = prior.z.detach().clone()
@@ -620,6 +660,42 @@ def train(
             best = score
             selected = step
             weights = [p.detach().clone() for p in (prior.z, *net.parameters())]
+        if step in curve_at:
+            # Archive both the validation choice and the last iterate. This
+            # only copies bytes. No holdout evaluation or extra random draws
+            # touch training or the choice of any checkpoint.
+            for view, params, pick in (
+                ("best", weights, selected),
+                ("last", (prior.z, *net.parameters()), step),
+            ):
+                path = out / "curve" / str(step) / view
+                path.mkdir(parents=True, exist_ok=True)
+                data = packed(params, width, latent, channels)
+                record = {
+                    "name": name,
+                    "recipe": formulation,
+                    "particlegan": release,
+                    "interface": interface,
+                    "phase_critic": phase_critic,
+                    "critic_view": critic_view,
+                    "coupling": coupling,
+                    "seed": seed,
+                    "count": PARTICLES,
+                    "hidden": width,
+                    "z_dim": latent,
+                    "condition_dim": FEATURES,
+                    "condition_scale": scale,
+                    "out_dim": channels,
+                    "pack": pack,
+                    "temporal": temporal,
+                    "steps": steps,
+                    "budget": step,
+                    "selected": pick,
+                    "validation": history,
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                }
+                (path / f"{name}.pgn").write_bytes(data)
+                (path / f"{name}.json").write_text(json.dumps(record) + "\n")
         if not step % 500 or step == steps:
             print(name, step, score, best, flush=True)
     if weights is None:
@@ -634,12 +710,12 @@ def train(
         assert rank(valid.check(net, weights[0])) == best
         row = test.x[70]
         points = net(torch.cat((weights[0], row.expand(PARTICLES, -1)), 1))
-    data = struct.pack("<4sHHHH", b"PGN3", width, PARTICLES, latent, channels)
-    data += b"".join(v.numpy().astype("<f4").tobytes() for v in weights)
+    data = packed(weights, width, latent, channels)
     meta = {
         "name": name,
-        "recipe": "unified_v20",
-        "particlegan": PIN,
+        "recipe": formulation,
+        **({"interface": interface} if interface != "joint" else {}),
+        "particlegan": release,
         "count": PARTICLES,
         "seed": seed,
         "z_dim": latent,
@@ -650,6 +726,8 @@ def train(
         "pack": pack,
         "temporal": temporal,
         **({"phase_critic": True} if phase_critic else {}),
+        **({"critic_view": critic_view} if critic_view else {}),
+        **({"coupling": True} if coupling else {}),
         **({"balance_rate": True} if balance_rate else {}),
         "steps": steps,
         "batch": BATCH,
@@ -692,8 +770,25 @@ if __name__ == "__main__":
     p.add_argument("--temporal", type=float, default=0.0)
     p.add_argument("--latent", type=int, choices=(6, 8), default=6)
     p.add_argument("--scale", type=float, default=1.0)
+    p.add_argument("--recipe", choices=RECIPES, default="unified_v20")
+    p.add_argument(
+        "--interface", choices=("joint", "generator", "critic", "both"), default="joint"
+    )
     p.add_argument("--phase-critic", action="store_true")
+    p.add_argument("--critic-view", choices=VIEWS)
+    p.add_argument(
+        "--coupling",
+        action="store_true",
+        help="Expose the association of style position and velocity to the critic",
+    )
     p.add_argument("--balance-rate", action="store_true")
+    p.add_argument(
+        "--curve-at",
+        type=int,
+        nargs="+",
+        default=(),
+        help="Keep validation winners and last iterates at these budgets",
+    )
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
@@ -711,4 +806,9 @@ if __name__ == "__main__":
             args.scale,
             args.phase_critic,
             args.balance_rate,
+            args.recipe,
+            args.interface,
+            args.curve_at,
+            args.critic_view,
+            args.coupling,
         )

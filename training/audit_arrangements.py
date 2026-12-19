@@ -16,23 +16,13 @@ from seasonal import DIRECTORS
 
 import radio
 
-# These run the exponential row race at a fixed temperature. Other music
-# and calendar directors use the energy-dependent musicalPose setting.
-FIXED = {
-    "setlist": 0.225,
-    "overture": 0.276,
-    "vantage": 0.276,
-    "verse": 0.276,
-    "carillon": 0.276,
-    "mischief": 0.85,
-}
+FIXED = dynamics.FIXED
 LISTENERS = (*radio.DIRECTORS, *DIRECTORS, *(n for n in FIXED if n != "setlist"))
 
 
 def weights(x, cue, name=None):
     """Race independent exponential clocks using the live temperature."""
-    k = ((cue[:, :1] + 0.623) / (0.43 + 0.623)).clamp(0, 1)
-    temp = FIXED.get(name, 0.31 + (0.156 - 0.31) * k.square() * (3 - 2 * k))
+    temp = dynamics.temperature(cue, name)
     return torch.softmax(-torch.cdist(cue, x[:, :4]).square() / temp, 1)
 
 

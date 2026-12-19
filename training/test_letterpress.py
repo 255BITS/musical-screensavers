@@ -86,7 +86,14 @@ class InkTests(unittest.TestCase):
 
     def test_training_views_change_no_point_or_learned_prior(self):
         points = torch.tensor([[0.1, 0.2], [-0.5, 0.75]], requires_grad=True)
-        for name, channels in [("flat", 4), ("ripple", 4), ("xy", 6), ("null4", 6)]:
+        for name, channels in [
+            ("flat", 4),
+            ("ripple", 4),
+            ("xy", 6),
+            ("null4", 6),
+            ("hatch", 10),
+            ("null8", 10),
+        ]:
             mark = Mark(self.bars, None, critic=name)
             view = mark.observation()
             observed = view(points)
@@ -94,4 +101,6 @@ class InkTests(unittest.TestCase):
             torch.testing.assert_close(observed[:, :2], points)
             self.assertEqual(list(view.parameters()), [])
             gradient = torch.autograd.grad(observed[:, 2:].sum(), points)[0]
-            self.assertEqual(bool(gradient.abs().sum() > 0), name in ("ripple", "xy"))
+            self.assertEqual(
+                bool(gradient.abs().sum() > 0), name in ("ripple", "xy", "hatch")
+            )

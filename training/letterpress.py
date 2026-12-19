@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 from inkcheck import prefixes
+from pins import RECIPES, RELEASES
 
 FONTS = {
     "roman": (
@@ -183,6 +184,25 @@ class Mark:
                 elif mode == "xy":
                     w = 8.25 * points
                     extra = 0.24 * torch.cat([w.sin(), w.cos()], 1)
+                elif mode == "hatch":
+                    # Two scales. The broad horizontal and vertical views
+                    # separate disconnected strokes. Shorter diagonal waves
+                    # distinguish the sides of an oblique hairline. The same
+                    # map runs on both classes, with no access to the mask.
+                    x, y = points.unbind(1)
+                    wide = 5.5 * points
+                    fine = 9.5 * torch.stack((x + y, x - y), 1)
+                    extra = torch.cat(
+                        (
+                            0.22 * wide.sin(),
+                            0.22 * wide.cos(),
+                            0.10 * fine.sin(),
+                            0.10 * fine.cos(),
+                        ),
+                        1,
+                    )
+                elif mode == "null8":
+                    extra = points.new_zeros((len(points), 8))
                 elif mode == "null4":
                     extra = points.new_zeros((len(points), 4))
                 elif mode == "flat":
@@ -204,6 +224,8 @@ class Mark:
         from torch import nn
 
         mode = self.critic
+        if mode in ("hatch", "null8"):
+            return network(1, 1, inputs=10)
         if mode in ("xy", "null4"):
             return network(1, 1, inputs=6)
         if mode in ("belt", "blank", "ripple", "flat"):
@@ -235,7 +257,16 @@ class Mark:
 
     @property
     def observe(self):
-        return self.critic in ("belt", "blank", "ripple", "flat", "xy", "null4")
+        return self.critic in (
+            "belt",
+            "blank",
+            "ripple",
+            "flat",
+            "xy",
+            "null4",
+            "hatch",
+            "null8",
+        )
 
     def sampler(self, name, stratified=False):
         import torch
@@ -424,7 +455,8 @@ def check_export(name, meta, layout):
                 raise ValueError(f"Check the smallest stroke in {name} at {em}px")
     if not (
         meta["name"] == name
-        and meta["recipe"] == "unified_v20"
+        and meta["recipe"] in RELEASES
+        and meta["particlegan"] == RELEASES[meta["recipe"]]
         and meta["layout"] == layout
         and meta["selected"] in dict(meta["validation"])
         and meta["steps"] == meta["validation"][-1][0]
@@ -495,9 +527,9 @@ def assemble(folders, masks):
     )
 
 
-def audit(masks):
-    """Recompute the reports from the exact bytes in the browser packages."""
-    root = Path("models/letterpress")
+def open_book(masks, checkout=Path(".")):
+    """Read exact PGN1 exports, also from a previous release for comparison."""
+    root = checkout / "models/letterpress"
     book = (root / "alphabets.bin").read_bytes()
     reports = json.loads((root / "marks.json").read_text())
     if set(reports) != {*SYMBOLS, *GLYPHS}:
@@ -507,7 +539,7 @@ def audit(masks):
         len(GLYPHS),
     ):
         raise ValueError("Invalid alphabet header")
-    module = Path("src/transport/stamps.js").read_text()
+    module = (checkout / "src/transport/stamps.js").read_text()
     entries = {
         k: base64.b64decode(v, validate=True)
         for k, v in re.findall(r"^  (\w+): '([^']+)',", module, re.MULTILINE)
@@ -531,6 +563,13 @@ def audit(masks):
         ):
             raise ValueError(f"Invalid character record {code}")
         entries[name] = book[pos + 24 : pos + 21288]
+    return entries, reports
+
+
+def audit(masks):
+    """Recompute the reports from the exact bytes in the browser packages."""
+    entries, reports = open_book(masks)
+    metrics = json.loads(str(masks["metrics"]))
     for name, raw in entries.items():
         expected = reports[name]
         actual = measure(dict(expected), raw, masks[name])
@@ -606,6 +645,11 @@ def main():
         action="store_true",
         help="Train the additional Roman characters only",
     )
+    p.add_argument(
+        "--recipe",
+        choices=RECIPES,
+        help="With --release, select only marks from this recipe",
+    )
     p.add_argument("--steps", type=int)
     p.add_argument("--stream-seed", type=int, default=1729)
     p.add_argument("--tau", type=float, default=0.0105)
@@ -625,6 +669,8 @@ def main():
             "flat",
             "xy",
             "null4",
+            "hatch",
+            "null8",
         ),
         default="point",
     )
@@ -651,7 +697,7 @@ def main():
     if args.prepare:
         return prepare(args.masks, args.font_dir)
     import torch
-    from train import train
+    from train import release_for, train
 
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
@@ -661,6 +707,16 @@ def main():
         if args.release
         else {}
     )
+    if args.release and args.recipe:
+        names = [name for name in names if published[name]["recipe"] == args.recipe]
+    if args.release and names:
+        required = {published[name]["particlegan"] for name in names}
+        if len(required) != 1:
+            p.error(
+                "Rebuild each release with --recipe and its pinned ParticleGAN version"
+            )
+        if release_for(published[names[0]]["recipe"]) not in required:
+            p.error("Use the matching ParticleGAN revision for this --release run")
     with np.load(args.masks) as masks:
         metrics = json.loads(str(masks["metrics"]))
         failures = []
@@ -689,6 +745,7 @@ def main():
                     args.out,
                     steps=row.get("steps", args.steps),
                     subject=mark,
+                    formulation=row.get("recipe", args.recipe or "unified_v20"),
                     tau=row.get("recipe_options", {}).get("rhbi_thermal_tau", args.tau),
                     strata=row.get("strata", args.strata),
                     stream_seed=row.get("stream_seed", args.stream_seed),

@@ -88,6 +88,43 @@ class NeighborhoodTests(unittest.TestCase):
             torch.testing.assert_close(original[:, :-2], result[:, :-2])
             torch.testing.assert_close(original[:, -2:] * weight, result[:, -2:])
 
+    def test_listening_replays_the_row_race_without_itself(self):
+        points = torch.rand(64, 12, generator=torch.Generator().manual_seed(842))
+        for name in ("medusa", "mischief", "setlist"):
+            view = Neighborhood("listening", name)(points)
+            blank = Neighborhood("silent", name)(points)
+            torch.testing.assert_close(view[:, :-16], blank[:, :-16])
+            self.assertFalse(blank[:, -16:].any())
+            for i in (0, 19, 63):
+                other = torch.cat((points[:i], points[i + 1 :]))
+                center, spread = statistics(other, points[i : i + 1, :4], name)
+                torch.testing.assert_close(view[i, -16:-8], points[i, 4:] - center[0])
+                torch.testing.assert_close(
+                    view[i, -8:], (spread[0].square() + 1e-6).sqrt()
+                )
+
+    def test_new_views_are_local_and_can_reject_coincident_neighbours(self):
+        rng = torch.Generator().manual_seed(311)
+        for feature, control, width in (
+            ("listening", "silent", 12),
+            ("curvature", "flat", 8),
+        ):
+            x = torch.rand(64, width, generator=rng, requires_grad=True)
+            shuffle = torch.randperm(64, generator=rng)
+            view = Neighborhood(feature)
+            observed = view(x)
+            start = observed.shape[1] - 16
+            torch.testing.assert_close(
+                observed[:, :start], Neighborhood(control)(x)[:, :start]
+            )
+            torch.testing.assert_close(view(x[shuffle]), observed[shuffle])
+            stack = view(torch.cat((x, torch.zeros_like(x))))
+            torch.testing.assert_close(observed, stack[:64])
+            self.assertLess(stack[64:, start:].abs().max().item(), 0.002)
+            observed[:, start:].square().mean().backward()
+            self.assertTrue(torch.isfinite(x.grad).all())
+            self.assertTrue((x.grad.norm(dim=1) > 0).all())
+
     def test_cubic_speed_uses_the_whole_route(self):
         path = torch.zeros(2, 4, 3)
         path[0, :, 1] = torch.arange(4.0)

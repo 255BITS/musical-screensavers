@@ -16,7 +16,7 @@ import torch
 from particlegan import GANTrainer, get_recipe, init
 from seasonal import DIRECTORS, FIELDS, field, sequence
 from torch import nn
-from train import PIN
+from train import RECIPES, release_for
 
 import radio
 
@@ -461,7 +461,38 @@ def reference(name, seed):
 # Follow-up experiments on thin distributions. The coefficient is applied
 # to the two density inputs of D. No coefficient touches the exported G.
 DENSITY_SCALE = {"slender": 0.025, "filament": 0.06, "curves": 0.28, "accord": 0.17}
+# The exponential race used in the player. Other directors sharpen
+# their response as energy increases. The audit uses this same table.
+FIXED = {
+    "setlist": 0.225,
+    "overture": 0.276,
+    "vantage": 0.276,
+    "verse": 0.276,
+    "carillon": 0.276,
+    "mischief": 0.85,
+}
+
+
+def temperature(cue, name=None):
+    k = ((cue[..., :1] + 0.623) / (0.43 + 0.623)).clamp(0, 1)
+    return FIXED.get(name, 0.31 + (0.156 - 0.31) * k.square() * (3 - 2 * k))
+
+
+def neighbours(cloud, distance, eye):
+    """Leave the anchor out, including when layers replay a stack of probes."""
+    if cloud.shape[1] == 1:
+        return cloud, torch.zeros_like(cloud)
+    weights = torch.softmax(-distance - 10000 * eye, -1)
+    center = weights @ cloud
+    variance = weights @ cloud.square() - center.square()
+    return center, (variance.clamp_min(0) + 1e-6).sqrt()
+
+
 GROUPED = (
+    "listening",
+    "silent",
+    "curvature",
+    "flat",
     "matched",
     "moments",
     "density",
@@ -483,11 +514,12 @@ class Neighborhood(nn.Module):
     This is a discriminator feature. Only GANTrainer updates the generator.
     """
 
-    def __init__(self, features="neighbors"):
+    def __init__(self, features="neighbors", name=None):
         super().__init__()
         if features not in GROUPED:
             raise ValueError("Unknown neighborhood features")
         self.features = features
+        self.name = name
 
     def forward(self, points):
         count, dimensions = points.shape
@@ -550,7 +582,7 @@ class Neighborhood(nn.Module):
                     turns,
                 ]
             )
-        if self.features in {"cross", "forte"}:
+        if self.features in {"cross", "forte", "listening", "silent"}:
             # For a director, each row is four music coordinates followed
             # by eight pose coordinates. Expose their products to D so it
             # can test which motion belongs to each musical condition.
@@ -565,6 +597,35 @@ class Neighborhood(nn.Module):
                 # The loss and the inputs to G stay the same.
                 products = 2.4 * products
             context.append(products.reshape(count, 32))
+        if self.features in {"listening", "silent"}:
+            # Each row plays the role of an incoming cue. Can the other
+            # 63 rows supply that pose and still offer more than one
+            # interpretation? D compares these residuals and conditional
+            # spreads in a real batch and in a separate generated batch.
+            # No targets are attached to a generated row.
+            if self.features == "silent":
+                context.append(points.new_zeros((count, 16)))
+            else:
+                cues, poses = cloud.split((4, 8), -1)
+                distance = (cues[:, :, None] - cues[:, None]).square().sum(-1)
+                center, spread = neighbours(
+                    poses, distance / temperature(cues, self.name), unseen
+                )
+                context.append(
+                    torch.cat((poses - center, spread), -1).reshape(count, 16)
+                )
+        if self.features in {"curvature", "flat"}:
+            # Compare the flow of the support on two length scales.
+            # Unlike density, these channels expose *which* coordinates
+            # bend together and which stay nearly constant in a patch.
+            if self.features == "flat":
+                context.append(torch.zeros_like(points).repeat(1, 2))
+            else:
+                center, spread = neighbours(cloud, 8 * local, unseen)
+                close, inner = neighbours(cloud, 24 * local, unseen)
+                context.append(
+                    torch.cat((close - center, spread - inner), -1).reshape(count, -1)
+                )
         return torch.cat(context, dim=1)
 
 
@@ -578,20 +639,22 @@ def fit(
     seed=0,
     features="point",
     bounded=False,
+    formulation="unified_v20",
 ):
+    release = release_for(formulation)
     dim = OUTPUTS[name]
     torch.manual_seed(seed)
     rng = torch.Generator().manual_seed(601)
     if latent not in (Z, 8):
         raise ValueError("Expected six or eight latent dimensions")
     recipe = get_recipe(
-        "unified_v20", z_dim=latent, num_particles=N, total_steps=steps, batch_size=64
+        formulation, z_dim=latent, num_particles=N, total_steps=steps, batch_size=64
     )
     prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=seed)
     if features in GROUPED:
         # Measure the discriminator width with the actual features. This
         # also checks that the control case has the expected coordinates.
-        view = Neighborhood(features)
+        view = Neighborhood(features, name)
         width = view(torch.zeros(64, dim)).shape[1]
         critic = nn.Sequential(view, network(width, 1, seed + 1))
     elif features == "point":
@@ -657,8 +720,8 @@ def fit(
     refs = {i: fitted[i].tolist() for i in (0, 17, 258, 1014, 1535)}
     meta = {
         "name": name,
-        "particlegan": PIN,
-        "recipe": "unified_v20",
+        "particlegan": release,
+        "recipe": formulation,
         "count": N,
         "z_dim": latent,
         "out_dim": dim,
@@ -715,6 +778,7 @@ if __name__ == "__main__":
         action="store_true",
         help="Stratify each independent input to the training examples",
     )
+    parser.add_argument("--recipe", choices=RECIPES, default="unified_v20")
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
@@ -728,4 +792,5 @@ if __name__ == "__main__":
             seed=args.seed,
             features=args.features,
             bounded=args.bounded,
+            formulation=args.recipe,
         )

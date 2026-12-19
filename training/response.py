@@ -27,7 +27,7 @@ from particlegan import (
 from particlegan.optim.constraint_geometry import constraint_geometry_backward
 from particlegan.training import input_noise_std, output_noise_std
 from torch import nn
-from train import PIN
+from train import RECIPES, release_for
 
 FEATURES, CHANNELS, BATCH = 16, 8, 64
 NAMES = ("downbeat", "afterglow")
@@ -132,6 +132,83 @@ def moving_phase(x, scale):
     )
 
 
+VIEWS = ("route", "contrast", "articulation", "oscillator", "control")
+
+
+def listening_view(x, view):
+    """Extra four-coordinate cue for a paired critic. G never sees it."""
+    if view == "route":
+        # Each transition has an outgoing and incoming four-coordinate
+        # scene profile, four music controls, then four phases. Play the
+        # same profile chord at intermediate times, including its musical
+        # inflection. The endpoints are the unaltered scene profiles.
+        source, dest, music, phase = x.chunk(4, 1)
+        t = (1 + phase[:, :1]) * 0.5
+        return torch.lerp(source, dest, t) + (dest - source) * music * (t * (1 - t))
+    if view == "contrast":
+        # The first twelve coordinates are the same four instruments at
+        # three time scales. Give D a view of changes that cancel under
+        # the slow level follower.
+        return 0.7 * (x[:, :4] - x[:, 4:8]) + 0.3 * (x[:, :4] - x[:, 8:12])
+    if view == "articulation":
+        change = x[:, :3] * (1 + 0.33 * x[:, 3:6])
+        return torch.cat((change, (x[:, 12:13] + x[:, 13:14]) * 0.5), 1)
+    if view == "oscillator":
+        # Modulate the two harmonics with the strength of this particular
+        # note. The same style plays the complete, unbroken vibration.
+        return x[:, 2:6] * (0.65 + 0.44 * x[:, 6:7])
+    if view == "control":
+        return torch.zeros_like(x[:, :4])
+    raise ValueError(view)
+
+
+def style_rate(draws, delta):
+    """Can D distinguish trajectories that swap velocities between styles?
+
+    Mean velocity and its spread are invariant under such a swap. The
+    signed association below distinguishes expansion from contraction.
+    Use a soft floor so near-coincident styles have a small response.
+    """
+    position = draws - draws.mean(0)
+    radius = (position.square().mean(0) + 0.01).sqrt()
+    return (position * delta).mean(0) / radius
+
+
+class TwoInputs(nn.Sequential):
+    """Same weights and first-layer column order as the concatenated host."""
+
+    def forward(self, z, condition=None):
+        return super().forward(
+            torch.cat((z, condition), 1) if condition is not None else z
+        )
+
+
+class PairedJudge(nn.Sequential):
+    def separate(self, packed):
+        a = FEATURES + self.draw_width
+        b = a + self.rate_width
+        y = torch.cat((packed[:, FEATURES:a], packed[:, a + FEATURES : b]), 1)
+        c = torch.cat(
+            (packed[:, :FEATURES], packed[:, a : a + FEATURES], packed[:, b:]), 1
+        )
+        return y, c
+
+    def forward(self, y, c):
+        h = self.draw_width
+        return super().forward(
+            torch.cat(
+                (
+                    c[:, :FEATURES],
+                    y[:, :h],
+                    c[:, FEATURES : 2 * FEATURES],
+                    y[:, h:],
+                    c[:, 2 * FEATURES :],
+                ),
+                1,
+            )
+        )
+
+
 def game(
     recipe,
     net,
@@ -143,6 +220,9 @@ def game(
     channels=CHANNELS,
     phase_scale=None,
     velocity_scale=None,
+    interface="joint",
+    view=None,
+    coupling=False,
 ):
     """ParticleGAN component API for a paired continuous condition.
 
@@ -188,6 +268,11 @@ def game(
             speed,
             spread,
         )
+        if coupling:
+            evidence += (style_rate(draws, delta),)
+        if view is not None:
+            current = listening_view(here, view)
+            evidence += (current, temporal * (current - listening_view(before, view)))
         if phase_scale is not None:
             wave = moving_phase(here, phase_scale)
             # The critic can compare direction of rotation *and* velocity.
@@ -196,12 +281,26 @@ def game(
         return torch.cat(evidence, 1)
 
     groups = 4 if pack >= 4 else pack + int(distance)
-    extra = FEATURES + 2 * channels if temporal else 0
+    rates_width = FEATURES + (2 + int(coupling)) * channels
+    extra = rates_width if temporal else 0
+    if (view or coupling) and (not temporal or pack < 4):
+        raise ValueError("Listen across time using four or more styles")
+    if view:
+        if phase_scale is not None or view not in VIEWS:
+            raise ValueError("Select one paired critic view")
+        extra += 8
     if phase_scale is not None:
         if not temporal or phase_scale <= 0:
             raise ValueError("Phase critic requires positive scale and paired data")
         extra += 8
     critic = network(FEATURES + groups * channels + extra, 1, 1)
+    separate = interface in ("critic", "both")
+    if separate:
+        if not temporal or pack < 4:
+            raise ValueError("Separate cues require paired readings and packed styles")
+        critic = PairedJudge(*critic)
+        critic.draw_width = groups * channels
+        critic.rate_width = rates_width
     loss = recipe.make_loss()
     gen, disc = recipe.make_optimizers(
         net, critic, prior, ema_critic=copy.deepcopy(critic)
@@ -223,22 +322,69 @@ def game(
             # One latent row per path, shared across both evaluations.
             z = z.view(pack, batch, -1).repeat(1, 2, 1).reshape(2 * pack * batch, -1)
             indices = indices.view(pack, batch).repeat(1, 2).reshape(-1)
-        proposed = net(torch.cat((z, x.repeat(pack, 1)), 1))
+        condition = x.repeat(pack, 1)
+        proposed = (
+            net(z, condition)
+            if interface in ("generator", "both")
+            else net(torch.cat((z, condition), 1))
+        )
         if sigma:
             proposed = proposed + sigma * torch.randn(proposed.shape, generator=noise)
         real, fake = joint(x, y), joint(x, proposed)
+        args = ()
+        if separate:
+            real, c = critic.separate(real)
+            fake, other = critic.separate(fake)
+            if not step and not torch.equal(c, other):
+                raise ValueError("Real and proposed cues disagree")
+            args = (c,)
         disc.zero_grad(set_to_none=True)
-        score = loss.d_loss(judge(real), judge(fake.detach()))
-        (score + penalty(judge, real, fake.detach())).backward()
+        score = loss.d_loss(judge(real, *args), judge(fake.detach(), *args))
+        (score + penalty(judge, real, fake.detach(), *args)).backward()
         disc.step()
         with critic_g_step_mode(critic):
             gen.zero_grad(set_to_none=True)
-            score = loss.g_loss(judge(fake), judge(real).detach())
+            generated = judge(fake, *args)
+            measured = judge(real, *args)
+            if separate and not step:
+                assert getattr(generated, "_t1c_cont_cond", False) and getattr(
+                    measured, "_t1c_cont_cond", False
+                )
+                print(
+                    type(loss).__name__,
+                    interface,
+                    "continuous condition",
+                    c.shape[1],
+                    "observed",
+                    fake.shape[1],
+                    flush=True,
+                )
+            # Preserve the recipe's condition records on both endpoints.
+            # critic_g_step_mode already freezes the critic. The old joint
+            # experiment retains its exact detached endpoint for replay.
+            score = loss.g_loss(generated, measured if separate else measured.detach())
             total = score + spread(prior.z[indices.unique()])
             if hasattr(gen, "set_sampled_rows"):
                 gen.set_sampled_rows(prior.z, indices)
             constraint_geometry_backward(total, gen, (score,))
             gen.step()
+        if separate and (step in (1, 49) or (step + 1) % 1000 == 0):
+            record = getattr(disc, "record", None)
+            bank = getattr(record, "cond_fiber_bank", None)
+            print(
+                "conditional step",
+                step + 1,
+                "bank",
+                getattr(bank, "mode", None),
+                "shape",
+                getattr(bank, "d_c", None),
+                getattr(bank, "d_x", None),
+                "generator gain",
+                getattr(gen, "_ema_func_gain", None),
+                "cooling",
+                getattr(record, "_thermal_scale", None),
+                flush=True,
+            )
 
     return update
 
@@ -296,12 +442,13 @@ def rank(metrics):
     )
 
 
-def train(name, latent, steps, out, pack, distance):
+def train(name, latent, steps, out, pack, distance, formulation="unified_v20"):
+    release = release_for(formulation)
     torch.manual_seed(0)
     rng = torch.Generator().manual_seed(601)
     draw = batches(rng)
     recipe = get_recipe(
-        "unified_v20",
+        formulation,
         z_dim=latent,
         num_particles=N,
         total_steps=steps,
@@ -354,8 +501,8 @@ def train(name, latent, steps, out, pack, distance):
     data += b"".join(v.numpy().astype("<f4").tobytes() for v in weights)
     meta = {
         "name": name,
-        "particlegan": PIN,
-        "recipe": "unified_v20",
+        "particlegan": release,
+        "recipe": formulation,
         "count": N,
         "z_dim": latent,
         "pack": pack,
@@ -391,9 +538,18 @@ if __name__ == "__main__":
     parser.add_argument("--pack", type=int, choices=(1, 2, 4, 8), default=8)
     parser.add_argument("--steps", type=int, default=6000)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--recipe", choices=RECIPES, default="unified_v20")
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     if args.pack != 2 and args.distance:
         parser.error("distance requires two takes")
-    train(args.name, args.latent, args.steps, args.out, args.pack, args.distance)
+    train(
+        args.name,
+        args.latent,
+        args.steps,
+        args.out,
+        args.pack,
+        args.distance,
+        args.recipe,
+    )

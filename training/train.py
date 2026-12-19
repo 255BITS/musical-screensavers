@@ -6,20 +6,48 @@ Validation and test points remain independent draws. Only the upstream
 GANTrainer updates G, D and the particle prior.
 """
 
+import functools
 import hashlib
 import itertools
 import json
 import math
+import os
 import struct
 from argparse import ArgumentParser
 from pathlib import Path
 
 import numpy as np
+import particlegan
 import torch
 from particlegan import GANTrainer, get_recipe, init
+from pins import PIN, RECIPES, RELEASE_019
 from torch import nn
 
-PIN = "03ab6ad137bbc519f9ebe3217d55690718a15888"
+
+@functools.lru_cache
+def release_for(formulation):
+    """Identify the imported code even with multiple checkouts on PYTHONPATH."""
+    root = Path(particlegan.__file__).parent
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*.py")):
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
+    versions = {
+        "7e22ba78c82fad79732f84f53cc83370184d8b9491f7a275f093b8c7a5e0bd97": PIN,
+        "38d2e8023659e9bacab27b27c7821b2e8fa32ff14bd0f5238f2f878ebd09ecc1": RELEASE_019,
+    }
+    release = versions.get(digest.hexdigest())
+    if not release:
+        raise RuntimeError(f"Use a pinned ParticleGAN distribution (checked {root})")
+    expected = os.environ.get("MIDWINTER_PARTICLEGAN")
+    if expected and release != expected:
+        raise RuntimeError(
+            f"Expected ParticleGAN {expected}, found {release} at {root}. Check --v20-source and --v21-source."
+        )
+    if formulation not in RECIPES or (formulation == "unified_v21" and release == PIN):
+        raise RuntimeError("Install ParticleGAN 0.19.0 for unified_v21")
+    return release
+
+
 COUNT, HIDDEN, BATCH = 2048, 32, 64
 DECAY = {"lr_anneal_start": 0.32, "lr_floor": 0.055, "network_lr_floor": 0.055}
 # Budget, number of initial independent batches, number of stratified
@@ -621,7 +649,9 @@ def train(
     trace=False,
     until=None,
     subject=None,
+    formulation="unified_v20",
 ):
+    release = release_for(formulation)
     limit, early, width = PLANS[name] if subject is None else subject.plan
     steps = limit if steps is None else steps
     warmup = early if warmup is None else warmup
@@ -656,18 +686,19 @@ def train(
     plan = {
         "name": name,
         "steps": steps,
-        "particlegan": PIN,
+        "particlegan": release,
         "batch": BATCH,
         "recipe_options": options,
         "warmup": warmup,
         "strata": strata,
         "prior_sigma": float(sigma),
         "stream_seed": stream_seed,
+        **({"recipe": formulation} if release != PIN else {}),
         "sampler": "arc-v2" if subject is None else subject.digest,
         **({"critic": subject.critic} if getattr(subject, "critic", "point") != "point" else {}),
     }
     recipe = get_recipe(
-        "unified_v20", total_steps=steps, z_dim=2, num_particles=COUNT, batch_size=BATCH, **options
+        formulation, total_steps=steps, z_dim=2, num_particles=COUNT, batch_size=BATCH, **options
     )
     prior = init.deterministic_orthogonal_(recipe.make_prior(sigma=sigma), seed=0)
     generator = network(2, 0)
@@ -764,8 +795,8 @@ def train(
         references = {i: points[i].tolist() for i in [0, 47, 911, COUNT - 1]}
     meta = {
         "name": name,
-        "particlegan": PIN,
-        "recipe": "unified_v20",
+        "particlegan": release,
+        "recipe": formulation,
         "count": COUNT,
         "hidden": HIDDEN,
         "torch": torch.__version__,
@@ -796,6 +827,7 @@ if __name__ == "__main__":
     p = ArgumentParser()
     p.add_argument("--names", nargs="+", choices=NAMES, default=NAMES)
     p.add_argument("--out", type=Path, default=Path("models"))
+    p.add_argument("--recipe", dest="formulation", choices=RECIPES, default="unified_v20")
     p.add_argument("--steps", type=int, help="Override the GAN budget for every selected model")
     p.add_argument("--warmup", type=int, help="Initial GAN steps with independent draws")
     p.add_argument("--strata", type=int, help="Stratified draws per batch after warmup (0 to 64)")

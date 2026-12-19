@@ -7,7 +7,62 @@ from unittest.mock import patch
 import numpy as np
 import torch
 from audition import load
-from response import FEATURES, NAMES, N, Probe, calibration, choreography
+from response import (
+    FEATURES,
+    NAMES,
+    N,
+    PairedJudge,
+    Probe,
+    calibration,
+    choreography,
+    listening_view,
+    style_rate,
+)
+
+
+class CriticTests(unittest.TestCase):
+    def test_style_rate_exposes_an_exchange_of_velocities(self):
+        draws = torch.tensor([-1.0, -0.3, 0.3, 1.0]).view(4, 1, 1)
+        speed = draws * 0.34
+        swapped = speed.flip(0)
+        torch.testing.assert_close(speed.mean(0), swapped.mean(0))
+        torch.testing.assert_close(speed.std(0), swapped.std(0))
+        self.assertTrue((style_rate(draws, speed) > 0).all())
+        torch.testing.assert_close(
+            style_rate(draws, speed), -style_rate(draws, swapped)
+        )
+        same = draws.clone().fill_(1).requires_grad_()
+        style_rate(same, speed).sum().backward()
+        self.assertTrue(torch.isfinite(same.grad).all())
+
+    def test_route_cue_has_both_endpoints_and_hears_only_the_interior(self):
+        a = torch.arange(4) / 4
+        b = -a
+        cue = torch.cat((a, b, torch.ones(4), torch.zeros(4))).repeat(3, 1)
+        cue[:, 12] = torch.tensor([-1.0, 0.0, 1.0])
+        route = listening_view(cue, "route")
+        torch.testing.assert_close(route[0], a)
+        torch.testing.assert_close(route[-1], b)
+        self.assertGreater(route[1].norm(), 0)
+        cue[:, 8:12] = 0
+        torch.testing.assert_close(listening_view(cue, "route")[1], torch.zeros_like(a))
+        self.assertFalse(listening_view(cue, "control").any())
+
+    def test_separate_critic_reconstructs_exact_features_and_keeps_velocity_on_the_observed_side(
+        self,
+    ):
+        for extra in (0, 8):
+            d = PairedJudge(torch.nn.Identity())
+            d.draw_width = 32
+            d.rate_width = 32 + extra
+            joined = torch.arange((88 + extra) * 5, dtype=torch.float32).reshape(5, -1)
+            y, c = d.separate(joined)
+            self.assertEqual(y.shape, (5, 48 + extra))
+            self.assertEqual(c.shape, (5, 40))
+            torch.testing.assert_close(c[:, :16], joined[:, :16])
+            torch.testing.assert_close(c[:, 16:32], joined[:, 48:64])
+            torch.testing.assert_close(c[:, 32:], joined[:, -8:])
+            torch.testing.assert_close(d(y, c), joined, atol=0, rtol=0)
 
 
 class ResponseTests(unittest.TestCase):
