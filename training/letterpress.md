@@ -84,6 +84,8 @@ Yes. The Gravity backslash covered **100%** of the cells in its small reference 
 
 For a mark to replace Gravity, its gap can increase by at most 4%. It must keep at least 85% of the reference spacing up to a ratio of one. The earlier validation, printing and small-component checks still apply. The audit never adjusts an input, an output or a weight.
 
+Relative checks alone can compound a defect. Suppose the old backslash has 15% of normal spacing. Retaining 85% of that would let an even thinner stroke through. We therefore also protect the region below **half** the normal spacing and above **twice** the normal gap. A candidate cannot cross either boundary in the wrong direction or worsen an existing shortfall. Of the candidates that pass all checks and beat the old print score, prefer the smallest value of `max(1, gap / 2, 0.5 / spacing)`. Once both measures are within the limits, the [print score](letterpress.py) decides. These thresholds are editorial limits for the screensaver.
+
 ```sh
 python -B training/ink_audit.py --baseline build/gravity-library --candidates build/print/renew \
     --out build/ink-valid.json --split valid

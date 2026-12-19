@@ -176,6 +176,11 @@ def improves(group, base, row):
             row["valid"] <= base["valid"] * 1.12
             and row["gap"] <= 1.04 * base["gap"]
             and row["spacing"] >= 0.85 * min(base["spacing"], 1)
+            # A relative guard alone lets a severe defect grow on each
+            # release. Below half normal spacing, or above twice the
+            # reference gap, do not make either shortfall worse.
+            and row["spacing"] >= min(base["spacing"], 0.5)
+            and row["gap"] <= max(base["gap"], 2)
         )
     if row["valid"] >= base["valid"]:
         return False
@@ -214,13 +219,26 @@ def improves(group, base, row):
 
 def select(group, fits):
     base = fits["gravity"]
+    if len(fits) == 1:
+        return "gravity"
+
+    def order(key):
+        row = fits[key]
+        defect = 1
+        if group == "marks":
+            # Prefer restoring the missing width if several fits pass
+            # every existing print and validation test. Inside the
+            # factor-of-two boundary only the usual print score matters.
+            defect = max(1, row["gap"] / 2, 0.5 / max(row["spacing"], 1e-9))
+        return defect, row["score"], row["steps"], key
+
     return min(
         (
             key
             for key, row in fits.items()
             if key == "gravity" or improves(group, base, row)
         ),
-        key=lambda key: (fits[key]["score"], fits[key]["steps"], key),
+        key=order,
     )
 
 

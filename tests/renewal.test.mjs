@@ -52,6 +52,8 @@ test('every Gravity generator has a decision and its intact winner is installed'
         assert.ok(pick.valid <= 1.12 * fits.gravity.valid, name);
         assert.ok(pick.gap <= 1.04 * fits.gravity.gap, name);
         assert.ok(pick.spacing >= 0.85 * Math.min(1, fits.gravity.spacing), name);
+        assert.ok(pick.spacing >= Math.min(0.5, fits.gravity.spacing), name);
+        assert.ok(pick.gap <= Math.max(2, fits.gravity.gap), name);
       } else assert.ok(pick.valid < fits.gravity.valid, name);
       if (group === 'response' || group === 'crossings') {
         assert.ok(Math.abs(1 - pick.spacing) <= Math.abs(1 - fits.gravity.spacing) + 0.04, name);

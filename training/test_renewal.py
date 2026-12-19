@@ -77,6 +77,29 @@ class ChoiceTests(unittest.TestCase):
         for loss in ({"spacing": 0.65}, {"gap": 1.38}, {"valid": 0.017}):
             self.assertFalse(improves("marks", base, better | loss))
 
+    def test_a_folded_stroke_must_not_be_allowed_to_fold_further(self):
+        base = {
+            "score": 0.03,
+            "valid": 0.007,
+            "gap": 3.3,
+            "spacing": 0.15,
+            "steps": 3600,
+        }
+        sharp = dict(base, score=0.005, valid=0.005, gap=3.1, spacing=0.23)
+        full = dict(base, score=0.021, valid=0.0071, gap=1.5, spacing=0.80)
+        self.assertFalse(improves("marks", base, dict(sharp, spacing=0.14)))
+        self.assertFalse(improves("marks", base, dict(sharp, gap=3.32)))
+        fits = {"gravity": base, "narrow": sharp, "full": full}
+        self.assertEqual(select("marks", fits), "full")
+        self.assertEqual(
+            select("marks", fits | {"full": dict(full, valid=0.009)}), "narrow"
+        )
+        # Stop ranking by spacing once both strokes are outside the danger zone.
+        self.assertEqual(
+            select("marks", fits | {"narrow": dict(sharp, spacing=0.6, gap=1.7)}),
+            "narrow",
+        )
+
     def test_lower_error_cannot_buy_missing_wire_segments(self):
         base = {"score": 0.05, "valid": 0.025, "coverage": 0.99, "precision": 0.985}
         new = dict(base, score=0.04, valid=0.021)
