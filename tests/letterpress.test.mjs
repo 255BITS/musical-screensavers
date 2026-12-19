@@ -124,22 +124,31 @@ test('invalid archive never displaces a working alphabet or changes cached layou
   assert.throws(() => symbol('__proto__'), /Unknown mark/);
 });
 
-test('PGF1 keeps both original faces byte-for-byte without aliasing new letters', () => {
+test('PGF1 preserves the original layout and reads every retrained glyph without aliasing new letters', () => {
   assert.equal(book.subarray(0, 4).toString(), 'PGF2');
   assert.equal(book.readUInt32LE(4), 316);
   const legacy = Buffer.from(book.subarray(0, originalLength));
   legacy.write('PGF1');
   legacy.writeUInt32LE(188, 4);
-  assert.equal(
-    createHash('sha256').update(legacy).digest('hex'),
-    '8e760c8833ef8598403fb06fdc91bfb4bbb967b9e32a24b270d824f2594c26fa'
-  );
+  // Hash the 188 original codes, advances and bounding boxes from 1.12.
+  // The PGN1 following each header now carries the winning fit for that glyph.
+  const layout = createHash('sha256');
+  for (let at = 8; at < originalLength; at += perRecord) layout.update(legacy.subarray(at, at + 24));
+  assert.equal(layout.digest('hex'), 'b3d974a954f98d08b6880d15e6d2293880500811829843d43cdb342cad121974');
   const accent = letter('é', true).xy;
   const sans = letter('i', false).xy;
   assert.notDeepEqual(accent, sans);
   try {
     installAlphabet(legacy);
     assert.equal(letter('é', true), null);
+    for (const roman of [true, false]) {
+      for (let code = 33; code <= 126; code++) {
+        const name = (roman ? 'roman' : 'grotesk') + code;
+        const mark = letter(String.fromCharCode(code), roman);
+        assert.equal(createHash('sha256').update(mark.raw).digest('hex'), reports[name].sha256, name);
+        assert.deepEqual(mark.dims, new Float32Array(reports[name].layout), name);
+      }
+    }
     assert.deepEqual(letter('i', false).xy, sans);
   } finally {
     installAlphabet(new Uint8Array(book));

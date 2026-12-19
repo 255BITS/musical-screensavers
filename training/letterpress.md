@@ -68,7 +68,7 @@ These checks measure the points before the [lighting and motion networks](lightw
 
 ## The book
 
-The [PGF2 archive](../models/letterpress/alphabets.bin) retains the original 188 character records byte for byte. It adds 128 serif generators for Latin letters, punctuation and symbols. New keys use 0x10000 plus the Unicode code point so that an accent cannot select an existing sans letter. Of the new generators, 120 use the usual point input, five use the spatial channels, two use the radial pair and one uses a polar view inside the critic.
+The [PGF2 archive](../models/letterpress/alphabets.bin) keeps the codes, order, advances and bounding boxes of all 188 original characters byte for byte. Overtones replaces the weights in 78 of these records. The [compatibility test](../tests/letterpress.test.mjs) reads all 188 drawings with the PGF1 header, verifies the layout against Gravity and checks each generator against its chosen weights. PGF2 adds 128 serif generators for Latin letters, punctuation and symbols. New keys use 0x10000 plus the Unicode code point so that an accent cannot select an existing sans letter. Of these 128 generators, 113 use the ordinary point critic. Five use spatial channels, four use relief, three use cubic features and one each uses section, polar and ripple features.
 
 The player uses the 222 serif characters for songs and the 94 sans characters for prompts. The five action symbols and the brush have six separate generators. A space uses an advance. The [typesetter](../src/transport/press.js) normalizes combined accents. For a character outside the book, or a script that needs joining, local font shaping supplies spans for the learned brush. The lab identifies that case. The brush generates the deposits, and the local font supplies the letter shape. The [manifest](../models/letterpress/marks.json) records the training and checks for each of the 322 generators.
 
@@ -92,6 +92,26 @@ python -B training/ink_audit.py --baseline build/gravity-library --candidates bu
 ```
 
 Use `--device cuda:0` to share a GPU for the distance matrices. Pass `--ink-report build/ink-valid.json` to [the comparison](compare_renewal.py) to reuse the results. Missing rows are evaluated locally. A changed weight digest, a different reference generator or a test report in place of validation stops the comparison. For a separate measurement use `--split holdout` and a different file name.
+
+### Did the new letters still have holes?
+
+We repeated the four-draw check on fresh ink after selection. **18** of the original 322 marks fell outside at least one of the two limits. The first longer fits raised this to **30** even though their median projected test error improved. After comparing critics and keeping the better distributed fits, every released mark cleared both limits in this check.
+
+| Independent draws | Median gap | Median offset | Median spacing | Gap above 2 | Spacing below .5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gravity | 1.641 | 1.264 | .838 | 13 | 13 |
+| First refit | 1.656 | 1.238 | .835 | 16 | 22 |
+| Overtones | 1.607 | 1.247 | .839 | 0 | 0 |
+
+A mark can appear in both counts. The middle of the spacing distribution hardly moved. The gain was at the thin end. These tests cover the 316 letters and six symbols with the fixed learned table for each. They cannot guarantee the same result on a new seed. The [eight-stream experiment](#was-that-just-one-bad-draw) shows why.
+
+To compare the actual packed alphabets and control buttons after preparing the masks and extracting Gravity, run
+
+```sh
+python -B training/ink_audit.py --packed . --split holdout --out build/ink-held.json
+```
+
+Add `--candidates build/print/renew` to include the first refits if you have collected them.
 
 ### Two ways of teaching the critic about width
 
