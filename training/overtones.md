@@ -138,19 +138,24 @@ We trained on [whole titles](leaving.mjs) and measured the held-out trajectories
 
 | Material | Motion | 4,300 | 34,400 | Chosen step | Last step error |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Water | Keel sinks through the surface | .06127 | .05583 | 18,500 | .06074 |
-| Marine life | Fluke lifts away from the animal | .06299 | .05397 | 21,900 | .06384 |
+| Water | Keel sinks through the surface | .05990 | .05638 | 14,400 | .06520 |
+| Marine life | Fluke lifts away from the animal | .06121 | .05308 | 15,200 | .05666 |
 | Orbits | Precession leaves on a tangent | .06406 | .05573 | 28,500 | .05829 |
 | Heat | Ember rises | .06421 | .05423 | 21,400 | .06285 |
 | Glass | Shards fall across a pane | .06778 | .05328 | 11,500 | .05860 |
 | Flowers | Pappus catches the wind | .06601 | .05665 | 33,700 | .06343 |
+
+For water and marine life we also let the critic compare the separation of four interpretations at each instant. Both passed the validation and 256-cue spacing checks. On the smaller validation sample the mean distance from a fresh gesture to the nearest style fell from 1.232 to 1.094 times the reference for Keel and from 1.246 to 1.111 for Fluke. The change in held-out motion error went in opposite directions. Keel rose from .05583 to .05638 and Fluke fell from .05397 to .05308. We kept the decisions made on validation. The other four materials retained their original critics.
 
 The [release test](../tools/check-release.mjs) tracks 318 departures across 53 scenes in landscape and portrait. It weights each particle by opacity times radius squared. Halfway through the exit, the median word retained 77% of its ink, up from 24% in Gravity. Four fifths of the way through, the remaining grains spanned 112% of the original width, up from 66%. Width here is the horizontal standard deviation divided by its reading value. At the very end all the ink is gone. The [renderer test](../tools/check-pen.mjs) follows matching prior rows through Canvas and the WebGL vertex shader and checks coordinates before compositing.
 
 With the music examples and lab plates prepared, run
 
 ```sh
-python3 -B training/crossings.py --recipe unified_v21 --names keel fluke precession ember shards pappus \
+python3 -B training/crossings.py --recipe unified_v21 --names precession ember shards pappus \
+    --steps 34400 --latent 6 --temporal 3.2 --seed 0 --pack 4 --phase-critic --scale .55 \
+    --curve-at 4300 8600 17200 34400 --out build/release
+python3 -B training/crossings.py --recipe unified_v21 --names keel fluke --style-critic intervals \
     --steps 34400 --latent 6 --temporal 3.2 --seed 0 --pack 4 --phase-critic --scale .55 \
     --curve-at 4300 8600 17200 34400 --out build/release
 python3 -B training/curves.py build/release --names keel fluke precession ember shards pappus --split holdout
@@ -166,6 +171,8 @@ node tools/check-pen.mjs --all
 [The sampler](pickups.mjs) gives the two experiments the **same** notes, clocks, first positions and 12 live bytes. Only the second hearing can change. Each 25-byte row begins with its first position in the low four bits. The upper four bits are zero for a time comparison and the one-based second position for a spatial comparison. Validation and all five test sets keep their original time comparisons. The optional delivery study appends 48 independent phrases at irregular display intervals during training.
 
 A reversal exposed a small discontinuity in the player's filter. Consider a string at +0.5 travelling toward −0.5. Choosing the attack or release speed by the larger magnitude can send it to opposite sides of zero on a rounding error. Now the old pressure releases and the new pressure attacks simultaneously during a reversal. A strike from rest and the decay after a note keep exactly their previous timing.
+
+A second experiment lets the critic hear tension in a chord. With `--critic-view tension` its four extra measurements depend on the material, distance from the centre, phase and relative strengths of the three strings. All four vanish in silence. A turn or stretch can change the evidence for the discriminator even when the total volume is steady. The paired control uses four zeros. Each critic hears the four values now and their change along the pair.
 
 [The replay](pressure.mjs) passes 48 synthetic performances through the meter and the actual player, including 24, 30, 45 and 60 fps with uneven delivery. [The audit](audit_pressure.py) listens at every position with 16 styles per performance. Each of the 384 learned rows gets two complete performances. A recorded row per performance also has to agree with the actual browser code to within 0.000003 throughout. The other population plays 16 reference styles in opposite pairs. A style persists through the entire clip in both cases.
 
@@ -187,6 +194,8 @@ Append candidate directories after `models` to play each one against the same re
 Soundboard receives one position and one brightness. It predicts arrival, strength and a direction. The [player](../src/radio/overtones.js) samples one style at 22 × 13 sites and four brightnesses. These 1,144 calls happen as a scene is prepared. WebGL filters the resulting volume in three dimensions. [Canvas](../src/radio/sounding-paper.js) now precalculates the two spatial interpolations and interpolates the moving brightness and the 64 samples of each string every frame. The map costs 988,416 bytes per cached scene. Canvas keeps at most three.
 
 The [spatial training experiment](lightwriting.py) asks the discriminator to listen to four styles on two adjacent cells of the same photograph. Each pair uses one style across both locations, including on the generated side. The critic hears both the mean change and the spread of changes. At the edge, an outward step goes back into the picture. A control uses the same first cell twice. Both runs preserve the ordinary sequence of locations and style draws. These measurements enter only the adversarial game. There is no additional fitting pass.
+
+With `--critic-view front`, four listening channels modulate distances to the three sources by local brightness. A change in brightness can increase one channel and decrease another. The critic sees the values at the chosen cell and the difference to the next one. Both this experiment and its `--critic-view control` run use the same two-input interface and paired style measurements. Neither gives the generator the measured travel times.
 
 [Replay the board](audit_board.py) to measure the two byte volumes created by the real JavaScript player on the eight validation scenes. Sample them at the measured grid's cell centres with its recorded brightnesses. Compare 64 learned rows with 64 reference hands. Arrival and strength are mean absolute differences of sorted samples in each cell. To measure direction of travel, average over styles first. Count an agreement when the arrival change across neighbouring sites has the correct sign. Omit small reference differences under .015 of a complete crossing. This is a spatial test, independent of the note detector.
 

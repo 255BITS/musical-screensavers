@@ -592,6 +592,8 @@ def train(
         "contrast": ("legato", "undertow", "rubato", "stylus"),
         "articulation": ("hammer",),
         "oscillator": ("drumhead", "bowed", "brushwire"),
+        "tension": ("tremolo",),
+        "front": ("soundboard",) if board_critic else (),
         "control": (name,),
         "keys": ("felt",),
         "blank-keys": ("felt",),

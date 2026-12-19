@@ -133,7 +133,16 @@ def moving_phase(x, scale):
 
 
 KEY_VIEWS = ("keys", "blank-keys")
-VIEWS = ("route", "contrast", "articulation", "oscillator", "control", *KEY_VIEWS)
+VIEWS = (
+    "route",
+    "contrast",
+    "articulation",
+    "oscillator",
+    "tension",
+    "front",
+    "control",
+    *KEY_VIEWS,
+)
 
 
 def key_response(cue, draws, view):
@@ -189,6 +198,35 @@ def listening_view(x, view):
         # Modulate the two harmonics with the strength of this particular
         # note. The same style plays the complete, unbroken vibration.
         return x[:, 2:6] * (0.65 + 0.44 * x[:, 6:7])
+    if view == "tension":
+        # A held note bends the middle more than the supports. The
+        # out-of-phase parts of a chord twist in opposite directions.
+        u, sine, cosine, material = x[:, 12:].unbind(1)
+        soft = 0.75 + 0.36 * material - 0.42 * u.square()
+        return torch.stack(
+            (
+                soft * (x[:, 0] - x[:, 4]),
+                soft * (x[:, 2] + x[:, 6]),
+                sine * x[:, 5] - u * x[:, 8],
+                cosine * (x[:, 0] + x[:, 8]),
+            ),
+            1,
+        )
+    if view == "front":
+        # Contrast distances to the low and high sources. A bright
+        # cell slows the lower voice and gives the treble a clear path.
+        # The measured route is private to the reference performance.
+        low, middle, high = x[:, :3].unbind(1)
+        light = x[:, 13]
+        return torch.stack(
+            (
+                low * (0.7 + 0.5 * light),
+                middle * (0.7 - 0.5 * light.square()),
+                high * (0.7 - 0.5 * light),
+                light * (low - high),
+            ),
+            1,
+        )
     if view == "control":
         return torch.zeros_like(x[:, :4])
     raise ValueError(view)

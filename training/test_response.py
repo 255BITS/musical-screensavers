@@ -98,6 +98,29 @@ class CriticTests(unittest.TestCase):
         style_rate(same, speed).sum().backward()
         self.assertTrue(torch.isfinite(same.grad).all())
 
+    def test_tension_keeps_silence_and_hears_direction_and_material(self):
+        cue = torch.zeros(4, 16)
+        cue[:, 12] = torch.tensor([-0.5, 0.5, -0.5, 0.5])
+        cue[:, 13:15] = torch.stack((cue[:, 12].sign(), torch.zeros(4)), 1)
+        cue[2:, 15] = 0.7
+        self.assertFalse(listening_view(cue, "tension").any())
+        cue[:, 0], cue[:, 8] = 0.45, 0.32
+        observed = listening_view(cue, "tension")
+        self.assertEqual(observed.shape, (4, 4))
+        self.assertGreater(float(observed[2, 0]), float(observed[0, 0]))
+        torch.testing.assert_close(observed[::2, 2], -observed[1::2, 2])
+
+    def test_a_front_can_cross_one_brightness_edge_at_three_speeds(self):
+        cue = torch.zeros(2, 16)
+        cue[:, :3] = 0.32
+        cue[:, 13] = torch.tensor([-0.4, 0.4])
+        change = listening_view(cue, "front").diff(dim=0)
+        self.assertGreater(float(change[0, 0]), 0)
+        self.assertLess(float(change[0, 2]), 0)
+        self.assertEqual(change[0, 1].item(), 0)
+        self.assertEqual(change[0, 3].item(), 0)
+        self.assertFalse(listening_view(cue, "control").any())
+
     def test_route_cue_has_both_endpoints_and_hears_only_the_interior(self):
         a = torch.arange(4) / 4
         b = -a
