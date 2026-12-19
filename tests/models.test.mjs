@@ -11,6 +11,7 @@ import {
   surfaces,
   gestures,
   displacement,
+  releases,
   pickups,
 } from '../src/transport/materials.js';
 import { tuning } from '../src/radio/overtones.js';
@@ -316,6 +317,7 @@ for (const name of names)
             ...Object.fromEntries(
               [...Object.values(displacement), 'resonance'].map((n) => [n, 'generated-ink-momentum'])
             ),
+            ...Object.fromEntries(Object.values(releases).map((n) => [n, 'letter-impacts'])),
             ...Object.fromEntries(surfaces.map((id) => [id, 'reflected-ink'])),
             ...Object.fromEntries(cardPens.map((id) => [id, 'holiday-ink'])),
             ...Object.fromEntries(trails.map((id) => [id, 'musical-trails'])),

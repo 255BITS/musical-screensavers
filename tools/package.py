@@ -37,6 +37,7 @@ FILES = (
     "src/transport/nibs.js",
     "src/transport/inertia.js",
     "src/transport/links.js",
+    "src/transport/release.js",
     "src/transport/wake.js",
     "src/transport/groove.js",
     "src/transport/pressure.js",

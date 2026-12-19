@@ -19,6 +19,10 @@ uniform vec3 first,second;
 out vec4 pigment;
 out vec3 ellipse;
 const float tau=6.283185307;
+float turnAtEdge(float p,float extent,float margin){
+  float d=max(0.,margin-min(p,extent-p));
+  return sign(.5*extent-p)*d*d/(d+margin);
+}
 void main(){
   vec2 home=base.z*grain.xy;
   float u=clamp(home.x/base.w,0.,1.);
@@ -70,11 +74,37 @@ void main(){
     path=mix(texelFetch(flight,ivec2(0,i),0),texelFetch(flight,ivec2(0,i+1),0),fract(s));
     flame=mix(texelFetch(flight,ivec2(1,i),0),texelFetch(flight,ivec2(1,i+1),0),fract(s));
     float turn=3.8*flame.z+t*1.32+tau*(seed+0.72*gathered);
-    float loose=(0.25+0.74*h)*(0.91+0.22*sound.y)*(0.153+0.104*path.w);
-    vec2 arm=vec2(0.69*path.x+loose*sin(turn),axes.z*(path.y+loose*cos(turn)));
-    pos=mix(origin.xy,pos,gathered)+sin(3.14159265*gathered)*axes.w*
-      mat2(axes.x,axes.y,-axes.y,axes.x)*arm;
-    pos=mix(pos,rigid,grip);
+    if(accent.w>0.5){
+      // Same contact, drag and transmission as peel() in release.js.
+      vec4 plane=texelFetch(loads,ivec2(2,id+int(life.w)),0);
+      vec4 velocity=texelFetch(loads,ivec2(3,id+int(life.w)),0);
+      vec2 axis=plane.xy;
+      float contact=plane.z+clamp(dot((rigid-center.xy)/em,axis),-.65,.65)
+        +.14*(h-.5)+.065*dot(nib.xy,axis);
+      float age=clamp((contact+.09)*1.08,0.,1.);
+      float loose=smoothstep(0.,1.,age*3.08);
+      float gain=age*loose;
+      float lateral=.32*path.x+velocity.z+(.06+.21*h)*sin(turn);
+      float scatter=.27*path.y+(.06+.2*h)*cos(turn);
+      float drag=.31+.4*h+.27*seed;
+      pos=rigid+em*gain*(drag*velocity.xy+vec2(-axis.y,axis.x)*lateral+
+        scatter*axis+.23*nib.xy+vec2(0.,plane.w*gain));
+      bonded=1.-loose;
+      float margin=(.64+.54*seed)*em;
+      float dy=turnAtEdge(pos.y,stage.y,margin)*loose;
+      pos+=dy*vec2(.62*path.x+.43*nib.x,1.);
+      pos.x+=turnAtEdge(pos.x,stage.x,margin)*loose;
+      float edge=smoothstep(0.,1.,1.-4.6*abs(contact))*(.65+.29*velocity.w);
+      transmission=(1.-smoothstep(0.,1.,(contact-.34-.29*seed)*1.23))*(1.+.31*edge+.9*loose)
+        *smoothstep(0.,1.,6.*pivot.z);
+      flame.x+=edge;
+    } else {
+      float loose=(0.25+0.74*h)*(0.91+0.22*sound.y)*(0.153+0.104*path.w);
+      vec2 arm=vec2(0.69*path.x+loose*sin(turn),axes.z*(path.y+loose*cos(turn)));
+      pos=mix(origin.xy,pos,gathered)+sin(3.14159265*gathered)*axes.w*
+        mat2(axes.x,axes.y,-axes.y,axes.x)*arm;
+      pos=mix(pos,rigid,grip);
+    }
     flame.x+=0.5*center.z;
     if(life.y>0.5 && pivot.z<0.85) {
       vec4 light=texelFetch(loads,ivec2(0,id+int(life.w)),0);
@@ -83,7 +113,7 @@ void main(){
       float border=clamp(0.28+0.43*light.z+0.31*key.w+1.12*dot(light.xy,local)/em,0.,1.);
       float fall=through*border;
       pos-=em*fall*(0.12+0.25*h)*light.xy;
-      transmission=1.-fall*clamp(0.61+0.29*light.w+0.13*h,0.,1.);
+      transmission*=1.-fall*clamp(0.61+0.29*light.w+0.13*h,0.,1.);
       flame.x+=through*(0.41*light.z-0.17*light.w);
       hue.rgb+=0.67*fall*key.rgb;
     }
@@ -353,6 +383,18 @@ export function glassPen(canvas) {
         gl.FLOAT,
         style.motion.light
       );
+    if (style.motion?.release)
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        2,
+        take.line.spans.length,
+        2,
+        take.line.spans.length,
+        gl.RGBA,
+        gl.FLOAT,
+        style.motion.release.field
+      );
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, traces);
     if (ribbon !== trail.ribbon) {
@@ -372,7 +414,7 @@ export function glassPen(canvas) {
       turn,
       take.line.spans.length
     );
-    gl.uniform4f(brush.at('accent'), wave, phase, take.figure, 0);
+    gl.uniform4f(brush.at('accent'), wave, phase, take.figure, Number(!!style.motion?.release));
     gl.uniform4f(brush.at('sound'), clock, body, gleam, flash);
     gl.uniform4f(brush.at('hand'), incline, arch, spot.features[7], voice[7]);
     gl.uniform4fv(brush.at('pen[0]'), script);

@@ -153,6 +153,7 @@ export const movements = [
   'gesso',
   'binding',
   ...Object.values(displacement),
+  ...Object.values(releases),
   'resonance',
   'stylus',
   ...Object.keys(pickups),
@@ -160,12 +161,17 @@ export const movements = [
 // The installed 8 MiB Steam viewer can still be opened as a plain file
 // with a minimal adapter. The full player kit supplies the other hands
 // together with its large alphabet. Paired hosts own the whole table.
-export const extraPens = [
-  'tremolo',
-  ...movements.filter(
-    (name) => !['buoyancy', 'escapement', 'infall', 'capillary', 'ripcord', 'ligature'].includes(name)
-  ),
-];
+// Keep all six release materials even in the minimal player.
+const embedded = new Set([
+  'buoyancy',
+  'escapement',
+  'infall',
+  'capillary',
+  'ripcord',
+  'ligature',
+  ...Object.values(releases),
+]);
+export const extraPens = ['tremolo', ...movements.filter((name) => !embedded.has(name))];
 export const pens = [
   'tremolo',
   'lightwell',

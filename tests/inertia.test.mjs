@@ -7,7 +7,8 @@ import { cells } from '../src/transport/light.js';
 import { installAlphabet, prepareType } from '../src/transport/press.js';
 import { scoreLines, cloud } from '../src/transport/phrase.js';
 import { setting, stageSize } from '../src/transport/setting.js';
-import { gestures, materials, movements, displacement } from '../src/transport/materials.js';
+import { proposal, releaseInk, peel } from '../src/transport/release.js';
+import { gestures, materials, movements, displacement, releases } from '../src/transport/materials.js';
 import {
   massOf,
   movement,
@@ -78,7 +79,8 @@ test('all 53 combinations reach their own two body networks, response and colour
   for (const k of [0, 1, 2])
     assert.equal(new Set(Object.values(gestures).map((r) => r[k])).size, k === 2 ? 6 : 12);
   assert.equal(new Set(Object.values(displacement)).size, 6);
-  assert.equal(movements.length, 49);
+  assert.equal(new Set(Object.values(releases)).size, 6);
+  assert.equal(movements.length, 55);
   const start = new Map(movements.map((n) => [n, generator(n).net.evaluations]));
   for (const [name, entry] of Object.entries(gestures)) {
     const { spot, take, frame } = build(name);
@@ -100,6 +102,12 @@ test('all 53 combinations reach their own two body networks, response and colour
           assert.ok(Math.hypot(x - u, y - v) < 0.00018, name);
         }
         project(m, spot);
+        if (out) {
+          releaseInk(m, spot);
+          project(m, spot);
+          assert.equal(m.release.pen, generator(releases[entry[2]]));
+          assert.ok(m.release.field.every(Number.isFinite));
+        }
         assert.ok(m.pose.every(Number.isFinite));
         const light = graze(m, frame.light, stage, sound.dt);
         assert.ok(light.every(Number.isFinite));
@@ -250,6 +258,39 @@ test('a large hit affects the flight without re-rolling it or shifting the readi
   assert.deepEqual(rest.anchors, loud.anchors);
   assert.notDeepEqual(rest.pose[7], loud.pose[7]);
   assert.deepEqual(rest.pose.at(-1), loud.pose.at(-1));
+});
+
+test('only the audible part of a gesture can lift the departing type', () => {
+  for (const name of ['turntable', 'eclipse']) {
+    const { take, frame, spot } = build(name, 'Spiral');
+    take.enter = 1;
+    const memory = new Float32Array(16);
+    memory.fill(-1, 0, 12);
+    const rest = { ...sound, memory };
+    const loud = { ...sound, memory: new Float32Array(16).fill(0.8) };
+    const m = movement(spot, frame, rest, take, true, name);
+    const response = () =>
+      Array.from(
+        m.pose.filter((_, i) => i % 16 >= 14),
+        Math.abs
+      );
+    const anchor = m.anchors.map((a) => a.delay);
+    take.exit = 0.5;
+    move(spot, m, rest, frame, take);
+    assert.ok(response().every((v) => v === 0));
+    move(spot, m, loud, frame, take);
+    const v = response();
+    assert.ok(v.every((d) => d <= 1) && v.some((d) => d > 0.01));
+    assert.deepEqual(
+      m.anchors.map((a) => a.delay),
+      anchor
+    );
+    for (const end of [0, 1]) {
+      take.exit = end;
+      move(spot, m, loud, frame, take);
+      assert.ok(response().every((d) => d === 0));
+    }
+  }
 });
 
 test('the delayed wave reaches both ends in real time and loses all energy after the tail', () => {
@@ -479,4 +520,87 @@ test('a wipe hands each old note to the next material where its own edge passes,
   draw(0.68, () => 1);
   assert.ok(b.facet > 0 && b.facet < 0.35);
   assert.notDeepEqual(b.response, second);
+});
+
+test('a release reads the displacement of each stroke in its own local frame', () => {
+  function sample(x, y, dx, dy, em = 50) {
+    const pose = new Float32Array(32);
+    pose[16] = x;
+    pose[17] = y;
+    pose[18] = 0.63;
+    pose[24] = x + dx;
+    pose[25] = y + dy;
+    return proposal(
+      {
+        pose,
+        mass: [{}, { mass: 0.33 }],
+        anchors: [{}, { u: 0.4 }],
+        hand: -1,
+        heading: 0.22,
+        cue: new Float32Array(16),
+      },
+      1,
+      em,
+      new Float32Array(16)
+    );
+  }
+  const rest = sample(183, 612, 0, 0);
+  const drag = sample(183, 612, 24, -9);
+  assert.ok(rest[13] === 0 && rest[14] === 0);
+  assert.equal(drag[13], Math.fround(Math.tanh(-24 / 110)));
+  assert.equal(drag[14], Math.fround(Math.tanh(-9 / 110)));
+  assert.deepEqual(drag, sample(903, 123, 24, -9));
+  assert.deepEqual(drag, sample(800, 430, 48, -18, 100));
+  assert.equal(drag[13], sample(0, 0, 24, 0)[13]);
+  assert.equal(drag[14], sample(0, 0, 0, -9)[14]);
+});
+
+test('departures keep a letter-sized body while a moving edge releases its own grains', () => {
+  for (const name of ['koi', 'medusa', 'eclipse', 'hearth', 'prism', 'garden']) {
+    for (const title of ['g', 'Moonrise']) {
+      const { spot, frame, take } = build(name, title);
+      const m = movement(spot, frame, sound, take, true, name);
+      const row = m.row;
+      const grain = {},
+        attr = new Float32Array(8);
+      let early,
+        mid = false,
+        late;
+      for (let i = 0; i <= 40; i++) {
+        take.enter = 1;
+        take.exit = i / 40;
+        move(spot, m, sound, frame, take);
+        neighbours(m, spot.height);
+        bind(m, spot.height);
+        project(m, spot);
+        releaseInk(m, spot);
+        project(m, spot);
+        assert.equal(m.row, row);
+        const {
+          pose: z,
+          release: { field: q },
+        } = m;
+        for (let k = 0; k < m.mass.length; k++) {
+          const j = 16 * k;
+          const area = z[j + 4] * z[j + 7] - z[j + 5] * z[j + 6];
+          assert.ok(area > 0.88 && area < 1.13, name);
+          assert.ok(Math.hypot(z[j + 8] - z[j], z[j + 9] - z[j + 1]) < 2.65 * spot.height);
+          const a = 8 * k;
+          const front = (distance) =>
+            peel(grain, q, a, q[a] * distance, q[a + 1] * distance, 0, 0, 0.5, 0.5, attr, 0.5, z[j + 2]);
+          if (!i) {
+            early = front(0.28).transmission;
+            assert.equal(z[j], z[j + 8]);
+            assert.equal(z[j + 1], z[j + 9]);
+            assert.equal(front(0.28).bond, 1);
+          }
+          if (front(0.28).bond < 0.1 && front(-0.28).bond > 0.9) mid = true;
+          if (i === 40) late = front(-0.28).transmission;
+        }
+      }
+      assert.equal(early, 1);
+      assert.equal(mid, true);
+      assert.equal(late, 0);
+    }
+  }
 });

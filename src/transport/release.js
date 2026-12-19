@@ -86,8 +86,11 @@ export function releaseInk(motion, spot) {
     const recoil = swing * (1 - rest) * (0.19 - 0.085 * weight);
     const thrust = 0.16 * input[13] + 0.12 * z[j + 6];
     const reach = 0.76 + 0.26 * weight;
-    const dx = hand * shift * ((0.48 + drift * 0.34) * v[0] + thrust) + ax * (0.4 * rest - recoil);
-    const dy = shift * (0.88 * v[1] + 0.13 * input[14]) + ay * (reach * 0.45 * rest - recoil);
+    const lift = swing * push * (0.38 - 0.14 * weight);
+    const dx =
+      z[j + 14] * lift + hand * shift * ((0.48 + drift * 0.34) * v[0] + thrust) + ax * (0.4 * rest - recoil);
+    const dy =
+      z[j + 15] * lift + shift * (0.88 * v[1] + 0.13 * input[14]) + ay * (reach * 0.45 * rest - recoil);
     const twist = hand * push * (0.61 * v[2] + 0.16 * z[j + 6]);
     const stretch = 1 + 0.16 * v[3] * push;
     const scale = 1 + 0.057 * swing * v[5];

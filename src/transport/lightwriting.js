@@ -1,8 +1,9 @@
 import { contour, water, facets } from './contour.js';
 import { inlay, dip } from './inlay.js';
-import { exchange, graze } from './links.js';
+import { graze } from './links.js';
+import { resolveInk, peel, turnAtEdge } from './release.js';
 import { reaction } from './wake.js';
-import { move, movement, project, sceneAt } from './inertia.js';
+import { move, movement, sceneAt } from './inertia.js';
 import { glassPen } from './glass.js';
 import { Exposure } from './exposure.js';
 import { flourish } from './flourishes.js';
@@ -165,7 +166,7 @@ function tintAt(a, b, tint, sheen, value, keyRGB, local, brightness, offset) {
 // The hard-to-read part of the gathering is short. A lead strand arrives
 // first, the bulk of the ink follows, and a small number of tips stay free.
 // The landing is exact even when a title is interrupted mid-stroke.
-export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, couple = exchange) {
+export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, couple) {
   const { line, figure, reduced, enter, exit } = take;
   take.lens = take.pluck = null;
   if (!line.dots.length || !line.width) {
@@ -214,8 +215,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, cou
       ? null
       : move(spot, out ? spot.departure : spot.arrival, sound, frame, take);
   if (motion) {
-    couple(motion, em);
-    project(motion, spot);
+    resolveInk(motion, spot, couple);
     motion.light = graze(motion, frame.light, stage, sound.dt);
   }
   const paint = reduced ? (spot.still ??= pigments(spot, frame, sound)) : pigments(spot, frame, sound);
@@ -245,7 +245,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, cou
   if (!reduced) {
     style.surfaceLight = inlay(spot, frame, sound, style);
     if (motion) take.lens = reaction(c, spot, motion, paint, sound, take, opacity);
-    filament(c, take, spot, path, paint, sound);
+    if (!out) filament(c, take, spot, path, paint, sound);
     water(spot, frame, sound, style);
     flourish(c, take, spot, paint, sound, style, frame);
   }
@@ -257,6 +257,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, cou
   const { dots } = line;
   const airborne = !!motion;
   const pose = motion?.pose;
+  const flake = out && motion ? {} : null;
   let id = 0;
   if (airborne) plate.flights(dots.length / 4);
   const gleamX = 0.5 + 0.78 * sin(t * 0.78 + features[7]);
@@ -298,9 +299,9 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, cou
     const angle = seed * tau + 1.1 * t + 2.42 * edge;
     const dust = reduced
       ? 0
-      : smooth((shine - 0.83) * 6) *
-        smooth((h - 0.77) * 5) *
-        (0.59 + 0.24 * tip + 0.34 * gleam + sample(curve, knot + 11, z));
+      : smooth((shine - 0.84) / 0.16) *
+        smooth((h - 0.816) / 0.184) *
+        (0.56 + 0.24 * tip + 0.35 * gleam + sample(curve, knot + 11, z));
     let x = left + x0,
       y = cy + y0;
     if (!reduced) {
@@ -309,7 +310,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, cou
       x +=
         -sample(curve, knot + 2, z) * y0 +
         em *
-          (0.022 * cos(1.51 * t + 3.75 * u) + 0.006 * cos(angle) + dust * (0.104 * nx + 0.086 * cos(angle)));
+          (0.022 * cos(1.51 * t + 3.75 * u) + 0.004 * cos(angle) + dust * (0.104 * nx + 0.086 * cos(angle)));
       y +=
         y0 * sample(curve, knot + 1, z) +
         em * sample(curve, knot + 0, z) +
@@ -320,7 +321,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, cou
             0.055 * lift +
             (0.035 + 0.037 * body) * ripple +
             0.018 * sin(1.1 * t + 4.72 * u) +
-            0.007 * sin(angle) -
+            0.004 * sin(angle) -
             0.091 * crest +
             dust * (0.16 * ny - 0.14 - 0.08 * h));
     }
@@ -340,7 +341,36 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, cou
       const by = pose[index + 9] + pose[index + 6] * dx + pose[index + 7] * dy;
       // A grain firmly attached to the letter cannot use the free
       // flight. Only an exposed glint may still need its colour.
-      if (grip === 1) {
+      if (motion.release) {
+        attr = path.attributes(lane, gathered);
+        const phase = 3.8 * attr[6] + t * 1.32 + tau * (seed + 0.72 * gathered);
+        peel(
+          flake,
+          motion.release.field,
+          id * 8,
+          (bx - pose[index + 8]) / em,
+          (by - pose[index + 9]) / em,
+          nx,
+          ny,
+          h,
+          seed,
+          attr,
+          phase,
+          p
+        );
+        x = bx + em * flake.x;
+        y = by + em * flake.y;
+        bonded = flake.bond;
+        shadeScale = flake.transmission;
+        glint += flake.edge;
+        if (bonded < 1) {
+          const margin = (0.64 + 0.54 * seed) * em;
+          const d = turnAtEdge(y, stage.height, margin) * (1 - bonded);
+          y += d;
+          x += d * (0.62 * attr[0] + 0.43 * nx);
+          x += turnAtEdge(x, stage.width, margin) * (1 - bonded);
+        }
+      } else if (grip === 1) {
         x = bx;
         y = by;
       } else {
@@ -358,7 +388,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, cou
         x = mix(point.x, bx, grip);
         y = mix(point.y, by, grip);
       }
-      bonded = grip * smooth((p - 0.09) * 2.86);
+      if (!motion.release) bonded = grip * smooth((p - 0.09) * 2.86);
       if (motion.light && p < 0.85) {
         const l = motion.light,
           s = id * 8;
@@ -373,7 +403,7 @@ export function drawLine(c, take, stage, frame, sound, plate, previous, gpu, cou
         x -= shift * ux;
         y -= shift * uy;
         refracted = fall * 0.67;
-        shadeScale = 1 - fall * unit(0.61 + 0.29 * l[s + 3] + 0.13 * h);
+        shadeScale *= 1 - fall * unit(0.61 + 0.29 * l[s + 3] + 0.13 * h);
         glint += through * (0.41 * l[s + 2] - 0.17 * l[s + 3]);
       }
     }

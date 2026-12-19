@@ -3,9 +3,9 @@ import { drawLine } from '../../src/transport/lightwriting.js';
 import { passage } from '../../src/transport/flight.js';
 import { rail, revealAt } from '../../src/transport/art.js';
 import { engraving } from '../../src/transport/groove.js';
-import { exchange } from '../../src/transport/links.js';
+import { resolveInk } from '../../src/transport/release.js';
 import { recoil } from '../../src/transport/wake.js';
-import { move, movement, project, sceneAt, tension } from '../../src/transport/inertia.js';
+import { move, movement, sceneAt, tension } from '../../src/transport/inertia.js';
 import { gestures, materials } from '../../src/transport/materials.js';
 import { unit } from '../../src/transport/setting.js';
 
@@ -30,8 +30,7 @@ function instrument() {
       if (previous !== movement.out) load = undefined;
       previous = movement.out;
       const body = { ...movement, pose: movement.pose.slice(), load };
-      if (!compare) exchange(body, take.spot.height);
-      project(body, take.spot);
+      resolveInk(body, take.spot, compare ? independent : undefined);
       const event = {};
       recoil(body, take.spot, event, sound, 1);
       pluck = event.pluck;

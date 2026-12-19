@@ -192,6 +192,7 @@ export function movement(spot, frame, sound, take, out, name) {
     mass,
     pose,
     anchors,
+    quiet: out ? { cue: new Float32Array(16), value: new Float32Array(8) } : null,
     heading,
     hand,
     dx,
@@ -207,6 +208,7 @@ export function move(spot, motion, sound, frame, take) {
   const { height: em, width, scale, cx, cy, stage } = spot;
   const { width: w, height: h } = stage;
   const t = out ? take.exit : take.enter;
+  motion.time = t;
   if (t >= 1 && !out) return null;
   const dt = sound.dt;
   if (motion.field !== frame.light && frame.light) {
@@ -243,6 +245,7 @@ export function move(spot, motion, sound, frame, take) {
     load += weight;
     if (p <= 0 || p >= 1) {
       pose.fill(0, at + 3, at + 12);
+      pose[at + 14] = pose[at + 15] = 0;
       pose[at + 4] = pose[at + 7] = pose[at + 11] = p || 0.17;
       pose[at + 8] = p ? x : pose[at + 12];
       pose[at + 9] = p ? y : pose[at + 13];
@@ -251,6 +254,18 @@ export function move(spot, motion, sound, frame, take) {
     cadence(cue, p);
     spatial(cue, u * hand, 2 * m.mass - 1, heading);
     pen.run(cue, row, q);
+    // Play this exact gesture again in silence. Subtraction isolates
+    // how the body heard the phrase, independent of its style or pose.
+    // Keep that response when the type is too heavy to fly to its port.
+    if (out) {
+      const { cue: silent, value: r } = motion.quiet;
+      silent.set(cue);
+      silent.fill(-1, 11, 15);
+      silent[15] = 0;
+      pen.run(silent, row, r);
+      pose[at + 14] = hand * Math.tanh(2.2 * (q[0] - r[0]) + 1.4 * (q[5] - r[5]));
+      pose[at + 15] = Math.tanh(2.2 * (q[1] - r[1]) + 1.4 * (q[7] - r[7]));
+    }
     const swing = sin(PI * p);
     const arc = swing * smooth(3.4 * swing);
     const advance = smooth((p + 0.054 * swing * q[5]) / 0.715);

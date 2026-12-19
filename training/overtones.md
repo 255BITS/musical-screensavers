@@ -84,3 +84,34 @@ npm run check:lab
 ```
 
 Use `npm run movie:overtones` for the [twelve-scene cut](../tools/cut.mjs) or `npm run player:demo` for the interactive album.
+
+## Breaking a title into strokes
+
+A long word used to travel to the same contact point as a single letter. Its tail could still be visible when every character had piled up. Six [release networks](../src/transport/release.js) now listen to each letter's proposed motion **after** its neighbours and the rest of the word have exerted their forces. A moving front crosses the ink. The letter keeps its size as it turns. Each grain peels off when that front reaches its position, taking speed and spin from the same network. A shadow, reflection or trail cannot carry the word through this test.
+
+To let the music through, the body plays each moving letter twice. It receives the same row, time, position and mass with the live meter and with five silent inputs. The change in predicted displacement, delay and energy gives a bounded push to the rolling letter. The push is zero at both ends, and a heavy glyph moves less. The score never changes the clock or draws a fresh style halfway through a gesture.
+
+We trained on [whole titles](leaving.mjs) and measured the held-out trajectories at four budgets. The middle columns show the error of the checkpoint chosen on validation data. The last column shows what happens if we simply play the weights at the end. Lower is better.
+
+| Material | Motion | 4,300 | 34,400 | Chosen step | Last step error |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Water | Keel sinks through the surface | .06127 | .05583 | 18,500 | .06074 |
+| Marine life | Fluke lifts away from the animal | .06299 | .05397 | 21,900 | .06384 |
+| Orbits | Precession leaves on a tangent | .06406 | .05573 | 28,500 | .05829 |
+| Heat | Ember rises | .06421 | .05423 | 21,400 | .06285 |
+| Glass | Shards fall across a pane | .06778 | .05328 | 11,500 | .05860 |
+| Flowers | Pappus catches the wind | .06601 | .05665 | 33,700 | .06343 |
+
+The [release test](../tools/check-release.mjs) tracks 318 departures across 53 scenes in landscape and portrait. It weights each particle by opacity times radius squared. Halfway through the exit, the median word retained 77% of its ink, up from 24% in Gravity. Four fifths of the way through, the remaining grains spanned 112% of the original width, up from 66%. Width here is the horizontal standard deviation divided by its reading value. At the very end all the ink is gone. The [renderer test](../tools/check-pen.mjs) follows matching prior rows through Canvas and the WebGL vertex shader and checks coordinates before compositing.
+
+With the music examples and lab plates prepared, run
+
+```sh
+python3 -B training/crossings.py --recipe unified_v21 --names keel fluke precession ember shards pappus \
+    --steps 34400 --latent 6 --temporal 3.2 --seed 0 --pack 4 --phase-critic --scale .55 \
+    --curve-at 4300 8600 17200 34400 --out build/release
+python3 -B training/curves.py build/release --names keel fluke precession ember shards pappus --split holdout
+node tools/check-release.mjs --check
+node tools/check-variation.mjs
+node tools/check-pen.mjs --all
+```

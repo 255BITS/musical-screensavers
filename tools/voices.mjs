@@ -1,5 +1,5 @@
-import { loadCue, project } from '../src/transport/inertia.js';
-import { exchange } from '../src/transport/links.js';
+import { loadCue } from '../src/transport/inertia.js';
+import { resolveInk } from '../src/transport/release.js';
 import { generator } from '../src/transport/nibs.js';
 
 // Fourier coefficients of a stroke. Its vertical density controls the
@@ -23,8 +23,7 @@ export function instrument({ mark }) {
 // Both recordings listen to the centre and extent of the printed
 // word after the same neighbour exchanges as the live player.
 export function resonance(body, spot, dt) {
-  exchange(body, spot.height);
-  project(body, spot);
+  resolveInk(body, spot);
   const { cue } = loadCue(body, spot.height, dt);
   return generator('resonance').run(cue, body.row + 761, new Float32Array(8));
 }

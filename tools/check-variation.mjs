@@ -12,8 +12,9 @@ import { scoreLines, cloud } from '../src/transport/phrase.js';
 import { setting, stageSize } from '../src/transport/setting.js';
 import { meter } from '../src/transport/light.js';
 import { pigments } from '../src/transport/lightwriting.js';
-import { movement, move, project, tension } from '../src/transport/inertia.js';
-import { exchange, graze } from '../src/transport/links.js';
+import { movement, move, tension } from '../src/transport/inertia.js';
+import { resolveInk } from '../src/transport/release.js';
+import { graze } from '../src/transport/links.js';
 import { reaction } from '../src/transport/wake.js';
 import { engraving } from '../src/transport/groove.js';
 import { gestures, movements } from '../src/transport/materials.js';
@@ -107,8 +108,7 @@ function play(scene, frame, out, first, figure) {
       record = j === 0;
       const a = sound[first + i + (j === 2 ? 171 : 0)];
       move(spot, m, a, frame, take);
-      exchange(m, spot.height);
-      project(m, spot);
+      resolveInk(m, spot);
       if (record) {
         graze(m, frame.light, stage, dt);
         const paint = pigments(spot, frame, a);
