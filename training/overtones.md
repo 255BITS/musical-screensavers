@@ -214,3 +214,28 @@ python3 -B training/audit_board.py models build/adjacent build/self
 ```
 
 Use `--split holdout` only after selecting the fit. Run the generator in [soundboard.mjs](soundboard.mjs) only to prepare a new dataset. The training and comparison commands above use the same frozen measurements.
+
+### Keeping the wave in focus
+
+We chose the `intervals` version of Soundboard after comparing eight fits on the same eight validation scenes. Its best checkpoint was at 7,700 of 21,600 steps. The extra measurements tell the discriminator how often four styles give nearly the same answer at one place, and which properties of the echo move together. The exported generator still gets one position at a time.
+
+| Validation fit | Combined error | Style spacing | Arrival error | Strength error | Slopes correct |
+|---|---:|---:|---:|---:|---:|
+| First 5,400 steps | .07236 | .817 | .05474 | .05053 | 96.79% |
+| Same game for 21,600 steps | .06855 | .814 | .05305 | .04561 | 96.97% |
+| Adjacent cells | .07167 | .832 | .05735 | .04887 | 96.28% |
+| Same cell twice | .06533 | .784 | .05065 | .04302 | 97.17% |
+| **Intervals** | **.05968** | .939 | .05274 | .04336 | 96.92% |
+
+An ideal spacing ratio is one. The same-cell control had the lowest arrival error and more clumping. Intervals passed both [style checks](compare_renewal.py) and had the lowest combined validation error. The last column tests direction between sites, a different question from the orientation that the network predicts inside a cell.
+
+We then played the chosen fit on seven separate scenes. With the same interpolation on both versions, arrival error fell from .05305 to .04754 and strength error from .03927 to .03527. Slope agreement went from 96.98% to 96.87%. The largest visible difference in the experiment still came from how the player samples the wave.
+
+```sh
+python3 -B training/crossings.py --recipe unified_v21 --seed 0 \
+    --names soundboard --pack 4 --latent 6 --scale .52 --temporal 0 \
+    --steps 21600 --style-critic intervals --out build/board
+python3 -B training/audit_board.py build/first/models build/board --split holdout
+```
+
+Use the original [5,400-step fit](https://github.com/255BITS/musical-screensavers/tree/9f7c582/models) in `build/first/models` to repeat that comparison.
