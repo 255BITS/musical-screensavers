@@ -133,13 +133,6 @@ for (const disable of process.argv.includes('--canvas') ? [true] : [false, true]
     );
     const keys = page.locator('#frets button');
     assert.equal(await keys.count(), 3);
-    if (!disable && process.argv.includes('--overtone-preview')) {
-      await page.locator('#position').evaluate((slider) => {
-        slider.value = 38;
-        slider.dispatchEvent(new Event('input'));
-      });
-      await page.screenshot({ path: 'build/lab-overtones.png', fullPage: true, animations: 'disabled' });
-    }
     for (const key of await keys.all()) await key.click();
     const muted = await inspect();
     assert.ok(
@@ -157,6 +150,19 @@ for (const disable of process.argv.includes('--canvas') ? [true] : [false, true]
     const solo = await inspect();
     assert.ok(solo.peak > 0.2 && solo.repeat < 0.01, 'The break and its reply must replay exactly');
     assert.notEqual(solo.fingerprint, ringing.fingerprint, 'The music changes the response');
+    if (!disable && process.argv.includes('--overtone-preview')) {
+      await page.locator('#position').evaluate((slider) => {
+        // Capture the propagating attack just after the kick at 1.25 s.
+        slider.value = 42;
+        slider.dispatchEvent(new Event('input'));
+      });
+      await page.screenshot({
+        path: 'previews/overtones-lab.jpg',
+        quality: 93,
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
     await page.selectOption('#music', '0');
     await ready();
     assert.deepEqual(errors, []);

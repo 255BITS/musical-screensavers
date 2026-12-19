@@ -1,5 +1,5 @@
 // Let the paired release choose a whole show in real time. The browser is
-// headless. Replay the six scores through the meter and change the title
+// headless. Replay the seven scores through the meter and change the title
 // independently of the viewer so a stuck scene cannot stall the test clock.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

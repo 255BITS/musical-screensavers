@@ -29,6 +29,10 @@ export function scoreExcerpt(score, name, start, song) {
           '24000',
           '-acodec',
           'pcm_s16le',
+          // Keep the FFmpeg version out of the WAV header. It would
+          // change the standalone lab's digest even with identical PCM.
+          '-fflags',
+          '+bitexact',
           '-f',
           'wav',
           'pipe:1',
