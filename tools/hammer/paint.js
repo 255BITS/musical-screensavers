@@ -91,3 +91,51 @@ export function marks(canvas, row, duration, highlight) {
     }
   }
 }
+
+// The first 49 readings are checked against the short run in bundle.mjs.
+// Draw only their shared trace, with a single scale across all eight seeds.
+export function checkpoints(canvas, fit, step, top, floor) {
+  const { c, w, h } = context(canvas);
+  if (w < 80 || h < 60) return;
+  const x = (n) => 40 + ((n - 100) * (w - 64)) / (fit.steps - 100);
+  const y = (error) => h - 27 - ((error - floor) * (h - 39)) / (top - floor);
+  c.font = '11px monospace';
+  c.lineWidth = 1;
+  for (let v = floor; v < top + 0.0001; v += 0.025) {
+    const row = y(v);
+    c.fillStyle = '#243746';
+    c.fillRect(40, row, w - 64, 1);
+    c.fillStyle = '#a4b7c7';
+    c.fillText(v.toFixed(3), 0, row + 4);
+  }
+  for (const at of [4900, 9800, 14700, 19600]) {
+    const col = x(at);
+    c.fillStyle = at === 4900 ? '#ffc07a' : '#a4b7c7';
+    c.fillText(at.toLocaleString('en-US'), col - 19, h - 6);
+    if (at === 4900) c.fillRect(col, 9, 1, h - 35);
+  }
+  c.beginPath();
+  let best = Infinity;
+  for (const [i, error] of fit.curve.entries()) {
+    const col = x((i + 1) * 100);
+    c.fillStyle = (i + 1) * 100 > step ? '#385064' : '#8bd0ff';
+    c.fillRect(col - 1.2, y(error) - 1.2, 2.4, 2.4);
+    if ((i + 1) * 100 > step) continue;
+    if (i) c.lineTo(col, y(best));
+    best = Math.min(best, error);
+    c.lineTo(col, y(best));
+  }
+  c.strokeStyle = '#80efcf';
+  c.lineWidth = 2;
+  c.stroke();
+  c.fillStyle = '#dae7ef';
+  c.fillRect(x(step), 9, 1, h - 35);
+  const mark = (at, error, size, color) => {
+    c.beginPath();
+    c.arc(x(at), y(error), size, 0, Math.PI * 2);
+    c.fillStyle = color;
+    c.fill();
+  };
+  mark(step, fit.curve[step / 100 - 1], 3, '#f1f3ec');
+  mark((fit.curve.indexOf(best) + 1) * 100, best, 4, '#80efcf');
+}

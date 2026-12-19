@@ -18,6 +18,31 @@ function verified(folder, name) {
   return header;
 }
 
+export function checkTrial(h, version, seed, steps, dir) {
+  const expected = {
+    seed,
+    steps,
+    batch: 64,
+    pack: 4,
+    temporal: 3.2,
+    z_dim: 6,
+    condition_scale: 0.73,
+    recipe: 'unified_v' + version,
+    particlegan: commits[version],
+    interface: 'both',
+    sampling: 'attack-pairs',
+  };
+  for (const [k, v] of Object.entries(expected)) assert.equal(h[k], v, dir + ' ' + k);
+  assert.equal(h.coupling, undefined, 'Use the native bank');
+  assert.equal(h.validation.length, steps / 100, dir);
+  h.validation.forEach(([at, error], j) => {
+    assert.equal(at, (j + 1) * 100, dir);
+    assert.ok(Number.isFinite(error) && error > 0, dir);
+  });
+  const choice = h.validation.reduce((a, b) => (b[1] < a[1] ? b : a));
+  assert.equal(choice[0], h.selected, dir);
+}
+
 export function compareSeeds(root, check, longer = false) {
   const felt = verified('models', 'felt');
   console.log('Felt', felt.sha256);
@@ -35,21 +60,7 @@ export function compareSeeds(root, check, longer = false) {
     const dir = root + '/' + (long ? 'long' : 'v' + version) + '-' + seed;
     const steps = long ? 19600 : 4900;
     const h = verified(dir, 'hammer');
-    const expected = {
-      seed,
-      steps,
-      batch: 64,
-      pack: 4,
-      temporal: 3.2,
-      z_dim: 6,
-      condition_scale: 0.73,
-      recipe: 'unified_v' + version,
-      particlegan: commits[version],
-      interface: 'both',
-      sampling: 'attack-pairs',
-    };
-    for (const [k, v] of Object.entries(expected)) assert.equal(h[k], v, dir + ' ' + k);
-    assert.equal(h.coupling, undefined, 'Use the native bank');
+    checkTrial(h, version, seed, steps, dir);
     const observations = check(dir, 30, 'models');
     rows.push({
       version,

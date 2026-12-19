@@ -7,16 +7,18 @@ import { join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { measure } from './measure.mjs';
+import { checkTrial } from '../replicate-attacks.mjs';
 
 const source = 'training/hammer.bin.gz';
 const report = 'training/hammer.json';
 const text = (path) => readFileSync(path, 'utf8');
 const digest = (x, encoding = 'hex') => createHash('sha256').update(x).digest(encoding);
-function voice(dir, name = 'hammer') {
+function voice(dir, name = 'hammer', trial) {
   const data = readFileSync(join(dir, name + '.pgn'));
   const h = JSON.parse(text(join(dir, name + '.json')));
   assert.equal(h.sha256, digest(data));
   assert.equal(h.name, name);
+  if (trial) checkTrial(h, ...trial, dir);
   const { sha256, condition_scale: scale, seed, selected, steps, recipe, interface: input = 'joint' } = h;
   return {
     sha256,
@@ -26,6 +28,7 @@ function voice(dir, name = 'hammer') {
     steps,
     recipe,
     input,
+    curve: trial ? h.validation.map(([, value]) => value) : undefined,
     validation: h.validation.find(([step]) => step === selected)[1],
     w1: h.holdout.w1,
     raw: data.toString('base64'),
@@ -37,7 +40,13 @@ const trials = recording
   ? Object.fromEntries(
       runs.map((k) => [
         k,
-        Array.from({ length: 8 }, (_, i) => voice(join(process.argv[3], k + '-' + (i + 1)))),
+        Array.from({ length: 8 }, (_, i) =>
+          voice(join(process.argv[3], k + '-' + (i + 1)), 'hammer', [
+            k === 'v20' ? 20 : 21,
+            i + 1,
+            k === 'long' ? 19600 : 4900,
+          ])
+        ),
       ])
     )
   : JSON.parse(gunzipSync(readFileSync(source)));
@@ -54,6 +63,10 @@ for (const id of runs) {
     assert.equal(row.seed, i + 1);
     assert.equal(row.scale, 0.73);
     assert.ok(row.selected > 0 && row.selected <= row.steps && row.w1 > 0 && row.validation > 0);
+    assert.equal(row.curve.length, row.steps / 100);
+    assert.equal(Math.min(...row.curve), row.validation);
+    assert.equal((row.curve.indexOf(row.validation) + 1) * 100, row.selected);
+    if (id === 'long') assert.deepEqual(row.curve.slice(0, 49), trials.v21[i].curve);
     // An extended run can keep its early checkpoint. Only that case
     // can legitimately repeat a generator across trials.
     if (id === 'long' && row.selected <= 4900) {

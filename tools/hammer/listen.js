@@ -2,7 +2,7 @@
 import { phrase } from '../../training/ear-training.mjs';
 import { studyBank } from './performance.js';
 import { rate, length, listen, playRows, soundtrack, clicks, fromFile, disagreements } from './music.js';
-import { waveform, marks } from './paint.js';
+import { waveform, marks, checkpoints } from './paint.js';
 
 const $ = (id) => document.getElementById(id);
 const clock = $('clock'),
@@ -76,6 +76,55 @@ function describe() {
   tracks.forEach(({ button }, i) => button.setAttribute('aria-pressed', i === audition));
   dry.setAttribute('aria-pressed', audition < 0);
 }
+const review = $('review'),
+  pass = $('pass'),
+  historyPlot = $('trace');
+for (const opt of seed.options) review.add(new Option(opt.label, opt.value));
+const validation = fits.long.flatMap((fit) => fit.curve);
+const topError = Math.ceil(Math.max(...validation) * 40) / 40;
+const bottomError = Math.max(0, Math.floor((Math.min(...validation) - 0.002) * 40) / 40);
+function inspect() {
+  const step = +pass.value;
+  const i = +seed.value - 1;
+  const short = fits.v21[i],
+    long = fits.long[i];
+  const value = long.curve[step / 100 - 1];
+  const lowest = Math.min(...long.curve.slice(0, step / 100));
+  const selected = (long.curve.indexOf(lowest) + 1) * 100;
+  const summary =
+    'Step ' +
+    format(step) +
+    ' · ' +
+    value.toFixed(5) +
+    ' · Best ' +
+    lowest.toFixed(5) +
+    ' at ' +
+    format(selected);
+  $('best').textContent = summary;
+  pass.setAttribute('aria-valuetext', summary);
+  $('picks').textContent =
+    'By step 4,900 (gold), the best score was ' +
+    short.validation.toFixed(5) +
+    ' at step ' +
+    format(short.selected) +
+    '. ' +
+    (short.selected === long.selected
+      ? 'It held the lead to the end.'
+      : 'The long run reached ' + long.validation.toFixed(5) + ' at step ' + format(long.selected) + '.');
+  checkpoints(historyPlot, long, step, topError, bottomError);
+}
+pass.addEventListener('input', inspect);
+review.addEventListener('change', () => {
+  seed.value = review.value;
+  compare();
+});
+historyPlot.addEventListener('pointerdown', (e) => {
+  const bounds = historyPlot.getBoundingClientRect();
+  const t = (e.clientX - bounds.left - 40) / (bounds.width - 64);
+  pass.value = String(100 + 100 * Math.round(195 * t));
+  inspect();
+});
+new ResizeObserver(inspect).observe(historyPlot);
 function study() {
   const table = $('results');
   const option = +seed.value - 1;
@@ -112,10 +161,12 @@ function study() {
 $('average').addEventListener('change', study);
 function summary(voices) {
   const extended = voices[3];
+  review.value = seed.value;
+  inspect();
   $('selected').textContent =
     extended.sha256 === voices[2].sha256
       ? 'The long run kept step ' + format(extended.selected) + '. The two 0.19.0 rows use identical weights.'
-      : 'With more training, 0.19.0 moved its pick from step ' +
+      : 'More training moved the 0.19.0 checkpoint from step ' +
         format(voices[2].selected) +
         ' to ' +
         format(extended.selected) +

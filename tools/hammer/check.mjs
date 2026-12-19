@@ -82,10 +82,24 @@ try {
   await rows.nth(2).click();
   await page.screenshot({ path: 'build/hammer.png', fullPage: true, animations: 'disabled' });
   await $('#study summary').click();
+  assert.equal(await $('#review').inputValue(), '1');
+  const former = await values();
+  await $('#pass').evaluate((e) => {
+    e.value = '4900';
+    e.dispatchEvent(new Event('input'));
+  });
+  assert.match(await $('#best').textContent(), /Step 4,900/);
+  await $('#pass').press('Home');
+  assert.match(await $('#best').textContent(), /Step 100 .*at 100$/);
+  await $('#pass').press('End');
+  assert.match(await $('#best').textContent(), /Step 19,600/);
+  assert.deepEqual(await values(), former);
   await $('#average').uncheck();
   assert.notDeepEqual(await study(), average);
-  await page.selectOption('#seed', '2');
+  await page.selectOption('#review', '2');
+  assert.equal(await $('#seed').inputValue(), '2');
   assert.match(await $('#selected').textContent(), /identical weights/);
+  assert.match(await $('#picks').textContent(), /held the lead/);
   assert.deepEqual((await study()).slice(6, 9), (await study()).slice(9));
   await $('#average').check();
   assert.deepEqual(await study(), average);
@@ -109,6 +123,7 @@ try {
   assert.notDeepEqual(await study(), average);
   for (let i = 1; i <= 8; i++) {
     await page.selectOption('#seed', String(i));
+    assert.equal(await $('#review').inputValue(), String(i));
     assert.equal((await values()).length, 12);
   }
   await page.selectOption('#clock', 'steady');

@@ -128,6 +128,37 @@
             <tbody id="results"></tbody>
           </table>
         </div>
+        <div class="context practice">
+          <div>
+            <h2>When did training help?</h2>
+            <p>
+              Each dot is a test during training. The line tracks the lowest validation error so far on
+              0.19.0. Only a new low can replace the earlier weights.
+            </p>
+            <label
+              >Training seed
+              <select id="review"></select
+            ></label>
+            <p id="picks"></p>
+            <p>
+              Move the slider to inspect a checkpoint. The listening rows always play the winners at the two
+              full budgets.
+            </p>
+          </div>
+          <div class="plot">
+            <canvas id="trace" aria-label="ParticleGAN 0.19.0 validation history"></canvas>
+            <input
+              id="pass"
+              aria-label="Training steps"
+              type="range"
+              min="100"
+              max="19600"
+              step="100"
+              value="19600"
+            />
+            <output for="pass" id="best"></output>
+          </div>
+        </div>
       </details>
       <footer>
         <span>64 original phrases · 8 paired seeds · 24 training runs</span

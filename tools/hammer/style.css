@@ -460,6 +460,35 @@ canvas {
   font-size: 14px;
   margin-top: 12px;
 }
+.practice {
+  align-items: center;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+#review {
+  width: 90px;
+  padding: 3px 12px;
+}
+.plot {
+  min-width: 0;
+}
+#trace {
+  height: 185px;
+  background: var(--bg);
+  cursor: crosshair;
+}
+#pass {
+  margin: 0 0 0 32px;
+  width: calc(100% - 48px);
+  accent-color: var(--green);
+}
+#best {
+  display: block;
+  text-align: center;
+  margin-top: 4px;
+  font: 12px/1.55 var(--mono);
+  color: var(--green);
+}
 #average {
   accent-color: var(--green);
   width: 16px;
