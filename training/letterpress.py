@@ -40,7 +40,7 @@ TAG = 0x10000
 GLYPHS = [family + str(i) for family in FONTS for i in range(33, 127)] + EXTENSION
 SYMBOLS = ("play", "pause", "affection", "saved", "bin", "brush")
 SIZE = 192
-QUADRATIC = ("relief", "plain-relief", "blank-relief")
+QUADRATIC = ("relief", "plain-relief", "blank-relief", "balance", "local-balance")
 CRITICS = (
     *QUADRATIC,
     "point",
@@ -347,6 +347,16 @@ class Mark:
                     extra = (terms - self.center) @ self.matrix
                     if mode == "blank-relief":
                         extra = torch.zeros_like(extra)
+                    if mode in ("balance", "local-balance"):
+                        # The square of y cannot tell the two bars of '='
+                        # apart. Let D hear which side of the centre this
+                        # *batch* occupies. Both populations vote on their
+                        # own, with no desired answer fed to either one.
+                        # Local control uses just that particle's vote.
+                        vote = (1.8 * (points - self.center[:2])).tanh()
+                        if mode == "balance":
+                            vote = vote.mean(0, keepdim=True)
+                        extra = torch.cat((extra[:, :2] + 0.48 * vote, extra[:, 2:]), 1)
                 elif mode == "null8":
                     extra = points.new_zeros((len(points), 8))
                 elif mode == "null4":

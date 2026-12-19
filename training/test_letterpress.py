@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 import torch
 from inkcheck import islands, prefixes
+from inktrace import bars
 from letterpress import Mark, footprint, printed, relief, screen_angles, section
 
 
@@ -12,6 +13,46 @@ class InkTests(unittest.TestCase):
     def setUp(self):
         self.bars = np.zeros((48, 48), dtype=np.uint8)
         self.bars[:, :14] = self.bars[:, 34:] = 255
+
+    def test_signed_batch_response_keeps_the_same_width_and_input_positions(self):
+        ink = self.bars.T
+        x = torch.linspace(-0.84, 0.84, 64)
+        y = torch.full_like(x, -0.66)
+        upper = torch.stack((x, y), 1)
+        mixed = upper.clone()
+        mixed[32:, 1].neg_()
+        a, b, c = [
+            Mark(ink, None, critic=view).observation()
+            for view in ("relief", "balance", "local-balance")
+        ]
+        first, second = b(upper), b(mixed)
+        self.assertEqual(first.shape, (64, 7))
+        torch.testing.assert_close(second[:, :2], mixed)
+        torch.testing.assert_close(second[:, 4:], a(mixed)[:, 4:])
+        torch.testing.assert_close(c(upper)[0], c(mixed)[0])
+        self.assertGreater(float(second[0, 3] - first[0, 3]), 0.3)
+        torch.testing.assert_close(second.flip(0), b(mixed.flip(0)))
+        # A shared lean has a finite gradient on both sides of the gap.
+        mixed.requires_grad_()
+        b(mixed)[0, 3].backward()
+        self.assertTrue(torch.isfinite(mixed.grad).all())
+        self.assertTrue((mixed.grad[1:, 1] > 0).all())
+
+    def test_unique_particles_can_still_lose_an_entire_bar(self):
+        points = np.column_stack((np.linspace(-0.81, 0.81, 2048), np.full(2048, -0.7)))
+        result = bars(self.bars.T, points)
+        self.assertEqual(
+            (result["distinct"], result["top"], result["bottom"]), (2048, 2048, 0)
+        )
+        points[::2, 1] = 0.7
+        points[0, 1] = 0.0
+        points[1, 0] = 1.0
+        result = bars(self.bars.T, points)
+        self.assertEqual(
+            (result["top"], result["bottom"], result["outside"]), (1023, 1023, 2)
+        )
+        with self.assertRaisesRegex(ValueError, "separated"):
+            bars(self.bars, points)
 
     def test_real_width_survives_rotation_and_detects_a_folded_stroke(self):
         x = torch.linspace(-0.8, 0.8, 64, dtype=torch.float64)

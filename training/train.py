@@ -635,6 +635,23 @@ def unpack(weights):
     return g, nn.Parameter(z.clone())
 
 
+def build_game(subject, formulation, steps, options, sigma, device=None):
+    """One construction for the exported fit and the read-only ink recorder."""
+    recipe = get_recipe(
+        formulation, total_steps=steps, z_dim=2, num_particles=COUNT, batch_size=BATCH, **options
+    )
+    prior = init.deterministic_orthogonal_(recipe.make_prior(sigma=sigma), seed=0)
+    generator = network(2, 0)
+    critic = subject.make_critic(network) if getattr(subject, "critic", "point") != "point" else network(1, 1)
+    observe = subject.observation() if getattr(subject, "observe", False) else None
+    actor = nn.Sequential(generator, observe) if observe is not None else generator
+    if device is not None:
+        actor.to(device)
+        critic.to(device)
+        prior.to(device)
+    return GANTrainer(recipe, actor, critic, prior=prior, seed=0), generator, observe
+
+
 def train(
     name,
     out,
@@ -697,16 +714,8 @@ def train(
         "sampler": "arc-v2" if subject is None else subject.digest,
         **({"critic": subject.critic} if getattr(subject, "critic", "point") != "point" else {}),
     }
-    recipe = get_recipe(
-        formulation, total_steps=steps, z_dim=2, num_particles=COUNT, batch_size=BATCH, **options
-    )
-    prior = init.deterministic_orthogonal_(recipe.make_prior(sigma=sigma), seed=0)
-    generator = network(2, 0)
-    critic = subject.make_critic(network) if "critic" in plan else network(1, 1)
-    observe = subject.observation() if getattr(subject, "observe", False) else None
-    actor = nn.Sequential(generator, observe) if observe is not None else generator
-    trainer = GANTrainer(recipe, actor, critic, prior=prior, seed=0)
-    z0 = prior.z.detach().clone()
+    trainer, generator, observe = build_game(subject, formulation, steps, options, sigma)
+    z0 = trainer.prior.z.detach().clone()
     initial_pts = generator(z0).detach()
     best = math.inf
     curve = []

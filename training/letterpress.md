@@ -150,3 +150,23 @@ python training/letterpress.py --release --names roman176 roman8470 --out build/
 ```
 
 The release check requires matching digests. The original fits ran on two CPU families. A change in numerical kernels can change the chosen checkpoint even with identical seeds. Use the audit for a check of the exact public weights on another machine.
+
+## A failure you can count
+
+Take the equals sign. The [training recorder](inktrace.py) saves every hundredth generator and all 2,048 learned inputs. A point counts toward a bar only when its vertical coordinate is inside that strip of the cropped source and its horizontal coordinate lies inside the mark. The two strips are disjoint. Points in the gap or beyond the crop stay in the denominator.
+
+On CPU the `relief` experiment put 1,678 points on the upper bar at step 800 and **none** on the lower bar. Its best eligible validation checkpoint, step 3,600, had 1,560 above and 12 below. The selected fit failed its independent export check. Across all 76 readings, every point was distinct. At 19 of them one bar was completely empty. This is a loss of a whole mode. It can happen even when the learned inputs and outputs contain no exact duplicates.
+
+The `transverse` experiment turned four pairs of spatial waves across the ink. At its best validation checkpoint, step 6,800, the bars contained 1,017 and 1,031 points. The ordinary player always uses the original two coordinates. Only the training views differ.
+
+The `relief` critic sees position and five centred linear and quadratic terms. We give directions with small variation in the reference ink a stronger signal. This can expose a missing dimension along a narrow diagonal. But a squared vertical coordinate has the same value on either side of the middle of a symmetric equals sign. The other channels could still distinguish the bars. This observation suggests an experiment without establishing the cause of the failure.
+
+For `balance`, each grain votes for its side of the centre on each axis with `tanh(1.8 × signed displacement)`. We add 0.48 times the **mean vote in that minibatch** to the first two of the five extra channels. For `local-balance` we add only that grain's vote. All three critics have the same width. The real and generated populations take separate votes. There is no target count, paired assignment, particle transport or second optimizer. The recorder never sends a measurement back into the game.
+
+```sh
+git worktree add --detach build/v112 v1.12.0
+python3 -B training/inktrace.py --baseline build/v112 --masks build/lightwriting/type.npz \
+    --out build/bars --views relief balance local-balance transverse
+```
+
+Use `--device cuda:0` with a CUDA build of PyTorch to repeat the GPU experiment. To change only the stream of real ink samples, add `--stream-seed` and a new integer and choose a fresh output directory. Keep the same seed for every view in a group.
