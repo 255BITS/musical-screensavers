@@ -1,14 +1,18 @@
 # ParticleGAN in Midwinter Express
 
-Overtones has **568 trained generators** in the full player. The Steam file carries 202 scene, audio and choreography networks, five action symbols and one brush. The full player adds 316 letter generators and 44 more networks for movement and light. Each scene uses a subset. The 457 point and motion generators use `GANTrainer.step`. The other 111 use ParticleGAN's components for conditional training.
+Antiphon has **569 trained generators** in the full player. The Steam file carries 203 scene, audio and choreography networks, five action symbols and one brush. The full player adds 316 letter generators and 44 more networks for movement and light. Each scene uses a subset. The 457 point and motion generators use `GANTrainer.step`. The other 112 use ParticleGAN's components for conditional training.
 
 We replayed the 555 games from Gravity with [ParticleGAN 0.19.0](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0) and kept the [0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) performer when a candidate failed the validation or coverage checks. Each released model identifies its recipe and source commit. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
-Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
+Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
 ![Original checkpoint, 1.0 release and ParticleGAN reindeer from 1.1](../previews/reindeer.png)
 
 The [Overtones tab in the local comparison](../previews/reindeer.html#overtones) also shows the result of giving the reindeer 9,500 steps. The chosen checkpoint moved from step 3,600 to 8,900. At a distance limit of .036, lit outline rose from **97.06% to 97.62%** and lights near the wire rose from **91.50% to 95.02%**. Projected error fell from .01059 to .00987. Both ParticleGAN recipes gave the same weights in the longer matched run. Use `node tools/check-coverage.mjs` to verify all three tabs against the ledger and the player.
+
+## Antiphon
+
+[Follow a beat through 53 scenes](antiphon.md). One more conditional ParticleGAN listens to note spacing. It decides how far the gesture should travel and which part of the picture can answer. The study includes the six training runs, a replay with the timing inputs silenced and measurements of how much of the frame brightens together.
 
 ## Overtones experiments
 
@@ -18,7 +22,7 @@ The [Overtones tab in the local comparison](../previews/reindeer.html#overtones)
 
 [![The Billow validation curves with both selected steps marked](../previews/steps.png)](../previews/steps.html)
 
-Download [When to stop training](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/steps.html) and open it offline. Search for a network or type a character, then move along the curve in 100-step increments. **View picks** goes back to the steps the two trainers chose. **Matched budgets** holds both hardware and time in training steps fixed.
+Download [When to stop training](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/steps.html) and open it offline. Search for a network or type a character, then move along the curve in 100-step increments. **View picks** goes back to the steps the two trainers chose. **Matched budgets** holds both hardware and time in training steps fixed.
 
 All 555 returning networks got a fresh run with at least twice the previous budget. **454** chose a checkpoint beyond the previous budget and **424** had a lower validation error. The first round took 4,167,300 training steps. Another 348 candidates took 4,618,000 steps, including four long Samara experiments. [The ledger](renewal.json) keeps every comparison. We accepted **292 replacements**, retained 263 earlier fits and added 13 new ones.
 
@@ -40,7 +44,7 @@ Run `npm run lab:steps` to rebuild and test the page from the ledger, [validatio
 
 ### How large are the networks?
 
-Each generator has two hidden layers, with 32 or 48 units apiece. The [player](../src/transport/network.js) reads the generator and its learned input table directly. For instance a letter has 1,218 weights and biases plus 4,096 values for the positions of 2,048 particles in latent space. The whole export takes 21,264 bytes. The 568 exports range from 17,452 to 62,652 bytes each. Together they hold **1,033,998 weights and biases** and **2,885,376 latent values**, or 15,682,908 bytes including headers before compression. Training also uses a discriminator that stays off the player.
+Each generator has two hidden layers, with 32 or 48 units apiece. The [player](../src/transport/network.js) reads the generator and its learned input table directly. For instance a letter has 1,218 weights and biases plus 4,096 values for the positions of 2,048 particles in latent space. The whole export takes 21,264 bytes. The 569 exports range from 17,452 to 62,652 bytes each. Together they hold **1,036,054 weights and biases** and **2,887,680 latent values**, or 15,700,360 bytes including headers before compression. Training also uses a discriminator that stays off the player.
 
 ### Choosing a device
 
@@ -580,10 +584,11 @@ python3 -B training/reference.py --verify --all
 
 The [player's meter recordings](gravity.md#replaying-the-experiments) can replace six of the synthesized readings with `--recorded`. The Christmas waltz still needs its local meter file with that option.
 
-[reproduce.py](reproduce.py) checks the SHA-256 of each exported network, reads its training record and prints the commands. It trains only with `--run`. Use `--group points`, `--group motion`, `--group response`, `--group crossings` or `--names` for a subset. The complete run covers 246 generators and takes many hours. The [322 type and action marks](#reproduce-the-lettering) have a separate recipe. Keep the original models in place during reproduction.
+[reproduce.py](reproduce.py) checks the SHA-256 of each exported network, reads its training record and prints the commands. It trains only with `--run`. Use `--group points`, `--group motion`, `--group response`, `--group crossings` or `--names` for a subset. The complete run covers 247 generators and takes many hours. The [322 type and action marks](#reproduce-the-lettering) have a separate recipe. Keep the original models in place during reproduction.
 
 ```sh
-python3 training/reproduce.py --v20-source "$PG18" --v21-source "$PG19" --names bolt shoal hammer fluke
+node training/antiphon.mjs
+python3 training/reproduce.py --v20-source "$PG18" --v21-source "$PG19" --names bolt shoal hammer fluke antiphon
 python3 training/reproduce.py --v20-source "$PG18" --v21-source "$PG19" --run
 python3 training/outline.py --models build/retrained
 python3 training/audition.py --models build/retrained --reef

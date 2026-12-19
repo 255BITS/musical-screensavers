@@ -1,22 +1,33 @@
 # Musical Screensavers
 
-A song title rises through jellyfish, lands on a railway bridge or falls into a black hole. The dots in a capital **G** give it a different swing from a little **i**. When the letters land, watch the light bend and the bottom string ring.
+Watch a bass note pull the bell of a jellyfish in. The long ribbons catch up, then a cymbal combs through the fine threads. When the octopus takes over, the music passes from arm to arm.
 
-[![The six movements of Overtones, from the jellyfish to the moonlit pond](previews/overtones.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/overtones.mp4)
+[![Eight scenes in Antiphon, from the jellyfish to the moonlit koi pond](previews/antiphon.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/antiphon.mp4)
 
-**[Watch Overtones · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/overtones.mp4)** · **[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/midwinter-express-1.13.0.zip) · [Explore transitions](#crossings)
+**[Watch Antiphon · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/antiphon.mp4)** · **[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/midwinter-express-1.14.0.zip) · [Explore transitions](#crossings)
 
-Open the downloaded HTML and press **Space** to hear *Overtones*. Follow a bass note from the bell of a jellyfish into the letters of the song. The title bends as it passes. The same [networks that move the picture](training/overtones.md) played the stereo harmony on this recording. Your own songs play unchanged.
+Open the downloaded player and press **Space** to hear *Overtones*, the recording in this film. The same [networks that move the picture](training/overtones.md) played the stereo harmony on this track. Drop in a song of your own and listen for a fast run, a pause, then the first note after the break. [Antiphon](training/antiphon.md) learns how far to move on each one. Your audio plays unchanged.
 
-**Play your name.** Open the [offline lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/crossings-lab.html), choose **Weight**, set **Motion** to **Both** and **Music** to **Title music**. Type your name, turn on sound and press **Play**. Six notes come in from one scene. The other answers with the letters in reverse order.
+<details>
+<summary>See what a bass note, a middle note and a high note move</summary>
+
+Follow the koi across the first row. The bass bends their tails, the melody cups the fins, and the treble sends rings across the surface. In the next row the pupil, fibres and outer edge of the iris answer separately. The colours mark where the picture changed with the camera held still.
+
+![Six motion studies showing the response to bass, midrange and treble in the pond, iris, octopus, piano, jellyfish and fireplace](previews/antiphon-voices.jpg)
+
+[Read the listening guide](training/antiphon.md#listening-notes) · [See the software drawings](previews/antiphon-paper.jpg) · [See the coils, planet and rose window](previews/antiphon-orbits.jpg)
+
+</details>
+
+**Play your name.** Open the [offline lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/crossings-lab.html), choose **Weight**, set **Motion** to **Both** and **Music** to **Title music**. Type your name, turn on sound and press **Play**. Six notes come in from one scene. The other answers with the letters in reverse order.
 
 **N** moves to the next track, **Y** changes the scene and **Z** restores a song removed from the local queue. Drop your own files to hear them. Nothing is uploaded or deleted from disk.
 
-The collection has 44 music visuals, nine seasonal scenes and 12 ways to move between them. The images run live in WebGL2 or Canvas. The show works offline, with or without sound. [Watch Afterimages · 53 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.10.0/afterimages.mp4)
+The collection has [44 music visuals and nine seasonal scenes](training/antiphon.md#listening-notes) with 12 ways to move between them. The images run live in WebGL2 or Canvas. The show works offline, with or without sound. [Watch Afterimages · 53 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.10.0/afterimages.mp4)
 
 ## Now Playing
 
-[![The song title Electric Reef and three tiny octopuses carrying Pause, Favorite and Trash](previews/now-playing.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/now-playing.html)
+[![The song title Electric Reef and three tiny octopuses carrying Pause, Favorite and Trash](previews/now-playing.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/now-playing.html)
 
 Watch your song’s name gather out of sparks, ripple on a beat and drift away. Snowy railcars carry Pause, Favorite and Trash. A wave rolls across the tracks, and the railcars become jellyfish. Each scene has its own [playable objects](PLAYER.md). The buttons stay under your thumb throughout the transition.
 
@@ -26,7 +37,7 @@ In the paired **Framework Home** app on Bazzite, start **Music visuals** or **Sc
 
 [![The title Midwinter Waltz forms in gold next to a miniature train with three playable railcars](previews/now-playing-railway.jpg)](PLAYER.md)
 
-[Overtones](training/overtones.md) adds 13 ParticleGANs. A kick, a bowed note and the brush of a cymbal travel through each scene at different speeds. The strings can carry several notes at once. A change of scene gives the same note a different shape. When the title leaves, its particles can sink into a lake, curl off a tentacle or break into slivers of glass.
+[Watch Overtones · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/overtones.mp4). The [original film](training/overtones.md) introduced 13 ParticleGANs. A kick, a bowed note and the brush of a cymbal travel through each scene at different speeds. The strings can carry several notes at once. A change of scene gives the same note a different shape. When the title leaves, its particles can sink into a lake, curl off a tentacle or break into slivers of glass.
 
 [Watch Gravity · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.12.0/gravity.mp4). Its [score](tools/gravity.py) uses the points of each character to tune an instrument. [Gravity](training/gravity.md) introduced 49 ParticleGANs. A word arrives from a local feature of the picture and can leave through a different one after a transition. Neighbours share momentum. The passing type briefly bends the light underneath it.
 
@@ -38,7 +49,9 @@ The music titles keep one serif face through scene changes and skips. [128 more 
 
 Most of the time the scene has the screen to itself. The buttons dim after a few seconds. The progress line stays bright when the player supplies a clock. Bass leaves marks below it, higher notes above. A passing title sets earlier notes ringing. Skipping ahead leaves space for the music the player missed. Press the D-pad to bring back the title. The first press still moves the selection.
 
-Large shapes ease into a kick while small lights catch the attack. In a [matched replay of 45 returning scenes](training/afterimages.md#keeping-the-beat-without-a-jump), 12 large changes in 1.9 fell to zero in 1.10 across 50,490 frame comparisons. The bass lights caught all 56 scored kicks in each of 16 seeded runs.
+The beat bends and turns objects. Broad light follows the phrase, with a [rare glint for a strong chord](training/antiphon.md#what-catches-the-light). We replayed seven passages in each of the 53 scenes. The median peak change in whole-picture brightness over 100 ms [fell by 90% in WebGL and 91% in Canvas](training/antiphon.md#how-we-checked-the-light) from v1.13 to v1.14.
+
+In an earlier [matched replay of 45 returning scenes](training/afterimages.md#keeping-the-beat-without-a-jump), 12 large changes in 1.9 fell to zero in 1.10 across 50,490 frame comparisons. The bass lights caught all 56 scored kicks in each of 16 seeded runs.
 
 ## Crossings
 
@@ -69,12 +82,15 @@ The [director](src/transitions/direction.js) considers both scenes and the curre
 | Weave | The two pictures interlace in a moving over-and-under pattern. |
 | Comet | A bright head curves across the frame and leaves the new scene in its wake. |
 
+Follow one note across the cut. In a spiral it moves from blade to blade. In a weave, threads on top answer the ones underneath. Both sides of the comet’s tail move together. [See where to look in all twelve transitions.](training/antiphon.md#who-answers-during-a-transition)
+
 The player avoids the last three transitions. Every 18 consecutive handoffs include all 12 styles. Automatic changes take about 2.3 to 3.2 seconds. The animation on a **Y** skip within the gallery takes 1.34 seconds once the new scene is ready. Both scenes keep moving. At a calendar change the player captures the previous picture without its old date, even if a transition is already in progress. The midnight countdown has a shorter handoff.
 
-[![Polar lights part into petals around a nautilus. The diagram on the right traces the 80 separate flights.](previews/afterimages-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/crossings-lab.html)
+[![Polar lights part into petals around a nautilus. The diagram on the right traces the 80 separate flights.](previews/afterimages-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/crossings-lab.html)
 
-**[Download the transition lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/crossings-lab.html)** and open it locally. Pick two stills, a transition and a music excerpt. Scrub through the cut, then try the six views. Sound starts off.
+**[Download the transition lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/crossings-lab.html)** and open it locally. Pick two stills, a transition and a music excerpt. Scrub through the cut, then try the seven views. Sound starts off.
 
+- **Antiphon** plays the same notes twice. Both sides know the pitch and strength. On the left the generator also knows the timing of recent notes. Choose *Jellyfish*, *Octopus*, *Fireflies* and the *Overtones* recording, then scrub to 2.1 seconds. Drag along the eight rows under either diagram. Each row follows one arm, clockwise from the white dot.
 - **Overtones** lets you mute the visual response to bass, mids and treble separately. Pick the *Overtones* excerpt and scrub through the kick at 1.25 seconds.
 - **Timing** compares the trained clock with simple easing.
 - **Music input** plays the same variation with and without an audio signal to the networks.
@@ -82,13 +98,15 @@ The player avoids the last three transitions. Every 18 consecutive handoffs incl
 - **Lettering** lets you type a title and follow one letter through the change of scene. The lab holds the first phrase in view for the whole crossing.
 - **Weight** plays the same music and lighting cues twice. Scrub through an arrival or departure to see how the extra networks keep the letters together.
 
-[![Three waveforms and the scene they play through in the Overtones study](previews/overtones-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/crossings-lab.html)
+[![The same transition between jellyfish and octopus with and without the timing of preceding notes. Eight spokes show where each voice goes.](previews/antiphon-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/crossings-lab.html)
 
-[![Two versions of the same title in the Weight study](previews/gravity-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/crossings-lab.html)
+[![Three waveforms and the scene they play through in the Overtones study](previews/overtones-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/crossings-lab.html)
+
+[![Two versions of the same title in the Weight study](previews/gravity-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/crossings-lab.html)
 
 Select **Weight**, set **Motion** to **Both** and try *Moonlit Tide*. For a fixed soundtrack, choose **Gravity**. To hear the letters, choose **Title music**. Try *iiiiii*, then *WWWWWW*. Swap the scenes and listen for the change in how the notes land. [How the instrument works](training/gravity.md#play-your-name)
 
-[![The title Cœur de mer crosses from jellyfish to a moonlit lake. The lens shows all 2,048 points of œ and the 682 selected for this line.](previews/lightwriting-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/crossings-lab.html)
+[![The title Cœur de mer crosses from jellyfish to a moonlit lake. The lens shows all 2,048 points of œ and the 682 selected for this line.](previews/lightwriting-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/crossings-lab.html)
 
 Select **Jellyfish → Moon lake**, **Wave** and **Lightwriting**. In **Lettering**, choose **2 · œ**. The mint points on the grid are the ones that reach the screen. The lens beside them follows those same points as the light changes. Switch the music to **Quiet** and scrub back to the same instant. The [character generator](training/letterpress.md) stays fixed while the strokes react to what they hear.
 
@@ -235,7 +253,7 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 ## Install or restore
 
-For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/midwinter-express-1.13.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
+For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/midwinter-express-1.14.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
 The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
@@ -278,6 +296,8 @@ DATE=2027-07-09 SCENE=octopus MUSIC=1 npm run preview -- 1280 720 0 3 9
 
 Use monotonically increasing times in seconds. Other winter values of `SCENE` are `railway` and `hearth`. QA previews default to December 17. Set `DATE` to a local timestamp such as `2026-12-24T12:00:00` and omit `SCENE` to exercise the calendar. This sets the preview browser's clock only. The screenshots go to `build/frames`. `npm run movie` synthesizes the original demo waltz, analyzes it through the same playback meter and renders 3,168 video frames on a 60 Hz timeline, with a fresh draw for each railway frame. It also requires NumPy, an H.264-capable Chromium WebCodecs encoder and FFmpeg. The movie illustrates one run with shorter visits and chosen cuts. It is never installed into Steam.
 
+`npm run movie:antiphon` makes the eight-scene cut at 1080p30. `npm run check:antiphon` decodes it and checks timing, motion and stereo sound. Run `sh tools/trailer/antiphon.sh` to extract the eight frames above. `npm run check:articulation` tests each register in each scene, then plays a drum pattern with the cameras moving. [The study](training/antiphon.md) includes Canvas, the recordings and all twelve transitions. To measure a complete set with the music and animation clocks locked to 30 fps, run `npm run player:demo` and `node tools/check-set.mjs`. Add `--canvas` for the software drawings.
+
 `npm run movie:overtones` renders twelve scenes at 1080p30. `npm run check:overtones` checks the soundtrack, frame count and changes in the image. `npm run lab:steps` builds the offline training plots and tests them in Chromium. `npm run lab:hammer` builds the [listening test](training/hammer.md) and checks audio, scoring and layout offline. `npm run check:hammer` also replays all 4,800 combinations from the saved weights.
 
 `npm run movie:gravity` creates the [six-part score](tools/gravity.py) and the Gravity film at 1080p30. `npm run check:gravity` checks each frame and the audio. See [Gravity](training/gravity.md) for the matched recording, momentum and contrast tests.
@@ -295,13 +315,15 @@ SEED=1709 WIDTH=1920 node tools/check-host.mjs --rotation
 SEED=1709 WIDTH=960 node tools/check-host.mjs --rotation --canvas
 ```
 
+To measure the light across [a continuous music rotation](training/antiphon.md#one-unbroken-set), run `node tools/check-set.mjs` and `node tools/check-set.mjs --canvas` after building the QA viewer and the seven scores. The test samples every frame, including the joins between scenes.
+
 Use `npm run check:response` to replay 24 variations of all 44 music visuals and check each music network's effect on the picture. Use `npm run check:phrasing` to measure the idle, focused and recalled controls on wide and compact screens. `npm run check:infinity` checks the fractal joins and the brightness at the edges. `npm run check:disc` samples both sides of the black hole's shadow at nine camera positions. Run `SEEDS=48 SCENE=manta npm run check:wings` to check the silhouettes against the camera frame. Use `silks` for butterflies and `helix` for the crown and figure eight. Use `npm run check:masks` to compare the moving edges on WebGL and Canvas.
 
 Run `npm run movie:player` to render the [Now Playing clip](tools/movie-player.mjs) at 1080p30 with hardware WebGL and FFmpeg with libx264. It uses the real controls with a demonstration track. Play starts the final 24 seconds of *Electric Reef*. The favorite press lands midway through a wave. The trash prompt stays on Cancel until Back dismisses it. The renderer checks the song clock, focus and button position. `npm run check:player-movie` decodes all 750 frames of `previews/now-playing.mp4` and checks motion and audio timing.
 
 `npm run movie:crossings` synthesizes the [Crossings score](tools/crossings_score.py), analyzes its spectrum and renders twelve transitions at 1080p30. `npm run check:crossings` decodes all 1,920 frames and checks the stereo mix. Run `DENSE=1 node tools/crossings.mjs` after a QA build to inspect every frame of eight manual transitions on both renderers. The [pixel tests](tools/crossings.mjs) check the exact entry and exit, motion on repeated timestamps, retention of detail from both scenes and how much the midpoint differs from a flat dissolve.
 
-`npm run lab:crossings` captures all 53 scenes, builds five scores and writes `build/crossings-lab.html`. Use `npm run check:lab -- --preview` to test both renderers and recreate the flight and lettering previews. The lab includes the 15 transition networks, the musical response and lettering models, scene stills and seven excerpts plus silence. Add `--weight-preview` for the **Weight** comparison or `--overtone-preview` for the kick in **Overtones**. The [lettering study](tools/lab/lettering.js) measures the light on each still and samples the moving edge at each meter location. `npm run check:lab` exercises playback, endpoints, scrubbing, local audio, the particle lens and offline behavior. Add `-- --atlas` to check every music character across 53 pairs of scenes. Run `node tools/lab/hold.mjs` to [measure letter movement](training/lightwriting.md#how-much-does-a-readable-letter-move) with and without music. `node tools/lab/motion.mjs` compares the actual frame changes with and without learned timing. Set `CANVAS=1` to test the fallback. The experiment and film are separate downloads and stay out of the TV bundle.
+`npm run lab:crossings` captures all 53 scenes, builds five scores and writes `build/crossings-lab.html`. Use `npm run check:lab -- --preview` to test both renderers and recreate the flight and lettering previews. The lab includes the 15 transition networks, the musical response and lettering models, scene stills and seven excerpts plus silence. Add `--weight-preview` for the **Weight** comparison, `--overtone-preview` for the kick in **Overtones** or `--antiphon-preview` for the close view of the arms. The [lettering study](tools/lab/lettering.js) measures the light on each still and samples the moving edge at each meter location. `npm run check:lab` exercises playback, endpoints, scrubbing, local audio, the particle lens and offline behavior. Add `-- --atlas` to check every music character across 53 pairs of scenes. Run `node tools/lab/hold.mjs` to [measure letter movement](training/lightwriting.md#how-much-does-a-readable-letter-move) with and without music. `node tools/lab/motion.mjs` compares the actual frame changes with and without learned timing. Set `CANVAS=1` to test the fallback. The experiment and film are separate downloads and stay out of the TV bundle.
 
 `npm run movie:reef` renders the [Electric Reef edit](tools/cut.mjs) and [original score](tools/electric_reef.py) at 1080p30. `npm run check:reef` decodes all 1,920 frames, checks motion, verifies timing and checks the stereo mix. `npm run check:gestures` tests the response to the scored kick pattern with 16 different styles, with and without the monitor filter.
 
@@ -313,15 +335,15 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 53 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **568 trained generators**. The standalone Steam viewer carries 202 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 53 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **569 trained generators**. The standalone Steam viewer carries 203 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
-[Explore the validation curves](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/steps.html) from all 555 returning networks. The first round gave each fit at least twice as long. **454** chose a step beyond the previous budget. After the [coverage and motion checks](training/README.md#what-did-the-longer-training-buy), we kept 292 replacements and 263 originals. Choose **Matched budgets** to compare two ParticleGAN releases on the same hardware. Try [Samara](training/conditioning.md) to see why a split input can change the result, or [follow a single stroke](training/letterpress.md) to see why a lower error can still lose part of a letter.
+[Explore the validation curves](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/steps.html) from all 555 returning networks. The first round gave each fit at least twice as long. **454** chose a step beyond the previous budget. After the [coverage and motion checks](training/README.md#what-did-the-longer-training-buy), we kept 292 replacements and 263 originals. Choose **Matched budgets** to compare two ParticleGAN releases on the same hardware. Try [Samara](training/conditioning.md) to see why a split input can change the result, or [follow a single stroke](training/letterpress.md) to see why a lower error can still lose part of a letter.
 
-**[Did it hear the beat?](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/hammer.html)** Open the listening test, press **Play** and choose **Next difference**. Switch between the screensaver and three experimental note detectors to hear their strikes over the same music. Try a recording of your own to hear the effect of switching from a full meter to three bands or changing the training seed. Open **All 64 phrases** to see what changed when we quadrupled the training budget.
+**[Did it hear the beat?](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/hammer.html)** Open the listening test, press **Play** and choose **Next difference**. Switch between the screensaver and three experimental note detectors to hear their strikes over the same music. Try a recording of your own to hear the effect of switching from a full meter to three bands or changing the training seed. Open **All 64 phrases** to see what changed when we quadrupled the training budget.
 
-[![Four rows of detected notes across a short musical phrase](previews/hammer.png)](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/hammer.html)
+[![Four rows of detected notes across a short musical phrase](previews/hammer.png)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/hammer.html)
 
-Three more offline studies let you see where the training made a difference. [Samara](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/samara.html) plays the same departing title through three networks. [Afterglow](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/afterglow.html) follows neighbouring particles as a note hits. [Ink under glass](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/ink.html) shows when a network lost a stroke and which change brought it back.
+Three more offline studies let you see where the training made a difference. [Samara](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/samara.html) plays the same departing title through three networks. [Afterglow](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/afterglow.html) follows neighbouring particles as a note hits. [Ink under glass](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/ink.html) shows when a network lost a stroke and which change brought it back.
 
 ### What runs each frame
 
@@ -355,6 +377,10 @@ For Christmas, [Program](src/program.js) uses `overture` with recent history and
 Twenty-nine scene point generators provide shapes and particle clouds. The `cadence` model samples motion compatible with the current spectrum. The `drowse` model gives the cat a different wake time, tempo and pose. The Christmas models were trained on synthetic examples. Three.js, articulated geometry, physics, camera rules and shaders turn the samples into an animation. The [Canvas Christmas album](src/holidays/folio.js) shares the same program, verse selection, train arrangement and cat performance. It renders them as animated paper cutouts and draws the lake's flying sculptures with a smaller flock. In both versions, the tabby can watch a star, a butterfly or a snow crystal, track its flight and bat it away.
 
 ### What the music changes
+
+[Antiphon](training/antiphon.md) listens to the spaces between notes. In a quick run the next arm can take a short step. A different voice answering a moment later can turn back toward the first. The key, string or fin that started moving finishes its stroke even when another note arrives. [The same three voices](src/radio/stroke.js) carry through a scene change. A low note bows a flight of particles, a middle note pushes along it and a high one parts the tail.
+
+The scene gives that motion a body. A train car bobs on its suspension while its wheels stay on the rails. A fish flicks its tail and the fin follows. A drop of ferrofluid grows longer and thinner. Across large surfaces the light follows the phrase. Strong chords can briefly catch polished edges, with at least 5.5 seconds between these accents across both sides of a transition.
 
 Every music visual feeds the original two [conditional ParticleGANs](src/radio/response.js) twelve frequency bands, two attack signals and two changes relative to recent levels. At 30 Hz, `downbeat` controls quick changes such as a contracting pupil, the height of solar arcs and bright strands sliding through a fold of silk. `afterglow` shapes slower changes in color, twist, focus and depth. A learned style drifts between phrases. The same note can get a different interpretation each time.
 
