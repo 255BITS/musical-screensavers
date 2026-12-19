@@ -10,7 +10,7 @@ In **Framework Home** on the paired Bazzite TV, start either animation and use t
 
 Update the [Framework Home TV dashboard](https://github.com/255BITS/framework-home/tree/main/bazzite) for the controls. Its Shared library remembers favorites. Trash asks for confirmation and moves the named song to **Deleted** across the house. Restore it from **Music → Deleted**. An unrecognized source can drive the visuals without library access. Steam's own idle screen still dismisses on input.
 
-For an independent player with seven included tracks, download [now-playing.html](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/now-playing.html) and open it locally. Press Space to begin. See [PLAYER.md](PLAYER.md) to use your own callbacks or add the optional heart and trash buttons.
+For an independent player with seven included tracks, download [now-playing.html](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/now-playing.html) and open it locally. Press Space to begin. See [PLAYER.md](PLAYER.md) to use your own callbacks or add the optional heart and trash buttons.
 
 ## Install in Steam Game Mode
 
@@ -35,7 +35,7 @@ python3 tools/audio-install.py
 systemctl --user is-active midwinter-audio.service
 ```
 
-Start music before or during the saver. The helper checks the active playback output while the saver is open. It never requests a microphone. The latest levels stay in one local file. The helper never saves audio samples or changes the output or volume. Any audio routed through Bazzite can animate the lights.
+Start music before or during the saver. The helper checks the active playback output while the saver is open. It never requests a microphone. The latest levels stay in one local file. The helper never saves audio samples or changes the output or volume. Any audio routed through the monitored Bazzite output can move the scene.
 
 If the scene stays quiet, run `pactl list short sink-inputs` in a terminal while a song plays. Music played on another device needs to reach Bazzite. For Framework Home, choose **Play on → Soundbar** from the TV or laptop. **This browser** on a laptop plays only there. Direct hardware output can bypass the system mixer.
 

@@ -10,9 +10,13 @@ The selected control gets the brightest light. Leave the controls alone for just
 
 ## Follow the beat
 
+Try **Jellyfish** and **Octopus** with a track that leaves a little room between the drums and the melody. Bass squeezes the bell. The long and short threads take different cues. On the octopus, follow a bend all the way from the base of one arm to the suckers at its tip. The next arm to move depends on what just played. The flow continues while the controls change shape. The [listening notes for all 53 scenes](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/training/antiphon.md#listening-notes) point out the smaller details, from the train’s suspension to the tips of a manta’s fins.
+
+To see the timing change on its own, choose **Antiphon** in the lab and play the *Overtones* excerpt. The two little diagrams show how strongly each of eight arms receives the bass, mids and treble. On the right the new network takes each note as if it followed a rest. Drag along the rows under either picture to find where each arm picked up a note. The diagrams appear only in the lab. [See how this works](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/training/antiphon.md).
+
 Look along a title when a note lands. The bass and middle voices travel from opposite ends of the line. The treble opens out from its centre. The same travelling waves catch the edges of the picture behind it. Each scene has its own places for the notes to start. If the scene changes, the next picture picks up the notes already in flight.
 
-In the [offline lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/crossings-lab.html), choose **Overtones** as both the view and the music. Switch **Bass** off and on near 1.25 seconds to see exactly what the kick changes. The buttons in this view only change the picture. The soundtrack stays the same.
+In the [offline lab](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/crossings-lab.html), choose **Overtones** as both the view and the music. Switch **Bass** off and on near 1.25 seconds to see exactly what the kick changes. The buttons in this view only change the picture. The soundtrack stays the same.
 
 ## Try the controls
 
@@ -20,7 +24,7 @@ When music is audible, the played section remembers up to 192 short impressions.
 
 ![One passage on six different strings](previews/gravity-string.png)
 
-[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/now-playing.html) and open it in a browser. It starts paused with seven original scores. Press **Space** to start *Overtones*. The six movement titles share a single favorite and playback position. No account or server is needed.
+[Download the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/now-playing.html) and open it in a browser. It starts paused with seven original scores. Press **Space** to start *Overtones*. The six movement titles share a single favorite and playback position. No account or server is needed.
 
 | Action | Controller in Framework Home | Keyboard |
 | --- | --- | --- |
@@ -143,11 +147,11 @@ window.addEventListener('keydown', onKey)
 
 If the host handles a separate shortcut, call `controls.wake()` on that press to restore the buttons. Pass `true` to request the song name too. `controls.key()` does this for navigation and playback. Playback updates and scene changes leave the idle timer alone.
 
-The [player builder](tools/attach-player.mjs) includes the archive and all 84 lettering and motion networks for local and self-hosted players. Calling `Midwinter.connect()` directly on a bare Steam file uses its smaller onboard set of 40. The Steam copy fits the 8 MiB viewer limit. Its automatic idle mode has no song metadata. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The [PGF2 archive](https://github.com/255BITS/musical-screensavers/blob/v1.13.0/training/letterpress.md) supplies 222 characters for the music titles and 94 for prompts. The reader also accepts the original PGF1 archive. The brush handles the remaining characters and keeps joining scripts together. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
+The [player builder](tools/attach-player.mjs) includes the archive and all 84 lettering and motion networks for local and self-hosted players. Calling `Midwinter.connect()` directly on a bare Steam file uses its smaller onboard set of 40. The Steam copy fits the 8 MiB viewer limit. Its automatic idle mode has no song metadata. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The [PGF2 archive](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/training/letterpress.md) supplies 222 characters for the music titles and 94 for prompts. The reader also accepts the original PGF1 archive. The brush handles the remaining characters and keeps joining scripts together. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
 
 The scene cue can include a `strings` field with 108 bytes of wave samples. Forward it with the rest of the cue. Hosts without that field can still use the same controls and title renderer. No additional callbacks are required.
 
-Keep the [transport files](src/transport/) together when updating a host. The title reads the picture’s colours from a 32 × 18 sample and follows a 64 × 10 map of the transition. The viewer can also send a waterline and reserve space for a seasonal greeting. The [lighting and lettering networks](https://github.com/255BITS/musical-screensavers/blob/v1.13.0/training/lightwriting.md) operate in the player, so it can draw a line across two scenes without handing the song name to the viewer. The same callbacks and focused buttons remain active throughout.
+Keep the [transport files](src/transport/) together when updating a host. The title reads the picture’s colours from a 32 × 18 sample and follows a 64 × 10 map of the transition. The viewer can also send a waterline and reserve space for a seasonal greeting. The [lighting and lettering networks](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/training/lightwriting.md) operate in the player, so it can draw a line across two scenes without handing the song name to the viewer. The same callbacks and focused buttons remain active throughout.
 
 For a separate trusted player page, the optional third argument to `mountPlayer` lets the letters bend the image they touch. The renderer advertises `refraction === 1` on a scene cue. Route only its 16-byte optical reply to that same frame. For example, with an iframe called `viewer` and its trusted origin in `origin`, replace the mount and scene forwarding above with this code.
 
