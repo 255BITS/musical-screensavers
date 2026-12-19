@@ -488,7 +488,27 @@ def neighbours(cloud, distance, eye):
     return center, (variance.clamp_min(0) + 1e-6).sqrt()
 
 
+def response_change(cues, poses, eye, name):
+    """Change the request without changing its level, style bank or temperature."""
+    # Shift tone in isolation, then accent and rise together. These are
+    # two counterfactual questions about the *same* 63 neighbouring rows.
+    offsets = cues.new_tensor([[0, 0.32, 0, 0], [0, 0, 0.30, 0.21]])
+    queries = cues[:, :, None, :] + torch.cat((offsets, -offsets), 0)
+    probes = queries.clamp(-1, 1) - cues[:, :, None, :]
+    # Distance to each candidate row up to a query-only constant.
+    # Form it with a product so the probe stack stays small.
+    base = (cues[:, :, None] - cues[:, None]).square().sum(-1, keepdim=False)
+    delta = probes.flatten(1, 2) @ cues.transpose(1, 2)
+    logits = (
+        2 * delta.view(*probes.shape[:3], -1) - base[:, :, None, :]
+    ) / temperature(cues[:, :, None, :], name)
+    weights = torch.softmax(logits - 10000 * eye[:, None, :], -1)
+    change = (weights[:, :, :2] - weights[:, :, 2:]).flatten(1, 2) @ poses
+    return change.reshape(-1, 16)
+
+
 GROUPED = (
+    "answer",
     "listening",
     "silent",
     "curvature",
@@ -582,7 +602,7 @@ class Neighborhood(nn.Module):
                     turns,
                 ]
             )
-        if self.features in {"cross", "forte", "listening", "silent"}:
+        if self.features in {"cross", "forte", "listening", "silent", "answer"}:
             # For a director, each row is four music coordinates followed
             # by eight pose coordinates. Expose their products to D so it
             # can test which motion belongs to each musical condition.
@@ -597,6 +617,9 @@ class Neighborhood(nn.Module):
                 # The loss and the inputs to G stay the same.
                 products = 2.4 * products
             context.append(products.reshape(count, 32))
+        if self.features == "answer":
+            cues, poses = cloud.split((4, 8), -1)
+            context.append(response_change(cues, poses, unseen, self.name))
         if self.features in {"listening", "silent"}:
             # Each row plays the role of an incoming cue. Can the other
             # 63 rows supply that pose and still offer more than one

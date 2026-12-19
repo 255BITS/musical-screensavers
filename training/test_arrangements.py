@@ -103,10 +103,31 @@ class NeighborhoodTests(unittest.TestCase):
                     view[i, -8:], (spread[0].square() + 1e-6).sqrt()
                 )
 
+    def test_answer_changes_the_question_on_the_same_other_styles(self):
+        rng = torch.Generator().manual_seed(58)
+        points = 2 * torch.rand(64, 12, generator=rng) - 1
+        for name in ("medusa", "setlist"):
+            reply = Neighborhood("answer", name)(points)[:, -16:]
+            for i in (0, 17, 63):
+                other = torch.cat((points[:i], points[i + 1 :]))
+                for j, change in enumerate(((0, 0.32, 0, 0), (0, 0, 0.3, 0.21))):
+                    delta = torch.tensor(change)
+                    queries = torch.stack(
+                        [points[i, :4] + delta, points[i, :4] - delta]
+                    ).clamp(-1, 1)
+                    main, _ = statistics(other, queries, name)
+                    torch.testing.assert_close(
+                        reply[i, 8 * j : 8 * (j + 1)],
+                        main[0] - main[1],
+                        atol=2e-6,
+                        rtol=1e-5,
+                    )
+
     def test_new_views_are_local_and_can_reject_coincident_neighbours(self):
         rng = torch.Generator().manual_seed(311)
         for feature, control, width in (
             ("listening", "silent", 12),
+            ("answer", "silent", 12),
             ("curvature", "flat", 8),
         ):
             x = torch.rand(64, width, generator=rng, requires_grad=True)
