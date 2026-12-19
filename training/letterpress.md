@@ -72,6 +72,32 @@ The [PGF2 archive](../models/letterpress/alphabets.bin) retains the original 188
 
 The player uses the 222 serif characters for songs and the 94 sans characters for prompts. The five action symbols and the brush have six separate generators. A space uses an advance. The [typesetter](../src/transport/press.js) normalizes combined accents. For a character outside the book, or a script that needs joining, local font shaping supplies spans for the learned brush. The lab identifies that case. The brush generates the deposits, and the local font supplies the letter shape. The [manifest](../models/letterpress/marks.json) records the training and checks for each of the 322 generators.
 
+## Which way do the strokes run?
+
+The two bars of **=** mostly change the amount of ink as you move vertically. Turn the mark on its side and the same changes happen horizontally. Can the discriminator use this hint to find a missing stroke?
+
+[The screen experiment](letterpress.py) finds a strong spatial frequency in each of four bands of the training mask's Fourier spectrum. It keeps four directions and wavelengths. Neither the amplitude nor the phase of the original ink is retained. Moving the ink around the grid with wraparound leaves all four choices unchanged.
+
+For each **individual point**, the discriminator receives its position and four sine and cosine pairs evaluated at those frequencies. Each pair has the same maximum slope of 1.2 in the direction of travel. Real and generated particles undergo the same operation. The generator still has two outputs. Only the adversarial game changes its weights and prior.
+
+The `transverse` control turns the four directions through a right angle and retains every wavelength. The `hatch` control uses fixed horizontal, vertical and diagonal waves. The `null8` control supplies eight zeros. Each version has the same discriminator width. The trial compares full networks by the same validation and printing rules as other marks. No Fourier transform, mask or stored stroke direction goes into the viewer.
+
+After preparing the masks, use a pinned 0.19.0 environment to repeat the four treatments.
+
+```sh
+python -B training/reference.py --extract
+for view in screen transverse hatch null8
+do
+    python -B training/renew.py --groups marks --critic "$view" \
+        --baseline build/gravity-library --out "build/print/$view" \
+        --names roman61 roman37 brush roman176 roman105 roman8230 roman65 grotesk107
+done
+python -B training/compare_renewal.py --groups marks \
+    --baseline build/gravity-library --masks build/marks.npz \
+    --candidates build/print/screen build/print/transverse build/print/hatch build/print/null8 \
+    --names roman61 roman37 brush roman176 roman105 roman8230 roman65 grotesk107 --report build/print/study.json
+```
+
 ## Reproduction
 
 Run from the repository root. See the [font requirements](README.md#reproduce-the-lettering) and [pinned Python environment](README.md#reproduce-locally). The audit reads masks and the shipped bytes using NumPy. It checks the model and mask digests, layout, reference outputs, coverage and component reports. The independent W1 scores are recorded at training time.

@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 import torch
 from inkcheck import islands, prefixes
-from letterpress import Mark, footprint, printed
+from letterpress import Mark, footprint, printed, screen_angles
 
 
 class InkTests(unittest.TestCase):
@@ -84,6 +84,39 @@ class InkTests(unittest.TestCase):
         self.assertEqual(sizes[32][0], 0)
         self.assertEqual(sizes[48][0], 1)
 
+    def test_unknown_critic_cannot_be_silently_trained_as_polar(self):
+        with self.assertRaisesRegex(ValueError, "Unknown mark critic"):
+            Mark(self.bars, None, critic="typo")
+
+    def test_screen_retains_frequencies_without_target_phase_or_intensity(self):
+        waves = screen_angles(self.bars)
+        self.assertEqual(waves.shape, (4, 2))
+        np.testing.assert_array_equal(waves[:, 1], 0)
+        np.testing.assert_array_equal(waves, screen_angles(np.roll(self.bars, 9, 1)))
+        np.testing.assert_array_equal(waves, screen_angles(self.bars / 2))
+        np.testing.assert_array_equal(waves[:, ::-1], screen_angles(self.bars.T))
+        thin = self.bars[:4].copy()
+        np.testing.assert_array_equal(waves, screen_angles(thin))
+        self.assertEqual(thin.shape, (4, 48))
+        with self.assertRaises(ValueError):
+            screen_angles(np.zeros_like(self.bars))
+
+    def test_transverse_control_turns_only_the_training_screen(self):
+        screen, control = (
+            Mark(self.bars, None, critic=mode).observation()
+            for mode in ("screen", "transverse")
+        )
+        torch.testing.assert_close(screen.gain, control.gain)
+        torch.testing.assert_close(
+            screen.waves.norm(dim=0) * screen.gain, torch.full((4,), 1.20)
+        )
+        torch.testing.assert_close(
+            (screen.waves * control.waves).sum(0), torch.zeros(4)
+        )
+        pts = torch.tensor([[0.31, 0.11], [0.31, -0.25]])
+        torch.testing.assert_close(*screen(pts)[:, 2:].unbind())
+        self.assertFalse(torch.equal(*control(pts)[:, 2:].unbind()))
+
     def test_training_views_change_no_point_or_learned_prior(self):
         points = torch.tensor([[0.1, 0.2], [-0.5, 0.75]], requires_grad=True)
         for name, channels in [
@@ -92,6 +125,8 @@ class InkTests(unittest.TestCase):
             ("xy", 6),
             ("null4", 6),
             ("hatch", 10),
+            ("screen", 10),
+            ("transverse", 10),
             ("null8", 10),
         ]:
             mark = Mark(self.bars, None, critic=name)
@@ -102,5 +137,6 @@ class InkTests(unittest.TestCase):
             self.assertEqual(list(view.parameters()), [])
             gradient = torch.autograd.grad(observed[:, 2:].sum(), points)[0]
             self.assertEqual(
-                bool(gradient.abs().sum() > 0), name in ("ripple", "xy", "hatch")
+                bool(gradient.abs().sum() > 0),
+                name in ("ripple", "xy", "hatch", "screen", "transverse"),
             )

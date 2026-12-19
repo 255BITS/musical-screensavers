@@ -40,6 +40,22 @@ TAG = 0x10000
 GLYPHS = [family + str(i) for family in FONTS for i in range(33, 127)] + EXTENSION
 SYMBOLS = ("play", "pause", "affection", "saved", "bin", "brush")
 SIZE = 192
+CRITICS = (
+    "point",
+    "polar",
+    "radial",
+    "matched",
+    "belt",
+    "ripple",
+    "blank",
+    "flat",
+    "xy",
+    "null4",
+    "hatch",
+    "screen",
+    "transverse",
+    "null8",
+)
 
 
 def controls():
@@ -118,12 +134,42 @@ def prepare(path, fonts):
     print(len(targets), "training masks", path)
 
 
+def screen_angles(ink):
+    """Four lines of a halftone screen tuned to the training ink.
+
+    Keep only the wave vector at a peak of each frequency band, never
+    the coefficient. A translation shifts phase and leaves this plan
+    unchanged. The critic must still learn *where* each stroke belongs.
+    """
+    if ink.ndim != 2 or not ink.any():
+        raise ValueError("Expected nonempty training ink")
+    # A dash can be just four pixels tall. Split pixels into identical
+    # subpixels for the analysis only, keeping the sampled area intact.
+    for axis, width in enumerate(ink.shape):
+        if width < 12:
+            ink = ink.repeat(math.ceil(12 / width), axis=axis)
+    strength = np.abs(np.fft.rfft2(ink)) / np.sum(ink, dtype=np.float64)
+    waves = []
+    for low, high in ((1, 2), (3, 6), (7, 13), (14, 32)):
+        # Resolve spectral ties deterministically even across FFT libraries.
+        _, x, y = max(
+            (round(float(strength[y, x]), 10), x, y)
+            for x in range(6)
+            for y in range(-5 if x else 1, 6)
+            if low <= x * x + y * y <= high
+        )
+        waves.append((x, y))
+    return np.array(waves, dtype=np.float32) * (2 * math.pi / 1.7)
+
+
 class Mark:
     def __init__(self, bitmap, layout, stroke_bias=0.0, rim=0.0, critic="point"):
         import torch
 
         self.bitmap = bitmap
         self.layout = layout
+        if critic not in CRITICS:
+            raise ValueError(f"Unknown mark critic {critic}")
         self.critic = critic
         self.stroke_bias = stroke_bias
         self.rim = rim
@@ -173,8 +219,19 @@ class Mark:
         from torch import nn
 
         mode = self.critic
+        bitmap = self.bitmap
 
         class View(nn.Module):
+            def __init__(self):
+                super().__init__()
+                if mode in ("screen", "transverse"):
+                    waves = torch.from_numpy(screen_angles(bitmap))
+                    if mode == "transverse":
+                        # Same bandwidths and slopes, quarter-turn control.
+                        waves = torch.stack((-waves[:, 1], waves[:, 0]), dim=1)
+                    self.register_buffer("waves", waves.t().contiguous())
+                    self.register_buffer("gain", 1.20 / waves.norm(dim=1))
+
             def forward(self, points):
                 r2 = points.square().sum(dim=1, keepdim=True)
                 if mode == "belt":
@@ -201,6 +258,13 @@ class Mark:
                         ),
                         1,
                     )
+                elif mode in ("screen", "transverse"):
+                    # A narrow stroke can have a strong high harmonic.
+                    # Normalise its slope so it cannot drown out broad ink.
+                    phase = points @ self.waves
+                    extra = torch.cat(
+                        (phase.sin() * self.gain, phase.cos() * self.gain), dim=1
+                    )
                 elif mode == "null8":
                     extra = points.new_zeros((len(points), 8))
                 elif mode == "null4":
@@ -224,7 +288,7 @@ class Mark:
         from torch import nn
 
         mode = self.critic
-        if mode in ("hatch", "null8"):
+        if mode in ("hatch", "null8", "screen", "transverse"):
             return network(1, 1, inputs=10)
         if mode in ("xy", "null4"):
             return network(1, 1, inputs=6)
@@ -265,6 +329,8 @@ class Mark:
             "xy",
             "null4",
             "hatch",
+            "screen",
+            "transverse",
             "null8",
         )
 
@@ -658,20 +724,7 @@ def main():
     p.add_argument("--rim", type=float, default=0.0)
     p.add_argument(
         "--critic",
-        choices=(
-            "point",
-            "polar",
-            "radial",
-            "matched",
-            "belt",
-            "ripple",
-            "blank",
-            "flat",
-            "xy",
-            "null4",
-            "hatch",
-            "null8",
-        ),
+        choices=CRITICS,
         default="point",
     )
     mode.add_argument(
