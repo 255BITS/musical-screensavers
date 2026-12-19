@@ -1,6 +1,8 @@
 # ParticleGAN in Midwinter Express
 
-Version 1.12 has **555 trained generators** in the full player. The Steam file contains 190 scene, audio and choreography networks, five action symbols and one brush. The player adds 316 letter generators and 43 more networks for movement and light. Each scene uses a subset. All use [ParticleGAN v0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) `unified_v20`. Of these, 457 use `GANTrainer.step` and 98 use the same recipe's components for paired conditions. These include [two spectrum models](#electric-reef-in-15), [eleven additions in Crossings](#crossings-in-16), [Counterpoint](#now-playing-in-17), [Calligraphy](#particle-lettering-in-18), [six additions in Afterimages](afterimages.md), [28 in Lightwriting](lightwriting.md) and [49 in Gravity](gravity.md). Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
+Overtones has **568 trained generators** in the full player. The Steam file carries 202 scene, audio and choreography networks, five action symbols and one brush. The full player adds 316 letter generators and 44 more networks for movement and light. Each scene uses a subset. The 457 point and motion generators use `GANTrainer.step`. The other 111 use ParticleGAN's components for conditional training.
+
+We replayed the 555 games from Gravity with [ParticleGAN 0.19.0](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0) and kept the [0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) performer when a candidate failed the validation or coverage checks. Each released model identifies its recipe and source commit. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
@@ -8,7 +10,7 @@ Download the [interactive plots](https://github.com/255BITS/musical-screensavers
 
 ## Overtones experiments
 
-[Hear the same networks that move the picture](overtones.md) and [compare training lengths on a fixed musical gesture](conditioning.md). The 1.12 library below is the reference for the comparisons.
+[Hear the same networks that move the picture](overtones.md) and [compare training lengths on a fixed musical gesture](conditioning.md). The 1.12 library is the reference for the comparisons. [Follow a single stroke through training](letterpress.md#a-failure-you-can-count) to see how a mark can lose a whole bar even when all 2,048 particles are distinct.
 
 ### Splitting training between machines
 
@@ -17,7 +19,9 @@ Each game fits an independent generator and particle table. We can distribute en
 For example, extract the previous release and divide the 96 transition and lettering games in two. Run one numbered shard on each machine with the same options. Use the same shard count and, if provided, the same ordered list of names. Add `--list` to inspect the exact jobs without starting a fit.
 
 ```sh
+# After preparing the 111 matrices and font masks below
 python -B training/reference.py --extract
+python -B training/reference.py --all --verify
 python -B training/renew.py --baseline build/gravity-library --groups crossings \
     --shard 0 --of 2 --out build/worker-a
 python -B training/renew.py --baseline build/gravity-library --groups crossings \
@@ -466,49 +470,66 @@ For the four-scene comparison, set `PIECES=redshift,vitrail,metropolis,terrain` 
 
 ### Reproduce the lettering
 
-Prepare the masks once with Pillow 13.0.0 and FreeType 2.14.3. The [preparation script](letterpress.py) checks the SHA-256 values of both Noto files. Pass `--font-dir` if they are elsewhere. The read-only audit needs just NumPy and the prepared masks. The training step uses the pinned environment below.
+Prepare the masks once with Pillow 13.0.0 and FreeType 2.14.3. The [preparation script](letterpress.py) checks the SHA-256 values of both Noto files. Pass `--font-dir` if they are elsewhere. The read-only audit needs just NumPy and the prepared masks. The training step uses both checkouts from [the pinned environment below](#reproduce-locally).
 
 ```sh
 python3 -m pip install Pillow==13.0.0
 python3 training/letterpress.py --prepare
 python3 training/letterpress.py --audit
-python3 training/letterpress.py --release --out build/letterpress
+PYTHONPATH="$PG18" python3 training/letterpress.py --release --recipe unified_v20 --out build/letterpress
+PYTHONPATH="$PG19" python3 training/letterpress.py --release --recipe unified_v21 --out build/letterpress
 python3 training/letterpress.py --pack --out build/letterpress
+node tools/quills.mjs
 ```
 
-The [audit](letterpress.md#reproduction) measures all 322 archived generators and checks the shape of every detached stroke in the music titles. It works without PyTorch. The training runs used two CPU families. Their results can differ in the last bits and, over many steps, produce different fits.
+The [audit](letterpress.md#reproduction) measures all 322 archived generators and checks the shape of every detached stroke in the music titles. It works without PyTorch. The training runs used several CPU families. Their results can differ in the last bits and, over many steps, produce different fits.
 
 `--release` reads each selected recipe from the shipped reports and verifies the output digest. For a shorter check, add `--names roman77 grotesk64 bin` to the training run and omit the pack step. To share a full run across processes, give each worker a different `--shard` from 0 to N−1 and the same `--of N`. Pack only after every shard has finished. To compare fresh fits, use separate output directories, omit `--release`, and pass their directories to `--alternatives` when packing. Packing rewrites the released archive, reports and symbol module in the checkout.
 
 ## Reproduce locally
 
-Run in a separate Python environment from the repository root. The released weights use the pinned CPU builds and deterministic initialization. Different numerical libraries or processors can change which checkpoint wins. For the audio features, also install Node.js and the [score prerequisites](../README.md#build-and-verify).
+Use a separate Python environment from the repository root. The fits use CPython 3.14, PyTorch 2.15.0 CPU, NumPy 2.5.5 and deterministic initialization. Use Node.js 24.11.1. Recording fresh readings also needs `libfftw3f.so.3`. Small differences in floating point arithmetic can change the winning checkpoint. Use a Git checkout containing the v1.12.0 commit. For a source archive or a shallow clone, supply a separate v1.12.0 tree with `--baseline`.
 
-[reproduce.py](reproduce.py) checks the SHA-256 of each exported network, reads its type and training record and prints the selected training commands. Use `--group points`, `--group motion`, `--group response`, `--group crossings` or a list of names for a subset. The script runs the trainers only with `--run`. It writes to `build/retrained` by default and reports whether the regenerated bytes match. Keep the original models in place. Restoring the measured training inputs for Pace checks their fingerprint first.
+The [source check](train.py) fingerprints the ParticleGAN package. Keep both releases available so an older game still gets its original implementation. These commands create new checkouts inside the ignored build directory.
 
 ```sh
 python3 -m pip install -r training/requirements.txt
 npm ci
-python3 -B -m tools.score
-python3 -B -m tools.night_drive
-python3 -B -m tools.electric_reef
-node training/phrases.mjs --reef
-node training/memory.mjs
-node training/reveals.mjs --restore
-python3 training/reproduce.py --names bolt shoal downbeat lotus
+mkdir -p build
+export PG18="$PWD/build/pg18" PG19="$PWD/build/pg19"
+git clone https://github.com/HyperGAN/ParticleGAN.git "$PG19"
+git -C "$PG19" checkout --detach da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8
+git -C "$PG19" worktree add --detach "$PG18" 03ab6ad137bbc519f9ebe3217d55690718a15888
+export ATEN_CPU_CAPABILITY=avx2 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 ```
 
-To repeat the entire set of 233 fits, allow several hours. The 322 generators for the [type and action marks](#reproduce-the-lettering) have a separate recipe. The Gravity soundtrack plays in the demo and film. The audio training sets still use earlier scores. Record the [interactions between the frozen networks](gravity.md#how-the-recordings-were-made) before training their responses.
+The quickest way to replay the experiment uses the [seven original meter captures](meters.json.gz). They contain 18 readings per audio window of the project's own scores. Overtones itself stays out of these batches. Rebuild the inputs first, then run the second command on every worker after transferring them.
 
 ```sh
-python3 -B -m tools.afterimages
-python3 -B -m tools.lightwriting
-node training/memory.mjs --afterimages --lightwriting
-node training/contacts.mjs --pairs
-node training/contacts.mjs
-node training/contacts.mjs --loads
-node training/grooves.mjs
-python3 training/reproduce.py --run
+python3 -B training/reference.py --all --frozen
+python3 -B training/reference.py --verify --all
+```
+
+[The recorder](reference.py) replays the old alphabet, movements and transition selector in a temporary copy. It verifies 16 matrices of audio features, 64 matrices of interaction and timing examples and 31 matrices for the attack and string networks before publishing them to `build`. It also checks the fixed phrase table. All three sets must agree before a new recording can replace an earlier one.
+
+To test the whole audio path, synthesize the seven pieces again and omit `--frozen`. The default Gravity performance uses the original [recording of the gestures](../tools/gravity-cues.json.gz). Different FFTW plans can round individual readings differently. In one fresh run the Lightwriting WAV was byte-identical and three of its 50,616 meter readings still differed by .0001. The recorder caught the discrepancy in `memory-lightwriting.bin`. The frozen option avoids that source of drift.
+
+```sh
+for score in score night_drive electric_reef crossings_score afterimages lightwriting gravity
+do
+    python3 -B -m "tools.$score"
+done
+python3 -B training/reference.py --all
+python3 -B training/reference.py --verify --all
+```
+
+The [player's meter recordings](gravity.md#replaying-the-experiments) can replace six of the synthesized readings with `--recorded`. The Christmas waltz still needs its local meter file with that option.
+
+[reproduce.py](reproduce.py) checks the SHA-256 of each exported network, reads its training record and prints the commands. It trains only with `--run`. Use `--group points`, `--group motion`, `--group response`, `--group crossings` or `--names` for a subset. The complete run covers 246 generators and takes many hours. The [322 type and action marks](#reproduce-the-lettering) have a separate recipe. Keep the original models in place during reproduction.
+
+```sh
+python3 training/reproduce.py --v20-source "$PG18" --v21-source "$PG19" --names bolt shoal hammer fluke
+python3 training/reproduce.py --v20-source "$PG18" --v21-source "$PG19" --run
 python3 training/outline.py --models build/retrained
 python3 training/audition.py --models build/retrained --reef
 python3 training/audit_arrangements.py --all --models build/retrained

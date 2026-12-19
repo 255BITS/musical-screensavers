@@ -1,0 +1,18 @@
+{
+  "memory-afterimages.bin": "5864b15ce1604a2917c58aafc61389be11a14444f1cd13d7028e666f835d4f3e",
+  "memory-holdout.bin": "12958b47532ded313db264c7dee9a5a110104579d9a96eca5ba9a088250a6372",
+  "memory-lightwriting.bin": "60a5653b763be2982a6c492b872f746f15c20d29d3336bb8f5563c119b6e7465",
+  "memory-reef.bin": "d57d54ad321ee097fcae0a91db195985c27e6a8a92d27944610b5c4387580579",
+  "memory-train.bin": "0d36557768a53fe2a1f79c8bcb8862cdef7be01c3bf30784ed5130b4ca2482b7",
+  "memory-valid.bin": "334a5dde09d988efb9572975d8f52561132d6c3eeb1a564b9d0a666dade4a796",
+  "sound-afterimages.bin": "d7e93dc689287ed9c20095e53a0972b2e46a597eef28e56974a736b52b5b57e7",
+  "sound-holdout.bin": "9c2f8aea99981ce56be2f440849ec6c961973049b26e0dc127086159da86e964",
+  "sound-lightwriting.bin": "09021e8b402e33f6ae45ac7f950c39cfffe400e7c82ccd191250053459df2107",
+  "sound-reef.bin": "5532d654a4a149b9dbb37d2fac0493c5e0d725b72f28438015cb7a5262bed318",
+  "sound-train.bin": "58dc00b0eaf9695bd48dacec0689955fcc8c4101b65341b5ef89d0ec8217fb88",
+  "sound-valid.bin": "9ac58f8dbcdf01f53ff77098380533d4aa98d44848dbfb61c036f824e1cb4277",
+  "spectrum-holdout.bin": "f109654efde44dd5e3fb69212d9e7a98d7ae8f40e7160f150ea079d85d95829d",
+  "spectrum-reef.bin": "ca80cea26942aba981b409c9947b1f8c712672908e59c01a0a566dbdab4be252",
+  "spectrum-train.bin": "3254f5c09d473e26532722e43316ca67f80b85d1142080b5485c723d7fbda3b5",
+  "spectrum-valid.bin": "922033ebbb63befd77c32bc3d4a73a6a48b84c7344930c4e9e79cc79c607d324"
+}
