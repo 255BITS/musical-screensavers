@@ -56,6 +56,7 @@ def summary(meta):
                 "phase_critic",
                 "critic_view",
                 "style_critic",
+                "board_critic",
                 "coupling",
                 "balance_rate",
                 "interface",

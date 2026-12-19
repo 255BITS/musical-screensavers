@@ -76,6 +76,36 @@ def readings(name, split):
     return torch.tensor(values[start : start + sizes[index]], dtype=torch.float32) / 127
 
 
+BOARD_CRITICS = ("adjacent", "self")
+
+
+@cache
+def board_edges():
+    """Choose one of four cells on the same 32 by 18 soundboard.
+
+    Reflect outward steps at the edge. Rolling a flat tape would join the
+    left and right edges or carry the last row into a different scene.
+    """
+    data = readings("soundboard", "train")
+    x = torch.arange(len(data)).reshape(-1, 18, 32)
+    left = torch.cat((x[:, :, 1:2], x[:, :, :-1]), 2)
+    right = torch.cat((x[:, :, 1:], x[:, :, -2:-1]), 2)
+    up = torch.cat((x[:, 1:2], x[:, :-1]), 1)
+    down = torch.cat((x[:, 1:], x[:, -2:-1]), 1)
+    return torch.stack((left, right, up, down), -1).reshape(-1, 4)
+
+
+def board_pair(rng, directions, count, mode):
+    """Keep the ordinary input and style stream in both spatial trials."""
+    if mode not in BOARD_CRITICS:
+        raise ValueError(mode)
+    data = readings("soundboard", "train")
+    anchor = torch.randint(len(data), (count,), generator=rng)
+    side = torch.randint(4, (count,), generator=directions)
+    other = board_edges()[anchor, side] if mode == "adjacent" else anchor
+    return data[torch.cat((anchor, other))].split((16, 8), dim=1)
+
+
 @cache
 def crossing_edges(split):
     # Adjacent frames of the actual twelve masks and their measured song.

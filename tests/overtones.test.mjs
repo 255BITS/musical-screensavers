@@ -4,6 +4,7 @@ import { models } from './load.mjs';
 import { silence } from '../src/audio.js';
 import { Attacks, Hammers, hammering, performer } from '../src/radio/attack.js';
 import { ringType, pressureStep } from '../src/transport/contour.js';
+import { paperGlow, paperVolume } from '../src/radio/sounding-paper.js';
 import { contactPoints } from '../src/radio/soundboard.js';
 import { readScene } from '../src/transport/art.js';
 import { sceneCues } from '../src/transport/cue.js';
@@ -228,4 +229,69 @@ test('a chord travels through the actual type and leaves no offset after damping
   assert.ok(middle[8] > 0.01 && middle[0] === 0);
   assert.ok(high[4] > 0.01 && high[0] === 0 && high[8] === 0);
   assert.deepEqual(low, strike(0, -1).reverse());
+});
+
+test('Canvas follows the trilinear wavefront at fractional pixels, levels and taps', () => {
+  const w = 32,
+    h = 18;
+  const board = makeBoard(play().mold, 'octopus', 439);
+  const volume = paperVolume(board, w, h);
+  const data = new Uint8ClampedArray(w * h * 4);
+  const pixels = Uint8Array.from({ length: taps * 3 * 4 }, (_, i) => Math.floor(i / 4) * 53);
+  const at = (v, n) => Math.min(n - 1, Math.max(0, v));
+  const expected = new Uint8ClampedArray(data.length);
+  for (let i = 0; i < w * h; i++) {
+    const x = (((i % w) + 0.5) * width) / w - 0.5,
+      y = ((Math.floor(i / w) + 0.5) * height) / h - 0.5;
+    const level = (i * 113) % 256;
+    data.fill(level, i * 4, i * 4 + 3);
+    const z = ((depth - 1) * level) / 255;
+    const eight = (plane, lane) => {
+      let value = 0;
+      for (const dx of [0, 1])
+        for (const dy of [0, 1])
+          for (const dz of [0, 1]) {
+            const u = Math.floor(x) + dx,
+              v = Math.floor(y) + dy,
+              t = Math.floor(z) + dz;
+            const weight = (1 - Math.abs(x - u)) * (1 - Math.abs(y - v)) * (1 - Math.abs(z - t));
+            const texel = at(u, width) + width * (at(v, height) + height * at(t, depth));
+            value += (weight * plane[texel * 4 + lane]) / 255;
+          }
+      return value;
+    };
+    let heat = 0,
+      glint = 0;
+    for (let lane = 0; lane < 3; lane++) {
+      const u = eight(board.time, lane) * (taps - 1);
+      const f = u - Math.floor(u);
+      const voice = (p) => pixels[4 * (lane * taps + at(p, taps))] / 255;
+      const pressure = (1 - f) * voice(Math.floor(u)) + f * voice(Math.ceil(u));
+      const power = pressure * (0.27 + 0.82 * eight(board.tone, lane));
+      heat += power;
+      glint += power * (1 - lane);
+    }
+    const strength = (level * Math.min(1, level / 42) * 0.83) / (1 + 0.52 * heat);
+    expected.set(
+      [(heat + 0.31 * glint) * strength, 0.91 * heat * strength, (heat - 0.37 * glint) * strength, 255],
+      i * 4
+    );
+  }
+  paperGlow(data, volume, pixels);
+  assert.ok(data.every((value, i) => Math.abs(value - expected[i]) <= 1));
+});
+
+test('a white pixel on the last tap uses only that lane, including at full energy', () => {
+  const end = new Uint8Array(4 * width * height * depth).fill(255);
+  const volume = paperVolume({ time: end, tone: end }, 1, 1);
+  const pixels = new Uint8Array(4 * taps * 3);
+  pixels[4 * taps] = 255;
+  pixels[8 * taps] = 255;
+  const data = new Uint8ClampedArray(4).fill(255);
+  paperGlow(data, volume, pixels);
+  assert.deepEqual([...data], [0, 0, 0, 255]);
+  pixels[pixels.length - 4] = 255;
+  data.fill(255);
+  paperGlow(data, volume, pixels);
+  assert.ok(data[2] > 100 && data[2] > data[0]);
 });

@@ -574,7 +574,15 @@ def train(
     critic_view=None,
     coupling=False,
     style_critic=None,
+    board_critic=None,
 ):
+    if board_critic is not None and (
+        name != "soundboard"
+        or board_critic not in lightwriting.BOARD_CRITICS
+        or temporal
+        or pack < 4
+    ):
+        raise ValueError("Board pairs require four or more hands on a still soundboard")
     if any(n < 100 or n % 100 or n > steps for n in curve_at):
         raise ValueError(
             "Curve budgets must be positive validation steps within the run"
@@ -619,13 +627,18 @@ def train(
         net = TwoInputs(*net)
     if name in ("segue", "pace", "relay", *lightwriting.STILLS) and temporal:
         raise ValueError(f"{name} has no time coordinate")
+    # The critic can compare the same hand on two adjacent cells.
+    # D receives spatial differences where a timed model uses velocity.
+    # G still sees one point at a time, with the same 16 inputs as before.
+    paired = 3.2 if board_critic else temporal
+    directions = torch.Generator().manual_seed(607) if board_critic else None
     update = game(
         recipe,
         net,
         prior,
         pack,
         False,
-        temporal=temporal,
+        temporal=paired,
         channels=channels,
         phase_scale=scale if phase_critic else None,
         velocity_scale=velocity_scale(name) if balance_rate else None,
@@ -641,16 +654,20 @@ def train(
     best = math.inf
     weights = None
     for step in range(1, steps + 1):
-        now, before = draw(name, "train", rng, BATCH)
-        x = torch.cat((now, before)) if temporal else now
+        if board_critic:
+            x, measured = lightwriting.board_pair(rng, directions, BATCH, board_critic)
+        else:
+            now, before = draw(name, "train", rng, BATCH)
+            x = torch.cat((now, before)) if temporal else now
+            measured = (
+                before if name in ("pace", "relay", *lightwriting.STILLS) else None
+            )
         style = torch.rand(pack, BATCH, 6, generator=rng) * 2 - 1
         y = target(
             name,
             x.repeat(pack, 1),
-            style.repeat(1, 2 if temporal else 1, 1).reshape(-1, 6),
-            before.repeat(pack, 1)
-            if name in ("pace", "relay", *lightwriting.STILLS)
-            else None,
+            style.repeat(1, 2 if paired else 1, 1).reshape(-1, 6),
+            measured.repeat(pack, 1) if measured is not None else None,
         )
         with serial_autograd():
             update(step - 1, x if scale == 1 else x * scale, y)
@@ -685,6 +702,7 @@ def train(
                     "critic_view": critic_view,
                     "coupling": coupling,
                     **({"style_critic": style_critic} if style_critic else {}),
+                    **({"board_critic": board_critic} if board_critic else {}),
                     "seed": seed,
                     "count": PARTICLES,
                     "hidden": width,
@@ -735,6 +753,7 @@ def train(
         **({"critic_view": critic_view} if critic_view else {}),
         **({"coupling": True} if coupling else {}),
         **({"style_critic": style_critic} if style_critic else {}),
+        **({"board_critic": board_critic} if board_critic else {}),
         **({"balance_rate": True} if balance_rate else {}),
         "steps": steps,
         "batch": BATCH,
@@ -784,6 +803,7 @@ if __name__ == "__main__":
     p.add_argument("--phase-critic", action="store_true")
     p.add_argument("--critic-view", choices=VIEWS)
     p.add_argument("--style-critic", choices=STYLE_CRITICS)
+    p.add_argument("--board-critic", choices=lightwriting.BOARD_CRITICS)
     p.add_argument(
         "--coupling",
         action="store_true",
@@ -820,4 +840,5 @@ if __name__ == "__main__":
             args.critic_view,
             args.coupling,
             args.style_critic,
+            args.board_critic,
         )

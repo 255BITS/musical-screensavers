@@ -158,3 +158,27 @@ python3 -B training/audit_pressure.py build/pressure-test.json.gz models
 ```
 
 Append candidate directories after `models` to play each one against the same recorded inputs. A pressure recording contains the exact string samples, delivery times, source hashes and player trace. Nothing in the recording is used to fit weights.
+
+## Following the wave between cells
+
+Soundboard receives one position and one brightness. It predicts arrival, strength and a direction. The [player](../src/radio/overtones.js) samples one style at 22 × 13 sites and four brightnesses. These 1,144 calls happen as a scene is prepared. WebGL filters the resulting volume in three dimensions. [Canvas](../src/radio/sounding-paper.js) now precalculates the two spatial interpolations and interpolates the moving brightness and the 64 samples of each string every frame. The map costs 988,416 bytes per cached scene. Canvas keeps at most three.
+
+The [spatial training experiment](lightwriting.py) asks the discriminator to listen to four styles on two adjacent cells of the same photograph. Each pair uses one style across both locations, including on the generated side. The critic hears both the mean change and the spread of changes. At the edge, an outward step goes back into the picture. A control uses the same first cell twice. Both runs preserve the ordinary sequence of locations and style draws. These measurements enter only the adversarial game. There is no additional fitting pass.
+
+[Replay the board](audit_board.py) to measure the two byte volumes created by the real JavaScript player on the eight validation scenes. Sample them at the measured grid's cell centres with its recorded brightnesses. Compare 64 learned rows with 64 reference hands. Arrival and strength are mean absolute differences of sorted samples in each cell. To measure direction of travel, average over styles first. Count an agreement when the arrival change across neighbouring sites has the correct sign. Omit small reference differences under .015 of a complete crossing. This is a spatial test, independent of the note detector.
+
+With the first Soundboard fit the old nearest-cell sampler got **69.4%** of these directions right. Trilinear sampling gave **96.8%** with the same weights. The arrival error fell from .0595 to .0547 and strength error from .1077 to .0505. The [Canvas test](../tests/overtones.test.mjs) also compares the actual shading code with an independent eight-corner calculation.
+
+```sh
+python3 -B training/audit_board.py models
+for view in adjacent self
+do
+    python3 -B training/crossings.py --recipe unified_v21 --seed 0 \
+        --names soundboard --pack 4 --latent 6 --scale .52 --temporal 0 \
+        --steps 21600 --curve-at 5400 10800 21600 --board-critic "$view" \
+        --out "build/$view"
+done
+python3 -B training/audit_board.py models build/adjacent build/self
+```
+
+Use `--split holdout` only after selecting the fit. Run the generator in [soundboard.mjs](soundboard.mjs) only to prepare a new dataset. The training and comparison commands above use the same frozen measurements.

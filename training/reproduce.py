@@ -42,6 +42,8 @@ def recipe(tag, m):
     common += ["--latent", m["z_dim"]]
     if tag == b"PGN3":
         common += ["--pack", m["pack"]]
+        if m.get("board_critic"):
+            common += ["--board-critic", m["board_critic"]]
         if m.get("style_critic"):
             common += ["--style-critic", m["style_critic"]]
         if "condition_scale" in m:
