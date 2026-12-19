@@ -222,7 +222,7 @@ The live viewer prepares the next scene up to 4.5 seconds ahead and keeps the cu
 
 For a live check, we pressed **Y** through a full rotation on each display size. All 43 skips at each resolution kept keyboard focus and the same button positions. The median time from a key press to the first transition cue was 82 ms at 1080p and 81 ms at 1440p. The [control tests](training/afterimages.md#keeping-the-controls-in-step) also simulate the browser delivering several updates at once.
 
-For Overtones we also let the [automatic rotation](training/overtones.md#a-full-rotation-with-music) play in real time on two shared machines. Both WebGL2 and Canvas covered all 44 visuals with the same button focused through every transition.
+In [the full Antiphon rotation](training/antiphon.md#a-full-rotation-with-the-controls), WebGL2 and Canvas each played all 44 music visuals before repeating. We left the heart selected for about 25 minutes in each run. It kept focus through every transition. We also [tested Overtones](training/overtones.md#a-full-rotation-with-music).
 
 ### Galaxy performance
 

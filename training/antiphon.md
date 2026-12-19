@@ -431,6 +431,23 @@ WIDTH=1920 node tools/benchmark-crossings.mjs
 SEED=1709 WIDTH=1920 node tools/check-host.mjs --tour
 ```
 
+### A full rotation with the controls
+
+We let the Steam viewer choose its own scenes in real time on two shared machines. The [player test](../tools/rotation.mjs) runs in a headless browser. It sends the meter readings for the seven songs, drives the title from a separate clock and leaves focus on the heart. Both runs visited every music scene once before the next rotation. Through all 44 transitions in each run, focus stayed on the same button, the transition moved forward and the title belonged to the music library. The player sent no playback or library commands.
+
+We timed consecutive messages from the viewer to the controls **during** the transitions. These intervals measure how often the controls hear from the animation. They leave out the rest of each song and the time to display a frame.
+
+| Viewport | Duration | Meter reads | Intervals | Median | 95th | 99th | Longest |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| WebGL2, 1920 × 1080 | 24m 55s | 41,759 | 3,243 | 33 ms | 50 ms | 77 ms | 166 ms |
+| Canvas, 960 × 540 | 25m 23s | 38,140 | 2,920 | 36 ms | 56 ms | 70 ms | 89 ms |
+
+The WebGL2 run shared an RTX A6000 with other work, including rendering tests. The [resolution controller](../src/radio/resolution.js) briefly lowered the drawing size to 1280 × 720 and returned to 1920 × 1080. The screen can still hesitate under load. Canvas used a Ryzen AI Max+ PRO 495. To repeat these checks, use the [rotation commands](../README.md#build-and-verify) after building the demo music.
+
+We also pressed **Y** 43 times on each machine. Both browsers took a median of 89 ms to send the first cue. At the end of every skip the heart was still selected and its hit area stayed in the same place. On Canvas the first two skips included several quick key presses. Gaps between messages reached 300 and 332 ms. In a repeat with the drawing callbacks timed separately, the background drew seven frames in a 298 ms gap. Seven messages then arrived within a millisecond. Both the picture and the controls had continued drawing, but the controls can briefly trail the picture.
+
+[The player](afterimages.md#when-the-last-column-arrives-late) spreads late updates of the reveal over successive frames while using the newest musical gesture. We repeated the [test](../tools/check-cues.mjs) with `npm run check:cues -- --wide`. All 7,200 transitions reached their final design, including 6,912 with a delay of five or eight updates. Across the 3,456 delayed skips, the median of the largest local changes in the control blend was 0.2583 on a scale of zero to one. Applying just the last update gave 0.8762.
+
 ### From a speaker monitor to a gesture
 
 We checked the installed viewer in two ways on the TV machine. First the paired launcher served the exact release file and a 19-value meter record. With recorded music and a test library we opened both the Christmas and music entries, changed scenes twice and exercised the controls. Focus and button positions held through the transition.
