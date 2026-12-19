@@ -60,6 +60,7 @@ def recipe(tag, m):
             *(["--critic-view", m["critic_view"]] if m.get("critic_view") else []),
             *(["--coupling"] if m.get("coupling") else []),
             *(["--route-blend"] if m.get("route_blend") else []),
+            *(["--path-pairs"] if m.get("path_pairs") else []),
             *(["--interface", m["interface"]] if m.get("interface") else []),
             *(["--balance-rate"] if m.get("balance_rate") else []),
             "--temporal",

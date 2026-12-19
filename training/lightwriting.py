@@ -328,6 +328,55 @@ def draw(name, split, rng, count, sample, observations):
     return inputs(p, now), inputs((p - 0.025 - 0.075 * random()).clamp_min(0), past)
 
 
+@cache
+def flight_table():
+    # plume() computes each knot in double precision, then stores
+    # float32. A float32 sin(pi) would put the end outside the fan.
+    rows = []
+    for i in range(25):
+        t = i / 24
+        a = math.pi * t
+        rows.append(
+            (
+                2 * t - 1,
+                2 * math.sin(a) - 1,
+                math.sin(2 * a),
+                math.cos(2 * a),
+                math.sin(4 * a),
+                math.cos(4 * a),
+            )
+        )
+    return torch.tensor(rows, dtype=torch.float32)
+
+
+def trail_pair(now, before, clock):
+    """Sample two neighbours on the same five-strand fan as plume().
+
+    In the player the phase table has 25 knots. A style sees the same
+    music, geometry and handedness at every knot. Keep half the original
+    free-flight pairs, so continuous time and changes in music still
+    reach the critic. A second RNG leaves the original draw stream intact.
+    """
+    count = len(now)
+    if now.shape != (count, 16) or now.shape != before.shape or not count or count % 2:
+        raise ValueError("Expected an even number of paired flight cues")
+    n = count // 2
+    keep = torch.randperm(count, generator=clock)[:n]
+    lane = torch.randint(5, (n,), generator=clock).to(now) * 0.5 - 1
+    hand = torch.randint(2, (n,), generator=clock).to(now) * 2 - 1
+    index = torch.randint(1, 25, (n,), generator=clock)
+
+    def knot(original, k):
+        q = original.clone()
+        q[keep, :6] = flight_table()[k].to(now)
+        q[keep, 6] = lane
+        q[keep, 7] = lane * hand
+        q[keep, 8:] = now[keep, 8:]
+        return q
+
+    return knot(now, index), knot(before, index - 1)
+
+
 def inlay(name, x, style):
     """Teach D six families of reflected light over the same printing.
 

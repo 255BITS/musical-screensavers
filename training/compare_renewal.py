@@ -58,6 +58,7 @@ def summary(meta):
                 "style_critic",
                 "board_critic",
                 "route_blend",
+                "path_pairs",
                 "coupling",
                 "balance_rate",
                 "interface",

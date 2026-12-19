@@ -576,7 +576,10 @@ def train(
     style_critic=None,
     board_critic=None,
     route_blend=False,
+    path_pairs=False,
 ):
+    if path_pairs and (name not in lightwriting.TRAILS or not temporal):
+        raise ValueError("Path pairs require a timed lettering trail")
     if name != "segue" and (
         style_critic in ("preference", "runoff", "order") or route_blend
     ):
@@ -594,6 +597,8 @@ def train(
         )
     if critic_view is not None and name not in {
         "route": PATHS,
+        "flight": lightwriting.TRAILS,
+        "blank-flight": lightwriting.TRAILS,
         "contrast": ("legato", "undertow", "rubato", "stylus"),
         "articulation": ("hammer",),
         "oscillator": ("drumhead", "bowed", "brushwire"),
@@ -638,7 +643,9 @@ def train(
     # D receives spatial differences where a timed model uses velocity.
     # G still sees one point at a time, with the same 16 inputs as before.
     paired = 3.2 if board_critic else temporal
-    directions = torch.Generator().manual_seed(607) if board_critic else None
+    directions = (
+        torch.Generator().manual_seed(607) if board_critic or path_pairs else None
+    )
     update = game(
         recipe,
         net,
@@ -666,6 +673,8 @@ def train(
             x, measured = lightwriting.board_pair(rng, directions, BATCH, board_critic)
         else:
             now, before = draw(name, "train", rng, BATCH)
+            if path_pairs:
+                now, before = lightwriting.trail_pair(now, before, directions)
             x = torch.cat((now, before)) if temporal else now
             measured = (
                 before if name in ("pace", "relay", *lightwriting.STILLS) else None
@@ -710,6 +719,7 @@ def train(
                     "critic_view": critic_view,
                     "coupling": coupling,
                     **({"route_blend": True} if route_blend else {}),
+                    **({"path_pairs": True} if path_pairs else {}),
                     **({"style_critic": style_critic} if style_critic else {}),
                     **({"board_critic": board_critic} if board_critic else {}),
                     "seed": seed,
@@ -762,6 +772,7 @@ def train(
         **({"critic_view": critic_view} if critic_view else {}),
         **({"coupling": True} if coupling else {}),
         **({"route_blend": True} if route_blend else {}),
+        **({"path_pairs": True} if path_pairs else {}),
         **({"style_critic": style_critic} if style_critic else {}),
         **({"board_critic": board_critic} if board_critic else {}),
         **({"balance_rate": True} if balance_rate else {}),
@@ -812,6 +823,7 @@ if __name__ == "__main__":
     )
     p.add_argument("--phase-critic", action="store_true")
     p.add_argument("--route-blend", action="store_true")
+    p.add_argument("--path-pairs", action="store_true")
     p.add_argument("--critic-view", choices=VIEWS)
     p.add_argument("--style-critic", choices=ROUTE_CRITICS)
     p.add_argument("--board-critic", choices=lightwriting.BOARD_CRITICS)
@@ -853,4 +865,5 @@ if __name__ == "__main__":
             args.style_critic,
             args.board_critic,
             args.route_blend,
+            args.path_pairs,
         )

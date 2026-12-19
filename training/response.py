@@ -9,6 +9,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import struct
 from pathlib import Path
 
@@ -132,6 +133,7 @@ def moving_phase(x, scale):
     )
 
 
+FLIGHT_VIEWS = ("flight", "blank-flight")
 KEY_VIEWS = ("keys", "blank-keys")
 VIEWS = (
     "route",
@@ -142,6 +144,7 @@ VIEWS = (
     "front",
     "control",
     *KEY_VIEWS,
+    *FLIGHT_VIEWS,
 )
 
 
@@ -176,8 +179,37 @@ def key_response(cue, draws, view):
     )
 
 
+def flight(x, draws):
+    """Chord and rotating grain offsets in passage() before screen scaling.
+
+    The last two coordinates are the quadrature components of the scatter.
+    Adding a fixed clock and grain phase rotates those two components.
+    There is no need to pick a particular particle to see its orbit.
+    """
+    u = (x[:, 0] + 1) * 0.5
+    arc = (x[:, 1] + 1) * 0.5
+    q = draws.clamp(-1, 1)
+    turn = 3.8 * q[..., 6] + 0.72 * math.tau * u
+    loose = 0.153 + 0.104 * q[..., 3]
+    return arc[:, None] * torch.stack(
+        (0.69 * q[..., 0], q[..., 1], loose * turn.sin(), loose * turn.cos()), -1
+    )
+
+
+def flight_rate(here, before, draws, past, temporal):
+    velocity = temporal * (flight(here, draws) - flight(before, past))
+    mean = velocity.mean(0)
+    scatter = ((velocity - mean).square().mean(0) + 1e-7).sqrt()
+    return torch.cat((mean, scatter), 1)
+
+
 def listening_view(x, view):
     """Extra four-coordinate cue for a paired critic. G never sees it."""
+    if view in FLIGHT_VIEWS:
+        # At either end the grain is pinned. On the arch, the lane,
+        # baseline destination, approach and musical accent matter.
+        arc = 0.5 * (1 + x[:, 1:2])
+        return arc * torch.cat((x[:, 6:9], (x[:, 14:15] + x[:, 15:16]) * 0.5), 1)
     if view == "route":
         # Each transition has an outgoing and incoming four-coordinate
         # scene profile, four music controls, then four phases. Play the
@@ -490,6 +522,16 @@ def game(
         )
         if coupling:
             evidence += (style_rate(draws, delta),)
+        if view in FLIGHT_VIEWS:
+            here, before = here / condition_scale, before / condition_scale
+            # This observation belongs to the output, never to the
+            # condition. PairedJudge must not leak a vote to the cue.
+            flight_terms = (
+                flight_rate(here, before, draws, past, temporal)
+                if view == "flight"
+                else here.new_zeros((len(here), 8))
+            )
+            evidence += (flight_terms,)
         if view is not None:
             current = listening_view(here, view)
             evidence += (current, temporal * (current - listening_view(before, view)))
@@ -502,6 +544,10 @@ def game(
 
     groups = 4 if pack >= 4 else pack + int(distance)
     rates_width = FEATURES + (2 + int(coupling)) * channels
+    if view in FLIGHT_VIEWS:
+        if channels != 8 or condition_scale <= 0:
+            raise ValueError("Flight requires eight outputs and positive cue scale")
+        rates_width += 8
     extra = rates_width if temporal else 0
     if view in KEY_VIEWS:
         if temporal or coupling or pack != 4 or channels != 8 or condition_scale <= 0:

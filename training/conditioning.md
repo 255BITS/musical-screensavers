@@ -16,6 +16,29 @@ For Samara the critic sees 40 condition coordinates and 48 statistics of the gen
 
 We changed one interface at a time. In the 4,300-step Samara run, separating just the generator inputs gave the same bytes as the joint model. Separating just the discriminator inputs gave the same bytes as separating both. The 0.19.0 package running the old recipe reproduced the 0.18.1 split weights byte for byte. This isolates an effect of how the critic receives the condition for this seed. It cannot tell us which internal change caused the difference.
 
+### A same-machine check across the player
+
+We reran 18 of the ordinary refits with the old recipe at the **new** budgets. Each pair used one CPU, the same inputs and batch size 64. These games used the joint interface or a single unconditional input. Together they consumed 155,300 steps per release. The 1,553 validation readings per release matched. Every selected step, exported byte and recorded test W₁ matched too.
+
+Six primary refits were computed on another CPU, so we repeated those six with the newer release on the comparison machine. Three repetitions changed weights relative to the original refit (Drowse, Express and Samara). Those differences vanished with the hardware held fixed. The extra runs are controls only. The first refit keeps its place in selection. This exercise cannot separate individual hardware, math library and scheduling effects.
+
+To repeat the controls, prepare Gravity, the original matrices and the type masks as described in the [training guide](README.md). Set `PG18` and `PG19` to the pinned checkouts and use the same Python environment for both.
+
+```sh
+compare_recipes () {
+    PYTHONPATH="$1" python -B training/renew.py --baseline build/gravity-library \
+        --recipe "$2" --factor 2.5 --names star crystal snowman stag --out "build/study/$3"
+    PYTHONPATH="$1" python -B training/renew.py --baseline build/gravity-library \
+        --recipe "$2" --masks build/marks.npz --out "build/study/$3" \
+        --names affection roman61 roman71 grotesk92 medusa drowse samara billow \
+                express segue wave afterglow polar downbeat
+}
+compare_recipes "$PG18" unified_v20 matched
+compare_recipes "$PG19" unified_v21 paired
+```
+
+These controls are one reason to distinguish a **longer fit** from a **recipe change**. The split-input experiments below test a configuration where a release difference is visible.
+
 ## Does it have less error?
 
 These are test errors from matched split runs, using the lowest validation score seen by each budget. Lower is better. The final column shows the change in the combined score from the old to the new version at 8,600 steps.
@@ -203,6 +226,21 @@ python -B training/renew.py --baseline build/study/v112 --groups motion --names 
 
 The `null32` run above is the matched control. The [numerical test](test_arrangements.py) removes the row, plays the ordinary listener eight times and checks the answers against the batched implementation.
 
+### Do longer runs make a better jellyfish?
+
+The player keeps the original Medusa. At eight times the original budget, the `answer` critic gave 16.8% lower test W₁. The poses crowded together. Across a recording, the mean pose tracked the reference less closely as the music changed. The covariance critic recovered the spacing at the expense of wider gaps and weaker alignment.
+
+| Medusa | Budget | Step chosen | Test W₁ ↓ | Local spacing (ideal 1) | Gap (ideal 1) | Alignment ↑ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gravity | 1,600 | 1,500 | .03282 | .809 | 1.054 | .884 |
+| Cross | 3,200 | 2,100 | .03022 | .764 | 1.037 | .885 |
+| Cross | 12,800 | 5,700 | .02952 | .705 | 1.019 | .835 |
+| Answer | 12,800 | 5,500 | .02732 | .712 | 1.022 | .811 |
+| Voicing | 12,800 | 12,800 | .03047 | .915 | 1.097 | .820 |
+| Zero control | 12,800 | 11,400 | .03044 | .723 | 1.020 | .783 |
+
+Add `--steps 12800` to the earlier command with each of `cross`, `answer`, `voicing` and `null32`. We use spacing, gap and alignment for selection. Alignment is the cosine between the generated and reference responses on the validation score, after subtracting each channel's mean. Only the W₁ column uses independent test examples. These are single-seed comparisons.
+
 ## Which crossing plays next?
 
 [Segue](../src/transitions/direction.js) has twelve outputs. The player has to pick **one** crossing. A close second can matter just as much as a winner because the three most recent crossings are off limits. Toward the end of a rotation, the player also reserves enough slots to cover the remaining movements.
@@ -239,3 +277,36 @@ python3 -B training/audit_choices.py build/gravity-library/models build/choices/
 For the longer games, add `--steps 32800` or `--steps 49200`. Use `--style-critic runoff` for the withdrawal experiment and `--style-critic order` for the five places. Add `--split holdout` to the replay after selection. The model inputs include scene features and the four coordinates of a musical phrase. Recent history is applied to the scores in the player.
 
 [Selection](compare_renewal.py) also runs the validation replay in Node. A lower error on the twelve real-valued scores can make the winning choice worse. We require lower total variation for both the opening and alternate distributions and at least as many effective choices as in Gravity. All the original coverage, variation and score checks still apply. These extra checks were added after seeing the mismatch on the validation pairs. No test pairs enter selection.
+
+## Following a grain between letters
+
+[Each flight](../src/transport/nibs.js) has five strands and 25 positions along each strand. One prior row and one snapshot of music travel the whole length. The destination across the line depends on the strand and which hand is writing. In the earlier training pairs the destination was independent of the strand, the time step varied and the two cues could have different music.
+
+The `--path-pairs` experiment keeps half the original pairs. In the other half, pick one of the five strands, set its destination using the hand, hold the musical cue fixed and draw two adjacent knots. A separate random stream chooses the replacements so later batches still visit the same music as in the control.
+
+There is also a way to let the critic see a whole circle of different grains at once. Write the displacement as a centre plus a rotating vector. In the local frame of [the player's chord](../src/transport/flight.js), an extra clock or grain phase rotates just that vector. We pass the critic four coordinates in units of the stroke's span.
+
+* The centre is the learned offset along and across the chord, after the arc and aspect corrections.
+* The last two are the sine and cosine components of the rotating vector, scaled by its predicted radius and the same arc.
+
+For the `flight` view the critic hears the mean and standard deviation of the four changes across four styles. The control `blank-flight` zeros those eight observations with all the same layers and cues. Only the geometric controls and the musical accent join the condition. Neither projection adds any inputs to the player. The third split trial also compares the variation across styles.
+
+```sh
+trial_knots () {
+    result=$1
+    shift
+    PYTHONPATH="$PG19" python -B training/renew.py --baseline build/gravity-library \
+        --groups crossings --names cadenza cinders waterline lattice --path-pairs \
+        --out "build/study/$result" "$@"
+}
+trial_knots path-pairs
+trial_knots path-control --interface both --critic-view blank-flight
+trial_knots path-flight --interface both --critic-view flight
+trial_knots path-styles --interface both --critic-view flight --style-critic intervals
+PYTHONPATH="$PG19" python -B training/path_replay.py build/gravity-library/models build/study/path-* \
+    --names cadenza cinders waterline lattice --split valid --out build/paths.json
+```
+
+The [replay](path_replay.py) visits all 384 rows once per strand, 16 at a time over 24 musical cues. It compares the average path and its changes against a separate set of reference performances. Each style stays fixed for the full length of a strand. We also look at bend, spread and the fastest 1% of displacements. A perfectly still performance would have no jumps at all. Those measures help us spot a gesture that stopped moving.
+
+For one style at each cue [Node runs the actual player](path_replay.mjs) in both directions, using the strand centre and two grain settings. We check all five strands at all 25 knots **and** the points halfway between them. The player interpolates the eight predictions before it computes the arc and rotation. Interpolating two finished positions would produce a different answer.

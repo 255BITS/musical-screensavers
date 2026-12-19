@@ -85,6 +85,8 @@ def schedule(args):
                 if args.style_critic:
                     options.update(style_critic=args.style_critic)
                 if group == "crossings":
+                    if args.path_pairs:
+                        options["path_pairs"] = True
                     if args.route_blend:
                         options["route_blend"] = True
                     options.update(
@@ -293,6 +295,7 @@ def main():
     )
     p.add_argument("--coupling", action="store_true")
     p.add_argument("--route-blend", action="store_true")
+    p.add_argument("--path-pairs", action="store_true")
     p.add_argument("--interface", choices=("joint", "generator", "critic", "both"))
     p.add_argument("--shard", type=int, default=0)
     p.add_argument("--of", type=int, default=1)
@@ -333,9 +336,13 @@ def main():
         p.error("Use --groups crossings --names segue for route experiments")
     if args.critic and set(args.groups) not in ({"motion"}, {"marks"}):
         p.error("--critic needs a single motion or marks group")
-    if (args.phase or args.interface or args.coupling or args.critic_view) and set(
-        args.groups
-    ) != {"crossings"}:
+    if (
+        args.phase
+        or args.interface
+        or args.coupling
+        or args.critic_view
+        or args.path_pairs
+    ) and set(args.groups) != {"crossings"}:
         p.error("Use --groups crossings to change the conditional critic")
     if args.style_critic and not set(args.groups).issubset({"crossings", "response"}):
         p.error("Choose crossings and/or response to change the style critic")
