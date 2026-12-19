@@ -4,9 +4,19 @@ import { ParticleGAN } from '../../src/transport/network.js';
 import { excerpt, survey, unpack } from '../lab/excerpt.js';
 
 const byId = (id) => document.getElementById(id);
-const inputs = ['Temperature', 'Winding', 'Focus', 'Stretch', 'Tilt', 'Separation', 'Shadow', 'Wake'];
-const runs = RUNS,
+const axes = [
+  ['Temperature', 'Winding', 'Focus', 'Stretch', 'Tilt', 'Separation', 'Shadow', 'Wake'],
+  ['Bass front', 'Pluck', 'Glints', 'Snap', 'Direction', 'Shear', 'Split', 'Rebound'],
+];
+const voices = RUNS,
   phrases = PHRASES;
+const active = [
+  { name: 'Afterglow', variant: 2, x: 3, y: 7, action: 'colour' },
+  { name: 'Downbeat', variant: 4, x: 5, y: 4, action: 'move' },
+];
+let voice = 0,
+  runs = voices[0],
+  inputs = axes[0];
 const song = new Audio();
 const timeline = byId('tick'),
   play = byId('play'),
@@ -18,13 +28,26 @@ const x = byId('x'),
   follow = byId('follow');
 const count = (value) => value.toLocaleString('en-US');
 const ratio = (value) => value.toFixed(3) + '×';
-for (const axis of [x, y]) inputs.forEach((label, i) => axis.add(new Option(label, i)));
-x.value = '3';
-y.value = '7';
+function setVoice() {
+  runs = voices[voice];
+  inputs = axes[voice];
+  const current = active[voice];
+  document.querySelector('h1').textContent = current.name;
+  byId('description').textContent = 'One beat, 1,536 ways to ' + current.action + ' it.';
+  byId('swap').firstChild.nodeValue = 'Try ' + active[1 - voice].name + ' ';
+  for (const axis of [x, y]) {
+    axis.replaceChildren();
+    inputs.forEach((label, i) => axis.add(new Option(label, i)));
+    axis.value = String(current[axis.id]);
+  }
+  document.querySelector('tbody').replaceChildren();
+  for (const r of runs) summarize(r);
+}
+setVoice();
 phrases.forEach(({ name }, i) => choice.add(new Option(name, i)));
 
-for (const r of runs) {
-  r.net = new ParticleGAN(Uint8Array.from(atob(r.bytes), (c) => c.charCodeAt(0)));
+function summarize(r) {
+  r.net ??= new ParticleGAN(Uint8Array.from(atob(r.bytes), (c) => c.charCodeAt(0)));
   const row = document.querySelector('tbody').insertRow();
   const m = r.check;
   for (const value of [
@@ -84,6 +107,7 @@ const graphs = runs.slice(0, 3).map((run, i) => {
       draw();
     };
   }
+  g.choose = choose;
   choose(i);
   canvas.onpointerdown = (e) => {
     if (!follow.checked) return;
@@ -108,6 +132,16 @@ const graphs = runs.slice(0, 3).map((run, i) => {
   };
   return g;
 });
+
+byId('swap').onclick = () => {
+  const select = byId('variant');
+  Object.assign(active[voice], { x: +x.value, y: +y.value, variant: +select.value });
+  voice = 1 - voice;
+  setVoice();
+  select.value = String(active[voice].variant);
+  graphs.forEach((graph, i) => graph.choose(i === 2 ? +select.value : i));
+  draw();
+};
 
 // Find neighbours using all eight outputs. The projection can make two
 // very different styles look identical, or even reverse the ordering.

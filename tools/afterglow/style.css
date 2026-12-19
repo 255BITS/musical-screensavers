@@ -71,6 +71,21 @@ h1 {
     serif;
   letter-spacing: -0.055em;
 }
+#voices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 24px;
+}
+#swap {
+  font-size: 14px;
+  color: var(--tint);
+  margin-top: 8px;
+  white-space: nowrap;
+}
+#swap span {
+  margin-left: 5px;
+}
 .intro {
   max-width: 490px;
   color: #c9cbd3;

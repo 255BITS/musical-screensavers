@@ -44,6 +44,33 @@ try {
   }
   await page.selectOption('#variant', '2');
   assert.deepEqual(initial, await frame());
+  const table = page.locator('tbody');
+  const referenceTable = await table.textContent();
+  const start = await page.inputValue('#tick');
+  await page.click('#swap');
+  assert.equal(await page.locator('h1').textContent(), 'Downbeat');
+  assert.equal(await page.inputValue('#tick'), start);
+  assert.equal(await page.inputValue('#variant'), '4');
+  assert.equal(await page.locator('#x option:checked').textContent(), 'Shear');
+  assert.notEqual(referenceTable, await table.textContent());
+  const fast = await frame();
+  assert.ok(fast.every(([h, n], i) => n > 1700 && h !== initial[i][0]));
+  await page.screenshot({ path: 'build/downbeat.png', fullPage: true });
+  for (let i = 2; i < 2 + variants; i++) {
+    await page.selectOption('#variant', String(i));
+    const now = await frame();
+    assert.deepEqual(fast.slice(0, 2), now.slice(0, 2));
+    if (i !== 4) assert.notDeepEqual(fast[2], now[2]);
+  }
+  await page.selectOption('#x', '1');
+  await page.click('#swap');
+  assert.equal(await page.inputValue('#variant'), '2');
+  assert.equal(referenceTable, await table.textContent());
+  assert.deepEqual(initial, await frame());
+  await page.click('#swap');
+  assert.equal(await page.inputValue('#variant'), '5');
+  assert.equal(await page.inputValue('#x'), '1');
+  await page.click('#swap');
   await page.check('#follow');
   const traced = await frame();
   assert.ok(traced.every(([h], i) => initial[i][0] !== h));
@@ -93,10 +120,16 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       'Overflow at ' + width
     );
+    await page.click('#swap');
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      'Overflow in Downbeat at ' + width
+    );
+    await page.click('#swap');
     if (width === 390) await page.screenshot({ path: 'build/afterglow-phone.png', fullPage: true });
   }
   assert.deepEqual(errors, []);
-  console.log('Afterglow passed all critic, sound, motion, privacy and viewport checks.');
+  console.log('Afterglow and Downbeat passed all critic, sound, motion, privacy and viewport checks.');
 } finally {
   await browser.close();
 }

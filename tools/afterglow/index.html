@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'sha256-STYLE_HASH'; media-src data:; base-uri 'none'; form-action 'none'">
-<title>Afterglow · Inside ParticleGAN</title>
+<title>Afterglow and Downbeat · Inside ParticleGAN</title>
 <style>INLINE_CSS</style>
 </head>
 <body>
 <main>
 <header>
-  <div><p class="kicker">Midwinter Express <span> / </span> ParticleGAN</p><h1>Afterglow</h1></div>
-  <p class="intro">One beat, 1,536 ways to colour it. Each dot is a learned style hearing the same music. Pause on a note to see how tightly the styles cluster.</p>
+  <div><p class="kicker">Midwinter Express <span> / </span> ParticleGAN</p><div id="voices"><h1 aria-live="polite">Afterglow</h1><button id="swap">Try Downbeat <span aria-hidden="true">↔</span></button></div></div>
+  <p class="intro"><span id="description">One beat, 1,536 ways to colour it.</span> Each dot is a learned style hearing the same music. Pause on a note to see how tightly the styles cluster.</p>
 </header>
 <section aria-label="Audition a phrase" id="transport">
   <button id="play"><span aria-hidden="true">▶</span> Play</button>
@@ -38,9 +38,10 @@
 </footer>
 <details>
   <summary>How to read the experiment</summary>
+  <p>Afterglow shapes colour, shadows and trails. Downbeat moves edges and lights up fine details. Switch between the two at any moment to compare their responses to the same music.</p>
   <p>Each generator receives twelve spectral bands, two onset signals and two rates of change. The three diagrams run all learned styles through the same inference code as the player. A frame shows the raw network outputs before the player mixes or smooths them. The first frame of the excerpt has four seconds of prior music to let the meter settle.</p>
   <p>Gravity is the earlier release. Both of the next two networks have twice its training budget. The blank control has the same number of critic inputs as the style experiment, with its extra inputs held at zero. Style intervals gives the critic 28 signed relationships between gestures and four counts of how often they nearly coincide. Try changing the last panel to isolate either measurement. The original critic has no extra inputs.</p>
-  <p>Spacing is the mean distance to the fourth other style. Gap is the mean distance from a fresh reference gesture to the nearest generated one. Both are measured after centring in eight dimensions and divided by the same measurement on an independent reference cloud. The projection error is measured on held-out performances. All six runs use one initialization seed. The results describe this example.</p>
+  <p>Spacing is the mean distance to the fourth other style. Gap is the mean distance from a fresh reference gesture to the nearest generated one. Both are measured after centring in eight dimensions and divided by the same measurement on an independent reference cloud. The projection error is measured on held-out performances. Each group of six uses one initialization seed. The results describe this example.</p>
   <p>Open music picks a three-second passage from your file around a strong attack. Playback and analysis stay on your device. The plots respond to the excerpt. The scores stay fixed.</p>
   <div class="scroll"><table><thead><tr><th>Critic</th><th>ParticleGAN</th><th>Budget</th><th>Selected</th><th>Distinct</th><th>Spacing</th><th>Gap</th><th>Projected W₁</th></tr></thead><tbody></tbody></table></div>
 </details>

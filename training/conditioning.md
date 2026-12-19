@@ -95,7 +95,7 @@ The 16-cue validation run is used in [library selection](compare_renewal.py). Th
 
 [![The same attack passing through three Afterglow generators](../previews/afterglow.png)](../previews/afterglow.html)
 
-Download [Afterglow](../previews/afterglow.html) and open it locally. Pause on a note, turn on **Trace neighbours** and pick a dot. The four neighbours are the closest styles in **all eight** outputs. Change the axes to see why two apparently adjacent dots can be far apart. The last panel switches between four critics. You can also open a song on your device. The plots follow your music while the table continues to describe the same test set.
+Download [Afterglow](../previews/afterglow.html) and open it locally. Pause on a note, turn on **Trace neighbours** and pick a dot. The four neighbours are the closest styles in **all eight** outputs. Change the axes to see why two apparently adjacent dots can be far apart. The last panel switches between four critics. You can also open a song on your device. The plots follow your music while the table continues to describe the same test set. Choose **Try Downbeat** to hear the other network on the very same frame. Your axes and critic choice for each one survive the switch.
 
 All six generators had 1,536 distinct outputs on every one of 256 held-out cues. Even so, the original tended to bunch them in tight clusters. Spacing and gap below use those 256 cues. The last column is the separate projected distance measured at the end of training with the selected checkpoint.
 
@@ -110,7 +110,9 @@ All six generators had 1,536 distinct outputs on every one of 256 held-out cues.
 
 The blank control illustrates why the gate matters. It had the lowest validation score (.06583), but a fresh gesture landed 1.89 times as far from the closest style as in a reference performance. That exceeded the allowed increase of 4% over Gravity's 1.55 on the 16 validation cues. With both measurements the validation score was .07978 and the gap was 1.17. [Selection](compare_renewal.py) chose that run. With the same 12,000 steps it reduced test W₁ by 14% from the original 0.19.0 critic and 17% from the equally wide blank. The older release also had half the budget, so the 22% improvement over Gravity combines several changes. This comparison uses one initialization seed.
 
-To repeat the experiment, first generate the [music inputs](README.md#reproduce-locally) and [Overtones](overtones.md). Use the same training environment for all five new runs.
+Downbeat drives the front of a note. It preferred correlation alone by a narrow margin on validation (.04323 versus .04333 with both). The selected network had a combined test score of .04569, down from .05021 for Gravity. Spacing improved from .785 to .835 and the gap fell from 1.397 to 1.271. Try switching axes to Snap and Rebound. Two controls can look very crowded in a projection even when a style has plenty of room in all eight dimensions.
+
+To repeat the experiment, first generate the [music inputs](README.md#reproduce-locally) and [Overtones](overtones.md). Use the same training environment for the five new runs of each model.
 
 ```bash
 study=build/afterglow-study
@@ -127,9 +129,9 @@ do
             flags=(--style-critic "$run")
         fi
         python3 -B training/renew.py --baseline "$study/v112" --out "$folder" \
-            --groups response --names afterglow "${flags[@]}"
+            --groups response --names afterglow downbeat "${flags[@]}"
     fi
-    python3 -B training/style_audit.py --models "$folder" --names afterglow \
+    python3 -B training/style_audit.py --models "$folder" --names afterglow downbeat \
         --split holdout --cues 256 --out "$study/diagnostics/$run.json"
 done
 node tools/afterglow/bundle.mjs "$study"
