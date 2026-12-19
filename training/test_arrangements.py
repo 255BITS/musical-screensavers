@@ -146,6 +146,47 @@ class NeighborhoodTests(unittest.TestCase):
             again = Neighborhood("sensitivity", name)(replaced)
             torch.testing.assert_close(again[1, -32:], view[1, -32:])
 
+    def test_two_voices_are_weighted_as_distinct_draws_at_one_cue(self):
+        rng = torch.Generator().manual_seed(92431)
+        rows = torch.rand((64, 12), generator=rng, dtype=torch.float64) * 2 - 1
+        for name in ("setlist", "medusa"):
+            model = Neighborhood("voicing", name)
+            observed = model(rows)
+            self.assertEqual(observed.shape, Neighborhood("null32", name)(rows).shape)
+            others = rows[1:]
+            p = weights(others, rows[:1, :4], name).flatten()
+            poses = others[:, 4:]
+            residual = poses - (p @ poses)
+            cov = (residual.T * p) @ residual
+            i, j = torch.triu_indices(8, 8, 1)
+            pairs = torch.triu_indices(len(poses), len(poses), 1)
+            a, b = pairs
+            mass = p[a] * p[b]
+            delta = (poses[a] - poses[b]).square().mean(1)
+            expected = torch.stack(
+                [
+                    mass @ torch.exp(-delta / w**2) / mass.sum()
+                    for w in (0.075, 0.15, 0.3, 0.6)
+                ]
+            )
+            torch.testing.assert_close(observed[0, -4:], expected)
+            torch.testing.assert_close(
+                observed[0, -32:-4],
+                2 * cov[i, j] / (0.01 + 0.5 * (cov[i, i] + cov[j, j])).sqrt(),
+            )
+            moved = rows.clone()
+            moved[0, 4:] = 0
+            torch.testing.assert_close(model(moved)[0, -32:], observed[0, -32:])
+            tied = torch.zeros_like(rows, requires_grad=True)
+            probes = torch.cat((rows, tied))
+            stack = model(probes)
+            torch.testing.assert_close(stack[:64], observed)
+            torch.testing.assert_close(
+                stack[64:, -4:], torch.ones_like(stack[64:, -4:])
+            )
+            stack[:, -32:].sum().backward()
+            self.assertTrue(torch.isfinite(tied.grad).all())
+
     def test_new_views_are_local_and_can_reject_coincident_neighbours(self):
         rng = torch.Generator().manual_seed(311)
         for feature, control, width in (

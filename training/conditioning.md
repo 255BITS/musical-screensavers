@@ -31,6 +31,20 @@ With the shorter budget the two means were almost the same. Doubling training fr
 
 At 17,200 steps Samara reached .06077 on the older split model and .06023 on the newer split model. The **joint** 0.19.0 fit did better at .05724. Its projected W₁ was worse than the new split fit (.01910 versus .01443), but it got closer on centre, velocity and spread. Choosing by point coverage alone would hide those tradeoffs.
 
+### Training Samara for sixteen times as long
+
+All three runs reached 68,800 adversarial steps. This is the same gesture and seed at five budgets. Each checkpoint carries the whole generator and its learned prior. The last column shows a separate test of the weights at step 68,800.
+
+| Samara | At 34,400 | At 68,800 | Validation pick | Last step error |
+| --- | ---: | ---: | ---: | ---: |
+| 0.18.1 split | .05796 | .05744 | 54,500 | .06126 |
+| 0.19.0 split | .05575 | .05507 | 68,100 | .05843 |
+| 0.19.0 joint | .05398 | .05238 | 35,100 | .05899 |
+
+On this seed the newer split fit had 4.1% lower test error than its predecessor. Doubling from 34,400 to 68,800 made a smaller difference, 1.2% for that fit. The lowest error came from the joint fit. Its selected checkpoint appeared just past the halfway mark. Keeping its last step would have raised its error by 12.6%.
+
+There is a reason to check the styles separately. The joint fit's validation spacing at 35,100 was .860 against .911 in Gravity. Its gap improved, but the local clumping exceeded the [library limit](compare_renewal.py) of .04 additional deviation from one. The three panels show the experiment regardless of which model ultimately passes all the player checks.
+
 ## What the numbers mean
 
 [The score](crossings.py) is projected W₁ plus 0.47 times centre error, 0.11 times spread error and 0.085 times velocity error. A held style row plays both moments in each pair. A held-out performance supplies the cue. The plots use the checkpoints chosen on the validation performance. Switching to the final training step shows what an unconditional stop would have shipped.
@@ -145,3 +159,12 @@ The jellyfish director and many of the other directors sample a joint distributi
 For each row in a training batch, we set aside its pose and use its cue to query the other 63 rows. The `answer` critic hears the difference between two performances as we shift the tone or the accent. The `sensitivity` critic sees all 32 partial derivatives of the expected pose with respect to the four cues, scaled by one quarter. Each is a weighted covariance of the pose and the derivative of the score inside the softmax. The level channel includes the change in [listening temperature](../src/holidays/direction.js).
 
 The [implementation](dynamics.py) computes these statistics separately on true and generated rows, with a fresh set of neighbours in each batch. The `null32` control has identical dimensions and zeros in the extra channels. The [test](test_arrangements.py) checks the derivatives against independent changes to the cue, including points above and below the range where temperature changes. These are additional observations for the ParticleGAN discriminator during training. They add no inference calls to the player.
+
+The `voicing` view asks a different question. If **two different** jellyfish poses suit this cue, do they move alike? The critic plays the same race over the other 63 rows. It measures 28 paired channel covariances and four soft counts of nearly coincident poses. The counts use two independent draws conditioned on different row indices. Dividing by the probability of drawing different rows keeps a strong favourite from counting as its own twin. The code multiplies each probability vector by a pairwise kernel, so batches of training probes never need a cube of row triples.
+
+```sh
+python -B training/renew.py --baseline build/study/v112 --groups motion --names medusa \
+    --critic voicing --latent 6 --out build/study/voicing
+```
+
+Repeat with `--critic null32` and its own output folder to keep all layer sizes, initialization, music and minibatches matched. The [test](test_arrangements.py) explicitly enumerates the 1,953 possible pairs and replays the lottery at fixed and varying temperatures.

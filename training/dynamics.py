@@ -535,7 +535,41 @@ def sensitivity(cues, poses, eye, name):
     return (0.25 * (joint - means)).reshape(-1, 32)
 
 
+def voicing(cues, poses, eye, name):
+    """Compare two *different* responses to the same musical request.
+
+    A director is a joint cloud, with a different cue in every row. At
+    each cue, replay the player's lottery on the other rows. Use the
+    chance of drawing each pair to measure variation under that cue.
+    Only D sees these features. The two populations never mix.
+    """
+    if poses.shape[1] < 3:
+        return poses.new_zeros((poses.shape[0] * poses.shape[1], 32))
+    dist = (cues[:, :, None] - cues[:, None]).square().sum(-1)
+    weights = torch.softmax(-dist / temperature(cues, name) - 10000 * eye, -1)
+    center = weights @ poses
+    i, j = torch.triu_indices(8, 8, 1, device=poses.device)
+    cov = (
+        weights @ (poses[:, :, i] * poses[:, :, j]) - center[:, :, i] * center[:, :, j]
+    )
+    power = (weights @ poses.square() - center.square()).clamp_min(0)
+    tilt = 2 * cov / (0.01 + 0.5 * (power[:, :, i] + power[:, :, j])).sqrt()
+
+    # For W_i and pair cost K, evaluate W_i K W_i^T without forming
+    # a cube of triples. A self-pair must count neither as crowding
+    # nor as support for the denominator, even on a very loud chord.
+    delta = (poses[:, :, None] - poses[:, None]).square().mean(-1)
+    widths = poses.new_tensor([0.075, 0.15, 0.3, 0.6])
+    kernel = torch.exp(-delta[:, None] / widths[None, :, None, None].square())
+    w = weights[:, None]
+    apart = w @ (1 - eye)
+    mass = (apart * w).sum(-1).clamp_min(1e-7)
+    close = ((w @ (kernel * (1 - eye))) * w).sum(-1) / mass
+    return torch.cat((tilt, close.transpose(1, 2)), -1).reshape(-1, 32)
+
+
 GROUPED = (
+    "voicing",
     "sensitivity",
     "null32",
     "answer",
@@ -639,6 +673,7 @@ class Neighborhood(nn.Module):
             "silent",
             "answer",
             "sensitivity",
+            "voicing",
             "null32",
         }:
             # For a director, each row is four music coordinates followed
@@ -658,6 +693,9 @@ class Neighborhood(nn.Module):
         if self.features == "sensitivity":
             cues, poses = cloud.split((4, 8), -1)
             context.append(sensitivity(cues, poses, unseen, self.name))
+        if self.features == "voicing":
+            cues, poses = cloud.split((4, 8), -1)
+            context.append(voicing(cues, poses, unseen, self.name))
         if self.features == "null32":
             context.append(points.new_zeros((count, 32)))
         if self.features == "answer":
