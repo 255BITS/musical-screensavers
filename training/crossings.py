@@ -20,7 +20,7 @@ import settling
 import torch
 from dynamics import H, network
 from particlegan import get_recipe, init, serial_autograd
-from response import BATCH, CHANNELS, FEATURES, VIEWS, TwoInputs, game
+from response import BATCH, CHANNELS, FEATURES, STYLE_CRITICS, VIEWS, TwoInputs, game
 from torch.nn.functional import cosine_similarity, normalize
 from train import RECIPES, release_for
 
@@ -573,6 +573,7 @@ def train(
     curve_at=(),
     critic_view=None,
     coupling=False,
+    style_critic=None,
 ):
     if any(n < 100 or n % 100 or n > steps for n in curve_at):
         raise ValueError(
@@ -629,6 +630,7 @@ def train(
         interface=interface,
         view=critic_view,
         coupling=coupling,
+        style_critic=style_critic,
     )
     valid = Probe(name, "valid", scale)
     z0 = prior.z.detach().clone()
@@ -679,6 +681,7 @@ def train(
                     "phase_critic": phase_critic,
                     "critic_view": critic_view,
                     "coupling": coupling,
+                    **({"style_critic": style_critic} if style_critic else {}),
                     "seed": seed,
                     "count": PARTICLES,
                     "hidden": width,
@@ -728,6 +731,7 @@ def train(
         **({"phase_critic": True} if phase_critic else {}),
         **({"critic_view": critic_view} if critic_view else {}),
         **({"coupling": True} if coupling else {}),
+        **({"style_critic": style_critic} if style_critic else {}),
         **({"balance_rate": True} if balance_rate else {}),
         "steps": steps,
         "batch": BATCH,
@@ -776,6 +780,7 @@ if __name__ == "__main__":
     )
     p.add_argument("--phase-critic", action="store_true")
     p.add_argument("--critic-view", choices=VIEWS)
+    p.add_argument("--style-critic", choices=STYLE_CRITICS)
     p.add_argument(
         "--coupling",
         action="store_true",
@@ -811,4 +816,5 @@ if __name__ == "__main__":
             args.curve_at,
             args.critic_view,
             args.coupling,
+            args.style_critic,
         )

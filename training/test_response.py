@@ -15,12 +15,51 @@ from response import (
     Probe,
     calibration,
     choreography,
+    intervals,
     listening_view,
     style_rate,
 )
 
 
 class CriticTests(unittest.TestCase):
+    def test_interval_channels_detect_changes_hidden_by_packed_summaries(self):
+        # Leave mean, spread, first and second observations unchanged.
+        # The last six takes can still exchange all their right hands.
+        x = torch.tensor([0.0, 0.0, 1, -1, 1, -1, 1, -1])
+        a = x.reshape(8, 1, 1).expand(-1, 2, 8).clone()
+        b = a.clone()
+        b[:, :, 1::2].neg_()
+        torch.testing.assert_close(a[:2], b[:2])
+        torch.testing.assert_close(a.mean(0), b.mean(0))
+        torch.testing.assert_close(a.std(0), b.std(0))
+        both = intervals(a, "intervals")
+        self.assertEqual(both.shape, (2, 32))
+        self.assertTrue((both[:, 0] > 0.1).all())
+        self.assertTrue((intervals(b, "intervals")[:, 0] < -0.1).all())
+        torch.testing.assert_close(intervals(a, "proximity"), intervals(b, "proximity"))
+        torch.testing.assert_close(
+            both, intervals(a, "proximity") + intervals(a, "correlation")
+        )
+        torch.testing.assert_close(intervals(b, "blank"), torch.zeros_like(both))
+
+    def test_intervals_expose_crowding_with_identical_moments(self):
+        # Both clouds have exactly the same covariance and the same
+        # first two readings. Six more styles sit on two or six seats.
+        a = torch.tensor([0.0, 0.0, 1, -1, 1, -1, 1, -1])
+        b = torch.tensor([0.0, 0.0, 1, -1, 2, -2, 3, -3])
+        b = b * (a.norm() / b.norm())
+        x = torch.stack((a, b), dim=1).unsqueeze(-1).repeat(1, 1, 8)
+        x.requires_grad_(True)
+        context = intervals(x, "intervals")
+        torch.testing.assert_close(context[0, :28], context[1, :28])
+        self.assertGreater(context[0, -4], context[1, -4] + 0.1)
+        torch.testing.assert_close(context, intervals(x.flip(0), "intervals"))
+        context.sum().backward()
+        self.assertTrue(x.grad.isfinite().all())
+        self.assertTrue((x.grad.abs().sum(0) > 0).all())
+        with self.assertRaises(ValueError):
+            intervals(x[:2], "intervals")
+
     def test_style_rate_exposes_an_exchange_of_velocities(self):
         draws = torch.tensor([-1.0, -0.3, 0.3, 1.0]).view(4, 1, 1)
         speed = draws * 0.34

@@ -7,10 +7,18 @@ from pathlib import Path
 from compare_renewal import improves, select
 from renew import GROUPS
 
+STYLES = {"spacing": 0.86, "gap": 1.2, "min_spacing": 0.72, "min_radius": 0.84}
+
 
 class ChoiceTests(unittest.TestCase):
     def test_holdout_is_not_a_training_signal(self):
-        base = {"steps": 500, "score": 0.3, "valid": 0.3, "test": 0.001, "unique": 1536}
+        base = STYLES | {
+            "steps": 500,
+            "score": 0.3,
+            "valid": 0.3,
+            "test": 0.001,
+            "unique": 1536,
+        }
         better = dict(base, valid=0.28, score=0.28, test=500)
         fits = {"gravity": base, "candidate": better}
         self.assertEqual(select("response", fits), "candidate")
@@ -20,7 +28,7 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(select("response", fits), "gravity")
 
     def test_collapsing_styles_cannot_win_a_cue_match(self):
-        base = {"score": 0.2, "valid": 0.2, "effective_rank": 4.5}
+        base = STYLES | {"score": 0.2, "valid": 0.2, "effective_rank": 4.5}
         better = dict(
             base,
             score=0.12,
@@ -33,6 +41,10 @@ class ChoiceTests(unittest.TestCase):
         self.assertTrue(improves("crossings", base, better))
         for loss in (
             {"unique": 383},
+            {"spacing": 0.80},
+            {"gap": 1.26},
+            {"min_radius": 0.61},
+            {"min_spacing": 0.53},
             {"effective_rank": 3.5},
             {"variation": 0.4},
             {"speed_ratio": 1.18},

@@ -65,3 +65,28 @@ node tools/learning/check.mjs
 Open `build/samara.html`. Every checkpoint includes its own trained prior. The page runs [the same CPU inference](../src/transport/network.js) as the screensaver. The white target rings use a separate draw from [Samara's training distribution](inertia.py). The page displays just two coordinates, with the same projection across all three panels. Turn on **Follow target** to see the residual motion with the overall path removed.
 
 For a shorter experiment, use `--steps 17200 --curve-at 4300 8600 17200` and pass `--partial` to the bundle command. To repeat the three-gesture table, run both split commands with `--names samara grounding systole --steps 8600 --curve-at 4300 8600` in separate folders. Pass the same three names to `training/curves.py`. For a new interface control, use `--interface critic` or `--interface generator` with the same seed and total budget. The scorer can verify the exact prefix of a shorter independent run with `--controls path/to/shorter-run`.
+
+## When every row is different but the picture repeats
+
+A generator can play 1,536 distinct responses by repeating a few poses with tiny changes. Counting distinct rows misses this failure. A good average spread also misses it when the clusters sit far apart.
+
+[The fixed-cue audit](style_audit.py) holds each incoming cue constant. It plays every style in the learned table and draws two independent sets of the same size from the reference choreography. Each set keeps its styles as the cue changes. We subtract the centre of each cloud to isolate the shape of the distribution. The existing motion test still measures centre error.
+
+| Measure | How to read it |
+|---|---|
+| Radius | RMS distance from the centre, relative to a reference cloud. Near zero signals lost variation. |
+| Spacing | Mean distance to the fourth other style, divided by the same distance in a reference cloud. Small values expose local clumps. Ties count. |
+| Gap | Mean distance from a fresh reference gesture to its nearest generated style, divided by its distance to the nearest independent reference. Large values suggest missing interpretations. |
+
+One is the reference scale for all three ratios. A silent cue with no measurable reference variation has no meaningful ratio. The report counts the cues that contributed. It also records the smallest radius and spacing, and the largest gap, so an average cannot completely hide a bad cue.
+
+[The critic](response.py) can now see the signed relationships between channels and four measures of how often two styles nearly coincide. This lets it distinguish a brush that lifts and brightens from one that lifts and darkens. The critic gets the same measurements on real and generated groups, computed independently. The generator still gets just the cue and its own particle. Only ParticleGAN updates the weights and the particle table.
+
+To isolate the effect of the extra measurements, train with `--style-critic intervals` and repeat with `--style-critic blank`. Both have the same number of inputs and parameters. The blank version sets all 32 additional coordinates to zero. The `correlation` and `proximity` versions expose just one set of measurements. Use the same seed, budget and training machine for each comparison. Even small floating-point differences in the generated cue data can change a training trajectory.
+
+```sh
+python -B training/style_audit.py --models models --split valid --names afterglow downbeat
+python -B training/style_audit.py --models models --split holdout --cues 256 --out build/styles.json
+```
+
+The 16-cue validation run is used in [library selection](compare_renewal.py). The second command is a separate diagnostic after selection. Add `--device cuda:0` to move its all-pairs distance calculations to a GPU. Sampling and model playback remain on the CPU. See [the tests](test_style_audit.py) for a deliberately clustered generator with 384 unique outputs.

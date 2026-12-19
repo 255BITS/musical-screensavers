@@ -80,6 +80,8 @@ def schedule(args):
                 )
             else:
                 options.update(pack=m["pack"])
+                if args.style_critic:
+                    options.update(style_critic=args.style_critic)
                 if group == "crossings":
                     options.update(
                         seed=m["seed"],
@@ -192,6 +194,9 @@ def main():
     p.add_argument("--latent", type=int, choices=(6, 8))
     p.add_argument("--phase", action="store_true")
     p.add_argument("--critic-view")
+    p.add_argument(
+        "--style-critic", choices=("intervals", "blank", "correlation", "proximity")
+    )
     p.add_argument("--coupling", action="store_true")
     p.add_argument("--interface", choices=("joint", "generator", "critic", "both"))
     p.add_argument("--shard", type=int, default=0)
@@ -220,6 +225,8 @@ def main():
         args.groups
     ) != {"crossings"}:
         p.error("Use --groups crossings to change the conditional critic")
+    if args.style_critic and not set(args.groups).issubset({"crossings", "response"}):
+        p.error("Choose crossings and/or response to change the style critic")
     if args.tau is not None and not set(args.groups).issubset({"marks", "points"}):
         p.error("--tau applies to points and marks only")
     games = list(schedule(args))[args.shard :: args.of]

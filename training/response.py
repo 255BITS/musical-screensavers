@@ -174,6 +174,42 @@ def style_rate(draws, delta):
     return (position * delta).mean(0) / radius
 
 
+STYLE_CRITICS = ("intervals", "blank", "correlation", "proximity")
+
+
+def intervals(draws, mode):
+    """What changes together across performances of the very same cue?
+
+    Four readings of pair distance catch repeated poses even with a good
+    overall radius. The signed products distinguish e.g. a brush that lifts
+    and brightens from one that lifts and darkens. Both populations get
+    identical observations. They never share an example or a neighbour.
+    """
+    takes, batch, channels = draws.shape
+    if takes < 4 or channels != CHANNELS or mode not in STYLE_CRITICS:
+        raise ValueError("Style intervals need four or more eight-channel takes")
+    if mode == "blank":
+        return draws.new_zeros((batch, 32))
+    if mode == "proximity":
+        cross = draws.new_zeros((batch, 28))
+    else:
+        centered = draws - draws.mean(0)
+        i, j = torch.triu_indices(channels, channels, 1, device=draws.device)
+        product = (centered[:, :, i] * centered[:, :, j]).mean(0)
+        energy = centered.square().mean(0)
+        scale = (0.01 + 0.5 * (energy[:, i] + energy[:, j])).sqrt()
+        cross = 2 * product / scale
+    if mode == "correlation":
+        close = draws.new_zeros((batch, 4))
+    else:
+        i, j = torch.triu_indices(takes, takes, 1, device=draws.device)
+        distances = (draws[i] - draws[j]).square().mean(-1, keepdim=True)
+        # Smooth coincidence counts. Even exact ties have finite gradients.
+        widths = draws.new_tensor([0.075, 0.15, 0.3, 0.6])
+        close = torch.exp(-distances / widths.square()).mean(0)
+    return torch.cat((cross, close), 1)
+
+
 class TwoInputs(nn.Sequential):
     """Same weights and first-layer column order as the concatenated host."""
 
@@ -223,6 +259,7 @@ def game(
     interface="joint",
     view=None,
     coupling=False,
+    style_critic=None,
 ):
     """ParticleGAN component API for a paired continuous condition.
 
@@ -242,7 +279,10 @@ def game(
             mean = draws.mean(0)
             deviations = draws - mean
             std = (deviations.square().mean(0) + 1e-7).sqrt()
-            return torch.cat((x, mean, deviations[0], deviations[1], 2.5 * std), 1)
+            parts = (x, mean, deviations[0], deviations[1], 2.5 * std)
+            if style_critic:
+                parts += (intervals(draws, style_critic),)
+            return torch.cat(parts, 1)
         a, b = y.chunk(2)
         if distance:
             # Give D a direct view of per-channel variation. It can
@@ -293,13 +333,18 @@ def game(
         if not temporal or phase_scale <= 0:
             raise ValueError("Phase critic requires positive scale and paired data")
         extra += 8
-    critic = network(FEATURES + groups * channels + extra, 1, 1)
+    width = groups * channels
+    if style_critic:
+        if pack < 4 or channels != CHANNELS or style_critic not in STYLE_CRITICS:
+            raise ValueError("Style critic requires a pack of eight-channel takes")
+        width += 32
+    critic = network(FEATURES + width + extra, 1, 1)
     separate = interface in ("critic", "both")
     if separate:
         if not temporal or pack < 4:
             raise ValueError("Separate cues require paired readings and packed styles")
         critic = PairedJudge(*critic)
-        critic.draw_width = groups * channels
+        critic.draw_width = width
         critic.rate_width = rates_width
     loss = recipe.make_loss()
     gen, disc = recipe.make_optimizers(
@@ -442,7 +487,16 @@ def rank(metrics):
     )
 
 
-def train(name, latent, steps, out, pack, distance, formulation="unified_v20"):
+def train(
+    name,
+    latent,
+    steps,
+    out,
+    pack,
+    distance,
+    formulation="unified_v20",
+    style_critic=None,
+):
     release = release_for(formulation)
     torch.manual_seed(0)
     rng = torch.Generator().manual_seed(601)
@@ -456,7 +510,7 @@ def train(name, latent, steps, out, pack, distance, formulation="unified_v20"):
     )
     prior = init.deterministic_orthogonal_(recipe.make_prior(), seed=0)
     net = network(latent + FEATURES, CHANNELS, 0)
-    update = game(recipe, net, prior, pack, distance)
+    update = game(recipe, net, prior, pack, distance, style_critic=style_critic)
     z0 = prior.z.detach().clone()
     valid = Probe(name, "valid")
     history = []
@@ -507,6 +561,7 @@ def train(name, latent, steps, out, pack, distance, formulation="unified_v20"):
         "z_dim": latent,
         "pack": pack,
         "distance": distance,
+        **({"style_critic": style_critic} if style_critic else {}),
         "condition_dim": FEATURES,
         "out_dim": CHANNELS,
         "hidden": H,
@@ -535,6 +590,7 @@ if __name__ == "__main__":
     parser.add_argument("--name", required=True, choices=NAMES)
     parser.add_argument("--latent", type=int, choices=(6, 8), required=True)
     parser.add_argument("--distance", action="store_true")
+    parser.add_argument("--style-critic", choices=STYLE_CRITICS)
     parser.add_argument("--pack", type=int, choices=(1, 2, 4, 8), default=8)
     parser.add_argument("--steps", type=int, default=6000)
     parser.add_argument("--out", type=Path, required=True)
@@ -552,4 +608,5 @@ if __name__ == "__main__":
         args.pack,
         args.distance,
         args.recipe,
+        args.style_critic,
     )

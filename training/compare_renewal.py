@@ -28,6 +28,7 @@ from pins import RELEASES
 from renew import GROUPS, library
 from response import Probe as ListeningProbe
 from response import rank as listening_rank
+from style_audit import audit as audit_styles
 from train import wire
 
 
@@ -53,6 +54,7 @@ def summary(meta):
                 "distance",
                 "phase_critic",
                 "critic_view",
+                "style_critic",
                 "coupling",
                 "balance_rate",
                 "interface",
@@ -112,6 +114,13 @@ def field_metrics(folder, name, meta):
 def motion_metrics(folder, name, meta):
     # Evaluate variation across an entire prior at fixed validation cues.
     # Changing the song is not a substitute for variation in style.
+    hearing = audit_styles(folder, name, "valid")
+    styles = {
+        "spacing": hearing["spacing"],
+        "gap": hearing["gap"],
+        "min_spacing": hearing["smallest_spacing"],
+        "min_radius": hearing["smallest_radius"],
+    }
     if meta["sampling"] == "measured-audio":
         net, prior, _ = load(folder, name)
         metrics = ListeningProbe(name, "valid").test(net, prior)
@@ -120,13 +129,15 @@ def motion_metrics(folder, name, meta):
         fixed = net(torch.cat((prior, torch.zeros((len(prior), 16))), 1))
         return {
             "score": validation(meta),
-            "unique": len(torch.unique(fixed, dim=0)),
+            "unique": min(hearing["unique"], len(torch.unique(fixed, dim=0))),
+            **styles,
             "test_score": listening_rank(meta["holdout"]),
         }
     _, v = measure(folder, name, ("valid",))
     return {
         "score": validation(meta),
-        "unique": v["unique"],
+        "unique": min(hearing["unique"], v["unique"]),
+        **styles,
         "effective_rank": v["mean_rank"],
         "variation": v["variation"],
         "speed_ratio": v["speed_ratio"],
@@ -173,6 +184,17 @@ def improves(group, base, row):
         return all(
             row.get(k, 1) >= base.get(k, 1) - 0.01 for k in ("coverage", "precision")
         )
+    # At fixed cues, a broad distribution with only a few nearly identical
+    # clusters can pass both the uniqueness and marginal variation checks.
+    # Keep the local spacing and coverage tests independent of the song
+    # used for the final report. All ratios use fresh validation styles.
+    if (
+        abs(row["spacing"] - 1) > abs(base["spacing"] - 1) + 0.04
+        or row["gap"] > 1.04 * base["gap"]
+        or row["min_spacing"] < 0.75 * base["min_spacing"]
+        or row["min_radius"] < 0.75 * base["min_radius"]
+    ):
+        return False
     if group == "crossings":
         return (
             row["unique"] == 384
