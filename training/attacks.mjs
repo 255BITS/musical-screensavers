@@ -71,6 +71,37 @@ export const record = (row, quantize = false) => {
     detail: quantize ? detail.map((x) => Math.round(255 * x) / 255) : detail,
   };
 };
+// Display times do not line up with the 512-sample hops of the mixer.
+// A slow frame may skip a packet. A fast frame may see one twice. Keep
+// the regular stream exactly reproducible when there is no jitter source.
+export function* displayTicks(count, fps, phase, jitter) {
+  const hop = 512 / rate;
+  if (!jitter) {
+    for (let f = 0; ; f++) {
+      const t = (f + phase) / fps;
+      const k = Math.floor((t * rate) / 512) - 1;
+      if (k < 0) continue;
+      if (k >= count) break;
+      yield { k, t, dt: 1 / fps };
+    }
+    return;
+  }
+  let k = -1,
+    t = phase / fps,
+    previous = t - 1 / fps;
+  // The jitter range is shorter than one hop, so delivery stays in order.
+  let arrival = hop + 0.018 * jitter();
+  while (k < count - 1) {
+    while (k + 1 < count && t >= arrival) {
+      k++;
+      arrival = (k + 2) * hop + 0.018 * jitter();
+    }
+    if (k >= 0) yield { k, t, dt: t - previous };
+    previous = t;
+    t += (0.62 + 0.76 * jitter() + (jitter() < 0.028 ? 1 : 0)) / fps;
+  }
+}
+
 export function readings(frames, fps, quantize = true) {
   const readings = [];
   for (let j = 0; ; j++) {

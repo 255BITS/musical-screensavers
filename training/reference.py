@@ -18,6 +18,9 @@ GRAVITY = "dfa9f06cd99bcf68f16d7dbcf54f1e6794e23db7"
 DATA = ("models", "src/transport/stamps.js", "src/transport/quills.js")
 MANIFEST = Path(__file__).with_name("reference.json")
 HEARING = MANIFEST.with_name("hearing.json")
+# Just the augmented training tape changes. Validation and test must agree
+# with the regular-clock experiment down to the last byte.
+DELAYED = "b01a0d828b31a65030fea590c8f3d0583173c2515695bac1abaae5f10f7553bc"
 
 
 def archive(baseline):
@@ -41,8 +44,12 @@ def archive(baseline):
         subtree.rename(baseline)
 
 
-def verify(build, source=MANIFEST):
+def verify(build, source=MANIFEST, *, delivery=False):
     expected = json.loads(source.read_text())
+    if delivery:
+        if source != HEARING:
+            raise ValueError("Delivery timing only applies to hearing")
+        expected["felt-train.bin"] = DELAYED
     wrong = [
         name
         for name, digest in expected.items()
@@ -50,11 +57,14 @@ def verify(build, source=MANIFEST):
         or hashlib.sha256((build / name).read_bytes()).hexdigest() != digest
     ]
     if wrong:
-        raise ValueError(f"Check {source.stem} inputs for " + ", ".join(wrong))
+        hint = ""
+        if source == HEARING:
+            hint = ". Use the matching Hammer, delivery setting and Node 24.11.1"
+        raise ValueError(f"Check {source.stem} inputs for " + ", ".join(wrong) + hint)
     print(len(expected), source.stem, "input matrices verified")
 
 
-def hearing(out, hammer, recorded):
+def hearing(out, hammer, recorded, *, delivery=False):
     # The three strings and Felt saw the very same trained Hammer.
     # Stage first so a stale meter file cannot clobber known good inputs.
     with tempfile.TemporaryDirectory(dir="build") as tmp:
@@ -78,12 +88,14 @@ def hearing(out, hammer, recorded):
             shutil.copyfile(folder / (name + ".json"), build / (name + ".json"))
         for script in ("attacks", "strikes", "felt"):
             flags = [str(hammer.resolve())] if script != "attacks" else []
+            if delivery and script == "felt":
+                flags.append("--delivery")
             subprocess.run(
                 ["node", str(Path("training", script + ".mjs").resolve()), *flags],
                 cwd=stage,
                 check=True,
             )
-        verify(build, HEARING)
+        verify(build, HEARING, delivery=delivery)
         out.mkdir(parents=True, exist_ok=True)
         for filename in json.loads(HEARING.read_text()):
             shutil.copyfile(build / filename, out / filename)
@@ -151,14 +163,21 @@ if __name__ == "__main__":
         action="store_true",
         help="Use meter captures extracted with check-scores",
     )
+    p.add_argument(
+        "--delivery",
+        action="store_true",
+        help="Include additional training examples with packet and frame delays",
+    )
     p.add_argument("--hammer", type=Path, default=Path("models"))
     args = p.parse_args()
     if args.hearing and args.extract or args.recorded and not args.hearing:
         p.error("Use --hearing with --recorded or --verify, separate from --extract")
+    if args.delivery and not args.hearing:
+        p.error("--delivery requires --hearing")
     if args.verify:
-        verify(args.out, HEARING if args.hearing else MANIFEST)
+        verify(args.out, HEARING if args.hearing else MANIFEST, delivery=args.delivery)
     elif args.hearing:
-        hearing(args.out, args.hammer, args.recorded)
+        hearing(args.out, args.hammer, args.recorded, delivery=args.delivery)
     elif args.extract:
         archive(args.baseline)
     else:

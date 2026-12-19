@@ -5,9 +5,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { ParticleGAN } from '../src/transport/network.js';
 import { Attacks, hammering, performer } from '../src/radio/attack.js';
 import { random, smooth, clamp } from '../src/random.js';
-import { phrase, record } from './attacks.mjs';
+import { displayTicks, phrase, record } from './attacks.mjs';
 const dir = process.argv.slice(2).find((x) => !x.startsWith('--')) || 'models';
 const robust = !process.argv.includes('--without-dropout');
+const delayed = process.argv.includes('--delivery');
 const net = new ParticleGAN(readFileSync(dir + '/hammer.pgn'));
 const hear = hammering(performer(net, JSON.parse(readFileSync(dir + '/hammer.json')).condition_scale));
 for (const [part, seed, n] of [
@@ -15,28 +16,33 @@ for (const [part, seed, n] of [
   ['valid', 6100, 14],
   ['holdout', 2600, 14],
 ]) {
-  const rng = random(916 + seed);
+  const original = random(916 + seed);
   const data = [];
   // Some meters return just three broad levels. Drop the auxiliary
   // tags and/or detail for whole performances, including quiet bars.
   // Leave all of the validation and test music untouched.
   const extra = part === 'train' && robust ? 128 : 0;
-  for (let j = 0; j < n + extra; j++) {
-    const sparse = j >= n;
-    const { frames, ticks } = phrase(seed + j, 14, sparse && j % 2 ? 0 : 1);
-    for (const fps of sparse ? [30] : [30, j % 2 ? 24 : 60]) {
+  // The extra songs have independent clocks and scores. Leave the
+  // original examples and the entire validation and test tapes unchanged.
+  const rehearsals = delayed && part === 'train' ? 128 : 0;
+  for (let j = 0; j < n + extra + rehearsals; j++) {
+    const trial = j - n - extra,
+      late = trial >= 0;
+    const rng = late ? random(14290 + trial) : original;
+    const sparse = late ? robust && trial >= 64 : j >= n;
+    const score = late ? 31109 + trial : seed + j;
+    const { frames, ticks } = phrase(score, 14, sparse && j % 2 ? 0 : 1);
+    const clocks = late ? [[24, 30, 45, 60, 75][trial % 5]] : sparse ? [30] : [30, j % 2 ? 24 : 60];
+    for (const fps of clocks) {
       const ears = new Attacks(),
         row = Math.floor(net.count * rng()),
         phase = rng();
-      for (let f = 0; ; f++) {
-        const t = (f + phase) / fps;
-        const k = Math.floor((t * 24000) / 512) - 1;
-        if (k < 0) continue;
-        if (k >= frames.length) break;
-        const packet = record(frames[k], fps === 30);
+      const clock = late ? random(65127 + trial) : null;
+      for (const { k, dt: elapsed } of displayTicks(frames.length, fps, phase, clock)) {
+        const packet = record(frames[k], late || fps === 30);
         if (sparse && j % 3 !== 0) delete packet.detail;
         if (sparse && j % 3 !== 1) packet.beat = packet.edge = 0;
-        const now = ears.read(1 / fps, packet);
+        const now = ears.read(elapsed, packet);
         const { gain } = hear(now, ears.held, row);
         const end = ((k + 1) * 512) / 24000;
         // The analysis window is 42.7 ms wide and strongest halfway through.
@@ -66,6 +72,7 @@ for (const [part, seed, n] of [
   // note held on the following ticks is a negative control. Keep these
   // controls a small fraction of the complete performances.
   if (extra) {
+    const rng = original;
     for (let i = 0; i < 1400; i++) {
       const ears = new Attacks(),
         row = Math.floor(net.count * rng());

@@ -37,6 +37,27 @@ node tools/check-attacks.mjs --valid --uneven --broad --unmarked
 
 Omit `--valid` to evaluate separate test arrangements. The [paired frame test](../tools/check-conduction.mjs) also compares what actually gets drawn with and without the strikes. Run it after `node tools/build.mjs --qa`, once with `--all` and once with `--all --canvas`.
 
+## Practising with an uneven clock
+
+The monitor and the sound card have independent clocks. At 24 fps an entire packet can pass between frames. At 75 fps the screen can show the same reading twice. We want a single attack in both cases. The `--delivery` experiment adds 128 new fourteen-second performances to Felt's training set. For each one it picks a nominal display rate from 24, 30, 45, 60 and 75 fps. Each packet waits up to 18 ms for delivery. The display interval varies by up to 38%, with a 2.8% chance of losing an additional frame. Only the latest complete packet that has arrived can be heard. Labels still refer to the end of the **audio** window.
+
+The regular 44,230 examples stay intact, including 4,200 controls for a strike followed by two held frames. The irregular performances contribute 27,448 more examples. The reference script checks all 31 matrices against their fingerprints before copying them. The two runs differ in exactly one file, `felt-train.bin`. The two evaluation sets retain the same 4,755 and 4,919 windows.
+
+Rebuild [the scores](README.md#reproduce-locally) including Gravity first. Use the same Hammer and Node 24.11.1 for both runs. A different JavaScript runtime can change individual floats even with fixed seeds. These commands keep the two sets of examples separate. Use the pinned ParticleGAN checkout on `PYTHONPATH`.
+
+```sh
+python3 -B training/reference.py --hearing --out build/even/build
+python3 -B training/reference.py --hearing --delivery --out build/delayed/build
+for clocks in even delayed
+do
+    (cd "build/$clocks" && python3 -B ../../training/crossings.py \
+        --names felt --recipe unified_v21 --seed 0 --pack 4 \
+        --latent 6 --scale .69 --steps 47200 \
+        --curve-at 5900 11800 23600 47200 --out models)
+    FELT="build/$clocks/models" node tools/check-attacks.mjs --valid --uneven models
+done
+```
+
 ## Play the networks back as music
 
 [Overtones](../tools/overtones.py) is six four-bar phrases at 96 bpm. First we record a rhythm section. [The screen's own inference code](../tools/overtones.mjs) plays that recording into the three strings. Two virtual pickups, at positions 8 and 53, turn each string's response into the stereo harmony. We mix those voices with the original performance and run the meter again on the final recording. This last pass is the one you see. Live playback of your own music only changes the picture.
