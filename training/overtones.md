@@ -179,8 +179,9 @@ A second experiment lets the critic hear tension in a chord. With `--critic-view
 We compare the average response, the change between frames and the difference between adjacent positions. Each error is the mean absolute discrepancy between style averages divided by the mean absolute size of the corresponding reference quantity. A separate ratio compares the magnitude of **all** responses to that of all reference styles. This catches a smooth but inert result even if the averages look good. The 99th percentile ratio concerns the fastest frame changes.
 
 ```sh
-node training/tremolo.mjs build/along.bin.gz --delivery
-node training/tremolo.mjs build/across.bin.gz --delivery --across
+node training/tremolo.mjs build/along.bin.gz --frozen --delivery
+cmp build/along.bin.gz training/tremolo.bin.gz
+node training/tremolo.mjs build/across.bin.gz --frozen --delivery --across
 node training/pressure.mjs
 python3 -B training/audit_pressure.py build/pressure.json.gz models
 node training/pressure.mjs --holdout
@@ -188,6 +189,35 @@ python3 -B training/audit_pressure.py build/pressure-test.json.gz models
 ```
 
 Append candidate directories after `models` to play each one against the same recorded inputs. A pressure recording contains the exact string samples, delivery times, source hashes and player trace. Nothing in the recording is used to fit weights.
+
+### The bend the player uses
+
+We gave the discriminator a stronger view of the **change** between two readings. A scale of 3.2 on that comparison worked best with a regular time pair. On 48 validation performances the frame-change error was .07550 with two moments at one position and .08047 when we sometimes substituted an adjacent position. The scale of 2.4 slightly favoured the neighbour (.09069 versus .09106). The explicit tension view reached .13039 with neighbours, behind the simpler view. None of these scales multiplies the motion on screen.
+
+The new recording contains 26,614 training pairs, including the irregular deliveries. The training run checked the generator every 100 steps. On the separate test gestures the best validation picks scored .07013 at a budget of 4,300 and .06505 at 8,600. By 17,200 the run had already found its best checkpoint at **9,600**. Doubling the budget twice more kept the same weights and score of .06389. The raw last iterate at 68,800 scored .07290.
+
+The following replay kept the same Hammer, Felt and three strings for both trials. We changed just the Tremolo export. We played 48 fresh arrangements over 25,992 display frames with four frame rates. The largest absolute difference between player and audit for the recorded style was below .00000042.
+
+| Error in the player | First Tremolo | New Tremolo | Phrases improved | Mean reduction | 95% interval |
+|---|---:|---:|---:|---:|---:|
+| Pressure | .09333 | .06458 | 44 of 48 | 30.8% | 25.8–35.6% |
+| Change over time | .10734 | .07558 | 47 of 48 | 29.6% | 25.9–33.3% |
+| Change along the title | .14987 | .10435 | 48 of 48 | 30.4% | 27.5–33.2% |
+
+At the 99th percentile the magnitude of the frame change went from 1.0174 to **1.0087** times the reference. Strong accents survived. The intervals resample 24 pairs of performances 10,000 times, keeping together both uses of each set of 16 styles. They describe this synthetic set and this training seed. Timing on actual audio equipment can differ.
+
+```sh
+mkdir -p build/first-bend
+git archive e0b9c6a models/tremolo.json models/tremolo.pgn | tar -x --strip-components=1 -C build/first-bend
+node training/pressure.mjs --holdout
+python3 -B training/audit_pressure.py build/pressure-test.json.gz build/first-bend models
+python3 -B training/crossings.py --recipe unified_v21 --names tremolo \
+  --steps 68800 --latent 6 --temporal 3.2 --seed 0 --pack 4 --scale .72 \
+  --curve-at 4300 8600 17200 34400 68800 --out build/bend
+python3 -B training/curves.py build/bend --names tremolo --split holdout
+```
+
+The trainer reads [the recorded pairs](tremolo.bin.gz). Generate alternative recordings in separate training directories. For a matched replay, keep the first 12 bytes of wave data and the first position in every example. The new recording changes only the second hearing during training.
 
 ## Following the wave between cells
 

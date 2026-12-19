@@ -83,6 +83,29 @@ def measure(actual, target):
     return scores
 
 
+def paired(baseline, candidate):
+    """Resample the two whole performances that share each group of 16 styles."""
+    if len(baseline) != 48 or len(candidate) != 48:
+        raise ValueError("Expected two complete rotations for both generators")
+    # Which 16 rows play a clip is fixed, even though which style they
+    # learn is not. Clips i and i+24 use the same rows. Resample their
+    # combined error as one unit in both trials. Do not resample frames.
+    indices = np.random.default_rng(3612).integers(24, size=(10000, 24))
+    results = {}
+    for key in ("pressure", "motion", "slope"):
+        a, b = np.array([[r[key] for r in t] for t in (baseline, candidate)])
+        if not np.isfinite([a, b]).all() or (a <= 0).any() or (b < 0).any():
+            raise ValueError("Invalid relative error")
+        prior, new = (x.reshape(2, 24).mean(0)[indices].mean(1) for x in (a, b))
+        lower, upper = np.quantile(1 - new / prior, (0.025, 0.975))
+        results[key] = {
+            "lower_error_in": int((b < a).sum()),
+            "reduction": float(1 - b.mean() / a.mean()),
+            "interval": [float(lower), float(upper)],
+        }
+    return results
+
+
 @torch.no_grad()
 def listen(archive, folders, device="cpu"):
     controls = {}
@@ -149,5 +172,14 @@ if __name__ == "__main__":
             name,
             {k: round(float(np.mean([r[k] for r in records])), 5) for k in records[0]},
         )
+    if len(args.models) > 1:
+        baseline = str(args.models[0])
+        rows = study["performances"]
+        study["baseline"] = baseline
+        study["paired"] = {
+            k: paired(rows[baseline], v) for k, v in rows.items() if k != baseline
+        }
+        for name, report in study["paired"].items():
+            print("Paired reductions", name, report)
     if args.out:
         args.out.write_text(json.dumps(study, allow_nan=False, indent=2) + "\n")

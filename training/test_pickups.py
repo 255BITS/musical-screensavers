@@ -5,11 +5,28 @@ import unittest
 
 import numpy as np
 import torch
-from audit_pressure import conditions, hear, measure, play_notes
+from audit_pressure import conditions, hear, measure, paired, play_notes
 from overtones import hearing_pair, performances, unpack_pair
 
 
 class PickupTests(unittest.TestCase):
+    def test_paired_replay_keeps_both_rotations_in_the_same_draw(self):
+        def errors(x):
+            return dict.fromkeys(("pressure", "motion", "slope"), x)
+
+        before = [errors(4)] * 48
+        # Each pair contributes the same mean. Sampling clips or frames
+        # independently would produce an interval of nonzero width.
+        after = [errors(1)] * 24 + [errors(5)] * 24
+        for result in paired(before, after).values():
+            self.assertEqual(result["lower_error_in"], 24)
+            self.assertEqual(result["reduction"], 0.25)
+            self.assertEqual(result["interval"], [0.25, 0.25])
+        with self.assertRaises(ValueError):
+            paired(before[:-1], after)
+        with self.assertRaises(ValueError):
+            paired([errors(0)] * 48, after)
+
     def test_all_stops_run_in_the_same_directions_as_the_player(self):
         row = np.arange(108, dtype=np.uint8)
         taps = conditions(

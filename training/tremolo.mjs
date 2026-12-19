@@ -3,7 +3,8 @@
 // with different musical styles is part of the training distribution.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { Overtones } from '../src/radio/overtones.js';
 import { random } from '../src/random.js';
 import { models } from '../tests/load.mjs';
@@ -21,6 +22,17 @@ function* album(count) {
   }
 }
 
+const capture = process.argv.includes('--frozen')
+  ? gunzipSync(readFileSync(new URL('./meters.json.gz', import.meta.url)))
+  : null;
+if (capture) {
+  assert.ok(!process.argv.includes('--recorded'), 'Use one source of sound');
+  assert.equal(
+    createHash('sha256').update(capture).digest('hex'),
+    '693e53fedf3767f11afe323845fc1a0e0c81ea05571a0409d48247e828bb5d1d'
+  );
+}
+const frozen = capture && JSON.parse(capture);
 const takes = [
   ['train', 23100, 32, ['waltz', 'crossings', 'night-drive']],
   ['valid', 41270, 10, []],
@@ -57,7 +69,7 @@ for (const [name, seed, n, tracks] of takes) {
   }
   for (const tune of tracks) {
     const path = process.argv.includes('--recorded') && tune !== 'waltz' ? 'build/recorded/' : 'build/';
-    play(JSON.parse(readFileSync(path + tune + '.json')));
+    play(frozen ? frozen[tune] : JSON.parse(readFileSync(path + tune + '.json')));
   }
   if (name === 'train' && process.argv.includes('--delivery')) {
     // Append an independent bank. No change to validation or to any
