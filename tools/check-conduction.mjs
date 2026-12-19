@@ -32,8 +32,9 @@ async function play(name, muted) {
     const samples = await page.evaluate(
       ({ name, muted, lanes, silence, canvas }) => {
         const viewer = window.preview;
-        if (!!viewer.gpu === canvas) throw Error('Unexpected renderer');
         const picture = document.querySelector('canvas');
+        // The reported GPU is a string even when WebGL is unavailable.
+        if (Boolean(picture.getContext('webgl2')) === canvas) throw Error('Unexpected renderer');
         const small = document.createElement('canvas');
         const w = (small.width = 96),
           h = (small.height = 54);
