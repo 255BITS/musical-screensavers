@@ -26,7 +26,7 @@
     "check:lab": "node tools/lab/check.mjs",
     "movie:antiphon": "node tools/build.mjs --qa && python3 -B -m tools.overtones && node tools/movie-player.mjs --antiphon",
     "check:antiphon": "node tools/trailer/check.mjs --antiphon",
-    "check:articulation": "node tools/build.mjs --qa && node tools/check-articulation.mjs --all --motion && node tools/check-articulation.mjs --all --beats && SEED=1289 POSE=5.46 node tools/check-articulation.mjs --all --tutti && node tools/check-crossing-light.mjs && node tools/check-crossing-light.mjs --canvas",
+    "check:articulation": "node tools/build.mjs --qa && node tools/check-articulation.mjs --all --motion && node tools/check-articulation.mjs --all --beats && SEED=1289 POSE=5.46 node tools/check-articulation.mjs --all --tutti && node tools/check-crossing-light.mjs && node tools/check-crossing-light.mjs --canvas && SEED=439 node tools/check-crossing-light.mjs --canvas && node tools/check-flights.mjs --canvas --rim",
     "movie:overtones": "node tools/build.mjs --qa && python3 -B -m tools.overtones && node tools/movie-player.mjs --overtones",
     "check:overtones": "node tools/trailer/check.mjs --overtones",
     "movie:gravity": "node tools/build.mjs --qa && python3 -B -m tools.gravity && node tools/movie-player.mjs --gravity",

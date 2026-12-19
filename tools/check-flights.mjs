@@ -1,5 +1,5 @@
-// Listen to just the particles crossing between scenes. At each pose,
-// play the very same frame with and without deflection of the flights.
+// At each pose play the same frame with and without deflection of the
+// particle flights. --canvas --rim isolates the bevel on the paper instead.
 import assert from 'node:assert/strict';
 import { launch, open } from './browser.mjs';
 import { instruments } from '../src/transitions/direction.js';
@@ -12,12 +12,14 @@ process.env.SEED ||= '16579';
 delete process.env.MUSIC;
 process.env.DATE = '2027-07-04';
 const canvas = process.argv.includes('--canvas');
+const channel = process.argv.includes('--rim') ? 'rim' : 'flight';
+if (channel === 'rim' && !canvas) throw Error('Use --canvas for the paper bevel');
 const browser = await launch({ disable: canvas });
 const score = Object.fromEntries(
   ['bass', 'mid', 'high'].map((lane) => [lane, Array.from({ length: 31 }, (_, i) => attack(lane, i - 3))])
 );
 
-function crossing({ kind, score, silence, canvas }) {
+function crossing({ kind, score, silence, canvas, channel }) {
   const v = window.preview;
   const screen = document.querySelector('canvas');
   if (!!screen.getContext('webgl2') === canvas) throw Error('Wrong renderer');
@@ -45,7 +47,7 @@ function crossing({ kind, score, silence, canvas }) {
       const t = next;
       next += 1 / 30;
       const draw = (mute) => {
-        window.testMute = mute ? ['flight'] : [];
+        window.testMute = mute ? [channel] : [];
         const result = v.draw(pose, song, t);
         if (result.transition !== kind || result.route[0] !== midpoint)
           throw Error('Lost path or pose ' + kind);
@@ -80,7 +82,7 @@ try {
   const { page, errors } = await open(browser, 768, 432, process.env.VIEWER);
   const results = [];
   for (const kind of instruments) {
-    const rows = await page.evaluate(crossing, { kind, score, silence, canvas });
+    const rows = await page.evaluate(crossing, { kind, score, silence, canvas, channel });
     assert.deepEqual(errors, []);
     console.log(kind, JSON.stringify(rows));
     for (const row of rows) results.push({ kind, ...row });

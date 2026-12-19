@@ -1,4 +1,4 @@
-import { clamp, mix, smooth, wrap } from '../random.js';
+import { clamp, mix, smooth, TAU, wrap } from '../random.js';
 import { flight } from './relay.js';
 import { grain as noiseAt, mist } from './texture.js';
 import { Crossings, lanes } from './direction.js';
@@ -130,8 +130,35 @@ function petal(facing) {
   return 0.79 - 0.48 * Math.sqrt(0.509 - 0.5 * facing) - 1.34 * (1 - Math.sqrt(0.506 + 0.5 * facing));
 }
 
-export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
-  const { choice: s, hand, turn, salt, motif, controls: v, sound } = pass;
+// The mask stores a one-byte angle. Sample the learned motion once per
+// direction, shared by matching pieces of the rim and by both sides of
+// a wrap. Bass pulls a glint outwards, the middle voice tucks it under
+// the lip and treble splits it into a pair with the same total weight.
+export function bevel(controls, stroke, profile = new Float32Array(256 * 3)) {
+  const phase = 1.7 * controls[7] - 0.9 * controls[6] - 6.2 * controls[0];
+  for (let i = 0; i < 256; i++) {
+    const seat = i / 255;
+    const d = 0.5 - 0.5 * cos(TAU * seat);
+    profile[3 * i] = 1 + 0.43 * cos(2 * TAU * seat + phase);
+    profile[3 * i + 1] = stroke ? 0.065 * stroke.part(0, d, seat) - 0.058 * stroke.part(1, 1 - d, seat) : 0;
+    profile[3 * i + 2] = stroke ? 0.07 * stroke.part(2, d, seat) : 0;
+  }
+  return profile;
+}
+
+function ridge(x) {
+  return 1 - smooth(0, 0.022, abs(x));
+}
+
+export function trace(
+  pass,
+  data,
+  mask,
+  rim,
+  ratio = mask.width / mask.height,
+  profile = rim && bevel(pass.controls)
+) {
+  const { choice: s, hand, turn, salt, motif, controls: v } = pass;
   const p = v[0],
     k = v[5],
     cx = 0.27 * v[1],
@@ -145,7 +172,8 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
   const ca = cos(angle),
     sa = sin(angle);
   const inverse = 1 / (abs(ca) + abs(sa));
-  const drive = sin(p * Math.PI) * (0.36 + 0.11 * v[6] + 0.13 * sound[2] + 0.16 * sound[3]);
+  const drive = sin(p * Math.PI) * (0.48 + 0.11 * v[6]);
+  const warmth = 0.5 + 0.5 * v[7];
   let i = 0;
   for (let j = 3; j < mask.data.length; j += 4) {
     const u = data[i++],
@@ -156,7 +184,10 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
     let seat,
       gate,
       edge = 1,
-      innerRim = 0;
+      innerRim = 0,
+      red = 122 + 127 * warmth,
+      green = 232 - 54 * warmth,
+      blue = 251 - 96 * warmth;
     if (s === 0) {
       const q = ca * x - sa * y;
       const r = sa * x + ca * y;
@@ -214,9 +245,9 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
           smooth(0.03, 0.22, z) *
           (0.31 * (1 - smooth(0, 0.139, abs(second))) + 0.55 * (1 - smooth(0, 0.039, abs(second))));
         edge = 0.84 + 0.36 * leaf ** 2;
-        rim.data[j - 3] = 245;
-        rim.data[j - 2] = 129 + 76 * innerRim;
-        rim.data[j - 1] = 178 - 32 * v[7];
+        red = 245;
+        green = 129 + 76 * innerRim;
+        blue = 178 - 32 * v[7];
       } else {
         const q = 1.92 * (ca * xx - sa * yy) + salt;
         const r = 1.92 * (sa * xx + ca * yy) + salt;
@@ -256,9 +287,9 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
       edge = 0.75 + 0.25 * sin(13 * grain);
       const depth = p * 1.188 - 0.094 - gate;
       innerRim = 0.46 * (1 - smooth(0, 0.034, abs(depth - 0.067)));
-      rim.data[j - 3] = 101 + y * 94;
-      rim.data[j - 2] = 203 + 49 * sin(6 * y + depth * 41);
-      rim.data[j - 1] = 255;
+      red = 101 + y * 94;
+      green = 203 + 49 * sin(6 * y + depth * 41);
+      blue = 255;
     } else if (s === 10) {
       seat = 0.5 * d + 0.19 * y + 0.14 * grain;
       gate = x + (0.086 + 0.039 * motif[0]) * sin(y * 1.782 + turn + 0.27 * v[3]) + 0.047 * k;
@@ -289,7 +320,30 @@ export function trace(pass, data, mask, rim, ratio = mask.width / mask.height) {
     // local angle from sectionAt for both flights and nearby motes.
     mask.data[j - 3] = 255 * (seat - floor(seat));
     mask.data[j] = 255 * (1 - exposed);
-    rim.data[j] = 255 * drive * (edge * (1 - smooth(0, 0.041, abs(f))) + innerRim);
+    // The controls only need the reveal. Painting the bevel cannot
+    // change which side of the moving edge owns this point.
+    if (!rim) continue;
+    const rgba = rim.data;
+    rgba[j] = 0;
+    if (abs(f) > 0.18 && !innerRim) continue;
+    const index = 3 * mask.data[j - 3];
+    const at = f - 0.006;
+    const offset = at - profile[index + 1];
+    const split = profile[index + 2];
+    // Keep the main line on the crease. Lend a fraction to the
+    // moving pair. Both return to that line between notes.
+    const glint = 0.7 * ridge(at) + 0.15 * (ridge(offset + split) + ridge(offset - split));
+    const shine = 0.83 * (profile[index] * edge * glint + 0.62 * innerRim);
+    const shade = 0.76 * (0.82 + 0.18 * edge) * (1 - smooth(0, 0.109, abs(f - 0.024))) + 0.33 * innerRim;
+    const opacity = shine + shade;
+    if (opacity <= 0) continue;
+    // The highlight casts a soft shadow into the arriving scene. Mix
+    // both into one translucent stroke to preserve the colour beneath.
+    const lit = shine / opacity;
+    rgba[j - 3] = mix(5, red, lit);
+    rgba[j - 2] = mix(6, green, lit);
+    rgba[j - 1] = mix(18, blue, lit);
+    rgba[j] = 255 * drive * opacity;
   }
 }
 
@@ -297,6 +351,7 @@ export class Paper {
   constructor(canvas, nets, seed, beforeBegin) {
     this.beforeBegin = beforeBegin;
     this.ray = {};
+    this.profile = new Float32Array(256 * 3);
     this.c = canvas.getContext('2d', { alpha: false });
     this.layer = surface().getContext('2d');
     this.mask = surface().getContext('2d');
@@ -333,12 +388,6 @@ export class Paper {
     }
     this.stencil = this.mask.createImageData(x, y);
     this.rim = this.edge.createImageData(x, y);
-    const t = 0.5 + 0.5 * pass.points[pass.points.length / 2 + 3];
-    for (let i = 0; i < x * y * 4; i += 4) {
-      this.rim.data[i] = 122 + 127 * t;
-      this.rim.data[i + 1] = 232 - 54 * t;
-      this.rim.data[i + 2] = 251 - 96 * t;
-    }
   }
   paint() {
     const pass = this.motion.sample();
@@ -351,7 +400,9 @@ export class Paper {
     if (this.fixed) layer.drawImage(this.fixed, 0, 0, w, h);
     if (MIDWINTER_QA && window.testPlates)
       this.plates = [layer, c].map((ctx) => ctx.getImageData(0, 0, w, h).data);
-    trace(pass, this.grid, stencil, rim);
+    const pressure = MIDWINTER_QA && window.testMute?.includes?.('rim') ? null : this.stroke;
+    bevel(pass.controls, pressure, this.profile);
+    trace(pass, this.grid, stencil, rim, stencil.width / stencil.height, this.profile);
     this.mask.putImageData(stencil, 0, 0);
     this.edge.putImageData(rim, 0, 0);
     layer.globalCompositeOperation = 'destination-in';
@@ -362,8 +413,8 @@ export class Paper {
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
     c.drawImage(layer.canvas, 0, 0);
-    c.globalCompositeOperation = 'lighter';
     c.drawImage(this.edge.canvas, 0, 0, w, h);
+    c.globalCompositeOperation = 'lighter';
     const { strands: v, controls, sound, choice } = pass;
     const stroke = MIDWINTER_QA && window.testMute?.includes?.('flight') ? null : this.stroke;
     c.fillStyle = 'hsl(' + (196 + 72 * controls[7]) + ' 92% 84%)';

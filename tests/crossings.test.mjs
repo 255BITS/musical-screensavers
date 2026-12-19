@@ -10,6 +10,7 @@ import {
   paceCondition,
   samplePath,
 } from '../src/transitions/direction.js';
+import { bevel, grid, trace } from '../src/transitions/paper.js';
 import { relay, flight } from '../src/transitions/relay.js';
 import signatures from '../src/transitions/relay.json' with { type: 'json' };
 import cards from '../src/transitions/scenes.json' with { type: 'json' };
@@ -211,6 +212,54 @@ test('all twelve crossings assign different places to the eight directions', () 
       for (const [key, other] of others)
         for (const sign of [1, -1]) assert.ok(agreement(map, other, sign) < 0.6, name + ' repeated ' + key);
       others.set(kind, map);
+    }
+  }
+});
+
+test('all three voices play the paper bevel without moving the reveal under the controls', () => {
+  const ratio = 16 / 9;
+  const width = 160,
+    height = 90;
+  const make = () => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
+  const mask = make(),
+    bare = make(),
+    rim = make();
+  const profile = new Float32Array(256 * 3);
+  for (const kind of instruments) {
+    const { pass } = play(kind);
+    const field = grid(pass, width, height);
+    samplePath(pass, 0.5, pass.controls);
+    trace(pass, field, bare, null);
+    trace(pass, field, mask, rim);
+    assert.deepEqual(bare.data, mask.data);
+    const rest = rim.data.slice();
+    for (const voice of [0, 1, 2]) {
+      const stroke = {
+        part: (lane, position, seat) =>
+          lane === voice ? 0.55 + 0.25 * position + 0.2 * Math.cos(2 * Math.PI * seat) : 0,
+      };
+      assert.equal(bevel(pass.controls, stroke, profile), profile);
+      assert.deepEqual(profile.subarray(0, 3), profile.subarray(-3));
+      for (let i = 0; i < profile.length; i += 3) {
+        if (voice === 2) assert.ok(profile[i + 1] === 0 && profile[i + 2] > 0);
+        else assert.ok(profile[i + 1] * (voice === 0 ? 1 : -1) > 0 && profile[i + 2] === 0);
+      }
+      trace(pass, field, mask, rim, ratio, profile);
+      assert.deepEqual(bare.data, mask.data, kind + ' changed its reveal');
+      const moved = rim.data.reduce((sum, x, j) => sum + Number(j % 4 === 3 && x !== rest[j]), 0);
+      assert.ok(moved > 50, kind + ' missed voice ' + voice);
+    }
+    bevel(pass.controls, null, profile);
+    trace(pass, field, mask, rim, ratio, profile);
+    assert.deepEqual(rim.data, rest, kind + ' failed to settle');
+    for (const phase of [0, 1]) {
+      pass.controls[0] = phase;
+      trace(pass, field, mask, rim);
+      assert.equal(
+        rim.data.some((v, j) => j % 4 === 3 && v !== 0),
+        false,
+        kind + ' lit an endpoint'
+      );
     }
   }
 });

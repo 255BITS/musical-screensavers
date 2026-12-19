@@ -11,7 +11,6 @@ import { veilWidth as width, veilHeight as height } from './light.js';
 // All ten rows come from the same mask, with no GPU readback.
 export function scanLines() {
   const mask = { data: new Uint8ClampedArray(width * height * 4) };
-  const rim = { data: new Uint8ClampedArray(width * height * 4) };
   let field, serial, aspect;
   return (pass, ratio) => {
     if (serial !== pass.serial || aspect !== ratio) {
@@ -19,7 +18,7 @@ export function scanLines() {
       aspect = ratio;
       field = grid(pass, width, height, ratio);
     }
-    trace(pass, field, mask, rim, ratio);
+    trace(pass, field, mask, null, ratio);
     const veil = new Uint8Array(width * height);
     for (let i = 0; i < veil.length; i++) veil[i] = 255 - mask.data[i * 4 + 3];
     return veil;

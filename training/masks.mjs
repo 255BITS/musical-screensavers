@@ -14,14 +14,12 @@ export function paperMasks(pass, sections = false) {
   const { ratio, controls } = pass;
   const w = 80,
     h = 45;
-  const pixels = () => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
-  const mask = pixels(),
-    rim = pixels();
+  const mask = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
   const field = grid(pass, w, h, ratio);
   const gesture = { ...pass, sound: [0, 0, 0, 0] };
   const masks = controls.map((row) => {
     gesture.controls = row;
-    trace(gesture, field, mask, rim, ratio);
+    trace(gesture, field, mask, null, ratio);
     const bytes = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) bytes[i] = sections ? mask.data[4 * i] : 255 - mask.data[4 * i + 3];
     return bytes;
