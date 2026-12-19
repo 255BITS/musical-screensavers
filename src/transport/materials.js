@@ -125,6 +125,16 @@ export const displacement = {
   shiver: 'prismatic',
   petals: 'corolla',
 };
+// The second pass over a departing word breaks its strokes apart
+// locally, in the material into which they were set.
+export const releases = {
+  capillary: 'keel',
+  effervescence: 'fluke',
+  chronos: 'precession',
+  tinder: 'ember',
+  shiver: 'shards',
+  petals: 'pappus',
+};
 // All six read the same frozen note and the wire at that exact time.
 // Changes of material follow the local wipe, even in opposite directions.
 export const pickups = {
