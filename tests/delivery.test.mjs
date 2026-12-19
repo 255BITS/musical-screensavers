@@ -2,6 +2,36 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { random } from '../src/random.js';
 import { displayTicks } from '../training/attacks.mjs';
+import { arrangements } from '../training/antiphon.mjs';
+
+test('the same arrangement cannot cross a split with a different clock or meter', () => {
+  const plan = arrangements();
+  assert.deepEqual(
+    plan.map(([part, , pieces]) => [part, pieces.length]),
+    [
+      ['train', 240],
+      ['valid', 48],
+      ['holdout', 48],
+    ]
+  );
+  assert.equal(new Set(plan.flatMap(([, , pieces]) => pieces)).size, 336);
+  for (const [, , pieces] of plan) {
+    const modes = pieces.map((id) => id % 5);
+    for (const solo of [0, 1, 2])
+      assert.equal(modes.filter((mode) => mode === solo).length, pieces.length / 6);
+    assert.equal(modes.filter((mode) => mode >= 3).length, pieces.length / 2);
+  }
+  // The first collision in the original rehearsal came 203 pieces into
+  // training and only three pieces into validation.
+  assert.throws(
+    () =>
+      arrangements([
+        ['train', 73000, 240],
+        ['valid', 74000, 48],
+      ]),
+    /Repeated piece 74018 in valid/
+  );
+});
 
 test('regular rehearsal reads exactly the original complete windows', () => {
   for (const fps of [24, 30, 60]) {
