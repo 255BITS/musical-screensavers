@@ -4,7 +4,7 @@ import { models } from './load.mjs';
 import { silence } from '../src/audio.js';
 import { Attacks, Hammers, hammering, performer } from '../src/radio/attack.js';
 import { ringType, pressureStep } from '../src/transport/contour.js';
-import { paperPigment, paperVolume } from '../src/radio/sounding-paper.js';
+import { paperPressure, paperVolume, tint } from '../src/radio/sounding-paper.js';
 import { contactPoints } from '../src/radio/soundboard.js';
 import { readScene } from '../src/transport/art.js';
 import { sceneCues } from '../src/transport/cue.js';
@@ -244,7 +244,7 @@ test('Canvas follows the trilinear wavefront at fractional pixels, levels and ta
   const data = new Uint8ClampedArray(w * h * 4);
   const pixels = Uint8Array.from({ length: taps * 3 * 4 }, (_, i) => Math.floor(i / 4) * 53);
   const at = (v, n) => Math.min(n - 1, Math.max(0, v));
-  const expected = new Uint8ClampedArray(data.length);
+  const expected = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) {
     const x = (((i % w) + 0.5) * width) / w - 0.5,
       y = ((Math.floor(i / w) + 0.5) * height) / h - 0.5;
@@ -279,14 +279,11 @@ test('Canvas follows the trilinear wavefront at fractional pixels, levels and ta
       if (lane === 0) brush += (eight(board.time, 3) - 0.5) * signed(2);
       if (lane === 2) brush += (eight(board.tone, 3) - 0.5) * signed(3);
     }
-    const spin = 0.72 * Math.sign(brush);
-    expected.set(
-      [r + spin * (g - b), g + spin * (b - r), b + spin * (r - g), 255 * Math.min(1, Math.abs(brush))],
-      i * 4
-    );
+    expected[i] = 0.132 * Math.max(-1, Math.min(1, brush));
   }
-  paperPigment(data, volume, pixels);
-  assert.ok(data.every((value, i) => Math.abs(value - expected[i]) <= 1));
+  const pressure = new Float32Array(w * h);
+  paperPressure(data, volume, pixels, pressure);
+  assert.ok(pressure.every((value, i) => Math.abs(value - expected[i]) <= 1e-6));
 });
 
 test('a white pixel on the last tap uses only that lane, including at full energy', () => {
@@ -296,10 +293,60 @@ test('a white pixel on the last tap uses only that lane, including at full energ
   pixels[4 * taps] = 255;
   pixels[8 * taps] = 255;
   const data = new Uint8ClampedArray(4).fill(255);
-  paperPigment(data, volume, pixels);
-  assert.deepEqual([...data], [255, 255, 255, 0]);
+  const pressure = new Float32Array(1);
+  paperPressure(data, volume, pixels, pressure);
+  assert.equal(pressure[0], 0);
   pixels[pixels.length - 4] = 255;
-  data.fill(255);
-  paperPigment(data, volume, pixels);
-  assert.deepEqual([...data], [255, 255, 255, 158]);
+  paperPressure(data, volume, pixels, pressure);
+  assert.ok(Math.abs(pressure[0] - 0.132 * 0.62) < 1e-7);
+});
+
+test('Canvas tint follows the pressure between cells without moving light across an edge', () => {
+  for (const [width, height, w, h] of [
+    [131, 83, 23, 13],
+    [40, 21, 6, 6],
+    [13, 12, 24, 15],
+    [3, 2, 1, 1],
+    [2, 1, 3, 2],
+  ]) {
+    const pressure = Float32Array.from({ length: w * h }, (_, i) =>
+      i % 7 < 3 ? 0 : 0.132 * Math.cos(3.62 * i + 0.41)
+    );
+    const data = Uint8ClampedArray.from(
+      { length: 4 * width * height },
+      (_, i) => (i * 93 + Math.floor(i / 7) * 13) % 256
+    );
+    // Include pure white, saturated primaries and abrupt black edges.
+    for (let k = 0; k + 12 < data.length; k += 56)
+      data.set([255, 255, 255, 255, 0, 0, 0, 0, 255, 128, 0, 76], k);
+    const input = data.slice();
+    tint({ data, width, height }, pressure, w, h);
+    let changed = 0;
+    for (let i = 0; i < width * height; i++) {
+      const x = (((i % width) + 0.5) * w) / width - 0.5;
+      const y = ((Math.floor(i / width) + 0.5) * h) / height - 0.5;
+      let f = 0;
+      for (let v = Math.floor(y); v <= Math.floor(y) + 1; v++)
+        for (let u = Math.floor(x); u <= Math.floor(x) + 1; u++) {
+          const id = Math.max(0, Math.min(u, w - 1)) + w * Math.max(0, Math.min(v, h - 1));
+          f += (1 - Math.abs(x - u)) * (1 - Math.abs(y - v)) * pressure[id];
+        }
+      const k = 4 * i;
+      const [r, g, b, a] = input.subarray(k, k + 4);
+      const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const before = luma(r, g, b);
+      const after = luma(data[k], data[k + 1], data[k + 2]);
+      assert.ok(Math.abs(after - before) <= 0.500001);
+      assert.equal(data[k + 3], a);
+      const offset = luma(g - b, b - r, r - g);
+      const rgb = [r, g, b];
+      const move = [g - b, b - r, r - g].map((d) => f * (d - offset));
+      const scale = Math.min(1, ...move.map((d, j) => (d === 0 ? 1 : ((d > 0 ? 255 : 0) - rgb[j]) / d)));
+      for (let j = 0; j < 3; j++) {
+        assert.ok(Math.abs(data[k + j] - (rgb[j] + move[j] * scale)) <= 0.500001);
+        if (data[k + j] !== rgb[j]) changed++;
+      }
+    }
+    if (width >= 40) assert.ok(changed > width * height * 0.5);
+  }
 });

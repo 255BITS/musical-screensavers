@@ -1,6 +1,6 @@
 import { TAU, smooth } from '../random.js';
 import { circulation, waxDrop } from './wax.js';
-import { tracery, marble } from './encounters.js';
+import { tracery } from './encounters.js';
 import { orbit, spiral, dive } from './infinity.js';
 
 const { sin, cos, abs, PI } = Math;
@@ -21,117 +21,8 @@ function fill(c, tint, edge, width = 1.73) {
   if (edge) line(c, edge, width);
 }
 
-export function agate({
-  stroke: touch,
-  c,
-  t,
-  lightBands,
-  a,
-  b,
-  d,
-  colors,
-  wash,
-  lightLevel,
-  inflect,
-  gradient,
-  w,
-  h,
-  design,
-  tideIn,
-  mass,
-}) {
-  const plan = marble(design);
-  // Keep the whole slab quiet. A small change to an upstream
-  // coordinate is magnified by every nested fold underneath.
-  c.rotate(0.18 * sin(0.29 * t) + 0.16 * wash[1] + (plan.cut ? plan.slant : 0));
-  if (plan.cut === 1) {
-    const spin = t * 0.16 * plan.stroke;
-    const step = Math.hypot(w, h) / 82;
-    c.translate(172 * cos(spin) + 114 * tideIn[0], 129 * sin(spin) + 53 * wash[0]);
-    const seam = gradient(-w, 0, w, 0, '#ff8133', warm, '#ffb749');
-    for (let j = 119; j >= 1; j--) {
-      const u = j * step,
-        flute = j * 0.13,
-        // Play the central vein first, then the seam and the rim.
-        spinLag = abs(j - 19) / 72,
-        band = lightBands[j % 12];
-      c.beginPath();
-      for (let k = 0; k < 144; k++) {
-        const a0 = (k * TAU) / 144;
-        const q = a0 + 0.072 * touch.part(1, spinLag, a0 / TAU) + flute * 0.15 + 0.046 * t;
-        const ring =
-          1 +
-          0.015 * touch.part(0, j / 96, a0 / TAU) +
-          0.011 * touch.part(2, j / 96, a0 / TAU) * sin(q * 7) +
-          0.126 * cos(q * 3 + spin) +
-          0.061 * sin(6 * q + flute + t * 0.17) +
-          0.057 * sin(9 * q + 3 * plan.spacing) +
-          0.018 * b[k][1];
-        const radius = u * ring;
-        c.lineTo(
-          radius * cos(a0) + 53 * sin(flute * 0.56 + t * 0.12),
-          radius * sin(a0) + 32 * cos(0.73 * flute + t * 0.14)
-        );
-      }
-      const luma = 21 + 13 * cos(0.71 * j + 0.418 * t) + 11 * band + 6 * a[j][1];
-      const hueAt = 202 + 42 * plan.stroke + 61 * sin(0.14 * j + spin) + 36 * mass[0] + 21 * plan.slant;
-      const pigment = 'hsl(' + hueAt + ' 69% ' + luma + '%)';
-      // A broad vein with a thinner mineral deposit along its edge.
-      c.closePath();
-      line(c, pigment, step * 1.87);
-      line(
-        c,
-        j % 10 === 3 ? seam : hue(hueAt + 18 * d[j][1], luma + 17, 0.51),
-        1.37 + 1.01 * lightLevel[j % 4]
-      );
-    }
-    return;
-  }
-  const span = Math.max(w, h) * 1.61;
-  const ink = gradient(-w, 0, w, 0, colors[0], colors[1], colors[2]);
-  const swing = 63 + 54 * lightLevel[0] + 16 * d[33][1];
-  const steps = plan.cut === 2 ? 229 : 128;
-  const folds = Array.from({ length: steps }, (_, i) => {
-    const x = ((2 * i) / steps - 1) * span;
-    return [x, 0.71 * sin(0.0041 * x + t * 0.48) + 0.068 * b[i][0] + 0.42 * wash[0]];
-  });
-  for (let j = 0; j < 157; j++) {
-    const k = j / 157;
-    // The outer bands can be off screen. Start a middle note on a
-    // visible fold. Adjacent groups of seven give alternate answers.
-    const hinge = 1.77 * abs(k - 0.5);
-    const side = k + 0.5 * Math.floor(j / 7);
-    const y =
-      (j / 78 - 1) * span +
-      7 * touch.part(0, k, 2 * k) +
-      4.2 * touch.part(1, hinge, side) * sin(0.19 * j) +
-      3.2 * touch.part(2, k, 2 * k) * sin(0.43 * j);
-    c.beginPath();
-    for (const [x, z] of folds) {
-      if (plan.cut === 2) {
-        const phase = x * 0.021 * plan.spacing + 0.176 * t;
-        const u = y + ((146 + 37 * wash[1]) * plan.stroke * cos(phase)) / (1 + 1.3 * sin(phase) ** 2);
-        const p = x + 71 * sin(0.013 * u - 0.17 * t) + 32 * z;
-        c.lineTo(p, u + swing * cos(0.023 * p + 0.11 * t + z) + 19 * sin(0.004 * y + 0.56 * t));
-        continue;
-      }
-      const q = x + 0.16 * y + 213 * sin(0.006 * y + 0.54 * t) + 39 * z;
-      const r = y + 0.28 * x + swing * cos(0.0091 * x + 0.004 * y + 0.54 * t + 0.092 * inflect[0]);
-      const s = 3.2 / (1 + 0.000004 * (q * q + r * r)) + 0.69 * sin(y * 0.01 + 0.23 * t);
-      c.lineTo(q * cos(s) - r * sin(s), q * sin(s) + r * cos(s));
-    }
-    const color = hue(
-      (plan.cut ? 211 + plan.stroke * 76 + 78 * sin(11 * k + 0.37 * t) : 953 * k - 33 * t) +
-        37 * a[j][1] +
-        19 * wash[0] +
-        21 * tideIn[0],
-      (plan.cut ? 24 : 33) + 22 * sin(j * 0.24 + t) + 13 * lightBands[j % 12],
-      0.77
-    );
-    line(c, color, 24 + 11 * sin(j * 0.34) + 9 * lightLevel[1]);
-    line(c, j % 7 === 0 ? warm : ink, 1.67 + 3 * lightBands[j % 12]);
-  }
-}
+export { agate } from './marbling.js';
+
 export function iris({
   stroke: touch,
   c,
