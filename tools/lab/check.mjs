@@ -6,7 +6,7 @@ import { launch } from '../browser.mjs';
 import { checkAtlas, checkInstrument, checkLettering, checkWeight, inkAt } from './check-lettering.mjs';
 
 const names = Object.keys(cards);
-for (const disable of [false, true]) {
+for (const disable of process.argv.includes('--canvas') ? [true] : [false, true]) {
   const browser = await launch({ disable });
   const page = await browser.newPage({ viewport: { width: 1332, height: 800 } });
   const url = pathToFileURL('build/crossings-lab.html').href;
@@ -36,7 +36,7 @@ for (const disable of [false, true]) {
     await ready();
     assert.equal(await page.locator('#from option').count(), names.length);
     assert.equal(await page.locator('#style option').count(), 1 + instruments.length);
-    assert.equal(await page.locator('#music option').count(), 9);
+    assert.equal(await page.locator('#music option').count(), 10);
     assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'false');
     assert.equal(await page.evaluate(() => window.studyAudio.muted), true);
     for (const [width, height] of [
@@ -152,6 +152,11 @@ for (const disable of [false, true]) {
     await page.selectOption('#music', '3');
     await ready();
     assert.ok((await inspect()).peak < 0.01, 'Silence must not strike the soundboard');
+    await page.selectOption('#music', { label: 'Overtones' });
+    await ready();
+    const solo = await inspect();
+    assert.ok(solo.peak > 0.2 && solo.repeat < 0.01, 'The break and its reply must replay exactly');
+    assert.notEqual(solo.fingerprint, ringing.fingerprint, 'The music changes the response');
     await page.selectOption('#music', '0');
     await ready();
     assert.deepEqual(errors, []);
@@ -198,7 +203,7 @@ for (const disable of [false, true]) {
       assert.notEqual(await page.inputValue('#from'), await page.inputValue('#to'));
       assert.match(await page.locator('#status').textContent(), /Variation 2/);
     }
-    for (const n of ['0', '1', '2', '3', '4', '5', '6', '7']) {
+    for (const n of ['0', '1', '2', '3', '4', '5', '6', '7', '8']) {
       await page.selectOption('#music', n);
       await ready();
       const quiet = n === '3';
@@ -326,11 +331,11 @@ for (const disable of [false, true]) {
     await page.waitForFunction(() =>
       document.querySelector('#local').textContent.startsWith('Could not read')
     );
-    assert.equal(await page.inputValue('#music'), '8');
+    assert.equal(await page.locator('#music option:checked').textContent(), 'My excerpt');
     await page.click('#forget');
     await ready();
     assert.equal(await page.inputValue('#music'), '0');
-    assert.equal(await page.locator('#music option').count(), 9);
+    assert.equal(await page.locator('#music option').count(), 10);
     assert.equal(await page.locator('#track').textContent(), '');
     if (process.argv.includes('--atlas')) await checkAtlas(page, ready, names, instruments);
     assert.deepEqual(errors, []);

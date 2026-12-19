@@ -32,6 +32,7 @@ const models = Object.fromEntries(
 // Audio begins precisely at the cue, with a short ramp at either edge.
 const scores = {
   gravity: JSON.parse(text('build/gravity.json')),
+  overtones: JSON.parse(text('build/overtones.json')),
   crossings: JSON.parse(text('build/crossings.json')),
   afterimages: JSON.parse(text('build/afterimages.json')),
   lightwriting: JSON.parse(text('build/lightwriting.json')),
@@ -44,6 +45,8 @@ const clips = [
   ['Afterimages', 27.5, 'afterimages'],
   ['Lightwriting', 20, 'lightwriting'],
   ['Gravity', 38.4, 'gravity'],
+  // Let the break decay before the kick starts a new phrase at 30 s.
+  ['Overtones', 28.75, 'overtones'],
 ].map(([name, start, song = 'crossings']) => {
   const score = scores[song];
   const levels = Array.from({ length: 211 }, (_, i) => {
