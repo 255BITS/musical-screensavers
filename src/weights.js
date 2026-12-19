@@ -45,6 +45,92 @@ export function magnitudeOrder(bytes) {
   return order;
 }
 
+// Predict only the sign, exponent and first six fraction bits of a
+// weight. The remaining seventeen bits are always carried verbatim.
+// The signed ordering above lets us use one monotone table even around
+// zero. Give each prefix at least one slot so *any* word can be encoded.
+const total = 1 << 22,
+  size = 1 << 15,
+  floor = 1 << 23;
+let limits;
+export function boundary(k, center, scale) {
+  if (!limits) {
+    limits = new Float32Array(size + 1);
+    const bits = new Int32Array(limits.buffer);
+    for (let j = 0; j < size; j++) {
+      bits[j] = ordered((j ^ 16384) << 17);
+      if (!Number.isFinite(limits[j])) limits[j] = j < 16384 ? -Infinity : Infinity;
+    }
+    limits[size] = Infinity;
+  }
+  const d = (limits[k] - center) / scale;
+  const t = Math.abs(d);
+  // Approximate a heavy-tailed CDF. Both ends use exactly the same
+  // arithmetic. Avoid platform-dependent transcendental functions.
+  const tail = 1 / (2 + t * (1.52 + t * (1.31 + t * 0.52)));
+  return k + Math.floor((total - size) * (d > 0 ? 1 - tail : tail));
+}
+
+// Byte-normalized range asymmetric numeral system (rANS). Reverse the
+// encoder's stack, first a predicted prefix, then an unmodelled suffix.
+// The two scales describe the latent table and the dense layers.
+function reconstruct(base, payload) {
+  const src = decodePairs(payload);
+  if (src.length < 16) throw Error('Truncated weight stream');
+  const view = new DataView(src.buffer, src.byteOffset, src.length);
+  const ref = new DataView(base.buffer, base.byteOffset, base.byteLength);
+  const data = new DataView(new ArrayBuffer(base.length));
+  const pivot = view.getUint32(0, true),
+    latent = view.getFloat32(4, true),
+    dense = view.getFloat32(8, true);
+  let state = view.getUint32(12, true),
+    pos = src.length;
+  if (
+    pivot > base.length ||
+    pivot % 4 ||
+    !(latent > 0 && dense > 0) ||
+    !Number.isFinite(latent + dense) ||
+    state < floor ||
+    state >= floor * 256
+  )
+    throw Error('Invalid weight stream');
+  const read = () => {
+    while (state < floor) {
+      if (pos <= 16) throw Error('Truncated weight stream');
+      state = 256 * state + src[--pos];
+    }
+  };
+  for (let i = 0; i < base.length; i += 4) {
+    const v = ref.getFloat32(i, true);
+    const center = Number.isFinite(v) ? v : 0;
+    const scale = i < pivot ? latent : dense;
+    const slot = state & (total - 1);
+    let low = 0,
+      high = size,
+      left = 0,
+      right = total;
+    while (high - low > 1) {
+      const mid = (low + high) >>> 1;
+      const f = boundary(mid, center, scale);
+      if (f <= slot) {
+        low = mid;
+        left = f;
+      } else {
+        high = mid;
+        right = f;
+      }
+    }
+    state = (state >>> 22) * (right - left) + slot - left;
+    read();
+    const suffix = state & 131071;
+    state >>>= 17;
+    read();
+    data.setInt32(i, ordered(((low ^ 16384) << 17) | suffix), true);
+  }
+  if (pos !== 16 || state !== floor) throw Error('Invalid weight stream end');
+  return new Uint8Array(data.buffer);
+}
+
 // A delta has one standalone reference from the same size class. No
 // reference chains, and no need to load every model on the first frame.
 export function groupDecoder(table) {
@@ -54,10 +140,12 @@ export function groupDecoder(table) {
     if (typeof entry === 'string') return unpackModel(entry);
     const [key, payload, mode] = entry;
     if (typeof table[key] !== 'string') throw Error('Invalid weight reference');
-    if (!(entry.length === 2 || (entry.length === 3 && mode === 9))) throw Error('Invalid weight ordering');
+    if (!(entry.length === 2 || (entry.length === 3 && (mode === 9 || mode === 10))))
+      throw Error('Invalid weight ordering');
     if (!anchors.has(key)) anchors.set(key, { base: unpackModel(table[key]) });
     const anchor = anchors.get(key);
     const { base } = anchor;
+    if (mode === 10) return reconstruct(base, payload);
     const bytes = unpackModel(payload);
     if (base.length !== bytes.length || bytes.length % 4) throw Error('Invalid weight delta');
     const ref = new DataView(base.buffer, base.byteOffset, base.length);

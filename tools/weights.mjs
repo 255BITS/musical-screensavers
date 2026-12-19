@@ -1,7 +1,7 @@
 import { constants, deflateRawSync } from 'node:zlib';
 
 import { digits } from '../src/digits.js';
-import { magnitudeOrder, ordered } from '../src/weights.js';
+import { boundary, magnitudeOrder, ordered } from '../src/weights.js';
 
 export function encodePairs(bytes) {
   const out = Buffer.allocUnsafe(Math.ceil((bytes.length * 16) / 13));
@@ -61,6 +61,73 @@ function anchor(group) {
   return key;
 }
 
+// Estimate a scale for one portion of a predictor from a sparse sample.
+// This never changes the data. An inaccurate scale only costs more bytes.
+function scaleFor(base, bytes, from, to) {
+  const sample = [];
+  const distances = [];
+  for (let i = from; i < to; i += 28) {
+    const v = base.readFloatLE(i),
+      w = bytes.readFloatLE(i);
+    if (!Number.isFinite(v) || !Number.isFinite(w)) continue;
+    distances.push(Math.abs(v - w));
+    sample.push([v, (ordered(bytes.readInt32LE(i)) >>> 17) ^ 16384]);
+  }
+  distances.sort((a, b) => a - b);
+  const median = distances[distances.length >>> 1] || 0.0002;
+  let best = Infinity,
+    scale = 1;
+  for (const factor of [0.8, 1.2, 1.7, 2.35, 3.8, 6.3]) {
+    const s = Math.fround(Math.min(1e38, Math.max(0.0002, median * factor)));
+    let cost = 0;
+    for (const [v, k] of sample) cost -= Math.log2(boundary(k + 1, v, s) - boundary(k, v, s));
+    if (cost < best) {
+      best = cost;
+      scale = s;
+    }
+  }
+  return scale;
+}
+
+// Suffix then prefix, in reverse word order. Keep state below 2^31 and
+// use integer operations throughout the coder (see src/weights.js).
+export function packPredictive(base, bytes) {
+  if (base.length !== bytes.length || base.length % 4) throw Error('Expected aligned weight pair');
+  const mark = base.length >= 8 && base.readUInt32BE(0) === 0x50474e31;
+  const count = base.length < 12 ? 0 : base.readUInt16LE(6);
+  const latent = mark ? 2 : count ? base.readUInt16LE(8) : 0;
+  const pivot = Math.min(bytes.length, 4 * ((mark ? 2 : 3) + latent * count));
+  const a = scaleFor(base, bytes, 0, pivot);
+  const b = scaleFor(base, bytes, pivot, bytes.length);
+  const out = Buffer.allocUnsafe(16 + (5 * bytes.length) / 4);
+  out.writeUInt32LE(pivot);
+  out.writeFloatLE(a, 4);
+  out.writeFloatLE(b, 8);
+  let pos = 16,
+    state = 1 << 23;
+  for (let i = bytes.length - 4; i >= 0; i -= 4) {
+    const v = base.readFloatLE(i);
+    const center = Number.isFinite(v) ? v : 0;
+    const scale = i < pivot ? a : b;
+    const word = ordered(bytes.readInt32LE(i));
+    const k = (word >>> 17) ^ 16384;
+    const start = boundary(k, center, scale);
+    const frequency = boundary(k + 1, center, scale) - start;
+    while (state >= 1 << 14) {
+      out[pos++] = state & 255;
+      state >>>= 8;
+    }
+    state = (state << 17) | (word & 131071);
+    while (state >= 512 * frequency) {
+      out[pos++] = state & 255;
+      state >>>= 8;
+    }
+    state = Math.floor(state / frequency) * (1 << 22) + (state % frequency) + start;
+  }
+  out.writeUInt32LE(state, 12);
+  return encodePairs(out.subarray(0, pos));
+}
+
 export function packGroup(table) {
   const groups = new Map();
   const packed = {};
@@ -89,7 +156,9 @@ export function packGroup(table) {
       for (let i = 0; i < order.length; i++) sorted.writeInt32LE(diff.readInt32LE(4 * order[i]), 4 * i);
       const simple = packModel(diff);
       const grouped = packModel(sorted, constants.Z_RLE);
-      const delta = grouped.length + 2 < simple.length ? [key, grouped, 9] : [key, simple];
+      const predictive = packPredictive(base, bytes);
+      const deflated = grouped.length + 2 < simple.length ? [key, grouped, 9] : [key, simple];
+      const delta = predictive.length + 3 < deflated[1].length ? [key, predictive, 10] : deflated;
       if (JSON.stringify(delta).length < packed[name].length) packed[name] = delta;
     }
   }

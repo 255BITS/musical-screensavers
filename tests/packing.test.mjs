@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodePairs, digits } from '../src/digits.js';
 import { groupDecoder, magnitudeOrder, ordered } from '../src/weights.js';
-import { encodePairs, packGroup, packModel } from '../tools/weights.mjs';
+import { encodePairs, packGroup, packModel, packPredictive } from '../tools/weights.mjs';
 
 test('model text survives JSON and script embedding for every tail size', () => {
   assert.equal(digits.length, 91);
@@ -85,4 +85,31 @@ test('the reference alone fixes a stable order and both delta formats can share 
   }
   assert.throws(() => decode('unknown'), /ordering/);
   assert.throws(() => magnitudeOrder(base.subarray(1)), /reference/);
+});
+
+test('predictive stream is exact at every exponent, prefix, signed zero and NaN payload', () => {
+  const n = 1 << 15;
+  const base = Buffer.alloc(n * 4),
+    result = Buffer.alloc(n * 4);
+  let s = 9783452;
+  for (let i = 0; i < n; i++) {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    base.writeUInt32LE(s, 4 * i);
+    result.writeUInt32LE(((i << 17) | (s & 131071)) >>> 0, 4 * i);
+  }
+  for (const bytes of [result, base, Buffer.alloc(n * 4), Buffer.alloc(n * 4, 255)]) {
+    const payload = packPredictive(base, bytes);
+    const load = groupDecoder({ a: packModel(base), b: ['a', payload, 10] });
+    assert.deepEqual(Buffer.from(load('b')), bytes);
+    const reject = (bad) =>
+      assert.throws(
+        () => groupDecoder({ a: packModel(base), b: ['a', encodePairs(bad), 10] })('b'),
+        /weight stream/
+      );
+    const src = Buffer.from(decodePairs(payload));
+    reject(src.subarray(0, 14));
+    reject(src.subarray(0, -1));
+    reject(Buffer.concat([src, Buffer.from([3])]));
+    reject(src.fill(0, 4, 8));
+  }
 });
