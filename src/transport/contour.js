@@ -107,6 +107,14 @@ export function contour(spot, sound, style, reduced, frame) {
   return samples;
 }
 
+// On a reversal the old note releases on one side of zero while the
+// incoming one attacks on the other. A switch on absolute magnitude
+// would jump by a finite amount at exactly equal and opposite pressure.
+export function pressureStep(before, target, reach, relax) {
+  if (before * target < 0) return before * (1 - relax) + target * reach;
+  return before + (target - before) * (Math.abs(target) > Math.abs(before) ? reach : relax);
+}
+
 // A low note rolls in from one end. The bow answers from the other
 // and a brush catches the middle first. Give all nine stops the same
 // learned row, both under the strings and with the strings muted. Their
@@ -148,7 +156,7 @@ export function ringType(state, spot, packet, material, length, dt) {
     for (let i = 0; i < 8; i++) {
       const before = v.shape[k + i];
       const target = packet ? Math.max(-1, Math.min(1, response[i] - v.rest[k + i])) : 0;
-      v.shape[k + i] += (target - before) * (Math.abs(target) > Math.abs(before) ? reach : relax);
+      v.shape[k + i] = pressureStep(before, target, reach, relax);
       peak = Math.max(peak, Math.abs(v.shape[k + i]));
     }
     // The tilt is recomputed below after the moving surface and any

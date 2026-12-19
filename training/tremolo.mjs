@@ -1,5 +1,5 @@
 // Record the signals that actually arrive on the three trained strings.
-// Store pairs at the same position on a title. Sampling the same phrase
+// Store pairs across time or space. Sampling the same phrase
 // with different musical styles is part of the training distribution.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,19 @@ import { gzipSync } from 'node:zlib';
 import { Overtones } from '../src/radio/overtones.js';
 import { random } from '../src/random.js';
 import { models } from '../tests/load.mjs';
-import { phrase, record } from './attacks.mjs';
+import { phrase, record, displayTicks } from './attacks.mjs';
+import { pickups, writePair } from './pickups.mjs';
+
+// The album is already a timed meter capture. Replay its exact video
+// frame indices. A fresh waveform has to wait for each window to close.
+function* album(count) {
+  for (let tick = 0; ; tick++) {
+    const t = tick / 30;
+    const k = Math.floor((t * 24000) / 512);
+    if (k >= count) return;
+    yield { k, t };
+  }
+}
 
 const takes = [
   ['train', 23100, 32, ['waltz', 'crossings', 'night-drive']],
@@ -21,31 +33,40 @@ const takes = [
 const silence = Uint8Array.from({ length: 108 }, (_, k) => (k % 4 ? 128 : 0));
 const records = [];
 for (const [name, seed, n, tracks] of takes) {
+  // One independent stream for adjacent pickups, so matched trials
+  // see the same notes, sampled times and absolute positions.
+  const across = name === 'train' && process.argv.includes('--across') ? random(953816) : null;
   const rng = random(seed),
     pairs = [];
-  const play = (frames) => {
+  const play = (frames, ticks = album(frames.length)) => {
     const sound = new Overtones(models.nets, Math.floor(1e6 * rng()));
     let last = silence;
-    for (let tick = 0; ; tick++) {
-      const t = tick / 30;
-      const i = Math.floor((t * 24000) / 512);
-      if (i >= frames.length) break;
-      sound.step(t, record(frames[i], true));
+    for (const { k, t } of ticks) {
+      sound.step(t, record(frames[k], true));
       const current = sound.readout() ?? silence;
       const j = Math.floor(9 * rng());
-      const pos = [4 * j, 36 + 4 * (8 - j), 72 + 8 * Math.abs(j - 4)];
+      const pos = pickups(j);
       const power = Math.max(...pos.map((k) => Math.max(last[k], current[k])));
-      if (power > 8 || rng() < 0.11) {
-        pairs.push(j);
-        for (const packet of [current, last]) for (const k of pos) pairs.push(...packet.subarray(k, k + 4));
-      }
+      if (power > 8 || rng() < 0.11) writePair(pairs, j, current, last, across);
       last = current;
     }
   };
-  for (let j = 0; j < n; j++) play(phrase(seed + j).frames);
+  for (let j = 0; j < n; j++) {
+    const { frames } = phrase(seed + j);
+    play(frames, displayTicks(frames.length, 30, 0));
+  }
   for (const tune of tracks) {
     const path = process.argv.includes('--recorded') && tune !== 'waltz' ? 'build/recorded/' : 'build/';
     play(JSON.parse(readFileSync(path + tune + '.json')));
+  }
+  if (name === 'train' && process.argv.includes('--delivery')) {
+    // Append an independent bank. No change to validation or to any
+    // held-out song, nor to rows used in the regular-clock comparison.
+    const clock = random(99124);
+    for (let j = 0; j < 48; j++) {
+      const { frames } = phrase(61210 + j);
+      play(frames, displayTicks(frames.length, [24, 30, 60][j % 3], clock(), clock));
+    }
   }
   assert.ok(pairs.length > 0 && pairs.length % 25 === 0);
   console.log(name, pairs.length / 25, 'pairs of wave samples');

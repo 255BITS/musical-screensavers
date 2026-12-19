@@ -36,11 +36,26 @@ def performances(split):
     raw = np.frombuffer(data, dtype="u1", offset=28).reshape(-1, 25)
     start = sum(sizes[:idx])
     taps = torch.tensor(raw[start : start + sizes[idx]], dtype=torch.float32)
-    u = taps[:, :1] / 4 - 1
-    waves = taps[:, 1:].reshape(-1, 6, 4)
+    return unpack_pair(taps)
+
+
+def unpack_pair(taps):
+    # An unmarked row compares one point with its previous reading.
+    # The second pickup is one-based in the upper half byte, so the
+    # original pressure tapes still decode identically.
+    first = taps[:, :1].remainder(16)
+    tag = (taps[:, :1] / 16).floor()
+    second = torch.where(tag > 0, tag - 1, first)
+    if (
+        (first > 8).any()
+        or (second > 8).any()
+        or ((tag > 0) & ((first - second).abs() != 1)).any()
+    ):
+        raise ValueError("Invalid adjacent pickup")
+    waves = taps[:, 1:].reshape(-1, 6, 4).clone()
     waves[:, :, 0] /= 255
     waves[:, :, 1:] = (waves[:, :, 1:] - 128) / 127
-    return torch.cat((waves.flatten(1), u), 1)
+    return torch.cat((waves.flatten(1), first / 4 - 1, second / 4 - 1), 1)
 
 
 def resonator(x, style):
@@ -90,18 +105,29 @@ def resonator(x, style):
     return torch.stack(values, 1).tanh()
 
 
+def hearing_pair(rows, material, mute):
+    """On one learned row, compare silence, movement or the slope along a title."""
+    live, other, u, v = rows.split((12, 12, 1, 1), 1)
+
+    def conditions(wave, position):
+        angle = position * math.pi
+        return torch.cat((wave, position, angle.sin(), angle.cos(), material), 1)
+
+    # The counterfactual must keep its position, even when the underlying
+    # recording contains a spatial pair. Otherwise the model can mistake
+    # typography for a change in the music.
+    silent = torch.zeros_like(live)
+    return conditions(live, u), conditions(
+        torch.where(mute, silent, other), torch.where(mute, u, v)
+    )
+
+
 def draw(name, split, rng, count, sample, observations):
     if name == "tremolo":
-        live, previous, u = sample(performances(split)).split((12, 12, 1), 1)
-        silence = torch.zeros_like(live)
+        sample_rows = sample(performances(split))
         material = torch.rand(count, 1, generator=rng) * 2 - 1
-        spatial = torch.cat((u, (u * math.pi).sin(), (u * math.pi).cos(), material), 1)
-        # Alternate time derivatives with precisely the counterfactual
-        # that the renderer will play on the same row.
         mute = torch.rand(count, 1, generator=rng) < 0.56
-        return torch.cat((live, spatial), 1), torch.cat(
-            (torch.where(mute, silence, previous), spatial), 1
-        )
+        return hearing_pair(sample_rows, material, mute)
     if name in STRINGS:
         cue = sample(observations("strikes" + str(STRINGS.index(name)), split))
         phase, step = torch.rand(2, count, 1, generator=rng)

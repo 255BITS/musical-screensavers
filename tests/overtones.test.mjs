@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { models } from './load.mjs';
 import { silence } from '../src/audio.js';
 import { Attacks, Hammers, hammering, performer } from '../src/radio/attack.js';
-import { ringType } from '../src/transport/contour.js';
+import { ringType, pressureStep } from '../src/transport/contour.js';
 import { contactPoints } from '../src/radio/soundboard.js';
 import { readScene } from '../src/transport/art.js';
 import { sceneCues } from '../src/transport/cue.js';
@@ -177,6 +177,25 @@ test('a pulse on the beat or edge tag cannot invent energy in a resting band', (
       );
     }
     assert.deepEqual(played, []);
+  }
+});
+
+test('equal and opposite pressure keeps the attack time without a jump at the reversal', () => {
+  for (const fps of [12, 24, 30, 45, 60, 120]) {
+    const rise = -Math.expm1(-25 / fps);
+    const fall = -Math.expm1(-16 / fps);
+    const step = (x, y) => pressureStep(x, y, rise, fall);
+    assert.equal(step(0, 1), rise);
+    assert.equal(step(1, 0), 1 - fall);
+    for (const x of [-1, -0.4, -0.01, 0, 0.01, 0.4, 1]) {
+      assert.equal(step(x, x), x);
+      for (const y of [-x, 0, x]) {
+        const left = step(x, y - 1e-6);
+        const right = step(x, y + 1e-6);
+        assert.ok(left <= step(x, y) && step(x, y) <= right);
+        assert.ok(right - left <= 2.00001e-6 * rise);
+      }
+    }
   }
 });
 

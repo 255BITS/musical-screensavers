@@ -135,3 +135,26 @@ node tools/check-release.mjs --check
 node tools/check-variation.mjs
 node tools/check-pen.mjs --all
 ```
+
+## Hearing a bend at nine positions
+
+[Tremolo](overtones.py) plays a line of type as a single object. The style and material stay constant across all nine positions. A low note moves to the right, a bow to the left, a brush from the middle out. Reverse the hand and all three directions reverse. In training, the critic sometimes hears the same position one display frame earlier. With `--across` we replace half of the training comparisons with the adjacent position at the current instant. Both runs also compare the playing string to silence 56% of the time. Silence must keep the original position. Otherwise the difference can contain part of the shape of the type.
+
+[The sampler](pickups.mjs) gives the two experiments the **same** notes, clocks, first positions and 12 live bytes. Only the second hearing can change. Each 25-byte row begins with its first position in the low four bits. The upper four bits are zero for a time comparison and the one-based second position for a spatial comparison. Validation and all five test sets keep their original time comparisons. The optional delivery study appends 48 independent phrases at irregular display intervals during training.
+
+A reversal exposed a small discontinuity in the player's filter. Consider a string at +0.5 travelling toward −0.5. Choosing the attack or release speed by the larger magnitude can send it to opposite sides of zero on a rounding error. Now the old pressure releases and the new pressure attacks simultaneously during a reversal. A strike from rest and the decay after a note keep exactly their previous timing.
+
+[The replay](pressure.mjs) passes 48 synthetic performances through the meter and the actual player, including 24, 30, 45 and 60 fps with uneven delivery. [The audit](audit_pressure.py) listens at every position with 16 styles per performance. Each of the 384 learned rows gets two complete performances. A recorded row per performance also has to agree with the actual browser code to within 0.000003 throughout. The other population plays 16 reference styles in opposite pairs. A style persists through the entire clip in both cases.
+
+We compare the average response, the change between frames and the difference between adjacent positions. Each error is the mean absolute discrepancy between style averages divided by the mean absolute size of the corresponding reference quantity. A separate ratio compares the magnitude of **all** responses to that of all reference styles. This catches a smooth but inert result even if the averages look good. The 99th percentile ratio concerns the fastest frame changes.
+
+```sh
+node training/tremolo.mjs build/along.bin.gz --delivery
+node training/tremolo.mjs build/across.bin.gz --delivery --across
+node training/pressure.mjs
+python3 -B training/audit_pressure.py build/pressure.json.gz models
+node training/pressure.mjs --holdout
+python3 -B training/audit_pressure.py build/pressure-test.json.gz models
+```
+
+Append candidate directories after `models` to play each one against the same recorded inputs. A pressure recording contains the exact string samples, delivery times, source hashes and player trace. Nothing in the recording is used to fit weights.
