@@ -130,6 +130,26 @@ export const overtoneClips = [
   in: i === 0 ? 0 : 1 + i * 5 - fade / 2,
 }));
 
+// Antiphon uses the same recording so we can hear what changed.
+// Give the opening pair ten seconds each. Bring the switches between
+// strings, vinyl and the highway in on the next two-bar downbeats.
+export const antiphonClips = [
+  ['medusa', 0, 2191386903, '', 0],
+  ['octopus', 10, 2067704634, 'ink', 2.73],
+  ['keys', 20, 1642285546, 'ribbons', 2.7],
+  ['turntable', 25, 2067704634, 'spiral', 2.62],
+  ['metropolis', 30, 2067704634, 'comet', 2.83],
+  ['prism', 40, 526, 'honeycomb', 2.76],
+  ['bloom', 45, 713, 'weave', 2.54],
+  ['koi', 50, 709, 'lotus', 2.84],
+].map(([name, at, seed, transition, fade]) => ({
+  name,
+  seed,
+  transition: transition || undefined,
+  fade,
+  in: at === 0 ? 0 : 1 + at - fade / 2,
+}));
+
 // Gravity is one recording. Six four-bar phrases send the title from
 // one medium into another. The film and the local jukebox share names.
 export const gravity = [

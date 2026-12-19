@@ -8,24 +8,27 @@ const crossings = process.argv[2] === '--crossings';
 const afterimages = process.argv[2] === '--afterimages';
 const lightwriting = process.argv[2] === '--lightwriting';
 const gravity = process.argv[2] === '--gravity';
-const overtones = process.argv[2] === '--overtones';
+const antiphon = process.argv[2] === '--antiphon';
+const overtones = antiphon || process.argv[2] === '--overtones';
 const player = overtones || gravity || lightwriting || afterimages || process.argv[2] === '--player';
 const gallery = player || crossings || reef || process.argv[2] === '--music';
-const film = overtones
-  ? 'overtones'
-  : gravity
-    ? 'gravity'
-    : lightwriting
-      ? 'lightwriting'
-      : afterimages
-        ? 'afterimages'
-        : player
-          ? 'now-playing'
-          : crossings
-            ? 'crossings'
-            : reef
-              ? 'electric-reef'
-              : 'music-visuals';
+const film = antiphon
+  ? 'antiphon'
+  : overtones
+    ? 'overtones'
+    : gravity
+      ? 'gravity'
+      : lightwriting
+        ? 'lightwriting'
+        : afterimages
+          ? 'afterimages'
+          : player
+            ? 'now-playing'
+            : crossings
+              ? 'crossings'
+              : reef
+                ? 'electric-reef'
+                : 'music-visuals';
 const path = gallery
   ? process.argv[3] || 'previews/' + film + '.mp4'
   : process.argv[2] || 'previews/midwinter-express-trailer.mp4';
@@ -62,7 +65,9 @@ const report = spawnSync(
     path,
     '-vf',
     'scale=320:180,freezedetect=n=-55dB:d=0.25,blackdetect=d=0.2:pix_th=0.045,' +
-      'signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-',
+      (antiphon
+        ? 'signalstats,metadata=print:file=-'
+        : 'signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-'),
     '-af',
     'silencedetect=n=-54dB:d=0.3,volumedetect',
     '-fps_mode',
@@ -77,14 +82,39 @@ const report = spawnSync(
 );
 if (report.error) throw report.error;
 assert.equal(report.status, 0, report.stderr);
-const decoded = [...report.stdout.matchAll(/pts_time:([\d.e+-]+)\s+lavfi.signalstats.YDIF=([\d.e+-]+)/g)];
+const decoded = [...report.stdout.matchAll(/pts_time:([\d.e+-]+)/g)].map((m) => Number(m[1]));
+const values = (pattern) => {
+  const samples = [...report.stdout.matchAll(pattern)].map((m) => Number(m[1]));
+  assert.equal(samples.length, frameCount);
+  return samples;
+};
+const differences = values(/lavfi\.signalstats\.YDIF=([\d.e+-]+)/g);
 assert.equal(decoded.length, frameCount);
+if (antiphon) {
+  // Check the titles, controls and moving transitions in the delivered
+  // film too. Look for a broad peak or dip that reverses within 200 ms
+  // on each side. A long, one-way fade makes no contribution.
+  assert.deepEqual([video.color_range, video.color_space], ['tv', 'bt709']);
+  const y = values(/lavfi\.signalstats\.YAVG=([\d.e+-]+)/g).map((v) => ((v - 16) * 255) / 219);
+  const reach = fps / 5;
+  let strongest = 0;
+  for (let i = 1; i < y.length - 1; i++) {
+    const left = y.slice(Math.max(0, i - reach), i);
+    const right = y.slice(i + 1, i + 1 + reach);
+    const rise = y[i] - Math.max(Math.min(...left), Math.min(...right));
+    const dip = Math.min(Math.max(...left), Math.max(...right)) - y[i];
+    strongest = Math.max(strongest, rise, dip);
+  }
+  console.log('Largest reversal in mean luma over 200 ms per side', strongest.toFixed(3));
+  assert.ok(strongest < 4, 'Unexpected brightness reversal in Antiphon');
+}
 let moving = 0;
 for (let i = 0; i < decoded.length; ++i) {
-  const [, pts, difference] = decoded[i];
-  assert.ok(Math.abs(Number(pts) - i / fps) < 0.0001, 'Unexpected timestamp at frame ' + i);
+  const pts = decoded[i],
+    difference = differences[i];
+  assert.ok(Math.abs(pts - i / fps) < 0.0001, 'Unexpected timestamp at frame ' + i);
   if (gallery ? i > 0 : i >= 768 && i < 1536) {
-    assert.ok(Number(difference) > 0, 'Repeated frame at ' + pts + ' seconds');
+    assert.ok(difference > 0, 'Repeated frame at ' + pts + ' seconds');
     moving++;
   }
 }
