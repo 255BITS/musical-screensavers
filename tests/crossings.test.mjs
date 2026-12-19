@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   Crossings,
+  choosePath,
+  routeScores,
   instruments,
   lanes,
   mapClock,
@@ -30,6 +32,18 @@ function play(kind, { seed = 3345, from = 'octopus', to = 'pulsar', input = loud
 function distance(x, y) {
   return Math.hypot(...x.map((v, i) => v - y[i])) / Math.sqrt(x.length);
 }
+
+test('a played transition follows the same rankings as the alternates study', () => {
+  const scores = Float32Array.from(instruments, (_, i) => 1 - i / 8);
+  assert.equal(choosePath(scores, []), 0);
+  assert.equal(choosePath(scores, [2, 1, 0]), 3);
+  const seen = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 1, 2, 3, 4, 5];
+  assert.equal(choosePath(scores, seen), 11);
+  assert.equal(seen.length, 17);
+  const cue = Float32Array.from({ length: 16 }, (_, i) => Math.sin(i));
+  const expected = nets.segue.between(51, 23, 0.16, new Float32Array(12), 0, cue);
+  assert.deepEqual(routeScores(nets.segue, 51, 23, cue), expected);
+});
 
 test('every ordered scene pair gets a complete, monotone crossing with a repeat guard', () => {
   assert.deepEqual(

@@ -85,6 +85,8 @@ def schedule(args):
                 if args.style_critic:
                     options.update(style_critic=args.style_critic)
                 if group == "crossings":
+                    if args.route_blend:
+                        options["route_blend"] = True
                     options.update(
                         seed=m["seed"],
                         temporal=m["temporal"],
@@ -272,9 +274,11 @@ def main():
     p.add_argument("--phase", action="store_true")
     p.add_argument("--critic-view")
     p.add_argument(
-        "--style-critic", choices=("intervals", "blank", "correlation", "proximity")
+        "--style-critic",
+        choices=("intervals", "blank", "correlation", "proximity", "preference"),
     )
     p.add_argument("--coupling", action="store_true")
+    p.add_argument("--route-blend", action="store_true")
     p.add_argument("--interface", choices=("joint", "generator", "critic", "both"))
     p.add_argument("--shard", type=int, default=0)
     p.add_argument("--of", type=int, default=1)
@@ -309,6 +313,10 @@ def main():
         p.error("Choose a separate candidate directory")
     if args.latent and {"marks", "points"}.intersection(args.groups):
         p.error("--latent needs motion, response or crossings")
+    if (args.route_blend or args.style_critic == "preference") and (
+        set(args.groups) != {"crossings"} or args.names != ["segue"]
+    ):
+        p.error("Use --groups crossings --names segue for route experiments")
     if args.critic and set(args.groups) not in ({"motion"}, {"marks"}):
         p.error("--critic needs a single motion or marks group")
     if (args.phase or args.interface or args.coupling or args.critic_view) and set(

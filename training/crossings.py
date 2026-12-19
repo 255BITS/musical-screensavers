@@ -20,7 +20,7 @@ import settling
 import torch
 from dynamics import H, network
 from particlegan import get_recipe, init, serial_autograd
-from response import BATCH, CHANNELS, FEATURES, STYLE_CRITICS, VIEWS, TwoInputs, game
+from response import BATCH, CHANNELS, FEATURES, ROUTE_CRITICS, VIEWS, TwoInputs, game
 from torch.nn.functional import cosine_similarity, normalize
 from train import RECIPES, release_for
 
@@ -575,7 +575,10 @@ def train(
     coupling=False,
     style_critic=None,
     board_critic=None,
+    route_blend=False,
 ):
+    if name != "segue" and (style_critic == "preference" or route_blend):
+        raise ValueError("Only Segue ranks transitions")
     if board_critic is not None and (
         name != "soundboard"
         or board_critic not in lightwriting.BOARD_CRITICS
@@ -649,6 +652,7 @@ def train(
         coupling=coupling,
         style_critic=style_critic,
         condition_scale=scale,
+        route_blend=route_blend,
     )
     valid = Probe(name, "valid", scale)
     z0 = prior.z.detach().clone()
@@ -703,6 +707,7 @@ def train(
                     "phase_critic": phase_critic,
                     "critic_view": critic_view,
                     "coupling": coupling,
+                    **({"route_blend": True} if route_blend else {}),
                     **({"style_critic": style_critic} if style_critic else {}),
                     **({"board_critic": board_critic} if board_critic else {}),
                     "seed": seed,
@@ -754,6 +759,7 @@ def train(
         **({"phase_critic": True} if phase_critic else {}),
         **({"critic_view": critic_view} if critic_view else {}),
         **({"coupling": True} if coupling else {}),
+        **({"route_blend": True} if route_blend else {}),
         **({"style_critic": style_critic} if style_critic else {}),
         **({"board_critic": board_critic} if board_critic else {}),
         **({"balance_rate": True} if balance_rate else {}),
@@ -803,8 +809,9 @@ if __name__ == "__main__":
         "--interface", choices=("joint", "generator", "critic", "both"), default="joint"
     )
     p.add_argument("--phase-critic", action="store_true")
+    p.add_argument("--route-blend", action="store_true")
     p.add_argument("--critic-view", choices=VIEWS)
-    p.add_argument("--style-critic", choices=STYLE_CRITICS)
+    p.add_argument("--style-critic", choices=ROUTE_CRITICS)
     p.add_argument("--board-critic", choices=lightwriting.BOARD_CRITICS)
     p.add_argument(
         "--coupling",
@@ -843,4 +850,5 @@ if __name__ == "__main__":
             args.coupling,
             args.style_critic,
             args.board_critic,
+            args.route_blend,
         )

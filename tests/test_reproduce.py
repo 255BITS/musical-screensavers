@@ -141,11 +141,11 @@ class ReproductionTests(unittest.TestCase):
             self.assertEqual("--recipe" in argv, meta["recipe"] == "unified_v21")
             if group != "crossings":
                 continue
-            for key in ("coupling", "phase_critic", "balance_rate"):
+            for key in ("coupling", "phase_critic", "balance_rate", "route_blend"):
                 self.assertEqual(
                     "--" + key.replace("_", "-") in argv, bool(meta.get(key))
                 )
-            for key in ("interface", "critic_view"):
+            for key in ("interface", "critic_view", "style_critic", "board_critic"):
                 option = "--" + key.replace("_", "-")
                 self.assertEqual(option in argv, bool(meta.get(key)))
                 if option in argv:

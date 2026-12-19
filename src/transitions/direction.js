@@ -182,6 +182,29 @@ export function samplePath(c, q, out) {
   }
 }
 
+export function routeScores(router, first, second, condition) {
+  return router.between(first, second, 0.16, new Float32Array(instruments.length), 0, condition);
+}
+
+export function choosePath(scores, recent) {
+  let choice = -1,
+    best = -Infinity;
+  const missing = instruments.length - new Set(recent).size;
+  for (let i = 0; i < instruments.length; i++) {
+    const last = recent.indexOf(i);
+    if (last >= 0 && last < 3) continue;
+    // Only spend the last slots in a rotation on forms it hasn't seen.
+    // On the next tick at most one previously covered form can expire.
+    if (last >= 0 && rotationWindow - recent.length <= missing) continue;
+    const vote = scores[i] + (last < 0 ? 0.13 : 0.015 * last);
+    if (vote > best) {
+      best = vote;
+      choice = i;
+    }
+  }
+  return choice;
+}
+
 export class Crossings {
   constructor(nets, seed) {
     this.nets = nets;
@@ -215,29 +238,13 @@ export class Crossings {
       b = cards[destination];
     const condition = new Float32Array([...a.slice(2), ...b.slice(2), ...phrase.sound]);
     const router = nets.segue;
-    const scores = router.between(
+    const scores = routeScores(
+      router,
       Math.floor(rng() * router.count),
       Math.floor(rng() * router.count),
-      0.16,
-      new Float32Array(instruments.length),
-      0,
       condition
     );
-    let choice = -1,
-      best = -Infinity;
-    const missing = instruments.length - new Set(recent).size;
-    for (let i = 0; i < instruments.length; i++) {
-      const last = recent.indexOf(i);
-      if (last >= 0 && last < 3) continue;
-      // Only spend the last slots in a rotation on forms it hasn't seen.
-      // On the next tick at most one previously covered form can expire.
-      if (last >= 0 && rotationWindow - recent.length <= missing) continue;
-      const vote = scores[i] + (last < 0 ? 0.13 : 0.015 * last);
-      if (vote > best) {
-        best = vote;
-        choice = i;
-      }
-    }
+    let choice = choosePath(scores, recent);
     if (override !== undefined) {
       if (!instruments.includes(override)) throw Error('Unknown transition ' + override);
       choice = instruments.indexOf(override);

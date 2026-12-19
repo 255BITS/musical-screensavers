@@ -245,6 +245,39 @@ def style_rate(draws, delta):
 
 
 STYLE_CRITICS = ("intervals", "blank", "correlation", "proximity")
+ROUTE_CRITICS = (*STYLE_CRITICS, "preference")
+
+
+def interval_width(takes, channels, mode):
+    choices = ROUTE_CRITICS if channels == 12 else STYLE_CRITICS
+    if takes < 4 or channels not in (8, 12) or mode not in choices:
+        raise ValueError("Expected at least four packed styles and a compatible critic")
+    return channels * (channels - 1) // 2 + 4
+
+
+def preferences(draws):
+    """Teach D to hear a choice and its three possible replacements.
+
+    A transition that scores well can be unavailable because of the
+    player's recent history. Compare all two-way preferences, then
+    softly remove the favourite three times. At each round ask how
+    often two different styles favour the same transition. The same
+    calculation receives real or generated scores, never both.
+    """
+    takes, _, channels = draws.shape
+    i, j = torch.triu_indices(channels, channels, 1, device=draws.device)
+    margin = (0.4 * torch.tanh(4 * (draws[:, :, i] - draws[:, :, j]))).mean(0)
+    logits = draws / 0.14
+    overlap = []
+    for turn in range(4):
+        votes = logits.softmax(-1)
+        rest = (votes.sum(0) - votes) / (takes - 1)
+        overlap.append((votes * rest).sum(-1).mean(0))
+        if turn < 3:
+            # A single (1-p) only ties a strong front-runner with the
+            # runner-up. Squaring it lets the second preference emerge.
+            logits = logits + 2 * (1 - votes).clamp_min(1e-5).log()
+    return torch.cat((margin, torch.stack(overlap, 1)), 1)
 
 
 def intervals(draws, mode):
@@ -256,12 +289,13 @@ def intervals(draws, mode):
     identical observations. They never share an example or a neighbour.
     """
     takes, batch, channels = draws.shape
-    if takes < 4 or channels != CHANNELS or mode not in STYLE_CRITICS:
-        raise ValueError("Style intervals need four or more eight-channel takes")
+    width = interval_width(takes, channels, mode)
+    if mode == "preference":
+        return preferences(draws)
     if mode == "blank":
-        return draws.new_zeros((batch, 32))
+        return draws.new_zeros((batch, width))
     if mode == "proximity":
-        cross = draws.new_zeros((batch, 28))
+        cross = draws.new_zeros((batch, width - 4))
     else:
         centered = draws - draws.mean(0)
         i, j = torch.triu_indices(channels, channels, 1, device=draws.device)
@@ -315,6 +349,18 @@ class PairedJudge(nn.Sequential):
         )
 
 
+def route_codes(z):
+    """Play the router's 84/16 blend inside the adversarial game.
+
+    The batch varies fastest, with one row per cue. Shift by one to
+    borrow from a different cue. Each sampled row appears in both
+    roles, and every take in a pack uses a disjoint pair of draws.
+    """
+    if z.ndim != 2 or len(z) < 2:
+        raise ValueError("Expected at least two style rows")
+    return 0.84 * z + 0.16 * z.roll(1, 0)
+
+
 def game(
     recipe,
     net,
@@ -331,6 +377,7 @@ def game(
     coupling=False,
     style_critic=None,
     condition_scale=1.0,
+    route_blend=False,
 ):
     """ParticleGAN component API for a paired continuous condition.
 
@@ -412,9 +459,7 @@ def game(
         extra += 8
     width = groups * channels
     if style_critic:
-        if pack < 4 or channels != CHANNELS or style_critic not in STYLE_CRITICS:
-            raise ValueError("Style critic requires a pack of eight-channel takes")
-        width += 32
+        width += interval_width(pack, channels, style_critic)
     critic = network(FEATURES + width + extra, 1, 1)
     separate = interface in ("critic", "both")
     if separate:
@@ -440,6 +485,8 @@ def game(
         sigma = output_noise_std(recipe, step)
         batch = len(x) // 2 if temporal else len(x)
         z, indices = prior.sample(pack * batch)
+        if route_blend:
+            z = route_codes(z)
         if temporal:
             # One latent row per path, shared across both evaluations.
             z = z.view(pack, batch, -1).repeat(1, 2, 1).reshape(2 * pack * batch, -1)

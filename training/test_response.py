@@ -18,6 +18,7 @@ from response import (
     intervals,
     key_response,
     listening_view,
+    route_codes,
     style_rate,
 )
 
@@ -45,6 +46,43 @@ class CriticTests(unittest.TestCase):
         torch.testing.assert_close(key_response(cue, clipped.flip(0), "keys"), actual)
         with self.assertRaises(ValueError):
             key_response(cue, votes[:3], "keys")
+
+    def test_chooser_plays_two_differentiable_rows_for_each_reading(self):
+        z = torch.arange(8 * 64 * 6).view(-1, 6).float().requires_grad_()
+        codes = route_codes(z)
+        torch.testing.assert_close(codes[0], 0.84 * z[0] + 0.16 * z[-1])
+        torch.testing.assert_close(codes.sum(0), z.sum(0))
+        codes[0::64].sum().backward()
+        grad = z.grad.view(8, 64, 6)
+        self.assertFalse(grad[:, 1:-1].any())
+        torch.testing.assert_close(grad[:, 0], torch.full((8, 6), 0.84))
+        torch.testing.assert_close(grad[:, -1], torch.full((8, 6), 0.16))
+
+    def test_chooser_sees_two_way_margins_and_restores_runner_up_choices(self):
+        data = torch.eye(12)[:8, None, :].repeat(1, 2, 1)
+        data[:, 0, 11] = 1.7
+        data.requires_grad_()
+        observations = intervals(data, "preference")
+        self.assertEqual(observations.shape, (2, 70))
+        self.assertGreater(float(observations[0, -4].detach()), 0.97)
+        self.assertLess(float(observations[1, -4].detach()), 0.01)
+        self.assertLess(float(observations[0, -3].detach()), 0.01)
+        torch.testing.assert_close(
+            observations, intervals(data.flip(0) + 0.2, "preference")
+        )
+        torch.testing.assert_close(
+            observations[:, -4:], intervals(data.flip(-1), "preference")[:, -4:]
+        )
+        quiet = intervals(torch.zeros_like(data), "preference")
+        torch.testing.assert_close(quiet[:, -4:], torch.full((2, 4), 1 / 12))
+        self.assertFalse(quiet[:, :-4].any())
+        observations.square().mean().backward()
+        self.assertTrue(torch.isfinite(data.grad).all())
+        self.assertTrue(data.grad.abs().max() > 0)
+        for mode in ("blank", "intervals", "correlation", "proximity"):
+            self.assertEqual(intervals(data, mode).shape, (2, 70))
+        with self.assertRaisesRegex(ValueError, "compatible"):
+            intervals(data[..., :8], "preference")
 
     def test_interval_channels_detect_changes_hidden_by_packed_summaries(self):
         # Leave mean, spread, first and second observations unchanged.

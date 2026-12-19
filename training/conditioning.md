@@ -202,3 +202,32 @@ python -B training/renew.py --baseline build/study/v112 --groups motion --names 
 ```
 
 The `null32` run above is the matched control. The [numerical test](test_arrangements.py) removes the row, plays the ordinary listener eight times and checks the answers against the batched implementation.
+
+## Which crossing plays next?
+
+[Segue](../src/transitions/direction.js) has twelve outputs. The player has to pick **one** crossing. A close second can matter just as much as a winner because the three most recent crossings are off limits. Toward the end of a rotation, the player also reserves enough slots to cover the remaining movements.
+
+[The preference experiment](response.py) gives the critic all 66 two-way margins. We take the mean of `0.4 tanh(4 × difference)` over eight performances of the same scene pair and music. Four more measurements ask how often two different performances would favour the same movement. Each performance casts twelve softmax votes at temperature .14. Between rounds we multiply each unnormalized vote by the square of one minus its current probability. This makes space for alternatives without choosing a discrete winner inside the gradient calculation. A blank control has the same 70 extra channels, all zero. A third view, `intervals`, sees 66 correlations and four measures of proximity.
+
+There is a second difference between a training row and a real crossing. The player blends two learned inputs in the ratio 84 to 16 before evaluating the network. With `--route-blend` we also do that during training. The partner belongs to the previous position in the batch, a different cue. The resulting pair receives just the current cue. Every sampled row plays both roles and receives gradients from both. The recipe still updates exactly the sampled rows.
+
+[The replay](audit_choices.py) takes all 350 reserved ordered pairs and gives each two readings of music. With the scene pair fixed it plays all 384 primary styles in [the JavaScript player](choices.mjs), holding the second style fixed across the music swap. We repeat the opening choice with the three most popular reference transitions excluded. The longer rotation rule never needs to intervene in this test.
+
+* **Total variation** is half the sum of absolute differences between the predicted and reference shares of the twelve choices. Lower is better.
+* **Effective choices** is the exponential of the entropy of each distribution, averaged across scene pairs and readings. Four equally likely movements score four.
+* **Changed by music** counts the fraction of styles that change their vote for the same scene pair when only the music changes.
+
+The reference draws 4,096 six-dimensional styles. A second, independent sample of 384 styles shows the sampling error on a table of that size. There is no reason for the same row number in different generators to choose the same movement.
+
+```sh
+for view in preference blank intervals
+do
+    python3 -B training/renew.py --baseline build/gravity-library --groups crossings \
+        --names segue --style-critic "$view" --out "build/choices/$view"
+done
+python3 -B training/renew.py --baseline build/gravity-library --groups crossings \
+    --names segue --style-critic preference --route-blend --out build/choices/duet
+python3 -B training/audit_choices.py build/gravity-library/models build/choices/*
+```
+
+Add `--split holdout` to the replay after selection. The model inputs include scene features and the four coordinates of a musical phrase. Recent history is applied to the scores in the player.

@@ -7,11 +7,30 @@ from unittest.mock import patch
 
 import numpy as np
 import torch
+from audit_choices import compare, reference
 from audition import load
 from crossings import NAMES, PARTICLES, PATHS, Probe, cards, pairs, target
 
 
 class CrossingTests(unittest.TestCase):
+    def test_alternate_movements_use_a_common_history_and_disjoint_music(self):
+        rng = torch.Generator().manual_seed(433)
+        cues = torch.rand(23, 2, 16, generator=rng)
+        cues[:, 1, :12] = cues[:, 0, :12]
+        cues[0, 1] = cues[0, 0]
+        styles = 2 * torch.rand(96, 6, generator=rng) - 1
+        expected, blocked = reference(cues, styles)
+        replay, fixed = reference(cues, styles, blocked)
+        self.assertTrue(torch.equal(blocked, fixed))
+        self.assertTrue(torch.equal(replay, expected))
+        self.assertTrue(torch.equal(replay[0, 0], replay[0, 1]))
+        scores = compare(replay, expected, blocked)
+        self.assertEqual(scores["alternate"]["total_variation"], 0)
+        self.assertGreater(scores["first"]["changed_by_music"], 0)
+        replay[17, 1, 2, 1] = blocked[17, 1]
+        with self.assertRaisesRegex(ValueError, "blocked"):
+            compare(replay, expected, blocked)
+
     def test_no_ordered_pair_leaks_between_splits(self):
         train, valid, test = [
             set(map(tuple, pairs(p).tolist())) for p in ("train", "valid", "holdout")
