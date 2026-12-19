@@ -132,7 +132,39 @@ def moving_phase(x, scale):
     )
 
 
-VIEWS = ("route", "contrast", "articulation", "oscillator", "control")
+KEY_VIEWS = ("keys", "blank-keys")
+VIEWS = ("route", "contrast", "articulation", "oscillator", "control", *KEY_VIEWS)
+
+
+def key_response(cue, draws, view):
+    """Would the four votes let an attack through a resting or busy key?
+
+    Both sides get the same static approximation of Hammers.step. The
+    actual player also has per-key memory, band presence and a fallback
+    for missing meter tags. These are not recorded in the training cue.
+    """
+    if view not in KEY_VIEWS or draws.shape != (4, len(cue), 8):
+        raise ValueError("Four votes per key required")
+    if view == "blank-keys":
+        return draws.new_zeros((len(cue), 9))
+    dry = draws.clamp(-1, 1).mean(0)
+    weight = (0.74 + dry[:, :3] + 0.48 * dry[:, 3:6] + 0.01 * dry[:, 6:7]).clamp(
+        0.1, 1.36
+    )
+    gain = ((cue[:, :3] + 0.6) / 1.4).clamp_min(0)
+    force = gain * weight
+    threshold = force.new_tensor([0.21, 0.17, 0.15])
+    # The smooth margins show D what changes for a barely audible attack
+    # and for a band with a little recent energy. Neither view supplies
+    # note labels to the generator or adds a term to its loss.
+    return torch.cat(
+        (
+            force,
+            0.24 * ((force - threshold) / 0.085).tanh(),
+            0.24 * ((force - threshold - 0.09) / 0.085).tanh(),
+        ),
+        1,
+    )
 
 
 def listening_view(x, view):
@@ -260,6 +292,7 @@ def game(
     view=None,
     coupling=False,
     style_critic=None,
+    condition_scale=1.0,
 ):
     """ParticleGAN component API for a paired continuous condition.
 
@@ -282,6 +315,8 @@ def game(
             parts = (x, mean, deviations[0], deviations[1], 2.5 * std)
             if style_critic:
                 parts += (intervals(draws, style_critic),)
+            if view in KEY_VIEWS:
+                parts += (key_response(x / condition_scale, draws, view),)
             return torch.cat(parts, 1)
         a, b = y.chunk(2)
         if distance:
@@ -323,9 +358,13 @@ def game(
     groups = 4 if pack >= 4 else pack + int(distance)
     rates_width = FEATURES + (2 + int(coupling)) * channels
     extra = rates_width if temporal else 0
-    if (view or coupling) and (not temporal or pack < 4):
+    if view in KEY_VIEWS:
+        if temporal or coupling or pack != 4 or channels != 8 or condition_scale <= 0:
+            raise ValueError("Key response requires four votes on one reading")
+        extra += 9
+    elif (view or coupling) and (not temporal or pack < 4):
         raise ValueError("Listen across time using four or more styles")
-    if view:
+    elif view:
         if phase_scale is not None or view not in VIEWS:
             raise ValueError("Select one paired critic view")
         extra += 8

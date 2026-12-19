@@ -37,6 +37,21 @@ node tools/check-attacks.mjs --valid --uneven --broad --unmarked
 
 Omit `--valid` to evaluate separate test arrangements. The [paired frame test](../tools/check-conduction.mjs) also compares what actually gets drawn with and without the strikes. Run it after `node tools/build.mjs --qa`, once with `--all` and once with `--all --canvas`.
 
+## A close call at the keys
+
+The extra `--extended` validation pass uses 64 other arrangements with their own delivery clocks and style rows. Every challenger receives exactly the same incoming music as the baseline. The report gives a paired 95% bootstrap interval for the change in F1. We sample **whole performances** with replacement, 3,000 times, keeping notes in chords, sustained phrases and clock hiccups together. This estimates variation across these arrangements under the test conditions. It cannot measure variation across training seeds or a listener's own library.
+
+On its 3,371 notes, the longer Hammer with a control input improved F1 at a variable 30 fps from .9038 to .9054. It found 12 extra notes and made three additional false strikes. The interval for the difference ran from −.00099 to +.00437. On the three-band meter it added 19 false strikes, 18 of them off the beat. Average error alone can reward a busier picture.
+
+```sh
+python3 -B training/crossings.py --recipe unified_v21 --names hammer \
+    --steps 19600 --latent 6 --temporal 3.2 --seed 0 --pack 4 --scale .73 \
+    --coupling --interface both --critic-view control --out build/hammer-control
+FELT=models node tools/check-attacks.mjs --valid --extended --uneven models build/hammer-control
+```
+
+The `keys` critic view for Felt asks whether four votes would let a note through. It hears each band's force and the smooth margin above each of two thresholds, one at rest and one with recent energy. The player also knows the history of a key, the presence of a rise and the availability of beat tags. The critic only approximates that decision. The `blank-keys` control gets nine zeros instead. Both get the same inputs on real and generated examples, and the generator never receives the dry note times. To compare them add `--critic-view keys` or `--critic-view blank-keys` to the Felt training command below.
+
 ## Practising with an uneven clock
 
 The monitor and the sound card have independent clocks. At 24 fps an entire packet can pass between frames. At 75 fps the screen can show the same reading twice. We want a single attack in both cases. The `--delivery` experiment adds 128 new fourteen-second performances to Felt's training set. For each one it picks a nominal display rate from 24, 30, 45, 60 and 75 fps. Each packet waits up to 18 ms for delivery. The display interval varies by up to 38%, with a 2.8% chance of losing an additional frame. Only the latest complete packet that has arrived can be heard. Labels still refer to the end of the **audio** window.

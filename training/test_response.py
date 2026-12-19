@@ -16,12 +16,36 @@ from response import (
     calibration,
     choreography,
     intervals,
+    key_response,
     listening_view,
     style_rate,
 )
 
 
 class CriticTests(unittest.TestCase):
+    def test_key_view_respects_independent_registers_and_clipped_votes(self):
+        cue = torch.zeros(3, 16)
+        cue[:, :3] = torch.eye(3) * 1.4 - 0.6
+        votes = torch.zeros(4, 3, 8, requires_grad=True)
+        live = key_response(cue, votes, "keys")
+        self.assertEqual(live.shape, (3, 9))
+        torch.testing.assert_close(live[:, :3], 0.74 * torch.eye(3))
+        self.assertTrue(torch.all(live[:, 3:6] >= live[:, 6:]))
+        torch.testing.assert_close(
+            key_response(cue, votes, "blank-keys"), torch.zeros_like(live)
+        )
+        grad = torch.autograd.grad(live.sum(), votes)[0]
+        outside = grad[:, :, :3] * (1 - torch.eye(3))
+        torch.testing.assert_close(outside, torch.zeros_like(outside))
+        self.assertTrue(torch.all(grad[:, :, :3].diagonal(dim1=1, dim2=2) > 0))
+        clipped = votes.detach().clone()
+        clipped[0, :, :3] = 2
+        actual = key_response(cue, clipped, "keys")
+        torch.testing.assert_close(actual[:, :3], 0.99 * torch.eye(3))
+        torch.testing.assert_close(key_response(cue, clipped.flip(0), "keys"), actual)
+        with self.assertRaises(ValueError):
+            key_response(cue, votes[:3], "keys")
+
     def test_interval_channels_detect_changes_hidden_by_packed_summaries(self):
         # Leave mean, spread, first and second observations unchanged.
         # The last six takes can still exchange all their right hands.

@@ -5,11 +5,17 @@ import { ParticleGAN } from '../src/transport/network.js';
 import { Hammers, performer } from '../src/radio/attack.js';
 import { phrase, record } from '../training/attacks.mjs';
 import { random } from '../src/random.js';
+import { pairedChange } from './attack-score.mjs';
+const extended = process.argv.includes('--extended');
 const uneven = process.argv.includes('--uneven');
 const valid = process.argv.includes('--valid');
 const broad = process.argv.includes('--broad');
 const unmarked = process.argv.includes('--unmarked');
-const clips = Array.from({ length: 8 }, (_, i) => phrase((valid ? 5000 : 1000) + i));
+// A separate longer performance. Reserve independent songs, style rows
+// and arrival clocks for checking whether a ranking survives a new set.
+const bank = extended ? (valid ? 91000 : 96000) : valid ? 5000 : 1000;
+const clips = Array.from({ length: extended ? 64 : 8 }, (_, i) => phrase(bank + i));
+const offset = extended ? bank : 0;
 function check(folder, fps) {
   const info = JSON.parse(readFileSync(folder + '/hammer.json'));
   const net = new ParticleGAN(readFileSync(folder + '/hammer.pgn'));
@@ -27,22 +33,25 @@ function check(folder, fps) {
     delays = [],
     misses = [],
     wrong = [];
+  const arrangements = [];
   let guards = 0;
   let duplicates = 0,
     offbeat = 0;
   for (const [j, { frames, ticks }] of clips.entries()) {
-    const detector = new Hammers(hear, 121 + j * 47, felt);
+    const detector = new Hammers(hear, offset + 121 + j * 47, felt);
+    const score = { id: bank + j, notes: ticks.length, hit: 0, extra: 0 };
+    arrangements.push(score);
     const notes = ticks.map((note) => ({ ...note, done: false }));
     for (const note of notes) truth[note.lane]++;
     // Two independent clocks. A late display frame can miss a packet,
     // or a recent packet can still be in transit for the next frame.
     // Keep exactly the same timing trace across competing generators.
-    const elapsed = random(971 + j);
-    const delivery = random(7727 + j);
-    const arrivals = uneven
-      ? frames.map((_, n) => ((n + 1) * 512) / 24000 + 0.012 * delivery())
-      : null;
-    let t = 0, previous = 0, delivered = -1;
+    const elapsed = random(offset + 971 + j);
+    const delivery = random(offset + 7727 + j);
+    const arrivals = uneven ? frames.map((_, n) => ((n + 1) * 512) / 24000 + 0.012 * delivery()) : null;
+    let t = 0,
+      previous = 0,
+      delivered = -1;
     for (let i = 0; ; i++) {
       if (!uneven) t = i / fps;
       else if (i) t += (0.74 + 0.52 * elapsed() + (i % 47 === 0 ? 1 : 0)) / fps;
@@ -63,9 +72,11 @@ function check(folder, fps) {
         if (note) {
           note.done = true;
           hits[lane]++;
+          score.hit++;
           delays.push(t - note.at);
         } else {
           extra[lane]++;
+          score.extra++;
           if (notes.some((n) => t >= n.at && t - n.at < 0.120001)) duplicates++;
           else offbeat++;
           wrong.push([j, +t.toFixed(3), lane, +key.force.toFixed(3)]);
@@ -109,6 +120,7 @@ function check(folder, fps) {
     guards
   );
   if (guards) throw Error('Repeated trigger during stationary input');
+  return arrangements;
 }
 console.log(
   valid ? 'validation' : 'held-out',
@@ -116,5 +128,23 @@ console.log(
   'fps reference matched extra missed false F1 p50_ms p95_ms overlap offbeat nuisance'
 );
 const folders = process.argv.slice(2).filter((x) => !x.startsWith('--'));
-for (const folder of folders.length ? folders : ['models'])
-  for (const fps of [30, 60, 24]) check(folder, fps);
+const base = new Map();
+for (const folder of folders.length ? folders : ['models']) {
+  for (const fps of [30, 60, 24]) {
+    const observations = check(folder, fps);
+    if (!base.has(fps)) base.set(fps, observations);
+    else if (extended) {
+      const [delta, lo, hi] = pairedChange(base.get(fps), observations);
+      console.log(
+        'paired',
+        folder.split('/').at(-1),
+        fps,
+        'F1 change',
+        delta.toFixed(5),
+        '95% interval',
+        lo.toFixed(5),
+        hi.toFixed(5)
+      );
+    }
+  }
+}

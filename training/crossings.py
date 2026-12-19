@@ -585,6 +585,8 @@ def train(
         "articulation": ("hammer",),
         "oscillator": ("drumhead", "bowed", "brushwire"),
         "control": (name,),
+        "keys": ("felt",),
+        "blank-keys": ("felt",),
     }.get(critic_view, ()):
         raise ValueError(f"Wrong cue type for {name}: {critic_view}")
     release = release_for(formulation)
@@ -631,6 +633,7 @@ def train(
         view=critic_view,
         coupling=coupling,
         style_critic=style_critic,
+        condition_scale=scale,
     )
     valid = Probe(name, "valid", scale)
     z0 = prior.z.detach().clone()
