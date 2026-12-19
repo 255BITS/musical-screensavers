@@ -769,22 +769,9 @@ class Neighborhood(nn.Module):
         return torch.cat(context, dim=1)
 
 
-def fit(
-    name,
-    steps,
-    out,
-    *,
-    stratified=False,
-    latent=Z,
-    seed=0,
-    features="point",
-    bounded=False,
-    formulation="unified_v20",
-):
-    release = release_for(formulation)
+def build_game(name, steps, latent, seed, features, bounded, formulation, device=None):
+    """Build the same adversarial game for a fit or a device timing run."""
     dim = OUTPUTS[name]
-    torch.manual_seed(seed)
-    rng = torch.Generator().manual_seed(601)
     if latent not in (Z, 8):
         raise ValueError("Expected six or eight latent dimensions")
     recipe = get_recipe(
@@ -807,9 +794,32 @@ def fit(
     # any learned row or running a separate optimization after the game.
     if bounded:
         generator.append(nn.Tanh())
-    trainer = GANTrainer(recipe, generator, critic, prior=prior, seed=seed)
+    if device is not None:
+        generator.to(device)
+        critic.to(device)
+        prior.to(device)
+    return GANTrainer(recipe, generator, critic, prior=prior, seed=seed)
+
+
+def fit(
+    name,
+    steps,
+    out,
+    *,
+    stratified=False,
+    latent=Z,
+    seed=0,
+    features="point",
+    bounded=False,
+    formulation="unified_v20",
+):
+    release = release_for(formulation)
+    dim = OUTPUTS[name]
+    torch.manual_seed(seed)
+    rng = torch.Generator().manual_seed(601)
+    trainer = build_game(name, steps, latent, seed, features, bounded, formulation)
     valid = reference(name, 923)
-    z0 = prior.z.detach().clone()
+    z0 = trainer.prior.z.detach().clone()
     initial = trainer.G(z0).detach()
     best = math.inf
     history = []

@@ -12,6 +12,29 @@ Download the [interactive plots](https://github.com/255BITS/musical-screensavers
 
 [Hear the same networks that move the picture](overtones.md) and [compare training lengths on a fixed musical gesture](conditioning.md). The 1.12 library is the reference for the comparisons. [Follow a single stroke through training](letterpress.md#a-failure-you-can-count) to see how a mark can lose a whole bar even when all 2,048 particles are distinct.
 
+### Choosing a device
+
+Time the games you actually plan to train. On a shared workstation the stag and jellyfish both ran faster with a single CPU thread. They have small batches, narrow layers and thousands of short operations. Launch and synchronization costs matter. The table shows **training steps per second** on an ordinary point drawing and a director whose critic compares different performances of the same music.
+
+| Game | Batch | Warmup | Measured | CPU | RTX A6000 #1 | RTX A6000 #2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stag | 64 | 32 | 128 | 19.91 | 10.95 | 12.16 |
+| Medusa, answer | 64 | 12 | 64 | 4.38 | 3.40 | 3.26 |
+
+These are short, simultaneous trials with other applications running. A previous trial measured 15.80, 9.36 and 9.80 for Stag and 3.60, 2.79 and 2.73 for Medusa. Do not use these as peak rates. Both devices used the same PyTorch 2.16.0 CUDA 13.2 build for timing. The exported fits used the pinned CPU environment. The [benchmark](device_bench.py) builds the actual training games, includes sampling and batch transfers, synchronizes at both timing boundaries and discards the weights. It omits validation and export.
+
+```sh
+export PYTHONPATH="$PG19" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+for game in stag medusa
+do
+    python -B training/device_bench.py cpu --game "$game"
+    python -B training/device_bench.py cuda:0 --game "$game"
+done
+```
+
+The default `--fraction 0.025` limits this benchmark's PyTorch CUDA allocator. It does not reserve a fraction of runtime or cap device-wide memory. Peak tensor allocation was 33.0 and 34.5 MiB respectively. A CUDA context and driver overhead use additional memory. We shared both GPUs for the [large conditional style checks](style_audit.py) and [printing checks](ink_audit.py), where many distance calculations can run together. The game workers needed no cross-machine gradient synchronization.
+
 ### Splitting training between machines
 
 Each game fits an independent generator and particle table. We can distribute entire games and keep the exact batch size, opponent and music stream for each one. Each worker needs the same revision, [Python environment](#reproduce-locally), [masks](#reproduce-the-lettering) and reference data. Use [the input checks](reference.py) to compare the recorded data before fitting. Hardware differences can still change floating point results.
