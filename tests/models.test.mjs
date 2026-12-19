@@ -388,6 +388,8 @@ for (const name of names)
           'curvature',
           'listening',
           'answer',
+          'sensitivity',
+          'null32',
         ].includes(info.critic);
         if (grouped || radioModels.includes(name) || seasonalModels.includes(name))
           assert.equal(info.sampling, 'latin-hypercube');

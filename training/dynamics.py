@@ -473,8 +473,12 @@ FIXED = {
 }
 
 
+def intensity(cue):
+    return ((cue[..., :1] + 0.623) / (0.43 + 0.623)).clamp(0, 1)
+
+
 def temperature(cue, name=None):
-    k = ((cue[..., :1] + 0.623) / (0.43 + 0.623)).clamp(0, 1)
+    k = intensity(cue)
     return FIXED.get(name, 0.31 + (0.156 - 0.31) * k.square() * (3 - 2 * k))
 
 
@@ -507,7 +511,33 @@ def response_change(cues, poses, eye, name):
     return change.reshape(-1, 16)
 
 
+def sensitivity(cues, poses, eye, name):
+    """How does the expected pose change as the four musical controls move?
+
+    Each row asks the other rows to play its cue. The derivative of the
+    softmax-weighted mean is the covariance of pose and logit derivative.
+    The first control also changes the listener's temperature. Evaluate
+    the 4 by 8 Jacobian in one pass for each real or generated group.
+    """
+    offset = cues[:, None] - cues[:, :, None]
+    distance = offset.square().sum(-1)
+    t = temperature(cues, name)
+    weights = torch.softmax(-distance / t - 10000 * eye, -1)
+    deriv = 2 * offset / (t if name in FIXED else t.unsqueeze(-1))
+    if name not in FIXED:
+        k = intensity(cues)
+        slope = (0.156 - 0.31) * 6 * k * (1 - k) / (0.43 + 0.623)
+        level = deriv[..., 0] + distance * slope / t.square()
+        deriv = torch.cat((level.unsqueeze(-1), deriv[..., 1:]), -1)
+    rows = weights.unsqueeze(-1) * deriv
+    joint = rows.transpose(-1, -2) @ poses.unsqueeze(1)
+    means = rows.sum(-2).unsqueeze(-1) * (weights @ poses).unsqueeze(-2)
+    return (0.25 * (joint - means)).reshape(-1, 32)
+
+
 GROUPED = (
+    "sensitivity",
+    "null32",
     "answer",
     "listening",
     "silent",
@@ -602,7 +632,15 @@ class Neighborhood(nn.Module):
                     turns,
                 ]
             )
-        if self.features in {"cross", "forte", "listening", "silent", "answer"}:
+        if self.features in {
+            "cross",
+            "forte",
+            "listening",
+            "silent",
+            "answer",
+            "sensitivity",
+            "null32",
+        }:
             # For a director, each row is four music coordinates followed
             # by eight pose coordinates. Expose their products to D so it
             # can test which motion belongs to each musical condition.
@@ -617,6 +655,11 @@ class Neighborhood(nn.Module):
                 # The loss and the inputs to G stay the same.
                 products = 2.4 * products
             context.append(products.reshape(count, 32))
+        if self.features == "sensitivity":
+            cues, poses = cloud.split((4, 8), -1)
+            context.append(sensitivity(cues, poses, unseen, self.name))
+        if self.features == "null32":
+            context.append(points.new_zeros((count, 32)))
         if self.features == "answer":
             cues, poses = cloud.split((4, 8), -1)
             context.append(response_change(cues, poses, unseen, self.name))

@@ -123,18 +123,42 @@ class NeighborhoodTests(unittest.TestCase):
                         rtol=1e-5,
                     )
 
+    def test_sensitivity_matches_replaying_the_listener_at_neighbouring_cues(self):
+        rng = torch.Generator().manual_seed(388)
+        rows = 2 * torch.rand(64, 12, generator=rng, dtype=torch.float64) - 1
+        rows[:3, 0] = torch.tensor([-0.83, -0.16, 0.71])
+        delta = 1e-5 * torch.eye(4, dtype=rows.dtype)
+        for name in ("medusa", "setlist"):
+            view = Neighborhood("sensitivity", name)(rows)
+            for i in (0, 1, 2):
+                others = torch.cat([rows[:i], rows[i + 1 :]])
+                plus, _ = statistics(others, rows[i, :4] + delta, name)
+                minus, _ = statistics(others, rows[i, :4] - delta, name)
+                torch.testing.assert_close(
+                    view[i, -32:].view(4, 8),
+                    0.25 * (plus - minus) / (2e-5),
+                    atol=2e-8,
+                    rtol=1e-6,
+                )
+            # The anchor's pose must never contribute to its own prediction.
+            replaced = rows.clone()
+            replaced[1, 4:] *= -1
+            again = Neighborhood("sensitivity", name)(replaced)
+            torch.testing.assert_close(again[1, -32:], view[1, -32:])
+
     def test_new_views_are_local_and_can_reject_coincident_neighbours(self):
         rng = torch.Generator().manual_seed(311)
         for feature, control, width in (
             ("listening", "silent", 12),
             ("answer", "silent", 12),
+            ("sensitivity", "null32", 12),
             ("curvature", "flat", 8),
         ):
             x = torch.rand(64, width, generator=rng, requires_grad=True)
             shuffle = torch.randperm(64, generator=rng)
             view = Neighborhood(feature)
             observed = view(x)
-            start = observed.shape[1] - 16
+            start = observed.shape[1] - (32 if feature == "sensitivity" else 16)
             torch.testing.assert_close(
                 observed[:, :start], Neighborhood(control)(x)[:, :start]
             )

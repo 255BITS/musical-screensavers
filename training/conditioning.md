@@ -90,3 +90,11 @@ python -B training/style_audit.py --models models --split holdout --cues 256 --o
 ```
 
 The 16-cue validation run is used in [library selection](compare_renewal.py). The second command is a separate diagnostic after selection. Add `--device cuda:0` to move its all-pairs distance calculations to a GPU. Sampling and model playback remain on the CPU. See [the tests](test_style_audit.py) for a deliberately clustered generator with 384 unique outputs.
+
+## Listening to a change in the music
+
+The jellyfish director and many of the other directors sample a joint distribution of four sound controls and eight pose controls. The [player](../src/score.js) draws two compatible rows with a weighted race and interpolates a little way from the first towards the second. How much should a small change in the music steer the first draw?
+
+For each row in a training batch, we set aside its pose and use its cue to query the other 63 rows. The `answer` critic hears the difference between two performances as we shift the tone or the accent. The `sensitivity` critic sees all 32 partial derivatives of the expected pose with respect to the four cues, scaled by one quarter. Each is a weighted covariance of the pose and the derivative of the score inside the softmax. The level channel includes the change in [listening temperature](../src/holidays/direction.js).
+
+The [implementation](dynamics.py) computes these statistics separately on true and generated rows, with a fresh set of neighbours in each batch. The `null32` control has identical dimensions and zeros in the extra channels. The [test](test_arrangements.py) checks the derivatives against independent changes to the cue, including points above and below the range where temperature changes. These are additional observations for the ParticleGAN discriminator during training. They add no inference calls to the player.
