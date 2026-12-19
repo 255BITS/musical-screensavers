@@ -235,7 +235,7 @@ On held-out pairs, keeping the same style across consecutive times gave 12.4% of
 
 A browser can keep drawing both scenes but hold messages to the dashboard while it handles a burst of controller input. We saw a 346 ms gap in those messages with Canvas. In a repeat of this test, the input and both animation loops kept running. Several reveal masks then arrived in the same draw.
 
-The [player](../src/transport/art.js) keeps the last twelve masks at most. If three or more arrive together it plays two or three steps per draw until it catches up. It drops old masks when the scene pair changes, the transition ends or the clock restarts. The two horizontal bands of the mask contribute different amounts of color to the buttons and the progress line. Each contribution can move about 0.15 per paint before easing. Playback commands, music accents and title direction still take effect immediately.
+In 1.10 the [player](../src/transport/art.js) kept the last twelve masks at most. If three or more arrived together it played two or three steps per draw until it caught up. It dropped old masks when the scene pair changed, the transition ended or the clock restarted. The two horizontal bands of the mask contributed different amounts of color to the buttons and the progress line. Each contribution could move about 0.15 per paint before easing. Playback commands, music accents and title direction took effect immediately.
 
 `npm run check:cues` repeats the handoff from Medusa to Keys with twelve transitions and four seeds. We measured the largest change in the local blend across 128 positions and every draw of a crossing, from 0 for no change to 1 for a complete switch. The table reports the median of those peaks. In the delayed trials we delivered eight missed messages with the following one, at four different points in each passage.
 
@@ -247,6 +247,14 @@ The [player](../src/transport/art.js) keeps the last twelve masks at most. If th
 | 3 s automatic | Delayed | 192 | 0.786 | 0.236 |
 
 All 480 trials arrived at the final design. The largest single step left in the delayed skip test was 0.419 on Comet. This test checks the contribution of the two designs to the controls. The scene itself continues to use the full moving edge.
+
+### When the last column arrives late
+
+With the Overtones weights, an eight-frame pause near the end of Comet exposed a problem. At the last paint before the next scene, the far end of the progress line had only changed 51.6% of the way. The rest happened in a single frame. The player had been replaying early masks while the transition clock accelerated.
+
+The player now advances at least as far through the waiting masks as the ParticleGAN clock has advanced through the transition. If that clock is at 80% and nine masks arrive, the player takes the eighth. It keeps the latest audio, including all 108 string samples. The edge can still travel about .15 per paint before easing, but it gives up room as the clock advances. A button takes 42% of its blend from the edge and 58% from the clock. When the clock moves .10, it spends .058 of the combined .175 allowance, leaving .117 for the edge. The progress line uses the same calculation with different weights.
+
+On the same 192 delayed skips the worst jump fell from .4840 to **.2598** and the median peak fell from .2663 to .2587. On delayed three-second crossings the median peak rose from .2366 to .2425. To test another twelve seeds, twelve delay positions and both five and eight missed paints, run `npm run check:cues -- --wide`. All 7,200 additional crossings ended on the right design with peak changes below .26. These measurements apply to the local blend and the simulated delays above.
 
 ## Reproduce the comparisons
 

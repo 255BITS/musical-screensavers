@@ -147,6 +147,29 @@ test('a sharp learned edge takes several paints to change the controls', () => {
   assert.deepEqual(feed.sample(true), readScene(start));
 });
 
+test('a late batch leaves the last edge room to land without delaying the strings', () => {
+  // Last column of the ribbon during a 1.34 s Comet skip. The browser
+  // misses eight paints just as the transition clock accelerates.
+  const clock = [
+    0.616, 0.632, 0.649, 0.666, 0.685, 0.706, 0.729, 0.756, 0.788, 0.827, 0.871, 0.935, 0.982, 1, 1,
+  ];
+  const feed = sceneFeed();
+  let last = 0;
+  for (const [i, phase] of clock.entries()) {
+    const signal = new Uint8Array(108).fill(i);
+    const row = i === clock.length - 1 ? { ...message('koi'), from: 'koi' } : pulse(i);
+    if (row.reveal) row.reveal.fill(i < 10 ? 0 : i === 10 ? 15 : i === 11 ? 229 : 255);
+    feed.scene({ ...row, phase, strings: signal });
+    if (i > 0 && i <= 8) continue;
+    const frame = feed.sample();
+    assert.equal(frame.strings, signal);
+    const shown = revealAt(frame, 1, true);
+    assert.ok(shown >= last && shown - last < 0.27, 'edge moved by ' + (shown - last));
+    last = shown;
+  }
+  assert.equal(last, 1);
+});
+
 test('stale and unrelated masks cannot leak into the following design', () => {
   const feed = sceneFeed();
   const fill = () => {

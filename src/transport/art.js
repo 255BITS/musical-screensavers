@@ -114,6 +114,9 @@ export function readScene(data) {
   };
 }
 
+const buttonMask = 0.42,
+  ribbonMask = 0.67;
+
 // Read the two small bands sampled by the viewer. Blend with the learned
 // clock so a fast-moving edge can never flash or reset the controls.
 export function revealAt(frame, k, rail = false) {
@@ -121,7 +124,7 @@ export function revealAt(frame, k, rail = false) {
   const p = unit(k) * 63 + (rail ? 64 : 0);
   const i = Math.floor(p);
   const gate = mix(frame.reveal[i], frame.reveal[Math.min(i + 1, 127)], p - i) / 255;
-  return ease(mix(frame.mix, gate, rail ? 0.67 : 0.42));
+  return ease(mix(frame.mix, gate, rail ? ribbonMask : buttonMask));
 }
 
 function note(curve, x, channel) {
@@ -368,7 +371,7 @@ function ribbonTint(score) {
 export function sceneFeed() {
   let current = readScene({ type: 'midwinter-scene', from: 'rings', to: 'rings', phase: 1 });
   const masks = [];
-  let shown;
+  let shown, previousMix;
   function scene(data) {
     const next = readScene(data);
     if (!next) return;
@@ -391,23 +394,29 @@ export function sceneFeed() {
     let frame = current;
     if (reduced || masks.length <= 2) masks.length = 0;
     else {
-      // With one cue per draw, even a full queue catches up in eight
-      // draws. An ordinary crossing samples the current phase directly.
-      const step = masks.length >= 7 ? 3 : 2;
+      // Catch up in at most eight draws. Late in a crossing consume
+      // at least the fraction of the queue that the learned clock has
+      // traversed. Leave time for the last edge to cross the ribbon.
+      const step = Math.max(masks.length >= 7 ? 3 : 2, Math.ceil(masks.length * current.mix));
       frame = { ...current, ...masks[step - 1] };
       masks.splice(0, step);
     }
-    // A narrow edge can pass a button in a single frame. Limit the
-    // mask's contribution to 0.15 per draw before easing, accounting
-    // for the different weights in revealAt. Never edit the cue itself.
+    // The clock and the edge both move the controls in revealAt.
+    // Give them a shared allowance of .175 before easing. A clock
+    // that just caught up can spend it all, leaving the edge at rest.
     if (!reduced && frame.reveal && shown) {
+      const advance = Math.abs(frame.mix - previousMix);
+      const room = (share) => Math.max(0, Math.floor((255 * (0.175 - advance * (1 - share))) / share));
+      const button = Math.min(90, room(buttonMask));
+      const ribbon = Math.min(56, room(ribbonMask));
       const reveal = new Uint8Array(128);
       for (let i = 0; i < 128; i++) {
-        const limit = i < 64 ? 90 : 56;
+        const limit = i < 64 ? button : ribbon;
         reveal[i] = Math.max(shown[i] - limit, Math.min(shown[i] + limit, frame.reveal[i]));
       }
       frame = { ...frame, reveal };
     }
+    previousMix = frame.mix;
     shown = frame.reveal;
     return frame;
   }

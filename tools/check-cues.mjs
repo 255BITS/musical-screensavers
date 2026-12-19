@@ -22,7 +22,8 @@ function record(kind, seed, duration) {
     const t = 1 + i / 30,
       music = beat(t);
     motion.listen(t, music);
-    signal(t, 'keys', motion.sample(), music, ratio);
+    const strings = { active: true, keys: { serial: i }, readout: () => new Uint8Array(108).fill(i) };
+    signal(t, 'keys', motion.sample(), music, ratio, null, null, null, null, null, strings);
   }
   assert.equal(rows[0].from, 'medusa');
   assert.equal(rows.at(-1).from, 'keys');
@@ -31,16 +32,17 @@ function record(kind, seed, duration) {
 
 // Each mask has 64 samples across the instruments and another 64 on
 // the ribbon. Measure the largest change anywhere in a whole crossing.
-function measure(rows, hold) {
+function measure(rows, hold, missed = 8) {
   const feed = sceneFeed();
   const start = Math.floor(hold * rows.length);
   const values = [new Float64Array(128), new Float64Array(128)];
   const peaks = [0, 0];
   for (const [i, row] of rows.entries()) {
     feed.scene(row);
-    if (hold && i >= start && i < start + 8) continue;
+    if (hold && i >= start && i < start + missed) continue;
     const frames = [readScene(row), feed.sample()];
     assert.equal(frames[0].strike, frames[1].strike);
+    assert.equal(frames[1].strings, row.strings);
     assert.deepEqual(frames[0].script, frames[1].script);
     frames.forEach((frame, k) => {
       const prior = values[k];
@@ -78,17 +80,26 @@ function report(duration, delayed, data) {
     peak.toFixed(4)
   );
   assert.ok(after < 0.29 && after < before * 0.72, 'Abrupt change on the controls');
-  assert.ok(peak < (delayed ? 0.45 : 0.3));
+  assert.ok(peak < 0.28, 'Abrupt change in a local control or ribbon blend');
 }
+
+const wide = process.argv.includes('--wide');
+const seeds = wide
+  ? [333, 6841, 1234, 1078, 2026, 987, 201, 7654, 1000, 65, 45, 12]
+  : [509, 52, 44119, 19013];
+const positions = wide
+  ? [0.1, 0.18, 0.25, 0.33, 0.4, 0.5, 0.54, 0.57, 0.6, 0.63, 0.65, 0.68]
+  : [0.15, 0.35, 0.5, 0.68];
 
 for (const duration of [1.34, 3]) {
   const regular = [],
     delayed = [];
   for (const kind of instruments) {
-    for (const seed of [509, 52, 44119, 19013]) {
+    for (const seed of seeds) {
       const rows = record(kind, seed, duration);
       regular.push(measure(rows, 0));
-      for (const hold of [0.15, 0.35, 0.5, 0.68]) delayed.push(measure(rows, hold));
+      for (const hold of positions)
+        for (const missed of wide ? [5, 8] : [8]) delayed.push(measure(rows, hold, missed));
     }
   }
   report(duration, false, regular);
