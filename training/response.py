@@ -245,7 +245,7 @@ def style_rate(draws, delta):
 
 
 STYLE_CRITICS = ("intervals", "blank", "correlation", "proximity")
-ROUTE_CRITICS = (*STYLE_CRITICS, "preference")
+ROUTE_CRITICS = (*STYLE_CRITICS, "preference", "runoff")
 
 
 def interval_width(takes, channels, mode):
@@ -280,6 +280,36 @@ def preferences(draws):
     return torch.cat((margin, torch.stack(overlap, 1)), 1)
 
 
+def runoff(draws):
+    """Which other crossing would play if this one had just been used?
+
+    Enumerate all twelve possible withdrawals, without sampling or
+    sorting a discrete winner. Each take supplies both votes. Across the
+    eight takes, count pairs of movements that can replace one another.
+    """
+    _, _, n = draws.shape
+    logits = draws / 0.14
+    first = logits.softmax(-1)
+    veto = torch.eye(n, dtype=torch.bool, device=draws.device)
+    allowed = logits.unsqueeze(-2).masked_fill(veto, -torch.inf)
+    transfer = first.unsqueeze(-1) * allowed.softmax(-1)
+    second = transfer.sum(-2)
+    i, j = torch.triu_indices(n, n, 1, device=draws.device)
+    pairs = transfer.mean(0)
+    # The square root gives rare pairs a voice. The floor keeps the
+    # derivative finite even when softmax underflows to an exact zero.
+    together = (pairs[:, i, j] + pairs[:, j, i] + 1e-6).sqrt()
+    concentration = []
+    for votes in first, second:
+        concentration.extend(
+            (
+                votes.square().sum(-1).mean(0),
+                votes.mean(0).square().sum(-1),
+            )
+        )
+    return torch.cat((together, torch.stack(concentration, 1)), 1)
+
+
 def intervals(draws, mode):
     """What changes together across performances of the very same cue?
 
@@ -290,6 +320,8 @@ def intervals(draws, mode):
     """
     takes, batch, channels = draws.shape
     width = interval_width(takes, channels, mode)
+    if mode == "runoff":
+        return runoff(draws)
     if mode == "preference":
         return preferences(draws)
     if mode == "blank":

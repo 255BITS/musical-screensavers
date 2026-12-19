@@ -84,6 +84,36 @@ class CriticTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compatible"):
             intervals(data[..., :8], "preference")
 
+    def test_runoff_remembers_which_two_choices_belong_together(self):
+        # Two pairs of routes exchange runners-up. The frequencies of
+        # first and second choices are individually identical.
+        scores = torch.tensor([[4.0, 2.0, 0.0, 0.0], [0.0, 0.0, 4.0, 2.0]])
+        x = torch.zeros(8, 2, 12)
+        x[:, 0, :4] = scores.repeat(4, 1)
+        x[:, 1, :4] = x[:, 0, [0, 3, 2, 1]]
+        x.requires_grad_()
+        m = intervals(x, "runoff")
+        self.assertEqual(m.shape, (2, 70))
+        torch.testing.assert_close(
+            m[:, -4:],
+            torch.tensor([[1.0, 0.5, 1.0, 0.5]]).repeat(2, 1),
+            atol=5e-6,
+            rtol=1e-5,
+        )
+        self.assertGreater(float(m[0, 0].detach()), 0.70)
+        self.assertLess(float(m[1, 0].detach()), 0.002)
+        torch.testing.assert_close(m, intervals(x.flip(0) - 0.5, "runoff"))
+        # The 66 unordered events exhaust one unit of probability.
+        torch.testing.assert_close((m[:, :-4].square() - 1e-6).sum(1), torch.ones(2))
+        m.sum().backward()
+        self.assertTrue(torch.isfinite(x.grad).all())
+        self.assertTrue(x.grad.abs().max() > 0)
+        extremes = (x.detach() * 500).requires_grad_()
+        intervals(extremes, "runoff").sum().backward()
+        self.assertTrue(torch.isfinite(extremes.grad).all())
+        with self.assertRaisesRegex(ValueError, "compatible"):
+            intervals(x[..., :8], "runoff")
+
     def test_interval_channels_detect_changes_hidden_by_packed_summaries(self):
         # Leave mean, spread, first and second observations unchanged.
         # The last six takes can still exchange all their right hands.
