@@ -73,6 +73,26 @@ do
 done
 ```
 
+### Which Felt reached the player?
+
+We kept the regular-clock fit after 47,200 steps. Its best validation checkpoint came at step 46,700. In the 64-song validation set at 30 fps it picked up 29 extra onsets and added two false strikes, with the same four offbeat events. The delayed training run found 26 more onsets than the first fit, but it tripled the offbeat count to 12. On the uneven validation clock those counts were 4, 7 and 19 for the first, longer regular and delayed fits respectively.
+
+After choosing the longer regular fit, we tested a separate set of 3,376 onsets. The full meter on an uneven display clock found **15 more real onsets with five fewer false strikes**. The median delay stayed at 44 ms. The difference on the simple meter was negligible. At a regular 30 fps the trade was 19 more onsets for four more false strikes.
+
+| Test at 30 fps | F1 at 23,600 | F1 at 47,200 | 95% paired interval for the change |
+| --- | ---: | ---: | ---: |
+| Regular clock | .9085 | .9112 | −.00017 to +.00548 |
+| Uneven clock | .9090 | .9124 | +.00035 to +.00649 |
+| Uneven, three bands only | .7679 | .7678 | −.00213 to +.00185 |
+
+Use the first [Overtones weights](https://github.com/255BITS/musical-screensavers/tree/9f7c582/models) as the first directory for an exact comparison. Give both folders the same Hammer. Two CPU families produced different validation trajectories from the same verified input files. Exporting the first 23,600 steps of the later run gives a different control.
+
+```sh
+mkdir -p build/first
+git archive 9f7c582 models/hammer.json models/hammer.pgn models/felt.json models/felt.pgn | tar -x --strip-components=1 -C build/first
+node tools/check-attacks.mjs --extended --uneven build/first models
+```
+
 ## Play the networks back as music
 
 [Overtones](../tools/overtones.py) is six four-bar phrases at 96 bpm. First we record a rhythm section. [The screen's own inference code](../tools/overtones.mjs) plays that recording into the three strings. Two virtual pickups, at positions 8 and 53, turn each string's response into the stereo harmony. We mix those voices with the original performance and run the meter again on the final recording. This last pass is the one you see. Live playback of your own music only changes the picture.
