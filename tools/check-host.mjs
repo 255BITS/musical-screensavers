@@ -33,6 +33,7 @@ const files = new Map(
       'nibs',
       'inertia',
       'links',
+      'release',
       'wake',
       'groove',
       'pressure',
@@ -68,6 +69,7 @@ try {
        import {mountPlayer,warmPlayer} from './controls.js';
        warmPlayer();
        import {installAlphabet,letter} from './press.js';
+       import {generator} from './nibs.js';
        installAlphabet(new Uint8Array(await (await fetch('./alphabets.bin')).arrayBuffer()));
        window.readyType = !!letter('E',true) && !!letter('E',false) && !!letter('É',true) && !!letter('œ',true);
        const viewer=document.createElement('iframe');
@@ -79,7 +81,10 @@ try {
        let controls, last;
        window.events=[];
        window.actions=actions;
-       window.meter={frames:0,readings:0,peaks:new Set(),memory:0};
+       const voice=generator('tremolo').net;
+       const initialCalls=voice.evaluations;
+       window.meter={frames:0,readings:0,peaks:new Set(),memory:0,packets:0,
+                     first:null,changed:false,played:()=>voice.evaluations-initialCalls};
        addEventListener('keydown',e=>{
          if(e.key==='y') viewer.contentWindow.postMessage('midwinter-music','${child}');
          else if(controls?.key(e.key,e.repeat)) e.preventDefault();
@@ -104,6 +109,13 @@ try {
            const {from,to,phase,reveal,veil,notes,script,direction,light,memory}=e.data;
            const meter=window.meter;
            meter.frames++;
+           if(e.data.strings!=null){
+             const notes=e.data.strings;
+             if(!(notes instanceof Uint8Array) || notes.length!==108) throw Error('Invalid string samples');
+             if(!meter.first)meter.first=notes.slice();
+             if(notes.some((v,i)=>v!==meter.first[i]))meter.changed=true;
+             meter.packets++;
+           }
            if(memory instanceof Int8Array && memory.length===16)meter.memory++;
            if(light instanceof Uint8Array && light.length===1728) {
              meter.readings++;
@@ -170,9 +182,17 @@ try {
     different: window.meter.peaks.size,
     contact: window.meter.wakes,
     movement: window.meter.bends,
+    packets: window.meter.packets,
+    changed: window.meter.changed,
+    tremolo: window.meter.played(),
   }));
   console.log('Picture and music readings', observed);
   assert.equal(observed.frames, observed.memory);
+  if (tour && process.env.SILENT) assert.equal(observed.packets, 0);
+  else if (!process.env.VIEWER) {
+    assert.ok(observed.changed && observed.packets > 1, 'No change in the nine pickups');
+    assert.ok(observed.tremolo > 0, 'No title response to the strings');
+  }
   assert.ok(observed.contact > 0 && observed.movement > 0, 'No response from the moving ink');
   assert.ok(observed.different >= 2 && observed.readings < observed.frames * 0.5);
   assert.deepEqual(errors, []);
