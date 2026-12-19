@@ -162,7 +162,7 @@ We repeated the 36 measurements in Canvas with the moving line as the only varia
 
 [The score generator](antiphon.mjs) mixes 336 different fourteen-second arrangements and puts them through the 24 kHz meter and the shipped detectors. It varies display timing from 24 to 75 frames per second. Some updates repeat a meter packet, some skip one. Some training performances also lose the detailed spectrum or the beat and edge flags. The training set contains 11,652 detected attacks in 240 performances. Validation has 2,431 in 48 performances and the final test has 2,540 in 48 more. Each performance belongs to one split. None uses a listener’s recordings.
 
-An early rehearsal put seven training arrangements in validation under different playback clocks. We discarded those validation scores and ran all six fits again with 48 fresh validation pieces. [The split check](../tests/delivery.test.mjs) now rejects the old ranges. The generator also checks SHA-256 of every audio waveform before varying the meter. All three sets of inputs matched byte for byte on three machines. The training and final test inputs were unchanged.
+An early rehearsal put seven training arrangements in validation under different playback clocks. We discarded those validation scores and ran all six fits again with 48 fresh validation pieces. [The split check](../tests/delivery.test.mjs) now rejects the old ranges. The generator also checks SHA-256 of every audio waveform before varying the meter. All [three sets of inputs](antiphon-inputs.sha256) matched byte for byte on three machines. The training and final test inputs were unchanged.
 
 The musical inputs come from the detector. The desired behaviour comes from [an authored distribution of gestures](overtones.py) in which a run takes shorter steps, a rest leaves room to reach, and a different register can answer the last one. We train against that distribution with [ParticleGAN 0.19.0](https://github.com/HyperGAN/ParticleGAN/tree/da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8). Nobody annotated the eight arms, the number of beads or the camera pose. Each scene maps those common controls onto its own geometry.
 
@@ -437,7 +437,11 @@ We checked the installed viewer in two ways on the TV machine. First the paired 
 
 Then we played 16 seconds of *Overtones* through a separate PulseAudio server with one virtual output. A copy of the installed [meter](../audio/meter.py) read its monitor. The meter, player and viewer ran on the same machine. We checked that the viewer used for the test and the one served by the launcher had identical bytes. The browser drew the Canvas version at 704 × 396. The desktop output stayed unchanged.
 
-We counted messages from the viewer to the controls carrying [an active gesture](../src/radio/overtones.js). Before playback there were none. During the song and its release we saw 438 across Manta ray, Turntable and Iris, including both transitions. A register counted when the pressure at any of its nine pickups exceeded 4 out of 255. Bass, middle and high registered in 336, 395 and 346 messages. They can overlap. The next 16 messages had no active gestures. This exercises the monitor, meter, detector and picture together. We repeated the playback with three other scene orders, starting from the black hole, silk and manta ray. Each of the six transitions carried at least 13 messages in each register. The virtual output leaves the physical speaker route and TV panel outside the measurement.
+We counted messages from the viewer to the controls carrying [an active gesture](../src/radio/overtones.js). Before playback there were none. During the song and its release we saw 438 across Manta ray, Turntable and Iris, including both transitions. A register counted when the pressure at any of its nine pickups exceeded 4 out of 255. Bass, middle and high registered in 336, 395 and 346 messages. They can overlap. The next 16 messages had no active gestures. This exercises the monitor, meter, detector and picture together. We repeated the playback with three other scene orders, starting from the black hole, silk and manta ray. Each of the six transitions carried at least 13 messages in each register.
+
+To check that a real tone reaches the right part, we played three sequences of 18 short sine tones through that output. Each sequence has six each at 94 Hz, 748 Hz and 5,480 Hz, spaced 853 ms apart. We pressed **Y** twice in each sequence. In the 570 ms after the meter first reported a level above 0.06, the expected register reached the highest pressure for all 54 notes. One bass note also excited the middle register. Nine of the first responses occurred during transitions.
+
+The median time from the timestamp on that first meter sample to the first message over 4 in the expected register was 44 ms. The 95th percentile was 157 ms and the longest was 169 ms. Both the monitor and the viewer ran on Bazzite with a shared CPU. The time covers data delivery, drawing and the message to the controls. It excludes sound before that sample, the physical speaker route and TV panel delay.
 
 ## Replay the training
 
@@ -446,6 +450,7 @@ Use the [pinned environment](README.md#reproduce-locally), the released detector
 ```sh
 npm ci
 node training/antiphon.mjs
+sha256sum -c training/antiphon-inputs.sha256
 export ATEN_CPU_CAPABILITY=avx2 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export PYTHONPATH="$PG19:training"
 for trial in solo paired scale phrase seed duet
