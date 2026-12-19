@@ -6,7 +6,17 @@ import numpy as np
 import torch
 from inkcheck import islands, prefixes
 from inktrace import bars
-from letterpress import Mark, footprint, printed, relief, screen_angles, section
+from letterpress import (
+    RANKS,
+    Mark,
+    footprint,
+    printed,
+    relief,
+    screen_angles,
+    section,
+    stroke_axes,
+    stroke_ranks,
+)
 
 
 class InkTests(unittest.TestCase):
@@ -139,6 +149,61 @@ class InkTests(unittest.TestCase):
         )
         left[:, 2:].square().mean().backward()
         self.assertTrue(torch.isfinite(points.grad).all())
+
+    def test_crosswise_ranks_find_thinning_at_one_end_of_a_line(self):
+        # Narrow the right half only. A global count misses which end
+        # the coincident grains came from. The paper stays stationary.
+        p = torch.tensor(
+            [[v, h] for h in (-1.0, 1.0) for v in (-1.0, 1.0) for _ in range(16)]
+        )
+        p[32:, 0] = 0
+        p.requires_grad_()
+        view = stroke_ranks(p, torch.eye(2))
+        self.assertEqual(view.shape, (64, 8))
+        self.assertGreater(view[32:, 4].mean().item(), 0.45)
+        self.assertLess(view[:32, 4].mean().item(), 0.25)
+        self.assertLess(view[:16, 0].max().item(), 0)
+        self.assertGreater(view[16:32, 0].min().item(), 0)
+        self.assertGreater(
+            view[32:, 4].mean().item(),
+            stroke_ranks(p, torch.eye(2), local=False)[32:, 4].mean().item(),
+        )
+        torch.testing.assert_close(
+            view, stroke_ranks(p.flip(0) + 0.25, torch.eye(2)).flip(0)
+        )
+        mixed = torch.cat((p, p.flip(0)))
+        torch.testing.assert_close(stroke_ranks(mixed, torch.eye(2))[:64], view)
+        view.square().mean().backward()
+        self.assertTrue(torch.isfinite(p.grad).all())
+        self.assertGreater(p.grad.abs().max().item(), 0)
+        with self.assertRaisesRegex(ValueError, "64"):
+            stroke_ranks(mixed[:-1], torch.eye(2))
+
+    def test_the_bitmap_cannot_label_a_generated_grain(self):
+        from train import network
+
+        ink = np.eye(24, dtype=np.uint8) * 255
+        a = stroke_axes(ink)
+        self.assertTrue(np.isfinite(a).all())
+        self.assertGreater(np.linalg.norm(a[:, 0]), 15 * np.linalg.norm(a[:, 1]))
+        self.assertTrue(np.isfinite(stroke_axes(np.ones((1, 1)))).all())
+        with self.assertRaises(ValueError):
+            stroke_axes(np.zeros((3, 4)))
+        data = torch.linspace(-0.8, 0.8, 64)[:, None].expand(-1, 2)
+        critics = [
+            Mark(ink, None, critic=k).make_critic(network)
+            for k in (*RANKS, "blank-section")
+        ]
+        for net in critics:
+            torch.testing.assert_close(net[0](data)[:, :2], data)
+            for left, right in zip(
+                net.parameters(), critics[-1].parameters(), strict=True
+            ):
+                torch.testing.assert_close(left, right, atol=0, rtol=0)
+        # At constant normal displacement the centred grains tie.
+        across, along = critics[:2]
+        self.assertLess(across[0](data)[:, 2:6].abs().max().item(), 1e-5)
+        self.assertGreater(along[0](data)[:, 2:6].abs().max().item(), 0.28)
 
     def test_section_control_keeps_the_same_critic_weights(self):
         from train import network

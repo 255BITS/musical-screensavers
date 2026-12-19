@@ -99,6 +99,43 @@ The `section` view looks at the 63 other particles in each minibatch, separately
 
 The `relief` view asks a geometric question. A slash can almost satisfy a linear equation. An X lies close to the zero set of the product of two such equations. Give the discriminator five more channels for x, y, x², √2 xy and y², centred on the ink. A regularized symmetric whitening matrix gives narrow directions a louder voice. `plain-relief` applies one common scale matched for average squared magnitude. `blank-relief` supplies five zeros. The same observations apply to both populations in the adversarial game. The exported network in all cases still has two inputs and two outputs.
 
+### Why a diagonal can split into two lines
+
+A slash looked right at reading size. When we widened it sideways, most grains had landed along its two edges. Both edges belong in the training data. We mix 52% edge samples with 48% opacity-weighted samples for these two marks. The earlier fit printed both edges at the expense of the centre.
+
+![Slash and backslash seen at normal size and with the transverse direction magnified. In both rows the third cloud fills more of the interior.](../previews/diagonals.svg)
+
+[Whole-stroke ranks](letterpress.py) give the discriminator a way to feel the missing ink. First find the long and short axes from the weighted pixel positions in the training mask. Include the variance inside a pixel and scale each axis by its standard deviation. That fixes one coordinate frame for real and generated clouds. The critic sees no mask samples paired with generated points.
+
+For a particle in a batch of 64, ask how many of the **other 63** lie to its left or right across the width of the stroke. A smooth comparison gives +1 on one side and −1 on the other. A second reading peaks when two positions nearly coincide. We take the weighted average of each reading, using a neutral extra observation to keep the denominator positive. No observation can cross from one batch to another.
+
+The local experiment uses two neighbourhood lengths along the stroke and two tolerances across it. A second experiment interchanges the two axes. In the global experiment **all the other grains vote equally**. That leaves two duplicate pairs of observations, so the discriminator still has exactly the same ten inputs as the local versions and the control. The control zeros the eight new inputs. The two-coordinate generator and the size of the player stay the same.
+
+| View at 22,800 steps | Slash spacing | Slash gap | Backslash spacing | Backslash gap |
+| --- | ---: | ---: | ---: | ---: |
+| Eight zeros | .524 | 1.516 | .464 | 1.714 |
+| Local ranks | 1.121 | 1.040 | 1.077 | 1.010 |
+| Interchanged axes | .923 | 1.212 | .828 | 1.438 |
+| **Whole stroke** | **.921** | **1.098** | **.966** | **1.116** |
+
+The local ranks nearly closed the gaps but lost on the print score. The whole-stroke fits won with validation W₁ of .00421 and .00484. Their independent W₁ fell from .00910 and .00872 in Gravity to .00778 and .00771. Some of the rejected fits did better on that last number alone. It serves as an export limit.
+
+```sh
+export PYTHONPATH="$PG19"
+for view in crosswise lengthwise global-ranks blank-section
+do
+    folder=$view
+    if [ "$view" = blank-section ]; then folder=rank-control; fi
+    python -B training/renew.py --baseline build/gravity-library --groups marks \
+        --critic "$view" --names grotesk47 grotesk92 --steps 22800 --out "build/study/$folder"
+done
+python -B training/ink_audit.py --baseline build/gravity-library --names grotesk47 grotesk92 \
+    --candidates build/study/crosswise build/study/lengthwise build/study/global-ranks \
+    build/study/rank-control --out build/diagonals.json
+```
+
+[The figure](diagonals.py) plots each raw generator twice with one set of axes per mark. The small version preserves the aspect of the training mask. The large one shows length horizontally and expands the width vertically. The script verifies the digests against the [recorded fits](renewal.json). If a run produces different bytes, pass its own comparison report with `--ledger`.
+
 ## Which way do the strokes run?
 
 The two bars of **=** mostly change the amount of ink as you move vertically. Turn the mark on its side and the same changes happen horizontally. Can the discriminator use this hint to find a missing stroke?

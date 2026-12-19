@@ -43,8 +43,10 @@ SIZE = 192
 QUADRATIC = ("relief", "plain-relief", "blank-relief", "balance", "local-balance")
 CUBIC = ("cubic", "plain-cubic")
 MOMENTS = QUADRATIC + CUBIC
+RANKS = ("crosswise", "lengthwise", "global-ranks")
 CRITICS = (
     *MOMENTS,
+    *RANKS,
     "point",
     "polar",
     "radial",
@@ -212,6 +214,61 @@ def relief(ink, *, uniform=False, cubic=False):
     else:
         matrix = (axes * gain) @ axes.T
     return center.astype(np.float32), matrix.astype(np.float32)
+
+
+def stroke_axes(ink):
+    """Normal and tangent of an ink cloud, in units of its own width.
+
+    Include the within-pixel variance of the sampler so even a single
+    row of pixels has a finite width. An eigenvector and its negative
+    are the same line. Choose the sign of the largest component.
+    """
+    if ink.ndim != 2 or not ink.any():
+        raise ValueError("Expected nonempty training ink")
+    y, x = np.nonzero(ink)
+    mass = ink[y, x].astype(np.float64)
+    mass /= mass.sum()
+    pitch = 1.7 / np.array(ink.shape[::-1], dtype=np.float64)
+    xy = np.stack([x, y], axis=1) * pitch
+    xy -= mass @ xy
+    cov = xy.T @ (xy * mass[:, None]) + np.diag(pitch**2 / 12)
+    var, axes = np.linalg.eigh(cov)
+    signs = np.sign(axes[np.abs(axes).argmax(axis=0), np.arange(2)])
+    return (axes * (signs / np.sqrt(var))).astype(np.float32)
+
+
+def stroke_ranks(points, axes, *, local=True):
+    """Measure rank and crowding across a narrow slice of a stroke.
+
+    Compare each particle only to the other particles in its own
+    minibatch. A symmetric kernel chooses neighbours along the stroke.
+    Across it, soft comparisons reveal how much ink lies on either side
+    of a particle and how often it ties with its neighbours.
+    """
+    import torch
+
+    count = len(points)
+    size = min(count, 64)
+    if size < 2 or count % size:
+        raise ValueError("Expected groups of 64 grains")
+    view = (points @ axes).reshape(-1, size, 2)
+    across, along = (view[:, :, None] - view[:, None]).unbind(-1)
+    # Two window lengths crossed with two tolerances for a tie.
+    radii = points.new_tensor([0.14, 0.14, 0.56, 0.56])
+    widths = points.new_tensor([0.20, 0.72, 0.20, 0.72])
+    weight = (
+        torch.exp(-0.5 * (along[..., None] / radii).square())
+        if local
+        else points.new_ones((*along.shape, 4))
+    )
+    other = 1 - torch.eye(size, device=points.device, dtype=points.dtype)
+    weight = weight * other[..., None]
+    # A neutral pseudo-observation keeps isolated dots finite.
+    weight = weight / (1 + weight.sum(-2, keepdim=True))
+    sign = torch.tanh(across[..., None] / widths)
+    rank = (weight * sign).sum(-2)
+    ties = (weight * (1 - sign.square())).sum(-2)
+    return torch.cat((0.34 * rank, 0.48 * ties), -1).reshape(count, 8)
 
 
 def section(points):
@@ -399,15 +456,27 @@ class Mark:
         mode = self.critic
         if mode in MOMENTS:
             return network(1, 1, inputs=11 if mode in CUBIC else 7)
-        if mode in ("section", "blank-section"):
+        if mode in ("section", "blank-section", *RANKS):
+            bitmap = self.bitmap
 
             class Strip(nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    if mode in RANKS:
+                        axes = torch.from_numpy(stroke_axes(bitmap))
+                        if mode == "lengthwise":
+                            axes = axes.flip(1)
+                        self.register_buffer("axes", axes)
+
                 def forward(self, points):
-                    extra = (
-                        section(points)
-                        if mode == "section"
-                        else points.new_zeros((len(points), 8))
-                    )
+                    if mode in RANKS:
+                        extra = stroke_ranks(
+                            points, self.axes, local=mode != "global-ranks"
+                        )
+                    elif mode == "section":
+                        extra = section(points)
+                    else:
+                        extra = points.new_zeros((len(points), 8))
                     return torch.cat((points, extra), 1)
 
             return nn.Sequential(Strip(), network(1, 1, inputs=10))
