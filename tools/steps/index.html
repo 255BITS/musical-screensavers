@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>When to stop training · ParticleGAN</title>
+    <style>
+      /* style */
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <div class="credit">
+            <svg aria-hidden="true" viewBox="0 0 33 20">
+              <path d="M1 9v3M6 5v11M11 1v18M16 7v6M21 3v14M26 6v8M31 9v2" /></svg
+            >Musical Screensavers <span>/</span> ParticleGAN
+          </div>
+          <h1>When to stop training</h1>
+          <p>
+            Explore <strong>555</strong> networks checked every 100 training steps. The first refit had more
+            time and a newer training recipe. Choose <b>Matched budgets</b> to compare releases at equal
+            length.
+          </p>
+        </div>
+        <div class="stat">
+          <span class="caps">Longer runs</span>
+          <div><b id="late"></b> <span>of 555</span></div>
+          <div class="bar"><i></i></div>
+          <small>Chosen beyond the previous budget</small>
+        </div>
+      </header>
+      <div id="desk">
+        <aside aria-label="Network browser">
+          <div class="controls">
+            <label for="search" class="caps">Find a network</label>
+            <input
+              type="search"
+              id="search"
+              placeholder="Name or symbol"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <select id="family" aria-label="Group">
+              <option value="all">All groups</option>
+              <option value="crossings">Conditional motion</option>
+              <option value="response">Spectrum response</option>
+              <option value="motion">Scene controls</option>
+              <option value="points">Point drawings</option>
+              <option value="marks">Letters and symbols</option>
+            </select>
+            <select id="filter" aria-label="Outcome">
+              <option value="all">All outcomes</option>
+              <option value="matched">Matched budgets</option>
+              <option value="late">Picked beyond old budget</option>
+              <option value="early">Picked within old budget</option>
+              <option value="changed">New weights chosen</option>
+              <option value="kept">Gravity retained</option>
+              <option value="more">Additional experiments</option>
+            </select>
+          </div>
+          <div class="found">
+            <span id="count" aria-live="polite"></span><button id="clear">Reset</button>
+          </div>
+          <div id="list" aria-label="Networks"></div>
+        </aside>
+        <article>
+          <div class="top">
+            <div>
+              <div id="kind" class="caps"></div>
+              <h2 id="name"></h2>
+            </div>
+            <nav aria-label="Move through results">
+              <button id="previous" aria-label="Previous network">←</button
+              ><button id="next" aria-label="Next network">→</button>
+            </nav>
+          </div>
+          <div class="versus">
+            <div class="baseline"><i></i><span id="reference">Gravity</span> <small>0.18.1</small></div>
+            <span>vs</span>
+            <div class="challenger">
+              <i></i
+              ><select id="fit" aria-label="Comparison fit"></select
+              ><small>0.19.0</small>
+            </div>
+          </div>
+          <figure>
+            <figcaption>
+              <span>Validation error <em>· lower is better</em></span
+              ><span class="chosen">Selected checkpoint</span>
+            </figcaption>
+            <div id="plot">
+              <svg id="chart" role="img" aria-label="Validation curves on a logarithmic scale"></svg>
+              <div id="cursor" hidden></div>
+              <div id="tip" hidden></div>
+            </div>
+            <div class="axis">Training steps</div>
+            <div class="scrub">
+              <input id="step" type="range" min="100" step="100" aria-label="Inspect one training step" />
+              <button id="inspect">View picks</button>
+            </div>
+          </figure>
+          <div class="readout" aria-live="polite"></div>
+          <div class="ruling"><span id="stamp"></span><span id="decision"></span></div>
+          <details>
+            <summary>Checkpoint measurements</summary>
+            <table>
+              <thead>
+                <tr>
+                  <th>At the selected step</th>
+                  <th id="compared">Gravity</th>
+                  <th>Trial</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <p id="metric"></p>
+          </details>
+        </article>
+      </div>
+      <footer>
+        <p>
+          <strong>Reading the curves</strong> The vertical scale is logarithmic. The dots identify the chosen
+          steps. The trainer can reject a low score if the output exceeds its size limits. Compare errors
+          within one network. Different groups use different scales.
+        </p>
+        <p>
+          <strong>The final choice</strong> Each trial starts from a seed. The first refit tried 2× the
+          original budget, or 2.5× for point drawings. We checked coverage, motion and variation before
+          replacing a whole model. The matched controls repeat 18 of those longer runs with the old recipe.
+          They cannot win a place in the player.
+        </p>
+      </footer>
+    </main>
+    <script type="application/json" id="records">
+      /* data */
+    </script>
+    <script>
+      /* code */
+    </script>
+  </body>
+</html>

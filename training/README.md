@@ -6,11 +6,41 @@ We replayed the 555 games from Gravity with [ParticleGAN 0.19.0](https://github.
 
 Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
-![Original checkpoint, 1.0 release and new ParticleGAN reindeer](../previews/reindeer.png)
+![Original checkpoint, 1.0 release and ParticleGAN reindeer from 1.1](../previews/reindeer.png)
+
+The [Overtones tab in the local comparison](../previews/reindeer.html#overtones) also shows the result of giving the reindeer 9,500 steps. The chosen checkpoint moved from step 3,600 to 8,900. At a distance limit of .036, lit outline rose from **97.06% to 97.62%** and lights near the wire rose from **91.50% to 95.02%**. Projected error fell from .01059 to .00987. Both ParticleGAN recipes gave the same weights in the longer matched run. Use `node tools/check-coverage.mjs` to verify all three tabs against the ledger and the player.
 
 ## Overtones experiments
 
 [Hear the same networks that move the picture](overtones.md) and [compare training lengths on a fixed musical gesture](conditioning.md). The 1.12 library is the reference for the comparisons. [Follow a single stroke through training](letterpress.md#a-failure-you-can-count) to see how a mark can lose a whole bar even when all 2,048 particles are distinct.
+
+### What did the longer training buy?
+
+[![The Billow validation curves with both selected steps marked](../previews/steps.png)](../previews/steps.html)
+
+Download [When to stop training](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/steps.html) and open it offline. Search for a network or type a character, then move along the curve in 100-step increments. **View picks** goes back to the steps the two trainers chose. **Matched budgets** holds both hardware and time in training steps fixed.
+
+All 555 returning networks got a fresh run with at least twice the previous budget. **454** chose a checkpoint beyond the previous budget and **424** had a lower validation error. The first round took 4,167,300 training steps. Another 348 candidates took 4,618,000 steps, including four long Samara experiments. [The ledger](renewal.json) keeps every comparison. We accepted **292 replacements**, retained 263 earlier fits and added 13 new ones.
+
+| Family | Games | Picked later | Lower validation error | Replaced | Gravity test W₁ | First refit | Released |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Drawings | 29 | 28 | 20 | 16 | .00994 | .00931 | .00943 |
+| Motion and directors | 106 | 27 | 65 | 29 | .03191 | .03129 | .03162 |
+| Musical response | 2 | 2 | 2 | 2 | .03209 | .03024 | .02638 |
+| Transitions and titles | 96 | 81 | 81 | 82 | .01847 | .01754 | .01590 |
+| Letters, controls and brush | 322 | 316 | 256 | 163 | .00986 | .00938 | .00949 |
+
+**Picked later** and **Lower validation error** describe the first refit. **Replaced** includes winners from subsequent experiments. The last three columns give median projected error on independent examples. Compare within a row. The units and the number of dimensions change between tasks. Among the 292 replacements, 231 reduced this error and 61 increased it. For example a [better distributed stroke](letterpress.md#did-the-new-letters-still-have-holes) can be worth a small increase in average error.
+
+For the two musical responses, median combined test error fell from .06554 to .05887. For transitions and titles it fell from .06204 to .05875. The combined score also considers how the generated motion follows the cue. [The export checks](conditioning.md#checking-the-export) vetoed two of the 84 initially chosen replacements in this family. A test result can veto a release, so these are descriptive results for this library.
+
+More time and a different critic both matter. On the [18 same-machine controls](conditioning.md#a-same-machine-check-across-the-player), swapping ParticleGAN versions alone left every byte of the chosen weights unchanged. The [split-input studies](conditioning.md#does-it-have-less-error) exercise a part of the newer training code that really did change.
+
+Run `npm run lab:steps` to rebuild and test the page from the ledger, [validation readings](validation.json.gz) and released weights. To regenerate the readings from saved training directories, pass `--runs build/study --baseline build/gravity-library --record` to `node tools/steps/bundle.mjs`. Each candidate directory must have its ledger name. Include the [paired controls](conditioning.md#a-same-machine-check-across-the-player) in `matched/` and `paired/`.
+
+### How large are the networks?
+
+Each generator has two hidden layers, with 32 or 48 units apiece. The [player](../src/transport/network.js) reads the generator and its learned input table directly. For instance a letter has 1,218 weights and biases plus 4,096 values for the positions of 2,048 particles in latent space. The whole export takes 21,264 bytes. The 568 exports range from 17,452 to 62,652 bytes each. Together they hold **1,033,998 weights and biases** and **2,885,376 latent values**, or 15,682,908 bytes including headers before compression. Training also uses a discriminator that stays off the player.
 
 ### Choosing a device
 
