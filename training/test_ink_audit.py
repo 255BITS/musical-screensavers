@@ -1,15 +1,45 @@
 """Clustering checks in the same coordinates as the PGN1 generator."""
 
 import hashlib
+import shlex
 import unittest
+from pathlib import Path
 
 import numpy as np
 import torch
 from ink_audit import compare, distances, score_mark, spacing
+from inkstudy import ALL, plan, studies
 from letterpress import Mark
 
 
 class InkAuditTests(unittest.TestCase):
+    def test_ink_study_plan_covers_each_view_once(self):
+        root = Path("build/sample prints")
+        planned = set()
+        for line in plan(root, "source masks.npz", "first run", list(ALL)):
+            words = shlex.split(line)
+            folder = Path(words[words.index("--out") + 1])
+            self.assertEqual(folder.parent, root)
+            self.assertEqual(words[words.index("--masks") + 1], "source masks.npz")
+            self.assertEqual(words[words.index("--baseline") + 1], "first run")
+            if folder.name == "deep-relief":
+                self.assertEqual(words[words.index("--critic") + 1], "relief")
+                self.assertEqual(words[words.index("--factor") + 1], "4")
+            for name in words[words.index("--names") + 1 :]:
+                if name not in ALL:
+                    break
+                self.assertNotIn((folder.name, name), planned)
+                planned.add((folder.name, name))
+        self.assertEqual(
+            planned,
+            {
+                (mode, name)
+                for name in ALL
+                for mode in studies(name)
+                if mode != "gravity"
+            },
+        )
+
     def test_self_never_counts_but_duplicates_do(self):
         values = torch.tensor([[0.75, 0.8], [0.75, 0.8], [0.75, 0.800001]])
         self.assertEqual(spacing(values), 0)

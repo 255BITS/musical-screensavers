@@ -146,12 +146,17 @@ python training/strokes.py --run --out build/strokes --plot build/numero.svg > b
 To retrain just the released degree sign and numero sign, run the following.
 
 ```sh
-python training/letterpress.py --release --names roman176 roman8470 --out build/replay
+PYTHONPATH="$PG18" python training/letterpress.py --release --recipe unified_v20 --names roman176 roman8470 --out build/replay
+PYTHONPATH="$PG19" python training/letterpress.py --release --recipe unified_v21 --names roman176 roman8470 --out build/replay
 ```
 
 The release check requires matching digests. The original fits ran on two CPU families. A change in numerical kernels can change the chosen checkpoint even with identical seeds. Use the audit for a check of the exact public weights on another machine.
 
 ## A failure you can count
+
+[![The same equals sign drawn by two different critics, with the missing ink marked in coral](../previews/ink.png)](../previews/ink.html)
+
+Download [Ink under glass](../previews/ink.html) and open it offline. Compare any two generators for one of 16 marks. Use the magnifier in either panel, then the arrow keys to follow the same point in both. Try **Crowding** on the equals sign. The display runs each generator on its own learned particle table.
 
 Take the equals sign. The [training recorder](inktrace.py) saves every hundredth generator and all 2,048 learned inputs. A point counts toward a bar only when its vertical coordinate is inside that strip of the cropped source and its horizontal coordinate lies inside the mark. The two strips are disjoint. Points in the gap or beyond the crop stay in the denominator.
 
@@ -164,9 +169,51 @@ The `relief` critic sees position and five centred linear and quadratic terms. W
 For `balance`, each grain votes for its side of the centre on each axis with `tanh(1.8 × signed displacement)`. We add 0.48 times the **mean vote in that minibatch** to the first two of the five extra channels. For `local-balance` we add only that grain's vote. All three critics have the same width. The real and generated populations take separate votes. There is no target count, paired assignment, particle transport or second optimizer. The recorder never sends a measurement back into the game.
 
 ```sh
-git worktree add --detach build/v112 v1.12.0
-python3 -B training/inktrace.py --baseline build/v112 --masks build/lightwriting/type.npz \
+python3 -B training/reference.py --baseline build/v112 --extract
+python3 -B training/inktrace.py --baseline build/v112 --masks build/marks.npz \
     --out build/bars --views relief balance local-balance transverse
 ```
 
 Use `--device cuda:0` with a CUDA build of PyTorch to repeat the GPU experiment. To change only the stream of real ink samples, add `--stream-seed` and a new integer and choose a fresh output directory. Keep the same seed for every view in a group.
+
+### Was that just one bad draw?
+
+[![The training replay shows how the first generator loses the lower bar while the other keeps it](../previews/ink-trace.png)](../previews/ink.html)
+
+We repeated each game eight times on CPU with the same starting weights and eight different streams of real ink. That gives 608 observations per view, one every 100 steps. Each run gets its own best eligible checkpoint. The smaller bar can contain at most 1,024 particles.
+
+| What the critic sees | Runs with an empty bar at least once | Empty readings | Fewest points in the smaller bar at the chosen step | Median validation error |
+|---|---:|---:|---:|---:|
+| Relief | 8 of 8 | 126 | 12 | .37780 |
+| Single vote | 7 of 8 | 50 | 17 | .33893 |
+| Batch vote | 0 of 8 | 0 | 874 | .01549 |
+| Quarter turn | 0 of 8 | 0 | 1,011 | .01117 |
+
+The batch vote beat the single vote on all eight validation runs. This is evidence about the sample stream at **one initialization and one mark**. We also replayed the original stream on two RTX A6000s. GPU Relief and Single vote put 180 and 76 grains in the weaker bar at their chosen steps. Batch vote and Quarter turn put 929 and 993 there. The GPU replays used PyTorch 2.16.0+cu132, the CPU replays 2.15.0+cpu. The software and hardware both changed, so this replication cannot isolate the effect of either one.
+
+**Why keep counting the holes?** Quarter turn scored well and balanced the two bars on the original stream. Yet it left 126 of 480 ink cells uncovered. Neighbour spacing was just .30 times the reference spacing. In the released equals sign, `hatch` covered all 480 cells with .79 times the reference spacing. Its independent W₁ fell to .00790 from .02044 in Gravity. The training replay includes diagnostic snapshots that failed export. The player gets only a whole qualifying generator.
+
+### A third level of ink
+
+Two horizontal strips can both have nearly the same squared distance from the centre. A dot, a line and a second dot at a third height require a different description. The `cubic` view adds x³, x²y, xy² and y³ to the five centred terms in Relief. We compute a single linear transform from the opacity-weighted covariance of these nine terms. The multiplier for an eigenvalue λ is 0.16 / √(λ + 0.03²). Thin directions get more weight. The uniform control has the same overall mean squared signal on the ink. This gives ParticleGAN another way to distinguish two distributions even if their centres and second moments agree. The display still evaluates only the two output coordinates.
+
+### Repeat the ink comparison
+
+Use the training environment and masks above. The [study script](inkstudy.py) prints the commands for each critic. Start with a fresh directory. Each command writes its own `training.log`. Allow all fifteen to finish. A rejected export returns a failing status and leaves evidence in that log. The study accepts a missing export only if it finds the actual rejection and the independent W₁ exceeds .022. An interrupted job needs to finish before packaging.
+
+```sh
+export PYTHONPATH="$PG19"
+python3 -B training/inkstudy.py build/study --baseline build/v112 --plan > build/print.sh
+bash build/print.sh
+for seed in 917 3431 10562 19529 30400 40091 54941
+do
+    python3 -B training/inktrace.py --baseline build/v112 --out "build/streams/$seed" \
+        --stream-seed "$seed" --views relief balance local-balance transverse
+done
+python3 -B training/inkstudy.py build/study --baseline build/v112 \
+    --replays build/bars --streams build/streams/*
+node tools/ink/bundle.mjs
+node tools/ink/check.mjs
+```
+
+The last three commands use the original CPU recording in `build/bars` from above. The browser test checks specific counts in that recording. If the numerical kernels change the training trajectory those counts can change too. Append another directory after `--replays build/bars` to include a second set of four recordings made with CUDA. For a quick check, use `--names roman61` for both `inkstudy.py` commands and pass `--partial` to the browser check.

@@ -41,8 +41,10 @@ GLYPHS = [family + str(i) for family in FONTS for i in range(33, 127)] + EXTENSI
 SYMBOLS = ("play", "pause", "affection", "saved", "bin", "brush")
 SIZE = 192
 QUADRATIC = ("relief", "plain-relief", "blank-relief", "balance", "local-balance")
+CUBIC = ("cubic", "plain-cubic")
+MOMENTS = QUADRATIC + CUBIC
 CRITICS = (
-    *QUADRATIC,
+    *MOMENTS,
     "point",
     "polar",
     "radial",
@@ -166,23 +168,34 @@ def screen_angles(ink):
     return np.array(waves, dtype=np.float32) * (2 * math.pi / 1.7)
 
 
-def relief(ink, *, uniform=False):
+def moment_terms(x, y, cubic):
+    terms = [x, y, x * x, math.sqrt(2) * x * y, y * y]
+    if cubic:
+        # The factors count equal entries of the symmetric tensor.
+        # With them, exchanging or rotating axes preserves total power.
+        terms.extend([x**3, math.sqrt(3) * x * x * y, math.sqrt(3) * x * y * y, y**3])
+    return terms
+
+
+def relief(ink, *, uniform=False, cubic=False):
     """Give a narrow direction as much voice as a long one in D.
 
     A slash is thin across a linear direction. Both strokes of an X
-    are close to a single *quadratic* constraint. Condition just these
-    five input channels with the opacity-weighted ink moments. A symmetric
+    are close to a single *quadratic* constraint. The three levels of
+    a division sign need a third power. Condition the extra channels
+    with the opacity-weighted ink moments. A symmetric
     inverse square root keeps the result independent of eigenvector signs
     and of the choice of basis for repeated eigenvalues.
     """
     if ink.ndim != 2 or not ink.any():
-        raise ValueError("Need nonempty ink for the quadratic view")
+        raise ValueError("Need nonempty ink for the moment view")
     iy, ix = np.nonzero(ink)
     opacity = ink[iy, ix].astype(np.float64)
     opacity /= opacity.sum()
     x = (ix + 0.5) * (1.7 / ink.shape[1]) - 0.85
     y = (iy + 0.5) * (1.7 / ink.shape[0]) - 0.85
-    features = np.stack([x, y, x * x, math.sqrt(2) * x * y, y * y], axis=1)
+    terms = moment_terms(x, y, cubic)
+    features = np.stack(terms, axis=1)
     center = opacity @ features
     residual = features - center
     scatter = residual.T @ (residual * opacity[:, None])
@@ -195,7 +208,7 @@ def relief(ink, *, uniform=False):
         common = (
             math.sqrt((gain**2 @ power) / power.sum()) if power.any() else 0.16 / 0.03
         )
-        matrix = np.eye(5) * common
+        matrix = np.eye(len(terms)) * common
     else:
         matrix = (axes * gain) @ axes.T
     return center.astype(np.float32), matrix.astype(np.float32)
@@ -296,8 +309,12 @@ class Mark:
         class View(nn.Module):
             def __init__(self):
                 super().__init__()
-                if mode in QUADRATIC:
-                    center, matrix = relief(bitmap, uniform=mode == "plain-relief")
+                if mode in MOMENTS:
+                    center, matrix = relief(
+                        bitmap,
+                        uniform=mode in ("plain-relief", "plain-cubic"),
+                        cubic=mode in CUBIC,
+                    )
                     self.register_buffer("center", torch.from_numpy(center))
                     self.register_buffer("matrix", torch.from_numpy(matrix))
                 if mode in ("screen", "transverse"):
@@ -341,10 +358,10 @@ class Mark:
                     extra = torch.cat(
                         (phase.sin() * self.gain, phase.cos() * self.gain), dim=1
                     )
-                elif mode in QUADRATIC:
+                elif mode in MOMENTS:
                     x, y = points.unbind(1)
-                    terms = torch.stack((x, y, x * x, math.sqrt(2) * x * y, y * y), 1)
-                    extra = (terms - self.center) @ self.matrix
+                    terms = moment_terms(x, y, mode in CUBIC)
+                    extra = (torch.stack(terms, 1) - self.center) @ self.matrix
                     if mode == "blank-relief":
                         extra = torch.zeros_like(extra)
                     if mode in ("balance", "local-balance"):
@@ -380,8 +397,8 @@ class Mark:
         from torch import nn
 
         mode = self.critic
-        if mode in QUADRATIC:
-            return network(1, 1, inputs=7)
+        if mode in MOMENTS:
+            return network(1, 1, inputs=11 if mode in CUBIC else 7)
         if mode in ("section", "blank-section"):
 
             class Strip(nn.Module):
@@ -428,7 +445,7 @@ class Mark:
     @property
     def observe(self):
         return self.critic in (
-            *QUADRATIC,
+            *MOMENTS,
             "belt",
             "blank",
             "ripple",

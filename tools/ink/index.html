@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Ink under glass · Musical Screensavers</title>
+<style>/* style */</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p class="folio">Musical Screensavers <span>⁄</span> Letterpress</p>
+      <h1>Ink under glass</h1>
+    </div>
+    <p class="intro" aria-live="polite"></p>
+  </header>
+  <section aria-label="Choose a mark" id="marks"></section>
+  <div class="controls">
+    <div class="switch">
+      <button id="audit" aria-pressed="true">Gaps</button>
+      <button id="crowd" aria-pressed="false">Crowding</button>
+      <button id="lens" aria-pressed="false">Magnify 3×</button>
+    </div>
+    <div class="key"><i class="speck"></i>Generated grain <i class="gap"></i><span id="legend">Missed ink</span></div>
+    <button id="reset">Reset</button>
+  </div>
+  <p id="omitted" role="status"></p>
+  <div id="pair"></div>
+  <template id="pane">
+    <article>
+      <div class="plan">
+        <select aria-label="Choose a training view"></select>
+        <div class="waves" aria-hidden="true"></div>
+      </div>
+      <canvas width="960" height="600" tabindex="0" aria-describedby="hint"></canvas>
+      <div class="result">
+        <div>Ink covered<strong data-k="coverage"></strong></div>
+        <div>Spacing<strong data-k="spacing"></strong></div>
+        <div>Gap<strong data-k="gap"></strong></div>
+        <div>Test W1<strong data-k="test"></strong></div>
+      </div>
+      <div class="caption"></div>
+    </article>
+  </template>
+  <div class="hint" id="hint">Click or tap a spot to magnify it in both panels. Move the lens with your pointer or the arrow keys. Press Esc to zoom out.</div>
+  <section id="trace" aria-labelledby="traceTitle" hidden>
+    <div class="case-head">
+      <div>
+        <p class="folio">Training replay <span>⁄</span> Equals sign</p>
+        <h2 id="traceTitle">Where the second bar went</h2>
+      </div>
+      <div class="machines" aria-label="Training device" role="group"></div>
+    </div>
+    <p>Each generator can make 2,048 different points and still miss an entire stroke. Scrub through two runs with the same ink, starting weights and batches. Relief can lose the lower bar. Batch vote lets the critic see which side of the centre the whole batch favours. Try Single vote to remove that shared information.</p>
+    <div class="timeline">
+      <button type="button" id="run" aria-controls="rolls">Play</button>
+      <input type="range" min="0" max="19" step="1" value="19" id="step" aria-label="Training checkpoint">
+      <output for="step" id="when"></output>
+    </div>
+    <div id="rolls"></div>
+    <template id="roll">
+      <article>
+        <div class="plan"><select></select><span class="rows"></span></div>
+        <canvas width="960" height="512"></canvas>
+        <div class="count"></div>
+        <svg viewBox="0 0 480 88" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 10H480 M0 44H480 M0 78H480" stroke="#ffffff21" stroke-width="1" fill="none"/>
+          <path class="above"></path>
+          <path class="below"></path>
+          <path class="cursor" d="M0 4V84" stroke="#ffffff"></path>
+        </svg>
+        <div class="pickline"><button class="pickstep" type="button"></button><span></span></div>
+      </article>
+    </template>
+    <p class="trace-note">The lines count grains in the upper and lower strips every 100 steps. The drawings use the recorded networks after step 100, every 400 steps and at each best validation score. Jump to one panel’s best step to see both at that instant. Coral grains sit outside the strips. Each drawing fits the entire cloud. These diagnostic snapshots include failed fits.</p>
+  </section>
+  <section id="streams" hidden aria-labelledby="repeatTitle">
+    <div class="case-head">
+      <div>
+        <p class="folio">Repeat runs <span>⁄</span> CPU</p>
+        <h2 id="repeatTitle">Does the ink come back?</h2>
+      </div>
+      <div class="machines" role="group" aria-label="Compare training streams">
+        <button id="pick" type="button" aria-pressed="true">Best score</button>
+        <button id="follow" type="button" aria-pressed="false">Follow replay</button>
+      </div>
+    </div>
+    <p>Each row changes the sample of real ink and keeps the same starting weights. The number in each cell counts particles in the <strong>less populated bar</strong>. Zero means a missing stroke. A perfect split puts 1,024 on each bar. Even a perfect split can hide a loss of thickness.</p>
+    <table>
+      <caption>Grains in the weaker bar <span></span></caption>
+      <thead><tr><th scope="col">Sample</th><th scope="col">Relief</th><th scope="col">Single vote</th><th scope="col">Batch vote</th><th scope="col">Quarter turn</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="trace-note">Best score uses the lowest recorded validation error for each run within the size limit. Follow replay uses a single training step for every cell. The upper replay shows sample 1729.</p>
+  </section>
+  <section class="explain" aria-label="How to read the comparison">
+    <div><h2>2,048 grains per mark</h2>
+      <p>Each side runs the original generator on its own 2,048 learned inputs in this browser. Switch the training view above either panel to try another intact generator. All the grains stay in the picture, even the ones that missed their mark.</p>
+    </div>
+    <div><h2>Why a lower error can lose</h2>
+      <p><strong>Test W1</strong> measures how far projected grains lie from the reference distribution. Lower is better. <strong>Ink covered</strong> checks the fraction of ink cells with a grain in or next to them on a 48 × 48 grid. Turn on <strong>Crowding</strong> to highlight grains closer together than a quarter of the typical separation in independent reference ink.</p>
+    </div>
+    <div><h2>Where grains gather</h2>
+      <p><strong>Spacing</strong> compares the median distance to another grain with that in independent ink. <strong>Gap</strong> asks how far a fresh sample has to travel to find the nearest generated grain. Both use four independent comparisons. A spacing well below 1× and a gap far above it can expose a stroke folded into a line.</p>
+    </div>
+  </section>
+  <section class="explain" aria-label="Training views">
+    <div><h2>Turn the critic sideways</h2>
+      <p>The tuned screen finds four strong directions and wavelengths in the training ink. The quarter turn rotates the same waves 90°. Both add eight inputs to the critic during training. Only the generator and its learned particles reach the player.</p>
+    </div>
+    <div><h2>Look across the stroke</h2>
+      <p>On a thin slash, the motion across the stroke is tiny compared with the distance along it. <strong>Relief</strong> amplifies narrow directions measured in the training ink. A product of coordinates exposes both strokes of a cross. <strong>Long relief</strong> starts again with twice the budget. Its learning rate begins to fall twice as late. <strong>Cubic</strong> adds four third powers and products to distinguish marks with three levels of ink.</p>
+    </div>
+    <div><h2>Change just one thing</h2>
+      <p>The zero controls keep the critic the same size with its new channels switched off. <strong>Section</strong> measures local thickness around each grain. <strong>Gravity</strong> is the previous release, trained on a shorter budget. Rejected fits stay out of the player.</p>
+    </div>
+  </section>
+  <footer>Overtones <span>⁄</span> ParticleGAN study <span>⁄</span> No network connection needed</footer>
+</main>
+<script id="data" type="application/json">/* evidence */</script>
+<script>/* script */</script>
+</body>
+</html>

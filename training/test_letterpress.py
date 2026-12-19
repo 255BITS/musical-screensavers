@@ -106,6 +106,40 @@ class InkTests(unittest.TestCase):
         live.square().mean().backward()
         self.assertTrue(torch.isfinite(data.grad).all())
 
+    def test_cubic_view_resolves_three_strips_under_rotation(self):
+        from train import network
+
+        shape = np.zeros((65, 65), dtype=np.uint8)
+        shape[[6, 32, 58]] = 255
+        center, matrix = relief(shape, cubic=True)
+        levels = (np.arange(65) + 0.5) * (1.7 / 65) - 0.85
+        a = levels[58]
+        # y³ − a²y vanishes on all three horizontal strokes.
+        direction = np.zeros(9)
+        direction[1], direction[-1] = -(a**2), 1
+        np.testing.assert_allclose(
+            matrix @ direction, 0.16 / 0.03 * direction, atol=1e-6
+        )
+        order = [1, 0, 4, 3, 2, 8, 7, 6, 5]
+        turned, transform = relief(shape.T, cubic=True)
+        np.testing.assert_allclose(turned, center[order], atol=1e-6)
+        np.testing.assert_allclose(transform, matrix[order][:, order], atol=1e-6)
+        hands = [Mark(shape, None, critic=k) for k in ("cubic", "plain-cubic")]
+        x, y = np.nonzero(shape.T)
+        points = torch.tensor(
+            np.stack([levels[x], levels[y]], 1), dtype=torch.float32, requires_grad=True
+        )
+        left, right = [hand.observation()(points) for hand in hands]
+        for hand, v in zip(hands, (left, right), strict=True):
+            self.assertEqual(v.shape, (195, 11))
+            torch.testing.assert_close(v[:, :2], points)
+            self.assertEqual(hand.make_critic(network)(v).shape, (195, 1))
+        torch.testing.assert_close(
+            left[:, 2:].square().mean(), right[:, 2:].square().mean()
+        )
+        left[:, 2:].square().mean().backward()
+        self.assertTrue(torch.isfinite(points.grad).all())
+
     def test_section_control_keeps_the_same_critic_weights(self):
         from train import network
 

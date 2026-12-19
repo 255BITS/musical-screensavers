@@ -113,7 +113,7 @@ def record(root, masks, base, mode, device):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--masks", type=Path, default=Path("build/lightwriting/type.npz"))
+    p.add_argument("--masks", type=Path, default=Path("build/marks.npz"))
     p.add_argument("--baseline", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--device", default="cpu")
