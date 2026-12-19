@@ -3,24 +3,28 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { ParticleGAN } from '../src/transport/network.js';
 import { Hammers, performer } from '../src/radio/attack.js';
-import { phrase, record } from '../training/attacks.mjs';
-import { random } from '../src/random.js';
+import { phrase } from '../training/ear-training.mjs';
+import { performanceFor, studyBank } from './hammer/performance.js';
 import { pairedChange } from './attack-score.mjs';
-const extended = process.argv.includes('--extended');
+import { compareSeeds } from './replicate-attacks.mjs';
+const replicate = process.argv.includes('--replicates');
+const longer = process.argv.includes('--longer');
+if (longer && !replicate) throw Error('Use --longer with --replicates');
+if (replicate && process.argv.includes('--valid')) throw Error('Replicates use their own performances');
+const extended = replicate || process.argv.includes('--extended');
 const uneven = process.argv.includes('--uneven');
 const valid = process.argv.includes('--valid');
 const broad = process.argv.includes('--broad');
 const unmarked = process.argv.includes('--unmarked');
 // A separate longer performance. Reserve independent songs, style rows
 // and arrival clocks for checking whether a ranking survives a new set.
-const bank = extended ? (valid ? 91000 : 96000) : valid ? 5000 : 1000;
+const bank = replicate ? studyBank : extended ? (valid ? 91000 : 96000) : valid ? 5000 : 1000;
 const clips = Array.from({ length: extended ? 64 : 8 }, (_, i) => phrase(bank + i));
 const offset = extended ? bank : 0;
-function check(folder, fps) {
+function check(folder, fps, feltDir = process.env.FELT ?? folder) {
   const info = JSON.parse(readFileSync(folder + '/hammer.json'));
   const net = new ParticleGAN(readFileSync(folder + '/hammer.pgn'));
   const hear = performer(net, info.condition_scale);
-  const feltDir = process.env.FELT ?? folder;
   const felt = existsSync(feltDir + '/felt.pgn')
     ? performer(
         new ParticleGAN(readFileSync(feltDir + '/felt.pgn')),
@@ -38,50 +42,33 @@ function check(folder, fps) {
   let duplicates = 0,
     offbeat = 0;
   for (const [j, { frames, ticks }] of clips.entries()) {
-    const detector = new Hammers(hear, offset + 121 + j * 47, felt);
     const score = { id: bank + j, notes: ticks.length, hit: 0, extra: 0 };
     arrangements.push(score);
-    const notes = ticks.map((note) => ({ ...note, done: false }));
+    const { notes, strikes } = performanceFor({
+      hear,
+      felt,
+      offset,
+      j,
+      frames,
+      ticks,
+      fps,
+      uneven,
+      broad,
+      unmarked,
+    });
     for (const note of notes) truth[note.lane]++;
-    // Two independent clocks. A late display frame can miss a packet,
-    // or a recent packet can still be in transit for the next frame.
-    // Keep exactly the same timing trace across competing generators.
-    const elapsed = random(offset + 971 + j);
-    const delivery = random(offset + 7727 + j);
-    const arrivals = uneven ? frames.map((_, n) => ((n + 1) * 512) / 24000 + 0.012 * delivery()) : null;
-    let t = 0,
-      previous = 0,
-      delivered = -1;
-    for (let i = 0; ; i++) {
-      if (!uneven) t = i / fps;
-      else if (i) t += (0.74 + 0.52 * elapsed() + (i % 47 === 0 ? 1 : 0)) / fps;
-      if (arrivals && t < arrivals.at(-1) + 1 / fps) {
-        while (delivered + 1 < arrivals.length && arrivals[delivered + 1] <= t) delivered++;
-      } else if (arrivals) break;
-      const k = arrivals ? delivered : Math.floor((t * 24000) / 512) - 1;
-      if (k < 0) continue;
-      if (k >= frames.length) break;
-      const packet = record(frames[k], true);
-      if (broad) delete packet.detail;
-      if (unmarked) packet.beat = packet.edge = 0;
-      const dt = uneven ? t - previous : 1 / fps;
-      previous = t;
-      detector.step(dt, packet, (lane, key, first) => {
-        if (!first || t < 0.93 || t > 12.21) return;
-        const note = notes.find((n) => n.lane === lane && !n.done && t >= n.at && t - n.at < 0.120001);
-        if (note) {
-          note.done = true;
-          hits[lane]++;
-          score.hit++;
-          delays.push(t - note.at);
-        } else {
-          extra[lane]++;
-          score.extra++;
-          if (notes.some((n) => t >= n.at && t - n.at < 0.120001)) duplicates++;
-          else offbeat++;
-          wrong.push([j, +t.toFixed(3), lane, +key.force.toFixed(3)]);
-        }
-      });
+    for (const { t, lane, force, note } of strikes) {
+      if (note) {
+        hits[lane]++;
+        score.hit++;
+        delays.push(t - note.at);
+      } else {
+        extra[lane]++;
+        score.extra++;
+        if (notes.some((n) => t >= n.at && t - n.at < 0.120001)) duplicates++;
+        else offbeat++;
+        wrong.push([j, +t.toFixed(3), lane, +force.toFixed(3)]);
+      }
     }
     for (const n of notes) if (!n.done) misses.push([j, +n.at.toFixed(3), n.lane, +n.amp.toFixed(3)]);
   }
@@ -120,7 +107,7 @@ function check(folder, fps) {
     guards
   );
   if (guards) throw Error('Repeated trigger during stationary input');
-  return arrangements;
+  return { arrangements, offbeat };
 }
 console.log(
   valid ? 'validation' : 'held-out',
@@ -128,23 +115,28 @@ console.log(
   'fps reference matched extra missed false F1 p50_ms p95_ms overlap offbeat nuisance'
 );
 const folders = process.argv.slice(2).filter((x) => !x.startsWith('--'));
-const base = new Map();
-for (const folder of folders.length ? folders : ['models']) {
-  for (const fps of [30, 60, 24]) {
-    const observations = check(folder, fps);
-    if (!base.has(fps)) base.set(fps, observations);
-    else if (extended) {
-      const [delta, lo, hi] = pairedChange(base.get(fps), observations);
-      console.log(
-        'paired',
-        folder.split('/').at(-1),
-        fps,
-        'F1 change',
-        delta.toFixed(5),
-        '95% interval',
-        lo.toFixed(5),
-        hi.toFixed(5)
-      );
+if (replicate) {
+  if (folders.length !== 1) throw Error('Pass the parent of v20-1, v21-1, …, v21-8 after --replicates');
+  compareSeeds(folders[0], check, longer);
+} else {
+  const base = new Map();
+  for (const folder of folders.length ? folders : ['models']) {
+    for (const fps of [30, 60, 24]) {
+      const { arrangements: observations } = check(folder, fps);
+      if (!base.has(fps)) base.set(fps, observations);
+      else if (extended) {
+        const [delta, lo, hi] = pairedChange(base.get(fps), observations);
+        console.log(
+          'paired',
+          folder.split('/').at(-1),
+          fps,
+          'F1 change',
+          delta.toFixed(5),
+          '95% interval',
+          lo.toFixed(5),
+          hi.toFixed(5)
+        );
+      }
     }
   }
 }

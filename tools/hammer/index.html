@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'sha256-CSS_HASH'; script-src 'sha256-JS_HASH'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Hammer &amp; Felt · Musical Screensavers</title>
+    <style>
+      /* css */
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <div class="brand">
+            <svg aria-hidden="true" viewBox="0 0 42 24">
+              <path d="M1 9v6M6 4v16M11 8v8M16 2v20M21 6v12M26 10v4M31 5v14M36 3v18M41 9v6" />
+            </svg>
+            Musical Screensavers <span>/</span> ParticleGAN
+          </div>
+          <h1>Hammer <i>&amp;</i> Felt</h1>
+        </div>
+        <p>
+          Which beats reach the screen? Play a phrase and pick a row to hear a click for every strike that
+          would light up the picture.
+        </p>
+      </header>
+      <div class="selection">
+        <label>Recording<select id="take" aria-label="Recording"></select></label>
+        <label
+          >Meter and display<select id="clock">
+            <option value="steady">Full · steady 30 fps</option>
+            <option value="uneven" selected>Full · uneven 30 fps</option>
+            <option value="broad">Three bands · uneven 30 fps</option>
+          </select></label
+        >
+        <label>Training seed<select id="seed"></select></label>
+        <button id="open">Open audio…</button><input type="file" id="file" accept="audio/*" hidden />
+      </div>
+      <div id="loaded" hidden>
+        <span id="filename"></span>
+        <label>Start <input id="start" type="range" min="0" step="0.5" value="0" /></label>
+        <output id="offset" for="start"></output>
+      </div>
+      <section class="desk" aria-label="Compare detections">
+        <div class="transport">
+          <button id="play" aria-keyshortcuts="Space" disabled>Play</button>
+          <button id="next" disabled>Next difference <span aria-hidden="true">↗</span></button>
+          <button id="dry" aria-pressed="true">Music only</button>
+          <output id="stamp" for="seek"></output>
+        </div>
+        <div class="stage">
+          <div class="track ruler">
+            <div class="labels"><b>Click track</b><span>Pick a detector</span></div>
+            <div class="paper">
+              <canvas id="wave" aria-label="Audio waveform"></canvas>
+              <input
+                aria-label="Playback position in seconds"
+                type="range"
+                id="seek"
+                min="0"
+                step=".01"
+                value="0"
+                max="14"
+              />
+            </div>
+            <div id="counts" class="counts"></div>
+          </div>
+          <div id="tracks"></div>
+          <div class="cursor" aria-hidden="true"><div id="cursor"></div></div>
+        </div>
+        <div class="legend">
+          <div>
+            <span class="low">● Bass</span><span class="middle">● Mid</span><span class="high">● High</span>
+          </div>
+          <div id="key">
+            <span>│ Note</span><span>● Heard</span><span>○ Missed</span><span class="bad">× Extra</span>
+          </div>
+        </div>
+      </section>
+      <p id="status" role="status"></p>
+      <section class="context">
+        <div>
+          <h2>Same sound, different training</h2>
+          <p>
+            Hammer compares each reading with the same sound held steady. Felt decides which rises count. The
+            player uses a joint input. The other three separate the musical cue from the learned style. Every
+            row uses the same Felt.
+          </p>
+          <p id="rules">
+            A match needs the right register within 120 ms of a note. The count covers this phrase. Faint
+            vertical lines show the original notes.
+          </p>
+        </div>
+        <div class="summary">
+          <h2>Prediction error <span>W₁</span></h2>
+          <p>Lower is closer on separate test data. See whether it also finds more notes here.</p>
+          <div id="bars"></div>
+          <p id="selected"></p>
+        </div>
+      </section>
+      <details id="study">
+        <summary>All 64 phrases <span id="total"></span></summary>
+        <div class="context">
+          <div>
+            <h2 id="condition"></h2>
+            <p>
+              How often would a real note reach the screen? The F1 score rewards catching notes and penalizes
+              extra strikes. Higher is better.
+            </p>
+            <p id="difference"></p>
+            <label><input type="checkbox" id="average" checked /> Average all eight training seeds</label>
+          </div>
+          <table aria-label="All 64 generated phrases">
+            <thead>
+              <tr>
+                <th scope="col">Detector</th>
+                <th scope="col">Heard</th>
+                <th scope="col">Extra</th>
+                <th scope="col">F1</th>
+              </tr>
+            </thead>
+            <tbody id="results"></tbody>
+          </table>
+        </div>
+      </details>
+      <footer>
+        <span>64 original phrases · 8 paired seeds · 24 training runs</span
+        ><span>Audio stays on this device.</span>
+      </footer>
+      <details>
+        <summary>ParticleGAN license</summary>
+        <pre><!-- license --></pre>
+      </details>
+    </main>
+    <script>
+      /* js */
+    </script>
+  </body>
+</html>
