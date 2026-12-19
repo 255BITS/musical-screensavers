@@ -1,0 +1,67 @@
+# The Samara test
+
+A winged seed gave us a useful test of [ParticleGAN 0.19.0](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). When a letter leaves the screen it should be possible to follow its turn. A generator can draw a plausible cloud at every instant and still snap between unrelated poses. So we measure the change in each pose as well as the shape of the cloud.
+
+[![Three versions of Samara responding to the same exit](../previews/samara.png)](../previews/samara.html)
+
+Download [the offline comparison](../previews/samara.html) and open it in a browser. Pick a training length, switch between the validation pick and the final step, then play the same exit through all three generators.
+
+## Where the version matters
+
+For the ordinary joint input, the music and the particle arrive in one tensor. The split version gives ParticleGAN separate arguments for the condition and the sample. The network still has 16 controls and a learned six-dimensional style. Each side of the comparison starts with the same parameters, prior, time samples, music, noise stream and four styles per cue.
+
+The new release changes how it estimates variation *given* a cue, probes the generator when it has multiple inputs and adapts the discriminator under continuous conditioning. It also changes small-batch behaviour. These screensavers use batches of 64. See the [upstream change log](https://github.com/HyperGAN/ParticleGAN/blob/da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8/CHANGELOG.md) for the individual mechanisms.
+
+For Samara the critic sees 40 condition coordinates and 48 statistics of the generated poses. The extra eight conditions describe a wave travelling along the letters in either direction and how it changed since the previous frame. They put this example above the earlier 32-coordinate limit. None of these extra coordinates go into the exported generator.
+
+We changed one interface at a time. In the 4,300-step Samara run, separating just the generator inputs gave the same bytes as the joint model. Separating just the discriminator inputs gave the same bytes as separating both. The 0.19.0 package running the old recipe reproduced the 0.18.1 split weights byte for byte. This isolates an effect of how the critic receives the condition for this seed. It cannot tell us which internal change caused the difference.
+
+## Does it have less error?
+
+These are test errors from matched split runs, using the lowest validation score seen by each budget. Lower is better. The final column shows the change in the combined score from the old to the new version at 8,600 steps.
+
+| Gesture | 0.18.1 at 4,300 | 0.19.0 at 4,300 | 0.18.1 at 8,600 | 0.19.0 at 8,600 | Change |
+|---|---:|---:|---:|---:|---:|
+| Samara | .07696 | .07138 | .06660 | .06111 | −8.2% |
+| Grounding | .07382 | .07326 | .06548 | .06240 | −4.7% |
+| Systole | .06617 | .07256 | .06282 | .06477 | +3.1% |
+| Mean | .07232 | .07240 | .06497 | .06276 | −3.4% |
+
+With the shorter budget the two means were almost the same. Doubling training from 4,300 to 8,600 reduced mean error by 10.2% on the older recipe and 13.3% on the newer one. Three gestures with one seed each give a useful check on this player. They are too few to claim that either recipe always wins.
+
+At 17,200 steps Samara reached .06077 on the older split model and .06023 on the newer split model. The **joint** 0.19.0 fit did better at .05724. Its projected W₁ was worse than the new split fit (.01910 versus .01443), but it got closer on centre, velocity and spread. Choosing by point coverage alone would hide those tradeoffs.
+
+## What the numbers mean
+
+[The score](crossings.py) is projected W₁ plus 0.47 times centre error, 0.11 times spread error and 0.085 times velocity error. A held style row plays both moments in each pair. A held-out performance supplies the cue. The plots use the checkpoints chosen on the validation performance. Switching to the final training step shows what an unconditional stop would have shipped.
+
+[The fixed-cue check](curves.py) plays **all 384 styles** on the same input, repeated across a selection of cues. It counts exact duplicates and computes effective rank from the fraction of variation along each output direction. Neither check alone proves that every mode survived. Together with the spread, speed and shuffled-cue tests they expose several ways that a responsive picture can lose variety.
+
+Projected distances here are measurements. Only ParticleGAN's adversarial updates move the generator weights and the learned particle table. There is no second pass that moves the dots to match the targets.
+
+## Reproduce the comparison
+
+Generate the musical memory files from [the training instructions](README.md#reproduce-locally). Set `PG18` and `PG19` to the roots of the two clean ParticleGAN checkouts. The commits are [03ab6ad](https://github.com/HyperGAN/ParticleGAN/tree/03ab6ad137bbc519f9ebe3217d55690718a15888) and [da0ae7b](https://github.com/HyperGAN/ParticleGAN/tree/da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8). Keep the device, CPU dispatch and PyTorch build fixed within each comparison. The trainer fingerprints the Python sources at import.
+
+```sh
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ATEN_CPU_CAPABILITY=avx2
+mkdir -p build/study
+train_samara() {
+    PYTHONPATH="$1" python -B training/crossings.py --names samara \
+      --recipe "$2" --interface "$3" --phase-critic --steps 68800 \
+      --pack 4 --temporal 3.2 --latent 6 --seed 0 --scale 0.42 \
+      --curve-at 4300 8600 17200 34400 68800 --out "build/study/$4"
+    PYTHONPATH="$PG19" python -B training/curves.py "build/study/$4" \
+      --names samara --split holdout >"build/study/$4.csv"
+}
+train_samara "$PG18" unified_v20 both extended-old
+train_samara "$PG19" unified_v21 both extended-21
+train_samara "$PG19" unified_v21 joint deployed-21
+PYTHONPATH="$PG19" python -B training/window.py
+node tools/learning/bundle.mjs build/study build/study/*.csv
+node tools/learning/check.mjs
+```
+
+Open `build/samara.html`. Every checkpoint includes its own trained prior. The page runs [the same CPU inference](../src/transport/network.js) as the screensaver. The white target rings use a separate draw from [Samara's training distribution](inertia.py). The page displays just two coordinates, with the same projection across all three panels. Turn on **Follow target** to see the residual motion with the overall path removed.
+
+For a shorter experiment, use `--steps 17200 --curve-at 4300 8600 17200` and pass `--partial` to the bundle command. To repeat the three-gesture table, run both split commands with `--names samara grounding systole --steps 8600 --curve-at 4300 8600` in separate folders. Pass the same three names to `training/curves.py`. For a new interface control, use `--interface critic` or `--interface generator` with the same seed and total budget. The scorer can verify the exact prefix of a shorter independent run with `--controls path/to/shorter-run`.
