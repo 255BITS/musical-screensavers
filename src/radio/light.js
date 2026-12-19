@@ -258,10 +258,14 @@ export function prism(models, seed) {
         float alpha=angular(phi+rock+.5*j*tau/petals+swirl+.052*j*sin(.54*swift)+.026*(j-2.)*lean.x,n);
         vec2 q=vec2(cos(alpha),sin(alpha))*r;
         float activeRing=bell((r-.42-.29*j)*3.41);
-        float rad=.163*pow(1.817,j)*(1.-.024*ratchet.x+.105*mass.x*max(0.,1.-.21*j));
+        // Bass squeezes a wheel into an oval. The next one leans on
+        // another axis. A ring's own band bends three panes in and
+        // three out, carrying the colour and the glint along the bevel.
+        float pane=cos(3.*phi+.8*j-.31*swift);
+        float rad=.163*pow(1.817,j)*(1.-.024*ratchet.x+.105*mass.x*max(0.,1.-.21*j)*cos(2.*phi+j));
         float outwards=beat(i*2);
         vec2 g=q/rad;
-        float u=g.x+.046*lensing.y+.035*outwards;
+        float u=g.x+.046*lensing.y+.01+.031*outwards*pane;
         float v=g.y*n/tau;
         float width=abs(u-.657)*1.46+v;
         float cusp=length(vec2(u-.59,v*.94));
@@ -271,8 +275,9 @@ export function prism(models, seed) {
         float wall=min(.615-outline,v*2.4);
         float line=min(abs(outline-.46),abs(u-.65)*.83);
         float edge=min(wall,line);
-        float phase=.141*j+.46*smoothstep(.64,.66,u)+.24*smoothstep(.45,.47,outline)+.117*color.w+.041*wash.x+.079*lightLevel.y*activeRing;
-        vec3 hue=ramp(.5+.49*sin(phase*tau+movement.z+.21*swift));
+        float phase=.141*j+.46*smoothstep(.64,.66,u)+.24*smoothstep(.45,.47,outline)+.117*color.w
+          +.02+(.042+.041*wash.x+.079*lightLevel.y*activeRing)*pane;
+        vec3 hue=ramp(.5+.49*sin(phase*tau+movement.z+.21*swift),.43);
         float tex=.43+.67*crystal+.24*lensing.x;
         float facet=dot(normalize(vec2(u-.65,v+.001)),vec2(-.56,.74));
         float glint=bell((u+v*.67-.72+.09*sin(swift*.56+j))*16.);
@@ -281,7 +286,7 @@ export function prism(models, seed) {
         light+=hue*(.18*(1.-smoothstep(.114-blur,.114+blur,v))+.11*smoothstep(.46-blur,.46+blur,outline));
         light=mix(light,vec3(.009,.005,.016),1.-smoothstep(.005,.024,edge));
         light+=vec3(.89,.47,.119)*bell((wall-.041)*81.)*.78;
-        light+=hue*(.22+.44*lightBand(i*2+1)+.46*glintHit.z)*bell((line-.032)*56.);
+        light+=hue*(.22+.44*lightBand(i*2+1)+.58*glintHit.z*smoothstep(.41,.95,pane))*bell((line-.032)*56.);
         light=mix(below,light,smoothstep(.1,.17,r/rad)*(1.-smoothstep(.615-blur,.615+blur,outline)));
       }
       vec4 soul=fieldAt(neuralB,field3,8,uv*14.+.613*swift);
