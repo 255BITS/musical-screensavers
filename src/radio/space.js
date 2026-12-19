@@ -401,7 +401,9 @@ export function rings(models, seed) {
         vec2 k=vec2(4.1*u.x+swift*.57+sin(14.*h),h*34.)+salt;
         vec4 eddy=fieldAt(neuralA,field2,8,k*.41);
         float cloud=fbm(k+eddy.xz*.47);
+        // A middle note wrinkles the cloud belts from pole to pole.
         float curl=h+.039*(cloud-.5)+.008*eddy.y;
+        curl+=.009*partAt(1.,.5+.5*h,u.x/tau)*(1.-h*h)*cos(4.*u.x);
         float swirls=.28*fbm(k*vec2(2.,3.)+.32*eddy.z);
         float layer=noise(vec2(salt,curl*24.+.5*swirls));
         float pigment=swirls+.48*layer+.13*cloud+.163*noise(vec2(curl*71.,salt))+.17*(1.-h*h);
@@ -418,7 +420,8 @@ export function rings(models, seed) {
         float radius=length(storm);
         // Low notes thicken a cloud belt. The planet itself stays in orbit.
         pigment+=.079*mass.x*sin(19.*h+2.83*longitude)+.051*lean.y;
-        vec3 material=ramp(sat(pigment));
+        // Adjacent bands trade colour as the storm travels between them.
+        vec3 material=ramp(sat(pigment),sin(23.*h+3.*longitude));
         if(radius<1.79){
           float edge=1.-smoothstep(1.06,1.76,radius);
           vec2 swirled=turn(cyclone.w*(5.62*bell(radius*1.12)+.447*edge))*storm;
@@ -449,11 +452,15 @@ export function rings(models, seed) {
         float broad=noise(vec2(r*11.,salt));
         float l=.29+.42*lines+.51*broad;
         int band=int(11.999*sat((r-2.7)/2.74));
-        float a=lightBand(band)+.47*lightLevel.z*bell(3.48*sin(r*6.-1.16*swift));
-        vec3 ice=mix(dye[1],dye[2],sat(.28+.55*broad+.36*grain.w+.33*a+.19*wash.x));
+        // Ripple the ice in five travelling arcs. As one catches light,
+        // the next turns away, leaving the whole ring at a steady level.
+        float wave=cos(5.*pol-.74*swift+2.3*r);
+        float a=wave*(lightBand(band)+.47*lightLevel.z*bell(3.48*sin(r*6.-1.16*swift)));
+        vec3 ice=mix(dye[1],dye[2],sat(.28+.55*broad+.36*grain.w+.24*a+.19*wash.x*wave));
         float occluded=(1.-smoothstep(2.09,2.27,length(cross(pt,sun))))*step(dot(pt,sun),0.);
         occluded=max(occluded,shade(moon-pt,sun,lunar.w));
-        space=mix(space,ice*(.25+lines*.4+.34*broad)*mix(1.,.071,occluded)*shimmer(a+.69*crest((r-2.7)*.37)),sat(dust*l));
+        float glint=1.+.18*a+.099*wave*crest((r-2.7)*.37);
+        space=mix(space,ice*(.25+lines*.4+.34*broad)*mix(1.,.071,occluded)*glint,sat(dust*l));
       }
       return space;
     }`

@@ -189,7 +189,11 @@ const wire =
       weight*=.68;
     }
     float depth=.44*arc.y*cos(5.*t+lane)+.46*sin(t*7.+.61*speed+lane)+.27*B.w;
-    float bow=.25*arc.z*sin(16.*t+lane)+arch*(1.-.58*lane)+.36*A.w+.17*E.y
+    // A downbeat bends the span at its first two harmonics. Pin both ends.
+    float phase=tau*t+.47*speed-1.39*lane;
+    vec4 bend=punch-lightLevel;
+    float bow=dot(bend,vec4(.34*cos(phase),.31*sin(phase),.22*cos(2.*phase),.24*sin(2.*phase)))+
+       .25*arc.z*sin(16.*t+lane)+arch*(1.-.58*lane)+.36*A.w+.17*E.y
        +1.28*(ripple-.5)+.27*sin(7.4*t+.71*swift+lane);
     return mix(terminal(0),terminal(1),t)+vec3(.073*jitter*wave,
       bow*wave+(1.29+.34*inflect.y)*jitter*sqrt(max(0.,wave)),wave*depth);
@@ -401,6 +405,9 @@ export function tesla(models, seed) {
     vec2 q=vec2(nodeID*3.4+branchNoise,swift*.81);
     float flick=noise(q)-.5+.31*(noise(q*3.57)-.5)+.19*(noise(q*9.3)-.5);
     p=mix(source,finish,t);
+    // Let that same bend twist each fork around its own root.
+    vec4 bend=punch-lightLevel;
+    p.xy+=h*turn(tau*node+.81*swift+1.3*t)*(.39*bend.xz+.36*bend.wy);
     p.x+=h*.82*note*cos(nodeID*2.4);
     p+=h*(vec3(.31*flick+side*.41,.31+1.29*flick+.36*beat(band)+.46*note,.16*bias.z)+.13*bias);
     p.x+=(st.y-.5)*(.021+.014*power+.012*note);

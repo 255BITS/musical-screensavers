@@ -132,10 +132,11 @@ mat2 turn(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
 vec3 strain(){return .44*punch.xyz+.18*(punch.yzx+punch.zxy)+.2*punch.www;}
 float beat(int n){return spectrum[n%12];}
 float lightBand(int n){return lightBands[n%12];}
-vec3 ramp(float x){
-  x+=.086*wash.x+.044*reverb.y+.046*tideIn.w-.031*tideOut.y;
+vec3 ramp(float x,float weight){
+  x+=weight*(.086*wash.x+.044*reverb.y+.046*tideIn.w-.031*tideOut.y);
   return mix(mix(dye[0],dye[1],smoothstep(.0,.55,x)),dye[2],smoothstep(.47,1.,x));
 }
+vec3 ramp(float x){return ramp(x,1.);}
 float bell(float x){return exp(-x*x);}
 float falloff(float t){return smoothstep(0.,.11,t)*(1.-smoothstep(.86,1.,t));}
 `;
