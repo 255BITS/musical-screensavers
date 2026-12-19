@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { models } from './load.mjs';
 import { silence } from '../src/audio.js';
 import { Attacks, Hammers, hammering, performer } from '../src/radio/attack.js';
+import { ringType } from '../src/transport/contour.js';
 import { contactPoints } from '../src/radio/soundboard.js';
 import { readScene } from '../src/transport/art.js';
 import { sceneCues } from '../src/transport/cue.js';
@@ -177,4 +178,35 @@ test('a pulse on the beat or edge tag cannot invent energy in a resting band', (
     }
     assert.deepEqual(played, []);
   }
+});
+
+test('a chord travels through the actual type and leaves no offset after damping', () => {
+  const quiet = Uint8Array.from({ length: 108 }, (_, i) => (i % 4 ? 128 : 0));
+  function strike(lane, hand = 1) {
+    const p = play();
+    const spot = { hand, seed: 439 };
+    const state = {
+      input: new Float32Array(16),
+      samples: new Float32Array(108),
+      response: new Float32Array(8),
+    };
+    const read = (packet) => {
+      state.samples.fill(0);
+      ringType(state, spot, packet, 1, 1, 1 / 30);
+      return Array.from({ length: 9 }, (_, j) => Math.hypot(...state.samples.subarray(12 * j, 12 * j + 12)));
+    };
+    p.step(0, silence);
+    p.step(1 / 30, voices[lane]);
+    assert.deepEqual(read(quiet), Array(9).fill(0));
+    const initial = read(p.readout());
+    for (let i = 0; i < 24; i++) read(null);
+    assert.equal(state.vibration, null);
+    assert.ok(state.samples.every((x) => x === 0));
+    return initial;
+  }
+  const [low, middle, high] = [0, 1, 2].map((i) => strike(i));
+  assert.ok(low[0] > 0.01 && low[8] === 0);
+  assert.ok(middle[8] > 0.01 && middle[0] === 0);
+  assert.ok(high[4] > 0.01 && high[0] === 0 && high[8] === 0);
+  assert.deepEqual(low, strike(0, -1).reverse());
 });

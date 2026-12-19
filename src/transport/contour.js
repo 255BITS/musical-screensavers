@@ -1,5 +1,5 @@
 import { edgeInputs, exposureAt, incident } from './light.js';
-import { generator } from './nibs.js';
+import { generator, hasGenerator } from './nibs.js';
 import { materials } from './materials.js';
 import { mix, unit } from './setting.js';
 
@@ -25,7 +25,10 @@ function palette(spot) {
 export function contour(spot, sound, style, reduced, frame) {
   const state = palette(spot);
   const { tint, next, gesture, input: x, response: y, samples } = state;
-  if (reduced) return samples.fill(0);
+  if (reduced) {
+    state.vibration = null;
+    return samples.fill(0);
+  }
   const { light, seed, features, origin, width, height: em, start, zone } = spot;
   const { dt, memory, clock } = sound;
   const { arch, incline } = style;
@@ -88,6 +91,7 @@ export function contour(spot, sound, style, reduced, frame) {
     samples[p + 10] = 0.21 * tint[k + 6] + 0.22 * a[3];
     samples[p + 11] = 0.15 * tint[k + 7] + 0.33 * a[6];
   }
+  if (frame.strings || state.vibration) ringType(state, spot, frame.strings, lyric, length, dt);
   if (style.sweeping) crosslight(spot, sound, style, frame, state);
   else {
     state.edge.fill(0);
@@ -101,6 +105,63 @@ export function contour(spot, sound, style, reduced, frame) {
   }
   state.ready = true;
   return samples;
+}
+
+// A low note rolls in from one end. The bow answers from the other
+// and a brush catches the middle first. Give all nine stops the same
+// learned row, both under the strings and with the strings muted. Their
+// difference can lift a word, but cannot change its face or advance.
+export function ringType(state, spot, packet, material, length, dt) {
+  if ((!packet && !state.vibration) || !hasGenerator('tremolo')) return;
+  const { input, samples, response } = state;
+  const pen = generator('tremolo');
+  const v = (state.vibration ??= {
+    rest: new Float32Array(72),
+    shape: new Float32Array(72),
+    fresh: true,
+  });
+  const reach = -Math.expm1(-dt * 25);
+  const relax = -Math.expm1(-dt * 16);
+  let peak = 0;
+  for (let stop = 0; stop <= 8; stop++) {
+    const j = spot.hand < 0 ? 8 - stop : stop;
+    const k = 8 * stop,
+      p = 12 * stop;
+    if (packet) {
+      const u = j / 4 - 1;
+      input[12] = u;
+      input[13] = sin(Math.PI * u);
+      input[14] = cos(Math.PI * u);
+      input[15] = material;
+      if (v.fresh) {
+        input.fill(0, 0, 12);
+        pen.run(input, spot.seed + 517, v.rest, k);
+      }
+      for (let lane = 0; lane < 3; lane++) {
+        const index = lane === 0 ? j : lane === 1 ? 8 - j : 2 * Math.abs(j - 4);
+        const start = 36 * lane + 4 * index;
+        input[lane * 4] = packet[start] / 255;
+        for (let i = 1; i < 4; i++) input[4 * lane + i] = (packet[start + i] - 128) / 127;
+      }
+      pen.run(input, spot.seed + 517, response);
+    }
+    for (let i = 0; i < 8; i++) {
+      const before = v.shape[k + i];
+      const target = packet ? Math.max(-1, Math.min(1, response[i] - v.rest[k + i])) : 0;
+      v.shape[k + i] += (target - before) * (Math.abs(target) > Math.abs(before) ? reach : relax);
+      peak = Math.max(peak, Math.abs(v.shape[k + i]));
+    }
+    // The tilt is recomputed below after the moving surface and any
+    // transition have both pressed on the same baseline.
+    samples[p] += 0.083 * length * v.shape[k];
+    samples[p + 1] += 0.077 * length * v.shape[k + 1];
+    samples[p + 3] += 0.22 * v.shape[k + 2];
+    for (let i = 0; i < 3; i++) samples[p + 4 + i] += 0.14 * v.shape[k + 3 + i];
+    samples[p + 10] += 0.24 * v.shape[k + 6];
+    samples[p + 11] += 0.28 * v.shape[k + 7];
+  }
+  v.fresh = false;
+  if (!packet && peak < 0.0001) state.vibration = null;
 }
 
 // Ink and the little ornaments share the same registration. Linear

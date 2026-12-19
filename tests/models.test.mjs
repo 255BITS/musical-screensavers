@@ -278,6 +278,7 @@ for (const name of names)
           info.sampling,
           {
             hammer: 'attack-pairs',
+            tremolo: 'string-pressure',
             felt: 'scored-attacks',
             soundboard: 'scene-travel-times',
             drumhead: 'generated-strikes',
@@ -386,6 +387,7 @@ for (const name of names)
           'filament',
           'curvature',
           'listening',
+          'answer',
         ].includes(info.critic);
         if (grouped || radioModels.includes(name) || seasonalModels.includes(name))
           assert.equal(info.sampling, 'latin-hypercube');

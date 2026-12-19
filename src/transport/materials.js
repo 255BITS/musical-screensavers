@@ -150,10 +150,14 @@ export const movements = [
 // The installed 8 MiB Steam viewer can still be opened as a plain file
 // with a minimal adapter. The full player kit supplies the other hands
 // together with its large alphabet. Paired hosts own the whole table.
-export const extraPens = movements.filter(
-  (name) => !['buoyancy', 'escapement', 'infall', 'capillary', 'ripcord', 'ligature'].includes(name)
-);
+export const extraPens = [
+  'tremolo',
+  ...movements.filter(
+    (name) => !['buoyancy', 'escapement', 'infall', 'capillary', 'ripcord', 'ligature'].includes(name)
+  ),
+];
 export const pens = [
+  'tremolo',
   'lightwell',
   'hairline',
   'rubato',
