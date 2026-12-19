@@ -1,4 +1,5 @@
 /* global LAB_MODELS, STILLS, EXCERPTS */
+import { soundingPlates, soundingTextures } from './strings.js';
 import { duet } from './instrument.js';
 import { studyType } from './lettering.js';
 import { localMusic } from './local.js';
@@ -102,6 +103,10 @@ const studies = {
   musicInput: [
     'Silent input',
     'The second view feeds silence to the same networks. Both use the same scene pair, transition style and random seed.',
+  ],
+  overtone: [
+    'Sustained motion',
+    'Toggle bass, mids or treble to isolate their effect on the picture. The left view carries each new strike across both scenes. Both views keep the same music, timing and path.',
   ],
   weight: [
     'Independent letters',
@@ -218,15 +223,19 @@ function frames(a, b, kind, clip, raw, paper) {
 function projection(canvas, gl) {
   if (!gl) {
     const sheet = new Paper(canvas, nets, 0);
-    let image;
+    let image, song;
     return {
-      set(a, b, pass) {
+      set(a, b, pass, clip) {
+        song = clip
+          ? soundingPlates(nets, seed, clip, [pass.source, pass.destination], [a, b], rate, 120)
+          : null;
         sheet.fixed = a;
         image = b;
         sheet.motion.active = pass;
         sheet.resize();
       },
-      draw(pass) {
+      draw(pass, i) {
+        if (song) [sheet.fixed, image] = song(i);
         sheet.c.drawImage(image, 0, 0);
         // Reuse a previously evaluated frame when seeking backwards.
         sheet.motion.active = pass;
@@ -245,8 +254,13 @@ function projection(canvas, gl) {
     return { texture, width: canvas.width, height: canvas.height };
   };
   const slots = [slot(), slot()];
+  let song;
   return {
-    set(a, b) {
+    set(a, b, pass, clip) {
+      song?.dispose();
+      song = clip
+        ? soundingTextures(nets, seed, clip, [pass.source, pass.destination], slots, rate, 120)
+        : null;
       [a, b].forEach((image, i) => {
         const t = slots[i].texture;
         if (t.image !== image) {
@@ -255,8 +269,9 @@ function projection(canvas, gl) {
         }
       });
     },
-    draw(pass) {
-      lens.paint(r, camera, slots[0], slots[1], pass, null);
+    draw(pass, i) {
+      const plates = song ? song.draw(i, r, camera) : slots;
+      lens.paint(r, camera, plates[0], plates[1], pass, null);
     },
   };
 }
@@ -272,14 +287,14 @@ function stage(id, label, ruler, color, compare) {
       const quiet = compare && study === 'musicInput';
       const input = quiet ? excerpts.find((item) => !item.sound) : clip;
       path = frames(from.value, to.value, kind, input, compare && study === 'timing', !gl);
-      viewer.set(a, b, path[0]);
+      viewer.set(a, b, path[0], !compare && study === 'overtone' ? clip : null);
       if (!compare && (study === 'lettering' || study === 'weight'))
         lettering.prepare(seed, clip, path, a, b);
       return path[0].kind;
     },
     draw(at) {
       const p = path[at];
-      if (!compare || study !== 'lettering') viewer.draw(p);
+      if (!compare || study !== 'lettering') viewer.draw(p, at);
       if (compare && study === 'flights') drawPaths(p);
       byId(label).textContent = Math.round(100 * p.phase) + '%';
       const { width, height } = ctx.canvas;
@@ -387,14 +402,21 @@ async function update() {
     }
     previous = clip;
   }
+  byId('frets').hidden = study !== 'overtone';
   byId('lead').textContent =
-    study === 'weight' ? 'Linked letters' : study === 'lettering' ? 'Lightwriting' : 'Full transition';
+    study === 'overtone'
+      ? 'Travelling notes'
+      : study === 'weight'
+        ? 'Linked letters'
+        : study === 'lettering'
+          ? 'Lightwriting'
+          : 'Full transition';
   const kind = a.set(...pictures, style.value || undefined, clip);
   const same = b.set(...pictures, kind, clip);
   const [title, note] = studies[study];
   byId('comparison').textContent = title;
   byId('note').textContent =
-    study === 'musicInput' && !clip.sound
+    (study === 'musicInput' || study === 'overtone') && !clip.sound
       ? 'The two views match in silence. Pick another music excerpt to hear the difference.'
       : note;
   byId('listening').textContent = musical
@@ -435,6 +457,12 @@ function sync() {
   from.dataset.last = from.value;
   to.dataset.last = to.value;
   refresh();
+}
+for (const button of byId('frets').querySelectorAll('button')) {
+  button.onclick = () => {
+    button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
+    if (!play.disabled) draw(frame);
+  };
 }
 for (const id of Object.keys(studies)) {
   byId(id).onclick = () => {

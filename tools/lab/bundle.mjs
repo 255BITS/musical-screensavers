@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import cards from '../../src/transitions/scenes.json' with { type: 'json' };
 import { passageModels } from '../../src/transitions/direction.js';
+import { tuning } from '../../src/radio/overtones.js';
 import { packModel } from '../weights.mjs';
 
 const text = (file) => readFileSync(file, 'utf8');
@@ -16,9 +17,16 @@ const images = Object.fromEntries(
   ])
 );
 const models = Object.fromEntries(
-  [...passageModels, 'downbeat', 'afterglow', 'legato', 'undertow', 'calligraphy', 'counterpoint'].map(
-    (name) => [name, packModel(readFileSync('models/' + name + '.pgn'))]
-  )
+  [
+    ...passageModels,
+    ...Object.keys(tuning),
+    'downbeat',
+    'afterglow',
+    'legato',
+    'undertow',
+    'calligraphy',
+    'counterpoint',
+  ].map((name) => [name, packModel(readFileSync('models/' + name + '.pgn'))])
 );
 // Each extract includes four seconds of prior levels to warm the meter.
 // Audio begins precisely at the cue, with a short ramp at either edge.

@@ -30,6 +30,7 @@
       <button id="flights" aria-pressed="false">Light trails</button>
       <button id="lettering" aria-pressed="false">Lettering</button>
       <button id="weight" aria-pressed="false">Weight</button>
+      <button id="overtone" aria-pressed="false">Overtones</button>
     </div>
   </header>
 
@@ -61,6 +62,11 @@
   </div>
   <p role="status" id="local"></p>
 
+  <div id="frets" hidden role="group" aria-label="Visual response by register">
+    <button type="button" aria-pressed="true">Bass<canvas width="320" height="48" aria-hidden="true"></canvas></button>
+    <button type="button" aria-pressed="true">Mids<canvas width="320" height="48" aria-hidden="true"></canvas></button>
+    <button type="button" aria-pressed="true">Treble<canvas width="320" height="48" aria-hidden="true"></canvas></button>
+  </div>
   <div id="typesetter" hidden>
     <label>Song title<input id="line" type="text" value="Cœur de mer" placeholder="Cœur de mer" maxlength="60" autocomplete="off" spellcheck="false" dir="auto"></label>
     <label>Inspect<select id="mark" aria-label="Inspect a letter"></select></label>

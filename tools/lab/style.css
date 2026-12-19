@@ -498,9 +498,36 @@ footer p {
   #recipe{grid-column:1/-1; font-size:12px; padding-block:0}
   #line {min-height:38px}
 }
-@media (max-width:480px){
+#frets:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0 4px;
+}
+#frets button {
+  display:flex;
+  justify-content:space-between;
+  min-width:0;
+  gap:10px;
+  color:#ffc79c;
+}
+#frets button:nth-child(2) {color:#a2ebd3}
+#frets button:nth-child(3) {color:#adcafa}
+#frets button[aria-pressed="false"] {color:var(--muted); background:transparent}
+#frets button[aria-pressed="false"] canvas {opacity:.28}
+#frets canvas {height:28px; min-width:0; max-width:68%}
+@media (max-width:840px) {
+  header {flex-direction:column; align-items:stretch}
+  .study button {flex:1}
+}
+@media (max-width:620px) {
+  #frets:not([hidden]) {gap:5px}
+  #frets button {flex-direction:column; gap:2px; padding:6px 3px; font-size:12px}
+  #frets canvas {width:100%; max-width:100%; height:19px}
+}
+@media (max-width:530px){
   .study{display:grid; grid-template-columns:repeat(6,1fr)}
   .study button { grid-column:span 2 }
-  .study button:nth-child(4),.study button:nth-child(5) { grid-column:span 3 }
+
   .key {font-size:11px}
 }

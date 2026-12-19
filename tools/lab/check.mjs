@@ -126,6 +126,37 @@ for (const disable of [false, true]) {
         animations: 'disabled',
       });
     }
+    const ringing = await panels('overtone');
+    assert.ok(
+      ringing.peak > 0.2 && ringing.repeat < 0.01,
+      'Seekable attack response ' + JSON.stringify(ringing)
+    );
+    const keys = page.locator('#frets button');
+    assert.equal(await keys.count(), 3);
+    if (!disable && process.argv.includes('--overtone-preview')) {
+      await page.locator('#position').evaluate((slider) => {
+        slider.value = 38;
+        slider.dispatchEvent(new Event('input'));
+      });
+      await page.screenshot({ path: 'build/lab-overtones.png', fullPage: true, animations: 'disabled' });
+    }
+    for (const key of await keys.all()) await key.click();
+    const muted = await inspect();
+    assert.ok(
+      muted.peak < 0.01 && muted.fingerprint === full.fingerprint,
+      'Damping all notes must fully restore the original'
+    );
+    for (const key of await keys.all()) await key.click();
+    const reprise = await inspect();
+    assert.equal(reprise.fingerprint, ringing.fingerprint, 'Changing the mix must preserve the performance');
+    await page.selectOption('#music', '3');
+    await ready();
+    assert.ok((await inspect()).peak < 0.01, 'Silence must not strike the soundboard');
+    await page.selectOption('#music', '0');
+    await ready();
+    assert.deepEqual(errors, []);
+    console.log('Overtones', ringing.device, ringing.peak, ringing.repeat);
+    if (process.argv.includes('--overtone-only')) continue;
     const music = await panels('musicInput');
     assert.equal(music.fingerprint, full.fingerprint);
     assert.ok(music.peak > 0.04, 'music reaches the transition');
