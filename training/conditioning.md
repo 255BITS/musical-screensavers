@@ -168,3 +168,16 @@ python -B training/renew.py --baseline build/study/v112 --groups motion --names 
 ```
 
 Repeat with `--critic null32` and its own output folder to keep all layer sizes, initialization, music and minibatches matched. The [test](test_arrangements.py) explicitly enumerates the 1,953 possible pairs and replays the lottery at fixed and varying temperatures.
+
+### Which poses follow an actual change of music?
+
+The `phrasing` view takes its questions from [410 readings](phrases.json) of *Night Drive* and *Midwinter Waltz*. For level, tone, attack and rise, take the quietest and strongest tenths of the readings on that axis. In each group, use the actual four-channel reading nearest the group average. This keeps the other three controls intact. One question can represent more than one musical change.
+
+Each time the critic hears a group, it temporarily leaves one row out. It asks the other 63 for a pose at each of the eight recorded moments using exactly the player's temperature. It hears the four changes between these expected poses. It repeats the process for every row, for both populations separately. Nothing pairs a generated pose with a desired answer. The additional 32 observations are used by the discriminator alone.
+
+```sh
+python -B training/renew.py --baseline build/study/v112 --groups motion --names medusa \
+    --critic phrasing --latent 6 --out build/study/phrasing
+```
+
+The `null32` run above is the matched control. The [numerical test](test_arrangements.py) removes the row, plays the ordinary listener eight times and checks the answers against the batched implementation.

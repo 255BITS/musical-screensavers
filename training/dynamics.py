@@ -535,6 +535,35 @@ def sensitivity(cues, poses, eye, name):
     return (0.25 * (joint - means)).reshape(-1, 32)
 
 
+def phrase_pairs():
+    """Two contrasting moments for each control, all from training music."""
+    codes = radio.phrases()
+    degree = max(1, len(codes) // 10)
+    order = codes.argsort(dim=0, stable=True)
+    ends = torch.stack((order[:degree], order[-degree:])).transpose(1, 2)
+    sections = codes[ends]
+    # Pick an actual reading with its original combination of controls.
+    # Ties are resolved by the frame order of the frozen phrase table.
+    error = (sections - sections.mean(2, keepdim=True)).square().sum(-1)
+    indices = error.argmin(-1)[..., None, None].expand(-1, -1, 1, 4)
+    return sections.gather(2, indices).squeeze(2)
+
+
+def phrasing(cues, poses, eye, name, questions):
+    """Would this group of poses answer the same change in a recorded score?"""
+    if poses.shape[1] < 3:
+        return poses.new_zeros((poses.shape[0] * poses.shape[1], 32))
+    q = questions.view(8, 4)
+    distance = (q[:, None] - cues[:, None]).square().sum(-1)
+    logit = -distance / temperature(q, name)
+    # Ask both populations the same eight questions, but never compare
+    # a generated sample directly to an example. Drop each candidate in
+    # turn, even when it would have taken nearly all the probability.
+    weights = torch.softmax(logit[:, :, None] - 10000 * eye, -1)
+    low, high = (weights @ poses[:, None]).chunk(2, 1)
+    return (high - low).transpose(1, 2).reshape(-1, 32)
+
+
 def voicing(cues, poses, eye, name):
     """Compare two *different* responses to the same musical request.
 
@@ -569,6 +598,7 @@ def voicing(cues, poses, eye, name):
 
 
 GROUPED = (
+    "phrasing",
     "voicing",
     "sensitivity",
     "null32",
@@ -604,6 +634,8 @@ class Neighborhood(nn.Module):
             raise ValueError("Unknown neighborhood features")
         self.features = features
         self.name = name
+        if features == "phrasing":
+            self.register_buffer("questions", phrase_pairs())
 
     def forward(self, points):
         count, dimensions = points.shape
@@ -673,6 +705,7 @@ class Neighborhood(nn.Module):
             "silent",
             "answer",
             "sensitivity",
+            "phrasing",
             "voicing",
             "null32",
         }:
@@ -693,6 +726,9 @@ class Neighborhood(nn.Module):
         if self.features == "sensitivity":
             cues, poses = cloud.split((4, 8), -1)
             context.append(sensitivity(cues, poses, unseen, self.name))
+        if self.features == "phrasing":
+            cues, poses = cloud.split((4, 8), -1)
+            context.append(phrasing(cues, poses, unseen, self.name, self.questions))
         if self.features == "voicing":
             cues, poses = cloud.split((4, 8), -1)
             context.append(voicing(cues, poses, unseen, self.name))

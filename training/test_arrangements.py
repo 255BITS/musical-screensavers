@@ -9,7 +9,9 @@ import torch
 from audit_arrangements import alignment, performance, statistics, weights
 from audit_flight import curve_stats, trajectory_error
 from compare_gallery import Candidate, challenge, select
-from dynamics import Neighborhood
+from dynamics import Neighborhood, phrase_pairs
+
+from radio import phrases
 
 
 class ListeningTests(unittest.TestCase):
@@ -146,6 +148,32 @@ class NeighborhoodTests(unittest.TestCase):
             again = Neighborhood("sensitivity", name)(replaced)
             torch.testing.assert_close(again[1, -32:], view[1, -32:])
 
+    def test_phrasing_plays_recorded_cues_across_the_other_rows(self):
+        questions = phrase_pairs()
+        self.assertEqual(questions.shape, (2, 4, 4))
+        q = questions.flatten(0, 1)
+        codes = phrases()
+        self.assertTrue((q[:, None] == codes[None]).all(-1).any(-1).all())
+        low, high = questions.diagonal(dim1=1, dim2=2)
+        self.assertTrue((low < high).all())
+        rows = torch.rand(64, 12, generator=torch.Generator().manual_seed(3351)) * 2 - 1
+        for name in ("medusa", "setlist"):
+            view = Neighborhood("phrasing", name)
+            result = view(rows)[:, -32:]
+            for i in (0, 17, 63):
+                others = torch.cat((rows[:i], rows[i + 1 :]))
+                center, _ = statistics(others, q, name)
+                torch.testing.assert_close(
+                    result[i], (center[4:] - center[:4]).flatten(), atol=3e-6, rtol=1e-5
+                )
+                varied = rows.clone()
+                varied[i] = 30
+                torch.testing.assert_close(result[i], view(varied)[i, -32:])
+        # A dominant row can still be left out without a division by zero.
+        rows *= 20
+        rows[0, :4] = q[0]
+        self.assertTrue(torch.isfinite(view(rows)).all())
+
     def test_two_voices_are_weighted_as_distinct_draws_at_one_cue(self):
         rng = torch.Generator().manual_seed(92431)
         rows = torch.rand((64, 12), generator=rng, dtype=torch.float64) * 2 - 1
@@ -193,13 +221,14 @@ class NeighborhoodTests(unittest.TestCase):
             ("listening", "silent", 12),
             ("answer", "silent", 12),
             ("sensitivity", "null32", 12),
+            ("phrasing", "null32", 12),
             ("curvature", "flat", 8),
         ):
             x = torch.rand(64, width, generator=rng, requires_grad=True)
             shuffle = torch.randperm(64, generator=rng)
             view = Neighborhood(feature)
             observed = view(x)
-            start = observed.shape[1] - (32 if feature == "sensitivity" else 16)
+            start = observed.shape[1] - (32 if control == "null32" else 16)
             torch.testing.assert_close(
                 observed[:, :start], Neighborhood(control)(x)[:, :start]
             )

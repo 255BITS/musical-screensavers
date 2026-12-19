@@ -391,6 +391,8 @@ for (const name of names)
           'listening',
           'answer',
           'sensitivity',
+          'voicing',
+          'phrasing',
           'null32',
         ].includes(info.critic);
         if (grouped || radioModels.includes(name) || seasonalModels.includes(name))
