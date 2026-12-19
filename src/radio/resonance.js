@@ -284,8 +284,11 @@ export function tesla(models, seed) {
       code: circuit + 'varying vec3 turnNormal;',
       fragmentCode: normals + 'varying vec3 turnNormal;',
       fragment: /* glsl */ `
+    // The lathe part is constant across the triangle, but perspective
+    // interpolation can move its tag one ulp across an integer.
+    int part=int(paint.x+.5);
     vec3 n=normalize(turnNormal),v=normalize(cameraPosition-at);
-    if(paint.x!=3.&&paint.x!=1.&&paint.x!=6.) n=viewNormal(at);
+    if(part!=3&&part!=1&&part!=6) n=viewNormal(at);
     vec3 reflection=reflect(-v,n);
     float top=sat(.53+.45*n.y);
     float metallic=noise(st*vec2(178.,296.)+salt*3.3);
@@ -295,20 +298,20 @@ export function tesla(models, seed) {
     float groove=.5+.5*cos(42.*pi*st.y);
     vec3 gold=mix(vec3(.29,.062,.009),vec3(.88,.43,.109),sat(.14+paint.y+.2*metallic));
     vec3 metal=gold*(.081+.14*top+.046*metallic);
-    if(paint.x==1.)metal=vec3(.86,.215,.05)*(.029+.41*groove+.16*n.y)*(.81+.24*paint.z);
-    if(paint.x==1.){
+    if(part==1){
+      metal=vec3(.86,.215,.05)*(.029+.41*groove+.16*n.y)*(.81+.24*paint.z);
       float moving=sin(pi*st.y)*bell(6.8*sin(2.61*st.y-1.37*swift+.41*paint.y+.53*tideIn.w));
       metal+=dye[2]*moving*groove*(.17+.36*paint.z+.29*punch.y);
     }
-    if(paint.x==2.||paint.x==5.)metal=vec3(.031,.019,.024);
+    if(part==2||part==5)metal=vec3(.031,.019,.024);
     float skyLight=(.18+.17*mass.y+.37*paint.z+.13*punch.y)*top;
     vec3 current=mix(dye[1],dye[2],paint.z*.58);
-    if(paint.x==3.)metal=gold*(.25+.48*band)*(.14+.92*top)+current*.21*skyLight;
+    if(part==3)metal=gold*(.25+.48*band)*(.14+.92*top)+current*.21*skyLight;
     float edge=pow(1.-sat(dot(n,v)),3.);
     vec3 c=metal*(.52+.48*light+.61*slot)+gold*(.46*light+.18*band);
     c+=mix(dye[0],current,.55)*(slot+.46*(edge+band)+.17*light)*skyLight;
     c+=vec3(1.,.79,.42)*(.19*slot*top+.56*light+.041*edge);
-    if(paint.x==6.) c+=current*(.83+paint.z+.42*glintHit.w);
+    if(part==6) c+=current*(.83+paint.z+.42*glintHit.w);
     gl_FragColor=vec4(c*(.058+.94*alpha*alpha),1.);
   `,
     }
