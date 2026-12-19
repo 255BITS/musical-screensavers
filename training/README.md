@@ -4,7 +4,7 @@ Overtones has **568 trained generators** in the full player. The Steam file carr
 
 We replayed the 555 games from Gravity with [ParticleGAN 0.19.0](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0) and kept the [0.18.1](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.18.1) performer when a candidate failed the validation or coverage checks. Each released model identifies its recipe and source commit. Nothing optimizes the generator or its particle table after training. Projected error, wire coverage and the example plots are measurements.
 
-Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
+Download the [interactive plots](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/reindeer.html) or open [the local file](../previews/reindeer.html) to see all 2,048 lights. Show the target, highlight strays, change the distance limit, or turn the projection axis.
 
 ![Original checkpoint, 1.0 release and ParticleGAN reindeer from 1.1](../previews/reindeer.png)
 
@@ -64,6 +64,8 @@ done
 ```
 
 The default `--fraction 0.025` limits this benchmark's PyTorch CUDA allocator. It does not reserve a fraction of runtime or cap device-wide memory. Peak tensor allocation was 33.0 and 34.5 MiB respectively. A CUDA context and driver overhead use additional memory. We shared both GPUs for the [large conditional style checks](style_audit.py) and [printing checks](ink_audit.py), where many distance calculations can run together. The game workers needed no cross-machine gradient synchronization.
+
+For the slower split-input Hammer experiment, [compare the two recipes and both training lengths](hammer.md). It includes an opt-in CPU benchmark that checks the outputs of the inner loop against the pinned PyTorch implementation.
 
 ### Splitting training between machines
 

@@ -37,6 +37,8 @@ node tools/check-attacks.mjs --valid --uneven --broad --unmarked
 
 Omit `--valid` to evaluate separate test arrangements. The [paired frame test](../tools/check-conduction.mjs) also compares what actually gets drawn with and without the strikes. Run it after `node tools/build.mjs --qa`, once with `--all` and once with `--all --canvas`.
 
+**[Listen to four detectors on the same notes](hammer.md)** to compare two ParticleGAN versions and a fourfold increase in training time across eight fresh pairs of seeds. The offline study can also read a local audio file.
+
 ## A close call at the keys
 
 The extra `--extended` validation pass uses 64 other arrangements with their own delivery clocks and style rows. Every challenger receives exactly the same incoming music as the baseline. The report gives a paired 95% bootstrap interval for the change in F1. We sample **whole performances** with replacement, 3,000 times, keeping notes in chords, sustained phrases and clock hiccups together. This estimates variation across these arrangements under the test conditions. It cannot measure variation across training seeds or a listener's own library.
@@ -278,3 +280,22 @@ python3 -B training/audit_board.py build/first/models build/board --split holdou
 ```
 
 Use the original [5,400-step fit](https://github.com/255BITS/musical-screensavers/tree/9f7c582/models) in `build/first/models` to repeat that comparison.
+
+## A full rotation with music
+
+The [playback test](../tools/rotation.mjs) lets the paired viewer play through all 44 music visuals at normal speed. It supplies seven recorded scores to the meter and changes the title on an independent clock. Throughout the show the same **Favorite** button must keep focus. The test checks that every transition advances in order, carries the motion and lettering cues, and finishes without a player action. Both runs visited every music visual once before any repeated. No seasonal scene interrupted either run.
+
+| Browser | Time | Meter reads | Intervals during transitions | Median | p95 | p99 | Longest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| WebGL2 | 24m 31s | 41,419 | 3,273 | 33 ms | 47 ms | 65 ms | 158 ms |
+| Canvas | 25m 44s | 34,549 | 2,929 | 35 ms | 75 ms | 139 ms | 234 ms |
+
+These are intervals between cues reaching the controls while both scenes are moving. They include browser scheduling. They do not measure the time to draw one frame or the delay from a physical speaker to a display. The longest intervals show why the controls need to cope with late updates.
+
+We used two different shared machines. The WebGL2 run used an RTX A6000 and a 1920 × 1080 viewport. At the end of 41 transitions the drawing buffer was full size. It was 1280 × 720 twice and 1600 × 900 once. The Canvas run used a 960 × 540 viewport on a Ryzen AI Max+ PRO 495. These are playback checks under load. For a comparison of rendering techniques on one device see [the transition measurements](../README.md#transition-performance).
+
+```sh
+npm run player:demo
+SEED=1709 WIDTH=1920 node tools/check-host.mjs --rotation
+SEED=1709 WIDTH=960 node tools/check-host.mjs --rotation --canvas
+```

@@ -213,7 +213,7 @@ The release check requires matching digests. The original fits ran on two CPU fa
 
 [![The same equals sign drawn by two different critics, with the missing ink marked in coral](../previews/ink.png)](../previews/ink.html)
 
-Download [Ink under glass](../previews/ink.html) and open it offline. Compare any two generators for one of 16 marks. Use the magnifier in either panel, then the arrow keys to follow the same point in both. Try **Crowding** on the equals sign. The display runs each generator on its own learned particle table.
+Download [Ink under glass](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/ink.html) and open it offline. Compare any two generators for one of 16 marks. Use the magnifier in either panel, then the arrow keys to follow the same point in both. Try **Crowding** on the equals sign. The display runs each generator on its own learned particle table.
 
 Take the equals sign. The [training recorder](inktrace.py) saves every hundredth generator and all 2,048 learned inputs. A point counts toward a bar only when its vertical coordinate is inside that strip of the cropped source and its horizontal coordinate lies inside the mark. The two strips are disjoint. Points in the gap or beyond the crop stay in the denominator.
 

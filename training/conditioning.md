@@ -4,7 +4,7 @@ A winged seed gave us a useful test of [ParticleGAN 0.19.0](https://github.com/H
 
 [![Three versions of Samara responding to the same exit](../previews/samara.png)](../previews/samara.html)
 
-Download [the offline comparison](../previews/samara.html) and open it in a browser. Pick a training length, switch between the validation pick and the final step, then play the same exit through all three generators.
+Download [the offline comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/samara.html) and open it in a browser. Pick a training length, switch between the validation pick and the final step, then play the same exit through all three generators.
 
 ## Where the version matters
 
@@ -159,7 +159,7 @@ Finally we replayed the **111 exported conditional networks** on 256 held-out cu
 
 [![The same attack passing through three Afterglow generators](../previews/afterglow.png)](../previews/afterglow.html)
 
-Download [Afterglow](../previews/afterglow.html) and open it locally. Pause on a note, turn on **Trace neighbours** and pick a dot. The four neighbours are the closest styles in **all eight** outputs. Change the axes to see why two apparently adjacent dots can be far apart. The last panel switches between four critics. You can also open a song on your device. The plots follow your music while the table continues to describe the same test set. Choose **Try Downbeat** to hear the other network on the very same frame. Your axes and critic choice for each one survive the switch.
+Download [Afterglow](https://github.com/255BITS/musical-screensavers/releases/download/v1.13.0/afterglow.html) and open it locally. Pause on a note, turn on **Trace neighbours** and pick a dot. The four neighbours are the closest styles in **all eight** outputs. Change the axes to see why two apparently adjacent dots can be far apart. The last panel switches between four critics. You can also open a song on your device. The plots follow your music while the table continues to describe the same test set. Choose **Try Downbeat** to hear the other network on the very same frame. Your axes and critic choice for each one survive the switch.
 
 All six generators had 1,536 distinct outputs on every one of 256 held-out cues. Even so, the original tended to bunch them in tight clusters. Spacing and gap below use those 256 cues. The last column is the separate projected distance measured at the end of training with the selected checkpoint.
 
