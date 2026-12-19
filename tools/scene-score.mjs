@@ -83,3 +83,19 @@ export function repeated(rows, period) {
     peak: paired.at(-1),
   };
 }
+
+// Larger changes may simply reveal a lighter or darker scene. Measure
+// how much of a rise or fall is reversed within reach frames on each side.
+export function reversal(series, reach) {
+  if (!Number.isInteger(reach) || reach < 1 || series.length < 3 || !series.every(Number.isFinite))
+    throw Error('Expected three or more readings and a positive reach');
+  let peak = 0;
+  for (let i = 1; i < series.length - 1; i++) {
+    const left = series.slice(Math.max(0, i - reach), i);
+    const right = series.slice(i + 1, i + 1 + reach);
+    const rise = series[i] - Math.max(Math.min(...left), Math.min(...right));
+    const dip = Math.min(Math.max(...left), Math.max(...right)) - series[i];
+    peak = Math.max(peak, rise, dip);
+  }
+  return peak;
+}

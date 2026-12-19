@@ -4,13 +4,23 @@ import { Antiphon } from '../src/radio/antiphon.js';
 import { Strokes, taps } from '../src/radio/stroke.js';
 import { Overtones, tuning } from '../src/radio/overtones.js';
 import { performer } from '../src/radio/attack.js';
-import { attack, repeated } from '../tools/scene-score.mjs';
+import { attack, repeated, reversal } from '../tools/scene-score.mjs';
 import { poseArms } from '../src/radio/octopus.js';
 import { Spectrum } from '../src/radio/meter.js';
 import { whistle } from '../src/holidays/whistle.js';
 import { silence } from '../src/audio.js';
 import { beat } from '../tools/music.mjs';
 import { models } from './load.mjs';
+
+test('brightness reversals ignore a one-way reveal and count both peaks and dips', () => {
+  assert.equal(reversal([1, 3, 6, 6, 10], 2), 0);
+  assert.equal(reversal([5, 1, 9, 6], 1), 4);
+  assert.equal(reversal([2, 6, 8, 7, 3], 1), 1);
+  assert.equal(reversal([2, 6, 8, 7, 3], 2), 5);
+  assert.equal(reversal([8, 4, 2, 3, 7], 2), 5);
+  assert.throws(() => reversal([1, NaN, 3], 2));
+  assert.throws(() => reversal([1, 2, 3], 0));
+});
 
 const note = (age, angle = 0) => ({
   angle,

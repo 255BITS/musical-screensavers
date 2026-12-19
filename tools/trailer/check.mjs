@@ -1,6 +1,7 @@
 // Decode every frame. The winter trailer alternates 30 and 60 Hz scenes.
 // Each music film draws a new frame every 1/30 second for the whole film.
 import assert from 'node:assert/strict';
+import { reversal } from '../scene-score.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 const reef = process.argv[2] === '--reef';
@@ -96,15 +97,7 @@ if (antiphon) {
   // on each side. A long, one-way fade makes no contribution.
   assert.deepEqual([video.color_range, video.color_space], ['tv', 'bt709']);
   const y = values(/lavfi\.signalstats\.YAVG=([\d.e+-]+)/g).map((v) => ((v - 16) * 255) / 219);
-  const reach = fps / 5;
-  let strongest = 0;
-  for (let i = 1; i < y.length - 1; i++) {
-    const left = y.slice(Math.max(0, i - reach), i);
-    const right = y.slice(i + 1, i + 1 + reach);
-    const rise = y[i] - Math.max(Math.min(...left), Math.min(...right));
-    const dip = Math.min(Math.max(...left), Math.max(...right)) - y[i];
-    strongest = Math.max(strongest, rise, dip);
-  }
+  const strongest = reversal(y, fps / 5);
   console.log('Largest reversal in mean luma over 200 ms per side', strongest.toFixed(3));
   assert.ok(strongest < 4, 'Unexpected brightness reversal in Antiphon');
 }

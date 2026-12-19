@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { launch, open } from './browser.mjs';
 import { contactPoints } from '../src/radio/soundboard.js';
 import { silence } from '../src/audio.js';
-import { dates, attack, performanceFrames, repeated } from './scene-score.mjs';
+import { dates, attack, performanceFrames, repeated, reversal } from './scene-score.mjs';
 
 const option = (key) => process.argv.includes('--' + key);
 const all = Object.keys(contactPoints);
@@ -38,6 +38,7 @@ function listen({ name, canvas, silence, pose, score, moving, period, mute }) {
     h = (small.height = 108);
   const ctx = small.getContext('2d', { willReadFrequently: true });
   const local = [];
+  const y = [];
   let tick = 0;
   function image(music) {
     const at = pose + tick++ / 30;
@@ -85,7 +86,13 @@ function listen({ name, canvas, silence, pose, score, moving, period, mute }) {
     const prior = [];
     for (const [i, music] of score.entries()) {
       const frame = image(music);
-      if (i >= 21) rows.push({ lane: '100ms', i, ...difference(frame, prior[0]) });
+      if (i >= 21) {
+        let sum = 0;
+        for (let k = 0; k < frame.length; k += 4)
+          sum += 0.2126 * frame[k] + 0.7152 * frame[k + 1] + 0.0722 * frame[k + 2];
+        y.push(sum / (w * h));
+        rows.push({ lane: '100ms', i, ...difference(frame, prior[0]) });
+      }
       prior.push(frame);
       if (prior.length > 3) prior.shift();
     }
@@ -125,7 +132,7 @@ function listen({ name, canvas, silence, pose, score, moving, period, mute }) {
       overlap.push({ left, right, cosine: aa && bb ? dot / Math.sqrt(aa * bb) : 1 });
     }
   }
-  return { rows, overlap, local };
+  return { rows, overlap, local, y };
 }
 
 function summarize(name, rows) {
@@ -180,7 +187,7 @@ try {
     process.env.DATE = dates[name] || '2027-07-09';
     const { page, errors } = await open(browser, 768, 432, process.env.VIEWER);
     try {
-      const { rows, overlap, local } = await page.evaluate(listen, {
+      const { rows, overlap, local, y } = await page.evaluate(listen, {
         name,
         canvas,
         silence,
@@ -191,6 +198,12 @@ try {
         mute: option('mute') ? ['overtones'] : option('motion') ? ['pigment'] : [],
       });
       assert.deepEqual(errors, []);
+      if (moving) {
+        const peak = reversal(y, 6);
+        console.log('reversal', name, peak);
+        if (period && !option('report')) assert.ok(peak < 6, name + ' repeated score pulse ' + peak);
+        if (option('trace')) console.log('luma', name, JSON.stringify(y));
+      }
       if (period) {
         const pulsesHere = { name, ...repeated(local, period) };
         console.log('repeat', JSON.stringify(pulsesHere));

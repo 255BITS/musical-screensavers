@@ -145,14 +145,28 @@ const circuit = /* glsl */ `
     float a=(float(i-2)/11.-.5);
     return vec3(16.73*a,-2.57,-5.1+8.2*a*a+resonators.w*(i%2==0?-1.:1.));
   }
+  // A treble stroke follows its branch to the winding at t=1.
+  // Sparks continue along that same trajectory after contact.
+  float relay(int band,float t){
+    float node=(float(band)+.5)/12.;
+    return partAt(2.,.33*node+.41*t,node);
+  }
   float heightAt(int i){
-    return i<2?1.+(i==0?-1.:1.)*resonators.z:(.524+.19*beat(i-2)+.23*sq(sin(.713*float(i)+salt)));
+    return i<2?1.+(i==0?-1.:1.)*resonators.z:(.524+.19*lightBand(i-2)+.23*sq(sin(.713*float(i)+salt)));
   }
-  vec3 terminal(int i){
-    vec3 origin=tower(i);
-    origin.y+=3.32*heightAt(i);
-    return origin;
+  // Stretch only the wound section. The foot stays on the floor
+  // and the head, electrodes and fork endpoints rise as one piece.
+  // Sample farther down the stroke for a delayed, lighter recoil.
+  vec3 onTower(int i,vec3 piece){
+    vec3 center=tower(i)+heightAt(i)*piece;
+    if(i>=2){
+      int k=i-2;
+      float spring=.33*(beat(k)-lightBand(k))+1.32*sq(relay(k,1.))-.64*sq(relay(k,1.58));
+      center.y+=clamp((piece.y-.41)/1.93,0.,1.)*spring;
+    }
+    return center;
   }
+  vec3 terminal(int i){return onTower(i,vec3(0.,3.32,0.));}
 `;
 const wire =
   circuit +
@@ -233,7 +247,7 @@ export function tesla(models, seed) {
       float heat=bell(4.*(q.y-.16-.036*current.z+.078*cos(6.*q.x)));
       vec3 c=vec3(.003,.003,.013)+mix(dye[0],dye[1],.5+.37*room.y)*
         (.012+.034*beam+.081*blade+.029*mist+.032*mass.y)*(.63+.36*room.z);
-      c+=dye[0]*heat*(.056+.12*punch.x+.13*mist);
+      c+=dye[0]*heat*(.056+.12*lightLevel.x+.13*mist);
       if(ray.y<-.05){
         vec2 p=cameraPosition.xz-ray.xz*(cameraPosition.y+2.57)/ray.y;
         vec2 base=tower(p.x>0.?1:0).xz;
@@ -246,7 +260,7 @@ export function tesla(models, seed) {
         wood+=vec3(.49,.22,.056)*bell(1.74*oil.x)*.24*polish;
         float local=length(oil);
         float charge=bell(11.*sin(2.06*local-1.61*swift+.63*current.y));
-        wood+=dye[2]*charge*bell(1.13*(local-1.67))*polish*(.056+.136*punch.w);
+        wood+=dye[2]*charge*bell(1.13*(local-1.67))*polish*(.056+.136*lightLevel.w);
         float fade=bell(.53*oil.y)*bell(1.41*oil.x);
         wood+=dye[1]*.12*fade*(.52+.48*polish)*smoothstep(.28,2.1,oil.y);
         wood*=1.-.92*bell(length(oil)*1.09);
@@ -292,8 +306,8 @@ export function tesla(models, seed) {
     if(part==3)turnNormal=radial*cos(tau*t)+vec3(0.,1.2*sin(tau*t),0.);
     if(part==1)turnNormal.y=.51*sin(42.*pi*t);
     if(part==6)turnNormal=radial*sin(pi*t)-vec3(0.,cos(pi*t),0.);
-    p=tower(i)+heightAt(i)*vec3(r*cos(a),y,r*sin(a));
-    paint=vec3(float(part),oxide,beat((i+10)%12));
+    p=onTower(i,vec3(r*cos(a),y,r*sin(a)));
+    paint=vec3(float(part),oxide,lightBand((i+10)%12));
     alpha=heightAt(i);
   `,
     {
@@ -317,10 +331,10 @@ export function tesla(models, seed) {
     if(part==1){
       metal=vec3(.86,.215,.05)*(.029+.41*groove+.16*n.y)*(.81+.24*paint.z);
       float moving=sin(pi*st.y)*bell(6.8*sin(2.61*st.y-1.37*swift+.41*paint.y+.53*tideIn.w));
-      metal+=dye[2]*moving*groove*(.17+.36*paint.z+.29*punch.y);
+      metal+=dye[2]*moving*groove*(.17+.36*paint.z+.29*lightLevel.y);
     }
     if(part==2||part==5)metal=vec3(.031,.019,.024);
-    float skyLight=(.18+.17*mass.y+.37*paint.z+.13*punch.y)*top;
+    float skyLight=(.18+.17*mass.y+.37*paint.z+.13*lightLevel.y)*top;
     vec3 current=mix(dye[1],dye[2],paint.z*.58);
     if(part==3)metal=gold*(.25+.48*band)*(.14+.92*top)+current*.21*skyLight;
     float edge=pow(1.-sat(dot(n,v)),3.);
@@ -332,9 +346,9 @@ export function tesla(models, seed) {
   `,
     }
   );
-  // Two scales of light share one channel. There are no whiteout frames
-  // when energy jumps. Only the thickness and speed of a travelling spark
-  // can change quickly. The main conductor remains connected in silence.
+  // The arc, room, copper, reflection and sparks share the slower
+  // envelope. Otherwise several small changes in the same direction
+  // can add up to a visible flash at the end of a transition.
   sheet(
     w,
     3 * 2,
@@ -345,7 +359,7 @@ export function tesla(models, seed) {
     bool aura=(idx%2==0);
     float t=st.x;
     decode(91*branch+176);
-    float power=beat(int(11.91*t));
+    float power=lightBand(int(11.91*t));
     float strike=bell(13.*(t+.25-1.5*fract(.49*swift+float(branch)*.375)));
     float activeBand=.34+.38*cos(2.46*t+.87*swift+float(branch));
     float thickness=aura?.27+.13*mass.x:.033+.021*power+.029*strike+.006*glintHit.z;
@@ -353,7 +367,7 @@ export function tesla(models, seed) {
     p.y+=(2.*st.y-1.)*thickness;
     paint=ramp(.39+.14*D.x+.19*power+.24*strike+.21*wash.x);
     if(!aura)paint=mix(paint,dye[2],.79+.14*F.z);
-    alpha=(aura?.29:1.91)*(.77+strike+.31*power+.26*punch.w)*(branch==0?1.:.26+.21*activeBand+.12*B.w);
+    alpha=(aura?.29:1.91)*(.77+strike+.31*power+.26*lightLevel.w)*(branch==0?1.:.26+.21*activeBand+.12*B.w);
   `,
     {
       code: wire,
@@ -374,7 +388,7 @@ export function tesla(models, seed) {
     /* glsl */ `
     int band=idx/8;
     float t=st.x,node=(float(band)+.5)/12.;
-    float power=beat(band);
+    float power=lightBand(band),note=relay(band,t);
     vec3 bias=A.xyz;
     float side=B.w;
     float charge=.47+.36*sin(swift*1.38+.51*float(band)+salt)+.14*C.z;
@@ -387,9 +401,9 @@ export function tesla(models, seed) {
     vec2 q=vec2(nodeID*3.4+branchNoise,swift*.81);
     float flick=noise(q)-.5+.31*(noise(q*3.57)-.5)+.19*(noise(q*9.3)-.5);
     p=mix(source,finish,t);
-    p.x+=h*.53*partAt(2.,t,nodeID*.25)*cos(nodeID*2.4);
-    p+=h*(vec3(.31*flick+side*.41,.31+1.29*flick+.36*power,.16*bias.z)+.13*bias);
-    p.x+=(st.y-.5)*(.021+.014*power);
+    p.x+=h*.82*note*cos(nodeID*2.4);
+    p+=h*(vec3(.31*flick+side*.41,.31+1.29*flick+.36*beat(band)+.46*note,.16*bias.z)+.13*bias);
+    p.x+=(st.y-.5)*(.021+.014*power+.012*note);
     paint=ramp(.23+.48*power+.16*side+.18*D.w);
     alpha=(.24+.56*power+.22*glintHit.z)*(.31+.73*charge);
   `,
@@ -407,7 +421,7 @@ export function tesla(models, seed) {
     p=terminal(idx);p.z+=.058;
     paint=mix(dye[0],dye[2],.53+.26*D.z);
     size=(idx<2?.83:.38)*(.86+.32*mass.x+.21*C.z);
-    alpha=.66+.54*beat(idx)+.28*glintHit.w;
+    alpha=.66+.54*lightBand(idx)+.28*glintHit.w;
   `,
     { code: circuit, order: 4 }
   );
@@ -417,9 +431,10 @@ export function tesla(models, seed) {
     /* glsl */ `
     int i=idx%14;
     float age=fract(id*.621+swift*(.41+.123*sin(id+salt)));
-    p=terminal(i)+age*vec3(A.x*1.16+.47*D.x,.84+.97*B.z-age*1.64,.63*C.z+.16*E.y);
-    size=.014+.017*beat(i);paint=ramp(.5+.34*F.x);
-    alpha=(.59+.42*punch.z)*falloff(age);
+    float note=i<2?0.:relay(i-2,1.+.23*age);
+    p=terminal(i)+age*vec3(A.x*(1.16+note)+.47*D.x,.84+.97*B.z-age*1.64+.73*note,.63*C.z+.16*E.y);
+    size=.014+.017*lightBand(i);paint=ramp(.5+.34*F.x);
+    alpha=(.59+.42*lightLevel.z)*falloff(age);
   `,
     { points: true, order: 4, code: circuit }
   );
