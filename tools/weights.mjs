@@ -41,6 +41,9 @@ export function packModel(bytes, strategy = constants.Z_HUFFMAN_ONLY) {
 // Fits with a common initialization often have nearby, but distinct,
 // weights. Find a representative in each size class by estimating the
 // number of bits needed for differences at a sample of 32-bit words.
+// The prior and the small output layer can favour different references.
+// A stride of seven visits every column of 32- and 48-wide rows while
+// still sampling the short layers, with no extra work in the player.
 function anchor(group) {
   let best = Infinity,
     key;
@@ -48,7 +51,7 @@ function anchor(group) {
     let cost = 0;
     for (const b of group.values()) {
       if (a === b) continue;
-      for (let i = 0; i < a.length; i += 4 * 149) {
+      for (let i = 0; i < a.length; i += 4 * 7) {
         const delta = ordered(a.readInt32LE(i)) - ordered(b.readInt32LE(i));
         cost += 32 - Math.clz32(Math.abs(delta));
       }
@@ -77,7 +80,7 @@ function scaleFor(base, bytes, from, to) {
   const median = distances[distances.length >>> 1] || 0.0002;
   let best = Infinity,
     scale = 1;
-  for (const factor of [0.8, 1.2, 1.7, 2.35, 3.8, 6.3]) {
+  for (const factor of [0.8, 1.05, 1.2, 1.34, 1.5, 1.7, 1.95, 2.35, 3.8, 6.3]) {
     const s = Math.fround(Math.min(1e38, Math.max(0.0002, median * factor)));
     let cost = 0;
     for (const [v, k] of sample) cost -= Math.log2(boundary(k + 1, v, s) - boundary(k, v, s));
