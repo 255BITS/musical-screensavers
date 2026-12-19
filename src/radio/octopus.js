@@ -142,11 +142,13 @@ export function octopus(models, seed) {
     float x=st.x;
     float a=(st.y-.5)*tau;
     frame(idx,x,a);
-    float pad=1.+.056*sin(28.*x+.35*B.y+1.8*swift);
+    vec4 nerve=excitationAt(1.,x+.068*B.y);
+    float pad=1.+.056*sin(28.*x+.35*B.y+1.8*swift)+.065*nerve.g*falloff(x);
     p=base+r*up*pad;
     float flash=bell(8.*(x-fract(.49*swift+.079*id+.05*F.w)))*falloff(x);
     paint=vec3(x*1.49+.08*A.x,st.y+.08*C.y,.93+.44*C.z+.29*E.y-.73*x+.56*flash);
-    alpha=.94+.41*flash+.17*D.x;
+    paint.z+=.57*nerve.r;
+    alpha=.94+.41*flash+.17*D.x+.51*nerve.r;
   `,
     surface
   );
@@ -191,7 +193,9 @@ export function octopus(models, seed) {
     float spark=bell(7.*(k-fract(.52*swift+.06*float(arm))))*falloff(k);
     paint=mix(vec3(.28,.035,.116),vec3(1.,.46,.29),.84*lip);
     paint=mix(paint,dye[2],sat((.19+.88*spark+.38*glintHit.z)*lip+.15*A.z));
-    alpha=.86+.42*spark+.21*F.x;
+    vec4 nerve=excitationAt(2.,k+.11*D.w);
+    paint=mix(paint,dye[2],nerve.r*.86*lip);
+    alpha=.86+.42*spark+.21*F.x+nerve.r*.71;
   `,
     {
       code: spine,

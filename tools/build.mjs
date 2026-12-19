@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 
 import { emblems, radioModels, responseModels } from '../src/radio/catalog.js';
+import { tuning } from '../src/radio/overtones.js';
 import { passageModels } from '../src/transitions/direction.js';
 import { seasonalModels } from '../src/holidays/catalog.js';
 
@@ -58,6 +59,7 @@ for (const name of [
   ...radioModels,
   ...Object.values(emblems),
   ...responseModels,
+  ...Object.keys(tuning),
   ...passageModels,
   'counterpoint',
   'calligraphy',
@@ -74,7 +76,11 @@ for (const name of [
   const info = JSON.parse(await readFile(path + '.json', 'utf8'));
   if (
     info.name !== name ||
-    info.recipe !== 'unified_v20' ||
+    !(
+      (info.recipe === 'unified_v20' && info.particlegan === '03ab6ad137bbc519f9ebe3217d55690718a15888') ||
+      (info.recipe === 'unified_v21' && info.particlegan === 'da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8')
+    ) ||
+    (name in tuning && info.condition_scale !== tuning[name]) ||
     info.holdout_w1?.length !== 2 ||
     Object.keys(info).some((key) => key.includes('refine')) ||
     !info.validation?.some(([step]) => step === info.selected)

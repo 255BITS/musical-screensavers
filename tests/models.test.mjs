@@ -13,11 +13,13 @@ import {
   displacement,
   pickups,
 } from '../src/transport/materials.js';
+import { tuning } from '../src/radio/overtones.js';
 import { passageModels } from '../src/transitions/direction.js';
 import { generate } from '../src/particle.js';
 import { packModel } from '../tools/weights.mjs';
 import { unpackModel } from '../src/weights.js';
 
+const ledger = JSON.parse(readFileSync('training/renewal.json'));
 const names = readdirSync('models')
   .filter((f) => f.endsWith('.json'))
   .map((n) => n.slice(0, -5));
@@ -25,7 +27,7 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 156 + pens.length);
+  assert.equal(names.length, 162 + pens.length);
   assert.equal(new Set(trails).size, 10);
   assert.ok(names.includes('counterpoint') && names.includes('calligraphy'));
   assert.equal(new Set(seasonalModels).size, 25);
@@ -35,6 +37,7 @@ test('all screen generators have matching weights and training records', () => {
     ...Object.values(emblems),
     ...radioModels,
     ...responseModels,
+    ...Object.keys(tuning),
     ...passageModels,
     ...pens,
   ])
@@ -42,7 +45,7 @@ test('all screen generators have matching weights and training records', () => {
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    127 + pens.length
+    133 + pens.length
   );
 });
 // Steps and latent widths of the published calendar fits before the
@@ -101,7 +104,7 @@ test('the full gallery retains its paired baselines and selects by coverage, spa
     for (const row of rows) {
       const [name, ...values] = row.split(/\s+/);
       const [width, alignment, shuffled, mean, spread, deviation] = values.map(Number);
-      const meta = JSON.parse(readFileSync('models/' + name + '.json'));
+      const meta = ledger[name].fits.gravity;
       assert.equal(width, meta.z_dim, name);
       assert.ok(alignment > 0.6 && alignment > Math.abs(shuffled) + 0.4, name + ' lost the cue');
       assert.ok(mean > 0 && mean < 0.21 && deviation > 0 && deviation < 0.16, name);
@@ -191,13 +194,13 @@ test('the full gallery retains its paired baselines and selects by coverage, spa
       eligible.every((e) => e.score >= selected.score),
       name
     );
-    const meta = JSON.parse(readFileSync('models/' + name + '.json'));
+    const meta = ledger[name].fits.gravity;
     assert.equal(meta.z_dim, selected.width, name);
     assert.equal(meta.steps, selected.steps, name);
     assert.equal(meta.activation, selected === old ? undefined : 'tanh', name);
     assert.equal(meta.critic, selected === old ? undefined : selected.method, name);
-    assert.ok(Math.abs(meta.holdout_w1[1] - selected.test) < 0.0000051, name);
-    assert.ok(Math.abs(new Map(meta.validation).get(meta.selected) - selected.valid) < 0.0000051, name);
+    assert.ok(Math.abs(meta.test - selected.test) < 0.0000051, name);
+    assert.ok(Math.abs(meta.valid - selected.valid) < 0.0000051, name);
   }
 });
 test('model format is checked', () => {
@@ -208,10 +211,12 @@ for (const name of names)
     const bytes = readFileSync('models/' + name + '.pgn');
     const info = JSON.parse(readFileSync('models/' + name + '.json'));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), info.sha256);
-    assert.equal(info.recipe, 'unified_v20');
+    const attack = Object.hasOwn(tuning, name);
+    const modern = info.particlegan === 'da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8';
+    assert.equal(info.recipe, modern ? 'unified_v21' : 'unified_v20');
     assert.ok(info.gan_prior_shift > 0);
     assert.equal(info.name, name);
-    assert.equal(info.particlegan, '03ab6ad137bbc519f9ebe3217d55690718a15888');
+    if (!modern) assert.equal(info.particlegan, '03ab6ad137bbc519f9ebe3217d55690718a15888');
     assert.equal(info.holdout_w1.length, 2);
     assert.ok(!Object.keys(info).some((key) => key.includes('refine')));
     const [untrained, gan] = info.holdout_w1;
@@ -221,13 +226,14 @@ for (const name of names)
     assert.equal(info.batch, 64);
     const lettering = pens.includes(name);
     const compact =
+      attack ||
       lettering ||
       passageModels.includes(name) ||
       ['legato', 'undertow', 'counterpoint', 'calligraphy'].includes(name);
     assert.equal(info.count, compact ? 384 : info.out_dim ? 1536 : 2048);
     assert.equal(
       info.hidden,
-      info.out_dim && !lettering && !['counterpoint', 'calligraphy'].includes(name) ? 48 : 32
+      info.out_dim && !lettering && !attack && !['counterpoint', 'calligraphy'].includes(name) ? 48 : 32
     );
     if (!info.out_dim) {
       assert.equal(info.prior_sigma, 0);
@@ -262,6 +268,8 @@ for (const name of names)
           'lightwell',
           'meniscus',
           'gesso',
+          'felt',
+          'soundboard',
         ].includes(name);
         assert.equal(info.condition_dim, 16);
         assert.equal(info.condition.length, 16);
@@ -269,6 +277,12 @@ for (const name of names)
         assert.equal(
           info.sampling,
           {
+            hammer: 'attack-pairs',
+            felt: 'scored-attacks',
+            soundboard: 'scene-travel-times',
+            drumhead: 'generated-strikes',
+            bowed: 'generated-strikes',
+            brushwire: 'generated-strikes',
             pace: 'rendered-coverage',
             relay: 'rendered-light',
             legato: 'score-history',
@@ -307,7 +321,15 @@ for (const name of names)
           }[name] ?? 'scene-pairs'
         );
         assert.ok([6, 8].includes(info.z_dim));
-        if (lettering) {
+        if (attack) {
+          assert.equal(info.condition_scale, tuning[name]);
+          assert.ok(info.steps >= 4000 && info.steps % 100 === 0);
+          assert.equal(
+            new Map(info.validation).get(info.selected),
+            Math.min(...info.validation.map(([, v]) => v))
+          );
+          assert.ok(info.holdout.center_alignment > 0.8);
+        } else if (lettering) {
           assert.ok(info.condition_scale > 0 && info.condition_scale <= 1);
           assert.ok(info.steps >= 4000 && info.steps % 100 === 0);
           assert.equal(
@@ -318,7 +340,10 @@ for (const name of names)
           assert.ok(gan < untrained * 0.2, name);
           assert.ok(info.holdout.center_alignment > 0.87, name);
           if (sequence) assert.ok(info.holdout.velocity_error < 0.34, name);
-        } else assert.ok([5000, 8200].includes(info.steps));
+        } else {
+          assert.ok([5000, 8200].includes(ledger[name].fits.gravity.steps));
+          assert.ok(info.steps >= ledger[name].fits.gravity.steps && info.steps % 100 === 0);
+        }
         assert.ok([4, 8].includes(info.pack));
         assert.equal(info.temporal > 0, sequence);
         const h = info.holdout;
@@ -332,7 +357,8 @@ for (const name of names)
         assert.equal(info.out_dim, 8);
         assert.equal(info.sampling, 'measured-audio');
         assert.ok([6, 8].includes(info.z_dim));
-        assert.equal(info.steps, 6000);
+        assert.equal(ledger[name].fits.gravity.steps, 6000);
+        assert.ok(info.steps >= 6000 && info.steps % 100 === 0);
         assert.equal(info.pack, 8);
         assert.equal(info.distance, false);
         const { aligned, shuffled, variation, expected, center_error } = info.holdout;
@@ -350,9 +376,17 @@ for (const name of names)
         assert.throws(() => generate(bytes), /condition/);
       } else {
         assert.ok(radioModels.includes(name) || calendar.has(name), name);
-        const grouped = ['neighbors', 'cross', 'moments', 'octet', 'forte', 'slender', 'filament'].includes(
-          info.critic
-        );
+        const grouped = [
+          'neighbors',
+          'cross',
+          'moments',
+          'octet',
+          'forte',
+          'slender',
+          'filament',
+          'curvature',
+          'listening',
+        ].includes(info.critic);
         if (grouped || radioModels.includes(name) || seasonalModels.includes(name))
           assert.equal(info.sampling, 'latin-hypercube');
         const director = radioModels.includes(name)
@@ -360,7 +394,8 @@ for (const name of names)
           : Object.hasOwn(catalog, name) ||
             ['overture', 'vantage', 'mischief', 'verse', 'carillon', 'flight', 'cadence'].includes(name);
         assert.equal(info.out_dim, director ? 12 : 8);
-        assert.equal(info.steps, galleryBudget(name, grouped));
+        assert.equal(ledger[name].fits.gravity.steps, galleryBudget(name, grouped));
+        assert.ok(info.steps >= galleryBudget(name, grouped) && info.steps % 100 === 0);
         assert.equal(bytes.subarray(0, 4).toString(), grouped ? 'PGN4' : 'PGN2');
         if (grouped) assert.equal(info.activation, 'tanh');
         assert.ok([6, 8].includes(info.z_dim));

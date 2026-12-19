@@ -101,6 +101,7 @@ export function readScene(data) {
         : null,
     light: data.light instanceof Uint8Array && data.light.length === cells ? daylight(data.light) : null,
     memory: data.memory instanceof Int8Array && data.memory.length === 16 ? data.memory : null,
+    strings: data.strings instanceof Uint8Array && data.strings.length === 108 ? data.strings : null,
     strike: unit(data.strike),
     sparkle: unit(data.sparkle),
     before: data.before instanceof Int8Array && data.before.length === 1536 ? data.before : null,

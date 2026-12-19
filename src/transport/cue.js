@@ -122,9 +122,9 @@ export function sceneCues(send, nets, seed) {
     ticks = 0;
   // Follow the director actually on screen. Keep its last twelve outputs
   // on the outgoing side so the smaller silhouettes cross on the same cue.
-  let direction, source;
+  let direction, source, note;
   const sent = new Float32Array(4);
-  return (time, name, pass, music, ratio, pose, sample, caption, camera, outgoing) => {
+  return (time, name, pass, music, ratio, pose, sample, caption, camera, outgoing, strings) => {
     const tick = Math.floor(time * 30);
     if (step == null || tick < step || tick - step > 6) step = tick - 1;
     while (step < tick) {
@@ -135,8 +135,15 @@ export function sceneCues(send, nets, seed) {
     // Park at half rate during a held note. A new attack can use the
     // intervening analysis tick so it reaches the glass on the first beat.
     if (!pass && !moving && previous === name && time >= last && time - last < 0.064) {
-      if (!ticks || !sound.punch.some((v, i) => v - sent[i] > 0.16)) return;
+      // A note can start while the ordinary meter follower is still
+      // catching up. Sample the travelling front on that same tick.
+      if (
+        (!strings?.active || strings.keys.serial === note) &&
+        (!ticks || (!strings?.travelling && !sound.punch.some((v, i) => v - sent[i] > 0.16)))
+      )
+        return;
     }
+    note = strings?.keys.serial;
     sent.set(sound.punch);
     if (previous !== name) source = direction;
     const phase = pass?.controls[0] ?? 1;
@@ -171,6 +178,7 @@ export function sceneCues(send, nets, seed) {
       reveal: veil ? veil.subarray(veil.length - width * 2) : null,
       notes: perform(ticks, name, pass, sound.memory.data),
       script: write(ticks, name, pass, sound.memory.data),
+      strings: strings?.readout() ?? null,
       strike: sound.punch[3],
       sparkle: sound.punch[2],
       before: pass ? drawing(pass.source) : null,

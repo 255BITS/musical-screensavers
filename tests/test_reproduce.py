@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 from training import reproduce
 
+LEDGER = json.loads((reproduce.ROOT / "training/renewal.json").read_bytes())
+
 
 class ReproductionTests(unittest.TestCase):
     def test_every_network_has_a_plan(self):
@@ -22,7 +24,7 @@ class ReproductionTests(unittest.TestCase):
             self.assertEqual(argv[-2:], ["--out", "build/retrained"])
             kinds[group] = kinds.get(group, 0) + 1
         self.assertEqual(
-            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 96}
+            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 102}
         )
 
     def test_reruns_use_the_selected_settings(self):
@@ -38,6 +40,10 @@ class ReproductionTests(unittest.TestCase):
         for option in ("--stratified", "--features", "--bounded"):
             self.assertIn(option, shoal)
         self.assertIn("--name", command("downbeat"))
+        for name in ["hammer", "felt"]:
+            modern = command(name)
+            self.assertEqual(modern[modern.index("--recipe") + 1], "unified_v21")
+        self.assertEqual("--recipe" in bolt, LEDGER["bolt"]["winner"] != "gravity")
         orbit = command("orbits")
         self.assertEqual(orbit[orbit.index("--scale") + 1], "0.42")
         self.assertNotIn("--scale", command("undertow"))
@@ -81,11 +87,10 @@ class ReproductionTests(unittest.TestCase):
             if label.endswith("*"):
                 self.assertNotIn(name, selected)
                 selected[name] = float(row["validation"])
-                path = reproduce.MODELS / (name + ".pgn")
-                group, active = reproduce.plan(path, Path(command[-1]))
+                meta = LEDGER[name]["fits"]["gravity"]
+                group, opts = reproduce.recipe(b"PGN3", dict(meta, name=name))
                 self.assertEqual(group, "crossings")
-                self.assertEqual(command, active)
-                meta = json.loads(path.with_suffix(".json").read_bytes())
+                self.assertEqual(command, reproduce.invocation(opts, Path(command[-1])))
                 self.assertEqual(meta["sha256"], row["sha256"])
                 self.assertEqual(meta["selected"], int(row["selected"]))
         self.assertEqual(len(selected), 49)
@@ -119,7 +124,7 @@ class ReproductionTests(unittest.TestCase):
                 self.assertEqual(len({(r[2], r[3], r[5], r[6]) for r in group}), 1)
             (picked,) = [r for r in group if r[1].endswith("*")]
             self.assertEqual(picked, min(group, key=lambda r: float(r[8])))
-            meta = json.loads((reproduce.MODELS / f"{name}.json").read_text())
+            meta = LEDGER[name]["fits"]["gravity"]
             self.assertEqual(
                 list(map(float, picked[2:8])),
                 [
@@ -127,9 +132,24 @@ class ReproductionTests(unittest.TestCase):
                     for k in ("pack", "temporal", "z_dim", "seed", "steps", "selected")
                 ],
             )
-            self.assertAlmostEqual(
-                float(picked[8]), dict(meta["validation"])[meta["selected"]], places=5
-            )
+            self.assertAlmostEqual(float(picked[8]), meta["valid"], places=5)
+
+    def test_conditions_use_recorded_version_and_training_only_features(self):
+        for path in reproduce.MODELS.glob("*.pgn"):
+            meta = json.loads(path.with_suffix(".json").read_bytes())
+            group, argv = reproduce.plan(path, Path("build/inspection"))
+            self.assertEqual("--recipe" in argv, meta["recipe"] == "unified_v21")
+            if group != "crossings":
+                continue
+            for key in ("coupling", "phase_critic", "balance_rate"):
+                self.assertEqual(
+                    "--" + key.replace("_", "-") in argv, bool(meta.get(key))
+                )
+            for key in ("interface", "critic_view"):
+                option = "--" + key.replace("_", "-")
+                self.assertEqual(option in argv, bool(meta.get(key)))
+                if option in argv:
+                    self.assertEqual(argv[argv.index(option) + 1], meta[key])
 
     def test_wrong_binary_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

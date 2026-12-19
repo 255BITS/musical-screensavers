@@ -13,6 +13,7 @@ import { celebration, dialMotion } from './canvas-day.js';
 import { Movement } from './direction.js';
 import { Paper } from '../transitions/paper.js';
 import { Resolution } from '../radio/resolution.js';
+import { paperMusic } from '../radio/sounding-paper.js';
 import { visualCanvas } from '../radio/canvas.js';
 
 const { sin, cos } = Math;
@@ -272,6 +273,7 @@ function canvasScene(canvas, models, seed, entry, mode) {
 
 export function calendarCanvas(canvas, models, seed, mode = {}) {
   const current = almanac(mode);
+  const resonate = paperMusic(models.nets, seed);
   // Size both moving plates together. Use a separate budget for the
   // short two-scene interval so it cannot lower the following piece.
   const quality = new Resolution(1600, 960);
@@ -382,8 +384,21 @@ export function calendarCanvas(canvas, models, seed, mode = {}) {
         paper.c.resetTransform();
       }
       const info = scene.draw(t - origin, music, date, event, false, t);
+      const vibration = resonate(displayTime ?? t, music, paper, name());
       const pass = paper.paint();
-      mode.cue?.(t, name(), pass, music, canvas.width / canvas.height, scene.pose, light, scene.captionArea);
+      mode.cue?.(
+        t,
+        name(),
+        pass,
+        music,
+        canvas.width / canvas.height,
+        scene.pose,
+        light,
+        scene.captionArea,
+        null,
+        null,
+        vibration
+      );
       mode.lens?.paint(paper.c, scene.captionArea);
       if (MIDWINTER_QA && info)
         return {

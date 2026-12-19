@@ -4,6 +4,7 @@ import { random, clamp, TAU } from '../random.js';
 import { Movement } from '../holidays/direction.js';
 import { noiseGLSL, accents } from '../shaders.js';
 import { fieldsGLSL } from '../neural.js';
+import { strikesGLSL } from './conduction.js';
 import { pieces } from './catalog.js';
 import { controls } from './response.js';
 import { Motion } from './motion.js';
@@ -44,6 +45,7 @@ export function studio(models, seed, name, options = {}) {
     tone: uniform(new T.Vector4()),
     movement: uniform(new T.Vector4()),
     lens: uniform(new T.Vector4()),
+    voices: uniform(null),
     spectrum: uniform(motion.resonance),
     pluck: uniform(meter.attacks),
     swift: uniform(0),
@@ -106,6 +108,7 @@ export function studio(models, seed, name, options = {}) {
 export const stageGLSL = /* glsl */ `
 ${noiseGLSL}
 ${fieldsGLSL}
+${strikesGLSL}
 ${accents}
 uniform int field1,field2,field3;
 uniform float clock,swift,lift,travel,salt,pitch;

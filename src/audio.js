@@ -98,7 +98,7 @@ export function monitor(mode) {
       received++;
       // Count the round trip as part of the interval. At 30 Hz a 6 ms
       // read would otherwise leave a whole extra frame between attacks.
-      next = started + (parsed?.level > 0.01 ? 26 : 63);
+      next = started + (parsed?.level > 0.01 ? 26 : 44);
     } catch (e) {
       if (MIDWINTER_METER && seq <= 3) console.info('Midwinter meter unavailable', String(e));
       next = performance.now() + 3000;
@@ -107,8 +107,14 @@ export function monitor(mode) {
     }
   }
   let then = performance.now();
-  return (now) => {
-    if (active && !busy && now >= next && !document.hidden) read();
+  // Never serialize a second set of raw levels in the player protocol.
+  // The score, motion and camera still see the normal meter followers.
+  Object.defineProperty(current, 'packet', { get: () => target });
+  function poll(now, lead = 0) {
+    if (active && !busy && now + lead >= next && !document.hidden) read();
+  }
+  function listen(now) {
+    poll(now);
     if (now > deadline) target = silence;
     const dt = clamp((now - then) / 1000, 0.001, 0.2);
     then = now;
@@ -120,5 +126,11 @@ export function monitor(mode) {
       current.detail[i] = follow(current.detail[i], x, dt, true, false);
     }
     return current;
+  }
+  // At 30 fps on a 60 Hz display, move the read to the spare animation
+  // frame. The response can already be waiting when the picture starts.
+  listen.prefetch = (now, until) => {
+    if (until > 0 && until <= 19) poll(now, Math.min(10, until));
   };
+  return listen;
 }

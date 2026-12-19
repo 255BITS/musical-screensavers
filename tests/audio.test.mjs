@@ -108,3 +108,44 @@ test('a 10 ms TV meter read still catches a one-frame attack at 30 fps', async (
   assert.ok(tick(5).beat < 0.5);
   assert.equal(times.length, 4);
 });
+
+test('the spare display tick fetches the next attack without exposing raw packets to the host', async (t) => {
+  globalThis.MIDWINTER_METER = false;
+  globalThis.window = { parent: {} };
+  globalThis.document = { hidden: false };
+  globalThis.location = new URL('http://127.0.0.2:18757/' + '12'.repeat(24) + '/index.html');
+  t.after(() => {
+    delete globalThis.MIDWINTER_METER;
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.location;
+  });
+  let now = 0;
+  const times = [];
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async () => {
+    times.push(now);
+    const value = times.length === 2 ? 1 : 0;
+    return { ok: true, json: async () => [Date.now(), value, 0, 0, value, 0.3, 0] };
+  });
+  const listen = monitor({ musicOnly: true });
+  const frame = 1000 / 30;
+  listen(now);
+  await new Promise((resolve) => setImmediate(resolve));
+  now = frame / 2;
+  listen.prefetch(now, frame / 2);
+  listen.prefetch(now, frame / 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  now = frame;
+  const sound = listen(now);
+  assert.deepEqual(times, [0, frame / 2]);
+  assert.equal(sound.packet.bass, 1);
+  assert.ok(sound.bass > 0 && sound.bass < 1);
+  assert.equal('packet' in structuredClone(sound), false);
+  assert.equal('packet' in JSON.parse(JSON.stringify(sound)), false);
+  document.hidden = true;
+  now += 400;
+  listen.prefetch(now, frame / 2);
+  assert.equal(listen(now).packet.bass, 0);
+  assert.equal(times.length, 2);
+});

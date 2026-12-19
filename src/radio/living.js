@@ -77,9 +77,14 @@ export function medusa(models, seed) {
     float a=st.x*tau, v=st.y*1.72;
     float r=sin(v)*radius*(1.+.031*cos(12.*a)*st.y);
     float y=.13+cos(v)*(.76+.21*flex+.129*vital)+pow(st.y,7.)*frill(a);
+    // A kick passes through the umbrella into the frill. Keep the
+    // animal's centre and the existing beat of its swimming stroke.
+    vec4 muscle=excitationAt(0.,.58*st.y);
+    r*=1.-.037*muscle.g;
+    y+=.053*muscle.g*cos(v);
     p=ocean(vec3(r*cos(a),y,r*sin(a)));
     paint=mix(hue,dye[2],.094+.61*st.y*st.y);
-    alpha=.79+.2*vital;
+    alpha=(.79+.2*vital)*(1.+.57*muscle.r);
   `,
     {
       code: pose,
@@ -142,11 +147,14 @@ export function medusa(models, seed) {
     vec2 tail=vec2(r*cos(a),r*sin(a))+
       sway*vec2(cos(lag+.7*a),sin(lag+driftA.z))+
       age*vec2(.27*driftA.x+.31*coil.z+.126*folds+.15*reverb.x,.24*driftB.w+.31*coil.y);
+    vec4 impulse=excitationAt(veil?1.:2.,.19+.74*age+.068*coil.y);
+    tail+=vec2(cos(a),sin(a))*(.065*impulse.g)*falloff(age);
     tail.x+=side*wisp*(1.-.69*age);
     tail.y+=veil?.13*folds:0.;
     p=ocean(vec3(tail.x,y-age*d,tail.y));
     float hot=bell((age-fract(.54*swift+.081*strand))/.081);
-    paint=mix(hue,dye[2],(veil?.29:.71)+.17*hot+.097*inflect.z);
+    paint=mix(hue,dye[2],sat((veil?.29:.71)+.17*hot+.097*inflect.z+.32*impulse.a));
+    paint+=mix(hue,dye[2],.54)*impulse.r*1.14;
     alpha=(veil?.176:.474)*(.74+.29*driftF.y)*shimmer(hot+beat(j))*(.94+.85*hot*punch.y)*(1.-smoothstep(.51,1.,age));
   `,
     {

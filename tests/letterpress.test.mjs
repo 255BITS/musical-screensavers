@@ -33,8 +33,13 @@ test('two complete alphabets, every control and the shaping brush are direct PGN
     const digest = createHash('sha256').update(bytes).digest('hex');
     unique.add(digest);
     assert.equal(digest, info.sha256);
-    assert.equal(info.recipe, 'unified_v20');
-    assert.equal(info.particlegan, '03ab6ad137bbc519f9ebe3217d55690718a15888');
+    assert.ok(['unified_v20', 'unified_v21'].includes(info.recipe));
+    assert.equal(
+      info.particlegan,
+      info.recipe === 'unified_v21'
+        ? 'da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8'
+        : '03ab6ad137bbc519f9ebe3217d55690718a15888'
+    );
     assert.ok(info.gan_prior_shift > 0 && info.prior_sigma === 0);
     assert.equal(info.distinct, 2048);
     assert.equal(info.strata, 64);

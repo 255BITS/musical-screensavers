@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { Crossings } from './transitions/direction.js';
+import { Conduction } from './radio/conduction.js';
 import { Pipeline } from './post.js';
 import { viewport } from './viewport.js';
 import { illumination } from './illumination.js';
@@ -39,6 +40,8 @@ function retire(renderer, program) {
     }
     const { world } = row;
     if (!world) continue;
+    world.board?.time.dispose();
+    world.board?.tone.dispose();
     world.atlas?.dispose();
     world.reflection?.dispose();
     world.dispose?.();
@@ -59,6 +62,7 @@ function retire(renderer, program) {
 export function theater(canvas, gl, models, seed, mode = {}) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false, antialias: false });
   const pipeline = new Pipeline(renderer, mode.lens);
+  const conductor = (pipeline.music = new Conduction(models.nets, seed));
   const crossings = new Crossings(models.nets, seed);
   let request = false,
     bridge;
@@ -89,6 +93,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
       const kit = row.arrival ? Object.assign(Object.create(models), { arrival: row.arrival }) : models;
       row.world = sets[row.name](kit, row.seed ?? seed, active.titles, event);
       row.world.viewer = mode;
+      conductor.attach(row.world, row.name, row.seed ?? seed);
       if (MIDWINTER_METER)
         console.info('Midwinter built', row.name, Math.round(performance.now() - start), 'ms');
     }
@@ -391,6 +396,9 @@ export function theater(canvas, gl, models, seed, mode = {}) {
     draw(t, music = silence, displayTime = t) {
       if (MIDWINTER_QA && window.testMusic) music = window.testMusic(t);
       renderer.info.reset();
+      // Keep percussion on the meter's clock if the animation repays
+      // a late frame or the viewer just woke from sleep.
+      conductor.play(displayTime, music);
       crossings.listen(t, music);
       const busy = crossings.sample();
       if (bridge && !busy) {
@@ -560,7 +568,8 @@ export function theater(canvas, gl, models, seed, mode = {}) {
         () => pipeline.light(),
         scene.captionArea,
         scene.camera,
-        outgoing?.world.camera
+        outgoing?.world.camera,
+        conductor.sound
       );
       if (MIDWINTER_QA) {
         scene.scene.traverseVisible((o) => {

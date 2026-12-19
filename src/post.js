@@ -2,6 +2,7 @@
 // tiny bulbs at television distance. One final pass handles tone, contact
 // shading and focus before the two pictures enter the transition shader.
 import * as T from 'three';
+import { conductionGLSL } from './radio/conduction.js';
 import { noiseGLSL, screenVertex } from './shaders.js';
 import { Projection } from './transitions/gl.js';
 import { uniform, shader, noCull } from './world.js';
@@ -58,6 +59,7 @@ uniform float exposure, glow, focus, aperture;
 uniform vec2 texel, clip;
 uniform vec4 inscription, lens, response, bodyLens, drag;
 vec2 sceneUV;
+${conductionGLSL}
 // Refract the entire local light field, including bloom and depth. The
 // offscreen exposure meter bypasses this, avoiding a feedback loop.
 vec2 refractAt(vec2 uv,vec4 lens,vec4 response){
@@ -136,6 +138,7 @@ void main(){
   c*=exposure*(1.-.54*dot(center,center));
   c=film(c);
   c=mix(vec3(dot(c,vec3(.23,.67,.10))),c,1.095);
+  if(sounding>.5)c=conduct(c,bloom);
   c+=vec3(.004,.009,.024)*(1.-min(c.r,1.));
   c+=(hash21(gl_FragCoord.xy)-.5)*.0045;
   gl_FragColor=vec4(c,1.);
@@ -172,6 +175,10 @@ export class Pipeline {
     this.end = step(composite, {
       texel: uniform(new T.Vector2()),
       clip: uniform(new T.Vector2()),
+      voices: uniform(null),
+      transit: uniform(null),
+      timbre: uniform(null),
+      sounding: uniform(0),
       src: uniform(this.source.texture),
       depth: uniform(this.source.depthTexture),
       exposure: uniform(1),
@@ -354,7 +361,9 @@ export class Pipeline {
     else u.inscription.value.set(0, 0, 0, 0);
     if (this.warming && !target && !crossing) this.primeDraw();
     this.lens?.read(u.lens.value, u.response.value, u.bodyLens.value, u.drag.value);
+    this.music?.bind(world, u);
     this.renderPass(end, crossing ? this.front : target);
+    u.sounding.value = 0;
     u.lens.value.w = u.bodyLens.value.w = 0;
     if (crossing) this.crossing.paint(renderer, this.camera, this.last, this.front, crossing, target);
   }

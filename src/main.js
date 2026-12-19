@@ -114,6 +114,7 @@ function startViewer() {
     worst = 0;
   const intervals = MIDWINTER_METER ? [] : null;
   function frame(now) {
+    listen.prefetch(now, next - now);
     if (now >= next - 0.65 && !document.hidden && (!queue || queue.ready())) {
       check();
       let music = listen(now);
@@ -155,7 +156,7 @@ function startViewer() {
             'ms',
             music.level > 0.018 ? 'playing' : 'quiet',
             'bands',
-            music.detail.length,
+            music.detail?.length ?? 3,
             'p95',
             intervals.sort((a, b) => a - b)[Math.floor(intervals.length * 0.95)].toFixed(1),
             'slow',

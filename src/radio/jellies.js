@@ -56,7 +56,8 @@ export function moonbell(models, seed) {
     float a=tau*st.x;
     p=orient(shell(a,st.y));
     paint=mix(dye[0],dye[1],sat(.54+.21*C.x+.43*st.y+.21*wash.x));
-    alpha=idx==0?.39:.167;
+    vec4 wavefront=excitationAt(0.,st.y*.6);
+    alpha=(idx==0?.39:.167)*(1.+.62*wavefront.r);
   `,
     {
       ...filigree,
@@ -144,7 +145,9 @@ export function moonbell(models, seed) {
     p.x+=k*(1.28*curl.z+.48*sin(4.*k+.83*lag)+.71*wash.w+.47*tideOut.x-.44);
     p.y-=k*k*(.27+.26*l);
     float fire=bell(11.*(k-fract(swift*.43+drift.y*.11)))*falloff(k);
-    paint=mix(dye[1],dye[2],thick?.31+.23*fold:.21+.67*fire);
+    vec4 wavefront=excitationAt(thick?1.:2.,.21+.79*k);
+    paint=mix(dye[1],dye[2],sat((thick?.31+.23*fold:.21+.67*fire)+.33*wavefront.a));
+    paint*=1.+.98*wavefront.r;
     alpha=(thick?.165:.363)*(.77+.29*current.z+.52*beat(j)+.66*fire)*(1.-smoothstep(.49,1.,k));
   `,
       {
