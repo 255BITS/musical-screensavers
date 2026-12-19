@@ -131,6 +131,39 @@ function reconstruct(base, payload) {
   return new Uint8Array(data.buffer);
 }
 
+// An optional two-bit hint per word predicts how the rest of this
+// group differs from the reference. This is only a probability model.
+// Never return these coarse values or write into the anchor itself.
+export function guided(base, guide) {
+  const codes = decodePairs(guide);
+  const n = base.length / 4;
+  if (!Number.isInteger(n) || codes.length !== 32 + Math.ceil(n / 4)) throw Error('Invalid weight hints');
+  const copy = new Uint8Array(base);
+  const data = new DataView(copy.buffer);
+  const info = new DataView(codes.buffer, codes.byteOffset, 32);
+  let end = 0;
+  for (let k = 0; k < 32; k += 8) {
+    const start = info.getUint16(k, true);
+    const stop = info.getUint16(k + 2, true);
+    const scale = info.getFloat32(k + 4, true);
+    if (
+      (k ? start !== end : start !== 2 && start !== 3) ||
+      stop <= start ||
+      stop > n ||
+      !Number.isFinite(scale) ||
+      scale < 0
+    )
+      throw Error('Invalid weight hints');
+    for (let i = start; i < stop; i++) {
+      const code = (codes[32 + (i >>> 2)] >>> (2 * (i & 3))) & 3;
+      data.setFloat32(i * 4, data.getFloat32(i * 4, true) + (2 * code - 3) * scale, true);
+    }
+    end = stop;
+  }
+  if (end !== n) throw Error('Invalid weight hints');
+  return copy;
+}
+
 // A delta has one standalone reference from the same size class. No
 // reference chains, and no need to load every model on the first frame.
 export function groupDecoder(table) {
@@ -138,14 +171,21 @@ export function groupDecoder(table) {
   return (name) => {
     const entry = table[name];
     if (typeof entry === 'string') return unpackModel(entry);
+    if (typeof entry?.raw === 'string') return unpackModel(entry.raw);
     const [key, payload, mode] = entry;
-    if (typeof table[key] !== 'string') throw Error('Invalid weight reference');
-    if (!(entry.length === 2 || (entry.length === 3 && (mode === 9 || mode === 10))))
+    const refData = table[key];
+    const raw = refData?.raw ?? refData;
+    if (typeof raw !== 'string') throw Error('Invalid weight reference');
+    if (!(entry.length === 2 || (entry.length === 3 && (mode === 9 || mode === 10 || mode === 11))))
       throw Error('Invalid weight ordering');
-    if (!anchors.has(key)) anchors.set(key, { base: unpackModel(table[key]) });
+    if (!anchors.has(key)) anchors.set(key, { base: unpackModel(raw) });
     const anchor = anchors.get(key);
     const { base } = anchor;
     if (mode === 10) return reconstruct(base, payload);
+    if (mode === 11) {
+      if (typeof refData.guide !== 'string') throw Error('Missing weight hints');
+      return reconstruct((anchor.guide ??= guided(base, refData.guide)), payload);
+    }
     const bytes = unpackModel(payload);
     if (base.length !== bytes.length || bytes.length % 4) throw Error('Invalid weight delta');
     const ref = new DataView(base.buffer, base.byteOffset, base.length);

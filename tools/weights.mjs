@@ -1,7 +1,7 @@
 import { constants, deflateRawSync } from 'node:zlib';
 
 import { digits } from '../src/digits.js';
-import { boundary, magnitudeOrder, ordered } from '../src/weights.js';
+import { boundary, guided, magnitudeOrder, ordered } from '../src/weights.js';
 
 export function encodePairs(bytes) {
   const out = Buffer.allocUnsafe(Math.ceil((bytes.length * 16) / 13));
@@ -131,6 +131,66 @@ export function packPredictive(base, bytes) {
   return encodePairs(out.subarray(0, pos));
 }
 
+// The best standalone reference may still be a few updates away
+// from a typical model. Estimate a small correction to the centre
+// used by the entropy coder. It costs two bits per word once per
+// group. Encode it only when the total including this cost is smaller.
+function guideGroup(group, key, packed) {
+  const base = group.get(key);
+  const n = base.length >>> 2;
+  if (group.size < 8 || n < 4 || n > 65535) return;
+  const mark = base.readUInt32BE(0) === 0x50474e31;
+  const header = mark ? 2 : 3;
+  const width = base.readUInt16LE(4);
+  const count = base.readUInt16LE(6);
+  const z = mark ? 2 : base.readUInt16LE(8);
+  const inputs = z + (base.readUInt32BE(0) === 0x50474e33 ? 16 : 0);
+  const prior = header + count * z;
+  const first = prior + width * (inputs + 1);
+  const second = first + width * (width + 1);
+  if (!count || !width || !z || second >= n) return;
+  const breaks = [header, prior, first, second, n];
+  const book = Buffer.alloc(32 + Math.ceil(n / 4));
+  const column = new Float64Array(group.size);
+  const offsets = new Float64Array(n);
+  for (let i = header; i < n; i++) {
+    let j = 0;
+    for (const bytes of group.values()) column[j++] = bytes.readFloatLE(4 * i);
+    column.sort();
+    offsets[i] = (column[j >>> 1] + column[(j - 1) >>> 1]) * 0.5 - base.readFloatLE(4 * i);
+    if (!Number.isFinite(offsets[i])) return;
+  }
+  for (let layer = 0; layer < 4; layer++) {
+    const start = breaks[layer],
+      stop = breaks[layer + 1];
+    const shifts = offsets.slice(start, stop).map(Math.abs).sort();
+    const scale = Math.fround(0.75 * shifts[shifts.length >>> 1]);
+    if (!Number.isFinite(scale)) return;
+    book.writeUInt16LE(start, layer * 8);
+    book.writeUInt16LE(stop, layer * 8 + 2);
+    book.writeFloatLE(scale, layer * 8 + 4);
+    if (!scale) continue;
+    for (let i = start; i < stop; i++) {
+      const code = Math.max(0, Math.min(3, Math.round(1.5 + (0.5 * offsets[i]) / scale)));
+      book[32 + (i >>> 2)] |= code << (2 * (i & 3));
+    }
+  }
+  const guide = encodePairs(book);
+  const ref = Buffer.from(guided(base, guide));
+  const changes = { [key]: { raw: packed[key], guide } };
+  let saved = JSON.stringify(packed[key]).length - JSON.stringify(changes[key]).length;
+  for (const [name, bytes] of group) {
+    if (name === key) continue;
+    const delta = [key, packPredictive(ref, bytes), 11];
+    const gain = JSON.stringify(packed[name]).length - JSON.stringify(delta).length;
+    if (gain > 0) {
+      saved += gain;
+      changes[name] = delta;
+    }
+  }
+  if (saved > 0) Object.assign(packed, changes);
+}
+
 export function packGroup(table) {
   const groups = new Map();
   const packed = {};
@@ -164,6 +224,7 @@ export function packGroup(table) {
       const delta = predictive.length + 3 < deflated[1].length ? [key, predictive, 10] : deflated;
       if (JSON.stringify(delta).length < packed[name].length) packed[name] = delta;
     }
+    guideGroup(group, key, packed);
   }
   return packed;
 }

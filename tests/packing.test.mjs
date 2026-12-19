@@ -113,3 +113,53 @@ test('predictive stream is exact at every exponent, prefix, signed zero and NaN 
     reject(src.fill(0, 4, 8));
   }
 });
+
+test('a shared predictor is a hint only, including a final partial group of four words', () => {
+  const group = {};
+  let s = 819919;
+  const random = () => {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    return (s / 4294967296 - 0.5) * 2;
+  };
+  const n = 2 + 2 * 512 + 32 * (3 + 33) + 33 * 3;
+  const center = Array.from({ length: n }, random);
+  for (let j = 0; j < 27; j++) {
+    const b = Buffer.alloc(n * 4);
+    b.write('PGN1');
+    b.writeUInt16LE(32, 4);
+    b.writeUInt16LE(512, 6);
+    for (let i = 2; i < n; i++) b.writeFloatLE(center[i] + 0.02 * random(), i * 4);
+    group['sample' + j] = b;
+  }
+  const packed = JSON.parse(JSON.stringify(packGroup(group)));
+  const selected = Object.keys(packed).filter((k) => packed[k][2] === 11);
+  assert.ok(selected.length > 1);
+  const key = packed[selected[0]][0];
+  const decode = groupDecoder(packed);
+  for (const k of [key, ...selected, key, ...Object.keys(group)]) {
+    const bytes = decode(k);
+    assert.deepEqual(Buffer.from(bytes), group[k]);
+    bytes.fill(0);
+  }
+  const { raw, guide } = packed[key];
+  const reject = (entry) => {
+    const read = groupDecoder({ ...packed, [key]: entry });
+    assert.throws(() => read(selected[0]), /weight hints/);
+    assert.deepEqual(Buffer.from(read(key)), group[key]);
+  };
+  reject(raw);
+  const codes = Buffer.from(decodePairs(guide));
+  reject({ raw, guide: encodePairs(codes.subarray(0, -1)) });
+  for (const [at, value] of [
+    [0, 65535],
+    [8, 0],
+    [26, n - 1],
+    [26, n + 1],
+  ]) {
+    const corrupt = Buffer.from(codes);
+    corrupt.writeUInt16LE(value, at);
+    reject({ raw, guide: encodePairs(corrupt) });
+  }
+  codes.writeFloatLE(NaN, 4);
+  reject({ raw, guide: encodePairs(codes) });
+});
