@@ -6,6 +6,10 @@ Download the [interactive plots](https://github.com/255BITS/musical-screensavers
 
 ![Original checkpoint, 1.0 release and new ParticleGAN reindeer](../previews/reindeer.png)
 
+## Overtones experiments
+
+[Hear the same networks that move the picture](overtones.md) and [compare training lengths on a fixed musical gesture](conditioning.md). The 1.12 library below is the reference for the comparisons.
+
 ## Gravity in 1.12
 
 [Gravity](gravity.md) measures the weight of each letter's particles and feeds the proposed motion into two more networks, first in neighbouring pairs and then across a word. A second set learns how that movement bends light and excites the played section of a song. See the failed rotation trial, the retrained discriminator, the same phrases played with the coupling removed and the effect of changing just the music, light or mass.

@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { ParticleGAN } from '../src/transport/network.js';
 import { Hammers, performer } from '../src/radio/attack.js';
 import { phrase, record } from '../training/attacks.mjs';
+import { random } from '../src/random.js';
+const uneven = process.argv.includes('--uneven');
 const valid = process.argv.includes('--valid');
 const broad = process.argv.includes('--broad');
 const unmarked = process.argv.includes('--unmarked');
@@ -32,15 +34,30 @@ function check(folder, fps) {
     const detector = new Hammers(hear, 121 + j * 47, felt);
     const notes = ticks.map((note) => ({ ...note, done: false }));
     for (const note of notes) truth[note.lane]++;
+    // Two independent clocks. A late display frame can miss a packet,
+    // or a recent packet can still be in transit for the next frame.
+    // Keep exactly the same timing trace across competing generators.
+    const elapsed = random(971 + j);
+    const delivery = random(7727 + j);
+    const arrivals = uneven
+      ? frames.map((_, n) => ((n + 1) * 512) / 24000 + 0.012 * delivery())
+      : null;
+    let t = 0, previous = 0, delivered = -1;
     for (let i = 0; ; i++) {
-      const t = i / fps;
-      const k = Math.floor((t * 24000) / 512) - 1;
+      if (!uneven) t = i / fps;
+      else if (i) t += (0.74 + 0.52 * elapsed() + (i % 47 === 0 ? 1 : 0)) / fps;
+      if (arrivals && t < arrivals.at(-1) + 1 / fps) {
+        while (delivered + 1 < arrivals.length && arrivals[delivered + 1] <= t) delivered++;
+      } else if (arrivals) break;
+      const k = arrivals ? delivered : Math.floor((t * 24000) / 512) - 1;
       if (k < 0) continue;
       if (k >= frames.length) break;
       const packet = record(frames[k], true);
       if (broad) delete packet.detail;
       if (unmarked) packet.beat = packet.edge = 0;
-      detector.step(1 / fps, packet, (lane, key, first) => {
+      const dt = uneven ? t - previous : 1 / fps;
+      previous = t;
+      detector.step(dt, packet, (lane, key, first) => {
         if (!first || t < 0.93 || t > 12.21) return;
         const note = notes.find((n) => n.lane === lane && !n.done && t >= n.at && t - n.at < 0.120001);
         if (note) {
@@ -95,6 +112,7 @@ function check(folder, fps) {
 }
 console.log(
   valid ? 'validation' : 'held-out',
+  uneven ? 'variable' : 'fixed',
   'fps reference matched extra missed false F1 p50_ms p95_ms overlap offbeat nuisance'
 );
 const folders = process.argv.slice(2).filter((x) => !x.startsWith('--'));

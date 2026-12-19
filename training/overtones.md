@@ -1,0 +1,50 @@
+# Hearing a note in Overtones
+
+Play the **Overtones** excerpt in the offline lab. The first bar dies away. Listen for the kick in the space that opens up at 1.25 seconds. Try muting the bass response. The same sound plays, the same two pictures meet and the same camera moves. The low wave that crosses the image is gone. Turn it back on and scrub through the strike a frame at a time. Four seconds of music before the excerpt let the meter settle.
+
+## How a note gets into the picture
+
+1. [Hammer](../src/radio/attack.js) hears a packet twice with exactly the same learned style. The second reading keeps the volume, spectrum and slowly changing contrast. We erase the instantaneous rises. The difference between the two outputs estimates how much of the current sound **just started**. Sustained notes can stay loud without producing another flash.
+2. [Felt](felt.mjs) listens for a real attack in the difference. It learned from short recorded mixes of synthesized notes with known starting times. During training some performances lose their twelve fine bands, their beat and edge signals, or both. Four learned rows vote. Each register has its own threshold, release and minimum time before another strike. A later frame can strengthen an existing note.
+3. [Drumhead, Bowed and Brushwire](../src/radio/overtones.js) each play a different impulse response. A single style travels with the note for all 33 time samples. Other strikes can join it. There are 64 positions along each string. A brush can be dying away at one end while its crest is still crossing the other.
+4. [Soundboard](../src/radio/soundboard.js) receives the position and brightness of the material and its geometry relative to three hand-placed sound sources. It writes travel and strength into a 22 × 13 × 4 volume for each scene. Both sides of a transition sample the same strings through their own volumes. [The shader](../src/radio/conduction.js) favours existing edges and colour. It leaves dark space and the camera alone.
+5. [Tremolo](../src/transport/contour.js) hears the strings at nine places along a title. Bass and mids approach from opposite ends. Treble starts in the middle. Each location gets a second hearing with all three instruments at rest. Their difference bends the baseline and changes its light. The letter shapes, spacing and typeface stay fixed. The player receives 108 bytes of string samples, three sets of nine four-byte readings.
+
+The learned particle tables and generators come from adversarial training. The input signals, timing gates, scene locations, wave playback, drawing and mixing are code. There is no additional fit to move individual particles after training. See [the Samara comparison](conditioning.md) for the matched ParticleGAN versions and budgets.
+
+## Does it keep time?
+
+[The attack test](../tools/check-attacks.mjs) plays eight new arrangements through the 24 kHz meter. A match requires the right register within 120 ms **after** the note. Every note can be claimed once. Extra strikes count against precision. The delay is measured to the detector, before screen scanout or audio hardware buffering.
+
+With the first 23,600-step Felt fit, the validation mix contains 400 annotated notes. The uneven test varies frame time by up to 26%, skips an extra frame every 47 frames and adds up to 12 ms of delivery delay to each meter packet. Every candidate receives the same trace. These are synthetic timing tests.
+
+| Display | Meter | Matched | Extra | F1 | Median delay | 95th percentile |
+|---|---|---:|---:|---:|---:|---:|
+| 30 fps | Full | 343 | 8 | .9134 | 38 ms | 56 ms |
+| 30 fps, uneven | Full | 337 | 10 | .9023 | 47 ms | 72 ms |
+| 60 fps, uneven | Full | 342 | 7 | .9132 | 36 ms | 52 ms |
+| 24 fps, uneven | Full | 335 | 9 | .9005 | 49 ms | 75 ms |
+| 30 fps, uneven | Three broad bands and level | 256 | 19 | .7585 | 50 ms | 74 ms |
+
+The simple meter still misses some soft attacks in chords. A beat flag alone cannot light an empty band. [The runtime tests](../tests/overtones.test.mjs) try each isolated register across all 384 learned styles, a held chord after a seek, simultaneous high and low notes and the return of the lettering to rest.
+
+```sh
+node --test tests/overtones.test.mjs
+node tools/check-attacks.mjs --valid
+node tools/check-attacks.mjs --valid --uneven
+node tools/check-attacks.mjs --valid --uneven --broad --unmarked
+```
+
+Omit `--valid` to evaluate separate test arrangements. The [paired frame test](../tools/check-conduction.mjs) also compares what actually gets drawn with and without the strikes. Run it after `node tools/build.mjs --qa`, once with `--all` and once with `--all --canvas`.
+
+## Play the networks back as music
+
+[Overtones](../tools/overtones.py) is six four-bar phrases at 96 bpm. First we record a rhythm section. [The screen's own inference code](../tools/overtones.mjs) plays that recording into the three strings. Two virtual pickups, at positions 8 and 53, turn each string's response into the stereo harmony. We mix those voices with the original performance and run the meter again on the final recording. This last pass is the one you see. Live playback of your own music only changes the picture.
+
+```sh
+python3 -B -m tools.overtones
+npm run lab:crossings
+npm run check:lab
+```
+
+Use `npm run movie:overtones` for the [twelve-scene cut](../tools/cut.mjs) or `npm run player:demo` for the interactive album.
