@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from compare_renewal import improves, select
+from compare_renewal import extended_styles, improves, select
 from renew import GROUPS
 
 STYLES = {"spacing": 0.86, "gap": 1.2, "min_spacing": 0.72, "min_radius": 0.84}
@@ -50,6 +50,47 @@ class ChoiceTests(unittest.TestCase):
             {"speed_ratio": 1.18},
         ):
             self.assertFalse(improves("crossings", base, better | loss))
+
+    def test_a_dense_style_report_can_only_restrict_the_same_generator(self):
+        meta = {"sha256": "a" * 64, "condition_scale": 0.42, "count": 1536}
+        reading = {
+            "sha256": meta["sha256"],
+            "scale": 0.42,
+            "count": 1536,
+            "unique": 1536,
+            "active": 254,
+            "spacing": 0.93,
+            "gap": 1.18,
+            "smallest_radius": 0.80,
+            "smallest_spacing": 0.70,
+        }
+        report = {"split": "valid", "cues": 256, "fits": {"afterglow": reading}}
+        row = extended_styles(report, "afterglow", meta)
+        base = STYLES | {"unique": 1536, "score": 0.24, "valid": 0.24, "extended": row}
+        better = dict(base, score=0.21, valid=0.21)
+        self.assertTrue(improves("response", base, better))
+        for defect in (
+            {"unique": 1535},
+            {"active": 253},
+            {"spacing": 0.4},
+            {"min_spacing": 0.49},
+            {"gap": 1.29},
+        ):
+            self.assertFalse(
+                improves("response", base, better | {"extended": row | defect})
+            )
+        self.assertFalse(improves("response", base, better | {"gap": 1.5}))
+        for wrong in ({"sha256": "b" * 64}, {"condition_scale": 0.2}, {"count": 384}):
+            with self.assertRaises(ValueError):
+                extended_styles(report, "afterglow", meta | wrong)
+        for wrong in (
+            {"split": "holdout"},
+            {"cues": 16},
+            {"fits": {}},
+            {"fits": {"afterglow": reading | {"gap": float("nan")}}},
+        ):
+            with self.assertRaises(ValueError):
+                extended_styles(report | wrong, "afterglow", meta)
 
     def test_spacing_and_response_both_matter(self):
         base = {

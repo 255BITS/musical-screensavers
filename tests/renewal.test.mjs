@@ -44,6 +44,15 @@ test('every Gravity generator has a decision and its intact winner is installed'
       if (group === 'response' || group === 'crossings') {
         assert.ok(run.spacing > 0 && run.gap > 0 && run.min_spacing > 0 && run.min_radius > 0, name);
       }
+      if (run.extended) {
+        const large = run.extended;
+        assert.ok(group === 'crossings' || group === 'response', name);
+        assert.equal(large.cues, 256, name);
+        assert.ok(large.active > 0 && large.active <= large.cues, name);
+        assert.equal(large.active, fits.gravity.extended.active, name);
+        for (const k of ['spacing', 'gap', 'min_spacing', 'min_radius'])
+          assert.ok(Number.isFinite(large[k]) && large[k] >= 0, name);
+      }
       assert.match(run.sha256, /^[0-9a-f]{64}$/);
     }
     if (winner !== 'gravity') {
@@ -60,6 +69,15 @@ test('every Gravity generator has a decision and its intact winner is installed'
         assert.ok(pick.gap <= 1.04 * fits.gravity.gap, name);
         assert.ok(pick.min_spacing >= 0.75 * fits.gravity.min_spacing, name);
         assert.ok(pick.min_radius >= 0.75 * fits.gravity.min_radius, name);
+        if (fits.gravity.extended) {
+          const a = fits.gravity.extended,
+            b = pick.extended;
+          assert.equal(b.unique, group === 'response' ? 1536 : 384, name);
+          assert.ok(Math.abs(1 - b.spacing) <= Math.abs(1 - a.spacing) + 0.04, name);
+          assert.ok(b.gap <= 1.04 * a.gap, name);
+          assert.ok(b.min_spacing >= 0.75 * a.min_spacing, name);
+          assert.ok(b.min_radius >= 0.75 * a.min_radius, name);
+        }
       }
     }
   }

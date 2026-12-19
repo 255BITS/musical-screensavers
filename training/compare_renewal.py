@@ -163,6 +163,41 @@ def inspect(group, folder, name, meta):
     }
 
 
+def extended_styles(report, name, meta):
+    """Check the provenance of a larger, separately computed validation pass."""
+    if report.get("split") != "valid" or report.get("cues") != 256:
+        raise ValueError("Need a 256-cue validation report")
+    sample = report["fits"].get(name, {})
+    if (
+        sample.get("sha256") != meta["sha256"]
+        or sample.get("scale") != meta.get("condition_scale", 1)
+        or sample.get("count") != meta["count"]
+        or not 0 < sample.get("active", 0) <= report["cues"]
+    ):
+        raise ValueError(f"Different generator or missing readings for {name}")
+    record = {
+        "cues": report["cues"],
+        "active": sample["active"],
+        "unique": sample["unique"],
+        "spacing": sample["spacing"],
+        "gap": sample["gap"],
+        "min_spacing": sample["smallest_spacing"],
+        "min_radius": sample["smallest_radius"],
+    }
+    if not all(np.isfinite(v) and v >= 0 for v in record.values()):
+        raise ValueError(f"Invalid style report for {name}")
+    return record
+
+
+def retains_styles(base, row):
+    return (
+        abs(row["spacing"] - 1) <= abs(base["spacing"] - 1) + 0.04
+        and row["gap"] <= 1.04 * base["gap"]
+        and row["min_spacing"] >= 0.75 * base["min_spacing"]
+        and row["min_radius"] >= 0.75 * base["min_radius"]
+    )
+
+
 def improves(group, base, row):
     """Test scores cannot affect this decision."""
     if row["score"] >= base["score"]:
@@ -200,13 +235,17 @@ def improves(group, base, row):
     # clusters can pass both the uniqueness and marginal variation checks.
     # Keep the local spacing and coverage tests independent of the song
     # used for the final report. All ratios use fresh validation styles.
-    if (
-        abs(row["spacing"] - 1) > abs(base["spacing"] - 1) + 0.04
-        or row["gap"] > 1.04 * base["gap"]
-        or row["min_spacing"] < 0.75 * base["min_spacing"]
-        or row["min_radius"] < 0.75 * base["min_radius"]
-    ):
+    if not retains_styles(base, row):
         return False
+    if "extended" in base or "extended" in row:
+        trial = row["extended"]
+        reference = base["extended"]
+        if (
+            trial["active"] != reference["active"]
+            or trial["unique"] != (384 if group == "crossings" else 1536)
+            or not retains_styles(reference, trial)
+        ):
+            return False
     if group == "crossings":
         return (
             row["unique"] == 384
@@ -259,6 +298,7 @@ def compare(args):
             if args.out.resolve().is_relative_to(folder.resolve()):
                 raise ValueError("Choose an independent staging folder")
     rows = {}
+    extra = {}
     for group, base in library(args.baseline):
         name = base["name"]
         if group not in args.groups or (args.names and name not in args.names):
@@ -303,6 +343,12 @@ def compare(args):
             for label, report in fits.items():
                 for field in ("gap", "offset", "spacing"):
                     report[field] = details[label][field]
+        if args.style_reports and group in {"crossings", "response"}:
+            for label, (_, meta) in sources.items():
+                if label not in extra:
+                    path = args.style_reports / (label + ".json")
+                    extra[label] = json.loads(path.read_text())
+                fits[label]["extended"] = extended_styles(extra[label], name, meta)
         winner = select(group, fits)
         choice = sources[winner][1]
         gate = {}
@@ -370,5 +416,10 @@ if __name__ == "__main__":
         "--ink-report",
         type=Path,
         help="Reuse matching four-draw validation measurements from ink_audit.py",
+    )
+    parser.add_argument(
+        "--style-reports",
+        type=Path,
+        help="Also require 256-cue validation from style_audit.py. Supply a directory containing gravity.json and a report per candidate folder.",
     )
     compare(parser.parse_args())

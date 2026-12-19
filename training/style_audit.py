@@ -112,6 +112,7 @@ def audit(folder, name, split="holdout", *, n_cues=CUES, device="cpu"):
     results = compare(generated, reference(), reference(), device=device)
     return dict(
         sha256=meta["sha256"],
+        scale=scale,
         unique=unique,
         count=count,
         **{k: round(v, 6) for k, v in results.items()},
@@ -158,7 +159,7 @@ def main():
         result = audit(
             args.models, name, args.split, n_cues=args.cues, device=args.device
         )
-        print(name, *list(result.values())[1:], flush=True)
+        print(name, *list(result.values())[2:], flush=True)
         rows[name] = result
     if args.out:
         lines = [

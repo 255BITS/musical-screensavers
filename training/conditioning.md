@@ -105,6 +105,27 @@ python -B training/style_audit.py --models models --split holdout --cues 256 --o
 
 The 16-cue validation run is used in [library selection](compare_renewal.py). The second command is a separate diagnostic after selection. Add `--device cuda:0` to move its all-pairs distance calculations to a GPU. Sampling and model playback remain on the CPU. See [the tests](test_style_audit.py) for a deliberately clustered generator with 384 unique outputs.
 
+### Rechecking the rare cues
+
+For the library comparison we repeat the style checks with **256 validation cues** after the ordinary sixteen. The first sample is unchanged. A network has to pass both. The larger check can only veto a candidate. A second set of 256 holdout cues is for reporting after selection.
+
+This matters even if the generative output is different on every single row. Billow brings lettering into seven scenes. In a direct refit on 0.19, its average spacing on sixteen cues was 0.869 against 0.903 for Gravity. That loss of 0.035 was inside the 0.04 allowance. On 256 cues the same two fits scored 0.843 and 0.886. This time the difference exceeded the allowance. There were 384 distinct answers at every cue in both runs.
+
+To repeat the check on the two full libraries, first collect the ordinary refits as described in [the training guide](README.md#splitting-training-between-machines). The device argument only affects distance calculations. Omit it to run on CPU. Each matrix is limited to 32 MiB for these networks.
+
+```sh
+mkdir -p build/checks
+python3 -B training/style_audit.py --models build/gravity-library/models \
+    --split valid --cues 256 --device cuda:0 --out build/checks/gravity.json
+python3 -B training/style_audit.py --models build/candidates \
+    --split valid --cues 256 --device cuda:1 --out build/checks/candidates.json
+python3 -B training/compare_renewal.py --baseline build/gravity-library \
+    --groups crossings response --candidates build/candidates \
+    --style-reports build/checks --report build/conditional.json
+```
+
+Add one report named after each additional candidate directory. Each must have the requested generator's digest, condition scale, number of rows and validation split. The comparison refuses incomplete reports. In the [full ledger](renewal.json) look for `extended` on each conditional fit.
+
 ## Afterglow and the missing gestures
 
 [![The same attack passing through three Afterglow generators](../previews/afterglow.png)](../previews/afterglow.html)
