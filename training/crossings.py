@@ -83,6 +83,7 @@ def observations(kind, split):
         **dict.fromkeys((f"release{i}" for i in range(len(settling.MEDIA))), 32),
         "attacks": 48,
         "felt": 24,
+        "antiphon": 16,
         **dict.fromkeys(("strikes0", "strikes1", "strikes2"), 10),
         "memory": 32,
         "sound": 4,

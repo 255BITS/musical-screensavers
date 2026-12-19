@@ -12,6 +12,7 @@ import torch
 STRINGS = ("drumhead", "bowed", "brushwire")
 SOURCES = {
     "hammer": "attack-pairs",
+    "antiphon": "ensemble-attacks",
     "tremolo": "string-pressure",
     **dict.fromkeys(STRINGS, "generated-strikes"),
 }
@@ -123,6 +124,15 @@ def hearing_pair(rows, material, mute):
 
 
 def draw(name, split, rng, count, sample, observations):
+    if name == "antiphon":
+        # D hears the played note and the same attack after a long rest.
+        # It can judge the change in gesture without changing the pitch,
+        # strength, instrument or sampled style between hearings.
+        heard = sample(observations(name, split))
+        alone = heard.clone()
+        alone[:, 2] = alone[:, 10] = 0
+        alone[:, 6:10] = -1
+        return heard, alone
     if name == "tremolo":
         sample_rows = sample(performances(split))
         material = torch.rand(count, 1, generator=rng) * 2 - 1
@@ -161,6 +171,64 @@ def target(name, x, style):
     if name == "tremolo":
         return resonator(x, style)
     a, b, c, d, e, f = style.unbind(1)
+    if name == "antiphon":
+        (
+            lane,
+            pitch,
+            step,
+            attack,
+            contrast,
+            balance,
+            same,
+            left,
+            right,
+            regular,
+            rush,
+            direction,
+            weight,
+            colour,
+            snap,
+            echo,
+        ) = x.unbind(1)
+        # A distribution of eight movement controls, never coordinates
+        # in any specific scene. A run stays close and light. A gap makes
+        # room for a longer reach. An answering voice picks up the gesture
+        # from another register. A pitch change can reverse a sweep.
+        neighbour = torch.maximum(left, right)
+        run = 0.74 * same + 0.26 * regular
+        call = neighbour - 0.44 * same
+        bend = step + 0.38 * pitch
+        controls = (
+            -0.88 * run - 0.30 * rush + 0.18 * weight + 0.36 * a + 0.24 * b,
+            0.39 * lane
+            + 0.54 * same
+            + 0.31 * snap
+            - 0.28 * attack
+            + 0.29 * c
+            - 0.27 * b,
+            1.18 * bend + 0.29 * direction - 0.38 * balance + 0.32 * d + 0.35 * e,
+            0.77 * bend + 0.48 * colour + 0.38 * (right - left) + 0.43 * d - 0.33 * a,
+            0.66 * echo
+            - 0.48 * regular
+            + 0.37 * contrast
+            - 0.29 * snap
+            + 0.39 * f
+            + 0.21 * c,
+            1.46 * call + 0.38 * (right + left) + 0.43 * e + 0.27 * b,
+            -0.63 * same
+            - 0.46 * rush
+            - 0.24 * lane
+            + 0.28 * weight
+            + 0.31 * a
+            - 0.24 * f,
+            0.49 * attack
+            + 0.31 * contrast
+            - 0.48 * run
+            - 0.47 * neighbour
+            + 0.33 * b
+            - 0.19 * c,
+        )
+        return torch.stack(controls, 1).tanh()
     if name in STRINGS:
         # The skin pushes and springs back, a bow draws a line across
         # a surface and the brush sends two much shorter ripples down it.

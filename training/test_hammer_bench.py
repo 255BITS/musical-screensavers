@@ -9,13 +9,20 @@ from hammer_bench import Solver, compatible, pack, unpack
 
 
 class JacobiTest(unittest.TestCase):
-    def test_only_two_observed_layouts_are_candidates(self):
-        self.assertTrue(compatible(torch.empty(48, 48, dtype=torch.float64), 8))
-        self.assertTrue(compatible(torch.empty(64, 48, 48), 8))
-        self.assertFalse(compatible(torch.empty(48, 48), 8))
-        self.assertFalse(compatible(torch.empty(64, 48, 48), 7))
-        self.assertFalse(compatible(torch.empty(64, 48, 48, dtype=torch.float64), 8))
-        self.assertFalse(compatible(torch.empty(64, 48, 48, device="meta"), 8))
+    def test_only_observed_hammer_and_antiphon_layouts_are_candidates(self):
+        for n in (48, 56, 88):
+            with self.subTest(width=n):
+                self.assertTrue(compatible(torch.empty(n, n, dtype=torch.float64), 8))
+                self.assertTrue(compatible(torch.empty(64, n, n), 8))
+                self.assertFalse(compatible(torch.empty(n, n), 8))
+                self.assertFalse(compatible(torch.empty(64, n, n), 7))
+                self.assertFalse(compatible(torch.empty(63, n, n), 8))
+                self.assertFalse(
+                    compatible(torch.empty(64, n, n, dtype=torch.float64), 8)
+                )
+                self.assertFalse(compatible(torch.empty(64, n, n, device="meta"), 8))
+        self.assertFalse(compatible(torch.empty(64, 56, 88), 8))
+        self.assertFalse(compatible(torch.empty(64, 64, 64), 8))
 
     def test_four_lanes_follow_independent_inputs(self):
         x = torch.arange(64 * 48 * 48).reshape(64, 48, 48).mT
@@ -52,17 +59,18 @@ class JacobiTest(unittest.TestCase):
 
         solver = Solver(zero_eigh_symmetric, compare=True)
         rng = torch.Generator().manual_seed(209)
-        for batch, dtype in (((), torch.float64), ((64,), torch.float32)):
-            x = torch.randn((*batch, 48, 48), generator=rng, dtype=dtype)
-            if batch:
-                x[0].zero_()
-                x[1] = torch.eye(48)
-                x[2] = x[2].triu(8)
-                x[3] *= 1e-22
-                x[4] *= 1e18
-            original = x.clone()
-            vals, vectors = solver(x.mT)
-            self.assertTrue(torch.isfinite(vals).all())
-            self.assertTrue(torch.isfinite(vectors).all())
-            self.assertTrue(torch.equal(x, original))
-        self.assertEqual((solver.calls, solver.matrices), (2, 65))
+        for n in (48, 56, 88):
+            for batch, dtype in (((), torch.float64), ((64,), torch.float32)):
+                x = torch.randn((*batch, n, n), generator=rng, dtype=dtype)
+                if batch:
+                    x[0].zero_()
+                    x[1] = torch.eye(n)
+                    x[2] = x[2].triu(8)
+                    x[3] *= 1e-22
+                    x[4] *= 1e18
+                original = x.clone()
+                vals, vectors = solver(x.mT)
+                self.assertTrue(torch.isfinite(vals).all())
+                self.assertTrue(torch.isfinite(vectors).all())
+                self.assertTrue(torch.equal(x, original))
+        self.assertEqual((solver.calls, solver.matrices), (6, 195))

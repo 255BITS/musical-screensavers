@@ -23,7 +23,11 @@ from pins import RELEASES
 from train import release_for
 
 KERNEL = Path(__file__).with_name("jacobi.c")
-SHAPES = {(48, 48): torch.float64, (64, 48, 48): torch.float32}
+# Hammer, and the two Antiphon critic widths. All run the same
+# eight sweeps with a single matrix or a batch of 64.
+WIDTHS = (48, 56, 88)
+SHAPES = {(n, n): torch.float64 for n in WIDTHS}
+SHAPES.update({(64, n, n): torch.float32 for n in WIDTHS})
 
 
 def native_functions():
@@ -84,11 +88,11 @@ def compatible(mat, sweeps):
 
 
 def pack(x):
-    return x.view(-1, 4, 48, 48).movedim(1, -1).contiguous()
+    return x.view(-1, 4, *x.shape[-2:]).movedim(1, -1).contiguous()
 
 
 def unpack(x):
-    return x.movedim(-1, 1).reshape(-1, 48, 48)
+    return x.movedim(-1, 1).reshape(-1, *x.shape[1:3])
 
 
 class Solver:
@@ -107,21 +111,22 @@ class Solver:
         start = time.perf_counter()
         # Operate only on private, contiguous float64 tensors. Keep the
         # original symmetrization, sort (including tie breaks) and cast.
+        n = mat.size(-1)
         w = mat.double()
-        a = (0.5 * (w + w.mT)).contiguous().view(-1, 48, 48)
+        a = (0.5 * (w + w.mT)).contiguous().view(-1, n, n)
         v = (
-            torch.eye(48, dtype=torch.float64, device="cpu")
+            torch.eye(n, dtype=torch.float64, device="cpu")
             .expand_as(a)
             .clone(memory_format=torch.contiguous_format)
         )
         if len(a) == 1:
-            self.one(a.data_ptr(), v.data_ptr(), 48, 8)
+            self.one(a.data_ptr(), v.data_ptr(), n, 8)
         else:
             ac, vc = pack(a), pack(v)
             if ac.data_ptr() % 32 or vc.data_ptr() % 32:
                 raise RuntimeError("Misaligned temporary matrix")
             for x, y in zip(ac, vc, strict=True):
-                self.four(x.data_ptr(), y.data_ptr(), 48, 8, self.hypot)
+                self.four(x.data_ptr(), y.data_ptr(), n, 8, self.hypot)
             a, v = unpack(ac), unpack(vc)
         diag = a.diagonal(dim1=-2, dim2=-1)
         order = torch.argsort(diag, dim=-1)
