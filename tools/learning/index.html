@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'sha256-STYLE_HASH'; base-uri 'none'; form-action 'none'">
+<title>Samara · ParticleGAN training study</title>
+<style>INLINE_CSS</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <p class="kicker">255BITS &nbsp; / &nbsp; Musical Screensavers</p>
+    <h1>Samara<span>.</span> <small>A title takes flight</small></h1>
+  </div>
+  <div class="choice" role="group" aria-label="Checkpoint">
+    <button data-view="best" aria-pressed="true">Validation pick</button>
+    <button data-view="last" aria-pressed="false">Final step</button>
+  </div>
+</header>
+<div class="tools">
+  <div id="steps" role="group" aria-label="Training steps"><strong>Training steps</strong></div>
+  <label>Plot <select id="metric">
+    <option value="score">Motion error</option>
+    <option value="w1">Projected W₁</option>
+    <option value="velocity_error">Velocity error</option>
+    <option value="center_error">Centre error</option>
+    <option value="spread_error">Spread error</option>
+    <option value="mean_rank">Effective rank</option>
+  </select></label>
+</div>
+<canvas id="curve" width="2200" height="348" aria-label="Held-out measurements at each training length"></canvas>
+<div id="panels"></div>
+<div class="scrub">
+  <button id="play">Play exit</button>
+  <label for="time">Exit phase</label>
+  <input type="range" min="0" max="80" value="27" step="1" id="time">
+  <output id="percent" for="time"></output>
+  <label><input type="checkbox" id="target" checked> Show target</label>
+  <label><input type="checkbox" id="lens"> Follow target at 2.5×</label>
+</div>
+<p class="guide">Each coloured dot is one learned style. Scrub through the same exit in all three networks. The white rings show 384 samples from the distribution the critic learned to recognise. Follow the target to magnify gaps and drift. All three views then track the same centre.</p>
+<details>
+<summary>What is being measured?</summary>
+<p>Samara gives departing letters the turning motion of a winged seed. Here one letter stays at the same place in a word. Each panel runs a complete generator for that moment of the exit. The first two outputs are local movement along two axes. The other six help shape the letter. Every panel receives identical cues from a held-out score. The styles have no assigned partner in the reference cloud.</p>
+<p>The split models give both networks separate inputs for the cue. The joint model joins the cue and the sample in a single tensor. The first two panels isolate the version change, and the last two isolate how the inputs are presented. All use the same initial seed, training stream, model width and phase features.</p>
+<p>Lower error is better. Motion error combines projected W₁, 0.47 times centre error, 0.11 times spread error and 0.085 times velocity error. The curves cover all eight outputs on independent test cues. The validation set chooses the checkpoint every 100 steps. The final step can be worse. Effective rank describes how many directions carry substantial variation at a fixed cue. It has no target score here. The count below each panel is the minimum number of distinct responses in the fixed-cue probes.</p>
+<p>One training seed per condition. These values describe a particular gesture. Other motions can favour another setup. The audio and target samples are built into this file as numbers, and all computation stays on this device.</p>
+<div class="scroll"><table><thead><tr><th>Version</th><th>Budget</th><th>Step</th><th>Score</th><th>W₁</th><th>Velocity</th><th>Centre</th><th>Spread</th><th>Rank</th></tr></thead><tbody></tbody></table></div>
+</details>
+</main><script>INLINE_JS</script>
+</body></html>
