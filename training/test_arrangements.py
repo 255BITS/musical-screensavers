@@ -90,6 +90,46 @@ class NeighborhoodTests(unittest.TestCase):
             torch.testing.assert_close(original[:, :-2], result[:, :-2])
             torch.testing.assert_close(original[:, -2:] * weight, result[:, -2:])
 
+    def test_closest_poses_change_one_channel_in_local_batches(self):
+        rng = torch.Generator().manual_seed(162)
+        x = torch.rand(128, 12, generator=rng, requires_grad=True)
+        for suffix, base in (("", "neighbors"), ("-cross", "cross")):
+            old = Neighborhood(base)(x)
+            sensitive = Neighborhood("peak" + suffix)(x)
+            for mode in ("peak", "peak-scaled", "gain"):
+                d = Neighborhood(mode + suffix)
+                rows = d(x)
+                independent = torch.cat([d(group) for group in x.split(64)])
+                torch.testing.assert_close(rows, independent)
+                self.assertEqual(rows.shape, old.shape)
+                torch.testing.assert_close(old[:, :25], rows[:, :25])
+                torch.testing.assert_close(old[:, 26:], rows[:, 26:])
+                expect = old if mode == "gain" else sensitive
+                torch.testing.assert_close(
+                    rows[:, 25], expect[:, 25] * (1 if mode == "peak" else 1.55)
+                )
+            diffs = x[0] - x[1:64]
+            weights = torch.exp(-8 * diffs.square().mean(1))
+            torch.testing.assert_close(sensitive[0, 25], weights.norm(p=6))
+            self.assertLess(
+                float(sensitive[0, 25].detach()), float(old[0, 25].detach())
+            )
+            sensitive[:, 25].mean().backward()
+        self.assertTrue(torch.isfinite(x.grad).all())
+        self.assertTrue(torch.all(x.grad.norm(dim=-1) > 0))
+
+    def test_a_shell_cannot_hide_a_close_pair(self):
+        # Six entries at affinity 1/sqrt(6) have the same second norm
+        # as one neighbour at unit affinity. Their sixth norms differ.
+        x = torch.full((2, 64, 12), 8.0)
+        x[:, 0] = 0
+        x[0, 1] = 0
+        x[1, 1:7] = (torch.log(torch.tensor(6.0)) / 16).sqrt()
+        old = Neighborhood("cross")(x.flatten(0, 1))[::64, 25]
+        near = Neighborhood("peak-cross")(x.flatten(0, 1))[::64, 25]
+        torch.testing.assert_close(old[0], old[1])
+        self.assertGreater(near[0].item(), 1.7 * near[1].item())
+
     def test_listening_replays_the_row_race_without_itself(self):
         points = torch.rand(64, 12, generator=torch.Generator().manual_seed(842))
         for name in ("medusa", "mischief", "setlist"):

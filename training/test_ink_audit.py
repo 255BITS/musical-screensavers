@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from ink_audit import compare, distances, score_mark, spacing
+from ink_audit import compare, distances, score_mark, spacing, summary
 from inkstudy import ALL, plan, studies
 from letterpress import Mark
 
@@ -39,6 +39,19 @@ class InkAuditTests(unittest.TestCase):
                 if mode != "gravity"
             },
         )
+
+    def test_partial_mark_counts_and_exact_limits(self):
+        a = {"gap": 2, "spacing": 0.5, "offset": 1}
+        b = {"gap": 2.1, "spacing": 0.4, "offset": 1.2}
+        old, new = summary(
+            {"marks": {"x": {"gravity": a}, "y": {"gravity": b, "released": a}}}
+        )
+        self.assertEqual(old["marks"], 2)
+        self.assertEqual(old["either"], 1)
+        self.assertEqual(old["gap"], 2.05)
+        self.assertEqual(old["spacing"], 0.45)
+        self.assertEqual(new["marks"], 1)
+        self.assertEqual(new["either"], 0)
 
     def test_self_never_counts_but_duplicates_do(self):
         values = torch.tensor([[0.75, 0.8], [0.75, 0.8], [0.75, 0.800001]])

@@ -597,7 +597,21 @@ def voicing(cues, poses, eye, name):
     return torch.cat((tilt, close.transpose(1, 2)), -1).reshape(-1, 32)
 
 
+# Keep D's width, the generator, initialization and batch exactly the
+# same. Only the second density coordinate changes. A sixth norm gives
+# the closest approach more weight than a shell of moderately near poses.
+# Run the same gain on the original norm to isolate the change of shape.
+PEAKS = {
+    "peak": (6, 1.0),
+    "peak-cross": (6, 1.0),
+    "peak-scaled": (6, 1.55),
+    "peak-scaled-cross": (6, 1.55),
+    "gain": (2, 1.55),
+    "gain-cross": (2, 1.55),
+}
+
 GROUPED = (
+    *PEAKS,
     "phrasing",
     "voicing",
     "sensitivity",
@@ -658,7 +672,13 @@ class Neighborhood(nn.Module):
         unseen = torch.eye(group, device=points.device, dtype=points.dtype)
         nearby = torch.exp(-8 * local) * (1 - unseen)
         density = nearby.sum(-1).reshape(count, 1) / (max(group - 1, 1) * 0.08)
-        peak = nearby.square().sum(-1).add(1e-6).sqrt().reshape(count, 1)
+        power, gain = PEAKS.get(self.features, (2, 1.0))
+        if power == 6:
+            peak = nearby.pow(6).sum(-1).add(1e-18).pow(1 / 6).reshape(count, 1)
+        else:
+            peak = nearby.square().sum(-1).add(1e-6).sqrt().reshape(count, 1)
+        if gain != 1:
+            peak = peak * gain
         squares = (
             0.72 * points.square()
             if self.features != "density"
@@ -700,6 +720,9 @@ class Neighborhood(nn.Module):
             )
         if self.features in {
             "cross",
+            "peak-cross",
+            "peak-scaled-cross",
+            "gain-cross",
             "forte",
             "listening",
             "silent",

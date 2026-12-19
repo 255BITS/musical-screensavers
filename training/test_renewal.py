@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from compare_renewal import extended_styles, improves, rejection, select
+from compare_renewal import export_choice, extended_styles, improves, rejection, select
 from renew import GROUPS
 
 STYLES = {"spacing": 0.86, "gap": 1.2, "min_spacing": 0.72, "min_radius": 0.84}
@@ -173,6 +173,42 @@ class ChoiceTests(unittest.TestCase):
         self.assertFalse(improves("points", base, dict(new, coverage=0.95)))
         self.assertFalse(improves("points", base, dict(new, precision=0.95)))
 
+    def test_export_veto_does_not_rerank_or_replace_a_failed_baseline(self):
+        good = {
+            "aligned": 0.82,
+            "center_alignment": 0.92,
+            "shuffled": 0.01,
+            "center_error": 0.05,
+            "spread_error": 0.08,
+            "variation": 1.08,
+            "velocity_error": 0.20,
+            "speed_ratio": 0.95,
+        }
+        base = {"temporal": 3.2, "holdout": good}
+        self.assertEqual(export_choice("crossings", "first", base, base), ("first", {}))
+        for field, value in (
+            ("spread_error", 0.12),
+            ("center_error", 0.13),
+            ("variation", 1.16),
+            ("velocity_error", 0.57),
+            ("aligned", 0.58),
+            ("shuffled", -0.05),
+            ("center_alignment", 0.77),
+            ("speed_ratio", 0.8),
+        ):
+            trial = dict(base, holdout=good | {field: value})
+            with self.subTest(field=field):
+                winner, details = export_choice("crossings", "first", base, trial)
+                self.assertEqual(winner, "gravity")
+                self.assertEqual(details["failed_export"], "first")
+                self.assertTrue(details["export_issue"])
+                with self.assertRaises(ValueError):
+                    export_choice("crossings", "gravity", trial, trial)
+        still = dict(base, temporal=0, holdout=dict(good, speed_ratio=0))
+        self.assertEqual(
+            export_choice("crossings", "first", base, still), ("first", {})
+        )
+
     def test_recorded_choices_replay_for_every_family(self):
         rows = json.loads(Path(__file__).with_name("renewal.json").read_text())
         self.assertEqual({row["group"] for row in rows.values()}, set(GROUPS))
@@ -187,7 +223,8 @@ class ChoiceTests(unittest.TestCase):
                     )
             pick = select(row["group"], fits)
             if "failed_export" in row:
-                self.assertEqual(row["group"], "marks", name)
+                self.assertIn(row["group"], ("marks", "crossings"), name)
+                self.assertTrue(row["export_issue"], name)
                 self.assertEqual(row["failed_export"], pick, name)
                 self.assertNotEqual(pick, "gravity", name)
                 pick = "gravity"

@@ -2,7 +2,8 @@
 
 The 1.12 library is immutable input. A candidate must improve validation,
 with family-specific guards for spacing, motion and missing strokes. Test
-values are printed for review only. Rescore the chosen exports separately.
+scores never rank fits. A selected crossing or mark that fails the fixed
+player checks reverts directly to the previous release.
 """
 
 import argparse
@@ -305,6 +306,49 @@ def select(group, fits):
     )
 
 
+def check_motion_export(meta):
+    """Apply the fixed player limits in tests/models.test.mjs after selection."""
+    h = meta["holdout"]
+    if not (
+        h["aligned"] > 0.58
+        and h["center_alignment"] > 0.77
+        and abs(h["shuffled"]) < 0.05
+    ):
+        raise ValueError("The exported motion lost its alignment with the cue.")
+    if not h["spread_error"] < 0.12:
+        raise ValueError(
+            f"Spread error reached {h['spread_error']:.5f} on the export test. "
+            "It must stay below 0.12."
+        )
+    if not (h["center_error"] < 0.13 and abs(h["variation"] - 1) < 0.15):
+        raise ValueError("The centre or variation failed the motion export test.")
+    if meta.get("temporal") and not (
+        h["velocity_error"] < 0.56 and abs(h["speed_ratio"] - 1) < 0.16
+    ):
+        raise ValueError("The speed or velocity failed the motion export test.")
+
+
+def export_choice(group, winner, base, choice, layout=None):
+    """Veto an unsafe export once. Never use a test result to rank challengers."""
+    if group not in ("marks", "crossings"):
+        return winner, {}
+
+    def check(meta):
+        if group == "crossings":
+            check_motion_export(meta)
+        else:
+            check_export(meta["name"], meta, layout)
+
+    try:
+        check(choice)
+    except ValueError as exc:
+        if winner == "gravity":
+            raise
+        check(base)
+        return "gravity", {"failed_export": winner, "export_issue": str(exc)}
+    return winner, {}
+
+
 def compare(args):
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
@@ -386,18 +430,9 @@ def compare(args):
                     record["rejected"] = failure
         winner = select(group, fits)
         choice = sources[winner][1]
-        gate = {}
-        if group == "marks":
-            try:
-                check_export(name, choice, layout.get(name))
-            except ValueError:
-                # Print safety check after selection. Do not search test
-                # scores for a different challenger when an export fails.
-                if winner == "gravity":
-                    raise
-                gate = {"failed_export": winner}
-                winner = "gravity"
-                check_export(name, base, layout.get(name))
+        winner, gate = export_choice(
+            group, winner, base, choice, layout.get(name) if group == "marks" else None
+        )
         if args.out:
             stage = args.out / ("marks" if group == "marks" else "models")
             stage.mkdir(parents=True, exist_ok=True)

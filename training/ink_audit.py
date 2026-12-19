@@ -7,6 +7,7 @@ runs after training. Neither the mask nor the reference clouds enter G.
 import argparse
 import hashlib
 import json
+import statistics
 from pathlib import Path
 
 import numpy as np
@@ -113,14 +114,22 @@ def score_mark(
 
 def audit(args, masks):
     originals, meta = open_book(masks, args.baseline)
+    packed = open_book(masks, args.packed) if args.packed is not None else None
     sources = {folder.name: folder for folder in args.candidates}
-    if len(sources) != len(args.candidates) or "gravity" in sources:
+    if (
+        len(sources) != len(args.candidates)
+        or "gravity" in sources
+        or (packed and "released" in sources)
+    ):
         raise ValueError("Give each experiment its own directory name")
     result = {}
     for name in args.names or originals:
         base = meta[name]
         raw = {"gravity": originals[name]}
         records = {"gravity": base}
+        if packed:
+            raw["released"] = packed[0][name]
+            records["released"] = packed[1][name]
         for label, folder in sources.items():
             source = folder / f"{name}.json"
             if not source.exists():
@@ -147,10 +156,33 @@ def audit(args, masks):
     return {"split": args.split, "repeats": args.repeats, "marks": result}
 
 
+def summary(table):
+    """Count one defect per mark even when it fails both checks."""
+    marks = table["marks"].values()
+    for label in dict.fromkeys(key for fits in marks for key in fits):
+        rows = [fits[label] for fits in marks if label in fits]
+        yield {
+            "name": label,
+            "marks": len(rows),
+            **{
+                key: round(statistics.median(r[key] for r in rows), 6)
+                for key in ("gap", "offset", "spacing")
+            },
+            "wide_gaps": sum(r["gap"] > 2 for r in rows),
+            "crowded": sum(r["spacing"] < 0.5 for r in rows),
+            "either": sum(r["gap"] > 2 or r["spacing"] < 0.5 for r in rows),
+        }
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--baseline", type=Path, default=Path("build/gravity-library"))
-    p.add_argument("--candidates", nargs="+", type=Path, required=True)
+    p.add_argument("--candidates", nargs="+", type=Path, default=[])
+    p.add_argument(
+        "--packed",
+        type=Path,
+        help="Compare a released alphabet and stamps from this checkout",
+    )
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--split", choices=SEEDS, default="valid")
     p.add_argument("--masks", type=Path, default=Path("build/marks.npz"))
@@ -158,8 +190,13 @@ if __name__ == "__main__":
     p.add_argument("--repeats", type=int, default=4)
     p.add_argument("--device", type=torch.device, default=torch.device("cpu"))
     args = p.parse_args()
+    if args.packed is None and not args.candidates:
+        p.error("Provide --packed or --candidates")
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     with np.load(args.masks) as masks:
         table = audit(args, masks)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(table, allow_nan=False, indent=2) + "\n")
+    for row in summary(table):
+        print(row)

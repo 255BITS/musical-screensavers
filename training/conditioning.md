@@ -149,6 +149,12 @@ python3 -B training/compare_renewal.py --baseline build/gravity-library \
 
 Add one report named after each additional candidate directory. Each must have the requested generator's digest, condition scale, number of rows and validation split. The comparison refuses incomplete reports. In the [full ledger](renewal.json) look for `extended` on each conditional fit.
 
+### Checking the export
+
+We pick one challenger on validation, then run the [existing player checks](../tests/models.test.mjs) on its export. Rubato and Undertow both chose `contrast` on validation. On different music their spread errors were .13053 and .12074, just above the player limit of .12. The [exporter](compare_renewal.py) restored Gravity for each. A failed check cannot promote a runner-up. Open either name in the [curve viewer](../previews/steps.html) to see the veto.
+
+Finally we replayed the **111 exported conditional networks** on 256 held-out cues per network. Both 1,536-row responses and all 109 of the 384-row networks kept every row distinct on every active cue. That is 11,501,568 outputs. The lowest spacing ratio on any single cue was .551 and the smallest radius ratio was .718, both for Felt. Even with no exact duplicates, a particular cue can still produce a tighter cluster of gestures than the reference.
+
 ## Afterglow and the missing gestures
 
 [![The same attack passing through three Afterglow generators](../previews/afterglow.png)](../previews/afterglow.html)
@@ -239,7 +245,31 @@ The player keeps the original Medusa. At eight times the original budget, the `a
 | Voicing | 12,800 | 12,800 | .03047 | .915 | 1.097 | .820 |
 | Zero control | 12,800 | 11,400 | .03044 | .723 | 1.020 | .783 |
 
-Add `--steps 12800` to the earlier command with each of `cross`, `answer`, `voicing` and `null32`. We use spacing, gap and alignment for selection. Alignment is the cosine between the generated and reference responses on the validation score, after subtracting each channel's mean. Only the W₁ column uses independent test examples. These are single-seed comparisons.
+Add `--steps 12800` to the earlier command with each of `cross`, `answer`, `voicing` and `null32`. We use spacing, gap and alignment for selection. We measure alignment by subtracting each channel's mean and taking the cosine between the two responses. The table averages the results for synthetic cues and the validation music. Only the W₁ column uses independent test examples. These are single-seed comparisons.
+
+### Can the critic hear two almost identical poses?
+
+For Medusa the shorter `cross` run got the test error down to .0302, but its nearest poses sat at .764 of the reference distance. Gravity reached .809. We tried to make a crowded pair easier to hear without changing the number of inputs or the starting weights.
+
+[The critic](dynamics.py) gives a pair of rows a weight of exp(−8d²), where d² is the mean squared difference over their coordinates. A row gets no vote for itself. Keep the sum over its 63 neighbours. For the second statistic, try a sixth norm in place of the usual Euclidean norm. This gives close neighbours more influence. We also tried increasing the gain of that channel by 55%, with and without the change of norm.
+
+| Medusa, 3,200 steps | Test W₁ ↓ | Alignment ↑ | Local spacing (ideal 1) |
+| --- | ---: | ---: | ---: |
+| Euclidean | .03022 | .885 | .764 |
+| Sixth norm | .02539 | .904 | .717 |
+| Euclidean with gain | .03163 | .856 | .774 |
+| Sixth norm with gain | .02720 | .852 | .739 |
+
+The sixth norm produced a better musical match and **more crowding**. All three variants failed the spacing check for Medusa. On five other directors they failed to improve the overall validation score. We kept all six originals. These trials use the original seed for each director.
+
+```sh
+for view in peak gain peak-scaled; do
+    python -B training/renew.py --baseline build/study/v112 --groups motion \
+        --critic "$view" --names octopus cuttle julia --out "build/study/$view"
+    python -B training/renew.py --baseline build/study/v112 --groups motion \
+        --critic "$view-cross" --names medusa stardust eclipse --out "build/study/$view-cross"
+done
+```
 
 ## Which crossing plays next?
 
@@ -278,6 +308,48 @@ For the longer games, add `--steps 32800` or `--steps 49200`. Use `--style-criti
 
 [Selection](compare_renewal.py) also runs the validation replay in Node. A lower error on the twelve real-valued scores can make the winning choice worse. We require lower total variation for both the opening and alternate distributions and at least as many effective choices as in Gravity. All the original coverage, variation and score checks still apply. These extra checks were added after seeing the mismatch on the validation pairs. No test pairs enter selection.
 
+### Which router survived the replay?
+
+The player keeps Gravity. We tested 27 challengers, including the same six-coordinate and eight-coordinate generators at longer budgets. The table shows a few revealing cases. The first three numbers measure error. Smaller is better. In the last two columns larger numbers mean more effective choices.
+
+| Segue on validation | Score | Opening | After three exclusions | Opening choices | Remaining choices |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gravity | .09641 | .1381 | .1571 | 3.32 | 3.80 |
+| First refit | .09633 | .1410 | .1554 | 3.26 | 3.77 |
+| Five places | .09117 | .1284 | .1485 | 3.40 | 3.84 |
+| Five places with blended inputs | .10655 | .1033 | .1158 | 3.72 | 4.10 |
+| Eight coordinates with runoff | .09428 | .1232 | .1313 | 3.37 | 3.76 |
+
+Five places won on the distribution of scores but lost too much local spacing at fixed cues. The blended version produced better choices despite a worse score. The wider runoff improved both distributions but left fewer choices after excluding three recent transitions.
+
+We checked the result on **350 different ordered pairs** after selection. Opening and alternate errors were .1450 and .1575 for Gravity, .1449 and .1579 for the first refit, .1104 and .1142 for five places with blended inputs. The discrepancy between predicting a set of scores and predicting the final choice is worth measuring. We kept the existing selection rules for this release.
+
+## Sending a pulse along a title
+
+Watch the jellyfish when a title arrives. [Mantle](../src/transport/materials.js) controls the arriving letters and Effervescence carries the disturbance into the surrounding water. The two also play together in Comb, Octopus and Cuttle. A pulse running along the line can average to zero across the whole name. How can a critic tell which way it travelled?
+
+[The phase critic](response.py) gets the sine and cosine of **time plus position** and **time minus position**, together with the change from the previous instant. One pair stands still when a wave travels in one direction, the other when it travels in reverse. The same generator still gets the original [time, position and music](inertia.py). We trained three versions each for seven gestures, including Systole which already used phase in Gravity.
+
+| Two winners | Step chosen | Gravity ↓ | Same budget, no phase ↓ | With phase ↓ | Styles in extended validation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mantle | 4,400 of 10,000 | .06863 | .06912 | .06510 | 384 |
+| Effervescence | 8,400 of 8,600 | .06786 | .06510 | .06040 | 384 |
+
+The three error columns use the combined test score. Both winners used a joint critic. The middle comparison holds the longer budget fixed. Flurry, Systole and Slipstream illustrate why we also check spacing. Their joint phase runs beat Gravity on the combined test score but failed a spacing check. The ordinary refit won for Slipstream.
+
+```sh
+trial_wave() {
+    out="$1"
+    shift
+    python -B training/renew.py --baseline build/study/v112 --out "build/study/$out" \
+        --groups crossings --names mantle flurry cleave slipstream effervescence shiver systole \
+        --phase "$@"
+}
+trial_wave phase-joint
+trial_wave phase-split --interface both
+trial_wave phase-intervals --interface both --style-critic intervals
+```
+
 ## Following a grain between letters
 
 [Each flight](../src/transport/nibs.js) has five strands and 25 positions along each strand. One prior row and one snapshot of music travel the whole length. The destination across the line depends on the strand and which hand is writing. In the earlier training pairs the destination was independent of the strand, the time step varied and the two cues could have different music.
@@ -310,3 +382,30 @@ PYTHONPATH="$PG19" python -B training/path_replay.py build/gravity-library/model
 The [replay](path_replay.py) visits all 384 rows once per strand, 16 at a time over 24 musical cues. It compares the average path and its changes against a separate set of reference performances. Each style stays fixed for the full length of a strand. We also look at bend, spread and the fastest 1% of displacements. A perfectly still performance would have no jumps at all. Those measures help us spot a gesture that stopped moving.
 
 For one style at each cue [Node runs the actual player](path_replay.mjs) in both directions, using the strand centre and two grain settings. We check all five strands at all 25 knots **and** the points halfway between them. The player interpolates the eight predictions before it computes the arc and rotation. Interpolating two finished positions would produce a different answer.
+
+### How much variation reaches the picture?
+
+Lattice was the one replacement among the four pens. It reached its chosen checkpoint at step 9,900. Cadenza, Cinders and Waterline retain their Gravity fits. The table uses fresh test data after selection. The centre and velocity columns are RMS errors of the **mean** four-coordinate paths, measured in spans and spans per knot. Variation measures the spread around that mean. Speed includes all 16 performances. A ratio of one matches the reference.
+
+| Lattice | Combined test error ↓ | Centre ↓ | Velocity ↓ | Variation | Speed | 99th percentile speed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gravity | .06646 | .03760 | .01443 | .869 | .994 | 1.000 |
+| First refit | .06055 | .02816 | .01263 | .854 | .986 | .982 |
+| Adjacent knots | .06087 | .03282 | .01048 | .903 | .993 | .999 |
+| Split with eight zeros | .06310 | .03775 | .01704 | .954 | 1.000 | 1.035 |
+| **Split with flight velocity** | **.05921** | **.03611** | **.01929** | **.975** | **1.013** | **1.068** |
+| Also compare styles | .06272 | .03950 | .02218 | .987 | .968 | 1.017 |
+
+There is a tradeoff. Adjacent knots alone gave the most accurate change in the average path here, but crowded the styles on the fixed-cue validation check. The selected fit varied more naturally from strand to strand. It also had a larger error in the change of the average path, and the fastest 1% of its displacements travelled further.
+
+[The screen check](../tools/check-trails.mjs) follows each individual dot through a whole arrival or departure in the actual Canvas drawing code. It compares successive positions and second differences at 30 frames per second. The weight of a match is the minimum light deposited by that particle across the frames, counting both settled ink and airborne grains. A dot appearing or vanishing cannot create a spurious jump. Distances are in units of the displayed letter height.
+
+```sh
+# Prepare the playback stills once with npm run lab:crossings
+node tools/check-trails.mjs --weights build/gravity-library/models --out build/flight-before.json
+node tools/check-trails.mjs --weights models --out build/flight-after.json --compare build/flight-before.json
+```
+
+Across nine scenes in two layouts the check followed 2,252,360 successive displacements. For each scene and width we compared the 99th percentile to the same measurement with Gravity's Lattice. The median ratio was .999 and the largest was 1.042. For second differences these ratios were .997 and 1.068. The far tail is busier. At the 99.9th percentile of second differences the largest increase was 12.5% in Metropolis at 1,280 pixels wide.
+
+For both commands the rest of the player stays the same. Use `--scene vitrail --frames build/vitrail` to inspect the two layouts frame by frame. The [GPU comparison](../tools/check-pen.mjs) checks the corresponding positions in the WebGL shader.
