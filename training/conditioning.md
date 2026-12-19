@@ -91,6 +91,51 @@ python -B training/style_audit.py --models models --split holdout --cues 256 --o
 
 The 16-cue validation run is used in [library selection](compare_renewal.py). The second command is a separate diagnostic after selection. Add `--device cuda:0` to move its all-pairs distance calculations to a GPU. Sampling and model playback remain on the CPU. See [the tests](test_style_audit.py) for a deliberately clustered generator with 384 unique outputs.
 
+## Afterglow and the missing gestures
+
+[![The same attack passing through three Afterglow generators](../previews/afterglow.png)](../previews/afterglow.html)
+
+Download [Afterglow](../previews/afterglow.html) and open it locally. Pause on a note, turn on **Trace neighbours** and pick a dot. The four neighbours are the closest styles in **all eight** outputs. Change the axes to see why two apparently adjacent dots can be far apart. The last panel switches between four critics. You can also open a song on your device. The plots follow your music while the table continues to describe the same test set.
+
+All six generators had 1,536 distinct outputs on every one of 256 held-out cues. Even so, the original tended to bunch them in tight clusters. Spacing and gap below use those 256 cues. The last column is the separate projected distance measured at the end of training with the selected checkpoint.
+
+| Afterglow | Budget | Selected | Spacing | Gap | Test W₁ |
+|---|---:|---:|---:|---:|---:|
+| Gravity, 0.18.1 | 6,000 | 2,300 | .499 | 1.560 | .04322 |
+| Original critic, 0.19.0 | 12,000 | 9,700 | .412 | 1.547 | .03901 |
+| Blank control | 12,000 | 4,000 | .861 | 1.795 | .04027 |
+| Proximity only | 12,000 | 4,000 | .890 | 1.735 | .03815 |
+| Correlation only | 12,000 | 9,300 | .759 | 1.208 | .04015 |
+| Both measurements | 12,000 | 9,300 | .826 | 1.184 | .03351 |
+
+The blank control illustrates why the gate matters. It had the lowest validation score (.06583), but a fresh gesture landed 1.89 times as far from the closest style as in a reference performance. That exceeded the allowed increase of 4% over Gravity's 1.55 on the 16 validation cues. With both measurements the validation score was .07978 and the gap was 1.17. [Selection](compare_renewal.py) chose that run. With the same 12,000 steps it reduced test W₁ by 14% from the original 0.19.0 critic and 17% from the equally wide blank. The older release also had half the budget, so the 22% improvement over Gravity combines several changes. This comparison uses one initialization seed.
+
+To repeat the experiment, first generate the [music inputs](README.md#reproduce-locally) and [Overtones](overtones.md). Use the same training environment for all five new runs.
+
+```bash
+study=build/afterglow-study
+python3 -B training/reference.py --extract --baseline "$study/v112"
+for run in gravity renew blank proximity correlation intervals
+do
+    folder="$study/v112/models"
+    if [ "$run" != gravity ]
+    then
+        folder="$study/$run"
+        flags=()
+        if [ "$run" != renew ]
+        then
+            flags=(--style-critic "$run")
+        fi
+        python3 -B training/renew.py --baseline "$study/v112" --out "$folder" \
+            --groups response --names afterglow "${flags[@]}"
+    fi
+    python3 -B training/style_audit.py --models "$folder" --names afterglow \
+        --split holdout --cues 256 --out "$study/diagnostics/$run.json"
+done
+node tools/afterglow/bundle.mjs "$study"
+node tools/afterglow/check.mjs
+```
+
 ## Listening to a change in the music
 
 The jellyfish director and many of the other directors sample a joint distribution of four sound controls and eight pose controls. The [player](../src/score.js) draws two compatible rows with a weighted race and interpolates a little way from the first towards the second. How much should a small change in the music steer the first draw?

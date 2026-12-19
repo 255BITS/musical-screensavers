@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { scoreExcerpt } from './score.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import cards from '../../src/transitions/scenes.json' with { type: 'json' };
 import { passageModels } from '../../src/transitions/direction.js';
@@ -47,57 +47,7 @@ const clips = [
   ['Gravity', 38.4, 'gravity'],
   // Let the break decay before the kick starts a new phrase at 30 s.
   ['Overtones', 28.75, 'overtones'],
-].map(([name, start, song = 'crossings']) => {
-  const score = scores[song];
-  const levels = Array.from({ length: 211 }, (_, i) => {
-    if (start === null) return Array(18).fill(0);
-    const row = score[Math.floor(((start - 4 + i / 30) * 24000) / 512)];
-    if (row.length !== 18) throw Error('Expected all twelve bands for ' + name);
-    return row;
-  });
-  const wave =
-    start === null
-      ? null
-      : execFileSync('ffmpeg', [
-          '-loglevel',
-          'error',
-          '-ss',
-          String(start),
-          '-t',
-          '3',
-          '-i',
-          'build/' + song + '.wav',
-          '-af',
-          'afade=t=in:d=0.015,afade=t=out:st=2.92:d=0.08',
-          '-ac',
-          '1',
-          '-ar',
-          '24000',
-          '-acodec',
-          'pcm_s16le',
-          '-f',
-          'wav',
-          'pipe:1',
-        ]);
-  const peaks = Array(91).fill(0);
-  if (wave) {
-    const offset = wave.indexOf('data') + 8;
-    if (offset < 8 || wave.length - offset !== 144000) throw Error('Expected 3 seconds of mono PCM16');
-    // Piped WAVs have placeholder lengths. Fix them for seeking in local media elements.
-    wave.writeUInt32LE(wave.length - 8, 4);
-    wave.writeUInt32LE(wave.length - offset, offset - 4);
-    for (let i = 0; i < 72000; i++) {
-      const j = Math.round(i / 800);
-      peaks[j] = Math.max(peaks[j], Math.abs(wave.readInt16LE(offset + i * 2)));
-    }
-  }
-  return {
-    name,
-    sound: wave ? 'data:audio/wav;base64,' + wave.toString('base64') : '',
-    levels,
-    peaks: peaks.map((p) => Math.round((p * 1000) / 32768) / 1000),
-  };
-});
+].map(([name, start, song = 'crossings']) => scoreExcerpt(scores[song], name, start, song));
 const result = await build({
   entryPoints: ['tools/lab/player.js'],
   format: 'iife',
