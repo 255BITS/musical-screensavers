@@ -43,6 +43,22 @@ class TransferTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return collect([self.a, self.b], self.to, self.games, partial=partial)
 
+    def test_equal_budget_old_recipe_needs_its_own_receipt(self):
+        old_plan = self.plan | {"formulation": "unified_v20"}
+        self.emit(self.a, "medusa")
+        with self.assertRaisesRegex(ValueError, "stale export"):
+            verify(self.a, "motion", "medusa", old_plan)
+        binary = self.emit(self.b, "medusa")
+        record = binary.with_suffix(".json")
+        old = json.loads(record.read_text())
+        old.update(recipe="unified_v20", particlegan=RELEASES["unified_v20"])
+        record.write_text(json.dumps(old))
+        stamp = receipt(self.b, "motion", "medusa", old_plan)
+        binary.with_suffix(".done").write_text(json.dumps(stamp))
+        verify(self.b, "motion", "medusa", old_plan)
+        with self.assertRaisesRegex(ValueError, "stale export"):
+            verify(self.b, "motion", "medusa", self.plan)
+
     def test_live_transfer_waits_for_receipts_and_never_rewrites_finished_files(self):
         self.emit(self.a, "medusa")
         weights = self.emit(self.b, "fins")

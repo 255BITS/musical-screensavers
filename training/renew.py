@@ -54,7 +54,7 @@ def schedule(args):
     for name in dict.fromkeys(order):
         group, m = games[name]
         steps = args.steps or math.ceil(m["steps"] * args.factor / 100) * 100
-        options = {"steps": steps, "formulation": FORMULATION}
+        options = {"steps": steps, "formulation": args.recipe}
         if group in ("marks", "points"):
             options.update(
                 warmup=m["warmup"],
@@ -225,7 +225,7 @@ def run(args, games):
 
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    if release_for(FORMULATION) != RELEASES[FORMULATION]:
+    if release_for(args.recipe) != RELEASES[args.recipe]:
         raise ValueError("Unexpected ParticleGAN version")
     args.out.mkdir(exist_ok=True, parents=True)
     masks = np.load(args.masks) if any(g[0] == "marks" for g in games) else None
@@ -263,6 +263,12 @@ def main():
         help="Reference checkout containing models/",
     )
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument(
+        "--recipe",
+        choices=tuple(RELEASES),
+        default=FORMULATION,
+        help="Use unified_v20 with the pinned 0.18.1 package for a matched control",
+    )
     p.add_argument("--groups", nargs="+", choices=GROUPS, default=GROUPS)
     p.add_argument("--names", nargs="+")
     p.add_argument("--masks", type=Path, default=Path("build/marks.npz"))
@@ -282,6 +288,7 @@ def main():
             "proximity",
             "preference",
             "runoff",
+            "order",
         ),
     )
     p.add_argument("--coupling", action="store_true")
@@ -320,9 +327,9 @@ def main():
         p.error("Choose a separate candidate directory")
     if args.latent and {"marks", "points"}.intersection(args.groups):
         p.error("--latent needs motion, response or crossings")
-    if (args.route_blend or args.style_critic in ("preference", "runoff")) and (
-        set(args.groups) != {"crossings"} or args.names != ["segue"]
-    ):
+    if (
+        args.route_blend or args.style_critic in ("preference", "runoff", "order")
+    ) and (set(args.groups) != {"crossings"} or args.names != ["segue"]):
         p.error("Use --groups crossings --names segue for route experiments")
     if args.critic and set(args.groups) not in ({"motion"}, {"marks"}):
         p.error("--critic needs a single motion or marks group")

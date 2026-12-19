@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from compare_renewal import extended_styles, improves, select
+from compare_renewal import extended_styles, improves, rejection, select
 from renew import GROUPS
 
 STYLES = {"spacing": 0.86, "gap": 1.2, "min_spacing": 0.72, "min_radius": 0.84}
@@ -50,6 +50,31 @@ class ChoiceTests(unittest.TestCase):
             {"speed_ratio": 1.18},
         ):
             self.assertFalse(improves("crossings", base, better | loss))
+
+    def test_better_transition_scores_must_survive_the_player(self):
+        before = {"total_variation": 0.15, "effective_choices": 3.9}
+        after = {"total_variation": 0.12, "effective_choices": 4.0}
+        base = STYLES | {
+            "score": 0.2,
+            "valid": 0.2,
+            "effective_rank": 6.5,
+            "playback": {"first": before, "alternate": before},
+        }
+        better = dict(
+            base,
+            score=0.16,
+            valid=0.16,
+            unique=384,
+            temporal=0,
+            variation=1,
+            playback={"first": after, "alternate": after},
+        )
+        self.assertTrue(improves("crossings", base, better))
+        for k in ("first", "alternate"):
+            for loss in ({"total_variation": 0.16}, {"effective_choices": 3.8}):
+                trial = dict(better, playback=better["playback"] | {k: after | loss})
+                self.assertFalse(improves("crossings", base, trial))
+                self.assertIn("transition", rejection("crossings", base, trial).lower())
 
     def test_a_dense_style_report_can_only_restrict_the_same_generator(self):
         meta = {"sha256": "a" * 64, "condition_scale": 0.42, "count": 1536}
@@ -152,7 +177,15 @@ class ChoiceTests(unittest.TestCase):
         rows = json.loads(Path(__file__).with_name("renewal.json").read_text())
         self.assertEqual({row["group"] for row in rows.values()}, set(GROUPS))
         for name, row in rows.items():
-            pick = select(row["group"], row["fits"])
+            fits = row["fits"]
+            for label, run in fits.items():
+                if label != "gravity":
+                    self.assertEqual(
+                        run.get("rejected"),
+                        rejection(row["group"], fits["gravity"], run),
+                        f"{name}/{label}",
+                    )
+            pick = select(row["group"], fits)
             if "failed_export" in row:
                 self.assertEqual(row["group"], "marks", name)
                 self.assertEqual(row["failed_export"], pick, name)

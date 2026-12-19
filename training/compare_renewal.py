@@ -191,71 +191,92 @@ def extended_styles(report, name, meta):
     return record
 
 
-def retains_styles(base, row):
-    return (
-        abs(row["spacing"] - 1) <= abs(base["spacing"] - 1) + 0.04
-        and row["gap"] <= 1.04 * base["gap"]
-        and row["min_spacing"] >= 0.75 * base["min_spacing"]
-        and row["min_radius"] >= 0.75 * base["min_radius"]
-    )
+def style_check(base, row):
+    # A broad response can still hide just a few repeated gestures.
+    if not abs(row["spacing"] - 1) <= abs(base["spacing"] - 1) + 0.04:
+        return "The local spacing of styles moved too far from the reference."
+    if not row["gap"] <= 1.04 * base["gap"]:
+        return "Gaps between gestures grew by more than 4%."
+    if not row["min_spacing"] >= 0.75 * base["min_spacing"]:
+        return "The closest group of styles became too crowded."
+    if not row["min_radius"] >= 0.75 * base["min_radius"]:
+        return "A cue lost too much of its range of motion."
 
 
-def improves(group, base, row):
-    """Test scores cannot affect this decision."""
-    if row["score"] >= base["score"]:
-        return False
+def route_check(base, row):
+    # Scores are real values but the player takes just one transition.
+    # Require improvement with and without the recent-history veto.
+    for key, where in (
+        ("first", "on the first choice"),
+        ("alternate", "with three choices excluded"),
+    ):
+        a, b = base["playback"][key], row["playback"][key]
+        if not b["total_variation"] < a["total_variation"]:
+            return f"The distribution of transitions did not improve {where}."
+        if not b["effective_choices"] >= a["effective_choices"]:
+            return f"Transition variety fell {where}."
+
+
+def rejection(group, base, row):
+    """First failed check in the same order as player selection. No test scores."""
+    if not row["score"] < base["score"]:
+        return "The selection score did not improve."
     if group == "marks":
-        # The existing printer rubric trades validation against coverage
-        # and print fidelity. No small improvement can remove an accent.
-        # A thin stroke can pass a coarse grid check after folding into
-        # a filament. Keep both tests relative to the same ink sample.
-        return (
-            row["valid"] <= base["valid"] * 1.12
-            and row["gap"] <= 1.04 * base["gap"]
-            and row["spacing"] >= 0.85 * min(base["spacing"], 1)
-            # A relative guard alone lets a severe defect grow on each
-            # release. Below half normal spacing, or above twice the
-            # reference gap, do not make either shortfall worse.
-            and row["spacing"] >= min(base["spacing"], 0.5)
-            and row["gap"] <= max(base["gap"], 2)
-        )
-    if row["valid"] >= base["valid"]:
-        return False
+        # Control both the relative loss and any defect beyond a
+        # factor of two. A small win cannot remove an entire accent.
+        if not row["valid"] <= base["valid"] * 1.12:
+            return "Validation error rose by more than 12%."
+        if not row["gap"] <= min(1.04 * base["gap"], max(base["gap"], 2)):
+            return "The lettering developed wider gaps."
+        if not row["spacing"] >= max(
+            0.85 * min(base["spacing"], 1), min(base["spacing"], 0.5)
+        ):
+            return "The particles crowded together inside strokes."
+        return
+    if not row["valid"] < base["valid"]:
+        return "The validation error did not improve."
     if group == "motion":
-        # Same tests as compare_gallery.improves, plus a director guard.
-        return (
-            row["rank"] < base["rank"]
-            and abs(row["spacing"] - 1) < abs(base["spacing"] - 1)
-            and row["gap"] <= 1.02 * base["gap"]
-            and row.get("alignment", 1) >= base.get("alignment", 1) - 0.01
-        )
+        if not row["rank"] < base["rank"]:
+            return "The score for motion and coverage did not improve."
+        if not abs(row["spacing"] - 1) < abs(base["spacing"] - 1):
+            return "The spacing came no closer to the reference."
+        if not row["gap"] <= 1.02 * base["gap"]:
+            return "Gaps in the motion grew by more than 2%."
+        if not row.get("alignment", 1) >= base.get("alignment", 1) - 0.01:
+            return "The response lost too much alignment with the music."
+        return
     if group == "points":
-        return all(
-            row.get(k, 1) >= base.get(k, 1) - 0.01 for k in ("coverage", "precision")
-        )
-    # At fixed cues, a broad distribution with only a few nearly identical
-    # clusters can pass both the uniqueness and marginal variation checks.
-    # Keep the local spacing and coverage tests independent of the song
-    # used for the final report. All ratios use fresh validation styles.
-    if not retains_styles(base, row):
-        return False
+        for k, label in (("coverage", "Outline coverage"), ("precision", "Precision")):
+            if not row.get(k, 1) >= base.get(k, 1) - 0.01:
+                return label + " fell by more than one percentage point."
+        return
+    failure = style_check(base, row)
+    if failure:
+        return failure
+    count = 384 if group == "crossings" else 1536
     if "extended" in base or "extended" in row:
         trial = row["extended"]
         reference = base["extended"]
-        if (
-            trial["active"] != reference["active"]
-            or trial["unique"] != (384 if group == "crossings" else 1536)
-            or not retains_styles(reference, trial)
-        ):
-            return False
+        if trial["active"] != reference["active"] or trial["unique"] != count:
+            return "The extended replay lost distinct styles or cues."
+        failure = style_check(reference, trial)
+        if failure:
+            return "Across 256 cues, " + failure[0].lower() + failure[1:]
+    if row["unique"] != count:
+        return "Two or more styles produced the same output."
     if group == "crossings":
-        return (
-            row["unique"] == 384
-            and row["effective_rank"] >= 0.85 * base["effective_rank"]
-            and abs(row["variation"] - 1) <= 0.15
-            and (not row["temporal"] or abs(row["speed_ratio"] - 1) <= 0.16)
-        )
-    return row["unique"] == 1536
+        if not row["effective_rank"] >= 0.85 * base["effective_rank"]:
+            return "The motion lost independent directions."
+        if not abs(row["variation"] - 1) <= 0.15:
+            return "Variation differed from the reference by more than 15%."
+        if row["temporal"] and not abs(row["speed_ratio"] - 1) <= 0.16:
+            return "Speed differed from the reference by more than 16%."
+        if "playback" in base or "playback" in row:
+            return route_check(base, row)
+
+
+def improves(group, base, row):
+    return rejection(group, base, row) is None
 
 
 def select(group, fits):
@@ -351,6 +372,17 @@ def compare(args):
                     path = args.style_reports / (label + ".json")
                     extra[label] = json.loads(path.read_text())
                 fits[label]["extended"] = extended_styles(extra[label], name, meta)
+        if name == "segue" and len(sources) > 1:
+            from audit_choices import study
+
+            choices = study([folder for folder, _ in sources.values()], "valid")
+            for label, (folder, _) in sources.items():
+                fits[label]["playback"] = choices[str(folder)]
+        for label, record in fits.items():
+            if label != "gravity":
+                failure = rejection(group, fits["gravity"], record)
+                if failure:
+                    record["rejected"] = failure
         winner = select(group, fits)
         choice = sources[winner][1]
         gate = {}

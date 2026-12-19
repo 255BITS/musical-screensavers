@@ -245,7 +245,7 @@ def style_rate(draws, delta):
 
 
 STYLE_CRITICS = ("intervals", "blank", "correlation", "proximity")
-ROUTE_CRITICS = (*STYLE_CRITICS, "preference", "runoff")
+ROUTE_CRITICS = (*STYLE_CRITICS, "preference", "runoff", "order")
 
 
 def interval_width(takes, channels, mode):
@@ -310,6 +310,32 @@ def runoff(draws):
     return torch.cat((together, torch.stack(concentration, 1)), 1)
 
 
+def route_order(draws):
+    """Let the critic hear the first five places on every ballot.
+
+    The player can skip its first three choices. Along with the first
+    four places, inspect the crossing immediately below the cut. Scores
+    may tie, so keep distributions over identities at every rank.
+    """
+    takes, _, n = draws.shape
+    # For place k (zero based) subtract the sum of absolute margins
+    # from (n - 1 - 2k) times each score. Along descending scores the
+    # difference of adjacent logits at i and i + 1 is exactly
+    # (2 * (i - k) + 1) * (score[i] - score[i + 1]). The maximum is
+    # therefore at k, with no sorting or discrete indices required.
+    margins = (draws[..., None] - draws.unsqueeze(-2)).abs().sum(-1)
+    slopes = n - 1 - 2 * torch.arange(5, device=draws.device, dtype=draws.dtype)
+    logits = slopes[:, None] * draws.unsqueeze(-2) - margins.unsqueeze(-2)
+    ballot = (logits / 0.14).softmax(-1)
+    shares = ballot.mean(0).flatten(1)
+    # A near tie in every performance is different from two decisive
+    # performances disagreeing, even with identical vote shares.
+    certainty = ballot.square().sum(-1).mean(0)
+    others = (ballot.sum(0) - ballot) / (takes - 1)
+    agreement = (ballot * others).sum(-1).mean(0)
+    return torch.cat((shares, certainty, agreement), 1)
+
+
 def intervals(draws, mode):
     """What changes together across performances of the very same cue?
 
@@ -320,6 +346,8 @@ def intervals(draws, mode):
     """
     takes, batch, channels = draws.shape
     width = interval_width(takes, channels, mode)
+    if mode == "order":
+        return route_order(draws)
     if mode == "runoff":
         return runoff(draws)
     if mode == "preference":

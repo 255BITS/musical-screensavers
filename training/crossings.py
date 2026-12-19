@@ -577,7 +577,9 @@ def train(
     board_critic=None,
     route_blend=False,
 ):
-    if name != "segue" and (style_critic in ("preference", "runoff") or route_blend):
+    if name != "segue" and (
+        style_critic in ("preference", "runoff", "order") or route_blend
+    ):
         raise ValueError("Only Segue ranks transitions")
     if board_critic is not None and (
         name != "soundboard"

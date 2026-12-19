@@ -114,6 +114,45 @@ class CriticTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compatible"):
             intervals(x[..., :8], "runoff")
 
+    def test_rank_votes_see_the_fifth_contender_without_hard_sorting(self):
+        scores = torch.arange(12.0) * 5
+        x = scores.expand(8, 1, -1).clone()
+        # Half the styles swap fourth and fifth. First through third
+        # never change. Each individual performance is decisive.
+        x[4:, 0, 7:9] = x[4:, 0, 7:9].flip(-1)
+        from_shows = intervals(x, "order")
+        self.assertEqual(from_shows.shape, (1, 70))
+        rows = from_shows[0, :60].view(5, 12)
+        torch.testing.assert_close(rows[:3], torch.eye(12).flip(0)[:3])
+        torch.testing.assert_close(rows[3:, 7:9], torch.full((2, 2), 0.5))
+        torch.testing.assert_close(from_shows[0, 60:65], torch.ones(5))
+        torch.testing.assert_close(from_shows[0, -2:], torch.full((2,), 3 / 7))
+        x[:, 0, 7:9] = 37.5
+        tied = intervals(x, "order")
+        torch.testing.assert_close(tied[0, :60], rows.flatten())
+        torch.testing.assert_close(tied[0, 63:65], torch.full((2,), 0.5))
+        torch.testing.assert_close(tied[0, -2:], torch.full((2,), 0.5))
+        with self.assertRaisesRegex(ValueError, "compatible"):
+            intervals(x[..., :8], "order")
+
+    def test_rank_votes_are_symmetric_in_styles_and_have_finite_gradients(self):
+        g = torch.Generator().manual_seed(913)
+        x = torch.randn((8, 9, 12), generator=g, dtype=torch.float64)
+        x[:, 0] = 0
+        x[:, 1] *= 1000
+        x.requires_grad_()
+        scores = intervals(x, "order")
+        first = scores[:, :60].reshape(-1, 5, 12)
+        torch.testing.assert_close(first.sum(-1), torch.ones_like(first[..., 0]))
+        torch.testing.assert_close(first[0], torch.full_like(first[0], 1 / 12))
+        torch.testing.assert_close(scores, intervals(x.flip(0) - 0.5, "order"))
+        moved = intervals(x.roll(1, -1), "order")
+        torch.testing.assert_close(moved[:, :60], first.roll(1, -1).flatten(1))
+        torch.testing.assert_close(moved[:, 60:], scores[:, 60:])
+        scores.square().sum().backward()
+        self.assertTrue(torch.isfinite(x.grad).all())
+        self.assertGreater(x.grad.abs().max().item(), 0)
+
     def test_interval_channels_detect_changes_hidden_by_packed_summaries(self):
         # Leave mean, spread, first and second observations unchanged.
         # The last six takes can still exchange all their right hands.
