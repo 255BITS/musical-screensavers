@@ -47,5 +47,22 @@ export function paper(c) {
     colors.forEach((t, i) => g.addColorStop(i / (colors.length - 1), t));
     return g;
   }
-  return { c, rect, line, oval, spot, bead, gradient };
+  // Long, thin strokes can spend most of a software frame shading
+  // the same stops over and over. Paint them once, with both ends
+  // extended so the colour holds even beyond the ends of the ramp.
+  function strip(span, ...colors) {
+    const tile = document.createElement('canvas');
+    tile.width = 2048;
+    tile.height = 1;
+    const p = tile.getContext('2d');
+    p.fillStyle = gradient(1024 - span, 0, 1024 + span, 0, ...colors);
+    p.fillRect(0, 0, 2048, 1);
+    const paint = c.createPattern(tile, 'repeat');
+    return (radius) => {
+      const a = radius / span;
+      paint.setTransform({ a, e: -1024 * a });
+      return paint;
+    };
+  }
+  return { c, rect, line, oval, spot, bead, gradient, strip };
 }

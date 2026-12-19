@@ -48,7 +48,12 @@ function orrery({ stroke: touch, c, t, m, v, oval, line, spot, rect, bead, a, b,
   for (let i = 0; i < 6; i++)
     oval(0, 0, 75, 4 + 69 * abs(sin(0.52 * t + (PI * i) / 6 + 0.48 * touch.at(i % 3, i / 6))), ivory, 1);
 }
-function pulsar({ stroke: touch, c, t, m, v, oval, spot, gradient, a, b, d, colors }) {
+function pulsar({ stroke: touch, c, t, m, v, oval, spot, strip, cache, a, b, d, colors }) {
+  // The three images of the disk carry the same three spectra. Fit
+  // one to each orbit after the music has moved it. The margin beyond
+  // either end keeps the round line caps clear of the repeat seam.
+  const gas = (cache.gas ??= colors.map((color) => strip(960, colors[1], color, ivory, colors[2])));
+  c.imageSmoothingEnabled = false;
   c.rotate(0.38 * v[5]);
   spot(0, 0, 526, colors[0] + '42');
   const tilt = 0.193 + 0.062 * v[4] + 0.039 * sin(t * 0.19);
@@ -74,7 +79,7 @@ function pulsar({ stroke: touch, c, t, m, v, oval, spot, gradient, a, b, d, colo
         d[i][1];
       const f = (0.5 + 0.5 * cos(z)) * PI * 0.76 + start;
       const strength = (j === 1 ? 0.38 : 1) * (0.92 - 0.0058 * i);
-      const glint = gradient(-width, 0, width, 0, colors[1], colors[j === 2 ? 0 : i % 3], ivory, colors[2]);
+      const glint = gas[j === 2 ? 0 : i % 3](width);
       c.globalAlpha = strength * 0.19;
       oval(0, 0, width, h, glint, 2.1, start, start + PI);
       c.globalAlpha = strength;
@@ -986,7 +991,8 @@ function silks({
   b,
   d,
   m,
-  gradient,
+  strip,
+  cache,
   colors,
   design,
   v,
@@ -1077,24 +1083,31 @@ function silks({
     }
     return;
   }
-  const paint = gradient(-720, 0, 720, 0, ...colors);
-  for (let i = 0; i < 174; i++) {
-    const j = i % 12,
-      turn = (TAU * j) / 12;
-    c.beginPath();
+  // Each of the 12 bands has a moving centre line and spread.
+  // Recalculate both every frame. Keep all 174 offsets and the
+  // original paint order when the threads cross.
+  const stride = 2 * Math.ceil(2200 / 12);
+  const curves = (cache.curves ??= new Float64Array(12 * stride));
+  for (let j = 0; j < 12; j++) {
+    const turn = (TAU * j) / 12;
+    let k = j * stride;
     for (let x = -1100; x < 1100; x += 12) {
       const path = x / 2200 + 0.5;
       const q = 0.17 * touch.part(1, path, j / 12) + 0.0062 * x + 0.54 * t + turn + 0.26 * a[j][1];
       const r =
         129 + 26 * touch.part(0, path, j / 12) + 57 * sin(0.0046 * x - 0.78 * t) + 63 * m[j] + 24 * b[j][3];
-      const y =
-        r * sin(q) +
-        19 * touch.part(2, path, j / 12) * cos(4 * q) +
-        59 * cos(0.008 * x - 0.44 * t) +
-        d[i][1] * 83 * sin(1.63 * q + 0.61 * d[j][0]);
-      c.lineTo(x, y);
+      curves[k++] =
+        r * sin(q) + 19 * touch.part(2, path, j / 12) * cos(4 * q) + 59 * cos(0.008 * x - 0.44 * t);
+      curves[k++] = sin(1.63 * q + 0.61 * d[j][0]);
     }
-    c.strokeStyle = paint;
+  }
+  c.imageSmoothingEnabled = false;
+  c.strokeStyle = cache.silk ??= strip(600, ...colors)(720);
+  for (let i = 0; i < 174; i++) {
+    const j = i % 12;
+    let k = j * stride;
+    c.beginPath();
+    for (let x = -1100; x < 1100; x += 12, k += 2) c.lineTo(x, curves[k] + d[i][1] * 83 * curves[k + 1]);
     c.globalAlpha = 0.19 + 0.14 * m[j];
     c.lineWidth = 1.86;
     c.stroke();
