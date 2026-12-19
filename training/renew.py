@@ -11,9 +11,11 @@ import gc
 import hashlib
 import json
 import math
+import tempfile
 from pathlib import Path
 
 import numpy as np
+from pins import RELEASES
 from reproduce import recipe
 
 GROUPS = ("marks", "points", "motion", "crossings", "response")
@@ -122,28 +124,114 @@ def play(group, name, options, out, masks):
     fit(name=name, out=out, **options)
 
 
+def receipt(root, group, name, options):
+    """Check a closed fit before it can be skipped or moved between machines."""
+    weights = root / f"{name}.pgn"
+    record = root / f"{name}.json"
+    report = json.loads(record.read_text())
+    identity = RELEASES[options["formulation"]]
+    if (
+        report["sha256"] != digest(weights)
+        or report["particlegan"] != identity
+        or report["name"] != name
+        or report["recipe"] != options["formulation"]
+        or report["steps"] != options["steps"]
+        or report["validation"][-1][0] != options["steps"]
+        or report["selected"] not in dict(report["validation"])
+    ):
+        raise ValueError(f"Incomplete or stale export for {name} in {root}")
+    return {
+        "group": group,
+        "options": options,
+        "particlegan": identity,
+        "report": digest(record),
+        "sha256": report["sha256"],
+    }
+
+
+def verify(root, group, name, options):
+    proof = json.loads((root / f"{name}.done").read_text())
+    if receipt(root, group, name, options) != proof:
+        raise ValueError(f"Changed fit or plan for {name} in {root}")
+    return proof
+
+
+def collect(sources, out, games, *, partial=False):
+    """Combine disjoint batches. Never train here or choose between competing results."""
+    pending = {}
+    missing = []
+    for group, name, options in games:
+        if not name.isascii() or not name.isidentifier():
+            raise ValueError(f"Unexpected model name {name!r}")
+        copy = None
+        stamp = None
+        for folder in (out, *sources):
+            if (folder / f"{name}.done").is_file():
+                candidate = verify(folder, group, name, options)
+                if stamp is not None and stamp != candidate:
+                    raise ValueError(
+                        f"Conflicting exports for {name} in {copy} and {folder}"
+                    )
+                if stamp is None:
+                    copy, stamp = folder, candidate
+        if stamp is None:
+            missing.append(name)
+        elif copy != out:
+            pending[name] = (copy, group, options, stamp)
+    if missing and not partial:
+        raise ValueError("Missing completed games: " + ", ".join(missing))
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        stage = Path(tmp)
+        for name, (folder, group, options, stamp) in pending.items():
+            for ext in ("pgn", "json", "done"):
+                filename = f"{name}.{ext}"
+                target = out / filename
+                block = (folder / filename).read_bytes()
+                # A previous transfer may have ended before the receipt.
+                if target.is_symlink() or (
+                    target.exists() and target.read_bytes() != block
+                ):
+                    raise ValueError(f"Refusing to replace {target}")
+                (stage / filename).write_bytes(block)
+            if verify(stage, group, name, options) != stamp:
+                raise ValueError(f"Source changed during transfer of {name}")
+        for name in pending:
+            # Publish the receipt last. An interrupted transfer never
+            # turns a partial model into a completed one.
+            for ext in ("pgn", "json", "done"):
+                target = out / f"{name}.{ext}"
+                try:
+                    target.hardlink_to(stage / target.name)
+                except FileExistsError:
+                    if (
+                        target.is_symlink()
+                        or target.read_bytes() != (stage / target.name).read_bytes()
+                    ):
+                        raise ValueError(
+                            f"Destination changed during transfer of {name}"
+                        ) from None
+    print(
+        f"Copied {len(pending)}. Verified {len(games) - len(missing)} of {len(games)} games."
+    )
+    return missing
+
+
 def run(args, games):
     import torch
     from train import release_for
 
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    release = release_for(FORMULATION)
+    if release_for(FORMULATION) != RELEASES[FORMULATION]:
+        raise ValueError("Unexpected ParticleGAN version")
     args.out.mkdir(exist_ok=True, parents=True)
     masks = np.load(args.masks) if any(g[0] == "marks" for g in games) else None
     failed = []
     for group, name, options in games:
         proof = args.out / f"{name}.done"
-        record = args.out / f"{name}.json"
-        weights = args.out / f"{name}.pgn"
-        plan = {"options": options, "group": group, "particlegan": release}
         if proof.exists():
-            if json.loads(proof.read_text()) != dict(
-                plan, report=digest(record), sha256=digest(weights)
-            ):
-                raise ValueError(
-                    f"Changed fit or plan for {name}. Use a new output directory"
-                )
+            verify(args.out, group, name, options)
             print("Verified", name, flush=True)
             continue
         print("Starting", name, options, flush=True)
@@ -153,23 +241,12 @@ def run(args, games):
             failed.append(name)
             print("Rejected", name, str(exc), flush=True)
             continue
-        m = json.loads(record.read_text())
-        if (
-            m["sha256"] != digest(weights)
-            or m["particlegan"] != release
-            or m["recipe"] != FORMULATION
-            or m["steps"] != options["steps"]
-        ):
-            raise ValueError(f"Incomplete or stale export for {name}")
+        stamp = receipt(args.out, group, name, options)
         tmp = proof.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps(
-                dict(plan, report=digest(record), sha256=m["sha256"]), sort_keys=True
-            )
-            + "\n"
-        )
+        tmp.write_text(json.dumps(stamp, sort_keys=True) + "\n")
         tmp.replace(proof)
-        print("Finished", name, m["selected"], flush=True)
+        selected = json.loads(proof.with_suffix(".json").read_text())["selected"]
+        print("Finished", name, selected, flush=True)
         gc.collect()
     if failed:
         raise RuntimeError(f"Rejected candidates: {failed}")
@@ -204,7 +281,20 @@ def main():
     budget = p.add_mutually_exclusive_group()
     budget.add_argument("--steps", type=int)
     budget.add_argument("--factor", type=float, default=2)
-    p.add_argument("--list", action="store_true")
+    action = p.add_mutually_exclusive_group()
+    action.add_argument("--list", action="store_true")
+    action.add_argument(
+        "--collect",
+        nargs="+",
+        type=Path,
+        metavar="FOLDER",
+        help="Verify and combine finished jobs without training",
+    )
+    p.add_argument(
+        "--partial",
+        action="store_true",
+        help="Collect from workers that still have jobs in progress",
+    )
     args = p.parse_args()
     if (
         not 0 <= args.shard < args.of
@@ -229,6 +319,10 @@ def main():
         p.error("Choose crossings and/or response to change the style critic")
     if args.tau is not None and not set(args.groups).issubset({"marks", "points"}):
         p.error("--tau applies to points and marks only")
+    if args.partial and not args.collect:
+        p.error("--partial only applies to --collect")
+    if args.collect and not all(root.is_dir() for root in args.collect):
+        p.error("All source folders must exist")
     games = list(schedule(args))[args.shard :: args.of]
     print(
         len(games),
@@ -240,6 +334,9 @@ def main():
     if args.list:
         for group, name, options in games:
             print(group, name, json.dumps(options, sort_keys=True))
+        return
+    if args.collect:
+        collect(args.collect, args.out, games, partial=args.partial)
         return
     run(args, games)
 

@@ -10,6 +10,31 @@ Download the [interactive plots](https://github.com/255BITS/musical-screensavers
 
 [Hear the same networks that move the picture](overtones.md) and [compare training lengths on a fixed musical gesture](conditioning.md). The 1.12 library below is the reference for the comparisons.
 
+### Splitting training between machines
+
+Each game fits an independent generator and particle table. We can distribute entire games and keep the exact batch size, opponent and music stream for each one. Each worker needs the same revision, [Python environment](#reproduce-locally), [masks](#reproduce-the-lettering) and reference data. Use [the input checks](reference.py) to compare the recorded data before fitting. Hardware differences can still change floating point results.
+
+For example, extract the previous release and divide the 96 transition and lettering games in two. Run one numbered shard on each machine with the same options. Use the same shard count and, if provided, the same ordered list of names. Add `--list` to inspect the exact jobs without starting a fit.
+
+```sh
+python -B training/reference.py --extract
+python -B training/renew.py --baseline build/gravity-library --groups crossings \
+    --shard 0 --of 2 --out build/worker-a
+python -B training/renew.py --baseline build/gravity-library --groups crossings \
+    --shard 1 --of 2 --out build/worker-b
+```
+
+Each completed game leaves its weights, JSON training report and a small `.done` receipt. Bring those three files together in the worker's folder on the collecting machine. Then run
+
+```sh
+python -B training/renew.py --baseline build/gravity-library --groups crossings \
+    --collect build/worker-a build/worker-b --out build/candidates
+```
+
+Collection only verifies and copies. It checks each job's recipe and options, the selected step, the full training budget and both file digests. Identical copies count once. Conflicting copies stop the transfer. The destination receives each receipt last. Use `--partial` while workers are still running, then repeat without it to check that every requested job is present. To move a queue, collect with `--partial` into a new worker directory, stop the old worker and run the same training command there without `--collect`. A completed fit is verified and skipped. An unfinished game starts again from its seed.
+
+We use the default double budget for marks, motion, crossings and response. Run the point drawings as a separate group with `--groups points --factor 2.5` for both training and collection. Across Gravity's 555 networks these budgets total 4,167,300 steps before comparisons. [Selection](compare_renewal.py) compares whole generators against Gravity in a separate directory. A successful transfer says nothing about which one will look better.
+
 ## Gravity in 1.12
 
 [Gravity](gravity.md) measures the weight of each letter's particles and feeds the proposed motion into two more networks, first in neighbouring pairs and then across a word. A second set learns how that movement bends light and excites the played section of a song. See the failed rotation trial, the retrained discriminator, the same phrases played with the coupling removed and the effect of changing just the music, light or mass.
