@@ -188,17 +188,38 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(level(), 0.1)
         publisher.tick(10.0 + hop)
         self.assertEqual(level(), 0.2)
-        # A new chunk replaces unsent hops, so no backlog can form.
+        # Only the newest unsent hop survives a new chunk, so no backlog can form.
         publisher.push([row(0.3), row(0.4), row(0.5)], 10.043)
-        publisher.push([row(0.6), row(0.7)], 10.05)
-        self.assertEqual(level(), 0.6)
+        publisher.push([row(0.6), row(0.7)], 10.07)
+        self.assertEqual(level(), 0.5)
+        self.assertEqual(publisher.hops, [row(0.6), row(0.7)])
         publisher.tick(10.2)
+        publisher.tick(10.3)
         self.assertEqual(level(), 0.7)
         self.assertEqual(publisher.hops, [])
         publisher.push([row(0.8), row(0.9)], 11.0)
         publisher.reset(11.001)
         publisher.tick(11.1)
         self.assertEqual(level(), 0.0)
+
+    def test_uneven_reads_lose_no_hop(self):
+        # parec at a 2048-frame quantum: every 42.7 ms, reads of one, two and
+        # three hops in turn. Then one hop arrives split over two quick reads.
+        page = bytearray(meter.RECORD_SIZE)
+        publisher = meter.Publisher(page)
+        sent = []
+        publisher.write = lambda values, now: sent.append((now, values[0]))
+        reads = [(i * 0.0426, 1 + i % 3) for i in range(12)] + [(0.6, 1), (0.6001, 2)]
+        count = 0
+        for at, hops in reads:
+            while publisher.hops and publisher.deadline() + 0.001 < at:
+                publisher.tick(publisher.deadline() + 0.001)
+            publisher.push([(count + i,) for i in range(hops)], at)
+            count += hops
+        while publisher.hops:
+            publisher.tick(publisher.deadline())
+        self.assertEqual([x for _, x in sent], list(range(count)))
+        self.assertGreater(min(b - a for (a, _), (b, _) in zip(sent, sent[1:])), 0.01)
 
     def test_heartbeat_without_audio(self):
         page = bytearray(meter.RECORD_SIZE)

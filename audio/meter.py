@@ -231,18 +231,24 @@ class Publisher:
         self.written = now
 
     def push(self, rows, now):
-        """Publish the first hop of a new chunk. Unsent older hops are stale."""
+        """Queue a chunk's hops and publish the first, unless one just went out."""
         if rows:
-            self.hops = rows[1:]
-            self.due = now + HOP / RATE
-            self.write(rows[0], now)
+            # parec's reads hold one to three hops, so the last of three is due
+            # as the next chunk lands. Keep one unsent hop; older ones are stale.
+            self.hops = self.hops[-1:] + rows
+            # Two reads in quick succession must not hide the first behind the second.
+            if now >= self.due - HOP / RATE / 2:
+                self.publish(now)
+
+    def publish(self, now):
+        # Pace from now so a late wakeup cannot release a burst.
+        self.due = now + HOP / RATE
+        self.write(self.hops.pop(0), now)
 
     def tick(self, now):
         if self.hops:
             if now >= self.due:
-                # Pace from now so a late wakeup cannot release a burst.
-                self.due = now + HOP / RATE
-                self.write(self.hops.pop(0), now)
+                self.publish(now)
         elif now - self.written >= HEARTBEAT:
             self.write(QUIET, now)
 
