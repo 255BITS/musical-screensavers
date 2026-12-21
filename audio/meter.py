@@ -25,6 +25,7 @@ CHANNELS = 2
 FRAME = HOP * 2 * CHANNELS
 RECORD_SIZE = 112
 DEMAND_TTL = 1.1
+HEARTBEAT = 0.4  # The viewer needs a fresh timestamp at least every 500 ms.
 EDGES = (32, 72, 123, 190, 316, 515, 846, 1320, 2150, 3260, 4860, 7100, 10500)
 BANDS = tuple(itertools.pairwise(EDGES))
 QUIET = (0.0,) * (6 + len(BANDS))
@@ -215,6 +216,44 @@ class RouteEvents:
         finish_process(self.proc)
 
 
+class Publisher:
+    """Write live levels. The hops of one capture chunk are spread over the
+    time they cover, and a quiet record keeps the timestamp moving without them."""
+
+    def __init__(self, page):
+        self.page = page
+        self.hops = []
+        self.due = 0.0
+        self.written = -math.inf
+
+    def write(self, values, now):
+        self.page[:] = record(values)
+        self.written = now
+
+    def push(self, rows, now):
+        """Publish the first hop of a new chunk. Unsent older hops are stale."""
+        if rows:
+            self.hops = rows[1:]
+            self.due = now + HOP / RATE
+            self.write(rows[0], now)
+
+    def tick(self, now):
+        if self.hops:
+            if now >= self.due:
+                # Pace from now so a late wakeup cannot release a burst.
+                self.due = now + HOP / RATE
+                self.write(self.hops.pop(0), now)
+        elif now - self.written >= HEARTBEAT:
+            self.write(QUIET, now)
+
+    def deadline(self):
+        return self.due if self.hops else self.written + HEARTBEAT
+
+    def reset(self, now):
+        self.hops = []
+        self.write(QUIET, now)
+
+
 class Reader:
     def __init__(self, device, selector):
         if not device.endswith(".monitor") or device.startswith("@"):
@@ -252,15 +291,14 @@ class Reader:
         if not data:
             raise EOFError
         self.pending.extend(data)
-        if len(self.pending) < FRAME:
-            return None
         # Drop a stale backlog rather than displaying beats from the past.
         if len(self.pending) > FRAME * 4:
             del self.pending[: (len(self.pending) // FRAME - 2) * FRAME]
+        rows = []
         while len(self.pending) >= FRAME:
-            values = self.envelopes.feed(self.spectrum.measure(bytes(self.pending[:FRAME])))
+            rows.append(self.envelopes.feed(self.spectrum.measure(bytes(self.pending[:FRAME]))))
             del self.pending[:FRAME]
-        return values
+        return rows
 
     def close(self):
         self.selector.unregister(self.fd)
@@ -292,9 +330,11 @@ def demand_file(root):
 def run():
     # Steam serves a regular sibling of index.html. Reuse one mapped
     # record so writes coalesce. Only the latest levels ever exist.
-    # Silence and the period after dismissal do not dirty the page.
+    # With a viewer the timestamp keeps moving, even in silence, so that a
+    # stopped helper can be told apart. After dismissal the page stays clean.
     root = Path.home() / ".steam/root/config/uioverrides/screensavers/midwinter-express"
     page, events = demand_file(root)
+    publisher = Publisher(page)
     selector = selectors.DefaultSelector()
     selector.register(events, selectors.EVENT_READ)
     reader = routes = None
@@ -306,7 +346,7 @@ def run():
                 if reader:
                     reader.close()
                     reader = None
-                    page[:] = record(QUIET)
+                    publisher.reset(now)
                 if routes:
                     routes.close()
                     routes = None
@@ -320,11 +360,13 @@ def run():
                     if reader and current != reader.device:
                         reader.close()
                         reader = None
-                        page[:] = record(QUIET)
+                        publisher.reset(now)
                     if current and not reader:
                         reader = Reader(current, selector)
                     check = now + (9.0 if routes else 0.72)
-                timeout = max(0.001, min(expiry, check) - now)
+                now = time.monotonic()
+                publisher.tick(now)
+                timeout = max(0.001, min(expiry, check, publisher.deadline()) - now)
             for key, _ in selector.select(timeout):
                 now = time.monotonic()
                 if key.fd == events:
@@ -342,15 +384,14 @@ def run():
                         retry = now + 3.0
                 elif reader and key.fd == reader.fd:
                     try:
-                        values = reader.process()
+                        rows = reader.process()
                     except EOFError:
                         reader.close()
                         reader = None
                         check = now + 0.56
-                        page[:] = record(QUIET)
+                        publisher.reset(now)
                         continue
-                    if values:
-                        page[:] = record(values)
+                    publisher.push(rows, time.monotonic())
     finally:
         if reader:
             reader.close()

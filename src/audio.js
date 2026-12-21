@@ -57,6 +57,26 @@ export function follow(from, to, dt, fine, beat) {
   return from + (to - from) * (1 - Math.exp(-dt / tau));
 }
 
+// A running helper refreshes the timestamp at least twice a second while it
+// is read. An old record that stays old means nobody is writing it.
+const STALE_AGE = 3000,
+  STALE_FOR = 6000;
+
+function helperHint() {
+  const hint = document.createElement('div');
+  hint.textContent = 'Audio helper not running';
+  hint.setAttribute('role', 'status');
+  hint.setAttribute('aria-hidden', 'false');
+  hint.style.cssText =
+    'position:fixed;right:2vmin;bottom:2vmin;z-index:10;pointer-events:none;padding:.4em .8em;' +
+    'border-radius:.5em;background:#030918b3;color:#dce6f5;font:max(13px,1.7vmin) system-ui,sans-serif;' +
+    'opacity:0;transition:opacity 1.5s';
+  document.body.appendChild(hint);
+  void hint.offsetWidth; // Settle the transparent style so the change below fades.
+  hint.style.opacity = '.8';
+  return hint;
+}
+
 // No microphone or Web Audio permissions. Ordinary previews stay offline.
 export function monitor(mode) {
   const home = homeFrame(location, window.parent !== window);
@@ -67,7 +87,26 @@ export function monitor(mode) {
     next = 0,
     busy = false,
     received = 0;
-  let seq = 0;
+  let seq = 0,
+    failures = 0,
+    staleSince = null,
+    staleSeen = 0,
+    hint = null;
+  function forget() {
+    staleSince = null;
+    hint?.remove();
+    hint = null;
+  }
+  function watch(data) {
+    // Well formed at its own timestamp, whatever its age.
+    if (!decode(data, data?.[0])) return;
+    if (Date.now() - data[0] <= STALE_AGE) return forget();
+    const t = performance.now();
+    // A pause in reading (hidden page, sleeping machine) starts the count again.
+    if (staleSince === null || t - staleSeen > 1500) staleSince = t;
+    staleSeen = t;
+    if (!hint && t - staleSince > STALE_FOR) hint = helperHint();
+  }
   async function read() {
     busy = true;
     const started = performance.now();
@@ -81,6 +120,8 @@ export function monitor(mode) {
       });
       if (!response.ok) throw Error(String(response.status));
       const data = await response.json();
+      failures = 0;
+      watch(data);
       const parsed = decode(data);
       if (parsed) {
         target = parsed;
@@ -101,7 +142,12 @@ export function monitor(mode) {
       next = started + (parsed?.level > 0.01 ? 26 : 44);
     } catch (e) {
       if (MIDWINTER_METER && seq <= 3) console.info('Midwinter meter unavailable', String(e));
-      next = performance.now() + 3000;
+      // Retry a single bad read at once, then back off. Counting from the start
+      // of the read keeps even timed-out requests no more than 3 s apart.
+      const wait = Math.min(3000, 50 * 2 ** failures++);
+      next = started + wait;
+      // A file that stays unreadable is an optional helper that is not installed.
+      if (wait >= 1000) forget();
     } finally {
       busy = false;
     }
@@ -127,6 +173,7 @@ export function monitor(mode) {
     }
     return current;
   }
+  Object.defineProperty(listen, 'stale', { get: () => hint !== null });
   // At 30 fps on a 60 Hz display, move the read to the spare animation
   // frame. The response can already be waiting when the picture starts.
   listen.prefetch = (now, until) => {
