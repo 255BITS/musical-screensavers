@@ -20,7 +20,8 @@ jobs:
           cache: npm
       # The meter's spectrum tests skip without single precision FFTW.
       # The lettering tests draw Latin, Arabic and Chinese titles.
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libfftw3-single3 fonts-noto-core fonts-noto-cjk
+      # The meter needs pactl, even with no audio server.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libfftw3-single3 pulseaudio-utils fonts-noto-core fonts-noto-cjk
       - run: npm ci
       - run: node --test tests/*.test.mjs
       - run: python3 -B -m unittest discover -s tests
