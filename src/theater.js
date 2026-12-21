@@ -314,7 +314,9 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
         departing = program.outgoing;
       const cast = [...program.entries];
       if (!program.reject(name)) return false;
-      for (const row of cast) if (row.name === name) discard({ entries: [row] });
+      // The gallery cuts an outgoing scene short with its failed successor.
+      // Nothing else will retire either of them.
+      for (const row of cast) if (!program.entries.includes(row)) discard({ entries: [row] });
       let cut = departing && !program.outgoing;
       if (bridge?.program.current.name === name) {
         discard(bridge.program);
