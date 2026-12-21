@@ -20,6 +20,7 @@
     "check:disc": "node tools/build.mjs --qa && node tools/check-disc.mjs",
     "check:infinity": "node tools/build.mjs --qa && node tools/check-infinity.mjs",
     "check:graphics": "node tools/build.mjs && node tools/smoke.mjs && node tools/build.mjs --qa && node tools/compare.mjs && node tools/effects.mjs && node tools/tour.mjs && node tools/check-coverage.mjs && node tools/holidays.mjs && node tools/radio.mjs && node tools/check-infinity.mjs && node tools/check-disc.mjs && node tools/crossings.mjs && node tools/check-masks.mjs && node tools/check-player.mjs && node tools/check-phrasing.mjs && node tools/check-host.mjs && node tools/check-host.mjs --canvas",
+    "check:recovery": "node tools/build.mjs && node tools/check-recovery.mjs",
     "preview:album": "node tools/build.mjs --qa && node tools/album.mjs",
     "preview": "node tools/build.mjs --qa && node tools/render.mjs",
     "lab:crossings": "node tools/build.mjs --qa && python3 -B -m tools.crossings_score && python3 -B -m tools.afterimages && python3 -B -m tools.lightwriting && python3 -B -m tools.gravity && python3 -B -m tools.overtones && node tools/lab/capture.mjs && node tools/lab/bundle.mjs",

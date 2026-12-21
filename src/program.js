@@ -16,33 +16,45 @@ export const menu = [
 
 // December 25 always opens with the special, even for a short visit.
 // The other holidays use an uninterrupted world with new musical poses
-// and camera moves inside each one.
-export function programFor(entry, seed, only, nets) {
-  if (entry.name === 'music') return new Playlist(seed, only, nets.setlist);
-  if (entry.name === 'christmas') return new Program(seed, menu, only, nets.overture);
-  if (entry.name === 'musicbox') {
-    return new Program(seed, [['musicbox', 34, 48, 1.5], ...menu], only, nets.overture, nets.musicbox);
+// and camera moves inside each one. `banned` holds scenes that failed to
+// draw earlier in this session.
+export function programFor(entry, seed, only, nets, banned) {
+  if (entry.name === 'music') return new Playlist(seed, only, nets.setlist, banned);
+  let rows = [[entry.name, 1, 1]],
+    director = nets[entry.name],
+    guest;
+  if (entry.name === 'christmas' || entry.name === 'musicbox') {
+    rows = menu;
+    director = nets.overture;
+    if (entry.name === 'musicbox') {
+      rows = [['musicbox', 34, 48, 1.5], ...menu];
+      guest = nets.musicbox;
+    }
   }
-  return new Program(seed, [[entry.name, 1, 1]], only, nets[entry.name]);
+  return new Program(seed, rows, only, director, guest, banned);
 }
 
 // Every miniature keeps its own elapsed simulation time. It stops advancing
 // when out of sight and can continue from its last state on the next visit.
 export class Program {
-  constructor(seed, menu, only, director, guest) {
+  constructor(seed, menu, only, director, guest, banned = new Set()) {
     this.director = director;
     this.guest = guest;
     this.phrase = new Phrase();
     this.rng = random(seed ^ 0x1811227);
-    this.entries = menu.map(([name, min, max, weight = 1]) => ({
-      name,
-      min,
-      max,
-      weight,
-      misses: 0,
-      elapsed: 0,
-      visits: 0,
-    }));
+    this.banned = banned;
+    this.entries = menu
+      .filter(([name]) => !banned.has(name))
+      .map(([name, min, max, weight = 1]) => ({
+        name,
+        min,
+        max,
+        weight,
+        misses: 0,
+        elapsed: 0,
+        visits: 0,
+      }));
+    if (!this.entries.length) throw new Error('No scene left in this programme');
     this.still = this.entries.find((row) => row.name === only);
     this.opening = guest && this.entries[0];
     this.history = [];
@@ -101,6 +113,24 @@ export class Program {
     pick.length = mix(pick.min, pick.max, clamp(0.5 + 0.618 * score[8]));
     pick.fade = mix(2.29, 3.09, clamp(0.5 + 0.603 * score[9]));
     return pick;
+  }
+  // Take a failed scene off the bill. False if nothing else could play.
+  reject(name) {
+    const rest = this.entries.filter((e) => e.name !== name);
+    if (!rest.length) return false;
+    this.banned.add(name);
+    this.entries = rest;
+    if (this.outgoing?.name === name) {
+      this.outgoing = null;
+      this.blend = 0;
+    }
+    if (this.current.name === name) {
+      this.outgoing = null;
+      this.blend = 0;
+      this.current = this.select();
+      this.visits++;
+    }
+    return true;
   }
   period(name) {
     const past = this.history;
