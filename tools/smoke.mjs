@@ -1,24 +1,35 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { decodePairs } from '../src/digits.js';
 import { launch, open } from './browser.mjs';
 
-const target = 'dist/midwinter-express/index.html';
-const release = await readFile(target, 'utf8');
-assert.ok(release.slice(0, 1024).includes('<meta name="framework-music" content="visuals-v1">'));
+// The standalone file runs from disk. The installed one needs its weights
+// served beside it.
+const target = 'dist/midwinter-express/standalone.html';
+const standalone = await readFile(target, 'utf8');
+const release = await readFile('dist/midwinter-express/index.html', 'utf8');
 assert.ok(Buffer.byteLength(release) <= 8 * 1024 * 1024);
-const code = release.match(/<script>([\s\S]+)<\/script>/)[1];
-assert.ok(release.includes("'sha256-" + createHash('sha256').update(code).digest('base64') + "'"));
-assert.ok(release.includes("connect-src 'self'"));
-// Inspect the exact second script a browser will execute, too.
-const literals = code.match(/"[^"\\]{100000,}"/g);
-assert.equal(literals?.length, 1);
-const viewer = inflateRawSync(decodePairs(JSON.parse(literals[0]))).toString();
-assert.ok(release.includes("'sha256-" + createHash('sha256').update(viewer).digest('base64') + "'"));
-assert.ok(viewer.includes('bands.json'));
+const weights = release.match(/weights-[0-9a-f]{16}\.json/)[0];
+const tables = await readFile('dist/midwinter-express/' + weights);
+assert.equal(weights, 'weights-' + createHash('sha256').update(tables).digest('hex').slice(0, 16) + '.json');
+assert.ok(tables.length <= 32 * 1024 * 1024);
+let viewer;
+for (const html of [release, standalone]) {
+  assert.ok(html.slice(0, 1024).includes('<meta name="framework-music" content="visuals-v1">'));
+  const code = html.match(/<script>([\s\S]+)<\/script>/)[1];
+  assert.ok(html.includes("'sha256-" + createHash('sha256').update(code).digest('base64') + "'"));
+  assert.ok(html.includes("connect-src 'self'"));
+  // Inspect the exact second script a browser will execute, too.
+  const literals = code.match(/"[^"\\]{100000,}"/g);
+  assert.equal(literals?.length, 1);
+  viewer = inflateRawSync(decodePairs(JSON.parse(literals[0]))).toString();
+  assert.ok(html.includes("'sha256-" + createHash('sha256').update(viewer).digest('base64') + "'"));
+  assert.ok(viewer.includes('bands.json'));
+}
 for (const forbidden of [
   'window.preview',
   'testScene',
@@ -38,7 +49,52 @@ for (const forbidden of [
   '<iframe',
   '<img',
 ]) {
-  assert.ok(!release.includes(forbidden) && !viewer.includes(forbidden), forbidden);
+  assert.ok(![release, standalone, viewer].some((text) => text.includes(forbidden)), forbidden);
+}
+// Serve the installed edition as its hosts do, with the weights missing at
+// first. It must explain itself, keep trying and draw once they appear.
+async function installed(browser) {
+  let available = false;
+  const server = createServer((request, response) => {
+    if (request.url === '/index.html') {
+      response.setHeader('content-type', 'text/html');
+      response.end(release);
+    } else if (request.url === '/' + weights && available) {
+      response.setHeader('content-type', 'application/json');
+      response.end(tables);
+    } else {
+      response.statusCode = 404;
+      response.end();
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    // The browser reports the deliberate 404s itself.
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
+      errors.push(message.text());
+  });
+  try {
+    await page.goto('http://127.0.0.1:' + server.address().port + '/index.html');
+    const notice = page.getByRole('alert');
+    await notice.waitFor();
+    assert.match(await notice.textContent(), /could not load/);
+    assert.notEqual(await page.evaluate(() => document.querySelector('canvas').width), 960);
+    available = true;
+    await notice.waitFor({ state: 'detached', timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector('canvas').width === 960);
+    const first = await page.screenshot();
+    await page.waitForFunction((start) => performance.now() > start + 1900, await page.evaluate(() => performance.now()));
+    const second = await page.screenshot();
+    assert.ok(first.length > 28000 && second.length > 28000);
+    assert.notDeepEqual(first, second);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    server.close();
+  }
 }
 // Exercise the production timing loop under a controlled slow display.
 // Drive the browser callbacks without adding debug hooks to the release.
@@ -182,9 +238,10 @@ for (const disable of [false, true]) {
     assert.deepEqual(errors, []);
     await page.close();
     if (!disable) await slowDisplay(b);
+    await installed(b);
     console.log(
       disable ? 'Canvas fallback' : 'WebGL2',
-      'production startup, motion, resize, midnight, fallback and offline checks passed.'
+      'production startup, motion, resize, midnight, fallback, offline and installed checks passed.'
     );
   } finally {
     await b.close();

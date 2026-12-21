@@ -9,7 +9,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const digest = (source) => createHash('sha256').update(source).digest('base64');
-const viewer = new URL('../dist/midwinter-express/index.html', import.meta.url);
+// The adapter calls connect() as it loads, which needs the synchronous edition.
+const viewer = new URL('../dist/midwinter-express/standalone.html', import.meta.url);
 
 function webHost(value) {
   const url = new URL(value);

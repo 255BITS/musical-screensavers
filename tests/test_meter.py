@@ -6,10 +6,12 @@ import math
 import os
 import select
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from audio import meter
 
@@ -172,3 +174,94 @@ class AudioTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 meter.demand_file(path.parent)
             self.assertFalse(path.exists())
+
+    def test_every_hop_is_published_one_hop_apart(self):
+        page = bytearray(meter.RECORD_SIZE)
+        publisher = meter.Publisher(page)
+        hop = meter.HOP / meter.RATE
+        row = lambda x: (x,) * 18
+        level = lambda: json.loads(bytes(page))[5]
+        publisher.push([row(0.1), row(0.2)], 10.0)
+        self.assertEqual(level(), 0.1)
+        self.assertAlmostEqual(publisher.deadline(), 10.0 + hop)
+        publisher.tick(10.0 + hop / 2)
+        self.assertEqual(level(), 0.1)
+        publisher.tick(10.0 + hop)
+        self.assertEqual(level(), 0.2)
+        # Only the newest unsent hop survives a new chunk, so no backlog can form.
+        publisher.push([row(0.3), row(0.4), row(0.5)], 10.043)
+        publisher.push([row(0.6), row(0.7)], 10.07)
+        self.assertEqual(level(), 0.5)
+        self.assertEqual(publisher.hops, [row(0.6), row(0.7)])
+        publisher.tick(10.2)
+        publisher.tick(10.3)
+        self.assertEqual(level(), 0.7)
+        self.assertEqual(publisher.hops, [])
+        publisher.push([row(0.8), row(0.9)], 11.0)
+        publisher.reset(11.001)
+        publisher.tick(11.1)
+        self.assertEqual(level(), 0.0)
+
+    def test_uneven_reads_lose_no_hop(self):
+        # parec at a 2048-frame quantum: every 42.7 ms, reads of one, two and
+        # three hops in turn. Then one hop arrives split over two quick reads.
+        page = bytearray(meter.RECORD_SIZE)
+        publisher = meter.Publisher(page)
+        sent = []
+        publisher.write = lambda values, now: sent.append((now, values[0]))
+        reads = [(i * 0.0426, 1 + i % 3) for i in range(12)] + [(0.6, 1), (0.6001, 2)]
+        count = 0
+        for at, hops in reads:
+            while publisher.hops and publisher.deadline() + 0.001 < at:
+                publisher.tick(publisher.deadline() + 0.001)
+            publisher.push([(count + i,) for i in range(hops)], at)
+            count += hops
+        while publisher.hops:
+            publisher.tick(publisher.deadline())
+        self.assertEqual([x for _, x in sent], list(range(count)))
+        self.assertGreater(min(b - a for (a, _), (b, _) in zip(sent, sent[1:])), 0.01)
+
+    def test_heartbeat_without_audio(self):
+        page = bytearray(meter.RECORD_SIZE)
+        publisher = meter.Publisher(page)
+        with patch.object(meter.time, "time_ns", return_value=5_000_000):
+            publisher.tick(100.0)
+        self.assertEqual(json.loads(bytes(page))[0], 5)
+        self.assertLess(publisher.deadline() - 100.0, 0.5)
+        with patch.object(meter.time, "time_ns", return_value=9_000_000):
+            publisher.tick(100.2)
+            self.assertEqual(json.loads(bytes(page))[0], 5)
+            publisher.tick(publisher.deadline())
+        self.assertEqual(json.loads(bytes(page))[0], 9)
+
+    def test_running_helper_beats_only_while_read(self):
+        """The real loop, cut off from the audio server: no playback and no reader."""
+        with tempfile.TemporaryDirectory() as home:
+            root = Path(home) / ".steam/root/config/uioverrides/screensavers/midwinter-express"
+            root.mkdir(parents=True)
+            root.chmod(0o700)
+            path = root / "bands.json"
+            env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home, PULSE_SERVER="unix:" + home + "/none")
+            proc = subprocess.Popen(
+                [sys.executable, "-B", meter.__file__], env=env, stderr=subprocess.DEVNULL
+            )
+            try:
+                stamp = lambda: json.loads(path.read_bytes())[0]
+                deadline = time.monotonic() + 5
+                while not path.exists() or path.stat().st_size != meter.RECORD_SIZE:
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.02)
+                time.sleep(0.3)  # Let the watch be armed, then ask as a viewer does.
+                end = time.monotonic() + 2.0
+                ages = []
+                while time.monotonic() < end:
+                    stamp()
+                    time.sleep(0.1)
+                    ages.append(time.time() * 1000 - stamp())
+                self.assertLess(max(ages[1:]), 600)
+                time.sleep(meter.DEMAND_TTL + 0.5)
+                # This read wakes it again, but returns what it slept on.
+                self.assertGreater(time.time() * 1000 - stamp(), 450)
+            finally:
+                proc.terminate()
+                proc.wait(5)

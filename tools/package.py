@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import re
 import zipfile
 from pathlib import Path
 
@@ -11,6 +12,7 @@ FILES = (
     "audio/meter.py",
     "audio/midwinter-audio.service",
     "dist/midwinter-express/index.html",
+    "dist/midwinter-express/standalone.html",
     "tools/install.py",
     "tools/attach-player.mjs",
     "PLAYER.md",
@@ -67,12 +69,27 @@ def check_viewer(html):
         raise ValueError("Missing or damaged viewer script")
 
 
+def weights_file(root, html):
+    """The installed index names its weights after their digest."""
+    names = set(re.findall(rb"weights-[0-9a-f]{16}\.json", html))
+    if len(names) != 1:
+        raise ValueError("The installed viewer must name one weights file")
+    name = "dist/midwinter-express/" + names.pop().decode()
+    data = (root / name).read_bytes()
+    if not name.endswith(f"weights-{hashlib.sha256(data).hexdigest()[:16]}.json"):
+        raise ValueError("Damaged weights file")
+    return name, data
+
+
 def pack(root):
     info = json.loads((root / "package.json").read_text())
     name = f"midwinter-express-{info['version']}"
     dest = root / f"dist/{name}.zip"
     entries = {p: (root / p).read_bytes() for p in FILES}
-    check_viewer(entries["dist/midwinter-express/index.html"])
+    for key in ("index.html", "standalone.html"):
+        check_viewer(entries["dist/midwinter-express/" + key])
+    key, data = weights_file(root, entries["dist/midwinter-express/index.html"])
+    entries[key] = data
     entries["SHA256SUMS"] = "".join(
         f"{hashlib.sha256(data).hexdigest()}  {key}\n" for key, data in entries.items()
     ).encode()

@@ -48,7 +48,7 @@ async function titleOnly(ui) {
   );
 }
 async function provider() {
-  const p = await open('dist/midwinter-express/index.html');
+  const p = await open('dist/midwinter-express/standalone.html');
   try {
     const ui = p.locator('.midwinter-player');
     const toggle = ui.locator('.toggle'),

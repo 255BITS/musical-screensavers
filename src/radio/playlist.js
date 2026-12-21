@@ -23,7 +23,7 @@ function orientation(net, rng) {
 // Each pass visits the whole gallery. Between passes avoid the most recent
 // six pieces. Reserve enough slots to interleave even the last few families.
 export class Playlist {
-  constructor(seed, only, net) {
+  constructor(seed, only, net, banned = new Set()) {
     this.rng = random(seed ^ 0x387b32e1);
     this.rotation = random(seed ^ 0x07e1da19);
     this.net = net;
@@ -31,7 +31,8 @@ export class Playlist {
     this.time = 0;
     this.history = [];
     this.played = new Set();
-    this.still = names.includes(only) ? only : null;
+    this.banned = banned;
+    this.still = names.includes(only) && !banned.has(only) ? only : null;
     this.visits = 1;
     this.current = this.select();
     this.blend = 0;
@@ -42,7 +43,8 @@ export class Playlist {
     return groups.map(() => orientation(this.net, this.rotation));
   }
   select() {
-    const { rng, history, played, net } = this;
+    const { rng, history, played, net, banned } = this;
+    const heard = (n) => played.has(n) || banned.has(n);
     // The audience is still hearing this phrase as we assemble the
     // next set. Freeze it for both renderers, including a delayed link.
     // Silence and cold starts keep access to the entire learned prior.
@@ -50,10 +52,10 @@ export class Playlist {
     const arrival = history.length && this.phrase.energy > 0.018 ? sound : undefined;
     const score = history.length ? listen(net, rng, sound, undefined, 0.225) : net.sample(rng, 0.192);
     const variation = net.sample(rng, 0.29);
-    if (played.size === names.length) played.clear();
+    if (names.every(heard)) played.clear();
     if (!played.size) this.offset = this.orientations();
-    const left = affinity.filter((row) => !played.has(row.name));
-    const largest = groups.findIndex((group) => group.filter((n) => !played.has(n)).length > left.length / 2);
+    const left = affinity.filter((row) => !heard(row.name));
+    const largest = groups.findIndex((group) => group.filter((n) => !heard(n)).length > left.length / 2);
     const recent = history.slice(0, 6);
     const eligible = left.filter(
       ({ name, group }) =>
@@ -94,6 +96,26 @@ export class Playlist {
   }
   skip() {
     if (!this.still) this.requested = true;
+  }
+  // Take a failed scene out of the gallery. False if none remain.
+  reject(name) {
+    if (names.every((n) => n === name || this.banned.has(n))) return false;
+    this.banned.add(name);
+    if (this.still === name) this.still = null;
+    if (this.upcoming?.name === name) this.upcoming = null;
+    if (this.outgoing?.name === name) {
+      this.outgoing = null;
+      this.blend = 0;
+    }
+    if (this.current.name === name) {
+      this.current = this.upcoming ?? this.select();
+      this.upcoming = this.outgoing = null;
+      this.requested = false;
+      this.blend = 0;
+      this.visits++;
+    }
+    this.entries = [this.outgoing, this.current, this.upcoming].filter(Boolean);
+    return true;
   }
   advance(time, music = silence, ready = true) {
     if (time < this.time) throw Error('Simulation time must move forward');

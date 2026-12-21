@@ -149,3 +149,120 @@ test('the spare display tick fetches the next attack without exposing raw packet
   assert.equal(listen(now).packet.bass, 0);
   assert.equal(times.length, 2);
 });
+
+// A paired viewer on a virtual clock. `serve` answers each read at a time in ms.
+function paired(t, serve) {
+  const clock = { now: 0, reads: [], hints: [] };
+  globalThis.MIDWINTER_METER = false;
+  globalThis.window = { parent: {} };
+  globalThis.document = {
+    hidden: false,
+    createElement: () => {
+      const node = {
+        style: {},
+        attributes: {},
+        setAttribute: (key, value) => (node.attributes[key] = value),
+        remove: () => clock.hints.splice(clock.hints.indexOf(node), 1),
+      };
+      return node;
+    },
+    body: { appendChild: (node) => clock.hints.push(node) },
+  };
+  globalThis.location = new URL('http://127.0.0.2:18757/' + 'cd'.repeat(24) + '/index.html');
+  t.after(() => {
+    delete globalThis.MIDWINTER_METER;
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.location;
+  });
+  t.mock.method(performance, 'now', () => clock.now);
+  t.mock.method(Date, 'now', () => 1_000_000 + clock.now);
+  t.mock.method(globalThis, 'fetch', async () => {
+    clock.reads.push(clock.now);
+    return serve(clock.now);
+  });
+  const listen = monitor({ musicOnly: false });
+  clock.listen = listen;
+  clock.run = async (until, step = 10) => {
+    let sound;
+    while (clock.now < until) {
+      clock.now += step;
+      sound = listen(clock.now);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    return sound;
+  };
+  return clock;
+}
+
+const reply = (stamp) => ({ ok: true, json: async () => [stamp, 0.5, 0.5, 0.5, 0, 0.6, 0] });
+
+test('one failed read neither drops the level nor stalls the meter', async (t) => {
+  let fail = false;
+  const clock = paired(t, (now) => {
+    if (!fail) return reply(1_000_000 + now);
+    fail = false;
+    throw Error('one torn read');
+  });
+  const before = (await clock.run(600)).level;
+  assert.ok(before > 0.55);
+  fail = true;
+  let low = before;
+  for (let at = 610; at <= 1200; at += 10) low = Math.min(low, (await clock.run(at)).level);
+  assert.equal(fail, false);
+  assert.ok(low > 0.55, String(low));
+});
+
+test('a missing meter backs off to 3 s, recovers quickly and shows no hint', async (t) => {
+  let missing = true;
+  const clock = paired(t, (now) => (missing ? { ok: false, status: 404 } : reply(1_000_000 + now)));
+  await clock.run(20000);
+  const gaps = clock.reads.slice(1).map((at, i) => at - clock.reads[i]);
+  assert.ok(gaps[0] <= 60);
+  assert.ok(gaps.every((gap, i) => !i || gap >= gaps[i - 1]));
+  assert.equal(Math.max(...gaps), 3000);
+  assert.equal(clock.hints.length, 0);
+  missing = false;
+  await clock.run(24000);
+  missing = true;
+  const from = clock.reads.length;
+  await clock.run(24200);
+  assert.ok(clock.reads.length - from >= 2, 'the first success resets the delay');
+});
+
+test('a record that stays old shows one hint until the helper writes again', async (t) => {
+  let stamp = () => 1_000_000 - 60000;
+  const clock = paired(t, (now) => reply(stamp(now)));
+  await clock.run(5900);
+  assert.equal(clock.listen.stale, false);
+  assert.equal(clock.hints.length, 0);
+  await clock.run(6200);
+  assert.equal(clock.listen.stale, true);
+  assert.equal(clock.hints.length, 1);
+  const [hint] = clock.hints;
+  assert.equal(hint.textContent, 'Audio helper not running');
+  assert.equal(hint.attributes['aria-hidden'], 'false');
+  assert.match(hint.style.cssText, /pointer-events:none/);
+  assert.match(hint.style.cssText, /transition:opacity/);
+  await clock.run(9000);
+  assert.equal(clock.hints.length, 1);
+  stamp = (now) => 1_000_000 + now;
+  await clock.run(9100);
+  assert.equal(clock.listen.stale, false);
+  assert.equal(clock.hints.length, 0);
+});
+
+test('a waking helper and a paused page never raise the hint', async (t) => {
+  let stamp = () => 0;
+  const clock = paired(t, (now) => reply(stamp(now)));
+  await clock.run(200);
+  stamp = (now) => 1_000_000 + now;
+  await clock.run(8000);
+  stamp = () => 0;
+  await clock.run(13000);
+  document.hidden = true;
+  await clock.run(30000);
+  document.hidden = false;
+  await clock.run(33000);
+  assert.equal(clock.listen.stale, false);
+});

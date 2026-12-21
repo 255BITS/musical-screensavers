@@ -21,9 +21,20 @@ import { Resolution, CrossingResolution } from './radio/resolution.js';
 
 const sets = { wishes, railway, hearth, illumination, ...holidays, ...shows };
 
-function schedule(entry, seed, only, nets) {
+function schedule(entry, seed, only, nets, banned) {
   if (MIDWINTER_QA && window.testCut) return window.testCut();
-  return programFor(entry, seed, only, nets);
+  return programFor(entry, seed, only, nets, banned);
+}
+
+// Name the scene behind an exception, so that it alone can be skipped.
+function blame(name, work) {
+  try {
+    return work();
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
+    error.scene ??= name;
+    throw error;
+  }
 }
 
 // Discard the old cast on an edition change, even if the viewer is
@@ -58,7 +69,8 @@ function retire(renderer, program) {
   renderer.renderLists.dispose();
   clearShapes();
 }
-export function theater(canvas, gl, models, seed, mode = {}) {
+export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
+  const { banned, failed = console.error } = hooks;
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false, antialias: false });
   const pipeline = new Pipeline(renderer, mode.lens);
   const conductor = (pipeline.music = new Conduction(models.nets, seed));
@@ -77,7 +89,11 @@ export function theater(canvas, gl, models, seed, mode = {}) {
   const only = MIDWINTER_QA ? window.testScene : null;
   const today = almanac(mode);
   let edition = today();
-  let program = schedule(edition, seed, only, models.nets);
+  let program = schedule(edition, seed, only, models.nets, banned);
+  let january, januaryFailed;
+  let closed = false;
+  const timers = [],
+    links = new Set();
   let origin = 0,
     crossover = -Infinity,
     dissolve = 1.37;
@@ -90,9 +106,11 @@ export function theater(canvas, gl, models, seed, mode = {}) {
       // Keep the cue local to this visit. Copying the full model table
       // would force the lazy weights for other scenes to be decoded.
       const kit = row.arrival ? Object.assign(Object.create(models), { arrival: row.arrival }) : models;
-      row.world = sets[row.name](kit, row.seed ?? seed, active.titles, event);
-      row.world.viewer = mode;
-      conductor.attach(row.world, row.name, row.seed ?? seed);
+      blame(row.name, () => {
+        row.world = sets[row.name](kit, row.seed ?? seed, active.titles, event);
+        row.world.viewer = mode;
+        conductor.attach(row.world, row.name, row.seed ?? seed);
+      });
       if (MIDWINTER_METER)
         console.info('Midwinter built', row.name, Math.round(performance.now() - start), 'ms');
     }
@@ -100,19 +118,53 @@ export function theater(canvas, gl, models, seed, mode = {}) {
   }
   function enter(row, active = program, event = edition) {
     const w = prepare(row, active, event);
-    w.take.begin(row.start ?? 0, row.sound, row.score);
-    if (!active.still) w.begin?.(row.start, row.length);
+    blame(row.name, () => {
+      w.take.begin(row.start ?? 0, row.sound, row.score);
+      if (!active.still) w.begin?.(row.start, row.length);
+    });
     if (MIDWINTER_QA) w.audioOffset = origin + active.time - row.elapsed;
     if (MIDWINTER_METER) console.info('Midwinter enters', row.name, Math.round(row.length));
     return w;
   }
   const rendered = MIDWINTER_QA ? new Set() : null;
-  let scene = enter(program.current),
+  let scene,
     transitionStart = 0,
     transitionFrames = 0;
   let resolution = new Resolution(),
     overlap = new CrossingResolution(),
     displayStart;
+  function discard(held) {
+    try {
+      retire(renderer, held);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  // Release the GPU copies of everything this theater made. A renderer
+  // that still has a shader poll pending has to outlive the poll.
+  function close(release) {
+    if (closed) return;
+    closed = true;
+    timers.forEach(clearTimeout);
+    for (const held of [program, bridge?.program, january?.program]) if (held) discard(held);
+    const { source, last, front, field, mips, pass, cut, filter, end, crossing } = pipeline;
+    const owned = [source.depthTexture, source, last, front, field, ...mips.flat(), pass.geometry];
+    owned.push(cut, filter, end, crossing.map, conductor.strip);
+    crossing.scene.traverse((o) => owned.push(o.geometry, o.material));
+    for (const resource of owned) resource?.dispose();
+    // A context we will not use again can give back all of its memory.
+    if (release && !gl.isContextLost()) renderer.forceContextLoss();
+    if (links.size) {
+      for (const linked of renderer.info.programs) linked.isReady = () => true;
+      Promise.allSettled([...links]).then(() => renderer.dispose());
+    } else renderer.dispose();
+  }
+  try {
+    scene = enter(program.current);
+  } catch (error) {
+    close(false);
+    throw error;
+  }
   const fit = () => {
     const [w, h] = viewport(resolution.limit);
     if (
@@ -135,24 +187,28 @@ export function theater(canvas, gl, models, seed, mode = {}) {
   // Compile against the same linear HDR destination used for drawing.
   // Compiling against the screen creates a second sRGB program per shader
   // and still leaves the real one to link at the start of the crossing.
-  function prime(w, queued) {
+  function prime(w, queued, name = queued?.name) {
     if (primed.has(w)) return;
     primed.add(w);
     const saved = renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(pipeline.source);
-      if (queued && !MIDWINTER_QA) {
-        // Link against the HDR target. Three polls the driver's parallel
-        // compilation extension while the current world keeps moving.
-        queued.linking = renderer.compileAsync(w.scene, w.camera);
-        const finish = () => {
-          queued.linking = null;
-        };
-        queued.linking.then(finish, finish);
-      } else {
-        renderer.compile(w.scene, w.camera);
-        w.generate?.(renderer);
-      }
+      blame(name, () => {
+        if (queued && !MIDWINTER_QA) {
+          // Link against the HDR target. Three polls the driver's parallel
+          // compilation extension while the current world keeps moving.
+          const link = (queued.linking = renderer.compileAsync(w.scene, w.camera));
+          links.add(link);
+          const finish = () => {
+            links.delete(link);
+            queued.linking = null;
+          };
+          link.then(finish, finish);
+        } else {
+          renderer.compile(w.scene, w.camera);
+          w.generate?.(renderer);
+        }
+      });
     } finally {
       renderer.setRenderTarget(saved);
     }
@@ -166,17 +222,30 @@ export function theater(canvas, gl, models, seed, mode = {}) {
       .forEach((row, i) => {
         // If the express opens the show, do the heavy geometry assembly
         // before the frame clock starts. Only warm the shaders in transit.
-        if (program.current.name === 'railway') prepare(row);
-        setTimeout(
-          () =>
-            requestIdleCallback(
-              () => {
-                if (active !== program || document.hidden || row.visits || gl.isContextLost()) return;
-                prime(prepare(row));
-              },
-              { timeout: 1800 }
-            ),
-          3800 + i * 5100
+        if (program.current.name === 'railway') {
+          try {
+            prepare(row);
+          } catch {
+            // The idle pass below tries again and reports it.
+          }
+        }
+        timers.push(
+          setTimeout(
+            () =>
+              requestIdleCallback(
+                () => {
+                  if (closed || active !== program || document.hidden || gl.isContextLost()) return;
+                  if (row.visits || !active.entries.includes(row)) return;
+                  try {
+                    prime(prepare(row), undefined, row.name);
+                  } catch (error) {
+                    failed(error);
+                  }
+                },
+                { timeout: 1800 }
+              ),
+            3800 + i * 5100
+          )
         );
       });
   }
@@ -188,7 +257,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
   } else
     requestIdleCallback(
       () => {
-        if (!gl.isContextLost()) pipeline.prime();
+        if (!closed && !gl.isContextLost()) pipeline.prime();
       },
       { timeout: 1400 }
     );
@@ -197,20 +266,30 @@ export function theater(canvas, gl, models, seed, mode = {}) {
   // In the final two minutes, use separate frames to assemble the January
   // scene and draw it offscreen at time zero. Only the calendar can put
   // it on screen. A wake or a skipped midnight can bypass either step.
-  let january;
   function prepareJanuary(date, entry, blend) {
     if (entry.name !== 'midnight' || entry.days !== 1 || date.getHours() !== 23 || date.getMinutes() < 58) {
       if (january) {
         retire(renderer, january.program);
         january = null;
       }
+      januaryFailed = false;
       return;
     }
-    if (blend || program.time < 0.35 || january?.ready) return;
+    if (blend || program.time < 0.35 || january?.ready || januaryFailed) return;
+    // The year can still turn without this head start.
+    try {
+      assembleJanuary(entry);
+    } catch (error) {
+      if (MIDWINTER_QA) throw error;
+      console.error(error);
+      januaryFailed = true;
+    }
+  }
+  function assembleJanuary(entry) {
     if (!january) {
       const midnight = new Date(entry.year, 0, 1);
       const event = calendar(midnight);
-      const active = programFor(event, seed, only, models.nets);
+      const active = programFor(event, seed, only, models.nets, banned);
       // The old cast releases its geometry buffers on the stroke of twelve.
       clearShapes();
       const world = enter(active.current, active, event);
@@ -225,6 +304,31 @@ export function theater(canvas, gl, models, seed, mode = {}) {
     resize,
     music() {
       request = true;
+    },
+    dispose: () => close(true),
+    // Drop a scene that threw and carry on with the rest of the programme.
+    // False when this programme has nothing else to show.
+    reject(name) {
+      renderer.setRenderTarget(null);
+      const was = program.current,
+        departing = program.outgoing;
+      const cast = [...program.entries];
+      if (!program.reject(name)) return false;
+      // The gallery cuts an outgoing scene short with its failed successor.
+      // Nothing else will retire either of them.
+      for (const row of cast) if (!program.entries.includes(row)) discard({ entries: [row] });
+      let cut = departing && !program.outgoing;
+      if (bridge?.program.current.name === name) {
+        discard(bridge.program);
+        bridge = null;
+        cut = true;
+      }
+      if (program.current !== was || cut) {
+        crossings.active = null;
+        crossover = -Infinity;
+      }
+      if (program.current !== was) scene = enter(program.current);
+      return true;
     },
     get frameRate() {
       return program.current.name === 'railway' && !program.outgoing ? 60 : 30;
@@ -427,12 +531,18 @@ export function theater(canvas, gl, models, seed, mode = {}) {
           bridge = { program, world: scene, elapsed: program.current.elapsed + (t - origin - program.time) };
         } else {
           // Never carry yesterday's number over the stroke of midnight.
-          if (busy && program.outgoing) {
-            const prior = program.outgoing;
-            prior.world.ending = true;
-            pipeline.draw(prior.world, prior.elapsed, null, pipeline.last);
+          // A scene on its way out has nothing left to skip.
+          try {
+            if (busy && program.outgoing) {
+              const prior = program.outgoing;
+              prior.world.ending = true;
+              pipeline.draw(prior.world, prior.elapsed, null, pipeline.last);
+            }
+            pipeline.hold(scene, program.current.elapsed, busy);
+          } catch (error) {
+            if (MIDWINTER_QA) throw error;
+            console.error(error);
           }
-          pipeline.hold(scene, program.current.elapsed, busy);
           retire(renderer, program);
         }
         if (MIDWINTER_QA) rendered.clear();
@@ -448,7 +558,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
             retire(renderer, january.program);
             january = null;
           }
-          program = schedule(edition, seed, only, models.nets);
+          program = schedule(edition, seed, only, models.nets, banned);
           scene = enter(program.current);
           // Y can also come from a holiday. Give the incoming gallery
           // shaders the first few invisible ticks to link in parallel.
@@ -487,7 +597,7 @@ export function theater(canvas, gl, models, seed, mode = {}) {
             if (program.requested) prime(queued.world, queued);
           } else if (!primed.has(queued.world)) prime(queued.world, queued);
           else if (!queued.linking) {
-            pipeline.upload(queued.world);
+            blame(queued.name, () => pipeline.upload(queued.world));
             queued.uploaded = true;
           }
         }
@@ -544,7 +654,8 @@ export function theater(canvas, gl, models, seed, mode = {}) {
         outgoing.world.date = date;
         const elapsed = outgoing.elapsed + (bridge ? t - crossover : 0);
         // Use the empty first frames to spread out work on manual skips.
-        pipeline.draw(outgoing.world, elapsed, null, opening ? null : pipeline.last);
+        const name = outgoing === bridge ? bridge.program.current.name : outgoing.name;
+        blame(name, () => pipeline.draw(outgoing.world, elapsed, null, opening ? null : pipeline.last));
       } else if (MIDWINTER_METER && transitionFrames) {
         console.info('Midwinter transition fps', (transitionFrames / (t - transitionStart)).toFixed(2));
         transitionFrames = 0;
@@ -559,10 +670,13 @@ export function theater(canvas, gl, models, seed, mode = {}) {
           !program.current.linking &&
           (primed.has(scene) || crossing.controls[0] > 0)
         ) {
-          pipeline.upload(scene, program.current.elapsed);
+          blame(program.current.name, () => pipeline.upload(scene, program.current.elapsed));
           program.current.uploaded = true;
-        } else scene.animate(program.current.elapsed, canvas.width / canvas.height);
-      } else pipeline.draw(scene, program.current.elapsed, crossing);
+        } else
+          blame(program.current.name, () =>
+            scene.animate(program.current.elapsed, canvas.width / canvas.height)
+          );
+      } else blame(program.current.name, () => pipeline.draw(scene, program.current.elapsed, crossing));
       mode.cue?.(
         t,
         program.current.name,
