@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { launch, open } from './browser.mjs';
 
-const target = 'dist/midwinter-express/index.html';
+const target = 'dist/midwinter-express/standalone.html';
 function faults() {
   window.draws = 0;
   window.breakDraws = 0;
