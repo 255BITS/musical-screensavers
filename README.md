@@ -152,7 +152,7 @@ In the run-up to Christmas, four scenes take turns. A reindeer made of lights fo
 
 [Prebuilt screensaver](dist/midwinter-express/standalone.html) · [Installation](#install-or-restore) · [Framework Home](integrations/framework-home) · [How ParticleGAN animates the scenes](#particlegan)
 
-Steam opens one offline HTML file. The saver draws every frame locally. Play music through Bazzite and watch the beat travel through the houses and train cars. In silence the snow, train, fire and lights keep moving. The screensaver never plays a track itself.
+Steam opens an offline HTML file with its packed weights beside it. The saver draws every frame locally. Play music through Bazzite and watch the beat travel through the houses and train cars. In silence the snow, train, fire and lights keep moving. The screensaver never plays a track itself.
 
 ### A paper Christmas
 
