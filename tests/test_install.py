@@ -10,8 +10,8 @@ import shlex
 import subprocess
 import sys
 import tempfile
-import zipfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -123,6 +123,44 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue(self.html.exists())
         install(b"first", "", self.digest, remove=True)
         self.assertFalse(self.target.exists())
+
+    @patch("builtins.print")
+    def test_meter_upgrades_the_previous_release_only(self, _):
+        repo = Path(__file__).resolve().parents[1]
+        names = ["meter.py", "midwinter-audio.service"]
+        # The release this one replaces, as committed.
+        old = {}
+        for name in names:
+            try:
+                old[name] = subprocess.check_output(
+                    ["git", "-C", str(repo), "show", "b337277:audio/" + name], stderr=subprocess.DEVNULL
+                )
+            except (OSError, subprocess.CalledProcessError):
+                self.skipTest("Needs the Git history")
+        systemctl = patch("subprocess.run")
+        run = systemctl.start()
+        self.addCleanup(systemctl.stop)
+        apply = audio_installer()
+        new = {name: (repo / "audio" / name).read_bytes() for name in names}
+        self.assertIn(b"Restart=always", new["midwinter-audio.service"])
+        install(b"first", "", self.digest)
+        paths = [
+            self.root / ".local/share/midwinter-express/meter.py",
+            self.root / ".config/systemd/user/midwinter-audio.service",
+        ]
+        apply(self.root, old, False)
+        run.reset_mock()
+        apply(self.root, new, False)
+        self.assertEqual([p.read_bytes() for p in paths], [new[n] for n in names])
+        calls = [c.args[0][2] for c in run.call_args_list]
+        self.assertEqual(calls, ["daemon-reload", "enable", "restart", "is-active"])
+        # One edited file stops the whole update before anything changes.
+        paths[0].write_bytes(old["meter.py"])
+        paths[1].write_bytes(old["midwinter-audio.service"] + b"# mine\n")
+        with self.assertRaises(SystemExit):
+            apply(self.root, new, False)
+        self.assertEqual(paths[0].read_bytes(), old["meter.py"])
+        self.assertTrue(paths[1].read_bytes().endswith(b"# mine\n"))
 
 
 def release(label):

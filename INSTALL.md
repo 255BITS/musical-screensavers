@@ -41,7 +41,7 @@ If the scene stays quiet, run `pactl list short sink-inputs` in a terminal while
 
 ## Update or remove
 
-The installer leaves a different existing HTML file or an edited weights file untouched. To update a known previous version, use `python3 tools/install.py --previous OLD_SHA256` with the digest of the previous installation. Use the matching older package to remove a changed meter before installing a new one.
+The installer leaves a different existing HTML file or an edited weights file untouched. To update a known previous version, use `python3 tools/install.py --previous OLD_SHA256` with the digest of the previous installation. Run `python3 tools/audio-install.py` again to update the meter from the previous release and restart it. It leaves edited files alone. For a meter from any other version, remove it with the matching package before installing the new one.
 
 Keep the animation and stop audio response by running the first command below. To remove everything, first select a different screensaver in Steam, then run both commands from the matching release.
 
