@@ -3,6 +3,7 @@ import { sceneCues, localSpectrum } from './transport/cue.js';
 import { mountPlayer, warmPlayer } from './transport/controls.js';
 import { installAlphabet } from './transport/press.js';
 import { animationClock, frameQueue } from './clock.js';
+import { graphics } from './recovery.js';
 import { watchSize } from './viewport.js';
 import { infer } from './particle.js';
 import { calendarCanvas } from './holidays/canvas.js';
@@ -33,7 +34,7 @@ function startViewer() {
   const seed = MIDWINTER_QA ? (window.testSeed ?? 713) : seedForRun();
   const models = infer(MIDWINTER_WEIGHTS);
   if (paired) mode.cue = sceneCues((cue) => window.parent.postMessage(cue, homeOrigin), models.nets, seed);
-  let canvas = document.querySelector('canvas');
+  const canvas = document.querySelector('canvas');
   const gl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
@@ -43,28 +44,20 @@ function startViewer() {
   const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl ? 'WebGL2' : 'Canvas';
   const accelerated =
     gl && gl.getExtension('EXT_color_buffer_float') && !/SwiftShader|llvmpipe|softpipe/i.test(gpu);
-  let renderer, queue;
-  function fallback() {
-    queue = undefined;
-    const replacement = canvas.cloneNode(false);
-    canvas.replaceWith(replacement);
-    canvas = replacement;
-    renderer = calendarCanvas(canvas, models, seed, mode);
-  }
-  if (accelerated) {
-    try {
-      canvas.addEventListener('webglcontextlost', fallback, { once: true });
-      renderer = theater(canvas, gl, models, seed, mode);
-      queue = frameQueue(gl);
-    } catch (error) {
-      console.error(error);
-      fallback();
-    }
-  } else fallback();
+  const view = graphics({
+    canvas,
+    gl,
+    accelerated,
+    theater: (surface, hooks) => theater(surface, gl, models, seed, mode, hooks),
+    paper: (sheet) => calendarCanvas(sheet, models, seed, mode),
+    frameQueue,
+    // QA keeps every broken scene loud instead of skipping it.
+    isolate: !MIDWINTER_QA,
+  });
   if (paired)
     addEventListener('message', (event) => {
       if (event.source !== window.parent || event.origin !== homeOrigin) return;
-      if (event.data === 'midwinter-music') renderer.music();
+      if (event.data === 'midwinter-music') view.music();
       else if (event.data?.type === 'midwinter-wake') mode.lens.accept(event.data.lens);
     });
   if (canConnect) attachPlayer();
@@ -93,18 +86,18 @@ function startViewer() {
           mode.cue = mode.spectrum = controls = null;
         };
       },
-      next: () => renderer.music(),
+      next: () => view.music(),
     };
     addEventListener('keydown', (e) => {
       if (e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented) return;
       if (!e.repeat && e.key?.toLowerCase() === 'y') {
         controls?.wake();
-        renderer.music();
+        view.music();
       } else if (controls?.key(e.key === 'Tab' && e.shiftKey ? 'Shift+Tab' : e.key, e.repeat))
         e.preventDefault();
     });
   }
-  const check = watchSize(() => renderer.resize());
+  const check = watchSize(() => view.resize());
   const time = animationClock();
   const start = performance.now();
   let next = start,
@@ -114,8 +107,10 @@ function startViewer() {
     worst = 0;
   const intervals = MIDWINTER_METER ? [] : null;
   function frame(now) {
+    // Ask first. No failure below may freeze the picture.
+    requestAnimationFrame(frame);
     listen.prefetch(now, next - now);
-    if (now >= next - 0.65 && !document.hidden && (!queue || queue.ready())) {
+    if (now >= next - 0.65 && !document.hidden && view.ready()) {
       check();
       let music = listen(now);
       if (mode.spectrum) {
@@ -127,17 +122,12 @@ function startViewer() {
         }
       }
       const elapsed = time(now);
-      try {
-        renderer.draw(elapsed, music, now / 1000);
-      } catch (error) {
-        console.error(error);
-        fallback();
-        renderer.draw(elapsed, music, now / 1000);
-      }
-      queue?.submitted();
-      if (notifyHome) {
-        notifyHome = false;
-        window.parent.postMessage('midwinter-ready', homeOrigin);
+      if (view.draw(elapsed, music, now / 1000)) {
+        view.submitted();
+        if (notifyHome) {
+          notifyHome = false;
+          window.parent.postMessage('midwinter-ready', homeOrigin);
+        }
       }
       if (MIDWINTER_METER && now - start < 192000) {
         frames++;
@@ -147,8 +137,8 @@ function startViewer() {
         if (now - last > 5000) {
           console.info(
             'Midwinter performance',
-            canvas.width,
-            canvas.height,
+            document.querySelector('canvas').width,
+            document.querySelector('canvas').height,
             ((frames * 1000) / (now - last)).toFixed(2),
             'fps',
             'max interval',
@@ -160,7 +150,7 @@ function startViewer() {
             'p95',
             intervals.sort((a, b) => a - b)[Math.floor(intervals.length * 0.95)].toFixed(1),
             'slow',
-            intervals.filter((v) => v > 1300 / (renderer.frameRate || 30)).length
+            intervals.filter((v) => v > 1300 / view.frameRate).length
           );
           intervals.length = 0;
           frames = 0;
@@ -168,12 +158,11 @@ function startViewer() {
           worst = 0;
         }
       }
-      const step = 1000 / (renderer.frameRate || 30);
+      const step = 1000 / view.frameRate;
       next = next + step < now - 2 ? now + step : next + step;
     }
-    requestAnimationFrame(frame);
   }
-  if (MIDWINTER_QA) window.preview = { ...renderer, gpu, listen };
+  if (MIDWINTER_QA) window.preview = { ...view.renderer, gpu, listen };
   else {
     if (MIDWINTER_METER)
       console.info('Midwinter Express', gpu, 'started at', innerWidth, innerHeight, devicePixelRatio);
