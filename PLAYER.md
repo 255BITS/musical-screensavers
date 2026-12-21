@@ -42,7 +42,7 @@ Steam's automatic idle screen still closes on input. Use Framework Home's **Scre
 
 ## Use your own callbacks
 
-Start in the extracted installer directory or the project root. This command uses Node's standard library and the prebuilt HTML. Choose a new output name on each run.
+Start in the extracted installer directory or the project root. This command uses Node's standard library and the prebuilt `standalone.html`. Choose a new output name on each run.
 
 ```sh
 node tools/attach-player.mjs examples/playlist.js my-player.html --media
@@ -147,7 +147,7 @@ window.addEventListener('keydown', onKey)
 
 If the host handles a separate shortcut, call `controls.wake()` on that press to restore the buttons. Pass `true` to request the song name too. `controls.key()` does this for navigation and playback. Playback updates and scene changes leave the idle timer alone.
 
-The [player builder](tools/attach-player.mjs) includes the archive and all 84 lettering and motion networks for local and self-hosted players. Calling `Midwinter.connect()` directly on a bare Steam file uses its smaller onboard set of 40. The Steam copy fits the 8 MiB viewer limit. Its automatic idle mode has no song metadata. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The [PGF2 archive](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/training/letterpress.md) supplies 222 characters for the music titles and 94 for prompts. The reader also accepts the original PGF1 archive. The brush handles the remaining characters and keeps joining scripts together. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
+The [player builder](tools/attach-player.mjs) includes the archive and all 84 lettering and motion networks for local and self-hosted players. Calling `Midwinter.connect()` directly on a bare `standalone.html` uses its smaller onboard set of 40. The installed Steam `index.html` reads its weights from a separate file before it starts, so it stays within the 8 MiB viewer limit. A script which calls `connect()` as the page loads needs the standalone file. Its automatic idle mode has no song metadata. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The [PGF2 archive](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/training/letterpress.md) supplies 222 characters for the music titles and 94 for prompts. The reader also accepts the original PGF1 archive. The brush handles the remaining characters and keeps joining scripts together. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
 
 The scene cue can include a `strings` field with 108 bytes of wave samples. Forward it with the rest of the cue. Hosts without that field can still use the same controls and title renderer. No additional callbacks are required.
 

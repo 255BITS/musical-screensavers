@@ -9,7 +9,7 @@ import { quillSource } from './quills.mjs';
 import { pens, extraPens } from '../src/transport/materials.js';
 import { stamps } from '../src/transport/stamps.js';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile, rename, unlink } from 'node:fs/promises';
 
 import { emblems, radioModels, responseModels } from '../src/radio/catalog.js';
 import { tuning } from '../src/radio/overtones.js';
@@ -201,33 +201,43 @@ let script = result.outputFiles[0].text.replaceAll(/<\/script/gi, '<\\/script');
 // Check the clear source before compression hides development hooks.
 if (!debug && (script.includes('window.preview') || script.includes('Midwinter performance')))
   throw Error('Debug code in release viewer');
-const permissions = [];
+// One compiled viewer serves two editions. The installed one reads its
+// tables from a sibling file, the standalone one carries them.
+const tables = JSON.stringify({ models, marks: markTables, quills: quillTables });
+const weights = 'weights-' + createHash('sha256').update(tables).digest('hex').slice(0, 16) + '.json';
+let installed = { script, permissions: [digest(script)] },
+  standalone;
 if (!qa) {
   // Keep the lazy table lookups and the async Steam startup in this closure.
   const viewer = '((tables)=>{' + script + '})(document.currentScript.tables);';
-  permissions.push(digest(viewer));
   const compressed = encodePairs(deflateRawSync(Buffer.from(viewer), { level: 9, memLevel: 7 }));
   if (new TextDecoder().decode(inflateSync(decodePairs(compressed))) !== viewer)
     throw Error('Packed viewer does not match its script digest');
-  const boot = await build({
-    entryPoints: ['src/start.js'],
-    bundle: true,
-    write: false,
-    minify: true,
-    format: 'iife',
-    target: 'chrome115',
-    legalComments: 'none',
-    charset: 'utf8',
-  });
-  // Substitute outside the minifier to preserve the literal alphabet.
-  script = boot.outputFiles[0].text.replace(/MIDWINTER_(?:TABLES|SOURCE)/g, (name) =>
-    JSON.stringify(
-      name === 'MIDWINTER_TABLES' ? { models, marks: markTables, quills: quillTables } : compressed
-    )
-  );
-  if (/<\/script/i.test(script)) throw Error('Invalid packed viewer');
+  const starter = async (file) => {
+    const boot = await build({
+      entryPoints: ['src/start.js'],
+      bundle: true,
+      write: false,
+      minify: true,
+      format: 'iife',
+      target: 'chrome115',
+      legalComments: 'none',
+      charset: 'utf8',
+      define: {
+        MIDWINTER_FILE: JSON.stringify(file),
+        MIDWINTER_BYTES: String(Buffer.byteLength(tables)),
+      },
+    });
+    // Substitute outside the minifier to preserve the literal alphabet.
+    const code = boot.outputFiles[0].text.replace(/MIDWINTER_(?:TABLES|SOURCE)/g, (name) =>
+      name === 'MIDWINTER_TABLES' ? tables : JSON.stringify(compressed)
+    );
+    if (/<\/script/i.test(code)) throw Error('Invalid packed viewer');
+    return { script: code, permissions: [digest(code), digest(viewer)] };
+  };
+  installed = await starter(weights);
+  standalone = await starter('');
 }
-permissions.unshift(digest(script));
 const licenses = (
   await Promise.all(
     ['three-MIT', 'fflate-MIT', 'ParticleGAN-MIT', 'lettering'].map((f) =>
@@ -235,7 +245,7 @@ const licenses = (
     )
   )
 ).join('\n');
-const html = `<!doctype html>
+const page = ({ script, permissions }) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src ${permissions.join(' ')}; style-src 'unsafe-inline'; connect-src 'self'; img-src data: blob:; media-src 'self'">
@@ -253,10 +263,35 @@ body{background:#030918}
 ${licenses}
 -->
 </body></html>\n`;
-if (!qa && Buffer.byteLength(html) > 8 * 1024 * 1024)
-  throw new Error('Exceeds the Framework Home viewer limit');
-const out = qa ? 'build/qa' : 'dist/midwinter-express';
+const html = page(installed);
+const limit = 8 * 1024 * 1024,
+  weightsLimit = 32 * 1024 * 1024;
+if (!qa && Buffer.byteLength(html) > limit) throw new Error('Exceeds the Framework Home viewer limit');
+if (!qa && Buffer.byteLength(tables) > weightsLimit) throw new Error('Exceeds the weights file limit');
+const out =
+  process.argv.find((arg) => arg.startsWith('--out='))?.slice('--out='.length) ||
+  (qa ? 'build/qa' : 'dist/midwinter-express');
 await mkdir(out, { recursive: true });
-await writeFile(out + '/index.tmp', html);
-await rename(out + '/index.tmp', out + '/index.html');
+async function save(name, text) {
+  await writeFile(out + '/' + name + '.tmp', text);
+  await rename(out + '/' + name + '.tmp', out + '/' + name);
+}
+// The index goes last so it never names a file which is not there yet.
+if (!qa) {
+  await save(weights, tables);
+  await save('standalone.html', page(standalone));
+}
+await save('index.html', html);
 console.log(out, Buffer.byteLength(html), 'bytes', Object.keys(models));
+if (!qa) {
+  for (const name of await readdir(out))
+    if (/^weights-[0-9a-f]{16}\.json$/.test(name) && name !== weights) await unlink(out + '/' + name);
+  for (const [name, size, max] of [
+    ['index.html', Buffer.byteLength(html), limit],
+    [weights, Buffer.byteLength(tables), weightsLimit],
+  ])
+    console.log(name, size, 'bytes,', max - size, 'bytes of headroom under', max);
+  // No host limits the standalone file. Report it against the old one.
+  const size = Buffer.byteLength(page(standalone));
+  console.log('standalone.html', size, 'bytes,', limit - size, 'bytes of headroom under', limit, '(not enforced)');
+}

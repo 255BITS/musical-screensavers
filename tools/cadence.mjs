@@ -14,7 +14,7 @@ const count = Number(process.env.SKIPS || names.length);
 const seed = Number(process.env.SEED || 4106);
 const interval = 2100;
 const holiday = Boolean(process.env.HOLIDAY);
-const file = process.argv[2] || 'dist/midwinter-express/index.html';
+const file = process.argv[2] || 'dist/midwinter-express/standalone.html';
 const browser = await launch();
 try {
   const page = await browser.newPage({ viewport: { width, height: Math.round((width * 9) / 16) } });

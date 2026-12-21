@@ -2,6 +2,7 @@
 // fulfills every request in memory. There is no server, room API or sound.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { launch } from './browser.mjs';
 import { beat } from './music.mjs';
 import { concert } from './rotation.mjs';
@@ -44,7 +45,10 @@ const files = new Map(
   )
 );
 const book = await readFile('models/letterpress/alphabets.bin');
-const viewer = await readFile(process.env.VIEWER || 'dist/midwinter-express/index.html');
+const source = process.env.VIEWER || 'dist/midwinter-express/index.html';
+const viewer = await readFile(source);
+// The installed edition asks for its tables beside itself.
+const weights = viewer.toString().match(/weights-[0-9a-f]{16}\.json/)?.[0];
 const fallback = process.argv.includes('--canvas');
 const tour = process.argv.includes('--tour');
 const rotation = process.argv.includes('--rotation') && (await concert());
@@ -133,6 +137,8 @@ try {
       return route.fulfill({ contentType: 'application/octet-stream', body: book });
     if (files.has(url)) return route.fulfill({ contentType: 'text/javascript', body: files.get(url) });
     if (url === path + 'index.html') return route.fulfill({ contentType: 'text/html', body: viewer });
+    if (weights && url === path + weights)
+      return route.fulfill({ contentType: 'application/json', path: resolve(dirname(source), weights) });
     if (url.startsWith(path + 'bands.json?')) {
       if (rotation) {
         if (!url.endsWith('&music=1')) errors.push('Viewer lost the music lease');

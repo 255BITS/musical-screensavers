@@ -150,7 +150,7 @@ In the run-up to Christmas, four scenes take turns. A reindeer made of lights fo
 
 [Watch the original trailer](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-express-trailer.mp4) · [Watch the Christmas Eve preview](https://github.com/255BITS/musical-screensavers/releases/download/v1.2.1/midwinter-express.mp4) · [Original soundtrack](https://github.com/255BITS/musical-screensavers/releases/download/v1.1.0/midwinter-waltz.flac)
 
-[Prebuilt screensaver](dist/midwinter-express/index.html) · [Installation](#install-or-restore) · [Framework Home](integrations/framework-home) · [How ParticleGAN animates the scenes](#particlegan)
+[Prebuilt screensaver](dist/midwinter-express/standalone.html) · [Installation](#install-or-restore) · [Framework Home](integrations/framework-home) · [How ParticleGAN animates the scenes](#particlegan)
 
 Steam opens one offline HTML file. The saver draws every frame locally. Play music through Bazzite and watch the beat travel through the houses and train cars. In silence the snow, train, fire and lights keep moving. The screensaver never plays a track itself.
 
@@ -190,7 +190,7 @@ In the last two minutes of December 31, the WebGL renderer prepares January offs
 
 Open **Steam → Settings → Customization → Screensaver** and choose **midwinter-express** under **User Created**. Preview starts it immediately. Use a controller button or Escape to dismiss it. The existing idle, game, sleep and display settings control when Steam shows it.
 
-In the updated [Framework Home TV app](https://github.com/255BITS/framework-home/tree/main/bazzite) on Bazzite, choose **Screensaver** above **Exit to Steam** for the calendar. While a holiday is playing, **Y** switches to music visuals for that session. Press Back or B to return to the same page while music keeps playing. Use the [current prebuilt file](dist/midwinter-express/index.html) and reopen the Steam tile once after updating the launcher. The launcher reads the installed file on each launch. Both buttons appear only on a compatible paired TV. While the general collection plays, the updated Bazzite launcher asks Steam to hold its own idle screen. A five-second timestamp in `playing.json` guards against a second viewer starting anyway. Closing or hiding the music viewer lets the hold expire. Steam's own idle screen still dismisses on input.
+In the updated [Framework Home TV app](https://github.com/255BITS/framework-home/tree/main/bazzite) on Bazzite, choose **Screensaver** above **Exit to Steam** for the calendar. While a holiday is playing, **Y** switches to music visuals for that session. Press Back or B to return to the same page while music keeps playing. Install the [current prebuilt files](dist/midwinter-express/) and reopen the Steam tile once after updating the launcher. The launcher reads the installed files on each launch. Both buttons appear only on a compatible paired TV. While the general collection plays, the updated Bazzite launcher asks Steam to hold its own idle screen. A five-second timestamp in `playing.json` guards against a second viewer starting anyway. Closing or hiding the music viewer lets the hold expire. Steam's own idle screen still dismisses on input.
 
 Music needs to play through **Bazzite**. For Framework Home, choose **Music → Play on → Soundbar** from either the laptop or TV. **This browser** on the laptop plays locally. With the optional playback meter running, start any player on Bazzite before or during the saver. A TV's own Android apps, another HDMI source or a phone playing through its own speakers are outside that audio path. The unmodified HTML preview runs the quiet choreography. The separate interactive demo reacts to its own player. A browser preview has no access to other applications’ audio.
 
@@ -241,13 +241,14 @@ The paths below are relative to the Steam user's home directory.
 
 | Path | Purpose |
 | --- | --- |
-| `.steam/root/config/uioverrides/screensavers/midwinter-express/index.html` | The entire saver, including rendering code, weights and licenses. |
+| `.steam/root/config/uioverrides/screensavers/midwinter-express/index.html` | The saver's rendering code and licenses. |
+| `.steam/root/config/uioverrides/screensavers/midwinter-express/weights-….json` | The packed weights, named after their digest. |
 | `.steam/root/config/uioverrides/screensavers/midwinter-express/bands.json` | One private 112-byte record holding the timestamp, six overall controls and twelve frequency levels. It is overwritten in place and cleared to quiet on stop. |
 | `.steam/root/config/uioverrides/screensavers/midwinter-express/playing.json` | The updated Framework Home TV launcher publishes a brief expiration time while the general collection is visible. |
 | `.local/share/midwinter-express/meter.py` | On-demand playback analysis for the optional helper. |
 | `.config/systemd/user/midwinter-audio.service` | The helper runs with the Bazzite Game Mode user session. |
 
-Steam's local screensaver origin and the paired Bazzite TV viewer can read the latest levels. The TV launcher serves the same HTML and meter on a separate, temporary loopback address. It checks the TV origin and uses a fresh path for each launch. With no open saver, the helper sleeps on an inotify watch. With the saver open, it watches for playback changes. It chooses a running output with an active stream and explicitly opens that output's monitor. When several are active it prefers the default output, then HDMI. It never requests a microphone, changes the sound route, writes raw audio, stores a listening history, opens a network port or sends data off the machine. The service is restricted to local Unix sockets. The monitor closes after playback stops or about 1.1 seconds after the last request. Missing or stale data fades to quiet mode.
+Steam's local screensaver origin and the paired Bazzite TV viewer can read the latest levels. The TV launcher serves the same files and meter on a separate, temporary loopback address. It checks the TV origin and uses a fresh path for each launch. With no open saver, the helper sleeps on an inotify watch. With the saver open, it watches for playback changes. It chooses a running output with an active stream and explicitly opens that output's monitor. When several are active it prefers the default output, then HDMI. It never requests a microphone, changes the sound route, writes raw audio, stores a listening history, opens a network port or sends data off the machine. The service is restricted to local Unix sockets. The monitor closes after playback stops or about 1.1 seconds after the last request. Missing or stale data fades to quiet mode.
 
 The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample hops, 12 bands from 32 Hz to 10.5 kHz and transient detection. It can react to **any** Bazzite playback, including dialogue and system sounds. The two new response models trained on original instrumental scores, generated variations and [81 unordered calibration summaries](training/calibration.json) of Bazzite playback. The summaries contain coarse frequency levels and onset measurements, with no recording, track names, timestamps or playback order. The installed saver runs inference locally. It includes no calibration log, music or test playback.
 
@@ -255,7 +256,7 @@ The analyzer uses stereo power, a 1,024-sample Hann window at 24 kHz, 512-sample
 
 For the smallest download, unzip the [offline installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/midwinter-express-1.14.0.zip) and follow [INSTALL.md](INSTALL.md). Both the release archive and this checkout support the same commands.
 
-The prebuilt file in `dist` needs no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
+The prebuilt files in `dist` need no Node or Python for rendering. Run the following as the Game Mode user from the root of this folder on a Bazzite system with Steam's custom screensavers support. The second command enables the optional meter and requires Python 3.10+, PipeWire's PulseAudio interface, `pactl`, `parec`, `libfftw3f.so.3` and the Bazzite `gamescope-session-plus@ogui-steam.service` user unit.
 
 ```sh
 python3 tools/install.py
@@ -263,7 +264,7 @@ python3 tools/audio-install.py
 systemctl --user is-active midwinter-audio.service
 ```
 
-Choose the entry in Steam as described above. Updating the single HTML file takes effect on the next launch. To copy it over an existing trusted SSH route, use `python3 tools/install.py --host USER@HOST --identity KEY`. The installer verifies the SHA-256 before and after writing. For an update, supply `--previous OLD_SHA256` from the version being replaced. The meter installer leaves differing user files alone.
+Choose the entry in Steam as described above. An update takes effect on the next launch. To copy it over an existing trusted SSH route, use `python3 tools/install.py --host USER@HOST --identity KEY`. The installer verifies the SHA-256 before and after writing. For an update, supply `--previous OLD_SHA256` from the version being replaced. The meter installer leaves differing user files alone.
 
 To disable audio response while keeping the animation, run `python3 tools/audio-install.py --remove`. To remove the whole installation, first switch to a different screensaver in Steam, then run the commands below from a matching release.
 

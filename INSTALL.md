@@ -1,6 +1,6 @@
 # Midwinter Express
 
-To see the animation, open `dist/midwinter-express/index.html` in a WebGL2 browser. The browser preview runs in quiet mode. The Steam version can also follow Bazzite's sound output.
+To see the animation, open `dist/midwinter-express/standalone.html` in a WebGL2 browser. The browser preview runs in quiet mode. The Steam version can also follow Bazzite's sound output.
 
 Leave **midwinter-express** selected. The regular entry follows the Bazzite machine’s local date. A holiday show can roll over at midnight. Once the music collection starts, it keeps playing until you dismiss it, even if Steam calls the seasonal entry again. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. Outside the three-week lead-up to a major holiday, the default is a rotation of 44 music visuals. Christmas takes priority until December 26. Groundhog Day takes over for February 2 only.
 
@@ -14,7 +14,7 @@ For an independent player with seven included tracks, download [now-playing.html
 
 ## Install in Steam Game Mode
 
-Sign in as the user who runs Steam. Unzip the package and open a terminal in the folder with this file. The prebuilt animation needs no npm installation or internet access.
+Sign in as the user who runs Steam. Unzip the package and open a terminal in the folder with this file. The prebuilt animation needs no npm installation or internet access. The installer copies a small `index.html` and the `weights-….json` file it reads.
 
 ```sh
 python3 tools/install.py
@@ -41,7 +41,7 @@ If the scene stays quiet, run `pactl list short sink-inputs` in a terminal while
 
 ## Update or remove
 
-The installer leaves a different existing HTML file untouched. To update a known previous version, use `python3 tools/install.py --previous OLD_SHA256` with the digest of the previous installation. Use the matching older package to remove a changed meter before installing a new one.
+The installer leaves a different existing HTML file or an edited weights file untouched. To update a known previous version, use `python3 tools/install.py --previous OLD_SHA256` with the digest of the previous installation. Use the matching older package to remove a changed meter before installing a new one.
 
 Keep the animation and stop audio response by running the first command below. To remove everything, first select a different screensaver in Steam, then run both commands from the matching release.
 
@@ -50,4 +50,4 @@ python3 tools/audio-install.py --remove
 python3 tools/install.py --remove
 ```
 
-The standalone HTML includes Three.js and ParticleGAN license notices. The source, Framework Home integration notes, preview films and original scores are in [Musical Screensavers](https://github.com/255BITS/musical-screensavers).
+Both HTML files include Three.js and ParticleGAN license notices. The source, Framework Home integration notes, preview films and original scores are in [Musical Screensavers](https://github.com/255BITS/musical-screensavers).
