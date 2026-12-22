@@ -134,6 +134,7 @@ export function cymatics(models, seed) {
     );
   });
   violin(w);
+  w.hero = () => ({ at: [0, 0, 0], radius: 1.7, normal: [0, 1, 0], turn: 0.052 * w.time });
   return w;
 }
 

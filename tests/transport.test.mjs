@@ -16,12 +16,12 @@ const { nets } = models;
 const scenes = Object.keys(cards);
 const message = (to) => ({ type: 'midwinter-scene', from: 'illumination', to, phase: 0.42 });
 
-test('all 53 scenes have a local instrument with a distinct tuning', () => {
-  assert.equal(scenes.length, 53);
+test('all 65 scenes have a local instrument with a distinct tuning', () => {
+  assert.equal(scenes.length, 65);
   const designs = scenes.map((name) => readScene(message(name)).b);
-  assert.equal(new Set(designs.map(({ shape, tone, flare, n }) => [shape, tone, flare, n].join())).size, 53);
+  assert.equal(new Set(designs.map(({ shape, tone, flare, n }) => [shape, tone, flare, n].join())).size, 65);
   assert.ok(new Set(designs.map((x) => x.shape)).size >= 8);
-  assert.equal(new Set(designs.map(habitat)).size, 53);
+  assert.equal(new Set(designs.map(habitat)).size, 65);
   const byName = (name) => habitat(readScene(message(name)).b);
   for (const [name, design] of Object.entries({
     railway: 'train',

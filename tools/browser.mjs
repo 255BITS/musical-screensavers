@@ -2,12 +2,19 @@ import { excerpt, crossingClips, galleryClips, reefClips, playScore } from './cu
 import { trailerCut } from './trailer/cut.mjs';
 import { readFileSync } from 'node:fs';
 import { beat } from './music.mjs';
-import { chromium } from 'playwright-core';
+import { chromium, firefox } from 'playwright-core';
 import { readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export async function launch({ disable = false } = {}) {
+  // The browser on the TV. FIREFOX is the path of a Playwright build.
+  if (process.env.FIREFOX)
+    return firefox.launch({
+      executablePath: process.env.FIREFOX,
+      headless: !process.env.DISPLAY,
+      firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': disable },
+    });
   const root = process.env.HOME + '/.cache/ms-playwright';
   const cache =
     existsSync(root) &&

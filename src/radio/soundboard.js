@@ -58,6 +58,18 @@ export const contactPoints = {
   woodchuck: [42, 61, 64, 57, 33, 35],
   courtship: [49, 68, 33, 54, 50, 32],
   equinox: [59, 51, 31, 53, 58, 25],
+  powers: [50, 50, 33, 38, 68, 30],
+  stairs: [46, 60, 60, 42, 40, 27],
+  cumulus: [42, 58, 63, 42, 37, 28],
+  solstice: [50, 57, 38, 38, 62, 28],
+  tessera: [34, 58, 66, 46, 50, 28],
+  lampyris: [38, 64, 62, 50, 48, 30],
+  epicycle: [36, 52, 62, 40, 48, 28],
+  zoetrope: [50, 64, 32, 44, 68, 40],
+  domino: [34, 66, 60, 46, 46, 30],
+  umbra: [36, 52, 68, 42, 52, 26],
+  popup: [42, 64, 62, 48, 50, 28],
+  loom: [40, 64, 62, 46, 50, 28],
 };
 
 // Three straight paths in air plus the luminance of the sounding

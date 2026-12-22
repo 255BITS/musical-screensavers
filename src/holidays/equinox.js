@@ -8,6 +8,7 @@ import { shader, noCull } from '../world.js';
 import { scatter } from '../radio/stage.js';
 import { dreamGLSL, figures } from '../radio/dream.js';
 import { interlude, lane } from './midnight.js';
+import { onSky } from '../radio/subject.js';
 
 const { sin, cos } = Math;
 const palettes = {
@@ -483,5 +484,6 @@ export function equinox(models, seed, showTitle, edition) {
       spring.visible = active > 0.03;
     }
   });
+  w.hero = () => onSky(w, -0.115, 0.239, 0.046);
   return w;
 }

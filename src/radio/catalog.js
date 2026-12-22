@@ -12,6 +12,9 @@ export const pieces = {
   mirage: ['sky', 'strata', 'corona', 'caustic'],
   polar: ['sky', 'interference', 'quartz', 'tide'],
   magnetar: ['sky', 'plasma', 'corona', 'viscous'],
+  powers: ['sky', 'drift', 'orbit', 'facet'],
+  stairs: ['sky', 'machined', 'quartz', 'orbit'],
+  cumulus: ['sky', 'tide', 'strata', 'drift'],
 
   medusa: ['living', 'tide', 'braid', 'caustic'],
   shoal: ['living', 'pinion', 'tide', 'caustic'],
@@ -24,6 +27,9 @@ export const pieces = {
   cuttle: ['living', 'chromatophore', 'cilia', 'braid'],
   koi: ['living', 'fins', 'chromatophore', 'caustic'],
   nautilus: ['living', 'fins', 'tendril', 'interference'],
+  solstice: ['living', 'calyx', 'tide', 'drift'],
+  tessera: ['living', 'facet', 'pinion', 'interference'],
+  lampyris: ['living', 'cilia', 'caustic', 'calyx'],
 
   keys: ['kinetic', 'impact', 'machined', 'overtone'],
   pendulum: ['kinetic', 'overtone', 'impact', 'orbit'],
@@ -36,6 +42,9 @@ export const pieces = {
   lava: ['kinetic', 'viscous', 'tide', 'impact'],
   tesla: ['kinetic', 'plasma', 'machined', 'circuit'],
   cymatics: ['kinetic', 'quartz', 'overtone', 'impact'],
+  epicycle: ['kinetic', 'orbit', 'overtone', 'machined'],
+  zoetrope: ['kinetic', 'machined', 'pinion', 'impact'],
+  domino: ['kinetic', 'impact', 'circuit', 'strata'],
 
   silks: ['light', 'braid', 'tide', 'drift'],
   prism: ['light', 'caustic', 'calyx', 'overtone'],
@@ -48,10 +57,15 @@ export const pieces = {
   julia: ['light', 'viscous', 'drift', 'braid'],
   opal: ['light', 'interference', 'viscous', 'caustic'],
   vault: ['light', 'quartz', 'facet', 'interference'],
+  umbra: ['light', 'corona', 'facet', 'drift'],
+  popup: ['light', 'strata', 'calyx', 'circuit'],
+  loom: ['light', 'braid', 'overtone', 'strata'],
 };
 export const families = [...new Set(Object.values(pieces).map(([group]) => group))];
 export const names = Object.keys(pieces);
 export const fields = [...new Set(Object.values(pieces).flatMap(([, ...local]) => local))];
+// Scenes built on an illusion (src/radio/wonders).
+export const wonders = ['powers', 'stairs', 'cumulus', 'solstice', 'tessera', 'lampyris', 'epicycle', 'zoetrope', 'domino', 'umbra', 'popup', 'loom'];
 // A separate point generator for each Afterimages title emblem.
 export const emblems = {
   polar: 'summit',

@@ -235,8 +235,8 @@ export function transit(route, t, small = false, out = []) {
   return out;
 }
 
-// Retune between visits. The same length table drives the suspension,
-// the beads, their reflections and the arcs they have just traced.
+// Retune between visits. The same table sets the lengths of the threads, the
+// curve of the rail they hang from and the wave that they draw together.
 export function chimes(p) {
   const bend = p[7] + 0.27 * p[6] - 0.15 * p[11];
   const shape = bend < -0.43 ? 0 : bend < 0.19 ? 1 : bend < 0.6 ? 2 : 3;
@@ -244,18 +244,26 @@ export function chimes(p) {
   return { shape, reverse, lead: 4.17 + 2.6 * p[9] + 1.34 * p[4] };
 }
 
-export function chimePitch(plan, index) {
-  const u = index / 23;
-  const f =
-    plan.shape === 0
-      ? u
-      : plan.shape === 1
-        ? Math.abs(u * 2 - 1)
-        : plan.shape === 2
-          ? 0.5 - 0.5 * Math.cos(2 * Math.PI * u)
-          : 0.5 - 0.5 * Math.cos(3 * Math.PI * u);
-  return plan.reverse ? 1 - f : f;
+// How many swings each of the 24 gains on the slowest before they all meet
+// again. Only whole numbers bring the row back to one straight line.
+// A ramp, a valley, two valleys and a zigzag.
+export const chimeSpan = [23, 11, 5, 7];
+export function chimeRank({ shape, reverse }, i) {
+  const rank =
+    shape === 0
+      ? i
+      : shape === 1
+        ? Math.abs(i - 11.5) - 0.5
+        : shape === 2
+          ? Math.abs((i % 12) - 5.5) - 0.5
+          : i < 8
+            ? i
+            : i < 16
+              ? 15 - i
+              : i - 16;
+  return reverse ? chimeSpan[shape] - rank : rank;
 }
+export const chimePitch = (plan, index) => chimeRank(plan, index) / chimeSpan[plan.shape];
 
 // Twelve spectral lanes share one hull. Fold every other corner of
 // the dodecagon, or leave the space between the ribs open to the sky.

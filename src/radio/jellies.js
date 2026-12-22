@@ -1,6 +1,7 @@
 import { studio, sheet, scatter, additive } from './stage.js';
 import { water, normals } from './ocean.js';
 import { dreamGLSL, figures, omens } from './dream.js';
+import { rowsOf } from './subject.js';
 
 // A bell wants to be rung. At a peak the light in the water gathers into a
 // mermaid (training/figures/mermaid.py). She swims up to the great jelly and
@@ -301,262 +302,20 @@ export function moonbell(models, seed) {
       1.17
     );
   });
-  return w;
-}
-// Where the butterfly hangs, for itself and for the animals that make room.
-const perched = /* glsl */ `
-  vec3 perched(){
-    float dir=mod(omen.z,2.)<.5?-1.:1.,age=omen.y;
-    return vec3(dir*(2.95+.05*age+.2*sin(.55*age)),-.75+.15*age,1.1);
-  }
-`;
-// The eight combs of the largest animal fold open. At a peak their light
-// leaves the glass and becomes a sea butterfly (models/butterfly.pgn): plates
-// of the same moving rainbow, four slow wings, and away towards the surface.
-function unfold(w) {
-  figures(w, ['butterfly']);
-  omens(w, { rest: 33, first: 17, rise: 2.4, hold: 7.8, fall: 2.8 });
-  scatter(
-    w,
-    8400,
-    /* glsl */ `
-    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
-    else{
-      float age=omen.y,late=.5*fract(id*.7548),hot=fract(id*.61803);
-      float here=smoothstep(late,late+.5,omen.x);
-      float dir=mod(omen.z,2.)<.5?-1.:1.;
-      vec2 q=dream(0,latent(0,id,.6*clock));
-      // Repeat the outline inwards, so the wings carry rows of combs, and
-      // glaze the space between them. The eyes and the body stay single.
-      bool spot=length(vec2(abs(q.x),q.y)-vec2(.61,.39))<.19,trunk=abs(q.x)<.13;
-      bool glaze=!spot&&!trunk&&idx%5<2;
-      float row=spot||trunk?0.:floor(4.*fract(id*.2113)),inn=1.-.13*row;
-      if(glaze)inn=sqrt(.06+.94*fract(id*.4389));
-      vec2 root=q.y>-.02?vec2(sign(q.x)*.16,.14):vec2(sign(q.x)*.14,-.24);
-      q=root+(q-root)*inn;
-      float wing=abs(q.x),flap=1.35*age+.5*sin(1.35*age);
-      float fold=.36+.46*sin(flap-.5*wing);
-      vec3 body=vec3(sign(q.x)*wing*cos(fold),q.y+.05*sin(flap+1.2),wing*sin(fold));
-      // Tilt it back a little to see it open and close from above.
-      body.yz=turn(.45)*body.yz;
-      body.xy=turn(dir*(.34+.1*sin(.7*age)))*body.xy;
-      vec3 course=perched()+vec3(0.,.1*sin(flap-1.),0.);
-      // It faces the room, so that both pairs of wings open equally wide.
-      mat4 v=modelViewMatrix;
-      body=body.x*vec3(v[0][0],v[1][0],v[2][0])+body.y*vec3(v[0][1],v[1][1],v[2][1])+body.z*vec3(v[0][2],v[1][2],v[2][2]);
-      // It starts on the meridians of the glass animal in the middle.
-      float lane=floor(8.*fract(id*.3819))/8.*tau+.4*age,h=fract(id*.5497)-.5;
-      vec3 comb=vec3(1.15*cos(3.*h)*cos(lane),.3+2.9*h,1.15*cos(3.*h)*sin(lane));
-      p=mix(comb,course+1.5*body,here);
-      p+=.55*sin(pi*here)*vec3(sin(2.*p.y+id*.01),cos(2.*p.x+id*.01),0.);
-      if(age>5.)p+=(1.-here)*vec3(.6*sin(id),1.2+hot,.6*cos(id));
-      float phase=1.1*wing+.24*row-.42*age;
-      vec3 rainbow=.51+.49*cos(tau*(phase+vec3(0.,.68,.33)));
-      float beat0=bell(2.4*sin(pi*(1.6*wing+.3*q.y-.55*age)));
-      size=(glaze?.03:.0195)*(.75+.6*hot)*(1.+.8*beat0)*(1.+.7*glintHit.z);
-      paint=mix(rainbow*rainbow+.05,dye[1],.24);
-      alpha=(age>5.?omen.x*omen.x*here:.3+.7*here)*smoothstep(0.,.12,omen.x)*(glaze?.13+.12*beat0:.5+.6*beat0);
-      // Many grains share the narrow body. Let it glow no more than a wing.
-      alpha*=mix(.16,1.,smoothstep(.02,.22,wing));
-    }
-  `,
-    { points: true, order: 7, code: dreamGLSL + perched }
-  );
-}
-
-// A drift of ctenophores. Eight iridescent combs per body, each carrying a
-// metachronal wave. A pair of fishing tentacles trails behind each animal.
-export function comb(models, seed) {
-  const w = studio(models, seed, 'comb', { bloom: 0.159, exposure: 0.96 });
-  w.palette([0x2161ee, 0x3ff7ff, 0xff3994], [0x7326df, 0x15fef6, 0xff713e], [0x0e74e2, 0xed66ff, 0x31ffbd]);
-  water(w, true, true);
-  unfold(w);
-  const pose = /* glsl */ `
-    uniform vec4 omen;
-    ${perched}
-    vec3 origin;
-    float size,drift,flex,rotation,dim;
-    mat2 tilt,roll;
-    void creature(int n){
-      readFields(n*95+89);
-      float i=float(n);
-      drift=swift*.53+2.*A.x+i*2.4;
-      flex=.092*sin(2.45*drift)+.051*punch.x+.029*tideIn.y;
-      tilt=turn(.51*sin(drift*.44)+.39*E.x+.24*lens.w);
-      roll=turn(.121*drift+.56*C.y);
-      rotation=-drift*.4+.28*F.x;
-      size=1.64+.13*B.z;
-      origin=vec3(.77*sin(.23*swift),.31+.43*sin(drift+.28)+.32*C.y,.45*A.x);
-      if(n>0){
-        float age=fract(.147*i+.015*swift+.21);
-        size=(.68+.77*fract(i*.616)+.19*F.y)*falloff(age)+.0001;
-        float side=n%2==0?-1.:1.;
-        origin=vec3(side*(3.84+5.48*fract(i*.153)+.31*C.x),13.7*age-6.8,-1.5-.84*i+1.17*E.y);
-        origin.x+=.96*sin(.81*drift+.82*age);
-      }
-      // The small ones put out their light where the butterfly opens.
-      dim=1.;
-      if(n>0&&omen.x>0.){
-        vec2 d=origin.xy*8.4/(8.4-origin.z)-perched().xy;
-        dim-=.93*omen.x*smoothstep(4.2,2.7,length(d));
-      }
-    }
-    vec3 carry(vec3 point){
-      point.xz=roll*point.xz;
-      point.xy=tilt*point.xy;
-      return origin+point*size;
-    }
-    vec3 surface(float a,float u){
-      float phi=(u-.5)*pi;
-      float r=cos(phi)*(.654+.069*cos(8.*a)+.138*sin(phi)+flex+.064*B.z);
-      r*=1.-.22*bell(8.*(u-.264))+.17*cos(2.*a)*bell(7.*(u-.18));
-      // A comb jelly contracts along its meridians. The eight rows of
-      // cilia fan out one after another from the aboral pole.
-      vec3 combing=chordAt(1.-u,a/tau);
-      r*=1.+.12*combing.x+.094*combing.z*cos(8.*a);
-      float arc=a+(.21*combing.y+.082*combing.z)*cos(phi)+rotation+.163*sin(4.*u+drift)+.12*wash.y*u;
-      float y=(1.028-flex+.163*C.x)*sin(phi);
-      y-=.23*bell(8.*(u-.17))*abs(cos(a))*(1.+.32*sin(drift+a*3.));
-      return vec3(r*cos(arc)+.083*cos(3.*u+drift),y,r*sin(arc));
-    }
-  `;
-  const glass = { material: additive, code: pose, fragmentCode: normals };
-  sheet(
-    w,
-    13,
-    80,
-    38,
-    `
-    creature(idx);
-    float a=st.x*tau;
-    p=carry(surface(a,st.y));
-    paint=mix(dye[0],dye[1],sat(st.y+.23*A.y+.19*E.w));
-    alpha=(.68+.22*D.w)*dim;
-  `,
-    {
-      ...glass,
-      fragment: `
-    vec3 n=viewNormal(at);
-    float edge=pow(1.-sat(dot(n,normalize(cameraPosition-at))),2.3);
-    float furrow=pow(.5+.5*cos(st.x*tau*8.),19.);
-    vec2 pearls=vec2(st.x*56.,31.*st.y);
-    float spots=bell(6.*length(fract(pearls)-.5));
-    float vein=bell(4.8*(st.y-.14))+.52*bell(17.*(st.y-.85));
-    // A ripple of diffracted color along paired ciliary rows. Keep
-    // the bell's physical motion slow, even for dense drum patterns.
-    float current=sin(tau*(st.y-.51*swift)+cos(st.x*8.*tau));
-    vec3 fringe=mix(paint,dye[2],sat(.11+.36*punch.y+.14*inflect.z*current));
-    // Glints chase one another along the combs. A note moves color
-    // through the tissue before the main bell has time to contract.
-    float chase=bell(2.4*cos(st.y*6.94-1.73*swift+inflect.y));
-    fringe=mix(fringe,dye[1],chase*(.18+.64*punch.x));
-    float comb=.154+.044*current+.096*punch.z;
-    gl_FragColor=vec4(fringe,alpha*(.024+.25*edge+comb*furrow+.117*vein+.093*spots));
-  `,
-    }
-  );
-  sheet(
-    w,
-    13 * 8,
-    4,
-    59,
-    `
-    int i=idx%8;
-    vec4 phase=A,fade=B;
-    creature(idx/8);
-    float x=st.y;
-    float width=.081*falloff(x)*(.91+flex+.19*phase.w+.23*partAt(2.,1.-x,float(i)/8.));
-    float a=tau*float(i)/8.+(2.*st.x-1.)*width;
-    p=carry(surface(a,.122+.78*x)*1.014);
-    paint=vec3(phase.x+.37*D.y+.24*fade.w+.057*float(idx/8),lightBand(i+idx/8),drift);
-    alpha=(idx<8?.91:.62)*falloff(x)*(.76+.27*phase.z)*dim;
-  `,
-    {
-      ...glass,
-      fragment: `
-    float y=st.y;
-    float x=st.x-.5;
-    float phase=1.34*y-.437*swift+.148*paint.x+.146*wash.x+.11*tideOut.w;
-    float light=bell(2.47*sin(phase*pi));
-    vec3 rainbow=.51+.49*cos(tau*(.85*phase+.36*paint.x+vec3(0.,.68,.33))+.71*x+.91*punch.z+.49*inflect.x);
-    float r=43.*y+.21*cos(11.*y+paint.z)+1.21*x*x+.41*punch.x;
-    float k=.5+.5*cos(tau*r);
-    float plates=.33+.77*k/(.46+1.72*fwidth(r));
-    float flash=bell(21.*(y-fract(.633*swift+.117*paint.x)))*lightLevel.w;
-    float bright=(.31+2.27*light+1.11*paint.y+1.22*flash)*plates*bell(2.54*x);
-    gl_FragColor=vec4((.057+rainbow*rainbow)*bright,alpha);
-  `,
-    }
-  );
-  sheet(
-    w,
-    13 * 4,
-    2,
-    80,
-    `
-    int j=idx%4;
-    vec4 strand=A;
-    creature(idx/4);
-    float k=st.y,side=j%2==0?-1.:1.;
-    vec3 trail=surface(j%2==0?pi:0.,.214);
-    if(j<2){
-      float phi=8.5*k-1.56*drift;
-      trail.x+=side*k*(.34+.31*cos(phi)+.18*strand.y);
-      trail.y-=k*(1.94+.36*F.w);
-      trail.z+=k*(.25+.29*sin(phi+.39*B.x));
-      trail.x+=(st.x-.5)*.022;
-    }else{
-      trail=vec3(.131*side+.069*sin(k*7.+drift),k*1.13-.56,.06*sin(3.*k+drift));
-      trail.x+=.176*(st.x-.5)*falloff(k);
-    }
-    p=carry(trail);
-    float glow=bell(14.*(k-fract(.37*swift+.13*strand.z)));
-    paint=mix(dye[1],dye[2],j<2?.74:.44+.23*sin(22.*k));
-    alpha=(j<2?.62:.44)*(.72+.32*lightBand(idx)+1.13*glow)*(1.-smoothstep(.64,1.,k))*dim;
-  `,
-    glass
-  );
-  // Side branches along the fishing lines of the foreground comb jelly.
-  sheet(
-    w,
-    112,
-    1,
-    14,
-    `
-    vec4 cilia=A;
-    float side=idx%2==0?-1.:1.;
-    float s=fract(id*.5/56.+.017*cilia.y);
-    int strand=idx%2;
-    readFields(strand);
-    vec4 originA=A;
-    creature(0);
-    float phi=8.5*s-1.56*drift;
-    vec3 trail=surface(strand==0?pi:0.,.214);
-    trail.x+=side*s*(.34+.31*cos(phi)+.18*originA.y);
-    trail.y-=s*(1.94+.36*F.w);
-    trail.z+=s*(.25+.29*sin(phi+.39*B.x));
-    float k=st.y;
-    float len=(.16+.107*cilia.z)*falloff(s);
-    // The fine hairs comb in succession. Rotate each about its root.
-    float flick=1.3*partAt(2.,s,.25*side+.37*s);
-    vec2 hair=vec2(side,-.84-.48*cilia.w-.26*sin(k*6.+drift+s*19.));
-    trail.xy+=k*len*turn(-side*flick)*hair;
-    trail.x+=.006*(st.x-.5);
-    p=carry(trail);
-    paint=mix(dye[1],dye[2],.72+.25*cilia.w);
-    alpha=(.26+.41*lightLevel.z+.29*lightBand(idx))*(1.-k);
-  `,
-    glass
-  );
-  w.updates.push(() => {
-    const t = w.time,
-      v = w.movement.pose;
-    w.view(
-      [2.13 * Math.sin(0.17 * t) + 1.18 * v[4], 0.87 * v[5], 8.45 + 1.34 * v[6]],
-      [0.74 * v[5], -0.14 + 0.17 * Math.cos(0.3 * t), 0],
-      42,
-      1.06
-    );
-  });
+  w.hero = () => {
+    const row = rowsOf(w, 24),
+      { lens, movement } = w.uniforms,
+      s = w.time;
+    const breath = 1.71 * s + 0.55 * Math.sin(0.68 * s + 2.3 * row[1]);
+    return {
+      at: [
+        0.87 * Math.sin(0.29 * s) + 0.73 * lens.value.x,
+        0.43 + 0.29 * Math.cos(0.54 * s) + 0.16 * Math.sin(breath),
+        0.37 * row[10],
+      ],
+      radius: 0.88 * (2.33 + 0.29 * movement.value.y + 0.16 * row[3]),
+      turn: 0.153 * s,
+    };
+  };
   return w;
 }

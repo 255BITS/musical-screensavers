@@ -2,7 +2,7 @@
 
 To see the animation, open `dist/midwinter-express/standalone.html` in a WebGL2 browser. The browser preview runs in quiet mode. The Steam version can also follow Bazzite's sound output.
 
-Leave **midwinter-express** selected. The regular entry follows the Bazzite machine’s local date. A holiday show can roll over at midnight. Once the music collection starts, it keeps playing until you dismiss it, even if Steam calls the seasonal entry again. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. Outside the three-week lead-up to a major holiday, the default is a rotation of 44 music visuals. Christmas takes priority until December 26. Groundhog Day takes over for February 2 only.
+Leave **midwinter-express** selected. The regular entry follows the Bazzite machine’s local date. A holiday show can roll over at midnight. Once the music collection starts, it keeps playing until you dismiss it, even if Steam calls the seasonal entry again. Christmas Day, New Year's Day, Groundhog Day, Valentine's Day and the local day of the March equinox each get a full day of their own. The date requires no internet connection. Outside the three-week lead-up to a major holiday, the default is a rotation of 56 music visuals. Christmas takes priority until December 26. Groundhog Day takes over for February 2 only.
 
 ## Control your music
 

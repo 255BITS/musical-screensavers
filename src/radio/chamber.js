@@ -506,5 +506,11 @@ export function nautilus(models, seed) {
       1.29
     );
   });
+  const coil = new T.Vector3();
+  w.hero = () => ({
+    at: animal.localToWorld(coil.set(-0.15, -0.45, 0)).toArray(),
+    radius: 2.12,
+    turn: animal.rotation.z,
+  });
   return w;
 }

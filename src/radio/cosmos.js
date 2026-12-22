@@ -3,6 +3,7 @@ import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
 import { tracery } from './encounters.js';
 import { heavens } from './sky.js';
 import { dreamGLSL, figures, omens } from './dream.js';
+import { onSky } from './subject.js';
 
 // Words stand on the edge of the moon like mountains on its limb, so the
 // corona shines behind them. The edge is where rays from the camera graze
@@ -168,6 +169,7 @@ export function eclipse(models, seed) {
   });
   wings(w);
   w.perch = limbPerch(w, 1.54, 0.55, 2.5);
+  w.hero = () => ({ at: [0, 0, 0], radius: 1.55, turn: -0.091 * w.time });
   return w;
 }
 
@@ -388,6 +390,20 @@ export function vitrail(models, seed) {
     ];
     w.view(eye, [0.46 * v[7], 0.42 * v[8], -5.2], 68 + 9 * v[6], 0.86);
   });
+  // The dark at the end of the nave.
+  w.hero = () => {
+    const { movement } = w.uniforms,
+      wave = -14 - 0.407 * w.time;
+    return {
+      at: [
+        0.74 * Math.sin(0.23 * wave + 0.39 * movement.value.y),
+        0.57 * Math.cos(0.27 * wave + 0.43 * movement.value.z),
+        -14,
+      ],
+      radius: 2.3,
+      turn: 0.1 * w.time,
+    };
+  };
   return w;
 }
 // A peacock waits where the nave turns dark. It walks with us for a while and
@@ -686,6 +702,13 @@ export function mirage(models, seed) {
   w.perch = (k) => {
     foot.set(7.4 * (k - 0.5), 0, -6.1).add(w.camera.position);
     return [foot, head.copy(foot).setY(foot.y + 0.62)];
+  };
+  w.hero = () => {
+    const { movement, lens, wash } = w.uniforms;
+    const x = -0.38 + 0.29 * movement.value.x + 0.08 * Math.cos(0.0678 * w.time),
+      y = 0.562 + 0.101 * movement.value.y,
+      r = Math.max(0.22, 0.36 + 0.076 * lens.value.z + 0.063 * wash.value[2]);
+    return onSky(w, x / 2.62, y / 2.62, r / 2.62);
   };
   return w;
 }

@@ -24,7 +24,7 @@ class ReproductionTests(unittest.TestCase):
             self.assertEqual(argv[-2:], ["--out", "build/retrained"])
             kinds[group] = kinds.get(group, 0) + 1
         self.assertEqual(
-            kinds, {"points": 29, "motion": 106, "response": 2, "crossings": 110}
+            kinds, {"points": 29, "motion": 118, "response": 2, "crossings": 110}
         )
 
     def test_reruns_use_the_selected_settings(self):

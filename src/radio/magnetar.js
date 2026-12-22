@@ -1,0 +1,227 @@
+import * as T from 'three';
+import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
+import { orbit } from './encounters.js';
+import { heavens } from './sky.js';
+import { omens } from './dream.js';
+import { brood, harp, planet, firebird, eggGLSL, home } from './magnetar-egg.js';
+
+// Look almost along the surface. Field lines start below the crust so
+// foreground loops re-enter the star and those on the far side disappear
+// behind it. Different spectral bands pull on different pairs of feet.
+const star = /* glsl */ `
+  uniform vec4 stellar;
+  vec3 primary(){return vec3(-stellar.x*stellar.y,stellar.z,0.);}
+  const float radius=2.87;
+  vec3 magnetic(float longitude,float latitude){
+    longitude+=stellar.w;
+    vec2 v=vec2(stellar.x*cos(longitude),sin(longitude))*cos(latitude);
+    return vec3(v,sin(latitude));
+  }
+`;
+
+export function magnetar(models, seed) {
+  const w = studio(models, seed, 'magnetar', { bloom: 0.14, exposure: 0.945 });
+  const [, body] = w.palette(
+    [0xd41236, 0xff5926, 0xffdc7b],
+    [0x7b1fbe, 0x2ea4ff, 0x88ffee],
+    [0xe00945, 0xff7033, 0xffdf98],
+    [0x4d159d, 0xff378b, 0xffbd7c],
+  );
+  // What hatches here is a young star. It burns in the color that the old one lacks.
+  const young = {
+    0x2ea4ff: [0xffe9a8, 0xff8c1c, 0xc9155f],
+    0xff378b: [0xd6fff2, 0x18d9bd, 0x1a4fe0],
+  }[body] ?? [0xcdf7ff, 0x2a9dff, 0x4a22d8];
+  w.uniforms.ember = { value: young.map((c) => new T.Color(c)) };
+  const system = orbit(w.design);
+  w.uniforms.stellar = { value: new T.Vector4(system.side, system.x, system.y, system.tilt) };
+  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  omens(w, { rest: 48, first: 26, rise: 0.8, hold: home + 1.2, fall: 2 });
+  brood(w, system, still);
+  backdrop(
+    w,
+    heavens +
+      star +
+      /* glsl */ `
+    vec3 sky(vec3 ray,vec2 xy){
+      vec3 v=primary()-cameraPosition;
+      float gap=length(v-ray*dot(v,ray))-radius;
+      vec2 k=normalize((ray*dot(v,ray)-v).xy+vec2(1.e-7))*vec2(stellar.x,1.);
+      vec4 magneticField=fieldAt(neuralA,field1,16,k*6.97+.11*swift+salt);
+      float theta=atan(k.y,k.x);
+      float beam=bell(3.74*(theta-.727-stellar.w-.063*magneticField.y));
+      vec2 cloud=turn(.89)*xy;
+      float haze=fbm(cloud*vec2(1.23,4.78)+.056*swift+salt+.51*magneticField.xy);
+      float corona=exp(-1.37*max(.0,gap));
+      // A slow deflection after the strike lifts the streamers above
+      // their footpoints. Cooler patches settle behind hot ones.
+      vec2 trail=vec2(wash.y+.62*reverb.x,reverb.z+.56*wash.w);
+      float rays=noise(77.*k+magneticField.xy*.41-gap*.43-.5*swift+.38*trail);
+      float jet=pow(.44*haze+.84*rays,3.)*(.26+.85*beam);
+      vec3 medium=dye[0]*(.48*haze+.12*jet)+dye[1]*.081;
+      return heavens(ray)*1.24+dye[0]*.036*sq(haze)+medium*corona
+        +dye[1]*jet*(.32+.15*lightLevel.x)*exp(-.88*max(0.,gap))
+        +mix(dye[1],dye[2],.58)*(.32+.31*rays)*exp(-10.*max(0.,gap));
+    }
+  `,
+  );
+  batch(w, new T.SphereGeometry(1, 128, 72), 1, 'p=primary()+radius*p;', {
+    code: star,
+    material: { side: T.FrontSide },
+    // A single planar map pulls whole bands of fire into streaks as the
+    // limb rolls into view. Project from opposite poles and overlap in
+    // a narrow belt where both maps have a well-conditioned tangent.
+    fragmentCode:
+      star +
+      eggGLSL +
+      /* glsl */ `
+    vec3 photosphere(vec2 q,float limb){
+      vec4 flux=fieldAt(neuralB,field1,16,8.31*q+salt+.09*swift);
+      vec4 ridge=fieldAt(neuralA,field2,8,3.73*q+.085*swift);
+      vec4 boil=fieldAt(neuralB,field3,8,12.3*q+.124*swift);
+      float churn=.19*swift;
+      vec2 p=q*7.+.44*ridge.xy+.21*flux.xw+salt;
+      float swirl=fbm(p*.67+churn);
+      p+=vec2(.82*swirl,-.61*swirl)+.041*strain().zy*ridge.zy;
+      vec2 conv=vec2(fbm(p+churn),fbm(p.yx-1.21*churn));
+      float belts=fbm((p+conv)*vec2(2.4,6.2)+boil.xy*.35-.41*churn);
+      float hot=fbm(7.2*p+4.61*conv+1.56*belts+churn);
+      float cells=noise(p*64.3+12.1*conv+3.15*belts+1.7*boil.x);
+      float grain=pow(.82*hot+.32*cells,3.);
+      float spot=smoothstep(.65,.98,swirl+.13*ridge.x-.11*flux.y);
+      float filament=bell(12.6*(belts-.56+.07*boil.y+.049*wash.z));
+      float temperature=sat(.66*belts+.51*hot+.29*(cells-.5)+.18*flux.z-.72*spot+.1*lightLevel.x+.076*reverb.y*flux.w+.055*wash.z*(hot-spot));
+      vec3 base=mix(vec3(.012,.003,.019),dye[0]*.73,smoothstep(.01,.62,temperature));
+      vec3 fire=mix(base,dye[1],smoothstep(.27,.85,temperature));
+      fire=mix(fire,dye[2],smoothstep(.63,1.03,temperature+.29*grain));
+      fire*=.22+1.18*sq(temperature)+.84*grain+.19*lightLevel.x;
+      fire+=dye[2]*(filament*(.11+.71*grain)*(1.-spot)+limb*(.78+1.67*hot));
+      return fire;
+    }
+    `,
+    fragment: /* glsl */ `
+      vec3 n=normalize(at-primary()),v=normalize(cameraPosition-at);
+      float limb=pow(sat(1.-dot(n,v)),3.);
+      n.xz=turn(.047*swift+.11*movement.w)*n.xz;
+      n.xy=turn(.63)*n.xy;
+      float band=smoothstep(-.31,.31,n.z);
+      vec3 fire=vec3(0.);
+      if(band>0.) fire+=band*photosphere(n.xy*1.51/(1.+n.z),limb);
+      if(band<1.) fire+=(1.-band)*photosphere(turn(.72)*n.xy*1.51/(1.-n.z)+8.3,limb);
+      // Where the bird came home the whole surface rings.
+      if(flight.w>=0.){
+        float far=acos(clamp(dot(normalize(at-primary()),normalize(vec3(.7*stellar.x,1.3,2.1))),-1.,1.));
+        float t=flight.w,ring=bell(3.6*(far-1.15*t));
+        float wave=ring*(.6+.4*cos(26.*(far-1.15*t)))*exp(-.8*t)+exp(-far*far*5.-2.*t);
+        fire=mix(fire,mix(ember[1],ember[0],sat(wave)*.6)*(.5+.8*fire.g),sat(wave*.85));
+      }
+      gl_FragColor=vec4(fire,1.);
+    `,
+  });
+  const loops =
+    star +
+    /* glsl */ `
+  vec3 coronaPoint(float t,float lane,float f,float reed,float strand,vec3 distortion,float root,float pitchAngle,float amplitude){
+    float lit=sin(pi*t);
+    vec3 tug=chordAt(t,lane/12.);
+    float r=radius-.12+lit*(.21*strain().x+.29*tug.x+.088*tug.z*sin(4.*pi*t))+lit*(.81+.37*f+.21*reed)*amplitude;
+    float phi=root+(.079+.172*f+.083*A.y)*cos(pi*t)+.116*lit*sin(7.4*t+lane+.38*swift)
+        +lit*(.029*strand+.013*distortion.x+.037*sin(14.1*t+1.16*swift+f*2.7));
+    float latitude=pitchAngle+.138*tug.y*lit+.31*cos(pi*t+1.81*f+lane)+.035*distortion.y;
+    return primary()+magnetic(phi,latitude)*r;
+  }
+  `;
+  sheet(
+    w,
+    12 * 37,
+    64,
+    1,
+    /* glsl */ `
+    int band=idx/37;
+    float t=st.x, lane=float(band), f=mod(id,37.)/36.;
+    float reed=clamp(A.z,-1.,1.);
+    vec3 distortion=C.xyz;
+    float strand=B.w;
+    decode(138+band);
+    // The nearest limb is left to the lines that hold the planet.
+    float root=.78+.135*lane+.1*A.x+.073*movement.w;
+    float pulse=.5+.5*cos(.36*swift+lane*1.76+.72*salt);
+    float pitchAngle=.41+.32*B.y+.19*E.x+.19*cos(.17*swift+lane);
+    float amplitude=.44+1.02*pulse+.29*A.w+.16*mass.x+.19*lightLevel.x+.13*beat(band)+.35*lightBand(band);
+    vec3 path=coronaPoint(t,lane,f,reed,strand,distortion,root,pitchAngle,amplitude);
+    vec3 next=coronaPoint(t+.002,lane,f,reed,strand,distortion,root,pitchAngle,amplitude);
+    vec3 across=cross(path-cameraPosition,next-path);
+    across*=inversesqrt(max(1.e-15,dot(across,across)));
+    p=path+across*((st.y-.5)*(.019+.015*f));
+    float crest=bell(10.*(t+.21-1.42*fract(.239*swift+.69*lane+.19*f)));
+    float charge=.5+.5*cos(11.3*t-1.71*swift+lane+.69*strand);
+    paint=ramp(.24+.37*pulse+.21*D.y+.14*charge+.35*crest+.11*inflect.z);
+    alpha=(.068+.252*charge+.28*crest+.17*lightLevel.z)*(.53+.52*pulse+.33*lightBand(band));
+  `,
+    {
+      code: loops,
+      order: 1,
+      material: additive,
+      fragment: 'gl_FragColor=vec4(paint,alpha*bell(3.82*(st.y-.5)));',
+    },
+  );
+  scatter(
+    w,
+    10500,
+    /* glsl */ `
+    float phase=fract(id*.618034+swift*(.121+.042*sin(id)));
+    float theta=.21+.84*A.x+.81*B.y+.31*E.x+.36*phase;
+    float r=radius+phase*(.52+1.78*phase+.92*A.w+.48*mass.y)+.19*B.x;
+    p=primary()+magnetic(theta+.061*phase*sin(17.*phase+id),.17+.29*C.z+.38*D.y)*r;
+    paint=ramp(.64+.27*E.w+.13*glintHit.w+.15*F.z);
+    alpha=(.49+.47*C.w+.31*lightBand(idx))*falloff(phase);
+    size=.009+.016*sq(.45+.37*A.y);
+  `,
+    { points: true, code: star, order: 3 },
+  );
+  // Moonlets in transit. Their light direction follows the star.
+  batch(
+    w,
+    new T.SphereGeometry(1, 48, 28),
+    Math.max(1, system.satellites - 1),
+    /* glsl */ `
+    float r=idx==0?.124:.071;
+    id+=1.;
+    float a=.12*swift+id*2.41+salt;
+    vec3 body=vec3(stellar.x*(2.53+.73*id+.61*cos(a)+.3*A.w),
+      .07-.9*id+.36*sin(a)+.16*movement.y+.45*stellar.w,.26+.15*B.z);
+    p=body+p*r; paint=body;
+  `,
+    {
+      material: { side: T.FrontSide },
+      code: star,
+      fragmentCode: star,
+      fragment: /* glsl */ `
+      vec3 v=normalize(cameraPosition-at),n=normalize(at-paint);
+      float h=fbm(4.4*n.xy+.37*n.z+vec2(swift*.03,salt))+.2*noise(24.*n.xy);
+      float sun=sat(dot(n,normalize(primary()-at)));
+      float limb=pow(sat(1.-dot(v,n)),3.);
+      vec3 c=vec3(.003,.004,.011)*(.54+1.15*h)+dye[1]*sun*sun*(.1+.25*h);
+      c+=dye[2]*limb*sun*(.81+.14*lightLevel.x);
+      gl_FragColor=vec4(c,1.);
+    `,
+    },
+  );
+  w.updates.push(() => {
+    const v = w.movement.pose,
+      t = w.time;
+    w.view(
+      [0.44 * Math.sin(0.071 * t) + 0.19 * v[6], 0.36 * v[5], 7.47 + 0.32 * v[7] + system.distance],
+      [0.31 * v[4], 0.27 + 0.17 * v[5] + 0.13 * Math.sin(0.083 * t), 0],
+      43 + 3.7 * v[6],
+      1.23,
+    );
+    w.camera.rotateZ(system.angle + 0.087 * Math.sin(0.115 * t + 0.53 * v[9]));
+    w.camera.updateMatrixWorld();
+  });
+  harp(w, star);
+  planet(w, star);
+  firebird(w, star);
+  w.hero = () => ({ at: [-system.side * system.x, system.y, 0], radius: 2.87, turn: 0.03 * w.time });
+  return w;
+}

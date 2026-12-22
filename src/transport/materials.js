@@ -54,6 +54,18 @@ export const materials = {
   woodchuck: ['argent', 'rosette', 'card', 'mica'],
   courtship: ['rosette', 'waterline', 'card', 'dichroic'],
   equinox: ['rosette', 'auroral', 'card', 'mica'],
+  powers: ['orbits', 'argent', 'disc', 'brass'],
+  stairs: ['lattice', 'cadenza', 'disc', 'lacquer'],
+  cumulus: ['auroral', 'argent', 'sky', 'mica'],
+  solstice: ['rosette', 'waterline', 'lake', 'nacre'],
+  tessera: ['lattice', 'argent', 'centre', 'mica'],
+  lampyris: ['argent', 'anemone', 'lake', 'dichroic'],
+  epicycle: ['cadenza', 'orbits', 'disc', 'brass'],
+  zoetrope: ['cadenza', 'cinders', 'disc', 'lacquer'],
+  domino: ['cadenza', 'lattice', 'centre', 'lacquer'],
+  umbra: ['argent', 'cinders', 'centre', 'brass'],
+  popup: ['rosette', 'lattice', 'centre', 'mica'],
+  loom: ['cadenza', 'auroral', 'centre', 'dichroic'],
 };
 export const trails = [...new Set(Object.values(materials).flatMap(([a, b]) => [a, b]))];
 export const surfaces = [...new Set(Object.values(materials).map((m) => m[3]))];
@@ -115,6 +127,18 @@ export const gestures = {
   woodchuck: ['snowfall', 'samara', 'petals', 'ridge'],
   courtship: ['systole', 'diastole', 'petals', 'flower'],
   equinox: ['unfurl', 'diastole', 'petals', 'flower'],
+  powers: ['capture', 'charcoal', 'chronos', 'orbit'],
+  stairs: ['escapement', 'slipstream', 'shiver', 'city'],
+  cumulus: ['billow', 'diastole', 'petals', 'ridge'],
+  solstice: ['unfurl', 'samara', 'petals', 'flower'],
+  tessera: ['cleave', 'refold', 'capillary', 'pane'],
+  lampyris: ['updraft', 'flurry', 'effervescence', 'sparks'],
+  epicycle: ['escapement', 'unspool', 'chronos', 'pivot'],
+  zoetrope: ['escapement', 'charcoal', 'tinder', 'pivot'],
+  domino: ['coupling', 'grounding', 'shiver', 'rails'],
+  umbra: ['induction', 'samara', 'tinder', 'core'],
+  popup: ['unfurl', 'refold', 'petals', 'flower'],
+  loom: ['coupling', 'unspool', 'capillary', 'pane'],
 };
 // Change of medium changes the light a moving mass displaces.
 export const displacement = {

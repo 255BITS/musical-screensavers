@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { beat } from '../tools/music.mjs';
 import { models } from './load.mjs';
+import { Wave, armOf, reach, strands } from '../src/radio/pendulum-wave.js';
 import { random } from '../src/random.js';
 import { silence } from '../src/audio.js';
 import { infer } from '../src/particle.js';
@@ -16,6 +17,8 @@ import { Spectrum } from '../src/radio/meter.js';
 import {
   school,
   chimes,
+  chimeRank,
+  chimeSpan,
   chimePitch,
   satellites,
   transit,
@@ -55,7 +58,7 @@ const { nets } = models;
 const list = (seed) => programFor(music, seed, null, nets);
 
 test('each musical piece has a director and a unique trio of parallel fields on both renderers', () => {
-  assert.equal(names.length, 44);
+  assert.equal(names.length, 56);
   assert.equal(families.length, 4);
   assert.equal(fields.length, 22);
   assert.equal(new Set(names.map((name) => pieces[name].slice(1).sort().join('/'))).size, names.length);
@@ -588,15 +591,61 @@ test('the ring gap stays clear and each moon keeps its orbit through the transit
   assert.equal(kinds.size, 4);
 });
 
-test('all pendulum tunings stay clear of the floor', () => {
+test('all pendulum tunings stay clear of the floor, fall into strands and meet again in one line', () => {
+  const turns = (x) => Math.abs(x / (2 * Math.PI) - Math.round(x / (2 * Math.PI)));
   for (let shape = 0; shape < 4; shape++) {
-    for (let i = 0; i < 24; i++) {
-      const f = chimePitch({ shape, reverse: false }, i);
-      assert.ok(f >= 0 && f <= 1);
-      assert.equal(chimePitch({ shape, reverse: true }, i), 1 - f);
-      const arm = 11.84 / (1.57 + 0.543 * f) ** 2;
-      assert.ok(2.72 - arm - 0.259 > -2.845);
+    for (const reverse of [false, true]) {
+      const plan = { shape, reverse };
+      const ranks = Array.from({ length: 24 }, (_, i) => chimeRank(plan, i));
+      assert.equal(Math.min(...ranks), 0);
+      assert.equal(Math.max(...ranks), chimeSpan[shape]);
+      for (let i = 0; i < 24; i++) {
+        const f = chimePitch(plan, i);
+        assert.ok(f >= 0 && f <= 1);
+        assert.ok(Math.abs(f + chimePitch({ shape, reverse: !reverse }, i) - 1) < 1e-12);
+        assert.ok(armOf(f) > 1.8 && armOf(f) <= reach, 'A thread is shorter than its swing');
+        // Whole numbers only, or the line would never be straight again.
+        assert.ok(Number.isInteger(ranks[i]));
+        if (i) assert.ok(Math.abs(ranks[i] - ranks[i - 1]) <= 1);
+        assert.ok(turns(ranks[i] * 2 * Math.PI) < 1e-9);
+      }
     }
+  }
+  for (const [p, q] of [
+    [1, 2],
+    [1, 3],
+    [3, 4],
+  ]) {
+    const group = strands((2 * Math.PI * p) / q);
+    assert.deepEqual([group.p, group.q, group.weight], [p, q, 1]);
+  }
+  assert.equal(strands(2 * Math.PI * 0.19).weight < 1, true);
+});
+
+test('the pendulum wave returns to one line in under a minute and a half, without a jump', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const wave = new Wave(new Movement(nets.pendulum, seed).pose, false);
+    const meter = {
+      drive: 0.4,
+      values: new Float32Array(12).fill(0.4),
+      attacks: new Float32Array(12),
+      response: { punch: new Float32Array(4) },
+    };
+    const out = { push: new Float32Array(24) };
+    let last;
+    for (let i = 0; i < 90 * 30; i++) {
+      meter.response.punch.fill(i % 15 ? 0 : 0.9);
+      wave.step(1 / 30, meter, 0);
+      const { phase, spread } = wave.read(1, out);
+      const at = [0, 7, 23].map((k) => Math.sin(phase + wave.ranks[k] * spread));
+      if (last) at.forEach((x, k) => assert.ok(Math.abs(x - last[k]) < 0.5, 'A bob jumps'));
+      last = at;
+      if (wave.unison > 0.1) {
+        const line = Array.from(wave.ranks, (r) => Math.sin(phase + r * spread));
+        assert.ok(Math.max(...line) - Math.min(...line) < 0.05);
+      }
+    }
+    assert.ok(wave.reunions >= 1);
   }
 });
 

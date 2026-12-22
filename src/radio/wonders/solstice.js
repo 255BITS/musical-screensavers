@@ -1,0 +1,474 @@
+import * as T from 'three';
+import { mix, random, smooth, TAU } from '../../random.js';
+import { uniform } from '../../world.js';
+import { studio, backdrop, scatter } from '../stage.js';
+import { omens } from '../dream.js';
+import { portrait } from './solstice-tree.js';
+import { flights } from './solstice-guests.js';
+import { hues, yearGLSL } from './solstice-year.js';
+import { gradual } from '../../gradual.js';
+
+// One tree, two years. Above the shore of a lake it is winter. The reflection
+// has every branch in the same place, half a year away. What falls into the
+// water comes out in the other world, and once the whole picture turns over.
+const ripples = 10,
+  guests = 14,
+  // Height of the eye over the water. A point z away lies at -eye / z.
+  eye = 0.16;
+
+// Everything far away is a profile along the horizon: mountains, hills, the
+// firs on the other shore and the small island the tree stands on.
+function horizon(rng, rows) {
+  const n = 2048,
+    data = new Float32Array(n * 4);
+  const wave = (seed) => {
+    const a = Array.from({ length: 512 }, random(seed));
+    return (x) => {
+      const i = Math.floor(x),
+        f = x - i,
+        u = f * f * (3 - 2 * f);
+      return mix(a[i & 511], a[(i + 1) & 511], u);
+    };
+  };
+  const w = Array.from({ length: 6 }, () => wave(Math.floor(rng() * 1e9)));
+  const peaks = rows.slice(0, 9).map((v, i) => ({
+    x: -3 + (6 * (i + 0.45 * v[0])) / 8,
+    h: 0.25 + 0.09 * v[1] + 0.07 * (i % 2),
+    w: 0.5 + 0.16 * v[2],
+    skew: 0.35 * v[3],
+  }));
+  const firs = [];
+  for (let x = -3.2; x < 3.2; x += 0.008 + 0.012 * rng())
+    firs.push([x, 0.022 + 0.05 * rng() * w[4](x * 2.3 + 40) ** 1.5 + 0.014 * w[4](x * 9)]);
+  let near = 0;
+  for (let i = 0; i < n; i++) {
+    const x = (i / n - 0.5) * 6.4;
+    let ridge = 0.08;
+    for (const p of peaks)
+      ridge = Math.max(ridge, p.h * (1 - Math.abs(x - p.x) / (p.w * (1 + p.skew * Math.sign(x - p.x)))));
+    let rough = 0;
+    for (let k = 0, f = 7, a = 0.05; k < 5; k++, f *= 2.1, a *= 0.5) rough += a * (w[k](x * f + 90) - 0.5);
+    const hills = 0.05 + 0.055 * w[5](x * 1.9 + 30) + 0.012 * w[2](x * 11 + 60);
+    let wood = 0;
+    while (near < firs.length - 1 && firs[near][0] < x - 0.05) near++;
+    for (let k = near; k < firs.length && firs[k][0] < x + 0.05; k++) {
+      const [at, tall] = firs[k];
+      const d = Math.abs(x - at) / tall;
+      wood = Math.max(wood, tall * (1 - 3.6 * d) - 0.0035 * ((d * 17) % 1));
+    }
+    data.set([ridge + rough, hills, Math.max(wood, 0.016 + 0.008 * w[1](x * 40)), 0], 4 * i);
+  }
+  const map = new T.DataTexture(data, n, 1, T.RGBAFormat, T.FloatType);
+  map.wrapS = T.MirroredRepeatWrapping;
+  map.minFilter = map.magFilter = T.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+const world = /* glsl */ `
+${yearGLSL}
+uniform sampler2D land,treeA,treeB;
+uniform vec4 rings[${ripples}];
+uniform vec4 frameBox;
+vec4 oneTree(vec2 q,int side){
+  vec2 uv=(q-vec2(stage.x,0.)-frameBox.xy)/frameBox.zw;
+  if(uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.)return vec4(0.);
+  vec4 t=side==0?texture(treeA,uv):texture(treeB,uv);
+  t.rgb=2.*sq3(t.rgb/max(t.a,.004));
+  return t;
+}
+float mound(float x){
+  x-=stage.x;
+  float k=max(0.,1.-sq(x/.66));
+  return .046*k*(.75+.25*k)-.004+.0035*sin(23.*x)*k;
+}
+float crags(vec2 p){
+  float v=0.,a=.55;
+  p+=.5*vec2(noise(p*.9),noise(p*.9+7.));
+  for(int i=0;i<4;i++){v+=a*(1.-abs(2.*noise(p)-1.));p=mat2(1.5,1.4,-1.4,1.5)*p+4.;a*=.56;}
+  return v;
+}
+// The world of one side at q. px is the size of a pixel.
+vec3 worldAt(vec2 q,int side,float px){
+  vec4 t=oneTree(q,side);
+  if(t.a>.995)return t.rgb;
+  float m=arrived(q,side);
+  vec3 high=of(HIGH,side,m),mid=of(MID,side,m),low=of(LOW,side,m),glow=of(DISC,side,m);
+  float winter=share(0,side,m),spring=share(1,side,m),summer=share(2,side,m),autumn=share(3,side,m);
+  float night=winter*.75+autumn;
+  high=mix(high,dye[side]*dot(high,vec3(.5)),.2);
+  float h=q.y;
+  vec3 c=mix(low,mid,smoothstep(-.02,.42,h));
+  c=mix(c,high,smoothstep(.2,1.15,h));
+  vec2 toDisc=q-disc;
+  float d=length(toDisc);
+  // Long soft banks of cloud, lit from the side of the sun or the moon.
+  vec4 weather=fieldAt(neuralB,field3,8,q*vec2(1.6,3.)+vec2(.03*clock,salt));
+  vec2 p=vec2(q.x*1.25+.021*clock+salt,q.y*4.3)+.32*weather.xy;
+  float bank=fbm(p+.4*noise(p*1.7));
+  float cover=smoothstep(.4,.74,bank+.03*summer+.05*spring-.1*smoothstep(.6,1.2,h));
+  vec3 lit=mix(mid,low,.55)*1.05+glow*(.42*exp(-2.6*d)+.05);
+  c=mix(c,mix(mid*.72,lit,smoothstep(.42,.86,bank)),cover*(.72-.24*night));
+  c+=glow*(mix(.42,.24,night)*exp(-5.5*d)+.13*exp(-1.6*d))*(.7+.4*summer+.35*lightLevel.x);
+  if(night>.01){
+    // Stars that listen: each belongs to one band of the music.
+    vec2 g=q*39.,cell=floor(g);
+    float r=hash21(cell+7.);
+    vec2 at=g-cell-.2-.6*vec2(hash21(cell+3.),hash21(cell+11.));
+    float star=smoothstep(.78,1.,r)*exp(-dot(at,at)*mix(120.,420.,fract(r*91.)));
+    float gate=smoothstep(.16,.5,h)*(1.-.85*cover)*smoothstep(.12,.3,d);
+    c+=star*gate*night*vec3(.8,.9,1.2)*(.6+2.2*lightBand(int(r*977.)));
+  }
+  if(summer+spring>.01){
+    // Shafts of light turn about the sun.
+    float a=atan(toDisc.y,toDisc.x);
+    float shaft=noise(vec2(a*7.+.06*clock,1.7*clock*.1))*noise(vec2(a*17.-.05*clock,3.));
+    c+=glow*shaft*exp(-1.9*d)*(.3*summer+.1*spring)*(.8+.5*punch.x);
+  }
+  float face=1.-smoothstep(.132-px,.132+px,d);
+  if(face>0.){
+    vec2 s=toDisc/.132;
+    float seas=fbm(s*1.7+4.)*.7+.3*fbm(s*5.+9.);
+    float ball=sqrt(max(0.,1.-dot(s,s)));
+    vec3 moon=glow*(.75+.75*smoothstep(.62,.36,seas))*(.75+.35*ball);
+    vec3 sun=glow*(1.1+.7*ball);
+    c=mix(c,mix(sun,moon,night),face*(1.-.4*cover*(1.-night)));
+  }
+  vec4 far=texture(land,vec2(q.x/6.4+.5,.5));
+  if(h<far.x+px){
+    float deep=far.x-h;
+    // Two looks at the same crags, one a step toward the light, give relief.
+    vec2 g=vec2(q.x*8.5+3.,deep*7.);
+    float rock=crags(g),relief=rock-crags(g+vec2(.16*sign(disc.x-q.x),-.13));
+    float facing=smoothstep(-.17,.2,relief);
+    float cap=smoothstep(.05,-.05,deep-.1-.2*winter+.05*summer+.34*(rock-.5));
+    vec3 stone=mix(mid*.75,of(HILL,side,m),.6)*(.35+.95*facing);
+    vec3 snow=mix(mid*.9,low*.8+glow*.3,facing);
+    vec3 r=mix(stone,snow,cap*.92);
+    r=mix(r,mix(mid,low,.62),.2+.55*smoothstep(.24,.0,h));
+    c=mix(c,r,smoothstep(-px,px,deep));
+  }
+  float hill=far.y-h;
+  if(hill>-px){
+    vec3 r=of(HILL,side,m)*(.75+.6*noise(vec2(q.x*70.,h*160.)))+low*.06;
+    r=mix(r,low*.8,.18+.42*smoothstep(.07,.0,h));
+    c=mix(c,r,smoothstep(-px,px,hill));
+  }
+  float fir=far.z-h;
+  if(fir>-px){
+    vec3 r=of(WOOD,side,m)*(1.+.5*noise(q*vec2(300.,120.)));
+    r+=of(EARTH,side,m)*winter*.3*smoothstep(.55,.8,noise(q*vec2(210.,330.)));
+    c=mix(c,r+low*.05,smoothstep(-px,px,fir)*.94);
+  }
+  // Mist lies on the far shore and breathes with the bass.
+  float fog=exp(-h*(23.-6.*mass.x))*(.55+.35*noise(vec2(q.x*2.6+.05*clock,h*9.-.03*clock)));
+  c=mix(c,low*1.02+glow*.12*exp(-2.*abs(q.x-disc.x)),fog*(.72+.12*night));
+  float island=mound(q.x)-h;
+  if(island>-px&&abs(q.x-stage.x)<.7){
+    vec3 r=of(EARTH,side,m)*(.38+.5*noise(q*vec2(46.,150.))+.25*noise(q*vec2(190.,420.)));
+    r*=.45+.55*smoothstep(.035,.0,island)+.2*glow*smoothstep(.5,.0,abs(q.x-disc.x));
+    c=mix(c,r,smoothstep(-px,px,island));
+  }
+  return mix(c,t.rgb,t.a);
+}
+`;
+
+export const solstice = gradual(function* (models, seed) {
+  const w = studio(models, seed, 'solstice', { bloom: 0.15, exposure: 0.95 });
+  const u = w.uniforms,
+    { rng, design } = w;
+  w.palette([0x4a7dff, 0xffa84d, 0xffe3a8], [0x5a5cff, 0xff8f62, 0xd8f0ff], [0x2fa0ff, 0xffc04a, 0xffd0e4]);
+  const hand = design[3] + 0.4 * (rng() - 0.5) > 0 ? 1 : -1;
+  const x = hand * (0.2 + 0.09 * design[2]);
+  yield;
+  const map = horizon(
+    rng,
+    Array.from({ length: 9 }, () => w.sample(2)),
+  );
+  const omen = omens(w, { rest: 40, first: 20, rise: 1, hold: 11, fall: 1.5 });
+  Object.assign(u, {
+    hues: uniform(hues()),
+    turning: uniform([new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 2, 0, 0)]),
+    stage: uniform(new T.Vector4(x, 1, 0, 1)),
+    disc: uniform(new T.Vector2(x - hand * (0.6 + 0.07 * design[5]), 0.52 + 0.05 * design[6])),
+    shore: uniform(new T.Vector2(x - hand * 0.45, 0)),
+    land: uniform(map),
+    rings: uniform(Array.from({ length: ripples }, () => new T.Vector4(0, 1, 99, 0))),
+    flock: uniform(new T.Vector4(99, 0, 0, 0)),
+    cross: uniform(Array.from({ length: guests }, () => new T.Vector4(0, 1, -9, 0))),
+  });
+  yield* portrait(
+    w,
+    rng,
+    Array.from({ length: 16 }, () => w.sample(0)),
+  );
+  yield;
+
+  backdrop(
+    w,
+    /* glsl */ `
+    vec3 sq3(vec3 v){return v*v;}
+    ${world}
+    vec3 sky(vec3 ray,vec2 xy){
+      vec2 q=xy*turn(stage.z)/stage.y;
+      int side=q.y>=0.?0:1;
+      q.y=abs(q.y);
+      float px=.75*fwidth(xy.y)/stage.y;
+      float wet=wetness(side);
+      vec2 at=q;
+      float shine=0.,path=0.;
+      if(wet>0.){
+        float z=${eye}/(q.y+.012);
+        vec2 lake=vec2(q.x*z,z);
+        // The lake is never quite still. A bass note makes it heave.
+        float near=smoothstep(0.,.5,q.y);
+        vec4 swell=fieldAt(neuralA,field2,8,vec2(lake.x*7.,lake.y*17.)+vec2(.21*swift,.53*swift));
+        vec4 chop=fieldAt(neuralB,field2,8,vec2(lake.x*23.,lake.y*61.)+vec2(-.3*swift,.9*swift));
+        vec2 push=(vec2(.004,.011)*swell.xy+vec2(.003,.0028)*chop.zw)*(.05+near)*(.7+1.1*tone.x);
+        for(int i=0;i<${ripples};i++){
+          vec4 r=rings[i];
+          if(r.z>5.)continue;
+          vec2 v=lake-r.xy;
+          float d=length(v),front=.33*r.z;
+          if(abs(d-front*.8)>.1+.16*r.z)continue;
+          float train=bell((d-front*.8)/(.035+.055*r.z));
+          float wave=sin(88.*(d-front)/(1.+.35*r.z))*train*r.w*exp(-.75*r.z);
+          push+=v/max(d,.001)*vec2(.02,-.04)*wave*(.16+near);
+          shine+=1.6*wave;
+        }
+        at+=push*wet;
+        at.y=max(at.y,.0005);
+        shine+=.35*chop.x*near*tone.z;
+        // The glitter: flat dashes that open and close with the swell.
+        float row=26.*log(q.y+.09);
+        float dash=noise(vec2((q.x-disc.x)*19./(.3+q.y)+2.*swell.x+9.*floor(row),1.4*swift+7.*floor(row)))
+          *bell((fract(row+.3*swell.y)-.5)*3.6);
+        path=smoothstep(.42,.8,dash+.1*tone.z)*exp(-sq((q.x-disc.x)/(.06+.2*q.y)))*smoothstep(0.,.1,q.y)*stage.w*stage.w*stage.w;
+      }
+      vec3 c=worldAt(at,side,px);
+      if(wet>0.){
+        // Steeper looks see less sky and more lake.
+        c*=mix(vec3(1.),mix(vec3(.93,.95,.98),vec3(.6,.68,.78),smoothstep(.1,1.05,q.y)),wet);
+        float m=arrived(at,side);
+        c+=wet*of(LOW,side,m)*max(0.,shine)*(.2+.2*glintHit.x);
+        c+=wet*path*of(DISC,side,m)*(.3+.4*lightLevel.z)*(1.-.75*oneTree(at,side).a);
+      }
+      // The shore line itself: a hair of light.
+      vec3 rim=.5*(of(LOW,0,arrived(q,0))+of(LOW,1,arrived(q,1)));
+      c=mix(c,rim,.5*bell(q.y/(px*1.4+.0012)));
+      return c;
+    }
+  `,
+  );
+
+  // Snow, petals, fireflies and falling leaves, each in the air of its own side.
+  scatter(
+    w,
+    1100,
+    /* glsl */ `
+    int side=idx&1;
+    float a=fract(id*.61803),b=fract(id*.7548+.1*A.x),k=fract(id*.5698);
+    float close=pow(fract(id*.327),7.);
+    vec2 q=vec2(4.*(a-.5),b);
+    float season=turning[side].x;
+    float m=arrived(vec2(q.x,.5),side);
+    if(m>.5)season=turning[side].y;
+    float hide=1.-.96*bell((m-.5)*3.);
+    float wind=.05*sin(.4*swift+9.*b)+.03*strain().y;
+    if(season<.5){
+      float fall=(.045+.05*k+.1*close)*(swift+.9*travel);
+      q.y=1.25*(1.-fract(b+fall));
+      q.x+=.05*sin(3.*fall+id)+wind+.12*D.x;
+      size=.0026+.0026*k+.012*close;
+      paint=vec3(.86,.94,1.15)*(1.+1.6*lightBand(idx)*step(.7,k));
+      alpha=(.8-.55*smoothstep(.05,.3,close))*smoothstep(0.,.06,q.y);
+    }else if(season>1.5&&season<2.5){
+      // Fireflies keep to the grass and the lower branches.
+      q=vec2(stage.x+1.35*(a-.5)*(1.+.4*A.y),.03+.42*b*b);
+      q+=.06*vec2(sin(.31*swift+id*2.4)+.6*sin(.83*swift+id),.7*sin(.47*swift+id*1.7));
+      float blink=pow(.5+.5*sin(1.1*swift+id*2.399),5.);
+      size=.013*(.7+.6*k);
+      paint=vec3(1.5,1.15,.28)*(1.+1.3*glintHit.x);
+      alpha=step(k,.5)*(.1+.9*blink)*smoothstep(0.,.03,q.y);
+    }else{
+      // Petals and autumn leaves come from the crown and tumble.
+      float fall=(.035+.04*k)*(swift+1.1*travel);
+      float drop=fract(b+fall);
+      q=vec2(stage.x+1.7*(a-.5)+.34*drop,.95*(1.-drop)*(.6+.4*B.w*B.w+.3*k));
+      q.x+=.07*sin(17.*drop+id)+wind;
+      size=(season<2.?.0072:.0092)*(.7+.6*k)+.01*close;
+      shape=vec2(1.,.2+.8*abs(sin(5.*swift*(.4+k)+id)));
+      angle=2.*sin(9.*drop+id);
+      paint=season<2.?mix(vec3(1.05,.5,.6),vec3(1.1,.86,.88),k):mix(vec3(1.2,.42,.05),vec3(.8,.09,.02),k);
+      alpha=step(k,.8)*smoothstep(0.,.04,q.y)*smoothstep(1.,.93,drop);
+    }
+    alpha*=hide;
+    p=onScreen(q,side);
+    p.z+=.001;
+    angle+=stage.z;
+    paint*=mix(1.,.8,wetness(side));
+    // A negative alpha marks a light.
+    if(season>1.5&&season<2.5)alpha=-alpha;
+  `,
+    {
+      glow: false,
+      code: yearGLSL,
+      fragment: /* glsl */ `
+      float r=dot(st,st);
+      float body=1.-smoothstep(.25,1.,r);
+      if(alpha<0.)body=exp(-r*26.)+.2*exp(-r*5.)*(1.-r);
+      gl_FragColor=vec4(paint,min(1.,body*abs(alpha)));
+    `,
+    },
+  );
+  flights(w, guests);
+  timeline(w, { rng, hand, x, omen });
+  // The sun or moon that stands in the sky now, never the one in the water.
+  w.hero = () => {
+    const { y: zoom, z: roll } = u.stage.value,
+      { x: a, y: b } = u.disc.value;
+    const s = Math.sin(roll),
+      c = Math.cos(roll),
+      up = c >= 0 ? b : -b;
+    return { at: [zoom * (c * a - s * up), zoom * (s * a + c * up), 0], radius: 0.132 * zoom, turn: roll };
+  };
+  // A title stands on the shore line, on the wider side of the tree.
+  const foot = new T.Vector3(),
+    head = new T.Vector3();
+  w.perch = (k) => {
+    const { y: zoom, z: roll } = u.stage.value;
+    const sign = Math.cos(roll) >= 0 ? 1 : -1;
+    const c = sign * Math.cos(roll),
+      s = sign * Math.sin(roll);
+    const trunk = sign * x * zoom,
+      edge = w.camera.aspect - 0.1;
+    const along = trunk > 0 ? mix(-edge, trunk - 0.17, k) : mix(trunk + 0.17, edge, k);
+    foot.set(along * c, along * s, 0);
+    return [foot, head.set(foot.x - 0.27 * s, foot.y + 0.27 * c, 0)];
+  };
+  const { dispose } = w;
+  w.dispose = () => {
+    map.dispose();
+    dispose?.call(w);
+  };
+  return w;
+});
+
+function timeline(w, { rng, hand, x, omen }) {
+  const u = w.uniforms;
+  const sides = u.turning.value,
+    rings = u.rings.value;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let next = 0,
+    age = 0,
+    calm = 0,
+    changed = 99,
+    flown = -8.5,
+    accents = 0,
+    push = 0,
+    sway = 0,
+    roll = 0,
+    from = 0,
+    turned = 0;
+  const ring = (a, z, force) => rings[next++ % ripples].set(a, z, 0, force);
+  let passed = 0;
+  const cross = u.cross.value;
+  const invite = (i, late) => {
+    // Turn by turn around the tree, so that no two meet.
+    const slot = (i * 5) % guests;
+    const away = 0.2 + (0.95 * (Math.floor(slot / 2) + rng())) / (guests / 2);
+    let at = slot % 2 ? -away : away;
+    // Nothing opens in front of the child.
+    if (Math.abs(at - u.swing.value.x) < 0.15) at += at < u.swing.value.x ? -0.15 : 0.15;
+    cross[i].set(x + at, 0.08 + 0.2 * rng(), -1 - late, i % 3 ? -1 : 1);
+  };
+  for (let i = 0; i < guests; i++) invite(i, 0.35 * i);
+  const change = (step) => {
+    for (const v of sides) {
+      v.x = v.y;
+      v.y = (v.x + step) % 4;
+      v.z = 0;
+    }
+    changed = age;
+  };
+  w.simulations.push((dt, air) => {
+    age += dt;
+    calm += dt;
+    for (const r of rings) r.z += dt;
+    const flat = Math.abs(Math.sin(roll)) < 0.05;
+    // At first the water is honest. The first ring opens the summer in it.
+    if (age > 3.9 && age - dt <= 3.9) {
+      ring(u.shore.value.x * 1.2, 1.2, 1.5);
+      changed = age;
+    }
+    const since = age - changed;
+    if (since >= 0 && since < 12)
+      for (const v of sides) {
+        if (v.x === v.y) continue;
+        v.z = 3.1 * smooth(-0.35, 4.6, since) ** 1.5;
+        if (since > 5) v.x = v.y;
+      }
+    // Things on their way through the surface. They drift near it, wait there
+    // and go through on a beat.
+    let ready = -1;
+    for (let i = 0; i < guests; i++) {
+      const c = cross[i];
+      if (c.z < 0) c.z = Math.min(0, c.z + dt * 0.34);
+      else if (c.z > 0) c.z += dt;
+      if (c.z > 8.5) invite(i, 0.9 * rng());
+      if (c.z === 0 && flat && ready < 0) ready = i;
+    }
+    if (ready >= 0 && age - passed > 0.7 && (air.justBeat || age - passed > 3)) {
+      const c = cross[ready];
+      c.z = 1e-4;
+      passed = age;
+      ring((c.x * eye) / c.y, eye / c.y, 1.1);
+      calm = 0;
+    }
+    // Birds leave the crown on a real accent.
+    const heard = w.meter.response.accents;
+    const quiet = age - flown;
+    if (flat && ((heard > accents && quiet > 11) || (air.justBeat && quiet > 17) || quiet > 21)) {
+      flown = age;
+      u.flock.value.set(0, 1 + ((u.flock.value.y + 1) % 97), rng(), 0);
+    }
+    accents = heard;
+    u.flock.value.x += dt;
+    // The child swings higher when the music is loud.
+    push += (0.2 + 0.3 * air.level - push) * dt * 0.5;
+    sway += dt * 2.5;
+    u.swing.value.w = push * Math.sin(sway);
+    if (flat && calm > 0.42 && (air.justBeat || calm > 2.4)) {
+      const y = 0.1 + 0.55 * rng() ** 1.4,
+        z = eye / y;
+      ring((3 * rng() - 1.5) * z, z, 0.45 + 0.5 * w.meter.response.punch[0]);
+      calm = 0;
+    }
+    if (omen.value.z > turned) {
+      turned = omen.value.z;
+      from = roll;
+      // Without the turn, the two worlds change places in a ring instead.
+      if (still) change(2);
+    }
+    if (still) roll = 0;
+    else if (omen.value.y >= 0) roll = from + Math.PI * smooth(0.2, 10.2, omen.value.y);
+    else if (turned) roll = Math.PI * turned;
+    if (age - changed > 26 && flat && omen.value.x <= 0 && (air.justBeat || age - changed > 30)) change(1);
+  });
+  w.updates.push(() => {
+    const v = w.movement.pose,
+      swing = Math.sin(roll) ** 2;
+    const fit = Math.min(1, w.camera.aspect / 1.35);
+    const reach = still ? 0 : 1;
+    u.stage.value.set(
+      x,
+      fit * (0.925 + reach * (0.016 * Math.sin(0.13 * w.time) + 0.012 * v[6] + 0.05 * swing)),
+      roll,
+      1 - swing,
+    );
+    // The eye never moves: the picture plane is the plane z = 0.
+    w.look([0, 0, 4], [0, 0, 0], (720 / TAU) * Math.atan(1 / 4));
+    w.focus = 4;
+    w.aperture = 0;
+  });
+}

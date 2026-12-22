@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { catalog, seasonalModels } from '../src/holidays/catalog.js';
-import { emblems, radioModels, fields, responseModels } from '../src/radio/catalog.js';
+import { emblems, radioModels, fields, responseModels, wonders } from '../src/radio/catalog.js';
 import {
   pens,
   trails,
@@ -28,11 +28,11 @@ test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))
     .map((f) => f.slice(0, -4));
-  assert.equal(names.length, 163 + pens.length);
+  assert.equal(names.length, 175 + pens.length);
   assert.equal(new Set(trails).size, 10);
   assert.ok(names.includes('counterpoint') && names.includes('calligraphy'));
   assert.equal(new Set(seasonalModels).size, 25);
-  assert.equal(new Set(radioModels).size, 67);
+  assert.equal(new Set(radioModels).size, 79);
   for (const name of [
     ...seasonalModels,
     ...Object.values(emblems),
@@ -46,7 +46,7 @@ test('all screen generators have matching weights and training records', () => {
   assert.deepEqual(files.sort(), [...names].sort());
   assert.equal(
     names.filter((name) => JSON.parse(readFileSync('models/' + name + '.json')).out_dim).length,
-    134 + pens.length
+    146 + pens.length
   );
 });
 // Steps and latent widths of the published calendar fits before the
@@ -87,9 +87,11 @@ test('the full gallery retains its paired baselines and selects by coverage, spa
       baselines.set(name, { width, test: stats[width === 6 ? 0 : 4] });
     }
   }
-  assert.deepEqual([...baselines.keys()].sort(), [...radioModels].sort());
+  // The scenes built on an illusion came after the published trials.
+  const gallery = radioModels.filter((n) => !wonders.includes(n));
+  assert.deepEqual([...baselines.keys()].sort(), gallery.slice().sort());
   const listeners = new Set([
-    ...radioModels.filter((n) => !fields.includes(n)),
+    ...gallery.filter((n) => !fields.includes(n)),
     ...Object.keys(catalog),
     'overture',
     'vantage',
@@ -148,7 +150,7 @@ test('the full gallery retains its paired baselines and selects by coverage, spa
       trials.get(name).push({ method, pick, width, steps, valid, test, gap, spacing, rank, score });
     }
   }
-  assert.deepEqual(new Set(trials.keys()), new Set([...radioModels, ...calendar.keys()]));
+  assert.deepEqual(new Set(trials.keys()), new Set([...gallery, ...calendar.keys()]));
   for (const [name, entries] of trials) {
     const old = entries[0];
     const previous = baselines.get(name) ?? calendar.get(name);
@@ -403,7 +405,8 @@ for (const name of names)
           : Object.hasOwn(catalog, name) ||
             ['overture', 'vantage', 'mischief', 'verse', 'carillon', 'flight', 'cadence'].includes(name);
         assert.equal(info.out_dim, director ? 12 : 8);
-        assert.equal(ledger[name].fits.gravity.steps, galleryBudget(name, grouped));
+        if (!wonders.includes(name))
+          assert.equal(ledger[name].fits.gravity.steps, galleryBudget(name, grouped));
         assert.ok(info.steps >= galleryBudget(name, grouped) && info.steps % 100 === 0);
         assert.equal(bytes.subarray(0, 4).toString(), grouped ? 'PGN4' : 'PGN2');
         if (grouped) assert.equal(info.activation, 'tanh');

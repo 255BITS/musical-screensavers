@@ -21,16 +21,20 @@ const stubs = {
       dispose() {}
     }`,
   './post.js': `const held = () => ({ width: 1, height: 1, dispose() {} });
+    export const stages = (world) => [world.scene];
     export class Pipeline {
       constructor() {
         Object.assign(this, { source: held(), last: held(), front: held(), mips: [], cut: held(),
           filter: held(), end: held(), pass: { geometry: held() },
-          crossing: { map: held(), scene: { traverse() {} } } });
+          crossing: { map: held(), scene: { traverse() {} } },
+          tricks: { ready: () => false, prime: async () => {}, dispose() {} } });
       }
       resize() {}
       prime() {}
       hold() {}
       upload(world) { world.use('upload'); }
+      *uploads(world) { world.use('upload'); }
+      *rehearse() {}
       draw(world) { world.use('draw'); }
     }`,
   './viewport.js': 'export const viewport = () => [16, 9];',
@@ -96,7 +100,7 @@ const { theater } = await import(
 function gallery() {
   worlds.length = 0;
   faults.clear();
-  const show = theater({ width: 16, height: 9 }, { isContextLost: () => false }, models, 713, {
+  const show = theater({ width: 16, height: 9 }, { isContextLost: () => false, getExtension: () => ({}) }, models, 713, {
     musicOnly: true,
   });
   let time = 0,

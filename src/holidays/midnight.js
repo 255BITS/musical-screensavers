@@ -709,5 +709,6 @@ export function midnight(models, seed, showTitle, edition) {
     w.focus = dist - 1.12;
     w.aperture = 1.33;
   });
+  w.hero = () => ({ at: [-3.62, 5.52, 1.33], radius: 1.94, normal: [0, 0, 1] });
   return w;
 }

@@ -1,3 +1,4 @@
+import * as wonders from './wonders/paper/index.js';
 import * as afterimages from './afterimages-sketches.js';
 import * as abstracts from './light-sketches.js';
 import * as reef from './reef-sketches.js';
@@ -1392,6 +1393,7 @@ function terrain({ stroke: touch, w, h, c, meter, t, a, b, d, rect, oval, gradie
   }
 }
 export const sketches = {
+  ...wonders,
   ...reef,
   ...afterimages,
   ...abstracts,

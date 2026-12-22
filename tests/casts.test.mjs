@@ -16,7 +16,7 @@ const faces = new Uint8Array(readFileSync('models/faces/faces.bin'));
 const grafts = new Uint8Array(readFileSync('models/grafts/grafts.bin'));
 globalThis.document ??= { createElement: () => createCanvas(8, 8) };
 
-test('all 53 scenes write titles in their own hand', () => {
+test('all 65 scenes write titles in their own hand', () => {
   const archive = openArchive(faces, 'FAC1');
   const seen = new Map();
   for (const name of scenes) {

@@ -2,6 +2,7 @@ import * as T from 'three';
 import { foam } from './encounters.js';
 import { studio, backdrop, scatter, batch, lightLayers } from './stage.js';
 import { dreamGLSL, figures, omens } from './dream.js';
+import { rowsOf } from './subject.js';
 
 // Thin-film interference on curved, drifting membranes. The front of the
 // sphere refracts the smaller bubbles and carries a pair of curved softbox
@@ -299,5 +300,34 @@ export function opal(models, seed) {
       design.twin ? 1.26 : 1.05
     );
   });
+  w.hero = () => {
+    const { movement, mass, wash, tideOut, tideIn, salt } = w.uniforms,
+      { x, y, w: roll } = movement.value,
+      s = w.time;
+    if (design.twin) {
+      // The one of the two that floats in front.
+      const theta = design.roll + design.turn * Math.sin(0.119 * s + 0.26 * y) + 0.26 * tideOut.value[0],
+        pitch = design.pitch + 0.24 * Math.cos(0.18 * s) + 0.163 * tideIn.value[3];
+      const radius = 1.69 + design.size + 0.067 * mass.value[0] + 0.087 * roll,
+        half = 0.5 * radius * (pitch < 0 ? -1 : 1);
+      return {
+        at: [
+          0.49 * Math.cos(0.174 * s + salt.value) + 0.31 * x + half * Math.cos(theta) * Math.cos(pitch),
+          0.14 * Math.sin(0.27 * s) + half * Math.sin(theta) * Math.cos(pitch),
+          0.072 * wash.value[2] + half * Math.sin(pitch),
+        ],
+        radius,
+      };
+    }
+    const row = rowsOf(w, n - 1);
+    return {
+      at: [
+        0.76 * Math.cos(0.21 * s + salt.value) + 0.61 * x,
+        0.37 * Math.sin(0.27 * s) + 0.27 * row[7],
+        0.162 * row[9],
+      ],
+      radius: 2.24 + design.size + 0.17 * row[2] + 0.057 * mass.value[0] + 0.095 * roll,
+    };
+  };
   return w;
 }

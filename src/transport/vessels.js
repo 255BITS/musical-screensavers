@@ -1,4 +1,5 @@
 import { dot, glint, stroke } from './seals.js';
+import * as tokens from './tokens/index.js';
 
 const { PI, cos, sin } = Math;
 const tau = 2 * PI;
@@ -15,17 +16,17 @@ const materials = {
 };
 export const habitat = ({ name }) => materials[name] ?? name;
 
-function fill(c, color, alpha) {
+export function fill(c, color, alpha) {
   c.fillStyle = color;
   c.globalAlpha = alpha;
   c.fill();
 }
-function line(c, pts, ink, w, amount) {
+export function line(c, pts, ink, w, amount) {
   c.beginPath();
   for (let i = 0; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
   stroke(c, ink, w, amount);
 }
-function ring(c, x, y, rx, ry, turn, a, b, ink, w, alpha) {
+export function ring(c, x, y, rx, ry, turn, a, b, ink, w, alpha) {
   c.beginPath();
   c.ellipse(x, y, rx, ry, turn, a, b);
   stroke(c, ink, w, alpha);
@@ -1139,6 +1140,7 @@ function vault(c, s, t, a, b, v, f) {
 }
 
 const forms = {
+  ...tokens,
   polar,
   magnetar,
   koi,

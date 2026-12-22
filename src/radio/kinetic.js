@@ -3,10 +3,9 @@ import { printInscription } from '../transport/press.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Parts, brass, gold, iron, metal, wood, lit, RIGHT } from '../craft.js';
 import { TAU } from '../random.js';
-import { chimes, chimePitch } from './encounters.js';
-import { Table, radius, bumper, width, depth } from './table.js';
 import { studio, backdrop, scatter, sheet, batch, additive, arcPerch, linePerch } from './stage.js';
 import { figures, omens, dreamGLSL } from './dream.js';
+import { onSky } from './subject.js';
 
 // Long studio lights reflected in a curved surface. Keep grazing
 // highlights narrow so the colored enamel reads in the midtones.
@@ -25,6 +24,7 @@ const studioLight = `
     return value+polish*(.284*fresnel*reflection+shine*mix(vec3(1.),base,.36));
   }
 `;
+
 function salon(w) {
   backdrop(
     w,
@@ -32,7 +32,7 @@ function salon(w) {
     vec3 sky(vec3 ray,vec2 xy){
       vec3 light=mix(dye[0],dye[1],sat(.38+.32*xy.x));
       return vec3(.003,.004,.011)+light*.042*bell(1.18*xy.y-.34);
-    }`
+    }`,
   );
 }
 
@@ -138,7 +138,7 @@ export function keys(models, seed) {
     vec3 key=paint*(.78+.22*smoothstep(.01,.13,edge));
     gl_FragColor=vec4(key+echo*coat*(.056+.067*alpha),1.);
   `,
-    }
+    },
   );
   batch(
     w,
@@ -150,7 +150,7 @@ export function keys(models, seed) {
     p+=vec3(stringX*1.046,.47+.52*stroke,-.71);
     paint=litMetal(mix(vec3(.14,.076,.026),tint,.12+.75*reflection),normal,p,.52);
   `,
-    { code: action + studioLight }
+    { code: action + studioLight },
   );
   sheet(
     w,
@@ -167,7 +167,7 @@ export function keys(models, seed) {
     float sustain=bell((a-.49-.36*wash.z-.15*C.z)*4.7);
     paint=mix(vec3(.549,.317,.107),tint*2.,sat(reflection+.093*B.x+.24*sustain));
   `,
-    { code: action }
+    { code: action },
   );
   sheet(
     w,
@@ -180,7 +180,7 @@ export function keys(models, seed) {
     paint=tint;
     alpha=reflection*1.19*(1.-st.y);
   `,
-    { code: action, material: additive }
+    { code: action, material: additive },
   );
   scatter(
     w,
@@ -193,7 +193,7 @@ export function keys(models, seed) {
     size=.053+.036*k+.018*F.x;
     paint=tint;alpha=(1.-k)*reflection*.83;shape=vec2(.58,1.56);
   `,
-    { code: action }
+    { code: action },
   );
   w.updates.push(() => {
     const t = w.time,
@@ -202,7 +202,7 @@ export function keys(models, seed) {
       [3.71 * Math.sin(t * 0.107) + 1.43 * v[4], 6.78 + 1.62 * v[5], 7.66 + 0.88 * v[6]],
       [1.81 * Math.sin(t * 0.107 + 0.72) + 0.71 * v[7], 0.37, 0.83],
       40,
-      1.39
+      1.39,
     );
   });
   pianist(w);
@@ -216,27 +216,6 @@ export function keys(models, seed) {
     return linePerch([middle - 4.6, 0.75, -1.85], [middle + 4.6, 0.75, -1.85], [0, 0.24, -1.62])(k);
   };
   return w;
-}
-
-// The stretch of a straight edge that is inside the picture. A title that sat
-// on the whole edge would be thrown off as soon as one end left the frame.
-function shown(w, from, to, up, margin = 0.05) {
-  const a = new T.Vector4(),
-    b = new T.Vector4(),
-    side = 1 - 2 * margin;
-  const clip = (out, [x, y, z]) =>
-    out.set(x, y, z, 1).applyMatrix4(w.camera.matrixWorldInverse).applyMatrix4(w.camera.projectionMatrix);
-  return (k) => {
-    clip(a, from);
-    clip(b, to);
-    const at = (c) => (c * a.w - a.x) / (b.x - a.x - c * (b.w - a.w));
-    const first = a.x < -side * a.w ? at(-side) : 0,
-      last = b.x > side * b.w ? at(side) : 1;
-    if (a.w <= 0 || b.w <= 0 || !(last - first > 0.3)) return null;
-    const u = first + (last - first) * k;
-    const foot = new T.Vector3(...from).lerp(new T.Vector3(...to), u);
-    return [foot, new T.Vector3(...up).add(foot)];
-  };
 }
 
 // A figure of light over a bright scene needs a body of its own. The same
@@ -331,302 +310,6 @@ function pianist(w) {
   `;
   scatter(w, 2600, hands(true), { ...body, code: pose });
   scatter(w, 7600, hands(false), { points: true, order: 8, code: pose });
-}
-
-export function pendulum(models, seed) {
-  const w = studio(models, seed, 'pendulum', {
-    bloom: 0.099,
-    sky: 0xacc1de,
-    fill: 0x0e1b32,
-    light: 0xfde6c1,
-  });
-  w.palette([0x37e8ff, 0x653cd3, 0xff4b71], [0x00f8b9, 0x0088ff, 0xffb037], [0xffdb69, 0xfa4733, 0x55c8ff]);
-  salon(w);
-  const b = new Parts(w);
-  for (const s of [-1, 1]) {
-    b.rod(iron, [-6.92, 2.72, s * 0.42], [6.92, 2.72, s * 0.42], 0.103, 16);
-    b.rod(brass, [-6.89, 2.76, s * 0.421], [6.89, 2.76, s * 0.421], 0.079, 12);
-    for (let j = 0; j < 24; j++) {
-      const x = (j - 11.5) * 0.546;
-      b.cyl(metal(0x5b7396), x, 2.72, s * 0.42, 0.158, 0.126, [0, 0, RIGHT], 24);
-      b.cyl(brass, x + 0.071, 2.72, s * 0.42, 0.134, 0.029, [0, 0, RIGHT]);
-    }
-    for (const q of [-1, 1]) {
-      b.rod(iron, [s * 6.87, 2.72, q * 0.42], [s * 7.05, -2.87, q * 2.91], 0.116, 12);
-      b.ball(brass, s * 6.87, 2.72, q * 0.42, 0.16);
-    }
-  }
-  b.bake();
-  // Adjacent lengths are chosen from neighboring frequencies. Drive the
-  // time scale collectively, with a small individual response to a hit.
-  const design = chimes(w.design);
-  w.uniforms.pitches = { value: Float32Array.from({ length: 24 }, (_, i) => chimePitch(design, i)) };
-  w.uniforms.pickup = { value: design.lead };
-  const swing = `
-    uniform float pitches[24], pickup;
-    vec3 bob;
-    float phase,amp;
-    vec3 hue;
-    void suspend(int i){
-      decode(i);
-      float f=pitches[i];
-      float rate=1.57+.543*f;
-      float arm=11.84/(rate*rate);
-      float local=beat(i);
-      phase=(swift*.86+pickup)*rate+.083*A.z+.123*C.y+.087*E.y+.121*wash.y*(f-.5);
-      amp=.497+.139*movement.y+.092*local+.061*B.z+.116*mass[i%3]+.052*tideOut.y;
-      // Let a push travel down the row. Change the angular excursion
-      // and keep the wire taut, including in the reflection and trail.
-      vec3 push=chordAt(float(i)/23.,f);
-      amp+=.085*push.x+.043*push.z*cos(3.*phase);
-      // A coupled row opens and closes like a fan. Keep the ends
-      // in opposition and let the middle bob keep time.
-      float fanAngle=float(i)*(pi/23.);
-      amp+=.064*strain().x*cos(fanAngle);
-      phase+=.119*push.y+.057*push.z+.058*strain().z*sin(fanAngle);
-      float theta=amp*sin(phase);
-      bob=vec3((float(i)-11.5)*.546,2.72-arm*cos(theta),arm*sin(theta));
-      hue=ramp(sat(f+.13*movement.z+.091*F.y+.081*D.w));
-    }
-  `;
-  batch(
-    w,
-    new T.SphereGeometry(0.259, 36, 22),
-    24,
-    `
-    suspend(idx);
-    p+=bob;
-    paint=litMetal(hue,normal,p,1.37);
-    float strike=bell(5.13*sin(phase));
-    paint+=hue*(.173*beat(idx)+.087*glintHit[idx%3]+.144*strike*(.7+.63*mass.y));
-    alpha=.51+.31*B.z+.29*D.y;
-  `,
-    {
-      code: swing + studioLight,
-      fragment: `
-    float band=bell((st.y-.50)*50.);
-    vec3 c=paint+vec3(.64,.87,.96)*band*(.19+.6*alpha);
-    gl_FragColor=vec4(c,1.);
-  `,
-    }
-  );
-  // Each thread ends exactly at the moving sphere. The two halves
-  // form the constrained plane of a bifilar suspension.
-  batch(
-    w,
-    new T.CylinderGeometry(0.009, 0.009, 1, 5, 1, true),
-    48,
-    `
-    int k=idx/2;
-    float signZ=mod(id,2.)*2.-1.;
-    suspend(k);
-    vec3 anchor=vec3(bob.x,2.72,signZ*.42);
-    vec3 axis=normalize(anchor-bob);
-    p=mix(bob,anchor,uv.y)+vec3(position.x,0.,0.)+cross(vec3(1.,0.,0.),axis)*position.z;
-    paint=mix(vec3(.37,.39,.52),hue,.41);
-  `,
-    { code: swing }
-  );
-  // A satin floor, with short caustics directly below each bob.
-  sheet(
-    w,
-    1,
-    1,
-    1,
-    `
-    p=vec3(position.x*68.,-2.87,position.y*47.);
-  `,
-    {
-      fragment: `
-    float radius=length(at.xz*vec2(.114,.34));
-    vec3 tile=vec3(.002,.005,.016)+.069*dye[1]*bell(.69*radius);
-    float scratch=noise(at.xz*vec2(1.1,97.));
-    gl_FragColor=vec4(tile*(.74+.52*scratch),1.);
-  `,
-    }
-  );
-  sheet(
-    w,
-    24,
-    1,
-    1,
-    `
-    suspend(idx);
-    p=vec3(bob.x+position.x*1.41,-2.851,bob.z+position.y*4.1);
-    paint=hue;
-    alpha=(.208+.149*lightBand(idx)+.143*lightLevel[idx%3])/(1.74+.68*bob.y);
-  `,
-    {
-      code: swing,
-      material: additive,
-      fragment: `
-    float r=length(2.*st-1.);
-    float rings=bell((r-.49-.076*inflect.y)*61.)+.56*bell((r-.62-.061*inflect.x)*49.);
-    gl_FragColor=vec4(paint,alpha*(.16*rings+bell(3.4*r)));
-  `,
-    }
-  );
-  // Release a wave on each passage through the low point. Hide both
-  // sides of the phase wrap and conserve the glow under the bobs.
-  sheet(
-    w,
-    24,
-    1,
-    1,
-    `
-    suspend(idx);
-    p=vec3(bob.x+position.x*3.96,-2.845,position.y*3.96);
-    paint=hue*(.28+.28*beat(idx)+.16*mass.z+.083*D.w);
-    alpha=fract(phase/pi);
-  `,
-    {
-      code: swing,
-      material: additive,
-      fragment: `
-    float age=alpha;
-    float d=length(st*2.-1.)-.89*age-.027;
-    float width=.012+.73*fwidth(d)+.011*age;
-    float ridge=bell(d/width)+.48*bell((d+.084)/width);
-    float light=falloff(age)*(.72-.58*age);
-    gl_FragColor=vec4(paint,light*(ridge+.17*bell(d*13.)));
-  `,
-    }
-  );
-  // Re-evaluate the same arc at slightly earlier times for the echo.
-  sheet(
-    w,
-    24,
-    2,
-    31,
-    `
-    int k=idx;
-    suspend(k);
-    float lag=st.y;
-    float theta=amp*sin(phase-lag*1.14);
-    float arm=length(bob.yz-vec2(2.72,0.));
-    float width=.281+.102*punch[k%3]+.06*inflect.z;
-    p=vec3(bob.x+width*(st.x-.5)*(1.-lag),2.72-arm*cos(theta),arm*sin(theta));
-    paint=hue;
-    alpha=(.34+.33*lightBand(k)+.14*lightLevel[k%3])*sq(1.-lag);
-  `,
-    { code: swing, material: additive }
-  );
-  scatter(
-    w,
-    2640,
-    `
-    float lag=fract(id*.279);
-    vec2 drift=A.xy+.66*D.xy+.37*F.xy;
-    int k=idx%24;
-    suspend(k);
-    float theta=amp*sin(phase-1.24*lag);
-    float r=length(bob.yz-vec2(2.72,0.));
-    p=vec3(bob.x,2.72-r*cos(theta),r*sin(theta));
-    p.xy+=drift*(.11+.27*lag);
-    paint=hue;size=.043+.019*lightBand(k);
-    alpha=.64*(1.-lag);
-  `,
-    { code: swing }
-  );
-  w.updates.push(() => {
-    const v = w.movement.pose,
-      t = w.time;
-    const a = 0.74 * Math.sin(0.136 * t) + 0.38 * v[4],
-      r = 12.19 + 1.08 * v[6];
-    w.view(
-      [Math.sin(a) * r, 2.28 + 2.81 * v[5], Math.cos(a) * r],
-      [0.77 * v[7], -0.36 + 0.41 * v[5], 0],
-      35,
-      1.61
-    );
-  });
-  trapeze(w);
-  // The title hangs from the beam, above the bobs, wherever we see the beam.
-  w.perch = shown(w, [-6.5, 1.22, 0], [6.5, 1.22, 0], [0, 0.92, 0]);
-  return w;
-}
-// The scene is a row of swings, so somebody takes one. Sparks gather into a
-// trapeze artist under the beam, who lets go at the top, turns over in the
-// air and is caught by the next trapeze.
-function trapeze(w) {
-  figures(w, ['aerialist', 'somersault']);
-  omens(w, { rest: 33, first: 14, rise: 1.7, hold: 7.9, fall: 1.7 });
-  const act = /* glsl */ `
-    ${dreamGLSL}
-    // Let go just before the top of the second swing, caught at the next.
-    const float loose=4.38,flown=5.85;
-    vec3 grip(float x,float a){return vec3(x+2.05*sin(a),2.72-2.05*cos(a),a);}
-    vec3 left(){return grip(-2.75,-.98*cos(2.15*omen.y));}
-    vec3 right(){return grip(2.75,-.98*cos(2.15*(omen.y-flown)));}
-    float turning(){return sat((omen.y-loose)/(flown-loose));}
-    float tucked(){float u=turning();return smoothstep(.0,.32,u)*(1.-smoothstep(.62,.96,u));}
-    // Two swings and a flight between them, all on one clock.
-    vec3 artist(vec2 q){
-      float t=omen.y,u=turning(),tuck=tucked();
-      vec3 one=left(),two=right();
-      vec3 hold=t<loose?one:t>flown?two:mix(one,two,u);
-      hold.y+=1.7*u*(1.-u);
-      float angle=t<loose?one.z:t>flown?two.z:mix(one.z,two.z-tau,smoothstep(0.,1.,u));
-      float speed=t<loose?sin(2.15*t):t>flown?sin(2.15*(t-flown)):1.-2.*u;
-      // The legs trail behind the swing.
-      float below=max(0.,.45-q.y);
-      q.x+=(.26-.4*speed)*below*below*(1.-tuck);
-      q-=mix(vec2(.14,.95),vec2(0.),tuck);
-      vec2 v=turn(angle)*(q*mix(1.48,1.25,tuck));
-      return vec3(hold.xy+v-vec2(0.,1.2*tuck),2.1);
-    }
-    // A sequined costume from the shoulders to the hips.
-    float suit(vec2 q){return mix((1.-smoothstep(.38,.46,q.y))*smoothstep(-.36,-.24,q.y),1.-smoothstep(-.16,-.04,q.x),tucked());}
-  `;
-  scatter(
-    w,
-    1500,
-    /* glsl */ `
-    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
-    else{
-      vec2 q=dreamWalk(0,1,id*1.366,.6*clock,tucked());
-      p=artist(q);
-      p.z-=.05;
-      size=.135;
-      paint=mix(vec3(.17,.07,.05),dye[0]*.13,suit(q));
-      alpha=.34*smoothstep(.45,1.,omen.x);
-    }
-  `,
-    { ...body, code: act }
-  );
-  scatter(
-    w,
-    7600,
-    /* glsl */ `
-    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
-    else{
-      float lag=.4*fract(id*.7548);
-      float here=smoothstep(lag,lag+.6,omen.x);
-      float hot=fract(id*.61803);
-      if(id<1800.){
-        // Ropes and bars.
-        bool first=id<900.,bar=id<200.||id>1600.;
-        vec3 g=first?left():right();
-        p=vec3(mix(vec2(first?-2.75:2.75,2.72),g.xy,bar?1.:fract(id*.381966)),2.1);
-        p.z+=.3*(bar?2.*fract(id*.618)-1.:mod(id,2.)*2.-1.);
-        size=.02;
-        paint=mix(vec3(.9,.95,1.),dye[2],.3)*.9;
-        alpha=.65*here;
-      }else{
-        vec2 q=dreamWalk(0,1,id,1.3*clock,tucked());
-        p=artist(q);
-        p.z+=.09*sin(id*3.1);
-        size=.015+.016*hot*hot;
-        paint=mix(vec3(1.,.88,.74),dye[0]*1.2+.12,.8*suit(q))*(.72+1.7*step(.94,hot)*(.5+.5*sin(id+9.*swift))+1.2*glintHit.w);
-        alpha=.75*here;
-      }
-      float a=id*2.39996;
-      vec3 far=p+vec3(cos(a),.4+sin(a),.3*sin(id))*(.5+1.5*lag);
-      p=mix(far,p,here);
-    }
-  `,
-    { points: true, order: 8, code: act }
-  );
 }
 
 // Draw a dial once at print resolution. The actual needles are brass
@@ -758,7 +441,7 @@ export function turntable(models, seed) {
     gl_FragColor=vec4(texture(dialMap,st).rgb*aura,1.);
   `,
       fragmentCode: 'uniform sampler2D dialMap;',
-    }
+    },
   );
   const needles = [];
   for (let i = 0; i < 2; i++) {
@@ -786,7 +469,7 @@ export function turntable(models, seed) {
     0.068,
     false,
     38,
-    12
+    12,
   );
   b.soft(0x292d37, -0.36, 0.879, 4.792, 0.441, 0.216, 0.647, [0, -0.34]);
   b.soft(0xed5e26, -0.421, 0.737, 4.88, 0.22, 0.107, 0.367, [0, -0.34]);
@@ -863,7 +546,7 @@ export function turntable(models, seed) {
     float shadow=bell((arm.x+.17)*3.7)*smoothstep(0.,1.8,arm.y)*(1.-smoothstep(4.85,5.44,arm.y));
     gl_FragColor=vec4(base*(1.-.76*shadow),1.);
   `,
-    }
+    },
   );
   // Two illuminated meter strips along the edge of the plinth.
   batch(
@@ -878,7 +561,7 @@ export function turntable(models, seed) {
     float amount=beat(k)*(.93+.129*A.x+.117*C.w+.079*E.x);
     paint=mix(vec3(.012,.022,.029),ramp(.094+.076*segment)*1.53,
       1.-smoothstep(amount-.092,amount+.12,(segment+.38)/12.));
-  `
+  `,
   );
   scatter(
     w,
@@ -894,7 +577,7 @@ export function turntable(models, seed) {
     p=vec3(-1.84+r*cos(a),.62+h*(.39+pitch+.24*F.z+.61*skip.x),r*sin(a));
     size=.047+.024*B.y;
     paint=ramp(sat(.51+.53*C.z+.22*F.w));alpha=(.049+.63*lightBand(idx))*falloff(h);
-  `
+  `,
   );
   w.updates.push((t) => {
     const v = w.movement.pose;
@@ -908,9 +591,9 @@ export function turntable(models, seed) {
             1.47,
             1.43 * (i ? w.movement.high : w.movement.low) +
               0.407 * w.stroke.at(i ? 2 : 0, 0.09) +
-              0.21 * w.stroke.part(1, 0.13, 0.5 * i)
+              0.21 * w.stroke.part(1, 0.13, 0.5 * i),
           ) -
-          0.072 * Math.sin(t * 2.2 + i))
+          0.072 * Math.sin(t * 2.2 + i)),
     );
     const a = 0.32 * Math.sin(0.154 * w.time) + 0.19 * v[4],
       h = 0.94 + 0.23 * v[5],
@@ -919,7 +602,7 @@ export function turntable(models, seed) {
       [r * Math.sin(a) * Math.cos(h), r * Math.sin(h), r * Math.cos(a) * Math.cos(h)],
       [0.38 * v[7], 0.32, 0.28],
       38.8,
-      1.49
+      1.49,
     );
   });
   carousel(w);
@@ -940,8 +623,10 @@ export function turntable(models, seed) {
     if (!fits(r)) for (let i = 0, step = 0.55; i < 9; i++, step /= 2) r += fits(r) ? step : -step;
     return arcPerch(w, [-1.84, 0.64, 0], r, Math.max(1.3, r - 1.4), span)(k);
   };
+  w.hero = () => ({ at: [-1.84, 0.64, 0], radius: 3.84, normal: [0, 1, 0], turn: -w.time });
   return w;
 }
+
 // The dust of the last groove rises and the record becomes a merry-go-round:
 // horses on poles gallop round the label under a ring of lamps.
 function carousel(w) {
@@ -995,7 +680,7 @@ function carousel(w) {
       alpha=.26*smoothstep(.45,1.,omen.x);
     }
   `,
-    { ...body, code: ride }
+    { ...body, code: ride },
   );
   scatter(
     w,
@@ -1033,7 +718,7 @@ function carousel(w) {
       alpha=.9*(.25+.75*here)*smoothstep(0.,.2,omen.x);
     }
   `,
-    { points: true, order: 8, code: ride }
+    { points: true, order: 8, code: ride },
   );
 }
 
@@ -1054,7 +739,7 @@ export function metropolis(models, seed) {
       color+=mix(dye[0],dye[2],.7)*(.23*bell(7.8*d)+.08*cloud*cloud);
       color+=mix(vec3(1.),dye[2],.44)*1.12*(1.-smoothstep(.069,.071,d))*(1.-.64*cloud);
       return color;
-    }`
+    }`,
   );
   // The road and architecture use the same distance counter so that
   // the paint, viaducts and lead cars keep pace through a speed change.
@@ -1137,7 +822,7 @@ export function metropolis(models, seed) {
     base+=dye[2]*bell((lane-.84)*2.)*.064*ripples;
     gl_FragColor=vec4(mix(base,haze()*.36,fog(at.z)),1.);
   `,
-    }
+    },
   );
   batch(
     w,
@@ -1182,7 +867,7 @@ export function metropolis(models, seed) {
     base+=paint*(screen*(.41+print*.67)+line*.58);
     gl_FragColor=vec4(mix(base,haze()*.28,fog(at.z)),1.);
   `,
-    }
+    },
   );
   // Crash barriers with sequential markers.
   batch(
@@ -1207,7 +892,7 @@ export function metropolis(models, seed) {
     vec3 wall=vec3(.011,.022,.042)+paint*(rail*(.63+.51*alpha)+(1.17+.51*glintHit.w)*marker);
     gl_FragColor=vec4(mix(wall,haze()*.34,fog(at.z)),1.);
   `,
-    }
+    },
   );
   // Elevated crossings with a row of ceiling lights.
   batch(
@@ -1240,7 +925,7 @@ export function metropolis(models, seed) {
     }
     paint=mix(paint,haze()*.28,fog(p.z));
   `,
-    { code: road }
+    { code: road },
   );
   // The same sixteen cars cast the light, carry it and leave the wet
   // trail. Group the glass, bodywork, bumpers and tires in a single draw.
@@ -1330,7 +1015,7 @@ export function metropolis(models, seed) {
         }
         gl_FragColor=vec4(mix(color,haze()*.28,fog(at.z)),1.);
       `,
-    }
+    },
   );
   // Warm tail lights and cold oncoming lights leave long narrow wakes
   // in the spray, lit from the surface up.
@@ -1359,7 +1044,7 @@ export function metropolis(models, seed) {
       fragment: `
     gl_FragColor=vec4(paint,alpha*bell((st.x-.5)*4.3)*(.38+.62*noise(at.xz*6.)));
   `,
-    }
+    },
   );
   scatter(
     w,
@@ -1373,7 +1058,7 @@ export function metropolis(models, seed) {
     paint=dir>0.?vec3(1.,.061,.012):vec3(.42,.81,1.);
     alpha=beamAt(p,dir)*(1.-fog(z))*(.91+1.85*smoothstep(2.34,10.,-z));
   `,
-    { code: road }
+    { code: road },
   );
   scatter(
     w,
@@ -1392,7 +1077,7 @@ export function metropolis(models, seed) {
     size=.068+.025*B.y+.022*tone.z;
     alpha=falloff(v)*(.14+.11*lightBand(idx)+.048*glintHit.z);
   `,
-    { code: road }
+    { code: road },
   );
   w.updates.push(() => {
     const v = w.movement.pose,
@@ -1401,12 +1086,20 @@ export function metropolis(models, seed) {
       [0.67 * Math.sin(0.46 * t) + 0.54 * v[4], 1.32 + 0.236 * v[5], 1],
       [0.76 * v[4], 3.37 + 0.91 * v[7], -17],
       63 + 4.1 * v[6],
-      1.16
+      1.16,
     );
   });
   nightowl(w);
+  w.hero = () => {
+    const { lens, movement, reverb } = w.uniforms;
+    const x = 0.062 + 0.051 * lens.value.x,
+      y = 0.274 + 0.094 * movement.value.y + 0.026 * reverb.value[0],
+      z = Math.sqrt(1 - x * x - y * y);
+    return onSky(w, x / z, y / z, 0.07 / z);
+  };
   return w;
 }
+
 // A pair of headlights far down the street leaves the road and turns into two
 // round eyes. The rain draws an owl around them, and it glides over the car.
 function nightowl(w) {
@@ -1466,7 +1159,7 @@ function nightowl(w) {
       order: 8,
       code: flight,
       fragment: 'gl_FragColor=vec4(paint,alpha*exp(-st.x*st.x*30.-st.y*st.y*3.4));',
-    }
+    },
   );
   scatter(
     w,
@@ -1485,275 +1178,6 @@ function nightowl(w) {
       alpha=smoothstep(0.,.25,omen.y)*smoothstep(0.,.3,omen.x+1.-risen)*1.5;
     }
   `,
-    { order: 9, code: flight }
-  );
-}
-export function marbles(models, seed) {
-  const w = studio(models, seed, 'marbles', { bloom: 0.119, sky: 0x87a3e4, fill: 0x1a1c48, light: 0xffdca1 });
-  w.palette([0x28eadd, 0x296fff, 0xff7334], [0x26deff, 0xeb2b83, 0xffb927], [0xff3e58, 0x6c2aff, 0x4bffdf]);
-  salon(w);
-  const table = new Table(w.sample);
-  const path = new T.DataTexture(table.path, 16, 32, T.RGBAFormat, T.FloatType);
-  w.uniforms.lanes = { value: path };
-  w.uniforms.headRow = { value: 0 };
-  w.uniforms.posts = { value: table.posts.map(() => new T.Vector4()) };
-  w.uniforms.rims = { value: table.posts.map(() => new T.Vector4()) };
-  w.dispose = () => path.dispose();
-  w.simulations.push((dt) => table.advance(dt, w.movement.action.tempo, w.meter, w.movement.action.pose));
-  w.updates.push(() => {
-    path.needsUpdate = true;
-    w.uniforms.headRow.value = table.head;
-    table.posts.forEach(({ x, y, hit }, i) => {
-      w.uniforms.posts.value[i].set(x, y, hit, w.meter.lightBands[i]);
-      const { angle, reach, note } = table.rim(i, w.time, w.uniforms.punch.value, w.uniforms.inflect.value);
-      w.uniforms.rims.value[i].set(Math.cos(angle), Math.sin(angle), reach, note);
-    });
-  });
-  const b = new Parts(w);
-  b.soft(wood(0x77331f), 0, -0.43, 0, 12.51, 0.74, 7.51);
-  for (const sign of [-1, 1]) {
-    b.soft(iron, 0, 0.126, sign * (depth + 0.178), 12.44, 0.481, 0.357);
-    b.soft(iron, sign * (width + 0.179), 0.126, 0, 0.359, 0.481, depth * 2);
-    b.soft(brass, 0, 0.37, sign * (depth + 0.12), 12.28, 0.047, 0.054);
-    b.soft(brass, sign * (width + 0.118), 0.37, 0, 0.058, 0.047, depth * 2);
-    for (const x of [-width, width]) {
-      b.cyl(gold, x * 1.035, 0.41, sign * (depth + 0.189), 0.091, 0.061);
-    }
-  }
-  for (const { x, y } of table.posts) {
-    b.cyl(metal(0x25394d, 0.49), x, 0.206, y, bumper, 0.409, null, 36);
-    b.ring(brass, x, 0.397, y, 0.346, 0.028, [RIGHT], 36);
-  }
-  b.bake();
-  const pins = 'uniform vec4 posts[12],rims[12];';
-  const paths = `
-    uniform sampler2D lanes;
-    uniform int headRow;
-    vec3 ball(int k,int age){
-      return texelFetch(lanes,ivec2(k,(headRow-age)&31),0).xyz;
-    }
-  `;
-  sheet(
-    w,
-    1,
-    1,
-    1,
-    `
-    p=vec3(position.x*11.7,0.,position.y*6.56);
-  `,
-    {
-      fragmentCode: paths + pins,
-      fragment: `
-    float edge=min(5.69-abs(at.x),3.12-abs(at.z));
-    vec3 tile=vec3(.005,.013,.027)+.017*dye[1]*noise(at.xz*4.);
-    tile+=dye[2]*.24*(bell(edge*52.)+bell((edge-.11)*51.));
-    for(int i=0;i<12;i++){
-      vec4 post=posts[i];
-      vec2 arm=at.xz-post.xy;
-      float r=length(arm);
-      if(r>1.45)continue;
-      vec4 rim=rims[i];
-      float halo=bell((r-.412)*3.17);
-      // A second pair of arcs on the felt follows the tail of the note.
-      // They rotate optically, leaving bumper collisions untouched.
-      float spin=.53*wash.y+.41*reverb.x+.78*wash.z*sin(float(i)*2.4+swift);
-      vec3 tap=chordAt(.083*float(i),.382*float(i));
-      spin+=.74*tap.y-.43*tap.z;
-      vec2 axis=turn(spin)*rim.xy;
-      float along=abs(dot(arm,axis))/max(.01,r);
-      float arc=smoothstep(.81-.44*rim.w,.91-.44*rim.w,along);
-      vec3 hue=ramp(float(i)/11.);
-      float echo=bell((r-.92-.18*wash.z)*14.);
-      tile+=hue*(.14+.38*post.w)*halo;
-      tile+=hue*echo*(.21+.39*post.w)*post.w*sq(1.-along*along);
-      tile+=hue*(.17+.63*arc+.22*rim.w)*bell((r-rim.z-.123*tap.x)*(58.-23.*arc));
-      tile+=hue*.54*post.z*bell((r-.43-.84*(1.-post.z))*35.);
-    }
-    for(int i=0;i<16;i++){
-      float shade=length(at.xz-ball(i,0).xy-vec2(.031,.018));
-      tile*=.24+.76*smoothstep(.093,.29,shade);
-    }
-    gl_FragColor=vec4(tile,1.);
-  `,
-    }
-  );
-  batch(
-    w,
-    new T.SphereGeometry(1, 26, 14),
-    12,
-    `
-    vec4 post=posts[idx];
-    vec3 hue=ramp(sat(u+.16*C.y+.13*F.w));
-    p*=vec3(.311,.081+.069*post.z+.112*partAt(0.,u,id*.382),.311);
-    p+=vec3(post.x,.401,post.y);
-    paint=litMetal(hue,normal,p,.46)+hue*(.19+.52*post.w+.47*post.z);
-  `,
-    {
-      code: studioLight + pins,
-      fragment: `
-    gl_FragColor=vec4(paint*(.61+.33*bell((st.y-.67)*29.)+.23*step(.79,st.y)),1.);
-  `,
-    }
-  );
-  batch(
-    w,
-    new T.SphereGeometry(radius, 32, 22),
-    16,
-    `
-    vec3 spot=ball(idx,0);
-    p+=vec3(spot.x,.204,spot.y);
-    vec3 hue=ramp(sat(u+.143*E.x+.16*D.x));
-    vec3 spin=normal;
-    spin.xy=turn(spot.z+.99*partAt(1.,u,id*.382))*spin.xy;
-    float iris=bell((spin.x+.31*sin(4.*spin.y+A.x))*3.);
-    hue=mix(hue,vec3(.91,.95,.97),.166+.71*iris);
-    paint=litMetal(hue,normal,p,1.47);
-    paint+=hue*.27*sat(-normal.y);
-  `,
-    { code: paths + studioLight }
-  );
-  sheet(
-    w,
-    16,
-    1,
-    31,
-    `
-    int j=int(st.y*31.+.5);
-    vec2 here=ball(idx,j).xy;
-    vec2 last=ball(idx,min(31,j+1)).xy;
-    vec2 next=ball(idx,max(0,j-1)).xy;
-    vec2 t=normalize(next-last+vec2(.0001,0.));
-    // Flex the chalk trail, never the simulation. No offset at the
-    // marble or at the far end of the recorded path.
-    vec3 twitch=chordAt(st.y,float(idx)/16.);
-    float curl=sin(pi*st.y)*(.32*twitch.y+.21*twitch.z*sin(13.*st.y));
-    vec2 point=here+vec2(t.y,-t.x)*(curl+(.088+.033*B.y+.061*punch[idx%3])*(st.x-.5)*(1.-st.y));
-    p=vec3(point.x,.024,point.y);
-    paint=ramp(sat(u+.14*C.y+.17*F.z));alpha=(.7+.26*lightLevel[idx%3])*sq(1.-st.y);
-  `,
-    { code: paths, material: additive }
-  );
-  scatter(
-    w,
-    1800,
-    `
-    int j=idx%16;
-    float age=fract(id*.383);
-    vec2 here=ball(j,int(age*29.)).xy;
-    here+=age*(.17*A.xy+.16*E.xy+.12*D.xy);
-    float jump=partAt(2.,age,float(j)*.382);
-    p=vec3(here.x,.032+.15*age+.47*jump*sin(pi*age),here.y);
-    size=.05+.021*B.x;
-    paint=ramp(sat(float(j)/16.+.14*C.y));alpha=(1.-age)*(.61+.39*lightBand(j));
-  `,
-    { code: paths }
-  );
-  w.updates.push(() => {
-    const v = w.movement.pose,
-      t = w.time;
-    const a = 0.28 * Math.sin(t * 0.211) + 0.233 * v[4],
-      h = 1.131 + 0.27 * v[5],
-      r = 12.02 + 0.62 * v[6];
-    w.view(
-      [r * Math.cos(h) * Math.sin(a), r * Math.sin(h), r * Math.cos(h) * Math.cos(a)],
-      [0.42 * v[7], 0.18, 0],
-      39.8,
-      1.49
-    );
-  });
-  scarab(w);
-  // The title is routed into a sheet of glass over the far half of the table,
-  // above the caps of the bumpers and clear of the controls.
-  w.perch = shown(w, [-5.6, 0.62, -1.2], [5.6, 0.62, -1.2], [0, 0, -1.5]);
-  return w;
-}
-
-// Somebody has to bring the marbles. A jewel beetle of light crosses the
-// table and rolls a big one along in front of it.
-function scarab(w) {
-  figures(w, ['scarab']);
-  omens(w, { rest: 33, first: 13, rise: 1.6, hold: 8.6, fall: 1.8 });
-  const walk = /* glsl */ `
-    ${dreamGLSL}
-    // Where it is after t seconds, and which way it faces.
-    vec2 trail(float t){
-      float side=sin(37.*salt)>0.?1.:-1.;
-      return vec2(side*(-5.1+.86*t),1.25*sin(.62*t+salt)+.35*sin(1.3*t));
-    }
-    mat2 facing(float t){vec2 v=normalize(trail(t+.05)-trail(t));return mat2(v.y,-v.x,v);}
-    // Three legs step while the other three push.
-    vec3 beetle(inout vec2 q,out float leg){
-      leg=smoothstep(.33,.5,abs(q.x))*step(q.y,.2)+smoothstep(.24,.4,abs(q.x))*step(.3,q.y);
-      float pair=q.y>.25?0.:q.y>-.24?1.:2.;
-      float gait=sin(7.*omen.y+pi*(pair+step(0.,q.x)));
-      q.y+=leg*.085*gait;
-      vec2 r=q*vec2(2.4,1.25)+vec2(0.,.3);
-      vec2 seat=trail(omen.y)+facing(omen.y)*(q*1.08);
-      return vec3(seat.x,.5+.3*sqrt(sat(1.-dot(r,r)))+.05*leg*max(0.,gait),seat.y);
-    }
-    // The colour of the wing cases slides along the body as it turns.
-    vec3 lacquer(vec2 q){return ramp(fract(.42*q.y+.3*abs(q.x)+.1*omen.y));}
-  `;
-  scatter(
-    w,
-    2200,
-    /* glsl */ `
-    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
-    else{
-      vec2 q=dream(0,latent(0,id,.6*clock));
-      if(mod(id,2.)<1.)q=vec2(0.,-.26)+sqrt(fract(id*.381966))*vec2(.31,.44)*vec2(cos(id),sin(id));
-      float leg;
-      p=beetle(q,leg);
-      p.y-=.06;
-      size=.17-.08*leg;
-      // Dark glass with one long light down each wing case.
-      float shine=bell((abs(q.x)-.17)*13.)*smoothstep(-.7,.1,q.y);
-      paint=lacquer(q)*(.1+.5*shine)*(1.+mass.y);
-      alpha=.36*smoothstep(.45,1.,omen.x);
-    }
-  `,
-    { ...body, code: walk }
-  );
-  scatter(
-    w,
-    6000,
-    /* glsl */ `
-    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
-    else{
-      vec2 q=dream(0,latent(0,id,1.1*clock));
-      float leg;
-      p=beetle(q,leg);
-      float lag=.45*fract(id*.7548);
-      float here=smoothstep(lag,lag+.55,omen.x);
-      float a=id*2.39996;
-      vec3 far=vec3(p.x+cos(a)*(.6+1.3*lag),.06+.3*lag,p.z+sin(a)*(.6+1.3*lag));
-      p=mix(far,p,here);
-      float hot=fract(id*.61803);
-      size=.017+.017*hot*hot;
-      paint=mix(lacquer(q),vec3(1.,.84,.55),.16+.5*leg)*(.62+1.5*step(.93,hot)+1.5*glintHit.w);
-      alpha=.92*(.2+.8*here)*smoothstep(0.,.15,omen.x);
-    }
-  `,
-    { points: true, order: 8, code: walk }
-  );
-  batch(
-    w,
-    new T.SphereGeometry(1, 40, 28),
-    1,
-    /* glsl */ `
-    if(omen.x<=0.)p=vec3(0.,0.,99.);
-    else{
-      float t=omen.y,r=.43*smoothstep(0.,1.,omen.x);
-      vec2 v=normalize(trail(t+.05)-trail(t)),seat=trail(t)+v*1.36;
-      float roll=.86*t/.43;
-      vec3 axis=vec3(v.y,0.,-v.x),n=normal;
-      n=n*cos(roll)+cross(axis,n)*sin(roll)+axis*dot(axis,n)*(1.-cos(roll));
-      p=p*r+vec3(seat.x,.47,seat.y);
-      float iris=bell((n.x+.31*sin(4.*n.y))*2.6);
-      vec3 hue=mix(ramp(.5+.5*n.y),vec3(.93,.96,1.),.12+.7*iris);
-      paint=litMetal(hue,normal,p,1.5)+hue*(.2+.5*mass.y);
-    }
-  `,
-    { order: 7, code: walk + studioLight }
+    { order: 9, code: flight },
   );
 }

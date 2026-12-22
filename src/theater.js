@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { Crossings } from './transitions/direction.js';
 import { Conduction } from './radio/conduction.js';
-import { Pipeline } from './post.js';
+import { Pipeline, stages } from './post.js';
 import { viewport } from './viewport.js';
 import { illumination } from './illumination.js';
 import { hearth } from './hearth.js';
@@ -13,13 +13,19 @@ import { lamp } from './lighting.js';
 import { silence } from './audio.js';
 
 import { clearShapes } from './craft.js';
+import { finish, spend } from './gradual.js';
 import { smooth } from './random.js';
 import { almanac, calendar } from './holidays/calendar.js';
 import { holidays } from './holidays/index.js';
 import { shows } from './radio/index.js';
+import { tricks, trickNames } from './transitions/tricks/index.js';
+import { heroOf } from './transitions/tricks/heroes.js';
 import { Resolution, CrossingResolution } from './radio/resolution.js';
 
 const sets = { wishes, railway, hearth, illumination, ...holidays, ...shows };
+
+// Milliseconds of a frame that may go into the next scene while this one plays.
+const spare = 6;
 
 function schedule(entry, seed, only, nets, banned) {
   if (MIDWINTER_QA && window.testCut) return window.testCut();
@@ -55,7 +61,7 @@ function retire(renderer, program) {
     world.atlas?.dispose();
     world.reflection?.dispose();
     world.dispose?.();
-    world.scene.traverse((o) => {
+    const free = (o) => {
       if (o.isInstancedMesh) resources.add(o);
       if (o.geometry) resources.add(o.geometry);
       if (o.material) {
@@ -63,7 +69,8 @@ function retire(renderer, program) {
         const ink = o.material.uniforms?.ink?.value;
         if (ink) resources.add(ink);
       }
-    });
+    };
+    for (const scene of stages(world)) scene.traverse(free);
   }
   for (const resource of resources) resource.dispose();
   renderer.renderLists.dispose();
@@ -72,19 +79,42 @@ function retire(renderer, program) {
 export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
   const { banned, failed = console.error } = hooks;
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false, antialias: false });
+  // Every shader here writes finished colors. With one color space for the
+  // screen and the targets, a program that serves both is linked only once.
+  renderer.outputColorSpace = T.LinearSRGBColorSpace;
   const pipeline = new Pipeline(renderer, mode.lens);
   const conductor = (pipeline.music = new Conduction(models.nets, seed));
   const crossings = new Crossings(models.nets, seed);
   let request = false,
     bridge;
+  // Without this a browser cannot say whether a program is linked, and asking
+  // for anything else waits for it. Leave the driver a moment instead.
+  const settle = gl.getExtension('KHR_parallel_shader_compile') ? 0 : 0.8;
   const primed = new WeakSet();
-  function beginCrossing(from, length, elapsed = 0) {
+  const rehearsed = new Set(),
+    rehearsals = [];
+  const heroes = (from, to) => {
+    const aspect = canvas.width / canvas.height;
+    return [heroOf(from, aspect), heroOf(to, aspect)];
+  };
+  // Returns the seconds it will take. Only a change of scene inside a program
+  // can be a trick: it has two live pictures and can choose its own length.
+  function beginCrossing(from, length, elapsed = 0, leaving = null) {
     const kind = MIDWINTER_QA ? (program.current.transition ?? window.testTransition) : undefined;
-    crossings.begin(from, program.current.name, length, {
-      kind,
-      elapsed,
-      aspect: canvas.width / canvas.height,
-    });
+    const { name } = program.current;
+    let trick = null;
+    if (leaving && !kind) {
+      if (MIDWINTER_QA) trick = program.current.trick ?? window.testTrick ?? null;
+      else {
+        // Set the first pose now, to know where its subject will stand.
+        scene.animate(program.current.elapsed, canvas.width / canvas.height);
+        trick = crossings.trick(from, name, (id) => rehearsed.has(id), heroes(leaving, scene));
+      }
+    }
+    // A trick asked for with Y moves along a little faster.
+    if (trick) length = tricks[trick].seconds * (length < 1.5 ? 0.76 : 1);
+    crossings.begin(from, name, length, { kind, trick, elapsed, aspect: canvas.width / canvas.height });
+    return length;
   }
   const only = MIDWINTER_QA ? window.testScene : null;
   const today = almanac(mode);
@@ -97,21 +127,31 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
   let origin = 0,
     crossover = -Infinity,
     dissolve = 1.37;
-  function prepare(row, active = program, event = edition) {
+  // With `gently` a slow scene is only taken a step further.
+  function prepare(row, active = program, event = edition, gently = false) {
     if (!row.world) {
       const start = performance.now();
       // The gallery releases the outgoing buffers after each handoff.
       // Build the new set with independent attribute storage.
-      if (event.name === 'music') clearShapes();
+      if (event.name === 'music' && !row.building) clearShapes();
       // Keep the cue local to this visit. Copying the full model table
       // would force the lazy weights for other scenes to be decoded.
       const kit = row.arrival ? Object.assign(Object.create(models), { arrival: row.arrival }) : models;
       blame(row.name, () => {
-        row.world = sets[row.name](kit, row.seed ?? seed, active.titles, event);
+        const build = sets[row.name],
+          given = [kit, row.seed ?? seed, active.titles, event];
+        if (gently && build.steps) {
+          row.building ??= (function* () {
+            row.built = yield* build.steps(...given);
+          })();
+          if (!spend(row.building, spare)) return;
+          row.world = row.built;
+        } else row.world = row.building ? (finish(row.building), row.built) : build(...given);
+        row.building = row.built = null;
         row.world.viewer = mode;
         conductor.attach(row.world, row.name, row.seed ?? seed);
       });
-      if (MIDWINTER_METER)
+      if (MIDWINTER_METER && row.world)
         console.info('Midwinter built', row.name, Math.round(performance.now() - start), 'ms');
     }
     return row.world;
@@ -149,6 +189,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
     for (const held of [program, bridge?.program, january?.program]) if (held) discard(held);
     const { source, last, front, field, mips, pass, cut, filter, end, crossing } = pipeline;
     const owned = [source.depthTexture, source, last, front, field, ...mips.flat(), pass.geometry];
+    pipeline.tricks.dispose();
     owned.push(cut, filter, end, crossing.map, conductor.strip);
     crossing.scene.traverse((o) => owned.push(o.geometry, o.material));
     for (const resource of owned) resource?.dispose();
@@ -197,12 +238,15 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
         if (queued && !MIDWINTER_QA) {
           // Link against the HDR target. Three polls the driver's parallel
           // compilation extension while the current world keeps moving.
-          const link = (queued.linking = renderer.compileAsync(w.scene, w.camera));
+          const link = (queued.linking = Promise.all(
+            stages(w).map((scene) => renderer.compileAsync(scene, w.camera))
+          ));
           links.add(link);
           const finish = () => {
             links.delete(link);
             queued.linking = null;
           };
+          queued.settled = program.time + settle;
           link.then(finish, finish);
         } else {
           renderer.compile(w.scene, w.camera);
@@ -261,6 +305,26 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
       },
       { timeout: 1400 }
     );
+  // The tricks link one after another in quiet moments. Until one is ready
+  // the ordinary crossings carry the show.
+  if (!MIDWINTER_QA) {
+    const queue = [...trickNames];
+    const nextTrick = () => {
+      const name = queue.shift();
+      if (!name) return;
+      timers.push(
+        setTimeout(() => {
+          if (closed || gl.isContextLost()) return;
+          pipeline.tricks
+            .prime(name)
+            .then(() => rehearsals.push([name, pipeline.rehearse(name), program.time + settle]))
+            .catch((error) => console.error('Trick ' + name, error))
+            .finally(nextTrick);
+        }, 2600)
+      );
+    };
+    nextTrick();
+  }
 
   // The last second is a poor time to build and upload a whole world.
   // In the final two minutes, use separate frames to assemble the January
@@ -574,8 +638,21 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
       const ready =
         edition.name !== 'music'
           ? !scene.swarm?.isMoving
-          : MIDWINTER_QA || (!!future?.world && primed.has(future.world) && !future.linking);
+          : MIDWINTER_QA ||
+            (!!future?.world &&
+              primed.has(future.world) &&
+              !future.linking &&
+              // Nobody waits for an automatic change. Let it be complete.
+              (future.uploaded || program.requested));
       const changed = program.advance(t - origin, music, ready);
+      // One pass of a trick in a frame, and only while a single scene plays.
+      if (rehearsals.length && !busy && !program.outgoing && !program.upcoming) {
+        const [name, work, settled] = rehearsals[0];
+        if (program.time >= settled && work.next().done) {
+          rehearsed.add(name);
+          rehearsals.shift();
+        }
+      }
       if (edition.name === 'music') {
         // A slow device must be able to lower its pixel budget even
         // while animation time is deliberately running behind.
@@ -591,14 +668,14 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
         if (queued && !queued.uploaded && queued.preparedAt !== t) {
           queued.preparedAt = t;
           if (!queued.world) {
-            prepare(queued);
+            prepare(queued, program, edition, !program.requested);
             // A cold Y press starts the link now. Automatic selection
             // has several seconds to spread the work across more ticks.
             if (program.requested) prime(queued.world, queued);
           } else if (!primed.has(queued.world)) prime(queued.world, queued);
-          else if (!queued.linking) {
-            blame(queued.name, () => pipeline.upload(queued.world));
-            queued.uploaded = true;
+          else if (!queued.linking && (program.requested || !(program.time < queued.settled))) {
+            queued.loading ??= pipeline.uploads(queued.world);
+            queued.uploaded = blame(queued.name, () => spend(queued.loading, spare));
           }
         }
         if (
@@ -613,12 +690,14 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
       if (changed) {
         if (edition.name === 'music') crossover = -Infinity;
         scene = enter(program.current);
-        if (program.outgoing)
-          beginCrossing(
+        if (program.outgoing) {
+          program.current.fade = beginCrossing(
             program.outgoing.name,
             program.current.fade,
-            program.current.age ?? program.current.elapsed
+            program.current.age ?? program.current.elapsed,
+            program.outgoing.world
           );
+        }
         if (MIDWINTER_METER) {
           transitionStart = t;
           transitionFrames = 0;
@@ -647,7 +726,8 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
       }
       // Even the widest edge is off screen while the front is below
       // (.094 + .018 - .095) / 1.188. Both worlds still advance.
-      const opening = outgoing && crossing?.controls[0] < 0.014;
+      const opening = outgoing && crossing && (crossing.trick ? crossing.q <= 0 : crossing.controls[0] < 0.014);
+      if (crossing?.trick) crossing.heroes = heroes(outgoing?.world, scene);
       if (outgoing) {
         if (MIDWINTER_METER && !bridge) transitionFrames++;
         outgoing.world.music = music;
@@ -699,6 +779,8 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
         return {
           shown: rendered.size,
           transition: crossing?.kind,
+          trick: crossing?.trick,
+          heroes: crossing?.heroes?.map((h) => h && Array.from(h)),
           duration: crossing?.duration,
           route: crossing && Array.from(crossing.controls),
           layers: program.entries.length,

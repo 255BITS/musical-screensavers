@@ -7,8 +7,8 @@ import { attack } from './scene-score.mjs';
 process.env.DATE = '2027-07-08';
 process.env.MUSIC = '1';
 const scene = (process.env.SCENE ||= 'manta');
-const complete = { manta: [0, 1, 2], silks: [1], helix: [1, 2] }[scene];
-assert.ok(complete, 'Use SCENE=manta, silks or helix');
+const complete = { manta: [0, 1, 2], silks: [1] }[scene];
+assert.ok(complete, 'Use SCENE=manta or silks');
 delete process.env.FILM;
 const browser = await launch();
 const cases = [];
@@ -48,8 +48,8 @@ try {
               const { kind, scale, pressure } = window.preview.silhouette();
               if (chord && !pressure.every((p) => p > 0))
                 throw Error('Expected a chord at ' + time + ' got ' + pressure);
-              // A plain helix and ribbons flowing in from the sides are
-              // deliberately wider than the screen. Check the closed forms.
+              // Ribbons flowing in from the sides are deliberately wider than
+              // the screen. Check the closed forms.
               if (!complete.includes(kind)) return [];
               gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
               if (gl.getError() || gl.isContextLost()) throw Error('Invalid silhouette');

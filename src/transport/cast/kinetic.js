@@ -433,11 +433,11 @@ export const kinetic = {
     }`,
     under: `vec4 under(Ink i) {
       float cut = ramp(0., .3, uEnter * 1.5 - .5 * i.at) * (1. - ramp(.62, .98, uExit)) * inside();
-      float a = .92 * halo(i, .15) * cut;
-      vec3 col = uBed * .08 * a;
+      float a = .95 * halo(i, .24) * cut;
+      vec3 col = uBed * .05 * a;
       // Struck bumpers send out a ring. So does the word, on a beat.
       float ring = bell((-i.d - .05 - .4 * uWave.x) * 16.) * uWave.y * squared(1. - uWave.x);
-      col += dyed(i.i) * (.5 * halo(i, .075) * (.6 + .7 * uBass) + .22 * ring) * cut;
+      col += dyed(i.i) * (.3 * halo(i, .06) * (.6 + .7 * uBass) + .22 * ring) * cut;
       return vec4(col, a);
     }`,
     body: `vec4 body(Ink i) {

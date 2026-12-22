@@ -3,6 +3,7 @@ import cards from './scenes.json' with { type: 'json' };
 import { clamp, mix, random, smooth } from '../random.js';
 import { relay } from './relay.js';
 import { Phrase } from '../score.js';
+import { tricks, suits } from './tricks/index.js';
 
 export const instruments = [
   'wave',
@@ -23,6 +24,9 @@ const steps = 24;
 export const lanes = 80;
 const radial = (k) => k === 1 || k === 4 || k === 6 || k === 8;
 const rotationWindow = 18;
+// A trick begins and ends on the untouched pictures for a moment. The
+// renderer uses it to upload a scene that arrived without notice.
+export const curtain = 0.1;
 
 function phase(x, t) {
   x[12] = 2 * t - 1;
@@ -215,6 +219,46 @@ export class Crossings {
     this.level = this.mid = this.treble = this.hit = 0;
     this.count = 0;
     this.active = null;
+    // Names of recent tricks, and how many ordinary crossings since.
+    this.played = [];
+    this.rest = 1;
+  }
+  // Every other crossing may be a trick. Among those whose shaders are linked,
+  // the pair of scenes and the segue model choose one not seen lately.
+  trick(source, destination, ready, heroes) {
+    const able = Object.keys(tricks).filter(ready);
+    if (this.rest < 1 || !able.length) {
+      this.rest++;
+      return null;
+    }
+    const taste = this.nets.segue;
+    const vote = taste.between(
+      Math.floor(this.rng() * taste.count),
+      Math.floor(this.rng() * taste.count),
+      0.2,
+      new Float32Array(instruments.length),
+      0,
+      new Float32Array([...cards[source].slice(2), ...cards[destination].slice(2), ...this.phrase.sound])
+    );
+    let best = -Infinity,
+      choice = null;
+    able.forEach((name, i) => {
+      const last = this.played.indexOf(name);
+      if (last >= 0 && last < Math.min(able.length - 1, 5)) return;
+      const score =
+        suits(name, cards[source], cards[destination], heroes) +
+        0.3 * vote[i % vote.length] +
+        (last < 0 ? 0.35 : 0.03 * last);
+      if (score > best) {
+        best = score;
+        choice = name;
+      }
+    });
+    if (!choice) return null;
+    this.played.unshift(choice);
+    this.played.length = Math.min(this.played.length, 24);
+    this.rest = 0;
+    return choice;
   }
   listen(t, music) {
     const dt = clamp(t - this.now, 0, 1);
@@ -231,7 +275,7 @@ export class Crossings {
     source,
     destination,
     duration,
-    { kind: override, elapsed = 0, aspect = 16 / 9, raw = false, paper = false } = {}
+    { kind: override, elapsed = 0, aspect = 16 / 9, raw = false, paper = false, trick = null } = {}
   ) {
     const { nets, rng, recent, phrase } = this;
     const a = cards[source],
@@ -249,8 +293,13 @@ export class Crossings {
       if (!instruments.includes(override)) throw Error('Unknown transition ' + override);
       choice = instruments.indexOf(override);
     }
-    recent.unshift(choice);
-    if (recent.length >= rotationWindow) recent.pop();
+    // A trick borrows the path, the clock and the lettering of a related
+    // crossing, and leaves the rotation of the ordinary ones alone.
+    if (trick) choice = instruments.indexOf(tricks[trick].proxy);
+    else {
+      recent.unshift(choice);
+      if (recent.length >= rotationWindow) recent.pop();
+    }
     const kind = instruments[choice];
     const curve = path(nets[kind], rng, a, b, phrase.sound);
     const center = (8 * steps) / 2;
@@ -262,6 +311,9 @@ export class Crossings {
       kind,
       choice,
       duration,
+      trick,
+      q: 0,
+      age: 0,
       source,
       destination,
       paper,
@@ -292,6 +344,8 @@ export class Crossings {
     pass.stamp = this.now;
     const phaseTime = mapClock(pass.knots, ease(clamp(elapsed / pass.duration)));
     samplePath(pass, phaseTime, pass.controls);
+    pass.age = Math.max(0, elapsed);
+    pass.q = clamp((elapsed - curtain) / (pass.duration - 2 * curtain));
     pass.sound.set([this.level, this.mid, this.treble, this.hit]);
     if (elapsed > 0) {
       // Replay the same particle at the current phase with fresh music.

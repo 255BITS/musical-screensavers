@@ -81,8 +81,8 @@ float pulled(float s, float i, float len) {
 }`;
 
 export const sculpture = {
-  // The knot ties one more knot: a single rope is pulled through the whole
-  // word and drawn tight, with the same gold wire winding round it.
+  // The knot ties one more knot: a single enameled rope is pulled
+  // through the whole word and drawn tight, with a second color winding round it.
   trefoil: {
     face: 'wave',
     size: 1.72,
@@ -107,8 +107,8 @@ export const sculpture = {
       float run = i.s - .07 * uTime;
       // Pale enamel, with one broad ribbon of the second colour climbing round.
       float climb = cos(TAU * (run * 1.05 + b * .8 + i.i * .37));
-      vec3 one = kin(strand(3., run * .16 + i.i * .13, .3), 0., .75), two = kin(strand(20., run * .16 - i.i * .11, -.3), 1., .8);
-      one = mix(rich(vec4(one, 1.), 1.), vec3(1., .97, .92), .45);
+      vec3 one = kin(strand(3., run * .16 + i.i * .13, .3), 0., .92), two = kin(strand(20., run * .16 - i.i * .11, -.3), 1., .93);
+      one = mix(rich(vec4(one, 1.), 1.), vec3(1., .95, .88), .34);
       two = mix(two, vec3(1), .16 * (1. - lum(two)));
       vec3 col = mix(one, two, smoothstep(.42, .56, climb));
       vec3 normal = relief(i, 1.);
@@ -173,7 +173,7 @@ export const sculpture = {
     vec3 neon(vec4 c) { return rich(vec4(rich(c, 1.), 1.), 1.); }`,
     under: `vec4 under(Ink i) {
       float on = smoothstep(0., .3, pen(i.s, 0., i, uEnter)) * (1. - ramp(.2, .9, uExit)) * calm();
-      float a = .74 * halo(i, .12) * on;
+      float a = .92 * min(1., 1.25 * halo(i, .14)) * on;
       vec3 glow = kin(strand(5. + 11. * i.at, i.s * .1, 0.), 0., .5) * halo(i, .1) * (.16 + .16 * uBass) * on;
       return vec4(uBed * .1 * a + glow, a) * inside();
     }`,
@@ -358,7 +358,7 @@ export const sculpture = {
     under: `vec4 under(Ink i) {
       float d = wax(vec2(0));
       float a = .86 * exp(-max(0., -d - .03) / .1) * calm();
-      vec3 warm = rich(strand(2., i.p.x * .2, .3), 1.) * exp(-max(0., -d) / .16) * (.13 + .22 * uBass);
+      vec3 warm = mix(rich(strand(2., i.p.x * .2, .3), 1.), vec3(.5, .3, 1.), .8) * exp(-max(0., -d) / .16) * (.13 + .22 * uBass);
       return vec4(uBed * .2 * a + warm * calm(), a) * inside();
     }`,
     body: `vec4 body(Ink i) {
@@ -374,11 +374,12 @@ export const sculpture = {
       float turn_ = 2.7 * fold - .09 * uTime + .2 * uBass, band = .5 + .5 * cos(TAU * turn_);
       vec3 one = kin(strand(2., .1 * i.p.x + .03 * uTime, .2), 0., .5), two = kin(strand(17., .1 * i.p.x - .03 * uTime, -.2), 1., .5);
       // Lit from below, like the lamp: the wax of the word glows by itself.
-      one = mix(one, vec3(1), .42);
-      two = mix(two, vec3(1), .16) * 1.1;
-      vec3 col = mix(two * .8, one, smoothstep(.22, .62, band));
+      one = mix(one, vec3(1., .95, .8), .86);
+      // Orange wax would sink into the orange lamp. This is the liquid's own violet.
+      two = mix(two, vec3(.56, .34, 1.), .9) * 1.1;
+      vec3 col = mix(two * .85, one, smoothstep(.12, .42, band));
       // Every band has a pale lip where one colour runs under the other.
-      float seam = exp(-squared((band - .42) * 9.));
+      float seam = exp(-squared((band - .27) * 9.));
       col = mix(col, mix(one, vec3(1), .55), .6 * seam);
       col *= .62 + .5 * sat(.55 + .55 * n.y - .25 * n.x) + .3 * uBass * (1. - x);
       // Glass-smooth: a pale rim, a long lamp and one hard spot.

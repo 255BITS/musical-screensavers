@@ -23,7 +23,7 @@ Follow the koi across the first row. The bass bends their tails, the melody cups
 
 **N** moves to the next track, **Y** changes the scene and **Z** restores a song removed from the local queue. Drop your own files to hear them. Nothing is uploaded or deleted from disk.
 
-The collection has [44 music visuals and nine seasonal scenes](training/antiphon.md#listening-notes) with 12 ways to move between them. The images run live in WebGL2 or Canvas. The show works offline, with or without sound. [Watch Afterimages · 53 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.10.0/afterimages.mp4)
+The collection has 56 music visuals and nine seasonal scenes. There are 12 ways to move between them, plus [12 tricks](#tricks). The [listening notes](training/antiphon.md#listening-notes) cover the first 53 scenes. The images run live in WebGL2 or Canvas. The show works offline, with or without sound. [Watch Afterimages · 53 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.10.0/afterimages.mp4)
 
 ## Now Playing
 
@@ -90,6 +90,27 @@ The [director](src/transitions/direction.js) considers both scenes and the curre
 
 Follow one note across the cut. In a spiral it moves from blade to blade. In a weave, threads on top answer the ones underneath. Both sides of the comet’s tail move together. [See where to look in all twelve transitions.](training/antiphon.md#who-answers-during-a-transition)
 
+### Tricks
+
+Every other change of scene in the live show does something to the picture as a whole. Both scenes keep playing to the music until the trick lands on a beat.
+
+| Trick | What happens |
+| --- | --- |
+| Alchemy | Every grain of the old picture flies to the place in the new one that needs its brightness. No grain is added or thrown away. |
+| Anamorph | The camera walks around the picture. It was painted on splinters hanging at different depths, and from the far side they line up into the next scene. |
+| Droste | The old picture holds a copy of itself, which holds the next one, without end. The nest twists into a spiral and you fall in. |
+| Kaleidoscope | Two mirrors close over the picture. The loose glass between them tumbles, and opens as the next scene. |
+| Knit | Somebody pulls the loose end. The picture comes undone row by row, and the same yarn knits the next one. |
+| Marble | The old world rolls up into a glass marble, bounces off the edge of the screen and comes to rest as the round subject of the new scene. |
+| Match | A match cut on a round subject. Dive at an eclipse and draw back from a pupil. |
+| Mirror | Water rises over the picture and reflects the next world instead. Then the camera tips over the horizon. |
+| Mosaic | Pull back until the picture is one tile among thousands, all cut from the two live scenes. Together they are the next picture. |
+| Origami | The picture is a sheet of paper. It folds itself into a crane, flies one wide turn and opens with the other side down. |
+| Relief | The picture is a wall of small blocks that stands up into a landscape. One wave turns every block over. |
+| Zip | The old world was a jacket. The slider comes down in two long tugs. |
+
+[How to add one](src/transitions/tricks/README.md)
+
 The player avoids the last three transitions. Every 18 consecutive handoffs include all 12 styles. Automatic changes take about 2.3 to 3.2 seconds. The animation on a **Y** skip within the gallery takes 1.34 seconds once the new scene is ready. Both scenes keep moving. At a calendar change the player captures the previous picture without its old date, even if a transition is already in progress. The midnight countdown has a shorter handoff.
 
 [![Polar lights part into petals around a nautilus. The diagram on the right traces the 80 separate flights.](previews/afterimages-lab.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/crossings-lab.html)
@@ -131,7 +152,24 @@ The films use a [directed running order](tools/cut.mjs). The live show chooses a
 | Optical effects | A stained-glass tunnel, marbled ink, a contracting iris, a hyperbolic mosaic, a Julia fractal, a rose window, woven silk, liquid metal, a double helix, a landscape built from sound and the infinite vault |
 | Moving sculptures | A trefoil knot, a twelve-pen harmonograph, an unfolding dahlia, a lava lamp and clusters of soap bubbles |
 
-Every rotation visits all 44 pieces before any repeats. The [playlist](src/radio/playlist.js) alternates four groups and remembers the last six picks across rotations. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. Use **Y** to move ahead at any time.
+Twelve newer pieces each hide a surprise:
+
+| Piece | What to watch for |
+| --- | --- |
+| Powers | Eleven worlds, each inside a detail of the one before. The first is inside the last. |
+| Stairs | An impossible stone staircase that always leads up. |
+| Cumulus | Lie in the grass and find animals in the clouds. |
+| Solstice | A tree in winter whose reflection stands in summer. |
+| Tessera | Tiles that turn into animals and fit together without a gap. |
+| Lampyris | Fireflies that fall into step with the song, and light up who is hiding in the meadow. |
+| Epicycle | Circles turning on circles, and one pen that draws anything. |
+| Zoetrope | Still figures on a spinning drum. A strobe makes them gallop. |
+| Domino | Eight thousand dominoes that paint a picture as they fall. |
+| Umbra | One floating heap of cut stones that throws two different shadows. |
+| Popup | A paper book that unfolds a castle, the sea and the night. |
+| Loom | A loom that weaves the song, until the cloth comes alive. |
+
+Every rotation visits all 56 pieces before any repeats. The [playlist](src/radio/playlist.js) alternates four groups and remembers the last six picks across rotations. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. Use **Y** to move ahead at any time.
 
 ![The near edge of the glowing accretion disk passes in front of the shadow. The lensed far side arcs above it.](previews/accretion.jpg)
 
@@ -211,7 +249,7 @@ The 1.2.1 preview uses the original waltz and sets the calendar to Christmas Eve
 
 Each start gets a new random seed. The Christmas rotation visits every active scene once, then the selection accounts for recent visits, audio and how long each scene has been away. Scene lengths vary with the performance.
 
-In WebGL the railway targets 60 fps. The other scenes and transitions target 30 fps. Axle position, rods and the headlight follow the continuous camera clock. Snow and light trails interpolate between physics steps. The renderer caps its internal drawing buffer at 2,560 pixels on the longer side, with presentation at the display’s resolution. If music visuals run below 25.5 fps for 2.4 seconds of steady playback, they can reduce that cap as far as 1,280 pixels. After at least 12 smooth seconds, the next piece can try a higher resolution. The two scenes in a crossing share a separate budget. If a handoff runs below 26 fps, the next one can render the two scenes at a smaller size while keeping the controls and moving edge sharp. After six smooth crossings it tries more detail. Steady playback returns to its own resolution as soon as the handoff ends. This leaves the physics, music timing and holiday rendering unchanged. Steam's 3,840 × 2,161 view on the test TV gave a 2,560 × 1,442 buffer. WebGL2 with floating-point color buffers gives the full show. The Canvas 2D fallback includes all 44 music visuals and nine seasonal scenes with the same controls and calendar. At Christmas its animated paper album visits the lake, train, tabby and tree. The music box opens the show on Christmas Day. Software playback targets 30 fps, starts with a 1,600-pixel cap and can lower it to 960 pixels on slower screens. During a crossing it briefly uses a smaller buffer so both pictures can keep moving. If a WebGL scene throws an error, the show skips it until the next launch and carries on in WebGL. Canvas fills in while a lost graphics context comes back. It takes over for the rest of the session after three scene errors or three lost contexts within a minute, or an error that no scene caused. Run `npm run check:recovery` to break the release build on purpose and watch it recover.
+In WebGL the railway targets 60 fps. The other scenes and transitions target 30 fps. Axle position, rods and the headlight follow the continuous camera clock. Snow and light trails interpolate between physics steps. The renderer caps its internal drawing buffer at 2,560 pixels on the longer side, with presentation at the display’s resolution. If music visuals run below 25.5 fps for 2.4 seconds of steady playback, they can reduce that cap as far as 1,280 pixels. After at least 12 smooth seconds, the next piece can try a higher resolution. The two scenes in a crossing share a separate budget. If a handoff runs below 26 fps, the next one can render the two scenes at a smaller size while keeping the controls and moving edge sharp. After six smooth crossings it tries more detail. Steady playback returns to its own resolution as soon as the handoff ends. This leaves the physics, music timing and holiday rendering unchanged. Steam's 3,840 × 2,161 view on the test TV gave a 2,560 × 1,442 buffer. WebGL2 with floating-point color buffers gives the full show. The Canvas 2D fallback includes all 56 music visuals and nine seasonal scenes with the same controls and calendar. At Christmas its animated paper album visits the lake, train, tabby and tree. The music box opens the show on Christmas Day. Software playback targets 30 fps, starts with a 1,600-pixel cap and can lower it to 960 pixels on slower screens. During a crossing it briefly uses a smaller buffer so both pictures can keep moving. If a WebGL scene throws an error, the show skips it until the next launch and carries on in WebGL. Canvas fills in while a lost graphics context comes back. It takes over for the rest of the session after three scene errors or three lost contexts within a minute, or an error that no scene caused. Run `npm run check:recovery` to break the release build on purpose and watch it recover.
 
 ### Transition performance
 
@@ -313,7 +351,7 @@ Use monotonically increasing times in seconds. Other winter values of `SCENE` ar
 
 `npm run movie:afterimages` synthesizes the [Afterimages score](tools/afterimages.py) and renders the 1080p film with the live player and all twelve transitions. `npm run check:afterimages` checks the finished film.
 
-Run `npm run player:demo` to synthesize all seven original tracks and build `build/now-playing.html`. This needs Python with NumPy and FFmpeg with MP3 encoding. Run `node tools/check-scores.mjs` to compare the browser’s stereo meter with the Bazzite one on all seven scores. `npm run check:player` also exercises local files, self-hosted callbacks, the sandboxed viewer and both graphics paths. `npm run preview:player` captures all 53 scenes with a sample track title. See [PLAYER.md](PLAYER.md) for the same callback interface used by Framework Home.
+Run `npm run player:demo` to synthesize all seven original tracks and build `build/now-playing.html`. This needs Python with NumPy and FFmpeg with MP3 encoding. Run `node tools/check-scores.mjs` to compare the browser’s stereo meter with the Bazzite one on all seven scores. `npm run check:player` also exercises local files, self-hosted callbacks, the sandboxed viewer and both graphics paths. `npm run preview:player` captures all 65 scenes with a sample track title. See [PLAYER.md](PLAYER.md) for the same callback interface used by Framework Home.
 
 Run `node tools/check-host.mjs --tour` to exercise 43 consecutive Y skips in the paired player. It uses an isolated browser with a simulated dashboard and music meter. It checks the scene order, verifies that the controls keep focus and measures the time from input to the first transition cue. Set `WIDTH=2560` for a 1440p test. For repeatable comparisons, set `SEED=58071 SILENT=1` to keep the same starting seed and remove the live beat. Set `VIEWER` to compare another build. To follow a complete rotation with automatic transitions and live title cues, run `npm run player:demo` first. The seven scores play through a simulated meter without using the speakers or a music account. Allow about half an hour for each test.
 
@@ -324,13 +362,13 @@ SEED=1709 WIDTH=960 node tools/check-host.mjs --rotation --canvas
 
 To measure the light across [a continuous music rotation](training/antiphon.md#one-unbroken-set), run `node tools/check-set.mjs` and `node tools/check-set.mjs --canvas` after building the QA viewer and the seven scores. The test samples every frame, including the joins between scenes.
 
-Use `npm run check:response` to replay 24 variations of all 44 music visuals and check each music network's effect on the picture. Use `npm run check:phrasing` to measure the idle, focused and recalled controls on wide and compact screens. `npm run check:infinity` checks the fractal joins and the brightness at the edges. `npm run check:disc` samples both sides of the black hole's shadow at nine camera positions. Run `SEEDS=48 SCENE=manta npm run check:wings` to check the silhouettes against the camera frame. Use `silks` for butterflies and `helix` for the crown and figure eight. Use `npm run check:masks` to compare the moving edges on WebGL and Canvas.
+Use `npm run check:response` to replay 24 variations of all 56 music visuals and check each music network's effect on the picture. Use `npm run check:phrasing` to measure the idle, focused and recalled controls on wide and compact screens. `npm run check:infinity` checks the fractal joins and the brightness at the edges. `npm run check:disc` samples both sides of the black hole's shadow at nine camera positions. Run `SEEDS=48 SCENE=manta npm run check:wings` to check the silhouettes against the camera frame. Use `silks` for butterflies and `helix` for the crown and figure eight. Use `npm run check:masks` to compare the moving edges on WebGL and Canvas.
 
 Run `npm run movie:player` to render the [Now Playing clip](tools/movie-player.mjs) at 1080p30 with hardware WebGL and FFmpeg with libx264. It uses the real controls with a demonstration track. Play starts the final 24 seconds of *Electric Reef*. The favorite press lands midway through a wave. The trash prompt stays on Cancel until Back dismisses it. The renderer checks the song clock, focus and button position. `npm run check:player-movie` decodes all 750 frames of `previews/now-playing.mp4` and checks motion and audio timing.
 
 `npm run movie:crossings` synthesizes the [Crossings score](tools/crossings_score.py), analyzes its spectrum and renders twelve transitions at 1080p30. `npm run check:crossings` decodes all 1,920 frames and checks the stereo mix. Run `DENSE=1 node tools/crossings.mjs` after a QA build to inspect every frame of eight manual transitions on both renderers. The [pixel tests](tools/crossings.mjs) check the exact entry and exit, motion on repeated timestamps, retention of detail from both scenes and how much the midpoint differs from a flat dissolve.
 
-`npm run lab:crossings` captures all 53 scenes, builds five scores and writes `build/crossings-lab.html`. Use `npm run check:lab -- --preview` to test both renderers and recreate the flight and lettering previews. The lab includes the 15 transition networks, the musical response and lettering models, scene stills and seven excerpts plus silence. Add `--weight-preview` for the **Weight** comparison, `--overtone-preview` for the kick in **Overtones** or `--antiphon-preview` for the close view of the arms. The [lettering study](tools/lab/lettering.js) measures the light on each still and samples the moving edge at each meter location. `npm run check:lab` exercises playback, endpoints, scrubbing, local audio, the particle lens and offline behavior. Add `-- --atlas` to check every music character across 53 pairs of scenes. Run `node tools/lab/hold.mjs` to [measure letter movement](training/lightwriting.md#how-much-does-a-readable-letter-move) with and without music. `node tools/lab/motion.mjs` compares the actual frame changes with and without learned timing. Set `CANVAS=1` to test the fallback. The experiment and film are separate downloads and stay out of the TV bundle.
+`npm run lab:crossings` captures all 65 scenes, builds five scores and writes `build/crossings-lab.html`. Use `npm run check:lab -- --preview` to test both renderers and recreate the flight and lettering previews. The lab includes the 15 transition networks, the musical response and lettering models, scene stills and seven excerpts plus silence. Add `--weight-preview` for the **Weight** comparison, `--overtone-preview` for the kick in **Overtones** or `--antiphon-preview` for the close view of the arms. The [lettering study](tools/lab/lettering.js) measures the light on each still and samples the moving edge at each meter location. `npm run check:lab` exercises playback, endpoints, scrubbing, local audio, the particle lens and offline behavior. Add `-- --atlas` to check every music character across 53 pairs of scenes. Run `node tools/lab/hold.mjs` to [measure letter movement](training/lightwriting.md#how-much-does-a-readable-letter-move) with and without music. `node tools/lab/motion.mjs` compares the actual frame changes with and without learned timing. Set `CANVAS=1` to test the fallback. The experiment and film are separate downloads and stay out of the TV bundle.
 
 `npm run movie:reef` renders the [Electric Reef edit](tools/cut.mjs) and [original score](tools/electric_reef.py) at 1080p30. `npm run check:reef` decodes all 1,920 frames, checks motion, verifies timing and checks the stereo mix. `npm run check:gestures` tests the response to the scored kick pattern with 16 different styles, with and without the monitor filter.
 
@@ -342,7 +380,7 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 53 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **569 trained generators**, plus 53 that paint the song titles and 65 that draw the figures at a musical peak. The standalone Steam viewer carries 203 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 65 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **581 trained generators**, plus 65 that paint the song titles and 73 that draw figures in the scenes. The standalone Steam viewer carries 215 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 [Explore the validation curves](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/steps.html) from all 555 returning networks. The first round gave each fit at least twice as long. **454** chose a step beyond the previous budget. After the [coverage and motion checks](training/README.md#what-did-the-longer-training-buy), we kept 292 replacements and 263 originals. Choose **Matched budgets** to compare two ParticleGAN releases on the same hardware. Try [Samara](training/conditioning.md) to see why a split input can change the result, or [follow a single stroke](training/letterpress.md) to see why a lower error can still lose part of a letter.
 
@@ -363,7 +401,7 @@ A single [WebGL2 pass](src/neural.js) per visible world evaluates independent ge
 | Hearth | village, frost, veil, flame, kindle, draft | 10,496 |
 | Tree | village, frost, swell, veil, bough, filament, lace | 23,040 |
 
-Each [music visual](src/radio/catalog.js) combines three fields of 2,048, 1,024 and 1,024 samples. The 44 combinations are distinct. During a transition, both scenes keep responding to playback. The old scene releases its buffers afterward.
+Each [music visual](src/radio/catalog.js) combines three fields of 2,048, 1,024 and 1,024 samples. The 56 combinations are distinct. During a transition, both scenes keep responding to playback. The old scene releases its buffers afterward.
 
 Each [holiday](src/holidays/catalog.js) adds three fields of 2,048 samples each. They share the same GPU pass with the sky, the lettering when present, and any local water, snow or lighting fields. The packed weights and inputs support six- and eight-dimensional generators side by side.
 
@@ -377,7 +415,7 @@ The [transition director](src/transitions/direction.js) uses 15 networks. Segue 
 
 ### How a scene is set up
 
-The CPU also evaluates generators. The music collection adds one `setlist` model for the rotation, 44 directors, 22 shared movement fields and four conditional generators. The [spectrum](src/radio/meter.js) tracks peaks and attacks independently in twelve bands. The helix, terrain and harmonograph carry a rolling history of about four seconds. The marbles follow collision physics at 120 Hz with musical impulses from the bumpers.
+The CPU also evaluates generators. The music collection adds one `setlist` model for the rotation, 56 directors, 22 shared movement fields and four conditional generators. The [spectrum](src/radio/meter.js) tracks peaks and attacks independently in twelve bands. The helix, terrain and harmonograph carry a rolling history of about four seconds. The marbles follow collision physics at 120 Hz with musical impulses from the bumpers.
 
 For Christmas, [Program](src/program.js) uses `overture` with recent history and music to choose a scene and duration. It avoids immediately repeating an entire sequence of up to 32 scenes when another eligible choice is available. Scene builders take samples for the skyline, terrain, houses, trees, chimneys and camera. On each [crossing](src/railway.js), `express` supplies a shared set of values for paint, cargo, car order, direction, viewpoint and speed. The [train](src/engine.js) reuses the same meshes and integrates wheel travel continuously. The camera and rail hardware share a clock.
 
@@ -395,7 +433,7 @@ The third network, `legato`, hears how the same sound has changed over [three ti
 
 A fourth network, [Undertow](training/afterimages.md), listens for the rise and decay of a phrase. Its early and late responses change the inputs of the three parallel fields, the color mix and the way a pose settles. In winter it helps move the snow and the curtains of light above the lake. It also reaches the controls.
 
-The [graphics checks](tools/radio.mjs) freeze the camera clock and music, then mute the direct outputs of each network separately. They check the pixels in each of the 44 music visuals. The [training results](training/afterimages.md) include checks for conditional collapse, temporal continuity and the response to held-out music.
+The [graphics checks](tools/radio.mjs) freeze the camera clock and music, then mute the direct outputs of each network separately. They check the pixels in each of the 56 music visuals. The [training results](training/afterimages.md) include checks for conditional collapse, temporal continuity and the response to held-out music.
 
 [Five more generators](src/score.js) work at different time scales. Four listen for energy, tone, rhythm and the rise or fall relative to the last few seconds. `overture` chooses among eligible scenes. `vantage` sets destinations for the camera. `mischief` directs the tabby's gestures and `verse` chooses a sculpture or a line from the [handwritten greetings](src/verses.js) and shapes its motion. The first scene gets an unrestricted opening draw while the meter starts.
 
