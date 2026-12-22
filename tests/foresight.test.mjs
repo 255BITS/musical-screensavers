@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import { decodeAhead } from '../src/audio.js';
 import { Foresight, Suspense, horizon, windup } from '../src/radio/foresight.js';
 import { random } from '../src/random.js';
+import { silence } from '../src/audio.js';
+import { programFor } from '../src/program.js';
+import { music } from '../src/holidays/calendar.js';
+import { models } from './load.mjs';
 
 const moment = (at, extra) => ({ at, size: 80, turn: 1, theme: 1, times: 0, ...extra });
 // Runs t seconds at 60 fps. `ahead(t)` lists what the player knows then.
@@ -118,4 +122,26 @@ test('a scene is kept from its windup until the moment has landed', () => {
   assert.ok(skipped.holds(1, [moment(5000, { until: 4 })]));
   assert.equal(skipped.holds(1.1, []), false);
   assert.equal(new Suspense().holds(5, undefined), false);
+});
+
+test('the set list waits for a moment and goes on after it, or at once when asked', () => {
+  const { nets } = models;
+  for (const lead of [5, 20]) {
+    const list = programFor(music, 4, null, nets),
+      suspense = new Suspense(),
+      end = list.current.length,
+      hit = end + lead;
+    let left;
+    for (let t = 0; left === undefined && t < end + 40; t += 1 / 30) {
+      const ahead = hit - t > -1 ? [moment(hit * 1000, { until: hit - t })] : [];
+      const sound = { ...silence, level: 0.5, beat: 0.9, ahead };
+      if (list.advance(t, sound, true, suspense.holds(t, ahead))) left = t;
+    }
+    if (lead === 5) assert.ok(left > hit + 3.5 && left < hit + 4, `${left - hit}`);
+    else assert.ok(left < end + 0.1);
+  }
+  const list = programFor(music, 4, null, nets);
+  list.advance(5, silence);
+  list.skip();
+  assert.ok(list.advance(5.1, silence, true, true));
 });
