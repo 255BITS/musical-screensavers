@@ -3,6 +3,7 @@ import { TAU } from '../../random.js';
 import { billboards, noCull, shader, uniform } from '../../world.js';
 import { screenVertex } from '../../shaders.js';
 import { scatter, additive, stageGLSL } from '../stage.js';
+import { owlGLSL } from './lampyris-owl.js';
 
 // The valley is measured from the eye. u runs across the view and v into the
 // distance, in even steps of perspective, so one oscillator has the same room
@@ -105,6 +106,7 @@ void main(){
 const gather = /* glsl */ `
 ${stageGLSL}
 ${valleyGLSL}
+uniform vec4 stir,roost;
 varying vec2 st;
 void main(){
   vec2 at=st*vec2(${across}.,${deep}.);
@@ -118,6 +120,9 @@ void main(){
     float w=exp(-(v.x*v.x/6.+v.y*v.y/3.2));
     light+=w*flash(s.r)*mix(dye[0],dye[1],sat(.35+.8*s.a))*(.6+.6*s.a);
   }
+  // While the owl is there the meadow is dark, and then a ring runs over it.
+  float ring=bell((distance(fromMap(st).xz,roost.xz)-stir.x)*.3)*stir.y;
+  light=light*(1.-.8*stir.w)+7.*ring*dye[1];
   gl_FragColor=vec4(light*.062,1.);
 }
 `;
@@ -196,6 +201,7 @@ export class Swarm {
 // and dips and rises there; a flash is written as a hook, like the real ones.
 const flight = /* glsl */ `
 ${valleyGLSL}
+${owlGLSL}
 vec4 lantern(int i){return texelFetch(swarm,ivec2(i%${across},i/${across}),0);}
 vec3 flightPath(int i,float t,float r,float s){
   vec2 cell=vec2(float(i%${across}),float(i/${across}));
@@ -219,17 +225,20 @@ export function lanterns(w, trails) {
     vec4 s=lantern(idx);
     float r=hash21(vec2(id,3.1)),q=hash21(vec2(id,17.7));
     p=flightPath(idx,clock,r,q);
-    float d=-p.z,b=flash(s.r);
+    float b=flash(s.r),there,run,part;
+    perch(idx,p,b,there,run,part);
+    float d=-p.z;
     // Some leave the meadow to draw the creature of light.
-    float away=smoothstep(5.,2.,distance(p.xz,herald.xz))*min(1.,herald.w);
+    float away=smoothstep(5.,2.,distance(p.xz,herald.xz))*min(1.,herald.w)*(1.-step(.0001,owl.x));
     float near_=smoothstep(1.8,5.,distance(p,cameraPosition));
     paint=mix(mix(dye[0],dye[1],sat(.25+s.a+.3*(r-.5))),dye[2],.55*sq(b));
+    paint=mix(paint,part>1.5?dye[1]*vec3(1.1,.8,.6):mix(dye[0],dye[1],sat(.15+.9*run)),there);
     paint*=(.35+5.2*b)*(1.+.5*glintHit.x);
-    size=(.05+.0046*d)*(.55+.85*q*q)*(.55+.6*b);
+    size=(.05+.0046*d)*mix(.55+.85*q*q,.9,there)*(.55+.6*b);
     alpha=near_*(.07+b)*(1.-.8*away)*exp(-.014*d);
     // Over the water they are few, or they would hide the mirror.
     float wet=smoothstep(.4,-1.,texture(land,toMap(p)).g);
-    alpha*=1.-wet*step(.14,r);
+    alpha*=1.-wet*step(.14,r)*(1.-there);
     p.y+=.02;
   `,
     {
@@ -267,6 +276,7 @@ export function lanterns(w, trails) {
       side=uv.y*2.-1.;
       paint=mix(dye[0],dye[1],sat(.3+s.a))*sqrt(lit)*sq(1.-uv.x)*1.05*exp(.012*a.z)*smoothstep(-4.,-6.,a.z);
       paint*=1.-min(1.,herald.w)*smoothstep(5.,2.,distance(p.xz,herald.xz));
+      paint*=1.-min(1.,2.*owl.x);
       gl_Position=projectionMatrix*a;
     }
   `;
