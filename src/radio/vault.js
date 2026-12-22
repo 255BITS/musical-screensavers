@@ -1,5 +1,6 @@
 import { studio, backdrop, scatter } from './stage.js';
 import { rosette } from './encounters.js';
+import { figures, omens, dreamGLSL } from './dream.js';
 
 // Logarithmic perspective. Entering the next octave replaces exactly
 // one arch outside the frame. Each arch carries its own mirrored tracery,
@@ -15,6 +16,13 @@ export function vault(models, seed) {
   const { sectors, hand, winding, aperture } = rosette(w.design);
   w.uniforms.tracery = { value: new Float32Array([sectors, hand, winding, aperture]) };
   const passage = (w.uniforms.passage = { value: 0 });
+  figures(w, ['sleeper', 'singer']);
+  omens(w, { rest: 34, first: 13, rise: 2.4, hold: 9.2, fall: 2.6 });
+  // The rose in the middle of the nave, on the screen and in the set.
+  const boss = /* glsl */ `
+    vec2 centre(){return vec2(.16*lens.x+.11*sin(.271*swift),.16*lens.y+.12*cos(.197*swift));}
+    float voice(){return sat(.55*tone.y+.8*punch.y+.35*punch.x);}
+  `;
   const common = /* glsl */ `
     uniform float passage;
     uniform vec4 tracery;
@@ -24,6 +32,8 @@ export function vault(models, seed) {
   backdrop(
     w,
     common +
+      boss +
+      'uniform vec4 omen;' +
       /* glsl */ `
     float border(float d,float width,float footprint){
       float f=footprint+.0002;
@@ -55,7 +65,7 @@ export function vault(models, seed) {
       return glassColor+max(0.,.31-y)*.26;
     }
     vec3 sky(vec3 ray, vec2 xy){
-      vec2 p=xy-vec2(.16*lens.x+.11*sin(.271*swift),.16*lens.y+.12*cos(.197*swift));
+      vec2 p=xy-centre();
       p=turn(scroll())*p;
       p.x*=.96+.071*lens.z;
       float r=max(.0001,length(p));
@@ -139,6 +149,13 @@ export function vault(models, seed) {
       c+=dye[1]*runner*(.13+.42*glint+.29*amp+.22*lightLevel.z);
       c*=.71+.32*focus+.18*lightLevel.y;
       c=mix(mix(paint,dye[2],.5)*(.91+.17*lightLevel.w),c,smoothstep(.0,.087,r));
+      // Leave the middle dark for the face, and light the nave when it sings.
+      if(omen.x>0.){
+        float lit=omen.x*smoothstep(2.6,4.,omen.y)*voice();
+        c*=1.-.93*omen.x*(1.-smoothstep(.43,.62,r));
+        c+=omen.x*paint*(.1+.5*lit)*bell((r-.56)*17.);
+        c*=1.+.5*lit*bell((r-.62-.5*fract(.8*omen.y))*4.);
+      }
       return c;
     }
   `
@@ -157,10 +174,56 @@ export function vault(models, seed) {
   `,
     { points: true, code: common }
   );
+  // The boss of the vault is a sleeping sun. Its light gathers out of the
+  // tracery, it wakes with the music, sings along, and is petals again.
+  scatter(
+    w,
+    9400,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float t=omen.y;
+      float awake=smoothstep(3.,4.3,t)*(1.-smoothstep(10.8,11.8,t));
+      float lag=.5*fract(id*.7548);
+      float here=smoothstep(lag,lag+.5,omen.x);
+      float loud=voice()*awake;
+      vec2 q;
+      float petal=step(6600.,id);
+      if(petal<.5){
+        q=dreamWalk(0,1,id,.7*clock,awake);
+        // The mouth shapes the notes. The eyes blink, the brows rise.
+        vec2 m=q-vec2(0.,-.52);
+        q+=(1.-smoothstep(.24,.34,length(m)))*awake*m*vec2(.1-.35*loud,-.5+1.1*loud);
+        float eye=awake*step(abs(q.y-.11),.17)*step(.13,abs(q.x))*step(abs(q.x),.68);
+        q.y=mix(q.y,.1,eye*bell((fract(.31*t)-.5)*26.));
+        q.y+=.07*loud*smoothstep(.28,.34,q.y)*step(length(q),.74);
+        q=turn(.07*sin(.9*t))*(q*.64);
+      }else{
+        // Twelve pointed petals, each with a rib, turning about the face.
+        float k=id-6600.,j=mod(k,12.),v=fract(floor(k/12.)/233.*4.)*2.-1.;
+        bool rib=floor(k/12.)>=175.;
+        float reach=rib?.7*abs(v):pow(1.-abs(v),.72);
+        float a=(j+(rib?0.:.47*v*(1.+.25*sin(pi*reach))))*tau/12.;
+        float open=1.+.05*sin(2.*swift)+.2*loud*(.6+.4*sin(j*2.4+3.*swift));
+        q=turn(tracery.y*(.12*t))*vec2(cos(a),sin(a))*(.65+.33*reach*open);
+      }
+      float high=7.7/projectionMatrix[1][1];
+      vec2 home=(centre()+.54*q)*high;
+      // It comes in along the spiral of the nave and leaves the same way.
+      float a=tau*fract(id*.618)+tracery.y*3.*here;
+      vec2 far=(centre()+vec2(cos(a),sin(a))*(.7+1.1*fract(id*.31)))*high;
+      p=vec3(mix(far,home,here),.3);
+      float hot=fract(id*.61803);
+      size=.019+.017*hot*hot;
+      paint=mix(vec3(1.,.83,.5),dye[2],petal*.55+.05)*(.9+1.5*step(.93,hot)+.6*loud+1.5*glintHit.w);
+      alpha=(.15+.85*here)*(.82+.18*sin(id+5.*clock))*smoothstep(0.,.15,omen.x);
+    }
+  `,
+    { points: true, order: 8, code: common + boss + dreamGLSL }
+  );
   w.updates.push(() => {
     const z = 0.208 * w.time + 0.048 * w.movement.travel + w.uniforms.salt.value;
-    passage.value =
-      MIDWINTER_QA && Number.isFinite(window.testPassage) ? window.testPassage : z - Math.floor(z);
+    passage.value = MIDWINTER_QA && Number.isFinite(window.testPassage) ? window.testPassage : z - Math.floor(z);
     w.view([0, 0, 7.7], [0, 0, 0], 42, 1.14);
   });
   return w;

@@ -1,5 +1,7 @@
-import { studio, backdrop } from './stage.js';
+import * as T from 'three';
+import { studio, backdrop, scatter, lightLayers } from './stage.js';
 import { orbit, spiral } from './infinity.js';
+import { dreamGLSL, figures, omens } from './dream.js';
 import { marble } from './encounters.js';
 
 // Full-frame optical pieces. Each domain has its own set of animated
@@ -22,6 +24,7 @@ function optics(models, seed, name, palettes, glass) {
   if (name === 'agate') {
     const { cut, stroke, slant, spacing } = marble(w.design);
     w.uniforms.slab = { value: [cut, stroke, slant, spacing] };
+    tulip(w);
   }
   if (name === 'julia') {
     const { u, v, k, zoom, twist } = orbit(spiral(w.design));
@@ -68,6 +71,66 @@ function optics(models, seed, name, palettes, glass) {
   return w;
 }
 
+// Marblers in Istanbul finish a sheet with a tulip: drops of ink pulled into
+// petals with a needle. Here the learned tulip is a pressure, not a picture.
+// Its particles are blurred into a height, and the bands of the stone bend
+// round it like the lines of a map.
+function tulip(w) {
+  figures(w, ['tulip']);
+  const omen = omens(w, { rest: 34, first: 14, rise: 3, hold: 8, fall: 2.8 });
+  const drops = scatter(
+    w,
+    2048,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      vec2 q=dream(0,latent(0,id,.2*clock));
+      // Thin parts are given few of the learned drops and would break into
+      // beads, so some are laid along the stalk and the two leaves by hand.
+      if(id<430.){
+        float u=fract(id*.61803),v=1.-u;
+        vec2 rib=id<170.?vec2(.03*sin(5.2*u),-.97*u)
+          :mod(id,2.)<1.?2.*u*v*vec2(.36,-.68)+u*u*vec2(.82,-.23)+v*v*vec2(.02,-.92)
+          :2.*u*v*vec2(-.26,-.56)+u*u*vec2(-.62,-.08)+v*v*vec2(-.02,-.92);
+        q=rib+.03*(fract(id*.381966)-.5);
+      }
+      // The needle draws the stem first, then the leaves, then the flower.
+      float turn_=.5+.5*q.y;
+      float here=smoothstep(.62*turn_,.62*turn_+.38,omen.x);
+      float flower=smoothstep(.0,.2,q.y);
+      // Two creases run down the cup, or its three petals would be one.
+      float crease=abs(abs(q.x)-mix(.05,.27,sat(q.y/.62)));
+      float fold=1.-.86*(1.-smoothstep(.02,.065,crease))*smoothstep(.04,.16,q.y)*(1.-smoothstep(.6,.72,q.y));
+      q.x*=mix(1.,mix(.25,1.+.07*sin(1.3*clock)+.09*punch.x,here),flower);
+      q=turn((.07*sin(.7*clock)+.03*punch.y)*(q.y+1.))*q;
+      if(omen.y>8.)q.y+=(1.-here)*.5*cos(17.*q.x);
+      else q=mix(vec2(.0,-.95)+.2*(q-vec2(0.,-.95)),q,here);
+      float side=mod(omen.z,2.)<.5?-1.:1.;
+      p=vec3(q*1.16+vec2(.34*side,-.04),0.);
+      size=.135;
+      paint=vec3(1.,flower,0.);
+      alpha=.075*here*fold;
+    }
+  `,
+    {
+      points: true,
+      order: 0,
+      code: dreamGLSL,
+      fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*exp(-4.2*r2)*step(r2,1.));',
+    }
+  );
+  lightLayers(w, [['press', 0.2, drops]]);
+  // Nothing reads the height while no tulip is there. One early pass gets the
+  // shader ready, so the flower does not open with a stutter.
+  const bake = w.prepass;
+  let ready = false;
+  w.prepass = (...view) => {
+    if (omen.value.x <= 0 && ready) return;
+    bake(...view);
+    ready = true;
+  };
+}
+
 // Swirling pigment baths. Two moving vortices fold each layer of color
 // through the next. Fine gold veins follow the contour of the liquid.
 export function agate(models, seed) {
@@ -83,6 +146,32 @@ export function agate(models, seed) {
     ],
     `
     uniform vec4 slab;
+    uniform vec4 omen;
+    uniform sampler2D press;
+    uniform vec2 pixelStep;
+    // x is how high the tulip stands here, 0 to 1, and y how much of that is
+    // the flower rather than the leaves.
+    vec2 pressed(){
+      if(omen.x<=0.)return vec2(0.);
+      vec2 v=texture2D(press,gl_FragCoord.xy*pixelStep).rg;
+      return vec2(1.-exp(-1.7*v.x),v.y/max(v.x,.001));
+    }
+    // Ink of its own inside the outline, a dark cut and a gold line round it.
+    vec3 inlay(vec3 color,vec2 h,float phase){
+      // Before the way out: a slope needs all four pixels of its block.
+      float slope=max(fwidth(h.x),.0001);
+      if(h.x<=.001)return color;
+      float inside=smoothstep(.4,.52,h.x);
+      float veins=.5+.5*cos(tau*(phase*.5+3.4*h.x));
+      vec3 petal=mix(mix(dye[2],vec3(1.,.93,.84),.5*veins),dye[2]*.55,smoothstep(.75,.98,h.x)*veins);
+      vec3 leaf=mix(dye[0],vec3(.8,1.,.9),.35*veins)*(.55+.5*veins);
+      vec3 ink=mix(leaf,petal,smoothstep(.25,.6,h.y));
+      color*=1.-.72*smoothstep(.1,.38,h.x)*(1.-inside);
+      color=mix(color,ink*(.72+.4*lightLevel.x),.88*inside);
+      float d=(h.x-.46)/slope;
+      color+=vec3(1.,.72,.3)*(1.1+.8*glintHit.z)*exp(-d*d*.16)*smoothstep(.05,.3,omen.x);
+      return color;
+    }
     float meld(float a,float b){
       float d=max(0.,.29-abs(a-b));
       return min(a,b)-.862*d*d;
@@ -107,6 +196,8 @@ export function agate(models, seed) {
       // each vein. Keep the crystal grain fixed in the stone.
       vec3 bandSlip=chordAt(r*.61,atan(p.y,p.x)/tau);
       band+=.072*bandSlip.x*cos(band)+.049*bandSlip.y*grit.z+.036*bandSlip.z*sin(3.*band);
+      vec2 bloomed=pressed();
+      band+=1.15*bloomed.x;
       float phase=band-.57*t-.093*tideOut.w+.042*strain().x*sin(1.84*band)+.008*inflect.y;
       float sugar=trace(phase*6.7+grainy.z,.21);
       float grainLine=trace(phase*3.21-.18*grit.y,.083);
@@ -123,6 +214,7 @@ export function agate(models, seed) {
       color+=(.42+.81*glintHit.z)*rim*(metal+gem*crest);
       color+=gem*(.18+.72*lightLevel.x)*crest*grainLine;
       color+=(.026+.13*mass.w)*sugar*crest;
+      color=inlay(color,bloomed,phase);
       return color/(1.+.12*dot(xy,xy))+grain(xy);
     }
     // Ink raked first in one direction, then with the teeth staggered
@@ -149,6 +241,8 @@ export function agate(models, seed) {
       vec3 comb=chordAt(.5+.49*sin(row),uv.x*.29);
       row+=.041*comb.x*cos(row)+.027*comb.y*w.x+.021*comb.z*sin(4.*p.x);
       float stroke=row*1.47-.39*t+.24*w.z+.144*wash.y+.044*strain().y*sin(row+.47*p.x);
+      vec2 bloomed=pressed();
+      stroke+=1.3*bloomed.x;
       float fold=.5+.5*cos(stroke*tau);
       float gold=trace(3.17*stroke+.62,.047);
       float fringe=trace(stroke*7.22+.073*v.x,.134);
@@ -160,6 +254,7 @@ export function agate(models, seed) {
       paint+=vein*dye[2]*(.27+.34*ink.z+.32*pulse*lightLevel.w);
       paint+=gold*mix(vec3(.41,.183,.061),vec3(1.,.619,.133),pulse)*(.43+.82*glintHit.x);
       paint+=dye[0]*(.21+.71*lightLevel.y)*fringe*fold*pulse;
+      paint=inlay(paint,bloomed,stroke);
       return paint/(1.+.16*dot(xy,xy))+grain(xy);
     }
     vec2 vortex(vec2 p,vec2 center,float strength) {
@@ -195,6 +290,8 @@ export function agate(models, seed) {
       // Pressure from the note separates neighboring fringes without
       // displacing the vortices themselves.
       x+=.039*strain().y*sin(2.4*flow+.58*swift)+.012*inflect.x;
+      vec2 bloomed=pressed();
+      x+=1.3*bloomed.x;
       float ink=.5+.5*sin(tau*x);
       float dark=.5+.5*cos(9.71*flow+.42*seam.y+t);
       float comb=trace(x*5.+.073*raylet.z,.114);
@@ -207,6 +304,7 @@ export function agate(models, seed) {
       pool+=dye[0]*(.17+.76*lightLevel.y)*edge+vec3(.31,.49,.54)*comb*surge*.16;
       float bubbles=bell(8.6*sin(3.4*flow+.21*sin(11.*q.y)-.76*swift+inflect.z));
       pool+=bubbles*surge*dye[2]*(.08+.82*lightLevel.x);
+      pool=inlay(pool,bloomed,x);
       return pool/(1.+.33*dot(xy,xy))+grain(xy);
     }
   `
@@ -216,7 +314,7 @@ export function agate(models, seed) {
 // A circular pupil with independent sphincter, radial fibers, ring muscle,
 // and an outer halo of little eyespots. The eyelid never covers the room.
 export function iris(models, seed) {
-  return optics(
+  const w = optics(
     models,
     seed,
     'iris',
@@ -227,10 +325,12 @@ export function iris(models, seed) {
       [0xff993a, 0xe12984, 0x43e4ff],
     ],
     `
+    uniform vec4 omen;
+    ${gaze}
     vec3 sky(vec3 ray,vec2 xy){
       float t=swift*.32;
-      vec2 p=xy*(.89+.108*lens.z+.09*cos(.66*t));
-      p-=.16*lens.xy+.071*vec2(cos(t*.89),sin(t*.59));
+      vec2 p=xy*gazeScale();
+      p-=gazeAt();
       float r=length(p),a=atan(p.y,p.x);
       float spin=t*.34+.36*movement.w;
       vec2 ring=turn(spin)*p;
@@ -242,10 +342,12 @@ export function iris(models, seed) {
       float barb=.052+1.48*abs(r-.902);
       vec3 tendon=vec3(partAt(0.,.91*r,a/tau),partAt(1.,1.53*(r-.16),a/tau),partAt(2.,barb,a/tau));
       float pupil=.181-.033*tendon.x+.036*sin(1.67*t)+.033*wash.z+.082*mass.x;
+      // Wide open while there is something to see in it.
+      pupil=mix(pupil,.43+.016*mass.x,seeing());
       // Wind the fibres against the outer feathers. The gaze stays fixed.
       float angle=a+spin+.076*arc.y+.034*petal.w+.22*r+.046*strain().y*sin(4.1*r+.68*t);
       float ridges=cos(count*angle+.26*sin(3.*a+t));
-      float outer=.728+.078*ridges+.029*petal.y+.053*wash.w;
+      float outer=.728+.1*seeing()+.078*ridges+.029*petal.y+.053*wash.w;
       float x=(r-pupil)/max(.14,outer-pupil);
       float taper=smoothstep(.0,.119,x)*(1.-smoothstep(.64,1.,x));
       float curled=angle+.036*tendon.y*taper+.014*cord.z+.063*sin(6.37*r+1.63*t+.74*petal.x)+.057*wash.y*x;
@@ -276,17 +378,269 @@ export function iris(models, seed) {
         (feather*(.12+.43*quill+.25*vane*vane)+tip*(.26+.45*lightLevel.w));
       c+=glow*fringe*smoothstep(.73,.91,r)*(.056+.23*cord.y*cord.y+.13*lightLevel.x);
       c+=glow*.12*bell((r-.95)*3.2);
-      c+=vec3(.26,.62,.92)*.36*bell(61.*(r-pupil*.85))*bell(5.8*(a-2.32));
+      c+=vec3(.26,.62,.92)*.36*bell(61.*(r-pupil*.85))*bell(5.8*(a-2.32))*glint();
       return vec3(.002,.001,.011)+c/(.96+.21*r*r)+grain(xy);
     }
   `
   );
+  vision(w);
+  return w;
 }
+
+// Where the eye looks. The picture in the pupil has to follow it.
+const gaze = `
+    float gazeScale(){return .89+.108*lens.z+.09*cos(.66*swift*.32);}
+    vec2 gazeAt(){float t=swift*.32;return .16*lens.xy+.071*vec2(cos(t*.89),sin(t*.59));}
+    float seeing(){return smoothstep(0.,1.5,omen.y)*(1.-smoothstep(9.6,11.4,omen.y))*step(.0001,omen.x);}
+    // The reflection on the eye. It flies away, and something catches it.
+    float glint(){return 1.-smoothstep(1.7,2.1,omen.y)*(1.-smoothstep(10.6,11.6,omen.y))*step(.0001,omen.x);}
+`;
+
+// The pupil opens wide, and in the dark of it sits a chameleon that wears the
+// colours of the iris round it. The reflection on the eye comes loose and
+// flits about like a fly. The chameleon follows it with its own eye, and has it.
+function vision(w) {
+  figures(w, ['chameleon']);
+  omens(w, { rest: 32, first: 17, rise: 1.6, hold: 8.2, fall: 2.4 });
+  scatter(
+    w,
+    11264,
+    `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float age=omen.y,hot=fract(id*.61803),rnd=fract(id*.7548777);
+      // Two flies, one after the other. Seconds since this one came.
+      float second=step(5.6,age),t=age-mix(1.8,5.6,second);
+      vec2 fly=flight(t,second),mouth=vec2(-.8,.17);
+      float tongue=smoothstep(2.34,2.42,t)*(1.-smoothstep(2.5,2.8,t)),meal=t-2.8;
+      if(t>2.42)fly=mix(mouth,flight(2.42,second),tongue);
+      // Colour runs through it from the mouth to the tip of the tail. The first
+      // wave belongs to the first fly, also while the second is still about.
+      float since=meal>0.?meal:second>0.?age-4.6:9.;
+      vec2 q=vec2(0.);
+      float along=0.,bright=.72;
+      size=.0052*(.7+.8*hot*hot)*(1.+1.2*glintHit.z*hot);
+      if(idx<7168){
+        q=dream(0,latent(0,id,1.1*clock));
+        along=.5+.45*q.x;
+        // It rocks on its branch like a leaf.
+        q.x+=.035*sin(1.9*clock)*smoothstep(-.36,.1,q.y);
+      }else if(idx<9216){
+        // The tail: a spring that winds up and lets go.
+        float s=1.-pow(1.-fract(floor(id/2.)*.61803),.56),far=.35*pow(1.-s,.8)+.035,wide=.055*(1.-.72*s);
+        float a=2.35-(11.6+1.1*sin(.9*clock)+1.3*punch.x)*s;
+        vec2 way=vec2(cos(a),1.12*sin(a));
+        q=vec2(.62,-.32)+(far+wide*(mod(id,2.)*2.-1.)*(rnd<.7?1.:hot))*way;
+        q=mix(vec2(.46,.12)+.06*(vec2(hot,rnd)-.5),q,smoothstep(0.,.05,s));
+        along=.8+.6*s;
+      }else if(idx<9728){
+        q=vec2(mix(-.96,.42,rnd),0.);
+        q.y=-.43+.035*sin(3.1*q.x+.6)+.035*(hot-.5);
+        bright=.5;
+      }else if(idx<10240){
+        // The turret of the eye, and in it the pupil that looks for the fly.
+        float a=id*2.39996;
+        vec2 look=normalize(fly-vec2(-.53,.29)+1e-4);
+        q=vec2(-.53,.29)+(rnd<.6?.105*vec2(cos(a),sin(a)):.048*look+.038*sqrt(hot)*vec2(cos(a),sin(a)));
+        bright=1.;
+      }else if(idx<10752){
+        q=mix(mouth,fly,rnd)+vec2(0.,-.05*sin(pi*rnd)*tongue)+.012*(hot-.5);
+        if(rnd>.9)q=fly+.045*vec2(cos(id),sin(id))*hot;
+        bright=step(.02,tongue)*1.1;
+      }else{
+        // A grain of light on two wings, with a little dust behind it.
+        float part=mod(id,8.),a=id*2.39996;
+        q=fly+.03*sqrt(hot)*vec2(cos(a),sin(a));
+        if(part<3.){
+          float side=part<1.5?-1.:1.,flap=.35+.65*abs(sin(17.*clock));
+          vec2 wing=vec2(.045+.045*cos(a),.03*sin(a));
+          q=fly+vec2(side*wing.x*flap,.02+wing.y+.045*(1.-flap));
+        }else if(part<4.)q=flight(max(0.,t-.5*rnd),second);
+        bright=1.3*smoothstep(0.,.3,t)*(1.-smoothstep(2.72,2.8,t))*(part>=3.&&part<4.?.6*(1.-rnd):1.);
+      }
+      vec2 v=q*.92+vec2(.08,-.03);
+      // It condenses from the ring of light round the pupil.
+      float lag=.4*rnd,here=idx<10240?smoothstep(lag,lag+.6,sat(age/2.)):1.,spot=id*2.39996;
+      v=mix(1.17*vec2(cos(spot),sin(spot)),v,here);
+      vec2 xy=(v*mix(.2,.43,seeing())*.85+gazeAt())/gazeScale();
+      // From the plane of the picture back into the room.
+      float depth=3.;
+      p=(inverse(viewMatrix)*vec4(xy*depth/projectionMatrix[1][1],-depth,1.)).xyz;
+      // Bands across its back in the two colours of the iris. They move on
+      // with every meal.
+      float band=.5+.5*sin(15.*along+3.*q.y-.5*clock+2.4*(second+step(0.,meal)));
+      vec3 skin=mix(dye[0],dye[2],smoothstep(.3,.7,band));
+      skin/=max(.25,max(skin.r,max(skin.g,skin.b)));
+      float wave=bell(5.*(along-1.5*since));
+      vec3 rainbow=.5+.5*cos(tau*(along*1.4-since+vec3(0.,.67,.33)));
+      paint=mix(skin*1.25,rainbow*rainbow*2.2+.25,wave);
+      paint=mix(paint,vec3(1.),.08+.4*step(.95,hot));
+      if(idx>=9216)paint=mix(vec3(1.,.97,.9),dye[1],idx<9728?.7:0.);
+      if(idx>=10240&&idx<10752)paint=vec3(1.,.42,.55)*1.2;
+      // In the end it takes the colour of the dark. Its eye goes last.
+      float fade=smoothstep(8.8,10.4,age+.9*(along-.5));
+      if(idx>=9728&&idx<10240)fade=smoothstep(10.4,11.2,age);
+      alpha=bright*omen.x*(.35+.65*here)*(1.-fade)*(1.+.6*wave);
+    }
+  `,
+    {
+      points: true,
+      order: 9,
+      code:
+        dreamGLSL +
+        gaze +
+        `
+    vec2 flight(float t,float second){
+      vec2 from=mix(vec2(-.92,.98),vec2(-.35,1.12),second),to=mix(vec2(-1.2,.5),vec2(-1.16,-.12),second);
+      float calm=1.-.8*smoothstep(1.5,2.3,t);
+      return mix(from,to,smoothstep(0.,1.7,t))+calm*vec2(.11*sin(5.3*t),.13*sin(3.7*t+1.+2.*second));
+    }
+  `,
+    }
+  );
+}
+
+// Points for the two pieces that are one flat pane of glass. xy is the same
+// coordinate the backdrop shader draws with, and a size of 1 is half its height.
+const pane = /* glsl */ `
+  uniform float passage;
+  vec3 onPane(vec2 xy){
+    return cameraPosition+transpose(mat3(viewMatrix))*vec3(xy*3./projectionMatrix[1][1],-3.);
+  }
+  float grainOnPane(float r){return 3.*r/projectionMatrix[1][1];}
+`;
+
+// The hexagons around the middle of the disk. Each is a rotation-free walk
+// z -> (az+b)/(conj(b)z+conj(a)), found by stepping from tile to tile.
+function hexagons(reach) {
+  const found = [[1, 0, 0, 0]],
+    seen = new Set(['0,0']);
+  for (const [a, b, c, d] of found)
+    for (let k = 0; k < 6; k++) {
+      const x = Math.cos((k * Math.PI) / 3),
+        y = Math.sin((k * Math.PI) / 3),
+        r = Math.SQRT2;
+      const m = [a * r + c * x + d * y, b * r + d * x - c * y, a * x - b * y + c * r, a * y + b * x + d * r];
+      const n = m[0] ** 2 + m[1] ** 2;
+      const at = [(m[2] * m[0] - m[3] * m[1]) / n, (m[2] * m[1] + m[3] * m[0]) / n];
+      const key = at.map((v) => Math.round(v * 500)).join();
+      if (Math.hypot(...at) > reach || seen.has(key)) continue;
+      seen.add(key);
+      found.push(m);
+    }
+  return found;
+}
+
+// At a peak the flowers of the mosaic let go of their petals, and every petal
+// is a swift. They fly the straight lines of this curved world from one flower
+// to the next, pass each other on the right, and fold back into petals.
+function swifts(w) {
+  const tiles = hexagons(0.95),
+    birds = 6 * tiles.length,
+    stones = 600;
+  // Every bird is laid from the same few points of one learned figure.
+  const flock = new Float32Array(2 * stones);
+  for (let i = 0; i < stones; i++) w.models.nets.swift.between(i * 5, i * 5, 0, flock, 2 * i);
+  const texture = new T.DataTexture(flock, stones, 1, T.RGFormat, T.FloatType);
+  texture.needsUpdate = true;
+  w.uniforms.flock = { value: texture };
+  w.uniforms.hexagon = { value: tiles.map((m) => new T.Vector4(...m)) };
+  w.dispose = () => texture.dispose();
+  omens(w, { rest: 34, first: 12, rise: 1.4, hold: 8.2, fall: 1.8 });
+  scatter(
+    w,
+    birds * stones,
+    /* glsl */ `
+    size=0.;alpha=0.;p=vec3(0.,0.,99.);
+    // Asleep it must cost nothing.
+    if(omen.x>0.){
+      int stone=int(mod(id,${stones}.)),bird=int(id)/${stones};
+      float heading=float(bird%6)*pi/3.,t=omen.y;
+      float air=smoothstep(.5,2.,t)*(1.-smoothstep(9.,10.6,t));
+      // They glide between the flowers and hurry through the hearts, where six
+      // of them meet.
+      float way=fract(.1975+3.*smoothstep(1.,10.4,t));
+      way+=.05*sin(tau*way)+.045*sin(2.*tau*way);
+      // There they keep to the right and draw in their wings, so that the six
+      // turn around the heart as a wheel.
+      float open_=smoothstep(.02,.27,min(way,1.-way));
+      float lane=-mix(.142,.05,open_)*air;
+      // Its middle, and one step ahead of it, tell where it flies.
+      vec2 mid=onGlass(walk(vec2(0.,lane),way),heading,hexagon[bird/6]);
+      float far=1./sqrt(1.+dot(mid,mid)*.84);
+      // The small ones near the edge are made of fewer stones.
+      if(abs(mid.x)<2.05 && abs(mid.y)<1.2 && float(stone)<${stones}.*far*far*1.1){
+        vec2 q=texelFetch(flock,ivec2(stone,0),0).xy;
+        float a=tau*fract(float(stone)*.61803),r=sqrt(fract(float(stone)*.75488));
+        vec2 petal=r*vec2(.152*cos(a),.082*sin(a));
+        // A longer wing and a shorter fork than in the drawing.
+        float tail=smoothstep(-.1,-.35,q.y);
+        q*=vec2(mix(1.2,.66,tail),1.-.33*tail);
+        // All wings beat together and the stroke travels out over the flock.
+        float beat=sin(8.5*t-3.2*length(mid))*air;
+        q.x*=.86+.24*beat;
+        q.y-=.16*beat*abs(q.x);
+        vec2 body=mix(petal,.158*mix(.62,1.,open_)*vec2(q.y,-q.x)+vec2(0.,lane),air);
+        vec2 xy=onGlass(walk(body,way),heading,hexagon[bird/6]);
+        vec2 ahead=onGlass(walk(vec2(.05,lane),way),heading,hexagon[bird/6])-mid;
+        float tilt=atan(ahead.y,ahead.x);
+        p=onPane(xy);
+        size=grainOnPane(.0098*mix(.76,1.,max(open_,1.-air))*far*far*(.75+.45*fract(float(stone)*.569)));
+        vec3 day=mix(dye[2],vec3(1.,.95,.86),.35),night=mix(dye[0],vec3(1.),.25);
+        paint=mix(day,night,smoothstep(-.35,.35,cos(tilt+.3*sin(.2*t)+.4*salt)));
+        // Dark tips and a pale breast give the bird its shape.
+        paint*=mix(1.,1.18-.62*smoothstep(.35,.95,abs(q.x))-.3*smoothstep(-.3,-.9,q.y),air);
+        paint*=.62+.5*fract(float(stone)*.7548)+.5*max(0.,beat)+.6*glintHit.w;
+        alpha=omen.x*smoothstep(0.,.6,t)*smoothstep(1.2,1.08,abs(mid.y));
+      }
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 8,
+      // Small square stones with a lit edge.
+      fragment: /* glsl */ `
+      float d=max(abs(st.x),abs(st.y));
+      gl_FragColor=vec4(paint*(1.12-.34*smoothstep(.3,.9,d)-.14*st.y),alpha*(1.-smoothstep(.86,1.,d)));
+    `,
+      code: /* glsl */ `
+      ${pane}
+      uniform vec4 omen,hexagon[${tiles.length}];
+      uniform highp sampler2D flock;
+      vec2 times(vec2 a,vec2 b){return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}
+      vec2 over(vec2 a,vec2 b){return times(a,vec2(b.x,-b.y))/dot(b,b);}
+      // Along the x axis from one hexagon (0) to the next (1).
+      vec2 walk(vec2 z,float u){
+        float d=tanh(.881373587*u);
+        return over(z+vec2(d,0.),vec2(1.+d*z.x,d*z.y));
+      }
+      // Out through its tile, then backwards through every step of sky().
+      vec2 onGlass(vec2 z,float heading,vec4 m){
+        z=turn(heading)*z;
+        z=over(times(m.xy,z)+m.zw,times(vec2(m.z,-m.w),z)+vec2(m.x,-m.y));
+        float t=swift*.146;
+        vec4 glass=fieldAt(neuralA,field1,16,.9*vec2(sin(.73*t),cos(.53*t))+salt);
+        float stepX=tanh(.881373587*(passage-.5));
+        float stepY=.145*sin(.71*t+.131*glass.x)+.063*movement.y;
+        z=over(z-vec2(stepX,0.),vec2(1.-stepX*z.x,-stepX*z.y));
+        z=over(z-vec2(0.,stepY),vec2(1.-stepY*z.y,stepY*z.x));
+        z/=sqrt(max(.0001,1.-dot(z,z)));
+        z/=.914+.087*lens.z+.101*sin(.71*t)+.027*wash.z;
+        return turn(-.21*t-.136*lens.w)*z-.083*lens.xy;
+      }
+    `,
+    }
+  );
+  return w;
+}
+
 // A {6,4} tiling. Project the whole viewport strictly inside the Poincare
 // disk. A hyperbolic translation by one tile is a symmetry of the pattern.
 // Travel through the mosaic with no rim, inversion or halo at the horizon.
 export function mosaic(models, seed) {
-  return optics(
+  const w = optics(
     models,
     seed,
     'mosaic',
@@ -298,6 +652,7 @@ export function mosaic(models, seed) {
     ],
     `
     uniform float passage;
+    uniform vec4 omen;
     vec2 tile(vec2 p){
       const vec2 center=vec2(1.41421356,0.);
       for(int i=0;i<12;i++){
@@ -361,16 +716,90 @@ export function mosaic(models, seed) {
       color+=mix(ink,dye[2],.73)*bell(12.*r)*(1.+1.18*lightLevel.x);
       color+=dye[2]*flare*.153*smoothstep(.54,.93,cut)*(.23+lightBand(6));
       vec3 midnight=vec3(.003,.003,.024)+dye[1]*.021;
+      // The pattern steps back while its birds are in the air.
+      color*=1.-.62*omen.x;
       return midnight+color+grain(xy);
     }
   `
   );
+  return swifts(w);
+}
+
+// The eye of the dive is a spiral, and so is the tail of a seahorse. At a peak
+// sparks from the filaments gather into a long procession of them, each one a
+// size smaller, winding out of the eye at exactly the speed of the dive.
+function procession(w) {
+  figures(w, ['seahorse']);
+  const march = (w.uniforms.march = { value: 0 });
+  w.updates.push(() => {
+    march.value = 0.233 * w.time + 0.064 * w.movement.travel;
+  });
+  omens(w, { rest: 32, first: 12, rise: 2.2, hold: 7.4, fall: 2.6 });
+  scatter(
+    w,
+    16000,
+    /* glsl */ `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      const float smaller=.315,quarter=.94;
+      // The nearest ones are the largest and get the most sparks.
+      float place=13.*pow(u,1.7),copy=floor(place),t=omen.y;
+      vec3 dice=fract((id+1.)*vec3(.61803,.75488,.56984));
+      // As the first one swims past the viewer, all move up one place.
+      float passed=cycle.z*march/smaller;
+      float near=exp(1.05-smaller*(copy+1.-fract(passed)));
+      float angle=cycle.w*march+quarter*(copy+floor(passed));
+      vec2 q=dream(0,latent(0,id,2.6*clock));
+      // The tail curls and uncurls, the back sways.
+      float low=smoothstep(.1,-.9,q.y);
+      q.x+=(.05*sin(1.9*clock+2.4*q.y+copy)+.04*punch.x)*low;
+      q.y+=.03*sin(2.3*clock+copy*1.7);
+      float lag=.1*copy/13.+.42*dice.y;
+      float here=smoothstep(lag,lag+.48,t/2.6)*smoothstep(0.,.75,omen.x+.4*dice.z*step(4.,t));
+      // They stay upright and turn round where the spiral turns back.
+      float way=sin(angle)*sign(cycle.w+.001),side=clamp(2.6*way,-1.,1.);
+      q.x*=mix(sign(side),side,.5);
+      vec2 v=vec2(near,0.)+turn(-angle)*(turn(.3*cos(angle)+.1*sin(clock+copy))*q*near*.45);
+      // Loose sparks run round the eye before they find their place.
+      vec2 loose=near*(1.+.5*(dice.x-.5))*vec2(cos(5.*(1.-here)),sin(5.*(1.-here)))+.28*near*(dice.yz-.5);
+      v=mix(loose,v,here);
+      p=onPane(turn(angle)*v+eye());
+      float pulse=pow(max(0.,.5+.5*cos(tau*(q.y*.55-.42*t+.16*copy))),5.);
+      float hot=step(.86,dice.z);
+      // One dye to an animal, or it falls apart where the two meet.
+      vec3 body=mix(dye[2],dye[0],clamp(.5+.9*sin(2.4*(copy+floor(passed)))+.22*q.y,0.,1.));
+      body/=max(.2,max(body.r,max(body.g,body.b)));
+      body=mix(body,vec3(1.,.95,.86),.12+.45*pulse);
+      paint=body*body*(.95+.4*pulse+1.4*hot*(.3+glintHit.w))*mix(.55,1.,smoothstep(.2,.9,near));
+      size=grainOnPane((.0052+.0062*near)*(.7+.6*dice.x+.4*pulse+.5*hot));
+      alpha=omen.x*mix(.4,1.,here)*smoothstep(2.85,2.2,near)*smoothstep(.035,.13,near);
+    }
+  `,
+    {
+      points: true,
+      order: 8,
+      code: /* glsl */ `
+      ${pane}
+      ${dreamGLSL}
+      uniform float march;
+      uniform vec4 cycle;
+      // Where the dive is headed, as in sky().
+      vec2 eye(){
+        float t=.127*swift;
+        float drift=fieldAt(neuralA,field1,16,vec2(t*.49+.19,1.83+salt)).x;
+        return -.173*lens.xy-.11*vec2(sin(t+.43*drift),cos(.83*t));
+      }
+    `,
+    }
+  );
+  return w;
 }
 
 // A continuous dive into a Julia set. Keep following the same branches
 // when the orbit advances, including the colors of the orbit traps.
 export function julia(models, seed) {
-  return optics(
+  const w = optics(
     models,
     seed,
     'julia',
@@ -382,7 +811,7 @@ export function julia(models, seed) {
     ],
     `
     uniform float passage;
-    uniform vec4 cycle;
+    uniform vec4 cycle,omen;
     uniform int turns;
     vec2 mulC(vec2 a,vec2 b){return mat2(a.x,a.y,-a.y,a.x)*b;}
     // Spread a hue change over the orbit without changing its geometry.
@@ -457,8 +886,11 @@ export function julia(models, seed) {
       base+=pigment(index+.227)*bead*(.21+.28*lightLevel.x+.18*fire);
       base+=dye[0]*edge*(.28+.36*fire*lightLevel.w);
       base+=dye[2]*edge*bead*(.23+.69*glintHit.z);
+      // It darkens like deep water while the procession passes.
+      base*=1.-.66*omen.x*smoothstep(-.4,.6,1.7-distanceToEye);
       return base+.012*dye[1]+grain(xy);
     }
   `
   );
+  return procession(w);
 }

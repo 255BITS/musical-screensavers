@@ -107,6 +107,31 @@ export function studio(models, seed, name, options = {}) {
   return w;
 }
 
+// Places in the set where a song title can sit (transport/cue.js, perch).
+// Each returns a function of k = 0..1, left to right on the screen, giving
+// the foot and the head of a letter in world space.
+export function linePerch(from, to, up) {
+  const a = new T.Vector3(...from),
+    b = new T.Vector3(...to),
+    rise = new T.Vector3(...up);
+  const foot = new T.Vector3(),
+    head = new T.Vector3();
+  return (k) => [foot.lerpVectors(a, b, k), head.copy(foot).add(rise)];
+}
+// Flat on a horizontal disc: feet on one radius, heads on a smaller one.
+// The arc always faces the camera, so the words never read upside down.
+export function arcPerch(w, [x, y, z], feet, heads, span = 2.4) {
+  const foot = new T.Vector3(),
+    head = new T.Vector3();
+  return (k) => {
+    const { position } = w.camera;
+    const a = Math.atan2(position.z - z, position.x - x) + span * (0.5 - k);
+    foot.set(x + feet * Math.cos(a), y, z + feet * Math.sin(a));
+    head.set(x + heads * Math.cos(a), y, z + heads * Math.sin(a));
+    return [foot, head];
+  };
+}
+
 export const stageGLSL = /* glsl */ `
 ${noiseGLSL}
 ${fieldsGLSL}

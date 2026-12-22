@@ -5,6 +5,9 @@ import { shader, noCull, uniform, color } from '../world.js';
 import { lake } from '../weather.js';
 import { atmosphere, flutter, particleInputs, constellation, instances } from './atmosphere.js';
 import { stage, frame, titles, travel } from './stage.js';
+import { scatter } from '../radio/stage.js';
+import { dreamGLSL, figures } from '../radio/dream.js';
+import { interlude, lane } from './midnight.js';
 
 const { cos, sin } = Math;
 const both = [-1, 1],
@@ -379,6 +382,31 @@ function bridge(b) {
   }
 }
 
+// A title can follow the stone of the arch, over the heads of the birds. The
+// face of the bridge is dark, and it ends before the greeting begins. While a
+// heart or a rose is there, `aside` rises to 1 and the words go up into the sky.
+function archway(w, aside) {
+  const foot = vec(),
+    head = vec();
+  const sky = lane(w, { at: 0.165, tall: 0.14 });
+  w.perch = (k) => {
+    const x = 6.2 * (k - 0.5),
+      rise = Math.sqrt(1 - (x / 4.341) ** 2);
+    foot.set(x, 0.95 + 2.136 * rise, -7.86);
+    head
+      .set((0.492 * x) / (4.341 * rise), 1, 0)
+      .setLength(1.24)
+      .add(foot);
+    const up = aside();
+    if (up <= 0) return [foot, head];
+    const free = sky(k);
+    if (!free) return null;
+    for (const [i, at] of [foot, head].entries())
+      at.project(w.camera).lerp(free[i].project(w.camera), up).unproject(w.camera);
+    return [foot, head];
+  };
+}
+
 // Willow branches and lilies frame the open channel.
 function banks(w, b, rng) {
   for (const s of both) {
@@ -454,6 +482,65 @@ function banks(w, b, rng) {
   }
 }
 
+// Once in a while the petals that fall all evening turn back. They wind up
+// between the two birds into a rose, the rose opens, its generator slides
+// into the generator of a heart, the heart beats, and the wind takes it.
+function rose(w, busy) {
+  figures(w, ['rose', 'heart']);
+  interlude(w, { first: 15, rest: 24, rise: 2.4, hold: 6.4, fall: 2.4 }, { busy, beside: true });
+  scatter(
+    w,
+    5600,
+    /* glsl */ `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,999.);}
+    else{
+      float t=omen.y,go=t>8.8?1.-omen.x:0.;
+      vec3 dice=fract((id+1.)*vec3(.61803,.75488,.56984));
+      float turnover=smoothstep(4.7,6.4,t);
+      vec2 q=dreamWalk(0,1,id,.5*clock,turnover);
+      vec2 bloom=vec2(0.,.36),v=q-bloom;
+      float leaf=smoothstep(-.17,-.23,q.y)*(1.-turnover);
+      float away=length(v)/.62;
+      // The bud unwinds as it opens.
+      float open=mix(smoothstep(1.4,4.2,t-.5*away),1.,max(leaf,turnover));
+      vec2 opened=bloom+turn(1.5*(1.-open))*v*mix(.42,1.,open);
+      float beat=exp(-5.*max(0.,t-6.7))*step(6.7,t)+.7*exp(-5.*max(0.,t-7.05))*step(7.05,t)
+        +exp(-5.*max(0.,t-8.))*step(8.,t)+.7*exp(-5.*max(0.,t-8.35))*step(8.35,t);
+      // It hangs in the opening of the arch, between the two heads and below
+      // the sky, where a song title may be.
+      float s=mix(.98,.86,turnover)*(1.+.13*beat*turnover);
+      vec3 rest=vec3(opened*s+vec2(.02*sin(1.7*clock),mix(1.98,2.06,turnover)),-1.1+.12*sin(id));
+      // Petals come in on a slow whirl from the whole width of the river.
+      float lag=.42*dice.x+.2*(1.-smoothstep(-.9,.9,q.y));
+      float here=smoothstep(lag,lag+.38,t/2.9);
+      float a=tau*dice.y+2.6*(1.-here)+.5*clock;
+      vec3 far=vec3((2.+3.6*dice.z)*vec2(cos(a),.42*sin(a)),0.).xzy+vec3(0.,.6+4.4*dice.x,-1.6);
+      p=mix(far,rest,here);
+      p+=go*vec3(2.6*dice.x+.5*sin(6.*go+id),.5*dice.y-1.9*go*dice.z,1.2*dice.z);
+      vec3 deep=vec3(.36,.004,.05),red=vec3(.86,.03,.13),pink=vec3(1.,.33,.42);
+      // Shade runs in a spiral, as the petals do.
+      float whorl=fract(atan(v.y,v.x)/tau*3.+2.6*away);
+      vec3 petal=mix(deep,red,smoothstep(.0,.5,away+.3*dice.y));
+      petal=mix(petal,pink,smoothstep(.5,1.25,away+.4*dice.z-.2));
+      petal*=mix(1.15,.42,smoothstep(.55,1.,whorl)*(1.-turnover));
+      petal=mix(petal,mix(red,vec3(1.,.3,.45),dice.y),turnover);
+      paint=mix(petal,mix(vec3(.02,.13,.07),vec3(.12,.42,.16),dice.y),leaf*smoothstep(.8,1.,here));
+      paint*=1.+1.1*beat*turnover+.35*strike.x;
+      size=(.021+.014*dice.z)*(1.+.25*(1.-here));
+      alpha=smoothstep(0.,.25,omen.x)*mix(.75,1.,here)*(1.-smoothstep(.55,1.,go));
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 13,
+      code: dreamGLSL,
+      fragment: 'float r=length(st);gl_FragColor=vec4(paint*(1.05-.35*st.y),alpha*(1.-smoothstep(.7,1.,r)));',
+    }
+  );
+}
+
 export function courtship(models, seed, showTitle, edition) {
   const w = stage(models, seed, edition, {
     sky: 0x9e9dd7,
@@ -502,6 +589,11 @@ export function courtship(models, seed, showTitle, edition) {
   const seal = w.special
     ? constellation(w, 'petal', { scale: 0.442, a: 0xff276e, b: 0xffb5a8, radius: 0.0245 })
     : null;
+  rose(w, () => seal?.visible);
+  archway(w, () => {
+    const heart = seal?.visible ? seal.material.uniforms.visibility.value : 0;
+    return smooth(0, 0.4, Math.max(heart, w.uniforms.omen.value.x));
+  });
   lake(w, { level: 0, z: 1, depth: 35, waves: 1.035, tint: 0x34142e });
   w.clarity.value = 0.183;
   w.mirrorScale = 0.419;
@@ -550,7 +642,10 @@ export function courtship(models, seed, showTitle, edition) {
     const leader = cue[9] < 0 ? -1 : 1;
     for (const bird of birds) bird(t, join, drink, 0.56 * d[9] + 0.425 * sin(0.59 * tempo), leader);
     if (seal) {
-      const visibility = meet ? smooth(0.169, 0.317, u) * (1 - smooth(0.527, 0.726, u)) : 0;
+      // Two hearts at once would be one too many.
+      const visibility = meet
+        ? smooth(0.169, 0.317, u) * (1 - smooth(0.527, 0.726, u)) * (1 - w.uniforms.omen.value.x)
+        : 0;
       seal.visible = visibility > 0.001;
       seal.position.set(0.073 * cos(tempo * 1.458), 2.626 + 0.093 * cos(tempo + 0.45), -0.217);
       seal.material.uniforms.visibility.value = visibility;

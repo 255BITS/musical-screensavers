@@ -2,6 +2,7 @@ import { refraction } from './refraction.js';
 import { sceneCues, localSpectrum } from './transport/cue.js';
 import { mountPlayer, warmPlayer } from './transport/controls.js';
 import { installAlphabet } from './transport/press.js';
+import { installFaces, installGrafts } from './transport/cast/archive.js';
 import { animationClock, frameQueue } from './clock.js';
 import { graphics } from './recovery.js';
 import { watchSize } from './viewport.js';
@@ -70,6 +71,11 @@ function startViewer() {
       installAlphabet(letters);
       warmPlayer();
     }
+    // Typefaces and scene materials for the title casts, from the same host.
+    const faces = MIDWINTER_QA ? MIDWINTER_FACES : window.midwinterFaces;
+    if (typeof faces === 'string' && faces) installFaces(faces);
+    const grafts = MIDWINTER_QA ? MIDWINTER_GRAFTS : window.midwinterGrafts;
+    if (typeof grafts === 'string' && grafts) installGrafts(grafts);
     // A local embedder can supply its own player. The paired TV owns its
     // controller in its trusted parent instead. Steam keeps its idle policy.
     window.Midwinter = {

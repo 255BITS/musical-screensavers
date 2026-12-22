@@ -17,12 +17,13 @@ import {
 } from '../craft.js';
 import { random, smooth, TAU } from '../random.js';
 import { contacts } from '../shadows.js';
-import { additive, billboards, noCull, shader } from '../world.js';
+import { additive, billboards, noCull, shader, uniform } from '../world.js';
 import { chalet } from '../village.js';
 import { fir } from '../greens.js';
 import { snowfall, peaks } from '../weather.js';
 import { atmosphere, flutter, particleInputs, constellation } from './atmosphere.js';
 import { stage, frame, titles, travel } from './stage.js';
+import { wonder } from '../illumination.js';
 
 const { sin, cos } = Math;
 const lacquer = wood(0xb01528),
@@ -271,6 +272,49 @@ function garden(w, b, rng) {
   });
 }
 
+// Every music box has its dancer. Gilt from the rounding board climbs to the
+// edge of the roof and pirouettes there.
+function dancer(w, spot) {
+  return wonder(
+    w,
+    ['ballerina'],
+    /* glsl */ `
+    float lag=.42*fract(id*.7548);
+    float here=ramp(lag,lag+.58,omen.x);
+    vec2 q=dream(0,latent(0,id,.4*clock));
+    float spin=4.2*clock;
+    // The skirt is a disc of tulle, the rest of her turns as one.
+    float skirt=ramp(.1,.05,abs(q.y+.02))*ramp(.1,.18,abs(q.x));
+    float a=id*2.39996+spin;
+    float r=abs(q.x);
+    vec3 whirl=vec3(r*cos(a),q.y+.07*r*sin(2.*a-3.*spin),r*sin(a));
+    // Seen from the side she would be a line, so she never turns quite edge on.
+    float wide=cos(spin);
+    vec3 pose=vec3(q.x*sign(wide)*sqrt(.84*wide*wide+.16),q.y,q.x*sin(spin));
+    vec3 at=stand+1.02*(mix(pose,whirl,skirt)+vec3(0.,.92+.05*abs(sin(.5*spin)),0.));
+    float b=id*2.39996;
+    vec3 board=vec3(2.98*sin(b),3.25,2.98*cos(b));
+    vec3 burst=at+vec3(.9*sin(id*1.9),.5*fract(id*.31)-.7*fract(id*.77),.9*cos(id*1.3));
+    p=mix(omen.y>6.?burst:board,at,here);
+    p.y+=omen.y>6.?0.:.7*sin(3.1416*here);
+    float hot=fract(id*.61803);
+    size=.017*(.7+.9*hot*hot);
+    tint=mix(vec3(1.,.42,.08),vec3(1.,.72,.3),hot)*(1.+1.6*step(.9,hot));
+    alpha=.62*here*(.75+.25*sin(id+6.*clock));
+  `,
+    {
+      count: 4200,
+      code: 'uniform vec3 stand;',
+      extra: { stand: uniform(spot) },
+      rest: 36,
+      first: 11,
+      rise: 2,
+      hold: 8,
+      fall: 2,
+    }
+  );
+}
+
 export function musicbox(models, seed, showTitle, edition) {
   const w = stage(models, seed, edition, {
     sky: 0x607bba,
@@ -345,6 +389,20 @@ export function musicbox(models, seed, showTitle, edition) {
     ['A merry', 'Melody'],
     ['A song for', 'Christmas'],
   ]);
+  // The rounding board under the canopy carries the name, as on any fairground.
+  // It always faces the camera: the board turns, the letters stay readable.
+  const foot = new T.Vector3(),
+    head = new T.Vector3();
+  w.perch = (k) => {
+    const { position } = w.camera;
+    const a = Math.atan2(position.x, position.z) + 2.1 * (k - 0.5);
+    foot.set(2.96 * sin(a), 2.97, 2.96 * cos(a));
+    head.copy(foot);
+    head.y += 0.72;
+    return [foot, head];
+  };
+  const spot = new T.Vector3();
+  const omen = dancer(w, spot);
   let wheel = TAU * rng(),
     gait = 0,
     note = 0;
@@ -397,6 +455,9 @@ export function musicbox(models, seed, showTitle, edition) {
       0.198 * balance,
       1.033
     );
+    // She keeps to the side of the roof that has the night behind it.
+    const edge = yaw + (omen.value.z % 2 ? -1 : 1) * (0.98 + 0.12 * sin(0.4 * t));
+    spot.set(2.8 * sin(edge), 3.5, 2.8 * cos(edge));
     finial.rotation.y = yaw + 0.166 * sin(gait * 0.458);
     notes.rotation.y = yaw;
     w.focus = distance - 1.17 - 0.897 * view.close;

@@ -33,12 +33,13 @@ function light(player) {
   const paper = root.querySelector('.score');
   const glass = root.querySelector('.glass');
   const exposure = document.createElement('canvas');
-  exposure.width = paper.width;
-  exposure.height = paper.height;
+  // Only the pen in use keeps its canvas at the size of the picture.
+  exposure.width = Math.max(paper.width, glass.width);
+  exposure.height = Math.max(paper.height, glass.height);
   const film = exposure.getContext('2d');
   film.drawImage(paper, 0, 0);
   film.drawImage(glass, 0, 0);
-  const pixels = film.getImageData(0, 0, paper.width, paper.height).data;
+  const pixels = film.getImageData(0, 0, exposure.width, exposure.height).data;
   let energy = 0;
   for (let i = 0; i < pixels.length; i += 4) {
     const a = pixels[i + 3] / 255;
@@ -46,7 +47,7 @@ function light(player) {
   }
   // Integrated light over a nominal type area, independent of its
   // position in the picture and the current frame's pixel density.
-  const type = (energy / (paper.width * paper.height)) * 10000;
+  const type = (energy / (exposure.width * exposure.height)) * 10000;
   return [type, ...['.toggle', '.favorite', '.trash'].map((x) => read(x, 0.2, 0.8))];
 }
 
@@ -125,17 +126,23 @@ try {
       const boxes = await ui
         .locator('.actions button')
         .evaluateAll((els) => els.map((x) => x.getBoundingClientRect().toJSON()));
-      let frame = 0;
+      let frame = 0,
+        written = false;
       async function after(seconds) {
         for (let i = 0; i < Math.round(seconds * 20); i++) {
           if (++frame % 4 === 0) await page.evaluate((t) => window.preview.draw(t), frame / 20);
           await page.clock.fastForward(50);
+          // The clock of the page is ours, but the GPU compiles in real time.
+          if (!written) {
+            await new Promise((done) => setTimeout(done, 25));
+            written = await page.evaluate(() => !!window.midwinterTake?.());
+          }
         }
         return ui.evaluate(light);
       }
       const on = await after(2.95);
       const activeRail = await ui.evaluate(railLight);
-      const resting = await after(7.35);
+      const resting = await after(10.35);
       const idleRail = await ui.evaluate(railLight);
       console.log(
         scene,

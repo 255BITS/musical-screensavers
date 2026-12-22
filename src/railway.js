@@ -1,5 +1,7 @@
 import { bloom } from './lighting.js';
-import { world } from './world.js';
+import * as T from 'three';
+import { world, uniform } from './world.js';
+import { wonder } from './illumination.js';
 import { dedication } from './inscription.js';
 import { Parts, stone, wood, snow, iron, CANDLE, PI, RIGHT, bow } from './craft.js';
 import { random, mix, clamp, smooth } from './random.js';
@@ -153,6 +155,54 @@ function hills(w, b) {
   }
 }
 
+// Steam from the engine closes up into an iron horse. It gallops over the roofs
+// beside the train it used to be, then the wind takes it apart.
+function ironHorse(w, stack, course) {
+  return wonder(
+    w,
+    ['ironhorse'],
+    /* glsl */ `
+    float lag=.4*fract(id*.7548);
+    float here=ramp(lag,lag+.6,omen.x);
+    float way=course.w,t=5.6*clock;
+    vec2 q=dream(0,latent(0,id,.6*clock));
+    // Each pair of legs swings from the hip, the second leg a little later.
+    float front=step(0.,q.x);
+    vec2 hip=mix(vec2(-.38,.06),vec2(.27,.06),front);
+    float second=step(q.x,mix(-.5,.42,front));
+    float swing=.62*sin(t+2.1*(1.-front)+.8*second);
+    q=mix(q,hip+turn(swing)*(q-hip),ramp(.04,-.16,q.y));
+    // Mane and tail stream, the whole body rocks.
+    float loose=max(ramp(-.5,-.95,q.x),ramp(.5,.8,q.y)*ramp(.42,.1,q.x));
+    q.y+=.07*loose*sin(7.*q.x+1.6*t);
+    q=turn(.09*sin(t+.9))*q;
+    float s=1.72;
+    vec3 at=course.xyz+vec3(way*q.x*s,q.y*s+.16*sin(t),.25*sin(id*2.1));
+    float rise=fract(id*.31);
+    vec3 puff=stack+vec3(-way*(.3+3.2*rise)+.5*rise*sin(id*1.9),.4+1.7*rise+.6*rise*cos(id*2.3),.4*sin(id));
+    vec3 torn=at+vec3(-way*(1.4+2.6*fract(id*.77)),.5+.9*fract(id*.53),.3*sin(id));
+    p=mix(omen.y>5.?torn:puff,at,here);
+    p+=.07*vec3(sin(id+clock),cos(id*1.7+1.3*clock),0.);
+    size=mix(.3,.075+.05*fract(id*.618),here)*(1.+.35*loose);
+    // The lit windows below warm its belly.
+    tint=mix(vec3(.95,.62,.5),vec3(.66,.7,.96),ramp(-.55,.4,q.y));
+    alpha=mix(.03,.24,here*here)*(1.-.3*loose)*ramp(0.,.12,omen.x);
+  `,
+    {
+      count: 3600,
+      solid: true,
+      order: 7,
+      code: 'uniform vec3 stack;uniform vec4 course;',
+      extra: { stack: uniform(stack), course: uniform(course) },
+      rest: 36,
+      first: 14,
+      rise: 2.2,
+      hold: 6.5,
+      fall: 2.6,
+    }
+  );
+}
+
 export function railway(models, seed, showTitle = true, edition) {
   const w = world(models, {
     seed,
@@ -194,6 +244,9 @@ export function railway(models, seed, showTitle = true, edition) {
   w.exposure = 0.818;
   const pen = showTitle && dedication(w, 'railway', edition);
   w.bloom = bloom.railway;
+  const stack = new T.Vector3(),
+    course = new T.Vector4();
+  const horse = ironHorse(w, stack, course);
   let time = 0,
     duration = 30,
     motion,
@@ -278,6 +331,14 @@ export function railway(models, seed, showTitle = true, edition) {
       ],
       [focusX, mix(focusY, 2.65 + 0.34 * view[8], water) + present * 2.24, 0],
       (style === 1 ? 37.746 : 39.921) + 4.93 * water
+    );
+    // The horse keeps to the open sky, on the side the lettering leaves free.
+    stack.set(x + sign * 1.307, track + 2.38, 0);
+    course.set(
+      focusX + sign * (0.6 + 0.3 * Math.max(0, horse.value.y)),
+      focusY + present * 2.24 + 2.85,
+      -1.2,
+      sign
     );
     w.focus = Math.hypot(depth, w.camera.position.x - focusX);
     w.aperture = 0.82;

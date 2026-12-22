@@ -1,11 +1,67 @@
 import * as T from 'three';
 import { Parts, brass, lit, RIGHT } from '../craft.js';
 import { TAU } from '../random.js';
-import { studio, backdrop, scatter, sheet, additive } from './stage.js';
+import { uniform, shader, noCull } from '../world.js';
+import { studio, backdrop, scatter, sheet, additive, linePerch } from './stage.js';
+import { dreamGLSL, figures, omens } from './dream.js';
 
 import { water } from './ocean.js';
 import { heavens } from './sky.js';
 import { procession, roost, caravan, altitude, shoaling } from './encounters.js';
+
+// A mesh has many vertices but only one place in a figure. Run the point
+// generator once per animal in a small pass and let every vertex look its
+// place up. The pass sleeps with the omen.
+function places(w, name, n) {
+  figures(w, [name]);
+  const wide = 64;
+  const target = new T.WebGLRenderTarget(wide, Math.ceil(n / wide), {
+    type: T.HalfFloatType,
+    minFilter: T.NearestFilter,
+    magFilter: T.NearestFilter,
+    depthBuffer: false,
+  });
+  const scene = new T.Scene(),
+    camera = new T.Camera();
+  const material = shader(
+    w.uniforms,
+    'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+    `${dreamGLSL}
+    uniform float clock;
+    void main(){
+      float id=floor(gl_FragCoord.x)+${wide}.*floor(gl_FragCoord.y);
+      gl_FragColor=vec4(dream(0,latent(0,id*${Math.max(1, 2048 / n).toFixed(5)},.7*clock)),0.,1.);
+    }`,
+    { depthTest: false, depthWrite: false, blending: T.NoBlending }
+  );
+  scene.add(noCull(new T.PlaneGeometry(2, 2), material));
+  w.uniforms.places = uniform(target.texture);
+  const { prepass, dispose } = w;
+  w.prepass = (renderer, ...size) => {
+    prepass?.(renderer, ...size);
+    if (w.uniforms.omen.value.x <= 0) return;
+    const saved = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(saved);
+  };
+  w.dispose = () => {
+    target.dispose();
+    material.dispose();
+    dispose?.call(w);
+  };
+}
+const placesGLSL = `
+uniform vec4 omen;
+uniform highp sampler2D places;
+vec2 placeOf(int i){return texelFetch(places,ivec2(i%64,i/64),0).xy;}
+`;
+// The picture plane of the camera, for figures that must face the room.
+const facing = `
+vec3 acrossView(){return vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);}
+vec3 upView(){return vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);}
+vec3 towardView(){return vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);}
+`;
 
 export function medusa(models, seed) {
   const w = studio(models, seed, 'medusa', { bloom: 0.143 });
@@ -202,6 +258,7 @@ export function medusa(models, seed) {
   `,
     { points: true, code: pose }
   );
+  visitor(w, duet ? side : 1);
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose;
@@ -214,6 +271,102 @@ export function medusa(models, seed) {
   });
   return w;
 }
+
+// Something old comes through the bloom. At a peak the plankton gathers into
+// a sea turtle that rows across the frame, and its wake keeps glowing.
+function visitor(w, side) {
+  figures(w, ['turtle']);
+  omens(w, { rest: 32, first: 13, rise: 2.6, hold: 8.5, fall: 3.2 });
+  const code = /* glsl */ `
+    ${dreamGLSL}
+    float hand(){return ${side.toFixed(1)}*(mod(omen.z,2.)*2.-1.);}
+    float stroke(){return 1.9*omen.y;}
+    vec3 centre(){
+      float along=-3.9+.78*omen.y;
+      return vec3(hand()*along,.45+.4*along+.13*sin(stroke()+.6),1.);
+    }
+    // Seen from above and a little behind, banking with every stroke.
+    vec3 bank(vec3 g){
+      g.yz=turn(-.62+.12*sin(stroke()*.5))*g.yz;
+      g.xy=turn(.26+.1*sin(stroke()*.5+.7))*g.xy;
+      g.x*=hand();
+      return centre()+1.62*g;
+    }
+    // From the flat drawing to a swimming animal.
+    vec3 swim(vec2 q){
+      float y=abs(q.y),row=stroke();
+      // The front flippers pull down and back, the rear ones steer.
+      float front=smoothstep(.3,.95,y)*step(-.3,q.x);
+      float rear=smoothstep(.18,.5,y)*step(q.x,-.42);
+      vec2 r=vec2(q.x/.62,q.y/.4);
+      vec3 g=vec3(q,.3*sqrt(max(0.,1.-dot(r,r))));
+      g.z+=front*(.62*sin(row-.9*y)+.1);
+      g.x+=front*.2*cos(row-.4);
+      g.z+=rear*.16*sin(row+2.);
+      return bank(g);
+    }
+    float gather(float id){float lag=.36*fract(id*.7548);return smoothstep(lag,lag+.64,omen.x);}
+  `;
+  // A dark body first, so that the animal hides the jellies it passes.
+  scatter(
+    w,
+    1500,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      vec2 q=dream(0,latent(0,id*3.731,1.1*clock));
+      vec2 r=vec2(q.x/.62,q.y/.4);
+      p=swim(q)-.05*vec3(0.,0.,1.);
+      size=dot(r,r)<1.?.17:.085;
+      paint=mix(vec3(.004,.05,.085),vec3(.01,.14,.17),fract(id*.532));
+      alpha=.5*sq(gather(id));
+    }
+  `,
+    { glow: false, order: 6, code, fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*smoothstep(1.,.2,r2));' }
+  );
+  scatter(
+    w,
+    7600,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float here=gather(id);
+      bool wake=mod(id,6.)<1.;
+      if(wake){
+        // Light that its flippers stirred up stays behind and curls.
+        float age=fract(.37*clock+id*.618);
+        float s=mod(id,12.)<6.?1.:-1.;
+        vec3 tip=vec3(.1-2.4*age,.62*s*(1.-.3*age),.25*sin(stroke()-3.*age));
+        tip+=.17*age*vec3(sin(id*3.+4.*age),cos(id*5.+4.*age),sin(id*7.));
+        p=bank(tip);
+        paint=mix(dye[2],vec3(.3,.9,1.),.6);
+        size=.011+.012*fract(id*.37);
+        alpha=here*falloff(age)*(1.-age)*.62;
+      }else{
+        vec2 q=dream(0,latent(0,id,1.1*clock));
+        float y=abs(q.y);
+        vec2 r=vec2(q.x/.62,q.y/.4);
+        // Scutes: a row down the back and two beside it, drawn in light.
+        vec2 h=vec2(q.x*3.3+.5*step(.155,y),0.);
+        float seam=min(abs(fract(h.x)-.5)*.30,abs(y-.155));
+        float shell=smoothstep(1.02,.94,dot(r,r));
+        float line=mix(.62,.34+1.2*exp(-sq(seam/.024)),shell)+1.1*exp(-sq((dot(r,r)-1.)/.13));
+        if(q.x>.55)line=.8+.9*exp(-sq((y-.075)/.02))*bell(28.*(q.x-.78));
+        vec3 home=vec3(6.4*A.x+3.1*C.y,4.1*B.x+1.6*C.z,1.1+1.4*E.x);
+        p=mix(home,swim(q),here);
+        p+=here*(1.-here)*vec3(1.1*sin(id+1.7*clock),1.1*cos(1.3*id+clock),0.);
+        float hot=fract(id*.61803);
+        paint=mix(vec3(.12,.62,1.),vec3(.42,1.,.86),sat(.5*line+.4*hot));
+        paint=mix(paint,vec3(1.,.93,.72),.62*sat(line-.72)+.3*step(.95,hot));
+        size=(.0155+.012*hot*hot+.005*shell)*(1.+1.5*glintHit.z);
+        alpha=here*(.3+.8*sat(line))*(.85+.15*sin(id+5.*clock));
+      }
+    }
+  `,
+    { points: true, order: 7, code }
+  );
+}
+
 export function shoal(models, seed) {
   const w = studio(models, seed, 'shoal', { bloom: 0.089 });
   w.palette([0x1f6a91, 0x68fff7, 0xffa639], [0x3d47a2, 0x91e1ff, 0xff643b], [0x205770, 0x98fccd, 0xffcc59]);
@@ -276,8 +429,33 @@ export function shoal(models, seed) {
     );
   }
   w.uniforms.currentPlan = { value: new T.Vector4(course, hand, tilt, space) };
+  // Small fish have one good trick. At a peak the whole school closes up
+  // into a single great fish, with one golden fish for its eye.
+  places(w, 'greatfish', 1536);
+  omens(w, { rest: 30, first: 13, rise: 2.8, hold: 7.5, fall: 2.6 });
   const school = `
+    ${placesGLSL}
+    ${facing}
     uniform vec4 currentPlan;
+    // Where this fish belongs in the great one, and which way that swims.
+    vec3 joinFish(out vec3 heading,out vec2 q){
+      float hand=currentPlan.y;
+      q=placeOf(idx);
+      if(idx==0)q=vec2(.6,.11);
+      else{
+        vec2 e=q-vec2(.6,.11);
+        q+=e*(sqrt(dot(e,e)+.0165)/max(length(e),.001)-1.);
+      }
+      float beatTail=3.1*omen.y;
+      float bend=sq(max(0.,.75-q.x))*.17;
+      float yaw=bend*sin(beatTail+2.2*q.x);
+      vec3 v=vec3(q.x,q.y*(1.+.05*sin(beatTail*.5)),yaw+.34*(fract(id*.7237)-.5)*sqrt(max(0.,1.-sq(q.x*1.05)))*(1.-smoothstep(.1,.45,abs(q.y))));
+      float s=3.35;
+      vec3 across=acrossView()*hand;
+      vec3 centre=across*(-2.4+.46*omen.y)+upView()*(.2+.24*sin(.9*omen.y))+towardView()*1.1;
+      heading=normalize(across-towardView()*.55*sq(max(0.,.75-q.x))*cos(beatTail+2.2*q.x));
+      return centre+s*(across*v.x+upView()*v.y+towardView()*v.z)+.05*E.xyz;
+    }
     vec3 trackFish(float a,float layer,float shell){
       float ring=3.45+1.4*C.y+.57*B.x+.69*shell+.42*movement.y+.33*wash.z +(.147*mass.x+.029*tideIn.x)*layer;
       vec3 q;
@@ -318,9 +496,23 @@ export function shoal(models, seed) {
       t+=.041*dart.y;
       vec3 path=trackFish(t,layer,shell);
       vec3 dir=normalize(trackFish(t+.015,layer,shell)-path);
+      vec2 inFish=vec2(0.);
+      float joined=0.;
+      if(omen.x>0.){
+        float wait=.38*fract(id*.7548);
+        joined=smoothstep(wait,wait+.62,omen.x);
+        vec3 heading;
+        vec3 seat=joinFish(heading,inFish);
+        // They circle in, so that the school folds instead of shrinking.
+        vec3 swirl=cross(towardView(),seat-path);
+        vec3 fly=normalize(seat-path+.6*swirl+.001);
+        path=mix(path,seat,joined)+swirl*.55*joined*(1.-joined);
+        dir=normalize(mix(mix(dir,fly,sin(pi*joined)*.8),heading,joined*joined));
+      }
       vec3 side=normalize(cross(dir,vec3(0.,1.,0.)));
       vec3 up=cross(side,dir);
       float scale=.247+.082*A.x+.056*D.w+.054*F.x;
+      scale=mix(scale,idx==0?.62:.27+.05*F.x,joined);
       float strength=beat(idx);
       // Water carries the school on the longer envelopes. A short
       // attack travels down the fish, with the strongest flex at the tail.
@@ -336,9 +528,16 @@ export function shoal(models, seed) {
       vec3 pigment=mix(dye[0],dye[1],sat(.37+.53*B.z+.47*D.z+.27*E.y));
       if(currentPlan.x>1.5&&mod(id,2.)==0.)pigment=mix(pigment,dye[2],.47+.18*F.z);
       if(bright>.883)pigment=dye[2];
+      if(joined>0.){
+        // A dark back, a bright belly and one eye.
+        vec3 coat=mix(dye[1]*1.25,dye[0]*.62,smoothstep(-.34,.3,inFish.y+.07*sin(9.*inFish.x)));
+        if(inFish.x<-.5||abs(inFish.y)>.44)coat=mix(coat,dye[2],.55);
+        if(idx==0)coat=dye[2]*1.6;
+        pigment=mix(pigment,coat,joined*.86);
+      }
       paint=pigment*(.91+.31*F.w);
-      alpha=smoothstep(-8.,4.7,path.z);
-      return path+(waver+.24)*E.xyz+fish*max(scale,.135);
+      alpha=mix(smoothstep(-8.,4.7,path.z),1.,joined);
+      return path+(waver+.24)*(1.-.88*joined)*E.xyz+fish*max(scale,.135);
     }
   `;
   sheet(
@@ -544,6 +743,7 @@ export function garden(models, seed) {
     alpha=falloff(y)*(.267+.24*D.x+.18*lightBand(idx))*(1.-.47*y);
   `
   );
+  nectary(w);
   // Hinged pairs of wings pivot about the thorax.
   for (let i = 0; i < 3; i++) {
     const b = new Parts(w),
@@ -588,6 +788,84 @@ export function garden(models, seed) {
   });
   return w;
 }
+// Pollen gathers into a hummingbird that drinks from the lotus. The body is
+// one generator and each wing another, hinged at the shoulder.
+function nectary(w) {
+  figures(w, ['colibri', 'whir']);
+  omens(w, { rest: 31, first: 12, rise: 1.9, hold: 8, fall: 1.8 });
+  scatter(
+    w,
+    6400,
+    `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float hand=mod(omen.z,2.)*2.-1.;
+      float lag=.42*fract(id*.7548);
+      float here=smoothstep(lag,lag+.58,omen.x);
+      float part=mod(id,16.);
+      float hot=fract(id*.61803);
+      vec2 g;
+      float depth=0.;
+      if(part<9.){
+        g=dream(0,latent(0,id,.8*clock));
+        // The gorget flashes ruby as it turns, the back is green metal.
+        float throat=bell(5.2*length(g-vec2(.47,.33)));
+        float back=smoothstep(.1,-.06,g.x-.42*g.y-.19);
+        float sheen=.5+.5*sin(17.*g.y-9.*g.x+3.*clock);
+        vec3 metal=mix(vec3(.002,.1,.12),vec3(.03,.72,.3),sq(sheen)*.85+.15*hot);
+        paint=mix(vec3(.62,.74,.78)*(.72+.3*hot),metal,sat(back+step(g.y,-.36)));
+        paint=mix(paint,vec3(1.,.04,.16)*(1.+1.2*sheen),throat);
+        if(g.x>.52)paint=vec3(.05,.03,.05);
+        paint*=1.-.94*smoothstep(.05,.03,length(g-vec2(.42,.49)));
+        // The tail opens when it brakes.
+        if(g.y<-.36)g.x+=.12*(g.y+.36)*sin(2.1*omen.y);
+        size=g.x>.56?.017:.031;
+        alpha=1.;
+      }else{
+        float far=step(12.5,part);
+        vec2 v=(dream(1,latent(1,id,.4*clock))+vec2(.9,.3))*vec2(.6,.74);
+        // Fifty beats a second are a blur: every grain is a little early.
+        float beatWing=sin(44.*omen.y+.62*(hot-.5)+.35*far);
+        float up=.92+.78*beatWing;
+        v.y*=.42+.58*abs(cos(44.*omen.y));
+        v=turn(up+.5)*vec2(v.x,-v.y);
+        g=vec2(.2,.2)+vec2(-v.x*.86,v.y);
+        depth=far>0.?-.16:.16;
+        paint=mix(vec3(.16,.34,.36),vec3(.8,.93,.9),sq(hot))*(far>0.?.6:1.);
+        size=.019;
+        alpha=.62-.2*far;
+      }
+      // It darts in, hangs in the air, drinks twice and is gone.
+      float sip=bell(1.6*(omen.y-4.2))+bell(1.6*(omen.y-7.1));
+      float gone=smoothstep(9.6,11.4,omen.y);
+      vec2 drift=vec2(-.34+.34*sip+.05*sin(2.7*omen.y),.09*sin(1.9*omen.y)+.1*(1.-sip));
+      vec2 tip=vec2(.99,.4);
+      float s=1.62;
+      vec2 v=turn(.1*sin(1.3*omen.y)-.12*sip)*(g-tip)*s+drift;
+      v+=gone*gone*vec2(-5.4,3.6);
+      vec3 heart=vec3(0.,.92,0.);
+      vec3 seat=heart+acrossView()*v.x*hand+upView()*v.y+towardView()*(1.3+depth*s);
+      float a=id*2.39+.6*clock;
+      vec3 dust=vec3((1.+3.4*fract(id*.717))*cos(a),-.3+3.2*fract(id*.371),(1.+3.4*fract(id*.717))*sin(a));
+      vec3 path=dust+vec3(.4*sin(a+omen.y),1.1*here,.4*cos(a));
+      p=gone>0.?seat:mix(path,seat,here);
+      paint=mix(vec3(1.,.7,.16),paint,smoothstep(.5,1.,here));
+      size*=(1.+.9*glintHit.w*step(.8,hot));
+      alpha*=gone>0.?1.-smoothstep(.62,1.,gone):smoothstep(0.,.35,here);
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 9,
+      code: dreamGLSL + facing,
+      fragment: `
+    float r=dot(st,st);
+    gl_FragColor=vec4(paint*(1.12-.3*r),alpha*(1.-smoothstep(.5,1.,r)));
+  `,
+    }
+  );
+}
 // A flock over a tidal inlet. Refraction distorts the reflected ridges
 // much more than the sun's vertical streak on the water.
 export function murmuration(models, seed) {
@@ -596,6 +874,8 @@ export function murmuration(models, seed) {
   const { light, flock, lighthouse, sun, speed, season } = cove;
   w.uniforms.cove = { value: new T.Vector4(light, flock, sun, lighthouse) };
   w.uniforms.migration = { value: new T.Vector2(speed, season) };
+  places(w, 'falcon', 6272);
+  omens(w, { rest: 33, first: 14, rise: 3, hold: 7.2, fall: 3.4 });
   const formation = 'uniform vec4 cove; uniform vec2 migration;';
   if (light === 2) w.palette([0x141244, 0x3d4788, 0x7acbd7], [0x17143d, 0x505293, 0x87bfe5]);
   else if (light === 1) w.palette([0x1a4282, 0xf2a79f, 0xffdf82], [0x236979, 0xd686b8, 0xffe392]);
@@ -746,6 +1026,26 @@ export function murmuration(models, seed) {
     y+=.22*gust.x*eddy.y+.33*gust.y*sin(arc*2.)+
       (.22*strain().y+.084*inflect.y)*sin(front);
     vec3 focal=vec3(x,y,z);
+    float joined=0.;
+    if(omen.x>0.){
+      // At a peak the flock closes up into one great bird. It beats its
+      // wings over the water a few times and comes apart again.
+      float hand=mod(omen.z,2.)*2.-1.;
+      float wait=.4*fract(id*.7548);
+      joined=smoothstep(wait,wait+.6,omen.x)*step(.05,fract(id*.3819));
+      vec2 q=placeOf(idx);
+      float span=abs(q.x);
+      float stroke=1.55*omen.y;
+      float raise=sin(stroke-1.15*span);
+      vec3 g=vec3(q.x*(1.-.16*span*sq(raise)),q.y,(.16+.62*raise)*pow(span,1.4));
+      g+=.028*vec3(eddy.x,eddy.y,E.z);
+      g.xz=turn(-.3*hand)*g.xz;
+      g.yz=turn(-.8)*g.yz;
+      g.xy=turn(-.52*hand)*g.xy;
+      vec3 seat=vec3(hand*(-2.4+.44*omen.y),.72+.09*omen.y-.2*sin(stroke+.5),-1.5)+3.15*g;
+      vec3 swirl=vec3(-(seat-focal).y,(seat-focal).x,.4);
+      focal=mix(focal,seat,joined)+.5*hand*swirl*joined*(1.-joined);
+    }
     float flap=sin(12.*swift+id*6.7+.42*B.w+3.*beat(idx)+1.83*gust.z);
     float wings=.62+.46*A.x+.23*F.y;
     float tip=.77*flap*bend+.52*sin(bend*pi);
@@ -753,10 +1053,10 @@ export function murmuration(models, seed) {
     bird.yz=turn(.58*D.x)*bird.yz;
     bird.xy=turn(.43*cos(swirl)+.61*B.z+.11*inflect.y)*bird.xy;
     bird.xz=turn(.17*E.z+.54*cos(swirl))*bird.xz;
-    p=focal+bird*(.053+.039*wings);
-    paint=mix(vec3(.006,.004,.018),dye[0]*.13,sat(.19-.091*z));
+    p=focal+bird*(.053+.039*wings)*(1.-.12*joined);
+    paint=mix(vec3(.006,.004,.018),dye[0]*.13,sat(.19-.091*z)*(1.-joined));
   `,
-    { code: formation }
+    { code: formation + placesGLSL }
   );
   w.updates.push(() => {
     const v = w.movement.pose;
@@ -869,7 +1169,8 @@ export function dunes(models, seed) {
       vec2 q=x*vec2(.31,.47);
       vec4 wind=fieldAt(neuralA,field1,16,q*.42+vec2(swift*.059,0.));
       float peak=q.y+sin(q.x+.44*sin(q.y*.68)+.083*strain().x*wind.x)+.72*sin(q.x*.49+q.y*.39)+.29*wind.y+.138*wash.y;
-      float slip=1.-sqrt(max(.0,1.-.9999*cos(peak)));
+      // The crest is a little round. A sharp one shows the teeth of the mesh.
+      float slip=1.-sqrt(max(.0,1.-.982*cos(peak)));
       return (1.69+.117*mass.x)*slip+.49*sin(q.y+.77*q.x)+.48*wind.z+.67*sin(.58*q.x-q.y*.43);
     }
   `;
@@ -929,6 +1230,9 @@ export function dunes(models, seed) {
   `,
     { code: skyCode + sand }
   );
+  // The title lies back on the slope of the nearest dune.
+  w.perch = linePerch([-6.4, 2.5, -3.6], [6.4, 2.85, -3.8], [0, 1.4, -4.9]);
+  walkers(w, plan, skyCode + sand);
   const fleet = [];
   for (let j = 0; j < 8; j++) {
     const group = new T.Group();
@@ -1054,4 +1358,81 @@ export function dunes(models, seed) {
     );
   });
   return w;
+}
+
+// The wind builds a caravan out of the dune it crosses. Five camels walk the
+// ridge, each with a lantern, until the wind takes them down again.
+function walkers(w, plan, code) {
+  figures(w, ['camel']);
+  omens(w, { rest: 33, first: 13, rise: 3.4, hold: 9.5, fall: 3.6 });
+  const night = plan.hour === 1;
+  scatter(
+    w,
+    9000,
+    `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float hand=${(-plan.side).toFixed(1)};
+      float n=mod(id,5.);
+      float k=floor(id/5.);
+      // The leader appears first. The wind takes the last one first.
+      float lag=.09*n+.28*fract(id*.7548);
+      float here=smoothstep(lag,lag+.35,omen.x);
+      float big=n==0.?1.:n==3.?.68:.9+.07*sin(n*5.);
+      float s=1.62*big;
+      vec2 q=dream(0,latent(0,k*1.19,.5*clock));
+      float gait=2.7*omen.y/big+n*1.9;
+      // Camels pace: the two legs of one side swing together.
+      float down=max(0.,-.04-q.y);
+      float leg=q.x>.3?0.:q.x>.02?1.:q.x>-.38?0.:1.;
+      float swing=sin(gait+pi*leg);
+      q.x+=.27*swing*down;
+      q.y+=.16*down*max(0.,cos(gait+pi*leg));
+      float neck=smoothstep(.4,.7,q.x)*step(0.,q.y);
+      q.x+=neck*.045*sin(gait*2.);
+      q.y+=neck*.035*cos(gait*2.)+.018*sin(gait*2.);
+      float along=hand*(-6.4+.42*omen.y)-hand*2.75*n*(1.+.04*sin(n*7.));
+      along+=hand*5.;
+      float z=-11.6;
+      float ground=max(elevation(vec2(along,z)),elevation(vec2(along,z+.7))-.05);
+      vec3 seat=vec3(along+hand*q.x*s,ground+(q.y+.93)*s,z+.3*(fract(id*.317)-.5));
+      // Grains run along the sand and climb into the figure.
+      float w1=fract(id*.4142);
+      vec3 dust=vec3(seat.x-hand*(1.+6.*w1),0.,z+1.6*(fract(id*.9137)-.5));
+      dust.y=elevation(dust.xz)+.1+.5*sq(fract(id*.2391));
+      if(omen.y>8.){
+        dust=seat+vec3(hand*(2.+5.*w1),.5+1.7*fract(id*.77),0.)*(1.-here);
+        dust.y+=.25*sin(3.*seat.x+4.*omen.y);
+      }
+      p=mix(dust,seat,here);
+      float hot=fract(id*.61803);
+      vec3 shade=flight.x==1.?mix(vec3(.23,.34,.62),vec3(.8,.92,1.),hot*hot):mix(dye[0]*.22+vec3(.035,.008,.012),vec3(.36,.1,.045),hot*hot*.8);
+      vec3 grain=flight.x==1.?vec3(.42,.68,.95):vec3(1.,.66,.26);
+      // Low sun along the back and the hump.
+      float rim=smoothstep(.02,.2,q.y-.62+abs(q.x+.04)*.75)*step(q.x,.4);
+      paint=mix(grain,mix(shade,grain,.55*rim*step(.4,hot)),smoothstep(.6,1.,here));
+      size=.026*(.75+.5*hot);
+      alpha=mix(.5,.95,here)*smoothstep(0.,.12,here);
+      if(k>1720.){
+        // A few grains of each beast are its lantern.
+        vec2 l=vec2(.52+.03*sin(gait),-.12+.02*cos(gait*2.));
+        vec2 halo=vec2(cos(id*2.4),sin(id*2.4))*.05*sqrt(hot);
+        p=vec3(along+hand*(l.x+halo.x)*s,ground+(l.y+halo.y+.93)*s,z+.4);
+        paint=vec3(2.6,1.45,.5)*(1.+.8*beat(int(n)));
+        size=.035;
+        alpha=smoothstep(.8,1.,here)*.8;
+      }
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 6,
+      code: code + dreamGLSL,
+      fragment: `
+    float r=dot(st,st);
+    gl_FragColor=vec4(paint,alpha*(1.-smoothstep(.45,1.,r)));
+  `,
+    }
+  );
 }

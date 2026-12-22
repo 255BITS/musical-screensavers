@@ -1,7 +1,7 @@
 // Exercise the release in the same two origins as the paired TV. Playwright
 // fulfills every request in memory. There is no server, room API or sound.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { launch } from './browser.mjs';
 import { beat } from './music.mjs';
@@ -11,40 +11,20 @@ import { names } from '../src/radio/catalog.js';
 const parent = 'http://127.0.0.1:18757';
 const child = 'http://127.0.0.2:18757';
 const path = child + '/' + 'f0'.repeat(24) + '/';
+const modules = (await readdir('src/transport', { recursive: true })).filter((name) => name.endsWith('.js'));
 const files = new Map(
   await Promise.all(
-    [
-      'art',
-      'controls',
-      'seals',
-      'network',
-      'stamps',
-      'press',
-      'ink',
-      'phrase',
-      'vessels',
-      'exposure',
-      'flight',
-      'flourishes',
-      'glass',
-      'inlay',
-      'light',
-      'lightwriting',
-      'materials',
-      'nibs',
-      'inertia',
-      'links',
-      'release',
-      'wake',
-      'groove',
-      'pressure',
-      'quills',
-      'setting',
-      'contour',
-    ].map(async (name) => [parent + '/' + name + '.js', await readFile('src/transport/' + name + '.js')])
+    modules.map(async (name) => [parent + '/' + name, await readFile('src/transport/' + name)])
   )
 );
-const book = await readFile('models/letterpress/alphabets.bin');
+const books = new Map(
+  await Promise.all(
+    ['letterpress/alphabets.bin', 'faces/faces.bin', 'grafts/grafts.bin'].map(async (name) => [
+      parent + '/' + name.split('/')[1],
+      await readFile('models/' + name),
+    ])
+  )
+);
 const source = process.env.VIEWER || 'dist/midwinter-express/index.html';
 const viewer = await readFile(source);
 // The installed edition asks for its tables beside itself.
@@ -74,7 +54,11 @@ try {
        warmPlayer();
        import {installAlphabet,letter} from './press.js';
        import {generator} from './nibs.js';
-       installAlphabet(new Uint8Array(await (await fetch('./alphabets.bin')).arrayBuffer()));
+       import {installFaces,installGrafts} from './cast/archive.js';
+       const book=async name=>new Uint8Array(await (await fetch('./'+name+'.bin')).arrayBuffer());
+       installAlphabet(await book('alphabets'));
+       installFaces(await book('faces'));
+       installGrafts(await book('grafts'));
        window.readyType = !!letter('E',true) && !!letter('E',false) && !!letter('É',true) && !!letter('œ',true);
        const viewer=document.createElement('iframe');
        viewer.inert=true;
@@ -133,8 +117,8 @@ try {
        document.body.append(viewer);
        </script>`,
       });
-    if (url === parent + '/alphabets.bin')
-      return route.fulfill({ contentType: 'application/octet-stream', body: book });
+    if (books.has(url))
+      return route.fulfill({ contentType: 'application/octet-stream', body: books.get(url) });
     if (files.has(url)) return route.fulfill({ contentType: 'text/javascript', body: files.get(url) });
     if (url === path + 'index.html') return route.fulfill({ contentType: 'text/html', body: viewer });
     if (weights && url === path + weights)
@@ -199,7 +183,9 @@ try {
     assert.ok(observed.changed && observed.packets > 1, 'No change in the nine pickups');
     assert.ok(observed.tremolo > 0, 'No title response to the strings');
   }
-  assert.ok(observed.contact > 0 && observed.movement > 0, 'No response from the moving ink');
+  // Cast titles push with the whole word. The older pen adds a second lens
+  // where its line touches the picture.
+  assert.ok((observed.contact > 0 || !fallback) && observed.movement > 0, 'No response from the moving ink');
   assert.ok(observed.different >= 2 && observed.readings < observed.frames * 0.5);
   assert.deepEqual(errors, []);
 } finally {

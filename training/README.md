@@ -10,6 +10,10 @@ Download the [interactive plots](https://github.com/255BITS/musical-screensavers
 
 The [Overtones tab in the local comparison](../previews/reindeer.html#overtones) also shows the result of giving the reindeer 9,500 steps. The chosen checkpoint moved from step 3,600 to 8,900. At a distance limit of .036, lit outline rose from **97.06% to 97.62%** and lights near the wire rose from **91.50% to 95.02%**. Projected error fell from .01059 to .00987. Both ParticleGAN recipes gave the same weights in the longer matched run. Use `node tools/check-coverage.mjs` to verify all three tabs against the ledger and the player.
 
+## Titles made of the picture
+
+[A ParticleGAN for every scene](grafts.md) learns strands of that scene’s own picture and paints the song title with them. The notes also cover the figures that appear at a musical peak, and what did not work.
+
 ## Antiphon
 
 [Follow a beat through 53 scenes](antiphon.md). One more conditional ParticleGAN listens to note spacing. It decides how far the gesture should travel and which part of the picture can answer. The study includes the six training runs, a replay with the timing inputs silenced and measurements of how much of the frame brightens together.

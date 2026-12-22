@@ -470,6 +470,7 @@ def game(
     style_critic=None,
     condition_scale=1.0,
     route_blend=False,
+    features=FEATURES,
 ):
     """ParticleGAN component API for a paired continuous condition.
 
@@ -566,7 +567,7 @@ def game(
     width = groups * channels
     if style_critic:
         width += interval_width(pack, channels, style_critic)
-    critic = network(FEATURES + width + extra, 1, 1)
+    critic = network(features + width + extra, 1, 1)
     separate = interface in ("critic", "both")
     if separate:
         if not temporal or pack < 4:

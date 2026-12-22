@@ -171,7 +171,7 @@ void main(){
   vec3 c=ink;
   float a=opacity;
   #ifdef FOIL
-    c*=.69+.59*pow(.5+.5*cos(st.y*5.17+st.x),3.);
+    c*=.69+.59*pow(max(0.,.5+.5*cos(st.y*5.17+st.x)),3.);
     a*=.9;
   #elif defined PETAL
     vec2 p=st;

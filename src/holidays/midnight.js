@@ -2,11 +2,13 @@ import * as T from 'three';
 import { Parts, RIGHT, PI, gold, brass, lit, metal, stone, velvet, surface } from '../craft.js';
 import { lake } from '../weather.js';
 import { lamp } from '../lighting.js';
-import { random, smooth, TAU, clamp } from '../random.js';
+import { random, smooth, TAU, clamp, mix } from '../random.js';
 import { additive, billboards, noCull, shader, uniform } from '../world.js';
 import { stage, frame, titles, travel } from './stage.js';
 import { clockHands } from './calendar.js';
 import { atmosphere, flutter, particleInputs } from './atmosphere.js';
+import { scatter } from '../radio/stage.js';
+import { dreamGLSL, figures, omens } from '../radio/dream.js';
 
 const { sin, cos } = Math;
 const navy = metal(0x1b355e, 0.46),
@@ -499,6 +501,124 @@ function fountains(w, rng) {
   });
 }
 
+// The greetings come and go on one side of a seasonal picture. A set piece
+// plays between two of them: the first accent after one has left calls it, and
+// hush tells it when the next one needs the place. These sets have no spectrum
+// meter, so the score's own accents stand in for the punch of the music.
+export function interlude(w, pace, { busy = () => false, beside = false } = {}) {
+  const hush = (w.uniforms.hush = { value: 0 });
+  let gone = -Infinity;
+  w.updates.push((t) => {
+    if (w.caption > 0.02) gone = t;
+    hush.value = beside ? 0 : (w.caption ?? 0);
+  });
+  const meter = {
+    response: {
+      get punch() {
+        const wait = w.uniforms.clock.value - gone;
+        const open = beside || wait === Infinity || (wait > 0.1 && wait < 5);
+        const v = open && !busy() ? w.air.accent.body : 0;
+        return [v, v, 0, v];
+      },
+    },
+  };
+  return omens(Object.assign(Object.create(w), { meter }), pace);
+}
+
+// Each of these sets keeps one side of the picture for its greeting. The name
+// of a song stands in what is left: beside the greeting, or above it. `at` is
+// the line under the letters and `tall` their height, as shares of the picture
+// from its top.
+export function lane(w, { at, tall, side = -1, above = false }) {
+  const foot = new T.Vector3(),
+    head = new T.Vector3();
+  const on = (v, x, y) => v.set(2 * x - 1, 1 - 2 * y, 0.5).unproject(w.camera);
+  return (k) => {
+    const card = w.captionArea;
+    // An upright screen has its greeting under the picture and a free sky.
+    if (!card || w.camera.aspect < 1.21) return null;
+    const edge = 0.034;
+    const inner = above ? 0.55 : side < 0 ? card.x - card.width / 2 : 1 - card.x - card.width / 2;
+    const x = side < 0 ? mix(edge, inner, k) : mix(1 - inner, 1 - edge, k);
+    return [on(foot, x, at), on(head, x, at - tall)];
+  };
+}
+
+// Two glasses are raised over the city. Sparks climb out of the river into
+// them, they swing together on a beat, and the bubbles go on up as stars.
+// The wine is one learned figure, and its particles keep rising through it.
+function toast(w) {
+  figures(w, ['flute']);
+  interlude(w, { first: 12, rest: 16, rise: 1.6, hold: 6.4, fall: 2.2 });
+  scatter(
+    w,
+    6200,
+    /* glsl */ `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,999.);}
+    else{
+      const float hit=3.2,S=1.58;
+      vec3 spot=vec3(3.25,6.8,1.);
+      float t=omen.y,after=max(0.,t-hit),rang=step(hit,t);
+      // When the greeting comes back they pour themselves out for it.
+      float leave=max(t>8.?1.-omen.x:0.,smoothstep(0.,.3,hush));
+      float side=mod(id,2.)<.5?-1.:1.;
+      vec3 dice=fract(floor(id*.5+1.)*vec3(.61803,.75488,.56984));
+      // They swing in ever faster, ring, and stay leaning on each other.
+      float near=smoothstep(1.3,hit,t);near*=near;
+      float ringing=rang*exp(-3.*after);
+      float lean=mix(-.1,.27,near)-.04*rang*(1.-exp(-4.*after))+.05*ringing*sin(21.*after)+.03*sin(1.1*clock+side);
+      float gap=mix(1.95,.93,near)+.06*rang*(1.-exp(-3.*after));
+      float A=side*lean;
+      vec2 foot=vec2(side*gap,.07*sin(1.4*clock+1.7*side));
+      if(id<4600.){
+        vec2 q=dream(0,latent(0,floor(id*.5),1.3*clock));
+        float w_=.33*sqrt(sat((q.y+.2)/.8));
+        float wine=step(-.16,q.y)*step(q.y,.66)*smoothstep(.0,.03,w_-.045-abs(q.x));
+        // The surface stays level while the glass leans.
+        q.y+=wine*q.x*(.07*ringing*sin(17.*after)-tan(A))*smoothstep(-.1,.6,q.y);
+        // Poured from the foot up.
+        float lag=.36*(q.y*.5+.5)+.14*dice.x;
+        float here=smoothstep(lag,lag+.5,t/1.75);
+        vec3 rest=vec3(spot.xy+foot+S*(turn(A)*q),spot.z);
+        vec3 river=vec3(spot.x+side*1.1+5.*(dice.y-.5),.3+.9*dice.x*dice.z,spot.z-.6);
+        p=mix(river,rest,here)+sin(pi*here)*vec3(.55*sin(id),1.2*dice.z,.3*cos(id));
+        // Let go, it comes down like the end of a shell.
+        p+=leave*vec3(side*.5*dice.x+.3*(dice.z-.5),.35*dice.y-leave*(1.1+1.7*dice.z),0.);
+        float spark=.5+.5*sin(5.*clock+id);
+        paint=mix(vec3(1.35,1.15,.86),vec3(1.5,.62,.1),wine)*(.8+.5*spark+1.6*ringing);
+        paint=mix(paint,vec3(1.5,.3,.05),.8*max(1.-here,leave));
+        size=(.03+.012*dice.z+.01*wine*spark)*(1.+.5*ringing);
+        alpha=(1.-leave*leave)*smoothstep(0.,.3,omen.x)*smoothstep(0.,.3,here);
+      }else if(id<5400.){
+        // Bubbles run up in the glass, leave it, and drift off as stars.
+        float age=fract(dice.x*7.+t*(.2+.07*dice.y));
+        float inside=min(1.,age/.34);
+        vec2 q=vec2(.5*(dice.z-.5)*sqrt(inside+.1),mix(-.1,.6,inside));
+        vec2 v=spot.xy+foot+S*(turn(A)*q);
+        float up=max(0.,age-.34);
+        v+=vec2(.3*sin(7.*up+id)*up*3.,4.6*up);
+        p=vec3(v,spot.z);
+        float open=mix(smoothstep(1.6,2.6,t),1.,0.)*(1.-leave)*mix(1.,.35+.65*rang,step(.0001,up));
+        paint=mix(vec3(1.5,.95,.4),mix(vec3(1.4,.42,.55),vec3(1.4,1.3,1.1),dice.y),smoothstep(0.,.3,up));
+        size=.026+.03*dice.y*dice.y;
+        alpha=open*(1.-smoothstep(.62,1.,age))*smoothstep(0.,.05,age);
+      }else{
+        // Where the rims touch a shell of light breaks.
+        float a=tau*dice.x*7.,speed=1.1+3.2*sqrt(dice.y);
+        vec2 v=vec2(cos(a),.35+sin(a))*speed*(1.-exp(-2.2*after))/2.2*1.5;
+        float drag=dice.z*.12;
+        p=vec3(spot.xy+vec2(0.,S*.78)+v*(1.-drag)-vec2(0.,.62*after*after),spot.z+.1);
+        paint=mix(vec3(1.7,1.55,1.3),mix(vec3(1.6,.7,.15),vec3(1.5,.3,.5),step(.6,dice.z)),smoothstep(0.,.8,after));
+        size=.034*(1.-.4*drag)*(1.+.6*sin(23.*clock+id));
+        alpha=rang*exp(-1.25*after)*step(after,3.);
+      }
+    }
+  `,
+    { points: true, order: 14, code: `uniform float hush;\n${dreamGLSL}` }
+  );
+}
+
 export function midnight(models, seed, showTitle, edition) {
   const day = edition.phase === 'day';
   const w = stage(models, seed, edition, {
@@ -531,6 +651,7 @@ export function midnight(models, seed, showTitle, edition) {
   b.bake();
   if (day) airship(w, rng);
   fountains(w, rng);
+  toast(w);
   flutter(w, 'confetti', {
     count: day ? 510 : 342,
     kind: 'foil',
@@ -566,6 +687,7 @@ export function midnight(models, seed, showTitle, edition) {
         ],
     { y: day ? 0.758 : 0.577, width: day ? 0.378 : 0.452 }
   );
+  w.perch = lane(w, { at: 0.175, tall: 0.128 });
   w.updates.push((t) => {
     const a = w.movement.pose;
     const balance = write(t);

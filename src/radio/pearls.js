@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { foam } from './encounters.js';
 import { studio, backdrop, scatter, batch, lightLayers } from './stage.js';
+import { dreamGLSL, figures, omens } from './dream.js';
 
 // Thin-film interference on curved, drifting membranes. The front of the
 // sphere refracts the smaller bubbles and carries a pair of curved softbox
@@ -16,6 +17,83 @@ const film = /* glsl */ `
       .018*dye[1]*bell(2.1*length(dir.xy-vec2(-.26,-.21)));
   }
 `;
+// A ship in a bottle, except that the bottle is a soap bubble. It is drawn
+// with everything else behind the film, so the bubble bends it like glass.
+function voyage(w, design) {
+  figures(w, ['galleon']);
+  const omen = omens(w, { rest: 34, first: 14, rise: 2.4, hold: 8.5, fall: 2.4 });
+  // Twins turn round each other. The ship boards the one that will be in front
+  // halfway through the voyage, and stays with it.
+  const berth = (w.uniforms.berth = { value: 1 });
+  const board = () => {
+    if (omen.value.x <= 0) berth.value = Math.sin(design.pitch + 0.24 * Math.cos(0.18 * (w.time + 6.5))) < 0 ? -1 : 1;
+  };
+  board();
+  w.updates.push(board);
+  return scatter(
+    w,
+    7800,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float key=fract(id*.61803), lag=.45*fract(id*.7548);
+      float here=smoothstep(lag,lag+.52,omen.x);
+      bool sea=id>=5400.;
+      vec4 own=A;
+      readFields(43);
+      ${
+        design.twin
+          ? `
+      float theta=FilmTilt.x+FilmTilt.y*sin(.119*swift+.26*movement.y)+.26*tideOut.x;
+      float pitch=FilmTilt.z+.24*cos(.18*swift)+.163*tideIn.w;
+      float r=1.69+FilmTilt.w+.067*mass.x+.087*movement.w;
+      vec3 middle=vec3(.49*cos(.174*swift+salt)+.31*movement.x,.14*sin(.27*swift),.072*wash.z)
+        +.56*r*berth*vec3(cos(theta)*cos(pitch),sin(theta)*cos(pitch),sin(pitch));
+      `
+          : `
+      float r=2.24+FilmTilt.w+.17*A.z+.057*mass.x+.095*movement.w;
+      vec3 middle=vec3(.76*cos(.21*swift+salt)+.61*movement.x,.37*sin(.27*swift)+.27*B.w,.162*C.y);
+      `
+      }
+      float swell=1.7*clock;
+      vec2 q;
+      float line=0., canvas=0.;
+      if(sea){
+        // Five rows of waves, as wide as the bubble is at that height.
+        line=floor(fract(id*.38197)*5.);
+        float y=-.26-.09*line;
+        // Not key: it runs with the row number and would leave a diagonal.
+        float x=(2.*fract(id*.7548)-1.)*sqrt(max(0.,.58-y*y));
+        q=vec2(x,y+.034*sin(9.*x+swell*(1.+.12*line)+1.9*line)+.02*sin(17.*x-swell));
+      }else{
+        q=dream(0,latent(0,id,.3*clock));
+        if(id<420.){
+          // Few points of the learned ship are left for its masts.
+          float mast=mod(id,3.);
+          q=vec2(mast<.5?-.55:mast<1.5?-.02:.48,mix(-.44,mast==1.?.98:.5,fract(id*.7548)));
+        }
+        canvas=smoothstep(.03,.1,q.y+.42-.28*q.x*q.x);
+        // The hull rides the swell and the sails breathe with the bass.
+        q.x+=canvas*(.03+.05*mass.x)*sin(2.6*q.y+.8*swell);
+        q=turn(.1*sin(.8*swell)+.03*punch.x)*q*${design.twin ? '.41' : '.45'};
+        q.y+=.045*sin(.8*swell+1.)+.02;
+        q.x+=.1*sin(.31*clock);
+      }
+      vec3 seat=middle+vec3(q*r*.94,-.1*r);
+      // It comes together out of the drift of small lights, and goes there.
+      float turn_=2.39996*id+.5*clock;
+      vec3 loose=middle+r*vec3(.72*sqrt(key)*vec2(cos(turn_),sin(turn_)),-.3);
+      p=mix(loose,seat,here);
+      float glint=bell(2.8*sin(4.*q.x+2.*q.y-2.2*clock+line));
+      size=(sea?.019:.016+.014*key*key)*(r/2.2)*(1.+.7*glint);
+      paint=sea?mix(ramp(.25+.12*line),vec3(.25,.75,1.),.6)*(.9+1.6*glint)
+        :mix(mix(vec3(1.,.46,.16),ramp(.2),.25),mix(vec3(1.,.95,.88),ramp(.8),.2),canvas)*(.62+.8*glint+.6*step(.93,key));
+      alpha=min(1.,2.*omen.x)*(sea?.75*here:.8);
+    }
+  `,
+    { points: true, order: 2, code: dreamGLSL + 'uniform vec4 FilmTilt; uniform float berth;' }
+  );
+}
 export function opal(models, seed) {
   const w = studio(models, seed, 'opal', { bloom: 0.117, exposure: 0.962 });
   w.palette(
@@ -114,7 +192,7 @@ export function opal(models, seed) {
   `,
       {
         code: common,
-        fragmentCode: film + common + (front ? 'uniform sampler2D reservoir;uniform vec2 pixelStep;' : ''),
+        fragmentCode: film + common + (front ? 'uniform sampler2D reservoir;uniform vec2 pixelStep;uniform vec4 omen;uniform float berth;' : ''),
         order: 1,
         material: { side: T.FrontSide, transparent: !front, depthWrite: front },
         fragment: /* glsl */ `
@@ -174,6 +252,11 @@ export function opal(models, seed) {
       ${
         front
           ? `
+      // Around a voyage the film drains and the bubble clears like a lens.
+      float clear=omen.x${design.twin ? '*step(0.,k*berth)' : ''}*smoothstep(.34,.72,incidence);
+      rainbow*=1.-.74*clear;
+      environment*=1.-.7*clear;
+      opacity*=1.-.86*clear;
       float fringe=bell(103.*junction)+.31*bell(84.*(junction-.033));
       rainbow+=fringe*(.65+.18*mass.x+.25*lightLevel.y)*mix(vec3(1.),ink,.56);
       vec2 screen=gl_FragCoord.xy*pixelStep;
@@ -195,7 +278,8 @@ export function opal(models, seed) {
       }
     );
   const rear = membranes(false);
-  lightLayers(w, [['reservoir', 0.76, sky, motes, rear]]);
+  const ship = voyage(w, design);
+  lightLayers(w, [['reservoir', 0.76, sky, motes, rear, ship]]);
   backdrop(
     w,
     `

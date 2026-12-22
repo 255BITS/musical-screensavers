@@ -17,7 +17,11 @@ for (const disable of [false, true]) {
         [872, 280, 891],
       ]) {
         process.env.SEED = String(seed);
-        const { page, errors } = await open(browser, width, height);
+        // The set piece keeps its own time, so leave it asleep: this is about
+        // the pattern meeting itself.
+        const { page, errors } = await open(browser, width, height, undefined, (page) =>
+          page.addInitScript(() => (window.midwinterOmen = false))
+        );
         try {
           const samples = await page.evaluate(() => {
             const p = window.preview,

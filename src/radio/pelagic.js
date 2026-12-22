@@ -1,6 +1,153 @@
 import { studio, sheet, scatter } from './stage.js';
 import { squadron, glide, livery } from './encounters.js';
 import { water, normals, globe, pigment, eye } from './ocean.js';
+import { dreamGLSL, figures, omens } from './dream.js';
+
+// A flat figure that always faces the camera, in units of the picture plane.
+const facing = /* glsl */ `
+  vec3 facing(vec2 q,float near){
+    mat4 v=modelViewMatrix;
+    return q.x*vec3(v[0][0],v[1][0],v[2][0])+q.y*vec3(v[0][1],v[1][1],v[2][1])+near*vec3(v[0][2],v[1][2],v[2][2]);
+  }
+`;
+
+// Far behind the rays the plankton remembers something larger. At a peak it
+// gathers into a humpback (training/figures/whale.py) that swims the width of
+// the frame and sings, and then it is only plankton again.
+function leviathan(w) {
+  figures(w, ['whale']);
+  omens(w, { rest: 36, first: 16, rise: 3.2, hold: 9.5, fall: 3.6 });
+  const code = /* glsl */ `
+    ${dreamGLSL}
+    ${facing}
+    float dir(){return mod(omen.z,2.)<.5?-1.:1.;}
+    vec2 seat(){return vec2(dir()*(-4.9+.66*omen.y),3.2+.5*sin(.31*omen.y));}
+    // x: from the flukes (-1) to the head (1).
+    // solid draws half of the grains in from the outline, to fill the body.
+    vec2 whale(float id,float solid,out float x,out float here){
+      float age=omen.y,stroke=1.05*age,late=.55*fract(id*.7548);
+      here=smoothstep(late,late+.45,omen.x);
+      vec2 q=dream(0,latent(0,id,1.6*clock));
+      x=q.x;
+      // The long arm sweeps from its shoulder, the flukes drive.
+      float arm=smoothstep(-.17,-.4,q.y)*smoothstep(-.34,-.1,q.x);
+      float torso=smoothstep(-.7,-.4,x)*smoothstep(-.3,-.24,q.y)*step(q.y,.3);
+      q.y=mix(q.y,mix(.03,q.y,fract(id*.2917)),solid*torso*step(.35,fract(id*.4421)));
+      vec2 joint=vec2(.32,-.2);
+      q=mix(q,joint+turn(.3*sin(.8*stroke))*(q-joint),arm);
+      q.y+=.1*sin(stroke-2.1*x)*sq(smoothstep(.55,-1.,x));
+      q.y+=.018*sin(stroke-2.1*x);
+      vec2 body=seat()+turn(dir()*(.09+.05*cos(.31*age)))*vec2(dir()*q.x,q.y)*7.4;
+      // Every grain comes from the open water, and goes back to it.
+      vec2 loose=vec2(26.,15.)*(vec2(fract(id*.38197),fract(id*.7323))-.5)+.6*vec2(sin(id),cos(1.7*id+.4*clock));
+      vec2 way=mix(loose,body,here);
+      return way+1.6*sin(pi*here)*vec2(sin(.37*body.y+id*.01),cos(.31*body.x+id*.01));
+    }
+  `;
+  // First its shadow. Against bright water that is what a whale is.
+  scatter(
+    w,
+    2200,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float x,here;
+      vec2 way=whale(id*3.731,1.,x,here);
+      p=cameraPosition+facing(way,-20.6);
+      size=mix(.12,.36,here)*(.7+.6*fract(id*.311))*(1.+.4*smoothstep(-.5,-.2,x));
+      // Far away, so the water has already taken some of its darkness.
+      paint=mix(vec3(.0,.03,.1),vec3(.0,.11,.24),fract(id*.532));
+      alpha=.34*here*here;
+    }
+  `,
+    { glow: false, order: -3, code, fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*smoothstep(1.,.15,r2));' }
+  );
+  // Then the plankton that glows where it swims, and the rings of its song.
+  scatter(
+    w,
+    8200,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float age=omen.y,hot=fract(id*.61803);
+      if(idx<7000){
+        float x,here;
+        vec2 way=whale(id,0.,x,here);
+        p=cameraPosition+facing(way,-19.+1.4*sin(id));
+        // Light runs through it from the head to the flukes.
+        float run=bell(3.4*(x-1.4+2.8*fract(.21*age)));
+        size=.036*(.6+1.*hot*hot)*(1.+.9*run)*(1.+1.2*glintHit.x);
+        paint=mix(dye[1],dye[2],sat(.25+.6*hot+.5*run));
+        alpha=here*(.5+.6*run+.2*lightBand(idx))*(.78+.22*sin(id+3.*clock));
+      }else{
+        // Its song: rings that open from the head.
+        float ring=mod(id,3.),k=fract(.19*age+ring/3.),a=2.39996*id;
+        vec2 mouth=seat()+turn(dir()*.09)*vec2(dir()*5.8,.1);
+        float r=.5+5.4*k;
+        p=cameraPosition+facing(mouth+r*vec2(cos(a),sin(a))*(1.+.012*sin(9.*a)),-18.6);
+        size=.026*(.7+.7*hot);
+        paint=mix(dye[2],vec3(1.),.25);
+        float ahead=.5+.5*cos(a)*dir();
+        alpha=sq(omen.x)*sin(pi*k)*(1.-k)*sq(ahead)*(.5+.9*punch.x);
+      }
+    }
+  `,
+    { points: true, order: -2, code }
+  );
+}
+
+// What a cuttlefish dreams about. Pigment lifts off its skin at a peak and
+// becomes a crab (training/figures/crab.py) that sidles and snaps its claws in
+// front of the tentacles until they strike and the colour goes home.
+function dreamt(w, ensemble) {
+  figures(w, ['crab']);
+  omens(w, { rest: 34, first: 17, rise: 2.2, hold: 7.6, fall: 1.7 });
+  const pair = ensemble.partner,
+    side = ensemble.direction;
+  // A pair leaves two corners free. A single animal gets it under its nose.
+  const place = pair ? [2.75, 1.72, 0.3] : [side * 3.45, -1.18, 0.6];
+  scatter(
+    w,
+    6200,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float age=omen.y,late=.45*fract(id*.7548),hot=fract(id*.61803);
+      bool struck=age>5.;
+      float here=struck?smoothstep(.0,.8,omen.x-.2*late):smoothstep(late,late+.55,omen.x);
+      vec2 q=dream(0,latent(0,id,.7*clock));
+      float s=sign(q.x),far=abs(q.x);
+      // Legs patter in pairs, claws open and shut on the beat.
+      float leg=smoothstep(.4,.62,far)*smoothstep(.2,.05,q.y);
+      q.y+=leg*.05*sin(8.6*age+s*1.2+9.*q.y);
+      float claw=smoothstep(.42,.56,q.y);
+      float snap=.5+.5*sin(3.1*age+s*.9);
+      snap=sat(pow(snap,5.)+.9*punch.x);
+      q.x-=claw*s*sign(far-.57)*.085*snap;
+      q.y+=claw*.05*sin(1.9*age+s);
+      vec2 walk=vec2(.42*sin(.85*age),.05*abs(sin(8.6*age)));
+      vec3 body=vec3(${place.map((v) => v.toFixed(2)).join(',')})+facing(turn(.07*sin(1.7*age))*q*${pair ? '1.06' : '0.98'}+walk,0.);
+      // It comes off the skin and goes back into the arms.
+      float a=id*2.39996,r=.35+.75*fract(id*.387);
+      vec3 skin=${
+        pair
+          ? 'vec3(idx%2==0?-2.3:2.3,idx%2==0?.8:-.8,.4)'
+          : `vec3(${(side * -0.9).toFixed(1)},0.,.7)`
+      }+vec3(1.7*r*cos(a),.7*r*sin(a),.5);
+      vec3 mouth=${pair ? 'vec3(idx%2==0?-.4:.4,idx%2==0?.55:-.5,.5)' : `vec3(${(side * 2.0).toFixed(1)},.15,.5)`};
+      vec3 from=struck?mouth:skin;
+      p=mix(from,body,here);
+      p+=.5*sin(pi*here)*vec3(sin(3.*p.y+id),cos(2.6*p.x+.7*id),sin(id));
+      // Bands of colour pass over it, as over its dreamer.
+      float band=.5+.5*sin(5.*q.x+3.*q.y-3.2*age);
+      size=.0165*(.65+.9*hot*hot)*(1.+1.5*glintHit.w);
+      paint=mix(dye[1],dye[2],sat(band+.4*step(.85,hot)))*(1.+.8*step(.9,hot));
+      alpha=(struck?smoothstep(0.,.3,omen.x):here)*(.62+.38*sin(id+4.*clock));
+    }
+  `,
+    { points: true, order: 6, code: dreamGLSL + facing }
+  );
+}
 
 // The central swimmer banks past the camera, revealing the pale ventral
 // spots and gills. The following rays undulate with different delays.
@@ -8,6 +155,7 @@ export function manta(models, seed) {
   const w = studio(models, seed, 'manta', { bloom: 0.126, exposure: 0.93 });
   w.palette([0x1431a1, 0x06d4fe, 0x52ffd1], [0x264ded, 0x00edc4, 0xacfef3], [0x2440b7, 0x956bff, 0x29f5ff]);
   water(w, false);
+  leviathan(w);
   const group = squadron(w.design);
   const count = [1, 2, 5][group.formation];
   w.uniforms.wingPlan = { value: new Float32Array([group.formation, group.above, group.lead, group.speed]) };
@@ -303,6 +451,7 @@ export function cuttle(models, seed) {
   w.uniforms.ensemble = {
     value: new Float32Array([actors, ensemble.direction, ensemble.pattern, ensemble.frequency]),
   };
+  dreamt(w, ensemble);
   const group = 'uniform vec4 ensemble;';
   const swim = `
     ${group}
@@ -360,7 +509,7 @@ export function cuttle(models, seed) {
   `,
     {
       ...skin,
-      fragmentCode: normals + group,
+      fragmentCode: normals + group + 'uniform vec4 omen;',
       fragment: `
     vec3 n=viewNormal(at);
     vec3 v=normalize(cameraPosition-at);
@@ -398,6 +547,11 @@ export function cuttle(models, seed) {
     float beat=bell(6.3*(x+.43-1.86*fract(response/tau)))*(.38+.84*punch.w);
     vec3 color=pigment*(.26+.8*light*light)+edge*vec3(.19,.32,.67);
     color+=dye[2]*beat*(.19+.91*spots+.32*pale)+.23*lightLevel.z*emerald;
+    // Asleep and dreaming: quick clouds race over the mantle.
+    if(omen.x>0.){
+      float dream=.5+.5*sin(15.*x+1.3*sin(2.*y)-7.*omen.y+2.*grain);
+      color=mix(color,color*(.3+1.35*dream)+dye[2]*.2*pow(dream,6.),.85*omen.x);
+    }
     gl_FragColor=vec4(color,1.);
   `,
     }

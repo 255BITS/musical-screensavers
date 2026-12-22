@@ -8,6 +8,7 @@ import { phrasing } from './nibs.js';
 import { engraving, etching } from './groove.js';
 import { tension, tensionAt } from './inertia.js';
 import { lightwriting } from './lightwriting.js';
+import { castwriting } from './cast/writing.js';
 import { stageSize } from './setting.js';
 
 // The names match the scenes in transitions/scenes.json. The final number
@@ -80,6 +81,11 @@ const ease = (n) => n * n * (3 - 2 * n);
 const color = (a, b, w) =>
   'rgb(' + [16, 8, 0].map((i) => Math.round(mix((a >> i) & 255, (b >> i) & 255, w))).join(' ') + ')';
 
+// An edge of the picture that a title can sit on: 17 points along it, each
+// with the vector that is "up" there. Fractions of the screen times 8192.
+export const perchLength = 68;
+const seat = (value) => (value instanceof Int16Array && value.length === perchLength ? value : null);
+
 export function readScene(data) {
   if (data?.type !== 'midwinter-scene' || !Number.isFinite(data.phase)) return null;
   for (const id of [data.from, data.to]) {
@@ -102,6 +108,8 @@ export function readScene(data) {
     light: data.light instanceof Uint8Array && data.light.length === cells ? daylight(data.light) : null,
     memory: data.memory instanceof Int8Array && data.memory.length === 16 ? data.memory : null,
     strings: data.strings instanceof Uint8Array && data.strings.length === 108 ? data.strings : null,
+    perch: seat(data.perch),
+    perchBefore: seat(data.perchBefore),
     strike: unit(data.strike),
     sparkle: unit(data.sparkle),
     before: data.before instanceof Int8Array && data.before.length === 1536 ? data.before : null,
@@ -433,8 +441,17 @@ export function instrument(canvas, score, glass, refract) {
   const notes = new Float32Array(72),
     script = new Float32Array(72);
   const direction = new Float32Array(12);
-  const title = performanceForTitle();
-  const writing = lightwriting(score, glass);
+  // Titles are cast in the material of their scene. Without a capable GPU
+  // the older grain pen draws them on a 2D canvas.
+  let cast = castwriting(glass);
+  let title = performanceForTitle(cast?.press);
+  let writing = cast ?? lightwriting(score, glass);
+  function fallback() {
+    cast = null;
+    writing = lightwriting(score, null);
+    title = performanceForTitle();
+    if (stage) writing.resize(stage);
+  }
   const phrasingFor = phrasing();
   const string = tension();
   const groove = engraving();
@@ -623,6 +640,8 @@ export function instrument(canvas, score, glass, refract) {
     const intent = s.prompt ? 0 : s.waitingForPlayer ? 1 : 1 - ease(unit((idle - 3.3) / 2.05));
     awake = mix(awake, intent, reduced ? 1 : -Math.expm1(-dt * (intent > awake ? 22 : 9)));
     const { voice: vocal, memory } = phrasingFor(frame, dt, reduced);
+    if (cast?.failed) fallback();
+    cast?.watch(frame, dt);
     const take = title.step(
       dt,
       s,
@@ -646,12 +665,17 @@ export function instrument(canvas, score, glass, refract) {
       clock,
       script,
       bass,
+      level: frame.level,
       air,
       flash,
       memory,
       voice: vocal,
       crossing: (x) => revealAt(frame, x),
     });
+    // Preview tools read the timing of a take. Release builds drop this.
+    if (typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA)
+      window.midwinterTake = () =>
+        take && { enter: take.enter, exit: take.exit, held: take.held, box: cast?.box ?? null };
     contact(take?.lens);
     const wire =
       progress == null ? string.reset() : string(clock, dt, frame, memory, reduced, playing, take?.pluck);

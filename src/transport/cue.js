@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { catalog } from '../holidays/catalog.js';
 import { emblems } from '../radio/catalog.js';
 import { Response } from '../radio/response.js';
@@ -105,6 +106,36 @@ export function shore(name, camera) {
   return Math.min(1, Math.max(0, (1 - y) * 0.5));
 }
 
+// A scene can offer an edge for the title to sit on: w.perch(k) returns two
+// world positions for k = 0..1 along it, the foot of a letter and its head.
+// The player gets 17 projected points and never learns what they belong to.
+const foot = new Vector3(),
+  head = new Vector3();
+export function perch(world) {
+  if (!world?.perch || !world.camera) return null;
+  const { camera } = world;
+  const out = new Int16Array(68);
+  const spots = [];
+  for (let i = 0; i < 17; i++) {
+    const pair = world.perch(i / 16);
+    if (!pair) return null;
+    foot.copy(pair[0]).project(camera);
+    head.copy(pair[1]).project(camera);
+    if (foot.z > 1 || head.z > 1 || !Number.isFinite(foot.x + foot.y + head.x + head.y)) return null;
+    spots.push([0.5 + 0.5 * foot.x, 0.5 - 0.5 * foot.y, 0.5 * (head.x - foot.x), -0.5 * (head.y - foot.y)]);
+  }
+  // Readable only: from left to right, the right way up, inside the frame
+  // and clear of the controls.
+  for (const [i, [x, y, lean, rise]] of spots.entries()) {
+    const height = Math.hypot(lean * camera.aspect, rise);
+    if (x < -0.05 || x > 1.05 || y < 0.04 || y > 0.87 || rise > -0.008 || height < 0.045 || height > 0.4)
+      return null;
+    if (i && x - spots[i - 1][0] < 0.002) return null;
+    spots[i].forEach((v, j) => (out[4 * i + j] = Math.round(8192 * v)));
+  }
+  return out;
+}
+
 // One continuous voice for the instruments, including during preloads,
 // Christmas scenes and handoffs between two different playback worlds.
 export function sceneCues(send, nets, seed) {
@@ -123,7 +154,7 @@ export function sceneCues(send, nets, seed) {
   // on the outgoing side so the smaller silhouettes cross on the same cue.
   let direction, source, note;
   const sent = new Float32Array(4);
-  return (time, name, pass, music, ratio, pose, sample, caption, camera, outgoing, strings) => {
+  return (time, name, pass, music, ratio, pose, sample, caption, camera, outgoing, strings, world, before) => {
     const tick = Math.floor(time * 30);
     if (step == null || tick < step || tick - step > 6) step = tick - 1;
     while (step < tick) {
@@ -178,6 +209,8 @@ export function sceneCues(send, nets, seed) {
       notes: perform(ticks, name, pass, sound.memory.data),
       script: write(ticks, name, pass, sound.memory.data),
       strings: strings?.readout() ?? null,
+      perch: perch(world),
+      perchBefore: pass ? perch(before) : null,
       strike: sound.punch[3],
       sparkle: sound.punch[2],
       before: pass ? drawing(pass.source) : null,
