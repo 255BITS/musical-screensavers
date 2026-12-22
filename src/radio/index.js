@@ -4,7 +4,7 @@ import { cymatics } from './cymatics.js';
 import { tesla } from './tesla.js';
 import { nautilus } from './chamber.js';
 import { koi } from './pond.js';
-import * as nights from './nights.js';
+import { polar } from './polar.js';
 import { manta } from './pelagic.js';
 import { cuttle } from './cuttle.js';
 import { moonbell } from './moonbell.js';
@@ -13,7 +13,7 @@ import { octopus } from './octopus.js';
 import { eclipse } from './eclipse.js';
 import { vitrail } from './vitrail.js';
 import { mirage } from './mirage.js';
-import { bloom } from './sculptures.js';
+import { bloom } from './dahlia.js';
 import { harmonograph } from './harmonograph.js';
 import { trefoil } from './trefoil.js';
 import { helix } from './helix.js';
@@ -25,7 +25,9 @@ import { mosaic } from './mosaic.js';
 import { prism } from './prism.js';
 import { julia } from './julia.js';
 import { iris } from './iris.js';
-import * as sky from './space.js';
+import { orrery } from './orrery.js';
+import { stardust } from './stardust.js';
+import { pulsar } from './pulsar.js';
 import { magnetar } from './magnetar.js';
 import { redshift } from './redshift.js';
 import { rings } from './rings.js';
@@ -47,7 +49,7 @@ export const shows = {
   tesla,
   nautilus,
   koi,
-  ...nights,
+  polar,
   magnetar,
   cuttle,
   manta,
@@ -65,7 +67,9 @@ export const shows = {
   mosaic,
   julia,
   iris,
-  ...sky,
+  orrery,
+  stardust,
+  pulsar,
   redshift,
   rings,
   ...living,

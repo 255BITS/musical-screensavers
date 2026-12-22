@@ -1,7 +1,7 @@
 import { clamp, mix } from '../random.js';
 import { loom } from './encounters.js';
-import { Winding, change, ribbons, steps, tie } from './silks-wind.js';
-import { Butterfly, Dancer, Horse, stream, whirl } from './silks-shapes.js';
+import { Winding, change, gone, ribbons, slide, steps } from './silks-wind.js';
+import { Butterfly, Dancer, Horse, stream } from './silks-shapes.js';
 
 const { floor, hypot, max, min } = Math;
 const stride = 4,
@@ -19,7 +19,7 @@ function dress({ design, a, colors }) {
     tempers: a.slice(0, ribbons),
     now: new Winding(),
     last: new Winding(),
-    by: new Winding(),
+    next: new Winding(),
     ticks: 0,
     beats: 0,
   };
@@ -44,11 +44,11 @@ export function silks({
   spot,
 }) {
   const show = (cache.silks ??= dress({ design, a, colors }));
-  const { order, dyes, tempers, now, last, by } = show;
+  const { order, dyes, tempers, now, last, next } = show;
   const act = floor(clock / long),
     age = clock - act * long;
   const figure = order[act % 3],
-    before = act && age < change + 0.9 ? order[(act + 2) % 3] : null;
+    before = act && age < change ? order[(act + 2) % 3] : null;
   const s = { t, f: 1, a: tempers, press: punch[1] };
   for (let n = 0; show.ticks < floor(clock * 30); show.ticks++) {
     if (n++ > 5) {
@@ -60,15 +60,14 @@ export function silks({
     const mood = { beat, hit: max(0, 0.6 * punch[0]), energy: clamp(m[1]), calm: false };
     for (const o of before ? [before, figure] : [figure]) o.step(1 / 30, mood);
   }
-  const { lantern } = figure.draw(now, s);
-  if (age < change + 0.9) {
-    if (before) before.draw(last, s);
-    for (let k = 0; k < ribbons; k++) {
-      if (!before) stream(last, k, s);
-      whirl(by, k, s);
-      tie(last, by, now, k, age);
-    }
-  }
+  const under = age < change,
+    { lantern, many } = figure.draw(under ? next : now, s);
+  if (under) {
+    let left = 34;
+    if (before) left = before.draw(last, s).many;
+    else for (let k = 0; k < ribbons; k++) stream(last, k, s);
+    for (let k = 0; k < ribbons; k++) slide(last, next, now, k, gone(k, max(left, many), age));
+  } else now.still();
 
   rect(-1.4 * w, -1.4 * h, 2.8 * w, 2.8 * h, gradient(0, -h, 0, h, '#050614', '#121038', '#090616'));
   const unit = 168,
@@ -94,11 +93,11 @@ export function silks({
         ny = z * p - x * v,
         nz = x * u - y * p,
         l = hypot(nx, ny, nz) || 1;
-      const inside = nz < 0 && now.round[k] > 0.5,
+      const inside = nz < 0 && now.on[k * steps + i] > 0.5,
         turned = nz < 0 ? -1 : 1;
       const lit = max(0, 0.5 + (0.5 * turned * (nx * lamp[0] + ny * lamp[1] + nz * lamp[2])) / l);
       const near = inside ? 1 / (1 + 0.8 * hypot(at[o] - lantern[0], at[o + 1] - lantern[1])) : 0;
-      const shade = (0.25 + 0.95 * lit * lit) * mix(0.42, 1, now.part[k]);
+      const shade = (0.25 + 0.95 * lit * lit) * mix(0.42, 1, now.near[k * steps + i]);
       const ink = inside
         ? [255, 150, 70].map((x) => x * near * (0.6 + 0.5 * lightLevel[0]))
         : silk.map((x) => min(255, x * shade));

@@ -162,6 +162,28 @@ export function mapClock(knots, q) {
   return (i + t * t * (3 - 2 * t) + t * (1 - t) * ((1 - t) * a - t * b)) / 8;
 }
 
+// A short interval can fall together with a steep part of the path, and the
+// picture would leap. Even the clock out until no 72nd part of the motion
+// covers more than a twelfth of the way or so.
+function steady(pass, knots) {
+  const at = (i) => {
+    const u = mapClock(knots, ease(i / 72)) * steps,
+      j = Math.min(steps - 1, Math.floor(u));
+    return mix(pass.schedule[j], pass.schedule[j + 1], u - j);
+  };
+  for (let turn = 0; turn < 12; turn++) {
+    let most = 0;
+    for (let i = 1, last = at(0); i <= 72; i++) {
+      const now = at(i);
+      most = Math.max(most, now - last);
+      last = now;
+    }
+    if (most < 0.09) break;
+    for (let i = 1; i < 8; i++) knots[i] = mix(knots[i], i / 8, 0.15);
+  }
+  return knots;
+}
+
 // Shape the ends only. The middle uses the learned speed directly.
 export function ease(p) {
   const k = 0.099;
@@ -329,7 +351,7 @@ export class Crossings {
     };
     this.active.trails = relay(nets.relay, this.active, phrase.sound);
     // Training can measure the field before the timing model exists.
-    if (!raw) this.active.knots = clock(nets.pace, rng, this.active, aspect);
+    if (!raw) this.active.knots = steady(this.active, clock(nets.pace, rng, this.active, aspect));
     return this.sample();
   }
   sample() {

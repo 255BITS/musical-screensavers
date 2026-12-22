@@ -2,21 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { beat } from '../tools/music.mjs';
 import { models } from './load.mjs';
-import { random } from '../src/random.js';
+import { clamp, random } from '../src/random.js';
 import { Spectrum } from '../src/radio/meter.js';
-import { Band, bed, pads } from '../src/radio/marble-band.js';
+import { animals, trace } from '../src/radio/marble-lines.js';
+import { Run } from '../src/radio/marble-run.js';
+import { Sculpture, most, seen } from '../src/radio/marble-wire.js';
 import { Liquid, around, rows, rim, samples, vase } from '../src/radio/ferro-shape.js';
 
 const quiet = { attacks: new Float32Array(12), punch: [0, 0, 0, 0], rare: -1, calm: false };
-function band(seed) {
+function run(seed) {
   const rng = random(seed);
   const design = Float32Array.from({ length: 12 }, () => 2 * rng() - 1);
-  return new Band(
-    models.nets,
-    design,
-    rng,
-    Array.from({ length: 5 }, () => Float32Array.from({ length: 8 }, () => 2 * rng() - 1)),
-  );
+  return new Run(design, rng, false);
 }
 function play(it, seconds, seed, rare = () => -1) {
   const meter = new Spectrum(models.nets, seed);
@@ -37,55 +34,67 @@ function play(it, seconds, seed, rare = () => -1) {
   return stages;
 }
 
-test('the marble band draws, dances and gallops, and no ball leaves its place', () => {
+test('a wire is exactly one animal from the front and another from the side', () => {
+  const near = ([x, y], lines, reach) =>
+    lines.some(([[a, b], [c, d]]) => {
+      const [u, v] = [c - a, d - b];
+      const t = clamp(((x - a) * u + (y - b) * v) / (u * u + v * v || 1));
+      return Math.hypot(a + t * u - x, b + t * v - y) < reach;
+    });
+  const joined = (line) => line.slice(1).map((p, i) => [line[i], p]);
+  animals.forEach((name, n) => {
+    const next = animals[(n + 1) % animals.length],
+      { points, marks, count } = new Sculpture(name, next);
+    assert(count < most);
+    [name, next].forEach((animal, side) => {
+      const drawn = trace(animal),
+        wire = [[]];
+      for (let i = 0; i < count; i++) {
+        const used = !marks[4 * i + 3] || marks[4 * i + 3] === side + 1;
+        if (used && points[4 * i + 3]) wire.at(-1).push(seen(points.subarray(4 * i, 4 * i + 3), side));
+        else if (wire.at(-1).length) wire.push([]);
+      }
+      const [lines, wires] = [drawn, wire].map((list) => list.flatMap(joined));
+      for (const p of drawn.flat()) assert(near(p, wires, 0.06), `${animal} has a gap at ${p}`);
+      for (const p of wire.flat()) assert(near(p, lines, 0.06), `${animal} has a stray wire at ${p}`);
+    });
+  });
+});
+
+test('the marbles draw an animal, one walks round it, and a parade ends as it should', () => {
   for (const seed of [3, 33]) {
-    const it = band(seed);
+    const it = run(seed);
     it.check = () => {
-      it.places.forEach((v) => assert(Number.isFinite(v)));
-      for (const p of it.pens) assert(Math.abs(p.x) <= bed.x && Math.abs(p.z) <= bed.z);
-      for (const b of it.air) assert(pads[b.from] && pads[b.to]);
+      for (const { eye, at, fov } of [it.camera(it.now, 1, [0])]) {
+        assert([...eye, ...at].every(Number.isFinite));
+        assert(fov > 3 && fov < 70);
+      }
+      assert(it.now.drawn >= 0 && it.now.drawn <= 1);
     };
-    const stages = play(it, 40, seed, (t) => (t > 26 && t < 34 ? t - 26 : -1));
-    assert.deepEqual([...stages].sort(), ['draw', 'gallop', 'live', 'wipe']);
+    const stages = play(it, 90, seed, (t) => (t > 60 && t < 73 ? t - 60 : -1));
+    assert.deepEqual([...stages].sort(), ['dance', 'draw', 'fade', 'ride', 'show', 'turn', 'zoo']);
+    assert(it.quarter >= 6);
   }
-  const [a, b] = [band(5), band(5)];
+  const [a, b] = [run(5), run(5)];
   play(a, 9, 5);
   play(b, 9, 5);
-  assert.deepEqual(a.state, b.state);
-  assert.deepEqual(a.places, b.places);
+  assert.deepEqual(a.now, b.now);
+  assert.deepEqual(a.balls, b.balls);
 });
 
-test('a finished marble picture shows exactly the marbles that belong to it', () => {
-  const it = band(8);
-  for (let i = 0; it.stage === 'draw' && i < 900; i++) it.step(1 / 30, quiet);
-  assert.equal(it.stage, 'live');
-  assert(it.done > 0.9);
-  const lit = it.goal.reduce((n, g) => n + g, 0);
-  assert(lit > 200 && lit < 0.6 * it.goal.length);
-});
-
-test('a note strikes a drum at once, and its ball lands on another as the next is due', () => {
-  const it = band(4);
-  for (let i = 0; i < 30; i++) it.step(1 / 30, quiet);
-  assert(it.hits.every((v) => v < 0.05));
+test('a note strikes a drum at once, and its marble lights the next stroke when it lands', () => {
+  const it = run(4);
+  for (let i = 0; i < 12; i++) it.step(1 / 30, quiet);
+  assert(it.hits.every((v) => v === 0) && it.now.drawn === 0);
   const attacks = new Float32Array(12);
-  let landed = 0,
-    flights = 0;
-  for (let i = 0; i < 300; i++) {
-    attacks[0] = i % 15 === 0 ? 1 : 0;
-    const before = it.voices[0].turn;
-    it.step(1 / 30, { ...quiet, attacks });
-    if (attacks[0]) assert(Math.max(...it.hits.slice(0, 4)) > 0.4);
-    else assert.equal(it.voices[0].turn, before);
-    if (i < 150 || !attacks[0]) continue;
-    const thrown = it.voices[0].balls.find((b) => b.u < 0.2);
-    if (!thrown) continue;
-    flights++;
-    const beats = thrown.long / 0.5;
-    if (Math.abs(beats - Math.round(beats)) < 0.05) landed++;
-  }
-  assert(flights >= 8);
-  assert.equal(landed, flights);
+  attacks[2] = 1;
+  it.step(1 / 30, { ...quiet, attacks });
+  assert(Math.max(...it.hits) > 0.9);
+  const ball = it.balls.find((b) => b.u < 1);
+  assert(ball.draws && it.now.drawn === 0);
+  while (ball.u < 1) it.step(1 / 30, { ...quiet, attacks });
+  for (let i = 0; i < 8; i++) it.step(1 / 30, { ...quiet, attacks });
+  assert(it.now.drawn > 0.04 && it.now.drawn < 0.1);
 });
 
 test('the ferrofluid keeps a whole and finite skin in all of its shapes', () => {

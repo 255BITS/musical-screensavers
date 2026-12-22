@@ -1,7 +1,6 @@
 // Alternate drawings for Canvas-only displays, with the same trained
 // gestures, director and three particle fields as the WebGL pieces.
-import { watch, orbit } from './encounters.js';
-import { clamp } from '../random.js';
+import { orbit } from './encounters.js';
 
 const { sin, cos, PI, abs } = Math;
 
@@ -23,112 +22,6 @@ function wave(c, n, point) {
   for (let i = 0; i <= n; i++) {
     const [x, y] = point(i / n, i);
     c.lineTo(x, y);
-  }
-}
-
-export function polar({
-  stroke: touch,
-  c,
-  t,
-  design,
-  oval,
-  v,
-  w,
-  h,
-  a,
-  b,
-  d,
-  lightBands,
-  mass,
-  wash,
-  tideOut,
-  rect,
-  gradient,
-  spot,
-  line,
-}) {
-  const horizon = 109 + 21 * v[5];
-  spot(0, horizon, 692, '#454d9d77');
-  const width = 1.31 * w;
-  const moon = watch(design);
-  const mx = moon.x * 977,
-    my = horizon - 985 * moon.y,
-    r = 978 * moon.radius;
-  if (r) {
-    spot(mx, my, 4 * r, '#78ccff52');
-    oval(mx, my, r, r, '#fff2cb');
-    c.save();
-    c.clip();
-    oval(mx + Math.sign(mx) * r * (0.77 + 0.58 * moon.phase), my + 0.26 * r, r, r, '#182656');
-    c.restore();
-  }
-  // Soft folds with a sharp lower hem. Sample the same height again
-  // in the broken reflection below the tree line.
-  for (let z = 0; z < 3; z++) {
-    const step = (2 * width) / 261;
-    for (let j = 0; j < 261; j++) {
-      const x = (j - 130) * step;
-      const wavefront = j / 261,
-        ray = 0.33 * z + 0.4 * wavefront;
-      const q = 0.22 * touch.part(1, wavefront, ray) + x * 0.0051 * moon.spread + 0.26 * t + 0.86 * z;
-      const u = lightBands[(j >> 4) % 12];
-      const y =
-        -85 -
-        919 * moon.altitude -
-        24 * touch.part(0, wavefront, ray) -
-        69 * z +
-        73 * sin(q) +
-        53 * cos(1.56 * q + 0.94 * a[21][0]) +
-        22 * tideOut[1] +
-        12 * b[j][4];
-      const length = 146 + 71 * u + 43 * mass[0] + 51 * a[j][1];
-      const green = z === 1 ? '#49ccff' : '#4ffeca';
-      const color = gradient(0, y, 0, y - length, green + '00', green + '81', '#596dff64', '#cc6aff00');
-      c.globalAlpha =
-        clamp(0.68 + 0.27 * a[j][3] + 0.11 * u) * (r ? 1 - 0.83 * Math.exp(-(((x - mx) / 178) ** 2)) : 1);
-      rect(x, y - length, step + 1, length, color);
-      line(
-        x,
-        y - 11,
-        x + 8 * sin(q) + 23 * touch.part(2, wavefront, ray),
-        y - length * 0.78,
-        green + '37',
-        1.4
-      );
-      c.globalAlpha = 1;
-    }
-  }
-  for (let z = 0; z < 3; z++) {
-    wave(c, 230, (u, i) => [
-      (u - 0.5) * 2 * width,
-      horizon -
-        7 -
-        (2 - z) * 47 +
-        23 * b[i][2] +
-        21 * cos(13 * u + z) +
-        27 * sin(19 * u + 0.39 * z + 0.58 * v[6]),
-    ]);
-    c.lineTo(width, horizon + 44);
-    c.lineTo(-width, horizon + 44);
-    fill(c, ['#516a96', '#263a64', '#0d182d'][z]);
-  }
-  rect(
-    -width,
-    horizon,
-    2 * width,
-    h * 2,
-    gradient(0, horizon, 0, horizon + h, '#0f1631', '#092434', '#081425')
-  );
-  for (let i = 0; i < 470; i++) {
-    const r = frac(0.631 * i),
-      x = width * a[i][0] + 83 * d[i][3] + 17 * sin(i + 0.91 * t);
-    const y = horizon + 1.32 * h * r;
-    const energy = sin(x * 0.0051 + t * 0.26 + 2.6 * r + 0.48 * wash[1]);
-    if (moon.radius && i % 5 === 2) {
-      const q = mx + (123 + 179 * r) * d[i][2];
-      line(q, y, q + 6 + 22 * r, y, '#ffe8ad74', 1.3);
-    }
-    line(x, y, x + 7 + 51 * r + 13 * b[i][0], y, energy > 0 ? '#33eac044' : '#8071fb53', 1 + r * 2.1);
   }
 }
 

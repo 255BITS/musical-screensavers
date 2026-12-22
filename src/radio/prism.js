@@ -1,190 +1,487 @@
 import * as T from 'three';
 import { uniform } from '../world.js';
-import { mix, smooth } from '../random.js';
-import { studio, backdrop } from './stage.js';
+import { clamp, mix, smooth } from '../random.js';
+import { studio, backdrop, batch, sheet, additive } from './stage.js';
 import { omens } from './dream.js';
-import { onGlass } from './subject.js';
-import { Cartoons, across } from './cartoons.js';
+import { dove, mote, flight, plumage } from './prism-bird.js';
+import { FLOOR, Play, bow, cast, exit, gate, split, wire } from './prism-play.js';
 
-const roseGLSL = /* glsl */ `
-uniform float passage,spread_,open_,kickTurn;
-uniform vec4 omen,bird,flock;
-uniform sampler2D cartoons;
-const int waves_=14;
-vec3 wave(float x){
-  // Red to violet; all of them together are white.
-  vec3 c=vec3(bell((x-.12)*3.4)+.34*bell((x-1.)*6.),bell((x-.45)*3.9),bell((x-.82)*3.7));
-  return c;
-}
-vec2 center(){return vec2(.3*lens.x+.12*sin(.24*swift),.1*lens.y);}
-// 1 inside a swallow at the origin which flies up.
-float swallow(vec2 q,float phase,float soft){
-  float flap=sin(phase);
-  q.y+=.2*(flap-.25)*q.x*q.x;
-  q.x*=1.12+.2*flap;
-  vec2 uv=vec2(q.x/1.3,q.y)*.5+.5;
-  if(min(uv.x,uv.y)<.01||max(uv.x,uv.y)>.99)return 0.;
-  float d=(texture2D(cartoons,uv/${across}.).r-.502)*.44;
-  // Quills fan out from the shoulders, bright along each rib.
-  float quill=.5+.5*cos(26.*atan(q.x,q.y+.75));
-  float body=bell(7.*q.x)*smoothstep(.7,.2,abs(q.y));
-  return smoothstep(-soft,soft,d)*(.2+.5*quill*quill*smoothstep(.0,.07,d)+.55*body+.5*bell(34.*d));
-}
-// Everything behind the glass is white. x: which color of the light looks at it.
-// near: the same place for things close to the glass. soft: how far the next color lies.
-float source(vec2 q,vec2 near,float x,float soft){
-  float r=length(q),a=atan(q.y,q.x);
-  // Lace of light: circles that run outward, and a star of rays.
-  float run=fract(3.1*log(r+.05)-.22*swift)-.5;
-  float s=.85*bell(run/(.066+1.6*soft/(r+.05)))*(.45+.55*cos(petals*a+.6*swift));
-  float ray=abs(sin(.5*petals*(a-.05*swift)))*r;
-  s+=.8*bell(ray/(.03+.45*petals*soft))*smoothstep(.05,.3,r)*(.35+.9*lightBand(int(11.9*fract(.7*r))));
-  s*=1.-.93*omen.x;
-  s+=.55*bell(5.2*r)*(1.-.8*omen.x);
-  // The bird. When the music calls it is seven birds in one place.
-  float k=min(6.,floor(x*7.)),b=bird.z;
-  vec2 at=bird.xy;
-  float size=bird.w;
-  if(omen.x>0.){
-    float turned=flock.x*(k-3.)/7.*tau+flock.w;
-    at=mix(at,vec2(1.28*sin(turned),.8*cos(turned))*.74,flock.y);
-    b=mix(b,-turned-.5*pi*flock.z,flock.y);
-    size=mix(size,.25,flock.y);
+// Newton's experiment with birds. A white dove flies along a ray of light into a
+// glass prism, and seven come out, each in one color. They sit on their seven
+// rays as on wires and hop to the notes; then they fly so closely that they are
+// one white bird again. Now and then a whole flock comes, and leaves as a rainbow.
+const TRAIL = 44;
+const FLOCK = 924;
+
+export function prism(models, seed) {
+  const w = studio(models, seed, 'prism', { bloom: 0.13, exposure: 1 });
+  w.palette([0x2447b8, 0x6a4bd0, 0xffc890], [0x14607a, 0x3b6fd0, 0xffb0a0], [0x53308f, 0xb0487a, 0xffd0a0]);
+  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const u = w.uniforms;
+  const omen = omens(w, { rest: 40, first: 34, rise: 1, hold: 19, fall: 2, ready: () => play.ready() });
+  const play = new Play(w, omen, still);
+  const four = (n) => uniform(Array.from({ length: n }, () => new T.Vector4()));
+  const trail = new T.DataTexture(new Float32Array(TRAIL * 7 * 4), TRAIL, 7, T.RGBAFormat, T.FloatType);
+  Object.assign(u, {
+    // Where a bird is and how big; where it looks and how it leans; its wings: the
+    // phase, the power, folded; how white.
+    spot: four(cast),
+    ahead: four(cast),
+    beatOf: four(cast),
+    // The ray in, the seven out, how far they have come; how open they are to notes.
+    light: uniform(new T.Vector4()),
+    // Seconds since the flock came, or less than nothing.
+    flockAge: uniform(-1),
+    trail: uniform(trail),
+    trailOn: uniform(0),
+    turnOf: uniform(0),
+  });
+  w.dispose = () => trail.dispose();
+  room(w);
+  glass(w);
+  rays(w);
+  ribbons(w);
+  birds(w);
+  flock(w);
+
+  const now = new Float32Array(6),
+    then = new Float32Array(6),
+    lean = new Float32Array(cast),
+    face = Array.from({ length: cast }, () => [1, 0, 0]);
+  let last = 0;
+  const go = new T.Vector3();
+  w.updates.push((clock) => {
+    const dt = clamp(clock - last, 0, 0.1),
+      t = play.age;
+    last = clock;
+    for (let k = 0; k < cast; k++) {
+      play.at(k, t, now);
+      play.at(k, t + 0.04, then);
+      go.set(then[0] - now[0], then[1] - now[1], then[2] - now[2]);
+      const pace = go.length() / 0.04,
+        sits = now[5];
+      // Sitting birds look along their wire, this way or that.
+      const side = k < 7 && play.look[k] ? -1 : 1;
+      const hop = k < 7 ? Math.max(0, Math.sin(Math.PI * clamp(play.hopped[k] / 0.34))) * sits : 0;
+      if (k < 7 && t > play.lift + 5.6)
+        go.lerp(new T.Vector3(-1, 0.05, 0.25), smooth(5.6, 7.2, t - play.lift));
+      if (k === 7 && t > split + 1) go.set(-1, 0.05, 0.25 - 0.2 * smooth(2.4, 5, t - play.merge));
+      if (go.lengthSq() < 1e-9) go.set(1, 0, 0);
+      go.normalize();
+      go.lerp(new T.Vector3(side * 0.8, 0.36, 0.36), smooth(0.5, 1, sits)).normalize();
+      const f = face[k],
+        ease = -Math.expm1(-dt * (sits > 0.5 ? 9 : 14));
+      const swing = f[0] * go.z - f[2] * go.x;
+      for (const [i, v] of [go.x, go.y, go.z].entries()) f[i] = mix(f[i], v, ease || (dt ? 0 : 1));
+      const n = Math.hypot(...f) || 1;
+      lean[k] += (clamp(1.6 * swing, -0.7, 0.7) * (1 - sits) - lean[k]) * -Math.expm1(-3 * dt);
+      const wire_ = k < 7 ? pluck(k, clock) * sits * 0.6 : 0;
+      u.spot.value[k].set(now[0], now[1] + 0.17 * hop + wire_, now[2], 0.98 * now[4]);
+      // Seen from the side a level wing is only a line, so it shows us its back.
+      const tip = k === 7 ? 0.42 * Math.sign(f[0]) : -0.42 * smooth(5.6, 7.6, t - play.lift);
+      u.ahead.value[k].set(f[0] / n, f[1] / n, f[2] / n, lean[k] + tip);
+      const glide = 0.5 + 0.5 * Math.sin(0.9 * t + play.phase[k]);
+      const near = k === 7 || t > play.lift + 5.6;
+      // All in step when they are one.
+      const step = near ? play.flap[7] * 0.82 : play.flap[k] + play.phase[k];
+      u.beatOf.value[k].set(
+        step,
+        mix(clamp(0.45 + 0.14 * pace, 0, 1) * mix(0.75, 1, glide), 1, hop),
+        sits * (1 - 0.75 * hop),
+        now[3],
+      );
+    }
+    let at = 0;
+    const away = t - play.lift,
+      drawn = smooth(0.5, 2, away) * (1 - smooth(6.6, 8, away));
+    if (drawn > 0) {
+      for (let k = 0; k < 7; k++)
+        for (let i = 0; i < TRAIL; i++) {
+          play.at(k, Math.max(play.lift, t - 0.035 * i), then);
+          trail.image.data.set([then[0], then[1], then[2], 1 - i / (TRAIL - 1)], 4 * at++);
+        }
+      trail.needsUpdate = true;
+    }
+    u.trailOn.value = drawn;
+    const dark = play.many ? smooth(split + 15, split + 18, t) : smooth(play.lift + 1, play.lift + 3.5, t);
+    u.light.value.set(
+      smooth(-0.6, 1.4, t) * (1 - dark),
+      (1 - dark) * (play.many ? 0.55 : 1),
+      Math.max(0, t - split + 0.12) * 5.2,
+      smooth(split + 3, split + 6, t),
+    );
+    u.flockAge.value = play.many ? t - split - 0.9 : -1;
+    u.turnOf.value = 0.16 * Math.sin(0.21 * w.time + 2 * w.design[3]) + 0.05 * w.design[6];
+    look(t);
+  });
+  // A wire that a note has struck.
+  const pluck = (k, clock) =>
+    0.045 * Math.exp(-3.2 * play.hopped[k]) * Math.sin(38 * play.hopped[k]) +
+    0.01 * Math.sin(1.3 * clock + k);
+  u.struck = uniform(play.hopped);
+  function look(t) {
+    const v = w.movement.pose,
+      k = still ? 0.25 : 1;
+    // To the wires with the birds, and home with the white one.
+    const out = play.many
+      ? 0
+      : smooth(split + 0.7, split + 5.6, t) * (1 - smooth(play.merge + 2.6, play.merge + 7, t));
+    const wide = play.many
+      ? smooth(split - 0.5, split + 3.5, t) * (1 - smooth(split + 16, split + 19.4, t))
+      : 0;
+    const close = smooth(play.lift + 5, play.lift + 9, t) * (1 - smooth(play.merge + 2.2, play.merge + 5, t));
+    const early = 1 - smooth(split - 2.6, split + 0.6, t);
+    const x = mix(mix(0.35, -1.35, early), 8.1, out);
+    const y = mix(mix(-0.05, 0.85, out), 1.45, wide);
+    const sway = k * (0.7 * Math.sin(0.13 * t + 1) + 0.25 * v[4]) * (1 - 0.6 * wide);
+    w.view(
+      [x + sway, y + 0.35 + 0.12 * k * v[5], mix(mix(7.6, 7.3, out), 11.6, wide) - 1.5 * close + 0.25 * v[6]],
+      [x, y, 0],
+      40,
+      1.45,
+    );
   }
-  vec2 e=turn(-b)*(near-at)/size;
-  // The lace pales behind it.
-  s*=1.-.8*bell(1.1*length(e))*(1.-flock.y);
-  if(dot(e,e)<3.)s+=mix(1.25,2.7,flock.y)*swallow(e,6.3*swift+1.3*k*flock.y,.012+soft/size);
-  // Its light lies on the glass around it, and in a wake behind.
-  s+=(.03+.1*omen.x+.1*flock.y)*bell(length(e)*mix(.9,.62,flock.y));
-  if(flock.y>0.){
-    float behind=mod(atan(q.x/1.28,q.y/.8)-(flock.x*(k-3.)/7.*tau+flock.w),tau);
-    behind=flock.w>=0.?tau-behind:behind;
-    s+=.9*flock.y*bell((length(q/vec2(1.28,.8))-.74)*13.)*exp(-1.9*behind);
-  }
-  return max(s,0.);
+  w.hero = () => ({ at: [0, -0.5, 0], radius: 1.25, turn: 0 });
+  return w;
 }
-vec3 sky(vec3 ray,vec2 xy){
-  vec2 p=xy-center();
-  float r=max(length(p),1e-4),px=max(fwidth(p.x),fwidth(p.y));
-  // The cut of the glass: wheel within wheel, each grows into the next.
-  float depth=1.75*log(r)-2.*passage+.12*lens.z,i=floor(depth),v=depth-i;
-  float odd=mod(i,2.);
-  float wheel=(odd<.5?1.:-1.)*(.07*swift+.12*lens.w+.05*kickTurn);
-  float a=atan(p.y,p.x)+wheel;
-  float step_=tau/petals,m=(floor(a/step_)+.5)*step_;
-  float u=2.*(a-m)/step_,s=sign(u);
-  u=abs(u);
-  bool kite=u<v;
-  // Each face leans its own way, and bends what lies behind it by that much.
-  float here=m-wheel;
-  vec2 out_=vec2(cos(here),sin(here)),side=vec2(-out_.y,out_.x)*s;
-  vec2 lean=kite?out_*(odd<.5?.9:-.55)+side*.22*smoothstep(0.,.05,u):-out_*.35+side*.95;
-  float bow=kite?(v-.5):(u-.5);
-  vec2 bend=(.05+.85*r)*lean*(.2+.1*bow);
-  bend*=.12+.88*open_;
-  float thick=min(kite?(v-u)*.7:(u-v)*.7,min(v,1.-v))*r*.55;
-  float ridge=min(thick,kite?u*r*step_*.5:9.);
-  vec4 color=fieldAt(neuralA,field1,16,p*1.3+.05*swift);
-  vec4 cloud=fieldAt(neuralB,field2,8,p*2.6-.07*swift);
-  // Every color is bent a little more than the one before it.
-  vec3 light=vec3(0.),sum=vec3(0.);
-  float fan=spread_*(1.+.5*color.x);
-  float smear=length(bend)*fan/float(waves_);
-  for(int k=0;k<waves_;k++){
-    float x=(float(k)+.5)/float(waves_);
-    vec3 c=wave(x);
-    vec2 q=p-bend*(1.+fan*(x-.5));
-    light+=c*source(q,p-bend*(.1+.75*fan*(x-.5)),x,px+smear);
-    sum+=c;
-  }
-  light*=3./(sum.x+sum.y+sum.z)*vec3(sum.y/sum.x,1.,sum.y/sum.z)*1.;
-  // The glass itself is dark, and faintly the color of its mood.
-  float tilt=dot(lean,normalize(vec2(sin(.3*swift),cos(.23*swift))));
-  vec3 body=mix(mix(dye[0],dye[1],sat(.5+.7*lean.x*lean.y+.4*cloud.x)),dye[2],.4*sat(tilt));
-  float depth_=kite?v:1.-u*.7;
-  vec3 col=body*(.035+.34*sat(.3+tilt)*depth_*depth_+.05*cloud.y)*(1.-.5*omen.x);
-  col+=light*(.62+.3*sat(tilt));
-  // A face that looks to the lamp shines for a moment.
-  float shine=pow(sat(tilt*.5+.52+.05*cloud.z),26.)*pow(sat(1.-depth_+.15),2.);
-  col+=mix(vec3(1.),dye[2],.4)*shine*(.3+.9*glintHit.z)*open_;
-  float line=bell(ridge/(.0022+1.1*px))*open_;
-  float seam=fract(3.*atan(p.y,p.x)/tau+.5*depth+.05*swift);
-  vec3 fire=clamp(abs(fract(seam+vec3(0.,.667,.333))*6.-3.)-1.,0.,1.);
-  col=mix(col,(.2+.8*fire)*(.16+.5*lightLevel.y),.75*line);
-  // The heart.
-  col+=vec3(1.,.97,.92)*bell(16.*r)*(.5+.6*mass.x)*open_;
-  // The beam that brings the white light in from the left.
-  float beam=omen.x*smoothstep(0.,1.,omen.y+.6*p.x)*(1.-smoothstep(2.6,3.6,omen.y))*(1.-smoothstep(-.05,.02,p.x));
-  col+=vec3(1.,.98,.94)*beam*(.9*bell(190.*p.y)+.14*bell(20.*p.y));
-  col*=1.-.3*smoothstep(.9,2.2,r);
-  return col*1.25;
+
+const light = /* glsl */ `
+uniform vec4 light;
+uniform float flockAge,trailOn,turnOf;
+const float floor_=${FLOOR.toFixed(2)};
+// Seven colors that make white together.
+vec3 seventh(int k){
+  return k==0?vec3(1.,.07,.05):k==1?vec3(1.,.3,.02):k==2?vec3(1.,.72,.05):k==3?vec3(.1,.85,.2)
+    :k==4?vec3(.05,.72,.95):k==5?vec3(.1,.22,1.):vec3(.56,.13,1.);
 }
+int voice(int k){return k*17/10;}
 `;
 
-// A rose cut in glass, wheel within wheel, with nothing but white light behind it.
-// All color is the glass: it bends red a little less than blue. A white swallow
-// flies behind it, a different one in every face. When the music calls the glass
-// goes still and clear, and the bird falls apart into the seven it was made of.
-export function prism(models, seed) {
-  const w = studio(models, seed, 'prism', { bloom: 0.14, exposure: 0.9 });
-  w.palette([0x0b3bd6, 0x5a1fd0, 0x18b7e8], [0x1a2ae0, 0xc01f8a, 0x2f8cff], [0x0a6fd0, 0x7a1fd8, 0xff5a6a]);
-  const order = [6, 8, 9, 10, 12][Math.min(4, Math.floor((w.design[9] + 1) * 2.4999))];
-  const u = w.uniforms;
-  u.passage = uniform(0);
-  u.spread_ = uniform(0.3);
-  u.open_ = uniform(1);
-  u.kickTurn = uniform(0);
-  u.bird = uniform(new T.Vector4());
-  u.flock = uniform(new T.Vector4());
-  const cartoons = new Cartoons(models, ['swallow']);
-  u.cartoons = uniform(cartoons.texture);
-  w.dispose = () => cartoons.texture.dispose();
-  const omen = omens(w, { rest: 34, first: 18, rise: 1.4, hold: 10.6, fall: 2 });
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
-  backdrop(w, `const float petals=${order}.;` + roseGLSL);
+function room(w) {
+  backdrop(
+    w,
+    light +
+      /* glsl */ `
+    vec3 sky(vec3 dir,vec2 xy){
+      // A dark room, a polished black table, one lamp somewhere above.
+      vec3 c=vec3(.003,.003,.007)+dye[0]*.02;
+      vec2 glow=vec2(dir.x/max(.2,-dir.z)*8.6+cameraPosition.x,abs(dir.y)/max(.2,-dir.z)*8.6);
+      c+=mix(dye[0],dye[1],sat(.5+.06*glow.x))*.17*exp(-.055*sq(glow.x-1.5*light.w*4.)-.16*glow.y*glow.y)*(.7+.3*light.x);
+      vec4 own=fieldAt(neuralB,field2,8,xy*.6+.012*clock+salt);
+      c+=dye[1]*.018*(.5+.5*own.x)*bell(1.2*(xy.y-.35-.2*own.y))*bell(.7*(xy.x+.3*own.z));
+      if(dir.y<-.004){
+        vec3 p=cameraPosition+dir*((floor_-cameraPosition.y)/dir.y);
+        float far=length(p.xz-vec2(cameraPosition.x,0.));
+        c=mix(c,vec3(.0025,.0025,.005)+dye[0]*.02*exp(-.12*far),smoothstep(26.,9.,far)*.72);
+        // The light of the glass lies on it: caustics, and the seven colors beside them.
+        vec4 swim=fieldAt(neuralA,field1,16,p.xz*.55+salt);
+        vec2 q=p.xz*1.5+.5*swim.xy;
+        float net=pow(1.-abs(2.*noise(q*1.3+.06*clock)-1.),7.)+.6*pow(1.-abs(2.*noise(q*2.6-.05*clock)-1.),9.);
+        float r=length(p.xz*vec2(1.,1.4));
+        c+=dye[2]*light.x*(.07*exp(-.5*r)+.3*net*exp(-.6*r));
+        vec2 from=p.xz-vec2(.4,.2);
+        float a=atan(from.y-.25*from.x,from.x),l=length(from),x=(a+.42)/.84;
+        if(x>0.&&x<1.&&light.z>0.){
+          float s=x*7.,f=fract(s);
+          int k=int(s);
+          float edge=smoothstep(0.,.25,f)*smoothstep(1.,.75,f);
+          c+=seventh(k)*edge*(.07+.2*spectrum[voice(k)])*light.y*exp(-.16*l)*smoothstep(.6,2.,l)
+            *smoothstep(0.,2.,light.z-l)*(.7+.6*net);
+        }
+      }
+      return c;
+    }
+  `,
+  );
+}
 
-  let bed = 0,
-    kick = 0;
-  w.simulations.push((dt) => {
-    cartoons.step();
-    const { punch } = w.meter.response,
-      hit = Math.max(0, punch[0] - bed);
-    bed += (punch[0] - bed) * -Math.expm1(-dt * 3.4);
-    kick += (hit - kick) * -Math.expm1(-dt * (hit > kick ? 22 : 3));
-    u.kickTurn.value += dt * (still.matches ? 0.1 : 1.2) * kick;
+function glass(w) {
+  // Local z is the length of the prism; it stands on one of its sides.
+  const R = 1.7,
+    deep = 0.95;
+  const shape = new T.Shape();
+  for (let i = 0; i < 3; i++) {
+    const a = Math.PI / 2 + (i * 2 * Math.PI) / 3;
+    shape[i ? 'lineTo' : 'moveTo'](0.965 * R * Math.cos(a), 0.965 * R * Math.sin(a));
+  }
+  shape.closePath();
+  const g = new T.ExtrudeGeometry(shape, {
+    depth: 2 * deep - 0.06,
+    bevelSize: 0.03,
+    bevelThickness: 0.03,
+    bevelSegments: 2,
   });
-  w.updates.push(() => {
-    const t = w.time,
-      calm = still.matches,
-      rare = omen.value.y,
-      asleep = 1 - omen.value.x;
-    const path = (calm ? 0.012 : 0.03) * t + 0.006 * w.movement.travel + u.salt.value;
-    u.passage.value =
-      MIDWINTER_QA && Number.isFinite(window.testPassage) ? window.testPassage : path - Math.floor(path);
-    u.spread_.value = 0.62 + 0.24 * Math.sin(0.37 * t) + (calm ? 0.2 : 1) * kick;
-    u.open_.value = asleep;
-    // A slow figure of eight, always toward where it is going.
-    const s = (calm ? 0.2 : 0.42) * t + 9 * u.salt.value,
-      x = 0.78 * Math.sin(s),
-      y = 0.36 * Math.sin(2 * s),
-      heading = Math.atan2(-0.78 * Math.cos(s), 0.72 * Math.cos(2 * s));
-    const hold = omen.value.x;
-    u.bird.value.set(x * (1 - hold), y * (1 - hold), heading * (1 - hold), mix(0.5, 0.6, hold));
-    const age = Math.max(0, rare),
-      part = smooth(3.4, 5.6, age),
-      join = smooth(9.6, 11.6, age);
-    u.flock.value.set(
-      part * (1 - join),
-      part * (1 - join),
-      part * (1 - join),
-      0.34 * Math.max(0, age - 4.2) * (1 - join),
-    );
-    w.view([0, 0, 10], [0, 0, 0], 39.8, 1);
-  });
-  w.hero = () => {
-    const { x, y } = u.lens.value;
-    return onGlass(w, 0.3 * x + 0.12 * Math.sin(0.24 * w.time), 0.1 * y, 0.6, -0.07 * w.time);
-  };
-  return w;
+  g.translate(0, 0, -deep + 0.03);
+  batch(
+    w,
+    g,
+    2,
+    /* glsl */ `
+    float flip=idx==0?1.:-1.;
+    inner=p;
+    vec3 n=normal;
+    mat2 m=turn(-turnOf);
+    p.xz=m*p.xz;n.xz=m*n.xz;
+    p.y+=${(FLOOR + R / 2).toFixed(3)};
+    facing=n;
+    upright=p;
+    p.y=floor_+flip*(p.y-floor_);
+    alpha=flip;
+  `,
+    {
+      order: -5,
+      code: light + 'varying vec3 inner,facing,upright;',
+      fragmentCode:
+        light +
+        /* glsl */ `
+      varying vec3 inner,facing,upright;
+      const vec2 sides[3]=vec2[3](vec2(.8660254,.5),vec2(-.8660254,.5),vec2(0.,-1.));
+      // What the glass sees: two tall lamps, the dark, the table.
+      vec3 studio_(vec3 d){
+        vec2 pane=abs(fract(vec2(d.x*4.2+.1,d.y*3.2+.35))-.5);
+        float window_=smoothstep(.46,.42,max(pane.x,pane.y))*smoothstep(.75,.6,abs(d.x-.18))*smoothstep(.62,.5,abs(d.y-.42))*step(.0,d.z);
+        float tall=smoothstep(.9,.5,abs(d.y-.25));
+        float lampA=smoothstep(.2,.13,abs(d.x+.62-.1*d.y))*tall*step(-.4,d.z);
+        float lampB=smoothstep(.06,.03,abs(d.x-.72))*tall;
+        float top=smoothstep(.86,.95,d.y);
+        vec3 c=mix(vec3(.004,.004,.01),dye[0]*.16,exp(-5.*d.y*d.y));
+        c+=mix(vec3(.75,.88,1.),dye[1],.3)*.42*window_*(.4+.6*d.y);
+        c+=vec3(1.,.95,.88)*(.62*lampA+.9*lampB+.55*top);
+        c+=dye[1]*.12*bell(5.*(d.y+.1));
+        return c;
+      }
+      float through(vec3 p,vec3 d,float ior,int channel){
+        // Into the glass, round inside it, and out.
+        vec3 n=vec3(0.);
+        float lines=0.,left_=1.;
+        for(int i=0;i<5;i++){
+          float t=9.;
+          for(int k=0;k<3;k++){
+            float s=dot(d.xy,sides[k]);
+            if(s>1e-4){float q=(${(R / 2).toFixed(3)}-dot(p.xy,sides[k]))/s;if(q<t&&q>-.05){t=q;n=vec3(sides[k],0.);}}
+          }
+          if(abs(d.z)>1e-4){float q=(sign(d.z)*${deep.toFixed(2)}-p.z)/d.z;if(q<t&&q>-.05){t=q;n=vec3(0.,0.,sign(d.z));}}
+          p+=d*max(t,.0);
+          // The other edges, seen through the glass.
+          vec3 to=${(R / 2).toFixed(3)}-vec3(dot(p.xy,sides[0]),dot(p.xy,sides[1]),dot(p.xy,sides[2]));
+          float z_=${deep.toFixed(2)}-abs(p.z),a=min(to.x,min(to.y,to.z)),b=max(min(to.x,to.y),min(max(to.x,to.y),to.z));
+          float second=max(min(a,z_),min(max(a,z_),b));
+          lines+=left_*smoothstep(.045,.012,second);
+          left_*=.55;
+          vec3 o=refract(d,-n,ior);
+          if(dot(o,o)>.01||i==4){
+            vec3 e=studio_(dot(o,o)>.01?o:d);
+            return (channel==0?e.r:channel==1?e.g:e.b)+.3*lines;
+          }
+          d=reflect(d,-n);
+        }
+        return 0.;
+      }
+    `,
+      fragment: /* glsl */ `
+      vec3 eye=cameraPosition;
+      if(alpha<0.)eye.y=2.*floor_-eye.y;
+      vec3 v=normalize(eye-upright),n=normalize(facing);
+      mat2 back=turn(turnOf);
+      vec3 vl=v,nl=n;
+      vl.xz=back*vl.xz;nl.xz=back*nl.xz;
+      float fres=.04+.96*pow(1.-sat(dot(n,v)),5.);
+      vec3 c;
+      for(int k=0;k<3;k++){
+        float ior=1.45+.07*float(k);
+        c[k]=through(inner,refract(-vl,nl,1./ior),ior,k);
+      }
+      c*=vec3(.82,.9,.95);
+      c+=studio_(reflect(-vl,nl))*(fres+.03);
+      // The edges are cut, and catch the light.
+      float cut=smoothstep(.985,.93,max(max(abs(nl.z),dot(nl.xy,sides[0])),max(dot(nl.xy,sides[1]),dot(nl.xy,sides[2]))));
+      c+=mix(vec3(1.),dye[2],.3)*cut*(.14+.3*light.x);
+      // It fills with white where the ray goes in, and glows when a bird does.
+      float in_=length((inner.xy-vec2(-.75,.26))*vec2(1.,1.)),out_=length(inner.xy-vec2(.75,.3));
+      float pass=bell(1.6*(light.z*.19-.15))*step(.01,light.z);
+      c+=vec3(1.,.97,.9)*light.x*(.3*exp(-3.6*in_)+.55*pass*exp(-1.6*in_));
+      float x=sat(.5-(inner.y-.3)*2.2);
+      c+=seventh(int(min(6.,x*7.)))*light.y*min(1.,light.z)*.2*exp(-3.4*out_);
+      float mirror_=alpha<0.?.2*exp(.5*(at.y-floor_)):1.;
+      gl_FragColor=vec4(c*mirror_,1.);
+    `,
+    },
+  );
+}
+
+// One ray in; seven out, that bend until they run side by side. Each is a string.
+function rays(w) {
+  sheet(
+    w,
+    16,
+    90,
+    1,
+    /* glsl */ `
+    int n=idx%8;
+    float down=idx<8?1.:-1.,x=st.y*2.-1.,s=st.x;
+    vec2 q,on;
+    vec3 c;
+    float wide=.075;
+    if(n==7){
+      // From the left edge, through the first face.
+      float X=mix(-15.,${gate[0].toFixed(2)},s);
+      q=vec2(X,${gate[1].toFixed(2)}+.085*(X-(${gate[0].toFixed(2)})));
+      on=vec2(1.,.085);
+      c=vec3(1.,.97,.9)*(.55+.8*spectrum[0])*light.x;
+      alpha=smoothstep(0.,.05,light.x*1.05-s);
+      wide=.1;
+    }else{
+      float X=mix(${gate[0].toFixed(2)},24.,s*s*.6+.4*s),k=float(n);
+      float f=sat((X-${exit[0].toFixed(2)})/${(wire - exit[0]).toFixed(2)});
+      float y=mix(${exit[1].toFixed(2)},2.3-.5*k,f*(1.5-.5*f*f));
+      float in_=smoothstep(${gate[0].toFixed(2)},${exit[0].toFixed(2)},X);
+      if(X<${exit[0].toFixed(2)})y=mix(${gate[1].toFixed(2)},${exit[1].toFixed(2)}-.045*(k-3.),in_);
+      else y-=.045*(k-3.)*(1.-f);
+      // The note that struck it still runs in it.
+      float age=struck[n];
+      y+=light.w*f*(.045*exp(-3.2*age)*sin(38.*age)*(.6+.4*sin(X*1.7+k))+.01*sin(1.3*clock+k));
+      q=vec2(X,y);on=vec2(1.,f<1.?.1*(2.3-.5*k):0.);
+      c=seventh(n)*(.6+1.5*spectrum[voice(n)]*spectrum[voice(n)]);
+      c=mix(vec3(.9),c,smoothstep(.1,.7,in_))*light.y;
+      alpha=smoothstep(0.,1.,light.z-(X-(${gate[0].toFixed(2)})))*mix(.35,1.,in_);
+      wide=mix(.075,.055,f);
+    }
+    on=normalize(on);
+    q+=vec2(-on.y,on.x)*x*wide;
+    p=vec3(q,-.12);
+    p.y=floor_+down*(p.y-floor_);
+    paint=c*(down<0.?.16:1.);
+  `,
+    {
+      order: 3,
+      material: additive,
+      code: light + 'uniform float struck[7];',
+      fragment: /* glsl */ `
+      float x=st.y*2.-1.;
+      gl_FragColor=vec4(paint*(bell(x*9.)*1.3+.2*bell(x*2.6)),alpha*smoothstep(1.,.8,abs(x)));
+    `,
+    },
+  );
+}
+
+// Where the birds have been when they wheel.
+function ribbons(w) {
+  sheet(
+    w,
+    14,
+    TRAIL - 1,
+    1,
+    /* glsl */ `
+    int k=idx%7,i=int(st.x*${TRAIL - 1}.+.5);
+    vec4 a=texelFetch(trail,ivec2(i,k),0),b=texelFetch(trail,ivec2(min(i+1,${TRAIL - 1}),k),0),
+      z=texelFetch(trail,ivec2(max(i-1,0),k),0);
+    vec3 on=z.xyz-b.xyz+vec3(1e-4,0.,0.);
+    p=a.xyz+normalize(cross(on,cameraPosition-a.xyz))*(st.y*2.-1.)*(.03+.2*sq(a.w));
+    if(idx>6)p.y=2.*floor_-p.y;
+    paint=seventh(k)*(.35+.9*spectrum[voice(k)])*(idx>6?.16:1.);
+    alpha=a.w*a.w*trailOn*smoothstep(0.,.1,st.x);
+  `,
+    {
+      order: 4,
+      material: additive,
+      code: light + 'uniform highp sampler2D trail;',
+      fragment:
+        'float x=st.y*2.-1.;gl_FragColor=vec4(paint*(.6*bell(x*2.)+.5*bell(x*8.)),alpha*smoothstep(1.,.7,abs(x)));',
+    },
+  );
+}
+
+const lamp = light + plumage;
+const show = /* glsl */ `
+  vec3 c=bird(at);
+  if(tint.a<1.)c*=tint.a*exp(1.1*(at.y-floor_));
+  gl_FragColor=vec4(c,1.);
+`;
+function birds(w) {
+  batch(
+    w,
+    dove(),
+    2 * cast,
+    /* glsl */ `
+    int k=idx%${cast};
+    vec4 s=spot[k],a=ahead[k],b=beatOf[k];
+    vec3 n;
+    p=limb(b.x,b.y,b.z,n);
+    eyeOn=part<.5?length(position.xy-vec2(.425,.078))+.2*step(abs(position.z),.02):1.;
+    pose(p,n,a.xyz,a.w);
+    p=s.xyz+p*s.w;
+    tint=vec4(mix(k<7?seventh(k)*1.05+.035:vec3(1.),vec3(.8,.8,.79),k<7?b.w:1.),1.);
+    if(idx>=${cast}){p.y=2.*floor_-p.y;tint.a=.22;}
+    if(s.w<.002)p=vec3(0.,0.,99.);
+    face=n;feather=plume;piece=part;
+  `,
+    {
+      order: -2,
+      code: `${light}uniform vec4 spot[${cast}],ahead[${cast}],beatOf[${cast}];${flight}`,
+      fragmentCode: lamp,
+      fragment: show,
+    },
+  );
+}
+
+function flock(w) {
+  batch(
+    w,
+    mote(),
+    FLOCK,
+    /* glsl */ `
+    vec4 own=A,more=C;
+    int k=idx%7;
+    float K=float(k),dice=fract(id*.618034),d2=fract(id*.754878),d3=fract(id*.569840);
+    float s=2.7*(flockAge-8.*(id/${FLOCK}.)-.5*dice)-0.;
+    vec3 a=way(K,s),b=way(K,s+.12);
+    float open=smoothstep(.0,3.,abs(s-9.3));
+    vec3 off=vec3((dice-.5)*.4,(d2-.5)*.24+.06*own.y,(d3-.5)*1.5+.2*own.x);
+    off.y+=.05*sin(2.*clock+id);
+    vec3 center=a+off*(.15+.85*open);
+    vec3 n;
+    p=limb((8.+3.*d3)*clock+id*2.4,.9,0.,n);
+    eyeOn=1.;
+    pose(p,n,normalize(b-a+vec3(1e-4,.05*sin(3.*clock+id)*.12,.0)),.2*own.z);
+    float end_=9.+1.25*bow_(K)+bow_(K)*1.95;
+    float size=(.36+.12*d2)*smoothstep(-.2,.6,s)*smoothstep(end_,end_-1.6,s)*mix(.45,1.,open);
+    p=center+p*size;
+    if(flockAge<0.||size<.002)p=vec3(0.,0.,99.);
+    float white=max(smoothstep(9.9,9.2,s),smoothstep(end_-3.4,end_-1.6,s));
+    float loud=spectrum[voice(k)];
+    tint=vec4(mix(seventh(k)*(.8+.6*loud)+.03,vec3(.95),white),1.);
+    face=n;feather=plume;piece=part<.5?0.:.7;
+  `,
+    {
+      order: -1,
+      code: `${light}${flight}
+      float bow_(float k){return ${bow(0).toFixed(2)}-.43*k;}
+      // The same way as in prism-play.js, with the ray before it.
+      vec3 way(float k,float s){
+        if(s<9.){
+          float x=${gate[0].toFixed(2)}-9.+s;
+          return vec3(x,${gate[1].toFixed(2)}+.085*(s-9.),0.);
+        }
+        s-=9.;
+        float R=bow_(k),first=1.25*R;
+        if(s<first){
+          float u=s/first;
+          vec2 p=sq(1.-u)*vec2(${exit[0].toFixed(2)},${exit[1].toFixed(2)})+2.*u*(1.-u)*vec2(1.02*R,-.95)+u*u*vec2(R*.645,floor_+R*.764);
+          return vec3(p,-.6*u);
+        }
+        float q=.87+(s-first)/R;
+        // White again at the far end.
+        R=mix(R,4.2,smoothstep(1.9,2.75,q));
+        return vec3(R*cos(q),floor_+R*sin(q),-.6);
+      }`,
+      fragmentCode: lamp,
+      fragment: /* glsl */ `
+      vec3 n=normalize(face),v=normalize(cameraPosition-at);
+      if(dot(n,v)<0.)n=-n;
+      float lam=sat(dot(n,normalize(vec3(-.35,.85,.5)))*.62+.38);
+      float quill=piece>.5?mix(.62,1.,smoothstep(-.4,.4,feather.x)):.95;
+      gl_FragColor=vec4(tint.rgb*quill*(.28+.75*lam),1.);
+    `,
+    },
+  );
 }

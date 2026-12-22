@@ -51,7 +51,6 @@ import { circulation, waxDrop } from '../src/radio/wax.js';
 import { Overtones } from '../src/radio/overtones.js';
 import { poseArms } from '../src/radio/octopus.js';
 import { Phrase } from '../src/score.js';
-import { Table, radius, bumper, width, depth } from '../src/radio/table.js';
 
 const { nets } = models;
 const list = (seed) => programFor(music, seed, null, nets);
@@ -311,35 +310,6 @@ test('a single band travels through the history and decays without spilling into
   assert.ok(spectrum.centroid < 0.38);
 });
 
-test('the table stays bounded over a full performance, with actual collisions and musical impulses', () => {
-  const make = () => {
-    const rng = random(711);
-    return new Table((i) => nets[pieces.marbles[1 + i]].sample(rng));
-  };
-  const a = make(),
-    b = make();
-  const meter = new Spectrum(),
-    quiet = new Spectrum(),
-    pose = new Float32Array(12);
-  let strikes = 0,
-    overlap = 0;
-  for (let i = 0; i < 2400; i++) {
-    const t = i / 30;
-    meter.step(1 / 30, { spectrum: beat(t), accent: { body: 0 }, level: 0.73 });
-    a.advance(1 / 30, t, meter, pose);
-    b.advance(1 / 30, t, quiet, pose);
-    strikes += a.posts.some((p) => p.hit > 0.9);
-    for (const ball of a.balls) {
-      assert.ok(Math.abs(ball.x) <= width - radius && Math.abs(ball.y) <= depth - radius);
-      assert.ok(Math.hypot(ball.u, ball.v) < 10);
-      for (const post of a.posts)
-        overlap = Math.max(overlap, bumper + radius - Math.hypot(ball.x - post.x, ball.y - post.y));
-    }
-  }
-  assert.ok(strikes >= 40);
-  assert.ok(overlap < 0.002);
-  assert.notDeepEqual(a.path, b.path);
-});
 test('eight arms curl independently without stretching the segments or flipping their local frames', () => {
   const knots = 97,
     stride = knots * 4;

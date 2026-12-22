@@ -22,7 +22,7 @@ import {
 // places that shake and draws the ones that do not. Violin makers do the same
 // with the back of a violin. So this plate is one. All figures on it are alike on
 // both sides, and so are animals from above; one grows out of the other.
-const table = -0.95;
+const table = -0.3;
 const key = new T.Vector3(-0.56, 0.62, -0.2).normalize();
 
 export const cymatics = gradual(function* (models, seed) {
@@ -129,13 +129,16 @@ export const cymatics = gradual(function* (models, seed) {
     const v = w.movement.pose,
       k = still ? 0.3 : 1,
       o = smooth(0, 1, show.wide),
-      c = smooth(0, 1, show.near);
+      stands = smooth(0, 1, show.stands),
+      c = smooth(0, 1, show.near) * (1 - stands);
     const turn =
       k * (0.26 * Math.sin(0.09 * t * plan.rotation + 2 * w.design[8]) + 0.1 * v[4]) * (1 - 0.5 * o) -
       0.12 * o;
-    const tilt = mix(0.98 + k * (0.1 * Math.sin(0.13 * t + 1) + 0.06 * v[5]) + 0.1 * c, 0.86, o);
-    const far = mix(4.75 - 0.1 * c + 0.2 * v[6], 6.4, o);
-    const at = [mix(0.0, 1.12, o), mix(0.12 + 0.22 * c, 0.1, o), mix(0.03, 0.12, o)];
+    const sway = k * (0.1 * Math.sin(0.13 * t + 1) + 0.06 * v[5]);
+    // A tree is looked at from where one stands, not from above.
+    const tilt = mix(mix(0.98 + sway + 0.1 * c, 0.42 + 0.5 * sway, stands), 0.86, o);
+    const far = mix(mix(4.3 + 0.25 * c + 0.2 * v[6], 5.0, stands), 5.7, o);
+    const at = [mix(0.0, 1.12, o), mix(mix(0.05 + 0.22 * c, 0.98, stands), 0.1, o), mix(0.03, 0.12, o)];
     const r = Math.cos(tilt) * far;
     w.view(
       [at[0] + r * Math.sin(turn), at[1] + far * Math.sin(tilt), at[2] + r * Math.cos(turn)],
@@ -164,7 +167,7 @@ export class Show {
     this.go = 1;
     this.high = 0.3;
     this.pace = 1.8;
-    this.time = this.shake = this.ring = this.near = this.wide = 0;
+    this.time = this.shake = this.ring = this.near = this.wide = this.stands = 0;
     this.stroke = this.lean = this.bowed = this.played = 0;
     this.beats = this.met = 0;
     this.nearly = this.widely = this.bowing = 0;
@@ -234,6 +237,7 @@ export class Show {
     const ease = (now, goal, rate) => now + (goal - now) * -Math.expm1(-rate * dt);
     this.near = ease(this.near, this.nearly, 0.9);
     this.wide = ease(this.wide, this.widely, 1.5);
+    this.stands = ease(this.stands, this.to.sand.kind === kinds.tree ? 1 : 0, 1.1);
     this.bowed = clamp(this.bowed + (this.bowing ? dt / 1.1 : -dt / 0.8));
     // Down bow and up bow, one for each long note.
     const sway = Math.sin(1.55 * this.time + 0.5 * Math.sin(0.8 * this.time));
@@ -366,18 +370,36 @@ function ground(w) {
     varnish +
       /* glsl */ `
     vec3 sky(vec3 ray,vec2 xy){
-      if(ray.y>-.02)return dye[0]*.01+vec3(.004,.004,.007);
+      // The workshop is dark behind the bench.
+      vec3 dark=vec3(.009,.0055,.005)+dye[0]*.014;
+      dark+=vec3(1.,.5,.2)*.02*bell(2.2*(xy.y-1.15))*bell(.9*(xy.x+.8));
+      if(ray.y>-.02)return dark;
       vec3 p=cameraPosition+ray*((${table.toFixed(2)}-cameraPosition.y)/ray.y);
-      // A dark cloth on the bench. The plate throws a soft shadow on it.
-      vec4 own=fieldAt(neuralB,field3,8,p.xz*1.3+salt);
-      float fold=fbm(p.xz*.8+own.xy*.12)+.4*fbm(p.xz*vec2(3.,2.)+7.);
-      float weave=.5+.5*sin(p.x*190.)*sin(p.z*190.);
-      weave=mix(weave,.5,smoothstep(.1,.5,fwidth(p.x*60.)));
-      vec3 cloth=mix(vec3(.02,.016,.022),dye[0]*.16+vec3(.02),fold)*(.8+.4*weave);
-      float pool=exp(-.085*dot(p.xz-vec2(-.6,-.3),p.xz-vec2(-.6,-.3)));
+      // Old boards, worn by the work.
+      vec4 own=fieldAt(neuralB,field3,8,p.xz*.7+salt);
+      float board=p.z/.78+.37,row=floor(board),f=fract(board);
+      vec2 q=vec2(p.x*.55+row*5.3,p.z*7.);
+      float near=1.-smoothstep(.004,.03,fwidth(p.z));
+      float rings=noise(vec2(q.x*1.3,q.y*.55+2.2*noise(q*vec2(.7,.25))));
+      float line_=.5+.5*sin(46.*rings+9.*own.x);
+      float pores=noise(vec2(p.x*9.+row*3.,p.z*120.));
+      vec3 oak=mix(vec3(.062,.03,.0155),vec3(.15,.082,.043),.25+.5*rings+.25*hash21(vec2(row,3.)));
+      oak*=1.-.3*line_*line_*(.4+.6*near)-.28*near*smoothstep(.55,.85,pores);
+      float seam=min(f,1.-f)*.78;
+      oak*=1.-.85*bell(seam/.007)-.25*bell(seam/.04);
+      oak*=.8+.35*fbm(p.xz*1.7+own.xy*.3);
+      float d2=dot(p.xz-vec2(-.5,-.1),p.xz-vec2(-.5,-.1));
+      float pool=exp(-.075*d2);
       vec2 s=(p.xz+keyWay.xz*(${(-table).toFixed(2)}/keyWay.y))/4.2+.5;
-      float shade=textureLod(plateMap,s,5.6).g*.6+textureLod(plateMap,s,7.).g*.4;
-      vec3 c=cloth*(.12+1.5*pool)*(1.-.93*shade);
+      float shade=textureLod(plateMap,s,4.2).g*.55+textureLod(plateMap,s,5.8).g*.45;
+      vec3 c=oak*(vec3(1.35,1.08,.8)*(.16+1.25*pool)+dye[0]*.35)*(1.-.88*shade);
+      // The lamp in the old polish, and grains that have hopped off.
+      vec3 back=reflect(ray,normalize(vec3(.05*(rings-.5),1.,.05*(pores-.5))));
+      c+=vec3(1.,.72,.45)*.05*pow(sat(dot(back,keyWay)),6.)*(1.-.8*shade)*(.6+.6*rings);
+      vec2 cell_=p.xz*70.;
+      float dot_=hash21(floor(cell_));
+      c+=vec3(.75,.6,.4)*step(1.-.022*exp(-.3*dot(p.xz,p.xz)),dot_)*bell(3.6*length(fract(cell_)-.5))*(.2+.6*pool)*(1.-.8*shade);
+      c=mix(c,dark,smoothstep(3.5,11.,length(p.xz-vec2(cameraPosition.x,0.))));
       // Sound leaves the plate.
       float r=length(p.xz*vec2(.8,1.));
       c+=dye[1]*.02*ring.z*bell(3.*sin(4.*r-9.*clock))*exp(-.5*r)*(1.-shade);
@@ -497,14 +519,22 @@ const alive = /* glsl */ `
       p.z+=a*(.4+tail);
       n.z+=a;
     }else if(kind==4){
-      // It grows out of the ground, and then there is wind in it.
-      float far=smoothstep(-1.5,1.5,p.x);
-      float gust=sin(1.1*act.y-1.6*p.x)+.5*sin(2.3*act.y+3.*p.z);
-      p.z+=act.z*act.x*.035*far*far*gust;
-      p.x+=act.z*act.x*.012*far*sin(1.7*act.y+4.*p.z);
-      float leaf=step(lie.z,.8);
-      p.y+=leaf*act.z*(.03+.05*act.x*abs(sin(3.1*act.y+dice*40.)))*dice;
-      n.xz+=leaf*.7*sin(vec2(4.,5.)*act.y+p.zx*30.);
+      // It grows out of the wood, the limbs after the trunk, and then there is wind in it.
+      float late=at.w-1.,leaf=step(-.9,lie.z);
+      float up_=smoothstep(.55*late,.55*late+.45,act.z);
+      float far=smoothstep(.3,2.3,p.y);
+      p*=up_*vec3(.4+.6*up_,1.,.4+.6*up_);
+      float gust=sin(1.1*act.y-1.4*p.y+.8*p.x)+.5*sin(2.3*act.y+3.*p.z);
+      p.xz+=act.x*far*vec2(.045,.03)*gust*up_;
+      p.y+=leaf*act.x*.02*sin(4.1*act.y+17.*p.x+11.*p.z);
+      n.xz+=leaf*.6*sin(vec2(4.,5.)*act.y+p.zx*30.);
+      // Now and then a leaf lets go. A grain is enough to show it.
+      if(leaf>.5&&fract(dice*71.3)>.985&&act.z>=1.){
+        float fall=fract(.11*act.y+dice*29.);
+        p.y=mix(p.y,.01,smoothstep(.15,.9,fall));
+        p.xz+=.5*fall*vec2(.7+.3*sin(5.*fall+dice*50.),.4*sin(9.*fall+dice*90.));
+      }
+      p.xz+=vec2(-.12,.1);
     }else if(kind==5&&at.w>1.5){
       float k=at.w-2.;
       float f=clamp((p.x-(${bridgeX.toFixed(2)}))/${(nutX - bridgeX).toFixed(2)},0.,1.);
@@ -576,6 +606,7 @@ function grains(w) {
     vec3 pale=mix(vec3(1.,.86,.62),dye[2],.3);
     vec3 tone=mix(pale,mix(dye[2],dye[1],smoothstep(.25,.7,lie.z)),smoothstep(.05,.45,lie.z)*.85);
     tone=mix(tone,dye[0]*1.3+vec3(.1,.05,.03),smoothstep(.72,1.,lie.z)*.8);
+    tone=mix(tone,vec3(1.,.7,.36),.7*sat(-4.*lie.z));
     tone=mix(tone,vec3(.62,.2,.055),sat(-lie.z));
     tone*=.72+.5*fract(dice*91.7);
     float lam=dot(n,keyWay);

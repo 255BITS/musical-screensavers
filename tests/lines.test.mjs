@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Knot, samples, wide } from '../src/radio/knot.js';
 import { gallop, points, strides } from '../src/radio/horse.js';
 import { intervals, interval } from '../src/radio/harmonograph.js';
-import { figure, pen, laps, nibs } from '../src/radio/rosette.js';
+import { cast, frames, names, samples as steps, sketchbook } from '../src/radio/harmonograph-figures.js';
+import { finish } from '../src/gradual.js';
 
 const still = (x, y, z) => [x, y, z];
 const row = (knot, n, i) => [...knot.data.subarray(4 * (samples * n + i), 4 * (samples * n + i) + 4)];
@@ -78,23 +79,35 @@ test('the pendulums swing in the interval between the two loudest voices', () =>
   assert.ok(intervals.includes(interval(new Float32Array(12))));
 });
 
-test('the drawing has a petal for every swing, and the twelve pens draw one line', () => {
-  const rng = () => 0.5;
-  for (const ratio of intervals)
-    for (const count of [0, 2]) {
-      const f = figure(ratio, new Float32Array(12), new Float32Array(4), count, rng);
-      for (let k = 1; k < nibs; k++) {
-        const [a, b] = [pen(f, k - 1, laps), pen(f, k, 0)];
-        assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9);
+test('every figure is drawn with the same strokes in every phase', () => {
+  const book = finish(sketchbook());
+  assert.equal(book.length, 4 * steps * frames * names.length);
+  assert.ok(book.every(Number.isFinite));
+  for (const [f, name] of names.entries()) {
+    const kinds = cast[name](0).map(([kind]) => kind);
+    for (let k = 0; k < frames; k++) {
+      assert.deepEqual(
+        cast[name](k / frames).map(([kind]) => kind),
+        kinds,
+      );
+      const at = 4 * steps * (f * frames + k),
+        next = 4 * steps * (f * frames + ((k + 1) % frames));
+      for (let i = 0; i < steps; i++) {
+        // It fits its card, and the last picture runs on into the first.
+        assert.ok(
+          Math.abs(book[at + 4 * i]) < 1.4 && book[at + 4 * i + 1] > -0.3 && book[at + 4 * i + 1] < 1.8,
+        );
+        assert.ok(
+          Math.hypot(book[at + 4 * i] - book[next + 4 * i], book[at + 4 * i + 1] - book[next + 4 * i + 1]) <
+            0.5,
+        );
+        // Two points on one stroke are close together.
+        if (i && book[at + 4 * i + 2] && book[at + 4 * i - 2])
+          assert.ok(
+            Math.hypot(book[at + 4 * i] - book[at + 4 * i - 4], book[at + 4 * i + 1] - book[at + 4 * i - 3]) <
+              0.08,
+          );
       }
-      const n = 2400;
-      const reach = Array.from({ length: n }, (_, i) => Math.hypot(...pen({ ...f, drift: 0 }, 0, i / n)));
-      assert.ok(Math.max(...reach) < 1.12, 'it stays on the table');
-      if (!f.circle) continue;
-      // The figure is round: far out once for every swing of either pendulum.
-      let petals = 0;
-      for (let i = 0; i < n; i++)
-        if (reach[i] > reach[(i + n - 1) % n] && reach[i] >= reach[(i + 1) % n] && reach[i] > 0.9) petals++;
-      assert.equal(petals, ratio[0] + ratio[1]);
     }
+  }
 });

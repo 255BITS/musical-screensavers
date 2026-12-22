@@ -1,9 +1,11 @@
 import * as T from 'three';
-import { studio, sheet, scatter, backdrop } from './stage.js';
+import { studio, sheet, scatter, backdrop, batch } from './stage.js';
 import { uniform } from '../world.js';
 import { clamp, mix, smooth } from '../random.js';
 import { squadron } from './encounters.js';
 import { omens } from './dream.js';
+import { gradual } from '../gradual.js';
+import { turtleGLSL, turtleParts } from './pelagic-turtle.js';
 import { stations, bodiesGLSL, RAY, WHALE, TURTLE } from './pelagic-bodies.js';
 import { seaGLSL, hideCode, rayHide, whaleHide, turtleHide } from './pelagic-skin.js';
 
@@ -18,13 +20,13 @@ const clear = [1.35, 1.75, 1.25]; // water under the belly
 const ways = {
   [RAY]: [0.05, 0.02, 0.1, 0.5, 0.15, 0.125],
   [WHALE]: [0.02, 0.4, 0.13, 0.6, 0.16, 0.085],
-  [TURTLE]: [0.02, 0.5, 0.07, 0.97, 0.2, 0.165],
+  [TURTLE]: [0.02, 0.2, 0.05, 0.93, 0.27, 0.17],
 };
 const levels = 6;
 
-export function manta(models, seed) {
+export const manta = gradual(function* (models, seed) {
   const w = studio(models, seed, 'manta', { bloom: 0.11, exposure: 0.98 });
-  w.palette([0x0b5fc4, 0x16a8dc, 0xb8fbf4], [0x3a3fc4, 0x3f9be8, 0xd6f0ff], [0x0a5f9e, 0x1fc4cc, 0xe8ffdc]);
+  w.palette([0x0a5590, 0x1595b8, 0xbdf6ea], [0x24489c, 0x3488c4, 0xd0ecff], [0x075a80, 0x1c9db4, 0xdafff0]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const group = squadron(w.design);
   const hand = group.lead,
@@ -80,7 +82,8 @@ export function manta(models, seed) {
       play.pull = 0.001;
     }
   });
-  animals(w);
+  animals(w, yield* turtleParts());
+  yield;
   garden(w);
   company(w);
 
@@ -156,7 +159,7 @@ export function manta(models, seed) {
     u.swimmer.value.set(at[2].x - focus.x, at[2].y - focus.y, at[2].z - focus.z, f);
     const beat = play.prior > play.beat ? play.beat : mix(play.prior, play.beat, fraction);
     u.swell.value.set(zoom, 0.42 * tower, tower, beat);
-    u.reachOfView.value = mix(mix(34, 40, Math.sin(Math.PI * f)), 82, tower);
+    u.reachOfView.value = mix(mix(25, 31, Math.sin(Math.PI * f)), 74, tower);
 
     const slow = still ? 0.4 : 1;
     const az = mix(
@@ -178,7 +181,7 @@ export function manta(models, seed) {
     return { at: [x, y, z], radius: 2.2, turn: 0 };
   };
   return w;
-}
+});
 const focusStep = new T.Vector4();
 const skinVaryings = /* glsl */ `
   varying vec3 nrm;
@@ -190,7 +193,7 @@ const skinVaryings = /* glsl */ `
   flat varying int limb;
 `;
 
-function animals(w) {
+function animals(w, turtle) {
   // The normal of a curved surface from two neighbors on it.
   const skinned = (body, slot, limb = '-1') => /* glsl */ `
     slot=${slot};
@@ -219,7 +222,33 @@ function animals(w) {
   sheet(w, 2, 128, 200, skinned('whaleBody', `${2 * WHALE}+idx%2`), hides(whaleHide));
   sheet(w, 8, 24, 90, skinned('whaleLimb', `${2 * WHALE}+idx%2`, 'idx/2'), hides(whaleHide));
   sheet(w, 2, 160, 80, skinned('turtleBody', `${2 * TURTLE}+idx%2`), hides(turtleHide));
-  sheet(w, 12, 32, 60, skinned('turtleLimb', `${2 * TURTLE}+idx%2`, 'idx/2'), hides(turtleHide));
+  sheet(w, 2, 16, 12, skinned('turtleTail', `${2 * TURTLE}+idx%2`).replace('limb=-1', 'limb=5'), hides(turtleHide));
+  turtle.forEach((solid, i) =>
+    batch(
+      w,
+      solid,
+      i ? 4 : 2,
+      /* glsl */ `
+    slot=${2 * TURTLE}+idx%2;
+    limb=${i ? 2 * i - 1 : 0}+idx/2;
+    species=${TURTLE};
+    how=state[slot];
+    vec4 seat=place[slot];
+    big=seat.w;
+    float side=idx/2==1?-1.:1.;
+    hide=position*vec3(side,1.,1.);
+    if(big<.02||big>1400.)p=vec3(0.,0.,1e5);
+    else{
+      vec3 a=normalize(cross(normal,abs(normal.y)<.8?vec3(0.,1.,0.):vec3(1.,0.,0.))),b=cross(normal,a);
+      p=turtleBend(limb,position,how);
+      vec3 da=turtleBend(limb,position+.004*a,how)-p,db=turtleBend(limb,position+.004*b,how)-p;
+      nrm=cross(da,db)*1e5*vec3(side,1.,1.);
+      p=seat.xyz+p*vec3(side,1.,1.)*big;
+    }
+  `,
+      { ...hides(turtleHide), code: code + turtleGLSL },
+    ),
+  );
 }
 
 // What grows on the ground: sponges, brain corals and barnacles. When the sand
@@ -228,8 +257,8 @@ function garden(w) {
   sheet(
     w,
     520,
-    18,
-    9,
+    26,
+    10,
     /* glsl */ `
     slot=grown[idx%2];
     vec4 seat=place[slot];
@@ -278,7 +307,7 @@ function garden(w) {
     if(seat.w<3.||seat.w>400.)p=vec3(0.,0.,1e5);
     big=seat.w;
     vec3 hueA=mix(vec3(.9,.16,.1),vec3(.95,.42,.08),step(.5,fract(clump*.27)));
-    vec3 hueB=mix(vec3(.4,.13,.42),vec3(.9,.3,.36),step(.5,fract(clump*.31)));
+    vec3 hueB=mix(vec3(.3,.12,.34),vec3(.82,.3,.34),step(.5,fract(clump*.31)));
     paint=mix(hueA,hueB,step(.5,fract(clump*.73)));
     paint=sort>=.72?vec3(.66,.6,.5):paint*(.55+.5*luck);
     paint*=k>.72&&sort!=.5&&(sort<.4||sort>=.72)?.22:1.;
@@ -291,7 +320,15 @@ function garden(w) {
       fragment: /* glsl */ `
       vec3 n=normalize(nrm);
       float maze=sin(38.*hide.x+3.*sin(19.*hide.y+4.*hide.x))*sin(26.*hide.y+2.*sin(31.*hide.x));
-      vec3 skin=paint*(.8+.28*(hide.z<.4?sin(60.*hide.x):maze))+.12*smoothstep(.55,.7,hide.y)*step(hide.z,.4);
+      float tube=step(hide.z,.4);
+      // Ribs with pores between them, a dark foot, and a pale lip.
+      vec2 pore=vec2(hide.x*40.,hide.y*26.);
+      pore.x+=.5*mod(floor(pore.y),2.);
+      vec2 den=fract(sin(floor(pore)*mat2(12.7,31.1,26.9,18.3))*43.7);
+      float hole=smoothstep(.1,.34,length(fract(pore)-.32-.36*den)+.25*den.x*den.y);
+      float ribs=.62+.2*sin(60.*hide.x+2.*sin(9.*hide.y))+.26*hole;
+      vec3 skin=paint*mix(.8+.28*maze,ribs*mix(.45,1.1,smoothstep(0.,.5,hide.y)),tube);
+      skin=mix(skin,paint*.6+vec3(.34,.3,.26),tube*bell((hide.y-.7)*13.));
       gl_FragColor=vec4(inWater(skin,n,.25,paint*alpha*.35*smoothstep(.2,.7,hide.y)),1.);
     `,
     },

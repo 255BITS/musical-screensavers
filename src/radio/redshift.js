@@ -1,411 +1,493 @@
+// A film strip with a hare in every picture. The lamp goes on and they run; one of them
+// stops, sees us, and jumps out of his film. He runs along another strip, then back
+// through all the films there are, and in the end it was a matinee for hares.
 import * as T from 'three';
-import { clamp, mix, TAU } from '../random.js';
-import { studio, backdrop, sheet, batch, additive } from './stage.js';
-import { concourse } from './encounters.js';
-import { heavens } from './sky.js';
+import { gradual } from '../gradual.js';
+import { clamp, mix, smooth, wrap } from '../random.js';
+import { noCull, shader, uniform } from '../world.js';
 import { omens } from './dream.js';
-import { filmStrip, filmGLSL } from './redshift-film.js';
+import { concourse } from './encounters.js';
+import { Skin, spineTexture, unit } from './hide.js';
+import { heavens } from './sky.js';
+import { backdrop, batch, scatter, sheet, studio } from './stage.js';
+import { hare, lines, rig, stations } from './redshift-hare.js';
+import {
+  bowed,
+  coatFragment,
+  coatVertex,
+  ground,
+  houseGLSL,
+  pictureGLSL,
+  pitch,
+  road,
+  skinFragment,
+  skinVertex,
+  stripGLSL,
+  voidGLSL,
+} from './redshift-glsl.js';
 
-const ease = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
+const { abs, cos, exp, floor, max, PI, sin } = Math;
+const ease = (k) => k * k * k * (k * (6 * k - 15) + 10);
+// A hare in a picture, and one that got out.
+const small = 0.42,
+  large = 0.56,
+  lane = 4,
+  inside = -0.72;
+// Where the others run when they all get out: beside him and behind.
+const places = [
+  [-5.6, 2.5],
+  [-5, 5.6],
+  [-10.8, 4.2],
+  [5.2, 2.4],
+  [-15.6, 2.6],
+];
 
-// The walls of this tunnel are strips of film. Slowly they go by as pictures,
-// each one a little further on than the last. At speed the pictures stand still
-// beside us and what is on them starts to run, as in a tunnel of the subway.
-export function redshift(models, seed) {
-  const w = studio(models, seed, 'redshift', { bloom: 0.161 });
-  const passage = concourse(w.design);
-  if (passage.hall === 2) w.palette([0x13efc9, 0x384597, 0xffc655], [0xf6bb42, 0x6d145b, 0x5ceafa]);
-  else if (passage.hall === 1) w.palette([0xc6efff, 0x6552c8, 0xff8d55], [0x85fcfc, 0x16499a, 0xf7b04c]);
-  else
-    w.palette([0x34e5ff, 0x4522c2, 0xff5341], [0x87ffd9, 0x1126ba, 0xff9c15], [0x329bff, 0xdb1a7a, 0xffd66e]);
-  const { hall, side, fold, twist, tilt, speed } = passage;
-  w.uniforms.passage = { value: new T.Vector4(hall, fold, twist * side, speed) };
-  w.uniforms.outlook = { value: new T.Vector2(side, tilt) };
-  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const omen = omens(w, { rest: 40, first: 13, rise: 1.6, hold: 9, fall: 2 });
-  const ride = travel(w, still);
-  filmStrip(w);
-  backdrop(
-    w,
-    `${heavens}
-    uniform vec4 passage;
-    uniform vec2 outlook;
-    vec3 sky(vec3 ray,vec2 xy){
-      float r=length(ray.xy);
-      vec3 c=heavens(ray)+dye[1]*.33*bell(12.*r)+dye[0]*.19*bell(43.*r);
-      if(passage.x!=1.)return c*.5;
-      // An orbit seen through successive windows. The view belongs
-      // to the sky so the horizon cannot rotate with the carriage.
-      vec2 uv=ray.xy/max(.31,-ray.z);
-      vec2 center=vec2(outlook.x*(1.16+.21*sin(.14*swift)),outlook.y+.23*cos(.17*swift));
-      vec2 q=turn(.28*outlook.x+.26*outlook.y)*(uv-center)/.83;
-      float d=length(q);
-      float air=bell(8.*(d-1.));
-      c+=mix(dye[0],dye[1],.31)*air*.63;
-      if(d<1.){
-        vec3 n=vec3(q,sqrt(max(0.,1.-d*d)));
-        vec2 p=q+vec2(.12*swift,.17*n.z);
-        float gas=fbm(p*vec2(4.2,12.));
-        float bands=.5+.5*cos(23.*p.y+2.75*gas+.61*n.x);
-        float day=sat(dot(n,normalize(vec3(-.73*outlook.x,.67,-.24))));
-        vec3 land=mix(dye[1]*.39,dye[2],sat(.96*gas+.34*bands));
-        c=mix(vec3(.006,.011,.039),land,.096+.88*day)+.43*air*dye[0];
-      }
-      float satellite=length(uv+center*.67)-.133;
-      c+=dye[2]*.59*bell(61.*satellite);
-      if(satellite<0.) c=mix(c,vec3(.012,.008,.031),smoothstep(.0,.009,-satellite));
-      return c;
-    }`,
-  );
-  // Twelve faces run on separate bands. The center of the passage
-  // follows a smooth rail and the carriage leans into each turn.
-  const rail = /* glsl */ `
-    uniform vec4 passage,ride;
-    vec3 route(float z,float facet,float radius,float side){
-      float a=(facet+.5)*tau/12.+passage.z*sin(z*.058+swift*.18)+.2*lens.w+.037*wash.y+.024*tideOut.y+.029*lean.z;
-      a+=passage.y*2.33*sin(.097*z+.29*swift);
-      // A concertina motion down the tunnel. Sample by depth so
-      // adjacent faces still share both corners.
-      vec3 foldWave=chordAt((3.-z)*.016,.089*z);
-      a+=.032*foldWave.y+.026*strain().y*sin(.29*z+.73*swift);
-      radius+=-.16*foldWave.x+.047*mass.x*sin(.37*z+2.14*swift)+.094*wash.z;
-      vec2 center=vec2(1.3*sin(z*.064+.41*swift),.86*cos(z*.076+.31*swift));
-      // Interpolate between the two radii at shared corners. All
-      // twelve faces meet even when alternate vertices fold inward.
-      float fold=(passage.y+.024*foldWave.z)*cos(facet*pi);
-      vec2 pos=turn(a)*vec2(1.-fold*side,(side-fold)*.26794919)*radius;
-      return vec3(pos+center,z);
-    }
-  `;
-  sheet(
-    w,
-    12,
-    4,
-    152,
-    /* glsl */ `
-    p=route(7.-st.y*123.,id,4.9,2.*st.x-1.);
-    paint=mix(dye[0],dye[2],smoothstep(-.08,.08,C.x+A.z+.44*movement.z));
-    alpha=lightBand(idx);
-    // Birds overhead, fish below and hares on both sides, all of them upright.
-    float place=(id+.5)*tau/12.;
-    lane=vec4(sin(place)>.6?1.:sin(place)<-.6?2.:0.,cos(place)>0.?1.:-1.,fract(id*.618),0.);
-  `,
-    {
-      code: rail + 'varying vec4 lane;',
-      fragmentCode: rail + filmGLSL + walls,
-      material: { transparent: hall === 1, side: T.DoubleSide },
-      order: -1,
-      fragment: 'gl_FragColor=wall();',
-    },
-  );
-  batch(
-    w,
-    new T.BoxGeometry(),
-    12 * 23 * 2,
-    /* glsl */ `
-    int face=(idx/2)%12;
-    int kind=idx%2;
-    float f=float(face), ring=float(idx/24);
-    float z=5.-mod(ring*5.-ride.x,115.);
-    float strength=beat(face);
-    vec3 q=position;
-    float r=kind==0?4.74+q.y*.4:4.5+q.y*.05;
-    // At speed the ribs are a blur. They sink into the wall and leave the film.
-    r+=.55*ride.z;
-    q.z*=1.-ride.z;
-    r-=.05*strength+.036*mass[face%3]+.04*movement.x;
-    p=ride.z>.86?vec3(0.,0.,99.):route(z+q.z*(kind==0?.5:.15),f,r,2.02*q.x);
-    vec3 hue=mix(dye[0],dye[2],smoothstep(-.43,.53,A.x+.71*D.z+.43*movement.z));
-    float d=smoothstep(14.,106.,-p.z);
-    float hot=.394*strength+.391*crest(f/12.)+.49*glintHit[face%3]+.073*punch.y;
-    paint=mix(vec3(.024,.046,.081)*(.88+.39*normal.z),hue*(.6+.5*F.y)*shimmer(hot),float(kind));
-    if(passage.x==1.)paint*=mix(1.26,.82,float(kind));
-    paint=mix(paint,dye[1]*.14,d);
-    alpha=float(kind);
-  `,
-    {
-      code: rail,
-      fragment: `
-    float rim=min(min(st.x,1.-st.x),min(st.y,1.-st.y));
-    gl_FragColor=vec4(max(paint,vec3(0.))+vec3(.093,.156,.29)*bell(rim*35.)*(1.-alpha),1.);
-  `,
-    },
-  );
-  // Widen distant trails in proportion to their depth and conserve
-  // their energy. A subpixel ribbon otherwise vanishes for a whole
-  // frame each time its center falls between two pixel centers.
-  w.uniforms.railHeight = { value: 720 };
-  const trails = sheet(
-    w,
-    1700,
-    1,
-    4,
-    /* glsl */ `
-    float z=5.-mod(120.*fract(id*.3821)-ride.x*1.31,120.);
-    float k=fract(id*.1637);
-    float dist=3.1+1.1*k+.27*E.y;
-    float taper=.012*(.16+st.y)*(.92+.27*D.w);
-    float a=mod(id,12.)+.43*C.y+.15*B.x;
-    float atZ=z+(st.y-1.)*(1.+.8*A.z+1.1*mass.x)*(1.+9.*ride.z);
-    float width=max(taper*1.78,21.*max(1.,-atZ+.6)/(dist*railHeight*projectionMatrix[1][1]));
-    p=route(atZ,a,dist,(st.x-.5)*width);
-    // Light that comes towards us is blue, light that falls behind is red.
-    paint=mix(dye[0],dye[2],sat(.52+.73*B.y+.31*F.w));
-    paint=mix(paint,atZ<-9.?vec3(.35,.6,1.3):vec3(1.3,.42,.22),.55*ride.y);
-    alpha=(.5+.61*lightBand(idx)+.21*glintHit.z)*st.y*smoothstep(-87.,-22.,z)*taper/width;
-    alpha*=1.-.5*ride.y;
-  `,
-    {
-      code: rail + 'uniform float railHeight;',
-      material: additive,
-      fragment: `
-      float kernel=(1.-smoothstep(.04,.5,abs(st.x-.5)))*1.85;
-      gl_FragColor=vec4(paint,kernel*alpha);`,
-    },
-  );
-  escape(w, rail, side, hall, still);
-  trails.onBeforeRender = (renderer) => {
-    w.uniforms.railHeight.value = (renderer.getRenderTarget() || renderer.domElement).height;
-  };
-  w.updates.push((_, fraction) => {
-    const v = w.movement.pose;
-    const look = side * ride(fraction);
-    const x = 1.3 * Math.sin(0.41 * w.time),
-      y = 0.86 * Math.cos(0.31 * w.time);
-    const eye = [x + 0.5 * v[4] - 1.7 * look, y + 0.4 * v[5], 0.6];
-    // Ahead the rail bends away. Beside us the film is square to the eye.
-    const yaw = 1.12 * look;
-    const ahead = [
-      1.3 * Math.sin(0.41 * w.time - 0.77) - eye[0],
-      0.86 * Math.cos(0.31 * w.time - 0.92) - eye[1],
-      -12.6,
-    ];
-    const turned = 12.6 * Math.sin(yaw) + ahead[0] * Math.cos(yaw);
-    w.view(
-      eye,
-      [
-        eye[0] + turned,
-        eye[1] + ahead[1] * (1 - Math.abs(look)),
-        eye[2] - 12.6 * Math.cos(yaw) + ahead[0] * Math.sin(yaw) * 0.3,
-      ],
-      mix(73 + 6 * v[6], 62, Math.abs(look)),
-      1.01,
+class Hare {
+  constructor(w, { skin, coat }) {
+    const { put, texture } = spineTexture(stations, lines);
+    Object.assign(this, { put, texture });
+    const own = (this.own = {
+      spine: uniform(texture),
+      skull: uniform(new T.Vector3()),
+      ahead: uniform(new T.Vector3()),
+      over: uniform(new T.Vector3()),
+      stand: uniform(new T.Vector4()),
+      state: uniform(new T.Vector4()),
+      roll: uniform(0),
+    });
+    const u = { ...w.uniforms, ...own },
+      both = { side: T.DoubleSide, forceSinglePass: true };
+    this.group = new T.Group();
+    this.group.add(
+      noCull(skin, shader(u, skinVertex, skinFragment, both), 0),
+      noCull(coat, shader(u, coatVertex, coatFragment, both), 1),
     );
-    // Gravity follows the hare once round the tunnel.
-    const age = omen.value.y;
-    if (age > 0 && !still) {
-      w.camera.rotateZ(-side * TAU * ease((age - 1.4) / 9));
-      w.camera.updateMatrixWorld();
-    }
-  });
-  return w;
+    w.scene.add(this.group);
+  }
+  draw(pose, [x, y, z], free, [film, held, lids, gaze], roll = 0) {
+    const { own } = this,
+      { skull, fwd, up } = rig(this.put, pose);
+    this.texture.needsUpdate = true;
+    own.skull.value.set(...skull);
+    own.ahead.value.set(...fwd);
+    own.over.value.set(...up);
+    own.stand.value.set(x, y, z, mix(small, large, free));
+    own.state.value.set(film, held, lids, gaze);
+    own.roll.value = roll;
+  }
 }
 
-// Slow, then fast enough for the film to run, then slow again. A strong beat in
-// a slow stretch opens the throttle early.
-// ride = (distance, how far the film has come alive, blur, time on the film)
-function travel(w, still) {
-  const uniformRide = (w.uniforms.ride = { value: new T.Vector4() });
-  const slow = still ? 1.2 : 3,
-    fast = still ? 9 : 44;
-  let speed = slow,
-    way = 40 * w.rng(),
-    clock = 0,
+export const redshift = gradual(function* (models, seed) {
+  const w = studio(models, seed, 'redshift', { bloom: 0.12, exposure: 0.95 });
+  w.palette([0xffb45e, 0xd8482c, 0x7fb4ff], [0xff9a4a, 0xb8305c, 0x8fd0ff], [0xffd08a, 0xc83a2a, 0x9a9cff]);
+  const { design: v, rng, uniforms: u } = w,
+    { hall, side } = concourse(v);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  u.reel = uniform(new T.Vector4());
+  u.anchor = uniform(new T.Vector4(0, road, 0, 1));
+  u.runner = uniform(new T.Vector3());
+  // Who throws a shadow: 0 all, 1 only the hare that got out, -1 all but him.
+  u.shade = uniform(new T.Vector2());
+  const omen = omens(w, {
+    rest: 42,
+    first: 12,
+    rise: 1.4,
+    hold: 8,
+    fall: 2,
+    ready: () => act === 'road' && age < 2.5,
+  });
+  backdrop(w, voidGLSL(heavens));
+  const screen = (o, n, order, material = {}) =>
+    sheet(w, 1, n, n === 1 ? 1 : 2, o.vertex, { ...o, order, material: { side: T.DoubleSide, ...material } });
+  screen(pictureGLSL, 90, -3);
+  screen(stripGLSL(false), 90, -2);
+  const way = screen(stripGLSL(true), 120, -1);
+  const house = screen(houseGLSL, 1, 3, { transparent: true });
+  const parts = yield* hare.steps();
+  yield;
+  const crowd = audience(w);
+  motes(w);
+  yield;
+  const hero = new Hare(w, parts),
+    others = places.map(() => new Hare(w, parts));
+
+  // The picture he lives in. cx: where the camera looks; run: how far the films have run.
+  let home = 0,
+    film = [3, 1, 0][hall],
+    splice = 1e6,
+    act = 'pictures',
     age = 0,
-    running = false,
-    span = 6.5,
-    look = 0,
+    reel = 0,
+    phase = 0,
+    run = 0,
+    beatAge = 9,
+    bed = 0,
+    from = -2.2 * pitch,
+    goal = 0,
+    speed = 0,
+    hop = 9,
+    lamp = 0.4,
+    shut = 0,
+    out = 0,
+    sit = 0,
+    turn = 0,
     alive = 0,
-    bed = 0;
-  const last = { way, clock, look, alive };
-  w.simulations.push((dt) => {
-    Object.assign(last, { way, clock, look, alive });
-    const { punch } = w.meter.response,
-      hit = 0.6 * punch[0] + 0.4 * punch[3];
-    bed += (hit - bed) * -Math.expm1(-1.5 * dt);
-    age += dt;
-    if (age > span || (!running && age > 4.5 && hit - bed > 0.3)) {
-      running = !running;
-      age = 0;
-      span = running ? 13 + 4 * w.rng() : 7.5 + 3 * w.rng();
+    blink = 9,
+    wait = 3,
+    level = road - 9;
+  const at = { x: 0, y: ground, z: inside, roll: 0, cam: -2.2 * pitch };
+  const now = () => ({ ...at, phase, run, lamp, shut, sit, turn, alive, level, reel });
+  // The camera and what it looks at, both from at.cam.
+  const shot = [1.2 * side, 0.35, 12.2, 0, -0.1, -0.4];
+  let last = now(),
+    lastShot = shot.slice();
+  const aims = () => {
+    const { pose } = w.movement,
+      drift = (still ? 0.3 : 1) * (0.05 * sin(0.31 * w.time) + 0.03 * pose[4]),
+      tall = 0.25 * pose[5];
+    if (act === 'house' && age > 0.9 && age < 13.4) return [1.6 * side + 10 * drift, 1.7, 16.2, 0, -0.3, 0];
+    if (act === 'leap') return [3.4, 1.4 + tall, 14.2, 0.2, -0.9, 1];
+    if (act === 'road') {
+      // Beside him, then ahead of him, then over his shoulder.
+      const angle = mix(0.2, 0.95, smooth(0.3, 4, age)) - 1.3 * smooth(6, 10, age) + drift,
+        far = mix(10, 8.4, smooth(0, 3, age)) + 0.7 + 2.6 * out,
+        focus = [at.x - at.cam + 0.45, road + 2.05 + 0.7 * (at.y - road), lane];
+      return [
+        focus[0] + far * sin(angle),
+        focus[1] + 1.7 + 1.2 * smooth(6, 9, age) + 0.7 * out + tall,
+        focus[2] + far * cos(angle),
+        ...focus,
+      ];
     }
-    const show = w.uniforms.omen.value.x > 0;
-    const goal = running || show ? fast : slow * (1 + 0.6 * w.meter.drive);
-    speed += (goal - speed) * -Math.expm1(-dt * (goal > speed ? 0.75 : 1.1));
-    way += speed * dt;
-    clock += dt * (0.95 + 0.5 * w.meter.drive);
-    alive = ease((speed / fast - 0.22) / 0.4);
-    const aim = show ? 0 : alive * (still ? 0.5 : 1);
-    look += (aim - look) * -Math.expm1(-dt * (show ? 2.2 : 0.95));
-  });
-  return (fraction) => {
-    const at = (key, now) => mix(last[key], now, fraction);
-    const on = at('alive', alive);
-    uniformRide.value.set(at('way', way), on, on, at('clock', clock));
-    return at('look', look);
+    return [1.2 * side + 9 * drift, 0.35 + tall, act === 'alive' && age > 3 ? 10.6 : 12.2, 0, -0.1, -0.4];
   };
-}
-
-const walls = /* glsl */ `
-varying vec4 lane;
-uniform vec4 omen;
-const vec2 panel=vec2(5.,2.63);
-float pane(float u,float x){
-  vec2 k=abs((vec2(fract(u/5.),x)-.5)*panel)-vec2(2.13,.97);
-  return length(max(k,0.))+min(max(k.x,k.y),0.)-.16;
-}
-// One picture at u along the wall: distances to the outline, the trunk, the eye.
-vec3 shot(float u,float phase){
-  vec2 q=vec2(fract(u/5.)-.5,(st.x-.5)*lane.y)*panel*.575;
-  return frameAt(lane.x,phase,q);
-}
-// The same a little higher up. The difference tells how the back faces the light.
-float above(float u,float phase){
-  vec2 q=vec2(fract(u/5.)-.5,(st.x-.5)*lane.y)*panel*.575+vec2(-.012,.03);
-  return frameAt(lane.x,phase,q).x;
-}
-vec4 wall(){
-  float u=-at.z,passing=u+ride.x,beside=u-.35*ride.w;
-  float fwU=fwidth(u),fw=clamp(max(fwU,fwidth(st.x)*2.63),.004,.2);
-  float live=ride.y,smear=2.6*live;
-  // The frame of a window: it streaks past, or stands still with its picture.
-  float edgeA=0.,inkA=0.;
-  vec3 now=vec3(9.);
-  float up=0.;
-  if(live<1.){
-    for(int i=0;i<4;i++){
-      float v=passing+smear*(float(i)*.25);
-      edgeA+=.25*smoothstep(-fw,fw,pane(v,st.x));
-      vec3 d=shot(v,floor(v/5.)/16.);
-      inkA+=.25*smoothstep(fw*.6,-fw*.6,d.x);
-      if(i==0){now=d;up=above(v,floor(v/5.)/16.)-d.x;}
+  const filmAt = (x) => {
+    const n = floor(x / pitch + 0.5) - splice;
+    return wrap(film + (n < 0 ? 0 : 1 + floor(n * 0.5 + 0.01)), 4);
+  };
+  const go = (x, to, rate, dt) => x + (to - x) * -Math.expm1(-rate * dt);
+  const enter = (next) => {
+    act = next;
+    age = 0;
+  };
+  // Which part of the bound picture n shows.
+  const frameOf = (n) => wrap(0.1 + n / 12, 1);
+  phase = frameOf(home);
+  const pace = still ? 0.6 : 1;
+  w.simulations.push((dt) => {
+    last = now();
+    lastShot = shot.slice();
+    const { response, drive } = w.meter,
+      hit = 0.6 * response.punch[0] + 0.4 * response.punch[3],
+      struck = hit - bed > 0.2 && beatAge > 0.36;
+    bed += (hit - bed) * -Math.expm1(-3 * dt);
+    beatAge = struck ? 0 : beatAge + dt;
+    age += dt;
+    blink += dt;
+    hop += dt;
+    if (blink > wait) {
+      blink = 0;
+      wait = 2 + 2.6 * rng();
     }
-  }
-  float edge=edgeA,ink=inkA;
-  if(live>0.){
-    float rate=lane.x==0.?1.:lane.x==1.?.62:.7;
-    vec3 d=shot(beside,ride.w*rate+floor(beside/5.)/16.+lane.z);
-    edge=mix(edge,smoothstep(-fw,fw,pane(beside,st.x)),live);
-    ink=mix(ink,smoothstep(fw*.6,-fw*.6,d.x),live);
-    if(live>.5){now=d;up=above(beside,ride.w*rate+floor(beside/5.)/16.+lane.z)-d.x;}
-  }
-  float shown=lane.x==0.?1.-smoothstep(0.,.35,omen.x):1.-.7*omen.x;
-  ink*=shown;
-  float x=mix(fract(passing/5.),fract(beside/5.),live)-.5;
-  float y=(st.x-.5)*lane.y*2.;
-  float hit=lightBand(int(lane.z*11.99));
-  // Behind the figure: a low sun over hills, clouds, or light through water.
-  vec3 deep=dye[1]*.42,warm=mix(paint,dye[2],passage.x==2.?.12:.35);
-  float scroll=mix(passing,beside+ride.x*.11,live);
-  float level=y;
-  vec3 back;
-  float sun=length(vec2(x*5.-.9,(y-.28)*1.31))-.44;
-  if(lane.x==0.){
-    back=mix(warm,deep,smoothstep(-.75,.85,level));
-    back+=dye[2]*(.55*smoothstep(fw,-fw,sun)+.3*exp(-2.4*max(0.,sun)));
-    float hill=-.42+.34*noise(vec2(scroll*.55,3.))-.1*noise(vec2(scroll*2.3,9.));
-    back=mix(back,mix(deep,warm,.34),smoothstep(-.02,.02,hill-y));
-    back=mix(back,deep*.3,smoothstep(-.02,.02,-.62+.05*noise(vec2(scroll*4.,1.))-y));
-  }else if(lane.x==1.){
-    float cloud=noise(vec2(scroll*.5+2.,y*5.))*.6+.4*noise(vec2(scroll*1.3,y*13.));
-    back=mix(deep*.8,warm,.25+.5*smoothstep(.45,.8,cloud));
-    back+=dye[2]*.28*exp(-2.6*max(0.,sun));
-  }else{
-    float ripple=sin(scroll*2.1+3.*noise(vec2(scroll*.7,y*2.+.3*clock)))+sin(y*9.-scroll*1.4+clock);
-    back=mix(deep*.6,warm*.75,smoothstep(-1.1,1.,y+.22*ripple));
-    back+=dye[2]*.3*pow(sat(.5+.25*ripple),6.)*(.6+.4*y);
-  }
-  back*=.62+.55*hit+.5*alpha;
-  // Shadow play, glass or gold, depending on the hall.
-  float rim=bell((now.x+.006)/max(.007,fw*.5))*ink*min(1.,.024/fw);
-  float round_=.35*smoothstep(.0,-.15,now.y)+.75*sat(.42+up*17.);
-  // Fur, quills or scales, only where they can be seen.
-  vec2 skin=vec2(fract((live>.5?beside:passing)/5.)*5.,(st.x-.5)*lane.y*2.63);
-  float mark=lane.x==0.?noise(skin*vec2(9.,34.)+3.*noise(skin*4.)):lane.x==1.?.5+.5*sin(skin.x*46.+skin.y*22.):
-    smoothstep(.2,.55,abs(fract(skin.y*7.+.5*floor(mod(skin.x*7.,2.)))-.5)+abs(fract(skin.x*7.)-.5));
-  round_*=1.+(mark-.5)*.42*smoothstep(.07,.02,fw);
-  float eyeDot=smoothstep(fw*.5,-fw*.5,now.z);
-  vec3 figure=vec3(.004,.006,.016)+warm*.13*round_*round_;
-  float cover=1.;
-  if(passage.x==1.){
-    cover=.2+.24*smoothstep(.6,-.8,level);
-    figure=mix(dye[1]*.55,mix(dye[0],vec3(1.),.45),round_)*(.9+.3*hit);
-  }else if(passage.x==2.){
-    back=back*.32+paint*.05;
-    figure=mix(dye[2]*dye[2]*.16,dye[2]*1.05,sat(round_))*(.85+.4*hit)+vec3(1.,.95,.8)*.5*pow(sat(round_),5.);
-  }
-  vec3 light=mix(back,figure*(1.-.9*eyeDot),ink)+(passage.x==0.?warm:dye[2])*rim*.6*shown;
-  // The frame itself is dark metal with one bright inlay along the wall.
-  float side=abs(st.x-.5);
-  float dash=smoothstep(.1,.16,fract(passing/5.))*(1.-smoothstep(.84,.9,fract(passing/5.)));
-  float strip=bell((side-.478)/max(.007,fwidth(st.x)))*.007/max(.007,fwidth(st.x));
-  vec3 metal=vec3(.012,.02,.043)*(1.2+.5*cos(st.x*8.))+paint*strip*mix(.3+.7*dash,.8,live)*(1.+.8*hit);
-  float inner=mix(pane(passing,st.x),pane(beside,st.x),step(.5,live));
-  metal+=paint*(.3+.5*hit)*bell((inner-.03)/max(.018,fw))*(1.-live*.4);
-  vec3 c=mix(light,metal,edge);
-  float coverage=mix(mix(cover,1.,ink),1.,edge);
-  // The speed of light is not far away: blue in front of us, red behind.
-  vec3 ray=normalize(at-cameraPosition);
-  float ahead=clamp(-ray.z*1.2-.1,-1.,1.);
-  vec3 tint=ahead>0.?vec3(.62,.9,1.55):vec3(1.6,.72,.5);
-  c*=mix(vec3(1.),tint,live*.65*abs(ahead));
-  c*=1.-.45*omen.x;
-  return vec4(mix(c*(.8+.4*alpha),dye[1]*.22,smoothstep(22.,108.,-at.z)),coverage);
-}
-`;
+    const tempo = (1.5 + 0.35 * drive) * (still ? 0.6 : 1);
+    const cx = home * pitch;
+    if (act === 'pictures') {
+      // Pictures that stand still, one after the other.
+      at.cam = mix(from, cx - 0.35, ease(clamp(age / 6.4)));
+      if ((age > 3 && struck) || age > 4) {
+        lamp = 1.35;
+        enter('alive');
+        from = at.cam;
+      }
+    } else if (act === 'alive') {
+      at.cam = mix(from, cx - 0.35, ease(clamp(age / 3.4)));
+      alive = go(alive, 1, 5, dt);
+      // He stops, he has seen us.
+      sit = go(sit, age > 3 ? 1 : 0, 6, dt);
+      turn = go(turn, age > 3.4 ? 1.12 : 0, 7, dt);
+      if ((age > 5.6 && struck) || age > 7) {
+        enter('leap');
+        phase = 0.86;
+        from = at.x;
+      }
+    } else if (act === 'leap') {
+      const k = clamp(age / 1.25);
+      sit = go(sit, 0, 9, dt);
+      turn = go(turn, 0.25, 6, dt);
+      at.x = from + 5.2 * k * k * 1.2;
+      at.z = mix(inside, lane, smooth(0, 0.85, k));
+      at.y = mix(ground, road + 0.03, k * k) + 1.5 * sin(PI * k);
+      at.roll = 0.28 * cos(PI * k);
+      at.cam = go(at.cam, at.x, 3.5, dt);
+      if (k === 1) {
+        enter('road');
+        speed = 9.5;
+        hop = 9;
+      }
+    } else if (act === 'road') {
+      speed = go(speed, 13 * pace, 1.5, dt);
+      turn = go(turn, 0.18 + 0.5 * smooth(3.5, 4, age) * smooth(6.4, 5.9, age), 5, dt);
+      // A strong beat sends him higher.
+      if (struck && hop > 1.3 && age > 1) hop = 0;
+      const k = clamp(hop / 0.85);
+      at.y = road + 0.03 + (k < 1 ? 5.6 * k * (1 - k) : 0);
+      at.roll = k < 1 ? 0.24 * cos(PI * k) : go(at.roll, 0, 12, dt);
+      at.x += speed * dt;
+      at.cam = go(at.cam, at.x, 9, dt);
+      // Back into a picture, where the next one is right in front of him.
+      const there = (at.x + 6.2) / pitch;
+      if (age > 11 && hop > 0.85 && omen.value.y < 0 && there - floor(there) < 0.09) {
+        enter('dive');
+        from = at.x;
+        goal = floor(there) * pitch;
+        splice = floor(there) + 1;
+      }
+    } else if (act === 'dive') {
+      const k = clamp(age / 1.1);
+      at.x = mix(from, goal, k) + 2.4 * k * k * k;
+      at.z = mix(lane, inside, smooth(0.25, 1, k));
+      at.y = mix(road, ground, smooth(0, 0.7, k)) + 1.35 * sin(PI * k);
+      at.roll = 0.3 * cos(PI * k);
+      at.cam = go(at.cam, at.x, 5, dt);
+      if (k === 1) {
+        enter('films');
+        speed = 7;
+      }
+    } else if (act === 'films') {
+      speed = go(speed, 8.4 * pace, 2, dt);
+      turn = go(turn, 0.12, 4, dt);
+      at.roll = go(at.roll, 0, 9, dt);
+      at.y = ground;
+      at.x += speed * dt;
+      at.cam = go(at.cam, at.x + 1.1, 6, dt);
+      // Not under water: that would be the next film from end to end.
+      const count = film === 1 ? 10.5 : 8.5;
+      if (at.x > (splice + count) * pitch) {
+        enter('house');
+        from = at.x;
+        home = floor(at.x / pitch) + 1;
+      }
+    } else if (act === 'house') {
+      // The film holds him in its middle and runs under him instead.
+      const k = clamp(age / 1.6);
+      at.x = from + (home * pitch - from) * (1 - (1 - k) ** 2);
+      at.cam = go(at.cam, home * pitch, 4, dt);
+      const ending = age > 11;
+      sit = go(sit, ending ? 1 : 0, 5, dt);
+      turn = go(turn, ending ? 1.12 : 0.1, 5, dt);
+      // Behind the curtain the next film is put in: the one he is in.
+      if (age > 6 && splice < 1e6) {
+        film = filmAt(home * pitch);
+        splice = 1e6;
+        alive = 0;
+        reel = 0;
+      }
+      if (age > 14.2) enter('again');
+    } else {
+      // All the hares are back in their pictures.
+      sit = go(sit, 0, 5, dt);
+      turn = go(turn, 0.05, 5, dt);
+      phase = go(phase, floor(phase) + frameOf(home), 5, dt);
+      if (age > 2) {
+        from = at.cam;
+        home += 3;
+        at.x = home * pitch;
+        phase = frameOf(home);
+        enter('pictures');
+      }
+    }
+    const housed = act === 'house',
+      running = act === 'pictures' || act === 'again' ? 0 : 1;
+    reel += 1.5 * alive * dt * pace;
+    shut = clamp(shut + dt * (housed && age > 0.9 && age < 13.4 ? 0.55 : -0.5));
+    lamp = go(lamp, act === 'pictures' ? 0.62 : 1, 2.5, dt);
+    level = go(level, act === 'leap' || act === 'road' ? road : road - 11, act === 'leap' ? 6 : 2.4, dt);
+    const aloft = act === 'leap' || act === 'dive' || (act === 'road' && hop < 0.85);
+    // In the air he hangs stretched for a moment.
+    if (!aloft) phase = (phase + dt * tempo * running * (1 - sit) * (act === 'alive' ? alive : 1)) % 1;
+    else {
+      const k = act === 'road' ? hop / 0.85 : age / 1.2;
+      phase = go(phase, 0.9 + 0.22 * k, 12, dt);
+    }
+    const flows = housed ? 7.4 * (1 - sit) : act === 'alive' ? 7.4 * alive : act === 'pictures' ? 0 : 1.2;
+    run += flows * dt * pace;
+    out = omen.value.x;
+    const rate = act === 'road' ? 2.4 : act === 'house' ? 1.5 : 2.6;
+    aims().forEach((x, i) => (shot[i] = go(shot[i], x, rate, dt)));
+  });
+  w.updates.push((_, fraction) => {
+    const s = now();
+    for (const key in s)
+      s[key] =
+        key === 'phase'
+          ? wrap(last.phase + (wrap(s.phase - last.phase + 0.5, 1) - 0.5) * fraction, 1)
+          : mix(last[key], s[key], fraction);
+    const time = w.time,
+      { pose } = w.movement,
+      held = s.z < 0.4 ? 1 : 0,
+      wind = sin(9 * time) * 0.6 + sin(5.3 * time) * 0.4;
+    const lids = blink < 0.16 ? 0 : 1;
+    u.reel.value.set(film, splice, s.run, s.lamp);
+    u.anchor.value.set(s.cam, s.level, ease(s.shut), 1);
+    u.runner.value.set(s.x, s.y, s.z);
+    const film_ = act === 'films' || act === 'house' || act === 'again' || (act === 'dive' && held);
+    u.shade.value.set(act === 'pictures' || act === 'alive' ? 0 : film_ ? 1 : -1, home);
+    const speeds = act === 'road' || act === 'leap' || act === 'dive' ? 1 : 0.55 * s.alive;
+    hero.draw(
+      {
+        phase: s.phase,
+        sit: s.sit,
+        turn: s.turn,
+        ears: mix(0.12 + 0.95 * speeds, 0.03 + 0.05 * sin(1.7 * time), s.sit),
+        flap: speeds * wind * (1 - s.sit) + 0.25 * sin(20 * beatAge) * exp(-5 * beatAge),
+      },
+      [s.x, s.y, s.z],
+      smooth(inside, lane, s.z),
+      [filmAt(s.x), held, lids, 0.4 * s.sit],
+      s.roll,
+    );
+    // The hares of the pictures around us, each of them a little further on. Beyond
+    // the picture that he left there are no others.
+    const { y: herd } = omen.value,
+      middle = floor(s.cam / pitch + 0.5),
+      inFilm = act === 'pictures' || act === 'alive' || act === 'leap' || act === 'road',
+      loaded = act === 'again' || (act === 'house' && age > 6);
+    others.forEach((one, i) => {
+      const [dx, z] = places[i],
+        k = ease(clamp((herd - 0.25 * i - 0.1) / 1.1)),
+        gone = ease(clamp((herd - 9.4 - 0.12 * i) / 1.6)),
+        free = herd >= 0;
+      if (!free || one.n === undefined) {
+        one.n = middle + wrap(i - middle + 2, 5) - 2;
+        if (free && (one.n === home || one.n > home + 2)) one.n -= 5;
+      }
+      const { n } = one,
+        x = n * pitch;
+      one.group.visible = (loaded || (inFilm && n <= home + 2)) && n !== home && gone < 1;
+      if (!one.group.visible) return;
+      const [y1, z1] = bowed(x, s.cam);
+      one.draw(
+        {
+          phase: wrap(frameOf(n) + (k > 0 ? 1.75 * time : floor(12 * s.reel) / 12), 1),
+          sit: 0,
+          turn: 0.05 + 0.15 * k,
+          ears: 0.12 + 0.95 * max(k, 0.55 * s.alive),
+          flap: wind * max(k, 0.4 * s.alive),
+        },
+        [
+          mix(x, s.x + dx, k),
+          mix(ground + y1, road + 0.03, k) + 2.2 * sin(PI * k) - 14 * gone * gone + 3 * gone,
+          mix(inside + z1, z, k) + 8 * gone,
+        ],
+        k,
+        [filmAt(x), k > 0.4 ? 0 : 1, 1, 0],
+      );
+    });
+    house.visible = crowd.visible = s.shut > 0;
+    way.visible = s.level > road - 9;
+    const [x, y, z, ...aim] = shot.map((to, i) => mix(lastShot[i], to, fraction)),
+      shake = still ? 0 : 0.03 * w.meter.response.punch[0];
+    w.view([s.cam + x, y + shake, z], [s.cam + aim[0], aim[1], aim[2]], 40 + 1.2 * pose[6], 1.4);
+  });
+  // The bones are textures, which nobody else gives back.
+  const { dispose } = w;
+  w.dispose = () => {
+    for (const { texture } of [hero, ...others]) texture.dispose();
+    dispose?.call(w);
+  };
+  return w;
+});
 
-// At the peak a hare leaves its pictures. It peels off the wall, runs ahead of us
-// round the inside of the tunnel, floor, wall and ceiling, and what is under its
-// feet is down. Then it is gone into the distance, late as ever.
-function escape(w, rail, side, hall, still) {
-  const ground = hall === 2 ? '4.05' : '4.55';
-  sheet(
+// The house is full. They are hares, as far as one can see from behind.
+function audience(w) {
+  const s = new Skin();
+  const joint = (k) => [k, 0, 0, 0];
+  s.ball([0, 0, 0], 0.36, 16, 20, joint(0), [0, 0, 0, 0]);
+  for (const x of [-1, 1])
+    s.grid(12, 12, (u, v) => {
+      const a = v * 2 * PI,
+        r = 0.115 * Math.pow(sin(PI * (0.12 + 0.88 * Math.pow(u, 0.8))), 0.6) + 0.002;
+      return {
+        p: [x * (0.15 + 0.17 * u) + r * cos(a), 0.3 + 1.02 * u, 0.45 * r * sin(a)],
+        n: unit([cos(a), 0.1, 2 * sin(a)]),
+        joint: [x < 0 ? 1 : 2, u, 0, 0],
+        paint: [0, 0, 0, 0],
+      };
+    });
+  s.ball([0, -1, 0.05], 0.58, 12, 18, joint(0), [0, 0, 0, 0]);
+  // The back of the seat.
+  s.grid(14, 10, (u, v) => {
+    const x = (u - 0.5) * 1.34,
+      top = -0.3 - 0.35 * abs(u * 2 - 1) ** 4;
+    return {
+      p: [x, mix(-3, top, v), 0.68 + 0.1 * cos(x * 2)],
+      n: unit([x * 0.4, v > 0.9 ? 1 : 0, 1]),
+      joint: joint(3),
+      paint: [0, 0, 0, 0],
+    };
+  });
+  return batch(
     w,
-    5,
-    28,
-    10,
+    s.bake(),
+    44,
     /* glsl */ `
-    if(omen.x<=0.){p=vec3(0.,0.,99.);alpha=0.;}
-    else{
-      float ghost=4.-id;
-      float t=max(0.,omen.y-.2*ghost),way=${side.toFixed(1)};
-      float e=smoothstep(.2,1.7,t)*(1.-smoothstep(9.6,10.7,t));
-      float gone=max(0.,t-9.9);
-      float z=mix(-2.6,-7.4,smoothstep(0.,2.4,t))-9.*gone*gone;
-      float angle=(way>0.?0.:pi)+way*${still ? '.3' : '1.02'}*max(0.,t-.7);
-      phase=1.22*t;
-      vec2 q=(st-.5)*vec2(2.56,1.28)*2.6;
-      float up=q.y+1.3;
-      // Off the ground between two strides.
-      up+=.34*e*max(0.,sin(tau*(phase+.3)));
-      float r=${ground}-up*e;
-      float a=angle+way*(q.x*e/(${ground}-1.)+(1.-e)*(up-1.3)/${ground});
-      vec2 mid=vec2(1.3*sin(z*.064+.41*swift),.86*cos(z*.076+.31*swift));
-      p=vec3(mid+vec2(cos(a),sin(a))*r,z-q.x*(1.-e));
-      alpha=omen.x*(ghost==0.?1.:.6*pow(.72,ghost))*(1.-smoothstep(1.4,2.2,gone));
-      paint=ghost==0.?vec3(1.,.97,.9):mix(vec3(.4,.7,1.3),vec3(1.4,.35,.2),ghost*.25);
-      body=ghost==0.?1.:0.;
+    float row=floor(id/11.),seat=mod(id,11.)-5.+.5*mod(row,2.);
+    float own=hash21(vec2(id,salt));
+    part=joint.x;
+    // An ear turns, a head leans over to a neighbor, all of them bob to the beat.
+    float bob=.07*beat(idx)+.05*mass.x;
+    float lean_=.13*sin(.5*clock+6.*own)+.1*B.x;
+    if(part>.5&&part<2.5){
+      float s=part>1.5?1.:-1.,k=joint.y*joint.y;
+      p.z+=k*(.22*A.x+.5*max(0.,punch.w-.25)*step(.5,own));
+      p.x+=s*k*(.12+.25*own-.2*C.x);
+      p.y-=k*.5*step(.86,own)*step(1.5,part);
+      p.x+=k*.35*step(.86,own)*step(1.5,part);
     }
+    if(part<2.5){p.y+=bob;p.xy=turn(lean_)*p.xy;p*=.88+.24*own;}
+    n=normal;
+    float z=3.9+2.2*row;
+    p+=vec3(anchor.x+seat*1.72+.12*(own-.5),-2.9+.42*row,z);
+    paint=vec3(own,row,0.);
   `,
     {
-      code: rail + 'uniform vec4 omen;varying float phase,body;',
-      fragmentCode: filmGLSL + 'varying float phase,body;',
-      order: 9,
-      material: { transparent: true, depthWrite: false },
+      code: 'uniform vec4 anchor;attribute vec4 joint;varying vec3 n;varying float part;',
+      fragmentCode: 'uniform vec4 anchor,reel;varying vec3 n;varying float part;',
+      order: 2,
+      material: { side: T.DoubleSide },
       fragment: /* glsl */ `
-      vec3 d=frameAt(0.,phase,(st-.5)*vec2(2.56,1.28));
-      float fw=max(.004,fwidth(d.x)*.8);
-      float ink=smoothstep(fw,-fw,d.x);
-      float halo=exp(-max(0.,d.x)*26.)*.4*smoothstep(.155,.09,d.x);
-      float lit=sat(.4+17.*(frameAt(0.,phase,(st-.5)*vec2(2.56,1.28)+vec2(-.012,.03)).x-d.x));
-      float round_=(.4*smoothstep(.02,-.16,d.y)+.56*lit)*(.86+.28*noise((st-.5)*vec2(34.,60.)));
-      vec3 coat=mix(dye[2],vec3(1.,.78,.42),.4);
-      vec3 fur=mix(coat*coat*.2,coat,sat(round_))+vec3(1.,.95,.85)*.3*pow(sat(round_),4.);
-      fur+=dye[2]*.5*bell((d.x+.006)/.008);
-      fur*=1.-.95*smoothstep(fw,-fw,d.z)*body;
-      vec3 c=mix(mix(paint,coat,body),mix(paint,fur,body),ink);
-      gl_FragColor=vec4(c*(.9+.2*mass.x),alpha*mix(.16*ink+bell((d.x+.004)/max(.006,fw)),max(ink,halo*(1.-ink)),body));
-    `,
+      vec3 N=normalize(n),v=normalize(cameraPosition-at);
+      vec3 L=vec3(anchor.x,.2,0.)-at;
+      float d=length(L);L/=d;
+      vec3 lamp=(reel.x<.5?vec3(1.):mix(vec3(1.,.78,.55),dye[2],.25))*reel.w*(.9+.3*lightLevel.y);
+      vec3 base=part>2.5?vec3(.16,.012,.02):mix(vec3(.13,.07,.035),vec3(.2,.17,.15),step(.6,paint.x));
+      float comb=.6+.8*noise(vec2(atan(N.x,N.z)*26.,N.y*5.+paint.x*40.));
+      float edge=pow(1.-abs(dot(N,v)),3.)*(part>.5?1.:comb);
+      vec3 c=base*(.045+.9*sat(dot(N,L))*7./d*lamp);
+      c+=edge*sat(.35+dot(N,L))*lamp*vec3(.83,.69,.58)*(part>2.5?.22:1.)*8.5/d;
+      // The fur on top of a head.
+      if(part<.5)c+=base*lamp*comb*pow(sat(N.y),2.)*9./d;
+      // Light comes through their ears.
+      if(part>.5&&part<2.5)c+=vec3(.62,.2,.12)*lamp*(1.-edge)*1.1/d;
+      gl_FragColor=vec4(c,1.);`,
     },
+  );
+}
+// Dust in the light between the strips and us.
+function motes(w) {
+  scatter(
+    w,
+    900,
+    /* glsl */ `
+    vec3 q=vec3(hash21(vec2(id,1.)),hash21(vec2(id,2.)),hash21(vec2(id,3.)));
+    p.x=anchor.x+mod(q.x*44.-anchor.x+.5*A.x+.3*clock*(q.y-.3),44.)-22.;
+    p.y=(q.y-.45)*13.+.5*C.y+.3*sin(.4*clock+id);
+    p.z=1.+13.*q.z+.4*E.x;
+    size=.012+.03*q.y*q.y;
+    // Blue comes, red goes.
+    paint=mix(vec3(1.4,.45,.25),vec3(.5,.8,1.5),smoothstep(-9.,9.,p.x-anchor.x+3.*D.x));
+    alpha=(.12+.5*q.x*q.x)*shimmer(pluck[idx%12])*smoothstep(1.,4.,distance(p,cameraPosition));
+  `,
+    { points: true, code: 'uniform vec4 anchor;', order: 6 },
   );
 }

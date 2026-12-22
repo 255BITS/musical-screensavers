@@ -1,4 +1,4 @@
-import { TAU, smooth, mix } from '../random.js';
+import { TAU, mix } from '../random.js';
 import { circulation, waxDrop } from './wax.js';
 
 const { sin, cos, abs, PI } = Math;
@@ -26,60 +26,7 @@ function fill(c, tint, edge, width = 1.73) {
 export { agate } from './marbling.js';
 export { julia } from './seahorse-paper.js';
 export { iris } from './iris-paper.js';
-
-export function mosaic({
-  stroke: touch,
-  c,
-  t,
-  a,
-  b,
-  d,
-  lightBands,
-  wash,
-  lightLevel,
-  inflect,
-  colors,
-  oval,
-  gradient,
-  w,
-  h,
-}) {
-  c.rotate(0.079 * t + 0.13 * wash[1]);
-  const dx = 231 + 19 * sin(0.31 * t) + 21 * wash[2];
-  const g = gradient(-112, 0, 114, 0, colors[0] + '8f', colors[1] + 'a2', colors[2] + 'a4');
-  const path =
-    MIDWINTER_QA && Number.isFinite(window.testPassage) ? window.testPassage : t * 0.172 + 0.45 * a[11][0];
-  const scroll = Math.floor(path);
-  const radius = Math.hypot(w, h) * 1.14 + dx;
-  const n = Math.ceil(radius / (0.866 * dx)) + 1;
-  for (let y = -n; y <= n; y++)
-    for (let x = -n; x <= n; x++) {
-      const k = abs((x + scroll) * 71 + y * 29) % 512;
-      const cx = dx * (x + (y % 2) * 0.5 - frac(path)),
-        cy = dx * 0.866 * y;
-      if (cx * cx + cy * cy > radius * radius) continue;
-      c.save();
-      c.translate(cx, cy);
-      const lag = Math.hypot(cx, cy) / radius;
-      c.rotate(0.3 * sin(t * 0.58) + 0.045 * inflect[2] + 0.125 * touch.part(1, lag, k * 0.381) * cos(k));
-      const color = hue(53 * k + 0.61 * cx + 0.21 * cy + 18 * t + 71 * d[k][1]);
-      const close = touch.part(0, lag, k * 0.38);
-      const r = 56 + 17 * lightBands[k % 12] + 4 * a[k][1];
-      for (let j = 0; j < 6; j++) {
-        c.rotate(PI / 3);
-        const reach = r * (0.87 + 0.133 * close * cos(j * 2.094 + k));
-        oval(reach, 0, r, r * 0.48, g);
-        oval(reach, 0, r, r * 0.48, color, 2.32);
-        oval(r * 1.14, 0, r * 0.48, r * 0.29, warm, 1.6 + 2 * lightLevel[2]);
-        oval(r * 1.89, 13 * touch.part(2, lag, j / 6), 8 + 6 * abs(b[k][1]), 8, colors[j % 3], 2.32);
-      }
-      const dot = 17 + 3 * close + 23 * lightLevel[0];
-      oval(0, 0, dot, dot, night);
-      oval(0, 0, dot, dot, color, 5.1);
-      oval(0, 0, dot * 0.5, dot * 0.5, warm);
-      c.restore();
-    }
-}
+export { mosaic } from './mosaic-paper.js';
 
 // Lava reuses a small software buffer.
 const frames = new WeakMap();
@@ -246,109 +193,9 @@ export function mirage({
   if (!behind) boat();
 }
 
-export function trefoil({ stroke: touch, c, t, a, b, d, m, oval, wash, punch, inflect, spot }) {
-  const beads = [];
-  const tilt = 0.38 * sin(0.21 * t) + 0.34 * wash[1];
-  c.rotate(0.16 * t);
-  spot(0, 0, 471, '#522bc953');
-  for (let i = 0; i < 486; i++) {
-    const u = (i * TAU) / 486,
-      q = 3 * u + 0.21 * t;
-    const lag = 0.5 - 0.5 * cos(u),
-      loop = u / TAU;
-    const r = 244 + (119 + 21 * touch.part(0, lag, loop) + 21 * wash[2]) * cos(q);
-    const z = (118 + 26 * touch.part(1, lag, loop)) * sin(q) + 11 * d[i][0];
-    const x = r * cos(2 * u),
-      y = r * sin(2 * u);
-    const size =
-      53 + 7 * touch.part(2, lag, loop) + 9 * m[i % 12] + 7 * a[i][3] + 13 * punch[0] * cos(4 * u + t);
-    beads.push({ x, y: y * cos(tilt) - z * sin(tilt), z: z * cos(tilt) + y * sin(tilt), size, i });
-  }
-  for (const { x, y, i, size } of beads.sort((q, r) => q.z - r.z)) {
-    const hueAt = (360 * i) / 486 + 27 * t + 17 * b[i][1];
-    oval(x, y, size, size, hue(hueAt, 34));
-    oval(x - size * 0.17, y - size * 0.19, size * 0.72, size * 0.74, hue(hueAt + 43, 56));
-    oval(x - size * 0.3, y - size * 0.31, size * 0.34, size * 0.42, hue(hueAt + 81, 76));
-    if (i % 9 === 0) oval(x, y, size, size, warm, 2.91 + 1.73 * inflect[0]);
-  }
-}
-
-export function harmonograph({ stroke: touch, c, t, a, b, d, colors, m, spot, meter, wash, punch, inflect }) {
-  c.rotate(0.088 * t + 0.23 * wash[1]);
-  spot(0, 0, 396, colors[1] + '42');
-  c.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 12; i++) {
-    const phase = (i - 6) * (0.131 + 0.041 * wash[3]) + 0.063 * a[i][1];
-    for (let j = 0; j < 12; j++) {
-      c.beginPath();
-      for (let l = 0; l <= 24; l++) {
-        const age = (j + l / 24) / 12;
-        const q = t * 0.67 + phase - TAU * age + 0.043 * touch.part(1, age, i / 12);
-        const r =
-          232 - 25 * touch.part(0, age, i / 12) + 43 * sin(3 * q + 0.16 * t) + 21 * b[i][2] + 32 * punch[0];
-        const y =
-          128 + 23 * touch.part(2, age, i / 12) + 42 * d[i][3] + 41 * meter.ago(i, Math.floor(121 * age));
-        const x = r * cos(q * 2) + y * cos(5 * q + 0.23 * t + phase + 0.26 * inflect[1]);
-        const h = r * sin(q * 2) - y * sin(5 * q + 0.23 * t + phase);
-        c.lineTo(x, h);
-        if (!j && !l) spot(x, h, 33 + 21 * m[i], colors[i % 3] + '8c');
-      }
-      line(c, hue(i * 28 + 17 * t, 51, (12 - j) * 0.044), 2.21 + 3.71 * m[i]);
-    }
-  }
-}
-
-export function bloom({
-  stroke: touch,
-  c,
-  t,
-  a,
-  b,
-  d,
-  lightBands,
-  gradient,
-  oval,
-  spot,
-  lightLevel,
-  wash,
-  inflect,
-  colors,
-}) {
-  c.rotate(0.16 * t + 0.21 * wash[1]);
-  spot(0, 0, 452, colors[1] + '5c');
-  const start = Math.floor(t * 0.039 * 233);
-  for (let i = 232; i >= 0; i--) {
-    const j = (((i - start) % 233) + 233) % 233;
-    const q = (i + frac(t * 0.039 * 233)) / 233;
-    const k = Math.sqrt(q);
-    const r = k * 281;
-    const scale = smooth(0, 0.08, q) * (1 - smooth(0.856, 1, q));
-    const petal = j * 0.382;
-    const flex = 1 + 0.109 * touch.part(0, q, petal) * cos(6.28 * q);
-    const extent = flex * (73 + k * 117 + 42 * lightBands[j % 12] + 21 * a[j][0]) * scale;
-    const width =
-      (scale / flex) *
-      (29 + 7 * touch.part(2, q, petal) * sin(4 * j) + k * 41 + 13 * lightLevel[1] + 14 * b[j][0]);
-    const angle = j * 2.39996 + 0.12 * sin(4.71 * q + t) + 0.077 * inflect[0] * k;
-    const h = 149 * k + 15 * t + 36 * d[j][0] + 41 * wash[0];
-    c.save();
-    c.rotate(angle);
-    c.translate(r, 0);
-    c.rotate(0.134 * touch.part(1, q, petal) * sin(5.2 * q) + 0.41 * sin(12 * q - t) + 0.18 * lightLevel[0]);
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.bezierCurveTo(extent * 0.41, -width, extent * 0.7, -width, extent, 0);
-    c.bezierCurveTo(extent * 0.71, width, extent * 0.42, width, 0, 0);
-    fill(c, gradient(0, 0, extent, 0, night, hue(h, 42), hue(h + 32, 74)), hue(h, 79), 2.27);
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.quadraticCurveTo(0.81 * extent, width * 0.27, extent, 0);
-    line(c, '#fffdbc70', 1.8);
-    c.restore();
-  }
-  spot(0, 0, 87, colors[2] + 'df');
-  for (let i = 0; i < 81; i++) oval(a[i][2] * 47, d[i][3] * 49, 4, 4, warm);
-}
+export { trefoil } from './trefoil-paper.js';
+export { harmonograph } from './harmonograph-paper.js';
+export { bloom } from './dahlia-paper.js';
 
 export function lava(frame) {
   const { c, t, w, h, design, v, a, b, d, lightBands, lightLevel, punch, wash } = frame;

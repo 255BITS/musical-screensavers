@@ -1,7 +1,6 @@
 import { bloom } from './lighting.js';
 import { contacts } from './shadows.js';
-import { world, uniform } from './world.js';
-import { wonder } from './illumination.js';
+import { world } from './world.js';
 import {
   Parts,
   wood,
@@ -25,6 +24,8 @@ import { sky, peaks, snowfall } from './weather.js';
 import { clamp, mix, smooth, TAU } from './random.js';
 import { mantel, candle } from './mantel.js';
 import { dozing } from './cat.js';
+import { longNap } from './drowse.js';
+import { catDream } from './hearth-dream.js';
 import { nightcap } from './holidays/nightcap.js';
 import { plume } from './plume.js';
 import { linePerch } from './radio/stage.js';
@@ -219,55 +220,6 @@ function cocoa(w, b) {
   w.point(9, x - 0.328, 1.291, z - 0.36, CANDLE, 1.437, 2.389);
 }
 
-// While the cat sleeps, embers rise from the fire and show what it dreams of:
-// a fish, which turns into a mouse, which gets away.
-function dream(w, mark, asleep) {
-  wonder(
-    w,
-    ['dreamfish', 'dreammouse'],
-    /* glsl */ `
-    float lag=.4*fract(id*.7548);
-    float here=ramp(lag,lag+.6,omen.x);
-    float turnover=ramp(4.6,6.8,omen.y);
-    vec2 q=dreamWalk(0,1,id,.5*clock,turnover);
-    // The fish beats its tail. The mouse trembles, then runs.
-    q.y+=(1.-turnover)*.09*sin(3.4*q.x-5.*clock)*(.9-q.x);
-    q.y+=turnover*.03*abs(sin(9.*clock));
-    float run=ramp(9.6,12.6,omen.y);
-    float s=.6;
-    vec3 at=vec3(.78+q.x*s+1.5*run*run,1.78+q.y*s+.035*sin(1.1*clock),1.75);
-    // Three small bubbles lead from the sleeping head up to it.
-    float k=mod(id,26.);
-    if(k<3.){
-      float a=id*2.4;
-      vec2 c=k<1.?vec2(-.16,.96):k<2.?vec2(-.05,1.13):vec2(.12,1.35);
-      at=vec3(c+(.032+.024*k)*vec2(cos(a),sin(a)),1.95);
-      here*=ramp(.1+.2*k,.4+.2*k,omen.y*.5);
-    }
-    vec3 fire=vec3(hearthAt+.7*sin(id*1.7),.62+.5*fract(id*.31),.25);
-    vec3 rise=mix(fire,at,here);
-    rise.xy+=vec2(.22*sin(id+3.*here),.5)*sin(3.1416*here);
-    vec3 off=at+vec3(.3*sin(id),.35+.5*fract(id*.41),0.);
-    p=omen.y>6.?mix(off,at,here):rise;
-    float hot=fract(id*.61803);
-    size=.0145*(.65+.9*hot*hot);
-    tint=mix(vec3(1.,.42,.08),vec3(1.,.76,.32),hot)*(1.1+1.5*step(.9,hot));
-    alpha=.7*here*(1.-run*.7)*slumber*(.72+.28*sin(id+5.*clock));
-  `,
-    {
-      count: 4400,
-      code: 'uniform float slumber,hearthAt;',
-      extra: { slumber: asleep, hearthAt: uniform(mark) },
-      ready: () => asleep.value > 0.9,
-      rest: 40,
-      first: 10,
-      rise: 2.2,
-      hold: 8,
-      fall: 2.4,
-    }
-  );
-}
-
 // A song title stands on the front edge of the mantelpiece. When the camera
 // leans in to the cat, the mantel leaves the picture. The words then slide down
 // the chimney breast and draw together, just enough to stay in it.
@@ -343,9 +295,10 @@ export function hearth(models, seed, _showTitle, edition) {
     size: 1.25,
   });
   room(w, b);
-  mantel(w, b, mark);
+  const flames = mantel(w, b, mark);
   presents(w, b);
   cocoa(w, b);
+  const dream = catDream(w, flames);
   const face = dozing(w, 0.081, 1.916, 0.137);
   if (edition?.name === 'musicbox') nightcap(w, face);
   b.bake();
@@ -367,32 +320,59 @@ export function hearth(models, seed, _showTitle, edition) {
   w.focus = 8.11;
   w.aperture = 1.861;
   w.perch = shelf(w, mark);
-  const asleep = uniform(1);
-  dream(w, mark, asleep);
+  const rouse = w.begin;
+  let over, alone;
+  w.begin = (at = 0, length = 40) => {
+    const wakes = rouse(...longNap(at, length));
+    over = at + length;
+    alone = false;
+    dream.begin(at + 0.7, wakes, over);
+  };
+  w.begin();
+  alone = true;
   const phase = Math.PI * w.director[0] + w.director[1];
+  w.simulations.push((dt, air, t) => {
+    if (!alone || t < over) return;
+    w.begin(over);
+    alone = true;
+  });
   w.updates.push((t) => {
     const view = w.take.shot;
-    asleep.value = 1 - smooth(0.05, 0.45, Math.max(w.catState.focus, w.catState.eyes));
     const p = phase + t * 0.122,
       z = 8.97 + 0.546 * cos(p * 0.91);
     const cat = w.catState;
     const f = cat.focus;
     const close = 5.234 + 0.465 * view[6] + 0.156 * cos(p);
+    // Follow the fish a little, but stand back for the eyes in both windows.
+    const { lead, out, eyes, depth } = dream;
+    const chase = out * (1 - 0.8 * eyes) * (1 - f);
+    const wide = eyes * (1 - f),
+      bob = depth * (1 - f);
+    const eye = [
+      mix(0.72 * sin(p) + 1.07 * view[4], 0.55, 0.7 * wide) + 0.2 * chase * lead.x,
+      2.273 + 0.263 * sin(p * 0.773) + 0.42 * view[5] + 0.07 * bob * sin(0.9 * t) - 0.35 * chase,
+      z - 0.8 * chase + 0.25 * wide,
+    ];
+    const aim = [
+      mix(-0.222 + 0.291 * cos(p * 0.767) + 0.326 * view[8], 0.15, 0.7 * wide) + 0.24 * chase * lead.x,
+      2.117 + 0.087 * sin(p) + chase * (0.07 * lead.y - 0.33) + 0.12 * wide,
+      0.133,
+    ];
     w.look(
       [
-        mix(0.72 * sin(p) + 1.07 * view[4], -0.553 + 0.926 * view[4] + 0.135 * sin(p), f),
-        mix(2.273 + 0.263 * sin(p * 0.773) + 0.42 * view[5], 1.29 + 0.36 * view[5] + 0.101 * cat.up, f),
-        mix(z, close, f),
+        mix(eye[0], -0.553 + 0.926 * view[4] + 0.135 * sin(p), f),
+        mix(eye[1], 1.29 + 0.36 * view[5] + 0.101 * cat.up, f),
+        mix(eye[2], close, f),
       ],
       [
-        mix(-0.222 + 0.291 * cos(p * 0.767) + 0.326 * view[8], -0.182 + 0.051 * cat.follow, f),
-        mix(2.117 + 0.087 * sin(p), 0.836 + 0.114 * cat.up, f),
-        mix(0.133, 2.077, f),
+        mix(aim[0], -0.182 + 0.051 * cat.follow, f),
+        mix(aim[1], 0.836 + 0.114 * cat.up, f),
+        mix(aim[2], 2.077, f),
       ],
       mix(39.717, 32.94 + Math.max(0, 1.45 - w.camera.aspect) * 23, f)
     );
-    w.focus = mix(z - 0.791, close - 2.157, f);
-    w.aperture = mix(1.86, 1.44, f);
+    w.focus = mix(eye[2] - 0.791, close - 2.157, f);
+    w.aperture = mix(mix(1.86, 0.8, chase), 1.44, f);
     w.bloom = bloom.hearth - 0.037 * f;
     w.exposure = 0.844 - 0.046 * f;
   });

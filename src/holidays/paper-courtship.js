@@ -7,7 +7,8 @@ const cycle = 27.6,
   level = 95,
   size = 150;
 
-// The same two birds as on the big stage, cut from paper.
+// The same birds as on the big stage, cut from paper. The young ones copy the
+// heart while the pair still holds it.
 export function courtship({ entry, fields, rng, stroke }) {
   const shore = sheet(2600, 160, (c) => {
     c.fillStyle = '#3b1236';
@@ -41,28 +42,34 @@ export function courtship({ entry, fields, rng, stroke }) {
   });
   const lights = fields[2].slice(0, entry.phase === 'day' ? 70 : 42).map((v) => [rng(), rng(), rng(), v]);
 
-  function swan(c, x, side, heart, bow, wing) {
+  function swan(c, x, side, heart, bow, wing, young = 0) {
+    const [light, shade, dark, bill] = young
+      ? ['#c9b6bd', '#ab95a4', '#7d687f', '#3b3040']
+      : ['#fff7f4', '#e6d3e6', '#b99bc9', '#ff7422'];
+    const k = young || 1;
     c.save();
-    c.translate(x, level);
-    c.scale(-side * size, -size);
+    c.translate(x, level + (young ? 14 : 0));
+    c.scale(-side * size * k, -size * k);
     const at = poses.rest.map(([u, v], i) => {
       const a = mix(u, poses.heart[i][0], heart),
         b = mix(v, poses.heart[i][1], heart);
       return [mix(a, poses.bow[i][0], bow), mix(b, poses.bow[i][1], bow)];
     });
     const body = c.createLinearGradient(0, 0.75, 0, -0.05);
-    body.addColorStop(0, '#fff5f2');
-    body.addColorStop(1, '#b99bc9');
+    body.addColorStop(0, light);
+    body.addColorStop(1, dark);
     c.fillStyle = body;
     c.beginPath();
-    c.moveTo(-1.5, 0.68);
-    c.bezierCurveTo(-1.1, 0.5, -0.7, 0.75, -0.1, 0.72);
-    c.bezierCurveTo(0.6, 0.72, 1.04, 0.55, 1.02, 0.2);
-    c.bezierCurveTo(0.95, -0.1, -0.9, -0.1, -1.1, 0.2);
+    c.moveTo(-1.46, 0.74);
+    c.quadraticCurveTo(-1.2, 0.52, -1, 0.66);
+    c.bezierCurveTo(-0.6, 0.78, -0.3, 0.74, 0.2, 0.72);
+    c.bezierCurveTo(0.75, 0.7, 1.04, 0.5, 1.02, 0.2);
+    c.bezierCurveTo(0.95, -0.1, -0.8, -0.1, -1.1, 0.3);
+    c.quadraticCurveTo(-1.25, 0.46, -1.46, 0.62);
     c.fill();
     // The neck gets thinner toward the head.
     c.lineCap = c.lineJoin = 'round';
-    c.strokeStyle = '#fbeef0';
+    c.strokeStyle = light;
     const path = [];
     for (let i = 0; i < 8; i++)
       for (let k = 0; k < 6; k++) {
@@ -90,11 +97,11 @@ export function courtship({ entry, fields, rng, stroke }) {
     c.save();
     c.translate(hx, hy);
     c.rotate(tilt);
-    c.fillStyle = '#fbeef0';
+    c.fillStyle = light;
     c.beginPath();
     c.ellipse(-0.02, 0, 0.17, 0.125, 0, 0, TAU);
     c.fill();
-    c.fillStyle = '#ff7422';
+    c.fillStyle = bill;
     c.beginPath();
     c.moveTo(0.1, 0.09);
     c.lineTo(0.42, 0);
@@ -112,7 +119,7 @@ export function courtship({ entry, fields, rng, stroke }) {
       c.save();
       c.translate(0.32 - 0.75 * u, 0.44 + 0.1 * wing);
       c.rotate(-a);
-      c.fillStyle = i % 2 ? '#fff7f4' : '#e6d3e6';
+      c.fillStyle = i % 2 ? light : shade;
       c.beginPath();
       c.moveTo(0.08, -0.08);
       c.quadraticCurveTo(-0.5, -0.16, -0.82 - 0.12 * u, 0.12);
@@ -156,6 +163,15 @@ export function courtship({ entry, fields, rng, stroke }) {
       const wing = 0.35 + 0.4 * heart - 0.3 * own + 0.15 * stroke.part(1, 0.3, side * 0.25);
       swan(c, middle + side * size * (apart + (1 - heart) * 0.03 * sin(t + side)), side, heart, own, wing);
     }
+    const come = smooth(5, 8.6, q) * (1 - smooth(14.2, 18, q)),
+      copy = smooth(8, 9.8, q) * (1 - smooth(13.4, 14.8, q));
+    if (come > 0)
+      for (const side of [-1, 1]) {
+        const x = side * size * mix(3.4, meet * 0.46, come);
+        c.globalAlpha = smooth(0, 0.25, come);
+        swan(c, middle + x, side, copy, 0, 0.3 + 0.5 * copy, 0.46);
+      }
+    c.globalAlpha = 1;
     mirror(c, level, width, height, t, '#1c0b2c', 1.2);
     c.globalCompositeOperation = 'source-over';
     c.strokeStyle = '#ffc9a8';

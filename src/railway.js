@@ -1,7 +1,6 @@
 import { bloom } from './lighting.js';
 import * as T from 'three';
-import { world, uniform } from './world.js';
-import { wonder } from './illumination.js';
+import { world } from './world.js';
 import { dedication } from './inscription.js';
 import { Parts, stone, wood, snow, iron, CANDLE, PI, RIGHT, bow } from './craft.js';
 import { random, mix, clamp, smooth } from './random.js';
@@ -10,6 +9,9 @@ import { fir, forest, garland, lantern } from './greens.js';
 import { train } from './engine.js';
 import { trainMotion } from './track.js';
 import { chalet, clockTower, hamlet } from './village.js';
+import { steamAnimals } from './steam.js';
+import { giantCat } from './giant-cat.js';
+import { omens } from './radio/dream.js';
 const { cos, sin } = Math;
 const track = 3.3,
   span = 5.01;
@@ -155,54 +157,6 @@ function hills(w, b) {
   }
 }
 
-// Steam from the engine closes up into an iron horse. It gallops over the roofs
-// beside the train it used to be, then the wind takes it apart.
-function ironHorse(w, stack, course) {
-  return wonder(
-    w,
-    ['ironhorse'],
-    /* glsl */ `
-    float lag=.4*fract(id*.7548);
-    float here=ramp(lag,lag+.6,omen.x);
-    float way=course.w,t=5.6*clock;
-    vec2 q=dream(0,latent(0,id,.6*clock));
-    // Each pair of legs swings from the hip, the second leg a little later.
-    float front=step(0.,q.x);
-    vec2 hip=mix(vec2(-.38,.06),vec2(.27,.06),front);
-    float second=step(q.x,mix(-.5,.42,front));
-    float swing=.62*sin(t+2.1*(1.-front)+.8*second);
-    q=mix(q,hip+turn(swing)*(q-hip),ramp(.04,-.16,q.y));
-    // Mane and tail stream, the whole body rocks.
-    float loose=max(ramp(-.5,-.95,q.x),ramp(.5,.8,q.y)*ramp(.42,.1,q.x));
-    q.y+=.07*loose*sin(7.*q.x+1.6*t);
-    q=turn(.09*sin(t+.9))*q;
-    float s=1.72;
-    vec3 at=course.xyz+vec3(way*q.x*s,q.y*s+.16*sin(t),.25*sin(id*2.1));
-    float rise=fract(id*.31);
-    vec3 puff=stack+vec3(-way*(.3+3.2*rise)+.5*rise*sin(id*1.9),.4+1.7*rise+.6*rise*cos(id*2.3),.4*sin(id));
-    vec3 torn=at+vec3(-way*(1.4+2.6*fract(id*.77)),.5+.9*fract(id*.53),.3*sin(id));
-    p=mix(omen.y>5.?torn:puff,at,here);
-    p+=.07*vec3(sin(id+clock),cos(id*1.7+1.3*clock),0.);
-    size=mix(.3,.075+.05*fract(id*.618),here)*(1.+.35*loose);
-    // The lit windows below warm its belly.
-    tint=mix(vec3(.95,.62,.5),vec3(.66,.7,.96),ramp(-.55,.4,q.y));
-    alpha=mix(.03,.24,here*here)*(1.-.3*loose)*ramp(0.,.12,omen.x);
-  `,
-    {
-      count: 3600,
-      solid: true,
-      order: 7,
-      code: 'uniform vec3 stack;uniform vec4 course;',
-      extra: { stack: uniform(stack), course: uniform(course) },
-      rest: 36,
-      first: 14,
-      rise: 2.2,
-      hold: 6.5,
-      fall: 2.6,
-    }
-  );
-}
-
 export function railway(models, seed, showTitle = true, edition) {
   const w = world(models, {
     seed,
@@ -245,24 +199,49 @@ export function railway(models, seed, showTitle = true, edition) {
   const pen = showTitle && dedication(w, 'railway', edition);
   w.bloom = bloom.railway;
   const stack = new T.Vector3(),
-    course = new T.Vector4();
-  const horse = ironHorse(w, stack, course);
+    course = new T.Vector3(),
+    away = new T.Vector3();
+  const steam = steamAnimals(w);
+  const kitten = giantCat(w);
+  // Rare: the kitten looks in. He waits for a peak while a train is well under way.
+  const punch = [0, 0, 0, 0];
+  w.simulations.push((dt, air) => {
+    punch[0] = air.accent.body;
+    punch[1] = air.accent.glint;
+    punch[3] = air.pulse;
+  });
+  let early = false;
+  const visit = omens(
+    { uniforms: w.uniforms, simulations: w.simulations, meter: { response: { punch } } },
+    { rest: 58, first: 8, rise: 2.8, hold: 5.6, fall: 2.8, ready: () => early }
+  );
   let time = 0,
     duration = 30,
     motion,
     sign = 1,
     origin = 0,
-    style = 0;
+    style = 0,
+    alone = false,
+    passes = 0,
+    seam = -100;
   const route = random(seed ^ 0x5de41);
   const valley = random(seed ^ 0x76b25d);
   const skyColor = w.uniforms.skyLight.value.clone();
   const sunlight = w.uniforms.keyLight.value.clone();
+  const eye = new T.Vector3(),
+    aim = new T.Vector3(),
+    lastEye = new T.Vector3(),
+    lastAim = new T.Vector3(),
+    shot = { eye: new T.Vector3(), aim: new T.Vector3(), lens: 40 };
   let lastStyle = -1,
+    lastLens = 40,
+    opened = 0,
     profile,
     site;
   w.begin = (start = 0, length = 30) => {
-    time = start;
-    duration = length;
+    alone = false;
+    passes = 0;
+    seam = -100;
     site = models.nets.village.sample(valley, 0.19);
     hill.position.set(1.41 * site[3], 0, -0.456 * site[7]);
     hill.scale.set(1 + 0.062 * site[0], 1 + 0.047 * site[1], 1);
@@ -273,23 +252,48 @@ export function railway(models, seed, showTitle = true, edition) {
     }
     w.uniforms.skyLight.value.copy(skyColor).multiplyScalar(1 + 0.221 * site[5]);
     w.uniforms.keyLight.value.copy(sunlight).multiplyScalar(1 + 0.19 * site[2]);
+    opened = start;
+    board(start, length);
+    steam.begin(start + 0.9);
+  };
+  // One train. It opens a visit on the bridge; later ones have to arrive.
+  function board(start, length, arriving = false) {
+    time = start;
+    duration = length;
     profile = models.nets.express.sample(route, 0.27);
-    sign = profile[7] < 0 ? 1 : -1;
+    sign = arriving ? -sign : profile[7] < 0 ? 1 : -1;
     style = Math.floor(clamp(0.5 + 0.576 * profile[5] + 0.204 * w.take.shot[7], 0, 0.99999) * 5);
     if (style === lastStyle) style = (style + (profile[4] > 0 ? 1 : 4)) % 5;
     lastStyle = style;
     motion = trainMotion(time, duration, profile[4]);
-    origin = -5.516 - 0.875 * profile[2];
+    origin = arriving ? -15 : -5.516 - 0.875 * profile[2];
     w.consist = { ...engine.configure(profile), style, sign, pace: profile[4] };
     head.w = 1 / (4.072 + 0.686 * profile[6]) ** 2;
     cabin.w = 1 / (5.176 + 0.513 * profile[6]) ** 2;
     engine.root.rotation.y = sign > 0 ? 0 : PI;
-  };
+  }
   w.begin();
-  w.simulations.push((dt, air, t) => motion.update(t, air));
+  alone = true;
+  w.simulations.push((dt, air, t) => {
+    motion.update(t, air);
+    // He must be gone again before the greeting is written.
+    early = t - time > 5 && t - time < (passes ? 1.45 : 1) * duration - 18;
+    if (alone && origin + motion.at(t) > 30.4) steam.leave(t);
+    // When the last lantern has left the picture the next train comes back the other way.
+    if (!alone || origin + motion.at(t) < 32.6) return;
+    lastEye.copy(shot.eye);
+    lastAim.copy(shot.aim);
+    lastLens = shot.lens;
+    board(t, 30, true);
+    steam.begin(t + 1.6);
+    passes++;
+    seam = t;
+  });
   w.updates.push((t) => {
     // Use one continuous axle position for the train, lamps and reflection.
-    const u = clamp((t - time) / duration),
+    // A train that has to arrive needs longer to cross.
+    const long = passes ? 1.45 * duration : duration;
+    const u = clamp((t - time) / long),
       dist = motion.at(t),
       x = sign * (origin + dist);
     engine.root.position.set(x, track, 0);
@@ -299,7 +303,7 @@ export function railway(models, seed, showTitle = true, edition) {
     const view = w.take.shot;
     const width = Math.min(0.66 / w.camera.aspect, 0.54);
     const title = (w.titleState = pen
-      ? pen(t, t - time, duration, {
+      ? pen(t, t - time, long, {
           x: 0.5 - sign * Math.min(0.259, 0.46 - width / 2),
           y: 0.775,
           width,
@@ -307,7 +311,7 @@ export function railway(models, seed, showTitle = true, edition) {
         })
       : null);
     const present = title?.cover || 0;
-    const follow = style === 3 ? 1 - smooth(0.23, 0.65, u) : 0;
+    const follow = style === 3 && !passes ? 1 - smooth(0.23, 0.65, u) : 0;
     const water = style === 4 ? 1 - 0.79 * present : 0;
     w.clarity.value = 0.21 + water * 0.24;
     const glide = smooth(0, 1, u),
@@ -323,25 +327,47 @@ export function railway(models, seed, showTitle = true, edition) {
     const focusX = mix(targetX + 0.598 * w.director[0] + 0.877 * view[7], x + sign * 0.527, follow);
     const focusY = mix(3.94 + 0.409 * glide + 0.32 * profile[3] + 0.673 * view[8], 4.62, follow);
     const high = mix(Math.max(1.153, y + 0.881 * profile[5] + 1.548 * view[5]), 5.42, follow);
-    w.look(
-      [
-        mix(eyeX + profile[1] * 1.187 + 2.19 * view[4], x + sign * (8.16 - 3.1 * angle), follow),
-        mix(high, 2.52 + 0.49 * view[5], water),
-        depth,
-      ],
-      [focusX, mix(focusY, 2.65 + 0.34 * view[8], water) + present * 2.24, 0],
-      (style === 1 ? 37.746 : 39.921) + 4.93 * water
+    // Leave the animals the upper half of the picture.
+    const sky = 1.35 * smooth(1.4, 5, t - opened) * (1 - 0.35 * follow) * (1 - 0.7 * water) * (1 - present);
+    eye.set(
+      mix(eyeX + profile[1] * 1.187 + 2.19 * view[4], x + sign * (8.16 - 3.1 * angle), follow),
+      mix(high, 2.52 + 0.49 * view[5], water),
+      depth
     );
-    // The horse keeps to the open sky, on the side the lettering leaves free.
+    aim.set(focusX, mix(focusY, 2.65 + 0.34 * view[8], water) + present * 2.24 + sky, 0);
+    let lens = (style === 1 ? 37.746 : 39.921) + 4.93 * water;
+    // Draw back far enough and the valley turns out to lie under somebody's tree.
+    const peek = visit.value.x;
+    if (peek > 0) {
+      const back = smooth(0, 0.85, peek);
+      eye.lerp(away.set(0.12 * eye.x, 9.6, 32.5), back);
+      aim.lerp(away.set(0.1 * aim.x, 7.6, 0), back);
+      lens = mix(lens, 39, back);
+    }
+    // The next train finds the camera where the last one left it.
+    const carried = 1 - smooth(0, 7, t - seam);
+    if (carried > 0) {
+      eye.lerp(lastEye, carried);
+      aim.lerp(lastAim, carried);
+      lens = mix(lens, lastLens, carried);
+    }
+    shot.eye.copy(eye);
+    shot.aim.copy(aim);
+    shot.lens = lens;
+    w.look([eye.x, eye.y, eye.z], [aim.x, aim.y, aim.z], lens);
+    // The animal keeps to the open sky, on the side the lettering leaves free.
     stack.set(x + sign * 1.307, track + 2.38, 0);
-    course.set(
-      focusX + sign * (0.6 + 0.3 * Math.max(0, horse.value.y)),
-      focusY + present * 2.24 + 2.85,
-      -1.2,
-      sign
-    );
+    const reach = w.camera.position.z + 1.9,
+      tall = reach * Math.tan((lens * PI) / 360);
+    const free = Math.min(1, w.camera.aspect / 1.55);
+    course.set(mix(sign * mix(0.1 + 0.09 * sin(0.21 * t), 0.47, present), 0.3, peek) * tall * w.camera.aspect, 0, -reach);
+    course.y = (mix(0.5, 0.17, peek) + 0.03 * sin(0.5 * t) + 0.05 * present) * tall;
+    w.camera.localToWorld(course);
+    kitten(smooth(0.15, 0.95, peek), course, 0.4 * eye.x);
+    steam.pose(t, stack, course, 0.315 * tall * free * (1 - 0.16 * present) * (1 - 0.42 * peek), sign);
     w.focus = Math.hypot(depth, w.camera.position.x - focusX);
-    w.aperture = 0.82;
+    w.focus = mix(w.focus, 31, peek);
+    w.aperture = 0.82 + 1.5 * peek;
     heavens.uniforms.aurora.value =
       0.295 + 0.135 * w.layout[6] + 0.145 * site[6] + 0.106 * w.air.phrase.energy;
   });

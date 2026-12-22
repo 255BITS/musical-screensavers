@@ -5,94 +5,30 @@ import * as abstracts from './light-sketches.js';
 import { tesla } from './tesla-paper.js';
 import { cymatics } from './cymatics-paper.js';
 import { eclipse } from './eclipse-paper.js';
+import { polar } from './polar-paper.js';
+import { prism } from './prism-paper.js';
+import { orrery } from './orrery-paper.js';
+import { marbles } from './marble-paper.js';
+import { pendulum } from './pendulum-paper.js';
+import { pulsar } from './pulsar-paper.js';
+import { redshift } from './redshift-paper.js';
+import { stardust } from './stardust-paper.js';
 import * as reef from './reef-sketches.js';
+import { octopus } from './octopus-paper.js';
 import { medusa } from './medusa-paper.js';
-import {
-  concourse,
-  roost,
-  chimes,
-  shoaling,
-  chimePitch,
-  valley,
-  winding,
-  caravan,
-  satellites,
-  transit,
-} from './encounters.js';
+import { roost, shoaling, winding, caravan, satellites, transit } from './encounters.js';
 import { silks } from './silks-sketch.js';
+import { terrain } from './terrain-paper.js';
 import { TAU, smooth, clamp, mix } from '../random.js';
 
 const { sin, cos, abs, PI } = Math;
+
 const ivory = '#ffe8be',
   gold = '#ecac54',
   ink = '#0b1024';
+
 const frac = (x) => x - Math.floor(x);
-function orrery({ stroke: touch, c, t, m, v, oval, line, spot, rect, bead, a, b, d, colors }) {
-  const tilt = 0.38 + 0.13 * v[5];
-  spot(0, 0, 467, '#54578d4f');
-  oval(0, 202, 327, 119, '#2b253c');
-  for (let i = 0; i < 3; i++) oval(0, 203 + i * 13, 318 - i * 68, 112 - i * 21, gold, 5);
-  rect(-22, 0, 44, 213, '#ad763f');
-  c.translate(0, -56);
-  for (let i = 0; i < 9; i++) {
-    const r = 129 + i * 68;
-    const k = (t * 57) / r + i * 2.4 + 0.8 * a[i][0] + 0.036 * m[i] + 0.085 * touch.part(1, i / 9, i * 0.38);
-    // The orbit, brass arm and planet tip together. Let a high
-    // note run from the inner orbits to the outer rings.
-    const lag = i / 9;
-    const plane = tilt + 0.078 * touch.part(2, lag, k / TAU) + 0.024 * touch.at(2, lag, 1);
-    const y = plane * r * sin(k);
-    oval(0, 15, r, plane * r, '#edbc7966', 2);
-    line(0, 15, r * cos(k), 15 + y, '#9d673e', 3);
-    const h = -46 + 41 * b[i][2] - 29 * touch.part(i % 3, i / 9, k / TAU);
-    line(r * cos(k), 15 + y, r * cos(k), h + y, gold, 2);
-    bead(r * cos(k), h + y, 25 + 11 * d[i][1], colors[i % 3]);
-  }
-  spot(0, 0, 182, '#ff8b36ac');
-  bead(0, 0, 67, '#ffb626');
-  for (let i = 0; i < 6; i++)
-    oval(0, 0, 75, 4 + 69 * abs(sin(0.52 * t + (PI * i) / 6 + 0.48 * touch.at(i % 3, i / 6))), ivory, 1);
-}
-function pulsar({ stroke: touch, c, t, m, v, oval, spot, strip, cache, a, b, d, colors }) {
-  // The three images of the disk carry the same three spectra. Fit
-  // one to each orbit after the music has moved it. The margin beyond
-  // either end keeps the round line caps clear of the repeat seam.
-  const gas = (cache.gas ??= colors.map((color) => strip(960, colors[1], color, ivory, colors[2])));
-  c.imageSmoothingEnabled = false;
-  c.rotate(0.38 * v[5]);
-  spot(0, 0, 526, colors[0] + '42');
-  const tilt = 0.193 + 0.062 * v[4] + 0.039 * sin(t * 0.19);
-  // Far face, inverted underside, then the direct view of approaching
-  // and receding gas. Only the two distant images fall behind the shadow.
-  for (let j = 0; j < 3; j++) {
-    if (j === 2) {
-      spot(0, 0, 211, colors[2] + '96');
-      oval(0, 0, 146, 146, '#010310');
-      oval(0, 0, 147, 147, ivory, 2.3);
-      oval(0, 0, 152, 152, colors[1] + '81', 4);
-    }
-    for (let i = 0; i < 126; i++) {
-      const r = 191 + 4.9 * i - 11 * touch.part(0, 1 - i / 126, i / 28) + 7 * a[i][0] + 4 * m[i % 12];
-      const h = j === 0 ? 163 + 0.17 * r + 19 * b[i][1] : j === 1 ? 143 + 0.089 * r + 6 * b[i][2] : r * tilt;
-      const width = j === 1 ? 146 + 0.31 * (r - 146) : r;
-      const start = j === 0 ? PI : 0;
-      const z =
-        0.19 * touch.part(1, 1 - i / 126, i / 31) +
-        0.147 * touch.part(2, i / 126, i / 12) -
-        t * (0.28 + 48 / r) +
-        i * 2.41 +
-        d[i][1];
-      const f = (0.5 + 0.5 * cos(z)) * PI * 0.76 + start;
-      const strength = (j === 1 ? 0.38 : 1) * (0.92 - 0.0058 * i);
-      const glint = gas[j === 2 ? 0 : i % 3](width);
-      c.globalAlpha = strength * 0.19;
-      oval(0, 0, width, h, glint, 2.1, start, start + PI);
-      c.globalAlpha = strength;
-      oval(0, 0, width, h, glint, 1.87 + 2.43 * m[i % 12], f, f + 0.48 + 0.21 * d[i][2]);
-    }
-    c.globalAlpha = 1;
-  }
-}
+
 function rings({ stroke: touch, c, t, m, v, a, b, d, oval, spot, gradient, colors, design }) {
   const route = satellites(design);
   function moon(small, near) {
@@ -180,132 +116,12 @@ function rings({ stroke: touch, c, t, m, v, a, b, d, oval, spot, gradient, color
   moon(true, true);
   moon(false, true);
 }
-function stardust({ stroke: touch, c, t, m, v, a, b, d, rect, spot, colors }) {
-  c.rotate(0.36 * v[7]);
-  c.scale(1, 0.69 + 0.16 * v[5]);
-  c.rotate(0.067 * t + 0.4 * v[4]);
-  c.globalCompositeOperation = 'lighter';
-  const arms = 3 + Math.round(v[8]);
-  for (let i = 0; i < 7232; i++) {
-    const j = i & 511;
-    const seat = (i % arms) / arms,
-      f = frac(i * 0.4787);
-    const r = 705 * f * (1 - 0.06 * touch.part(0, f, seat));
-    const q =
-      (TAU * (i % arms)) / arms +
-      0.0064 * r +
-      0.074 * touch.part(1, f, seat) +
-      0.034 * touch.part(2, f, seat) * d[j][1] +
-      0.189 * a[j][0] +
-      0.073 * d[j][2];
-    const s = 2.17 + 1.51 * b[j][0] + m[i % 12] * 1.63;
-    rect(r * cos(q) + 62 * b[j][2], r * sin(q) + 57 * d[j][1], s, s, colors[i % 3] + 'b7');
-  }
-  spot(0, 0, 296, colors[2] + '99');
-  spot(0, 0, 127, ivory);
-}
-function redshift({
-  stroke: touch,
-  c,
-  w,
-  t,
-  m,
-  v,
-  a,
-  b,
-  d,
-  design,
-  punch,
-  tideOut,
-  line,
-  oval,
-  spot,
-  colors,
-}) {
-  const { hall, twist, fold, tilt, side, speed } = concourse(design);
-  if (hall === 1) {
-    c.save();
-    const x = side * w * (0.92 + 0.11 * sin(0.14 * t));
-    const y = -410 * tilt - 135 * cos(0.17 * t);
-    const r = Math.min(466, w * 0.54);
-    spot(x, y, r * 1.41, colors[0] + 'b7');
-    const g = c.createRadialGradient(x - side * r * 0.58, y - r * 0.78, 0, x, y, r);
-    g.addColorStop(0, colors[2]);
-    g.addColorStop(0.42, colors[1]);
-    g.addColorStop(0.974, '#150d35');
-    g.addColorStop(1, colors[0]);
-    oval(x, y, r, r, g);
-    c.translate(x, y);
-    c.rotate(-0.25 * side);
-    c.beginPath();
-    c.arc(0, 0, r, 0, TAU);
-    c.clip();
-    for (let i = 0; i < 73; i++) {
-      const h = (i / 36 - 1) * r;
-      oval(0, h, 1.29 * r, 0.19 * r, colors[2] + '30', 1.1 + 2.3 * (1 + d[i][0]), 0.03, PI);
-    }
-    c.restore();
-    spot(-x * 0.67, -y * 0.67, 104, colors[2] + '66');
-    oval(-x * 0.67, -y * 0.67, 68, 68, '#0c0d26');
-    oval(-x * 0.67, -y * 0.67, 68, 68, colors[2], 3.2);
-  }
-  c.translate(89 * sin(0.31 * t), 68 * cos(0.34 * t));
-  c.rotate(0.32 * sin(0.28 * t) + 0.54 * v[4]);
-  const rail = t * speed * 0.33;
-  const rim = (k, j) => {
-    const depth = (k - frac(rail)) / 24;
-    const id = (k + Math.floor(rail)) % d.length;
-    const z = depth * 115;
-    const turn = side * twist * sin(0.19 * t - z * 0.056) + fold * 2.33 * sin(0.29 * t - 0.097 * z);
-    const theta = turn + (j * TAU) / 12 + 0.052 * touch.part(1, depth, j / 12);
-    const r =
-      (61 / (0.005 + depth)) *
-      (1 + 0.043 * a[id][0]) *
-      (1 -
-        0.074 * touch.part(0, depth, j / 12) +
-        (j % 2 ? -1 : 1) * (fold + 0.053 * touch.part(2, depth, j / 12)));
-    return [r * cos(theta), r * sin(theta)];
-  };
-  spot(0, 0, 139, colors[1] + '80');
-  c.save();
-  for (let k = 24; k > 0; k--) {
-    const depth = (k - frac(rail)) / 24;
-    const r = 61 / (0.005 + depth);
-    c.globalAlpha = 1 - smooth(0.41, 0.99, depth);
-    const id = (k + Math.floor(rail)) % a.length;
-    for (let j = 0; j < 12; j++) {
-      const [x, y] = rim(k, j);
-      const [u, v] = rim(k, j + 1);
-      const [p, q] = rim(k + 1, j);
-      const hue = colors[(j + Math.floor(2.5 + 1.8 * b[id][0])) % 3];
-      const hit = punch[j % 3];
-      line(x, y, p, q, '#142745', r * 0.062);
-      line(x, y, p, q, hue + 'c4', r * (0.006 + 0.008 * hit));
-      line(x, y, u, v, '#101838', r * 0.071);
-      line(x, y, u, v, hue + 'aa', r * (0.006 + 0.012 * m[j]));
-      const inset = 0.16 + 0.1 * a[(j + id) % a.length][1];
-      line(
-        x + (u - x) * inset,
-        y + (v - y) * inset,
-        x * 0.59 + u * 0.41,
-        y * 0.59 + v * 0.41,
-        hue,
-        r * (0.023 + 0.015 * hit)
-      );
-      if (hall === 2) {
-        const gain = 0.12 + 0.04 * tideOut[j % 4];
-        line(x, y, (x + u) * (0.5 + gain), (y + v) * (0.5 + gain), colors[2] + 'a8', r * 0.006);
-        line(u, v, (x + u) * (0.5 + gain), (y + v) * (0.5 + gain), colors[2] + 'a8', r * 0.006);
-      }
-    }
-  }
-  c.restore();
-}
 
 function ocean({ w, h, rect, gradient, spot }) {
   rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#0a7d964a', '#09334c83', '#0109169a'));
   spot(0.48 * w, -h, 1.28 * h, '#06bdbb64');
 }
+
 function shoal(s) {
   ocean(s);
   const { t, c, m, a, b, d, colors, oval, punch, wash, mass } = s;
@@ -382,6 +198,7 @@ function shoal(s) {
   }
   c.restore();
 }
+
 function murmuration({
   stroke: touch,
   c,
@@ -498,6 +315,7 @@ function murmuration({
     line(x, y, x + 4.6, y + flap, ink, 1.96);
   }
 }
+
 function dunes({
   stroke: touch,
   c,
@@ -650,6 +468,7 @@ function dunes({
     c.restore();
   }
 }
+
 // The black keys stand up and are penguins, who dance on the white ones. Later
 // the white ones are ice, and the strings run on as northern lights.
 function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, oval, bead, spot, colors, wash, reverb }) {
@@ -763,50 +582,7 @@ function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, oval, bea
     c.restore();
   }
 }
-function pendulum({
-  stroke: touch,
-  t,
-  c,
-  m,
-  a,
-  b,
-  d,
-  line,
-  oval,
-  bead,
-  spot,
-  colors,
-  design,
-  tideOut,
-  mass,
-  punch,
-  inflect,
-}) {
-  const tuning = chimes(design);
-  c.rotate(-0.064);
-  line(-775, -321, 775, -321, gold, 9);
-  for (let i = 0; i < 24; i++) {
-    const x = (i - 11.5) * 58;
-    const f = 1.57 + 0.543 * chimePitch(tuning, i);
-    const phase = (t * 0.86 + tuning.lead) * f + 0.16 * a[i][0] + 0.15 * b[i][2];
-    const pluck = touch.part(i % 3, i / 24, chimePitch(tuning, i));
-    const swing =
-      (0.49 + 0.143 * pluck + 0.105 * m[i % 12] + 0.116 * mass[i % 3] + 0.052 * tideOut[1]) * sin(phase);
-    const age = frac(phase / PI);
-    const dx = 63 * sin(swing),
-      y = -321 + (1414 * cos(swing)) / (f * f);
-    const color = colors[Math.floor(i / 8)];
-    for (const side of [-1, 1]) line(x + side * 19, -321, x + dx, y, ivory, 1.8);
-    bead(x + dx, y, 25 + 2.3 * d[i][1], color);
-    spot(x + dx, y, 68 + 24 * punch[i % 3], color + '47');
-    oval(x + dx * 0.5, 346, 38 + 7 * inflect[1], 14 + 3 * inflect[0], color + '55', 2);
-    const r = 5 + 133 * age + 24 * pluck;
-    c.globalAlpha = smooth(0, 0.11, age) * (1 - smooth(0.22, 0.97, age));
-    oval(x, 346, r, 0.262 * r, color + 'b3', 2.1);
-    oval(x, 346, 0.81 * r, 0.208 * r, color + '71', 1.3);
-    c.globalAlpha = 1;
-  }
-}
+
 // The label of a record climbs its spindle and opens as the roof of a
 // merry-go-round, with horses that rise from the grooves. The tonearm is a swan.
 function turntable({ stroke: touch, c, t, m, b, rect, gradient, bead, line, oval, colors, punch }) {
@@ -911,6 +687,7 @@ function turntable({ stroke: touch, c, t, m, b, rect, gradient, bead, line, oval
     for (let i = -3; i < 4; i++) line(560, -40, 660, -92 + 24 * i, ivory, 13);
   }
 }
+
 // The windows of a town across the water are the dots of an owl's face. It
 // blinks, looks about and, now and then, lifts its wings of tall houses.
 function metropolis({ stroke: touch, t, w, h, m, lightBands, rect, gradient, a, line, oval, colors, punch }) {
@@ -986,113 +763,7 @@ function metropolis({ stroke: touch, t, w, h, m, lightBands, rect, gradient, a, 
     line(x - 43 * s, y, x - 47 * s, y, '#ff3322', 7);
   }
 }
-function marbles({
-  stroke: touch,
-  table,
-  t,
-  c,
-  punch,
-  inflect,
-  lightLevel,
-  line,
-  rect,
-  oval,
-  bead,
-  spot,
-  colors,
-}) {
-  rect(-654, -379, 1308, 758, '#9d5424');
-  rect(-632, -354, 1264, 708, ink);
-  table.posts.forEach(({ x, y, hit }, i) => {
-    const r = colors[i % 3];
-    const { angle, reach, note } = table.rim(i, t, punch, inflect);
-    spot(x * 108, y * 108, 92 + 19 * note, r + '4c');
-    // Two little counterweights slide on the rim. Mids turn the
-    // assembly. High notes open its jaws without moving the bumper.
-    const slide = touch.part(2, i / 12, 0.38 * i);
-    const arc = 0.47 + 0.45 * note + 0.61 * slide;
-    const kick = 0.93 * touch.part(1, i / 12, 0.38 * i);
-    const path = 108 * reach + 13 * slide;
-    for (const a of [angle + kick, angle + kick + PI]) {
-      c.strokeStyle = r;
-      c.lineWidth = 3.1 + 1.6 * lightLevel[i % 3];
-      c.beginPath();
-      c.arc(x * 108, y * 108, path, a - arc, a + arc);
-      c.stroke();
-      for (const end of [a - arc, a + arc]) {
-        oval(x * 108 + path * cos(end), y * 108 + path * sin(end), 6.7, 6.7, r);
-      }
-    }
-    bead(x * 108, y * 108, 43, r);
-    const ring = 46 + 66 * hit + 27 * touch.part(0, i / 12, i * 0.382);
-    oval(x * 108, y * 108, ring, ring, r, 2);
-  });
-  table.balls.forEach(({ x, y }, i) => {
-    const color = colors[i % 3];
-    let px = x * 108,
-      py = y * 108;
-    for (let j = 0; j < 31; j++) {
-      const p = (((table.head - j) & 31) * 16 + i) * 4;
-      const q = (((table.head - j - 1) & 31) * 16 + i) * 4;
-      const age = (j + 1) / 31;
-      const dx = table.path[p] - table.path[q],
-        dy = table.path[p + 1] - table.path[q + 1];
-      const curl =
-        (sin(PI * age) *
-          (35 * touch.part(1, age, i / 16) + 23 * touch.part(2, age, i / 16) * sin(13 * age))) /
-        Math.max(0.01, Math.hypot(dx, dy));
-      const qx = table.path[q] * 108 + dy * curl,
-        qy = table.path[q + 1] * 108 - dx * curl;
-      line(px, py, qx, qy, color + '9c', (6 + 4 * punch[i % 3]) * (1 - j / 32));
-      px = qx;
-      py = qy;
-    }
-    bead(x * 108, y * 108, 22, color);
-  });
-}
-function prism({ stroke: touch, t, c, m, a, b, d, v, oval, gradient, colors, w, h }) {
-  const order = 10;
-  c.rotate(0.14 * t + 0.31 * v[7]);
-  const outer = Math.max(8, Math.ceil(Math.log((2.1 * Math.hypot(w, h)) / 51) / Math.log(1.457)));
-  const tilt = (i) => 0.31 + 0.127 * sin(t * 0.531 + i + b[i][2]);
-  // Additional layers at the edges must never rotate the original center.
-  for (let i = outer; i > 8; i--) c.rotate(-tilt(i));
-  for (let i = outer; i >= 0; i--) {
-    const size = 51 * Math.pow(1.457, i) * (1 + 0.065 * m[i % 12] + 0.061 * a[i][1]);
-    c.rotate(tilt(i));
-    for (let j = 0; j < order; j++) {
-      c.save();
-      const lag = i / 8,
-        sector = j / order;
-      c.rotate((j * TAU) / order + (i % 2 ? 1 : -1) * 0.043 * touch.part(1, lag, sector));
-      c.scale(1 + 0.081 * touch.part(2, lag, sector), 1 - 0.045 * touch.part(0, lag, sector));
-      const k = i * order + j;
-      c.beginPath();
-      c.moveTo(0, 0);
-      c.lineTo(-0.302 * size, 0.64 * size);
-      c.lineTo(0, size);
-      c.lineTo(0.302 * size, 0.64 * size);
-      c.closePath();
-      c.fillStyle = gradient(
-        -0.33 * size,
-        0,
-        0.29 * size,
-        size,
-        ink,
-        colors[i % 3],
-        colors[(i + 1) % 3],
-        ink
-      );
-      c.fill();
-      c.strokeStyle = ivory + 'bd';
-      c.lineWidth = 3;
-      c.stroke();
-      const radius = 0.063 * size * (1 + 0.62 * m[j] + 0.21 * d[k][1]);
-      oval(0, size * 0.79, radius, radius, ivory, 1.58);
-      c.restore();
-    }
-  }
-}
+
 function ferro({ stroke: touch, c, t, m, a, b, d, oval, gradient, bead, colors }) {
   c.rotate(0.123 * t);
   c.scale(1.24, 1);
@@ -1140,6 +811,7 @@ function ferro({ stroke: touch, c, t, m, a, b, d, oval, gradient, bead, colors }
   }
   oval(0, 0, 16, 16, ivory);
 }
+
 // A ring meets at 0 and 1. The most recent row lives at the centre,
 // with the same split into bass and treble as the WebGL helix. A fast
 // change of pitch cannot rewrite the history of the entire coil.
@@ -1264,73 +936,12 @@ function helix({
     }
   }
 }
-function terrain({ stroke: touch, w, h, c, meter, t, a, b, d, rect, oval, gradient, colors, design, m }) {
-  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#010921', '#b22988', ink));
-  c.save();
-  const land = valley(design);
-  c.translate(land.longitude * 958, -land.altitude * 879);
-  const zoom = 1 + land.radius * 6.4;
-  c.translate(0, -158);
-  c.scale(zoom, zoom);
-  c.translate(0, 162);
-  c.save();
-  oval(0, -162, 157, 157, gradient(0, -319, 0, 0, ivory, colors[2]));
-  c.clip();
-  for (let k = 0; k < 8; k++) rect(-159, -164 + 21 * k, 318, k + 2, '#ad2080');
-  c.restore();
-  if (land.moon) {
-    const x = 157 * land.side * (1.09 + 0.47 * cos(0.141 * t)),
-      y = -189 - 53 * sin(0.21 * t);
-    oval(x, y, 84, 84, gradient(x, y - 88, x, y + 84, '#080632', '#39104f'));
-    oval(x, y, 84, 84, colors[0], 2.1);
-  }
-  c.restore();
-  if (land.city)
-    for (let j = 0; j < 2; j++)
-      for (let i = 0; i < Math.min(500, Math.ceil(w / 9) + 3); i++) {
-        const k = i + j * 147;
-        const top = -12 + 28 * j - 47 * d[k % 512][0] - 62 * abs(d[k % 512][2]) ** 4;
-        const x = (i - Math.ceil(w / 9) * 0.5) * 18 + 5 * sin(0.23 * t + 0.2 * j);
-        rect(x, top, 16, 281, j ? ink : '#461763');
-        for (let n = 0; n < 9; n++)
-          if (b[(i + 47 * n) % 512][2] > 0.09)
-            rect(x + 4, top + 4 + n * 6, 7, 2, colors[k % 3] + (m[k % 12] > 0.37 ? 'aa' : '54'));
-      }
-  for (let j = 63; j >= 0; j--) {
-    const xScale = (1 - j / 95) * w;
-    c.beginPath();
-    c.moveTo(-xScale, 2 * h);
-    for (let i = 0; i <= 88; i++) {
-      const k = Math.floor(i / 8),
-        u = smooth(0, 1, frac(i / 8));
-      const q = meter.ago(k, 2 * j) * (1 - u) + meter.ago(Math.min(11, k + 1), 2 * j) * u;
-      const pass = j / 78,
-        seat = i / 88;
-      const x = (i / 44 - 1) * xScale + 22 * touch.part(1, pass, seat);
-      const y =
-        434 -
-        j * 6.34 -
-        (1 - j / 102) *
-          (q * 191 +
-            33 * touch.part(0, pass, seat) +
-            13 * touch.part(2, pass, seat) * sin(0.44 * i) +
-            28 * a[i][0] +
-            21 * b[i][2] +
-            47 * cos(t + i * 0.083 - j * 0.29 + 0.16 * d[i][0]) +
-            124 * (i / 44 - 1) ** 2);
-      c.lineTo(x, y);
-    }
-    c.lineTo(xScale, 2 * h);
-    c.fillStyle = '#11112b';
-    c.fill();
-    c.strokeStyle = colors[Math.floor(j / 22)];
-    c.lineWidth = 1.6;
-    c.stroke();
-  }
-}
+
 export const sketches = {
   ...wonders,
   ...reef,
+  octopus,
+  polar,
   ...afterimages,
   tesla,
   cymatics,

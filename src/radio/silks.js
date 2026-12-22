@@ -4,15 +4,17 @@ import { uniform } from '../world.js';
 import { studio, backdrop, scatter, sheet } from './stage.js';
 import { loom } from './encounters.js';
 import { omens } from './dream.js';
-import { Winding, change, ribbons, steps, tie } from './silks-wind.js';
-import { Butterfly, Dancer, FACE, Face, Horse, stream, whirl } from './silks-shapes.js';
+import { Winding, change, gone, ribbons, slide, steps } from './silks-wind.js';
+import { Butterfly, Dancer, Horse, stream } from './silks-shapes.js';
+import { FACE, Face } from './silks-face.js';
 
 const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const { sin, cos, max, PI } = Math;
-const away = { rest: 38, first: 12, rise: 3.6, hold: 8.4, fall: 2.6 };
+const away = { rest: 38, first: 12, rise: 5.2, hold: 9, fall: 2.6 };
 
-// Forty ribbons and nobody there. They wind round a dancer, a horse, a
-// butterfly, and all that is ever seen of them is the silk. A lamp hangs where
+// Ribbon and nobody there. It winds up a dancer from the foot to the crown,
+// runs on from there into a horse, a butterfly, a woman's head, and all that is
+// ever seen of them is the silk. A lamp hangs where
 // the heart would be and shines out between the turns.
 export function silks(models, seed) {
   const w = studio(models, seed, 'silks', { bloom: 0.12, exposure: 0.98 });
@@ -47,8 +49,8 @@ export function silks(models, seed) {
     features: uniform(new T.Vector4()),
   });
   const now = new Winding(),
-    next = new Winding(),
-    between = new Winding();
+    last = new Winding(),
+    next = new Winding();
   // Each ribbon has a temper of its own, from the learned fields.
   const tempers = Array.from({ length: ribbons }, (_, k) => w.sample(k % 3).map((x) => clamp(x, -1, 1)));
 
@@ -78,9 +80,13 @@ export function silks(models, seed) {
     age += dt;
     const rare = omen.value.y >= 0 && omen.value.y < away.rise + away.hold;
     if (rare && to !== 'face') turnTo('face');
-    else if (!rare && to === 'face') turnTo(order[act++ % order.length]);
+    else if (!rare && to === 'face') {
+      // What leaves her lips is a butterfly.
+      act = order.indexOf('butterfly') + 1;
+      turnTo('butterfly');
+    }
     else if (!to && age > 0.7) turnTo(order[act++ % order.length]);
-    else if (to && to !== 'face' && (age > 17 || (age > 12 && peak > 0.24)))
+    else if (to && to !== 'face' && (age > 18 || (age > 13.5 && peak > 0.24)))
       turnTo(order[act++ % order.length]);
     const mood = { beat: air.justBeat, hit: max(0, peak) * 1.6, energy: clamp(w.meter.drive * 1.2), calm };
     for (const name of new Set([from, to])) if (name) one(name).step(dt, mood);
@@ -91,41 +97,33 @@ export function silks(models, seed) {
     ran += dt * (to === 'horse' ? 6.4 : 0) * smooth(1, 3, age) * (calm ? 0.4 : 1);
   });
 
-  const { at: A, wide: W, round: R, part: Q } = now;
+  const { at: A, wide: W, on: R, near: Q } = now;
   const eye = new T.Vector3(0, 2.4, 10),
     look = new T.Vector3(0, 2, 0);
   let gaze = { lantern: [0, 2, 0], centre: [0, 2, 0], radius: 2 },
     before = -1;
   w.updates.push((t, fraction) => {
     const s = { t: still?.matches ? 0.5 * w.time : w.time, f: fraction, a: tempers, press };
-    const old = age < change + 0.9 && to;
-    let seen = null,
-      mixed = 1;
-    if (to) seen = one(to).draw(now, s);
-    if (seen?.face) {
-      const [yaw, high] = seen.face,
-        { y: lasted } = omen.value,
-        blink = Math.exp(-(((((t * 0.29) % 1) - 0.5) * 26) ** 2));
-      u.features.value.set(yaw, high, smooth(2.2, 3.6, age), smooth(4, 5.2, lasted) * (1 - blink));
-    } else u.features.value.z = from === 'face' ? 1 - smooth(0, 0.5, age) : 0;
+    const under = age < change && to;
+    let seen = null;
+    if (to) seen = one(to).draw(under ? next : now, s);
     if (!to) for (let k = 0; k < ribbons; k++) stream(now, k, s);
-    if (old) {
-      let left = null;
-      if (from) left = one(from).draw(next, s);
-      else for (let k = 0; k < ribbons; k++) stream(next, k, s);
-      for (let k = 0; k < ribbons; k++) {
-        whirl(between, k, s);
-        tie(next, between, now, k, age);
-      }
-      mixed = smooth(0.4, change, age);
-      const blank = { lantern: [0, 2, 0], centre: [0, 2.2, 0], radius: 2.4 };
-      left ??= blank;
+    // Her color comes when the winding is done, and goes as it starts to run off.
+    const blush = to === 'face' ? smooth(3.6, 5.4, age) : from === 'face' ? smooth(2.4, 0.6, age) : 0;
+    u.features.value.set(face.yaw, face.high, blush, 0);
+    if (under) {
+      let left = { lantern: [0, 2, 0], centre: [0, 2.2, 0], radius: 2.4, many: 34 };
+      if (from) left = one(from).draw(last, s);
+      else for (let k = 0; k < ribbons; k++) stream(last, k, s);
+      const many = max(left.many, seen.many);
+      for (let k = 0; k < ribbons; k++) slide(last, next, now, k, gone(k, many, age));
+      const mixed = smooth(0.4, change - 0.4, age);
       seen = {
         lantern: seen.lantern.map((x, i) => mix(left.lantern[i], x, mixed)),
         centre: seen.centre.map((x, i) => mix(left.centre[i], x, mixed)),
         radius: mix(left.radius, seen.radius, mixed),
       };
-    }
+    } else now.still();
     if (seen) gaze = seen;
     for (let k = 0; k < ribbons; k++) {
       u.dyed.value[k].set(now.pale[k], now.tone[k]);
@@ -136,15 +134,15 @@ export function silks(models, seed) {
         shown[m] = A[o];
         shown[m + 1] = A[o + 1];
         shown[m + 2] = A[o + 2];
-        shown[m + 3] = R[k];
+        shown[m + 3] = R[k * steps + i];
         shown[n] = W[o];
         shown[n + 1] = W[o + 1];
         shown[n + 2] = W[o + 2];
-        shown[n + 3] = Q[k];
+        shown[n + 3] = Q[k * steps + i];
       }
     }
     map.needsUpdate = true;
-    const whole = to ? (from ? 1 - 0.75 * sin(PI * clamp(age / change)) : smooth(0.8, change, age)) : 0;
+    const whole = to ? (from ? 1 - 0.75 * sin(PI * clamp(age / change)) : smooth(1.6, change, age)) : 0;
     u.lantern.value.set(...gaze.lantern, whole * mix(lastLit, lit, fraction));
     u.foot.value.set(gaze.centre[0], 0, gaze.centre[2], gaze.radius);
     const run = to === 'horse' ? smooth(1.4, 3, age) : from === 'horse' ? 1 - smooth(0, 1.6, age) : 0;
@@ -247,40 +245,32 @@ function stage(w) {
   );
 }
 
-// What a brush has put on the peel: brows, eyes that open, a mouth.
+// A little color on the peel, where silk was dyed before it was wound: her
+// lips, a breath on the cheeks, and the shadow of the lashes on closed eyes.
 const featuresGLSL = /* glsl */ `
   uniform vec4 lantern,foot,features;
   varying vec3 normal_,along;
   varying vec4 cloth;
   varying float undyed;
-  vec3 painted(vec3 c,vec3 p){
+  vec3 tinted(vec3 c,vec3 p){
     vec3 q=(p-vec3(0.,features.y,-.8))/${FACE};
     q.xz=vec2(q.x*cos(features.x)-q.z*sin(features.x),q.x*sin(features.x)+q.z*cos(features.x));
-    if(q.z<.35)return c;
-    float x=abs(q.x),y=q.y,e=fwidth(q.y)+.004;
-    vec3 ink=vec3(.03,.015,.04),skin=c;
-    skin=mix(skin,mix(vec3(.95,.42,.4),dye[2],.2),.4*bell((x-.42)/.15)*bell((y+.12)/.12));
-    skin=mix(skin,dye[1]*.7+.08,.62*bell((x-.32)/.17)*bell((y-.29)/.075));
-    // Lips, with a bow.
-    float w_=q.x/.23,over=-.405+.012*cos(9.*q.x),top_=.085*(1.-w_*w_)-.03*bell(q.x/.035),low=.095*(1.-w_*w_);
-    float lips=smoothstep(e,-e,y-over-top_)*smoothstep(-e,e,y-over+low)*step(abs(w_),1.);
-    vec3 red=mix(vec3(.72,.02,.06),dye[2]*dye[2],.25);
-    skin=mix(skin,red*(.75+.5*smoothstep(-.07,-.04,y-over)),lips);
-    skin=mix(skin,ink,.85*bell((y-over)/.009)*step(abs(w_),1.));
-    // The eye between two lids.
-    vec2 u=vec2((x-.31)/.165,(y-.195)/.165);
-    float up=.5*(1.-u.x*u.x)*mix(-.45,1.,features.w)+.06*u.x,down=-.38*(1.-u.x*u.x)+.06*u.x;
-    float ball=smoothstep(e*6.,-e*6.,u.y-up)*smoothstep(-e*6.,e*6.,u.y-down)*smoothstep(1.02,.8,abs(u.x));
-    vec2 iris=vec2((q.x-sign(q.x)*.31)/.165-.16*sin(.7*swift),u.y-.03);
-    float r=length(iris);
-    vec3 eye=mix(vec3(.92,.9,.88),mix(dye[0],vec3(.02,.2,.3),.3)*(.5+.8*smoothstep(.1,.4,r)),smoothstep(.43,.4,r));
-    eye=mix(eye,ink*.3,smoothstep(.2,.17,r)+.8*bell((r-.42)*22.));
-    eye+=2.2*smoothstep(.09,.05,length(iris-vec2(-.13,.15)));
-    skin=mix(skin,eye,ball*smoothstep(0.,.1,features.w));
-    float lash=smoothstep(1.15,.9,abs(u.x))*bell((u.y-up)/(.075+.05*u.x));
-    skin=mix(skin,ink,sat(1.2*lash));
-    float brow=y-.42-.07*sin((x-.12)*5.6);
-    skin=mix(skin,ink,.9*bell(brow/(.026*(1.25-1.4*abs(x-.27))))*smoothstep(.08,.12,x)*smoothstep(.55,.5,x));
+    if(q.z<.3)return c;
+    float x=abs(q.x),y=q.y;
+    vec3 rose=mix(vec3(.72,.05,.1),dye[2],.25);
+    vec3 skin=mix(c,rose+.12,.26*bell((x-.4)/.17)*bell((y+.08)/.15));
+    float w_=q.x/.225,seam=-.342+.012*cos(9.*q.x);
+    float top_=seam+.075*(1.-w_*w_)-.018*bell(q.x/.03),low=seam-.095*(1.-w_*w_);
+    float lips=smoothstep(.012,-.012,y-top_)*smoothstep(-.012,.012,y-low)*step(abs(w_),1.);
+    skin=mix(skin,rose,.88*lips);
+    skin*=1.-.6*bell((y-seam)/.008)*step(abs(w_),.95);
+    float t=(x-.265)/.15;
+    float lash=.105+.055*t*t+.012*t;
+    float in_=smoothstep(1.12,.95,abs(t));
+    skin=mix(skin,vec3(.05,.02,.05),.86*in_*bell((y-lash)/(.02+.008*t)));
+    skin=mix(skin,mix(dye[0],dye[1],.5)*.55+.05,.34*in_*smoothstep(lash,lash+.02,y)*smoothstep(.27,.15,y));
+    float brow=.385+.05*sin((x-.1)*6.)-.1*max(0.,x-.36);
+    skin=mix(skin,vec3(.09,.04,.07),.72*bell((y-brow)/(.027*(1.3-1.6*abs(x-.24))))*smoothstep(.09,.15,x)*smoothstep(.47,.38,x));
     return mix(c,skin,features.z);
   }
 `;
@@ -367,23 +357,26 @@ function silk(w) {
       vec3 pearl=mix(vec3(1.),.62+.38*cos(tau*(1.1*facing+.22*st.x+vec3(0.,.33,.62))),.5*undyed);
       dyeing*=pearl;
       float drop=length(at-heart);
-      if(features.z>0.&&undyed>.8&&cloth.z<.5&&inside<.5)dyeing=painted(dyeing/pearl*mix(vec3(1.),pearl,.35),at);
+      if(features.z>0.&&undyed>.6&&cloth.z<.5&&inside<.5)dyeing=tinted(dyeing,at);
       vec3 color_=dyeing*(.04+mix(.74,.92,cloth.y)*light*light*(.5+.5*light))*(.82+.25*weave+.12*moire.x);
       vec3 white=mix(vec3(1.,.95,.88),dyeing,.35);
       color_+=white*(.75*shine+.2*soft_)*(.8+.3*moire.y);
       color_+=mix(dye[0],vec3(1.),.35)*.4*shine2;
-      color_+=mix(dye[2],vec3(1.),.3)*rim*.55;
+      color_+=mix(dye[2],vec3(1.),.3)*rim*.55*(1.-.75*features.z*undyed);
       // Inside it is lit by the lamp that hangs there.
       float warm=lantern.w*exp(-.55*drop);
       vec3 flame=vec3(1.,.52,.2);
       vec3 within=dyeing*.05+(.35+dyeing)*flame*warm*(2.5+.6*weave);
+      // Through her face it only glimmers, or the slits would outshine her.
+      float skin=features.z*step(.6,undyed)*step(cloth.z,.5);
+      within=mix(within,within*vec3(.2,.09,.09),skin);
       color_=mix(color_,within,inside*cloth.y);
       color_+=(1.-inside)*cloth.y*flame*dyeing*warm*.22;
       // A gold thread in each hem, and one bright note on it.
       float hem=min(st.y,1.-st.y),edge=max(fwidth(st.y),1.e-4);
       float gold=smoothstep(.075+edge,.075,hem)*smoothstep(.028-edge,.028,hem);
       float note=bell(24.*(fract(st.x*2.-.35*swift+cloth.x*.37)-.5))*lightBand(int(cloth.x));
-      color_=mix(color_,vec3(1.,.72,.34)*(.2+.75*light+1.3*shine+2.2*note),gold*.85);
+      color_=mix(color_,vec3(1.,.72,.34)*(.2+.75*light+1.3*shine+2.2*note),gold*mix(.85,.22,skin));
       // What only streams past stays in the dusk behind the figure.
       float dusk=(1.-alpha)*sat(lantern.w*2.);
       color_=mix(color_,color_*color_*.35+dyeing*.035,dusk);

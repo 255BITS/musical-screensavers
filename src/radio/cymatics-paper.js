@@ -74,9 +74,16 @@ function seat({ sand, pose, act }, k, clock, played) {
         act[0] *
         (0.4 + tail) *
         (0.09 * sin(act[1] - x * 2.2) * (0.6 + 2.6 * tail * tail) + 0.5 * tail * tail * sin(0.21 * act[1]));
-    } else if (kind === kinds.tree)
-      z += 0.035 * act[2] * act[0] * smooth(-1.5, 1.5, x) ** 2 * sin(1.1 * act[1] - 1.6 * x);
-    else if (kind === kinds.violin && at[k + 3] > 1.5)
+    } else if (kind === kinds.tree) {
+      // It grows, and then there is wind in it.
+      const late = at[k + 3] - 1,
+        up = smooth(0.55 * late, 0.55 * late + 0.45, act[2]);
+      const wind = 0.045 * act[0] * smooth(0.3, 2.3, y) * sin(1.1 * act[1] - 1.4 * y);
+      x = x * up - 0.12 + wind;
+      z = z * up + 0.1;
+      y *= up;
+    }
+    if (kind === kinds.violin && at[k + 3] > 1.5)
       z += 0.03 * played * sin(PI * clamp((x + 0.18) / 3.22)) * sin(clock * 47 + at[k + 3]);
     const a = pose[2];
     p[0] = act[3] * (cos(a) * x + sin(a) * z) + pose[0];
@@ -106,12 +113,22 @@ export function cymatics({ c, clock, w, h, m, design, colors, mass, punch, cache
     omen.value.z = Math.floor((cache.age + 40) / 70);
     show.step(dt, punch, mass);
   }
-  rect(-1.6 * w, -1.6 * h, 3.2 * w, 3.2 * h, '#08070c');
-  spot(-160, -60, 900, colors[0] + '40');
-  const wide = show ? smooth(0, 1, show.wide) : 0;
-  const scale = mix(300, 218, wide);
+  const wide = show ? smooth(0, 1, show.wide) : 0,
+    stands = show ? smooth(0, 1, show.stands) : 0;
+  const scale = mix(mix(330, 215, stands), 232, wide);
+  // The bench: old boards under a lamp.
+  rect(-1.6 * w, -1.6 * h, 3.2 * w, 3.2 * h, '#1c0e07');
+  spot(-120, -60, 900, '#8a5228c0');
+  c.lineWidth = 3;
+  c.strokeStyle = '#120804';
+  for (let y = -930; y < 1000; y += 124) {
+    c.beginPath();
+    c.moveTo(-1.6 * w, y);
+    c.lineTo(1.6 * w, y - 70);
+    c.stroke();
+  }
   c.save();
-  c.translate(-1.1 * wide * scale, 20);
+  c.translate(-1.1 * wide * scale, 20 + 175 * stands);
   c.rotate(0.05 * sin(0.1 * clock) * (1 - wide));
   cache.edge ??= outline();
   const shape = (line, down) => {
@@ -160,7 +177,9 @@ export function cymatics({ c, clock, w, h, m, design, colors, mass, punch, cache
 
 function grains(c, show, clock, scale, colors, m) {
   const { from, to, go, high, shake, played } = show;
-  const piles = [[], [], [], []];
+  // A standing tree is seen more from the side.
+  const rise = mix(tall, 0.88, smooth(0, 1, show.stands));
+  const piles = [[], [], [], [], []];
   const shade = [];
   for (let i = 0; i < GRAINS; i += every) {
     const k = 4 * i,
@@ -184,14 +203,17 @@ function grains(c, show, clock, scale, colors, m) {
     y += 4 * e * (1 - e) * high * (0.25 + ((dice * 7.31) % 1)) + 0.07 * shake * ((dice * 13.7) % 1) ** 2;
     shade.push(x + 0.9 * y, z + 0.32 * y);
     const tint = (e > 0.5 ? to : from).sand.lie[k + 2];
-    piles[tint < -0.5 ? 3 : tint < 0.3 ? 0 : tint < 0.68 ? 1 : 2].push(x, z * flat - tall * y);
+    piles[tint < -0.9 ? 3 : tint < -0.2 ? 4 : tint < 0.3 ? 0 : tint < 0.68 ? 1 : 2].push(
+      x,
+      z * flat - rise * y,
+    );
   }
   const s = 0.021 * scale;
   c.fillStyle = '#00000070';
   for (let i = 0; i < shade.length; i += 2)
     c.fillRect(shade[i] * scale - s / 2, shade[i + 1] * scale * flat - s / 2, s, s);
   piles.forEach((pile, k) => {
-    c.fillStyle = ['#f2dcae', colors[2], colors[1], '#9a4a1c'][k];
+    c.fillStyle = ['#f2dcae', colors[2], colors[1], '#a8561f', '#eab25e'][k];
     for (let i = 0; i < pile.length; i += 2)
       c.fillRect(pile[i] * scale - s / 2, pile[i + 1] * scale - s / 2, s, s);
   });

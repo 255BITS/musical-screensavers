@@ -131,45 +131,13 @@ vec3 turtleBody(vec2 uv,vec4 how,out vec3 q){
   float w=.62*(1.-.2*sat(-s)*sat(-s)),l=s>0.?.68:.76+.05*pow(sat(-s),14.);
   float r=pow(round_,.93)*(1.+.014*bell((v-.5)*9.)*cos(24.*a));
   float y=v<.5?.27*pow(cos(pi*v),1.55):-.1*pow(-cos(pi*v),.7);
-  q=vec3(w*c*r,y+.035*s*step(v,.5)*(1.-r),l*s*r);
+  q=vec3(w*c*r,y+.07*s*step(v,.5)*(1.-r)*r,l*s*r);
   q.y+=.016*bell((r-.97)*12.)*step(v,.5);
   return q;
 }
-// Head, two wings, two paddles, tail.
-vec3 turtleLimb(int n,vec2 uv,vec4 how,out vec3 q){
-  float a=tau*fract(uv.x),k=uv.y,c=cos(a),s=sin(a);
-  if(n==0){
-    float z=.5+.66*k;
-    float neck=.115+.02*sin(3.*k);
-    float skull=.142*sqrt(max(0.,1.-sq((k-.68)/.33)));
-    float r=k<.62?mix(neck,.141,smoothstep(.3,.62,k)):skull;
-    float beak=smoothstep(.8,1.,k);
-    q=vec3(r*c*(1.-.24*beak),(s>0.?.98:.8)*r*s-.035*beak+.03,z);
-    vec3 p=q;
-    p.y+=.05*how.w*sin(how.z-.8)*k;
-    return p;
-  }
-  if(n<3){
-    float side=n==1?1.:-1.;
-    float tip=sqrt(max(0.,1.-pow(k,4.)));
-    float beat0=how.w*(.62*sin(how.z-1.3*k)+.1);
-    float sweep=.12+1.05*k;
-    vec3 dir=vec3(cos(sweep)*cos(beat0*k),sin(beat0*k),-sin(sweep));
-    float chord=(.2+.08*sin(pi*k)-.13*k)*tip;
-    q=foil(vec3(.42,-.01,.47),dir,normalize(vec3(-.25,.12*how.w*cos(how.z-1.3*k),-1.)),vec3(0.,1.,0.),.94*k,a,chord,.026*(1.-.6*k)*tip+.0006);
-    q.x*=side;
-    return q;
-  }
-  if(n<5){
-    float side=n==3?1.:-1.;
-    float tip=sqrt(max(0.,1.-pow(k,4.)));
-    vec3 dir=normalize(vec3(.62,-.06+.2*how.w*sin(.5*how.z+float(n)),-.78));
-    q=foil(vec3(.27,-.03,-.42),dir,vec3(-.6,0.,-.8),vec3(0.,1.,0.),.46*k,a,(.13+.07*sin(pi*k))*tip,.022*tip+.0006);
-    q.x*=side;
-    return q;
-  }
-  float r=.034*(1.-k)+.002;
-  q=vec3(r*c,r*s-.03,-.68-.22*k);
+vec3 turtleTail(vec2 uv,vec4 how,out vec3 q){
+  float a=tau*fract(uv.x),k=uv.y,r=.04*(1.-k)+.002;
+  q=vec3(r*cos(a),r*sin(a)-.03,-.68-.17*k);
   return q;
 }
 `;

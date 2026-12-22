@@ -4,12 +4,13 @@ import { rowsOf } from './subject.js';
 import { water } from './ocean.js';
 import { procession } from './encounters.js';
 import { swarm } from './medusa-swarm.js';
+import { gradual } from '../gradual.js';
 
-export function medusa(models, seed) {
+export const medusa = gradual(function* (models, seed) {
   const w = studio(models, seed, 'medusa', { bloom: 0.143 });
   w.palette([0x2862f8, 0xb54dea, 0xffac5b], [0x544bfb, 0xf043a8, 0xffcd70], [0x324df7, 0x32f7f8, 0xffae97]);
   water(w, true);
-  const troupe = swarm(w);
+  const troupe = yield* swarm(w);
   const parade = procession(w.design);
   const { duet, side, height, spacing, lag, swing } = parade;
   // Keep the phase lock in the pose, so the other jelly's tentacles
@@ -60,14 +61,13 @@ export function medusa(models, seed) {
         scale=(.56+.34*fract(i*.715)+.21*B.z)*falloff(age)+.0001;
       }
       if(n==0)center.x-=duet.x*1.01;
-      // When the swarm takes shape the large ones hang in the middle of it.
-      float near=smoothstep(.02*i,.6+.028*i,core.x);
-      float level=mod(i,7.),around_=2.4*i+.12*swift;
-      vec3 heart=vec3(core.w*.34*cos(around_),core.y-.34*level,core.w*.34*sin(around_));
-      if(n==0)heart=vec3(0.,core.y+.35,0.);
-      center=mix(center,heart,near);
+      // When the swarm takes shape the largest hangs in the middle of it.
+      float near=n==0?smoothstep(0.,.6,core.x):0.;
+      center=mix(center,vec3(0.,core.y+.35,0.),near);
       upright=near;
-      scale=mix(scale,n==0?core.z:core.z*.42,near);
+      // While the small ones are busy the large ones keep away, far behind.
+      center+=n==0?core.w*vec3(0.,3.4,-13.):max(core.w,core.x)*vec3(0.,1.2,-6.5);
+      scale=mix(scale,core.z,near);
       float leanAngle=partner?-.29*duet.x:.09*listing;
       tilt=turn(leanAngle+.32*sin(.41*swift+1.37*i)+.24*movement.y+.13*E.w+.134*wash.y);
       hue=mix(dye[0],dye[1],sat((partner?.24:.65)+.4*C.w+.26*E.x+.13*movement.z+.19*wash.x));
@@ -99,7 +99,7 @@ export function medusa(models, seed) {
     y+=1.35*muscle*cos(v);
     p=ocean(vec3(r*cos(a),y,r*sin(a)));
     paint=mix(hue,dye[2],.094+.61*st.y*st.y);
-    alpha=.79+.2*vital;
+    alpha=(.79+.2*vital)*(1.-.45*upright);
   `,
     {
       code: pose,
@@ -171,7 +171,7 @@ export function medusa(models, seed) {
     p=ocean(vec3(tail.x,y-age*d,tail.y));
     float hot=bell((age-fract(.54*swift+.081*strand))/.081);
     paint=mix(hue,dye[2],sat((veil?.29:.71)+.17*hot+.097*inflect.z+.088*impulse.a));
-    alpha=(veil?.176:.474)*(.74+.29*driftF.y)*shimmer(hot+lightBand(j))*(.94+.85*hot*lightLevel.y)*(1.-smoothstep(.51,1.,age));
+    alpha=(1.-.5*upright)*(veil?.176:.474)*(.74+.29*driftF.y)*shimmer(hot+lightBand(j))*(.94+.85*hot*lightLevel.y)*(1.-smoothstep(.51,1.,age));
   `,
     {
       code: pose,
@@ -225,7 +225,7 @@ export function medusa(models, seed) {
     troupe.view(drift);
   });
   w.hero = () => {
-    if (u.core.value.x > 0.5) return troupe.hero;
+    if (u.shown_.value.x > 0.5) return troupe.round ? troupe.hero : undefined;
     const row = rowsOf(w, 12),
       { movement, inflect, tideIn, wash, lift } = w.uniforms,
       s = w.time,
@@ -248,4 +248,4 @@ export function medusa(models, seed) {
     };
   };
   return w;
-}
+});

@@ -50,23 +50,23 @@ function neckGeometry() {
   return g;
 }
 
+// A full round body. The wings and the tail give it its outline.
 function bodyGeometry() {
   const n = 46,
-    m = 30,
+    m = 34,
     at = [],
     tri = [];
   for (let j = 0; j <= n; j++) {
-    const s = j / n;
-    const x = -1.5 + 2.52 * s;
-    const middle = mix(0.63, 0.27, smooth(0, 0.42, s)) + 0.06 * smooth(0.7, 1, s);
-    const round = Math.sqrt(Math.max(0, 1 - Math.max(0, (s - 0.66) / 0.34) ** 2));
-    const high = (0.02 + 0.49 * smooth(0, 0.56, s) ** 0.75) * round;
-    const broad = (0.05 + 0.47 * smooth(0, 0.55, s) ** 0.75) * round;
+    const s = 1 - Math.cos((j / n) * PI);
+    const x = mix(-1.24, 1.03, s / 2);
+    const front = Math.max(0, x - 0.28) / 0.75,
+      back = Math.max(0, 0.28 - x) / 1.52;
+    const round = Math.sqrt(Math.max(0, 1 - front * front - back ** 2.3));
+    const middle = 0.24 + 0.3 * smooth(-0.1, -1.24, x) + 0.05 * front;
     for (let k = 0; k <= m; k++) {
-      const a = (k / m) * TAU;
-      // A keel below, a flat back.
-      const y = sin(a) * high * (sin(a) > 0 ? 0.92 : 1.1);
-      at.push(x, middle + y, cos(a) * broad * (1 - 0.12 * sin(a)));
+      const a = (k / m) * TAU,
+        up = sin(a);
+      at.push(x, middle + up * round * (up > 0 ? 0.46 : 0.5), cos(a) * round * 0.5 * (1 - 0.1 * up));
     }
   }
   for (let j = 0; j < n; j++)
@@ -79,23 +79,25 @@ function bodyGeometry() {
   return g;
 }
 
-// Long quills over three rows of coverts, on both wings.
+// Flight feathers under three rows of coverts on both wings, and a short tail.
 function wingGeometry(rng, net) {
   const root = [],
     form = [];
+  const add = (u, row, side) => {
+    const v = net.sample(rng, 0.15);
+    root.push(u, row, side, rng());
+    form.push(v[0], v[1], v[2], v[3]);
+  };
+  for (let j = 0; j < 11; j++) add(j / 10, 4, j % 2 ? 1 : -1);
   for (const side of [-1, 1])
     for (const [row, count] of [
-      [0, 15],
-      [1, 15],
-      [2, 13],
-      [3, 11],
+      [0, 23],
+      [1, 22],
+      [2, 20],
+      [3, 17],
     ])
-      for (let j = 0; j < count; j++) {
-        const v = net.sample(rng, 0.15);
-        root.push((j + 0.5) / count, row, side, rng());
-        form.push(v[0], v[1], v[2], v[3]);
-      }
-  const g = new T.PlaneGeometry(1, 2, 7, 4);
+      for (let j = 0; j < count; j++) add((j + 0.5) / count, row, side);
+  const g = new T.PlaneGeometry(1, 2, 9, 4);
   g.translate(0.5, 0, 0);
   return instances(g, root.length / 4, { root: [root, 4], form: [form, 4] });
 }
@@ -110,9 +112,10 @@ export function swan(w, { side = 1, young = false } = {}) {
   const own = {
     ...w.uniforms,
     spine: uniform(spine),
-    down: uniform(color(young ? 0x8d7f88 : side < 0 ? 0xfff3f0 : 0xf4f1ff)),
+    down: uniform(color(young ? 0xb5a5aa : side < 0 ? 0xfff3f0 : 0xf4f1ff)),
     bill: uniform(color(young ? 0x3b3040 : 0xff6a1c)),
     fan: uniform(0),
+    raise: uniform(0),
     fluff: uniform(young ? 1 : 0),
   };
   const neck = shader(
@@ -188,16 +191,18 @@ export function swan(w, { side = 1, young = false } = {}) {
     ${light}
     void main(){
       vec3 v=normalize(cameraPosition-vWorld),n=normalize(vNormal2);
-      // Small feathers lie like tiles, each over the root of the one behind.
-      vec2 q=vec2(-loc.x*mix(9.,15.,smoothstep(-.4,.9,loc.x)),atan(loc.z,loc.y-.26)*8.);
-      q.x+=.5*mod(floor(q.y),2.);
-      vec4 g=fieldAt(neuralA,plumageRow,16,q*.7+3.);
-      vec2 f=fract(q)-vec2(0.,.5);
-      float edge=f.x-(.95-1.5*f.y*f.y);
-      float tile=smoothstep(-.35,-.02,edge)*(1.-smoothstep(.0,.1,edge));
-      n=normalize(n+(1.-fluff)*.11*vec3(-tile,.3*tile,f.y)+.1*g.xyz);
-      vec3 c=down*(.90+.10*g.w+.05*tile*(1.-fluff));
-      c*=lightOn(n,v,.2);
+      // Soft contour feathers, none quite like the next. Only their hems show.
+      vec2 at=vec2(-loc.x*8.,atan(loc.z,loc.y-.26)*5.);
+      vec4 g=fieldAt(neuralA,plumageRow,16,at*.45+3.);
+      at+=.32*g.xy;
+      at.x+=.5*mod(floor(at.y),2.);
+      vec2 f=fract(at)-vec2(0.,.5);
+      float edge=f.x-(.92-1.3*f.y*f.y);
+      float hem=smoothstep(-.42,-.03,edge)*smoothstep(.10,.0,edge);
+      float barb=sin((f.x-abs(f.y)*.8)*58.+6.*g.z);
+      n=normalize(n+(1.-fluff)*.06*vec3(-hem,.3*hem,f.y)+(.08+.10*fluff)*g.xyz);
+      vec3 c=down*(.92+.05*g.w+(1.-fluff)*(.05*hem+.012*barb)+fluff*.07*g.z);
+      c*=lightOn(n,v,.25+.35*fluff);
       c*=.62+.38*smoothstep(.0,.34,vWorld.y);
       gl_FragColor=vec4(c,1.);
     }`,
@@ -207,38 +212,53 @@ export function swan(w, { side = 1, young = false } = {}) {
     /* glsl */ `
     ${common}
     attribute vec4 root,form;
-    uniform float fan,clock,fluff;
+    uniform float fan,raise,clock,fluff;
     uniform vec4 sound;
     varying vec3 st;
     varying float row;
     void main(){
       float u=root.x,k=root.y,s=root.z,a=position.x,b=position.y;
       row=k;
-      float open=fan*(1.-.35*fluff);
-      // From the wrist by the breast back along the flank.
-      float rise=.15+.16*open;
-      vec3 r=vec3(.52-1.02*u,.50+rise*sin(3.1416*min(1.,.18+.62*u))*(1.-.45*u),.40-.10*u);
-      // Round the wrist: the first feathers are small and lie lower.
-      float wrist=smoothstep(0.,.32,u);
-      r.y-=.05*k+.10*(1.-wrist);
-      r.x+=.035*k-.05*(1.-wrist)*(3.-k)*.6;
-      r.z-=.05*(1.-wrist);
-      float len=(k<.5?.78+.30*u:k<1.5?.56+.18*u:k<2.5?.40:.27)*(1.+.09*form.x)*(1.-.25*fluff);
-      float wide=(k<.5?.095:k<1.5?.088:.078)*(1.+.1*form.y)*mix(.7,1.,wrist);
-      len*=mix(.62,1.,wrist);
-      // The quills of a courting bird stand up like sails.
-      float lift=mix(-.12+.20*u,.30+.78*u,open)-.10*k*(1.-.6*open)+.10*form.z;
-      lift+=.05*sin(clock*1.7+u*4.+root.w*2.)*(.4+open);
-      float curl=mix(.18,.85,open)*(.7+.5*u)+.12*form.w+.10*sound.y;
+      float tail=step(3.5,k),open=fan*(1.-.35*fluff);
+      // Folded, the feathers rise from the flank and bend back into one round
+      // sail. The low ones lie on the water line, the high ones arch.
+      vec2 rest=vec2(.60-.36*u+.02*k,.20+.44*u+.05*open*u);
+      float wrist=smoothstep(0.,.3,u);
+      float lie=.02+1.35*u*mix(.42,1.,open);
+      float len=(k<.5?1.22+.10*u:k<1.5?.88+.04*u:k<2.5?.58:.32)*mix(.62,1.,wrist);
+      // Raised, the arm goes up to the wrist and the long quills spread from it.
+      float arm=min(1.,u/.62),hand=max(0.,(u-.62)/.38);
+      vec2 up=mix(vec2(.34,.44),vec2(.02,1.02),smoothstep(0.,.55,arm));
+      up=mix(up,vec2(.36,1.52),smoothstep(.4,1.,arm))+hand*vec2(.10,.12);
+      float fly=mix(-.12,.62,arm)+.98*hand-.10*max(0.,-s);
+      float reach=(k<.5?.90+.12*arm+.44*sin(1.9*hand):k<1.5?.60+.16*hand:k<2.5?.40+.08*hand:.24);
+      float beat=.5+.5*sin(clock*2.6+1.4*s*.2);
+      float q=raise*(1.-tail);
+      q=smoothstep(0.,1.,clamp(q*1.35-.35*(1.-u),0.,1.));
+      fly+=.24*(beat-.5)*(.4+u)*raise;
+      up.y+=.10*(beat-.5)*arm*raise;
+      vec2 r=mix(rest,up,q);
+      len=mix(len,reach,q)*(1.+.05*form.x)*(1.-.25*fluff);
+      float lift=mix(lie,fly,q)+.05*form.z+.03*sin(clock*1.7+u*4.+root.w*2.)*(.4+open);
+      float curl=mix(-.10-1.02*lie,.30+.25*hand,q)+.05*form.w+.08*sound.y;
+      float wide=(k<.5?.125:k<1.5?.115:k<2.5?.105:.095)*(1.+.08*form.y)*mix(.7,1.,wrist)*mix(1.,.98,q);
+      float z=mix(.52-.20*u,.20-.05*u,q);
+      // The tail is a small fan behind the wings.
+      if(tail>.5){
+        float w=2.*u-1.;
+        r=vec2(-1.02+.05*abs(w),.60);lift=.38-.10*abs(w)+.05*open;len=.42-.09*abs(w);curl=-.35;wide=.085;z=.17*abs(w);
+      }
+      curl=curl<0.?min(curl,-.02):max(curl,.02);
       float e=lift+curl*a;
       vec2 along=vec2(-(sin(e)-sin(lift)),-cos(e)+cos(lift))/curl*len;
       vec2 across=vec2(sin(e),cos(e));
-      float shape=wide*sqrt(max(0.,1.-pow(a,5.)))*mix(.55,1.,smoothstep(0.,.3,a));
-      vec3 p=vec3(r.xy+along+across*b*shape,r.z);
-      float out_=.13*sin(3.1416*min(1.,a*.8+.1))-.16*a*a*(1.+open)+.026*k+.012*root.w-.03*b*b;
-      p.z=(p.z+out_)*s;
-      vec3 n=vec3(.35*b*across.x,.35*b*across.y+.25,1.);
-      n.xy+=across*.18*form.z;
+      float shape=wide*sqrt(max(0.,1.-pow(a,5.)))*mix(.6,1.,smoothstep(0.,.3,a));
+      vec3 p=vec3(r+along+across*b*shape,z);
+      // Folded wings close over the back. Feathers are laid like slates.
+      float in_=mix(.05*sin(3.1416*a)-.20*a*a,-.05*a,q);
+      p.z=(p.z+(1.-tail)*(in_+.022*k-.010*u+.004*root.w)-.03*b*b)*s;
+      vec3 n=vec3(.35*b*across.x,.35*b*across.y+.25*(1.-q),1.);
+      n.xy+=across*.12*form.z;
       n.z*=s;
       st=vec3(a,b,root.w);
       vec4 world=modelMatrix*vec4(p,1.);
@@ -250,17 +270,23 @@ export function swan(w, { side = 1, young = false } = {}) {
     ${common}
     varying vec3 st;
     varying float row;
+    uniform float raise;
     ${light}
     void main(){
       vec3 v=normalize(cameraPosition-vWorld),n=normalize(vNormal2);
       if(dot(n,v)<0.)n=-n;
       float barb=sin((st.x*1.6-abs(st.y)*.35)*95.);
       float shaft=exp(-abs(st.y)*22.);
-      float hem=smoothstep(.72,1.,max(abs(st.y),st.x));
-      vec3 c=down*(.80+.03*barb+.10*shaft+.24*hem)*(.86+.12*st.z);
-      c*=lightOn(n,v,.9+.5*hem);
+      float hem=smoothstep(.70,1.,max(abs(st.y),st.x));
+      vec3 c=down*(.84+.03*barb+.08*shaft+.16*hem)*(.92+.08*st.z);
+      c*=lightOn(n,v,.5);
       // Every feather shades the one it lies on.
-      c*=mix(.50,1.,smoothstep(.02,.45,st.x))*(1.-.10*step(.5,row)*(1.-hem));
+      c*=mix(row>2.5?.92:.62,1.,smoothstep(.02,.5,st.x))*(1.-.06*step(.5,row)*(1.-hem));
+      // The moon shines through a raised wing, where only one vane is in its way.
+      float moon=pow(max(0.,dot(-v,normalize(orb))),5.);
+      float web=mix(.35,1.,smoothstep(-.5,.1,st.y))*(1.-.75*shaft)*mix(.35,1.,smoothstep(.05,.6,st.x))/(1.+.55*min(row,3.));
+      vec3 through=dawn*vec3(1.45,.66,.36)*web*(.80+.07*barb+.35*hem);
+      c=mix(c,c*.26+through,.95*raise*moon*step(row,3.5));
       gl_FragColor=vec4(c,1.);
     }`,
     { side: T.DoubleSide },
@@ -280,6 +306,7 @@ export function swan(w, { side = 1, young = false } = {}) {
   return {
     root,
     fan: own.fan,
+    raise: own.raise,
     // heart and bow go from 0 to 1, glance turns the head aside.
     trace(heart, bow, glance = 0, reach = 0) {
       path.points.forEach((p, i) => {

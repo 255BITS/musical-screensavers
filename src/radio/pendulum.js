@@ -1,439 +1,651 @@
 import * as T from 'three';
-import { uniform } from '../world.js';
-import { mix, smooth, TAU } from '../random.js';
-import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
+import { noCull, shader, uniform } from '../world.js';
+import { mix, random, smooth } from '../random.js';
+import { gradual } from '../gradual.js';
+import { additive, batch, scatter, sheet, stageGLSL, studio } from './stage.js';
 import { omens } from './dream.js';
-import { Wave, count, reach } from './pendulum-wave.js';
+import { Wave, count } from './pendulum-wave.js';
+import { Tale, boughGLSL, nest } from './pendulum-tale.js';
+import { Wings, wingGLSL } from './pendulum-wings.js';
+import { airGLSL, garden } from './pendulum-garden.js';
 
-const floor = -2.87,
-  rest = -1.72;
-
-// Where everything hangs. x counts pendulums and may lie between two of them,
-// so the thread of light through the row is exact, not a guess from the dots.
-const rig = /* glsl */ `
-uniform vec4 wave;     // phase, spread, how far the row is bent into a ring, swing
-uniform vec4 weave;    // strands, turn between neighbours, how clear they are, unison
-uniform vec4 tuning;   // shape, reversed, ranks, 0
-uniform float push[${count}];
-const float FLOOR=${floor},REST=${rest};
-float rankOf(float x){
-  float r=tuning.x<.5?x:tuning.x<1.5?abs(x-11.5)-.5:tuning.x<2.5?abs(mod(x,12.)-5.5)-.5:
-    x<7.5?x:x<15.5?15.-x:x-16.;
-  return tuning.y>.5?tuning.z-r:r;
+const row = /* glsl */ `
+uniform vec4 ball[${count}];   // place and size
+uniform vec4 way[${count}];    // where it points, how far it is skin and not lacquer
+uniform vec4 state[${count}];  // how flat, its thread, its note, 0
+uniform vec4 fly;              // place and size
+uniform vec4 bank;             // roll, pitch, yaw, how far the wings are open
+uniform vec4 beatOf;           // where the wings are in their beat, which wings, spent, 0
+vec3 hueOf(float x){
+  vec3 c=mix(dye[0],dye[1],smoothstep(0.,.5,x));
+  return mix(c,dye[2],smoothstep(.5,1.,x));
 }
-float pitchOf(float x){return rankOf(x)/tuning.z;}
-float pushAt(float x){
-  float k=clamp(x,0.,22.999);int i=int(k);
-  return mix(push[i],push[i+1],fract(k));
-}
-// Round the ring they are all as long as one another.
-float armOf(float f){f=mix(f,.42,wave.z);return ${reach}*sq(4.4/mix(4.4,6.98,clamp(f,-.06,1.06)));}
-float phaseOf(float x){return wave.x+rankOf(x)*wave.y;}
-// The row on the ground: a line, or bent all the way round into a ring.
-void rail(float x,out vec2 foot,out vec2 away){
-  float d=.55*(1.+.34*wave.z),s=(x-11.5)*d,k=wave.z*tau/(24.*d);
-  float a=k*s;
-  away=vec2(sin(a),cos(a));
-  foot=k<.0005?vec2(s,0.):vec2(sin(a)/k,(cos(a)-1.)/k+wave.z*24.*d/tau);
-}
-float swingOf(float x,float phase){return wave.w*(.82+.36*pushAt(x))*sin(phase);}
-vec3 hang(float x,float phase,out vec3 top){
-  vec2 foot,away;
-  rail(x,foot,away);
-  float arm=armOf(pitchOf(x)),z=swingOf(x,phase);
-  top=vec3(foot.x,REST+arm,foot.y);
-  foot+=away*z;
-  return vec3(foot.x,top.y-sqrt(arm*arm-z*z),foot.y);
-}
-vec3 team(float s){return s<.5?dye[0]:s<1.5?dye[2]:s<2.5?dye[1]:vec3(1.,.9,.8);}
-// Its own place on the scale. While the row falls into strands, each strand
-// has one color.
-vec3 hueAt(float x){
-  float f=pitchOf(x);
-  vec3 c=ramp(sat(f+.09*movement.z),.4);
-  if(weave.x>1.5)c=mix(c,team(mod(floor(rankOf(x)+.5),weave.x)),weave.z);
-  return mix(c,vec3(1.,.86,.66)*1.15,.6*weave.w);
+// The back of whatever points along f, also where it hangs head down.
+vec3 upFor(vec3 f){return vec3(0.,1.,.02-f.y);}
+// It looks round while it walks, and mostly at us.
+vec3 gaze(vec3 f){return normalize(f+vec3(0.,.05,.95+.35*sin(.7*clock)));}
+vec3 flown(vec3 p){
+  p.xy=turn(bank.x)*p.xy;
+  p.yz=turn(bank.y)*p.yz;
+  p.xz=turn(-bank.z)*p.xz;
+  return p;
 }
 `;
 
-const room = /* glsl */ `
-// The studio, as polished things see it.
-vec3 studioAt(vec3 d){
-  vec3 c=mix(vec3(.004,.006,.014),dye[0]*.05,sat(.5+.5*d.y));
-  vec2 q=d.xz/max(.05,d.y);
-  if(d.y>.05){
-    float a=smoothstep(.5,.42,abs(q.y+.55))*smoothstep(2.3,2.,abs(q.x));
-    float b=smoothstep(.16,.1,abs(q.y-1.35))*smoothstep(3.,2.5,abs(q.x));
-    c+=vec3(1.,.95,.88)*(1.5*a+.9*b);
-  }
-  c+=mix(dye[1],dye[2],.5+.5*d.x)*.32*bell(5.*(d.y-.08));
-  return c;
-}
-`;
-
-export function pendulum(models, seed) {
-  const w = studio(models, seed, 'pendulum', { bloom: 0.17, exposure: 1.02 });
+export const pendulum = gradual(function* (models, seed) {
+  const w = studio(models, seed, 'pendulum', { bloom: 0.1, exposure: 1 });
   w.palette(
-    [0x20d9ff, 0x6a3df0, 0xff5a5f],
-    [0x12e6a8, 0x1d7dff, 0xffb02e],
-    [0xffc93c, 0xf0503c, 0x3fb4ff],
-    [0xff4f9a, 0x7b4dff, 0x35e0d0],
+    [0xff3d5a, 0xffb41f, 0x14b8c4],
+    [0x7a3cf0, 0xff4f86, 0xffb52e],
+    [0x1767ff, 0x16c9a4, 0xe9d62a],
+    [0xff6a1f, 0xe8308a, 0x3f6bff],
   );
   const u = w.uniforms;
   const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const swing = new Wave(w.design, quiet);
-  const { plan, span } = swing;
-  const now = { push: new Float32Array(count) };
+  const swing = new Wave(w.design, quiet),
+    tale = new Tale(w.design, quiet);
+  const now = { push: new Float32Array(count), ranks: swing.ranks, wide: 1.2 };
+  const list = () => uniform(Array.from({ length: count }, () => new T.Vector4()));
   Object.assign(u, {
-    wave: uniform(new T.Vector4()),
-    weave: uniform(new T.Vector4()),
-    tuning: uniform(new T.Vector4(plan.shape, plan.reverse ? 1 : 0, span, 0)),
-    push: uniform(now.push),
+    ball: list(),
+    way: list(),
+    state: list(),
+    fly: uniform(new T.Vector4()),
+    bank: uniform(new T.Vector4()),
+    beatOf: uniform(new T.Vector4()),
+    shell: uniform(new T.Vector4()),
   });
-  // The rail closes into a ring, and the wave in the row becomes a rose.
-  const omen = omens(w, { rest: 36, first: 17, rise: 3.6, hold: 17, fall: 3.6 });
-  w.simulations.push((dt) => swing.step(dt, w.meter, omen.value.x));
-
-  backdrop(
-    w,
-    /* glsl */ `
-    vec3 sky(vec3 ray,vec2 xy){
-      float up=xy.y+.18*xy.x*xy.x;
-      vec3 c=mix(vec3(.006,.007,.016),vec3(.0015,.002,.006),smoothstep(-.4,1.,up));
-      vec4 veil=fieldAt(neuralA,field1,16,xy*.7+salt+.02*swift);
-      float glow=bell(1.5*(up-.12-.08*veil.x));
-      c+=mix(dye[1],dye[0],.5+.5*sin(xy.x*1.3+veil.y+.1*swift))*glow*(.045+.05*lightLevel.x);
-      return c;
-    }`,
-  );
-  bobs(w, true);
-  ground(w);
-  tracks(w);
-  bobs(w, false);
-  frame(w);
+  // Every ball opens, and is a butterfly.
+  const omen = omens(w, { rest: 40, first: 34, rise: 1, hold: 17, fall: 1, ready: () => tale.resting });
+  w.simulations.push((dt) => {
+    swing.step(dt, w.meter);
+    const { punch } = w.meter.response;
+    tale.step(dt, 0.6 * punch[0] + 0.4 * punch[3], omen.value.x > 0);
+  });
+  garden(w);
+  yield;
+  balls(w);
   threads(w);
-  embers(w);
+  face(w);
+  shell(w);
+  yield;
+  const wings = butterfly(w);
+  yield;
+  yield* swarm(w, seed);
 
-  let turn = 0;
-  w.updates.push((t, k) => {
-    const v = w.movement.pose,
-      bent = omen.value.x;
+  const view = [];
+  const show = (_, k) => {
+    const v = w.movement.pose;
     swing.read(k, now);
-    const { group } = swing;
-    const line = smooth(0, 0.35, now.unison) * smooth(3.1, 2.9, now.unison);
-    u.wave.value.set(
-      now.phase,
-      now.spread,
-      bent,
-      mix(1.18 + 0.1 * v[9] + 0.1 * w.meter.drive, 1.32, bent) + 0.12 * line,
-    );
-    u.weave.value.set(group.q, (TAU * group.p) / group.q, now.clear, line);
-    // In front of the row and above it, where the wave reads as a graph. Now
-    // and then along it, where it is a snake.
-    turn = 0.16 * v[4] + 0.17 * Math.sin(0.11 * w.time + v[8]);
-    const along = quiet ? 0 : (0.5 - 0.5 * Math.cos(0.1 * w.time)) ** 4;
-    turn += (v[10] < 0 ? -1 : 1) * 0.66 * along;
-    const high = 0.5 + 0.09 * v[5] + 0.06 * Math.sin(0.17 * w.time) - 0.08 * along;
-    const far = 15.3 + 0.5 * v[6] + 1.6 * along;
+    now.wide = 1.12 + 0.08 * v[9] + 0.12 * w.meter.drive;
+    const t = tale.read(k, now);
+    const { x: rare, y: age } = omen.value;
+    tale.balls.forEach((b, i) => {
+      // While its butterfly is out there is no ball.
+      const away = rare && smooth(0.4, 1, age - 0.035 * i) * smooth(17.7, 16.9, age - 0.03 * i);
+      u.ball.value[i].set(...b.at, b.size * (1 - away));
+      u.way.value[i].set(...b.way, b.skin);
+      u.state.value[i].set(b.flat, b.thread, now.push[i], 0);
+    });
+    const { fly } = tale;
+    u.fly.value.set(...fly.at, fly.size);
+    u.bank.value.set(fly.roll, fly.pitch, fly.yaw, fly.open);
+    u.beatOf.value.set(fly.phase, tale.wings.kind, fly.spent, 0);
+    u.shell.value.set(...tale.shell(t));
+    wings(fly.size > 0.002 ? tale.wings.kind : -1);
+    tale.camera(t, view);
+    // Never quite still, and further out for the swarm.
+    const back = smooth(0, 4, age) * smooth(19, 15, age),
+      drift = quiet ? 0.3 : 1;
     const eye = [
-      far * Math.cos(high) * Math.sin(turn),
-      far * Math.sin(high) - 1.1,
-      far * Math.cos(high) * Math.cos(turn),
+      view[0] + drift * (0.7 * Math.sin(0.19 * w.time) + 0.5 * v[4]),
+      mix(view[1], 2.2, back) + drift * 0.3 * Math.sin(0.23 * w.time + 1) + 0.25 * v[5],
+      view[2] + 0.4 * v[6] + 1.6 * back,
     ];
-    // Over the ring, and turning with it.
-    const over = 0.15 + 0.05 * omen.value.y;
-    const lift = bent * bent * (3 - 2 * bent);
-    const top = [1.9 * Math.sin(over), 13.6, 1.9 * Math.cos(over)];
-    w.view(
-      eye.map((x, i) => mix(x, top[i], lift)),
-      [0.5 * v[7] * (1 - lift), mix(-0.75, -1.4, lift), 0],
-      35,
-      1.62,
-    );
-  });
-  w.perch = shownRow(w);
-  return w;
-}
-
-// The title hangs among the threads, above the bobs.
-function shownRow(w) {
+    w.view(eye, [view[3], mix(view[4], 0.1, back), view[5]], view[6], 1.62);
+    w.aperture = 2.4;
+  };
+  w.updates.push(show);
   const foot = new T.Vector3(),
     head = new T.Vector3();
-  return (k) => {
-    if (w.uniforms.wave.value.z > 0.05) return null;
+  // The title hangs among the threads, above the balls.
+  w.perch = (k) => {
+    if (tale.hanging(tale.time) < 0.5 || omen.value.x > 0.05) return null;
     foot.set(mix(-5.4, 5.4, k), -0.35, 0);
     head.set(foot.x, 0.72, 0);
     return [foot, head];
   };
-}
+  return w;
+});
 
-// Glass weights with a light inside. The same again under the floor.
-function bobs(w, mirrored) {
-  const flip = mirrored ? `p.y=2.*FLOOR-p.y;nn.y=-nn.y;` : '';
+// Lacquer in the row, velvet on the bough, a spot of enamel on the wing.
+function balls(w) {
   batch(
     w,
-    new T.SphereGeometry(0.262, mirrored ? 20 : 40, mirrored ? 12 : 26),
+    new T.SphereGeometry(1, 40, 26),
     count,
     /* glsl */ `
-    vec3 top;
-    float phase=phaseOf(id);
-    vec3 bob=hang(id,phase,top);
-    nn=normal;
-    // They hang from their thread, and tip with it.
-    up=normalize(top-bob);
-    float note=beat(int(mod(rankOf(id),12.)));
-    p=bob+position*(1.+.1*note+.12*weave.w);
-    ${flip}
-    paint=hueAt(id);
-    alpha=.3+.9*note+.5*bell(3.*sin(phase))*mass.y+1.*weave.w;
+    vec4 b=ball[idx],d=way[idx],s=state[idx];
+    vec3 f=normalize(d.xyz);
+    if(id>22.5)f=normalize(mix(f,gaze(f),d.w));
+    vec3 r=normalize(cross(f,upFor(f))),v2=cross(r,f);
+    own=vec3(dot(position,f),dot(position,v2),dot(position,r));
+    float skin=d.w*step(id,22.5);
+    vec3 q=position+f*dot(position,f)*(-.72*s.x-.12*skin);
+    nn=normalize(position+f*dot(position,f)*1.5*s.x);
+    // Segments are drawn up into a soft ridge.
+    p=b.xyz+q*b.w*(1.+.1*s.z*(1.-s.x));
+    paint=hueOf(id/23.);
+    alpha=id;
+    how=vec3(d.w,s.x,s.z);
   `,
     {
-      code: rig + 'varying vec3 nn,up;',
-      fragmentCode: room + 'varying vec3 nn,up;',
+      code: row + 'varying vec3 nn,own,how;',
+      fragmentCode: airGLSL + 'varying vec3 nn,own,how;',
       fragment: /* glsl */ `
     vec3 n=normalize(nn),v=normalize(cameraPosition-at);
-    float nv=sat(dot(n,v));
-    vec3 r=reflect(-v,n);
-    vec3 key=normalize(vec3(-.2,.93,.34));
-    // Light enters at the top and gathers at the far side of the glass.
-    vec3 bent=refract(-v,n,.7);
-    float gather=pow(sat(.5-.5*dot(bent,key)),2.);
-    vec3 deep=paint*paint;
-    vec3 c=deep*(.07+.1*sat(dot(n,key)))+mix(deep,paint,.5)*1.15*gather;
-    // The note is a small lamp in the middle.
-    c+=paint*alpha*(.14*nv*nv+.8*pow(nv,14.))+vec3(1.,.93,.85)*alpha*.4*pow(nv,60.);
-    c+=studioAt(r)*(.2+.8*pow(1.-nv,4.))*1.25;
-    float band=smoothstep(.055,.035,abs(dot(n,normalize(up))));
-    c=mix(c,studioAt(r)*vec3(1.,.8,.5)*.6+vec3(.34,.22,.1)*(.3+sat(dot(n,key))),band*.85);
-    ${mirrored ? 'c*=.62;' : ''}
+    float nv=sat(dot(n,v)),note=how.z;
+    vec3 r=reflect(-v,n),key=normalize(KEY);
+    vec3 deep=paint*(.35+.65*paint);
+    // Lacquer: the garden in it, and light gathered on the far side.
+    float gather=pow(sat(.5-.5*dot(refract(-v,n,.7),key)),2.);
+    vec3 glass=deep*(.3+.5*sat(dot(n,key)))+paint*(.75*gather+.35*note);
+    glass+=mirrored(r)*(.07+.75*pow(1.-nv,4.));
+    // Velvet, with a pale belly, a line along the side and dots.
+    vec3 o=normalize(own);
+    vec3 fur=mix(paint*.85,vec3(1.,.93,.66),smoothstep(-.15,-.75,o.y));
+    float grain=noise(o.xy*26.)*.5+noise(o.zy*31.)*.5;
+    if(alpha<22.5){
+      fur=mix(fur,vec3(.04,.02,.05),.9*smoothstep(.3,.24,length(vec2(o.x*1.1,o.y-.18))));
+      fur=mix(fur,mix(vec3(1.,.95,.7),paint*1.5,.3),smoothstep(.17,.12,length(vec2(o.x*1.1,o.y-.18))));
+      fur=mix(fur,vec3(1.,.93,.66),.8*smoothstep(.09,.04,abs(o.y+.32+.05*sin(o.x*9.))));
+      fur=mix(fur,paint*.35,smoothstep(.66,.9,abs(o.x))*.55);
+    }else{
+      float side=abs(o.z);
+      // A round face that looks ahead: warm cheeks and a smile.
+      vec3 cheek=normalize(vec3(.62,-.28,.72));
+      fur=mix(paint*1.05+.05,vec3(1.,.9,.68),.5*smoothstep(.1,-.6,o.y));
+      fur=mix(fur,vec3(1.,.3,.3),.7*bell(5.2*length(vec3(o.x,o.y,side)-cheek)));
+      vec2 m=vec2(atan(o.z,o.x),o.y);
+      float smile=abs(m.y+.42-.32*m.x*m.x);
+      fur=mix(fur,vec3(.13,.02,.03),smoothstep(.05,.025,smile)*smoothstep(.62,.55,abs(m.x)));
+    }
+    fur*=.85+.3*grain;
+    vec3 velvet=daylit(fur,n,v)+fur*(.18+.35*pow(1.-nv,2.)+.4*note);
+    // Enamel in a dark setting.
+    vec3 spot=paint*(.75+.5*sat(dot(n,key))+.5*note);
+    float rim=length(own.yz);
+    spot=mix(spot,vec3(1.,.95,.86),smoothstep(.5,.36,rim)*.75);
+    spot=mix(spot,vec3(.02,.015,.025),smoothstep(.84,.93,rim));
+    spot+=mirrored(r)*.06;
+    vec3 c=mix(mix(glass,velvet,how.x),spot,how.y);
     gl_FragColor=vec4(c,1.);
   `,
     },
   );
-}
-
-function ground(w) {
-  sheet(w, 1, 1, 1, `p=vec3(position.x*90.,FLOOR,position.y*90.);`, {
-    order: 1,
-    material: { transparent: true, depthWrite: false },
-    code: rig,
-    fragmentCode: rig,
-    fragment: /* glsl */ `
-    float far=length(at.xz);
-    vec3 v=normalize(cameraPosition-at);
-    // Black glass, laid in long boards.
-    vec2 q=at.xz*vec2(1.,.55);
-    float board=noise(vec2(q.x*.7,floor(q.y*2.)*7.3));
-    float clear=.16+.5*pow(1.-sat(v.y),3.);
-    vec3 c=vec3(.003,.004,.009)+dye[1]*.012*board*bell(.09*far);
-    c+=mix(dye[0],dye[2],.5+.5*sin(.2*at.x))*(.012+.03*lightLevel.x)*bell(.13*far);
-    gl_FragColor=vec4(c,1.-clear);
-  `,
-  });
-  // The colored light that falls through each bob, with the ring of a lens.
+  // Short hair, so that velvet has an edge of light, and three pairs of feet
+  // for every six segments.
   sheet(
     w,
-    count,
+    count * 34,
     1,
-    1,
+    3,
     /* glsl */ `
-    vec3 top,bob=hang(id,phaseOf(id),top);
-    float high=(bob.y-FLOOR);
-    p=vec3(bob.x,FLOOR+.012,bob.z)+vec3(position.x,0.,position.y)*(1.25+.5*high);
-    paint=hueAt(id);
-    alpha=(.2+.5*beat(int(mod(rankOf(id),12.)))+.5*weave.w)/(.75+.35*high);
+    float k=mod(id,${count}.),j=floor(id/${count}.);
+    int i=int(k);
+    float grown=way[i].w*step(k,22.5);
+    vec3 f=normalize(way[i].xyz),r=normalize(cross(f,upFor(f))),v2=cross(r,f);
+    float a=(j/33.-.5)*3.9,along=(hash21(vec2(id,1.))-.5)*1.3;
+    vec3 d=normalize(v2*cos(a)+r*sin(a)+f*along);
+    float len=(.09+.2*hash21(vec2(id,4.)))*(1.+.7*state[i].z);
+    vec3 side=normalize(cross(d,cameraPosition-ball[i].xyz));
+    p=ball[i].xyz+d*ball[i].w*(.94+len*st.y*2.2*grown)+f*st.y*st.y*.06*sin(id)-vec3(0.,.05*st.y*st.y,0.);
+    p+=side*position.x*.022*(1.-st.y)*grown;
+    if(grown<=0.)p=vec3(0.,-99.,0.);
+    paint=mix(hueOf(k/23.),vec3(1.,.93,.75),.45*st.y+.2);
+    nn=d;
   `,
     {
-      order: 2,
-      code: rig,
-      material: additive,
+      code: row + 'varying vec3 nn;',
+      fragmentCode: airGLSL + 'varying vec3 nn;',
+      fragment: `gl_FragColor=vec4(daylit(paint,normalize(nn),normalize(cameraPosition-at))+paint*.2,1.);`,
+    },
+  );
+  batch(
+    w,
+    new T.SphereGeometry(1, 14, 10),
+    2 * 14,
+    /* glsl */ `
+    float side=mod(id,2.)*2.-1.,j=floor(id/2.);
+    float k=j<3.?20.-j:14.-(j-3.)*1.;
+    int i=int(k);
+    float grown=way[i].w;
+    vec3 f=normalize(way[i].xyz),r=normalize(cross(f,upFor(f))),v2=cross(r,f);
+    vec3 q=position*vec3(.1,.2,.1)*(j<3.?vec3(.7,1.1,.7):vec3(1.1,.8,1.1));
+    q+=vec3(0.,-.92*ball[i].w,side*.62*ball[i].w);
+    p=ball[i].xyz+(f*q.x+v2*q.y+r*q.z)*grown;
+    nn=normal;
+    paint=hueOf(k/23.)*(j<3.?.25:.8);
+  `,
+    {
+      code: row + 'varying vec3 nn;',
+      fragmentCode: airGLSL + 'varying vec3 nn;',
+      fragment: `gl_FragColor=vec4(daylit(paint,normalize(nn),normalize(cameraPosition-at)),1.);`,
+    },
+  );
+}
+
+// Eyes and feelers of the caterpillar.
+function face(w) {
+  const frame = /* glsl */ `
+    vec4 b=ball[23];
+    vec3 f=normalize(way[23].xyz);
+    f=gaze(f);
+    vec3 r=normalize(cross(f,upFor(f))),v2=cross(r,f);
+    float grown=smoothstep(.5,1.,way[23].w);
+  `;
+  batch(
+    w,
+    new T.SphereGeometry(1, 28, 20),
+    2,
+    /* glsl */ `
+    ${frame}
+    float side=id*2.-1.;
+    vec3 at2=normalize(f*.8+v2*.34+r*side*.46);
+    float blink=1.-smoothstep(.96,.985,abs(sin(.43*clock)))*1.;
+    vec3 q=position*vec3(1.,mix(.12,1.,blink),1.)*.33*b.w*grown;
+    p=b.xyz+at2*b.w*.84+r*q.x+v2*q.y+f*q.z;
+    own=vec3(position.x*side,position.y,position.z);
+    nn=normalize(r*normal.x+v2*normal.y+f*normal.z);
+    alpha=blink;
+    paint=hueOf(1.);
+  `,
+    {
+      code: row + 'varying vec3 nn,own;',
+      fragmentCode: airGLSL + 'varying vec3 nn,own;',
       fragment: /* glsl */ `
-    float r=length(2.*st-1.);
-    float ring=bell((r-.42)*13.)*.35;
-    gl_FragColor=vec4(paint,alpha*(bell(3.6*r)*.8+ring+bell(11.*r)*.7)*smoothstep(1.,.7,r));
-  `,
-    },
-  );
-}
-
-// A thread of light through the bobs that belong together, and what it has
-// just drawn on the floor.
-function tracks(w) {
-  const along = /* glsl */ `
-    // Between two bobs of a strand the others are skipped by whole turns.
-    float strandPhase(float x,float s){
-      return phaseOf(x)-weave.y*(rankOf(x)-s);
+    vec3 n=normalize(nn),v=normalize(cameraPosition-at);
+    vec3 c=vec3(.95,.94,.9)*(.55+.5*sat(dot(n,normalize(KEY))));
+    vec2 q=own.xy/max(.2,own.z)-vec2(-.1,.02);
+    float r=length(q);
+    if(own.z>0.){
+      c=mix(c,vec3(.12,.05,.03),smoothstep(.68,.62,r));
+      c=mix(c,vec3(.01,.008,.012),smoothstep(.48,.42,r));
+      c+=smoothstep(.2,.15,length(q-vec2(-.2,.26)))+.6*smoothstep(.1,.06,length(q-vec2(.2,-.18)));
     }
-    // A ring of one long scale has a seam: its two ends are different notes.
-    float across(float x){if(wave.z>.5&&mod(tuning.x+.5,3.)>1.)return 1.;return smoothstep(-.5,.1,x)*(1.-smoothstep(22.9,23.5,x));}
-  `;
-  const lags = 15;
-  sheet(
-    w,
-    4 * lags,
-    230,
-    1,
-    /* glsl */ `
-    float s=mod(id,4.),lag=floor(id/4.);
-    float open=s<weave.x?weave.z:0.;
-    if(open<=0.){p=vec3(0.,-99.,0.);alpha=0.;}
-    else{
-      float x=-.5+24.*st.x,h=.06;
-      float back=lag*.2+.05*sin(.4*lag);
-      vec3 top;
-      vec3 a=hang(x-h,strandPhase(x-h,s)-back,top),b=hang(x+h,strandPhase(x+h,s)-back,top);
-      vec2 side=normalize(vec2(a.z-b.z,b.x-a.x)+1e-6);
-      float wide=lag<.5?.07:.03+.0035*lag;
-      p=vec3(.5*(a.x+b.x),FLOOR+.016+.0004*lag,.5*(a.z+b.z));
-      // The rose spreads out over the floor like a ring on water.
-      float grow=1.+wave.z*(.075*lag+.0035*lag*lag);
-      p.xz=p.xz*grow+side*position.y*2.*wide*grow;
-      vec3 own=weave.x>1.5?team(s):ramp(sat(pitchOf(x)),.4);
-      paint=mix(own,ramp(fract(.5+.06*lag),.4),.045*lag);
-      alpha=open*across(x)*(lag<.5?1.:.62*pow(1.-lag/${lags}.,1.4))*(.55+.7*lightLevel.x+.8*weave.w);
-    }
-  `,
-    {
-      order: 3,
-      code: rig + along,
-      material: additive,
-      fragment: `
-    float d=abs(2.*st.y-1.);
-    gl_FragColor=vec4(paint,alpha*(bell(2.1*d)*.75+bell(5.*d)*.6));
-  `,
-    },
-  );
-  sheet(
-    w,
-    4,
-    300,
-    1,
-    /* glsl */ `
-    float s=id,open=s<weave.x?weave.z:0.;
-    if(open<=0.){p=vec3(0.,-99.,0.);alpha=0.;}
-    else{
-      float x=-.5+24.*st.x,h=.05;
-      vec3 top;
-      vec3 a=hang(x-h,strandPhase(x-h,s),top),b=hang(x+h,strandPhase(x+h,s),top);
-      p=.5*(a+b);
-      vec3 side=normalize(cross(b-a,cameraPosition-p)+1e-6);
-      p+=side*position.y*(.085+.05*weave.w);
-      paint=weave.x>1.5?team(s):ramp(sat(pitchOf(x)),.4);
-      paint=mix(paint,vec3(1.,.9,.72),.3+.4*weave.w);
-      alpha=open*across(x)*(.42+.5*pushAt(x)+1.1*weave.w);
-    }
-  `,
-    {
-      order: 6,
-      code: rig + along,
-      material: additive,
-      fragment: `
-    float d=abs(2.*st.y-1.);
-    gl_FragColor=vec4(paint,alpha*(.35*bell(2.*d)+bell(7.*d)));
-  `,
-    },
-  );
-}
-
-// Two brass rails, curved like the neck of a harp because every thread has
-// the length of its note.
-function frame(w) {
-  const lit = /* glsl */ `
-    vec3 n=normalize(nn),v=normalize(cameraPosition-at),r=reflect(-v,n);
-    float nv=sat(dot(n,v));
-    float strip=bell((r.y-.86)*5.)+.5*bell((r.y-.35)*9.);
-    vec3 c=paint*(.05+.1*sat(.4+.6*n.y)+.62*strip+mix(dye[0],dye[2],.5+.5*r.x)*(.14+.5*pow(1.-nv,3.)));
+    c=mix(paint,c,smoothstep(.2,.6,alpha));
     gl_FragColor=vec4(c,1.);
-  `;
-  const code = rig + 'varying vec3 nn;',
-    fragmentCode = room + 'varying vec3 nn;';
+  `,
+    },
+  );
   sheet(
     w,
     2,
-    260,
-    12,
+    10,
+    8,
     /* glsl */ `
-    float x=-.45+23.9*st.x,h=.08,side=(id*2.-1.)*.36,a=tau*st.y;
-    if(wave.z>.98)x=-.5+24.*st.x;
-    vec2 f0,f1,n0,n1;
-    rail(x-h,f0,n0);rail(x+h,f1,n1);
-    vec3 lo=vec3(f0.x,REST+armOf(pitchOf(clamp(x-h,-.4,23.4))),f0.y)+vec3(n0.x,0.,n0.y)*side;
-    vec3 hi=vec3(f1.x,REST+armOf(pitchOf(clamp(x+h,-.4,23.4))),f1.y)+vec3(n1.x,0.,n1.y)*side;
-    vec3 t=normalize(hi-lo),b=vec3(n0.x,0.,n0.y),c=normalize(cross(t,b));
-    nn=b*cos(a)+c*sin(a);
-    p=.5*(lo+hi)+nn*.062;
-    paint=vec3(1.,.66,.31);
+    ${frame}
+    float side=id*2.-1.,s=st.x,a=tau*st.y;
+    vec3 out2=normalize(v2*(1.-.35*s)+r*side*(.35+.5*s)+f*(.1+.75*s*s+.12*sin(1.9*clock+id)));
+    vec3 c=cross(out2,r);
+    nn=r*cos(a)+c*sin(a);
+    p=b.xyz+out2*b.w*(.9+.95*s)+nn*(.028+.075*smoothstep(.78,.95,s)*sqrt(max(0.,1.-sq((s-.9)*10.))))*grown;
+    if(grown<=0.)p=vec3(0.,-99.,0.);
+    paint=mix(vec3(.05,.03,.06),hueOf(.45),smoothstep(.75,.85,s));
   `,
-    { code, fragmentCode, fragment: lit },
-  );
-  batch(
-    w,
-    new T.SphereGeometry(0.105, 18, 12),
-    count * 2,
-    /* glsl */ `
-    float k=floor(id/2.);
-    vec2 foot,away;
-    rail(k,foot,away);
-    nn=normal;
-    p+=vec3(foot.x,REST+armOf(pitchOf(k)),foot.y)+vec3(away.x,0.,away.y)*(mod(id,2.)*2.-1.)*.36;
-    paint=mix(vec3(.75,.8,.92),hueAt(k),.35);
-  `,
-    { code, fragmentCode, fragment: lit },
+    {
+      code: row + 'varying vec3 nn;',
+      fragmentCode: airGLSL + 'varying vec3 nn;',
+      fragment: `gl_FragColor=vec4(daylit(paint,normalize(nn),normalize(cameraPosition-at))+paint*.15,1.);`,
+    },
   );
 }
 
 function threads(w) {
-  // Two to a bob, so that it can only swing one way. Then the wires that
-  // carry the rails, up into the dark.
+  // Two to a ball, so that it can only swing one way.
   sheet(
     w,
-    count * 2 + 12,
+    count * 2,
     1,
     1,
     /* glsl */ `
-    vec3 a,b;
-    float wide=.0085;
-    if(id<${count * 2}.){
-      float k=floor(id/2.);
-      vec3 top;
-      a=hang(k,phaseOf(k),top);
-      vec2 foot,away;
-      rail(k,foot,away);
-      b=top+vec3(away.x,0.,away.y)*(mod(id,2.)*2.-1.)*.36;
-      paint=mix(vec3(.52,.55,.62),hueAt(k),.35)*(.34+.7*pushAt(k));
-    }else{
-      float j=id-${count * 2}.,k=floor(j/2.)*4.6;
-      vec2 foot,away;
-      rail(k,foot,away);
-      b=vec3(foot.x,REST+armOf(pitchOf(k)),foot.y)+vec3(away.x,0.,away.y)*(mod(j,2.)*2.-1.)*.36;
-      a=b+vec3(0.,9.*(1.-wave.z),0.);
-      paint=vec3(.2,.17,.13)*(1.-wave.z);
-    }
-    p=mix(a,b,st.y);
-    vec3 side=normalize(cross(b-a,cameraPosition-p));
+    int i=int(floor(id/2.));
+    float side=mod(id,2.)*2.-1.,x=(float(i)-11.5)*.55,there=state[i].y;
+    vec3 a=ball[i].xyz+vec3(0.,ball[i].w*.9,0.),b=bough(x)+vec3(0.,-.05,side*girth(x)*.93);
+    p=mix(b,a,st.y*there);
+    vec3 way2=normalize(cross(b-a,cameraPosition-p));
     // Never thinner than a pixel can show.
-    p+=side*position.x*2.*max(wide,.0007*distance(cameraPosition,p));
+    p+=way2*position.x*2.*max(.009,.0007*distance(cameraPosition,p))*step(.01,there);
+    paint=mix(vec3(.9,.88,.8),hueOf(float(i)/23.),.4)*(.75+.8*state[i].z);
   `,
-    { code: rig, fragment: 'gl_FragColor=vec4(paint*(1.-.6*sq(2.*st.x-1.)),1.);' },
+    { code: row + boughGLSL, fragment: 'gl_FragColor=vec4(paint*(1.-.5*sq(2.*st.x-1.)),1.);' },
+  );
+  // A line of light from ball to ball keeps the wave one wave.
+  sheet(
+    w,
+    23,
+    1,
+    1,
+    /* glsl */ `
+    vec3 a=ball[idx].xyz,b=ball[idx+1].xyz;
+    p=mix(a,b,st.x);
+    vec3 side=normalize(cross(b-a,cameraPosition-p)+1e-6);
+    p+=side*position.y*.07;
+    float near=1.-smoothstep(.75,1.5,distance(a,b));
+    alpha=near*step(.05,ball[idx].w)*step(.05,ball[idx+1].w)*.55*state[idx].y*state[idx+1].y*(1.-way[idx].w);
+    paint=hueOf((id+st.x)/23.);
+  `,
+    {
+      order: 4,
+      code: row,
+      material: additive,
+      fragment: 'float d=abs(2.*st.y-1.);gl_FragColor=vec4(paint,alpha*bell(2.*d));',
+    },
   );
 }
 
-// Sparks that a bob leaves behind on its arc.
-function embers(w) {
+// The shell it sleeps in. The colors of the balls show through as rings.
+function shell(w) {
+  sheet(
+    w,
+    1,
+    72,
+    64,
+    /* glsl */ `
+    float v=st.x,a=tau*st.y;
+    float r=.07*smoothstep(0.,.01,v)+.5*smoothstep(.05,.24,v)*(1.-.12*smoothstep(.27,.33,v)*(1.-smoothstep(.33,.42,v)));
+    r+=.12*smoothstep(.2,.55,v)-.69*pow(smoothstep(.5,1.,v),1.9);
+    r=max(r,0.)*(1.+.02*sin(v*70.)*smoothstep(.45,.6,v)*(1.-smoothstep(.85,1.,v)));
+    // It opens down the front, and what is left hangs there, thin and clear.
+    float torn=shell.y*smoothstep(.2,.7,v);
+    float front=sat(sin(a));
+    r*=1.+.35*torn*front;
+    vec3 n=vec3(cos(a),0.,sin(a));
+    float y=-3.2*v;
+    p=bough(${nest.toFixed(1)})+vec3(0.,-girth(${nest.toFixed(1)})+.05+y,0.)+n*r*(1.-.4*shell.w);
+    p.x+=.05*sin(1.7*clock)*v*(1.+2.*punch.x*shell.z);
+    nn=normalize(n+vec3(0.,.45*(v-.45),0.));
+    paint=vec3(v,a,front);
+    if(shell.x<.001||shell.w>.999)p=vec3(0.,-99.,0.);
+  `,
+    {
+      order: 3,
+      code: row + boughGLSL + 'uniform vec4 shell;varying vec3 nn;',
+      material: { transparent: true, side: T.BackSide },
+      fragmentCode: row + airGLSL + 'uniform vec4 shell;varying vec3 nn;',
+      fragment: /* glsl */ `
+    float v=paint.x,a=paint.y;
+    // Spun from the top down.
+    float weave=.5+.5*sin(a*3.+v*60.);
+    float spun=smoothstep(v-.02,v+.02,shell.x*1.12-.08*weave);
+    if(spun<.02)discard;
+    vec3 n=normalize(nn),e=normalize(cameraPosition-at);
+    if(dot(n,e)<0.)n=-n;
+    float nv=sat(dot(n,e));
+    float ring=sat((v-.13)/.78);
+    vec3 own=hueOf(ring);
+    vec3 jade=mix(own*.62+vec3(.08,.16,.09),own,.3+.6*shell.z);
+    float seg=ring*24.,line=smoothstep(.12,.02,abs(fract(seg)-.5)*.5);
+    float lit=lightBand(int(mod(seg,12.)));
+    vec3 c=daylit(jade,n,e)+own*(.28+.5*lit)*pow(nv,1.5)*(.6+.8*shell.z);
+    c+=mirrored(reflect(-e,n))*(.05+.55*pow(1.-nv,3.));
+    c=mix(c,c*.72,line*.6);
+    // Gold, as on the real thing.
+    float crown=smoothstep(.012,.006,abs(v-.285))+smoothstep(.045,.03,length(vec2((fract(a*14./tau)-.5)*.4,(v-.33)*2.6)));
+    crown+=smoothstep(.05,.03,length(vec2((fract(a*5./tau)-.5)*.75,(v-.56)*2.8)));
+    vec3 gold=vec3(1.,.62,.16)*(.35+1.1*sat(dot(n,normalize(KEY))))+vec3(1.,.9,.6)*pow(sat(dot(reflect(-e,n),normalize(KEY))),20.);
+    c=mix(c,gold,sat(crown));
+    float slit=smoothstep(.0,.06,shell.y*.9*smoothstep(.12,.4,v)-abs(a-pi*.5)*.55);
+    float clear=mix(.97,.3+.5*pow(1.-nv,2.),smoothstep(0.,.8,shell.y));
+    gl_FragColor=vec4(c,clear*spun*(1.-slit)*(1.-shell.w));
+  `,
+    },
+  );
+}
+
+const wingCode = row + wingGLSL;
+const wingBody = /* glsl */ `
+  float side=mod(float(gl_InstanceID),2.)*2.-1.;
+`;
+
+function butterfly(w) {
+  const all = [0, 1, 2].map((kind) => {
+    const g = new T.InstancedBufferGeometry().copy(new Wings(kind).geometry(18, 64));
+    g.instanceCount = 2;
+    const mesh = noCull(
+      g,
+      shader(
+        w.uniforms,
+        /* glsl */ `
+        ${stageGLSL}
+        ${wingCode}
+        attribute vec3 look;
+        varying vec3 at,nn,vLook;
+        varying vec2 flat2;
+        varying float vSide;
+        void main(){
+          ${wingBody}
+          float a=raised(position.x,look.z,beatOf.x,bank.w);
+          // Fresh wings are still crumpled.
+          float soft=1.-bank.w;
+          vec2 q=position.xy*mix(vec2(1.),vec2(.55,.5),soft);
+          float pleat=.09*soft*sin(look.y*46.)*look.x+.035*sin(look.y*tau*8.)*look.x*look.x;
+          // A wave runs along the edge, as it ran through the row.
+          pleat+=.13*sin(beatOf.x-6.*look.y)*look.x*look.x*bank.w;
+          vec3 p=vec3(side*(q.x*cos(a)-pleat*sin(a)),q.y,q.x*sin(a)+pleat*cos(a)+position.z);
+          nn=flown(vec3(-side*sin(a),.1*sin(look.y*46.)*soft,cos(a)));
+          at=fly.xyz+flown(p)*fly.w;
+          flat2=position.xy;vLook=look;vSide=side;
+          gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
+        }
+      `,
+        /* glsl */ `
+        ${stageGLSL}
+        ${wingCode}
+        ${airGLSL}
+        varying vec3 at,nn,vLook;
+        varying vec2 flat2;
+        varying float vSide;
+        void main(){
+          vec3 n=normalize(nn),v=normalize(cameraPosition-at);
+          if(dot(n,v)<0.)n=-n;
+          float shine=pow(sat(dot(reflect(-v,n),normalize(vec3(-.2,.35,1.)))),3.);
+          vec3 c=wingPaint(vLook,vSide,flat2,beatOf.y,shine,.25*lightBand(int(vLook.y*11.)));
+          c=mix(c,vec3(dot(c,vec3(.3,.5,.2)))*vec3(1.05,1.,.9),.4*beatOf.z);
+          vec3 lit=daylit(c,n,v)+c*.3;
+          // The sun behind shines through the panes.
+          lit+=c*hour[3]*.55*sat(dot(-n,normalize(SUN)));
+          lit+=mirrored(reflect(-v,n))*.035;
+          gl_FragColor=vec4(lit,1.);
+        }
+      `,
+        { side: T.DoubleSide, forceSinglePass: true },
+      ),
+    );
+    w.scene.add(mesh);
+    return mesh;
+  });
+  // Head, thorax and tail, then the feelers.
+  const body = batch(
+    w,
+    new T.SphereGeometry(1, 28, 20),
+    5,
+    /* glsl */ `
+    float eye=step(2.5,id),side=id<3.5?-1.:1.;
+    vec3 c=id<.5?vec3(0.,.12,.1):id<1.5?vec3(0.,-1.05,.02):id<2.5?vec3(0.,.72,.14):vec3(side*.13,.8,.22);
+    vec3 r=id<.5?vec3(.27,.5,.27):id<1.5?vec3(.17,.92,.17):id<2.5?vec3(.2,.2,.2):vec3(.1);
+    nn=flown(normalize(position/r));
+    own=position;own.y=c.y+position.y*r.y;
+    p=fly.xyz+flown(c+position*r)*fly.w;
+    alpha=id;
+    paint=hueOf(.5);
+  `,
+    {
+      code: row + 'varying vec3 nn,own;',
+      fragmentCode: airGLSL + 'varying vec3 nn,own;',
+      fragment: /* glsl */ `
+    vec3 n=normalize(nn),v=normalize(cameraPosition-at);
+    float hair=noise(vec2(atan(own.x,own.z)*9.,own.y*11.));
+    vec3 hue=mix(vec3(.03,.022,.035),paint*.5,.25+.5*hair*step(alpha,.5));
+    if(alpha>.5&&alpha<1.5)hue=mix(hue,mix(paint,vec3(1.,.85,.5),.5),smoothstep(.62,.8,sin(own.y*19.))*.8);
+    vec3 c=daylit(hue,n,v);
+    if(alpha>2.5)c=vec3(.03)+mirrored(reflect(-v,n))*.5;
+    gl_FragColor=vec4(c,1.);
+  `,
+    },
+  );
+  const feelers = sheet(
+    w,
+    2,
+    16,
+    6,
+    /* glsl */ `
+    float side=id*2.-1.,s=st.x,a=tau*st.y;
+    vec3 c=vec3(side*(.07+.75*s*s+.1*s),.86+1.35*s-.2*s*s,.2+.4*s+.05*sin(beatOf.x-2.*s)*s);
+    vec3 n=vec3(cos(a),.3*sin(a),sin(a));
+    p=fly.xyz+flown(c*vec3(1.,mix(.8,1.,bank.w),1.)+n*(.018+.05*smoothstep(.86,.95,s)*(1.-smoothstep(.97,1.,s))))*fly.w;
+    paint=mix(vec3(.03,.02,.03),hueOf(.5),smoothstep(.86,.9,s));
+  `,
+    { code: row, fragment: 'gl_FragColor=vec4(paint,1.);' },
+  );
+  return (kind) => {
+    all.forEach((mesh, i) => (mesh.visible = i === kind));
+    body.visible = feelers.visible = kind >= 0;
+  };
+}
+
+// Now and then all twenty-four open at once. They fly up as one wave, a river
+// of wings follows them, and together they are one great butterfly.
+function* swarm(w, seed) {
+  const each = 34,
+    n = count * each;
+  const rng = random(seed ^ 0x5ca1e);
+  const small = new T.InstancedBufferGeometry().copy(new Wings(1).geometry(4, 22));
+  const great = new Wings(2);
+  small.instanceCount = 2 * n;
+  const seat = new Float32Array(4 * 2 * n);
+  for (let i = 0; i < n; i++) {
+    const leads = i < count,
+      spot = great.spot(i % count);
+    let wing = spot.wing + 0.8,
+      place = [spot.x, spot.y];
+    if (!leads) {
+      // Evenly over the wings: more of them further out.
+      const s = 0.06 + 0.94 * rng() ** 0.55;
+      wing = rng() < 0.62 ? 0 : 1;
+      place = great.at(wing, s, 0.06 + 0.86 * rng());
+      wing += 0.99 * s;
+    }
+    for (let k = 0; k < 2; k++) seat.set([spot.side * place[0], place[1], wing, rng()], 4 * (2 * i + k));
+  }
+  yield;
+  small.setAttribute('seat', new T.InstancedBufferAttribute(seat, 4));
+  const mesh = noCull(
+    small,
+    shader(
+      w.uniforms,
+      /* glsl */ `
+      ${stageGLSL}
+      ${wingCode}
+      uniform vec4 omen;
+      attribute vec3 look;
+      attribute vec4 seat;
+      varying vec3 at,nn,vLook;
+      varying vec2 flat2,shade;
+      varying float vSide,glow;
+      // Up from the row, round over the bough and back in front of it.
+      vec3 river(float s,float k,float j){
+        float x=(k-11.5)*.55;
+        vec3 a=vec3(x,-1.7,0.);
+        float turn2=1.35*s-.11*k;
+        vec3 b=vec3(6.1*sin(turn2),.1+2.3*sin(turn2*2.+.6),1.8+2.2*cos(turn2));
+        b+=.62*vec3(sin(j*7.),cos(j*11.),sin(j*13.))*(.3+.7*step(.5,j));
+        return mix(a,b,smoothstep(0.,1.6,s));
+      }
+      vec3 seatOf(float t){
+        float beat2=2.1*t,a=.16+.42*sin(beat2-.17*abs(seat.x)-.35*floor(seat.z));
+        vec3 q=vec3(sign(seat.x)*abs(seat.x)*cos(a),seat.y+.35+.2*sin(beat2),abs(seat.x)*sin(a));
+        q.xz=turn(.3*sin(.5*t))*q.xz;
+        return q*.86+vec3(0.,-.1,1.9);
+      }
+      void main(){
+        float i=floor(float(gl_InstanceID)/2.),side=mod(float(gl_InstanceID),2.)*2.-1.;
+        float k=mod(i,${count}.),j=floor(i/${count}.),t=omen.y;
+        float late=.035*k+.028*j;
+        float s=max(0.,t-.3-late);
+        float form=smoothstep(5.+.02*k+.02*j,8.+.02*k+.02*j,t);
+        float back=smoothstep(14.6+.03*k,17.9+.03*k,t);
+        vec3 c=mix(river(s,k,seat.w*step(.5,j)),seatOf(t),form);
+        vec3 c1=mix(river(s+.1,k,seat.w*step(.5,j)),seatOf(t+.1),form);
+        float size=.125*smoothstep(0.,.8,s)*(j<.5?1.6:.75+.5*seat.w);
+        if(j<.5){
+          // The first of them come home and close their wings.
+          c=mix(c,ball[int(k)].xyz,back);
+          size*=1.-smoothstep(.7,1.,back);
+        }else{
+          vec3 off=vec3((seat.w-.5)*26.,9.+6.*seat.w,-12.*seat.w);
+          c+=off*back*back;
+          size*=1.-back;
+        }
+        if(t<0.||omen.x<=0.)size=0.;
+        float phase=9.*clock+k*.5+seat.w*tau*step(.5,j);
+        float a=mix(raised(position.x,look.z,phase,1.),.35+.3*sin(phase),form);
+        vec3 q=vec3(side*position.x*cos(a),position.y,position.x*sin(a));
+        vec3 dn=vec3(-side*sin(a),0.,cos(a));
+        // Nose first along the river, then all one way.
+        vec3 d=c1-c;
+        float lean2=clamp(d.x*2.2,-1.1,1.1)*(1.-form);
+        q.xy=turn(-lean2)*q.xy;dn.xy=turn(-lean2)*dn.xy;
+        q.yz=turn(.35)*q.yz;dn.yz=turn(.35)*dn.yz;
+        at=c+q*size;
+        nn=dn;flat2=position.xy;vLook=look;vSide=side;
+        glow=form<.5?k/23.:mix(k/23.,(seat.x*.107+.5),form);
+        // Together they have the dark hem and the pale eyes of a single wing.
+        float place=fract(seat.z);
+        vec2 e=vec2(abs(seat.x),seat.y)-(seat.z<1.?vec2(3.2,2.2):vec2(2.2,-1.4));
+        shade=form*vec2(j<.5?0.:smoothstep(.8,.86,place),smoothstep(.62,.5,length(e)));
+        gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
+      }
+    `,
+      /* glsl */ `
+      ${stageGLSL}
+      ${wingCode}
+      ${airGLSL}
+      varying vec3 at,nn,vLook;
+      varying vec2 flat2,shade;
+      varying float vSide,glow;
+      void main(){
+        vec3 n=normalize(nn),v=normalize(cameraPosition-at);
+        if(dot(n,v)<0.)n=-n;
+        vec3 hue=mix(mix(hueOf(sat(glow)),vec3(1.,.9,.7),shade.y),hueOf(sat(glow))*.12+vec3(.01,.008,.02),shade.x);
+        float s=vLook.x;
+        vec3 c=mix(hue*.8,hue*1.25+.05,smoothstep(.1,.6,s));
+        float n2=vLook.z<.5?5.:4.;
+        float vein=smoothstep(.09,.03,(.5-abs(fract(vLook.y*n2)-.5))*s)*step(.4,s);
+        c=mix(c,vec3(.02,.015,.03),max(.7*vein,smoothstep(.86,.93,s)));
+        c+=vec3(1.,.95,.85)*.7*smoothstep(.04,.02,abs(s-.95))*step(.5,fract(vLook.y*n2*2.));
+        c=mix(c,vec3(.02,.015,.03),smoothstep(.12,.06,abs(flat2.x))*.9);
+        gl_FragColor=vec4(daylit(c,n,v)+c*.42,1.);
+      }
+    `,
+      { side: T.DoubleSide, forceSinglePass: true },
+    ),
+  );
+  w.scene.add(mesh);
+  w.updates.push(() => (mesh.visible = w.uniforms.omen.value.x > 0));
+  // Gold dust off the wings of both.
   scatter(
     w,
-    2600,
+    500,
     /* glsl */ `
-    float k=mod(id,${count}.),age=fract(id*.279+.31*clock);
-    vec3 top;
-    vec3 a=hang(k,phaseOf(k)-1.7*age,top);
-    vec3 loose=vec3(A.x+.6*D.x,A.y+.5*F.y,C.x+.6*D.z);
-    p=a+loose*(.05+.42*age)+vec3(0.,-.5*age*age,0.);
-    p.y=max(p.y,FLOOR+.03);
-    paint=mix(hueAt(k),vec3(1.,.9,.7),.25);
-    size=.017+.016*pow(fract(id*.618),4.);
-    alpha=(1.-age)*smoothstep(0.,.08,age)*(.2+1.3*pushAt(k)*pushAt(k)+.8*weave.w);
+    float k=mod(id,${count}.),age=fract(id*.279+.33*clock);
+    vec3 a=ball[int(k)].xyz;
+    vec3 loose=vec3(hash21(vec2(id,1.)),hash21(vec2(id,2.)),hash21(vec2(id,3.)))-.5;
+    p=a+loose*(.3+1.1*age)+vec3(0.,-.8*age*age,.1);
+    paint=mix(hueOf(k/23.),vec3(1.,.9,.6),.5);
+    size=.02+.02*hash21(vec2(id,5.));
+    alpha=(1.-age)*smoothstep(0.,.1,age)*1.3*state[int(k)].x;
   `,
-    { points: true, code: rig, order: 7 },
+    { points: true, code: row, order: 7 },
   );
 }

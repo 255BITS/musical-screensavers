@@ -31,6 +31,7 @@ export const kaleidoscope = {
       vec2 fold(vec2 uv){return 1.-abs(1.-mod(uv,2.));}
       vec2 jitter(vec2 c){return vec2(hash21(c+3.7),hash21(c.yx+91.3));}
       vec2 seat(vec2 c){return c+.5+.36*sin(tau*jitter(c)+age*(.5+.6*jitter(c.yx))*hand);}
+      float rich(vec3 c){return max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));}
       vec3 pick(vec2 p,float fresh){
         vec2 uv=fold(frame(p));
         return fresh>.5?textureLod(newImage,uv,0.).rgb:textureLod(oldImage,uv,0.).rgb;
@@ -47,7 +48,7 @@ export const kaleidoscope = {
         float fresh=step(.5,q),edge=1.,flip=1.,facet=0.;
         vec2 tilt=vec2(0.),k=vec2(.5);
         if(loose>0.){
-          const float cell=.25;
+          const float cell=.33;
           vec2 g=(s+drift*.6)/cell,base=floor(g),best=vec2(0.),mine=base;
           float near=9.;
           for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
@@ -85,12 +86,16 @@ export const kaleidoscope = {
         if(loose>0.){
           // A chip has a colour of its own, taken from somewhere in its picture,
           // so a black sky is dark glass and not a hole.
-          vec3 dyed=pick((jitter(k*91.)-.5)*1.5*aspect,fresh)+pick((jitter(k*57.)-.5)*1.1*aspect,fresh);
-          dyed/=max(.3,max(dyed.r,max(dyed.g,dyed.b)));
+          // Of two places the one with more colour, and the grey taken out of it.
+          vec3 dyed=pick((jitter(k*91.)-.5)*1.5*aspect,fresh),other=pick((jitter(k*57.)-.5)*1.1*aspect,fresh);
+          if(rich(other)>rich(dyed))dyed=other;
+          dyed=max(vec3(0.),dyed-.7*min(dyed.r,min(dyed.g,dyed.b)));
+          dyed/=max(.12,max(dyed.r,max(dyed.g,dyed.b)));
           float l=luma(c);
-          vec3 lamp=max(vec3(0.),mix(vec3(l),c,1.45));
+          vec3 lamp=max(vec3(0.),mix(vec3(l),c,1.75));
           lamp=1.-exp(-lamp*(1.5+.6*k.y));
-          float shine=.17+.3*max(0.,facet)+.5*bevel*max(0.,dot(tilt,vec2(-.6,.8)));
+          // The lamp stands behind the middle of the glass.
+          float shine=.2+.38*exp(-1.6*r*r)+.3*max(0.,facet)+.5*bevel*max(0.,dot(tilt,vec2(-.6,.8)));
           shine+=.7*(1.-flip)*gauss(3.*facet)+.3*pulse.w*step(.6,k.x);
           lamp+=(1.-lamp)*dyed*dyed*shine;
           c=mix(c,lamp,loose);
@@ -107,7 +112,7 @@ export const kaleidoscope = {
         vec3 c=through(rel,r);
         // While the mirrors move, the images from the left and from the right
         // do not agree behind them. Let one melt into the other there.
-        float n=pi/wedge,off=abs(n-floor(n+.5));
+        float n=pi/wedge,off=min(abs(n-1.),abs(n-2.*floor(.5*n+.5)));
         float melt=.5*(1.-smoothstep(0.,.34*ramp(0.,.1,off)+1e-4,pi-abs(rel)));
         if(melt>.004&&wedge<3.14)c=mix(c,through(rel-tau*sign(rel),r),melt);
         c*=1.-.28*loose*smoothstep(.8,2.1,r);
@@ -122,7 +127,8 @@ export const kaleidoscope = {
       const { heroes, q, hand, turn } = pass;
       if (first) {
         from = to = [0, 0];
-        sides = [5, 6, 6, 7, 8][Math.floor(clamp(0.5 + 0.5 * pass.motif[1], 0, 0.99) * 5)];
+        // Only an even number of mirrors closes without a seam.
+        sides = [6, 6, 8, 8, 10][Math.floor(clamp(0.5 + 0.5 * pass.motif[1], 0, 0.99) * 5)];
       }
       if (heroes?.[0]) from = [heroes[0][0], heroes[0][1]];
       if (heroes?.[1]) to = [heroes[1][0], heroes[1][1]];

@@ -243,45 +243,6 @@ const beasts = {
       p.line([0.98, 0.05, 1.12, 0.07, 1.3, 0.05], 0.018, 0.05, 0.6);
     });
   },
-  // The wood remembers what it was. The roots are at the neck, or the tree stands
-  // on its head: x grows from the ground to the top.
-  tree(p) {
-    const rng = random(4242);
-    const grow = (x, z, a, long, wide, depth) => {
-      const bend = (rng() - 0.5) * 0.35;
-      const u = x + long * Math.cos(a),
-        v = z + long * Math.sin(a);
-      p.line([x, z, (x + u) / 2 - 0.12 * bend, (z + v) / 2 + 0.2 * bend * long, u, v], wide, 1, 0.95);
-      if (depth < 4)
-        for (let i = 0; i < 6; i++) {
-          const q = rng() * TAU,
-            r = 0.17 * Math.sqrt(rng()),
-            s = 0.02 + 0.018 * rng();
-          p.dot(u + r * Math.cos(q), v + r * Math.sin(q), s * 1.5, 1, 0.05 + 0.55 * rng(), s);
-        }
-      if (!depth) return;
-      const n = rng() < 0.35 ? 3 : 2;
-      for (let i = 0; i < n; i++) {
-        const spread = (i - (n - 1) / 2) * (n === 2 ? 0.82 : 0.62) + (rng() - 0.5) * 0.24;
-        grow(u, v, a + spread, long * (0.7 + 0.14 * rng()), wide * 0.66, depth - 1);
-      }
-    };
-    p.both(() => {
-      p.line([-1.36, 0.03, -1.6, 0.16, -1.68, 0.42], 0.06, 1, 0.95);
-      p.line([-1.3, 0.05, -1.46, 0.28, -1.5, 0.6], 0.045, 1, 0.95);
-      p.line([-1.42, 0.02, -1.74, 0.07], 0.04, 1, 0.95);
-      p.line([-1.2, 0.05, -1.36, 0.09, -1.5, 0.2], 0.08, 1, 0.95);
-    });
-    p.line([-1.42, 0, -1.0, 0.012, -0.62, 0], 0.17, 1, 0.95);
-    for (const a of [0.62, -0.58, 0.05]) grow(-0.66, 0, a, 0.44, 0.1, 5);
-    for (let i = 0; i < 7; i++)
-      p.line(
-        [-1.36 + 0.02 * i, -0.06 + 0.02 * i, -1.0, -0.05 + 0.017 * i, -0.68, -0.05 + 0.016 * i],
-        0.008,
-        0.2,
-        0.9,
-      );
-  },
 };
 export const kinds = { pattern: 0, butterfly: 1, turtle: 2, gecko: 3, tree: 4, violin: 5 };
 export const creatures = ['butterfly', 'turtle', 'gecko', 'tree'];
@@ -408,6 +369,7 @@ export class Sand {
   }
   // Deal the grains out over what is drawn here.
   *deal(name, ground) {
+    if (name === 'tree') return yield* this.tree(ground);
     const { pen, rng, order } = this;
     const size = SIDE * SIDE;
     let own = null,
@@ -424,7 +386,7 @@ export class Sand {
       }
       yield;
     }
-    const swell = own && blur(own, name === 'tree' ? 3 : 9);
+    const swell = own && blur(own, 9);
     if (own) yield;
     const wide = own && blur(own, 20);
     if (own) yield;
@@ -447,7 +409,7 @@ export class Sand {
     const step = total / GRAINS;
     let sum = 0,
       n = 0;
-    const lift = name === 'tree' ? 0.13 : 0.3;
+    const lift = 0.3;
     for (let d = 0; d < size && n < GRAINS; d++) {
       if (d % 90000 === 89999) yield;
       const i = order[d],
@@ -629,7 +591,163 @@ export class Sand {
         put(x, y + 0.008 * b, z + 0.008 * (rng() - 0.5), 0, 0, 0, 1.5, 2 + k);
       });
     yield;
-    // Bring them in the order of the other pictures.
+    return yield* this.pack('violin', raw);
+  }
+  // The wood remembers what it was. This one stands: a trunk, limbs that fork and
+  // fork again, and leaves of a few grains each. Part 1.0 to 1.9 says how late a
+  // grain comes when it grows.
+  *tree(ground) {
+    const { order } = this,
+      rng = random(4242),
+      raw = [],
+      limbs = [],
+      twigs = [];
+    const unit = (v) => {
+      const n = Math.hypot(...v) || 1;
+      return v.map((x) => x / n);
+    };
+    const grow = (from, way, long, wide, depth, late) => {
+      let at = from,
+        dir = way;
+      const steps = depth > 3 ? 5 : 3;
+      for (let i = 0; i < steps; i++) {
+        // It winds a little and always looks for the light.
+        dir = unit(dir.map((x, k) => x + 0.34 * (rng() - 0.5) + (k === 1 ? 0.1 : 0)));
+        const next = at.map((x, k) => x + (dir[k] * long) / steps);
+        const thin = 1 - (0.34 * i) / steps,
+          then = 1 - (0.34 * (i + 1)) / steps;
+        limbs.push({ a: at, b: next, r: wide * thin, s: wide * then, late: late + (0.09 * i) / steps });
+        if (depth < 3) twigs.push({ at: next, late: late + 0.1, depth });
+        at = next;
+      }
+      if (!depth) return;
+      const n = depth > 4 ? 4 : rng() < 0.4 ? 3 : 2,
+        turn = rng() * TAU;
+      const side = unit([dir[1], -dir[0], 0.3]),
+        other = [
+          dir[1] * side[2] - dir[2] * side[1],
+          dir[2] * side[0] - dir[0] * side[2],
+          dir[0] * side[1] - dir[1] * side[0],
+        ];
+      for (let i = 0; i < n; i++) {
+        const q = turn + (i * TAU) / n,
+          open = 0.62 + 0.3 * rng();
+        const out = dir.map((x, k) => x + open * (Math.cos(q) * side[k] + Math.sin(q) * other[k]));
+        grow(
+          at,
+          unit(out),
+          long * (0.7 + 0.14 * rng()),
+          wide * (n > 2 ? 0.56 : 0.66),
+          depth - 1,
+          late + 0.13,
+        );
+      }
+    };
+    grow([0, 0.02, 0], [0.12, 1, 0.02], 0.72, 0.085, 5, 0);
+    // Roots, over the wood and into it.
+    for (let i = 0; i < 9; i++) {
+      let q = (i / 9) * TAU + 0.4 * rng(),
+        at = [0.03 * Math.cos(q), 0.07, 0.03 * Math.sin(q)];
+      const reach = 0.07 + 0.05 * rng();
+      for (let j = 0; j < 6; j++) {
+        q += 0.7 * (rng() - 0.5);
+        const next = [at[0] + reach * Math.cos(q), 0.045 * (1 - j / 5), at[2] + reach * Math.sin(q)];
+        limbs.push({ a: at, b: next, r: 0.045 * (1 - j / 7), s: 0.045 * (1 - (j + 1) / 7), late: 0 });
+        at = next;
+      }
+    }
+    yield;
+    const weight = limbs.map(
+      ({ a, b, r }) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * (r + 0.004),
+    );
+    const all = weight.reduce((x, y) => x + y);
+    const bark = 0.3 * GRAINS;
+    limbs.forEach(({ a, b, r, s, late }, i) => {
+      const n = Math.ceil((bark * weight[i]) / all);
+      const d = unit(b.map((x, k) => x - a[k])),
+        u = unit([d[1], -d[0], 0.01]),
+        v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+      for (let k = 0; k < n; k++) {
+        const t = rng(),
+          q = rng() * TAU,
+          wide = mix(r, s, t) * (1 + 0.1 * Math.sin(5 * q + 9 * t));
+        const n3 = u.map((x, m) => x * Math.cos(q) + v[m] * Math.sin(q)),
+          p = a.map((x, m) => mix(x, b[m], t) + wide * n3[m]);
+        const up = Math.max(0.25, n3[1] + 0.35);
+        raw.push([
+          p[0],
+          p[2],
+          Math.max(0.004, p[1]),
+          1 + late,
+          n3[0] / up,
+          n3[2] / up,
+          -1,
+          0.42 + 0.3 * rng(),
+        ]);
+      }
+    });
+    yield;
+    // A leaf is a small dish that hangs its tip.
+    const leaves = Math.floor((0.56 * GRAINS) / 10);
+    for (let i = 0; i < leaves; i++) {
+      const { at, late, depth } = twigs[Math.floor(rng() * twigs.length)];
+      const q = rng() * TAU,
+        far = (0.03 + 0.085 * rng()) * (depth ? 1 : 1.25),
+        rise = 0.09 * (rng() - 0.45);
+      const c = [at[0] + far * Math.cos(q), at[1] + rise, at[2] + far * Math.sin(q)];
+      const long = 0.028 + 0.014 * rng(),
+        dip = 0.2 + 0.7 * rng();
+      const tint = rng() < 0.16 ? 0.14 + 0.12 * rng() : -0.28 - 0.5 * rng() ** 1.4,
+        shade = 0.78 + 0.45 * smooth(0.7, 2.2, c[1]) + 0.18 * rng();
+      for (let k = 0; k < 10; k++) {
+        const x = (k + rng()) / 5 - 1,
+          y = 0.42 * (1 - x * x) * (2 * rng() - 1);
+        raw.push([
+          c[0] + long * (x * Math.cos(q) - y * Math.sin(q)),
+          c[2] + long * (x * Math.sin(q) + y * Math.cos(q)),
+          c[1] - long * dip * x,
+          1 + late,
+          0.8 * Math.cos(q) * dip + 0.5 * (rng() - 0.5),
+          0.8 * Math.sin(q) * dip + 0.5 * (rng() - 0.5),
+          tint,
+          shade,
+        ]);
+      }
+      if (i % 1200 === 1199) yield;
+    }
+    // The rest stays where the last note left it, but not under the tree.
+    let sum = 0;
+    const size = SIDE * SIDE,
+      open = new Float32Array(size);
+    for (let i = 0; i < size; i++) {
+      const x = ((i % SIDE) + 0.5) * cell - HALF,
+        z = (((i / SIDE) | 0) + 0.5) * cell - HALF;
+      sum += open[i] = ground[i] * smooth(0.35, 0.75, Math.hypot(x, z));
+    }
+    yield;
+    const rest = GRAINS - raw.length;
+    let run = 0,
+      n = 0;
+    for (let d = 0; d < size && n < rest; d++) {
+      const i = order[d];
+      run += open[i];
+      for (; n < rest && run > ((n + 0.5) * sum) / rest; n++)
+        raw.push([
+          ((i % SIDE) + rng()) * cell - HALF,
+          (((i / SIDE) | 0) + rng()) * cell - HALF,
+          0.03 * rng(),
+          0,
+          0,
+          0,
+          0.1 * rng(),
+          0.9,
+        ]);
+    }
+    yield;
+    return yield* this.pack('tree', raw);
+  }
+  // Bring the grains in the order of the other pictures.
+  *pack(name, raw) {
     const place = new Uint32Array(SIDE * SIDE);
     this.order.forEach((i, d) => (place[i] = d));
     const keys = Float64Array.from({ length: GRAINS }, (_, i) => {
@@ -651,7 +769,7 @@ export class Sand {
       }
     });
     yield;
-    return { name: 'violin', at, lie };
+    return { name, at, lie };
   }
 }
 export const bridgeX = -0.18,

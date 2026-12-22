@@ -1,14 +1,32 @@
 import * as T from 'three';
-import { uniform } from '../world.js';
-import { clamp, mix, smooth } from '../random.js';
-import { studio, sheet, scatter, additive } from './stage.js';
+import { uniform, color } from '../world.js';
+import { clamp, mix, smooth, wrap } from '../random.js';
+import { studio, sheet, batch, scatter, backdrop, additive } from './stage.js';
 import { omens } from './dream.js';
-import { water, normals } from './ocean.js';
+import { shared, seen, animal, fleet, cloth, air, strands } from './comb-glsl.js';
+import { gondola } from './comb-gondola.js';
 
+// A comb jelly is a living prism: a ray of white light goes in and a rainbow
+// comes out. Fish of glass can only be seen where the rainbow falls on them. When
+// the music calls, the picture rises through the surface of the sea, and whatever
+// crosses it turns out to be something that flies: the jelly with its eight
+// striped seams is a balloon, its tentacles are strings of flags, fish are gulls.
 const others = 12;
+const hours = [
+  [0x0a1440, 0x57337c, 0xff9a78],
+  [0x071233, 0x23558f, 0xffb68c],
+  [0x160a3a, 0x7a2f6c, 0xffa552],
+];
+const glass = {
+  transparent: true,
+  blending: T.CustomBlending,
+  blendSrc: T.OneFactor,
+  blendDst: T.OneMinusSrcAlphaFactor,
+  depthWrite: false,
+};
 
-// The song as it was, one column to a band. Everything that travels here, the
-// pulses down the combs and out along the rainbow, is read from this strip.
+// The song as it was, one column to a band. The pulses that run down the combs
+// and out along the rainbow are read from this strip.
 function recording(w) {
   const { meter, uniforms: u } = w;
   const strip = new T.DataTexture(meter.history, 12, 128, T.RedFormat, T.FloatType);
@@ -17,376 +35,493 @@ function recording(w) {
   u.rollAt = uniform(127);
   w.simulations.push(() => (strip.needsUpdate = true));
   w.updates.push((_, fraction) => (u.rollAt.value = meter.head - 1 + fraction + 128));
-  const { dispose } = w;
-  w.dispose = () => {
-    strip.dispose();
-    dispose?.call(w);
-  };
+  w.dispose = () => strip.dispose();
 }
-
-const animal = /* glsl */ `
-uniform highp sampler2D roll;
-uniform float rollAt;
-uniform vec4 heroAt,ray,fan;
-uniform mat3 heroFrame;
-// Band k, that many seconds ago.
-float heard(int k,float ago){
-  float x=rollAt-clamp(ago,0.,4.1)*30.;
-  int n=int(floor(x));
-  float a=texelFetch(roll,ivec2(k,n&127),0).r,b=texelFetch(roll,ivec2(k,(n+1)&127),0).r;
-  return mix(a,b,x-float(n));
-}
-// The rainbow, from red at 0 to violet at 1.
-vec3 spectral(float x){
-  x=sat(x);
-  vec3 c=vec3(1.,.06,.05)*bell((x-.04)*5.2)+vec3(1.,.45,.02)*bell((x-.24)*6.6)+vec3(.62,.8,.03)*bell((x-.4)*7.4)
-    +vec3(.04,1.,.3)*bell((x-.54)*7.)+vec3(.02,.5,1.)*bell((x-.71)*6.6)+vec3(.42,.1,1.)*bell((x-.91)*5.6);
-  return c;
-}
-// How the light leaves the animal. fan: the middle of the rainbow, how wide it
-// is, its strength. Wide open it is a wheel and closes on itself.
-vec3 splitAt(vec2 d,out float lane){
-  float r=length(d),a=atan(d.y,d.x)-fan.x;
-  a=mod(a+pi,tau)-pi;
-  float wheel=smoothstep(2.4,5.6,fan.y);
-  float x=.5-a/fan.y;
-  // Two halves that mirror each other, so that the wheel has no seam.
-  float y=abs(mod(a+.5*pi+pi,tau)-pi)/pi;
-  float edge=smoothstep(0.,.07,x)*smoothstep(1.,.93,x);
-  x=mix(x,y,wheel);
-  edge=mix(edge,1.,wheel);
-  lane=clamp(x,0.,1.)*11.;
-  int k=int(floor(lane));
-  float f=lane-float(k);
-  f=f*f*(3.-2.*f);
-  float ago=r/fan.w;
-  // A note swells and fades as it goes. It has no hard front.
-  float level=0.;
-  for(int i=0;i<4;i++){
-    float when=ago+.075*float(i)-.02;
-    level+=.25*mix(heard(k,when),heard(min(k+1,11),when),f);
-  }
-  float note=smoothstep(.14,.78,level);
-  return spectral(x)*edge*(.13+1.5*note*note);
-}
-`;
-
-// The body: a sack of clear jelly that opens at the bottom, with eight rows of
-// beating plates from the crown to the lip.
-const body = /* glsl */ `
-${animal}
-vec3 origin;
-float size,drift,dim,wide;
-bool hero;
-mat2 tilt,rolls;
-vec3 caught;
-void creature(int n){
-  hero=n==0;
-  readFields(n*95+89);
-  float i=float(n);
-  drift=swift*.53+2.*A.x+i*2.4;
-  dim=1.;
-  caught=vec3(0.);
-  wide=hero?ray.w:0.;
-  if(hero){origin=heroAt.xyz;size=heroAt.w;dim=ray.z;return;}
-  float age=fract(.147*i+.012*swift+.21);
-  tilt=turn(.51*sin(drift*.44)+.5*E.x);
-  rolls=turn(.121*drift+.56*C.y);
-  size=(.42+.5*fract(i*.616)+.1*F.y)*falloff(age)+.0001;
-  // They keep out of the great mouth.
-  dim=1.-smoothstep(.1,.6,ray.w);
-  float side=n%2==0?-1.:1.;
-  origin=vec3(side*(3.3+5.4*fract(i*.353)+.31*C.x),13.*age-6.4,-1.9-.5*i+.9*E.y);
-  origin.x+=.96*sin(.61*drift+.82*age);
-  // Whoever drifts through the rainbow takes its color there.
-  float lane;
-  vec2 seen=origin.xy*8.45/(8.45-origin.z)-heroAt.xy;
-  caught=splitAt(seen,lane)*fan.z*smoothstep(1.5,3.,length(seen))*smoothstep(12.,4.,length(seen));
-}
-vec3 carry(vec3 p){
-  if(hero)return origin+heroFrame*(p*size);
-  p.xz=rolls*p.xz;
-  p.xy=tilt*p.xy;
-  return origin+p*size;
-}
-vec3 surface(float a,float v){
-  float t=sin(.5*pi*v);
-  float r=.8*sqrt(max(0.,1.-pow(t,2.6)))*(1.-.2*sq(1.-t));
-  // It swims by the combs. The sack only breathes.
-  r*=1.+.045*sin(1.6*drift-3.6*t)+.03*punch.x*sin(pi*t);
-  r*=1.-.035*cos(8.*a);
-  r+=(1.-t)*(1.-t)*(.42*wide+.05*sin(3.*a+1.3*drift)+.03*sin(5.*a-1.9*drift));
-  float y=-1.12+2.17*t+.05*(1.-t)*sin(2.*a+drift);
-  y-=.1*bell((1.-t)*5.)*bell(r*7.);
-  return vec3(1.1*r*cos(a),y,.9*r*sin(a));
-}
-`;
-
-const jelly = /* glsl */ `
-${normals}
-${animal}
-varying vec3 tint;
-`;
 
 export function comb(models, seed) {
-  const w = studio(models, seed, 'comb', { bloom: 0.17, exposure: 0.98 });
-  w.palette([0x2161ee, 0x3ff7ff, 0xff3994], [0x7326df, 0x15fef6, 0xff713e], [0x0e74e2, 0xed66ff, 0x31ffbd]);
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  water(w, true, true);
+  const w = studio(models, seed, 'comb', { bloom: 0.15, exposure: 1 });
+  w.palette([0x2161ee, 0x3fd7ff, 0xff5a7a], [0x5b36df, 0x35dcf0, 0xff8a4e], [0x0e74e2, 0xb676ff, 0xffa06a]);
+  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const u = w.uniforms,
+    d = w.design;
   recording(w);
-  const u = w.uniforms;
-  u.heroAt = uniform(new T.Vector4(0, 0, 0, 2));
-  u.heroFrame = uniform(new T.Matrix3());
-  // ray: the way the sunbeam comes, how clear the glass is, how open the mouth.
-  u.ray = uniform(new T.Vector4(0.6, 1, 1, 0));
-  u.fan = uniform(new T.Vector4(-0.5, 0.6, 1, 4.4));
-  const omen = omens(w, { rest: 36, first: 15, rise: 3, hold: 9, fall: 3 });
-  // One sheet across the picture holds the sunbeam and what becomes of it.
-  sheet(
+  const four = () => uniform(new T.Vector4());
+  const hour = Math.floor(3 * wrap(0.35 * d[6] + w.rng(), 1)),
+    skies = hours.map((set) => set.map((c) => color(c)));
+  Object.assign(u, {
+    heroAt: four(),
+    heroFrame: uniform(new T.Matrix3()),
+    // The way the light goes, its strength, seconds since it came, how near we are.
+    ray: four(),
+    // The middle of the rainbow, its width, its strength, how fast notes travel in it.
+    fan: four(),
+    // The line of the water on the glass, the horizon, 1 in the air, daylight in the sea.
+    surf: four(),
+    dusk: uniform(skies[hour]),
+    style: uniform(Math.floor(3 * wrap(0.35 * d[2] + w.rng(), 1))),
+    lee: uniform(1),
+  });
+  const play = new Play(w, still);
+
+  backdrop(w, shared + air);
+  const silk = sheet(w, others + 1, 96, 56, fleet, {
+    order: -3,
+    code: animal + 'varying vec3 normal_;',
+    fragmentCode: seen + cloth,
+    fragment: 'gl_FragColor=vec4(silk(),1.);',
+  });
+  const cars = batch(
+    w,
+    gondola(),
+    others + 1,
+    /* glsl */ `
+    creature(${others}-idx);
+    paint=vec3(part,kin,flare(kin));
+    face=normal;
+    vec3 q=position;
+    if(part>3.5)q.y=-1.62+(q.y+1.62)*(.5+1.7*paint.z);
+    p=hang(q);
+    see(p);
+  `,
+    {
+      order: -2,
+      code: animal + 'attribute float part;varying vec3 face;',
+      fragmentCode: seen + 'varying vec3 face;',
+      fragment: /* glsl */ `
+    if(scr.y<lineAt(scr.x))discard;
+    vec3 n=normalize(face);
+    vec3 base=vec3(.26,.13,.05)*(.55+.6*step(.5,fract(st.x*22.+.5*floor(st.y*9.)))*step(.25,fract(st.y*9.)));
+    if(paint.x>1.5)base=vec3(.06,.035,.03);
+    if(paint.x>2.5)base=mix(vec3(.5,.06,.05),vec3(.05,.12,.3),step(.5,fract(paint.x*2.+paint.y*.37)));
+    vec3 c=base*(dusk[1]*.9+dusk[2]*(.35+.4*sat(n.z+.3*n.x))+vec3(1.,.6,.25)*(.2+1.6*paint.z)*sat(.4+n.y));
+    if(paint.x>3.5)c=mix(vec3(1.5,.5,.1),vec3(1.6,1.3,.8),paint.z)*(.7+paint.z);
+    gl_FragColor=vec4(c,1.);
+  `,
+    },
+  );
+
+  // The ray and what becomes of it.
+  const light = sheet(
     w,
     1,
     1,
     1,
-    `
-    p=vec3((st.x*2.-1.)*17.+heroAt.x,(st.y*2.-1.)*13.+heroAt.y,heroAt.z-.35);
+    /* glsl */ `
+    p=vec3((st.x*2.-1.)*17.+heroAt.x,(st.y*2.-1.)*13.+heroAt.y,heroAt.z-.3);
     paint=vec3(p.xy-heroAt.xy,0.);
+    // This one reaches behind the camera, so its place is worked out for each pixel.
+    see(p);
+    scr.xy*=scr.z;
   `,
     {
       order: -1,
       code: animal,
       material: additive,
-      fragmentCode: animal,
-      fragment: `
-      vec2 d=paint.xy;
-      float r=length(d);
-      float lane;
-      vec3 c=splitAt(d,lane);
-      float grain=.72+.56*noise(vec2(lane*5.+.2*swift,r*1.4-1.1*swift));
-      // Fine rays near every color, and dust that drifts through them.
+      fragmentCode: shared + 'varying vec3 scr;',
+      fragment: /* glsl */ `
+      vec2 q=scr.xy/scr.z,d=paint.xy;
+      float r=length(d),x;
+      vec3 c=splitAt(d,x);
       float a=atan(d.y,d.x);
-      grain*=.8+.4*noise(vec2(a*70.,.3*swift));
-      c*=grain*exp(-.105*r)*smoothstep(.35,1.5,r);
-      // White light comes in. It is brighter with every beat.
+      c*=(.72+.5*noise(vec2(a*60.,.3*swift)))*(.75+.4*noise(vec2(x*30.+.2*swift,r*1.4-1.1*swift)));
+      c*=exp(-.085*r)*smoothstep(.2,1.3,r);
       vec2 way=vec2(cos(ray.x),sin(ray.x));
       float along=-dot(d,way),off=dot(d,vec2(-way.y,way.x));
       float hit=0.;
       for(int k=0;k<4;k++)hit+=.25*heard(k,max(0.,.3-along*.03));
-      float beam=(bell(off*4.6)+.35*bell(off*1.9))*smoothstep(-.3,.9,along)*(.75+.4*noise(vec2(off*9.,along*.7+2.*swift)));
-      beam+=.9*bell(off*13.)*smoothstep(-.1,1.4,along);
-      vec3 white=vec3(1.,.95,.84)*beam*(.36+.85*hit)*ray.y*exp(-.03*along);
-      gl_FragColor=vec4((c*fan.z+white)*.8,1.);
+      float beam=.5*bell(off*5.)+.22*bell(off*1.7)*(.6+.8*noise(vec2(off*9.,along*.7+2.*swift)));
+      beam+=1.3*bell(off*15.);
+      beam*=smoothstep(-.2,.9,along)*smoothstep(0.,1.5,along-10.+34.*ray.z)*(.5+.9*hit)*exp(-.03*along);
+      // It lights the water where it goes in.
+      beam+=.9*bell(1.3*r)*exp(-3.*max(0.,ray.z-.25))*step(.25,ray.z);
+      gl_FragColor=vec4((c+vec3(1.,.96,.88)*beam*ray.y)*(1.-.6*ray.w)*smoothstep(.002,-.002,q.y-lineAt(q.x)),1.);
     `,
-    }
+    },
   );
-  const glass = { material: additive, fragmentCode: jelly };
-  sheet(
+  shoal(w);
+  const clear = { material: glass, fragmentCode: seen + 'varying vec3 normal_;' };
+  // What can be seen inside: the throat, wound like a ribbon, and the canals.
+  const inside = sheet(
     w,
     others + 1,
-    112,
-    56,
-    `
-    creature(idx);
-    float a=st.x*tau;
-    p=carry(surface(a,st.y));
-    paint=mix(dye[0],dye[1],sat(st.y+.23*A.y+.19*E.w));
-    tint=caught;
-    alpha=(hero?1.:.75+.2*D.w)*dim;
+    28,
+    30,
+    /* glsl */ `
+    creature(${others}-idx);
+    float a=st.x*tau,v=1.-st.y;
+    float r=(.05+.2*sin(pi*pow(v,.7)))*(1.+.12*sin(5.*a+9.*v-1.3*drift));
+    p=vec3(1.25*r*cos(a),mix(.9,-.52,v),.55*r*sin(a));
+    float e=.02,r2=(.05+.2*sin(pi*pow(sat(v+e),.7)));
+    normal_=turned(normalize(vec3(cos(a)/1.25,(r2-r)/e*.7,sin(a)/.55)));
+    p=carry(p);
+    paint=mix(dye[2],dye[1],.25+.5*v);
+    alpha=dim;
+    see(p);
   `,
     {
-      ...glass,
-      code: body + 'varying vec3 tint;',
-      fragment: `
-      vec3 v=normalize(cameraPosition-at),n=viewNormal(at);
-      float close=smoothstep(.15,1.6,distance(at,cameraPosition));
-      float edge=pow(1.-sat(dot(n,v)),2.6);
-      // Half of the space between two combs, folded over.
-      float sector=st.x*8.,s=abs(fract(sector)-.5);
-      vec2 q=vec2(s*3.2+.17*floor(sector),st.y*7.5);
-      q+=.45*vec2(noise(q*2.+3.),noise(q.yx*2.));
-      float web=1.-abs(2.*noise(q*1.7)-1.);
-      float vein=pow(web,14.)*smoothstep(1.,.8,st.y);
-      float pearl=smoothstep(.9,.99,noise(vec2(st.x*190.,st.y*90.)));
-      // Oil colors, as on a soap bubble.
-      float film=dot(n,v)*1.7+.6*noise(vec2(st.x*24.,st.y*5.+.2*swift))+.1*wash.x;
-      vec3 oil=.5+.5*cos(tau*(film+vec3(0.,.33,.67)));
-      vec3 c=paint*(.035+.34*edge)+oil*(.02+.23*edge);
-      c+=mix(paint,dye[2],.55)*vein*(.1+.34*heard(int(floor(sector*1.5)),(1.-st.y)*1.2));
-      c+=vec3(.7,.9,1.)*pearl*.05;
-      float lip=bell((st.y-.008)*85.);
-      c+=mix(dye[1],vec3(1.),.4)*lip*.42;
-      vec3 sun=normalize(vec3(-cos(ray.x),-sin(ray.x),.55));
-      c+=(1.-sat(1.4*ray.w))*vec3(1.,.97,.92)*(1.3*pow(sat(dot(n,normalize(v+sun))),120.)+.12*pow(sat(dot(n,normalize(v+sun))),9.));
-      c+=tint*(.12+.8*edge+.4*vein);
-      gl_FragColor=vec4(c*close,alpha);
+      ...clear,
+      code: animal + 'varying vec3 normal_;',
+      order: 1,
+      fragment: /* glsl */ `
+      vec3 n=normalize(normal_),v=normalize(cameraPosition-at);
+      float edge=pow(1.-abs(dot(n,v)),1.6);
+      float fold=.5+.5*sin(40.*st.x+9.*sin(6.*st.y)+3.*swift*.3);
+      vec3 c=paint*(.1+.5*edge+.16*fold*fold)*(.5+.5*day());
+      c+=paint*.7*bell(9.*(st.y-fract(.23*swift)))*(.2+.8*mass.x);
+      gl_FragColor=vec4(c*wet()*alpha,.12*edge*wet()*alpha);
     `,
-    }
+    },
   );
-  // The plates of the big one are there one by one. They are rows of oars, and
-  // every oar is a grating: its color is only the angle of the light.
-  const plates = 84;
-  sheet(
+  const body = sheet(w, others + 1, 112, 64, fleet, {
+    ...clear,
+    code: animal + 'varying vec3 normal_;',
+    order: 2,
+    fragment: /* glsl */ `
+      float in_=wet();
+      if(in_<=0.)discard;
+      vec3 v=normalize(cameraPosition-at),n=normalize(normal_);
+      float close=smoothstep(.1,1.1,distance(at,cameraPosition));
+      float nv=abs(dot(n,v)),edge=pow(1.-nv,2.2),y=1.-st.y;
+      float g=st.x*8.,s=abs(fract(g)-.5);
+      bool big=kind.x<.5;
+      // Skin like clear jelly: a soft rim, freckles, a canal on both sides of a comb.
+      vec2 q=vec2(s*3.2+.17*floor(g),y*7.5);
+      q+=.5*vec2(noise(q*2.+3.),noise(q.yx*2.));
+      float vein=pow(1.-abs(2.*noise(q*1.7)-1.),12.)*smoothstep(.02,.2,y);
+      float canal=bell((s-.15)*34.)*smoothstep(.05,.2,y)*smoothstep(.86,.6,y);
+      float pearl=smoothstep(.86,.98,noise(vec2(st.x*170.,y*80.)));
+      float film=nv*1.5+.5*noise(vec2(st.x*20.,y*5.+.2*swift))+.1*wash.x;
+      vec3 oil=.5+.5*cos(tau*(film+vec3(0.,.33,.67)));
+      float lamp=.55+.45*day();
+      vec3 c=paint*(.03+.62*edge+.2*pow(1.-nv,6.))*lamp;
+      c+=oil*(.01+.13*edge)*lamp;
+      c+=mix(paint,dye[2],.5)*(.13*vein+.2*canal*(.4+heard(int(floor(g*1.5)),y*1.2)))*lamp;
+      c+=vec3(.7,.9,1.)*pearl*.06*lamp;
+      // The seam of the lips.
+      c+=mix(dye[1],vec3(1.),.35)*(.42*bell((y-.84)*42.)+.12*bell((y-.84)*12.));
+      // Light in the jelly: white where it goes in, colored where it leaves.
+      vec3 to=normalize(vec3(-cos(ray.x),-sin(ray.x),.55));
+      float sun=sat(dot(n,normalize(v+to)));
+      if(big){
+        vec2 d=normalize(at.xy-heroAt.xy+1e-4);
+        float x;
+        float in2=sat(dot(d,to.xy)),out2=sat(dot(d,vec2(cos(fan.x),sin(fan.x))));
+        c+=ray.y*step(.2,ray.z)*(vec3(1.,.96,.9)*(1.6*pow(sun,90.)+.16*pow(sun,8.)+.25*pow(in2,5.)*(.3+edge)));
+        c+=splitAt(d*2.2,x)*pow(out2,2.)*(.25+edge)*.9;
+      }else{
+        float band=bell(s*11.)*smoothstep(.04,.16,y)*smoothstep(.82,.7,y);
+        float r=36.*y;
+        float plate=.45+.55*(.5+.5*cos(tau*r))/(.5+1.7*fwidth(r));
+        c+=spectral(fract(1.1*y-.3*swift+.3*kind.x))*band*plate*(.35+1.1*sq(heard(int(floor(g*1.5)),1.2*y)));
+        c+=.5*pow(sun,60.)*lamp;
+      }
+      c+=caught*(.15+1.2*edge+.5*vein+.5*canal);
+      gl_FragColor=vec4(c*close*alpha*in_,(.05+.22*edge)*alpha*in_*close);
+    `,
+  });
+  // The plates of the big one are there one by one: eight rows of oars, each oar
+  // a brush of hairs that is thin enough to split the light.
+  const plates = 96;
+  const oars = sheet(
     w,
     8 * plates,
     6,
-    4,
-    `
+    3,
+    /* glsl */ `
     int row=idx/${plates},j=idx%${plates};
     vec4 own=A;
     creature(0);
-    float k=(float(j)+.5)/${plates}.,v=.96-.86*k;
+    float k=(float(j)+.5)/${plates}.,v=.06+.68*k;
     float a=tau*(float(row)+.5)/8.;
-    vec3 c0=surface(a,v),down=normalize(surface(a,v-.012)-c0);
-    vec3 side=normalize(surface(a+.02,v)-c0),out1=normalize(cross(side,down));
-    if(dot(out1,vec3(c0.x,0.,c0.z))<0.)out1=-out1;
-    float ago=1.5*k;
-    float note=smoothstep(.2,.85,heard(int(float(row)*1.5),ago));
+    vec3 c0=jelly(a,v),down=normalize(jelly(a,v+.012)-c0);
+    vec3 side=normalize(jelly(a+.02,v)-c0),out1=normalize(cross(side,down));
+    if(dot(out1,vec3(c0.x,.2,c0.z))<0.)out1=-out1;
+    float note=smoothstep(.2,.85,heard(int(float(row)*1.5),1.5*k));
     // One oar after another, from the crown down.
-    float phase=tau*(k*5.5-1.15*swift*.62)+.6*own.x;
-    float swing=.62+.6*sin(phase)+.35*note*sin(phase+.7);
-    float len=.03*(.8+.3*falloff(k));
-    float broad=(.076-.026*wide)*(.35+.65*smoothstep(0.,.2,k))*(1.-.35*smoothstep(.75,1.,k));
+    float phase=tau*(k*4.5-.62*swift)+.25*own.x+.5*float(row);
+    float swing=.5+.55*sin(phase)+.3*note*sin(phase+.7);
+    float broad=.066*smoothstep(0.,.16,k)*smoothstep(1.,.8,k)+.012;
     float x=st.x*2.-1.,y=1.-st.y;
-    vec3 fan1=side*x*broad*(1.+.16*y)+normalize(down*cos(swing)+out1*sin(swing))*y*len;
-    p=carry(c0+out1*.012+fan1);
-    vec3 face=heroFrame*normalize(cross(side,down*cos(swing)+out1*sin(swing)));
+    vec3 way=down*cos(swing)+out1*sin(swing);
+    // Hairs bend.
+    vec3 q=c0+out1*.012+side*x*broad*(1.+.2*y)+(way*y-down*.35*y*y*x*x)*.05*(.6+.4*sin(pi*k));
+    p=carry(q);
     vec3 v0=normalize(cameraPosition-p),sun=normalize(vec3(-cos(ray.x),-sin(ray.x),.55));
-    vec3 along=heroFrame*normalize(down*cos(swing)+out1*sin(swing));
-    float grating=1.15*dot(along,v0+sun)+.16*x*x+.1*y+.22*float(row)/8.+.12*wash.x;
-    paint=.03+spectral(fract(grating))*1.1;
-    paint=mix(paint,vec3(1.,.97,.93),.12*note);
-    float facing=abs(dot(face,v0));
-    alpha=(.1+.16*facing+.85*note*note+.3*bell(2.2*sin(.5*phase)))*dim;
-    // Seen from the crown the oars lie one on another.
-    alpha*=1.-.55*smoothstep(3.,6.,fan.y)*(1.-smoothstep(0.,.5,wide));
-    tint=vec3(x,y,note);
+    vec3 along=turned(way);
+    float wave=pow(.5+.5*sin(phase+.6),3.);
+    paint=spectral(fract(.9*k-.21*swift+.35*dot(along,v0+sun)+.06*float(row)+.1*wash.x));
+    paint=mix(paint,vec3(1.,.97,.93),.25*note*wave);
+    alpha=(.16+1.15*wave*(.35+.65*day())+.8*note*note)*dim;
+    normal_=vec3(x,y,note);
+    see(p);
   `,
     {
-      code: body + 'varying vec3 tint;',
+      code: animal + 'varying vec3 normal_;',
       material: additive,
-      fragmentCode: jelly,
-      fragment: `
-      float close=smoothstep(.35,1.6,distance(at,cameraPosition));
-      float hair=.5+.5*cos(tint.x*64.);
-      float tip=.55+.9*tint.y*tint.y;
-      float ends=1.-smoothstep(.86,1.,abs(tint.x));
-      gl_FragColor=vec4(paint*tip*mix(1.,.55+.9*hair,.6)*ends*close,alpha*.8);
+      order: 3,
+      fragmentCode: clear.fragmentCode,
+      fragment: /* glsl */ `
+      float hair=.5+.5*cos(normal_.x*50.+3.*sin(normal_.x*9.));
+      float tip=.35+.9*normal_.y;
+      float ends=1.-smoothstep(.55,1.,abs(normal_.x));
+      float close=smoothstep(.3,1.,distance(at,cameraPosition));
+      gl_FragColor=vec4(paint*tip*(.55+.7*hair)*ends*close*wet(),alpha*.75);
     `,
-    }
+    },
   );
-  // The small ones wear theirs as a ribbon.
-  sheet(
+  strands(w, others, glass);
+  // Dust of the sea, and sparks that go out with the colors.
+  const dust = scatter(
     w,
-    others * 8,
-    3,
-    44,
-    `
-    int row=idx%8;
-    creature(1+idx/8);
-    float x=st.x*2.-1.,k=1.-st.y;
-    float a=tau*(float(row)+.5)/8.+x*.1*falloff(st.y);
-    p=carry(surface(a,.1+.86*st.y)*1.012);
-    paint=vec3(x,k,drift);
-    float note=smoothstep(.2,.85,heard(int(float(row)*1.5),1.2*k));
-    alpha=(.45+1.5*note*note)*dim;
-    tint=caught;
+    4200,
+    /* glsl */ `
+    float k=fract(id*.0742+swift*.017+.051*C.y);
+    p=vec3(17.*(fract(id*.85192)-.5),k*12.-6.,-11.+15.*fract(id*.17361));
+    p+=.7*A.xyz+.4*D.xyz;
+    if(idx<1500){
+      float a=fan.x+fan.y*(fract(id*.61803)-.5)*.96,age=fract(id*.7549+.13*swift);
+      p=vec3(heroAt.xy+(1.+9.*age)*vec2(cos(a),sin(a))+.2*A.xy,heroAt.z+1.6*(fract(id*.4142)-.5)*age);
+    }
+    see(p);
+    float x;
+    vec3 lit=splitAt(p.xy-heroAt.xy,x)*smoothstep(1.,2.,length(p.xy-heroAt.xy));
+    size=(.014+.03*pow(fract(id*.734),7.))*(1.+.4*F.z);
+    paint=vec3(.3,.6,.9)*(.12+.3*day())+1.6*lit;
+    alpha=falloff(k)*(.35+.3*D.z)*step(scr.y,surf.x)*smoothstep(8.2,6.,p.z);
   `,
-    {
-      ...glass,
-      code: body + 'varying vec3 tint;',
-      fragment: `
-      float phase=1.3*paint.y-.42*swift+.2*paint.z;
-      float r=40.*paint.y;
-      float plate=.4+.6*(.5+.5*cos(tau*r))/(.5+1.7*fwidth(r));
-      vec3 c=spectral(fract(phase))*(.7+.9*bell(2.4*sin(pi*(phase*1.7))));
-      c=mix(c,tint*2.2,sat(1.6*dot(tint,vec3(.4))));
-      gl_FragColor=vec4(c*plate*bell(paint.x*1.5),alpha*.8);
+    { points: true, code: animal, order: 6 },
+  );
+  // The skin of the water, in front of everything.
+  const skin = sheet(w, 1, 1, 1, 'p=position;see(vec3(0.));', {
+    order: 9,
+    material: { ...glass, depthTest: false },
+    code: animal,
+    fragmentCode: shared + 'varying vec3 scr;',
+    fragment: /* glsl */ `
+      vec2 q=(st*2.-1.)*vec2(scr.z,1.);
+      float d=q.y-lineAt(q.x);
+      float thick=.5+.5*noise(vec2(q.x*5.+.6*swift,.3*swift));
+      vec3 c=mix(vec3(.5,.9,1.),dusk[2],.35)*(.75*bell(d*190.)+.3*thick*bell((d+.02)*46.));
+      gl_FragColor=vec4(c,.35*bell((d+.012)*60.));
     `,
-    }
+  });
+  skin.material.vertexShader = skin.material.vertexShader.replace(
+    'gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);',
+    'gl_Position=vec4(st*2.-1.,0.,1.);scr.z=projectionMatrix[1][1]/projectionMatrix[0][0];',
   );
-  // Sparks that leave the plates and follow the colors out.
-  scatter(
-    w,
-    2600,
-    `
-    float k=fract(id*.61803),age=fract(id*.7549+.19*swift);
-    float a=fan.x+fan.y*(.5-k)*.94;
-    float r=1.3+9.*age;
-    float level=heard(int(k*12.),r/fan.w);
-    p=vec3(heroAt.xy+r*vec2(cos(a),sin(a)),heroAt.z+1.4*(fract(id*.4142)-.5)*age);
-    p.xy+=.25*age*A.xy+.12*vec2(sin(id+swift),cos(id*1.7+swift));
-    size=(.012+.02*pow(fract(id*.2371),4.))*(1.+1.2*level);
-    // The wheel closes on itself, as the light behind it does.
-    float wheel=smoothstep(2.4,5.6,fan.y);
-    float b=mod(a-fan.x+1.5*pi,tau)-pi;
-    paint=mix(spectral(k),spectral(abs(b)/pi),wheel)+.12;
-    alpha=falloff(age)*(1.-age)*(.12+1.1*level*level)*fan.z;
-  `,
-    { points: true, code: animal, order: 6 }
-  );
+
   const euler = new T.Euler(),
     turn = new T.Quaternion(),
-    basis = new T.Matrix4(),
-    axis = new T.Vector3();
-  const ease = (x) => smooth(0, 1, clamp(x));
-  const hand = w.design[9] + 0.4 * w.design[5] < 0 ? -1 : 1;
-  const first = 0.5 + 0.5 * w.design[7],
-    steep = 0.42 + 0.34 * w.design[8];
+    basis = new T.Matrix4();
+  const hand = d[9] + 0.4 * d[5] < 0 ? -1 : 1;
+  const steep = 0.95 + 0.16 * d[8];
+  u.lee.value = hand;
   w.updates.push(() => {
     const t = w.time,
-      clock = u.clock.value,
       v = w.movement.pose,
-      { x: rare, y: age } = omen.value;
-    // Now and then it turns its crown to the room. The eight rows make a star
-    // and the rainbow opens until it is a wheel.
-    const round = (clock + 9 * first) % 31;
-    let crown = ease((round - 13) / 3.6) * ease((27 - round) / 3.6);
-    if (!still) crown *= 1 - rare;
-    else crown = Math.max(crown, rare);
-    // Beroe does not sting, it swallows. Now it is our turn.
-    // It comes in over us, and later drifts up again from below.
-    const swallowing = !still && rare > 0 && age < 11.6;
-    const eat = swallowing ? ease(age / 2.6) * ease((11.6 - age) / 0.2) : 0;
-    const near = swallowing ? ease((age - 1.6) / 3.6) : 0;
-    const past = swallowing ? ease((age - 10.1) / 1.5) : 0;
-    const back = still || rare <= 0 || swallowing ? 0 : 1 - ease((age - 11.6) / 2.2);
-    const eyeZ = 8.45 + 0.7 * v[6];
-    const sway = 0.5 * Math.sin(0.23 * t);
-    const away = 1 - Math.max(eat, near * (1 - past));
-    const at = u.heroAt.value;
-    at.set(
-      away * (hand * -1.15 * (1 - 0.8 * crown) + sway),
-      away * (0.12 + 0.3 * Math.sin(0.53 * t) + 0.2 * v[5]) - 3.6 * back,
-      near * (eyeZ - 2.1) + past * 11 - 7 * back,
-      mix(2.05 + 0.1 * v[4], 3.5, near) * (1 + 0.12 * crown)
+      k = still ? 0.3 : 1;
+    const { struck, near, line, horizon, sky, out } = play;
+    // Another evening every time.
+    u.dusk.value = skies[(hour + play.omen.value.z) % 3];
+    const calm = 1 - sky;
+    // Half in and half out it hangs upright.
+    const half = smooth(1.6, 0.5, Math.abs(line)) * (1 - sky);
+    const loose = calm * (1 - 0.8 * half);
+    u.heroAt.value.set(
+      hand * (0.95 * calm - 0.55 * sky) + 0.25 * k * Math.sin(0.23 * t),
+      mix(0.55 + 0.16 * k * Math.sin(0.53 * t) + 0.12 * v[5], 0.05, half) + 0.62 * sky,
+      0,
+      mix(1.42 + 0.06 * v[4], 1.02, sky),
     );
-    const tip = 0.3 * Math.sin(0.31 * t) + 0.12 * v[5];
     euler.set(
-      mix(mix(tip, 1.32, crown), -Math.PI / 2, eat),
-      0.22 * t + 0.4 * v[8],
-      (hand * 0.34 + 0.22 * Math.sin(0.27 * t)) * (1 - crown) * (1 - eat),
-      'ZXY'
+      loose * (0.16 * Math.sin(0.31 * t) + 0.08 * v[5]),
+      0.16 * t + 0.4 * v[8],
+      loose * (hand * 0.26 + 0.12 * Math.sin(0.27 * t)) + 0.05 * sky * Math.sin(0.7 * t),
+      'ZXY',
     );
-    turn.setFromEuler(euler);
-    u.heroFrame.value.setFromMatrix4(basis.makeRotationFromQuaternion(turn));
-    u.ray.value.set(
-      hand > 0 ? -steep + 0.08 * Math.sin(0.19 * t) : Math.PI + steep + 0.08 * Math.sin(0.19 * t),
-      (1 - 0.75 * crown) * (1 - near),
-      1 - back * 0.8,
-      eat * 0.8 * (1 - past)
+    u.heroFrame.value.setFromMatrix4(basis.makeRotationFromQuaternion(turn.setFromEuler(euler)));
+    const lit = struck < 0 ? 0 : 1 - out;
+    const sway = 0.07 * k * Math.sin(0.19 * t);
+    u.ray.value.set(hand > 0 ? -Math.PI + steep + sway : -steep + sway, lit, struck, near);
+    // White first; then the colors part.
+    const open = struck < 0.3 ? 0 : 0.05 + 0.95 * smooth(0.5, 2.4, struck);
+    const aim = 0.42 + 0.3 * k * Math.sin(0.24 * Math.max(0, struck)) + 0.06 * v[9];
+    u.fan.value.set(hand > 0 ? -Math.PI + aim : -aim, (1.02 + 0.08 * v[10]) * open, 0.95 * lit, 4.4);
+    u.surf.value.set(line, horizon, sky, lit * smooth(0.2, 3, struck));
+    for (const o of [silk, cars]) o.visible = line < 1.25;
+    for (const o of [body, inside, oars, light, dust]) o.visible = line > -1.25;
+    skin.visible = Math.abs(line) < 1.25;
+    // Along the combs, close, and back.
+    const x = u.heroAt.value.x,
+      e = smooth(0, 1, near);
+    const slow = Math.sin(0.17 * t);
+    w.view(
+      [
+        mix(k * (0.6 * slow + 0.3 * v[4]) * (1 - half), x + hand * (2.0 - 0.5 * slow), e),
+        mix(0.35 * v[5] * loose, 1.35 + 0.3 * slow, e),
+        mix(8.45 + 0.4 * v[6], 3.3, e),
+      ],
+      [mix(0.25 * v[5] * loose, x - hand * 0.55, e), mix(0, 0.42, e), 0],
+      42,
+      1.3,
     );
-    const aim = -0.36 + 0.13 * Math.sin(0.21 * t) + 0.1 * v[9];
-    u.fan.value.set(
-      hand > 0 ? aim : Math.PI - aim,
-      mix(0.78 + 0.1 * v[10], 2 * Math.PI, Math.max(crown, near)),
-      mix(0.85, 0.62, Math.max(crown, near)) * (1 - back * back) * (1 - past),
-      4.4
-    );
-    axis.set(still ? 0 : 0.7 * Math.sin(0.17 * t) + 0.4 * v[4], 0.5 * v[5] * away, eyeZ);
-    w.view([axis.x * away, axis.y, axis.z], [0.3 * v[5] * away, 0, 0], 42, 1.3);
   });
   w.hero = () => {
     const { x, y, z, w: s } = u.heroAt.value;
-    return { at: [x, y, z], radius: 0.92 * s, turn: euler.z };
+    return { at: [x, y + 0.1 * s, z], radius: 1.02 * s, turn: euler.z };
   };
   return w;
+}
+
+// The order of the evening. Beats bring on what is due.
+class Play {
+  constructor(w, still) {
+    this.air = w.air;
+    this.wait = 3.4;
+    this.struck = -1;
+    this.near = this.sky = this.out = 0;
+    this.line = this.horizon = 1.5;
+    this.still = still;
+    this.omen = omens(w, {
+      rest: 34,
+      first: 27,
+      rise: 4,
+      hold: 14,
+      fall: 4,
+      ready: () => this.struck > 6 && this.near < 0.02,
+    });
+    w.simulations.push((dt) => this.step(dt));
+  }
+  step(dt) {
+    const beat = this.air.beats !== this.beats;
+    this.beats = this.air.beats;
+    if (this.struck >= 0) this.struck += dt;
+    else if (this.age < 0 || this.age === undefined) {
+      this.wait -= dt;
+      if (this.wait < 0 && (beat || this.wait < -1.6)) this.struck = 0;
+    }
+    const age = (this.age = this.omen.value.y);
+    const goal =
+      age < 0 && !this.still ? smooth(12.5, 16, this.struck) * (1 - smooth(20.5, 24, this.struck)) : 0;
+    this.near += clamp(goal - this.near, -dt * 0.5, dt * 0.5);
+    if (age < 0) {
+      this.line = this.horizon = 1.5;
+      this.sky = this.out = 0;
+      return;
+    }
+    // Down to the middle, a while half and half, up into the air, and back.
+    const down = smooth(0, 4.2, age),
+      up = smooth(8.6, 11.6, age),
+      back = smooth(18, 21.8, age);
+    const drift = 0.05 * Math.sin(0.8 * age);
+    this.line = mix(mix(mix(1.5, 0.02 + drift, down), -1.5, up), 1.5, back);
+    this.horizon = mix(mix(mix(1.5, 0.02 + drift, down), -0.56, up), 1.5, back);
+    this.sky = up * (1 - smooth(18, 20.6, age));
+    this.out = smooth(16, 18, age);
+    if (age > 21) {
+      this.struck = -1;
+      this.wait = 2.6;
+    }
+  }
+}
+
+const road = /* glsl */ `
+vec3 road(float s){
+  float rise=max(surf.z,smoothstep(1.3,.2,abs(surf.x)));
+  vec3 p=vec3(4.5*cos(s),-.5+.8*sin(2.*s+.5),2.*sin(s)-.4);
+  return p+rise*vec3(.7*cos(s),1.3*sin(s+.4)+.3,-.8)+surf.z*vec3(0.,1.1,-1.);
+}
+`;
+
+// A shoal swims round the animal. Under water it is made of glass; in the air it
+// has wings.
+function shoal(w) {
+  sheet(
+    w,
+    460,
+    5,
+    1,
+    /* glsl */ `
+    vec4 own=A,more=E;
+    vec4 dice=fract(id*vec4(.618034,.754878,.569840,.438579));
+    float slot=dice.x*2.5+.12*own.x;
+    float s=.34*swift-slot;
+    vec3 c0=road(s),c1=road(s+.06);
+    vec3 off=(dice.yzw-.5)*vec3(.9,1.15,1.5)+.22*own.yzw;
+    off+=.12*sin(vec3(1.1,1.4,.9)*swift+id);
+    p=c0+off*(1.+.7*surf.z);
+    vec3 way=c1-c0;
+    float long_=length(way);
+    vec2 ahead=normalize(way.xy+vec2(1e-3,.04*sin(2.*swift+id)));
+    see(p);
+    float bird=smoothstep(-.03,.05,scr.y-lineAt(scr.x));
+    float big=(.17+.1*dice.w)*mix(1.,1.45,bird)*mix(1.,step(.72,dice.y),bird);
+    // Seen end on it is short.
+    float narrow=mix(.45,1.,length(way.xy)/long_);
+    vec2 q=vec2(st.x*2.-1.,st.y*2.-1.);
+    float wag=(1.-bird)*.16*sq(st.x-1.)*sin(9.*swift+id*3.);
+    paint=vec3(q,.0);
+    q=vec2(q.x*narrow,q.y*mix(.42,.8,bird)+wag);
+    vec2 up_=vec2(-ahead.y,ahead.x)*(ahead.x<0.?-1.:1.);
+    p.xy+=big*(q.x*ahead+q.y*up_);
+    vec2 seen=p.xy*8.45/(8.45-p.z)-heroAt.xy;
+    float lane;
+    caught=splitAt(seen,lane)*smoothstep(1.4,2.2,length(seen))*exp(-.05*length(seen));
+    paint.z=bird;
+    kind=vec2(id,sin((6.+3.*dice.z)*swift+id*2.4));
+    // They keep out of our face.
+    alpha=smoothstep(2.4,3.4,p.z>0.?8.45-p.z:9.)*smoothstep(3.,6.5,ray.z);
+  `,
+    {
+      order: 0,
+      code: animal + road,
+      material: glass,
+      fragmentCode: seen,
+      fragment: /* glsl */ `
+      vec2 q=paint.xy;
+      float px=1.5*fwidth(q.x);
+      if(paint.z<.5){
+        // Nose at 1, tail at -1.
+        float x=q.x,h=.62*pow(sat((1.-x)*.62),.55)*smoothstep(-.78,.25,x)+.07;
+        float body=smoothstep(px*1.6,-px*1.6,abs(q.y)-h)*step(-.72,x);
+        float t=sat((-.55-x)/.45);
+        float tail=smoothstep(px*1.6,-px*1.6,abs(abs(q.y)-.62*t)-.2*(1.-.75*t)-.04)*step(x,-.55)*step(-.99,x);
+        float fin=smoothstep(px,-px,abs(q.y-.62)-.17*sat(1.-abs(x-.05)*2.6))*step(abs(x-.05),.38);
+        float in_=max(body,max(tail,.7*fin));
+        if(in_<.01)discard;
+        vec2 cell=vec2(x*13.+.5*floor(q.y*9.),q.y*9.);
+        float scale_=.6+.55*smoothstep(.2,.5,length(fract(cell)-.5));
+        float back=.45+.55*smoothstep(-.6,.5,q.y);
+        float shine=bell((q.y-.12)*7.)*(.5+.5*sin(x*3.+kind.x+2.*swift));
+        vec3 c=caught*(1.2*scale_*back+1.6*shine)+vec3(.012,.03,.06)*(.4+.6*day())*(back+shine);
+        float eye=length((q-vec2(.66,.1))*vec2(1.,.55));
+        c=mix(c,vec3(0.),smoothstep(.1+px,.1,eye)*body);
+        c+=(caught*1.5+.03)*smoothstep(.045+px,.045,length((q-vec2(.69,.17))*vec2(1.,.55)))*body;
+        c*=smoothstep(.0,.12,abs(x-.38+.25*q.y*q.y)+.4*step(x,-.5));
+        gl_FragColor=vec4(c*in_,.8*in_*sat(.25+2.*dot(caught,vec3(.4))))*alpha*wet();
+      }else{
+        // A gull: a slim body and two long bent wings.
+        float flap=kind.y,x=q.x;
+        float body=smoothstep(px,-px,abs(q.y+.05+.05*x)-.1*sqrt(sat((x+.6)*(.8-x)*1.9)))*smoothstep(-.62,-.5,x)*step(x,.8);
+        float span=0.,shade=0.;
+        for(int k=0;k<2;k++){
+          float far=float(k),lift=.8*flap+.2-.12*far;
+          vec2 a=vec2(.16-.1*far,.0),b=a+vec2(.1-.05*far,.36*lift),e=b+vec2(-.52-.08*far,.34*lift-.1*(1.-flap));
+          vec2 pa=q-a,ba=b-a;
+          float h=sat(dot(pa,ba)/dot(ba,ba)),l=length(pa-ba*h)-mix(.13,.085,h);
+          pa=q-b;ba=e-b;
+          float h2=sat(dot(pa,ba)/dot(ba,ba)),l2=length(pa-ba*h2)-.085*pow(1.-h2,.75);
+          float in2=smoothstep(px,-px,min(l,l2));
+          if(in2>span){span=in2;shade=.3*far+.55*smoothstep(.55,1.,h2)*step(l2,l);}
+        }
+        float in_=max(body,span)*smoothstep(.99,.9,max(abs(q.x),abs(q.y)));
+        if(in_<.01)discard;
+        vec3 c=mix(vec3(.95,.86,.84),dusk[2],.35)*(.45+.5*smoothstep(-.2,.25,q.y));
+        c*=1.-shade*(1.-body);
+        c=mix(c,vec3(1.,.5,.1),step(.68,x));
+        gl_FragColor=vec4(c*in_,in_)*alpha*(1.-wet());
+      }
+    `,
+    },
+  );
 }

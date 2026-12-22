@@ -1,11 +1,10 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
-import { Limb, bend, hang, ribbons, steps, wind } from './silks-wind.js';
+import { Limb, bend, hang, ribbons, wind } from './silks-wind.js';
 
-const { sin, cos, exp, hypot, max, min, floor, sign, sqrt, PI } = Math;
-const bell = (x) => exp(-x * x);
+const { sin, cos, hypot, max, min, floor, sign, sqrt, PI } = Math;
 
 // A value that is pulled to its aim like a weight on a spring.
-class Spring {
+export class Spring {
   constructor(from, stiff) {
     this.now = Float64Array.from(from);
     this.last = this.now.slice();
@@ -52,23 +51,8 @@ export function stream(to, k, s) {
   to.dye(k, 0, 0.5 + 0.48 * sin(k * 2.4));
 }
 
-// On the way from one figure to the next it is caught in a whirlwind.
-export function whirl(to, k, { t, a }) {
-  const v = a[k];
-  hang(to, k, (q, p, w) => {
-    const h = 0.35 + 3.9 * ((q * 0.8 + 0.2 * v[0] + ((k * 0.618) % 1)) % 1.35) * 0.8,
-      r = 0.75 + 0.42 * h + 0.3 * sin(3 * q + k) + 0.25 * v[1],
-      f = k * 2.4 + 8.5 * q + 2.1 * t;
-    p[0] = r * cos(f);
-    p[1] = h;
-    p[2] = r * sin(f);
-    w[0] = 0.05 * cos(f);
-    w[1] = 0.17;
-    w[2] = 0.05 * sin(f);
-  });
-}
-
-const rest = (to, from, s) => {
+// What a figure has no use for stays in the background.
+export const rest = (to, from, s) => {
   for (let k = from; k < ribbons; k++) stream(to, k, s);
 };
 const pushed = (p, x, y, z) => [p[0] + x, p[1] + y, p[2] + z];
@@ -228,25 +212,25 @@ export class Dancer {
   draw(to, s) {
     const { t, f, press } = s;
     this.skeleton(f);
+    // From the foot up: legs, skirt, waist, arms, and last of all the head.
     let k = 0;
-    for (let i = 0; i < 3; i++) {
-      to.dye(k, 0, 0.94 - 0.07 * i);
-      wind(to, k++, this.torso.surface, { turns: 5, phase: (TAU * i) / 3, starts: 3, cover: 0.86 });
-    }
-    for (let i = 0; i < 10; i++) to.dye(k + i, 0.86, 0.9);
-    for (let i = 0; i < 2; i++)
-      wind(to, k++, this.head.surface, { turns: 3.5, phase: PI * i, starts: 2, cover: 0.84, hand: -1 });
-    for (let j = 0; j < 4; j++)
-      for (let i = 0; i < 2; i++)
+    const limb = (j) => {
+      for (let i = 0; i < 2; i++) {
+        to.dye(k, 0.86, 0.9);
+        const leg = j > 1;
         wind(to, k++, this.limbs[j].surface, {
-          turns: j < 2 ? 5 : 6,
+          turns: leg ? 6 : 5,
           phase: PI * i,
+          from: +leg,
+          till: +!leg,
           starts: 2,
-          cover: 0.82,
+          cover: 0.86,
           hand: j % 2 ? -1 : 1,
         });
-    to.dye(k, 0, 0.1);
-    wind(to, k++, this.bun.surface, { turns: 4, cover: 0.9 });
+      }
+    };
+    limb(2);
+    limb(3);
     // The skirt: panels that fly out as she turns.
     const flare = this.flare.read(f)[0],
       omega = this.spin.speed[0],
@@ -271,6 +255,12 @@ export class Dancer {
         w[2] = cos(angle) * wide * cos(fold);
       });
     }
+    for (let i = 0; i < 3; i++) {
+      to.dye(k, 0, 0.94 - 0.07 * i);
+      wind(to, k++, this.torso.surface, { turns: 5, phase: (TAU * i) / 3, starts: 3, cover: 0.88 });
+    }
+    limb(0);
+    limb(1);
     // Two long ribbons follow the way her hands have gone.
     for (let i = 0; i < 4; i++, k++) {
       to.dye(k, 0, i % 2 ? 0.05 : 0.5);
@@ -294,8 +284,14 @@ export class Dancer {
         w[2] = wide * sin(0.4 * swirl);
       });
     }
+    for (let i = 0; i < 2; i++) {
+      to.dye(k, 0.86, 0.9);
+      wind(to, k++, this.head.surface, { turns: 3.5, phase: PI * i, starts: 2, cover: 0.88, hand: -1 });
+    }
+    to.dye(k, 0, 0.1);
+    wind(to, k++, this.bun.surface, { turns: 4, cover: 0.9 });
     rest(to, k, s);
-    return { lantern: this.lantern, centre: this.centre, radius: 2 };
+    return { lantern: this.lantern, centre: this.centre, radius: 2, many: k };
   }
 }
 const mix3 = (p, q, u) => p.map((x, i) => mix(x, q[i], u));
@@ -436,34 +432,50 @@ export class Horse {
       }
       this.legs[i].set([hip, thigh, knee, mix3(knee, hock, 0.5), hock, hoof].map(out), front);
     });
+    // From the hoofs up: legs, tail, body, neck, mane, and last the head.
     let k = 0;
-    for (let i = 0; i < 17; i++) to.dye(i, 0.42 + 0.12 * (i % 3), i < 3 ? 0.1 : 0.02);
-    for (let i = 17; i < 32; i++) to.dye(i, 0, 0.82 + 0.18 * sin(i * 1.3));
-    for (let i = 0; i < 3; i++)
-      wind(to, k++, this.body.surface, { turns: 4.5, phase: (TAU * i) / 3, starts: 3, cover: 0.84 });
-    for (let i = 0; i < 2; i++)
-      wind(to, k++, this.neck.surface, { turns: 4.5, phase: PI * i, starts: 2, cover: 0.84, hand: -1 });
-    for (let j = 0; j < 4; j++)
-      for (let i = 0; i < 2; i++)
+    const coat = (tone) => to.dye(k, 0.42 + 0.12 * (k % 3), tone),
+      hair = (i) => to.dye(k, 0, 0.82 + 0.18 * sin(i * 1.3 + 22));
+    for (const j of [2, 3, 0, 1])
+      for (let i = 0; i < 2; i++) {
+        coat(0.02);
         wind(to, k++, this.legs[j].surface, {
           turns: 6,
           phase: PI * i,
+          from: 1,
+          till: 0,
           starts: 2,
-          cover: 0.82,
+          cover: 0.84,
           hand: j % 2 ? -1 : 1,
         });
-    for (let i = 0; i < 2; i++)
-      wind(to, k++, this.head.surface, { turns: 4, phase: PI * i, starts: 2, cover: 0.84 });
-    for (const z of [0.07, -0.07])
+      }
+    const dock = this.body.point(0.03);
+    for (let i = 0; i < 6; i++) {
+      hair(i + 9);
       hang(to, k++, (q, p, w) => {
-        const o = out(pushed(poll, -0.06 - 0.07 * q, 0.04 + 0.27 * q, z * (1 + 0.5 * q)));
-        for (let j = 0; j < 3; j++) p[j] = o[j];
-        const wide = 0.075 * sin(PI * clamp(0.18 + 0.82 * q)) ** 0.8;
-        w[0] = wide * m * 0.9;
-        w[1] = wide * 0.3;
-        w[2] = wide * 0.3;
+        const long = 1.7 + 0.35 * sin(i * 2.4),
+          wave = sin(4.6 * q - 0.95 * g + i * 0.45);
+        p[0] = dock[0] - m * long * q * cy;
+        p[1] = max(
+          0.1,
+          dock[1] + 0.14 + 0.42 * sin(2.2 * q) - 0.75 * q * q + (0.09 * i - 0.2) * q + 0.24 * wave * q
+        );
+        p[2] = dock[2] + long * q * sy + (i - 2.5) * (0.045 + 0.1 * q);
+        const wide = 0.13 * smooth(0, 0.12, q) * (1 - 0.7 * q * q);
+        w[0] = 0.3 * m * wide;
+        w[1] = wide;
+        w[2] = 0.5 * wide * wave;
       });
-    // Mane and tail stream in its own wind.
+    }
+    for (let i = 0; i < 3; i++) {
+      coat(0.1);
+      wind(to, k++, this.body.surface, { turns: 4.5, phase: (TAU * i) / 3, starts: 3, cover: 0.86 });
+    }
+    for (let i = 0; i < 2; i++) {
+      coat(0.02);
+      wind(to, k++, this.neck.surface, { turns: 4.5, phase: PI * i, starts: 2, cover: 0.86, hand: -1 });
+    }
+    // The mane streams in its own wind.
     for (let i = 0; i < 9; i++) {
       const u = 0.16 + 0.1 * i,
         root = this.neck.point(u),
@@ -472,6 +484,7 @@ export class Horse {
         r = i === 8 ? 0 : this.neck.radii[2 * Math.round(u * 24)] * 0.92;
       const up = [3, 4, 5].map((j) => this.neck.frame[o + j]),
         way = up[1] < 0 ? -1 : 1;
+      hair(i);
       hang(to, k++, (q, p, w) => {
         const long = 0.95 + 0.25 * sin(i * 2.4),
           wave = sin(5.2 * q - 1.05 * g + i * 0.7) * q;
@@ -484,25 +497,24 @@ export class Horse {
         w[2] = wide * sin(1.2 * wave + 0.4);
       });
     }
-    const dock = this.body.point(0.03);
-    for (let i = 0; i < 6; i++)
+    for (let i = 0; i < 2; i++) {
+      coat(0.02);
+      wind(to, k++, this.head.surface, { turns: 4, phase: PI * i, starts: 2, cover: 0.86 });
+    }
+    for (const z of [0.07, -0.07]) {
+      coat(0.02);
       hang(to, k++, (q, p, w) => {
-        const long = 1.7 + 0.35 * sin(i * 2.4),
-          wave = sin(4.6 * q - 0.95 * g + i * 0.45);
-        p[0] = dock[0] - m * long * q * cy;
-        p[1] = max(
-          0.1,
-          dock[1] + 0.14 + 0.42 * sin(2.2 * q) - 0.75 * q * q + (0.09 * i - 0.2) * q + 0.24 * wave * q
-        );
-        p[2] = dock[2] + long * q * sy + (0.1 * i - 0.25) * q;
-        const wide = 0.13 * smooth(0, 0.12, q) * (1 - 0.7 * q * q);
-        w[0] = 0.3 * m * wide;
-        w[1] = wide;
-        w[2] = 0.5 * wide * wave;
+        const o = out(pushed(poll, -0.06 - 0.07 * q, 0.04 + 0.27 * q, z * (1 + 0.5 * q)));
+        for (let j = 0; j < 3; j++) p[j] = o[j];
+        const wide = 0.075 * sin(PI * clamp(0.18 + 0.82 * q)) ** 0.8;
+        w[0] = wide * m * 0.9;
+        w[1] = wide * 0.3;
+        w[2] = wide * 0.3;
       });
+    }
     rest(to, k, s);
     const centre = out([0.15, 1.85, 0]);
-    return { lantern: out([0.1, 1.8, 0]), centre, radius: 1.9, run: m * (1 + press) };
+    return { lantern: out([0.1, 1.8, 0]), centre, radius: 1.9, many: k, run: m * (1 + press) };
   }
 }
 
@@ -555,16 +567,29 @@ export class Butterfly {
       turn = ([x, y, z]) => put([0, 0, 0], x, y, z, 0);
     this.body.set([out([0, -0.95, 0.06]), out([0, -0.2, 0]), out([0, 0.55, 0])], turn([0, 0, 1]));
     let k = 0;
-    for (let i = 0; i < 2; i++) to.dye(i, i, 0);
-    for (let i = 24; i < 30; i++) to.dye(i, 0, 0.9 - 0.8 * (i % 2));
-    for (let i = 0; i < 2; i++)
-      wind(to, k++, this.body.surface, { turns: 6, phase: PI * i, starts: 2, cover: 0.84 });
+    // Two loose ends, as every bow has.
+    for (const side of [1, -1]) {
+      for (const n of [0, 1]) {
+        to.dye(k, 0, 0.9 - 0.8 * n);
+        hang(to, k++, (q, p, w) => {
+          const wave = sin(6 * q - 3 * t + n + side);
+          const o = out([
+            side * (0.05 + (0.35 + 0.3 * n) * q + 0.14 * wave * q),
+            -0.3 - (1.5 - 0.35 * n) * q,
+            0.18 * wave * q - 0.1 * q,
+          ]);
+          Object.assign(p, o);
+          const wide = 0.12 * smooth(0, 0.1, q);
+          Object.assign(w, turn([wide * cos(wave), 0.03 * side, wide * sin(wave)]));
+        });
+      }
+    }
     const wings = [
       { way: 0.6, long: 2.5, broad: 1.3, at: 0.3, loops: 6, hook: 0.3 },
       { way: -0.78, long: 1.9, broad: 1.02, at: 0, loops: 5, hook: -0.2 },
     ];
-    for (const side of [1, -1])
-      for (const { way, long, broad, at, loops, hook } of wings) {
+    const wing = ({ way, long, broad, at, loops, hook }) => {
+      for (const side of [1, -1]) {
         const c = cos(way),
           d = sin(way),
           fold = flap * (at ? 1 : 0.86) + 0.05 * press;
@@ -599,7 +624,15 @@ export class Butterfly {
           k++;
         }
       }
+    };
+    wing(wings[1]);
+    for (let i = 0; i < 2; i++) {
+      to.dye(k, i, 0);
+      wind(to, k++, this.body.surface, { turns: 6, phase: PI * i, starts: 2, cover: 0.86 });
+    }
+    wing(wings[0]);
     for (const side of [1, -1]) {
+      to.dye(k, 0, 0.5 + 0.4 * side);
       hang(to, k++, (q, p, w) => {
         const curl = 3.6 * q * q,
           o = out([
@@ -612,172 +645,8 @@ export class Butterfly {
         Object.assign(w, turn([wide * 0.8, -side * wide * 0.5, 0]));
       });
     }
-    // Two loose ends, as every bow has.
-    for (const side of [1, -1])
-      for (const n of [0, 1])
-        hang(to, k++, (q, p, w) => {
-          const wave = sin(6 * q - 3 * t + n + side);
-          const o = out([
-            side * (0.05 + (0.35 + 0.3 * n) * q + 0.14 * wave * q),
-            -0.3 - (1.5 - 0.35 * n) * q,
-            0.18 * wave * q - 0.1 * q,
-          ]);
-          Object.assign(p, o);
-          const wide = 0.12 * smooth(0, 0.1, q);
-          Object.assign(w, turn([wide * cos(wave), 0.03 * side, wide * sin(wave)]));
-        });
     rest(to, k, s);
     const centre = [x0, y0, z0];
-    return { lantern: out([0, 0.1, 0.1]), centre, radius: 2.75 };
-  }
-}
-
-// One peel is wound into a woman's head, larger than the stage. It is wound
-// once, in the wings, and only turned after that.
-const skull = [
-  // height, half width, to the front, to the back
-  [-1.95, 1.25, 0.62, 0.72],
-  [-1.72, 0.86, 0.5, 0.62],
-  [-1.45, 0.46, 0.38, 0.47],
-  [-1.15, 0.41, 0.4, 0.47],
-  [-0.98, 0.42, 0.58, 0.52],
-  [-0.83, 0.38, 0.84, 0.6],
-  [-0.66, 0.5, 0.86, 0.74],
-  [-0.4, 0.63, 0.85, 0.88],
-  [-0.05, 0.73, 0.86, 0.98],
-  [0.3, 0.76, 0.86, 1.06],
-  [0.65, 0.76, 0.85, 1.08],
-  [0.95, 0.66, 0.68, 0.97],
-  [1.18, 0.46, 0.44, 0.7],
-  [1.33, 0.02, 0.02, 0.02],
-];
-function headAt(v, angle, out) {
-  const y = mix(-1.95, 1.33, v);
-  let i = 0;
-  while (i < skull.length - 2 && skull[i + 1][0] < y) i++;
-  const p = skull[i],
-    q = skull[i + 1],
-    u = clamp((y - p[0]) / (q[0] - p[0])),
-    e = u * u * (3 - 2 * u);
-  const s = sin(angle),
-    x = mix(p[1], q[1], e) * cos(angle);
-  let z = s * (s > 0 ? mix(p[2], q[2], e) : mix(p[3], q[3], e));
-  if (s > 0.2 && y > -1 && y < 0.9) {
-    const n = smooth(0.42, 0.24, y) * smooth(-0.16, -0.06, y),
-      face = smooth(0.2, 0.7, s),
-      ax = Math.abs(x);
-    let bump =
-      0.3 * bell(x / (0.075 + 0.05 * smooth(0.3, -0.05, y))) * n * mix(0.35, 1, smooth(0.36, -0.03, y));
-    bump += 0.075 * bell((ax - 0.1) / 0.055) * bell((y + 0.05) / 0.06);
-    bump -= 0.15 * bell((ax - 0.3) / 0.17) * bell((y - 0.22) / 0.13);
-    bump += 0.1 * bell((ax - 0.31) / 0.12) * bell((y - 0.19) / 0.062);
-    bump += 0.05 * bell((ax - 0.28) / 0.24) * bell((y - 0.41) / 0.055);
-    const mouth = bell(x / 0.21);
-    bump += 0.085 * mouth * bell((y + 0.345) / 0.052) + 0.1 * bell(x / 0.17) * bell((y + 0.47) / 0.058);
-    bump -=
-      0.055 * bell(x / 0.24) * bell((y + 0.405) / 0.02) + 0.03 * bell(x / 0.2) * bell((y + 0.58) / 0.06);
-    bump += 0.045 * bell((ax - 0.42) / 0.16) * bell((y + 0.1) / 0.17);
-    z += face * bump;
-  }
-  out[0] = x;
-  out[1] = y;
-  out[2] = z;
-}
-const bands = 6;
-export const FACE = 1.72;
-export class Face {
-  constructor(design) {
-    this.hand = design[4] < 0 ? -1 : 1;
-    this.peel = {
-      at: new Float32Array(bands * steps * 3),
-      wide: new Float32Array(bands * steps * 3),
-      round: [],
-      part: [],
-    };
-    this.kept = 0;
-    this.gap = new Spring([1], 20);
-  }
-  // The face is where most of the steps go, for it has the most to tell.
-  prepare() {
-    if (this.kept === bands) return true;
-    const even = (v, angle, out) => headAt(v, angle - 0.62 * cos(angle), out);
-    wind(this.peel, this.kept, even, {
-      turns: 3.4,
-      till: 0.885,
-      phase: (TAU * this.kept) / bands,
-      starts: bands,
-      cover: 0.86,
-    });
-    return ++this.kept === bands;
-  }
-  step(dt, { hit }) {
-    this.gap.step(dt, [1 - 0.5 * hit]);
-  }
-  draw(to, s) {
-    while (!this.prepare());
-    const { t, f, press } = s;
-    const wide = this.gap.read(f)[0],
-      size = FACE,
-      y0 = 2.38 + 0.05 * sin(0.7 * t),
-      yaw = this.hand * (0.4 + 0.26 * sin(0.42 * t + 1)),
-      cy = cos(yaw),
-      sy = sin(yaw),
-      n = bands * steps;
-    for (let i = 0; i < n; i++) {
-      const o = 3 * i,
-        [x, y, z] = [this.peel.at[o], this.peel.at[o + 1], this.peel.at[o + 2]],
-        [p, q, r] = [this.peel.wide[o], this.peel.wide[o + 1], this.peel.wide[o + 2]];
-      const far = 1 + 0.05 * press * sin(5 * y - 6 * t);
-      to.at[o] = size * far * (x * cy + z * sy);
-      to.at[o + 1] = y0 + size * y;
-      to.at[o + 2] = size * far * (z * cy - x * sy) - 0.8;
-      to.wide[o] = size * wide * (p * cy + r * sy);
-      to.wide[o + 1] = size * wide * q;
-      to.wide[o + 2] = size * wide * (r * cy - p * sy);
-    }
-    for (let k = 0; k < bands; k++) {
-      to.round[k] = to.part[k] = 1;
-      to.dye(k, 1, 0.5);
-    }
-    let k = bands;
-    // Hair, combed back from the forehead over the skull and into the wind.
-    const locks = 21;
-    for (let i = 0; i < locks; i++, k++) {
-      const roll = (i / (locks - 1) - 0.5) * 3.3,
-        cr = cos(roll),
-        sr = sin(roll),
-        start = 1.06 - 0.62 * Math.abs(roll / 1.65) ** 3,
-        long = 4.4 + 1.5 * sin(i * 2.4);
-      to.dye(k, 0, 0.5 + 0.45 * sin(i * 0.9));
-      hang(to, k, (q, p, w) => {
-        const on = min(1, q / 0.34),
-          free = max(0, (q - 0.3) / 0.7),
-          a = start - (start + 1.35 - 0.2 * Math.abs(roll)) * on;
-        const dy = cr * cos(a),
-          dz = cr * sin(a);
-        const x = 0.84 * sr,
-          y = 0.27 + 1.12 * dy,
-          z = (dz > 0 ? 0.88 : 1.13) * dz,
-          wave = sin(5 * free - 2.1 * t + i * 0.8);
-        p[0] = size * (x * cy + z * sy) - this.hand * long * free * 0.92 + 0.2 * wave * free;
-        p[1] = max(
-          0.1,
-          y0 + size * y + 1.05 * sin(1.9 * free + 0.06 * i) * free - 1.1 * free * free + 0.45 * wave * free
-        );
-        p[2] = size * (z * cy - x * sy) - 0.8 - 1.1 * free + 0.3 * free * cos(4 * free - 1.7 * t + i);
-        const loose = smooth(0, 0.5, free),
-          tight = 0.165 * smooth(0, 0.05, q) * (1 - loose),
-          broad = 0.25 * loose * (1 - 0.6 * free * free);
-        const u = -0.84 * cr,
-          v = 1.12 * sr * cos(a),
-          h = sr * sin(a);
-        w[0] = tight * (u * cy + h * sy) + 0.25 * broad;
-        w[1] = tight * v + broad * cos(0.9 * wave);
-        w[2] = tight * (h * cy - u * sy) + broad * sin(0.9 * wave + 0.3);
-      });
-    }
-    rest(to, k, s);
-    const centre = [0, y0, -0.8];
-    return { lantern: [0, y0 + 0.2, -1.1], centre, radius: 2.25, face: [yaw, y0, size] };
+    return { lantern: out([0, 0.1, 0.1]), centre, radius: 2.75, many: k };
   }
 }

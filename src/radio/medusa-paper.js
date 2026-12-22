@@ -6,7 +6,7 @@ const count = 230,
   golden = 2.39996323;
 
 // The medusa scene on paper: the small jellies drift, gather into one great
-// jellyfish and hang themselves up as a chandelier.
+// jellyfish, hang themselves up as a chandelier, and swim off as a dragon.
 const pictures = [
   (i, { t, w, h, a, b }) => {
     const u = (i * 0.61803 + 0.012 * t) % 1;
@@ -54,21 +54,68 @@ const pictures = [
     const k = (i - 190) / 40;
     return [48 * sin(PI * k ** 0.6) * sin(golden * i - turn), 140 + 115 * k, 10, 4];
   },
+  (i, { t }) => {
+    const row = floor(i / 5) / 45,
+      lane = (i % 5) - 2;
+    const [x, y] = wyrm(0.05 + row, t),
+      wide = 27 * (1 - row) ** 0.8;
+    return [x + 5 * lane, y + lane * wide, 7 + 0.6 * wide, abs(lane) > 1 ? 3 : 5];
+  },
 ];
+// The line of the dragon, from its neck to its tail.
+const wyrm = (k, t) => [-330 + 760 * k, 95 * sin(5.2 * k - 1.6 * t) * (0.5 + 0.5 * k) - 60];
+
+function head({ c, t, oval, spot }, there) {
+  const [x, y] = wyrm(0.03, t);
+  c.save();
+  c.globalAlpha = there;
+  c.translate(x, y);
+  c.lineWidth = 9;
+  c.lineCap = 'round';
+  c.strokeStyle = '#ffb63e';
+  c.beginPath();
+  for (const s of [0, 16]) {
+    c.moveTo(s - 4, -34);
+    c.quadraticCurveTo(26 + s, -88, 78 + s, -92);
+    c.moveTo(28 + s, -74);
+    c.lineTo(24 + s, -108);
+  }
+  c.stroke();
+  c.fillStyle = '#e2331c';
+  c.beginPath();
+  c.moveTo(40, -44);
+  c.quadraticCurveTo(-18, -58, -50, -22);
+  c.lineTo(-108, -14);
+  c.quadraticCurveTo(-132, -8, -122, 8);
+  c.lineTo(-52, 12);
+  c.lineTo(-110, 34);
+  c.quadraticCurveTo(-60, 50, 44, 44);
+  c.fill();
+  c.lineWidth = 4;
+  c.beginPath();
+  c.moveTo(-122, 0);
+  c.bezierCurveTo(-190, 20, -160, 80, -90 + 14 * sin(t), 92);
+  c.stroke();
+  oval(-30, -20, 9, 8, '#ffd23e');
+  oval(-32, -20, 3, 7, '#200');
+  spot(-200, -20 + 10 * sin(1.3 * t), 60, '#fff2cf90');
+  oval(-200, -20 + 10 * sin(1.3 * t), 17, 17, '#fff6e2');
+  c.restore();
+}
 
 export function medusa(s) {
   const { c, t, w, h, rect, gradient, spot, clock, colors, lightBands, oval } = s;
   rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#0a7d964a', '#09334c83', '#0109169a'));
   spot(0.48 * w, -h, 1.28 * h, '#06bdbb64');
-  // Drift for 6 seconds, then hold each of the two pictures for 13.
-  const marks = [6, 20, 34],
-    time = clock % 38,
+  // Drift for 5 seconds, then hold each of the three pictures for 12.
+  const marks = [5, 18, 31, 44],
+    time = clock % 48,
     act = marks.filter((m) => time >= m).length;
-  const from = (act + 2) % 3,
-    to = act % 3;
+  const from = (act + 3) % 4,
+    to = act % 4;
   const k = act ? (time - marks[act - 1]) / 4 : 1;
   large(s, act ? mix(from ? 1 : 0, to ? 1 : 0, clamp(k)) : 0);
-  const tints = [colors[0], colors[1], colors[2], '#ffc66b', '#dff5ff'];
+  const tints = [colors[0], colors[1], colors[2], '#ffc66b', '#dff5ff', '#ff5a34'];
   for (let i = 0; i < count; i++) {
     const e = smooth(0, 1, clamp(1.6 * k - 0.6 * ((i * 0.5698) % 1)));
     const p = pictures[from](i, s),
@@ -92,6 +139,8 @@ export function medusa(s) {
     oval(x, y, r, 0.86 * r, tint + (bright > 0.45 ? 'e0' : '98'), 0, PI, TAU);
     oval(x, y, r, 0.2 * r, tint);
   }
+  const beast = to === 3 ? clamp(1.8 * k - 0.8) : from === 3 ? clamp(1 - 2 * k) : 0;
+  if (beast) head(s, beast);
 }
 
 // The nine large ones, faint once the small ones have taken shape.

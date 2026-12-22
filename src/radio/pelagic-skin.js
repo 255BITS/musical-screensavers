@@ -5,9 +5,10 @@ uniform vec4 swell; // zoom, night, tower, seconds since the last beat
 uniform float reachOfView;
 vec3 sea(vec3 ray){
   float u=ray.y;
-  vec3 c=mix(dye[1]*.42,dye[0]*.09,smoothstep(.12,-.75,u));
-  c+=dye[2]*.62*sq(smoothstep(-.12,.8,u));
-  c+=dye[2]*.16*pow(sat(dot(ray,sunDir)*.5+.5),6.);
+  // Blue deepens fast below the horizon; the sun is a pool of light above.
+  vec3 c=mix(dye[1]*.27,dye[0]*.03,smoothstep(.1,-.62,u));
+  c+=mix(dye[1],dye[2],.6)*.5*sq(smoothstep(-.08,.85,u));
+  c+=dye[2]*.2*pow(sat(dot(ray,sunDir)*.5+.5),7.);
   return c*(1.-.8*swell.y);
 }
 float caustic(vec2 p,float t){
@@ -51,8 +52,8 @@ vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   vec2 q=at.xz*1.15+at.y*vec2(.41,.63);
   float net=caustic(mod(q,tau)-250.,1.3*clock+2.*tideOut.x);
   net=mix(.32,net,smoothstep(60.,18.,d))*smoothstep(.05,.7,n.y);
-  vec3 sun=mix(dye[2],vec3(1.,.93,.78),.62)*(1.75+.5*mass.x);
-  vec3 sky=mix(dye[0]*.42+dye[1]*.05,dye[1]*.75+dye[2]*.22,up*up);
+  vec3 sun=mix(dye[2],vec3(1.,.94,.84),.78)*(1.95+.5*mass.x);
+  vec3 sky=mix(dye[0]*.2+dye[1]*.03,dye[1]*.44+dye[2]*.13,up*up);
   float nightfall=1.-.86*swell.y;
   vec3 c=skin*(sky+sun*day*(.5+1.45*net))*nightfall;
   float rim=pow(1.-sat(dot(n,v)),3.6);
@@ -133,30 +134,54 @@ float shadeOf(vec3 q,int slot){
 // in patches. Returns its cover and adds its relief to h.
 const groundGLSL = /* glsl */ `
 // Folds of soft hide.
-float soft(vec2 p){return big*(.004*(noise(p*46.)-.5)+.0008*(noise(p*170.)-.5)*smoothstep(8.,30.,big));}
-float trough;
+float soft(vec2 p){return big*(mix(.0014,.004,smoothstep(8.,40.,big))*(noise(p*46.)-.5)+.0008*(noise(p*170.)-.5)*smoothstep(8.,30.,big));}
+// Where the sand lies as if the hide were rolled out flat: a point far down a
+// flank is far out, or everything there would be drawn long.
+vec2 laid(vec3 q,float top_){return q.xz+vec2(q.x/sqrt(q.x*q.x+.012)*1.15*max(0.,top_-q.y),0.);}
+float trough,silt;
 float duneOn(vec2 p,float px,float k,vec3 n0,float bare,inout float h){
-  float patchy=.5+1.1*grain(p*1.3+3.,px*1.3);
-  trough=0.;
-  float cover=smoothstep(patchy-.07,patchy+.05,how.x*1.75-.3-bare)*smoothstep(.0,.42,n0.y)*step(.002,how.x);
+  trough=silt=0.;
+  if(how.x<=.002)return 0.;
+  // The sand goes in one ring that opens under the swimmer, and its edge is a
+  // low bank with a roll of silt over it.
+  float cover=1.;
+  if(how.x<.999){
+    float edge=1.95*pow(1.-how.x,1.35);
+    float curl=noise(p*7.+.3*clock)-.5+.5*(noise(p*19.-.4*clock)-.5);
+    float off=length(hide.xz-cast_[slot].xz)+.09*curl*smoothstep(0.,.15,edge)-edge;
+    cover=smoothstep(-.004,.02,off);
+    float roll=smoothstep(-.16,.01,off)*smoothstep(.13,.01,off)*smoothstep(.02,.15,edge);
+    if(roll>.01)silt=roll*(.5+.9*(noise(p*16.+vec2(.5*clock,0.))+.5*noise(p*43.-.6*clock)-.5));
+  }
+  float lies=smoothstep(.1,.34,n0.y+.16*(noise(p*11.)-.5))*(1.-smoothstep(.35,.6,bare+.35*(noise(p*60.)-.5)));
+  cover*=lies;silt=sat(silt)*smoothstep(-.1,.2,n0.y);
   if(cover<=0.)return 0.;
-  float wind=noise(p*9.)*5.+noise(p*31.)*1.6;
-  float seen=1.-smoothstep(.12,.45,px*k/tau);
-  float ripple=sin(p.y*k+.32*p.x*k+wind*2.2);
-  ripple=.5+.5*ripple;
-  ripple=ripple*ripple*(1.4-.4*ripple);
-  float body=big*(.012*noise(p*8.)+.005*noise(p*19.+3.));
-  // Broad waves of sand, with fine ones across their backs.
-  float wide=.5+.5*sin(p.y*k*.31+wind*1.3-.2*p.x*k);
-  float fine=1.-smoothstep(.12,.45,px*k*2.7/tau);
-  float dune=body+big/k*(seen*(.75+.7*wide)*ripple+1.8*wide*wide+fine*.07*sin(p.y*k*2.7+.8*p.x*k+wind*5.));
-  trough=seen*(1.-ripple)*(.5+.5*wide);
+  // Ripples wander, fork and die out, each with a sharp crest.
+  float wander=5.5*noise(p*7.)+4.*noise(p*.045*k)+1.5*noise(p*.12*k);
+  float w0=(p.y+.14*p.x)*k+wander,w1=(p.y-.1*p.x)*k*.94+wander;
+  float seen=1.-smoothstep(.12,.4,max(fwidth(w0),px*k*.4)/tau);
+  float fork=smoothstep(.35,.65,noise(p*14.+5.));
+  float t0=fract(w0/tau),t1=fract(w1/tau);
+  t0=t0<.68?smoothstep(0.,.68,t0):1.-smoothstep(.68,1.,t0);
+  t1=t1<.68?smoothstep(0.,.68,t1):1.-smoothstep(.68,1.,t1);
+  float crest=mix(t0,t1,fork);
+  crest=mix(crest,crest*crest,.4);
+  float strong=smoothstep(.12,.62,noise(p*9.+11.));
+  float broad=noise(p*8.)*.011+noise(p*21.+3.)*.0045;
+  float dune=big*broad+big/k*seen*(1.1+1.6*strong)*crest+big*.0035*(cover-1.);
+  trough=seen*(1.-crest)*(.35+.65*strong);
   h=mix(h,dune+.0035*big,cover);
   return cover;
 }
+vec3 silted(vec3 c){return mix(c,mix(vec3(.5,.42,.3)*(dye[1]*.5+dye[2]*.5+.35),sea(normalize(at-cameraPosition)),.35),.8*silt);}
 vec3 sandColor(vec2 p,float px,vec3 tint){
   float g=grain(p*3.1+9.,px*3.1);
-  return tint*(1.12-.42*trough+.3*g)*(1.+.12*noise(p*13.));
+  float fine=grain(p*37.,px*37.);
+  // Dark grains and broken shell collect in the troughs.
+  vec3 c=tint*(1.1-.38*trough+.34*g+.5*fine)*(.86+.3*noise(p*5.));
+  vec2 s=p*150.,o=floor(s);
+  float bit=step(.965,hash21(o))*(1.-smoothstep(.06,.14,length(fract(s)-.5)))*(1.-smoothstep(.05,.25,px*150.));
+  return mix(c,vec3(.8,.76,.68),.7*bit);
 }
 `;
 
@@ -201,16 +226,17 @@ export const rayHide = /* glsl */ `
   lid*=step(.17,abs(q.x))*smoothstep(.3,.24,abs(q.x));
   eye.a*=step(.17,abs(q.x))*step(abs(q.x),.27);
   bare=2.*how.y*smoothstep(3.4,1.4,length(vec2(q.z-.43,(abs(q.x)-.22))/.034));
-  float dune=limb<0?duneOn(q.xz,px,820.,n0,bare,h):0.;
+  vec2 bed=laid(q,.1);
+  float dune=limb<0?duneOn(bed,px,820.,n0,bare,h):0.;
   h+=.006*big*lid*(1.-dune);
   vec3 n=bump(n0,h);
-  skin=mix(skin*(1.-.35*lid),sandColor(q.xz,px,vec3(.42,.34,.25)),dune);
+  skin=mix(skin*(1.-.35*lid),sandColor(bed,px,vec3(.44,.385,.3)),dune);
   float glow=ringOfBeat(at)*step(8.,big);
   vec3 own=dye[2]*star*smoothstep(1.,.3,u)*top*(.05+.5*lightBand(int(lucky*97.))+2.4*swell.y)*(.3+.7*swell.y+glow*2.);
-  own+=dye[2]*glow*.24*top+swell.y*dye[1]*(shoulder+hook)*.5*top;
+  own+=dye[2]*glow*.13*top+swell.y*dye[1]*(shoulder+hook)*.5*top;
   vec3 c=inWater(skin*shadeOf(q,slot),n,.6*(1.-.8*dune)*(1.-mouth),own*(1.-mouth));
   c=mix(c,eye.rgb*(1.-.5*swell.y),eye.a);
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(silted(c),1.);
 `;
 
 export const whaleHide = /* glsl */ `
@@ -265,22 +291,23 @@ export const whaleHide = /* glsl */ `
   vec3 skin=mix(dark,light,sat(pale));
   skin=mix(skin,vec3(.5,.56,.57),.3*sat(scar)+.3*ringed*(1.-pale));
   skin*=1.-.6*pleat-.75*mouth;
-  float dune=limb<0?duneOn(vec2(q.x*1.,q.z),px,1400.,n0,bare,h):0.;
+  vec2 bed=laid(q,.17);
+  float dune=limb<0?duneOn(bed,px,1400.,n0,bare,h):0.;
   h+=.0062*big*lid*(1.-dune);
   vec3 n=bump(n0,h);
-  skin=mix(skin*(1.-.3*lid),sandColor(p,px,vec3(.58,.43,.25)),dune);
+  skin=mix(skin*(1.-.3*lid),sandColor(bed,px,vec3(.52,.44,.33)),dune);
   float glow=ringOfBeat(at)*step(12.,big);
   vec2 lamp=turn(.6)*p*23.;
   vec2 site=floor(lamp);
   float lucky=hash21(site+4.);
   float spark=bell((9.+16.*hash21(site+8.))*length(fract(lamp)-.5-.6*(vec2(lucky,hash21(site+9.))-.5)))*step(.35,lucky);
   float run=bell(3.*(fract(.5*q.z+.14*swift)-.5));
-  vec3 own=dye[2]*glow*.2;
+  vec3 own=dye[2]*glow*.11;
   own+=mix(dye[1],dye[2],lucky)*spark*(swell.y*(1.2+2.6*run)+.4*glow*(1.-dune));
   own+=swell.y*dye[1]*pleat*.35;
   vec3 c=inWater(skin*shadeOf(q,slot),n,.5*(1.-.85*dune),own);
   c=mix(c,eye.rgb*(1.-.4*swell.y),eye.a);
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(silted(c),1.);
 `;
 
 export const turtleHide = /* glsl */ `
@@ -313,53 +340,90 @@ export const turtleHide = /* glsl */ `
       plate=vec2(floor(t),7.);
       heart=vec2((rr-.9)*.6,(fract(t)-.5)*.15);
     }else dist=min(dist,(hem-rr)*.6);
-    seam=smoothstep(.0015,.008,dist);
+    seam=smoothstep(.0008,.0045,dist);
     lucky=hash21(plate+vec2(3.,q.x>0.?1.:2.));
-    float ang=atan(heart.y,heart.x+.0001);
-    float rays=noise(vec2(ang*7.+9.*lucky,length(heart)*14.))*smoothstep(.0,.07,length(heart));
-    float growth=.5+.5*sin(dist*150.+3.*g);
-    skin=mix(vec3(.1,.04,.014),vec3(.56,.3,.085),smoothstep(.2,.75,rays+.7*g));
-    skin=mix(skin,vec3(.09,.12,.05),.35*lucky);
-    skin*=.84+.2*growth;
-    skin=mix(vec3(.5,.43,.22),skin,seam);
-    h+=big*(.012*seam*smoothstep(0.,.05,dist)+.0016*growth*seam);
-    skin=mix(vec3(.72,.62,.36)*(.9+g),skin,smoothstep(-.03,-.005,q.y));
+    float ang=atan(heart.y,heart.x+.0001),out_=length(heart);
+    // Amber rays from the oldest corner of every plate, over rings of growth.
+    float rays=noise(vec2(ang*6.+9.*lucky,out_*7.))*.7+noise(vec2(ang*17.+3.*lucky,out_*16.))*.45;
+    rays=mix(.35,rays,smoothstep(.0,.05,out_));
+    float ring=1.-smoothstep(.12,.4,px*150./tau);
+    float growth=.5+.5*sin(dist*150.+3.*g)*ring;
+    skin=mix(vec3(.045,.02,.01),vec3(.5,.235,.05),smoothstep(.38,.8,rays+.5*g));
+    skin=mix(skin,vec3(.75,.5,.16),.55*smoothstep(.72,1.05,rays+.4*g));
+    skin=mix(skin,vec3(.07,.1,.045),.3*lucky);
+    skin*=.86+.2*growth+.5*grain(q.xz*23.,px*23.);
+    skin=mix(vec3(.16,.1,.045),skin,seam);
+    skin=mix(skin,vec3(.55,.42,.2),.32*seam*smoothstep(.016,.004,dist));
+    h+=big*(.012*seam*smoothstep(0.,.05,dist)+.0014*growth*seam);
+    skin=mix(vec3(.72,.62,.38)*(.9+g),skin,smoothstep(-.03,-.005,q.y));
   }else{
-    // Dark tiles in pale mortar.
-    vec2 s=limb==0?vec2(atan(q.y-.03,ax)*2.6,q.z*19.):vec2(q.x*15.,q.z*19.);
+    // Dark scales with a pale edge: large ones on the crown and along the front
+    // of a wing, small ones elsewhere, and soft folded skin on the neck.
+    vec2 s;
+    float bare_=0.,under=smoothstep(.02,-.05,q.y);
+    if(limb==0){
+      float neck=smoothstep(.84,.74,q.z);
+      s=vec2(atan(q.x,q.y+.02+.03*neck)*3.1,(q.z-.79)*mix(21.,32.,neck))*vec2(1.+.5*neck,1.);
+      bare_=max(.75*neck,.7*smoothstep(-.01,-.07,q.y));
+    }else if(limb<3){
+      vec2 a=vec2(ax,q.z);
+      float front=.52-.95*pow(max(0.,ax-.5),1.6)-q.z;
+      s=vec2(ax*15.-.3*q.z,front*mix(15.,34.,smoothstep(.03,.1,front)));
+      s.x*=mix(1.,1.7,smoothstep(.05,.09,front));
+      under=smoothstep(-.02,-.03,q.y);
+      bare_=.5*smoothstep(.1,.22,front)+.6*under;
+    }else{s=q.xz*28.;bare_=.45;}
     vec2 c=floor(s),f=fract(s);
     float a=9.,b=9.;
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
       vec2 o=vec2(float(x),float(y));
-      vec2 r=o-f+.5+.42*(vec2(hash21(c+o),hash21(c+o+31.))-.5)*2.;
+      vec2 r=o-f+.5+.36*(vec2(hash21(c+o),hash21(c+o+31.))-.5)*2.;
       float d=dot(r,r);
       if(d<a){b=a;a=d;lucky=hash21(c+o+7.);}else b=min(b,d);
     }
-    seam=smoothstep(.04,.2,sqrt(b)-sqrt(a));
-    skin=mix(vec3(.66,.6,.36),mix(vec3(.1,.07,.03),vec3(.3,.19,.07),lucky)*(1.+1.4*g),seam);
-    h+=.006*big*seam;
+    float gap=sqrt(b)-sqrt(a),soft_=fwidth(gap);
+    seam=smoothstep(.015,.075+soft_+.05*smoothstep(20.,4.,big),gap+.05*grain(q.xz*31.,px*31.));
+    vec2 tight=fwidth(s);
+    seam=mix(seam,.7,smoothstep(.3,.75,max(tight.x,tight.y)));
+    vec3 pale=mix(vec3(.42,.36,.2),vec3(.6,.54,.36),under)*(1.+.8*g);
+    vec3 plate=mix(vec3(.05,.035,.018),vec3(.19,.115,.045),lucky)*(1.+1.3*g);
+    plate=mix(plate,vec3(.36,.2,.06),.6*smoothstep(.25,.0,sqrt(a)));
+    plate*=1.+1.1*grain(q.xz*27.,px*27.);
+    pale*=1.+.9*grain(q.zx*44.,px*44.);
+    skin=mix(pale,plate,seam*(1.-bare_));
+    float folds=.5+.5*sin(q.z*190.+5.*sin(9.*ax+q.y*14.)+7.*noise(q.xy*13.));
     if(limb==0){
-      vec2 e=vec2(q.z-.945,q.y-.058)/.042;
-      eye=eyeIn(e*vec2(1.,1.1),how.y,vec3(.75,.5,.12),lid);
-      bare=1.7*how.y*smoothstep(4.,1.2,length(e));
-      float beak=bell((q.y-.0+.35*(q.z-1.02))*110.)*smoothstep(.98,1.02,q.z);
-      skin=mix(skin,vec3(.5,.42,.22),smoothstep(1.04,1.1,q.z));
-      skin*=1.-.8*beak;
+      float neck=smoothstep(.86,.76,q.z);
+      skin*=1.-.3*neck*folds;
+      h-=.004*big*neck*folds;
+    }
+    h+=.0045*big*seam*(1.-.6*bare_);
+    if(limb==0){
+      vec2 e=vec2(q.z-.957,q.y-.062)/.036;
+      eye=eyeIn(e*vec2(1.,1.1),how.y*step(.06,ax),vec3(.2,.1,.035),lid);
+      bare=1.7*how.y*smoothstep(4.,1.2,length(vec3(e,(ax-.115)/.05)));
+      skin*=1.-.5*smoothstep(1.9,1.1,length(e))*step(.06,ax);
+      // The beak is horn.
+      float horn=smoothstep(1.035,1.075,q.z)*smoothstep(-.09,-.05,q.y);
+      skin=mix(skin,vec3(.42,.34,.17)*(.8+.4*noise(vec2(q.x*160.,q.y*18.))),horn);
+      float line=-.034-.02*max(0.,1.-sq((q.z-.99)/.09))+.12*max(0.,.94-q.z);
+      skin*=1.-.85*bell((q.y-line)*170.)*smoothstep(.89,.92,q.z);
     }
   }
-  float dune=duneOn(q.xz,px,1000.,n0,bare+.35*(1.-seam),h);
+  vec2 bed_=laid(q,.25);
+  float dune=duneOn(bed_,px,1000.,n0,bare,h);
   h+=.007*big*lid*(1.-dune);
   vec3 n=bump(n0,h);
   // Weed grows on whoever lies still for long enough.
-  float weed=smoothstep(.02,.2,grain(q.xz*2.3+20.,px*2.3));
-  vec3 bed=sandColor(q.xz,px,mix(vec3(.56,.41,.23),vec3(.11,.2,.07),.8*weed));
+  float weed=smoothstep(.1,.26,grain(bed_*2.3+20.,px*2.3))*(1.-trough);
+  vec3 bed=sandColor(bed_,px,mix(vec3(.5,.41,.29),vec3(.1,.16,.07),.6*weed));
   skin=mix(skin*(1.-.35*lid),bed,dune);
   float glow=ringOfBeat(at)*step(8.,big);
-  vec3 own=dye[2]*glow*.2;
+  vec3 own=dye[2]*glow*.11;
   own+=mix(dye[1],dye[2],lucky)*(1.-seam)*(swell.y*(.55+1.3*lightBand(int(lucky*50.)))+.25*glow);
   vec3 c=inWater(skin*shadeOf(q,slot),n,.45*(1.-.8*dune),own);
   c=mix(c,eye.rgb*(1.-.4*swell.y),eye.a);
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(silted(c),1.);
 `;
 
 export const hideCode = /* glsl */ `

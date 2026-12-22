@@ -230,10 +230,11 @@ export function dozing(w, x, z, yaw = 0.37) {
   const gaze = vec(),
     inverse = face.quaternion.clone();
   const cycle = tabbyPerformance(w.models.nets, w.seed);
-  w.begin = (t, length) => cycle.begin(t, length, w.take.sound);
+  w.begin = (t, length) => (cycle.begin(t, length, w.take.sound), cycle.pose(t).start);
   w.simulations.push((_dt, air, time) => cycle.step(time, air));
   w.updates.push((t) => {
     const p = (w.catState = cycle.pose(t));
+    w.dreaming?.(p, t);
     const breath = sin(t * 2.516 * p.breath + 0.38 * sin(t * 0.461));
     const lift = p.up * 0.306 + p.height * 0.052;
     torso.scale.y = 1 + 0.021 * breath;
@@ -253,7 +254,7 @@ export function dozing(w, x, z, yaw = 0.37) {
     foreleg.position.copy(shoulder).addScaledVector(arm, 0.5);
     foreleg.scale.y = arm.length();
     foreleg.quaternion.setFromUnitVectors(up, arm.normalize());
-    visitor(p, t);
+    visitor(p.toy === null ? { mote: 0 } : p, t);
     crystal.visible = p.toy === 0 && p.mote > 0.005;
     if (crystal.visible) {
       crystal.position.set(p.moteX, p.moteY, p.moteZ);

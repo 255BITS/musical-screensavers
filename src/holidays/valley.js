@@ -1,7 +1,8 @@
-import { clamp, random, wrap } from '../random.js';
+import { clamp, random, smooth, wrap } from '../random.js';
 import { silk } from './glaze.js';
 import { paperSleigh } from './paper-sleigh.js';
 import { express } from './miniature.js';
+import { giantKitten, overhead, paperSteam } from './paper-steam.js';
 import { flurries, samples, scissors, sheet, star } from './cutouts.js';
 
 const { sin, cos } = Math;
@@ -286,7 +287,10 @@ function ripples(nets, seed) {
 export function valley(models, seed, name) {
   const { nets } = models;
   const train = name === 'railway' ? express(nets, seed) : null;
+  const steam = train && paperSteam(seed);
   const sleigh = train ? null : paperSleigh();
+  let start = 0,
+    road = null;
   const sky = night(nets, seed);
   const veil = curtains(nets, seed);
   const village = hillside(nets, seed);
@@ -294,22 +298,40 @@ export function valley(models, seed, name) {
   const snow = flurries(nets.frost, seed);
   return {
     begin(row) {
+      start = row.start;
+      road = null;
       train?.begin(row);
+      steam?.begin(row.start + 0.9);
       sleigh?.begin(row.start);
     },
     step(dt, air, t) {
+      if (road?.over) {
+        start = t;
+        train.begin({ start, length: 30 }, road.pan);
+        steam.begin(t + 3);
+        road = null;
+      }
       train?.update(t, air);
+      steam?.step(t, air);
+      if (road?.nose > 1500) steam.leave(t);
     },
     paint(d, air, take, weather, t, width, height) {
       const { c } = d;
-      const road = train ? train.position(t, width) : null;
+      road = train ? train.position(t, width) : null;
       const dx = road ? -0.109 * road.pan : 65 * take.shot[4];
       c.save();
       const zoom = 1.051 + 0.049 * clamp(take.shot[6], -1, 1);
       c.scale(zoom, zoom);
       c.drawImage(sky, 0, 0, 2600, 724, -1300 + dx * 0.127, -550, 2600, 724);
       veil(d, air, weather);
+      // Once in a visit the kitten finds the valley under his tree.
+      const age = t - start;
+      const up = train ? smooth(8, 10.6, age) * smooth(18, 15.6, age) : 0;
+      // Leave the middle of the sky to the greeting.
+      const run = Math.min(330, width * 0.17) + 40 * sin(0.21 * t) + Math.min(330, width * 0.13) * smooth(15, 18.5, age);
+      if (up > 0) giantKitten(d, t, up, road.sign, air.stroke);
       village(d, dx, air);
+      steam?.draw(d, t, road && road.sign * run, -238, 118, road?.sign);
       if (train) train.draw(d, air, road, t);
       else {
         sleigh.wake(d, t, air);
@@ -318,6 +340,7 @@ export function valley(models, seed, name) {
       c.restore();
       lake(d, air, weather, width, height, sleigh && ((pad) => sleigh.team(pad, t, air, true)));
       snow(d, air, weather.wind, road?.pan);
+      overhead(d, up, width, height);
     },
     get consist() {
       return train?.consist;
