@@ -57,7 +57,7 @@ export const lampyris = gradual(function* (models, seed) {
   yield* valley.floor(w, land);
   const { perch } = yield* valley.trees(w, rng, land, hand);
   const lairs = haunts(land, hand);
-  const mow = yield* valley.grasses(w, rng, land, 30000, lairs);
+  const mow = yield* valley.grasses(w, rng, land, 30000, lairs.slice(0, 18));
   const spires = [];
   for (let i = 0; i < 17; i++) {
     // Two stands frame the water, a few more wait on the far bank.
@@ -127,7 +127,7 @@ export const lampyris = gradual(function* (models, seed) {
   return w;
 });
 
-// Three places for each animal: across, behind the far shore, and which way it
+// Three places for each animal, and one beside the owl of light: across, behind the far shore, and which way it
 // looks; 0 is right.
 function haunts({ shore }, hand) {
   const right = hand > 0 ? 0 : Math.PI,
@@ -157,6 +157,13 @@ function haunts({ shore }, hand) {
     [-4.9, 2.6, right - 0.3 * hand],
     [-3.7, 2.2, right],
     [-4.2, 2.9, right + 0.5 * hand],
+    // Beside the owl of light: stag, hare, fox, doe, fawn, heron
+    [1.9, 0.4, left - 0.2 * hand],
+    [3.7, 0.05, left - 0.3 * hand],
+    [-4.7, 0.1, right - 0.3 * hand],
+    [-5.4, 2.6, right - 0.4 * hand],
+    [-6.6, 2.2, right - 0.2 * hand],
+    [5, -1.4, left + 0.2 * hand],
   ].map(([x, back, heading]) => {
     let z = -11;
     while (shore(x * hand, z) < 0.45 && z > -24) z -= 0.1;
@@ -179,10 +186,11 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
     { kind: 'heron', size: 1.6, glow: 1.7, at: lairs.slice(12, 15) },
   ];
   for (const c of cast) c.guest = new Guest(w, c.kind, c);
+  cast.filter((c) => c.at).forEach((c, i) => (c.aside = lairs[18 + i]));
   for (const c of cast)
     Object.assign(c, { stop: 0, here: 0, eyes: 0, wet: 0, down: 0, look: 0, until: 0, found: -1, risen: -1 });
   const herald = new Herald(w);
-  const settle = (c) => {
+  const settle = (c, place = c.at?.[c.stop]) => {
     if (c.perch) {
       const [x, y, z] = perch[2];
       // It faces the viewer; only its head will turn.
@@ -190,13 +198,13 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       c.guest.put(x, z + 0.34, -c.heading, y + 0.3);
       return;
     }
-    const [x, z, heading] = c.at[c.stop];
+    const [x, z, heading] = place;
     c.x = x;
     c.z = z;
     c.heading = heading;
     c.guest.put(x, z, -heading, c.guest.kind === 'heron' ? -0.1 : foot(x, z));
   };
-  cast.forEach(settle);
+  for (const c of cast) settle(c);
   // Seconds of the stag's own act: when it bows, and when it leaps.
   let bends = 8.6,
     leaps = 14.2;
@@ -329,9 +337,13 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       const old = age - c.found;
       if (atlas[c.kind] && c.kind !== 'stag') atlas[c.kind].show(Math.max(seen ? old - 1.4 : -1, c.risen));
       // They leave the water to the stag of light. Only the owl looks on.
-      const apart = magic && !c.perch;
+      const hides = !c.perch && owl.hides(c.x, c.z);
+      const apart = (magic && !c.perch) || hides;
+      // Nobody stands inside the owl when they come back.
+      if (hides && c.here < 0.02 && c.x !== c.aside[0]) settle(c, c.aside);
+      if (hides) c.until = Math.max(c.until, age + 7);
       // In the dark it has moved. Nobody saw it go.
-      if (seen && !c.leaving && age > c.until && !magic && c.dark) c.leaving = age;
+      if (seen && !c.leaving && age > c.until && !magic && !hides && c.dark) c.leaving = age;
       if (c.leaving && age - c.leaving > 0.24 && !c.moved) {
         c.moved = true;
         c.down = c.perch || magic ? 0 : (rng() < 0.45) * 1;
@@ -414,7 +426,8 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
     } else if (owl.near) {
       if (shot.name !== 'owl') cut('owl');
       shot.seeks = shot.last = shot.stars = -1;
-    } else if (shot.name === 'owl') cut('wide');  else if (shot.name === 'stag') cut('wide');
+    } else if (shot.name === 'owl') cut('wide');
+    else if (shot.name === 'stag') cut('wide');
     else if (shot.name === 'wide' && old > (turns ? 2.6 : 1.2) && held > 0.3) {
       // Someone new, or one that we have not looked at for a while.
       let who = next;
@@ -470,7 +483,7 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
   function frame(t) {
     const c = cast[shot.focus];
     if (still) return set(0.2 * hand, 2.6, 0, 0.3 * hand, 4.4, -18, 50);
-    if (shot.name === 'owl') return set(-0.9 * hand, 2.6, -2.9, -1.4 * hand, 3.3, owl.z, 49);
+    if (shot.name === 'owl') return set(-2.2 * hand, 2.4, -2.7, -1.5 * hand, 3.3, owl.z, 51);
     if (shot.name === 'near') {
       if (c.perch)
         return set(2.6 * hand, 3.4, -4.6, perch[2][0] - 0.5 * hand, perch[2][1] - 0.1, perch[2][2], 30);

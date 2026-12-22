@@ -121,8 +121,10 @@ void main(){
     light+=w*flash(s.r)*mix(dye[0],dye[1],sat(.35+.8*s.a))*(.6+.6*s.a);
   }
   // While the owl is there the meadow is dark, and then a ring runs over it.
-  float ring=bell((distance(fromMap(st).xz,roost.xz)-stir.x)*.3)*stir.y;
-  light=light*(1.-.8*stir.w)+7.*ring*dye[1];
+  if(stir.w+stir.y>0.){
+    float ring=bell((distance(fromMap(st).xz,roost.xz)-stir.x)*.3)*stir.y;
+    light=light*(1.-.8*stir.w)+7.*ring*dye[1];
+  }
   gl_FragColor=vec4(light*.062,1.);
 }
 `;
@@ -218,21 +220,25 @@ vec3 flightPath(int i,float t,float r,float s){
 
 export function lanterns(w, trails) {
   const count = across * deep;
-  scatter(
+  const { layers, material } = scatter(
     w,
     count,
     /* glsl */ `
-    vec4 s=lantern(idx);
-    float r=hash21(vec2(id,3.1)),q=hash21(vec2(id,17.7));
-    p=flightPath(idx,clock,r,q);
-    float b=flash(s.r),there,run,part;
-    perch(idx,p,b,there,run,part);
+    bool called=owl.x>0.;
+    int seat=${count - 1}-idx,who=called?seated(seat):idx;
+    float own=float(who);
+    vec4 s=lantern(who);
+    float r=hash21(vec2(own,3.1)),q=hash21(vec2(own,17.7));
+    p=flightPath(who,clock,r,q);
+    float b=flash(s.r),there=0.,run=0.,part=0.,solid=0.;
+    if(stir.w+stir.y>0.)b=hushed(b,p);
+    if(called)perch(seat,p,b,there,run,part,solid);
     float d=-p.z;
     // Some leave the meadow to draw the creature of light.
     float away=smoothstep(5.,2.,distance(p.xz,herald.xz))*min(1.,herald.w)*(1.-step(.0001,owl.x));
     float near_=smoothstep(1.8,5.,distance(p,cameraPosition));
     paint=mix(mix(dye[0],dye[1],sat(.25+s.a+.3*(r-.5))),dye[2],.55*sq(b));
-    paint=mix(paint,part>1.5?dye[1]*vec3(1.1,.8,.6):mix(dye[0],dye[1],sat(.15+.9*run)),there);
+    paint=mix(paint,part==2.?dye[1]*vec3(1.1,.8,.6):mix(dye[0],dye[1],sat(.15+.9*run)),there);
     paint*=(.35+5.2*b)*(1.+.5*glintHit.x);
     size=(.05+.0046*d)*mix(.55+.85*q*q,.9,there)*(.55+.6*b);
     alpha=near_*(.07+b)*(1.-.8*away)*exp(-.014*d);
@@ -240,17 +246,28 @@ export function lanterns(w, trails) {
     float wet=smoothstep(.4,-1.,texture(land,toMap(p)).g);
     alpha*=1.-wet*step(.14,r)*(1.-there);
     p.y+=.02;
+    veil=.5*solid;
+    size=mix(size,roost.w*(part>3.5?mix(.15,.25,owl.y):.14),solid);
   `,
     {
       order: 12,
-      code: flight,
+      code: flight + 'varying float veil;',
       fragment: /* glsl */ `
       float r2=dot(st,st);
       float k=exp(-r2*60.)*1.6+.2*exp(-r2*9.)+.045*exp(-r2*3.)-.0022;
-      gl_FragColor=vec4(paint,max(0.,k)*alpha*smoothstep(1.,.8,r2));
+      // Inside the owl they are its body too, and hide what is behind.
+      float body=veil*max(0.,1.-r2);
+      gl_FragColor=vec4(paint*(max(0.,k)*alpha*smoothstep(1.,.8,r2)+.1*body),body);
     `,
     },
-  ).layers.enable(1);
+  );
+  layers.enable(1);
+  material.fragmentShader = 'varying float veil;' + material.fragmentShader;
+  material.setValues({
+    blending: T.CustomBlending,
+    blendSrc: T.OneFactor,
+    blendDst: T.OneMinusSrcAlphaFactor,
+  });
   // The last two seconds of a flight, as film would keep them: a line where
   // the lantern was lit and nothing in between.
   const strip = new T.PlaneGeometry(1, 1, 26, 1);
