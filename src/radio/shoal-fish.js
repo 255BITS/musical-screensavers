@@ -7,6 +7,9 @@ import { SEA, litGLSL, seaGLSL } from './shoal-water.js';
 const [golden, silver] = crowd;
 const total = golden.all + silver.all;
 
+// How much of their full color the burst brings out, for as long as it lasts.
+const vividGLSL = 'float vivid(){return smoothstep(0.,.08,ball.w)*(1.-smoothstep(1.1,1.6,ball.w));}';
+
 // Every small fish, wherever it is.
 const schoolGLSL = /* glsl */ `
 ${whaleGLSL}
@@ -15,6 +18,7 @@ ${leapGLSL}
 uniform vec4 currentPlan;
 uniform vec4 turnOf; // seconds of rain, meeting, beat, rush
 uniform vec4 ball; // how many are in it, how tight, turn, seconds since it burst
+${vividGLSL}
 uniform vec4 spout_,fall_; // where the whale blows; which way it flew
 varying vec3 big;
 varying float held;
@@ -258,9 +262,13 @@ vec3 swim(vec3 local){
       held=1.-smoothstep(0.,.35,t);
     }
   }
-  float inBall=smoothstep(0.,1.,sat(1.7*ball.x-.7*lot)),glint=1.;
-  if(inBall>0.){
+  float inBall=0.,glint=1.;
+  if(ball.x>0.){
     ballSeat(kind,j,all,lot,sp,sf,sn,sl);
+    // After the burst the farthest turn back first, so that the new shape
+    // closes on all sides at once.
+    float order=mix(lot,sat(.12*lot+.2*distance(sp,path)),smoothstep(0.,.2,ball.w));
+    inBall=smoothstep(0.,1.,sat(1.7*ball.x-.7*order));
     path=mix(path,sp,inBall)+cross(vec3(0.,0.,1.),sp-path)*.45*inBall*(1.-inBall);
     dir=normalize(mix(dir,sf,inBall)+1e-4);
     outward=mix(outward,sn,inBall);
@@ -290,6 +298,12 @@ vec3 swim(vec3 local){
     coat=mix(coat,there*(.85+.3*luck),inBody);
   }
   coat=mix(coat,kind==0?mix(dye[1],dye[0],luck):mix(vec3(.8,.93,1.),dye[2],luck),max(inBall,max(inWhale,inWorm)));
+  if(ball.w>0.){
+    // Thrown out they show their full colors.
+    vec3 full=kind==0?mix(dye[1],dye[0],luck):mix(dye[2],vec3(.13,.5,1.),.7)*(.7+.4*luck);
+    full=max(vec3(0.),mix(vec3(dot(full,vec3(.3333))),full,kind==0?1.65:1.3));
+    coat=mix(coat,full,vivid());
+  }
   paint=coat*glint;
   kindOf=float(kind);
   alpha=mix(smoothstep(-10.,1.5,path.z),1.,held);
@@ -315,7 +329,7 @@ export function school(w) {
   `,
     {
       code: schoolGLSL,
-      fragmentCode: `varying vec3 big;varying float held;varying float kindOf;uniform vec4 leap_;${seaGLSL}${litGLSL}`,
+      fragmentCode: `varying vec3 big;varying float held;varying float kindOf;uniform vec4 leap_,ball;${vividGLSL}${seaGLSL}${litGLSL}`,
       fragment: /* glsl */ `
       vec3 n=normalize(cross(dFdx(at),dFdy(at)));
       if(dot(n,cameraPosition-at)<0.)n=-n;
@@ -342,6 +356,7 @@ export function school(w) {
       // In the air the moon draws round the edge of them all.
       float edge=1.-abs(dot(normalize(big),normalize(cameraPosition-at)));
       c+=held*leap_.w*(paint*.22+vec3(.5,.72,1.)*(.12+paint)*pow(edge,2.5)*1.5);
+      if(ball.w>0.)c=max(vec3(0.),mix(vec3(dot(c,vec3(.3,.5,.2))),c,1.+.25*vivid()));
       gl_FragColor=vec4(mix(deep(at-cameraPosition),c,.2+.8*alpha),1.);
     `,
     },

@@ -150,11 +150,26 @@ export function shoal(models, seed) {
         gape = near * (man.worm > 0.5 ? 0.3 + 0.3 * sin(5 * t) : 0.35);
       }
       if (s.ball > 0 && !still) {
-        // They race round the ball, one on each side.
+        // They race round the ball, one on each side. The tighter it winds, the
+        // more their ring faces us, and the middle of the whirl stays clear.
         const q = s.spun + (side * PI) / 2,
-          r = mix(3.2, 2.3, s.wound);
-        spot.set(hand * r * cos(q), -0.4 + 0.45 * r * sin(q - 1), -1.1 + 0.9 * r * sin(q));
-        hold(spot, ease(s.ball), hand > 0 ? q + PI / 2 : PI / 2 - q, 0.4 * cos(q - 1), 0.42);
+          r = mix(3.2, 2.3, s.wound),
+          face = smooth(0.2, 0.6, s.wound),
+          high = r * mix(0.45, 0.8, face),
+          lag = 1 - face,
+          deep = r * mix(0.9, 0.2, face);
+        spot.set(hand * r * cos(q), -0.4 + high * sin(q - lag), -1.1 + 1.3 * face + deep * sin(q));
+        // They look along their way, without a jump from one turn to the next.
+        const round = hand > 0 ? q + PI / 2 : PI / 2 - q,
+          along = Math.atan2(deep * cos(q), -hand * r * sin(q)),
+          climb = Math.atan2(high * cos(q - lag), Math.hypot(r * sin(q), deep * cos(q)));
+        hold(
+          spot,
+          ease(s.ball),
+          mix(round, along + 2 * PI * Math.round((round - along) / (2 * PI)), face),
+          mix(0.4 * cos(q - 1), climb, face),
+          0.42,
+        );
       }
       const eye = ease(s.eye);
       if (side > 0 && eye > 0) {

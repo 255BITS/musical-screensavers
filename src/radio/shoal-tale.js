@@ -208,12 +208,18 @@ export class Tale {
     // It draws the sea down, and throws it up.
     const b = s.burst;
     s.heave = b
-      ? mix(-0.5, 0.75 * this.force * exp(-2.6 * b) * cos(3.4 * b), smooth(0, 0.12, b))
+      ? mix(
+          -0.5 * s.wound,
+          0.75 * this.force * exp(-2.6 * b) * cos(3.4 * b) * smooth(1.6, 1.1, b),
+          smooth(0, 0.12, b),
+        )
       : -0.5 * s.wound;
     // Its size is for this one visit.
     if (busy || this.name === 'calm') this.grown = 0;
     s.grown += (this.grown - s.grown) * (1 - exp(-1.5 * dt));
-    if (!s.ball && b > 1.6) s.burst = this.last.state.burst = s.heave = 0;
+    // Nobody is in the ball any more, so it unwinds unseen.
+    if (!s.ball && b > 1.6)
+      s.burst = this.last.state.burst = s.heave = s.wound = this.last.state.wound = 0;
     if (!s.ball) s.spun = this.last.state.spun = 0;
     return near && !this.still;
   }
