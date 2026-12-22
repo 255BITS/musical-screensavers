@@ -73,6 +73,12 @@ test('Lava and Julia can alternate on the software renderer without sharing stat
       reverb: zero,
       tideIn: zero,
       tideOut: zero,
+      cache: {},
+      gradient: (x0, y0, x1, y1, ...tints) => {
+        const g = c.createLinearGradient(x0, y0, x1, y1);
+        tints.forEach((tint, i) => g.addColorStop(i / (tints.length - 1), tint));
+        return g;
+      },
     };
     const spiral = { ...row, a: field(), v: zero };
     for (let t = 0; t < 4; t++) {
@@ -82,7 +88,7 @@ test('Lava and Julia can alternate on the software renderer without sharing stat
         [julia, spiral],
       ]) {
         c.clearRect(-288, -162, 576, 324);
-        scene({ ...values, t });
+        scene({ ...values, t, clock: t });
         const data = c.getImageData(0, 0, 576, 324).data;
         assert.ok(data.some((x, i) => i % 4 === 3 && x > 180));
       }

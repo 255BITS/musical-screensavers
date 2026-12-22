@@ -9,7 +9,7 @@ const wide = 44,
 const ink = (light, kind = 0, lamp = 0) =>
   `rgb(${Math.round(255 * light)},${Math.round(255 * kind)},${Math.round(255 * lamp)})`;
 
-export function city(seed, side) {
+export function* city(seed, side) {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 768;
@@ -244,6 +244,7 @@ export function city(seed, side) {
     }
   }
 
+  yield;
   // The far quarters are pale. Lower toward the ends of the town.
   c.globalAlpha = 0.5;
   for (let i = -7; i < 8; i++) {
@@ -254,6 +255,7 @@ export function city(seed, side) {
     else dome(x, 1.6 + 2.6 * fall, 0.5 + 0.5 * rng());
   }
   c.globalAlpha = 1;
+  yield;
   for (const k of [-1, 1]) {
     let x = 7.6;
     for (let i = 0; i < 4; i++) {
@@ -265,6 +267,7 @@ export function city(seed, side) {
       x += w + 0.25;
     }
   }
+  yield;
   // The palace: four towers, three domes, a gate as high as a house.
   for (const k of [-1, 1]) {
     minaret(k * 6.9, 13.4, 0.36);
@@ -289,12 +292,14 @@ export function city(seed, side) {
     lanterns(k * 11.4, 4.7, k * 16, 3.8, 0.9);
     lanterns(k * 2.7, 5.4, k * 6.9, 6.4, 0.9);
   }
+  yield;
   // Gardens at the water.
   for (let i = 0; i < 17; i++) {
     const x = -20 + 2.5 * i + 1.3 * (rng() - 0.5);
     if (Math.abs(x) < 2.2) continue;
     palm(x, 2.3 + 2.6 * rng() + (Math.abs(x) > 15 ? 1.4 : 0), (rng() - 0.5) * 1.3);
   }
+  yield;
   for (let i = 0; i < 70; i++) {
     const x = -21 + 42 * rng(),
       r = 0.2 + 0.3 * rng();

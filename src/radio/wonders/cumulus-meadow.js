@@ -32,7 +32,7 @@ const meadowGLSL = /* glsl */ `
 `;
 
 const headFragment = /* glsl */ `
-  float r=length(st),a=atan(st.y,st.x),kind=paint.x,ph=paint.y;
+  float r=length(st),a=atan(st.y,st.x),kind=paint.x,ph=floor(paint.y*4096.+.5)/4096.;
   float px=fwidth(r)*1.1+.001;
   // Light comes through the petals when the sun is behind them.
   vec3 through=sunTint*(.62+.4*st.y)+skyTint*.5;

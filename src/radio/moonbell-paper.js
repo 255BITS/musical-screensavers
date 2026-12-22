@@ -2,24 +2,27 @@ import { TAU, clamp, mix, smooth } from '../random.js';
 
 const { sin, cos, abs, sqrt, PI } = Math;
 const pearl = '#ffe3cf',
+  light = '#9fe8ec', // the water she is made of
   moonlit = '#f6f0df';
 
 // The moonbell scene on paper: the bell of a jelly becomes the gown of a dancer,
-// closes into a moon and opens again.
+// and a moon closes round her in which she dances on, until all is a jelly again.
 export function moonbell(s) {
   const { c, t, w, h, clock, rect, gradient, spot, oval, colors, m, a, b, punch, lightBands } = s;
   rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#0b4d6666', '#14194a88', '#0d0420aa'));
   spot(-0.4 * w, -h, 1.2 * h, '#0aa0b04a');
   const time = clock % 40;
-  const gown = smooth(6, 9, time) * (1 - smooth(25, 27.5, time)),
+  const gown = smooth(6, 9, time) * (1 - smooth(37, 39.5, time)),
     moon = smooth(26.5, 30, time) * (1 - smooth(36.5, 40, time));
   // Every six seconds she turns, and the gown flies.
   const flare = gown * smooth(0, 1, clamp(sin((TAU * (time - 9)) / 6) * 1.6));
   c.save();
-  c.translate(40 * sin(0.28 * t), 16 * sin(0.7 * t) + 40 * moon);
-  c.scale(1.15, 1.15);
-  const swell = 1 + 0.06 * sin(1.7 * t) * (1 - moon) + 0.08 * punch[0] * (1 - moon);
+  c.translate(40 * sin(0.28 * t), 16 * sin(0.7 * t) + 20);
+  c.scale(1.25, 1.25);
+  const swell = 1 + 0.06 * sin(1.7 * t) + 0.08 * punch[0];
   spot(0, 20, 420, colors[1] + '50');
+  if (moon > 0.02) globe(s, moon, smooth(28, 38, time));
+  c.scale(1 - 0.36 * moon, 1 - 0.36 * moon);
 
   // From the crown (u = 0) to the hem (u = 1): half width and height.
   const outline = (u) => {
@@ -28,32 +31,26 @@ export function moonbell(s) {
       14 + mix(150, 270, flare) * (0.2 * smooth(0, 0.2, u) + 0.8 * u ** 1.3),
       -30 + mix(265, 120, flare) * u ** mix(1, 1.4, flare),
     ];
-    const globe = [185 * sin(PI * u), -40 - 185 * cos(PI * u)];
-    return [0, 1].map((i) => mix(mix(bell[i], dress[i], gown), globe[i], moon));
+    return [0, 1].map((i) => mix(bell[i], dress[i], gown));
   };
   const [wide, low] = outline(1);
-  const threads = 1 - moon;
-  if (threads > 0.02) {
-    c.globalAlpha = threads;
-    for (let i = 0; i < 46; i++) {
-      const q = (PI * (i + 0.5)) / 46,
-        x = wide * cos(q),
-        y = low + 16 * sin(q),
-        length = mix(210 + 70 * a[i][0], 60, gown);
-      c.beginPath();
-      c.moveTo(x, y);
-      for (let j = 1; j <= 12; j++) {
-        const k = j / 12;
-        c.lineTo(
-          x * (1 + 0.35 * flare * k) + k * 26 * (1 - 0.6 * gown) * sin(5 * k - 1.6 * t + i * 0.7 + b[i][0]),
-          y + length * k * (1 - 0.5 * flare),
-        );
-      }
-      c.strokeStyle = colors[i % 3] + '90';
-      c.lineWidth = 1.2 + 2 * m[i % 12];
-      c.stroke();
+  for (let i = 0; i < 46; i++) {
+    const q = (PI * (i + 0.5)) / 46,
+      x = wide * cos(q),
+      y = low + 16 * sin(q),
+      length = mix(210 + 70 * a[i][0], 60, gown);
+    c.beginPath();
+    c.moveTo(x, y);
+    for (let j = 1; j <= 12; j++) {
+      const k = j / 12;
+      c.lineTo(
+        x * (1 + 0.35 * flare * k) + k * 26 * (1 - 0.6 * gown) * sin(5 * k - 1.6 * t + i * 0.7 + b[i][0]),
+        y + length * k * (1 - 0.5 * flare),
+      );
     }
-    c.globalAlpha = 1;
+    c.strokeStyle = colors[i % 3] + '90';
+    c.lineWidth = 1.2 + 2 * m[i % 12];
+    c.stroke();
   }
   if (gown > 0.02) dancer(s, gown, flare);
 
@@ -62,15 +59,14 @@ export function moonbell(s) {
     const [x, y] = outline(abs(i) / 40);
     c.lineTo(i < 0 ? -x : x, y);
   }
-  for (let i = 40; i >= -40 && moon < 0.98; i--)
-    c.lineTo((wide * i) / 40, low + (1 - moon) * (18 * sqrt(1 - (i / 40) ** 2) + 7 * sin(1.3 * i + 2 * t)));
+  for (let i = 40; i >= -40; i--)
+    c.lineTo((wide * i) / 40, low + 18 * sqrt(1 - (i / 40) ** 2) + 7 * sin(1.3 * i + 2 * t));
   c.closePath();
   c.fillStyle = gradient(0, -240, 0, 240, colors[0] + '60', colors[1] + '80', colors[1] + 'b0');
   c.fill();
   c.strokeStyle = colors[1];
   c.lineWidth = 3;
   c.stroke();
-  c.globalAlpha = 1 - moon;
   for (let i = -7; i <= 7; i++) {
     c.beginPath();
     for (let j = 0; j <= 16; j++) {
@@ -90,8 +86,6 @@ export function moonbell(s) {
     const [x, y] = outline(mix(0.4, 0.62, gown));
     oval(0.55 * x * cos(q), y + 0.13 * x * sin(q), 38, mix(18, 24, gown), pearl + 'c0', 5);
   }
-  c.globalAlpha = 1;
-  if (moon > 0.02) globe(s, moon, smooth(28, 36, time));
   c.restore();
 }
 
@@ -109,8 +103,8 @@ function dancer({ c, t, oval, colors }, gown, flare) {
   c.translate(0, -30);
   c.scale(gown, gown);
   // Legs, one drawn up in the turn.
-  limb([-6, 0, -8, 130, 0, 262], 15, pearl);
-  limb([6, 0, 10 + 80 * flare, 110 - 40 * flare, 6, 250 - 110 * flare], 15, pearl);
+  limb([-6, 0, -8, 130, 0, 262], 15, light);
+  limb([6, 0, 10 + 80 * flare, 110 - 40 * flare, 6, 250 - 110 * flare], 15, light);
   // Arms between a crown over her head and a wide open pair.
   const up = (0.5 + 0.5 * sin(0.9 * t)) * (1 - flare);
   for (const side of [-1, 1])
@@ -124,7 +118,7 @@ function dancer({ c, t, oval, colors }, gown, flare) {
         mix(mix(-112, -226, up), -84, flare),
       ],
       10,
-      pearl,
+      light,
     );
   c.beginPath();
   c.moveTo(-27, -104);
@@ -137,30 +131,35 @@ function dancer({ c, t, oval, colors }, gown, flare) {
   c.quadraticCurveTo(-26, -50, -27, -104);
   c.fillStyle = colors[1];
   c.fill();
-  limb([0, -104, 0, -120, 0, -134], 11, pearl);
-  oval(0, -188, 11, 11, colors[2]);
-  oval(0, -158, 19, 24, colors[2]);
-  oval(0, -151, 15, 20, pearl);
+  c.lineWidth = 2;
+  c.strokeStyle = '#d8fbff';
+  c.stroke();
+  limb([0, -104, 0, -120, 0, -134], 11, light);
+  oval(0, -188, 11, 11, pearl);
+  oval(0, -158, 19, 24, pearl);
+  oval(0, -151, 15, 20, light);
   c.restore();
 }
 
-function globe({ c, oval }, shown, turned) {
+function globe({ c, oval, colors }, shown, turned) {
   c.save();
   c.globalAlpha = shown;
-  c.translate(0, -40);
-  oval(0, 0, 185, 185, '#10203c');
+  c.translate(0, -30);
+  c.scale(0.7 + 0.32 * shown, 0.7 + 0.32 * shown);
+  oval(0, 0, 250, 250, '#10203c');
+  oval(0, 0, 250, 250, colors[0], 4);
   // The lit part lies between the edge and the line of the shadow.
-  const line = 185 * cos(PI * turned);
+  const line = 250 * cos(PI * turned);
   c.beginPath();
-  c.arc(0, 0, 185, -PI / 2, PI / 2);
-  c.ellipse(0, 0, abs(line), 185, 0, PI / 2, -PI / 2, line > 0);
+  c.arc(0, 0, 250, -PI / 2, PI / 2);
+  c.ellipse(0, 0, abs(line), 250, 0, PI / 2, -PI / 2, line > 0);
   c.closePath();
   c.fillStyle = moonlit;
   c.fill();
   c.clip();
   for (let i = 0; i < 13; i++) {
-    const r = 165 * sqrt((i + 0.5) / 13),
-      size = i % 4 ? 12 + 3 * (i % 3) : 46;
+    const r = 225 * sqrt((i + 0.5) / 13),
+      size = i % 4 ? 15 + 4 * (i % 3) : 60;
     oval(r * cos(2.4 * i), r * sin(2.4 * i), size, size * 0.9, '#9fa9bd' + (i % 4 ? 'b0' : '70'));
   }
   c.restore();

@@ -1,4 +1,7 @@
+import { ferro } from './ferro-paper.js';
+import { guest } from './kin-paper.js';
 import { garden } from './calyx-paper.js';
+import { murmuration } from './starling-paper.js';
 import * as wonders from './wonders/paper/index.js';
 import * as afterimages from './afterimages-sketches.js';
 import * as abstracts from './light-sketches.js';
@@ -16,7 +19,9 @@ import { stardust } from './stardust-paper.js';
 import * as reef from './reef-sketches.js';
 import { octopus } from './octopus-paper.js';
 import { medusa } from './medusa-paper.js';
-import { roost, shoaling, winding, caravan, satellites, transit } from './encounters.js';
+import { shoal } from './shoal-paper.js';
+import { train } from './dunes-paper.js';
+import { winding, caravan, satellites, transit } from './encounters.js';
 import { silks } from './silks-sketch.js';
 import { terrain } from './terrain-paper.js';
 import { TAU, smooth, clamp, mix } from '../random.js';
@@ -117,205 +122,6 @@ function rings({ stroke: touch, c, t, m, v, a, b, d, oval, spot, gradient, color
   moon(false, true);
 }
 
-function ocean({ w, h, rect, gradient, spot }) {
-  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#0a7d964a', '#09334c83', '#0109169a'));
-  spot(0.48 * w, -h, 1.28 * h, '#06bdbb64');
-}
-
-function shoal(s) {
-  ocean(s);
-  const { t, c, m, a, b, d, colors, oval, punch, wash, mass } = s;
-  const { course, hand, space, tilt, below } = shoaling(s.design);
-  c.save();
-  c.rotate(tilt);
-  c.scale(hand, 1);
-  if (course === 1) {
-    for (let j = 0; j < 176; j++) {
-      const u = frac(0.73317 * j + 0.078 * t + 0.041 * b[j][1]);
-      const y = 480 - 960 * u;
-      const x =
-        (47 + 22 * a[j][0] + 0.048 * abs(y)) * cos(2.31 * j + 0.012 * y - 0.84 * t) +
-        36 * sin(0.008 * y + 0.33 * t) +
-        16 * d[j][2];
-      const r = (2.1 + 6 * frac(0.417 * j) ** 4) * (1 + 0.21 * punch[2]);
-      c.globalAlpha = 0.41 * sin(PI * u);
-      oval(x, y, r, r * 0.86, '#a6faff', 1.2);
-      oval(x + 0.27 * r, y - 0.46 * r, 0.25 * r, 0.21 * r, '#ffffff');
-    }
-    c.globalAlpha = 1;
-  }
-  for (let i = 0; i < 976; i++) {
-    const j = i & 511;
-    const angle = TAU * frac(i * 0.618034) + t * (course ? 0.36 : 0.32) + 0.43 * d[j][0];
-    const swim = s.stroke,
-      path = 0.5 + 0.49 * cos(angle);
-    const dist = 493 + 19 * swim.part(0, path, angle / TAU) + 126 * a[j][1] + 63 * b[j][2];
-    const side = i % 2 ? 1 : -1;
-    const layer = 0.61 * b[j][0] + 0.59 * d[j][2];
-    const ca = cos(angle),
-      sa = sin(angle);
-    const scale = Math.max(2, 9 + 5.4 * sa + 4 * a[j][2] + 2.6 * m[i % 12] + 1.4 * mass[1]);
-    let x, y, dx, dy;
-    if (course === 1) {
-      const rise = 2 * angle + 1.87 * layer - 0.43 * t;
-      const h = 2.24 * layer + 0.66 * sin(rise);
-      const radius = dist * 0.61 + 58 * h + 16 * h * h + 70 * space;
-      const slope = (58 + 32 * h) * 1.32 * cos(rise);
-      const pitch = below ? 0.42 : -0.45;
-      x = radius * ca;
-      y = radius * sa * pitch - 92 * h;
-      dx = slope * ca - radius * sa;
-      dy = pitch * (slope * sa + radius * ca) - 121.44 * cos(rise);
-    } else if (course === 2) {
-      x = side * (273 + space * 106 + dist * 0.52 * ca);
-      y = 112 * layer + 94 * sin(2 * angle + 0.24 * t) + 75 * side * sin(0.31 * t + 1.12);
-      dx = -side * dist * 0.52 * sa;
-      dy = 188 * cos(2 * angle + 0.24 * t);
-    } else {
-      x = dist * ca + 83 * sin(t * 0.29);
-      y = 167 * sin(2 * angle + 0.34 * t) + 151 * layer;
-      dx = -dist * sa;
-      dy = 334 * cos(2 * angle + 0.34 * t);
-    }
-    c.save();
-    c.translate(x, y);
-    c.rotate(Math.atan2(dy, dx) + 0.29 * a[j][3] + 0.56 * swim.part(1, path, angle / TAU));
-    c.scale(scale, scale);
-    const flick =
-      (0.42 * swim.part(2, path, angle / TAU) + 0.12 + 0.09 * punch[1] + 0.07 * wash[0]) * sin(10 * t + j);
-    c.beginPath();
-    c.moveTo(0.81, 0);
-    c.quadraticCurveTo(0.27, -0.61, -0.69, 0);
-    c.lineTo(-1.29, -0.37 + flick);
-    c.lineTo(-1.09, flick);
-    c.lineTo(-1.29, 0.37 + flick);
-    c.lineTo(-0.69, 0);
-    c.quadraticCurveTo(0.27, 0.57, 0.81, 0);
-    c.fillStyle = !(i % 11) || (course === 2 && side < 0 && i % 6) ? colors[2] : colors[(i >> 1) % 2];
-    c.fill();
-    if (scale > 12) oval(0.41, -0.05, 0.065, 0.065, '#11233d');
-    c.restore();
-  }
-  c.restore();
-}
-
-function murmuration({
-  stroke: touch,
-  c,
-  w,
-  h,
-  t,
-  m,
-  a,
-  b,
-  d,
-  gradient,
-  oval,
-  rect,
-  line,
-  spot,
-  design,
-  punch,
-  mass,
-  tideOut,
-}) {
-  const { light, flock, sun, lighthouse, speed, season } = roost(design);
-  const night = light === 2;
-  const sky = night
-    ? ['#0a113c', '#584888', '#6dcdcc']
-    : light === 1
-      ? ['#477eb0', '#e88db4', '#ffebae']
-      : ['#622679', '#ec7063', '#ffda77'];
-  const sx = sun * 1740,
-    sy = night ? -147 : 38;
-  const horizon = h * 0.52;
-  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, horizon, ...sky));
-  if (night)
-    for (let i = 0; i < 414; i++) {
-      const x = (frac(i * 0.7721 + 0.39 * a[i][3]) - 0.5) * 3 * w;
-      const y = -h * 1.41 * frac(i * 0.381 + 0.37 * b[i][1]);
-      oval(x, y, 1.3, 1.3, '#cbcde9a9');
-    }
-  spot(sx, sy, 275, night ? '#cffaff51' : '#ffd963ab');
-  oval(sx, sy, night ? 69 : 98, night ? 69 : 98, night ? '#c5efff' : ivory);
-  if (night && season < 0.35) oval(sx - 44 - 29 * season, sy + 11, 63, 62, '#374673');
-  rect(-2 * w, horizon, 4 * w, 2 * h, gradient(0, horizon, 0, h, night ? '#252b59' : '#cf5f52', '#0d1134'));
-  const hills = night ? ['#24365f', '#182649', '#101b38', ink] : ['#b4524b', '#753246', '#43213c', ink];
-  for (let i = 0; i < 4; i++) {
-    c.beginPath();
-    c.moveTo(-2 * w, horizon);
-    for (let j = 0; j < 181; j++) {
-      const x = (j / 180 - 0.5) * 4 * w;
-      const y = 54 * sin(x * 0.018 + 0.61 * i) + 32 * cos(0.026 * x) + 31 * a[j][1];
-      c.lineTo(x, horizon - (127 + y) * (1 - i * 0.239));
-    }
-    c.lineTo(2 * w, horizon);
-    c.closePath();
-    c.fillStyle = hills[i];
-    c.fill();
-  }
-  const x0 = lighthouse * 1580;
-  if (light > 0) {
-    c.save();
-    c.translate(x0, horizon);
-    c.beginPath();
-    c.moveTo(-29, 0);
-    c.lineTo(-12, -155);
-    c.lineTo(12, -155);
-    c.lineTo(29, 0);
-    c.fillStyle = ink;
-    c.fill();
-    oval(0, 0, 126, 33, ink);
-    rect(-21, -155, 42, 5, ink);
-    rect(-12, -173, 24, 19, ink);
-    line(-17, -173, 0, -188, ink, 6);
-    line(17, -173, 0, -188, ink, 6);
-    const beam = 432 * sin(0.49 * t + 0.43 * season + 0.09 * tideOut[3]);
-    c.fillStyle = gradient(0, 0, beam || 1, 0, '#ffc9806e', '#ffc98000');
-    c.beginPath();
-    c.moveTo(0, -164);
-    c.lineTo(beam, -132);
-    c.lineTo(beam, -196);
-    c.fill();
-    spot(0, -164, 51, '#ffd992cf');
-    rect(-9, -170, 18, 12, ivory);
-    c.restore();
-  }
-  for (let j = 0; j < 184; j++) {
-    const y = frac(j * 0.13441);
-    const x = sx + sin(0.91 * t + 0.76 * j) * 61 + 46 * b[j][2];
-    line(x - 61, horizon + 333 * y, x + 32, horizon + 333 * y, night ? '#9ac8fc89' : '#ffc85775', 3);
-    if (light > 0) {
-      const tx = x0 + 31 * sin(0.86 * t + 0.53 * j) + 34 * a[j][3];
-      line(tx - 17, horizon + 234 * y, tx + 14, horizon + 234 * y, '#ffbe6155', 1.72);
-    }
-  }
-  const phase = t * speed * 0.32;
-  for (let i = 0; i < 2532; i++) {
-    const j = i & 511;
-    const g = frac(i * 0.618033);
-    const q = (g - 0.5) * 6.7 + 0.59 * a[j][1];
-    const wing = i % 2 ? 1 : -1;
-    const turn = wing * 0.81 * q + phase + 0.31 * tideOut[0];
-    const angle = g * TAU + 0.93 * phase + 0.19 * a[j][1];
-    const swell = 1 + 0.17 * sin(3 * angle - 0.74 * phase) + 0.12 * tideOut[1];
-    let x = 1.78 * q + 1.1 * sin(turn),
-      y = 0.61;
-    if (flock === 2) {
-      x = 3.74 * cos(angle) * swell;
-      y += 1.94 * sin(angle) * swell + 0.53 * cos(2 * angle + phase);
-    } else if (flock === 1) y += wing * (0.64 + 0.54 * sin(phase * 0.51)) + 0.97 * sin(turn);
-    else y += 1.07 * sin(phase + 0.58 * q) + 0.62 * cos(0.92 * phase + q);
-    const spread = 91 + 31 * touch.part(0, g, g) + 44 * m[j % 12] + 41 * cos(q + 0.31 * t) + 20 * mass[0];
-    x = x * 126 + spread * a[j][2] + 59 * b[j][1];
-    y = -126 * y - 29 * touch.part(1, g, g) * wing + spread * b[j][0] + 43 * d[j][3];
-    const flap =
-      (3.51 + 2.47 * m[j % 12] + 0.86 * punch[j % 3]) * sin(10 * t + i + 2.24 * touch.part(2, g, g));
-    line(x - 4.6, y + flap, x, y, ink, 1.96);
-    line(x, y, x + 4.6, y + flap, ink, 1.96);
-  }
-}
-
 function dunes({
   stroke: touch,
   c,
@@ -334,6 +140,7 @@ function dunes({
   design,
   wash,
   punch,
+  clock,
 }) {
   const plan = caravan(design),
     night = plan.hour === 1,
@@ -412,13 +219,17 @@ function dunes({
     c.lineWidth = 1.9 + 1.24 * punch[2];
     c.stroke();
   }
-  for (let j = 7; j >= 0; j--) {
+  for (let j = 7; j > 0; j--) balloon(j);
+  // The large one makes room when one looks from above.
+  const over = train(c, { w, h, t, clock, side: plan.side, night, dusk, punch });
+  balloon(0);
+  function balloon(j) {
     c.save();
     const near = !j || (j === 1 && plan.two);
     const cx = near ? (j ? -246 : plan.two ? 192 : 115) * plan.side : 804 * b[j][1];
     c.translate(
       cx + 79 * sin(0.136 * t + j),
-      near ? -161 + 26 * sin(t * 0.36 + j) - 42 * plan.rise : -145 + 94 * d[j][2] + 32 * cos(t * 0.39 + j)
+      near ? -161 + 26 * sin(t * 0.36 + j) - 42 * plan.rise - (j ? 0 : 1.6 * h * over) : -145 + 94 * d[j][2] + 32 * cos(t * 0.39 + j)
     );
     const scale = j === 0 ? 1 : near ? 0.83 : 0.239 + 0.114 * a[j][2];
     c.scale(scale, scale);
@@ -764,54 +575,6 @@ function metropolis({ stroke: touch, t, w, h, m, lightBands, rect, gradient, a, 
   }
 }
 
-function ferro({ stroke: touch, c, t, m, a, b, d, oval, gradient, bead, colors }) {
-  c.rotate(0.123 * t);
-  c.scale(1.24, 1);
-  for (let j = 0; j < 92; j++) {
-    const u = TAU * frac(j * 0.61803);
-    const r = 414 + 96 * a[j][2] + 91 * d[j][1];
-    bead(r * sin(u), r * cos(u), 13 + 11 * b[j][1], colors[j % 3]);
-  }
-  for (let i = 0; i < 7; i++) {
-    c.beginPath();
-    for (let j = 0; j <= 384; j++) {
-      const index = j % 384,
-        theta = (TAU * j) / 384;
-      const pulse = m[Math.floor(index / 32)];
-      const k = index % 12;
-      const lag = i / 8,
-        sector = theta / TAU;
-      const spikes = Math.pow(0.5 + 0.5 * cos(0.83 * touch.part(1, lag, sector) + theta * 31 + 1.41 * t), 9);
-      const r =
-        (299 - 34 * i) *
-        (1 +
-          (0.18 + 0.117 * touch.part(2, lag, sector) + 0.21 * pulse) * spikes +
-          0.074 * touch.part(0, lag, sector) * sin(theta * 3) +
-          0.16 * sin(theta * 3 + 1.21 * t + i * 0.689) +
-          0.083 * cos(7 * theta + i - 0.37 * t) +
-          0.013 * d[k][1]);
-      c.lineTo(r * cos(theta), r * sin(theta));
-    }
-    c.closePath();
-    c.fillStyle = gradient(
-      -181 + i * 23,
-      -263 + i * 28,
-      104,
-      261 - i * 27,
-      colors[i % 3],
-      ink,
-      ivory,
-      ink,
-      colors[(i + 1) % 3]
-    );
-    c.fill();
-    c.lineWidth = 2.3;
-    c.strokeStyle = '#c6e5ff';
-    c.stroke();
-  }
-  oval(0, 0, 16, 16, ivory);
-}
-
 // A ring meets at 0 and 1. The most recent row lives at the centre,
 // with the same split into bass and treble as the WebGL helix. A fast
 // change of pitch cannot rewrite the history of the entire coil.
@@ -965,6 +728,11 @@ export const sketches = {
   silks,
   prism,
   ferro,
-  helix,
+  helix(frame) {
+    frame.c.save();
+    helix(frame);
+    frame.c.restore();
+    guest(frame);
+  },
   terrain,
 };

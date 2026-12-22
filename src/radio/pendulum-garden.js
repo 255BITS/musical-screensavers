@@ -1,15 +1,15 @@
 import * as T from 'three';
 import { uniform } from '../world.js';
-import { backdrop, batch, scatter, sheet } from './stage.js';
+import { backdrop, batch, sheet } from './stage.js';
 import { boughGLSL } from './pendulum-tale.js';
 
 // A garden on a spring morning, at noon, or at dusk: the light above, the
 // light at the horizon, the grass, the sun.
 const hours = [
-  [0x3f8be0, 0xffcf8a, 0x3f8f1c, 0xffc070],
-  [0x2a80ea, 0xbfe6ff, 0x4aa51a, 0xffeeb8],
-  [0x4334a8, 0xff7f74, 0x1f6b48, 0xff9450],
-  [0x1f8fb8, 0xffd29a, 0x2c8f3a, 0xffca80],
+  [0x58a8ee, 0xffeccc, 0x4a9a1e, 0xffd498],
+  [0x3189e4, 0xdcf2ff, 0x4aa51a, 0xfff0c0],
+  [0x6a6cd8, 0xffc2ae, 0x2f8a56, 0xffb27c],
+  [0x2fa0cc, 0xffecd0, 0x3a9434, 0xffd498],
 ];
 
 export const airGLSL = /* glsl */ `
@@ -19,7 +19,7 @@ vec3 airAt(vec3 d){
   vec3 c=mix(hour[1],hour[0],smoothstep(.0,.65,d.y));
   float sun=max(dot(d,normalize(SUN*vec3(1.,.42,1.))),0.);
   c+=hour[3]*(.55*pow(sun,6.)+1.6*pow(sun,60.));
-  return mix(hour[2]*(.55+.5*sat(1.+d.y)),c,smoothstep(-.12,.1,d.y));
+  return mix(hour[2]*(.5+.4*sat(1.+d.y))+hour[1]*.12,c,smoothstep(-.12,.1,d.y));
 }
 // What lacquer sees: the garden and a bright window of sky over it.
 vec3 mirrored(vec3 d){
@@ -43,68 +43,55 @@ export function garden(w) {
     w,
     /* glsl */ `
     ${airGLSL}
-    float trees(float x,float n){return .5*noise(vec2(x*2.3,n))+.32*noise(vec2(x*5.7,n+3.))+.16*noise(vec2(x*13.,n+7.));}
+    // One ridge of the meadow behind another, down to a valley full of light.
+    float ridge(float x,float k){
+      float h=hash21(vec2(k,salt));
+      return sin(x*(.055+.02*h)/(1.+.16*k)+h*60.)+.5*sin(x*(.13+.03*h)/(1.+.16*k)+h*170.);
+    }
     vec3 sky(vec3 ray,vec2 xy){
-      vec3 d=normalize(ray);
-      vec4 veil=fieldAt(neuralA,field1,16,d.xz*1.3+salt+.004*swift);
-      vec3 c=airAt(vec3(d.x,max(d.y,.02),d.z));
-      c=mix(c,vec3(1.,.96,.92),.3*smoothstep(.45,.8,fbm(d.xy*vec2(2.2,5.)+salt))*smoothstep(.02,.3,d.y));
-      float a=atan(d.x,-d.z);
-      // Rows of trees, each paler than the one before it.
-      for(int i=0;i<3;i++){
-        float k=float(i),h=.2-.06*k+(.2-.045*k)*(trees(a+.02*cameraPosition.x/(3.-k),salt+k*9.)-.45);
-        float edge=smoothstep(.022+.006*(2.-k),-.014,d.y-h);
-        vec3 leaf=mix(hour[2]*(.25+1.1*fbm(vec2(a*21.,d.y*24.)+k*5.)*fbm(vec2(a*9.,d.y*13.)+k)),hour[2]*.35+hour[0]*.35+hour[1]*.25,.55-.25*k);
-        c=mix(c,leaf+hour[3]*.09*bell(12.*(d.y-h)),edge);
+      vec3 d=normalize(ray),o=cameraPosition;
+      vec3 c=mix(hour[1],hour[0],smoothstep(.0,.36,d.y));
+      // One low sun, on the left over the hills.
+      vec3 low=normalize(vec3(-.36,.1,-.92));
+      float sun=max(dot(d,low),0.);
+      c+=hour[3]*(.3*pow(sun,10.)+.5*pow(sun,90.)+2.*smoothstep(.9991,.9996,sun));
+      float side=pow(max(dot(normalize(d.xz),normalize(low.xz)),0.),7.);
+      // A few high clouds, drawn out by the wind.
+      c=mix(c,vec3(1.,.97,.93),.28*smoothstep(.5,.85,fbm(d.xy*vec2(1.6,7.)+salt+.004*swift))*smoothstep(.05,.3,d.y));
+      // The hollows are full of morning air.
+      vec3 mist=mix(mix(hour[1],hour[0],.6),hour[3]*1.1,.25*side)*1.1;
+      vec3 front=vec3(0.);
+      float hidden=0.;
+      for(int i=0;i<9;i++){
+        if(hidden>.995)break;
+        float k=float(i),z=-9.-7.5*k-1.9*k*k;
+        float t=(z-o.z)/min(d.z,-1e-3);
+        vec2 q=o.xy+d.xy*t;
+        float up=-9.6+.42*k+.13*k*k+(.7+.16*k)*ridge(q.x+salt*9.,k);
+        // Blades stand up along the crest of the near ones.
+        float blade=k<4.?(.34-.06*k)*pow(noise(vec2(q.x*(7.-k),k*7.)),2.)*(.7+.3*sin(q.x*.7+.8*clock+k)):0.;
+        // Here and there a few round trees on a crest.
+        float wood=k==3.||k==5.||k==6.?smoothstep(.56,.8,noise(vec2(q.x*.07+k*5.3,salt)))*(1.2+.5*k)*(.55+.45*noise(vec2(q.x*(1.5-.12*k),k)))*(.88+.12*noise(vec2(q.x*5.,q.y*4.))):0.;
+        blade+=wood;
+        float under=up+blade-q.y,soft=.012*t*.1+.01;
+        float a=smoothstep(-soft,soft,under)*step(d.z,-1e-3);
+        if(a<=0.)continue;
+        float far=1.-exp(-.21*k);
+        // The light comes low over the crest, and the hollow behind it is cool.
+        float lit=exp(-under*(.42-.03*k));
+        float cloud=smoothstep(.3,.7,noise(vec2(q.x*.05+k*3.7,salt)+.015*swift));
+        vec3 green=mix(hour[2]*vec3(.3,.46,.6),hour[2]*vec3(1.05,1.,.75)+hour[3]*vec3(.2,.17,.01)*(.6+1.5*side),lit*(.5+.5*cloud));
+        float stroke=noise(vec2(q.x*(5.-.4*k),q.y*.7+k*9.));
+        green*=.86+.28*stroke*(1.-far);
+        green*=1.-.3*sat(wood)*smoothstep(wood*1.1+.3,0.,under);
+        vec3 one=mix(green,mist*.93,far*(.5+.5*smoothstep(0.,2.5+1.6*k,under)));
+        one+=hour[3]*.22*pow(max(sun,0.),6.)*far;
+        front+=one*a*(1.-hidden);
+        hidden+=a*(1.-hidden);
       }
-      if(d.y<.05){
-        float s=(cameraPosition.y+7.)/max(.02,-d.y);
-        vec2 q=cameraPosition.xz+d.xz*s;
-        float far=exp(-s*.011);
-        float lie=fbm(q*.11+salt),fine=fbm(q*vec2(.5,.9)+3.);
-        vec3 grass=hour[2]*(.18+1.05*lie*lie+.4*fine*lie);
-        // Drifts of small flowers, too far away to count.
-        float drifts=smoothstep(.52,.72,fbm(q*vec2(.13,.3)+salt+20.));
-        vec3 petals=mix(mix(dye[0],dye[2],smoothstep(.4,.6,noise(q*.09+salt))),vec3(1.,.9,.8),.3);
-        grass=mix(grass,petals*.75,drifts*(.25+.5*noise(q*vec2(1.6,3.))));
-        grass+=hour[3]*vec3(.8,1.,.3)*.3*smoothstep(.45,.8,noise(q*.16+9.+.1*veil.x));
-        // A stream with the sky in it.
-        float bank=abs(q.y+17.+3.4*sin(q.x*.13+salt)+1.3*sin(q.x*.31));
-        vec3 water=mix(hour[0]*.8,hour[1],.5*noise(q*vec2(.3,1.5)+vec2(.35*swift,0.)));
-        grass=mix(grass,water*.95+hour[3]*.6*pow(noise(q*vec2(1.3,4.)+vec2(.7*swift,0.)),6.),smoothstep(2.7,1.9,bank));
-        c=mix(c,mix(hour[1]*.25+hour[0]*.12+hour[2]*.8,grass,far),smoothstep(.03,-.03,d.y));
-      }
-      // The sun comes through the haze.
-      float sun=max(dot(d,normalize(SUN*vec3(1.,.42,1.))),0.);
-      c+=hour[3]*(.16*pow(sun,5.)+.5*pow(sun,90.))*(.9+.25*lightLevel.x);
-      return c*.62;
+      c=front+c*(1.-hidden);
+      return c*.8;
     }`,
-  );
-  // Flowers in the grass, far out of focus. A note opens its own color.
-  scatter(
-    w,
-    900,
-    /* glsl */ `
-    vec2 q=vec2(hash21(vec2(id,salt)),hash21(vec2(id,salt+4.)));
-    float patch2=fbm(vec2(floor(id/20.)*3.1,salt)*2.);
-    vec2 heart=vec2(hash21(vec2(floor(id/20.),3.)),hash21(vec2(floor(id/20.),8.)));
-    p=vec3((heart.x-.5)*56.+(q.x-.5)*9.,-6.7,-46.*heart.y+7.+(q.y-.5)*5.);
-    float kind=mod(floor(id/20.),4.);
-    paint=kind<.5?dye[0]:kind<1.5?dye[1]:kind<2.5?dye[2]:vec3(1.,.95,.85);
-    paint=mix(paint,hour[3],.45*q.x)*(.7+.5*q.y);
-    float note=lightBand(int(mod(id,12.)));
-    size=(.1+.2*q.y*q.y)*(1.+.35*note);
-    alpha=(.3+.35*q.y+.35*note)*smoothstep(9.,-3.,p.z);
-  `,
-    {
-      glow: false,
-      order: -50,
-      code: airGLSL,
-      fragment: `
-    float r=length(st);
-    gl_FragColor=vec4(paint*(.85+.14*smoothstep(.5,.85,r)),alpha*smoothstep(1.,.62,r));
-  `,
-    },
   );
   tree(w);
 }
@@ -259,7 +246,7 @@ function tree(w) {
   // Petals on the wind.
   sheet(
     w,
-    70,
+    26,
     1,
     1,
     /* glsl */ `
@@ -268,7 +255,7 @@ function tree(w) {
     p=vec3((r.z-.5)*26.+3.*sin(fall*7.+r.w*9.)+2.*fall,5.5-13.*fall,-2.-9.*r.w);
     float a=clock*(1.+r.y)+r.x*40.;
     vec3 b=normalize(vec3(cos(a),sin(a*.7),sin(a))),c=normalize(cross(b,vec3(.2,.6,.7)));
-    p+=(b*position.x+c*position.y*.7)*.24;
+    p+=(b*position.x+c*position.y*.7)*.19;
     alpha=.5+.5*sin(a);
   `,
     {
@@ -276,7 +263,7 @@ function tree(w) {
       fragment: `
     vec2 q=2.*st-1.;
     if(dot(q,q)>1.)discard;
-    gl_FragColor=vec4(vec3(1.,.72,.78)*hour[3]*(.5+.4*alpha),1.);
+    gl_FragColor=vec4(vec3(1.,.84,.88)*(.62+.35*alpha),1.);
   `,
     },
   );

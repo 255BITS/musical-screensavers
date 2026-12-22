@@ -3,21 +3,31 @@ import { shader, noCull, uniform } from '../world.js';
 import { clamp } from '../random.js';
 import { studio, stageGLSL, backdrop } from './stage.js';
 import { omens } from './dream.js';
-import { Wax, pieces, glassRadius } from './wax-troupe.js';
+import { Wax, pieces, loose, glassRadius } from './wax-troupe.js';
 
 const top = 1.9,
   foot = -1.75,
-  wall = -3.6;
+  wall = -3.6,
+  board = -3.4;
+// The light of all that wax, gathered into a few lamps.
+const lamps = 5;
 
 const lampGLSL = /* glsl */ `
 uniform vec4 ends[${pieces}],tails[${pieces}];
-uniform float dyes[${pieces}];
+uniform vec2 looks[${pieces}];
+uniform vec4 gowns[4];
+uniform vec4 lampAt[${lamps}];
+uniform vec3 lampTint[${lamps}];
+uniform int count;
 uniform vec4 knead;
 uniform vec4 omen;
-const float TOP=${top.toFixed(3)},FOOT=${foot.toFixed(3)},WALL=${wall.toFixed(3)};
+const float TOP=${top.toFixed(3)},FOOT=${foot.toFixed(3)},WALL=${wall.toFixed(3)},BOARD=${board.toFixed(3)};
 float glassAt(float y){return 1.62-.14*sq(y+.3)-.06*(y+.3);}
 // Three colors of wax: the two dyes, and what both become where it is hot.
-vec3 waxDye(float k){return mix(dye[0],mix(dye[2],vec3(1.,.8,.5),.16),k);}
+vec3 waxDye(float k){return mix(dye[0],mix(dye[2],vec3(1.,.72,.4),.3),k);}
+// And two that only a figure needs: a pale one and a dark one.
+vec3 tint(float k){return k>2.5?vec3(.035,.014,.03):k>1.5?vec3(1.,.87,.68):waxDye(k);}
+vec3 lampLike(float k){return k>1.5?vec3(0.):waxDye(k);}
 // The room, as the metal and the glass see it.
 vec3 room(vec3 r){
   vec3 c=mix(vec3(.012,.008,.02),dye[1]*.06+.012,smoothstep(-.4,.9,r.y));
@@ -44,11 +54,10 @@ vec2 paper(vec2 p){
 // What the lamp throws on a flat thing at p, whose normal is n.
 vec3 thrown(vec3 p,vec3 n){
   vec3 c=vec3(0.);
-  for(int i=0;i<${pieces};i++){
-    vec4 a=ends[i];
-    vec3 d=a.xyz-p;
+  for(int i=0;i<${lamps};i++){
+    vec3 d=lampAt[i].xyz-p;
     float q=dot(d,d);
-    c+=waxDye(dyes[i])*a.w*a.w*max(0.,dot(d,n))*inversesqrt(q)/(q*.6+.6);
+    c+=lampTint[i]*max(0.,dot(d,n))*inversesqrt(q)/(q*.6+.6);
   }
   vec3 d=vec3(0.,FOOT+.3,0.)-p;
   float q=dot(d,d);
@@ -78,12 +87,13 @@ vec3 wallAt(vec2 p){
   light*=1.+net*(.7+.7*lightLevel.y);
   // A beat runs outward along the arches.
   float ring=bell((k-6.*fract(.5*travel))*.9)*step(k,5.5);
+  light+=.035*mix(dye[1],dye[2],.4);
   return ink*nap*light*(1.3+.8*ring*mass.x);
 }
 `;
 
 const waxGLSL = /* glsl */ `
-int near_[22];
+int near_[34];
 int many;
 // The exact distance to a round cone, after Inigo Quilez.
 float cone(vec3 p,int i){
@@ -110,29 +120,52 @@ float pools(vec3 p){
   float high=length(p-vec3(0.,4.36,0.))-2.62;
   return min(low,high);
 }
-float wax(vec3 p){
+// The pool pulled up to a waist. It flares, and its folds swing with the turn.
+float gown(vec3 p,int i){
+  vec4 a=gowns[2*i],b=gowns[2*i+1];
+  float tall=max(.3,a.z+1.47),h=clamp((a.z-p.y)/tall,0.,1.2);
+  vec2 q=p.xz-a.xy;
+  float r=length(q);
+  float wide=b.x*smoothstep(-.02,.12,h)+(a.w-b.x)*pow(h,1.6)+.05*step(0.,b.x)*smoothstep(.2,.15,b.x)*bell((h-.14)*8.);
+  if(b.z>.001&&r<wide+.3){
+    float g=atan(q.y,q.x);
+    wide+=b.z*smoothstep(.08,.9,h)*(cos(7.*g+7.*b.y+1.6*h)+.35*cos(12.*g+9.*b.y-2.*h));
+  }
+  return max((r-wide)*.74,p.y-a.z);
+}
+float bulk(vec3 p){
   float d=pools(p);
-  for(int n=0;n<22;n++){
+  if(gowns[1].w>.5)d=soft(d,gown(p,0),.3);
+  if(gowns[3].w>.5)d=soft(d,gown(p,1),.2);
+  return d;
+}
+float wax(vec3 p){
+  float d=bulk(p);
+  for(int n=0;n<34;n++){
     if(n>=many)break;
-    d=soft(d,cone(p,near_[n]),knead.x);
+    d=soft(d,cone(p,near_[n]),looks[near_[n]].y);
   }
   return d;
 }
-// The same with the dye, which runs together where two pieces do.
-float waxInk(vec3 p,out float ink){
-  float d=pools(p);
-  float sum=.0001,all=.12*.0001;
-  float w=exp(-9.*d/.3);
-  sum+=w;all+=w*.3;
-  for(int n=0;n<22;n++){
-    if(n>=many)break;
-    float e=cone(p,near_[n]);
-    d=soft(d,e,knead.x);
-    w=exp(-9.*e/.3);
-    sum+=w;all+=w*dyes[near_[n]];
+// The same with the dye, which runs together where two pieces do. x is how
+// much of it is a plain, opaque color.
+vec4 waxInk(vec3 p){
+  float w=exp(-26.*max(0.,bulk(p)));
+  vec4 all=vec4(waxDye(.12),0.)*w;
+  float sum=w+1e-5;
+  if(gowns[3].w>.5){
+    w=2.*exp(-40.*max(0.,gown(p,1)));
+    all+=vec4(waxDye(1.),0.)*w;
+    sum+=w;
   }
-  ink=all/sum;
-  return d;
+  for(int n=0;n<34;n++){
+    if(n>=many)break;
+    vec2 k=looks[near_[n]];
+    w=exp(-max(0.,cone(p,near_[n]))*min(4./k.y,150.))*(k.x>1.5?5.:1.);
+    all+=vec4(tint(k.x),step(1.5,k.x))*w;
+    sum+=w;
+  }
+  return all/sum;
 }
 `;
 
@@ -180,26 +213,33 @@ function vessel(w) {
         many=0;
         float start=far;
         vec3 halo=vec3(0.);
-        for(int j=0;j<${pieces};j++){
-          // One from each half in turn, so neither of two dancers is left out.
-          int i=(j&1)*${pieces / 2}+j/2;
+        for(int i=0;i<${pieces};i++){
+          if(i>=count)break;
           vec4 u=ends[i],v=tails[i];
           vec3 mid=.5*(u.xyz+v.xyz)-o;
-          float size=.5*length(u.xyz-v.xyz)+max(u.w,v.w);
+          float girth=max(u.w,v.w);
+          float size=.5*length(u.xyz-v.xyz)+girth;
           float s=dot(mid,ray);
           float off=length(mid-s*ray);
-          float girth=max(u.w,v.w);
-          halo+=waxDye(dyes[i])*girth*exp(-max(0.,off-.6*size)*3.4);
-          if(off<size+1.25*knead.x+.02&&many<22&&s>-size){
+          float k=looks[i].y;
+          halo+=lampLike(looks[i].x)*girth*girth*3.2*exp(-max(0.,off-.6*size)*3.4);
+          if(off<size+k+.02&&many<34&&s>-size){
             near_[many++]=i;
-            start=min(start,s-sqrt(max(0.,sq(size+1.25*knead.x+.02)-off*off)));
+            start=min(start,s-sqrt(max(0.,sq(size+k+.02)-off*off)));
           }
+        }
+        for(int i=0;i<2;i++){
+          if(gowns[2*i+1].w<.5)continue;
+          vec2 d=ray.xz,g=o.xz-gowns[2*i].xy;
+          float l=max(dot(d,d),.001),m=dot(g,d)/l,r=gowns[2*i].w+.45;
+          float q=m*m-(dot(g,g)-r*r)/l;
+          if(q>0.)start=min(start,-m-sqrt(q));
         }
         // The two pools are always there.
         for(int i=0;i<2;i++){
           vec3 mid=vec3(0.,i==0?-4.12:4.36,0.)-o;
           float s=dot(mid,ray),off2=dot(mid,mid)-s*s;
-          if(off2<sq(2.62+knead.x))start=min(start,s-sqrt(sq(2.62+knead.x)-off2));
+          if(off2<sq(2.92))start=min(start,s-sqrt(sq(2.92)-off2));
         }
         float t=max(0.,start);
         bool hit=false;
@@ -218,8 +258,8 @@ function vessel(w) {
         if(hit){
           vec3 p=o+ray*t;
           const vec2 e=vec2(1.,-1.);
-          float h=.006,ink;
-          waxInk(p,ink);
+          float h=.004;
+          vec4 ink=waxInk(p);
           vec3 m=normalize(e.xyy*wax(p+h*e.xyy)+e.yyx*wax(p+h*e.yyx)+e.yxy*wax(p+h*e.yxy)+e.xxx*wax(p+h*e.xxx));
           float nv=sat(-dot(m,ray));
           // The bulb is under the pool. Light comes up through the wax itself,
@@ -231,17 +271,18 @@ function vessel(w) {
           vec4 grain=fieldAt(neuralA,field1,16,p.xy*1.9+p.zx*.8+vec2(0.,-.13)*swift);
           vec4 warm=fieldAt(neuralA,field3,8,p.xz*1.3+p.y+.07*swift);
           float heat=sat(1.08-.95*height+.12*warm.x+.24*knead.y);
-          vec3 base=waxDye(sat(ink+.13*grain.x));
-          vec3 hot=mix(base,mix(dye[2],vec3(1.,.72,.3),.55),.6);
+          vec3 base=ink.rgb*(1.+.1*grain.x);
+          vec3 hot=mix(mix(base,mix(dye[2],vec3(1.,.72,.3),.55),.6),base*1.5,ink.a);
           float under=.5+.5*dot(m,bulb);
           vec3 lit=base*(.2+.32*under*under)+hot*heat*(.24+.85*under*under)*(.5+.6*through);
           lit+=mix(base,hot,.5)*(.55*thin*(.45+.55*heat)+.34*pow(1.-nv,2.4));
           // Slow veins, as if the dye had never quite mixed.
-          float vein=bell((fract(1.5*grain.y+.8*p.y+.35*warm.z)-.5)*4.6);
+          float vein=bell((fract(1.5*grain.y+.8*p.y+.35*warm.z)-.5)*4.6)*(1.-ink.a);
           lit*=.86+.3*vein;
           lit=mix(lit,lit*lit*1.25,.25);
           // Oil and wax hardly differ, so the shine is a soft one.
           vec3 r=reflect(ray,m);
+          lit*=mix(1.,.62,ink.a);
           lit+=vec3(1.,.9,.82)*(.34*bell((r.x+.55)*3.2)*smoothstep(.0,.5,r.y)*smoothstep(-.1,.4,r.z)+.5*pow(sat(dot(r,normalize(vec3(-.45,.62,.64)))),46.));
           c=mix(lit,oil*1.6,1.-exp(-.17*max(0.,t-.4)));
         }else{
@@ -342,8 +383,36 @@ function metalwork(w) {
   }
 }
 
-// A lava lamp that keeps company. Its wax is thirty soft pieces, which are
-// blobs most of the time, and once in a while a dancer, a hand or two lovers.
+// Where the camera stands for each of them: angle, height, distance, and what
+// it looks at. Nothing is ever in the same place twice.
+const seats = {
+  // Now the whole of it, now up close under the cap.
+  lamp: (t, s, n) => (n % 2 ? [0.42 * s, 1, 6.9, 0.95 * s, 0.42] : [0.24 * s, 0.1, 10.4, 2 * s, -0.36]),
+  swans: (t, s) =>
+    t < 5
+      ? [0.34 * s, -0.75, 4.7, 0.42 * s, -0.74]
+      : t < 14.6
+        ? [-0.1 * s, -0.55, 5.1, 0, -0.62]
+        : [-0.28 * s, 0.1, 6.6, -0.5 * s, -0.2],
+  waltz: (t, s) =>
+    t < 8.4
+      ? [-0.3 * s, -0.7, 5.9, -0.62 * s, -0.02]
+      : t < 18.4
+        ? [0.3 * s, 0.25, 6.2, 0.5 * s, -0.06]
+        : t < 23
+          ? [0.1 * s, 0.1, 5.4, 0.12 * s, 0.18]
+          : [-0.16 * s, 0.15, 9.7, -1.8 * s, -0.36],
+  genie: (t, s) =>
+    t < 4
+      ? [-0.3 * s, -0.75, 6.4, -0.6 * s, -0.06]
+      : t < 8.8
+        ? [0.14 * s, 0.45, 4.5, 0.12 * s, 0.5]
+        : [-0.2 * s, 0.1, 6, -0.3 * s, 0.05],
+};
+
+// A lava lamp that keeps company. Its wax is blobs most of the time. Then one of
+// them grows a neck and is a swan, the pool rises as the gown of a dancer, and
+// now and then the one who lives in a lamp comes up himself.
 export function lava(models, seed) {
   const w = studio(models, seed, 'lava', { bloom: 0.13, exposure: 0.95 });
   w.palette(
@@ -353,16 +422,27 @@ export function lava(models, seed) {
     [0xff5630, 0x1546e6, 0xffc23e],
   );
   const u = w.uniforms,
-    vectors = () => uniform(Array.from({ length: pieces }, () => new T.Vector4()));
+    vectors = (n = pieces) => uniform(Array.from({ length: n }, () => new T.Vector4()));
   u.ends = vectors();
   u.tails = vectors();
-  u.dyes = uniform(new Float32Array(pieces));
-  u.knead = uniform(new T.Vector4(0.34, 0, 0, 0));
-  const omen = omens(w, { rest: 36, first: 15, rise: 1.6, hold: 13.6, fall: 1.2 });
+  u.looks = uniform(Array.from({ length: pieces }, () => new T.Vector2(0, 0.1)));
+  u.gowns = vectors(4);
+  u.lampAt = vectors(lamps);
+  u.lampTint = uniform(Array.from({ length: lamps }, () => new T.Color(0)));
+  u.count = uniform(0);
+  u.knead = uniform(new T.Vector4());
   const wax = new Wax(
     w.design,
-    Array.from({ length: pieces }, (_, i) => w.sample(i % 3)),
+    Array.from({ length: loose }, (_, i) => w.sample(i % 3)),
   );
+  const omen = omens(w, {
+    rest: 36,
+    first: 15,
+    rise: 1.6,
+    hold: 15.6,
+    fall: 1.2,
+    ready: () => wax.act === 'lamp',
+  });
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const tick = (dt) =>
     wax.step(dt, {
@@ -376,34 +456,105 @@ export function lava(models, seed) {
     });
   tick(1 / 30);
   tick(1 / 30);
-  let near = 0;
+  const side = w.design[9] + w.design[3] > 0 ? 1 : -1;
+  const seat = seats.lamp(0, side, 0),
+    speed = seat.map(() => 0),
+    before = seat.slice();
   w.simulations.push((dt) => {
     tick(dt);
-    // Come closer when there is somebody to look at.
-    near += (Number(wax.act !== 'lamp') - near) * -Math.expm1(-dt * 0.7);
+    // It walks from one place to the next, and is never in a hurry.
+    before.splice(0, 5, ...seat);
+    const goal = (seats[wax.melt < 0 ? wax.act : 'lamp'] ?? seats.lamp)(
+      wax.age,
+      wax.shown % 2 ? side : -side,
+    );
+    const k = still.matches ? 0.5 : 1.25;
+    for (let i = 0; i < 5; i++) {
+      speed[i] += dt * (k * k * (goal[i] - seat[i]) - 2 * k * speed[i]);
+      seat[i] += dt * speed[i];
+    }
   });
   backdrop(
     w,
     /* glsl */ `
     ${lampGLSL}
+    // It stands on a sideboard, polished well enough to show it twice.
+    vec3 shelf(vec3 ray){
+      vec3 p=cameraPosition+ray*(BOARD-cameraPosition.y)/min(ray.y,-.001);
+      const float EDGE=2.7;
+      vec3 n=vec3(0.,1.,0.);
+      float front=step(EDGE,p.z);
+      if(front>0.){p=cameraPosition+ray*(EDGE-cameraPosition.z)/min(ray.z,-.05);n=vec3(0.,0.,1.);}
+      vec2 q=front>0.?p.xy*vec2(1.,3.):p.xz;
+      float grain=noise(vec2(q.x*.8+2.*noise(q*vec2(.5,2.)),q.y*16.))*.6+.4*noise(vec2(q.x*3.,q.y*70.));
+      vec3 wood=mix(vec3(.2,.055,.02),vec3(.46,.17,.06),grain);
+      vec3 light=thrown(p,n)*(front>0.?.06:1.);
+      vec3 c=wood*light*1.3;
+      if(front>0.)return c+vec3(.9,.5,.25)*.12*exp(-(BOARD-p.y)*26.)*dot(light,vec3(.3))+wood*dye[1]*.015;
+      // Contact shadow of the foot.
+      float foot=length(p.xz);
+      c*=1.-.75*exp(-max(0.,foot-2.05)*3.2);
+      vec3 r=vec3(ray.x,-ray.y,ray.z);
+      float shine=.08+.7*pow(1.-sat(r.y),4.);
+      vec3 w=p+r*(WALL-p.z)/min(r.z,-.05);
+      vec3 seen=wallAt(w.xy)*.8;
+      // The bottle in the polish: copper below, and its glow above that.
+      float s=-dot(p.xz,r.xz)/max(dot(r.xz,r.xz),.001);
+      vec3 near=p+r*s;
+      float off=length(near.xz);
+      if(s>0.&&off<2.1){
+        float body=near.y<-1.7?mix(2.05,1.5,smoothstep(-3.4,-2.,near.y)):glassAt(near.y);
+        float in_=smoothstep(body,body-.05,off);
+        vec3 lamp=near.y<-1.7?vec3(.5,.24,.12)*(.12+.5*bell((off/body-.5)*5.)):mix(dye[0],dye[1],smoothstep(-1.6,.6,near.y))*.8;
+        seen=mix(seen,lamp,in_*smoothstep(1.9,1.6,near.y));
+      }
+      return c+seen*shine;
+    }
     vec3 sky(vec3 ray,vec2 xy){
       vec3 at=cameraPosition+ray*(WALL-cameraPosition.z)/min(ray.z,-.05);
-      return wallAt(at.xy);
+      if(at.y>BOARD)return wallAt(at.xy);
+      return shelf(ray);
     }
   `,
   );
   metalwork(w);
   vessel(w);
+  const lump = Array.from({ length: lamps }, () => new T.Color());
   w.updates.push((_, fraction) => {
-    wax.read(u.ends.value, u.tails.value, u.dyes.value, fraction);
-    u.knead.value.set(wax.knead, wax.kick, 0, 0);
+    const n = (u.count.value = wax.read(u.ends.value, u.tails.value, u.looks.value, u.gowns.value, fraction));
+    u.knead.value.set(0, wax.kick, 0, 0);
+    // Wax of about one height is one lamp.
+    const dyes = u.dye.value;
+    for (let j = 0; j < lamps; j++) {
+      const at = u.lampAt.value[j].set(0, 0, 0, 1e-4),
+        tint = u.lampTint.value[j].setRGB(0, 0, 0);
+      for (let i = 0; i < n; i++) {
+        const a = u.ends.value[i],
+          dye = u.looks.value[i].x;
+        if (dye > 1.5) continue;
+        const near = Math.max(0, 1 - Math.abs((a.y + 1.5) / 0.8 - j)) * Math.min(0.17, a.w * a.w);
+        at.x += near * a.x;
+        at.y += near * a.y;
+        at.z += near * a.z;
+        at.w += near;
+        tint.add(
+          lump[j]
+            .copy(dyes[0])
+            .lerp(dyes[2], 0.9 * dye)
+            .multiplyScalar(near),
+        );
+      }
+      at.set(at.x / at.w, at.y / at.w, at.z / at.w, at.w);
+    }
     const v = w.movement.pose,
       t = w.time;
-    const angle = (0.17 * Math.sin(0.11 * t) + 0.12 * v[4]) * (still.matches ? 0.4 : 1),
-      r = 6.25 - 0.85 * near + 0.2 * v[6];
+    const [turn, high, far, x, y] = seat.map((b, i) => before[i] + (b - before[i]) * fraction);
+    const angle = turn + (0.07 * Math.sin(0.11 * t) + 0.05 * v[4]) * (still.matches ? 0.4 : 1),
+      r = far * (1 + 0.02 * v[6]);
+    // To the side of what it looks at, in the plane of the picture.
     w.view(
-      [r * Math.sin(angle), 0.35 + 0.3 * v[5] - 0.2 * near, r * Math.cos(angle)],
-      [0.1 * v[7], 0.04 + 0.03 * clamp(v[8], -1, 1), 0],
+      [r * Math.sin(angle) + x, high + 0.12 * v[5], r * Math.cos(angle)],
+      [x, y + 0.03 * clamp(v[8], -1, 1), 0],
       37,
       0.9,
     );

@@ -1,9 +1,10 @@
 import * as T from 'three';
-import { clamp, mix } from '../random.js';
+import { TAU, clamp, mix } from '../random.js';
 import { backdrop, scatter, studio } from './stage.js';
 import { omens } from './dream.js';
-import { Tale } from './calyx-tale.js';
+import { ABOVE, HATCH, OPEN, SEEN, SPREAD, Tale, WORN, each } from './calyx-tale.js';
 import { birds } from './calyx-birds.js';
+import { chicks } from './calyx-chicks.js';
 import { nest, pads } from './calyx-nest.js';
 
 // Root, middle and lip of the flower. It never comes back in the same colors.
@@ -21,14 +22,23 @@ export function garden(models, seed) {
   w.palette([0x561157, 0xe63278, 0xffd6ab], [0xc3212a, 0xff7150, 0xffe475], [0x2d266b, 0x9462f7, 0xffe4df]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const tale = new Tale(still);
-  const omen = omens(w, { rest: 80, first: 44, rise: 9, hold: 26, fall: 3 });
+  const omen = omens(w, {
+    rest: 60,
+    first: 24,
+    rise: 1.4,
+    hold: 6.5,
+    fall: 1.4,
+    ready: () => tale.act === 'fly' && tale.now[HATCH] === 1 && tale.age < 15,
+  });
   const first = Math.floor(w.rng() * dresses.length);
   const dress = (n) => dresses[(first + n) % dresses.length];
   Object.assign(u, {
-    loose: { value: new T.Vector4() },
-    // How far it is open, how near we are to the nest, how large it is, the new dress.
+    loose: { value: Array(each).fill(0) },
+    // How far it is open, how near we are to the nest, the petals that lie down, the new color.
     garden_: { value: new T.Vector4(0, 0, 0, 1) },
     caller: { value: new T.Vector4() },
+    // Where the chicks look, where they sit, how far they are out, how hungry.
+    chicks_: { value: new T.Vector4() },
     dressA: { value: dress(0) },
     dressB: { value: dress(0) },
     dressC: { value: dress(2) },
@@ -54,6 +64,7 @@ export function garden(models, seed) {
   );
   pads(w);
   nest(w);
+  chicks(w);
   birds(w);
   // Pollen comes loose when they go.
   scatter(
@@ -71,7 +82,9 @@ export function garden(models, seed) {
     { code: 'uniform vec4 garden_;' },
   );
 
-  let dressed = 0;
+  let dressed = 0,
+    shy = 0,
+    then = 0;
   w.simulations.push((dt, air) => {
     tale.step(dt, air.justBeat, omen.value.x > 0);
     if (tale.dress === dressed) return;
@@ -80,32 +93,55 @@ export function garden(models, seed) {
     u.dressB.value = dress(dressed);
   });
   w.updates.push((_, fraction) => {
-    const [a, b, c, d, open, above, worn, seen] = tale.read(fraction);
+    const now = tale.read(fraction);
+    const above = now[ABOVE],
+      seen = now[SEEN];
     const t = w.time,
       v = w.movement.pose;
-    u.loose.value.set(a, b, c, d);
-    u.garden_.value.set(open, seen, d, worn);
+    for (let i = 0; i < each; i++) u.loose.value[i] = now[i];
+    u.garden_.value.set(now[OPEN], seen, now[SPREAD], now[WORN]);
     const az = 0.085 * t + 0.54 * v[4],
       high = mix(mix(0.6, 1.02, above), 0.72, seen) + 0.12 * v[5],
-      far = mix(mix(8.3, 10, above), 4.5, seen) + 0.4 * v[6];
+      far =
+        mix(mix(8.1, 10.9, above), 3.9, seen) -
+        0.75 * clamp(2.5 * now[HATCH]) * seen +
+        0.5 * omen.value.x +
+        0.3 * v[6];
     w.view(
       [far * Math.cos(high) * Math.cos(az), far * Math.sin(high), far * Math.cos(high) * Math.sin(az)],
-      [0.2 * v[7], mix(0.3, 0.12, seen), 0],
+      [0.2 * v[7], mix(mix(0.3, 0, above), 0.12, seen) + 0.3 * omen.value.x, 0],
       41.8,
       1.16,
     );
     // The one that is awake keeps its side to us. It drinks, backs off and
     // comes again; with chicks in the nest it feeds first one, then the other.
     const sip = clamp(0.5 + 0.9 * Math.sin(0.55 * t + v[8]));
-    const feeds = omen.value.x * seen;
-    const side = az - 1.45 + 0.25 * Math.sin(0.23 * t);
-    const off = mix(1.75, mix(0.42, 0.24, feeds), sip) + mix(0.35, 0, seen);
+    const feeds = now[HATCH] * seen;
+    // In the ring it keeps to a gap between two of the others.
+    const slot = TAU / each,
+      wheel = 0.05 * t + 0.3 * Math.sin(0.3 * u.clock.value) + slot / 2;
+    const free = az - 1.45 + 0.25 * Math.sin(0.23 * t);
+    const gap = wheel + slot * Math.round((free - wheel) / slot) - free;
+    shy += (gap * above * (1 - seen) - shy) * -Math.expm1(-2 * Math.max(0, t - then));
+    then = t;
+    const side = free + shy;
+    const off = mix(1.75, mix(0.42, 0.24, feeds), sip) + mix(0.35, 0, seen) + 0.45 * omen.value.x;
     u.caller.value.set(
       off * Math.cos(side) + 0.05 * Math.sin(1.9 * t),
       mix(1.7, mix(1.4, 0.45, seen), sip) + 0.05 * Math.sin(2.7 * t) + 0.05 * w.stroke.at(0, 0.04),
       off * Math.sin(side),
       side,
     );
+  });
+  let seat = 0;
+  w.updates.push(() => {
+    const { x, z } = w.camera.position;
+    const az = Math.atan2(z, x),
+      hatch = tale.now[HATCH];
+    // They sit facing us and shuffle round after us, the heads first.
+    seat = az - clamp(Math.atan2(Math.sin(az - seat), Math.cos(az - seat)), -0.25, 0.25);
+    if (hatch === 0) seat = az;
+    u.chicks_.value.set(az, seat, hatch, w.stroke.at(0, 0.02));
   });
   w.hero = () =>
     tale.up === 0 && tale.now[0] === 0

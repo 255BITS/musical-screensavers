@@ -6,7 +6,7 @@ import { TAU, clamp, mix } from '../random.js';
 // one half turn gives a plain loop, three a trefoil, five a five-pointed knot.
 // Bring the strands together and their edges meet everywhere: the knot is a
 // Moebius band that somebody cut down the middle.
-export const samples = 512;
+export const samples = 1024;
 export const wide = 0.43;
 const ring = 1.78,
   reach = 0.9;
@@ -17,9 +17,12 @@ export class Knot {
     // centre, half width / across, radius of the wire / normal, how far open
     this.data = new Float32Array(samples * 4 * 3);
     this.line = new Float32Array(samples * 3);
+    this.over = new Float32Array(samples);
   }
   // half: half turns. open: 0..1, the seam has parted this far from `from`.
   // wire: 0..1, the band has drawn in to a round wire. roll: turn about the line.
+  // figure: another course for the line, with its own frames and widths. The band
+  // runs over to it from both ends at once until, at wound = 1, all of it is there.
   build({
     half,
     open,
@@ -30,19 +33,20 @@ export class Knot {
     swell = 0,
     breath = [0, 0, 0],
     figure,
-    blend = 0,
+    wound = 0,
     turn,
   }) {
     const { data, line } = this;
-    const w = mix(mix(wide, 0.17, blend), 0.0004, wire),
-      tube = mix(0.036, 0.15, wire);
     const gap = 0.24;
+    const shrink = mix(1, 0.45, wound),
+      raise = 1.5 * smooth(1.6 * wound);
     for (let i = 0; i < samples; i++) {
       const u = i / samples,
         a = 2 * TAU * u;
       const away = Math.abs((((((a - from) / TAU) % 1) + 1.5) % 1) - 0.5) * 2;
       const part = smooth((open * (1 + gap) - away) / gap);
       const f = 0.5 * half * a + spin;
+      const w = mix(wide, 0.0004, wire);
       const r =
         mix(w, reach + swell, part) +
         part * (breath[0] * Math.sin(a) + breath[1] * Math.cos(2 * a) + breath[2] * Math.sin(3 * a));
@@ -55,21 +59,27 @@ export class Knot {
         z = r * ez;
       [x, y, z] = turn(x, y, z);
       const [p, q, s] = turn(cx * ex, cy * ex, ez);
-      if (blend > 0) {
-        x = mix(x, figure[3 * i], blend);
-        y = mix(y, figure[3 * i + 1], blend);
-        z = mix(z, figure[3 * i + 2], blend);
+      let over = 0;
+      if (wound > 0) {
+        // 0 at the end that goes first, 1 halfway round.
+        const late = 1 - Math.abs(2 * u - 1);
+        over = smooth((wound * (1 + flight) - late) / flight);
+        x = mix(x * shrink, figure.line[3 * i], over);
+        y = mix(y * shrink + raise, figure.line[3 * i + 1], over);
+        z = mix(z * shrink, figure.line[3 * i + 2], over);
       }
       line.set([x, y, z], 3 * i);
-      data.set([x, y, z, w], 4 * i);
-      data.set([p, q, s, tube], 4 * (samples + i));
+      data.set([x, y, z, wound > 0 ? mix(w * mix(1, 0.6, wound), figure.wide[i], over) : w], 4 * i);
+      data.set([p, q, s, mix(0.036, 0.15, wire)], 4 * (samples + i));
       data[4 * (2 * samples + i) + 3] = part;
+      this.over[i] = over;
     }
     for (let i = 0; i < samples; i++) {
       const a = 3 * ((i + 1) % samples),
         b = 3 * ((i + samples - 1) % samples),
         k = 4 * (samples + i),
-        n = 4 * (2 * samples + i);
+        n = 4 * (2 * samples + i),
+        over = this.over[i];
       let tx = line[a] - line[b],
         ty = line[a + 1] - line[b + 1],
         tz = line[a + 2] - line[b + 2];
@@ -77,23 +87,30 @@ export class Knot {
       tx /= l;
       ty /= l;
       tz /= l;
-      let ex = data[k],
-        ey = data[k + 1],
-        ez = data[k + 2];
-      if (blend > 0.5) [ex, ey, ez] = figure.across(tx, ty, tz);
-      const d = ex * tx + ey * ty + ez * tz;
-      ex -= d * tx;
-      ey -= d * ty;
-      ez -= d * tz;
-      const m = Math.hypot(ex, ey, ez) || 1;
-      ex /= m;
-      ey /= m;
-      ez /= m;
+      const square = (x, y, z) => {
+        const d = x * tx + y * ty + z * tz;
+        x -= d * tx;
+        y -= d * ty;
+        z -= d * tz;
+        const m = Math.hypot(x, y, z) || 1;
+        return [x / m, y / m, z / m];
+      };
+      const [ex, ey, ez] = over < 1 ? square(data[k], data[k + 1], data[k + 2]) : across(figure, i, square);
       const nx = ty * ez - tz * ey,
         ny = tz * ex - tx * ez,
         nz = tx * ey - ty * ex;
-      const v = blend > 0.5 ? 0 : roll * data[n + 3],
-        c = Math.cos(v),
+      let v = roll * data[n + 3];
+      if (over >= 1) v = 0;
+      else if (over > 0) {
+        // Turn about the line from the one frame to the other. Where that is half
+        // a turn the band could go either way: there it is thin.
+        const [px, py, pz] = across(figure, i, square);
+        const to = Math.atan2(px * nx + py * ny + pz * nz, px * ex + py * ey + pz * ez);
+        const way = (((((to - v) / TAU) % 1) + 1.5) % 1) - 0.5;
+        v += TAU * way * over;
+        data[4 * i + 3] *= 1 - 3.6 * over * (1 - over) * (0.35 + 0.65 * smooth((Math.abs(way) - 0.3) / 0.18));
+      }
+      const c = Math.cos(v),
         s = Math.sin(v);
       data[k] = c * ex + s * nx;
       data[k + 1] = c * ey + s * ny;
@@ -104,6 +121,9 @@ export class Knot {
     }
   }
 }
+// This much of the band is under way at once.
+const flight = 0.3;
+const across = ({ across: e }, i, square) => square(e[3 * i], e[3 * i + 1], e[3 * i + 2]);
 
 // Smooth closed curve through a list of [x, y] control points.
 export function trace(points, out, place) {

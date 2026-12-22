@@ -6,9 +6,9 @@ uniform float reachOfView;
 vec3 sea(vec3 ray){
   float u=ray.y;
   // Blue deepens fast below the horizon; the sun is a pool of light above.
-  vec3 c=mix(dye[1]*.27,dye[0]*.03,smoothstep(.1,-.62,u));
-  c+=mix(dye[1],dye[2],.6)*.5*sq(smoothstep(-.08,.85,u));
-  c+=dye[2]*.2*pow(sat(dot(ray,sunDir)*.5+.5),7.);
+  vec3 c=mix(dye[1]*.3,dye[0]*.03,smoothstep(.16,-.6,u));
+  c+=mix(dye[1],mix(dye[2],vec3(.7,.95,1.),.5),.7)*.62*sq(smoothstep(-.12,.8,u));
+  c+=dye[2]*.34*pow(sat(dot(ray,sunDir)*.5+.5),6.);
   return c*(1.-.8*swell.y);
 }
 float caustic(vec2 p,float t){
@@ -48,12 +48,12 @@ vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   float d=length(v);
   v/=d;
   float up=.5+.5*n.y;
-  float day=sat(dot(n,sunDir)*.88+.12);
+  float day=sat(dot(n,sunDir)*.94+.06);
   vec2 q=at.xz*1.15+at.y*vec2(.41,.63);
   float net=caustic(mod(q,tau)-250.,1.3*clock+2.*tideOut.x);
   net=mix(.32,net,smoothstep(60.,18.,d))*smoothstep(.05,.7,n.y);
-  vec3 sun=mix(dye[2],vec3(1.,.94,.84),.78)*(1.95+.5*mass.x);
-  vec3 sky=mix(dye[0]*.2+dye[1]*.03,dye[1]*.44+dye[2]*.13,up*up);
+  vec3 sun=mix(dye[2],vec3(1.,.86,.62),.6)*(2.35+.6*mass.x);
+  vec3 sky=mix(dye[0]*.17+dye[1]*.02,dye[1]*.4+dye[2]*.06,up*up);
   float nightfall=1.-.86*swell.y;
   vec3 c=skin*(sky+sun*day*(.5+1.45*net))*nightfall;
   float rim=pow(1.-sat(dot(n,v)),3.6);
@@ -61,6 +61,18 @@ vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   c+=wetness*(pow(sat(dot(n,h)),46.)*.5*sun*(.5+net)+rim*sea(reflect(-v,n))*.8)*nightfall;
   c+=rim*dye[1]*.3*swell.y+own;
   return mix(sea(-v),c,exp(-pow(d/reachOfView,1.7)));
+}
+// The fine creases of a hide, for a view from very near.
+float creases(vec2 p,float px){
+  float f=31.,sum=0.,weight=.5;
+  p+=.02*vec2(noise(p*23.),noise(p*23.+5.));
+  for(int i=0;i<4;i++){
+    float seen=1.-smoothstep(.12,.35,px*f);
+    if(seen<=0.)break;
+    sum+=weight*seen*(1.-smoothstep(0.,.13,abs(noise(p*f+float(i)*3.1)-.5)));
+    f*=2.6;weight*=.6;
+  }
+  return sum;
 }
 // Detail for any distance: octaves come in as the camera gets close enough to
 // see them, down to the grains of sand.
@@ -76,34 +88,39 @@ float grain(vec2 p,float px){
   return sum;
 }
 // e: place on the lid, 1 at its edge. a: strength, rgb: what the eye shows.
+// lid: folds of skin around it.
 vec4 eyeIn(vec2 e,float open,vec3 iris,out float lid){
-  float r=length(e);
+  float r=length(e*vec2(.86,1.));
   lid=0.;
-  if(r>2.2)return vec4(0.);
-  float arch=max(0.,1.-e.x*e.x*1.06);
-  float upper=.74*open*sqrt(arch)-.04,lower=-.56*open*sqrt(arch)-.04;
+  if(r>3.2)return vec4(0.);
+  // An almond, drawn out toward the back.
+  float arch=max(0.,1.-e.x*e.x*(e.x<0.?.86:1.12));
+  float upper=.66*open*pow(arch,.62)-.05,lower=-.44*open*pow(arch,.8)-.05;
   float gap=min(upper-e.y,e.y-lower);
-  float in_=smoothstep(-.01,.05,gap)*step(.02,open)*step(abs(e.x),.97);
-  // Folds that follow the opening.
-  float fold=r-.12*open;
-  lid=smoothstep(2.1,1.1,r)*(.5+.3*(1.-smoothstep(.1,.5,fwidth(r)*5.))*.6*cos(12.*fold+1.1*sin(2.*atan(e.y,e.x)+.6)))+.8*bell(9.*gap)*step(gap,.02)*smoothstep(1.25,.9,abs(e.x));
-  vec2 look=e-vec2(.12*sin(.37*clock+1.)+.05,.1+.06*sin(.51*clock));
+  float thin=fwidth(e.y)+.004;
+  float in_=smoothstep(-thin,thin,gap)*step(.02,open)*step(.001,arch);
+  // Wrinkles run along the lids and out at the corners, and die away.
+  float along=e.y>-.05?e.y-upper:lower-e.y;
+  float wave=along*8.+4.2*noise(vec2(e.x*1.6,e.y*1.6)+4.)-1.3*abs(e.x);
+  float fine=1.-smoothstep(.15,.5,fwidth(wave));
+  float fold=pow(.5+.5*cos(wave*2.4),2.)*fine;
+  lid=smoothstep(2.3,.8,r)*(.2+.6*fold*(.3+noise(e*2.7+9.)))*step(gap,.0)+.9*bell(max(0.,along-.05)*7.)*step(gap,.02)*smoothstep(1.35,.8,abs(e.x));
+  // It looks at whoever swims past.
+  vec2 look=e-vec2(.1*sin(.37*clock+1.)+.04,.1+.05*sin(.51*clock));
   float d=length(look),t=atan(look.y,look.x);
-  float fiber=.5+.5*sin(46.*t+3.*sin(9.*t)+7.*d);
-  float fine=.5+.5*sin(131.*t+5.*sin(7.*t));
-  vec3 c=mix(iris*.22,iris*(1.1+.7*fiber*fine),smoothstep(.62,.27,d));
-  c=mix(c,iris.bgr*.5+.1,.35*smoothstep(.42,.6,d));
-  c*=.35+.65*smoothstep(.75,.55,d);
+  float fiber=noise(vec2(t*15.,d*4.))*.65+noise(vec2(t*37.,d*7.+3.))*.5;
+  vec3 c=mix(iris*.12,iris*(.35+1.5*fiber*fiber),smoothstep(.6,.3,d));
+  c=mix(c,iris*vec3(1.9,1.5,1.),.5*bell((d-.27)*13.)*fiber);
+  c=mix(c,vec3(.03,.035,.04)+iris*.1,smoothstep(.56,.66,d));
   float wide=1.+.22*punch.x;
-  float pupil=length(look/vec2(.34,.2)/wide);
-  c=mix(vec3(.001,.003,.006),c,smoothstep(.88,1.12,pupil));
-  c*=smoothstep(-.02,.24,upper-e.y)*.85+.15;
-  // The sky in it, with whoever swims in front of it.
-  vec2 w=(e-vec2(-.2,.27))/vec2(.29,.17);
-  float guest=smoothstep(.05,-.03,abs(w.y+.05+.5*sq(w.x))-.3*max(0.,.72-abs(w.x)));
-  c+=dye[2]*1.6*smoothstep(1.,.75,length(w))*(1.-.85*guest);
-  c+=.12*dye[1]*smoothstep(.95,.3,r);
-  c+=dye[2]*.5*bell(8.*length(e-vec2(.28,-.2)));
+  float pupil=length(look/vec2(.27,.17)/wide);
+  c=mix(vec3(.001,.002,.004),c,smoothstep(.9,1.1,pupil));
+  // The lid throws a shadow on the ball, and a wet line runs along its edge.
+  c*=.12+.88*smoothstep(0.,.34,upper-e.y);
+  c+=dye[2]*.22*bell((e.y-lower-.035)*34.)*fiber;
+  vec2 w=(look-vec2(-.13,.17))*vec2(1.,1.25);
+  c+=vec3(1.,.97,.9)*1.5*smoothstep(.1,.065,length(w));
+  c+=dye[1]*.3*smoothstep(.09,.0,length(look-vec2(.17,-.15)))*(1.-.4*fiber);
   return vec4(c,in_);
 }
 // A ring of light runs from the swimmer over the ground on every beat.
@@ -121,7 +138,10 @@ float shadeOf(vec3 q,int slot){
   float near=0.;
   int who=(species+2)%3;
   vec2 u=abs(p);
-  if(who==0)near=smoothstep(.17,-.17,u.x/1.25*.62+abs(p.y-.1+.28*u.x)-.42);
+  if(who==0){
+    float o=min(u.x/1.32,1.);
+    near=smoothstep(-.09,.12,.55-.8*o*o-p.y)*smoothstep(-.09,.12,p.y+.27+.47*pow(1.-o,2.3))*smoothstep(1.02,.94,u.x/1.32);
+  }
   else if(who==1)near=max(smoothstep(1.15,.75,length(p/vec2(.24,1.))),
     smoothstep(.14,-.04,abs(p.y-.3+.55*(u.x-.15))*step(u.x,.7)+.4*step(.7,u.x)));
   else near=max(smoothstep(1.2,.8,length(p/vec2(.62,.74))),
@@ -130,9 +150,11 @@ float shadeOf(vec3 q,int slot){
 }
 `;
 
-// What lies on the animal before it moves: sand in ripples, that slides off
-// in patches. Returns its cover and adds its relief to h.
+// What lies on the animal before it moves: sand in ripples. A wave throws it
+// off, that starts at the eye. how.x: how far the wave has come. Returns the
+// cover and adds its relief to h.
 const groundGLSL = /* glsl */ `
+uniform float eyeSide;
 // Folds of soft hide.
 float soft(vec2 p){return big*(mix(.0014,.004,smoothstep(8.,40.,big))*(noise(p*46.)-.5)+.0008*(noise(p*170.)-.5)*smoothstep(8.,30.,big));}
 // Where the sand lies as if the hide were rolled out flat: a point far down a
@@ -141,20 +163,24 @@ vec2 laid(vec3 q,float top_){return q.xz+vec2(q.x/sqrt(q.x*q.x+.012)*1.15*max(0.
 float trough,silt;
 float duneOn(vec2 p,float px,float k,vec3 n0,float bare,inout float h){
   trough=silt=0.;
-  if(how.x<=.002)return 0.;
-  // The sand goes in one ring that opens under the swimmer, and its edge is a
-  // low bank with a roll of silt over it.
-  float cover=1.;
-  if(how.x<.999){
-    float edge=1.95*pow(1.-how.x,1.35);
-    float curl=noise(p*7.+.3*clock)-.5+.5*(noise(p*19.-.4*clock)-.5);
-    float off=length(hide.xz-cast_[slot].xz)+.09*curl*smoothstep(0.,.15,edge)-edge;
-    cover=smoothstep(-.004,.02,off);
-    float roll=smoothstep(-.16,.01,off)*smoothstep(.13,.01,off)*smoothstep(.02,.15,edge);
-    if(roll>.01)silt=roll*(.5+.9*(noise(p*16.+vec2(.5*clock,0.))+.5*noise(p*43.-.6*clock)-.5));
+  if(how.x>4.)return 0.;
+  float cover=1.,bank=0.;
+  if(how.x>0.){
+    vec2 heart=species==0?vec2(.225,.43):species==1?vec2(.18,.585):vec2(.115,.957);
+    vec2 from=hide.xz-heart*vec2(eyeSide,1.);
+    float wide=.012+.09*min(how.x,1.2);
+    vec2 spoke=normalize(from+1e-5)*7.;
+    // Tongues of sand run back behind the crest.
+    float tongue=noise(spoke*2.3+3.)*.6+noise(spoke*7.+how.x*3.)*.3+noise(p*160.)*.1;
+    float off=length(from)-how.x+wide*(tongue-.45);
+    cover=smoothstep(-1.2*px,1.2*px,off);
+    bank=max(0.,off)/wide;
+    bank=bank*exp(1.-bank*2.2)*1.9;
+    h+=big*.012*wide*cover;
+    silt=cover*exp(-max(0.,off)/wide*2.)*(.6+.8*noise(p*220.));
   }
   float lies=smoothstep(.1,.34,n0.y+.16*(noise(p*11.)-.5))*(1.-smoothstep(.35,.6,bare+.35*(noise(p*60.)-.5)));
-  cover*=lies;silt=sat(silt)*smoothstep(-.1,.2,n0.y);
+  cover*=lies;silt*=lies;
   if(cover<=0.)return 0.;
   // Ripples wander, fork and die out, each with a sharp crest.
   float wander=5.5*noise(p*7.)+4.*noise(p*.045*k)+1.5*noise(p*.12*k);
@@ -168,12 +194,12 @@ float duneOn(vec2 p,float px,float k,vec3 n0,float bare,inout float h){
   crest=mix(crest,crest*crest,.4);
   float strong=smoothstep(.12,.62,noise(p*9.+11.));
   float broad=noise(p*8.)*.011+noise(p*21.+3.)*.0045;
-  float dune=big*broad+big/k*seen*(1.1+1.6*strong)*crest+big*.0035*(cover-1.);
+  float dune=big*broad+big/k*seen*(.95+1.15*strong)*crest+big*.0035*(cover-1.)+big*.013*bank*(.35+how.x);
   trough=seen*(1.-crest)*(.35+.65*strong);
   h=mix(h,dune+.0035*big,cover);
   return cover;
 }
-vec3 silted(vec3 c){return mix(c,mix(vec3(.5,.42,.3)*(dye[1]*.5+dye[2]*.5+.35),sea(normalize(at-cameraPosition)),.35),.8*silt);}
+vec3 silted(vec3 c){return mix(c,c*1.7+vec3(.1,.075,.04),.7*sat(silt));}
 vec3 sandColor(vec2 p,float px,vec3 tint){
   float g=grain(p*3.1+9.,px*3.1);
   float fine=grain(p*37.,px*37.);
@@ -217,12 +243,14 @@ export const rayHide = /* glsl */ `
   belly=mix(belly,vec3(.05,.06,.08),.8*smoothstep(.16,.07,dotR)*step(.86,lucky));
   belly*=1.-.85*sat(gills);
   h-=.012*big*sat(gills)*(1.-top);
-  vec3 skin=mix(belly,back,top);
+  float fine=creases(q.xz,px);
+  h-=.001*big*fine;
+  vec3 skin=mix(belly,back,top)*(1.-.4*fine);
   if(limb>=0)skin=mix(vec3(.27,.31,.32),vec3(.02,.03,.045)*(1.+g),top);
   // The mouth is a wide slot in front.
   float mouth=step(float(limb),-.5)*smoothstep(.155,.13,u)*smoothstep(.036,.02,abs(q.y-.012))*smoothstep(.035,.012,in_);
   skin=mix(skin,vec3(.004,.006,.01),mouth);
-  vec4 eye=eyeIn(vec2(q.z-.43,q.y-.045)/.034*vec2(1.,1.25),how.y*step(.17,abs(q.x)),vec3(.36,.55,.42),lid);
+  vec4 eye=eyeIn(vec2(q.z-.43,q.y-.045)/.034*vec2(1.,1.25),how.y*step(.17,abs(q.x)),vec3(.34,.36,.16),lid);
   lid*=step(.17,abs(q.x))*smoothstep(.3,.24,abs(q.x));
   eye.a*=step(.17,abs(q.x))*step(abs(q.x),.27);
   bare=2.*how.y*smoothstep(3.4,1.4,length(vec2(q.z-.43,(abs(q.x)-.22))/.034));
@@ -230,10 +258,10 @@ export const rayHide = /* glsl */ `
   float dune=limb<0?duneOn(bed,px,820.,n0,bare,h):0.;
   h+=.006*big*lid*(1.-dune);
   vec3 n=bump(n0,h);
-  skin=mix(skin*(1.-.35*lid),sandColor(bed,px,vec3(.44,.385,.3)),dune);
+  skin=mix(skin*(1.-.35*lid),sandColor(bed,px,vec3(.56,.42,.265)),dune);
   float glow=ringOfBeat(at)*step(8.,big);
   vec3 own=dye[2]*star*smoothstep(1.,.3,u)*top*(.05+.5*lightBand(int(lucky*97.))+2.4*swell.y)*(.3+.7*swell.y+glow*2.);
-  own+=dye[2]*glow*.13*top+swell.y*dye[1]*(shoulder+hook)*.5*top;
+  own+=mix(dye[1],vec3(.6,.95,1.),.5)*glow*.06*top+swell.y*dye[1]*(shoulder+hook)*.5*top;
   vec3 c=inWater(skin*shadeOf(q,slot),n,.6*(1.-.8*dune)*(1.-mouth),own*(1.-mouth));
   c=mix(c,eye.rgb*(1.-.5*swell.y),eye.a);
   gl_FragColor=vec4(silted(c),1.);
@@ -247,7 +275,9 @@ export const whaleHide = /* glsl */ `
   vec2 p=vec2(around,q.z);
   float g=grain(p*1.6+5.,px*1.6);
   float h=soft(p),lid=0.,bare=0.,pale;
-  vec3 dark=mix(vec3(.018,.034,.052),vec3(.075,.115,.145),sat(.42+1.5*g));
+  float fine=creases(p,px);
+  h-=.0011*big*fine;
+  vec3 dark=mix(vec3(.016,.03,.05),vec3(.085,.125,.155),sat(.42+1.5*g))*(1.-.45*fine);
   vec3 light=vec3(.58,.63,.62)*(1.+.8*g);
   vec4 eye=vec4(0.);
   float mouth=0.,pleat=0.;
@@ -263,46 +293,37 @@ export const whaleHide = /* glsl */ `
     mouth=bell((q.y-jaw)*150.)*smoothstep(.5,.55,q.z);
     h-=.01*big*mouth;
     // Knobs on the head, each with a hair.
-    vec2 k=vec2(q.z*17.,(q.y+.35*ax)*17.);
+    vec2 k=vec2(q.z*30.,(q.y+.35*ax)*30.);
     k.x+=.5*mod(floor(k.y),2.);
-    float knob=smoothstep(.36,.0,length(fract(k)-.5))*smoothstep(.62,.7,q.z)*step(jaw+.01,q.y)*step(.35,hash21(floor(k)));
-    h+=.008*big*knob;
+    float knob=smoothstep(.3,.06,length(fract(k)-.5))*smoothstep(.66,.72,q.z)*step(jaw+.012,q.y)*step(.45,hash21(floor(k)));
+    h+=.0035*big*knob;
     vec2 e=vec2(q.z-.585,(q.y-.052)*1.12)/.036;
-    eye=eyeIn(e,how.y,vec3(.62,.3,.1),lid);
+    eye=eyeIn(e,how.y,vec3(.34,.17,.06),lid);
     bare=1.6*how.y*smoothstep(4.2,1.3,length(e));
-    dark*=1.+.3*knob;
+    dark*=1.+1.1*knob;
   }else{
     float under=smoothstep(.0,-.004,q.y+.0);
     pale=limb<2?sat(.25+.75*smoothstep(-.15,.2,g+.25*(ax-.35))):limb==2?.75*step(q.y,-.03*sq(q.x/.4))*smoothstep(-.1,.15,g+.08):0.;
   }
-  // Old scratches, and white rings where barnacles sat.
-  float scar=0.;
-  for(int i=0;i<3;i++){
-    vec2 s=turn(1.1*float(i)+.4)*p*vec2(2.1,2.1)+float(i)*3.7;
-    vec2 c=floor(s);
-    vec2 f=fract(s)-.5;
-    float a=6.*hash21(c);
-    f=turn(a)*f;
-    scar+=smoothstep(.0035,.0005,abs(f.y+.3*f.x*f.x))*smoothstep(.34,.1,abs(f.x))*step(.45,hash21(c+5.));
-  }
+  // White rings where barnacles sat.
   vec2 cell=p*44.;
   vec2 b=fract(cell)-.5;
   float ringed=bell(22.*(length(b)-.2-.12*hash21(floor(cell)+2.)))*step(.72,hash21(floor(cell)))*smoothstep(.55,.75,noise(p*9.+4.));
   vec3 skin=mix(dark,light,sat(pale));
-  skin=mix(skin,vec3(.5,.56,.57),.3*sat(scar)+.3*ringed*(1.-pale));
+  skin=mix(skin,vec3(.5,.56,.57),.3*ringed*(1.-pale));
   skin*=1.-.6*pleat-.75*mouth;
   vec2 bed=laid(q,.17);
   float dune=limb<0?duneOn(bed,px,1400.,n0,bare,h):0.;
   h+=.0062*big*lid*(1.-dune);
   vec3 n=bump(n0,h);
-  skin=mix(skin*(1.-.3*lid),sandColor(bed,px,vec3(.52,.44,.33)),dune);
+  skin=mix(skin*(1.-.3*lid),sandColor(bed,px,vec3(.6,.45,.29)),dune);
   float glow=ringOfBeat(at)*step(12.,big);
   vec2 lamp=turn(.6)*p*23.;
   vec2 site=floor(lamp);
   float lucky=hash21(site+4.);
   float spark=bell((9.+16.*hash21(site+8.))*length(fract(lamp)-.5-.6*(vec2(lucky,hash21(site+9.))-.5)))*step(.35,lucky);
   float run=bell(3.*(fract(.5*q.z+.14*swift)-.5));
-  vec3 own=dye[2]*glow*.11;
+  vec3 own=mix(dye[1],vec3(.6,.95,1.),.5)*glow*.045;
   own+=mix(dye[1],dye[2],lucky)*spark*(swell.y*(1.2+2.6*run)+.4*glow*(1.-dune));
   own+=swell.y*dye[1]*pleat*.35;
   vec3 c=inWater(skin*shadeOf(q,slot),n,.5*(1.-.85*dune),own);
@@ -400,7 +421,7 @@ export const turtleHide = /* glsl */ `
     h+=.0045*big*seam*(1.-.6*bare_);
     if(limb==0){
       vec2 e=vec2(q.z-.957,q.y-.062)/.036;
-      eye=eyeIn(e*vec2(1.,1.1),how.y*step(.06,ax),vec3(.2,.1,.035),lid);
+      eye=eyeIn(e*vec2(1.,1.1),how.y*step(.06,ax),vec3(.3,.17,.05),lid);
       bare=1.7*how.y*smoothstep(4.,1.2,length(vec3(e,(ax-.115)/.05)));
       skin*=1.-.5*smoothstep(1.9,1.1,length(e))*step(.06,ax);
       // The beak is horn.
@@ -412,14 +433,17 @@ export const turtleHide = /* glsl */ `
   }
   vec2 bed_=laid(q,.25);
   float dune=duneOn(bed_,px,1000.,n0,bare,h);
-  h+=.007*big*lid*(1.-dune);
+  h+=.0032*big*lid*(1.-dune);
   vec3 n=bump(n0,h);
+  float fine=creases(q.xz+q.y*vec2(.3,.7),px);
+  h-=.0011*big*fine*(1.-dune);
+  skin*=1.-.45*fine;
   // Weed grows on whoever lies still for long enough.
   float weed=smoothstep(.1,.26,grain(bed_*2.3+20.,px*2.3))*(1.-trough);
-  vec3 bed=sandColor(bed_,px,mix(vec3(.5,.41,.29),vec3(.1,.16,.07),.6*weed));
+  vec3 bed=sandColor(bed_,px,mix(vec3(.58,.43,.27),vec3(.13,.17,.06),.5*weed));
   skin=mix(skin*(1.-.35*lid),bed,dune);
   float glow=ringOfBeat(at)*step(8.,big);
-  vec3 own=dye[2]*glow*.11;
+  vec3 own=mix(dye[1],vec3(.6,.95,1.),.5)*glow*.045;
   own+=mix(dye[1],dye[2],lucky)*(1.-seam)*(swell.y*(.55+1.3*lightBand(int(lucky*50.)))+.25*glow);
   vec3 c=inWater(skin*shadeOf(q,slot),n,.45*(1.-.8*dune),own);
   c=mix(c,eye.rgb*(1.-.4*swell.y),eye.a);

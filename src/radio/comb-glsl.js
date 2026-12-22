@@ -233,7 +233,7 @@ vec3 silk(){
   vec3 cream=vec3(.95,.84,.66);
   float px=1.2*fwidth(g);
   vec3 base;
-  int sort=kind.x<.5?0:(style+int(kind.x))%3;
+  int sort=kind.x<.5?0:(style+int(kind.x+.5))%3;
   float shift=.21*kind.x;
   if(sort==0){
     // The plates of the combs, grown until they nearly touch.

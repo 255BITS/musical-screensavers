@@ -36,6 +36,24 @@ function portrait(kind, tall, down) {
   return canvas;
 }
 
+// The same animal drawn in light: its outline and a breath of color inside.
+function glowing(kind, tall, ink) {
+  const flat = portrait(kind, tall, true),
+    canvas = document.createElement('canvas'),
+    r = 3;
+  canvas.width = flat.width + 2 * r;
+  canvas.height = flat.height + 2 * r;
+  const c = canvas.getContext('2d');
+  for (let i = 0; i < 12; i++) c.drawImage(flat, r + r * cos(i / 1.91), r + r * sin(i / 1.91));
+  c.globalCompositeOperation = 'source-in';
+  c.fillStyle = ink;
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.globalCompositeOperation = 'destination-out';
+  c.globalAlpha = 0.8;
+  c.drawImage(flat, r, r);
+  return canvas;
+}
+
 // Everything that stands still is painted once: woods left and right of a gap,
 // and the meadow with its tufts.
 function backdrop(w, h, hand, rng) {
@@ -122,7 +140,8 @@ const flash = (turn) =>
   smooth(0, 0.08, turn) * exp(-5 * Math.max(0, turn - 0.06)) * (1 - smooth(0.8, 1, turn));
 
 // The meadow again: the same oscillators, a few hundred of them, and the same
-// animals that only their light can find.
+// animals that only their light can find. In the pond they are light themselves,
+// and the stag of light has a living one for a reflection.
 export function lampyris({
   c,
   w,
@@ -247,8 +266,15 @@ export function lampyris({
             .padStart(2, '0'),
       );
   }
+  const stag = (cache.light ??= {
+    light: glowing('stag', 330, '#d9ff6a'),
+    flesh: portrait('stag', 330),
+    stars: glowing('stag', 330, '#dbe8ff'),
+  });
+  const act = ((clock + 24) % 46) - 24,
+    apart = act > -1 && act < 15;
   pictures.forEach((animal, i) => {
-    if (clock < 3 + 4 * i) return;
+    if (clock < 3 + 4 * i || (apart && animal.y < 100)) return;
     const { kind, tall, x, y } = animal;
     const lit = (animal.lit ??= portrait(kind, tall)),
       dark = (animal.dark ??= portrait(kind, tall, true));
@@ -258,13 +284,47 @@ export function lampyris({
     c.save();
     c.translate(u, y + 32);
     c.scale(i % 2 ? hand : -hand, 1);
-    c.globalAlpha = 0.85 * smooth(3 + 4 * i, 4 + 4 * i, clock);
+    const shown = smooth(3 + 4 * i, 4 + 4 * i, clock);
+    if (y > 60) {
+      const light = (animal.light ??= glowing(kind, tall, '#d9ff6a'));
+      c.globalAlpha = 0.8 * shown;
+      c.save();
+      c.scale(1, -0.8);
+      c.drawImage(light, -light.width / 2, -light.height);
+      c.restore();
+    }
+    c.globalAlpha = 0.85 * shown;
     c.drawImage(dark, -dark.width / 2, -dark.height);
     c.globalAlpha = k.seen[i];
     c.drawImage(lit, -lit.width / 2, -lit.height);
     c.restore();
   });
   c.globalAlpha = 1;
+  if (act > 0) {
+    // It walks out over the water, and at the end it leaps up to the stars.
+    const up = smooth(10, 14, act),
+      still = smooth(13, 15, act),
+      size = 1 - 0.35 * up;
+    const u = hand * (-215 + 25 * Math.min(act, 10) - 40 * up),
+      y = 205 - (0.75 * h + 120) * up - 110 * sin(PI * up);
+    c.save();
+    c.translate(u, y);
+    c.scale(hand * size, size);
+    c.rotate(-0.35 * sin(PI * up) - 0.08 * up);
+    const seen = smooth(0, 1.5, act) * smooth(22, 20, act);
+    c.globalAlpha = seen * (1 - still);
+    c.drawImage(stag.light, -stag.light.width / 2, -stag.light.height);
+    c.globalAlpha = seen * still;
+    c.drawImage(stag.stars, -stag.light.width / 2, -stag.light.height);
+    c.restore();
+    c.save();
+    c.translate(u, 205);
+    c.scale(hand, -0.62);
+    c.globalAlpha = 0.9 * smooth(0, 1.5, act) * (1 - smooth(10, 10.8, act));
+    c.drawImage(stag.flesh, -stag.flesh.width / 2, -stag.flesh.height);
+    c.restore();
+    c.globalAlpha = 1;
+  }
   // The old oak and its bough.
   const x = 0.83 * w * hand;
   c.fillStyle = '#0c1527';

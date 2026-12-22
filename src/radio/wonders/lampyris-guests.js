@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { clamp, mix } from '../../random.js';
 import { billboards, noCull, shader, uniform } from '../../world.js';
 import { additive, stageGLSL } from '../stage.js';
 import { valleyGLSL } from './lampyris-swarm.js';
@@ -7,7 +8,7 @@ import { beast, handwriting, rigGLSL } from './lampyris-beasts.js';
 const head = `
 ${stageGLSL}
 ${valleyGLSL}
-uniform float mirror,shown,foot;
+uniform float mirror,shown,wet,foot,flesh;
 uniform vec4 gleam;
 ${rigGLSL}
 `;
@@ -35,7 +36,8 @@ varying vec3 at,n,loc;
 varying vec4 coat;
 void main(){
   if(mirror>.5&&at.y<0.)discard;
-  if(shown<.995&&hash21(gl_FragCoord.xy)>shown)discard;
+  float here=mirror>.5?max(shown,wet):shown;
+  if(here<.995&&hash21(gl_FragCoord.xy)>here)discard;
   vec3 nn=normalize(n),v=normalize(cameraPosition-at);
   // Short hair lies along the body and breaks the light a little.
   float k=gleam.w;
@@ -44,6 +46,16 @@ void main(){
   nn=normalize(nn+vec3(.2,.5,.2)*(hair-.5)*.42);
   vec3 l=glowFrom(at),q,s=heraldAt(at,q);
   float nl=dot(nn,l),nv=sat(dot(nn,v));
+  // The water shows each of them drawn in light, before the light finds it.
+  if(mirror>.5&&flesh<.5){
+    float edge=pow(1.-sat(dot(normalize(n),v)),2.2);
+    float run=flash(loc.x*.7+loc.y*.5-.45*clock+gleam.z);
+    float dust=smoothstep(.70,.86,noise(loc.xy*61.*k+loc.z*40.));
+    vec3 ink=mix(mix(dye[0],dye[1],.65),dye[2],run*.7);
+    vec3 c=airs[0]*.25+ink*(5.*edge*(.75+run)+dust*(.12+1.4*run)+.01);
+    gl_FragColor=vec4(c*(1.+.5*punch.x),1.);
+    return;
+  }
   vec3 base=coat.rgb*(.68+.45*hair+.25*lock);
   // The bigger the animal, the more light it takes from the swarm around it.
   // A warm light on a warm coat: keep some of its own color.
@@ -53,6 +65,13 @@ void main(){
   vec3 c=base*(light+airs[1]*(.045+.05*nn.y));
   // Light from behind catches the outer hair.
   float rim=pow(1.-nv,2.6);
+  // Under the stag of light: as if by day.
+  if(flesh>.5){
+    c=base*(vec3(1.,.90,.72)*(.55+1.5*sat(.45+.6*nn.y+.3*nn.z))+airs[2]*.3)+coat.rgb*rim*.6;
+    c*=.45+.55*smoothstep(0.,.3,loc.y);
+    gl_FragColor=vec4(c,1.);
+    return;
+  }
   c+=(coat.rgb*.5+.5*vec3(.8,.9,.6))*rim*(glow*.8+s*.9)*(.6+.8*hair);
   c+=airs[2]*rim*.055*sat(.3+nn.y);
   c*=.45+.55*smoothstep(0.,.3*gleam.w,loc.y+.25*float(foot<-90.));
@@ -90,11 +109,12 @@ void main(){
 
 // One animal in the meadow. It keeps still while there is light.
 export class Guest {
-  constructor(w, kind, { size = 1, glow = 1.5 } = {}) {
+  constructor(w, kind, { size = 1, glow = 1.5, own = {}, twin = false } = {}) {
     const model = beast(kind);
     this.kind = kind;
     this.model = model;
     this.size = size;
+    this.top = model.position.reduce((most, y, i) => (i % 3 === 1 ? Math.max(most, y) : most), 0);
     const n = model.neck,
       g = model.legs;
     this.own = {
@@ -106,7 +126,10 @@ export class Guest {
       fold: uniform(new T.Vector4(0, 0, 0, 0)),
       place: uniform(new T.Vector4(0, -20, 0, size)),
       foot: uniform(0),
+      rear: uniform(0),
+      flesh: uniform(twin ? 1 : 0),
       shown: uniform(0),
+      wet: uniform(0),
       eyes: uniform(0),
       gleam: uniform(
         new T.Vector4(
@@ -116,6 +139,7 @@ export class Guest {
           kind === 'stag' || kind === 'doe' ? 1 : 2.2,
         ),
       ),
+      ...own,
     };
     const uniforms = { ...w.uniforms, ...this.own };
     const make = (attributes) => {
@@ -159,7 +183,8 @@ export class Guest {
       .replace('uniform float mirror', 'uniform float eyes,mirror');
     this.eyes = noCull(eyes, shader(uniforms, eyeVertex, seen, { ...additive, side: T.DoubleSide }), 9);
     for (const m of [this.body, this.eyes]) {
-      m.layers.enable(1);
+      if (twin) m.layers.set(1);
+      else m.layers.enable(1);
       m.visible = false;
       w.scene.add(m);
     }
@@ -168,23 +193,24 @@ export class Guest {
     this.own.place.value.set(x, z, heading, this.size);
     this.own.foot.value = foot;
   }
-  show(body, eyes) {
+  show(body, eyes, wet = 0) {
     this.own.shown.value = body;
+    this.own.wet.value = wet;
     this.own.eyes.value = eyes;
-    this.body.visible = body > 0.004;
+    this.body.visible = Math.max(body, wet) > 0.004;
     this.eyes.visible = body * eyes > 0.004;
   }
 }
 
 // The creature that nobody could tame: a stag twice the size of life, written
-// by the lanterns themselves. Strokes follow the lines of the drawing with
+// by the lanterns themselves. In the water under it walks one of flesh and hair. Strokes follow the lines of the drawing with
 // lights running along them, and a dust of sparks lies on the skin.
 export class Herald {
   constructor(w) {
     const model = beast('stag');
     const n = model.neck,
       g = model.legs;
-    this.size = 1.85;
+    this.size = 1.95;
     this.own = {
       neckA: uniform(new T.Vector3(n[0], n[1], n[2])),
       neckB: uniform(new T.Vector3(n[3], n[4], n[5])),
@@ -194,23 +220,24 @@ export class Herald {
       fold: uniform(new T.Vector4(0, 0, 0, 0)),
       place: uniform(new T.Vector4(0, -20, 0, this.size)),
       foot: uniform(0),
-      shown: uniform(0),
-      gleam: uniform(new T.Vector4(0, 0, 0, 0)),
+      rear: uniform(0),
+      // How far it has faded.
+      gone: uniform(0),
       omen: w.uniforms.omen,
     };
     const uniforms = { ...w.uniforms, ...this.own };
     const gather = /* glsl */ `
       uniform vec4 omen;
+      uniform float gone;
       varying vec3 paint;
       varying vec2 st;
-      // Out of the grass and into the drawing; at the end up to the stars.
+      // Out of the grass and into the drawing.
       vec3 gathered(vec3 p,float r,float s,out float k){
-        float in_=smoothstep(.0,1.,omen.y*.55-1.2*r),out_=smoothstep(0.,1.,(omen.y-12.6-1.3*s)*.42);
+        float in_=smoothstep(.0,1.,omen.y*.62-1.2*r);
         vec3 from=vec3(place.x+(s-.45)*17.,foot+.4+1.5*fract(r*17.),place.y+(fract(s*9.)-.5)*7.);
         vec3 v=mix(from,p,in_*in_*(3.-2.*in_));
         v+=(1.-in_)*in_*2.*vec3(sin(9.*s+2.*clock),1.2+sin(7.*r),cos(8.*s));
-        v+=out_*vec3(1.6*sin(20.*r+clock),2.5+13.*out_*s+3.*r,-3.*s);
-        k=smoothstep(0.,.15,in_)*(1.-out_);
+        k=smoothstep(0.,.15,in_)*(1.-gone);
         return v;
       }
     `;
@@ -232,13 +259,14 @@ export class Herald {
           float r=hash21(vec2(float(gl_VertexID),1.7)),s=hash21(vec2(float(gl_VertexID),8.3)),k;
           vec3 v=normalize(cameraPosition-p);
           float rim=pow(1.-abs(dot(normalize(m),v)),2.4);
-          p+=.02*vec3(sin(5.*clock+40.*r),cos(4.*clock+50.*s),0.);
+          float big=place.w/1.95;
+          p+=.02*big*vec3(sin(5.*clock+40.*r),cos(4.*clock+50.*s),0.);
           p=gathered(p,r,s,k);
           float glint=flash(r*3.+clock*(.45+.4*s));
           paint=mix(mix(dye[0],dye[1],s),dye[2],glint)*(.04+.24*rim+1.1*glint*(.16+.7*rim))*k*(1.+.7*glintHit.x);
           vec4 e=viewMatrix*vec4(p,1.);
           gl_Position=projectionMatrix*e;
-          gl_PointSize=max(1.,(.02+.034*glint)*projectionMatrix[1][1]*tallness/-e.z);
+          gl_PointSize=max(1.,big*(.024+.036*glint)*projectionMatrix[1][1]*tallness/-e.z);
         }
       `,
         /* glsl */ `
@@ -283,6 +311,7 @@ export class Herald {
         /* glsl */ `
         ${head}
         uniform vec4 omen;
+        uniform float gone;
         varying vec3 paint;
         attribute vec3 a,b;
         attribute vec4 ja,jb,run;
@@ -292,7 +321,7 @@ export class Herald {
           pose(p,n,j);
           p=stand(p,foot);
           // A hand is never quite steady.
-          p+=.045*vec3(noise(vec2(t*1.3+run.x*9.,.9*clock))-.5,noise(vec2(t*1.3+run.x*5.+40.,.9*clock))-.5,0.);
+          p+=.024*place.w*vec3(noise(vec2(t*1.3+run.x*9.,.9*clock))-.5,noise(vec2(t*1.3+run.x*5.+40.,.9*clock))-.5,0.);
           return p;
         }
         void main(){
@@ -302,12 +331,12 @@ export class Herald {
           vec2 way=normalize(f.xy-e.xy+vec2(1e-5));
           float t=position.x*.5+.5,at=mix(run.y,run.w,t);
           // Each line is written in one go, and at the end lifted off again.
-          float pen=(omen.y-1.3-1.6*own)*4.5;
-          float k=smoothstep(0.,.4,pen-at)*(1.-smoothstep(0.,1.6,omen.y-12.4-1.4*own-.12*at));
+          float pen=(omen.y-.9-1.3*own)*5.;
+          float k=smoothstep(0.,.4,pen-at)*(1.-gone);
           float nib=bell(2.2*(pen-at))*step(pen,run.z+.5);
           float light=flash(at*.33-.62*clock+run.x*.37)+.6*flash(at*.21-.41*clock+run.x*.71);
           vec4 v=mix(e,f,t);
-          v.xy+=way*position.x*.012+vec2(-way.y,way.x)*position.y*(.018+.04*light);
+          v.xy+=place.w/1.95*(way*position.x*.012+vec2(-way.y,way.x)*position.y*(.026+.045*light));
           side=position.y;
           float ends=smoothstep(0.,.5,at)*smoothstep(run.z-.1,run.z-.6,at);
           paint=mix(mix(dye[0],dye[1],.6),dye[2],sat(light))*((.1+1.1*light)*k*(.25+.75*ends)+3.*nib)*(1.+.5*punch.x);
@@ -324,21 +353,44 @@ export class Herald {
       14,
     );
     for (const m of [this.dust, this.strokes]) {
-      m.layers.enable(1);
       m.visible = false;
       w.scene.add(m);
     }
+    const { nod, gait, fold, place, foot, rear } = this.own;
+    this.twin = new Guest(w, 'stag', { glow: 2.4, own: { nod, gait, fold, place, foot, rear }, twin: true });
   }
-  walk(t, x, z, heading, foot) {
-    const { gait, fold, nod, place } = this.own;
-    const legs = [0, 0.5, 0.78, 0.28].map((o) => (t + o) * Math.PI * 2);
-    gait.value.fromArray(legs.map((a) => 0.4 * Math.sin(a)));
-    fold.value.fromArray(legs.map((a) => 0.85 * Math.max(0, Math.cos(a)) ** 1.5));
-    nod.value.set(0.05 * Math.sin(4 * Math.PI * t), 0.05 * Math.sin(4 * Math.PI * t + 1), 0.06, 0.2);
-    place.value.set(x, z, heading, this.size);
-    this.own.foot.value = foot + 0.05 * Math.sin(4 * Math.PI * t);
+  // gait: turns of the legs. stride: 0 stands, 1 walks, 2 gallops, 3 leaps.
+  // bow: 0..1, the mouth is at the water.
+  pose(gait, stride, bow, [x, y, z], heading, size, rear) {
+    const { own } = this;
+    const walks = [0, 0.5, 0.78, 0.28],
+      runs = [0, 0.1, 0.52, 0.6],
+      leap = [0.95, 0.7, -0.8, -0.95],
+      tuck = [1.25, 1.5, 0.25, 0.1];
+    const run = clamp(stride - 1),
+      fly = clamp(stride - 2);
+    const legs = walks.map((o, i) => (gait + mix(o, runs[i], run)) * 2 * Math.PI);
+    const reach = mix(0.4, 0.75, run) * clamp(stride);
+    own.gait.value.fromArray(legs.map((a, i) => mix(reach * Math.sin(a), leap[i], fly)));
+    own.fold.value.fromArray(
+      legs.map((a, i) =>
+        mix(mix(0.85, 1.2, run) * clamp(stride) * Math.max(0, Math.cos(a)) ** 1.5, tuck[i], fly),
+      ),
+    );
+    const beat = 4 * Math.PI * gait;
+    own.nod.value.set(
+      mix(0.05 * Math.sin(beat), -1.3, bow) - 0.2 * run,
+      mix(0.05 * Math.sin(beat + 1), -0.72, bow),
+      mix(0.06, 0.2, bow),
+      mix(0.2, 0, Math.max(bow, run)),
+    );
+    own.place.value.set(x, z, heading, size);
+    own.foot.value = y + 0.02 * clamp(stride) * (1 - fly) * (1 + Math.sin(beat));
+    own.rear.value = rear;
   }
-  show(on) {
-    this.dust.visible = this.strokes.visible = on;
+  show(on, gone, wet) {
+    this.dust.visible = this.strokes.visible = on && gone < 1;
+    this.own.gone.value = gone;
+    this.twin.show(wet, 0.8 * wet);
   }
 }

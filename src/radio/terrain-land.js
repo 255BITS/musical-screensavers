@@ -635,8 +635,8 @@ export function villages(w, land) {
     {
       code:
         landGLSL +
-        'attribute vec4 spot;attribute float part;varying vec3 own,facing;varying vec2 shade,tint;varying vec4 place;',
-      fragmentCode: landGLSL + 'varying vec3 own,facing;varying vec2 shade,tint;varying vec4 place;',
+        'attribute vec4 spot;attribute float part;varying vec3 own,facing;varying vec2 shade;flat varying vec2 tint;varying vec4 place;',
+      fragmentCode: landGLSL + 'varying vec3 own,facing;varying vec2 shade;flat varying vec2 tint;varying vec4 place;',
       fragment: /* glsl */ `
     vec3 n=normalize(facing),c;
     float r=tint.x,light=0.,px=length(fwidth(place.xyz));

@@ -3,29 +3,33 @@ import { sheet } from './cutouts.js';
 
 const { sin, cos, atan2 } = Math;
 // The lake of the full show, cut from paper. Seconds, across, height over the
-// water, size. Until `touch` only the water shows the sleigh.
-const touch = 6;
+// water, size. Until `touch` only the water shows the sleigh, and again after
+// it has gone home through the surface.
+const touch = 7;
+const dive = 33;
 const route = [
-  [-3, -860, 215, 1],
-  [1, -430, 190, 1],
-  [touch, 90, 2, 0.95],
-  [7.6, 330, 6, 0.95],
+  [-3, -620, 3, 1],
+  [0, -230, 3, 1],
+  [touch, 120, 2, 0.95],
+  [8.2, 330, 40, 0.95],
   [9.6, 640, 150, 0.9],
   [11.6, 690, 330, 0.7],
   [14.5, 180, 500, 0.5],
   [18, -420, 455, 0.42],
   [21.5, -900, 300, 0.42],
-  [25, -1500, 210, 0.9],
-  [28.5, -560, 160, 1.5],
-  [32, 420, 260, 2],
-  [36, 1900, 560, 2.7],
+  [25, -1200, 190, 0.9],
+  [28.5, -480, 170, 0.95],
+  [31, 40, 110, 0.95],
+  [dive, 300, 2, 0.95],
+  [35.5, 700, 3, 0.95],
+  [38, 1150, 3, 0.95],
 ];
 const lap = 43;
 
 function at(t) {
   let k = 1;
   while (k < route.length - 2 && t > route[k + 1][0]) k++;
-  const [a, b, c, d] = [route[k - 1], route[k], route[k + 1], route[k + 2] ?? [44, 6000, 1700, 5]];
+  const [a, b, c, d] = [route[k - 1], route[k], route[k + 1], route[k + 2] ?? [41, 1700, 3, 0.95]];
   const u = clamp((t - b[0]) / (c[0] - b[0]));
   return [1, 2, 3].map((i) => {
     const p = ((c[i] - a[i]) / (c[0] - a[0])) * (c[0] - b[0]),
@@ -101,13 +105,13 @@ export function paperSleigh() {
     const beat = 1.35 * t + 0.3 * air.swell;
     for (let i = 4; i >= 0; i--) {
       const when = now - i * (0.5 - 0.17 * smooth(6, 12, now));
-      if (!below && when < touch) continue;
+      if (!below && (when < touch || when > dive)) continue;
       const [x, h, s] = at(when),
         [nx, nh] = at(when + 0.12);
       const turn = Math.sign(nx - x) || 1;
       const y = 160 - h;
       c.save();
-      c.globalAlpha = below ? 0.9 : smooth(touch, touch + 0.35, when);
+      c.globalAlpha = below ? 0.9 : smooth(touch, touch + 0.35, when) * smooth(dive, dive - 0.35, when);
       c.translate(x, y);
       c.scale(turn * s, s);
       c.rotate(-0.8 * atan2(nh - h, Math.abs(nx - x) + 1));
@@ -127,7 +131,7 @@ export function paperSleigh() {
       c.save();
       c.globalCompositeOperation = 'lighter';
       const step = 0.055;
-      for (let when = Math.max(touch + 0.6, now - 24); when < Math.min(now - 1.7, 36); when += step) {
+      for (let when = Math.max(touch + 0.6, now - 24); when < Math.min(now - 1.7, dive - 1); when += step) {
         const age = now - 1.7 - when;
         const [x, h, s] = at(when),
           [nx] = at(when + step);

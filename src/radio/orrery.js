@@ -5,16 +5,15 @@ import { gradual } from '../gradual.js';
 import { additive, backdrop, stageGLSL, studio } from './stage.js';
 import { heavens } from './sky.js';
 import { omens } from './dream.js';
-import { high, rim, works } from './orrery-works.js';
+import { rim, works } from './orrery-works.js';
 import { heavensGLSL, lightGLSL, planetGLSL } from './orrery-light.js';
 import { lands, landsGLSL, soilGLSL, village } from './orrery-lands.js';
-import { beast } from './orrery-beast.js';
 import { Voyage } from './orrery-voyage.js';
 
 // A brass model of the planets stands on a small green world. That world is
 // itself one of the planets of a larger machine, whose wheels fill the sky, and
-// the third planet of ours carries a smaller machine still. The camera rides in
-// past the planets, comes down on the small one, and is where it began.
+// the third planet of ours carries a smaller machine still. The camera falls straight
+// towards that small one, which grows into the world where it began.
 const shells = 4; // the larger machine, ours, and two smaller
 
 const code = stageGLSL + lightGLSL + heavensGLSL;
@@ -35,7 +34,7 @@ function* brassworks(w) {
   `;
   w.scene.add(
     noCull(
-      yield* works(3),
+      yield* works(shells),
       shader(
         w.uniforms,
         /* glsl */ `
@@ -272,7 +271,9 @@ function suns(w) {
         /* glsl */ `
         ${code}
         varying vec3 at,q;
+        flat varying int shell_;
         void main(){
+          shell_=gl_InstanceID;
           vec4 s=levels[gl_InstanceID];
           q=position/.46;
           at=s.xyz+(position*(1.+.03*punch.x)+vec3(0.,HIGH,0.))*s.w;
@@ -282,6 +283,7 @@ function suns(w) {
         /* glsl */ `
         ${code}
         varying vec3 at,q;
+        flat varying int shell_;
         void main(){
           vec3 n=normalize(q),v=normalize(cameraPosition-at),e=spun(n,.12*swift);
           vec3 warp=vec3(fbm3(e*3.+.1*swift),fbm3(e*3.+4.),fbm3(e*3.+9.-.1*swift))-.5;
@@ -289,7 +291,7 @@ function suns(w) {
           float nv=sat(dot(n,v)),hot=smoothstep(.28,.7,.65*cell+.35*fine);
           vec3 c=mix(vec3(.95,.24,.03),vec3(1.,.66,.2),hot);
           c=mix(c,vec3(1.,.93,.7),smoothstep(.55,.95,hot)*.8);
-          c*=(.8+.75*pow(nv,.7))*(1.1+.35*mass.x+.25*punch.x);
+          c*=(.8+.75*pow(nv,.7))*(1.1+.2*mass.x+.9*bell(1.3*(scope.z-float(shell_))));
           c+=vec3(1.,.42,.1)*pow(1.-nv,2.)*.8;
           gl_FragColor=vec4(mix(c,haze(c,at),.55),1.);
         }
@@ -315,7 +317,7 @@ function suns(w) {
           st=position.xy;
           vec4 eye=viewMatrix*vec4(s.xyz+vec3(0.,HIGH,0.)*s.w,1.);
           float far=length(eye.xyz)/scope.x;
-          gain=(.62+.3*mass.x+.25*punch.x)*exp(-pow(far/70.,2.))*smoothstep(1.2*s.w,3.4*s.w,length(eye.xyz));
+          gain=(.62+.2*mass.x+1.1*bell(1.3*(scope.z-float(gl_InstanceID))))*exp(-pow(far/70.,2.))*smoothstep(1.2*s.w,3.4*s.w,length(eye.xyz));
           eye.xyz*=1.-.52*s.w/max(length(eye.xyz),s.w);
           eye.xy+=st*2.3*s.w;
           gl_Position=projectionMatrix*eye;
@@ -379,6 +381,7 @@ function suns(w) {
 // The worlds the machines stand on, with what grows and lives there.
 function* worlds(w, offsets) {
   const u = w.uniforms;
+  u.themes = uniform(new Int32Array(shells));
   u.tides = uniform(new T.Vector4(...offsets, 0));
   const lamplight = /* glsl */ `
     vec3 daylight(vec3 own,vec3 n,vec3 q,out float open,out float power){
@@ -462,7 +465,6 @@ function* worlds(w, offsets) {
     ),
   );
   yield;
-  u.themes = uniform(new Int32Array(shells));
   const props = [];
   for (let land = 0; land < lands; land++) {
     const place = uniform(new T.Vector4());
@@ -567,7 +569,7 @@ export const orrery = gradual(function* (models, seed) {
     scope: uniform(new T.Vector4(1, 0, 0, 0)),
     arms: uniform(new Float32Array(9)),
   });
-  const omen = omens(w, { rest: 34, first: 20, rise: 3.2, hold: 9, fall: 3, ready: () => voyage.wide });
+  const omen = omens(w, { rest: 40, first: 24, rise: 2.4, hold: 10.4, fall: 2.6, ready: () => w.time > 3 });
   const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const voyage = new Voyage(w, omen, quiet);
   backdrop(
@@ -577,7 +579,16 @@ export const orrery = gradual(function* (models, seed) {
     ${lightGLSL}
     vec3 sky(vec3 ray,vec2 xy){
       vec4 veil=fieldAt(neuralA,field1,16,ray.xz*2.6/(1.2+abs(ray.y))+salt);
-      vec3 c=heavens(ray)*(.85+.4*scope.y);
+      // Stars, and a long bright cloud behind them. It is made in space, not on a map,
+      // so it has no seam.
+      vec2 uv=vec2(atan(ray.x,-ray.z),asin(ray.y));
+      float stars=pinpoints(uv*64.,.12)+pinpoints(uv*137.,.094)*.61;
+      float across=dot(ray,normalize(vec3(.42,.8,-.43)))-.24;
+      float cloud=fbm3(ray*2.7+salt),knot=fbm3(ray*vec3(6.,8.,6.)-salt+cloud*3.);
+      float band=bell(across*2.6)*smoothstep(.3,.62,cloud);
+      vec3 c=mix(vec3(.5,.74,1.),vec3(1.,.79,.51),knot)*stars*(1.15+.4*scope.y);
+      vec3 glow=mix(mix(vec3(.05,.1,.3),dye[0]*.35,.4),mix(dye[1],vec3(1.,.5,.62),.5)*.42,smoothstep(.38,.62,knot));
+      c+=glow*(band*(.08+.72*knot*knot)+.13*cloud*cloud);
       c+=mix(vec3(.002,.007,.024),vec3(.011,.007,.026),.5+.3*veil.x)*(.5+.8*bell(1.6*ray.y));
       // The light of the larger sun in the dust between the worlds.
       vec3 to=normalize(levels[0].xyz+vec3(0.,HIGH,0.)*levels[0].w-cameraPosition);
@@ -598,17 +609,19 @@ export const orrery = gradual(function* (models, seed) {
     Array.from({ length: 3 }, () => TAU * rng()),
   );
   yield;
-  const horse = yield* beast(w, omen);
   w.updates.push((_, fraction) => {
     voyage.show(fraction);
-    horse(voyage.chart());
     for (let i = 0; i < shells; i++) u.themes.value[i] = voyage.landOf(i);
     props.forEach(([mesh, place], land) => {
       const i = u.themes.value.indexOf(land);
-      place.copy(u.levels.value[i]);
+      mesh.visible = i >= 0;
+      if (mesh.visible) place.copy(u.levels.value[i]);
     });
   });
   w.perch = voyage.perch();
-  w.hero = () => ({ at: [0, high, 0], radius: 0.47, turn: 0.12 * w.time });
+  w.hero = () => {
+    const [x, y, z, radius] = u.globes.value[2].toArray();
+    return { at: [x, y, z], radius };
+  };
   return w;
 });

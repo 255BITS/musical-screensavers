@@ -4,29 +4,29 @@
 // Each file exports one trick; README.md in this folder describes the parts.
 import { alchemy } from './alchemy.js';
 import { anamorph } from './anamorph.js';
+import { cube } from './cube.js';
 import { droste } from './droste.js';
-import { kaleidoscope } from './kaleidoscope.js';
 import { knit } from './knit.js';
 import { marble } from './marble.js';
 import { match } from './match.js';
 import { mirror } from './mirror.js';
 import { mosaic } from './mosaic.js';
 import { origami } from './origami.js';
-import { relief } from './relief.js';
+import { tablecloth } from './tablecloth.js';
 import { zip } from './zip.js';
 
 const all = [
   alchemy,
   anamorph,
+  cube,
   droste,
-  kaleidoscope,
   knit,
   marble,
   match,
   mirror,
   mosaic,
   origami,
-  relief,
+  tablecloth,
   zip,
 ];
 export const tricks = Object.fromEntries(all.map((trick) => [trick.name, trick]));

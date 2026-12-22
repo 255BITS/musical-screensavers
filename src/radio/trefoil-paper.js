@@ -1,9 +1,9 @@
 import { TAU, clamp, mix, smooth, wrap } from '../random.js';
 import { Knot, samples } from './knot.js';
-import { GreatCat } from './trefoil-cat.js';
+import { GreatCat, faceSpot, heart } from './trefoil-cat.js';
 
 // The paper version: cats run round a knotted band before the evening sun, and
-// now and then the band is the outline of a great cat.
+// now and then the band winds itself up round the sun into a great cat.
 const knot = new Knot();
 const pigments = [
   ['#f0435c', '#0a9c90', '#1d1c7a'],
@@ -22,23 +22,27 @@ export function trefoil({ w, h, c, clock, a, rect, oval, gradient, spot, design,
   const [front, back, dark] = pigments[Math.floor(clamp(0.5 + 0.5 * design[9], 0, 0.999) * 3)];
   const floor = 300,
     sea = 60;
+  const turn = wrap(clock + 8, 40),
+    wound = smooth(16, 21, turn) * smooth(40, 35.5, turn),
+    night = smooth(18, 22, turn) * smooth(39, 35, turn);
   rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, sea, '#6a62b0', '#ffce86'));
+  c.globalAlpha = night;
+  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, sea, '#141a4c', '#b5668a'));
+  c.globalAlpha = 1;
   for (let i = 0; i < 9; i++)
     oval(w * a[i][0] * 1.3, -h * 0.75 + 34 * i, 210 + 60 * a[i][1], 9 + 4 * a[i][2], '#ffdfb455');
-  const turn = wrap(clock + 8, 36),
-    blend = smooth(18, 20.5, turn) * smooth(36, 33.5, turn);
   great ??= new GreatCat(samples);
-  const limbs = great.step(clock, mass[0]);
+  great.step(clock, mass[0], turn - 21);
   // Seen from in front, a little from above.
   const scale = 112,
-    drop = 26 - 92 * blend;
+    drop = 26 - 116 * wound;
   const flat = (x, y, z) => {
     const k = scale / (1 - z / 11);
     return [x * k, drop - y * k];
   };
-  const [bx, by] = flat(...great.ball);
-  const sx = mix(330, bx, blend),
-    sy = mix(-90, by, blend);
+  const [bx, by] = flat(...heart);
+  const sx = mix(330, bx, smooth(0, 0.5, wound)),
+    sy = mix(-90, by, smooth(0, 0.5, wound));
   spot(sx, sy, 230, '#ffd98a88');
   oval(sx, sy, 52, 52, '#fff3cf');
   rect(-2 * w, sea, 4 * w, 2 * h, gradient(0, sea, 0, floor, '#d9a06a', '#4e6f9c'));
@@ -74,6 +78,15 @@ export function trefoil({ w, h, c, clock, a, rect, oval, gradient, spot, design,
     c.stroke();
   }
 
+  c.globalAlpha = 0.55 * night;
+  rect(-2 * w, sea, 4 * w, 2 * h, '#241a4a');
+  c.globalAlpha = 1;
+  if (wound > 0) {
+    // The lantern stands on the floor in rings of its own light.
+    for (let i = 3; i > 0; i--) oval(sx, 336, 150 * i, 26 * i, '#ffc46a' + (night > 0.4 ? '40' : '18'));
+    oval(sx, sy, 64, 64, '#fff3cf');
+  }
+
   const lean = 0.5 + 0.16 * Math.sin(0.09 * clock),
     way = 0.17 * clock;
   const place = (x, y, z) => {
@@ -90,8 +103,8 @@ export function trefoil({ w, h, c, clock, a, rect, oval, gradient, spot, design,
     wire: 0,
     spin: 0.12 * clock,
     swell: 0.08 * mass[0],
-    figure: great.line,
-    blend,
+    figure: great,
+    wound,
     turn: place,
   });
   const at = (row, i) => {
@@ -103,48 +116,8 @@ export function trefoil({ w, h, c, clock, a, rect, oval, gradient, spot, design,
       e = at(1, i);
     return flat(p[0] + s * p[3] * e[0], p[1] + s * p[3] * e[1], p[2] + s * p[3] * e[2]);
   };
-  // The great cat is filled with enamel.
-  if (blend > 0.9) {
-    c.save();
-    c.beginPath();
-    for (let i = 0; i < samples; i += 3) c.lineTo(...flat(...at(0, i)));
-    c.closePath();
-    c.fillStyle = back;
-    c.fill();
-    c.clip();
-    c.strokeStyle = dark;
-    c.lineWidth = 15;
-    for (let i = 0; i < 6; i++) {
-      const [x, y] = flat(...great.spot(-0.44 - 0.04 * i, 0.08 - 0.13 * i, limbs));
-      c.beginPath();
-      c.moveTo(x - 40, y - 8);
-      c.lineTo(x + 38, y + 6);
-      c.stroke();
-    }
-    const [px, py] = flat(...great.spot(0.07, -0.1, limbs));
-    oval(px, py, 48, 98, '#f8ead0');
-    c.restore();
-    for (const s of [-1, 1]) {
-      const [x, y] = flat(...great.spot(0.165 * s, 0.575, limbs));
-      const look = Math.atan2(sy - y, sx - x);
-      oval(x, y, 27, 23, '#ffd23c');
-      oval(x + 8 * Math.cos(look), y + 7 * Math.sin(look), 9, 15, '#14101c');
-      oval(x, y, 27, 23, dark, 4);
-      c.strokeStyle = '#ffe9b8';
-      c.lineWidth = 3;
-      for (let k = -1; k < 2; k++) {
-        c.beginPath();
-        c.moveTo(...flat(...great.spot(0.12 * s, 0.42 + 0.03 * k, limbs)));
-        c.lineTo(...flat(...great.spot(0.55 * s, 0.42 + 0.14 * k, limbs)));
-        c.stroke();
-      }
-    }
-    const [x, y] = flat(...great.spot(0, 0.42, limbs));
-    oval(x, y - 5, 11, 8, '#f07a86');
-  }
-
   const parts = [];
-  for (let i = 0; i < samples; i += 4) parts.push([at(0, i)[2], i, -1]);
+  for (let i = 0; i < samples; i += 3) parts.push([at(0, i)[2], i, -1]);
   const cats = 4;
   for (let i = 0; i < cats; i++) {
     const k = Math.floor(samples * wrap(i / cats + 0.04 * clock, 1));
@@ -156,7 +129,7 @@ export function trefoil({ w, h, c, clock, a, rect, oval, gradient, spot, design,
       runner(i, who);
       continue;
     }
-    const quad = [edge(i, 1), edge(i + 5, 1), edge(i + 5, -1), edge(i, -1)];
+    const quad = [edge(i, 1), edge(i + 4, 1), edge(i + 4, -1), edge(i, -1)];
     const cross =
       (quad[1][0] - quad[0][0]) * (quad[3][1] - quad[0][1]) -
       (quad[1][1] - quad[0][1]) * (quad[3][0] - quad[0][0]);
@@ -166,7 +139,7 @@ export function trefoil({ w, h, c, clock, a, rect, oval, gradient, spot, design,
     c.fillStyle = cross > 0 ? front : back;
     c.fill();
     c.strokeStyle = '#ffd98a';
-    c.lineWidth = 6;
+    c.lineWidth = mix(6, 3.5, wound);
     c.beginPath();
     c.moveTo(...quad[0]);
     c.lineTo(...quad[1]);
@@ -174,12 +147,36 @@ export function trefoil({ w, h, c, clock, a, rect, oval, gradient, spot, design,
     c.lineTo(...quad[2]);
     c.stroke();
   }
+  if (wound >= 1) face();
+
+  function face() {
+    const spot = (x, y) => flat(...faceSpot(great, x, y));
+    const [mx, my] = spot(0, -0.27);
+    oval(mx - 17, my, 25, 23, '#fff0d8');
+    oval(mx + 17, my, 25, 23, '#fff0d8');
+    oval(mx, my - 13, 10, 7, '#f0707c');
+    for (const s of [-1, 1]) {
+      const [x, y] = spot(0.405 * s, 0.155);
+      const open = Math.max(0.08, great.lids);
+      oval(x, y, 30, 22 * open, '#8fe08a');
+      oval(x + 5 * great.gaze[0], y, 7, 19 * open, '#14101c');
+      oval(x, y, 30, 22 * open, dark, 4);
+      c.strokeStyle = '#ffe9b8';
+      c.lineWidth = 3;
+      for (let k = -1; k < 2; k++) {
+        c.beginPath();
+        c.moveTo(...spot(0.3 * s, -0.3 + 0.05 * k));
+        c.lineTo(...spot(0.99 * s, -0.33 + 0.16 * k));
+        c.stroke();
+      }
+    }
+  }
 
   function runner(i, who) {
     const [x, y] = flat(...at(0, i)),
       [u, v] = flat(...at(0, i + 5));
     const n = at(2, i),
-      size = 0.62 * mix(1, 0.5, blend);
+      size = 0.62 * mix(1, 0.42, wound);
     const right = (u - x) * n[1] - (v - y) * -n[0] < 0 ? 1 : -1;
     const [coat, mark] = coats[who];
     c.save();

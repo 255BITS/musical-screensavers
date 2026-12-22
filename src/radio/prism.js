@@ -394,7 +394,7 @@ function ribbons(w) {
 const lamp = light + plumage;
 const show = /* glsl */ `
   vec3 c=bird(at);
-  if(tint.a<1.)c*=tint.a*exp(1.1*(at.y-floor_));
+  if(tint.a<.5)c*=tint.a*exp(1.1*(at.y-floor_));
   gl_FragColor=vec4(c,1.);
 `;
 function birds(w) {

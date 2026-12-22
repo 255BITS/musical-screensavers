@@ -20,13 +20,19 @@ const clear = [1.35, 1.75, 1.25]; // water under the belly
 const ways = {
   [RAY]: [0.05, 0.02, 0.1, 0.5, 0.15, 0.125],
   [WHALE]: [0.02, 0.4, 0.13, 0.6, 0.16, 0.085],
-  [TURTLE]: [0.02, 0.2, 0.05, 0.93, 0.27, 0.17],
+  [TURTLE]: [0.02, 0.3, 0.1, 0.9, 0.27, 0.122],
 };
+// Where the eyes are.
+const eyes = [
+  [0.225, 0.045, 0.43],
+  [0.18, 0.052, 0.585],
+  [0.115, 0.062, 0.957],
+];
 const levels = 6;
 
 export const manta = gradual(function* (models, seed) {
   const w = studio(models, seed, 'manta', { bloom: 0.11, exposure: 0.98 });
-  w.palette([0x0a5590, 0x1595b8, 0xbdf6ea], [0x24489c, 0x3488c4, 0xd0ecff], [0x075a80, 0x1c9db4, 0xdafff0]);
+  w.palette([0x0a4d8c, 0x1595b0, 0xffe0a6], [0x27459a, 0x3388b8, 0xffd3a0], [0x07557c, 0x1ca3a8, 0xfff0b4]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const group = squadron(w.design);
   const hand = group.lead,
@@ -42,13 +48,14 @@ export const manta = gradual(function* (models, seed) {
     swimmer: uniform(new T.Vector4()),
     swell: uniform(new T.Vector4()),
     tone4: uniform(new T.Vector4(...w.design.slice(4, 8))),
-    sunDir: uniform(new T.Vector3(0.3 * hand, 0.9, 0.33).normalize()),
+    sunDir: uniform(new T.Vector3(0.34 * hand, 0.66, 0.62).normalize()),
     reachOfView: uniform(40),
+    eyeSide: uniform(hand),
   });
   omens(w, { rest: 40, first: 16, rise: 3.6, hold: 9, fall: 4 });
   // The ladder of animals. Whole numbers of zoom: one of them fills the view.
   const kindOf = (j) => (((j * group.above) % 3) + 3) % 3;
-  const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9 };
+  const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9, bare: 0 };
   const pace = still ? 0.6 : 1;
   w.simulations.push((dt, air) => {
     play.last = play.zoom;
@@ -62,22 +69,28 @@ export const manta = gradual(function* (models, seed) {
       const x = play.pull;
       play.zoom = play.level + x * x * x * (x * (6 * x - 15) + 10);
       if (x === 1) {
-        play.pull = play.rest = play.before = 0;
+        play.pull = 0;
+        play.rest = play.before = tower > 0 ? 7.5 : 0;
         play.zoom = play.last = Math.round(play.zoom);
       }
       return;
     }
     // All the animals at once, one step further down with every bar.
     if (tower > 0) {
+      if (tower > 0.96) {
+        // The next one keeps its hide bare when the others are gone.
+        play.bare = Math.round(play.zoom) + 1;
+        play.rest = play.before = 7.5;
+      }
       if (tower > 0.96 && age < 9.4) {
         play.level = play.zoom;
         play.pull = 0.001;
       }
       return;
     }
-    play.rest += dt * (play.zoom ? 1 : 1.25);
+    play.rest += dt * pace;
     // The view draws back on a beat, once the eye has been seen.
-    if (play.rest > 11.5 || (play.rest > 8 && air.justBeat)) {
+    if (play.rest > 10.5 || (play.rest > 8.6 && air.justBeat)) {
       play.level = play.zoom;
       play.pull = 0.001;
     }
@@ -105,7 +118,7 @@ export const manta = gradual(function* (models, seed) {
     at[2].set(0, 0, 0, 0);
     const down = (j, out) => {
       const [x0, z0, x1, z1, y0, y1] = ways[kindOf(j + 1)];
-      const go = j < here || f > 0 ? 1 : smooth(0, 8.6, j === here ? rest : 0);
+      const go = j < here || f > 0 ? 1 : smooth(0, 7.4, j === here ? rest : 0);
       const big = scaleOf(j + 1);
       out.set(
         -hand * mix(mix(x0, x1, go), 0, tower) * big,
@@ -122,7 +135,16 @@ export const manta = gradual(function* (models, seed) {
       floor = Math.min(2, Math.floor(seen));
     const k = (Math.exp((seen - floor) * step) - 1) / (Math.exp(step) - 1);
     focus.lerpVectors(at[2 + floor], at[3 + floor], k);
-    const lowered = 0.95 * (1 - tower) * (1 - 0.6 * Math.sin(Math.PI * f));
+    // While the eye opens it shares the picture with the swimmer.
+    const kin = kindOf(here + 1),
+      met = play.bare === here + 1 ? 1 : smooth(3.3, 6, rest);
+    const share = (f > 0 ? 1 - smooth(0.12, 0.6, f) : met) * (1 - tower) * 0.56;
+    dir.set(hand * eyes[kin][0], eyes[kin][1], eyes[kin][2]).multiplyScalar(scaleOf(here + 1)).add(at[3]);
+    const apart = dir.distanceTo(at[2]) * Math.exp(-f * step);
+    focus.x = mix(focus.x, dir.x, share);
+    focus.y = mix(focus.y, dir.y, share);
+    focus.z = mix(focus.z, dir.z, share);
+    const lowered = 0.95 * (1 - tower) * (1 - share) * (1 - 0.6 * Math.sin(Math.PI * f));
     focus.y -= lowered;
     for (let i = 0; i < levels; i++) {
       const j = first + i,
@@ -133,18 +155,40 @@ export const manta = gradual(function* (models, seed) {
       const own = time * (0.4 + 0.6 * small) * [1.9, 1.05, 1.5][kind] + 2.3 * j + 0.5 * w.movement.travel;
       const p = at[i];
       u.place.value[slot].set(p.x - focus.x, p.y - focus.y, p.z - focus.z, big);
-      const awake = j <= here ? 1 : j === here + 1 ? (f > 0 ? 1 : smooth(4.1, 6.3, rest)) : 0;
+      const awake = j <= here ? 1 : j === here + 1 ? (f > 0 || play.bare === j ? 1 : smooth(5.5, 7, rest)) : 0;
       const wink = 1 - 0.96 * Math.exp(-60 * (((time + 1.7 * j) % 7.3) - 3.6) ** 2);
-      const sand = j <= here ? 0 : j === here + 1 ? 1 - smooth(0.06, 0.62, f) : 1;
+      // How far the sand is gone, from the eye outward: behind the horizon
+      // before the view draws back.
+      const wave = Math.max(0.022 * Math.expm1(1.32 * (rest - 3.6)), 0);
+      const sand =
+        j <= here || play.bare === j || (tower > 0.96 && j > here)
+          ? 9
+          : j === here + 1
+            ? f > 0
+              ? 9
+              : Math.max(wave, tower > 0 ? 0.03 * Math.expm1(1.7 * omen.y) : 0)
+            : tower > 0 && omen.y < 5
+              ? 0.03 * Math.expm1(1.7 * omen.y)
+              : 0;
       u.state.value[slot].set(
-        sand * (1 - smooth(0.1, 0.6, tower)),
+        sand,
         Math.max(awake, tower) * wink,
         own,
         mix(small ** (kind === RAY ? 1.5 : 0.8) * (0.86 + 0.24 * u.mass.value[0]), 1, 0.6 * tower),
       );
       const above = i ? at[i - 1] : null;
       if (above)
-        u.cast_.value[slot].set((above.x - p.x) / big, 0, (above.z - p.z) / big, scaleOf(j - 1) / big);
+{
+        // Its shadow falls away from the sun.
+        const { x, y, z } = u.sunDir.value,
+          drop = (0.75 * clear[kindOf(j - 1)] * scaleOf(j - 1)) / size[kindOf(j - 1)] / y;
+        u.cast_.value[slot].set(
+          (above.x - p.x - x * drop) / big,
+          0,
+          (above.z - p.z - z * drop) / big,
+          scaleOf(j - 1) / big,
+        );
+      }
       else u.cast_.value[slot].set(0, 0, 0, 0);
       if (j === here || j === here + 1) {
         u.grown.value[j - here] = slot;
@@ -158,8 +202,8 @@ export const manta = gradual(function* (models, seed) {
     }
     u.swimmer.value.set(at[2].x - focus.x, at[2].y - focus.y, at[2].z - focus.z, f);
     const beat = play.prior > play.beat ? play.beat : mix(play.prior, play.beat, fraction);
-    u.swell.value.set(zoom, 0.42 * tower, tower, beat);
-    u.reachOfView.value = mix(mix(25, 31, Math.sin(Math.PI * f)), 74, tower);
+    u.swell.value.set(zoom, 0.16 * tower, tower, beat);
+    u.reachOfView.value = mix(mix(25 + 22 * share, 31, Math.sin(Math.PI * f)), 74, tower);
 
     const slow = still ? 0.4 : 1;
     const az = mix(
@@ -168,11 +212,11 @@ export const manta = gradual(function* (models, seed) {
       tower,
     );
     const el = mix(
-      0.36 + slow * (0.07 * Math.sin(0.16 * w.time) + 0.05 * pose[5]) - 0.12 * Math.sin(Math.PI * f),
+      0.36 + slow * (0.07 * Math.sin(0.16 * w.time) + 0.05 * pose[5]) - 0.12 * Math.sin(Math.PI * f) - 0.2 * share,
       0.1,
       tower,
     );
-    const far = mix(10.6 + 0.5 * pose[6], 25, tower);
+    const far = mix(mix(10.6 + 0.5 * pose[6], clamp(6 + 1.05 * apart, 12.5, 17.5), share / 0.56), 22, tower);
     dir.set(hand * Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
     w.view([far * dir.x, far * dir.y, far * dir.z], [0, 0, 0], 41, 1.45);
   });
@@ -292,7 +336,7 @@ function garden(w) {
       h=k<.62?.42*k/.62:.42-(k-.62)*.8;
       r=(k<.62?mix(.5,.24,k/.62):.24*(1.-.7*(k-.62)/.38))*(1.+.09*cos(9.*w0));
     }
-    float grown_=(.006+.007*luck)*mix(.55,1.,state[slot].x)*(kind==${TURTLE}?1.15:1.);
+    float grown_=(.006+.007*luck)*.8*(kind==${TURTLE}?1.15:1.);
     vec3 off=vec3(abs(q.x),q.yz)-vec3(.2,.05,kind==${RAY}?.44:.585);
     grown_*=smoothstep(.045,.085,length(off));
     // Nothing may stand between us and the swimmer.
@@ -347,7 +391,7 @@ function company(w) {
       vec2 a=ray.xz-sunDir.xz*(ray.y+.4);
       float turnTo=atan(a.x,a.y);
       float s=noise(vec2(turnTo*9.,.31*clock))*noise(vec2(turnTo*23.+4.,.47*clock+9.));
-      c+=dye[2]*s*up*(.34+.3*mass.x)*(1.-.75*swell.y);
+      c+=mix(dye[2],vec3(.6,.95,1.),.55)*s*up*(.4+.35*mass.x)*(1.-.75*swell.y);
       float roof=smoothstep(.12,.7,ray.y);
       vec2 q=ray.xz/max(.1,ray.y);
       c+=dye[2]*roof*.5*caustic(mod(q*2.,6.2831853)-250.,clock)*(1.-.8*swell.y);

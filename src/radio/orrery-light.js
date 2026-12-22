@@ -2,7 +2,7 @@
 // standing on a planet of the next larger. Everything is lit where it stands:
 // by the lamp in the middle of its own machine, and by the sun of the larger one.
 export const lightGLSL = /* glsl */ `
-uniform vec4 levels[4],globes[9],dawn,scope;   // scope: size of the view, stars, line, 0
+uniform vec4 levels[4],globes[9],dawn,scope;   // scope: size of the view, stars, how deep a pulse of light has come, 0
 uniform float arms[9];
 const float HIGH=2.1;
 float hash31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
@@ -62,7 +62,7 @@ vec3 haze(vec3 c,vec3 at){
   float thick=1.-exp(-pow(far/52.,1.9));
   vec3 to=normalize(levels[0].xyz-cameraPosition);
   float near=pow(sat(.5+.5*dot(d,to)/length(d)),3.);
-  vec3 air=mix(vec3(.004,.011,.032),mix(vec3(.03,.035,.075),dye[1]*.09,.4),near);
+  vec3 air=mix(vec3(.012,.015,.045),mix(vec3(.03,.035,.075),dye[1]*.09,.4),near);
   return mix(c,air,thick);
 }
 `;

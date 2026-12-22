@@ -1,5 +1,4 @@
 import { TAU, mix } from '../random.js';
-import { circulation, waxDrop } from './wax.js';
 
 const { sin, cos, abs, PI } = Math;
 
@@ -27,24 +26,6 @@ export { agate } from './marbling.js';
 export { julia } from './seahorse-paper.js';
 export { iris } from './iris-paper.js';
 export { mosaic } from './mosaic-paper.js';
-
-// Lava reuses a small software buffer.
-const frames = new WeakMap();
-
-function raster(id) {
-  if (!frames.has(id)) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 416;
-    canvas.height = 234;
-    const ctx = canvas.getContext('2d');
-    frames.set(id, {
-      canvas,
-      ctx,
-      image: ctx.createImageData(canvas.width, canvas.height),
-    });
-  }
-  return frames.get(id);
-}
 
 export { vitrail } from './vitrail-sketch.js';
 
@@ -197,51 +178,4 @@ export { trefoil } from './trefoil-paper.js';
 export { harmonograph } from './harmonograph-paper.js';
 export { bloom } from './dahlia-paper.js';
 
-export function lava(frame) {
-  const { c, t, w, h, design, v, a, b, d, lightBands, lightLevel, punch, wash } = frame;
-  const plan = circulation(design);
-  const state = raster(a);
-  const { canvas, ctx, image } = state;
-  const width = canvas.width,
-    height = canvas.height;
-  const grid = (state.grid ??= new Float32Array(width * height));
-  grid.fill(0);
-  for (let i = 0; i < 21; i++) {
-    const field = i % 3 === 0 ? a : i % 3 === 1 ? b : d;
-    const [u, q, z, breathe] = waxDrop(plan, t, field[i], i, v, frame, (state.drop ??= []), frame.stroke);
-    const x = width * 0.5 + 339 * (u - 0.5);
-    const y = height * 0.5 - 254 * (q - 0.5);
-    const r =
-      20 + 7 * lightBands[i % 12] + 2.8 * d[i][3] + 3.1 * lightLevel[i % 4] + 6.1 * breathe + 8.9 * (z - 0.5);
-    // A squeezed drop widens across its waist. Each constituent
-    // ellipse keeps its area even when the drops merge.
-    const squeeze = 1 + 0.16 * punch[i % 4];
-    const rx = r * squeeze,
-      ry = r / squeeze;
-    const xx = 1 / (rx * rx),
-      yy = 1 / (ry * ry);
-    for (let row = Math.max(1, Math.floor(y - 1.5 * ry)); row < Math.min(height - 1, y + 1.5 * ry); row++) {
-      const dy = (row - y) ** 2 * yy;
-      for (let j = Math.max(1, Math.floor(x - 1.5 * rx)); j < Math.min(width - 1, x + 1.5 * rx); j++) {
-        const f = Math.max(0, 1 - 0.47 * ((x - j) ** 2 * xx + dy));
-        grid[row * width + j] += f * f;
-      }
-    }
-  }
-  const data = image.data;
-  for (let i = 0; i < grid.length; i++) {
-    const g = grid[i];
-    if (g < 0.183) {
-      data[i * 4 + 3] = 0;
-      continue;
-    }
-    const n = grid[i + 1] + grid[i + width] - grid[i - 1] - grid[i - width];
-    const shade = 126 + 81 * Math.max(-1, Math.min(1, n * 12)) + 43 * Math.exp(-7 * (g - 0.18));
-    for (let j = 0; j < 3; j++)
-      data[4 * i + j] = shade * (0.66 + 0.49 * sin(j * 2.091 + 4.6 * g + 0.41 * t + 1.73 * wash[0]));
-    data[i * 4 + 3] = Math.min(255, 2217 * (g - 0.183));
-  }
-  ctx.putImageData(image, 0, 0);
-  const r = Math.min(w, (h * 16) / 9) * 1.16;
-  c.drawImage(canvas, -r, (-r * 9) / 16, r * 2, (r * 9) / 8);
-}
+export { lava } from './lava-paper.js';

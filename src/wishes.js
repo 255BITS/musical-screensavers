@@ -107,7 +107,7 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
   b.bake();
   yield;
   const phase = Math.PI * w.director[0] + w.director[1];
-  const { waves } = lake(w, { level: 0, z: 2, depth: 30, waves: 0.87, tint: 0x08122d }).uniforms;
+  const { waves } = lake(w, { level: 0, z: 2, depth: 30, waves: 0.87, tint: 0x08122d, samples: 4 }).uniforms;
   snowfall(w, { count: 3900, speed: 0.68, size: 0.92 });
   yield;
   const pen = showTitle && dedication(w, 'wishes', edition);
@@ -128,7 +128,7 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
   );
   // A song title stands on the far water between the two trees.
   w.perch = linePerch([-6.2, 0, -1.4], [6.2, 0, -1.4], [0, 1.52, 0]);
-  w.mirrorScale = 0.557;
+  w.mirrorScale = 0.75;
   const moon = curtain.uniforms.moon.value;
   let start = 0,
     duration = 40,
@@ -165,14 +165,15 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
     // One flight to a visit. If nobody leaves, he comes round again.
     if (!lap || t - begun > lap) {
       const first = !lap;
-      begun = first ? start : t;
+      // He is already in the water when the scene opens, and gallops in on later laps.
+      begun = first ? start : t + 5;
       rest.copy(moon);
       sleigh.plan(
         first && title ? title.opensAt : 9.5,
         first && title ? title.endsAt : 23,
         moon.x < 0 ? 1 : -1
       );
-      lap = Math.max(sleigh.length + 3.5, first ? duration + 3.5 : 0);
+      lap = Math.max(sleigh.length + 1, first ? duration + 3.5 : 0);
     }
     const now = t - begun;
     if (!sleigh.tow && now < sleigh.moonTime - 2.5 && hint.value.z > towed) {
@@ -183,22 +184,24 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
     // and brings even more lake into frame during the writing.
     const sweep = Math.sin(t * 0.156 + phase);
     const horizon = smooth(-0.79, 0.86, shot[5] - 0.43 * shot[6]);
-    // Look into the water first. It lies still until the hoofs come through.
-    const mirror = 1 - smooth(7, 10.5, now);
-    const low = mix(mix(0.94 - 0.74 * horizon, 0.83, cover), 0.1, mirror);
+    // Look into the water first. It lies still until the hoofs come through,
+    // and again when he has gone home.
+    const mirror = Math.max(1 - smooth(9, 12.5, now), smooth(sleigh.home + 3, sleigh.home + 6, now));
+    const low = mix(0.94 - 0.74 * horizon, 0.83, cover);
     // The sky is nearly empty. What hangs there later he has left behind.
     const lit = smooth(11, 24, now) * (1 - smooth(lap - 3.5, lap, now));
     curtain.uniforms.aurora.value = mix(0.2, 0.66, lit) + 0.12 * w.air.phrase.energy;
     waves.value = mix(0.87, 0.13, mirror);
     w.clarity.value = mix(0.21 + 0.23 * low, 0.5, mirror);
+    w.still.value = mirror;
     const distance = 17.89 + 1.67 * shot[6] + 0.53 * Math.cos(t * 0.185 + phase);
     w.look(
       [
         (2.47 * shot[4] + (0.738 + 0.44 * shot[7]) * sweep) * (1 - 0.52 * cover),
-        2.32 + 1.91 * (1 - low) + 0.33 * shot[5] + 0.19 * sweep,
-        distance,
+        mix(2.32 + 1.91 * (1 - low) + 0.33 * shot[5], 2.75, mirror) + 0.19 * sweep,
+        mix(distance, 16.9, mirror),
       ],
-      [0.49 * shot[10] + 0.22 * sweep, mix(4.07, 2.54, low), -1.66],
+      [0.49 * shot[10] + 0.22 * sweep, mix(mix(4.07, 2.54, low), 2.45, mirror), -1.66],
       44.23 + 2.14 * shot[9] + 1.33 * low
     );
     sleigh.chart(rest, w.camera.position);

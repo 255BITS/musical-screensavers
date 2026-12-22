@@ -260,6 +260,26 @@ export function mist(w) {
   );
 }
 
+// Water runs off whoever has just come up: (where, how much, how far up).
+export function drip(w) {
+  const emerge = (w.uniforms.emerge = uniform(new T.Vector4()));
+  scatter(
+    w,
+    150,
+    /* glsl */ `
+    float r=fract(id*.754877),s=fract(id*.56984),fall=fract(id*.3819+1.15*clock);
+    float top=(.15+1.7*r*r)*emerge.z;
+    p=vec3(emerge.x+(s-.5)*mix(2.1,.55,r),top-1.5*fall*fall,.45*(fract(id*.217)-.3));
+    size=.022+.02*fract(id*.31);
+    shape=vec2(.6,1.+1.6*fall);
+    paint=vec3(1.,.72,.62)*1.5;
+    alpha=p.y>0.?emerge.y*smoothstep(0.,.1,fall):0.;
+    `,
+    { order: 10, code: 'uniform vec4 emerge;' },
+  );
+  return emerge;
+}
+
 // Rings spread from every bird, in the colour of the moon.
 export function wakes(w, count) {
   const birds = Array.from({ length: count }, () => new T.Vector4());

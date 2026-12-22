@@ -1,462 +1,374 @@
 import * as T from 'three';
 import { sheet } from './stage.js';
-import { uniform } from '../world.js';
-import { mix, smooth } from '../random.js';
-import { trace } from './knot.js';
+import { TAU, clamp, mix, smooth } from '../random.js';
 
-// The great cat: the band is bent to its outline, and the outline is filled
-// with enamel on glass. It sits before the evening sun and plays with it.
-const outline = [
-  [-0.4, -0.97],
-  [-0.72, -0.99],
-  [-1.02, -0.84],
-  [-1.14, -0.54],
-  [-1.04, -0.24],
-  [-0.84, -0.16],
-  [-0.76, -0.3],
-  [-0.88, -0.44],
-  [-0.93, -0.6],
-  [-0.82, -0.74],
-  [-0.64, -0.72],
-  [-0.58, -0.45],
-  [-0.46, -0.1],
-  [-0.32, 0.13],
-  [-0.27, 0.3],
-  [-0.36, 0.46],
-  [-0.37, 0.66],
-  [-0.38, 1.02],
-  [-0.14, 0.86],
-  [0.1, 0.87],
-  [0.34, 1.04],
-  [0.36, 0.7],
-  [0.37, 0.5],
-  [0.27, 0.32],
-  [0.18, 0.24],
-  [0.24, 0.13],
-  [0.34, 0.06],
-  [0.47, 0.02],
-  [0.6, 0.13],
-  [0.68, 0.34],
-  [0.83, 0.43],
-  [0.93, 0.3],
-  [0.85, 0.08],
-  [0.68, -0.16],
-  [0.5, -0.27],
-  [0.4, -0.48],
-  [0.39, -0.74],
-  [0.52, -0.87],
-  [0.47, -0.98],
-  [0.22, -0.98],
-  [0.17, -0.74],
-  [0.1, -0.52],
-  [-0.03, -0.6],
-  [-0.08, -0.76],
-  [0.04, -0.85],
-  [0.0, -0.97],
-  [-0.2, -0.97],
-];
-const scale = 2.45,
-  lift = -1.1;
-// The picture shows this part of the plane.
-const box = [-1.42, -1.12, 2.6, 2.3];
+// The great cat is nothing but the band. It is wound like the peel of an apple:
+// up from the tip of the tail, round the haunches and the chest, over the ears,
+// and between its own turns all the way down again. So it is hollow, and the sun
+// sits in it like the flame of a lantern.
+const ground = -3.8;
+export const heart = [0, -2.3, 0];
+const facing = -0.42;
+const headAt = [0, 0.1, 0.42],
+  headSize = [1.34, 1.12, 1.16],
+  neck = [0, -0.9, 0.12],
+  tall = 2.9;
+// Turns are counted in rows, two to a lap: tail, trunk, head.
+const tailRows = 13,
+  trunkRows = 6,
+  rows = tailRows + trunkRows + 7;
+const elevations = [-46, -18, 9, 38, 62, 90].map((x) => (x * TAU) / 360);
 
-const turnBy = (p, cx, cy, a) => {
-  const c = Math.cos(a),
-    s = Math.sin(a),
-    x = p[0] - cx,
-    y = p[1] - cy;
-  p[0] = cx + c * x - s * y;
-  p[1] = cy + s * x + c * y;
+const bump = (x, wide) => Math.exp(-((x / wide) ** 2));
+const table = (list, t) => {
+  const x = clamp(t) * (list.length - 1),
+    i = Math.min(list.length - 2, Math.floor(x)),
+    f = smooth(0, 1, x - i);
+  return mix(list[i], list[i + 1], mix(x - i, f, 0.4));
 };
-// Head, paw and tail move; the shader does the same with the enamel.
-const bend = (x, y, [head, paw, tail]) => {
-  const p = [x, y];
-  turnBy(p, 0, 0.24, head * smooth(0.14, 0.4, y) * smooth(0.52, 0.4, x));
-  turnBy(p, 0.42, -0.14, paw * smooth(0.36, 0.62, x) * smooth(-0.4, 0, y));
-  turnBy(p, -0.52, -0.86, tail * smooth(-0.6, -0.95, x) * smooth(0.1, -0.1, y));
-  return p;
-};
-const place = ([x, y]) => [scale * x, scale * y + lift, 0.3 * Math.sin(1.3 * x + 0.4) - 0.3 * y];
-export const bendGLSL = /* glsl */ `
-  uniform vec4 limbs;
-  void turnBy(inout vec2 p,vec2 c,float a){p-=c;p=c+vec2(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y);}
-  vec3 figure(vec2 r){
-    vec2 p=r;
-    turnBy(p,vec2(0.,.24),limbs.x*smoothstep(.14,.4,r.y)*smoothstep(.52,.4,r.x));
-    turnBy(p,vec2(.42,-.14),limbs.y*smoothstep(.36,.62,r.x)*smoothstep(-.4,0.,r.y));
-    turnBy(p,vec2(-.52,-.86),limbs.z*smoothstep(-.6,-.95,r.x)*smoothstep(.1,-.1,r.y));
-    return vec3(${scale}*p.x,${scale}*p.y+(${lift}),.3*sin(1.3*p.x+.4)-.3*p.y);
+// a: 0 is straight ahead, a quarter turn is its left side.
+const around = (a) => ((((a / TAU) % 1) + 1.5) % 1) - 0.5;
+
+function trunk(y, a) {
+  const t = (y - ground) / tall;
+  let wide = table([1.36, 1.5, 1.53, 1.46, 1.34, 1.18, 0.98, 0.8], t),
+    deep = table([1.45, 1.62, 1.62, 1.5, 1.36, 1.2, 1.0, 0.82], t),
+    z = table([-0.22, -0.22, -0.16, -0.05, 0.06, 0.16, 0.2, 0.2], t);
+  const side = Math.abs(around(a)) * TAU;
+  // Haunches, the chest, and two paws put down in front.
+  let r = 1 + 0.1 * bump(side - 1.3, 0.5) * bump(t - 0.16, 0.2);
+  r += 0.08 * bump(side, 0.6) * bump(t - 0.68, 0.2) - 0.07 * bump(side, 0.5) * bump(t - 0.3, 0.2);
+  r += 0.3 * smooth(0.27, 0.1, t) * bump(side - 0.33, 0.2) ** 0.8;
+  return [wide * r * Math.sin(a), y, z + deep * r * Math.cos(a)];
+}
+function head(e, a) {
+  const x = Math.cos(e) * Math.sin(a),
+    y = Math.sin(e),
+    z = Math.cos(e) * Math.cos(a);
+  const muzzle = 0.17 * Math.exp(-(x * x + (y + 0.27) ** 2) / 0.1) * smooth(0, 0.5, z);
+  const p = [x * headSize[0], y * headSize[1], z * (headSize[2] + muzzle)];
+  // Ears: here the band runs out to a point and back.
+  for (const s of [-1, 1]) {
+    const off = Math.hypot(1.0 * (around(a) - s * 0.215) * TAU, 1.25 * (e - 0.69));
+    const k = Math.exp(-((off / 0.36) ** 1.5));
+    p[0] += s * 0.56 * k;
+    p[1] += 1.12 * k;
+    p[2] += 0.1 * k;
   }
-`;
+  return p.map((v, i) => v + headAt[i]);
+}
+// The tail lies on the floor, comes round to our side and lifts its tip.
+const course = [
+  [2.62, -1.5, 0.95],
+  [2.86, -1.98, 0.9],
+  [2.74, -2.62, 0.78],
+  [2.42, -3.18, 0.55],
+  [2.1, -3.5, 0.05],
+  [1.72, -3.54, -0.62],
+  [1.02, -3.52, -1.12],
+  [0.3, -3.45, -1.2],
+];
+function tail(t, a) {
+  const x = clamp(t) * (course.length - 1),
+    i = Math.min(course.length - 2, Math.floor(x)),
+    f = x - i;
+  const [b, c, d, g] = [-1, 0, 1, 2].map((k) => course[clamp(i + k, 0, course.length - 1)]);
+  const at = [],
+    way = [];
+  for (let k = 0; k < 3; k++) {
+    const [p, q] = [(d[k] - b[k]) / 2, (g[k] - c[k]) / 2];
+    const h = 3 * (d[k] - c[k]) - 2 * p - q,
+      j = 2 * (c[k] - d[k]) + p + q;
+    at.push(c[k] + f * (p + f * (h + f * j)));
+    way.push(p + f * (2 * h + 3 * f * j));
+  }
+  const l = Math.hypot(...way);
+  const [wx, wy, wz] = way.map((v) => v / l);
+  // Two directions across it: one level, one square to both.
+  const m = Math.hypot(wx, wz);
+  const u = [wz / m, 0, -wx / m],
+    v = [-wx * wy, wx * wx + wz * wz, -wz * wy].map((q) => q / m);
+  const r = mix(0.2, 0.27, smooth(0, 1, t)) * Math.sqrt(clamp(t * 14));
+  return at.map((p, k) => p + r * (Math.cos(a) * u[k] + Math.sin(a) * v[k]));
+}
+const lerp = (p, q, f) => p.map((v, i) => mix(v, q[i], f));
+// A place on the skin: which row, and how far round.
+function skin(row, a, own = row) {
+  row = clamp(row, 0, rows);
+  const onTail = () => tail(row / tailRows, a);
+  const onTrunk = () => trunk(ground + 0.24 + 0.455 * (row - tailRows - 1), a);
+  // The lowest lap stands upright on the floor, whatever comes before it.
+  if (row < tailRows + 1 && own >= tailRows + 0.7) return onTrunk();
+  if (row < tailRows) return onTail();
+  if (row < tailRows + 1) return lerp(onTail(), onTrunk(), smooth(0, 1, row - tailRows));
+  const top = tailRows + trunkRows + 1;
+  if (row < top) return onTrunk();
+  const x = clamp(row - top - 1, 0, 5),
+    i = Math.min(4, Math.floor(x));
+  const p = head(mix(elevations[i], elevations[i + 1], x - i), a);
+  return row < top + 1 ? lerp(onTrunk(), p, smooth(0, 1, row - top)) : p;
+}
+// In front the rows lie level, so that a face fits on them. They climb behind.
+function climb(lap, strand) {
+  const level = smooth(tailRows + trunkRows - 2, tailRows + trunkRows + 0.5, 2 * lap);
+  lap += strand / 2;
+  const whole = Math.floor(lap),
+    f = lap - whole;
+  const eased = mix(f, smooth(0.22, 0.78, f), mix(0.25, 0.88, level));
+  const plain = Math.max(smooth(1.5, 0.5, lap), smooth(rows / 2 - 1, rows / 2 - 0.6, lap - strand / 2));
+  return Math.max(0, 2 * (whole + mix(eased, f, plain)) - strand);
+}
 
-const beat = 2.7;
+const limits = [1.5, 2.6, 4, 5];
 export class GreatCat {
   constructor(samples) {
-    this.rest = trace(outline, new Float32Array(samples * 3), (x, y) => [x, y, 0]);
-    this.line = new Float32Array(samples * 3);
-    // The strip stands on edge, seen a little from the side.
-    this.line.across = () => [0.3, 0.2, 0.93];
-    this.ball = [0, 0, 0];
-    this.gaze = [0, 0];
-  }
-  spot(x, y, limbs) {
-    return place(bend(x, y, limbs));
-  }
-  // It strikes the sun, which flies up and comes down again. How far head, paw
-  // and tail are turned, and how hard it strikes.
-  step(t, punch) {
-    const s = (t / beat + 0.35) % 1,
-      strike = Math.exp(-(((s < 0.5 ? s : s - 1) / 0.085) ** 2));
-    const ready = smooth(0.62, 0.92, s) * (1 - strike);
-    const limbs = [
-      -0.1 + 0.09 * Math.sin(Math.PI * s) + 0.03 * Math.sin(1.1 * t),
-      -0.32 + 0.62 * strike - 0.22 * ready + 0.05 * punch,
-      0.2 * Math.sin(1.7 * t),
-      strike,
-    ];
-    const { rest, line } = this;
-    for (let i = 0; i < rest.length; i += 3) line.set(this.spot(rest[i], rest[i + 1], limbs), i);
-    const [x, y, z] = this.spot(0.86, 0.46, [0, 0.1, 0]);
-    const up = 4 * s * (1 - s);
-    this.ball = [x + 0.4 + 0.45 * Math.sin(Math.PI * s), y + 0.24 + 1.2 * up, z];
-    this.gaze = [0.75 + 0.1 * Math.sin(Math.PI * s), mix(-0.15, 0.65, up)];
-    return limbs;
-  }
-}
-
-// Red: which of two enamels. Green: gold wire. Blue: how white. The right half
-// has the shape of the cat, and how far inside it one is.
-function painted(rest, samples) {
-  const h = 768,
-    w = Math.round((h * box[2]) / box[3]);
-  const canvas = document.createElement('canvas');
-  canvas.width = 2 * w;
-  canvas.height = h;
-  const c = canvas.getContext('2d');
-  const px = h / box[3];
-  const X = (x) => (x - box[0]) * px,
-    Y = (y) => h - (y - box[1]) * px;
-  const body = new Path2D();
-  for (let i = 0; i < samples; i++) body.lineTo(X(rest[3 * i]), Y(rest[3 * i + 1]));
-  body.closePath();
-  const curve = (points, closed) => {
-    const p = new Path2D(),
-      n = points.length;
-    const at = (i) => [X(points[(i + n) % n][0]), Y(points[(i + n) % n][1])];
-    if (closed) {
-      const [a, b] = [at(-1), at(0)];
-      p.moveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-      for (let i = 0; i < n; i++) {
-        const q = at(i),
-          r = at(i + 1);
-        p.quadraticCurveTo(...q, (q[0] + r[0]) / 2, (q[1] + r[1]) / 2);
-      }
-      p.closePath();
-    } else {
-      p.moveTo(...at(0));
-      for (let i = 1; i < n - 1; i++) {
-        const q = at(i),
-          r = at(i + 1),
-          last = i === n - 2;
-        p.quadraticCurveTo(...q, last ? r[0] : (q[0] + r[0]) / 2, last ? r[1] : (q[1] + r[1]) / 2);
-      }
+    // One strand goes up, the other comes down between its rows.
+    const fine = 3000,
+      points = [];
+    const add = (strand, lap) => {
+      const a = TAU * lap + strand * Math.PI,
+        row = climb(lap, strand);
+      const above = skin(row + 0.5, a, row),
+        below = skin(row - 0.5, a, row);
+      const up = above.map((v, i) => v - below[i]);
+      const onHead = smooth(tailRows + trunkRows - 0.6, tailRows + trunkRows + 1.4, row);
+      const cover = mix(0.66, 0.94, onHead);
+      const s = strand ? 1 : -1;
+      const brow = 1 - 0.2 * bump(row - (rows - 3), 0.6) * smooth(0.6, 1, Math.cos(a));
+      points.push({
+        at: skin(row, a),
+        across: up.map((v) => s * v),
+        wide: 0.5 * cover * brow * Math.min(0.62, Math.hypot(...up)),
+        head: smooth(tailRows + trunkRows - 1, tailRows + trunkRows + 1.2, row),
+        tail: smooth(tailRows, 0, row) ** 1.4,
+        ear: row > rows - 5 ? Math.max(0, skin(row, a)[1] - headAt[1] - 1.02) : 0,
+      });
+    };
+    const last = rows / 2 - 0.02;
+    for (let i = 0; i <= fine; i++) add(0, (last * i) / fine);
+    for (let i = fine; i >= 0; i--) add(1, (last * i) / fine);
+    // More steps where it bends more.
+    const at = [0];
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i],
+        d = Math.hypot(...p.at.map((v, k) => v - points[i - 1].at[k]));
+      at.push(at[i - 1] + d * (1 + 1.3 * (p.tail > 0 ? 1 : 0) + 1.5 * Math.min(1, 3 * p.ear)));
     }
-    return p;
-  };
-  const whiskers = [-1, 1].flatMap((s) =>
-    [0.09, 0.0, -0.08].map((k) => [
-      [0.0 + s * 0.12, 0.42 + 0.3 * k],
-      [0.0 + s * 0.32, 0.44 + 0.9 * k],
-      [0.0 + s * 0.56, 0.4 + 1.8 * k],
-    ]),
-  );
-  const line = (points, width = 0.016, closed = false) => {
-    c.lineWidth = width * px;
-    c.stroke(curve(points, closed));
-  };
-  c.lineCap = c.lineJoin = 'round';
-  c.fillStyle = '#000';
-  c.fillRect(0, 0, 2 * w, h);
-  c.save();
-  c.clip(body);
-  const cell = (points, fill) => {
-    c.fillStyle = fill;
-    c.fill(curve(points, true));
-    c.strokeStyle = '#00ff00';
-    line(points, 0.017, true);
-  };
-  const dark = '#c80000',
-    white = '#0000ff',
-    pink = '#ff00a0';
-  // Stripes on the back, the haunch and the tail.
-  for (let i = 0; i < 6; i++) {
-    const y = 0.1 - 0.13 * i,
-      x = -0.36 - 0.045 * i;
-    cell(
-      [
-        [x - 0.16, y + 0.05],
-        [x + 0.06, y + 0.035],
-        [x + 0.25 - 0.012 * i, y - 0.05],
-        [x + 0.04, y - 0.035],
-        [x - 0.18, y - 0.03],
-      ],
-      dark,
-    );
+    this.rest = [];
+    for (let i = 0, k = 0; i < samples; i++) {
+      const s = (i / samples) * at[at.length - 1];
+      while (at[k + 1] < s) k++;
+      this.rest.push(points[k]);
+    }
+    this.line = new Float32Array(samples * 3);
+    this.across = new Float32Array(samples * 3);
+    // How much of the band the tail takes, at each end.
+    this.tail = this.rest.findIndex((p) => p.tail === 0) / samples;
+    this.wide = Float32Array.from(this.rest, (p) => p.wide * (1 - 0.86 * clamp(1.25 * p.ear)));
+    this.length = this.rest.reduce((sum, p, i) => {
+      const q = this.rest[(i + 1) % samples].at;
+      return sum + Math.hypot(...p.at.map((v, k) => v - q[k]));
+    }, 0);
+    this.headWay = new T.Matrix3();
+    this.headAt = new T.Vector3();
+    this.gaze = [0, 0];
+    this.lids = 0;
   }
-  for (let i = 0; i < 7; i++) {
-    const a = -1.35 - 0.62 * i,
-      x = -0.72 + 0.36 * Math.cos(a) - 0.02 * i,
-      y = -0.58 + 0.34 * Math.sin(a) + 0.01 * i;
-    const [u, v] = [Math.cos(a), Math.sin(a)];
-    cell(
-      [
-        [x + 0.14 * u - 0.05 * v, y + 0.14 * v + 0.05 * u],
-        [x + 0.14 * u + 0.05 * v, y + 0.14 * v - 0.05 * u],
-        [x - 0.16 * u + 0.035 * v, y - 0.16 * v - 0.035 * u],
-        [x - 0.16 * u - 0.035 * v, y - 0.16 * v + 0.035 * u],
-      ],
-      dark,
-    );
+  // t: seconds since the first turn was laid. It opens its eyes when it is whole,
+  // looks at us, then about, with a will of its own and a nod for the beat.
+  step(t, punch, whole) {
+    const look = smooth(limits[0], limits[1], whole);
+    const glance = Math.sin(0.62 * whole) * smooth(limits[2], limits[3] + 2, whole);
+    const yaw = 0.34 * look + 0.42 * glance,
+      nod = 0.13 * (1 - smooth(0.2, 1.8, whole)) + 0.05 * punch - 0.05 * look,
+      tilt = 0.13 * Math.sin(0.43 * whole + 0.4) * look;
+    this.lids =
+      smooth(0.6, 1.9, whole) * (1 - 0.94 * smooth(0.12, 0.05, Math.abs(((0.23 * whole) % 1) - 0.62)));
+    this.gaze = [0.7 * glance, 0.1 - 0.3 * nod];
+    const sway = 0.3 * Math.sin(1.25 * t),
+      breath = 0.012 * Math.sin(1.5 * t);
+    const R = turnTo(yaw, nod, tilt),
+      { rest, line, across } = this;
+    for (let i = 0; i < rest.length; i++) {
+      const { at, across: e, head, tail } = rest[i];
+      let p = at,
+        q = e;
+      if (head > 0) {
+        const r = head === 1 ? R : turnTo(yaw * head, nod * head, tilt * head);
+        p = spin(r, [p[0] - neck[0], p[1] - neck[1], p[2] - neck[2]]).map((v, k) => v + neck[k]);
+        q = spin(r, q);
+      }
+      if (tail > 0) {
+        const c = Math.cos(sway * tail),
+          s = Math.sin(sway * tail),
+          x = p[0] - 1.7,
+          y = p[1] + 3.5;
+        p = [1.7 + c * x - s * y, Math.max(-3.5 + s * x + c * y, ground + 0.26), p[2]];
+        q = [c * q[0] - s * q[1], s * q[0] + c * q[1], q[2]];
+      }
+      const k = 1 + breath * (1 - tail);
+      put(line, i, k * p[0], p[1], k * p[2]);
+      put(across, i, ...q);
+    }
+    // Where the face is.
+    const [x, y, z] = spin(R, [headAt[0] - neck[0], headAt[1] - neck[1], headAt[2] - neck[2]]);
+    const c = Math.cos(facing),
+      s = Math.sin(facing);
+    const [hx, hy, hz] = [x + neck[0], y + neck[1], z + neck[2]];
+    this.headAt.set(c * hx + s * hz, hy, -s * hx + c * hz);
+    this.headWay
+      .set(c, 0, s, 0, 1, 0, -s, 0, c)
+      .multiply(new T.Matrix3().set(...R))
+      .transpose();
   }
-  // Bib and belly.
-  cell(
-    [
-      [-0.12, 0.26],
-      [0.14, 0.26],
-      [0.24, 0.08],
-      [0.27, -0.12],
-      [0.2, -0.36],
-      [0.08, -0.47],
-      [-0.06, -0.38],
-      [-0.12, -0.12],
-      [-0.17, 0.08],
-    ],
-    white,
-  );
-  c.strokeStyle = '#00ff00';
-  for (let i = 0; i < 3; i++)
-    line([
-      [-0.07 + 0.02 * i, 0.12 - 0.14 * i],
-      [0.06, 0.06 - 0.14 * i],
-      [0.19, 0.12 - 0.14 * i],
-    ]);
-  // The haunch, and socks.
-  line(
-    [
-      [-0.53, -0.74],
-      [-0.5, -0.46],
-      [-0.28, -0.34],
-      [-0.1, -0.46],
-      [-0.06, -0.66],
-    ],
-    0.022,
-  );
-  for (const sock of [
-    [
-      [-0.3, -0.84],
-      [-0.1, -0.86],
-      [0.1, -0.82],
-      [0.1, -1.05],
-      [-0.4, -1.05],
-    ],
-    [
-      [0.1, -0.8],
-      [0.35, -0.77],
-      [0.6, -0.78],
-      [0.6, -1.05],
-      [0.1, -1.05],
-    ],
-    [
-      [0.6, 0.27],
-      [0.72, 0.2],
-      [0.88, 0.17],
-      [1.05, 0.2],
-      [1.0, 0.55],
-      [0.7, 0.5],
-    ],
-  ])
-    cell(sock, white);
-  c.strokeStyle = '#00ff00';
-  for (const [x, y, u, v] of [
-    [-0.1, -0.92, 0, -0.08],
-    [-0.19, -0.92, 0, -0.08],
-    [0.36, -0.91, 0, -0.08],
-    [0.44, -0.91, 0, -0.08],
-    [0.79, 0.35, -0.02, 0.09],
-    [0.86, 0.33, 0.03, 0.08],
-  ])
-    line([
-      [x, y],
-      [x + u / 2, y + v / 2],
-      [x + u, y + v],
-    ]);
-  // Ears, forehead, cheeks and muzzle.
-  for (const s of [-1, 1]) {
-    cell(
-      [
-        [-0.01 + 0.31 * s, 0.93],
-        [-0.01 + 0.16 * s, 0.84],
-        [-0.01 + 0.22 * s, 0.76],
-        [-0.01 + 0.31 * s, 0.74],
-      ],
-      pink,
-    );
-    for (let i = 0; i < 2; i++)
-      cell(
-        [
-          [0.0 + 0.42 * s, 0.56 - 0.1 * i],
-          [0.0 + 0.27 * s, 0.525 - 0.085 * i],
-          [0.0 + 0.4 * s, 0.505 - 0.1 * i],
-        ],
-        dark,
-      );
-  }
-  for (const x of [-0.09, 0, 0.09])
-    cell(
-      [
-        [x - 0.026, 0.95],
-        [x + 0.026, 0.95],
-        [x * 0.75 + 0.01, 0.7],
-        [x * 0.75 - 0.01, 0.7],
-      ],
-      dark,
-    );
-  cell(
-    [
-      [0, 0.5],
-      [0.1, 0.47],
-      [0.17, 0.39],
-      [0.1, 0.31],
-      [0, 0.33],
-      [-0.1, 0.31],
-      [-0.17, 0.39],
-      [-0.1, 0.47],
-    ],
-    white,
-  );
-  cell(
-    [
-      [-0.055, 0.478],
-      [0.055, 0.478],
-      [0, 0.415],
-    ],
-    pink,
-  );
-  for (const s of [-1, 1])
-    line([
-      [0, 0.43],
-      [0.01 * s, 0.375],
-      [0.05 * s, 0.355],
-      [0.09 * s, 0.38],
-    ]);
-  c.restore();
-  c.strokeStyle = '#00ff00';
-  for (const points of whiskers) line(points, 0.013);
-  // The shape.
-  c.translate(w, 0);
-  c.beginPath();
-  c.rect(0, 0, w, h);
-  c.clip();
-  c.fillStyle = '#ffff00';
-  c.fill(body);
-  for (let i = 0; i <= 14; i++) {
-    c.strokeStyle = `rgb(255 ${Math.round(255 * Math.sin((1 - i / 14) * 1.57))} 0)`;
-    c.lineWidth = px * 0.24 * (1 - i / 14) + 3;
-    c.save();
-    c.clip(body);
-    c.stroke(body);
-    c.restore();
-  }
-  c.strokeStyle = '#ff8000';
-  for (const points of whiskers) line(points, 0.013);
-  const texture = new T.CanvasTexture(canvas);
-  texture.anisotropy = 8;
-  return texture;
 }
+// A place on the face, in the head's own measures.
+export function faceSpot(great, x, y) {
+  const z = Math.sqrt(Math.max(0, 1 - x * x - y * y));
+  const m = great.headWay.elements;
+  const q = [x * headSize[0], y * headSize[1], z * headSize[2]];
+  return great.headAt
+    .toArray()
+    .map((v, i) => v + m[3 * i] * q[0] + m[3 * i + 1] * q[1] + m[3 * i + 2] * q[2]);
+}
+const put = (to, i, x, y, z) => {
+  to[3 * i] = Math.cos(facing) * x + Math.sin(facing) * z;
+  to[3 * i + 1] = y;
+  to[3 * i + 2] = -Math.sin(facing) * x + Math.cos(facing) * z;
+};
+const turnTo = (yaw, nod, tilt) => {
+  const [a, b, c, d, e, f] = [yaw, nod, tilt].flatMap((v) => [Math.cos(v), Math.sin(v)]);
+  return [
+    a * e + b * d * f,
+    -a * f + b * d * e,
+    b * c,
+    c * f,
+    c * e,
+    -d,
+    -b * e + a * d * f,
+    b * f + a * d * e,
+    a * c,
+  ];
+};
+const spin = (m, [x, y, z]) => [
+  m[0] * x + m[1] * y + m[2] * z,
+  m[3] * x + m[4] * y + m[5] * z,
+  m[6] * x + m[7] * y + m[8] * z,
+];
 
-export const enamelGLSL = /* glsl */ `
-  uniform sampler2D enamel;
-  vec2 onPage(vec2 r){return clamp((r-vec2(${box[0]},${box[1]}))/vec2(${box[2]},${box[3]}),.002,.998);}
-  vec3 cellAt(vec2 r){return texture2D(enamel,onPage(r)*vec2(.5,1.)).rgb;}
-  vec2 shapeAt(vec2 r){return texture2D(enamel,onPage(r)*vec2(.5,1.)+vec2(.5,0.)).rg;}
-  // The color of the glass.
-  vec3 glaze(vec3 cell,vec2 r){
-    vec3 body=dye[0]*1.15+.03;
-    vec3 c=mix(body,dye[1]*1.1+.01,smoothstep(.3,.6,cell.r));
-    c=mix(c,vec3(.97,.90,.78),smoothstep(.35,.65,cell.b)*(1.-smoothstep(.3,.7,cell.r)));
-    return mix(c,vec3(.95,.38,.42),smoothstep(.3,.7,cell.r)*smoothstep(.35,.6,cell.b));
+// The face, in enamel on the rows of the head.
+export const faceGLSL = /* glsl */ `
+  uniform mat3 headWay;
+  uniform vec3 headAt,gaze;
+  // Paint it over a color. shine: what is wet, wire: what is gold.
+  void face_(vec3 p,inout vec3 c,out float shine,out float wire){
+    shine=0.;wire=0.;
+    if(omen.y<4.)return;
+    // Toes.
+    if(p.y<GROUND+.62){
+      vec2 f=vec2(${Math.cos(facing).toFixed(4)}*p.x-(${Math.sin(facing).toFixed(4)})*p.z,${Math.sin(facing).toFixed(4)}*p.x+${Math.cos(facing).toFixed(4)}*p.z);
+      float round_=abs(abs(atan(f.x,f.y))-.33),wide=fwidth(round_);
+      c=mix(c,vec3(1.,.93,.80)*(.55+.45*dusk),smoothstep(1.,.93,length(vec2(round_/.29,(p.y-GROUND-.12)/.40)))*step(0.,f.y)*.94);
+      wire=smoothstep(.012+wide,.008,abs(round_-.075))*step(0.,f.y)*smoothstep(.36,.32,p.y-GROUND);
+      return;
+    }
+    vec3 h=headWay*(p-headAt)/vec3(${headSize.join(',')});
+    float r=length(h);
+    float on=smoothstep(.72,.8,r)*step(r,2.3);
+    if(on<=0.)return;
+    vec2 q=h.xy;
+    float px=fwidth(q.x)+fwidth(q.y);
+    float side=q.x<0.?-1.:1.,x=abs(q.x);
+    if(r>1.24){
+      // Inside of the ears.
+      float pink=smoothstep(.34,.12,abs(x-.62-.42*(q.y-.9)))*smoothstep(.78,.95,q.y)*smoothstep(-.35,-.1,h.z);
+      c=mix(c,vec3(1.,.50,.46),.75*pink*on);
+    }
+    if(h.z<.05)return;
+    vec3 white=vec3(1.,.93,.80),dark=dye[1]*.5+vec3(.035,.012,.01);
+    // Tabby marks: an M on the brow, two strokes on each cheek.
+    float bars=0.;
+    for(int i=0;i<3;i++){float k=float(i)-1.;bars=max(bars,smoothstep(px,-px,abs(q.x-k*(.13+.12*(q.y-.4)))-.034*smoothstep(1.02,.8,q.y)*smoothstep(.36,.5,q.y)));}
+    for(int i=0;i<2;i++){float k=float(i);bars=max(bars,smoothstep(px,-px,abs(q.y+.02+.17*k-.34*(x-.7))-.036*smoothstep(.62,.8,x)));}
+    bars=max(bars,smoothstep(px,-px,abs(x-.36-.3*(q.y-.46))-.04*smoothstep(.44,.54,q.y)*smoothstep(.96,.74,q.y)));
+    c=mix(c,dark,bars*on*.92);
+    float pad=min(length((vec2(x,q.y)-vec2(.15,-.29))*vec2(.92,1.1))-.19,length((q-vec2(0.,-.46))*vec2(.9,1.3))-.17);
+    c=mix(c,white,smoothstep(.02+px,-px,pad)*on);
+    // Nose, mouth, the roots of the whiskers.
+    vec2 n=q-vec2(0.,-.145);
+    float nose=max(abs(n.x)*.86+n.y*-.5-.052,n.y-.035);
+    c=mix(c,vec3(.95,.36,.38),smoothstep(px,-px,nose)*on);
+    float lip=min(length(vec2(q.x,max(0.,abs(q.y+.255)-.055))),abs(length(vec2(x-.095,q.y+.31))-.095)+step(-.31,q.y));
+    wire=smoothstep(.014+px,.008,min(abs(nose)+.002,lip));
+    vec2 dots=vec2(x-.24,q.y+.29);
+    dots.x-=.055*round(clamp(dots.x/.055,-1.,1.));dots.y-=.06*round(clamp(dots.y/.06,-1.,1.));
+    c=mix(c,dark,smoothstep(px,-px,length(dots)-.010)*on);
+    // Eyes: almonds that stand a little aslant.
+    vec2 e=vec2(x-.405,q.y-.155-.16*(x-.405));
+    float lid=max(gaze.z,.02);
+    float up=.20*lid,low=.165*lid,bow=1.-sq(e.x/.235);
+    float eye=max(e.y-up*max(bow,0.),-e.y-low*max(bow,0.));
+    if(bow<0.)eye=.1;
+    vec2 to=vec2(e.x-side*.045*gaze.x+.01,e.y-.015-.05*gaze.y);
+    float d=length(to);
+    vec3 iris=mix(vec3(1.,.86,.22),vec3(.30,.74,.22),smoothstep(.05,.15,d+.02*sin(atan(to.y,to.x)*22.)));
+    iris=mix(iris,vec3(.03,.08,.03),smoothstep(.13,.19,d));
+    float pupil=max(abs(to.x)-.055*sqrt(max(0.,1.-sq(to.y/.15))),abs(to.y)-.15);
+    iris=mix(iris,vec3(.006),smoothstep(px,-px,pupil));
+    iris+=smoothstep(px,-px,length(to-vec2(-.05,.06))-.028)*1.4;
+    float seen=smoothstep(px,-px,eye)*on;
+    c=mix(c,iris*1.25,seen);
+    wire=max(wire*(1.-seen),smoothstep(.020+px,.012,abs(eye))*step(-.1,bow))*on;
+    shine=seen;
   }
 `;
 
-export function greatCat(w, great, samples, hall, vary, twice) {
-  const u = w.uniforms;
-  u.limbs = uniform(new T.Vector4());
-  u.gaze = uniform(new T.Vector2());
-  u.enamel = uniform(painted(great.rest, samples));
+export function greatCat(w, hall, vary, twice) {
+  // The sun, once it has come near.
   twice(
     sheet(
       w,
       1,
-      64,
-      56,
+      48,
+      32,
       /* glsl */ `
-      vec2 r=vec2(${box[0]},${box[1]})+st*vec2(${box[2]},${box[3]});
-      p=figure(r);
-      vec3 a=figure(r+vec2(.01,0.))-p,b=figure(r+vec2(0.,.01))-p;
-      face=normalize(cross(a,b));
-      lie=vec4(r,0.,0.);
-      open=vec2(1.);
+      vec3 n=vec3(cos(st.x*tau)*sin(st.y*pi),cos(st.y*pi),sin(st.x*tau)*sin(st.y*pi));
+      p=orb.xyz+n*orb.w;face=n;lie=vec4(0.);open=vec2(1.);
       if(glass>.5)p.y=2.*GROUND-p.y;
-      if(omen.x<=.5)p=vec3(0.,-99.,0.);
     `,
       {
-        order: 6,
-        code: hall + vary + bendGLSL,
-        fragmentCode: hall + vary + enamelGLSL + 'uniform vec2 gaze;',
+        code: hall + vary + 'uniform vec4 orb;',
+        fragmentCode: hall + vary,
         fragment: /* glsl */ `
-      vec2 r=lie.xy;
-      vec2 shape=shapeAt(r);
-      // It is poured in from below while the band comes to rest.
-      float level=mix(-1.3,1.4,smoothstep(.62,.97,omen.x)),wave=.03*sin(9.*r.x+3.*clock)+.02*sin(17.*r.x-2.*clock);
-      if(shape.x<.5||r.y+wave>level)discard;
-      vec3 pos=at,v=eyeFor(pos);
-      vec3 cell=cellAt(r);
-      vec2 e=vec2(.012,0.);
-      vec2 dome=vec2(shapeAt(r+e.xy).y-shapeAt(r-e.xy).y,shapeAt(r+e.yx).y-shapeAt(r-e.yx).y);
-      vec2 wires=vec2(cellAt(r+e.xy*.5).g-cellAt(r-e.xy*.5).g,cellAt(r+e.yx*.5).g-cellAt(r-e.yx*.5).g);
-      vec4 pour=fieldAt(neuralA,field3,8,r*2.4+salt);
-      vec3 flat_=normalize(face);if(dot(flat_,v)<0.)flat_=-flat_;
-      vec3 n=normalize(flat_-vec3(dome*1.1+wires*.35-.05*pour.xy,0.));
-      float nv=sat(dot(n,v));
-      vec3 tint=glaze(cell,r)*(1.+.05*pour.z+.16*(fbm(r*9.)-.5));
-      // The sun shines through it, most where it stands behind.
-      float thick=.45+.55*shape.y;
-      vec3 through=pow(max(tint,.01),vec3(.65+.5*thick));
-      vec3 toSun=normalize(pos-cameraPosition);
-      if(glass>.5)toSun=-v;
-      float halo=.42+.9*exp(-5.*(1.-sat(dot(toSun,sun.xyz))));
-      vec3 c=through*(sunHue*halo*1.15+fill(vec3(0.,.3,1.))*.35);
-      c+=tint*fill(n)*.45;
-      c+=air(reflect(-v,n),.1)*(.05+.6*pow(1.-nv,4.));
-      c+=vec3(1.,.96,.88)*pow(sat(dot(n,normalize(v+keyWay))),60.)*.5;
-      // The eyes follow the sun and shut now and then.
-      vec2 q=vec2(abs(r.x)-.165,r.y-.575);
-      float blink=smoothstep(.0,.03,abs(fract(.19*clock)-.5));
-      float lid=mix(.1,1.,blink);
-      float slant=q.y-.25*q.x;
-      float eye=length(vec2(q.x,slant/lid)*vec2(1.,1.25))-.098;
-      float px=fwidth(r.x)*1.2;
-      vec2 look=vec2(q.x*(r.x<0.?-1.:1.),slant)-vec2(.032,.03)*gaze;
-      vec3 iris=mix(vec3(1.,.74,.1),vec3(.45,.8,.25),smoothstep(.02,.09,length(look)))*(.75+.35*halo);
-      iris=mix(iris,vec3(.015,.01,.02),smoothstep(px,-px,length(look*vec2(1.7,.95))-.05));
-      iris+=smoothstep(px,-px,length(look-vec2(-.03,.035))-.014)*vec3(1.2);
-      c=mix(c,iris,smoothstep(px,-px,eye));
-      float wire=max(smoothstep(.35,.6,cell.g),smoothstep(.013+px,.013,abs(eye)));
-      wire=max(wire,step(shape.y,.6)*step(.4,shape.y)*step(.35,cell.g));
-      c=mix(c,gold(n,v,vec2(1.),.08)*1.1+vec3(.12,.07,.02),wire);
-      gl_FragColor=vec4(c,1.);
+      vec3 pos=at,v=eyeFor(pos),n=normalize(face);
+      float boil=fbm(n.xy*4.+n.z*3.+.25*clock);
+      vec3 c=mix(sunHue*1.25,vec3(1.65,1.32,.72),smoothstep(-1.,.5,n.y+.5*(boil-.5)));
+      gl_FragColor=vec4(c*(1.+.5*dusk*(.6+.6*punch.x)),1.);
     `,
       },
     ),
+  );
+  // Whiskers of gold wire.
+  sheet(
+    w,
+    6,
+    20,
+    1,
+    /* glsl */ `
+    float s=id<2.5?1.:-1.,k=mod(id,3.)-1.,t=st.x;
+    vec3 q=vec3(s*(.24+1.02*t),-.30-.075*k-(.16*k+.1)*t+.13*t*t,1.02-.75*t*t);
+    q.y+=.02*sin(3.*clock+id)*t;
+    vec3 a=transpose(headWay)*(q*vec3(${headSize.join(',')}))+headAt;
+    vec3 across=transpose(headWay)*vec3(0.,1.,0.);
+    p=a+across*(2.*st.y-1.)*.013*(1.-.85*t);
+    alpha=smoothstep(5.8,6.8,omen.y)*smoothstep(0.,.05,winding-.96);
+    if(alpha<=0.)p=vec3(0.,-99.,0.);
+  `,
+    {
+      order: 8,
+      code: hall + 'uniform mat3 headWay;uniform vec3 headAt;',
+      material: { transparent: true, depthWrite: false },
+      fragment: 'gl_FragColor=vec4(1.,.86,.56,alpha*(1.-.5*st.x));',
+    },
   );
 }

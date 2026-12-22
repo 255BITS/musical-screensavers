@@ -98,15 +98,15 @@ Every other change of scene in the live show does something to the picture as a 
 | --- | --- |
 | Alchemy | The old picture runs through an hourglass as sand. The next one piles up at the bottom. |
 | Anamorph | The picture shatters. The pieces gather into a glass butterfly, show the next scene on their other side and fly apart into it. |
+| Cube | The picture is one side of a puzzle cube. Eight turns seem to scramble it, and the last one solves it into the next scene. |
 | Droste | The old picture holds a copy of itself, which holds the next one, without end. The nest twists into a spiral and you fall in. |
-| Kaleidoscope | Two mirrors close over the picture. The loose glass between them tumbles, and opens as the next scene. |
 | Knit | Somebody pulls the loose end. The picture comes undone row by row, and the same yarn knits the next one. |
 | Marble | The old world rolls up into a glass marble, bounces off the edge of the screen and comes to rest as the round subject of the new scene. |
 | Match | A moon covers the old subject. After the eclipse it turns out to be a glass ball with the next world inside. |
 | Mirror | Water rises over the picture and reflects the next world instead. Then the camera tips over the horizon. |
 | Mosaic | Pull back until the picture is one tile among thousands, all cut from the two live scenes. Together they are the next picture. |
 | Origami | The picture is a sheet of paper. It folds itself into a crane, flies one wide turn and opens with the other side down. |
-| Relief | The picture is painted on the heads of thousands of pins. The next one presses through from behind, then one swell turns every pin over. |
+| Tablecloth | The picture is the cloth on a laid table. Somebody whips it away, the glasses wobble and stay up, and the next picture lies underneath. |
 | Zip | The old world was a jacket. The slider comes down in two long tugs. |
 
 [How to add one](src/transitions/tricks/README.md)
@@ -409,7 +409,7 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 65 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **581 trained generators**, plus 65 that paint the song titles and 45 that draw figures in the scenes. The standalone Steam viewer carries 215 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 65 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **581 trained generators**, plus 65 that paint the song titles and 30 that draw figures in the scenes. The standalone Steam viewer carries 215 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 [Explore the validation curves](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/steps.html) from all 555 returning networks. The first round gave each fit at least twice as long. **454** chose a step beyond the previous budget. After the [coverage and motion checks](training/README.md#what-did-the-longer-training-buy), we kept 292 replacements and 263 originals. Choose **Matched budgets** to compare two ParticleGAN releases on the same hardware. Try [Samara](training/conditioning.md) to see why a split input can change the result, or [follow a single stroke](training/letterpress.md) to see why a lower error can still lose part of a letter.
 

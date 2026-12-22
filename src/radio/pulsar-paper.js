@@ -1,5 +1,6 @@
-// The black hole and its dragon in ink: it goes round the disc and eats it from the
-// rim inwards, then lies around the shadow with its tail in its mouth.
+// The black hole and its dragon in ink. The streams of the disc break up into scales,
+// they wind off into a dragon, it lies around the shadow with its tail in its mouth, and
+// turns to light again.
 import { clamp, mix, smooth, TAU } from '../random.js';
 
 const { abs, cos, hypot, PI, sin } = Math;
@@ -18,6 +19,7 @@ function hunt(clock, design) {
   return {
     left: Math.max(1 - 1.02 * k, smooth(30, 36, s)),
     ring,
+    scaled: smooth(0.8, 3, s) * smooth(17, 12, s),
     // How much of it has come out of the dark, and gone again.
     show: clamp((s - 3) / 4) * smooth(36, 32, s),
     at: 1.1 + 0.62 * s,
@@ -240,7 +242,13 @@ export function pulsar(pad) {
       c.globalAlpha = strength * 0.19;
       oval(0, 0, width, h, glint, 2.1, start, start + PI);
       c.globalAlpha = strength;
+      if (act.scaled > 0) {
+        // Every other row is half a scale further on.
+        c.setLineDash([mix(60, 13, act.scaled), 7 * act.scaled]);
+        c.lineDashOffset = (i % 2) * 10 - 26 * t;
+      }
       oval(0, 0, width, h, glint, 1.87 + 2.43 * m[i % 12], f, f + 0.48 + 0.21 * d[i][2]);
+      c.setLineDash([]);
     }
     c.globalAlpha = 1;
   }

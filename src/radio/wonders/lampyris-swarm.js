@@ -222,14 +222,14 @@ export function lanterns(w, trails) {
     float d=-p.z,b=flash(s.r);
     // Some leave the meadow to draw the creature of light.
     float away=smoothstep(5.,2.,distance(p.xz,herald.xz))*min(1.,herald.w);
-    float near_=smoothstep(3.4,5.,d);
+    float near_=smoothstep(1.8,5.,distance(p,cameraPosition));
     paint=mix(mix(dye[0],dye[1],sat(.25+s.a+.3*(r-.5))),dye[2],.55*sq(b));
     paint*=(.35+5.2*b)*(1.+.5*glintHit.x);
     size=(.05+.0046*d)*(.55+.85*q*q)*(.55+.6*b);
     alpha=near_*(.07+b)*(1.-.8*away)*exp(-.014*d);
     // Over the water they are few, or they would hide the mirror.
     float wet=smoothstep(.4,-1.,texture(land,toMap(p)).g);
-    alpha*=1.-wet*step(.3,r);
+    alpha*=1.-wet*step(.14,r);
     p.y+=.02;
   `,
     {
@@ -308,92 +308,4 @@ export function stars(w) {
     `,
     },
   ).layers.enable(1);
-}
-
-// A creature that has been seen gets its place among the stars, joined star
-// by star. Points in a frame of about two units, then the lines.
-const figures = [
-  // Stag
-  [
-    '-9,-1 -8,3 1,3 5,7 9,5 7,8 11,10 5,13 2,12 6,-1 5,-6 -8,-6 4,10',
-    '0-1 1-2 2-3 3-4 3-5 5-6 5-12 12-7 12-8 2-9 9-10 0-11 1-0 0-9',
-  ],
-  // Fox
-  ['-11,3 -7,0 -3,2 3,2 6,5 7,8 9,5 12,3 7,1 4,-4 -3,-4', '0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-3 3-9 2-10'],
-  // Owl
-  ['-5,7 0,5 5,7 6,0 0,-8 -6,0 -2,3 2,3 0,1', '0-1 1-2 2-3 3-4 4-5 5-0 6-8 8-7'],
-  // Hare
-  [
-    '-7,0 -4,4 1,3 4,6 0,12 2,13 5,7 7,4 4,1 4,-4 -5,-4 -9,1',
-    '0-1 1-2 2-3 3-4 3-5 5-6 6-7 7-8 8-9 0-10 0-11 10-9',
-  ],
-  // Heron
-  ['-9,1 -3,3 2,1 3,5 0,9 3,12 10,10 0,-1 0,-6 1,-11', '0-1 1-2 2-3 3-4 4-5 5-6 2-7 7-0 7-8 8-9'],
-];
-export function constellations(w, places) {
-  const at = [],
-    ends = [],
-    trait = [];
-  figures.forEach(([dots, lines], k) => {
-    const p = dots.split(' ').map((s) => s.split(',').map((x) => x / 12));
-    const joined = lines.split(' ').map((s) => s.split('-').map(Number));
-    joined.forEach(([a, b], i) => {
-      at.push(...p[a], 0, 0);
-      ends.push(...p[b], 0, 0);
-      trait.push(k, i / joined.length, 0, 0);
-    });
-    p.forEach(([x, y], i) => {
-      at.push(x, y, 0, 0);
-      ends.push(x, y, 0, 0);
-      trait.push(k, i / p.length, 1, i);
-    });
-  });
-  w.uniforms.found = uniform(new Float32Array(figures.length).fill(-1));
-  w.uniforms.plots = uniform(places.map((v) => new T.Vector4(...v)));
-  const g = billboards(trait.length / 4, { at: [at, 4], ends: [ends, 4], trait: [trait, 4] });
-  const vert = /* glsl */ `
-    ${stageGLSL}
-    ${valleyGLSL}
-    attribute vec4 at,ends,trait;
-    uniform float found[${figures.length}];
-    uniform vec4 plots[${figures.length}];
-    varying vec2 st;
-    varying vec3 paint;
-    varying float dot_;
-    vec3 aloft(vec2 q){return cameraPosition+185.*normalize(vec3(q,-1.));}
-    void main(){
-      int k=int(trait.x);
-      float age=found[k];
-      vec4 plot=plots[k];
-      float come=smoothstep(.0,.25,age*.4-.75*trait.y);
-      vec2 a=plot.xy+plot.z*at.xy*vec2(plot.w,1.),b=plot.xy+plot.z*mix(at.xy,ends.xy,come)*vec2(plot.w,1.);
-      vec4 p=viewMatrix*vec4(aloft(a),1.),q=viewMatrix*vec4(aloft(b),1.);
-      vec2 way=q.xy-p.xy;
-      way=dot(way,way)>1e-6?normalize(way):vec2(1.,0.);
-      vec4 v=mix(p,q,position.x*.5+.5);
-      float r=trait.z>.5?.95:.16;
-      if(trait.z>.5)v.xy+=position.xy*r;
-      else v.xy+=vec2(-way.y,way.x)*position.y*r;
-      st=position.xy;
-      dot_=trait.z;
-      float run=texture(glowMap,vec2(.5+.55*mix(a,b,position.x*.5+.5).x,.35)).g;
-      float fade=come*step(0.,age)*(.42+.58*exp(-.35*max(0.,age-3.)));
-      paint=mix(vec3(.5,.72,1.2),dye[1],.35)*fade*(trait.z>.5?1.8:.34)*(.75+1.1*run);
-      gl_Position=projectionMatrix*v;
-      if(age<0.)gl_Position=vec4(2.,2.,2.,1.);
-    }
-  `;
-  const frag = /* glsl */ `
-    varying vec2 st;
-    varying vec3 paint;
-    varying float dot_;
-    void main(){
-      float r2=dot(st,st);
-      float k=dot_>.5?1.6*exp(-r2*22.)+.09*exp(-4.*r2)*smoothstep(1.,.6,r2):exp(-3.*st.y*st.y)*(1.-.75*pow(abs(st.x),14.));
-      gl_FragColor=vec4(paint*k,1.);
-    }
-  `;
-  const mesh = noCull(g, shader(w.uniforms, vert, frag, { ...additive, side: T.DoubleSide }), -89);
-  mesh.layers.enable(1);
-  w.scene.add(mesh);
 }

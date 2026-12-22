@@ -2,12 +2,17 @@
 // the viewer (x right, y up, z towards us) or, for flat = 1, in the plane of the gas.
 import { clamp, mix, TAU } from '../random.js';
 import { curve } from './hide.js';
+import { long } from './pulsar-dragon.js';
 
 const { cos, hypot, PI, sin } = Math;
-export const size = 0.3;
-export const body = 52 * size;
-// Closed when the nose reaches the tail.
-export const ring = (body + 0.95) / TAU;
+export const big = 0.34;
+export const small = 0.2;
+// Around the shadow: closed when the nose of the one reaches the tail, or of the two.
+export const ring = (long * big + 1.15) / TAU;
+export const wide = (2 * long * small + 1.35) / TAU;
+// The gas lies in coils like a sleeping serpent. The same numbers are in the shader.
+export const inner = 1.9;
+export const pitch = 1.12;
 const row = ({ p, up = [0, 1, 0], flat = 0, wave = 0.2, pace = 5 }) => [...p, ...up, flat, wave, pace];
 
 export class Way {
@@ -48,82 +53,50 @@ export class Way {
     return out;
   }
 }
-
-// g = 1: from the right, and round against the clock.
-export function hunt(g, still) {
-  const keys = [];
-  const key = (x, y, z, more) => keys.push({ p: [g * x, y, z], ...more });
-  // Out of the distance, and behind the hole, where its image is bent to a ring.
-  key(17, 6.5, -30, { pace: 13 });
-  key(11.5, 4.4, -21, { pace: 11 });
-  key(7, 2.2, -13, { pace: 6 });
-  key(3.4, 0.7, -8, { pace: 4.4, wave: 0.05 });
-  key(0.5, 0.22, -6.2, { pace: 3.6, wave: 0 });
-  key(-2.6, 0.5, -6, { pace: 4, wave: 0.02 });
-  key(-5.6, 1, -4.2, { pace: 5 });
-  key(-7.2, 0.9, 0.2, { pace: 5.4 });
-  key(-5.6, 0, 5.2, { pace: 5.2, wave: 0.12 });
-  // Close by, in front of the shadow.
-  const near = keys.length;
-  const z = still ? 7 : 11.4;
-  key(-2.7, -0.6, z - 1.6, { pace: 4.2, wave: 0.1 });
-  key(0.4, -0.5, z, { pace: 3.6, wave: 0.1 });
-  key(3, 0.05, z - 2.6, { pace: 4.6, wave: 0.1 });
-  key(5.2, 0.25, z - 6.6, { pace: 5.2, wave: 0.1 });
-  // Once and a half round the disc, eating.
-  const eat = keys.length,
-    turns = 1.33,
-    steps = 26;
+const about = (keys, r, from, turns, pace) => {
+  const steps = Math.round(turns * 16);
   for (let i = 0; i <= steps; i++) {
-    const k = i / steps,
-      a = 0.42 - TAU * turns * k,
-      r = mix(6.3, 3.3, k ** 0.9);
-    key(r * cos(a), 0.1, r * sin(a), { flat: 1, pace: 5.4, wave: 0.1 });
-  }
-  // From the far side of the disc up into a ring around the shadow.
-  const close = keys.length;
-  const round = 30,
-    rounds = 1.96;
-  for (let i = 0; i <= round; i++) {
-    const a = PI / 2 + 0.35 + (TAU * rounds * i) / round,
+    const a = from + (TAU * turns * i) / steps,
       c = cos(a),
-      s = sin(a);
-    key(ring * c, ring * s, 0.35, { up: [g * c, s, 0], pace: i < 17 ? 4.6 : 2.6, wave: 0 });
+      s = sin(a),
+      far = r(a);
+    keys.push({ p: [far * c, far * s, 0.35], up: [c, s, 0], pace, wave: 0 });
   }
-  const free = keys.length;
-  key(-2.4, 2.75, 0.2, { up: [-0.2 * g, 1, 0], pace: 4, wave: 0 });
-  key(-5.2, 2.9, -1.4, { pace: 6, wave: 0.1 });
-  key(-8.6, 3.4, -6, { pace: 9 });
-  key(-12.5, 4.4, -13, { pace: 12 });
-  key(-18, 6.4, -24, { pace: 15 });
-  key(-27, 9, -42, { pace: 24 });
-  return new Way(keys, { near, eat, close, closed: close + 16, free });
-}
-// Two of them and one pearl. They come from both sides and hold it between them.
-export function guard(g, over) {
+};
+// Out of a coil of the disc, past us, round behind the hole, and into a ring.
+export function wake() {
   const keys = [];
-  const key = (x, y, z, more) => keys.push({ p: [g * x, y, z], ...more });
-  key(24, 8, -26, { pace: 15 });
-  key(17, 5.6, -16, { pace: 14 });
-  key(11.6, 3.3, -8, { pace: 11 });
-  key(8.4, 2.5, -3.4, { pace: 9, wave: 0.05 });
-  key(6.9, 0.9, -0.6, { pace: 7, wave: 0 });
-  key(6.5, -0.9, 0.6, { pace: 6, wave: 0 });
-  key(5.5, -2, 1.3, { pace: 5, wave: 0 });
-  key(4.35, -1.45, 1.7, { pace: 3.6, wave: 0 });
-  key(3.95, -0.4, 1.6, { pace: 2, wave: 0 });
-  const hold = keys.length;
-  key(3.55, 0.3, 1.4, { pace: 0.14, wave: 0 });
-  key(2.95, 0.48, 1.4, { pace: 0.3, wave: 0 });
-  key(2.3, 0.62, 1.5, { pace: 1.2, wave: 0 });
-  const free = keys.length;
-  key(1.7, over ? 1.75 : -0.6, 2, { pace: 3, wave: 0 });
-  key(-0.6, over ? 2.35 : -1.9, 2.2, { pace: 5, wave: 0 });
-  key(-3.6, over ? 1.4 : -1.3, 2, { pace: 6 });
-  key(-7.2, 1, -1.5, { pace: 9 });
-  key(-12, 2.6, -9, { pace: 13 });
-  key(-18, 5.4, -24, { pace: 16 });
-  key(-27, 9, -42, { pace: 17 });
-  key(-37, 13, -62, { pace: 17 });
-  return new Way(keys, { hold, free });
+  const key = (x, y, z, more) => keys.push({ p: [x, y, z], ...more });
+  const leave = 0.95;
+  let start = 0;
+  for (let i = 0; i <= 26; i++) {
+    const a = leave - 6.1 * (1 - i / 26),
+      r = inner + pitch * (2.5 + a / TAU);
+    if (a < leave - 2.1) start = i;
+    key(r * cos(a), 0.06, r * sin(a), { flat: 1, pace: 3.3, wave: 0 });
+  }
+  const out = keys.length - 1;
+  key(1.5, -0.62, 5.9, { pace: 3, wave: 0.05 });
+  key(-0.4, -0.35, 7.3, { pace: 2.7, wave: 0.1 });
+  const near = keys.length;
+  key(-1.9, 0.1, 7.2, { pace: 2.7, wave: 0.12 });
+  key(-3.3, 0.8, 5.6, { pace: 3.4, wave: 0.12 });
+  key(-4.3, 1.5, 2.6, { pace: 4.2, wave: 0.1 });
+  key(-4.4, 1.7, -1.3, { pace: 4.6, wave: 0.1 });
+  key(-3, 1.05, -4.7, { pace: 4.4, wave: 0.02 });
+  key(-0.6, 0.3, -6.4, { pace: 3.7, wave: 0 });
+  key(2.2, -0.15, -6, { pace: 4, wave: 0 });
+  key(4.4, -0.95, -4, { pace: 4.4, wave: 0 });
+  key(4.6, -1.7, -1.6, { pace: 4, wave: 0 });
+  const close = keys.length;
+  about(keys, () => ring, -0.38, 5, 3.4);
+  return new Way(keys, { start, out, near, close });
+}
+// One of two that chase each other round the hole, for ever a little out of true.
+export function chase(from) {
+  const keys = [];
+  about(keys, (a) => wide * (1 + 0.045 * sin(3 * a)), from, 9, 3.6);
+  const way = new Way(keys);
+  way.marks.start = long * small + 1;
+  return way;
 }

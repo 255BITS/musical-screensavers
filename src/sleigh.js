@@ -8,10 +8,11 @@ import { fuse, reindeer, troupe } from './reindeer.js';
 
 const { sin, cos, exp, floor, hypot, atan2 } = Math;
 const size = 1.42; // of a reindeer
-const rows = 4; // Rudolph, then three pairs
-const animals = 2 * rows - 1;
-const gap = 1.95;
+const animals = 4; // Rudolph and three more in single file, so that no antlers cross
+const gap = 2.08;
+const hitch = 7.95; // from Rudolph back to the sleigh
 const steps = 512; // of the flight, held in one row of a texture
+const early = 6; // seconds of the path before a flight begins
 
 // Father Christmas, seen from the lake: a hat, a beard, a waving mitten.
 function driver(b) {
@@ -176,7 +177,7 @@ ${accents}
 uniform sampler2D flight;
 uniform int veilRow;
 uniform vec4 lap;
-uniform float clock;
+uniform float clock,dive;
 uniform vec4 sound;
 varying vec4 sheet;
 varying vec2 fade;
@@ -200,7 +201,7 @@ void main(){
   p.z+=(.6*fold.z+.5*cos(q.w*.6-.3*clock))*open*min(3.,far*.06);
   // No longer than its flight, and gone from the near water first.
   fade.x=smoothstep(.02,.5,age)*exp(-max(0.,age-7.)*.12)*lap.w*smoothstep(4.,13.,far);
-  fade.x*=smoothstep(lap.z,lap.z+2.5,q.w);
+  fade.x*=smoothstep(lap.z,lap.z+2.5,q.w)*(1.-smoothstep(dive-3.,dive-.4,q.w));
   fade.y=age;
   sheet=vec4(q.w,v,fold.x,far);
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -243,7 +244,7 @@ ${accents}
 uniform sampler2D flight;
 uniform int kindleRow;
 uniform vec4 lap;
-uniform float clock;
+uniform float clock,dive;
 varying vec2 st;
 varying vec3 light;
 void main(){
@@ -258,7 +259,7 @@ void main(){
   vec4 q=mix(texelFetch(flight,ivec2(i,0),0),texelFetch(flight,ivec2(i+1,0),0),u-float(i));
   float far=distance(q.xyz,cameraPosition);
   vec3 p=q.xyz+(vec3(mote.y,.4*mote.z-.4,mote.w)*(.35+.4*age)-vec3(0.,.22*age*age,0.))*min(1.+far*.02,2.);
-  float shine=step(0.,age)*smoothstep(life,life*.3,age)*step(lap.z,q.w)*lap.w*step(.03,p.y);
+  float shine=step(0.,age)*smoothstep(life,life*.3,age)*step(lap.z,q.w)*step(q.w,dive)*lap.w*step(.03,p.y);
   shine*=.35+.65*pow(.5+.5*sin(clock*(5.+3.*warm.x)+id),3.)+.8*strike.y;
   st=position.xy;
   light=mix(vec3(1.,.6,.2),vec3(.75,1.,.9),smoothstep(-.4,.6,warm.y))*shine*1.5;
@@ -294,12 +295,69 @@ void main(){
 }
 `;
 
-const glide = (a, b, x) => clamp((x - a) / (b - a));
+// Where hoofs nobody can see strike the lake.
+const ringVertex = /* glsl */ `
+attribute vec4 spot,tint;
+varying vec2 st;
+varying vec3 light;
+void main(){
+  st=position.xy;
+  light=cameraPosition.y<0.?vec3(0.):tint.rgb;
+  gl_Position=projectionMatrix*viewMatrix*vec4(spot.xyz+vec3(position.x,0.,position.y)*spot.w,1.);
+}
+`;
+const ringFragment = /* glsl */ `
+varying vec2 st;
+varying vec3 light;
+void main(){
+  float r=length(st);
+  if(r>1.||light.b<.002)discard;
+  float a=(r-.84)*11.,b=(r-.55)*9.;
+  gl_FragColor=vec4(light*(exp(-a*a)+.4*exp(-b*b)),1.);
+}
+`;
+
+// The lake thrown up at the two places where the team goes through it.
+// gate = (x, z, first and last second), course = the way they are heading.
+const fountainVertex = /* glsl */ `
+uniform vec4 gate[2];
+uniform vec2 course[2];
+uniform float now;
+varying vec2 st;
+varying vec3 light;
+float hash(float n){return fract(sin(n*12.9898)*43758.5453);}
+void main(){
+  float id=float(gl_InstanceID);
+  int g=gl_InstanceID%2;
+  vec4 a=gate[g];
+  vec4 h=vec4(hash(id+.3),hash(id+7.1),hash(id+19.7),hash(id+31.9));
+  bool crown=h.x<.3,mist=h.w<.14;
+  float born=a.z+(crown?.25*h.y:(a.w-a.z)*h.y);
+  float age=now-born,life=mist?1.7:1.5;
+  float lift=(crown?3.6:2.)+3.2*h.z*h.z,wide=(crown?1.5:.75)*sqrt(h.w);
+  float turn=6.2831853*h.x*(crown?3.3333:1.);
+  vec3 v=vec3(cos(turn)*wide+course[g].x*1.3,lift,sin(turn)*wide+course[g].y*1.3);
+  if(mist)v*=vec3(1.,.45,1.);
+  vec3 p=vec3(a.x+.5*cos(turn)*h.y,.02,a.y+.5*sin(turn)*h.y)+v*age-vec3(0.,(mist?1.:3.7)*age*age,0.);
+  vec3 speed=mat3(viewMatrix)*(v-vec3(0.,7.4*age,0.));
+  float on=step(0.,age)*step(age,life)*step(0.,p.y);
+  float dim=on*smoothstep(0.,.06,age)*smoothstep(life,life*.5,age);
+  st=position.xy;
+  vec2 along=normalize(speed.xy+vec2(0.,.001)),across=vec2(along.y,-along.x);
+  float thin=.065+.06*h.z;
+  vec2 size=mist?vec2(.8+.9*age):vec2(thin,thin+.05*length(speed.xy));
+  vec4 eye=viewMatrix*vec4(p,1.);
+  eye.xy+=(across*position.x*size.x+along*position.y*size.y)*on;
+  light=mist?vec3(.045,.075,.1)*dim:mix(vec3(.2,.36,.5),vec3(.62,.5,.36),step(.8,h.y))*dim*(1.+h.z);
+  gl_Position=projectionMatrix*eye;
+}
+`;
 
 // The sleigh of one visit. For the first seconds it exists only in the lake:
-// the water shows a team that gallops above it, and the sky is empty. Where
-// the hoofs of the mirror picture touch the surface the real animals grow out
-// of it, and what they leave behind in the sky is the northern lights.
+// the water shows a team galloping over it, rings spread under their hoofs, and
+// nobody is there. Then the mirror picture swims up to the surface and one after
+// another they come through it, real. What they leave behind in the sky is the
+// northern lights. At the end they dive back into their own reflection.
 export class Sleigh {
   constructor(w) {
     this.w = w;
@@ -307,25 +365,29 @@ export class Sleigh {
     const row = new Float32Array(steps * 4);
     this.path = row;
     this.map = new T.DataTexture(row, steps, 1, T.RGBAFormat, T.FloatType);
+    const { dispose } = w;
+    w.dispose = () => {
+      this.map.dispose();
+      dispose?.call(w);
+    };
     // (now, seconds a texel, arc length where it left the lake, light)
     this.lap = uniform(new T.Vector4(0, 0.1, 1e6, 0));
     const shared = { flight: uniform(this.map), lap: this.lap };
+    this.dive = shared.dive = uniform(1e6);
+    this.now = uniform(0);
+    this.gates = uniform([new T.Vector4(0, 0, 1e6, 1e6), new T.Vector4(0, 0, 1e6, 1e6)]);
+    this.courses = uniform([new T.Vector2(1, 0), new T.Vector2(1, 0)]);
     const emerge = {
-      code: 'const float DRY=60.;',
-      // cue = (height the water still hides, brightness in the mirror)
-      start: 'bool below=cameraPosition.y<0.;if(!below&&pos.y>vCue.x)discard;',
+      // cue = (0 in the mirror only, 1 real; its light in there)
+      code: 'float edgeLight(vec3 v,vec3 n){float r=1.-max(0.,dot(v,n));return r*r*r;}',
+      start: 'bool below=cameraPosition.y<0.;if(pos.y<0.||!below&&vCue.x<.5)discard;',
       finish: `
         // Lantern light of their own, or they would be black against the snow.
-        outColor+=albedo*vec3(1.25,.86,.56)*(.24+.76*max(0.,dot(n,vec3(.18,.62,.76))));
+        outColor+=albedo*vec3(1.25,.86,.56)*(.3+.9*max(0.,dot(n,vec3(.18,.62,.76))));
         if(below)outColor*=vCue.y;
-        else{
-          float edge=(vCue.x-pos.y);
-          outColor+=vec3(.5,.86,1.)*(1.25*exp(-edge*7.))*step(vCue.x,DRY);
-        }
         // A rim of the sky keeps them clear of the dark forest.
         outColor+=vec3(.2,.5,.62)*edgeLight(v,n)*.55;`,
     };
-    emerge.code += 'float edgeLight(vec3 v,vec3 n){float r=1.-max(0.,dot(v,n));return r*r*r;}';
     // v and n only exist in the fragment stage of the solid material.
     this.team = troupe(w, reindeer(), animals, emerge);
     this.sled = troupe(
@@ -356,11 +418,33 @@ export class Sleigh {
     });
     this.halo = noCull(g, shader({}, haloVertex, haloFragment, additive), 6);
     w.scene.add(this.halo);
+    const marks = 40;
+    this.rings = noCull(
+      billboards(marks, {
+        spot: [new Float32Array(marks * 4), 4],
+        tint: [new Float32Array(marks * 4), 4],
+      }),
+      shader({}, ringVertex, ringFragment, { ...additive, side: T.DoubleSide }),
+      4
+    );
+    this.steps = Array.from({ length: marks }, () => ({ born: -99, x: 0, z: 0, wide: 1 }));
+    this.nextStep = 0;
+    this.fountain = noCull(
+      billboards(1500, {}),
+      shader(
+        { gate: this.gates, course: this.courses, now: this.now },
+        fountainVertex,
+        haloFragment,
+        additive
+      ),
+      7
+    );
+    w.scene.add(this.rings, this.fountain);
     this.reins(w, shared);
     this.beat = 0;
     this.parcels = Array.from({ length: 12 }, () => ({ born: -99, at: new T.Vector3(), fall: 0 }));
-    this.drops = Array.from({ length: 48 }, () => ({ born: -99, at: new T.Vector3(), v: new T.Vector3() }));
-    this.nextGift = this.nextDrop = 0;
+    this.nextGift = 0;
+    this.strides = Array.from({ length: animals }, () => 0);
     this.traits = Array.from({ length: animals }, () => w.models.nets.bough.sample(this.rng, 0.3));
   }
 
@@ -374,6 +458,7 @@ export class Sleigh {
         /* glsl */ `
         uniform sampler2D flight;
         uniform vec4 rope,lap;
+        uniform float dive;
         varying float glow;
         void main(){
           // rope = (first and last texel, width)
@@ -381,7 +466,7 @@ export class Sleigh {
           int i=int(u);
           vec4 q=mix(texelFetch(flight,ivec2(i,0),0),texelFetch(flight,ivec2(i+1,0),0),fract(u));
           vec3 p=q.xyz+vec3(0.,-.06-.05*sin(position.x*56.),0.);
-          glow=step(lap.z,q.w)*step(0.,cameraPosition.y);
+          glow=step(lap.z,q.w)*step(q.w,dive)*step(0.,cameraPosition.y);
           vec4 eye=viewMatrix*vec4(p,1.);
           eye.y+=position.y*(rope.z+.0007*-eye.z);
           gl_Position=projectionMatrix*eye;
@@ -423,9 +508,10 @@ export class Sleigh {
     this.whim = this.w.models.nets.flight.sample(this.rng, 0.3);
     this.side = side;
     this.basket = this.towed = null;
-    this.touch = 5.4;
-    this.moonTime = open + 4.6;
+    this.touch = 7.7;
+    this.moonTime = Math.max(17.4, open + 4.6);
     this.home = Math.max(close, this.moonTime + 6.6);
+    this.dip = this.home + 6.9;
     this.route(false);
   }
   route(tow) {
@@ -433,16 +519,19 @@ export class Sleigh {
     this.tow = tow;
     const high = 0.7 * n[1],
       wide = 0.9 * n[3];
+    // The side he comes home from.
+    const back = tow ? 1 : -1;
     this.knots = [
-      [-2, -9, 1.5 + 0.3 * n[0], -5.6],
-      [1, -3.6, 1.35 + 0.3 * n[0], -5],
-      [3.6, 0.2, 0.75, -4.2],
-      [5.4, 2.1, 0.02, -3.7],
-      [6.6, 4.3, 0.02, -3.5],
-      [8.2, 7.6, 1.9 + high, -5.6],
-      [10, 13.4 + wide, 6.2 + high, -13],
-      [11.8, 14.5 + wide, 11.5 + high, -26],
-      [m - 2.4, 6, 21 + 2 * high, -47],
+      [-early, -15, 0, -3.4],
+      [-3, -8.4, 0, -2.2],
+      [0, -2.2, 0, -1.3],
+      [3.4, -0.3, 0, -1.1],
+      [6.4, 0.8, 0, -1.1],
+      [7.7, 2.7, -2.15, -1.1],
+      [8.9, 5, 0.1, -1.6],
+      [10.3, 8.2 + 0.4 * wide, 3.7, -4.6],
+      [12.2, 12.6 + wide, 8.2 + high, -12],
+      [m - 2.2, 6, 21 + 2 * high, -47],
       [m, 0, 0, 0, 'moon'],
       ...(tow
         ? [
@@ -455,30 +544,33 @@ export class Sleigh {
             [m + 4.6, -31, 6.5, -44],
           ]),
       ...[
-        [c, 13 * (tow ? 1 : -1), 5.2 + high, -20],
-        [c + 1.9, 6.4 * (tow ? 1 : -1), 1.75, -8.5],
-        [c + 3.4, 1.1 * (tow ? 1 : -1), 1.5, -1.5],
-        [c + 4.8, -1.9 * (tow ? 1 : -1), 3.1, 6.5, 'eye'],
-        [c + 6, -3.2 * (tow ? 1 : -1), 5.2, 14, 'eye'],
-        [c + 7.4, -4.8 * (tow ? 1 : -1), 9.5, 25, 'eye'],
+        [c, 15 * back, 6 + high, -19],
+        [c + 1.8, 9.2 * back, 4.3, -7],
+        [c + 3.2, 5 * back, 2.9, -2.4],
+        [c + 5, 0.4 * back, 2.2, -1.2],
+        [c + 5.9, -1.6 * back, 0.5, -1.1],
+        [c + 6.9, -3.7 * back, -2.15, -1.1],
+        [c + 8.1, -6.2 * back, 0, -1.4],
+        [c + 10, -10.5 * back, 0, -2.6],
+        [c + 13, -18 * back, 0, -5],
       ],
     ].map(([t, x, y, z, kind]) => ({ t, x: x * side, y, z, kind }));
     this.length = this.knots.at(-1).t;
-    this.dt = (this.length + 2) / (steps - 1);
+    this.dt = (this.length + early) / (steps - 1);
   }
 
   // Lay out the whole flight for this camera, so that the team always meets
-  // the disc of the moon and always passes close by the sofa.
+  // the disc of the moon.
   chart(moon, eye) {
     const { knots, path } = this;
     const at = knots.map(({ t, x, y, z, kind }) => {
       if (kind === 'moon') return [t, eye.x + moon.x * 58, eye.y + moon.y * 58 - 0.3, eye.z + moon.z * 58];
-      return [t, kind === 'eye' ? x + eye.x : x, kind === 'eye' ? y + eye.y - 3 : y, z];
+      return [t, x, y, z];
     });
     let k = 0,
       arc = 0;
     for (let i = 0; i < steps; i++) {
-      const t = i * this.dt - 2;
+      const t = i * this.dt - early;
       while (k < at.length - 2 && t > at[k + 1][0]) k++;
       const [a, b, c, d] = [at[Math.max(0, k - 1)], at[k], at[k + 1], at[Math.min(at.length - 1, k + 2)]];
       const h = c[0] - b[0],
@@ -493,11 +585,21 @@ export class Sleigh {
           (3 * f * f - 2 * f ** 3) * c[n] +
           (f ** 3 - f * f) * vb;
       }
-      path[j + 1] = Math.max(0, path[j + 1]) + 0.8 * size;
+      path[j + 1] += 0.8 * size;
       if (i) arc += hypot(path[j] - path[j - 4], path[j + 1] - path[j - 3], path[j + 2] - path[j - 2]);
       path[j + 3] = arc;
     }
     this.map.needsUpdate = true;
+    // Both gates, with the seconds from the first nose to the last runner.
+    [this.touch, this.dip].forEach((time, k) => {
+      const [x, , z, from] = this.at(time),
+        [nx, , nz] = this.at(time + 0.2);
+      const l = hypot(nx - x, nz - z);
+      const last = this.find(from + hitch + 1.4) * this.dt - early;
+      this.gates.value[k].set(x + ((nx - x) / l) * (k ? -1.4 : 0.9), z, time - (k ? 0.5 : 0.1), last);
+      this.courses.value[k].set((nx - x) / l, (nz - z) / l);
+    });
+    this.dive.value = this.at(this.dip)[3];
   }
   // Texel of an arc length. Before the start the first segment goes on.
   find(arc) {
@@ -520,7 +622,7 @@ export class Sleigh {
     return out;
   }
   at(time) {
-    return this.sample((time + 2) / this.dt, [0, 0, 0, 0]);
+    return this.sample((time + early) / this.dt, [0, 0, 0, 0]);
   }
 
   step(dt, air) {
@@ -530,9 +632,9 @@ export class Sleigh {
   // now is the time of this flight. light dims the wake between two laps.
   show(t, now, light) {
     const { w, team, sled, side } = this;
-    const lead = this.sample((now + 2) / this.dt, [0, 0, 0, 0])[3];
+    const lead = this.sample((now + early) / this.dt, [0, 0, 0, 0])[3];
     const touch = this.at(this.touch)[3];
-    this.lap.value.set(now + 2, this.dt, touch, light);
+    this.lap.value.set(now + early, this.dt, touch, light);
     const flying = now < this.length;
     team.visible = sled.visible = this.line.visible = flying;
     this.tug(lead);
@@ -545,7 +647,7 @@ export class Sleigh {
       tint.set([red, green, blue, below], 4 * halos);
       halos++;
     };
-    const go = smooth(-1, 0.5, now);
+    this.now.value = now;
     const matrix = new T.Matrix4(),
       turn = new T.Quaternion(),
       euler = new T.Euler(0, 0, 0, 'YZX'),
@@ -581,45 +683,42 @@ export class Sleigh {
         .applyQuaternion(turn)
         .add(new T.Vector3(q[0], q[1], q[2]));
       mesh.setMatrixAt(i, matrix.compose(p, turn, s));
-      const grown = arc - touch;
+      // They change sides while they are under the surface.
+      const out = arc - touch,
+        into = this.dive.value - arc;
       const cue = mesh.cue.array;
-      cue[4 * i] = grown < 0 ? -1 : grown > 3.4 ? 1000 : 1.05 * grown;
-      cue[4 * i + 1] = grown > 3.4 ? 1 : 3.6;
-      return grown;
+      cue[4 * i] = Math.min(out, into) < 0 ? 0 : 1;
+      cue[4 * i + 1] = mix(1.7, 1, smooth(1, 6, Math.min(out, into)));
+      return Math.min(out, into);
     };
     if (flying) {
       const heavy = w.air.accent.body;
       for (let i = 0; i < animals; i++) {
-        const file = Math.ceil(i / 2),
-          c = this.traits[i];
-        const arc = lead - file * gap - 0.12 * c[1];
-        const beat = this.beat * (1 + 0.012 * c[0]) + 0.17 * file + (i % 2) * 0.31;
+        const c = this.traits[i];
+        const arc = lead - i * gap - 0.1 * c[1];
+        const beat = this.beat * (1 + 0.012 * c[0]) + 0.27 * i;
         const grown = place(
           team,
           i,
           arc,
-          i ? (i % 2 ? -0.5 : 0.5) : 0,
-          0.09 * sin(TAU * beat) + 0.05 * heavy,
+          0.05 * c[3],
+          0.06 * sin(TAU * beat) * smooth(0, 3, arc - touch),
           0.8
         );
-        team.pose.array.set([beat, go, 0.1 * c[2] - 0.05 * heavy, i ? 0 : 1], 4 * i);
+        team.pose.array.set([beat, 1, 0.1 * c[2] - 0.05 * heavy, i ? 0 : 1], 4 * i);
+        if (grown < 0) this.trot(t, i, beat, matrix);
         const warm = 0.92 + 0.3 * c[4];
         team.coat.array.set([warm, warm * (0.96 + 0.08 * c[5]), warm * 0.95, 1], 4 * i);
         if (!i) {
           p.set(1, 0.5, 0).applyMatrix4(matrix);
           const far = Math.max(1, p.distanceTo(w.camera.position) / 30);
-          glow(p, 1.15 * far, 1.5, 0.1, 0.05, grown < 0.9 ? 1 : 0);
-        }
-        // Water runs off them where they come up, a splash for each stride.
-        if (grown > 0 && grown < 3.2 && t > this.nextDrop) {
-          this.nextDrop = t + 0.035;
-          this.spray(t, q);
+          glow(p, 1.15 * far, 1.5, 0.1, 0.05, grown < -0.9 ? 1 : 0);
         }
       }
-      const arc = lead - (rows - 0.1) * gap;
+      const arc = lead - hitch;
       const grown = place(sled, 0, arc, 0, 0.03 * sin(2.1 * t), 1.1);
       p.set(1.08, 0.66, 0).applyMatrix4(matrix);
-      glow(p, 1.7, 1.6, 0.85, 0.3, grown < 1.4 ? 1 : 0);
+      glow(p, 1.7, 1.6, 0.85, 0.3, grown < 0 ? 1 : 0);
       this.basket = new T.Vector3(-0.5, 0.2, 0).applyMatrix4(matrix);
       if (this.tether.visible) {
         const [from, to] = this.ends;
@@ -632,6 +731,7 @@ export class Sleigh {
       team.send();
       sled.send();
     }
+    this.ripples(t);
     this.wake.visible = this.glitter.visible = light > 0.001;
     this.scatter(t, now, glow);
     this.halo.geometry.instanceCount = halos;
@@ -646,7 +746,7 @@ export class Sleigh {
     if (!this.tow) return;
     const hook = this.at(this.moonTime)[3],
       loose = this.at(this.moonTime + 5.4)[3];
-    const back = lead - rows * gap - 8.5;
+    const back = lead - hitch - 8.8;
     this.tether.visible = back + 8 > hook && back < loose - 2;
     if (back < hook) return;
     // Slow down over the last stretch instead of stopping dead.
@@ -656,13 +756,25 @@ export class Sleigh {
     this.towed.fromArray(this.sample(this.find(arc), [0, 0, 0, 0]));
   }
 
-  spray(t, q) {
-    const drop = this.drops.reduce((a, b) => (a.born < b.born ? a : b));
-    drop.born = t;
-    const a = TAU * this.rng(),
-      r = 0.3 + 0.9 * this.rng();
-    drop.at.set(q[0] + 0.7 * (this.rng() - 0.5), 0.05, q[2] + 0.7 * (this.rng() - 0.5));
-    drop.v.set(r * cos(a), 1.6 + 2.1 * this.rng(), r * sin(a));
+  // A ring for each beat of the hoofs, fore and hind.
+  trot(t, i, beat, matrix) {
+    const half = floor(2 * beat);
+    if (half === this.strides[i]) return;
+    this.strides[i] = half;
+    const at = new T.Vector3(half % 2 ? 0.3 : -0.42, -0.8, 0).applyMatrix4(matrix);
+    if (at.y > 0.35 || at.y < -0.5) return;
+    this.steps[this.nextStep++ % this.steps.length] = { born: t, x: at.x, z: at.z, wide: 0.85 };
+  }
+  ripples(t) {
+    const { spot, tint } = this.rings.geometry.attributes;
+    this.steps.forEach(({ born, x, z, wide }, i) => {
+      const age = t - born,
+        life = clamp(1 - age / 1.5);
+      const shine = 0.75 * life * life * smooth(0, 0.08, age);
+      spot.array.set([x, 0.012, z, 0.08 + wide * (1 - exp(-1.6 * age))], 4 * i);
+      tint.array.set([0.55 * shine, 0.85 * shine, shine], 4 * i);
+    });
+    spot.needsUpdate = tint.needsUpdate = true;
   }
 
   // The driver lets one go on a beat, over the water or the roofs.
@@ -679,7 +791,7 @@ export class Sleigh {
     const { w, gifts } = this;
     const { accent } = w.air;
     const over = this.basket;
-    const near = now > this.home + 0.9 && now < this.home + 5.2;
+    const near = now > this.home + 3.4 && now < this.home + 7.4;
     if (over && near && t > this.nextGift && (accent.age < 0.08 || t > this.nextGift + 0.6)) {
       this.give(t);
       this.nextGift = t + 0.34;
@@ -721,12 +833,5 @@ export class Sleigh {
       glow(p, 1.25 * life, 0.95, 0.42, 0.13);
     });
     gifts.send();
-    for (const { born, at, v } of this.drops) {
-      const age = t - born;
-      if (age > 1.1) continue;
-      p.copy(at).addScaledVector(v, age);
-      p.y -= 3.6 * age * age;
-      if (p.y > 0) glow(p, 0.085, 0.5, 0.9, 1.15);
-    }
   }
 }

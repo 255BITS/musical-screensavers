@@ -4,25 +4,32 @@ import { additive, billboards, noCull, shader, uniform } from '../world.js';
 import { fieldsGLSL } from '../neural.js';
 import { accents } from '../shaders.js';
 import { reindeer, troupe } from '../reindeer.js';
+import { along, course } from './globe.js';
 
 const { sin, cos } = Math;
 export const riders = 8;
 const pace = 0.66, // radians a second
   apart = 0.5,
   rise = 4.4, // seconds from the pole into the round
-  settle = 4.2;
+  settle = 4.2,
+  grown = 2.35, // their size out in the room
+  foot = 0.83 * grown;
 
 // The round over the roofs: radius and height at an angle. `out` carries it
-// through the glass into the room.
-const round = (a, sway, out) => [
-  (5.95 + 0.28 * sin(2 * a + sway)) * (1 - out) + 13.1 * out,
-  5.15 + 0.95 * sin(a + 0.7 * sway) + 0.3 * sin(3 * a - sway) + out * (0.4 + 1.6 * sin(a - 0.4 * sway)),
-];
+// through the glass and down to the table.
+const round = (a, sway, out) => {
+  const [r, y] = along(a);
+  return [
+    mix(5.95 + 0.28 * sin(2 * a + sway), r, out),
+    mix(5.15 + 0.95 * sin(a + 0.7 * sway) + 0.3 * sin(3 * a - sway), y + foot, out),
+  ];
+};
 
 const trail = /* glsl */ `
 ${fieldsGLSL}
 ${accents}
 uniform vec4 herd[${riders}]; // angle, share of the flight, out, seconds since the leap
+uniform vec2 course[128];
 uniform float sway,clock,far;
 uniform int carouselRow;
 varying vec2 st;
@@ -34,9 +41,11 @@ void main(){
   // Struck off a hoof some time ago, and drifting ever since.
   float life=3.2,age=life*fract(float(id)*.618034+clock/life*(.9+.2*fract(float(id)*.37)));
   float u=h.x-age*${pace.toFixed(2)};
-  float r=mix(5.95+.28*sin(2.*u+sway),13.1,h.z);
-  float y=5.15+.95*sin(u+.7*sway)+.3*sin(3.*u-sway)+h.z*(.4+1.6*sin(u-.4*sway));
-  vec3 p=vec3(r*sin(u),y-.62,r*cos(u));
+  float k=fract(u/6.2831853)*128.;
+  vec2 ground=mix(course[int(k)&127],course[(int(k)+1)&127],fract(k));
+  float r=mix(5.95+.28*sin(2.*u+sway),ground.x,h.z);
+  float y=mix(5.15+.95*sin(u+.7*sway)+.3*sin(3.*u-sway)-.62,ground.y+.2,h.z);
+  vec3 p=vec3(r*sin(u),y,r*cos(u));
   p+=vec3(a.y,.6*b.y,a.w)*(.12+.2*age)*(1.+h.z)-vec3(0.,.075*age*age,0.);
   float shine=h.y*step(age,h.w-2.6)*smoothstep(life,life*.35,age)*smoothstep(0.,.25,age);
   shine*=.4+.6*pow(.5+.5*sin(clock*(4.+2.*b.x)+float(id)),2.)+.7*strike.y;
@@ -64,7 +73,8 @@ export class Herd {
     this.codes = Array.from({ length: riders }, () => w.models.nets.carousel.sample(rng, 0.17));
     this.team = troupe(w, reindeer(), riders, {
       // Painted wood on the pole, warm fur in the air.
-      finish: 'outColor+=albedo*vec3(.3,.25,.21)*vCue.x+vec3(1.,.62,.3)*fresnel*.5*vCue.x;',
+      finish:
+        'outColor*=1.-.42*vCue.y;outColor+=albedo*vec3(.3,.25,.21)*vCue.x*(1.-.6*vCue.y)+vec3(1.,.62,.3)*fresnel*.5*vCue.x;',
     });
     this.sway = uniform(TAU * rng());
     this.far = uniform(11);
@@ -72,7 +82,13 @@ export class Herd {
     this.trail = noCull(
       billboards(2400, {}),
       shader(
-        { ...w.uniforms, herd: uniform(this.places), sway: this.sway, far: this.far },
+        {
+          ...w.uniforms,
+          herd: uniform(this.places),
+          sway: this.sway,
+          far: this.far,
+          course: uniform(course),
+        },
         trail,
         spark,
         additive
@@ -104,6 +120,7 @@ export class Herd {
     this.homes.fill(-1);
     this.out.fill(0);
     this.lead = null;
+    this.apart = apart;
     this.wait = 0;
   }
   pole(i) {
@@ -116,6 +133,8 @@ export class Herd {
     this.sway.value += dt * 0.07;
     this.wait += dt;
     if (this.lead !== null) this.lead += dt * pace;
+    // Out on the table they spread, until there is always somebody in front.
+    if (outside) this.apart = Math.min(TAU / riders, this.apart + 0.035 * dt);
     const clocks = call > 0 ? this.leaps : this.homes;
     const next = clocks.indexOf(-1);
     const ready = call > 0 || (call < 0 && this.leaps[riders - 1] > rise);
@@ -125,7 +144,7 @@ export class Herd {
       if (call > 0 && next === 0) this.lead = this.pole(0);
       if (call < 0) {
         // His pole comes round to meet him. Choose the turn that lies ahead.
-        const from = this.lead - next * apart + 1.6;
+        const from = this.lead - next * this.apart + 1.6;
         this.angles[next] = Math.ceil((from - this.pole(next)) / TAU) * TAU;
       }
     }
@@ -145,7 +164,7 @@ export class Herd {
     const u = smooth(0, rise, leap) * (1 - smooth(0, settle, home));
     const flying = this.leaps[i] >= 0;
     const pole = this.pole(i) + ahead * 0.35;
-    const lane = (this.lead ?? 0) + ahead * pace - i * apart;
+    const lane = (this.lead ?? 0) + ahead * pace - i * this.apart;
     const a =
       home > 0
         ? mix(lane, pole + this.angles[i], smooth(0, settle, home))
@@ -182,14 +201,14 @@ export class Herd {
       const climb = clamp(Math.atan2(next.y, flat), -0.75, 0.75);
       tilt.set(-0.2 * u, Math.atan2(-next.z, next.x), mix(rock, climb, free));
       turn.setFromEuler(tilt);
-      const s = mix(0.84, 1.18, u) * (1 + 0.5 * smooth(0, 1, this.out[i]));
+      const s = mix(mix(0.84, 1.18, u), grown, smooth(0, 1, this.out[i]));
       matrix.compose(at, turn, size.setScalar(s));
       team.setMatrixAt(i, matrix);
       const beat = 0.13 * c[3] + 0.3 * i + (this.leaps[i] > 0 ? 1.9 * this.leaps[i] : 0);
       team.pose.array.set([beat, mix(0.72, 1, free), 0, i === 0 ? 1 : 0], 4 * i);
-      team.cue.array.set([u, 0, 0, 0], 4 * i);
+      team.cue.array.set([u, smooth(0, 1, this.out[i]), 0, 0], 4 * i);
       this.places[i].set(
-        (this.lead ?? 0) - i * apart,
+        (this.lead ?? 0) - i * this.apart,
         smooth(0.7, 1, u),
         smooth(0, 1, this.out[i]),
         Math.max(0, this.leaps[i])

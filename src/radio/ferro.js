@@ -1,10 +1,11 @@
 import * as T from 'three';
 import { shader, noCull, uniform } from '../world.js';
 import { clamp, mix, smooth } from '../random.js';
+import { gradual } from '../gradual.js';
 import { studio, stageGLSL, backdrop } from './stage.js';
 import { omens } from './dream.js';
 import { Liquid, around, rows, samples, rim } from './ferro-shape.js';
-import { people, peopleGLSL } from './ferro-heads.js';
+import { relief, peopleGLSL } from './ferro-heads.js';
 
 const f = (x) => x.toFixed(4);
 
@@ -207,7 +208,7 @@ function skin(w, liquid) {
         vec3 c=seen*fresnel*deep;
         c+=ramp(film.x)*film*.05*(1.-nv)*deep;
         float edge=pow(1.-nv,3.);
-        c+=edge*deep*mix(dye[0],dye[2],smoothstep(-.6,.6,n.x))*(.35+.4*lightLevel.y);
+        c+=edge*deep*mix(dye[0],dye[2],smoothstep(-.6,.6,n.x))*(.5+.45*lightLevel.y);
         // A note lights the tips that belong to it.
         c+=mix(dye[2],vec3(1.),.4)*smoothstep(.55,.95,spike.w)*lot.x*(.1+.5*glintHit.x);
         // Either the vase has the light or the two beside it.
@@ -299,7 +300,10 @@ function dish(w) {
   );
 }
 
-export function ferro(models, seed) {
+// Lit from within the room: a pool of liquid that a magnet pulls into towers and
+// crowns. Its rarest shape is a vase, until the light moves behind it. Then two
+// people have been there all along.
+export const ferro = gradual(function* (models, seed) {
   const w = studio(models, seed, 'ferro', { bloom: 0.12, exposure: 0.95 });
   w.palette(
     [0x1daafb, 0x4a2be0, 0xff8a3a],
@@ -308,7 +312,7 @@ export function ferro(models, seed) {
     [0x6fd0ff, 0x7a24c4, 0xff5a36],
   );
   const u = w.uniforms;
-  const omen = omens(w, { rest: 38, first: 16, rise: 2.4, hold: 13, fall: 1.8 });
+  const omen = omens(w, { rest: 38, first: 16, rise: 2.4, hold: 13.6, fall: 1.8 });
   const liquid = new Liquid(w.design);
   const lathe = new T.DataTexture(new Float32Array(samples * 8), samples, 2, T.RGBAFormat, T.FloatType);
   u.lathe = uniform(lathe);
@@ -317,12 +321,18 @@ export function ferro(models, seed) {
   u.moonAt = uniform(new T.Vector3());
   const guests = ['whale', 'dragon', 'greatfish', 'mermaid'];
   u.guest = uniform(starMap(models.nets[guests[Math.floor(4 * w.rng())]]));
-  u.people = uniform(people());
+  yield;
+  const { data, size } = yield* relief();
+  const people = new T.DataTexture(data, ...size, T.RGBAFormat);
+  people.minFilter = people.magFilter = T.LinearFilter;
+  people.needsUpdate = true;
+  u.people = uniform(people);
   u.pair = uniform(new T.Vector4());
+  u.candle = uniform(new T.Vector4(0.8, 2, -0.3, 1));
   const { dispose } = w;
   w.dispose = () => {
     lathe.dispose();
-    u.people.value.dispose();
+    people.dispose();
     u.guest.value.dispose();
     dispose?.call(w);
   };
@@ -367,12 +377,23 @@ export function ferro(models, seed) {
     const { tower, ball, crown, pagoda, vase } = liquid.view,
       v = w.movement.pose,
       t = w.time;
-    // First a vase. Then the light changes sides, and it is two people who talk;
-    // once more the vase, and in the end they lean over to each other.
+    // First a vase. The light goes behind it, and there are two profiles, thin
+    // as a crescent. It comes round to the front: two faces, asleep. They open
+    // their eyes, and in the end they close them again for a reason.
     const age = liquid.rare,
-      faces = smooth(3, 4.6, age) * (1 - 0.94 * smooth(8.2, 9, age) * smooth(10.6, 9.8, age));
-    const blink = Math.max(smooth(0.12, 0, Math.abs(age - 6.3)), smooth(12.3, 13, age));
-    u.pair.value.set(faces * smooth(0.3, 0.9, vase) * (1 + 0.12 * u.punch.value[0]), 1 - blink, 0, 0);
+      faces = smooth(3.1, 4.4, age) * smooth(17, 15.6, age) * Number(age >= 0);
+    const round = smooth(4.8, 7.4, age),
+      blink = smooth(0.13, 0, Math.abs(age - 10.2));
+    const awake = smooth(7.9, 8.5, age) * (1 - blink) * smooth(12.4, 11.5, age);
+    const { low, high } = w.movement,
+      play = still.matches ? 0.3 : 1;
+    u.pair.value.set(faces * smooth(0.3, 0.8, vase), awake, liquid.close, liquid.tilt);
+    u.candle.value.set(
+      mix(0.62, 0.85, round),
+      2.1 + play * (0.5 * (high - low) + 0.28 * Math.sin(0.5 * t)),
+      mix(-0.34, 0.95, round) + 0.12 * play * Math.sin(0.37 * t),
+      mix(1.5, 2.7, round) * (0.88 + 0.22 * u.mass.value[0] + 0.16 * u.punch.value[0]),
+    );
     u.scene_.value.set(tower, ball, vase, vase * faces);
     u.winding.value.y = 0.05 * t * liquid.hand;
     u.winding.value.w = liquid.climb;
@@ -401,4 +422,4 @@ export function ferro(models, seed) {
   });
   w.hero = () => ({ at: [0, 0, 0], radius: rim, normal: [0, 1, 0], turn: 0.05 * w.time * liquid.hand });
   return w;
-}
+});

@@ -333,7 +333,7 @@ const waterFragment = /* glsl */ `
 ${strikesGLSL}
 ${fieldsGLSL}
 uniform int swellRow;
-uniform float clarity,gleam;
+uniform float clarity,gleam,still;
 uniform float clock,waves;
 uniform vec4 sound;
 uniform vec2 ripple;
@@ -376,6 +376,12 @@ void main(){
   col/=1.+.59*peak;
   float fres=.205+.68*sq(sq(grazing));
   col*=vec3(.64,.77,.92)*fres*(.63+.63*n+.17*clarity)*gleam;
+  // Black ice and no wind: one clean picture of everything above.
+  if(still>0.){
+    vec3 glass=texture2D(mirror,clamp(uv+delta*.3,.002,.998)).rgb;
+    glass/=1.+.22*max(glass.r,max(glass.g,glass.b));
+    col=mix(col,glass*vec3(.62,.7,.8)*(1.+.12*wave.x),still);
+  }
   col+=pool*(.79+.57*v+.38*n);
   col+=vec3(.041,.087,.118)*max(0.,ring)*waves;
   col+=vec3(.049,.08,.114)*smoothstep(2.,2.74,n+h+v+.14*capillary.w)*waves;
@@ -383,13 +389,19 @@ void main(){
 }
 `;
 // Planar reflection from a camera physically mirrored across the water.
-export function lake(w, { level = 0, width = 130, depth = 32, z = 6, waves = 1, tint = 0x101e34, gleam = 1 } = {}) {
+export function lake(
+  w,
+  { level = 0, width = 130, depth = 32, z = 6, waves = 1, tint = 0x101e34, gleam = 1, samples = 0 } = {}
+) {
   const reflection = buffer(1, 1, true, true),
     other = new T.PerspectiveCamera();
   const vp = new T.Matrix4();
   const ripple = uniform(new T.Vector2(-100, 0));
   const clarity = uniform(0);
+  const still = uniform(0);
   w.clarity = clarity;
+  w.still = still;
+  reflection.samples = samples;
   w.simulations.push((dt, air, t) => {
     if (air.accent.fresh && t - ripple.value.x > 0.61)
       ripple.value.set(t, 2.69 * air.wind + 3.5 * air.accent.code[9]);
@@ -399,6 +411,7 @@ export function lake(w, { level = 0, width = 130, depth = 32, z = 6, waves = 1, 
       ...w.uniforms,
       ripple,
       clarity,
+      still,
       mirror: uniform(reflection.texture),
       mirrorVP: uniform(vp),
       pool: uniform(color(tint)),

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { clamp, mix, random, smooth, TAU } from './random.js';
+import { gradual } from './gradual.js';
 import { shader, uniform, additive } from './world.js';
 import { reindeer, strideGLSL, troupe } from './reindeer.js';
 import { fieldsGLSL } from './neural.js';
@@ -9,7 +10,7 @@ const { sin, cos, hypot, atan2 } = Math;
 
 // Points spread evenly over the skin of the reindeer, more where `weight`
 // (limb, reach, height) asks for them.
-export function skinned(count, seed, weight = () => 1) {
+export const skinned = gradual(function* (count, seed, weight = () => 1) {
   const { position, normal, paint, rig } = reindeer().attributes;
   const index = reindeer().index.array;
   const rng = random(seed);
@@ -28,6 +29,7 @@ export function skinned(count, seed, weight = () => 1) {
     out[name] = { data: new Float32Array(count * a.itemSize), size: a.itemSize, from: a };
   let f = 0;
   for (let i = 0; i < count; i++) {
+    if (i % 8192 === 8191) yield;
     const mark = ((i + rng()) / count) * total;
     while (f < sums.length - 1 && sums[f] < mark) f++;
     let p = rng(),
@@ -43,7 +45,7 @@ export function skinned(count, seed, weight = () => 1) {
     out.rig.data[2 * i] = at(rig, index[3 * f], 0);
   }
   return Object.fromEntries(Object.entries(out).map(([name, { data }]) => [name, data]));
-}
+});
 
 // Radius and height of the garland, as in the shader of the tree.
 export const lane = {
@@ -60,7 +62,7 @@ ${fieldsGLSL}
 ${accents}
 uniform mat4 beast;
 uniform vec4 gait; // strides, gallop, lift of the head, presence
-uniform float clock,pixels;
+uniform float clock,pixels,grain,bust;
 uniform int filamentRow;
 attribute vec3 paint;
 attribute vec2 rig;
@@ -84,10 +86,18 @@ void main(){
   tint=c*(.1+.42*pale+.85*rim+1.3*shine)*smoothstep(-.12,.22,face)*gait.w*(1.+.5*strike.y);
   vec4 eye=viewMatrix*at;
   gl_Position=projectionMatrix*eye;
-  float size=length(beast[0].xyz)*(.0125+.009*shine);
+  float size=length(beast[0].xyz)*(.0125+.009*shine)*grain;
   float px=size*pixels*projectionMatrix[1].y/max(.3,-eye.z);
   gl_PointSize=clamp(px,1.5,40.);
-  tint*=min(1.,px*px*.4);
+  tint*=min(1.,px*px*.4)*step(-.05,at.y);
+  // Of the great one only head and neck come out of the ice. Round his eyes
+  // the lights leave room, and he does not outshine the star.
+  if(bust>.5){
+    float eye=length(position.xy-vec2(.687,.583));
+    float lid=mix(1.,smoothstep(.029,.035,eye)*(1.+1.3*exp(-pow((eye-.041)*110.,2.))),step(.05,abs(position.z)));
+    tint*=lid*(1.-.66*smoothstep(.62,.72,position.y));
+    if(position.x<.27&&position.y<.4)tint*=0.;
+  }
 }
 `;
 const dot = /* glsl */ `
@@ -136,30 +146,42 @@ export function paperDeer(seed) {
   };
 }
 
+const nimble = (limb, reach, y) => (limb === 5 && y > 0.66 ? 4.2 : limb && limb < 5 ? 1.8 : 1);
+
 // A reindeer made of the lights of the tree. A dark body under the lights
 // hides what is behind it, so that it reads as a solid animal from any side.
 export class Lightdeer {
-  constructor(w) {
+  constructor(w, { skin = skinned(15000, w.seed ^ 0x11de, nimble), grain = 1, bust = false } = {}) {
     this.w = w;
-    const count = 15000;
     const g = new T.BufferGeometry();
-    const skin = skinned(count, w.seed ^ 0x11de, (limb, reach, y) =>
-      limb === 5 && y > 0.66 ? 4.2 : limb && limb < 5 ? 1.8 : 1
-    );
     for (const [name, data] of Object.entries(skin))
-      g.setAttribute(name, new T.BufferAttribute(data, data.length / count));
+      g.setAttribute(name, new T.BufferAttribute(data, (3 * data.length) / skin.position.length));
     this.matrix = new T.Matrix4();
     this.gait = uniform(new T.Vector4(0, 1, 0, 1));
     const pixels = uniform(1080);
     this.points = new T.Points(
       g,
-      shader({ ...w.uniforms, beast: uniform(this.matrix), gait: this.gait, pixels }, lights, dot, additive)
+      shader(
+        {
+          ...w.uniforms,
+          beast: uniform(this.matrix),
+          gait: this.gait,
+          pixels,
+          grain: uniform(grain),
+          bust: uniform(+bust),
+        },
+        lights,
+        dot,
+        additive
+      )
     );
     this.points.frustumCulled = false;
     this.points.renderOrder = 6;
     const view = new T.Vector4();
     this.points.onBeforeRender = (renderer) => (pixels.value = renderer.getCurrentViewport(view).w);
     this.body = troupe(w, reindeer(), 1, {
+      // The ice hides what is under it, in the mirror too. He comes and goes in grains.
+      start: `if(pos.y<-.05||${bust ? 'loc.x<.27&&loc.y<.4||' : ''}fract(sin(dot(floor(loc*90.),vec3(12.99,78.23,37.72)))*43758.5)>vCue.x)discard;`,
       finish: `
         float halo=1.-max(0.,dot(v,n));
         outColor=albedo*vec3(.2,.13,.1)+vec3(1.,.5,.14)*halo*halo*halo*.8;
@@ -176,7 +198,7 @@ export class Lightdeer {
     this.beat += dt * (1.75 + 0.5 * air.level + 0.35 * air.pulse);
   }
   // Head along `ahead`, hoofs on `at`.
-  show(at, ahead, size, lean, go, presence) {
+  show(at, ahead, size, lean, go, presence, poise = 0) {
     const seen = presence > 0.004;
     this.points.visible = this.body.visible = seen;
     if (!seen) return;
@@ -188,9 +210,10 @@ export class Lightdeer {
       .applyQuaternion(turn)
       .add(at);
     this.matrix.compose(this.at, turn, new T.Vector3().setScalar(size));
-    this.gait.value.set(this.beat, go, 0, presence);
+    this.gait.value.set(this.beat, go, poise, presence);
     this.body.setMatrixAt(0, this.matrix);
-    this.body.pose.array.set([this.beat, go, 0, 1]);
+    this.body.pose.array.set([this.beat, go, poise, 1]);
+    this.body.cue.array[0] = presence > 0.99 ? 2 : presence;
     this.body.send();
   }
 }

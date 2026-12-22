@@ -157,7 +157,7 @@ export const townGLSL = /* glsl */ `
 const facade = /* glsl */ `
   uniform sampler2D faces;
   varying vec3 rest,facing;
-  varying vec4 lot,bulkOf,roleOf;
+  flat varying vec4 lot,bulkOf,roleOf;
   float person(vec2 h){return hash21(h+salt);}
   void house(out vec3 color){
     vec3 n=abs(facing);
@@ -311,7 +311,7 @@ export function town(w, pictures, seed) {
       code: `${townGLSL}
         attribute vec4 seat,bulk,role;
         varying vec3 rest,facing;
-        varying vec4 lot,bulkOf,roleOf;`,
+        flat varying vec4 lot,bulkOf,roleOf;`,
       fragmentCode: 'uniform vec4 stage,gaze;' + townGLSL + facade,
       fragment: 'vec3 color;house(color);gl_FragColor=vec4(color,1.);',
       material: { side: T.FrontSide },
@@ -342,8 +342,8 @@ export function signs(w) {
     face=normal;serial=id;
   `,
     {
-      code: townGLSL + 'varying vec3 face;varying vec2 size;varying float serial;',
-      fragmentCode: townGLSL + 'varying vec3 face;varying vec2 size;varying float serial;',
+      code: townGLSL + 'varying vec3 face;varying vec2 size;flat varying float serial;',
+      fragmentCode: townGLSL + 'varying vec3 face;varying vec2 size;flat varying float serial;',
       fragment: /* glsl */ `
     vec3 c=paint*.05;
     if(abs(face.z)>.5){

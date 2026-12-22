@@ -67,6 +67,23 @@ export function midnight({ entry, fields, rng, stroke }) {
     c.globalAlpha = 1;
   }
 
+  function fan(c, x, age, ink) {
+    const q = age / 1.8;
+    if (q <= 0 || q >= 1) return;
+    c.strokeStyle = ink;
+    c.lineWidth = 4;
+    c.globalAlpha = 1 - q;
+    const to = 150 * (1 - Math.exp(-4 * q));
+    for (let k = -4; k <= 4; k++) {
+      const a = 0.16 * k;
+      c.beginPath();
+      c.moveTo(x + 0.6 * to * sin(a), level - 0.6 * to * cos(a) + 50 * q * q);
+      c.lineTo(x + to * sin(a), level - to * cos(a) + 60 * q * q);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+
   function tower(c, x, y, tilt, turns, fire, built) {
     c.save();
     c.translate(x, y);
@@ -85,53 +102,53 @@ export function midnight({ entry, fields, rng, stroke }) {
     }
     if (built < 1) {
       c.beginPath();
-      c.rect(-120, -470 * built, 240, 480 * built + 10);
+      c.rect(-120, -500 * built, 240, 510 * built + 10);
       c.clip();
     }
-    c.fillStyle = '#e2701f';
+    // Pale stone, tall windows, a dial of milk glass and a slate spire.
+    const shape = (ink, ...points) => {
+      c.fillStyle = ink;
+      c.beginPath();
+      for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
+      c.fill();
+    };
+    shape('#a8947f', -56, 0, -42, -120, -42, -230, 42, -230, 42, -120, 56, 0);
+    for (let f = 0; f < 3; f++)
+      for (let i = -1; i <= 1; i++) {
+        c.fillStyle = '#ffd173';
+        c.fillRect(24 * i - 5, -62 - 62 * f, 10, 42);
+      }
+    shape('#d3c4b0', -62, -222, 62, -222, 62, -230, -62, -230);
+    shape('#b9a793', -57, -230, 57, -230, 57, -350, -57, -350);
+    shape('#d3c4b0', -64, -350, 64, -350, 64, -358, -64, -358);
+    shape('#8d7d70', -42, -358, 42, -358, 42, -396, -42, -396);
+    for (let i = -1; i <= 1; i++)
+      shape('#ffc065', 25 * i - 8, -362, 25 * i + 8, -362, 25 * i + 8, -390, 25 * i - 8, -390);
+    shape('#5d7fa6', -48, -396, 48, -396, 0, -486);
+    c.fillStyle = '#ffbe61';
     c.beginPath();
-    for (const [u, v] of [
-      [-88, 0],
-      [-54, -120],
-      [-54, -330],
-      [54, -330],
-      [54, -120],
-      [88, 0],
-    ])
-      c.lineTo(u, v);
+    c.arc(0, -290, 55, 0, TAU);
+    c.arc(0, -490, 5, 0, TAU);
     c.fill();
-    c.fillStyle = '#221a45';
-    c.fillRect(-42, -210, 84, 200);
-    c.fillStyle = '#ffd173';
-    for (let i = 0; i < 4; i++) c.fillRect(-37 + 21 * i, -200, 10, 182);
-    c.fillStyle = '#ff9a35';
+    c.fillStyle = '#ffe9c4';
     c.beginPath();
-    c.moveTo(-50, -345);
-    c.lineTo(0, -440);
-    c.lineTo(50, -345);
+    c.arc(0, -290, 49, 0, TAU);
     c.fill();
-    c.beginPath();
-    c.arc(0, -290, 86, 0, TAU);
-    c.fill();
-    c.fillStyle = '#1a1533';
-    c.beginPath();
-    c.arc(0, -290, 73, 0, TAU);
-    c.fill();
-    c.strokeStyle = '#ffe7b0';
+    c.strokeStyle = '#191c2c';
     for (let i = 0; i < 12; i++) {
       const a = (i * TAU) / 12;
       c.lineWidth = i % 3 ? 3 : 6;
       c.beginPath();
-      c.moveTo(58 * sin(a), -290 - 58 * cos(a));
-      c.lineTo(69 * sin(a), -290 - 69 * cos(a));
+      c.moveTo(38 * sin(a), -290 - 38 * cos(a));
+      c.lineTo(46 * sin(a), -290 - 46 * cos(a));
       c.stroke();
     }
-    hands(c, 0, -290, 62, turns);
+    hands(c, 0, -290, 42, turns, '#191c2c');
     c.restore();
   }
 
-  function hands(c, x, y, r, turns) {
-    c.strokeStyle = '#fff3cf';
+  function hands(c, x, y, r, turns, ink = '#fff3cf') {
+    c.strokeStyle = ink;
     c.lineCap = 'round';
     for (const [k, size, weight] of [
       [0, 0.6, 0.12],
@@ -147,7 +164,8 @@ export function midnight({ entry, fields, rng, stroke }) {
   }
 
   return (c, { t, seconds, turns, width, height }) => {
-    const q = t % cycle;
+    // On the day itself the greeting stands over the party, not over the count.
+    const q = (t + (entry.phase === 'day' ? bang : 0)) % cycle;
     const final = seconds !== null;
     const counting = final || q < zero;
     const word = final
@@ -220,20 +238,23 @@ export function midnight({ entry, fields, rng, stroke }) {
         const s = 1 - smooth(met - 0.8, met, q);
         hands(c, cx, cy, r * 0.62, [-0.8 * s, 2 * s]);
       }
-      for (let i = 0; i < 4; i++) {
-        const v = fields[1][100 + i + 4 * (floor(t / cycle) % 90)];
-        const side = i % 2 ? 1 : -1;
-        const at = [falls - 1.6, falls + 0.4, falls + 2, falls + 3.3][i];
+      // The finale: big ones high up, others beside them, and fans on the quay.
+      for (let i = 0; i < 9; i++) {
+        const v = fields[1][100 + i + 9 * (floor(t / cycle) % 40)];
+        const side = i % 2 ? 1 : -1,
+          at = falls - 2 + 0.75 * i,
+          ink = inks[(i * 2 + floor(t / cycle)) % 6];
         burst(
           c,
-          side * (330 + 90 * v[2]),
-          -190 + 80 * v[4],
-          170 + 30 * v[5],
+          side * (i % 3 === 2 ? 120 : 340 + 90 * v[2]),
+          -240 + 70 * v[4],
+          230 + 40 * v[5],
           q - at,
-          2.2,
-          inks[(i * 2 + floor(t / cycle)) % 6],
-          i === 2,
+          2.6,
+          ink,
+          i % 4 === 2,
         );
+        for (const s of [-1, 1]) fan(c, s * (250 + 210 * (i % 3)), q - at, ink);
       }
     }
     fade(c);

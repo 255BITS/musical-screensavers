@@ -485,7 +485,7 @@ function* herd(w, rng) {
     if(at.y<hub.y-.05)discard;
     vec3 n=normalize(facing),v=normalize(cameraPosition-at);
     if(dot(n,v)<0.)n=-n;
-    bool black_=mod(serial,2.)<.5;
+    bool black_=mod(floor(serial+.5),2.)<.5;
     // Black vinyl and dyed vinyl by turns, grooves and all.
     vec3 base=black_?vec3(.03,.032,.045):mix(paint,vec3(1.),.06)*.62;
     float line=sin(270.*length(body.xy-vec2(-.03,.56)));

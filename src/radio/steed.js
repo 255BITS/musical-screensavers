@@ -18,6 +18,7 @@ export function* steed(cell = 0.032) {
     bones = [],
     grip = [];
   for (const [x, y, z, a, b, c, open, tint] of points) {
+    if (position.length % 900 === 0) yield;
     position.push(x, y, z);
     normal.push(a, b, c);
     coat.push(open, tint);

@@ -250,19 +250,20 @@ const propFragment = (kind) => /* glsl */ `
   varying float glowing;
   void main(){
     vec3 v=normalize(cameraPosition-at),n=normalize(norm);
+    // A whole number may arrive a hair too small on some cards.
     int m=int(made.x+.5);
     float gloss=40.,coat=.35;
     vec3 c;
     if(m==0){
       float g=noise(vec2(at.x*.7+3.*made.y,at.z*3.+at.y*5.)),h=noise(vec2(at.x*2.+g*4.,at.z*19.+at.y*23.));
-      if(made.y>2.){
+      if(made.y>2.01){
         g=noise(vec2(at.x*1.1+.12*at.y,2.));
         h=noise(vec2((at.x+at.z)*5.+2.*g,at.y*.12));
       }
       c=mix(vec3(.2,.075,.03),vec3(.5,.24,.1),g*.6+.4*h);
     }else if(m==1){
       // Book cloth with gilt lines near the ends of the spine.
-      vec3 dyed=mix(dye[int(made.y)%3],vec3(.3,.05,.06),fract(made.y))*.62;
+      vec3 dyed=mix(dye[int(made.y+.001)%3],vec3(.3,.05,.06),fract(made.y+.001))*.62;
       float weave=.8+.4*noise(at.xz*31.+at.y*37.);
       c=dyed*weave;
       float gilt=smoothstep(.02,.008,abs(abs(made.z-.5)-.36))+smoothstep(.02,.008,abs(abs(made.z-.5)-.4))+step(.3,made.w)*step(made.w,.7)*step(abs(made.z-.5),.2)*step(.5,noise(vec2(made.z*70.,3.)));
@@ -284,7 +285,7 @@ const propFragment = (kind) => /* glsl */ `
       n=normalize(n+.03*vec3(sin(5.*at.x+3.*clock),0.,cos(6.*at.z+2.4*clock)));
     }else if(m==5){
       c=vec3(.56,.53,.47);gloss=160.;coat=.8;
-      c+=mix(dye[int(made.y)%3],vec3(1.,.8,.5),.3)*glowing*.9;
+      c+=mix(dye[int(made.y+.001)%3],vec3(1.,.8,.5),.3)*glowing*.9;
     }else if(m==6){
       c=vec3(.012,.011,.013);gloss=240.;coat=1.3;
       c+=mix(dye[1],vec3(1.,.8,.5),.3)*glowing*.5;

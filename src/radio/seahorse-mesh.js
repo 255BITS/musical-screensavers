@@ -223,7 +223,7 @@ vec3 shine(vec3 n,vec3 v,vec3 base,float open,float gloss,float thin){
 }
 void main(){
   vec3 v=normalize(cameraPosition-at),n=normalize(vN),t=normalize(vT);
-  float kind=skin.z,odd=mod(skin.w,2.);
+  float kind=skin.z,odd=mod(floor(skin.w+.5),2.);
   vec3 dark=odd<.5?coat[0]:coat[3],pale=odd<.5?coat[1]:coat[4],gilt=odd<.5?coat[2]:coat[5];
   float seat=atan(at.y-focus.y,at.x-focus.x)/tau;
   vec3 note=chordAt(min(1.,.34*length(at.xy-focus.xy)),seat);

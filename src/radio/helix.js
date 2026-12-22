@@ -4,7 +4,7 @@ import { attachHistory } from './history.js';
 import { omens } from './dream.js';
 import { winding } from './encounters.js';
 import { uniform } from '../world.js';
-import { clamp, mix, wrap } from '../random.js';
+import { TAU, clamp, mix, wrap } from '../random.js';
 import { kindred } from './kin.js';
 import { keyboard, behind, long, octave, table } from './keyboard.js';
 
@@ -95,7 +95,6 @@ export function helix(models, seed) {
     hand: uniform(form.turns > 0 ? 1 : -1),
     sun: uniform(new T.Vector3(0.3, 0.16, -1).normalize()),
   });
-  omens(w, { rest: 42, first: 26, rise: 2.4, hold: 13, fall: 2.8 });
 
   backdrop(
     w,
@@ -145,23 +144,44 @@ export function helix(models, seed) {
   );
   const kin = kindred(w, airGLSL);
 
-  const conductor = conduct(w, still);
+  // On a great peak all of evolution goes by at once.
+  let conductor;
+  const omen = omens(w, {
+    rest: 60,
+    first: 26,
+    rise: 2.4,
+    hold: 22.6,
+    fall: 2.4,
+    ready: () => conductor.idle,
+  });
+  conductor = conduct(w, kin, omen.value, form.turns > 0 ? 1 : -1, still);
   w.updates.push((t, fraction) => {
     const k = conductor.read(fraction);
     const v = w.movement.pose;
     const time = still ? 0.3 * w.time : w.time;
     lay(data, form, time, w.movement.response);
     map.needsUpdate = true;
-    u.course.value.set(wrap(k.along, octave), k.spin, Math.floor(k.along / octave) % 997, k.along);
-    u.fork.value.set(k.fork, k.leave, k.copies, 0);
-    const omen = smooth(u.omen.value.x);
+    // Whole octaves count too, for the winding takes four of them to come round.
+    const rest = wrap(k.along, octave);
+    u.course.value.set(rest, k.spin + (k.along - rest) * pitch, Math.floor(k.along / octave) % 997, k.along);
+    u.fork.value.set(k.fork, k.leave, k.copies, smooth(k.play));
+    const guest = kin.here * (1 - k.play),
+      { play } = k;
     // A slow arc before it. Further off while there are two, and when
-    // something swims up between us and the strand.
-    const a = (still ? 0.12 : 0.34) * Math.sin(0.11 * time + 2 * v[4]) * (1 - 0.6 * omen) + 0.06 * v[5],
-      high = 0.1 * Math.sin(0.083 * time + v[6]) + 0.05 * v[6];
+    // something swims up between us and the strand. For the recital we take a
+    // seat in the middle, and look down on the keys a little.
+    const a =
+        ((still ? 0.12 : 0.34) * Math.sin(0.11 * time + 2 * v[4]) * (1 - 0.6 * guest) + 0.06 * v[5]) *
+          (1 - 0.75 * play) +
+        0.12 * play * Math.sin(0.3 * time),
+      high = mix(0.1 * Math.sin(0.083 * time + v[6]) + 0.05 * v[6], 0.2, play);
     const far =
-      9.6 + 0.35 * v[7] + 3.9 * k.middle * (1 - omen) + 5.5 * omen - 0.16 * w.movement.response.punch[0];
-    const at = [0.25 * v[8], 0.15 + 2.5 * omen, 0];
+      9.6 +
+      (0.35 * v[7] + 3.9 * k.middle) * (1 - guest) * (1 - play) +
+      5.5 * guest +
+      0.2 * play -
+      0.16 * w.movement.response.punch[0];
+    const at = [0.25 * v[8] * (1 - play), 0.15 + 2.5 * guest + 1.75 * play, 0];
     w.view(
       [
         at[0] + far * Math.sin(a) * Math.cos(high),
@@ -172,7 +192,7 @@ export function helix(models, seed) {
       42,
       1.2,
     );
-    kin.place(w.camera, u.omen.value);
+    kin.place(w.camera, fraction, 0.5 * a, data.subarray(middle, middle + 3));
   });
   return w;
 }
@@ -220,6 +240,8 @@ const tangent = new T.Vector3(),
   toward = new T.Vector3();
 // The axis for this moment, sampled evenly along its length: the points, the
 // direction across the picture and the one towards us.
+// Where in the table the strand passes the middle of the picture.
+const middle = 4 * Math.round((behind / long) * (table - 1));
 function lay(data, form, time, { tideIn }) {
   const line = courses[form.knot],
     n = line.length - 1;
@@ -260,44 +282,52 @@ function lay(data, form, time, { tideIn }) {
 }
 lay.along = new Float32Array(knots.length);
 
-function conduct(w, still) {
+const pitch = TAU / (4 * octave);
+function conduct(w, kin, omen, hand, still) {
   const pace = still ? 0.45 : 1;
-  const u = w.uniforms;
+  // First comes a fish, for nobody should wait for long. Then the strand is
+  // copied; then the bird is back, and stays.
+  const order = ['climb', 'recital'];
   let stage = 0,
     age = 0,
-    bed = 0,
+    turn = 0,
     speed = 0.6;
-  const now = { along: 40 * w.rng(), spin: 6 * w.rng(), fork: 99, leave: 0, copies: 3.6, middle: 0 };
+  const now = { along: 40 * w.rng(), spin: 6 * w.rng(), fork: 99, leave: 0, copies: 3.6, middle: 0, play: 0 };
   const last = { ...now },
     out = { ...now };
   w.simulations.push((dt) => {
     Object.assign(last, now);
     const { punch } = w.meter.response;
-    const hit = 0.5 * punch[0] + 0.3 * punch[3] + 0.2 * punch[1];
-    const peak = hit - bed > 0.13;
-    bed += (hit - bed) * -Math.expm1(-dt * 1.3);
     const goal = 0.35 + 0.5 * w.meter.drive + 0.5 * punch[0];
     speed += (goal - speed) * -Math.expm1(-dt * 3);
     now.along += dt * speed * pace;
-    now.spin += dt * 0.16 * pace;
+    now.spin += dt * (0.16 * (1 - now.play) - speed * pitch * now.play) * pace;
     age += dt;
-    const rare = u.omen.value.x > 0;
+    kin.step(dt, punch, pace);
+    now.play += (Number(kin.ape > 0.4) - now.play) * -Math.expm1(-dt * 1.3);
+    // While somebody plays, the strand lies flat under the hands.
+    const off = -hand * 0.5 * Math.PI - now.along * pitch - now.spin;
+    now.spin += (off - TAU * Math.round(off / TAU)) * now.play * -Math.expm1(-dt * 2.4);
     if (stage === 0) {
-      if (!rare && (age > 16 || (peak && age > (now.copies < 4 ? 7 : 11)))) {
-        stage = 1;
+      if (kin.busy) age = 0;
+      else if (omen.y >= 0 && omen.y < 1) kin.begin('whole');
+      else if (age > (turn === 0 ? 2.2 : turn % 2 ? 0.6 : 1.4)) {
+        // A visit, then a copy, by turns.
+        if (turn % 2) stage = 1;
+        else kin.begin(order[(turn / 2) % 2]);
+        turn++;
         age = 0;
       }
     } else if (stage === 1) {
       // It comes from the far end and slows as it passes.
-      const f = clamp(age / (still ? 12 : 8));
+      const f = clamp(age / (still ? 12 : 6.5));
       now.fork = -behind - 10 + (long + 10) * (1 - f) ** 1.35;
-      // Something rare is on its way: make room for it.
-      if (f >= 1 && (rare || age > (still ? 15 : 11))) {
+      if (f >= 1 && age > (still ? 13 : 7.6)) {
         stage = 2;
         age = 0;
       }
     } else {
-      const f = clamp(age / (still ? 8 : 5));
+      const f = clamp(age / (still ? 8 : 4));
       now.leave = smooth(f);
       if (f >= 1) {
         // What is left is the strand we began with.
@@ -311,6 +341,9 @@ function conduct(w, still) {
     now.middle += (two - now.middle) * -Math.expm1(-dt * 1.1);
   });
   return {
+    get idle() {
+      return stage === 0 && !kin.busy;
+    },
     read(f) {
       for (const key in now) out[key] = mix(last[key], now[key], f);
       return out;

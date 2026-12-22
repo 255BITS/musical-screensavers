@@ -78,7 +78,12 @@ export function* turtleParts() {
     yield* sculpt(fore, [0.14, -0.12, -0.28], [1.24, 0.08, 0.62], 0.0145),
     yield* sculpt(hind, [0.08, -0.12, -1.08], [0.58, 0.06, -0.32], 0.016),
   ];
-  return parts.map((part) => assemble([part], none));
+  const whole = [];
+  for (const part of parts) {
+    whole.push(assemble([part], none));
+    yield;
+  }
+  return whole;
 }
 
 export const turtleGLSL = /* glsl */ `

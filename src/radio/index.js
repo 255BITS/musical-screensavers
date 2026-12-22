@@ -32,6 +32,7 @@ import { magnetar } from './magnetar.js';
 import { redshift } from './redshift.js';
 import { rings } from './rings.js';
 import * as living from './living.js';
+import { shoal } from './shoal.js';
 import { medusa } from './medusa.js';
 import { dunes } from './dunes.js';
 import { keys } from './keys.js';
@@ -73,6 +74,7 @@ export const shows = {
   redshift,
   rings,
   ...living,
+  shoal,
   medusa,
   dunes,
   keys,

@@ -5,10 +5,9 @@ import { contacts } from '../shadows.js';
 import { additive, billboards, noCull, shader, uniform } from '../world.js';
 import { chalet } from '../village.js';
 import { fir } from '../greens.js';
-import { snowfall, peaks } from '../weather.js';
-import { atmosphere, flutter, particleInputs, constellation } from './atmosphere.js';
+import { snowfall } from '../weather.js';
+import { flutter, particleInputs, constellation } from './atmosphere.js';
 import { stage, frame, titles, travel } from './stage.js';
-import { omens } from '../radio/dream.js';
 import { Herd, riders } from './herd.js';
 import { glass, room } from './globe.js';
 
@@ -17,7 +16,7 @@ const lacquer = wood(0xb01528),
   holly = wood(0x126055),
   cream = 0xffe4ae;
 const warm = 0xffbb52;
-const act = 44; // seconds from the first leap to the next
+const act = 48; // seconds from the first leap to the next
 
 // Alternating curved fabric gores with raised brass piping along each seam.
 function crown(b) {
@@ -196,9 +195,6 @@ function garden(w, b, rng) {
     }
   b.bake();
   contacts(w, shadows);
-  // The real winter is outside, behind the window.
-  peaks(w, { z: -60, y: -8, h: 18, seed: w.seed });
-  snowfall(w, { volume: [90, 44, 16], count: 1500, size: 1.7, follow: false, offset: [0, 8, -32] });
   snowfall(w, { volume: [11.6, 9.4, 11.6], count: 1500, size: 0.6, follow: false, offset: [0, 4.9, 0] });
   flutter(w, 'streamer', {
     count: 230,
@@ -220,19 +216,9 @@ export function musicbox(models, seed, showTitle, edition) {
     dir: [-0.63, 0.46, 0.68],
     fog: 0x1c3154,
     fade: [8.7, 23],
-    fields: { frost: 32, village: 2 },
+    fields: { frost: 32, village: 2, flame: 16, kindle: 16 },
   });
   const rng = random(seed ^ 81747);
-  atmosphere(w, {
-    top: 0x060c29,
-    mid: 0x122452,
-    edge: 0x5494a4,
-    sun: [-0.34, 0.24, -1],
-    disc: 0xffefca,
-    radius: 0.042,
-    stars: 1,
-    clouds: 0.386,
-  });
   const b = new Parts(w, seed);
   garden(w, b, rng);
   const turntable = platform(w, b);
@@ -265,8 +251,7 @@ export function musicbox(models, seed, showTitle, edition) {
   w.point(5, 19.5, 0.8, 3.4, 0xff9a48, 26, 17);
   w.exposure = 0.936;
   w.bloom = 0.126;
-  // Behind the letters there is only the night.
-  w.shade = 0.22;
+  let scene = 0;
   const write = titles(
     w,
     [
@@ -277,7 +262,8 @@ export function musicbox(models, seed, showTitle, edition) {
       ['A merry', 'Melody'],
       ['A song for', 'Christmas'],
     ],
-    { y: 0.665 }
+    // Only while nobody flies where the letters stand.
+    { y: 0.665, ready: () => (scene > 19 && scene < 26) || scene > 46.5 || scene < 2 }
   );
   // The rounding board under the canopy carries the name, as on any fairground.
   // It always faces the camera: the board turns, the letters stay readable.
@@ -293,40 +279,31 @@ export function musicbox(models, seed, showTitle, edition) {
   };
   w.hero = () => ({ at: [0, 2.7, 0], radius: 3, turn: herd.wheel });
 
-  // The rarest sight: they leave the globe altogether.
-  const punch = [0, 0, 0, 0];
-  w.simulations.push((dt, air) => {
-    punch[0] = air.accent.body;
-    punch[1] = air.accent.glint;
-    punch[3] = air.pulse;
-  });
-  const hint = omens(
-    { uniforms: w.uniforms, simulations: w.simulations, meter: { response: { punch } } },
-    { rest: 70, first: 13 }
-  );
-  let start = 0,
-    scene = 0,
-    abroad = -1,
-    seen = 0,
+  let abroad = 0,
     note = 0;
-  w.begin = (at = 0) => (start = at);
+  w.begin = () => (scene = 0);
   const inside = new Uint8Array(riders).fill(1);
   const mark = new T.Vector3();
   w.simulations.push((dt, air, t) => {
-    const last = scene;
-    scene = (t - start) % act;
-    if (scene < last) {
+    // They keep their places until the greeting has been read.
+    if (scene < 7 || scene > 7.4 || !(w.letterBox?.z > 0)) scene += dt;
+    if (scene > act) {
+      scene -= act;
       herd.rest();
-      abroad = -1;
     }
-    if (abroad < 0 && scene > 20.5 && scene < 24 && hint.value.z > seen) {
-      seen = hint.value.z;
-      abroad = 0;
-    }
-    if (abroad >= 0) abroad += dt;
-    const beyond = abroad >= 0 && scene < 30.5 ? abroad : 0;
-    const call = scene > 7.4 && scene < 20 ? 1 : scene > 34.5 ? -1 : 0;
-    herd.step(dt, air, w.movement.pose, call, beyond);
+    // Once round the roofs, then out through the glass and over the table.
+    abroad = scene > 14.4 && scene < 34.6 ? scene - 14.4 : 0;
+    const call = scene > 7.4 && scene < 20 ? 1 : scene > 38 ? -1 : 0;
+    herd.step(dt, air, w.movement.pose, call, abroad);
+    // The candles duck when somebody jumps over them.
+    home.wicks.forEach((wick, i) => {
+      const near = herd.at.some(
+        (at, k) => herd.out[k] > 0.9 && Math.hypot(at.x - wick.x, at.z - wick.z) < 1.7
+      );
+      const gust = home.gust[i];
+      gust.x += ((near ? 0.3 : 1) - gust.x) * (1 - Math.exp(-dt * (near ? 14 : 2.6)));
+      gust.y += ((near ? 1 : 0) - gust.y) * (1 - Math.exp(-dt * (near ? 12 : 3)));
+    });
     for (let i = 0; i < riders; i++) {
       mark.copy(herd.at[i]);
       mark.y -= glass.y;
@@ -346,8 +323,8 @@ export function musicbox(models, seed, showTitle, edition) {
       gait = herd.gait;
     turntable.rotation.y = herd.wheel;
     // At first a square in a village. Then the lens draws back through the
-    // glass, and it was a toy on a window sill all the time.
-    const wide = smooth(10.2, 18.2, scene) * (1 - smooth(34, 41.5, scene));
+    // glass, and it was a toy on a table all the time.
+    const wide = smooth(10.2, 18.2, scene) * (1 - smooth(37.2, 45, scene));
     const age = note % 1;
     const vis = smooth(0, 0.24, age) * (1 - smooth(0.678, 1, age)) * (1 - wide);
     notes.visible = vis > 0.001;
@@ -355,6 +332,8 @@ export function musicbox(models, seed, showTitle, edition) {
     const side = Math.floor(note) % 2 ? 1 : -1;
     notes.position.set((3.32 + 0.34 * sin(age * TAU)) * side, 1.36 + 2.75 * age, 1.02);
     notes.rotation.z = 0.217 * sin(gait * 0.711) + side * 0.337 * w.stroke.at(2, 0.27);
+    // Behind the letters there is only the night, and later the lights of a tree.
+    w.shade = mix(0.22, 0.7, wide);
     const balance = write(t);
     const view = travel(w, t);
     const near = 1 - wide;
@@ -365,15 +344,15 @@ export function musicbox(models, seed, showTitle, edition) {
     const tall = Math.max(1, 1.25 / w.camera.aspect);
     const distance = mix(
       11.6 + 0.8 * d[6] + 0.324 * balance - 2.4 * view.close * near,
-      36.5 * tall + 1.2 * sin(0.2 * t),
+      44 * tall + 1.2 * sin(0.2 * t),
       wide
     );
     const height = mix(
       Math.max(1.6, 3.2 + 1.1 * d[5] + 0.297 * sin(0.3 * t) + 1.3 * view.rise),
-      8.6 + 1.2 * d[5],
+      10 + 1.2 * d[5],
       wide
     );
-    const focus = mix(2.75 + 0.124 * d[7] - 0.712 * view.close, 3.9, wide);
+    const focus = mix(2.75 + 0.124 * d[7] - 0.712 * view.close, 2, wide);
     herd.show(w.stroke, d, w.movement.lift, distance);
     frame(
       w,

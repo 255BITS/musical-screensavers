@@ -15,7 +15,8 @@ export const long = octaves * octave;
 export const strandGLSL = /* glsl */ `
   uniform highp sampler2D axisMap;
   // course: along within an octave, turn, whole octaves so far.
-  // fork: from where it is open, how far the second has gone, its return.
+  // fork: from where it is open, how far the second has gone, how many there
+  // are, and how far the middle is laid out flat for somebody to play on.
   uniform vec4 course,fork;
   uniform float hand;
   const float WHITE=${white},OCT=${octave.toFixed(3)},LONG=${long.toFixed(3)},BEHIND=${behind.toFixed(2)},RAIL=1.92;
@@ -42,7 +43,8 @@ export const strandGLSL = /* glsl */ `
     float side=seat(k),open=parted(s);
     c+=n*side*2.5*open*(side<0.?1.-fork.y:1.+4.*fork.y*fork.y);
     if(side>0.)c-=b*side*9.*fork.y*fork.y;
-    float a=hand*((s+course.x)*tau/(4.*OCT)+course.y)+.35*open*side*(1.-fork.y);
+    float flat_=s-fork.w*3.6*tanh(s/3.6);
+    float a=hand*((flat_+course.x)*tau/(4.*OCT)+course.y)+.1*fork.w*bell(s/5.)+.35*open*side*(1.-fork.y);
     a+=.1*inflect.y*sin(.4*s-swift);
     return a+(low(k)?0.:pi);
   }

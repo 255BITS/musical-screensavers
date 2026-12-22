@@ -5,7 +5,7 @@ import { Parts, gold, snow, star, CANDLE, ICE } from './craft.js';
 import { fieldsGLSL } from './neural.js';
 import { world, uniform, shader, noCull, additive } from './world.js';
 import { bloom } from './lighting.js';
-import { accents, noiseGLSL } from './shaders.js';
+import { accents, noiseGLSL, solidFragment, solidVertex } from './shaders.js';
 import { lake, snowfall } from './weather.js';
 import { random, clamp, TAU, mix, smooth } from './random.js';
 import { inscription } from './inscription.js';
@@ -104,9 +104,10 @@ uniform float clock,spin,windShift,pixels,shine,flutter;
 // already stands ahead of it. moods are the colors before and behind it.
 uniform vec4 front;
 uniform vec2 moods;
-uniform vec2 stag; // presence, the way it looks
+uniform vec2 stag; // presence, lift of the head
+uniform mat4 beast;
 attribute vec4 bust;
-attribute vec3 cheek;
+attribute vec4 cheek; // normal, reach along the neck
 float mood;
 uniform vec4 sound;
 uniform float bands[12];
@@ -134,7 +135,7 @@ vec3 palette(vec3 green,vec3 champagne,vec3 winter){
 void main(){
   int index=gl_VertexID;
   int row=(index*607+49)%8192;
-  ivec2 uv=fieldCell(index<49152 ? boughRow:filamentRow,row);
+  ivec2 uv=fieldCell(index<98304 ? boughRow:filamentRow,row);
   float phase=randoms.w;
   vec3 center;
   float stands=1.,fresh=0.;
@@ -144,10 +145,11 @@ void main(){
   vec3 candle=vec3(1.,.764,.315);
   vec3 accent;
   vec3 col;
+  float shown=1.;
   float star=pow(max(0.,sin(phase*391.+clock*(1.16+phase))),30.);
   float spark=.64+.29*sin(71.*phase+clock*2.384)+.095*cos(randoms.y*251.+clock*4.47);
-  if(index<61440){
-    bool tree=index<49152;
+  if(index<110592){
+    bool tree=index<98304;
     vec4 a=texelFetch(neuralA,uv,0);
     vec4 b=texelFetch(neuralB,uv,0);
     float h=tree?randoms.y:fract(randoms.y+.0197*spin);
@@ -179,8 +181,10 @@ void main(){
     if(tree){
       // 128 different boughs. The learned local curve of each needle
       // determines its position, its response to air and its frost.
-      float u=clamp(.512+a.x*.466,.069,1.039);
-      r*=randoms.z*(.25+.75*sprout);
+      float u=clamp(.8+a.x*.3,.3,1.06);
+      // Tier upon tier, each wider at its hem.
+      float tier=fract(h*9.);
+      r*=randoms.z*(.25+.75*sprout)*(1.16-.3*tier);
       float reach=u*r;
       float drift=(flutter+.248*band)*u*u;
       float phi=randoms.x+spin*.119+.057*windShift*u*b.z+.066*impulse*b.x+drift*.264;
@@ -202,26 +206,28 @@ void main(){
       col=mix(col,accent,smoothstep(.956,.991,phase));
       float point=sat(.49+.65*b.w+.113*b.x);
       energy=(.47+.989*point)*(.563+.487*spark)*(.53+.531*u);
-      energy*=.049+smoothstep(.46,.97,phase)*.187;
-      size=.029+.035*point+.026*phase;
-      if(phase>.982){size*=1.657;energy*=3.879;}
+      energy*=.17+smoothstep(.46,.97,phase)*.3;
+      size=(.031+.035*point+.026*phase)*(1.-.35*h);
+      // One needle in seventy holds a bulb.
+      if(phase>.986){size=.13-.05*h;energy=1.5+.9*spark;col=mix(accent,candle,step(.6,fract(phase*977.)));}
       star*=smoothstep(.615,1.,phase);
     }else{
       float lane=randoms.x;
       float phi=tilt+.041*b.x+.028*a.z+.093*windShift+.052*sound.y;
+      float slim=1.-.72*h;
       vec3 loopBeat=chordAt(h,tilt/TAU);
       phi+=.136*loopBeat.y*(2.*lane-1.);
-      r+=.148*loopBeat.x;
-      y+=.137*loopBeat.z;
-      float spread=.078+.054*impulse+.034*sound.y;
-      r+=.167+.059*cos(tilt*3.+h)+a.x*spread+flutter*(.712+.153*b.w);
-      y+=.148*cos(phi*2.48+lane*4.)+a.y*spread+flutter*.19;
+      r+=.148*loopBeat.x*slim;
+      y+=.137*loopBeat.z*slim;
+      float spread=(.05+.054*impulse+.034*sound.y)*slim;
+      r+=(.167+.059*cos(tilt*3.+h))*slim+a.x*spread+flutter*(.712+.153*b.w);
+      y+=.148*cos(phi*2.48+lane*4.)*slim+a.y*spread+flutter*.19;
       center=ring(phi,r,y);
       col=mix(mix(amber,candle,.48+.53*b.y),accent,lane);
       col=mix(col,vec3(1.,.938,.679),.467*star+.258*impulse);
       size=.064+.081*randoms.z+.028*star;
       energy=(.464+.982*spark+.37*b.z)*smoothstep(0.,.041,h)*(1.-smoothstep(.96,1.,h));
-      energy*=.079;
+      energy*=.12;
       star*=smoothstep(.511,1.,phase);
     }
     col=mix(col,vec3(1.,.648,.167),band*.246);
@@ -230,6 +236,9 @@ void main(){
     size*=shimmerSize(cue)*(1.+.35*fresh);
     energy*=shimmer(cue)*stands*(1.+2.2*fresh);
     col=mix(col,vec3(1.,.72,.3),.7*fresh);
+    // The far side stays behind the near one, or it would be a coil of wire.
+    vec3 toEye=normalize(cameraPosition-center);
+    shown=mix(.07,1.,smoothstep(-.3,.3,dot(normalize(vec3(center.x,.001,center.z)),toEye)+.35*smoothstep(.75,1.,h)));
   }else{
     // Four independent comet wakes. The live filament network supplies
     // velocities and cross sections, and flight supplies new destinations.
@@ -253,27 +262,26 @@ void main(){
   }
   // The tree was a crown all along: its lights settle on the antlers and the
   // face of the great stag that carries it.
-  if(stag.x>0.&&index<61440){
+  if(stag.x>0.&&index<110592){
     float lag=fract(phase*7.31);
     float q=smoothstep(0.,1.,clamp(stag.x*1.7-.7*lag,0.,1.));
-    float c=cos(stag.y),s=sin(stag.y);
-    mat3 toward=mat3(s,0.,c, 0.,1.,0., -c,0.,s);
-    vec3 at=toward*bust.xyz+vec3(0.,.05*sin(clock*.9),0.);
-    vec3 n=toward*cheek;
+    float lift=stag.y*smoothstep(0.,1.,cheek.w);
+    mat2 nod=mat2(cos(lift),sin(lift),-sin(lift),cos(lift));
+    vec3 own=vec3(vec2(.36,.1)+nod*(bust.xy-vec2(.36,.1)),bust.z);
+    vec3 at=(beast*vec4(own,1.)).xyz;
+    vec3 n=normalize(mat3(beast)*vec3(nod*cheek.xy,cheek.z));
     float whirl=2.4*(1.-q)*q;
     float cw=cos(whirl),sw=sin(whirl);
     vec3 way=mix(center,at,q);
     center=vec3(cw*way.x+sw*way.z,way.y,cw*way.z-sw*way.x);
     float face=dot(n,normalize(cameraPosition-at));
-    float rim=pow(1.-abs(face),2.);
-    float lit=smoothstep(-.15,.3,face)*(.1+.55*rim+.5*fract(bust.w)+.5*star);
-    vec3 gilt=mix(vec3(1.,.36,.06),vec3(1.,.83,.5),fract(bust.w));
-    // The antlers keep the colors of the boughs.
-    vec3 coat=bust.w>=3.?vec3(1.,.07,.03)*3.:bust.w>=2.?vec3(1.,.8,.5)*1.3:bust.w>=1.?mix(gilt,col,.55):gilt;
-    if(bust.w>=2.)lit=.5;
-    col=mix(col,coat,q);
-    energy=mix(energy,lit*1.15*smoothstep(.1,1.4,at.y),q);
-    size=mix(size,.045+.03*phase,q);
+    // On the antlers they stay what they were, the lights of a tree. The
+    // rest sink into his coat.
+    float horn=step(1.,bust.w);
+    float lit=smoothstep(-.2,.3,face)*mix(.12,.5+1.2*star,horn)*step(0.,at.y);
+    shown=mix(shown,1.,q);
+    energy=mix(energy,lit,q);
+    size=mix(size,mix(.03,.05+.06*step(.93,phase),horn),q);
   }
   vec4 eye=viewMatrix*vec4(center,1.);
   float depth=-eye.z;
@@ -281,7 +289,7 @@ void main(){
   float defocus=smoothstep(2.4,6.2,abs(depth-13.6));
   psize*=1.+.213*star+.286*defocus;
   gl_PointSize=max(1.,psize);
-  float light=energy*(1.-.239*defocus)*min(1.,psize*psize);
+  float light=energy*shown*(1.-.239*defocus)*min(1.,psize*psize);
   tint=vec4(col*light,defocus);
   glitter=star;
   gl_Position=projectionMatrix*eye;
@@ -301,48 +309,23 @@ void main(){
 }
 `;
 
-// Where each light of the tree goes when the stag shows himself. The last
-// number is how pale the place is, plus 1 on the antlers, 2 in the eyes
-// and 3 on the nose.
+// Where each light of the tree goes when the stag shows himself, on his skin
+// as it was modelled. The last number is 1 on the antlers.
+const crownward = (limb, reach, y) =>
+  limb === 7 ? 3 : limb !== 5 ? 0.12 : y > 0.68 ? 3.6 : y > 0.42 ? 3 : 1.4;
 function* greatStag(count, seed) {
   const some = 20480;
-  const skin = skinned(some, seed ^ 0x57a6, (limb, reach, y) =>
-    limb === 7 ? 2 : limb !== 5 ? 0 : y > 0.68 ? 3.4 : y > 0.42 ? 4 : 1.2
-  );
-  const rng = random(seed ^ 0xbeef);
+  const skin = yield* skinned.steps(some, seed ^ 0x57a6, crownward);
   const bust = new Float32Array(4 * count),
-    cheek = new Float32Array(3 * count);
-  const scale = 5.5;
+    cheek = new Float32Array(4 * count);
   yield;
   for (let i = 0; i < count; i++) {
     if (i % 8192 === 8191) yield;
     const j = i % some;
-    const [x, y, z] = skin.position.subarray(3 * j, 3 * j + 3);
-    const horn = y > 0.68 ? 1 : 0;
-    // Wider and bushier than any deer. It has been a fir.
-    const high = smooth(0.66, 1.25, y);
-    const loose = horn ? 0.006 + 0.05 * rng() ** 5 : 0.003;
-    const own = [x - 0.62 - 0.12 * high, y + 0.06, z * (1 + 0.45 * high)];
-    for (let k = 0; k < 3; k++) {
-      bust[4 * i + k] = scale * (own[k] + loose * (rng() - 0.5) * 2);
-      cheek[3 * i + k] = skin.normal[3 * j + k];
-    }
-    bust[4 * i + 3] = clamp(skin.paint[3 * j + 1], 0, 0.98) + horn;
-    if (skin.rig[2 * j] > 6.5) bust[4 * i + 3] = 3.5;
-    if (i % 73 === 0) {
-      const a = TAU * rng(),
-        b = Math.sqrt(rng()) * 0.024;
-      const side = i % 2 ? 1 : -1;
-      bust.set(
-        [
-          scale * (0.687 + b * Math.cos(a) - 0.62),
-          scale * (0.583 + b * Math.sin(a) + 0.06),
-          scale * side * 0.106,
-          2.5,
-        ],
-        4 * i
-      );
-    }
+    bust.set(skin.position.subarray(3 * j, 3 * j + 3), 4 * i);
+    bust[4 * i + 3] = +(skin.position[3 * j + 1] > 0.68);
+    cheek.set(skin.normal.subarray(3 * j, 3 * j + 3), 4 * i);
+    cheek[4 * i + 3] = skin.rig[2 * j] > 4.5 ? skin.rig[2 * j + 1] : 0;
   }
   return { bust, cheek };
 }
@@ -350,24 +333,28 @@ function* greatStag(count, seed) {
 function* canopy(w, control, rng) {
   // Attribute ranges describe boughs, two interleaved garlands and four
   // comet trails. The generator outputs are shared by all three groups.
-  const attrs = new Float32Array(65536 * 4);
+  const boughs = 98304,
+    garlands = 110592,
+    all = 114688;
+  const attrs = new Float32Array(all * 4);
   const limbs = Array.from({ length: 128 }, (_, i) => {
     const height = 1 - Math.pow(1 - (i + 0.315) / 128, 0.66);
     return [i * 2.399963 + (0.5 - rng()) * 0.26, height, 0.881 + 0.221 * rng()];
   });
-  for (let i = 0; i < 65536; i++) {
-    if (i < 49152) attrs.set([...limbs[Math.floor(i / 384)], rng()], 4 * i);
-    else if (i < 61440) attrs.set([i % 2, (i - 49152) / 12288, rng(), rng()], 4 * i);
+  for (let i = 0; i < all; i++) {
+    if (i % 32768 === 32767) yield;
+    if (i < boughs) attrs.set([...limbs[Math.floor(i / 768)], rng()], 4 * i);
+    else if (i < garlands) attrs.set([i % 2, (i - boughs) / (garlands - boughs), rng(), rng()], 4 * i);
     else attrs.set([rng(), rng(), rng(), rng()], 4 * i);
   }
   const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(65536 * 3), 3));
+  g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(all * 3), 3));
   g.setAttribute('randoms', new T.BufferAttribute(attrs, 4));
   yield;
-  const { bust, cheek } = yield* greatStag(65536, w.seed);
+  const { bust, cheek } = yield* greatStag(all, w.seed);
   yield;
   g.setAttribute('bust', new T.BufferAttribute(bust, 4));
-  g.setAttribute('cheek', new T.BufferAttribute(cheek, 3));
+  g.setAttribute('cheek', new T.BufferAttribute(cheek, 4));
   const px = uniform(1440);
   const mat = shader(
     {
@@ -387,6 +374,79 @@ function* canopy(w, control, rng) {
     px.value = renderer.getCurrentViewport(view).w;
   };
   w.scene.add(points);
+}
+
+// The woods answer. Once the star is lit, garlands come on round the shore.
+const groveVertex = /* glsl */ `
+${accents}
+uniform float clock,pixels,wave;
+uniform vec2 moods;
+uniform vec4 sound;
+uniform float bands[12];
+attribute vec4 bulb; // way round the shore from the first tree, height, two of chance
+varying vec4 tint;
+varying float glitter;
+void main(){
+  vec4 eye=viewMatrix*vec4(position,1.);
+  gl_Position=projectionMatrix*eye;
+  float on=smoothstep(0.,.35,wave-3.*bulb.x-.8*bulb.y-.25*bulb.z);
+  float fresh=on*exp(-3.*max(0.,wave-3.*bulb.x-.8*bulb.y));
+  vec3 q=smoothstep(vec3(-.27),vec3(.81),vec3(cos(moods.y),cos(moods.y-2.094395),cos(moods.y+2.094395)));
+  vec3 leaf=(vec3(.05,1.,.3)*q.r+vec3(1.,.42,.06)*q.g+vec3(.08,.45,1.)*q.b)/max(.001,q.r+q.g+q.b);
+  vec3 berry=(vec3(1.,.03,.04)*q.r+vec3(1.,.8,.45)*q.g+vec3(.6,.9,1.)*q.b)/max(.001,q.r+q.g+q.b);
+  vec3 c=bulb.w<.4?leaf:bulb.w<.72?berry:vec3(1.,.62,.2);
+  float beat=.55+.45*sin(clock*(1.2+bulb.z)+40.*bulb.w)+1.1*bands[int(bulb.z*11.9)];
+  glitter=.3*bulb.z;
+  tint=vec4(c*on*(.95*beat+2.6*fresh+.7*strike.y*bulb.z),0.);
+  gl_PointSize=max(1.,(.2+.17*bulb.z)*pixels*projectionMatrix[1].y/(2.*max(1.,-eye.z)));
+}
+`;
+
+// A dark fir under the lights hides what is behind it, as the body of the
+// reindeer does, and catches their color. It grows as high as he has come.
+function trunk(w) {
+  const extra = { grown: uniform(0), whole: uniform(1), glowing: uniform(new T.Color()) };
+  const material = shader(
+    { ...w.uniforms, ...extra },
+    solidVertex,
+    solidFragment
+      .replace(
+        'void main(){',
+        `uniform float grown,whole;uniform vec3 glowing;
+        void main(){
+          // A small fir first, with a tip of its own that rises ahead of him.
+          float wide=min(3.1-.41*(grown-.75),.35+2.6*(grown-.75));
+          float ahead=pos.y-grown-1.3*(wide-length(pos.xz));
+          float speck=fract(sin(dot(floor(pos*22.),vec3(12.99,78.23,37.72)))*43758.5);
+          if(ahead+.16*speck>0.||speck>whole)discard;`
+      )
+      .replace(
+        'outColor+=emissive;',
+        `vec3 out2=normalize(vec3(pos.x,.6,pos.z));
+        float deep=smoothstep(.35,1.,length(pos.xz)/max(.2,3.1-.4*(pos.y-.9)));
+        outColor=albedo*(.1+.9*glowing*deep*(.35+.65*abs(dot(n,out2))));
+        outColor+=glowing*1.6*exp(5.*ahead)*(.3+albedo);`
+      )
+  );
+  const b = new Parts({ ...w, material }, w.seed ^ 0x7eee);
+  fir(b, 0, 0.1, 0, 7.55, { hero: true, iced: true, broad: 0.36 });
+  const tree = b.bake(w.scene);
+  const tones = [
+    [0.78, 0.98, 0.7],
+    [1.2, 0.84, 0.5],
+    [0.5, 0.78, 1.15],
+  ];
+  return (spin, front, moods, stag) => {
+    tree.rotation.y = 0.119 * spin;
+    extra.grown.value = front.w ? 99 : 0.75 + 6.9 * front.x;
+    extra.whole.value = 1 - smooth(0.02, 0.3, stag);
+    tree.visible = extra.whole.value > 0 && extra.grown.value > 0.4;
+    const share = [0, 1, 2].map((k) => smooth(-0.27, 0.81, Math.cos(moods.y - (k * TAU) / 3)));
+    const sum = share[0] + share[1] + share[2] || 1;
+    extra.glowing.value.setRGB(
+      ...[0, 1, 2].map((c) => tones.reduce((v, t, k) => v + (t[c] * share[k]) / sum, 0))
+    );
+  };
 }
 
 const stageVertex = /* glsl */ `
@@ -418,11 +478,14 @@ void main(){
   // A clear winter night: blue overhead, a last green light over the woods.
   float up=max(0.,uv.y);
   c=c*1.5+mix(vec3(.012,.05,.075),vec3(.004,.009,.03),smoothstep(0.,.42,up))*(1.+.5*v);
+  // Quiet curtains over the woods, so that no part of the sky is only dark.
+  float curtain=smoothstep(.07,.2+.1*fold.y,up)*exp(-up*3.2)*clamp(.5+.6*fold.w,0.,1.)*(.55+.45*ray.y);
+  c+=curtain*mix(vec3(.012,.2,.15),vec3(.11,.05,.2),smoothstep(.15,.5,up+.12*ray.x));
   gl_FragColor=vec4(c,1.);
 }
 `;
 
-function* hall(w, rng) {
+function* hall(w, rng, control) {
   const b = new Parts(w, w.seed ^ 713);
   const mat = shader(w.uniforms, stageVertex, stageFragment, { side: T.BackSide, depthWrite: false });
   w.scene.add(noCull(new T.SphereGeometry(1, 36, 26), mat, 11));
@@ -444,17 +507,41 @@ function* hall(w, rng) {
   }
   // A frozen pond in the woods. The trees stand all around it.
   yield;
+  const bulbs = [],
+    sites = [];
+  const front = TAU * rng();
   for (let i = 0; i < 150; i++) {
     if (i % 25 === 24) yield;
     const site = w.models.nets.village.sample(rng, 0.22);
     const a = ((i + 0.4 * site[3]) * TAU) / 150,
       far = i % 3;
     const r = 23 + 4.2 * far + 1.4 * site[4];
-    fir(b, r * Math.sin(a), 0.2 + 0.25 * far, r * Math.cos(a), 2.5 + 0.95 * far + 1.1 * site[1], {
-      detail: 0,
-      broad: 0.235,
-    });
+    const tall = 2.5 + 0.95 * far + 1.1 * site[1];
+    fir(b, r * Math.sin(a), 0.2 + 0.25 * far, r * Math.cos(a), tall, { detail: 0, broad: 0.235 });
+    // Lights only where the pond can see them.
+    const round = Math.abs(Math.atan2(Math.sin(a - front), Math.cos(a - front))) / Math.PI;
+    for (let k = 0; k < 74; k++) {
+      const up = 1 - (1 - (k + rng()) / 74) ** 0.6;
+      const c = a + Math.PI + 2.6 * (rng() - 0.5),
+        d = 0.25 * tall * (1 - up);
+      sites.push(r * Math.sin(a) + d * Math.sin(c), 0.2 + 0.25 * far + tall * (0.14 + 0.84 * up));
+      sites.push(r * Math.cos(a) + d * Math.cos(c));
+      bulbs.push(round, up, rng(), rng());
+    }
   }
+  const grove = new T.BufferGeometry();
+  grove.setAttribute('position', new T.Float32BufferAttribute(sites, 3));
+  grove.setAttribute('bulb', new T.Float32BufferAttribute(bulbs, 4));
+  const pixels = uniform(1080);
+  const lights = new T.Points(
+    grove,
+    shader({ ...w.uniforms, ...control, pixels }, groveVertex, sparkFragment, additive)
+  );
+  lights.frustumCulled = false;
+  lights.renderOrder = 4;
+  const view = new T.Vector4();
+  lights.onBeforeRender = (renderer) => (pixels.value = renderer.getCurrentViewport(view).w);
+  w.scene.add(lights);
   yield;
   for (let i = 0; i < 26; i++) {
     const a = (i * TAU) / 26;
@@ -521,6 +608,8 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     front: uniform(null),
     moods: uniform(null),
     stag: uniform(new T.Vector2()),
+    beast: uniform(new T.Matrix4()),
+    wave: uniform(0),
     shine: uniform(0),
     flutter: uniform(0),
   };
@@ -530,11 +619,20 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
   const winding = new Winding(deer);
   controls.front.value = winding.front;
   controls.moods.value = winding.moods;
+  // The great one shares his shape with the lights that fly to him.
+  const skin = yield* skinned.steps(70000, seed ^ 0x11de, crownward);
+  const great = new Lightdeer(w, { skin, grain: 0.4, bust: true });
+  controls.beast.value = great.matrix;
+  yield;
+  const wood = trunk(w);
+  yield;
   yield* canopy(w, controls, rng);
   yield;
-  const topper = yield* hall(w, rng);
+  const topper = yield* hall(w, rng, { moods: controls.moods, wave: controls.wave });
   yield;
-  const ice = lake(w, { level: 0, z: 0, depth: 130, waves: 0.282, tint: 0x040a1c });
+  const ice = lake(w, { level: 0, z: 0, depth: 130, waves: 0.282, tint: 0x040a1c, samples: 4 });
+  w.mirrorScale = 0.6;
+  w.still.value = 0.8;
   // The mirror ends at the edges of the picture, and the ice must not show it.
   ice.fragmentShader = ice.fragmentShader.replace('smoothstep(.0,.033,min(edge.x,edge.y))', '1.');
   snowfall(w, { count: 1124, size: 1.16, speed: 0.531, tint: 0xc6bede });
@@ -614,29 +712,33 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     { uniforms: w.uniforms, simulations: w.simulations, meter: { response: { punch } } },
     { rest: 75, first: 14 }
   );
-  const vision = 11.5;
+  const vision = 13;
   let seen = 0,
+    tired = 0, // passes of the tree before he comes again
     crowned = -1;
   w.simulations.push((dt, air, t) => {
     for (let i = 0; i < 4; i++) if (t >= born[i]) fly(i, t, air.level);
     wait -= dt;
     deer.step(dt, air);
     winding.step(dt, air);
+    controls.wave.value = winding.stands ? controls.wave.value + dt : 0;
     if (crowned >= 0) {
       crowned += dt;
       if (crowned > vision) {
         // Then he runs again before the stag may return.
         crowned = -1;
+        tired = 2;
         pause = 7;
       }
     } else if (winding.resting) {
       pause += dt;
       const top = winding.way > 0;
-      if (top && pause > 1.6 && pause < 6.5 && hint.value.z > seen) {
+      if (top && pause > 3.4 && pause < 6.9 && (!tired || hint.value.z > seen)) {
         seen = hint.value.z;
         crowned = 0;
       } else if (pause > (top ? 6.5 : 2.2) || (air.accent.fresh && pause > (top ? 4 : 1))) {
         // He goes on with the beat, and the colors go with him.
+        if (top && tired) tired--;
         if (top) winding.descend(nextMood());
         else winding.ascend(nextMood());
         pause = 0;
@@ -693,7 +795,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     const lens = w.take.shot;
     const a = from + turn + 0.491 * framing[0] * arc + 0.314 * pass * framing[1] + 0.3 * lens[7];
     const portrait = w.camera.aspect < 1.21;
-    const distance = portrait ? Math.max(20.43, 11.37 / w.camera.aspect) : 14.268;
+    const distance = portrait ? Math.max(20.43, 11.37 / w.camera.aspect) : 16.3;
     const full = distance + 1.23 * lens[6] + 0.673 * Math.sin(0.558 * offset + 0.978) + 0.512 * framing[6];
     // Open on the animal alone, low over the ice, and draw back as the tree grows.
     const r = mix(mix(8.3 + 0.8 * framing[2], full, wide), 9.376 + 1.351 * framing[7], pass);
@@ -702,10 +804,12 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     const dive = smooth(-0.44, 0.7, w.take.verse[7]);
     const y = mix(mix(1.9 + 0.5 * framing[1], height, wide), 1.529 + 0.915 * framing[9] + 5.01 * dive, pass);
     w.clarity.value = clamp((4.9 - y) / 4);
-    const focus = mix(mix(1.75, 4.192, wide), 3.382 + 0.867 * framing[10], pass);
+    // Room for the great one and his picture in the ice.
+    const bow = smooth(0, 3, crowned) * (1 - smooth(vision - 3, vision, crowned));
+    const focus = mix(mix(1.75, 3.5, wide), 3.382 + 0.867 * framing[10], pass);
     w.look(
-      [r * Math.sin(a), Math.max(0.917, y), r * Math.cos(a)],
-      [0, focus, 0],
+      [mix(r, 17.4, bow) * Math.sin(a), mix(clamp(y, 0.917, 3.9), 3.2, bow), mix(r, 17.4, bow) * Math.cos(a)],
+      [0, mix(focus, 3.2, bow), 0],
       42.316 + 0.682 * framing[11]
     );
     w.titleState = title?.(t, q, side);
@@ -717,12 +821,30 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
       pause = 0;
       crowned = -1;
       stag.x = 0;
-      stag.y = a;
+      tired = 0;
+      controls.wave.value = 0;
     }
     winding.show(spin);
     stag.x = crowned < 0 ? 0 : smooth(0, 2.6, crowned) * (1 - smooth(vision - 2.4, vision, crowned));
-    if (stag.x < 0.02) stag.y = a - 0.62;
-    else stag.y = a - 0.62 * Math.cos(0.5 * crowned);
+    // He looks to one side, then to the other, and nods with the beat. His face
+    // is best seen a little turned, so he does not linger in between.
+    const age = Math.max(0, crowned);
+    const gaze = a + 0.88 * Math.tanh(3 * Math.cos(0.36 * age)) + 0.1 * Math.sin(0.7 * age);
+    stag.y = 0.1 + 0.09 * Math.sin(0.9 * age) - 0.1 * w.air.accent.body - 0.12 * smooth(3, 0, age);
+    const ahead = new T.Vector3(Math.sin(gaze), 0, Math.cos(gaze));
+    const giant = 6.7;
+    great.show(
+      ahead
+        .clone()
+        .multiplyScalar(-0.5 * giant)
+        .setY(-1.055 * giant - 1.2 * (1 - smooth(0.3, 1, stag.x))),
+      ahead,
+      giant,
+      0,
+      0,
+      smooth(0.62, 0.97, stag.x),
+      stag.y
+    );
     // He is swallowed by the light he runs into.
     const flare = winding.phase === 'rest' && winding.way > 0 ? Math.exp(-1.6 * winding.age) : 0;
     topper.rotation.y = a + 0.315 * Math.sin(offset);
@@ -731,6 +853,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
       winding.star * (0.946 + 0.043 * Math.sin(offset * 3.2) + w.air.pulse * 0.041 + 0.55 * flare)
     );
     topper.visible = winding.star > 0.01;
+    wood(spin, winding.front, winding.moods, stag.x);
     controls.spin.value = spin;
     controls.shine.value = w.air.sparkle;
     controls.flutter.value = flutter;

@@ -1,5 +1,4 @@
 import { TAU, clamp, smooth } from '../random.js';
-import { horse } from './wonders/carving.js';
 
 const { sin, cos, floor } = Math;
 const scale = 8,
@@ -9,6 +8,8 @@ const lands = [
   ['#dbe8fb', '#ffffff', '#6fa9d6'],
   ['#dd9a4c', '#4d8a4a', '#2a9aa0'],
   ['#1c5fae', '#f4e6bd', '#57b7a8'],
+  ['#7fae62', '#ff9dbf', '#4fa6b8'],
+  ['#23264e', '#5a4a90', '#101a3c'],
 ];
 const colors = ['#a58a78', '#e8b768', '', '#c5502c', '#d99a62', '#e3c47f', '#8fd6d8', '#3d6fe0'];
 const orbits = [92, 128, 0, 218, 258, 312, 356, 392];
@@ -19,11 +20,14 @@ const third = [-150, -128];
 // The machine on its small world, on a planet of the same machine, and so on:
 // the drawing calls itself.
 export function orrery({ c, t, clock, m, v, design, oval, line, spot, bead, punch, lightBands }) {
-  const first = floor(4 * (((0.35 * (design[6] + 1) + design[9]) % 1) + 1)) % 4;
-  const trip = clock / 24,
-    grown = scale ** (trip % 1);
+  const n = lands.length,
+    first = floor(n * (((0.35 * (design[6] + 1) + design[9]) % 1) + 1)) % n;
+  // Two worlds and more inwards, then quickly two out again.
+  const u = clock % 72,
+    trip = floor(clock / 72) / 4 + Math.min(u, 54) / 24 - 2 * smooth(54, 72, u),
+    grown = scale ** (trip - floor(trip));
   const machine = (depth) => {
-    const [ground, wood, water] = lands[(((floor(trip) + depth + first) % 4) + 4) % 4];
+    const [ground, wood, water] = lands[(((floor(trip) + depth + first) % n) + n) % n];
     const g = c.createRadialGradient(-90, 120, 20, 0, size, size * 1.05);
     g.addColorStop(0, ground);
     g.addColorStop(0.75, ground);
@@ -95,16 +99,4 @@ export function orrery({ c, t, clock, m, v, design, oval, line, spot, bead, punc
   c.translate(...fixed.map((x) => -x));
   machine(-1);
   c.restore();
-  // Now and then the old figure of the horse runs over the sky.
-  const run = clock % 48,
-    here = smooth(20, 22, run) * smooth(34, 32, run);
-  if (!here) return;
-  c.globalAlpha = here;
-  const at = ([x, y]) => [(run - 27) * 26 + 330 * x, -190 - 300 * y];
-  for (const [p, q, r] of horse((0.95 * clock) % 1)) {
-    line(...at(p), ...at(q), '#a9c8ff66', 300 * r);
-    line(...at(p), ...at(q), '#fff1cf', 2.5);
-    oval(...at(q), 4, 4, '#ffffff');
-  }
-  c.globalAlpha = 1;
 }

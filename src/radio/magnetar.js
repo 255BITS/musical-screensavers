@@ -2,8 +2,9 @@ import * as T from 'three';
 import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
 import { orbit } from './encounters.js';
 import { heavens } from './sky.js';
-import { omens } from './dream.js';
-import { brood, harp, planet, firebird, eggGLSL, home } from './magnetar-egg.js';
+import { gradual } from '../gradual.js';
+import { crust, eggGLSL, harp, planet } from './magnetar-egg.js';
+import { life } from './magnetar-life.js';
 
 // Look almost along the surface. Field lines start below the crust so
 // foreground loops re-enter the star and those on the far side disappear
@@ -19,7 +20,7 @@ const star = /* glsl */ `
   }
 `;
 
-export function magnetar(models, seed) {
+export const magnetar = gradual(function* (models, seed) {
   const w = studio(models, seed, 'magnetar', { bloom: 0.14, exposure: 0.945 });
   const [, body] = w.palette(
     [0xd41236, 0xff5926, 0xffdc7b],
@@ -35,9 +36,8 @@ export function magnetar(models, seed) {
   w.uniforms.ember = { value: young.map((c) => new T.Color(c)) };
   const system = orbit(w.design);
   w.uniforms.stellar = { value: new T.Vector4(system.side, system.x, system.y, system.tilt) };
-  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  omens(w, { rest: 48, first: 26, rise: 0.8, hold: home + 1.2, fall: 2 });
-  brood(w, system, still);
+  const { trail } = yield* life(w, system);
+  yield;
   backdrop(
     w,
     heavens +
@@ -74,6 +74,7 @@ export function magnetar(models, seed) {
     fragmentCode:
       star +
       eggGLSL +
+      crust +
       /* glsl */ `
     vec3 photosphere(vec2 q,float limb){
       vec4 flux=fieldAt(neuralB,field1,16,8.31*q+salt+.09*swift);
@@ -108,10 +109,20 @@ export function magnetar(models, seed) {
       vec3 fire=vec3(0.);
       if(band>0.) fire+=band*photosphere(n.xy*1.51/(1.+n.z),limb);
       if(band<1.) fire+=(1.-band)*photosphere(turn(.72)*n.xy*1.51/(1.-n.z)+8.3,limb);
-      // Where the bird came home the whole surface rings.
-      if(flight.w>=0.){
-        float far=acos(clamp(dot(normalize(at-primary()),normalize(vec3(.7*stellar.x,1.3,2.1))),-1.,1.));
-        float t=flight.w,ring=bell(3.6*(far-1.15*t));
+      // It may be an egg as well.
+      if(omen.x>0.){
+        vec3 q=n*2.6+.35*(vec3(fbm(n.xy*3.+salt),fbm(n.yz*3.),fbm(n.zx*3.+4.))-.5);
+        vec2 k=plates(q);
+        float grown=smoothstep(0.,.35,omen.x*1.5-.9*k.y-.12),wide_=.028*omen.x*(1.+.8*punch.x);
+        float line=grown*smoothstep(wide_+.02+fwidth(k.x),wide_,k.x);
+        fire*=1.-.42*grown*(1.-line)*omen.x*smoothstep(.3,.1,k.x);
+        fire=mix(fire,mix(dye[2],vec3(1.,.97,.9),.6)*1.7,line);
+        fire+=dye[2]*grown*exp(-9.*k.x)*.35;
+      }
+      // Where the bird burned the whole surface rings.
+      if(flight.y>=0.){
+        float far=acos(clamp(dot(normalize(at-primary()),normalize(vec3(0.,.25,1.))),-1.,1.));
+        float t=flight.y,ring=bell(3.6*(far-1.15*t));
         float wave=ring*(.6+.4*cos(26.*(far-1.15*t)))*exp(-.8*t)+exp(-far*far*5.-2.*t);
         fire=mix(fire,mix(ember[1],ember[0],sat(wave)*.6)*(.5+.8*fire.g),sat(wave*.85));
       }
@@ -207,21 +218,44 @@ export function magnetar(models, seed) {
     `,
     },
   );
-  w.updates.push(() => {
-    const v = w.movement.pose,
-      t = w.time;
-    w.view(
-      [0.44 * Math.sin(0.071 * t) + 0.19 * v[6], 0.36 * v[5], 7.47 + 0.32 * v[7] + system.distance],
-      [0.31 * v[4], 0.27 + 0.17 * v[5] + 0.13 * Math.sin(0.083 * t), 0],
-      43 + 3.7 * v[6],
-      1.23,
-    );
-    w.camera.rotateZ(system.angle + 0.087 * Math.sin(0.115 * t + 0.53 * v[9]));
-    w.camera.updateMatrixWorld();
-  });
   harp(w, star);
   planet(w, star);
-  firebird(w, star);
+  yield;
+  embers(w, trail);
   w.hero = () => ({ at: [-system.side * system.x, system.y, 0], radius: 2.87, turn: 0.03 * w.time });
   return w;
+});
+
+// Sparks that stay a while where they fell, and all the fire at the end.
+function embers(w, trail) {
+  scatter(
+    w,
+    1500,
+    /* glsl */ `
+    float hot=fract(id*.618),lag=fract(id*.7548),a=id*2.39996,b=acos(1.-2.*fract(id*.5698));
+    vec3 round=vec3(sin(b)*cos(a),cos(b),sin(b)*sin(a));
+    paint=mix(ember[1],ember[0],hot);
+    if(flight.w>.001){
+      // From the outline of the bird into one point.
+      float t=sat(flight.w*1.5-.5*lag);
+      vec4 q=wake[0];
+      vec3 from=vec3(1.7*round.x,.9*round.y,.25*round.z)*q.w;
+      float turning=5.*t*t;
+      from.xy=turn(turning)*from.xy*(1.-t)*(1.-t);
+      p=q.xyz+vec3(0.,.2*t,.1)+from;
+      size=.014+.05*hot*hot;
+      paint=mix(paint,vec3(1.,.95,.85),.5*t);
+      alpha=flight.w*.85;
+    }else if(flight.z<=0.){p=vec3(0.,0.,99.);size=0.;alpha=0.;}
+    else{
+      float g=lag*lag*${trail - 1}.;
+      int i=int(g);
+      vec4 q=mix(wake[i],wake[min(i+1,${trail - 1})],fract(g));
+      p=q.xyz+(round*vec3(1.,1.,.4)-vec3(0.,.6*lag,0.))*(.1+.8*lag)*hot*q.w;
+      size=(.01+.024*hot*hot)*(1.-.5*lag);
+      alpha=flight.z*(1.-lag)*(.3+.6*sin(id+7.*clock)*sin(id+7.*clock));
+    }
+  `,
+    { code: eggGLSL + `uniform vec4 wake[${trail}];`, order: 6 },
+  );
 }

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Parts, RIGHT, PI, gold, brass, lit, metal, stone } from '../craft.js';
+import { Parts, RIGHT, PI, gold, lit, metal, stone } from '../craft.js';
 import { lamp } from '../lighting.js';
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { noiseGLSL, solidFragment, solidVertex } from '../shaders.js';
@@ -8,11 +8,15 @@ import { scatter } from '../radio/stage.js';
 import { burstsGLSL } from './midnight-shells.js';
 
 const { sin, cos } = Math;
-const navy = metal(0x1b355e, 0.46),
+const limestone = stone(0xb7ab9f),
+  carved = stone(0xd3c4b0),
+  shade = stone(0x5c5a70),
+  slate = stone(0x5d7fa6),
   copper = metal(0xd9844b, 0.72),
-  goldLeaf = metal(0xffbe61, 0.82);
-const alabaster = stone(0xecc697),
-  sides = [-1, 1];
+  goldLeaf = metal(0xffbe61, 0.82),
+  ink = metal(0x10131f, 0.3);
+const sides = [-1, 1];
+export const dial = { y: 5.42, radius: 1.06 };
 
 // Where it stands, and where it becomes the first shell of the year.
 export const stand = [-6.35, 0, 0];
@@ -55,19 +59,25 @@ export function tower(w) {
           'void main(){',
           `uniform float grown;\n${burstsGLSL}\nvoid main(){\n  float hem=grown-pos.y+.35*(noise(pos.xz*7.+pos.y*3.)-.5);\n  if(hem<0.)discard;`,
         )
+        // It stands in the light of its own town: lamps at its feet, night above.
+        .replace(
+          'vec3 outColor=base*diffuse;',
+          `diffuse=diffuse*.34+(vec3(.95,.52,.27)*exp(-.5*max(0.,pos.y-.4))+vec3(.17,.13,.12))*(.3+.7*max(0.,n.z));
+  vec3 outColor=base*diffuse;`,
+        )
         .replace(
           'gl_FragColor=vec4(mix(',
-          'outColor+=base*burstLight(pos,n)*1.5+vec3(1.,.5,.13)*3.*exp(-7.*hem)*step(grown,14.);\n  gl_FragColor=vec4(mix(',
+          'outColor+=base*burstLight(pos,n)*.9+vec3(1.,.5,.13)*3.*exp(-7.*hem)*step(grown,14.);\n  gl_FragColor=vec4(mix(',
         ),
     ),
   });
   const plinth = new Parts(w);
   plinth.at(...stand, null, () => {
     for (let i = 0; i < 3; i++) {
-      const wide = 4.5 - i * 0.4,
-        deep = 3.2 - i * 0.34;
-      plinth.box(stone(0x2e2946), 0, i * 0.2 + 0.05, 0, wide, 0.22, deep);
-      plinth.box(copper, 0, i * 0.2 + 0.15, 0, wide + 0.02, 0.035, deep + 0.02);
+      const wide = 3.7 - i * 0.36,
+        deep = 3 - i * 0.34;
+      plinth.box(stone(0x2c2c44), 0, i * 0.2 + 0.05, 0, wide, 0.22, deep);
+      plinth.box(goldLeaf, 0, i * 0.2 + 0.15, 0, wide + 0.02, 0.035, deep + 0.02);
     }
     for (const s of sides)
       for (let i = 0; i < 4; i++)
@@ -77,145 +87,121 @@ export function tower(w) {
   const rocket = new T.Group();
   w.scene.add(rocket);
   const b = new Parts(skin),
-    cy = 5.52,
-    z = 1,
+    cy = dial.y,
     hands = [];
-  b.box(stone(0x41315b), 0, 2.68, 0, 2.821, 4.88, 1.781);
-  for (let i = -3; i <= 3; i++) {
-    b.soft(i % 2 ? navy : alabaster, i * 0.382, 2.648, 0.915, 0.33, 3.259, 0.26);
-    for (let j = 0; j < 5; j++) {
-      b.box(
-        lit(
-          i % 2 === 0 ? 0xffb84f : 0xff833a,
-          i % 2 === 0 ? 0.94 : 0.46,
-          0.18 + i * 3.25 + j,
-          (i + j) % 2 ? lamp.steady : lamp.house,
-        ),
-        i * 0.382,
-        1.423 + 0.446 * j,
-        1.05,
-        0.144,
-        0.289,
-        0.028,
+  b.box(shade, 0, 2.4, 0, 1.62, 4.1, 1.5);
+  // Three tall lancets on every floor, between slim piers.
+  for (let i = 0; i < 4; i++) b.soft(limestone, -0.75 + 0.5 * i, 2.35, 0.76, 0.16, 3.9, 0.24, null, 0.06);
+  for (const [f, y] of [1.02, 2.2, 3.38].entries()) {
+    for (let i = -1; i <= 1; i++) {
+      const paint = lit(
+        (f + i) % 2 ? 0xffb765 : 0xffc987,
+        0.95 + 0.25 * b.random(),
+        0.18 + 3.25 * i + f,
+        f % 2 ? lamp.steady : lamp.house,
       );
+      b.box(paint, 0.5 * i, y, 0.76, 0.2, 0.74, 0.02);
+      b.cyl(paint, 0.5 * i, y + 0.37, 0.76, 0.1, 0.02, [RIGHT], 16);
+      b.box(shade, 0.5 * i, y, 0.775, 0.026, 0.95, 0.03);
+      b.ring(carved, 0.5 * i, y + 0.37, 0.78, 0.135, 0.03, null, 20);
     }
+    b.soft(carved, 0, y + 0.66, 0, 1.84, 0.09, 1.76, null, 0.04);
   }
   for (const s of sides) {
-    b.soft(brass, s * 1.439, 2.775, 0, 0.242, 3.758, 2.238);
-    b.box(lit(0xffce6a, 1.72), s * 1.434, 2.314, 1.141, 0.06, 2.653, 0.033);
-    for (let j = 0; j < 4; j++) {
-      const x = 1.634 - 0.395 * j;
-      const y = 6.207 + 0.579 * j;
-      b.box(navy, s * x, (y + 3.589) * 0.5, 0, 0.438, y - 3.584, 1.973);
-      b.box(goldLeaf, s * x, y, 0, 0.47, 0.104, 2.059);
-      b.box(lit(0xf7bd6c, 1.977), s * x, y - 0.074, 1.021, 0.344, 0.055, 0.052);
-      b.cyl(copper, s * x, y + 0.561, 0, 0.105, 1.13, null, 8, 0.16);
-      b.lamp(s * x, y + 1.174, 0, 0.048, 0xffc677, 2.44, 4.5, 0.241 + j);
+    // Corner piers run up into pinnacles.
+    b.soft(limestone, s * 0.9, 2.42, 0.7, 0.22, 4.2, 0.3, null, 0.05);
+    b.soft(limestone, s * 1.24, cy, 0.86, 0.28, 2.5, 0.4, null, 0.05);
+    b.cyl(slate, s * 1.24, cy + 1.7, 0.86, 0.2, 0.92, [0, PI / 4], 4, 0.03);
+    b.ball(goldLeaf, s * 1.24, cy + 2.2, 0.86, 0.055);
+    b.lamp(s * 1.24, cy + 1.2, 1.08, 0.035, 0xffc677, 2.2, 5, 0.24 + s);
+  }
+  // The stage of the clock stands out on a cornice.
+  b.soft(carved, 0, 4.3, 0, 2.56, 0.16, 2.3, null, 0.05);
+  b.box(limestone, 0, cy, 0, 2.36, 2.3, 2.1);
+  b.soft(carved, 0, 6.6, 0, 2.72, 0.16, 2.5, null, 0.05);
+  b.box(goldLeaf, 0, 6.7, 0, 2.6, 0.045, 2.4);
+  // The belfry, with light behind its arches.
+  b.box(shade, 0, 7.12, -0.1, 1.5, 0.86, 1.4);
+  for (let i = 0; i < 4; i++) b.soft(limestone, -0.78 + 0.52 * i, 7.12, 0.72, 0.15, 0.88, 0.2, null, 0.05);
+  for (let i = -1; i <= 1; i++) {
+    b.box(lit(0xffb35c, 1.25), 0.52 * i, 7.02, 0.62, 0.36, 0.56, 0.02);
+    b.cyl(lit(0xffb35c, 1.25), 0.52 * i, 7.3, 0.62, 0.18, 0.02, [RIGHT], 16);
+  }
+  b.soft(carved, 0, 7.6, 0, 1.84, 0.13, 1.84, null, 0.05);
+  // A steep roof with gilded ribs, and the star of the town on top.
+  b.cyl(slate, 0, 8.45, 0, 1.18, 1.62, [0, PI / 4], 4, 0.06);
+  for (const x of sides) {
+    b.rod(goldLeaf, [0.835 * x, 7.66, 0.835], [0.055 * x, 9.26, 0.055], 0.024, 6);
+    for (let k = 0; k < 4; k++) {
+      const u = (k + 0.7) / 4.4;
+      b.lamp(0.835 * x * (1 - u), 7.66 + 1.6 * u, 0.85 * (1 - u) + 0.03, 0.022, 0xffd390, 2.4, 5, k + x);
     }
   }
-  b.box(navy, 0, 6.254, 0, 0.768, 4.161, 1.4);
-  b.cyl(goldLeaf, 0, 8.209, 0, 0.411, 1.81, null, 8, 0.04);
-  b.lamp(0, 9.203, 0, 0.116, 0xffebbc, 3.9, 8.244, 0.52, 0.359);
-  b.cyl(navy, 0, cy, z, 1.936, 0.61, [RIGHT], 80);
-  for (const [r, d, paint] of [
-    [1.922, 0.07, brass],
-    [1.794, 0.041, gold],
-    [1.701, 0.036, copper],
-    [1.295, 0.019, goldLeaf],
-    [0.48, 0.017, brass],
-  ]) {
-    b.ring(paint, 0, cy, z + 0.326, r, d, null, 80);
-  }
-  b.cyl(lit(0x152750, 0.261), 0, cy, z + 0.317, 1.715, 0.021, [RIGHT], 80);
-  for (let i = 0; i < 60; i++)
-    b.at(0, cy, z + 0.366, [0, 0, (TAU * i) / 60], () => {
-      const hour = i % 5 === 0;
-      b.box(
-        lit(hour ? 0xffeba4 : 0xffcf67, hour ? 2.279 : 1.197),
-        0,
-        1.546,
-        0,
-        hour ? 0.067 : 0.02,
-        hour ? 0.248 : 0.097,
-        0.037,
-      );
-      if (hour) {
-        b.soft(goldLeaf, 0, 1.401, 0, 0.123, 0.123, 0.064, [0, 0, PI / 4]);
-        b.lamp(0, 1.851, 0, 0.057, 0xffdd93, 2.693, 4.91, i + 0.182);
-      }
-      if (i % 2 === 0) b.rod(brass, [0.024, 0.449, -0.021], [0.302, 1.255, -0.021], 0.011, 4, 0.469);
-    });
-  for (let i = 0; i < 12; i++) {
-    const a = (TAU * i) / 12;
-    const n = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'][i];
-    b.at(sin(a) * 1.085, cy + cos(a) * 1.085, z + 0.399, null, () => {
-      let x = -0.5 * [...n].reduce((sum, l) => sum + (l === 'I' ? 0.075 : 0.163), 0);
-      for (const letter of n) {
-        const paint = lit(0xffdd8c, 1.693);
-        if (letter === 'I') {
-          b.box(paint, x + 0.038, 0, 0, 0.027, 0.21, 0.038);
-          x += 0.075;
-        } else {
-          for (const s of sides)
-            b.rod(
-              paint,
-              [x + 0.081 + s * 0.066, 0.099, 0],
-              [x + 0.081 - (letter === 'X' ? s * 0.061 : 0), -0.099, 0],
-              0.017,
-            );
-          x += 0.163;
-        }
-      }
-    });
-  }
-  b.cyl(copper, 0, cy, z + 0.535, 0.109, 0.396, [RIGHT], 24);
-  b.ball(lit(0xffdea1, 2), 0, cy, z + 0.737, 0.073);
+  b.box(limestone, 0, 7.98, 0.72, 0.34, 0.5, 0.3);
+  b.box(lit(0xffc987, 1.1), 0, 7.96, 0.88, 0.17, 0.3, 0.02);
+  b.cyl(goldLeaf, 0, 9.42, 0, 0.035, 0.5, null, 8, 0.3);
+  b.lamp(0, 9.68, 0, 0.075, 0xffebbc, 3.6, 8.2, 0.52, 0.36);
 
-  // Fins, and three bells under the floor that only show once it is up.
+  // The dial is milk glass with the light behind it.
+  const z = 1.08;
+  b.cyl(goldLeaf, 0, cy, z, dial.radius + 0.12, 0.1, [RIGHT], 72);
+  b.cyl(lit(0xffe3b4, 0.92), 0, cy, z + 0.05, dial.radius, 0.03, [RIGHT], 72);
+  for (const [r, d] of [
+    [dial.radius + 0.06, 0.045],
+    [dial.radius * 0.97, 0.012],
+    [dial.radius * 0.72, 0.009],
+  ])
+    b.ring(goldLeaf, 0, cy, z + 0.07, r, d, null, 72);
+  for (let i = 0; i < 60; i++)
+    b.at(0, cy, z + 0.08, [0, 0, (TAU * i) / 60], () => {
+      const hour = i % 5 === 0;
+      b.box(ink, 0, dial.radius * (hour ? 0.85 : 0.93), 0, hour ? 0.062 : 0.014, hour ? 0.2 : 0.05, 0.012);
+    });
+  for (const x of sides)
+    for (const y of sides) b.ball(goldLeaf, 1.0 * x, cy + 1.0 * y, z - 0.02, 0.09, 0.09, 0.03);
+  b.ball(goldLeaf, 0, cy, z + 0.19, 0.075);
+
+  // Buttresses, and three bells under the floor that only show once it is up.
   for (const s of sides) {
     b.polygon(
-      copper,
+      limestone,
       [
-        [s * 1.36, 0.42],
-        [s * 2.5, 0.42],
-        [s * 2.5, 0.78],
-        [s * 1.86, 2.05],
-        [s * 1.5, 3.7],
-        [s * 1.36, 3.7],
+        [s * 0.95, 0.42],
+        [s * 1.42, 0.42],
+        [s * 1.42, 1.1],
+        [s * 1.16, 2.3],
+        [s * 0.95, 3.1],
       ],
-      0,
+      0.3,
       0.24,
       0.03,
     );
-    b.rod(gold, [s * 2.5, 0.62, 0.14], [s * 1.87, 2.05, 0.14], 0.035);
-    b.rod(gold, [s * 1.87, 2.05, 0.14], [s * 1.5, 3.7, 0.14], 0.035);
+    b.rod(goldLeaf, [s * 1.42, 1.1, 0.44], [s * 1.16, 2.3, 0.44], 0.022);
+    b.cyl(slate, s * 1.34, 1.5, 0.3, 0.12, 0.6, [0, PI / 4], 4, 0.05);
   }
-  for (const x of [-0.85, 0, 0.85]) {
-    b.cyl(copper, x, 0.12, 0, 0.42, 0.62, null, 24, 0.55);
-    b.ring(gold, x, -0.18, 0, 0.42, 0.035, [RIGHT], 28);
+  for (const x of [-0.56, 0, 0.56]) {
+    b.cyl(copper, x, 0.12, 0, 0.36, 0.62, null, 24, 0.55);
+    b.ring(gold, x, -0.18, 0, 0.36, 0.03, [RIGHT], 28);
   }
   const shell = b.bake(rocket);
-  for (const [i, l] of [0.937, 1.384, 1.622].entries()) {
+  for (const [i, l] of [0.56, 0.88, 0.95].entries()) {
     const m = new Parts(skin);
-    const p = i === 2 ? lit(0xff5846, 1.83) : lit(0xffe6ad, 2.36);
-    const r = [0.116, 0.074, 0.017][i];
+    const r = [0.07, 0.046, 0.012][i];
     m.polygon(
-      p,
+      i === 2 ? lit(0xff3a2c, 1.4) : ink,
       [
-        [-0.37 * r, -0.266],
-        [0.37 * r, -0.266],
-        [r, l * 0.647],
+        [-0.5 * r, -0.17],
+        [0.5 * r, -0.17],
+        [r, l * 0.7],
         [0, l],
-        [-r, l * 0.647],
+        [-r, l * 0.7],
       ],
       0,
-      0.024,
-      0.006,
+      0.016,
+      0.004,
     );
-    if (i < 2) m.ball(navy, 0, l * 0.59, 0.018, r * 0.43, 0.128, 0.02);
-    else m.ring(p, 0, -0.249, 0, 0.063, 0.014, null, 14);
     const hand = m.bake(rocket);
-    hand.position.set(0, cy, z + 0.478 + i * 0.063);
+    hand.position.set(0, cy, z + 0.105 + i * 0.028);
     hands.push(hand);
   }
   const flame = flameOf(w, rocket);

@@ -11,7 +11,8 @@ const rings = 60,
   sides = 18;
 
 const light = /* glsl */ `
-uniform vec3 orb,dawn,down;
+uniform vec3 orb,dawn,down,quill;
+uniform float dark;
 uniform float flush;
 // The moon stands behind them, so the edges are lit and the breast is not.
 vec3 lightOn(vec3 n,vec3 v,float thin){
@@ -21,6 +22,9 @@ vec3 lightOn(vec3 n,vec3 v,float thin){
   vec3 c=mix(vec3(.13,.10,.23),vec3(.50,.45,.68),.5+.5*n.y);
   c+=vec3(.26,.20,.27)*max(0.,dot(n,normalize(vec3(-.5,.35,.8))));
   c+=dawn*(1.5*rim*smoothstep(.15,.8,back)+.42*back*back+.55*thin*max(0.,dot(-v,L)));
+  // Black feathers are dull until the light slides over them.
+  vec3 cool=vec3(.42,.34,.78);
+  c+=dark*(cool*2.4*pow(max(0.,dot(n,normalize(v+vec3(-.5,.7,.5)))),9.)+dawn*2.6*rim*smoothstep(.1,.7,back));
   // Lanterns on the water warm what hangs over it.
   c+=vec3(.34,.115,.05)*(.55+flush)*sq(sat(.5-.5*n.y))*exp(-1.1*max(0.,vWorld.y));
   return c;
@@ -91,20 +95,30 @@ function wingGeometry(rng, net) {
   for (let j = 0; j < 11; j++) add(j / 10, 4, j % 2 ? 1 : -1);
   for (const side of [-1, 1])
     for (const [row, count] of [
-      [0, 23],
-      [1, 22],
+      [0, 21],
+      [1, 21],
       [2, 20],
-      [3, 17],
+      [3, 18],
     ])
       for (let j = 0; j < count; j++) add((j + 0.5) / count, row, side);
   const g = new T.PlaneGeometry(1, 2, 9, 4);
   g.translate(0.5, 0, 0);
+  // Most of the rows go to the tip, which is round.
+  const along = g.attributes.position;
+  for (let i = 0; i < along.count; i++) along.setX(i, 1 - (1 - along.getX(i)) ** 2.2);
   return instances(g, root.length / 4, { root: [root, 4], form: [form, 4] });
 }
 
 let shapes;
-export function swan(w, { side = 1, young = false } = {}) {
-  const rng = random(w.seed ^ (side < 0 ? 731 : 517));
+const coats = {
+  // Down, long quills, bill.
+  white: [0xfff3f0, 0xfff3f0, 0xff6a1c],
+  black: [0x2b2536, 0xe9ddee, 0xe0202c],
+  gray: [0xb5a5aa, 0xb5a5aa, 0x3b3040],
+};
+export function swan(w, { coat = 'white', young = false } = {}) {
+  const rng = random(w.seed ^ (coat === 'white' ? 731 : 517));
+  const [down, quill, bill] = coats[coat].map((hex) => color(hex));
   shapes ??= { neck: neckGeometry(), body: bodyGeometry() };
   const root = new T.Group();
   w.scene.add(root);
@@ -112,8 +126,10 @@ export function swan(w, { side = 1, young = false } = {}) {
   const own = {
     ...w.uniforms,
     spine: uniform(spine),
-    down: uniform(color(young ? 0xb5a5aa : side < 0 ? 0xfff3f0 : 0xf4f1ff)),
-    bill: uniform(color(young ? 0x3b3040 : 0xff6a1c)),
+    down: uniform(down),
+    quill: uniform(quill),
+    bill: uniform(bill),
+    dark: uniform(+(coat === 'black')),
     fan: uniform(0),
     raise: uniform(0),
     fluff: uniform(young ? 1 : 0),
@@ -150,6 +166,8 @@ export function swan(w, { side = 1, young = false } = {}) {
     varying vec2 at;
     ${light}
     void main(){
+      // Whoever rises from the lake is hidden up to the water line.
+      if(vWorld.y<-.05)discard;
       vec3 v=normalize(cameraPosition-vWorld),n=normalize(vNormal2);
       vec4 g=fieldAt(neuralA,plumageRow,16,vec2(at.x*90.,at.y*4.));
       n=normalize(n+.10*(1.-smoothstep(.78,.86,at.x))*vec3(g.x,g.y,g.z));
@@ -190,6 +208,8 @@ export function swan(w, { side = 1, young = false } = {}) {
     varying vec3 loc;
     ${light}
     void main(){
+      // Whoever rises from the lake is hidden up to the water line.
+      if(vWorld.y<-.05)discard;
       vec3 v=normalize(cameraPosition-vWorld),n=normalize(vNormal2);
       // Soft contour feathers, none quite like the next. Only their hems show.
       vec2 at=vec2(-loc.x*8.,atan(loc.z,loc.y-.26)*5.);
@@ -200,8 +220,9 @@ export function swan(w, { side = 1, young = false } = {}) {
       float edge=f.x-(.92-1.3*f.y*f.y);
       float hem=smoothstep(-.42,-.03,edge)*smoothstep(.10,.0,edge);
       float barb=sin((f.x-abs(f.y)*.8)*58.+6.*g.z);
-      n=normalize(n+(1.-fluff)*.06*vec3(-hem,.3*hem,f.y)+(.08+.10*fluff)*g.xyz);
-      vec3 c=down*(.92+.05*g.w+(1.-fluff)*(.05*hem+.012*barb)+fluff*.07*g.z);
+      vec4 g2=fieldAt(neuralA,plumageRow,16,at*vec2(3.5,7.)+1.7*g.xy);
+      n=normalize(n+fluff*.30*g2.xyz+(1.-fluff)*.06*vec3(-hem,.3*hem,f.y)+(.08+.10*fluff)*g.xyz);
+      vec3 c=down*(.92+.05*g.w+(1.-fluff)*((.09+.5*dark)*hem+.012*barb)+fluff*(.07*g.z+.17*g2.w));
       c*=lightOn(n,v,.25+.35*fluff);
       c*=.62+.38*smoothstep(.0,.34,vWorld.y);
       gl_FragColor=vec4(c,1.);
@@ -238,10 +259,11 @@ export function swan(w, { side = 1, young = false } = {}) {
       fly+=.24*(beat-.5)*(.4+u)*raise;
       up.y+=.10*(beat-.5)*arm*raise;
       vec2 r=mix(rest,up,q);
-      len=mix(len,reach,q)*(1.+.05*form.x)*(1.-.25*fluff);
-      float lift=mix(lie,fly,q)+.05*form.z+.03*sin(clock*1.7+u*4.+root.w*2.)*(.4+open);
-      float curl=mix(-.10-1.02*lie,.30+.25*hand,q)+.05*form.w+.08*sound.y;
-      float wide=(k<.5?.125:k<1.5?.115:k<2.5?.105:.095)*(1.+.08*form.y)*mix(.7,1.,wrist)*mix(1.,.98,q);
+      len=mix(len,reach,q)*(1.+.018*form.x)*(1.-.25*fluff);
+      float lift=mix(lie,fly,q)+.018*form.z+.03*sin(clock*1.7+u*4.+root.w*2.)*(.4+open);
+      float curl=mix(-.10-1.02*lie,.30+.25*hand,q)+.02*form.w+.06*sound.y;
+      float wide=mix(k<.5?.19:k<1.5?.165:k<2.5?.14:.115,k<.5?.125:k<1.5?.115:k<2.5?.105:.095,q)
+        *(1.+.04*form.y)*mix(.7,1.,wrist);
       float z=mix(.52-.20*u,.20-.05*u,q);
       // The tail is a small fan behind the wings.
       if(tail>.5){
@@ -252,13 +274,13 @@ export function swan(w, { side = 1, young = false } = {}) {
       float e=lift+curl*a;
       vec2 along=vec2(-(sin(e)-sin(lift)),-cos(e)+cos(lift))/curl*len;
       vec2 across=vec2(sin(e),cos(e));
-      float shape=wide*sqrt(max(0.,1.-pow(a,5.)))*mix(.6,1.,smoothstep(0.,.3,a));
+      float shape=wide*sqrt(max(0.,1.-pow(a,mix(2.1,3.8,q))))*mix(.6,1.,smoothstep(0.,.3,a));
       vec3 p=vec3(r+along+across*b*shape,z);
       // Folded wings close over the back. Feathers are laid like slates.
       float in_=mix(.05*sin(3.1416*a)-.20*a*a,-.05*a,q);
-      p.z=(p.z+(1.-tail)*(in_+.022*k-.010*u+.004*root.w)-.03*b*b)*s;
+      p.z=(p.z+(1.-tail)*(in_+.026*k-.045*u+.012*b*(1.-q))-.03*b*b)*s;
       vec3 n=vec3(.35*b*across.x,.35*b*across.y+.25*(1.-q),1.);
-      n.xy+=across*.12*form.z;
+      n.xy+=across*.07*form.z;
       n.z*=s;
       st=vec3(a,b,root.w);
       vec4 world=modelMatrix*vec4(p,1.);
@@ -273,20 +295,25 @@ export function swan(w, { side = 1, young = false } = {}) {
     uniform float raise;
     ${light}
     void main(){
+      // Whoever rises from the lake is hidden up to the water line.
+      if(vWorld.y<-.05)discard;
       vec3 v=normalize(cameraPosition-vWorld),n=normalize(vNormal2);
       if(dot(n,v)<0.)n=-n;
       float barb=sin((st.x*1.6-abs(st.y)*.35)*95.);
       float shaft=exp(-abs(st.y)*22.);
       float hem=smoothstep(.70,1.,max(abs(st.y),st.x));
-      vec3 c=down*(.84+.03*barb+.08*shaft+.16*hem)*(.92+.08*st.z);
+      // Quills are dark where they grow, or they peep out before the wing.
+      float pale=step(row,.5)*smoothstep(.2,.5,st.x);
+      vec3 own=mix(down,quill,pale*smoothstep(.1,.6,raise));
+      vec3 c=own*(.84+.03*barb+.08*shaft+(.12+.4*dark)*hem)*(.92+.08*st.z);
       c*=lightOn(n,v,.5);
       // Every feather shades the one it lies on.
       c*=mix(row>2.5?.92:.62,1.,smoothstep(.02,.5,st.x))*(1.-.06*step(.5,row)*(1.-hem));
       // The moon shines through a raised wing, where only one vane is in its way.
       float moon=pow(max(0.,dot(-v,normalize(orb))),5.);
       float web=mix(.35,1.,smoothstep(-.5,.1,st.y))*(1.-.75*shaft)*mix(.35,1.,smoothstep(.05,.6,st.x))/(1.+.55*min(row,3.));
-      vec3 through=dawn*vec3(1.45,.66,.36)*web*(.80+.07*barb+.35*hem);
-      c=mix(c,c*.26+through,.95*raise*moon*step(row,3.5));
+      vec3 through=mix(down*3.,quill,mix(step(row,.5),pale,dark))*dawn*vec3(1.45,.66,.36)*web*(.80+.07*barb+.35*hem);
+      c=mix(c,c*.26+through*mix(1.,.8,dark),.95*raise*moon*step(row,3.5));
       gl_FragColor=vec4(c,1.);
     }`,
     { side: T.DoubleSide },

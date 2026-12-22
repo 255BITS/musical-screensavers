@@ -4,8 +4,8 @@ import { noiseGLSL } from '../shaders.js';
 import { color, noCull, shader, uniform } from '../world.js';
 import { instances, particleInputs } from './atmosphere.js';
 
-export const shellCount = 20;
-const each = 330,
+export const shellCount = 30;
+const each = 460,
   lamps = 6;
 
 // The brightest shells light the sky, the walls and the smoke.
@@ -52,8 +52,8 @@ void main(){
   vec3 dir=vec3(sqrt(1.-y*y)*vec2(cos(a),sin(a)),y).xzy;
   dir=normalize(dir+.16*vec3(v.xy,b.x));
   float reach=kind.x*(.96+.08*v.w),drag=2.3,g=.34,tail=.34;
-  float width=.040+.016*b.y;
-  if(kind.y<.5){if(inner)reach*=.45;}
+  float width=.050+.018*b.y;
+  if(kind.y<.5){if(inner)reach*=.38+.34*step(.5,d1);}
   else if(kind.y<1.5){ // a ring around a heart
     if(!inner){float q=tau*id/outer;dir=vec3(cos(q),sin(q)*.34,sin(q));dir.xy=rot(.5*sin(at.x*3.))*dir.xy;dir=normalize(dir);reach*=1.12+.03*v.x;}
     else reach*=.42;
@@ -62,6 +62,10 @@ void main(){
   }else if(kind.y<3.5){ // a palm: few thick arms
     float arm=floor(id/22.);float q=tau*arm/11.;
     dir=normalize(vec3(cos(q),.75+.45*sin(arm*2.3),sin(q)));reach*=.6+.62*fract(id/22.);drag=1.7;g=.8;tail=.7;width*=1.25;
+  }else if(kind.y>4.5){ // a fan of comets from the quay
+    float arm=floor(id/42.),q=(arm-5.)*.135+.02*v.x;
+    dir=normalize(vec3(sin(q),cos(q),.12*b.x));
+    reach*=(1.-.012*(arm-5.)*(arm-5.))*(.5+.5*sqrt(fract(id/42.)));drag=1.15;g=1.5;tail=.62;width*=1.1;
   }else{ // an hour of the great clock
     if(inner)reach*=.4;drag=3.4;g=.05;tail=.30;width*=1.25;
   }
@@ -97,12 +101,14 @@ void main(){
   if(kind.y>1.5&&kind.y<2.5)fade*=.62+.5*step(.5,fract(d2*9.+clock*(3.+4.*d1)));
   // Late stars crackle.
   float crackle=step(.42,fract(d2*17.+clock*(5.+5.*d1)));
-  fade*=mix(1.,.25+1.2*crackle,smoothstep(.45,.7,q)*step(kind.y,3.4));
-  if(kind.y>3.5){
+  fade*=mix(1.,.25+1.2*crackle,smoothstep(.45,.7,q)*(1.-step(3.4,kind.y)*step(kind.y,4.6)));
+  // All of them start in one point, which would only be a white blot.
+  fade*=mix(.16,1.,smoothstep(.02,.5,age));
+  if(kind.y>3.5&&kind.y<4.5){
     float twinkle=pow(.5+.5*sin(clock*(3.+3.*d1)+d2*40.),3.);
     float calm=smoothstep(.7,1.6,age);
     fade=smoothstep(0.,.05,age)*mix(1.,.75+1.2*twinkle+.8*crest(.5+.05*at.x),calm);
-    if(held>0.){float h=max(0.,held-.5*d2);hue=mix(hue,vec3(1.,.58,.17),smoothstep(0.,.5,h));fade*=1.-smoothstep(1.3,2.9,h);}
+    if(held>0.){float h=max(0.,held-.5*d2);hue=mix(hue,vec3(1.,.58,.17),smoothstep(0.,.5,h));fade*=mix(1.,.12,smoothstep(0.,.7,h))*(1.-smoothstep(1.3,2.9,h));}
   }
   hue*=fade*kind.w*(1.-s)*(1.35+.35*b.w)*shimmer(.4*sound.z);
 }
@@ -165,7 +171,7 @@ export function shells(w) {
     const order = glows
       .map((g, i) => {
         const age = t - g.born;
-        const v = age < 0 || age > 6 ? 0 : g.power * Math.min(1, age * 14) * Math.exp(-age * g.slow);
+        const v = age < 0 || age > 6 ? 0 : g.power * Math.min(1, age * 3.5) * Math.exp(-age * g.slow);
         return [v, i];
       })
       .sort((a, b) => b[0] - a[0]);
@@ -196,7 +202,7 @@ export function shells(w) {
       const [a, b] = palette[ink % hues];
       inks[2 * i].copy(a);
       inks[2 * i + 1].copy(b);
-      Object.assign(glows[i], { born: t, power: light * power * size * 0.36, slow: style === 2 ? 0.9 : 1.9 });
+      Object.assign(glows[i], { born: t, power: light * power * size * 0.3, slow: style === 2 ? 0.7 : 1.1 });
     },
   };
 }

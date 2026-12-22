@@ -286,7 +286,7 @@ export function* grasses(w, rng, { ground, shore, noise }, count, lairs) {
   while (seat.length < 4 * count) {
     if (++tries % 1000 === 0) yield;
     const d = seat.length < 4 * bank ? 13 + 9 * rng() : 3.1 * (46 / 3.1) ** (rng() ** 1.12),
-      x = (rng() * 2 - 1) * (0.74 * d + 0.8),
+      x = (rng() * 2 - 1) * (0.74 * d + 0.8 + 2.8 * smooth(5, 8, d)),
       z = -d;
     const s = shore(x, z);
     if (s < -0.25) continue;
@@ -838,9 +838,10 @@ export function pond(w) {
       uv+=push*vec2(1.,1.9);
       vec3 seen=texture(mirrorMap,clamp(uv,.002,.998)).rgb;
       float d=length(at-cameraPosition),face=sat(cameraPosition.y/d);
-      float fresnel=.12+.88*pow(1.-face,3.2);
+      float fresnel=.34+.66*pow(1.-face,3.2);
       vec3 c=mix(vec3(.003,.013,.02),seen*vec3(.86,.95,1.02),fresnel);
-      c+=airs[2]*.12*max(0.,ring);
+      vec3 way;
+      c+=(airs[2]*.12+.5*heraldAt(at+vec3(0.,.1,0.),way))*max(0.,ring);
       // Lily pads near the shore, one flower here and there.
       vec2 g=p*vec2(1.05,1.25)+salt,cell=floor(g);
       float r=hash21(cell+4.),s=hash21(cell+9.);
@@ -893,7 +894,7 @@ export function mist(w) {
     void main(){
       float d=position.z;
       st=position.xy;
-      at=vec3(position.x*wide(d),0.,-d);
+      at=vec3(position.x*1.6*wide(d),0.,-d);
       at.y=-.1+max(0.,texture(land,toMap(vec3(0.,0.,-d))).r-.3)+position.y*(2.3+.075*d);
       gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
     }

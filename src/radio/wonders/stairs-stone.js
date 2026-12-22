@@ -46,7 +46,7 @@ uniform float built,hover,clock,plunge;
 uniform vec4 wheel;
 varying vec3 spot,site,face,facing;
 varying vec4 plate;
-varying vec4 sort;
+flat varying vec4 sort;
 varying float fresh;
 ${crowd ? 'uniform vec4 who[6],ahead[6];uniform vec3 above[6];varying float person;' : ''}
 void main(){
@@ -100,7 +100,8 @@ export const shadowFragment = 'void main(){gl_FragColor=vec4(1.);}';
 export const wallFragment = (crowd) => /* glsl */ `
 ${airGLSL}
 varying vec3 spot,site,face,facing;
-varying vec4 plate,sort;
+varying vec4 plate;
+flat varying vec4 sort;
 varying float fresh;
 ${crowd ? 'varying float person;' : ''}
 uniform highp sampler2DShadow shade;

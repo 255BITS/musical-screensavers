@@ -5,11 +5,12 @@ import { mix, smooth } from '../random.js';
 import { water, normals } from './ocean.js';
 import { omens } from './dream.js';
 import { rowsOf } from './subject.js';
-import { Dancer, figure } from './moonbell-dancer.js';
+import { gradual } from '../gradual.js';
+import { Dancer, figure, maiden } from './moonbell-dancer.js';
 
 // One moon jelly. Its bell is a gown, and a dancer rises out of its crown and
-// waltzes. Then the gown closes over her into a globe: the moon, which goes
-// through its phases and opens as a jelly again. On a rare night all the other
+// waltzes. Then the outer veil of the gown closes round her into a globe, the
+// moon, and she dances in it through all its phases, until it opens as a jelly. On a rare night all the other
 // jellies come and dance in a ring around her.
 const plan = [
   ['jelly', 6],
@@ -55,9 +56,8 @@ function acts(w) {
       if (act === 'gown') dancer.begin();
     }
     const pace = dt / (still ? 6 : 3.8);
-    // She is hidden before the globe closes, and the globe opens as a bell.
-    toward('gown', act === 'gown' ? 1 : 0, pace * (act === 'moon' ? 1.5 : 1));
-    toward('moon', act === 'moon' && now.gown < 0.62 ? 1 : 0, pace);
+    toward('gown', act === 'jelly' ? 0 : 1, pace);
+    toward('moon', act === 'moon' ? 1 : 0, pace * 0.8);
     now.corps = rare;
     now.sky = act === 'moon' || now.moon > 0 ? now.sky + dt : 0;
     dancer.step(dt, air.justBeat, air.level, still);
@@ -87,12 +87,13 @@ varying vec3 globe_;
 uniform float phase;
 // Gray seas, bright craters with rays, and a shadow that goes over it all.
 vec3 moonlight(vec3 q,vec3 n,vec3 v){
-  n=normalize(q);
+  // We look at the far wall of the globe, as if it were the near side of a moon.
+  n=normalize(vec3(q.xy,abs(q.z)));
   vec3 m=n;
   m.xz=turn(.05*phase)*m.xz;
   vec2 p=m.xy*2.1+m.z*vec2(.7,-.4);
-  float seas=smoothstep(.42,.62,fbm(p*1.15+3.1)+.1*fbm(p*5.));
-  float grain=fbm(p*9.)-.5;
+  float seas=smoothstep(.45,.56,fbm(p*1.15+3.1)+.14*fbm(p*6.));
+  float grain=fbm(p*17.)-.5;
   float light=1.05-.68*seas+.3*grain;
   float relief=0.;
   for(int i=0;i<16;i++){
@@ -110,19 +111,21 @@ vec3 moonlight(vec3 q,vec3 n,vec3 v){
   // From a thin crescent to the full moon and on to the other side.
   float turned=mix(-2.75,1.9,smoothstep(0.,15.,phase));
   vec3 sun=normalize(vec3(sin(turned),.22,cos(turned)));
-  float day=smoothstep(-.06,.3,dot(n,sun)+relief*.12+.06*grain);
+  float day=smoothstep(-.06,.3,dot(n,sun)+relief*.12+.07*grain);
   vec3 c=mix(vec3(1.,.95,.84),vec3(.8,.9,1.),seas)*light*day*(.82+.18*lightLevel.x);
-  float rim=pow(1.-sat(dot(n,v)),3.);
-  return c*.5+dye[0]*.012*(1.-day)+dye[1]*rim*(.12+.5*day);
+  float rim=pow(1.-n.z,3.);
+  return c*.5+dye[0]*.012*(1.-day)+dye[1]*rim*(.1+.3*day);
 }
 `;
 
-export function moonbell(models, seed) {
+export const moonbell = gradual(function* (models, seed) {
   const w = studio(models, seed, 'moonbell', { bloom: 0.133, exposure: 0.91 });
   w.palette([0x3067ef, 0x36f7e7, 0xff9977], [0x6043f8, 0x33ffe1, 0xff9d56], [0x1d76f7, 0xec98ff, 0xff5c7e]);
   water(w, true, true);
   const u = w.uniforms;
   const scene = acts(w);
+  const parts = yield* maiden();
+  yield;
 
   // A macro view through the bell. The four horseshoes and the radial
   // canals are beneath the glass, with their own parallax and refraction.
@@ -132,6 +135,7 @@ export function moonbell(models, seed) {
     float flex,breath,size,seat;
     mat2 pitchBell,spinBell,swingBell;
     vec3 center;
+    bool maid=false; // what stays with the dancer when the globe closes round her
     void animal(int n){
       readFields(24+n*61);
       float i=float(n);
@@ -152,12 +156,17 @@ export function moonbell(models, seed) {
         gown=form.z;moon=0.;
         float round_=tau*(i-1.)/6.+.32*whirl.x;
         size*=1.-.45*form.y;
-        center=mix(center,vec3(5.3*sin(round_),-.75+.5*cos(round_)+.12*sin(2.*whirl.x+i),3.1*cos(round_)-3.2),gown);
-        size=mix(size,1.12,gown);
+        center=mix(center,vec3(4.3*sin(round_),-.35+.5*cos(round_)+.12*sin(2.*whirl.x+i),2.8*cos(round_)-3.3),gown);
+        size=mix(size,1.2,gown);
       }else{
         center=mix(center,vec3(.35*sin(.31*swift),.62+.16*sin(.62*swift),0.),gown);
         center=mix(center,vec3(.3*sin(.2*swift),.25+.1*sin(.5*swift),0.),moon);
         size=mix(mix(size,1.98,gown),2.25,moon);
+        if(maid&&moon>0.){
+          size=mix(1.98,1.36,moon);
+          center=mix(vec3(.35*sin(.31*swift),.62+.16*sin(.62*swift),0.),center+vec3(0.,.3,.1),moon);
+          moon=0.;
+        }
       }
       slope=mix(mix(slope,.5*pi-.05*sin(1.3*swift),gown),.35,moon);
       pitchBell=turn(-slope);
@@ -190,9 +199,10 @@ export function moonbell(models, seed) {
       full*=1.+.05*(1.-flex)-.2*petticoat*(1.-.3*u);
       float at0=a-whirl.z*u*u;
       float pleat=sin(9.*at0+1.3*sin(3.*at0+.6*swift))+.45*sin(17.*at0-swift);
-      float g=.085+(full-.085)*(.24*smoothstep(0.,.2,u)+.76*pow(u,1.35));
+      float dome=sin(1.5*u);
+      float g=.08+(full-.08)*mix(.24*smoothstep(0.,.2,u)+.76*pow(u,1.35),dome,.55);
       g*=1.+(.075-.03*whirl.y+.05*petticoat)*pleat*smoothstep(.05,.8,u);
-      float fall=-long_*(.12*u+.88*pow(u,mix(1.05,1.5,whirl.y)))-.035*sin(4.*at0-2.2*swift)*u*u+.02*pleat*u;
+      float fall=-long_*mix(.12*u+.88*pow(u,mix(1.05,1.5,whirl.y)),(1.-cos(1.45*u))/.88,.6)-.035*sin(4.*at0-2.2*swift)*u*u+.02*pleat*u;
       vec3 dress=vec3(g*cos(at0),g*sin(at0),fall+.03);
       // The moon is the bell, closed.
       float b=pi*u;
@@ -218,7 +228,7 @@ export function moonbell(models, seed) {
   `;
   const bellCode = bellPose;
   const filigree = { code: bellCode, fragmentCode: normals, material: additive };
-  figure(w, bellPose);
+  figure(w, bellPose, parts);
   sheet(
     w,
     8,
@@ -226,13 +236,14 @@ export function moonbell(models, seed) {
     48,
     `
     // The last one is a petticoat under the gown.
+    maid=idx==7;
     animal(idx%7);
-    if(idx==7)petticoat=1.;
+    if(maid)petticoat=1.;
     float a=tau*st.x;
     p=orient(shell(a,st.y));
     paint=mix(dye[0],dye[1],sat(.54+.21*C.x+.43*st.y+.21*wash.x));
     alpha=idx%7==0?.39+.6*stroke(st.y):mix(.167,.3,gown);
-    alpha*=idx==7?1.1*gown*(1.-moon):1.;
+    alpha*=idx==7?(1.1+.9*form.y)*gown:1.;
     silk=vec2(gown,moon);
     globe_=(p-center)/size;
   `,
@@ -270,7 +281,9 @@ export function moonbell(models, seed) {
     glow*=1.-.93*silk.y;
     vec4 c=vec4(glow,alpha);
     if(silk.y>0.)c+=vec4(moonlight(globe_,n,v)*silk.y,0.);
-    c.a=mix(c.a,step(0.,dot(globe_,v)),silk.y);
+    // The far side of the globe is the moon, the near side only glass.
+    if(silk.y>0.&&dot(globe_,v)>0.)c.rgb=mix(c.rgb,paint*(.42*rim+.02),silk.y);
+    c.a=mix(c.a,1.,silk.y);
     gl_FragColor=c;
   `,
     },
@@ -282,6 +295,7 @@ export function moonbell(models, seed) {
     7,
     `
     int lobe=idx%4;
+    maid=true;
     animal(idx/4);
     float theta=st.x*5.05-2.525;
     float a=.5*pi*float(lobe)+.42;
@@ -314,6 +328,7 @@ export function moonbell(models, seed) {
     int j=idx+${ruffles ? 0 : 8};
     vec4 curl=A,drift=D,current=F;
     bool thick=j<8;
+    maid=true;
     animal(0);
     float a=tau*(thick?float(j)/8.:float(j-8)/144.);
     float k=st.y;
@@ -342,7 +357,7 @@ export function moonbell(models, seed) {
     if(gown>0.&&!thick){
       // Long fringes that fly after the hem.
       vec3 out_=vec3(normalize(base.xy+1e-5),0.);
-      vec3 fly=base+out_*k*(.12+.5*whirl.y)-vec3(0.,0.,k*(.34-.2*whirl.y))+vec3(-out_.y,out_.x,0.)*k*(-.6*whirl.z+.06*sin(5.*k-lag));
+      vec3 fly=base+out_*k*(.14+.62*whirl.y)-vec3(0.,0.,k*(.3+.36*fract(id*.618))*(1.-.62*whirl.y))+vec3(-out_.y,out_.x,0.)*k*(-.6*whirl.z+.09*sin(5.*k-lag));
       fly.xy+=side*width*vec2(cos(a),sin(a));
       line=mix(line,fly,gown);
     }
@@ -368,6 +383,7 @@ export function moonbell(models, seed) {
     `
     vec4 seeds=A;
     float x=fract(id*.23428+swift*.037),a=tau*fract(id*.71309+.004*D.x);
+    maid=true;
     animal(0);
     // Flow through the canals with the bell as it contracts.
     x+=.496*partAt(2.,x,a/tau)*x*(1.-x);
@@ -383,14 +399,15 @@ export function moonbell(models, seed) {
       t = w.time;
     scene.show(fraction);
     const { x: gown, y: moon, z: corps } = u.form.value;
-    const back = gown * (1 - moon);
+    const near = gown * (1 - moon) * (1 - corps);
+    const far = mix(mix(9.1, 7.4, gown), 7.5, moon);
     w.view(
       [
-        (1.24 * Math.sin(0.19 * t) + 0.81 * v[4]) * (1 - 0.5 * back),
-        0.38 + 0.44 * v[5] + 1.1 * corps,
-        9.34 + 0.97 * v[6] + 0.68 * Math.cos(0.35 * t) + 0.5 * back + 2.2 * corps,
+        (1.24 * Math.sin(0.19 * t) + 0.81 * v[4]) * (1 - 0.45 * gown),
+        0.38 + 0.44 * v[5] + 0.9 * corps,
+        mix(far, 9.2, corps) + 0.5 * v[6] * (1 - gown) + (0.68 - 0.4 * gown) * Math.cos(0.35 * t),
       ],
-      [0.52 * v[7] * (1 - back), -0.28 + 0.24 * Math.sin(0.26 * t) * (1 - back) + 0.2 * back, 0],
+      [0.52 * v[7] * (1 - gown), mix(-0.28 + 0.24 * Math.sin(0.26 * t), 0.26, gown) + 0.06 * near, 0],
       41,
       1.17,
     );
@@ -414,4 +431,4 @@ export function moonbell(models, seed) {
     };
   };
   return w;
-}
+});

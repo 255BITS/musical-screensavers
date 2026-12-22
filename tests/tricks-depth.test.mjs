@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Vector4 } from 'three';
+import * as T from 'three';
 import { tricks, trickNames } from '../src/transitions/tricks/index.js';
 import { Landing } from '../src/transitions/tricks/landing.js';
 import { panes } from '../src/transitions/tricks/anamorph.js';
+import { build, solve } from '../src/transitions/tricks/cube.js';
 import { creases, pose, sheetOf } from '../src/transitions/tricks/crane.js';
 
 const area = (ring) =>
@@ -98,19 +99,48 @@ test('the bird has a neck, a tail and two equal wings of true length', () => {
   assert.ok(Math.abs(Math.hypot(...left) - 1) < 0.08);
 });
 
+test('the turns of the cube bring the whole new picture round, each piece in its place', () => {
+  const solved = solve(T);
+  const { page, sharp, normal, cubie } = build(T, solved).attributes;
+  const at = new T.Vector3(),
+    way = new T.Vector3();
+  const see = (move) => {
+    const count = [0, 0, 0];
+    // Every side of a cubie has 36 corners in 6 rows. One inner one speaks for it.
+    for (let i = 14; i < page.count; i += 36) {
+      if (page.getZ(i) === 2) continue;
+      const turn = solved.poses[move][cubie.getX(i)];
+      at.fromBufferAttribute(sharp, i).applyQuaternion(turn);
+      way.fromBufferAttribute(normal, i).applyQuaternion(turn);
+      if (way.x + way.y + way.z < 0) continue;
+      const kind = page.getZ(i);
+      count[kind]++;
+      if (kind !== (move ? 1 : 0)) continue;
+      const home = way.z > 0.5 ? [at.x, at.y] : way.y > 0.5 ? [at.x, -at.z] : [-at.z, at.y];
+      if (!move || move === solved.moved.length)
+        assert.ok(Math.hypot(home[0] - page.getX(i), home[1] - page.getY(i)) < 1e-5);
+    }
+    return count.slice(0, 2);
+  };
+  assert.deepEqual(see(0), [27, 0]);
+  assert.deepEqual(see(solved.moved.length), [0, 27]);
+  // On the way it is mixed all the time.
+  for (let i = 1; i < solved.moved.length; i++) assert.ok(Math.min(...see(i)) > 0);
+});
+
 test('the show has twelve tricks, and some for people who want less motion', () => {
   assert.equal(trickNames.length, 12);
   for (const name of trickNames) assert.equal(tricks[name].name, name);
   assert.deepEqual(
     trickNames.filter((name) => tricks[name].calm),
-    ['alchemy', 'knit', 'origami', 'relief', 'zip'],
+    ['alchemy', 'cube', 'knit', 'origami', 'tablecloth', 'zip'],
   );
 });
 
 test('a trick lands once, on a beat, and leaves the new picture alone', () => {
   const run = (beat) => {
     const landing = new Landing(),
-      chime = new Vector4();
+      chime = new T.Vector4();
     const strikes = [];
     let before = 0;
     for (let i = 0; i <= 300; i++) {

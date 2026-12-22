@@ -281,7 +281,7 @@ void main(){
     float px=fwidth(where.x)+fwidth(where.y);
     s.base=A.rgb*(.82+.25*noise(where.xy*160.)*smoothstep(.02,.005,px));
     // The side of the book: hundreds of pages.
-    if(A.w>1.)s.base=A.rgb*(.62+.55*noise(vec2((at.x+at.z)*.8,at.y*120.)));
+    if(A.w>1.01)s.base=A.rgb*(.62+.55*noise(vec2((at.x+at.z)*.8,at.y*120.)));
     s.shine=vec3(0.); s.gloss=.02; s.through=.3; s.tooth=vec2(0.);
   }else{
     s=print(where.xy,where.z,own.x);

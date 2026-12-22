@@ -3,12 +3,12 @@ import { meet, poses } from './courtship-poses.js';
 import { mirror, sheet } from './paper-tools.js';
 
 const { sin } = Math;
-const cycle = 27.6,
+const cycle = 52,
   level = 95,
   size = 150;
 
-// The same birds as on the big stage, cut from paper. The young ones copy the
-// heart while the pair still holds it.
+// The same birds as on the big stage, cut from paper: a white swan, the black
+// one that is its reflection until it comes up, and their gray young.
 export function courtship({ entry, fields, rng, stroke }) {
   const shore = sheet(2600, 160, (c) => {
     c.fillStyle = '#3b1236';
@@ -40,15 +40,23 @@ export function courtship({ entry, fields, rng, stroke }) {
       c.fill();
     }
   });
+  const sky = document.createElement('canvas').getContext('2d', { alpha: false });
   const lights = fields[2].slice(0, entry.phase === 'day' ? 70 : 42).map((v) => [rng(), rng(), rng(), v]);
 
-  function swan(c, x, side, heart, bow, wing, young = 0) {
+  function swan(c, x, side, heart, bow, wing, young = 0, black = false, up = 1) {
     const [light, shade, dark, bill] = young
       ? ['#c9b6bd', '#ab95a4', '#7d687f', '#3b3040']
-      : ['#fff7f4', '#e6d3e6', '#b99bc9', '#ff7422'];
+      : black
+        ? ['#2c2540', '#463b60', '#15101f', '#e5262f']
+        : ['#fff7f4', '#e6d3e6', '#b99bc9', '#ff7422'];
     const k = young || 1;
     c.save();
-    c.translate(x, level + (young ? 14 : 0));
+    const water = level + (young ? 14 : 0);
+    // Hidden up to the water line.
+    c.beginPath();
+    c.rect(x - 700, water - 900, 1400, 908);
+    c.clip();
+    c.translate(x, water + (1 - up) * 2.4 * size * k);
     c.scale(-side * size * k, -size * k);
     const at = poses.rest.map(([u, v], i) => {
       const a = mix(u, poses.heart[i][0], heart),
@@ -132,11 +140,27 @@ export function courtship({ entry, fields, rng, stroke }) {
 
   return (c, { t, width, height, dx, air }) => {
     const q = t % cycle;
-    const near = smooth(0, 4, q) * (1 - smooth(13.5, 17, q));
-    const heart = smooth(2.2, 4.8, q) * (1 - smooth(13.5, 15.5, q));
-    const bow = smooth(17, 19.5, q) * (1 - smooth(24, 26.4, q));
-    const solo = Math.floor(t / cycle) % 2 ? 1 : -1;
+    // Alone, a bow, then the black one swims across and comes up.
+    const bow = smooth(3.5, 6, q) * (1 - smooth(9, 11, q));
+    const across = smooth(11.2, 14, q) * (1 - smooth(48, 51, q));
+    const up = smooth(14.2, 16.4, q) * (1 - smooth(45, 47.4, q));
+    const own = smooth(12, 13.6, q) * (1 - smooth(47.6, 49.4, q));
+    const heart = smooth(17.4, 20, q) * (1 - smooth(41, 43.5, q));
+    const show = smooth(1, 1.8, q) * (1 - smooth(2.8, 3.6, q));
     const middle = Math.max(dx, -width / 2 + 2.75 * size);
+    const beat = (side) => 0.15 * stroke.part(1, 0.3, side * 0.25);
+    const young = [-1, 1].map((side, i) => {
+      const lag = 0.7 * i;
+      return {
+        side,
+        x: middle + side * size * mix(1.05, meet * 0.46, smooth(26.6, 29, q)),
+        seen: smooth(22 + lag, 23.8 + lag, q) * (1 - smooth(39.5, 41, q)),
+        out: smooth(24.4 + lag, 25.6 + lag, q) * (1 - smooth(37.6 + lag, 39 + lag, q)),
+        copy: smooth(28, 30, q) * (1 - smooth(36, 37.6, q)),
+      };
+    });
+    const apart = mix(1.62, meet, heart),
+      sway = (side) => (1 - heart) * 0.03 * sin(t + side);
     c.drawImage(moon, middle - 310, -430);
     c.drawImage(shore, -1300, level - 158);
     c.globalCompositeOperation = 'lighter';
@@ -157,23 +181,40 @@ export function courtship({ entry, fields, rng, stroke }) {
     }
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
-    for (const side of [-1, 1]) {
-      const own = side === solo ? bow : 0;
-      const apart = mix(2.15, meet, near) + (side === solo ? 0 : 0.5 * bow);
-      const wing = 0.35 + 0.4 * heart - 0.3 * own + 0.15 * stroke.part(1, 0.3, side * 0.25);
-      swan(c, middle + side * size * (apart + (1 - heart) * 0.03 * sin(t + side)), side, heart, own, wing);
-    }
-    const come = smooth(5, 8.6, q) * (1 - smooth(14.2, 18, q)),
-      copy = smooth(8, 9.8, q) * (1 - smooth(13.4, 14.8, q));
-    if (come > 0)
-      for (const side of [-1, 1]) {
-        const x = side * size * mix(3.4, meet * 0.46, come);
-        c.globalAlpha = smooth(0, 0.25, come);
-        swan(c, middle + x, side, copy, 0, 0.3 + 0.5 * copy, 0.46);
+    // Keep the sky without birds: they are painted twice, once as the lake has
+    // them and once as they are.
+    if (sky.canvas.width !== c.canvas.width) sky.canvas.width = c.canvas.width;
+    if (sky.canvas.height !== c.canvas.height) sky.canvas.height = c.canvas.height;
+    sky.drawImage(c.canvas, 0, 0);
+    const paint = (lake) => {
+      const left = middle - size * (apart + sway(-1)),
+        right = middle + size * (apart + sway(1)),
+        wing = 0.35 + 0.4 * heart;
+      const there = lake ? own : 1;
+      if (there > 0) swan(c, left, -1, heart, bow, wing - 0.3 * bow + beat(-1), 0, false, there);
+      if (lake) {
+        const facing = across < 0.5 ? -1 : 1;
+        swan(c, mix(left, right, across), facing, heart, bow, wing + 0.6 * show - 0.3 * bow, 0, true);
+      } else if (up > 0) swan(c, right, 1, heart, 0, wing + beat(1), 0, true, up);
+      for (const { side, x, seen, out, copy } of young) {
+        const shown = lake ? seen : out;
+        if (shown > 0) swan(c, x, side, copy, 0, 0.3 + 0.5 * copy, 0.46, false, shown);
       }
-    c.globalAlpha = 1;
+    };
+    paint(true);
     mirror(c, level, width, height, t, '#1c0b2c', 1.2);
     c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+    c.save();
+    c.beginPath();
+    c.rect(-width, -2 * height, 2 * width, 2 * height + level);
+    c.clip();
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(sky.canvas, 0, 0);
+    c.restore();
+    paint(false);
+    c.restore();
     c.strokeStyle = '#ffc9a8';
     for (let i = 0; i < 5; i++) {
       const p = (0.14 * t + i / 5) % 1;

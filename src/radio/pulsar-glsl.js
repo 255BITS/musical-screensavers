@@ -1,12 +1,41 @@
 import { stageGLSL } from './stage.js';
 import { pieceGLSL } from './hide.js';
 import { long } from './pulsar-dragon.js';
+import { inner, pitch } from './pulsar-way.js';
 
 export const stations = 144;
 export const poleGLSL = /* glsl */ `
-vec3 pole(){
-  float tilt=.5*movement.y+.26*sin(swift*.12);
-  return vec3(-sin(tilt),cos(tilt),0.);
+uniform float slope;
+vec3 pole(){return vec3(-sin(slope),cos(slope),0.);}
+`;
+// The gas and the dragon are one thing. Here is how much gas there is at r: it is
+// drawn off from the rim inwards, and spreads again from the ring it left.
+export const leftGLSL = /* glsl */ `
+uniform vec4 rest;   // outer edge, radius and half width of the new light, how bright its front
+float left(float r){
+  float d=abs(r-rest.y)-rest.z;
+  return max(smoothstep(.55,-.55,r-rest.x),smoothstep(.6,-.6,d)*(1.+rest.w*bell(1.3*d)));
+}
+`;
+// The streams close up into the coils of a serpent, with scales in rows like roof
+// tiles. Gives how light it is here, how far it is gilded, and how solid.
+export const coilGLSL = /* glsl */ `
+uniform vec4 coil;   // how much, how far it has slid, the middle one, how many
+vec3 coils(vec2 q,float r){
+  float a=atan(q.y,q.x)/tau,w=(r-${inner})/${pitch}-a,n=floor(w),y=fract(w)*2.-1.;
+  // Along the middle of a coil, so that every row lies straight across it.
+  float l=tau*(a+n)*(${inner}+.5*${pitch}*(a+n+.5))-coil.y;
+  float c=asin(.99*y)*1.75,x=l*2.5,row=floor(x),f=fract(x);
+  float u=fract(c+.5*mod(row,2.))-.5,e=1.5*u*u,h=f-e;
+  if(h<0.){u=fract(c+.5*mod(row-1.,2.))-.5;h=f+1.-1.5*u*u;}
+  float round=sqrt(max(0.,1.-y*y));
+  // The hole lights the inner side of every coil.
+  float light=(.12+.85*round*round+.6*sat(-y)*round)*mix(.16,1.1,smoothstep(-.05,.8,h));
+  float gilt=exp(-7.*h)*round;
+  float tooth=abs(fract(l*.95)-.5)*2.,crest=smoothstep(.0,.12,y-1.+.62*tooth)*smoothstep(1.,.86,y);
+  light=mix(light*smoothstep(1.,.86,abs(y)),1.15*tooth,crest);
+  light*=1.+.9*pow(.5+.5*sin(l*.55),6.)*(.35+mass.x);
+  return vec3(light,max(gilt,crest*.8),coil.x*smoothstep(.5,-.5,abs(r-coil.z)-coil.w));
 }
 `;
 export const bentGLSL = /* glsl */ `
@@ -38,6 +67,7 @@ ${stageGLSL}
 uniform vec3 inks[4],ember;
 uniform vec4 fire,gulp;
 uniform float lamp;
+varying float gas;   // 0 is flesh, 1 is light
 varying vec3 at,vN,inner;
 varying vec4 tint;   // skin: shade, gold, light, matter
 varying vec4 spot;   // station, part, how much is seen, seed
@@ -48,6 +78,13 @@ float within(){
   float full=fire.y*smoothstep(fire.x+.02,fire.x-.05,f);
   for(int i=0;i<4;i++)full+=1.5*bell((f-gulp[i])*26.)*step(0.,gulp[i])*(1.-gulp[i]);
   return full;
+}
+// The light of the disc at this place, drawn out in threads.
+vec3 thread(float across,float down){
+  float k=noise(vec2(across,down));
+  vec3 c=mix(mix(dye[0],dye[1],.55),mix(dye[1],dye[2],.5),smoothstep(-3.4,.5,at.x));
+  c=mix(c,mix(dye[2],vec3(1.,.95,.88),.3),smoothstep(-.4,3.2,at.x));
+  return c*(.35+1.9*k*k);
 }
 vec3 lit(vec3 n,vec3 v,vec3 base,float gloss,float open){
   vec3 hub=normalize(-at);
@@ -67,7 +104,7 @@ ${common}
 uniform highp sampler2D spine;
 uniform vec4 bearing,crown;  // where the skull points, how wide the jaw; its up, roll of the legs
 uniform float size,second;
-void vertebra(float x,out vec3 c,out mat3 m){
+float vertebra(float x,out vec3 c,out mat3 m){
   float k=clamp(-x/${long}.,0.,1.)*${stations - 1}.;
   int i=min(int(k),${stations - 2});
   float f=k-float(i),g=1.-f;
@@ -79,9 +116,10 @@ void vertebra(float x,out vec3 c,out mat3 m){
   vec3 u=mix(texelFetch(spine,ivec2(i,1),0).xyz,texelFetch(spine,ivec2(i+1,1),0).xyz,f);
   u=normalize(u-t*dot(u,t));
   m=mat3(t,u,cross(t,u));
+  return mix(texelFetch(spine,ivec2(i,0),0).w,texelFetch(spine,ivec2(i+1,0),0).w,f);
 }
 // joint: station, part, sway, seed. The offset from the bone is bent with the part.
-void hang(vec4 joint,vec3 local,vec3 n,out vec3 p,out vec3 N){
+float hang(vec4 joint,vec3 local,vec3 n,out vec3 p,out vec3 N){
   int part=int(joint.y+.5);
   vec3 o=local-vec3(joint.x,0.,0.);
   if(part==2){
@@ -89,13 +127,14 @@ void hang(vec4 joint,vec3 local,vec3 n,out vec3 p,out vec3 N){
     mat2 r=turn(-bearing.w*(1.-.25*joint.z));
     o.xy=r*(o.xy-hinge)+hinge;n.xy=r*n.xy;
   }else if(part==3){
-    float a=.4*sin(1.7*clock+joint.x*.5+joint.w*1.3)-.12;
+    // Legs are held back along the body, as in swimming.
+    float a=.22*sin(1.7*clock+joint.x*.5+joint.w*1.3)-1.4;
     mat2 r=turn(a);
     vec2 hinge=vec2(.3,-.2);
     o.xy=r*(o.xy-hinge)+hinge;n.xy=r*n.xy;
   }
   vec3 c;mat3 m;
-  vertebra(joint.x,c,m);
+  float light=vertebra(joint.x,c,m);
   if(part==1||part==2||part==4){
     vec3 t=normalize(bearing.xyz),u=normalize(crown.xyz-t*dot(crown.xyz,t));
     m=mat3(t,u,cross(t,u));
@@ -110,6 +149,7 @@ void hang(vec4 joint,vec3 local,vec3 n,out vec3 p,out vec3 N){
   o.yz*=1.+swell+.03*mass.x;
   p=c+m*o*size;
   N=m*n;
+  return light;
 }
 ${bentGLSL}
 `;
@@ -124,7 +164,7 @@ void main(){
     q.z+=joint.z*.5*cos(1.5*clock-2.*sqrt(joint.z)+joint.w);
   }
   vec3 p,n;
-  hang(joint,q,normal,p,n);
+  gas=hang(joint,q,normal,p,n);
   spot=vec4(joint.xy,1.,joint.w);
   at=bent(p,second,spot.z);
   vN=n;
@@ -142,6 +182,10 @@ void main(){
   if(dot(n,v)<0.)n=-n;
   int matter=int(tint.w+.5);
   float heat=within();
+  // It comes apart in long shreds that glow at their edges.
+  float shred=noise(vec2(inner.x*.45+3.*spot.w,7.*inner.y+9.*inner.z))*.75+.12;
+  if(matter!=3&&shred<1.15*gas-.02)discard;
+  if(matter==3&&gas>.4)discard;
   vec3 c;
   if(matter==3){
     // The eye: a slit in a disc of gold, under a lid.
@@ -178,6 +222,7 @@ void main(){
     c=lit(n,v,b,.6*open,open);
   }
   if(matter<2)c=c*(1.-.6*sat(heat))+ember*heat*(matter==1?.1*(1.-tint.x):.7);
+  if(gas>.004)c+=thread(7.*inner.y+9.*inner.z,inner.x)*(smoothstep(.2,.0,shred-1.15*gas)+gas);
   gl_FragColor=vec4(max(c,vec3(0.)),1.);
 }
 `;
@@ -186,6 +231,7 @@ ${posed}
 ${pieceGLSL}
 varying vec2 leaf;
 varying vec2 gloss;
+varying float loose;
 void main(){
   vec3 d=way.xyz,n=normalize(face.xyz-d*dot(face.xyz,d));
   float sway=hinge.z;
@@ -201,8 +247,18 @@ void main(){
   }
   vec3 p,N,q,M;
   piece(d,n,p,N);
-  hang(hinge,p,N,q,M);
+  gas=hang(hinge,p,N,q,M);
   spot=vec4(hinge.xy,1.,fract(float(gl_InstanceID)*.618));
+  // Scale by scale it lets go and is drawn out along the way it came.
+  loose=smoothstep(.62*spot.w,.62*spot.w+.38,gas);
+  if(loose>.001){
+    float back=position.y*loose*(3.5+6.*spot.w*spot.w),x=min(hinge.x,0.)+min(foot.x-hinge.x,.5)-back;
+    vec3 around=vec3(0.,normalize(foot.yz+vec2(1.e-3))*min(length(foot.yz),1.3)*(1.+.5*loose*spot.w));
+    vec3 across=vec3(0.,normalize(vec2(-foot.z,foot.y)+vec2(1.e-3)))*position.x*.11*sqrt(1.02-position.y);
+    vec3 far,other;
+    hang(vec4(x,0.,0.,0.),vec3(x,0.,0.)+around+across,around,far,other);
+    q=mix(q,far,loose);M=mix(M,other,loose);
+  }
   at=bent(q,second,spot.z);
   vN=M;
   tint=coat;
@@ -216,6 +272,7 @@ export const coatFragment = /* glsl */ `
 ${common}
 varying vec2 leaf;
 varying vec2 gloss;
+varying float loose;
 void main(){
   if(spot.z<.5)discard;
   vec3 v=normalize(cameraPosition-at),n=normalize(vN);
@@ -243,6 +300,11 @@ void main(){
   c=c*(1.-.5*sat(heat)*(1.-.6*rim))+ember*heat*(1.05*leak+.035);
   vec3 note=chordAt(sat(-spot.x/${long}.),.3);
   c+=base*sat(note.x+.5*note.y)*.8*open;
+  if(loose>.001){
+    float hold=noise(vec2(2.5*s+40.*spot.w,1.7*k+9.*spot.w));
+    if(hold<2.2*gas-1.3)discard;
+    c=mix(c,thread(2.*s+50.*spot.w,3.*k)*(1.3-.7*k),smoothstep(0.,.45,loose));
+  }
   gl_FragColor=vec4(max(c,vec3(0.)),1.);
 }
 `;

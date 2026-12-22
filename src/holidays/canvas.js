@@ -13,6 +13,7 @@ import { celebration } from './canvas-day.js';
 import { courtship } from './paper-courtship.js';
 import { equinox } from './paper-equinox.js';
 import { midnight } from './paper-midnight.js';
+import { paperParlor } from './paper-parlor.js';
 import { woodchuck } from './paper-woodchuck.js';
 import { Movement } from './direction.js';
 import { Paper } from '../transitions/paper.js';
@@ -58,6 +59,10 @@ function background(entry, colors, rng, fields) {
   }
   ctx.globalAlpha = 1;
   if (feasts[entry.name]) return sheet;
+  if (entry.name === 'musicbox') {
+    paperParlor(ctx, rng);
+    return sheet;
+  }
   for (let i = 0; i < 3; i++) {
     ctx.globalAlpha = 0.61 + 0.19 * i;
     ctx.fillStyle = colors[2];
@@ -72,29 +77,6 @@ function background(entry, colors, rng, fields) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
-  if (entry.name === 'musicbox') {
-    for (let i = 0; i < 87; i++) {
-      const x = i * 28,
-        y = 761 + 53 * sin(x * 0.01),
-        h = 123 + 95 * fields[0][i][3];
-      for (let j = 0; j < 4; j++) {
-        const l = y - h + j * h * 0.196,
-          r = h * (0.091 + j * 0.047);
-        ctx.fillStyle = colors[2];
-        ctx.beginPath();
-        ctx.moveTo(x - r, l + h * 0.44);
-        ctx.lineTo(x, l);
-        ctx.lineTo(x + r, l + h * 0.44);
-        ctx.fill();
-        ctx.fillStyle = '#f3ecff55';
-        ctx.beginPath();
-        ctx.moveTo(x - r * 0.85, l + h * 0.36);
-        ctx.lineTo(x, l);
-        ctx.lineTo(x + r * 0.71, l + h * 0.31);
-        ctx.fill();
-      }
-    }
-  }
   ctx.fillStyle = colors[2];
   ctx.fillRect(0, 759, 2400, 241);
   for (let i = 0; i < 1908; i++) {

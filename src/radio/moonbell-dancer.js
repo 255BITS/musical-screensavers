@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { sheet } from './stage.js';
-import { normals } from './ocean.js';
+import { additive, batch, sheet } from './stage.js';
+import { assemble, cut, egg, join, rod, sculpt } from './sculpt.js';
 import { clamp, mix, smooth } from '../random.js';
 
 // The dancer that rises out of the crown of the bell, which is her gown. Her
@@ -17,9 +17,9 @@ const arms = {
     [-0.72, 0.62, 0.05],
   ],
   open: [
-    [0.93, 0.02, 0.3],
-    [0.9, 0.22, 0.3],
-    [0.96, -0.02, 0.2],
+    [0.9, -0.16, 0.3],
+    [0.92, 0.14, 0.34],
+    [0.92, 0.32, 0.2],
   ],
   low: [
     [0.55, -0.78, 0.25],
@@ -85,7 +85,7 @@ const poses = {
 };
 // A dance in phrases. Every step waits for its beat.
 const dance = ['low', 'open', 'crown', 'turn', 'asking', 'arabesque', 'open', 'turn', 'crown', 'curtsy'];
-const bones = { arm: [0.255, 0.235, 0.14], leg: [0.5, 0.5, 0.2] };
+const bones = { arm: [0.265, 0.24, 0.13], leg: [0.5, 0.5, 0.2] };
 
 export class Dancer {
   constructor(hand) {
@@ -147,8 +147,8 @@ export class Dancer {
   pose(fraction) {
     const { now, points } = this;
     const roots = [
-      [0.128, 0.4, 0],
-      [-0.128, 0.4, 0],
+      [0.112, 0.388, -0.008],
+      [-0.112, 0.388, -0.008],
       [0.062, -0.07, 0],
       [-0.062, -0.07, 0],
     ];
@@ -183,173 +183,227 @@ vec3 leaning(vec3 p){
   float k=clamp(p.y/.42,0.,1.6),b=carriage.x;
   return p+vec3(0.,-(1.-cos(b))*p.y*k,sin(b)*p.y*k);
 }
-// Height, half width, half depth, forward.
-vec4 trunk(int i){
-  if(i<=0)return vec4(-.1,.128,.1,0.);
-  if(i==1)return vec4(-.02,.088,.07,0.);
-  if(i==2)return vec4(.05,.08,.062,0.);
-  if(i==3)return vec4(.14,.098,.072,.004);
-  if(i==4)return vec4(.225,.118,.09,.014);
-  if(i==5)return vec4(.29,.121,.094,.018);
-  if(i==6)return vec4(.355,.13,.07,.004);
-  if(i==7)return vec4(.405,.128,.05,-.004);
-  if(i==8)return vec4(.435,.075,.043,-.004);
-  if(i==9)return vec4(.465,.041,.038,0.);
-  if(i==10)return vec4(.52,.033,.034,.004);
-  return vec4(.6,.034,.036,.012);
-}
-vec3 torso(float a,float t){
-  float x=t*11.;
-  int i=int(min(floor(x),10.));
-  float f=x-float(i);
-  vec4 p0=trunk(i-1),p1=trunk(i),p2=trunk(i+1),p3=trunk(i+2);
-  vec4 r=p1+.5*f*(p2-p0+f*(2.*p0-5.*p1+4.*p2-p3+f*(3.*(p1-p2)+p3-p0)));
-  return leaning(vec3(r.y*cos(a),r.x,r.z*sin(a)+r.w));
-}
-vec3 head(float a,float t){
-  // A face with a chin, a brow and a nose, longer at the back.
-  float b=pi*(t-.5);
-  vec3 q=vec3(cos(b)*cos(a),sin(b),cos(b)*sin(a));
-  float low=sat(-q.y);
-  vec3 p=vec3(q.x*(.078-.03*low*low),q.y*.108,q.z*(q.z>0.?.084-.012*low:.094));
-  p.z+=.012*low*step(0.,q.z);
-  p.z+=.016*exp(-sq(q.x*8.))*exp(-sq((q.y+.12)*5.5))*step(0.,q.z);
-  p.z-=.006*exp(-sq((q.y-.12)*8.))*step(0.,q.z);
-  return p;
-}
 vec3 upper(vec3 p){
   // The head follows the neck and tilts.
+  p*=1.06;
   p.xy=turn(carriage.y)*p.xy;
   vec3 neck=leaning(vec3(0.,.56,.01));
   p.yz=turn(-.5*carriage.x)*p.yz;
-  return neck+p+vec3(0.,.1,.014);
+  return neck+p+vec3(0.,.066,.008);
 }
-vec3 bezier(vec3 a,vec3 b,vec3 c,float t){return mix(mix(a,b,t),mix(b,c,t),t);}
+vec3 bent(int limb,float x){
+  x=clamp(x,0.,3.);
+  int i=int(min(x,2.));
+  return mix(joints[4*limb+i],joints[4*limb+i+1],x-float(i));
+}
 vec3 spineOf(int limb,float t){
-  vec3 a=joints[4*limb],b=joints[4*limb+1],c=joints[4*limb+2],d=joints[4*limb+3];
-  // Rounded at the elbow and the wrist.
-  float x=t*3.;
-  if(x<1.35){float k=x/1.35;return bezier(a,b+.12*(b-mix(a,c,.5)),mix(b,c,.35),k);}
-  if(x<1.75)return mix(b,c,x-1.);
-  if(x<2.3)return bezier(mix(b,c,.75),c,mix(c,d,.3),(x-1.75)/.55);
-  return mix(c,d,x-2.);
+  // A dancer has no corners: the elbow and the wrist are arcs.
+  float x=t*3.,w=(limb<2?.62:.26)*smoothstep(0.,.7,x)*smoothstep(3.,2.4,x);
+  return .24*bent(limb,x)+.23*(bent(limb,x-.5*w)+bent(limb,x+.5*w))+.15*(bent(limb,x-w)+bent(limb,x+w));
 }
 vec3 limbAt(int limb,float a,float t){
   vec3 c=spineOf(limb,t),f=normalize(spineOf(limb,min(1.,t+.02))-spineOf(limb,max(0.,t-.02)));
   vec3 s=normalize(cross(f,vec3(.02,.03,1.))),u=cross(s,f);
   float x=t*3.,r,flat_=1.;
   if(limb<2){
-    r=mix(.041,.029,smoothstep(0.,1.,x))+.007*bell((x-1.25)*3.)-.011*smoothstep(1.4,2.,x);
-    r=mix(r,.019*sqrt(max(0.,1.-pow(max(0.,x-2.),3.))),smoothstep(1.9,2.3,x));
-    flat_=mix(1.,.45,smoothstep(2.,2.4,x));
+    r=mix(.036,.0255,smoothstep(0.,1.,x))+.006*bell((x-1.3)*3.)-.0105*smoothstep(1.4,2.,x);
+    r=mix(r,(.0125+.0075*bell((x-2.3)*4.5)-.006*smoothstep(2.4,3.,x))*sqrt(max(0.,1.-pow(max(0.,x-2.),12.))),smoothstep(1.9,2.2,x));
+    flat_=mix(1.,.42,smoothstep(2.,2.4,x));
   }else{
-    r=mix(.083,.041,smoothstep(0.,1.,x))+.013*bell((x-1.32)*3.2)-.017*smoothstep(1.4,2.,x);
+    r=mix(.08,.037,smoothstep(0.,1.,x))+.013*bell((x-1.32)*3.2)-.017*smoothstep(1.4,2.,x);
     r=mix(r,.027*sqrt(max(0.,1.-pow(max(0.,x-2.),4.))),smoothstep(2.,2.35,x));
   }
+  r*=sqrt(max(0.,1.-sq(1.-min(1.,x/.2))));
   return c+r*(s*cos(a)+u*sin(a)*flat_);
-}
-vec3 bodyAt(int n,vec2 uv){
-  float a=tau*fract(uv.x);
-  if(n==0)return torso(a,uv.y);
-  if(n==1)return upper(head(a,uv.y));
-  if(n==2){
-    // Her hair is put up in a knot.
-    float b=pi*(uv.y-.5);
-    return upper(vec3(0.,.075,-.092)+.046*vec3(cos(b)*cos(a),sin(b),cos(b)*sin(a))*(1.+.05*sin(3.*a+9.*uv.y)));
-  }
-  return limbAt(n-3,a,uv.y);
 }
 `;
 
-export function figure(w, pose) {
-  const parts = 7;
-  sheet(
-    w,
-    crew * parts,
-    26,
-    56,
-    /* glsl */ `
-    part=idx%${parts};
-    animal(idx/${parts});
-    vec2 g=vec2(st.x,clamp(st.y,.004,.996));
-    vec3 q=bodyAt(part,g);
-    vec3 a=bodyAt(part,g+vec2(.004,0.))-q,b=bodyAt(part,g+vec2(0.,g.y>.98?-.004:.004))-q;
-    nrm=cross(a,b)*(g.y>.98?-1.:1.);
+const { abs, max } = Math;
+// Trunk and neck: a long waist, small breasts, shoulders that slope.
+const trunk = (x, y, z) => {
+  x = abs(x);
+  let d = egg(x, y, z, 0.03, -0.09, -0.012, 0.088, 0.095, 0.085);
+  d = join(d, rod(x, y * 0.98, z * 1.18, [0, -0.02, 0], [0, 0.1, 0.004], 0.078, 0.066), 0.05);
+  d = join(d, egg(x, y, z, 0, 0.235, 0.004, 0.098, 0.15, 0.072), 0.07);
+  d = join(d, egg(x, y, z, 0.044, 0.262, 0.052, 0.042, 0.045, 0.036), 0.025);
+  d = join(d, rod(x, y, z * 1.15, [0, 0.405, -0.012], [0.112, 0.386, -0.008], 0.03, 0.037), 0.055);
+  d = join(d, rod(x, y, z, [0, 0.4, -0.014], [0, 0.56, 0.004], 0.03, 0.0265), 0.075);
+  // Collar bones, and the hollow over them.
+  d = join(d, rod(x, y, z, [0.018, 0.402, 0.03], [0.1, 0.418, 0.012], 0.007, 0.006), 0.012);
+  return d;
+};
+// Her head, about the root of the skull: x to a side, y up, z ahead.
+const face = (x, y, z) => {
+  x = abs(x);
+  let d = egg(x, y, z, 0, 0.022, -0.012, 0.069, 0.079, 0.084);
+  d = join(d, egg(x, y, z, 0, -0.03, 0.024, 0.049, 0.06, 0.052), 0.045);
+  d = join(d, egg(x, y, z, 0, -0.078, 0.054, 0.017, 0.015, 0.016), 0.03);
+  d = join(d, egg(x, y, z, 0.034, -0.018, 0.048, 0.022, 0.018, 0.02), 0.025);
+  // Eyes lie deep under the brow; the lids are closed.
+  d = cut(d, egg(x, y, z, 0.029, 0.007, 0.083, 0.02, 0.013, 0.015), 0.018);
+  d = join(d, egg(x, y, z, 0.028, 0.004, 0.058, 0.014, 0.01, 0.013), 0.005);
+  d = join(d, rod(x, y, z, [0, 0.014, 0.07], [0, -0.022, 0.088], 0.0065, 0.0075), 0.014);
+  d = join(d, egg(x, y, z, 0.006, -0.026, 0.081, 0.006, 0.005, 0.008), 0.006);
+  d = join(d, egg(x, y, z, 0.006, -0.047, 0.073, 0.012, 0.0042, 0.0075), 0.006);
+  d = join(d, egg(x, y, z, 0, -0.0555, 0.072, 0.0115, 0.005, 0.0075), 0.005);
+  d = join(d, egg(x, y, z, 0.068, -0.004, -0.006, 0.007, 0.019, 0.013), 0.008);
+  // Hair, combed back into a knot.
+  const hair = max(egg(x, y, z, 0, 0.026, -0.016, 0.075, 0.084, 0.088), 0.045 - y + 0.62 * (z + 0.03) - 0.06);
+  d = join(d, hair, 0.006);
+  d = join(d, egg(x, y, z, 0, 0.078, -0.09, 0.04, 0.036, 0.034), 0.012);
+  return d;
+};
+export function* maiden() {
+  const none = () => [0, 0, 0, 0];
+  const body = yield* sculpt(trunk, [-0.17, -0.2, -0.13], [0.17, 0.62, 0.13], 0.0105);
+  const head = yield* sculpt(face, [-0.09, -0.11, -0.14], [0.09, 0.125, 0.11], 0.0052);
+  return [body, head].map((part) => assemble([part], none));
+}
+
+// She is made of what the bell is made of: water that glows at its edge, with
+// canals of light in it, and a heart.
+const glowGLSL = /* glsl */ `
+varying vec3 nrm;
+varying vec3 seen;
+flat varying int part;
+uniform vec4 form;
+`;
+const glass = /* glsl */ `
+  vec3 n=normalize(nrm),v=normalize(cameraPosition-at);
+  if(dot(n,v)<0.)n=-n;
+  float facing=sat(dot(n,v)),rim=pow(1.-facing,2.2);
+  // No edge is lit where a limb grows out of her trunk.
+  if(part>1)rim*=smoothstep(.1,.75,st.y*3.);
+  if(part==0)rim*=1.-.85*bell(length(vec2(abs(seen.x)-.115,seen.y-.388))*17.);
+  if(part==1&&seen.z>-.02)rim*=1.-.9*bell((seen.y-.028-.62*(seen.z+.03))*70.);
+  vec3 key=normalize(vec3(.5,.75,.55));
+  float day=sat(dot(n,key)*.6+.4);
+  float up=part==1?sat((seen.y+.66)*1.15):part==0?sat(seen.y*1.5+.15):.4;
+  vec3 tint=mix(dye[0],dye[1],.35+.5*up);
+  vec3 c=tint*(.2+.46*day*day)+vec3(.62,.8,.84)*.42*day*day*day;
+  c+=mix(dye[1],vec3(.8,1.,1.),.35)*rim*(.85+.4*lightLevel.z);
+  c+=.55*pow(sat(dot(n,normalize(v+key))),46.);
+  float light=0.;
+  if(part==0){
+    // The four horseshoes shine through as her heart, on every beat.
+    float beat_=exp(-2.6*form.w);
+    vec2 h=seen.xy-vec2(0.,.255);
+    float r=length(h),a=atan(h.y,h.x);
+    float petal=bell((r-.036-.012*cos(4.*a))*(150.))+.35*bell(r*20.);
+    c+=dye[2]*petal*(.35+1.1*beat_)*step(0.,seen.z);
+    // The bodice: canals that run together at the waist.
+    float cloth=smoothstep(.325+.022*smoothstep(0.,.05,abs(seen.x)),.3,seen.y);
+    float canal=pow(.5+.5*cos(atan(seen.x,seen.z)*14.+3.*sin(seen.y*17.)),9.);
+    float mesh=pow(.5+.5*cos(seen.y*150.+3.*cos(seen.x*90.)),6.);
+    light=cloth*(.55*canal+.16*mesh)+.9*bell((seen.y-.312-.022*smoothstep(0.,.05,abs(seen.x)))*170.);
+    c+=dye[1]*light*(.6+.7*lightLevel.y+beat_*bell(7.*(seen.y-.3+.5*form.w)));
+  }else if(part==1){
+    float hair=smoothstep(-.012,.004,seen.y-.045+.03-.62*(seen.z+.03)+.02);
+    hair=max(hair,smoothstep(-.02,-.045,seen.z)*smoothstep(-.075,-.055,seen.y));
+    float comb=pow(.5+.5*sin(160.*atan(seen.x,seen.y+.1)+60.*seen.z),3.);
+    c=mix(c,mix(dye[2],vec3(1.,.86,.74),.35)*(.16+.6*day*(.4+.6*comb))+dye[1]*rim*.8,hair*.85);
+    vec2 e=vec2(abs(seen.x)-.029,seen.y-.001);
+    float front=step(.045,seen.z);
+    // Lashes, brows and lips are drawn in shadow and in rose.
+    float lash=bell((e.y+.0035-9.*e.x*e.x)*520.)*smoothstep(.0175,.013,abs(e.x));
+    float brow=bell((e.y-.021+7.*sq(e.x-.002))*430.)*smoothstep(.021,.012,abs(e.x));
+    float lips=smoothstep(.0085,.0055,length(vec2(seen.x*.62,seen.y+.051)))*front;
+    c*=1.-front*(.86*lash+.5*brow);
+    c=mix(c,dye[2]*(.45+.5*day),lips*.7);
+    c+=dye[2]*.14*front*bell(length(vec2(abs(seen.x)-.038,seen.y+.021))*60.);
+  }else{
+    // Canals of light run down her limbs.
+    float t=st.y*3.;
+    float run=pow(.5+.5*sin(5.*t-5.*swift+float(part)),6.);
+    light=pow(.5+.5*cos(tau*st.x*3.+1.4*sin(4.*t)),10.);
+    c+=dye[1]*light*(.24+.75*run);
+    if(part>4){
+      float shoe=smoothstep(1.98,2.03,t);
+      float band=(bell(9.*sin(28.*t+tau*st.x))+bell(9.*sin(28.*t-tau*st.x)))*smoothstep(1.62,1.68,t)*(1.-shoe);
+      c=mix(c,dye[2]*(.16+.7*day)+rim*.4,.85*sat(shoe+band));
+    }
+  }
+  float solid=sat(.5+.35*day*day+.6*rim+light*.3);
+  // While she forms she is only light.
+  solid*=smoothstep(.1,.9,paint.z);
+  c*=alpha>0.?.72:1.;
+  gl_FragColor=vec4(c,solid);
+`;
+
+export function figure(w, pose, [body, head]) {
+  const code = pose + bodyGLSL;
+  const settle = /* glsl */ `
     // She grows out of the crown.
     float out_=smoothstep(.15,.92,gown);
     vec3 seed=vec3(q.xz*.12,0.).xzy+vec3(0.,.02,0.);
-    q=mix(seed,q,out_);
-    seen=part==1?head(tau*st.x,g.y):bodyAt(part,g);
-    p=place(q);
-    nrm=place(q+normalize(nrm+1e-9)*.01)-p;
+    vec3 grown=mix(seed,q,out_);
+    p=place(grown);
+    nrm=place(grown+normalize(nrm+1e-9)*.01)-p;
     paint=vec3(st,out_);
-    alpha=float(idx/${parts});
     if(gown<.02)p=vec3(0.,0.,1e5);
+  `;
+  const solid = (geometry, n) => /* glsl */ `
+    part=${n};
+    maid=true;
+    animal(idx);
+    seen=position;
+    vec3 q=${n ? 'upper(position)' : 'leaning(position)'};
+    nrm=${n ? 'upper(position+.01*normal)' : 'leaning(position+.01*normal)'}-q;
+    alpha=float(idx);
+    ${settle}
+  `;
+  const limb = /* glsl */ `
+    part=idx%4+3;
+    maid=true;
+    animal(idx/4);
+    vec2 g=vec2(st.x,clamp(st.y,.004,.996));
+    float around=tau*fract(g.x);
+    vec3 q=limbAt(part-3,around,g.y);
+    vec3 a=limbAt(part-3,around+.03,g.y)-q,b=limbAt(part-3,around,g.y+(g.y>.98?-.004:.004))-q;
+    nrm=cross(a,b)*(g.y>.98?-1.:1.);
+    seen=q;
+    alpha=float(idx/4);
+    ${settle}
+  `;
+  // First her depth, then her light, so that no far side shows through.
+  for (const only of [true, false]) {
+    const options = {
+      code,
+      fragmentCode: glowGLSL,
+      order: only ? -4 : -3,
+      fragment: only ? 'if(paint.z<.5)discard;gl_FragColor=vec4(0.);' : glass,
+      material: only ? { colorWrite: false } : { transparent: true, depthWrite: false },
+    };
+    batch(w, body, crew, solid(body, 0), options);
+    batch(w, head, crew, solid(head, 1), options);
+    sheet(w, 4 * crew, 20, 64, limb, options);
+  }
+  // Loose strands of her hair, the same threads as at the rim of the bell.
+  sheet(
+    w,
+    54,
+    1,
+    40,
+    /* glsl */ `
+    maid=true;
+    animal(0);
+    float n=float(idx),k=st.y,lot=fract(n*.618034);
+    float a=1.5*pi+1.15*(2.*fract(n*.7548)-1.);
+    vec3 root=vec3(.06*cos(a),.04-.09*fract(n*.381),-.03-.05*abs(sin(a)));
+    float long_=.45+.5*lot;
+    // It leaves the head, falls and drifts; in a turn it flies.
+    vec3 out_=normalize(vec3(cos(a)*.8,.25,-.7-.4*lot));
+    vec3 curve=out_*(.1+.3*whirl.y)*(1.-exp(-4.*k))-vec3(0.,(1.-.72*whirl.y)*long_*pow(k,1.25),0.)+out_*vec3(1.,0.,1.)*k*long_*(.18+.7*whirl.y);
+    curve.x+=k*(.075*sin(6.5*k-2.1*swift+n)+.05*D.x);
+    curve.z+=k*(.075*cos(5.7*k-1.7*swift+1.7*n));
+    vec3 q=upper(root)+curve;
+    q.xz=turn(.9*whirl.z*k*k)*q.xz;
+    p=place(q);
+    p.xy+=(2.*st.x-1.)*.0115*size*(1.-.6*k)*normalize(vec2(-curve.y,curve.x)+1e-4);
+    float fire=bell(9.*(k-fract(.4*swift+lot)));
+    paint=mix(dye[2],dye[1],sat(.35+.9*k));
+    alpha=(.16+.4*fire)*smoothstep(0.,.3,k)*(1.-smoothstep(.55,1.,k))*smoothstep(.75,1.,gown);
   `,
-    {
-      code: pose + bodyGLSL,
-      fragmentCode: /* glsl */ `
-      varying vec3 nrm;
-      varying vec3 seen;
-      flat varying int part;
-      ${normals}
-    `,
-      order: 1,
-      fragment: /* glsl */ `
-      vec3 n=normalize(nrm),v=normalize(cameraPosition-at);
-      if(dot(n,v)<0.)n=-n;
-      float rim=pow(1.-sat(dot(n,v)),2.4);
-      vec3 key=normalize(vec3(.45,.8,.5));
-      float day=sat(dot(n,key)*.65+.35);
-      vec3 pearl=mix(vec3(1.,.78,.68),dye[2],.16);
-      vec3 skin=pearl*(.16+.62*day)+dye[0]*.12*(1.-day);
-      float shine=.3*pow(sat(dot(n,normalize(v+key))),40.);
-      if(part==0){
-        // The bodice, with a neckline like a heart.
-        float cut=.318+.03*smoothstep(.0,.07,abs(seen.x))-.09*smoothstep(.0,.05,-seen.z);
-        float cloth=smoothstep(.004,-.004,seen.y-cut);
-        float lace=pow(.5+.5*cos(seen.x*260.),2.)*pow(.5+.5*cos(seen.y*190.+2.*cos(seen.x*130.)),2.);
-        float seams=bell(180.*(abs(seen.x)-.052-.1*sq(seen.y-.2)))+bell(260.*seen.x);
-        vec3 silk=mix(dye[0],dye[1],sat(.35+seen.y*1.6))*(.13+.5*day)+dye[1]*(.4*lace+.35*seams)*(.35+.6*lightLevel.y);
-        silk+=dye[2]*bell(150.*(seen.y-cut))*1.1;
-        skin=mix(skin,silk,cloth);
-        shine*=1.+2.*cloth;
-      }else if(part==1){
-        vec3 q=seen/vec3(.078,.108,.09);
-        float front=smoothstep(.1,.35,q.z);
-        // Closed eyes, brows, lips and a little color in the cheeks.
-        vec2 e=vec2(abs(q.x)-.4,q.y-.02);
-        float lid=bell(26.*(e.y+.11-.62*sq(e.x)*2.))*smoothstep(.27,.2,abs(e.x));
-        float brow=bell(24.*(e.y-.26+.5*sq(e.x+.05)*2.))*smoothstep(.3,.2,abs(e.x));
-        float lips=bell(17.*(q.y+.555+.05*cos(q.x*14.)))*smoothstep(.26,.12,abs(q.x));
-        float cheek=bell(5.*length(vec2(abs(q.x)-.5,q.y+.27)));
-        skin=mix(skin,vec3(.16,.035,.05),front*sat(.95*lid+.5*brow));
-        skin=mix(skin,vec3(.85,.1,.13)*(.4+.6*day),front*.85*lips);
-        skin+=vec3(.35,.05,.05)*front*cheek*day;
-        // Hair, combed back.
-        float hair=smoothstep(-.03,.03,q.y-.47+1.4*max(0.,.25-q.z)+.2*sq(q.x));
-        hair=max(hair,smoothstep(.05,-.08,q.z+.1)*smoothstep(-.75,-.55,q.y));
-        float comb=.5+.5*sin(70.*q.x+14.*q.y);
-        vec3 locks=mix(dye[2]*.16,dye[2]*.62,comb)*(.35+.8*day)+dye[2]*.3*rim;
-        skin=mix(skin,locks,hair);
-        skin+=dye[1]*1.4*bell(16.*(q.y-.55+.2*sq(q.x)))*step(0.,q.z)*(.3+.7*pow(.5+.5*cos(40.*q.x),4.));
-      }else if(part==2){
-        float comb=.5+.5*sin(200.*seen.x+160.*seen.y+80.*seen.z);
-        skin=mix(dye[2]*.16,dye[2]*.62,comb)*(.35+.8*day);
-      }else if(part>4){
-        // Stockings, and the ribbons of the shoes.
-        float t=st.y*3.;
-        skin=mix(skin,mix(dye[0],dye[1],.5)*(.08+.34*day),.72);
-        float shoe=smoothstep(1.98,2.03,t);
-        float band=(bell(9.*(sin(2.*t*14.+tau*st.x)))+bell(9.*(sin(2.*t*14.-tau*st.x))))*smoothstep(1.62,1.68,t)*(1.-shoe);
-        skin=mix(skin,dye[2]*(.2+.7*day),sat(shoe+band));
-      }
-      vec3 c=skin+shine+rim*(dye[1]*.75+.12)*(.8+.5*lightLevel.z);
-      // While she forms she is only light.
-      c=mix(dye[1]*(.4+rim),c,smoothstep(.55,1.,paint.z));
-      c*=alpha>0.?.62:1.;
-      gl_FragColor=vec4(c,1.);
-    `,
-    },
+    { code, material: additive },
   );
 }

@@ -154,12 +154,13 @@ const profile = [
   [0.334, 0.095, 1],
   [0.355, 0.06, 1],
   [0.374, 0.085, 1],
-  [0.392, 0.155, 1],
-  [0.406, 0.155, 0.95],
-  [0.42, 0.075, 0.5],
-  [0.434, 0.165, 0],
-  [0.448, 0.185, 0],
-  [0.466, 0.125, 0],
+  [0.391, 0.143, 1],
+  [0.405, 0.163, 0.97],
+  [0.418, 0.158, 0.85],
+  [0.4325, 0.122, 0.45],
+  [0.445, 0.168, 0],
+  [0.457, 0.18, 0],
+  [0.474, 0.142, 0],
   [0.49, 0.095, 0],
   [0.508, 0.12, 0],
   [0.52, 0.27, 0],
@@ -178,7 +179,16 @@ const profile = [
   [0.98, -0.45, 0],
   [1, -0.72, 0],
 ];
-export function vase(open, near) {
+// The same line as a function of the height: how far the face reaches there.
+export function front(y) {
+  let i = 0;
+  while (i < profile.length - 2 && profile[i + 1][0] < y) i++;
+  const q = clamp((y - profile[i][0]) / (profile[i + 1][0] - profile[i][0]));
+  return mix(profile[i][1], profile[i + 1][1], q);
+}
+// Where the lips meet.
+export const lips = 0.4325 * face.high;
+export function vase(open, near, tilt = 0) {
   const points = [
     [rim, 0],
     [2.2, 0.01],
@@ -188,13 +198,14 @@ export function vase(open, near) {
   for (const [y, reach, jaw] of profile) {
     const drop = 0.036 * open * jaw;
     // The corner of the mouth goes back as the lips part.
-    const lips = 1 - smooth(0, 0.02, Math.abs(y - 0.42));
+    const part = 1 - smooth(0, 0.015, Math.abs(y - 0.4325));
     points.push([
-      max(0.05, face.gap - near - reach + open * (0.3 * lips + 0.05 * jaw)),
+      max(0.02, face.gap - near - reach - tilt * (lips - face.high * y) + open * (0.2 * part + 0.05 * jaw)),
       face.foot + face.high * (y - drop),
     ]);
   }
-  points.push([1.1, 3.77], [0.6, 3.66], [0.02, 3.62]);
+  const top = points.at(-1)[0];
+  points.push([0.85 * top, 3.77], [0.5 * top, 3.66], [0.02, 3.62]);
   return through(points);
 }
 
@@ -220,6 +231,7 @@ export class Liquid {
     this.level = 0;
     this.open = 0;
     this.close = 0;
+    this.tilt = 0;
     this.vase = 0;
     this.climb = 0;
     this.time = 0;
@@ -260,9 +272,12 @@ export class Liquid {
     this.climb += dt * (0.5 + 1.1 * this.level) * this.hand;
     for (const key in this.view)
       this.view[key] += (Number(this.act === key) - this.view[key]) * -Math.expm1(-dt * 0.95);
-    // After a while they lean over to each other.
-    this.close = 0.13 * ease((rare - 10) / 2) + 0.012 * punch[0];
-    const goal = shapes[this.act] ?? vase(this.open, this.close);
+    // After a while they lean over to each other, tilt their heads, and the
+    // vase that was between them is no more than a thread.
+    const kiss = ease((rare - 11) / 2.6);
+    this.tilt = 0.42 * kiss;
+    this.close = 0.335 * kiss + 0.012 * punch[0] * (1 - kiss);
+    const goal = shapes[this.act] ?? vase(this.open * (1 - kiss), this.close, this.tilt);
     const q = this.since / 3.4;
     for (let k = 0; k < steps; k++) {
       // The magnet pulls the middle first and the rest comes after it.
@@ -344,7 +359,8 @@ export class Liquid {
       up += 0.45 * note * smooth(0.4, 0.1, far);
       if (act === 'tower')
         up =
-          smooth(0.1, 0.4, height) * (0.55 + 0.6 * wave + 0.5 * note) + 0.5 * wave * smooth(0.4, 0.1, height);
+          smooth(0.1, 0.4, height) * (0.38 + 0.6 * wave + 0.42 * note) +
+          0.5 * wave * smooth(0.4, 0.1, height);
       if (act === 'ball') {
         const on = smooth(0.6, 0.95, height);
         // The bass belongs to the crown of the head, which must stay round.
@@ -363,7 +379,7 @@ export class Liquid {
         const wall = exp(-(((radius - 1.76) / 0.2) ** 2)) * smooth(0.3, 0.9, height);
         up = wall * (1.5 + 1 * wave + 1.1 * bands[1]) + (1 - wall) * 0.55 * wave * smooth(0.9, 0.5, height);
       }
-      if (act === 'vase') up = 0.9 * wave * smooth(1.45, 1.8, radius);
+      if (act === 'vase') up = 0.9 * wave * smooth(1.45, 1.8, radius) * smooth(0.6, 0.3, height);
       up *= mix(0.45, 1, settled) * quiet * smooth(rim, rim - 0.25, radius);
       // Follow quickly up, slowly down: iron remembers.
       const was = this.last[out];

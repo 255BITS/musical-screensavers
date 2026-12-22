@@ -9,13 +9,14 @@ import { Tale, boughGLSL, nest } from './pendulum-tale.js';
 import { Wings, wingGLSL } from './pendulum-wings.js';
 import { airGLSL, garden } from './pendulum-garden.js';
 
+const great = 2; // the wings that the swarm puts together
 const row = /* glsl */ `
 uniform vec4 ball[${count}];   // place and size
 uniform vec4 way[${count}];    // where it points, how far it is skin and not lacquer
 uniform vec4 state[${count}];  // how flat, its thread, its note, 0
 uniform vec4 fly;              // place and size
 uniform vec4 bank;             // roll, pitch, yaw, how far the wings are open
-uniform vec4 beatOf;           // where the wings are in their beat, which wings, spent, 0
+uniform vec4 beatOf;           // where the wings are in their beat, which wings, spent, how far they are there
 vec3 hueOf(float x){
   vec3 c=mix(dye[0],dye[1],smoothstep(0.,.5,x));
   return mix(c,dye[2],smoothstep(.5,1.,x));
@@ -85,14 +86,23 @@ export const pendulum = gradual(function* (models, seed) {
       const away = rare && smooth(0.4, 1, age - 0.035 * i) * smooth(17.7, 16.9, age - 0.03 * i);
       u.ball.value[i].set(...b.at, b.size * (1 - away));
       u.way.value[i].set(...b.way, b.skin);
-      u.state.value[i].set(b.flat, b.thread, now.push[i], 0);
+      u.state.value[i].set(b.flat, b.thread * (1 - away), now.push[i], 0);
     });
     const { fly } = tale;
-    u.fly.value.set(...fly.at, fly.size);
-    u.bank.value.set(fly.roll, fly.pitch, fly.yaw, fly.open);
-    u.beatOf.value.set(fly.phase, tale.wings.kind, fly.spent, 0);
+    if (rare) {
+      // The great one: first only a place for each of the swarm, then itself.
+      u.fly.value.set(0.2 * Math.sin(0.5 * age), 0.3 + 0.2 * Math.sin(2.1 * age + 2.4), 1.9, 0.87);
+      u.bank.value.set(0.07 * Math.sin(0.6 * age), -0.12, 0.3 * Math.sin(0.5 * age), 1);
+      const whole = smooth(9, 10.8, age) * smooth(15.2, 13.9, age);
+      u.beatOf.value.set(2.1 * age, great, 0, whole);
+      wings(whole > 0 ? great : -1);
+    } else {
+      u.fly.value.set(...fly.at, fly.size);
+      u.bank.value.set(fly.roll, fly.pitch, fly.yaw, fly.open);
+      u.beatOf.value.set(fly.phase, tale.wings.kind, fly.spent, 1);
+      wings(fly.size > 0.002 ? tale.wings.kind : -1);
+    }
     u.shell.value.set(...tale.shell(t));
-    wings(fly.size > 0.002 ? tale.wings.kind : -1);
     tale.camera(t, view);
     // Never quite still, and further out for the swarm.
     const back = smooth(0, 4, age) * smooth(19, 15, age),
@@ -447,6 +457,8 @@ function butterfly(w) {
         varying vec2 flat2;
         varying float vSide;
         void main(){
+          // It spreads from the body to the hem.
+          if(vLook.x>beatOf.w*1.12-.1*noise(flat2*3.))discard;
           vec3 n=normalize(nn),v=normalize(cameraPosition-at);
           if(dot(n,v)<0.)n=-n;
           float shine=pow(sat(dot(reflect(-v,n),normalize(vec3(-.2,.35,1.)))),3.);
@@ -517,26 +529,33 @@ function butterfly(w) {
 // Now and then all twenty-four open at once. They fly up as one wave, a river
 // of wings follows them, and together they are one great butterfly.
 function* swarm(w, seed) {
-  const each = 34,
+  const each = 9,
     n = count * each;
   const rng = random(seed ^ 0x5ca1e);
   const small = new T.InstancedBufferGeometry().copy(new Wings(1).geometry(4, 22));
-  const great = new Wings(2);
+  const wings = new Wings(great);
   small.instanceCount = 2 * n;
-  const seat = new Float32Array(4 * 2 * n);
+  const seat = new Float32Array(4 * 2 * n),
+    taken = [[], []];
+  // Each sits as far from the others of its side as it can.
   for (let i = 0; i < n; i++) {
-    const leads = i < count,
-      spot = great.spot(i % count);
-    let wing = spot.wing + 0.8,
-      place = [spot.x, spot.y];
-    if (!leads) {
-      // Evenly over the wings: more of them further out.
-      const s = 0.06 + 0.94 * rng() ** 0.55;
-      wing = rng() < 0.62 ? 0 : 1;
-      place = great.at(wing, s, 0.06 + 0.86 * rng());
-      wing += 0.99 * s;
+    const spot = wings.spot(i % count);
+    let best = [spot.x, spot.y, spot.wing + 0.99 * spot.s, spot.t],
+      side = spot.side;
+    if (i >= count) {
+      side = i % 2 ? 1 : -1;
+      let gap = -1;
+      for (let k = 0; k < 14; k++) {
+        const wing = +(rng() > 0.58),
+          s = 0.1 + 0.86 * Math.sqrt(rng()),
+          t = 0.08 + 0.82 * rng(),
+          [x, y] = wings.at(wing, s, t);
+        const free = Math.min(...taken[+(side > 0)].map((p) => Math.hypot(p[0] - x, p[1] - y)));
+        if (free > gap) [gap, best] = [free, [x, y, wing + 0.99 * s, t]];
+      }
     }
-    for (let k = 0; k < 2; k++) seat.set([spot.side * place[0], place[1], wing, rng()], 4 * (2 * i + k));
+    taken[+(side > 0)].push(best);
+    for (let k = 0; k < 2; k++) seat.set([side * best[0], ...best.slice(1)], 4 * (2 * i + k));
   }
   yield;
   small.setAttribute('seat', new T.InstancedBufferAttribute(seat, 4));
@@ -553,57 +572,56 @@ function* swarm(w, seed) {
       varying vec3 at,nn,vLook;
       varying vec2 flat2,shade;
       varying float vSide,glow;
-      // Up from the row, round over the bough and back in front of it.
-      vec3 river(float s,float k,float j){
-        float x=(k-11.5)*.55;
-        vec3 a=vec3(x,-1.7,0.);
-        float turn2=1.35*s-.11*k;
-        vec3 b=vec3(6.1*sin(turn2),.1+2.3*sin(turn2*2.+.6),1.8+2.2*cos(turn2));
-        b+=.62*vec3(sin(j*7.),cos(j*11.),sin(j*13.))*(.3+.7*step(.5,j));
+      // Up from the row, round over the bough and back in front of it, with room
+      // for every pair of wings.
+      vec3 river(float s,float k,vec3 h){
+        vec3 a=vec3((k-11.5)*.55,-1.7,0.);
+        float turn2=1.25*s-.13*k-.5*h.x;
+        vec3 b=vec3(6.4*sin(turn2),.2+2.1*sin(turn2*2.+.6),1.6+2.*cos(turn2));
+        b+=(h-.5)*vec3(3.6,3.4,3.2)+.18*sin(vec3(2.3,3.1,1.9)*s+h*40.);
         return mix(a,b,smoothstep(0.,1.6,s));
-      }
-      vec3 seatOf(float t){
-        float beat2=2.1*t,a=.16+.42*sin(beat2-.17*abs(seat.x)-.35*floor(seat.z));
-        vec3 q=vec3(sign(seat.x)*abs(seat.x)*cos(a),seat.y+.35+.2*sin(beat2),abs(seat.x)*sin(a));
-        q.xz=turn(.3*sin(.5*t))*q.xz;
-        return q*.86+vec3(0.,-.1,1.9);
       }
       void main(){
         float i=floor(float(gl_InstanceID)/2.),side=mod(float(gl_InstanceID),2.)*2.-1.;
         float k=mod(i,${count}.),j=floor(i/${count}.),t=omen.y;
-        float late=.035*k+.028*j;
-        float s=max(0.,t-.3-late);
-        float form=smoothstep(5.+.02*k+.02*j,8.+.02*k+.02*j,t);
-        float back=smoothstep(14.6+.03*k,17.9+.03*k,t);
-        vec3 c=mix(river(s,k,seat.w*step(.5,j)),seatOf(t),form);
-        vec3 c1=mix(river(s+.1,k,seat.w*step(.5,j)),seatOf(t+.1),form);
-        float size=.125*smoothstep(0.,.8,s)*(j<.5?1.6:.75+.5*seat.w);
+        vec3 h=j<.5?vec3(.5):vec3(hash21(vec2(i,1.)),hash21(vec2(i,2.)),hash21(vec2(i,3.)));
+        float s=max(0.,t-.3-.035*k-.1*j);
+        float form=smoothstep(4.8+.02*k+.06*j,7.6+.02*k+.06*j,t);
+        float back=smoothstep(14.4+.03*k,17.9+.03*k,t);
+        // Its place on the wing of the great one.
+        float half2=sign(seat.x),reach=fract(seat.z)/.99,a2=raised(abs(seat.x),floor(seat.z),beatOf.x,1.);
+        vec3 spot=vec3(seat.x*cos(a2),seat.y,abs(seat.x)*sin(a2)+.06);
+        vec3 seated=fly.xyz+flown(spot)*fly.w;
+        vec3 c0=river(s,k,h),d=river(s+.1,k,h)-c0;
+        vec3 c=mix(c0,seated,form);
+        float size=mix(.062+.03*h.y,.043,form)*smoothstep(0.,.8,s)*(j<.5?1.35:1.);
+        // They melt into it as it spreads, and leave it from the hem inward.
+        size*=1.-smoothstep(reach-.12,reach+.02,beatOf.w*1.08-.02);
         if(j<.5){
           // The first of them come home and close their wings.
           c=mix(c,ball[int(k)].xyz,back);
           size*=1.-smoothstep(.7,1.,back);
         }else{
-          vec3 off=vec3((seat.w-.5)*26.,9.+6.*seat.w,-12.*seat.w);
-          c+=off*back*back;
+          c+=vec3((h.x-.5)*26.,9.+6.*h.y,-12.*h.z)*back*back;
           size*=1.-back;
         }
         if(t<0.||omen.x<=0.)size=0.;
-        float phase=9.*clock+k*.5+seat.w*tau*step(.5,j);
-        float a=mix(raised(position.x,look.z,phase,1.),.35+.3*sin(phase),form);
+        float phase=(9.+2.*h.z)*clock+k*.5+h.x*tau;
+        float a=mix(raised(position.x,look.z,phase,1.),.2+.24*sin(phase),form);
         vec3 q=vec3(side*position.x*cos(a),position.y,position.x*sin(a));
         vec3 dn=vec3(-side*sin(a),0.,cos(a));
-        // Nose first along the river, then all one way.
-        vec3 d=c1-c;
-        float lean2=clamp(d.x*2.2,-1.1,1.1)*(1.-form);
+        // Nose first along the river, then side by side on the wing.
+        float lean2=mix(clamp(d.x*2.2,-1.1,1.1)+(h.y-.5)*.8,half2*.3,form);
         q.xy=turn(-lean2)*q.xy;dn.xy=turn(-lean2)*dn.xy;
-        q.yz=turn(.35)*q.yz;dn.yz=turn(.35)*dn.yz;
+        q.yz=turn(.35*(1.-form))*q.yz;dn.yz=turn(.35*(1.-form))*dn.yz;
+        mat3 lie=mat3(cos(a2),0.,half2*sin(a2),0.,1.,0.,-half2*sin(a2),0.,cos(a2));
+        q=mix(q,flown(lie*q),form);dn=mix(dn,flown(lie*dn),form);
         at=c+q*size;
         nn=dn;flat2=position.xy;vLook=look;vSide=side;
-        glow=form<.5?k/23.:mix(k/23.,(seat.x*.107+.5),form);
+        glow=mix(k/23.,mix(.5+.08*half2,rowOf(vec3(reach,seat.w,floor(seat.z)),half2),smoothstep(.05,.8,reach)),form);
         // Together they have the dark hem and the pale eyes of a single wing.
-        float place=fract(seat.z);
-        vec2 e=vec2(abs(seat.x),seat.y)-(seat.z<1.?vec2(3.2,2.2):vec2(2.2,-1.4));
-        shade=form*vec2(j<.5?0.:smoothstep(.8,.86,place),smoothstep(.62,.5,length(e)));
+        vec2 e=vec2(abs(seat.x),seat.y)-(seat.z<1.?vec2(3.15,1.95):vec2(2.3,-1.35));
+        shade=form*vec2(j<.5?0.:smoothstep(.8,.86,reach),smoothstep(.75,.6,length(e)));
         gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
       }
     `,

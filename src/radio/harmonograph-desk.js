@@ -201,7 +201,7 @@ export function machine(w) {
       vec3 seen=mix(room(r,0.)*1.5,vec3(.5,.44,.34)*lampAt(at),smoothstep(.05,-.35,r.y))+vec3(1.,.85,.6)*(.9*smoothstep(.75,.98,dot(r,l))+.12*to);
       vec3 c=brass*(seen+.05)*(.85+.2*noise(vec2(piece.y*piece.w*40.,3.)));
       if(int(piece.x+.5)==1){
-        vec3 ink=inks[int(mod(piece.z,3.)+.5)];
+        vec3 ink=inks[int(mod(floor(piece.z+.5),3.))];
         if(piece.y>.26){c=lamplit(ink*(.18+.7*to),at)+seen*.12+vec3(1.,.95,.85)*pow(sat(dot(n,h)),90.);
           if(abs(piece.y-.82)<.012)c=brass*(seen+.1);}
         else if(piece.y<.035)c=lamplit(ink*.5,at);

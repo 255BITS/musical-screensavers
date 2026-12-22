@@ -6,11 +6,12 @@ import { city } from './midnight-city.js';
 import { radius, skyClock } from './midnight-dial.js';
 import { climbs, flock, follow, row } from './midnight-flock.js';
 import { hues, night, shells } from './midnight-shells.js';
-import { apex, breaks, stand, tower } from './midnight-tower.js';
+import { apex, breaks, dial, stand, tower } from './midnight-tower.js';
 import { frame, stage, titles } from './stage.js';
 
 const { sin, cos } = Math;
-const never = 1e9;
+const never = 1e9,
+  show = 11; // seconds of finale once the clock in the sky lets go
 
 // The windows of the town count down. At midnight the clock tower takes off,
 // becomes the first firework, and the twelve strokes are twelve shells: a
@@ -45,7 +46,7 @@ export function midnight(models, seed, showTitle, edition) {
   const forced = MIDWINTER_QA && globalThis.midwinterOmen;
   const golden = [1, 0.5, 0.11];
   let round = 0,
-    act = 'count',
+    act = day ? 'rest' : 'count',
     left = 9,
     ticked = 0, // when the last number came
     zero = never, // midnight
@@ -57,8 +58,9 @@ export function midnight(models, seed, showTitle, edition) {
     wanted = false,
     rare = Boolean(forced),
     last = -9,
-    volley = 0;
-  const say = { words: '9', spell: 1, dance: 0, sleep: 0, tint: golden };
+    volley = 0,
+    finale = 0;
+  const say = { words: day ? null : '9', spell: day ? 0 : 1, dance: 0, all: 0, sleep: 0, tint: golden };
   const cascade = (at) => w.models.nets.cascade.sample(rng, 0.22, at);
   const v = cascade();
 
@@ -76,6 +78,7 @@ export function midnight(models, seed, showTitle, edition) {
     zero = t;
     hours = 0;
     met = falls = never;
+    finale = 0;
     fire.clear();
   }
   // One of the last evenings of the old year ends for real.
@@ -86,6 +89,48 @@ export function midnight(models, seed, showTitle, edition) {
     w.date.getHours() === 23 &&
     w.date.getMinutes() > 56;
 
+  // Two fans of comets from the quay, the same on either side.
+  function fans(t, out, size, ink) {
+    for (const s of [-1, 1])
+      fire.fire(t, [s * out, 0.7, -10.2], {
+        size,
+        style: 5,
+        ink: ink % hues,
+        life: 2.7,
+        power: 0.6,
+        light: 0.25,
+      });
+  }
+  // One chord of the finale: low, middle and high at once, the high one double.
+  function chord(t, k) {
+    cascade(v);
+    const s = k % 2 ? 1 : -1,
+      ink = k * 3 + round;
+    fans(t, [9.5, 14, 11.5][k % 3], 8.5 + v[0], ink + 1);
+    if (k % 4 === 0) {
+      fire.fire(t, apex, { size: 13, style: 2, ink: 7, life: 5.4, power: 1.15, light: 0.42 });
+      fire.fire(t, apex, { size: 7.5, style: 0, ink: ink + 2, life: 3, power: 1.1, light: 0.3 });
+      return;
+    }
+    const at = [s * (7.5 + 2 * v[1]), 12 + 1.4 * v[2], -13];
+    fire.fire(t, at, { size: 9.6, style: 0, ink, life: 3.8, power: 1.1, light: 0.4 });
+    fire.fire(t, at, {
+      size: 5.4,
+      style: k % 3 === 0 ? 3 : 0,
+      ink: ink + 4,
+      life: 3.2,
+      power: 1.1,
+      light: 0.25,
+    });
+    fire.fire(t, [-s * (11.5 + 1.5 * v[3]), 7.4 + v[4], -14], {
+      size: 7,
+      style: k % 3 === 1 ? 2 : 0,
+      ink: ink + 5,
+      life: 3.6,
+      light: 0.35,
+    });
+  }
+
   function salvo(t, strong) {
     cascade(v);
     const calmer = w.caption > 0.05;
@@ -93,12 +138,14 @@ export function midnight(models, seed, showTitle, edition) {
     const wide = calmer ? -5 - 6 * clamp(0.5 + 0.5 * v[4]) : side * (3 + 8 * clamp(0.5 + 0.5 * v[4]));
     const style = volley % 5 === 3 ? 2 : volley % 7 === 5 ? 3 : volley % 3 === 1 ? 1 : 0;
     fire.fire(t, [wide, 9.5 + 2.6 * v[5], -13 + 1.5 * v[1]], {
-      size: (style === 2 ? 7 : 5.2) + 1.1 * v[2] + 1.1 * strong,
+      size: (style === 2 ? 8 : 6.4) + 1.1 * v[2] + 1.1 * strong,
       style,
       ink: Math.floor(clamp(0.5 + 0.5 * v[3], 0, 0.999) * hues),
       life: style === 2 ? 4.4 : 2.7,
-      power: calmer ? 0.6 : 1,
+      power: calmer ? 0.7 : 1,
+      light: 0.6,
     });
+    if (volley % 3 === 0) fans(t, 11.5 + v[6], 6.6, volley);
   }
 
   w.simulations.push((dt, air, t) => {
@@ -107,7 +154,7 @@ export function midnight(models, seed, showTitle, edition) {
     if (final !== null) {
       // The true last minute of the year.
       act = 'final';
-      Object.assign(say, { words: String(final), spell: 1, dance: 0, sleep: 0, tint: golden });
+      Object.assign(say, { words: String(final), spell: 1, dance: 0, all: 0, sleep: 0, tint: golden });
       town.set(t, dt, say);
       return;
     }
@@ -122,12 +169,20 @@ export function midnight(models, seed, showTitle, edition) {
           launch(t);
         }
       }
-      Object.assign(say, { words: String(Math.max(left, 1)), spell: 1, dance: 0, sleep: 0, tint: golden });
+      Object.assign(say, {
+        words: String(Math.max(left, 1)),
+        spell: 1,
+        dance: 0,
+        all: 0,
+        sleep: 0,
+        tint: golden,
+      });
     }
     if (act === 'sky') {
       const z = t - zero;
       say.sleep = z < breaks + 0.1 ? 1 : 0;
-      say.spell = say.dance = 0;
+      say.spell = say.dance = say.all = 0;
+      if (z > breaks + 0.3) say.all = 0.34;
       if (z > 1) say.words = '';
       if (z >= breaks && last < zero) {
         last = t;
@@ -165,37 +220,50 @@ export function midnight(models, seed, showTitle, edition) {
           slot: hours - 1,
           light: 1.5,
         });
+        if (big) fans(t, 15 - hours * 0.7, 6 + hours * 0.2, hours);
         if (hours === 12) met = t + 1.7;
       }
       if (t > met) {
         // The year stands in the windows, and everybody is up.
-        Object.assign(say, { words: String(edition.year), spell: 1, dance: 0.42, tint: [1, 0.58, 0.2] });
+        Object.assign(say, {
+          words: String(edition.year),
+          spell: 1,
+          dance: 0.3,
+          all: 1,
+          tint: [1, 0.58, 0.2],
+        });
         if (falls === never && !rare && t > met + 4.4) falls = t;
-        if (beat && t - last > 1.4 && t < falls + 9) {
+        // The finale: chords at the sides while the clock hangs there, then
+        // the whole sky.
+        const gap = t - last;
+        if (t < falls + show - 1.5 && (gap > 1.45 || (gap > 1.05 && beat))) {
           last = t;
-          const s = volley % 2 ? 1 : -1;
-          cascade(v);
-          volley++;
-          fire.fire(t, [s * (10.5 + 1.5 * v[1]), 6.4 + 1.6 * v[2], -13], {
-            size: 4 + 0.6 * v[4],
-            style: volley % 3 === 0 ? 2 : volley % 3,
-            ink: volley,
-            life: 2.9,
-          });
+          if (t < falls) {
+            const s = ++volley % 2 ? 1 : -1;
+            cascade(v);
+            fire.fire(t, [s * (12 + 1.5 * v[1]), 7.4 + 1.6 * v[2], -13], {
+              size: 5.8 + 0.6 * v[4],
+              style: volley % 3 === 0 ? 2 : 0,
+              ink: volley,
+              life: 2.9,
+              light: 0.6,
+            });
+            fans(t, 13.5, 6.5, volley);
+          } else chord(t, finale++);
         }
       }
-      if (t > falls + 4.6) {
+      if (t > falls + show) {
         act = 'rest';
         rested = t;
       }
     } else if (act === 'rest') {
       const age = t - rested;
-      Object.assign(say, { words: null, spell: Math.max(0, 1 - 0.3 * age), dance: 1, sleep: 0 });
+      Object.assign(say, { words: null, spell: Math.max(0, 1 - 0.3 * age), dance: 1, all: 0.25, sleep: 0 });
       if (beat && t - last > (calm ? 3 : 1.25) - 0.5 * air.level) {
         last = t;
         salvo(t, air.accent.strength);
       }
-      if (!last5() && ((wanted && age > 8) || age > 21)) {
+      if (!last5() && ((wanted && age > (day ? 17 : 8)) || age > 21)) {
         rare = Boolean(forced) || !rare;
         count(t, 10);
       }
@@ -225,7 +293,11 @@ export function midnight(models, seed, showTitle, edition) {
       width: 0.372,
       ready: () => {
         wanted = true;
-        return act === 'final' || (act === 'count' && left > 7);
+        // On the day itself the wish belongs to the party, not to the count.
+        return (
+          act === 'final' ||
+          (day ? act === 'rest' && w.uniforms.clock.value - rested < 3 : act === 'count' && left > 7)
+        );
       },
     },
   );
@@ -236,7 +308,7 @@ export function midnight(models, seed, showTitle, edition) {
     const a = w.movement.pose;
     write(t);
     const z = act === 'sky' ? t - zero : -1;
-    const built = act === 'sky' ? clamp((t - falls - 1.1) / 3.4) : 1;
+    const built = act === 'sky' ? clamp((t - falls - show + 3) / 3.4) : 1;
     // The hands race to twelve while the windows count, then tell the time.
     const turns = clockHands(w.date);
     if (act === 'count') {
@@ -266,7 +338,8 @@ export function midnight(models, seed, showTitle, edition) {
     muster.set(Number(rare && act === 'sky'), built);
 
     // One slow breath back when it goes up, so that the sky and its mirror fit.
-    const wide = act === 'sky' ? smooth(0.35, 3.3, z) * (1 - smooth(falls + 0.8, falls + 4.4, t)) : 0;
+    const wide =
+      act === 'sky' ? smooth(0.35, 3.3, z) * (1 - smooth(falls + show - 3.4, falls + show + 0.6, t)) : 0;
     near = wide;
     const sway = calm ? 0.2 : 1;
     const yaw = sway * (0.05 * a[4] + 0.03 * sin(t * 0.133)) * (1 - 0.5 * wide);
@@ -287,6 +360,6 @@ export function midnight(models, seed, showTitle, edition) {
   w.hero = () =>
     near > 0.6 && !rare
       ? { at: apex, radius: radius * 1.05, normal: [0, 0, 1] }
-      : { at: [stand[0], 5.52, 1.33], radius: 1.94, normal: [0, 0, 1] };
+      : { at: [stand[0], dial.y, 1.15], radius: dial.radius, normal: [0, 0, 1] };
   return w;
 }

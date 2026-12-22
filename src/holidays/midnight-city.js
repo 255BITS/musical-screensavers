@@ -86,7 +86,7 @@ attribute vec4 home;
 attribute vec4 build;
 ${flockGLSL}
 varying vec3 pos,n,loc;
-varying vec4 body;
+flat varying vec4 body;
 varying vec3 span;
 varying float aloft;
 void main(){
@@ -118,17 +118,18 @@ uniform sampler2D page;
 uniform vec3 chair;
 uniform vec4 town;
 uniform vec4 mood;
+uniform float joy;
 uniform float clock,bands[12];
 varying vec3 pos,n,loc,span;
-varying vec4 body;
+flat varying vec4 body;
 varying float aloft;
 vec3 wheel(float h){return .5+.5*cos(6.2832*(h+vec3(0.,.67,.33)));}
 void main(){
   // town: how much the windows spell, dance and sleep, and the seconds since
   // the page was turned. mood: tint of the letters, and the seconds of show.
   float style=floor(body.y),seed=body.z;
-  vec3 stone=mix(vec3(.021,.030,.062),vec3(.045,.028,.058),fract(seed*7.3));
-  stone=mix(stone,vec3(.022,.034,.054),step(.72,fract(seed*3.7)));
+  vec3 stone=mix(vec3(.030,.044,.088),vec3(.082,.050,.066),fract(seed*7.3));
+  stone=mix(stone,vec3(.034,.062,.082),step(.72,fract(seed*3.7)));
   bool front=n.z>.5,side=abs(n.x)>.5;
   float across=front?loc.x:loc.z,wide=front?span.x:span.z;
   float h=loc.y,H=span.y;
@@ -175,16 +176,22 @@ void main(){
     // Letters burn in gold, a little uneven, with a flare as they arrive.
     float flare=exp(-5.*max(0.,town.w-turnAt));
     light+=town.x*word*mix(mood.rgb,vec3(1.,.93,.8),.35*flare)*(.95+.24*(dice-.5)+1.5*flare);
+    // Slits and wide panes have to write equally well, so the wall glows along.
+    c+=town.x*word*mood.rgb*.42;
     // Every house is a column of the music.
     float col=floor((pos.x-loc.x)*.9+seed*3.);
     float level=bands[int(mod(col+floor(id.x*.34),12.))];
     float lane=(id.y+.5)/rows;
     float up=smoothstep(.02,-.02,lane-(.10+.95*level));
-    vec3 party=wheel(.09*col+.33*lane+.017*mood.w);
-    party=mix(party,vec3(1.,.8,.5),.18);
+    vec3 party=wheel(.03*col+.2*lane+.03*mood.w);
+    party=mix(party,vec3(1.,.66,.26),.4);
     // Not through the figures of the year.
     party*=1.-.9*town.x*step(abs(at.x+.8),7.2)*step(at.y,5.3);
     light+=town.y*party*(up*(.75+.35*dice)+.05)*step(.13,dice2);
+    // At the height of it nobody is asleep: color runs through every window.
+    float swell=.5+.5*sin(pos.x*.42+.5*pos.y-2.1*mood.w);
+    vec3 crowd=mix(vec3(1.,.72,.36),wheel(.012*pos.x-.05*mood.w+.02*pos.y),.34+.3*swell)*(.22+.75*swell*swell)*(.7+.6*dice);
+    light+=joy*crowd*(1.-.86*town.x*max(word,step(abs(at.x+.8),7.2)*step(at.y,5.3)));
     // Someone dances at every tenth window.
     if(dice2>.86){
       vec2 q=(f-vec2(.5+.12*sin(clock*3.+40.*dice)*town.y,.36))*vec2(pitch.x/pitch.y,1.);
@@ -197,11 +204,11 @@ void main(){
     c=mix(c,vec3(.010,.016,.034),glass);
     c+=light*glass*mull*1.5;
     // The street is lit from below.
-    c+=vec3(.30,.13,.045)*exp(-1.25*h)*(1.-.8*town.z)*(1.-glass);
+    c+=vec3(.42,.19,.07)*exp(-.95*h)*(1.-.8*town.z)*(1.-glass);
   }
   c+=aloft*vec3(.5,.2,.05)*exp(-.5*h);
   // Shells light the walls that face them, and flash in the panes.
-  c+=burstLight(pos,n)*(mix(vec3(dot(stone,vec3(.33))),stone,.45)*2.6+.012)*(.6+.8*grain);
+  c+=burstLight(pos,n)*(mix(vec3(dot(stone,vec3(.33))),stone,.6)*5.2+.02)*(.6+.8*grain);
   float haze=smoothstep(26.,62.,distance(pos,cameraPosition));
   c=mix(c,vec3(.030,.032,.085)+.35*burstLight(pos,vec3(0.,0.,1.))*.05,haze*.8);
   gl_FragColor=vec4(c,1.);
@@ -287,13 +294,14 @@ export function city(w, rng) {
   const page = display();
   const chair = uniform(new T.Vector3()),
     town = uniform(new T.Vector4(0, 0, 0, 9)),
-    mood = uniform(new T.Vector4(1, 0.6, 0.2, 0));
+    mood = uniform(new T.Vector4(1, 0.6, 0.2, 0)),
+    joy = uniform(0);
   const box = new T.BoxGeometry().translate(0, 0.5, 0);
   const g = instances(box, home.length / 4, { home: [home, 4], build: [build, 4] });
   w.scene.add(
     noCull(
       g,
-      shader({ ...w.uniforms, page: uniform(page.map), chair, town, mood }, cityVertex, cityFragment),
+      shader({ ...w.uniforms, page: uniform(page.map), chair, town, mood, joy }, cityVertex, cityFragment),
     ),
   );
   const { dispose } = w;
@@ -304,11 +312,12 @@ export function city(w, rng) {
   let turned = -9;
   return {
     // spell, dance and sleep are eased here, so callers may just say them.
-    set(t, dt, { words = null, spell = 0, dance = 0, sleep = 0, tint, quick = 9 }) {
+    set(t, dt, { words = null, spell = 0, dance = 0, sleep = 0, tint, all = 0 }) {
       if (words !== null && page.show(words)) turned = t;
       const v = town.value,
-        k = -Math.expm1(-dt * quick);
+        k = -Math.expm1(-dt * 9);
       v.set(mix(v.x, spell, k), mix(v.y, dance, k * 0.35), mix(v.z, sleep, k), t - turned);
+      joy.value = mix(joy.value, all, k * 0.2);
       if (tint) mood.value.setX(tint[0]).setY(tint[1]).setZ(tint[2]);
       mood.value.w = t;
       chair.value.copy(w.camera.position);

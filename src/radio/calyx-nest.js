@@ -2,7 +2,7 @@ import { batch, scatter, sheet } from './stage.js';
 import * as T from 'three';
 import { water } from './calyx-birds.js';
 
-const shade = /* glsl */ `
+export const shade = /* glsl */ `
   vec3 dayLight(vec3 base,vec3 n,vec3 p){
     vec3 sun=normalize(vec3(-.43,.92,.36)),eye=normalize(cameraPosition-p);
     n*=dot(n,eye)<0.?-1.:1.;
@@ -12,7 +12,7 @@ const shade = /* glsl */ `
 `;
 
 // It is small and low as long as the petals close over it.
-const laid = /* glsl */ `
+export const laid = /* glsl */ `
   uniform vec4 garden_;
   vec3 laid(vec3 q){return q*mix(.3,1.,garden_.z)-vec3(0.,.2,0.);}
 `;
@@ -54,99 +54,6 @@ export function nest(w) {
       c=dayLight(c,faceNormal(at),at);
       c*=mix(1.,.62,smoothstep(.62,1.,t));
       gl_FragColor=vec4(c,1.);
-    `,
-    },
-  );
-  // Two eggs. When they hatch the shells give way to two open beaks.
-  sheet(
-    w,
-    2,
-    40,
-    28,
-    /* glsl */ `
-    float hand=idx==0?1.:-1.;
-    float a=tau*st.x,b=pi*(st.y-.5),out_=smoothstep(.0,.6,omen.x);
-    vec3 e=vec3(cos(a)*cos(b),sin(b),sin(a)*cos(b));
-    vec3 q=e*vec3(.168,.172,.225*(1.-.12*e.z*hand));
-    q.xz=turn(.35*hand+.2)*q.xz;
-    float shiver=.012*sin(31.*clock+hand)*bell(6.*(omen.x-.3));
-    p=laid(q*(1.-.98*out_)+vec3(hand*.18+shiver,-.1*out_,.03*hand));
-    paint=e;
-  `,
-    {
-      code: 'uniform vec4 omen;' + laid,
-      fragmentCode: shade,
-      fragment: /* glsl */ `
-      float speck=smoothstep(.72,.8,noise(paint.xy*13.+paint.z*9.));
-      vec3 c=mix(vec3(.96,.94,.9),vec3(.6,.7,.72),.35*speck);
-      c=dayLight(c,normalize(paint),at)*.9;
-      c*=.6+.4*smoothstep(-.8,.3,paint.y);
-      gl_FragColor=vec4(c,1.);
-    `,
-    },
-  );
-  const chick = /* glsl */ `
-    ${laid}
-    uniform vec4 omen;
-    // They stretch and shake when they are hungry, which is always.
-    vec3 chickAt(vec3 q,float hand){
-      float out_=smoothstep(.35,1.,omen.x);
-      float eager=.5+.5*sin(2.1*clock+hand*1.3);
-      q.y*=.94+.16*eager;
-      q.xy=turn(.12*sin(5.3*clock+hand)*eager-.18*hand)*q.xy;
-      return laid(q*mix(.05,1.,out_)+vec3(.21*hand,mix(-.34,-.06,out_),.04*hand));
-    }
-  `;
-  sheet(
-    w,
-    2,
-    44,
-    40,
-    /* glsl */ `
-    float hand=idx==0?1.:-1.,a=tau*st.x,t=st.y;
-    // A pear of fluff with a head on top.
-    float r=.235*sqrt(sat(t*5.))*(1.-.42*bell((t-.6)*6.))*sqrt(max(0.,1.-pow(t,7.)));
-    r*=1.+.1*noise(vec2(a*14.,t*30.));
-    p=chickAt(vec3(r*cos(a),-.12+.56*t,r*sin(a)),hand);
-    paint=vec3(a,t,hand);
-  `,
-    {
-      code: chick,
-      fragmentCode: shade,
-      fragment: /* glsl */ `
-      float a=paint.x,t=paint.y;
-      float fluff=noise(vec2(a*20.,t*44.));
-      vec3 c=mix(vec3(.3,.17,.05),vec3(1.,.72,.3),fluff);
-      c=dayLight(c,faceNormal(at),at);
-      // Eyes on both sides.
-      vec2 o=vec2(abs(abs(a-pi)-pi*.5)-.55,(t-.79)*5.2);
-      c=mix(c,vec3(.005),smoothstep(.25,.2,length(o)));
-      c+=smoothstep(.09,.05,length(o-vec2(.06,.08)));
-      gl_FragColor=vec4(c,1.);
-    `,
-    },
-  );
-  // Beaks wide open to the sky, orange inside.
-  sheet(
-    w,
-    2,
-    40,
-    12,
-    /* glsl */ `
-    float hand=idx==0?1.:-1.,a=tau*st.x,t=st.y;
-    float gape=.7+.3*sin(2.1*clock+hand*1.3)+.2*punch.x;
-    float corner=abs(cos(a));
-    float r=mix(.02,.155,t)*(1.-.28*corner*(1.2-gape));
-    p=chickAt(vec3(r*cos(a)*mix(1.,.62,t),.37+.17*t*(.55+.45*pow(abs(sin(a)),1.5)),r*sin(a)*(.7+.4*gape)),hand);
-    paint=vec3(t,a,hand);
-  `,
-    {
-      code: chick,
-      material: { side: T.DoubleSide },
-      fragment: /* glsl */ `
-      vec3 c=mix(vec3(.45,.03,.03),vec3(1.,.42,.07),smoothstep(.1,.75,paint.x));
-      c=mix(c,vec3(1.,.82,.25),smoothstep(.86,.93,paint.x));
-      gl_FragColor=vec4(c*(.75+.25*smoothstep(0.,.6,paint.x)),1.);
     `,
     },
   );

@@ -458,6 +458,7 @@ const models = {
 };
 
 // Which joints move a place on the animal, and how much.
+export const joints = (kind, x, y, z) => bones(models[kind], x, y, z);
 function bones(rig, x, y, z) {
   const [ax, ay, , , cx, cy] = rig.neck;
   const nx = cx - ax,
@@ -573,6 +574,7 @@ export const kinds = [...Object.keys(models), 'doe'];
 export const rigGLSL = /* glsl */ `
 uniform vec3 neckA,neckB;
 uniform vec4 legsAt,nod,gait,fold,place;
+uniform float rear;
 void swing2(inout vec2 p,inout vec2 n,vec2 c,float a){
   float s=sin(a),k=cos(a);
   mat2 m=mat2(k,s,-s,k);
@@ -602,8 +604,9 @@ void pose(inout vec3 p,inout vec3 n,vec4 bone){
     p.xy=a;n.xy=b;
   }
 }
-// To its place in the valley: x, z, heading, size.
+// To its place in the valley: x, z, heading, size. rear lifts the forehand.
 vec3 stand(vec3 p,float ground){
+  p.xy=vec2(-.1,.95)+turn(rear)*(p.xy-vec2(-.1,.95));
   p*=place.w;
   p.xz=turn(place.z)*p.xz;
   return p+vec3(place.x,ground,place.y);

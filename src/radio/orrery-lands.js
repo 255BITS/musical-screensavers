@@ -2,12 +2,13 @@ import * as T from 'three';
 import { TAU, mix, random, smooth } from '../random.js';
 import { globe } from './orrery-works.js';
 
-// The small worlds that carry the machines: meadows, snow, sand, islands. Each
+// The small worlds that carry the machines: meadows, snow, sand, islands, cherry
+// trees in blossom, and a city at night. Each
 // is a ball 4.6 in radius with its middle at y = -4.6. The ground is the same
 // sum of waves here, where houses are placed, and in the shader below.
-export const lands = 4;
-const sea = [0.2, 0.22, 0.3, -0.34];
-const rough = [0.2, 0.3, 0.16, 0.24];
+export const lands = 6;
+const sea = [0.2, 0.22, 0.3, -0.34, 0.12, 0.26];
+const rough = [0.2, 0.3, 0.16, 0.24, 0.3, 0.06];
 const { sin, cos } = Math;
 
 function rise([x, y, z], land, o) {
@@ -19,16 +20,17 @@ function rise([x, y, z], land, o) {
 }
 export const landsGLSL = /* glsl */ `
 uniform vec4 tides;
+const float sea[${lands}]=float[${lands}](${sea});
+const float rough[${lands}]=float[${lands}](${rough});
 float rise(vec3 q,int land){
-  float base=land==0?${sea[0]}:land==1?${sea[1]}:land==2?${sea[2]}:${sea[3]};
+  float base=sea[land];
   return .55*sin(3.1*q.x+1.7*q.z+tides.x)*cos(2.6*q.y-1.3*q.x+tides.y)
     +.3*sin(5.3*q.z-2.1*q.y+tides.z)*cos(4.7*q.x+tides.x)
     +.15*sin(9.1*q.x+4.3*q.y+2.*tides.y)*cos(8.3*q.z-5.1*q.y+tides.z)
     +base+1.1*smoothstep(.78,.92,q.y);
 }
 float ground(vec3 q,int land){
-  float k=land==0?${rough[0]}:land==1?${rough[1]}:land==2?${rough[2]}:${rough[3]};
-  return k*max(0.,rise(q,land))*(1.-smoothstep(.86,.95,q.y))*(land==2?1.+.3*sin(24.*q.x+9.*sin(4.*q.z)):1.);
+  return rough[land]*max(0.,rise(q,land))*(1.-smoothstep(.86,.95,q.y))*(land==2?1.+.3*sin(24.*q.x+9.*sin(4.*q.z)):1.);
 }
 `;
 const ground = (q, land, o) => {
@@ -123,20 +125,21 @@ function house(v, rng, land) {
   const w = 0.25 + 0.08 * rng(),
     d = w * (0.8 + 0.4 * rng()),
     h = 0.2 + 0.09 * rng();
-  const walls = [0xf6e3c0, 0x8a5230, 0xdba066, 0xfbf6ea][land],
+  const walls = [0xf6e3c0, 0x8a5230, 0xdba066, 0xfbf6ea, 0xf4e8d8][land],
     roofs = [
       [0xb8402a, 0x9c5a2c, 0x46607a],
       [0xeef4ff, 0xe6efff, 0xf6f9ff],
       [0xe9b377, 0xc98548, 0xf0c48c],
       [0x2e6bd0, 0x2e6bd0, 0xf3ede0],
+      [0x4d6c9c, 0x5f80ad, 0xb8493f],
     ][land];
   const band = Math.floor(rng() * 12);
   v.put('box', walls, [0, -0.05, 0], [w, h + 0.05, d]);
   const roof = roofs[Math.floor(rng() * 3)];
-  if (land > 1) v.put('dome', roof, [0, h, 0], [0.42 * w, 0.42 * w, 0.42 * w]);
+  if (land === 2 || land === 3) v.put('dome', roof, [0, h, 0], [0.42 * w, 0.42 * w, 0.42 * w]);
   else {
     v.put('roof', roof, [0, h - 0.004, 0], [w * 1.22, 0.2 + 0.05 * rng(), d * 1.22]);
-    v.put('box', land ? 0x6d4128 : 0x9a4a35, [0.25 * w, h + 0.05, 0.1 * d], [0.04, 0.16, 0.04]);
+    v.put('box', land === 1 ? 0x6d4128 : 0x9a4a35, [0.25 * w, h + 0.05, 0.1 * d], [0.04, 0.16, 0.04]);
   }
   for (const s of [-1, 1]) {
     for (const k of [-0.24, 0.24]) {
@@ -146,10 +149,39 @@ function house(v, rng, land) {
   }
   v.put('box', 0x4a2413, [0, 0, d / 2], [0.06, 0.12, 0.014]);
 }
+// A block of the city: towers of glass, each lit by a voice of its own.
+function block(v, rng) {
+  const n = 1 + Math.floor(3 * rng());
+  for (let i = 0; i < n; i++) {
+    const w = 0.13 + 0.07 * rng(),
+      h = (0.28 + 0.75 * rng() ** 2) * (i ? 0.7 : 1),
+      x = (i - (n - 1) / 2) * 0.19,
+      z = 0.1 * (rng() - 0.5),
+      tint = [0x27325c, 0x3a2f63, 0x1f4560][Math.floor(3 * rng())];
+    v.put('box', tint, [x, -0.04, z], [w, h, w]);
+    v.put('box', 0x55629c, [x, h - 0.045, z], [w * 0.7, 0.03, w * 0.7]);
+    const light = [0xffc26a, 0x6ad8ff, 0xff7ab8][Math.floor(3 * rng() ** 2)],
+      floors = Math.floor(h / 0.075);
+    for (let k = 1; k < floors; k++) {
+      const band = Math.floor(12 * rng());
+      if (rng() < 0.25) continue;
+      v.put('box', light, [x, k * 0.075 - 0.03, z], [w * 1.03, 0.026, w * 0.72], { glow: band });
+      v.put('box', light, [x, k * 0.075 - 0.03, z], [w * 0.72, 0.026, w * 1.03], { glow: band });
+    }
+    if (h > 0.6) {
+      v.put('post', 0x9fb0e0, [x, h - 0.03, z], [0.007, 0.16, 0.007]);
+      v.put('ball', 0xff4030, [x, h + 0.13, z], [0.014, 0.014, 0.014], { glow: 0 });
+    }
+  }
+}
 function tree(v, rng, land, size) {
   const s = size * (0.75 + 0.6 * rng());
-  if (land === 0) {
-    const green = [0x4f9a34, 0x3b7f2d, 0x78b23c, 0xe08fa8][Math.floor(rng() * 3.4)];
+  if (land === 0 || land > 3) {
+    const green = {
+      0: [0x4f9a34, 0x3b7f2d, 0x78b23c, 0xe08fa8],
+      4: [0xffa9c6, 0xff86ae, 0xffd0de, 0xd95f8c],
+      5: [0x1f6a5c, 0x2a7f7a, 0x184f55, 0x2f8f6a],
+    }[land][Math.floor(rng() * 3.4)];
     v.put('post', 0x6a4426, [0, -0.03, 0], [0.02 * s, 0.16 * s, 0.02 * s]);
     v.put('ball', green, [0, 0.21 * s, 0], [0.1 * s, 0.1 * s, 0.1 * s], { sway: 0.2 });
     v.put('ball', green, [0.05 * s, 0.17 * s, 0.03 * s], [0.07 * s, 0.065 * s, 0.07 * s], { sway: 0.2 });
@@ -220,6 +252,35 @@ function landmark(v, land) {
       [-0.42, 0.3, 0.28],
     ])
       v.put('roof', 0xe4a960, [x, -0.08, z], [s, 0.66 * s, s]);
+  } else if (land === 4) {
+    // A pagoda of four roofs.
+    for (let k = 0; k < 4; k++) {
+      const w = 0.2 - 0.034 * k,
+        y = 0.13 * k;
+      v.put('box', 0xc43a34, [0, y - 0.03, 0], [w * 0.72, 0.13, w * 0.72]);
+      for (const s of [-1, 1])
+        v.put('box', 0xffc26a, [0, y + 0.012, s * w * 0.36], [w * 0.3, 0.045, 0.008], { glow: k });
+      v.put('roof', 0x3c5a8c, [0, y + 0.075, 0], [w * 1.7, 0.075, w * 1.7]);
+    }
+    v.put('post', 0xffcf6a, [0, 0.5, 0], [0.009, 0.15, 0.009]);
+  } else if (land === 5) {
+    // A tower on four legs, with lights up to the top.
+    for (const [x, z] of [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ])
+      for (let k = 0; k < 9; k++) {
+        const f = 0.13 * (1 - k / 9) ** 1.9 + 0.006;
+        v.put('box', 0xffb04a, [x * f, 0.085 * k - 0.03, z * f], [0.02, 0.09, 0.02], { glow: k });
+      }
+    for (const [y, w] of [
+      [0.17, 0.2],
+      [0.36, 0.11],
+    ])
+      v.put('box', 0xffd890, [0, y, 0], [w, 0.022, w], { glow: 2 });
+    v.put('post', 0xffd890, [0, 0.7, 0], [0.007, 0.2, 0.007], { glow: 0 });
   } else {
     for (let k = 0; k < 5; k++)
       v.put(
@@ -275,9 +336,15 @@ export function* village(land, seed, offsets) {
     taken.push([q, 0.13]);
     v.stand(q, ground(q, land, offsets), a + TAU / 4, () => landmark(v, land), 2);
   }
-  yield* many([52, 40, 40, 40][land], 0.055, false, () => house(v, rng, land));
+  yield* many(
+    [52, 40, 40, 40, 34, 64][land],
+    0.055,
+    false,
+    () => (land === 5 ? block(v, rng) : house(v, rng, land)),
+    land === 5 ? 1.6 : 1,
+  );
   // Woods: trees keep company.
-  for (let i = 0; i < [44, 50, 30, 20][land]; i++) {
+  for (let i = 0; i < [44, 50, 30, 20, 58, 14][land]; i++) {
     if (i % 2) yield;
     const spot = place(0.05);
     if (!spot) continue;
@@ -300,7 +367,7 @@ export function* village(land, seed, offsets) {
       v.stand(q, ground(q, land, offsets), TAU * rng(), () => tree(v, rng, land, land === 1 ? 1.35 : 1.7));
     }
   }
-  if (land === 0 || land === 3) yield* many(land ? 26 : 9, 0.06, true, () => boat(v, rng), 2);
+  if (land !== 1 && land !== 2) yield* many(land === 3 ? 26 : 9, 0.06, true, () => boat(v, rng), 2);
   yield;
   return v.build();
 }
@@ -326,6 +393,20 @@ vec3 soil(int land,vec3 q,float h,vec3 v,vec3 n,out float wet){
     float dune=.5+.5*sin(70.*q.x+18.*sin(5.*q.z)+8.*g);
     c=mix(vec3(.8,.33,.1),vec3(1.05,.66,.27),.3+.45*dune);
     shore=vec3(.3,.42,.12);deep=vec3(.0,.2,.27);shoal=vec3(.08,.5,.45);
+  }else if(land==4){
+    // Petals have come down between the trees.
+    c=mix(vec3(.2,.4,.13),vec3(.5,.58,.24),g);
+    c=mix(c,vec3(1.,.55,.68),smoothstep(.5,.66,g+.25*(fine-.45))*.8);
+    shore=vec3(.86,.78,.6);deep=vec3(.02,.13,.3);shoal=vec3(.12,.5,.55);
+  }else if(land==5){
+    // Streets with their lamps on.
+    c=mix(vec3(.025,.03,.1),vec3(.06,.045,.14),g);
+    vec2 e=vec2(atan(q.z,q.x)*11.,q.y*15.);
+    vec2 w=fwidth(e)+.035,s=smoothstep(w,vec2(0.),abs(fract(e)-.5));
+    // Seen from afar the lamps run together.
+    vec2 lamp=mix(vec2(.45),.15+.85*smoothstep(.3,.1,abs(fract(e.yx*5.)-.5)),smoothstep(.5,.15,5.*w.yx));
+    c+=vec3(1.,.55,.2)*max(s.x*lamp.x,s.y*lamp.y)*.8*min(1.,.035/max(w.x,w.y));
+    shore=vec3(.9,.5,.25);deep=vec3(.005,.02,.09);shoal=vec3(.02,.1,.24);
   }else{
     c=mix(vec3(.16,.42,.13),vec3(.5,.62,.2),g);
     shore=vec3(.98,.86,.62);deep=vec3(.0,.12,.32);shoal=vec3(.04,.58,.62);

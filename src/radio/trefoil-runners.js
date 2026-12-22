@@ -7,6 +7,8 @@ import { TAU, clamp, mix, smooth } from '../random.js';
 export const cats = 4;
 export const size = 0.72;
 const bones = 27;
+// The size of the head.
+const K = 0.75;
 // How far one goes in a cycle of its legs, in its own lengths.
 const stride = 1.12;
 
@@ -41,51 +43,71 @@ export class Runners {
       at += 8;
     };
     const wave = (k) => Math.sin(TAU * (2 * step + k));
-    const bob = 0.022 * wave(0),
-      rock = 0.02 * wave(0.25);
-    const hip = [-0.42, 0.76 + bob - rock],
-      chest = [0.4, 0.78 + bob + rock];
-    bone(hip[0], hip[1], 0, 0.2, -0.05, 0.82 + bob, 0, 0.18);
-    bone(-0.05, 0.82 + bob, 0, 0.18, chest[0], chest[1], 0, 0.195);
-    const hx = 0.7 + 0.012 * wave(0.4),
-      hy = 1.2 + 0.7 * bob + 0.03 * punch;
-    bone(chest[0] + 0.06, chest[1] + 0.08, 0, 0.16, hx - 0.05, hy - 0.12, 0, 0.17);
+    const bob = 0.014 * wave(0),
+      rock = 0.014 * wave(0.25),
+      swayed = 0.022 * Math.sin(TAU * step);
+    const hip = [-0.41, 0.76 + bob - rock],
+      chest = [0.29, 0.74 + bob + rock];
+    bone(hip[0], hip[1], swayed, 0.178, -0.1, 0.795 + bob, 0, 0.158);
+    bone(-0.1, 0.78 + bob, 0, 0.158, chest[0], chest[1], -swayed, 0.205);
+    const hx = 0.645 + 0.012 * wave(0.4),
+      hy = 1.03 + 0.3 * bob + 0.025 * punch;
+    bone(chest[0] + 0.1, chest[1] + 0.1, 0, 0.158, hx - 0.09, hy - 0.05, 0, 0.128);
     // The head looks over its shoulder at us.
-    const yaw = look * (0.75 + 0.2 * Math.sin(0.7 * t)),
+    const yaw = look * (0.62 + 0.2 * Math.sin(0.7 * t)),
       c = Math.cos(yaw),
       s = Math.sin(yaw);
-    const head = (x, y, z) => [hx + c * x - s * z, hy + y, s * x + c * z];
-    bone(...head(-0.02, 0, 0.045), 0.262, ...head(-0.02, 0, -0.045), 0.262);
-    bone(...head(0.185, -0.1, 0.05), 0.095, ...head(0.185, -0.1, -0.05), 0.095);
-    for (const z of [1, -1]) bone(...head(-0.03, 0.15, 0.16 * z), 0.12, ...head(0.0, 0.42, 0.235 * z), 0.02);
+    const head = (x, y, z) => [hx + K * (c * x - s * z), hy + K * y, K * (s * x + c * z)];
+    bone(...head(-0.02, 0, 0.055), 0.25 * K, ...head(-0.02, 0, -0.055), 0.25 * K);
+    bone(...head(0.185, -0.1, 0.045), 0.092 * K, ...head(0.185, -0.1, -0.045), 0.092 * K);
+    for (const z of [1, -1])
+      bone(...head(-0.04, 0.14, 0.16 * z), 0.115 * K, ...head(0.0, 0.45, 0.225 * z), 0.018 * K);
     this.heads[who].set(hx, hy, c, s);
+    // A cat walks one side at a time: hind foot, then the forefoot before it,
+    // which it lifts just before the hind foot treads in its print.
     for (let i = 0; i < 4; i++) {
       const hind = i < 2,
-        z = (i % 2 ? -1 : 1) * 0.115;
-      const phase = (((step + [0, 0.5, 0.25, 0.75][i]) % 1) + 1) % 1,
-        duty = 0.6,
+        z = (i % 2 ? -1 : 1) * 0.095;
+      const phase = (((step + [0, 0.5, 0.78, 0.28][i]) % 1) + 1) % 1,
+        duty = 0.62,
         swing = clamp((phase - duty) / (1 - duty));
       const go = phase < duty ? 0.5 - phase / duty : smooth(0, 1, swing) - 0.5;
-      const lift = Math.sin(Math.PI * swing);
-      const top = hind ? [hip[0] - 0.02, hip[1] - 0.06] : [chest[0] + 0.02, chest[1] - 0.08];
-      const foot = [top[0] + (hind ? -0.02 : 0.05) + 0.66 * go, 0.055 + 0.17 * lift];
-      const wrist = [foot[0] - (hind ? 0.12 : 0.03) - 0.08 * lift, foot[1] + (hind ? 0.21 : 0.13)];
-      const bend = knee(top, wrist, hind ? 0.32 : 0.29, hind ? 0.29 : 0.28, hind ? 1 : -1);
-      bone(top[0], top[1], 0.8 * z, hind ? 0.16 : 0.125, bend[0], bend[1], z, hind ? 0.095 : 0.075);
-      bone(bend[0], bend[1], z, hind ? 0.09 : 0.072, wrist[0], wrist[1], z, 0.052);
-      bone(wrist[0], wrist[1], z, 0.052, foot[0], foot[1] + 0.01, z, 0.055);
-      bone(foot[0], foot[1], z, 0.06, foot[0] + 0.085, foot[1] - 0.005, z, 0.052);
+      const lift = Math.sin(Math.PI * swing) ** 1.3;
+      const rise = 0.02 * Math.cos(TAU * (phase - 0.3));
+      const top = hind
+        ? [hip[0] + 0.02 + 0.03 * go, hip[1] - 0.06]
+        : [chest[0] + 0.05 - 0.05 * go, chest[1] - 0.06 + rise];
+      const foot = [top[0] + (hind ? -0.03 : 0.03) + 0.69 * go, 0.05 + (hind ? 0.1 : 0.15) * lift];
+      const curl = hind ? 0.35 * lift : 0.9 * lift;
+      const wrist = hind
+        ? [foot[0] - 0.15 - 0.05 * lift + 0.05 * go, foot[1] + 0.22]
+        : [foot[0] - 0.03 - 0.02 * lift, foot[1] + 0.13 + 0.03 * lift];
+      const bend = knee(top, wrist, hind ? 0.33 : 0.28, hind ? 0.31 : 0.3, hind ? 1 : -1);
+      bone(top[0], top[1], 0.8 * z, hind ? 0.17 : 0.125, bend[0], bend[1], z, hind ? 0.088 : 0.07);
+      bone(bend[0], bend[1], z, hind ? 0.082 : 0.066, wrist[0], wrist[1], z, hind ? 0.043 : 0.047);
+      bone(wrist[0], wrist[1], z, hind ? 0.043 : 0.047, foot[0], foot[1] + 0.01, z, 0.048);
+      bone(
+        foot[0],
+        foot[1],
+        z,
+        0.054,
+        foot[0] + 0.075 * Math.cos(curl),
+        foot[1] - 0.004 - 0.075 * Math.sin(curl),
+        z,
+        0.047,
+      );
     }
-    let x = hip[0] - 0.13,
-      y = hip[1] + 0.08,
+    let x = hip[0] - 0.14,
+      y = hip[1] + 0.06,
       z = 0;
     for (let i = 0; i < 4; i++) {
       const q = i / 4;
-      const a = 2.75 - 1.5 * smooth(0, 0.7, q) + 0.55 * smooth(0.6, 1, q) + 0.16 * Math.sin(2.3 * t - 3 * q);
-      const u = x + 0.2 * Math.cos(a),
-        v = y + 0.2 * Math.sin(a),
-        k = z + 0.07 * q * Math.sin(1.7 * t - 2 * q);
-      bone(x, y, z, 0.07 - 0.016 * q, u, v, k, 0.066 - 0.016 * q);
+      const a =
+        3.25 - 0.95 * smooth(0, 0.8, q) - 0.75 * smooth(0.5, 1, q) + 0.2 * Math.sin(1.9 * t - 3.4 * q);
+      const u = x + 0.235 * Math.cos(a),
+        v = y + 0.235 * Math.sin(a),
+        k = z + 0.09 * q * Math.sin(1.3 * t - 2.4 * q);
+      bone(x, y, z, 0.056 - 0.012 * q, u, v, k, 0.053 - 0.012 * q);
       [x, y, z] = [u, v, k];
     }
   }
@@ -96,7 +118,7 @@ export const runnersGLSL = {
   code: /* glsl */ `
     uniform highp sampler2D boneMap;
     uniform vec4 heads[${cats}];
-    uniform float pace;
+    uniform float pace,tailEnd;
     // Distance to the skin, the way out of it, and which bone is near: how
     // much body, leg or tail this is.
     float skin(vec3 p,int who,out vec3 n,out vec3 part){
@@ -120,7 +142,9 @@ export const runnersGLSL = {
     vec3 seat(vec3 q,int who,out vec3 ahead,out vec3 up,out vec3 beside){
       float place=fract(float(who)/${cats}.+pace);
       vec4 c=along(place,0),c2=along(place+.004,0);
-      float reach=length(c2.xyz-c.xyz)/.004,big=${size}*mix(1.,.55,omen.x)*mix(.55,1.,smoothstep(.05,.3,c.w));
+      float reach=length(c2.xyz-c.xyz)/.004,big=${size}*mix(1.,.62,winding)*mix(.55,1.,smoothstep(.05,.3,c.w));
+      // There is less room on the tail.
+      big*=mix(1.,mix(.5,1.,smoothstep(tailEnd-.02,tailEnd+.03,min(place,1.-place))),winding);
       place+=q.x*big/max(reach,1.);
       c=along(place,0);c2=along(place+.004,0);
       vec4 e=along(place,1),n=along(place,2);
@@ -134,7 +158,7 @@ export const runnersGLSL = {
     float s=k<3?1.:-1.,row_=float(k%3)-1.,t=st.x;
     vec4 H=heads[who];
     vec3 h=vec3(.23-.10*t*t,-.095-.05*row_*(.3+t)+.07*t*(1.-t)+.02*sin(3.*swift+id)*t,s*(.10+.34*t));
-    vec3 q=vec3(H.xy,0.)+vec3(H.z*h.x-H.w*h.z,h.y,H.w*h.x+H.z*h.z);
+    vec3 q=vec3(H.xy,0.)+${K}*vec3(H.z*h.x-H.w*h.z,h.y,H.w*h.x+H.z*h.z);
     q.y+=(2.*st.y-1.)*.007*(1.-.8*t);
     p=seat(q,who,axisX,axisY,axisZ);
     alpha=.85;
@@ -167,7 +191,7 @@ export const runnersGLSL = {
     vec3 q=lie.xyz;
     float hair=noise(vec2(q.x*9.+q.y*5.,q.y*46.-q.x*20.+q.z*31.))-.5;
     n=normalize(n+.22*hair*vec3(.4,.7,.6));
-    vec3 h=q-vec3(H.xy,0.);
+    vec3 h=(q-vec3(H.xy,0.))/${K};
     h=vec3(H.z*h.x+H.w*h.z,h.y,-H.w*h.x+H.z*h.z);
     float isHead=smoothstep(.40,.33,length(h-vec3(.02,.06,0.)));
     // Ginger, white with patches, gray, and cream with dark points.
@@ -198,7 +222,7 @@ export const runnersGLSL = {
     c=mix(c,mix(vec3(.01),iris,smoothstep(.022,.03,length(eye*vec2(1.25,.72)))),ball);
     vec3 N=normalize(axisX*n.x+axisY*n.y+axisZ*n.z);
     float nv=sat(dot(N,v));
-    vec3 light=vec3(1.,.95,.88)*(.75*sat(.75*dot(N,keyWay)+.25)*open.y)+fill(N)*open.x;
+    vec3 light=vec3(1.,.95,.88)*(.75*sat(.75*dot(N,keyWay)+.25)*open.y)+fill(N)*open.x+lampOn(pos,N);
     vec3 lit=c*light;
     // The low sun shines through the hair at the edge.
     float back=sat(.55+dot(N,sun.xyz)*.75)*pow(1.-nv,2.4);

@@ -203,6 +203,7 @@ export function inscription(w, message, placed = false, crest = w.emblem, scene 
     }
     if (placed) box.set(0.5, 0.5, 1, 1);
     else box.set(x, y + 0.007 * Math.sin(t * 0.41), width, height);
+    if (w.shade !== undefined) u.shadeStrength.value = w.shade;
     u.reveal.value = reveal;
     u.fade.value = fade;
     plane.visible = motes.visible = !w.ending && reveal > -0.239 && fade > 0.0001;

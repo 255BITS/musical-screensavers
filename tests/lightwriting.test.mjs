@@ -334,7 +334,7 @@ test('the waterline follows the camera and the painted horizon when the lens cha
     for (const world of ['polar', 'mirage', 'murmuration']) {
       const height = shore(world, camera);
       const ray = new Vector3(0, 1 - 2 * height, 0.5).unproject(camera);
-      assert.ok(Math.abs(ray.y / Math.abs(ray.z) + (world === 'murmuration' ? 0.186 : 0)) < 1e-6);
+      assert.ok(Math.abs(ray.y / Math.abs(ray.z) + (world === 'murmuration' ? 0.035 : 0)) < 1e-6);
     }
   }
   assert.equal(shore('koi'), 0);
