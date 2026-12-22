@@ -1,5 +1,6 @@
 import { TAU, smooth } from '../random.js';
 import { marble } from './encounters.js';
+import { gallop, points } from './horse.js';
 
 const { sin, cos, abs } = Math;
 
@@ -131,6 +132,39 @@ function paint({ image, rgba, values, step, cols, colors }) {
   }
 }
 
+// A horse of rings, as a needle pulls it out of the ink, runs through the picture.
+const rings = [
+  ['#150b22', 0],
+  ['#eaa833', 6],
+  ['#d63f2a', 12],
+  ['#fdeccb', 38],
+  ['#f2895f', 52],
+];
+function courser(c, t, side) {
+  const line = gallop((1.3 * t) % 1);
+  c.save();
+  c.scale(side, 1);
+  c.translate(((150 * t) % 1900) - 950, 40);
+  c.beginPath();
+  for (let i = 0; i < points; i++) c.lineTo(255 * line[3 * i], -255 * line[3 * i + 1]);
+  c.closePath();
+  c.lineJoin = 'round';
+  c.strokeStyle = rings[0][0];
+  c.lineWidth = 12;
+  c.stroke();
+  c.clip();
+  // From the middle out: every ring covers the rim of the one inside it.
+  for (let i = rings.length - 1; i >= 0; i--) {
+    c.fillStyle = c.strokeStyle = rings[i][0];
+    if (i === rings.length - 1) c.fill();
+    else {
+      c.lineWidth = 2 * rings[i + 1][1];
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
 export function agate(data) {
   const { stroke: touch, c, t, wash, lightLevel, inflect, a, b, d, design, tideIn } = data;
   const plan = marble(design);
@@ -138,6 +172,7 @@ export function agate(data) {
   const { step, cols, values } = state;
   marbleInk(state, data, plan);
   filterInk(state);
+  c.save();
   c.rotate(0.18 * sin(0.29 * t) + 0.16 * wash[1] + (plan.cut ? plan.slant : 0));
   const spin = t * 0.16 * plan.stroke;
   if (plan.cut === 1) c.translate(172 * cos(spin) + 114 * tideIn[0], 129 * sin(spin) + 53 * wash[0]);
@@ -218,4 +253,6 @@ export function agate(data) {
   }
   paint(state);
   c.putImageData(state.image, 0, 0);
+  c.restore();
+  courser(c, t, plan.stroke);
 }

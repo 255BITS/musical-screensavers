@@ -3,8 +3,10 @@ import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
 import { orbit } from './encounters.js';
 import { heavens } from './sky.js';
 import { gradual } from '../gradual.js';
-import { crust, eggGLSL, harp, planet } from './magnetar-egg.js';
+import { eggGLSL, harp, planet } from './magnetar-egg.js';
 import { life } from './magnetar-life.js';
+import { dust, flames, worlds } from './magnetar-mother.js';
+import { eggShell, shell, starShell } from './magnetar-shell.js';
 
 // Look almost along the surface. Field lines start below the crust so
 // foreground loops re-enter the star and those on the far side disappear
@@ -36,13 +38,15 @@ export const magnetar = gradual(function* (models, seed) {
   w.uniforms.ember = { value: young.map((c) => new T.Color(c)) };
   const system = orbit(w.design);
   w.uniforms.stellar = { value: new T.Vector4(system.side, system.x, system.y, system.tilt) };
-  const { trail } = yield* life(w, system);
+  w.uniforms.burst = { value: new T.Vector4() };
+  const { trail, giant, broken } = yield* life(w, system);
   yield;
   backdrop(
     w,
     heavens +
       star +
       /* glsl */ `
+    uniform vec4 burst;
     vec3 sky(vec3 ray,vec2 xy){
       vec3 v=primary()-cameraPosition;
       float gap=length(v-ray*dot(v,ray))-radius;
@@ -59,23 +63,22 @@ export const magnetar = gradual(function* (models, seed) {
       float rays=noise(77.*k+magneticField.xy*.41-gap*.43-.5*swift+.38*trail);
       float jet=pow(.44*haze+.84*rays,3.)*(.26+.85*beam);
       vec3 medium=dye[0]*(.48*haze+.12*jet)+dye[1]*.081;
-      return heavens(ray)*1.24+dye[0]*.036*sq(haze)+medium*corona
+      // Without the star the light is around the bird.
+      float mid=max(0.,gap+radius),still_=1.-smoothstep(0.,.5,burst.y);
+      vec3 blaze=mix(dye[1],dye[2],.4)*(.2*burst.y+1.9*burst.y*(1.-burst.y))*exp(-.34*mid)*(.7+.6*rays);
+      return heavens(ray)*1.24+blaze+still_*(dye[0]*.036*sq(haze)+medium*corona
         +dye[1]*jet*(.32+.15*lightLevel.x)*exp(-.88*max(0.,gap))
-        +mix(dye[1],dye[2],.58)*(.32+.31*rays)*exp(-10.*max(0.,gap));
+        +mix(dye[1],dye[2],.58)*(.32+.31*rays)*exp(-10.*max(0.,gap)));
     }
   `,
   );
-  batch(w, new T.SphereGeometry(1, 128, 72), 1, 'p=primary()+radius*p;', {
-    code: star,
-    material: { side: T.FrontSide },
-    // A single planar map pulls whole bands of fire into streaks as the
-    // limb rolls into view. Project from opposite poles and overlap in
-    // a narrow belt where both maps have a well-conditioned tangent.
-    fragmentCode:
-      star +
-      eggGLSL +
-      crust +
-      /* glsl */ `
+  // A single planar map pulls whole bands of fire into streaks as the
+  // limb rolls into view. Project from opposite poles and overlap in
+  // a narrow belt where both maps have a well-conditioned tangent.
+  const surface =
+    star +
+    eggGLSL +
+    /* glsl */ `
     vec3 photosphere(vec2 q,float limb){
       vec4 flux=fieldAt(neuralB,field1,16,8.31*q+salt+.09*swift);
       vec4 ridge=fieldAt(neuralA,field2,8,3.73*q+.085*swift);
@@ -99,26 +102,24 @@ export const magnetar = gradual(function* (models, seed) {
       fire+=dye[2]*(filament*(.11+.71*grain)*(1.-spot)+limb*(.78+1.67*hot));
       return fire;
     }
-    `,
-    fragment: /* glsl */ `
-      vec3 n=normalize(at-primary()),v=normalize(cameraPosition-at);
-      float limb=pow(sat(1.-dot(n,v)),3.);
+    vec3 starfire(vec3 n,float limb){
       n.xz=turn(.047*swift+.11*movement.w)*n.xz;
       n.xy=turn(.63)*n.xy;
       float band=smoothstep(-.31,.31,n.z);
       vec3 fire=vec3(0.);
       if(band>0.) fire+=band*photosphere(n.xy*1.51/(1.+n.z),limb);
       if(band<1.) fire+=(1.-band)*photosphere(turn(.72)*n.xy*1.51/(1.-n.z)+8.3,limb);
-      // It may be an egg as well.
-      if(omen.x>0.){
-        vec3 q=n*2.6+.35*(vec3(fbm(n.xy*3.+salt),fbm(n.yz*3.),fbm(n.zx*3.+4.))-.5);
-        vec2 k=plates(q);
-        float grown=smoothstep(0.,.35,omen.x*1.5-.9*k.y-.12),wide_=.028*omen.x*(1.+.8*punch.x);
-        float line=grown*smoothstep(wide_+.02+fwidth(k.x),wide_,k.x);
-        fire*=1.-.42*grown*(1.-line)*omen.x*smoothstep(.3,.1,k.x);
-        fire=mix(fire,mix(dye[2],vec3(1.,.97,.9),.6)*1.7,line);
-        fire+=dye[2]*grown*exp(-9.*k.x)*.35;
-      }
+      return fire;
+    }
+    `;
+  const ball = batch(w, new T.SphereGeometry(1, 128, 72), 1, 'p=primary()+radius*p;', {
+    code: star,
+    material: { side: T.FrontSide },
+    fragmentCode: surface,
+    fragment: /* glsl */ `
+      vec3 n=normalize(at-primary()),v=normalize(cameraPosition-at);
+      float limb=pow(sat(1.-dot(n,v)),3.);
+      vec3 fire=starfire(n,limb);
       // Where the bird burned the whole surface rings.
       if(flight.y>=0.){
         float far=acos(clamp(dot(normalize(at-primary()),normalize(vec3(0.,.25,1.))),-1.,1.));
@@ -132,6 +133,7 @@ export const magnetar = gradual(function* (models, seed) {
   const loops =
     star +
     /* glsl */ `
+  uniform vec4 burst;
   vec3 coronaPoint(float t,float lane,float f,float reed,float strand,vec3 distortion,float root,float pitchAngle,float amplitude){
     float lit=sin(pi*t);
     vec3 tug=chordAt(t,lane/12.);
@@ -167,7 +169,7 @@ export const magnetar = gradual(function* (models, seed) {
     float crest=bell(10.*(t+.21-1.42*fract(.239*swift+.69*lane+.19*f)));
     float charge=.5+.5*cos(11.3*t-1.71*swift+lane+.69*strand);
     paint=ramp(.24+.37*pulse+.21*D.y+.14*charge+.35*crest+.11*inflect.z);
-    alpha=(.068+.252*charge+.28*crest+.17*lightLevel.z)*(.53+.52*pulse+.33*lightBand(band));
+    alpha=(.068+.252*charge+.28*crest+.17*lightLevel.z)*(.53+.52*pulse+.33*lightBand(band))*(1.-smoothstep(0.,.4,burst.y));
   `,
     {
       code: loops,
@@ -220,6 +222,19 @@ export const magnetar = gradual(function* (models, seed) {
   );
   harp(w, star);
   planet(w, star);
+  yield;
+  eggShell(w, shell(26, 5, 28, 3), star);
+  yield;
+  const pieces = starShell(w, shell(46, 11), { star, surface });
+  yield;
+  flames(w, giant);
+  const air = dust(w, star);
+  worlds(w, star);
+  // The star is whole, or it is in pieces.
+  w.updates.push(() => {
+    ball.visible = !(pieces.visible = broken());
+    air.visible = w.uniforms.burst.value.y > 0;
+  });
   yield;
   embers(w, trail);
   w.hero = () => ({ at: [-system.side * system.x, system.y, 0], radius: 2.87, turn: 0.03 * w.time });

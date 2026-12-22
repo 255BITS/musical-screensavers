@@ -1,5 +1,5 @@
 import { gradual } from '../gradual.js';
-import { Parts, PI, snow, stone, velvet, wood } from '../craft.js';
+import { Parts, PI, snow, stone, wood } from '../craft.js';
 import { fir } from '../greens.js';
 import { random, smooth, TAU } from '../random.js';
 import { backdrop } from '../radio/stage.js';
@@ -9,9 +9,10 @@ import { frame, stage, titles } from './stage.js';
 import { whistle } from './whistle.js';
 import { animal, cardinal } from './woodchuck-rig.js';
 import { drift, lamp } from './woodchuck-shadow.js';
+import { butterflies, crocuses } from './woodchuck-spring.js';
 
 const { sin, cos, abs } = Math;
-const foot = [-1.62, 0],
+const foot = [-2.32, 0],
   size = 0.84;
 
 // The other side of the sky from the sunrise.
@@ -76,9 +77,9 @@ function* woodland(w, b, rng, crest) {
   yield;
   // Two birches hold the edge of the picture.
   for (const [x, z, lean] of [
-    [-5.5, -0.7, 0.05],
-    [-6.6, -2.2, -0.04],
-    [7.1, -2.4, 0.03],
+    [-5.9, -0.7, 0.05],
+    [-6.9, -2.2, -0.04],
+    [-7.9, -1.2, 0.02],
   ])
     b.at(x, 0, z, [0, 0, lean], () => {
       b.cyl(0xd9ccc4, 0, 3.6, 0, 0.19, 7.4, null, 13, 0.68);
@@ -108,34 +109,9 @@ function* woodland(w, b, rng, crest) {
       }
     });
   yield;
-  // The first crocuses, in the corners where nobody plays.
-  for (let i = 0; i < 64; i++) {
-    const c = catkin();
-    const side = i % 3 ? 1 : -1;
-    const x = side > 0 ? 1.2 + 4.8 * rng() : -4.9 + 1.6 * rng(),
-      z = 0.9 + 2.6 * rng();
-    b.at(
-      x,
-      0,
-      z,
-      [0, 4.09 * c[4], 0.3 * c[1]],
-      () => {
-        for (const s of [-1, 1])
-          b.ball(0x285a42, 0.059 * s, 0.12, 0, 0.031, 0.157, 0.022, [0, 0, -0.446 * s], 8);
-        b.cyl(0x487c44, 0, 0.128, 0, 0.017, 0.257, null, 6);
-        for (let k = 0; k < 6; k++)
-          b.at(0, 0.24, 0, [0, (k * TAU) / 6, 0], () =>
-            b.ball(velvet(i % 4 ? 0x9a5cf0 : 0xffb52e), 0, 0.05, 0.05, 0.05, 0.11, 0.02, [0.3], 9),
-          );
-        b.ball(0xffb01c, 0, 0.3, 0, 0.022, 0.06, 0.022, null, 7);
-      },
-      0.62 + 0.2 * c[2],
-    );
-  }
-  yield;
   // Tufts of dry grass on the crest.
   for (let i = 0; i < 26; i++) {
-    const x = -6 + 12 * rng(),
+    const x = -6 + 11 * rng(),
       y = crest(x);
     for (let k = 0; k < 4; k++) {
       const g = catkin();
@@ -150,6 +126,7 @@ function* woodland(w, b, rng, crest) {
     }
   }
   yield* b.baking();
+  return yield* crocuses(w, b, rng, catkin);
 }
 
 const still = {
@@ -164,8 +141,18 @@ const still = {
   wide: 0,
   look: 0,
   shut: 0,
+  pop: 0,
 };
 const plain = { x: 0, grow: 0, face: 0, claws: 0, many: 0, hx: 0, hy: 0, hs: 0 };
+// Where the camera stands: what it looks at, and from how far.
+const shots = {
+  stage: [0.05, 1.95, 8.9],
+  wide: [0.75, 2.0, 11.9],
+  face: [-2.0, 1.5, 4.9],
+  line: [0.7, 1.95, 8.4],
+  bloom: [0.4, 2.2, 8.6],
+  sky: [1.9, 2.6, 10.2],
+};
 
 // It is the second of February. The woodchuck comes out and sees its shadow,
 // and the shadow sees that nobody is watching.
@@ -173,8 +160,8 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
   const w = yield* stage.steps(models, seed, edition, {
     sky: 0x8d93d6,
     fill: 0x4b4688,
-    light: 0xffbd85,
-    dir: [-0.5, 0.42, 0.75],
+    light: 0xffb271,
+    dir: [-0.82, 0.36, 0.5],
     fog: 0x4c3f72,
     fade: [10, 30],
     fields: { frost: 16 },
@@ -187,16 +174,18 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
   const screen = yield* drift(w, foot, size);
   yield;
   const b = new Parts(w, seed);
-  yield* woodland(w, b, rng, screen.crest);
+  const sprout = yield* woodland(w, b, rng, screen.crest);
+  const swarm = butterflies(w, rng, screen.crest);
+  yield;
   const cue = {};
   w.updates.push(() => whistle(w.stroke, cue));
   const star = animal(w, cue, size);
   yield;
   star.root.position.set(foot[0], 0, foot[1]);
   cardinal(w, rng, cue, [
-    [1.05, 0, 1.35],
-    [0.25, 0, 1.0],
-    [0.1, 0, 1.7],
+    [2.75, 0, 0.9],
+    [1.9, 0, 0.6],
+    [3.3, 0, 0.5],
   ]);
   snowfall(w, { volume: [16, 9, 12], count: 700, size: 0.5, follow: false, offset: [0, 3, -1], speed: 0.4 });
   w.point(0, -2.9, 1.7, 2.3, 0xffa866, 1.2, 5);
@@ -222,10 +211,15 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
     steps = 0,
     dance = Math.floor(3 * rng()),
     blink = 2.2;
-  const long = { copy: 11.6, tease: 14.4, hat: 12, scare: 16.4, chorus: 19 };
+  const long = { copy: 10.6, tease: 14.4, hat: 12, scare: 16.4, chorus: 19, spring: 17.5 };
+  // Seconds since the flower let go of its petals, and the height of the crocuses.
+  let petals = -1,
+    grown = 0;
+  const flower = { up: 0, open: 0 };
+  const shot = [...shots.wide];
   const order = forced
-    ? ['copy', 'chorus', 'hat', 'scare']
-    : ['copy', 'tease', 'hat', 'scare', 'tease', 'hat', 'chorus', 'scare'];
+    ? ['copy', 'chorus', 'spring', 'scare', 'hat']
+    : ['copy', 'spring', 'scare', 'tease', 'hat', 'chorus', 'tease', 'spring', 'scare', 'hat'];
   // What each of them does at a time of an act. The shadow copies unless told.
   function direct(t, me, it) {
     const a = age,
@@ -303,14 +297,18 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
     } else if (act === 'scare') {
       own = true;
       const big = smooth(1, 3.4, a) * (1 - smooth(6.4, 8, a));
-      it.grow = 0.33 * big;
+      it.grow = 0.24 * big;
       it.claws = it.face = big;
       it.left = it.right = 2.25 * big + 0.25 * big * sin(5 * a);
       it.lean = -0.75 * big;
       it.x = 0.1 * big;
-      if (between(2.7, 4.6)) {
-        me.turn = 1;
-        me.wide = 1;
+      if (between(2.3, 3.2)) me.turn = 1;
+      if (between(3.2, 4.6)) {
+        // It turns to us with both paws on its cheeks, and its hat goes up.
+        me.wide = 1.6;
+        me.jaw = 0.16;
+        me.left = me.right = 2.75;
+        me.pop = 0.42;
         me.roll = 0.05 * sin(38 * a);
       }
       if (a > 4.5) me.up = a < 10.3 ? -1.95 : a < 12.6 ? -1.22 + 0.05 * sin(5 * a) : 0;
@@ -328,12 +326,45 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
         me.left = me.right = a > 13.6 ? 1.2 : 0;
       }
       if (a > 14.6) own = false;
+    } else if (act === 'spring') {
+      // Its shadow has decided. It takes a flower out of the hat.
+      own = true;
+      const out = smooth(0.7, 1.7, a) * (1 - smooth(13.4, 14.6, a));
+      it.hx = 1.4 * out;
+      it.hy = -0.56 * out + 0.5 * sin(PI * out);
+      it.hs = PI * out;
+      it.right = 1.95 * out;
+      it.left = between(2.4, 6.5) ? 2.2 + 0.4 * sin(4 * a) : 0;
+      it.look = 1;
+      it.roll = -0.12 * out;
+      if (between(2.4, 6)) {
+        me.turn = 1;
+        me.wide = 1;
+        me.pitch = -0.16;
+      }
+      if (between(6, 7.4)) {
+        me.turn = 0.25;
+        me.wide = 1.5;
+        me.jaw = 0.12;
+        me.pop = 0.2;
+      }
+      if (between(7.8, 14)) {
+        me.turn = 0.4;
+        me.pitch = -0.24;
+        me.wide = 1;
+        me.jaw = 0.09;
+        me.left = me.right = 2.5 + 0.3 * sway;
+        me.up = 0.13 * abs(sin(4.2 * a));
+      }
     } else {
       own = true;
       it.many = smooth(0.6, 5.5, a) * 3 * (1 - smooth(15.5, 18, a));
-      if (between(3, 5)) {
-        me.turn = 1;
-        me.wide = 1;
+      if (between(2, 4.2)) me.turn = 1;
+      if (between(4.2, 5.8)) {
+        me.wide = 1.6;
+        me.jaw = 0.15;
+        me.pop = 0.4;
+        me.left = me.right = 2.7;
       }
       if (a > 6 && a < 17) {
         me.right = 1.9 + 0.7 * sway;
@@ -370,7 +401,29 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
     const own = direct(t, me, it);
     seek(hog, me, act === 'scare' && age > 4.4 && age < 6 ? 13 : 7, dt);
     seek(dark, it, own ? 7 : 12, dt);
+    const on = act === 'spring';
+    flower.up = on ? smooth(1.7, 5, age) * (1 - smooth(11.6, 13.4, age)) : 0;
+    flower.open = on ? smooth(4.7, 6.4, age) * (1 - smooth(11, 12, age)) : 0;
+    petals = on && age > 7.2 ? age - 7.2 : -1;
+    if (on && age > 7.6) grown += dt;
+    else if (act === 'scare' && age > 12) grown = Math.max(0, Math.min(grown, 3) - 1.6 * dt);
+    // Nearer for a face, wider for a line of dancers, and up for what flies away.
+    let to = shots.stage;
+    if (act === 'scare' && age > 2.9 && age < 4.4) to = shots.face;
+    if (act === 'chorus') to = age > 4.1 && age < 6 ? shots.face : shots.line;
+    if (on) to = age < 7.4 ? shots.bloom : age < 13 ? shots.sky : shots.stage;
+    const quick = -Math.expm1(-(calm ? 0.7 : to === shots.face ? 4.2 : 1.7) * dt);
+    for (let i = 0; i < 3; i++)
+      shot[i] += ((calm && to === shots.face ? shots.stage : to)[i] - shot[i]) * quick;
   });
+
+  // Where a point of the puppet falls on the drift.
+  const fall = (x, y, z) => {
+    const k = z / (lamp[2] + z);
+    return [(foot[0] + x * size - k * lamp[0]) / (1 - k), (y * size - k * lamp[1]) / (1 - k), -z];
+  };
+  const middle = fall(0, 1.45, 2.6),
+    blossom = fall(1.5, 2.96, 2.9);
 
   const write = titles(
     w,
@@ -381,7 +434,12 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
       ['Who goes', 'There?'],
       ['Out of', 'Hiding'],
     ],
-    { y: 0.735, width: 0.36, above: true, ready: () => act !== 'chorus' && !(act === 'scare' && age < 7) },
+    {
+      y: 0.755,
+      width: 0.335,
+      above: true,
+      ready: () => act === 'tease' || act === 'hat' || (act === 'scare' && age > 7 && age < 9),
+    },
   );
   w.perch = lane(w, { at: 0.13, tall: 0.1 });
 
@@ -394,20 +452,28 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
     star.pose(
       t,
       { ...hog, lids: 1 - shut },
-      { x: lone * dark.hx, y: lone * dark.hy, z: 0, spin: lone * dark.hs, floor: 0.13 },
+      { x: lone * dark.hx, y: lone * dark.hy + hog.pop, z: 0, spin: lone * dark.hs, floor: 0.13 },
     );
     screen.set('shape', dark.x, dark.grow, dark.lean, dark.up);
     screen.set('limbs', dark.left, dark.right, dark.face, dark.claws);
     // The shadow of a lid is flat on the ground and out of sight.
     screen.set('hat', dark.hx, dark.hy, dark.hs, 0);
     screen.set('mood', dark.roll, dark.turn, steps, dark.many);
+    const gone = petals < 0 ? 0 : smooth(0, 1.5, petals);
+    screen.set('plant', flower.up, flower.open, 0.06 * sin(1.3 * t) + 0.05 * steps, gone);
+    swarm(petals, blossom, w.camera.position);
+    sprout((k) => {
+      const q = Math.max(0, grown - 0.16 * k);
+      return 1 - Math.exp(-3.4 * q) * cos(6.5 * q);
+    });
     const sway = calm ? 0.2 : 1;
     const yaw = sway * (0.05 * a[4] + 0.03 * sin(0.15 * t));
-    const range = 8.5 + 0.3 * a[6];
+    const [sx, sy, far] = shot.map((v, i) => v + (shots.wide[i] - v) * q);
+    const range = far + 0.3 * a[6] * sway;
     frame(
       w,
-      [range * sin(yaw), 1.5 + 0.18 * a[5] * sway, range * cos(yaw)],
-      [-0.35, 1.72, 0],
+      [sx + range * sin(yaw), sy - 0.25 + 0.18 * a[5] * sway, range * cos(yaw)],
+      [sx, sy, 0],
       36.4,
       0.15 * q,
       1.36,
@@ -415,9 +481,6 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
     w.focus = range;
     w.aperture = 1.6;
   });
-  // The middle of the shadow on the drift.
-  const k = 2.6 / (lamp[2] + 2.6);
-  const middle = [(foot[0] - k * lamp[0]) / (1 - k), (1.45 * size - k * lamp[1]) / (1 - k), -2.6];
   w.hero = () => ({ at: middle, radius: 1.5, normal: [0, 0, 1] });
   return w;
 });

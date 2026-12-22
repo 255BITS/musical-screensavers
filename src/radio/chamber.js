@@ -34,7 +34,8 @@ export const nautilus = gradual(function* (models, seed) {
   w.palette([0xcb4116, 0xe65199, 0x39f2ed], [0xb91c14, 0x3a91ff, 0x6afae2], [0xbc4517, 0x557edf, 0xffb26c]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const tale = new Voyage(still);
-  const omen = omens(w, { rest: 80, first: 80, rise: 1, hold: 60, fall: 1 });
+  // Its first round is a full visit. Every third visit opens with the set piece.
+  const omen = omens(w, { rest: 80, first: seed % 3 ? 80 : -24, rise: 1, hold: 60, fall: 1 });
   const window_ = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 });
   Object.assign(u, {
     breath: { value: 0 },

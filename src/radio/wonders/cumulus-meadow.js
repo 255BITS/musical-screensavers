@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { uniform } from '../../world.js';
 import { sheet, scatter, stageGLSL } from '../stage.js';
+import { posy, shoes } from './cumulus-posy.js';
 
 // What the viewer sees around the sky, lying in the grass: tall blades that lean
 // in from both sides, flowers with the light coming through them, their own
@@ -12,11 +13,12 @@ const meadowGLSL = /* glsl */ `
   uniform vec4 frame,sun,kite,toes;
   uniform vec3 sunTint,skyTint,landTint;
   uniform vec4 fluff[${seeds}];
-  uniform float night;
+  uniform float night,gust;
   // The curve of a stem. s runs from the root to the tip.
   vec2 stem(float root,float tall,float lean,float phase,float s){
     float wind=.5*sin(.83*swift-1.7*root+phase*.6)+.3*sin(1.9*swift-3.1*root+phase*3.)+.5*tideIn.x;
-    float bend=lean+(.13+.1*mass.x)*wind+.05*sin(7.*swift+phase*9.)*pluck[int(phase*11.9)];
+    // A sneeze lays everything flat, away from the middle.
+    float bend=lean+gust*(.9*sign(root)*smoothstep(0.,.3,abs(root))+.35*sin(23.*swift+root*9.))+(.13+.1*mass.x)*wind+.05*sin(7.*swift+phase*9.)*pluck[int(phase*11.9)];
     return vec2(root+tall*bend*s*s,-1.05+tall*s*(1.-.32*bend*bend*s));
   }
   float side(float x){return smoothstep(.45,1.75,abs(x));}
@@ -32,70 +34,27 @@ const meadowGLSL = /* glsl */ `
 `;
 
 const headFragment = /* glsl */ `
-  float r=length(st),a=atan(st.y,st.x),kind=paint.x,ph=floor(paint.y*4096.+.5)/4096.;
+  float r=length(st),a=atan(st.y,st.x),ph=floor(paint.y*4096.+.5)/4096.;
   float px=fwidth(r)*1.1+.001;
-  // Light comes through the petals when the sun is behind them.
   vec3 through=sunTint*(.62+.4*st.y)+skyTint*.5;
   vec3 c=vec3(0.);
   float m=0.;
-  if(kind<.5){
-    // Poppy: four overlapping bowls of crumpled silk.
-    for(int i=0;i<4;i++){
-      float b=float(i)*1.571+ph*6.+.3;
-      vec2 v=st-.32*vec2(cos(b),sin(b));
-      float d=length(v)-(.56+.03*sin(9.*atan(v.y,v.x)+ph*20.));
-      float t=smoothstep(px,-px,d);
-      float fold=.72+.28*noise(vec2(atan(v.y,v.x)*7.,length(v)*2.+ph*9.));
-      vec3 silk=vec3(1.05,.075,.02)*fold*(.62+.55*smoothstep(-.5,0.,d));
-      c=mix(c,silk,t);
-      m=max(m,t);
-    }
-    float core=smoothstep(.25,.2,r);
-    c=mix(c,vec3(.03,.02,.04),core);
-    c=mix(c,vec3(.25,.3,.1),smoothstep(.12,.09,r));
-  }else if(kind<1.5){
-    // Daisy.
-    float n=17.,s=fract(a*n/tau+ph)-.5;
-    float len=.9+.09*sin(floor(a*n/tau+ph)*5.);
-    float d=max(abs(s)*r-.3*sqrt(max(0.,1.-r/len))-.1*r,r-len);
-    m=smoothstep(px,-px,d);
-    c=vec3(.95,.94,.98)*(.62+.42*smoothstep(.2,.9,r))*(.86+.2*cos(s*6.));
-    float eye=smoothstep(.31+px,.31-px,r);
-    c=mix(c,vec3(1.05,.62,.04)*(.7+.5*noise(st*18.))*(1.1-1.1*r),eye);
-    m=max(m,eye);
-  }else if(kind<2.5){
-    // Cornflower.
-    float n=11.,s=fract(a*n/tau+ph)-.5;
-    float len=.68+.3*pow(abs(cos(s*9.4)),.7);
-    float d=max(abs(s)-.42*smoothstep(.08,.62,r),r-len);
-    m=smoothstep(.05,-.02,d);
-    c=mix(vec3(.12,.05,.6),vec3(.14,.28,1.15),smoothstep(.15,.8,r))*(.75+.4*cos(s*5.));
-    c=mix(c,vec3(.3,.03,.42),smoothstep(.34,.1,r));
-  }else if(kind<3.5){
-    // Buttercup.
-    float s=fract(a*5./tau+ph)-.5;
-    float d=r-(.62+.26*cos(s*tau));
-    m=smoothstep(px,-px,d);
-    c=vec3(1.15,.78,.02)*(.65+.5*smoothstep(0.,.8,r))*(.85+.2*cos(s*6.));
-    c=mix(c,vec3(.7,.5,.02),smoothstep(.24,.16,r)*(.5+.5*noise(st*22.)));
-  }else{
-    // Dandelion clock: three shells of small parasols on their spokes.
-    m=.1*smoothstep(1.,.75,r)+.16*bell((r-.86)*8.);
-    for(int k=0;k<3;k++){
-      float n=11.+float(k)*7.,shell=.42+.23*float(k);
-      float t=a*n/tau+ph*7.+.37*float(k),s=(fract(t)-.5)*tau/n;
-      shell+=.13*(hash21(vec2(floor(t),n+ph))-.5);
-      vec2 v=vec2(sin(s)*r,cos(s)*r-shell);
-      m=max(m,.5*smoothstep(px*1.6,0.,abs(v.x))*step(v.y,0.)*step(.12,r));
-      float u=atan(v.x,v.y),l=length(v),long_=.2-.02*float(k);
-      float hair=abs(fract(u*2.3+.5)-.5)*l/2.3;
-      m=max(m,smoothstep(px*1.7,0.,hair)*smoothstep(long_,long_*.6,l)*step(abs(u),1.5)*.95);
-    }
-    c=vec3(.96,.95,.92);
-    float core=smoothstep(.17,.13,r);
-    c=mix(c,vec3(.4,.32,.18),core);
-    m=max(m,core);
+  // Dandelion clock: three shells of small parasols on their spokes.
+  m=.1*smoothstep(1.,.75,r)+.16*bell((r-.86)*8.);
+  for(int k=0;k<3;k++){
+    float n=11.+float(k)*7.,shell=.42+.23*float(k);
+    float t=a*n/tau+ph*7.+.37*float(k),s=(fract(t)-.5)*tau/n;
+    shell+=.13*(hash21(vec2(floor(t),n+ph))-.5);
+    vec2 v=vec2(sin(s)*r,cos(s)*r-shell);
+    m=max(m,.5*smoothstep(px*1.6,0.,abs(v.x))*step(v.y,0.)*step(.12,r));
+    float u=atan(v.x,v.y),l=length(v),long_=.2-.02*float(k);
+    float hair=abs(fract(u*2.3+.5)-.5)*l/2.3;
+    m=max(m,smoothstep(px*1.7,0.,hair)*smoothstep(long_,long_*.6,l)*step(abs(u),1.5)*.95);
   }
+  c=vec3(.96,.95,.92);
+  float core=smoothstep(.17,.13,r);
+  c=mix(c,vec3(.4,.32,.18),core);
+  m=max(m,core);
   if(m<.004)discard;
   gl_FragColor=vec4(c*through*paint.z,min(m,1.)*alpha);
 `;
@@ -114,63 +73,11 @@ function cards(w, n, order, body, fragment) {
   return mesh;
 }
 
-// Canvas shoes, toes up, tapping along.
-function shoes(w) {
-  cards(
-    w,
-    2,
-    10,
-    /* glsl */ `
-    float way=id<.5?-1.:1.;
-    float tap=id<.5?toes.x:toes.y;
-    size=.21;
-    // A foot that taps turns about its heel, so it looks shorter.
-    shape=vec2(1.,1.-.2*tap);
-    angle=-way*(.17+.05*sin(.6*swift+id)-.3*toes.z);
-    p=vec3(toes.w+way*(.118-.02*toes.z),-1.+.21*shape.y*.72,0.);
-    paint=vec3(way,tap,0.);
-    alpha=1.;
-  `,
-    /* glsl */ `
-    vec2 p=st;
-    p.x*=paint.x;               // the big toe is on the inside
-    float px=fwidth(st.y)*1.2;
-    float wide=.5+.05*sin(3.*p.y+.6)-.05*smoothstep(-.2,-1.,p.y);
-    float up=max(0.,p.y-.28);
-    float d=length(vec2((p.x+.05*p.y)/wide,up/.62))-1.;
-    float m=smoothstep(px*2.,-px*2.,d);
-    if(m<=0.)discard;
-    vec3 light=sunTint*(.5+.5*smoothstep(-.6,.6,st.x*sign(sun.x)+.8*st.y))+skyTint*.6;
-    vec3 cloth=mix(dye[1],vec3(.75,.05,.04),.6)*(.8+.25*noise(st*vec2(60.,60.)));
-    vec3 rubber=vec3(.95,.92,.84);
-    vec3 c=cloth*(.55+.5*smoothstep(0.,-.55,d));
-    // Seams.
-    c*=1.-.4*bell((abs(p.x)-.3+.1*p.y)*30.)*step(p.y,.2);
-    // Tongue and laces.
-    float tongue=smoothstep(.02,-.02,abs(p.x)-.17+.05*p.y)*step(p.y,.2);
-    c=mix(c,cloth*.6,tongue);
-    float rung=(p.y+.22*p.x)*5.4+.4,line=abs(fract(rung)-.5)/5.4;
-    float lace=smoothstep(.036+px,.036-px,line)*smoothstep(.25+px,.25-px,abs(p.x))*step(rung,1.);
-    c*=1.-.35*smoothstep(.075,.03,line)*step(abs(p.x),.27)*step(rung,1.);
-    c=mix(c,rubber*(1.02-9.*line),lace);
-    // Toe cap and the band around the sole.
-    float cap=smoothstep(-px,px,p.y-.3-.16*(1.-sq(p.x/.5)));
-    float dome=1.-.55*sq(length(vec2(p.x-.1,p.y-.62)*vec2(1.6,2.)));
-    c=mix(c,rubber*(.62+.45*dome),cap);
-    c*=1.-.35*bell((p.y-.3-.16*(1.-sq(p.x/.5)))*26.);
-    float band=smoothstep(-.17-px,-.17+px,d);
-    c=mix(c,rubber*.86,band);
-    c=mix(c,cloth*.8,bell((d+.085)*42.)*.9);
-    c*=1.-.5*smoothstep(-.35,-1.,p.y);
-    gl_FragColor=vec4(c*light,m);
-  `,
-  );
-}
-
-export function meadow(w) {
+export function* meadow(w) {
   const u = w.uniforms;
   u.fluff = uniform(Array.from({ length: seeds }, () => new T.Vector4(0, 0, -1, 0)));
   u.kite = uniform(new T.Vector4(0, 0, 0, 0.1));
+  u.gust = uniform(0);
   u.toes = uniform(new T.Vector4(0, 0, 0, 0));
   const thin = `
     float e=1.-abs(st.x*2.-1.);
@@ -287,7 +194,8 @@ export function meadow(w) {
       gl_FragColor=vec4(mix(paint,vec3(.12,.08,.05),grain),alpha*min(1.,m));
     `,
   );
-  shoes(w);
+  yield;
+  yield* shoes(w, meadowGLSL);
   // Blades, far ones first. Then the stems of the flowers.
   for (const [layer, count] of [
     [0, 620],
@@ -342,6 +250,7 @@ export function meadow(w) {
     `,
       { code: meadowGLSL, order: 8, material: flat, fragment: thin },
     );
+    posy(w, flowers, meadowGLSL);
     cards(
       w,
       flowers,
@@ -352,8 +261,7 @@ export function meadow(w) {
       vec2 q=stem(f.x,f.y,f.z,f.w,1.);
       p=vec3(q,0.);
       float near=.7+.6*fract(id*.4142);
-      size=(kind<.5?.062:kind<1.5?.05:kind<2.5?.046:kind<3.5?.036:.054)*near*(1.+.1*lightBand(idx)+.08*pluck[idx%12]);
-      shape=vec2(1.,kind>3.5?1.:.62+.3*f.w);
+      size=(kind>3.5?.054:0.)*near*(1.+.1*lightBand(idx)+.08*pluck[idx%12]);
       angle=-.9*f.z+.1*sin(swift+id);
       paint=vec3(kind,f.w,1.);
     `,

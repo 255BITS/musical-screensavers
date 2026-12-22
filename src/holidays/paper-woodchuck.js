@@ -3,7 +3,7 @@ import { sheet } from './paper-tools.js';
 import { whistle } from './whistle.js';
 
 const { sin, PI } = Math;
-const cycle = 27.6,
+const cycle = 41,
   level = 270,
   size = 150;
 
@@ -179,6 +179,16 @@ export function woodchuck({ rng, stroke }) {
       it.up = me.up * (1 - smooth(17.6, 17.8, q)) - 2.6 * hold(22.2, 25);
       it.left = it.right = 1.3 * hold(20.6, 22) + 0.1;
     }
+    // It takes a flower out of its hat.
+    const spring = hold(26, 39),
+      grown = smooth(27, 30, q) * spring,
+      petals = smooth(30, 31, q),
+      flown = q - 32.4;
+    it.hx += 1.15 * spring;
+    it.hy -= 0.55 * spring;
+    it.hs = PI * spring;
+    it.right = mix(it.right, 1.9, spring);
+    if (flown > 0) me.left = me.right = mix(me.left, 2.5 + wag, hold(32.4, 38.5));
     it.left = mix(it.left, 2.3 + 0.2 * sin(5 * t), big);
     it.right = mix(it.right, 2.3 - 0.2 * sin(5 * t), big);
     it.claws = big;
@@ -197,6 +207,32 @@ export function woodchuck({ rng, stroke }) {
     critter(ink, it, '#4a55ae');
     ink.restore();
     topper(ink, it, '#4a55ae');
+    if (grown > 0.02) {
+      const top = 1.55 + 1.25 * grown,
+        tip = 1.15 - 0.6 * grown;
+      ink.strokeStyle = '#4a55ae';
+      ink.lineWidth = 0.06;
+      ink.beginPath();
+      ink.moveTo(1.15, 1.5);
+      ink.quadraticCurveTo(1.4, 1.9 + 0.4 * grown, tip, top);
+      ink.stroke();
+      oval(ink, '#4a55ae', 1.0, 2.1, 0.2 * grown, 0.08, -0.5);
+      oval(ink, '#4a55ae', 1.38, 2.3, 0.2 * grown, 0.08, 0.5);
+      oval(ink, '#4a55ae', tip, top, 0.1);
+      if (flown < 0)
+        for (let i = 0; i < 10; i++) {
+          const a = (TAU * i) / 10;
+          oval(
+            ink,
+            '#4a55ae',
+            tip + 0.24 * petals * Math.cos(a),
+            top + 0.24 * petals * sin(a),
+            0.16 * petals,
+            0.06 * petals,
+            a,
+          );
+        }
+    }
     c.save();
     c.beginPath();
     c.moveTo(-1300, level + 10);
@@ -205,6 +241,21 @@ export function woodchuck({ rng, stroke }) {
     c.clip();
     c.drawImage(dark, -500, level - 735);
     c.restore();
+    // Its petals fly off as shadows, and as butterflies where the snow ends.
+    if (flown > 0 && flown < 6.5)
+      for (let i = 0; i < 12; i++) {
+        const a = (TAU * i) / 12,
+          u = Math.max(0, flown - 0.08 * i);
+        const x = 157 + 55 * Math.cos(a) + (55 + 16 * (i % 5)) * u ** 1.2,
+          y = -270 + 55 * sin(a) - (15 * (i % 6) - 10) * (1 - Math.exp(-u)) - 26 * sin(2.4 * u + i);
+        const flap = 0.3 + 0.7 * Math.abs(Math.cos(9 * u + i));
+        const tone = y > wall(x) ? '#4a55ae' : ['#ff8a1f', '#ffd23c', '#4fb4ff', '#ff6f9d'][i % 4];
+        for (const s of [-1, 1]) {
+          oval(c, tone, x + 9 * s * flap, y - 6, 10 * flap, 11, 0.5 * s);
+          oval(c, tone, x + 7 * s * flap, y + 8, 7 * flap, 8, -0.4 * s);
+        }
+        oval(c, y > wall(x) ? tone : '#1a1020', x, y, 2, 11);
+      }
     c.translate(-215, level + 40);
     oval(c, '#f3e6f0', 0, 8, 165, 34);
     oval(c, '#3a2028', 0, 4, 126, 21);

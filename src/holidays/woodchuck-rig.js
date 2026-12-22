@@ -38,16 +38,18 @@ function coat(w, parent, radii, tone, amount, shift) {
         vec3 N=normalize(mat3(modelMatrix)*normal);
         vec3 tangent=normalize(vec3(-n.z,.001,n.x));
         float h=.5+.5*position.y;
-        float len=.037+.016*g.x+.01*g.w;
+        float len=.074+.026*g.x+.018*g.w;
         vec3 flow=vec3(.135*windShift,-.91,-.167)+tangent*(.376*g.y+.135*sin(tempo*3.+n.x*7.));
         float lifting=.15*lift+.083*sound.z;
         vec3 p=root+normal*(len*h*(.77+lifting)-.004)+flow*(h*h*len);
-        p+=tangent*position.x*(1.-.941*h)*(.0088+.003*k.y);
+        p+=tangent*position.x*(1.-.941*h)*(.0098+.003*k.y);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
         float d=max(0.,dot(N,normalize(keyDir)));
         vec3 light=mix(bounce,skyLight,.5+.5*N.y)+keyLight*(.16+.84*d);
-        ink=tint*light*(.763+.333*g.z+.316*k.x+.329*h);
-        ink+=keyLight*max(0.,N.y)*h*h*(.034+.024*k.w);
+        // Dark at the root and pale at the tip, in clumps.
+        float clump=sin(n.x*17.+3.*g.x)*sin(n.y*21.+2.*k.y);
+        ink=tint*light*(.42+.3*g.z+.26*k.x+.18*clump+1.05*h*h);
+        ink+=keyLight*max(0.,.6*N.y-.8*N.x)*h*h*(.15+.05*k.w);
         st=position.xy;
       }
     `,
@@ -81,6 +83,7 @@ export function animal(w, cue, scale) {
   b.ball(chest, 0, 0.584, 0.238, 0.493, 0.701, 0.323, null, 26);
   b.ball(cinnamon, 0, 0.177, -0.641, 0.316, 0.396, 0.567, [0.547], 23);
   b.bake(body);
+  coat(w, body, [0.493, 0.701, 0.323], 0xe0a25e, 6600, [0, 0.584, 0.238]);
   coat(w, body, [0.659, 0.857, 0.523], 0xa85429, 10368, [0, 0.551, -0.068]);
   b.ball(fur, 0, 0, 0, 0.724, 0.596, 0.55, null, 38);
   b.ball(fur, 0, -0.174, 0.036, 0.753, 0.411, 0.532, null, 30);

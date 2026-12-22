@@ -4,6 +4,8 @@ import { curve, even } from './curve.js';
 // One wire of lightning between two coils. Whatever it draws, it stays that one
 // wire: it comes in from the left, goes round the picture and leaves on the right.
 export const N = 400;
+// Where the great cat has its mouth, seen on the plane of the wire.
+const mouth = -2.35;
 
 // Points of a picture on the wire, which runs along y = 0. A point given twice in
 // a row is a sharp corner. `eye` is a spark of its own.
@@ -106,6 +108,7 @@ export class Wire {
     this.eye = null;
     this.ball = { x: 0, y: 0, r: 0.5, roll: 0, on: 0 };
     this.gap = 0;
+    this.swallow = 0;
   }
   // Where the wire hangs when it draws nothing: a tightrope with somebody on it.
   rest(x) {
@@ -185,13 +188,23 @@ export class Wire {
       y = mix(y, next[2 * i + 1], b);
       const near = Math.exp(-(((x - this.sag[0]) / 0.75) ** 2)) * this.sag[1];
       const shaky = this.rough * mix(1, 0.2, Math.max(e, b)) * (1 - 0.7 * near) * ends * (1 + 0.8 * hit);
+      // Something eats it: the middle goes first, then both ends let go.
+      let left = 1;
+      if (this.swallow > 0) {
+        const drop = smooth(0, 0.4, this.swallow),
+          far = Math.abs(2 * s - 1) * (1 - smooth(0.36, 1, this.swallow)),
+          wave = 0.5 * far * (1 - far) * drop;
+        x = mix(x, Math.sign(s - 0.5) * span * far ** 0.8 + 0.7 * wave * Math.sin(13 * far - 11 * t), drop);
+        y = mix(y, mix(mouth, this.high, far ** 1.5) + wave * Math.sin(17 * far + 9 * t), drop);
+        left = mix(1, smooth(0, 0.07, far), drop);
+      }
       const k = 4 * i;
       data[k] = x + 0.45 * shaky * crackle(13 * s + 40, 9 * t, 300);
       data[k + 1] = y + shaky * crackle(11 * s + 1.4 * t, 8 * t, 0);
       data[k + 2] = 0.5 * shaky * crackle(9 * s, 5 * t, 200);
       // When the wire breaks the light runs back into the coils.
       const alive = smooth(0, 0.12, Math.abs(s - 0.5) * 2 - this.gap * 1.15 + 0.1);
-      data[k + 3] = this.power * (this.gap > 0 ? alive : 1);
+      data[k + 3] = this.power * left * (this.gap > 0 ? alive : 1);
     }
   }
 }

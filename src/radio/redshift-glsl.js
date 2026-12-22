@@ -13,11 +13,15 @@ uniform vec4 reel;    // the film at home, first picture of the splices, run, la
 uniform vec4 anchor;  // where the camera is, how high the road, the curtain, light on the road
 uniform vec3 runner;  // the hare that got out
 uniform vec2 shade;
+uniform vec2 scope;   // the picture that is on the screen, and how far it has widened
 const float apart=${pitch.toFixed(1)};
 int filmAt(float i){
   float n=i-reel.y;
   return int(mod(reel.x+(n<0.?0.:1.+floor(n*.5+.01)),4.));
 }
+// In the house one picture grows as wide as the screen.
+float wide(float i){return i==scope.x?mix(2.86,4.7,scope.y):2.86;}
+float windowAt(float x){return abs(x-scope.x*apart)<wide(scope.x)+.5?scope.x:floor(x/apart+.5);}
 float ridge(float x,float seed){return noise(vec2(x,seed))*.65+.25*noise(vec2(x*2.7,seed+4.))+.1*noise(vec2(x*7.1,seed+9.));}
 float disc(vec2 q,float r,float e){return smoothstep(e,-e,length(q)-r);}
 float dash(vec2 q,vec2 a,vec2 b,float r,float e){
@@ -183,6 +187,13 @@ vec3 develop(vec3 c,int k){
 float lampAt(float x){return smoothstep(25.,13.,abs(x-anchor.x));}
 `;
 
+// For the hall: the films, and the light that a screen throws back.
+export const hallGLSL = /* glsl */ `${worldGLSL}
+vec3 screenLight(int k){
+  vec3 c=k==0?vec3(.95,.93,.88):k==1?vec3(1.3,.62,.3):k==2?vec3(.3,.85,1.05):vec3(.5,.75,1.15);
+  return c*reel.w*(.9+.25*lightLevel.y);
+}`;
+
 const loose = `uniform vec4 anchor;
 vec3 bow(vec3 p){
   float d=p.x-anchor.x,a=max(0.,abs(d)-9.);
@@ -203,7 +214,7 @@ export const pictureGLSL = {
   fragment: /* glsl */ `
     // Which window we look through.
     float x0=mix(cameraPosition.x,at.x,(cameraPosition.z-at.z-1.5)/(cameraPosition.z-at.z));
-    float i=floor(x0/apart+.5);
+    float i=windowAt(x0);
     vec2 q=vec2(at.x-i*apart,mix(-2.5,2.5,st.y));
     float e=max(.004,fwidth(q.y)*.8);
     int k=filmAt(i);
@@ -214,7 +225,8 @@ export const pictureGLSL = {
     c=develop(c,k);
     // An old lamp, scratches, dust.
     float scratch=smoothstep(.012,.0,abs(fract(q.x*.17+hash21(vec2(floor(clock*9.),i)))-.5)*6.)*step(.8,hash21(vec2(floor(clock*9.),i+5.)));
-    c*=max(.2,1.-.041*dot(q,q))*(.93+.07*noise(vec2(clock*7.,i)));
+    float over=2.86/wide(i);
+    c*=max(.2,1.-.041*dot(q*vec2(over,1.),q*vec2(over,1.)))*(.93+.07*noise(vec2(clock*7.,i)));
     c+=.1*scratch;
     c*=reel.w*lampAt(at.x)*(.9+.35*lightBand(int(mod(i,12.))));
     gl_FragColor=vec4(c,1.);`,
@@ -229,14 +241,14 @@ export const stripGLSL = (flat_) => ({
     : `p=bow(vec3(anchor.x+(st.x-.5)*62.,(st.y-.5)*6.4,0.));`,
   fragmentCode: worldGLSL,
   fragment: /* glsl */ `
-    float i=floor(at.x/apart+.5);
+    float i=windowAt(at.x);
     vec2 q=vec2(at.x-i*apart,(st.y-.5)*6.4);
     float fw=max(.004,length(vec2(fwidth(at.x),fwidth(q.y)))*.6);
     vec2 h=vec2((fract(at.x*6./apart)-.5)*apart/6.,abs(q.y)-2.66);
     vec2 b=abs(h)-vec2(.17,.12);
     float hole=length(max(b,0.))+min(max(b.x,b.y),0.)-.08;
     if(hole<0.)discard;
-    b=abs(q)-vec2(2.86,1.86);
+    b=abs(q)-vec2(wide(i),1.86);
     float pane=length(max(b,0.))+min(max(b.x,b.y),0.)-.24;
     ${flat_ ? '' : 'if(pane<0.)discard;'}
     vec3 v=normalize(cameraPosition-at),n=${flat_ ? 'vec3(0.,1.,0.)' : 'vec3(0.,0.,1.)'};
@@ -272,7 +284,7 @@ export const stripGLSL = (flat_) => ({
 const common = /* glsl */ `
 ${stageGLSL}
 uniform vec4 stand,state; // place and size; film, inside of it, lids, gaze
-uniform float roll;
+uniform vec2 roll;    // over to the side, and around
 varying vec3 at,vN,inner;
 varying vec4 tint;
 varying float hair,mirror_;
@@ -284,14 +296,15 @@ uniform vec3 skull,ahead,over;
 void hang(vec4 joint,vec3 o,vec3 n,out vec3 p,out vec3 N){
   int k=int(joint.x+.5);
   vec3 c;mat3 m;
-  if(k<7){line(k,joint.y,c,m);if(k>4)o*=1.3;}
-  else{c=skull;m=mat3(ahead,over,cross(ahead,over));o*=1.28;}
+  if(k<7){line(k,joint.y,c,m);if(k>4)o*=1.4;}
+  else{c=skull;m=mat3(ahead,over,cross(ahead,over));o*=1.42;}
   p=(c+m*o)*stand.w;
   N=m*n;
   // It runs along x.
-  mat2 lean=turn(roll);
+  mat2 lean=turn(roll.x),yaw=turn(roll.y);
   p=vec3(p.z,p.y,-p.x);N=vec3(N.z,N.y,-N.x);
   p.xy=lean*p.xy;N.xy=lean*N.xy;
+  p.xz=yaw*p.xz;N.xz=yaw*N.xz;
   p+=stand.xyz;
 }
 `;
@@ -303,7 +316,7 @@ vec3 finish(vec3 base,vec3 n,vec3 v,float shine){
   vec3 L=normalize(vec3(.35,.75,.8));
   float wrap=sat(dot(n,L)*.62+.38);
   vec3 key=mix(vec3(1.5,1.28,1.02),vec3(1.35,1.25,1.1),in_);
-  vec3 c=base*(key*wrap*wrap*1.15+vec3(.1,.11,.17)*(.6+.4*n.y));
+  vec3 c=base*(key*wrap*wrap*1.15*(.72+.28*sat(n.y+.75))+vec3(.1,.11,.17)*(.6+.4*n.y));
   // Light from the pictures under and behind it.
   vec3 glow=develop(vec3(1.,.8,.55),int(reel.x+.5));
   c+=base*glow*(.5*sat(-n.y)+.35*sat(-n.z))*(1.-in_);
@@ -315,7 +328,7 @@ vec3 finish(vec3 base,vec3 n,vec3 v,float shine){
   else c*=smoothstep(40.,24.,abs(stand.x-anchor.x));
   return c;
 }
-const vec3 russet=vec3(.43,.205,.085),cream=vec3(.95,.83,.66),soot=vec3(.035,.022,.022);
+const vec3 russet=vec3(.4,.225,.115),cream=vec3(.93,.84,.71),soot=vec3(.035,.022,.022);
 `;
 export const skinVertex = /* glsl */ `
 ${posed}
@@ -337,7 +350,7 @@ void main(){
   vec3 v=normalize(cameraPosition-at),n=normalize(vN);
   if(dot(n,v)<0.)n=-n;
   int matter=int(tint.w+.5);
-  vec3 base=mix(russet*.6,cream*.75,tint.x);
+  vec3 base=mix(russet*.72,cream*.8,tint.x);
   base=mix(base,soot,tint.y);
   float shine=.3;
   vec3 more=vec3(0.);
@@ -351,8 +364,8 @@ void main(){
     vec3 a=normalize(cross(vec3(0.,1.,0.),look)),b=cross(look,a);
     vec2 q=vec2(dot(e,a),dot(e,b));
     float r=length(q);
-    vec3 i=mix(vec3(.012,.006,.004),vec3(.62,.27,.05)*(1.15-.8*q.y),smoothstep(.4,.52,r));
-    i*=smoothstep(.84,.74,r);
+    vec3 i=mix(vec3(.012,.006,.004),vec3(.4,.17,.04)*(1.1-1.1*q.y),smoothstep(.5,.68,r));
+    i*=smoothstep(.92,.8,r);
     base=i;
     vec3 half_=normalize(v+normalize(vec3(-.1,.8,.75)));
     more=vec3(1.7)*smoothstep(.955,.975,dot(n,half_))+vec3(.1,.13,.2)*sat(n.y);
@@ -377,7 +390,10 @@ void main(){
   vec3 p,N,q,M;
   piece(d,n,p,N);
   hang(hinge,p,N,q,M);
-  at=q;vN=M;tint=coat;inner=p;hair=position.y;mirror_=0.;
+  // A soft coat takes the light of the body under it.
+  vec3 q0,M0;
+  hang(hinge,foot.xyz,face.xyz,q0,M0);
+  at=q;vN=mix(M0,M,dot(M0,M)<0.?-.22:.22);tint=coat;inner=p;hair=position.y;mirror_=0.;
   gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
 }
 `;
@@ -386,15 +402,15 @@ ${common}
 ${light}
 void main(){
   vec3 v=normalize(cameraPosition-at),n=normalize(vN);
-  if(dot(n,v)<0.)n=-n;
-  // Dark at the root, a sandy band, a dark tip: that is what hares are made of.
-  vec3 own=russet*mix(.8,1.2,tint.z);
-  own=mix(own*.72,own,smoothstep(0.,.4,hair));
-  own=mix(own,vec3(.72,.4,.17),bell((hair-.62)*4.)*.28);
-  own=mix(own,soot*2.,smoothstep(.8,1.,hair)*.75*step(.3,tint.z));
-  vec3 base=mix(own,cream*mix(.62,1.05,hair),tint.x);
+  n=normalize(n+v*max(0.,.12-dot(n,v)));
+  // Dusky at the root, sandy towards the tip, and a few dark hairs among them.
+  vec3 own=russet*mix(.86,1.14,tint.z);
+  own=mix(own*.76,own,smoothstep(0.,.5,hair));
+  own=mix(own,vec3(.7,.46,.26),smoothstep(.35,1.,hair)*.42);
+  own=mix(own,russet*.42,smoothstep(.86,.93,tint.z)*.7);
+  vec3 base=mix(own,cream*mix(.78,1.04,hair),tint.x);
   base=mix(base,soot,tint.y);
-  gl_FragColor=vec4(max(finish(base,n,v,.35+.85*hair),vec3(0.)),1.);
+  gl_FragColor=vec4(max(finish(base,n,v,.2+.4*hair),vec3(0.)),1.);
 }
 `;
 
@@ -418,11 +434,11 @@ export const houseGLSL = {
     float shut=anchor.z;
     vec2 q=vec2(at.x-anchor.x,at.y);
     vec3 lamp=develop(vec3(1.,.78,.55),filmAt(floor(anchor.x/apart+.5)))*reel.w*(.9+.2*lightLevel.y);
-    float near=exp(-.17*max(0.,length(q*vec2(.8,1.))-2.6));
+    float near=exp(-.17*max(0.,length(q*vec2(.62,1.))-2.6));
     vec3 c=vec3(0.);
     float a=0.,e=fwidth(q.x)*.8+.004;
     // The wings, gathered in folds.
-    float edge=mix(17.5,3.02,shut)+.1*sin(q.y*.8+1.2*clock)*(1.-shut);
+    float edge=mix(17.5,4.62,shut)+.1*sin(q.y*.8+1.2*clock)*(1.-shut);
     float t=abs(q.x)-edge;
     float fold=t*mix(1.5,3.1,shut)+.35*sin(q.y*.45+q.x);
     float w=.5+.5*cos(fold*3.1),side=-sin(fold*3.1)*sign(q.x);
@@ -431,7 +447,7 @@ export const houseGLSL = {
     folds+=vec3(1.,.62,.2)*.5*bell((t-.16)*16.)*(.35+near);
     c=mix(c,folds,smoothstep(-e,e,t));a=max(a,smoothstep(-e,e,t));
     // The valance with its fringe.
-    float x=abs(q.x)/2.6,drop=mix(13.,2.05,shut)-.55*(1.-pow(abs(fract(x)*2.-1.),2.))*step(1.1,abs(q.x)/2.6)-.1;
+    float x=abs(q.x)/2.6,drop=mix(13.,2.05,shut)-.55*(1.-pow(abs(fract(x)*2.-1.),2.))*step(5.2,abs(q.x))-.1;
     float up=q.y-drop;
     w=.5+.5*cos(q.x*5.+sin(q.x*2.));
     vec3 val=(vec3(.34,.014,.026)*(.25+.75*w)+vec3(.05,.01,.01))*(.35+1.7*near*lamp)*smoothstep(-.2,2.,up+1.);

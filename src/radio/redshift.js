@@ -1,15 +1,17 @@
 // A film strip with a hare in every picture. The lamp goes on and they run; one of them
 // stops, sees us, and jumps out of his film. He runs along another strip, then back
-// through all the films there are, and in the end it was a matinee for hares.
+// through all the films there are, and in the end it was a matinee for hares, who
+// all wear red and blue glasses: he is about to come out of the screen.
 import * as T from 'three';
 import { gradual } from '../gradual.js';
 import { clamp, mix, smooth, wrap } from '../random.js';
 import { noCull, shader, uniform } from '../world.js';
 import { omens } from './dream.js';
 import { concourse } from './encounters.js';
-import { Skin, spineTexture, unit } from './hide.js';
+import { spineTexture } from './hide.js';
 import { heavens } from './sky.js';
-import { backdrop, batch, scatter, sheet, studio } from './stage.js';
+import { backdrop, scatter, sheet, studio } from './stage.js';
+import { coils, theater } from './redshift-hall.js';
 import { hare, lines, rig, stations } from './redshift-hare.js';
 import {
   bowed,
@@ -26,7 +28,7 @@ import {
   voidGLSL,
 } from './redshift-glsl.js';
 
-const { abs, cos, exp, floor, max, PI, sin } = Math;
+const { cos, exp, floor, max, PI, sin } = Math;
 const ease = (k) => k * k * k * (k * (6 * k - 15) + 10);
 // A hare in a picture, and one that got out.
 const small = 0.42,
@@ -53,7 +55,7 @@ class Hare {
       over: uniform(new T.Vector3()),
       stand: uniform(new T.Vector4()),
       state: uniform(new T.Vector4()),
-      roll: uniform(0),
+      roll: uniform(new T.Vector2()),
     });
     const u = { ...w.uniforms, ...own },
       both = { side: T.DoubleSide, forceSinglePass: true };
@@ -64,7 +66,7 @@ class Hare {
     );
     w.scene.add(this.group);
   }
-  draw(pose, [x, y, z], free, [film, held, lids, gaze], roll = 0) {
+  draw(pose, [x, y, z], free, [film, held, lids, gaze], roll = 0, yaw = 0) {
     const { own } = this,
       { skull, fwd, up } = rig(this.put, pose);
     this.texture.needsUpdate = true;
@@ -73,7 +75,7 @@ class Hare {
     own.over.value.set(...up);
     own.stand.value.set(x, y, z, mix(small, large, free));
     own.state.value.set(film, held, lids, gaze);
-    own.roll.value = roll;
+    own.roll.value.set(roll, yaw);
   }
 }
 
@@ -88,6 +90,7 @@ export const redshift = gradual(function* (models, seed) {
   u.runner = uniform(new T.Vector3());
   // Who throws a shadow: 0 all, 1 only the hare that got out, -1 all but him.
   u.shade = uniform(new T.Vector2());
+  u.scope = uniform(new T.Vector2(0, 0));
   const omen = omens(w, {
     rest: 42,
     first: 12,
@@ -103,9 +106,11 @@ export const redshift = gradual(function* (models, seed) {
   screen(stripGLSL(false), 90, -2);
   const way = screen(stripGLSL(true), 120, -1);
   const house = screen(houseGLSL, 1, 3, { transparent: true });
+  yield;
   const parts = yield* hare.steps();
   yield;
-  const crowd = audience(w);
+  const crowd = theater(w, parts.crowd);
+  coils(w);
   motes(w);
   yield;
   const hero = new Hare(w, parts),
@@ -134,8 +139,10 @@ export const redshift = gradual(function* (models, seed) {
     alive = 0,
     blink = 9,
     wait = 3,
+    // The picture that he has left for good.
+    empty = -1e6,
     level = road - 9;
-  const at = { x: 0, y: ground, z: inside, roll: 0, cam: -2.2 * pitch };
+  const at = { x: 0, y: ground, z: inside, roll: 0, yaw: 0, cam: -2.2 * pitch };
   const now = () => ({ ...at, phase, run, lamp, shut, sit, turn, alive, level, reel });
   // The camera and what it looks at, both from at.cam.
   const shot = [1.2 * side, 0.35, 12.2, 0, -0.1, -0.4];
@@ -145,7 +152,7 @@ export const redshift = gradual(function* (models, seed) {
     const { pose } = w.movement,
       drift = (still ? 0.3 : 1) * (0.05 * sin(0.31 * w.time) + 0.03 * pose[4]),
       tall = 0.25 * pose[5];
-    if (act === 'house' && age > 0.9 && age < 13.4) return [1.6 * side + 10 * drift, 1.7, 16.2, 0, -0.3, 0];
+    if (act === 'house' && age > 0.9) return seat(drift);
     if (act === 'leap') return [3.4, 1.4 + tall, 14.2, 0.2, -0.9, 1];
     if (act === 'road') {
       // Beside him, then ahead of him, then over his shoulder.
@@ -161,6 +168,21 @@ export const redshift = gradual(function* (models, seed) {
     }
     return [1.2 * side + 9 * drift, 0.35 + tall, act === 'alive' && age > 3 ? 10.6 : 12.2, 0, -0.1, -0.4];
   };
+  // In the house: from the last row, then over their heads to the screen and around, to
+  // see who they are, and on around to the last row again.
+  const seat = (drift) => {
+    const there = still ? 0 : ease(clamp((age - 5.4) / 1.9)),
+      back = still ? 0 : ease(clamp((age - 10) / 1.7)),
+      k = there - back,
+      yaw = PI * (there + back) + 0.25 * side * k,
+      eye = [mix(1.3, -0.9, k) * side + 6 * drift, mix(1.6, 0.5, k) + 1.1 * sin(PI * k), mix(11.9, 0.15, k)];
+    return [
+      ...eye,
+      eye[0] - 1.3 * side * (1 - k) + 9 * sin(yaw) * side,
+      eye[1] - mix(1.5, 1.75, k) - 0.7 * sin(PI * k),
+      eye[2] - 9 * cos(yaw),
+    ];
+  };
   const filmAt = (x) => {
     const n = floor(x / pitch + 0.5) - splice;
     return wrap(film + (n < 0 ? 0 : 1 + floor(n * 0.5 + 0.01)), 4);
@@ -173,7 +195,8 @@ export const redshift = gradual(function* (models, seed) {
   // Which part of the bound picture n shows.
   const frameOf = (n) => wrap(0.1 + n / 12, 1);
   phase = frameOf(home);
-  const pace = still ? 0.6 : 1;
+  const pace = still ? 0.6 : 1,
+    leaps = still ? 9 : 12.2;
   w.simulations.push((dt) => {
     last = now();
     lastShot = shot.slice();
@@ -272,17 +295,30 @@ export const redshift = gradual(function* (models, seed) {
       const k = clamp(age / 1.6);
       at.x = from + (home * pitch - from) * (1 - (1 - k) ** 2);
       at.cam = go(at.cam, home * pitch, 4, dt);
-      const ending = age > 11;
-      sit = go(sit, ending ? 1 : 0, 5, dt);
-      turn = go(turn, ending ? 1.12 : 0.1, 5, dt);
+      // He stops once more, and this time he has seen who is looking at him.
+      const sees = age > 4 && age < leaps;
+      sit = go(sit, sees ? 1 : 0, 6, dt);
+      turn = go(turn, sees ? 1.2 : 0.1, 6, dt);
       // Behind the curtain the next film is put in: the one he is in.
-      if (age > 6 && splice < 1e6) {
+      if (age > 3.6 && splice < 1e6) {
         film = filmAt(home * pitch);
         splice = 1e6;
         alive = 0;
         reel = 0;
       }
-      if (age > 14.2) enter('again');
+      // Out of the screen, over all the ears, and past us.
+      if (age > leaps) {
+        const q = clamp((age - leaps) / 2.1);
+        at.x = home * pitch + 0.5 * side * q;
+        at.z = mix(inside, 14.5, q ** 1.25);
+        at.y = mix(ground, -1.5, q) + 0.95 * sin(PI * q) + 6 * smooth(0.62, 0.95, q);
+        at.yaw = (PI / 2) * smooth(0, 0.22, q);
+        at.roll = 0.3 * cos(PI * q) * (1 - q);
+      }
+      if (age > leaps + 3) {
+        empty = home;
+        enter('again');
+      }
     } else {
       // All the hares are back in their pictures.
       sit = go(sit, 0, 5, dt);
@@ -291,28 +327,30 @@ export const redshift = gradual(function* (models, seed) {
       if (age > 2) {
         from = at.cam;
         home += 3;
-        at.x = home * pitch;
+        Object.assign(at, { x: home * pitch, y: ground, z: inside, roll: 0, yaw: 0 });
+        last = now();
         phase = frameOf(home);
         enter('pictures');
       }
     }
-    const housed = act === 'house',
+    const housed = act === 'house' && age < leaps,
       running = act === 'pictures' || act === 'again' ? 0 : 1;
     reel += 1.5 * alive * dt * pace;
-    shut = clamp(shut + dt * (housed && age > 0.9 && age < 13.4 ? 0.55 : -0.5));
+    shut = clamp(shut + dt * (act === 'house' && age > 0.9 ? 0.62 : -0.5));
     lamp = go(lamp, act === 'pictures' ? 0.62 : 1, 2.5, dt);
     level = go(level, act === 'leap' || act === 'road' ? road : road - 11, act === 'leap' ? 6 : 2.4, dt);
-    const aloft = act === 'leap' || act === 'dive' || (act === 'road' && hop < 0.85);
+    const aloft =
+      (act === 'house' && age > leaps) || act === 'leap' || act === 'dive' || (act === 'road' && hop < 0.85);
     // In the air he hangs stretched for a moment.
     if (!aloft) phase = (phase + dt * tempo * running * (1 - sit) * (act === 'alive' ? alive : 1)) % 1;
     else {
-      const k = act === 'road' ? hop / 0.85 : age / 1.2;
+      const k = act === 'road' ? hop / 0.85 : act === 'house' ? 0.4 : age / 1.2;
       phase = go(phase, 0.9 + 0.22 * k, 12, dt);
     }
     const flows = housed ? 7.4 * (1 - sit) : act === 'alive' ? 7.4 * alive : act === 'pictures' ? 0 : 1.2;
     run += flows * dt * pace;
     out = omen.value.x;
-    const rate = act === 'road' ? 2.4 : act === 'house' ? 1.5 : 2.6;
+    const rate = act === 'road' ? 2.4 : act === 'house' ? (age > 4.6 ? 60 : 2.6) : 2.6;
     aims().forEach((x, i) => (shot[i] = go(shot[i], x, rate, dt)));
   });
   w.updates.push((_, fraction) => {
@@ -330,6 +368,7 @@ export const redshift = gradual(function* (models, seed) {
     u.reel.value.set(film, splice, s.run, s.lamp);
     u.anchor.value.set(s.cam, s.level, ease(s.shut), 1);
     u.runner.value.set(s.x, s.y, s.z);
+    u.scope.value.set(home, smooth(0.5, 1, s.shut));
     const film_ = act === 'films' || act === 'house' || act === 'again' || (act === 'dive' && held);
     u.shade.value.set(act === 'pictures' || act === 'alive' ? 0 : film_ ? 1 : -1, home);
     const speeds = act === 'road' || act === 'leap' || act === 'dive' ? 1 : 0.55 * s.alive;
@@ -345,13 +384,14 @@ export const redshift = gradual(function* (models, seed) {
       smooth(inside, lane, s.z),
       [filmAt(s.x), held, lids, 0.4 * s.sit],
       s.roll,
+      s.yaw,
     );
     // The hares of the pictures around us, each of them a little further on. Beyond
     // the picture that he left there are no others.
     const { y: herd } = omen.value,
       middle = floor(s.cam / pitch + 0.5),
       inFilm = act === 'pictures' || act === 'alive' || act === 'leap' || act === 'road',
-      loaded = act === 'again' || (act === 'house' && age > 6);
+      loaded = act === 'again' || (act === 'house' && age > 3.6);
     others.forEach((one, i) => {
       const [dx, z] = places[i],
         k = ease(clamp((herd - 0.25 * i - 0.1) / 1.1)),
@@ -363,7 +403,8 @@ export const redshift = gradual(function* (models, seed) {
       }
       const { n } = one,
         x = n * pitch;
-      one.group.visible = (loaded || (inFilm && n <= home + 2)) && n !== home && gone < 1;
+      one.group.visible =
+        (loaded || (inFilm && n <= home + 2)) && n !== home && n !== empty && s.shut < 0.5 && gone < 1;
       if (!one.group.visible) return;
       const [y1, z1] = bowed(x, s.cam);
       one.draw(
@@ -383,7 +424,8 @@ export const redshift = gradual(function* (models, seed) {
         [filmAt(x), k > 0.4 ? 0 : 1, 1, 0],
       );
     });
-    house.visible = crowd.visible = s.shut > 0;
+    house.visible = s.shut > 0;
+    for (const mesh of crowd) mesh.visible = house.visible;
     way.visible = s.level > road - 9;
     const [x, y, z, ...aim] = shot.map((to, i) => mix(lastShot[i], to, fraction)),
       shake = still ? 0 : 0.03 * w.meter.response.punch[0];
@@ -398,81 +440,6 @@ export const redshift = gradual(function* (models, seed) {
   return w;
 });
 
-// The house is full. They are hares, as far as one can see from behind.
-function audience(w) {
-  const s = new Skin();
-  const joint = (k) => [k, 0, 0, 0];
-  s.ball([0, 0, 0], 0.36, 16, 20, joint(0), [0, 0, 0, 0]);
-  for (const x of [-1, 1])
-    s.grid(12, 12, (u, v) => {
-      const a = v * 2 * PI,
-        r = 0.115 * Math.pow(sin(PI * (0.12 + 0.88 * Math.pow(u, 0.8))), 0.6) + 0.002;
-      return {
-        p: [x * (0.15 + 0.17 * u) + r * cos(a), 0.3 + 1.02 * u, 0.45 * r * sin(a)],
-        n: unit([cos(a), 0.1, 2 * sin(a)]),
-        joint: [x < 0 ? 1 : 2, u, 0, 0],
-        paint: [0, 0, 0, 0],
-      };
-    });
-  s.ball([0, -1, 0.05], 0.58, 12, 18, joint(0), [0, 0, 0, 0]);
-  // The back of the seat.
-  s.grid(14, 10, (u, v) => {
-    const x = (u - 0.5) * 1.34,
-      top = -0.3 - 0.35 * abs(u * 2 - 1) ** 4;
-    return {
-      p: [x, mix(-3, top, v), 0.68 + 0.1 * cos(x * 2)],
-      n: unit([x * 0.4, v > 0.9 ? 1 : 0, 1]),
-      joint: joint(3),
-      paint: [0, 0, 0, 0],
-    };
-  });
-  return batch(
-    w,
-    s.bake(),
-    44,
-    /* glsl */ `
-    float row=floor(id/11.),seat=mod(id,11.)-5.+.5*mod(row,2.);
-    float own=hash21(vec2(id,salt));
-    part=joint.x;
-    // An ear turns, a head leans over to a neighbor, all of them bob to the beat.
-    float bob=.07*beat(idx)+.05*mass.x;
-    float lean_=.13*sin(.5*clock+6.*own)+.1*B.x;
-    if(part>.5&&part<2.5){
-      float s=part>1.5?1.:-1.,k=joint.y*joint.y;
-      p.z+=k*(.22*A.x+.5*max(0.,punch.w-.25)*step(.5,own));
-      p.x+=s*k*(.12+.25*own-.2*C.x);
-      p.y-=k*.5*step(.86,own)*step(1.5,part);
-      p.x+=k*.35*step(.86,own)*step(1.5,part);
-    }
-    if(part<2.5){p.y+=bob;p.xy=turn(lean_)*p.xy;p*=.88+.24*own;}
-    n=normal;
-    float z=3.9+2.2*row;
-    p+=vec3(anchor.x+seat*1.72+.12*(own-.5),-2.9+.42*row,z);
-    paint=vec3(own,row,0.);
-  `,
-    {
-      code: 'uniform vec4 anchor;attribute vec4 joint;varying vec3 n;varying float part;',
-      fragmentCode: 'uniform vec4 anchor,reel;varying vec3 n;varying float part;',
-      order: 2,
-      material: { side: T.DoubleSide },
-      fragment: /* glsl */ `
-      vec3 N=normalize(n),v=normalize(cameraPosition-at);
-      vec3 L=vec3(anchor.x,.2,0.)-at;
-      float d=length(L);L/=d;
-      vec3 lamp=(reel.x<.5?vec3(1.):mix(vec3(1.,.78,.55),dye[2],.25))*reel.w*(.9+.3*lightLevel.y);
-      vec3 base=part>2.5?vec3(.16,.012,.02):mix(vec3(.13,.07,.035),vec3(.2,.17,.15),step(.6,paint.x));
-      float comb=.6+.8*noise(vec2(atan(N.x,N.z)*26.,N.y*5.+paint.x*40.));
-      float edge=pow(1.-abs(dot(N,v)),3.)*(part>.5?1.:comb);
-      vec3 c=base*(.045+.9*sat(dot(N,L))*7./d*lamp);
-      c+=edge*sat(.35+dot(N,L))*lamp*vec3(.83,.69,.58)*(part>2.5?.22:1.)*8.5/d;
-      // The fur on top of a head.
-      if(part<.5)c+=base*lamp*comb*pow(sat(N.y),2.)*9./d;
-      // Light comes through their ears.
-      if(part>.5&&part<2.5)c+=vec3(.62,.2,.12)*lamp*(1.-edge)*1.1/d;
-      gl_FragColor=vec4(c,1.);`,
-    },
-  );
-}
 // Dust in the light between the strips and us.
 function motes(w) {
   scatter(

@@ -1,10 +1,12 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { figures, glaze } from './vitrail-art.js';
 import { beasts } from './vitrail-beasts.js';
+import { visit } from './vitrail-cat.js';
+import { eye as slit } from './vitrail-lion.js';
 
 const { sin, cos, exp, log, abs, floor } = Math;
 const start = 3.4,
-  long = 21,
+  long = 26,
   names = ['peacock', 'owl', 'lion'],
   ink = '#06050a';
 const coats = [
@@ -95,36 +97,60 @@ export function vitrail({ c, clock, t, w, h, design, lightBands, punch, cache, s
     next = names[(first + turn + 1) % 3];
   const beast = beasts[now],
     { at, reach, size, window, frame } = figures[now];
-  const wide = log((0.76 * 450) / frame),
+  const wide = log((0.63 * 450) / frame),
     near = start + log(450);
+  // The cat comes in, sits down, and we come down behind it.
+  const seat = age > 10 ? visit(Math.min(age, 22.4) - 10, turn % 2 ? 1 : -1, 9.6, 0.4 * punch[0]) : null,
+    down = beast.kind === 2 ? 0 : smooth(16.2, 19, age),
+    close = 0.32 * down,
+    size_ = mix(0.62, 2.2, down),
+    foot = mix(-1.42, 0.03 - 0.79 * 2.2, down);
+  const stand = seat && seat.x * (1 - down) - seat.pose.head[0] * size_ * down;
+  let eye = beast.eye;
+  if (seat && beast.kind < 2) {
+    const [ex, ey] = seat.pose.eyes[turn % 2 ? 1 : 0];
+    eye = [
+      window[0] + frame * (stand + size_ * ex),
+      window[1] + frame * (foot + size_ * ey),
+      frame * size_ * 0.028,
+    ];
+  }
   let zoom, middle, grown;
-  const home = [window[0], window[1] - 0.2 * frame];
+  const home = [window[0], window[1] - mix(0.5, 0.1, down) * frame];
   if (age < 6) {
     const flown = 0.52 * age;
     zoom = near + (flown % (2 * beast.step));
     middle = [0, 0];
     grown = 0;
-  } else if (age < 17.4) {
+  } else if (age < 22.4) {
     const k = smooth(6, 10, age);
-    zoom = mix(near + ((0.52 * 6) % (2 * beast.step)), wide, k);
+    zoom = mix(near + ((0.52 * 6) % (2 * beast.step)), wide, k) + close;
     const far = smooth(near, wide, zoom);
     middle = home.map((x) => x * far);
     grown = smooth(7.6, 9.8, age);
   } else {
-    const k = clamp((age - 17.4) / 3.6);
-    zoom = mix(wide, log((1.1 * Math.hypot(w, h)) / beast.eye[2]), k * k);
-    const out = exp(wide - zoom) * (1 - smooth(0, 0.72, k));
-    middle = [0, 1].map((i) => beast.eye[i] - out * (beast.eye[i] - home[i]));
+    const k = clamp((age - 22.4) / 3.6);
+    zoom = mix(wide + close, log((1.1 * Math.hypot(w, h)) / eye[2]), k * k);
+    const out = exp(wide + close - zoom) * (1 - smooth(0, 0.72, k));
+    middle = [0, 1].map((i) => eye[i] - out * (eye[i] - home[i]));
     grown = 1;
   }
   const k = exp(zoom);
   rect(-1.4 * w, -1.4 * h, 2.8 * w, 2.8 * h, gradient(0, -h, 0, h, '#15122c', '#231c3c', '#0a0814'));
-  const drift = age < 17.4 ? 1 - smooth(near, wide, zoom) : 0;
+  const drift = age < 22.4 ? 1 - smooth(near, wide, zoom) : 0;
   c.save();
   c.translate(-k * middle[0] + 90 * drift * sin(0.31 * t), k * middle[1] + 60 * drift * cos(0.37 * t));
   c.rotate(0.05 * t * drift);
   const shown = age > 6;
   if (shown) {
+    // The floor, and the light of the window on it.
+    const under = -k * window[1] + 1.17 * k * frame;
+    rect(-9 * k * frame, under, 18 * k * frame, 9 * k * frame, '#0d0a18');
+    c.save();
+    c.translate(k * window[0], under + 0.42 * k * frame);
+    c.scale(1, 0.24);
+    spot(0, 0, 1.4 * k * frame, coats[beast.kind][1] + '88');
+    c.restore();
     const x = k * window[0],
       y = -k * window[1],
       r = k * frame;
@@ -197,12 +223,74 @@ export function vitrail({ c, clock, t, w, h, design, lightBands, punch, cache, s
     c.save();
     if (beast.kind < 2) c.rotate(nod);
     c.drawImage(sheet, s * (at[0] - reach), -s * (at[1] + reach), 2 * s * reach, 2 * s * reach);
+    if (beast.kind === 1)
+      for (const side of [-1, 1]) {
+        disc(c, s * side * slit.at[0], -s * slit.at[1], s * 0.032);
+        c.fillStyle = '#8a3208';
+        c.fill();
+        disc(c, s * side * slit.at[0], -s * slit.at[1], s * 0.016);
+        c.fillStyle = ink;
+        c.fill();
+      }
     c.restore();
   }
-  if (age > 17.4) {
-    const [x, y, r] = beast.eye;
+  if (seat) {
+    // Out of the round of the window, but still in its place.
+    c.restore();
+    c.save();
+    c.translate(-k * middle[0], k * middle[1]);
+    const cx = k * (window[0] + frame * stand),
+      cy = -k * (window[1] + frame * foot),
+      unit = k * frame * size_;
+    c.lineCap = 'round';
+    for (const [rim, tint] of [
+      [0.016, coats[beast.kind][1]],
+      [0, '#07060c'],
+    ])
+      for (const [x0, y0, x1, y1, r0, r1] of seat.pose.list) {
+        if (r1 < 0.01) {
+          // An ear.
+          const wide = r0 + rim;
+          c.beginPath();
+          c.moveTo(cx + unit * (x0 - wide), cy - unit * y0);
+          c.lineTo(cx + unit * x1, cy - unit * (y1 + 1.6 * rim));
+          c.lineTo(cx + unit * (x0 + wide), cy - unit * y0);
+          c.closePath();
+          c.fillStyle = tint;
+          c.fill();
+          continue;
+        }
+        // Two strokes make a taper.
+        for (const [a, b, r] of [
+          [0, 0.5, r0],
+          [0.5, 1, 0.5 * (r0 + r1)],
+        ]) {
+          c.beginPath();
+          c.moveTo(cx + unit * mix(x0, x1, a), cy - unit * mix(y0, y1, a));
+          c.lineTo(cx + unit * mix(x0, x1, b) + 0.01, cy - unit * mix(y0, y1, b));
+          c.strokeStyle = tint;
+          c.lineWidth = 2 * unit * (r + rim);
+          c.stroke();
+        }
+      }
+    for (const [ex, ey, facing] of seat.pose.eyes) {
+      const open = facing * seat.back;
+      if (open < 0.05) continue;
+      for (const [r, narrow, tint] of [
+        [0.038, 1, '#8fe04a'],
+        [0.03, age > 22.4 ? 0.9 : 0.4, ink],
+      ]) {
+        c.beginPath();
+        c.ellipse(cx + unit * ex, cy - unit * ey, unit * r * narrow, unit * r * open, 0, 0, TAU);
+        c.fillStyle = tint;
+        c.fill();
+      }
+    }
+  }
+  if (age > 22.4) {
+    const [x, y, r] = eye;
     c.translate(k * x, -k * y);
-    disc(c, 0, 0, k * r * smooth(17.4, 18.4, age));
+    disc(c, 0, 0, k * r * smooth(22.4, 23.4, age));
     c.clip();
     wheel(c, beasts[next], (k * r) / exp(-start), 99, lightBands);
   }

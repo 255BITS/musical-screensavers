@@ -13,6 +13,12 @@ const broken = 2.4, // seconds of trembling
   flown = 36, // from the shell to the end of the fire
   cooled = 5,
   step = 2.5,
+  // The bird in the star: when the shell gives way, when she turns to her egg, when
+  // she folds her wings again, and when the star is whole.
+  bursts = 2.9,
+  turns = 11,
+  folds = 16.6,
+  closed = 21,
   trail = 24;
 export const size = 0.52;
 
@@ -23,11 +29,11 @@ export const size = 0.52;
 const route = [
   { p: [0, -0.05, 0], way: [0, 1, 0.1], up: [0, 0.1, 1], form: [0.4, 0, 0, 0, 0] },
   { p: [0, 0.35, 0.7], way: [-0.1, 1, 0.1], up: [0, 0, 1], form: [0.52, 0.9, 0.35, 0, 0] },
-  { p: [4.1, 1.7, 2.6], way: [-0.7, 0.7, 0.1], up: [0.1, 0.25, 1], form: [0.72, 1, 0.75, 0, 0] },
-  { p: [3.1, 1.6, 4], way: [-1, 0.12, 0.05], up: [0, 0.35, 1], form: [0.86, 1, 0.5, 0, 0] },
-  { p: [1.5, 0.95, 4.6], way: [-1, -0.12, 0], up: [0, 0.3, 1], form: [0.95, 1, 0.16, 0, 0] },
-  { p: [0.2, 0.75, 4.7], way: [-1, 0, 0], up: [0, 0.25, 1], form: [0.95, 1, 0.12, 0, 0] },
-  { p: [-1.4, 0.95, 4.5], way: [-1, 0.22, 0], up: [0, 0.25, 1], form: [0.95, 1, 0.3, 0, 0] },
+  { p: [4.1, 1.5, 3.2], way: [-0.7, 0.62, 0.3], up: [0.2, 0.55, 0.8], form: [0.8, 1, 0.75, 0, 0] },
+  { p: [3.2, 1.35, 4.7], way: [-1, 0.05, 0.12], up: [0, 0.8, 0.6], form: [1, 1, 0.6, 0, 0] },
+  { p: [1.7, 0.8, 5.3], way: [-1, -0.14, 0.05], up: [0.05, 0.85, 0.5], form: [1.12, 1, 0.42, 0, 0.12] },
+  { p: [0.1, 0.6, 5.4], way: [-1, 0.02, -0.03], up: [0, 0.6, 0.8], form: [1.14, 1, 0.2, 0, 0.2] },
+  { p: [-1.6, 0.75, 4.9], way: [-0.95, 0.2, -0.2], up: [0.1, 0.3, 0.95], form: [1.1, 1, 0.4, 0, 0] },
   { p: [-3.3, 1.8, 2.5], way: [-0.45, 0.8, -0.5], up: [0.5, 0.2, 0.8], form: [0.95, 1, 0.6, 0, 0] },
   { p: [-2.6, 3.4, -1], way: [0.75, 0.35, -0.35], up: [-0.2, 0.6, 0.8], form: [0.95, 1, 0.6, 0, 0] },
   { p: [0.7, 3.6, -1.6], way: [1, -0.1, 0.25], up: [0, 0.7, 0.75], form: [0.95, 1, 0.45, 0, 0] },
@@ -55,13 +61,14 @@ export function* life(w, system) {
     rest: 60,
     first: 24,
     rise: 3,
-    hold: 11.5,
+    hold: 18,
     fall: 2.5,
     ready: () => age < 0 && warm < 0.8,
   });
   const parts = yield* hatchery();
   yield;
   const bird = new Bird(w, parts, lamp, u.ember.value),
+    // She has the colors of her star.
     giant = new Bird(
       w,
       parts,
@@ -88,7 +95,22 @@ export function* life(w, system) {
       v = w.movement.pose,
       [x, y, z] = nest(t),
       [sx, sy] = star;
-    if (omen.value.x > 0) return [sx + 0.8 * side, sy + 1.1, 24.5, sx, sy + 0.25, 0];
+    if (omen.value.x > 0) {
+      // Low and close: up at her while she rises, then with her to the egg.
+      const up = smooth(1.5, 4.5, grand) * smooth(folds + 1.6, folds - 0.6, grand),
+        near = smooth(turns - 1.2, turns + 1, grand) * smooth(folds + 0.4, folds - 1.6, grand),
+        slow = still ? 0 : 0.5 * Math.sin(0.3 * grand);
+      const far = [
+        sx + (0.9 + slow) * side,
+        sy - 1.2 - 1.9 * up,
+        11 + 0.9 * up,
+        sx + 0.25 * side,
+        sy + 0.2 + 1.35 * up,
+        0,
+      ];
+      const beside = [sx + 2.9 * side, sy - 0.6, 9.4, sx + 2.1 * side, sy + 1.75, 0];
+      return far.map((q, i) => mix(q, beside[i], near));
+    }
     const wide = [
       0.44 * Math.sin(0.071 * t) + 0.19 * v[6],
       0.36 * v[5],
@@ -106,8 +128,17 @@ export function* life(w, system) {
     if (age < broken + 1.6) return close.map((q, i) => mix(q, wide[i], 0.42));
     if (age > broken + flown + 1) return close;
     const s = 0.05 * Math.sin(0.2 * t);
-    const near = 1.2 * smooth(6, 9, age - broken) * smooth(17, 14, age - broken);
-    return [sx + (0.5 + s) * side, sy + 0.9, 12.9 - near, sx + 0.12 * side, sy + 0.62, 0];
+    // Low and close while it goes by, so that its wing passes over us.
+    const near = smooth(3.5, 7.5, age - broken) * smooth(17, 13.5, age - broken) * (still ? 0.4 : 1),
+      gone = clamp((age - broken - 5) / 10);
+    return [
+      sx + (0.5 + s + mix(2.2, -1.6, gone) * near) * side,
+      sy + 0.9 - 1.5 * near,
+      12.9 - 0.9 * near,
+      sx + (0.12 + mix(2.4, -1, gone) * near) * side,
+      sy + 0.62 + 0.45 * near,
+      0,
+    ];
   };
   const ready = (goal) => {
     view ??= goal;
@@ -126,7 +157,9 @@ export function* life(w, system) {
     if (omen.value.x > 0) grand += dt;
     else grand = 0;
     if (age < 0) {
-      if (!omen.value.x) warm += dt * (0.03 + 0.024 * drive + 0.03 * response.punch[0]);
+      // What she breathes on wakes up sooner.
+      if (omen.value.x) warm = Math.min(0.9, warm + 0.13 * dt * u.burst.value.z);
+      else warm += dt * (0.03 + 0.024 * drive + 0.03 * response.punch[0]);
       if (warm > 0.93 && (struck || warm > 1.03)) age = ageWas = 0;
     } else {
       age += dt * (0.9 + 0.2 * drive) * (still ? 0.8 : 1);
@@ -172,7 +205,7 @@ export function* life(w, system) {
         [big, open, deep, lift, look] = row.slice(9);
       bird.stand(row.slice(0, 3), row.slice(3, 6), row.slice(6, 9), big * (1 - 0.25 * burn * burn));
       bird.fly(open, beat, deep, 0.12, lift);
-      bird.own.look.value = look;
+      bird.own.neck.value.set(0.25 * look, 0.3, 1.1 * look, -0.35 * (1 - look));
       // The train follows the way the bird came.
       const old = unit(before.slice(3, 6)),
         fresh = unit(row.slice(3, 6)),
@@ -180,6 +213,7 @@ export function* life(w, system) {
       bird.own.bend.value.set(
         ...bird.axes.map((e) => -0.75 * (e[0] * lean[0] + e[1] * lean[1] + e[2] * lean[2])),
       );
+      bird.own.fire.value = 0.3 + 0.35 * w.meter.response.mass[0];
       const { heat } = bird.own;
       heat.value.set(
         burn,
@@ -189,24 +223,46 @@ export function* life(w, system) {
       );
       wake.value.forEach((q, i) => q.set(...at(list, Math.max(0, t - 0.075 * i)).slice(0, 3), big));
     }
-    // The giant holds the star in front of its breast.
-    const old = mix(grandWas, grand, fraction);
-    giant.group.visible = old > 1.6;
+    // The giant: all light and folded wings while the shell is closed, then the whole sky.
+    const old = mix(grandWas, grand, fraction),
+      open_ = smooth(bursts, bursts + 2.4, old) * smooth(closed - 0.9, folds + 0.2, old);
+    u.burst.value.set(
+      smooth(0.1, bursts, old) * smooth(closed + 0.6, closed - 0.7, old),
+      open_,
+      smooth(turns + 0.6, turns + 2.4, old) * smooth(folds, folds - 1, old),
+      old,
+    );
+    giant.group.visible = open_ > 0;
     if (giant.group.visible) {
-      const out = smooth(1.8, 5.2, old) * smooth(16.6, 13.6, old),
-        deep = 0.34 * smooth(5, 6.5, old) * smooth(14, 12.5, old) * (still ? 0.6 : 1);
-      giant.stand([star[0], star[1] - 0.45 * out, -2.3], [0, 1, 0.12], [0, -0.12, 1], mix(1.9, 4.9, out));
+      const out = smooth(bursts + 0.5, bursts + 3.6, old) * smooth(folds + 2.6, folds, old),
+        care = smooth(turns, turns + 2, old) * smooth(folds + 0.8, folds - 0.8, old),
+        deep = 0.42 * smooth(5.6, 7, old) * smooth(turns + 0.6, turns - 0.6, old) * (still ? 0.6 : 1),
+        sway = 0.05 * Math.sin(0.8 * old);
+      giant.stand(
+        [star[0] + 0.35 * side * care, star[1] - 0.5 * out + 0.12 * deep * Math.cos(0.62 * beat), -1.1 * out],
+        [side * 0.24 * care, 0.86, 0.5],
+        [0, 0.5, -0.86],
+        mix(2.15, 3.7, out),
+      );
       giant.fly(
-        smooth(0.1, 0.95, out),
+        smooth(0, 0.92, out),
         0.62 * beat,
         deep,
-        0.05,
-        smooth(0.3, 1, out) * (0.62 + 0.16 * Math.sin(0.9 * old)),
+        -0.16 - 0.1 * care,
+        smooth(0.2, 1, out) * (0.6 + 0.12 * Math.sin(0.9 * old) - 0.2 * care),
       );
-      giant.own.look.value = smooth(0.5, 1, out);
+      // From under her wing she looks around, then down to her egg.
+      const away = giant.axes[0][0] * side > 0 ? 1 : -1;
+      giant.own.neck.value.set(
+        away * 0.5 * care + sway,
+        -1.05 * out,
+        away * (1.15 * out - 0.1 * care) + sway * 2,
+        0.1 * out - 0.3 * care,
+      );
+      giant.own.fire.value = 0.45 + 0.55 * out;
       giant.own.heat.value.x = 0;
-      giant.own.heat.value.y = 0.3 + 0.65 * smooth(0, 0.5, out);
-      giant.own.heat.value.z = mix(0.1, 0.44, out);
+      giant.own.heat.value.y = mix(1.5, 1, out) + 0.2 * w.meter.response.mass[0];
+      giant.own.heat.value.z = mix(0.25, 0.85, out);
       giant.own.bend.value.set(0.22 * Math.sin(0.7 * old), 0, 0);
     }
     // What the fire leaves goes back to where the egg was.
@@ -233,5 +289,5 @@ export function* life(w, system) {
     const eye = view.map((q, i) => mix(viewWas[i], q, fraction));
     w.view(eye.slice(0, 3), eye.slice(3), 43 + 2 * w.movement.pose[6], 1.45);
   });
-  return { trail };
+  return { trail, giant, broken: () => u.burst.value.x > 0 };
 }

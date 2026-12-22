@@ -40,9 +40,21 @@ const blend = (one, two, k) => {
 };
 
 export function stairs({ c, t, a, b, d, m, v, w, h, colors, spot, rect, oval, line, gradient }) {
-  const sky = blend('#141a52', colors[1], 0.22),
-    dusk = blend('#ee9a86', colors[2], 0.25),
-    stone = blend('#f2a274', colors[0], 0.1 + 0.05 * v[2]);
+  // A garden, then winter, then the moon, one after the other.
+  const worlds = [
+    [
+      blend('#141a52', colors[1], 0.22),
+      blend('#ee9a86', colors[2], 0.25),
+      blend('#f2a274', colors[0], 0.1 + 0.05 * v[2]),
+    ],
+    ['#101a56', '#b98cc8', '#9db8ea'],
+    ['#02030c', '#20263c', '#b4b8c8'],
+  ];
+  const age = t / 24 + 0.2 * v[1] + 3,
+    world = floor(age) % 3,
+    change = smooth(0.93, 1, age % 1);
+  const [sky, dusk, stone] = worlds[world].map((x, i) => blend(x, worlds[(world + 1) % 3][i], change));
+  const shown = change > 0.5 ? (world + 1) % 3 : world;
   const sea = 5;
   // The camera drifts and pulls back, so there is some more beyond the frame.
   const [out, down] = [260, 220];
@@ -56,8 +68,13 @@ export function stairs({ c, t, a, b, d, m, v, w, h, colors, spot, rect, oval, li
   for (let i = 0; i < 70; i++)
     oval(w * a[i][0], -h * 0.68 + 0.3 * h * b[i][1], 1 + m[i % 12], 1 + m[i % 12], '#fff6dcb0');
   const sun = (0.42 + 0.12 * v[3]) * w;
-  spot(sun, -190, 420, '#ffe0a080');
-  oval(sun, -190, 170, 170, '#ffe7b8');
+  spot(sun, -190, 420, shown === 2 ? '#4f8cff80' : '#ffe0a080');
+  oval(sun, -190, 170, 170, shown === 2 ? '#2f6fc4' : '#ffe7b8');
+  if (shown === 2) {
+    oval(sun - 60, -240, 62, 40, '#7fb46a');
+    oval(sun + 50, -150, 44, 58, '#7fb46a');
+    oval(sun + 10, -205, 120, 16, '#ffffffb0');
+  }
   rect(-w - out, sea, 2 * (w + out), h + down, gradient(0, sea, 0, h, dusk, blend(sky, dusk, 0.25), sky));
   for (let i = 0; i < 90; i++) {
     const y = sea + (h - sea) * ((i + 0.5) / 90) ** 1.5;
@@ -82,10 +99,13 @@ export function stairs({ c, t, a, b, d, m, v, w, h, colors, spot, rect, oval, li
     c.stroke();
   };
 
-  const walkers = Array.from({ length: 4 }, (_, i) => {
-    const u = (((t * 0.62 + i * 4.5) % total) + total) % total;
-    return { i, step: floor(u), hop: smooth(0.58, 1, u % 1) };
+  // A mother duck and five small ones, and a ball that comes down for ever.
+  const walkers = Array.from({ length: 6 }, (_, i) => {
+    const u = (((t * 0.72 - i * 2) % total) + total) % total;
+    return { i, step: floor(u), hop: smooth(0.5, 1, u % 1) };
   });
+  const roll = (((-t * 2.1) % total) + total) % total;
+  walkers.push({ i: -1, step: floor(roll), hop: roll % 1 });
   const near = -1.9;
   const lit = (k) => shade(stone, k),
     dim = (k) => shade(blend(stone, '#5b3a9c', 0.5), k);
@@ -104,6 +124,49 @@ export function stairs({ c, t, a, b, d, m, v, w, h, colors, spot, rect, oval, li
     const x = 420 * d[i + 90][2] + 12 * sin(1.3 * t + i);
     line(x - 50, y, x + 50, y, '#ffe7c83c', 2.5);
   }
+
+  const duck = (x, y, i, way) => {
+    oval(x, y + 2, i ? 17 : 27, i ? 7 : 11, '#1a103060');
+    if (i < 0) {
+      oval(x, y - 20, 20, 20, shown === 1 ? '#f2f6ff' : '#fff2d8');
+      if (shown !== 1) oval(x, y - 20, 3 + 12 * Math.abs(cos(2.1 * t)), 20, colors[1]);
+      return;
+    }
+    const k = i ? 0.62 : 1.05;
+    c.save();
+    c.translate(x, y);
+    c.scale(k * way, k);
+    const down = i ? '#ffc526' : '#fbf6ea',
+      dim_ = i ? '#e08a12' : '#c3bfd6';
+    line(-5, 0, -4, -14, '#f0761c', 4);
+    line(7, 0, 5, -14, '#f0761c', 4);
+    c.fillStyle = gradient(0, -46, 0, -4, down, dim_);
+    c.beginPath();
+    c.moveTo(-44, -44);
+    c.quadraticCurveTo(-26, -34, -4, -40);
+    c.quadraticCurveTo(12, -46, 10, -66);
+    c.lineTo(27, -62);
+    c.quadraticCurveTo(30, -8, 0, -9);
+    c.quadraticCurveTo(-30, -8, -44, -44);
+    c.fill();
+    oval(18, -70, i ? 21 : 16, i ? 20 : 16, down);
+    oval(39, -67, 12, 5, '#ff7a1a');
+    oval(24, -74, 3, 3.4, '#151018');
+    oval(-6, -28, 16, 9, dim_);
+    if (shown === 1) {
+      oval(16, -85, 14, 9, colors[i % 3]);
+      oval(15, -96, 5, 5, '#ffffff');
+      line(8, -54, 28, -54, colors[i % 3], 7);
+    }
+    c.restore();
+    if (shown === 2) {
+      c.strokeStyle = '#bfe4ffb0';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(x + 22 * k * way, y - 70 * k, 32 * k, 0, TAU);
+      c.stroke();
+    }
+  };
 
   for (const n of order) {
     const [x, y, z] = steps[n];
@@ -159,18 +222,9 @@ export function stairs({ c, t, a, b, d, m, v, w, h, colors, spot, rect, oval, li
         q = at(...steps[next]);
       const px = mix(p[0], q[0], hop),
         py = mix(p[1], q[1], hop) - 26 * sin(PI * hop);
-      const robe = colors[i % 3];
-      oval(px, py + 2, 19, 9, '#1a103060');
-      c.fillStyle = gradient(px - 18, 0, px + 18, 0, robe, shade(robe, 0.45));
-      c.beginPath();
-      c.moveTo(px - 17, py);
-      c.quadraticCurveTo(px - 9, py - 24, px, py - 62);
-      c.quadraticCurveTo(px + 9, py - 24, px + 17, py);
-      c.quadraticCurveTo(px, py + 9, px - 17, py);
-      c.fill();
-      oval(px, py - 47, 9, 9, '#ffe9cf');
-      spot(px + 22, py - 30, 46 + 20 * m[i * 3], '#ffc766c0');
-      oval(px + 22, py - 30, 6, 6, '#fffbe6', 0, 0, TAU);
+      const [nx] = at(...steps[(step + 1) % total]),
+        [ox] = at(...steps[step]);
+      duck(px, py, i, nx < ox ? -1 : 1);
     }
   }
 }

@@ -21,7 +21,6 @@ const kinds = [
     hind: '.2 .3 1.5 .3 2.7 0 3.25 -.6 3.2 -1.45 2.85 -2.2 2.6 -2.75 2.65 -3.7 2.45 -4.3 2.1 -4.1 2.05 -3.2 1.5 -2.75 .75 -1.95 .25 -.9',
   },
 ];
-const spots = [7, 5];
 // Between which places on the edge the spots sit: from the tip to the back.
 const edges = [
   [0.44, 0.75],
@@ -97,7 +96,26 @@ export class Wings {
 export const lift = (x, wing, phase, open) =>
   mix(1.38, 0.24, open) + open * 0.62 * Math.sin(phase - 0.17 * x - 0.35 * wing);
 
+// The same place when it is folded into a leaf: a fan from the stalk, with a
+// point where the front of the wing was. The hind wing is a smaller leaf.
+const blade = [
+  [1.02, 4.3, 0.5],
+  [0.5, 3.2, 0.46],
+];
+export function leaf(wing, s, t) {
+  const [axis, long, wide] = blade[wing];
+  const a = 2 * t - 1,
+    r = s * long * (1 - Math.abs(a)) ** 0.56;
+  return [0.12 + r * Math.sin(axis + a * wide), 0.7 - r * Math.cos(axis + a * wide)];
+}
+
 export const wingGLSL = /* glsl */ `
+vec2 leafAt(vec3 look,out vec2 blade){
+  vec3 b=look.z<.5?vec3(${blade[0].map((x) => x.toFixed(2)).join()}):vec3(${blade[1].map((x) => x.toFixed(2)).join()});
+  float a=2.*look.y-1.,r=look.x*pow(1.-abs(a),.56);
+  blade=vec2(r*sin(a*b.z)/.27,r*cos(a*b.z));
+  return vec2(.12+r*b.y*sin(b.x+a*b.z),.7-r*b.y*cos(b.x+a*b.z));
+}
 float raised(float x,float wing,float phase,float open){
   return mix(1.38,.24,open)+open*.62*sin(phase-.17*x-.35*wing);
 }

@@ -6,7 +6,7 @@ export const florets = 560,
   bracts = 30,
   seeds = 250,
   hairs = 22,
-  herd = 46,
+  herd = 60,
   rough = 120;
 export const ground = -6;
 const vec = (v) => `vec3(${v.map((x) => x.toFixed(3)).join(',')})`;
@@ -22,23 +22,44 @@ const vec3 key=normalize(vec3(-.5,.62,.72));
 vec3 lit(vec3 n,vec3 v,vec3 base,float thin,float open){
   vec3 s=normalize(sunAt.xyz);
   float kd=sat(dot(n,key)*.72+.28),nv=sat(dot(n,v));
-  vec3 warm=mix(airs[2],vec3(1.,.97,.93),.55);
+  vec3 warm=mix(airs[2],vec3(1.,.95,.88),.42);
   vec3 c=base*(warm*1.5*kd*kd+mix(airs[3],airs[0],.5+.5*n.y)*.62)*open;
   // Light that comes through from behind.
-  c+=sqrt(base+.002)*base*airs[2]*thin*(.35+1.4*sat(-dot(n,s)*.7+.5)*sat(.55-.5*dot(v,s)))*open;
+  c+=sqrt(base+.002)*base*airs[2]*thin*(.5+2.2*sat(-dot(n,s)*.7+.5)*sat(.55-.5*dot(v,s)))*open;
   float edge=pow(1.-nv,3.);
-  c+=mix(base,airs[2],.6)*edge*(.12+1.3*sat(dot(n,s)+.35))*open;
+  c+=mix(base,airs[2],.6)*edge*(.14+2.1*sat(dot(n,s)+.35))*open;
   return c;
 }
 vec3 haze(vec3 c,vec3 p){
   float far=1.-exp(-.0095*max(0.,4.-p.z)-.0002*sq(max(0.,-p.z)));
-  return mix(c,mix(airs[0],airs[1],.42)*.8,far*.78);
+  return mix(c,mix(airs[0],airs[1],.16)*.42,far*.7);
 }
 float landAt(vec2 p){
-  return ${ground.toFixed(1)}+.55*sin(p.x*.11+1.)*sin(p.y*.09)+.035*max(0.,-p.y-10.);
+  return ${ground.toFixed(1)}+.55*sin(p.x*.11+1.)*sin(p.y*.09)+.13*max(0.,-p.y-8.);
 }
 `;
 
+// How one of the crowd stands. The young ones come up out of the grass.
+const herdGLSL = /* glsl */ `
+uniform float wave;    // seconds since the call went out
+#ifdef CUB
+uniform float sprout;  // seconds since the seeds came down
+float grownUp(){float t=max(0.,sprout-2.6*habit.w);return 1.-exp(-3.4*t)*cos(5.2*t);}
+vec4 standing(){float g=grownUp();return vec4(stand.x,mix(landAt(stand.xz)-.4,stand.y,g),stand.z,stand.w*mix(.35,1.,g));}
+float roarOf(){return wake.z*step(.35,fract(habit.w*5.3+floor(wake.y)*.37));}
+float openOf(){return smoothstep(.7,1.9,sprout-2.6*habit.w);}
+// First to the old one, then to us.
+float faceTo(float o){return atan(stand.x,mix(2.,17.,smoothstep(4.,6.,sprout-2.6*habit.w)))+.25*habit.x+.07*sin(1.9*wake.w+20.*habit.w);}
+#else
+// The nearest bow down to make room for the young.
+uniform float room;
+vec4 standing(){return stand-vec4(0.,5.*room*smoothstep(-5.,-4.,stand.z),0.,0.);}
+// The roar runs up the hill, from one to the next.
+float roarOf(){float t=wave-.055*length(stand.xz);return smoothstep(0.,.35,t)*(1.-smoothstep(2.3,3.1,t));}
+float openOf(){return .75+.25*fract(7.*habit.w);}
+float faceTo(float o){return mix(habit.x,atan(stand.x,15.5-stand.z)+.25*habit.x,o)+.05*sin(1.3*wake.w+20.*habit.w);}
+#endif
+`;
 const headGLSL = /* glsl */ `
 uniform vec4 mien;   // jaw, scrunch, ears, whiskers
 uniform vec3 look;
@@ -52,10 +73,15 @@ ${lightGLSL}
 ${headGLSL}
 uniform mat4 head;
 #ifdef HERD
+#ifdef ONE
+uniform vec4 stand,habit;
+#else
 attribute vec4 stand;  // where, and how large
 attribute vec4 habit;  // turn, tilt, silver, its own number
+#endif
 uniform vec4 wake;     // heads out, blow, roar, clock
-float outOf(){return smoothstep(0.,1.,wake.x*1.9-.9*habit.w);}
+float outOf(){return smoothstep(0.,1.,wake.x*1.9-.9*habit.w)*(1.-habit.z);}
+${herdGLSL}
 flat varying vec4 mood;  // lids of both eyes, the tone of its coat, how it smiles
 #endif
 void swing(inout vec3 p,inout vec3 n,vec3 root,vec3 axis,float a){
@@ -69,10 +95,10 @@ void pose(vec4 joint,inout vec3 p,inout vec3 n){
 #ifdef HERD
   // Some sing out, some hum, a few yawn.
   float who=fract(habit.w*7.31);
-  jaw_=max(wake.z*mix(.35,1.,fract(habit.w*3.7)),who>.8?.4+.4*sin(.9*wake.w+20.*habit.w):0.);crumple=0.;
+  jaw_=max(roarOf()*mix(.45,1.,fract(habit.w*3.7)),who>.8?.3+.3*sin(.9*wake.w+20.*habit.w):0.);crumple=0.;
 #endif
   int part=int(joint.x+.5);
-  if(part==1)swing(p,n,vec3(0.,-.3,.05),vec3(1.,0.,0.),.62*jaw_);
+  if(part==1)swing(p,n,vec3(0.,-.34,.05),vec3(1.,0.,0.),.62*jaw_);
   else if(part>=2){
     float s=joint.x>2.5||joint.w<-.5&&joint.x<2.5?-1.:1.;
     s=p.x<0.?-1.:1.;
@@ -88,21 +114,34 @@ void pose(vec4 joint,inout vec3 p,inout vec3 n){
   }
 }
 void stay(vec3 p,vec3 n){
+#ifdef CUB
+  // Large eyes and ears, a short nose.
+  float part_=floor(tint.w+.5);
+  if(part_==3.){vec3 eye=${vec(eyeAt)};eye.x*=sign(spot.w);p=eye+(p-eye)*1.42;}
+  else if(spot.x>1.5){vec3 root=vec3(.56*sign(p.x),.52,.06);p=root+(p-root)*1.4;}
+  else{p.z-=.55*max(0.,p.z-.62);p.y+=.12*smoothstep(-.1,-.6,p.y);}
+#endif
 #ifdef HERD
-  float s=stand.w*outOf()*(1.+.35*outOf());
+  vec4 place=standing();
+  float s=1.2*place.w*outOf()*(1.+.35*outOf());
   float who=fract(habit.w*7.31),winks=step(.5,sin(.8*wake.w+40.*habit.w));
   // Wide awake, yawning with both eyes shut, or with one.
   float lid=who>.8?.0:1.;
-  lid=max(lid,.95*wake.z*step(who,.7));
+  lid=mix(lid,.45,roarOf());
   mood=vec4(lid,who<.18?winks*lid:lid,fract(habit.w*4.13),who);
+#ifdef CUB
+  // The lids part when the flower has opened.
+  lid=smoothstep(2.1,3.,sprout-2.6*habit.w)*(1.-smoothstep(.93,.99,sin(1.7*wake.w+30.*habit.w)));
+  mood=vec4(lid,lid,.9,who);
+#endif
   p*=vec3(1.+.16*sin(31.*habit.w),1.+.1*sin(17.*habit.w),1.);
   // They turn to us, and shake with their song.
-  float a=mix(habit.x,atan(stand.x,17.5-stand.z)+.25*habit.x,outOf())+.05*sin(1.3*wake.w+20.*habit.w),b=habit.y-.2*wake.z;
+  float a=faceTo(outOf()),b=habit.y-.3*roarOf();
   float c_=.34*sin(53.*habit.w)*outOf();
   p.xy=turn(c_)*p.xy;n.xy=turn(c_)*n.xy;
   p.yz=turn(b)*p.yz;n.yz=turn(b)*n.yz;
   p.xz=turn(a)*p.xz;n.xz=turn(a)*n.xz;
-  p=p*s+stand.xyz+vec3(0.,0.,.35*s);
+  p=p*s+place.xyz+vec3(0.,0.,.05*s);
   lamp=1.;beast=0.;
   at=p;vN=normalize(n);
 #else
@@ -114,8 +153,16 @@ void stay(vec3 p,vec3 n){
 `;
 const furGLSL = /* glsl */ `
 uniform vec3 furs[6];  // lion, its dark, tiger, its bars, pale, eye
+uniform vec3 rays[3];
+// Fine hair that runs out from the nose.
+float hairAt(vec3 p){
+  vec2 q=vec2(p.x,p.y+.1);
+  float a=atan(q.y,q.x),l=length(p-vec3(0.,-.1,.9));
+  return .55*noise(vec2(a*38.,l*7.))+.45*noise(vec2(a*77.+9.,l*13.));
+}
 vec3 coatOf(vec3 q){
-  vec3 lion=mix(furs[0],furs[1],q.y);
+  // Toward the rim the fur takes the color of the petals that grow from it.
+  vec3 lion=mix(mix(furs[0],mix(rays[0],rays[1],.55),smoothstep(.42,.95,length(vec2(inner.x,inner.y-.12)))*smoothstep(.62,.2,inner.z)),furs[1],q.y);
 #ifdef HERD
   // Tawny, chestnut, cream and sandy.
   vec3 other=mood.z<.35?furs[0]*vec3(.92,.66,.5):mood.z<.6?furs[0]*vec3(.55,.36,.27):mood.z<.72?mix(furs[4],furs[0],.45):furs[0]*1.12;
@@ -138,13 +185,13 @@ void main(){
     // A whisker, or the thread of a lily with its anther.
     float u=paint.x,b=kindly.x;
     p+=n*(-.0065*u+b*(.004+.034*smoothstep(.86,.91,u)*smoothstep(1.,.965,u)));
-    vec3 root=vec3(.26*sign(p.x),-.33,.93);
+    vec3 root=vec3(.3*sign(p.x),-.38,.94);
     p=mix(root,p,mien.w);
     p.y+=u*u*(.05*sin(2.3*swift+1.7*joint.w)+.12*mien.y-.1*mien.x);
     p.z+=.3*u*mien.x*.4;
   }
   if(m>5.5&&m<6.5){p.z+=.17*paint.x*smoothstep(.3,1.,mien.x);p.y-=.05*paint.x*paint.x*mien.x;}
-  if(m>6.5)p=mix(vec3(position.x,joint.x<.5?-.42:-.47,.8),p,smoothstep(.1,.35,mien.x));
+  if(m>6.5)p=mix(vec3(position.x,joint.x<.5?-.48:-.53,.8),p,smoothstep(.1,.35,mien.x));
   pose(joint,p,n);
   tint=paint;spot=joint;inner=position;
   stay(p,n);
@@ -160,14 +207,17 @@ ${furGLSL}
 void main(){
   vec3 v=normalize(cameraPosition-at),n=normalize(vN);
   if(dot(n,v)<0.)n=-n;
-  float m=floor(tint.w+.5);
+  float m=floor(tint.w+.5),seam=0.;
+  // Where fur meets the inside of the mouth the number runs through all the others.
+  if(abs(tint.w-m)>.01||m==5.){seam=smoothstep(1.5,3.5,tint.w);m=seam<1.?0.:5.;}
   vec3 c;
   if(m<.5){
 #ifdef HERD
-    c=lit(n,v,coatOf(tint.xyz)*(.66+.6*noise(inner.xy*vec2(46.,17.)+inner.z*9.))*mix(1.,.62,smoothstep(.4,.0,inner.z)),.25,1.);
+    c=lit(n,v,coatOf(tint.xyz)*(.72+.5*hairAt(inner))*mix(1.,.62,smoothstep(.4,.0,inner.z)),.25,1.);
 #else
     c=lit(n,v,coatOf(tint.xyz)*.62,0.,.8);
 #endif
+    c=mix(c,vec3(.05,.008,.008),seam);
   }
   else if(m<1.5)c=lit(n,v,mix(vec3(.34,.13,.08),furs[0],.3),.6,mix(.35,.9,smoothstep(.1,.8,tint.x)));
   else if(m<2.5){
@@ -204,8 +254,8 @@ void main(){
     c=mix(c,vec3(.42,.3,.2),smoothstep(.84,.92,r)*.7);
     // Lids, drawn on the ball, so that they always fit.
     vec2 w=vec2(e.x*s,e.y);
-    w.y-=.2*w.x;
-    float top=mix(-.34,.74,open)-.5*sq(w.x-.05),low=mix(-.37,-.72,min(open,1.))+.38*sq(w.x)+.2*lids.z*(1.-.4*w.x);
+    w.y-=.26*w.x;
+    float top=mix(-.34,.56,open)-.5*sq(w.x-.05),low=mix(-.37,-.72,min(open,1.))+.38*sq(w.x)+.2*lids.z*(1.-.4*w.x);
     float gap=min(top-w.y,w.y-low);
     c*=.35+.65*smoothstep(0.,.3,top-w.y);
     vec3 h=normalize(v+normalize(vec3(-.42,.62,.75)));
@@ -245,6 +295,10 @@ void main(){
   vec3 e=d;d=e*cos(lift)+n*sin(lift);n=n*cos(lift)-e*sin(lift);
   vec3 p,N;
   piece(d,n,p,N);
+#ifdef HERD
+  // Fewer hairs than the first one has, and broader.
+  p+=cross(n,d)*position.x*way.w*1.1*sin(pi*position.y);
+#endif
   vec4 joint=vec4(hinge.x,0.,0.,foot.x);
   pose(joint,p,N);
   tint=vec4(coat.y,hinge.w,coat.z,coat.x);spot=joint;inner=p;
@@ -255,6 +309,9 @@ void main(){
 export const coatFragment = /* glsl */ `
 ${lightGLSL}
 ${headGLSL}
+#ifdef HERD
+flat varying vec4 mood;
+#endif
 ${furGLSL}
 varying float leaf;
 void main(){
@@ -262,6 +319,9 @@ void main(){
   if(dot(n,v)<0.)n=-n;
   vec3 base=coatOf(tint.xyz)*(.78+.4*tint.w)*mix(.62,1.18,leaf);
   vec3 c=lit(n,v,base,.3*leaf,mix(.72,1.,leaf));
+#ifdef HERD
+  c=haze(c,at);
+#endif
   gl_FragColor=vec4(max(c,vec3(0.)),1.);
 }
 `;
@@ -274,6 +334,7 @@ ${lightGLSL}
 attribute vec4 stand,habit;
 uniform vec4 wake;
 flat varying float tone_;
+${herdGLSL}
 #else
 uniform mat4 bed;
 uniform vec4 life;     // open, head out, rays there, stir
@@ -285,7 +346,7 @@ void main(){
 #ifdef HERD
   int per=${rough};
   int i=gl_InstanceID%per;
-  float n=float(per),out_=smoothstep(0.,1.,wake.x*1.9-.9*habit.w),there=1.-habit.z,open=.75+.25*fract(7.*habit.w),stir=wake.z;
+  float n=float(per),out_=smoothstep(0.,1.,wake.x*1.9-.9*habit.w)*(1.-habit.z),there=1.-habit.z,open=openOf(),stir=roarOf();
   bool green=false;
 #else
   int i=gl_InstanceID;
@@ -312,11 +373,13 @@ void main(){
   float low=.5-.5*way.y;
   // The rays part at the ears and close up under the chin.
   float gap=q*bell((abs(way.x)-.6)*4.5)*step(0.,way.y);
-  vec3 rim=vec3(way*(.86+.13*k)*vec2(1.,.98-.1*low),mix(.12,-.5,k)-.5*gap*(1.-k));
+  // The first of them are rooted on the cheeks and the brow, all the way round to the back.
+  float on=mix(mix(.98,1.34,sq(low)),2.1,pow(k,.8));
+  vec3 rim=vec3(way*sin(min(on,1.5708))*vec2(.8,.86-.04*low),.74*cos(on)-.1-.35*gap*(1.-k))*mix(.8,1.2,out_)+vec3(0.,0.,mix(-1.25,0.,out_));
   foot=mix(foot,rim,q);
-  rise=mix(rise,mix(.78,-.42,k)-.75*gap*(1.-k)+.2*(h-.5),q);
-  curl=mix(curl,mix(-.75,-.2,k)+.5*(g-.5),q);
-  tall=mix(tall,mix(.5,1.34,pow(k,.8))*(.92+.16*g)*(1.+.24*low),q);
+  rise=mix(rise,mix(-.18,-.36,k)-.5*gap*(1.-k)+.22*(h-.5),q);
+  curl=mix(curl,mix(.1,-.2,k)+.6*(g-.5),q);
+  tall=mix(tall,mix(.42,1.5,pow(k,.62))*(.82+.36*g)*(1.+.26*low),q);
   // Shut: a bud, all upright, the tips together.
   float shut=1.-smoothstep(0.,1.,open*1.5-.5*(1.-k));
   foot.xy*=1.-.45*shut;
@@ -328,13 +391,17 @@ void main(){
   vec3 note=chordAt(.15+.8*k,seat);
   rise+=(.2*A.y*.35+.3*note.x+.24*stir*sin(2.*a+17.*k)+.05*sin(1.7*swift+7.*h))*(1.-shut);
   float side=.12*A.z+.07*sin(1.3*swift+3.*a)+.18*stir*sin(31.*h);
-  float wide=mix(.036,.062,k)*mix(1.,1.2,q);
+  float wide=mix(.044,.075,k)*mix(1.,1.2,q);
 #ifdef HERD
   wide=.085+.03*k;
+  if(i<8){wide=.42;tall=mix(tall,.95,q);rim=vec3(way*.12,-.12);foot=mix(foot,rim,q);rise=mix(rise,-.1,q);curl=mix(curl,-.3,q);}
 #endif
   tint=vec4(k,h,q,0.);
 #ifdef HERD
   tone_=fract(habit.w*4.13);
+#ifdef CUB
+  tone_=.9;
+#endif
 #endif
   if(green){
     foot=vec3(way*.42,-.72+.1*h);
@@ -346,13 +413,14 @@ void main(){
   float w=curl*u;
   vec2 arc=abs(curl)<.02?vec2(u,0.):vec2(sin(w),1.-cos(w))/curl;
   vec3 up=m*cos(w)-d*sin(w);
-  float shape=green?pow(1.-u,.7)*smoothstep(-.4,.4,u):smoothstep(-.35,.5,u)*mix(1.,.82,smoothstep(.8,1.,u));
+  float shape=green?pow(1.-u,.7)*smoothstep(-.4,.4,u):smoothstep(-.3,.45,u)*mix(1.,.2,pow(u,2.6));
   vec3 p=foot+tall*(d*arc.x+m*arc.y+b*side*u*u)+b*s*wide*shape+up*.35*wide*s*s;
   vec3 N=normalize(up-b*.75*s);
 #ifdef HERD
-  float ta=mix(habit.x,atan(stand.x,17.5-stand.z)+.25*habit.x,out_)+.05*sin(1.3*wake.w+20.*habit.w),tb=habit.y-.2*wake.z;
+  vec4 place=standing();
+  float ta=faceTo(out_),tb=habit.y-.3*roarOf();
   p.yz=turn(tb)*p.yz;N.yz=turn(tb)*N.yz;p.xz=turn(ta)*p.xz;N.xz=turn(ta)*N.xz;
-  p=p*stand.w*(1.+.35*out_)+stand.xyz;
+  p=p*place.w*(1.+.35*out_)+place.xyz;
 #else
   p=(bed*vec4(p,1.)).xyz;N=normalize(mat3(bed)*N);
 #endif
@@ -386,8 +454,6 @@ varying vec2 leaf;
 varying vec4 tint;
 void main(){
   float s=leaf.x,u=leaf.y;
-  // Five small teeth end each ray.
-  if(tint.w<.5&&u>.955+.045*abs(2.*fract(s*2.5)-1.))discard;
   vec3 v=normalize(cameraPosition-at),n=normalize(vN);
   if(dot(n,v)<0.)n=-n;
   float aa=sat(1.3-3.*fwidth(s));
@@ -395,8 +461,9 @@ void main(){
   vec3 base=mix(rays[0],rays[1],smoothstep(.0,.55,u+.25*(tint.y-.5)));
   base=mix(base,rays[2],smoothstep(.55,1.,u)*.75);
   base*=(.58+.34*tint.y)*(tint.w>.5?1.4:1.);
-  // A mane is dark where it grows from the cheek.
-  base=mix(base,rays[0]*vec3(.5,.36,.3),tint.z*(tint.w>.5?0.:1.)*smoothstep(.34,.02,tint.x)*(1.-.45*u));
+  // It begins as fur, and between the petals the mane is deep.
+  base=mix(base,mix(rays[0],rays[1],.5)*.8,tint.z*(tint.w>.5?0.:1.)*smoothstep(.3,.02,tint.x)*(1.-u));
+  base*=1.-.45*tint.z*(tint.w>.5?0.:1.)*smoothstep(.1,.4,tint.x)*smoothstep(.55,.0,u);
   
 #ifndef HERD
   base=mix(base,mix(vec3(.4,.24,.1),vec3(.75,.62,.42),u),kindly.z);
@@ -498,13 +565,14 @@ export const puffBody = /* glsl */ `
   if(idx<${herd * 64}){
     int f=idx%${herd};
     vec4 st_=herds[2*f],hb=herds[2*f+1];
+    st_.y-=5.*room*smoothstep(-5.,-4.,st_.z);
     float z=mix(.95,-1.,floor(id/${herd}.)/64.),a=floor(id/${herd}.)*2.399963;
-    float ahead=smoothstep(0.,1.,wake.x*1.9-.9*hb.w);
+    float ahead=0.;
     z=mix(z,z*.72-.28,ahead);
     vec3 d=vec3(sqrt(max(0.,1.-z*z))*vec2(cos(a),sin(a)),z);
-    d.xz=turn(mix(hb.x,atan(st_.x,17.5-st_.z)+.25*hb.x,ahead))*d.xz;
+    d.xz=turn(mix(hb.x,atan(st_.x,15.5-st_.z)+.25*hb.x,ahead))*d.xz;
     p=st_.xyz+d*1.75*st_.w*(1.+.35*ahead);
-    float t=max(0.,wake.y-1.1*k-.4*hb.w),go=t*t/(t+1.);
+    float t=max(0.,wake.y-.055*length(st_.xz)-.7*k),go=t*t/(t+1.);
     p+=d*1.2*(1.-exp(-2.*t))+vec3(.6+1.2*g,.75+.9*h,.5*(k-.3))*go+.4*vec3(sin(t+6.*h),sin(1.4*t+6.*g),0.)*sat(t);
     size=.46*st_.w*(1.+.35*min(1.,t))*step(.5,hb.z)*min(1.,again);
     angle=atan(d.x,d.y)*-1.+t*.3*(k-.5);
@@ -647,7 +715,7 @@ varying vec3 at;
 void main(){
   vec3 p=vec3(uv.x-.5,0.,0.);
   float far=pow(uv.y,2.2);
-  p.z=mix(9.,-75.,far);
+  p.z=mix(15.,-75.,far);
   p.x*=mix(40.,190.,far);
   p.y=landAt(p.xz);
   at=p;
@@ -677,7 +745,9 @@ varying float own;
 void main(){
   float id=float(gl_InstanceID),h=fract(id*.754877),g=fract(id*.569840),e=fract(id*.61803);
   float far=pow(h,1.7);
-  float z=mix(7.5,-38.,far);
+  // An upright screen looks down to the ground nearer to us.
+  float upright=smoothstep(1.,.6,projectionMatrix[1][1]/projectionMatrix[0][0]);
+  float z=mix(mix(7.5,12.,upright),-38.,far);
   float x=(g-.5)*mix(20.,92.,far);
   vec2 q=vec2(x,z);
   float tall=mix(2.1,3.4,e*e)*mix(1.,1.15,far)*(.75+.5*noise(q*.4));
@@ -707,8 +777,10 @@ void main(){
   vec3 v=normalize(cameraPosition-at),n=normalize(vN);
   float u=leaf.y;
   vec3 base=mix(vec3(.045,.12,.03),vec3(.2,.34,.06),u*(.5+.7*own))*(1.-.2*smoothstep(.2,.0,abs(leaf.x)));
-  base=mix(base,dot(base,vec3(.3,.55,.15))*vec3(1.05,1.,.72),.38);
-  vec3 c=lit(n,v,base,.9*u,smoothstep(-.05,.9,u));
+  base=mix(base,dot(base,vec3(.3,.55,.15))*vec3(1.25,1.,.42),.42);
+  vec3 c=lit(n,v,base*.8,1.7*u,smoothstep(-.05,.95,u));
+  // The low sun catches the tips.
+  c+=airs[2]*airs[2]*vec3(.5,.42,.2)*pow(u,5.)*(.3+own)*sat(.4-dot(v,normalize(sunAt.xyz))*.8);
   gl_FragColor=vec4(haze(c,at),1.);
 }
 `;
@@ -717,17 +789,17 @@ export const skyGLSL = /* glsl */ `
 ${lightGLSL.replace(stageGLSL, '')}
 vec3 sky(vec3 ray,vec2 xy){
   vec3 s=normalize(sunAt.xyz);
-  float up=max(0.,ray.y),t=1.-exp(-6.5*up);
-  vec3 c=mix(airs[0],airs[1],t);
+  float up=max(0.,ray.y),t=1.-exp(-4.6*up);
+  vec3 c=mix(airs[0]*.52,airs[1]*.6,t);
   float d=dot(ray,s),ang=acos(clamp(d,-1.,1.));
-  c+=airs[2]*(.55*exp(-3.2*ang)+.35*exp(-11.*ang));
+  c+=airs[2]*(.62*exp(-2.9*ang)+.7*exp(-10.*ang));
   c+=airs[2]*vec3(4.5,5.,6.)*smoothstep(sunAt.w*1.08,sunAt.w*.8,ang);
   // Long soft clouds in the light.
   vec2 q=vec2(ray.x/(up+.22),1./(up+.16));
   vec4 slow=fieldAt(neuralA,field3,8,q*vec2(.55,.35)+vec2(.012*swift,0.));
   float cloud=fbm(q*vec2(1.1,1.5)+.35*slow.xy+vec2(.012*swift,3.));
   cloud=smoothstep(.47,.8,cloud+.06*slow.z)*smoothstep(.0,.16,up);
-  c=mix(c,mix(airs[2]*.75+.1,airs[3]*1.1,.35+.4*sat(ang*.8)),cloud*.62);
+  c=mix(c,mix(airs[2]*.95,airs[3]*.75+airs[2]*.12,.2+.6*sat(ang*.9)),cloud*.62);
   // Stars, where the sky is dark.
   float dark=smoothstep(.12,.03,dot(airs[1],vec3(.3,.5,.2)));
   if(dark>0.){
@@ -742,9 +814,9 @@ vec3 sky(vec3 ray,vec2 xy){
   float px=fwidth(ray.y)+.0015;
   // Woods and fields on them, and mist at their feet.
   float wood=noise(vec2(x*38.,ray.y*210.))*.6+.4*noise(vec2(x*90.,ray.y*420.));
-  vec3 mist=mix(airs[0],airs[1],.25);
-  c=mix(c,mix(mix(airs[0],airs[1],.5)*.72,mist,.55*smoothstep(h1,.02,ray.y))*(.9+.2*wood),smoothstep(px,-px,ray.y-h1));
-  c=mix(c,mix(mix(airs[3],mix(airs[0],airs[1],.5),.5)*.62,mist*.85,.75*smoothstep(h2,-.02,ray.y))*(.78+.4*wood),smoothstep(px,-px,ray.y-h2));
+  vec3 mist=mix(airs[0],airs[1],.12)*.55;
+  c=mix(c,mix(mix(airs[0],airs[1],.45)*.36,mist,.55*smoothstep(h1,.02,ray.y))*(.9+.2*wood),smoothstep(px,-px,ray.y-h1));
+  c=mix(c,mix(mix(airs[3],mix(airs[0],airs[1],.5),.4)*.34,mist*.85,.75*smoothstep(h2,-.02,ray.y))*(.78+.4*wood),smoothstep(px,-px,ray.y-h2));
   return c;
 }
 `;
@@ -752,13 +824,16 @@ vec3 sky(vec3 ray,vec2 xy){
 export const herdStemVertex = /* glsl */ `
 ${lightGLSL}
 attribute vec4 stand,habit;
+uniform vec4 wake;
 varying vec3 at;
+${herdGLSL}
 void main(){
   float u=position.y;
-  vec3 top=stand.xyz-vec3(0.,.1,.5)*stand.w,foot=vec3(stand.x+1.2*(habit.w-.5),landAt(stand.xz),stand.z-.6);
+  vec4 place=standing();
+  vec3 top=place.xyz-vec3(0.,.1,.5)*place.w,foot=vec3(stand.x+1.2*(habit.w-.5),landAt(stand.xz),stand.z-.6);
   vec3 p=mix(foot,top,u);
   p.x+=.5*(habit.w-.5)*sin(pi*u);
-  p.x+=position.x*mix(.13,.05,u)*stand.w;
+  p.x+=position.x*mix(.13,.05,u)*place.w;
   at=p;
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }

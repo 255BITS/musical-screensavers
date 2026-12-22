@@ -1,29 +1,38 @@
 import { sheet } from './stage.js';
 import { globe, normals } from './ocean.js';
 
-// Two performers and eight that nobody has seen yet.
-export const cast = 10;
+// Two performers, thirteen that nobody has seen yet, and the one that they
+// all took for the ground.
+export const cast = 16;
+export const giant = cast - 1;
 
 const swim = /* glsl */ `
-uniform vec4 places[${cast}],wasAt[${cast}],moods[${cast}],airs[${cast}];
+uniform vec4 places[${cast}],wasAt[${cast}],moods[${cast}],airs[${cast}],poses[${cast}];
 uniform mat4 wasView;
 varying vec4 seen,worn,mood,air;
+varying vec3 kin;
 int who;
 // Every mesh is drawn once for each animal. Its own number is id.
 void role(int parts){who=idx/parts;idx=idx%parts;id=float(idx);}
 float girth(float x){return 1.62*pow(max(x,0.),.52)*pow(max(1.-x,0.),.27);}
+varying vec3 facing;
+// Turned as the body is turned.
+vec3 posed(vec3 q){
+  float yaw=moods[who].w,lag=float(who)*1.7,alive=1.-.85*moods[who].z;
+  q.yz=turn(alive*.1*sin(.5*swift+lag)-.16-poses[who].y)*q.yz;
+  q.xy=turn(-.05-.12*airs[who].w-poses[who].x)*q.xy;
+  return vec3(cos(yaw)*q.x+sin(yaw)*q.z,q.y,-sin(yaw)*q.x+cos(yaw)*q.z);
+}
 vec3 carry(vec3 q,vec4 at0){
-  float yaw=moods[who].w,s=at0.w;
   float lag=float(who)*1.7,alive=1.-.85*moods[who].z;
   q.y+=alive*(.05*sin(1.1*swift+1.1*q.x+lag)+.05*airs[who].w*sin(9.*swift+q.x));
-  q.yz=turn(alive*.1*sin(.5*swift+lag)-.16)*q.yz;
-  q.xy=turn(-.05-.12*airs[who].w)*q.xy;
-  q.xz=vec2(cos(yaw)*q.x+sin(yaw)*q.z,-sin(yaw)*q.x+cos(yaw)*q.z);
-  return at0.xyz+s*q;
+  return at0.xyz+at0.w*posed(q);
 }
 vec3 cruise(vec3 q){
   mood=moods[who];
   air=airs[who];
+  // Which one it is, how far the ground on it is out of place, how big it is.
+  kin=vec3(float(who),poses[who].w,places[who].w);
   vec3 p=carry(q,places[who]);
   seen=projectionMatrix*viewMatrix*vec4(p,1.);
   worn=wasView*vec4(carry(q,wasAt[who]),1.);
@@ -48,6 +57,7 @@ const coat = /* glsl */ `
 ${normals}
 uniform sampler2D reefNow,reefWas;
 varying vec4 seen,worn,mood,air;
+varying vec3 kin,facing;
 vec2 spotOn(vec4 p){return .5+.5*p.xy/p.w;}
 vec3 warp(vec3 c){return min(c,vec3(3.));}
 float zebra(vec2 b,float sharp){
@@ -57,11 +67,13 @@ float zebra(vec2 b,float sharp){
 // What it has to say. b: along the body, across it. wide: half its width there.
 vec3 display(vec2 b,float wide,float part){
   int kind=int(air.x+.5);
-  float T=swift;
+  // Each has its own moment, so that a signal travels through the crowd.
+  float T=swift-.37*kin.x;
   float mottle=fbm(b*2.3+salt);
   vec3 warm=mix(dye[0],dye[1],smoothstep(.3,.62,mottle));
   vec3 pale=mix(dye[2],vec3(1.,.95,.82),.4);
   vec3 ink=dye[0]*vec3(.13,.08,.16);
+  warm=mix(warm,mix(dye[1],dye[2],.45),.5*fract(kin.x*.381));
   vec3 c;
   if(kind==0){
     // Passing clouds. It is how they hypnotize a crab.
@@ -110,30 +122,42 @@ vec3 display(vec2 b,float wide,float part){
   return c;
 }
 vec3 skin(vec2 b,float wide,float part,float thin){
-  vec3 n=viewNormal(at),v=normalize(cameraPosition-at);
+  vec3 n=dot(facing,facing)>.1?normalize(facing):viewNormal(at),v=normalize(cameraPosition-at);
   vec3 key=normalize(vec3(-.42,.82,.38));
   // Pigment cells, each with its own moment.
-  vec2 cell=b*vec2(17.,17.)+1.5*vec2(noise(b*7.),noise(b.yx*7.+4.));
+  float fine=1.+1.3*step(1.6,kin.z);
+  vec2 cell=b*17.*fine+1.5*vec2(noise(b*7.),noise(b.yx*7.+4.));
   cell.x+=.5*mod(floor(cell.y),2.);
   float own=hash21(floor(cell)+floor(part*7.)+salt);
   float dot0=length(fract(cell)-.5);
   float turnAt=.4*own+.22*fbm(b*3.)+.38*sat(.45-.17*b.x);
-  float cloak=smoothstep(turnAt*.86,turnAt*.86+.14,mood.x);
+  // Each opens as a dot that grows.
+  float begin=.03+.68*turnAt+.26*dot0;
+  float cloak=smoothstep(begin,begin+.07,mood.x);
   vec3 view=(viewMatrix*vec4(n,0.)).xyz;
   vec2 bend=view.xy*(.0035+.022*(1.-mood.z));
+  // The first guess is a little out of place. Then it slides home.
+  bend+=kin.y*vec2(.031,.052);
   vec3 here=texture2D(reefNow,clamp(spotOn(seen)+bend,.002,.998)).rgb;
   vec3 old=texture2D(reefWas,clamp(spotOn(worn),.002,.998)).rgb;
   vec3 ground=warp(mix(old,here,step(.5,mood.y)));
   float d=sat(.3+.75*dot(n,key));
   float rim=1.-sat(dot(n,v));
   // Painted on a body it catches the light. Hidden, it does not.
-  float grain=noise(b*31.);
+  float grain=noise(turn(.9)*b*31.);
   vec3 body=ground*(.3+1.05*d*d)*(.86+.28*grain)+.05*rim*rim*vec3(.3,.8,1.);
   vec3 dress=mix(body,ground,mood.z);
+  // Where it ends, the water trembles, and now and then a glint runs round it.
+  float edge0=pow(rim,mix(3.,7.,step(1.6,kin.z)));
+  float run=bell(5.*(fract(.21*swift+.37*kin.x-.12*b.x)-.5));
+  dress+=mood.z*edge0*(.1+.55*run+.25*punch.x)*(.35+.65*noise(b*13.+swift))*(1.-.65*step(.5,part))*(vec3(.22,.5,.55)+ground);
   vec3 c=display(b,wide,part);
   float talk=mix(.34,1.,air.y);
   c=mix(dye[0]*.22+.25*c,c,talk);
   c*=.9+.2*grain;
+  // Fine freckles, and a pale belly.
+  c*=.76+.4*fbm(turn(.6)*b*21.);
+  c=mix(c,vec3(.82,.86,.8)*(.35+.65*c),.65*smoothstep(-.1,-.75,n.y));
   c+=dye[2]*.24*smoothstep(.22,.05,dot0)*step(.72,own)*(.4+punch.z);
   c*=.13+1.02*d*d;
   c+=c*.35*rim;
@@ -141,8 +165,8 @@ vec3 skin(vec2 b,float wide,float part,float thin){
   c+=here*.35*thin*rim;
   // Where a cell opens there is a spark of the color it opens to.
   c=mix(c,dress,cloak);
-  float wet=pow(sat(dot(n,normalize(v+key))),46.);
-  c+=wet*vec3(.8,.95,1.)*.6*(1.-mood.z);
+  float wet=pow(sat(dot(n,normalize(v+key))),24.)*smoothstep(.25,.8,noise(turn(.7)*b*vec2(9.,14.)));
+  c+=wet*vec3(.8,.95,1.)*.34*(1.-mood.z)*(1.-.75*cloak);
   float busy=cloak*(1.-cloak)*4.;
   c+=busy*dye[2]*.3*smoothstep(.45,.1,dot0);
   return c;
@@ -154,8 +178,8 @@ export function dress(w) {
   sheet(
     w,
     cast,
-    132,
-    64,
+    112,
+    56,
     `
     role(1);
     float x=st.x,a=tau*st.y;
@@ -164,6 +188,8 @@ export function dress(w) {
     // The skin can raise itself in points, to be as rough as the reef.
     q.y+=(.02+.03*mood.x)*cells.x*sin(pi*x)*step(0.,cos(a));
     p=cruise(q);
+    float e=.01,slope=(girth(min(x+e,.995))-girth(max(x-e,.005)))/(3.3*2.*e);
+    facing=posed(normalize(vec3(-clamp(slope,-3.,3.)*.75,cos(a)/.55,sin(a)/1.08)));
     paint=vec3(q.x,q.z,1.08*girth(x));
   `,
     { ...look, fragment: 'gl_FragColor=vec4(skin(paint.xy,paint.z,0.,0.),1.);' }
@@ -185,6 +211,7 @@ export function dress(w) {
     q.x-=.24*k*(1.-st.x);
     q.y+=-.03+wide*k*(.52*wave-.12);
     p=cruise(q);
+    facing=vec3(0.);
     paint=vec3(q.x,q.z,wave);
     alpha=k;
   `,
@@ -212,6 +239,7 @@ export function dress(w) {
     vec3 q=orb(st);
     float s=2.*id-3.;
     // The head, and a brow over each eye.
+    facing=posed(normalize(q/(idx==0?vec3(.74,.47,.8):vec3(.4,.3,.27))));
     if(idx==0)q=q*vec3(.74,.47,.8)+vec3(1.02,.02,0.);
     else q=q*vec3(.4,.3,.27)+vec3(1.12,.2,.56*s);
     p=cruise(q);
@@ -234,14 +262,15 @@ export function dress(w) {
     float show=(1.-mood.x)*airs[who].y;
     float sway=.7*swift+1.9*float(j)+side+float(who);
     float angle=side*(.32+.72*float(j));
+    float fan=1.+.8*poses[who].z;
     float wide=.33+.1*B.x;
     float reach=1.5+.24*float(3-j)*.5+.12*C.x+.16*partAt(2.,x,id*.12);
     vec3 q=vec3(1.45+reach*x,
       .02+wide*.72*cos(angle)*(1.-.45*x)-.62*x*x+.07*sin(sway+4.*x)*x,
-      wide*sin(angle)*(1.+.75*x)+.1*sin(sway*.8+3.*x)*x);
+      wide*fan*sin(angle)*(1.+.75*x)+.1*sin(sway*.8+3.*x)*x);
     if(j==0){
       // Raised and curled, like a pair of question marks.
-      float up=show*smoothstep(.1,.9,x);
+      float up=max(show,poses[who].z)*smoothstep(.1,.9,x);
       q.y+=1.25*up+.12*sin(1.7*swift+side)*up;
       q.x-=.75*up*x;
       q.z+=side*.2*up;
@@ -250,51 +279,89 @@ export function dress(w) {
     q.y+=r*sin(a);
     q.z+=r*cos(a);
     p=cruise(q);
+    facing=posed(vec3(0.,sin(a),cos(a)));
     paint=vec3(q.x,q.z,1.);
   `,
     { ...look, fragment: 'gl_FragColor=vec4(skin(paint.xy,paint.z,1.,0.),1.);' }
   );
-  // The one thing it cannot hide. Its pupil is a W.
+  // The one thing it cannot hide. Its pupil is a W, deep in a wet ball under
+  // heavy lids of skin.
   sheet(
     w,
     cast * 2,
-    36,
-    26,
+    40,
+    30,
     `
     role(2);
     float s=2.*id-1.;
     vec3 q=orb(st);
+    facing=posed(normalize(vec3(q.x,q.y,1.3*q.z)));
     paint=vec3(q.x,q.y,q.z*s);
     float open=airs[who].z;
-    q=q*vec3(.295,.25,.13)*(.2+.8*open);
+    q=q*vec3(.31,.27,.17)*(.2+.8*open);
     q.yz=turn(-.45*s)*q.yz;
-    p=cruise(q+vec3(1.16,.27,.735*s));
+    p=cruise(q+vec3(1.16,.25,.715*s));
+    // The way to us, as this eye has it.
+    float yaw=moods[who].w;
+    vec3 d=cameraPosition-p;
+    d=vec3(cos(yaw)*d.x-sin(yaw)*d.z,d.y,sin(yaw)*d.x+cos(yaw)*d.z);
+    d.xy=turn(.05+poses[who].x)*d.xy;
+    d.yz=turn(.45*s)*d.yz;
+    look=normalize(vec3(d.xy,d.z*s));
     alpha=open;
   `,
     {
-      ...look,
+      code: look.code + 'varying vec3 look;',
+      fragmentCode: coat + 'varying vec3 look;',
       fragment: `
       if(paint.z<0.)discard;
       vec2 q=paint.xy;
-      float r=length(q);
-      float shut=pow(.5+.5*sin(.83*swift+air.x+1.3*cos(.31*swift)),60.);
-      float open=alpha*(1.-shut);
+      float r=length(q),big=step(1.6,kin.z);
+      float own=2.399*kin.x;
+      // Hidden, it blinks more often: for a moment there is nobody at all.
+      float shut=pow(.5+.5*sin((.83+.5*mood.z)*swift+own+1.3*cos(.31*swift+own)),mix(60.,22.,mood.z));
+      float open=alpha*(1.-shut)*(1.-.22*mood.z);
+      float up=mix(-.12,.72,open)-.42*q.x*q.x*open+.08*q.x,low=mix(-.12,-.6,open)+.36*q.x*q.x*open+.08*q.x;
+      float lid=max(q.y-up,low-q.y);
       vec3 ground=mood.y<.5?texture2D(reefWas,clamp(spotOn(worn),.002,.998)).rgb:texture2D(reefNow,clamp(spotOn(seen),.002,.998)).rgb;
-      float t=atan(q.y,q.x);
-      float spokes=.5+.5*sin(37.*t+3.*sin(9.*t)+7.*r);
-      vec3 iris=mix(vec3(.75,.3,.05),vec3(1.5,1.05,.4),sat(.35+q.y+.4*spokes));
-      iris=mix(iris,dye[2]*1.1,.2)*mix(1.,.3,smoothstep(.45,.95,r));
-      // Hidden, the iris wears the ground too, and keeps a fine gold line.
-      iris=mix(iris,ground*.9+.04,.86*mood.z);
-      float y0=.19*cos(q.x*9.4)-.05,ends=smoothstep(.72,.56,abs(q.x));
-      float thick=(.155+.05*punch.x)*ends*open;
-      float in1=abs(q.y-y0)-thick;
-      vec3 c=mix(iris,vec3(1.3,.95,.45),bell((in1-.05)*22.)*.75*ends*open);
-      c=mix(vec3(.002,.002,.006),c,smoothstep(-.015,.025,in1));
-      c=mix(c,vec3(.01,.008,.02),smoothstep(.8,.96,r)*(1.-.8*mood.z));
-      c+=vec3(.9,1.,1.)*1.3*bell(9.*length(q-vec2(-.26,.4)))*open;
-      // A lid of skin slides over it.
-      if(q.y>1.-2.*shut*smoothstep(0.,.5,shut)||alpha<.02)c=mix(dye[1]*.4,ground,max(mood.x,mood.z));
+      vec3 skin0=skin(vec2(1.16+.31*q.x,.75),.9,1.,0.);
+      // The iris lies deep behind a clear dome, and looks about.
+      float dome=sqrt(max(0.,1.-r*r));
+      vec2 gaze=vec2(.11*sin(.37*swift+own)+.09*sin(1.3*swift+own),.05*sin(.53*swift+own));
+      vec2 i=q-look.xy*.3*dome-gaze*(.4+.6*open);
+      float ri=length(i),t=atan(i.y,i.x);
+      float streak=.55*noise(vec2(t*13.,ri*3.+own))+.45*noise(vec2(t*31.,ri*5.));
+      vec3 gold=mix(vec3(.2,.07,.02),vec3(.95,.5,.14),smoothstep(.2,.9,streak));
+      vec3 iris=mix(gold,vec3(.12,.36,.4)*(.3+.9*streak),smoothstep(.42,.85,ri));
+      iris*=.4+.9*smoothstep(1.,.3,ri);
+      // Light falls in from above and gathers at the bottom.
+      iris*=.3+1.5*smoothstep(.35,-.6,i.y);
+      iris=mix(iris,ground*(.55+.5*smoothstep(.5,-.6,i.y))+.015,.8*mood.z);
+      // The pupil is a wide W that opens with the music.
+      float wide=.13*(1.-.3*mood.z)+.13*punch.x*(1.-mood.z)+.02*sin(.7*swift+own);
+      float mid=.15*cos(i.x*8.2)-.04+.2*i.x*i.x,ends=sqrt(max(0.,1.-sq(i.x/.76)));
+      // Distance across the band, so that it is as wide on its slopes.
+      float in1=abs(i.y-mid)/sqrt(1.+sq(.95*sin(i.x*8.2)))-wide*(.55+.45*ends)+.5*max(0.,abs(i.x)-.66);
+      vec3 c=mix(iris,vec3(1.,.66,.26)*(.2+streak),bell((in1-.05)*13.)*.4*ends*(1.-.6*mood.z));
+      c=mix(vec3(.004,.006,.014),c,smoothstep(-.045,.06,in1));
+      c=mix(c,vec3(.008,.012,.02),smoothstep(.72,.98,r)*(1.-.5*mood.z));
+      // Under the upper lid it is dark.
+      c*=mix(.22,1.,smoothstep(.0,.34,up-q.y));
+      // A wet dome: the bright surface of the sea, its rim, and a soft glint.
+      vec3 dir=normalize(vec3(q*vec2(1.,1.1),dome+.15));
+      float fres=pow(1.-sat(dot(dir,look)),3.);
+      c+=vec3(.12,.42,.55)*fres*.7;
+      vec2 g=q-vec2(-.24,.27)-.12*look.xy;
+      float pane=smoothstep(.17,.1,length(g*vec2(1.,1.35)));
+      c+=vec3(.85,1.,1.)*(1.5*pane*(.7+.3*sin(9.*g.x+2.*swift))+.35*bell(5.*length(g)))*(1.-.45*mood.z);
+      c+=vec3(.4,.75,.8)*.5*bell(9.*length(q-vec2(.3,-.32)))*(1.-.5*mood.z);
+      // The lids: a thick soft fold with a wet edge.
+      float fold=smoothstep(.0,.3,lid);
+      vec3 flesh=skin0*mix(mix(.55,1.15,fold),1.,mood.z);
+      flesh+=(1.-mood.z)*vec3(.5,.7,.7)*.35*bell((lid-.05)*26.);
+      flesh*=1.-(.5-.32*mood.z)*bell(lid*22.);
+      c=mix(c,flesh,smoothstep(-.012,.012,lid));
+      if(alpha<.02)c=skin0;
       gl_FragColor=vec4(c,1.);
     `,
     }

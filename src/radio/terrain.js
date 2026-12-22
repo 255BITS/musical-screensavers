@@ -92,7 +92,8 @@ export const terrain = gradual(function* (models, seed) {
   const play = new Play(land, hand, still);
   const omen = omens(w, {
     rest: 38,
-    first: 20,
+    // The first round has room for it until 19 s, the second after a minute.
+    first: seed % 2 ? 20 : 8,
     rise: 2,
     hold: 11.5,
     fall: 2,

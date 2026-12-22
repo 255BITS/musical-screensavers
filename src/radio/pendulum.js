@@ -16,6 +16,7 @@ uniform vec4 way[${count}];    // where it points, how far it is skin and not la
 uniform vec4 state[${count}];  // how flat, its thread, its note, 0
 uniform vec4 fly;              // place and size
 uniform vec4 bank;             // roll, pitch, yaw, how far the wings are open
+uniform float leafy;           // how far it is a leaf
 uniform vec4 beatOf;           // where the wings are in their beat, which wings, spent, how far they are there
 vec3 hueOf(float x){
   vec3 c=mix(dye[0],dye[1],smoothstep(0.,.5,x));
@@ -24,7 +25,7 @@ vec3 hueOf(float x){
 // The back of whatever points along f, also where it hangs head down.
 vec3 upFor(vec3 f){return vec3(0.,1.,.02-f.y);}
 // It looks round while it walks, and mostly at us.
-vec3 gaze(vec3 f){return normalize(f+vec3(0.,.05,.95+.35*sin(.7*clock)));}
+vec3 gaze(vec3 f){return normalize(f+vec3(0.,.05,1.2+.3*sin(.7*clock)));}
 vec3 flown(vec3 p){
   p.xy=turn(bank.x)*p.xy;
   p.yz=turn(bank.y)*p.yz;
@@ -55,6 +56,7 @@ export const pendulum = gradual(function* (models, seed) {
     bank: uniform(new T.Vector4()),
     beatOf: uniform(new T.Vector4()),
     shell: uniform(new T.Vector4()),
+    leafy: uniform(0),
   });
   // Every ball opens, and is a butterfly.
   const omen = omens(w, { rest: 40, first: 34, rise: 1, hold: 17, fall: 1, ready: () => tale.resting });
@@ -78,7 +80,7 @@ export const pendulum = gradual(function* (models, seed) {
   const show = (_, k) => {
     const v = w.movement.pose;
     swing.read(k, now);
-    now.wide = 1.12 + 0.08 * v[9] + 0.12 * w.meter.drive;
+    now.wide = 1.36 + 0.08 * v[9] + 0.12 * w.meter.drive;
     const t = tale.read(k, now);
     const { x: rare, y: age } = omen.value;
     tale.balls.forEach((b, i) => {
@@ -89,10 +91,11 @@ export const pendulum = gradual(function* (models, seed) {
       u.state.value[i].set(b.flat, b.thread * (1 - away), now.push[i], 0);
     });
     const { fly } = tale;
+    u.leafy.value = rare ? 0 : fly.leaf;
     if (rare) {
       // The great one: first only a place for each of the swarm, then itself.
-      u.fly.value.set(0.2 * Math.sin(0.5 * age), 0.3 + 0.2 * Math.sin(2.1 * age + 2.4), 1.9, 0.87);
-      u.bank.value.set(0.07 * Math.sin(0.6 * age), -0.12, 0.3 * Math.sin(0.5 * age), 1);
+      u.fly.value.set(0.2 * Math.sin(0.5 * age), 0.3 + 0.2 * Math.sin(2.1 * age + 2.4), 1.9, 0.76);
+      u.bank.value.set(0.07 * Math.sin(0.6 * age), -0.34 + 0.12 * Math.sin(0.7 * age), 0.34 * Math.sin(0.5 * age), 1);
       const whole = smooth(9, 10.8, age) * smooth(15.2, 13.9, age);
       u.beatOf.value.set(2.1 * age, great, 0, whole);
       wings(whole > 0 ? great : -1);
@@ -159,7 +162,10 @@ function balls(w) {
     vec3 deep=paint*(.35+.65*paint);
     // Lacquer: the garden in it, and light gathered on the far side.
     float gather=pow(sat(.5-.5*dot(refract(-v,n,.7),key)),2.);
-    vec3 glass=deep*(.3+.5*sat(dot(n,key)))+paint*(.75*gather+.35*note);
+    // The low sun stands behind them, and each is a drop of colored light.
+    float behind=pow(sat(.5-.5*dot(refract(-v,n,.7),-normalize(SUN))),3.)+.6*pow(sat(dot(refract(-v,n,.72),normalize(SUN))),5.);
+    vec3 glass=deep*(.24+.42*sat(dot(n,key)))+paint*(.5*gather+.35*note)+paint*paint*hour[3]*.95*behind;
+    glass*=.62+.38*smoothstep(-1.,.5,n.y)+.3*behind;
     glass+=mirrored(r)*(.07+.75*pow(1.-nv,4.));
     // Velvet, with a pale belly, a line along the side and dots.
     vec3 o=normalize(own);
@@ -171,17 +177,22 @@ function balls(w) {
       fur=mix(fur,vec3(1.,.93,.66),.8*smoothstep(.09,.04,abs(o.y+.32+.05*sin(o.x*9.))));
       fur=mix(fur,paint*.35,smoothstep(.66,.9,abs(o.x))*.55);
     }else{
+      // A smooth dark helmet with a pale seam down the brow, like the real one.
       float side=abs(o.z);
-      // A round face that looks ahead: warm cheeks and a smile.
-      vec3 cheek=normalize(vec3(.62,-.28,.72));
-      fur=mix(paint*1.05+.05,vec3(1.,.9,.68),.5*smoothstep(.1,-.6,o.y));
-      fur=mix(fur,vec3(1.,.3,.3),.7*bell(5.2*length(vec3(o.x,o.y,side)-cheek)));
+      vec3 cap=mix(paint*.42,paint*.95,smoothstep(-.2,.75,o.y))+.02;
+      cap=mix(cap,vec3(1.,.9,.66),.75*smoothstep(.055,.02,abs(side-.2*sat(.5-o.y)))*smoothstep(.98,.7,o.y)*step(.1,o.x)*step(-.45,o.y));
+      cap=mix(cap,vec3(1.,.9,.7),.6*smoothstep(-.35,-.62,o.y));
+      vec3 cheek=normalize(vec3(.6,-.34,.72));
+      cap=mix(cap,vec3(1.,.42,.3),.45*bell(5.5*length(vec3(o.x,o.y,side)-cheek)));
       vec2 m=vec2(atan(o.z,o.x),o.y);
-      float smile=abs(m.y+.42-.32*m.x*m.x);
-      fur=mix(fur,vec3(.13,.02,.03),smoothstep(.05,.025,smile)*smoothstep(.62,.55,abs(m.x)));
+      float smile=abs(m.y+.52-1.*m.x*m.x);
+      fur=mix(cap,vec3(.1,.02,.03),smoothstep(.035,.012,smile)*smoothstep(.4,.33,abs(m.x)));
     }
     fur*=.85+.3*grain;
-    vec3 velvet=daylit(fur,n,v)+fur*(.18+.35*pow(1.-nv,2.)+.4*note);
+    vec3 velvet=daylit(fur,n,v)+fur*(.14+.3*pow(1.-nv,2.)+.4*note);
+    // Skin so thin that the sun gets in at the edges.
+    velvet+=paint*hour[3]*1.1*pow(1.-nv,2.2)*sat(.55+dot(n,normalize(SUN)));
+    if(alpha>22.5)velvet+=mirrored(r)*(.05+.4*pow(1.-nv,4.));
     // Enamel in a dark setting.
     vec3 spot=paint*(.75+.5*sat(dot(n,key))+.5*note);
     float rim=length(own.yz);
@@ -212,13 +223,13 @@ function balls(w) {
     p=ball[i].xyz+d*ball[i].w*(.94+len*st.y*2.2*grown)+f*st.y*st.y*.06*sin(id)-vec3(0.,.05*st.y*st.y,0.);
     p+=side*position.x*.022*(1.-st.y)*grown;
     if(grown<=0.)p=vec3(0.,-99.,0.);
-    paint=mix(hueOf(k/23.),vec3(1.,.93,.75),.45*st.y+.2);
+    paint=mix(hueOf(k/23.),vec3(1.,.9,.7),.5*st.y+.2);
     nn=d;
   `,
     {
       code: row + 'varying vec3 nn;',
       fragmentCode: airGLSL + 'varying vec3 nn;',
-      fragment: `gl_FragColor=vec4(daylit(paint,normalize(nn),normalize(cameraPosition-at))+paint*.2,1.);`,
+      fragment: `gl_FragColor=vec4(daylit(paint,normalize(nn),normalize(cameraPosition-at))+paint*hour[3]*.45,1.);`,
     },
   );
   batch(
@@ -261,9 +272,9 @@ function face(w) {
     /* glsl */ `
     ${frame}
     float side=id*2.-1.;
-    vec3 at2=normalize(f*.8+v2*.34+r*side*.46);
-    float blink=1.-smoothstep(.96,.985,abs(sin(.43*clock)))*1.;
-    vec3 q=position*vec3(1.,mix(.12,1.,blink),1.)*.33*b.w*grown;
+    vec3 at2=normalize(f*.8+v2*.2+r*side*.55);
+    float blink=1.-smoothstep(.991,.997,abs(sin(.43*clock)));
+    vec3 q=position*vec3(1.,mix(.12,1.,blink),1.)*.36*b.w*grown;
     p=b.xyz+at2*b.w*.84+r*q.x+v2*q.y+f*q.z;
     own=vec3(position.x*side,position.y,position.z);
     nn=normalize(r*normal.x+v2*normal.y+f*normal.z);
@@ -275,14 +286,14 @@ function face(w) {
       fragmentCode: airGLSL + 'varying vec3 nn,own;',
       fragment: /* glsl */ `
     vec3 n=normalize(nn),v=normalize(cameraPosition-at);
-    vec3 c=vec3(.95,.94,.9)*(.55+.5*sat(dot(n,normalize(KEY))));
+    vec3 c;
     vec2 q=own.xy/max(.2,own.z)-vec2(-.1,.02);
-    float r=length(q);
-    if(own.z>0.){
-      c=mix(c,vec3(.12,.05,.03),smoothstep(.68,.62,r));
-      c=mix(c,vec3(.01,.008,.012),smoothstep(.48,.42,r));
-      c+=smoothstep(.2,.15,length(q-vec2(-.2,.26)))+.6*smoothstep(.1,.06,length(q-vec2(.2,-.18)));
-    }
+    // Dark and deep, warm where the light gathers, with the window of the sky.
+    float r=length(q),low=smoothstep(.35,-.7,own.y)*smoothstep(1.,.45,length(own.xy));
+    c=mix(vec3(.012,.008,.014),mix(vec3(.55,.2,.06),paint,.35),.75*low*low);
+    c+=mirrored(reflect(-v,n))*(.015+.35*pow(1.-sat(dot(n,v)),4.));
+    c=mix(c,paint*.35,smoothstep(.75,1.,length(own.xy)));
+    if(own.z>0.)c+=1.3*smoothstep(.31,.21,length((q-vec2(-.24,.3))*vec2(1.,1.2)))+.4*smoothstep(.12,.06,length(q-vec2(.26,-.26)));
     c=mix(paint,c,smoothstep(.2,.6,alpha));
     gl_FragColor=vec4(c,1.);
   `,
@@ -363,9 +374,11 @@ function shell(w) {
     64,
     /* glsl */ `
     float v=st.x,a=tau*st.y;
-    float r=.07*smoothstep(0.,.01,v)+.5*smoothstep(.05,.24,v)*(1.-.12*smoothstep(.27,.33,v)*(1.-smoothstep(.33,.42,v)));
-    r+=.12*smoothstep(.2,.55,v)-.69*pow(smoothstep(.5,1.,v),1.9);
-    r=max(r,0.)*(1.+.02*sin(v*70.)*smoothstep(.45,.6,v)*(1.-smoothstep(.85,1.,v)));
+    // The stalk, the rings of the tail, a gold crown, and the case of the wings.
+    float r=.07*smoothstep(0.,.01,v)+.45*smoothstep(.03,.25,v)+.12*smoothstep(.24,.42,v);
+    r*=sqrt(max(0.,1.-pow(max(0.,(v-.46)/.54),2.7)));
+    r*=1.+.03*sin(v*96.)*smoothstep(.05,.12,v)*smoothstep(.27,.22,v);
+    r+=.035*bell((v-.285)*60.);
     // It opens down the front, and what is left hangs there, thin and clear.
     float torn=shell.y*smoothstep(.2,.7,v);
     float front=sat(sin(a));
@@ -373,8 +386,9 @@ function shell(w) {
     vec3 n=vec3(cos(a),0.,sin(a));
     float y=-3.2*v;
     p=bough(${nest.toFixed(1)})+vec3(0.,-girth(${nest.toFixed(1)})+.05+y,0.)+n*r*(1.-.4*shell.w);
-    p.x+=.05*sin(1.7*clock)*v*(1.+2.*punch.x*shell.z);
-    nn=normalize(n+vec3(0.,.45*(v-.45),0.));
+    // It hangs from one thread, and keeps time with the row it came from.
+    p.x+=.2*sin(beatOf.x)*v*(1.-shell.y);
+    nn=normalize(n+vec3(0.,1.5*pow(max(0.,v-.4),1.4)*-1.6+.8*smoothstep(.27,.05,v),0.));
     paint=vec3(v,a,front);
     if(shell.x<.001||shell.w>.999)p=vec3(0.,-99.,0.);
   `,
@@ -382,7 +396,7 @@ function shell(w) {
       order: 3,
       code: row + boughGLSL + 'uniform vec4 shell;varying vec3 nn;',
       material: { transparent: true, side: T.BackSide },
-      fragmentCode: row + airGLSL + 'uniform vec4 shell;varying vec3 nn;',
+      fragmentCode: row + wingGLSL + airGLSL + 'uniform vec4 shell;varying vec3 nn;',
       fragment: /* glsl */ `
     float v=paint.x,a=paint.y;
     // Spun from the top down.
@@ -394,15 +408,33 @@ function shell(w) {
     float nv=sat(dot(n,e));
     float ring=sat((v-.13)/.78);
     vec3 own=hueOf(ring);
-    vec3 jade=mix(own*.62+vec3(.08,.16,.09),own,.3+.6*shell.z);
-    float seg=ring*24.,line=smoothstep(.12,.02,abs(fract(seg)-.5)*.5);
-    float lit=lightBand(int(mod(seg,12.)));
-    vec3 c=daylit(jade,n,e)+own*(.28+.5*lit)*pow(nv,1.5)*(.6+.8*shell.z);
-    c+=mirrored(reflect(-e,n))*(.05+.55*pow(1.-nv,3.));
-    c=mix(c,c*.72,line*.6);
+    float ripe=shell.z;
+    float back=sat(.35+dot(-n,normalize(SUN)));
+    // Milky jade, lit from behind, that clears as it ripens.
+    vec3 jade=mix(own,vec3(.42,.68,.36),.55)*(.55+.2*noise(vec2(a*7.,v*22.)));
+    float seg=v*34.,line=smoothstep(.2,.02,abs(fract(seg)-.5))*smoothstep(.29,.25,v);
+    vec3 c=daylit(jade,n,e)*(.75-.35*ripe)+jade*hour[3]*(.35+.9*pow(1.-nv,1.6))*back;
+    c*=1.-.45*line;
+    c+=own*.35*lightBand(int(mod(v*24.,12.)))*nv;
+    // Under the skin, folded small: the wings it is going to have.
+    float phi=atan(sin(a-pi*.5),cos(a-pi*.5)),half2=phi<0.?-1.:1.;
+    vec2 q=vec2(1.62-abs(phi),(v-.315)*4.1);
+    float th=atan(max(q.y,0.),q.x),lim=min(1.56/max(.05,cos(th)),2.55-.35*sin(3.*th));
+    vec3 look=vec3(length(q)/lim,.16+.8*sat(th/1.5),0.);
+    vec2 on=vec2(4.4*look.x*sin(th+.35),3.*look.x*cos(th)-.4);
+    vec3 wing=wingPaint(vec3(look.x,1.-look.y,0.),half2,on,beatOf.y,0.,.4*lightBand(int(look.y*11.)));
+    float in2=smoothstep(1.02,.97,look.x)*smoothstep(-.02,.03,q.y);
+    // The seam between the two, and a soft line round each.
+    float seam=max(smoothstep(.05,.01,abs(phi)),smoothstep(.05,.0,abs(look.x-1.)))*smoothstep(.3,.34,v);
+    vec3 glow2=wing*(.3+hour[3]*(.45+1.1*back));
+    c=mix(c,glow2,in2*mix(.16,.95,ripe));
+    c*=1.-.4*seam;
+    float gloss=pow(sat(dot(reflect(-e,n),normalize(KEY+vec3(0.,0.,.5)))),36.);
+    c+=mirrored(reflect(-e,n))*(.04+.5*pow(1.-nv,3.))+gloss*.7;
+    c+=own*hour[3]*pow(1.-nv,2.5)*.7;
     // Gold, as on the real thing.
-    float crown=smoothstep(.012,.006,abs(v-.285))+smoothstep(.045,.03,length(vec2((fract(a*14./tau)-.5)*.4,(v-.33)*2.6)));
-    crown+=smoothstep(.05,.03,length(vec2((fract(a*5./tau)-.5)*.75,(v-.56)*2.8)));
+    float crown=smoothstep(.04,.026,length(vec2((fract(a*18./tau)-.5)*.3,(v-.287)*2.6)));
+    crown+=smoothstep(.05,.035,length(vec2((fract(a*5./tau)-.5)*.75,(v-.955)*2.8)));
     vec3 gold=vec3(1.,.62,.16)*(.35+1.1*sat(dot(n,normalize(KEY))))+vec3(1.,.9,.6)*pow(sat(dot(reflect(-e,n),normalize(KEY))),20.);
     c=mix(c,gold,sat(crown));
     float slit=smoothstep(.0,.06,shell.y*.9*smoothstep(.12,.4,v)-abs(a-pi*.5)*.55);
@@ -433,15 +465,18 @@ function butterfly(w) {
         varying vec3 at,nn,vLook;
         varying vec2 flat2;
         varying float vSide;
+        varying vec2 blade;
         void main(){
           ${wingBody}
-          float a=raised(position.x,look.z,beatOf.x,bank.w);
+          float a=mix(raised(position.x,look.z,beatOf.x,bank.w),1.5,leafy);
           // Fresh wings are still crumpled.
           float soft=1.-bank.w;
-          vec2 q=position.xy*mix(vec2(1.),vec2(.55,.5),soft);
+          vec2 q=mix(position.xy,leafAt(look,blade),leafy)*mix(vec2(1.),vec2(.55,.5),soft);
           float pleat=.09*soft*sin(look.y*46.)*look.x+.035*sin(look.y*tau*8.)*look.x*look.x;
           // A wave runs along the edge, as it ran through the row.
           pleat+=.13*sin(beatOf.x-6.*look.y)*look.x*look.x*bank.w;
+          // Cupped a little, like a sail.
+          pleat=(pleat-.3*look.x*(1.-look.x)*bank.w)*(1.-leafy);
           vec3 p=vec3(side*(q.x*cos(a)-pleat*sin(a)),q.y,q.x*sin(a)+pleat*cos(a)+position.z);
           nn=flown(vec3(-side*sin(a),.1*sin(look.y*46.)*soft,cos(a)));
           at=fly.xyz+flown(p)*fly.w;
@@ -456,18 +491,28 @@ function butterfly(w) {
         varying vec3 at,nn,vLook;
         varying vec2 flat2;
         varying float vSide;
+        varying vec2 blade;
         void main(){
           // It spreads from the body to the hem.
           if(vLook.x>beatOf.w*1.12-.1*noise(flat2*3.))discard;
           vec3 n=normalize(nn),v=normalize(cameraPosition-at);
           if(dot(n,v)<0.)n=-n;
+          // The skin dips between the veins.
+          float dip=vLook.z<.5?9.:8.;
+          vec3 along=normalize(cross(n,vec3(.2,.9,.3)));
+          n=normalize(n+along*.3*sin(tau*vLook.y*dip)*smoothstep(.2,.7,vLook.x)*(1.-leafy));
           float shine=pow(sat(dot(reflect(-v,n),normalize(vec3(-.2,.35,1.)))),3.);
           vec3 c=wingPaint(vLook,vSide,flat2,beatOf.y,shine,.25*lightBand(int(vLook.y*11.)));
           c=mix(c,vec3(dot(c,vec3(.3,.5,.2)))*vec3(1.05,1.,.9),.4*beatOf.z);
-          vec3 lit=daylit(c,n,v)+c*.3;
-          // The sun behind shines through the panes.
-          lit+=c*hour[3]*.55*sat(dot(-n,normalize(SUN)));
-          lit+=mirrored(reflect(-v,n))*.035;
+          // The sun behind it makes a window of it: deep color, bright in the
+          // middle of every pane, and scales like dust in the light.
+          float pane=.62+.5*cos(tau*vLook.y*dip+pi)*smoothstep(.3,.7,vLook.x)+.3*bell(2.6*(vLook.x-.5));
+          float back=sat(.38+.75*dot(-n,normalize(SUN)));
+          vec3 lit=daylit(c,n,v)*.62+c*.1;
+          lit+=c*(.35+.9*c)*hour[3]*2.*back*pane*(.85+.3*noise(flat2*vec2(17.,23.)));
+          lit+=hour[3]*.5*pow(sat(dot(-v,normalize(SUN))),5.)*c;
+          lit+=mirrored(reflect(-v,n))*.05;
+          if(leafy>0.)lit=mix(lit,leafLit(blade.x,sat(blade.y),.55,n,v),smoothstep(.35+.3*noise(flat2*4.),.75+.2*noise(flat2*4.),leafy));
           gl_FragColor=vec4(lit,1.);
         }
       `,
@@ -487,6 +532,7 @@ function butterfly(w) {
     vec3 c=id<.5?vec3(0.,.12,.1):id<1.5?vec3(0.,-1.05,.02):id<2.5?vec3(0.,.72,.14):vec3(side*.13,.8,.22);
     vec3 r=id<.5?vec3(.27,.5,.27):id<1.5?vec3(.17,.92,.17):id<2.5?vec3(.2,.2,.2):vec3(.1);
     nn=flown(normalize(position/r));
+    r.xz*=1.-.55*leafy;c.z*=1.-leafy;
     own=position;own.y=c.y+position.y*r.y;
     p=fly.xyz+flown(c+position*r)*fly.w;
     alpha=id;
@@ -494,12 +540,13 @@ function butterfly(w) {
   `,
     {
       code: row + 'varying vec3 nn,own;',
-      fragmentCode: airGLSL + 'varying vec3 nn,own;',
+      fragmentCode: airGLSL + 'uniform float leafy;varying vec3 nn,own;',
       fragment: /* glsl */ `
     vec3 n=normalize(nn),v=normalize(cameraPosition-at);
     float hair=noise(vec2(atan(own.x,own.z)*9.,own.y*11.));
     vec3 hue=mix(vec3(.03,.022,.035),paint*.5,.25+.5*hair*step(alpha,.5));
     if(alpha>.5&&alpha<1.5)hue=mix(hue,mix(paint,vec3(1.,.85,.5),.5),smoothstep(.62,.8,sin(own.y*19.))*.8);
+    hue=mix(hue,vec3(.1,.075,.03),leafy);
     vec3 c=daylit(hue,n,v);
     if(alpha>2.5)c=vec3(.03)+mirrored(reflect(-v,n))*.5;
     gl_FragColor=vec4(c,1.);
@@ -515,13 +562,60 @@ function butterfly(w) {
     float side=id*2.-1.,s=st.x,a=tau*st.y;
     vec3 c=vec3(side*(.07+.75*s*s+.1*s),.86+1.35*s-.2*s*s,.2+.4*s+.05*sin(beatOf.x-2.*s)*s);
     vec3 n=vec3(cos(a),.3*sin(a),sin(a));
-    p=fly.xyz+flown(c*vec3(1.,mix(.8,1.,bank.w),1.)+n*(.018+.05*smoothstep(.86,.95,s)*(1.-smoothstep(.97,1.,s))))*fly.w;
+    p=fly.xyz+flown(c*vec3(1.,mix(.8,1.,bank.w),1.)+n*(.018+.05*smoothstep(.86,.95,s)*(1.-smoothstep(.97,1.,s)))*(1.-leafy))*fly.w;
     paint=mix(vec3(.03,.02,.03),hueOf(.5),smoothstep(.86,.9,s));
   `,
     { code: row, fragment: 'gl_FragColor=vec4(paint,1.);' },
   );
+  // The colors of the wings go on through the air behind them, as light does
+  // that has come through a church window.
+  const shafts = all.map((_, kind) => {
+    const g = new T.InstancedBufferGeometry().copy(new Wings(kind).geometry(8, 40));
+    g.instanceCount = 2 * 9;
+    const mesh = noCull(
+      g,
+      shader(
+        w.uniforms,
+        /* glsl */ `
+        ${stageGLSL}
+        ${wingCode}
+        ${airGLSL}
+        attribute vec3 look;
+        varying vec3 vLook;
+        varying float vSide,fade;
+        void main(){
+          ${wingBody}
+          float k=floor(float(gl_InstanceID)/2.)+1.;
+          float a=raised(position.x,look.z,beatOf.x,bank.w);
+          vec3 p=fly.xyz+flown(vec3(side*position.x*cos(a),position.y,position.x*sin(a)))*fly.w;
+          p+=normalize(vec3(.42,-.42,.5))*k*.34*fly.w;
+          vLook=look;vSide=side;
+          fade=(1.-k/10.)*smoothstep(.75,1.,bank.w)*(1.-leafy)*beatOf.w*(1.-beatOf.z);
+          gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+        }
+      `,
+        /* glsl */ `
+        ${stageGLSL}
+        ${wingCode}
+        ${airGLSL}
+        varying vec3 vLook;
+        varying float vSide,fade;
+        void main(){
+          float s=vLook.x;
+          vec3 c=hueOf(mix(vSide<0.?.42:.58,rowOf(vLook,vSide),smoothstep(.05,.8,s)));
+          float pane=smoothstep(.1,.3,s)*smoothstep(.86,.7,s)*(.5+.5*cos(tau*vLook.y*(vLook.z<.5?9.:8.)+pi));
+          gl_FragColor=vec4(c*hour[3]*(.05+.05*punch.x)*pane*fade,1.);
+        }
+      `,
+        { ...additive, side: T.DoubleSide, forceSinglePass: true },
+      ),
+      6,
+    );
+    w.scene.add(mesh);
+    return mesh;
+  });
   return (kind) => {
-    all.forEach((mesh, i) => (mesh.visible = i === kind));
+    all.forEach((mesh, i) => (mesh.visible = shafts[i].visible = i === kind));
     body.visible = feelers.visible = kind >= 0;
   };
 }
@@ -572,13 +666,13 @@ function* swarm(w, seed) {
       varying vec3 at,nn,vLook;
       varying vec2 flat2,shade;
       varying float vSide,glow;
-      // Up from the row, round over the bough and back in front of it, with room
-      // for every pair of wings.
-      vec3 river(float s,float k,vec3 h){
+      // Up from the row, and the wave goes on in the air: a carpet of wings, a
+      // thread of it for every ball.
+      vec3 river(float s,float k,float j,vec3 h){
         vec3 a=vec3((k-11.5)*.55,-1.7,0.);
-        float turn2=1.25*s-.13*k-.5*h.x;
-        vec3 b=vec3(6.4*sin(turn2),.2+2.1*sin(turn2*2.+.6),1.6+2.*cos(turn2));
-        b+=(h-.5)*vec3(3.6,3.4,3.2)+.18*sin(vec3(2.3,3.1,1.9)*s+h*40.);
+        float go=1.5*s-.46*k;
+        vec3 b=vec3((k-11.5)*.56+.35*sin(.5*go)+(h.x-.5)*.3,.35+1.3*sin(go)+.42*(j-4.)+.25*sin(.7*s+k*.2),1.7+1.1*cos(go)-.3*(j-4.));
+        b.yz+=(h.yz-.5)*.34;
         return mix(a,b,smoothstep(0.,1.6,s));
       }
       void main(){
@@ -592,7 +686,7 @@ function* swarm(w, seed) {
         float half2=sign(seat.x),reach=fract(seat.z)/.99,a2=raised(abs(seat.x),floor(seat.z),beatOf.x,1.);
         vec3 spot=vec3(seat.x*cos(a2),seat.y,abs(seat.x)*sin(a2)+.06);
         vec3 seated=fly.xyz+flown(spot)*fly.w;
-        vec3 c0=river(s,k,h),d=river(s+.1,k,h)-c0;
+        vec3 c0=river(s,k,j,h),d=river(s+.1,k,j,h)-c0;
         vec3 c=mix(c0,seated,form);
         float size=mix(.062+.03*h.y,.043,form)*smoothstep(0.,.8,s)*(j<.5?1.35:1.);
         // They melt into it as it spreads, and leave it from the hem inward.
@@ -643,7 +737,8 @@ function* swarm(w, seed) {
         c=mix(c,vec3(.02,.015,.03),max(.7*vein,smoothstep(.86,.93,s)));
         c+=vec3(1.,.95,.85)*.7*smoothstep(.04,.02,abs(s-.95))*step(.5,fract(vLook.y*n2*2.));
         c=mix(c,vec3(.02,.015,.03),smoothstep(.12,.06,abs(flat2.x))*.9);
-        gl_FragColor=vec4(daylit(c,n,v)+c*.42,1.);
+        float back=sat(.4+.7*dot(-n,normalize(SUN)));
+        gl_FragColor=vec4(daylit(c,n,v)*.75+c*(.12+hour[3]*1.15*back),1.);
       }
     `,
       { side: T.DoubleSide, forceSinglePass: true },
@@ -662,7 +757,7 @@ function* swarm(w, seed) {
     p=a+loose*(.3+1.1*age)+vec3(0.,-.8*age*age,.1);
     paint=mix(hueOf(k/23.),vec3(1.,.9,.6),.5);
     size=.02+.02*hash21(vec2(id,5.));
-    alpha=(1.-age)*smoothstep(0.,.1,age)*1.3*state[int(k)].x;
+    alpha=(1.-age)*smoothstep(0.,.1,age)*1.3*state[int(k)].x*(1.-leafy);
   `,
     { points: true, code: row, order: 7 },
   );

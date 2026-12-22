@@ -5,23 +5,36 @@ import { clamp, mix, smooth } from '../random.js';
 import { studio, scatter } from './stage.js';
 import { livery } from './encounters.js';
 import { omens } from './dream.js';
-import { cast, dress } from './cuttle-skin.js';
+import { cast, dress, giant } from './cuttle-skin.js';
 import { span, seabed } from './cuttle-reef.js';
 
 const ease = (x) => smooth(0, 1, clamp(x));
 
-// Where the sleepers lie, around the place where the camera stops:
-// x, z, the way they look, size.
+// Where the sleepers lie, around the place where the camera stops: x, z, the
+// way they look, size, how high they swim, nose up, over on the side, arms.
 const beds = [
-  [-3.1, 2.05, 0.5, 0.5],
-  [3.25, 2.15, 2.75, 0.48],
-  [-4.6, -1.5, 0.15, 0.66],
-  [-1.7, -4.3, 2.9, 0.78],
-  [2.0, -3.5, 0.4, 0.66],
-  [4.8, -1.3, 3.3, 0.62],
-  [-5.5, -6.2, 0.2, 0.95],
-  [5.2, -6, 3.0, 0.95],
+  [-3.2, 1.9, 0.75, 0.46, 0.1, 0.1, 0.1, 0.2],
+  [3.5, 2, 2.2, 0.36, 0.3, -0.25, -0.2, 0.9],
+  [-4.9, -1, -0.5, 0.66, 0.2, 0.05, 0, 0],
+  [4.6, -0.6, 3.7, 0.7, 0.5, 0.2, -0.15, 1],
+  [-2.2, -3.6, 2.6, 0.62, 0.7, 0.35, 0.2, 0.7],
+  [2.5, -3.6, -0.9, 0.8, 0.1, 0, 0.1, 0],
+  [-6.2, -6.2, 0.35, 1.05, 0.7, -0.12, 0, 0.3],
+  [6.6, -6.6, 2.75, 1.0, 0.8, 0.28, 0.1, 0.5],
+  [0.2, -7, 4.2, 0.72, 1.1, 0.1, -0.3, 0.1],
+  // A mother's three small ones.
+  [1.35, 2.7, 2.7, 0.2, 0.35, 0.3, 0, 1],
+  [0.75, 3.1, 2.35, 0.17, 0.1, -0.1, 0.2, 0.4],
+  [0.1, 2.75, 2.95, 0.185, 0.5, 0.15, -0.2, 0.7],
+  [-0.7, -1.7, 0.95, 0.44, 0.05, -0.05, 0.1, 0.2],
 ];
+// What the rare event consists of, in seconds from its start.
+const wake = 3.1,
+  hush = 8.4,
+  stir = 9.7,
+  bloom = 12.4,
+  rise = 14.4,
+  gone = 19.6;
 
 // The performance: it crosses to the next ground still wearing the last one,
 // shows its colors, matches the new ground cell by cell, and is gone but for
@@ -47,10 +60,11 @@ class Troupe {
     this.now += dt;
     const age = this.now - this.begun;
     const cue = (from, to) => age > to || (age > from && hit > 0.52);
-    if (this.act === 'show' && cue(this.stop ? 6.4 : 4.1, this.stop ? 8.6 : 5.4)) this.enter('match');
-    else if (this.act === 'match' && age > 2.5) this.enter('hidden');
+    if (this.act === 'show' && rare > 0 && age > 2.2) this.enter('match');
+    else if (this.act === 'show' && cue(this.stop ? 6.4 : 4.1, this.stop ? 8.6 : 5.4)) this.enter('match');
+    else if (this.act === 'match' && age > 2.9) this.enter('hidden');
     // Nobody leaves while the whole reef is looking.
-    else if (this.act === 'hidden' && rare <= 0 && cue(2.1, 3.6)) {
+    else if (this.act === 'hidden' && rare <= 0 && cue(3.2, 4.8)) {
       this.enter('travel');
       this.left = true;
       this.stop++;
@@ -64,16 +78,21 @@ class Troupe {
     out.x = this.stop ? at(ease(go * 1.12)) : 0;
     out.eye = this.stop ? at(ease(go * 1.1 - 0.1)) : 0;
     out.home = this.hand * span * this.stop;
-    out.go = Math.sin(Math.PI * clamp(go * 1.06));
     const { act } = this;
-    out.fresh = act === 'travel' || (act === 'show' && age < 2) ? 0 : 1;
+    // The ground is on it, but a tile too far to the left. It jumps home.
+    const late = age - 1.35;
+    out.slip = act === 'match' ? (late < 0 ? 1 : Math.exp(-6 * late) * Math.cos(15 * late)) : 0;
+    out.near =
+      act === 'match' ? ease((age - 0.2) / 2.6) : act === 'travel' ? 1 - ease(age / 1.6) : +(act === 'hidden');
+    out.go = Math.sin(Math.PI * clamp(go * 1.06));
+    out.fresh = act === 'travel' || (act === 'show' && age < 2 && this.stop > 0) ? 0 : 1;
     out.cloak =
-      act === 'show' ? 1 - ease((age - (this.stop ? 0.7 : -2)) / 1.1) : act === 'match' ? ease(age / 1.5) : 1;
+      act === 'show' ? 1 - ease((age - (this.stop ? 0.7 : -2)) / 1.1) : act === 'match' ? ease(age / 1.1) : 1;
     out.flat =
       act === 'hidden'
         ? 1
         : act === 'match'
-          ? ease((age - 1.3) / 1.1)
+          ? ease((age - 1.6) / 1.1)
           : act === 'travel'
             ? 1 - ease(age / 0.5)
             : 0;
@@ -150,12 +169,15 @@ export function cuttle(models, seed) {
   const bed = new T.Scene();
   const u = w.uniforms;
   const list = () => uniform(Array.from({ length: cast }, () => new T.Vector4()));
-  for (const key of ['places', 'wasAt', 'moods', 'airs']) u[key] = list();
+  for (const key of ['places', 'wasAt', 'moods', 'airs', 'poses']) u[key] = list();
+  // Where the great one lay, how bare the sand is there, and which way it lies.
+  u.dent = uniform(new T.Vector4());
   seabed(w, bed, ensemble, seed);
   mirror(w, bed);
   dress(w);
-  // Each sleeper opens an eye, then its colors. Then there was nobody there.
-  const omen = omens(w, { rest: 34, first: 15, rise: 2.4, hold: 8.6, fall: 2.6 });
+  // Each sleeper opens an eye, then its colors. Then all of them hide, for a
+  // much larger eye opens in the ground they were lying on.
+  const omen = omens(w, { rest: 34, first: 12, rise: 2.4, hold: 16, fall: 2 });
   scatter(
     w,
     420,
@@ -194,6 +216,9 @@ export function cuttle(models, seed) {
       for (let i = 0; i < cast; i++) u.wasAt.value[i].fromArray(ghosts, i * 4);
     }
     const lie = pose.flat;
+    const { x: rare, y: age } = omen.value;
+    // Even the performers shut their eyes while the great one is about.
+    const shy = rare > 0 ? ease((age - hush - 0.6) / 0.5) * ease((gone + 0.7 - age) / 0.6) : 0;
     [a, b].forEach((seat, i) => {
       const place = u.places.value[i],
         air = u.airs.value[i];
@@ -209,37 +234,58 @@ export function cuttle(models, seed) {
         pose.x + side * x - side * lag * pose.go * 3,
         -0.1 - 0.42 * lie + bob + 0.55 * pose.go,
         z + 0.1 * Math.sin(0.31 * t + 3 * i) * (1 - lie),
-        size
+        shy > 0.99 ? 0 : size
       );
+      if (shy > 0.99) place.y = -50;
+      u.poses.value[i].set(0.06 * Math.sin(0.4 * t + 2 * i), 0, 0, pose.slip);
       u.moods.value[i].set(pose.cloak, pose.fresh, pose.flat, yaw);
       // One speaks, the other answers with the same words.
       const talk = b ? 0.5 + 0.5 * Math.sin(1.25 * t + Math.PI * i) : 1;
       const show = (ensemble.pattern + troupe.stop) % 4;
-      air.set(show, talk, 1, pose.go);
+      air.set(show, talk, 1 - shy, pose.go);
     });
-    const { x: rare, y: age } = omen.value;
-    beds.forEach(([x, z, yaw, size], k) => {
+    beds.forEach(([x, z, yaw, size, high, nose, roll, arms], k) => {
       const i = k + 2;
-      const wait = 0.24 * k;
-      const awake = rare > 0 ? ease((age - wait) / 0.5) * ease((12.6 - 0.1 * k - age) / 0.6) : 0;
-      const bare = rare > 0 ? ease((age - 3.1 - 0.16 * k) / 1.1) * ease((11.2 - 0.12 * k - age) / 1.4) : 0;
+      const wait = 0.17 * ((k * 5) % beds.length);
+      const up = ease((hush + 0.9 - 0.04 * k - age) / 0.5);
+      const awake = rare > 0 ? ease((age - wait) / 0.5) * up : 0;
+      const bare = rare > 0 ? ease((age - wake - wait) / 1) * ease((hush + 0.03 * k - age) / 0.6) : 0;
+      const swim = 0.5 * bare * Math.sin(0.4 * t + 1.7 * k);
       u.places.value[i].set(
-        pose.home + side * x,
-        awake > 0 ? -0.86 + 0.42 * size + 0.3 * bare : -50,
+        pose.home + side * (x + 0.4 * swim),
+        awake > 0 ? -0.86 + 0.42 * size + (0.25 + high) * bare + 0.12 * swim : -50,
         z,
         size
       );
-      u.moods.value[i].set(1 - bare, 1, 1 - bare, side < 0 ? Math.PI - yaw : yaw);
-      u.airs.value[i].set((ensemble.pattern + troupe.stop + 1) % 4, 1, awake, 0);
+      u.moods.value[i].set(1 - bare, 1, 1 - bare, (side < 0 ? Math.PI - yaw : yaw) + 0.3 * swim);
+      u.airs.value[i].set((ensemble.pattern + troupe.stop + 1 + (k % 3 === 1)) % 4, 1, awake, 0.3 * bare);
+      u.poses.value[i].set(nose * bare, roll * bare * side, arms * bare, 0);
     });
+    // It was under them all the time.
+    const lifted = ease((age - rise) / 5),
+      there = rare > 0 && age > stir && age < gone;
+    if (rare > 0 && age < stir) u.dent.value.z = 0;
+    else if (there) u.dent.value.set(pose.home - side * 3.3, -3.6, ease((age - bloom - 1.5) / 0.6), side);
+    const color = ease((age - bloom) / 1.8);
+    u.places.value[giant].set(
+      pose.home - side * (2.3 - 19 * lifted ** 1.6),
+      there ? -1.75 + 0.35 * color + 3.6 * lifted : -50,
+      -3.4 + 1.2 * lifted,
+      2.7
+    );
+    u.moods.value[giant].set(1 - color, 1, 1 - color, (side < 0 ? Math.PI : 0) - side * (0.3 - 0.1 * lifted));
+    u.airs.value[giant].set((ensemble.pattern + troupe.stop) % 4, 1, ease((age - stir - 0.3) / 1.3), 0.7 * lifted);
+    u.poses.value[giant].set(0.16 * Math.sin(Math.PI * lifted), 0, 0, 0);
     u.places.value.forEach((p, i) => p.toArray(ghosts, i * 4));
     const sway = still ? 0.3 : 1;
-    const wide = 1 + 0.12 * rare;
+    const wide = 1 + 0.24 * rare;
+    // It comes closer to see where they went.
+    const close = pose.near * (1 - rare) * (still ? 0.4 : 1);
     w.view(
       [
         pose.eye + sway * (0.9 * Math.sin(0.17 * t) + 0.5 * v[4]),
-        (3.75 + sway * (0.35 * Math.sin(0.13 * t) + 0.3 * v[6])) * wide,
-        7.6 * wide,
+        (3.75 - 1.1 * close + sway * (0.35 * Math.sin(0.13 * t) + 0.3 * v[6])) * wide,
+        7.6 * wide - 2.3 * close,
       ],
       [pose.eye + 0.25 * v[7] * sway, -0.42, -0.35],
       39,

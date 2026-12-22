@@ -1,13 +1,14 @@
 import { gradual } from '../gradual.js';
 import * as T from 'three';
-import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
+import { studio, backdrop, scatter, sheet, batch } from './stage.js';
 import { resonators } from './encounters.js';
 import { omens } from './dream.js';
 import { uniform } from '../world.js';
 import { mix, smooth } from '../random.js';
 import { Cat, catGLSL, BONES } from './tesla-cat.js';
 import { Wire, N } from './tesla-line.js';
-import { giantLines, M } from './tesla-giant.js';
+import { great, brightest, glow, glowing, stroke } from './tesla-great.js';
+import { workshop } from './tesla-shop.js';
 import { Play, LENGTH } from './tesla-play.js';
 
 // As a boy Tesla stroked his cat in the dark, saw its back become a sheet of
@@ -16,15 +17,16 @@ import { Play, LENGTH } from './tesla-play.js';
 // tightrope, it is a ball of wool, and it is the only lamp in the room.
 const floor = -2.9,
   back = -6.6,
-  lamps = 8,
+  lamps = 9,
   high = 0.2;
 
 const hall = /* glsl */ `
   uniform vec4 lamp[${lamps}];
   uniform vec3 lampColor[${lamps}];
   uniform vec4 stage_; // coil at x, breath of the giant, pull of the wire, break
+  uniform vec3 dusk; // what is left when the lightning is out
   vec3 lit(vec3 p,vec3 n){
-    vec3 c=vec3(0.);
+    vec3 c=dusk*(.7+.3*n.y);
     for(int i=0;i<${lamps};i++){
       vec3 d=lamp[i].xyz-p;
       float q=dot(d,d);
@@ -37,16 +39,26 @@ const hall = /* glsl */ `
 export const tesla = gradual(function* (models, seed) {
   const w = studio(models, seed, 'tesla', { bloom: 0.17, exposure: 1.0 });
   const u = w.uniforms;
-  w.palette(
-    [0x5a2cff, 0x2f9dff, 0xc4f2ff],
-    [0xa01cff, 0xff4f9a, 0xffe6f4],
-    [0x1c3cff, 0x9a5cff, 0xece6ff],
-    [0x0b6cf0, 0x12e0c4, 0xe2fff0],
-  );
+  // The wire has one color and the metal it springs from another.
+  const pairs = [
+    [[0x5a2cff, 0x2f9dff, 0xc4f2ff], 0xff7a1c],
+    [[0x7a1cff, 0xff4f9a, 0xffe6f4], 0xff9a2a],
+    [[0x1c3cff, 0x9a5cff, 0xece6ff], 0xff6a4a],
+    [[0x0b6cf0, 0x12e0c4, 0xe2fff0], 0xff8a2a],
+  ];
+  const chosen = w.palette(...pairs.map(([dyes]) => dyes));
+  u.ember = uniform(new T.Color(pairs.find(([dyes]) => dyes === chosen)[1]));
   const layout = resonators(w.design);
   const span = 2.95 + 0.22 * (layout.span - 3);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const omen = omens(w, { rest: 42, first: 12, rise: 1.6, hold: 10, fall: 1.6 });
+  const omen = omens(w, {
+    rest: 40,
+    first: 21,
+    rise: 1.6,
+    hold: 11.4,
+    fall: 1.6,
+    ready: () => play.rest > 7,
+  });
   const wire = new Wire(span, high),
     cat = new Cat();
   const play = new Play({ wire, cat, omen, rng: w.rng, still, crown: high - 0.33 });
@@ -57,11 +69,9 @@ export const tesla = gradual(function* (models, seed) {
     return t;
   };
   const live = table(new Float32Array(4 * N * 2), N, 2);
-  const face = giantFace(span);
   yield;
   Object.assign(u, {
     wireAt: uniform(live),
-    faceAt: uniform(face.texture),
     lamp: uniform(Array.from({ length: lamps }, () => new T.Vector4())),
     lampColor: uniform(Array.from({ length: lamps }, () => new T.Color())),
     stage_: uniform(new T.Vector4(span, 0, 1, 0)),
@@ -75,19 +85,26 @@ export const tesla = gradual(function* (models, seed) {
     paws: uniform(Array.from({ length: 6 }, () => new T.Vector4())),
     spot: uniform(new T.Vector4()),
     giant: uniform(new T.Vector4()),
+    jaw: uniform(new T.Vector4()),
+    claw: uniform(new T.Vector4()),
+    dusk: uniform(new T.Color()),
+    moon: uniform(new T.Vector4(0, 0, 0, 1)),
+    cheer: uniform(0),
   });
-  w.dispose = () => {
-    live.dispose();
-    face.texture.dispose();
-  };
 
   room(w);
+  yield;
+  yield* workshop(w, hall, lamps, w.rng);
   yield;
   coils(w);
   yield;
   bulbs(w);
   yield;
-  giant(w, face.count);
+  const release = yield* great(w, span, w.rng, table);
+  w.dispose = () => {
+    live.dispose();
+    release();
+  };
   yield;
   lightning(w);
   yield;
@@ -96,7 +113,7 @@ export const tesla = gradual(function* (models, seed) {
   yield;
 
   // The play runs at the rate of the analysis. We look between two ticks.
-  const flat = () => ({ wire: new Float32Array(4 * N), row: new Float32Array(8 * BONES + 40) });
+  const flat = () => ({ wire: new Float32Array(4 * N), row: new Float32Array(8 * BONES + 48) });
   let was = flat(),
     is = flat();
   const store = () => {
@@ -120,12 +137,21 @@ export const tesla = gradual(function* (models, seed) {
         cat.near,
         play.giant,
         play.close,
-        play.flash,
+        play.surge * (still ? 0.35 : 1),
         wire.gap,
         wire.drawn,
         wire.ball.on,
         Math.max(0, play.shut),
-        wire.ball.x,
+        play.maw,
+        play.gold,
+        play.goldAge,
+        ...play.claw,
+        play.moon,
+        play.lid,
+        play.cheer,
+        play.glance[0],
+        play.glance[1],
+        wire.swallow,
       ],
       8 * BONES,
     );
@@ -133,7 +159,7 @@ export const tesla = gradual(function* (models, seed) {
   store();
   store();
   yield;
-  const row = new Float32Array(8 * BONES + 40);
+  const row = new Float32Array(8 * BONES + 48);
   w.simulations.push((dt, air) => {
     play.step(dt, air, w.meter.response.punch);
     store();
@@ -161,13 +187,17 @@ export const tesla = gradual(function* (models, seed) {
     const age = play.burst.age - (1 - f) / 30;
     u.burst.value.set(age, play.burst.power, 0, 0);
     u.paws.value.forEach((p, i) => p.set(...play.paws[i], 0));
-    u.giant.value.set(
-      smooth(0, 1, big),
-      1 - Math.sin(Math.PI * Math.min(1, shut / 0.42)),
-      row[at] / 1.5,
-      big,
+    const [maw, gold, goldAge, px, py, turned, shown, moon, lid, cheer, gx, gy, eaten] = row.subarray(
+      at + 23,
+      at + 36,
     );
-    u.stage_.value.set(span, big, 1 - gap, flash);
+    u.giant.value.set(smooth(0, 1, big), 1 - Math.sin(Math.PI * Math.min(1, shut / 0.42)), gx, big);
+    u.jaw.value.set(maw, goldAge, gold, gy);
+    u.claw.value.set(px, py, turned, shown);
+    u.moon.value.set(smooth(0, 1, moon), row[at] / span, row[at + 1] - high, lid);
+    u.cheer.value = cheer;
+    const alive = (1 - gap) * (1 - smooth(0.55, 1, eaten));
+    u.stage_.value.set(span, big, alive, flash);
     const eye = wire.eye;
     u.spot.value.set(
       eye?.[0] ?? 0,
@@ -175,32 +205,43 @@ export const tesla = gradual(function* (models, seed) {
       eye ? smooth(0.7, 1, drawn) : 0,
       Math.max(smooth(0, 1, drawn), smooth(0, 1, wound)),
     );
-    light(row[at], row[at + 1], row[at + 2], 1 - gap, flash, big, wound);
-    look(row[at], row[at + 1], close, big);
+    light(row[at], row[at + 1], row[at + 2], alive, flash, big);
+    look(row[at], row[at + 1], close, big, eaten);
   });
 
-  const warm = new T.Color(0xffa64a);
-  function light(x, y, seen, power, flash, big) {
-    const { lamp, lampColor, dye, mass } = u;
-    const d = live.image.data;
+  const warm = new T.Color(0xffa64a),
+    pale = new T.Color(0x8fa8ff),
+    beam = new T.Color();
+  function light(x, y, seen, power, surge, big) {
+    const { lamp, lampColor, dye, mass, dusk, moon, jaw, cheer, ember } = u;
+    const d = live.image.data,
+      strong = power * (0.8 + 0.3 * mass.value[0] + 1.5 * surge) * (1 - 0.3 * big);
     for (let i = 0; i < 5; i++) {
       const k = 4 * Math.floor(((i + 0.5) / 5) * N);
-      lamp.value[i].set(
-        d[k],
-        d[k + 1],
-        0.1,
-        power * (0.95 + 0.4 * mass.value[0] + 0.3 * flash) * (1 - 0.45 * big),
-      );
-      lampColor.value[i].copy(dye.value[1]).lerp(dye.value[2], 0.62);
+      lamp.value[i].set(d[k], d[k + 1], 0.1, 1.65 * strong);
+      lampColor.value[i].copy(dye.value[1]).lerp(dye.value[2], 0.5);
     }
     lamp.value[5].set(x, y + 0.7, 0.45, seen * (1.1 + 0.35 * mass.value[1]));
-    lampColor.value[5].copy(dye.value[1]).lerp(dye.value[2], 0.65);
+    lampColor.value[5].copy(dye.value[1]).lerp(dye.value[2], 0.55);
+    // Both ends of the wire burn in the color of hot metal.
     for (let i = 0; i < 2; i++) {
-      lamp.value[6 + i].set((i ? 1 : -1) * span, high + 0.1, 0.55, 0.5 * power + 1.6 * big);
-      lampColor.value[6 + i].copy(dye.value[1]).lerp(warm, big);
+      lamp.value[6 + i].set((i ? 1 : -1) * span, high + 0.1, 0.55, 2.1 * strong + 1.5 * big);
+      lampColor.value[6 + i].copy(ember.value).lerp(warm, 0.3 + 0.7 * big);
     }
+    // The moon, or whoever looks in, or what glows in the throat.
+    const eye = moon.value.x,
+      fed = jaw.value.z;
+    beam.copy(pale).lerp(warm, Math.max(eye, fed));
+    if (fed > 0.01 || jaw.value.x > 0.01)
+      lamp.value[8].set(0, -1.6, 1.4, 1.6 * Math.max(fed, jaw.value.x) * (1 - eye));
+    else lamp.value[8].set(0.3, 2.2, back + 1.8, 0.8 + 1.9 * eye);
+    lampColor.value[8].copy(beam);
+    dusk.value.copy(pale).multiplyScalar(0.05 * (1 - 0.4 * big));
+    dusk.value.r += 0.85 * cheer.value;
+    dusk.value.g += 0.5 * cheer.value;
+    dusk.value.b += 0.22 * cheer.value;
   }
-  function look(x, y, close, big) {
+  function look(x, y, close, big, eaten) {
     const v = w.movement.pose,
       t = w.time,
       k = still ? 0.3 : 1;
@@ -210,9 +251,9 @@ export const tesla = gradual(function* (models, seed) {
       [
         shift + k * (layout.order * 0.55 * Math.sin(0.12 * t) + 0.2 * v[4]) * (1 - 0.8 * e),
         mix(0.95 + 0.2 * v[5] + 0.16 * Math.cos(0.21 * t), 1.5, e),
-        mix(7.9 - 1.5 * close - 0.2 * v[6], 16.8, e),
+        mix(7.9 - 1.5 * close - 0.2 * v[6], 15.9 - (still ? 0 : 0.9 * eaten), e),
       ],
-      [shift * 1.05, mix(0.62 + 0.1 * close * (y - high), 1.45, e), 0],
+      [shift * 1.05, mix(0.62 + 0.1 * close * (y - high), 1.3, e), 0],
       mix(43 + 1.2 * v[6], 44, e),
       1.3,
     );
@@ -225,6 +266,48 @@ function room(w) {
     w,
     hall +
       /* glsl */ `
+    uniform vec4 moon; // how near it has come, where it looks, how far its lids are open
+    float block(vec2 p,vec2 h){vec2 d=abs(p)-h;return length(max(d,0.))+min(0.,max(d.x,d.y));}
+    float opening(vec2 q){
+      vec2 g=vec2(abs(q.x),q.y-1.);
+      float arch=g.y<1.9?g.x-2.3:length(vec2(g.x,g.y-1.9))-2.3;
+      return max(arch,-1.7-g.y);
+    }
+    float bars(vec2 q){
+      vec2 cell=abs(fract(vec2(q.x/1.15+.5,(q.y+.7)/1.15))-.5)*1.15;
+      return .575-max(cell.x,cell.y);
+    }
+    uniform vec4 giant;
+    // There is a full moon in the window. It is not a moon.
+    vec3 visitor(vec2 q,vec3 sky,float murk){
+      float e=moon.x;
+      vec2 at_=mix(vec2(.85,3.35),vec2(0.,2.25),e),v=q-at_;
+      float big=mix(.72,1.72,e),r=length(v)/big;
+      vec3 gold=mix(vec3(1.25,.8,.42),vec3(1.,.62,.13),e);
+      sky+=gold*.16*exp(-1.6*max(0.,r-1.)*big)*(1.-e)*(.5+murk);
+      vec3 disc=gold*(.82-.5*smoothstep(.42,.68,fbm(v*2.1+3.)))*(1.-.25*r*r);
+      vec2 g=v-e*vec2(.42*moon.y,.16*moon.z-.1);
+      float a=atan(g.y,g.x),l=length(g)/big;
+      float ray=noise(vec2(a*21.,l*3.+.1*clock));
+      vec3 iris=mix(vec3(1.,.5,.05),vec3(.55,.95,.2),smoothstep(.25,.85,l))*(.35+.8*ray*ray+.3*noise(vec2(a*47.,l*7.)));
+      iris*=smoothstep(1.06,.9,l);
+      iris+=vec3(.32,.13,.02)*smoothstep(.95,1.08,l);
+      float slit=length(vec2(g.x*(4.6-1.6*punch.x),g.y*.95))-1.22*e;
+      iris*=smoothstep(0.,.1,slit);
+      iris+=vec3(1.1)*smoothstep(.2,.15,length(v-vec2(-.55,.62)));
+      disc=mix(disc,iris,smoothstep(.25,.8,e));
+      // Two lids of dark fur close in from above and below.
+      float open=mix(1.35,1.,e)*moon.w,arc=1.-sq(v.x/2.75);
+      float lid=max(v.y-1.62*open*arc-.1*v.x*e,-v.y-1.45*open*arc+.1*v.x*e);
+      vec3 c=mix(sky,disc,smoothstep(1.,.985,mix(r,min(r,.9),smoothstep(.45,.75,e))));
+      if(e>.02){
+        float hair=noise(vec2(v.x*16.+v.y*3.*sign(v.x),v.y*3.));
+        vec3 fur=mix(dye[0],dye[1],.5)*(.03+.3*hair*hair)*(.5+.5*exp(-lid*2.))+vec3(1.,.55,.15)*.5*exp(-abs(lid)*13.);
+        c=mix(c,fur,smoothstep(.02,-.02,-lid)*smoothstep(.35,.85,e));
+        c*=mix(1.,.45+.55*smoothstep(0.,.5,-lid),smoothstep(.35,.85,e)*step(lid,0.));
+      }
+      return c;
+    }
     // Boards, two beams and a tall window. Nothing here has a light of its own.
     vec3 wall(vec3 ro,vec3 rd){
       float t=(${back.toFixed(1)}-ro.z)/min(rd.z,-1e-3);
@@ -245,25 +328,27 @@ function room(w) {
         wood=mix(wood,vec3(.3,.2,.15)*(.6+.7*fbm(post>.5?q.yx*vec2(.7,7.):q*vec2(.7,7.))),beam);
       }
       vec3 c=wood*lit(p,n)*1.5;
-      // The window: night outside, and glass that gives back a little of the arc.
-      vec2 g=vec2(abs(q.x),q.y-1.);
-      float arch=g.y<1.9?g.x-2.3:length(vec2(g.x,g.y-1.9))-2.3;
-      arch=max(arch,-1.7-g.y);
+      // The window: night outside, a moon, and glass that gives back a little of the arc.
+      float arch=opening(q);
+      // The furniture keeps the light of the arc from the boards behind it.
+      vec2 far=q*.94;
+      float hide=min(block(far-vec2(-7.4,.4),vec2(1.95,3.4)),block(far-vec2(7.6,-1.6),vec2(2.8,.8)));
+      hide=min(hide,min(length(far-vec2(7.9,1.5))-1.25,block(far-vec2(0.,-2.3),vec2(2.,.75))));
+      c*=mix(.42,1.,smoothstep(-.1,.5,hide));
       if(arch<.22){
-        vec3 frame=vec3(.1,.075,.06)*lit(p+vec3(0.,0.,.2),normalize(vec3(sign(q.x)*smoothstep(0.,.2,arch)*.6,.2,1.)))*3.;
-        vec2 cell=abs(fract(vec2(q.x/1.15+.5,(q.y+.7)/1.15))-.5)*1.15;
-        float bar=min(.575-max(cell.x,cell.y),abs(arch));
-        vec3 dir=normalize(vec3(q*.1,-1.));
+        vec3 frame=vec3(.16,.105,.075)*lit(p+vec3(0.,0.,.2),normalize(vec3(sign(q.x)*smoothstep(0.,.2,arch)*.6,.2,1.)))*3.;
+        float bar=min(bars(q),abs(arch));
         vec4 cloud=fieldAt(neuralA,field1,16,vec2(q.x*.55+.05*swift+salt,q.y*.8));
         float murk=fbm(q*.42+.2*cloud.xy+vec2(.02*clock,0.));
-        vec3 sky=mix(vec3(.006,.009,.026),vec3(.03,.045,.1),murk*(.7+.3*cloud.z))+dye[0]*.018*murk;
+        vec3 sky=mix(vec3(.008,.013,.045),vec3(.05,.075,.17),murk*(.7+.3*cloud.z))+dye[0]*.018*murk;
         vec2 s=floor(q*17.);
         sky+=vec3(.5,.6,.8)*step(.988,hash21(s))*bell(9.*length(fract(q*17.)-.5))*smoothstep(.55,.3,murk);
+        sky=visitor(q,sky,murk);
         float pane=hash21(floor(vec2(q.x/1.15+.5,(q.y+.7)/1.15)));
         sky+=lampColor[0]*(.02+.05*pane)*stage_.z*exp(-1.4*abs(q.y-.4-.6*pane));
         c=mix(c,arch<0.?mix(frame,sky,smoothstep(.035,.055,bar)):frame,smoothstep(.22,.2,arch));
       }
-      return c*(1.-.5*smoothstep(4.,8.,abs(q.x)));
+      return c*(1.-.45*smoothstep(8.,13.,abs(q.x)));
     }
     vec3 sky(vec3 ray,vec2 xy){
       vec3 ro=cameraPosition;
@@ -279,6 +364,11 @@ function room(w) {
       vec3 n=normalize(vec3(.05*(grain-.5)+.03*own.x,1.,.04*(grain-.5)));
       vec3 wood=mix(vec3(.11,.066,.045),vec3(.26,.17,.115),grain)*(.8+.25*own.w)*mix(.15,1.,seam);
       vec3 c=wood*lit(p,n)*1.2;
+      // The window lies on the floor in moonlight.
+      float run=p.z-(${back.toFixed(1)});
+      vec2 q=vec2(p.x+.16*run,p.y+.62*run);
+      float pane=smoothstep(.12,-.12,opening(q))*smoothstep(.0,.16,bars(q));
+      c+=wood*mix(vec3(.5,.62,1.2),vec3(1.5,.8,.2)*moon.w,moon.x)*pane*.85*(1.-.75*giant.x);
       vec3 r=reflect(ray,n);
       float fresnel=.04+.6*pow(1.-sat(-ray.y),4.);
       c+=wall(vec3(p.x,p.y+.01,p.z),r)*fresnel*.8*seam;
@@ -412,7 +502,7 @@ function coils(w) {
   `,
     {
       code: hall + 'varying vec3 facing;',
-      fragmentCode: hall + 'varying vec3 facing;',
+      fragmentCode: hall + 'uniform vec3 ember;uniform vec4 giant;varying vec3 facing;',
       fragment: /* glsl */ `
     int part=int(st.y+.5);
     vec3 n=normalize(facing),v=normalize(cameraPosition-at);
@@ -444,8 +534,8 @@ function coils(w) {
     c+=base*metal*(vec3(.012,.012,.02)+dye[0]*.05*smoothstep(-.2,.8,r.y));
     c+=dye[1]*.05*pow(1.-sat(dot(n,v)),3.);
     // Charge climbs the winding on every bass note.
-    if(part==2)c+=dye[1]*(.5+.5*fine)*(.55*beat(at.x<0.?0:1)*bell(5.*(y-.5-1.9*fract(.42*swift+.5*st.x)))+.03)*stage_.z;
-    c*=mix(.35,1.,smoothstep(0.,.5,y));
+    if(part==2)c+=mix(dye[1],ember,.8)*(.5+.5*fine)*(.55*beat(at.x<0.?0:1)*bell(5.*(y-.5-1.9*fract(.42*swift+.5*st.x)))+.03)*stage_.z;
+    c*=mix(.35,1.,smoothstep(0.,.5,y))*(1.-.8*giant.x*smoothstep(2.75,2.5,y));
     gl_FragColor=vec4(c,1.);
   `,
     },
@@ -470,11 +560,11 @@ function bulbs(w) {
     p=at_+vec3(position.x*s*2.+sway*(1.-uv.y),0.,0.);
     p.y+=mix(-s,6.,uv.y);
     st=vec2(position.x*2.,mix(-1.,6./s,uv.y));
-    alpha=(.03+1.15*sq(beat(idx)))*stage_.z;
+    alpha=(.03+1.15*sq(beat(idx)))*stage_.z+1.5*cheer;
     paint=at_;
   `,
     {
-      code: hall,
+      code: hall + 'uniform float cheer;',
       fragmentCode: hall,
       order: 1,
       material: {
@@ -506,7 +596,7 @@ function bulbs(w) {
     float m=smoothstep(.02,0.,cap);
     c=mix(c,vec3(.7,.5,.25)*near*(.4+.6*sq(sat(1.-abs(q.x+.06)*7.)))*(.7+.3*sin(q.y*60.)),m);a=max(a,m);
     m=smoothstep(.012,0.,cord);
-    c=mix(c,vec3(.05)*near,m);a=max(a,m*.9);
+    c=mix(c,vec3(.3,.2,.14)*(near+.05),m);a=max(a,m*.9);
     c+=warm*alpha*.16*exp(-3.1*length(q))*smoothstep(1.,.7,abs(q.x))*smoothstep(-1.,-.7,q.y);
     gl_FragColor=vec4(c,a);
   `,
@@ -514,53 +604,21 @@ function bulbs(w) {
   );
 }
 
-// Light drawn as many short strokes. The brightest wins where two overlap, so a
-// sharp corner is no brighter than a straight piece.
-const brightest = {
-  transparent: true,
-  depthWrite: false,
-  depthTest: false,
-  blending: T.CustomBlending,
-  blendEquation: T.MaxEquation,
-  blendSrc: T.OneFactor,
-  blendDst: T.OneFactor,
-};
-const stroke = /* glsl */ `
-  varying vec4 ends;
-  void lay(vec3 a,vec3 b,float wide,vec2 q,out vec3 p){
-    vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
-    vec3 up=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
-    vec3 d=b-a;
-    vec2 f=vec2(dot(d,right),dot(d,up));
-    float l=length(f);
-    f=l>1e-5?f/l:vec2(1.,0.);
-    vec2 e=vec2(mix(-wide,l+wide,q.x),mix(-wide,wide,q.y));
-    p=mix(a,b,q.x)+right*(f.x*(e.x-l*q.x)-f.y*e.y)+up*(f.y*(e.x-l*q.x)+f.x*e.y);
-    ends=vec4(e,l,wide);
-  }
-`;
-const glow = /* glsl */ `
-  float d=length(vec2(ends.x-clamp(ends.x,0.,ends.z),ends.y));
-  float edge=1.-smoothstep(.6,1.,d/ends.w);
-  float core=1.-smoothstep(core_*.5,core_*1.2,d);
-  vec3 c=mix(dye[1],dye[2],.62)*2.1*core+mix(dye[1],dye[2],.25)*.9*exp(-d/(core_*2.4))+mix(dye[0],dye[1],.55)*.24*exp(-d*13.);
-  gl_FragColor=vec4(c*alpha*edge,1.);
-`;
-
 function lightning(w) {
   const parts = N - 1;
   const stray = parts >> 1,
     forks = 14,
-    links = 9;
+    links = 9,
+    leaps = 10;
   sheet(
     w,
-    parts + 3 * stray + forks * links,
+    parts + 3 * stray + (forks + leaps) * links,
     1,
     1,
     /* glsl */ `
     bool one=idx<${parts};
     vec3 a,b;float wide=.3,power;
-    core_=.017;
+    core_=.017;warm_=0.;
     if(one){
       vec4 u0=texelFetch(wireAt,ivec2(idx,0),0),u1=texelFetch(wireAt,ivec2(idx+1,0),0);
       a=u0.xyz;b=u1.xyz;
@@ -584,6 +642,23 @@ function lightning(w) {
       b=u1.xyz+vec3(.4*o1.x,2.*o1.y,o1.x)*tall*e1;
       core_=.006;wide=.09;
       power=u0.w*(.34+.5*lightBand(3+3*k));
+    }else if(idx>=${parts + 3 * stray + forks * links}){
+      // Hot metal lets go in brushes of its own color.
+      int n=idx-${parts + 3 * stray + forks * links},k=n/${links},j=n%${links};
+      float f=float(k),side=mod(f,2.)*2.-1.,no=floor(clock*(3.+2.*hash21(vec2(f,5.)))+f*.61);
+      float way=mix(-.5,3.64,hash21(vec2(no,f*3.)));
+      vec3 from=vec3(side*stage_.x+.6*cos(way),-.14+.18*sin(way),.35);
+      float len=(.25+1.1*beat((k*5)%12)*hash21(vec2(f*7.,no)))*(1.-.7*giant.x);
+      a=from;b=from;
+      float angle=way;
+      for(int i=0;i<=j;i++){
+        angle+=1.3*(hash21(vec2(no+float(i)*2.7,f*5.))-.5);
+        a=b;
+        b+=vec3(cos(angle),sin(angle),.3*(hash21(vec2(f,no))-.3))*len/${links}.;
+      }
+      float t=float(j)/${links}.;
+      core_=.011*(1.-.6*t);wide=.14;warm_=1.;
+      power=stage_.z*(1.-t)*(.35+beat((k*5)%12))*step(.3,hash21(vec2(no,f*11.)));
     }else{
       // Forks that find nothing to strike and go out.
       int n=idx-${parts + 3 * stray},k=n/${links},j=n%${links};
@@ -603,12 +678,13 @@ function lightning(w) {
       core_=.0085*(1.-.6*t);wide=.1;
       power=root.w*(1.-t)*(.3+.9*beat(k%12))*step(.25,hash21(vec2(beatNo,f*5.)));
     }
+    warm_=max(warm_,smoothstep(1.5,.25,stage_.x-abs(a.x))*.9);
     alpha=power;
     lay(a,b,wide,uv,p);
   `,
     {
-      code: stroke + 'uniform highp sampler2D wireAt;uniform vec4 spot,giant,stage_;varying float core_;',
-      fragmentCode: 'varying vec4 ends;varying float core_;',
+      code: stroke + 'uniform highp sampler2D wireAt;uniform vec4 spot,giant,stage_;',
+      fragmentCode: glowing,
       order: 4,
       material: brightest,
       fragment: glow,
@@ -796,93 +872,3 @@ const coat = /* glsl */ `
     return c;
   }
 `;
-
-// Its lines for the shader: x, y, how strong, and which.
-function giantFace(span) {
-  const lines = giantLines(span);
-  const data = new Float32Array(
-    lines.flatMap((line, j) =>
-      line.flatMap(([x, y]) => [x, y, j < 2 ? 1 : j < 4 ? 0.9 : j > 11 && j < 18 ? 0.5 : 0.62, j]),
-    ),
-  );
-  const texture = new T.DataTexture(data, M, lines.length, T.RGBAFormat, T.FloatType);
-  texture.needsUpdate = true;
-  return { texture, count: lines.length };
-}
-
-function giant(w, count) {
-  // Its eyes. The balls on top of the coils are the light in them.
-  sheet(
-    w,
-    2,
-    1,
-    1,
-    /* glsl */ `
-    float side=float(idx)*2.-1.;
-    float k=stage_.x/.43;
-    st=position.xy*2.;
-    p=giant.x<=0.?vec3(0.,0.,99.):vec3(side*stage_.x+k*.012*side,${high.toFixed(1)}+k*.004,-.9)+vec3(st*vec2(.27,.17)*k,0.);
-    alpha=side;
-  `,
-    {
-      code: 'uniform vec4 giant,stage_;',
-      fragmentCode: 'uniform vec4 giant,stage_;',
-      order: -1,
-      material: { ...additive, depthTest: false },
-      fragment: /* glsl */ `
-    vec2 q=st*vec2(.27,.17);q.x*=alpha;
-    // The same almond as the lids around it.
-    float open=giant.y;
-    float up=.138*(1.-sq((q.x-.0)/.25))+.12*q.x,down=-.115*(1.-sq((q.x+.01)/.25))+.12*q.x;
-    float in_=smoothstep(0.,.012,mix(-.02,up,open)-q.y)*smoothstep(0.,.012,q.y-mix(-.02,down,open));
-    q.x-=.045*giant.z*alpha;
-    float r=length(q),a=atan(q.y,q.x);
-    vec4 iris=fieldAt(neuralA,field1,16,vec2(a*10.2+30.,r*22.-.3*clock));
-    float ray=noise(vec2(a*26.+iris.x,r*9.-.6*clock));
-    vec3 c=mix(vec3(1.,.42,.06),vec3(.75,1.,.25),smoothstep(.05,.14,r))*(.1+.75*ray*ray+.25*iris.y*iris.y);
-    c*=smoothstep(.15,.125,r)*smoothstep(.0,.03,length(vec2(q.x*(2.4+.8*punch.x),q.y))-.085);
-    c+=vec3(1.,.55,.15)*.9*bell((r-.13)*50.)*(.5+ray);
-    c+=dye[1]*.03;
-    gl_FragColor=vec4(c*in_*1.1,smoothstep(.35,1.,giant.x));
-  `,
-    },
-  );
-  sheet(
-    w,
-    count * (M - 1),
-    1,
-    1,
-    /* glsl */ `
-    int j=idx/${M - 1},i=idx%${M - 1};
-    vec4 u0=texelFetch(faceAt,ivec2(i,j),0),u1=texelFetch(faceAt,ivec2(i+1,j),0);
-    float f=float(j),e=giant.x;
-    // It grows out of the wire: first the parts next to it.
-    float s=float(i)/${M}.;
-    float go=smoothstep(0.,1.,1.6*e-.6*fract(f*.31+s*.4));
-    vec3 a=vec3(u0.x,mix(${high.toFixed(1)},u0.y,go),-1.),b=vec3(u1.x,mix(${high.toFixed(1)},u1.y,go),-1.);
-    a.x=mix(clamp(a.x,-stage_.x,stage_.x)*.9,a.x,go);b.x=mix(clamp(b.x,-stage_.x,stage_.x)*.9,b.x,go);
-    if(j>=2&&j<4){
-      // Lids.
-      float mid=${high.toFixed(1)}-.14;
-      a.y=mix(mid,a.y,mix(.06,1.,giant.y));b.y=mix(mid,b.y,mix(.06,1.,giant.y));
-    }
-    bool hair=j>11&&j<18;
-    if(hair){a.y+=.4*s*s*sin(1.7*clock+f);b.y+=.4*sq(s+1./${M}.)*sin(1.7*clock+f);}
-    float amp=(.1+.12*punch.x)*(1.+2.*(1.-go));
-    a.xy+=amp*vec2(noise(vec2(u0.x*3.1+f,u0.y*3.1+5.*clock))-.5,noise(vec2(u0.x*3.3-6.*clock,u0.y*3.+f))-.5)*2.;
-    b.xy+=amp*vec2(noise(vec2(u1.x*3.1+f,u1.y*3.1+5.*clock))-.5,noise(vec2(u1.x*3.3-6.*clock,u1.y*3.+f))-.5)*2.;
-    core_=.034*u0.z;
-    alpha=smoothstep(0.,.15,e)*u0.z*(.75+.5*lightBand(j%12)+.4*bell(6.*(s-fract(.5*clock+f*.37))));
-    if(hair)alpha*=1.-.8*s;
-    lay(a,b,.42*u0.z,uv,p);
-    if(e<=0.)p=vec3(0.,0.,99.);
-  `,
-    {
-      code: stroke + 'uniform highp sampler2D faceAt;uniform vec4 giant,stage_;varying float core_;',
-      fragmentCode: 'varying vec4 ends;varying float core_;',
-      order: 2,
-      material: brightest,
-      fragment: glow,
-    },
-  );
-}

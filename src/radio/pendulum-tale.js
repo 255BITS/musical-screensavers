@@ -1,6 +1,6 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { count } from './pendulum-wave.js';
-import { Wings, lift } from './pendulum-wings.js';
+import { Wings, leaf, lift } from './pendulum-wings.js';
 
 const { sin, cos, min, max, PI, exp } = Math;
 
@@ -16,30 +16,46 @@ float girth(float x){return .34-.01*x+.03*sin(1.7*x);}
 `;
 
 // When the acts begin, in seconds of the story.
-const at = { reel: 12, crawl: 16.5, turn: 23.5, wrap: 28, hatch: 34, fly: 37.5, sow: 49.5, end: 55.5 };
+const at = {
+  reel: 10,
+  crawl: 14,
+  turn: 19.5,
+  wrap: 23,
+  hatch: 29.5,
+  fly: 32.6,
+  land: 37,
+  leave: 41.2,
+  sow: 47.5,
+  end: 53.5,
+};
+// Where it sits down among the leaves.
+const seat = -2.3;
 export const nest = 5.4; // where on the bough it hangs itself up
 const low = -1.72; // the row of balls at rest
 const space = 0.55;
 
 // eye, target and lens for a moment of the story
 const shots = [
-  [0, 0, 6.4, 14.6, 0, -0.35, 0, 35],
-  [9, 0.8, 5.4, 14.8, 0, -0.1, 0, 35],
-  [13, 0, 4.6, 13.8, 0, 0.9, 0, 34],
-  [17, -0.2, 3.9, 11.6, -0.4, 2.7, 0, 34],
-  [23, 2.4, 3.3, 12.2, 1, 2.2, 0, 34],
-  [27.5, 4.3, 1.6, 9.4, 5, 1.1, 0, 34],
-  [33, 6.6, 0.6, 7.6, 5.3, 0.65, 0, 34],
-  [36.2, 5.6, 0.2, 10, 4.6, 0.5, 0, 35],
-  [40.5, 0, 0.3, 16.6, 0, 0.1, 0, 36],
-  [48.5, 1, 1.6, 16.8, 0, 0.1, 0, 36],
-  [55.5, 0, 6.4, 14.6, 0, -0.35, 0, 35],
+  [0, 0.5, -4.5, 14.7, 0, 0.05, 0, 35],
+  [8, -0.9, -3.7, 14.4, 0, 0.25, 0, 35],
+  [11.5, 0, 1.4, 13.6, 0, 1.2, 0, 34],
+  [14.5, -0.4, 3.7, 11.4, -0.4, 2.8, 0, 34],
+  [19, 2.4, 3.3, 11.4, 1, 2.4, 0, 34],
+  [22.5, 4.3, 1.4, 9.4, 5, 1.2, 0, 34],
+  [28.5, 6.5, 0.3, 7.4, 5.3, 0.75, 0, 34],
+  [31.4, 5.8, -0.2, 9.6, 4.8, 0.6, 0, 35],
+  [35, 0.4, -0.4, 15.4, 0, 0.5, 0, 36],
+  [38.4, -1.4, 3.1, 8.6, -2.1, 3.1, 0, 33],
+  [41.2, -1.9, 3.2, 8, -2.1, 3.15, 0, 33],
+  [43.2, 0.3, 0.2, 15.6, 0, 0.4, 0, 36],
+  [48.5, 0.6, -2.6, 16, 0, 0.2, 0, 36],
+  [53.5, 0.5, -4.5, 14.7, 0, 0.05, 0, 35],
 ];
 
 // The balls of a pendulum wave are reeled in to the bough, where they are the
 // body of a caterpillar. It hangs itself up and sleeps in a shell; a butterfly
-// comes out, with the same balls as the spots on its wings; and when it goes
-// it leaves them on their threads again.
+// comes out, with the same balls as the spots on its wings. It sits down, folds
+// them, and is a leaf; and when it goes it leaves the balls on their threads.
 export class Tale {
   constructor(design, still) {
     this.still = still;
@@ -55,7 +71,7 @@ export class Tale {
       flat: 0,
       thread: 1,
     }));
-    this.fly = { at: [0, 0, 0], yaw: 0, pitch: 0, roll: 0, size: 0, open: 0, spent: 0 };
+    this.fly = { at: [0, 0, 0], yaw: 0, pitch: 0, roll: 0, size: 0, open: 0, spent: 0, leaf: 0 };
     this.dress();
   }
   dress() {
@@ -69,7 +85,7 @@ export class Tale {
     const hit = force - this.bed > 0.2;
     this.bed = mix(this.bed, force, 1 - exp(-3 * dt));
     if (held && this.time < at.reel) return;
-    const gate = [at.reel, at.hatch, at.sow].find((x) => this.time < x && this.time + dt >= x);
+    const gate = [at.reel, at.hatch, at.leave, at.sow].find((x) => this.time < x && this.time + dt >= x);
     this.wait = gate && !hit ? (this.wait ?? 0) + dt : 0;
     if (gate && !hit && this.wait < 1.6) return;
     this.time += dt * (this.still ? 0.8 : 1);
@@ -117,29 +133,43 @@ export class Tale {
     fly.size =
       0.4 * smooth(at.hatch - 0.3, at.hatch + 0.6, t) +
       0.16 * fly.open +
-      (this.wings.kind > 1 ? 0.21 : 0.27) * free;
+      (this.wings.kind > 1 ? 0.13 : 0.16) * free;
     const leave = gone * gone;
     fly.at[0] = mix(nest, 1.5 * sin(0.62 * a), free) + 7 * leave;
     fly.at[1] =
       mix(
         by - 2.2 - 0.2 * out,
-        (this.wings.kind > 1 ? 0.45 : 0.1) + 0.45 * sin(0.9 * a) + 0.13 * sin(swing.phase),
+        (this.wings.kind > 1 ? 0.45 : 0.3) + 0.45 * sin(0.9 * a) + 0.13 * sin(swing.phase),
         free,
       ) +
       10 * leave;
     fly.at[2] = mix(0.1 + 0.6 * fly.open, 2.1 + 0.4 * sin(0.47 * a), free) + 1.5 * leave;
     fly.yaw = free * (0.2 * sin(0.55 * a + 0.6)) * (1 - gone);
-    fly.pitch = free * (-0.24 + 0.12 * sin(0.4 * a)) - 0.5 * leave;
+    fly.pitch = free * (-0.3 + 0.14 * sin(0.4 * a)) - 0.5 * leave;
     fly.roll = -free * 0.17 * cos(0.62 * a) - 0.5 * leave;
     fly.phase = swing.phase;
+    // It comes down on the bough, head along it, and shuts its wings.
+    const sit = smooth(at.land - 1, at.land + 0.7, t) * smooth(at.leave + 1.5, at.leave + 0.1, t);
+    fly.leaf = smooth(at.land + 0.4, at.land + 1.3, t) * smooth(at.leave + 0.65, at.leave, t);
+    if (sit > 0) {
+      const [sy, sz, sr] = bough(seat);
+      const spot = [seat, sy + sr + 0.09, sz + 0.12];
+      for (let c = 0; c < 3; c++) fly.at[c] = mix(fly.at[c], spot[c], sit);
+      fly.at[2] += 1.1 * sin(PI * sit);
+      fly.pitch = mix(fly.pitch, -PI / 2 + 0.2, sit);
+      fly.yaw = mix(fly.yaw, -PI / 2 + 0.16, sit);
+      fly.roll = mix(fly.roll, 0.03 * sin(1.3 * t), sit);
+      fly.size = mix(fly.size, 0.4, sit);
+    }
     // Colorless once the spots have left it.
     fly.spent = smooth(at.sow, at.sow + 1.6, t);
     // How far the head has come.
     const gap = mix(0.4, 0.2, smooth(at.turn, at.wrap, t));
     const head = mix(-1.9, 0, smooth(at.crawl - 1, at.turn, t)) + 5.7 * smooth(at.turn, at.wrap, t);
     const creep = smooth(at.crawl, at.crawl + 1, t) * (1 - smooth(at.turn + 1, at.wrap, t));
-    const pull = 3.2 * t,
-      loose = smooth(-1, 1.6, t < at.sow ? t : t - at.end);
+    // The body goes on in the swing of the row.
+    const step = (i) => sin(swing.phase - 0.46 * i);
+    const loose = smooth(-1, 1.6, t < at.sow ? t : t - at.end);
     for (let i = 0; i < count; i++) {
       const ball = balls[i],
         p = ball.at,
@@ -166,8 +196,9 @@ export class Tale {
         this.path(q + 0.12, next);
         // It creeps as a wave that runs through it.
         const hump =
-          creep * 0.42 * (0.5 + 0.5 * sin(0.62 * i - pull)) ** 2 * smooth(23, 19, i) * smooth(-1, 5, i);
-        const slope = creep * 0.42 * sin(2 * (0.62 * i - pull));
+          creep * 0.5 * (0.5 + 0.5 * step(i)) * smooth(23, 19, i) * smooth(-1, 5, i);
+        const slope = creep * 0.23 * (step(i + 0.5) - step(i - 0.5));
+        spot[2] += creep * 0.14 * cos(swing.phase - 0.46 * i);
         spot[1] += hump * (q < 0 ? 1 : 0.2);
         const rear =
           smooth(17.5, 23, i) * creep * (0.42 + 0.2 * sin(1.1 * t)) * smooth(0.6, -0.6, head - 0.3);
@@ -182,11 +213,11 @@ export class Tale {
           0,
           3,
           next[0] - spot[0],
-          next[1] - spot[1] + hump + rear + 0.1 * slope,
+          next[1] - spot[1] + hump + rear + 0.3 * slope,
           next[2] - spot[2],
         );
         ball.skin = smooth(0.7, 1, up);
-        const body = i === 23 ? 0.5 : mix(0.25, 0.37, smooth(-1, 5, i)) * (1 - 0.12 * smooth(18, 22, i));
+        const body = i === 23 ? 0.45 : mix(0.25, 0.37, smooth(-1, 5, i)) * (1 - 0.12 * smooth(18, 22, i));
         ball.size = mix(0.262, body, smooth(0.45, 1, up)) * (1 + 0.08 * swing.push[i] * creep);
         ball.thread = 1 - smooth(0.75, 0.97, up);
         // 3. In the shell.
@@ -211,6 +242,8 @@ export class Tale {
         for (let c = 0; c < 3; c++) p[c] = mix(p[c], put.at[c], on);
         p[1] += -0.5 * sin(PI * back);
         ball.size = mix(ball.size, this.spots[i].size * fly.size * 1.05, on);
+        // On the leaf they are drops of dew.
+        ball.size *= 1 - 0.72 * on * fly.leaf;
         ball.flat = on * smooth(0, 0.8, fly.open);
         ball.skin *= 1 - on;
         ball.thread = t < at.sow ? 0 : smooth(0.35, 0.9, back);
@@ -222,7 +255,10 @@ export class Tale {
   // A place on the flat wing, in the world.
   place(spot) {
     const { fly } = this;
-    const a = lift(spot.x, spot.wing, fly.phase, fly.open);
+    const a = mix(lift(spot.x, spot.wing, fly.phase, fly.open), 1.5, fly.leaf);
+    const [lx, ly] = leaf(spot.wing, spot.s, spot.t);
+    const x0 = mix(spot.x, lx, fly.leaf),
+      y0 = mix(spot.y, ly, fly.leaf);
     const turn = ([x, y, z]) => {
       const [cr, sr, cp, sp, cy, sy] = [fly.roll, fly.pitch, fly.yaw].flatMap((v) => [cos(v), sin(v)]);
       [x, y] = [x * cr - y * sr, x * sr + y * cr];
@@ -231,11 +267,12 @@ export class Tale {
     };
     // The same ripple as in the shader.
     const s2 = spot.s ** 2,
-      ripple = s2 * (0.035 * sin(8 * TAU * spot.t) + 0.13 * fly.open * sin(fly.phase - 6 * spot.t)) + 0.05;
+      ripple =
+        (1 - fly.leaf) * s2 * (0.035 * sin(8 * TAU * spot.t) + 0.13 * fly.open * sin(fly.phase - 6 * spot.t)) + 0.05;
     const p = turn([
-      spot.side * (spot.x * cos(a) - ripple * sin(a)),
-      spot.y,
-      spot.x * sin(a) + ripple * cos(a),
+      spot.side * (x0 * cos(a) - ripple * sin(a)),
+      y0,
+      x0 * sin(a) + ripple * cos(a),
     ]);
     return {
       at: p.map((v, c) => v * fly.size + fly.at[c]),

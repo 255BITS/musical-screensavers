@@ -2,6 +2,7 @@ import { backdrop, sheet } from './stage.js';
 import { uniform } from '../world.js';
 import { random } from '../random.js';
 import { normals } from './ocean.js';
+import { cast } from './cuttle-skin.js';
 
 // How far apart the grounds lie.
 export const span = 14.5;
@@ -10,8 +11,8 @@ export const ground = -1.35;
 // Four grounds in a row, for ever: a coral garden, the chequered floor of a
 // sunken ballroom, its star tiles, and a bed of pebbles.
 const grounds = /* glsl */ `
-uniform vec4 plan;
-uniform vec4 places[10],moods[10],airs[10];
+uniform vec4 plan,dent;
+uniform vec4 places[${cast}],moods[${cast}],airs[${cast}];
 const float SPAN=${span.toFixed(1)},GROUND=${ground.toFixed(2)};
 int kindAt(float x){int n=int(floor(x/SPAN+.5))%4;return int(plan[(n+4)%4]+.5);}
 vec3 deep(){return mix(vec3(.004,.05,.11),dye[0]*.06,.3);}
@@ -66,23 +67,25 @@ vec3 bedAt(vec2 q,float soft,out vec2 lean,out float gloss,out vec3 glow){
     vec2 who=cellOf(bent*.74,to,gap);
     float h=hash21(who+salt),h2=hash21(who.yx+salt+9.);
     // Colonies of a kind grow together, with a stranger here and there.
-    float hue=.9*noise(q*.21+salt)+.13*h+.45*step(.8,h2);
+    float hue=.5*noise(q*.16+salt)+.08*h+.3*step(.95,h2);
     float edge=smoothstep(.0,.22,gap);
     lean=-to*(1.7-.6*edge);
-    vec3 base=coralDye(hue);
+    // The garden is quiet: it is the stage, not the play.
+    vec3 base=mix(mix(vec3(.52,.38,.52),vec3(.33,.3,.55),smoothstep(.05,.28,hue)),vec3(.12,.38,.42),smoothstep(.3,.5,hue));
+    base=mix(base,vec3(.66,.5,.32),smoothstep(.56,.75,hue))*(.62+.26*h2);
     if(h<.36){
       float f=folds(q*1.35+who*3.);
-      c=base*mix(.25,1.15,smoothstep(.2,.75,f));
-      c=mix(c,vec3(1.,.93,.75)*.8,.35*smoothstep(.75,1.,f)*soft);
+      c=base*mix(.62,1.,smoothstep(.2,.75,f));
+      c=mix(c,vec3(1.,.93,.75)*.6,.16*smoothstep(.75,1.,f)*soft);
       lean+=.5*soft*vec2(f-.5,.5-f);
     }else if(h<.66){
       vec2 t2;float g2;
       vec2 cup=cellOf(q*7.,t2,g2);
       float d=length(t2);
       float open=.5+.5*sin(.8*swift+6.*hash21(cup)+q.x);
-      c=mix(base*.45,base*1.2,smoothstep(.05,.25,g2));
-      c=mix(c,mix(vec3(1.,.95,.7),dye[2],.5),soft*bell((d-.2-.06*open)*14.)*.8);
-      c=mix(c,base*.18,soft*smoothstep(.16,.06,d));
+      c=mix(base*.62,base,smoothstep(.05,.25,g2));
+      c=mix(c,mix(vec3(1.,.95,.7),dye[2],.5),soft*bell((d-.2-.06*open)*14.)*.16);
+      c=mix(c,base*.6,soft*smoothstep(.16,.06,d));
       lean+=.8*t2*soft;
     }else{
       // Anemones: fingers that lean with the swell, each with a light at its tip.
@@ -90,14 +93,14 @@ vec3 bedAt(vec2 q,float soft,out vec2 lean,out float gloss,out vec3 glow){
       vec2 t2,t3;float g2,g3;
       cellOf(q*6.4,t2,g2);
       vec2 tip=cellOf(q*6.4+swell+vec2(.0,.35),t3,g3);
-      c=base*mix(.16,.62,smoothstep(.0,.4,g2));
+      c=base*mix(.3,.62,smoothstep(.0,.4,g2));
       float d=length(t3);
       vec3 hot=mix(mix(base*1.3,dye[2],.45),vec3(1.,.96,.85),.25);
-      c=mix(c,base*.95,smoothstep(.46,.3,d)*soft);
-      c=mix(c,hot*(1.+.7*beat(int(12.*hash21(tip)))),smoothstep(.27,.16,d)*mix(.5,1.,soft));
+      c=mix(c,base*.8,smoothstep(.46,.3,d)*soft);
+      c=mix(c,mix(base*1.12,hot,.75*beat(int(12.*hash21(tip)))),smoothstep(.27,.16,d)*mix(.5,1.,soft));
       lean+=.7*t3*soft;
     }
-    c*=mix(.09,1.,edge);
+    c*=mix(.3,1.,edge);
     gloss=.12;
   }else if(kind==1){
     vec2 t=q/.98+vec2(.5,.12),id=floor(t),f=fract(t)-.5;
@@ -107,14 +110,14 @@ vec3 bedAt(vec2 q,float soft,out vec2 lean,out float gloss,out vec3 glow){
     float rim=max(r.x,r.y);
     float vein=fbm(q*1.3+h*31.);
     float line=bell((vein-.5-.04*h)*34.)+.6*bell((fbm(q*2.6+h*9.+4.)-.46)*40.);
-    c=dark>.5?vec3(.018,.03,.052)+line*vec3(.16,.2,.24):vec3(.86,.79,.66)*(.84+.3*vein)-line*vec3(.2,.17,.1);
+    c=dark>.5?vec3(.035,.06,.085)+line*vec3(.09,.12,.14):vec3(.6,.57,.5)*(.84+.3*vein)-line*vec3(.2,.17,.1);
     lean=.11*(vec2(h,hash21(id.yx+4.))-.5);
     lean+=f/max(rim,.01)*smoothstep(.455,.5,rim)*.6*soft;
     c*=1.-.82*smoothstep(.474,.49,rim)*soft;
     // It was a dance floor once. The music still finds the tiles.
     float lane=floor(12.*hash21(id+salt+2.));
     float on=sat(1.7*(pluck[int(lane)]-.13))*step(.42,hash21(id.yx+7.));
-    glow=ramp(lane/11.)*on*(.35+.65*smoothstep(.5,.1,rim))*(dark>.5?1.:.55);
+    glow=ramp(lane/11.)*on*(.35+.65*smoothstep(.5,.1,rim))*(dark>.5?.55:.3);
     gloss=.75;
   }else if(kind==2){
     vec2 t=q/1.72,id=floor(t),f=fract(t)-.5;
@@ -135,7 +138,7 @@ vec3 bedAt(vec2 q,float soft,out vec2 lean,out float gloss,out vec3 glow){
     float cut=min(min(min(abs(star-.355),abs(star-.27)),min(abs(star-.19),abs(ring-.13))),min(abs(ring-.075),min(abs(corner-.13),abs(corner-.075))));
     float seam=1.-smoothstep(.006,.014,cut);
     c=mix(c,vec3(.95,.74,.36),seam*soft);
-    c*=.8+.36*noise(q*3.+h*7.);
+    c=mix(c,vec3(.45,.48,.46),.3)*(.6+.3*noise(q*3.+h*7.));
     // A ring of light runs outward through the stars with every low note.
     float run=bell(3.*(fract(length(q-places[0].xz)*.16-.34*travel)-.5));
     glow=mix(dye[2],vec3(1.,.8,.4),.4)*seam*soft*(.15+1.5*run*mass.x);
@@ -148,18 +151,21 @@ vec3 bedAt(vec2 q,float soft,out vec2 lean,out float gloss,out vec3 glow){
     vec2 dir=vec2(cos(h*6.3),sin(h*6.3));
     float band=.5+.5*sin(dot(q,dir)*(9.+14.*h)+3.*noise(q*3.)+h*20.);
     vec3 stone=mix(vec3(.62,.55,.47),vec3(.12,.14,.2),step(.55,h));
-    stone=mix(stone,coralDye(h*3.7)*.62,step(.62,fract(h*7.)));
+    stone=mix(stone,mix(vec3(.3),coralDye(h*3.7),.5)*.6,step(.62,fract(h*7.)));
     c=mix(stone,stone*.35+.4*vec3(.8,.76,.66),step(.6,fract(h*13.))*smoothstep(.62,.75,band)*soft);
     c*=.78+.4*noise(q*22.+h*50.);
     lean=-to*2.3*smoothstep(.75,.0,gap);
-    c*=mix(.07,1.,edge);
+    c*=mix(.2,.85,edge);
     gloss=.4;
   }
   // Sand lies where two grounds meet, and a little of it everywhere.
   float e=abs(q.x/SPAN-floor(q.x/SPAN+.5));
   vec4 drift=fieldAt(neuralA,field3,8,q*.45);
   float cover=smoothstep(.37,.46,e+.05*(fbm(q*1.1)-.5)*2.+.02*drift.x);
-  cover=max(cover,.5*smoothstep(.62,.8,fbm(q*.8+11.+.2*drift.y)));
+  cover=max(cover,.85*smoothstep(.55,.72,fbm(q*.8+11.+.2*drift.y)));
+  // Bare sand where the great one lay.
+  vec2 lay=q-dent.xy;lay.y+=.3*dent.w*lay.x;
+  cover=max(cover,dent.z*smoothstep(1.12,.9,length(lay/vec2(5.4,1.9))+.25*(noise(q*1.7)-.5)));
   float rip=sin(9.*q.x+4.*noise(q*vec2(.8,1.6))+2.*q.y);
   vec3 sand=vec3(.66,.56,.42)*(.82+.13*rip*soft+.24*noise(q*40.)*soft);
   c=mix(c,sand,cover);
@@ -171,7 +177,7 @@ vec3 bedAt(vec2 q,float soft,out vec2 lean,out float gloss,out vec3 glow){
 // Soft shadows of the animals that swim above it.
 float shade(vec2 q){
   float s=1.;
-  for(int i=0;i<10;i++){
+  for(int i=0;i<${cast};i++){
     vec4 a=places[i];
     if(a.y<-9.)continue;
     float yaw=moods[i].w,high=a.y-GROUND;
@@ -213,7 +219,7 @@ export function seabed(w, bed, ensemble, seed) {
           float light=sat(dot(n,normalize(KEY)));
           float wet=net(p.xz*.8)*smoothstep(26.,6.,t);
           vec2 mid=(p.xz-o.xz+vec2(0.,8.))*vec2(1.,.9);
-          float pool=.2+1.12*exp(-.04*dot(mid,mid));
+          float pool=.12+1.3*exp(-.05*dot(mid,mid));
           c=base*(vec3(.1,.17,.24)+vec3(1.25,1.12,.9)*light*light*(.62+.55*wet)*shade(p.xz)*pool);
           vec3 h=normalize(normalize(KEY)-ray);
           c+=gloss*vec3(.75,.95,1.)*(.55*pow(sat(dot(n,h)),60.)+.1*pow(1.-sat(-dot(ray,n)),4.));
@@ -257,20 +263,19 @@ export function seabed(w, bed, ensemble, seed) {
     float x=along(1.31,46.);
     float h=hash21(vec2(x,salt)),h2=hash21(vec2(salt,x)),h3=hash21(vec2(x+5.,salt));
     int kind=kindAt(x);
-    bool front=h3<.24;
-    float z=front?3.2+.5*h2:-3.4-9.*h2;
+    float z=-7.6-7.*h2;
     x+=.8*(h-.5);
     float a=st.x*tau,k=st.y;
     float size=(kind==0?1.:.55)*(kind==0||kind==3?1.:0.);
     if(h<.6){
       // A boulder, a little lower than it is wide.
-      float r=(front?.5:.75+1.1*h2)*size;
+      float r=(.75+1.1*h2)*size;
       float b=.5*pi*k;
       p=r*vec3(sin(b)*cos(a),.82*cos(b),sin(b)*sin(a));
       p*=1.+.13*sin(3.*a+h*9.)*sin(b);
       paint=vec3(h*5.,0.,1.);
     }else{
-      float r=(.17+.13*h2)*size,tall=(front?.55:1.1+1.7*h2)*size;
+      float r=(.17+.13*h2)*size,tall=(1.1+1.7*h2)*size;
       // Up the outside, over the lip and down the inside.
       float up=min(1.,k/.72),in1=smoothstep(.72,.8,k);
       float y=tall*(up-.55*smoothstep(.76,1.,k));
@@ -291,8 +296,8 @@ export function seabed(w, bed, ensemble, seed) {
       vec3 c;
       if(paint.y<.5){
         float f=folds(vec2(at.x+at.y,at.z-.6*at.y)*1.5+paint.x);
-        c=coralDye(paint.x)*mix(.3,1.15,smoothstep(.2,.75,f));
-      }else c=coralDye(paint.x)*(.62+.45*sin(st.x*tau*9.)*sin(st.y*50.))*paint.z;
+        c=mix(vec3(.3),coralDye(paint.x),.7)*mix(.6,1.05,smoothstep(.2,.75,f));
+      }else c=coralDye(paint.x)*(.78+.2*sin(st.x*tau*9.+2.*noise(st*vec2(9.,14.))))*paint.z;
       gl_FragColor=vec4(lightOn(c,n,.12),1.);
     `,
     }
@@ -311,7 +316,7 @@ export function seabed(w, bed, ensemble, seed) {
     float a=(st.x-.5)*2.7,r=pow(st.y,.8);
     p=size*vec3(r*sin(a),r*cos(a)*.95+.02,.1*sin(3.*a+h*5.));
     p.z+=.16*r*r*sin(.8*swift+x+1.5*a);
-    p+=vec3(x+h,GROUND-.05,-5.2-7.5*h2);
+    p+=vec3(x+h,GROUND-.05,-8.-6.*h2);
     paint=vec3(h*4.1,a,r);
     if(size==0.)p=vec3(0.,-60.,0.);
   `,
@@ -352,7 +357,7 @@ export function seabed(w, bed, ensemble, seed) {
     float y=tall*min(1.,k/.97);
     y+=(h>.42?0.:.3*sin(a+h*20.)+.12*sin(3.*a))*smoothstep(.3,1.,k);
     if(k>.98)r=0.;
-    p=vec3(x+r*cos(a),GROUND+y-.05,-6.-4.6*row+r*sin(a));
+    p=vec3(x+r*cos(a),GROUND+y-.05,-8.6-4.6*row+r*sin(a));
     paint=vec3(h,a,tall*k);
     if(kind!=1&&kind!=2)p=vec3(0.,-60.,0.);
   `,

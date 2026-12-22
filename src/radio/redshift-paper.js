@@ -85,7 +85,7 @@ function hare(c, phase, size, [coat, pale, dark], fast) {
   c.restore();
 }
 
-export function redshift({ stroke: touch, c, w, t, m, d, rect, spot, colors, design, punch }) {
+export function redshift({ stroke: touch, c, w, h, t, m, d, rect, spot, colors, design, punch }) {
   const { hall, side, tilt } = concourse(design),
     s = t % cycle,
     round = floor(t / cycle);
@@ -171,4 +171,31 @@ export function redshift({ stroke: touch, c, w, t, m, d, rect, spot, colors, des
     alive,
   );
   c.restore();
+  // It was a matinee: long ears in front of us, that prick up at the notes.
+  const full = smooth(15, 17.5, s) * smooth(25.6, 24, s);
+  if (full > 0)
+    for (let i = 0; i < 9; i++) {
+      const own = Math.abs(d[(i * 5 + round) & 511][0]);
+      c.save();
+      c.translate(((i - 4) / 9) * w * 2.2 + 30 * own, h + 300 - full * (330 + 24 * m[i % 12]));
+      c.scale(1.6, 1.6);
+      c.fillStyle = ['#2a1712', '#35231c', '#241a20'][i % 3];
+      c.strokeStyle = light + 'aa';
+      c.lineWidth = 3;
+      for (const e of [-1, 1]) {
+        c.save();
+        c.rotate(e * (0.16 + 0.12 * own));
+        c.beginPath();
+        c.ellipse(0, -118, 24, 92, 0, 0, TAU);
+        c.fill();
+        c.stroke();
+        c.restore();
+      }
+      c.beginPath();
+      c.arc(0, 20, 66, PI, TAU);
+      c.fill();
+      c.stroke();
+      c.fillRect(-66, 20, 132, 200);
+      c.restore();
+    }
 }

@@ -1,10 +1,11 @@
 import { TAU, clamp, mix } from '../random.js';
+import { gradual } from '../gradual.js';
+import { lead, lion } from './vitrail-lion.js';
 
 // Cartoons for the window, as a glazier would call them: every pane has a
 // color and a lead around it. y points up, one unit is the radius of the wheel
 // of feathers, of the mane or of the ring round the eye of the owl.
 const { sin, cos, PI, hypot, floor } = Math;
-const lead = '#000000';
 
 function pen(c) {
   function trace(points, sharp) {
@@ -25,11 +26,22 @@ function pen(c) {
     }
     c.closePath();
   }
-  const pane = (points, tint, width = 0.016, sharp = false) => {
+  const pane = (points, tint, width = 0.016, sharp = false, rubbed = true) => {
     trace(points, sharp);
     c.fillStyle = tint;
     c.fill();
     if (!width) return;
+    // Paint was rubbed in along the lead, so that every pane glows in its middle.
+    if (rubbed) {
+      c.save();
+      c.clip();
+      c.strokeStyle = 'rgba(84,20,0,0.15)';
+      for (const wide of [6, 4, 2.4]) {
+        c.lineWidth = wide * width;
+        c.stroke();
+      }
+      c.restore();
+    }
     c.strokeStyle = lead;
     c.lineWidth = width;
     c.stroke();
@@ -79,7 +91,9 @@ function pen(c) {
             [x + r, y + r],
           ],
           ink(x, y, i + j),
-          width
+          width,
+          false,
+          false
         );
       }
   };
@@ -91,7 +105,7 @@ const blend = (list, x) => {
   return `rgb(${list[i].map((v, k) => mix(v, list[i + 1][k], f - i) | 0).join()})`;
 };
 
-function peacock(c) {
+function* peacock(c) {
   const { trace, pane, round, wire, scales } = pen(c);
   // Feet first, they stand behind the feathers of the belly.
   for (const s of [-1, 1]) {
@@ -135,6 +149,7 @@ function peacock(c) {
         0.011
       );
     }
+  yield;
   const outline = [
     [-0.005, 0.485],
     [0.05, 0.477],
@@ -202,6 +217,7 @@ function peacock(c) {
     0.008
   );
   c.restore();
+  yield;
   trace(outline);
   c.strokeStyle = lead;
   c.lineWidth = 0.02;
@@ -253,253 +269,8 @@ function peacock(c) {
   }
 }
 
-function lion(c) {
-  const { pane, both, round, wire } = pen(c);
-  const gold = '#ffb01f',
-    honey = '#ff8a12',
-    cream = '#ffe9b0',
-    rust = '#d8470f';
-  pane(
-    [
-      [0, 0.45],
-      [0.33, 0.28],
-      [0.36, -0.1],
-      [0.16, -0.47],
-      [-0.16, -0.47],
-      [-0.36, -0.1],
-      [-0.33, 0.28],
-    ],
-    honey,
-    0.01
-  );
-  both(
-    [
-      [0.17, 0.4],
-      [0.24, 0.52],
-      [0.36, 0.5],
-      [0.4, 0.38],
-      [0.31, 0.26],
-    ],
-    honey,
-    0.018
-  );
-  both(
-    [
-      [0.235, 0.39],
-      [0.27, 0.46],
-      [0.34, 0.44],
-      [0.35, 0.37],
-      [0.3, 0.31],
-    ],
-    '#c2183c',
-    0.012
-  );
-  both(
-    [
-      [0, 0.45],
-      [0.11, 0.455],
-      [0.22, 0.42],
-      [0.33, 0.29],
-      [0.22, 0.225],
-      [0.1, 0.2],
-      [0.05, 0.3],
-    ],
-    honey,
-    0.016
-  );
-  pane(
-    [
-      [0, 0.47],
-      [0.06, 0.32],
-      [0.035, 0.14],
-      [0, 0.1],
-      [-0.035, 0.14],
-      [-0.06, 0.32],
-    ],
-    '#ffd34d',
-    0.015
-  );
-  both(
-    [
-      [0.33, 0.29],
-      [0.385, 0.1],
-      [0.355, -0.12],
-      [0.245, -0.33],
-      [0.2, -0.17],
-      [0.255, 0.01],
-      [0.27, 0.13],
-      [0.22, 0.225],
-    ],
-    rust,
-    0.016
-  );
-  both(
-    [
-      [0.035, 0.14],
-      [0.1, 0.2],
-      [0.22, 0.225],
-      [0.27, 0.13],
-      [0.255, 0.01],
-      [0.13, 0.015],
-      [0.06, 0.03],
-    ],
-    gold,
-    0.015
-  );
-  both(
-    [
-      [0.06, 0.03],
-      [0.13, 0.015],
-      [0.255, 0.01],
-      [0.2, -0.17],
-      [0.1, -0.09],
-      [0.075, -0.05],
-    ],
-    '#ffc64a',
-    0.015
-  );
-  pane(
-    [
-      [0, 0.1],
-      [0.035, 0.14],
-      [0.06, 0.03],
-      [0.075, -0.05],
-      [0, -0.045],
-      [-0.075, -0.05],
-      [-0.06, 0.03],
-      [-0.035, 0.14],
-    ],
-    '#ffdf7e',
-    0.013
-  );
-  // Mouth, wide enough to sing.
-  pane(
-    [
-      [0, -0.24],
-      [0.1, -0.29],
-      [0.155, -0.3],
-      [0.1, -0.42],
-      [0, -0.45],
-      [-0.1, -0.42],
-      [-0.155, -0.3],
-      [-0.1, -0.29],
-    ],
-    '#5c0520',
-    0.014
-  );
-  pane(
-    [
-      [0, -0.33],
-      [0.06, -0.35],
-      [0.07, -0.41],
-      [0, -0.435],
-      [-0.07, -0.41],
-      [-0.06, -0.35],
-    ],
-    '#ff4a63',
-    0.008
-  );
-  both(
-    [
-      [0.075, -0.285],
-      [0.105, -0.29],
-      [0.09, -0.345],
-    ],
-    '#fff8e4',
-    0.006,
-    true
-  );
-  both(
-    [
-      [0, -0.15],
-      [0.07, -0.115],
-      [0.1, -0.09],
-      [0.2, -0.17],
-      [0.205, -0.26],
-      [0.13, -0.305],
-      [0.05, -0.29],
-      [0, -0.235],
-    ],
-    cream,
-    0.014
-  );
-  pane(
-    [
-      [0, -0.05],
-      [0.09, -0.052],
-      [0.085, -0.1],
-      [0, -0.16],
-      [-0.085, -0.1],
-      [-0.09, -0.052],
-    ],
-    '#c1123f',
-    0.014
-  );
-  wire(
-    [
-      [0, -0.155],
-      [0, -0.24],
-    ],
-    0.012
-  );
-  pane(
-    [
-      [0, -0.445],
-      [0.1, -0.415],
-      [0.155, -0.3],
-      [0.245, -0.33],
-      [0.15, -0.47],
-      [0, -0.53],
-      [-0.15, -0.47],
-      [-0.245, -0.33],
-      [-0.155, -0.3],
-      [-0.1, -0.415],
-    ],
-    '#ffdc8a',
-    0.015
-  );
-  for (const s of [-1, 1]) {
-    for (const [x, y] of [
-      [0.1, -0.2],
-      [0.13, -0.235],
-      [0.15, -0.19],
-    ])
-      round(s * x, y, 0.007, lead, 0);
-    // The eye. The lids are drawn by the light, in the shader.
-    pane(
-      [
-        [s * 0.085, 0.085],
-        [s * 0.13, 0.13],
-        [s * 0.19, 0.142],
-        [s * 0.235, 0.12],
-        [s * 0.18, 0.083],
-        [s * 0.13, 0.072],
-      ],
-      '#fdf7de',
-      0.017
-    );
-    round(s * 0.163, 0.108, 0.034, '#1ec98a', 0.01);
-    round(s * 0.163, 0.108, 0.016, lead, 0);
-    wire(
-      [
-        [s * 0.075, 0.08],
-        [s * 0.05, 0.045],
-      ],
-      0.013
-    );
-    wire(
-      [
-        [s * 0.09, 0.165],
-        [s * 0.16, 0.19],
-        [s * 0.225, 0.175],
-      ],
-      0.018
-    );
-  }
-}
-
 // Its left eye is at 0, 0, the right one at 1.2, 0. Both are left open.
-function owl(c) {
+function* owl(c) {
   const { trace, pane, round, scales } = pen(c);
   c.translate(0.6, 0);
   const night = [
@@ -554,6 +325,7 @@ function owl(c) {
         blend(night, 0.1 + 0.17 * i),
         0.022
       );
+  yield;
   const chest = [
     [-0.62, -0.42],
     [0, -0.3],
@@ -577,6 +349,7 @@ function owl(c) {
     0.016
   );
   c.restore();
+  yield;
   trace(chest);
   c.strokeStyle = lead;
   c.lineWidth = 0.028;
@@ -670,12 +443,12 @@ function owl(c) {
 // large it hangs there.
 export const figures = {
   peacock: { draw: peacock, at: [0, 0], reach: 0.68, size: 1.28, window: [0, 0], frame: 1.13 },
-  lion: { draw: lion, at: [0, 0], reach: 0.6, size: 1.2, window: [0, 0], frame: 1.13 },
+  lion: { draw: (c) => lion(pen(c)), at: [0, -0.03], reach: 0.74, size: 1.2, window: [0, 0], frame: 1.13 },
   owl: { draw: owl, at: [0.6, -0.15], reach: 1.35, size: 1, window: [0.6, -0.13], frame: 1.4 },
 };
 
 // A drawing on a square sheet of glass.
-export function glaze(name, size) {
+export const glaze = gradual(function* (name, size) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const c = canvas.getContext('2d'),
@@ -683,6 +456,7 @@ export function glaze(name, size) {
     k = size / (2 * reach);
   c.setTransform(k, 0, 0, -k, size / 2 - k * at[0], size / 2 + k * at[1]);
   c.lineJoin = c.lineCap = 'round';
-  draw(c);
+  // So many panes are drawn a few at a time.
+  yield* draw(c);
   return canvas;
-}
+});

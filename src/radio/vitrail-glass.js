@@ -1,13 +1,30 @@
 // All the glass and the church around it, in one picture. xy is the screen,
 // p the space of the creature, whose feathers are rings that shrink for ever
 // toward 0, 0. That is why flying into them looks like a tunnel.
+import { catGLSL } from './vitrail-cat.js';
+import { eye } from './vitrail-lion.js';
+
 export const glassGLSL = /* glsl */ `
 uniform sampler2D cartoon;
-uniform vec4 sheet_,gaze,beast,after,door,born,window_,flight,nod,omen;
+uniform vec4 sheet_,gaze,beast,after,door,born,window_,flight,nod;
 uniform vec2 bend_,pulse[4];
-uniform float roundels;
+uniform vec4 prey;     // what the creatures look at, how much of them does, and how wide
+uniform vec3 sunIn;    // where the sun stands behind the window, how steeply it falls
 const vec3 leadInk=vec3(.012,.011,.016);
 
+${catGLSL}
+// Blown glass: seeds of air, and streaks where the melt was drawn out.
+float seeds(vec2 q,float foot){
+  vec2 o=floor(q),f=fract(q)-.5;
+  float h=hash21(o+3.7);
+  if(h<.66)return 0.;
+  vec2 d=f-.28*vec2(sin(h*91.),cos(h*57.));
+  float r=.07+.17*fract(h*13.);
+  float l=length(d*vec2(1.,.78));
+  float ring=smoothstep(r,r-.05-foot,l)*smoothstep(r*.45,r*.95,l);
+  float spark=smoothstep(r*.4,.0,length(d-vec2(-.3,.35)*r));
+  return (spark*1.3-ring*.55+.3*smoothstep(r,r*.2,l))*sat(1.5-foot*5.);
+}
 vec3 jewel(vec3 a){return a*a*(.4+.6*a);}
 vec3 dyeing(float kind,float n){
   // A little of the palette of this visit in every wheel.
@@ -15,6 +32,7 @@ vec3 dyeing(float kind,float n){
 }
 // One pane of feather, flame or plume. x runs across it from -.5 to .5, y from
 // its root at 0 to its tip at 1. q is the same place in even units.
+vec2 eyeAt_;
 vec3 plume(float kind,float n,float cell,vec2 q,float turn_,out float lead_,float soft_){
   float r=length(q-vec2(0.,.42));
   lead_=9.;
@@ -44,7 +62,8 @@ vec3 plume(float kind,float n,float cell,vec2 q,float turn_,out float lead_,floa
       float gape=late*(1.-shut)*(1.-.75*born.z);
       float lid=.68*(1.-u.x*u.x)*gape;
       float ball=smoothstep(soft_*4.,-soft_*4.,abs(u.y)-lid);
-      vec2 at_=u-vec2(.3*sin(.9*floor(clock*.8)+.4*sin(clock)),.1*cos(1.7*floor(clock*.8)));
+      vec2 to=prey.xy-eyeAt_;
+      vec2 at_=u-mix(vec2(.3*sin(.9*floor(clock*.8)+.4*sin(clock)),.1*cos(1.7*floor(clock*.8))),to/(length(to)+.12)*vec2(.44,.3),prey.z);
       float i=length(at_);
       vec3 eye=mix(vec3(1.,.97,.88),mix(vec3(0.,.75,.95),vec3(.1,.95,.5),i*2.),smoothstep(.46,.43,i));
       eye=mix(eye,vec3(.01),smoothstep(.22,.19,i)+.8*bell((i-.45)*24.));
@@ -89,23 +108,28 @@ vec4 wheel(vec2 p,float pix,vec4 kind,float shut,float far){
   for(int j=-2;j<3;j++){
     float n=base+float(j);
     // Integer shift of the swirl, so that every ring is staggered alike.
-    float x=u_+.5*mod(n,2.);
+    // The plumes of the owl turn against each other like the leaves of a shutter.
+    float x=u_+.5*mod(n,2.)+(kind.x>1.5?(1.-far)*.8*sin(.55*clock+.5*n)*(mod(n,2.)*2.-1.):0.);
     float cell=floor(x+.5),f=x-cell;
     float tip;
     if(kind.x<.5)tip=n+1.02-3.1*f*f-1.6*f*f*f*f;
-    else if(kind.x<1.5){f+=.16*sin(2.6*(v-n))*(.4+.6*sin(cell*2.4+n)); tip=n+1.55-2.7*pow(abs(f),.86);}
+    else if(kind.x<1.5){f+=(.16+.06*(1.-far))*sin(2.6*(v-n)-(1.-far)*(1.3*clock+n))*(.4+.6*sin(cell*2.4+n)); tip=n+1.55-2.7*pow(abs(f),.86);}
     else tip=n+1.-2.6*f*f-3.*f*f*f*f;
     float slope=sqrt(1.+sq((kind.x<.5?6.2:kind.x<1.5?2.5:5.4)*f/unit));
     float d=(tip-v)/slope;
     if(d<0.){edge=min(edge,-d);continue;}
     float seam=9.;
     float ring=mod(n,6.),spoke=mod(cell,around);
+    eyeAt_=p;
     c=plume(kind.x,ring,spoke,vec2(f*unit,v-n),a-1.5708,seam,max(foot,.004));
     c=c*dyeing(kind.x,spoke+ring);
     vec4 grain=fieldAt(neuralA,field1,16,vec2(spoke*.7+f,ring+.6*(v-n))+salt);
     // No two panes were melted in the same pot, and none is quite even.
     c*=.78+.3*grain.x+.16*sin(17.*f+9.*(v-n)+5.*grain.y);
     c*=.7+1.1*lightBand(int(spoke));
+    vec2 melt=vec2(f*unit,v-n);
+    c*=.8+.4*noise(turn(.5+spoke)*melt*vec2(5.,17.)+spoke*7.);
+    c*=1.+.75*seeds(melt*11.+spoke*3.,foot*11.);
     // Dark where the feather before it lies over.
     c*=mix(.42,1.,smoothstep(0.,.36,edge));
     edge=min(edge,min(d,seam+.018));
@@ -171,12 +195,27 @@ vec4 creature(vec2 p,float pix){
     own=mix(own,leadInk+vec3(.2,.2,.24)*sat(dark*1.4),black);
     t.rgb=own;
     if(beast.x>.5&&beast.x<1.5){
-      // Its lids.
-      vec2 e2=vec2(abs(q.x)-.163,q.y-.104);
-      float lid=mix(.2,-.03,sat(born.z*1.2));
-      float eye=smoothstep(.004,-.004,length(e2*vec2(.62,1.4))-.052);
-      float down=smoothstep(-.004,.004,e2.y-lid);
-      t.rgb=mix(t.rgb,mix(vec3(.75,.3,.02),leadInk,bell((e2.y-lid)*140.)),eye*down);
+      // The slit is in the drawing; what looks out of it lives here.
+      float side=sign(q.x);
+      vec2 e2=turn(${(-eye.slant).toFixed(3)})*(vec2(abs(q.x),q.y)-vec2(${eye.at.map((x) => x.toFixed(4)).join(',')}));
+      float along=e2.x/${eye.long.toFixed(3)},arc_=1.-along*along;
+      float inside=min(${eye.up.toFixed(3)}*arc_-e2.y,e2.y+${eye.down.toFixed(3)}*arc_)-.011;
+      float f=pix/max(grown*sheet_.w,.01);
+      if(inside>-f&&arc_>0.){
+        vec2 to=prey.xy/sheet_.w-vec2(side*${eye.at[0].toFixed(4)},${eye.at[1].toFixed(4)});
+        vec2 w=vec2(q.x-side*${eye.at[0].toFixed(4)},q.y-${eye.at[1].toFixed(4)})-to/(length(to)+.2)*vec2(.036,.012)*prey.z;
+        float r=length(w);
+        float ray=.5+.5*sin(atan(w.y,w.x)*31.+3.*sin(r*190.));
+        vec3 iris=mix(vec3(1.,.72,.12),vec3(.72,.2,.01),smoothstep(.012,.036,r))*(.7+.6*ray);
+        vec3 ball=mix(vec3(.62,.3,.07),iris,smoothstep(.037+f,.036-f,r));
+        ball=mix(ball,leadInk,.85*bell((r-.037)*420.));
+        ball=mix(ball,vec3(.004),smoothstep(.0165+f,.0165-f,r));
+        ball+=2.2*smoothstep(.0062+f,.0045,length(w-vec2(-.011,.012)));
+        ball*=smoothstep(0.,.02,${eye.up.toFixed(3)}*arc_-.011-e2.y)*.75+.3;
+        float lid=mix(${(eye.up + 0.004).toFixed(3)},-${(eye.down + 0.004).toFixed(3)},sat(born.z*1.2))*arc_;
+        ball=mix(ball,mix(vec3(.62,.2,.02),leadInk,bell((e2.y-lid)*160.)),smoothstep(-f-.001,f,e2.y-lid));
+        t.rgb=mix(t.rgb,ball,smoothstep(-f,f,inside));
+      }
     }
   }
   if(owl_){
@@ -185,13 +224,14 @@ vec4 creature(vec2 p,float pix){
     float r=length(e);
     if(r<.33){
       float size=.29*grown,foot=pix;
-      vec2 look_=vec2(side*.018*sin(.7*swift),.012*cos(.5*swift));
+      vec2 to=prey.xy-vec2(p.x>.6?1.2:0.,0.);to=to/(length(to)+.4)*.115*prey.z;
+      vec2 look_=vec2(side*.018*sin(.7*swift),.012*cos(.5*swift))*(1.-prey.z)+vec2(side*to.x,to.y);
       float thread=.5+.5*sin(atan(e.y,e.x)*24.+3.*sin(r*30.));
       vec3 amber=mix(vec3(1.,.28,.01),vec3(1.,.75,.12),smoothstep(.1,.3,r/grown)*.7+.3*thread);
       amber*=1.1+.7*punch.x;
       float pupil=size*(.5+.14*lightLevel.x-.12*punch.x);
       vec3 ball=mix(amber,vec3(.008,.004,.02),smoothstep(foot,-foot,length(e-look_)-pupil));
-      ball+=2.6*smoothstep(.034*grown,.024*grown,length(p-vec2(p.x>.6?1.2:0.,0.)-vec2(-.07,.085)*grown));
+      ball+=2.6*smoothstep(.034*grown,.024*grown,length(p-vec2(p.x>.6?1.2:0.,0.)-vec2(-.07,.085)*grown-.6*vec2(to.x,to.y)));
       // The lid comes down like a shutter, plume upon plume.
       float shut=mix(size*1.1,-size*1.1,sat(born.z*1.15));
       vec3 lid=mix(vec3(.36,.12,.72),vec3(.75,.4,.9),.5+.5*sin(e.y*70.));
@@ -248,72 +288,136 @@ vec3 stained(vec2 c,vec2 p,float pix){
     col*=mix(1.,smoothstep(-.02,.2,length(e*vec2(beast.x<.5?1.8:1.1,.9))-.36),.6*born.x);
   }
   vec4 figure=creature(p,pix);
-  return mix(col,figure.rgb,figure.a);
+  col=mix(col,figure.rgb,figure.a);
+  if(px>.02)return col;
+  float lit=smoothstep(.03,.09,max(col.r,max(col.g,col.b)))*smoothstep(0.,.7,flight.x);
+  // Uneven, seeded, and brightest where the sun stands behind it.
+  float drawn=noise(turn(.6)*c*vec2(4.,30.)+4.)*.6+noise(turn(-.35)*c*vec2(9.,58.))*.4;
+  col*=mix(1.,.72+.56*drawn,lit);
+  col*=1.+lit*(.8*seeds(c*17.,px*17.)+.45*seeds(c*41.+9.,px*41.));
+  float sun=exp(-1.7*dot(c-sunIn.xy,c-sunIn.xy));
+  col*=mix(1.,.55+1.15*sun,lit);
+  return col+lit*col*col*.55*sun*sun;
 }
-vec3 church(vec2 xy,vec2 p,float pix){
+// One of the two tall lights, l from its middle.
+vec3 lancet(vec2 l,float side,float arch,float px){
+  vec2 q=vec2(l.x,l.y+.86);
+  float id_=floor(q.y/.42),which=mod(id_+step(0.,side),3.);
+  vec2 g=vec2(q.x,mod(q.y,.42)-.21);
+  vec3 col=quarry(l,.07,px,mix(vec3(.02,.06,.36),dye[1]*.4,.4),mix(vec3(.03,.32,.5),dye[0]*.5,.4));
+  float k=length(g);
+  if(k<.2){
+    // A feather, a flame or a plume in each of its rounds: one of the three is always near.
+    vec3 field=mix(vec3(.3,.01,.05),dye[int(mod(which+1.,3.))]*.35,.45);
+    float seam=9.,soft=max(px/.3,.012);
+    vec2 w=vec2(g.x,g.y+.15)/.3;
+    float shape=length((w-vec2(0.,which<.5?.5:.52))*vec2(which<.5?1.25:1.5,1.))-(which<.5?.47:.46);
+    vec3 leaf_;
+    if(which>.5&&which<1.5){
+      float bent=w.x-.06*sin(5.5*w.y+.8*sin(swift+id_)),flare=sat(1.-w.y);
+      shape=abs(bent)-.36*pow(flare,.75)*smoothstep(-.03,.3,w.y);
+      float heart=abs(bent)-.2*pow(sat(.72-w.y),.75)*smoothstep(.02,.3,w.y);
+      leaf_=mix(mix(vec3(1.,.3,.02),vec3(.8,.05,.02),w.y),mix(vec3(1.,.85,.3),vec3(1.,.5,.05),w.y*1.3),smoothstep(soft,-soft,heart));
+      seam=abs(heart)+step(.72,w.y);
+    }else leaf_=plume(which,2.,id_,vec2(w.x*.8,w.y*.95),0.,seam,soft);
+    leaf_*=.75+1.2*lightBand(int(mod(id_*3.+step(0.,side)*2.,12.)));
+    leaf_=mix(leaf_,leadInk,smoothstep(.03+soft,.03-soft,seam));
+    col=mix(field,leaf_,smoothstep(soft,-soft,shape));
+    col=mix(col,leadInk,smoothstep(.03+soft,.03-soft,abs(shape)));
+    col=mix(col,vec3(.95,.55,.1)*(.7+.5*noise(l*40.)),smoothstep(.166-px,.166+px,k));
+    col=mix(col,leadInk,smoothstep(.006+px,.006-px,abs(k-.166)));
+  }
+  float e=min(abs(k-.2),-arch);
+  col=mix(col,leadInk,smoothstep(.009+px,.009-px,e));
+  if(px<.02)col*=(.75+.5*noise(l*vec2(9.,40.)))*(1.+.7*seeds(l*22.,px*22.));
+  return col;
+}
+float archAt(vec2 l){
+  float d=l.y>.25?length(vec2(abs(l.x)+.28,l.y-.25))-.62:abs(l.x)-.34;
+  return max(d,-l.y-.86);
+}
+vec3 castOf(){return beast.x<.5?mix(vec3(.05,.55,.5),dye[0],.35):beast.x<1.5?mix(vec3(1.,.4,.05),dye[2],.2):mix(vec3(.45,.2,.85),dye[1],.25);}
+// The nave: the wall with the window, a floor and two side walls. We stand in it, and the sun
+// comes in through the glass and falls on whatever it meets.
+vec3 church(vec2 p,float pix){
   vec2 c=(p-window_.xy)/window_.z;
   float px=pix/window_.z;
-  const float ground=-1.17;
-  // The polished floor holds it all once more, broken by its joints.
-  bool below=c.y<ground;
-  float deep=ground-c.y;
-  if(below){
-    vec2 tile=vec2(c.x/(1.+2.2*deep),1./(deep+.16));
-    vec2 id_=floor(tile*vec2(3.2,.9));
-    c.y=ground+deep*(1.55+.9*deep);
-    c.x/=1.+.35*deep;
-    c+=.012*(vec2(hash21(id_),hash21(id_+9.))-.5)+.006*sin(vec2(37.,51.)*c.y+swift);
-    p=c*window_.z+window_.xy;
-    px*=3.;pix*=3.;
-  }
-  float r=length(c);
-  vec3 col;
-  float stone_=0.;
-  // Two tall lights stand beside it.
-  vec2 l=vec2(abs(c.x)-1.72,c.y);
-  float arch=l.y>.25?length(vec2(abs(l.x)+.28,l.y-.25))-.62:abs(l.x)-.34;
-  arch=max(arch,-l.y-.86);
-  if(r<1.){col=stained(c,p,pix);}
-  else if(arch<0.){
-    vec2 q=vec2(l.x,l.y+.86);
-    float id_=floor(q.y/.42);
-    vec2 g=vec2(q.x,mod(q.y,.42)-.21);
-    vec3 warm=mix(vec3(.8,.05,.1),dye[int(mod(id_+step(0.,c.x),3.))],.6);
-    col=quarry(l,.07,px,mix(vec3(.02,.06,.36),dye[1]*.4,.4),mix(vec3(.03,.32,.5),dye[0]*.5,.4));
-    float k=length(g*vec2(1.,.9)),star=.13+.025*cos(roundels*atan(g.y,g.x)+swift*.2);
-    col=mix(col,vec3(1.,.66,.16),smoothstep(.19+px,.19-px,k));
-    col=mix(col,warm,smoothstep(.17+px,.17-px,k));
-    col=mix(col,mix(vec3(.02,.35,.9),dye[int(mod(id_+1.+step(0.,c.x),3.))],.75)*(.35+1.3*lightBand(int(mod(id_*3.+step(0.,c.x)*2.,12.)))),smoothstep(star+px,star-px,k));
-    float e=min(min(abs(k-.19),abs(k-.17)),min(abs(k-star),-arch));
-    col=mix(col,leadInk,smoothstep(.008+px,.008-px,e));
+  const float ground=-1.17,eyes=-.12,broad=2.42,deep=5.2;
+  float down=c.y<ground?(eyes-ground)/(eyes-c.y):1.,out_=abs(c.x)>broad?broad/abs(c.x):1.;
+  float s=min(down,out_);
+  vec3 at=vec3(c.x*s,eyes+(c.y-eyes)*s,(1.-s)*deep);
+  vec3 spill=castOf(),col;
+  float pulse_=.8+.3*lightLevel.x+.25*punch.x;
+  if(s>=1.){
+    float r=length(c);
+    vec2 l=vec2(abs(c.x)-1.72,c.y);
+    float arch=archAt(l);
+    if(r<1.||arch<0.){
+      col=r<1.?stained(c,p,pix):lancet(l,c.x,arch,px);
+      col=col*col/(.35+col)*(r<1.?mix(.9,1.02,flight.x):.8);
+    }else{
+      // Stone, lit by what falls through the windows.
+      vec2 b=vec2(c.x*2.1+.5*mod(floor(c.y*5.),2.),c.y*5.);
+      float joint=min(.5-abs(fract(b.x)-.5),(.5-abs(fract(b.y)-.5))*.5);
+      float rough=noise(c*21.)*.5+noise(c*57.)*.3+.4*hash21(floor(b)+3.);
+      vec3 stone=mix(vec3(.05,.04,.055),dye[1]*.05,.25)*(.55+.8*rough)*mix(.45,1.,smoothstep(0.,.05,joint));
+      float roll_=min(abs(r-1.09)/.07,abs(abs(arch-.045))/.04);
+      float bead=sqrt(max(0.,1.-roll_*roll_));
+      float facing=r-1.<arch?c.y/r:sat(l.y);
+      stone=mix(stone,vec3(.13,.11,.13)*(.35+.65*sat(facing))*(.8+.4*rough),smoothstep(1.,.85,roll_)*bead);
+      stone+=spill*.17*pulse_*exp(-4.6*max(0.,r-1.))*(.4+.8*rough);
+      stone+=mix(dye[0],dye[1],.5)*.07*exp(-9.*max(0.,arch))*(.4+.8*rough);
+      col=stone*mix(1.15,.45,smoothstep(.9,2.4,r))*mix(.55,1.,smoothstep(ground,ground+.3,c.y));
+    }
   }else{
-    // Stone, lit by what falls through the windows.
-    float d=min(r-1.,arch);
-    vec2 b=vec2(c.x*2.1+.5*mod(floor(c.y*5.),2.),c.y*5.);
-    float joint=min(.5-abs(fract(b.x)-.5),(.5-abs(fract(b.y)-.5))*.5);
-    float rough=noise(c*21.)*.5+noise(c*57.)*.3+.4*hash21(floor(b)+3.);
-    vec3 stone=mix(vec3(.028,.024,.04),dye[1]*.05,.35)*(.55+.8*rough)*mix(.45,1.,smoothstep(0.,.05,joint));
-    float roll_=min(abs(r-1.09)/.07,abs(abs(arch-.045))/.04);
-    float bead=sqrt(max(0.,1.-roll_*roll_));
-    float facing=r-1.<arch?c.y/r:sat(l.y);
-    stone=mix(stone,vec3(.13,.11,.13)*(.35+.65*sat(facing))*(.8+.4*rough),smoothstep(1.,.85,roll_)*bead);
-    vec3 spill=beast.x<.5?mix(vec3(.05,.5,.55),dye[0],.4):beast.x<1.5?mix(vec3(1.,.4,.06),dye[2],.25):mix(vec3(.45,.2,.8),dye[1],.3);
-    stone+=spill*(.13+.1*lightLevel.x+.06*punch.x)*exp(-4.6*max(0.,r-1.))*(.4+.8*rough);
-    stone+=mix(dye[0],dye[1],.5)*.07*exp(-9.*max(0.,arch))*(.4+.8*rough);
-    col=stone*mix(1.15,.45,smoothstep(.9,2.4,r));
-    stone_=1.;
+    // Where the ray that lands here came through the glass.
+    vec2 h=vec2(at.x+at.z*sunIn.x*.62,at.y+at.z*sunIn.z);
+    vec2 b=down<out_?vec2(at.x*2.2,at.z*2.4):vec2(at.z*2.1+.5*mod(floor(at.y*5.),2.),at.y*5.);
+    vec2 far_=fwidth(b);
+    vec2 g=.5-abs(fract(b)-.5);
+    float joint=min(g.x/(1.+far_.x*30.),g.y/(1.+far_.y*30.));
+    float rough=.55*noise(b*7.)+.3*noise(b*23.)+.35*hash21(floor(b)+9.);
+    float slab=(.55+.7*rough)*mix(.4,1.,smoothstep(.0,.035,joint));
+    col=mix(vec3(.02,.017,.03),dye[1]*.035,.3)*slab;
+    float r=length(h),blur=px/s*3.+.012+.02*at.z;
+    vec3 light=vec3(0.);
+    if(r<1.05){
+      light=stained(h,h*window_.z+window_.xy,blur*window_.z);
+      light*=smoothstep(1.03,.97,r);
+    }else{
+      vec2 l=vec2(abs(h.x)-1.72,h.y);
+      float arch=archAt(l);
+      if(arch<.03)light=lancet(l,h.x,arch,blur)*.8*smoothstep(.03,-.02,arch);
+    }
+    // The sun is far stronger than the room, so its colors stay clear on the stone.
+    col+=light*light/(.25+light)*slab*1.05*pulse_*(down<out_?1.:.7)*exp(-.16*at.z);
+    col+=spill*slab*(.035+.05*exp(-1.3*max(0.,r-1.)));
+    if(down<out_){
+      // Worn smooth: the window stands in it as a long pale streak.
+      col+=spill*.075*pulse_*exp(-1.6*at.x*at.x)*exp(-.7*at.z)*(.5+rough);
+      col*=mix(.4,1.,smoothstep(0.,.12,at.z));
+      if(stand_.w>0.){
+        // The shadow of the cat runs toward us, and it has a mane if the lion lights it.
+        vec2 w=vec2(c.x-stand_.x+sunIn.x*.5*(stand_.y-c.y),stand_.y-c.y)/stand_.z;
+        float a=atan(w.x,w.y-.62),mane=beast.x>.5&&beast.x<1.5?.1+.035*sin(a*13.)+.02*sin(a*29.):0.;
+        float dark=min(length(vec2(w.x,(w.y-.24)*.62))-.2,length((w-vec2(0.,.62)))-.15-mane);
+        col*=mix(1.,.16,smoothstep(.05,-.05,dark)*smoothstep(-.06,.05,w.y)*stand_.w);
+      }
+    }else col*=mix(.6,1.,smoothstep(0.,.25,at.z));
   }
-  if(stone_<.5)col=col*col/(.35+col)*.9;
-  if(below){
-    col=col*(.5*exp(-1.1*deep))*vec3(.9,.92,1.05)+vec3(.006,.006,.012);
-    col*=mix(.55,1.,smoothstep(0.,.02,deep));
+  // Dust in the light, all the way from the glass to the floor.
+  float haze_=0.;
+  for(int i=0;i<5;i++){
+    float k=1.-(float(i)+.5)*.085;
+    if(k<s)break;
+    float z=(1.-k)*deep;
+    vec2 h=vec2(c.x*k+z*sunIn.x*.62,eyes+(c.y-eyes)*k+z*sunIn.z);
+    float q=length(h);
+    haze_+=smoothstep(1.,.8,q)*(.55+.45*sin(atan(h.y,h.x)*17.+3.*sin(q*7.+float(i))));
   }
-  // Rays that hang in the air under the window.
-  float ang=atan(c.x,1.6-c.y);
-  float beam=.5+.5*sin(ang*23.+1.5*sin(ang*9.+.2*swift));
-  vec3 air=beast.x<.5?vec3(.1,.55,.6):beast.x<1.5?vec3(1.,.5,.12):vec3(.5,.32,.9);
-  if(!below)col+=air*.075*beam*exp(-.8*abs(c.x))*smoothstep(1.2,-1.,c.y)*(.7+.6*lightLevel.x);
-  return col;
+  float over=c.y<1.4?1.:0.;
+  col+=spill*.12*haze_*pulse_*over*smoothstep(-2.2,-.6,c.y)*(s>=1.&&length(c)<1.?.35:1.);
+  return pussy(col,c,px,spill*1.5);
 }
 vec3 sky(vec3 ray,vec2 xy){
   float foot=fwidth(xy.y);
@@ -328,7 +432,7 @@ vec3 sky(vec3 ray,vec2 xy){
     col=col*col/(.35+col)*.9;
   }else{
     float far=length(p)/gaze.z;
-    col=church(xy,p,pix);
+    col=church(p,pix);
     col=mix(depth_(col,far),col,smoothstep(0.,.55,flight.x));
     // While we draw back the light at the end becomes the creature.
     col+=vec3(1.,.84,.55)*sq(1.-born.x)*(1.1*exp(-far*17.)+.25*exp(-far*5.))*smoothstep(0.,.55,flight.x);

@@ -8,7 +8,7 @@ import { stageGLSL } from './stage.js';
 import { along, bone, cross, curve, egg, melt, reachOf, Skin, slope, unit } from './hide.js';
 
 const { cos, exp, max, min, PI, sin } = Math;
-const quills = 16;
+export const quills = 16;
 const train = 11,
   fan = 12,
   crest = 7;
@@ -52,17 +52,17 @@ const neck = [
   [-0.62, 0.02, 0],
   [-0.2, 0, 0],
   [0.2, 0.01, 0],
-  [0.42, 0.07, 0],
+  [0.42, 0.075, 0],
   [0.6, 0.17, 0],
   [0.76, 0.235, 0],
 ];
 const trunk = (p) => {
-  let d = egg(p, [0.0, -0.005, 0], [0.42, 0.135, 0.13]);
+  let d = egg(p, [0.05, -0.03, 0], [0.43, 0.175, 0.165]);
   d = melt(d, bone(p, [-0.35, 0.012, 0], [-0.62, 0.02, 0], 0.075, 0.03), 0.08);
-  d = melt(d, bone(p, [0.22, 0.02, 0], [0.46, 0.095, 0], 0.1, 0.062), 0.1);
-  d = melt(d, bone(p, [0.46, 0.095, 0], [0.72, 0.225, 0], 0.062, 0.048), 0.05);
-  d = melt(d, egg(p, [0.775, 0.243, 0], [0.088, 0.062, 0.056]), 0.03);
-  return melt(d, bone(p, [0.8, 0.27, 0.035], [0.86, 0.25, 0.028], 0.018, 0.012), 0.03);
+  d = melt(d, bone(p, [0.22, 0.02, 0], [0.46, 0.095, 0], 0.135, 0.085), 0.12);
+  d = melt(d, bone(p, [0.46, 0.095, 0], [0.72, 0.225, 0], 0.085, 0.058), 0.06);
+  d = melt(d, egg(p, [0.775, 0.247, 0], [0.105, 0.08, 0.07]), 0.03);
+  return melt(d, bone(p, [0.79, 0.295, 0.042], [0.87, 0.268, 0.034], 0.02, 0.013), 0.03);
 };
 const middle = (x) => {
   const u = neck.findIndex(([a]) => a > x);
@@ -75,17 +75,17 @@ const turned = ([x, y, z], k = 1) => [z * k, y * k, x * k];
 
 function* body() {
   const skin = new Skin();
-  skin.turned(trunk, -0.64, 0.862, middle, 90, 26, [0, 0, 0, 0], (p) => [p[0], p[1], p[2], 0]);
+  skin.turned(trunk, -0.64, 0.878, middle, 90, 26, [0, 0, 0, 0], (p) => [p[0], p[1], p[2], 0]);
   yield;
   // The bill: two halves, the upper one with a hook.
   skin.tube(
     [
       [0.835, 0.246, 0],
-      [0.9, 0.25, 0],
-      [0.95, 0.232, 0],
-      [0.962, 0.196, 0],
+      [0.915, 0.254, 0],
+      [0.965, 0.234, 0],
+      [0.975, 0.196, 0],
     ],
-    (u) => 0.031 * (1 - u) ** 0.55 + 0.001,
+    (u) => 0.035 * (1 - u) ** 0.6 + 0.001,
     16,
     12,
     [0, 0, 0, 0],
@@ -94,17 +94,17 @@ function* body() {
   skin.tube(
     [
       [0.835, 0.225, 0],
-      [0.89, 0.214, 0],
-      [0.93, 0.21, 0],
+      [0.9, 0.206, 0],
+      [0.935, 0.206, 0],
     ],
-    (u) => 0.02 * (1 - u) ** 0.6 + 0.001,
+    (u) => 0.026 * (1 - u) ** 0.6 + 0.001,
     8,
     10,
     [0, 0, 0, 0],
     (u) => [u, 0, 0, 1],
   );
   for (const s of [-1, 1])
-    skin.ball([0.81, 0.256, 0.043 * s], 0.0175, 12, 16, [0, 0, 0, s], (n) => [n[0], n[1], n[2] * s, 2]);
+    skin.ball([0.815, 0.266, 0.053 * s], 0.0235, 12, 16, [0, 0, 0, s], (n) => [n[0], n[1], n[2] * s, 2]);
   const g = skin.bake();
   for (const key of ['position', 'normal']) {
     const { array } = g.attributes[key];
@@ -159,11 +159,11 @@ function* plumage() {
   for (let i = 0; i < crest; i++) {
     const s = (2 * i) / (crest - 1) - 1;
     put(
-      [0.024 * s, 0.375, 0.99 - 0.015 * i],
+      [0.03 * s, 0.4, 0.98 - 0.015 * i],
       [0.34 * s, 0.75 - 0.2 * s * s, -0.85],
       [0, 0.8, 0.6],
-      0.42 - 0.08 * s * s,
-      0.03,
+      0.5 - 0.1 * s * s,
+      0.036,
       crown,
     );
   }
@@ -175,17 +175,17 @@ function* plumage() {
     const size = mix(0.026, 0.115, smooth(0.72, 0.05, x)),
       centre = middle(x),
       girth = max(0.03, reachOf(trunk, x, centre, 0)[1] - centre[0]),
-      n = Math.round(clamp((TAU * girth) / (size * 0.42), 9, 26));
+      n = Math.round(clamp((TAU * girth) / (size * 0.42), 9, 44));
     for (let j = 0; j < n; j++) {
       const a = (TAU * (j + (row & 1) * 0.5)) / n,
         p = reachOf(trunk, x, centre, a);
-      if (Math.hypot(p[0] - 0.81, p[1] - 0.256, Math.abs(p[2]) - 0.05) < 0.03) continue;
+      if (Math.hypot(p[0] - 0.815, p[1] - 0.266, Math.abs(p[2]) - 0.06) < 0.036) continue;
       const n_ = slope(trunk, p),
         flat = unit(along([-1, 0, 0], n_, n_[0])),
-        way = unit(along(flat, n_, 0.13));
+        way = unit(along(flat, n_, 0.17));
       const wild = along(way, [0, rng() - 0.5, rng() - 0.5], 0.22);
       put(
-        turned(along(p, n_, 0.002), stout),
+        turned(along(p, n_, 0.01), stout),
         turned(wild),
         turned(n_),
         size * (1.15 + 0.5 * rng()),
@@ -223,6 +223,8 @@ function* plumage() {
 const shared = /* glsl */ `
 ${stageGLSL}
 uniform vec3 inks[3],lampAt;
+uniform vec3 ember[3];
+uniform float fire;   // how much of its plumage is flame
 uniform vec4 heat;   // how far it has burnt, its own light, how long the train is, how the quills bend
 varying vec3 at,vN;
 varying vec4 leaf;   // across, along, group, a number of its own
@@ -232,7 +234,7 @@ vec3 lit(vec3 base,vec3 n,vec3 v,float thin){
   vec3 l=normalize(lampAt-at),key=normalize(vec3(-.35,.75,.75));
   float k=dot(n,l),through=thin*sat(-k)*(.5+.5*sat(dot(-v,l)));
   vec3 warm=mix(dye[2],vec3(1.,.95,.88),.45);
-  vec3 c=base*(vec3(.36,.38,.46)+.75*sat(.8*dot(n,key)+.2)+warm*(.55*sat(k*.8+.2)+.8*through));
+  vec3 c=base*(vec3(.17,.17,.24)+.86*sat(.85*dot(n,key)+.15)+warm*(.62*sat(k*.8+.2)+.95*through));
   float edge=pow(1.-sat(abs(dot(n,v))),3.);
   c+=mix(base,warm,.5)*edge*.55;
   c+=vec3(1.,.97,.92)*.16*pow(sat(dot(normalize(key+v),n)),24.);
@@ -240,16 +242,21 @@ vec3 lit(vec3 base,vec3 n,vec3 v,float thin){
 }
 `;
 const nodding = /* glsl */ `
-uniform float look;
+uniform vec4 neck;   // how its foot bends, and how its upper half does: to the side, and up
 float reach;
-// It turns its head to the side: ahead becomes right, and up becomes ahead.
-vec3 nod(vec3 p,bool place){
-  float k=2.0944*look*smoothstep(.62,1.02,reach);
-  if(k==0.)return p;
-  vec3 a=vec3(.57735),o=place?vec3(0.,.17,.8):vec3(0.);
-  p-=o;
-  return o+p*cos(k)+cross(a,p)*sin(k)+a*dot(a,p)*(1.-cos(k));
+// A part of the neck bends like an arc; what is beyond goes along.
+vec3 arc(vec3 p,float from,float long_,vec2 b,bool place){
+  float s=clamp(reach-from,0.,long_),t=length(b);
+  if(s<=0.||t<1e-4)return p;
+  vec2 e=b/t;
+  float a=t*s/long_,r=long_/t;
+  vec3 o=place?vec3(0.,.3*smoothstep(.4,.97,from+s),from+s):vec3(0.);
+  vec3 q=p-o;
+  float side=dot(q.xy,e);
+  vec3 c=place?vec3(o.xy+e*r*(1.-cos(a)),from+r*sin(a)):vec3(0.);
+  return c+vec3(q.xy+e*(side*cos(a)+q.z*sin(a)-side),q.z*cos(a)-side*sin(a));
 }
+vec3 nod(vec3 p,bool place){return arc(arc(p,.64,.3,neck.zw,place),.3,.38,neck.xy,place);}
 `;
 const featherVertex = /* glsl */ `
 ${shared}
@@ -310,7 +317,8 @@ void main(){
   vec3 p=r+long_*(d*k+n*bow+b*sweep)+(b+n*slant)*s*wide*load-n*.18*s*s*wide*load;
   if(group==${plume}||group==${rudder})p+=bend*long_*k*k;
   vec3 N=normalize(n-b*(.2*(group==${wing}?1.:0.)-.55*s)-d*2.*bow);
-  reach=foot.z;
+  // Small feathers bend with the skin that they lie on.
+  reach=group==${down}?p.z:foot.z;
   if(group>=${crown}){p=nod(p,true);N=nod(N,false);}
   p.x*=hand;N.x*=hand;
   if(row<0.)N=-N;
@@ -386,7 +394,7 @@ void main(){
   }else{
     float z=kind.z;
     // Dark and close on the head, light and long on the breast.
-    c=mix(mix(inks[1],inks[2],.7),mix(inks[1],inks[0],.22),smoothstep(.03,.15,z)*(.45+.55*own));
+    c=mix(mix(inks[1],inks[2],.7),mix(inks[1],inks[0],.22),smoothstep(.02,.17,z+.05*(own-.5))*(.45+.55*own));
     c*=mix(.45,1.,smoothstep(.1,.55,k));
     c=mix(c,mix(inks[1],inks[0],.6),.55*smoothstep(.72,.98,k+.12*x*x))*(.75+.5*own);
     far=.12+.15*own;
@@ -396,6 +404,17 @@ void main(){
   c=mix(c,mix(inks[0],vec3(1.),.35),shaft*(group==${down}?.12:.5)*(1.-.5*k));
   c*=mix(1.,.72,smoothstep(.75,1.,x)*step(k,.9));
   c=lit(c,n,v,thin)*heat.y;
+  if(fire>0.){
+    // The quills are lit from within, and their ends are flames.
+    float run=noise(vec2(u*17.+s*.8+3.*own,k*kind.z*6.-3.4*clock));
+    run=.62*run+.38*noise(vec2(u*41.+s*2.1,k*kind.z*13.-5.2*clock));
+    float f=group==${wing}?smoothstep(.42,1.05,k+.42*(run-.5)):group==${down}?.12*run:smoothstep(.2,1.,k+.6*(run-.5));
+    if(group==${wing}&&row==0.&&k>1.1-.3*fire+.36*run)discard;
+    vec3 flame=mix(mix(ember[2],ember[1]*1.3,smoothstep(.15,.5,run+.3*k-.15)),ember[0]*1.4,smoothstep(.55,.95,run+.3*k-.1));
+    c=mix(c,flame,.85*fire*f);
+    // Near the body everything glows, between the rows it is dark.
+    if(group==${wing})c=c*mix(.72,1.,smoothstep(.1,.45,k))+inks[1]*.3*fire*exp(-7.*u)*(1.-k);
+  }
   ${burning}
   gl_FragColor=vec4(max(c,vec3(0.)),1.);
 }
@@ -422,7 +441,7 @@ void main(){
   vec3 v=normalize(cameraPosition-at),n=normalize(vN),c;
   if(dot(n,v)<0.)n=-n;
   int matter=int(tint.w+.5);
-  if(matter==0)c=lit(mix(inks[1],inks[2],.5)*.5,n,v,0.);
+  if(matter==0)c=lit(mix(inks[1],inks[2],.45)*(.55+.35*noise(vec2(atan(tint.y,tint.z)*7.,tint.x*42.))),n,v,0.);
   else if(matter==1){
     c=lit(mix(vec3(1.,.72,.25),vec3(.35,.14,.05),smoothstep(.35,1.,tint.x)),n,v,0.);
     c+=vec3(.5)*pow(sat(dot(normalize(vec3(-.35,.75,.75)+v),n)),40.);
@@ -450,7 +469,8 @@ export class Bird {
       frame: uniform(new T.Matrix4()),
       rig: uniform(Array.from({ length: 3 * quills }, () => new T.Vector3())),
       bend: uniform(new T.Vector3()),
-      look: uniform(0),
+      neck: uniform(new T.Vector4()),
+      fire: uniform(0),
       heat: uniform(new T.Vector4(0, 1, 1, 0.3)),
       inks: uniform(inks),
       lampAt: uniform(lamp),

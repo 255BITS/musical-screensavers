@@ -47,7 +47,7 @@ export function tesla({
   while (ticks-- > 0) {
     cache.at += 1 / 30;
     const age = (cache.at % 64) - 24;
-    omen.value.y = age >= 0 && age < 13 ? age : -1;
+    omen.value.y = age >= 0 && age < 14.6 ? age : -1;
     omen.value.z = Math.floor((cache.at + 40) / 64);
     const justBeat = punch[0] - cache.low > 0.2;
     cache.low += (punch[0] - cache.low) * 0.12;
@@ -71,11 +71,59 @@ export function tesla({
   c.lineTo(150, 40);
   c.lineTo(-150, 40);
   c.fill();
+  // There is a full moon in the window. Then it looks in.
+  {
+    const e = play.moon ** 2 * (3 - 2 * play.moon),
+      mx = 62 * (1 - e),
+      my = -232 + 72 * e,
+      r = 42 + 74 * e;
+    c.save();
+    c.beginPath();
+    c.arc(0, -190, 150, Math.PI, 0);
+    c.lineTo(150, 40);
+    c.lineTo(-150, 40);
+    c.clip();
+    spot(mx, my, 2.1 * r, '#ffce7a50');
+    if (e > 0.4) {
+      c.fillStyle = '#1b1238';
+      c.fillRect(-150, -345, 300, 385);
+      c.beginPath();
+      c.ellipse(0, my, 150, Math.max(3, r * play.lid), 0, 0, 7);
+      c.clip();
+    }
+    oval(mx, my, r, r, e > 0.4 ? '#f2b52c' : '#ffe2a6');
+    if (e > 0.4) {
+      const gx = 30 * (play.x / span);
+      oval(gx, my, 0.72 * r, 0.8 * r, '#b8dd4a');
+      oval(gx, my, 14 * e, 0.74 * r, '#07050f');
+      oval(gx - 32, my - 38, 9, 9, '#ffffff');
+    }
+    c.restore();
+  }
   for (let i = -2; i <= 2; i++) {
     rect(i * 60 - 2, -345, 4, 385, '#120b10');
     rect(-152, -190 + i * 60, 304, 4, '#120b10');
   }
   rect(-w, Y(floor + 0.5), 2 * w, h, '#1b0f14');
+  // A shelf on the left, a bench on the right, and tubes that glow with the notes.
+  for (const side of [-1, 1]) {
+    const x = side < 0 ? -760 : 470;
+    for (let i = 0; i < (side < 0 ? 4 : 1); i++) {
+      const y = side < 0 ? -190 + 120 * i : 150;
+      rect(x, y, 300, 12, '#4a2c1e');
+      for (let j = 0; j < 7; j++) {
+        const tall = 40 + 22 * Math.abs(a[(i * 7 + j) % a.length][1]);
+        if (j % 3 === 2)
+          spot(
+            x + 30 + 40 * j,
+            y - 24,
+            30,
+            (j % 2 ? '#ff9a3c' : colors[1]) + (m[(i + j) % 12] > 0.3 ? 'd0' : '40'),
+          );
+        rect(x + 20 + 40 * j, y - tall, 20, tall, ['#6b2a22', '#22505c', '#5c4620', '#2c5236'][(i + j) % 4]);
+      }
+    }
+  }
   spot(0, Y(high), 620, colors[1] + (lit > 0.5 ? '38' : '10'));
   for (let i = 0; i < 12; i++) {
     const side = i % 2 ? 1 : -1,
@@ -113,11 +161,56 @@ export function tesla({
       spot(X(side * span), Y(high), 190 * e, '#ffb437d0');
       oval(X(side * span), Y(high), 13, 62 * e, '#0a0710');
     }
-    for (const line of cache.giant)
+    const drop = (x, y) => (y < -2 ? 1.4 * play.maw * Math.max(0, 1 - (x / 1.9) ** 2) : 0);
+    const fed = play.gold > 0.4;
+    for (const [n, line] of cache.giant.entries()) {
+      const at = line.map(([x, y]) => [
+        x * (0.5 + 0.5 * e),
+        high + (y - high) * e * 0.8 - (n < 2 ? drop(x, y) : 0),
+      ]);
+      glowing(at, 0.9);
+      if (fed) trace(at, '#ff9a3cb0', 12);
+      // Hair along the outline.
+      for (let i = 3; n < 2 && i < at.length - 1; i += 3) {
+        const [x, y] = at[i];
+        trace(
+          [
+            [x, y],
+            [x + 0.09 * x, y + 0.09 * (y - high)],
+          ],
+          (fed ? '#ffb45a' : colors[0]) + 'c0',
+          3,
+        );
+      }
+    }
+    if (play.maw > 0.05) {
+      oval(0, Y(-2.05 - 0.6 * play.maw), 175, 75 * play.maw, '#c8402cff');
+      spot(0, Y(-2.1 - 0.6 * play.maw), 160 * play.maw, '#ffb45ae0');
+    }
+    const [px, py, turned, shown] = play.claw;
+    if (shown) {
+      const hand = (x, y) => [
+        px + 1.25 * (Math.cos(turned) * x - Math.sin(turned) * y),
+        py + 1.25 * (Math.sin(turned) * x + Math.cos(turned) * y),
+      ];
       glowing(
-        line.map(([x, y]) => [x * (0.5 + 0.5 * e), high + (y - high) * e * 0.8]),
-        0.9,
+        [
+          [-0.6, -5],
+          [-0.58, 0],
+          [-0.95, 0.6],
+          [-0.85, 1.25],
+          [-0.45, 1.35],
+          [-0.25, 1.68],
+          [0, 1.4],
+          [0.25, 1.68],
+          [0.45, 1.35],
+          [0.85, 1.25],
+          [0.95, 0.6],
+          [0.58, 0],
+          [0.6, -5],
+        ].map((q) => hand(...q)),
       );
+    }
   }
   const points = [];
   let run = [];

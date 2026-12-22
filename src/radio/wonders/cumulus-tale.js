@@ -4,7 +4,7 @@ import { seeds } from './cumulus-meadow.js';
 
 // What happens on the hill. Sheep let go of the grass and are clouds, the black
 // one is the storm, a cloud comes down and grazes, and the dog brings the sky home.
-const { sin, cos, PI, min, max, abs, sign, exp } = Math;
+const { sin, cos, PI, min, max, abs, sign, exp, hypot } = Math;
 // Across the picture up the hill, and away from us.
 const lawn = [
   [0.4, -5.5],
@@ -19,6 +19,9 @@ const lawn = [
   [0.8, -7.4],
   [-0.45, -5.6],
   [-0.62, -8.6],
+  [0.1, -6.9],
+  [1.4, -7.3],
+  [-1.05, -7.6],
 ];
 // Across, up, away and how large, all as seen on the picture. A flock that goes
 // on to the horizon.
@@ -29,10 +32,10 @@ const pasture = [
   [0.42, 0.42, -11, 0.29],
   [-0.52, 0.4, -11, 0.31],
   [1.38, 0.27, -12, 0.25],
-  [-1.4, 0.3, -12, 0.25],
+  [-1.4, 0.4, -12, 0.25],
   [0.02, 0.2, -12.5, 0.2],
   [0.82, 0.12, -13, 0.17],
-  [-0.86, 0.14, -13, 0.18],
+  [-0.24, 0.24, -12.8, 0.17],
   [0.34, 0.03, -13.4, 0.13],
   [1.3, -0.01, -13.6, 0.12],
   [-0.3, 0.06, -13.4, 0.13],
@@ -43,17 +46,19 @@ export function tale(w, { flock, ground, hand, still, omen }) {
   const { rng, uniforms: u, meter, design } = w,
     { beasts, giant } = flock;
   const [hero, black] = beasts;
-  const onHill = ([a, z]) => {
-    const x = (-hand * a * (4 - z)) / 4;
-    return { at: [x, ground(x, z) + stand * lying, z], size: lying };
+  const onHill = ([a, z], b) => {
+    const x = (-hand * a * (4 - z)) / 4,
+      size = lying * b.breed.big;
+    return { at: [x, ground(x, z) + stand * size, z], size };
   };
   const inSky = ([x, y, z, wide]) => {
     const d = (4 - z) / 4;
     return { at: [x * hand * d, y * d, z], size: wide * d };
   };
-  const spots = lawn.map((s, i) =>
-    onHill([s[0] + (i ? 0.04 * design[i % 12] : 0), s[1] + (i ? 0.12 * w.sample(0)[2] : 0)]),
-  );
+  const spots = lawn.map((s, i) => [
+    s[0] + (i ? 0.04 * design[i % 12] : 0),
+    s[1] + (i ? 0.12 * w.sample(0)[2] : 0),
+  ]);
   const seats = pasture.map((s) =>
     inSky([
       s[0] + 0.05 * w.sample(1)[0],
@@ -63,7 +68,8 @@ export function tale(w, { flock, ground, hand, still, omen }) {
     ]),
   );
   const free = new Set(spots.map((_, i) => i)),
-    open = new Set(seats.map((_, i) => i));
+    // The largest seat is kept for the first one.
+    open = new Set(seats.map((_, i) => i).slice(1));
   const take = (set, i) => {
     if (i === undefined || !set.has(i)) i = [...set][Math.floor(rng() * set.size)];
     set.delete(i);
@@ -82,12 +88,13 @@ export function tale(w, { flock, ground, hand, still, omen }) {
     b.t = 0;
     if (i < 9) {
       b.spot = take(free, i);
-      Object.assign(b, { mode: 'graze', k: 0, at: [...spots[b.spot].at], size: lying });
+      Object.assign(b, { mode: 'graze', k: 0, ...onHill(spots[b.spot], b) });
     } else {
       b.seat = take(open, i === 9 ? 1 : i === 10 ? 4 : undefined);
       Object.assign(b, { mode: 'sky', k: 1, at: [...seats[b.seat].at], size: seats[b.seat].size });
     }
   });
+  open.add(0);
   // The first one looks toward the sun and a little at us.
   hero.side = hand > 0 ? 0 : PI;
   hero.yaw = hand > 0 ? -0.42 : PI + 0.42;
@@ -107,12 +114,25 @@ export function tale(w, { flock, ground, hand, still, omen }) {
   const lift = (b) => {
     leave(b);
     b.seat = take(open, b === hero ? 0 : undefined);
-    go(b, 'rise', seats[b.seat], still ? 10 : 7.6);
+    go(b, 'rise', seats[b.seat], still || b === star ? 11 : 7.6);
   };
   const land = (b, spot, long = 7.5) => {
     leave(b);
     b.spot = take(free, spot);
-    go(b, 'fall', spots[b.spot], long);
+    go(b, 'fall', onHill(spots[b.spot], b), long);
+  };
+
+  // Someone always comes to graze in the middle.
+  const stroll = () => {
+    const spot = [0, 12, 7, 5].find((i) => free.has(i)),
+      list = grazing().filter((b) => ![0, 12, 7, 5].includes(b.spot) && b !== star);
+    if (spot === undefined || !list.length) return;
+    const b = pick(list);
+    leave(b);
+    b.spot = take(free, spot);
+    const to = onHill(spots[spot], b);
+    go(b, 'walk', to, 1 + 1.1 * hypot(to.at[0] - b.at[0], to.at[2] - b.at[2]));
+    b.side = to.at[0] > b.at[0] ? 0 : PI;
   };
 
   const dog = { on: false, x: 0, z: -5, speed: 0, way: 0, dir: -hand, bark: 0, sit: 0, goal: 0 };
@@ -131,29 +151,35 @@ export function tale(w, { flock, ground, hand, still, omen }) {
     begun = 0,
     giants = 0,
     caught = 0,
+    gust = 0,
     seenBy = 0;
   const calm = (list) => list.filter((b) => b !== black);
   const grazing = () => calm(beasts).filter((b) => b.mode === 'graze');
   const flying = () => calm(beasts).filter((b) => b.mode === 'sky');
   const pick = (list) => list[Math.floor(rng() * list.length)];
   const inView = (b) => abs(b.at[0] / (4 - b.at[2])) * 4;
+  // A grown one that has room around it on the picture.
+  const centered = () =>
+    grazing().sort((a, b) => inView(a) - inView(b) + 2 * ((a.size < 0.8) - (b.size < 0.8)))[0];
 
   const acts = {
     lift: () => [
-      [0, 0, () => ((shot = 'close'), (star = round ? pick(grazing()) : hero), (star.head.goal = 1))],
+      [0, 0, () => ((shot = 'close'), (star = round ? centered() : hero), (star.head.goal = 1))],
       [round ? 2.6 : 0.5, round ? 3.4 : 1, () => (star.head.goal = 0)],
       [round ? 3.6 : 1.3, round ? 4.4 : 2, () => lift(star)],
-      [round ? 7 : 4.6, round ? 8 : 5.6, () => (shot = 'follow')],
-      ...[7.4, 8.4, 9.4, 10.6, 11.8].map((t, i) => [
-        t,
-        t + 0.8,
+      [round ? 5 : 2.8, round ? 6 : 3.6, () => (shot = 'follow')],
+      ...[12.2, 13.2, 14.4, 15.6].map((t, i) => [
+        t + (round ? 2 : 0),
+        t + (round ? 2.8 : 0.8),
         () => {
           if (!i) shot = 'wide';
+          // The hill is never left bare.
           const list = grazing();
-          if (list.length > 2) lift(pick(list));
+          if (list.length > 5) lift(pick(list));
         },
       ]),
-      [16.6, 17.4, null],
+      [7, 7.6, stroll],
+      [round ? 21 : 19, round ? 21.8 : 19.8, null],
     ],
     storm: () => [
       [
@@ -167,6 +193,7 @@ export function tale(w, { flock, ground, hand, still, omen }) {
         },
       ],
       [2.6, 3.2, () => (shot = 'rain')],
+      [3.4, 4, stroll],
       [4.6, 5.4, () => (raining = 1)],
       [
         13.4,
@@ -241,6 +268,31 @@ export function tale(w, { flock, ground, hand, still, omen }) {
     steps = acts[order[act]]();
   };
 
+  // It blows the seeds off the clocks and itself to pieces, and they are sheep.
+  const sneeze = () => {
+    giant.burst = 0.01;
+    gust = 1;
+    kite.vx -= 2.4 * hand;
+    kite.vy += 1.6;
+    u.fluff.value.forEach((f, i) => {
+      const a = i * 2.39996,
+        r = 0.25 + 1.2 * ((i * 0.618) % 1);
+      f.set(r * cos(a), -0.45 + 0.4 * r * sin(a), 0.25 * rng(), 0.4 + 0.6 * rng());
+    });
+    const list = beasts.filter((b) => ['sky', 'hang', 'rise'].includes(b.mode) && !b.hill);
+    list.forEach((b, i) => {
+      const x = (2 * (i + 0.5)) / list.length - 1,
+        d = 2.5 + 0.7 * ((i * 0.618) % 1);
+      b.at = [1.25 * x * d, (0.5 + 0.28 * ((i * 0.755) % 1)) * d, 4 - 4 * d];
+      Object.assign(b, { k: 0.12, size: lying * b.breed.big, side: x > 0 ? 0 : PI, stretch: 0 });
+      land(
+        b,
+        [0, 12, 7, 5].find((k) => free.has(k)),
+        6 + 2.2 * ((i * 0.618) % 1),
+      );
+    });
+  };
+
   const ease = (a, b, x) => smooth(a, b, x);
   const move = (b, dt) => {
     b.t += dt;
@@ -255,6 +307,7 @@ export function tale(w, { flock, ground, hand, still, omen }) {
       head.look = 0.9 * (rng() - 0.35) * (b.side ? 1 : -1);
     }
     if (b.mode === 'graze') {
+      b.run *= exp(-dt * 5);
       b.k = 0;
       b.hill = 1;
     } else if (b.mode === 'rise') {
@@ -264,13 +317,28 @@ export function tale(w, { flock, ground, hand, still, omen }) {
       b.at[0] = mix(b.from[0], b.to[0], across) + 0.12 * sin(2.2 * b.t + b.phase) * sin(PI * a);
       b.at[1] = mix(b.from[1], b.to[1], up) - (b.was < 0.5 ? 0.09 * sin(PI * smooth(0, 0.09, a)) : 0);
       b.at[2] = mix(b.from[2], b.to[2], across);
-      b.k = mix(b.was, 1, ease(0.16, 0.84, a));
+      // The one we follow takes its time, so that every step can be seen.
+      b.k = mix(
+        b.was,
+        1,
+        b.long > 9 ? 0.44 * clamp((a - 0.12) / 0.56) + 0.56 * smooth(0.66, 1, a) : ease(0.16, 0.84, a),
+      );
       b.size = mix(b.first, b.last, ease(0.12, 1, a));
       b.hill = a < 0.42 && b.was < 0.5 ? 1 : 0;
       head.goal = 0;
       head.look = 0.55 * (b.side ? 1 : -1);
       b.run += ((a < 0.6 ? 0.7 : 0) - b.run) * dt * 3;
       if (a >= 1) Object.assign(b, { mode: b.seat >= 0 ? 'sky' : 'hang', base: [...b.at], t: 0 });
+    } else if (b.mode === 'walk') {
+      const a = min(1, b.t / b.long);
+      b.at[0] = mix(b.from[0], b.to[0], a);
+      b.at[2] = mix(b.from[2], b.to[2], a);
+      b.at[1] = ground(b.at[0], b.at[2]) + stand * b.size + 0.012 * abs(sin(b.steps));
+      b.run += ((a < 0.94 ? 0.55 : 0) - b.run) * min(1, dt * 5);
+      b.hill = 1;
+      head.goal = 0.12;
+      head.look = 0.3 * (b.side ? 1 : -1);
+      if (a >= 1) Object.assign(b, { mode: 'graze', t: 0 });
     } else if (b.mode === 'fall') {
       const a = min(1, b.t / b.long);
       const across = ease(0, 0.8, a),
@@ -397,38 +465,60 @@ export function tale(w, { flock, ground, hand, still, omen }) {
       giants = omen.value.z;
       begun = clock;
       raining = 0;
-      giant.at = [hand * 0.45, 0.72, -11.2];
-      giant.size = 3.9;
-      giant.yaw = hand > 0 ? PI + 0.4 : -0.4;
-      giant.turn = 0.55 * hand;
-      flock.gather();
+      dog.goal = -hand * 9;
+      Object.assign(giant, { at: [hand * 0.95, 0.4, -11.2], size: 4.9, burst: 0, near: 0, back: 0 });
+      Object.assign(giant, {
+        yaw: hand > 0 ? PI + 0.4 : -0.4,
+        turn: 0.5 * hand,
+        reach: [-hand * 0.3, 0.74, -4.7],
+      });
+      // Whoever is on the way down turns back.
+      for (const b of beasts) if (b.mode === 'fall' && !b.hill) lift(b);
+      for (const b of beasts) if (b.mode === 'run') Object.assign(b, { mode: 'sky', t: 0, base: [...b.at] });
+      giant.gather();
       shot = 'giant';
     }
     giant.show = rare;
-    for (const b of beasts) b.grounded = b.hill > 0;
+    for (const b of beasts) b.grounded = b.hill > 0 && b.mode !== 'fall';
     if (rare > 0) {
-      const t = clock - begun - 1.4,
+      const t = clock - begun,
         turn = hand > 0 ? 1 : -1;
-      // It looks at us, bends down over the hill, takes the kite and shows it to us.
-      const low = smooth(5.6, 7.8, t) * (1 - smooth(10.6, 12.8, t)),
-        look = smooth(3, 4.4, t) * (1 - smooth(5.4, 6.8, t)) + smooth(11.6, 13.4, t);
+      // It bends down over the hill and takes the kite. Then it sees who holds the
+      // string, comes and smells at our shoes. The grass tickles its nose.
+      const low = smooth(8, 9.8, t) * (1 - smooth(11.6, 13.4, t)),
+        look = smooth(13, 14.6, t),
+        near = smooth(14, 16.6, t),
+        draw = smooth(18.6, 20.5, t) * (1 - smooth(20.75, 20.95, t));
       giant.low += (low - giant.low) * dt * 3;
-      giant.turn += (turn * mix(mix(0.55, 0.4, low), 1, look) - giant.turn) * dt * 2.2;
-      giant.chew += ((air.justBeat ? 1 : 0) * (t > 8 ? 8 : 0) - 4 * giant.chew) * dt;
-      giant.perk += ((air.justBeat ? 7 : 0) + 1.2 * look - 4 * giant.perk) * dt;
-      giant.made = smooth(0.72, 1, rare);
-      seenBy = look;
-      caught += ((t > 8.4 && t < 17.4 ? 1 : 0) - caught) * dt * 3;
+      giant.turn +=
+        (turn * mix(mix(0.5, 0.36, low), 1.1 + 0.07 * sin(1.3 * t), look) - giant.turn) * dt * 2.4;
+      giant.near = near;
+      giant.back += (draw - 0.6 * smooth(20.75, 20.95, t) - giant.back) * min(1, dt * (t > 20.7 ? 14 : 5));
+      giant.chew += ((air.justBeat ? 1 : 0) * (t > 10 ? 8 : 0) - 4 * giant.chew) * dt;
+      giant.perk += ((air.justBeat ? 7 : 0) + 2.4 * look - 4 * giant.perk) * dt;
+      giant.made = giant.burst ? 1 - smooth(0, 0.12, giant.burst) : smooth(0.78, 1, rare);
+      seenBy = near;
+      caught += ((t > 10 && t < 14 ? 1 : 0) - caught) * dt * 3;
+      if (t > 21 && !giant.burst) sneeze();
+      if (giant.burst) giant.burst = min(1, giant.burst + dt / 2.6);
     } else {
       caught *= exp(-dt * 2);
       giant.made = seenBy = 0;
-      if (shot === 'giant') shot = 'wide';
+      if (shot === 'giant') {
+        shot = 'wide';
+        // The day starts again.
+        act = order.length - 1;
+        next();
+        age = -4.5;
+      }
     }
+    gust *= exp(-dt * 1.5);
+    u.gust.value = still ? 0.3 * gust : gust;
     flock.fill(clock);
 
     // The kite pulls at its string and dances on the beats.
-    const gust = 0.12 * sin(0.7 * clock) + 0.07 * sin(1.9 * clock + 1);
-    kite.vx += ((-hand * 1.38 + gust - kite.x) * 5 - 1.6 * kite.vx) * dt;
+    const breeze = 0.12 * sin(0.7 * clock) + 0.07 * sin(1.9 * clock + 1);
+    kite.vx += ((-hand * 1.38 + breeze - kite.x) * 5 - 1.6 * kite.vx) * dt;
     kite.vy += ((0.5 + 0.1 * sin(1.1 * clock) - kite.y) * 5 - 1.6 * kite.vy) * dt;
     if (air.justBeat) {
       kite.vx += (rng() - 0.5) * 0.5;
@@ -437,7 +527,7 @@ export function tale(w, { flock, ground, hand, still, omen }) {
     kite.x += kite.vx * dt;
     kite.y += kite.vy * dt;
     kite.lean += (-1.1 * kite.vx + hand * 0.25 - kite.lean) * dt * 5;
-    const [mx, my] = seen(flock.crown(0.24, -0.14, 0));
+    const [mx, my] = seen(giant.crown(0.245, -0.135, 0));
     u.kite.value.set(
       mix(kite.x, mx, caught),
       mix(kite.y, my - 0.03, caught),
@@ -459,7 +549,8 @@ export function tale(w, { flock, ground, hand, still, omen }) {
     if (!still) {
       const [sx, sy] = seen(star.at);
       if (shot === 'close') [x, y, f] = [sx + 0.12 * hand, sy + 0.23, 0.38];
-      else if (shot === 'follow') [x, y, f] = [sx, sy + 0.02, 0.56];
+      else if (shot === 'follow')
+        [x, y, f] = [sx, sy + 0.02, mix(0.38, 0.52, smooth(5, 11, star.t + (star.mode === 'sky' ? 11 : 0)))];
       else if (shot === 'land')
         [x, y, f] = [
           sx,
@@ -468,7 +559,17 @@ export function tale(w, { flock, ground, hand, still, omen }) {
         ];
       else if (shot === 'dog') [x, y, f] = [(0.6 * 4 * dog.x) / (4 - dog.z), 0.12, 0.78];
       else if (shot === 'rain') [x, y, f] = [-hand * 0.12, -0.04, 0.96];
-      else if (shot === 'giant') [x, y, f] = [-hand * 0.02, 0.02, 0.98];
+      else if (shot === 'giant') {
+        // From our own toes up and up to its face.
+        const t = clock - begun,
+          up = smooth(1.6, 7, t) * (1 - 0.7 * smooth(8.2, 10, t)) + 0.7 * smooth(11.6, 13.4, t),
+          back = smooth(20.8, 22, t);
+        [x, y, f] = [
+          -hand * 0.16 * (1 - up),
+          mix(mix(-0.3, 0.25, up), 0.02, back),
+          mix(0.74, 1, smooth(1.6, 6.5, t)),
+        ];
+      }
     }
     const room = max(0, 1 - f);
     x = clamp(x, -1.78 * room - 0.08, 1.78 * room + 0.08);

@@ -1,7 +1,8 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { sheets } from './ebru-sheets.js';
+import { grounds } from './ebru-inks.js';
 
-const { sin, cos, hypot, sqrt, exp } = Math;
+const { sin, cos, hypot, sqrt, exp, floor, abs } = Math;
 
 // Marbling is a list of maps of the plane. A drop moves the ink around it
 // outward without losing any, a comb shears it, a needle drags it along. To know
@@ -11,8 +12,8 @@ export const most = 128;
 export const pond = { x: 1.7778, y: 1 };
 const rows = 2;
 export const kinds = { drop: 0, comb: 1, needle: 2, whirl: 3 };
-export const styles = { figure: 8, leaf: 9, eye: 10 };
-export const paper = { start: 0.7, down: 2.1, soak: 3.3, peel: 5.3, show: 7.7 };
+export const styles = { figure: 8, eye: 9 };
+export const paper = { start: 0.5, down: 1.7, soak: 2.7, peel: 4.4, show: 6.3, hung: 7.3 };
 
 const settle = (t) => (t >= 1 ? 1 : 1 - exp(-5.2 * t) * (1 - t) * (cos(5 * t) + 0.6 * sin(5 * t)));
 
@@ -20,6 +21,7 @@ export class Marbler {
   // plan: cut, stroke, slant, spacing from the director. samples: drawn from the
   // three learned fields, one row of eight numbers for every drop of a ground.
   constructor(plan, samples, rng, seed = 0) {
+    this.seed = seed >>> 0;
     this.plan = plan;
     this.samples = samples;
     this.rng = rng;
@@ -28,6 +30,7 @@ export class Marbler {
     this.ripples = Array.from({ length: 6 }, () => [0, 0, 9, 0]);
     this.floor = new Float32Array(12);
     this.waited = 0;
+    this.lately = grounds.map((_, i) => (i + (seed >>> 3)) % grounds.length);
     this.sheet = 0;
     this.version = 0;
     this.kick = 0;
@@ -37,19 +40,33 @@ export class Marbler {
     this.tool = { kind: 'none', x: 0, y: 0, high: 1, angle: 0, pitch: 0.3 };
     this.order = Object.keys(sheets);
     this.next = (seed >>> 2) % this.order.length;
+    // Which way the animals look: 1 as they were drawn, -1 the other way.
+    this.hand = seed & 32 ? 1 : -1;
     // Three sheets from this morning hang on the line already.
-    this.past = [0, 1, 2].map(() => {
-      this.begin(false);
+    this.past = [0, 1, 2].map((slot) => {
+      const set = (slot + (seed >>> 6)) % 4;
+      this.begin(false, set, slot === 1 ? this.hand : slot - 1);
       this.ops = [this.ops, this.ground, this.combs, this.wells, this.strokes, this.eyes].flat();
       for (const op of this.ops) op.t = 1;
       this.sheet++;
-      return { data: this.write().slice(), count: this.ops.length };
+      const { ink, name, hand } = this;
+      return { data: this.write().slice(), count: this.ops.length, ink, name, hand, set };
     });
-    this.begin(true);
+    // The first to jump is the one that has the longest way to run.
+    this.start = seed & 32 ? 2 : 0;
+    this.begin(true, this.past[this.start].set, this.start - 1);
   }
-  begin(first) {
+  // set: the inks of the animal that will jump into this sheet.
+  // They look left and right in turn, so that every end of the line gets a new sheet.
+  begin(first, set, hand = -this.hand) {
     this.ops = [];
     this.version++;
+    this.set = set;
+    this.count = 1;
+    const fit = grounds.flatMap((g, i) => (g.under.includes(set) ? [i] : []));
+    // The one that has not been there for the longest time.
+    this.ink = fit.sort((a, b) => this.lately.indexOf(a) - this.lately.indexOf(b))[0];
+    this.lately = [...this.lately.filter((i) => i !== this.ink), this.ink];
     this.ground = [];
     const { samples, rng, plan } = this,
       shift = this.sheet * 7;
@@ -77,9 +94,10 @@ export class Marbler {
       });
     });
     this.combs = this.patterns(plan, (plan.cut + 3 + this.sheet) % 3);
+    this.hand = hand;
     this.pick();
     // Never open on an empty tray.
-    const ready = first ? 34 : 9;
+    const ready = first ? 40 : 9;
     for (const op of this.ground.splice(0, ready)) this.ops.push({ ...op, t: 1 });
     this.enter('pour');
   }
@@ -92,7 +110,7 @@ export class Marbler {
       sharp,
       phase,
       t: 0,
-      long: 1.45,
+      long: 1.2,
     });
     const tilt = 0.12 * clamp(slant, -1, 1),
       pitch = 0.36 / spacing;
@@ -123,24 +141,12 @@ export class Marbler {
       comb((-stroke * TAU) / 4 + 3 * tilt, 0.155, 0.2, 6, 0),
     ];
   }
-  pick() {
-    this.name = this.order[this.next % this.order.length];
-    this.hand = this.rng() < 0.5 ? -1 : 1;
-    this.next++;
-    const { wells, strokes, eyes } = sheets[this.name],
+  pick(name = this.order[this.next++ % this.order.length]) {
+    this.name = name;
+    const { well, strokes, eyes } = sheets[name],
       h = this.hand;
-    this.wells = wells.map(([x, y, r], i) => ({
-      kind: 'drop',
-      x: h * x,
-      y,
-      r,
-      style: i ? styles.leaf : styles.figure,
-      seed: 3 + i,
-      bands: 0,
-      full: i ? 4 : 8,
-      t: 0,
-      long: 1,
-    }));
+    this.well = [h * well[0], well[1], well[2]];
+    this.wells = [this.pool(this.well, this.set, 8, 1)];
     this.strokes = strokes.map(([x, y, u, v, wide]) => ({
       kind: 'needle',
       x: h * x,
@@ -149,7 +155,7 @@ export class Marbler {
       v,
       wide,
       t: 0,
-      long: 0.17 + 0.36 * hypot(u, v),
+      long: 0.13 + 0.3 * hypot(u, v),
     }));
     this.eyes = eyes.map(([x, y, r]) => ({
       kind: 'drop',
@@ -157,12 +163,29 @@ export class Marbler {
       y,
       r,
       style: styles.eye,
+      set: this.set,
       seed: 7,
       bands: 0,
       full: 4,
       t: 0,
       long: 0.4,
     }));
+  }
+  // A drop in which rings open, one inside the other.
+  pool([x, y, r], set, full, share) {
+    return {
+      kind: 'drop',
+      x,
+      y,
+      r: r * sqrt(share),
+      style: styles.figure,
+      set,
+      seed: 3,
+      bands: 0,
+      full,
+      t: 1,
+      long: 1,
+    };
   }
   enter(stage) {
     this.stage = stage;
@@ -200,7 +223,7 @@ export class Marbler {
   }
   step(dt, u) {
     this.dt = dt;
-    const beat = this.listen(dt, u),
+    const beat = (this.beat = this.listen(dt, u)),
       pace = u.calm ? 0.6 : 1;
     dt *= pace;
     this.time += dt;
@@ -209,10 +232,8 @@ export class Marbler {
     for (const r of this.ripples) r[2] += dt;
     const back = this.stage === 'unmix';
     for (const op of this.ops) if (op.t < 1 && !back) op.t = Math.min(1, op.t + dt / op.long);
-    if (u.rare >= 0 && !this.called) this.wish = true;
-    this.called = u.rare >= 0;
     this[this.stage](dt, beat, u);
-    if (beat && this.stage === 'alive') this.ripple(this.wells[0].x, this.wells[0].y, 0.35 + 0.5 * this.kick);
+    if (beat && this.stage === 'alive') this.ripple(this.well[0], this.well[1], 0.35 + 0.5 * this.kick);
     this.handle(dt);
   }
   ready(beat, soon, late) {
@@ -220,45 +241,64 @@ export class Marbler {
   }
   pour(dt, beat) {
     if (this.ground.length) {
-      if (this.ready(beat, 0.07, 0.19)) this.add(this.ground.shift());
+      if (this.ready(beat, 0.05, 0.13)) this.add(this.ground.shift());
     } else if (this.last.t >= 1) this.enter('rake');
   }
   rake(dt, beat) {
     if (this.last.kind !== 'drop' && this.last.t < 1) return;
     if (!this.combs.length) {
-      if (this.waited > 0.1) this.enter('pool');
+      if (this.waited > 0.1) this.enter('wait');
     } else if (this.combs[0].kind === 'comb' || this.ready(beat, 0.04, 0.16)) this.add(this.combs.shift());
   }
-  // One drop falls into the last one, again and again: rings inside rings.
-  pool(dt, beat) {
-    let open = this.ops.find((op) => this.wells.includes(op) && op.aim < op.full);
-    const { last } = this;
-    if (!open && this.wells.some((op) => !this.ops.includes(op))) {
-      open = this.wells.find((op) => !this.ops.includes(op));
-      Object.assign(open, { t: 1, moving: true, amount: 0, aim: 0 });
-      if (this.ready(beat, 0.1, 0.45)) this.ops.push(open);
-      else return;
-    }
-    for (const op of this.wells)
-      if (op.aim) {
-        op.amount += (op.aim - op.amount) * -Math.expm1(-dt * 9);
-        if (op.aim === op.full && op.full - op.amount < 0.01)
-          Object.assign(op, { amount: op.full, moving: false });
+  // An animal jumps in, and its ink opens on the water as rings inside rings.
+  wait() {}
+  // All of them jump, and together they make the great horse.
+  gather(count) {
+    this.set = 4;
+    this.grand = true;
+    this.pick('horse');
+    this.count = count;
+  }
+  land(set) {
+    if (this.stage === 'wait') this.wells = [];
+    const { well, count } = this,
+      k = this.wells.length;
+    const op = this.pool(well, set, count > 1 ? 3 : 8, 1 / count);
+    Object.assign(op, { moving: true, amount: 0, aim: 0, age: -0.12 * k });
+    this.wells.push(op);
+    this.ops.push(op);
+    this.enter('sink');
+  }
+  sink(dt, beat) {
+    for (const op of this.wells) {
+      if (!op.moving) continue;
+      op.age += dt;
+      const aim = Math.min(op.full, floor(op.age / 0.13));
+      if (aim > op.aim) {
+        op.aim = aim;
+        this.ripple(op.x, op.y, aim === 1 ? 1.5 : 0.8);
       }
-    if (open && this.ready(beat, 0.13, 0.42)) {
-      open.aim++;
-      this.ripple(open.x, open.y, 1);
-      this.waited = 0;
+      op.amount += (op.aim - op.amount) * -Math.expm1(-dt * 9);
+      if (op.aim === op.full && op.full - op.amount < 0.02)
+        Object.assign(op, { amount: op.full, moving: false });
     }
-    if (!open && last && !this.wells.some((op) => op.moving)) this.enter('draw');
+    if (
+      this.wells.length === this.count &&
+      !this.wells.some((op) => op.moving) &&
+      this.ready(beat, 0.05, 0.3)
+    )
+      this.enter('draw');
   }
   draw(dt, beat) {
-    const { last } = this;
-    if (last.kind === 'needle' && last.t < 1) return;
-    if (this.strokes.length) {
+    const { last } = this,
+      { strokes } = this;
+    // Short touches near the end run into one another.
+    const free = last.kind !== 'needle' || last.t >= (strokes.length < 30 && last.long < 0.2 ? 0.35 : 0.86);
+    if (!free) return;
+    if (strokes.length) {
       // The beat calls for the next stroke, or the hand goes on by itself.
-      if (this.ready(beat, 0.03, last.kind === 'needle' ? 0.12 : 0.35)) this.add(this.strokes.shift());
-    } else if (this.ready(beat, 0.2, 0.5)) this.enter('open');
+      if (this.ready(beat, 0, last.kind === 'needle' ? 0.05 : 0.3)) this.add(strokes.shift());
+    } else if (last.t >= 1 && this.ready(beat, 0.2, 0.45)) this.enter('open');
   }
   open(dt, beat) {
     if (this.eyes.length) {
@@ -266,11 +306,15 @@ export class Marbler {
     } else if (this.last.t >= 1) this.enter('alive');
   }
   alive() {
-    if (this.wish && this.since > 1.6) {
-      this.wish = false;
-      this.enter('unmix');
-    } else if (this.since > (this.wish ? 1.6 : 4.4)) this.enter('lift');
+    // On every second sheet the first drawing is only a try.
+    if (this.since < 2.6) return;
+    if (this.grand) return this.enter('rise');
+    const again = this.sheet % 2 === 0 && !this.again;
+    this.again = again;
+    this.enter(again ? 'unmix' : 'lift');
   }
+  // The figure stands up from the water: see Troupe.
+  rise() {}
   // Honey does this too: take back every stroke in the opposite order, and what
   // was mixed is as it was. Then the same rings become something else.
   unmix(dt) {
@@ -290,47 +334,40 @@ export class Marbler {
     this.change();
   }
   change() {
-    const old = this.wells,
-      at = this.ops.length - old.length;
-    this.ops.length = at;
+    const old = this.well,
+      { wells } = this;
     this.pick();
-    // Only a sheet with one pool can follow on from another.
-    while (this.wells.length > old.length) this.pick();
-    this.ops.push(...this.wells);
-    this.wells.forEach((op, i) =>
-      Object.assign(op, {
-        t: 1,
-        moving: true,
-        amount: op.full,
-        aim: op.full,
-        from: [old[i].x, old[i].y, old[i].r],
-        to: [op.x, op.y, op.r],
-      }),
-    );
+    this.wells = wells;
+    const from = wells.map((op) => op.r);
+    this.slide = { old, from, ratio: this.well[2] / old[2] };
+    for (const op of wells) op.moving = true;
     this.enter('shift');
   }
   shift() {
-    const k = smooth(0, 0.8, this.since);
-    for (const op of this.wells) {
-      [op.x, op.y, op.r] = op.from.map((v, i) => mix(v, op.to[i], k));
+    const k = smooth(0, 0.8, this.since),
+      { old, from, ratio } = this.slide;
+    this.wells.forEach((op, i) => {
+      op.x = mix(old[0], this.well[0], k);
+      op.y = mix(old[1], this.well[1], k);
+      op.r = from[i] * mix(1, ratio, k);
       if (k >= 1) op.moving = false;
-    }
+    });
     if (k >= 1) this.enter('draw');
   }
   lift() {
-    if (this.since > paper.peel - 1.9 && !this.lifted) {
+    if (this.since > paper.peel - 1.7 && !this.lifted) {
       // The tray is made ready under the paper, where nobody sees it.
       this.lifted = true;
       this.sheet++;
       const { stage, since } = this;
-      this.begin(false);
+      this.begin(false, this.wells.length > 1 ? 4 : this.set);
       this.enter(stage);
       this.since = since;
     }
-    if (this.lifted && this.since > paper.peel + 0.2 && this.ground.length && this.waited > 0.24)
+    if (this.lifted && this.since > paper.peel + 0.2 && this.ground.length && this.waited > 0.17)
       this.add(this.ground.shift());
-    if (this.since > paper.show + 0.9) {
-      this.lifted = false;
+    if (this.since > paper.hung) {
+      this.lifted = this.grand = false;
       this.enter(this.ground.length ? 'pour' : 'rake');
     }
   }
@@ -357,6 +394,11 @@ export class Marbler {
         tool.phase = last.phase / last.freq;
         x = reach(last);
         y = 0;
+        // Over the rim, not through it.
+        const edge = abs(cos(last.angle)) > 0.5 ? 1.7 : 0.94,
+          over = abs(x) - edge;
+        high = 0.34 * smooth(0, 0.16, over);
+        x = clamp(x, -edge - 0.3, edge + 0.3);
       }
     } else if (stage === 'draw' && this.strokes.length) {
       kind = 'needle';
@@ -390,7 +432,7 @@ export class Marbler {
       if (op.kind === 'drop') {
         const amount = op.full ? (op.amount ?? op.full * settle(t)) : op.bands;
         data.set([op.x, op.y, op.r * sqrt(op.full ? amount / op.full : settle(t))], a + 1);
-        data.set([op.style, op.seed, amount, 0], b);
+        data.set([op.style, op.seed, amount, op.set ?? 0], b);
       } else if (op.kind === 'comb') {
         data.set([cos(op.angle), sin(op.angle), op.reach], a + 1);
         data.set([op.freq, op.phase, op.sharp, reach({ ...op, t })], b);

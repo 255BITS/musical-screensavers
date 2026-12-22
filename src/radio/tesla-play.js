@@ -18,15 +18,47 @@ export class Play {
     this.y = wire.high;
     this.air = 0;
     this.seen = 0;
-    this.goal = { drawn: 0, wound: 0, gap: 0, seen: 0, giant: 0, close: 0 };
-    this.rate = { drawn: 0.8, wound: 0.9, gap: 7, seen: 2.2, giant: 0.75, close: 0.5 };
+    this.goal = {
+      drawn: 0,
+      wound: 0,
+      gap: 0,
+      seen: 0,
+      giant: 0,
+      close: 0,
+      maw: 0,
+      gold: 0,
+      moon: 0,
+      swallow: 0,
+    };
+    this.rate = {
+      drawn: 0.8,
+      wound: 0.9,
+      gap: 7,
+      seen: 2.2,
+      giant: 0.75,
+      close: 0.5,
+      maw: 2.2,
+      gold: 3,
+      moon: 0.85,
+      swallow: 0.62,
+    };
     this.giant = this.close = 0;
+    this.maw = this.gold = this.moon = this.cheer = this.surge = 0;
+    this.goldAge = this.rested = 9;
+    // How long the great cat has been away.
+    this.rest = 99;
+    this.lid = 1;
+    this.doze = 0;
+    // The great paw: where, how it leans, and whether it is there.
+    this.claw = [9, -9, 0.4, 0];
+    this.perch = this.watch = null;
+    this.cheering = 0;
+    this.glance = [0, 0];
     this.gaze = [0, 0];
     this.look = [0, 0];
     this.wink = 0;
     this.shut = 0;
     this.nextWink = 3;
-    this.flash = 0;
     this.burst = { age: 9, power: 0 };
     this.paws = Array.from({ length: 6 }, () => [0, 0, 9]);
     this.moved = 0;
@@ -75,7 +107,7 @@ export class Play {
     }
     cat.goal = poses.stand;
   }
-  *leap(x, height, seconds) {
+  *leap(x, height, seconds, to = this.ground(x)) {
     const { cat, wire } = this;
     const x0 = this.x,
       y0 = this.y,
@@ -88,12 +120,13 @@ export class Play {
     for (let t = 0; t < seconds; t += this.dt) {
       const q = Math.min(1, t / seconds);
       this.x = mix(x0, x, q);
-      this.y = mix(y0, this.ground(x), q) + 4 * height * q * (1 - q);
+      this.y = mix(y0, to, q) + 4 * height * q * (1 - q);
       cat.pitch = 0.62 * (1 - 2 * q);
       if (q > 0.72) cat.goal = poses.crouch;
       yield;
     }
     this.x = x;
+    this.y = to;
     this.air = 0;
     cat.pitch = 0;
     cat.stiff = 11;
@@ -247,61 +280,154 @@ export class Play {
     yield* this.wait(0.6);
     this.look = [0, 0];
   }
-  // It sits on a coil. The wire breaks, and the cat is the only light there is.
+  // It sits on a coil. The wire breaks, and something looks in at the window.
   *dark() {
     const { cat, wire } = this;
     const way = sign(this.x || 1);
-    yield* this.walk(way * wire.span, 1.3);
+    yield* this.walk(way * wire.span, 1.5);
     cat.face = -way;
     cat.goal = { ...poses.sit, tailA: 4.45, tailB: 0.13 };
     cat.stiff = 7;
     this.look = [0, 0];
-    this.goal.close = 0.3;
-    yield* this.wait(3.6, 2);
-    cat.face = -way;
+    this.goal.close = 0.1;
+    yield* this.wait(1.6, 0.8);
     this.goal.gap = 1;
     this.rate.gap = 6;
-    this.look = [-way, 0];
-    yield* this.wait(0.9);
+    this.look = [-way, 0.2];
+    yield* this.wait(0.5);
+    this.goal.moon = 1;
+    yield* this.wait(1.7);
+    this.look = [-way, 1];
+    yield* this.wait(1.3);
+    this.doze = 0.5;
+    yield* this.wait(1.4, 0.9);
     cat.goal = poses.crouch;
-    yield* this.wait(0.8, 0.35);
+    yield* this.wait(0.7, 0.35);
+    // Its eye goes with the jump.
     yield* this.leap(-way * wire.span, 1.25, 1.35);
+    cat.goal = { ...poses.sit, tailA: 4.45, tailB: 0.13 };
+    cat.face = way;
+    this.look = [way, 1];
+    yield* this.wait(1.1);
+    this.doze = 0.5;
+    this.goal.moon = 0;
+    yield* this.wait(0.5);
     this.rate.gap = 5;
     this.goal.gap = 0;
-    this.flash = 1;
+    this.strike();
     this.goal.close = 0;
-    yield* this.wait(0.5);
-    cat.goal = { ...poses.sit, tailA: 4.45, tailB: 0.13 };
+    yield* this.wait(0.8);
     this.look = [0, 0];
-    yield* this.wait(1.6);
+    yield* this.wait(0.8);
+  }
+  // A strong stroke lights the workshop. It comes up softly and never in a row.
+  strike() {
+    if (this.rested < 1.7) return;
+    this.rested = 0;
+  }
+  // The paw goes to a place in this many seconds.
+  *paw(to, seconds) {
+    const from = this.claw.slice();
+    for (let t = 0; t < seconds; t += this.dt) {
+      const q = smooth(0, 1, (t + this.dt) / seconds);
+      for (let i = 0; i < 3; i++) this.claw[i] = mix(from[i], to[i], q);
+      this.watch = this.claw;
+      yield;
+    }
   }
   // Is all of nature one great cat? The two coils are its eyes.
   *great() {
-    const { cat, omen, wire } = this;
+    const { cat, wire, goal } = this;
     cat.paw = null;
-    this.goal.drawn = this.goal.wound = this.goal.gap = this.goal.close = 0;
+    for (const key of ['drawn', 'wound', 'gap', 'close', 'moon']) goal[key] = 0;
+    this.rest = -20;
     this.rate.drawn = this.rate.wound = 2.5;
-    this.goal.giant = 1;
+    goal.giant = 1;
     // The great eyes follow the small cat along the wire.
-    const way = this.x > 0 ? 1 : -1;
-    yield* this.walk(1.5 * way, 1.5);
+    const way = this.met % 2 ? -1 : 1;
+    this.look = [way, 0.5];
+    yield* this.walk(1.5 * way, 1.7);
+    yield* this.walk(0.45 * way, 1.1);
+    cat.face = -way;
+    cat.goal = poses.sit;
+    this.look = [0, 0.8];
+    this.shut = 0.42;
+    yield* this.wait(0.7);
+    // A paw as large as the window comes up behind it.
+    const lean = 0.42 * way;
+    this.claw = [way * 6.4, -7.5, lean, 1];
+    this.look = [way, 0.3];
+    yield* this.paw([way * 3.9, 0.9, lean], 1.15);
+    cat.goal = poses.crouch;
+    cat.face = way;
+    yield* this.paw([way * 4.1, 1.35, lean - 0.12 * way], 0.45);
+    // It bats, and the small cat goes up on top of its head.
+    const jump = this.leap(0, 1.1, 0.95, 3.02),
+      swat = this.paw([way * 1.7, -1.35, lean + 0.35 * way], 0.3);
+    let done = false,
+      struck = false;
+    while (!done) {
+      done = jump.next().done;
+      if (swat.next().done && !struck) {
+        struck = true;
+        wire.ring = 1.7;
+        for (const s of [-0.4, 0, 0.4]) this.spark(way * 0.9 + s, wire.high);
+        this.strike();
+      }
+      if (!done) yield;
+    }
+    this.perch = 3.02;
     cat.goal = poses.sit;
     cat.face = -way;
-    this.look = [0, 0.7];
-    while (omen.value.y >= 0 && omen.value.y < 10.6) {
-      if (this.beat && this.shut <= 0 && this.giant > 0.95 && this.rng() < 0.25) this.shut = 0.42;
-      yield;
-      if (omen.value.y > 4.6 && this.x * way > 1) {
-        yield* this.walk(-1.5 * way, 0.95);
-        cat.goal = poses.sit;
-        cat.face = way;
-      }
-    }
-    this.goal.giant = 0;
-    wire.ring = 1.4;
+    this.look = [way, -1];
+    this.watch = null;
+    yield* this.paw([way * 6.2, -8.5, lean], 0.8);
+    this.claw[3] = 0;
+    this.look = [0, -0.8];
+    this.shut = 0.42;
+    yield* this.wait(0.5);
+    // Then it is hungry.
+    goal.maw = 1;
+    yield* this.wait(0.45);
+    this.rate.swallow = 0.62;
+    goal.swallow = 1;
+    yield* this.wait(1.65);
+    goal.maw = 0;
+    this.goldAge = 0;
+    goal.gold = 1;
+    this.shut = 0.42;
+    yield* this.wait(1.5);
+    // Light does not stay down.
+    yield* this.wait(0.35);
+    this.rate.swallow = 2.6;
+    this.rate.maw = 6;
+    goal.maw = 0.8;
+    goal.swallow = 0;
+    this.cheering = 1;
     this.burst = { age: 0, power: 1, fresh: true };
+    yield* this.wait(0.45);
+    goal.maw = 0;
+    this.rate.maw = 2.2;
+    yield* this.wait(0.7);
+    this.rate.gold = 0.8;
+    goal.gold = 0;
+    goal.giant = 0;
+    this.perch = null;
+    yield* this.leap(0.2 * way, 0.3, 0.8, this.ground(0.2 * way));
+    wire.ring = 1.4;
+    cat.goal = poses.sit;
+    this.look = [0, 0.4];
     yield* this.wait(1.2);
+    this.cheering = this.rest = 0;
     this.look = [0, 0];
+    yield* this.wait(0.8);
+  }
+  // Whatever was going on, it is over.
+  reset() {
+    this.claw[3] = 0;
+    this.watch = this.perch = null;
+    this.cheering = 0;
+    for (const key of ['maw', 'gold', 'swallow']) this.goal[key] = 0;
   }
   *script() {
     yield* this.arrive();
@@ -310,7 +436,7 @@ export class Play {
   *acts() {
     for (;;) {
       const act = this.act++;
-      if (act % 4 === 1) yield* this.dark();
+      if (act % 4 === 0) yield* this.dark();
       else if (act % 4 === 2) yield* this.yarn(9.5);
       else yield* this.tease(this.cast[(act >> 1) % this.cast.length]);
     }
@@ -332,27 +458,40 @@ export class Play {
     // The rare event may interrupt anything but a jump and the arrival.
     if (omen.value.y >= 0 && omen.value.z > this.met && !this.air && this.seen > 0.9) {
       this.met = omen.value.z;
+      this.reset();
       this.scene = this.interrupted();
     }
     this.scene.next();
+    if (this.hit > 0.5) this.strike();
+    this.rested += dt;
+    this.rest += dt;
+    this.surge = smooth(0, 0.22, this.rested) * Math.exp(-1.5 * Math.max(0, this.rested - 0.22));
+    this.goldAge += dt;
+    this.doze -= dt;
+    this.lid = 1 - Math.sin(Math.PI * clamp(this.doze / 0.5));
+    this.cheer += (this.cheering - this.cheer) * -Math.expm1(-(this.cheering ? 3.5 : 0.9) * dt);
     const slide = (key, now) => now + clamp(goal[key] - now, -rate[key] * dt, rate[key] * dt);
     wire.drawn = slide('drawn', wire.drawn);
     wire.ball.on = slide('wound', wire.ball.on);
     wire.gap = slide('gap', wire.gap);
     this.seen = slide('seen', this.seen);
-    this.giant = slide('giant', this.giant);
+    for (const key of ['giant', 'maw', 'gold', 'moon']) this[key] = slide(key, this[key]);
+    wire.swallow = slide('swallow', wire.swallow);
     this.close += (goal.close - this.close) * -Math.expm1(-1.1 * dt);
-    this.flash *= Math.exp(-3.2 * dt);
     this.burst.age += dt;
     this.shut -= dt;
     for (const p of this.paws) p[2] += dt;
-    if (!this.air) this.y = this.ground(this.x);
+    if (!this.air) this.y = this.perch ?? this.ground(this.x);
     wire.sag[0] = this.x;
-    const heavy = this.air ? 0 : this.seen;
+    const heavy = this.air || this.perch ? 0 : this.seen;
     wire.sag[1] += (heavy - wire.sag[1]) * -Math.expm1(-9 * dt);
     wire.step(dt, this.hit);
     // The eyes find what the cat is thinking about, and shut now and then.
     for (let i = 0; i < 2; i++) this.gaze[i] += (this.look[i] - this.gaze[i]) * -Math.expm1(-7 * dt);
+    // The great one looks at the paw, or else at the small cat.
+    const [sx, sy] = this.watch ?? [this.x, this.y];
+    const wish = [sx, clamp((sy - 0.9) / 1.6, -1, 1)];
+    for (let i = 0; i < 2; i++) this.glance[i] += (wish[i] - this.glance[i]) * -Math.expm1(-6 * dt);
     this.nextWink -= dt;
     if (this.nextWink < 0) {
       this.nextWink = 2.2 + 3.5 * this.rng();
@@ -360,7 +499,8 @@ export class Play {
     }
     this.wink = Math.max(0, this.wink - 4.5 * dt);
     cat.blink = Math.sin(Math.PI * this.wink) ** 2;
-    const under = (dx) => (this.air ? 0 : (this.ground(this.x + LENGTH * dx) - this.y) / LENGTH);
+    const under = (dx) =>
+      this.air || this.perch ? 0 : (this.ground(this.x + LENGTH * dx) - this.y) / LENGTH;
     cat.step(dt, this.moved / LENGTH, under);
     for (const i of cat.steps) {
       const b = 4 * (3 + 4 * i + 3);

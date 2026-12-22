@@ -18,10 +18,10 @@ const bump = (a, b, c, d, x) => smooth(a, b, x) * (1 - smooth(c, d, x));
 
 // Horizon, height, sunlight, shade; where the sun stands and how large; how the coat is dyed.
 const evenings = [
-  { airs: [0xffb466, 0x3f7fc4, 0xffa040, 0x36507a], sun: [0.34, 0.17, -1, 0.034] },
-  { airs: [0xff8f78, 0x4a4fa8, 0xff7a48, 0x46407c], sun: [-0.42, 0.13, -1, 0.04] },
-  { airs: [0xf2e0a0, 0x3aa0b8, 0xffd884, 0x3c6470], sun: [-0.3, 0.2, -1, 0.032] },
-  { airs: [0x5c74a8, 0x101a42, 0xb4c8f4, 0x24304e], sun: [0.4, 0.2, -1, 0.036] },
+  { airs: [0xffb052, 0x3f86c8, 0xff9a34, 0x4a4a68], sun: [0.34, 0.16, -1, 0.045] },
+  { airs: [0xff9444, 0x4a5aa8, 0xff7a2c, 0x5a4460], sun: [-0.4, 0.13, -1, 0.052] },
+  { airs: [0xffd880, 0x3fa0b8, 0xffbe50, 0x4a6060], sun: [-0.3, 0.19, -1, 0.04] },
+  { airs: [0xff7c38, 0x1c3470, 0xff8436, 0x34345c], sun: [0.4, 0.12, -1, 0.06] },
 ];
 const lions = [
   { rays: [0xe86a00, 0xffb400, 0xffe04a], furs: [0xe2a650, 0x6e3410], iris: 0xf0a020 },
@@ -36,49 +36,53 @@ const lilies = [
 // comes, or for a moment at most.
 const plays = {
   lion: {
-    length: 42,
-    cues: [7.2, 18, 23.2, 30],
-    awake: [8.5, 16.5],
+    length: 38,
+    cues: [7, 13, 16.6, 22.2],
+    awake: [8, 12.6],
     at(T) {
-      const shut = bump(18, 19.8, 20.2, 21.8, T),
-        first = ramp(4.6, 7.2, T) * (1 - ramp(18, 19.7, T)),
-        second = ramp(20.6, 22.6, T);
-      const itch = bump(27.6, 29.9, 30.02, 30.2, T),
-        pop = bump(30.02, 30.12, 30.4, 31.2, T);
+      const shut = bump(13, 14.6, 15, 16.4, T),
+        first = ramp(4.6, 7, T) * (1 - ramp(13, 14.6, T)),
+        second = ramp(15.3, 17.1, T);
+      const itch = bump(19.8, 22.1, 22.22, 22.4, T),
+        pop = bump(22.22, 22.32, 22.6, 23.4, T);
       return {
         open: ramp(-1.2, 2.4, T) * (1 - shut),
         out: max2(first, second),
-        // Bald, it feels a stubble grow, then a crew cut.
-        rays: 1 - ramp(19.9, 20.8, T) + 0.3 * ramp(33.4, 34.6, T) + 0.7 * ramp(37.4, 40, T),
-        wither: ramp(18.2, 20.2, T) * (1 - smooth(31, 32, T)),
-        clock: ramp(20.1, 22.3, T),
-        clockThere: T > 19.6 ? ramp(19.6, 20.4, T) : 0,
-        blow: T > 30.05 ? T - 30.05 : 0,
+        // Bald, it feels a stubble grow, then all of it.
+        rays: 1 - ramp(14.7, 15.5, T) + 0.3 * ramp(28.4, 29.4, T) + 0.7 * ramp(30.4, 32.8, T),
+        wither: ramp(13.2, 15, T) * (1 - smooth(24, 25, T)),
+        clock: ramp(15, 17, T),
+        clockThere: T > 14.4 ? ramp(14.4, 15.2, T) : 0,
+        blow: T > 22.25 ? T - 22.25 : 0,
         lids:
-          bump(7.2, 7.8, 17.6, 18.5, T) +
-          bump(23.2, 23.9, 40, 41, T) * (1 - 0.72 * itch) * (1 - pop) +
-          0.3 * bump(30.7, 31, 33.2, 34, T),
+          bump(6.8, 7.4, 12.6, 13.4, T) +
+          bump(17, 17.6, 40, 41, T) * (1 - 0.72 * itch) * (1 - pop) +
+          0.3 * bump(22.9, 23.2, 25, 26, T),
         itch,
         pop,
-        yawn: 0.95 * pop + 0.55 * bump(28.2, 28.6, 28.8, 29.2, T) + 0.7 * bump(29.2, 29.7, 29.9, 30.05, T),
-        bee: T > 23.4 && T < 38 ? T - 23.4 : -1,
-        crown: bump(31.6, 32.3, 34.4, 35, T),
-        smile: 0.8 * bump(35, 35.8, 41, 42, T) + 0.5 * bump(9, 11, 17, 18, T),
-        rise: ramp(37.4, 41.8, T),
+        yawn: 0.95 * pop + 0.55 * bump(20.4, 20.8, 21, 21.4, T) + 0.7 * bump(21.4, 21.9, 22.1, 22.25, T),
+        bee: T > 15.6 && T < 30 ? T - 15.6 : -1,
+        crown: bump(23.6, 24.2, 25.6, 26.1, T),
+        // Every seed that comes down is a small lion.
+        young: T > 23.2 ? T - 25.2 : -9,
+        smile: 0.8 * bump(26.6, 27.4, 37, 38, T) + 0.5 * bump(8.5, 10, 12.6, 13.4, T),
+        rise: ramp(33.6, 37.8, T),
         shot:
           T < 4
             ? 'field'
-            : T < 17.6
+            : T < 12.8
               ? 'face'
-              : T < 27.4
+              : T < 19.6
                 ? 'side'
-                : T < 30
+                : T < 22.2
                   ? 'near'
-                  : T < 33
+                  : T < 23.6
                     ? 'gust'
-                    : T < 37.4
+                    : T < 25.4
                       ? 'bare'
-                      : 'sky',
+                      : T < 33.6
+                        ? 'cubs'
+                        : 'sky',
       };
     },
   },
@@ -102,6 +106,7 @@ const plays = {
         yawn,
         bee: T > 9 && T < 17 ? T + 30 : -1,
         crown: 0,
+        young: -9,
         smile: 0.7 * bump(8, 10, 16, 16.6, T),
         rise: ramp(20.8, 24.8, T),
         shot: T < 5 ? 'low' : T < 11 ? 'face' : T < 20.8 ? 'side' : 'dusk',
@@ -123,7 +128,8 @@ const shots = {
   low: [[3.2, -2.2, 14.6], [0.1, 0.1, 0], 32],
   bare: [[1.3, 0.5, 9.4], [0, 0.3, 0], 27],
   sky: [[-1.5, 0.4, 16.5], [8, 8.2, 0], 38],
-  all: [[0, 1.5, 17.5], [0, 0.35, -8], 39],
+  cubs: [[1.2, -0.2, 14.8], [0, -0.95, 0], 34],
+  all: [[0, 4, 15.5], [0, 0.25, -8], 42],
 };
 
 export const vault = gradual(function* (models, seed) {
@@ -171,6 +177,10 @@ export const vault = gradual(function* (models, seed) {
     howl: uniform(0),
     clock_: uniform(new T.Vector4(0, 0, 0, 1080)),
     wake: uniform(new T.Vector4()),
+    wave: uniform(-9),
+    call: uniform(new T.Vector4(0, 0, 0, 0)),
+    sprout: uniform(0),
+    room: uniform(0),
     // The clocks of the others, that have to grow again.
     again: uniform(1),
     stems: uniform([0, 1, 2, 3].map(() => new T.Vector4(0, 0, 0, 1))),
@@ -178,6 +188,7 @@ export const vault = gradual(function* (models, seed) {
     hum: uniform(0),
   };
   Object.assign(u, own);
+  yield;
   const both = { side: T.DoubleSide, forceSinglePass: true };
   const add = (geometry, vertex, fragment, order, more = both) => {
     const mesh = noCull(geometry, shader(u, vertex, fragment, more), order);
@@ -219,31 +230,34 @@ export const vault = gradual(function* (models, seed) {
   const stand = new Float32Array(4 * G.herd),
     habit = new Float32Array(4 * G.herd),
     herds = [];
-  const land = (x, z) => G.ground + 0.55 * sin(x * 0.11 + 1) * sin(z * 0.09) + 0.035 * Math.max(0, -z - 10);
+  const land = (x, z) => G.ground + 0.55 * sin(x * 0.11 + 1) * sin(z * 0.09) + 0.13 * Math.max(0, -z - 8);
   for (let i = 0; i < G.herd; i++) {
     const k = (i + 0.5) / G.herd,
-      z = -5 - 34 * k ** 1.2,
-      wide = 9 - 0.72 * z;
+      z = 1.6 - 38 * k ** 1.2,
+      wide = 9 - 0.66 * z;
     let x = ((i * 0.618034 + 0.31 * v[6]) % 1) * 2 - 1;
     x = (x < -1 ? x + 2 : x) * wide;
-    const size = 0.45 + 0.5 * rng() ** 1.5,
-      tall = 2.9 + 2.3 * rng() + 0.7 * smooth(-6, -2, z),
+    let size = (0.5 + 0.5 * rng() ** 1.5) * (z > -3 ? 0.8 : 1);
+    const tall = 2.6 + 1.9 * rng(),
       seen = (j) => {
-        const d = 17.5 - stand[4 * j + 2];
-        return [stand[4 * j] / d, (stand[4 * j + 1] - 1.5) / d, stand[4 * j + 3] / d];
+        const d = 15.5 - stand[4 * j + 2];
+        return [stand[4 * j] / d, (stand[4 * j + 1] - 4) / d, stand[4 * j + 3] / d];
       };
-    // No face stands before another, as we see them.
-    for (let tries = 0; tries < 40; tries++) {
-      if (z > -13 && abs(x) < 4.4) x += (x < 0 ? -1 : 1) * 4.4;
-      const at = [x / (17.5 - z), (land(x, z) + tall - 1.5) / (17.5 - z), size / (17.5 - z)];
-      let free = true;
+    // No face stands before another, as we see them, and none before the first of them.
+    let free = false;
+    for (let tries = 0; tries < 60 && !free; tries++) {
+      if (tries) x = wrap(x + 0.618034 * wide + wide, 2 * wide) - wide;
+      const near = z > 0 ? 5.4 : z > -13 ? 4.4 : 0;
+      if (abs(x) < near) x = (x < 0 ? -1 : 1) * (near + 0.35 * abs(x));
+      const d = 15.5 - z,
+        at = [x / d, (land(x, z) + tall - 4) / d, size / d];
+      free = Math.hypot(at[0], at[1] + 0.26) > 0.17 + 1.6 * at[2];
       for (let j = 0; j < i && free; j++) {
         const [a, b, r] = seen(j);
-        free = Math.hypot(a - at[0], b - at[1]) > (tries < 25 ? 2 : 1.3) * (at[2] + r);
+        free = Math.hypot(a - at[0], b - at[1]) > (tries < 30 ? 2 : 1.4) * (at[2] + r);
       }
-      if (free) break;
-      x = wrap(x + 0.618034 * wide + wide, 2 * wide) - wide;
     }
+    if (!free) size = 0.001;
     stand.set([x, land(x, z) + tall, z, size], 4 * i);
     habit.set(
       [0.9 * (rng() - 0.5) - 0.02 * x, -0.12 + 0.25 * (rng() - 0.5), i % 3 === 1 ? 1 : 0, rng()],
@@ -252,16 +266,42 @@ export const vault = gradual(function* (models, seed) {
     herds.push(new T.Vector4().fromArray(stand, 4 * i), new T.Vector4().fromArray(habit, 4 * i));
   }
   u.herds = uniform(herds);
-  const crowd = (base, per) => {
-    const g = many(base, G.herd * per);
-    g.setAttribute('stand', new T.InstancedBufferAttribute(stand, 4, false, per));
-    g.setAttribute('habit', new T.InstancedBufferAttribute(habit, 4, false, per));
+  const crowd = (base, per, at = stand, how = habit) => {
+    const g = many(base, (at.length / 4) * per);
+    g.setAttribute('stand', new T.InstancedBufferAttribute(at, 4, false, per));
+    g.setAttribute('habit', new T.InstancedBufferAttribute(how, 4, false, per));
     return g;
   };
   const low = yield* lion(false);
   const pride = add(crowd(low.skin, 1), G.skinVertex, G.skinFragment, 0, { ...both, defines: { HERD: 1 } });
   add(crowd(blade(2, 5), G.rough), G.rayVertex, G.rayFragment, 0, { ...both, defines: { HERD: 1 } });
   add(crowd(blade(1, 8), 1), G.herdStemVertex, G.herdStemFragment, 0);
+  // The young ones, who only come when the seeds have been sown. x, height, z, size.
+  const places = [
+    [-2.7, -2.35, 0.9, 0.52],
+    [2.75, -2.05, 0.4, 0.57],
+    [0.35, -3.1, 1.9, 0.44],
+    [-5.0, -1.75, -0.8, 0.55],
+    [5.3, -2.75, 1.0, 0.48],
+    [-6.2, -3.3, 1.6, 0.42],
+    [6.9, -1.35, -1.8, 0.52],
+    [-8.4, -2.0, -1.4, 0.5],
+  ].map(([x, y, z, r]) => [side * x + 0.3 * (rng() - 0.5), y + 0.35 * (rng() - 0.5), z, r]);
+  const cubStand = new Float32Array(places.flat()),
+    cubHabit = new Float32Array(
+      places.flatMap((_, i) => [0.5 * (rng() - 0.5), -0.16 + 0.1 * (rng() - 0.5), 0, (i + 0.4 * rng()) / 8]),
+    );
+  const young = [
+    [crowd(parts.skin, 1, cubStand, cubHabit), G.skinVertex, G.skinFragment],
+    [crowd(blade(2, 6), G.rough, cubStand, cubHabit), G.rayVertex, G.rayFragment],
+    [crowd(blade(1, 8), 1, cubStand, cubHabit), G.herdStemVertex, G.herdStemFragment],
+  ].map(([g, vertex, fragment]) => {
+    const own_ = { ...u, wake: own.call };
+    const mesh = noCull(g, shader(own_, vertex, fragment, { ...both, defines: { HERD: 1, CUB: 1 } }), 0);
+    mesh.visible = false;
+    w.scene.add(mesh);
+    return mesh;
+  });
   yield;
   scatter(
     w,
@@ -270,11 +310,51 @@ export const vault = gradual(function* (models, seed) {
     {
       glow: false,
       order: 4,
-      code: `uniform vec3 airs[4];uniform float again;uniform vec4 wake,herds[${2 * G.herd}];
+      code: `uniform vec3 airs[4];uniform float again,room;uniform vec4 wake,herds[${2 * G.herd}];
     vec3 haze(vec3 c,vec3 p){return mix(c,airs[0]*.8,.5*(1.-exp(-.02*max(0.,8.-p.z))));}`,
       fragment: G.puffFragment,
     },
   );
+  // The nearest of them have real fur: every third hair of the first one.
+  const down = new T.InstancedBufferGeometry(),
+    hairs = parts.coat.attributes.foot.data,
+    { stride } = hairs,
+    few = Math.floor(hairs.count / 3),
+    rows = new Float32Array(few * stride);
+  for (let i = 0; i < few; i++)
+    rows.set(hairs.array.subarray(3 * i * stride, (3 * i + 1) * stride), i * stride);
+  const sparse = new T.InstancedInterleavedBuffer(rows, stride);
+  down.index = parts.coat.index;
+  down.setAttribute('position', parts.coat.attributes.position);
+  for (const [name, a] of Object.entries(parts.coat.attributes))
+    if (name !== 'position')
+      down.setAttribute(name, new T.InterleavedBufferAttribute(sparse, a.itemSize, a.offset));
+  down.instanceCount = few;
+  const fluffy = (one, defines, more) => {
+    const mesh = noCull(
+      down,
+      shader(
+        { ...u, ...more, stand: uniform(one[0]), habit: uniform(one[1]) },
+        G.coatVertex,
+        G.coatFragment,
+        {
+          ...both,
+          defines: { HERD: 1, ONE: 1, ...defines },
+        },
+      ),
+      0,
+    );
+    mesh.visible = false;
+    w.scene.add(mesh);
+    return mesh;
+  };
+  const vec = (list, i) => new T.Vector4().fromArray(list, 4 * i);
+  for (let i = 0; i < places.length; i++)
+    young.push(fluffy([vec(cubStand, i), vec(cubHabit, i)], { CUB: 1 }, { wake: own.call }));
+  const front = [];
+  for (let i = 0; i < G.herd && front.length < 9; i++)
+    if (!herds[2 * i + 1].z) front.push(fluffy([herds[2 * i], herds[2 * i + 1]]));
+  yield;
   const insect = beeMesh();
   const bee = [
     add(insect.body, G.beeVertex, G.beeFragment, 0),
@@ -307,7 +387,7 @@ export const vault = gradual(function* (models, seed) {
     view = null,
     regrow = -9,
     dyed = -1;
-  const calls = { roar: 9 };
+  const calls = { roar: 9, count: 0 };
   w.simulations.push((dt) => {
     last = { ...now };
     const { response, drive, mid } = w.meter;
@@ -324,7 +404,7 @@ export const vault = gradual(function* (models, seed) {
     } else if (cue !== undefined && !struck && held < 1.1) held += dt;
     else {
       held = 0;
-      when += dt * (still ? 0.7 : 0.9 + 0.3 * drive);
+      when += dt * (still ? 0.7 : 1 + 0.3 * drive);
     }
     if (when > play.length) {
       life++;
@@ -338,6 +418,7 @@ export const vault = gradual(function* (models, seed) {
     const go = (key, goal, rate) => (now[key] += (goal - now[key]) * -expm1(-rate * dt));
     if (struck) {
       now.stir = Math.min(1, now.stir + 0.55);
+      calls.count++;
       now.sway += (rng() - 0.5) * 0.3;
       target = [1.3 * (rng() - 0.5), 0.7 * (rng() - 0.45)];
       if (awake && hit > 0.42 && calls.roar > 3.2) calls.roar = 0;
@@ -406,9 +487,20 @@ export const vault = gradual(function* (models, seed) {
       heads = party > 0 ? smooth(1.4, 4.6, show) * (1 - smooth(13.6, 15.6, show)) : 0,
       gust = Math.max(0, show - 9.7);
     own.wake.value.set(heads, gust, Math.max(roarAll, bump(9.6, 9.75, 10.1, 10.6, show)), time);
+    own.wave.value = party > 0 ? show - 6.2 : -9;
+    for (const mesh of young) mesh.visible = s.young >= 0;
+    own.sprout.value = Math.max(0, s.young);
+    own.room.value = ramp(-2, 0.4, s.young) * (1 - s.rise);
+    own.call.value.set(
+      ramp(1.1, 2.6, s.young),
+      calls.count,
+      s.young > 3.2 ? clamp(1.3 * lerp('stir') + 0.5 * lerp('jaw')) : 0,
+      time,
+    );
     if (party > 0) regrow = w.time + (show < 9 ? -9 : 0);
     own.again.value = smooth(1, 6, w.time - regrow) + (party > 0 && show > 9 ? 1 : 0);
     pride.visible = heads > 0.001;
+    for (const mesh of front) mesh.visible = pride.visible;
 
     const roar = Math.max(lerp('roar') * (party > 0 ? 0 : 1), 0.9 * roarAll);
     own.life.value.set(s.open, s.out, s.rays * (1 - tiger), clamp(lerp('stir') * 0.6 + roar) * s.open);
@@ -428,15 +520,22 @@ export const vault = gradual(function* (models, seed) {
     const x = 0.16 * sin(0.45 * time + v[7]) + 0.35 * lerp('sway'),
       y = 0.07 * sin(0.8 * time) - 0.07 * lerp('nod') - 0.3 * s.pop;
     const yaw = 0.24 * sin(0.33 * time + v[6]) * (1 - s.itch) + 0.25 * lerp('gx') * awake,
-      pitch = -0.05 + 0.09 * lerp('nod') * awake + kick - 0.16 * roar - 0.2 * s.crown + 0.1 * (1 - s.out),
+      pitch =
+        -0.05 +
+        0.09 * lerp('nod') * awake +
+        kick -
+        0.16 * roar -
+        0.2 * s.crown +
+        0.14 * bump(1, 2, 5.6, 7, s.young) +
+        0.1 * (1 - s.out),
       roll = wind + 0.14 * lerp('sway') + 0.09 * sin(0.5 * time) * awake;
     turnBy.set(pitch, yaw, roll);
     const sizeOf = tiger ? 1.02 : 1.06;
     own.bed.value.makeRotationFromEuler(turnBy).scale(p3.setScalar(sizeOf)).setPosition(x, y, 0);
     // The head waits behind the disc, small and in the dark.
     const out = s.out,
-      back = tiger ? mix(-1.25, 0.2, out) : mix(-1.5, 0, out),
-      grown = tiger ? mix(0.42, 1.12, out) : mix(0.5, 1.2, out);
+      back = tiger ? mix(-1.25, 0.2, out) : mix(-1.25, 0, out),
+      grown = tiger ? mix(0.42, 1.12, out) : mix(0.8, 1.2, out);
     own.head.value.copy(own.bed.value).multiply(mat.makeScale(grown, grown, grown).setPosition(0, 0, back));
     const hidden = out < 0.004;
     face.forEach((mesh) => (mesh.visible = !hidden));
@@ -458,7 +557,7 @@ export const vault = gradual(function* (models, seed) {
     bee.forEach((mesh) => (mesh.visible = visit));
     const goal = p3.set(3.2 * lerp('gx'), 2.2 * lerp('gy') + 0.3, 7);
     if (visit) {
-      const near = kind === 'lion' ? ramp(1.4, 3.9, b) : 0,
+      const near = kind === 'lion' ? ramp(1.6, 3.9, b) : 0,
         off = kind === 'lion' ? smooth(6.62, 8.6, b) : 0;
       const far = 1 - near,
         q = 1.25 * b;
@@ -471,7 +570,7 @@ export const vault = gradual(function* (models, seed) {
       );
       if (kind === 'lion') {
         const gone = smooth(9.5, 13, b);
-        beeSpot.x += 9 * gone;
+        beeSpot.x += 9 * gone + 7 * side * (1 - smooth(0, 1.8, b));
         beeSpot.y += 4 * gone;
       } else {
         const come = smooth(39, 41, b) * (1 - smooth(45, 47, b));
@@ -492,6 +591,7 @@ export const vault = gradual(function* (models, seed) {
       goal.copy(beeSpot).applyMatrix4(mat.copy(own.head.value).invert());
       if (goal.z < 1.0) goal.z = 1.0;
     }
+    if (s.young > 0) goal.lerp(p3.set(1.6 * lerp('gx'), -2.6, 4.5), bump(1, 2, 5.6, 7, s.young));
     if (s.crown > 0) goal.lerp(p3.set(0.25, 5, 3.4), s.crown);
     if (party > 0) goal.lerp(p3.set(3.4 * sin(0.9 * show), 0.2, 5), bump(2, 3, 6, 7, show));
     own.look.value.copy(goal);

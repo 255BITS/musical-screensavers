@@ -3,6 +3,11 @@ import { listen, Phrase } from '../score.js';
 import { silence } from '../audio.js';
 import { names, families, pieces } from './catalog.js';
 
+// How long a visit lasts, in seconds: time for a story and its set piece. A
+// set piece that began late may keep the scene for this much longer.
+export const stay = [45, 75];
+export const patience = 65;
+
 const groups = families.map((f) => names.filter((n) => pieces[n][0] === f));
 const affinity = names.map((name) => {
   const group = groups.findIndex((g) => g.includes(name));
@@ -90,7 +95,7 @@ export class Playlist {
       start: 0,
       visits: 1,
       seed: Math.floor(rng() * 4294967296),
-      length: mix(27.5, 52.5, clamp(0.5 + 0.48 * score[8])),
+      length: mix(...stay, clamp(0.5 + 0.48 * score[8])),
       fade: mix(2.28, 3.16, clamp(0.5 + 0.48 * score[9])),
     };
   }
@@ -117,7 +122,7 @@ export class Playlist {
     this.entries = [this.outgoing, this.current, this.upcoming].filter(Boolean);
     return true;
   }
-  advance(time, music = silence, ready = true) {
+  advance(time, music = silence, ready = true, holding = false) {
     if (time < this.time) throw Error('Simulation time must move forward');
     const dt = time - this.time;
     this.time = time;
@@ -139,6 +144,8 @@ export class Playlist {
     }
     // The current world keeps advancing until its successor can draw.
     if (!ready) return false;
+    // Nobody leaves in the middle of a set piece, unless asked to.
+    if (holding && !this.requested && wait < patience) return false;
     // Cut near a transient, with a short deadline even in silence.
     if (!this.requested && (wait < -1.5 || (wait < (music.level > 0.04 ? 1.23 : 0) && music.beat < 0.28)))
       return false;
