@@ -1,364 +1,368 @@
-import { clamp, mix, random, shuffled, smooth } from '../../random.js';
+import { clamp, random, smooth } from '../../random.js';
 import { haze, room, stage } from './studio.js';
 
-// The old picture stands still, then the camera walks round it: it was painted
-// on hundreds of splinters, balls and rods hanging at very different depths and
-// only made a picture from that one spot. From the far end of the walk the same
-// splinters line up into the new one.
+// The old picture stands still, then we step aside: it was painted on some
+// hundred panes of glass that hang at very different depths and only make a
+// picture from that one spot. The panes swarm together into a butterfly. It
+// claps its wings, and when they open they are painted with the next picture.
+// It bursts, the panes hang in the air again, and as we step back to the one
+// right spot they snap together into the new world.
 //
-// The walk is an arc about an upright axis. A plane through both ends of it cuts
-// either frame in a straight line, so the frames are ruled into the same rows
-// and any cell of a row in one can be the same splinter as any cell of that row
-// in the other: two rays in a plane always meet. Each splinter is a wedge with
-// corners L, M, R. LM fills its cell of the old frame, MR its cell of the new,
-// and each end of the walk sees the other face only from behind.
-const swing = 1.3,
-  rows = 9,
-  columns = 13,
-  balls = 34,
-  beads = 190;
+// Every pane is a cell of one grid. The middle column is the body, the columns
+// beside it are the wings, the upper rows the fore wings and the lower ones the
+// hind wings, so the picture on the wings is still in order.
+const degrees = Math.PI / 180;
+const fore = [1.47, 1.4, 1.22, 1.06, 1.02],
+  hind = [0.98, 1.06, 1.0, 1.27, 0.86];
+const waist = [0.02, 0.062, 0.07, 0.098, 0.085, 0.062, 0.055, 0.04, 0.012];
+const table = (list, v) => {
+  const x = clamp(v, 0, 1) * (list.length - 1),
+    i = Math.min(list.length - 2, Math.floor(x));
+  return list[i] + (list[i + 1] - list[i]) * (x - i);
+};
 
-// Uneven cuts along a row, some of them slanted, some meeting in a point.
-function cuts(rng, half, n) {
-  const widths = Array.from({ length: n }, () => 0.35 + rng() ** 1.6 * 1.5);
-  const total = widths.reduce((a, b) => a + b);
-  const list = [[-half, -half]];
-  let x = -half;
-  for (let i = 0; i < n - 1; i++) {
-    x += (2 * half * widths[i]) / total;
-    const next = (2 * half * widths[i + 1]) / total,
-      slack = 0.46 * Math.min((2 * half * widths[i]) / total, next);
-    const lean = (rng() < 0.5 ? -1 : 1) * slack * (0.35 + 0.65 * rng());
-    list.push([x - lean, x + lean]);
-  }
-  list.push([half, half]);
-  return list;
+// Where the wing has the point u (body to margin), v (front to back).
+function wing(u, v, back) {
+  const angle = back ? -13 - 72 * v : 54 - 64 * v;
+  const bow = back ? 0 : 15 * (1 - v) * Math.sin(Math.PI * u);
+  const a = (angle + bow) * degrees,
+    r = table(back ? hind : fore, v) * (0.09 + 0.91 * u ** 0.85);
+  return [0.075 + r * Math.cos(a), (back ? 0.03 : 0.08) + r * Math.sin(a)];
 }
 
-export class Splinters {
-  // Lengths are in plane units at the pivot, which is the origin.
-  constructor(ax, ay, salt, hand, tilt) {
-    const rng = random(Math.floor(salt * 1e5));
-    Object.assign(this, { rng, hand, tilt, position: [], normal: [], face: [] });
-    this.focal = 2.5 * Math.max(ax, ay);
-    const c = Math.cos(tilt),
-      s = Math.sin(tilt);
-    this.half = Math.abs(ax * c) + Math.abs(ay * s);
-    this.pole = this.focal / Math.tan(swing / 2);
-    this.steep = 0;
-    for (const [x, y] of [
-      [ax, ay],
-      [ax, -ay],
-      [-ax, ay],
-      [-ax, -ay],
-    ])
-      this.steep = Math.max(this.steep, Math.abs(c * y - s * x) / (this.pole - (c * x + s * y)));
-    this.eyes = [-1, 1].map((side) => this.eye(side * 0.5 * swing));
-    this.cut();
-    this.scatter();
-  }
-  eye(angle) {
-    return [this.focal * Math.sin(angle) * this.hand, 0, this.focal * Math.cos(angle)];
-  }
-  // Where the ray through x in the old frame meets the ray through y in the
-  // new one, in row m.
-  meet(x, y, m) {
-    const { focal, pole, hand } = this;
-    const a = swing / 2,
-      c = Math.cos(a),
-      s = Math.sin(a);
-    // Directions of the two rays on the floor, seen from above.
-    const ux = x * c + focal * s,
-      uz = x * s - focal * c,
-      vx = y * c - focal * s,
-      vz = -y * s - focal * c;
-    const t = (2 * focal * s * vz) / (ux * vz - uz * vx);
-    return [hand * (-focal * s + t * ux), t * m * (pole - x), focal * c + t * uz];
-  }
-  cut() {
-    const { rng, half, pole, steep } = this;
-    const across = half > 1.4 ? columns : Math.round(columns * 0.62),
-      along = half > 1.4 ? rows : Math.round(rows * 1.5);
-    const levels = Array.from({ length: along + 1 }, (_, i) => {
-      const loose = i && i < along ? 0.55 * (rng() - 0.5) : 0;
-      return steep * ((2 * (i + loose)) / along - 1);
-    });
-    // A cut is straight in the picture. Find it on a line between two rows.
-    const at = ([low, high], a, b, m, side) => {
-      const y0 = a * (pole - side * low),
-        y1 = b * (pole - side * high);
-      // y0+(y1-y0)k = m(pole-side(low+(high-low)k))
-      const k = (m * (pole - side * low) - y0) / (y1 - y0 + m * side * (high - low));
-      return low + (high - low) * k;
-    };
-    for (let i = 0; i < along; i++) {
-      const a = levels[i],
-        b = levels[i + 1],
-        mid = mix(a, b, 0.35 + 0.3 * rng());
-      const lists = [1, -1].map((side) => {
-        const list = cuts(rng, half, across);
-        const small = shuffled([...Array(across).keys()], rng).slice(0, Math.round(across * 0.45));
-        const parts = [[], [], []];
-        for (let j = 0; j < across; j++) {
-          const [l, r] = [list[j], list[j + 1]];
-          if (small.includes(j)) {
-            const lm = at(l, a, b, mid, side),
-              rm = at(r, a, b, mid, side);
-            parts[1].push([l[0], lm, r[0], rm]);
-            parts[2].push([lm, l[1], rm, r[1]]);
-          } else parts[0].push([l[0], l[1], r[0], r[1]]);
-        }
-        return parts;
-      });
-      const bands = [
-        [a, b],
-        [a, mid],
-        [mid, b],
+// The panes: `home` is the outline in the old and new frames, `wings` the same
+// corners in the butterfly, `part` 0 for the body, 1 fore wing, 2 hind wing.
+export function panes(ax, ay, salt) {
+  const rng = random(Math.floor(salt * 1e5));
+  const upright = ay > ax;
+  const across = upright ? 9 : 13,
+    down = upright ? 12 : 8,
+    middle = (across - 1) / 2;
+  const grid = Array.from({ length: down + 1 }, (_, j) =>
+    Array.from({ length: across + 1 }, (_, i) => {
+      const loose = (n, size) => (n && size ? 0.62 * (rng() - 0.5) : 0);
+      return [
+        ax * ((2 * (i + loose(i, i < across))) / across - 1),
+        ay * (1 - (2 * (j + loose(j, j < down))) / down),
       ];
-      for (let k = 0; k < 3; k++) {
-        const there = shuffled(lists[1][k], rng);
-        lists[0][k].forEach((cell, j) => this.wedge(cell, there[j], bands[k]));
-      }
+    }),
+  );
+  const list = [];
+  for (let j = 0; j < down; j++)
+    for (let i = 0; i < across; i++) {
+      const back = j >= down / 2,
+        side = Math.sign(i - middle);
+      const place = (ci, cj) => {
+        const v = cj / down;
+        if (!side) return [(ci - middle - 0.5) * 2 * table(waist, v), 0.45 - 1.12 * v];
+        const u = (side > 0 ? ci - middle - 1 : middle - ci) / middle;
+        const [x, y] = wing(u, 2 * v - (back ? 1 : 0), back);
+        return [side * x, y];
+      };
+      // Counter-clockwise from the lower left.
+      let corners = [
+        [i, j + 1],
+        [i + 1, j + 1],
+        [i + 1, j],
+        [i, j],
+      ];
+      const cells = [];
+      if (side && rng() < 0.2) {
+        const turn = rng() < 0.5 ? 1 : 0;
+        corners = [...corners.slice(turn), ...corners.slice(0, turn)];
+        cells.push([0, 1, 2], [0, 2, 3]);
+      } else cells.push([0, 1, 2, 3]);
+      for (const cell of cells)
+        list.push({
+          part: side ? (back ? 2 : 1) : 0,
+          home: cell.map((n) => grid[corners[n][1]][corners[n][0]]),
+          wings: cell.map((n) => place(...corners[n])),
+          dice: [rng(), rng(), rng()],
+        });
     }
-  }
-  wedge(old, next, [a, b]) {
-    // Closed like a leaf, or open like a tent that shows both pictures at once.
-    const open = 0.25 + 0.75 * this.rng();
-    const [l, m, r] = [[], [], []];
-    [a, b].forEach((row, i) => {
-      const x0 = old[i],
-        x1 = old[i + 2],
-        y0 = next[i],
-        y1 = next[i + 2];
-      l.push(this.meet(x0, mix(y1, y0, open), row));
-      m.push(this.meet(x1, y0, row));
-      r.push(this.meet(mix(x0, x1, open), y1, row));
-    });
-    const loose = this.rng();
-    this.leaf(l, m, 0, loose);
-    this.leaf(m, r, 1, loose);
-  }
-  leaf([a, b], [c, d], side, loose) {
-    this.triangle(
-      [a, c, d],
-      [
-        [0, 0],
-        [1, 0],
-        [1, 1],
-      ],
-      side,
-      loose
-    );
-    this.triangle(
-      [a, d, b],
-      [
-        [0, 0],
-        [1, 1],
-        [0, 1],
-      ],
-      side,
-      loose
-    );
-  }
-  triangle([a, b, c], corners, side, loose) {
-    const u = b.map((v, i) => v - a[i]),
-      v = c.map((v, i) => v - a[i]);
-    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const size = Math.hypot(...n);
-    if (size < 1e-9) return;
-    const eye = this.eyes[side];
-    const facing = n.reduce((sum, v, i) => sum + v * (eye[i] - a[i]), 0) < 0 ? -1 : 1;
-    [a, b, c].forEach((p, i) => {
-      this.position.push(...p);
-      this.normal.push(...n.map((v) => (facing * v) / size));
-      this.face.push(...corners[i], side, loose);
+  return list;
+}
+const middleOf = (ring) => [0, 1].map((k) => ring.reduce((sum, p) => sum + p[k], 0) / ring.length);
+
+// Triangles: a front, a back and the edge between them for every pane.
+function build(list) {
+  const out = { home: [], wings: [], hearts: [], dice: [], look: [] };
+  for (const { part, home, wings, dice } of list) {
+    const h = middleOf(home),
+      w = middleOf(wings);
+    // How far the middle is from the nearest edge, for a ground edge of even width.
+    const inside = (ring, m) =>
+      Math.min(
+        ...ring.map((p, i) => {
+          const o = ring[(i + 1) % ring.length],
+            dx = o[0] - p[0],
+            dy = o[1] - p[1];
+          return Math.abs(dx * (m[1] - p[1]) - dy * (m[0] - p[0])) / Math.hypot(dx, dy);
+        }),
+      );
+    const deep = [inside(home, h), inside(wings, w)];
+    const add = (i, layer, inward, edge) => {
+      out.home.push(...(i < 0 ? h : home[i]), layer, part);
+      out.wings.push(...(i < 0 ? w : wings[i]));
+      out.hearts.push(...h, ...w);
+      out.dice.push(...dice);
+      out.look.push(inward * deep[0], inward * deep[1], edge);
+    };
+    home.forEach((_, i) => {
+      const o = (i + 1) % home.length;
+      (add(-1, 0, 1, 0), add(i, 0, 0, 0), add(o, 0, 0, 0));
+      (add(-1, 1, 1, 0), add(o, 1, 0, 0), add(i, 1, 0, 0));
+      (add(i, 0, 0, 1), add(i, 1, 0, 1), add(o, 1, 0, 1));
+      (add(i, 0, 0, 1), add(o, 1, 0, 1), add(o, 0, 0, 1));
     });
   }
-  // Balls and rods hang in front of the rest. Wherever they are, each end of
-  // the walk sees its own picture on them, so they need no place in the ruling.
-  scatter() {
-    const { rng, half, steep } = this;
-    this.ball = [];
-    this.rod = [];
-    for (let i = 0; i < balls + beads; i++) {
-      const spread = () => (2 * rng() - 1) * half;
-      const x = spread(),
-        y = clamp(x + (0.2 + 0.8 * rng()) * spread(), -half, half);
-      const at = this.meet(x, y, (2 * rng() - 1) * steep * 0.92);
-      const thin = i < balls && i % 3 === 0;
-      const size = i < balls ? 0.045 + 0.13 * rng() ** 2 : 0.005 + 0.013 * rng();
-      this.ball.push(...at, thin ? 0.012 + 0.016 * rng() : size);
-      const turn = 6.28 * rng(),
-        up = 2 * rng() - 1,
-        long = thin ? 0.35 + 0.8 * rng() : 0;
-      const flat = Math.sqrt(1 - up * up);
-      this.rod.push(flat * Math.cos(turn) * long, up * long, flat * Math.sin(turn) * long);
-    }
-  }
+  return out;
 }
 
 const common = `
-uniform mat4 viewA,viewB,viewNow;
-uniform vec3 eyeA,eyeB,eye;
-uniform float focal,away;
+uniform mat4 view,butterfly;
+uniform vec3 eye;
+uniform float focal,away,flap,clap;
 uniform sampler2D haze;
-varying vec3 seenA,seenB,at,norm;
-varying vec4 face;
+varying vec3 at;
+varying vec2 paint;
+varying vec3 mark;
 varying float depth;
+float rise(float t){t=clamp(t,0.,1.);return t*t*t*(t*(6.*t-15.)+10.);}
 `;
 const place = `
+// A wing swings on the body. The hind wing comes a little later.
+vec3 winged(vec2 w,float part,float back){
+  if(part<.5){
+    // The body is round: its two sides fall away.
+    return (butterfly*vec4(w.x,w.y,back>.5?-.07:.05,1.)).xyz;
+  }
+  float a=part<1.5?flap:flap*.86+.07;
+  float s=sign(w.x),x=abs(w.x);
+  vec3 p=vec3(s*x*cos(a),w.y,x*sin(a)),n=vec3(-s*sin(a),0.,cos(a));
+  p-=n*(back*.02+(part>1.5?.03:0.));
+  return (butterfly*vec4(p,1.)).xyz;
+}
 void put(vec3 p){
   at=p;
-  vec3 a=(viewA*vec4(p,1.)).xyz,b=(viewB*vec4(p,1.)).xyz,v=(viewNow*vec4(p,1.)).xyz;
-  seenA=vec3(focal*a.xy,-a.z);seenB=vec3(focal*b.xy,-b.z);
+  vec3 v=(view*vec4(p,1.)).xyz;
   depth=-v.z;
   float near=.04*focal,far=14.*focal;
   gl_Position=vec4(focal*v.xy/aspect,(depth*(far+near)-2.*far*near)/(far-near),depth);
 }`;
 const look = `
-// Outside its frame a picture goes on as its own mirror image.
-vec2 mirrored(vec2 uv){return 1.-abs(1.-mod(uv,2.));}
-vec3 paintA(){return was(mirrored(frame(seenA.xy/seenA.z)));}
-vec3 paintB(){return will(mirrored(frame(seenB.xy/seenB.z)));}
 vec3 air(){return textureLod(haze,gl_FragCoord.xy/(2.*aspect)*2./height,0.).rgb;}
+vec3 lamp(){vec3 c=air()*2.5;return vec3(.47,.47,.5)+c/(1.+.8*luma(c));}
+// Glass in the light of the room.
 vec3 lit(vec3 c,vec3 n,float gloss){
-  vec3 v=normalize(eye-at),l=normalize(vec3(-.35*hand,.75,.6));
-  float shade=.5+.62*max(dot(n,l),0.)+.12*n.y;
-  float rim=pow(1.-abs(dot(n,v)),3.);
-  float glint=pow(max(dot(reflect(-l,n),v),0.),28.);
-  vec3 lamp=air()*3.+.12;
-  vec3 k=c*shade+lamp*(gloss*(.55*rim+glint*(.8+pulse.w))+.05);
-  // The far side of the cloud sinks into the air between.
-  float fog=1.-exp(-max(depth/focal-.85,0.)*.75);
-  return mix(c,mix(k*1.12,air()*.55,fog*.85),away);
+  vec3 v=normalize(eye-at),l=normalize(vec3(-.45*hand,.7,.7));
+  float shade=.66+.5*max(dot(n,l),0.);
+  float rim=pow(1.-abs(dot(n,v)),4.);
+  float glint=pow(max(dot(reflect(-l,n),v),0.),40.);
+  float sheet=pow(max(dot(reflect(-l,n),v),0.),5.);
+  vec3 k=c*shade*1.12+lamp()*(gloss*(.3*rim+glint*(.3+.5*pulse.w))+.05*sheet)*(1.-.6*luma(c));
+  k/=1.+.15*k*k;
+  float fog=1.-exp(-max(depth/focal-1.,0.)*.9);
+  return mix(c,mix(k,air()*.7,fog*.8),away);
 }`;
 
 export const anamorph = {
   name: 'anamorph',
   proxy: 'folds',
-  seconds: 6.2,
-  // Best between busy pictures: a calm one leaves its splinters blank.
-  suits: (a, b) => 0.6 + 0.14 * (a[5] + b[5]) + 0.1 * Math.abs(a[3] - b[3]),
+  seconds: 6.6,
+  suits: (a, b) => 0.62 + 0.12 * (a[5] + b[5]) + 0.1 * Math.abs(a[3] - b[3]),
   make(kit) {
     const { T, renderer } = kit;
-    const mine = Object.fromEntries(
-      ['viewA', 'viewB', 'viewNow'].map((key) => [key, { value: new T.Matrix4() }])
-    );
-    for (const key of ['eyeA', 'eyeB', 'eye']) mine[key] = { value: new T.Vector3() };
-    mine.focal = { value: 1 };
-    mine.away = { value: 0 };
+    const mine = {
+      view: { value: new T.Matrix4() },
+      butterfly: { value: new T.Matrix4() },
+      eye: { value: new T.Vector3() },
+      focal: { value: 1 },
+      away: { value: 0 },
+      flap: { value: 0 },
+      clap: { value: 0 },
+    };
     const air = haze(kit);
     mine.haze = air.map;
-    // Until it has gone, the old picture behind them hides the seams.
-    const back = room(kit, { haze: mine.haze, away: mine.away }, 1.7);
+    // Until it has gone, the picture behind them hides the seams.
+    const back = room(kit, { haze: mine.haze, away: mine.away }, 1.6);
     const cloud = new T.BufferGeometry();
-    const splinters = kit.mesh(
+    const glass = kit.mesh(
       cloud,
       `${common}
-      attribute vec4 sides;
+      attribute vec4 home,hearts;
+      attribute vec2 wings;
+      attribute vec3 dice,look;
       ${place}
+      mat3 spin(vec3 a,float t){
+        float c=cos(t),s=sin(t);
+        return mat3(c)+(1.-c)*outerProduct(a,a)+s*mat3(0.,a.z,-a.y,-a.z,0.,a.x,a.y,-a.x,0.);
+      }
+      // A pane on its way out from the one right eye, thicker away from it, so
+      // that from there no edge of it can be seen.
+      vec3 hang(vec2 p,float k,float back){
+        float s=mix(.62,1.5,k)*(1.+.007*back);
+        return mix(vec3(0.,0.,focal),vec3(p,0.),s);
+      }
       void main(){
-        face=sides;norm=normal;
-        // The beat breathes through the cloud while it hangs free.
-        float k=away*(pulse.x*.05+pulse.w*.05)*(sides.w-.3);
-        put(position*(1.+k));
+        paint=home.xy;
+        float k=dice.x,back=home.z,part=home.w;
+        // Those nearest to the body leave first and arrive last.
+        float far=length(hearts.zw);
+        float go=rise((q-.12-.05*far-.05*dice.y)/.2),come=rise((q-.64-.03*(1.4-far)-.04*dice.y)/.17);
+        float u=go*(1.-come);mark=vec3(mix(look.x,look.y,u),look.z,dice.x);
+        float fly=sin(pi*clamp(u,0.,1.));
+        float depth_=q<.5?k:fract(k*7.3+dice.z);
+        // Free of the wall a pane also turns a little about itself.
+        float loose=ramp(.05,.22,q)*(1.-ramp(.76,.905,q));
+        vec3 axis=normalize(vec3(dice.yz-.5,.35*(dice.x-.5))+1e-3);
+        vec3 c=hang(hearts.xy,depth_,0.),h=hang(home.xy,depth_,back)-c;
+        h=spin(axis,loose*(.55*(dice.z-.5)*2.+.3*sin(age*1.3+k*20.)+pulse.w*.12))*h;
+        c+=axis*pulse.x*.05*loose;
+        vec3 cw=winged(hearts.zw,part,0.),w=winged(wings,part,back)-cw;
+        // In between they swirl round the butterfly and tumble.
+        vec3 p=mix(c,cw,u);
+        float turn_=hand*fly*(q<.5?1.5:-1.1)*(.6+.8*dice.y);
+        p.xz=rot(turn_)*p.xz;
+        p.y+=fly*(dice.z-.5)*.7;
+        vec3 shape=spin(axis,6.2832*(q<.5?go:-come))*mix(h,w,u);
+        put(p+shape);
       }`,
       `${common}
       ${look}
       void main(){
-        bool front=dot(norm,eye-at)>0.;
-        vec3 c=(face.z<.5)==front?paintA():paintB();
-        vec3 n=front?norm:-norm;
-        c=lit(c,n,.5);
-        // A bright ground edge, as on cut glass.
-        vec2 e=min(face.xy,1.-face.xy)/max(fwidth(face.xy),1e-5);
-        float edge=1.-smoothstep(.4,1.7,min(e.x,e.y));
-        c+=edge*away*(.1+.5*c)*(.6+.8*pulse.z);
-        gl_FragColor=vec4(land(c),1.);
-      }`,
-      mine,
-      { depth: true }
-    );
-    const round = new T.InstancedBufferGeometry();
-    const sphere = new T.SphereGeometry(1, 28, 17);
-    round.index = sphere.index;
-    round.setAttribute('position', sphere.attributes.position);
-    const spots = new T.InstancedBufferAttribute(new Float32Array((balls + beads) * 4), 4),
-      axes = new T.InstancedBufferAttribute(new Float32Array((balls + beads) * 3), 3);
-    round.setAttribute('spot', spots);
-    round.setAttribute('axis', axes);
-    round.instanceCount = balls + beads;
-    const bodies = kit.mesh(
-      round,
-      `${common}
-      attribute vec4 spot;
-      attribute vec3 axis;
-      ${place}
-      void main(){
-        vec3 p=position,n=p;
-        float reach=length(axis);
-        if(reach>0.){
-          vec3 y=axis/reach,x=normalize(cross(y,vec3(.3,.1,.95))),z=cross(x,y);
-          n=mat3(x,y,z)*p;
+        vec3 n=normalize(cross(dFdx(at),dFdy(at)));
+        if(dot(n,eye-at)<0.)n=-n;
+        vec2 uv=frame(paint);
+        vec3 a=was(uv),b=will(uv);
+        // The wings close upwards, and the side they show then is the next picture.
+        vec3 c=gl_FrontFacing||mark.y>.5?mix(a,b,clap):mix(b,a,step(.78,q));
+        float free_=away;
+        // A dark pane still holds some light, as colored glass does.
+        c*=1.+.35*free_*(1.-luma(c));c+=free_*(air()*.5+.012)*(1.-c)*(1.-c);
+        // No two panes sit quite even in their lead.
+        vec3 bent=normalize(n+.22*(vec3(mark.z,fract(mark.z*7.7),fract(mark.z*13.1))-.5));
+        vec3 k=lit(c,bent,1.);
+        if(mark.y>.5)k=mix(c,c*.8+air()*.4+lamp()*(.06+.5*pow(abs(n.y),3.)+.3*pulse.w),free_);
+        else{
+          // A bright ground edge, and a dark line of lead inside it.
+          float px=max(fwidth(mark.x),1e-5);
+          float wide=max(.0045,1.1*px);
+          float edge=1.-smoothstep(wide-px,wide+px,mark.x);
+          float shade=(1.-smoothstep(wide,wide*3.2,mark.x))*(1.-edge);
+          vec3 l=normalize(vec3(-.45*hand,.7,.7));
+          k*=1.-.45*shade*free_;
+          k=mix(k,c*.7+lamp()*(.22+.75*pow(abs(dot(n,l)),3.)+.4*pulse.z),edge*free_*.85);
         }
-        norm=n;face=vec4(0.);
-        put(spot.xyz+n*spot.w+axis*sign(position.y));
+        gl_FragColor=vec4(land(k),1.);
+      }`,
+      mine,
+      { depth: true },
+    );
+    // Two feelers, drawn out of the head when the butterfly is whole.
+    const curve = new T.CatmullRomCurve3(
+      [
+        [0.02, 0.42, 0.02],
+        [0.07, 0.62, 0.09],
+        [0.17, 0.83, 0.13],
+        [0.31, 0.96, 0.12],
+        [0.36, 0.95, 0.1],
+      ].map((p) => new T.Vector3(...p)),
+    );
+    const tube = new T.TubeGeometry(curve, 24, 0.0085, 7);
+    const pair = new T.InstancedBufferGeometry();
+    pair.index = tube.index;
+    for (const key of ['position', 'uv']) pair.setAttribute(key, tube.attributes[key]);
+    pair.instanceCount = 2;
+    const feelers = kit.mesh(
+      pair,
+      `${common}
+      ${place}
+      void main(){
+        float grown=ramp(.35,.42,q)*(1.-ramp(.62,.655,q));
+        mark=vec3(uv.x,grown,0.);paint=vec2(0.);
+        vec3 p=position;
+        p.x*=gl_InstanceID==0?1.:-1.;
+        put((butterfly*vec4(p,1.)).xyz);
       }`,
       `${common}
       ${look}
       void main(){
-        vec3 n=normalize(norm);
-        // Half is painted for one end of the walk and half for the other. The
-        // border between them runs round the ball as we pass.
-        float side=dot(n,normalize(eyeB-at)-normalize(eyeA-at));
-        float line=mix(2.2,-2.2,ramp(.05,.95,q));
-        float w=max(fwidth(side),1e-4);
-        vec3 c=mix(paintA(),paintB(),smoothstep(line-w,line+w,side));
-        gl_FragColor=vec4(lit(c,n,1.),1.);
+        if(mark.x>mark.y)discard;
+        gl_FragColor=vec4(lamp()*(.5+.5*ramp(.85,1.,mark.x)),1.);
       }`,
       mine,
-      { depth: true }
+      { depth: true },
     );
     const deep = stage(kit);
-    const at = new T.Vector3(),
-      up = new T.Vector3(),
-      zero = new T.Vector3();
-    // Look at the pivot from a point on the arc, lifted and further back.
-    const aim = (matrix, eye, set, angle, lift, back) => {
-      eye.set(Math.sin(angle) * set.hand * Math.cos(lift), Math.sin(lift), Math.cos(angle) * Math.cos(lift));
-      eye.multiplyScalar(set.focal * back);
-      up.set(0, 1, 0);
-      matrix.lookAt(eye, zero, up).setPosition(eye).invert();
-      matrix.premultiply(new T.Matrix4().makeRotationZ(set.tilt));
+    const zero = new T.Vector3(),
+      up = new T.Vector3(0, 1, 0);
+    const turn = new T.Euler(),
+      still = new T.Vector3(1, 1, 1),
+      at = new T.Vector3(),
+      spin = new T.Quaternion();
+    // Stops on the walk: the moment, the angle, the height and the distance.
+    const walk = [
+      [0.02, 0, 0, 1],
+      [0.2, -0.55, 0.14, 1.1],
+      [0.43, -0.34, 0.3, 0.96],
+      [0.68, 0.6, 0.12, 1.08],
+      [0.905, 0, 0, 1],
+    ];
+    const stroll = (q) => {
+      let i = 0;
+      while (i < walk.length - 2 && q > walk[i + 1][0]) i++;
+      const [a, b] = [walk[i], walk[i + 1]];
+      const t = smooth(0, 1, clamp((q - a[0]) / (b[0] - a[0]), 0, 1));
+      return [1, 2, 3].map((k) => a[k] + (b[k] - a[k]) * t);
     };
-    let set;
+    let ready = false;
     return ({ next, pass, target, first }) => {
       const solid = deep.open(next);
-      if (first || !set) {
+      const { q, age } = pass;
+      if (first || !ready) {
         const { x, y } = kit.u.aspect.value;
-        set = new Splinters(x, y, pass.salt, pass.hand, clamp(0.12 * pass.turn, -0.2, 0.2));
-        // Frees the splinters of the last time.
+        const set = build(panes(x, y, pass.salt));
+        // Frees the panes of the last time.
         cloud.dispose();
-        cloud.setAttribute('position', new T.Float32BufferAttribute(set.position, 3));
-        cloud.setAttribute('normal', new T.Float32BufferAttribute(set.normal, 3));
-        cloud.setAttribute('sides', new T.Float32BufferAttribute(set.face, 4));
-        spots.array.set(set.ball);
-        axes.array.set(set.rod);
-        spots.needsUpdate = axes.needsUpdate = true;
-        mine.focal.value = set.focal;
-        aim(mine.viewA.value, mine.eyeA.value, set, -swing / 2, 0, 1);
-        aim(mine.viewB.value, mine.eyeB.value, set, swing / 2, 0, 1);
+        cloud.setAttribute('position', new T.Float32BufferAttribute((set.home.length / 4) * 3, 3));
+        for (const [key, size] of [
+          ['home', 4],
+          ['wings', 2],
+          ['hearts', 4],
+          ['dice', 3],
+          ['look', 3],
+        ])
+          cloud.setAttribute(key, new T.Float32BufferAttribute(set[key], size));
+        cloud.setDrawRange(0, set.home.length / 4);
+        mine.focal.value = 2.5 * Math.max(x, y);
+        ready = true;
       }
-      const t = smooth(0, 1, smooth(0, 1, pass.q) * 0.6 + pass.q * 0.4);
-      const arch = Math.sin(Math.PI * t) ** 2;
-      mine.away.value = smooth(0, 0.16, t) * smooth(1, 0.84, t);
-      aim(mine.viewNow.value, mine.eye.value, set, (t - 0.5) * swing, 0.2 * arch, 1 + 0.32 * arch);
+      const { focal } = mine;
+      const [angle, lift, far] = stroll(q);
+      const eye = mine.eye.value.set(
+        Math.sin(angle * pass.hand) * Math.cos(lift),
+        Math.sin(lift),
+        Math.cos(angle * pass.hand) * Math.cos(lift),
+      );
+      eye.multiplyScalar(focal.value * far);
+      mine.view.value.lookAt(eye, zero, up).setPosition(eye).invert();
+      mine.away.value = smooth(0.02, 0.17, q) * (1 - smooth(0.83, 0.95, q));
+      // It rests open, beats once, then claps its wings shut and opens them again.
+      const shut = Math.exp(-(((q - 0.515) / 0.026) ** 2));
+      const beat = Math.sin(Math.max(0, age - 0.36 * pass.duration) * 9) * smooth(0.36, 0.4, q);
+      mine.flap.value = (0.24 + 0.24 * beat * (1 - shut) + 0.1 * pass.sound[0]) * (1 - shut) + 1.5 * shut;
+      mine.clap.value = q < 0.515 ? 0 : 1;
+      const size = Math.min(kit.u.aspect.value.x / 1.6, 0.7);
+      turn.set(-0.42, 0.1 * Math.sin(age * 1.7), 0.16 * pass.hand * Math.cos(age * 1.3));
+      at.set(0, 0.02 - 0.09 * mine.flap.value + 0.05 * Math.sin(age * 2), 0.1);
+      mine.butterfly.value.compose(at, spin.setFromEuler(turn), still.setScalar(size));
       air.draw();
       renderer.autoClear = true;
       back(solid);
       renderer.autoClear = false;
-      splinters(solid);
-      bodies(solid);
+      glass(solid);
+      if (q > 0.35 && q < 0.66) feelers(solid);
       deep.show(target);
     };
   },

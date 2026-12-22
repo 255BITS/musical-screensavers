@@ -11,7 +11,7 @@ if (sets.length < 2) throw Error('Pass at least two complete profile runs');
 // The first distinguishes radial from horizontal shapes. The second
 // distinguishes organic motion from articulated machines and tiling.
 const circular =
-  'orrery pulsar rings stardust redshift eclipse vitrail turntable marbles trefoil bloom iris mosaic prism garden octopus midnight courtship magnetar koi nautilus cymatics opal vault powers epicycle zoetrope'.split(
+  'orrery pulsar rings stardust redshift eclipse vitrail turntable marbles trefoil bloom iris mosaic prism garden octopus midnight courtship magnetar koi nautilus cymatics opal vault powers epicycle zoetrope julia'.split(
     ' '
   );
 const broad =
@@ -19,11 +19,11 @@ const broad =
     ' '
   );
 const flowing =
-  'comb mirage medusa shoal garden murmuration dunes octopus moonbell manta cuttle lava agate silks wishes hearth equinox polar magnetar koi nautilus opal cumulus solstice lampyris'.split(
+  'comb mirage medusa shoal garden murmuration dunes octopus moonbell manta cuttle lava agate silks wishes hearth equinox polar magnetar koi nautilus opal cumulus solstice lampyris vault iris julia'.split(
     ' '
   );
 const rigid =
-  'orrery rings vitrail keys pendulum turntable metropolis marbles trefoil harmonograph mosaic prism helix railway musicbox midnight tesla cymatics vault powers stairs tessera epicycle zoetrope domino umbra popup loom'.split(
+  'orrery rings vitrail keys pendulum turntable metropolis marbles trefoil harmonograph mosaic prism helix railway musicbox midnight tesla cymatics powers stairs tessera epicycle zoetrope domino umbra popup loom'.split(
     ' '
   );
 const cards = {};

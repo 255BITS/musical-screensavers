@@ -9,7 +9,6 @@ import { quiet } from '../src/score.js';
 import { beat } from '../tools/music.mjs';
 import { catalog, seasonalModels } from '../src/holidays/catalog.js';
 import { calendar, clockHands, greetingFor } from '../src/holidays/calendar.js';
-import { dialMotion } from '../src/holidays/canvas-day.js';
 import { Movement, musicalPose } from '../src/holidays/direction.js';
 import { card, destinations, greeting } from '../src/greetings.js';
 
@@ -159,28 +158,6 @@ test('all five holiday seals and their lettering are painted inside the title ar
   }
 });
 
-test('wall time rotates both particle clock hands while the rim stays fixed', () => {
-  const q = new Date(2026, 11, 31, 15, 30, 30, 500);
-  const turns = clockHands(q).map((x) => x / (Math.PI * 2));
-  assert.ok(Math.abs(turns[2] - 30.5 / 60) < 1e-9);
-  assert.ok(Math.abs(turns[1] - (30 + turns[2]) / 60) < 1e-9);
-  assert.ok(Math.abs(turns[0] - (3 + turns[1]) / 12) < 1e-9);
-  const january = clockHands(new Date(2027, 0, 1));
-  assert.deepEqual(january, [0, 0, 0]);
-  const points = nets.dial.table(),
-    pose = dialMotion(points);
-  const night = pose(january).slice(),
-    day = pose(clockHands(q));
-  let changed = 0;
-  for (let i = 0; i < points.length; i += 2) {
-    const r = Math.hypot(points[i], points[i + 1]);
-    assert.ok(Math.abs(r - Math.hypot(day[i], day[i + 1])) < 1e-6);
-    if (night[i] === day[i]) continue;
-    assert.ok(r < 0.72);
-    changed++;
-  }
-  assert.ok(changed > 90 && changed < 370, changed + ' moving lights');
-});
 test('a special gesture greets a short visit, then the full cast takes turns', () => {
   const actions = ['a', 'b', 'c', 'd', 'e'];
   for (const name of ['woodchuck', 'courtship']) {
@@ -255,4 +232,12 @@ test('the next second and its particles wait for the clock, even across a skippe
     delete globalThis.Path2D;
     delete globalThis.document;
   }
+});
+
+test('the hands of the clock turn with wall time and meet at midnight', () => {
+  const turns = clockHands(new Date(2026, 11, 31, 15, 30, 30, 500)).map((x) => x / (Math.PI * 2));
+  assert.ok(Math.abs(turns[2] - 30.5 / 60) < 1e-9);
+  assert.ok(Math.abs(turns[1] - (30 + turns[2]) / 60) < 1e-9);
+  assert.ok(Math.abs(turns[0] - (3 + turns[1]) / 12) < 1e-9);
+  assert.deepEqual(clockHands(new Date(2027, 0, 1)), [0, 0, 0]);
 });

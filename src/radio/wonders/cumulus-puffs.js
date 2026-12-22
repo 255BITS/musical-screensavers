@@ -1,4 +1,4 @@
-import { clamp, mix, random, smooth, TAU } from '../../random.js';
+import { clamp, mix, smooth, TAU } from '../../random.js';
 import { string } from './cumulus-herd.js';
 
 // Clouds as heaps of balls in three sizes. A cloud changes its shape by giving

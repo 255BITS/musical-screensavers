@@ -96,8 +96,8 @@ Every other change of scene in the live show does something to the picture as a 
 
 | Trick | What happens |
 | --- | --- |
-| Alchemy | Every grain of the old picture flies to the place in the new one that needs its brightness. No grain is added or thrown away. |
-| Anamorph | The camera walks around the picture. It was painted on splinters hanging at different depths, and from the far side they line up into the next scene. |
+| Alchemy | The old picture runs through an hourglass as sand. The next one piles up at the bottom. |
+| Anamorph | The picture shatters. The pieces gather into a glass butterfly, show the next scene on their other side and fly apart into it. |
 | Droste | The old picture holds a copy of itself, which holds the next one, without end. The nest twists into a spiral and you fall in. |
 | Kaleidoscope | Two mirrors close over the picture. The loose glass between them tumbles, and opens as the next scene. |
 | Knit | Somebody pulls the loose end. The picture comes undone row by row, and the same yarn knits the next one. |
@@ -145,12 +145,12 @@ The films use a [directed running order](tools/cut.mjs). The live show chooses a
 
 | Collection | Pieces |
 | --- | --- |
-| Ocean | Moon jelly, comb jellies, octopus, cuttlefish, manta ray, drifting jellyfish, a shoal of fish and a chambered nautilus |
-| Space and night skies | Solar eclipse, twin moons on water, a spiral galaxy, a brass orrery, a ringed planet, a black hole, a tunnel of colored arches, polar lights and a magnetar |
-| Living landscapes | Dragonflies over lotus flowers, a flock at sunset, balloons over the dunes and koi under lily pads |
-| Instruments and machines | Piano, turntable, pendulums, musical marbles, a rain-soaked highway, Tesla coils and cymatics |
-| Optical effects | A stained-glass tunnel, marbled ink, a contracting iris, a hyperbolic mosaic, a Julia fractal, a rose window, woven silk, liquid metal, a double helix, a landscape built from sound and the infinite vault |
-| Moving sculptures | A trefoil knot, a twelve-pen harmonograph, an unfolding dahlia, a lava lamp and clusters of soap bubbles |
+| Ocean | Moon jelly, comb jellies, octopus, cuttlefish, manta ray, drifting jellyfish, seahorses, a shoal of fish and a chambered nautilus |
+| Space and night skies | Solar eclipse, a ship on a planet’s ring, a spiral galaxy, a brass orrery, a planet with grooves in its rings, a black hole, a tunnel of colored arches, polar lights and a magnetar |
+| Living landscapes | Hummingbirds at a water lily, a flock at sunset, balloons over the dunes and koi under lily pads |
+| Instruments and machines | Piano, turntable, pendulums, musical marbles, a city across the harbor, Tesla coils and a violin covered in sand |
+| Optical effects | Stained glass, marbled ink, an eye, a hyperbolic mosaic, a rose window, forty silk ribbons, liquid metal, a double helix, a landscape built from sound and a flower that looks back |
+| Moving sculptures | A trefoil knot, a twelve-pen harmonograph, an unfolding dahlia, a lava lamp and soap bubbles with a world in each |
 
 Twelve newer pieces each hide a surprise:
 
@@ -169,6 +169,23 @@ Twelve newer pieces each hide a surprise:
 | Popup | A paper book that unfolds a castle, the sea and the night. |
 | Loom | A loom that weaves the song, until the cloth comes alive. |
 
+Many of the older pieces have one too. Give these half a minute:
+
+| Piece | What to watch for |
+| --- | --- |
+| Manta ray | The sand is somebody's back. So is the next one. |
+| Drifting jellyfish | Hundreds of them have rehearsed something. |
+| Moon jelly | Look at the bell again. It is a skirt. |
+| Koi | Two fish, one black and one white. A carp that climbs the waterfall does not stay a carp. |
+| Nautilus | Every chamber is let. |
+| Seahorses | Each spiral is a tail, and small seahorses hold on to it. |
+| Eye | See whose eye it is, and what it is watching. |
+| Turntable | The record is the floor of a carousel. |
+| Piano | The black keys would rather be penguins. |
+| City | The lit windows add up to a face. |
+| Tesla coils | The spark is a cat. |
+| Soap bubbles | In the bubble is a world. Somebody in it is blowing bubbles. |
+
 Every rotation visits all 56 pieces before any repeats. The [playlist](src/radio/playlist.js) alternates four groups and remembers the last six picks across rotations. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. Use **Y** to move ahead at any time.
 
 ![The near edge of the glowing accretion disk passes in front of the shadow. The lensed far side arcs above it.](previews/accretion.jpg)
@@ -177,13 +194,13 @@ The [black hole](src/radio/space.js) draws the nearby gas in front of the shadow
 
 ![Three full-frame views of a Julia spiral, the hyperbolic mosaic and the rose window](previews/infinity.jpg)
 
-The [Julia dive](src/radio/infinity.js) can keep zooming through a spiral. It moves between equivalent regions of the same orbit and matches both position and speed at each turn. The mosaic moves through a repeating hyperbolic tiling. The rose window computes the rings within reach of each pixel, including the corners of wide screens.
+In Julia every curl of a spiral unrolls into a seahorse, and the spiral is the tail of a larger one. The mosaic moves through a repeating hyperbolic tiling. The rose window computes the rings within reach of each pixel, including the corners of wide screens.
 
 [Watch Electric Reef · the underwater collection](https://github.com/255BITS/musical-screensavers/releases/download/v1.5.0/electric-reef.mp4) · [Watch Night Drive · the first 20 pieces](https://github.com/255BITS/musical-screensavers/releases/download/v1.4.0/music-visuals.mp4) · [Earlier preview frames](previews/music-visuals.webp)
 
 ## Holiday shows
 
-In the run-up to Christmas, four scenes take turns. A reindeer made of lights folds into a bauble. A toy train hauls firs over a frozen lake. A sleepy tabby wakes by the fire and bats at a floating snowflake. The tree counts down to Christmas in gold.
+In the run-up to Christmas, four scenes take turns. A sleigh crosses the lake upside down, as a reflection, until it breaks the surface and paints the northern lights behind it. A toy train hauls firs over a frozen lake. A sleepy tabby wakes by the fire and bats at a floating snowflake. A reindeer made of lights gallops a Christmas tree into being.
 
 <a href="https://github.com/255BITS/musical-screensavers/releases/download/v1.2.1/midwinter-express.mp4">
   <picture>
@@ -240,10 +257,10 @@ Music needs to play through **Bazzite**. For Framework Home, choose **Music → 
 
 | Scene | What to look for |
 | --- | --- |
-| [Wishing lake](previews/sleigh.jpg) | Watch 2,048 lights make 15 shapes, from a stocking to a pair of swinging bells. Some visits bring [three doves](previews/doves.jpg) or a sleigh pulled by two reindeer. Look for [a greeting above the cottages](previews/lake-lettering.jpg) and a trail of color on the ripples. |
+| Wishing lake | Look into the water first. The sleigh is there before it is in the sky. Its wake is the aurora, and on some visits it throws a line around the moon and takes it along. |
 | [The railway](previews/low-bridge.jpg) | Follow the engine or watch from the bank as it rolls across the arches. There are five camera paths, five enamel finishes and eight car orders. Look for a [message above the village](previews/rail-lettering.jpg) as the train leaves. |
 | [Christmas Eve](previews/tabby.jpg) | The tabby may yawn and lick his nose, wash a paw, knead the cushion, follow a snowflake or bat it away. A note can twitch his ear or wake him a little early. Bass feeds the fire and high notes stir the embers. |
-| [Tree of lights](previews/tree.jpg) | The camera orbits 65,536 lights, moving in for a close look and pulling back for a greeting. Another 2,048 particles trace the lettering. The date follows the TV's local calendar, including “1 day until Christmas” and “Merry Christmas”. |
+| Tree of lights | The reindeer runs up a spiral and leaves 65,536 lights behind. Once the star is lit, the tree may turn out to be the antlers of something larger. The date follows the TV's local calendar, including “1 day until Christmas” and “Merry Christmas”. |
 
 The 1.2.1 preview uses the original waltz and sets the calendar to Christmas Eve. The installed saver uses the local date and live sound. Earlier Steam frames show the [snowman over the lake](previews/live-snowman.jpg) and [the observation car crossing the bridge](previews/live-smooth.jpg).
 
@@ -362,7 +379,7 @@ SEED=1709 WIDTH=960 node tools/check-host.mjs --rotation --canvas
 
 To measure the light across [a continuous music rotation](training/antiphon.md#one-unbroken-set), run `node tools/check-set.mjs` and `node tools/check-set.mjs --canvas` after building the QA viewer and the seven scores. The test samples every frame, including the joins between scenes.
 
-Use `npm run check:response` to replay 24 variations of all 56 music visuals and check each music network's effect on the picture. Use `npm run check:phrasing` to measure the idle, focused and recalled controls on wide and compact screens. `npm run check:infinity` checks the fractal joins and the brightness at the edges. `npm run check:disc` samples both sides of the black hole's shadow at nine camera positions. Run `SEEDS=48 SCENE=manta npm run check:wings` to check the silhouettes against the camera frame. Use `silks` for butterflies and `helix` for the crown and figure eight. Use `npm run check:masks` to compare the moving edges on WebGL and Canvas.
+Use `npm run check:response` to replay 24 variations of all 56 music visuals and check each music network's effect on the picture. Use `npm run check:phrasing` to measure the idle, focused and recalled controls on wide and compact screens. `npm run check:infinity` checks the fractal joins and the brightness at the edges. `npm run check:disc` samples both sides of the black hole's shadow at nine camera positions. Use `npm run check:masks` to compare the moving edges on WebGL and Canvas.
 
 Run `npm run movie:player` to render the [Now Playing clip](tools/movie-player.mjs) at 1080p30 with hardware WebGL and FFmpeg with libx264. It uses the real controls with a demonstration track. Play starts the final 24 seconds of *Electric Reef*. The favorite press lands midway through a wave. The trash prompt stays on Cancel until Back dismisses it. The renderer checks the song clock, focus and button position. `npm run check:player-movie` decodes all 750 frames of `previews/now-playing.mp4` and checks motion and audio timing.
 
@@ -380,7 +397,7 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 65 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **581 trained generators**, plus 65 that paint the song titles and 73 that draw figures in the scenes. The standalone Steam viewer carries 215 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 65 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **581 trained generators**, plus 65 that paint the song titles and 59 that draw figures in the scenes. The standalone Steam viewer carries 215 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 [Explore the validation curves](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/steps.html) from all 555 returning networks. The first round gave each fit at least twice as long. **454** chose a step beyond the previous budget. After the [coverage and motion checks](training/README.md#what-did-the-longer-training-buy), we kept 292 replacements and 263 originals. Choose **Matched budgets** to compare two ParticleGAN releases on the same hardware. Try [Samara](training/conditioning.md) to see why a split input can change the result, or [follow a single stroke](training/letterpress.md) to see why a lower error can still lose part of a letter.
 

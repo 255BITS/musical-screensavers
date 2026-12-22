@@ -1,12 +1,13 @@
-import { TAU, smooth } from '../random.js';
+import { TAU, smooth, mix } from '../random.js';
 import { circulation, waxDrop } from './wax.js';
-import { tracery } from './encounters.js';
-import { orbit, spiral, dive } from './infinity.js';
 
 const { sin, cos, abs, PI } = Math;
+
 const warm = '#ffe9bf',
   night = '#090524';
+
 const hue = (h, l = 63, a = 1) => 'hsl(' + h + ' 92% ' + l + '% / ' + a + ')';
+
 const frac = (x) => x - Math.floor(x);
 
 function line(c, tint, width) {
@@ -14,6 +15,7 @@ function line(c, tint, width) {
   c.strokeStyle = tint;
   c.stroke();
 }
+
 function fill(c, tint, edge, width = 1.73) {
   c.closePath();
   c.fillStyle = tint;
@@ -22,60 +24,9 @@ function fill(c, tint, edge, width = 1.73) {
 }
 
 export { agate } from './marbling.js';
+export { julia } from './seahorse-paper.js';
+export { iris } from './iris-paper.js';
 
-export function iris({
-  stroke: touch,
-  c,
-  t,
-  lightBands,
-  a,
-  b,
-  d,
-  colors,
-  wash,
-  lightLevel,
-  reverb,
-  oval,
-  spot,
-  gradient,
-}) {
-  const r = 83 - 23 * touch.at(0, 0.26) + 47 * lightLevel[0] + 12 * sin(t * 1.27) + 21 * wash[2];
-  c.rotate(0.23 * t + 0.41 * wash[1]);
-  spot(0, 0, 582, colors[1] + '68');
-  for (let i = 0; i < 12; i++) {
-    c.rotate(TAU / 12);
-    const k = 369 + 24 * a[i][2] + 54 * lightBands[i];
-    const g = gradient(k, 0, k + 391, 91, colors[i % 3] + '78', colors[(i + 1) % 3] + '0c');
-    for (let j = 0; j < 8; j++) {
-      const open = 71 + 41 * touch.part(2, j / 8, i / 12) + 16 * j + 34 * sin(0.71 * t) + 51 * wash[3];
-      c.beginPath();
-      c.moveTo(k, 0);
-      c.bezierCurveTo(k + 99, -open, k + 297, -open, k + 408, 91);
-      c.bezierCurveTo(k + 301, open, k + 89, open, k, 0);
-      fill(c, j === 0 ? g : '#00000000', colors[i % 3] + '8f', 2.1);
-    }
-    oval(k, 0, 41, 54, colors[i % 3], 6);
-    oval(k, 0, 25, 33, colors[i % 3] + '7f', 3);
-  }
-  for (let i = 0; i < 432; i++) {
-    const angle = (TAU * i) / 432;
-    const radius = 288 + 37 * cos(12 * angle) + 21 * a[(i / 4) | 0][0] + 21 * lightBands[i % 12];
-    const curl =
-      38 * touch.part(1, 0.5 + 0.44 * cos(angle), angle / TAU) +
-      57 * cos(t + 2 * angle) +
-      27 * b[i][3] +
-      52 * reverb[0];
-    c.rotate(TAU / 432);
-    c.beginPath();
-    c.moveTo(r - 5, 0);
-    c.bezierCurveTo(122, -curl, 211, curl, radius, 0);
-    line(c, hue(24 * t + 137 * sin(angle * 4) + 23 * d[i][1], 61, 0.79), 3.61 + 2.29 * lightLevel[2]);
-    oval(radius, 0, 2.13, 3.61, warm);
-  }
-  oval(0, 0, r, r, night);
-  oval(0, 0, r, r, warm, 4.33);
-  oval(-0.52 * r, -0.61 * r, 12, 9, '#aaf3ff70');
-}
 export function mosaic({
   stroke: touch,
   c,
@@ -130,9 +81,9 @@ export function mosaic({
     }
 }
 
-// Julia and Lava each reuse a small software buffer. Allocate scene-specific
-// data only in the scene that owns it.
+// Lava reuses a small software buffer.
 const frames = new WeakMap();
+
 function raster(id) {
   if (!frames.has(id)) {
     const canvas = document.createElement('canvas');
@@ -147,195 +98,47 @@ function raster(id) {
   }
   return frames.get(id);
 }
-export function julia({ stroke: touch, c, t, v, a, b, d, lightBands, lightLevel, wash, inflect, w, h }) {
-  const state = raster(a);
-  const { canvas, ctx, image } = state;
-  const o = (state.orbit ??= orbit(spiral(v)));
-  const { u, v: imag, k } = o,
-    data = image.data;
-  const phase =
-    MIDWINTER_QA && Number.isFinite(window.testPassage)
-      ? window.testPassage
-      : frac(0.253 * t + 0.41 * d[0][1]);
-  const angle = 0.035 * t + 0.16 * wash[1] + 0.43 * a[0][2] + 0.31 * v[8];
-  const scale = 0.00039 * Math.exp(-0.135 * v[6] - 0.064 * wash[2]);
-  const dx = scale * cos(angle),
-    dy = scale * sin(angle);
-  const cx = 21 * v[4] + 11 * cos(0.128 * t + b[33][0]);
-  const cy = 17 * v[5] + 12 * sin(0.11 * t + inflect[0] * 0.33);
-  // Interpolate the palette at fractional escape depth. Integer bands
-  // would pop when a new set of orbit coordinates takes over.
-  const lastDepth = 41;
-  const palette = (state.palette ??= new Float32Array((lastDepth * 4 + 2) * 3));
-  for (let i = 0; i < palette.length / 3; i++) {
-    const z = i / 4;
-    const hue = 0.47 * z - 0.38 * t + 0.56 * wash[0] + 0.32 * d[5][1];
-    const energy =
-      (0.48 +
-        0.17 * cos(z * 0.93 - 0.67 * t) +
-        0.22 * lightLevel[2] +
-        0.17 * lightBands[5] +
-        0.26 * lightLevel[0]) *
-      (1 - 0.68 * smooth(27, 40, z));
-    for (let j = 0; j < 3; j++) palette[3 * i + j] = 9 + (111 + 103 * cos(hue + 2.094 * j)) * energy;
-  }
-  const point = [0, 0];
-  let j = 0;
-  // Move only the orbit traps. Sample once per row, leaving the
-  // recurrence and the seamless dive unchanged.
-  for (let row = -117; row < 117; row++) {
-    const u0 = (row + 117) / 234;
-    const circle = 0.41 - 0.021 * touch.part(0, u0, 0.46 * u0);
-    const trace = 0.018 * touch.part(1, u0, u0) + 0.021 * touch.part(2, u0, u0 * 2) * sin(11 * u0);
-    for (let col = -208; col < 208; col++) {
-      dive(o, phase, dx * (col + cx) - dy * (row + cy), dy * (col + cx) + dx * (row + cy), point);
-      let x = point[0],
-        y = point[1],
-        depth = -k * phase,
-        trap = 1,
-        axis = 1,
-        r = 0;
-      for (let i = 0; i < 49; i++) {
-        const p = x + 0.5 * u,
-          q = y + 0.5 * imag;
-        r = p * p + q * q;
-        if (r > 64) break;
-        const window = 0.39 * (1 - smooth(0, 4, depth) + smooth(32, 42, depth));
-        trap = Math.min(trap, abs(r - circle) + window);
-        axis = Math.min(axis, abs(q - trace) + window);
-        const next = x * (u + x) - y * (imag + y);
-        y = x * (imag + y) + y * (u + x);
-        x = next;
-        depth++;
-      }
-      const index =
-        4 *
-        Math.min(lastDepth, Math.max(0, depth + 1 - Math.log2(Math.max(1, 0.5 * Math.log(Math.max(1, r))))));
-      const start = Math.floor(index),
-        f = index - start;
-      const filaments = (0.63 + 0.53 * lightLevel[1]) * Math.exp(-38 * trap),
-        shine = Math.exp(-47 * axis);
-      const i = 3 * start;
-      data[j++] = palette[i] * (1 - f) + palette[i + 3] * f + 54 * filaments + 85 * shine;
-      data[j++] = palette[i + 1] * (1 - f) + palette[i + 4] * f + 102 * filaments + 52 * shine;
-      data[j++] = palette[i + 2] * (1 - f) + palette[i + 5] * f + 119 * filaments + 127 * shine;
-      data[j++] = 255;
-    }
-  }
-  ctx.putImageData(image, 0, 0);
-  const unit = Math.max(w, (h * 16) / 9) * 1.26;
-  c.drawImage(canvas, -unit, (-unit * 9) / 16, 2 * unit, (unit * 9) / 8);
-}
-export function eclipse({
-  stroke: touch,
-  t,
-  c,
-  oval,
-  spot,
-  a,
-  b,
-  d,
-  lightBands,
-  lightLevel,
-  wash,
-  punch,
-  inflect,
-  colors,
-}) {
-  const r = 246 + 24 * wash[2];
-  spot(0, 0, 713, colors[2] + '99');
-  c.rotate(0.081 * t);
-  c.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 12; i++) {
-    c.rotate(TAU / 12);
-    for (let j = 0; j < 23; j++) {
-      const k = 23 * i + j;
-      const x =
-        327 +
-        49 * touch.part(0, j / 23, i / 12) +
-        176 * lightBands[i] +
-        77 * cos(2.7 * i + 0.48 * t) +
-        129 * a[k][1] +
-        28 +
-        57 * (i % 2 ? 1 : -1) * (punch[0] - 0.5);
-      const y = 117 + 42 * touch.part(1, j / 23, i / 12) + 83 * b[k][0] + 31 * inflect[1];
+
+export { vitrail } from './vitrail-sketch.js';
+
+// A tall ship for the postcard, seen from the side. The way goes from -1, bow
+// to the left, to 1, bow to the right.
+function rigger(c, x, y, size, turn, light, dark, way) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(turn);
+  c.scale(size * (way < 0 ? -1 : 1) * Math.max(0.25, abs(way)), size);
+  c.beginPath();
+  c.moveTo(-60, -26);
+  c.lineTo(-44, -26);
+  c.lineTo(-40, -13);
+  c.lineTo(40, -13);
+  c.lineTo(66, -21);
+  c.quadraticCurveTo(52, 10, 30, 12);
+  c.lineTo(-40, 12);
+  c.quadraticCurveTo(-56, 4, -60, -26);
+  fill(c, dark, warm, 1.5);
+  for (const [mast, tall] of [
+    [-34, 0.78],
+    [2, 1],
+    [34, 0.88],
+  ])
+    for (let k = 0; k < 3; k++) {
+      const foot = -20 - 34 * k * tall,
+        head = foot - 30 * tall,
+        wide = (17 - 3.4 * k) * tall;
       c.beginPath();
-      c.moveTo(r * 0.73, -76);
-      c.bezierCurveTo(x, -y, x + 119 * d[k][2], y + 51 * touch.part(2, j / 23, i / 12), r * 0.77, 71);
-      line(c, colors[(j / 8) | 0] + '85', 0.91 + 1.38 * lightLevel[2]);
+      c.moveTo(mast - wide, foot);
+      c.quadraticCurveTo(mast - wide + 9, (foot + head) / 2, mast - wide * 0.8, head);
+      c.lineTo(mast + wide * 0.8, head);
+      c.quadraticCurveTo(mast + wide + 13, (foot + head) / 2, mast + wide, foot);
+      fill(c, light, dark, 1);
     }
-  }
-  c.globalCompositeOperation = 'source-over';
-  spot(0, 0, r * 1.48, '#ffffa8dc');
-  oval(0, 0, r, r, colors[2]);
-  oval(0, 0, r, r, warm, 7.14);
-  spot(r * cos(t * 0.17), r * sin(t * 0.17), 156, '#fffde3d8');
-  oval(16 * cos(0.33 * t), 15 * sin(0.26 * t), r - 3, r - 3, '#040716');
+  c.restore();
 }
-export function vitrail({
-  stroke: touch,
-  c,
-  t,
-  lightBands,
-  a,
-  b,
-  d,
-  oval,
-  colors,
-  wash,
-  lightLevel,
-  inflect,
-  w,
-  h,
-  design,
-}) {
-  const { petals, twist, tips } = tracery(design);
-  const distance = Math.hypot(w, h) * 1.38;
-  // Tie the ring index to the very same continuous zoom as its radius.
-  const zoom = t * 0.37;
-  for (let j = 12; j >= 0; j--) {
-    const q = (j + frac(zoom)) / 13;
-    const r = distance * Math.pow(q, 2.16);
-    c.save();
-    c.translate(98 * cos(0.24 * t + 2 * q), 64 * sin(0.36 * t + 3 * q));
-    c.rotate(twist * (0.106 * t + q * (1.17 + 0.16 * wash[1])) + 0.21 * sin(12 * q + 0.075 * inflect[0]));
-    c.globalAlpha = smooth(0, 0.147, q) * (1 - smooth(0.917, 1, q));
-    for (let i = 0; i < 12; i++) {
-      const k = i + 12 * ((j - Math.floor(zoom) + 1024) & 15);
-      const seat = i / 12;
-      // Start in the nearest complete window. The two sides of the
-      // same flourish travel towards the rim and the vanishing point.
-      const lag = 1.55 * abs(q - 0.355);
-      const sweep = touch.part(1, lag, seat);
-      const y = r * (0.144 + 0.017 * touch.part(2, q, seat) + 0.061 * lightBands[i] + 0.013 * d[k][0]);
-      c.rotate(TAU / 12);
-      c.beginPath();
-      c.moveTo(1.13 * r, -r * 0.311);
-      c.lineTo(1.13 * r, r * 0.311);
-      c.quadraticCurveTo(
-        (0.156 + 0.044 * touch.part(0, lag, seat)) * r,
-        0.117 * r * sweep,
-        1.13 * r,
-        -0.311 * r
-      );
-      fill(c, colors[k % 3] + 'a0', night, 4);
-      oval(r, 0, r * 0.22, y * 0.85, night);
-      oval(r, 0, r * 0.216, y * 0.81, warm, 2);
-      for (let l = 0; l < petals; l++) {
-        const phi = (l * TAU) / petals + 0.34 * sweep + 0.27 * b[k][3] + 0.42 * wash[3];
-        oval(
-          r + 0.116 * r * cos(phi),
-          y * 0.46 * sin(phi),
-          r * (tips ? 0.041 : 0.053),
-          y * (0.231 + 0.146 * lightLevel[0]),
-          hue(45 * i + 21 * t + 81 * a[k][0])
-        );
-      }
-      oval(r, 0, y * 0.286, y * 0.286, colors[2], 3 + 2 * lightLevel[2]);
-    }
-    c.restore();
-  }
-}
+
+// The ring of the planet comes down into the lake. The ship sails up it, goes
+// round behind the planet and comes home over the water.
 export function mirage({
   stroke: touch,
   c,
@@ -353,28 +156,54 @@ export function mirage({
   lightLevel,
   wash,
   punch,
-  inflect,
   gradient,
   colors,
 }) {
   const x = w * 1.31,
-    y = h * 1.39;
-  const moon = -156 + 46 * sin(0.34 * t) + 61 * wash[1];
-  const moonY = -164 + 27 * cos(0.19 * t);
-  const r = 154 + 17 * lightLevel[0] + 14 * wash[2];
-  rect(-x, -y, x * 2, y + 61, gradient(0, -y * 0.76, 0, 73, night, colors[1], colors[2], warm));
+    y = h * 1.39,
+    shore = 61;
+  const r = 150 + 9 * lightLevel[0],
+    px = -90 + 14 * wash[1],
+    py = -98,
+    tilt = 0.16 + 0.03 * touch.swing(0);
+  // The road of the ship: a turn round the ring, then a loop over the lake.
+  const go = frac(t / 44 + 0.06),
+    onRing = go > 0.2 && go < 0.72;
+  const wheel = (angle, k) => {
+    const ex = r * k * cos(angle),
+      ey = r * k * 0.42 * sin(angle);
+    return [px + ex * cos(tilt) - ey * sin(tilt), py + ex * sin(tilt) + ey * cos(tilt)];
+  };
+  const turn = PI * 0.4 - ((go - 0.2) / 0.52) * PI * 1.8;
+  const behind = onRing && sin(turn) < 0;
+  const tack = (v) => Math.max(-1, Math.min(1, 4 * v));
+  const boat = () => {
+    if (onRing) {
+      const [sx, sy] = wheel(turn, 1.75);
+      rigger(c, sx, sy, 0.66 + 0.26 * sin(turn), tilt + 0.1 * sin(3 * t), warm, '#43201a', tack(sin(turn)));
+      return;
+    }
+    const q = go < 0.2 ? (go + 0.28) / 0.48 : (go - 0.72) / 0.48;
+    const near = sin(PI * q),
+      [ax, ay] = wheel(PI * 0.6, 1.75),
+      [bx, by] = wheel(PI * 0.4, 1.75);
+    const sx = ax + (bx - ax) * q + 330 * sin(TAU * q),
+      sy = mix(ay + (by - ay) * q, 225, near ** 0.7);
+    const size = 0.9 + 1.05 * near,
+      way = tack(cos(TAU * q));
+    c.globalAlpha = 0.3;
+    c.save();
+    c.translate(0, 2 * (sy + 11 * size));
+    c.scale(1, -1);
+    rigger(c, sx, sy, size, 0, colors[2], night, way);
+    c.restore();
+    c.globalAlpha = 1;
+    rigger(c, sx, sy, size, 0.03 * sin(1.3 * t), warm, '#43201a', way);
+  };
+  rect(-x, -y, x * 2, y + shore, gradient(0, -y * 0.76, 0, 73, night, colors[1], colors[2], warm));
   for (let i = 0; i < 314; i++)
     oval(x * a[i][1], -y * abs(d[i][1]), 1.87 + 1.31 * m[i % 12], 1.82, '#ffffffad');
-  spot(moon, moonY, 274, warm + '85');
-  c.save();
-  c.translate(moon, moonY);
-  c.rotate(0.39 + 0.093 * wash[0] + 0.077 * touch.swing(0));
-  oval(0, 0, r * 1.53, r * 0.286, colors[0], 14, PI, TAU);
-  oval(0, 0, r, r, gradient(-r, r, r, -r, night, colors[1], warm));
-  for (let i = 0; i < 12; i++)
-    oval(0, 0, r * (1.23 + i * 0.031), r * (0.219 + 0.0061 * i), i % 3 ? colors[0] : warm, 2, 0, PI);
-  c.restore();
-  oval(281, -152, 62, 62, gradient(219, -113, 324, -197, night, colors[0]));
+  oval(330, -205, 44, 44, gradient(290, -170, 370, -240, night, colors[0]));
   for (let j = 0; j < 2; j++) {
     c.beginPath();
     c.moveTo(-x, 83);
@@ -383,29 +212,40 @@ export function mirage({
       const k = i + 161 * j;
       c.lineTo(
         q * x,
-        51 -
-          (42 + 84 * b[k][0] + 79 * (1 + sin(12 * q + t * 0.17 + j))) * abs(q) * (1 - j * 0.37) -
-          26 * m[i % 12]
+        51 - (42 + 84 * b[k][0] + 79 * (1 + sin(12 * q + j))) * abs(q) * (1 - j * 0.37) - 9 * m[i % 12],
       );
     }
     c.lineTo(x, 83);
     fill(c, j ? night : '#371f60');
   }
-  rect(-x, 61, 2 * x, y, gradient(0, 61, 0, y, colors[1], '#131147', '#050728'));
-  for (let i = 0; i < 482; i++) {
-    const v = frac(t * 0.169 + i * 0.618);
-    const px = moon + 57 * touch.part(1, v, b[i][2]) + 143 * b[i][2] + v * 112 * cos(47 * v + t + i);
-    const width = 43 + 63 * abs(a[i][1]) + 43 * m[i % 12];
-    const py =
-      61 +
-      (y + 42 * touch.part(0, v, b[i][2])) * v * v +
-      (11 * touch.part(2, v, b[i][1]) + 7 * punch[2]) * sin(35 * v);
-    c.globalAlpha = (0.31 + 0.36 * d[i][3] + 0.26 * lightLevel[3]) * (1 - v);
-    line(px - width, py, px + width, py, i % 2 ? warm : colors[2], 2.57 + v * 3.71);
-    const small = 312 + 91 * a[i][0] + inflect[0] * 64 * v;
-    line(small - width * 0.4, py, small + width * 0.4, py, colors[0], 1.8 + v * 4.31);
+  spot(px, py, 290, warm + '85');
+  const hoop = (from, to) => {
+    c.save();
+    c.translate(px, py);
+    c.rotate(tilt);
+    for (let i = 0; i < 14; i++) {
+      const k = r * (1.36 + i * 0.058);
+      oval(0, 0, k, k * 0.42, i === 9 ? night : i % 3 ? colors[0] : warm, 7 + 5 * m[i % 12], from, to);
+    }
+    c.restore();
+  };
+  hoop(PI, TAU);
+  if (behind) boat();
+  oval(px, py, r, r, gradient(px + r, py - r, px - r, py + r, warm, colors[2], colors[1], night));
+  hoop(0, PI);
+  rect(-x, shore, 2 * x, y, gradient(0, shore, 0, y, colors[1], '#131147', '#050728'));
+  for (let i = 0; i < 420; i++) {
+    const v = frac(t * 0.09 + i * 0.618);
+    const at = (i % 3 ? px + 190 * b[i][2] : x * a[i][1]) + v * 60 * cos(9 * v + t + i);
+    const width = 30 + 63 * abs(a[i][1]) + 43 * m[i % 12];
+    const low = shore + (y + 42 * touch.part(0, v, b[i][2])) * v * v + (5 + 7 * punch[2]) * sin(35 * v);
+    c.globalAlpha = (0.26 + 0.3 * d[i][3] + 0.26 * lightLevel[3]) * (1 - v);
+    line(at - width, low, at + width, low, i % 2 ? warm : colors[i % 3 ? 2 : 0], 2.2 + v * 3.4);
   }
+  c.globalAlpha = 1;
+  if (!behind) boat();
 }
+
 export function trefoil({ stroke: touch, c, t, a, b, d, m, oval, wash, punch, inflect, spot }) {
   const beads = [];
   const tilt = 0.38 * sin(0.21 * t) + 0.34 * wash[1];
@@ -432,6 +272,7 @@ export function trefoil({ stroke: touch, c, t, a, b, d, m, oval, wash, punch, in
     if (i % 9 === 0) oval(x, y, size, size, warm, 2.91 + 1.73 * inflect[0]);
   }
 }
+
 export function harmonograph({ stroke: touch, c, t, a, b, d, colors, m, spot, meter, wash, punch, inflect }) {
   c.rotate(0.088 * t + 0.23 * wash[1]);
   spot(0, 0, 396, colors[1] + '42');
@@ -456,6 +297,7 @@ export function harmonograph({ stroke: touch, c, t, a, b, d, colors, m, spot, me
     }
   }
 }
+
 export function bloom({
   stroke: touch,
   c,
@@ -507,6 +349,7 @@ export function bloom({
   spot(0, 0, 87, colors[2] + 'df');
   for (let i = 0; i < 81; i++) oval(a[i][2] * 47, d[i][3] * 49, 4, 4, warm);
 }
+
 export function lava(frame) {
   const { c, t, w, h, design, v, a, b, d, lightBands, lightLevel, punch, wash } = frame;
   const plan = circulation(design);

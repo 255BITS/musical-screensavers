@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Vector4 } from 'three';
 import { tricks, trickNames } from '../src/transitions/tricks/index.js';
 import { Landing } from '../src/transitions/tricks/landing.js';
-import { Splinters } from '../src/transitions/tricks/anamorph.js';
+import { panes } from '../src/transitions/tricks/anamorph.js';
 import { creases, pose, sheetOf } from '../src/transitions/tricks/crane.js';
 
 const area = (ring) =>
@@ -12,34 +12,29 @@ const area = (ring) =>
     return sum + (p[0] * o[1] - p[1] * o[0]) / 2;
   }, 0);
 
-test('splinters tile the old frame from one end of the walk and the new one from the other', () => {
-  for (const [ax, ay, tilt] of [
-    [16 / 9, 1, 0.1],
-    [1, 16 / 9, -0.2],
-  ])
-    for (const hand of [1, -1]) {
-      const set = new Splinters(ax, ay, 40.3, hand, tilt);
-      const { focal, half, pole, steep } = set;
-      // Each row runs between two lines through the pole, so the whole ruled
-      // area is a trapezium with this size.
-      const whole = 4 * half * steep * pole;
-      for (const side of [0, 1]) {
-        const eye = set.eyes[side];
-        const c = eye[2] / focal,
-          s = eye[0] / focal;
-        const seen = ([x, y, z]) => {
-          const depth = focal - (x * s + z * c);
-          assert.ok(depth > 0.1, 'in front of the camera');
-          return [(focal * (x * c - z * s)) / depth, (focal * y) / depth];
-        };
-        let sum = 0;
-        for (let i = 0; i < set.position.length; i += 9) {
-          if (set.face[(i / 3) * 4 + 2] !== side) continue;
-          sum += Math.abs(area([0, 3, 6].map((j) => seen(set.position.slice(i + j, i + j + 3)))));
-        }
-        assert.ok(Math.abs(sum / whole - 1) < 1e-6, `${sum} of ${whole}`);
-      }
+test('the panes tile the frame and make a butterfly with two equal wings', () => {
+  for (const [ax, ay] of [
+    [16 / 9, 1],
+    [1, 16 / 9],
+  ]) {
+    const list = panes(ax, ay, 40.3);
+    const covered = list.reduce((sum, { home }) => sum + area(home), 0);
+    assert.ok(Math.abs(covered / (4 * ax * ay) - 1) < 1e-9, `${covered}`);
+    for (const { home, wings } of list) {
+      assert.ok(area(home) > 0);
+      // Never turned over, so the old picture stays on the upper side.
+      assert.ok(area(wings) > -1e-6);
     }
+    for (const part of [1, 2]) {
+      const [left, right] = [-1, 1].map((side) =>
+        list
+          .filter((pane) => pane.part === part && side * pane.wings[0][0] > 0)
+          .reduce((sum, { wings }) => sum + area(wings), 0),
+      );
+      assert.ok(Math.abs(left / right - 1) < 1e-9);
+    }
+    assert.ok(list.some(({ part }) => part === 0));
+  }
 });
 
 const corners = (list, i) => [0, 1, 2].map((j) => Array.from(list.slice(9 * i + 3 * j, 9 * i + 3 * j + 3)));

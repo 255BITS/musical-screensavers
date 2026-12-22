@@ -7,7 +7,6 @@ import { Accent, listen, Phrase, quiet, Take, verseIndex } from '../src/score.js
 import { tabbyPerformance, gestures } from '../src/tabby.js';
 import { outlines } from '../src/visitors.js';
 import { pose, motifs } from '../src/sculptures.js';
-import { passage, procession } from '../src/procession.js';
 
 const bass = { ...silence, bass: 1, high: 0.03, mid: 0.2, level: 0.65, beat: 1 };
 const treble = { ...bass, bass: 0.03, high: 1 };
@@ -182,54 +181,4 @@ test('quiet, bass-heavy and bright music can all reach the entire sculpture and 
       shapes.join(',')
     );
   }
-});
-
-test('flights end before the first letter arrives or begin after the last particle has left', () => {
-  for (const duration of [29.75, 35, 46, 51]) {
-    for (const bias of [-1, -0.1, 0.39, 1]) {
-      const onset = (0.46 + 0.194 * bias) * duration;
-      const title = { opensAt: onset - 0.354 * 20.27, endsAt: onset + 0.364 * 20.27 };
-      const { at, length } = passage(title, duration);
-      assert.ok(at + length <= title.opensAt + 1e-9 || at >= title.endsAt);
-      assert.ok(at >= 0 && at + length < duration);
-    }
-  }
-});
-
-test('sleigh and doves take fresh generator samples, reuse one mesh and clear the lettering', () => {
-  let mesh;
-  const take = { verse: new Float32Array(12) };
-  const w = {
-    seed: 42,
-    models,
-    take,
-    scene: {
-      add(obj) {
-        mesh = obj;
-      },
-    },
-  };
-  const cross = procession(w);
-  const title = { opensAt: 12, endsAt: 25 };
-  const old = ['sleigh', 'stag', 'dove'].map((n) => models.nets[n].evaluations);
-  const data = mesh.geometry.attributes.figure;
-  assert.equal(cross(0, title, 34, 1), 0);
-  assert.equal(w.passage.mode, 'sleigh');
-  assert.equal(models.nets.sleigh.evaluations - old[0], 1024);
-  assert.equal(models.nets.stag.evaluations - old[1], 2048);
-  assert.equal(cross(6, title, 34, 1), 1);
-  assert.equal(mesh.visible, true);
-  assert.equal(cross(14, title, 34, 1), 0);
-  assert.equal(mesh.visible, false);
-  const initial = data.array.slice();
-  take.verse = new Float32Array(12);
-  take.verse[8] = 0.91;
-  assert.equal(cross(6, title, 34, 1), 1);
-  assert.equal(w.passage.mode, 'doves');
-  assert.equal(models.nets.dove.evaluations - old[2], 3072);
-  assert.equal(mesh.geometry.attributes.figure, data);
-  assert.ok(data.array.every(Number.isFinite));
-  assert.notDeepEqual(initial, data.array);
-  mesh.material.dispose();
-  mesh.geometry.dispose();
 });

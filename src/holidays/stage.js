@@ -48,7 +48,10 @@ export function stage(models, seed, edition, options) {
 
 // A title occupies a reserved side of the composition. Start with the
 // date, then alternate with brief lines chosen from the verse generator.
-export function titles(w, lines, { side = 1, y = 0.55, width = 0.441 } = {}) {
+// A set with a story of its own says when it is `ready` for the next line.
+// On a tall screen the title stands on the ground, or `above` in the sky where
+// the ground is too pale for it.
+export function titles(w, lines, { side = 1, y = 0.55, width = 0.441, ready = () => true, above = false } = {}) {
   const rng = random(w.seed ^ 0x81d363);
   if (w.holiday.days === null) return () => 0;
   const recent = [];
@@ -63,7 +66,7 @@ export function titles(w, lines, { side = 1, y = 0.55, width = 0.441 } = {}) {
   return (t) => {
     const active = w.holiday.name === 'midnight' ? countdown(w.date) : null;
     w.countdown = active;
-    if (t >= next) {
+    if (t >= next && (index === 0 || ready())) {
       const v = (w.take.verse = listen(w.models.nets.verse, rng, w.air.phrase.sound));
       if (index % 2 === 0) last = null;
       else {
@@ -92,12 +95,17 @@ export function titles(w, lines, { side = 1, y = 0.55, width = 0.441 } = {}) {
     const scale = portrait
       ? Math.min(0.86, 0.518 / aspect)
       : Math.min(width, (inset ? 0.88 : 0.902) / aspect);
+    const card = portrait && portraitCard(aspect, scale, 0.17, inset);
+    if (card && above) {
+      card.y = 0.965 - card.height * 0.5;
+      card.shiftY = -0.04;
+    }
     const state = write(
       t,
       q,
       side,
       portrait
-        ? portraitCard(aspect, scale, 0.17, inset)
+        ? card
         : {
             x: 0.5 + side * Math.min(0.247, 0.475 / aspect),
             // Keep the top lane clear even when the animal stands up.

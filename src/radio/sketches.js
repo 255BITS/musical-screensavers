@@ -1,21 +1,25 @@
+import { garden } from './calyx-paper.js';
 import * as wonders from './wonders/paper/index.js';
 import * as afterimages from './afterimages-sketches.js';
 import * as abstracts from './light-sketches.js';
+import { tesla } from './tesla-paper.js';
+import { cymatics } from './cymatics-paper.js';
+import { eclipse } from './eclipse-paper.js';
 import * as reef from './reef-sketches.js';
+import { medusa } from './medusa-paper.js';
 import {
   concourse,
   roost,
   chimes,
   shoaling,
   chimePitch,
-  procession,
   valley,
   winding,
-  loom,
   caravan,
   satellites,
   transit,
 } from './encounters.js';
+import { silks } from './silks-sketch.js';
 import { TAU, smooth, clamp, mix } from '../random.js';
 
 const { sin, cos, abs, PI } = Math;
@@ -302,57 +306,6 @@ function ocean({ w, h, rect, gradient, spot }) {
   rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#0a7d964a', '#09334c83', '#0109169a'));
   spot(0.48 * w, -h, 1.28 * h, '#06bdbb64');
 }
-function medusa(s) {
-  ocean(s);
-  const { c, t, a, b, d, spot, oval, m, colors } = s;
-  const { duet, side, spacing, height, lag } = procession(s.design);
-  for (let i = 8; i >= 0; i--) {
-    const partner = i === 1 && duet;
-    const angle = (partner ? -lag : i * 2.39) + 0.57 * t;
-    const x = partner
-      ? side * (spacing * 139 - 166)
-      : i
-        ? (i % 2 ? 1 : -1) * (391 + 247 * abs(a[i][2]))
-        : duet
-          ? -164 * side
-          : 0;
-    c.save();
-    c.translate(
-      x + 48 * sin(angle),
-      partner ? -68 - 91 * height + 37 * cos(angle) : i ? 283 * b[i][2] : -93 + 39 * cos(angle)
-    );
-    c.rotate(0.23 * sin(angle));
-    const f = partner ? 0.76 : i ? 0.26 + 0.18 * d[i][1] : 1;
-    c.scale(f, f);
-    const r =
-      173 - 26 * s.stroke.part(0, 0.31, 0.382 * i) + 19 * sin(t * 2.4 + (partner ? -lag : i)) - 24 * m[i];
-    spot(0, 0, 263, colors[1] + '5f');
-    for (let j = 0; j < 22; j++) {
-      const k = i * 22 + j;
-      const q = (TAU * j) / 22;
-      c.beginPath();
-      for (let n = 0; n <= 21; n++) {
-        const u = n / 21;
-        c.lineTo(
-          r * cos(q) * (1 - 0.31 * u) +
-            u *
-              (43 * s.stroke.part(1, u, j / 22) +
-                26 * cos(q) * s.stroke.part(2, u, j / 22) +
-                48 * sin(t * 2 + j - u * 6) +
-                49 * a[k][1]),
-          29 * sin(q) + u * (319 + 94 * d[k][2])
-        );
-      }
-      c.lineWidth = 2.7 + 1.6 * b[k][3];
-      c.strokeStyle = colors[j % 3] + 'bd';
-      c.stroke();
-    }
-    oval(0, 0, r, 155, colors[1] + '6f', 0, PI, TAU);
-    for (let j = 0; j < 7; j++) oval(0, 0, (r * (j + 1)) / 7, 156, colors[0] + 'c1', 2, PI, TAU);
-    oval(0, 0, r, 31, colors[2], 5);
-    c.restore();
-  }
-}
 function shoal(s) {
   ocean(s);
   const { t, c, m, a, b, d, colors, oval, punch, wash, mass } = s;
@@ -428,44 +381,6 @@ function shoal(s) {
     c.restore();
   }
   c.restore();
-}
-function garden({ stroke: touch, c, t, a, b, d, oval, spot, gradient, m, colors }) {
-  spot(0, 0, 748, '#08776c9e');
-  for (let i = 0; i < 46; i++) {
-    const x = 850 * a[i][2],
-      y = 540 * d[i][1];
-    oval(x, y, 56 + 31 * b[i][3], 50, '#134342');
-    oval(x, y, 56 + 31 * b[i][3], 50, '#3d9d79', 1);
-  }
-  c.rotate(t * 0.151);
-  for (let k = 4; k >= 0; k--) {
-    const radius = 117 + k * 68;
-    for (let j = 0; j < 12; j++) {
-      const i = k * 12 + j;
-      const seat = j / 12 + 0.382 * k;
-      const r =
-        radius *
-        (0.82 +
-          0.104 * touch.part(0, k / 4, seat) +
-          0.118 * sin(0.92 * t + a[i][1] - k * 0.54) +
-          0.14 * m[j]);
-      const w = 53 + 17 * b[i][0] + 14 * k + 28 * touch.part(2, k / 4, seat);
-      c.save();
-      c.rotate((j * TAU) / 12 + 2.39 * k + 0.089 * touch.part(1, 1 - k / 4, seat) + 0.056 * d[i][3]);
-      c.beginPath();
-      c.moveTo(0, 0);
-      c.bezierCurveTo(w, r * -0.33, w, r * -0.86, 0, -r);
-      c.bezierCurveTo(-w, -r * 0.86, -w, -r * 0.33, 0, 0);
-      c.fillStyle = gradient(-w, 0, 0.3 * w, -r, '#130a24', colors[1], colors[2]);
-      c.fill();
-      c.lineWidth = 1.8;
-      c.strokeStyle = ivory + 'ad';
-      c.stroke();
-      c.restore();
-    }
-  }
-  spot(0, 0, 99, ivory);
-  for (let j = 0; j < 120; j++) oval(67 * a[j][0], 67 * d[j][1], 3, 3, gold);
 }
 function murmuration({
   stroke: touch,
@@ -735,8 +650,28 @@ function dunes({
     c.restore();
   }
 }
-function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, spot, colors, wash, reverb }) {
+// The black keys stand up and are penguins, who dance on the white ones. Later
+// the white ones are ice, and the strings run on as northern lights.
+function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, oval, bead, spot, colors, wash, reverb }) {
   c.rotate(-0.08 + 0.043 * sin(t * 0.22));
+  const hour = t % 40;
+  const dance = smooth(2, 4.5, hour) * (1 - smooth(36, 38.5, hour));
+  const frost = smooth(16, 20, hour) * (1 - smooth(33, 36, hour));
+  if (frost > 0.01)
+    for (let i = 0; i < 48; i++) {
+      const x = (i - 23.5) * 29,
+        sway = 40 * sin(0.21 * i + 0.6 * t);
+      const high = -470 - 60 * sin(0.33 * i - 0.5 * t) - 90 * m[i % 12];
+      c.globalAlpha = frost;
+      c.fillStyle = gradient(0, -340, 0, high, colors[0] + 'b0', colors[1] + '60', colors[1] + '00');
+      c.beginPath();
+      c.moveTo(x - 14, -340);
+      c.lineTo(x + 14, -340);
+      c.lineTo(1.35 * x + sway + 20, high);
+      c.lineTo(1.35 * x + sway - 20, high);
+      c.fill();
+      c.globalAlpha = 1;
+    }
   rect(-746, -351, 1492, 702, '#49231c');
   rect(-715, -324, 1430, 648, ink);
   const offsets = [0, 0.5, 1, 1.5, 2, 3, 3.5, 4, 4.5, 5, 5.5, 6];
@@ -757,6 +692,7 @@ function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, spot, col
       line(0.5 * (x + top) + bend, -174, top, -313, col, 1 + 3 * y);
       rect(x - 9, -86 - y * 68 - 39 * press, 18, 55 + y * 65, col);
       spot(x, -37, 42 + 14 * b[i][0], col + '7b');
+      if (black && dance > 0.01) continue;
       if (black)
         rect(
           x - 13,
@@ -773,6 +709,11 @@ function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, spot, col
           326 + y * 21 - 26 * press,
           gradient(x - 24, 0, x + 24, 0, '#d4b989', '#fff9e7', '#eadcbf')
         );
+      if (!black && frost > 0.01) {
+        c.globalAlpha = frost;
+        rect(x - 24, -28, 48, 326 + y * 21 - 26 * press, gradient(0, -28, 0, 300, '#e9f6ff', '#a9dcee', '#4fa6c8'));
+        c.globalAlpha = 1;
+      }
       const echo = 79 + wash[3] * 32 + reverb[2] * 21 + sin(0.007 * x + t) * 20;
       const reach = black ? 13 : 24;
       rect(
@@ -785,6 +726,42 @@ function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, spot, col
       if (y > 0.34) rect(x - 11, (black ? 134 : 273) + y * 19 - 23 * press, 22, 5, col);
     }
   rect(-718, -38, 1436, 13, gold);
+  if (dance < 0.01) return;
+  for (let i = 0; i < 20; i++) {
+    const row = i % 2,
+      way = row ? -1 : 1;
+    const note = 12 * Math.floor(i / 5) + [1, 3, 6, 8, 10][i % 5];
+    const x = 50 * (Math.floor(note / 12) * 7 + offsets[note % 12] - 13.5);
+    const step = sin(6 * t + 2 * i);
+    c.save();
+    c.translate(
+      x + dance * way * 60 * sin(0.7 * t),
+      mix(158, 178 + 76 * row, dance) - dance * (26 * m[note % 12] + 5 * Math.abs(step))
+    );
+    c.rotate(0.11 * step * dance);
+    if (dance < 0.5) rect(-13 - 20 * dance, -181 + 60 * dance, 26 + 40 * dance, 181 - 60 * dance, '#0b0714');
+    else {
+      const flap = 12 + 46 * m[note % 12];
+      for (const s of [-1, 1]) {
+        oval(13 * s, 0, 13, 6, '#f08a2c');
+        line(24 * s, -84, (30 + 0.6 * flap) * s, -46 - 0.6 * flap, '#11131c', 11);
+      }
+      oval(0, -56, 33, 55, '#11131c');
+      oval(0, -48, 23, 43, ivory);
+      oval(0, -112, 21, 23, '#11131c');
+      for (const s of [-1, 1]) {
+        oval(16 * s, -103, 5, 10, '#ffbe3c');
+        bead(8 * s, -118, 5, '#ffffff');
+        oval(8 * s, -118, 2.4, 2.8, '#050508');
+      }
+      line(0, -111, 5 * way, -101, '#f08a2c', 8);
+      if (i % 3 === 0) {
+        line(-9, -88, 9, -80, colors[1], 6);
+        line(-9, -80, 9, -88, colors[1], 6);
+      }
+    }
+    c.restore();
+  }
 }
 function pendulum({
   stroke: touch,
@@ -830,94 +807,183 @@ function pendulum({
     c.globalAlpha = 1;
   }
 }
-function turntable({ stroke: touch, c, clock, t, m, a, b, d, rect, gradient, bead, line, oval, colors }) {
-  rect(-617, -384, 1234, 768, '#874220');
-  rect(-593, -363, 1186, 726, '#272138');
+// The label of a record climbs its spindle and opens as the roof of a
+// merry-go-round, with horses that rise from the grooves. The tonearm is a swan.
+function turntable({ stroke: touch, c, t, m, b, rect, gradient, bead, line, oval, colors, punch }) {
+  const up = smooth(1.5, 5, t) * (1 - smooth(0.94, 1, sin(t * 0.26 - 2.6)));
+  const flat = 0.95 - 0.5 * up;
+  rect(-700, -384 + 250 * up, 1400, 768 - 250 * up, '#874220');
+  rect(-676, -363 + 250 * up, 1352, 726 - 262 * up, '#272138');
   c.save();
-  c.translate(-184, 0);
-  oval(0, 0, 337, 337, '#9ca4c6');
-  oval(0, 0, 326, 326, gradient(-197, -219, 221, 239, '#020414', '#4e536f', '#070b16', '#343c52', '#040413'));
-  for (let i = 0; i < 74; i++) {
-    const r = 101 + i * 3 + 6 * touch.part(0, i / 74, i / 32);
-    oval(0, 0, r, r, '#04061690', 2);
-    const a = t * 0.43 + i * 0.052 + 0.42 * touch.part(1, i / 74, i / 41);
-    oval(0, 0, r, r, colors[0] + '4d', 1.9, a, a + 0.5);
+  c.translate(-150, 120 * up);
+  oval(0, 9, 366, 366 * flat, '#9ca4c6');
+  oval(0, 0, 354, 354 * flat, gradient(-197, -219, 221, 239, '#020414', '#4e536f', '#070b16', '#343c52', '#040413'));
+  for (let i = 0; i < 62; i++) {
+    const r = 121 + i * 3.6 + 5 * touch.part(0, i / 62, i / 32);
+    oval(0, 0, r, r * flat, '#04061690', 2);
+    const a = t * 0.43 + i * 0.052 + 0.42 * touch.part(1, i / 62, i / 41);
+    oval(0, 0, r, r * flat, colors[0] + '4d', 1.9, a, a + 0.5);
   }
-  c.rotate(3.49066 * clock);
-  oval(0, 0, 107, 107, colors[2]);
-  c.clip();
+  const top = -372 * up;
+  if (up > 0.01) rect(-24 * up, top, 48 * up, -top, gold);
+  // Those behind first, then the ones in front of the pole.
+  const riders = Array.from({ length: 8 }, (_, i) => TAU * (i / 8) + 0.55 * t).sort((p, q) => sin(p) - sin(q));
+  for (const a of up > 0.01 ? riders : []) {
+    const i = Math.round(((((a - 0.55 * t) / TAU) * 8 + 8) % 8) + 8) % 8;
+    const x = 262 * cos(a),
+      y = 262 * flat * sin(a),
+      far = 0.8 + 0.2 * sin(a),
+      way = sin(a) > 0 ? -1 : 1;
+    const rise = up * (76 + 16 * sin(2.2 * t + 2 * i) + 10 * punch[i % 3]);
+    line(x, y, x, y + (top + 22) * up, gold, 5 * far);
+    c.save();
+    c.translate(x, y - rise);
+    c.scale(way * far * up, far * up);
+    const coat = i % 2 ? colors[i % 3] : '#5d6480';
+    oval(0, 0, 46, 21, coat);
+    line(34, -8, 58, -45, coat, 19);
+    line(56, -47, 82, -33, coat, 14);
+    line(30, -24, 48, -56, gold, 7);
+    line(-42, -6, -76, 8, gold, 9);
+    for (const [u, k] of [
+      [-32, -24],
+      [-24, 12],
+      [26, -6],
+      [34, 30],
+    ]) {
+      line(u, 8, u + k * 0.6, 32, coat, 9);
+      line(u + k * 0.6, 32, u + k * 0.6 - 10, 54, coat, 7);
+    }
+    rect(-15, -23, 28, 19, i % 2 ? ivory : colors[1]);
+    c.restore();
+  }
+  // The label, or the striped roof.
+  const wide = 122 + 236 * smooth(0.4, 1, up),
+    high = wide * flat * (1 - 0.55 * up);
+  const spin = t * (3.49 - 2.9 * up);
+  c.save();
+  c.translate(0, top);
   for (let i = 0; i < 16; i++) {
-    const y = 69 - i * 11 + 16 * touch.part(2, i / 16, i / 8) + 15 * a[i][0];
-    line(-114, y, 113, y + 34, colors[i % 3], 7);
+    const a = spin + (TAU * i) / 16,
+      e = a + TAU / 16;
+    c.fillStyle = i % 2 ? colors[1] : up > 0.4 ? ivory : colors[2];
+    c.beginPath();
+    c.moveTo(0, -116 * up);
+    for (let k = 0; k <= 6; k++) c.lineTo(wide * cos(mix(a, e, k / 6)), high * sin(mix(a, e, k / 6)));
+    c.fill();
+    if (up > 0.6) {
+      const u = wide * cos(a),
+        v = high * sin(a);
+      if (sin(a) > -0.2) bead(u, v + 4, 6 + 5 * m[i % 12], '#ffd48a');
+    }
   }
-  bead(0, 0, 12, ivory);
+  bead(0, -116 * up, 11, ivory);
+  c.restore();
   c.restore();
   // Continuous meter tips. A rising level travels across a cell
   // before taking the next one, even on a very short attack.
   for (let i = 0; i < 12; i++) {
-    const height = m[i] * 9 + 0.59 * b[i][1] + 0.19 * d[i][2];
-    for (let j = 0; j < 9; j++) {
+    const height = m[i] * 6 + 0.59 * b[i][1];
+    for (let j = 0; j < 6; j++) {
       const part = clamp(height - j),
-        x = 217 + i * 29,
-        y = 238 - 26 * j;
-      rect(x, y, 21, 19, '#161525');
-      if (part) rect(x, y + 19 * (1 - part), 21, 19 * part, colors[(j / 3) | 0]);
+        x = 306 + i * 28,
+        y = 300 - 24 * j;
+      rect(x, y, 20, 17, '#161525');
+      if (part) rect(x, y + 17 * (1 - part), 20, 17 * part, colors[(j / 2) | 0]);
     }
   }
-  bead(383, -231, 67, '#aba89b');
-  const x = 43 + 79 * sin(0.163 * t) + 9 * touch.swing(1);
-  line(383, -231, 237, -36, ivory, 14);
-  line(237, -36, x, 73, ivory, 14);
-  rect(x - 26, 44, 61, 66, '#101324');
-  rect(x - 20, 104, 21, 16, colors[2]);
+  // Now and then the arm lifts its head and looks about.
+  const awake = smooth(0.5, 0.8, sin(0.23 * t - 0.9));
+  bead(520, -40, 62, '#aba89b');
+  const x = mix(222, 420 + 24 * sin(t), awake),
+    y = mix(150, -258, awake);
+  c.strokeStyle = ivory;
+  c.lineWidth = 15 + 12 * awake;
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(520, -40);
+  c.bezierCurveTo(mix(400, 640, awake), mix(20, -100, awake), mix(330, 500, awake), mix(120, -290, awake), x, y);
+  c.stroke();
+  line(x + 4, y, x - 46, y + 10, awake > 0.3 ? '#f0702a' : '#101324', 24);
+  if (awake > 0.3) {
+    bead(x - 2, y - 14, 15, '#ffffff');
+    oval(x - 7, y - 14, 6, 7, '#090a10');
+    for (let i = -3; i < 4; i++) line(560, -40, 660, -92 + 24 * i, ivory, 13);
+  }
 }
-function metropolis({ stroke: touch, t, w, h, lightBands, rect, gradient, a, b, d, line, oval, colors }) {
-  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#070423', '#582386', '#120d29'));
-  oval(76, -172, 96, 96, ivory);
+// The windows of a town across the water are the dots of an owl's face. It
+// blinks, looks about and, now and then, lifts its wings of tall houses.
+function metropolis({ stroke: touch, t, w, h, m, lightBands, rect, gradient, a, line, oval, colors, punch }) {
+  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#070423', '#38206b', '#120d29'));
+  oval(520, -250, 62, 62, ivory);
+  const quay = 190,
+    dx = 15,
+    dy = 14;
+  const lift = smooth(0.55, 0.9, sin(t * 0.21)) * (0.8 + 0.2 * sin(2.6 * t));
+  const shut = smooth(0.965, 1, sin(t * 1.3)) + 1 - smooth(1, 2, t);
+  const look = 16 * Math.round(1.4 * sin(t * 0.7));
+  // The houses on both sides are feathers.
   for (const s of [-1, 1])
-    for (let i = 24; i > 0; i--) {
-      const z = frac(t * 0.048 + i / 24);
-      const x = 52 / (1.023 - z);
-      const j = i + (s === 1 ? 24 : 0);
-      const y = x * (1.63 + 0.84 * a[j][2]);
-      const hue = s === 1 ? colors[2] : colors[0];
-      const width = x * 0.54;
-      rect(x * s - (s === 1 ? 0 : width), -y, width, y + x * 0.411, ink);
-      for (let n = 0; n < 14; n++) {
-        // Send a travelling split up the windows, keeping the lit
-        // length of each strip constant while it parts.
-        const span = width * (0.46 + 0.12 * b[j + n][1] + 0.29 * lightBands[n % 12]);
-        const l = (x + 0.044 * width) * s,
-          top = -y * 0.913 + (n * y) / 13;
-        const gap = 0.19 * width * touch.part(2, 1 - n / 13, 0.38 * i + 0.21 * s);
-        rect(l, top, s * span * 0.5, y * 0.027, hue);
-        rect(l + s * (0.5 * span + gap), top, s * span * 0.5, y * 0.027, hue);
+    for (let i = 0; i < 9; i++) {
+      const tall = 250 - 9 * i + 60 * a[i + (s > 0 ? 9 : 0)][0];
+      const lean = lift * (0.12 + 0.15 * i) * s;
+      const x = s * (252 + 58 * i * (1 - 0.72 * lift)),
+        y = quay - lift * (110 + 9 * i);
+      const at = (u, v) => [
+        x + u * cos(lean) + v * sin(lean),
+        y + u * sin(lean) - v * cos(lean),
+      ];
+      line(...at(0, 0), ...at(0, tall), ink, 48);
+      for (let j = 1; j < tall / 16; j++) {
+        const bar = lift > 0.3 && (j + i) % 4 < 2;
+        if (!bar && frac(j * 0.618 + i * 0.37 + s * 0.2) > 0.3 + 0.4 * lightBands[j % 12]) continue;
+        line(...at(-18, j * 16), ...at(18, j * 16), bar ? colors[0] : colors[2] + 'a8', 8);
       }
-      line(s * x, x * 0.372, s * (x + width), (x + width) * 0.372, hue, 1.1 + 0.031 * x);
-      // Stamp the nearest marker first. Follow the road towards the
-      // horizon, keeping the length of the painted line constant.
-      const lane = touch.part(0, clamp(1.05 * (0.935 - z)), s * 0.25);
-      const push = 0.047 * lane;
-      line(
-        s * x * (0.53 + push),
-        x * (0.374 - 0.83 * push),
-        s * x * (0.586 + push),
-        x * (0.423 - 0.83 * push),
-        ivory,
-        1 + x * 0.013
-      );
     }
-  for (let i = 0; i < 498; i++) {
-    const x = w * 1.27 * d[i][1],
-      y = 2 * h * (frac(i * 0.619 + t * 0.71) - 0.5);
-    const drift = touch.part(1, 0.5 + y / (2 * h), x / w);
-    line(
-      x + 26 * drift,
-      y,
-      x - 3 + 17 * drift,
-      y + 13 + 16 * touch.part(2, 0.5 + y / (2 * h), x / w),
-      '#98c5ff76'
-    );
+  rect(-222, quay - 400, 444, 400, ink);
+  for (const s of [-1, 1])
+    for (let j = 0; j < 9; j++) line(s * (214 - 4 * j), quay - 400 - j * 11, s * (142 + 4 * j), quay - 400 - j * 11, colors[0], 7);
+  for (let j = 0; j < 28; j++)
+    for (let i = -14; i < 15; i++) {
+      const x = i * dx,
+        y = quay - 14 - j * dy;
+      const ex = abs(x) - 102,
+        ey = y + 60;
+      const r = Math.hypot(ex, ey);
+      const beak = ey > 6 && ey < 104 && abs(x) < 36 - 0.32 * ey;
+      if (abs(x) < 30 && j < 6) continue;
+      let hue = colors[1];
+      let on = 0.35 + 0.3 * frac(0.618 * i + 0.37 * j * j);
+      if (r < 78) {
+        const lid = ey < -76 + 130 * shut;
+        const pupil = Math.hypot(ex * Math.sign(x) - look, ey) < 24 + 14 * punch[0];
+        hue = lid ? colors[0] : colors[2];
+        on = lid ? 0.4 : pupil || r > 70 ? 0 : 1;
+      } else if (r < 132) {
+        hue = r > 116 ? ivory : colors[0];
+        on = r > 116 ? 0.95 : 0.5 + 0.3 * touch.part(1, r / 132, i / 14);
+      }
+      if (beak) [hue, on] = [colors[2], 0.95];
+      if (on) rect(x - 5, y - 5, 10, 9, hue + Math.round(255 * Math.min(1, on)).toString(16).padStart(2, '0'));
+    }
+  rect(-2 * w, quay, 4 * w, 2 * h, '#0a0a26');
+  for (let i = 0; i < 70; i++) {
+    const x = (i - 34.5) * 24,
+      y = quay + 8 + 74 * frac(i * 0.618);
+    const width = 16 + 40 * m[i % 12];
+    line(x - width / 2 + 9 * sin(2 * t + i), y, x + width / 2, y, colors[abs(x) < 220 ? 0 : i % 3] + '78', 3);
+  }
+  // Cars on the causeway.
+  rect(-2 * w, quay + 92, 4 * w, 74, '#15131f');
+  for (let i = 0; i < 9; i++) {
+    const s = i % 2 ? 1 : -1;
+    const x = s * ((((i * 211 + t * 95) % 1700) + 1700) % 1700) - s * 850,
+      y = quay + (s > 0 ? 142 : 116);
+    line(x - 42, y, x + 42, y, colors[i % 3], 15);
+    line(x - 17, y - 11, x + 15, y - 11, '#9fb6d8', 10);
+    for (const u of [-26, 26]) oval(x + u, y + 8, 7, 7, '#05050a');
+    line(x + 43 * s, y, x + 47 * s, y, ivory, 7);
+    line(x - 43 * s, y, x - 47 * s, y, '#ff3322', 7);
   }
 }
 function marbles({
@@ -983,136 +1049,6 @@ function marbles({
     }
     bead(x * 108, y * 108, 22, color);
   });
-}
-function silks({
-  stroke: touch,
-  t,
-  c,
-  a,
-  b,
-  d,
-  m,
-  strip,
-  cache,
-  colors,
-  design,
-  v,
-  tideIn,
-  lean,
-  wash,
-  punch,
-  bead,
-  spot,
-}) {
-  const plan = loom(design);
-  c.globalCompositeOperation = 'lighter';
-  if (plan.fold) {
-    t *= 0.47;
-    const wings = plan.fold === 1;
-    if (wings) c.rotate(-0.62 * plan.lift - 0.091 * sin(0.47 * t) - 0.097 * lean[1]);
-    spot(0, 0, 568, colors[1] + '30');
-    if (wings) for (const side of [-1, 1]) spot(287 * side, 0, 381, colors[2] + '18');
-    for (let i = 0; i < 156; i++) {
-      const k = i % 12,
-        lane = Math.floor(k * 0.5),
-        side = k % 2 ? 1 : -1;
-      const width = 44 * d[i][0] + 29 * m[k] * a[i][1];
-      const base = (TAU * k) / 12,
-        theta = t * 0.52 + 0.13 * b[i][3] + 0.091 * wash[1];
-      c.beginPath();
-      for (let j = 0; j <= 104; j++) {
-        const q = j / 104,
-          u = TAU * q,
-          offset = 0.52 * touch.part(2, q, lane / 6) + 1.69 * sin(u * 3 + 0.61 * t + lane) + 0.17 * d[i][2];
-        if (wings) {
-          const tip = 0.5 - 0.5 * cos(u),
-            arc = sin(0.5 * u);
-          const front = lane < 3,
-            scale = 0.71 + 0.143 * (lane % 3) + 0.049 * b[i][0] + 0.051 * tideIn[2];
-          const angle =
-            0.32 +
-            0.21 * touch.part(0, tip, lane / 6) * arc +
-            0.12 * touch.part(1, tip, lane / 6) * sin(u) +
-            0.286 * sin(t * 1.48 + plan.width) +
-            0.129 * lean[0] +
-            0.126 * tip;
-          const x = scale * ((front ? 519 : 348) * tip + arc * width * cos(offset));
-          const h = (front ? 168 : -192) * (tip - 0.083 * sin(2 * u) * arc);
-          const y =
-            scale *
-            (h +
-              sin(u) * (front ? 162 : 129) * arc +
-              arc * (16 * sin(6 * u + t + lane) + width * sin(offset) + 12 * v[9]));
-          c.lineTo(side * (7 + x * cos(angle)), -y);
-        } else {
-          const phi =
-            base +
-            plan.wind *
-              (0.071 * touch.part(1, q, k / 12) +
-                u * (1.04 + 0.39 * plan.width) +
-                theta +
-                0.24 * sin(1.13 * t + base) +
-                0.11 * b[k][1]);
-          const r =
-            41 +
-            709 * q * q -
-            24 * touch.part(0, q, k / 12) * sin(PI * q) +
-            q * (53 * a[i][2] + 49 * cos(3 * phi + t) + 46 * v[10]) +
-            width * cos(offset);
-          c.lineTo(1.36 * r * cos(phi) + 44 * tideIn[0], -r * sin(phi) - 51 * lean[1]);
-        }
-      }
-      c.strokeStyle = colors[(Math.floor(i / 2) + Math.floor(lane / 3)) % 3];
-      c.globalAlpha = 0.224 + 0.176 * m[k] + 0.111 * punch[k % 4];
-      c.lineWidth = i % 11 ? 2.28 : 4.7;
-      c.stroke();
-    }
-    if (wings) {
-      c.globalAlpha = 0.88;
-      for (let j = 0; j < 26; j++)
-        bead(0, 109 - j * 7.1, 5 + 8 * sin(j * 0.135) + 2 * a[j][0], colors[j % 3]);
-      for (const s of [-1, 1]) {
-        const x = s * (72 + 12 * v[8] + 13 * sin(4.13 + 1.29 * t));
-        c.beginPath();
-        c.moveTo(s * 4, -56);
-        c.quadraticCurveTo(0.21 * x, -148, x, -206);
-        c.strokeStyle = colors[2];
-        c.lineWidth = 2;
-        c.stroke();
-        bead(x, -206, 6, colors[0]);
-      }
-    }
-    return;
-  }
-  // Each of the 12 bands has a moving centre line and spread.
-  // Recalculate both every frame. Keep all 174 offsets and the
-  // original paint order when the threads cross.
-  const stride = 2 * Math.ceil(2200 / 12);
-  const curves = (cache.curves ??= new Float64Array(12 * stride));
-  for (let j = 0; j < 12; j++) {
-    const turn = (TAU * j) / 12;
-    let k = j * stride;
-    for (let x = -1100; x < 1100; x += 12) {
-      const path = x / 2200 + 0.5;
-      const q = 0.17 * touch.part(1, path, j / 12) + 0.0062 * x + 0.54 * t + turn + 0.26 * a[j][1];
-      const r =
-        129 + 26 * touch.part(0, path, j / 12) + 57 * sin(0.0046 * x - 0.78 * t) + 63 * m[j] + 24 * b[j][3];
-      curves[k++] =
-        r * sin(q) + 19 * touch.part(2, path, j / 12) * cos(4 * q) + 59 * cos(0.008 * x - 0.44 * t);
-      curves[k++] = sin(1.63 * q + 0.61 * d[j][0]);
-    }
-  }
-  c.imageSmoothingEnabled = false;
-  c.strokeStyle = cache.silk ??= strip(600, ...colors)(720);
-  for (let i = 0; i < 174; i++) {
-    const j = i % 12;
-    let k = j * stride;
-    c.beginPath();
-    for (let x = -1100; x < 1100; x += 12, k += 2) c.lineTo(x, curves[k] + d[i][1] * 83 * curves[k + 1]);
-    c.globalAlpha = 0.19 + 0.14 * m[j];
-    c.lineWidth = 1.86;
-    c.stroke();
-  }
 }
 function prism({ stroke: touch, t, c, m, a, b, d, v, oval, gradient, colors, w, h }) {
   const order = 10;
@@ -1396,6 +1332,9 @@ export const sketches = {
   ...wonders,
   ...reef,
   ...afterimages,
+  tesla,
+  cymatics,
+  eclipse,
   ...abstracts,
   orrery,
   pulsar,

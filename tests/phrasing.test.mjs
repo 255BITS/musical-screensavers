@@ -135,8 +135,10 @@ test('Latin titles retain the learned letters around an accent, curly quote or e
 });
 
 test('the 65 actual directors choose all three entrances and retain a single face', () => {
-  const distribution = [0, 0, 0];
-  for (const [i, name] of Object.keys(cards).entries()) {
+  // One seed for each scene says little about the rarest entrance. Ask twelve.
+  const seeds = 12,
+    distribution = [0, 0, 0];
+  for (const [i, name] of Array(seeds).fill(Object.keys(cards)).flat().entries()) {
     let frame;
     const send = sceneCues((m) => (frame = m), models.nets, 1201 + 161 * i);
     const { step } = run();
@@ -158,7 +160,7 @@ test('the 65 actual directors choose all three entrances and retain a single fac
     distribution[active.figure]++;
   }
   assert.ok(
-    distribution.every((n) => n >= 5),
+    distribution.every((n) => n >= 5 * seeds),
     distribution.join(' / ')
   );
 });

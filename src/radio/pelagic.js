@@ -1,386 +1,379 @@
-import { studio, sheet, scatter } from './stage.js';
-import { squadron, glide } from './encounters.js';
-import { water, normals, globe } from './ocean.js';
-import { dreamGLSL, figures, omens } from './dream.js';
+import * as T from 'three';
+import { studio, sheet, scatter, backdrop } from './stage.js';
+import { uniform } from '../world.js';
+import { clamp, mix, smooth } from '../random.js';
+import { squadron } from './encounters.js';
+import { omens } from './dream.js';
+import { stations, bodiesGLSL, RAY, WHALE, TURTLE } from './pelagic-bodies.js';
+import { seaGLSL, hideCode, rayHide, whaleHide, turtleHide } from './pelagic-skin.js';
 
-// A flat figure that always faces the camera, in units of the picture plane.
-const facing = /* glsl */ `
-  vec3 facing(vec2 q,float near){
-    mat4 v=modelViewMatrix;
-    return q.x*vec3(v[0][0],v[1][0],v[2][0])+q.y*vec3(v[0][1],v[1][1],v[2][1])+near*vec3(v[0][2],v[1][2],v[2][2]);
-  }
-`;
+// A manta ray flies over the sand of the sea floor. The sand opens an eye: it
+// lies on the back of a whale. The view draws back until the whale is as small
+// as the ray was, and it swims over the shell of a turtle, which swims over the
+// back of a ray, and so on without end.
+const wider = 20; // how much larger the next animal is
+const size = [2.9, 4.5, 3.7];
+const clear = [1.35, 1.75, 1.25]; // water under the belly
+// The way across the back of the one below: from, to (x, z), and its height.
+const ways = {
+  [RAY]: [0.05, 0.02, 0.1, 0.5, 0.15, 0.125],
+  [WHALE]: [0.02, 0.4, 0.13, 0.6, 0.16, 0.085],
+  [TURTLE]: [0.02, 0.5, 0.07, 0.97, 0.2, 0.165],
+};
+const levels = 6;
 
-// Far behind the rays the plankton remembers something larger. At a peak it
-// gathers into a humpback (training/figures/whale.py) that swims the width of
-// the frame and sings, and then it is only plankton again.
-function leviathan(w) {
-  figures(w, ['whale']);
-  omens(w, { rest: 36, first: 16, rise: 3.2, hold: 9.5, fall: 3.6 });
-  const code = /* glsl */ `
-    ${dreamGLSL}
-    ${facing}
-    float dir(){return mod(omen.z,2.)<.5?-1.:1.;}
-    vec2 seat(){return vec2(dir()*(-4.9+.66*omen.y),3.2+.5*sin(.31*omen.y));}
-    // x: from the flukes (-1) to the head (1).
-    // solid draws half of the grains in from the outline, to fill the body.
-    vec2 whale(float id,float solid,out float x,out float here){
-      float age=omen.y,stroke=1.05*age,late=.55*fract(id*.7548);
-      here=smoothstep(late,late+.45,omen.x);
-      vec2 q=dream(0,latent(0,id,1.6*clock));
-      x=q.x;
-      // The long arm sweeps from its shoulder, the flukes drive.
-      float arm=smoothstep(-.17,-.4,q.y)*smoothstep(-.34,-.1,q.x);
-      float torso=smoothstep(-.7,-.4,x)*smoothstep(-.3,-.24,q.y)*step(q.y,.3);
-      q.y=mix(q.y,mix(.03,q.y,fract(id*.2917)),solid*torso*step(.35,fract(id*.4421)));
-      vec2 joint=vec2(.32,-.2);
-      q=mix(q,joint+turn(.3*sin(.8*stroke))*(q-joint),arm);
-      q.y+=.1*sin(stroke-2.1*x)*sq(smoothstep(.55,-1.,x));
-      q.y+=.018*sin(stroke-2.1*x);
-      vec2 body=seat()+turn(dir()*(.09+.05*cos(.31*age)))*vec2(dir()*q.x,q.y)*7.4;
-      // Every grain comes from the open water, and goes back to it.
-      vec2 loose=vec2(26.,15.)*(vec2(fract(id*.38197),fract(id*.7323))-.5)+.6*vec2(sin(id),cos(1.7*id+.4*clock));
-      vec2 way=mix(loose,body,here);
-      return way+1.6*sin(pi*here)*vec2(sin(.37*body.y+id*.01),cos(.31*body.x+id*.01));
+export function manta(models, seed) {
+  const w = studio(models, seed, 'manta', { bloom: 0.11, exposure: 0.98 });
+  w.palette([0x0b5fc4, 0x16a8dc, 0xb8fbf4], [0x3a3fc4, 0x3f9be8, 0xd6f0ff], [0x0a5f9e, 0x1fc4cc, 0xe8ffdc]);
+  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const group = squadron(w.design);
+  const hand = group.lead,
+    u = w.uniforms;
+  const vectors = (n) => Array.from({ length: n }, () => new T.Vector4());
+  Object.assign(u, {
+    stations: uniform(stations.map((s) => new T.Vector4(...s))),
+    place: uniform(vectors(levels)),
+    state: uniform(vectors(levels)),
+    cast_: uniform(vectors(levels)),
+    shoals: uniform(vectors(2)),
+    grown: uniform(new Int32Array(2)),
+    swimmer: uniform(new T.Vector4()),
+    swell: uniform(new T.Vector4()),
+    tone4: uniform(new T.Vector4(...w.design.slice(4, 8))),
+    sunDir: uniform(new T.Vector3(0.3 * hand, 0.9, 0.33).normalize()),
+    reachOfView: uniform(40),
+  });
+  omens(w, { rest: 40, first: 16, rise: 3.6, hold: 9, fall: 4 });
+  // The ladder of animals. Whole numbers of zoom: one of them fills the view.
+  const kindOf = (j) => (((j * group.above) % 3) + 3) % 3;
+  const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9 };
+  const pace = still ? 0.6 : 1;
+  w.simulations.push((dt, air) => {
+    play.last = play.zoom;
+    play.before = play.rest;
+    play.prior = play.beat;
+    play.beat = air.justBeat && play.beat > 0.42 ? 0 : play.beat + dt;
+    if (play.beat === 0) play.prior = 0;
+    const { x: tower, y: age } = u.omen.value;
+    if (play.pull > 0) {
+      play.pull = Math.min(1, play.pull + (dt * pace) / (tower > 0.5 ? 2.8 : 5.6));
+      const x = play.pull;
+      play.zoom = play.level + x * x * x * (x * (6 * x - 15) + 10);
+      if (x === 1) {
+        play.pull = play.rest = play.before = 0;
+        play.zoom = play.last = Math.round(play.zoom);
+      }
+      return;
     }
-  `;
-  // First its shadow. Against bright water that is what a whale is.
-  scatter(
-    w,
-    2200,
-    /* glsl */ `
-    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
-    else{
-      float x,here;
-      vec2 way=whale(id*3.731,1.,x,here);
-      p=cameraPosition+facing(way,-20.6);
-      size=mix(.12,.36,here)*(.7+.6*fract(id*.311))*(1.+.4*smoothstep(-.5,-.2,x));
-      // Far away, so the water has already taken some of its darkness.
-      paint=mix(vec3(.0,.03,.1),vec3(.0,.11,.24),fract(id*.532));
-      alpha=.34*here*here;
+    // All the animals at once, one step further down with every bar.
+    if (tower > 0) {
+      if (tower > 0.96 && age < 9.4) {
+        play.level = play.zoom;
+        play.pull = 0.001;
+      }
+      return;
     }
-  `,
-    { glow: false, order: -3, code, fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*smoothstep(1.,.15,r2));' }
-  );
-  // Then the plankton that glows where it swims, and the rings of its song.
-  scatter(
-    w,
-    8200,
-    /* glsl */ `
-    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
-    else{
-      float age=omen.y,hot=fract(id*.61803);
-      if(idx<7000){
-        float x,here;
-        vec2 way=whale(id,0.,x,here);
-        p=cameraPosition+facing(way,-19.+1.4*sin(id));
-        // Light runs through it from the head to the flukes.
-        float run=bell(3.4*(x-1.4+2.8*fract(.21*age)));
-        size=.036*(.6+1.*hot*hot)*(1.+.9*run)*(1.+1.2*glintHit.x);
-        paint=mix(dye[1],dye[2],sat(.25+.6*hot+.5*run));
-        alpha=here*(.5+.6*run+.2*lightBand(idx))*(.78+.22*sin(id+3.*clock));
-      }else{
-        // Its song: rings that open from the head.
-        float ring=mod(id,3.),k=fract(.19*age+ring/3.),a=2.39996*id;
-        vec2 mouth=seat()+turn(dir()*.09)*vec2(dir()*5.8,.1);
-        float r=.5+5.4*k;
-        p=cameraPosition+facing(mouth+r*vec2(cos(a),sin(a))*(1.+.012*sin(9.*a)),-18.6);
-        size=.026*(.7+.7*hot);
-        paint=mix(dye[2],vec3(1.),.25);
-        float ahead=.5+.5*cos(a)*dir();
-        alpha=sq(omen.x)*sin(pi*k)*(1.-k)*sq(ahead)*(.5+.9*punch.x);
+    play.rest += dt * (play.zoom ? 1 : 1.25);
+    // The view draws back on a beat, once the eye has been seen.
+    if (play.rest > 11.5 || (play.rest > 8 && air.justBeat)) {
+      play.level = play.zoom;
+      play.pull = 0.001;
+    }
+  });
+  animals(w);
+  garden(w);
+  company(w);
+
+  const at = vectors(levels),
+    dir = new T.Vector3(),
+    focus = new T.Vector3();
+  const pose = w.movement.pose;
+  w.updates.push((time, fraction) => {
+    const zoom = mix(play.last, play.zoom, fraction),
+      rest = mix(play.before, play.rest, fraction);
+    const here = Math.floor(zoom + 1e-6),
+      f = zoom - here;
+    const omen = u.omen.value,
+      tower = omen.x;
+    const step = mix(Math.log(wider), Math.log(2.1), tower);
+    const scaleOf = (j) => size[kindOf(j)] * Math.exp((j - zoom) * step);
+    // Everybody's place follows from the one above.
+    const first = here - 2;
+    at[2].set(0, 0, 0, 0);
+    const down = (j, out) => {
+      const [x0, z0, x1, z1, y0, y1] = ways[kindOf(j + 1)];
+      const go = j < here || f > 0 ? 1 : smooth(0, 8.6, j === here ? rest : 0);
+      const big = scaleOf(j + 1);
+      out.set(
+        -hand * mix(mix(x0, x1, go), 0, tower) * big,
+        -mix(mix(y0, y1, go), y0, tower) * big -
+          (clear[kindOf(j)] * mix(1, 1.1, tower) * scaleOf(j)) / size[kindOf(j)],
+        -mix(mix(z0, z1, go), 0.02, tower) * big,
+      );
+      return out;
+    };
+    for (let i = 2; i < levels - 1; i++) at[i + 1].copy(at[i]).add(down(first + i, focusStep));
+    for (let i = 1; i >= 0; i--) at[i].copy(at[i + 1]).sub(down(first + i, focusStep));
+    // Look at the swimmer, and in the tower at those further down.
+    const seen = f + 0.86 * tower ** 3,
+      floor = Math.min(2, Math.floor(seen));
+    const k = (Math.exp((seen - floor) * step) - 1) / (Math.exp(step) - 1);
+    focus.lerpVectors(at[2 + floor], at[3 + floor], k);
+    const lowered = 0.95 * (1 - tower) * (1 - 0.6 * Math.sin(Math.PI * f));
+    focus.y -= lowered;
+    for (let i = 0; i < levels; i++) {
+      const j = first + i,
+        kind = kindOf(j),
+        big = scaleOf(j);
+      const slot = 2 * kind + (((Math.floor((j * group.above) / 3) % 2) + 2) % 2);
+      const small = Math.min(1, size[kind] / big);
+      const own = time * (0.4 + 0.6 * small) * [1.9, 1.05, 1.5][kind] + 2.3 * j + 0.5 * w.movement.travel;
+      const p = at[i];
+      u.place.value[slot].set(p.x - focus.x, p.y - focus.y, p.z - focus.z, big);
+      const awake = j <= here ? 1 : j === here + 1 ? (f > 0 ? 1 : smooth(4.1, 6.3, rest)) : 0;
+      const wink = 1 - 0.96 * Math.exp(-60 * (((time + 1.7 * j) % 7.3) - 3.6) ** 2);
+      const sand = j <= here ? 0 : j === here + 1 ? 1 - smooth(0.06, 0.62, f) : 1;
+      u.state.value[slot].set(
+        sand * (1 - smooth(0.1, 0.6, tower)),
+        Math.max(awake, tower) * wink,
+        own,
+        mix(small ** (kind === RAY ? 1.5 : 0.8) * (0.86 + 0.24 * u.mass.value[0]), 1, 0.6 * tower),
+      );
+      const above = i ? at[i - 1] : null;
+      if (above)
+        u.cast_.value[slot].set((above.x - p.x) / big, 0, (above.z - p.z) / big, scaleOf(j - 1) / big);
+      else u.cast_.value[slot].set(0, 0, 0, 0);
+      if (j === here || j === here + 1) {
+        u.grown.value[j - here] = slot;
+        u.shoals.value[j - here].set(
+          p.x - focus.x,
+          p.y - focus.y,
+          p.z - focus.z,
+          Math.exp((j - zoom) * step),
+        );
       }
     }
+    u.swimmer.value.set(at[2].x - focus.x, at[2].y - focus.y, at[2].z - focus.z, f);
+    const beat = play.prior > play.beat ? play.beat : mix(play.prior, play.beat, fraction);
+    u.swell.value.set(zoom, 0.42 * tower, tower, beat);
+    u.reachOfView.value = mix(mix(34, 40, Math.sin(Math.PI * f)), 82, tower);
+
+    const slow = still ? 0.4 : 1;
+    const az = mix(
+      0.5 + slow * (0.3 * Math.sin(0.19 * w.time + group.phase) + 0.12 * pose[4]),
+      0.32 + 0.16 * Math.sin(0.2 * time),
+      tower,
+    );
+    const el = mix(
+      0.36 + slow * (0.07 * Math.sin(0.16 * w.time) + 0.05 * pose[5]) - 0.12 * Math.sin(Math.PI * f),
+      0.1,
+      tower,
+    );
+    const far = mix(10.6 + 0.5 * pose[6], 25, tower);
+    dir.set(hand * Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+    w.view([far * dir.x, far * dir.y, far * dir.z], [0, 0, 0], 41, 1.45);
+  });
+  w.hero = () => {
+    const { x, y, z } = u.swimmer.value;
+    return { at: [x, y, z], radius: 2.2, turn: 0 };
+  };
+  return w;
+}
+const focusStep = new T.Vector4();
+const skinVaryings = /* glsl */ `
+  varying vec3 nrm;
+  varying vec3 hide;
+  varying vec4 how;
+  varying float big;
+  flat varying int species;
+  flat varying int slot;
+  flat varying int limb;
+`;
+
+function animals(w) {
+  // The normal of a curved surface from two neighbors on it.
+  const skinned = (body, slot, limb = '-1') => /* glsl */ `
+    slot=${slot};
+    limb=${limb};
+    species=slot/2;
+    how=state[slot];
+    vec4 seat=place[slot];
+    big=seat.w;
+    if(big<.02||big>1400.)p=vec3(0.,0.,1e5);
+    else{
+      vec2 g=vec2(st.x,clamp(st.y,.002,.998));
+      vec3 q,other;
+      p=${body}(${limb === '-1' ? '' : 'limb,'}g,how,q);
+      vec2 e=vec2(.0015,g.y>.97?-.0015:.0015);
+      vec3 a=${body}(${limb === '-1' ? '' : 'limb,'}g+vec2(e.x,0.),how,other)-p;
+      vec3 b=${body}(${limb === '-1' ? '' : 'limb,'}g+vec2(0.,e.y),how,other)-p;
+      nrm=cross(a,b)*sign(e.y)*1e6;
+      hide=q;
+      p=seat.xyz+p*big;
+    }
+  `;
+  const code = skinVaryings + bodiesGLSL;
+  const hides = (fragment) => ({ code, fragmentCode: hideCode, fragment, order: 0 });
+  sheet(w, 2, 48, 200, skinned('rayBody', `${2 * RAY}+idx%2`), hides(rayHide));
+  sheet(w, 8, 20, 40, skinned('rayLimb', `${2 * RAY}+idx%2`, 'idx/2'), hides(rayHide));
+  sheet(w, 2, 128, 200, skinned('whaleBody', `${2 * WHALE}+idx%2`), hides(whaleHide));
+  sheet(w, 8, 24, 90, skinned('whaleLimb', `${2 * WHALE}+idx%2`, 'idx/2'), hides(whaleHide));
+  sheet(w, 2, 160, 80, skinned('turtleBody', `${2 * TURTLE}+idx%2`), hides(turtleHide));
+  sheet(w, 12, 32, 60, skinned('turtleLimb', `${2 * TURTLE}+idx%2`, 'idx/2'), hides(turtleHide));
+}
+
+// What grows on the ground: sponges, brain corals and barnacles. When the sand
+// slides away they hold on to the hide.
+function garden(w) {
+  sheet(
+    w,
+    520,
+    18,
+    9,
+    /* glsl */ `
+    slot=grown[idx%2];
+    vec4 seat=place[slot];
+    int kind=slot/2,n=idx/2;
+    float a0=fract(float(n)*.75488+.03*A.x),b0=fract(float(n)*.56984+.03*C.y);
+    // They stand in clumps.
+    float clump=floor(b0*17.);
+    vec2 g=vec2(fract(clump*.618+.1*a0*a0),fract(clump*.414+.06*fract(b0*17.)));
+    vec2 uv=kind==${RAY}?vec2(mix(.06,.42,g.x),mix(.27,.73,g.y)):kind==${WHALE}?vec2(mix(.03,.47,g.x),mix(.2,.64,g.y))
+      :vec2(g.x,mix(.07,.43,g.y));
+    vec3 q,other;
+    vec3 base=kind==${RAY}?rayBody(uv,state[slot],q):kind==${WHALE}?whaleBody(uv,state[slot],q):turtleBody(uv,state[slot],q);
+    vec2 e=vec2(.003,0.);
+    vec3 dx=(kind==${RAY}?rayBody(uv+e,state[slot],other):kind==${WHALE}?whaleBody(uv+e,state[slot],other):turtleBody(uv+e,state[slot],other))-base;
+    vec3 dy=(kind==${RAY}?rayBody(uv+e.yx,state[slot],other):kind==${WHALE}?whaleBody(uv+e.yx,state[slot],other):turtleBody(uv+e.yx,state[slot],other))-base;
+    vec3 up=normalize(cross(dx,dy));
+    if(up.y<0.)up=-up;
+    up=normalize(up+.35*vec3(B.x,1.,B.y));
+    vec3 side=normalize(cross(up,vec3(.3,.1,1.))),fore=cross(side,up);
+    float w0=tau*st.x,k=st.y,sort=fract(float(n)*.3819),luck=fract(float(n)*.2361);
+    float r,h;
+    if(sort<.4){
+      // A tube: out, over the lip and down inside.
+      h=k<.7?k/.7:1.-(k-.7)*1.6;
+      r=(.2+.11*h*h)*(k<.7?1.:.74)*(1.+.05*sin(6.*w0));
+      h*=1.1+1.5*luck;
+    }else if(sort<.72){
+      h=cos(.5*pi*k)*.55;
+      r=.62*sin(.5*pi*k)*(1.+.05*sin(5.*w0+luck*9.));
+    }else{
+      h=k<.62?.42*k/.62:.42-(k-.62)*.8;
+      r=(k<.62?mix(.5,.24,k/.62):.24*(1.-.7*(k-.62)/.38))*(1.+.09*cos(9.*w0));
+    }
+    float grown_=(.006+.007*luck)*mix(.55,1.,state[slot].x)*(kind==${TURTLE}?1.15:1.);
+    vec3 off=vec3(abs(q.x),q.yz)-vec3(.2,.05,kind==${RAY}?.44:.585);
+    grown_*=smoothstep(.045,.085,length(off));
+    // Nothing may stand between us and the swimmer.
+    vec3 stem=seat.xyz+seat.w*base,sight=cameraPosition-swimmer.xyz;
+    float along=sat(dot(stem-swimmer.xyz,sight)/dot(sight,sight));
+    if(seat.w>25.)grown_*=smoothstep(1.8,3.6,distance(stem,swimmer.xyz+along*sight));
+    float sway=.12*h*sin(1.1*clock+3.*luck+8.*q.z);
+    vec3 way=side*cos(w0)+fore*sin(w0);
+    p=base+grown_*(way*r+up*(h-.05)+side*sway);
+    p=seat.xyz+seat.w*p;
+    nrm=normalize(way*(sort<.72&&sort>=.4?sin(.5*pi*k)+.1:1.)+up*(sort<.4?.1:cos(.5*pi*k)))*(k>.72&&sort<.4?-1.:1.);
+    if(seat.w<3.||seat.w>400.)p=vec3(0.,0.,1e5);
+    big=seat.w;
+    vec3 hueA=mix(vec3(.9,.16,.1),vec3(.95,.42,.08),step(.5,fract(clump*.27)));
+    vec3 hueB=mix(vec3(.4,.13,.42),vec3(.9,.3,.36),step(.5,fract(clump*.31)));
+    paint=mix(hueA,hueB,step(.5,fract(clump*.73)));
+    paint=sort>=.72?vec3(.66,.6,.5):paint*(.55+.5*luck);
+    paint*=k>.72&&sort!=.5&&(sort<.4||sort>=.72)?.22:1.;
+    hide=vec3(st,sort);
+    alpha=.6*lightBand(n)+.4*glintHit.y;
   `,
-    { points: true, order: -2, code }
+    {
+      code: `uniform int grown[2];\nuniform vec4 swimmer;\n${skinVaryings}\n${bodiesGLSL}`,
+      fragmentCode: hideCode,
+      fragment: /* glsl */ `
+      vec3 n=normalize(nrm);
+      float maze=sin(38.*hide.x+3.*sin(19.*hide.y+4.*hide.x))*sin(26.*hide.y+2.*sin(31.*hide.x));
+      vec3 skin=paint*(.8+.28*(hide.z<.4?sin(60.*hide.x):maze))+.12*smoothstep(.55,.7,hide.y)*step(hide.z,.4);
+      gl_FragColor=vec4(inWater(skin,n,.25,paint*alpha*.35*smoothstep(.2,.7,hide.y)),1.);
+    `,
+    },
   );
 }
 
-// The central swimmer banks past the camera, revealing the pale ventral
-// spots and gills. The following rays undulate with different delays.
-export function manta(models, seed) {
-  const w = studio(models, seed, 'manta', { bloom: 0.126, exposure: 0.93 });
-  w.palette([0x1431a1, 0x06d4fe, 0x52ffd1], [0x264ded, 0x00edc4, 0xacfef3], [0x2440b7, 0x956bff, 0x29f5ff]);
-  water(w, false);
-  leviathan(w);
-  const group = squadron(w.design);
-  const count = [1, 2, 5][group.formation];
-  w.uniforms.wingPlan = { value: new Float32Array([group.formation, group.above, group.lead, group.speed]) };
-  const pose = `
-    uniform vec4 wingPlan;
-    vec3 pivot;
-    float phase,span,scale,seat;
-    mat2 bank,face;
-    void ray(int n){
-      readFields(n*73+16);
-      float i=float(n);
-      seat=.38*i;
-      phase=(wingPlan.w+.13*cos(i+salt))*swift+i*1.27+.86*A.w+.38*B.x;
-      span=3.96+.31*A.x+.24*movement.y;
-      scale=1.;
-      bank=turn(.197*sin(.51*swift+i*2.)+.117*movement.w+.088*D.w);
-      face=turn(.36*sin(.32*swift+2.*i)+.34*lens.w);
-      pivot=vec3(.46*sin(.26*swift),.31*sin(phase+.64)+.34*C.y,.43*sin(swift*.47));
-      if(wingPlan.x==1.){
-        float side=n==0?wingPlan.z:-wingPlan.z;
-        scale=.668+.057*B.y;
-        pivot+=vec3(side*(2.86+.167*cos(swift*.41)),.44*side*wingPlan.y,side*.73);
-      }else if(n>0){
-        float side=n%2==0?-1.:1.;
-        float lag=sin(.29*swift+2.31*i);
-        scale=.373+.091*B.y+.048*E.x;
-        pivot+=vec3(side*(n<3?3.91:4.18)+.43*A.z+.44*lag,
-          wingPlan.y*(-1.18+.59*lag+.35*D.z),(n<3?-2.54:3.4)+.51*E.z);
-      }
-    }
-    vec3 swim(vec3 p){
-      p.xy=bank*p.xy;
-      p.xz=face*p.xz;
-      return pivot+p*scale;
-    }
-    vec3 wing(float x,float v,float side){
-      float u=abs(x);
-      // A pressure wave crosses the spar. Let the trailing edge
-      // catch up after the leading edge and fold the two tips in turn.
-      vec3 flap=chordAt(.61*u+.34*v*(1.-u),seat+.23*x);
-      float s=sin(phase-1.74*u-1.06*mix(v,.61,u*u)+.42*flap.y);
-      float fin=smoothstep(.066,1.08,u);
-      float leading=1.43-1.86*pow(u,1.29)+.214*bell((u-.174)*11.);
-      float trailing=-.43-1.86*pow(1.-u,2.44);
-      float h=1.53*fin*s*(.92+.16*wash.y+.217*strain().x);
-      h+=.086*fin*cos(phase-7.*v)*(1.-u)+.067*sin(phase-5.*v)*(1.-u);
-      h+=fin*(-.46*flap.x+.37*flap.z*(v-.37)*(1.-u)+.21*flap.z*u*u);
-      float belly=.35*bell(u*4.)+.066*(1.-u);
-      float thick=belly*sqrt(max(0.,sin(v*pi)));
-      h+=side*thick;
-      float width=span*x*(1.-.128*fin*s*s);
-      return swim(vec3(width,h,mix(leading,trailing,v)));
-    }
-  `;
-  const wings = sheet(
+function company(w) {
+  backdrop(
     w,
-    2 * count,
-    92,
-    32,
-    `
-    float side=idx%2==0?1.:-1.;
-    ray(idx/2);
-    float x=st.x*2.-1.;
-    p=wing(x,st.y,side);
-    paint=vec3(x,side,.42*A.x+.59*E.w+.21*C.z);
-    alpha=scale;
+    /* glsl */ `
+    ${seaGLSL}
+    vec3 sky(vec3 ray,vec2 xy){
+      vec3 c=sea(ray);
+      // Light comes down in shafts that lean away from the sun.
+      float up=smoothstep(-.35,.5,ray.y);
+      vec2 a=ray.xz-sunDir.xz*(ray.y+.4);
+      float turnTo=atan(a.x,a.y);
+      float s=noise(vec2(turnTo*9.,.31*clock))*noise(vec2(turnTo*23.+4.,.47*clock+9.));
+      c+=dye[2]*s*up*(.34+.3*mass.x)*(1.-.75*swell.y);
+      float roof=smoothstep(.12,.7,ray.y);
+      vec2 q=ray.xz/max(.1,ray.y);
+      c+=dye[2]*roof*.5*caustic(mod(q*2.,6.2831853)-250.,clock)*(1.-.8*swell.y);
+      return c;
+    }`,
+  );
+  // Little fish around whoever is in the middle of the picture. They give
+  // the measure of the next one.
+  sheet(
+    w,
+    420,
+    10,
+    6,
+    /* glsl */ `
+    vec4 a=A,b=B,c=C,d=D;
+    int who=idx%2;
+    vec4 seat=shoals[who];
+    float n=float(idx/2);
+    float flock=floor(3.*fract(n*.61803));
+    float dirn=flock==1.?-1.:1.;
+    float t=.16*swift*(1.+.2*flock)+2.1*flock+.9*fract(n*.7548)+.1*a.x;
+    float r=4.1+1.3*flock+.7*b.x+.5*punch.z*sin(n);
+    vec3 way=vec3(cos(dirn*t),0.,sin(dirn*t));
+    vec3 at0=way*r*vec3(.8,1.,1.15);
+    at0.y=.9*sin(1.7*t+flock)+.9*flock-1.+.6*c.y+.3*d.y;
+    vec3 fore=normalize(vec3(-sin(dirn*t)*dirn,.22*cos(1.7*t+flock),cos(dirn*t)*dirn));
+    vec3 side=normalize(cross(vec3(0.,1.,0.),fore)),top=cross(fore,side);
+    float k=st.x,w0=st.y*tau;
+    float body=k<.8?pow(sin(pi*pow(k/.8,.7)),.8)*.17+.02:.02+.8*(k-.8);
+    float thin=k<.8?.45:.05;
+    float wag=.12*sin(9.*swift+n-5.*k)*k*k;
+    vec3 q=fore*(.5-k)+side*(body*thin*cos(w0)+wag)+top*body*sin(w0);
+    float len=.16*(.8+.4*fract(n*.33))*(1.-.45*swell.z);
+    len*=smoothstep(3.,6.5,distance(seat.xyz+seat.w*at0,cameraPosition));
+    p=seat.xyz+seat.w*(at0+q*len);
+    if(seat.w<.03||seat.w>12.)p=vec3(0.,0.,1e5);
+    paint=mix(mix(dye[2],vec3(1.),.4),vec3(1.,.55,.14),step(1.5,flock)*.85)*(.35+.65*(.5+.5*sin(w0)));
+    paint*=.55+.45*step(.12,abs(fract(k*3.)-.5))+.6*lightBand(idx/2)*bell(6.*(k-.4));
+    alpha=1.;
   `,
     {
-      code: pose,
-      fragmentCode: normals,
+      code: 'uniform vec4 shoals[2],swell;',
+      fragmentCode: seaGLSL,
       fragment: `
-    float x=abs(paint.x), y=st.y;
-    vec3 n=viewNormal(at);
-    float rim=sq(1.-sat(dot(n,normalize(cameraPosition-at))));
-    vec2 local=vec2(x*2.3,y*(1.-.63*x));
-    float web=noise(11.*local+1.16*paint.z);
-    float fire=bell(7.*(x-fract(.43*swift+.11*paint.z)));
-    vec2 spots=vec2(x*34.,(y+.31*x)*18.)+.82*web;
-    spots.x+=.5*mod(floor(spots.y),2.);
-    float seed=hash21(floor(spots)+salt);
-    float d=length(fract(spots)-.5);
-    float spot=bell(d*6.)*smoothstep(.41,.93,seed)*smoothstep(.081,.23,x);
-    float stripe=bell(7.3*(y-.172-.13*web))*(1.-smoothstep(.54,.95,x));
-    float fringe=bell(61.*y)+bell(33.*(y-.97));
-    float signal=sin(23.*x+2.*web-1.42*swift);
-    vec3 skin=dye[0]*(.065+.11*web+.14*stripe)+vec3(.001,.011,.031);
-    if(paint.y>0.){
-      skin+=dye[1]*(.18*stripe+.066*signal*signal+.23*fringe);
-      skin+=dye[2]*spot*(.51+.92*glintHit.z+2.27*fire+.38*glintHit.w);
-      skin+=dye[2]*stripe*fire*(.3+.56*lightLevel.y);
-    }else{
-      float crease=y-1.6*x*x;
-      float gill=pow(.5+.5*cos(96.*crease),7.)*smoothstep(.14,.21,crease)*
-        (1.-smoothstep(.49,.55,crease))*bell(16.*(x-.124));
-      skin=mix(skin,vec3(.28,.59,.68),.8*(1.-smoothstep(.19,.96,x)));
-      skin*=1.-.84*gill-.57*spot;
-      skin+=dye[1]*fringe*.31;
-    }
-    // Let the bass pick out the leading edge even during a slow bank.
-    skin+=dye[1]*glintHit.x*(.165*fringe+.21*fire*stripe+.036*rim);
-    // A bar of refracted light sweeps both sides of the fin as each
-    // note trails off. No change to the silhouette or the pilot fish.
-    vec2 drift=vec2(.38*reverb.z+.11*wash.x,.22*reverb.y+.17*wash.w);
-    float shimmer=noise(local*6.41+vec2(.21*swift,0.)+web*.52+drift);
-    float beam=bell(14.*(shimmer-.64));
-    vec3 lit=skin*(.79+.39*n.y+.43*beam+.119*wash.z);
-    lit+=rim*(.073+.18*sat(n.y))*dye[2]+.086*beam*dye[1];
-    float lip=bell(38.*(y-.023))*bell(8.7*x);
-    lit*=1.-.93*lip;
-    lit=mix(vec3(.005,.055,.116),lit,smoothstep(.166,.844,alpha));
-    gl_FragColor=vec4(lit,1.);
-  `,
-    }
+      vec3 v=at-cameraPosition;float far=length(v);
+      gl_FragColor=vec4(mix(sea(v/far),paint*(1.-.7*swell.y),exp(-pow(far/reachOfView,1.7))),1.);`,
+    },
   );
-  if (typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA)
-    w.subject = { mesh: wings, instances: group.formation === 1 ? 4 : 2, kind: group.formation };
-  // Two unfurling cephalic fins, a long whip tail and a swept dorsal fin.
-  sheet(
-    w,
-    2 * count,
-    42,
-    14,
-    `
-    float signX=idx%2==0?-1.:1.;
-    ray(idx/2);
-    float t=st.x;
-    float a=st.y*4.28-2.08+1.96*t;
-    float r=.27*(1.-.69*t);
-    p=vec3(signX*(.52+.49*t+.17*sin(t*3.77)+r*sin(a)),.084-.31*t+.21*sq(t)+.65*r*cos(a),1.13+1.07*t);
-    p.y+=.076*sin(phase-2.*t)+.19*t*t*sq(sin(phase*.47));
-    p=swim(p);
-    paint=mix(dye[0]*.133,vec3(.6,.82,.87),sat(.25-.54*cos(a)+.08*wash.x));
-    alpha=scale;
-  `,
-    {
-      code: pose,
-      fragmentCode: normals,
-      fragment: `
-    vec3 n=viewNormal(at);
-    gl_FragColor=vec4(paint*(.76+.38*n.y)*alpha+.035*dye[1],1.);
-  `,
-    }
-  );
-  sheet(
-    w,
-    2 * count,
-    18,
-    14,
-    `
-    float side=idx%2==0?-1.:1.;
-    ray(idx/2);
-    vec3 q=orb(st);
-    p=swim(vec3(side*.813,.067*sin(phase-.45)+.049,1.325)+q*vec3(.13,.116,.131));
-    paint=q;
-  `,
-    {
-      code: pose + globe,
-      fragment: `
-    float k=length(paint.xy);
-    vec3 ink=mix(vec3(.001,.002,.011),dye[1]*.184,smoothstep(.51,.81,k));
-    ink+=.35*dye[2]*bell(15.*(k-.57))+.97*bell(7.*length(paint.xy-vec2(-.13,.22)));
-    gl_FragColor=vec4(ink,1.);
-  `,
-    }
-  );
-  sheet(
-    w,
-    count,
-    84,
-    8,
-    `
-    ray(idx);
-    float x=st.x;
-    float a=st.y*tau;
-    float r=.067*(1.-x)+.008;
-    p=vec3(r*cos(a)+.72*x*sin(phase*1.17-x*6.),
-      .08*sin(phase-4.76)+r*sin(a)+.32*x*cos(phase-6.*x),-1.85-4.96*x);
-    p=swim(p);
-    paint=mix(dye[0]*.14,dye[2]*.31,bell(27.*(x-fract(.42*swift))));
-  `,
-    { code: pose }
-  );
-  sheet(
-    w,
-    count,
-    15,
-    9,
-    `
-    ray(idx);
-    u=st.x;float h=st.y;
-    p=swim(vec3(.071*sin(phase)*h,.039+.52*h*sin(pi*u),-1.02-1.13*u-.61*h*sin(pi*u)));
-    paint=mix(dye[0]*.13,dye[1]*.42,h*h);
-  `,
-    { code: pose }
-  );
-  // Small striped fish swim in the ray's slipstream. Follow the
-  // spine without inheriting the wing flap. Each tail and lateral
-  // line reads a separate row from the three moving fields.
-  const escorts =
-    pose +
-    `
-    vec3 pilot(vec3 local){
-      vec4 course=A, lane=B, tint=E, wake=F;
-      int k=idx;
-      int leader=wingPlan.x==1.?k%2:0;
-      float flank=(wingPlan.x==1.?k/2:k)%2==0?-1.:1.;
-      ray(leader);
-      float idling=sin(.61*swift+float(k)*1.37+.61*wake.x);
-      float drift=1.11+.25*float(k/2)+.29*lane.z+.23*idling;
-      float ahead=1.18+.46*course.y-.57*float(k/2)+.61*idling;
-      vec3 escort=vec3(flank*drift,wingPlan.y*(.88+.18*tint.w+.27*lane.y),ahead);
-      float size=.41+.079*course.z+.067*tint.z;
-      float phase0=swift*10.1+float(k)*2.4;
-      local.x+=sin(phase0+3.1*local.z)*(.02+.24*sq(.5-local.z));
-      local.xz=turn(.23*idling+.33*lane.z)*local.xz;
-      float amber=sat(.5+.42*tint.x+.241*course.w);
-      paint=mix(vec3(.29,.79,.84),vec3(1.,.53,.116),amber)*(.93+.27*beat(k));
-      return swim(escort+size*local);
-    }
-  `;
-  sheet(
-    w,
-    group.escorts,
-    16,
-    8,
-    `
-    float h=sin(pi*st.x);
-    float r=.127*max(.0,h)*(.92+.27*cos(st.x*pi))+.014;
-    p=pilot(vec3(r*cos(st.y*tau),1.38*r*sin(st.y*tau),.5-st.x));
-  `,
-    {
-      code: escorts,
-      fragment: `
-    float stripe=smoothstep(.28,.63,cos(st.x*29.))*smoothstep(.14,.32,st.x);
-    float eyes=bell(28.*(st.x-.139))*abs(cos(st.y*tau));
-    gl_FragColor=vec4(paint*(1.-.79*max(stripe,eyes)),1.);`,
-    }
-  );
-  sheet(
-    w,
-    group.escorts,
-    4,
-    2,
-    `
-    float f=st.x*2.-1.;
-    float k=st.y;
-    p=pilot(vec3(0.,f*(.026+.126*k),-.47-k*(.11+.087*abs(f))));
-  `,
-    { code: escorts }
-  );
-  // A line of light peels off each wing tip as the animal glides forward.
+  // Specks in the water stream together as the view draws back.
   scatter(
     w,
-    4096,
-    `
-    vec4 silk=A,seed=E;
-    float x=fract(1.4186*id+.271*swift);
-    float signX=idx%2==0?-1.:1.;
-    ray(wingPlan.x==1.?(idx/2)%2:0);
-    p=wing(signX*(.99-.14*fract(.0641*id)),.83,.1);
-    p+=vec3(silk.x*.39,.61*seed.y+.67*sin(x*8.-phase),-6.31)*x;
-    p+=.19*silk.xyz+vec3(.365*seed.x,.23*seed.z,.1)*x;
-    size=.013+.026*fract(id*.3731);
-    paint=mix(dye[2],dye[1],sat(.5+.51*seed.z));
-    alpha=falloff(x)*(.163+.254*lightBand(int(11.*x))+.29*lightLevel.z);
+    2600,
+    /* glsl */ `
+    float h=fract(id*.61803+.03*A.x);
+    float k=fract(h*7.13-swell.x*.75-.006*swift);
+    float r=2.2*exp(2.6*k);
+    float z=1.-2.*fract(id*.7548),t=id*2.39996+.05*swift;
+    p=r*vec3(sqrt(1.-z*z)*cos(t),z,sqrt(1.-z*z)*sin(t))+.3*vec3(B.x,C.y,D.z);
+    size=.012+.022*pow(fract(id*.387),5.);
+    size*=1.+.05*r;
+    paint=mix(dye[1],dye[2],.7);
+    alpha=falloff(k)*(.2+.35*lightBand(idx)+.8*swell.y)*smoothstep(1.,4.,distance(p,cameraPosition));
   `,
-    { code: pose, points: true }
+    { points: true, code: 'uniform vec4 swell;' },
   );
-  w.updates.push(() => {
-    const v = w.movement.pose,
-      t = w.time;
-    const { yaw: a, distance: r, pitch: h, fov, fit } = glide(group, t, v);
-    w.view(
-      [r * Math.sin(a) * Math.cos(h), r * Math.sin(h), r * Math.cos(a) * Math.cos(h)],
-      [0.31 * Math.sin(0.26 * t) + 0.113 * v[7], 0, -0.33],
-      fov,
-      fit
-    );
-  });
-  return w;
 }

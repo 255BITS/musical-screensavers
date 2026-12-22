@@ -193,18 +193,6 @@ function emblem(g, points) {
   g.restore();
 }
 
-// Reuse the bundled display face for the small New Year date window.
-export function yearStamp(year) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 560;
-  canvas.height = 192;
-  const g = canvas.getContext('2d');
-  g.translate(-520, 0);
-  text(g, String(year), 'display', 150, 522, 171, 0.088);
-  printInscription(g);
-  return canvas;
-}
-
 export function card(canvas, { heading, script }, crest) {
   canvas.width = 1600;
   canvas.height = 1000;

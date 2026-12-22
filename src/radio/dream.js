@@ -122,7 +122,7 @@ vec2 dreamWalk(int from,int to,float id,float t,float q){
 // Something rare. It waits for a peak in the music, plays once, then stays
 // away for a while. omen = (presence 0..1, seconds since it began, how many
 // so far, strength of the hit that called it).
-export function omens(w, { rest = 26, first = 9, rise = 1.6, hold = 6.5, fall = 2.4 } = {}) {
+export function omens(w, { rest = 26, first = 9, rise = 1.6, hold = 6.5, fall = 2.4, ready = () => true } = {}) {
   const omen = (w.uniforms.omen = uniform(new T.Vector4(0, -1, 0, 0)));
   let quiet = rest - first,
     age = -1,
@@ -137,7 +137,7 @@ export function omens(w, { rest = 26, first = 9, rise = 1.6, hold = 6.5, fall = 
       quiet += dt;
       // The longer the wait, the smaller the peak it takes.
       const gate = 0.34 * clamp(1.6 - (quiet - rest) / 14);
-      if (forced === false) return;
+      if (forced === false || !ready()) return;
       if (forced ? quiet > 0 : quiet > rest && hit - bed > gate) {
         age = 0;
         count++;

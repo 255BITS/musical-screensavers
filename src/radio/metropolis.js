@@ -1,0 +1,324 @@
+import * as T from 'three';
+import { batch, backdrop, studio } from './stage.js';
+import { omens } from './dream.js';
+import { onSky } from './subject.js';
+import { mirror } from './mirror.js';
+import { gradual } from '../gradual.js';
+import { clamp, mix, random, shuffled, smooth } from '../random.js';
+import { uniform, color } from '../world.js';
+import { pictures } from './metropolis-faces.js';
+import { lamps, signs, town, townGLSL } from './metropolis-town.js';
+import { causeway, traffic } from './metropolis-traffic.js';
+
+// A town at night, seen across the harbor. Its lit windows are the dots of a
+// picture: a face as wide as a district wakes up, blinks and watches the cars.
+// Then we drive in between its eyes, and something runs along with us through
+// the windows. At a peak the owl spreads its wings, which are skyscrapers.
+const owl = 0,
+  cat = 1,
+  whale = 2,
+  horses = 3,
+  serpent = 4;
+const harbor = 21.5,
+  ride = 14;
+const { sin, exp, PI } = Math;
+const ease = (x) => x * x * x * (x * (6 * x - 15) + 10);
+
+export const metropolis = gradual(function* (models, seed) {
+  const w = studio(models, seed, 'metropolis', { bloom: 0.135, exposure: 1.02 });
+  w.palette(
+    [0x21c8ff, 0x3a2bd0, 0xff8a2a],
+    [0x2fe6c4, 0x1650b4, 0xff5a3c],
+    [0xff6fb0, 0x5a2bc8, 0xffb03a],
+    [0x7fb2ff, 0x243fb0, 0xffc04a],
+  );
+  const u = w.uniforms;
+  const rng = random(seed ^ 0x41f7);
+  Object.assign(u, {
+    aim: uniform(new T.Vector3(0, 9, 100)),
+    flight: uniform(new T.Vector4()),
+    inTown: uniform(0),
+    night: uniform(color(0x04060f)),
+    moonAt: uniform(new T.Vector3()),
+    murk: uniform(0),
+  });
+  const show = yield* pictures(w);
+  yield;
+  sky(w);
+  town(w, show, seed);
+  yield;
+  signs(w);
+  traffic(w);
+  causeway(w);
+  lamps(w);
+  ground(w);
+  cloud(w);
+  yield;
+  const omen = omens(w, { rest: 34, first: 14, rise: 2.4, hold: 8.2, fall: 3, ready: () => stage.act.town });
+  const stage = new Stage(w, rng, omen);
+  mirror(w, [w.scene.getObjectByName('ground')], 0, (renderer) => u.gaze.value.w > 0 && show.draw(renderer));
+  const { dispose } = w;
+  w.dispose = () => {
+    show.dispose();
+    dispose();
+  };
+  w.updates.push((_, fraction) => stage.show(fraction));
+  w.hero = () => {
+    const { x, y } = u.moonAt.value;
+    return onSky(w, x, y, 0.065);
+  };
+  return w;
+});
+
+// The program of a visit. Faces over the harbor and rides through the avenue
+// take turns, and the music pushes the hands of the clock.
+class Stage {
+  constructor(w, rng, omen) {
+    this.w = w;
+    this.omen = omen;
+    const v = w.design;
+    const guests = shuffled(v[9] > 0 ? [cat, whale, horses] : [cat, serpent, horses], rng);
+    this.program = [owl, ...guests].flatMap((face) => [
+      { town: true, face },
+      { town: false, face },
+    ]);
+    // Who asked for less motion stays on the quay.
+    this.still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    if (this.still) this.program = this.program.filter((act) => act.town);
+    this.part = 0;
+    this.age = 0;
+    this.first = true;
+    this.side = v[4] > 0 ? 1 : -1;
+    this.look = [0, 0, 0, 0];
+    this.last = this.look.slice();
+    this.blink = 3;
+    this.wink = 0;
+    this.pupil = 3;
+    this.wings = 0;
+    this.lastAge = 0;
+    w.simulations.push((dt) => this.step(dt));
+    const { moonAt } = w.uniforms;
+    moonAt.value.set(0.4 * this.side + 0.05 * v[8], 0.33 + 0.03 * v[5], -1);
+    this.rng = rng;
+  }
+  get act() {
+    return this.program[this.part];
+  }
+  step(dt) {
+    const { w, omen, rng } = this;
+    const { punch, mass } = w.meter.response;
+    const flying = omen.value.y >= 0;
+    this.lastAge = this.age;
+    this.last = this.look.slice();
+    // Nobody leaves while the bird is in the air.
+    this.age += dt * (flying ? 0.05 : 0.94 + 0.3 * w.meter.drive + 0.3 * mass[3]);
+    if (this.age > (this.act.town ? harbor : ride)) {
+      this.part = (this.part + 1) % this.program.length;
+      this.age = this.lastAge = 0;
+      this.first = false;
+      this.blink = 2.4;
+    }
+    // It looks at one thing for a while, then quickly at another.
+    this.blink -= dt;
+    if (this.blink < 0) {
+      this.blink = 1.5 + 2.4 * rng();
+      this.wink = 1;
+      const wide = rng() < 0.3 ? 0 : 1;
+      this.look[2] = wide * (rng() < 0.5 ? -1 : 1) * (1.4 + 1.6 * rng());
+      this.look[3] = wide * (rng() - 0.62) * 3;
+    }
+    this.wink = Math.max(0, this.wink - dt * 3.4);
+    const swift = -Math.expm1(-dt * 11);
+    this.look[0] += (this.look[2] - this.look[0]) * swift;
+    this.look[1] += (this.look[3] - this.look[1]) * swift;
+    this.pupil += (2.4 + 2.5 * punch[0] - this.pupil) * -Math.expm1(-dt * 9);
+  }
+  show(fraction) {
+    const { w, act, omen } = this;
+    const u = w.uniforms;
+    const v = w.movement.pose;
+    const age = mix(this.lastAge, this.age, fraction);
+    const t = w.time;
+    const [bird, since] = omen.value;
+    const waking = this.first ? smooth(1.6, 2.6, age) : smooth(2.6, 3.6, age);
+    const shut = Math.sin(PI * clamp(this.wink)) ** 2;
+    const lid = act.town ? Math.max(1 - waking, shut) : 0;
+    let kind = act.face;
+    // For the great flight everybody makes room for the owl.
+    let awake = act.town ? (this.first ? 1 : smooth(0.6, 2.4, age)) : 1 - smooth(3.4, 5.2, age);
+    if (this.still) awake *= 1 - smooth(harbor - 1.6, harbor, age);
+    if (act.town && since >= 0 && kind !== owl) {
+      awake *= Math.abs(2 * clamp(since / 1.4) - 1);
+      if (since > 0.7 && since < 13) kind = owl;
+    }
+    const nod = 0.05 * sin(0.7 * t) + 0.42 * this.side * bump((age - 9.2) / 3.2) * (kind < whale);
+    u.mien.value.set(kind, lid, lid, nod * (1 - bird));
+    u.gaze.value.set(
+      mix(this.last[0], this.look[0], fraction),
+      mix(this.last[1], this.look[1], fraction),
+      this.pupil,
+      awake,
+    );
+    if (kind >= whale) u.gaze.value.x = clamp((age - 1.5) / (harbor - 2), 0, 0.999);
+    u.speak.value = w.movement.response.punch[1];
+    u.squint.value = act.town ? 0 : 3.2 * smooth(0.8, 3, age);
+    u.inTown.value = act.town ? 0 : smooth(2, 6.5, age);
+
+    u.flight.value.set(bird, bird * (9 + 3.5 * bump((since - 2) / 9)), 2.5 * Math.max(0, since), 0);
+    const eye = [0, 0, 0],
+      at = [0, 0, 0];
+    let fov,
+      murk = 0;
+    if (act.town) {
+      // Along the quay. Once, the camera steps aside, and the face comes apart
+      // into houses that stand far behind each other.
+      const aside =
+        34 *
+        this.side *
+        bump((age - 13.4) / 5.6) *
+        (1 - bird) *
+        (this.still ? 0 : act.face < whale ? 1 : 0.25);
+      const wander = 6 * sin(0.13 * t + 2 * v[4]);
+      const down = this.first || this.still ? 0 : 1 - ease(clamp(age / 3.4));
+      eye[0] = wander * (1 - bird) + aside;
+      eye[1] = 9 + 0.8 * v[5] + 46 * down - 2.5 * bird;
+      eye[2] = 104 + 3 * v[6] + 22 * bird + 12 * down;
+      at[0] = 0.45 * eye[0] - 0.2 * aside;
+      at[1] = eye[1] + 5.4 + 9 * bird - 40 * down;
+      at[2] = 0;
+      fov = 41.5;
+      murk = this.first || this.still ? 0 : 1 - smooth(0.2, 2.6, age);
+      u.aim.value.set(wander * (1 - bird), 9, 100);
+    } else {
+      const go = ease(clamp(age / 6.4));
+      const far = 104 * go + 7.4 * (age - 1 + exp(-age));
+      const up = Math.max(0, age - 9.8);
+      const z = 104 - far;
+      const weave = 0.9 * sin(0.31 * t) * go;
+      eye[0] = 6 * sin(0.13 * t + 2 * v[4]) * (1 - go) + weave;
+      eye[1] = mix(9, 3.3 + 0.4 * v[5], smooth(0.35, 0.95, go)) + 4.4 * up * up;
+      eye[2] = z;
+      at[0] = 0.3 * eye[0] + 0.6 * sin(0.23 * t + 1) * go;
+      at[1] = mix(13.6, eye[1] + 1.9, go) + 5.5 * up;
+      at[2] = z - mix(100, 16, go);
+      fov = mix(41.5, 60 + 3 * v[7], go);
+      murk = smooth(11.9, ride - 0.2, age);
+      u.aim.value.set(6 * sin(0.13 * t + 2 * v[4]), 9, 100);
+    }
+    u.murk.value = murk;
+    w.view(eye, at, fov, 1.45);
+  }
+}
+const bump = (x) => (x <= 0 || x >= 1 ? 0 : ease(clamp(3 * x)) * ease(clamp(3 - 3 * x)));
+
+function sky(w) {
+  return backdrop(
+    w,
+    /* glsl */ `
+    uniform vec3 moonAt;
+    ${townGLSL}
+    vec3 sky(vec3 ray,vec2 xy){
+      float up=ray.y;
+      vec3 low=mix(dye[1],dye[2],.34)*.32,high=mix(dye[1],dye[0],.15)*.026+night;
+      vec3 c=mix(low,high,pow(sat(up*1.7+.02),.62));
+      vec2 q=ray.xy/max(.12,-ray.z);
+      // Long banks of cloud, lit by the town from below.
+      float bank=fbm(vec2(q.x*2.2+.012*swift+salt,q.y*8.5));
+      float wisp=fbm(vec2(q.x*5.+.02*swift,q.y*22.+salt));
+      float cover=smoothstep(.3,.62,bank+.3*wisp-.12);
+      vec3 lit_=mix(dye[2],dye[1],sat(.2+2.2*up))*(.36-.42*sat(up));
+      c=mix(c,max(lit_,vec3(0.))+high,cover*.72*smoothstep(-.02,.1,up));
+      vec2 s=q*190.;
+      vec2 cell=floor(s);
+      float star=hash21(cell+salt);
+      vec2 off=fract(s)-.5-.3*(vec2(hash21(cell+3.),hash21(cell+9.))-.5);
+      c+=mix(vec3(.75,.85,1.),vec3(1.,.8,.6),hash21(cell+5.))*smoothstep(.93,1.,star)*exp(-dot(off,off)*46.)*
+        (.8+.3*sin(3.*swift+star*400.))*smoothstep(.12,.4,up)*(1.-cover);
+      // The moon.
+      vec2 m=(ray.xy/max(.01,-ray.z)-moonAt.xy)/.065;
+      float r=length(m);
+      if(ray.z<0.){
+        float seas=fbm(m*1.7+4.)*.7+.3*fbm(m*5.+9.);
+        vec3 disc=vec3(1.,.93,.8)*(1.05-.62*smoothstep(.42,.66,seas))*(1.-.35*r*r);
+        c=mix(c,disc*mix(1.,.42,cover),smoothstep(1.02,.985,r));
+        c+=mix(vec3(1.,.86,.66),dye[1],.4)*(.2*exp(-1.3*max(0.,r-1.))+.05*exp(-.35*r));
+      }
+      return c;
+    }`,
+  );
+}
+
+// The harbor, the quay and the wet avenue, which all lie on one level and
+// reflect the town.
+function ground(w) {
+  batch(w, new T.PlaneGeometry(1, 1), 1, 'p=vec3(position.x*560.,0.,-60.-position.y*420.);', {
+    code: townGLSL,
+    fragmentCode: townGLSL + 'uniform sampler2D mirrorImage;uniform vec2 frame;uniform float murk;',
+    fragment: /* glsl */ `
+    vec3 v=at-cameraPosition;
+    float d=length(v);
+    vec2 uv=gl_FragCoord.xy*frame;
+    vec3 c;
+    if(at.z>5.9){
+      // Swell that lies across the view, finer with the distance.
+      vec4 tide=fieldAt(neuralA,field3,8,at.xz*.05);
+      vec2 g=at.xz*vec2(.22,.62)+tide.xy*.5;
+      float a=noise(g+vec2(.3,.7)*swift)-.5,b=noise(g*2.3+vec2(-.5,1.1)*swift)-.5,e=noise(g*vec2(4.,6.3)+vec2(.8,-1.7)*swift)-.5;
+      float rough=.55+.6*mass.x+.5*flight.x;
+      vec2 slope=vec2(.42*a+.3*b,a+.8*b+.5*e)*rough*smoothstep(0.,14.,at.z-5.9);
+      vec3 image=vec3(0.);
+      for(int i=0;i<4;i++)
+        image+=texture2D(mirrorImage,uv+slope*vec2(.02,.05)+vec2(0.,(float(i)-1.2)*.013*(.5+b))).rgb*.25;
+      float glance=pow(1.-sat(-v.y/d),3.);
+      c=mix(vec3(.004,.009,.018)+dye[1]*.012,image,mix(.45,.86,glance));
+      // Crests catch the lamps.
+      c+=haze(0.)*.5*smoothstep(.2,.42,a+.6*b);
+      c+=mix(vec3(1.,.7,.35),dye[2],.3)*smoothstep(.55,.8,a+b+e)*.35*(.4+lightLevel.z);
+    }else if(at.z>-3.||abs(at.x)>street+.1){
+      // The quay.
+      c=vec3(.02,.019,.026)*(.8+.4*noise(at.xz*2.));
+      c+=vec3(1.,.66,.32)*.11*bell(.6*(at.z-4.4));
+    }else{
+      float wet=fbm(at.xz*vec2(.8,.35)+salt);
+      float grit=noise(at.xz*17.);
+      vec2 slope=vec2(noise(at.xz*3.)-.5,noise(at.xz*vec2(4.,1.3)+9.)-.5)*(1.3-wet);
+      vec3 image=vec3(0.);
+      for(int i=0;i<4;i++)image+=texture2D(mirrorImage,uv+slope*vec2(.02,.03)+vec2(0.,(float(i)-1.5)*.016)).rgb*.25;
+      float shine=mix(.14,.72,smoothstep(.36,.62,wet))*mix(.6,1.,pow(1.-sat(-v.y/d),2.));
+      c=vec3(.013,.014,.02)*(.7+.6*grit)+image*shine;
+      float dash=smoothstep(.42,.46,fract(at.z*.2))*(1.-smoothstep(.92,.96,fract(at.z*.2)));
+      float line=bell(abs(at.x)*15.)*dash+bell((abs(at.x)-3.5)*17.);
+      c+=vec3(.62,.6,.52)*.32*line*(.6+.4*grit);
+      // Sidewalk with a curb.
+      float walk=smoothstep(3.9,3.93,abs(at.x));
+      c=mix(c,vec3(.03,.029,.035)*(.7+.5*grit)+image*.2+vec3(1.,.66,.36)*.05,walk);
+      c+=vec3(.2)*bell((abs(at.x)-3.92)*40.)*.4;
+      // A crossing now and then.
+      float zebra=step(.5,fract(at.x*.9))*step(abs(mod(at.z,46.)-20.),1.5)*step(abs(at.x),3.4);
+      c+=vec3(.6,.58,.52)*.22*zebra*(.6+.4*grit);
+    }
+    gl_FragColor=vec4(mix(c,haze(0.),veil(at)),1.);
+  `,
+  }).name = 'ground';
+}
+
+// We leave the avenue through the clouds and sink out of them over the harbor.
+function cloud(w) {
+  const veil = batch(w, new T.PlaneGeometry(2, 2), 1, 'st=position.xy;', {
+    order: 60,
+    material: { transparent: true, depthTest: false, depthWrite: false },
+    fragmentCode: townGLSL + 'uniform float murk;',
+    fragment: /* glsl */ `
+    vec2 q=st*vec2(1.7,1.);
+    float far=fbm(q*1.3+vec2(.1*swift,-2.6*murk)+salt),near=fbm(q*2.9+vec2(-.16*swift,-5.*murk)+far);
+    float thick=sat(murk*2.1-1.1+1.15*(far*.6+near*.4)*step(.001,murk));
+    vec3 c=mix(mix(dye[1],dye[2],.3)*.13,mix(dye[2],vec3(1.,.8,.6),.25)*.32,sat(near*1.3-.35*st.y-.2));
+    gl_FragColor=vec4(c,smoothstep(.0,.8,thick));
+  `,
+  });
+  veil.material.vertexShader = veil.material.vertexShader.replace(
+    'gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);',
+    'gl_Position=vec4(position.xy,0.,1.);',
+  );
+  w.updates.push(() => (veil.visible = w.uniforms.murk.value > 0));
+}

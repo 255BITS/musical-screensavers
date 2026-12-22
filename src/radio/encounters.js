@@ -296,9 +296,8 @@ export function roost(p) {
   };
 }
 
-// Meet a solitary ray, fly beside a pair or follow a loose formation.
-// Choose one side of the wing plane before entry. The entire glide stays
-// on that side even as the ray banks and the orchestra swells.
+// Which animal carries the ray, a whale or a turtle, and the side that the
+// whole party swims to. Both hold for the visit.
 export function squadron(p) {
   const company = p[5] - 0.41 * p[10] + 0.24 * p[9];
   return {
@@ -309,18 +308,6 @@ export function squadron(p) {
     phase: 2.21 * p[9] + 1.07 * p[10],
     speed: 1.56 + 0.148 * p[11],
   };
-}
-
-export function glide(formation, t, v) {
-  const pair = formation.formation === 1;
-  const yaw = (pair ? 0.28 : 0.48) * Math.sin(0.211 * t + formation.phase) + 0.241 * v[4];
-  const pitch = formation.above * (0.793 + 0.193 * Math.cos(0.184 * t + formation.phase) + 0.103 * v[5]);
-  const distance = (pair ? 11.31 : 9.72) + 0.53 * v[6];
-  // The longest vertical projection occurs when we look along a wing.
-  // Follow the slowly turning shoulders, never the flap or the pulse.
-  const bearing = yaw + 0.36 * Math.sin(0.32 * t) + 0.34 * v[7];
-  const fov = (pair ? 41.33 : 40.17) + (pair ? 3.41 : 6.92) * Math.sin(bearing) ** 2;
-  return { yaw, pitch, distance, fov, fit: pair ? 1.79 : 1.61 };
 }
 
 // A cuttlefish carries a traveling band, spots or iridescent rings.

@@ -8,9 +8,16 @@ import { random, TAU, clamp, wrap, smooth, mix } from './random.js';
 import { christmas, greeting, framing, cue, playerInset } from './greetings.js';
 import { Currents } from './weather-code.js';
 import { silence } from './audio.js';
+import { Winding, paperDeer } from './lightdeer.js';
 
 const { cos, sin, pow } = Math;
 const palettes = ['255,178,66', '255,241,188', '252,42,52', '54,221,204', '141,184,255', '237,111,51'];
+// The colors of the tree: as it was hung, in gold, in ice.
+const moods = [
+  [0, 1, 2, 3, 4, 5],
+  [0, 1, 0, 1, 1, 5],
+  [4, 1, 4, 3, 4, 1],
+];
 function sprite(rgb) {
   const c = document.createElement('canvas');
   c.width = c.height = 96;
@@ -180,13 +187,66 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
     }
     ctx.fill();
   }
+  // A reindeer of lights winds the tree into being, from the ice to the star.
+  const run = new Winding();
+  const animal = paperDeer(seed ^ 0x11de);
+  let mood = 0,
+    pause = 0,
+    beat = 0,
+    facing = 1;
+  run.begin(mood);
   const advance = paperClock((dt, music) => {
     air.advance(dt, music);
+    run.step(dt, air);
+    beat += dt * (1.6 + 0.5 * air.level);
+    // Climbing takes him against the winding of the garland. At the sides he turns.
+    const way = sin((1 - clamp(run.h)) * TAU * 5.6 + rotation) * run.way > 0 ? 1 : -1;
+    facing += (way - facing) * (1 - Math.exp(-dt * 9));
+    pause = run.resting ? pause + dt : 0;
+    if (pause > (run.way > 0 ? 6 : 2)) {
+      mood = (mood + 1) % 3;
+      if (run.way > 0) run.descend(mood);
+      else run.ascend(mood);
+    }
     rotation += dt * (0.235 + 0.196 * air.level + 0.142 * air.rotation);
   });
+  const ring = (h) => (11 + h * 280) * 1.014;
+  const slant = () => 0.137 + 0.117 * cos((wrap(clockwork, period) / period) * TAU + heading[0]);
+  let clockwork = 0;
+  function gallop() {
+    if (run.resting) return;
+    const leap =
+      run.phase === 'leap'
+        ? smooth(0, 1.1, run.age)
+        : run.phase === 'spring'
+          ? 1 - smooth(0, 0.95, run.age)
+          : 0;
+    const off = run.phase === 'off' ? run.age : 0;
+    const h = 1 - clamp(run.h);
+    const a = h * TAU * 5.6 + rotation;
+    const r = ring(h) + 14 + 330 * off;
+    const x = cos(a) * r * (1 - leap),
+      y = mix(123 + h * 590 + slant() * sin(a) * r, 120, leap) - 90 * sin(Math.PI * leap);
+    const size = (150 - 58 * (1 - h)) * (1 + 0.16 * sin(a)) * (1 - 0.7 * leap * leap);
+    const shown = (1 - smooth(0.82, 1, leap)) * (1 - smooth(0.4, 1.3, off));
+    const rise = 0.12 * run.way + 0.9 * leap * run.way;
+    animal((u, v, s, kind) => {
+      const px = u * cos(rise) - v * sin(rise),
+        py = u * sin(rise) + v * cos(rise);
+      light(
+        x + facing * px * size,
+        y - py * size,
+        (s * size) / 19,
+        kind === 2 ? 2 : kind,
+        shown * (kind ? 0.95 : 0.8)
+      );
+    }, beat);
+    light(x, y, size * 0.7, 0, 0.3 * shown);
+  }
   let captionArea;
   function draw(t, music = silence, date, event, ending = false, now = t) {
     advance(t, music, now);
+    clockwork = t;
     const s = Math.max(canvas.height / 950, canvas.width / 2460);
     const q = wrap(t, period) / period;
     const { balance, reveal, fade } = cue(q);
@@ -241,8 +301,24 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
     ctx.translate(0, -475);
     lights.locate(ctx);
     flashes.length = 0;
+    const done = run.phase === 'rest' || run.phase === 'off';
+    const wound =
+      run.phase === 'spring'
+        ? 1.2
+        : done
+          ? run.way > 0
+            ? 2
+            : -1
+          : run.way > 0 && run.phase === 'leap'
+            ? run.h + 0.4 * run.age
+            : run.h;
     for (const p of motes) {
       const h = p.t;
+      const since = run.way > 0 ? wound - (1 - h) : 1 - h - wound;
+      const passed = smooth(0, p.ribbon ? 0.006 : 0.05, since);
+      const stands = run.stands ? 1 : passed;
+      if (!stands) continue;
+      const fresh = passed * Math.exp(-14 * Math.max(0, since));
       const band = music.detail?.[Math.min(11, Math.floor((1 - h) * 12))] ?? music.level;
       const { phase, strength, code, body, glint } = air.accent;
       const lift = strength * Math.exp(-(((code[10] < 0 ? h : 1 - h) - phase) ** 2) * (73 + 31 * code[7]));
@@ -262,11 +338,13 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
         (0.137 + 0.117 * cos(q * TAU + heading[0])) * z +
         (1.7 + 4.36 * band) * sin(t + p.a);
       const cue = clamp(0.36 * band + 0.69 * lift + 0.23 * glint + 0.14 * air.sparkle);
-      const brightness = clamp(
-        (0.63 + sin(a) * 0.29) * (0.76 + 0.24 * cos(t * 1.67 + p.a)) * (1 + shimmer.energy * cue)
-      );
-      const size = (p.ribbon ? p.radius * 0.62 : p.radius) * (1 + z * 0.0013) * (1 + shimmer.radius * cue);
-      lights.light(x, y, size, p.color, brightness);
+      const brightness =
+        clamp((0.63 + sin(a) * 0.29) * (0.76 + 0.24 * cos(t * 1.67 + p.a)) * (1 + shimmer.energy * cue)) *
+        stands;
+      const size =
+        (p.ribbon ? p.radius * 0.62 : p.radius) * (1 + z * 0.0013) * (1 + shimmer.radius * cue + 0.6 * fresh);
+      const color = moods[passed > 0.5 ? run.moods.y : run.moods.x][p.color];
+      lights.light(x, y, size, color, brightness);
       if (size > 17 && brightness > 0.81) flashes.push(x, y, size * 0.85, (brightness - 0.81) * 5);
       if (h > 0.63 && p.radius > 9) {
         const yy = 759 + (750 - y) * 0.74;
@@ -274,7 +352,7 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
           x + (6 + 7 * p.ripple[3]) * sin(yy * 0.16 + t + p.ripple[1]),
           yy + 4.1 * p.ripple[0] * sin(2.36 * t + p.ripple[5]),
           size * 2,
-          p.color,
+          color,
           brightness * 0.16,
           size * 0.22
         );
@@ -296,20 +374,26 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
 
     for (let k = 0; k < 5; k++) {
       const a = (k * TAU) / 5;
-      light(35 * sin(a), 100 - 35 * cos(a), 35, 0, 0.7);
+      light(35 * sin(a), 100 - 35 * cos(a), 35, 0, 0.7 * run.star);
     }
-    light(0, 100, 144, 0, 0.65);
-    light(0, 100, 73, 1, 0.97);
-    ctx.globalAlpha = 0.94;
+    light(0, 100, 144, 0, 0.65 * run.star);
+    light(0, 100, 73, 1, 0.97 * run.star);
+    ctx.globalAlpha = 0.94 * run.star;
     ctx.fillStyle = '#ffe4a0';
     ctx.beginPath();
     for (let k = 0; k < 10; k++) {
       const a = (k * TAU) / 10,
         r = k % 2 ? 16 : 43;
-      ctx.lineTo(sin(a) * r, 100 - cos(a) * r);
+      ctx.lineTo(sin(a) * r * run.star, 100 - cos(a) * r * run.star);
     }
     ctx.fill();
-    twinkle(0, 100, 65 * (1 + shimmer.radius * air.pulse), 0.34 + 0.21 * sin(t * 1.75) + 0.09 * air.sparkle);
+    twinkle(
+      0,
+      100,
+      65 * (1 + shimmer.radius * air.pulse),
+      run.star * (0.34 + 0.21 * sin(t * 1.75) + 0.09 * air.sparkle)
+    );
+    gallop();
     ctx.restore();
     if (models.crystal) {
       const points = models.crystal;

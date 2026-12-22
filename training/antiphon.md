@@ -280,7 +280,7 @@ We sampled from 200 ms before the start to 200 ms after the end and measured the
 
 One early WebGL build passed the individual scene tests and still gave a reversal of 6.73 levels on the skip from Cuttlefish to Tesla coils. Turning off the deflection of the flying particles left the same peak. The arc, copper, floor reflection and sparks each contributed a little. They all rose together.
 
-In the [new coils](../src/radio/resonance.js), those materials share the slower light signal. A treble stroke passes along a fork to its electrode. A second sample farther down the same stroke gives the winding a lighter recoil. The base stays planted and the cap and sparks travel with the fork tip. That skip now measures **1.31 levels**, down from 33.46 in v1.13.0. The same individual high note in the motion study moved 41,836 pixels by more than eight levels, up from 22,284 in the early build.
+In the [new coils](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/src/radio/resonance.js), those materials share the slower light signal. A treble stroke passes along a fork to its electrode. A second sample farther down the same stroke gives the winding a lighter recoil. The base stays planted and the cap and sparks travel with the fork tip. That skip now measures **1.31 levels**, down from 33.46 in v1.13.0. The same individual high note in the motion study moved 41,836 pixels by more than eight levels, up from 22,284 in the early build.
 
 The change also took some punch out of five of the 24 arrangements in the [network test](../tools/radio.mjs). We used the difference between Downbeat and the slower reading to bow the arc at its first two harmonics. The same signal twists its branches. All 24 arrangements passed with the original thresholds.
 
@@ -314,7 +314,7 @@ Each version chose the same 44 solos and 44 transitions at the same instants, us
 
 We measured the whole set again without breaking the trace at the boundaries. The largest reversal was 4.413 in WebGL and 4.763 in Canvas.
 
-One passage changed the design of the [rose window](../src/radio/light.js). Five minutes in, a spiral uncovers it behind the trefoil. In a first pass we measured a reversal of 6.28. Removing the small glints only brought that down to 6.07. The panes were sweeping through their brightest colours together. Now the bass squeezes successive rings along different axes. Three parts of a ring bend in while three bend out. A band of colour moves with the bend. The same spiral measured 3.11.
+One passage changed the design of the [rose window](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/src/radio/light.js). Five minutes in, a spiral uncovers it behind the trefoil. In a first pass we measured a reversal of 6.28. Removing the small glints only brought that down to 6.07. The panes were sweeping through their brightest colours together. Now the bass squeezes successive rings along different axes. Three parts of a ring bend in while three bend out. A band of colour moves with the bend. The same spiral measured 3.11.
 
 We compared the two versions of the window over 42 more seven-second passages with different seeds, starting poses and positions in the songs. All 42 had a smaller peak 100 ms change. To check the cost in movement we also took the absolute change in each RGB channel at each pixel **before** averaging over the picture and the passage. The median ratio was 97.6% of the earlier window. This measure includes changes of colour as well as motion.
 

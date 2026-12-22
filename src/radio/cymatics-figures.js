@@ -1,0 +1,670 @@
+import { TAU, clamp, mix, random, smooth } from '../random.js';
+import { curve } from './curve.js';
+
+// Where the grains lie. Every picture is a density on one square grid, and the
+// same grains are dealt out over it along a Hilbert curve. Neighbours in one
+// picture are therefore neighbours in the next, and the sand travels in flocks.
+export const GRAINS = 65536,
+  ROW = 256;
+const SIDE = 512,
+  HALF = 1.95,
+  cell = (2 * HALF) / SIDE;
+
+// Half the outline of a violin by Stradivari: millimeters from the bottom, then
+// from the middle. A corner is given twice.
+const half = [
+  0, 0, 1, 26, 9, 60, 30, 90, 60, 103, 86, 103.5, 112, 96, 130, 89, 139, 90, 139, 90, 143, 74, 156, 61, 176,
+  56, 196, 58, 211, 66, 219, 77, 219, 77, 229, 73, 246, 78, 266, 83.5, 288, 83, 311, 75, 331, 60, 346, 38,
+  352, 16, 354, 0,
+].map((v, i) => (i % 2 ? v * 0.01014 : (v - 177) * 0.01014));
+export function outline() {
+  const upper = curve(half, 10);
+  const lower = upper
+    .slice(1, -1)
+    .map(([x, z]) => [x, -z])
+    .reverse();
+  return [...upper, ...lower];
+}
+export const fHole = (side) =>
+  curve(
+    [-0.42, 0.62, -0.36, 0.56, -0.28, 0.585, -0.18, 0.5, 0.02, 0.41, 0.14, 0.3, 0.2, 0.31, 0.24, 0.36],
+    8,
+  ).map(([x, z]) => [x, side * z]);
+
+export class Pen {
+  constructor() {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = SIDE;
+    this.c = canvas.getContext('2d', { willReadFrequently: true });
+  }
+  clear() {
+    const { c } = this;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#000';
+    c.fillRect(0, 0, SIDE, SIDE);
+    c.setTransform(1 / cell, 0, 0, 1 / cell, SIDE / 2, SIDE / 2);
+    c.lineCap = c.lineJoin = 'round';
+  }
+  // Draw on both sides of the middle line.
+  both(draw) {
+    for (const side of [1, -1]) {
+      this.c.save();
+      this.c.scale(1, side);
+      draw();
+      this.c.restore();
+    }
+  }
+  path(points, closed) {
+    const { c } = this;
+    c.beginPath();
+    curve(points, 8, closed).forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    if (closed) c.closePath();
+  }
+  // How dense, 0..1, and which tint, 0..1.
+  ink(dense, tint) {
+    return `rgb(${Math.round(255 * dense)},0,${Math.round(255 * tint)})`;
+  }
+  blob(points, dense, tint) {
+    this.path(points, true);
+    this.c.fillStyle = this.ink(dense, tint);
+    this.c.fill();
+  }
+  line(points, wide, dense, tint, closed = false) {
+    this.path(points, closed);
+    this.c.lineWidth = wide;
+    this.c.strokeStyle = this.ink(dense, tint);
+    this.c.stroke();
+  }
+  dot(x, y, r, dense, tint, tall = r) {
+    const { c } = this;
+    c.beginPath();
+    c.ellipse(x, y, r, tall, 0, 0, TAU);
+    c.fillStyle = this.ink(dense, tint);
+    c.fill();
+  }
+  read() {
+    return this.c.getImageData(0, 0, SIDE, SIDE).data;
+  }
+}
+
+// Animals seen from above. They look along +x, and like every figure on such a
+// plate they are the same on both sides of the middle.
+const beasts = {
+  butterfly(p) {
+    p.both(() => {
+      const hind = [
+        -0.02, 0.04, -0.12, 0.5, -0.3, 0.74, -0.56, 0.72, -0.74, 0.5, -1.08, 0.4, -1.08, 0.4, -0.78, 0.3,
+        -0.5, 0.12, -0.25, 0.04,
+      ];
+      const fore = [
+        0.24, 0.04, 0.5, 0.5, 0.72, 0.98, 0.7, 1.16, 0.44, 1.12, 0.14, 0.94, -0.06, 0.62, -0.02, 0.2, 0.04,
+        0.04,
+      ];
+      p.blob(hind, 0.62, 0.55);
+      p.line(hind, 0.055, 1, 1, true);
+      for (const [x, z] of [
+        [-0.3, 0.68],
+        [-0.5, 0.64],
+        [-0.68, 0.48],
+      ])
+        p.line([-0.06, 0.08, x * 0.5, z * 0.62, x, z], 0.018, 0.04, 0.5);
+      p.dot(-0.5, 0.44, 0.1, 0.03, 0);
+      p.dot(-0.5, 0.44, 0.066, 1, 0);
+      p.blob(fore, 0.6, 0.3);
+      p.line(fore, 0.065, 1, 1, true);
+      for (const [x, z] of [
+        [0.62, 1.0],
+        [0.42, 1.02],
+        [0.22, 0.9],
+        [0.04, 0.66],
+        [0.0, 0.4],
+      ])
+        p.line([0.1, 0.06, x * 0.42 + 0.08, z * 0.5, x, z], 0.018, 0.04, 0.3);
+      p.line([0.5, 0.56, 0.32, 0.66, 0.14, 0.6], 0.03, 0.05, 0.2);
+      for (let i = 0; i < 6; i++) p.dot(0.6 - 0.12 * i, 1.03 - 0.02 * i * i, 0.022, 0.1, 0);
+      p.dot(0.42, 0.78, 0.075, 0.03, 0);
+      p.dot(0.42, 0.78, 0.048, 1, 0.75);
+      p.line([0.36, 0.03, 0.62, 0.14, 0.82, 0.3], 0.018, 1, 0.9);
+      p.dot(0.83, 0.31, 0.032, 1, 0.9);
+    });
+    p.dot(-0.14, 0, 0.36, 1, 0.92, 0.062);
+    p.dot(0.2, 0, 0.17, 1, 0.8, 0.085);
+    p.dot(0.38, 0, 0.07, 1, 0.95);
+    for (let i = 0; i < 6; i++) p.line([-0.12 - 0.06 * i, -0.06, -0.13 - 0.06 * i, 0.06], 0.014, 0.1, 0.8);
+  },
+  turtle(p) {
+    p.both(() => {
+      const fore = [
+        0.5, 0.3, 0.62, 0.62, 0.46, 1.02, 0.12, 1.36, -0.06, 1.4, 0.02, 1.12, 0.12, 0.8, 0.22, 0.46,
+      ];
+      const back = [-0.62, 0.3, -0.84, 0.44, -1.12, 0.66, -1.22, 0.6, -1.12, 0.36, -0.84, 0.16];
+      for (const limb of [fore, back]) {
+        p.blob(limb, 0.55, 0.75);
+        p.line(limb, 0.035, 1, 0.5, true);
+      }
+      // Scales on the flippers.
+      for (let i = 0; i < 16; i++) p.dot(0.42 - 0.03 * i + 0.05 * (i % 2), 0.56 + 0.052 * i, 0.03, 0.08, 0.7);
+      for (let i = 0; i < 5; i++) p.dot(-0.84 - 0.06 * i, 0.36 + 0.05 * i, 0.024, 0.08, 0.7);
+    });
+    p.line([-0.9, 0, -1.14, 0], 0.07, 0.9, 0.7);
+    p.blob([0.66, -0.13, 0.86, -0.17, 1.08, -0.13, 1.2, 0, 1.08, 0.13, 0.86, 0.17, 0.66, 0.13], 0.8, 0.7);
+    p.both(() => {
+      p.dot(1.04, 0.11, 0.045, 0.02, 0);
+      p.dot(1.04, 0.11, 0.022, 1, 0);
+      p.line([0.8, 0.02, 0.86, 0.09, 0.98, 0.07], 0.016, 0.05, 0.6);
+    });
+    const shell = [
+      0.74, 0, 0.66, 0.3, 0.4, 0.52, 0.02, 0.6, -0.4, 0.5, -0.76, 0.26, -0.94, 0, -0.76, -0.26, -0.4, -0.5,
+      0.02, -0.6, 0.4, -0.52, 0.66, -0.3,
+    ];
+    p.blob(shell, 0.72, 0.2);
+    p.line(shell, 0.07, 1, 0.05, true);
+    // The plates: a row in the middle, one on each side, small ones on the rim.
+    const seam = (points) => p.line(points, 0.03, 0.03, 0.2);
+    const sharp = (...q) => q.flatMap(([x, z]) => [x, z, x, z]);
+    p.both(() => {
+      seam(
+        sharp(
+          [0.6, 0],
+          [0.5, 0.16],
+          [0.34, 0.2],
+          [0.26, 0.13],
+          [0.1, 0.22],
+          [-0.02, 0.13],
+          [-0.2, 0.2],
+          [-0.32, 0.12],
+          [-0.5, 0.16],
+          [-0.62, 0.08],
+          [-0.76, 0.1],
+        ),
+      );
+      seam(sharp([0.34, 0.2], [0.42, 0.42]));
+      seam(sharp([0.1, 0.22], [0.12, 0.48]));
+      seam(sharp([-0.2, 0.2], [-0.24, 0.44]));
+      seam(sharp([-0.5, 0.16], [-0.58, 0.3]));
+      seam([0.56, 0.24, 0.42, 0.42, 0.12, 0.49, -0.24, 0.45, -0.58, 0.3, -0.78, 0.12]);
+      for (let i = 0; i < 9; i++) {
+        const a = 0.35 + 0.29 * i,
+          x = -0.1 + 0.84 * Math.cos(a),
+          z = 0.6 * Math.sin(a);
+        seam([x * 0.86 - 0.01, z * 0.84, x * 0.99, z * 0.98]);
+      }
+      for (const [x, z] of [
+        [0.42, 0.08],
+        [0.1, 0.09],
+        [-0.2, 0.08],
+        [0.24, 0.33],
+        [-0.06, 0.34],
+        [-0.4, 0.3],
+      ])
+        p.dot(x, z, 0.07, 1, 0.45, 0.045);
+    });
+    for (const x of [0.26, -0.02, -0.32, -0.62]) seam([x, -0.13, x, 0.13]);
+  },
+  gecko(p) {
+    p.line([-0.62, 0, -0.95, 0.02, -1.3, 0, -1.62, 0, -1.84, 0], 0.09, 0.95, 0.4);
+    p.both(() => {
+      const legs = [
+        [[0.52, 0.12, 0.62, 0.36, 0.82, 0.5], 1],
+        [[-0.36, 0.12, -0.46, 0.36, -0.26, 0.54], -1],
+      ];
+      for (const [leg] of legs) {
+        p.line(leg, 0.13, 0.75, 0.4);
+        const x = leg[4],
+          z = leg[5];
+        // Round toes, as if it held on to glass.
+        for (let i = 0; i < 5; i++) {
+          const a = -0.55 + 0.55 * i,
+            u = x + 0.17 * Math.cos(a),
+            v = z + 0.17 * Math.sin(a);
+          p.line([x, z, u, v], 0.035, 1, 0.4);
+          p.dot(u, v, 0.035, 1, 0.1);
+        }
+      }
+    });
+    const body = [
+      1.42, 0, 1.36, 0.13, 1.16, 0.2, 0.94, 0.17, 0.78, 0.11, 0.6, 0.17, 0.2, 0.24, -0.2, 0.2, -0.5, 0.11,
+      -0.8, 0.05, -0.8, -0.05, -0.5, -0.11, -0.2, -0.2, 0.2, -0.24, 0.6, -0.17, 0.78, -0.11, 0.94, -0.17,
+      1.16, -0.2, 1.36, -0.13,
+    ];
+    p.blob(body, 0.72, 0.75);
+    p.line(body, 0.035, 1, 0.4, true);
+    for (let i = 0; i < 9; i++) {
+      const x = 0.66 - 0.16 * i,
+        r = 0.055 - 0.004 * Math.abs(i - 3);
+      p.dot(x, 0, r, 1, 0.05, r * 1.2);
+      p.both(() => p.dot(x - 0.07, 0.115 - 0.006 * Math.abs(i - 3), 0.034, 0.03, 0));
+    }
+    for (let i = 0; i < 8; i++) p.line([-0.86 - 0.12 * i, -0.05, -0.86 - 0.12 * i, 0.05], 0.035, 0.05, 0);
+    p.both(() => {
+      p.dot(1.19, 0.15, 0.062, 1, 0);
+      p.dot(1.19, 0.155, 0.03, 0.02, 0);
+      p.line([0.98, 0.05, 1.12, 0.07, 1.3, 0.05], 0.018, 0.05, 0.6);
+    });
+  },
+  // The wood remembers what it was. The roots are at the neck, or the tree stands
+  // on its head: x grows from the ground to the top.
+  tree(p) {
+    const rng = random(4242);
+    const grow = (x, z, a, long, wide, depth) => {
+      const bend = (rng() - 0.5) * 0.35;
+      const u = x + long * Math.cos(a),
+        v = z + long * Math.sin(a);
+      p.line([x, z, (x + u) / 2 - 0.12 * bend, (z + v) / 2 + 0.2 * bend * long, u, v], wide, 1, 0.95);
+      if (depth < 4)
+        for (let i = 0; i < 6; i++) {
+          const q = rng() * TAU,
+            r = 0.17 * Math.sqrt(rng()),
+            s = 0.02 + 0.018 * rng();
+          p.dot(u + r * Math.cos(q), v + r * Math.sin(q), s * 1.5, 1, 0.05 + 0.55 * rng(), s);
+        }
+      if (!depth) return;
+      const n = rng() < 0.35 ? 3 : 2;
+      for (let i = 0; i < n; i++) {
+        const spread = (i - (n - 1) / 2) * (n === 2 ? 0.82 : 0.62) + (rng() - 0.5) * 0.24;
+        grow(u, v, a + spread, long * (0.7 + 0.14 * rng()), wide * 0.66, depth - 1);
+      }
+    };
+    p.both(() => {
+      p.line([-1.36, 0.03, -1.6, 0.16, -1.68, 0.42], 0.06, 1, 0.95);
+      p.line([-1.3, 0.05, -1.46, 0.28, -1.5, 0.6], 0.045, 1, 0.95);
+      p.line([-1.42, 0.02, -1.74, 0.07], 0.04, 1, 0.95);
+      p.line([-1.2, 0.05, -1.36, 0.09, -1.5, 0.2], 0.08, 1, 0.95);
+    });
+    p.line([-1.42, 0, -1.0, 0.012, -0.62, 0], 0.17, 1, 0.95);
+    for (const a of [0.62, -0.58, 0.05]) grow(-0.66, 0, a, 0.44, 0.1, 5);
+    for (let i = 0; i < 7; i++)
+      p.line(
+        [-1.36 + 0.02 * i, -0.06 + 0.02 * i, -1.0, -0.05 + 0.017 * i, -0.68, -0.05 + 0.016 * i],
+        0.008,
+        0.2,
+        0.9,
+      );
+  },
+};
+export const kinds = { pattern: 0, butterfly: 1, turtle: 2, gecko: 3, tree: 4, violin: 5 };
+export const creatures = ['butterfly', 'turtle', 'gecko', 'tree'];
+
+// The order in which a Hilbert curve visits the grid.
+function* hilbert() {
+  const order = new Uint32Array(SIDE * SIDE);
+  for (let d = 0; d < order.length; d++) {
+    let x = 0,
+      y = 0,
+      t = d;
+    for (let s = 1; s < SIDE; s *= 2) {
+      const rx = 1 & (t >> 1),
+        ry = 1 & (t ^ rx);
+      if (!ry) {
+        if (rx) {
+          x = s - 1 - x;
+          y = s - 1 - y;
+        }
+        [x, y] = [y, x];
+      }
+      x += s * rx;
+      y += s * ry;
+      t >>= 2;
+    }
+    order[d] = y * SIDE + x;
+    if (d % 60000 === 59999) yield;
+  }
+  return order;
+}
+
+function blur(from, reach) {
+  // Two box blurs in each direction, close enough to a round one.
+  let a = from,
+    b = new Float32Array(a.length);
+  for (let pass = 0; pass < 4; pass++) {
+    const step = pass % 2 ? SIDE : 1,
+      line = pass % 2 ? 1 : SIDE;
+    for (let j = 0; j < SIDE; j++) {
+      const at = j * line;
+      let sum = 0;
+      for (let i = -reach; i < SIDE; i++) {
+        if (i + reach < SIDE) sum += a[at + (i + reach) * step];
+        if (i - reach > 0) sum -= a[at + (i - reach - 1) * step];
+        if (i >= 0) b[at + i * step] = sum / (2 * reach + 1);
+      }
+    }
+    [a, b] = [b, pass ? a : new Float32Array(a.length)];
+  }
+  return a;
+}
+
+export class Sand {
+  // Generators all the way: building one picture takes some ten milliseconds.
+  *build(rng) {
+    this.rng = rng;
+    this.order = yield* hilbert();
+    this.pen = new Pen();
+    const { pen } = this,
+      { c } = pen;
+    pen.clear();
+    const shape = outline();
+    c.beginPath();
+    shape.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z)));
+    c.closePath();
+    c.fillStyle = pen.ink(1, 0);
+    c.fill();
+    for (const side of [1, -1]) {
+      c.strokeStyle = pen.ink(0, 0);
+      c.lineWidth = 0.1;
+      c.beginPath();
+      fHole(side).forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z)));
+      c.stroke();
+    }
+    const data = pen.read();
+    this.mask = Float32Array.from({ length: SIDE * SIDE }, (_, i) => data[4 * i] / 255);
+    yield;
+    // Half the width of the plate at each x, with the corners smoothed away.
+    const wide = new Float32Array(SIDE);
+    for (const [x, z] of shape) {
+      const i = Math.round((x + HALF) / cell);
+      if (z >= 0) wide[clamp(i, 0, SIDE - 1)] = z;
+    }
+    let last = 0;
+    for (let i = 0; i < SIDE; i++) last = wide[i] ||= last * (i > 498 ? 0 : 1);
+    this.wide = wide.map((_, i) => {
+      let sum = 0;
+      for (let k = -14; k <= 14; k++) sum += wide[clamp(i + k, 0, SIDE - 1)];
+      return Math.max(0.06, sum / 29);
+    });
+    yield;
+  }
+  // The still places of a plate that sounds one of its notes.
+  *notes([m, n, p, q, k, bend]) {
+    const { mask, wide } = this;
+    const u = new Float32Array(SIDE * SIDE);
+    const dense = new Float32Array(SIDE * SIDE);
+    for (let i = 0; i < SIDE; i++) {
+      if (i % 128 === 127) yield;
+      const x = ((i + 0.5) * cell - HALF) / 1.8,
+        w = wide[i];
+      const a = Math.cos(m * Math.PI * x * 0.5 + (m % 2 ? Math.PI / 2 : 0)),
+        b = Math.cos(p * Math.PI * x * 0.5 + (p % 2 ? Math.PI / 2 : 0));
+      for (let j = 0; j < SIDE; j++) {
+        const z = ((j + 0.5) * cell - HALF) / w,
+          s = Math.abs(z);
+        const at = j * SIDE + i;
+        const ring = bend * Math.cos(5.2 * Math.hypot(x * 1.5, s * 0.9) + 0.6);
+        u[at] = a * Math.cos(n * Math.PI * s * 0.5) + k * b * Math.cos(q * Math.PI * s * 0.5) + ring;
+      }
+    }
+    // As wide as a line of sand everywhere, however steep the wave is there.
+    for (let j = 1; j < SIDE - 1; j++) {
+      if (j % 256 === 0) yield;
+      for (let i = 1; i < SIDE - 1; i++) {
+        const at = j * SIDE + i;
+        if (mask[at] < 0.5) continue;
+        const slope = Math.hypot(u[at + 1] - u[at - 1], u[at + SIDE] - u[at - SIDE]) / (2 * cell);
+        const d = Math.abs(u[at]) / (slope + 0.9);
+        dense[at] = mask[at] * (Math.exp(-((d / 0.03) ** 2)) + 0.16 * Math.exp(-((d / 0.085) ** 2)) + 0.004);
+      }
+    }
+    return dense;
+  }
+  // Deal the grains out over what is drawn here.
+  *deal(name, ground) {
+    const { pen, rng, order } = this;
+    const size = SIDE * SIDE;
+    let own = null,
+      tint = null;
+    if (name) {
+      pen.clear();
+      beasts[name](pen);
+      const data = pen.read();
+      own = new Float32Array(size);
+      tint = new Float32Array(size);
+      for (let i = 0; i < size; i++) {
+        own[i] = data[4 * i] / 255;
+        tint[i] = own[i] > 0.02 ? data[4 * i + 2] / 255 : 0;
+      }
+      yield;
+    }
+    const swell = own && blur(own, name === 'tree' ? 3 : 9);
+    if (own) yield;
+    const wide = own && blur(own, 20);
+    if (own) yield;
+    let mine = 0,
+      rest = 0;
+    const both = ground.slice();
+    for (let i = 0; i < size; i++) {
+      if (own) {
+        both[i] *= Math.max(0, 1 - 9 * wide[i]);
+        mine += own[i];
+      }
+      rest += both[i];
+    }
+    yield;
+    // Nearly all of the sand goes into the animal.
+    const share = own ? (0.13 * mine) / Math.max(1e-6, rest) : 1,
+      total = own ? 1.13 * mine : rest;
+    const at = new Float32Array(4 * GRAINS),
+      lie = new Float32Array(4 * GRAINS);
+    const step = total / GRAINS;
+    let sum = 0,
+      n = 0;
+    const lift = name === 'tree' ? 0.13 : 0.3;
+    for (let d = 0; d < size && n < GRAINS; d++) {
+      if (d % 90000 === 89999) yield;
+      const i = order[d],
+        a = own ? own[i] : 0,
+        b = both[i] * share;
+      sum += a + b;
+      while (n < GRAINS && sum > (n + 0.5) * step) {
+        const x = i % SIDE,
+          y = (i / SIDE) | 0,
+          k = 4 * n++;
+        const beast = rng() * (a + b) < a;
+        at[k] = (x + rng()) * cell - HALF;
+        at[k + 1] = (y + rng()) * cell - HALF;
+        if (beast) {
+          const gx = swell[i + 2] - swell[i - 2],
+            gy = swell[i + 2 * SIDE] - swell[i - 2 * SIDE];
+          at[k + 2] = lift * Math.sqrt(Math.max(0, swell[i])) + 0.012 * rng();
+          at[k + 3] = 1;
+          lie[k] = clamp(-gx * 5, -1.6, 1.6);
+          lie[k + 1] = clamp(-gy * 5, -1.6, 1.6);
+          lie[k + 2] = tint[i];
+          lie[k + 3] = 1;
+        } else {
+          at[k + 2] = 0.05 * rng() * Math.min(1, b / share);
+          lie[k + 3] = 0.8 + 0.3 * at[k + 2] * 20;
+          lie[k + 2] = 0.12 * rng();
+        }
+      }
+    }
+    // Rounding may leave the last few over.
+    for (; n < GRAINS; n++) {
+      at.copyWithin(4 * n, 4 * (n - 1), 4 * n);
+      lie.copyWithin(4 * n, 4 * (n - 1), 4 * n);
+    }
+    yield;
+    return { name: name ?? 'pattern', at, lie };
+  }
+  // The whole instrument: what the plate was made for.
+  *violin() {
+    const { rng, mask } = this;
+    const raw = [];
+    const put = (x, y, z, nx, nz, tint, shade, part = 1) => raw.push([x, z, y, part, nx, nz, tint, shade]);
+    const some = (share, draw) => {
+      for (let i = Math.round(share * GRAINS); i-- > 0;) draw(rng(), rng());
+    };
+    const inside = (x, z) =>
+      mask[
+        clamp(Math.floor((z + HALF) / cell), 0, SIDE - 1) * SIDE +
+          clamp(Math.floor((x + HALF) / cell), 0, SIDE - 1)
+      ] > 0.5;
+    // Waves in the sand around the bridge.
+    const rim = outline();
+    for (let part = 0; part < 2; part++) {
+      some(0.125, (a, b) => {
+        for (let i = 0; i < 60; i++) {
+          const x = -1.78 + 3.56 * rng(),
+            z = -1.05 + 2.1 * rng();
+          if (!inside(x, z)) continue;
+          const r = Math.hypot(x - bridgeX, 1.25 * z);
+          if (Math.cos(r * 30) < 0.35 + 0.6 * a || (Math.abs(z) < 0.24 && (x > 0.3 || x < -0.5))) continue;
+          put(x, 0.02 * b, z, 0, 0, 0.1 * a, 0.8, 0);
+          return;
+        }
+        const [x, z] = rim[Math.floor(a * rim.length)];
+        put(x * 0.985, 0.03 * b, z * 0.97, 0, 0, 0, 0.9, 0);
+      });
+      yield;
+    }
+    some(0.05, (a, b) => {
+      const i = a * (rim.length - 1),
+        p = rim[Math.floor(i)],
+        q = rim[Math.ceil(i)];
+      put(mix(p[0], q[0], i % 1) * 0.982, 0.035 * b, mix(p[1], q[1], i % 1) * 0.965, 0, 0, -0.7, 1.1, 0);
+    });
+    yield;
+    yield;
+    // The fingerboard, round on top, and the neck under it.
+    some(0.22, (a, b) => {
+      const s = 2 * b - 1,
+        x = mix(boardX, nutX, a),
+        hw = mix(0.215, 0.12, a);
+      put(x, mix(0.27, 0.19, a) - 0.035 * s * s, hw * s, 0, 0.7 * s, -1, 0.3);
+    });
+    some(0.05, (a, b) => {
+      const s = b < 0.5 ? -1 : 1,
+        x = mix(boardX, nutX, a);
+      put(x, mix(0.235, 0.155, a) - 0.14 * rng(), s * mix(0.215, 0.12, a), 0, 1.6 * s, -0.9, 0.7);
+    });
+    // The box of the pegs: two cheeks and the hollow between them.
+    some(0.06, (a, b) => {
+      const x = mix(nutX, 3.68, a),
+        s = b < 0.5 ? -1 : 1,
+        hw = mix(0.115, 0.075, a);
+      if (rng() < 0.55) put(x, mix(0.17, 0.06, a), s * hw * (1 - 0.35 * rng()), 0, 0.2 * s, -1, 1.15);
+      else put(x, mix(0.17, 0.06, a) - 0.18 * rng(), s * hw, 0, 1.6 * s, -1, 0.95);
+    });
+    // The scroll winds round twice, and its middle stands out on both sides.
+    some(0.1, (a, b) => {
+      const turn = a * 2.15 * TAU,
+        r = 0.235 * Math.exp(-0.135 * turn) * (rng() < 0.7 ? 1 : 0.9),
+        out = 0.075 + 0.085 * smooth(0, 1, a);
+      const s = 2 * b - 1,
+        edge = Math.abs(s) > 0.8 ? 1 : 0;
+      put(
+        3.79 + r * Math.sin(turn - 0.5),
+        -0.04 + r * Math.cos(turn - 0.5),
+        out * s,
+        0.5 * Math.sin(turn - 0.5),
+        s,
+        edge ? -0.35 : -1,
+        edge ? 1.3 : 1.05,
+      );
+    });
+    for (let i = 0; i < 4; i++) {
+      const x = 3.17 + 0.125 * i,
+        s = i % 2 ? 1 : -1,
+        y = 0.08 - 0.02 * i;
+      some(0.0075, (a, b) =>
+        put(
+          x + 0.024 * Math.cos(TAU * b),
+          y + 0.024 * Math.sin(TAU * b),
+          s * mix(-0.12, 0.32, a),
+          Math.cos(TAU * b),
+          0,
+          -1,
+          0.3,
+        ),
+      );
+      some(0.0075, (a, b) => {
+        const r = Math.sqrt(a);
+        put(
+          x + 0.075 * r * Math.cos(TAU * b),
+          y + 0.03 * (rng() - 0.5),
+          s * (0.39 + 0.085 * r * Math.sin(TAU * b)),
+          0.3 * Math.cos(TAU * b),
+          0,
+          -1,
+          0.38,
+        );
+      });
+    }
+    yield;
+    // The bridge with its two feet, and the tailpiece.
+    some(0.055, () => {
+      for (let i = 0; i < 40; i++) {
+        const z = 0.44 * rng() - 0.22,
+          y = 0.36 * rng(),
+          s = Math.abs(z);
+        const top = 0.355 - 2.2 * z * z,
+          wide = mix(0.215, 0.19, y / 0.36) - 0.06 * Math.exp(-(((y - 0.15) / 0.05) ** 2));
+        const hole =
+          (y < 0.06 && s < 0.12) || Math.hypot(s - 0.095, y - 0.13) < 0.035 || Math.hypot(z, y - 0.2) < 0.04;
+        if (y > top || s > wide || hole) continue;
+        put(bridgeX + 0.022 * (rng() - 0.5), y, z, 0.4, 0, -0.12, 1.2);
+        return;
+      }
+    });
+    some(0.085, (a, b) => {
+      const s = 2 * b - 1,
+        hw = mix(0.09, 0.2, a ** 0.8);
+      put(
+        mix(-1.66, -0.62, a),
+        mix(0.12, 0.235, a) - 0.05 * s * s,
+        hw * s,
+        0,
+        0.8 * s,
+        a > 0.93 ? 0 : -1,
+        a > 0.93 ? 1.3 : 0.32,
+      );
+    });
+    some(0.006, (a, b) =>
+      put(mix(-1.8, -1.64, a), 0.07 + 0.05 * a, 0.05 * (b < 0.5 ? -1 : 1), 0, 0, 0.05, 1),
+    );
+    // Four strings.
+    for (let k = 0; k < 4; k++)
+      some(0.0258, (a, b) => {
+        const x = mix(-0.64, a > 0.94 ? 3.17 + 0.125 * k : nutX, a > 0.94 ? 1 : a / 0.94);
+        const [y, z] = stringAt(k, x);
+        put(x, y + 0.008 * b, z + 0.008 * (rng() - 0.5), 0, 0, 0, 1.5, 2 + k);
+      });
+    yield;
+    // Bring them in the order of the other pictures.
+    const place = new Uint32Array(SIDE * SIDE);
+    this.order.forEach((i, d) => (place[i] = d));
+    const keys = Float64Array.from({ length: GRAINS }, (_, i) => {
+      const [x, z] = raw[i] ?? raw[i % raw.length];
+      const u = clamp(Math.floor(((x + 1.8) / 5.9) * SIDE), 0, SIDE - 1),
+        v = clamp(Math.floor((z / 5.9 + 0.5) * SIDE), 0, SIDE - 1);
+      return place[v * SIDE + u] * GRAINS + i;
+    });
+    yield;
+    keys.sort();
+    yield;
+    const at = new Float32Array(4 * GRAINS),
+      lie = new Float32Array(4 * GRAINS);
+    keys.forEach((key, n) => {
+      const r = raw[(key % GRAINS) % raw.length];
+      for (let j = 0; j < 4; j++) {
+        at[4 * n + j] = r[j];
+        lie[4 * n + j] = r[4 + j];
+      }
+    });
+    yield;
+    return { name: 'violin', at, lie };
+  }
+}
+export const bridgeX = -0.18,
+  boardX = 0.38,
+  nutX = 3.04;
+// Height and place across of string k at x.
+export function stringAt(k, x) {
+  const s = k - 1.5;
+  const top = 0.375 - 2.2 * (0.113 * s) ** 2;
+  if (x < bridgeX) {
+    const f = (x + 0.64) / (bridgeX + 0.64);
+    return [mix(0.24, top, f), mix(0.075, 0.113, f) * s];
+  }
+  const f = Math.min(1, (x - bridgeX) / (nutX - bridgeX));
+  return [mix(top, 0.205, f), mix(0.113, 0.05, f) * s];
+}

@@ -1,15 +1,18 @@
 import { vault } from './vault.js';
-import { opal } from './pearls.js';
-import { cymatics, tesla } from './resonance.js';
+import { opal } from './opal.js';
+import { cymatics } from './cymatics.js';
+import { tesla } from './tesla.js';
 import { nautilus } from './chamber.js';
 import { koi } from './pond.js';
 import * as nights from './nights.js';
 import { manta } from './pelagic.js';
 import { cuttle } from './cuttle.js';
-import { moonbell } from './jellies.js';
+import { moonbell } from './moonbell.js';
 import { comb } from './comb.js';
 import { octopus } from './octopus.js';
-import * as cosmos from './cosmos.js';
+import { eclipse } from './eclipse.js';
+import { vitrail } from './vitrail.js';
+import { mirage } from './mirage.js';
 import { bloom } from './sculptures.js';
 import { harmonograph } from './harmonograph.js';
 import { trefoil } from './trefoil.js';
@@ -20,16 +23,20 @@ import { marbles } from './marbles.js';
 import { agate } from './agate.js';
 import { mosaic } from './mosaic.js';
 import { prism } from './prism.js';
-import * as optics from './optics.js';
+import { julia } from './julia.js';
+import { iris } from './iris.js';
 import * as sky from './space.js';
 import { magnetar } from './magnetar.js';
 import { redshift } from './redshift.js';
 import { rings } from './rings.js';
 import * as living from './living.js';
+import { medusa } from './medusa.js';
 import { dunes } from './dunes.js';
-import * as kinetic from './kinetic.js';
+import { keys } from './keys.js';
+import { metropolis } from './metropolis.js';
+import { turntable } from './turntable.js';
 import { pendulum } from './pendulum.js';
-import * as light from './light.js';
+import { silks } from './silks.js';
 import { terrain } from './terrain.js';
 import * as wonders from './wonders/index.js';
 export const shows = {
@@ -47,26 +54,31 @@ export const shows = {
   comb,
   moonbell,
   octopus,
-  ...cosmos,
+  eclipse,
+  vitrail,
+  mirage,
   bloom,
   harmonograph,
   trefoil,
   lava,
   agate,
   mosaic,
-  ...optics,
+  julia,
+  iris,
   ...sky,
   redshift,
   rings,
   ...living,
+  medusa,
   dunes,
-  ...kinetic,
+  keys,
+  metropolis,
+  turntable,
   marbles,
-  ...light,
+  silks,
   prism,
   helix,
   ferro,
   pendulum,
-  ...light,
   terrain,
 };

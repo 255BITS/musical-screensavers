@@ -40,7 +40,6 @@ import {
   roost,
   squadron,
   shoaling,
-  glide,
   livery,
   winding,
   loom,
@@ -524,21 +523,6 @@ test('discrete art direction varies across visits and remains bounded for a full
       if (name === 'octopus') assert.ok([6, 7].includes(cast.arm) && [0, 1, 3, 5].includes(cast.count));
     }
     assert.ok(combinations.size >= minimum, name + ' has ' + combinations.size + ' stage arrangements');
-  }
-});
-
-test('the ray camera retains a clear view of the chosen side through a bank', () => {
-  for (let i = 0; i < 35; i++) {
-    const v = new Movement(nets.manta, i * 853).pose;
-    const group = squadron(v);
-    let previous;
-    for (let tick = 0; tick <= 30 * 54; tick++) {
-      const frame = glide(group, tick / 30, v);
-      assert.ok(frame.pitch * group.above > 0.49);
-      assert.ok(frame.distance > 9 && frame.fov > 39 && frame.fov < 49);
-      if (previous) assert.ok(Math.abs(frame.fov - previous.fov) < 0.063);
-      previous = frame;
-    }
   }
 });
 

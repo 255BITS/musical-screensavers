@@ -1,7 +1,8 @@
 import * as T from 'three';
-import { shader, noCull, color, uniform } from '../world.js';
+import { shader, noCull } from '../world.js';
 import { noiseGLSL } from '../shaders.js';
-import { TAU, smooth, clamp } from '../random.js';
+import { TAU, clamp } from '../random.js';
+import { yearGLSL } from './equinox-year.js';
 import { instances, particleInputs } from './atmosphere.js';
 
 const { sin, cos } = Math;
@@ -19,7 +20,7 @@ export function height(x, z) {
     Math.max(-z - 3, 0) * 0.099
   );
 }
-function terrain(w, palette) {
+function terrain(w) {
   const g = new T.PlaneGeometry(94, 64, 209, 159);
   g.rotateX(-Math.PI / 2);
   const pos = g.attributes.position;
@@ -33,23 +34,29 @@ function terrain(w, palette) {
   g.setAttribute('road', new T.Float32BufferAttribute(path, 1));
   g.computeVertexNormals();
   const m = shader(
-    { ...w.uniforms, groundColor: uniform(color(palette.ground)), hillColor: uniform(color(palette.hill)) },
+    w.uniforms,
     /* glsl */ `
       attribute float road;
       varying vec3 world,n;
       varying float lateral;
+      varying vec3 seen;
       void main(){
         lateral=road;world=position;n=normal;
         gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+        seen=gl_Position.xyw;
       }
     `,
     /* glsl */ `
     ${noiseGLSL}
     ${particleInputs}
-    uniform vec3 hillColor,groundColor,keyDir,fogColor;
+    uniform mat4 projectionMatrix;
+    ${yearGLSL}
+    uniform vec3 keyDir;
     uniform int meadowRow;
-    varying vec3 world,n;
+    varying vec3 world,n,seen;
     varying float lateral;
+    const vec3 low[4]=vec3[4](vec3(.40,.50,.80),vec3(.085,.21,.040),vec3(.30,.24,.045),vec3(.24,.085,.030));
+    const vec3 top[4]=vec3[4](vec3(.66,.74,.98),vec3(.27,.44,.075),vec3(.62,.43,.085),vec3(.50,.20,.050));
     void main(){
       vec2 p=world.xz;
       vec4 a=fieldAt(neuralA,meadowRow,16,p*.55+drift.x*.12);
@@ -60,31 +67,39 @@ function terrain(w, palette) {
       sand*=smoothstep(-3.2,-2.21,world.z);
       float near=length(p-vec2(2.74,-3.17));
       float trail=sand+.81*(1.-smoothstep(1.166,1.819,near));
-      vec3 c=mix(groundColor,hillColor,smoothstep(.056,.914,mask));
+      Season s=seasonAt(seen.xy/seen.z);
+      float k=smoothstep(.0,.07,s.age);
+      float white=mix(float(s.was==0),float(s.now==0),k);
+      vec3 c=mix(mix(low[s.was],low[s.now],k),mix(top[s.was],top[s.now],k),smoothstep(.056,.914,mask));
       c*=.74+.076*sin(2.8*p.y+a.x)+.41*slope+.168*mask;
       float grain=hash21(floor(p*77.));
       vec3 gravel=vec3(.626,.41,.204)*(.62+.454*grain+.215*noise(p*3.2));
-      c=mix(c,gravel,sat(trail));
+      c=mix(c,gravel,sat(trail)*(1.-.72*white));
       c*=.61+.39*smoothstep(1.196,2.052,near);
       float mill=length((p-vec2(3.971,-3.891))*vec2(.57,.86));
       c*=.666+.334*smoothstep(.939,1.413,mill);
       c*=.469+.531*smoothstep(.861,3.151,length(p-vec2(-6.526,-.276)));
-      c=mix(c,fogColor,smoothstep(13.,47.,distance(cameraPosition,world))*.861);
+      c+=white*step(.9955,hash21(floor(p*46.)))*(.5+.5*sin(clock*2.+80.*hash21(floor(p*46.)+2.)))*.7;
+      c*=light4(s,k);
+      // The furrow of light behind the sail.
+      c+=haze4(s,1.)*.55*exp(-7.*s.age);
+      c=mix(c,haze4(s,k),smoothstep(17.,56.,distance(cameraPosition,world))*.7);
       gl_FragColor=vec4(c,1.);
     }
-  `
+  `,
   );
   w.scene.add(new T.Mesh(g, m));
 }
 
 const plantInputs = /* glsl */ `
 ${particleInputs}
+${yearGLSL}
 uniform int meadowRow,nectarRow;
 attribute vec3 here;
 attribute vec4 plant;
-uniform vec3 stemTint,tipTint,petals[5];
-uniform vec3 fogColor;
-uniform float springWave;
+const vec3 stem[4]=vec3[4](vec3(.34,.40,.62),vec3(.035,.17,.022),vec3(.22,.19,.030),vec3(.20,.060,.020));
+const vec3 tip[4]=vec3[4](vec3(.62,.70,.95),vec3(.40,.66,.070),vec3(1.05,.68,.13),vec3(.74,.30,.055));
+const float tall[4]=float[4](.12,1.,1.34,.86);
 varying vec3 ink;
 float gust(vec3 p,vec4 v) {
   float gust=sin(p.x*.947+p.z*.161-tempo*1.16+v.x*.591);
@@ -99,7 +114,7 @@ function blades(w, anchors, settings) {
   const base = new T.BufferGeometry();
   base.setAttribute(
     'position',
-    new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.347, 0.649, 0, 0.347, 0.649, 0, 0, 1, 0], 3)
+    new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.347, 0.649, 0, 0.347, 0.649, 0, 0, 1, 0], 3),
   );
   base.setIndex([0, 1, 3, 0, 3, 2, 2, 3, 4]);
   const g = instances(base, anchors.length / 3, { here: [anchors, 3], plant: [settings, 4] });
@@ -117,13 +132,20 @@ function blades(w, anchors, settings) {
       q+=u*u*vec2(gust(here,a)*.282+.081*plant.y,.082*b.z);
       // Let the grasses taper toward the foot of the hill on tall screens.
       float edge=1.-smoothstep(7.43,11.66,here.z+.51*sin(1.72*here.x)+.324*plant.y);
+      Season s=seasonOf(here);
+      float k=sprout(s.age,.05+.10*fract(plant.w*3.7));
+      h*=mix(tall[s.was],tall[s.now],k);
       vec3 p=here+vec3(q.x,h*u,q.y)*edge;
+      // The sail drags the grass along.
+      p.x+=.30*u*u*exp(-5.*s.age);
       p.y-=.023;
-      ink=mix(stemTint,tipTint,.439+.418*plant.z+.224*b.z);
+      k=clamp(k,0.,1.);
+      ink=mix(mix(stem[s.was],stem[s.now],k),mix(tip[s.was],tip[s.now],k),.439+.418*plant.z+.224*b.z);
       ink*=.347+u*(.686+.258*b.w+.173*a.y);
       float wave=crest(.5+.078*here.x+.04*here.z);
       ink*=shimmer(.458*wave*smoothstep(.39,.95,u)+.158*sound.y);
-      ink=mix(ink,fogColor,smoothstep(11.,31.,distance(cameraPosition,p))*.719);
+      ink*=light4(s,k);
+      ink=mix(ink,haze4(s,k),smoothstep(12.,34.,distance(cameraPosition,p))*.65);
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }
   `,
@@ -131,7 +153,7 @@ function blades(w, anchors, settings) {
     varying vec3 ink;
     void main(){gl_FragColor=vec4(ink,1.);}
   `,
-    { side: T.DoubleSide }
+    { side: T.DoubleSide },
   );
   w.scene.add(noCull(g, m));
 }
@@ -192,33 +214,40 @@ function flowers(w, anchors, settings) {
     /* glsl */ `
     ${plantInputs}
     attribute float part;
+    const float blooms[4]=float[4](0.,1.,.92,0.);
+    const vec3 tulips[5]=vec3[5](vec3(1.,.045,.09),vec3(1.,.36,.02),vec3(1.,.80,.10),vec3(1.,.90,.86),vec3(.50,.10,.86));
+    const vec3 poppies[5]=vec3[5](vec3(1.,.10,.02),vec3(1.,.62,.03),vec3(1.,.78,.08),vec3(.14,.17,.80),vec3(1.,.46,.04));
     void main(){
       int id=gl_InstanceID;
       ivec2 cell=fieldCell(nectarRow,id&2047);
       vec4 a=texelFetch(neuralA,cell,0),b=texelFetch(neuralB,cell,0);
       vec4 field=texelFetch(neuralA,fieldCell(meadowRow,id&2047),0);
       float sun=.5+.5*sin(.83*tempo+here.x*.679+here.z*.519+b.w);
-      float now=smoothstep(-1.6,.9,springWave-here.x-.491*here.z-.364*a.w);
+      Season s=seasonOf(here);
+      float k=sprout(s.age,.10+.22*fract(plant.w*5.3));
+      float now=max(0.,mix(blooms[s.was],blooms[s.now],k));
+      float hue=clamp(k*1.4,0.,1.);
       float open=.76+.11*sun+.12*a.w+.11*action.x;
       float heat=crest(.5+.061*here.x+.052*here.z);
       open*=.27+.73*now;
       open=clamp(open+.157*lift+.13*sound.y,.06,1.16);
-      float h=(.448+.123*plant.x+.057*field.x)*(.56+.44*now);
-      float size=(.436+.119*plant.y+.068*a.y)*(.361+.639*now);
+      float h=(.448+.123*plant.x+.057*field.x)*now;
+      float size=(.436+.119*plant.y+.068*a.y)*(.2+.8*now);
       float u=(part<.5 || part>2.5)?position.y:1.;
-      vec2 offset=vec2(gust(here,field)*.372+.119*b.y,.131*plant.z)*u*u;
+      vec2 offset=vec2(gust(here,field)*.372+.119*b.y,.131*plant.x)*u*u;
       vec3 p=here+vec3(offset.x,h*u-.014,offset.y);
       if(part<.5 || part>2.5){
         p.xz+=rot(plant.w)*position.xz;
-        ink=mix(stemTint,tipTint,.281+.343*u)*(.68+.21*a.y);
+        ink=mix(vec3(.030,.16,.026),vec3(.22,.46,.07),.281+.343*u)*(.68+.21*a.y);
       }else{
         vec3 bud=position;
         float u=length(bud.xz);
         if(part<1.5){
           bud.xz*=open;
           bud.y+=u*(1.-open);
-          int i=int(clamp(floor(2.5+2.41*plant.z+.478*plant.x),0.,4.));
-          ink=petals[i]*(.671+u*1.327+.169*b.z);
+          int i=int(plant.z+.5);
+          vec3 from=s.was==2?poppies[i]:tulips[i],to=s.now==2?poppies[i]:tulips[i];
+          ink=mix(s.was==1||s.was==2?from:to,s.now==1||s.now==2?to:from,hue)*(.671+u*1.327+.169*b.z);
           ink=mix(ink,vec3(.893,.287,.077),.32*(1.-smoothstep(.013,.161,u)));
           ink*=shimmer((.49*heat+.064*strike.y)*smoothstep(.035,.182,u));
         }else{
@@ -228,8 +257,10 @@ function flowers(w, anchors, settings) {
         bud.yz=rot(.67+.213*b.x+.16*windShift)*bud.yz;
         p+=size*bud;
       }
-      p=mix(here-vec3(0.,.025,0.),p,1.-smoothstep(6.418,10.941,here.z+.429*plant.z+.671*sin(here.x)));
-      ink=mix(ink,fogColor,smoothstep(10.,29.,distance(p,cameraPosition))*.637);
+      p=mix(here-vec3(0.,.025,0.),p,1.-smoothstep(6.418,10.941,here.z+.429*plant.x+.671*sin(here.x)));
+      ink*=light4(s,hue);
+      ink=mix(ink,haze4(s,hue),smoothstep(12.,34.,distance(p,cameraPosition))*.5);
+      if(now<.02)p=vec3(0.,-9.,0.);
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }
   `,
@@ -237,53 +268,47 @@ function flowers(w, anchors, settings) {
     varying vec3 ink;
     void main(){gl_FragColor=vec4(ink,1.);}
   `,
-    { side: T.DoubleSide }
+    { side: T.DoubleSide },
   );
   w.scene.add(noCull(g, mat));
 }
 
-export function meadow(w, rng, palette) {
-  terrain(w, palette);
-  w.uniforms.stemTint = uniform(color(palette.leaf));
-  w.uniforms.tipTint = uniform(color(palette.tip));
-  w.uniforms.petals = uniform(palette.flowers.map((p) => color(p, 1.27)));
-  w.uniforms.springWave = uniform(w.special ? -9 : 28);
+// The meadow and, on both sides of the path, a field of flowers in broad bands
+// that run up to the mill.
+export function meadow(w, rng) {
+  terrain(w);
   const perches = [];
   for (const bloom of [false, true]) {
     const anchors = [],
       settings = [];
     const net = w.models.nets[bloom ? 'nectar' : 'meadow'];
-    const count = bloom ? 2048 : 36714;
-    // A limited set of local parents gives the hillside contiguous drifts
-    // of one color, with younger stems and flowers mixed in at the edges.
-    const patches = Array.from({ length: 184 }, () => {
-      const a = net.sample(rng, 0.283);
-      return [18 * rng() - 9, 8.93 - 16.81 * rng(), a[0], a[1]];
-    });
+    const count = bloom ? 4300 : 34000;
+    const shift = Math.floor(5 * rng());
     for (let i = 0; i < count; i++) {
-      const p = patches[i % patches.length];
-      const group = bloom && i < count * 0.729;
-      const x = group ? p[0] + 1.142 * (rng() - 0.5) : 21 * rng() - 10.5;
-      const z = group ? p[1] + 1.236 * (rng() - 0.5) : 11.958 - 21.852 * rng();
-      if (z > -2.84 && Math.abs(x - pathX(z)) < 0.604 + rng() * 0.11) continue;
-      if ((x - 2.72) ** 2 + (z + 3.17) ** 2 < 1.731) continue;
       const a = net.sample(rng, 0.184);
+      const z = bloom ? 8.6 - 11.2 * Math.sqrt(rng()) : 11.958 - 21.852 * rng();
+      const span = bloom ? 9.5 : 10.5;
+      let x = span * (2 * rng() - 1);
+      // Bands converge on the door.
+      const lane = (x - pathX(z)) / (0.55 + 0.075 * (z + 3.2));
+      const band = Math.floor(lane);
+      if (bloom) x += 0.05 * a[2];
+      const road = 0.7 + rng() * 0.11;
+      if (z > -2.84 && Math.abs(x - pathX(z)) < road) continue;
+      if ((x - 2.72) ** 2 + (z + 3.17) ** 2 < 2.4) continue;
+      if (bloom && lane - band > 0.93) continue;
       anchors.push(x, height(x, z), z);
-      settings.push(a[4], a[1], clamp(group ? 0.895 * p[2] + 0.256 * a[0] : a[0], -1, 1), rng() * TAU);
-      if (bloom && Math.abs(x) < 4.04 && z > -0.64 && z < 3.77) perches.push([x, height(x, z) + 0.426, z]);
+      const stray = rng() < 0.04 ? 2 : 0;
+      settings.push(
+        a[4],
+        a[1],
+        bloom ? (((band + shift + stray) % 5) + 5) % 5 : clamp(a[0], -1, 1),
+        rng() * TAU,
+      );
+      if (bloom && Math.abs(x) < 5 && z > -0.64 && z < 4.5) perches.push([x, height(x, z) + 0.426, z]);
     }
     if (bloom) flowers(w, anchors, settings);
     else blades(w, anchors, settings);
   }
-  w.updates.push(() => {
-    if (!w.special) return;
-    const { index, phase, tempo, pose } = w.movement;
-    const u = index === 0 ? smooth(0, 6.718, tempo) : 1;
-    w.uniforms.springWave.value = mixWave(u, phase, index, pose);
-  });
   return perches;
-}
-function mixWave(u, phase, index, pose) {
-  const wind = index % 3 === 1 ? Math.sin(Math.PI * clamp(phase / 0.89)) ** 2 : 0;
-  return -9 + 27 * u - wind * (23 + pose[9] * 3.11);
 }

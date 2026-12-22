@@ -48,13 +48,19 @@ void main(){
 const letters = /* glsl */ `
 ${layout}
 uniform sampler2D ink;
-uniform float shadeStrength;
+uniform float shadeStrength,halo;
 varying vec2 st;
 void main(){
   vec2 p=(st-titleBox.xy)/titleBox.zw+.5;
   float shade=(1.-smoothstep(.22,.84,length((p-.5)*vec2(1.,.81))))*shadeStrength*
     smoothstep(-.08,.39,reveal)*fade;
   if(signpost.x>0.)shade*=.28;
+  // In open sky the letters bring a soft shadow of their own shape.
+  if(halo>0.){
+    vec2 at=clamp(vec2(p.x,1.-p.y),0.,1.);
+    float near=texture2D(ink,at,3.).a,wide=texture2D(ink,at,5.).a;
+    shade=halo*min(1.,1.1*near+1.3*wide)*smoothstep(-.029,.2,reveal-arrival(p))*fade*fade;
+  }
   // The same local field steers the first sparks, the moving gold
   // along the strokes, and the grains that lift off on the last note.
   vec4 gesture,metal;
@@ -149,7 +155,8 @@ export function inscription(w, message, placed = false, crest = w.emblem, scene 
     ...w.uniforms,
     ink: uniform(ink),
     // Keep the gold readable over sunlit snow and grass.
-    shadeStrength: uniform(w.emblem ? 0.836 : 0.677),
+    shadeStrength: uniform(w.shade ?? (w.emblem ? 0.836 : 0.677)),
+    halo: uniform(w.titleHalo ?? 0),
     titleBox: uniform(box),
     signpost: uniform(new T.Vector3()),
     hand: uniform(new T.Vector4()),
