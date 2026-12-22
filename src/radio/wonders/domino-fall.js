@@ -52,8 +52,6 @@ const patterns = {
   fork: (x, z) => [ROWS / 2 - z + 34 * (1 - Math.abs(x) / 60), -1],
   // One wave starts in the middle of the far edge and parts for both corners.
   part: (x, z) => [ROWS / 2 + z + 0.62 * Math.abs(x), 1],
-  // Out of an iris that has just closed.
-  bloom: (x, z, k) => [0.7 * k.iris(x, z), k.side],
 };
 export function plan(name, k) {
   const touch = new Float32Array(fall.field),

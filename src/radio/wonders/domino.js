@@ -50,7 +50,10 @@ export const domino = gradual(function* (models, seed) {
   const hand = v[8] + 0.4 * v[6] < 0 ? -1 : 1;
   w.camera.near = 0.5;
   w.camera.far = 420;
-  const omen = omens(w, { rest: 46, first: 26, rise: 1.3, hold: 13, fall: 2.2 });
+  // The tiger waits while the tower does, and until its picture was seen.
+  let game;
+  const ready = () => !game?.wait && !game?.now?.burst;
+  const omen = omens(w, { rest: 46, first: 26, rise: 1.3, hold: 13, fall: 2.2, ready });
   const trait = Array.from(w.sample(2)),
     brush = Array.from(w.sample(1));
 
@@ -147,7 +150,7 @@ export const domino = gradual(function* (models, seed) {
   };
   yield;
   const maps = { poses, kinds, front, rear };
-  const game = new Game({ w, run, hand, trait, paint, picture, ...maps, omen, still, seed });
+  game = new Game({ w, run, hand, trait, paint, picture, ...maps, omen, still, seed });
   for (const [n, name] of ['unroll', 'home'].entries()) {
     yield* paint(n);
     game.dress(game.planned(name), picture(n));
@@ -190,6 +193,7 @@ class Game {
     this.wait = null; // How the field gets ready for a great moment
     this.hits = this.w.foresight.struck;
     this.themes = new Map();
+    this.bold = 1; // How far the tower rocks
     this.look = { act: 'hold', shot: 'carpet', u: 0, b: 0 };
   }
   planned(name) {
@@ -227,11 +231,11 @@ class Game {
       } else this.hunt.step(dt, b, omen.value.y);
     } else {
       if (b >= this.next && !this.wait) this.advance(b);
-      if (this.wait?.tower) this.stand(dt);
+      if (this.wait) this.stand(dt);
       else this.wave(b);
     }
     this.pulse(dt, air);
-    this.rest(b);
+    this.rest(dt, b);
     this.write();
   }
   advance() {
@@ -253,62 +257,41 @@ class Game {
     if (now.act === 'run') this.dress(this.planned('impact'), this.picture(++this.shown));
     this.coming = coming;
   }
-  // A great moment is coming. Either an iris of standing dominoes closes over
-  // the picture, or the field gets up and waits for the tower to fall on it.
+  // A great moment is coming. The field gets up and waits for the tower to
+  // fall on it. That takes a while, so what is seen too late is left alone.
   foresee(dt, b) {
     const { until, struck, theme, times } = this.w.foresight;
     const hit = struck !== this.hits;
     this.hits = struck;
     if (this.hunt) this.wait = null;
     else if (hit && this.wait) this.release(b);
-    else if (!this.wait && until < horizon && until > 1.5) this.brace(until, theme, times);
+    else if (!this.wait && until < horizon && until > 2.2) this.brace(until, theme, times);
     if (!this.wait) return;
     // A promise that is taken back runs the same way back.
     const { wait } = this;
     wait.left = clamp(until, wait.left - 3 * dt, wait.left + 4 * dt);
-    if (wait.left < horizon || until < horizon || (wait.tower && !wait.ready)) return;
-    // Go on with a falling wave if everything stands.
-    if (wait.tower) this.index = 12;
-    this.next = wait.tower ? b : Math.max(this.next, b);
+    if (wait.left < wait.start || until < horizon || !wait.ready) return;
+    // Go on with a falling wave; everything stands.
+    this.index = 12;
+    this.next = b;
     this.wait = null;
   }
   brace(until, theme, times) {
-    const { now, themes } = this;
-    const lies =
-      now?.act === 'hold' || (now?.act === 'fall' && this.next - this.beats.now < 0.5 * this.beatsOf);
-    let known = themes.get(theme);
-    if (!known) {
-      known = { n: ++this.shown, tower: !this.towered, petals: 5 + (themes.size % 3) };
-      if (theme) themes.set(theme, known);
-    }
-    // The same passage shows the same picture, in the same way if it can.
-    const tower = !lies || (known.tower && until > 4 && this.runBeat < 28 && !this.still);
-    this.towered = tower;
-    const more = Math.min(2, times);
-    const wait = { left: horizon, tower, n: known.n, age: 0, from: this.runBeat, grown: 1 + 0.4 * more };
-    this.wait = wait;
-    if (tower) return;
-    const swirl = 0.13 + 0.04 * more;
-    const iris = (x, z) => {
-      const r = Math.hypot(x, z);
-      return r * (1 + swirl * Math.cos(known.petals * Math.atan2(z, x) + 0.07 * this.hand * r));
-    };
-    // The other side of every face lies hidden, so it can be painted now.
-    wait.plan = plan('bloom', { iris, side: -this.plan.side[0] });
-    this.dress(wait.plan, this.picture(wait.n));
+    const { themes } = this;
+    // The same passage shows the same picture.
+    const n = themes.get(theme) ?? ++this.shown;
+    if (theme) themes.set(theme, n);
+    const grown = 1 + 0.4 * Math.min(2, times);
+    this.wait = { start: until, left: until, n, age: 0, from: this.runBeat, grown };
   }
   release(b) {
-    const { wait } = this;
-    this.index = wait.tower ? 6 : 9;
+    this.index = 6;
     this.next = b;
     this.wait = null;
     this.advance();
-    this.now = { ...this.now, burst: true, shot: wait.tower ? 'slam' : 'above' };
+    this.now = { ...this.now, burst: true };
     this.beatsOf = this.still ? 9 : 6.4;
     this.next = b + this.beatsOf;
-    if (wait.tower) return;
-    this.plan = wait.plan;
-    this.knock(0, 0, this.still ? 0.6 : 1.8);
   }
   // Everybody up, from the tower outward.
   stand(dt) {
@@ -319,7 +302,7 @@ class Game {
       if (wait.age * 95 > Math.hypot((i % COLS) - 67, Math.floor(i / COLS))) angle[i] *= Math.exp(-dt * 11);
       if (Math.abs(angle[i]) < 0.02) angle[i] = 0;
       else ready = false;
-      struck[i] = 0;
+      struck[i] *= 0.8;
     }
     if (ready && !wait.ready) this.dress(this.planned('impact'), this.picture(wait.n));
     wait.ready ||= ready;
@@ -340,18 +323,6 @@ class Game {
       if (now.burst) run = 1 - (1 - run) ** 2.6;
       front = plan.length * (now.act === 'fall' ? run : 1 - smooth(-0.15, 1, run));
     }
-    // The rim of the iris runs in, waits around a small eye and shuts.
-    const { wait } = this,
-      left = wait?.left;
-    // Those who stand already bow to it in rings, faster and faster.
-    let rim, bow, turn;
-    if (wait) {
-      const lively = this.still ? 0.3 : 1;
-      rim = mix(76, 11, smooth(4.9, 0.8, left)) - 14 * smooth(0.28, 0, left);
-      rim += 1.5 * lively * Math.sin(7 * left) * smooth(1.7, 0.9, left);
-      bow = 0.2 * lively * smooth(3.4, 1.4, left) * smooth(0, 0.25, left);
-      turn = 14 * (1 - left / horizon) ** 2;
-    }
     if (now.act === 'rise' && u >= 1 && !now.done) front = -1;
     for (let i = 0; i < fall.field; i++) {
       const p = front - plan.touch[i],
@@ -360,10 +331,6 @@ class Game {
       const fromEnd = s < 0 ? row : ROWS - 1 - row;
       angle[i] = p <= 0 ? 0 : s * (fallen(p) + extra(fromEnd, p));
       struck[i] = now.act !== 'hold' && p > 0 && p < 5 ? 0.2 * Math.exp(-0.9 * p) : 0;
-      if (wait) {
-        const r = wait.plan.touch[i] / 0.7;
-        angle[i] = mix(s * bow * Math.max(0, Math.sin(0.3 * r + turn)) ** 3, angle[i], smooth(0, 6, rim - r));
-      }
     }
     // Late in the rise everything stands: turn the page.
     if (now.act === 'rise' && front < 0.5 && this.prepare) {
@@ -385,12 +352,13 @@ class Game {
     }
   }
   // The line behind the field.
-  rest(b) {
-    const { run } = this;
+  rest(dt, b) {
+    const { run, bold } = this;
     const before = this.runBeat,
       { wait } = this;
-    if (wait?.tower) {
-      this.runBeat = runUp(wait.left, wait.from);
+    this.bold += clamp((wait ? 1.7 : 1) - bold, -1.2 * dt, 1.2 * dt);
+    if (wait) {
+      this.runBeat = runUp((wait.left * horizon) / wait.start, wait.from);
       this.grow(wait.grown);
     } else if (this.now?.act === 'run' && !this.hunt) this.runBeat = b - this.from;
     else if (this.runBeat > 0) {
@@ -399,10 +367,10 @@ class Game {
       if (this.now?.plan === 'impact' && since < 7) this.runBeat = slam + 0.01;
       else this.runBeat = Math.max(-1, Math.min(slam, this.runBeat) - 0.24);
     }
-    if (before !== this.runBeat) solveRun(run, this.runBeat, wait ? 1.7 : 1);
+    if (before !== this.runBeat || bold !== this.bold) solveRun(run, this.runBeat, this.bold);
     const keys = this.w.uniforms.keys.value;
     keys.fill(0);
-    const running = this.now?.act === 'run' || wait?.tower;
+    const running = this.now?.act === 'run' || wait;
     for (const d of run) {
       const t = this.runBeat - d.when;
       d.struck = t > 0 && running ? Math.exp(-1.7 * t) / (d.size * d.tall) : 0;
