@@ -85,14 +85,23 @@ function phoenix(c, { oval, ink, t, lift, open, m }) {
     c.restore();
   }
   oval(0, 5, 21, 66, ink[1]);
+  // A slim neck in the shape of an S, and the head of an eagle.
+  for (let i = 0; i < 5; i++) quill(4, -128 + 3 * i, -0.45 + 0.2 * i, 52 - 4 * i, 3.5, ink[0]);
   c.beginPath();
-  c.moveTo(0, -40);
-  c.quadraticCurveTo(-4, -95, -2, -112);
-  stroke(c, ink[1], 20);
-  oval(-5, -116, 15, 12, ink[1]);
-  quill(-14, -117, PI - 0.1, 24, 6, '#ffd27a');
-  oval(-10, -119, 3, 3, '#120a18');
-  for (let i = 0; i < 4; i++) quill(4, -122, -0.9 + 0.35 * i, 42, 4, ink[0]);
+  c.moveTo(-13, -34);
+  c.bezierCurveTo(-8, -80, 22, -92, 4, -132);
+  c.lineTo(-12, -112);
+  c.bezierCurveTo(2, -88, 10, -70, 14, -34);
+  c.closePath();
+  fill(c, ink[2]);
+  oval(-7, -122, 16, 11, ink[0]);
+  c.beginPath();
+  c.moveTo(-19, -129);
+  c.quadraticCurveTo(-37, -131, -36, -114);
+  c.quadraticCurveTo(-32, -119, -20, -115);
+  c.closePath();
+  fill(c, '#ffb43c');
+  oval(-14, -125, 2.6, 2.6, '#120a18');
 }
 
 export function magnetar({

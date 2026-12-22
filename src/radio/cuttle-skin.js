@@ -5,13 +5,33 @@ import { globe, normals } from './ocean.js';
 // all took for the ground.
 export const cast = 16;
 export const giant = cast - 1;
+export const ground = -1.35;
+
+// The shadow that one of them throws on the ground. Hidden, it keeps only the
+// soft dark line where it touches down.
+export const shade = /* glsl */ `
+uniform vec4 places[${cast}],moods[${cast}],airs[${cast}];
+const float GROUND=${ground.toFixed(2)};
+float shadeOf(int i,vec2 q){
+  vec4 a=places[i];
+  if(a.y<-9.||a.w<=0.)return 1.;
+  float yaw=moods[i].w,flat1=moods[i].z,high=max(0.,a.y-GROUND);
+  vec2 d=q-a.xz-vec2(.35,-.3)*high*(1.-.55*flat1);
+  d=vec2(cos(yaw)*d.x-sin(yaw)*d.y,sin(yaw)*d.x+cos(yaw)*d.y)/a.w;
+  // A long back, and arms that taper away from it.
+  float r=min(length((d-vec2(-.75,0.))/vec2(2.5,1.75)),length((d-vec2(1.7,0.))/vec2(1.75,1.)));
+  return 1.-airs[i].z*mix(.68,.6,flat1)*smoothstep(1.12+.1*flat1,.45+.32*flat1,r);
+}
+`;
 
 const swim = /* glsl */ `
 uniform vec4 places[${cast}],wasAt[${cast}],moods[${cast}],airs[${cast}],poses[${cast}];
 uniform mat4 wasView;
-varying vec4 seen,worn,mood,air;
-varying vec3 kin;
+varying vec4 seen,under,worn,wornUnder,mood,air;
+varying float firm;
+varying vec3 kin,spot;
 int who;
+
 // Every mesh is drawn once for each animal. Its own number is id.
 void role(int parts){who=idx/parts;idx=idx%parts;id=float(idx);}
 float girth(float x){return 1.62*pow(max(x,0.),.52)*pow(max(1.-x,0.),.27);}
@@ -31,11 +51,18 @@ vec3 carry(vec3 q,vec4 at0){
 vec3 cruise(vec3 q){
   mood=moods[who];
   air=airs[who];
-  // Which one it is, how far the ground on it is out of place, how big it is.
+  // Which one it is, where a glimpse of color crosses it, how big it is.
   kin=vec3(float(who),poses[who].w,places[who].w);
   vec3 p=carry(q,places[who]);
-  seen=projectionMatrix*viewMatrix*vec4(p,1.);
-  worn=wasView*vec4(carry(q,wasAt[who]),1.);
+  // Where the ground lies behind it from here, and right below it; then the
+  // same for the place that it came from.
+  mat4 eye=projectionMatrix*viewMatrix;
+  spot=p;
+  seen=eye*vec4(p,1.);
+  under=eye*vec4(p.x,${ground.toFixed(2)},p.z,1.);
+  vec3 o=carry(q,wasAt[who]);
+  worn=wasView*vec4(o,1.);
+  wornUnder=wasView*vec4(o.x,${ground.toFixed(2)},o.z,1.);
   if(places[who].y<-9.)p=vec3(0.,-90.,0.);
   return p;
 }
@@ -51,15 +78,35 @@ vec3 mantle(float x,float a){
 `;
 
 // The skin has three coats: the ground as it is here and now, the ground it
-// brought along from the last place, and its own colors. Single pigment cells
-// change over from one to the next.
+// brought along from the last place, and its own colors. One wave runs over the
+// whole animal and changes the one for the other.
 const coat = /* glsl */ `
 ${normals}
+${shade}
 uniform sampler2D reefNow,reefWas;
-varying vec4 seen,worn,mood,air;
-varying vec3 kin,facing;
-vec2 spotOn(vec4 p){return .5+.5*p.xy/p.w;}
+varying vec4 seen,under,worn,wornUnder,mood,air;
+varying float firm;
+varying vec3 kin,facing,spot;
 vec3 warp(vec3 c){return min(c,vec3(3.));}
+// Beyond the edge of the picture the ground goes on as in a mirror.
+vec2 spotOn(vec4 p){
+  vec2 q=.5+.5*p.xy/p.w;
+  q=.998-abs(.996-abs(q-.002));
+  return clamp(q,.002,.998);
+}
+// It paints on its back the ground that lies under it. Flat on the ground, it
+// paints nearly what is behind it from here: a swelling in the tiles that comes
+// and goes with its breath, and runs out smoothly toward the edge.
+vec3 groundOn(float open){
+  float swell=air.z*(.23+.1*sin(1.1*swift+1.7*kin.x));
+  float drape=mix(1.,swell*firm*smoothstep(0.,.75,open),mood.z);
+  if(mood.y<.5)return warp(1.6*texture2D(reefWas,spotOn(mix(worn,wornUnder,drape))).rgb);
+  // Its own shadow is not part of the pattern, except where it thins out.
+  vec3 ray=vec3(spot.x,mix(spot.y,GROUND,drape),spot.z)-cameraPosition;
+  vec2 q=cameraPosition.xz+ray.xz*(GROUND-cameraPosition.y)/min(ray.y,-.01);
+  float dark=mix(shadeOf(int(kin.x+.5),q),1.,mood.z*(1.-.7*firm));
+  return warp(texture2D(reefNow,spotOn(mix(seen,under,drape))).rgb/max(.3,dark));
+}
 float zebra(vec2 b,float sharp){
   float v=sin(8.5*b.x+1.1*sin(2.6*b.y)+3.4*noise(b*vec2(1.3,2.1)+salt));
   return smoothstep(-sharp,sharp,v);
@@ -121,36 +168,32 @@ vec3 display(vec2 b,float wide,float part){
   }
   return c;
 }
+// How much of the ground it wears here.
+float painted;
 vec3 skin(vec2 b,float wide,float part,float thin){
   vec3 n=dot(facing,facing)>.1?normalize(facing):viewNormal(at),v=normalize(cameraPosition-at);
   vec3 key=normalize(vec3(-.42,.82,.38));
-  // Pigment cells, each with its own moment.
+  // Pigment cells.
   float fine=1.+1.3*step(1.6,kin.z);
   vec2 cell=b*17.*fine+1.5*vec2(noise(b*7.),noise(b.yx*7.+4.));
   cell.x+=.5*mod(floor(cell.y),2.);
   float own=hash21(floor(cell)+floor(part*7.)+salt);
   float dot0=length(fract(cell)-.5);
-  float turnAt=.4*own+.22*fbm(b*3.)+.38*sat(.45-.17*b.x);
-  // Each opens as a dot that grows.
-  float begin=.03+.68*turnAt+.26*dot0;
-  float cloak=smoothstep(begin,begin+.07,mood.x);
-  vec3 view=(viewMatrix*vec4(n,0.)).xyz;
-  vec2 bend=view.xy*(.0035+.022*(1.-mood.z));
-  // The first guess is a little out of place. Then it slides home.
-  bend+=kin.y*vec2(.031,.052);
-  vec3 here=texture2D(reefNow,clamp(spotOn(seen)+bend,.002,.998)).rgb;
-  vec3 old=texture2D(reefWas,clamp(spotOn(worn),.002,.998)).rgb;
-  vec3 ground=warp(mix(old,here,step(.5,mood.y)));
-  float d=sat(.3+.75*dot(n,key));
+  // The wave runs from the tail to the tips of the arms: ground behind it,
+  // color before it, a bright line between them.
+  float along=(b.x+2.75)/6.1+.022*sin(3.4*b.y+1.3*swift)+.05*(noise(b*1.6+salt)-.5);
+  float ahead=along-mix(-.16,1.2,mood.x);
+  float cloak=1.-smoothstep(-.006,.006,ahead);
   float rim=1.-sat(dot(n,v));
+  vec3 ground=groundOn(1.-rim);
+  float d=sat(.3+.75*dot(n,key));
   // Painted on a body it catches the light. Hidden, it does not.
   float grain=noise(turn(.9)*b*31.);
-  vec3 body=ground*(.3+1.05*d*d)*(.86+.28*grain)+.05*rim*rim*vec3(.3,.8,1.);
-  vec3 dress=mix(body,ground,mood.z);
-  // Where it ends, the water trembles, and now and then a glint runs round it.
-  float edge0=pow(rim,mix(3.,7.,step(1.6,kin.z)));
-  float run=bell(5.*(fract(.21*swift+.37*kin.x-.12*b.x)-.5));
-  dress+=mood.z*edge0*(.1+.55*run+.25*punch.x)*(.35+.65*noise(b*13.+swift))*(1.-.65*step(.5,part))*(vec3(.22,.5,.55)+ground);
+  vec3 body=ground*(.42+1.05*d*d)*(.9+.2*grain)*(1.-.3*rim*rim)+.09*pow(rim,3.)*vec3(.5,.9,1.);
+  // Lying still it is only a little rounder than the ground.
+  vec3 dress=mix(body,ground*mix(1.,(.5+.66*d)*(1.-.45*rim*rim),.72*air.z*max(firm,.25)),mood.z);
+  // What would lie under the ground is not there.
+  if(cloak*mood.z>.5&&at.y<GROUND)discard;
   vec3 c=display(b,wide,part);
   float talk=mix(.34,1.,air.y);
   c=mix(dye[0]*.22+.25*c,c,talk);
@@ -162,13 +205,20 @@ vec3 skin(vec2 b,float wide,float part,float thin){
   c*=.13+1.02*d*d;
   c+=c*.35*rim;
   c+=mix(vec3(.2,.6,1.),dye[2],.3)*rim*rim*.4*(.5+.5*n.y);
-  c+=here*.35*thin*rim;
-  // Where a cell opens there is a spark of the color it opens to.
+  c+=ground*.35*thin*rim;
+  // A strong beat lets a band of its colors slip through.
+  cloak*=1.-.8*bell((along-kin.y)*11.);
   c=mix(c,dress,cloak);
   float wet=pow(sat(dot(n,normalize(v+key))),24.)*smoothstep(.25,.8,noise(turn(.7)*b*vec2(9.,14.)));
   c+=wet*vec3(.8,.95,1.)*.34*(1.-mood.z)*(1.-.75*cloak);
-  float busy=cloak*(1.-cloak)*4.;
-  c+=busy*dye[2]*.3*smoothstep(.45,.1,dot0);
+  painted=cloak;
+  // The front: a white hot thread with a rainbow of thin film in its wake.
+  float live=smoothstep(0.,.04,mood.x)*smoothstep(1.,.96,mood.x);
+  ahead*=mix(1.,2.2,step(1.6,kin.z));
+  float wake=sat(1.+ahead*8.)*step(ahead,0.),before=sat(1.-ahead*11.)*step(0.,ahead);
+  vec3 film=.5+.5*cos(tau*(-ahead*6.5+vec3(0.,.33,.67))+.8);
+  c+=live*(wake*wake*(.16*film+.55*film*mix(dye[1],dye[2],.5))+.6*before*before*before*dye[2]);
+  c=mix(c,mix(dye[2],vec3(1.,.97,.86),.6)*1.9,live*bell(ahead*95.));
   return c;
 }
 `;
@@ -183,6 +233,8 @@ export function dress(w) {
     `
     role(1);
     float x=st.x,a=tau*st.y;
+    // The tiles swell on the back only, and are true again where the fins begin.
+    firm=smoothstep(.05,.6,cos(a))*smoothstep(1.,.84,x)*smoothstep(0.,.12,x);
     vec3 q=mantle(x,a);
     vec4 cells=fieldAt(neuralA,field1,16,vec2(q.x*2.3,q.z*2.+.05*swift));
     // The skin can raise itself in points, to be as rough as the reef.
@@ -192,7 +244,7 @@ export function dress(w) {
     facing=posed(normalize(vec3(-clamp(slope,-3.,3.)*.75,cos(a)/.55,sin(a)/1.08)));
     paint=vec3(q.x,q.z,1.08*girth(x));
   `,
-    { ...look, fragment: 'gl_FragColor=vec4(skin(paint.xy,paint.z,0.,0.),1.);' }
+    { ...look, fragment: 'gl_FragColor=vec4(skin(paint.xy,paint.z,0.,0.),1.);' },
   );
   // One long fin on either side, thin enough to see through.
   sheet(
@@ -202,11 +254,12 @@ export function dress(w) {
     8,
     `
     role(2);
+    firm=0.;
     float x=.015+.965*st.x,k=st.y,s=2.*id-1.;
     vec3 q=mantle(x,s*pi*.5);
     mood=moods[who];
     float wave=finWave(x);
-    float wide=(.34+.05*C.z)*smoothstep(0.,.12,st.x)*smoothstep(1.,.86,st.x)*(1.+.12*punch.y);
+    float wide=(.38+.05*C.z)*smoothstep(-.03,.34,st.x)*smoothstep(1.,.82,st.x)*(1.+.12*punch.y);
     q.z+=s*(wide*k-.05);
     q.x-=.24*k*(1.-st.x);
     q.y+=-.03+wide*k*(.52*wave-.12);
@@ -220,14 +273,14 @@ export function dress(w) {
       fragment: `
       float k=alpha;
       vec3 c=skin(paint.xy,1.4,0.,1.);
-      vec3 through=texture2D(reefNow,clamp(spotOn(seen)+.004*paint.z*(1.-.6*mood.z),.002,.998)).rgb;
+      vec3 through=groundOn(0.);
       float ray=.5+.5*sin(190.*st.x);
-      float own=(1.-mood.x);
+      float own=1.-painted;
       vec3 film=mix(through,dye[1],.3)*(.5+.3*ray)+dye[2]*(.8*bell(18.*(k-.94))+.5*bell(16.*(k-.1)));
       c=mix(c,mix(film,c,.35),smoothstep(.0,.35,k)*own);
       gl_FragColor=vec4(c,1.);
     `,
-    }
+    },
   );
   sheet(
     w,
@@ -237,6 +290,7 @@ export function dress(w) {
     `
     role(3);
     vec3 q=orb(st);
+    firm=idx==0?smoothstep(-.7,.1,q.x)*smoothstep(-.1,.4,q.y):.4;
     float s=2.*id-3.;
     // The head, and a brow over each eye.
     facing=posed(normalize(q/(idx==0?vec3(.74,.47,.8):vec3(.4,.3,.27))));
@@ -245,7 +299,7 @@ export function dress(w) {
     p=cruise(q);
     paint=vec3(q.x,q.z,.9);
   `,
-    { ...look, fragment: 'gl_FragColor=vec4(skin(paint.xy,paint.z,1.,0.),1.);' }
+    { ...look, fragment: 'gl_FragColor=vec4(skin(paint.xy,paint.z,1.,0.),1.);' },
   );
   // Eight arms in a loose bunch, and the first pair held up while it speaks.
   sheet(
@@ -256,6 +310,7 @@ export function dress(w) {
     `
     role(8);
     int j=idx%4;
+    firm=0.;
     float side=idx<4?-1.:1.;
     mood=moods[who];
     float x=st.x,a=tau*st.y;
@@ -275,6 +330,9 @@ export function dress(w) {
       q.x-=.75*up*x;
       q.z+=side*.2*up;
     }
+    // At rest they lie on the ground.
+    float bottom=(${ground.toFixed(2)}-places[who].y)/max(places[who].w,.01);
+    q.y=mix(q.y,max(q.y,bottom+.14),mood.z);
     float r=(j==3?.17:.135)*pow(1.-x,.75)+.012;
     q.y+=r*sin(a);
     q.z+=r*cos(a);
@@ -282,7 +340,7 @@ export function dress(w) {
     facing=posed(vec3(0.,sin(a),cos(a)));
     paint=vec3(q.x,q.z,1.);
   `,
-    { ...look, fragment: 'gl_FragColor=vec4(skin(paint.xy,paint.z,1.,0.),1.);' }
+    { ...look, fragment: 'gl_FragColor=vec4(skin(paint.xy,paint.z,1.,0.),1.);' },
   );
   // The one thing it cannot hide. Its pupil is a W, deep in a wet ball under
   // heavy lids of skin.
@@ -293,6 +351,7 @@ export function dress(w) {
     30,
     `
     role(2);
+    firm=.4;
     float s=2.*id-1.;
     vec3 q=orb(st);
     facing=posed(normalize(vec3(q.x,q.y,1.3*q.z)));
@@ -318,12 +377,12 @@ export function dress(w) {
       vec2 q=paint.xy;
       float r=length(q),big=step(1.6,kin.z);
       float own=2.399*kin.x;
-      // Hidden, it blinks more often: for a moment there is nobody at all.
+      // Hidden, it blinks more often.
       float shut=pow(.5+.5*sin((.83+.5*mood.z)*swift+own+1.3*cos(.31*swift+own)),mix(60.,22.,mood.z));
       float open=alpha*(1.-shut)*(1.-.22*mood.z);
       float up=mix(-.12,.72,open)-.42*q.x*q.x*open+.08*q.x,low=mix(-.12,-.6,open)+.36*q.x*q.x*open+.08*q.x;
       float lid=max(q.y-up,low-q.y);
-      vec3 ground=mood.y<.5?texture2D(reefWas,clamp(spotOn(worn),.002,.998)).rgb:texture2D(reefNow,clamp(spotOn(seen),.002,.998)).rgb;
+      vec3 ground=groundOn(.6);
       vec3 skin0=skin(vec2(1.16+.31*q.x,.75),.9,1.,0.);
       // The iris lies deep behind a clear dome, and looks about.
       float dome=sqrt(max(0.,1.-r*r));
@@ -364,6 +423,6 @@ export function dress(w) {
       if(alpha<.02)c=skin0;
       gl_FragColor=vec4(c,1.);
     `,
-    }
+    },
   );
 }

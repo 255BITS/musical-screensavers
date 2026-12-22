@@ -4,15 +4,10 @@
 import * as T from 'three';
 import { TAU, clamp, smooth } from '../random.js';
 import { dancer, figureOf } from './silks-dancer.js';
+import { cat } from './silks-cat.js';
 import { gift } from './silks-gift.js';
-import { head, placed } from './silks-head.js';
 import { horse } from './silks-horse.js';
 import { Limb, Path, add, through } from './silks-path.js';
-
-// A large head, its middle so far from the floor.
-const scale = 1.5,
-  turned = 0.72,
-  tall = 2.3;
 
 const { sin, cos, max, min, abs, PI } = Math;
 const tube = (limb) => (v, a) => limb.at(v, a);
@@ -108,54 +103,6 @@ function* butterfly() {
   return { ...figureOf(to), radius: 2.85, high: 2.5, joints: [home, home], wings };
 }
 
-// A woman's head, larger than the stage: one peel from the shoulders to the crown, with
-// nobody inside. The bow in her hair is the butterfly.
-function* woman() {
-  const to = new Path(),
-    face = { at: [0, tall, 0], size: scale, turn: turned };
-  const ball = yield* head(to, face, { turns: 34, per: 96, locks: 26 });
-  // Three long waves that come back.
-  for (let i = 0; i < 3; i++) {
-    const far = 2.3 - 0.35 * i,
-      drop = 0.35 + 0.42 * i;
-    to.dyed(0.12 + 0.3 * i, 0);
-    to.lay(
-      (s) => {
-        const q = 0.5 - 0.5 * cos(TAU * s),
-          side = sin(TAU * s);
-        return add(ball, [
-          0.25 + far * q,
-          -drop * q * q + 0.3 * sin(3.2 * q + i) * q + 0.12 * side,
-          -0.1 * i - 0.12 * side - 0.3 * q,
-        ]);
-      },
-      90,
-      () => [0.1, 0.45, 1],
-      (s) => 0.15 * smooth(0, 0.1, min(s, 1 - s) + 0.04),
-      (s) => 0.5 * sin(PI * s),
-    );
-  }
-  yield;
-  const small = yield* butterfly(),
-    size = 0.32,
-    seat = add(placed(face)([0.86, 0.62, 0.02]), [0.05, -size * 2.3, 0.16]),
-    home = add(seat, [0, 2.3, 0], size);
-  to.hop(add(seat, small.path.at[small.wings[0]], size), [ball, placed(face)([0, 0.4, 0])]);
-  to.join(small.path, size, seat, ...small.wings);
-  to.dyed(0.3, 0);
-  to.fly(
-    [
-      add(home, [0.3, -0.35, 0.25]),
-      add(home, [0.75, -0.85, 0.3]),
-      add(home, [1.35, -0.8, 0.2]),
-      add(home, [2.1, -0.35, 0.1]),
-    ],
-    80,
-    { wide: 0.12, twists: 1, loose: (s) => 0.6 * s },
-  );
-  return { ...figureOf(to), radius: 2.4, high: tall + 0.2, close: true, face, joints: [home, home] };
-}
-
 // How they move, t seconds after they are whole: the whole figure, and its joints.
 const about = ([x, y, z], turn) =>
   new T.Matrix4()
@@ -165,7 +112,7 @@ const about = ([x, y, z], turn) =>
 const spun = (x, y, z) => new T.Matrix4().makeRotationFromEuler(new T.Euler(x, y, z));
 export function moves(name, figure, t, { live = 1, beat = 0, spin = 0 } = {}) {
   const on = live * smooth(0, 2, t),
-    joints = [0, 1, 2, 3, 4].map(() => new T.Matrix4());
+    joints = [0, 1, 2, 3, 4, 5].map(() => new T.Matrix4());
   let pose = new T.Matrix4();
   const at = figure.joints;
   if (name === 'dancer')
@@ -186,12 +133,21 @@ export function moves(name, figure, t, { live = 1, beat = 0, spin = 0 } = {}) {
       .multiply(about([0, 2.3, 0], spun(-0.12 * on, 0.35 * on * sin(0.45 * t), 0.14 * on * sin(0.8 * t))));
     joints[1] = about(at[0], spun(0, -flap, 0));
     joints[2] = about(at[1], spun(0, flap, 0));
-  } else if (name === 'woman') {
-    pose = spun(0.03 * on * sin(0.6 * t), on * (0.2 * sin(0.45 * t)), 0.03 * on * sin(0.5 * t));
-    // Bows do not do this.
-    const flap = 0.25 + on * max(0, 0.45 * sin(5.2 * t) + 0.2 * beat) * smooth(-0.2, 0.5, sin(1.1 * t));
-    joints[1] = about(at[0], spun(0, -flap, 0));
-    joints[2] = about(at[1], spun(0, flap, 0));
+  } else if (name === 'cat') {
+    // She waits, and pats twice; it is always a little quicker.
+    const pat = on * (max(0, sin(1.15 * t - 0.9)) ** 3 * (0.6 + 0.4 * sin(9 * t)) + 0.3 * beat),
+      off = new T.Matrix4().makeTranslation(
+        on * (0.12 * sin(1.3 * t) + 0.2 * pat),
+        on * (0.1 * sin(2.3 * t) + 0.34 * pat),
+        0,
+      ),
+      flap = 0.3 + on * (0.42 + 0.42 * sin(7 * t) + 0.12 * beat);
+    pose = spun(0, 0.1 * on * sin(0.5 * t), 0);
+    joints[1] = off.clone().multiply(about(at[0], spun(0, -flap, 0)));
+    joints[2] = off.clone().multiply(about(at[1], spun(0, flap, 0)));
+    joints[3] = about(at[2], spun(0, 0, 0.55 * pat));
+    joints[4] = about(at[3], spun(0, on * 0.08 * sin(0.9 * t), on * (0.07 * sin(1.3 * t) + 0.12 * pat)));
+    joints[5] = off;
   } else if (name === 'gift') {
     const flap = on * (0.16 * sin(4 * t) + 0.2 * beat);
     pose = spun(0, 0.1 * on * sin(0.6 * t), 0);
@@ -216,12 +172,14 @@ export const figures = {
   dancer,
   horse: () => horse(false),
   butterfly,
-  woman,
+  cat: function* () {
+    return yield* cat(yield* butterfly());
+  },
   pegasus: () => horse(true),
 };
-// The butterfly comes back in her hair, and the dancer on the horse.
+// The butterfly comes back on the tail of the cat, and the dancer on the horse.
 export const orders = [
-  ['gift', 'butterfly', 'dancer', 'woman', 'horse'],
-  ['gift', 'dancer', 'butterfly', 'horse', 'woman'],
-  ['gift', 'butterfly', 'dancer', 'horse', 'woman'],
+  ['gift', 'butterfly', 'dancer', 'cat', 'horse'],
+  ['gift', 'dancer', 'butterfly', 'cat', 'horse'],
+  ['gift', 'butterfly', 'horse', 'cat', 'dancer'],
 ];

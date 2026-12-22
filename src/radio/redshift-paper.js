@@ -1,5 +1,5 @@
-// A strip of film in ink. In every picture a hare a little further on in its bound;
-// one of them leaves its picture empty and runs over the strip.
+// A strip of film in ink, every picture from another film, with a hare a little further on
+// in its bound. One of them leaves its picture, and takes the moon of the silent film along.
 import { clamp, mix, smooth, TAU, wrap } from '../random.js';
 import { concourse } from './encounters.js';
 import { gallop } from './redshift-hare.js';
@@ -7,12 +7,55 @@ import { gallop } from './redshift-hare.js';
 const { cos, floor, min, PI, sin } = Math;
 const apart = 640,
   cycle = 26;
-// Sky, light and ground of three films.
+// Sky, light and ground of the films. The first is the silent one, with the moon.
 const films = [
-  ['#101a4a', '#5fe0b0', '#c9dcff'],
-  ['#8a2430', '#ffd27a', '#b8451c'],
   ['#1c1c20', '#e8e4d8', '#77746e'],
+  ['#8a2430', '#ffd27a', '#b8451c'],
+  ['#0b5a70', '#5fd8d8', '#bfae72'],
+  ['#101a4a', '#5fe0b0', '#c9dcff'],
+  ['#3a1350', '#ff86b4', '#241238'],
 ];
+const orders = [
+  [0, 1, 2, 3, 4],
+  [0, 2, 4, 1, 3],
+  [0, 3, 1, 4, 2],
+];
+// It is not pleased. specs: how far down its paper glasses are.
+function moon(c, x, y, r, specs) {
+  c.save();
+  c.translate(x, y);
+  c.scale(r, r);
+  c.fillStyle = '#e8e4d8';
+  c.beginPath();
+  c.arc(0, 0, 1, 0, TAU);
+  c.fill();
+  c.strokeStyle = c.fillStyle = '#2a2826';
+  c.lineWidth = 0.07;
+  c.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    c.beginPath();
+    c.arc(0.34 * s - 0.05, -0.16, 0.08, 0, TAU);
+    c.fill();
+    c.beginPath();
+    c.moveTo(0.54 * s, -0.46);
+    c.lineTo(0.16 * s, -0.34);
+    c.stroke();
+  }
+  c.beginPath();
+  c.arc(0, 0.12, 0.42, 0.18 * PI, 0.82 * PI);
+  c.stroke();
+  if (specs > 0) {
+    c.globalAlpha *= specs;
+    c.translate(0, -0.18 - 1.2 * (1 - specs));
+    c.fillStyle = '#fff8ea';
+    c.fillRect(-0.88, -0.3, 1.76, 0.6);
+    c.fillStyle = '#e8402f';
+    c.fillRect(-0.74, -0.2, 0.62, 0.4);
+    c.fillStyle = '#2f9fe8';
+    c.fillRect(0.12, -0.2, 0.62, 0.4);
+  }
+  c.restore();
+}
 
 // Limbs as strokes that get thinner. One unit is the radius of its head.
 function hare(c, phase, size, [coat, pale, dark], fast) {
@@ -89,7 +132,8 @@ export function redshift({ stroke: touch, c, w, h, t, m, d, rect, spot, colors, 
   const { hall, side, tilt } = concourse(design),
     s = t % cycle,
     round = floor(t / cycle);
-  const [sky, light, land] = films[(hall + round) % 3];
+  const order = orders[(hall + round) % 3],
+    filmOf = (n) => order[wrap(n, 6) % 5];
   // The strip goes by as pictures, stands still, and the hares on it start to run.
   const slide = (1 - smooth(0, 4, s)) * -2.4 * apart,
     alive = smooth(3.5, 5, s) * smooth(25, 23.5, s),
@@ -105,7 +149,9 @@ export function redshift({ stroke: touch, c, w, h, t, m, d, rect, spot, colors, 
   const first = floor((-w - move) / apart);
   for (let n = first; n < first + Math.ceil((2.2 * w) / apart) + 2; n++) {
     const x = n * apart + move,
-      f = wrap(n, 1000);
+      f = wrap(n, 1000),
+      kind = filmOf(n),
+      [sky, light, land] = films[kind];
     c.save();
     c.translate(x, 0);
     c.save();
@@ -114,10 +160,24 @@ export function redshift({ stroke: touch, c, w, h, t, m, d, rect, spot, colors, 
     c.clip();
     rect(-half, -high, 2 * half, 2 * high, sky);
     spot(150, -70, 330, light + '66');
-    c.fillStyle = light;
-    c.beginPath();
-    c.arc(150, -70, 88 + 14 * m[f % 12], 0, TAU);
-    c.fill();
+    if (kind === 0) {
+      // Where it hung there is only its outline.
+      if (n < 0 || out < 0.05) moon(c, 150, -70, 92, 0);
+      else {
+        c.strokeStyle = light + '88';
+        c.lineWidth = 3;
+        c.setLineDash([12, 12]);
+        c.beginPath();
+        c.arc(150, -70, 92, 0, TAU);
+        c.stroke();
+        c.setLineDash([]);
+      }
+    } else {
+      c.fillStyle = light;
+      c.beginPath();
+      c.arc(150, -70, 88 + 14 * m[f % 12], 0, TAU);
+      c.fill();
+    }
     for (let i = 0; i < 40; i++)
       rect(half * d[(i * 7 + f) & 511][0], -high * Math.abs(d[(i * 7 + f) & 511][1]), 3, 3, '#ffffffaa');
     c.fillStyle = land;
@@ -171,8 +231,23 @@ export function redshift({ stroke: touch, c, w, h, t, m, d, rect, spot, colors, 
     alive,
   );
   c.restore();
-  // It was a matinee: long ears in front of us, that prick up at the notes.
+  // The moon, still without color, on its thread behind him.
   const full = smooth(15, 17.5, s) * smooth(25.6, 24, s);
+  if (out >= 0.05) {
+    const mx = mix(150 + move, x - 330, out) + 14 * sin(1.7 * t),
+      my = mix(-70, -130, out) - 0.5 * hop;
+    c.strokeStyle = '#e8e4d8';
+    c.lineWidth = 3;
+    c.globalAlpha = out;
+    c.beginPath();
+    c.moveTo(mx, my + 84);
+    c.quadraticCurveTo(mix(mx, x, 0.4), 130, x + 150 * out, mix(100, 60, out) - hop - arc);
+    c.stroke();
+    c.globalAlpha = 1;
+    moon(c, mx, my, 88, full);
+  }
+  // It was a matinee: long ears in front of us, that prick up at the notes.
+  const light = films[filmOf(6)][1];
   if (full > 0)
     for (let i = 0; i < 9; i++) {
       const own = Math.abs(d[(i * 5 + round) & 511][0]);

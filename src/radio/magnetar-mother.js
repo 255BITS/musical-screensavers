@@ -5,10 +5,12 @@ import { random } from '../random.js';
 import { noCull, shader } from '../world.js';
 import { additive, batch, scatter, sheet, stageGLSL } from './stage.js';
 import { eggGLSL } from './magnetar-egg.js';
-import { quills } from './magnetar-bird.js';
+import { spineGLSL } from './magnetar-bird.js';
+import { quills } from './magnetar-plumage.js';
 
-// Tongues of fire that stand on the wings of a bird and stream away from them.
-// foot: side, place along the wing, how far out on the quill. form: long, wide, a number.
+// Tongues of fire that stand on a bird and stream away from it.
+// foot: side, place along the wing, how far out on the quill; or for the spine: none,
+// where on it, and on which side of it. form: long, wide, a number.
 export function flames(w, bird) {
   const rng = random(19),
     rows = [],
@@ -19,6 +21,10 @@ export function flames(w, bird) {
       const u = (i + rng()) / 60;
       rows.push(s, u, 0.15 + 0.85 * rng(), 0.6 + 0.8 * rng() * (0.6 + 0.8 * u), 0.08 + 0.1 * rng(), rng());
     }
+  for (let i = 0; i < 64; i++) {
+    const u = i / 63;
+    rows.push(0, 0.98 - 3 * u, 6.2832 * rng(), 0.22 + 0.4 * u + 0.2 * rng(), 0.045 + 0.05 * u, rng());
+  }
   g.index = leaf.index;
   g.setAttribute('position', leaf.attributes.position);
   const buffer = new T.InstancedInterleavedBuffer(new Float32Array(rows), 6);
@@ -28,7 +34,7 @@ export function flames(w, bird) {
   const head = /* glsl */ `
 ${stageGLSL}
 uniform mat4 frame;
-uniform vec3 rig[${3 * quills}],ember[3];
+uniform vec3 draft,rig[${3 * quills}],ember[3];
 uniform float fire;
 uniform vec4 heat;
 varying vec3 tongue;   // across, along, a number of its own
@@ -39,6 +45,7 @@ varying vec3 tongue;   // across, along, a number of its own
       { ...w.uniforms, ...bird.own },
       /* glsl */ `
 ${head}
+${spineGLSL}
 attribute vec3 foot,form;
 void main(){
   float k=position.y,s=position.x,f=foot.y*${quills - 1}.;
@@ -49,10 +56,15 @@ void main(){
   float reach=mix(.62,1.34,smoothstep(.05,.78,foot.y));
   vec3 p=r+d*reach*foot.z*.92;
   p.x*=foot.x;d.x*=foot.x;n.x*=foot.x;
+  if(foot.x==0.){
+    float z=foot.y<-.5?-.5+(foot.y+.5)*heat.z:foot.y,girth=z<-.5?.1-.16*(z+.5):mix(.12,.045,smoothstep(.2,.7,z));
+    vec3 o=vec3(sin(foot.z),cos(foot.z),0.);
+    mat3 m;
+    p=bent(o*girth*vec3(1.,z<-.5?.2:1.,0.)+vec3(0.,0.,z),z,m);
+    d=m*normalize(o*.8-vec3(0.,0.,1.));
+  }
   float t=1.7*clock+17.*form.z,long_=form.x*fire*(.75+.5*mass.x+.5*sin(1.7*t+form.z*40.)*.4);
-  // Fire goes up, whatever the wing does.
-  vec3 up=vec3(0.,.12,1.);
-  vec3 way=normalize(mix(d,up,.35+.4*k));
+  vec3 way=normalize(mix(d,draft,.35+.4*k));
   vec3 at=(frame*vec4(p+way*long_*k,1.)).xyz;
   vec3 dir=normalize(mat3(frame)*way),b=normalize(cross(dir,cameraPosition-at));
   float size=length(frame[0].xyz),wave=sin(6.*k-3.1*t)*.09+sin(11.*k-5.*t)*.045;
@@ -68,7 +80,7 @@ void main(){
   float body=smoothstep(1.,.25,abs(s)+.75*(1.-n)*k*1.3);
   float a=body*smoothstep(0.,.18,k)*pow(1.-k,.8)*fire;
   vec3 c=mix(ember[2],mix(ember[1],ember[0],smoothstep(.5,1.,body*(1.15-k))),smoothstep(.1,.7,body*(1.2-k)));
-  gl_FragColor=vec4(c*1.15,a*.62*heat.y);
+  gl_FragColor=vec4(c*1.15,a*.62*min(1.,heat.y)*mix(.5,1.,smoothstep(.6,1.,fire))*(1.-smoothstep(.3,.8,heat.x)));
 }`,
       { ...additive, side: T.DoubleSide },
     ),
@@ -107,13 +119,15 @@ export function dust(w, star) {
 export function worlds(w, star) {
   const place = /* glsl */ `
   uniform vec3 ember[3];
-  uniform vec4 burst;
+  uniform vec4 burst,torch;
   vec4 worldAt(int i){
     float s=stellar.x;
     return i==0?vec4(s*7.4,-3.5,-7.5,1.65):i==1?vec4(-s*9.6,4.3,-11.,1.15):vec4(s*8.8,5.6,-14.,.8);
   }
   vec3 dayOn(vec3 p){
-    vec3 l=mix(mix(dye[1],dye[2],.4),vec3(1.),.35)*.45;
+    vec3 l=mix(mix(dye[1],dye[2],.4),vec3(1.),.6)*.8;
+    vec3 q=torch.xyz-p;
+    l+=ember[1]*torch.w*5./(2.+dot(q,q));
     return l+mix(mix(dye[1],dye[2],.6),ember[0],.6)*burst.y*(1.5+.9*punch.x+.4*mass.x);
   }`;
   batch(
@@ -136,8 +150,13 @@ export function worlds(w, star) {
       vec3 base;
       if(kind==0){
         float y=q.y*6.+.6*fbm(q.xy*vec2(2.,7.)+q.z*2.+salt);
-        base=mix(vec3(.52,.4,.33),vec3(.83,.7,.55),.5+.5*sin(y*2.3));
-        base=mix(base,vec3(.42,.2,.16),smoothstep(.55,.95,sin(y*3.7+1.))*.7);
+        base=mix(vec3(.5,.24,.2),vec3(.93,.72,.5),.5+.5*sin(y*2.3));
+        base=mix(base,vec3(.3,.12,.2),smoothstep(.45,.95,sin(y*3.7+1.))*.8);
+        base=mix(base,vec3(.3,.42,.6),smoothstep(.35,.8,abs(q.y))*.75);
+        // Curls where two bands rub against each other, and one old storm.
+        base*=.78+.5*fbm(vec2(atan(q.z,q.x)*5.+2.*y,q.y*15.+1.4*sin(3.*y)));
+        vec2 eye_=vec2(q.x-.15,(q.y+.3)*2.1);
+        base=mix(base,vec3(.85,.3,.16)*(.7+.5*sin(26.*length(eye_)+3.*atan(eye_.y,eye_.x))),smoothstep(.26,.18,length(eye_))*step(0.,q.z));
       }else{
         float h=fbm(q.xy*3.3+q.z*2.1+own*5.);
         base=kind==1?mix(vec3(.07,.16,.3),mix(vec3(.32,.36,.2),vec3(.8,.84,.9),smoothstep(.6,.75,h)),smoothstep(.46,.52,h)):mix(vec3(.3,.26,.27),vec3(.62,.56,.52),h);

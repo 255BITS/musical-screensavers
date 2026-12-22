@@ -5,15 +5,15 @@ const { sin, cos } = Math;
 const tile = 90;
 
 // The same act in flat color: it shows its stripes on a chequered floor, takes
-// on the floor tile by tile until only an eye is left, and swims on.
+// on the floor in one wave until only an eye is left, gives a crab a fright, and
+// swims on.
 export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, gradient }) {
   const { partner, direction: side } = livery(design);
   const round = 13,
     t = clock % round,
-    away = smooth(9.6, 12.4, t),
-    cloak = clock > round ? 1 - smooth(0.4, 1.6, t) + smooth(5, 6.6, t) : smooth(5, 6.6, t),
-    flat = smooth(6.4, 7.3, t) * (1 - smooth(9.4, 9.9, t)),
-    slip = t > 5 && t < 6.9 ? 1 : 0;
+    away = smooth(9.8, 12.6, t),
+    cloak = clock > round ? 1 - smooth(0.2, 1.8, t) + smooth(4, 6, t) : smooth(4, 6, t),
+    flat = smooth(5.6, 6.6, t) * (1 - smooth(9.4, 9.9, t));
   const wide = Math.max(w, 900) / 2 + 700;
   const scroll = side * away * 10 * tile;
   // The floor, and the same floor again wherever an animal wears it.
@@ -33,7 +33,13 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
     const face = side * (i ? -1 : 1),
       px = x + 30 * sin(0.5 * clock + i) * (1 - flat),
       py = y + 20 * sin(0.8 * clock + 2 * i) * (1 - flat) - 40 * sin(Math.PI * away);
-    if (flat < 0.98) oval(px + 26, py + 50, 210 * size, 70 * size, `rgba(4,20,34,${0.4 * (1 - flat)})`);
+    oval(
+      px + 26 - 10 * flat,
+      py + 50 - 34 * flat,
+      210 * size,
+      70 * size,
+      `rgba(4,20,34,${0.4 - 0.16 * flat})`,
+    );
     c.save();
     c.beginPath();
     // Mantle with a waving hem, head, and arms in a bunch.
@@ -47,13 +53,30 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
     c.closePath();
     c.moveTo(px + face * size * 170, py);
     // Wound the same way as the mantle, so that the two are one shape.
-    c.ellipse(px + face * size * 105, py, 66 * size, 52 * size, 0, ...(face > 0 ? [0, TAU, false] : [TAU, 0, true]));
+    c.ellipse(
+      px + face * size * 105,
+      py,
+      66 * size,
+      52 * size,
+      0,
+      ...(face > 0 ? [0, TAU, false] : [TAU, 0, true]),
+    );
     for (let k = 0; k < 5; k++) {
       const dy = (k - 2) * 19 * size,
         end = (250 - 9 * (k - 2) ** 2 + 30 * clamp(m[k])) * size;
       c.moveTo(px + face * 130 * size, py + dy - 10 * size);
-      c.quadraticCurveTo(px + face * 200 * size, py + dy, px + face * end, py + dy * 1.7 + 12 * sin(clock + k));
-      c.quadraticCurveTo(px + face * 190 * size, py + dy + 18 * size, px + face * 130 * size, py + dy + 10 * size);
+      c.quadraticCurveTo(
+        px + face * 200 * size,
+        py + dy,
+        px + face * end,
+        py + dy * 1.7 + 12 * sin(clock + k),
+      );
+      c.quadraticCurveTo(
+        px + face * 190 * size,
+        py + dy + 18 * size,
+        px + face * 130 * size,
+        py + dy + 10 * size,
+      );
       c.closePath();
     }
     c.clip('nonzero');
@@ -64,10 +87,29 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
       const at = px + size * (((k * 70 + 60 * clock) % 630) - 315);
       c.fillRect(at, py - 110 * size, 26 * size, 220 * size);
     }
-    // Tile by tile it becomes the ground, first a little out of place.
-    c.globalAlpha = clamp(cloak);
-    if (cloak > 0.01) floor(slip * 34 * (1 - flat), slip * 26 * (1 - flat), box);
-    c.globalAlpha = 1;
+    // The ground runs over it from the tail to the tips of the arms, behind a
+    // bright line. The tiles on it swell with its breath.
+    const front = px + face * size * (560 * clamp(cloak) - 260),
+      tail = px - face * 300 * size;
+    if (cloak > 0.01) {
+      c.save();
+      c.beginPath();
+      c.rect(Math.min(tail, front), box[1], Math.abs(front - tail), box[3] - box[1]);
+      c.clip();
+      floor(0, -9 - 4 * sin(1.1 * clock + i) - 14 * (1 - flat), box);
+      rect(
+        box[0],
+        box[1],
+        600 * size,
+        260 * size,
+        gradient(0, py - 80, 0, py + 90, 'rgba(255,250,225,0.16)', 'rgba(4,20,34,0.3)'),
+      );
+      c.restore();
+      if (cloak < 0.99) {
+        rect(front - face * 14 - 16, box[1], 32, 260 * size, colors[1]);
+        rect(front - 5, box[1], 10, 260 * size, '#fffdf0');
+      }
+    }
     c.restore();
     // The eye stays, but for a blink.
     const ex = px + face * 105 * size,
@@ -86,6 +128,37 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
     }
     c.stroke();
     oval(ex - 0.3 * r, ey - 0.36 * r * open, 0.17 * r, 0.14 * r * open, '#ffffff');
+  }
+  // The crab takes the first one for a rock, until the rock looks at it.
+  const steps = t - 5.6;
+  if (steps > 0 && steps < 4.4) {
+    const [, x, y, size] = cast[0],
+      up = smooth(2, 2.1, steps) * (1 - smooth(3, 3.2, steps)),
+      hop = clamp((steps - 2.1) / 0.6),
+      cx = x + side * (steps < 2 ? -620 + 270 * steps : -80 + 300 * hop + 700 * smooth(3.2, 4.4, steps)),
+      cy = y + 160 - 170 * smooth(0.7, 1.6, steps) + 150 * hop - 440 * hop * (1 - hop);
+    c.strokeStyle = '#e8602c';
+    c.lineCap = 'round';
+    c.lineWidth = 6 * size;
+    for (const s of [-1, 1])
+      for (let k = 0; k < 4; k++) {
+        const sway = 7 * sin(14 * steps + 2 * k + s) * (1 - up);
+        c.beginPath();
+        c.moveTo(cx + s * 22 * size, cy);
+        c.quadraticCurveTo(
+          cx + s * 52 * size,
+          cy - 22 * size,
+          cx + s * (40 + 11 * k) * size + sway,
+          cy + (32 - 7 * k) * size,
+        );
+        c.stroke();
+      }
+    oval(cx, cy, 36 * size, 22 * size, '#f0743a');
+    for (const s of [-1, 1]) {
+      oval(cx + s * 44 * size, cy + (10 - 50 * up) * size, 13 * size, 10 * size, '#ffdcae');
+      oval(cx + s * 13 * size, cy - 28 * size, 9 * size, 9 * size, '#ffffff');
+      oval(cx + s * 13 * size, cy - 27 * size, 4 * size, 4 * size, '#10141c');
+    }
   }
   rect(-wide, -700, 2 * wide, 1400, gradient(0, -450, 0, 450, 'rgba(6,74,120,0.75)', 'rgba(6,40,70,0.12)'));
 }

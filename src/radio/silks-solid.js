@@ -1,10 +1,22 @@
-// Smooth solids the ribbon is wound on until no gap is left: the dancer's head, the horse's
-// head and its legs. Every turn meets the next one exactly, so in the end they are porcelain.
+// Heads, and what else the ribbon is wound on. Over a face every turn meets the next one
+// exactly, so that it is calm and whole. Everywhere else there is air between the turns.
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { cut, egg, join, rod } from './sculpt.js';
-import { add, cross, dot, unit } from './silks-path.js';
+import { Limb, add, cross, dot, unit } from './silks-path.js';
 
 const { sin, cos, max, abs, PI } = Math;
+// From the frame of a head to the stage: turned to a side, and tipped up or down.
+export const placed =
+  ({ at, size, turn, tip = 0 }) =>
+  ([x, y, z]) => {
+    const u = y * cos(tip) - z * sin(tip),
+      d = z * cos(tip) + y * sin(tip);
+    return [
+      at[0] + size * (x * cos(turn) - d * sin(turn)),
+      at[1] + size * u,
+      at[2] + size * (d * cos(turn) + x * sin(turn)),
+    ];
+  };
 // A pale of 2 and more means that the turns close and no hem is seen.
 export const closed = (tone, pale = 0) => [tone, 2 + pale];
 // A tone of its own: dark hair.
@@ -139,7 +151,67 @@ export function* dollHead(to, stand, size, skin) {
     );
   }
   to.hop(stand([0, 1.1, 0]));
-  yield* wind(to, seated(face), 26, 56, { dye: closed(...skin), from: 1, till: 0 });
+  yield* wind(to, seated(face), 24, 56, { dye: closed(...skin), from: 1, till: 0.08 });
+}
+
+// The head of the cat, in the same frame: broad, with full cheeks and a short muzzle.
+function puss(x, y, z) {
+  x = abs(x);
+  let d = egg(x, y, z, 0, 0.06, -0.05, 0.95, 0.8, 0.84);
+  d = join(d, egg(x, y, z, 0.44, -0.3, 0.22, 0.46, 0.4, 0.46), 0.25);
+  d = join(d, egg(x, y, z, 0.13, -0.32, 0.74, 0.2, 0.16, 0.18), 0.14);
+  d = join(d, egg(x, y, z, 0, -0.5, 0.6, 0.18, 0.13, 0.18), 0.14);
+  return join(d, egg(x, y, z, 0, -0.17, 0.84, 0.1, 0.07, 0.1), 0.12);
+}
+export function* catHead(to, stand, size, { coat, mark, cream }) {
+  const mid = (y) => [0, y, 0.12 * smooth(0, -0.6, y)];
+  const surface = (v, a) => {
+    const o = mid(mix(0.855, -0.7, clamp(v))),
+      d = [cos(a), 0, sin(a)];
+    return { p: stand(add(o, d, reach(puss, o, d, 1.4))), c: stand(o) };
+  };
+  to.hop(stand([0, 0.7, 0]));
+  yield* wind(to, surface, 24, 72, { dye: closed(coat), from: 0, till: 1 });
+  // Two ears, wound to a point.
+  for (const s of [-1, 1]) {
+    const ear = new Limb(
+      [
+        [0.46 * s, 0.5, 0],
+        [0.6 * s, 0.86, 0.02],
+        [0.72 * s, 1.32, 0.0],
+      ].map(stand),
+      [
+        [0, 0.36 * size, 0.2 * size],
+        [0.4, 0.27 * size, 0.13 * size],
+        [1, 0.01, 0.01],
+      ],
+    );
+    to.hop(ear.frame(0.02).c, [stand([0, 0.3, 0])]);
+    to.coil((v, a) => ear.at(v, a), 6, 36, {
+      from: 0.02,
+      till: 0.99,
+      cover: 0.76,
+      dye: (v) => [v > 0.6 ? mark : coat, 0],
+    });
+  }
+  // Whiskers, there and back.
+  for (const s of [-1, 1])
+    for (let i = 0; i < 3; i++) {
+      const root = [0.27 * s, -0.27 - 0.06 * i, 0.82],
+        far = [0.85 * s, 0.14 - 0.17 * i, 0.0];
+      to.hop(stand(root), [stand([0, -0.2, 0.3])]);
+      to.dyed(...cream);
+      to.lay(
+        (u) => {
+          const q = sin(PI * u);
+          return stand(add(add(root, far, q), [0, -0.16, 0], q * q));
+        },
+        22,
+        () => [0.2, 0.3, 1],
+        () => 0.012,
+      );
+    }
+  to.hop(stand([0, -0.5, 0]), [stand([0, -0.2, 0.2])]);
 }
 
 // The head of the horse: x from the poll to the nose, y out of its brow, z to the side.

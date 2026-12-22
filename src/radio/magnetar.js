@@ -6,7 +6,7 @@ import { gradual } from '../gradual.js';
 import { eggGLSL, harp, planet } from './magnetar-egg.js';
 import { life } from './magnetar-life.js';
 import { dust, flames, worlds } from './magnetar-mother.js';
-import { eggShell, shell, starShell } from './magnetar-shell.js';
+import { crumbs, eggShell, shell, starShell } from './magnetar-shell.js';
 
 // Look almost along the surface. Field lines start below the crust so
 // foreground loops re-enter the star and those on the far side disappear
@@ -39,7 +39,7 @@ export const magnetar = gradual(function* (models, seed) {
   const system = orbit(w.design);
   w.uniforms.stellar = { value: new T.Vector4(system.side, system.x, system.y, system.tilt) };
   w.uniforms.burst = { value: new T.Vector4() };
-  const { trail, giant, broken } = yield* life(w, system);
+  const { trail, bird, giant, broken } = yield* life(w, system);
   yield;
   backdrop(
     w,
@@ -115,7 +115,7 @@ export const magnetar = gradual(function* (models, seed) {
   const ball = batch(w, new T.SphereGeometry(1, 128, 72), 1, 'p=primary()+radius*p;', {
     code: star,
     material: { side: T.FrontSide },
-    fragmentCode: surface,
+    fragmentCode: surface + 'uniform vec4 torch;',
     fragment: /* glsl */ `
       vec3 n=normalize(at-primary()),v=normalize(cameraPosition-at);
       float limb=pow(sat(1.-dot(n,v)),3.);
@@ -127,9 +127,31 @@ export const magnetar = gradual(function* (models, seed) {
         float wave=ring*(.6+.4*cos(26.*(far-1.15*t)))*exp(-.8*t)+exp(-far*far*5.-2.*t);
         fire=mix(fire,mix(ember[1],ember[0],sat(wave)*.6)*(.5+.8*fire.g),sat(wave*.85));
       }
+      // The bird puts its own light on the surface that it passes.
+      vec3 near=torch.xyz-at;
+      float close_=torch.w/(1.+.16*sq(dot(near,near)));
+      fire=fire*(1.-.6*sat(close_))+ember[1]*sat(close_)*(.25+.9*fire.g);
       gl_FragColor=vec4(fire,1.);
     `,
   });
+  // While the shell closes around her she turns into the star that will be in it.
+  const heart = batch(
+    w,
+    new T.SphereGeometry(1, 96, 56),
+    1,
+    'p=primary()+vec3(0.,-.5,1.3)*(1.-core)+radius*.9*core*p;',
+    {
+      code: star + 'uniform float core;',
+      material: { side: T.FrontSide },
+      fragmentCode: surface + 'uniform float core;',
+      fragment: /* glsl */ `
+      vec3 n=normalize(at-primary()-vec3(0.,-.5,1.3)*(1.-core)),v=normalize(cameraPosition-at);
+      float limb=pow(sat(1.-dot(n,v)),2.);
+      vec3 fire=starfire(n,limb);
+      gl_FragColor=vec4(fire*(1.2+.5*(1.-core))+mix(dye[2],vec3(1.),.4)*(limb*.8+.35*(1.-core)),1.);
+    `,
+    },
+  );
   const loops =
     star +
     /* glsl */ `
@@ -223,17 +245,20 @@ export const magnetar = gradual(function* (models, seed) {
   harp(w, star);
   planet(w, star);
   yield;
-  eggShell(w, shell(26, 5, 28, 3), star);
+  eggShell(w, shell(26, 5, { across: 28, rings: 3, thick: 0.13, wild: 1.3 }), star);
   yield;
-  const pieces = starShell(w, shell(46, 11), { star, surface });
+  const pieces = starShell(w, shell(42, 11, { thick: 0.13, wild: 1.7 }), { star, surface }),
+    bits = crumbs(w, star);
   yield;
   flames(w, giant);
+  flames(w, bird);
   const air = dust(w, star);
   worlds(w, star);
   // The star is whole, or it is in pieces.
   w.updates.push(() => {
     ball.visible = !(pieces.visible = broken());
-    air.visible = w.uniforms.burst.value.y > 0;
+    heart.visible = w.uniforms.core.value > 0 && broken();
+    bits.visible = air.visible = w.uniforms.burst.value.y > 0;
   });
   yield;
   embers(w, trail);
@@ -243,6 +268,23 @@ export const magnetar = gradual(function* (models, seed) {
 
 // Sparks that stay a while where they fell, and all the fire at the end.
 function embers(w, trail) {
+  // The air around the bird glows.
+  scatter(
+    w,
+    1,
+    /* glsl */ `
+    vec3 q=torch.xyz;
+    p=q-.6*normalize(cameraPosition-q);
+    size=2.7*wake[0].w+.001;
+    paint=mix(ember[1],ember[2],.25);
+    alpha=.3*min(1.4,torch.w);
+  `,
+    {
+      code: eggGLSL + `uniform vec4 wake[${trail}],torch;`,
+      order: 3,
+      fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*exp(-r2*3.6)*smoothstep(1.,.6,r2));',
+    },
+  );
   scatter(
     w,
     1500,
