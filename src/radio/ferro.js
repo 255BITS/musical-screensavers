@@ -4,6 +4,7 @@ import { clamp, mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
 import { studio, stageGLSL, backdrop } from './stage.js';
 import { omens } from './dream.js';
+import { horizon } from './foresight.js';
 import { Liquid, around, rows, samples, rim } from './ferro-shape.js';
 import { relief, peopleGLSL } from './ferro-heads.js';
 
@@ -315,7 +316,15 @@ export const ferro = gradual(function* (models, seed) {
     [0x6fd0ff, 0x7a24c4, 0xff5a36],
   );
   const u = w.uniforms;
-  const omen = omens(w, { rest: 38, first: 16, rise: 2.4, hold: 13.6, fall: 1.8 });
+  const omen = omens(w, {
+    rest: 38,
+    first: 16,
+    rise: 2.4,
+    hold: 13.6,
+    fall: 1.8,
+    // The vase never takes the place of the drop, nor of what bursts out of it.
+    ready: () => !(w.foresight?.until < horizon) && !(liquid.blown < 4),
+  });
   const liquid = new Liquid(w.design);
   const lathe = new T.DataTexture(new Float32Array(samples * 8), samples, 2, T.RGBAFormat, T.FloatType);
   u.lathe = uniform(lathe);
