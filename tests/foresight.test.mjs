@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeAhead } from '../src/audio.js';
-import { Foresight, horizon, windup } from '../src/radio/foresight.js';
+import { Foresight, Suspense, horizon, windup } from '../src/radio/foresight.js';
 import { random } from '../src/random.js';
 
 const moment = (at, extra) => ({ at, size: 80, turn: 1, theme: 1, times: 0, ...extra });
@@ -102,4 +102,20 @@ test('every windup stays in bounds', () => {
     const [gather, coil, hush, reach] = windup(rng(), [rng(), 2 * rng() - 1, 1, rng()], 1);
     assert.ok(gather > -0.1 && gather < 1.1 && Math.abs(coil) < 1.1 && hush >= 0 && hush <= 1 && Math.abs(reach) < 1.1);
   }
+});
+
+test('a scene is kept from its windup until the moment has landed', () => {
+  const s = new Suspense(),
+    held = [];
+  for (let t = 0; t < 30; t += 0.05) {
+    // The player drops a moment from its list soon after it has passed.
+    const until = 20 - t;
+    if (s.holds(t, until > -1 ? [moment(20000, { until })] : [])) held.push(t);
+  }
+  assert.ok(Math.abs(held[0] - 13) < 0.1 && Math.abs(held.at(-1) - 23.6) < 0.1);
+  assert.equal(held.length, Math.round((held.at(-1) - held[0]) / 0.05) + 1);
+  const skipped = new Suspense();
+  assert.ok(skipped.holds(1, [moment(5000, { until: 4 })]));
+  assert.equal(skipped.holds(1.1, []), false);
+  assert.equal(new Suspense().holds(5, undefined), false);
 });

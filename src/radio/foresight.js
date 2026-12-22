@@ -104,3 +104,18 @@ export class Foresight {
   }
 }
 export const resting = new Foresight();
+
+// Whether to keep a scene on screen: while it gets ready for a moment, and
+// until the audience has seen what came of it.
+export class Suspense {
+  constructor() {
+    this.moment = -Infinity;
+  }
+  holds(time, ahead) {
+    const next = arrival(ahead);
+    if (next) this.moment = time + next.until;
+    // A promise that a skip took back holds nothing.
+    else if (time < this.moment) this.moment = -Infinity;
+    return time > this.moment - 7 && time < this.moment + 3.6;
+  }
+}
