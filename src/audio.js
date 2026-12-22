@@ -153,6 +153,7 @@ export function monitor(mode) {
         );
       }
       received++;
+      if (parsed && received > 20 && !asking && started >= ask) look(started);
       // Count the round trip as part of the interval. At 30 Hz a 6 ms
       // read would otherwise leave a whole extra frame between attacks.
       next = started + (parsed?.level > 0.01 ? 26 : 44);
@@ -168,17 +169,18 @@ export function monitor(mode) {
       busy = false;
     }
   }
-  // The next moments change a few times a minute. Ask twice a second, never
-  // while the levels are being read, and seldom where there is no such helper.
+  // The next moments change a few times a minute. Ask twice a second, once the
+  // levels run and just after a read, and seldom where there is no such helper.
   let moments = [],
     ask = 0,
     asking = false,
+    asked = 0,
     absent = 0,
     heard = 0;
   async function look(now) {
     asking = true;
     try {
-      const response = await fetch('./ahead.json?v=' + ++seq, {
+      const response = await fetch('./ahead.json?v=' + ++asked, {
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'error',
@@ -211,7 +213,6 @@ export function monitor(mode) {
   }
   function listen(now) {
     poll(now);
-    if (active && !asking && now >= ask && !document.hidden) look(now);
     if (moments.length && now - heard > 4000) moments = [];
     if (now > deadline) target = silence;
     const dt = clamp((now - then) / 1000, 0.001, 0.2);

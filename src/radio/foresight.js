@@ -10,6 +10,10 @@ import { clamp, mix, random, smooth } from '../random.js';
 export const horizon = 5;
 const rest = 3.2; // Seconds between one stroke and the next windup, at least
 
+// The next arrival that is large enough to get ready for.
+export const arrival = (ahead, after = -Infinity) =>
+  ahead?.find((x) => x.turn > 0 && x.size >= 28 && x.until > -0.25 && x.at > after);
+
 // How one performer spends the wait: p runs from 0 to 1 at the arrival. It may
 // breathe in slowly, hold and tremble, or coil up and crouch at the last instant.
 export function windup(p, [kind, pace, way, shake], size) {
@@ -61,11 +65,8 @@ export class Foresight {
     this.calm = calm;
     this.age += dt;
     const { signal: s, manner: m } = this;
-    // The next arrival that is large enough and not too close to the last one.
     // Times are corrected by a few milliseconds as the clocks agree.
-    const next = music.ahead?.find(
-      (x) => x.turn > 0 && x.size >= 28 && x.until > -0.25 && x.at > this.last + 1000 * rest
-    );
+    const next = arrival(music.ahead, this.last + 1000 * rest);
     if (next && (!this.next || Math.abs(next.at - this.next.at) > 400)) {
       this.perform = this.style(next.theme);
       this.theme = next.theme;
