@@ -185,6 +185,14 @@ export function shells(w) {
   w.updates.push((t) => glowing(t));
   return {
     letGo,
+    // Three shells in one: a wide sphere, a tilted ring in another color, and a
+    // small bright heart. Every third is a willow with a ring in its crown.
+    grand(t, place, size, ink) {
+      const willow = ink % 3 === 2;
+      this.fire(t, place, { size, style: willow ? 2 : 0, ink, life: willow ? 4.4 : 3.6, light: 0.42 });
+      this.fire(t, place, { size: 0.72 * size, style: 1, ink: ink + 3, life: 3.1, power: 0.9, light: 0.1 });
+      this.fire(t, place, { size: 0.34 * size, style: 0, ink: ink + 5, life: 2.4, power: 0.8, light: 0.1 });
+    },
     // The hours stay lit until they are told, so forget them before the next.
     clear() {
       for (let i = 0; i < 12; i++) at[i].w = -99;

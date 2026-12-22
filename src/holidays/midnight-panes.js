@@ -1,7 +1,7 @@
 import { random } from '../random.js';
 import { fieldsGLSL } from '../neural.js';
 import { noiseGLSL } from '../shaders.js';
-import { additive, billboards, color, noCull, shader, uniform } from '../world.js';
+import { billboards, color, noCull, shader, uniform } from '../world.js';
 import { roomGLSL } from './midnight-city.js';
 import { yearSlots } from './midnight-digits.js';
 import { floor, houses, planGLSL } from './midnight-plan.js';
@@ -64,7 +64,7 @@ void main(){
       +q*vec3(1.3*sin(4.*back+20.*d2),.9*d3,1.3*cos(4.*back+20.*d2));
   }
   float flying=air*(1.-w)*(1.-back)*smoothstep(.0,.5,age);
-  vec2 size=mix(vec2(.082,.125),vec2(.135,.195),flying);
+  vec2 size=mix(vec2(.082,.125),vec2(.112,.162),flying);
   size=mix(size,vec2(.088,.122),max(w*(1.-back),s*(1.-w)*(1.-back)));
   // The panes that belong to the back and the flanks come in from the side.
   if(heart||mark.z>.5)size*=1.-smoothstep(.75,1.,back);
@@ -78,10 +78,9 @@ void main(){
   gl_Position=projectionMatrix*eye;
   vec3 room=roomLight(mark.xy,1.);
   vec3 ink=inks[k];
-  paint=mix(room,ink*1.05,(heart?.12:.80)*(1.-smoothstep(1.4,4.2,age)));
-  float hot=exp(-3.2*age);
-  paint=mix(paint,vec3(1.,.80,.48),.35*hot);
-  float bright=mix(.30,heart?.2:.95,smoothstep(.02,.45,age));
+  paint=mix(room,ink*1.05,(heart?.12:.78)*(1.-smoothstep(1.4,4.2,age)));
+  // The light is held back: every window keeps its own color from the start.
+  float bright=mix(.30,heart?.22:.76,smoothstep(.02,.45,age));
   // One in five stays alight down to the water; the others wait in the dark.
   float lantern=step(d2,.2);
   bright*=mix(1.,.7*lantern,smoothstep(.1+.5*d1,.4+.5*d1,s));
@@ -105,8 +104,10 @@ void main(){
   // A cross of thin bars tells a window from a spark.
   vec2 bar=smoothstep(vec2(.07),vec2(.07)+w*1.4,vec2(q.x,abs(st.y-.2)));
   float pane=box.x*box.y*mix(.35,1.,bar.x*bar.y);
-  float halo=exp(-1.5*dot(st,st)*.55)*.17*glow*smoothstep(2.2,1.3,max(q.x,q.y));
-  gl_FragColor=vec4(paint*(pane*1.35+halo),1.);
+  float halo=exp(-1.5*dot(st,st)*.55)*.16*glow*smoothstep(2.2,1.3,max(q.x,q.y));
+  // A lit window covers what flies behind it, so a crowd of them never adds up to white.
+  float lit=smoothstep(.12,.6,max(paint.r,max(paint.g,paint.b)));
+  gl_FragColor=vec4(paint*(pane*1.35+halo),box.x*box.y*.85*lit);
 }
 `;
 
@@ -132,7 +133,11 @@ export function flyingWindows(w, blocks, panes, year) {
   }
   const mesh = noCull(
     billboards(panes.length, { home: [home, 4], mark: [mark, 4], slot: [slot, 4] }),
-    shader({ ...w.uniforms, inks: uniform(blocks.map((o) => color(o.tint))) }, vertex, fragment, additive),
+    shader({ ...w.uniforms, inks: uniform(blocks.map((o) => color(o.tint))) }, vertex, fragment, {
+      transparent: true,
+      depthWrite: false,
+      premultipliedAlpha: true,
+    }),
     21,
   );
   w.scene.add(mesh);

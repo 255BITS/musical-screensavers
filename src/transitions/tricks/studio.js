@@ -26,7 +26,7 @@ export function haze(kit) {
       c/=sum;float l=luma(c);
       gl_FragColor=vec4(max(vec3(0.),l+1.5*(c-l))*.62,1.);
     }`,
-    { source: { value: rough.texture } }
+    { source: { value: rough.texture } },
   );
   return {
     map: { value: soft.texture },
@@ -53,38 +53,47 @@ export function room(kit, uniforms, glow = 1) {
       vec3 c=q<.5?was(st):will(st);
       gl_FragColor=vec4(mix(c,air,ramp(0.,.12,away)),1.);
     }`,
-    uniforms
+    uniforms,
   );
 }
 
 // A picture of the size of the frame with depth and smooth edges. It is large,
-// and only one trick plays at a time, so those of one engine share it.
-const shared = new WeakMap();
+// and only one trick plays at a time, so those of one engine share it. The tiny
+// rehearsals have one of their own, or they would shrink it, and to build it
+// again takes a tenth of a second or two in the middle of the show.
+const shared = new WeakMap(),
+  tiny = new WeakMap();
+function deepOf({ T, u, buffer }, width, height) {
+  const samples = width * height > 5e6 ? 2 : 4,
+    keep = height < 32 ? tiny : shared;
+  let deep = keep.get(u);
+  if (!deep) {
+    deep = buffer(width, height, {
+      minFilter: T.LinearFilter,
+      magFilter: T.LinearFilter,
+      depthBuffer: true,
+      samples,
+    });
+    keep.set(u, deep);
+  } else if (deep.width !== width || deep.height !== height) {
+    deep.samples = samples;
+    deep.setSize(width, height);
+  }
+  return deep;
+}
+// Make it before the first trick needs it.
+export const reserve = (kit, width, height) => kit.renderer.initRenderTarget(deepOf(kit, width, height));
 export function stage(kit) {
-  const { T } = kit;
   const map = { value: null };
   const show = kit.pass(
     `uniform sampler2D map;
     void main(){gl_FragColor=vec4(textureLod(map,st,0.).rgb,1.);}`,
-    { map }
+    { map },
   );
   return {
     show,
     open({ width, height }) {
-      const samples = width * height > 5e6 ? 2 : 4;
-      let deep = shared.get(kit.u);
-      if (!deep) {
-        deep = kit.buffer(width, height, {
-          minFilter: T.LinearFilter,
-          magFilter: T.LinearFilter,
-          depthBuffer: true,
-          samples,
-        });
-        shared.set(kit.u, deep);
-      } else if (deep.width !== width || deep.height !== height) {
-        deep.samples = samples;
-        deep.setSize(width, height);
-      }
+      const deep = deepOf(kit, width, height);
       map.value = deep.texture;
       return deep;
     },

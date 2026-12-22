@@ -8,6 +8,7 @@ import { ABOVE, CLOSE, HATCH, RARE, SEEN, SPREAD, Tale, each, flock, visitor } f
 import { Flight } from './calyx-flight.js';
 import { light } from './calyx-light.js';
 import { birds } from './calyx-birds.js';
+import { young } from './calyx-chicks.js';
 import { nest } from './calyx-nest.js';
 import { beams, drops, evening, pads, water } from './calyx-water.js';
 
@@ -38,7 +39,7 @@ export const garden = gradual(function* (models, seed) {
     rest: 55,
     first: 20,
     rise: 0.8,
-    hold: 10,
+    hold: 12,
     fall: 0.8,
     // Once in a round at most.
     ready: () => tale.act === 'fly' && tale.age > 2 && shown !== tale.rounds,
@@ -58,7 +59,7 @@ export const garden = gradual(function* (models, seed) {
     dressA: uniform(dress(0)),
     dressB: uniform(dress(0)),
   });
-  const flight = new Flight(tale, rng, w.sample);
+  const flight = new Flight(tale, rng, w.sample, u.moonAt.value);
   u.troupe = uniform(flight.map);
   yield;
   evening(w);
@@ -70,6 +71,7 @@ export const garden = gradual(function* (models, seed) {
   nest(w);
   yield;
   birds(w);
+  young(w, flight.young);
   const { dispose } = w;
   w.dispose = () => {
     flight.map.dispose();
@@ -158,20 +160,26 @@ export const garden = gradual(function* (models, seed) {
     const blend = (a, close_, above, nest_, omen_) =>
       mix(mix(mix(mix(a, above, now[ABOVE]), close_, close), nest_, seen), omen_, rare);
     const hatched = smooth(0.45, 0.85, now[HATCH]);
-    const far = blend(7.4, 5.9, 9.4, mix(2.35, 3.45, hatched), 12.4) + 0.18 * v[6],
-      up = blend(0.24, 0.42, 0.4, 0.66, 0.13) + 0.025 * v[5];
+    const far = blend(7.4, 5.9, 9.4, mix(2.2, 2.95, hatched), 18) + 0.18 * v[6],
+      up = blend(0.24, 0.42, 0.4, 0.66, 0.05) + 0.025 * v[5];
     const hero = tale.hero * step,
       across = turn_ - (TAU / 4) * side;
     // To the side, to leave room for whoever comes.
-    const x = 0.9 * close * Math.cos(hero) + 0.42 * seen * hatched * Math.cos(across),
-      z = 0.9 * close * Math.sin(hero) + 0.42 * seen * hatched * Math.sin(across);
+    const x = 0.9 * close * Math.cos(hero) + 0.32 * seen * hatched * Math.cos(across),
+      z = 0.9 * close * Math.sin(hero) + 0.32 * seen * hatched * Math.sin(across);
+    const eye = [
+      far * Math.cos(up) * Math.cos(turn_) + x,
+      far * Math.sin(up),
+      far * Math.cos(up) * Math.sin(turn_) + z,
+    ];
+    const at = [x, blend(0.34, 0.3, 0.45, mix(-0.12, 0.1, hatched), 0), z];
+    // For the flower in the sky we look up at the moon, with the nest below.
+    const beside = Math.atan2(Math.sin(moon - turn_ - Math.PI), Math.cos(moon - turn_ - Math.PI)),
+      toward = moon - clamp(beside, -0.13, 0.13);
+    const sight = [Math.cos(toward), Math.tan(0.65 * high + 0.045), Math.sin(toward)];
     w.view(
-      [
-        far * Math.cos(up) * Math.cos(turn_) + x,
-        far * Math.sin(up),
-        far * Math.cos(up) * Math.sin(turn_) + z,
-      ],
-      [x, blend(0.34, 0.3, 0.45, mix(-0.05, 0.14, hatched), 2.3), z],
+      eye,
+      at.map((v, k) => mix(v, eye[k] + 18 * sight[k], rare)),
       41.8,
       1.3,
     );

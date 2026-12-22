@@ -3,6 +3,7 @@ import { screenVertex, noiseGLSL } from '../../shaders.js';
 import { noCull, shader, uniform } from '../../world.js';
 import { tricks, trickNames } from './index.js';
 import { Landing } from './landing.js';
+import { reserve } from './studio.js';
 
 // Everything a trick can count on. Both pictures are finished, tone mapped
 // images of worlds that keep moving. Coordinates: uv is 0..1 over the frame,
@@ -203,6 +204,10 @@ export class Tricks {
     } finally {
       renderer.setRenderTarget(saved);
     }
+  }
+  // The large picture that the solid tricks share, at the size of the show.
+  reserve(name, { width, height }) {
+    reserve(this.build(name).kit, width, height);
   }
   ready(name) {
     if (less?.matches && !tricks[name].calm) return false;

@@ -21,7 +21,7 @@ vec3 flame(vec2 at,float long_,float power){
   float heat=jet*tail*knots*power;
   vec3 c=mix(vec3(1.,.17,.02),vec3(1.,.55,.12),sat(heat*1.1));
   c=mix(c,vec3(1.,.93,.75),smoothstep(.8,2.,heat));
-  return c*heat*1.9;
+  return c*heat*1.5;
 }
 `;
 
@@ -70,7 +70,7 @@ export function launches(w) {
           float shape=smoothstep(.0,.55,(1.25-.33*x)*(.28+n)-h)*smoothstep(-.02,.06,h)*smoothstep(3.4,2.,x);
           float heat=shape*(.35+1.5*n)*burn.y*(1.25-.24*x);
           vec3 c=mix(vec3(1.,.16,.02),vec3(1.,.60,.16),sat(heat*1.2));
-          gl_FragColor=vec4(mix(c,vec3(1.,.9,.7),smoothstep(.75,1.5,heat))*heat*1.5,1.);
+          gl_FragColor=vec4(mix(c,vec3(1.,.9,.7),smoothstep(.75,1.7,heat))*heat*1.05,1.);
         }else gl_FragColor=vec4(flame(at*vec2(1.35,1.),burn.z,burn.y),1.);
       }`,
       additive,

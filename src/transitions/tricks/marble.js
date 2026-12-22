@@ -13,36 +13,48 @@ const seconds = 7.4,
   far = 4.6; // from the camera to the pond
 const size = 0.25; // of the marble
 const hit = 0.295;
-const points = 15, // of the crown
+const points = 19, // of the crown
+  spray = 24, // fine drops that fly before the crown stands
   crownLife = 1.62; // seconds that it stands
 const spout = 1.12, // when the jet rises
   spoutLife = 1.75,
   leave = 1.72, // when its drop leaves it
-  gone = 3.16; // and when that falls in
+  gone = 3.4; // and when that falls in
 const pools = 6; // the great one, and those of the beads that fly farthest
 
 const dice = (i, n) => {
   const v = Math.sin((i + 1) * (12.9 + n * 7.7)) * 4375.85;
   return v - Math.floor(v);
 };
-// The points of the crown: where they stand, how tall, when each lets its bead go.
-const tips = Array.from({ length: points }, (_, i) => ({
-  a: (TAU * (i + 0.5 + 0.55 * (dice(i, 1) - 0.5))) / points,
-  tall: 0.72 + 0.28 * dice(i, 2),
-  off: 0.3 + 0.35 * dice(i, 3),
-  size: 0.022 + 0.02 * dice(i, 4),
-  out: 0.26 + 0.2 * dice(i, 5) + (i % 3 === 1 ? 0.34 : 0),
-  up: 0.55 + 0.35 * dice(i, 6),
+// The fingers of the crown: where they stand, how tall, when each lets its bead
+// go. No two gaps and no two drops are alike.
+const gaps = Array.from({ length: points }, (_, i) => 0.45 + 1.3 * dice(i, 1) ** 1.4);
+const round = gaps.reduce((a, b) => a + b);
+const tips = gaps.map((_, i) => ({
+  a: (TAU * gaps.slice(0, i + 1).reduce((a, b) => a + b)) / round,
+  tall: 0.62 + 0.6 * dice(i, 2) ** 1.8,
+  off: 0.26 + 0.55 * dice(i, 3),
+  size: 0.011 + 0.034 * dice(i, 4) ** 2,
+  out: 0.16 + 0.24 * dice(i, 5) + (i % 4 === 1 ? 0.34 : 0),
+  up: 0.35 + 0.5 * dice(i, 6),
+}));
+const mist = Array.from({ length: spray }, (_, i) => ({
+  a: TAU * dice(i, 11),
+  from: 0.03 + 0.34 * dice(i, 12),
+  size: 0.004 + 0.012 * dice(i, 13) ** 2,
+  out: 0.25 + 0.65 * dice(i, 14),
+  up: 0.45 + 0.75 * dice(i, 15),
 }));
 const wide = (t) => 0.2 + 0.36 * (1 - Math.exp(-2.3 * Math.max(0, t)));
 const tall = (t) => {
   const u = clamp(t / crownLife);
-  return 0.41 * Math.sin(Math.PI * u ** 0.62) * (1 - 0.25 * u);
+  return 0.4 * Math.sin(Math.PI * u ** 0.55) * (1 - 0.25 * u);
 };
-const flare = (t) => 0.2 + 0.3 * clamp(t / crownLife);
-const point = ({ a, tall: k }, t) => {
-  const r = wide(t) * (1 + flare(t));
-  return [r * Math.cos(a), tall(t) * k, r * Math.sin(a)];
+const flare = (t) => 0.16 + 0.34 * clamp(t / crownLife);
+// The end of a finger. It shrinks back into the rim when its bead has gone.
+const point = ({ a, tall: k, off }, t) => {
+  const r = wide(t) * (1 + flare(t) * (0.7 + 0.5 * k));
+  return [r * Math.cos(a), tall(t) * mix(k, 0.56, smooth(off, off + 0.5, t)), r * Math.sin(a)];
 };
 const pull = 1.55; // gravity, slowed down with the film
 // Where a bead is, or null once it has fallen in. `at` is when that happens.
@@ -59,8 +71,16 @@ function bead(tip, t) {
 for (const tip of tips) {
   const y = point(tip, tip.off)[1];
   tip.at = tip.off + (tip.up + Math.sqrt(tip.up ** 2 + 2 * pull * y)) / pull;
-  const r = wide(tip.off) * (1 + flare(tip.off)) + tip.out * (tip.at - tip.off);
+  const [x, , z] = point(tip, tip.off),
+    r = Math.hypot(x, z) + tip.out * (tip.at - tip.off);
   tip.to = [r * Math.cos(tip.a), r * Math.sin(tip.a)];
+}
+function fleck({ a, from, size, out, up }, t) {
+  const s = t - from,
+    y = 0.45 * tall(from) + up * s - 0.5 * pull * s * s;
+  if (s < 0 || y < 0) return null;
+  const r = wide(from) + out * s;
+  return [r * Math.cos(a), y, r * Math.sin(a), size * smooth(0, 0.05, s)];
 }
 const farthest = [...tips].sort((a, b) => b.out - a.out).slice(0, pools - 1);
 
@@ -74,6 +94,7 @@ const pondGLSL = `
   uniform vec4 ball,last;        // place and radius of the marble and the last drop
   uniform vec4 crown;            // radius, height, lean, how much it shows
   uniform vec2 heart;            // where the marble goes in
+  uniform float stir;            // how much the old picture stirs like water before that
   vec3 soft(vec2 uv){return textureLod(haze,clamp(uv,0.,1.),0.).rgb;}
   vec2 fold(vec2 uv){return 1.-abs(1.-mod(uv,2.));}
   float box(vec2 p,vec2 b,float w){vec2 d=abs(p)-b;return 1.-smoothstep(-w,w,max(d.x,d.y));}
@@ -100,6 +121,13 @@ const pondGLSL = `
     s+=d/max(l,.02)*smoothstep(.05,.4,pools[0].w)*(.11*exp(-f*f*130.)*sin(f*20.+.6)+.03*exp(-f*f*22.)*sin(f*44.));
     return s*still;
   }
+  // Long before anything falls, a breath of wind goes over the old picture.
+  vec2 breeze(vec2 p){
+    p+=.05*sin(p.yx*3.+age*.7);
+    vec2 s=vec2(.83,.56)*cos(dot(p,vec2(7.4,5.))-age*2.6)+vec2(-.42,.9)*.8*cos(dot(p,vec2(-5.1,10.9))-age*3.1);
+    s+=vec2(.97,-.26)*.55*cos(dot(p,vec2(18.3,-4.9))-age*4.2)+vec2(.2,.98)*.45*cos(dot(p,vec2(5.2,25.))+age*4.9);
+    return s*stir*.021;
+  }
   float shore(vec2 p){
     float s=9.;
     for(int i=0;i<${pools};i++){
@@ -112,16 +140,19 @@ const pondGLSL = `
     }
     return s;
   }
-  vec3 pond(vec2 p,vec2 lean){
-    vec2 uv=fold(frame(p-lean*.62));
-    float px=2.5/height,k=1.-smoothstep(-px,px,shore(p));
-    return k<=0.?was(uv):k>=1.?will(uv):mix(was(uv),will(uv),k);
+  // The old picture bends with its waves. The new one hardly does: there they
+  // are light on the water, and its subject keeps its shape.
+  vec3 pond(vec2 p,vec2 lean,float s){
+    vec2 a=fold(frame(p-lean*.62)),b=fold(frame(p-lean*.10));
+    float px=2.5/height,k=1.-smoothstep(-px,px,s);
+    return k<=0.?was(a):k>=1.?will(b):mix(was(a),will(b),k);
   }
   // Straight on through to the pond, or up to the sky.
   vec3 beyond(vec3 at,vec3 d){
     if(d.y>-.03)return sky(d);
     vec2 p=at.xz-d.xz*at.y/d.y;
-    return pond(vec2(p.x,-p.y),vec2(0.));
+    p.y=-p.y;
+    return pond(p,vec2(0.),shore(p));
   }
   float edge_(vec3 v,vec3 n){return .03+.97*pow(1.-clamp(dot(v,n),0.,1.),5.);}
 `;
@@ -149,10 +180,13 @@ export const marble = {
       waves: { value: list(6) },
       ball: { value: new T.Vector4() },
       last: { value: new T.Vector4() },
+      stir: { value: 0 },
       crown: { value: new T.Vector4() },
       heart: { value: new T.Vector2() },
       jet: { value: new T.Vector4() }, // height, width, how round its head is, seconds
-      balls: { value: list(points + 2) },
+      balls: { value: list(points + spray + 2) },
+      ends: { value: list(points) }, // of the fingers, and how thick
+      tips: { value: tips.map((t) => new T.Vector2(t.a, t.tall)) },
     };
     const water = kit.pass(
       `${pondGLSL}
@@ -177,18 +211,21 @@ export const marble = {
         vec3 d=normalize(view*vec3(q2*lens,-1.));
         vec3 P=eye-d*eye.y/d.y;
         vec2 p=vec2(P.x,-P.z);
-        vec2 lean=skin(p);
-        vec3 c=pond(p,lean);
+        float s=shore(p);
+        vec2 wind=breeze(p)*smoothstep(0.,.2,s),lean=skin(p)+wind;
+        vec3 c=pond(p,lean,s);
         vec3 n=normalize(vec3(-lean.x*1.6,1.,lean.y*1.6));
+        // A window in the ripples would hide the picture. They only glint.
+        vec3 calm_=normalize(vec3(-(lean.x-.7*wind.x)*1.6,1.,(lean.y-.7*wind.y)*1.6));
         // Rings focus the light on the floor of the pond.
-        float lit=dot(n,key)-key.y;
+        float lit=(dot(n,key)-key.y)*mix(.5,1.,smoothstep(-.03,.03,s));
         c*=1.+clamp(lit*1.9,-.5,.9);
-        vec3 r=reflect(d,n),level=reflect(d,vec3(0.,1.,0.));
+        vec3 r=reflect(d,calm_),level=reflect(d,vec3(0.,1.,0.));
         float F=edge_(-d,n);
-        c+=(sky(r)-sky(level)*.75)*(F*1.6+.02)*still*(1.-c*.4);
+        c+=max(sky(r)-sky(level)*.75,0.)*(F*1.6+.02)*still*(1.-c*.4);
         c+=vec3(1.,.96,.88)*pow(max(dot(r,key),0.),140.)*still*.8;
         // The lip between the worlds stands up a little and shines.
-        float s=shore(p),lip=exp(-abs(s)*70.)*still*step(.001,pools[0].z);
+        float lip=exp(-abs(s)*70.)*still*step(.001,pools[0].z);
         c+=(1.-min(c,1.))*lip*.35;
         c*=1.-.3*still*exp(-max(s,0.)*16.)*step(0.,s)*step(.001,pools[0].z);
         // The foot of the crown and of the jet.
@@ -213,13 +250,13 @@ export const marble = {
     // Balls of glass and water: the marble, the beads and the last drop. Light
     // is bent on its way in and on its way out.
     const round_ = new T.InstancedBufferGeometry();
-    const shape = new T.SphereGeometry(1, 72, 48);
+    const shape = new T.SphereGeometry(1, 60, 40);
     for (const key of ['position', 'normal']) round_.setAttribute(key, shape.getAttribute(key));
     round_.setIndex(shape.getIndex());
-    round_.instanceCount = points + 2;
+    round_.instanceCount = points + spray + 2;
     const balls = kit.mesh(
       round_,
-      `uniform vec4 balls[${points + 2}];${to}
+      `uniform vec4 balls[${points + spray + 2}];${to}
       void main(){
         body=balls[gl_InstanceID];leaf=vec2(gl_InstanceID==0?1.:gl_InstanceID==1?2.:0.,0.);
         at=body.xyz+position*body.w;out_=position;
@@ -283,49 +320,109 @@ export const marble = {
       g.setIndex(index);
       return g;
     };
+    // Water is seen by its edges and by what shines in it. A thin sheet lets the
+    // pond through as it is, and only thick water bends it.
     const film = `${seen}${glare}
       void main(){
         if(at.y<-.004)discard;
         vec3 d=normalize(at-eye),v=-d,n=normalize(out_);
         if(dot(n,v)<0.)n=-n;
-        float f=edge_(v,n),thin=leaf.x;
-        // A sheet bends what is behind it, most where it is thick or seen along.
+        float thick=leaf.x,f=edge_(v,n),along=1.-max(dot(n,v),0.);
         vec3 b=refract(d,n,1./1.33);
-        vec3 c=beyond(at,normalize(mix(d,b,.55+.45*thin)));
+        vec3 c=beyond(at,normalize(mix(d,b,.25+.65*thick)));
         vec2 p=vec2(at.x,-at.z);
         c=mix(c,will(fold(frame(p-vec2(n.x,-n.z)*.34))),.55*leaf.y);
-        c*=.9+.25*max(dot(n,key),0.);
-        vec3 m=reflect(d,n);
-        c+=(1.-min(c,1.))*sky(m)*(.10+.9*f)+shine(v,n);
-        c+=(1.-min(c,1.))*vec3(.8,.9,1.)*(.06+.75*thin*pow(1.-max(dot(n,v),0.),1.6));
-        gl_FragColor=vec4(land(c),mix(.62,1.,clamp(thin+2.*f,0.,1.))*body.x);
+        c=c*(1.-.10*thick)+vec3(.022,.030,.036)*(1.+2.*thick);
+        vec3 m=reflect(d,n),side=normalize(vec3(.75*hand,.35,.5));
+        vec3 gleam=sky(m)*(.05+.95*f)+shine(v,n)*(.5+.5*thick);
+        // Two lamps in long boxes draw clean lines of light down the folds.
+        gleam+=vec3(.9,.96,1.)*(.55*smoothstep(.90,.97,dot(m,side))+.4*smoothstep(.955,.985,dot(m,normalize(vec3(-.6*hand,.25,.75)))));
+        gleam+=vec3(.75,.88,1.)*(.16+.5*thick)*along*along*along;
+        gleam*=1.-min(c,1.)*.55;
+        float body_=clamp(.10+.85*thick+.5*along*along,0.,1.),all=clamp(body_+luma(gleam),0.,1.);
+        gl_FragColor=vec4(land((c*body_+gleam)/max(all,.01)),all*body.x);
       }`;
     const clearly = { depth: true, transparent: true };
-    const wall = kit.mesh(
-      ringOf(240, 28),
-      `uniform vec4 tips[${points}];${to}
-      vec3 stand(float a,float v){
-        // The rim runs up to each point and sags between them.
-        float reach=.42+.05*sin(a*3.+salt)+.04*sin(a*5.-age);
+    // The rim is uneven: it is drawn up a little under every finger, and a round
+    // bead of water runs along it, thicker there.
+    const crownGLSL = `
+      uniform vec2 tips[${points}];
+      uniform vec4 ends[${points}];
+      vec2 pulled(float a){
+        float up=0.,rib=0.;
         for(int i=0;i<${points};i++){
           float d=abs(mod(a-tips[i].x+pi,tau)-pi);
-          reach=max(reach,mix(.40,tips[i].y,exp(-d*d*(95.+260.*v*v*v))));
+          up=max(up,tips[i].y*exp(-d*d*70.));rib+=exp(-d*d*420.);
         }
-        float r=crown.x*(1.+crown.z*v*v+.02*sin(a*11.+age*2.)*v+.007*sin(a*47.+2.*sin(a*5.)+v*2.)*v)+.035*(1.-v)*(1.-v);
-        return vec3(r*cos(a)+heart.x,crown.y*reach*v-.006,r*sin(a)-heart.y);
+        return vec2(up,min(rib,1.));
       }
+      vec3 around(float a,float r,float y){return vec3(r*cos(a)+heart.x,y,r*sin(a)-heart.y);}
+      float reach(float a,float up){return .34+.07*sin(a*2.+salt)+.045*sin(a*5.-salt*1.7)+.03*sin(a*9.+age*.8)+.24*up;}
+      float radius(float a,float v,float rib){
+        return crown.x*(1.+crown.z*v*v*(.8+.2*sin(a*2.-salt))+(.03*sin(a*3.+salt+age*.5)+.016*sin(a*8.-age)+.014*rib)*v)+.05*(1.-v)*(1.-v)*(1.-v);
+      }`;
+    const part = (up, from, to_, options) =>
+      kit.mesh(
+        ringOf(480, up),
+        `${to}${crownGLSL}
+        const float neck=.7;
+        vec3 stand(float a,float v){
+          vec2 k=pulled(a);
+          float high=crown.y*reach(a,k.x),roll=(.0065+.006*k.y+.003*sin(a*13.+salt))*smoothstep(0.,.12,crown.y);
+          if(v<=neck){float u=v/neck;return around(a,radius(a,u,k.y),(high-roll)*u-.006);}
+          float t=(v-neck)/(1.-neck)*tau-.5*pi;
+          return around(a,radius(a,1.,k.y)+roll*cos(t),high-.006+roll*sin(t));
+        }
+        void main(){
+          float a=position.x*tau,v=mix(${from.toFixed(2)},${to_.toFixed(2)},position.y),u=v/neck,risen=smoothstep(.1,.32,crown.y);
+          at=stand(a,v);
+          float e=${to_ > 0.7 ? '.004' : '-.004'};
+          vec3 x=stand(a+.006,v)-at,y=(stand(a,v+e)-at)*sign(e);
+          out_=normalize(cross(y,x)+1e-7);
+          // Thick at the rim and at the foot, and hardly there in between.
+          leaf=vec2(${to_ > 0.7 ? '1.' : '.75*smoothstep(.16,0.,u)*risen+.22*smoothstep(.75,1.,u)'},0.);
+          body=vec4(crown.w*smoothstep(0.,mix(.6,.07,risen),u));
+          show();
+        }`,
+        film,
+        own,
+        options,
+      );
+    const wall = part(28, 0, 0.7, { ...clearly, depthWrite: false }),
+      rim = part(14, 0.7, 1, clearly);
+    const rod = new T.InstancedBufferGeometry(),
+      tube = ringOf(20, 26);
+    rod.setAttribute('position', tube.getAttribute('position'));
+    rod.setIndex(tube.getIndex());
+    rod.instanceCount = points;
+    const fingers = kit.mesh(
+      rod,
+      `${to}${crownGLSL}
       void main(){
-        float a=position.x*tau,v=position.y;
-        at=stand(a,v);
-        vec3 x=stand(a+.01,v)-at,y=stand(a,v+.02)-at;
-        out_=normalize(cross(y,x)+1e-6);
-        // Thick at the rim and at the foot.
-        leaf=vec2(smoothstep(.80,1.,v)+.6*smoothstep(.16,0.,v),1.);body=vec4(crown.w*smoothstep(0.,.07,v));
+        vec2 tip=tips[gl_InstanceID];vec4 end=ends[gl_InstanceID];
+        float a=tip.x,v=position.y,turn_=position.x*tau;
+        vec2 k=pulled(a);
+        vec3 root=around(a,radius(a,1.,k.y),crown.y*reach(a,k.x)-.012);
+        vec3 up=normalize(vec3(cos(a)*crown.z*1.1,1.,sin(a)*crown.z*1.1));
+        float far_=length(end.xyz-root);
+        vec3 mid=root+up*far_*.55;
+        vec3 axis=mix(mix(root,mid,v),mix(mid,end.xyz,v),v),way=normalize(mix(mid-root,end.xyz-mid,v)+1e-5);
+        vec3 x=normalize(cross(way,vec3(sin(a),0.,-cos(a)))),z=cross(way,x);
+        // It flows out of the rim, narrows, and ends in a round head.
+        float r=.0085+.013*exp(-v*far_*26.)-.003*v,slope=-.013*26.*far_*exp(-v*far_*26.)-.003;
+        float head=smoothstep(.72,1.,v);
+        r=mix(r,max(end.w,.006),head*.55);
+        float cap=sqrt(max(0.,1.-pow(max(0.,(v-.93)/.07),2.)));
+        r*=cap*smoothstep(.0,.12,crown.y);
+        vec3 side=x*cos(turn_)+z*sin(turn_);
+        at=axis+side*r;
+        out_=normalize(side*max(cap,.05)-way*slope/max(far_,.02)*.6+way*(1.-cap));
+        leaf=vec2(1.,0.);body=vec4(crown.w);
         show();
       }`,
       film,
-      { ...own, tips: { value: tips.map((t) => new T.Vector4(t.a, t.tall, 0, 0)) } },
-      { ...clearly, depthWrite: false },
+      own,
+      clearly,
     );
     const column = kit.mesh(
       ringOf(64, 60),
@@ -375,6 +472,7 @@ export const marble = {
       own.key.value.set(-0.5 * hand, 0.78, -0.36).normalize();
       own.still.value = smooth(0.0, 0.1, q) * (1 - smooth(0.9, 0.99, q));
       own.open.value = smooth(0, 0.03, q) * (1 - smooth(0.95, 0.995, q));
+      own.stir.value = smooth(0.015, 0.16, q) * (1 - smooth(0.4, 0.6, q));
       own.heart.value.set(...goal);
 
       // The marble comes down out of a corner on one curve, and goes under.
@@ -399,9 +497,9 @@ export const marble = {
       // The jet rises, and lets go of its drop at the top.
       const u = clamp((t - spout) / spoutLife);
       const lift = 0.52 * Math.sin(Math.PI * u ** 0.8);
-      own.jet.value.set(lift, 0.115 * smooth(0, 0.15, u) * (1 - 0.35 * smooth(0.5, 1, u)), 0, t);
+      own.jet.value.set(lift, 0.135 * smooth(0, 0.15, u) * (1 - 0.35 * smooth(0.5, 1, u)), 0, t);
       const drop = own.last.value;
-      const bulb = 0.105;
+      const bulb = 0.135;
       if (t > spout + 0.12 && t < leave)
         drop.set(goal[0], lift - 0.02, -goal[1], bulb * smooth(spout + 0.12, leave - 0.1, t));
       else if (t >= leave && t < gone) {
@@ -424,6 +522,13 @@ export const marble = {
         const at = bead(tip, t);
         if (at) all[i + 2].set(goal[0] + at[0], at[1], at[2] - goal[1], at[3]);
         else all[i + 2].set(0, 0, 0, 0);
+        const [x, y, z] = point(tip, t);
+        own.ends.value[i].set(goal[0] + x, y, z - goal[1], t < tip.off ? 0 : 0.7 * tip.size);
+      });
+      mist.forEach((one, i) => {
+        const at = fleck(one, t);
+        if (at) all[i + points + 2].set(goal[0] + at[0], at[1], at[2] - goal[1], at[3]);
+        else all[i + points + 2].set(0, 0, 0, 0);
       });
       // The new world waits inside the crown, and then runs out behind the wave.
       const flood = 2.75 * Math.max(ax / 1.78, 1) * clamp((t - 0.95) / 2.35) ** 1.75;
@@ -448,7 +553,11 @@ export const marble = {
       renderer.autoClear = false;
       if (lift > 0.004 && t > spout && u < 1) column(solid);
       balls(solid);
-      if (own.crown.value.w > 0) wall(solid);
+      if (own.crown.value.w > 0) {
+        rim(solid);
+        fingers(solid);
+        wall(solid);
+      }
       deep.show(target);
     };
   },

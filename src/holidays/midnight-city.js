@@ -13,11 +13,14 @@ const sides = [-1, 1];
 const goldLeaf = metal(0xffbe61, 0.82),
   dark = metal(0x1b2036, 0.35),
   copper = metal(0xd9844b, 0.72);
-// Wall, trim and roof: warm limestone, blue slate, brick.
+// Wall, trim and roof, then the windows: the frame beside and above the glass,
+// how far the piers stand out, and how much light comes through.
 const masonry = [
-  [0x4a3d4d, 0x8d7a77, 0x4f7f8c],
-  [0x2f3a5c, 0x6d7da3, 0x54708f],
-  [0x55333c, 0x9a6f63, 0x4d8a78],
+  [0x8d7a66, 0xb7a48c, 0x4f7f8c, [0.27, 0.2, 0.8, 1]], // limestone
+  [0x1d2c55, 0x7f92bd, 0x54708f, [0.09, 0.1, 0.25, 0.8]], // blue glass
+  [0x84392f, 0xc09a7e, 0x4d8a78, [0.24, 0.23, 0.15, 1]], // brick
+  [0x23202f, 0xc79a55, 0x3f4c6a, [0.27, 0.06, 2.2, 0.95]], // black, with gilded piers
+  [0x3a7064, 0x9dc0a6, 0xa6643f, [0.2, 0.17, 0.9, 1]], // green terracotta
 ];
 
 // The light of one room. A house and its flying windows ask with the same key,
@@ -34,7 +37,8 @@ const facadeVertex = /* glsl */ `
 attribute vec4 slab;
 attribute vec4 grid;
 attribute vec3 more;
-varying vec3 pos,n,loc,span;
+uniform mat4 grounded;
+varying vec3 pos,here,n,way,loc,span;
 flat varying vec4 cells;
 flat varying vec2 kind;
 void main(){
@@ -42,9 +46,11 @@ void main(){
   loc=position*span;
   cells=grid;
   kind=more.yz;
+  way=normal;
   n=mat3(modelMatrix)*normal;
   vec4 at=modelMatrix*vec4(loc+vec3(slab.x,slab.y,0.),1.);
   pos=at.xyz;
+  here=(grounded*at).xyz;
   gl_Position=projectionMatrix*viewMatrix*at;
 }
 `;
@@ -57,23 +63,23 @@ ${roomGLSL}
 uniform int skylineRow;
 uniform sampler2D page;
 uniform vec3 wall,tint;
-uniform vec4 town,own,act;
-uniform float clock,bands[12];
-varying vec3 pos,n,loc,span;
+uniform vec4 town,own,frame;
+uniform float clock,swap,bands[12];
+varying vec3 pos,here,n,way,loc,span;
 flat varying vec4 cells;
 flat varying vec2 kind;
 void main(){
   // town: how much the windows spell, how they dance, and the seconds since
   // the page was turned. own: how high the walls stand and how the engine burns.
-  float up=pos.y-act.w;
-  float hem=own.x-up+.3*(noise(vec2(pos.x+pos.z,up)*7.)-.5);
+  float up=here.y;
+  float hem=own.x-up+.3*(noise(vec2(here.x+here.z,up)*7.)-.5);
   if(hem<0.)discard;
-  bool front=n.z>.5,side=abs(n.x)>.5;
+  bool front=abs(way.z)>.5,rear=way.z<-.5;
   float across=front?loc.x:loc.z,wide=front?span.x:span.z;
   float h=loc.y,H=span.y;
   float grain=noise(vec2(across*9.+cells.w,h*5.));
   vec3 c=wall*(.24+.09*grain)*(front?1.:.62);
-  if(n.y>.5)c=wall*.4;
+  if(way.y>.5)c=wall*.4;
   else{
     float cols=floor((front?cells.x:cells.y)+.5),rows=floor(cells.z+.5);
     vec2 pitch=vec2(wide/cols,(H-.16)/rows);
@@ -81,24 +87,25 @@ void main(){
     vec2 id=min(floor(g),vec2(cols,rows)-1.),f=g-id;
     vec2 w=max(fwidth(g),vec2(.001));
     float open=step(g.y,rows);
-    vec2 rim=vec2(.23,.17);
+    vec2 rim=frame.xy;
     vec2 a=smoothstep(rim-w*.7,rim+w*.7,f)*smoothstep(rim-w*.7,rim+w*.7,1.-f);
     float glass=a.x*a.y*open;
     float fine=smoothstep(.9,.4,max(w.x,w.y));
     glass=mix(.36*open,glass,fine);
-    vec2 key=id+vec2(floor(cells.w+.5),front?0.:57.);
+    vec2 key=id+vec2(floor(cells.w+.5)+(rear?23.:0.),front?0.:57.);
     float dice2=hash21(key+17.3);
     vec4 room=texelFetch(neuralA,fieldCell(skylineRow,int(hash21(key)*2047.)),0);
     // Slim piers run up the whole height, as on every tower of that age.
     float pier=smoothstep(.17,.06,min(f.x,1.-f.x));
-    c*=1.+1.25*pier-.35*smoothstep(.25,.0,f.y)*(1.-pier);
+    c*=1.+1.4*frame.z*pier-.35*smoothstep(.25,.0,f.y)*(1.-pier);
     float ledge=smoothstep(H-.17,H-.15,h);
     c=mix(c,wall*.85,ledge);
     // Where is this window on the page?
-    vec3 mid=pos;
-    mid.y-=act.w;
+    vec3 mid=here;
     if(front)mid.x+=(.5-f.x)*pitch.x;
     mid.y+=(.5-f.y)*pitch.y;
+    // From behind it reads the other way round, each numeral on its own house.
+    if(rear)mid.x=swap-mid.x;
     vec2 uv=(mid.xy-vec2(${sheet.x.toFixed(2)},${sheet.y.toFixed(2)}))/vec2(${sheet.w.toFixed(2)},${sheet.h.toFixed(2)});
     vec2 spell=front&&all(lessThan(abs(uv-.5),vec2(.5)))?texture2D(page,uv).rg:vec2(0.);
     float turnAt=.03+.20*dice2;
@@ -108,7 +115,7 @@ void main(){
     float level=bands[int(mod(id.x+floor(cells.w*.37),12.))];
     light*=.78+.10*room.y+town.y*.75*level*smoothstep(1.1,.0,id.y/rows-.9*level);
     light=mix(light,tint*(.45+.5*light.g),.72*own.y);
-    light*=1.-.80*town.x;
+    light*=frame.w*(1.-.80*town.x);
     float flare=exp(-5.*max(0.,town.z-turnAt));
     vec3 letter=vec3(1.,.62,.20);
     light+=town.x*word*mix(letter,vec3(1.,.90,.7),.35*flare)*(1.15+.3*(dice2-.5)+.9*flare);
@@ -120,10 +127,12 @@ void main(){
       float who=min(length(q-vec2(0.,.17))-.085,max(abs(q.x)-.11+.2*max(q.y,0.),abs(q.y+.08)-.17));
       light*=1.-.8*smoothstep(.03,-.02,who)*fine;
     }
-    c=mix(c,vec3(.008,.012,.028)+.10*burstLight(pos,vec3(0.,0.,1.)),glass);
+    // Glass holds the evening sky, more of it the larger the panes are.
+    vec3 dusk=mix(vec3(.07,.035,.075),vec3(.018,.026,.075),sat(up*.09))*smoothstep(.2,.08,frame.x);
+    c=mix(c,vec3(.008,.012,.028)+dusk*(.6+.6*noise(vec2(here.x*.7,up*.35)))+.10*burstLight(pos,n),glass);
     c+=light*glass*1.55;
     // Floodlights on every terrace, in the color of the house.
-    c+=(1.-glass)*tint*kind.x*(.10+.62*exp(-1.5*h))*(.35+1.1*pier+.5*grain);
+    c+=(1.-glass)*tint*kind.x*(.10+.62*exp(-1.5*h))*(.35+1.1*pier*min(1.,frame.z+.3)+.5*grain);
     // The street is lit from below.
     c+=(1.-glass)*vec3(.46,.20,.07)*exp(-1.1*h)*(1.-kind.y);
   }
@@ -143,12 +152,12 @@ export function skinOf(w, own) {
       solidFragment
         .replace(
           'void main(){',
-          `uniform vec4 own,act;\n${burstsGLSL}\nvoid main(){\n  float hem=own.x-(pos.y-act.w)+.3*(noise(vec2(pos.x+pos.z,pos.y)*7.)-.5);\n  if(hem<0.)discard;`,
+          `uniform vec4 own;\nuniform mat4 grounded;\n${burstsGLSL}\nvoid main(){\n  vec3 here=(grounded*vec4(pos,1.)).xyz;\n  float hem=own.x-here.y+.3*(noise(vec2(here.x+here.z,here.y)*7.)-.5);\n  if(hem<0.)discard;`,
         )
         // It stands in the light of its own town: lamps at its feet, night above.
         .replace(
           'vec3 outColor=base*diffuse;',
-          `diffuse=diffuse*.36+(vec3(.95,.50,.24)*exp(-.42*max(0.,pos.y-act.w-.4))+vec3(.15,.12,.13))*(.3+.7*max(0.,n.z));
+          `diffuse=diffuse*.36+(vec3(.95,.50,.24)*exp(-.42*max(0.,here.y-.4))*smoothstep(-4.,-.2,here.y)+vec3(.15,.12,.13))*(.3+.7*abs((mat3(grounded)*n).z));
   vec3 outColor=base*diffuse;`,
         )
         .replace(
@@ -189,17 +198,134 @@ export function engine(b, wide, deep, paint) {
 // Each roof returns the storeys under it: [width, foot, top] as shares.
 const builders = {
   spire(b, o) {
+    // Four setbacks and a needle, the tallest of them all.
     const { high: h, wide: w, deep: d } = o;
-    const top = 0.9 * h;
-    b.cyl(o.trim, 0, top + 0.2, 0, 0.2 * w, 0.4, null, 8, 0.8);
-    b.cyl(lit(o.tint, 1.5), 0, top + 0.44, 0, 0.13 * w, 0.22, null, 8, 0.8);
-    b.cyl(goldLeaf, 0, top + 0.62, 0, 0.17 * w, 0.14, null, 8, 0.3);
-    b.cyl(goldLeaf, 0, top + 1.25, 0, 0.055, 1.3, null, 8, 0.12);
-    b.lamp(0, top + 1.92, 0, 0.05, 0xffe7bb, 3, 8, 0.4, 0.3);
+    const top = 0.93 * h;
+    for (const x of sides)
+      for (const z of sides) b.cyl(goldLeaf, 0.46 * w * x, 0.7 * h + 0.3, 0.46 * d * z, 0.07, 0.6, null, 8, 0.1);
+    b.cyl(o.trim, 0, top + 0.14, 0, 0.15 * w, 0.28, null, 8, 0.85);
+    b.cyl(lit(o.tint, 1.5), 0, top + 0.4, 0, 0.115 * w, 0.26, null, 8, 0.8);
+    b.cyl(goldLeaf, 0, top + 0.62, 0, 0.13 * w, 0.2, null, 8, 0.3);
+    b.cyl(goldLeaf, 0, top + 1.35, 0, 0.055, 1.5, null, 8, 0.12);
+    b.lamp(0, top + 2.12, 0, 0.05, 0xffe7bb, 3, 8, 0.4, 0.3);
     return [
-      [1, 0, 0.78, d],
-      [0.72, 0.78, 0.85, 0.76 * d],
-      [0.48, 0.85, 0.9, 0.52 * d],
+      [1, 0, 0.7, d],
+      [0.8, 0.7, 0.8, 0.84 * d],
+      [0.58, 0.8, 0.88, 0.64 * d],
+      [0.36, 0.88, 0.93, 0.44 * d],
+    ];
+  },
+  wings(b, o) {
+    // A slim slab between two lower shoulders of different height.
+    const { high: h, wide: w, deep: d } = o;
+    const top = 0.94 * h;
+    b.box(lit(o.tint, 1.25), 0, top + 0.12, 0, 0.42 * w, 0.05, 0.86 * d);
+    b.cyl(goldLeaf, 0, top + 0.1, 0, 0.3 * w, 0.14, [0, PI / 4], 4, 0.9);
+    b.cyl(o.roof, 0, top + 0.44, 0, 0.27 * w, 0.62, [0, PI / 4], 4, 0.12);
+    b.cyl(goldLeaf, 0, top + 1.0, 0, 0.03, 0.6, null, 6, 0.3);
+    for (const [x, y] of [
+      [-0.37, 0.72],
+      [0.37, 0.58],
+    ])
+      b.box(lit(o.tint, 0.9), x * w, y * h + 0.1, 0, 0.27 * w, 0.03, 0.8 * d);
+    return [
+      [0.5, 0, 0.94, d],
+      [0.25, 0, 0.72, 0.8 * d, -0.375],
+      [0.25, 0, 0.58, 0.8 * d, 0.375],
+    ];
+  },
+  wedge(b, o) {
+    // One slope of glass from the front wall up to the corner.
+    const { high: h, wide: w, deep: d } = o;
+    const top = 0.76 * h,
+      t = 0.24 * h;
+    const s = o.salt % 2 ? 1 : -1;
+    const slope = [
+      [-0.5 * w * s, 0],
+      [0.5 * w * s, 0],
+      [0.5 * w * s, t],
+      [0.34 * w * s, t],
+    ];
+    if (s < 0) slope.reverse();
+    b.at(0, top + 0.05, 0, null, () => {
+      b.polygon(o.trim, slope, 0, d * 0.98, 0.02);
+      for (let i = 1; i < 6; i++) {
+        const u = i / 6;
+        b.box(
+          lit(o.tint, 0.5 + 0.8 * u),
+          s * w * (-0.5 + 0.84 * u),
+          t * u + 0.03,
+          0,
+          0.05,
+          0.05,
+          d * 0.94,
+        );
+        b.box(lit(0xffc070, 0.8), s * w * (0.5 - 0.42 * (1 - u)), t * u * 0.8, d * 0.51, 0.62 * w * (1 - u) + 0.12, 0.05, 0.02);
+      }
+    });
+    b.cyl(dark, 0.42 * w * s, h + 0.42, 0, 0.03, 0.8, null, 6, 0.4);
+    b.lamp(0.42 * w * s, h + 0.84, 0, 0.04, 0xff5a44, 2, 7, 0.2);
+    return [[1, 0, 0.76, d]];
+  },
+  drum(b, o) {
+    // A round hall of light on a square house.
+    const { high: h, wide: w, deep: d } = o;
+    let y = 0.74 * h;
+    for (const [r, t] of [
+      [0.46, 0.085],
+      [0.38, 0.07],
+      [0.29, 0.05],
+    ]) {
+      const R = r * Math.min(w, d * 1.1),
+        T = t * h;
+      b.cyl(lit(o.tint, 0.85), 0, y + T / 2, 0, R * 0.93, T, null, 32);
+      for (let i = 0; i < 18; i++) {
+        const a = (2 * PI * i) / 18;
+        b.box(o.trim, R * 0.95 * Math.cos(a), y + T / 2, R * 0.95 * Math.sin(a), 0.06, T, 0.06, [0, -a, 0]);
+      }
+      b.cyl(o.trim, 0, y + T, 0, R * 1.05, 0.09, null, 32);
+      y += T + 0.04;
+    }
+    b.ball(goldLeaf, 0, y, 0, 0.2 * w, 0.16 * w, 0.2 * w, null, 20);
+    b.cyl(goldLeaf, 0, y + 0.6, 0, 0.035, 0.9, null, 6, 0.2);
+    b.lamp(0, y + 1.08, 0, 0.045, 0xfff0cf, 2.6, 7, 0.6, 0.3);
+    return [[1, 0, 0.74, d]];
+  },
+  tank(b, o) {
+    // Water on the roof, as over every old warehouse.
+    const { high: h, wide: w, deep: d } = o;
+    const top = 0.86 * h,
+      x = 0.17 * w,
+      plank = { color: 0x7a5238, type: 2 };
+    b.box(o.trim, 0, top + 0.12, 0.49 * d, w * 1.02, 0.18, 0.05);
+    for (const i of sides)
+      for (const j of sides) b.rod(dark, [x + 0.3 * i, top, 0.3 * j], [x + 0.24 * i, top + 0.55, 0.24 * j], 0.03, 6);
+    b.cyl(plank, x, top + 0.95, 0, 0.42, 0.82, null, 20, 0.94);
+    for (const y of [0.68, 0.96, 1.24]) b.ring(dark, x, top + y, 0, 0.42, 0.014, [RIGHT, 0, 0], 24);
+    b.cyl(o.roof, x, top + 1.55, 0, 0.47, 0.38, null, 20, 0.04);
+    b.box(o.trim, -0.27 * w, top + 0.3, 0, 0.3 * w, 0.5, 0.5 * d);
+    b.box(lit(0xffb765, 1.1), -0.27 * w, top + 0.26, 0.255 * d, 0.13, 0.3, 0.02);
+    b.lamp(x, top + 1.8, 0, 0.035, 0xff4a3c, 2, 7, 0.2);
+    return [
+      [1, 0, 0.62, d],
+      [0.86, 0.62, 0.86, 0.9 * d],
+    ];
+  },
+  stack(b, o) {
+    // Boxes put down one on the other, none of them quite straight.
+    const { high: h, wide: w, deep: d } = o;
+    for (const [y, x] of [
+      [0.36, 0.03],
+      [0.66, -0.04],
+      [0.94, 0.07],
+    ])
+      b.box(lit(o.tint, 1.1), x * w, y * h + 0.07, 0, 0.8 * w, 0.035, 0.9 * d);
+    b.box(o.trim, 0.12 * w, 0.94 * h + 0.2, 0, 0.36 * w, 0.24, 0.5 * d);
+    b.cyl(dark, 0.2 * w, 0.94 * h + 0.75, 0, 0.025, 0.9, null, 6, 0.4);
+    return [
+      [0.96, 0, 0.36, d, -0.02],
+      [0.78, 0.36, 0.66, 0.88 * d, 0.1],
+      [0.86, 0.66, 0.94, d, -0.06],
     ];
   },
   crown(b, o) {
@@ -244,14 +370,6 @@ const builders = {
     b.cyl(o.roof, 0, top + 0.54 + t, 0, 0.12 * w, 0.34, null, 8, 0.05);
     b.ball(goldLeaf, 0, top + 0.76 + t, 0, 0.045);
     return [[1, 0, 0.84, d]];
-  },
-  slab(b, o) {
-    const { high: h, wide: w, deep: d } = o;
-    b.box(lit(o.tint, 1.2), 0, 0.93 * h + 0.03, 0, w * 1.02, 0.045, d * 1.02);
-    b.box(o.trim, 0, 0.93 * h + 0.17, 0, w * 0.5, 0.26, d * 0.5);
-    for (const x of sides) b.cyl(dark, 0.32 * w * x, 0.93 * h + 0.55, 0, 0.025, 1 - 0.3 * x, null, 6, 0.4);
-    b.lamp(-0.32 * w, 0.93 * h + 1.2, 0, 0.035, 0xff4a3c, 2, 7, 0.2);
-    return [[1, 0, 0.93, d]];
   },
   twin(b, o) {
     const { high: h, wide: w, deep: d } = o;
@@ -318,7 +436,7 @@ export function city(w, blocks) {
     group.position.set(o.x, floor, 0);
     land.add(group);
     const b = new Parts(skinOf(w, own), w.seed + k);
-    const [wall, trim, roof] = masonry[o.stone];
+    const [wall, trim, roof, panesOf] = masonry[o.stone];
     const storeys = builders[o.kind](b, { ...o, trim: stone(trim), roof: metal(roof, 0.2) });
     const slab = [],
       grid = [],
@@ -369,6 +487,8 @@ export function city(w, blocks) {
             town,
             own,
             wall: uniform(color(wall)),
+            frame: uniform(new T.Vector4(...panesOf)),
+            swap: uniform(k === 3 || k === 4 ? 0.5 : 0),
             tint: uniform(color(o.tint)),
           },
           facadeVertex,
@@ -408,7 +528,8 @@ function island(w, land, blocks) {
   const front = 3.1,
     end = 15.6;
   b.box(stone(0x37324b), 0, -0.02, 0.5, 2 * end, 0.74, 2 * front - 1);
-  b.soft(stone(0x857689), 0, floor - 0.04, front - 0.06, 2 * end + 0.1, 0.09, 0.26, null, 0.03);
+  for (const z of [front - 0.06, -2.04])
+    b.soft(stone(0x857689), 0, floor - 0.04, z, 2 * end + 0.1, 0.09, 0.26, null, 0.03);
   for (const s of sides) b.cyl(stone(0x37324b), s * end, -0.02, 0.5, front - 0.5, 0.74, null, 40);
   for (const o of blocks) {
     b.box(dark, o.x, floor + 0.015, 0, o.wide + 0.5, 0.03, o.deep + 0.5);
@@ -418,6 +539,9 @@ function island(w, land, blocks) {
     const x = i * 1.68;
     b.cyl(dark, x, floor + 0.5, front - 0.3, 0.028, 1, null, 7);
     b.lamp(x, floor + 1.06, front - 0.3, 0.065, 0xffb35c, 2.7, 7.5, 0.4 + i);
+    // And along the back, for the evenings when that is seen.
+    b.cyl(dark, x, floor + 0.5, -1.85, 0.028, 1, null, 7);
+    b.lamp(x, floor + 1.06, -1.85, 0.065, 0xffb35c, 2.7, 7.5, 0.7 + i);
     b.ring(gold, x + 0.84, 0.05, front + 0.01, 0.1, 0.02);
     // Bulbs between the lamps.
     if (i < 9)
@@ -482,7 +606,7 @@ function farShore(w) {
   const at = [],
     size = [];
   for (let row = 0; row < 3; row++)
-    for (let x = -62; x < 62;) {
+    for (let x = -150; x < 150;) {
       const v = net.sample(rng, 0.25);
       const wide = 1.7 + 0.7 * v[0];
       const hill = 1 + 0.55 * Math.sin(x * 0.11 + 2 * v[7] * 0.2 + row) + 0.35 * Math.sin(x * 0.23 + 1);

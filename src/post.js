@@ -310,6 +310,7 @@ export class Pipeline {
       }
       yield;
     }
+    this.tricks.reserve(name, this.front);
   }
   // Compilation alone leaves vertex uploads, the offscreen tone-map
   // variant and some driver work until the first draw. Exercise them in

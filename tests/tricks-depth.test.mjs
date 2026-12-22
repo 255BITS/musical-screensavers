@@ -108,7 +108,7 @@ test('the coin never cuts into the table, jumps nowhere, and ends upright with t
     at.multiply(step.makeRotationZ(p.turn)).multiply(step.makeRotationY(p.own));
     return { ...p, m: at.clone() };
   };
-  for (const flick of [0.165, 0.19, 0.23]) {
+  for (const flick of [0.235, 0.25, 0.265]) {
     let last = turned(0, flick);
     for (let i = 1; i <= 8000; i++) {
       const now = turned(i / 8000, flick);

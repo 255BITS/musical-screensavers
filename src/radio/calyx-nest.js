@@ -9,45 +9,80 @@ const laid = /* glsl */ `
   vec3 laid(vec3 q){return q*mix(.3,1.,heart.y)-vec3(0.,.2,0.);}
 `;
 
-// What the petals were hiding: a nest of down and spider silk, no larger than
-// a walnut, in a wreath of stamens. It is what shines.
+// Its section: up the outside, over the rim and down into the bowl.
+const bowl = /* glsl */ `
+  vec2 wall(float t){
+    return t<.5?vec2(mix(.34,.6,smoothstep(0.,.42,t)),mix(-.62,.17,smoothstep(0.,.5,t)))
+      :vec2(mix(.6,.0,smoothstep(.5,1.,t)),.17-.4*sqrt(max(0.,1.-sq(1.-smoothstep(.52,1.,t)))));
+  }
+  vec2 wallOut(float t){
+    vec2 d=wall(min(1.,t+.02))-wall(max(0.,t-.02));
+    return normalize(vec2(d.y,-d.x)+vec2(0.,1e-5));
+  }
+`;
+
+// What the petals were hiding: a nest woven of straw, no larger than a walnut,
+// in a wreath of stamens. It is what shines.
 export function nest(w) {
   sheet(
     w,
     1,
-    128,
-    44,
+    96,
+    40,
     /* glsl */ `
-    float a=tau*st.x,t=st.y;
-    // Up the outside, over the rim and down into the bowl.
-    float r=t<.5?mix(.34,.6,smoothstep(0.,.42,t)):mix(.6,.0,smoothstep(.5,1.,t));
-    float h=t<.5?mix(-.62,.17,smoothstep(0.,.5,t)):.17-.4*sqrt(max(0.,1.-sq(1.-smoothstep(.52,1.,t))));
-    float rough=noise(vec2(a*9.,t*17.))+.6*noise(vec2(a*23.+t*30.,t*31.));
-    r+=.04*(rough-.7)*smoothstep(1.,.8,t);
-    h+=.025*sin(a*5.+rough*3.)*bell((t-.5)*6.);
-    p=laid(vec3(r*cos(a),h,r*sin(a)));
-    paint=vec3(a,t,rough);
+    vec2 q=wall(st.y)-.012*wallOut(st.y);
+    float a=tau*st.x;
+    p=laid(vec3(q.x*cos(a),q.y,q.x*sin(a)));
+    paint=vec3(a,st.y,0.);
   `,
     {
-      code: laid,
+      code: laid + bowl,
       material: { side: T.DoubleSide },
       fragmentCode: light,
       fragment: /* glsl */ `
       if(sunk(at))discard;
-      float a=paint.x,t=paint.y;
-      // Threads wound round and round, moss and lichen between them.
-      float thread=.5+.5*sin(170.*t+14.*noise(vec2(a*7.,t*9.))+3.*a);
-      float cross_=.5+.5*sin(64.*a+30.*t+9.*noise(vec2(a*11.,t*7.)));
-      vec3 straw=mix(vec3(.2,.11,.05),vec3(.74,.52,.27),.6*thread+.4*cross_*thread);
-      float moss=smoothstep(.55,.72,fbm(vec2(a*4.,t*9.)));
-      straw=mix(straw,mix(vec3(.2,.3,.16),vec3(.6,.72,.55),thread),moss*step(t,.55));
-      float hair=noise(vec2(a*34.,t*20.+3.*noise(vec2(a*9.,t*8.))));
-      vec3 down=mix(vec3(.62,.5,.38),vec3(1.,.93,.8),hair);
-      float soft=smoothstep(.54,.66,t+.05*(hair-.5));
-      vec3 c=lit(mix(straw,down,soft),facing(facet(at),at),at,warm*heart.x*.8,.3);
-      c+=soft*down*warm*.34*heart.x*smoothstep(.5,.8,t);
-      c*=mix(1.,.6,smoothstep(.78,1.,t));
+      float a=paint.x,t=paint.y,thread=noise(vec2(a*6.,t*90.+4.*noise(vec2(a*5.,t*9.))));
+      vec3 c=lit(mix(vec3(.05,.022,.01),vec3(.3,.16,.06),thread),facing(facet(at),at),at,warm*heart.x*.7,.2);
       gl_FragColor=vec4(c,1.);
+    `,
+    },
+  );
+  // Stalks laid round and round, each over one and under the next.
+  const stalks = 300;
+  sheet(
+    w,
+    stalks,
+    26,
+    5,
+    /* glsl */ `
+    float h1=fract(id*.618034),h2=fract(id*.754878),h3=fract(id*.569840),s=st.x-.5;
+    // Most of them where they are seen: on the rim and in the bowl.
+    float lie=mix(.05,.93,fract(id*.324718));
+    float t=clamp(lie+s*.16*(h1-.5)*(mod(id,2.)*2.-1.)+.012*sin(9.*st.x+id),.02,.97);
+    float a=id*2.39996+s*(.8+1.3*h2)/(.6+.7*wall(t).x);
+    vec2 q=wall(t),n=wallOut(t);
+    vec3 r=vec3(cos(a),0.,sin(a)),side=vec3(-r.z,0.,r.x),up=r*n.x+vec3(0.,n.y,0.);
+    vec3 cross_=normalize(cross(up,side));
+    float ends=pow(abs(2.*s),7.),rim=bell((t-.5)*9.);
+    float over=.012+.013*sin(a*8.+pi*mod(id,2.)+t*40.)+(.03+.05*h3)*ends*step(.55,h1)+.02*rim*h2;
+    float v=tau*st.y,thick=mix(.0065,.0125,h3)*(1.-.65*ends);
+    vec3 m=up*cos(v)+cross_*sin(v);
+    p=laid(r*q.x+vec3(0.,q.y,0.)+up*over+m*thick);
+    paint=m;
+    alpha=h2;
+    st=vec2(st.x*(8.+6.*h1),sat(.5+30.*(over-.012)));
+  `,
+    {
+      code: laid + bowl,
+      material: { side: T.DoubleSide },
+      fragmentCode: light,
+      fragment: /* glsl */ `
+      if(sunk(at))discard;
+      vec3 straw=mix(vec3(.62,.4,.16),vec3(.32,.17,.07),smoothstep(.3,.55,alpha));
+      straw=mix(straw,vec3(.86,.68,.36),smoothstep(.72,.78,alpha));
+      straw=mix(straw,vec3(.3,.36,.16),smoothstep(.93,.95,alpha));
+      straw*=(.75+.4*noise(vec2(st.x*3.,alpha*90.)))*mix(.35,1.1,st.y);
+      gl_FragColor=vec4(lit(straw,normalize(paint),at,mix(warm,vec3(1.),.2)*heart.x*.95,.15),1.);
     `,
     },
   );
@@ -91,74 +126,76 @@ export function nest(w) {
   eggs(w);
 }
 
-// Two eggs with a light in them: the chick can be seen to stir before the
-// shell cracks along a zigzag.
+// Three speckled eggs that lean on each other. They rock, a crack runs round,
+// and light comes out of it before the lid tips off.
 function eggs(w) {
   sheet(
     w,
-    4,
-    64,
-    40,
+    6,
+    48,
+    32,
     /* glsl */ `
-    float hand=idx<2?1.:-1.,h=heart.z-.08*(hand<0.?1.:0.);
-    bool top=idx%2==0;
-    float a=tau*st.x,b=pi*(st.y-.5),seat=look_.x;
-    vec3 e=vec3(cos(a)*cos(b),sin(b),sin(a)*cos(b));
-    vec3 q=e*vec3(.168*(1.-.1*e.y),.225,.168*(1.-.1*e.y));
-    vec3 side=vec3(-sin(seat),0.,cos(seat)),us=vec3(cos(seat),0.,sin(seat));
-    float lean=.75*hand*(1.-smoothstep(.02,.24,h))+.08*sin(23.*clock+hand)*bell(7.*(h-.27));
-    float open=sat((h-.4)/.24);
-    if(top){
-      // The lid tips back like the lid of a tea pot.
-      q-=vec3(0.,.03,-.13);
-      q.yz=turn(-1.9*open*open)*q.yz;
-      q+=vec3(0.,.03-.3*open*open,-.13);
+    int n=idx/2;
+    float k=float(n),h=heart.z-.04*k,lid=idx%2==0?1.:-1.;
+    float a=tau*st.x,b=pi*(st.y-.5);
+    vec3 e=vec3(cos(a)*cos(b),sin(b),sin(a)*cos(b)),axes=vec3(.128*(1.-.17*e.y),.172,.128*(1.-.17*e.y));
+    vec3 q=e*axes,m=normalize(e/axes);
+    float open=sat((h-.4)/.22);
+    if(lid>0.){
+      q-=vec3(0.,.02,-.1);
+      q.yz=turn(-1.7*open*open)*q.yz;m.yz=turn(-1.7*open*open)*m.yz;
+      q+=vec3(0.,.02,-.1);
     }
-    q.xy=turn(lean)*q.xy;
-    float gone=smoothstep(.55,.82,h);
-    vec3 whole=side*(hand*.195+q.x)+us*q.z+vec3(0.,q.y-.04-.3*gone,0.);
-    p=laid(whole);
-    vec3 k=e;k.xy=turn(lean)*k.xy;
-    face_=side*k.x+vec3(0.,k.y,0.)+us*k.z;
+    // Each leans another way.
+    float lean=n==0?-.85:(n==1?.5:1.1),way=look_.x+(n==0?.9:(n==1?1.3:-.35));
+    lean+=.09*sin(21.*clock+k)*bell(8.*(h-.26))+.03*sin(1.9*clock+2.*k)*smoothstep(.02,.1,h);
+    q.xy=turn(lean)*q.xy;m.xy=turn(lean)*m.xy;
+    float c=cos(way),s=sin(way);
+    q=vec3(c*q.x-s*q.z,q.y,s*q.x+c*q.z);
+    face_=vec3(c*m.x-s*m.z,m.y,s*m.x+c*m.z);
+    float gone=smoothstep(.5,.75,h);
+    vec2 seat=n==0?vec2(-.155,.055):(n==1?vec2(.0,-.12):vec2(.15,.085));
+    vec2 us=vec2(cos(look_.x),sin(look_.x));
+    seat=seat.x*vec2(-us.y,us.x)+seat.y*us;
+    p=laid(q*(1.-.5*gone)+vec3(seat.x,-.075-.34*gone+(n==1?.02:0.),seat.y));
     if(gone>.99)p=vec3(0.,-99.,0.);
     paint=e;
-    alpha=top?1.:-1.;
-    st=vec2(hand,h);
+    alpha=lid;
+    st=vec2(k,h);
   `,
     {
       code: 'varying vec3 face_;' + laid,
       material: { side: T.DoubleSide },
-      fragmentCode: 'varying vec3 face_;' + light,
+      fragmentCode: `varying vec3 face_;${light}
+      float grain(vec3 q){
+        float z=floor(q.z),f=q.z-z;
+        return mix(noise(q.xy+z*17.3),noise(q.xy+z*17.3+17.3),f*f*(3.-2.*f));
+      }`,
       fragment: /* glsl */ `
       if(sunk(at))discard;
-      float h=st.y,a=atan(paint.z,paint.x),teeth=abs(fract(a*1.4324)-.5)*.34+.12+.05*sin(3.*a);
+      float h=st.y,k=floor(st.x+.5),a=atan(paint.z,paint.x),teeth=abs(fract(a*1.4324)-.5)*.3+.1+.05*sin(3.*a);
       float seam=paint.y-teeth;
-      if(seam*alpha<0.)discard;
+      if(h>.2&&seam*alpha<0.)discard;
+      if(h<=.2&&paint.y*alpha<0.)discard;
       vec3 n=facing(normalize(face_),at),eye=normalize(cameraPosition-at);
-      vec3 right=normalize(cross(vec3(0.,1.,0.),eye)),up=cross(eye,right);
-      vec2 o=1.12*vec2(dot(face_,right),dot(face_,up));
-      float speck=smoothstep(.7,.78,noise(paint.xy*11.+paint.z*9.));
-      vec3 shell=mix(vec3(.96,.92,.86),vec3(.6,.62,.62),.35*speck);
-      vec3 c=lit(shell,n,at,warm*1.15*heart.x,.6);
-      // Held against the light: veins, a round head, a folded wing, a beak.
-      float stir=smoothstep(.03,.3,h);
-      o=turn(.35*st.x+.25*sin(1.7*clock+st.x)*(.4+stir))*o;
-      float body=length((o-vec2(-.06,-.24))*vec2(1.02,.84))-.42,head=length(o-vec2(.06,.3))-.3;
-      float join=sat(.5+.5*(head-body)/.22);
-      body=mix(head,body,join)-.22*join*(1.-join);
-      // The beak is tucked in on the breast.
-      vec2 e=turn(.62)*(o-vec2(.26,.26));
-      body=min(body,max(abs(e.y)-.1*(1.-e.x/.42),max(-e.x,e.x-.42)));
-      float dark=smoothstep(.07,-.06,body)*smoothstep(.035,.06,length(o-vec2(.15,.34)));
-      dark*=1.-.3*bell((length(o-vec2(-.42,-.02))-.42)*14.)*step(o.y,.0);
-      float veins=smoothstep(.1,.02,abs(sin(5.*atan(o.y+.1,o.x)+4.*fbm(o*4.+st.x*7.))))*smoothstep(.2,.5,body+.35);
-      vec3 inside=mix(mix(vec3(1.6,.72,.26),vec3(1.15,.32,.08),dot(o,o)),vec3(.16,.02,.02),.93*dark);
-      inside*=1.-.4*veins;
-      float glow_=smoothstep(.0,.25,heart.y)*(1.-smoothstep(.39,.46,h))*sat(dot(normalize(face_),eye)*1.6);
-      c=mix(c,inside*(.45+.5*heart.x),.94*glow_);
-      // The crack runs round before it opens.
-      float run=smoothstep(.2,.4,h)*3.3;
-      c+=warm*2.*smoothstep(.035,.006,abs(seam))*step(abs(a),run)*step(.2,h)*step(h,.5);
+      bool inner=dot(normalize(face_),eye)<0.;
+      // Freckles, thicker toward the blunt end.
+      vec3 e=normalize(paint);
+      float blunt=smoothstep(.7,-.9,e.y);
+      float big=smoothstep(.76-.1*blunt,.79-.1*blunt,grain(e*5.5+7.*k));
+      float small=smoothstep(.77-.05*blunt,.8-.05*blunt,grain(e*13.+4.*k));
+      float faint=smoothstep(.62,.72,grain(e*8.+30.+k));
+      vec3 shell=mix(vec3(.36,.83,.8),vec3(.6,.95,.86),grain(e*2.+k));
+      shell=mix(shell,vec3(.42,.58,.6),.5*faint);
+      shell=mix(shell,vec3(.2,.085,.05),.92*max(big,small));
+      if(inner)shell=vec3(1.,.93,.8);
+      vec3 lamp=mix(warm,vec3(1.),.68)*heart.x;
+      vec3 c=lit(shell,n,at,lamp*1.15,.45);
+      // The others shade it where they touch, and it is polished.
+      c*=mix(.42,1.,smoothstep(-.75,.35,n.y));
+      c+=lamp*.5*pow(sat(dot(n,normalize(eye+vec3(0.,1.1,0.)))),40.);
+      float run=smoothstep(.2,.38,h)*3.3;
+      c+=warm*2.4*smoothstep(.05,.008,abs(seam))*step(abs(a),run)*step(.2,h)*step(h,.52);
       gl_FragColor=vec4(c,1.);
     `,
     },

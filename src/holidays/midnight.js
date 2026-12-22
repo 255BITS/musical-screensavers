@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { clamp, mix, random, smooth, TAU } from '../random.js';
 import { color } from '../world.js';
 import { lake } from '../weather.js';
@@ -6,7 +7,7 @@ import { lane } from './lane.js';
 import { city } from './midnight-city.js';
 import { apex, radius, skyClock } from './midnight-dial.js';
 import { launches } from './midnight-fire.js';
-import { isle } from './midnight-isle.js';
+import { away, homeward, isle, touch } from './midnight-isle.js';
 import { flyingWindows, homing, storeys } from './midnight-panes.js';
 import { clockTower, floor, houses, layout, never, plan, stand, wait } from './midnight-plan.js';
 import { hues, night, shells } from './midnight-shells.js';
@@ -15,7 +16,8 @@ import { frame, stage, titles } from './stage.js';
 
 const { sin, cos } = Math;
 const climb = 2.1, // a house, and the clock tower
-  climbLast = 3;
+  climbLast = 3,
+  leaving = 19.4; // seconds the whole island stays away
 const settled = homing + 1.4 * storeys + 0.3; // from the call home until all stand
 const rows = [
   [3, 1, 4, 0, 5, 2, 6, 8, 7],
@@ -52,8 +54,9 @@ export function midnight(models, seed, showTitle, edition) {
   const burning = launches(w);
   const lanterns = flyingWindows(w, blocks, town.panes, edition.year);
   const float = isle(w, town.land);
+  let island = { rise: 0, burn: 0, yaw: 0 };
   const face = skyClock(w);
-  lake(w, { level: 0, z: -2, width: 170, depth: 126, waves: 0.8, tint: 0x02040b, gleam: 1.75 });
+  lake(w, { level: 0, z: -2, width: 300, depth: 126, waves: 0.8, tint: 0x02040b, gleam: 1.75 });
   w.clarity.value = 0.5;
   w.mirrorScale = 0.5;
   w.bloom = 0.2;
@@ -133,8 +136,8 @@ export function midnight(models, seed, showTitle, edition) {
     if (k === clockTower) {
       broke = t;
       struck = t + 0.5;
-      fire.fire(t, apex, { size: 8.6, style: 2, ink: 7, life: 5.4, power: 1.1, light: 0.32 });
-      fire.fire(t, apex, { size: 6.4, style: 0, ink: 7, life: 3.2, power: 0.7, light: 0.32 });
+      fire.fire(t, apex, { size: 8.6, style: 2, ink: 7, life: 5.4, power: 0.42, light: 0.5 });
+      fire.fire(t, apex, { size: 6.4, style: 0, ink: 7, life: 3.2, power: 0.16, light: 0.5 });
       return;
     }
     lastBurst = t;
@@ -144,26 +147,21 @@ export function midnight(models, seed, showTitle, edition) {
       ink: inks[k],
       life: k % 3 === 1 ? 3.6 : 2.4,
       power: 0.36,
-      light: 0.5,
+      light: 0.45,
     });
   }
 
   function show(t, beat) {
     const z = t - zero;
     if (rare) {
-      if (home === never && z > 19) home = t;
-      // A few shells on either side keep the floating town company.
-      if (z > 6.5 && home === never && (t - last > 2.1 || (t - last > 1.5 && beat))) {
+      if (home === never && z > leaving) home = t;
+      // Great shells on either side keep the floating town company.
+      if (z > 4.6 && t < home + 6 && (t - last > 1.9 || (t - last > 1.3 && beat))) {
         last = t;
         cascade(v);
-        const s = volley++ % 2 && w.caption < 0.05 ? 1 : -1;
-        fire.fire(t, [s * (19 + 1.5 * v[1]), 18.5 + 2 * v[2], -9], {
-          size: 5 + v[3],
-          style: volley % 3,
-          ink: volley * 3 + round,
-          life: 3.2,
-          light: 0.5,
-        });
+        // While it goes past us the open sky is on the right.
+        const s = (volley++ % 2 || (z < 11 && !calm)) && w.caption < 0.05 ? 1 : -1;
+        fire.grand(t, [s * (21 + 4 * v[1]), 19 + 3 * v[2], -17 + 3 * v[4]], 9.5 + 1.5 * v[3], volley * 3 + (volley >> 1) + round);
       }
       return;
     }
@@ -188,7 +186,7 @@ export function midnight(models, seed, showTitle, edition) {
         style: 4,
         ink: hours % 3 ? 7 : 2,
         life: 60,
-        power: 1.1,
+        power: 0.8,
         slot: hours - 1,
         light: 0.9,
       });
@@ -213,7 +211,8 @@ export function midnight(models, seed, showTitle, edition) {
     }
     if (act === 'sky') {
       show(t, beat);
-      const year = rare && t - zero > 7 && t < home;
+      // The town turns its back on the old year, and there is the new one.
+      const year = rare && (calm ? t - zero > 7 : island.yaw > 1.3) && t < home;
       Object.assign(say, { words: year ? String(edition.year) : null, spell: Number(year), dance: 0.6 });
       // The true last minute of the year needs its windows back.
       if (final !== null && home === never) {
@@ -221,7 +220,7 @@ export function midnight(models, seed, showTitle, edition) {
         const busy = flights.reduce((m, f) => Math.max(m, f.y < never ? f.y : 0), 0);
         if (t - zero > busy + 0.1) home = t;
       }
-      if (t > home + (rare ? 6.6 : settled)) {
+      if (t > home + (rare ? 8.6 : settled)) {
         rest(t);
         round++;
         rare = forced || round % 3 === 2;
@@ -234,14 +233,12 @@ export function midnight(models, seed, showTitle, edition) {
         last = t;
         cascade(v);
         volley++;
-        fire.fire(t, [(w.caption > 0.05 || volley % 3 === 0 ? -31 : 22) + 6 * v[1], 16.5 + 2.5 * v[2], -44], {
-          size: 5.5 + v[3],
-          style: volley % 3,
-          ink: volley * 3 + round,
-          life: 2.8,
-          power: 0.8,
-          light: 0.35,
-        });
+        fire.grand(
+          t,
+          [(w.caption > 0.05 || volley % 3 === 0 ? -31 : 22) + 6 * v[1], 17.5 + 2.5 * v[2], -44],
+          9 + 1.5 * v[3],
+          volley * 3 + (volley >> 1) + round,
+        );
       }
       if (final === null && !evening(57) && ((wanted && age > (day ? 13 : 8)) || age > 17)) count(t, 10);
     }
@@ -289,28 +286,18 @@ export function midnight(models, seed, showTitle, edition) {
     shot[1] = mix(shot[1], y, k);
     shot[2] = mix(shot[2], dist, k);
   };
-  // How far the island has risen, and how hard its engines burn.
-  function flight(z, back) {
-    const up = smooth(1.8, 7.6, z),
-      down = smooth(0.2, 5.6, back);
-    return [
-      7.1 * up * (1 - down),
-      smooth(0.2, 1.6, z) * (1 - 0.55 * smooth(6, 9, z)) * smooth(5.7, 4.6, back),
-    ];
-  }
   w.updates.push((t) => {
     const a = w.movement.pose;
     write(t);
     const z = act === 'sky' ? t - zero : -1,
       back = act === 'sky' && t > home ? t - home : -99;
     const lifted = rare && z > 0;
-    const [rise, burn] = lifted ? flight(z, back) : [0, 0];
-    clocks.set(z, !rare && broke < never ? t - broke - 1.6 : -99, rare ? -99 : back, rise);
+    clocks.set(z, !rare && broke < never ? t - broke - 1.6 : -99, rare ? -99 : back, 0);
     burning();
     lanterns();
-    town.land.position.y = rise + (rise > 0 && !calm ? 0.12 * smooth(3, 7, rise) * sin(0.9 * t) : 0);
+    island = float(lifted ? z : -1, lifted ? back : -99, calm, t);
+    const { rise, burn } = island;
     clocks.w = town.land.position.y;
-    float(burn, smooth(0.05, 0.6, rise) * (1 - 0.6 * smooth(9, 17, z)), burn * smooth(6, 0.5, rise));
 
     // The hands race to twelve while the windows count, then tell the time.
     const turns = clockHands(w.date);
@@ -353,7 +340,7 @@ export function midnight(models, seed, showTitle, edition) {
     }
     if (burn > 0)
       for (const [i, x] of [-7, 0, 7].entries())
-        fire.torches[i].set(x, Math.max(0.5, rise - 5.5), 2.5, 0.85 * burn);
+        fire.torches[i].set(x * cos(island.yaw), Math.max(0.5, rise - 6.5), 2.5 - x * sin(island.yaw), 0.6 * burn);
     fire.letGo.value = back > 0 && !rare ? back : 0;
 
     const swept = smooth(met - 1.1, met, t);
@@ -372,7 +359,7 @@ export function midnight(models, seed, showTitle, edition) {
     shot[0] = 0;
     shot[1] = 5.1;
     shot[2] = 36.5;
-    toward(0, rare ? 9.4 : 7.4, rare ? 54 : 45, wide);
+    toward(0, rare ? 8.5 : 7.4, rare ? 62 : 45, wide);
     if (!calm && !rare && z > 0) {
       const f = flights[rows[round % 2][0]],
         g = flights[clockTower].x;
@@ -392,20 +379,50 @@ export function midnight(models, seed, showTitle, edition) {
       w,
       [shot[0] + dist * sin(yaw), mix(2.5, 5.6, wide) + 0.4 * a[5] * sway, 1 + dist * cos(yaw)],
       [shot[0] + 0.3 * a[7] * sway, shot[1] + 0.12 * a[8] * sway, 1],
-      27.6,
+      rare ? mix(27.6, 38, wide) : 27.6,
       0,
       1.619,
     );
     w.focus = dist;
     w.aperture = 0;
+    if (lifted && !calm) follow(z, back, t, a);
   });
+  // Low beside it while it goes past, under its engines, far back for the whole
+  // of it and its mirror image, above the roofs, and by the water when it lands.
+  function follow(z, back, t, a) {
+    const p = away(Math.min(z, leaving)),
+      q = homeward(Math.max(0, back));
+    const k = back > 0 ? smooth(0, 1.4, back) : 0;
+    const s = p.map((v, i) => mix(v, q[i], k));
+    const near = smooth(1, 4, z) * smooth(8.6, 6.5, back);
+    // The greeting has the right of the picture.
+    const aside = (w.camera.aspect < 1.21 ? 0 : 9) * w.caption * near;
+    const jolt = 0.1 * Math.exp(-2.2 * Math.max(0, back - touch)) * smooth(touch - 0.02, touch + 0.1, back);
+    frame(
+      w,
+      [s[0] + aside + 0.35 * near * a[4] + 0.3 * sin(t * 0.31), s[1] + 0.12 * near * a[5], s[2]],
+      [s[3] + aside + 0.3 * a[7], s[4] + jolt * sin(31 * t), s[5]],
+      s[6],
+      0,
+      1.619,
+    );
+    w.still.value = 0.95 * smooth(11, 13, z) * smooth(19, 17, z);
+    w.focus = Math.hypot(s[0] - s[3], s[1] - s[4], s[2] - s[5]);
+  }
   w.hero = () =>
     act === 'sky' && !rare && hours > 6
       ? { at: apex, radius: radius * 1.05, normal: [0, 0, 1] }
       : {
-          at: [stand[0], floor + dial.y + clocks.w, stand[2] + 0.95],
+          at: clockFace(),
           radius: dial.radius,
           normal: [0, 0, 1],
         };
+  // The dial that looks at us, wherever the island has carried it.
+  function clockFace() {
+    const side = cos(island.yaw) < 0 ? -0.95 : 0.95;
+    return new Vector3(stand[0], floor + dial.y, stand[2] + side)
+      .applyMatrix4(w.uniforms.ground.value)
+      .toArray();
+  }
   return w;
 }

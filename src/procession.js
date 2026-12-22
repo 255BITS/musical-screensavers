@@ -9,22 +9,24 @@ const stride = 4.4;
 
 // When everything happens after he wakes, in seconds.
 const acts = {
-  rise: [0.5, 4.3],
-  open: [1.5, 5.3],
-  shake: [5.3, 7.2],
-  walk: [7.2, 13.8],
-  bow: [13.9, 14.9, 15.6, 17.5],
-  close: [17.6, 21],
-  sink: [18.3, 21.8],
-  over: 23.2,
+  // The tree parts first, down to the ice, and what then comes up between is
+  // his head. He goes down the same way, so he never wears a whole tree.
+  open: [0.3, 3.7],
+  rise: [1.9, 5.3],
+  shake: [5.5, 7.4],
+  walk: [8.2, 14.8],
+  bow: [14.9, 15.9, 16.6, 18.5],
+  sink: [18.4, 21.4],
+  close: [20.3, 23.4],
+  over: 24.4,
 };
 // On rare nights he does not walk. He takes the whole family round the sky.
 const flight = {
   ...acts,
-  walk: [7.4, 19.2],
+  walk: [8.2, 20],
   bow: [30, 31, 32, 33],
-  close: [19.6, 23],
-  sink: [20.3, 23.8],
+  sink: [20.4, 23.4],
+  close: [22.3, 25.4],
   over: 27.5,
 };
 const round = 11.5; // seconds of the dance about the tree
@@ -36,6 +38,8 @@ export class Procession {
     this.deer = Array.from({ length: YOUNG + 1 }, (_, i) => new Firdeer(i, control));
     this.many = days > 0 ? min(YOUNG, days) : YOUNG;
     this.rng = random(seed ^ 0x3c1f);
+    // Few of them may be larger, and all must fit beside him.
+    for (const d of this.deer.slice(1)) d.size = this.many > 5 ? 0.215 : this.many > 3 ? 0.25 : 0.28;
     this.whims = this.deer.map(() => [this.rng(), this.rng(), this.rng()]);
     this.begin(0, 1);
   }
@@ -46,7 +50,10 @@ export class Procession {
     this.x = this.z = 0;
     this.sprung = this.woke = this.danced = Infinity;
     this.stretch = 1;
-    this.homes = this.whims.map((_, i) => this.row(i, 3.6, 10.2, this.many > 4 ? 0.3 : 0.95));
+    this.left = Infinity; // when they left their row
+    this.met = false; // whether they have danced
+    this.wing = side;
+    this.homes = this.whims.map((_, i) => this.row(i));
     for (const d of this.deer) d.snow = 1;
     this.aim();
   }
@@ -56,18 +63,21 @@ export class Procession {
     return [across * side * cos(angle) + near * sin(angle), near * cos(angle) - across * side * sin(angle)];
   }
   // The young ones in a row, from one end to the other.
-  row(i, from, to, deep = 0.3) {
+  row(i, walking = false) {
     if (!i) return [0, 0];
-    const u = clamp((i - 0.5) / this.many);
-    return this.spot(
-      this.many === 1 ? 0.65 * from + 0.35 * to : mix(from, to, u),
-      4.3 + deep * (i % 2 ? 1 : -1) * min(1, this.many - 1)
-    );
+    // The end stays in the picture, and fewer stand further apart.
+    const gap = min(2.5, (walking ? 11.2 : 9.1) / this.many);
+    const off = i - (this.many + 1) / 2;
+    // In a shallow bow about whoever is watching.
+    const middle = this.many < 4 ? 6.6 : walking ? 7.9 : 7.2;
+    return this.spot(middle + gap * off, 4.2 + 0.035 * (gap * off) ** 2);
   }
   // Choose the way he will go. Gives the angle by which the tree must be turned
   // back, because it is measured from there.
-  aim(flies = false) {
+  aim(flies = false, angle = this.angle) {
     const old = this.yaw ?? 0;
+    // After a dance the camera stands somewhere else.
+    if (this.met) this.angle = angle;
     this.flies = flies;
     this.plan = flies ? flight : acts;
     // He rises almost facing us, so that both antlers are seen, and walks off
@@ -96,6 +106,7 @@ export class Procession {
   }
   wake(t, stretch) {
     this.woke = t;
+    if (this.met) [this.left, this.wing] = [Infinity, this.side];
     this.stretch = stretch;
   }
   get awake() {
@@ -103,6 +114,8 @@ export class Procession {
   }
   dance(t) {
     this.danced = t;
+    this.met = true;
+    this.left = Math.min(this.left, t);
   }
   get dancing() {
     return this.danced < Infinity;
@@ -127,7 +140,7 @@ export class Procession {
   trail(e, i) {
     const [x, z, y, s] = this.way(e, this.lag(i));
     const u = s / this.way(1e3)[3],
-      [a, b] = this.row(i, 3.2, 6.6 + 0.1 * this.many);
+      [a, b] = this.row(i, true);
     return [
       x + u * (this.x + a - this.homes[i][0]),
       z + u * (this.z + b - this.homes[i][1]),
@@ -144,7 +157,16 @@ export class Procession {
   // How far he has come out of the ice, how high he flies, and where to look.
   stature(t) {
     if (!this.awake) return 0;
-    return smooth(0, 4, this.age(t)) * (1 - smooth(this.plan.sink[0], this.plan.over, this.age(t)));
+    return smooth(0.8, 5, this.age(t)) * (1 - smooth(this.plan.sink[0], this.plan.over, this.age(t)));
+  }
+  // How much of the picture on one side is wanted for the young ones: from the
+  // first of them until they run off to dance round the tree.
+  room(t) {
+    const come = this.met ? (this.awake ? smooth(0, 4, this.age(t)) : 1) : smooth(0, 4, t - this.sprung);
+    // In the air they need all of the sky.
+    const [a, b] = this.plan.walk;
+    const aloft = this.awake && this.flies ? during(a - 1.5, a + 2, b - 2, b + 1.5, this.age(t)) : 0;
+    return come * (1 - aloft) * (1 - smooth(0, 4, t - this.left));
   }
   // Seconds since the snow began to fly.
   shaking(t) {
@@ -170,7 +192,7 @@ export class Procession {
     const dx = x1 - x0,
       dz = z1 - z0,
       speed = (s1 - s0) / (2 * dt);
-    d.beat = s / (stride * d.size * (this.flies ? 2.1 : 1));
+    d.beat = s / (stride * d.size * d.bulk * (this.flies ? 2.1 : 1));
     if (hypot(dx, dz) > 1e-5) {
       d.pitch = 0.8 * atan2(y1 - y0, hypot(dx, dz));
     }
@@ -194,7 +216,7 @@ export class Procession {
       this.carry(great, e, plan, 0);
       great.go = this.flies ? smooth(0, 2.5, speed) : 0.47 * smooth(0, 0.8, speed);
       // He looks at whoever is watching, then where he is going.
-      const shy = during(4.6, 5.3, plan.walk[0], plan.walk[0] + 1.2, e);
+      const shy = during(5, 5.7, plan.walk[0], plan.walk[0] + 1.2, e);
       great.look += -0.3 * this.side * shy;
       great.poise += 0.05 * sin(TAU * 2 * great.beat) * great.go;
     }
@@ -244,13 +266,13 @@ export class Procession {
   carry(d, e, plan, late) {
     const young = d.who > 0;
     // The young ones wait until he has shaken himself, and are quicker.
-    const at = young ? 5.7 + late : 0,
-      k = young ? 0.42 : 1;
+    const at = young ? 3.4 + late : 0,
+      k = young ? 0.55 : 1;
     const up = (e - at) / k;
     const back = e - (young ? (this.flies ? this.lag(d.who) : 0.6 * late) : 0);
     d.rise = smooth(...plan.rise, up) * (1 - smooth(...plan.sink, back));
     d.open = smooth(...plan.open, up) * (1 - smooth(...plan.close, back));
-    const from = young ? at + 2.3 : plan.shake[0],
+    const from = young ? at + 3 : plan.shake[0],
       long = young ? 0.9 : plan.shake[1] - plan.shake[0];
     const s = (e - from) / long;
     const force = s > 0 && s < 1 ? sin(PI * s) ** 0.7 * (1 - 0.45 * s) : 0;
@@ -262,8 +284,8 @@ export class Procession {
     const bow = during(...plan.bow, back - 0.1);
     d.kneel = 0.8 * bow;
     d.pitch -= 0.13 * bow;
-    d.y -= 0.045 * bow * d.size * 3.3;
-    d.poise = -0.62 * bow + 0.12 * during(4.4, 5, 5.2, 5.6, up);
+    d.y -= 0.045 * bow * d.size * d.bulk * 3.3;
+    d.poise = -0.62 * bow + 0.12 * during(4.6, 5.2, 5.4, 5.8, up);
     d.snow = max(1 - 0.8 * smooth(from + 0.1 * long, from + 0.8 * long, e), 0);
   }
   // Round the tree one behind the other, until each has its own place again.

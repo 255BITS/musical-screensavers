@@ -37,18 +37,21 @@ export function tower(w, land) {
   b.box(shade, 0, 4.1, 0, 1.46, 5.6, 1.4);
   for (let i = 0; i < 5; i++) {
     const wide = i % 4 ? 0.1 : 0.2;
-    b.soft(limestone, -0.7 + 0.35 * i, 4.1, 0.73, wide, 5.6, 0.18, null, 0.04);
+    for (const z of [0.73, -0.73]) b.soft(limestone, -0.7 + 0.35 * i, 4.1, z, wide, 5.6, 0.18, null, 0.04);
   }
-  for (const [f, y] of [2.25, 3.95, 5.65].entries()) {
-    for (let i = 0; i < 4; i++) {
-      const paint = lit((f + i) % 2 ? 0xffb765 : 0xffc987, 0.85 + 0.3 * b.random());
-      const x = -0.525 + 0.35 * i;
-      b.box(paint, x, y, 0.71, 0.13, 1.05, 0.02);
-      b.cyl(paint, x, y + 0.525, 0.71, 0.065, 0.02, [RIGHT], 14);
-      b.box(shade, x, y + 0.1, 0.722, 0.13, 0.03, 0.02);
-      b.ring(carved, x, y + 0.53, 0.74, 0.095, 0.02, null, 20);
+  for (const turn of [0, PI]) b.at(0, 0, 0, [0, turn, 0], lancets);
+  function lancets() {
+    for (const [f, y] of [2.25, 3.95, 5.65].entries()) {
+      for (let i = 0; i < 4; i++) {
+        const paint = lit((f + i) % 2 ? 0xffb765 : 0xffc987, 0.85 + 0.3 * b.random());
+        const x = -0.525 + 0.35 * i;
+        b.box(paint, x, y, 0.71, 0.13, 1.05, 0.02);
+        b.cyl(paint, x, y + 0.525, 0.71, 0.065, 0.02, [RIGHT], 14);
+        b.box(shade, x, y + 0.1, 0.722, 0.13, 0.03, 0.02);
+        b.ring(carved, x, y + 0.53, 0.74, 0.095, 0.02, null, 20);
+      }
+      if (f < 2) b.soft(carved, 0, y + 0.86, 0, 1.56, 0.07, 1.62, null, 0.03);
     }
-    if (f < 2) b.soft(carved, 0, y + 0.86, 0, 1.56, 0.07, 1.62, null, 0.03);
   }
   // Turrets on the corners carry the eye up into their pinnacles.
   for (const s of sides) {
@@ -83,36 +86,40 @@ export function tower(w, land) {
   b.ball(goldLeaf, 0, 11.66, 0, 0.06);
   b.lamp(0, 12.02, 0, 0.06, 0xffebbc, 3.4, 8.2, 0.52, 0.36);
 
-  // The dial is milk glass with the light behind it.
+  // The dial is milk glass with the light behind it, on both sides of the town.
   const z = 0.93;
-  b.cyl(goldLeaf, 0, cy, z, r + 0.075, 0.08, [RIGHT], 72);
-  b.cyl(lit(0xffe6bd, 0.9), 0, cy, z + 0.04, r, 0.03, [RIGHT], 72);
-  for (const [q, d] of [
-    [r + 0.035, 0.03],
-    [r * 0.7, 0.008],
-    [r * 0.95, 0.008],
-  ])
-    b.ring(goldLeaf, 0, cy, z + 0.055, q, d, null, 72);
-  for (let i = 0; i < 60; i++)
-    b.at(0, cy, z + 0.06, [0, 0, (TAU * i) / 60], () => {
-      const hour = i % 5 === 0,
-        major = i % 15 === 0;
-      b.box(
-        ink,
-        0,
-        r * (hour ? 0.83 : 0.915),
-        0,
-        major ? 0.055 : hour ? 0.034 : 0.01,
-        hour ? 0.17 : 0.035,
-        0.01,
-      );
-    });
-  for (const x of sides)
-    for (const y of sides) b.ball(goldLeaf, 0.79 * x, cy + 0.79 * y, z - 0.02, 0.06, 0.06, 0.02);
-  b.ball(goldLeaf, 0, cy, z + 0.14, 0.055);
+  for (const turn of [0, PI]) b.at(0, 0, 0, [0, turn, 0], dialPlate);
+  function dialPlate() {
+    b.cyl(goldLeaf, 0, cy, z, r + 0.075, 0.08, [RIGHT], 72);
+    b.cyl(lit(0xffe6bd, 0.9), 0, cy, z + 0.04, r, 0.03, [RIGHT], 72);
+    for (const [q, d] of [
+      [r + 0.035, 0.03],
+      [r * 0.7, 0.008],
+      [r * 0.95, 0.008],
+    ])
+      b.ring(goldLeaf, 0, cy, z + 0.055, q, d, null, 72);
+    for (let i = 0; i < 60; i++)
+      b.at(0, cy, z + 0.06, [0, 0, (TAU * i) / 60], () => {
+        const hour = i % 5 === 0,
+          major = i % 15 === 0;
+        b.box(
+          ink,
+          0,
+          r * (hour ? 0.83 : 0.915),
+          0,
+          major ? 0.055 : hour ? 0.034 : 0.01,
+          hour ? 0.17 : 0.035,
+          0.01,
+        );
+      });
+    for (const x of sides)
+      for (const y of sides) b.ball(goldLeaf, 0.79 * x, cy + 0.79 * y, z - 0.02, 0.06, 0.06, 0.02);
+    b.ball(goldLeaf, 0, cy, z + 0.14, 0.055);
+  }
   engine(b, 1.98, 1.8, limestone);
   const glows = lamps(b.bake(rocket));
-  const hands = [0.52, 0.8, 0.88].map((l, i) => {
+  const hands = [0.52, 0.8, 0.88, 0.52, 0.8].map((l, k) => {
+    const i = k % 3;
     const m = new Parts(skin);
     const q = [0.055, 0.034, 0.009][i];
     m.polygon(
@@ -129,7 +136,9 @@ export function tower(w, land) {
       0.003,
     );
     const hand = m.bake(rocket);
-    hand.position.set(0, cy, z + 0.08 + i * 0.02);
+    const back = k > 2 ? -1 : 1;
+    hand.position.set(0, cy, back * (z + 0.08 + i * 0.02));
+    if (back < 0) hand.rotation.y = PI;
     return hand;
   });
   return {
@@ -138,7 +147,7 @@ export function tower(w, land) {
     own: own.value,
     high: tall,
     turn(turns) {
-      for (let i = 0; i < 3; i++) hands[i].rotation.z = -turns[i];
+      hands.forEach((hand, k) => (hand.rotation.z = -turns[k % 3]));
     },
   };
 }

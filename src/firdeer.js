@@ -25,13 +25,15 @@ const poll = [0.545, 0.665]; // where the antlers stand on the model
 // From the root of an antler: how far up, which way it goes, how it curls,
 // and how many boughs it takes to make it.
 const tines = [
-  [0.1, 1.9, 0.5, -0.25, 0.7, 6],
-  [0.25, 1.7, 1.0, 0.75, 0.8, 6],
-  [0.45, -1.2, 0.75, 1.1, 0.75, 6],
-  [0.6, 1.3, 1.1, -0.75, 0.75, 6],
-  [0.76, -0.4, 1.3, 1.05, 0.55, 6],
-  [0.9, 0.5, 1.5, 0.5, 0.2, 5],
-  [1, 0.9, 0.7, -0.75, 0.5, 5],
+  [0.1, 1.9, 0.5, -0.25, 0.7, 7],
+  [0.25, 1.7, 1.0, 0.75, 0.8, 7],
+  [0.42, -1.2, 0.75, 1.1, 0.75, 7],
+  [0.52, 0.9, 1.35, 0.75, 0.6, 7],
+  [0.62, 1.3, 1.1, -0.75, 0.75, 7],
+  [0.72, -1.0, 1.35, 0.35, 0.55, 7],
+  [0.82, 0.3, 1.5, 1.05, 0.5, 7],
+  [0.92, -0.35, 1.6, -0.1, 0.25, 7],
+  [1, 0.9, 1.1, -0.65, 0.5, 7],
 ];
 
 const boughGLSL = /* glsl */ `
@@ -190,7 +192,7 @@ function grow(who, count, rng) {
     const a = rng() * TAU;
     b.short = true;
     b.v0 = b.v;
-    b.tine = [0.2 * cos(a), 0.3 + 0.2 * rng(), 0.2 * sin(a), 0];
+    b.tine = [0.36 * cos(a), 0.4 + 0.3 * rng(), 0.36 * sin(a), 0];
   }
   return boughs;
 }
@@ -228,7 +230,7 @@ export const evergreen = function* (w, control, seed) {
         tine.push(...b.tine);
         root.push(b.v0);
         twig.push(u, tip ? 0 : i % 2 ? 1 : -1, reach * (0.85 + 0.3 * rng()));
-        twig.push((b.short ? 0.27 : 0.42 - 0.12 * u) * (0.8 + 0.4 * rng()) * (young ? 1.35 : 1));
+        twig.push((b.short ? 0.4 : 0.56 - 0.18 * u) * (0.8 + 0.4 * rng()) * (young ? 1.35 : 1));
         const c = greens[floor(rng() * 4)],
           lit = 0.75 + 0.5 * rng();
         tint.push(c[0] * lit, c[1] * lit, c[2] * lit);
@@ -247,7 +249,7 @@ export const evergreen = function* (w, control, seed) {
   const solid = (g, vertex) => {
     const mesh = new T.Mesh(
       g,
-      shader({ ...w.uniforms, ...own }, vertex, firFragment, { side: T.DoubleSide })
+      shader({ ...w.uniforms, ...own }, vertex, firFragment, { side: T.DoubleSide }),
     );
     mesh.frustumCulled = false;
     w.scene.add(mesh);
@@ -278,7 +280,7 @@ export const evergreen = function* (w, control, seed) {
       vTint=tint*(1.+.5*position.x);
       vHow=vec4(mix(smoothstep(.1,.95,twig.x),.85,k)*(.55+.45*position.x),state.y,state.z,k);
       gl_Position=state.w>.01?projectionMatrix*viewMatrix*at:vec4(9.,9.,9.,1.);
-    }`
+    }`,
   );
   yield;
   // The wood: a trunk of two halves for each, then every bough.
@@ -312,7 +314,7 @@ export const evergreen = function* (w, control, seed) {
         k=opens(u,state.x);
         p=stem(u,s,state.x);
         t=normalize(stem(min(1.,u+h),s,state.x)-stem(max(0.,u-h),s,state.x));
-        r=mix(.21*(1.-.9*u)+.01,.2*(1.-.62*u),k);
+        r=mix(.21*(1.-.9*u)+.01,.27*(1.-.62*u),k);
       }else{
         vec4 whim=texelFetch(neuralA,fieldCell(boughRow,int(fract(limb.y*7.13+limb.x)*8191.)),0);
         bough(u,state.x,whim,p,t,k);
@@ -326,7 +328,7 @@ export const evergreen = function* (w, control, seed) {
       vTint=mix(vec3(.1,.055,.035),vec3(.62,.4,.2),k);
       vHow=vec4(mix(.35,.9,k),state.y*.8,state.z,k);
       gl_Position=state.w>.01?projectionMatrix*viewMatrix*at:vec4(9.,9.,9.,1.);
-    }`
+    }`,
   );
   yield;
   // Lights: frost on the needles, bulbs near the tips, and two garlands.
@@ -372,7 +374,7 @@ export const evergreen = function* (w, control, seed) {
   const pixels = uniform(1080);
   const lights = new T.Points(
     g,
-    shader({ ...w.uniforms, ...control, pixels }, lightVertex, sparkFragment, additive)
+    shader({ ...w.uniforms, ...control, pixels }, lightVertex, sparkFragment, additive),
   );
   lights.frustumCulled = false;
   lights.renderOrder = 4;
@@ -425,7 +427,7 @@ void main(){
     since=who==0?passed(mix(h,limb.x,k),1.5707963-limb.y):1.;
   }else if(kind==3){
     k=ease(state.x);
-    p=mix(vec3(0.,8.1,0.),vec3(.2,4.6,0.),k);
+    p=mix(vec3(0.,8.1,0.),vec3(.35,1.5,0.),k);
     n=vec3(0.,1.,0.);
     since=1.;
   }else{
@@ -459,6 +461,9 @@ void main(){
   }
   impulse=min(1.1,impulse);
   vec3 candle=vec3(1.,.72,.27);
+  // Every young one has a color of its own.
+  vec3 own=.56+.44*cos(TAU*(float(who)*.382+vec3(.02,.36,.68)));
+  own=mix(own*own,vec3(1.,.5,.16),.12);
   vec3 berry=palette(mood,vec3(1.,.03,.035),vec3(1.,.3,.02),vec3(.2,.55,1.));
   vec3 leafy=palette(mood,vec3(.1,1.,.42),vec3(1.,.72,.3),vec3(.35,.95,1.));
   vec3 c;
@@ -474,14 +479,20 @@ void main(){
     energy=(.75+.5*spark)*(1.+.8*band);
   }else if(kind==3){
     c=vec3(1.,.66,.2);
-    size=3.3+.4*spark+strike.x;
+    c=mix(c,own,.25);
+    size=2.7+.4*spark+.6*strike.x;
     energy=1.;
     glint=1.;
   }else{
     c=mix(vec3(1.,.5,.12),candle,phase);
     if(limb.y>.5)c=mix(c,berry,.55);
     size=.075+.05*phase+.05*glint;
-    energy=(.26+.3*spark+.6*impulse)*smoothstep(0.,.03,h)*mix(1.,.8,k);
+    energy=(.26+.3*spark+.6*impulse)*smoothstep(0.,.03,h);
+  }
+  if(who>0&&kind>0&&kind<3){
+    c=mix(c,own,.85);
+    size*=kind==1?1.5:1.25;
+    energy*=kind==1?1.5:1.9;
   }
   float sweep=crest(h);
   c=mix(c,glintColor(),.29*sweep);
@@ -530,7 +541,7 @@ export function powder(w, control, seed) {
   for (let i = 0; i < count; i++) {
     seat.set(
       i % 4 ? [rng(), i % 2 ? 1 : -1, rng() - 0.5, rng() - 0.5] : [-1, rng(), rng() - 0.5, rng()],
-      4 * i
+      4 * i,
     );
     const a = rng() * TAU,
       out = 0.7 + 2.6 * rng() ** 2;
@@ -575,8 +586,8 @@ export function powder(w, control, seed) {
         if(r>1.)discard;
         gl_FragColor=vec4(vec3(.62,.74,.95),vAlpha*(1.-r)*(1.-r));
       }`,
-      { transparent: true, depthWrite: false }
-    )
+      { transparent: true, depthWrite: false },
+    ),
   );
   cloud.frustumCulled = false;
   cloud.renderOrder = 7;
@@ -624,9 +635,9 @@ export function pools(w, control) {
         float glow=exp(-r*r*9.)*1.1+.3*ring*exp(-r*2.)+.35*crack*exp(-r*3.4);
         gl_FragColor=vec4(vec3(1.,.55,.18)*glow*(1.-r*r)*strong*.8,1.);
       }`,
-      { ...additive, side: T.DoubleSide }
+      { ...additive, side: T.DoubleSide },
     ),
-    1
+    1,
   );
   w.scene.add(mesh);
 }
@@ -739,13 +750,17 @@ void main(){
 const turnY = new T.Matrix4(),
   turnZ = new T.Matrix4(),
   move = new T.Matrix4(),
-  scale = new T.Vector3();
+  scale = new T.Vector3(),
+  slim = new T.Vector3();
 
 // Where each of the herd is and what it does. Set the fields, then call pose().
 export class Firdeer {
   constructor(who, control) {
     this.who = who;
-    this.size = who ? 0.26 : 1; // of the whole animal, against the great one
+    this.size = who ? 0.26 : 1; // of the tree, against the great one
+    // The young have small antlers on a good strong body.
+    this.bulk = who ? 1.5 : 1;
+    this.horns = who ? 0.62 : 0.86; // the antlers against the tree
     this.x = this.z = this.y = 0;
     this.yaw = 0; // of the heading: 0 looks along +x
     this.pitch = this.roll = 0;
@@ -763,10 +778,14 @@ export class Firdeer {
     this.head = control.head.value[who];
     this.pool = control.pool.value[who];
     this.star = new T.Vector3();
+    this.top = HEIGHT;
   }
   pose(shown = true) {
-    const s = girth * this.size;
+    const s = girth * this.size * this.bulk;
     const { beast, crown } = this;
+    // A narrow tree, so that a row of them can be counted.
+    const wide = this.who ? mix(0.66, 1, this.open) : 1;
+    slim.set(wide, 1, wide);
     // The root of the antlers stands over (x, z) while he looks straight on.
     const sunk = (1 - this.rise) * (0.8 + poll[1]) * s;
     beast
@@ -785,8 +804,10 @@ export class Firdeer {
       .multiply(turnZ.makeRotationZ(this.poise))
       .multiply(move.makeTranslation(poll[0] - 0.36, poll[1] - 0.1, 0))
       .multiply(turnY.makeRotationY(this.turn))
-      .scale(scale.setScalar((this.size * this.grown) / s));
-    this.star.set(0.25 * this.open, mix(HEIGHT + 0.25, 4.6, this.open), 0).applyMatrix4(crown);
+      .scale(scale.setScalar((this.size * this.grown * mix(1, this.horns, this.open)) / s).multiply(slim));
+    // The star comes down into the fork of the antlers and stays there.
+    this.star.set(0.35 * this.open, mix(HEIGHT + 0.25, 1.5, this.open), 0).applyMatrix4(crown);
+    this.top = crown.elements[13] + this.size * this.grown * mix(HEIGHT + 0.25, 5.9 * this.horns, this.open);
     this.leaf.set(this.open, this.snow, this.lit, shown && this.grown > 0.01 ? 1 : 0);
     this.gait.set(this.beat, this.go, 0, this.kneel);
     this.head.set(this.poise, this.look);
@@ -795,7 +816,7 @@ export class Firdeer {
       this.x - back * cos(this.yaw),
       this.z + back * sin(this.yaw),
       1.5 * s,
-      shown ? 4 * this.rise * (1 - this.rise) : 0
+      shown ? 4 * this.rise * (1 - this.rise) + (this.who ? 0.34 * this.lit * this.grown : 0) : 0,
     );
   }
 }
@@ -847,7 +868,7 @@ export const bodies = function* (w, control, seed) {
   // Only the vertex shader walks.
   mesh.material.vertexShader = mesh.material.vertexShader.replace(
     'attribute vec3 paint,finish;',
-    code + '\nattribute vec3 paint,finish;'
+    code + '\nattribute vec3 paint,finish;',
   );
   mesh.renderOrder = 2;
   w.scene.add(mesh);
@@ -874,8 +895,8 @@ export const bodies = function* (w, control, seed) {
     'whose',
     new T.BufferAttribute(
       Float32Array.from({ length: all }, (_, i) => (i < 30000 ? 0 : 1 + floor((i - 30000) / 2600))),
-      1
-    )
+      1,
+    ),
   );
   const pixels = uniform(1080);
   const coat = new T.Points(g, shader({ ...w.uniforms, ...control, pixels }, coatVertex, dot, additive));

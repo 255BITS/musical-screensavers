@@ -1,4 +1,4 @@
-import { Vector4 } from 'three';
+import { Matrix4, Vector4 } from 'three';
 import { clamp, mix, random, smooth } from '../random.js';
 import { uniform } from '../world.js';
 
@@ -26,17 +26,17 @@ const plots = [
 export const stand = [-7.95, floor, 0.35];
 export const tall = 12.1; // the clock tower with its spire
 
-// Which roofs may stand on which plot.
-const roofs = [
-  ['dome', 'copper'],
-  ['crown', 'twin'],
+// Which houses may stand on which plot.
+const kinds = [
+  ['dome', 'wedge'],
+  ['wings', 'twin'],
   ['copper', 'crown'],
   ['spire'],
-  ['crown', 'dome'],
+  ['drum', 'wedge'],
   ['twin', 'copper'],
-  ['spire', 'dome'],
-  ['slab', 'copper'],
-  ['dome', 'twin'],
+  ['wings', 'tank'],
+  ['stack', 'dome'],
+  ['tank', 'wedge'],
 ];
 export const tints = [
   0xff5d8a, 0xffa53a, 0x4fc3ff, 0xffc861, 0xff6a4a, 0x63e6b0, 0xb387ff, 0xff8fc4, 0x5aa2ff,
@@ -48,15 +48,15 @@ export function layout(w) {
   const shift = Math.floor(rng() * tints.length);
   return plots.map(([x, wide, high], k) => {
     const v = net.sample(rng, 0.23);
-    const kinds = roofs[k];
     return {
       x,
       wide,
       deep: 2.1 + 0.25 * v[1],
       high: high * (1 + 0.045 * v[2]),
-      kind: kinds[Math.floor(clamp(0.5 + 0.5 * v[4], 0, 0.999) * kinds.length)],
+      kind: kinds[k][Math.floor((((rng() + 0.35 * v[4]) % 1) + 1) % 1 * kinds[k].length)],
       tint: k === 3 ? 0xffc861 : tints[(k + shift) % tints.length],
-      stone: Math.floor(clamp(0.5 + 0.5 * v[3], 0, 0.999) * 3),
+      // Never the same walls next door.
+      stone: (2 * k + shift) % 5,
       salt: Math.floor(rng() * 900) + 20 * k,
     };
   });
@@ -88,6 +88,9 @@ export function plan(w, blocks) {
   w.uniforms.pad = uniform(pads);
   w.uniforms.flight = uniform(flights);
   w.uniforms.act = uniform(act);
+  // The island may turn and lean as well: its place in the world, and the way back.
+  w.uniforms.ground = uniform(new Matrix4());
+  w.uniforms.grounded = uniform(new Matrix4());
   return {
     pads,
     flights,

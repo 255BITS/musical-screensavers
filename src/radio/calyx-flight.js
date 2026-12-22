@@ -3,12 +3,18 @@ import { TAU, clamp, mix, smooth } from '../random.js';
 import { HATCH, OPEN, RARE, SPREAD, each, flock, rings, visitor } from './calyx-tale.js';
 
 // Where every petal, bird and chick is and how it is bent. One row of a small
-// texture for each: five cells about the whole, then its spine from the root
+// texture for each: six cells about the whole, then its spine from the root
 // of the petal or the tail to the tip or the beak.
 export const knots = 24;
-export const cells = 5;
-export const chicks = [flock + 1, flock + 2];
-export const cast = flock + 3;
+export const cells = 6;
+export const cast = flock + 1;
+export const brood = 3;
+// Where the young sit: across, toward us, and which way they face.
+const places = [
+  [-0.265, 0.07, -0.42],
+  [0.01, -0.1, 0.1],
+  [0.27, 0.09, 0.5],
+];
 export const pond = -0.97;
 const { sin, cos, PI, atan2, hypot, floor, abs, min, max } = Math;
 const wrap = (a) => atan2(sin(a), cos(a));
@@ -26,9 +32,27 @@ const stations = [
   [0.7, 0.56, 1.12],
 ];
 
+// The great flower in the sky has five petals. Each row: how many birds, how far
+// out, how much farther in the middle of a petal, how far each leans toward us,
+// how large it is.
+const rows = [
+  [20, 4.5, 0.72, 0.2, 0.74],
+  [15, 3.25, 0.5, 0.4, 0.68],
+  [5, 2.1, 0, 0.55, 0.86],
+];
+const aloft = 19.5;
+const [axisF, axisU, axisZ, out, up, right] = Array.from({ length: 6 }, () => new T.Vector3());
+const frame = new T.Matrix4(),
+  pose = new T.Quaternion(),
+  goal = new T.Quaternion(),
+  euler = new T.Euler();
+
 export class Flight {
-  constructor(tale, rng, sample) {
+  constructor(tale, rng, sample, moon) {
     this.tale = tale;
+    this.moon = moon;
+    this.young = Array.from({ length: 2 * brood }, () => new T.Vector4());
+    this.fed = this.dip = this.swell = 0;
     this.birds = Array.from({ length: flock + 1 }, (_, i) => {
       const v = sample(i % 2);
       const ring = i === visitor ? 0 : floor(i / each) / (rings - 1);
@@ -55,6 +79,10 @@ export class Flight {
         amp: 1,
         phase: TAU * rng(),
         ready: 0,
+        // How far it has taken its place in the great flower.
+        show: 0,
+        aloft: rows[i < 20 ? 0 : i < 35 ? 1 : 2][4],
+        face: new T.Quaternion(),
       };
     });
     for (const b of this.birds) this.sit(b);
@@ -70,9 +98,49 @@ export class Flight {
     b.at = [1.1 * cos(b.seat), -0.35 + 0.5 * b.ring, 1.1 * sin(b.seat)];
     b.go = [0, 0, 0];
     b.yaw = b.seat;
+    b.show = 0;
   }
-  keep({ at, yaw, roll, pitch, nod, amp, phase }) {
-    return { at: [...at], yaw, roll, pitch, nod, amp, phase };
+  keep({ at, yaw, roll, pitch, nod, amp, phase, show, face }) {
+    return { at: [...at], yaw, roll, pitch, nod, amp, phase, show, face: face.clone() };
+  }
+  // The birds are petals once more, high up, and the moon is the heart. Rows
+  // turn against each other and open on a beat.
+  bloom(b, camera) {
+    const { moon, rareAge: age, swell } = this;
+    let n = b.i,
+      row = 0;
+    while (n >= rows[row][0]) n -= rows[row++][0];
+    const [many, far, petal, lean] = rows[row];
+    const open = smooth(1.8 - 0.5 * row, 4.6 - 0.5 * row, age);
+    const seat = (n * TAU) / many;
+    const a = seat + PI / 2 + 0.1 * age;
+    const r = (far + petal * cos(5 * seat)) * mix(0.8, 1, open) + (0.3 - 0.08 * row) * swell;
+    const tilt = mix(1.1, lean, open) - 0.22 * swell;
+    right.set(-moon.z, 0, moon.x).normalize();
+    up.crossVectors(right, moon);
+    out.copy(right).multiplyScalar(cos(a)).addScaledVector(up, sin(a));
+    // Along the body, and its back, which is turned to us.
+    axisF.copy(out).multiplyScalar(cos(tilt)).addScaledVector(moon, -sin(tilt));
+    axisU.copy(moon).multiplyScalar(-cos(tilt)).addScaledVector(out, -sin(tilt));
+    const at = camera.position
+      .clone()
+      .addScaledVector(moon, aloft + 0.4 * row)
+      .addScaledVector(out, r);
+    // The body rises from its own axis by the pitch it is drawn with.
+    const pitch = 0.5;
+    out.copy(axisF);
+    axisF.multiplyScalar(cos(pitch)).addScaledVector(axisU, -sin(pitch));
+    axisU.multiplyScalar(cos(pitch)).addScaledVector(out, sin(pitch));
+    b.face.setFromRotationMatrix(frame.makeBasis(axisF, axisU, axisZ.crossVectors(axisF, axisU)));
+    return {
+      at: at.toArray(),
+      yaw: b.yaw,
+      pitch,
+      nod: -0.4,
+      amp: 0.8,
+      stiff: 2.4 + 0.25 * row,
+      beat: 11.5 * this.time + 0.8 * row,
+    };
   }
   // A place in the picture, in the world, well above the water.
   station(camera, [x, y, far], reach) {
@@ -124,19 +192,7 @@ export class Flight {
           home: true,
         };
     }
-    if (this.rare && i < visitor) {
-      const n = (i * 7) % flock,
-        k = (n + 0.5) / flock,
-        arm = n % 2;
-      const a = arm * PI + 6.6 * k + 0.62 * this.rareAge + 0.08 * v[2];
-      const r = 1.5 + 1.5 * k;
-      return {
-        at: [r * cos(a), 0.5 + 4.3 * k + 0.12 * sin(t * 2), r * sin(a)],
-        yaw: a + PI / 2 + 0.25,
-        pitch: 0.55,
-        stiff: 2.4,
-      };
-    }
+    if (this.rare && i < visitor) return this.bloom(b, camera);
     if (i === visitor) return this.guest(b, now, camera, side, reach);
     if (tale.act === 'first' || (i === tale.hero && tale.act === 'odd')) {
       // Beside its own gap, seen from the side, and it looks back at it.
@@ -170,10 +226,12 @@ export class Flight {
     const az = atan2(camera.position.z, camera.position.x);
     if (act === 'nest' && tale.age > 1.2) {
       const turn_ = 0.5 * time,
-        which = floor(turn_) % 2 ? 1 : -1,
+        which = floor(turn_) % brood,
         dip = now[HATCH] > 0.85 ? smooth(0.12, 0.42, turn_ % 1) * (1 - smooth(0.72, 0.95, turn_ % 1)) : 0;
       const a = az - 1.5 * side;
-      const mouth = this.mouths?.[which > 0 ? 0 : 1] ?? [0, 0.1, 0];
+      const mouth = this.mouths?.[which] ?? [0, 0.1, 0];
+      this.fed = which;
+      this.dip = dip;
       const beak = [
         mix(0.62 * cos(a), mouth[0], dip),
         mix(0.55, mouth[1] - 0.02, dip),
@@ -182,6 +240,11 @@ export class Flight {
       // It is away for food until they are out.
       if (now[HATCH] < 0.7) return { at: [8 * cos(a), 3, 8 * sin(a)], yaw: a, pitch: 0.3, stiff: 1.2 };
       return { tip: beak, yaw: a + PI, pitch: 0.2, nod: 0.3, amp: 0.72, stiff: 4.6 };
+    }
+    if (this.rare) {
+      // It stays behind and minds the nest.
+      const a = az + 1.15 * side;
+      return { at: [1.7 * cos(a), 0.85 + 0.1 * sin(time), 1.7 * sin(a)], yaw: a + PI, pitch: 0.5, stiff: 2 };
     }
     if (act === 'fly' || act === 'wake' || act === 'turn') {
       const at = this.station(camera, [-0.06 * side, 0.6 + 0.04 * sin(time), 1.15], reach);
@@ -201,6 +264,7 @@ export class Flight {
   step(dt, now, camera, { side, rare, beat, hit }) {
     this.time += dt;
     this.rare = rare;
+    this.swell = beat && rare ? 1 : this.swell * Math.exp(-dt * 2.4);
     this.rareAge = rare ? (this.rareAge ?? 0) + dt : 0;
     const { birds, tale } = this;
     if (beat && ['fly', 'turn'].includes(tale.act)) this.swap((this.swaps = (this.swaps ?? 0) + 1));
@@ -243,7 +307,7 @@ export class Flight {
       }
       const speed = hypot(b.go[0], b.go[2]);
       // At speed it looks where it goes. It backs into its seat.
-      const swift = want.home || want.tip ? 0 : smooth(1.1, 2.6, speed);
+      const swift = want.home || want.tip || b.show > 0.5 ? 0 : smooth(1.1, 2.6, speed);
       const ahead = wrap(atan2(b.go[2], b.go[0]) - want.yaw) * swift;
       const turned = wrap(want.yaw + ahead - b.yaw);
       b.yaw += turned * -Math.expm1(-dt * 4);
@@ -255,6 +319,9 @@ export class Flight {
       ease('amp', want.amp ?? 1 - 0.25 * swift, 3);
       b.phase += dt * b.rate * (1 + 0.06 * hit);
       const gone = hypot(want.at[0] - b.at[0], want.at[1] - b.at[1], want.at[2] - b.at[2]);
+      ease('show', want.beat ? smooth(4, 0.8, gone) : 0, 2.6);
+      // In the great flower they beat their wings as one.
+      if (want.beat) b.phase += wrap(want.beat - b.phase) * -Math.expm1(-dt * 5) * b.show;
       b.ready = want.home && (b.ready || (gone < 0.42 && abs(turned) < 0.35)) ? b.ready + dt : 0;
     }
   }
@@ -288,7 +355,9 @@ export class Flight {
       const bend =
         mix(mix(0.95, -0.3, ring), 0.5 - 0.2 * ring, spread) + 0.45 * (1 - open) + 0.25 * lift * (1 - k);
       const long = 2.35 * b.big * mix(1.12, 0.6, ring);
-      const length = mix(long, 1.9 * b.size, k),
+      const show = mix(was.show, b.show, f),
+        size = mix(b.size, b.aloft, show);
+      const length = mix(long, 1.9 * size, k),
         d = length / (knots - 1);
       const { spine } = this;
       let x = 0,
@@ -317,12 +386,16 @@ export class Flight {
       const cx = spine[3 * middle],
         cy = spine[3 * middle + 1];
       const at = b.at.map((p, n) => mix(was.at[n], p, f));
-      const from = [at[0] - cos(yaw) * cx, at[1] - cy, at[2] - sin(yaw) * cx];
+      pose.setFromEuler(euler.set(mix(was.roll, b.roll, f) * free, -yaw, 0, 'YXZ'));
+      if (show > 0) pose.slerp(goal.slerpQuaternions(was.face, b.face, f), show);
+      axisF.set(1, 0, 0).applyQuaternion(pose);
+      axisU.set(0, 1, 0).applyQuaternion(pose);
+      const from = [0, 1, 2].map((n) => at[n] - axisF.getComponent(n) * cx - axisU.getComponent(n) * cy);
       const o = root.map((p, n) => mix(p, from[n], free));
       o[1] += 0.25 * sin(PI * free);
       this.write(i, spine, d, [
-        [...o, b.size],
-        [yaw, mix(was.roll, b.roll, f) * free, k, wing],
+        [...o, size],
+        pose.toArray(),
         [mix(was.phase, b.phase, f), mix(was.amp, b.amp, f) * smooth(0.62, 1, t), free, smooth(0.04, 0.2, t)],
         [
           0.54 * b.big * mix(1.24, 0.82, ring),
@@ -330,50 +403,37 @@ export class Flight {
           seat / TAU,
           ring,
         ],
-        [mix(tale.before.coat[i], tale.coat[i], f), guest ? 1 : 0, 0, 0],
+        [mix(tale.before.coat[i], tale.coat[i], f), guest ? 1 : 0, k, wing],
+        [show, 0, 0, 0],
       ]);
     }
     this.nestlings(now[HATCH], az, clock);
     this.map.needsUpdate = true;
   }
-  // The young have the same body, a third of the size, most of it in the nest.
+  // Three young side by side, who stretch and gape when supper comes.
   nestlings(hatch, g, clock) {
-    this.mouths = chicks.map((row, n) => {
-      const hand = n ? -1 : 1,
-        out = smooth(0.4, 0.86, hatch - 0.08 * n);
-      const size = 0.8 * mix(0.6, 1, out);
-      const hungry = 0.5 + 0.5 * sin(1.3 * clock + 2.2 * n);
-      const yaw = g + hand * 0.6 + 0.16 * sin(0.6 * clock + 2 * n);
-      const pitch = 1.1 + 0.08 * sin(0.9 * clock + n);
-      const { spine } = this,
-        d = (1.9 * size) / (knots - 1);
-      let x = 0,
-        y = 0;
-      for (let j = 0; j < knots; j++) {
-        const s = j / (knots - 1);
-        const a = pitch - (0.5 - 0.35 * hungry) * smooth(0.5, 0.68, s);
-        // The beak has yet to grow.
-        const step = d * (s > 0.76 ? 0.42 : 1);
-        if (j) {
-          x += step * cos(a);
-          y += step * sin(a);
-        }
-        spine.set([x, y, a], 3 * j);
-      }
-      const o = [
-        -sin(g) * hand * 0.2 - cos(yaw) * 0.24,
-        mix(-1.0, -0.64, out) + 0.02 * hungry,
-        cos(g) * hand * 0.2 - sin(yaw) * 0.24,
+    const { sin: s, cos: c } = Math;
+    this.mouths = Array.from({ length: brood }, (_, n) => {
+      const [a, near, turn_] = places[n];
+      const out = smooth(0.5 + 0.04 * n, 0.88 + 0.04 * n, hatch);
+      // Up out of its shell, then to its own side of the nest.
+      const across = mix(0.57, 1, out) * a;
+      const fed = this.fed === n ? this.dip : 0;
+      const begs = max(fed, smooth(0.1, 0.8, sin(0.9 * clock + 2.1 * n)));
+      const yaw = g + turn_ + 0.22 * sin(0.7 * clock + 2 * n) * (1 - fed);
+      const tilt = mix(0.22, 0.72, begs) + 0.06 * sin(5 * clock + n) * begs;
+      const size = mix(0.4, 1.12, out);
+      const at = [
+        -s(g) * across + c(g) * near,
+        mix(-0.35, -0.195, out) + 0.03 * begs + 0.012 * sin(2.3 * clock + n),
+        c(g) * across + s(g) * near,
       ];
-      const gape = (0.2 + 0.8 * hungry) * smooth(0.8, 0.95, hatch);
-      this.write(row, spine, d, [
-        [...o, size],
-        [yaw, 0.1 * hand * sin(0.7 * clock), 1, 0.4],
-        [0, 0, 1, hatch > 0.42 ? 1 - 0.9 * smooth(0.97, 0.985, (0.27 * clock + 0.4 * n) % 1) : 0],
-        [0.3, 0.1, 0.13 * n, 0],
-        [this.tale.coat[flock - 1], 2, gape, hatch > 0.4 ? 1 : 0],
-      ]);
-      return [o[0] + x * cos(yaw), o[1] + y, o[2] + x * sin(yaw)];
+      const shut = smooth(0.97, 0.985, (0.21 * clock + 0.37 * n) % 1);
+      this.young[2 * n].set(...at, yaw);
+      this.young[2 * n + 1].set(tilt, begs * smooth(0.85, 1, out), out > 0 ? size : 0, shut);
+      // Where the food goes, in the world.
+      const reach = 0.13 + 0.15 * c(tilt);
+      return [at[0] + reach * c(yaw), at[1] + 0.03 + 0.15 * s(tilt), at[2] + reach * s(yaw)];
     });
   }
   write(row, spine, d, head) {
@@ -382,11 +442,10 @@ export class Flight {
     head.forEach((v, k) => data.set(v, at + 4 * k));
     for (let j = 0; j < knots; j++) {
       const p = at + 4 * (cells + j);
-      const tight = row > flock && j / (knots - 1) >= 0.74 ? 0.42 : 1;
       data[p] = spine[3 * j];
       data[p + 1] = spine[3 * j + 1];
       data[p + 2] = spine[3 * j + 2];
-      data[p + 3] = d * tight;
+      data[p + 3] = d;
     }
   }
 }

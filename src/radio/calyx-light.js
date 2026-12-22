@@ -14,6 +14,15 @@ export const light = /* glsl */ `
     int i=int(n+${each * 2}.5)%${each};
     return sat(gaps[i]*exp(-f*f*15.)+gaps[(i+1)%${each}]*exp(-sq(1.-f)*15.)+gaps[(i+${each - 1})%${each}]*exp(-sq(1.+f)*15.));
   }
+  // The same light where it lies on the water: a soft tongue before each gap.
+  float spill(vec2 p){
+    float sum=0.;
+    for(int i=0;i<${each};i++){
+      float a=float(i)*tau/${each}.,c=cos(a),s=sin(a),along=dot(p,vec2(c,s));
+      sum+=gaps[i]*exp(-sq((p.y*c-p.x*s)/(.5+.2*max(0.,along))))*smoothstep(.2,2.6,along)*exp(-.11*along*along);
+    }
+    return 1.-exp(-1.1*sum);
+  }
   vec3 through(){return mix(dressA[1],dressB[1],smoothstep(.2,.9,heart.w))*.42;}
   // What reaches a place outside the flower.
   vec3 lampAt(vec3 p){

@@ -99,7 +99,7 @@ export function parlor(w, home) {
         [wx + x + 7.4 * s, wy + y + 8 * s],
       ],
       far - 11,
-      0.2
+      0.2,
     );
     for (const k of [-1, 1])
       b.box(lit(0xffb55a, 1.5), wx + x + 2.6 * k * s, wy + y + 4.4 * s, far - 10.95, 2.4 * s, 3.4 * s, 0.1);
@@ -113,7 +113,7 @@ export function parlor(w, home) {
       far - 11,
       0.22 + 0.1 * (k % 3),
       undefined,
-      0.1
+      0.1,
     );
   }
   for (const x of [-21, 0, 21]) b.box(cream, wx + x, wy, far - 10.6, x ? 2.6 : 1.5, 68, 1.6);
@@ -172,7 +172,30 @@ uniform float clock;
 varying vec3 dir;
 float hash(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*4375.85);}
 float ridge(float a,float k){
-  return .5*sin(a*3.1+k)+.27*sin(a*7.3+2.*k)+.13*abs(sin(a*17.+3.*k))+.08*abs(sin(a*39.+k));
+  return .5*sin(a*3.+k)+.27*sin(a*7.+2.*k)+.13*abs(sin(a*17.+3.*k))+.08*abs(sin(a*39.+k));
+}
+// The man in the moon, asleep: q goes from -1 to 1 across his face.
+vec3 lunar(vec2 q){
+  float r=dot(q,q);
+  vec3 c=mix(vec3(1.42,1.33,1.12),vec3(.72,.68,.68),smoothstep(.25,1.1,r));
+  // Seas, a little to one side as they are.
+  vec2 s=q*2.6;
+  float sea=.5+.25*sin(s.x*1.7+1.+sin(s.y*2.1))+.25*sin(s.y*2.3-1.3+1.4*sin(s.x*1.9+.6));
+  c*=1.-.2*smoothstep(.45,.85,sea);
+  float ink=0.;
+  for(int i=0;i<2;i++){
+    vec2 e=q-vec2(i==0?-.36:.36,.13);
+    float lid=abs(e.y+.13-1.9*e.x*e.x);
+    ink+=smoothstep(.06,.02,lid)*smoothstep(.26,.2,abs(e.x));
+    ink+=.55*smoothstep(.05,.015,abs(e.y-.25+1.3*e.x*e.x))*smoothstep(.24,.16,abs(e.x));
+    vec2 cheek=(q-vec2(i==0?-.5:.5,-.3))/vec2(.2,.15);
+    c=mix(c,vec3(1.5,1.02,.72),.5*exp(-dot(cheek,cheek)));
+  }
+  float smile=abs(q.y+.52-.9*q.x*q.x);
+  ink+=smoothstep(.055,.02,smile)*smoothstep(.36,.29,abs(q.x));
+  float nose=length((q-vec2(.015,-.13))/vec2(.1,.085));
+  ink+=.6*smoothstep(.35,.12,abs(nose-1.))*smoothstep(.02,-.05,q.y+.13);
+  return mix(c,vec3(.2,.17,.27),.95*min(1.,ink));
 }
 void main(){
   vec3 d=normalize(dir);
@@ -180,18 +203,25 @@ void main(){
   vec3 c=mix(vec3(.09,.25,.4),vec3(.012,.03,.12),smoothstep(0.,.75,up));
   c=mix(c,vec3(.004,.01,.05),smoothstep(.6,1.4,up));
   // A green curtain of light, slow as breath.
-  float fold=.5+.13*sin(a*2.3+.11*clock)+.05*sin(a*6.1-.17*clock);
+  float fold=.5+.13*sin(a*2.+.11*clock)+.05*sin(a*6.-.17*clock);
   float veil=smoothstep(fold,fold+.05,up)*exp(-4.5*max(0.,up-fold));
-  c+=vec3(.05,.42,.3)*veil*(.5+.3*sin(a*21.+.4*clock+4.*up))*smoothstep(1.9,.4,abs(a));
-  vec2 g=vec2(a*24.,asin(clamp(d.y,-1.,1.))*24.),cell=floor(g);
+  c+=vec3(.05,.42,.3)*veil*(.5+.3*sin(a*21.+.4*clock+4.*up))*(.4+.6*smoothstep(1.9,.4,abs(a)));
+  vec2 g=vec2(a*24.19155,asin(clamp(d.y,-1.,1.))*24.),cell=floor(g);
   float s=hash(cell);
   vec2 q=fract(g)-.5-.6*(vec2(hash(cell+7.),hash(cell+13.))-.5);
   c+=vec3(.85,.92,1.)*step(.72,s)*exp(-dot(q,q)*260.)*(.6+.4*sin(clock*(.8+s)+90.*s))*smoothstep(.2,.45,up);
   vec3 moon=normalize(vec3(-.42,.42,-1.));
   float m=dot(d,moon);
-  c+=vec3(1.,.93,.76)*(1.5*smoothstep(.9966,.9972,m)+.18*exp((m-1.)*90.));
+  c+=vec3(1.,.93,.76)*(.16*exp((m-1.)*90.)+.3*exp((m-1.)*700.));
+  if(m>.99){
+    vec3 right=normalize(cross(vec3(0.,1.,0.),-moon)),top=cross(-moon,right);
+    vec2 q=vec2(dot(d,right),dot(d,top))/.093;
+    // His head leans a little.
+    q=mat2(.985,-.174,.174,.985)*q;
+    c=mix(c,lunar(q),smoothstep(1.,.965,length(q)));
+  }
   for(int i=0;i<2;i++){
-    float f=float(i), h=.33-.1*f+.07*ridge(a*(1.+.3*f),2.+3.*f);
+    float f=float(i), h=.33-.1*f+.07*ridge(a,2.+3.7*f);
     float cap=smoothstep(.05+.03*sin(a*31.),.0,h-up);
     vec3 rock=mix(vec3(.05,.1,.21),vec3(.42,.55,.8),cap*(.55+.45*sin(a*23.+up*40.)))*(1.-.25*f);
     c=mix(c,rock,smoothstep(h+.004,h-.004,up));
@@ -200,7 +230,7 @@ void main(){
   c=mix(c,vec3(.17,.22,.4),smoothstep(.16,-.02,up)*.85);
   gl_FragColor=vec4(c,1.);
 }`,
-    { side: T.BackSide }
+    { side: T.BackSide },
   );
   return noCull(new T.SphereGeometry(radius, 64, 40, 0, TAU, 0, cut), m, -2);
 }

@@ -8,6 +8,7 @@ import { accents, noiseGLSL } from './shaders.js';
 import { lake, snowfall } from './weather.js';
 import { random, clamp, TAU, mix, smooth } from './random.js';
 import { inscription } from './inscription.js';
+import { framing as cardAt, playerInset } from './greetings.js';
 import { dreamGLSL, figures, omens } from './radio/dream.js';
 import { fir } from './greens.js';
 import { Lightdeer, Winding, lane } from './lightdeer.js';
@@ -80,7 +81,7 @@ export function wonder(w, names, body, options = {}) {
           : 'gl_FragColor=vec4(vTint*(exp(-r*9.)+.12*(1.-r)),vAlpha);'
       }
     }`,
-    solid ? { transparent: true, depthWrite: false } : additive
+    solid ? { transparent: true, depthWrite: false } : additive,
   );
   // Only gl_VertexID is read, so a draw range replaces the vertex buffer.
   const geometry = new T.BufferGeometry();
@@ -136,7 +137,30 @@ ${noiseGLSL}
 varying vec3 d;
 ${fieldsGLSL}
 uniform int veilRow;
-uniform float clock;
+uniform float clock,aurora;
+uniform vec4 strike;
+// One sheet of northern light: a sharp lower hem that wanders, and rays that
+// stand on it.
+vec3 sheet(vec2 way,float up,float foot,float k,float t){
+  vec2 p=way*k;
+  float fold=noise(p*1.3+vec2(t,-.6*t))+.5*noise(p*3.1-vec2(.8*t,t));
+  float over=up-foot-.17*(fold-.75);
+  float ray=noise(way*k*17.+vec2(2.*t,-t))*.65+noise(way*k*43.-vec2(t,3.*t))*.35;
+  float band=.3+.7*smoothstep(.15,.9,noise(p*.9+vec2(-.7*t,.4*t)+7.));
+  float veil=smoothstep(-.035,.05,over)*exp(-max(0.,over)*mix(9.,3.6,ray))*(.25+1.1*ray*ray);
+  vec3 c=mix(vec3(.05,.85,.42),vec3(.05,.42,.62),smoothstep(.02,.2,over));
+  c=mix(c,vec3(.5,.13,.62),smoothstep(.13,.42,over));
+  return c*veil*band;
+}
+// Stars in the squares of a net, each away from the edge of its own.
+vec3 stars(vec2 p,float rare){
+  vec2 id=floor(p),q=fract(p)-.5;
+  float s=hash21(id);
+  q-=.6*(vec2(hash21(id+3.7),hash21(id+9.1))-.5);
+  float r=dot(q,q);
+  float on=smoothstep(rare,1.,s)*(.75+.25*sin(clock*(.7+s)+90.*s));
+  return mix(vec3(.62,.78,1.),vec3(1.,.85,.66),step(.8,fract(s*57.)))*on*(1.9*exp(-r*900.)+.07*exp(-r*60.));
+}
 void main(){
   vec3 n=normalize(d);
   vec2 uv=vec2(atan(n.z,n.x),asin(clamp(n.y,-1.,1.)));
@@ -154,14 +178,27 @@ void main(){
   c=c*1.5+mix(vec3(.012,.05,.075),vec3(.004,.009,.03),smoothstep(0.,.42,up))*(1.+.5*v);
   // Quiet curtains over the woods, so that no part of the sky is only dark.
   float curtain=smoothstep(.07,.2+.1*fold.y,up)*exp(-up*3.2)*clamp(.5+.6*fold.w,0.,1.)*(.55+.45*ray.y);
-  c+=curtain*mix(vec3(.012,.2,.15),vec3(.11,.05,.2),smoothstep(.15,.5,up+.12*ray.x));
+  c+=.6*curtain*mix(vec3(.012,.2,.15),vec3(.11,.05,.2),smoothstep(.15,.5,up+.12*ray.x));
+  vec2 way=normalize(n.xz+1e-5);
+  // The milky way, and more stars in it than beside it.
+  float across=dot(n,normalize(vec3(.62,.5,-.4)));
+  float dust=fbm(n.xz*5.+n.y*4.);
+  float milk=exp(-across*across*26.)*smoothstep(.05,.3,up);
+  c+=milk*mix(vec3(.02,.035,.075),vec3(.1,.085,.12),dust)*(.3+1.3*dust*dust);
+  vec2 net=vec2(uv.x*24.19155,uv.y*25.);
+  c+=(stars(net,.72-.2*milk)+.8*stars(net*2.+.5,.8-.3*milk))*smoothstep(.06,.24,up);
+  vec3 lights=sheet(way,up,.17,1.,.05*clock)+.75*sheet(way.yx,up,.3,1.35,.04*clock+4.);
+  c+=lights*aurora*(1.+.3*strike.y);
   gl_FragColor=vec4(c,1.);
 }
 `;
 
-function* hall(w, rng, control) {
+function* hall(w, rng, control, aurora) {
   const b = new Parts(w, w.seed ^ 713);
-  const mat = shader(w.uniforms, stageVertex, stageFragment, { side: T.BackSide, depthWrite: false });
+  const mat = shader({ ...w.uniforms, aurora }, stageVertex, stageFragment, {
+    side: T.BackSide,
+    depthWrite: false,
+  });
   w.scene.add(noCull(new T.SphereGeometry(1, 36, 26), mat, 11));
   for (let i = 0; i < 900; i++) {
     const site = w.models.nets.village.sample(rng, 0.2);
@@ -176,7 +213,7 @@ function* hall(w, rng, control) {
       i % 6 ? 0xa9c4ff : 0xffd6a0,
       1.1 + 0.5 * site[2],
       a + 103 * rng(),
-      i % 23 === 0 ? 0.84 : 0
+      i % 23 === 0 ? 0.84 : 0,
     );
   }
   // A frozen pond in the woods. The trees stand all around it.
@@ -209,7 +246,7 @@ function* hall(w, rng, control) {
   const pixels = uniform(1080);
   const lights = new T.Points(
     grove,
-    shader({ ...w.uniforms, ...control, pixels }, groveVertex, sparkFragment, additive)
+    shader({ ...w.uniforms, ...control, pixels }, groveVertex, sparkFragment, additive),
   );
   lights.frustumCulled = false;
   lights.renderOrder = 4;
@@ -233,7 +270,7 @@ function* hall(w, rng, control) {
       i % 5 === 0 ? ICE : CANDLE,
       0.45 + 0.8 * rng(),
       rng() * 60,
-      i % 15 === 0 ? 0.817 : 0
+      i % 15 === 0 ? 0.817 : 0,
     );
   }
   yield;
@@ -251,7 +288,7 @@ function* hall(w, rng, control) {
       CANDLE,
       1.348,
       k * 0.276,
-      k % 9 === 0 ? 1 : 0
+      k % 9 === 0 ? 1 : 0,
     );
   }
   crown.glow(0, 0, 0.031, 3.486, 0xff8f20, 1.096, 0, 0.819);
@@ -287,7 +324,8 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     moods: uniform(null),
     shine: uniform(0),
   };
-  const wave = uniform(0);
+  const wave = uniform(0),
+    aurora = uniform(0.5);
   yield;
   const runner = new Lightdeer(w);
   yield;
@@ -302,7 +340,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
   const shake = powder(w, own, seed);
   pools(w, own);
   yield;
-  const topper = yield* hall(w, rng, { moods: controls.moods, wave });
+  const topper = yield* hall(w, rng, { moods: controls.moods, wave }, aurora);
   yield;
   const ice = lake(w, { level: 0, z: 0, depth: 130, waves: 0.282, tint: 0x040a1c, samples: 4 });
   w.mirrorScale = 0.6;
@@ -335,6 +373,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
   };
   w.begin();
   let offset = 0,
+    drift = [0, 0, 0], // of the camera round the dance: before a step, after it, pace
     spin = 0,
     mood = (Math.floor(rng() * 3) * TAU) / 3,
     pause = 0,
@@ -350,7 +389,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
   });
   const hint = omens(
     { uniforms: w.uniforms, simulations: w.simulations, meter: { response: { punch } } },
-    { rest: 75, first: 30 }
+    { rest: 75, first: 30 },
   );
   let seen = 0,
     settle = -1; // seconds since the tree began to turn towards its course
@@ -364,6 +403,9 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     winding.step(dt, air);
     wave.value = winding.stands ? wave.value + dt : 0;
     const age = t - start;
+    const going = !procession.awake && settle < 0 && age > duration + 1;
+    drift[2] += ((going ? (still ? 0.01 : 0.05) * path : 0) - drift[2]) * (1 - Math.exp(-dt));
+    drift = [drift[1], drift[1] + dt * drift[2], drift[2]];
     if (procession.sprung === Infinity && age > 0.27 * duration && (air.accent.fresh || age > 0.3 * duration))
       procession.sprout(t);
     if (procession.awake) pause = 0;
@@ -396,7 +438,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
         t,
         0.747 + 0.273 * air.pulse,
         air.accent.fresh ? 0.5 + air.accent.code[9] * 0.477 : clamp(0.5 + p[3] * 0.56),
-        0.437 + 0.226 * p[1] + 0.217 * air.level
+        0.437 + 0.226 * p[1] + 0.217 * air.level,
       );
       cursor = (cursor + 1) % waves.length;
       wait = 1.096 + 2.56 * rng();
@@ -407,7 +449,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     else {
       // The tree comes to rest facing the way he will go.
       if (!settle) {
-        const back = procession.aim(!still && hint.value.z > seen);
+        const back = procession.aim(!still && hint.value.z > seen, view(age) + drift[1]);
         spin += back;
         was.spin += back;
         seen = hint.value.z;
@@ -424,8 +466,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
   const view = (age) =>
     stand -
     (still ? 0.3 : 1.15) * path * (1 - smooth(0, 0.36 * duration, age)) ** 1.5 +
-    0.1 * Math.sin(0.13 * age + framing[0]) +
-    (still ? 0.01 : 0.05) * path * Math.max(0, age - duration - 1);
+    0.1 * Math.sin(0.13 * age + framing[0]);
   // The crown moves across the picture as the camera circles. A song title
   // keeps to the wider piece of sky beside it.
   const crown = new T.Vector3(),
@@ -459,10 +500,11 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
       winding.begin(mood);
       was.phase = '';
       entering = false;
+      drift = [0, 0, 0];
       pause = tired = wave.value = 0;
       settle = -1;
     }
-    const a = view(age);
+    const a = view(age) + mix(drift[0], drift[1], fraction);
     const q = clamp(age / duration);
     const lens = w.take.shot;
     great.grown = winding.stands ? 1 : mix(0.24, 1, smooth(-0.05, 0.95, winding.h));
@@ -477,15 +519,41 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
       high = procession.height(t);
     const portrait = w.camera.aspect < 1.21;
     // The whole tree on his head must stay in the picture.
-    const tall = Math.max(0, great.star.y + 0.7 * great.open - great.y - 8.6) + 1.4 * great.kneel;
-    const full = (portrait ? Math.max(20.43, 12.6 / w.camera.aspect) : 16.6) + 0.7 * lens[6] + 1.5 * tall;
-    const r = mix(8.3 + 0.8 * framing[2], full + 1.7 * up, wide) + 1.15 * high;
-    const eye = mix(1.9 + 0.5 * framing[1], mix(3.3 + 0.9 * framing[4], 2.5, up), wide) + 0.1 * high;
-    const focus = mix(1.75, 3.5 + 0.45 * up, wide) + 0.42 * high + 0.42 * tall;
+    const tall = Math.max(0, great.top - great.y - 8.35) + 1.4 * great.kneel;
+    const full =
+      (portrait ? Math.max(20.43, 12.6 / w.camera.aspect) : 16.6) +
+      0.7 * lens[6] +
+      1.5 * tall +
+      (portrait ? 0 : procession.many > 5 ? 1.5 : 0.4) * procession.room(t);
     const [x, z] = procession.focus(t);
+    // Never back into the woods on the shore.
+    const shore = 23.4 - x * Math.sin(a) - z * Math.cos(a);
+    const r = Math.min(shore, mix(8.3 + 0.8 * framing[2], full + 1.7 * up, wide) + 1.6 * high);
+    const eye = mix(1.9 + 0.5 * framing[1], mix(3.3 + 0.9 * framing[4], 2.5, up), wide) + 0.1 * high;
+    const focus = mix(1.75, 3.5 + 0.45 * up, wide) + 0.56 * high + 0.42 * tall;
     w.clarity.value = clamp((4.9 - eye) / 4);
     w.look([x + r * Math.sin(a), eye, z + r * Math.cos(a)], [x, focus, z], 42.3 + 0.7 * framing[11]);
-    w.titleState = title?.(t, q, side);
+    // The words stand in the sky, clear of everything that stands on the ice.
+    const inset = playerInset(w.viewer),
+      aspect = w.camera.aspect;
+    const card = aspect < 1.21 ? undefined : { ...cardAt(aspect, side, inset), y: inset ? 0.55 : 0.61 };
+    w.titleState = title?.(t, q, side, card);
+    if (card) {
+      // The young ones need the same half of the picture as the words.
+      const share = side * (w.titleState?.balance ?? 0),
+        room = procession.wing * procession.room(t);
+      const shift = Math.abs(room) > Math.abs(share) ? room : share;
+      w.camera.setViewOffset(
+        1000 * aspect,
+        1000,
+        Math.abs(card.shiftX) * shift * 1000 * aspect,
+        0,
+        1000 * aspect,
+        1000,
+      );
+    }
+    // Most light in the sky over the empty lake, and again when he stands up.
+    aurora.value = 0.38 + 0.52 * (1 - smooth(0.12, 0.34, q)) + 0.4 * up;
     winding.show(fraction, was, great);
     topper.position.copy(great.star);
     // He is swallowed by the light he runs into.
@@ -493,14 +561,14 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     topper.rotation.y = a + 0.315 * Math.sin(offset);
     topper.rotation.x = 0.054 * Math.cos(offset * 1.729) + 0.47 * Math.atan2(8 - eye, r);
     topper.scale.setScalar(
-      winding.star * (0.946 + 0.043 * Math.sin(offset * 3.2) + w.air.pulse * 0.041 + 0.55 * flare)
+      winding.star * (0.946 + 0.043 * Math.sin(offset * 3.2) + w.air.pulse * 0.041 + 0.55 * flare),
     );
     topper.visible = winding.star > 0.01;
     const share = tones.map((_, k) => smooth(-0.27, 0.81, Math.cos(winding.moods.y - (k * TAU) / 3)));
     const sum = share[0] + share[1] + share[2] || 1;
     const lit = winding.stands ? 1 : 0.1 + 0.9 * clamp(winding.h);
     own.glowing.value.setRGB(
-      ...[0, 1, 2].map((c) => (lit * tones.reduce((v, tone, k) => v + tone[c] * share[k], 0)) / sum)
+      ...[0, 1, 2].map((c) => (lit * tones.reduce((v, tone, k) => v + tone[c] * share[k], 0)) / sum),
     );
     controls.shine.value = w.air.sparkle;
   });

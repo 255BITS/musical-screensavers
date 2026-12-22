@@ -207,30 +207,52 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
         c.strokeStyle = i % 3 ? '#c79a58' : '#8fa860';
         c.stroke();
       }
-      oval(0, 0, 0.45, 0.45, '#efe6d0');
-      const mid_ = dresses[(cache.first + tale.dress) % dresses.length][1];
-      for (const s of [-1, 1]) {
+      oval(0, 0, 0.45, 0.45, '#5a3a1a');
+      for (let i = 0; i < 26; i++) {
+        c.beginPath();
+        c.arc(0, 0, 0.1 + 0.33 * ((i * 0.618) % 1), i * 2.4, i * 2.4 + 1.3);
+        c.strokeStyle = i % 2 ? '#a87a3e' : '#c79a58';
+        c.stroke();
+      }
+      for (let n = 0; n < 3; n++) {
+        const x = 0.2 * (n - 1),
+          y = n === 1 ? -0.12 : 0.08;
         if (!hatched) {
-          at(0.17 * s, 0.03 * s, 0.4 * s, 1, () => {
-            oval(0, 0, 0.15, 0.21, '#d6d2c6');
-            oval(-0.015, -0.02, 0.125, 0.18, '#fffdf6');
+          at(0.8 * x, y, 0.9 * (n - 1) + 0.4, 1, () => {
+            oval(0, 0, 0.11, 0.15, '#8fd6d2');
+            oval(-0.02, -0.03, 0.07, 0.1, '#b4ebe4');
+            for (let i = 0; i < 16; i++) {
+              const r = 0.09 * Math.sqrt((i + 0.5) / 16);
+              oval(
+                r * cos(2.4 * i + n),
+                1.35 * r * sin(2.4 * i + n),
+                0.006 + 0.004 * (i % 3),
+                0.009,
+                '#5a3322',
+              );
+            }
           });
           continue;
         }
-        // Two small heads side by side, beaks up over the rim.
-        at(0.17 * s, 0.05, 0.25 * s + 0.12 * sin(1.3 * t + s), 1, () => {
-          const gape = 0.02 + 0.02 * sin(2.1 * t + 2 * s);
-          oval(0, 0.06, 0.13, 0.17, mid_);
-          oval(0, -0.05, 0.1, 0.11, mid_);
-          for (let i = 0; i < 9; i++)
-            oval(0.07 * cos(i * 2.4), 0.1 + 0.1 * sin(i * 2.4), 0.02, 0.03, '#fff3d8');
+        // Three small blue heads, beaks up over the rim.
+        at(x, y, 0.35 * (n - 1) + 0.12 * sin(1.3 * t + n), 1, () => {
+          const gape = 0.02 + 0.025 * (1 + sin(2.1 * t + 2 * n));
+          oval(0, 0.05, 0.12, 0.13, '#2f86c8');
+          oval(0, -0.04, 0.105, 0.105, '#1f66b4');
+          shape(() => {
+            c.moveTo(-0.05, -0.11);
+            c.lineTo(-gape, -0.23);
+            c.lineTo(gape, -0.23);
+            c.lineTo(0.05, -0.11);
+          }, '#e0482c');
           for (const e of [-1, 1]) {
             shape(() => {
-              c.moveTo(0.035 * e, -0.13);
-              c.lineTo(gape * e, -0.3);
-              c.lineTo(0, -0.14);
-            }, '#e88b34');
-            oval(0.085 * e, -0.07, 0.022, 0.026, '#120c08');
+              c.moveTo(0.055 * e, -0.11);
+              c.lineTo(gape * e, -0.25);
+              c.lineTo(0.2 * gape * e, -0.12);
+            }, '#ffc233');
+            oval(0.075 * e, -0.06, 0.032, 0.034, '#f4ead0');
+            oval(0.08 * e, -0.065, 0.021, 0.023, '#120c08');
           }
         });
       }
@@ -247,15 +269,15 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
     const gone = smooth(0.3, 0.7, loose[j]) * (j === tale.hero ? 1 - sits : 1);
     if (!gone) continue;
     at(0, 0, place(0, j), 1, () => {
-      c.globalAlpha = 0.5 * gone * (1 - seen);
-      shape(
-        () => {
+      c.globalAlpha = 0.2 * gone * (1 - seen);
+      // One tongue inside the other, so that the edge is soft.
+      const glow = gradient(0, 0, 5.4, 0, '#ffe2a0', '#ffb84a88', '#ffb84a00');
+      for (let n = 1; n < 5; n++)
+        shape(() => {
           c.moveTo(0, 0);
-          c.lineTo(6, -1.9);
-          c.lineTo(6, 1.9);
-        },
-        gradient(0, 0, 6, 0, '#ffe9b0', '#ffb84a88', '#ffb84a00'),
-      );
+          c.bezierCurveTo(1.4, -0.52 * n, 5.4, -0.72 * n, 5.4, 0);
+          c.bezierCurveTo(5.4, 0.72 * n, 1.4, 0.52 * n, 0, 0);
+        }, glow);
       c.globalAlpha = 1;
     });
   }

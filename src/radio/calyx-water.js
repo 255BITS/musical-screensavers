@@ -97,10 +97,14 @@ export function water(w, flat) {
       // The light falls through the gaps and lies on the water.
       float d=length(k);
       vec3 lamp=lampAt(vec3(k.x,water,k.y));
-      float beam=leak(k);
-      vec3 pool=lamp*(vec3(.02,.034,.034)+(.4-.28*heart.y)*beam*(.45+.9*fbm(k*1.7+.12*clock+flow.xy)));
-      pool*=smoothstep(.7,2.,d)*mix(vec3(1.),vec3(1.12,.82,.5),beam);
-      vec3 c=deep+pool+seen*(.34+.62*graze)*mix(vec3(.8,.95,1.),vec3(1.),graze);
+      float beam=spill(k+slope*1.6)*(1.-.45*heart.y);
+      // Thin bright lines where the waves gather it.
+      float net=1.-abs(2.*noise(k*2.3+1.4*slope+vec2(.2*clock,-.13*clock))-1.);
+      net=pow(net,7.)*(.35+.65*b);
+      vec3 pool=lamp*vec3(.02,.034,.034)*smoothstep(.7,2.,d);
+      pool+=beam*heart.x*mix(vec3(.62,.2,.012)*(.35+.65*beam),vec3(1.5,.74,.17),.12*a+.8*net);
+      // Gold does not mix with blue: where it is bright the water gives way.
+      vec3 c=pool+(deep+seen*(.34+.62*graze)*mix(vec3(.8,.95,1.),vec3(1.),graze))*mix(vec3(1.),vec3(.9,.6,.3),beam);
       // Each wave has a lit side.
       vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
       c+=vec3(.7,.8,1.)*.5*pow(sat(dot(reflect(ray,n),moonAt)),160.);
@@ -299,7 +303,7 @@ export function beams(w) {
       float smoke=.35+.95*fbm(at.xz*1.5+vec2(.13*clock,-.1*clock)+paint.z*2.);
       float far=smoothstep(0.,.1,paint.y)*pow(1.-paint.y,1.9);
       vec3 to=normalize(cameraPosition-at);
-      gl_FragColor=vec4(warm*heart.x,edge*smoke*far*alpha*${(1.7 / layers).toFixed(3)}*(.35+.65*smoothstep(0.,.25,abs(to.y))));
+      gl_FragColor=vec4(warm*heart.x,edge*smoke*far*alpha*${(0.55 / layers).toFixed(3)}*(.35+.65*smoothstep(0.,.25,abs(to.y))));
     `,
     },
   );
