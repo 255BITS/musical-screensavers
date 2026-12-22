@@ -1,9 +1,10 @@
 import { Vector4 } from 'three';
 import { scatter } from '../radio/stage.js';
 import { uniform } from '../world.js';
-import { apex } from './midnight-tower.js';
 
-export const radius = 5.5;
+// Where the clock of fire hangs, over the place of the town.
+export const apex = [0, 12.25, 1];
+export const radius = 4.35;
 const middle = apex.map((v) => v.toFixed(3)).join(',');
 
 // The face of a clock as wide as the town, in the fire of the shells: a rim
@@ -44,7 +45,7 @@ export function skyClock(w) {
       p.x+=.6*(dice.y-.5)*h;
       float spark=pow(.5+.5*sin(clock*(3.+5.*dice.y)+id),4.);
       paint=tint*(.45+1.1*spark+.8*strike.x);
-      size=.045+.03*dice.z;
+      size=.055+.035*dice.z;
       alpha=on*(1.-smoothstep(1.2,2.8,h));
     }`,
     { points: true, order: 21, code: 'uniform vec4 face;' },

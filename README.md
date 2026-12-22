@@ -98,10 +98,10 @@ Every other change of scene in the live show does something to the picture as a 
 | --- | --- |
 | Alchemy | The old picture runs through an hourglass as sand. The next one piles up at the bottom. |
 | Anamorph | The picture shatters. The pieces gather into a glass butterfly, show the next scene on their other side and fly apart into it. |
-| Cube | The picture is one side of a puzzle cube. Eight turns seem to scramble it, and the last one solves it into the next scene. |
+| Coin | Heads or tails. The picture is one side of a coin, flicked into the air. It spins on its edge until both worlds show at once, then falls with the next one up. |
 | Droste | The old picture holds a copy of itself, which holds the next one, without end. The nest twists into a spiral and you fall in. |
 | Knit | Somebody pulls the loose end. The picture comes undone row by row, and the same yarn knits the next one. |
-| Marble | The old world rolls up into a glass marble, bounces off the edge of the screen and comes to rest as the round subject of the new scene. |
+| Marble | The picture is the skin of a pond. A glass marble with the next world inside falls in, and the splash spreads that world over the water. |
 | Match | A moon covers the old subject. After the eclipse it turns out to be a glass ball with the next world inside. |
 | Mirror | Water rises over the picture and reflects the next world instead. Then the camera tips over the horizon. |
 | Mosaic | Pull back until the picture is one tile among thousands, all cut from the two live scenes. Together they are the next picture. |

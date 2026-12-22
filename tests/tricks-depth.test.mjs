@@ -4,7 +4,7 @@ import * as T from 'three';
 import { tricks, trickNames } from '../src/transitions/tricks/index.js';
 import { Landing } from '../src/transitions/tricks/landing.js';
 import { panes } from '../src/transitions/tricks/anamorph.js';
-import { build, solve } from '../src/transitions/tricks/cube.js';
+import { pose as toss } from '../src/transitions/tricks/coin.js';
 import { creases, pose, sheetOf } from '../src/transitions/tricks/crane.js';
 
 const area = (ring) =>
@@ -99,33 +99,34 @@ test('the bird has a neck, a tail and two equal wings of true length', () => {
   assert.ok(Math.abs(Math.hypot(...left) - 1) < 0.08);
 });
 
-test('the turns of the cube bring the whole new picture round, each piece in its place', () => {
-  const solved = solve(T);
-  const { page, sharp, normal, cubie } = build(T, solved).attributes;
-  const at = new T.Vector3(),
-    way = new T.Vector3();
-  const see = (move) => {
-    const count = [0, 0, 0];
-    // Every side of a cubie has 36 corners in 6 rows. One inner one speaks for it.
-    for (let i = 14; i < page.count; i += 36) {
-      if (page.getZ(i) === 2) continue;
-      const turn = solved.poses[move][cubie.getX(i)];
-      at.fromBufferAttribute(sharp, i).applyQuaternion(turn);
-      way.fromBufferAttribute(normal, i).applyQuaternion(turn);
-      if (way.x + way.y + way.z < 0) continue;
-      const kind = page.getZ(i);
-      count[kind]++;
-      if (kind !== (move ? 1 : 0)) continue;
-      const home = way.z > 0.5 ? [at.x, at.y] : way.y > 0.5 ? [at.x, -at.z] : [-at.z, at.y];
-      if (!move || move === solved.moved.length)
-        assert.ok(Math.hypot(home[0] - page.getX(i), home[1] - page.getY(i)) < 1e-5);
-    }
-    return count.slice(0, 2);
+test('the coin never cuts into the table, jumps nowhere, and ends upright with the new side up', () => {
+  const at = new T.Matrix4(),
+    step = new T.Matrix4();
+  const turned = (q, flick) => {
+    const p = toss(q, flick);
+    at.makeRotationY(p.way).multiply(step.makeRotationX(p.lean));
+    at.multiply(step.makeRotationZ(p.turn)).multiply(step.makeRotationY(p.own));
+    return { ...p, m: at.clone() };
   };
-  assert.deepEqual(see(0), [27, 0]);
-  assert.deepEqual(see(solved.moved.length), [0, 27]);
-  // On the way it is mixed all the time.
-  for (let i = 1; i < solved.moved.length; i++) assert.ok(Math.min(...see(i)) > 0);
+  for (const flick of [0.165, 0.19, 0.23]) {
+    let last = turned(0, flick);
+    for (let i = 1; i <= 8000; i++) {
+      const now = turned(i / 8000, flick);
+      const up = Math.abs(now.m.elements[5]);
+      assert.ok(now.y >= Math.sqrt(Math.max(0, 1 - up * up)) + 0.07 * up - 1e-3, `${i}`);
+      // Only the last snap is sudden, and it is small.
+      const leap = Math.max(...now.m.elements.map((v, k) => Math.abs(v - last.m.elements[k])));
+      assert.ok(leap < 0.13 && Math.abs(now.y - last.y) < 0.12, `${i} ${leap}`);
+      last = now;
+    }
+    // The old side is up at first, the new one at last, both the right way round.
+    const [a, b] = [0, 1].map((q) => turned(q, flick).m.elements);
+    for (const [e, way] of [
+      [a, -1],
+      [b, 1],
+    ])
+      assert.ok(Math.hypot(e[0] - way, e[5] - way, e[10] - 1) < 1e-9);
+  }
 });
 
 test('the show has twelve tricks, and some for people who want less motion', () => {
@@ -133,7 +134,7 @@ test('the show has twelve tricks, and some for people who want less motion', () 
   for (const name of trickNames) assert.equal(tricks[name].name, name);
   assert.deepEqual(
     trickNames.filter((name) => tricks[name].calm),
-    ['alchemy', 'cube', 'knit', 'origami', 'tablecloth', 'zip'],
+    ['alchemy', 'coin', 'knit', 'origami', 'tablecloth', 'zip'],
   );
 });
 

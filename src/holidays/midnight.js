@@ -1,21 +1,31 @@
 import { clamp, mix, random, smooth, TAU } from '../random.js';
+import { color } from '../world.js';
 import { lake } from '../weather.js';
 import { clockHands, countdown } from './calendar.js';
 import { lane } from './lane.js';
 import { city } from './midnight-city.js';
-import { radius, skyClock } from './midnight-dial.js';
-import { climbs, flock, follow, row } from './midnight-flock.js';
+import { apex, radius, skyClock } from './midnight-dial.js';
+import { launches } from './midnight-fire.js';
+import { isle } from './midnight-isle.js';
+import { flyingWindows, homing, storeys } from './midnight-panes.js';
+import { clockTower, floor, houses, layout, never, plan, stand, wait } from './midnight-plan.js';
 import { hues, night, shells } from './midnight-shells.js';
-import { apex, breaks, dial, stand, tower } from './midnight-tower.js';
+import { dial, tower } from './midnight-tower.js';
 import { frame, stage, titles } from './stage.js';
 
 const { sin, cos } = Math;
-const never = 1e9,
-  show = 11; // seconds of finale once the clock in the sky lets go
+const climb = 2.1, // a house, and the clock tower
+  climbLast = 3;
+const settled = homing + 1.4 * storeys + 0.3; // from the call home until all stand
+const rows = [
+  [3, 1, 4, 0, 5, 2, 6, 8, 7],
+  [3, 5, 1, 6, 2, 8, 0, 4, 7],
+];
 
-// The windows of the town count down. At midnight the clock tower takes off,
-// becomes the first firework, and the twelve strokes are twelve shells: a
-// clock across the whole sky, over its own reflection.
+// The windows of the town count down. At midnight the houses themselves are
+// the fireworks: one after another they take off and break into their own lit
+// windows, the clock tower last. The windows float on the harbor, write the
+// new year, and come home; the town is built of them again.
 export function midnight(models, seed, showTitle, edition) {
   const day = edition.phase === 'day';
   const w = stage(models, seed, edition, {
@@ -24,250 +34,218 @@ export function midnight(models, seed, showTitle, edition) {
     light: 0xf3bd86,
     dir: [0.34, 0.5, 0.8],
     fog: 0x0a0b1e,
-    fade: [24, 40],
+    fade: [70, 130],
     fields: { swell: 16 },
   });
   w.uniforms.villageRow = w.uniforms.skylineRow;
   w.titleHalo = 0.5;
   const rng = random(seed ^ 14078);
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const blocks = layout(w);
+  const course = plan(w, blocks);
+  const { flights, act: clocks } = course;
   const fire = shells(w);
   night(w);
-  const rocket = tower(w);
-  const muster = follow(w);
-  const town = city(w, rng);
+  const town = city(w, blocks);
+  const rocket = tower(w, town.land);
+  const towers = [...town.towers, rocket];
+  const burning = launches(w);
+  const lanterns = flyingWindows(w, blocks, town.panes, edition.year);
+  const float = isle(w, town.land);
   const face = skyClock(w);
-  lake(w, { level: 0, z: 8, depth: 38, waves: 0.8, tint: 0x02040b, gleam: 1.75 });
+  lake(w, { level: 0, z: -2, width: 170, depth: 126, waves: 0.8, tint: 0x02040b, gleam: 1.75 });
   w.clarity.value = 0.5;
   w.mirrorScale = 0.5;
   w.bloom = 0.2;
   w.exposure = 1.02;
 
-  const forced = MIDWINTER_QA && globalThis.midwinterOmen;
-  const golden = [1, 0.5, 0.11];
+  const forced = Boolean(MIDWINTER_QA && globalThis.midwinterOmen);
+  const inks = blocks.map((o) => [color(o.tint), color(0xffcf8a)]);
   let round = 0,
-    act = day ? 'rest' : 'count',
+    act = 'count',
     left = 9,
     ticked = 0, // when the last number came
     zero = never, // midnight
+    queue = [],
+    next = 0,
+    broken = 0, // which towers have burst, as bits
+    lastBurst = never,
+    broke = never, // when the clock tower bursts
     hours = 0,
     struck = 0,
     met = never, // when the hands meet
-    falls = never, // when the clock in the sky lets go
+    home = never, // when everything is called back
     rested = 0,
     wanted = false,
-    rare = Boolean(forced),
+    rare = forced,
     last = -9,
-    volley = 0,
-    finale = 0;
-  const say = { words: day ? null : '9', spell: day ? 0 : 1, dance: 0, all: 0, sleep: 0, tint: golden };
+    volley = 0;
+  const say = { words: null, spell: 0, dance: 0.4 };
   const cascade = (at) => w.models.nets.cascade.sample(rng, 0.22, at);
   const v = cascade();
+
+  // One of the last evenings of the old year ends for real.
+  const evening = (minute) =>
+    !day &&
+    w.date.getMonth() === 11 &&
+    w.date.getDate() === 31 &&
+    w.date.getHours() === 23 &&
+    w.date.getMinutes() >= minute;
 
   function count(t, n) {
     act = 'count';
     left = n;
     ticked = t;
     wanted = false;
-    zero = met = falls = never;
-    hours = 0;
     fire.clear();
   }
   function launch(t) {
     act = 'sky';
     zero = t;
-    hours = 0;
-    met = falls = never;
-    finale = 0;
+    queue = rare ? [] : rows[round % 2].slice();
+    next = day && round === 0 ? 0.8 : 0.25;
+    broken = hours = 0;
+    lastBurst = broke = met = home = never;
+    course.clear();
     fire.clear();
   }
-  // One of the last evenings of the old year ends for real.
-  const last5 = () =>
-    !day &&
-    w.date.getMonth() === 11 &&
-    w.date.getDate() === 31 &&
-    w.date.getHours() === 23 &&
-    w.date.getMinutes() > 56;
-
-  // Two fans of comets from the quay, the same on either side.
-  function fans(t, out, size, ink) {
-    for (const s of [-1, 1])
-      fire.fire(t, [s * out, 0.7, -10.2], {
-        size,
-        style: 5,
-        ink: ink % hues,
-        life: 2.7,
-        power: 0.6,
-        light: 0.25,
-      });
+  function rest(t) {
+    act = 'rest';
+    rested = t;
+    fire.clear();
+    course.clear();
+    broke = met = home = never;
+    zero = never;
   }
-  // One chord of the finale: low, middle and high at once, the high one double.
-  function chord(t, k) {
+
+  function leave(k, z) {
     cascade(v);
-    const s = k % 2 ? 1 : -1,
-      ink = k * 3 + round;
-    fans(t, [9.5, 14, 11.5][k % 3], 8.5 + v[0], ink + 1);
-    if (k % 4 === 0) {
-      fire.fire(t, apex, { size: 13, style: 2, ink: 7, life: 5.4, power: 1.15, light: 0.42 });
-      fire.fire(t, apex, { size: 7.5, style: 0, ink: ink + 2, life: 3, power: 1.1, light: 0.3 });
+    const reach = 3.2 + 0.26 * blocks[k].high;
+    let x = blocks[k].x * 0.95 + 0.9 * v[1];
+    // Leave the greeting its own half of the sky.
+    const edge = 1.2 - reach;
+    if ((w.caption > 0.05 || (day && round === 0)) && x > edge) x = edge - 0.2 * (x - edge);
+    const y = 12.4 + 0.8 * v[2] + (queue.length % 2 ? 0.8 : -0.8);
+    flights[k].set(z, z + wait + climb, x, Math.min(y, 17.8 - reach));
+  }
+  function burst(t, k) {
+    const f = flights[k];
+    if (k === clockTower) {
+      broke = t;
+      struck = t + 0.5;
+      fire.fire(t, apex, { size: 8.6, style: 2, ink: 7, life: 5.4, power: 1.1, light: 0.32 });
+      fire.fire(t, apex, { size: 6.4, style: 0, ink: 7, life: 3.2, power: 0.7, light: 0.32 });
       return;
     }
-    const at = [s * (7.5 + 2 * v[1]), 12 + 1.4 * v[2], -13];
-    fire.fire(t, at, { size: 9.6, style: 0, ink, life: 3.8, power: 1.1, light: 0.4 });
-    fire.fire(t, at, {
-      size: 5.4,
-      style: k % 3 === 0 ? 3 : 0,
-      ink: ink + 4,
-      life: 3.2,
-      power: 1.1,
-      light: 0.25,
-    });
-    fire.fire(t, [-s * (11.5 + 1.5 * v[3]), 7.4 + v[4], -14], {
-      size: 7,
+    lastBurst = t;
+    fire.fire(t, [f.z, f.w, 2.2], {
+      size: 3.9 + 0.28 * blocks[k].high,
       style: k % 3 === 1 ? 2 : 0,
-      ink: ink + 5,
-      life: 3.6,
-      light: 0.35,
+      ink: inks[k],
+      life: k % 3 === 1 ? 3.6 : 2.4,
+      power: 0.36,
+      light: 0.5,
     });
   }
 
-  function salvo(t, strong) {
-    cascade(v);
-    const calmer = w.caption > 0.05;
-    const side = volley++ % 2 ? 1 : -1;
-    const wide = calmer ? -5 - 6 * clamp(0.5 + 0.5 * v[4]) : side * (3 + 8 * clamp(0.5 + 0.5 * v[4]));
-    const style = volley % 5 === 3 ? 2 : volley % 7 === 5 ? 3 : volley % 3 === 1 ? 1 : 0;
-    fire.fire(t, [wide, 9.5 + 2.6 * v[5], -13 + 1.5 * v[1]], {
-      size: (style === 2 ? 8 : 6.4) + 1.1 * v[2] + 1.1 * strong,
-      style,
-      ink: Math.floor(clamp(0.5 + 0.5 * v[3], 0, 0.999) * hues),
-      life: style === 2 ? 4.4 : 2.7,
-      power: calmer ? 0.7 : 1,
-      light: 0.6,
-    });
-    if (volley % 3 === 0) fans(t, 11.5 + v[6], 6.6, volley);
+  function show(t, beat) {
+    const z = t - zero;
+    if (rare) {
+      if (home === never && z > 19) home = t;
+      // A few shells on either side keep the floating town company.
+      if (z > 6.5 && home === never && (t - last > 2.1 || (t - last > 1.5 && beat))) {
+        last = t;
+        cascade(v);
+        const s = volley++ % 2 && w.caption < 0.05 ? 1 : -1;
+        fire.fire(t, [s * (19 + 1.5 * v[1]), 18.5 + 2 * v[2], -9], {
+          size: 5 + v[3],
+          style: volley % 3,
+          ink: volley * 3 + round,
+          life: 3.2,
+          light: 0.5,
+        });
+      }
+      return;
+    }
+    if (queue.length && (z > next + 0.4 || (z > next && beat))) {
+      const first = queue.length === houses;
+      leave(queue.shift(), z);
+      next = z + (first ? 1.9 : calm ? 1.5 : 1.02);
+    }
+    // Everything is quiet for a moment, and only the clock is left.
+    if (!queue.length && flights[clockTower].x === never && home === never && z > next + wait + climb + 0.4)
+      flights[clockTower].set(z, z + wait + climbLast, apex[0], apex[1]);
+    for (let k = 0; k <= houses; k++)
+      if (!(broken & (1 << k)) && z >= flights[k].y) {
+        broken |= 1 << k;
+        burst(t, k);
+      }
+    if (t > broke + 0.7 && hours < 12 && t - struck > 0.23) {
+      struck = t;
+      const a = (TAU * ++hours) / 12;
+      fire.fire(t, [apex[0] + radius * sin(a), apex[1] + radius * cos(a), apex[2]], {
+        size: hours % 3 ? 1 : 1.35,
+        style: 4,
+        ink: hours % 3 ? 7 : 2,
+        life: 60,
+        power: 1.1,
+        slot: hours - 1,
+        light: 0.9,
+      });
+      if (hours === 12) met = t + 1.1;
+    }
+    if (home === never && t > met + 5.4) home = t;
   }
 
   w.simulations.push((dt, air, t) => {
     const beat = air.accent.fresh;
     const final = countdown(w.date);
-    if (final !== null) {
-      // The true last minute of the year.
-      act = 'final';
-      Object.assign(say, { words: String(final), spell: 1, dance: 0, all: 0, sleep: 0, tint: golden });
-      town.set(t, dt, say);
-      return;
-    }
-    if (t < 0.05 && day && w.date.getHours() === 0 && w.date.getMinutes() === 0) launch(t);
-    if (act === 'final') act = 'rest';
+    if (t < 0.05 && day) launch(t);
+    if (t < 0.05 && evening(58)) rest(t);
     if (act === 'count') {
       const gap = t - ticked;
-      if (gap > 1.12 || (gap > 0.78 && beat)) {
+      if (final !== null) rest(t);
+      else if (gap > 1.12 || (gap > 0.78 && beat)) {
         ticked = t;
-        if (--left === 0) {
-          round++;
-          launch(t);
-        }
+        if (--left === 0) launch(t);
       }
-      Object.assign(say, {
-        words: String(Math.max(left, 1)),
-        spell: 1,
-        dance: 0,
-        all: 0,
-        sleep: 0,
-        tint: golden,
-      });
+      Object.assign(say, { words: String(Math.max(left, 1)), spell: act === 'count' ? 1 : 0, dance: 0.3 });
     }
     if (act === 'sky') {
-      const z = t - zero;
-      say.sleep = z < breaks + 0.1 ? 1 : 0;
-      say.spell = say.dance = say.all = 0;
-      if (z > breaks + 0.3) say.all = 0.34;
-      if (z > 1) say.words = '';
-      if (z >= breaks && last < zero) {
-        last = t;
-        fire.fire(t, apex, { size: 11.5, style: 0, ink: 0, life: 3.4, power: 1.25, light: 0.55 });
-        fire.fire(t, apex, { size: 8.2, style: 0, ink: 6, life: 3, power: 1.2, light: 0.3 });
-        fire.fire(t, apex, { size: 9.5, style: 2, ink: 7, life: 5, power: 1, light: 0.4 });
-        struck = t + 0.75;
+      show(t, beat);
+      const year = rare && t - zero > 7 && t < home;
+      Object.assign(say, { words: year ? String(edition.year) : null, spell: Number(year), dance: 0.6 });
+      // The true last minute of the year needs its windows back.
+      if (final !== null && home === never) {
+        queue = [];
+        const busy = flights.reduce((m, f) => Math.max(m, f.y < never ? f.y : 0), 0);
+        if (t - zero > busy + 0.1) home = t;
       }
-      if (rare && z > breaks) {
-        // Every tower that follows breaks in its own colour.
-        while (hours < flock.length && z > flock[hours][2] + climbs) {
-          const [x, , , top] = flock[hours];
-          fire.fire(t, [x, top, row], {
-            size: 6.4,
-            style: hours % 3,
-            ink: hours * 3 + 1,
-            life: 3.6,
-            power: 1.2,
-          });
-          hours++;
-        }
-        if (met === never) met = zero + flock.at(-1)[2] + climbs + 0.6;
-        if (falls === never && t > met + 3.6) falls = t;
-      } else if (z > breaks + 1 && hours < 12 && ((beat && t - struck > 0.34) || t - struck > 0.62)) {
-        struck = t;
-        hours++;
-        const a = (TAU * hours) / 12,
-          big = hours % 3 === 0;
-        fire.fire(t, [apex[0] + radius * sin(a), apex[1] + radius * cos(a), apex[2]], {
-          size: big ? 2.25 : 1.75,
-          style: 4,
-          ink: hours === 12 ? 7 : (hours * 5 + round) % hues,
-          life: 60,
-          power: 1.15,
-          slot: hours - 1,
-          light: 1.5,
-        });
-        if (big) fans(t, 15 - hours * 0.7, 6 + hours * 0.2, hours);
-        if (hours === 12) met = t + 1.7;
-      }
-      if (t > met) {
-        // The year stands in the windows, and everybody is up.
-        Object.assign(say, {
-          words: String(edition.year),
-          spell: 1,
-          dance: 0.3,
-          all: 1,
-          tint: [1, 0.58, 0.2],
-        });
-        if (falls === never && !rare && t > met + 4.4) falls = t;
-        // The finale: chords at the sides while the clock hangs there, then
-        // the whole sky.
-        const gap = t - last;
-        if (t < falls + show - 1.5 && (gap > 1.45 || (gap > 1.05 && beat))) {
-          last = t;
-          if (t < falls) {
-            const s = ++volley % 2 ? 1 : -1;
-            cascade(v);
-            fire.fire(t, [s * (12 + 1.5 * v[1]), 7.4 + 1.6 * v[2], -13], {
-              size: 5.8 + 0.6 * v[4],
-              style: volley % 3 === 0 ? 2 : 0,
-              ink: volley,
-              life: 2.9,
-              light: 0.6,
-            });
-            fans(t, 13.5, 6.5, volley);
-          } else chord(t, finale++);
-        }
-      }
-      if (t > falls + show) {
-        act = 'rest';
-        rested = t;
+      if (t > home + (rare ? 6.6 : settled)) {
+        rest(t);
+        round++;
+        rare = forced || round % 3 === 2;
       }
     } else if (act === 'rest') {
       const age = t - rested;
-      Object.assign(say, { words: null, spell: Math.max(0, 1 - 0.3 * age), dance: 1, all: 0.25, sleep: 0 });
-      if (beat && t - last > (calm ? 3 : 1.25) - 0.5 * air.level) {
+      Object.assign(say, { words: null, spell: 0, dance: 1 });
+      // The far shore has a party of its own.
+      if (final === null && t - last > 1.9 - 0.5 * air.level && beat) {
         last = t;
-        salvo(t, air.accent.strength);
+        cascade(v);
+        volley++;
+        fire.fire(t, [(w.caption > 0.05 || volley % 3 === 0 ? -31 : 22) + 6 * v[1], 16.5 + 2.5 * v[2], -44], {
+          size: 5.5 + v[3],
+          style: volley % 3,
+          ink: volley * 3 + round,
+          life: 2.8,
+          power: 0.8,
+          light: 0.35,
+        });
       }
-      if (!last5() && ((wanted && age > (day ? 17 : 8)) || age > 21)) {
-        rare = Boolean(forced) || !rare;
-        count(t, 10);
-      }
+      if (final === null && !evening(57) && ((wanted && age > (day ? 13 : 8)) || age > 17)) count(t, 10);
     }
+    if (final !== null) Object.assign(say, { words: String(final), spell: 1, dance: 0.3 });
     town.set(t, dt, say);
   });
 
@@ -289,13 +267,13 @@ export function midnight(models, seed, showTitle, edition) {
           ['Counting', 'the Stars'],
         ],
     {
-      y: 0.735,
-      width: 0.372,
+      y: 0.775,
+      width: 0.345,
       ready: () => {
         wanted = true;
         // On the day itself the wish belongs to the party, not to the count.
         return (
-          act === 'final' ||
+          countdown(w.date) !== null ||
           (day ? act === 'rest' && w.uniforms.clock.value - rested < 3 : act === 'count' && left > 7)
         );
       },
@@ -303,54 +281,118 @@ export function midnight(models, seed, showTitle, edition) {
   );
   w.perch = lane(w, { at: 0.16, tall: 0.115 });
 
-  let near = 0;
+  const at = [0, 0, 0],
+    ahead = [0, 0, 0],
+    shot = [0, 0, 0];
+  const toward = (x, y, dist, k) => {
+    shot[0] = mix(shot[0], x, k);
+    shot[1] = mix(shot[1], y, k);
+    shot[2] = mix(shot[2], dist, k);
+  };
+  // How far the island has risen, and how hard its engines burn.
+  function flight(z, back) {
+    const up = smooth(1.8, 7.6, z),
+      down = smooth(0.2, 5.6, back);
+    return [
+      7.1 * up * (1 - down),
+      smooth(0.2, 1.6, z) * (1 - 0.55 * smooth(6, 9, z)) * smooth(5.7, 4.6, back),
+    ];
+  }
   w.updates.push((t) => {
     const a = w.movement.pose;
     write(t);
-    const z = act === 'sky' ? t - zero : -1;
-    const built = act === 'sky' ? clamp((t - falls - show + 3) / 3.4) : 1;
+    const z = act === 'sky' ? t - zero : -1,
+      back = act === 'sky' && t > home ? t - home : -99;
+    const lifted = rare && z > 0;
+    const [rise, burn] = lifted ? flight(z, back) : [0, 0];
+    clocks.set(z, !rare && broke < never ? t - broke - 1.6 : -99, rare ? -99 : back, rise);
+    burning();
+    lanterns();
+    town.land.position.y = rise + (rise > 0 && !calm ? 0.12 * smooth(3, 7, rise) * sin(0.9 * t) : 0);
+    clocks.w = town.land.position.y;
+    float(burn, smooth(0.05, 0.6, rise) * (1 - 0.6 * smooth(9, 17, z)), burn * smooth(6, 0.5, rise));
+
     // The hands race to twelve while the windows count, then tell the time.
     const turns = clockHands(w.date);
     if (act === 'count') {
-      const pace = clamp(t - ticked);
-      const still = left - smooth(0.05, 0.6, pace) + 1;
-      const togo = Math.max(0, still);
-      turns[1] = (-TAU * togo) / 60;
+      const still = Math.max(0, left - smooth(0.05, 0.6, clamp(t - ticked)) + 1);
+      turns[1] = (-TAU * still) / 60;
       turns[0] = turns[1] / 12;
-      turns[2] = -TAU * togo;
-    } else if (z >= 0 && z < breaks) turns.fill(0);
-    const strain = act === 'count' ? smooth(3, 0, left) : 0;
-    const at = rocket.pose(t, z, built, turns, strain);
-    const burning = z > 0 && z < breaks;
-    fire.torch.at.set(at[0], Math.max(0.5, at[1] - 0.6), at[2] + 1.4, burning ? 1.5 * Math.min(1, 3 * z) : 0);
-    if (falls < t) fire.letGo.value = t - falls + 0.001;
+      turns[2] = -TAU * still;
+    } else if (z >= 0 && back < 0) turns.fill(0);
+    rocket.turn(turns);
 
-    const swept = smooth(met - 1.4, met, t);
+    for (const torch of fire.torches) torch.w = 0;
+    let lamp = 0;
+    for (let k = 0; k <= houses; k++) {
+      const { group, own, high, glows } = towers[k],
+        f = flights[k];
+      const gone = z >= f.y,
+        standing = floor + (high * (back - homing)) / storeys;
+      group.visible = !gone || back > homing;
+      own.x = gone && back < settled - 0.2 ? standing : 40;
+      own.y = gone ? 0 : smooth(0, 0.9, z - f.x);
+      for (const g of glows) g.visible = own.x > 30;
+      const flying = z > f.x && !gone;
+      const s = course.way(k, flying ? z : -9, at);
+      course.way(k, flying ? z + 0.05 : -9, ahead);
+      const shake = flying && !calm ? 0.022 * smooth(0, 0.6, z - f.x) * (1 - s) : 0;
+      group.position.set(at[0] + shake * sin(71 * t + k), at[1], at[2]);
+      group.rotation.z =
+        s > 0
+          ? clamp(-0.45 * Math.atan2(ahead[0] - at[0], ahead[1] - at[1] + 0.03), -0.32, 0.32) *
+            smooth(0.2, 0.6, s)
+          : 0;
+      if (flying && lamp < 3)
+        fire.torches[lamp++].set(
+          at[0],
+          Math.max(0.6, at[1] - 0.7),
+          at[2] + 2,
+          1.15 * smooth(0, 0.8, z - f.x),
+        );
+    }
+    if (burn > 0)
+      for (const [i, x] of [-7, 0, 7].entries())
+        fire.torches[i].set(x, Math.max(0.5, rise - 5.5), 2.5, 0.85 * burn);
+    fire.letGo.value = back > 0 && !rare ? back : 0;
+
+    const swept = smooth(met - 1.1, met, t);
     const settle = t > met ? 0.05 * Math.exp(-4 * (t - met)) * sin(19 * (t - met)) : 0;
-    const seen = act === 'sky' && !rare ? hours + (hours < 12 ? smooth(0, 0.3, t - struck) - 1 : 0) : 0;
     face.set(
-      seen,
+      act === 'sky' && !rare && back < 4
+        ? hours + (hours && hours < 12 ? smooth(0, 0.2, t - struck) - 1 : 0)
+        : 0,
       -0.78 * (1 - swept * swept) + settle,
       1.95 * (1 - swept) - settle,
-      Math.max(0, fire.letGo.value),
+      Math.max(0, back),
     );
-    if (t > falls + 4) face.x = 0;
-    muster.set(Number(rare && act === 'sky'), built);
 
-    // One slow breath back when it goes up, so that the sky and its mirror fit.
-    const wide =
-      act === 'sky' ? smooth(0.35, 3.3, z) * (1 - smooth(falls + show - 3.4, falls + show + 0.6, t)) : 0;
-    near = wide;
+    // Close to the first that goes, close to the last, and wide in between.
+    const wide = z < 0 ? 0 : smooth(rare ? 0.8 : 2, rare ? 6.5 : 5, z) * (1 - smooth(1.4, 6.2, back));
+    shot[0] = 0;
+    shot[1] = 5.1;
+    shot[2] = 36.5;
+    toward(0, rare ? 9.4 : 7.4, rare ? 54 : 45, wide);
+    if (!calm && !rare && z > 0) {
+      const f = flights[rows[round % 2][0]],
+        g = flights[clockTower].x;
+      const rising = clamp((z - f.x - wait) / climb);
+      toward(
+        -2 + 4.5 * w.caption,
+        4.9 + 3 * rising * rising,
+        26 + 5 * w.caption,
+        smooth(0, 1.5, z) * (1 - smooth(2.1, 4.8, z)),
+      );
+      toward(-6.6, 6.7, 29.5, smooth(g - 1.9, g + 0.4, z) * (1 - smooth(g + 1.5, g + 4.1, z)));
+    }
     const sway = calm ? 0.2 : 1;
-    const yaw = sway * (0.05 * a[4] + 0.03 * sin(t * 0.133)) * (1 - 0.5 * wide);
-    const dist = mix(19.4 + 0.7 * a[6], 21.5, wide);
-    const lift = mix(2.35 + 0.4 * a[5] * sway, 2.15, wide);
-    const kick = calm || !burning ? 0 : 0.035 * Math.exp(-0.9 * z);
+    const yaw = sway * (0.045 * a[4] + 0.025 * sin(t * 0.133));
+    const dist = shot[2] + 0.8 * a[6] * sway;
     frame(
       w,
-      [dist * sin(yaw) + kick * sin(83 * t), lift + kick * sin(97 * t), dist * cos(yaw)],
-      [0.25 * a[7] * sway, mix(4.15, 4.2, wide) + 0.12 * a[8] * sway, 0],
-      mix(33.4 + 0.5 * a[7], 47.5, wide),
+      [shot[0] + dist * sin(yaw), mix(2.5, 5.6, wide) + 0.4 * a[5] * sway, 1 + dist * cos(yaw)],
+      [shot[0] + 0.3 * a[7] * sway, shot[1] + 0.12 * a[8] * sway, 1],
+      27.6,
       0,
       1.619,
     );
@@ -358,8 +400,12 @@ export function midnight(models, seed, showTitle, edition) {
     w.aperture = 0;
   });
   w.hero = () =>
-    near > 0.6 && !rare
+    act === 'sky' && !rare && hours > 6
       ? { at: apex, radius: radius * 1.05, normal: [0, 0, 1] }
-      : { at: [stand[0], dial.y, 1.15], radius: dial.radius, normal: [0, 0, 1] };
+      : {
+          at: [stand[0], floor + dial.y + clocks.w, stand[2] + 0.95],
+          radius: dial.radius,
+          normal: [0, 0, 1],
+        };
   return w;
 }

@@ -1,29 +1,28 @@
 import * as T from 'three';
-import { Parts, RIGHT, brass, gold, parcel, star, wood } from '../craft.js';
+import { Parts, RIGHT, brass, gold, parcel, star, velvet, wood } from '../craft.js';
 import { TAU } from '../random.js';
 import { contacts } from '../shadows.js';
 import { additive, billboards, noCull, shader, uniform } from '../world.js';
 import { indoors, parlor, winterNight } from './parlor.js';
 
 const { sin, cos } = Math;
-const lacquer = wood(0xa3142a),
-  holly = wood(0x126055);
+const walnut = wood(0x4b261a),
+  inlay = wood(0x7a4527),
+  holly = wood(0x1d4a40);
 export const glass = { y: 3.7, radius: 9.6 };
-const top = -5.6; // of the table
+export const top = -5.6; // of the table
 
 // Once round the globe over everything that stands on the table: angle, how far
 // out, how high above the table, and how high the leap to the next one goes.
 const places = [
   [-0.55, 15, 0, 0],
-  [0.48, 15, 0, 2.9],
-  [0.8, 15.4, 1.8, 3.9],
-  [1.09, 16, 2.9, 4.2],
+  [0.62, 15, 0, 4.2],
+  [1.02, 15.8, 2.7, 4.6],
   [1.62, 16, 1.5, 2.6],
   [1.95, 14, 0, 0],
-  [4.02, 14, 0, 5.6],
-  [4.54, 16, 2.7, 5],
-  [4.84, 16, 4.4, 5.6],
-  [5.14, 16, 2.1, 4.8],
+  [4.02, 14, 0, 6],
+  [4.62, 15.6, 4.2, 6],
+  [5.15, 15, 0, 3.6],
 ];
 export const candles = [
   [1.355, 16, 1.7],
@@ -135,7 +134,7 @@ export function room(w) {
   parlor(w, home);
   const b = new Parts(home, w.seed ^ 0x610be);
   b.lathe(
-    lacquer,
+    walnut,
     0,
     0,
     0,
@@ -164,17 +163,17 @@ export function room(w) {
   for (let i = 0; i < 24; i++) {
     b.at(0, 0, 0, [0, (i * TAU) / 24, 0], () => {
       b.ball(gold, 0, -2.86, 9.86, 1.02, 0.86, 0.1, null, 20);
-      b.ball(i % 2 ? holly : lacquer, 0, -2.86, 9.9, 0.92, 0.76, 0.1, null, 20);
+      b.ball(i % 2 ? holly : inlay, 0, -2.86, 9.9, 0.92, 0.76, 0.1, null, 20);
       star(b, 0, -2.86, 10.06, 0.36, gold, false);
       b.lamp(1.29, -2.86, 9.86, 0.1, 0xffc46a, 2.2, 4, i);
     });
   }
   key(b);
   // The table, laid for the evening.
-  for (let k = 0; k < 10; k++)
-    b.box([0x6e3318, 0x7b3d1f, 0x633017][(k * 5) % 3], 0, top - 0.6, -13.4 + 5 * k, 90, 1, 4.94);
-  b.cyl(0xa3182c, 0, top - 0.06, 0, 19.6, 0.1, null, 96);
-  b.cyl(0xf1e4cd, 0, top - 0.04, 0, 18.7, 0.1, null, 96);
+  for (let k = 0; k < 13; k++)
+    b.box(wood([0x6e3a20, 0x794226, 0x64331c][(k * 5) % 3]), 0, top - 0.6, -13.4 + 5 * k, 90, 1, 4.94);
+  b.cyl(velvet(0x6d1a24), 0, top - 0.06, 0, 19.6, 0.1, null, 96);
+  b.cyl(velvet(0x1f4438), 0, top - 0.04, 0, 18.7, 0.1, null, 96);
   b.ring(gold, 0, top, 0, 17.9, 0.07, [RIGHT], 128);
   const shadows = [[0, top + 0.05, 0, 14.5, 13.6, 0.85]];
   const gift = (k, width, base, height, tint, ribbon) => {
@@ -182,14 +181,11 @@ export function room(w) {
     parcel(b, x, top + base, z, width, height, width * 0.86, tint, ribbon, places[k][0] + 0.2);
     if (!base) shadows.push([x, top + 0.05, z, width * 0.95, width * 0.8, 0.75]);
   };
-  gift(2, 3.6, 0, 1.55, 0x2a78ad, gold);
-  gift(3, 4, 0, 2.55, 0xb3172b, gold);
-  gift(7, 3.8, 0, 2.3, 0x0a6655, gold);
-  gift(8, 4.6, 0, 2.3, 0xb3172b, gold);
-  gift(8, 3.4, 2.3, 1.7, 0xf0dcae, wood(0xb3172b));
-  gift(9, 3.4, 0, 1.7, 0x2a78ad, gold);
+  gift(2, 4, 0, 2.35, 0x8f2230, gold);
+  gift(6, 4.8, 0, 2.3, 0x2d5a6b, gold);
+  gift(6, 3.4, 2.3, 1.6, 0xd9c49a, wood(0x8f2230));
   // Somebody was reading.
-  const [bx, bz] = on(places[4]);
+  const [bx, bz] = on(places[3]);
   for (const [k, tint] of [0x24564a, 0x7c2230, 0x2d4470].entries()) {
     b.box(tint, bx, top + 0.25 + 0.5 * k, bz, 4.6 - 0.4 * k, 0.5, 3.6 - 0.3 * k, [0, 0.3 * k + 0.1, 0]);
     b.box(0xf3e6c8, bx + 0.05, top + 0.25 + 0.5 * k, bz, 4.5 - 0.4 * k, 0.36, 3.66 - 0.3 * k, [
@@ -209,14 +205,6 @@ export function room(w) {
     home.point(6 + i, x, top + h + 1.4, z + 0.6, 0xff9d4c, 15, 17);
     return new T.Vector3(x, top + h + 0.38, z);
   });
-  for (const side of [-1, 1])
-    for (let k = 0; k < 3; k++) {
-      const x = side * (19.6 + 2.1 * k),
-        z = 9 - 1.3 * k;
-      b.ball([0xc3172f, 0xe9b04e, 0x176a5b][k], x, top + 0.86, z, 0.86, 0.86, 0.86, null, 24);
-      b.cyl(gold, x + 0.16, top + 1.74, z, 0.2, 0.22);
-      shadows.push([x, top + 0.05, z, 1.2, 1.1, 0.7]);
-    }
   b.bake();
   contacts(w, shadows);
 
@@ -251,7 +239,8 @@ export function room(w) {
   w.scene.add(crank);
 
   const rings = Array.from({ length: 8 }, () => new T.Vector4(0, 1, 0, -99));
-  const present = uniform(1);
+  const present = uniform(1),
+    deep = uniform(0.7);
   const shape = new T.SphereGeometry(glass.radius, 96, 64, 0, TAU, 0, cut);
   for (const inner of [1, 0]) {
     const shell = new T.Mesh(
@@ -260,7 +249,7 @@ export function room(w) {
         {
           clock: w.uniforms.clock,
           rings: uniform(rings),
-          present: inner ? uniform(0.7) : present,
+          present: inner ? deep : present,
           inner: uniform(inner),
         },
         vertex,
@@ -273,5 +262,5 @@ export function room(w) {
     shell.frustumCulled = false;
     w.scene.add(shell);
   }
-  return { bow, rings, present, wicks, gust };
+  return { bow, rings, present, deep, wicks, gust, night, uniforms: home.uniforms };
 }

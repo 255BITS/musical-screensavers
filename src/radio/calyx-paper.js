@@ -1,5 +1,5 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
-import { ABOVE, HATCH, OPEN, SEEN, SPREAD, Tale, WORN, each, rings } from './calyx-tale.js';
+import { ABOVE, HATCH, OPEN, SEEN, SPREAD, Tale, each, rings, visitor } from './calyx-tale.js';
 
 const { sin, cos, PI, abs } = Math;
 const dresses = [
@@ -10,6 +10,18 @@ const dresses = [
 ];
 const guest = ['#2a7fd0', '#7a3ad8', '#ff7a1c', '#4a4260', '#2c2740'];
 const white = ['#8fb59a', '#f4f7ea', '#ffffff'];
+
+// Where the birds hang in the air: how far out, how far round, how large.
+const places = [
+  [2.7, 0.1, 1.15],
+  [3.1, -0.16, 0.85],
+  [2.5, 0.2, 0.95],
+  [3.2, 0.05, 1.25],
+  [2.8, -0.2, 0.8],
+  [2.6, 0.14, 1.1],
+  [3.2, -0.05, 0.9],
+  [2.7, 0.18, 1.05],
+];
 
 // The lily and its birds from straight above, in flat color, for screens
 // without accelerated WebGL.
@@ -29,10 +41,12 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
     cache.bed += (hit - cache.bed) * 0.2;
     cache.steps++;
   }
-  const now = tale.read(1 - clamp(cache.steps - goal));
+  const f = 1 - clamp(cache.steps - goal);
+  const now = tale.read(f);
+  const loose = Array.from(tale.t, (v, i) => mix(tale.before.t[i], v, f));
+  const sits = 1 - loose[visitor];
   const open = now[OPEN],
     above = now[ABOVE],
-    worn = now[WORN],
     seen = now[SEEN];
   const hatched = now[HATCH] > 0.4;
   const shape = (draw, color) => {
@@ -51,7 +65,7 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
   };
 
   rect(-1.2 * w, -1.2 * h, 2.4 * w, 2.4 * h, gradient(0, -h, 0, h, '#2b3a5c', '#0b4a56', '#06303c'));
-  const zoom = (h / 3.5) * mix(mix(1, 0.86, above), 2.3, seen);
+  const zoom = (h / 3.5) * mix(mix(1, 0.8, above), 2.3, seen);
   c.save();
   c.scale(zoom, zoom);
   for (let i = 0; i < 9; i++) {
@@ -194,7 +208,7 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
         c.stroke();
       }
       oval(0, 0, 0.45, 0.45, '#efe6d0');
-      const down = dresses[(cache.first + tale.dress) % dresses.length][1];
+      const mid_ = dresses[(cache.first + tale.dress) % dresses.length][1];
       for (const s of [-1, 1]) {
         if (!hatched) {
           at(0.17 * s, 0.03 * s, 0.4 * s, 1, () => {
@@ -203,30 +217,21 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
           });
           continue;
         }
-        at(0.19 * s, 0.03 * s, 0.2 * sin(5 * t + s), 1 + 0.06 * sin(2.1 * t + s), () => {
-          oval(0, 0.05, 0.2, 0.22, down);
-          for (let i = 0; i < 14; i++)
-            oval(0.17 * cos(i * 2.4), 0.05 + 0.18 * sin(i * 2.4), 0.05, 0.05, down);
-          shape(() => {
-            c.moveTo(-0.11, -0.06);
-            c.lineTo(0, -0.24);
-            c.lineTo(0.11, -0.06);
-            c.lineTo(0, 0.09);
-          }, '#ffb52e');
-          shape(() => {
-            c.moveTo(-0.07, -0.06);
-            c.lineTo(0, -0.18);
-            c.lineTo(0.07, -0.06);
-            c.lineTo(0, 0.05);
-          }, '#c22a1c');
-          for (const e of [-1, 1]) oval(0.14 * e, 0.0, 0.025, 0.025, '#120c08');
-          // One of them keeps the top of its egg on.
-          if (s < 0)
+        // Two small heads side by side, beaks up over the rim.
+        at(0.17 * s, 0.05, 0.25 * s + 0.12 * sin(1.3 * t + s), 1, () => {
+          const gape = 0.02 + 0.02 * sin(2.1 * t + 2 * s);
+          oval(0, 0.06, 0.13, 0.17, mid_);
+          oval(0, -0.05, 0.1, 0.11, mid_);
+          for (let i = 0; i < 9; i++)
+            oval(0.07 * cos(i * 2.4), 0.1 + 0.1 * sin(i * 2.4), 0.02, 0.03, '#fff3d8');
+          for (const e of [-1, 1]) {
             shape(() => {
-              c.moveTo(-0.15, 0.13);
-              for (let i = 0; i <= 6; i++) c.lineTo(-0.15 + 0.05 * i, i % 2 ? 0.08 : 0.14);
-              c.arc(0, 0.13, 0.15, 0, PI);
-            }, '#fffdf6');
+              c.moveTo(0.035 * e, -0.13);
+              c.lineTo(gape * e, -0.3);
+              c.lineTo(0, -0.14);
+            }, '#e88b34');
+            oval(0.085 * e, -0.07, 0.022, 0.026, '#120c08');
+          }
         });
       }
       c.restore();
@@ -235,33 +240,52 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
   const was = dresses[(cache.first + Math.max(0, tale.dress - 1)) % dresses.length],
     is = dresses[(cache.first + tale.dress) % dresses.length];
   // From the outside in: petals, then the nest, then the birds above both.
-  const dress = (seat) => (worn * 2 - 0.4 > seat ? is : was);
+  const dress = (i) => (tale.coat[i] > 0.5 ? is : was);
   const place = (ring, j) => ((j + 0.5 * (ring % 2)) * TAU) / each + 0.05 * t;
+  // The light of the heart falls out through every gap.
+  for (let j = 0; j < each; j++) {
+    const gone = smooth(0.3, 0.7, loose[j]) * (j === tale.hero ? 1 - sits : 1);
+    if (!gone) continue;
+    at(0, 0, place(0, j), 1, () => {
+      c.globalAlpha = 0.5 * gone * (1 - seen);
+      shape(
+        () => {
+          c.moveTo(0, 0);
+          c.lineTo(6, -1.9);
+          c.lineTo(6, 1.9);
+        },
+        gradient(0, 0, 6, 0, '#ffe9b0', '#ffb84a88', '#ffb84a00'),
+      );
+      c.globalAlpha = 1;
+    });
+  }
   for (let ring = 0; ring < rings; ring++)
     for (let j = 0; j < each; j++) {
-      if (!ring && now[j] > 0.35) continue;
+      const blue = !ring && j === tale.hero && sits > 0.65;
+      if (!ring && loose[j] > 0.35 && !blue) continue;
       const long = mix(2.35 - 0.36 * ring, 2.2 - 0.16 * ring, out) * mix(0.72, 1, open);
       at(0, 0, place(ring, j), 1 + 0.03 * sin(0.8 * t + ring), () =>
-        petal(long, 0.56 - 0.05 * ring, dress(j / each)),
+        petal(long, 0.56 - 0.05 * ring, blue ? ['#173f9a', '#3f9be8', '#c6efff'] : dress(ring * each + j)),
       );
     }
   heart();
   for (let j = 0; j < each; j++) {
-    const k = smooth(0, 0.62, now[j]),
-      up = smooth(0.2, 1, now[j]);
-    if (now[j] <= 0.35) continue;
-    const angle = place(0, j) + 0.3 * up * sin(0.3 * clock);
-    const r = up * (2.3 + 0.35 * sin(0.8 * clock) + 3 * seen);
-    const [root, mid, lip] = dress(j / each);
-    at(r * cos(angle), r * sin(angle), angle, 1.15, () =>
-      bird([mid, root, root, mid, lip], smooth(0.3, 1, k), 24 * clock + j),
+    if (loose[j] <= 0.35) continue;
+    const k = smooth(0, 0.62, loose[j]),
+      up = smooth(0.2, 1, loose[j]);
+    const [out_, round, size] = places[j];
+    const angle = place(0, j) + up * (round + 0.12 * sin(0.4 * clock + 2 * j));
+    const r = up * (out_ * mix(0.78, 1, above) + 0.2 * sin(0.8 * clock + j) + 3 * seen);
+    const [root, mid, lip] = dress(j);
+    at(r * cos(angle), r * sin(angle), angle + up * 0.6 * sin(j * 2.3), mix(1.15, size, up), () =>
+      bird([mid, root, root, mid, lip], smooth(0.3, 1, k), 13 * clock + 2 * j),
     );
   }
   // The one that is always up.
   const sip = clamp(0.5 + 0.9 * sin(0.55 * t)),
     off = mix(1.5, 0.3, sip);
   const side = 0.25 * sin(0.23 * t) + 0.35;
-  at(off * cos(side), off * sin(side), side, 1.25, () => bird(guest, 1, 27 * clock));
+  if (sits < 0.65) at(off * cos(side), off * sin(side), side, 1.25, () => bird(guest, 1 - sits, 14 * clock));
   c.restore();
   if (seen < 0.5) spot(0, 0, 0.5 * h, '#ffe9a81c');
 }

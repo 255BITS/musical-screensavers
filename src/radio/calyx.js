@@ -1,151 +1,182 @@
 import * as T from 'three';
-import { TAU, clamp, mix } from '../random.js';
-import { backdrop, scatter, studio } from './stage.js';
+import { TAU, clamp, mix, smooth } from '../random.js';
+import { gradual } from '../gradual.js';
+import { uniform } from '../world.js';
+import { scatter, studio } from './stage.js';
 import { omens } from './dream.js';
-import { ABOVE, HATCH, OPEN, SEEN, SPREAD, Tale, WORN, each } from './calyx-tale.js';
+import { ABOVE, CLOSE, HATCH, RARE, SEEN, SPREAD, Tale, each, flock, visitor } from './calyx-tale.js';
+import { Flight } from './calyx-flight.js';
+import { light } from './calyx-light.js';
 import { birds } from './calyx-birds.js';
-import { chicks } from './calyx-chicks.js';
-import { nest, pads } from './calyx-nest.js';
+import { nest } from './calyx-nest.js';
+import { beams, drops, evening, pads, water } from './calyx-water.js';
 
 // Root, middle and lip of the flower. It never comes back in the same colors.
 const dresses = [
-  [0xb01550, 0xff5d9e, 0xffd9e6],
-  [0xd98a1c, 0xfff0b8, 0xffffff],
-  [0x3b1c94, 0x8d6bff, 0xe7d9ff],
-  [0xa81a12, 0xff6a3c, 0xffd486],
+  [0x9c0a4c, 0xff4f98, 0xffd3e4],
+  [0xc8560c, 0xffb93e, 0xfff0c4],
+  [0x5c1c9e, 0xb56bff, 0xf1dcff],
+  [0x9a1210, 0xff5a34, 0xffcf8c],
 ].map((set) => set.map((hex) => new T.Color(hex)));
 
 // A lily whose petals are asleep. See calyx-tale.js.
-export function garden(models, seed) {
-  const w = studio(models, seed, 'garden', { bloom: 0.1 });
+export const garden = gradual(function* (models, seed) {
+  const w = studio(models, seed, 'garden', { bloom: 0.17, exposure: 1.02 });
   const u = w.uniforms;
-  w.palette([0x561157, 0xe63278, 0xffd6ab], [0xc3212a, 0xff7150, 0xffe475], [0x2d266b, 0x9462f7, 0xffe4df]);
+  const { rng } = w;
+  w.palette([0x3a2a86, 0xe0608f, 0xffd6ab], [0x173f7c, 0xe8845c, 0xffe0a0], [0x2d266b, 0x9a6af0, 0xffdce4]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const tale = new Tale(still);
+  const step = TAU / each;
+  let side = rng() < 0.5 ? -1 : 1;
+  const tale = new Tale(still, Math.floor(each * rng()));
+  // The camera stands beside the petal that goes first.
+  const aside = () => tale.hero * step - 0.5 * side;
+  let az = aside(),
+    was = az;
+  let shown = -1;
   const omen = omens(w, {
-    rest: 60,
-    first: 24,
-    rise: 1.4,
-    hold: 6.5,
-    fall: 1.4,
-    ready: () => tale.act === 'fly' && tale.now[HATCH] === 1 && tale.age < 15,
+    rest: 55,
+    first: 20,
+    rise: 0.8,
+    hold: 10,
+    fall: 0.8,
+    // Once in a round at most.
+    ready: () => tale.act === 'fly' && tale.age > 2 && shown !== tale.rounds,
   });
-  const first = Math.floor(w.rng() * dresses.length);
+  const first = Math.floor(rng() * dresses.length);
   const dress = (n) => dresses[(first + n) % dresses.length];
+  const moon = az + Math.PI + 0.36 * side,
+    high = 0.3 + 0.03 * w.design[3];
   Object.assign(u, {
-    loose: { value: Array(each).fill(0) },
-    // How far it is open, how near we are to the nest, the petals that lie down, the new color.
-    garden_: { value: new T.Vector4(0, 0, 0, 1) },
-    caller: { value: new T.Vector4() },
-    // Where the chicks look, where they sit, how far they are out, how hungry.
-    chicks_: { value: new T.Vector4() },
-    dressA: { value: dress(0) },
-    dressB: { value: dress(0) },
-    dressC: { value: dress(2) },
+    gaps: uniform(new Float32Array(each)),
+    // How bright, how far the petals lie down, how far the eggs are, the color.
+    heart: uniform(new T.Vector4(1, 0, 0, 1)),
+    look_: uniform(new T.Vector4()),
+    moonAt: uniform(
+      new T.Vector3(Math.cos(high) * Math.cos(moon), Math.sin(high), Math.cos(high) * Math.sin(moon)),
+    ),
+    dressA: uniform(dress(0)),
+    dressB: uniform(dress(0)),
   });
-  backdrop(
-    w,
-    /* glsl */ `
-    uniform vec4 garden_;
-    uniform vec3 dressB[3];
-    vec3 sky(vec3 ray,vec2 xy){
-      float f=max(.009,-ray.y);
-      vec2 pt=cameraPosition.xz+ray.xz*(cameraPosition.y+.97)/f;
-      vec4 flow=fieldAt(neuralB,field3,8,pt*.74+.18*swift);
-      float wave=fbm(pt*vec2(.78,1.13)+flow.zw*.56+clock*.14);
-      // Rings run out from under the flower.
-      float r=length(pt)+.27*wave+.052*strain().x*sin(2.7*length(pt)-swift);
-      float surface=pow(.5+.5*cos(r*11.-swift*1.9+wave*4.),4.);
-      vec3 deep=vec3(.003,.036,.045)*(.75+.47*flow.x)+vec3(.01,.06,.075)*wave*wave;
-      // The evening sky lies on the far side of the pond.
-      deep+=vec3(.12,.07,.13)*smoothstep(4.,13.,length(pt))*(.6+.6*wave);
-      return deep+surface*vec3(.012,.045,.05)*bell((r-3.4)*.36)+dressB[1]*.1*bell(.36*r)*wave;
-    }`,
-  );
-  pads(w);
+  const flight = new Flight(tale, rng, w.sample);
+  u.troupe = uniform(flight.map);
+  yield;
+  evening(w);
+  const flat = pads(w);
+  yield;
+  water(w, flat);
+  beams(w);
+  yield;
   nest(w);
-  chicks(w);
+  yield;
   birds(w);
-  // Pollen comes loose when they go.
+  const { dispose } = w;
+  w.dispose = () => {
+    flight.map.dispose();
+    dispose?.call(w);
+  };
+  // Pollen drifts up out of the light, and out through the gaps.
   scatter(
     w,
-    900,
+    420,
     /* glsl */ `
-    float y=fract(.371*id+swift*.07+.107*B.z);
-    float a=id*2.39996+swift*.3+.37*C.x;
-    float r=.3+4.4*pow(fract(id*.717),1.4)+.4*E.x+.7*y;
-    p=vec3(r*cos(a),-.6+3.6*y+.4*A.z,r*sin(a));
-    size=.026+.02*D.z+.03*lightBand(idx);
-    paint=mix(vec3(1.,.71,.13),dye[2],.6*y);
-    alpha=falloff(y)*(.2+.2*D.x+.2*lightBand(idx))*(1.+.8*garden_.y);
+    float y=fract(.371*id+clock*.045+.107*B.z);
+    float a=id*2.39996+.25*clock*fract(id*.31)+.37*C.x;
+    float r=.3+(1.+3.6*y)*fract(id*.717)+.3*E.x;
+    p=vec3(r*cos(a),-.3+3.*y+.4*A.z,r*sin(a));
+    size=.012+.012*fract(id*.41)+.02*lightBand(idx);
+    paint=mix(vec3(1.,.66,.2),dressB[2],.5*y);
+    alpha=smoothstep(1.2,2.6,distance(p,cameraPosition))*falloff(y)*(.5+.5*D.x+.5*lightBand(idx))*(.35+.65*heart.y);
   `,
-    { code: 'uniform vec4 garden_;' },
+    { code: light },
   );
 
-  let dressed = 0,
-    shy = 0,
-    then = 0;
+  tale.next = () => {
+    // Next time a petal on the other side goes first.
+    side = -side;
+    tale.hero = ((Math.round((az + 0.5 * side) / step) % each) + each) % each;
+    const goal = aside();
+    aim = az + Math.atan2(Math.sin(goal - az), Math.cos(goal - az));
+  };
+  let aim = az,
+    next = 0,
+    dressed = 0;
+  const falls = u.drops_.value;
+  const ages = falls.map(() => -1),
+    earlier = [...ages];
   w.simulations.push((dt, air) => {
-    tale.step(dt, air.justBeat, omen.value.x > 0);
-    if (tale.dress === dressed) return;
-    dressed = tale.dress;
-    u.dressA.value = dress(dressed - 1);
-    u.dressB.value = dress(dressed);
+    const rare = omen.value.x > 0;
+    if (rare) shown = tale.rounds;
+    tale.step(dt, air.justBeat, rare, flight.there);
+    if (tale.dress !== dressed) {
+      dressed = tale.dress;
+      u.dressA.value = dress(dressed - 1);
+      u.dressB.value = dress(dressed);
+    }
+    flight.step(dt, tale.now, w.camera, { side, rare, beat: air.justBeat, hit: u.punch.value[0] });
+    was = az;
+    az += (aim - az) * -Math.expm1(-dt * 0.5);
+    ages.forEach((v, i) => {
+      earlier[i] = v;
+      if (v >= 0) ages[i] = v + dt > 6 ? -1 : v + dt;
+    });
+    // On a beat a drop falls off the tip of a petal.
+    if (air.justBeat) {
+      const seat = ((next * 3) % each) * step + 0.4,
+        r = 2.1 + 1.5 * rng();
+      falls[next % drops].set(r * Math.cos(seat), r * Math.sin(seat), 0, 0.5 + 0.7 * air.pulse);
+      ages[next % drops] = earlier[next % drops] = 0;
+      next++;
+    }
   });
-  w.updates.push((_, fraction) => {
-    const now = tale.read(fraction);
-    const above = now[ABOVE],
-      seen = now[SEEN];
-    const t = w.time,
-      v = w.movement.pose;
-    for (let i = 0; i < each; i++) u.loose.value[i] = now[i];
-    u.garden_.value.set(now[OPEN], seen, now[SPREAD], now[WORN]);
-    const az = 0.085 * t + 0.54 * v[4],
-      high = mix(mix(0.6, 1.02, above), 0.72, seen) + 0.12 * v[5],
-      far =
-        mix(mix(8.1, 10.9, above), 3.9, seen) -
-        0.75 * clamp(2.5 * now[HATCH]) * seen +
-        0.5 * omen.value.x +
-        0.3 * v[6];
+  const mean = (list, n) => list.reduce((sum, v, i) => sum + (i < n ? v : 0), 0) / n;
+  w.updates.push((_, f) => {
+    const now = tale.read(f);
+    const v = w.movement.pose,
+      beats = w.movement.resonance,
+      t = u.clock.value;
+    const turn_ = mix(was, az, f) + 0.07 * Math.sin(0.09 * t) + 0.05 * v[4];
+    flight.read(f, now, { az: turn_, clock: t, beats });
+    const guest = tale.t[visitor];
+    for (let j = 0; j < each; j++) {
+      const gone = smooth(0.34, 0.85, mix(tale.before.t[j], tale.t[j], f));
+      u.gaps.value[j] = j === tale.hero ? gone * smooth(0.2, 0.8, guest) : gone;
+    }
+    falls.forEach((d, i) => (d.z = ages[i] < 0 ? -1 : mix(earlier[i], ages[i], f)));
+    const { mass } = w.movement.response;
+    u.heart.value.set(
+      0.92 + 0.28 * clamp(mass[0]) + 0.1 * Math.sin(1.1 * t) + 0.25 * omen.value.x,
+      now[SPREAD],
+      now[HATCH],
+      mean(tale.coat, flock),
+    );
+    u.look_.value.set(turn_, smooth(0, 1, now[RARE]), 0, 0);
+    // Near for the first one, far for all of them, very near for the nest.
+    const rare = smooth(0, 1, now[RARE]),
+      seen = now[SEEN],
+      close = now[CLOSE] * (1 - seen);
+    const blend = (a, close_, above, nest_, omen_) =>
+      mix(mix(mix(mix(a, above, now[ABOVE]), close_, close), nest_, seen), omen_, rare);
+    const hatched = smooth(0.45, 0.85, now[HATCH]);
+    const far = blend(7.4, 5.9, 9.4, mix(2.35, 3.45, hatched), 12.4) + 0.18 * v[6],
+      up = blend(0.24, 0.42, 0.4, 0.66, 0.13) + 0.025 * v[5];
+    const hero = tale.hero * step,
+      across = turn_ - (TAU / 4) * side;
+    // To the side, to leave room for whoever comes.
+    const x = 0.9 * close * Math.cos(hero) + 0.42 * seen * hatched * Math.cos(across),
+      z = 0.9 * close * Math.sin(hero) + 0.42 * seen * hatched * Math.sin(across);
     w.view(
-      [far * Math.cos(high) * Math.cos(az), far * Math.sin(high), far * Math.cos(high) * Math.sin(az)],
-      [0.2 * v[7], mix(mix(0.3, 0, above), 0.12, seen) + 0.3 * omen.value.x, 0],
+      [
+        far * Math.cos(up) * Math.cos(turn_) + x,
+        far * Math.sin(up),
+        far * Math.cos(up) * Math.sin(turn_) + z,
+      ],
+      [x, blend(0.34, 0.3, 0.45, mix(-0.05, 0.14, hatched), 2.3), z],
       41.8,
-      1.16,
+      1.3,
     );
-    // The one that is awake keeps its side to us. It drinks, backs off and
-    // comes again; with chicks in the nest it feeds first one, then the other.
-    const sip = clamp(0.5 + 0.9 * Math.sin(0.55 * t + v[8]));
-    const feeds = now[HATCH] * seen;
-    // In the ring it keeps to a gap between two of the others.
-    const slot = TAU / each,
-      wheel = 0.05 * t + 0.3 * Math.sin(0.3 * u.clock.value) + slot / 2;
-    const free = az - 1.45 + 0.25 * Math.sin(0.23 * t);
-    const gap = wheel + slot * Math.round((free - wheel) / slot) - free;
-    shy += (gap * above * (1 - seen) - shy) * -Math.expm1(-2 * Math.max(0, t - then));
-    then = t;
-    const side = free + shy;
-    const off = mix(1.75, mix(0.42, 0.24, feeds), sip) + mix(0.35, 0, seen) + 0.45 * omen.value.x;
-    u.caller.value.set(
-      off * Math.cos(side) + 0.05 * Math.sin(1.9 * t),
-      mix(1.7, mix(1.4, 0.45, seen), sip) + 0.05 * Math.sin(2.7 * t) + 0.05 * w.stroke.at(0, 0.04),
-      off * Math.sin(side),
-      side,
-    );
-  });
-  let seat = 0;
-  w.updates.push(() => {
-    const { x, z } = w.camera.position;
-    const az = Math.atan2(z, x),
-      hatch = tale.now[HATCH];
-    // They sit facing us and shuffle round after us, the heads first.
-    seat = az - clamp(Math.atan2(Math.sin(az - seat), Math.cos(az - seat)), -0.25, 0.25);
-    if (hatch === 0) seat = az;
-    u.chicks_.value.set(az, seat, hatch, w.stroke.at(0, 0.02));
   });
   w.hero = () =>
-    tale.up === 0 && tale.now[0] === 0
-      ? { at: [0, 0.35, 0], radius: 2.3, normal: [0, 1, 0], turn: -0.05 * w.time }
-      : null;
+    tale.act === 'bloom' ? { at: [0, 0.3, 0], radius: 2.3, normal: [0, 1, 0], turn: -0.05 * w.time } : null;
   return w;
-}
+});

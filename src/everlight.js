@@ -123,6 +123,33 @@ function background(models, seed) {
   return c;
 }
 
+// Where the tines of an antler stand on its beam, and which way they go.
+const tines = [
+  [0.12, 120, 45],
+  [0.34, 105, 90],
+  [0.55, -80, 95],
+  [0.75, 70, 105],
+  [0.95, -75, 70],
+  [1, 45, 95],
+];
+// Half of the crown as an antler: across and up from the root, for a light of
+// the tree at height v, some way out on its bough.
+function antler(v, side, whim, out, ribbon) {
+  const at = (k) => [
+    side * (150 * sin(Math.min(1, 1.25 * k) * 0.5 * Math.PI) - 45 * k ** 3),
+    300 * k + 20 * sin(k * Math.PI),
+  ];
+  if (ribbon) {
+    const [x, y] = at(v);
+    return [x + 13 * cos(v * 70), y + 6 * sin(v * 70)];
+  }
+  const [root, dx, dy] = tines[Math.floor(whim * 5.999)];
+  const far = clamp((whim * 5.999) % 1.0);
+  const [x, y] = at(root);
+  const bend = 26 * far * far;
+  return [x + side * (dx * far + 9 * (out - 0.6)), y + dy * far + bend + 9 * sin(out * 40)];
+}
+
 export function everlight(canvas, models, seed = 175, mode, stroke) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const rand = random(seed);
@@ -190,6 +217,11 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
   // A reindeer of lights winds the tree into being, from the ice to the star.
   const run = new Winding();
   const animal = paperDeer(seed ^ 0x11de);
+  // The tree is the crown of a great one, who stands under the ice.
+  const great = paperDeer(seed ^ 0x57a6, 3600),
+    tall = 215;
+  let stands = 0, // how far he has come up
+    open = 0; // 0 a tree, 1 antlers
   let mood = 0,
     pause = 0,
     beat = 0,
@@ -203,12 +235,15 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
     const way = sin((1 - clamp(run.h)) * TAU * 5.6 + rotation) * run.way > 0 ? 1 : -1;
     facing += (way - facing) * (1 - Math.exp(-dt * 9));
     pause = run.resting ? pause + dt : 0;
-    if (pause > (run.way > 0 ? 6 : 2)) {
+    const e = run.resting && run.way > 0 ? pause - 4 : 0;
+    stands = smooth(0, 3.4, e) * (1 - smooth(13, 16, e));
+    open = smooth(1.4, 4.6, e) * (1 - smooth(11.6, 14.6, e));
+    if (pause > (run.way > 0 ? 22 : 2)) {
       mood = (mood + 1) % 3;
       if (run.way > 0) run.descend(mood);
       else run.ascend(mood);
     }
-    rotation += dt * (0.235 + 0.196 * air.level + 0.142 * air.rotation);
+    if (!stands) rotation += dt * (0.235 + 0.196 * air.level + 0.142 * air.rotation);
   });
   const ring = (h) => (11 + h * 280) * 1.014;
   const slant = () => 0.137 + 0.117 * cos((wrap(clockwork, period) / period) * TAU + heading[0]);
@@ -242,6 +277,26 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
       );
     }, beat);
     light(x, y, size * 0.7, 0, 0.3 * shown);
+  }
+  const lifted = () => 1.44 * tall * stands;
+  function giant() {
+    if (stands <= 0) return;
+    const sunk = 1.47 * tall * (1 - stands),
+      nod = 0.02 * sin(1.3 * clockwork);
+    great(
+      (u, v, s, kind) => {
+        const y = 716 - (v + (v > 1 ? nod : 0)) * tall + sunk;
+        if (v > 1.45 || y > 718) return;
+        const x = (u - 0.545) * tall;
+        light(x, y, s * 5.4, kind === 2 ? 2 : kind, kind ? 0.95 : 0.75);
+        if (y > 560) light(x, 1440 - y, s * 4.4, kind === 2 ? 2 : kind, 0.12);
+      },
+      0,
+      0
+    );
+    const nose = 716 - 1.28 * tall + sunk;
+    if (nose < 716) light(0.36 * tall, nose, 34, 2, 1);
+    light(0, 716, 330, 0, 1.1 * stands * (1 - stands));
   }
   let captionArea;
   function draw(t, music = silence, date, event, ending = false, now = t) {
@@ -299,8 +354,14 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
     );
     ctx.scale(zoom, zoom);
     ctx.translate(0, -475);
+    // Step back, so that the whole of him fits under the sky.
+    const back = 1 - 0.24 * Math.max(stands, open);
+    ctx.translate(0, 716 * (1 - back));
+    ctx.scale(back, back);
     lights.locate(ctx);
     flashes.length = 0;
+    // The star hangs between his antlers.
+    const star = 100 - lifted() + open * 270;
     const done = run.phase === 'rest' || run.phase === 'off';
     const wound =
       run.phase === 'spring'
@@ -329,14 +390,21 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
         p.distance *
         (p.ribbon ? 1 : 0.93 + 0.13 * cos(h * 32)) *
         (1 + 0.087 * band + 0.137 * lift + 0.057 * body);
-      const x = cos(a) * radius,
-        z = sin(a) * radius;
-      const y =
+      let x = cos(a) * radius;
+      const z = sin(a) * radius;
+      let y =
         123 +
         h * 590 -
         p.distance * (18 * stroke.part(0, 1 - h, seat) + 13 * stroke.part(2, h, seat) * sin(a * 2)) +
         (0.137 + 0.117 * cos(q * TAU + heading[0])) * z +
-        (1.7 + 4.36 * band) * sin(t + p.a);
+        (1.7 + 4.36 * band) * sin(t + p.a) -
+        lifted();
+      if (open > 0) {
+        const [u, v] = antler(1 - h, x < 0 ? -1 : 1, p.a / TAU, p.distance, p.ribbon);
+        const k = smooth(0, 1, 1.4 * open - 0.4 * h);
+        x = mix(x, u, k);
+        y = mix(y, 716 - 1.44 * tall - v, k);
+      }
       const cue = clamp(0.36 * band + 0.69 * lift + 0.23 * glint + 0.14 * air.sparkle);
       const brightness =
         clamp((0.63 + sin(a) * 0.29) * (0.76 + 0.24 * cos(t * 1.67 + p.a)) * (1 + shimmer.energy * cue)) *
@@ -372,24 +440,25 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
     light(0, 675, 540, 3, 0.13);
     light(0, 531, 420, 0, 0.14);
 
+    giant();
     for (let k = 0; k < 5; k++) {
       const a = (k * TAU) / 5;
-      light(35 * sin(a), 100 - 35 * cos(a), 35, 0, 0.7 * run.star);
+      light(35 * sin(a), star - 35 * cos(a), 35, 0, 0.7 * run.star);
     }
-    light(0, 100, 144, 0, 0.65 * run.star);
-    light(0, 100, 73, 1, 0.97 * run.star);
+    light(0, star, 144, 0, 0.65 * run.star);
+    light(0, star, 73, 1, 0.97 * run.star);
     ctx.globalAlpha = 0.94 * run.star;
     ctx.fillStyle = '#ffe4a0';
     ctx.beginPath();
     for (let k = 0; k < 10; k++) {
       const a = (k * TAU) / 10,
         r = k % 2 ? 16 : 43;
-      ctx.lineTo(sin(a) * r * run.star, 100 - cos(a) * r * run.star);
+      ctx.lineTo(sin(a) * r * run.star, star - cos(a) * r * run.star);
     }
     ctx.fill();
     twinkle(
       0,
-      100,
+      star,
       65 * (1 + shimmer.radius * air.pulse),
       run.star * (0.34 + 0.21 * sin(t * 1.75) + 0.09 * air.sparkle)
     );

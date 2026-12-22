@@ -4,7 +4,7 @@
 // Each file exports one trick; README.md in this folder describes the parts.
 import { alchemy } from './alchemy.js';
 import { anamorph } from './anamorph.js';
-import { cube } from './cube.js';
+import { coin } from './coin.js';
 import { droste } from './droste.js';
 import { knit } from './knit.js';
 import { marble } from './marble.js';
@@ -18,7 +18,7 @@ import { zip } from './zip.js';
 const all = [
   alchemy,
   anamorph,
-  cube,
+  coin,
   droste,
   knit,
   marble,

@@ -39,8 +39,8 @@ void main(){
   vec4 at=shell[i],kind=make[i];
   float age=clock-at.w,life=kind.z;
   // Style 4 hangs in the air until it is let go.
-  float held=kind.y>3.5&&kind.y<4.5?letGo:0.;
-  if(kind.y>3.5&&kind.y<4.5)life=letGo>0.?min(life,age-letGo+3.4):life;
+  float held=kind.y>3.5?letGo:0.;
+  if(kind.y>3.5)life=letGo>0.?min(life,age-letGo+3.4):life;
   if(age<0.||age>life){gl_Position=vec4(2.,2.,2.,1.);return;}
   ivec2 cell=fieldCell(cascadeRow,(i*197+j)&2047);
   vec4 v=texelFetch(neuralA,cell,0),b=texelFetch(neuralB,cell,0);
@@ -59,17 +59,11 @@ void main(){
     else reach*=.42;
   }else if(kind.y<2.5){ // a willow
     dir.y=dir.y*.55+.42;drag=1.25;g=1.02;tail=1.25;width*=.8;reach*=.92;
-  }else if(kind.y<3.5){ // a palm: few thick arms
-    float arm=floor(id/22.);float q=tau*arm/11.;
-    dir=normalize(vec3(cos(q),.75+.45*sin(arm*2.3),sin(q)));reach*=.6+.62*fract(id/22.);drag=1.7;g=.8;tail=.7;width*=1.25;
-  }else if(kind.y>4.5){ // a fan of comets from the quay
-    float arm=floor(id/42.),q=(arm-5.)*.135+.02*v.x;
-    dir=normalize(vec3(sin(q),cos(q),.12*b.x));
-    reach*=(1.-.012*(arm-5.)*(arm-5.))*(.5+.5*sqrt(fract(id/42.)));drag=1.15;g=1.5;tail=.62;width*=1.1;
   }else{ // an hour of the great clock
     if(inner)reach*=.4;drag=3.4;g=.05;tail=.30;width*=1.25;
   }
   // Along the stroke, 0 at the head.
+  width*=mix(1.,.55,age/life);
   float s=position.y,delay=s*tail*(.75+.5*d1)*min(1.,.25+age);
   float r=max(0.,age-delay);
   float e=exp(-drag*r),far=(1.-e)*reach,sink=g*(r-(1.-e)/drag);
@@ -86,7 +80,7 @@ void main(){
   vec4 eye=viewMatrix*vec4(p,1.);
   vec3 way=mat3(viewMatrix)*vel;
   vec2 line=normalize(way.xy+vec2(.00001,.0001)-eye.xy*way.z/eye.z);
-  width*=1.+.022*max(0.,-eye.z-12.);
+  width*=1.+.022*max(0.,-eye.z-20.);
   eye.xy+=vec2(-line.y,line.x)*position.x*width*(1.-.72*s);
   if(position.y<.001)eye.xy+=line*width*.6;
   gl_Position=projectionMatrix*eye;
@@ -101,10 +95,10 @@ void main(){
   if(kind.y>1.5&&kind.y<2.5)fade*=.62+.5*step(.5,fract(d2*9.+clock*(3.+4.*d1)));
   // Late stars crackle.
   float crackle=step(.42,fract(d2*17.+clock*(5.+5.*d1)));
-  fade*=mix(1.,.25+1.2*crackle,smoothstep(.45,.7,q)*(1.-step(3.4,kind.y)*step(kind.y,4.6)));
+  fade*=mix(1.,.25+1.2*crackle,smoothstep(.45,.7,q)*step(kind.y,3.4));
   // All of them start in one point, which would only be a white blot.
   fade*=mix(.16,1.,smoothstep(.02,.5,age));
-  if(kind.y>3.5&&kind.y<4.5){
+  if(kind.y>3.5){
     float twinkle=pow(.5+.5*sin(clock*(3.+3.*d1)+d2*40.),3.);
     float calm=smoothstep(.7,1.6,age);
     fade=smoothstep(0.,.05,age)*mix(1.,.75+1.2*twinkle+.8*crest(.5+.05*at.x),calm);
@@ -141,8 +135,9 @@ export function shells(w) {
   const light = Array.from({ length: lamps }, () => new Vector4()),
     tint = Array.from({ length: lamps }, () => new Color());
   const letGo = uniform(0);
-  // The flame of the rocket is one more light.
-  const torch = { at: new Vector4(0, 0, 0, 0), tint: color(0xff8a34) };
+  // Up to three burning engines are lights as well.
+  const torches = Array.from({ length: 3 }, () => new Vector4()),
+    ember = color(0xff8a34);
   w.uniforms.burstAt = uniform(light);
   w.uniforms.burstTint = uniform(tint);
   const strip = new T.BufferGeometry();
@@ -180,9 +175,11 @@ export function shells(w) {
       light[k].copy(at[i]).setW(v);
       tint[k].copy(inks[2 * i]).lerp(inks[2 * i + 1], 0.3);
     }
-    if (torch.at.w > light[lamps - 1].w) {
-      light[lamps - 1].copy(torch.at);
-      tint[lamps - 1].copy(torch.tint);
+    for (const at of torches) {
+      const j = light.reduce((low, l, i) => (l.w < light[low].w ? i : low), 0);
+      if (at.w <= light[j].w) continue;
+      light[j].copy(at);
+      tint[j].copy(ember);
     }
   }
   w.updates.push((t) => glowing(t));
@@ -193,13 +190,14 @@ export function shells(w) {
       for (let i = 0; i < 12; i++) at[i].w = -99;
       letGo.value = 0;
     },
-    torch,
+    torches,
     // Slots 0 to 11 belong to the hours, the rest are used in turn.
     fire(t, place, { size = 3, style = 0, ink = 0, life = 2.6, power = 1, slot, light = 1 }) {
       const i = slot ?? (next = next >= shellCount - 1 ? 12 : next + 1);
       at[i].set(...place, t);
       make[i].set(size, style, life, power);
-      const [a, b] = palette[ink % hues];
+      // A number from the palette, or a pair of colors.
+      const [a, b] = ink.length ? ink : palette[ink % hues];
       inks[2 * i].copy(a);
       inks[2 * i + 1].copy(b);
       Object.assign(glows[i], { born: t, power: light * power * size * 0.3, slow: style === 2 ? 0.7 : 1.1 });
@@ -238,13 +236,13 @@ export function night(w) {
       c+=vec3(.13,.052,.045)*exp(-up*17.);
       vec2 p=d.xy/(abs(d.z)+.3);
       float smoke=fbm(p*2.6+vec2(clock*.021+.02*drift.x,-.012*clock));
-      smoke=smoothstep(.30,.78,smoke+.22*fbm(p*8.+smoke));
+      smoke=smoothstep(.30,.78,smoke+.13*noise(p*8.+smoke)+.06*noise(p*17.));
       c+=vec3(.75,.85,1.)*(1.5*stars(p*52.,.955)+.6*stars(p*120.,.93))*smoothstep(.05,.3,up)*(1.-.6*smoke);
       c+=vec3(.011,.011,.027)*smoke;
       for(int i=0;i<${lamps};i++){
         if(burstAt[i].w<=.002)continue;
         float near=acos(clamp(dot(d,normalize(burstAt[i].xyz-cameraPosition)),-1.,1.));
-        c+=burstTint[i]*burstAt[i].w*(.10*exp(-near*7.)+.030*exp(-near*2.2))*(.22+1.5*smoke);
+        c+=burstTint[i]*burstAt[i].w*(.09*exp(-near*7.)+.017*exp(-near*2.2))*(.22+1.5*smoke);
       }
       gl_FragColor=vec4(c,1.);
     }`,

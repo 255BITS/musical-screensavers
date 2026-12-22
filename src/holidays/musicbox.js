@@ -1,22 +1,41 @@
 import * as T from 'three';
-import { Parts, PI, RIGHT, gold, brass, metal, wood, ruby, snow, star, parcel, surface } from '../craft.js';
-import { mix, random, smooth, TAU } from '../random.js';
+import { Parts, PI, RIGHT, gold, brass, metal, wood, snow, star, surface } from '../craft.js';
+import { clamp, mix, random, smooth, TAU } from '../random.js';
 import { contacts } from '../shadows.js';
-import { additive, billboards, noCull, shader, uniform } from '../world.js';
+import { additive, billboards, noCull, shader } from '../world.js';
 import { chalet } from '../village.js';
 import { fir } from '../greens.js';
 import { snowfall } from '../weather.js';
-import { flutter, particleInputs, constellation } from './atmosphere.js';
+import { particleInputs } from './atmosphere.js';
 import { stage, frame, titles, travel } from './stage.js';
 import { Herd, riders } from './herd.js';
-import { glass, room } from './globe.js';
+import { glass, room, top } from './globe.js';
+import {
+  Window,
+  atPane,
+  backwards,
+  beyond,
+  glance,
+  inside,
+  inward,
+  lodge,
+  outward,
+  pane,
+} from './doorway.js';
+import { blots, hoofprints, wake } from './tracks.js';
 
 const { sin, cos } = Math;
-const lacquer = wood(0xb01528),
-  holly = wood(0x126055),
-  cream = 0xffe4ae;
+const lacquer = wood(0x961c2b),
+  holly = wood(0x1c5148),
+  cream = 0xf0d8a8;
 const warm = 0xffbb52;
-const act = 48; // seconds from the first leap to the next
+// One round of the story, in seconds. It ends where it began.
+const act = 50,
+  leap = 6.6,
+  through = 12.2, // the first of them at the glass
+  leave = 17.6, // the camera, towards the window
+  journey = 9.6,
+  chase = leave + 3.7;
 
 // Alternating curved fabric gores with raised brass piping along each seam.
 function crown(b) {
@@ -156,57 +175,48 @@ function inlay(w, deck) {
 }
 
 // The village under the glass: a ring of small houses with the carousel on
-// its square. The front stays open to the viewer.
+// its square. The front stays open to the viewer, and one house has a window
+// larger than the others.
 function garden(w, b, rng) {
-  const shadows = [[0, 0.03, 0, 3.75, 3.46, 0.89]];
+  const shadows = [
+    [0, 0.03, 0, 3.75, 3.46, 0.89],
+    [pane.x - 0.3, 0.03, pane.z - 1.2, 2.5, 2.2, 0.7],
+  ];
   b.cyl(snow, 0, -0.24, 0, 8.86, 0.5, null, 96);
   for (let i = 0; i < 9; i++) {
     const c = w.models.nets.gilt.sample(rng, 0.197);
-    const a = Math.PI + (i - 4) * 0.42 + 0.03 * c[5];
+    const a = PI + (i - 4) * 0.42 + 0.03 * c[5];
     const r = 7.1 + 0.25 * c[3];
-    const x = r * sin(a),
+    let x = r * sin(a),
       z = r * cos(a);
+    // One stands well to the side, where it leaves the way out free.
+    if (i === 8) [x, z] = [-7.8, -0.9];
+    else if (Math.hypot(x - pane.x, z - pane.z + 1.2) < 3.3) continue;
     chalet(b, x, 0, z, 0.5 + 0.05 * c[6], a + PI + 0.16 * c[4], { fancy: i % 3 !== 1, smoke: i % 4 === 1 });
     shadows.push([x, 0.03, z, 1.25, 1.1, 0.6]);
   }
-  for (let j = 0; j < 30; j++) {
+  for (let j = 0; j < 26; j++) {
     const c = w.models.nets.carousel.sample(rng, 0.25);
     const back = j < 20;
-    const a = back
-      ? Math.PI + (j - 9.5) * 0.235 + 0.05 * c[1]
-      : (j % 2 ? 1 : -1) * (1.02 + 0.13 * Math.floor((j - 20) / 2)) + 0.03 * c[1];
-    const r = back ? 8.2 + 0.2 * c[2] : 6.6 + 0.85 * (Math.floor((j - 20) / 2) % 2);
-    const festive = j === 20 || j === 21;
-    fir(b, r * sin(a), 0, r * cos(a), (back ? 2.3 : 1.75) + 0.35 * c[3] + (festive ? 0.5 : 0), {
+    // The left side is kept clear: that is the way out.
+    const a = back ? PI + (j - 9.5) * 0.235 + 0.05 * c[1] : 0.98 + 0.15 * (j - 20) + 0.03 * c[1];
+    const r = back ? 8.2 + 0.2 * c[2] : 6.7 + 0.85 * (j % 2);
+    if (back && Math.hypot(r * sin(a) - pane.x, r * cos(a) - pane.z + 1.2) < 2.3) continue;
+    const festive = j === 21;
+    fir(b, r * sin(a), 0, r * cos(a), (back ? 2.3 : 1.85) + 0.35 * c[3] + (festive ? 0.6 : 0), {
       detail: festive ? 1 : 0,
       festive,
     });
   }
-  for (const side of [-1, 1])
-    for (let j = 0; j < 7; j++) {
-      const c = w.models.nets.streamer.sample(rng, 0.21);
-      const a = side * (0.62 + 0.145 * (j % 4)),
-        r = 4.7 + 0.86 * Math.floor(j / 4) + 0.15 * c[2];
-      const l = 0.46 + 0.1 * c[5];
-      const h = l * (0.86 + 0.4 * c[0]);
-      const tint = [0x085f57, 0xcc1b32, 0x145477, 0xf6e0ac][j % 4];
-      parcel(b, r * sin(a), 0.01, r * cos(a), l, h, l * 0.84, tint, j % 3 ? gold : ruby, a + 0.5 * c[6]);
-      shadows.push([r * sin(a), 0.03, r * cos(a), l * 1.1, l * 0.8, 0.7]);
-    }
+  lodge(w, b);
   b.bake();
   contacts(w, shadows);
   snowfall(w, { volume: [11.6, 9.4, 11.6], count: 1500, size: 0.6, follow: false, offset: [0, 4.9, 0] });
-  flutter(w, 'streamer', {
-    count: 230,
-    kind: 'foil',
-    center: [0, 4.4, 0],
-    extent: [11, 7.6, 10, 1],
-    rate: 0.6,
-    size: 0.05,
-    light: 1.7,
-    palette: [0xffb951, 0xf12e35, 0x5de2b4],
-  });
 }
+
+// How far along the way out at a share of the time: slow while the window is
+// near, and slow again at the end.
+const stride = (q) => q ** 3 / (q ** 3 + (1 - q) ** 2);
 
 export function musicbox(models, seed, showTitle, edition) {
   const w = stage(models, seed, edition, {
@@ -218,6 +228,7 @@ export function musicbox(models, seed, showTitle, edition) {
     fade: [8.7, 23],
     fields: { frost: 32, village: 2, flame: 16, kindle: 16 },
   });
+  const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const rng = random(seed ^ 81747);
   const b = new Parts(w, seed);
   garden(w, b, rng);
@@ -226,7 +237,6 @@ export function musicbox(models, seed, showTitle, edition) {
   star(b, 0, 5.06, 0, 0.369, gold, true);
   const finial = b.bake();
   const herd = new Herd(w);
-  const home = room(w);
   for (let i = 0; i < riders; i++) {
     const phi = (TAU * i) / riders;
     b.at(0, 0, 0, [0, phi, 0], () => {
@@ -242,15 +252,34 @@ export function musicbox(models, seed, showTitle, edition) {
     });
   }
   b.bake(turntable);
-  const notes = constellation(w, 'gilt', { scale: 0.363, radius: 0.0138 });
-  w.point(0, -1.23, 2.62, 1.16, 0xffab55, 3, 4.1);
-  w.point(1, 1.46, 2.384, 1.112, 0xffb86a, 2.36, 4.4);
-  w.point(2, 0, 2.741, -2.441, 0xffc66b, 1.81, 5);
+  // Snow without end for the time outside, where there is no glass round it.
+  b.cyl(snow, 0, -0.3, 0, 9.8, 0.5, null, 64);
+  const field = b.bake();
+  const flakes = wake(w);
+
+  const others = new Set(w.scene.children);
+  const home = room(w);
+  const prints = hoofprints(w),
+    blot = blots(riders);
+  w.scene.add(prints.mesh, blot.mesh);
+  // All of this is on the other side of the window. The night belongs to both.
+  const indoors = w.scene.children.filter((o) => !others.has(o) && o !== home.night);
+  const portal = new Window(w);
+  w.dispose = () => portal.dispose();
+
+  const lamps = [
+    w.point(0, -1.23, 2.62, 1.16, 0xffab55, 3, 4.1),
+    w.point(1, 1.46, 2.384, 1.112, 0xffb86a, 2.36, 4.4),
+    w.point(2, 0, 2.741, -2.441, 0xffc66b, 1.81, 5),
+  ].map((_, i) => [w.uniforms.localTint.value[i], w.uniforms.localTint.value[i].clone()]);
   w.point(3, 0.1, 3.47, 3.898, 0xff9957, 1.422, 5.4);
   w.point(4, -19.5, 1.6, 3.4, 0xff9a48, 26, 17);
   w.point(5, 19.5, 0.8, 3.4, 0xff9a48, 26, 17);
+  // What falls out of the big window onto the snow.
+  const spill = atPane(0, -0.35, 0.95);
+  w.point(6, spill.x, spill.y, spill.z, 0xff9a45, 2.1, 3.6);
   w.exposure = 0.936;
-  w.bloom = 0.126;
+  w.bloom = 0.105;
   let scene = 0;
   const write = titles(
     w,
@@ -262,8 +291,12 @@ export function musicbox(models, seed, showTitle, edition) {
       ['A merry', 'Melody'],
       ['A song for', 'Christmas'],
     ],
-    // Only while nobody flies where the letters stand.
-    { y: 0.665, ready: () => (scene > 19 && scene < 26) || scene > 46.5 || scene < 2 }
+    // Only in the village, where there is a quiet sky for the letters.
+    {
+      y: 0.7,
+      pace: 0.72,
+      ready: () => (scene > leave + journey && scene < act - 9) || scene < 0.5,
+    }
   );
   // The rounding board under the canopy carries the name, as on any fairground.
   // It always faces the camera: the board turns, the letters stay readable.
@@ -280,97 +313,220 @@ export function musicbox(models, seed, showTitle, edition) {
   w.hero = () => ({ at: [0, 2.7, 0], radius: 3, turn: herd.wheel });
 
   let abroad = 0,
-    note = 0;
-  w.begin = () => (scene = 0);
-  const inside = new Uint8Array(riders).fill(1);
+    glee = 0,
+    steps = 0;
+  w.begin = () => {
+    scene = 0;
+    herd.rest();
+  };
+  const within = new Uint8Array(riders).fill(1),
+    passed = new Uint8Array(riders),
+    hooves = new Uint32Array(riders);
   const mark = new T.Vector3();
+  const landings = new Float32Array(riders).fill(1);
   w.simulations.push((dt, air, t) => {
     // They keep their places until the greeting has been read.
-    if (scene < 7 || scene > 7.4 || !(w.letterBox?.z > 0)) scene += dt;
-    if (scene > act) {
-      scene -= act;
-      herd.rest();
+    if (scene < leap - 0.1 || scene > leap || !(w.letterBox?.z > 0)) scene += dt;
+    if (scene > act) scene -= act;
+    // Once round the roofs, out through the glass and over the table, and home.
+    abroad = scene > through ? scene - through : 0;
+    const call = scene > chase && scene < act - 4 ? 2 : scene > leap && scene < through + 3 ? 1 : 0;
+    const back = herd.step(dt, air, w.movement.pose, herd.lead === null && call === 2 ? 0 : call, abroad);
+    // The carousel lights up again with every reindeer that comes home.
+    for (let i = 0; i < riders; i++) {
+      const here = herd.leaps[i] < 0 || herd.landed(i) || (scene < chase && herd.leaps[i] < 0.4);
+      landings[i] += ((here ? 1 : 0) - landings[i]) * (1 - Math.exp(-dt * (here ? 5 : 0.7)));
     }
-    // Once round the roofs, then out through the glass and over the table.
-    abroad = scene > 14.4 && scene < 34.6 ? scene - 14.4 : 0;
-    const call = scene > 7.4 && scene < 20 ? 1 : scene > 38 ? -1 : 0;
-    herd.step(dt, air, w.movement.pose, call, abroad);
+    glee *= Math.exp(-2.6 * dt);
+    if (back >= 0) {
+      glee = 1;
+      flakes.shed(herd.at[back], 60, 0.9, t);
+    }
+    const heed = (i) => herd.leaps[i] >= 0 && herd.exits[i] < 0;
     // The candles duck when somebody jumps over them.
     home.wicks.forEach((wick, i) => {
       const near = herd.at.some(
-        (at, k) => herd.out[k] > 0.9 && Math.hypot(at.x - wick.x, at.z - wick.z) < 1.7
+        (at, k) => heed(k) && herd.out[k] > 0.9 && Math.hypot(at.x - wick.x, at.z - wick.z) < 2.1
       );
       const gust = home.gust[i];
       gust.x += ((near ? 0.3 : 1) - gust.x) * (1 - Math.exp(-dt * (near ? 14 : 2.6)));
       gust.y += ((near ? 1 : 0) - gust.y) * (1 - Math.exp(-dt * (near ? 12 : 3)));
     });
+    steps += dt;
     for (let i = 0; i < riders; i++) {
-      mark.copy(herd.at[i]);
+      const at = herd.at[i];
+      if (herd.exits[i] >= 0) {
+        if (herd.landed(i)) continue;
+        flakes.shed(at, 2, 0.35, t);
+        const out = beyond(at) > 0 ? 1 : 0;
+        if (out && !passed[i]) {
+          mark.copy(at).sub(portal.mesh.position);
+          const x = mark.x * cos(pane.yaw) - mark.z * sin(pane.yaw);
+          portal.rings[i].set(x, mark.y, t, 0);
+          flakes.shed(at, 40, 0.5, t);
+        }
+        passed[i] = out;
+        continue;
+      }
+      passed[i] = 0;
+      mark.copy(at);
       mark.y -= glass.y;
-      const within = mark.length() < glass.radius ? 1 : 0;
-      if (within !== inside[i]) {
+      const now = mark.length() < glass.radius ? 1 : 0;
+      if (now !== within[i] && heed(i)) {
         mark.normalize();
         home.rings[i].set(mark.x, mark.y, mark.z, t);
-        inside[i] = within;
       }
+      within[i] = now;
+      // Hooves on the cloth: a dark spot under them, a print of snow behind.
+      const height = at.y - 2.49 - top;
+      const cloth = heed(i) && herd.out[i] > 0.95 && Math.hypot(at.x, at.z) < 17.6;
+      blot.set(i, at.x, top + 0.035 + 0.002 * i, at.z, cloth ? Math.exp(-0.7 * Math.max(0, height)) : 0);
+      const stamp = Math.floor(steps * 3.6 + i * 0.37);
+      if (cloth && height < 0.25 && stamp !== hooves[i]) {
+        const a = Math.atan2(at.x, at.z),
+          side = stamp % 2 ? 0.34 : -0.34,
+          r = Math.hypot(at.x, at.z) + side;
+        prints.press(r * sin(a), top + 0.03, r * cos(a), -a + 0.14 * side, 0.4, t);
+      }
+      hooves[i] = stamp;
     }
-    note += dt * (0.115 + 0.041 * w.movement.pose[9] + 0.039 * air.level);
   });
   const fog = w.uniforms.fogRange.value,
-    clear = fog.clone();
+    clear = fog.clone(),
+    cozy = home.uniforms.fogRange.value;
+  const eye = new T.Vector3(),
+    end = new T.Vector3(),
+    start = new T.Vector3(),
+    aim = new T.Vector3(),
+    focusRoom = new T.Vector3(),
+    focusYard = new T.Vector3();
+  let yard = false, // the camera is outside the house
+    afield = false, // and so are the places of the reindeer
+    big = 1;
+  // Draw something that lives in the yard at its place in the room.
+  const hang = (o, within) => {
+    o.matrixAutoUpdate = false;
+    if (within) o.matrix.copy(inward);
+    else o.matrix.identity();
+    o.matrixWorldNeedsUpdate = true;
+  };
+  // Set everything that differs between the two sides of the pane.
+  const side = (outdoors, reach) => {
+    for (const o of indoors) o.visible = !outdoors;
+    field.visible = outdoors && big > 1;
+    const k = outdoors ? big : 1;
+    home.night.scale.setScalar(k);
+    home.night.position.y = glass.y * k;
+    field.scale.set(k, 1, k);
+    fog.set(clear.x + reach, clear.y + 1.9 * reach);
+  };
   w.updates.push((t) => {
     const d = w.movement.pose,
       gait = herd.gait;
     turntable.rotation.y = herd.wheel;
     // At first a square in a village. Then the lens draws back through the
     // glass, and it was a toy on a table all the time.
-    const wide = smooth(10.2, 18.2, scene) * (1 - smooth(37.2, 45, scene));
-    const age = note % 1;
-    const vis = smooth(0, 0.24, age) * (1 - smooth(0.678, 1, age)) * (1 - wide);
-    notes.visible = vis > 0.001;
-    notes.material.uniforms.visibility.value = vis;
-    const side = Math.floor(note) % 2 ? 1 : -1;
-    notes.position.set((3.32 + 0.34 * sin(age * TAU)) * side, 1.36 + 2.75 * age, 1.02);
-    notes.rotation.z = 0.217 * sin(gait * 0.711) + side * 0.337 * w.stroke.at(2, 0.27);
-    // Behind the letters there is only the night, and later the lights of a tree.
-    w.shade = mix(0.22, 0.7, wide);
+    const q = clamp((scene - leave) / journey),
+      u = stride(q),
+      away = scene > leave && q < 1;
+    const wide = q < 1 ? smooth(8.8, 14.6, scene) : 0,
+      near = 1 - wide;
+    // Behind the letters there is only the night.
+    w.shade = 0.12;
     const balance = write(t);
     const view = travel(w, t);
-    const near = 1 - wide;
-    const yaw =
-      0.6 *
-      (d[4] * 0.2 + 0.117 * sin(t * 0.118) + 0.045 * w.take.shot[7] + 0.36 * view.side) *
-      (1 - 0.5 * wide);
-    const tall = Math.max(1, 1.25 / w.camera.aspect);
-    const distance = mix(
-      11.6 + 0.8 * d[6] + 0.324 * balance - 2.4 * view.close * near,
-      44 * tall + 1.2 * sin(0.2 * t),
-      wide
-    );
-    const height = mix(
-      Math.max(1.6, 3.2 + 1.1 * d[5] + 0.297 * sin(0.3 * t) + 1.3 * view.rise),
-      10 + 1.2 * d[5],
-      wide
-    );
-    const focus = mix(2.75 + 0.124 * d[7] - 0.712 * view.close, 2, wide);
-    herd.show(w.stroke, d, w.movement.lift, distance);
-    frame(
-      w,
-      [sin(yaw) * distance, height, cos(yaw) * distance],
-      [0, focus, 0],
-      36.7 + 0.93 * d[7],
-      0.198 * balance,
-      1.033
-    );
-    const back = distance - 11.3;
-    fog.set(clear.x + back, clear.y + 1.9 * back);
+    const sway = calm ? 0.25 : 1;
+    const base = (wide, near, out, focus) => {
+      const yaw =
+        0.6 *
+        sway *
+        (d[4] * 0.2 + 0.117 * sin(t * 0.118) + 0.045 * w.take.shot[7] + 0.36 * view.side) *
+        (1 - 0.7 * wide);
+      // Never as far back as the window behind the camera.
+      const tall = clamp(1.25 / w.camera.aspect, 1, 1.1);
+      const distance = mix(
+        11.6 + 0.8 * d[6] + 0.324 * balance - 1.5 * view.close * near * sway,
+        42.5 * tall + 0.8 * sin(0.2 * t),
+        wide
+      );
+      const height = mix(
+        Math.max(1.6, 3 + 0.9 * d[5] + 0.297 * sin(0.3 * t) + 1.1 * view.rise * sway),
+        11 + 0.8 * d[5],
+        wide
+      );
+      focus.set(0, mix(2.75 + 0.124 * d[7] - 0.712 * view.close * near, 1.2, wide), 0);
+      out.set(sin(yaw) * distance, height, cos(yaw) * distance);
+      return distance;
+    };
+    let distance = base(wide, near, eye, aim);
+    yard = false;
+    let clip = 0.1;
+    // Late ones are still seen coming when the camera has arrived.
+    portal.live = q >= 1 && herd.exits.some((e) => e >= 0 && e < 2.4);
+    if (away) {
+      // The same walk seen from the room, and from the yard once outside.
+      start.copy(eye).lerp(mark.set(inside.x, inside.y, eye.z), smooth(0, 0.25, q));
+      focusRoom.copy(aim).applyMatrix4(outward);
+      const reach = base(0, 1, end, focusYard);
+      backwards(u, start, end, eye);
+      glance(eye, focusRoom, focusYard, smooth(0.22, 0.97, u), aim);
+      const out = beyond(eye);
+      yard = out > 0.002;
+      if (yard) {
+        portal.live = true;
+        clip = clamp(0.3 * out, 0.0015, 0.1);
+        distance = reach;
+      } else {
+        eye.applyMatrix4(inward);
+        aim.applyMatrix4(inward);
+        distance = eye.length();
+      }
+    }
+    big = yard ? mix(2.3, 1, smooth(0.25, 1, u)) : 1;
+    w.camera.near = clip;
+    w.camera.far = yard ? 60 : 260;
+    frame(w, eye.toArray(), aim.toArray(), 36.7 + 0.93 * d[7], 0.168 * balance, 1.033);
+    afield = yard || q >= 1;
+    herd.show(w.stroke, d, w.movement.lift, distance, afield);
+    hang(flakes.mesh, away && !yard);
+    herd.trail.visible &&= !yard && q < 1;
+    side(yard, distance - 11.3);
+    const lit = landings.reduce((a, b) => a + b) / riders;
+    for (const [now, full] of lamps) now.copy(full).multiplyScalar(0.35 + 0.65 * lit + 0.5 * glee);
     home.present.value = smooth(10.6, 20, distance);
+    portal.frost.value = 1;
     // The works run down slowly and the key turns with them.
     home.bow.rotation.x = -0.5 * herd.wheel;
-    finial.rotation.y = yaw + 0.166 * sin(gait * 0.458);
-    notes.rotation.y = yaw;
-    w.focus = distance - mix(1.17 + 0.897 * view.close, 5, wide);
-    w.aperture = mix(2.54, 5, wide);
+    finial.rotation.y = Math.atan2(eye.x, eye.z) + 0.166 * sin(gait * 0.458);
+    w.focus = yard ? eye.length() : distance - mix(1.17 + 0.897 * view.close, 8, wide);
+    w.aperture = yard ? 2.3 * smooth(0.5, 1, u) : mix(2.3, 1.5, wide) * (1 - smooth(0, 0.3, q) * (q < 1));
   });
+
+  // The room for the picture in the window, and everything back as it was.
+  const inner = (reach) => {
+    const outdoors = yard,
+      { x, y } = fog,
+      seen = home.present.value;
+    side(false, reach - 11.3);
+    cozy.set(400 + reach, 400);
+    home.present.value = 1;
+    hang(herd.team, afield);
+    hang(flakes.mesh, true);
+    return () => {
+      side(outdoors, 0);
+      fog.set(x, y);
+      cozy.set(400, 400);
+      home.present.value = seen;
+      hang(herd.team, false);
+      hang(flakes.mesh, false);
+    };
+  };
+  // Where the picture is taken from as long as nobody has been outside.
+  const still = new T.PerspectiveCamera(36.7, 16 / 9, 0.1, 60);
+  still.position.set(0, 3.1, 11.8);
+  w.prepass = (renderer, width, height) => {
+    if (portal.live) portal.take(renderer, width, height, w.camera, inner);
+    else if (portal.size !== width * 10000 + height) portal.take(renderer, width, height, still, inner);
+  };
   return w;
 }

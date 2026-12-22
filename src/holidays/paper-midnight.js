@@ -1,16 +1,18 @@
 import { clamp, mix, smooth, TAU } from '../random.js';
 import { fade, mirror, sheet } from './paper-tools.js';
 
-const { sin, cos, floor, hypot } = Math;
+const { sin, cos, floor, sqrt } = Math;
 // One round lasts as long as the greeting takes to come back.
 const cycle = 27.6,
   zero = 9,
-  bang = zero + 3,
-  met = bang + 6.2,
-  falls = met + 3.4;
+  each = 0.72,
+  climb = 1.7;
+const last = zero + 9 * each + 0.9, // the clock tower leaves
+  bang = last + 2,
+  year = bang + 0.7,
+  home = bang + 4.6;
 const level = 180,
-  wide = 15,
-  tall = 19;
+  size = 40; // of one meter of the town
 const glyphs = [
   '01110100011001110101110011000101110',
   '00100011000010000100001000010001110',
@@ -23,42 +25,190 @@ const glyphs = [
   '01110100011000101110100011000101110',
   '01110100011000101111000010001001100',
 ];
-const inks = ['#ff5f7c', '#ffc057', '#6fe3a0', '#58c8ff', '#a48bff', '#ff86d2'];
+// Middle, width, height, roof and light of every house, in the order they stand.
+const town = [
+  [-13.35, 2.3, 5.5, 'dome', '#ff7fa3'],
+  [-10.65, 2.35, 7.5, 'spire', '#ffb14d'],
+  [-5, 2.7, 9.3, 'steep', '#5fc8ff'],
+  [-1.5, 3.5, 10.4, 'steps', '#ffcf6e'],
+  [2, 2.7, 8.5, 'spire', '#ff8266'],
+  [5, 2.5, 6.4, 'steep', '#6fe6b8'],
+  [7.85, 2.4, 5.6, 'dome', '#bb95ff'],
+  [10.6, 2.3, 5, 'steps', '#ff9acb'],
+  [13.3, 2.3, 5.7, 'steep', '#6cadff'],
+];
+const order = [3, 1, 4, 0, 5, 2, 6, 8, 7];
+const leaves = town.map((_, k) => zero + each * order.indexOf(k));
+const stand = -7.95;
 const lit = (n, x, y) => x >= 0 && x < 5 && y >= 0 && y < 7 && glyphs[n][y * 5 + x] === '1';
 
-// The windows count, the tower takes off, twelve shells make a clock.
+// The windows count, the houses take off and break into their windows, and
+// the windows write the year before they come home.
 export function midnight({ entry, fields, rng, stroke }) {
-  const blocks = Array.from({ length: 74 }, (_, i) => {
-    const a = fields[0][i];
-    const near = Math.exp(-(((i - 36) / 8) ** 2));
-    // The figures need a wall of their own height.
-    return Math.max(i > 29 && i < 39 ? 20 : 4, Math.round(8 + 4.5 * a[1] + 14 * near));
-  });
-  const shine = Array.from({ length: 74 * 34 * 2 }, () => rng());
-  const roofs = sheet(74 * wide * 2, 700, (c) => {
-    blocks.forEach((n, i) => {
-      c.fillStyle = i % 2 ? '#151a3c' : '#111633';
-      c.fillRect(i * wide * 2, 700 - n * tall, wide * 2, n * tall);
-      c.fillStyle = '#43508a';
-      c.fillRect(i * wide * 2, 700 - n * tall, wide * 2, 2);
+  const panes = [];
+  const houses = town.map(([x, wide, high, roof, ink], k) => {
+    const w = wide * size,
+      h = high * size,
+      wall = 0.84 * h;
+    const cols = Math.round(w / 15),
+      rows = Math.round(wall / 21);
+    const a = w / cols,
+      b = (wall - 6) / rows;
+    for (let j = 0; j < rows; j++)
+      for (let i = 0; i < cols; i++)
+        panes.push({
+          k,
+          x: x * size + (i + 0.5) * a - w / 2,
+          y: (j + 0.5) * b,
+          i,
+          j,
+          cols,
+          rows,
+          dice: rng(),
+          low: rng(),
+        });
+    const body = sheet(w + 24, h + 60, (c) => {
+      c.translate(12 + w / 2, h + 60);
+      const shape = (paint, ...p) => {
+        c.fillStyle = paint;
+        c.beginPath();
+        for (let i = 0; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
+        c.fill();
+      };
+      shape(['#2b2440', '#1f2849', '#3a2136'][k % 3], -w / 2, 0, -w / 2, -wall, w / 2, -wall, w / 2, 0);
+      for (const s of [-1, 1]) shape('#5b4d66', (s * w) / 2, 0, s * (w / 2 + 10), 0, (s * w) / 2, -70);
+      shape('#7d6f86', -w / 2 - 3, -wall, w / 2 + 3, -wall, w / 2 + 3, -wall - 5, -w / 2 - 3, -wall - 5);
+      const top = -wall - 5,
+        rest = h - wall;
+      if (roof === 'steep') {
+        shape('#3f7a7e', -w / 2, top, w / 2, top, 8, top - rest, -8, top - rest);
+        shape('#ffd08a', -6, top - rest, 6, top - rest, 0, top - rest - 22);
+      } else if (roof === 'dome') {
+        c.fillStyle = '#52688f';
+        c.beginPath();
+        c.ellipse(0, top, 0.36 * w, rest, 0, Math.PI, TAU);
+        c.fill();
+        shape('#ffd08a', -4, top - rest + 2, 4, top - rest + 2, 0, top - rest - 20);
+      } else {
+        const steep = roof === 'spire' ? 0.7 : 1;
+        for (let i = 0; i < 3; i++) {
+          const q = w * (0.36 - 0.1 * i) * steep,
+            y = top - (i * rest) / 3;
+          shape(ink + '99', -q, y, q, y, q, y - rest / 3, -q, y - rest / 3);
+        }
+        shape('#ffe2b0', -2.5, top - rest, 2.5, top - rest, 0, top - rest - 48);
+      }
     });
+    return { x: x * size, w, h, ink, body };
   });
-  const left = -74 * wide;
+  // Every window that the year needs, where the four numerals want it.
+  const places = [];
+  for (const [n, digit] of [...String(entry.year)].entries())
+    for (let y = 0; y < 14; y++)
+      for (let x = 0; x < 10; x++)
+        if (lit(+digit, x >> 1, y >> 1)) places.push([(n - 1.5) * 206 + (x - 4.5) * 17, 262 - y * 18]);
+  places.sort((a, b) => a[0] - b[0]);
+  const write = panes.map((p, i) => [p.x + 160 * (p.dice - 0.5), i]).sort((a, b) => a[0] - b[0]);
+  places.forEach((at, j) => (panes[write[floor(((j + 0.5) * write.length) / places.length)][1]].slot = at));
 
-  function burst(c, x, y, r, age, life, ink, ring) {
+  // The clock tower: pale stone, narrow lights, a dial of milk glass.
+  function tower(c, x, y, tilt, turns, fire, built) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(tilt);
+    flame(c, 60, fire);
+    if (built < 1) {
+      c.beginPath();
+      c.rect(-90, -520 * built, 180, 530 * built + 10);
+      c.clip();
+    }
+    const block = (ink, w, from, to) => {
+      c.fillStyle = ink;
+      c.fillRect(-w / 2, -to, w, to - from);
+    };
+    block('#a8947f', 82, 0, 52);
+    block('#94826f', 64, 52, 274);
+    for (let f = 0; f < 3; f++)
+      for (const i of [-1, 0, 1]) {
+        c.fillStyle = '#ffd173';
+        c.fillRect(17 * i - 3, -120 - 70 * f, 6, 52);
+      }
+    block('#d3c4b0', 80, 270, 278);
+    block('#b9a793', 78, 278, 362);
+    block('#d3c4b0', 88, 362, 369);
+    block('#8d7d70', 54, 369, 404);
+    for (const i of [-1, 0, 1]) {
+      c.fillStyle = '#ffc065';
+      c.fillRect(15 * i - 5, -398, 10, 26);
+    }
+    c.fillStyle = '#5d7fa6';
+    c.beginPath();
+    c.moveTo(-32, -404);
+    c.lineTo(32, -404);
+    c.lineTo(0, -480);
+    c.fill();
+    for (const [r, ink] of [
+      [37, '#ffbe61'],
+      [33, '#ffe9c4'],
+    ]) {
+      c.fillStyle = ink;
+      c.beginPath();
+      c.arc(0, -320, r, 0, TAU);
+      c.fill();
+    }
+    c.strokeStyle = '#191c2c';
+    for (let i = 0; i < 12; i++) {
+      const a = (i * TAU) / 12;
+      c.lineWidth = i % 3 ? 2 : 4;
+      c.beginPath();
+      c.moveTo(26 * sin(a), -320 - 26 * cos(a));
+      c.lineTo(31 * sin(a), -320 - 31 * cos(a));
+      c.stroke();
+    }
+    hands(c, 0, -320, 28, turns, '#191c2c');
+    c.restore();
+  }
+  function hands(c, x, y, r, turns, ink = '#fff3cf') {
+    c.strokeStyle = ink;
+    c.lineCap = 'round';
+    for (const [k, reach, weight] of [
+      [0, 0.6, 0.12],
+      [1, 0.94, 0.08],
+    ]) {
+      c.lineWidth = r * weight;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + reach * r * sin(turns[k]), y - reach * r * cos(turns[k]));
+      c.stroke();
+    }
+    c.lineCap = 'butt';
+  }
+  function flame(c, w, power) {
+    if (power <= 0) return;
+    const long = 170 * power;
+    const g = c.createLinearGradient(0, 0, 0, long);
+    g.addColorStop(0, '#fff3cf');
+    g.addColorStop(0.35, '#ffb03a');
+    g.addColorStop(1, '#ff4a1000');
+    c.fillStyle = g;
+    c.beginPath();
+    c.moveTo(-0.42 * w, 0);
+    c.lineTo(5 * sin(power * 90), long);
+    c.lineTo(0.42 * w, 0);
+    c.fill();
+  }
+  function star(c, x, y, r, age, life, ink) {
     const q = age / life;
     if (q <= 0 || q >= 1) return;
-    const e = 1 - Math.exp(-4.5 * q);
     c.strokeStyle = ink;
-    c.lineWidth = 2.6;
+    c.lineWidth = 2.4;
     for (let i = 0; i < 64; i++) {
-      const v = fields[1][i];
-      const a = i * 2.39996,
-        s = ring ? 0.92 + 0.08 * v[1] : Math.sqrt((i + 0.5) / 64);
-      const to = r * s * e,
+      const v = fields[1][i],
+        a = i * 2.39996;
+      const to = r * sqrt((i + 0.5) / 64) * (1 - Math.exp(-4.5 * q)),
         from = to * mix(0.35, 0.93, q);
       const drop = 90 * q * q;
-      c.globalAlpha = (1 - q) * (0.7 + 0.3 * sin(9 * age + i));
+      c.globalAlpha = (1 - q) * (0.7 + 0.3 * v[1]);
       c.beginPath();
       c.moveTo(x + from * cos(a), y + from * sin(a) + drop * 0.8);
       c.lineTo(x + to * cos(a), y + to * sin(a) + drop);
@@ -67,220 +217,163 @@ export function midnight({ entry, fields, rng, stroke }) {
     c.globalAlpha = 1;
   }
 
-  function fan(c, x, age, ink) {
-    const q = age / 1.8;
-    if (q <= 0 || q >= 1) return;
-    c.strokeStyle = ink;
-    c.lineWidth = 4;
-    c.globalAlpha = 1 - q;
-    const to = 150 * (1 - Math.exp(-4 * q));
-    for (let k = -4; k <= 4; k++) {
-      const a = 0.16 * k;
-      c.beginPath();
-      c.moveTo(x + 0.6 * to * sin(a), level - 0.6 * to * cos(a) + 50 * q * q);
-      c.lineTo(x + to * sin(a), level - to * cos(a) + 60 * q * q);
-      c.stroke();
-    }
-    c.globalAlpha = 1;
-  }
-
-  function tower(c, x, y, tilt, turns, fire, built) {
-    c.save();
-    c.translate(x, y);
-    c.rotate(tilt);
-    if (fire > 0) {
-      const g = c.createLinearGradient(0, 0, 0, 190 * fire);
-      g.addColorStop(0, '#fff3cf');
-      g.addColorStop(0.35, '#ffb03a');
-      g.addColorStop(1, '#ff4a1000');
-      c.fillStyle = g;
-      c.beginPath();
-      c.moveTo(-34, 0);
-      c.lineTo(8 * sin(fire * 60), 190 * fire);
-      c.lineTo(34, 0);
-      c.fill();
-    }
-    if (built < 1) {
-      c.beginPath();
-      c.rect(-120, -500 * built, 240, 510 * built + 10);
-      c.clip();
-    }
-    // Pale stone, tall windows, a dial of milk glass and a slate spire.
-    const shape = (ink, ...points) => {
-      c.fillStyle = ink;
-      c.beginPath();
-      for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
-      c.fill();
-    };
-    shape('#a8947f', -56, 0, -42, -120, -42, -230, 42, -230, 42, -120, 56, 0);
-    for (let f = 0; f < 3; f++)
-      for (let i = -1; i <= 1; i++) {
-        c.fillStyle = '#ffd173';
-        c.fillRect(24 * i - 5, -62 - 62 * f, 10, 42);
-      }
-    shape('#d3c4b0', -62, -222, 62, -222, 62, -230, -62, -230);
-    shape('#b9a793', -57, -230, 57, -230, 57, -350, -57, -350);
-    shape('#d3c4b0', -64, -350, 64, -350, 64, -358, -64, -358);
-    shape('#8d7d70', -42, -358, 42, -358, 42, -396, -42, -396);
-    for (let i = -1; i <= 1; i++)
-      shape('#ffc065', 25 * i - 8, -362, 25 * i + 8, -362, 25 * i + 8, -390, 25 * i - 8, -390);
-    shape('#5d7fa6', -48, -396, 48, -396, 0, -486);
-    c.fillStyle = '#ffbe61';
-    c.beginPath();
-    c.arc(0, -290, 55, 0, TAU);
-    c.arc(0, -490, 5, 0, TAU);
-    c.fill();
-    c.fillStyle = '#ffe9c4';
-    c.beginPath();
-    c.arc(0, -290, 49, 0, TAU);
-    c.fill();
-    c.strokeStyle = '#191c2c';
-    for (let i = 0; i < 12; i++) {
-      const a = (i * TAU) / 12;
-      c.lineWidth = i % 3 ? 3 : 6;
-      c.beginPath();
-      c.moveTo(38 * sin(a), -290 - 38 * cos(a));
-      c.lineTo(46 * sin(a), -290 - 46 * cos(a));
-      c.stroke();
-    }
-    hands(c, 0, -290, 42, turns, '#191c2c');
-    c.restore();
-  }
-
-  function hands(c, x, y, r, turns, ink = '#fff3cf') {
-    c.strokeStyle = ink;
-    c.lineCap = 'round';
-    for (const [k, size, weight] of [
-      [0, 0.6, 0.12],
-      [1, 0.94, 0.08],
-    ]) {
-      c.lineWidth = r * weight;
-      c.beginPath();
-      c.moveTo(x, y);
-      c.lineTo(x + size * r * sin(turns[k]), y - size * r * cos(turns[k]));
-      c.stroke();
-    }
-    c.lineCap = 'butt';
-  }
-
-  return (c, { t, seconds, turns, width, height }) => {
-    // On the day itself the greeting stands over the party, not over the count.
-    const q = (t + (entry.phase === 'day' ? bang : 0)) % cycle;
+  return (c, { t, seconds, turns, width, height, dx }) => {
+    // On the day itself the greeting opens on the show, not on the count.
+    const now = t + (entry.phase === 'day' ? zero : 0),
+      q = now % cycle,
+      round = floor(now / cycle);
     const final = seconds !== null;
     const counting = final || q < zero;
-    const word = final
-      ? String(seconds)
-      : counting
-        ? String(9 - floor(q))
-        : q > met
-          ? String(entry.year)
-          : '';
-    const dark = !counting && q < bang;
-    const party = !counting && q > falls ? smooth(falls, falls + 1.5, q) : 0;
-    const cell = word.length > 2 ? 1 : 2;
-    // Leave the words of the greeting their own half of the sky.
-    const middle = word.length > 2 ? 0 : -3;
-    const span = word.length * 6 - 1;
-
-    c.drawImage(roofs, left, level - 700);
-    blocks.forEach((n, i) => {
-      for (let k = 0; k < 2; k++)
-        for (let j = 0; j < n - 1; j++) {
-          const col = 2 * i + k - 74,
-            row = j;
-          const gx = floor((col - middle * 2) / cell + span / 2),
-            gy = 6 - floor((row - (cell > 1 ? 4 : 2)) / cell);
-          const digit = gx >= 0 && gx % 6 < 5 && gx < span ? lit(+word[floor(gx / 6)], gx % 6, gy) : false;
-          const dice = shine[(2 * i + k) * 34 + j];
-          let ink = null;
-          if (digit) ink = '#fff0b8';
-          else if (word && gx > -2 && gx <= span && gy >= -1 && gy < 8) ink = null;
-          else if (
-            party &&
-            j < n * clamp(0.2 + 0.7 * stroke.part(i % 3, 0.2, i / 74) + 0.35 * sin(2.3 * t + i * 0.7))
-          )
-            ink = inks[floor(i / 3) % 6];
-          else if (!dark && dice < (counting ? 0.12 : 0.3)) ink = '#c98a45';
-          if (!ink) continue;
-          c.fillStyle = ink;
-          c.globalAlpha = digit ? 1 : 0.8;
-          c.fillRect(left + (2 * i + k) * wide + 3, level - (j + 1) * tall + 5, wide - 6, tall - 7);
+    const word = final ? String(seconds) : counting ? String(9 - floor(q)) : '';
+    const away = (k) => (final ? -1 : q - leaves[k]);
+    const back = final ? -1 : q - home;
+    // The whole island fits into a narrow picture as well,
+    // and stands aside for the greeting.
+    const k0 = Math.min(1, width / 1230) * (1 - 0.23 * Math.min(1, -dx / 300));
+    c.save();
+    c.translate(0.93 * dx, level);
+    c.scale(k0, k0);
+    c.fillStyle = '#17142c';
+    c.fillRect(-640, -9, 1280, 9);
+    const reach = (k) => -330 - 40 * fields[2][k + 9 * (round % 30)][2] - (k % 2 ? 40 : 0);
+    const course = (k) => houses[k].x * (houses[k].x > 0 ? 0.8 : 0.95);
+    for (const [k, o] of houses.entries()) {
+      const z = away(k),
+        s = clamp((z - 0.45) / climb),
+        gone = z > 0.45 + climb;
+      const built = gone ? clamp((back - 1.5) / 1.6) : 1;
+      if (built <= 0) continue;
+      const up = gone ? 0 : s ** 2.2,
+        side = gone ? 0 : smooth(0.2, 1.1, s) / 0.95;
+      c.save();
+      c.translate(mix(o.x, course(k), side), -9 + up * (reach(k) + 0.5 * o.h));
+      c.rotate((o.x - course(k)) * -0.0006 * sin(Math.PI * Math.min(1, 1.1 * side)));
+      if (!gone && z > 0) flame(c, 0.7 * o.w, clamp(2 * z) * (0.45 + 0.55 * s) * (1 + 0.08 * sin(40 * t)));
+      const tall = o.body.height * built;
+      c.drawImage(
+        o.body,
+        0,
+        o.body.height - tall,
+        o.body.width,
+        tall,
+        -o.w / 2 - 12,
+        -tall,
+        o.body.width,
+        tall,
+      );
+      for (const p of panes) {
+        if (p.k !== k || p.y > built * o.h) continue;
+        let bright =
+          p.dice < 0.5 ? 0.35 + 0.5 * p.low + 0.25 * stroke.part(p.i % 3, 0.2, p.j / p.rows) : 0.07;
+        if (!gone && z > 0) bright = mix(bright, 0.95, clamp(3 * z));
+        if (word) {
+          // One numeral stands on one house, two on two.
+          const n = word.length === 1 ? (k === 3 ? 0 : -1) : k - 2;
+          const digit =
+            n >= 0 &&
+            n < word.length &&
+            lit(
+              +word[n],
+              floor(((p.i + 0.5) / p.cols) * 5.6 - 0.3),
+              6 - floor((p.j - 2) / ((p.rows - 4) / 7)),
+            );
+          bright = digit ? 1 : 0.22 * bright;
         }
-    });
-    c.globalAlpha = 1;
+        c.globalAlpha = clamp(bright);
+        c.fillStyle = word && bright === 1 ? '#fff0b8' : p.low > 0.5 ? '#ffc476' : '#ffa850';
+        c.fillRect(p.x - o.x - 4, -p.y - 6, 8, 12);
+      }
+      c.globalAlpha = 1;
+      c.restore();
+    }
+
+    const z = final ? -1 : q - last,
+      s = clamp(z / (bang - last));
+    const cx = 0,
+      cy = -430,
+      r = 118;
+    const built = q > home ? smooth(0.6, 3.2, back) : 1;
+    const togo = final ? 0 : Math.max(0, zero - q);
+    const face =
+      counting && !final ? [(-TAU * togo) / 720, (-TAU * togo) / 60] : !final && q < home ? [0, 0] : turns;
+    if (s < 1 || back > 0.6) {
+      const e = s < 1 ? s : 0;
+      tower(
+        c,
+        mix(stand * size, cx, smooth(0.15, 1.05, e) / 0.98),
+        -9 + e ** 2.2 * (cy + 330),
+        0.22 * sin(Math.PI * smooth(0.1, 1, e)),
+        face,
+        e > 0 ? 0.6 + 0.4 * e + 0.05 * sin(40 * t) : 0,
+        s < 1 ? 1 : built,
+      );
+    }
 
     c.globalCompositeOperation = 'lighter';
-    const cx = 0,
-      cy = -215,
-      r = 170;
-    if (!final) {
-      burst(c, cx, cy, 290, q - bang, 2.8, '#fff0c0');
-      const drop = Math.max(0, q - falls);
+    if (!counting) {
+      for (const p of panes) {
+        const o = houses[p.k],
+          age = away(p.k) - 0.45 - climb;
+        if (age <= 0 || (back - 1.5) / 1.6 > p.y / o.h) continue;
+        const x0 = course(p.k),
+          y0 = reach(p.k);
+        // Columns become meridians and storeys the rings of a globe.
+        const v = 2 * ((p.j + 0.5) / p.rows) - 1,
+          a = ((p.i + 0.5) / p.cols - 0.5) * Math.PI;
+        const e = 1 - Math.exp(-3.4 * age),
+          far = 95 + 0.22 * o.h;
+        let x = mix(x0 + p.x - o.x, x0 + far * sqrt(1 - v * v) * sin(a) * 1.05, e),
+          y = mix(y0 + 0.5 * o.h - p.y, y0 - far * v, e);
+        const sink = smooth(0.7 + p.low, 3.6 + 1.5 * p.dice, age);
+        x =
+          mix(x, mix(x, 1300 * (p.dice - 0.5), 0.5), sink) +
+          9 * sin(1.7 * t + 9 * p.dice) * sin(Math.PI * sink);
+        y = mix(y, 4 + 3 * sin(2 * t + 30 * p.dice), sink);
+        let bright = mix(1, p.low < 0.3 ? 0.8 : 0, smooth(0.2, 0.8, sink));
+        const call = p.slot ? smooth(0, 1.5, q - year - 0.6 * p.dice) : 0;
+        if (call) {
+          x = mix(x, p.slot[0], call);
+          y = mix(y, -p.slot[1], call);
+          bright = mix(bright, 1, call);
+        }
+        const come = back > 0 ? smooth(0, 1.2, back - 0.1 - (1.6 * p.y) / o.h) : 0;
+        x = mix(x, p.x, come) + 40 * sin(Math.PI * come) * sin(20 * p.low);
+        y = mix(y, -9 - p.y, come);
+        bright = mix(bright, p.dice < 0.5 ? 0.8 : 0.3, smooth(0, 0.4, back));
+        if (bright < 0.02) continue;
+        c.globalAlpha = bright;
+        c.fillStyle = call > 0.5 || sink > 0.4 || back > 0 ? '#ffcf7e' : o.ink;
+        c.fillRect(x - 5, y - 7, 10, 14);
+      }
+      for (const [k, o] of houses.entries())
+        star(c, course(k), reach(k), 80 + 0.2 * o.h, away(k) - 0.45 - climb, 1.5, o.ink);
+      star(c, cx, cy, 250, q - bang, 2.6, '#ffd98a');
+      // Twelve strokes make a clock, and at the end it falls as gold.
+      const drop = Math.max(0, back);
       for (let k = 0; k < 12; k++) {
-        const age = q - bang - 1 - 0.38 * k;
-        if (age <= 0 || drop > 4) continue;
-        const a = ((k + 1) * TAU) / 12;
-        const grow = 1 - Math.exp(-6 * age);
-        for (let i = 0; i < 40; i++) {
+        const age = q - bang - 0.4 - 0.16 * k;
+        if (age <= 0 || drop > 2.6) continue;
+        const a = ((k + 1) * TAU) / 12,
+          grow = 1 - Math.exp(-6 * age);
+        c.fillStyle = k % 3 === 2 ? '#ff9f43' : '#ffe2a6';
+        for (let i = 0; i < 36; i++) {
           const v = fields[2][i + 40 * k];
           const b = i * 2.39996,
-            s = 47 * grow * Math.sqrt((i + 1) / 40);
-          const fall = drop * drop * (50 + 60 * Math.abs(v[3])) * 0.6;
-          const y = cy - r * cos(a) + s * sin(b) + fall;
-          if (y > level) continue;
-          c.fillStyle = drop > 0.3 ? '#ffc65a' : inks[(k * 5) % 6];
-          c.globalAlpha = (0.65 + 0.35 * sin(8 * t + i * 2 + k)) * (1 - smooth(2, 4, drop));
-          c.fillRect(cx + r * sin(a) + s * cos(b) - 2, y - 2, 4, 4 + 14 * Math.min(1, drop));
+            m = (k % 3 === 2 ? 34 : 26) * grow * sqrt((i + 1) / 36);
+          const y = cy - r * cos(a) + m * sin(b) + drop * drop * (70 + 50 * Math.abs(v[3]));
+          if (y > 0) continue;
+          c.globalAlpha = (0.65 + 0.35 * sin(4 * t + i * 2 + k)) * (1 - smooth(1.2, 2.6, drop));
+          c.fillRect(cx + r * sin(a) + m * cos(b) - 2, y - 2, 4, 4 + 12 * Math.min(1, drop));
         }
       }
-      c.globalAlpha = 1 - smooth(0, 1, drop);
-      if (q > bang + 5.4 && drop < 1) {
-        const s = 1 - smooth(met - 0.8, met, q);
-        hands(c, cx, cy, r * 0.62, [-0.8 * s, 2 * s]);
-      }
-      // The finale: big ones high up, others beside them, and fans on the quay.
-      for (let i = 0; i < 9; i++) {
-        const v = fields[1][100 + i + 9 * (floor(t / cycle) % 40)];
-        const side = i % 2 ? 1 : -1,
-          at = falls - 2 + 0.75 * i,
-          ink = inks[(i * 2 + floor(t / cycle)) % 6];
-        burst(
-          c,
-          side * (i % 3 === 2 ? 120 : 340 + 90 * v[2]),
-          -240 + 70 * v[4],
-          230 + 40 * v[5],
-          q - at,
-          2.6,
-          ink,
-          i % 4 === 2,
-        );
-        for (const s of [-1, 1]) fan(c, s * (250 + 210 * (i % 3)), q - at, ink);
+      if (q > bang + 2.4 && drop < 1) {
+        const w = 1 - smooth(bang + 2.6, bang + 3.4, q);
+        c.globalAlpha = 1 - drop;
+        hands(c, cx, cy, r * 0.62, [-0.8 * w, 2 * w]);
       }
     }
     fade(c);
-
-    const z = final ? -1 : q - zero;
-    const up = z > 0 ? clamp(z / (bang - zero)) : 0;
-    const built = q > falls ? smooth(falls + 0.8, falls + 3.6, q) : 1;
-    const stand = -Math.min(400, width * 0.36);
-    const togo = final ? 0 : Math.max(0, zero - q);
-    const face =
-      counting && !final ? [(-TAU * togo) / 720, (-TAU * togo) / 60] : z >= 0 && z < 3 ? [0, 0] : turns;
-    if (up < 1 || q > falls + 0.8) {
-      const s = up < 1 ? up : 0;
-      const e = s * s * (3 - 2 * s);
-      tower(
-        c,
-        mix(stand, cx, e),
-        mix(level + 14, cy + 240, s ** 2.2),
-        0.34 * sin(Math.PI * Math.min(1, s * 1.15)) * (s < 0.9 ? 1 : 0.6),
-        face,
-        s > 0 ? 0.6 + 0.4 * s + 0.08 * sin(40 * t) : 0,
-        up < 1 ? 1 : built,
-      );
-    }
-    c.fillStyle = '#0b0d24';
-    c.fillRect(-width / 2, level, width, 9);
-    mirror(c, level + 9, width, height, t, '#070a20');
+    c.restore();
+    mirror(c, level, width, height, t, '#070a20');
   };
 }

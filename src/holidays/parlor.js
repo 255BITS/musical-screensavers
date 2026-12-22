@@ -50,8 +50,8 @@ export function parlor(w, home) {
   const b = new Parts(home, w.seed ^ 0x3a7e);
   const green = 0x2d5140,
     cream = 0xd8c3a0;
-  b.box(green, 0, 20, far - 14, 460, 190, 2);
-  for (let k = -22; k <= 22; k++) b.box(0x3b6650, k * 10, 20, far - 12.9, 3.2, 190, 0.3);
+  b.box(green, 0, 95, far - 14, 460, 340, 2);
+  for (let k = -22; k <= 22; k++) b.box(0x3b6650, k * 10, 95, far - 12.9, 3.2, 340, 0.3);
   b.box(cream, 0, floor + 6, far - 12.4, 460, 12, 1.4);
 
   // The fireplace of the other evenings, at the size of this room.
@@ -82,6 +82,40 @@ export function parlor(w, home) {
   const wx = 62,
     wy = 12;
   b.box(lit(0x14306e, 0.7), wx, wy, far - 11.5, 42, 66, 0.4);
+  // Neighbours: hills, snow on the ground, two houses with somebody at home.
+  b.ball(lit(0x2a4a86, 0.7), wx - 9, wy - 17, far - 11.4, 24, 13, 0.1, null, 32);
+  b.ball(lit(0x35589a, 0.7), wx + 14, wy - 19, far - 11.35, 17, 11, 0.1, null, 32);
+  b.box(lit(0x7f9cd6, 0.62), wx, wy - 26, far - 11.2, 42, 14, 0.2);
+  for (const [x, y, s] of [
+    [-10.5, -30, 0.95],
+    [10.5, -30.5, 0.8],
+  ]) {
+    b.box(lit(0x33203a, 0.9), wx + x, wy + y + 4 * s, far - 11.1, 11 * s, 9 * s, 0.2);
+    b.polygon(
+      lit(0xb4c8f2, 0.7),
+      [
+        [wx + x - 7.4 * s, wy + y + 8 * s],
+        [wx + x, wy + y + 15 * s],
+        [wx + x + 7.4 * s, wy + y + 8 * s],
+      ],
+      far - 11,
+      0.2
+    );
+    for (const k of [-1, 1])
+      b.box(lit(0xffb55a, 1.5), wx + x + 2.6 * k * s, wy + y + 4.4 * s, far - 10.95, 2.4 * s, 3.4 * s, 0.1);
+  }
+  for (let k = 0; k < 16; k++) {
+    const x = ((k * 13.7) % 38) - 19;
+    b.ball(
+      lit(0xdfe9ff, 1.2),
+      wx + x,
+      wy + 8 + ((k * 7.3) % 23),
+      far - 11,
+      0.22 + 0.1 * (k % 3),
+      undefined,
+      0.1
+    );
+  }
   for (const x of [-21, 0, 21]) b.box(cream, wx + x, wy, far - 10.6, x ? 2.6 : 1.5, 68, 1.6);
   for (const y of [-33, -11, 11, 33]) b.box(cream, wx, wy + y, far - 10.6, 44, y % 33 ? 1.3 : 2.8, 1.6);
   for (const [x, y] of [
@@ -162,6 +196,8 @@ void main(){
     vec3 rock=mix(vec3(.05,.1,.21),vec3(.42,.55,.8),cap*(.55+.45*sin(a*23.+up*40.)))*(1.-.25*f);
     c=mix(c,rock,smoothstep(h+.004,h-.004,up));
   }
+  // Snow haze where the hills meet the ground.
+  c=mix(c,vec3(.17,.22,.4),smoothstep(.16,-.02,up)*.85);
   gl_FragColor=vec4(c,1.);
 }`,
     { side: T.BackSide }

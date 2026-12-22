@@ -48,10 +48,15 @@ export function stage(models, seed, edition, options) {
 
 // A title occupies a reserved side of the composition. Start with the
 // date, then alternate with brief lines chosen from the verse generator.
-// A set with a story of its own says when it is `ready` for the next line.
+// A set with a story of its own says when it is `ready` for the next line, and
+// may take them at a quicker `pace`.
 // On a tall screen the title stands on the ground, or `above` in the sky where
 // the ground is too pale for it.
-export function titles(w, lines, { side = 1, y = 0.55, width = 0.441, ready = () => true, above = false } = {}) {
+export function titles(
+  w,
+  lines,
+  { side = 1, y = 0.55, width = 0.441, ready = () => true, above = false, pace = 1 } = {}
+) {
   const rng = random(w.seed ^ 0x81d363);
   if (w.holiday.days === null) return () => 0;
   const recent = [];
@@ -75,7 +80,7 @@ export function titles(w, lines, { side = 1, y = 0.55, width = 0.441, ready = ()
         recent.unshift(last);
         recent.length = Math.min(2, Math.max(0, lines.length - 2), recent.length);
       }
-      span = 15.96 + 2.27 * v[6];
+      span = pace * (15.96 + 2.27 * v[6]);
       onset = index === 0 ? t - (w.special ? 0.139 : 0.089) * span : t;
       next = t + 25.1 + 4.6 * v[11] + 4.9 * w.movement.pose[7];
       index++;

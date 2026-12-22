@@ -1,296 +1,355 @@
-import * as T from 'three';
 import { sheet } from './stage.js';
-import { each, flock, rings } from './calyx-tale.js';
+import * as T from 'three';
+import { cast, cells, chicks, knots } from './calyx-flight.js';
+import { flock } from './calyx-tale.js';
+import { light } from './calyx-light.js';
 
-// Lilies that never wake, and the one bird that is always up.
-export const others = 4;
-const petals = flock * (1 + others);
-export const visitor = petals;
-export const water = -0.97;
-
-export const plumage = /* glsl */ `
-  uniform float loose[${each}];
-  uniform vec4 garden_,caller;
-  const float water=${water};
-  struct Bird{vec3 at;float yaw,k,size,ring,seat,big,kind,fold;};
-  // The outer ring can fly: it hangs in the air beaks to the middle, the
-  // flower once more but larger. The others are petals and stay.
+// One drawing for a petal and a bird. The rib of the petal is the body, its tip
+// the beak, its root the tail; its two halves swing out and are the wings.
+export const troupe = /* glsl */ `
+  uniform highp sampler2D troupe;
+  vec4 cell(int i,int k){return texelFetch(troupe,ivec2(k,i),0);}
+  struct Bird{int i;vec3 o,f,u,z;float size,k,open,phase,amp,free_,eye,wide,cup,seat,ring,coat,kind,gape;};
   Bird birdAt(int i){
-    Bird b;
-    int one=i>=${petals}?0:i%${flock};
-    int plant=i>=${petals}?0:i/${flock};
-    int row=one/${each},col=one%${each};
-    float ring=float(row)/${rings - 1}.,j=float(col);
-    float a=(j+.5*float(row%2)+.06*sin(j*7.+float(row)))*tau/${each}.+.05*swift;
-    b.ring=ring;b.seat=fract(a/tau);b.kind=float(plant);
-    float t=plant>0||row>0?0.:loose[col];
-    b.k=smoothstep(0.,.62,t);
-    float up=smoothstep(.2,1.,t);
-    // With the birds gone the other petals lie down round the nest.
-    float down=plant>0?0.:garden_.z;
-    b.fold=mix(mix(.13,1.36,pow(ring,.9)),mix(-.06,.42,ring)+.07*float(col%2),down)+(1.-garden_.x)*(1.15-.8*ring)
-      +.07*sin(.6*swift-2.*ring)+.05*beat(one);
-    // It stirs before it goes.
-    b.fold+=.5*bell((t-.1)*14.)*step(.001,t);
-    b.big=(1.+.05*sin(j*5.+ring*7.))*mix(1.2,.6,ring);
-    b.size=1.;
-    vec3 seat=vec3(0.,-.78+.3*ring*(1.-.6*down),0.);
-    if(plant>0){
-      float n=float(plant);
-      vec2 q=turn(n*2.395+.4)*vec2(5.3+1.6*cos(1.84*n),0.);
-      seat=vec3(q.x,-.87,q.y);
-      b.size=.4+.08*cos(n);
-      b.fold+=.55*sat(sin(n*2.));
-    }
-    float wheel=a+.3*up*sin(.3*clock)+.04*up*sin(1.7*clock+j*2.);
-    float r=2.2+.35*sin(.8*clock)+.06*A.x+3.*garden_.y;
-    r-=.3*beat(one);
-    float h=.95+.14*sin(1.1*clock+j*2.)+.06*B.y+.5*garden_.y;
-    b.size*=mix(1.,1.3,b.k);
-    vec3 air=vec3(r*cos(wheel),h,r*sin(wheel));
-    b.at=mix(seat,air,up)+vec3(0.,.8*sin(pi*up),0.);
-    b.yaw=wheel;
-    if(i>=${petals}){
-      b.k=1.;b.big=1.;b.size=1.34;b.ring=.3;b.kind=9.;
-      b.at=caller.xyz;b.yaw=caller.w;
-    }
-    return b;
+    vec4 a=cell(i,0),b=cell(i,1),c=cell(i,2),d=cell(i,3),e=cell(i,4);
+    Bird q;
+    q.i=i;q.o=a.xyz;q.size=a.w;q.k=b.z;q.open=b.w;
+    q.phase=c.x;q.amp=c.y;q.free_=c.z;q.eye=c.w;
+    q.wide=d.x;q.cup=d.y;q.seat=d.z;q.ring=d.w;
+    q.coat=e.x;q.kind=e.y;q.gape=e.z;
+    vec3 side=vec3(-sin(b.x),0.,cos(b.x));
+    q.f=vec3(cos(b.x),0.,sin(b.x));
+    q.u=vec3(0.,cos(b.y),0.)+side*sin(b.y);
+    q.z=side*cos(b.y)-vec3(0.,sin(b.y),0.);
+    return q;
   }
-  // s runs from the beak or the root of the petal to the tail or its tip.
+  vec3 inWorld(Bird b,vec3 p){return b.o+b.f*p.x+b.u*p.y+b.z*p.z;}
+  // Forward, up and the angle of the spine.
+  vec3 spineAt(int i,float s){
+    float q=clamp(s,0.,1.)*${knots - 1}.;
+    int j=min(int(q),${knots - 2});
+    float t=q-float(j);
+    vec4 a=cell(i,${cells}+j),c=cell(i,${cells + 1}+j);
+    vec2 d=a.w*(t*(1.-t)*(1.-t)*vec2(cos(a.z),sin(a.z))-t*t*(1.-t)*vec2(cos(c.z),sin(c.z)));
+    return vec3(mix(a.xy,c.xy,t*t*(3.-2.*t))+d,mix(a.z,c.z,t));
+  }
+  float petalWide(float s){return pow(max(0.,sin(pi*pow(clamp(s,0.,1.),1.12))),.78)*(1.-.18*s)*(1.+.12*s);}
+  // Along half the leaf t runs from the tip to the root, as along the wing from
+  // the shoulder to its end. h runs from the rib to the edge.
+  vec3 wingAt(Bird b,float hand,float t,float h){
+    float s=1.-t;
+    vec3 c=spineAt(b.i,s);
+    float w_=b.wide*petalWide(s),x=w_*h;
+    float wave=.018*sin(17.*s+3.*float(b.i)+hand)*h*h*(1.-b.k);
+    vec3 leaf=vec3(c.xy+vec2(-sin(c.z),cos(c.z))*(b.cup*x*x/max(.05,b.wide)*1.5+wave),hand*x);
+    float m=smoothstep(0.,.62,b.open);
+    if(m>0.){
+      c=spineAt(b.i,.555);
+      vec3 d=vec3(cos(c.z),sin(c.z),0.),n=vec3(-d.y,d.x,0.),z=vec3(0.,0.,hand);
+      // The hand lags behind the shoulder.
+      float ph=b.phase-1.15*t;
+      float rise=b.amp*(.26+.74*sin(ph))+.12*(1.-b.amp)*b.open;
+      float sweep=mix(.1,1.4,smoothstep(.42,1.,b.open))+.34*b.amp*cos(ph);
+      vec3 out_=z*sin(sweep)-d*cos(sweep),lead=d*sin(sweep)+z*cos(sweep);
+      vec3 span=out_*cos(rise)+n*sin(rise),up=n*cos(rise)-out_*sin(rise);
+      float twist=-.5*b.amp*cos(ph)*(.3+.7*t);
+      lead=lead*cos(twist)+up*sin(twist);
+      float chord=.46*pow(max(0.,1.-pow(t,2.6)),.62)*(1.-.34*t)*smoothstep(-.3,.2,t);
+      float front=.07+.12*sin(2.4*t)-.4*t*t*t;
+      vec3 q=vec3(c.xy+n.xy*.06*b.size,hand*.075*b.size)
+        +b.size*(span*1.16*t+lead*(front-(1.-h)*chord)-up*.12*sin(pi*h)*chord);
+      leaf=mix(leaf,q,m);
+    }
+    return inWorld(b,leaf);
+  }
+  float oval_(float s,float at,float half_,float r){return r*sqrt(max(0.,1.-sq((s-at)/half_)));}
+  // s from the tail to the end of the beak, v round the body, 0 on the back.
   vec3 bodyAt(Bird b,float s,float v){
-    float side=sin(v),top=cos(v),k=b.k;
-    // The petal is an arc that bends upwards at the tip.
-    float bend=mix(mix(.95,-.35,b.ring),.55-.2*b.ring,b.kind<.5?garden_.z*(1.-k):0.)+.5*(1.-garden_.x),l=2.35*b.big;
-    float from=b.fold-.12;
-    float c=abs(bend)<.02?.02:bend;
-    vec2 petal=l*vec2(sin(from+c*s)-sin(from),cos(from)-cos(from+c*s))/c+vec2(.12,0.);
-    vec2 wayP=vec2(cos(from+c*s),sin(from+c*s));
-    // The bird looks straight ahead and hangs at an angle.
-    float steep=-.86+.1*sin(clock+b.seat*30.),neck=clamp((s-.36)/.2,0.,1.);
-    float lb=1.62;
-    vec2 bird=vec2(min(s,.36),0.);
-    float turned=steep*neck;
-    bird+=abs(turned)<.001?vec2(0.):.2*vec2(sin(turned),1.-cos(turned))/steep;
-    bird+=max(0.,s-.56)*vec2(cos(steep),sin(steep));
-    bird*=lb;
-    vec2 wayB=vec2(cos(turned),sin(turned));
-    vec2 line=mix(petal,bird,k),way=normalize(mix(wayP,wayB,k));
-    float width=.5*b.big*mix(1.25,.9,b.ring)*pow(max(0.,sin(pi*pow(min(s,.999),.82))),.72)*(1.-.25*s);
-    float r=mix(.013,.128,smoothstep(.215,.3,s));
-    r+=.052*bell((s-.53)*8.);
-    r*=mix(1.,.34,smoothstep(.6,.8,s));
-    float fan=smoothstep(.74,1.,s);
-    float rz=r+.19*fan,ry=r*(1.-.86*smoothstep(.7,.8,s));
-    rz=mix(width,rz,k);
-    ry=mix(.014*sin(pi*s),ry,k);
-    float cup=mix(.5*width,0.,k);
-    vec2 q=line+vec2(-way.y,way.x)*(ry*top+cup*side*side);
-    float a=b.yaw;
-    vec3 p=vec3(cos(a),0.,sin(a))*q.x+vec3(0.,q.y,0.)+vec3(-sin(a),0.,cos(a))*rz*side;
-    return b.at+p*b.size;
-  }
-  vec3 mirror(vec3 p,bool on){
-    if(!on)return p;
-    p.y=2.*water-p.y;
-    p.xz+=.035*(water-p.y)*sin(vec2(7.,9.)*p.y+3.*clock+p.zx);
-    return p;
+    vec3 c=spineAt(b.i,s);
+    float trunk=oval_(s,.4,.255,.158),skull=oval_(s,.672,.072,.118);
+    float r=pow(pow(trunk,4.)+pow(skull,4.)+1e-9,.25);
+    r=max(r,.024*smoothstep(1.05,.74,s)*smoothstep(.6,.7,s));
+    float fan=smoothstep(.2,.0,s),ry=mix(max(r,.045*step(s,.4)),.014,smoothstep(.2,.12,s));
+    float rz=max(max(r,.045*step(s,.4)),.05+.2*fan)*(s<.3?1.:0.)+r*(s<.3?0.:1.);
+    if(b.kind>1.5){r*=1.12;rz=r;ry=r;if(s>.752)rz=ry=.0;}
+    ry*=b.size;rz*=b.size;
+    float rib=.02*sin(pi*s)+.004;
+    ry=mix(rib*.8,ry,b.k);rz=mix(rib,rz,b.k);
+    vec2 n=vec2(-sin(c.z),cos(c.z));
+    return inWorld(b,vec3(c.xy+n*(ry*cos(v)-(1.-b.k)*rib*.7),rz*sin(v)));
   }
 `;
-// Below the water everything is dark and a little green.
-const wet = 'if(paint.z>.5){if(at.y>water)discard;c=c*vec3(.13,.2,.2)+vec3(.001,.012,.014);}';
 
-const dye_ = /* glsl */ `
-  uniform vec3 dressA[3],dressB[3],dressC[3];
-  uniform vec4 garden_;
-  const float water=${water};
-  // Root, middle and lip. A new color runs round the flower and along each petal.
+// Root, middle and lip. The new color runs from the root to the tip.
+export const dyed = /* glsl */ `
+  ${light}
   struct Dress{vec3 root,middle_,lip;};
-  Dress dressAt(vec4 who,float seat,float s){
-    if(who.w>.5)return Dress(dressC[0],dressC[1],dressC[2]);
-    float worn=smoothstep(-.12,.12,garden_.w*2.3-.15-s-seat);
+  Dress dressAt(float kind,float coat,float s){
+    if(kind>.5&&kind<1.5)return Dress(vec3(.012,.05,.36),vec3(.02,.5,.92),vec3(.55,.95,1.));
+    float worn=smoothstep(-.1,.1,coat*1.3-.12-s);
     return Dress(mix(dressA[0],dressB[0],worn),mix(dressA[1],dressB[1],worn),mix(dressA[2],dressB[2],worn));
   }
-  // Feathers shine in one color from here and in another from there. Only the
-  // guest has a coat of its own.
-  vec3 sheen(float turned){
-    return mix(vec3(.4,.13,.85),vec3(.03,.42,.78),smoothstep(.25,.85,turned))+vec3(1.,.72,.2)*bell((turned-.93)*9.)*.16;
+  vec3 petalColor(Dress d,float s,float edge){
+    vec3 c=mix(d.root,d.middle_,smoothstep(.04,.5,s));
+    return mix(c,d.lip,.85*smoothstep(.56,1.12,s+.2*edge*edge));
+  }
+  // The light in the flower itself. The outer rows stand in the shade of the
+  // inner ones until these lie down.
+  vec3 within(vec3 p,float ring,float free_){
+    vec3 to=flame+vec3(0.,.15,0.)-p;
+    float d2=dot(to,to),near_=2.7/(.55+1.25*d2);
+    float shade_=mix(mix(.5,1.2,ring),.62,heart.y);
+    // A row that has lost its neighbor in front stands in the full light.
+    float bare=leak(p.xz)*step(.1,ring)*step(ring,.3)*(1.-heart.y)*smoothstep(.9,-.6,p.y);
+    return mix(warm*heart.x*(near_*shade_+2.2*bare),lampAt(p)*2.1+warm*.22*heart.x,free_);
   }
 `;
 
 export function birds(w) {
-  const code = 'varying vec3 smoothN;flat varying vec4 who;varying vec2 where_;' + plumage;
-  const count = petals + 1;
-  const guest = `who.w>8.`;
-  // A petal has a reflection. A bird in the air is spared one.
-  const body = (below) =>
-    sheet(
-      w,
-      below ? petals : count,
-      52,
-      18,
-      /* glsl */ `
+  const varyings = 'varying vec3 smoothN;flat varying vec4 who;flat varying vec3 more;varying vec2 where_;';
+  const code = varyings + troupe;
+  sheet(
+    w,
+    cast,
+    64,
+    16,
+    /* glsl */ `
     Bird b=birdAt(idx);
     float s=st.x,v=tau*st.y;
-    vec3 q=bodyAt(b,s,v);
+    p=bodyAt(b,s,v);
     vec3 e=bodyAt(b,min(1.,s+.008),v)-bodyAt(b,max(0.,s-.008),v),g=bodyAt(b,s,v+.05)-bodyAt(b,s,v-.05);
     smoothN=normalize(cross(g,e)+vec3(0.,1e-7,0.));
-    ${below ? 'smoothN.y=-smoothN.y;' : ''}
-    p=mirror(q,${below});
-    alpha=${below ? '1.-smoothstep(.1,.7,b.k)' : '1.'};
-    if(alpha<=0.)p=vec3(0.,-99.,0.);
-    who=vec4(b.k,b.ring,0.,b.kind);
+    who=vec4(b.k,b.ring,b.free_,b.kind);
+    more=vec3(b.coat,b.seat,b.open);
     where_=vec2(s,st.y);
-    paint=vec3(b.seat,partAt(0.,.1+.2*b.ring,b.seat),${below ? '1.' : '0.'});
+    if(b.kind>1.5&&b.eye<=0.&&cell(idx,4).w<.5)p=vec3(0.,-99.,0.);
   `,
-      {
-        code,
-        order: below ? 1 : 0,
-        material: { side: T.DoubleSide, transparent: below },
-        fragmentCode: 'varying vec3 smoothN;flat varying vec4 who;varying vec2 where_;' + dye_,
-        fragment: /* glsl */ `
-      float s=where_.x,v=where_.y*tau,k=who.x;
-      float side=sin(v),top=cos(v);
-      vec3 n=normalize(smoothN),eye=normalize(cameraPosition-at);
-      n*=dot(n,eye)<0.?-1.:1.;
-      vec3 sun=normalize(vec3(-.43,.92,.36));
-      float key=dot(n,sun),facing=sat(dot(n,eye));
-      float gloss=pow(sat(dot(n,normalize(sun+eye))),36.);
-      // A petal: deep at the root, pale in the middle, colored at the lip.
-      float ring=who.y;
-      Dress d_=dressAt(who,paint.x,s);
-      vec3 root=d_.root,middle_=d_.middle_,lip=d_.lip;
-      float veins=.5+.5*sin(74.*side+3.*sin(5.*s));
-      vec3 petal=mix(root,middle_,smoothstep(.02,.5,s+.12*ring));
-      petal=mix(petal,lip,smoothstep(.45,1.,s+.13*abs(side)));
-      petal*=.9+.1*veins-.22*bell(side*13.)*(1.-s);
-      vec3 lit_=petal*(.3+.72*sat(key*.6+.4)+.12*paint.y);
-      // Sun through the leaf.
-      lit_+=petal*petal*.42*sat(-dot(eye,sun)*.5+.6)*(1.-abs(key))+lip*.16*gloss;
-      lit_*=mix(.42,1.,smoothstep(0.,.4,s));
-      vec3 c=lit_;
-      if(k>.02){
-        // Feathers lie like tiles, each row over the next one.
-        float down=smoothstep(.1,-.45,top);
-        vec2 g=vec2(s*mix(46.,20.,smoothstep(.4,.62,s)),v/tau*mix(18.,13.,smoothstep(.4,.62,s)));
-        float row=floor(g.x);
-        g.y+=.5*mod(row,2.);
-        vec2 f=vec2(fract(g.x),fract(g.y)-.5);
-        float edge=f.x-.42*(1.-4.*f.y*f.y);
-        float tile=smoothstep(-.12,.35,edge);
-        float seam=edge<0.?.72:mix(1.15,.86,tile);
-        float shaft=1.-.18*bell(f.y*16.);
-        float turned=facing*.75+.25*sat(key);
-        bool guest=${guest};
-        // Deep at the head, pale at the tail: the petal, but in feathers.
-        vec3 coat=mix(mix(root,middle_,.45+.55*smoothstep(.24,.6,s)),lip,.15+.5*smoothstep(.5,.8,s));
-        coat=mix(coat*.8,coat+.12*lip,smoothstep(.3,.95,turned));
-        vec3 back=(guest?sheen(turned+.08*sin(row*2.4)):coat)*seam*shaft;
-        vec3 belly=(guest?vec3(.8,.76,.68):mix(lip,vec3(1.,.97,.92),.4))*(.8+.2*seam);
-        vec3 bird=mix(back,belly,down*smoothstep(.44,.52,s)*smoothstep(.8,.66,s));
-        // A collar of fire under the beak.
-        float collar=smoothstep(.28,.31,s)*smoothstep(.475,.455,s+.012*cos(6.*v))*smoothstep(.34,.12,top);
-        bird=mix(bird,mix(vec3(.05,.01,.03),guest?vec3(1.35,.38,.03):root*1.5+vec3(.12,0.,.02),smoothstep(.1,.7,turned))*mix(.8,1.2,tile),collar);
-        // Tail: long dark feathers with white tips.
-        float tail=smoothstep(.75,.79,s);
-        float quill=fract(side*3.5+.5)-.5;
-        vec3 long_=(guest?mix(vec3(.03,.05,.1),sheen(turned),.5):mix(root,middle_,.6))*(1.-.6*smoothstep(.36,.5,abs(quill)));
-        long_=mix(long_,vec3(.95,.92,.86),smoothstep(.93,.95,s+.02*abs(side)));
-        bird=mix(bird,long_,tail);
-        float round_=.985-.05*quill*quill*4.-.05*(1.-abs(side));
-        if(k>.7&&s>round_)discard;
-        // Beak and eye.
-        float beak=smoothstep(.235,.222,s);
-        bird=mix(bird,vec3(.02,.016,.02),beak);
-        vec2 o=vec2((s-.298)*1.62,(abs(v-pi)-pi*.56)*.118);
-        float d=length(o);
-        bird=mix(bird,vec3(.9,.86,.78),smoothstep(.044,.038,length(o*vec2(.8,1.))));
-        bird=mix(bird,vec3(.004,.003,.006),smoothstep(.034,.03,d));
-        vec3 shone=bird*(.24+.95*sat(key*.65+.35))+back*.2*pow(facing,3.)*(1.-down)*(1.-beak);
-        shone+=vec3(1.,.95,.85)*gloss*(.18+.5*beak);
-        shone+=vec3(1.)*smoothstep(.012,.007,length(o-vec2(-.01,.012)));
-        shone+=(guest?vec3(.25,.5,.6):lip)*pow(1.-facing,3.)*.35;
-        c=mix(c,shone,smoothstep(.25,.75,k+.3*(s-.5)));
+    {
+      code,
+      material: { side: T.DoubleSide },
+      fragmentCode: varyings + dyed,
+      fragment: /* glsl */ `
+      if(sunk(at))discard;
+      float s=where_.x,v=where_.y*tau,k=who.x,side=sin(v),top=cos(v);
+      bool guest=who.w>.5&&who.w<1.5,young=who.w>1.5;
+      vec3 n=facing(normalize(smoothN),at),eye=normalize(cameraPosition-at);
+      float turned=sat(dot(n,eye));
+      Dress d=dressAt(who.w,more.x,s);
+      vec3 petal=petalColor(d,s,0.);
+      // Feathers lie like tiles, each row over the next one.
+      float fine=smoothstep(.4,.6,s);
+      vec2 g=vec2(-s*mix(44.,60.,fine),v/tau*mix(18.,16.,fine));
+      float row=floor(g.x);
+      g.y+=.5*mod(row,2.);
+      vec2 f=vec2(fract(g.x),fract(g.y)-.5);
+      float edge=f.x-.45*(1.-4.*f.y*f.y);
+      float seam=edge<0.?.62:mix(1.22,.88,smoothstep(0.,.4,edge));
+      float down=smoothstep(.05,-.55,top);
+      vec3 coat=mix(mix(d.root,d.middle_,.88)*1.15,d.lip,.25*smoothstep(.3,.95,turned));
+      coat=mix(coat,d.middle_,smoothstep(.6,.7,s)*.6);
+      vec3 breast=mix(d.lip,vec3(.95,.9,.84),guest?.75:.45);
+      vec3 bird=mix(coat,breast,down*smoothstep(.12,.3,s)*smoothstep(.6,.54,s))*mix(seam,1.,.45*down);
+      // The throat is a scale of mirrors: dark from here and a blaze from there.
+      float throat=smoothstep(.555,.6,s+.02*cos(5.*v))*smoothstep(.735,.72,s)*smoothstep(.1,-.25,top);
+      float blaze=smoothstep(.35,.9,turned+.12*sin(row*2.1+3.*g.y));
+      vec3 fire=guest?vec3(1.5,.42,.05):d.root*1.7+vec3(.14,.02,.05);
+      bird=mix(bird,mix(fire*.16,fire,blaze)*seam,young?0.:throat);
+      // Pale behind the eye.
+      float a_=abs(v-pi);
+      bird=mix(bird,breast,smoothstep(.026,.012,length(vec2(s-.652,(a_-pi*.52)*.055)))*.85);
+      float tail=smoothstep(.2,.16,s);
+      float quill=fract(side*3.5+.5)-.5;
+      vec3 long_=mix(d.root*.55,d.middle_,.35)*(1.-.55*smoothstep(.36,.5,abs(quill)));
+      long_=mix(long_,mix(d.lip,vec3(1.),.4),smoothstep(.05,.03,s-.02*abs(side)));
+      bird=mix(bird,long_,tail);
+      if(k>.7&&!young&&s<.012+.05*quill*quill*4.+.045*(1.-abs(side)))discard;
+      if(young){
+        // Soft down, darker along the back and over the crown.
+        float hair=noise(vec2(v*13.+s*6.,s*26.+2.*sin(v*3.)));
+        bird=mix(mix(d.root,d.middle_,.45+.5*hair),mix(d.middle_,d.lip,.1+.5*hair),smoothstep(.75,-.5,top+.3*(hair-.5)));
       }
-      ${wet}
-      gl_FragColor=vec4(c,alpha);
+      float beak=young?0.:smoothstep(.742,.752,s);
+      bird=mix(bird,vec3(.025,.018,.02),beak);
+      vec3 lamp=within(at,who.y,who.z);
+      if(young)lamp=mix(warm,vec3(1.),.45)*1.5*heart.x;
+      vec3 shown=mix(petal,bird,smoothstep(.2,.75,k));
+      vec3 c=lit(shown,n,at,lamp,.6*(1.-k)+(young?.75:.1));
+      float gloss=pow(sat(dot(n,normalize(moonAt+eye))),34.)+.6*pow(sat(dot(n,normalize(normalize(flame-at)+eye))),28.);
+      c+=mix(d.lip,vec3(.8,.9,1.),.6)*gloss*(.1+.3*beak)*k;
+      c+=d.lip*(vec3(.12,.16,.3)+.12*lamp)*pow(1.-turned,3.)*k*(1.-beak);
+      gl_FragColor=vec4(c,1.);
     `,
-      },
-    );
-  body(false);
-  body(true);
-  // Wings: petals too. One sharp and one of where it just was.
-  const flying = each + 1,
-    sides = 2 * flying;
-  const wing = (echo) =>
-    sheet(
-      w,
-      sides,
-      36,
-      10,
-      /* glsl */ `
-      int one=idx/2;
-      float hand=idx%2==0?1.:-1.;
-      Bird b=birdAt(one==${each}?${visitor}:one);
-      float t=st.x,w_=st.y;
-      float beat_=${(2.4 * 6.2832).toFixed(3)}*clock+b.seat*40.-${(echo * 0.42).toFixed(2)};
-      // They unfold from the two halves of the petal.
-      float unfold=smoothstep(.3,1.,b.k),free_=smoothstep(.75,1.,b.k);
-      float sweep=.5*sin(beat_)*free_,tilt=.55*cos(beat_)*free_;
-      float chord=.44*pow(max(0.,1.-pow(t,2.8)),.6)*(1.-.12*t)*smoothstep(-.16,.24,t);
-      float notch=abs(fract(t*8.)-.5)*2.;
-      float back_=chord*(1.-.08*notch*step(.12,t));
-      float curve=-.2*t*t;
-      vec2 flat_=vec2(1.06*t,curve+.05-back_*w_)*mix(.55,1.,unfold);
-      vec2 swung=turn(sweep-.05-1.35*(1.-unfold))*flat_;
-      // x forward, y up, z to the side.
-      vec3 q=vec3(swung.y,.12+(.3+.42*sin(beat_+.6)*free_)*t*unfold+.5*w_*chord*tilt,hand*(swung.x+.07));
-      q.y-=.12*t*t;
-      vec3 shoulder=vec3(-.72,-.02,0.);
-      q=(q+shoulder)*b.size;
-      float a=b.yaw;
-      p=b.at-vec3(cos(a),0.,sin(a))*q.x+vec3(0.,q.y,0.)+vec3(-sin(a),0.,cos(a))*q.z;
-      who=vec4(b.k,0.,0.,b.kind);
-      where_=vec2(t,w_);
-      paint=vec3(b.seat,0.,0.);
-      alpha=unfold;
-      if(b.k<.3)p=vec3(0.,-99.,0.);
+    },
+  );
+  // Two halves of a petal, or two wings.
+  sheet(
+    w,
+    2 * cast,
+    30,
+    9,
+    /* glsl */ `
+    float hand=idx%2==0?1.:-1.;
+    Bird b=birdAt(idx/2);
+    float t=st.x,h=st.y;
+    p=wingAt(b,hand,t,h);
+    float t0=max(t-.012,.002),t1=min(t+.012,.992),h0=max(h-.04,0.),h1=min(h+.04,1.);
+    vec3 e=wingAt(b,hand,t1,max(h,.08))-wingAt(b,hand,t0,max(h,.08));
+    float q=clamp(t,.02,.98);
+    vec3 g=wingAt(b,hand,q,h1)-wingAt(b,hand,q,h0);
+    smoothN=normalize(cross(g,e)*hand+vec3(0.,1e-7,0.));
+    who=vec4(b.k,b.ring,b.free_,b.kind);
+    more=vec3(b.coat,b.seat,b.open);
+    where_=vec2(t,h);
+    if(b.kind>1.5)p=vec3(0.,-99.,0.);
+  `,
+    {
+      code,
+      material: { side: T.DoubleSide },
+      fragmentCode: varyings + dyed,
+      fragment: /* glsl */ `
+      if(sunk(at))discard;
+      float t=where_.x,h=where_.y,s=1.-t,open=smoothstep(.25,.8,more.z);
+      vec3 n=facing(normalize(smoothN),at),eye=normalize(cameraPosition-at);
+      Dress d=dressAt(who.w,more.x,s);
+      bool guest=who.w>.5;
+      // Veins fan out from the root and meet again at the tip.
+      float vein=.5+.5*cos(38.*h+1.5*sin(4.*s));
+      float net=.5+.5*sin(61.*s+9.*h);
+      vec3 petal=petalColor(d,s,h)*(.88+.12*vein-.1*vein*net*(1.-s));
+      petal*=1.-.2*smoothstep(.1,.0,h);
+      // Long feathers from the hand, two rows of short ones over them.
+      float lane=t*10.-1.5*(1.-h)*(1.-.5*t),one=floor(lane),x=fract(lane)-.5;
+      float gap=smoothstep(.5,.4,abs(x)),shaft=exp(-sq(x*16.));
+      if(open>.5&&h<.13*(4.*x*x)*(1.-t*.6))discard;
+      vec3 plume=mix(petalColor(d,s*.9+.05,1.-h),d.root,.35*smoothstep(.55,1.,t));
+      if(guest)plume=mix(vec3(.05,.12,.5),vec3(.5,.45,.95),smoothstep(.8,.0,h));
+      plume*=(.66+.34*gap)*(1.+.2*shaft)*(.92+.08*sin(one*2.7));
+      vec2 r=vec2(t*34.,(1.-h)*13.);
+      r.x+=.5*mod(floor(r.y),2.);
+      vec2 f=vec2(fract(r.x)-.5,fract(r.y));
+      float small=smoothstep(.44,.5,h+.12*sin(r.x*6.28)*.2-.25*t+.1);
+      vec3 tile=(guest?vec3(.03,.3,.62):mix(d.root,d.middle_,.8))*(.82+.26*smoothstep(1.,.55,f.y+2.*f.x*f.x));
+      plume=mix(plume,tile,small*.85);
+      vec3 base=mix(petal,plume,open);
+      vec3 lamp=within(at,who.y,who.z);
+      vec3 c=lit(base,n,at,lamp,mix(.75,.95,open)*(.8+.2*vein));
+      c*=mix(mix(.4,1.,smoothstep(0.,.3,s)),1.,who.z);
+      float rim=pow(1.-sat(dot(n,eye)),3.);
+      c+=d.lip*rim*(vec3(.05,.07,.14)+.07*lamp);
+      c+=d.lip*.1*pow(sat(dot(n,normalize(moonAt+eye))),22.);
+      gl_FragColor=vec4(c,1.);
     `,
-      {
-        code,
-        order: 3 + echo,
-        material: echo
-          ? { side: T.DoubleSide, transparent: true, depthWrite: false }
-          : { side: T.DoubleSide },
-        fragmentCode: 'flat varying vec4 who;varying vec2 where_;' + dye_,
-        fragment: /* glsl */ `
-        vec3 n=normalize(cross(dFdx(at),dFdy(at))+vec3(0.,1e-7,0.)),eye=normalize(cameraPosition-at);
-        n*=dot(n,eye)<0.?-1.:1.;
-        float t=where_.x,h=where_.y;
-        float turned=sat(dot(n,eye));
-        // Long feathers fan out from the wrist, small ones lie over them.
-        float lane_=fract(t*8.-.6*h*(1.-t))-.5;
-        float gap=smoothstep(.5,.36,abs(lane_)),shaft=bell(lane_*20.);
-        vec3 root=vec3(.05,.05,.22),middle_=vec3(.16,.2,.62),lip=vec3(.5,.55,.9);
-        bool guest=who.w>8.;
-        if(!guest){
-          Dress d_=dressAt(who,paint.x,t);
-          root=d_.root;middle_=d_.middle_;lip=d_.lip;
-        }
-        // Colored like the petal it was: deep at the root, pale at the edge.
-        float out_=max(t*.85,h*.9);
-        vec3 c=mix(mix(root,middle_,smoothstep(-.3,.4,out_)),lip,smoothstep(.3,.95,out_));
-        c*=(.72+.28*gap)*(1.+.12*shaft);
-        vec2 g=vec2(t*18.,h*7.);
-        g.x+=.5*mod(floor(g.y),2.);
-        vec2 f=vec2(fract(g.x)-.5,fract(g.y));
-        float small=smoothstep(.46,.4,h+.35*t);
-        c=mix(c,(guest?sheen(turned):mix(root,middle_,.75))*(.75+.45*smoothstep(0.,.3,f.y-.5+2.*f.x*f.x)),small);
-        vec3 sun=normalize(vec3(-.43,.92,.36));
-        c*=.5+.72*sat(.5+.5*dot(n,sun));
-        c+=c*lip*.25*sat(-dot(eye,sun)*.5+.6);
-        gl_FragColor=vec4(c,${echo ? '.24*alpha' : '1.'});
-      `,
-      },
-    );
-  [0, 1].forEach(wing);
+    },
+  );
+  eyes(w);
+  beaks(w);
+  fluff(w);
+}
+
+// An eye opens in the petal before anything else moves.
+function eyes(w) {
+  sheet(
+    w,
+    2 * cast,
+    16,
+    10,
+    /* glsl */ `
+    float hand=idx%2==0?1.:-1.;
+    Bird b=birdAt(idx/2);
+    float a=tau*st.x,q=pi*(st.y-.5);
+    vec3 e=vec3(cos(a)*cos(q),sin(q),sin(a)*cos(q));
+    float r=(b.kind>1.5?.04:.036)*b.size;
+    float shut=b.i<${flock + 1}?smoothstep(.985,1.,sin(.9*clock+float(b.i)*2.3)):0.;
+    vec3 c=spineAt(b.i,mix(.72,.688,b.k));
+    vec2 n=vec2(-sin(c.z),cos(c.z)),d=vec2(cos(c.z),sin(c.z));
+    float out_=mix(.13*b.wide/.6,(b.kind>1.5?.112:.1)*b.size,b.k);
+    vec2 lift=c.xy+n*mix(.02,.03*b.size,b.k);
+    float up=e.y*r*b.eye*(1.-.9*shut);
+    p=inWorld(b,vec3(lift+d*e.x*r+n*up,hand*(out_+e.z*r*.7)));
+    if(b.eye<.02)p=vec3(0.,-99.,0.);
+    paint=normalize(b.f*(d.x*e.x+n.x*e.y)+b.u*(d.y*e.x+n.y*e.y)+b.z*hand*e.z);
+  `,
+    {
+      code: troupe,
+      fragmentCode: light,
+      fragment: /* glsl */ `
+      if(sunk(at))discard;
+      vec3 n=normalize(paint),eye=normalize(cameraPosition-at);
+      vec3 right=normalize(cross(vec3(0.,1.,0.),eye)),up=cross(eye,right);
+      vec2 o=vec2(dot(n,right),dot(n,up));
+      vec3 c=vec3(.006,.005,.008)+vec3(.2,.11,.05)*smoothstep(.55,1.,1.-sat(dot(n,eye)));
+      c+=vec3(1.1)*smoothstep(.3,.2,length(o-vec2(-.3,.42)));
+      c+=warm*.5*smoothstep(.2,.1,length(o-vec2(.34,-.34)));
+      gl_FragColor=vec4(c,1.);
+    `,
+    },
+  );
+}
+
+// The young ones have a short soft beak that they can open wide.
+function beaks(w) {
+  sheet(
+    w,
+    2 * chicks.length,
+    14,
+    20,
+    /* glsl */ `
+    Bird b=birdAt(${chicks[0]}+idx/2);
+    float jaw=idx%2==0?1.:-1.,s=st.x,v=tau*st.y,up=sin(v)*jaw;
+    vec3 c=spineAt(b.i,.735);
+    vec2 d=vec2(cos(c.z),sin(c.z)),n=vec2(-d.y,d.x);
+    float w_=.046*pow(max(0.,1.-pow(s,1.7)),.8);
+    vec3 q=vec3(.36*s,up>0.?jaw*.03*up*(1.-s):jaw*.006*up*(1.-s),w_*cos(v));
+    q.xy=turn(-jaw*(.03+.36*b.gape))*q.xy;
+    p=inWorld(b,vec3(c.xy+(d*q.x+n*q.y)*b.size,q.z*b.size));
+    paint=vec3(s,sin(v)*jaw,abs(cos(v)));
+    if(cell(b.i,4).w<.5)p=vec3(0.,-99.,0.);
+  `,
+    {
+      code: troupe,
+      material: { side: T.DoubleSide },
+      fragmentCode: light,
+      fragment: /* glsl */ `
+      if(sunk(at))discard;
+      vec3 horn=mix(vec3(.9,.55,.2),vec3(.1,.07,.07),smoothstep(.05,.6,paint.x));
+      vec3 mouth=mix(vec3(.75,.1,.05),vec3(1.,.42,.12),smoothstep(0.,.7,paint.x));
+      mouth=mix(mouth,vec3(1.,.8,.35),smoothstep(.8,.95,paint.z));
+      vec3 c=mix(mouth,horn,step(0.,paint.y));
+      gl_FragColor=vec4(lit(c,facing(facet(at),at),at,warm*1.25*heart.x,.5),1.);
+    `,
+    },
+  );
+}
+
+// They are still in their down.
+function fluff(w) {
+  sheet(
+    w,
+    1500,
+    1,
+    3,
+    /* glsl */ `
+    Bird b=birdAt(${chicks[0]}+idx%2);
+    float k=floor(id*.5),s=mix(.3,.73,fract(k*.7548777)),v=(fract(k*.5698403)-.5)*5.6;
+    vec3 foot=bodyAt(b,s,v),mid_=inWorld(b,vec3(spineAt(b.i,s).xy,0.));
+    vec3 n=normalize(foot-mid_+vec3(0.,1e-5,0.));
+    vec3 away=normalize(n+.7*(vec3(fract(k*.137),fract(k*.391),fract(k*.713))-.5));
+    float t=st.y,l=(.02+.034*fract(k*.618)*(1.+smoothstep(.62,.7,s)))*b.size*smoothstep(3.2,1.2,abs(v)*.9);
+    p=foot+away*l*t+vec3(.3*sin(2.*clock+k),-.5,.3*cos(1.7*clock+k))*l*t*t*.5;
+    p+=normalize(cross(away,cameraPosition-p))*(st.x-.5)*.009*(1.-t*t);
+    paint=n;
+    st=vec2(t,fract(k*.31));
+    if(cell(b.i,4).w<.5)p=vec3(0.,-99.,0.);
+  `,
+    {
+      code: troupe,
+      material: { side: T.DoubleSide },
+      fragmentCode: light,
+      fragment: /* glsl */ `
+      if(sunk(at))discard;
+      vec3 c=mix(mix(dressA[1],dressB[1],heart.w),mix(dressA[2],dressB[2],heart.w),.08+.5*st.x*st.y);
+      gl_FragColor=vec4(lit(c,normalize(paint),at,mix(warm,vec3(1.),.45)*1.5*heart.x,.75),1.);
+    `,
+    },
+  );
 }

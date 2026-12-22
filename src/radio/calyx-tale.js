@@ -1,90 +1,143 @@
 import { clamp, mix } from '../random.js';
 
-// The outer petals of the lily are hummingbirds asleep with their beaks
-// together. One after another they wake on a beat, still in the color of the
-// flower, and hang around it in the air. The petals that stay lie down, and in
-// the heart is a nest. Then they change color, all around the ring, and go
-// back to being petals. One of them is always late.
+// The petals of the lily are hummingbirds asleep, and a light burns in its
+// heart. One petal opens an eye, spreads its two halves for wings and backs out
+// of the flower; the light falls out through the gap. Then the others go. What
+// they were hiding is a nest. They come home in another color, tail first, but
+// the visitor has taken the seat of the one that is late.
 export const each = 8;
 export const rings = 5;
 export const flock = rings * each;
+export const visitor = flock;
 const order = [0, 3, 6, 1, 4, 7, 2, 5];
-export const OPEN = 8,
-  ABOVE = 9,
-  WORN = 10,
-  SEEN = 11,
-  SPREAD = 12,
-  HATCH = 13;
+export const OPEN = 0,
+  SPREAD = 1,
+  HATCH = 2,
+  ABOVE = 3,
+  SEEN = 4,
+  CLOSE = 5,
+  RARE = 6;
 
 export class Tale {
-  constructor(still) {
-    // For each bird, 0 is a petal and 1 is a bird. Then the bud, the view from
-    // above, how much of the new color is on, the visit to the nest, the
-    // petals that lie down and the eggs.
-    this.now = [...Array(each).fill(0), 0.55, 0, 1, 0, 0, 0];
-    this.last = [...this.now];
-    this.pace = still ? 0.5 : 1;
+  // hero is the seat of the first one to wake.
+  constructor(still, hero = 0) {
+    this.pace = still ? 0.6 : 1;
+    this.hero = hero;
     this.act = 'bloom';
-    this.age = 0;
-    this.wait = 0;
+    this.age = this.wait = 0;
     this.up = 0;
     this.dress = 0;
+    this.sat = 0;
+    this.rounds = 0;
+    // 0 is a petal, 1 is a bird. The visitor comes last.
+    this.t = Float32Array.from({ length: flock + 1 }, (_, i) => +(i === visitor));
+    this.coat = new Float32Array(flock + 1).fill(1);
+    this.awake = Array.from(this.t, Boolean);
+    this.now = [0.45, 0, 0, 0, 0, 0, 0];
+    this.last = [...this.now];
+    this.before = { t: this.t.slice(), coat: this.coat.slice() };
   }
   enter(act) {
     this.act = act;
     this.age = this.wait = 0;
   }
-  // Nobody goes home as long as the chicks are flying.
-  step(dt, beat, busy) {
-    this.last = [...this.now];
-    this.age += dt;
-    this.wait += dt;
-    const { now, act, age, wait, up } = this;
-    const call = (beat && wait > 0.42) || wait > 0.8;
+  seat(n) {
+    return (this.hero + order[n]) % each;
+  }
+  // there(i): it hovers before its gap and can back in.
+  step(dt, beat, rare = false, there = () => true) {
+    const { now, before, awake, t, coat, pace } = this;
+    this.last = [...now];
+    before.t.set(t);
+    before.coat.set(coat);
+    this.age += dt * pace;
+    this.wait += dt * pace;
+    const { act, age, wait } = this;
+    const call = (beat && wait > 0.42) || wait > 0.85;
     if (act === 'bloom') {
-      if (age > 4 && call) {
-        this.enter('wake');
+      if (age > 2.3 && call) {
+        this.enter('first');
+        awake[this.hero] = true;
         this.up = 1;
       }
+    } else if (act === 'first') {
+      // All eyes on the first one, and on the gap.
+      if (age > 8.2 && call) this.enter('wake');
     } else if (act === 'wake') {
-      // The first one has a look round before the others dare.
-      if (call && age > 1.9) {
-        this.up++;
+      if (call) {
         this.wait = 0;
-        if (this.up === each) this.enter('fly');
+        if (this.up < each) awake[this.seat(this.up++)] = true;
+        else this.enter('fly');
       }
     } else if (act === 'fly') {
-      if (age > 16.5 && call && !busy) this.enter('turn');
-    } else if (act === 'turn') {
-      if (age > 0.6 && this.dress === this.worn) {
+      if (age > 7 && !rare && now[RARE] < 0.02) this.enter('nest');
+    } else if (act === 'nest') {
+      if (age > 17 && call) {
+        this.enter('turn');
         this.dress++;
-        now[WORN] = this.last[WORN] = 0;
+        coat.fill(0, 0, flock);
+        before.coat.fill(0, 0, flock);
       }
-      if (age > 4.2 && call) this.enter('home');
-    } else if (call && (up > 1 || age > 7.5)) {
-      this.up--;
-      this.wait = 0;
-      if (this.up === 0) {
-        this.worn = this.dress;
+    } else if (act === 'turn') {
+      if (age > 4.6 && call) this.enter('home');
+    } else if (act === 'home') {
+      if (call) {
+        this.wait = 0;
+        if (this.up > 1) awake[this.seat(--this.up)] = false;
+        else if (!t.some((v, i) => v > 0.3 && i < flock && i !== this.hero)) this.enter('odd');
+      }
+    } else if (act === 'odd') {
+      // The visitor tries the last gap on for size.
+      if (this.sat === 0) {
+        awake[visitor] = false;
+        if (t[visitor] === 0) this.sat = 1;
+        this.wait = 0;
+      } else if (this.sat === 1) {
+        if (wait > 3.4 && call) {
+          awake[visitor] = true;
+          this.sat = 2;
+        }
+      } else if (this.sat === 2) {
+        if (t[visitor] > 0.85) {
+          awake[this.hero] = false;
+          this.sat = 3;
+        }
+      } else if (t[this.hero] === 0) {
+        this.sat = this.up = 0;
+        this.rounds++;
+        this.next?.();
         this.enter('bloom');
       }
     }
-    for (let i = 0; i < each; i++) {
-      const goal = this.up > i ? 1 : -1;
-      now[order[i]] = clamp(now[order[i]] + goal * dt * 0.45 * this.pace);
+    for (let i = 0; i <= flock; i++) {
+      const outer = i < each || i === visitor;
+      const goal = outer ? awake[i] : rare && now[RARE] > 0.04 * ((i * 5) % 17);
+      const slow = act === 'first' && i === this.hero ? 0.21 : outer ? 0.5 : 0.62;
+      if (goal) t[i] = clamp(t[i] + dt * slow * pace);
+      else if (t[i] < 1 || there(i)) t[i] = clamp(t[i] - dt * (outer ? 0.55 : 0.7) * pace);
+      if (coat[i] < 1 && this.dress) {
+        const late = i < each ? 0.12 * order.indexOf(i) : 0.2 * Math.floor(i / each) + 0.05 * (i % each);
+        if (act !== 'turn' || age > 0.4 + 2.2 * late) coat[i] = clamp(coat[i] + dt * 0.75);
+      }
     }
-    const ease = (i, goal, rate) => (now[i] += (goal - now[i]) * -Math.expm1(-dt * rate));
-    const home = act === 'home',
-      nest = act === 'fly' && age > 5.5;
-    ease(OPEN, act === 'bloom' && age < 1.5 && this.dress ? 0.85 : 1, 0.6);
-    ease(ABOVE, act === 'fly' || act === 'turn' || (home && this.up > 4) ? 1 : 0, 0.7 * this.pace);
-    now[WORN] = clamp(now[WORN] + dt / 3.4);
-    ease(SEEN, nest ? 1 : 0, 0.9 * this.pace);
-    ease(SPREAD, (act === 'wake' && this.up > 5) || act === 'fly' || act === 'turn' ? 1 : 0, 0.75);
-    if (nest && age > 7) now[HATCH] = clamp(now[HATCH] + dt / 4.4);
+    const ease = (i, goal, rate) => (now[i] += (goal - now[i]) * -Math.expm1(-dt * rate * pace));
+    // The birds clear the stage before we go in.
+    const nest = act === 'nest' && age > 2;
+    ease(OPEN, 1, 0.8);
+    ease(SPREAD, (act === 'wake' && this.up > 5) || ['fly', 'nest', 'turn'].includes(act) ? 1 : 0, 0.85);
+    ease(
+      ABOVE,
+      ['wake', 'fly', 'turn'].includes(act) || (act === 'nest' && age < 6) || (act === 'home' && this.up > 3)
+        ? 1
+        : 0,
+      0.75,
+    );
+    ease(SEEN, nest ? 1 : 0, 0.95);
+    ease(CLOSE, act === 'first' || act === 'odd' ? 1 : 0, act === 'first' ? 1 : 0.8);
+    now[RARE] = clamp(now[RARE] + (rare ? dt : -dt) / 1.6);
+    if (act === 'nest' && age > 4.4) now[HATCH] = clamp(now[HATCH] + (dt * pace) / 5.2);
     else if (act === 'bloom') now[HATCH] = this.last[HATCH] = 0;
   }
-  worn = 0;
   read(f) {
     return this.now.map((v, i) => mix(this.last[i], v, f));
   }

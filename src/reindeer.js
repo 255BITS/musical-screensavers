@@ -78,6 +78,7 @@ class Skin {
     this.finish = [];
     this.rig = [];
     this.index = [];
+    this.horns = []; // which part of the index is an antler
   }
   // A tube through `path` ([x, y, z, height, width] at each station) whose
   // cross section is an ellipse. paint(u, a) colors it, rig(u) hangs it.
@@ -346,7 +347,9 @@ export function reindeer() {
         paint: (u, a) => blend(fur, cream, 0.5 * smooth(0.2, 0.9, abs(sin(a)))),
       }
     );
+    const from = skin.index.length;
     antler(skin, side, plain);
+    skin.horns.push([from, skin.index.length]);
     const sock = (u) =>
       blend(
         blend(fur, dark, 0.45 * smooth(0.3, 0.6, u)),
@@ -405,6 +408,7 @@ export function reindeer() {
   g.setAttribute('rig', new T.Float32BufferAttribute(skin.rig, 2));
   g.setIndex(skin.index);
   g.computeVertexNormals();
+  g.userData.horns = skin.horns;
   weld(g);
   return (made = g);
 }

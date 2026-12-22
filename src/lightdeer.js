@@ -62,7 +62,7 @@ ${fieldsGLSL}
 ${accents}
 uniform mat4 beast;
 uniform vec4 gait; // strides, gallop, lift of the head, presence
-uniform float clock,pixels,grain,bust;
+uniform float clock,pixels;
 uniform int filamentRow;
 attribute vec3 paint;
 attribute vec2 rig;
@@ -86,18 +86,10 @@ void main(){
   tint=c*(.1+.42*pale+.85*rim+1.3*shine)*smoothstep(-.12,.22,face)*gait.w*(1.+.5*strike.y);
   vec4 eye=viewMatrix*at;
   gl_Position=projectionMatrix*eye;
-  float size=length(beast[0].xyz)*(.0125+.009*shine)*grain;
+  float size=length(beast[0].xyz)*(.0125+.009*shine);
   float px=size*pixels*projectionMatrix[1].y/max(.3,-eye.z);
   gl_PointSize=clamp(px,1.5,40.);
   tint*=min(1.,px*px*.4)*step(-.05,at.y);
-  // Of the great one only head and neck come out of the ice. Round his eyes
-  // the lights leave room, and he does not outshine the star.
-  if(bust>.5){
-    float eye=length(position.xy-vec2(.687,.583));
-    float lid=mix(1.,smoothstep(.029,.035,eye)*(1.+1.3*exp(-pow((eye-.041)*110.,2.))),step(.05,abs(position.z)));
-    tint*=lid*(1.-.66*smoothstep(.62,.72,position.y));
-    if(position.x<.27&&position.y<.4)tint*=0.;
-  }
 }
 `;
 const dot = /* glsl */ `
@@ -112,8 +104,7 @@ void main(){
 
 // The same animal for the paper version: lights in the plane of the picture,
 // drawn by `light(x, y, size, pale)` around its hoofs.
-export function paperDeer(seed) {
-  const count = 640;
+export function paperDeer(seed, count = 640) {
   const skin = skinned(count, seed, (limb, reach, y) =>
     limb === 5 && y > 0.66 ? 4 : limb && limb < 5 ? 1.7 : 1
   );
@@ -124,7 +115,7 @@ export function paperDeer(seed) {
     return [skin.position[3 * top], skin.position[3 * top + 1] - 0.08];
   });
   const phases = [0, 0.14, 0.5, 0.64];
-  return (light, beat) => {
+  return (light, beat, go = 1) => {
     for (let i = 0; i < count; i++) {
       let x = skin.position[3 * i],
         y = skin.position[3 * i + 1];
@@ -134,8 +125,9 @@ export function paperDeer(seed) {
         const reach = clamp((hy - y) / 0.6);
         const turn = TAU * (beat + phases[limb - 1]);
         const a =
-          0.62 * sin(turn) * smooth(0, 0.25, reach) +
-          (limb < 3 ? 0.7 : -0.7) * Math.max(0, cos(turn)) * reach * reach;
+          go *
+          (0.62 * sin(turn) * smooth(0, 0.25, reach) +
+            (limb < 3 ? 0.7 : -0.7) * Math.max(0, cos(turn)) * reach * reach);
         const dx = x - hx,
           dy = y - hy;
         x = hx + dx * cos(a) - dy * sin(a);
@@ -151,8 +143,8 @@ const nimble = (limb, reach, y) => (limb === 5 && y > 0.66 ? 4.2 : limb && limb 
 // A reindeer made of the lights of the tree. A dark body under the lights
 // hides what is behind it, so that it reads as a solid animal from any side.
 export class Lightdeer {
-  constructor(w, { skin = skinned(15000, w.seed ^ 0x11de, nimble), grain = 1, bust = false } = {}) {
-    this.w = w;
+  constructor(w) {
+    const skin = skinned(15000, w.seed ^ 0x11de, nimble);
     const g = new T.BufferGeometry();
     for (const [name, data] of Object.entries(skin))
       g.setAttribute(name, new T.BufferAttribute(data, (3 * data.length) / skin.position.length));
@@ -167,8 +159,6 @@ export class Lightdeer {
           beast: uniform(this.matrix),
           gait: this.gait,
           pixels,
-          grain: uniform(grain),
-          bust: uniform(+bust),
         },
         lights,
         dot,
@@ -181,7 +171,7 @@ export class Lightdeer {
     this.points.onBeforeRender = (renderer) => (pixels.value = renderer.getCurrentViewport(view).w);
     this.body = troupe(w, reindeer(), 1, {
       // The ice hides what is under it, in the mirror too. He comes and goes in grains.
-      start: `if(pos.y<-.05||${bust ? 'loc.x<.27&&loc.y<.4||' : ''}fract(sin(dot(floor(loc*90.),vec3(12.99,78.23,37.72)))*43758.5)>vCue.x)discard;`,
+      start: `if(pos.y<-.05||fract(sin(dot(floor(loc*90.),vec3(12.99,78.23,37.72)))*43758.5)>vCue.x)discard;`,
       finish: `
         float halo=1.-max(0.,dot(v,n));
         outColor=albedo*vec3(.2,.13,.1)+vec3(1.,.5,.14)*halo*halo*halo*.8;
@@ -228,6 +218,8 @@ export class Winding {
     this.moods = new T.Vector2();
     this.point = new T.Vector3();
     this.next = new T.Vector3();
+    this.base = new T.Vector3(); // the foot of the tree
+    this.grown = 1; // the tree against its full size
   }
   begin(mood) {
     this.h = 0.012;
@@ -278,12 +270,27 @@ export class Winding {
   }
   onLane(h, spin, out) {
     const k = clamp(h),
-      r = lane.radius(k) + 0.32,
+      size = this.grown,
+      r = lane.radius(k) * size + mix(1.05, 0.32, size),
       a = lane.angle(h, spin);
     // From the ice up on the first bough.
-    return out.set(r * sin(a), mix(0.05, lane.height(k) + 0.12, smooth(0.02, 0.14, k)), r * cos(a));
+    return out.set(r * sin(a), mix(0.05, lane.height(k) * size + 0.12, smooth(0.02, 0.14, k)), r * cos(a));
   }
-  show(spin) {
+  // Between two steps of the simulation; `was` is how things stood at the
+  // first. The tree gives its place, size and turn.
+  show(fraction, was, tree) {
+    const { h, age } = this;
+    this.base.set(tree.x, 0, tree.z);
+    this.grown = tree.grown;
+    if (was.phase === this.phase) {
+      this.h = mix(was.h, h, fraction);
+      this.age = mix(was.age, age, fraction);
+    }
+    this.place((tree.turn + tree.yaw) / 0.548);
+    this.front.y -= tree.turn + tree.yaw;
+    Object.assign(this, { h, age });
+  }
+  place(spin) {
     const { deer, front, point, next, way } = this;
     let presence = 1,
       size = 1.42 - 0.62 * clamp(this.h),
@@ -294,7 +301,7 @@ export class Winding {
       .normalize();
     if (this.phase === 'leap' || this.phase === 'spring') {
       const u = this.phase === 'leap' ? smooth(0, 1.1, this.age) : 1 - smooth(0, 0.95, this.age);
-      const crown = 8.08;
+      const crown = 8.15;
       const x = point.x * (1 - u) + next.x * way * 1.1 * sin(Math.PI * u),
         z = point.z * (1 - u) + next.z * way * 1.1 * sin(Math.PI * u),
         y = mix(point.y, crown - 0.3, u) + 0.75 * sin(Math.PI * u);
@@ -311,7 +318,7 @@ export class Winding {
       lean = 0;
     } else if (this.phase === 'rest') presence = 0;
     if (this.phase === 'run' && way > 0 && this.stands) presence = smooth(0, 0.35, this.age);
-    deer.show(point, next, size, -lean * way, 1, presence);
+    deer.show(point.add(this.base), next, size, -lean * way, 1, presence);
     const done = this.phase === 'rest' || this.phase === 'off' || this.phase === 'leap';
     const h =
       this.phase === 'spring'
