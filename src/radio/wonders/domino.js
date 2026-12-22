@@ -6,9 +6,10 @@ import { TAU, clamp, mix, shuffled, smooth } from '../../random.js';
 import { Beats, WIDE, extra, fall, fallen, plan } from './domino-fall.js';
 import { COLS, ROWS, painting, titles } from './domino-pictures.js';
 import { dominoStage, solid, stone } from './domino-stage.js';
-import { buildProps, layRun, props, slam, solveRun } from './domino-run.js';
+import { buildProps, layRun, props, runUp, slam, solveRun } from './domino-run.js';
 import { Hunt } from './domino-tiger.js';
 import { shots } from './domino-camera.js';
+import { horizon } from '../foresight.js';
 import { finish, gradual } from '../../gradual.js';
 
 // Eight thousand dominoes on a rosewood table. Standing, they show the viewer
@@ -145,7 +146,8 @@ export const domino = gradual(function* (models, seed) {
     return album.get(name);
   };
   yield;
-  const game = new Game({ w, run, hand, trait, paint, picture, poses, front, rear, omen, still, seed });
+  const maps = { poses, kinds, front, rear };
+  const game = new Game({ w, run, hand, trait, paint, picture, ...maps, omen, still, seed });
   for (const [n, name] of ['unroll', 'home'].entries()) {
     yield* paint(n);
     game.dress(game.planned(name), picture(n));
@@ -185,6 +187,9 @@ class Game {
     this.slammed = 99;
     this.hunt = null;
     this.plans = new Map();
+    this.wait = null; // How the field gets ready for a great moment
+    this.hits = this.w.foresight.struck;
+    this.themes = new Map();
     this.look = { act: 'hold', shot: 'carpet', u: 0, b: 0 };
   }
   planned(name) {
@@ -211,6 +216,7 @@ class Game {
     const b = beats.now;
     this.slammed += dt;
     if (omen.value.x > 0 && !this.hunt) this.hunt = new Hunt(this, b);
+    this.foresee(dt, b);
     if (this.hunt) {
       if (omen.value.x <= 0 && this.hunt.over()) {
         this.hunt = null;
@@ -220,8 +226,9 @@ class Game {
         this.dress(this.planned(script[(this.index + 1) % script.length].plan), this.picture(++this.shown));
       } else this.hunt.step(dt, b, omen.value.y);
     } else {
-      if (b >= this.next) this.advance(b);
-      this.wave(b);
+      if (b >= this.next && !this.wait) this.advance(b);
+      if (this.wait?.tower) this.stand(dt);
+      else this.wave(b);
     }
     this.pulse(dt, air);
     this.rest(b);
@@ -246,6 +253,77 @@ class Game {
     if (now.act === 'run') this.dress(this.planned('impact'), this.picture(++this.shown));
     this.coming = coming;
   }
+  // A great moment is coming. Either an iris of standing dominoes closes over
+  // the picture, or the field gets up and waits for the tower to fall on it.
+  foresee(dt, b) {
+    const { until, struck, theme, times } = this.w.foresight;
+    const hit = struck !== this.hits;
+    this.hits = struck;
+    if (this.hunt) this.wait = null;
+    else if (hit && this.wait) this.release(b);
+    else if (!this.wait && until < horizon && until > 1.5) this.brace(until, theme, times);
+    if (!this.wait) return;
+    // A promise that is taken back runs the same way back.
+    const { wait } = this;
+    wait.left = clamp(until, wait.left - 3 * dt, wait.left + 4 * dt);
+    if (wait.left < horizon || until < horizon || (wait.tower && !wait.ready)) return;
+    // Go on with a falling wave if everything stands.
+    if (wait.tower) this.index = 12;
+    this.next = wait.tower ? b : Math.max(this.next, b);
+    this.wait = null;
+  }
+  brace(until, theme, times) {
+    const { now, themes } = this;
+    const lies =
+      now?.act === 'hold' || (now?.act === 'fall' && this.next - this.beats.now < 0.5 * this.beatsOf);
+    let known = themes.get(theme);
+    if (!known) {
+      known = { n: ++this.shown, tower: !this.towered, petals: 5 + (themes.size % 3) };
+      if (theme) themes.set(theme, known);
+    }
+    // The same passage shows the same picture, in the same way if it can.
+    const tower = !lies || (known.tower && until > 4 && this.runBeat < 28 && !this.still);
+    this.towered = tower;
+    const more = Math.min(2, times);
+    const wait = { left: horizon, tower, n: known.n, age: 0, from: this.runBeat, grown: 1 + 0.4 * more };
+    this.wait = wait;
+    if (tower) return;
+    const swirl = 0.13 + 0.04 * more;
+    const iris = (x, z) => {
+      const r = Math.hypot(x, z);
+      return r * (1 + swirl * Math.cos(known.petals * Math.atan2(z, x) + 0.07 * this.hand * r));
+    };
+    // The other side of every face lies hidden, so it can be painted now.
+    wait.plan = plan('bloom', { iris, side: -this.plan.side[0] });
+    this.dress(wait.plan, this.picture(wait.n));
+  }
+  release(b) {
+    const { wait } = this;
+    this.index = wait.tower ? 6 : 9;
+    this.next = b;
+    this.wait = null;
+    this.advance();
+    this.now = { ...this.now, burst: true, shot: wait.tower ? 'slam' : 'above' };
+    this.beatsOf = this.still ? 9 : 6.4;
+    this.next = b + this.beatsOf;
+    if (wait.tower) return;
+    this.plan = wait.plan;
+    this.knock(0, 0, this.still ? 0.6 : 1.8);
+  }
+  // Everybody up, from the tower outward.
+  stand(dt) {
+    const { angle, struck, wait } = this;
+    wait.age += dt;
+    let ready = true;
+    for (let i = 0; i < fall.field; i++) {
+      if (wait.age * 95 > Math.hypot((i % COLS) - 67, Math.floor(i / COLS))) angle[i] *= Math.exp(-dt * 11);
+      if (Math.abs(angle[i]) < 0.02) angle[i] = 0;
+      else ready = false;
+      struck[i] = 0;
+    }
+    if (ready && !wait.ready) this.dress(this.planned('impact'), this.picture(wait.n));
+    wait.ready ||= ready;
+  }
   wave(b) {
     const { now, plan, angle, struck } = this;
     if (!now || now.act === 'run' || !plan) {
@@ -258,8 +336,21 @@ class Game {
     else {
       // The wave surges on every beat.
       const x = u * this.beatsOf;
-      const run = clamp((x + 0.085 * Math.sin(TAU * x)) / this.beatsOf);
+      let run = clamp((x + 0.085 * Math.sin(TAU * x)) / this.beatsOf);
+      if (now.burst) run = 1 - (1 - run) ** 2.6;
       front = plan.length * (now.act === 'fall' ? run : 1 - smooth(-0.15, 1, run));
+    }
+    // The rim of the iris runs in, waits around a small eye and shuts.
+    const { wait } = this,
+      left = wait?.left;
+    // Those who stand already bow to it in rings, faster and faster.
+    let rim, bow, turn;
+    if (wait) {
+      const lively = this.still ? 0.3 : 1;
+      rim = mix(76, 11, smooth(4.9, 0.8, left)) - 14 * smooth(0.28, 0, left);
+      rim += 1.5 * lively * Math.sin(7 * left) * smooth(1.7, 0.9, left);
+      bow = 0.2 * lively * smooth(3.4, 1.4, left) * smooth(0, 0.25, left);
+      turn = 14 * (1 - left / horizon) ** 2;
     }
     if (now.act === 'rise' && u >= 1 && !now.done) front = -1;
     for (let i = 0; i < fall.field; i++) {
@@ -269,6 +360,10 @@ class Game {
       const fromEnd = s < 0 ? row : ROWS - 1 - row;
       angle[i] = p <= 0 ? 0 : s * (fallen(p) + extra(fromEnd, p));
       struck[i] = now.act !== 'hold' && p > 0 && p < 5 ? 0.2 * Math.exp(-0.9 * p) : 0;
+      if (wait) {
+        const r = wait.plan.touch[i] / 0.7;
+        angle[i] = mix(s * bow * Math.max(0, Math.sin(0.3 * r + turn)) ** 3, angle[i], smooth(0, 6, rim - r));
+      }
     }
     // Late in the rise everything stands: turn the page.
     if (now.act === 'rise' && front < 0.5 && this.prepare) {
@@ -292,22 +387,35 @@ class Game {
   // The line behind the field.
   rest(b) {
     const { run } = this;
-    const before = this.runBeat;
-    if (this.now?.act === 'run' && !this.hunt) this.runBeat = b - this.from;
+    const before = this.runBeat,
+      { wait } = this;
+    if (wait?.tower) {
+      this.runBeat = runUp(wait.left, wait.from);
+      this.grow(wait.grown);
+    } else if (this.now?.act === 'run' && !this.hunt) this.runBeat = b - this.from;
     else if (this.runBeat > 0) {
       const since = b - this.from;
       // The tower comes to rest; much later the line gets up again unseen.
       if (this.now?.plan === 'impact' && since < 7) this.runBeat = slam + 0.01;
       else this.runBeat = Math.max(-1, Math.min(slam, this.runBeat) - 0.24);
     }
-    if (before !== this.runBeat) solveRun(run, this.runBeat);
+    if (before !== this.runBeat) solveRun(run, this.runBeat, wait ? 1.7 : 1);
     const keys = this.w.uniforms.keys.value;
     keys.fill(0);
+    const running = this.now?.act === 'run' || wait?.tower;
     for (const d of run) {
       const t = this.runBeat - d.when;
-      d.struck = t > 0 && this.now?.act === 'run' ? Math.exp(-1.7 * t) / (d.size * d.tall) : 0;
+      d.struck = t > 0 && running ? Math.exp(-1.7 * t) / (d.size * d.tall) : 0;
       if (d.key && t > 0) keys[d.key - 1] = Math.max(keys[d.key - 1], Math.exp(-0.55 * t));
     }
+  }
+  // Every time a passage comes back its tower is broader.
+  grow(wide) {
+    const k = 4 * (fall.field + this.run.findIndex((d) => d.tower)) + 3,
+      { data } = this.kinds.image;
+    if (Math.abs(data[k] - wide) < 0.002) return;
+    data[k] = mix(data[k], wide, 0.08);
+    this.kinds.needsUpdate = true;
   }
   write() {
     const { data } = this.poses.image;
