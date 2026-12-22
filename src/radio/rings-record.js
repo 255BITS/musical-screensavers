@@ -1,0 +1,191 @@
+import * as T from 'three';
+import { uniform } from '../world.js';
+import { clamp, mix, smooth, TAU } from '../random.js';
+
+export const perTurn = 128,
+  turns = 4,
+  pitch = 0.235;
+const samples = perTurn * turns;
+export const outer = 5.08,
+  inner = 3.24;
+// Where the arm stands, how long it is, and how far out it can swing.
+export const pivot = [7, -2.6],
+  reach = 6.4;
+const away = Math.hypot(...pivot),
+  home = Math.atan2(-pivot[1], -pivot[0]),
+  parked = 1.05;
+const swingAt = (r) => Math.acos((away * away + reach * reach - r * r) / (2 * away * reach));
+const ease = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
+
+// The scenes of the rare event, in seconds from its start.
+export const acts = { rise: 2.5, hold: 18, fall: 4.5 };
+const over = [3.1, 8.3],
+  landing = 10.4;
+
+// The rings are a record. What the music does at this instant is written into
+// them under the needle and carried away with the disc, so the last four turns
+// can be read as grooves. Samples are kept by angle and not by time: the disc
+// may change its speed.
+export function recording(w, still) {
+  const { rng } = w;
+  const cells = new Uint8Array(samples * 4);
+  const texture = new T.DataTexture(cells, samples, 1);
+  texture.wrapS = T.RepeatWrapping;
+  texture.minFilter = texture.magFilter = T.LinearFilter;
+  texture.needsUpdate = true;
+  const u = Object.assign(w.uniforms, {
+    groove: uniform(texture),
+    // angle, radius, height above the disc, turns of the disc so far
+    needle: uniform(new T.Vector4()),
+    // which side is up, how far it is turned over, how much of the song
+    // stands, and how far every groove sounds at once
+    disc: uniform(new T.Vector4(0, 0, 1, 0)),
+    // Rings of light that run out over the disc: x, z, age, strength.
+    waves: uniform(Array.from({ length: 4 }, () => new T.Vector4(0, 0, 9, 0))),
+  });
+  const { dispose } = w;
+  w.dispose = () => {
+    texture.dispose();
+    dispose?.call(w);
+  };
+  // The minute opens as the needle comes down.
+  const now = {
+    radius: outer - 0.25 * rng(),
+    swing: 0.1,
+    lift: 1,
+    turned: turns,
+    flip: 0,
+    crown: 0,
+    song: 1,
+  };
+  let side = 0,
+    spin = 0.5,
+    at = turns * perTurn,
+    top = 0.3,
+    age = 0,
+    back = -1,
+    next = 0,
+    since = 0,
+    bed = 0,
+    down = false,
+    turnedOver = false;
+  const last = { ...now };
+  const show = {};
+  const strike = (strength) => {
+    const { x, y } = show;
+    u.waves.value[next].set(y * Math.cos(x), y * Math.sin(x), 0, strength);
+    next = (next + 1) % 4;
+    since = 0;
+  };
+  const place = (s) => {
+    const angle = home - mix(swingAt(s.radius), parked, s.swing);
+    const x = pivot[0] + reach * Math.cos(angle),
+      z = pivot[1] + reach * Math.sin(angle);
+    show.angle = angle;
+    show.x = Math.atan2(z, x);
+    show.y = Math.hypot(x, z);
+    show.lift = s.lift;
+    return show;
+  };
+  w.simulations.push((dt) => {
+    const { meter } = w,
+      { punch } = meter.response;
+    Object.assign(last, now);
+    age += dt;
+    const t = u.omen.value.y;
+    let lift = 1 - ease((age - 0.5) / 1.9),
+      swing = 0.1 * (1 - ease(age / 1.7)),
+      flow = 1;
+    if (t >= 0) {
+      lift = Math.max(lift, smooth(0, 1, t) * (1 - ease((t - landing + 1.3) / 1.3)));
+      swing = Math.max(swing, ease((t - 0.7) / 2.2) * (1 - ease((t - over[1] + 0.3) / 1.9)));
+      flow = 1 - smooth(0.3, 2.6, t) * (1 - smooth(over[1], landing, t));
+      now.flip = Math.PI * ease((t - over[0]) / (over[1] - over[0]));
+      if (t >= over[1]) {
+        if (!turnedOver) {
+          side = 1 - side;
+          turnedOver = true;
+          now.radius = outer;
+          cells.fill(0);
+          texture.needsUpdate = true;
+        }
+        now.flip = 0;
+      }
+      back = -1;
+    } else turnedOver = false;
+    now.crown = t < 0 ? 0 : smooth(landing + 0.4, landing + 3.4, t) * (1 - smooth(20.5, 24.5, t));
+    // At the label the needle rises, goes back to the edge and starts again.
+    if (t < 0) {
+      if (back < 0 && now.radius < inner) back = 0;
+      if (back >= 0) {
+        back += dt / 7;
+        lift = Math.max(lift, smooth(0, 0.15, back) * (1 - smooth(0.85, 1, back)));
+        swing = Math.max(swing, 0.16 * Math.sin(Math.PI * clamp(back)) ** 2);
+        now.radius = mix(inner, outer, ease(back * 1.6 - 0.3));
+        if (back >= 1) back = -1;
+      }
+    }
+    now.lift = lift;
+    now.swing = swing;
+    now.song += ((lift > 0.3 ? 0 : 1) - now.song) * -Math.expm1(-dt * (lift > 0.3 ? 1.4 : 3));
+    spin += ((still ? 0.2 : 0.42) + 0.2 * meter.drive - spin) * -Math.expm1(-dt * 1.2);
+    const step = spin * flow * dt;
+    now.turned += step / TAU;
+    const playing = lift < 0.06;
+    if (playing) now.radius -= (pitch * step) / TAU;
+    const level = Math.max(meter.low, 0.8 * meter.mid, 0.7 * meter.high);
+    top = Math.max(0.12, level, top * Math.exp(-dt * 0.2));
+    const row = [meter.low, meter.mid, meter.high].map((x) =>
+      playing ? 255 * clamp((x / top) ** 1.6 * Math.min(1, top * 4)) : 0,
+    );
+    while (at < now.turned * perTurn) {
+      at++;
+      cells.set(row, 4 * (at % samples));
+      texture.needsUpdate = true;
+    }
+    for (const wave of u.waves.value) wave.z += dt;
+    since += dt;
+    place(now);
+    if (playing && !down) strike(1.6);
+    const hit = 0.65 * punch[0] + 0.35 * punch[3];
+    if (playing && since > (still ? 1.2 : 0.5) && hit - bed > 0.2) strike(clamp(0.35 + hit));
+    bed += (hit - bed) * -Math.expm1(-dt * 2.5);
+    down = playing;
+  });
+  w.updates.push((_, fraction) => {
+    const s = {};
+    for (const key in now) s[key] = mix(last[key], now[key], fraction);
+    // The disc is either still turning over or lies there: nothing between.
+    if (now.flip < last.flip) s.flip = 0;
+    if (now.radius > last.radius) s.radius = now.radius;
+    const { x, y } = place(s);
+    u.needle.value.set(x, y, 0.62 * s.lift, s.turned);
+    u.disc.value.set(side, s.flip, s.song, s.crown);
+  });
+  return show;
+}
+
+export const recordGLSL = /* glsl */ `
+uniform sampler2D groove;
+uniform vec4 needle,disc,waves[4];
+// How loud the lows, middles and highs were when this part was played.
+vec3 played(float ago){
+  return texture2D(groove,vec2((needle.w-ago)*${(1 / turns).toFixed(4)}+${(0.5 / samples).toFixed(6)},.5)).xyz;
+}
+// The groove at a point of the disc: how far it is pushed aside there, how
+// brightly the cut shines, and how long ago it was cut in turns of the disc.
+vec3 cutAt(float r,float pol,float wide){
+  float behind=fract((pol-needle.x)/tau);
+  float x=(r-needle.y)/${pitch.toFixed(4)}-behind;
+  float turnOf=floor(x+.5),ago=turnOf+behind,across=x-turnOf;
+  if(turnOf<0.||ago>${turns}.||r>${(outer + 0.1).toFixed(2)})return vec3(0.,0.,9.);
+  vec3 v=played(ago);
+  float place=(needle.w-ago)*tau;
+  float wave=.25*v.x*sin(43.*place)+.15*v.y*sin(97.*place)+.07*v.z*sin(211.*place);
+  float w=max(.035,.8*wide/${pitch.toFixed(4)});
+  float d=(across-wave)/w;
+  float fade=1.-smoothstep(${turns - 1.4},${turns}.,ago);
+  float shine=exp(-d*d)*.035/w*(.35+1.4*max(v.x,.6*v.y));
+  return vec3(wave*fade,shine*fade*disc.z,ago);
+}
+`;

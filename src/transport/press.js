@@ -1,3 +1,4 @@
+import { gradual } from './gradual.js';
 import { ParticleGAN } from './network.js';
 import { stamps } from './stamps.js';
 
@@ -123,10 +124,11 @@ export function letter(c, roman) {
 // For scripts that need shaping, the browser supplies ink spans on a
 // scratch surface. The brush network lays down every visible point in
 // those spans. No pixels from the shaping pass are copied to the artwork.
-export function brushSpans(alpha, w, h, spacing, visit, seed = 0) {
+export const brushSpans = gradual(function* (alpha, w, h, spacing, visit, seed = 0) {
   const ink = symbol('brush');
   let k = seed & 2047;
   for (let y = 0; y < h; y += spacing) {
+    if (y % 64 === 63) yield;
     const row = Math.min(h - 1, y + (spacing >> 1)) * w;
     for (let x = 0; x < w; ) {
       if (alpha[4 * (row + x) + 3] < 64) {
@@ -142,7 +144,7 @@ export function brushSpans(alpha, w, h, spacing, visit, seed = 0) {
       }
     }
   }
-}
+});
 
 const fontFor = (roman) => '600 72px ' + (roman ? '"Noto Serif Display",serif' : 'sans-serif');
 function shape(run, roman) {
@@ -195,13 +197,14 @@ export function typeset(text, roman, titleBook) {
 // supplies ink spans and pigments only. Replace it with a fresh exposure
 // of the brush generator, including the hairlines of the holiday script.
 // Called once per dial, year or greeting, never as part of a draw loop.
-export function printInscription(c, top = 0, bottom = c.canvas.height) {
+export const printInscription = gradual(function* (c, top = 0, bottom = c.canvas.height) {
   const w = c.canvas.width,
     h = bottom - top;
   const ink = c.getImageData(0, top, w, h).data;
+  yield;
   const out = c.createImageData(w, h),
     light = out.data;
-  brushSpans(ink, w, h, 1, (x, y) => {
+  yield* brushSpans.steps(ink, w, h, 1, (x, y) => {
     const l = Math.floor(x),
       t = Math.floor(y);
     if (l < 0 || l >= w || t < 0 || t >= h) return;
@@ -227,7 +230,7 @@ export function printInscription(c, top = 0, bottom = c.canvas.height) {
     }
   });
   c.putImageData(out, 0, top);
-}
+});
 
 // Alerts have to be understandable before someone confirms. Fit whole
 // words to the measured line width. For unusually long names, keep the

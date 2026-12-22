@@ -11,7 +11,6 @@
     "lab:hammer": "node tools/hammer/bundle.mjs && node tools/hammer/check.mjs",
     "lab:steps": "node tools/steps/bundle.mjs && node tools/steps/check.mjs",
     "check:response": "node tools/build.mjs --qa && node tools/radio.mjs --gestures",
-    "check:wings": "node tools/build.mjs --qa && node tools/check-wings.mjs",
     "check:masks": "node tools/check-masks.mjs && node tools/check-masks.mjs --sections",
     "check:cues": "node tools/check-cues.mjs",
     "check:wax": "node tools/check-wax.mjs",

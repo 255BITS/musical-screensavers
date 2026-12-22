@@ -1,0 +1,251 @@
+import * as T from 'three';
+import { studio, scatter, sheet, additive } from './stage.js';
+import { rowsOf } from './subject.js';
+import { water } from './ocean.js';
+import { procession } from './encounters.js';
+import { swarm } from './medusa-swarm.js';
+import { gradual } from '../gradual.js';
+
+export const medusa = gradual(function* (models, seed) {
+  const w = studio(models, seed, 'medusa', { bloom: 0.143 });
+  w.palette([0x2862f8, 0xb54dea, 0xffac5b], [0x544bfb, 0xf043a8, 0xffcd70], [0x324df7, 0x32f7f8, 0xffae97]);
+  water(w, true);
+  const troupe = yield* swarm(w);
+  const parade = procession(w.design);
+  const { duet, side, height, spacing, lag, swing } = parade;
+  // Keep the phase lock in the pose, so the other jelly's tentacles
+  // and crest follow it with the exact same delay.
+  const u = w.uniforms;
+  w.uniforms.duet = { value: new T.Vector4(duet ? side : 0, height, spacing, lag) };
+  w.uniforms.listing = { value: swing };
+  // The rim, gastric lobes and oral arms share a pulse and a moving
+  // attachment frame. Each filament keeps its own lag and tip curl.
+  const pose = `
+    uniform vec4 duet,core;
+    uniform float listing;
+    vec3 center;
+    mat2 tilt;
+    float upright;
+    float scale,flex,radius,phase,vital,seat;
+    float squeeze(float u) {
+      vec4 kick=excitationAt(0.,.48*u);
+      return .041*kick.r+.094*shareOf(kick,seat)+.032*kick.g;
+    }
+    vec3 hue;
+    void animal(int n){
+      readFields(n*57+12);
+      float i=float(n);
+      seat=.382*i;
+      phase=(2.16+.19*sin(i*6.32+salt))*swift+i*2.5+1.44*A.z+.51*F.w;
+      bool partner=duet.x!=0.&&n==1;
+      if(n==0||partner) {
+        float offset=partner?duet.w:0.;
+        phase=(2.02+.18*cos(salt))*swift+.97*listing+.41*tideIn.x-offset;
+      }
+      vital=.71*beat(n)+.28*mass.x+.15*punch.x;
+      flex=.5+.5*sin(phase+.31*sin(.74*phase)+.16*inflect.x);
+      radius=1.12+.087*C.z-.253*flex-.109*vital-.071*punch.w;
+      center=vec3(.53*sin(.41*swift+i*3.)+.38*A.x+.23*movement.x,
+        .91+.37*sin(.57*swift+i)+.21*A.y+.166*cos(phase)+.14*lift+.095*wash.z,
+        .39*sin(.26*swift)+.56*A.z);
+      scale=1.218+.071*D.y;
+      if(partner) {
+        center=vec3(duet.x*(duet.z-.83)+.47*sin(.41*swift-duet.w)+.23*movement.x,
+          .48+duet.y+.33*sin(.57*swift-duet.w)+.15*cos(phase)+.18*lift,
+          -.92+.34*sin(.26*swift-duet.w)+.35*C.w);
+        scale=.94+.08*B.z;
+      }else if(n>0){
+        float age=fract(.618*i+.019*swift);
+        center+=vec3((n%2==1?1.:-1.)*(3.82+4.1*fract(.117*i)+.88*B.w),
+          -7.8+14.*age,-2.5-.91*i+1.13*E.y);
+        scale=(.56+.34*fract(i*.715)+.21*B.z)*falloff(age)+.0001;
+      }
+      if(n==0)center.x-=duet.x*1.01;
+      // When the swarm takes shape the largest hangs in the middle of it.
+      float near=n==0?smoothstep(0.,.6,core.x):0.;
+      center=mix(center,vec3(0.,core.y+.35,0.),near);
+      upright=near;
+      // While the small ones are busy the large ones keep away, far behind.
+      center+=n==0?core.w*vec3(0.,3.4,-13.):max(core.w,core.x)*vec3(0.,1.2,-6.5);
+      scale=mix(scale,core.z,near);
+      float leanAngle=partner?-.29*duet.x:.09*listing;
+      tilt=turn(leanAngle+.32*sin(.41*swift+1.37*i)+.24*movement.y+.13*E.w+.134*wash.y);
+      hue=mix(dye[0],dye[1],sat((partner?.24:.65)+.4*C.w+.26*E.x+.13*movement.z+.19*wash.x));
+    }
+    vec3 ocean(vec3 pt){
+      pt.xy=mix(tilt*pt.xy,pt.xy,upright);
+      pt.yz=turn(.094+.16*D.x)*pt.yz;
+      return center+scale*pt;
+    }
+    float frill(float a){
+      float curl=partAt(2.,.31+.27*cos(a),a/tau);
+      return .064*sin(12.*a+phase+1.33*curl)+.024*cos(29.*a+swift*3.)+.04*curl;
+    }
+  `;
+  sheet(
+    w,
+    14,
+    128,
+    28,
+    `
+    animal(idx);
+    float a=st.x*tau, v=st.y*1.72;
+    float r=sin(v)*radius*(1.+.031*cos(12.*a)*st.y);
+    float y=.13+cos(v)*(.76+.21*flex+.129*vital)+pow(st.y,7.)*frill(a);
+    // A kick passes through the umbrella into the frill. Keep the
+    // animal's centre and the existing beat of its swimming stroke.
+    float muscle=squeeze(st.y);
+    r*=1.-muscle;
+    y+=1.35*muscle*cos(v);
+    p=ocean(vec3(r*cos(a),y,r*sin(a)));
+    paint=mix(hue,dye[2],.094+.61*st.y*st.y);
+    alpha=(.79+.2*vital)*(1.-.45*upright);
+  `,
+    {
+      code: pose,
+      material: additive,
+      fragment: `
+    vec3 n=normalize(cross(dFdx(at),dFdy(at)));
+    float edge=sq(1.-sat(abs(dot(normalize(cameraPosition-at),n))));
+    float ribs=pow(.5+.5*cos(12.*tau*st.x+st.y*.37),17.);
+    vec2 alveoli=vec2(st.x*72.,st.y*19.);
+    alveoli.x+=floor(alveoli.y)*.5;
+    float spot=bell(6.*length(fract(alveoli)-.5))*smoothstep(.51,.93,st.y);
+    float rim=bell((st.y-.976)*66.)+.25*bell((st.y-.892)*112.);
+    float cells=fbm(at.xy*9.+at.z*3.);
+    float spiral=bell(8.2*sin(3.*st.x*tau-1.41*swift+4.72*st.y+.37*inflect.z));
+    float pulse=bell(12.*(st.y-fract(.49*swift+.049*inflect.x)))*falloff(st.y);
+    float shine=.061+.32*edge+.16*ribs+.087*cells+1.18*rim+.69*spot;
+    shine+=.29*spiral*(.33+lightLevel.z)*st.y+.46*lightLevel.w*pulse*(.21+ribs+edge);
+    gl_FragColor=vec4(paint+vec3(.18,.1,.09)*rim,shine*alpha);
+  `,
+    },
+  );
+  // Four translucent horseshoe-shaped gonads just below the umbrella.
+  sheet(
+    w,
+    14 * 4,
+    38,
+    6,
+    `
+    int lobe=idx%4;
+    animal(idx/4);
+    float a=st.x*5.4-2.7, r=.146+.052*st.y;
+    vec2 top=turn(float(lobe)*.5*pi+swift*.128)*vec2(.28+r*cos(a),r*sin(a))*radius;
+    p=ocean(vec3(top.x,.42+.13*flex-.15*cos(a),top.y));
+    paint=mix(hue,dye[2],.74);
+    alpha=.47*falloff(st.x);
+  `,
+    { code: pose, material: additive },
+  );
+  sheet(
+    w,
+    14 * 32,
+    2,
+    55,
+    `
+    int j=idx%32;
+    float strand=float(j);
+    vec4 driftA=A,driftB=B,coil=C,driftF=F;
+    animal(idx/32);
+    bool veil=j<8;
+    float a=tau*(veil?strand/8.:(strand-8.)/24.);
+    float age=st.y, lag=phase-age*(4.8+1.5*coil.w);
+    float r=veil?.37:radius*.976*(1.-squeeze(1.));
+    float y=veil?.21:frill(a);
+    float d=(veil?2.24:2.65)+.54*driftF.x+.29*driftB.y;
+    float side=st.x*2.-1.;
+    float folds=sin(31.*age+.79*lag+a*3.);
+    float wisp=veil?(.066+.084*age)*(1.18+.47*folds): .013;
+    r*=1.-.31*age+.11*sin(lag)*age;
+    float sway=age*(.19+.18*movement.y+.09*beat(j));
+    vec2 tail=vec2(r*cos(a),r*sin(a))+
+      sway*vec2(cos(lag+.7*a),sin(lag+driftA.z))+
+      age*vec2(.27*driftA.x+.31*coil.z+.126*folds+.15*reverb.x,.24*driftB.w+.31*coil.y);
+    vec4 impulse=excitationAt(veil?1.:2.,.19+.74*age+.068*coil.y);
+    // The veil turns, then a ripple pulls the fine threads outwards.
+    float reach=shareOf(impulse,a/tau);
+    tail+=turn(a)*vec2(.14*impulse.g+.14*reach,(veil?.34:.18)*reach)*smoothstep(0.,.43,age);
+    tail.x+=side*wisp*(1.-.69*age);
+    tail.y+=veil?.13*folds:0.;
+    p=ocean(vec3(tail.x,y-age*d,tail.y));
+    float hot=bell((age-fract(.54*swift+.081*strand))/.081);
+    paint=mix(hue,dye[2],sat((veil?.29:.71)+.17*hot+.097*inflect.z+.088*impulse.a));
+    alpha=(1.-.5*upright)*(veil?.176:.474)*(.74+.29*driftF.y)*shimmer(hot+lightBand(j))*(.94+.85*hot*lightLevel.y)*(1.-smoothstep(.51,1.,age));
+  `,
+    {
+      code: pose,
+      material: additive,
+      fragment: `
+    gl_FragColor=vec4(paint,alpha*(.75+bell((st.x-.11)*8.)+.44*bell((st.x-.91)*8.)));
+  `,
+    },
+  );
+  // Bioluminescent plankton roll away in small vortex rings behind
+  // each contraction. Phases wrap while the wake is transparent.
+  scatter(
+    w,
+    duet ? 8128 : 4736,
+    `
+    vec4 dust=A, saltWater=C,glow=F;
+    float thread=fract(.712815*id+.033*dust.y);
+    float arc=tau*thread;
+    int channel=(idx/2+idx%2*5)%12;
+    int leader=${duet ? 'idx%2' : '0'};
+    animal(leader);
+    float t=fract((phase-1.17)/tau+.21*dust.x+.097*saltWater.y);
+    float swirl=4.91*t+2.64*dust.z+.72*tideOut.y;
+    // Turn a run through one sector of a ring before the wake diffuses.
+    float spin=partAt(1.,t,thread+.5*float(leader));
+    swirl+=1.03*spin;
+    arc+=.21*spin*t;
+    float tone=lightBand(channel);
+    float scaleRing=1.031+.24*t+.41*t*t;
+    float dist=radius*scaleRing+.29*t*cos(swirl)+.092*glow.x;
+    float y=-1.97*t+.41*t*sin(swirl)+.57*t*dust.y+.147*glow.z;
+    p=ocean(vec3(dist*cos(arc),y,dist*sin(arc)));
+    p.xz+=t*t*(.46*saltWater.zw+.32*tideOut.zw);
+    paint=mix(hue,dye[2],sat(.351+.29*dust.y+.23*tone));
+    size=(.009+.016*fract(id*.3817)+.01*glow.y)*scale;
+    alpha=falloff(t)*(1.-t*t)*max(0.,.105+.127*glow.z+.217*tone+.153*glintHit.z);
+  `,
+    { points: true, code: pose },
+  );
+  w.updates.push(() => {
+    const t = w.time,
+      v = w.movement.pose;
+    const drift = {
+      eye: [
+        1.59 * Math.sin(t * 0.173) + 1.12 * v[4],
+        0.81 * v[5] - 0.38,
+        8.44 + 0.5 * v[6] + (duet ? 0.69 : 0),
+      ],
+      at: [0.66 * v[7], 0.061 + 0.14 * v[5] + 0.26 * Math.sin(0.57 * t) + 0.085 * Math.cos(t * 2.16), 0],
+    };
+    troupe.view(drift);
+  });
+  w.hero = () => {
+    if (u.shown_.value.x > 0.5) return troupe.round ? troupe.hero : undefined;
+    const row = rowsOf(w, 12),
+      { movement, inflect, tideIn, wash, lift } = w.uniforms,
+      s = w.time,
+      beat = 0.18 * Math.cos(w.uniforms.salt.value);
+    const phase = (2.02 + beat) * s + 0.97 * swing + 0.41 * tideIn.value[0];
+    const flex = 0.5 + 0.5 * Math.sin(phase + 0.31 * Math.sin(0.74 * phase) + 0.16 * inflect.value[0]);
+    return {
+      at: [
+        0.53 * Math.sin(0.41 * s) + 0.38 * row[0] + 0.23 * movement.value.x - (duet ? 1.01 * side : 0),
+        1.04 +
+          0.37 * Math.sin(0.57 * s) +
+          0.21 * row[1] +
+          0.166 * Math.cos(phase) +
+          0.14 * lift.value +
+          0.095 * wash.value[2],
+        0.39 * Math.sin(0.26 * s) + 0.56 * row[2],
+      ],
+      radius: 1.16 * (1.12 + 0.087 * row[10] - 0.253 * flex),
+      turn: 0.09 * swing + 0.32 * Math.sin(0.41 * s),
+    };
+  };
+  return w;
+});

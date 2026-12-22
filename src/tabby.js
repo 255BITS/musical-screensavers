@@ -63,6 +63,7 @@ export function tabbyPerformance(nets, seed) {
     const startle = Math.sin(11.58 * ears) * Math.exp(-4.96 * ears);
     const wave = Math.sin((u - 1.78) * (1.65 + 0.42 * code[9]) + 0.42 * code[5]);
     p.action = action;
+    p.wake = start - delay;
     p.toy = toy;
     p.flap = u * (6.87 + 1.61 * code[7]) + 0.673 * code[11];
     p.tail = 0.12 * startle + awake * (0.043 + 0.046 * code[11]) * Math.sin(u * speed * 5.32);

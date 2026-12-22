@@ -416,8 +416,8 @@ export const optics = {
       // Each rail lights its own side, but further out the two are one light:
       // past the end of a stroke the sides meet in a hard line.
       float side = .5 + .5 * sin(wind(i, i.s, 1.)) * sign(i.n) * halo(i, .035);
-      float a = .94 * halo(i, .13);
-      vec3 glow = mix(warm, cool, side) * (.72 * halo(i, .05) + .2 * halo(i, .2)) * (.75 + .6 * uBass + .8 * crest(i.p.x, .7));
+      float a = .95 * min(1., 1.3 * halo(i, .15));
+      vec3 glow = mix(warm, cool, side) * (.34 * halo(i, .04) + .1 * halo(i, .2)) * (.75 + .6 * uBass + .8 * crest(i.p.x, .7));
       return vec4(uBed * .1 * a + glow, a) * step(.001, uEnter);
     }`,
     body: `vec4 body(Ink i) {
@@ -439,7 +439,7 @@ export const optics = {
       float pluck = step(.62, hash(k + i.i * 17. + floor(uWave.z))) * uFlash;
       float rung = (1. - ramp(.14, .3, f)) * step(abs(w), at) * shut;
       vec3 base = mix(one, two, step(0., -w * sign(a + .0001)));
-      vec3 col = uBed * .1 + mix(two, one, .5 + .5 * w) * .5 * ramp(-.03, .03, i.d);
+      vec3 col = uBed * .06 + mix(two, one, .5 + .5 * w) * .3 * ramp(-.03, .03, i.d);
       col += mix(base, vec3(1), .25) * rung * (.6 + 1.3 * pluck + 1.2 * crest(i.p.x, .5));
       vec3 pa = mix(one, vec3(1), .55 * pow(ra, 3.)) * (.95 + .4 * near), pb = mix(two, vec3(1), .55 * pow(rb, 3.)) * (.95 - .4 * near);
       // The rail in front hides the one behind.

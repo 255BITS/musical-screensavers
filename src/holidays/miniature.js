@@ -1,4 +1,4 @@
-import { random, clamp, TAU, wrap } from '../random.js';
+import { random, clamp, smooth, TAU, wrap } from '../random.js';
 import { trainMotion, finishes, arrangement, suspension } from '../track.js';
 import { samples, sheet, star } from './cutouts.js';
 
@@ -158,17 +158,22 @@ function coach(d, id, colors, plan) {
 export function express(nets, seed) {
   const route = random(seed ^ 0x5de41);
   const bridge = sheet(span, 136, viaduct);
-  const smoke = samples(nets.draft, 49, seed ^ 617);
   const sparks = samples(nets.kindle, 59, seed ^ 459);
-  let motion, sign, plan, consist, cars, engine, last;
+  let start, length, shift, entering, kept, motion, sign, plan, consist, cars, engine, last;
   return {
     get consist() {
       return consist;
     },
-    begin(row) {
+    // A later pass comes in from the edge, round the same loop.
+    begin(row, pan = null) {
+      start = row.start;
+      length = row.length;
+      entering = pan !== null;
+      kept = pan;
+      shift = 0;
       const f = nets.express.sample(route, 0.27);
       motion = trainMotion(row.start, row.length, f[4]);
-      sign = f[7] < 0 ? 1 : -1;
+      if (!entering) sign = f[7] < 0 ? 1 : -1;
       plan = arrangement(f, last);
       last = plan.style;
       const [finish, ...colors] = finishes[last].map((n, i) =>
@@ -191,8 +196,19 @@ export function express(nets, seed) {
     position(t, width) {
       const distance = motion.at(t) * 101;
       const progress = distance / 3526;
-      const nose = Math.min(221, width * 0.14) * (progress - 1) + Math.min(783, width * 0.45 + 48) * progress;
-      return { nose, distance, pan: sign * (distance - nose - 1440) };
+      const late = Math.max(0, t - start - length),
+        early = entering ? 1 - smooth(-3, 10, t - start) : 0;
+      const nose =
+        Math.min(221, width * 0.14) * (progress - 1) +
+        Math.min(783, width * 0.45 + 48) * progress +
+        14 * late * late -
+        early * width * 0.62;
+      const pan = sign * (distance - nose - 1440);
+      if (kept !== null) {
+        shift = kept - pan;
+        kept = null;
+      }
+      return { nose, distance, sign, funnel: sign * (nose + 43), pan: pan + shift, over: nose > width / 2 + 1150 };
     },
     draw(d, air, { nose, distance, pan }, t) {
       const { c, rect, line, spot, oval, polygon, gradient } = d;
@@ -206,18 +222,6 @@ export function express(nets, seed) {
       c.scale(sign, 1);
       c.translate(nose, 0);
       const { swell, shine } = air;
-      for (let i = 0; i < smoke.length; i++) {
-        const f = smoke[i];
-        const u = wrap(distance / 512 + i / smoke.length, 1);
-        const x = 43 - 517 * u + u * f[1] * 72 + 19 * air.stroke.part(1, u, f[4]) * sin(7 * u);
-        const y =
-          -175 -
-          (189 + 42 * air.stroke.at(0, u) + 21 * air.stroke.part(2, u, f[3])) * Math.sqrt(u) +
-          u * (36 * f[3] + 24 * sin(t + 2.1 * f[0]));
-        const r = 13 + u * (48 + 17 * f[7]);
-        c.globalAlpha = (1 - u) * 0.286;
-        oval(x, y, r * 1.2, r, '#cbd5e2');
-      }
       c.globalAlpha = 1;
       for (let i = 0; i < cars.length; i++) {
         c.save();

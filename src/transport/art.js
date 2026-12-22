@@ -68,6 +68,18 @@ const settings = {
   woodchuck: ['flower', 0xffcf99, 0xb2e8a0, 4],
   courtship: ['flower', 0xffb1ca, 0xffdb95, 5],
   equinox: ['flower', 0xc8ffa4, 0xffb9c9, 8],
+  powers: ['orbit', 0xa8d8ff, 0xffc58a, 7],
+  stairs: ['arcade', 0xffd9a0, 0xa5b4ff, 4],
+  cumulus: ['wave', 0xffffff, 0xffd7a8, 6],
+  solstice: ['flower', 0xffd39a, 0xa7e6ff, 7],
+  tessera: ['glass', 0xfff0cf, 0x8fc8ff, 7],
+  lampyris: ['star', 0xd9ff8a, 0x8fe8ff, 4],
+  epicycle: ['record', 0xffe0a3, 0x9fd4ff, 8],
+  zoetrope: ['record', 0xffd2a0, 0xff9fb8, 5],
+  domino: ['keys', 0xfff3d8, 0xff9a7a, 6],
+  umbra: ['film', 0xffdca6, 0xc6b0ff, 4],
+  popup: ['flower', 0xffc9b0, 0xa9e4d4, 6],
+  loom: ['film', 0xffb9a0, 0xa0d8ff, 9],
 };
 
 const scores = Object.fromEntries(

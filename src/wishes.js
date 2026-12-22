@@ -1,3 +1,5 @@
+import { gradual } from './gradual.js';
+import * as T from 'three';
 import { bloom } from './lighting.js';
 import { world } from './world.js';
 import { Parts, snow, CANDLE, ICE } from './craft.js';
@@ -6,55 +8,13 @@ import { dedication } from './inscription.js';
 import { sky, lake, peaks, snowfall } from './weather.js';
 import { chalet } from './village.js';
 import { fir, forest, lantern } from './greens.js';
-import { lightShow } from './lights.js';
-import { procession } from './procession.js';
-import { wonder } from './illumination.js';
+import { sleigh as ride } from './sleigh.js';
+import { omens } from './radio/dream.js';
 import { linePerch } from './radio/stage.js';
 
-// Falling snow settles into two swans of light. They glide towards each other
-// over the water, bow until their beaks touch, and leave as snow again.
-function courtship(w) {
-  wonder(
-    w,
-    ['waterswan'],
-    /* glsl */ `
-    float side=mod(id,2.)*2.-1.,k=floor(id*.5);
-    float lag=.42*fract(id*.7548);
-    float here=ramp(lag,lag+.58,omen.x);
-    vec2 q=dream(0,latent(0,k,.3*clock));
-    // The neck bows from the breast when the two have met.
-    float meet=ramp(1.2,6.4,omen.y);
-    float bow=.05*ramp(6.,7.4,omen.y)+.03*sin(.9*clock+side)*(1.-meet);
-    vec2 root=vec2(.5,-.12);
-    q=mix(q,root+turn(-bow)*(q-root),ramp(-.1,.25,q.y)*ramp(.2,.42,q.x));
-    float s=1.2;
-    float gap=mix(3.7,.79*s,meet);
-    float bob=.035*sin(1.3*clock+1.7*side);
-    vec3 at=vec3(-side*q.x*s+side*gap,(q.y+.36)*s+bob,6.5+.35*sin(id*1.7)*ramp(.0,.4,.5-abs(q.x+.2)));
-    // One grain in ten draws the wake that spreads behind the tail.
-    if(mod(k,10.)<1.){
-      float t=fract(id*.618+.12*clock);
-      at=vec3(side*(gap+(.75+1.7*t)*s),.03,6.5+(mod(k,20.)<10.?1.:-1.)*(.12+.85*t));
-      here*=(1.-t)*.6;
-    }
-    vec3 snow=vec3(9.*sin(id*2.4),0.,6.*sin(id*1.13));
-    vec3 far=omen.y>6.?at+vec3(.7*sin(id+clock),1.4+2.2*fract(id*.31),.5*sin(id*.7))
-      :vec3(at.x+.28*snow.x,at.y+2.6+2.4*fract(id*.41),at.z+.3*snow.z);
-    p=mix(far,at,here);
-    p.y=max(p.y,.02);
-    float warm=fract(id*.61803);
-    float twinkle=pow(max(0.,.5+.5*sin(id*3.1+2.2*clock)),6.);
-    size=.026*(.7+.8*warm*warm+.9*twinkle);
-    tint=mix(vec3(.5,.74,1.),vec3(1.,.82,.52),step(.86,warm))*(1.+1.6*twinkle);
-    alpha=.85*here;
-  `,
-    { count: 5200, rest: 38, first: 12, rise: 2.4, hold: 8, fall: 3 }
-  );
-}
-
-export function wishes(models, seed = 732, showTitle = true, edition) {
+export const wishes = gradual(function* (models, seed = 732, showTitle = true, edition) {
   const rng = random(seed ^ 101);
-  const w = world(models, {
+  const w = yield* world.steps(models, {
     seed,
     fields: { village: 2, frost: 32, swell: 16, veil: 8, kindle: 16, draft: 4, lace: 16 },
     sky: 0x425894,
@@ -72,10 +32,14 @@ export function wishes(models, seed = 732, showTitle = true, edition) {
     midnight: 0x010421,
     aurora: 0.51,
   });
-  peaks(w, { h: 9.53, y: -2.68, z: -34, seed: seed ^ 875 });
+  yield;
+  yield* peaks.steps(w, { h: 9.53, y: -2.68, z: -34, seed: seed ^ 875 });
+  yield;
   const b = new Parts(w, seed ^ 675);
   forest(b, -34, 34, -19, -0.64, 104, 1.8, 5.1, 4);
+  yield;
   forest(b, -27, 27, -14, -0.5, 64, 1.35, 3.34, 3, 0);
+  yield;
   for (let j = 0; j < 6; j++) {
     b.ball(snow, -46 + j * 18, -1.45, -14, 18, 2.11, 4.45, null, 32);
   }
@@ -99,6 +63,7 @@ export function wishes(models, seed = 732, showTitle = true, edition) {
     }
     b.ball(snow, side * 14, -1.92, -0.36, 10.64, 2.76, 5.24, null, 32);
     b.ball(snow, side * 12, -1.4, 6.4, 6.47, 1.92, 3.35, null, 32);
+    yield;
     for (let i = 0; i < 9; i++) {
       fir(b, side * (8.31 + b.random() * 6.0), 0.21, -3.4 + b.random() * 5, 2.4 + b.random() * 4.66, {
         iced: true,
@@ -112,12 +77,14 @@ export function wishes(models, seed = 732, showTitle = true, edition) {
       b.pebble(0x192945, x * side, 0.057, z, s, 0.614 * s, 0.647 * s, [0.143, 3 * b.random(), 0]);
       b.ball(snow, x * side, 0.336 * s + 0.071, z, s * 0.758, 0.232 * s, 0.602 * s, null, 8);
     }
+    yield;
     fir(b, side * 7.84, 0.36, 0.68, side > 0 ? 6.22 : 6.87, {
       hero: true,
       festive: true,
       iced: true,
       broad: 0.24,
     });
+    yield;
     fir(b, side * 10.4, 0.1, 4.45, 8.64, { detail: 1 });
     fir(b, side * 6.28, 0.2, 6.83, 3.09, { detail: 1 });
     lantern(b, side * 5.76, 0.16, 6, 0.75);
@@ -137,29 +104,52 @@ export function wishes(models, seed = 732, showTitle = true, edition) {
       );
     }
   }
-  b.bake();
-  lightShow(w, [0, 5.0, -1.73], seed ^ 801);
+  yield;
+  yield* b.baking();
+  yield;
   const phase = Math.PI * w.director[0] + w.director[1];
-  lake(w, { level: 0, z: 2, depth: 30, waves: 0.87, tint: 0x08122d });
+  const { waves } = lake(w, { level: 0, z: 2, depth: 30, waves: 0.87, tint: 0x08122d, samples: 4 }).uniforms;
   snowfall(w, { count: 3900, speed: 0.68, size: 0.92 });
+  yield;
   const pen = showTitle && dedication(w, 'wishes', edition);
-  const crossing = pen && procession(w);
-  courtship(w);
-  // A song title stands on the far water between the two trees,
-  // clear of the swans, which meet on the near side.
+  yield;
+  const sleigh = yield* ride(w);
+  yield;
+  // Now and then he throws a line around the moon and takes it along.
+  const punch = [0, 0, 0, 0];
+  w.simulations.push((dt, air) => {
+    punch[0] = air.accent.body;
+    punch[1] = air.accent.glint;
+    punch[3] = air.pulse;
+    sleigh.step(dt, air);
+  });
+  const hint = omens(
+    { uniforms: w.uniforms, simulations: w.simulations, meter: { response: { punch } } },
+    { rest: 70, first: 11 }
+  );
+  // A song title stands on the far water between the two trees.
   w.perch = linePerch([-6.2, 0, -1.4], [6.2, 0, -1.4], [0, 1.52, 0]);
-  w.mirrorScale = 0.557;
+  w.mirrorScale = 0.75;
+  const moon = curtain.uniforms.moon.value;
   let start = 0,
-    duration = 40;
+    duration = 40,
+    lap = null,
+    begun = 0,
+    towed = 0;
   w.begin = (at, length) => {
     start = at;
     duration = length;
+    lap = null;
     const shot = w.take.shot;
-    curtain.uniforms.moon.value
-      .set((shot[4] > 0 ? -1 : 1) * (0.297 + 0.081 * shot[10]), 0.246 + 0.089 * shot[5], -1)
-      .normalize();
-    curtain.uniforms.moonRadius.value = 0.032 + 0.009 * shot[6];
+    moon.set((shot[4] > 0 ? -1 : 1) * (0.297 + 0.081 * shot[10]), 0.256 + 0.079 * shot[5], -1).normalize();
+    curtain.uniforms.moonRadius.value = 0.037 + 0.006 * shot[6];
   };
+  const rest = new T.Vector3(),
+    toMoon = new T.Vector3();
+  w.hero = () => ({
+    at: toMoon.copy(moon).multiplyScalar(100).add(w.camera.position).toArray(),
+    radius: 100 * curtain.uniforms.moonRadius.value,
+  });
   w.bloom = bloom.wishes;
   w.exposure = 0.81;
   w.updates.push((t) => {
@@ -172,27 +162,52 @@ export function wishes(models, seed = 732, showTitle = true, edition) {
       depth: -1.7,
     };
     const title = (w.titleState = pen ? pen(t, time, duration, sign) : null);
-    const crossingNow = crossing ? crossing(time, title, duration, narrow) : 0;
-    const cover = Math.max(title?.cover || 0, crossingNow);
+    const cover = title?.cover || 0;
+    // One flight to a visit. If nobody leaves, he comes round again.
+    if (!lap || t - begun > lap) {
+      const first = !lap;
+      // He is already in the water when the scene opens, and gallops in on later laps.
+      begun = first ? start : t + 5;
+      rest.copy(moon);
+      sleigh.plan(
+        first && title ? title.opensAt : 9.5,
+        first && title ? title.endsAt : 23,
+        moon.x < 0 ? 1 : -1
+      );
+      lap = Math.max(sleigh.length + 1, first ? duration + 3.5 : 0);
+    }
+    const now = t - begun;
+    if (!sleigh.tow && now < sleigh.moonTime - 2.5 && hint.value.z > towed) {
+      towed = hint.value.z;
+      sleigh.route(true);
+    }
     // Raise both eye and aim. Lifting the eye alone tips the lens down
     // and brings even more lake into frame during the writing.
     const sweep = Math.sin(t * 0.156 + phase);
     const horizon = smooth(-0.79, 0.86, shot[5] - 0.43 * shot[6]);
+    // Look into the water first. It lies still until the hoofs come through,
+    // and again when he has gone home.
+    const mirror = Math.max(1 - smooth(9, 12.5, now), smooth(sleigh.home + 3, sleigh.home + 6, now));
     const low = mix(0.94 - 0.74 * horizon, 0.83, cover);
-    const reach = mix(0.953 + 0.061 * shot[9], 0.895, low);
-    w.showFlock(1 - cover, mix(5.29, 4.88, low), reach * narrow);
-    curtain.uniforms.aurora.value = 0.63 + 0.149 * w.air.phrase.energy;
-    w.clarity.value = 0.21 + 0.23 * low;
+    // The sky is nearly empty. What hangs there later he has left behind.
+    const lit = smooth(11, 24, now) * (1 - smooth(lap - 3.5, lap, now));
+    curtain.uniforms.aurora.value = mix(0.2, 0.66, lit) + 0.12 * w.air.phrase.energy;
+    waves.value = mix(0.87, 0.13, mirror);
+    w.clarity.value = mix(0.21 + 0.23 * low, 0.5, mirror);
+    w.still.value = mirror;
     const distance = 17.89 + 1.67 * shot[6] + 0.53 * Math.cos(t * 0.185 + phase);
     w.look(
       [
         (2.47 * shot[4] + (0.738 + 0.44 * shot[7]) * sweep) * (1 - 0.52 * cover),
-        2.32 + 1.91 * (1 - low) + 0.33 * shot[5] + 0.19 * sweep,
-        distance,
+        mix(2.32 + 1.91 * (1 - low) + 0.33 * shot[5], 2.75, mirror) + 0.19 * sweep,
+        mix(distance, 16.9, mirror),
       ],
-      [0.49 * shot[10] + 0.22 * sweep, mix(4.07, 2.54, low), -1.66],
+      [0.49 * shot[10] + 0.22 * sweep, mix(mix(4.07, 2.54, low), 2.45, mirror), -1.66],
       44.23 + 2.14 * shot[9] + 1.33 * low
     );
+    sleigh.chart(rest, w.camera.position);
+    sleigh.show(t, now, 1 - smooth(lap - 3.5, lap, now));
+    if (sleigh.towed) moon.copy(sleigh.towed).sub(w.camera.position).normalize();
   });
   return w;
-}
+});

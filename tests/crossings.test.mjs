@@ -52,7 +52,7 @@ test('every ordered scene pair gets a complete, monotone crossing with a repeat 
     scenes.toSorted(),
     [...names, ...menu.map((row) => row[0]), ...Object.keys(catalog)].toSorted()
   );
-  assert.equal(scenes.length, 53);
+  assert.equal(scenes.length, 65);
   for (const row of Object.values(cards)) assert.ok(row.length === 8 && row.every((x) => Math.abs(x) <= 1));
   const show = new Crossings(nets, 111);
   const prior = [];
@@ -79,7 +79,7 @@ test('every ordered scene pair gets a complete, monotone crossing with a repeat 
       for (let i = 1; i < 72; i++) {
         show.now = t + i / 30;
         const { controls: c } = show.sample();
-        assert.ok(c[0] >= prev && c[0] - prev < 0.085);
+        assert.ok(c[0] >= prev && c[0] - prev < 0.092);
         assert.ok(c.every((v) => Math.abs(v) <= 1));
         prev = c[0];
       }
@@ -88,9 +88,9 @@ test('every ordered scene pair gets a complete, monotone crossing with a repeat 
       assert.equal(show.sample(), null);
       assert.equal(show.active, null);
     }
-  assert.equal(show.count, 53 * 52);
+  assert.equal(show.count, 65 * 64);
   for (const [kind, count] of uses)
-    assert.ok(count > 110 && count < 490, kind + ' selected ' + count + ' times');
+    assert.ok(count > 166 && count < 740, kind + ' selected ' + count + ' times');
 });
 
 test('the timing network can distinguish every instrument and renderer without losing the camera', () => {

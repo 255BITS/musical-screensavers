@@ -6,7 +6,6 @@ import { Playlist } from './playlist.js';
 import { pieces } from './catalog.js';
 import { Spectrum } from './meter.js';
 import { Motion } from './motion.js';
-import { Table } from './table.js';
 import { sketches } from './sketches.js';
 
 import { paper } from '../pad.js';
@@ -26,7 +25,6 @@ function sheet(models, row, stroke) {
   const nets = pieces[name].slice(1).map((n) => models.nets[n]);
   const sample = (i) => nets[i].sample(rng, 0.183);
   const fields = nets.map((_, i) => Array.from({ length: 512 }, () => sample(i)));
-  const table = name === 'marbles' ? new Table(sample) : null;
   const hues = [
     ['#55d8fa', '#7376ff', '#ff6b4d'],
     ['#4bffcc', '#567aff', '#f8ba53'],
@@ -42,7 +40,6 @@ function sheet(models, row, stroke) {
     b: fields[1],
     d: fields[2],
     colors,
-    table,
     meter,
     ...motion.response,
     m: motion.resonance,
@@ -55,7 +52,6 @@ function sheet(models, row, stroke) {
     air.advance(dt, music);
     meter.step(dt, air);
     driver.step(dt, air);
-    table?.advance(dt, driver.tempo, meter, driver.pose);
   });
   return (pad, music, now) => {
     const { c, rect, gradient } = pad;

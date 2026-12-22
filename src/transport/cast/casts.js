@@ -9,6 +9,7 @@ import { sculpture } from './sculpture.js';
 import { optics } from './optics.js';
 import { hearths } from './hearths.js';
 import { seasons } from './seasons.js';
+import { wonders } from './wonders/index.js';
 
 export const casts = {
   ...space,
@@ -20,6 +21,7 @@ export const casts = {
   ...optics,
   ...hearths,
   ...seasons,
+  ...wonders,
 };
 
 export const defaults = {

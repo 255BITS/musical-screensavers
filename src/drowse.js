@@ -50,3 +50,10 @@ export function sleepCycle(net, seed) {
   }
   return { begin, pose };
 }
+
+// At home he sleeps through most of a visit and wakes near its end. Gives the
+// start and the length to ask of the cycle.
+export function longNap(at, length) {
+  const shift = Math.max(0, length - 17.93);
+  return [at + shift, length - shift];
+}

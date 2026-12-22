@@ -5,6 +5,7 @@ import * as T from 'three';
 import { conductionGLSL } from './radio/conduction.js';
 import { noiseGLSL, screenVertex } from './shaders.js';
 import { Projection } from './transitions/gl.js';
+import { Tricks } from './transitions/tricks/engine.js';
 import { uniform, shader, noCull } from './world.js';
 import { meter } from './transport/light.js';
 // A glow band is positive radiance. Round once before storing in the
@@ -162,6 +163,8 @@ export function buffer(w, h, hdr = true, hasDepth = false) {
 function step(code, uniforms) {
   return shader(uniforms, screenVertex, code, { depthTest: false, depthWrite: false });
 }
+// The scene, and those that a world only draws into pictures of its own.
+export const stages = (world) => [world.scene, ...(world.offstage ?? [])];
 export class Pipeline {
   constructor(renderer, lens) {
     this.lens = lens;
@@ -194,6 +197,7 @@ export class Pipeline {
     this.last = buffer(1, 1, false);
     this.front = buffer(1, 1, false);
     this.crossing = new Projection();
+    this.tricks = new Tricks(renderer, this.camera);
   }
   resize(w, h) {
     this.source.setSize(w, h);
@@ -249,6 +253,67 @@ export class Pipeline {
       source.scissorTest = false;
       renderer.setRenderTarget(saved);
     }
+  }
+  // The same, but one thing in the scene at a time, with a pause after each.
+  // Whatever is hidden now is included, so that it can appear without a halt.
+  // A scene that picks its words on the first frame has to be left `untouched`.
+  *uploads(world, untouched = false) {
+    const { renderer, source } = this;
+    const things = [];
+    if (!untouched) world.animate(0, source.width / source.height);
+    yield;
+    world.generate?.(renderer);
+    yield;
+    for (const scene of stages(world))
+      scene.traverse((o) => {
+        if (o.material && o.geometry) things.push(o);
+      });
+    const { camera } = world;
+    for (const thing of things) {
+      const { width, height } = source;
+      const saved = renderer.getRenderTarget(),
+        { visible, frustumCulled } = thing,
+        { mask } = camera.layers;
+      try {
+        thing.visible = true;
+        thing.frustumCulled = false;
+        camera.layers.enableAll();
+        source.viewport.set(0, 0, 8, 8);
+        source.scissor.set(0, 0, 8, 8);
+        source.scissorTest = true;
+        renderer.setRenderTarget(source);
+        renderer.render(thing, camera);
+      } finally {
+        Object.assign(thing, { visible, frustumCulled });
+        camera.layers.mask = mask;
+        source.viewport.set(0, 0, width, height);
+        source.scissor.set(0, 0, width, height);
+        source.scissorTest = false;
+        renderer.setRenderTarget(saved);
+      }
+      yield;
+    }
+    if (untouched) return;
+    this.upload(world);
+  }
+  // Every pass of a trick once, in a corner that the next picture covers.
+  *rehearse(name) {
+    const { renderer, camera } = this;
+    for (const scene of this.tricks.build(name).kit.scenes) {
+      const saved = renderer.getRenderTarget();
+      try {
+        renderer.setRenderTarget(null);
+        renderer.setScissor(0, 0, 8, 8);
+        renderer.setScissorTest(true);
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setScissorTest(false);
+        renderer.setScissor(0, 0, this.front.width, this.front.height);
+        renderer.setRenderTarget(saved);
+      }
+      yield;
+    }
+    this.tricks.reserve(name, this.front);
   }
   // Compilation alone leaves vertex uploads, the offscreen tone-map
   // variant and some driver work until the first draw. Exercise them in
@@ -364,7 +429,8 @@ export class Pipeline {
     this.renderPass(end, crossing ? this.front : target);
     u.sounding.value = 0;
     u.lens.value.w = u.bodyLens.value.w = 0;
-    if (crossing)
+    if (crossing?.trick) this.tricks.paint(this.last, this.front, crossing, target);
+    else if (crossing)
       this.crossing.paint(renderer, this.camera, this.last, this.front, crossing, target, this.music?.strip);
   }
 }

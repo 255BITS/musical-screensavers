@@ -20,7 +20,7 @@ ${strikesGLSL}
 ${fieldsGLSL}
 uniform int flameRow;
 varying vec2 v;
-uniform float clock,layer,heat;
+uniform float clock,layer,heat,blaze;
 uniform vec4 sound;
 uniform float windShift;
 void main(){
@@ -29,7 +29,8 @@ void main(){
   float base=1.-smoothstep(.66,1.,abs(p.x));
   vec4 bed=fieldAt(neuralA,flameRow,16,vec2(p.x*2.6+t*.17,1.37*t));
   float height=(.67+.28*heat+.009*sound.x+.017*sound.w+.038+.116*bed.y)*(1.-.33*abs(p.x));
-  float y=p.y/max(.36,height);
+  height*=min(1.12,.3+.7*blaze);
+  float y=p.y/max(.36*min(1.,.3+.7*blaze),height);
   // A puff splits the flame at the log, then folds the two tongues
   // towards one another. The treble catches sparks above the fire.
   vec3 draught=chordAt(p.y,p.x*.42+.21*layer);
@@ -50,7 +51,7 @@ void main(){
   float fuel=.625+.119*bed.x+.16*base-.16*cos(x*12.+.83*bed.z)
     -.15*cos(x*23.-.61*twist.x)-.091*layer;
   float field=fuel+flame*1.141+.157*updraft.y+.084*twist.w-y*1.431-.522;
-  float fade=smoothstep(0.,.052,p.y)*(1.-smoothstep(.78,.99,p.y))*base;
+  float fade=smoothstep(0.,.052,p.y)*(1.-smoothstep(.78,.99,p.y))*base*min(blaze,1.3);
   float wisps=smoothstep(-.19,.013,field);
   float red=smoothstep(-.018,.036,field);
   float yellow=smoothstep(.127,.252,field);
@@ -68,7 +69,7 @@ ${lightingGLSL}
 ${fieldsGLSL}
 uniform int kindleRow;
 attribute vec4 motion,temper;
-uniform float clock,windShift,heat;
+uniform float clock,windShift,heat,blaze;
 uniform vec4 strike;
 uniform vec4 sound;
 varying vec2 p;
@@ -90,7 +91,7 @@ void main(){
   float strength=smoothstep(0.,.076,age)*(1.-smoothstep(.449,.999,age));
   float swarm=.5+.5*sin(seed+phase+clock*.76);
   float v=smoothstep(.616-.27*heat-.17*sound.z,.96,swarm);
-  light=mix(vec3(4.1,.45,.016),vec3(6.,2.49,.381),temper.w)*v*strength*(.72+.317*thermal.y)*shimmer(.56*sound.z+.81*strike.y);
+  light=blaze*mix(vec3(4.1,.45,.016),vec3(6.,2.49,.381),temper.w)*v*strength*(.72+.317*thermal.y)*shimmer(.56*sound.z+.81*strike.y);
   vec4 eye=modelViewMatrix*vec4(pt,1.);
   p=position.xy;
   eye.xy+=p*temper.z*vec2(1.,1.72)*(1.-age*.49+.24*spark.w);
@@ -107,13 +108,15 @@ void main(){
 }
 `;
 export function fire(w, x, y, z) {
-  const heat = uniform(0.41);
+  const heat = uniform(0.41),
+    blaze = uniform(1);
+  const flames = { blaze, level: 4 };
   for (const [i, dx, dy, dz, width, h] of [
     [0, 0, 0, -0.521, 2.291, 1.939],
     [0.678, -0.048, 0.09, -0.169, 2.08, 1.58],
     [1, 0.023, -0.024, 0.127, 1.92, 0.975],
   ]) {
-    const mat = shader({ ...w.uniforms, layer: uniform(i), heat }, fireVertex, fireFragment, additive);
+    const mat = shader({ ...w.uniforms, layer: uniform(i), heat, blaze }, fireVertex, fireFragment, additive);
     const mesh = new T.Mesh(new T.PlaneGeometry(width, h), mat);
     mesh.position.set(x + dx, y + dy + h * 0.5, z + dz);
     mesh.renderOrder = 2;
@@ -132,7 +135,7 @@ export function fire(w, x, y, z) {
     temper.push(rng(), 0.692 - 0.198 * v[5], 0.019 + 0.022 * rng(), rng());
   }
   const g = billboards(n, { motion: [motion, 4], temper: [temper, 4] });
-  const m = shader({ ...w.uniforms, heat }, emberVertex, emberFragment, additive);
+  const m = shader({ ...w.uniforms, heat, blaze }, emberVertex, emberFragment, additive);
   const ash = noCull(g, m, 6);
   ash.position.set(x, y + 0.131, z + 0.035);
   w.scene.add(ash);
@@ -155,6 +158,8 @@ export function fire(w, x, y, z) {
     warmth += (fuel - warmth) * (1 - Math.exp(-dt * 0.86));
     heat.value = intensity + warmth;
     const l = 2.817 + heat.value * 2.225 + 0.301 * Math.sin(t * 7.73);
+    flames.level = l;
     tint.set(l, l * 0.227, l * 0.041, 1.47);
   });
+  return flames;
 }

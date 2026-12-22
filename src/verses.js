@@ -52,7 +52,10 @@ export function winterVerse(scene, edition) {
       previous = current;
       current = choices[verseIndex(v, choices.length)];
       span = (lake ? 17.3 : 13.64) + 2.967 * v[6];
-      onset = lake ? (0.46 + 0.194 * v[9]) * duration : duration - 6.31 + 1.384 * v[9];
+      // Over the lake the words wait until the sleigh has climbed out of the picture.
+      onset = lake
+        ? 0.354 * span + 11.6 + 0.1 * (duration - 31) + 0.6 * v[9]
+        : duration - 6.31 + 1.384 * v[9];
     }
     const q = (age - onset) / span + 0.412;
     return {

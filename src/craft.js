@@ -2,6 +2,7 @@
 // draw for each mesh shape, independent of the number of decorations.
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { finish } from './gradual.js';
 import { random } from './random.js';
 import { lamp } from './lighting.js';
 
@@ -230,7 +231,10 @@ export class Parts {
     this.ball(paint, x, y, z, r, r, r, null, 8);
     if (halo) this.glow(x, y, z, r * halo, paint, energy * 0.18, phase, star);
   }
-  bake(parent = this.world.scene) {
+  bake(parent) {
+    return finish(this.baking(parent));
+  }
+  *baking(parent = this.world.scene) {
     const root = new T.Group();
     for (const [shape, pack] of this.packs) {
       const count = pack.matrices.length / 16;
@@ -244,6 +248,7 @@ export class Parts {
       mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(pack.colors), 3);
       mesh.computeBoundingSphere();
       root.add(mesh);
+      yield;
     }
     if (this.lamps.length) root.add(this.world.glowMesh(this.lamps));
     parent.add(root);

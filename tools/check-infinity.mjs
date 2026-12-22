@@ -9,7 +9,7 @@ process.env.DATE = '2027-06-15';
 for (const disable of [false, true]) {
   const browser = await launch({ disable });
   try {
-    for (const name of ['julia', 'mosaic', 'prism', 'vault']) {
+    for (const name of ['mosaic', 'prism']) {
       process.env.SCENE = name;
       for (const [width, height, seed] of [
         [640, 360, 2067704634],

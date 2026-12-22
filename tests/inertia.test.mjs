@@ -72,10 +72,10 @@ function centre(motion) {
   return [x / total, y / total];
 }
 
-test('all 53 combinations reach their own two body networks, response and coloured wake', () => {
+test('all 65 combinations reach their own two body networks, response and coloured wake', () => {
   assert.deepEqual(Object.keys(gestures), Object.keys(materials));
   const combinations = Object.values(gestures).map(([a, b]) => a + ' ' + b);
-  assert.equal(new Set(combinations).size, 53);
+  assert.equal(new Set(combinations).size, 65);
   for (const k of [0, 1, 2])
     assert.equal(new Set(Object.values(gestures).map((r) => r[k])).size, k === 2 ? 6 : 12);
   assert.equal(new Set(Object.values(displacement)).size, 6);

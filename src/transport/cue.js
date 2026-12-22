@@ -93,15 +93,15 @@ export function sceneLight() {
 }
 
 // Row where the sky ray grazes the lake at the centre of the frame.
-// Solve the same camera ray as the backdrop shader. The flock's estuary is
-// 0.186 below the optical horizon. Canvas uses a painted shore instead.
+// Solve the same camera ray as the backdrop shader. The far shore of the
+// flock's lake is 0.035 below the optical horizon. Canvas uses a painted shore instead.
 export function shore(name, camera) {
   if (name === 'wishes') return 0.67;
   if (name === 'koi') return 0;
   if (!['polar', 'mirage', 'murmuration'].includes(name)) return null;
   if (!camera) return name === 'polar' ? 0.638 : name === 'mirage' ? 0.589 : 0.76;
   const r = camera.matrixWorld.elements;
-  const k = name === 'murmuration' ? 0.186 : 0;
+  const k = name === 'murmuration' ? 0.035 : 0;
   const y = ((r[9] - k * r[10]) * camera.projectionMatrix.elements[5]) / (r[5] - k * r[6]);
   return Math.min(1, Math.max(0, (1 - y) * 0.5));
 }

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { NeuralAtlas } from './neural.js';
+import { gradual } from './gradual.js';
 import { random } from './random.js';
 import { Take } from './score.js';
 import { Currents } from './weather-code.js';
@@ -34,7 +35,12 @@ const ten = (fn) => Array.from({ length: 10 }, fn);
 export function color(rgb, brightness = 1) {
   return new T.Color(rgb).multiplyScalar(brightness);
 }
-export function world(models, options = {}) {
+export const world = gradual(function* (models, options = {}) {
+  // Unpacking the weights of a generator takes a while, and a scene uses many.
+  for (const name in options.fields) {
+    models.nets[name];
+    yield;
+  }
   const {
     sky = 0xaac7ff,
     fill = 0x5969a5,
@@ -173,4 +179,4 @@ export function world(models, options = {}) {
     focus: 0,
     aperture: 0,
   };
-}
+});

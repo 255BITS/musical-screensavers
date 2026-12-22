@@ -1,0 +1,404 @@
+import * as T from 'three';
+import { batch, sheet, additive } from './stage.js';
+import { clamp, random } from '../random.js';
+
+// The town. Every tower is a stack of boxes. The front rows stand so that
+// their roofs draw a head with two pointed ears, and eleven towers on each
+// side are the feathers of its wings.
+export const street = 5.2,
+  avenue = 236,
+  feathers = 11;
+
+const glass = 0,
+  ribbon = 1,
+  pillar = 2,
+  roof = 3;
+
+// part: 0 a house that stays, 1 the head, 2 a feather.
+export function layout(w, seed) {
+  const rng = random(seed ^ 0x3c17);
+  const list = [];
+  let serial = 0;
+  function box(x, y, z, wide, high, deep, options = {}) {
+    const { style = glass, taper = 0, part = 0, side = 0, order = 0 } = options;
+    list.push({
+      seat: [x, y, z, style],
+      bulk: [wide, high, deep, options.id ?? serial],
+      role: [part, side, order, taper],
+    });
+  }
+  // The generator of the circuits gives each tower its bulk and its manner.
+  function tower(x, z, wide, high, deep, options = {}) {
+    const v = w.sample(0, 0.2);
+    const id = ++serial;
+    const style = options.style ?? (v[0] < -0.35 ? ribbon : v[0] < 0.35 ? glass : pillar);
+    const o = { ...options, style, id };
+    const steps = options.plain ? 0 : v[1] > 0.25 ? 2 : v[1] > -0.4 ? 1 : 0;
+    const from = options.from ?? 0;
+    if (!steps) box(x, from, z, wide, high - from, deep, o);
+    else {
+      const first = steps === 2 ? 0.66 : 0.8 + 0.08 * v[2];
+      box(x, from, z, wide, high * first - from, deep, o);
+      const mid = steps === 2 ? 0.88 : 1;
+      box(x, high * first, z, wide * 0.8, high * (mid - first), deep * 0.8, o);
+      if (steps === 2) box(x, high * mid, z, wide * 0.56, high * (1 - mid), deep * 0.56, o);
+    }
+    const top = steps === 2 ? 0.56 : steps ? 0.8 : 1;
+    const trim = { ...o, style: roof };
+    box(x, high, z, wide * top * 0.86, 0.5, deep * top * 0.86, trim);
+    if (options.plain) return;
+    if (v[3] > 0.1) box(x + 0.2 * wide * v[4], high + 0.5, z, 1.5, 1.1, 1.6, trim);
+    if (v[5] > 0.2) box(x, high + 0.5, z, 0.32, 5 + 4 * v[6], 0.32, { ...trim, taper: 0.8 });
+  }
+  const jitter = (s) => s * (rng() - 0.5);
+
+  // The head. A house on arches closes the avenue between the eyes.
+  box(0, 12.4, -15, 2 * street + 3, 27, 7, { part: 1, id: ++serial, style: glass });
+  box(0, 39.4, -15, 2 * street + 1, 0.6, 5.6, { part: 1, id: serial, style: roof });
+  for (const s of [-1, 1]) {
+    const head = { part: 1, plain: true };
+    tower(s * (street + 3.4), -1.5 + jitter(3), 6.6, 40.4, 7, { ...head, style: glass });
+    tower(s * (street + 9.9), -6 + jitter(4), 6.2, 41.6, 7, { ...head, style: glass });
+    tower(s * (street + 13.6), -17, 9, 40.5, 8, { ...head, style: ribbon });
+    // An ear: a tower with a tall pointed roof.
+    const x = s * (street + 15),
+      z = -2.5 + jitter(3);
+    tower(x, z, 9.6, 40.5, 7.2, { ...head, style: glass });
+    box(x, 40.9, z, 9.6, 13.2, 7.2, { part: 1, id: serial, style: glass, taper: 1 });
+    box(x, 53.4, z, 0.26, 4.6, 0.26, { part: 1, id: serial, style: roof, taper: 0.7 });
+    tower(s * (street + 21.4), -8 + jitter(3), 5.4, 30.5, 6.6, head);
+  }
+  // What the bird leaves behind when it takes off.
+  for (const s of [-1, 1])
+    for (let i = 0; i < 3; i++)
+      tower(s * (street + 5 + 7.5 * i), -28 - 3 * i, 6.6, 11 + 5 * rng(), 7, { plain: true });
+  // The wings, folded: an ordinary row of houses on the quay.
+  for (const s of [-1, 1])
+    for (let i = 0; i < feathers; i++) {
+      const u = i / (feathers - 1);
+      const v = w.sample(1, 0.2);
+      const high = 27 - 9 * u + 4.5 * v[0] + (i % 2 ? 3 : 0);
+      const o = { part: 2, side: s, order: u, id: ++serial, style: i % 3 === 1 ? ribbon : glass };
+      const x = s * (29.4 + 4.95 * i),
+        z = 2.4 - 1.5 * (i % 2);
+      box(x, 0, z, 4.5, high, 4.6, o);
+      box(x, high, z, 4.5, 2.6 + v[1], 4.6, { ...o, taper: 0.62 });
+    }
+  // The town behind.
+  const rows = [
+    [-13, 7.4, 13, 9, 29],
+    [-30, 9, 17, 13, 30],
+    [-52, 11, 23, 16, 34],
+    [-84, 14, 31, 21, 36],
+  ];
+  for (const [z, pace, low, extra, from] of rows)
+    for (const s of [-1, 1])
+      for (let x = from; x < 100 - 0.35 * z; x += pace * (0.9 + 0.35 * rng())) {
+        const v = w.sample(0, 0.2);
+        tower(s * x, z + jitter(8), pace * (0.72 + 0.12 * v[2]), low + extra * clamp(0.5 + 0.6 * v[7]), 8);
+      }
+  // Both sides of the avenue.
+  for (const s of [-1, 1])
+    for (let z = -13; z > 6 - avenue;) {
+      const deep = 6.2 + 4.2 * rng();
+      const v = w.sample(2, 0.2);
+      const back = z < -24 && rng() < 0.3 ? 0.9 : 0;
+      tower(
+        s * (street + 4 + back),
+        z - deep / 2,
+        8,
+        z > -24 ? 26 + 4 * v[0] : 27 + 13 * v[0] + 6 * rng(),
+        deep - 0.25,
+        {
+          plain: rng() < 0.5,
+        },
+      );
+      z -= deep;
+    }
+  return list;
+}
+
+export const townGLSL = /* glsl */ `
+  uniform vec4 flight;
+  uniform float inTown;
+  uniform vec3 aim,night;
+  const float street=${street};
+  // How far a mist of town light has swallowed something.
+  float veil(vec3 p){
+    float d=distance(p,cameraPosition);
+    float far=mix(1.-exp(-max(0.,d-104.)*.0088),1.-exp(-max(0.,d-14.)*.0105),inTown);
+    return sat(far)*(1.-.45*smoothstep(8.,60.,p.y));
+  }
+  vec3 haze(float y){return mix(dye[1],dye[2],.24)*mix(.13,.075,sat(y*.022))+night;}
+  // The bird. Feathers are towers that lean outwards from an arm.
+  float hover(){return flight.y+.9*flight.x*sin(1.25*swift);}
+  vec3 perched(vec3 p,vec4 seat,vec4 role){
+    if(role.x<.5||flight.x<=0.)return p;
+    if(role.x<1.5){p.y+=hover();return p;}
+    float u=role.z,side=role.y;
+    float open=smoothstep(.36*u,.62+.38*u,flight.x);
+    float flap=flight.z-.32*u;
+    float beat_=sin(flap)*flight.x;
+    float arm=.5+.42*beat_;
+    vec2 root=vec2(21.+26.*u*cos(arm),17.+hover()+25.*u*sin(arm)-5.*u*u);
+    float lean=mix(-.06,1.52,pow(u,.85))-.4*sin(flap-.7)*flight.x*(.35+.65*u)+.12;
+    vec2 q=vec2((p.x-seat.x)*side,p.y);
+    q.y*=1.16+.16*sin(pi*u);
+    float a=lean*open;
+    vec2 v=vec2(q.x*cos(a)+q.y*sin(a),q.y*cos(a)-q.x*sin(a));
+    vec2 foot=mix(vec2(seat.x*side,0.),root,open)+vec2(0.,5.*sin(pi*open));
+    p.x=side*(foot.x+v.x);
+    p.y=foot.y+v.y;
+    p.z+=open*(1.+4.*u*u-2.*beat_*u);
+    return p;
+  }
+`;
+
+const facade = /* glsl */ `
+  uniform sampler2D faces;
+  varying vec3 rest,facing;
+  flat varying vec4 lot,bulkOf,roleOf;
+  float person(vec2 h){return hash21(h+salt);}
+  void house(out vec3 color){
+    vec3 n=abs(facing);
+    float id=bulkOf.w,style=lot.w;
+    vec3 fog=haze(at.y);
+    float mistiness=veil(at);
+    vec3 cool=mix(dye[0],vec3(1.),.1);
+    vec3 stone=mix(vec3(.011,.013,.026),mix(dye[1],dye[0],hash21(vec2(id,4.)))*.055,.7);
+    // Light rises from the streets and falls from the moon.
+    vec3 body=stone*(.55+.7*exp(-.05*max(0.,rest.y)))+mix(dye[2],dye[1],.4)*.045*exp(-.16*max(0.,rest.y));
+    body*=n.x>.5?.78:1.;
+    if(n.y>.5){
+      color=mix(body*1.5+(facing.y<0.?flight.x*.5*vec3(1.,.62,.3):cool*.02),fog,mistiness);
+      return;
+    }
+    float wide=n.x>.5?bulkOf.z:bulkOf.x;
+    vec3 along=n.x>.5?vec3(0.,0.,1.):vec3(1.,0.,0.);
+    float s=dot(rest-lot.xyz,along)+.5*wide;
+    float edge=min(s,wide-s);
+    if(style>2.5){
+      float line=bell((rest.y-lot.y-.8*bulkOf.y)*6.);
+      float beacon=step(bulkOf.x,.5)*smoothstep(.93,.97,(rest.y-lot.y)/bulkOf.y);
+      color=body*1.3+cool*.16*line*step(1.,bulkOf.x);
+      color+=vec3(1.,.05,.03)*beacon*2.4*smoothstep(.2,.9,sin(1.6*swift+id));
+      color=mix(color,fog,mistiness);
+      return;
+    }
+    float columns=max(2.,floor(wide/(style==2.?.58:.68)+.5));
+    vec2 pitch=vec2(wide/columns,.84);
+    vec2 q=vec2(s,rest.y)/pitch,cell=floor(q),uv=q-cell;
+    vec2 blur=max(fwidth(q),vec2(.0001));
+    vec4 frame=style==1.?vec4(.03,.97,.2,.74):style==2.?vec4(.2,.8,.06,.9):vec4(.14,.86,.17,.83);
+    vec2 pane=smoothstep(frame.xz-.6*blur,frame.xz+.6*blur,uv)*(1.-smoothstep(frame.yw-.6*blur,frame.yw+.6*blur,uv));
+    float opening=pane.x*pane.y;
+    float fine=smoothstep(.55,1.5,max(blur.x,blur.y));
+    float area=(frame.y-frame.x)*(frame.w-frame.z);
+    opening=mix(opening,area,fine);
+    // Concrete between the floors, a pier at each corner, a ledge now and then.
+    float relief=1.+.5*bell((uv.y-.04)*14.)*(1.-fine)-.35*bell((uv.y-.94)*14.)*(1.-fine);
+    body*=relief*(1.+.5*smoothstep(.34,.2,edge));
+    // The people at home.
+    vec2 key=cell+vec2(id*17.3,id*5.1);
+    float chance=person(key),mood=person(key+37.7);
+    float evening=person(key+floor(.045*swift+mood)*7.1);
+    int band=int(mod(cell.y+id*3.,12.));
+    float busy=.27+.2*lightBand(band)+.2*sin(id*2.4);
+    // Some offices light whole floors, and some houses are asleep.
+    busy=mix(busy,step(.55,hash21(vec2(cell.y,id))),.55*step(.7,fract(id*.773)));
+    float home=smoothstep(1.-busy-.03,1.-busy+.03,evening);
+    vec3 lamp=mix(vec3(1.,.66,.32),vec3(.78,.9,1.),step(.72,mood));
+    lamp=mix(lamp,mood>.5?dye[0]:dye[2],.42*step(.62,fract(mood*7.3)));
+    float level=home*(.22+.75*chance*chance)*(.72+.6*lightBand(band));
+    vec3 light=lamp*level;
+    // The whole wall is a screen, one window to a dot.
+    vec3 mid=rest+along*(cell.x+.5-q.x)*pitch.x;
+    mid.y=(cell.y+.5)*pitch.y;
+    vec2 seen=aim.xy+(mid.xy-aim.xy)*((aim.z+8.)/(aim.z-mid.z));
+    bool wall=n.x>.5&&abs(mid.x)<street+1.2&&mid.z<-12.;
+    if(!wall){
+      vec2 spot=(seen-stage.xy)/stage.zw;
+      if(roleOf.x>1.5&&flight.x>0.){
+        // Feathers have a pattern of their own once they are open.
+        float bars=.5+.5*sin(1.15*rest.y-1.5*flight.z-4.*roleOf.z);
+        float quill=bell((s-.5*wide)*1.6);
+        vec3 plume=mix(mix(dye[1],cool,.5+.5*roleOf.z),vec3(1.,.8,.52),bars*bars*.75);
+        plume*=.22+1.15*bars*bars+.55*quill;
+        float tip=smoothstep(.72,.98,rest.y/(lot.y+bulkOf.y));
+        plume+=mix(dye[2],vec3(1.,.8,.5),.4)*1.1*tip;
+        light=mix(light*.6,plume*(.7+.5*mood),smoothstep(.55*mood,.55*mood+.35,flight.x));
+      }else if(spot.x>0.&&spot.x<1.&&spot.y>0.&&spot.y<1.){
+        vec4 pic=textureLod(faces,spot,0.);
+        // Each household takes its own time to join in.
+        float joined=smoothstep(.8*mood,.8*mood+.2,gaze.w);
+        float ring=length(seen-vec2(0.,29.))/62.;
+        float hit=dot(chordAt(ring,.13*floor(seen.x*.1)),vec3(.5,.35,.3));
+        vec3 dot_=pic.rgb*(.74+.4*mood)*(1.+.55*hit);
+        float mine=roleOf.x>.5?1.:1.-flight.x;
+        light=mix(light*mix(1.,.3,joined),dot_,pic.a*joined*mine);
+      }
+    }
+    if(wall&&inTown>0.){
+      // In the avenue every house is one bar of a level meter.
+      int lane=int(mod(id,12.));
+      float high=3.+30.*spectrum[lane]*(.75+.25*sin(id));
+      float on=smoothstep(.8,-.8,mid.y-high)*step(2.6,mid.y);
+      float k=mid.y/30.;
+      vec3 bar=mix(mix(dye[0],dye[2],smoothstep(.1,.62,k)),vec3(1.,.95,.85),.12+.5*smoothstep(.6,1.,k));
+      float cap=bell((mid.y-high-1.2)*1.3);
+      float ahead=smoothstep(4.,16.,cameraPosition.z-mid.z)*inTown;
+      light=mix(light,light*.35+bar*(on*(1.+.9*k)*(.6+.55*mood)+cap*2.2),ahead);
+    }
+    // Close by there are rooms behind the glass.
+    float close=smoothstep(.06,.02,max(blur.x,blur.y));
+    if(close>0.){
+      vec3 ray=at-cameraPosition;
+      vec2 slide=vec2(dot(ray,along),ray.y)/max(.05,abs(dot(ray,facing)));
+      vec2 inner=uv+slide*.34/pitch;
+      vec2 back=smoothstep(vec2(-.12),vec2(.12),inner)*(1.-smoothstep(vec2(.88),vec2(1.12),inner));
+      float wallpaper=.55+.45*back.x*back.y;
+      float shade=smoothstep(.5,.52,uv.x+.9*(chance-.5))*.45+.55;
+      float blind=mix(1.,.55+.45*step(.35,fract(uv.y*13.)),step(.62,fract(chance*13.7))*step(.45,uv.y));
+      float cill=1.-.55*smoothstep(.34,.3,uv.y)*step(.5,fract(chance*5.3+floor(uv.x*4.)*.37));
+      float bar=1.-.8*bell((uv.x-.5)*36.)*step(.4,fract(chance*3.1));
+      light*=mix(1.,wallpaper*shade*blind*cill*bar*1.15,close);
+    }
+    // Shops at street level.
+    if(rest.y<2.5&&lot.y<1.){
+      float bay=floor(s/2.6),k=person(vec2(bay,id*3.7));
+      vec2 f=vec2(fract(s/2.6),rest.y/2.5);
+      float window_=smoothstep(.05,.08,f.x)*(1.-smoothstep(.92,.95,f.x))*smoothstep(.12,.15,f.y)*(1.-smoothstep(.7,.73,f.y));
+      float mullion=1.-.75*bell((fract(f.x*3.)-.5)*22.);
+      vec3 hue=k<.3?dye[2]:k<.5?dye[0]:k<.6?dye[1]*1.6:vec3(1.,.7,.4);
+      hue=mix(hue,vec3(1.,.82,.6),.35);
+      // Shelves full of things, and a lamp above them.
+      vec2 item=vec2(f.x*13.,(f.y-.15)*7.);
+      float thing=hash21(floor(item)+k*31.);
+      float shelf=step(.12,fract(item.y))*step(fract(item.y),.25+.75*thing)*step(.12,fract(item.x));
+      float open=step(.25,fract(k*9.7));
+      vec3 inside_=hue*(.16+.5*smoothstep(.1,.7,f.y))*mix(1.,.45+.9*thing,shelf*.8);
+      light=inside_*window_*mullion*mix(.12,1.,open);
+      light+=hue*step(.45,fract(k*5.3))*smoothstep(.79,.82,f.y)*(1.-smoothstep(.93,.96,f.y))*
+        (.25+.75*step(.35,hash21(vec2(floor(s*4.),k))));
+      light*=.56*(1.-flight.x*step(.5,roleOf.x));
+      opening=1.;
+    }
+    // The wet air takes the hard edge off the far windows.
+    color=body+light*opening;
+    // A thread of neon down some corners.
+    color+=mix(cool,dye[2],step(.5,fract(id*.37)))*bell((edge-.05)*24.)*step(.74,fract(id*.61))*.5*(.5+beat(int(id)))*(1.-.8*gaze.w*(1.-inTown));
+    color=mix(color,fog,mistiness);
+  }
+`;
+
+export function town(w, pictures, seed) {
+  const list = layout(w, seed);
+  w.uniforms.faces = { value: pictures.faces };
+  const mesh = batch(
+    w,
+    new T.BoxGeometry(),
+    list.length,
+    /* glsl */ `
+    float slim=1.-role.w*(position.y+.5);
+    p.xz*=slim;
+    p=p*bulk.xyz+seat.xyz+vec3(0.,.5*bulk.y,0.);
+    // The bird leaves its foundations behind and has a rounded body.
+    if(role.x==1.&&seat.y<1.&&position.y<0.)p.y+=flight.x*.046*sq(max(0.,abs(p.x)-5.));
+    rest=p;facing=normal;lot=seat;bulkOf=bulk;roleOf=role;
+    p=perched(p,seat,role);
+  `,
+    {
+      code: `${townGLSL}
+        attribute vec4 seat,bulk,role;
+        varying vec3 rest,facing;
+        flat varying vec4 lot,bulkOf,roleOf;`,
+      fragmentCode: 'uniform vec4 stage,gaze;' + townGLSL + facade,
+      fragment: 'vec3 color;house(color);gl_FragColor=vec4(color,1.);',
+      material: { side: T.FrontSide },
+    },
+  );
+  for (const key of ['seat', 'bulk', 'role'])
+    mesh.geometry.setAttribute(
+      key,
+      new T.InstancedBufferAttribute(new Float32Array(list.flatMap((b) => b[key])), 4),
+    );
+  return mesh;
+}
+
+// Signs that hang over the avenue, in a script nobody can read.
+export function signs(w) {
+  return batch(
+    w,
+    new T.BoxGeometry(),
+    46,
+    /* glsl */ `
+    float side=mod(id,2.)*2.-1.;
+    float high=3.2+2.8*abs(A.x)+1.4*hash21(vec2(id,salt));
+    float z=-18.-4.55*id-1.5*C.x;
+    size=vec2(1.35,high);
+    p*=vec3(1.35,high,.16);
+    p+=vec3(side*(street-.86),4.7+.5*high+2.6*hash21(vec2(id,3.)),z);
+    paint=mix(dye[int(mod(id*1.7,3.))],vec3(1.),.08);
+    face=normal;serial=id;
+  `,
+    {
+      code: townGLSL + 'varying vec3 face;varying vec2 size;flat varying float serial;',
+      fragmentCode: townGLSL + 'varying vec3 face;varying vec2 size;flat varying float serial;',
+      fragment: /* glsl */ `
+    vec3 c=paint*.05;
+    if(abs(face.z)>.5){
+      vec2 q=(st-.5)*size,edge=.5*size-abs(q);
+      float rim=min(edge.x,edge.y);
+      float tube=bell((rim-.1)*26.);
+      vec2 g=vec2(q.x/.95+.5,(q.y+.5*size.y-.3)/1.02);
+      float row=floor(g.y),rows=floor((size.y-.6)/1.02);
+      vec2 cell=vec2(g.x,fract(g.y));
+      // Long bars, stems and rings only.
+      float mark=0.;
+      for(int i=0;i<3;i++){
+        float bar=abs(cell.y-.2-.3*float(i))+max(0.,abs(cell.x-.5)-.32);
+        float stem=abs(cell.x-.2-.3*float(i))+max(0.,abs(cell.y-.5)-.3);
+        vec2 h=vec2(hash21(vec2(serial+7.*row,float(i))),hash21(vec2(float(i)+9.,serial+3.*row)));
+        mark=max(mark,smoothstep(.085,.045,bar)*step(.45,h.x));
+        mark=max(mark,smoothstep(.085,.045,stem)*step(.68,h.y));
+      }
+      float ring=abs(length(cell-.5)-.3);
+      if(hash21(vec2(row,serial*1.7))>.74)mark=smoothstep(.085,.045,ring);
+      mark*=step(0.,row)*step(row,rows-1.)*step(0.,cell.x)*step(cell.x,1.);
+      float on=.55+.6*beat(int(serial))+.4*step(.08,hash21(vec2(serial,floor(swift*5.))));
+      c+=paint*(.09+tube*.8*on)+mix(paint,vec3(1.),.45)*mark*1.35*on;
+    }
+    gl_FragColor=vec4(mix(c,haze(at.y),veil(at)),1.);
+  `,
+    },
+  );
+}
+
+// Two lamps on the quay in front of each house, and two on every corner.
+export function lamps(w) {
+  return sheet(
+    w,
+    110,
+    1,
+    1,
+    /* glsl */ `
+    float side=mod(id,2.)*2.-1.,k=floor(id/2.);
+    vec3 at_=k<18.?vec3(side*(street+1.2+5.*k),1.5,5.6):vec3(side*(street-.35),3.5,-8.-6.1*(k-18.));
+    float d=distance(at_,cameraPosition);
+    vec4 eye=viewMatrix*vec4(at_,1.);
+    float r=k<18.?.75:.62;
+    eye.xy+=(position.xy*2.)*r*(1.+.004*d);
+    p=(inverse(viewMatrix)*eye).xyz;
+    paint=mix(vec3(1.,.66,.3),dye[2],.2);
+    alpha=(1.-veil(at_))*smoothstep(1.5,6.,d);
+  `,
+    {
+      code: townGLSL,
+      material: additive,
+      order: 6,
+      fragment: `
+    float r=2.*length(st-.5);
+    gl_FragColor=vec4(paint*(1.5*exp(-r*r*70.)+.25*exp(-r*6.))*smoothstep(1.,.6,r),alpha);`,
+    },
+  );
+}

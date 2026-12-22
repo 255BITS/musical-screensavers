@@ -196,7 +196,8 @@ export function performanceForTitle(press) {
 
     // Spread and fringe are correlated. Use their difference, scaled to
     // the current gesture so the first quiet cue can use all three paths.
-    const bias = script[3] - 0.32 * script[7] + 0.17 * script[2];
+    // The constant centers it, or the third path is rarely the first.
+    const bias = 0.06 + script[3] - 0.32 * script[7] + 0.17 * script[2];
     const band = Math.max(0.026, 0.19 * Math.abs(script[7]));
     const next = bias < -band ? 0 : bias > band ? 2 : 1;
     figure = next !== figure ? next : (figure + (timing > 0 ? 1 : 2)) % 3;

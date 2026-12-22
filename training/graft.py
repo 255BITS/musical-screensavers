@@ -30,6 +30,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 # Arrangements (palette and layout) for learning, and two that stay sealed.
 SEEDS = {"train": (709, 2411, 131, 877, 1453, 3301, 4099, 6011), "holdout": (5077, 7307)}
+# More to learn from, for a scene whose seeds choose between several subjects.
+MORE = json.loads((ROOT / "tools/graft/more.json").read_bytes())
 # The last moment of every training arrangement chooses the checkpoint.
 VALID_TIME = "26.3"
 ALONG, ACROSS = 48, 16
@@ -129,7 +131,7 @@ def strands(path, rng, count=900):
 def library(name, split, frames):
     """Group the strands of a picture by width and brightness."""
     groups = []
-    seeds = SEEDS["holdout" if split == "holdout" else "train"]
+    seeds = SEEDS["holdout"] if split == "holdout" else (*SEEDS["train"], *MORE.get(name, ()))
     for path in sorted(frames.glob(f"{name}-*.jpg")):
         _, seed, at = path.stem.rsplit("-", 2)
         if int(seed) not in seeds or (split != "holdout" and (at == VALID_TIME) != (split == "valid")):

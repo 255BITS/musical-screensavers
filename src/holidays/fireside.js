@@ -2,6 +2,8 @@ import { TAU, clamp, random, wrap } from '../random.js';
 import { tabbyPerformance, visitorFields } from '../tabby.js';
 import { bauble, samples, sheet, star } from './cutouts.js';
 import { aim, kitten } from './kitten.js';
+import { longNap } from '../drowse.js';
+import { paperDream } from './paper-dream.js';
 
 const { sin, cos } = Math;
 const berry = '#b5273e',
@@ -174,10 +176,11 @@ function room(seed, lights, ornaments) {
 function chimney(nets, seed) {
   const heat = samples(nets.flame, 73, seed ^ 91);
   const sparks = samples(nets.kindle, 122, seed ^ 733);
-  return (d, air, wind, t) => {
+  return (d, air, wind, t, burning) => {
     const { c, oval, spot, rect, line } = d;
     c.save();
     c.translate(-162, 41);
+    c.globalAlpha = burning;
     spot(0, -61, 394, '#f7642466');
     spot(0, -41, 288 + 18 * air.swell, '#ff751a88');
     for (const f of heat) {
@@ -191,7 +194,7 @@ function chimney(nets, seed) {
         14 * p * sin(t * (2.8 + f[5]) + 3 * f[2]) +
         17 * p * wind[0];
       const h = (46 + 32 * f[3]) * (1 - p);
-      c.globalAlpha = 0.81 - 0.53 * p;
+      c.globalAlpha = (0.81 - 0.53 * p) * burning;
       c.fillStyle = f[1] > 0.1 ? '#ffa637' : '#ff5e21';
       c.beginPath();
       c.moveTo(a - h * 0.73, y + 14);
@@ -199,8 +202,9 @@ function chimney(nets, seed) {
       c.bezierCurveTo(a - 6, y - h * 0.77, a + 1.33 * h, y - h * 0.17, a + h * 0.6, y + 15);
       c.fill();
     }
-    c.globalAlpha = 1;
+    c.globalAlpha = burning;
     for (let i = -3; i <= 3; i++) oval(i * 49, 6, 36, 51 + 13 * sin(t * 4.3 + i * 31), '#ffe271');
+    c.globalAlpha = 1;
     for (let j = 0; j < 4; j++) {
       line(-177 + 69 * j, -20 + 18 * (j % 2), -39 + 69 * j, 22 - 26 * (j % 2), '#491936', 39);
       oval(-175 + 69 * j, -20 + 18 * (j % 2), 16, 20, '#9e4741');
@@ -213,7 +217,7 @@ function chimney(nets, seed) {
       const u = wrap(f[7] + air.fall * 0.39 + f[1] * 2, 1);
       const x = f[0] * 144 + sin(t * 2 + f[3] * 12) * 14 + u * 8 * wind[3];
       const y = -3 - u * (169 + 76 * air.stroke.part(2, u, f[0]) + 61 * f[6]);
-      c.globalAlpha = clamp(1 - u + 0.16 * f[4]);
+      c.globalAlpha = clamp(1 - u + 0.16 * f[4]) * burning;
       rect(x, y, 2.4 + f[3], 5 + 2 * air.shine, '#ffd780');
     }
     c.restore();
@@ -259,15 +263,24 @@ export function fireside(models, seed, entry) {
   const flames = chimney(nets, seed);
   const guest = visitor(nets, seed);
   const snowflakes = samples(nets.frost, 116, seed ^ 302);
-  let cat;
+  const dream = paperDream();
+  let cat, over;
+  function begin(at, length, sound) {
+    cycle.begin(...longNap(at, length), sound);
+    dream.begin(at + 0.7, cycle.pose(at).start);
+    over = at + length;
+  }
+  let alone;
   return {
     get cat() {
       return cat;
     },
     begin(row, only) {
-      cycle.begin(row.start, only ? 36 : row.length, row.sound);
+      alone = only;
+      begin(row.start, only ? 40 : row.length, row.sound);
     },
     step(dt, air, t) {
+      if (alone && t > over) begin(over, 40);
       cycle.step(t, air);
     },
     paint(d, air, take, { wind }, t, width) {
@@ -303,10 +316,12 @@ export function fireside(models, seed, entry) {
         if (x > -860 && x < -548 && Math.abs(x + 700) > 13 && Math.abs(y + 202) > 11)
           rect(x, y, 2 + f[5], 2 + f[5], '#dbf6ffa6');
       }
-      flames(d, air, wind, t);
-      spot(-194, 45, 664 + 44 * air.swell, '#fc722441');
+      const burning = dream.fire(t);
+      flames(d, air, wind, t, burning);
+      if (burning > 0.02) spot(-194, 45, (664 + 44 * air.swell) * burning, '#fc722441');
       c.translate(width < 800 ? 42 : 0, 0);
       kitten(d, cat, t, entry.name === 'musicbox', air.stroke);
+      dream.paint(d, t);
       guest(d, cat, t, wind);
       c.restore();
     },

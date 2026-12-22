@@ -125,7 +125,7 @@ function ear(d, side, p, stroke) {
   c.restore();
 }
 
-function face(d, p, headX, headY, festive, stroke) {
+export function face(d, p, headX, headY, festive, stroke) {
   const { c, oval, line, path, gradient, box } = d;
   c.save();
   c.translate(headX, headY);

@@ -1,6 +1,7 @@
 import { strikesGLSL } from './radio/conduction.js';
 import * as T from 'three';
 import { vec, surface, Parts } from './craft.js';
+import { gradual } from './gradual.js';
 import { random, mix } from './random.js';
 import { shader, uniform, billboards, noCull, color } from './world.js';
 import { accents, noiseGLSL } from './shaders.js';
@@ -148,7 +149,7 @@ export function sky(
   return mat;
 }
 
-export function peaks(w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}) {
+export const peaks = gradual(function* (w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}) {
   const rand = random(seed);
   // Faceted ridge lines. Snow caps stop at differently eroded elevations.
   for (let row = 0; row < count; row++) {
@@ -201,10 +202,11 @@ export function peaks(w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}
       const g = surface(vertices, indices).toNonIndexed();
       g.computeVertexNormals();
       b.part(g, paint, 0, 0, 0);
+      yield;
     }
     b.bake();
   }
-}
+});
 
 const snowVertex = /* glsl */ `
 ${strikesGLSL}
@@ -333,7 +335,7 @@ const waterFragment = /* glsl */ `
 ${strikesGLSL}
 ${fieldsGLSL}
 uniform int swellRow;
-uniform float clarity;
+uniform float clarity,gleam,still;
 uniform float clock,waves;
 uniform vec4 sound;
 uniform vec2 ripple;
@@ -369,13 +371,19 @@ void main(){
   vec3 col=.42*texture2D(mirror,uv+delta).rgb+
     .29*(texture2D(mirror,uv+delta*.52+streak).rgb+texture2D(mirror,uv+delta*1.31-streak).rgb);
   vec2 edge=min(uv,1.-uv);
-  col*=smoothstep(.0,.033,min(edge.x,edge.y));
+  if(gleam<=1.)col*=smoothstep(.0,.033,min(edge.x,edge.y));
   // Roll off very bright sources before bloom. A moon, a lit window or
   // a line of gold lettering should leave a glimmer on the surface.
   float peak=max(col.r,max(col.g,col.b));
   col/=1.+.59*peak;
   float fres=.205+.68*sq(sq(grazing));
-  col*=vec3(.64,.77,.92)*fres*(.63+.63*n+.17*clarity);
+  col*=vec3(.64,.77,.92)*fres*(.63+.63*n+.17*clarity)*gleam;
+  // Black ice and no wind: one clean picture of everything above.
+  if(still>0.){
+    vec3 glass=texture2D(mirror,clamp(uv+delta*.3,.002,.998)).rgb;
+    glass/=1.+.22*max(glass.r,max(glass.g,glass.b));
+    col=mix(col,glass*vec3(.62,.7,.8)*(1.+.12*wave.x),still);
+  }
   col+=pool*(.79+.57*v+.38*n);
   col+=vec3(.041,.087,.118)*max(0.,ring)*waves;
   col+=vec3(.049,.08,.114)*smoothstep(2.,2.74,n+h+v+.14*capillary.w)*waves;
@@ -383,13 +391,19 @@ void main(){
 }
 `;
 // Planar reflection from a camera physically mirrored across the water.
-export function lake(w, { level = 0, width = 130, depth = 32, z = 6, waves = 1, tint = 0x101e34 } = {}) {
+export function lake(
+  w,
+  { level = 0, width = 130, depth = 32, z = 6, waves = 1, tint = 0x101e34, gleam = 1, samples = 0 } = {}
+) {
   const reflection = buffer(1, 1, true, true),
     other = new T.PerspectiveCamera();
   const vp = new T.Matrix4();
   const ripple = uniform(new T.Vector2(-100, 0));
   const clarity = uniform(0);
+  const still = uniform(0);
   w.clarity = clarity;
+  w.still = still;
+  reflection.samples = samples;
   w.simulations.push((dt, air, t) => {
     if (air.accent.fresh && t - ripple.value.x > 0.61)
       ripple.value.set(t, 2.69 * air.wind + 3.5 * air.accent.code[9]);
@@ -399,10 +413,12 @@ export function lake(w, { level = 0, width = 130, depth = 32, z = 6, waves = 1, 
       ...w.uniforms,
       ripple,
       clarity,
+      still,
       mirror: uniform(reflection.texture),
       mirrorVP: uniform(vp),
       pool: uniform(color(tint)),
       waves: uniform(waves),
+      gleam: uniform(gleam),
     },
     waterVertex,
     waterFragment
@@ -436,4 +452,5 @@ export function lake(w, { level = 0, width = 130, depth = 32, z = 6, waves = 1, 
     plane.visible = true;
   };
   w.reflection = reflection;
+  return material;
 }

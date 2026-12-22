@@ -235,8 +235,8 @@ export function transit(route, t, small = false, out = []) {
   return out;
 }
 
-// Retune between visits. The same length table drives the suspension,
-// the beads, their reflections and the arcs they have just traced.
+// Retune between visits. The same table sets the lengths of the threads, the
+// curve of the rail they hang from and the wave that they draw together.
 export function chimes(p) {
   const bend = p[7] + 0.27 * p[6] - 0.15 * p[11];
   const shape = bend < -0.43 ? 0 : bend < 0.19 ? 1 : bend < 0.6 ? 2 : 3;
@@ -244,18 +244,26 @@ export function chimes(p) {
   return { shape, reverse, lead: 4.17 + 2.6 * p[9] + 1.34 * p[4] };
 }
 
-export function chimePitch(plan, index) {
-  const u = index / 23;
-  const f =
-    plan.shape === 0
-      ? u
-      : plan.shape === 1
-        ? Math.abs(u * 2 - 1)
-        : plan.shape === 2
-          ? 0.5 - 0.5 * Math.cos(2 * Math.PI * u)
-          : 0.5 - 0.5 * Math.cos(3 * Math.PI * u);
-  return plan.reverse ? 1 - f : f;
+// How many swings each of the 24 gains on the slowest before they all meet
+// again. Only whole numbers bring the row back to one straight line.
+// A ramp, a valley, two valleys and a zigzag.
+export const chimeSpan = [23, 11, 5, 7];
+export function chimeRank({ shape, reverse }, i) {
+  const rank =
+    shape === 0
+      ? i
+      : shape === 1
+        ? Math.abs(i - 11.5) - 0.5
+        : shape === 2
+          ? Math.abs((i % 12) - 5.5) - 0.5
+          : i < 8
+            ? i
+            : i < 16
+              ? 15 - i
+              : i - 16;
+  return reverse ? chimeSpan[shape] - rank : rank;
 }
+export const chimePitch = (plan, index) => chimeRank(plan, index) / chimeSpan[plan.shape];
 
 // Twelve spectral lanes share one hull. Fold every other corner of
 // the dodecagon, or leave the space between the ribs open to the sky.
@@ -288,9 +296,8 @@ export function roost(p) {
   };
 }
 
-// Meet a solitary ray, fly beside a pair or follow a loose formation.
-// Choose one side of the wing plane before entry. The entire glide stays
-// on that side even as the ray banks and the orchestra swells.
+// Which animal carries the ray, a whale or a turtle, and the side that the
+// whole party swims to. Both hold for the visit.
 export function squadron(p) {
   const company = p[5] - 0.41 * p[10] + 0.24 * p[9];
   return {
@@ -301,18 +308,6 @@ export function squadron(p) {
     phase: 2.21 * p[9] + 1.07 * p[10],
     speed: 1.56 + 0.148 * p[11],
   };
-}
-
-export function glide(formation, t, v) {
-  const pair = formation.formation === 1;
-  const yaw = (pair ? 0.28 : 0.48) * Math.sin(0.211 * t + formation.phase) + 0.241 * v[4];
-  const pitch = formation.above * (0.793 + 0.193 * Math.cos(0.184 * t + formation.phase) + 0.103 * v[5]);
-  const distance = (pair ? 11.31 : 9.72) + 0.53 * v[6];
-  // The longest vertical projection occurs when we look along a wing.
-  // Follow the slowly turning shoulders, never the flap or the pulse.
-  const bearing = yaw + 0.36 * Math.sin(0.32 * t) + 0.34 * v[7];
-  const fov = (pair ? 41.33 : 40.17) + (pair ? 3.41 : 6.92) * Math.sin(bearing) ** 2;
-  return { yaw, pitch, distance, fov, fit: pair ? 1.79 : 1.61 };
 }
 
 // A cuttlefish carries a traveling band, spots or iridescent rings.

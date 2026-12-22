@@ -4,7 +4,7 @@ import { random } from '../random.js';
 import { fieldsGLSL } from '../neural.js';
 import { noiseGLSL, accents } from '../shaders.js';
 import { vec } from '../craft.js';
-import { shader, color, uniform, noCull, billboards, additive } from '../world.js';
+import { shader, color, uniform, noCull, billboards } from '../world.js';
 
 // A distant dome that follows both the main and the reflected cameras.
 // Veil drives the shape, depth and wind of the clouds. The sun and moon
@@ -227,65 +227,6 @@ export function flutter(
   );
   w.scene.add(noCull(billboards(count, { origin: [origin, 4], spin: [spin, 4] }), mat, 12));
 }
-// World-space constellations use all 2,048 points from the local PGN1
-// and the two live textures of an independent PGN2 field.
-export function constellation(w, name, { a = 0xffb84b, b = 0xfff7cb, scale = 1, radius = 0.026 } = {}) {
-  const g = billboards(w.emblem.length / 2, { mark: [w.emblem, 2] });
-  const mat = shader(
-    {
-      ...w.uniforms,
-      warm: uniform(color(a)),
-      cool: uniform(color(b)),
-      visibility: uniform(1),
-      pointSize: uniform(radius),
-    },
-    /* glsl */ `
-      ${particleInputs}
-      uniform int ${name}Row;
-      uniform float visibility,pointSize;
-      uniform vec3 warm,cool;
-      attribute vec2 mark;
-      varying vec2 st;
-      varying vec3 hue;
-      void main(){
-        ivec2 cell=fieldCell(${name}Row,gl_InstanceID);
-        vec4 v=texelFetch(neuralA,cell,0), r=texelFetch(neuralB,cell,0);
-        float id=float(gl_InstanceID);
-        float twinkle=.5+.5*sin(tempo*3.19+id*71.23+r.w);
-        float q=smoothstep(.03,.79,visibility-.16*mark.y+.09*v.y);
-        vec3 p=vec3(mark,0.)+vec3(.009,.01,.036)*v.xyz;
-        p+=vec3(r.xy*.44,r.z)*pow(1.-q,1.37);
-        ${
-          name === 'monarch'
-            ? `
-        float flap=.53+.54*sin(tempo*8.7);
-        p.z+=abs(p.x)*sin(flap);
-        p.x*=cos(flap);`
-            : ''
-        }
-        p.y+=(1.-q)*(.31+.14*sin(id+clock*1.79));
-        vec4 eye=modelViewMatrix*vec4(p,1.);
-        st=position.xy;
-        eye.xy+=pointSize*st*(.75+.62*twinkle+.23*v.w)*shimmerSize(strike.y);
-        gl_Position=projectionMatrix*eye;
-        hue=mix(warm,cool,.49+.43*r.x)*visibility*(.15+.85*q)*(.32+1.25*twinkle)*shimmer(crest(mark.x*.49+.5));
-      }
-    `,
-    /* glsl */ `
-    varying vec2 st;
-    varying vec3 hue;
-    void main(){
-      float d=dot(st,st);
-      gl_FragColor=vec4(hue*(exp(-19.*d)+.132*exp(-4.*d)),1.);
-    }`,
-    additive
-  );
-  const m = noCull(g, mat, 16);
-  m.scale.setScalar(scale);
-  w.scene.add(m);
-  return m;
-}
-
 export function instances(base, n, fields = {}) {
   const g = new T.InstancedBufferGeometry();
   g.index = base.index;

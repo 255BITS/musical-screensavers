@@ -1,8 +1,9 @@
-import { clamp, random, TAU, wrap } from '../random.js';
+import { clamp, random, smooth, wrap } from '../random.js';
 import { silk } from './glaze.js';
-import { Swarm } from '../swarm.js';
+import { paperSleigh } from './paper-sleigh.js';
 import { express } from './miniature.js';
-import { flurries, samples, sheet, star } from './cutouts.js';
+import { giantKitten, overhead, paperSteam } from './paper-steam.js';
+import { flurries, samples, scissors, sheet, star } from './cutouts.js';
 
 const { sin, cos } = Math;
 const waterline = 162;
@@ -38,7 +39,7 @@ function mountains(d, rng) {
         x - 36,
         b - 27,
         x - 34,
-        b - 51
+        b - 51,
       );
       polygon('#c1e1ea72', x, y, a, b - 19, a + 33, b + 30, x + 36, b - 23, x + 25, b - 31);
     }
@@ -228,11 +229,19 @@ function ripples(nets, seed) {
   pool.width = 880;
   pool.height = 364;
   const mirror = pool.getContext('2d', { alpha: false });
-  return ({ c, rect, gradient }, air, weather, width, height) => {
+  const wet = scissors(mirror);
+  return ({ c, rect, gradient }, air, weather, width, height, guest) => {
     const s = c.canvas.height / height;
     const base = height * 0.5 + waterline;
     if (base >= height) return;
     mirror.drawImage(c.canvas, 0, 0, c.canvas.width, s * base, 0, 0, 880, 364);
+    if (guest) {
+      // Somebody whom only the water has seen so far.
+      mirror.save();
+      mirror.setTransform(880 / width, 0, 0, 364 / base, 440, (182 * height) / base);
+      guest(wet);
+      mirror.restore();
+    }
     c.save();
     c.translate(0, waterline);
     rect(-width * 0.5, 0, width, height, gradient(0, 0, 0, 320, '#1c3453', '#06132b'));
@@ -259,7 +268,7 @@ function ripples(nets, seed) {
         x - width * 0.5 - 14,
         y,
         width + 28,
-        dy + 0.91
+        dy + 0.91,
       );
     }
     for (let i = 0; i < bands.length; i++) {
@@ -275,49 +284,13 @@ function ripples(nets, seed) {
   };
 }
 
-function lanterns() {
-  const colors = ['#ffad4a', '#ff8e94', '#79efff', '#82ffc9', '#c697ff'];
-  const lamps = colors.map((color) =>
-    sheet(32, 32, ({ spot, oval }) => {
-      spot(0, 0, 16, color + '91');
-      spot(0, 0, 7, color);
-      oval(0, 0, 3, 3, '#fff8c6');
-    })
-  );
-  return ({ c }, swarm, air, take, width) => {
-    c.save();
-    c.globalCompositeOperation = 'lighter';
-    const s = Math.min(72, width / 8.2);
-    c.translate(s * (take.shot[4] - 0.24), -142 + take.shot[5] * 26);
-    const k = Math.abs(Math.floor(5 * take.verse[8] + 11));
-    for (let i = 0; i < swarm.n; i++) {
-      const x = swarm.pos[i * 3],
-        y = swarm.pos[i * 3 + 1],
-        z = swarm.pos[i * 3 + 2];
-      const sector = Math.atan2(y, x) / TAU,
-        lag = 0.18 * Math.hypot(x, y);
-      const turn = air.stroke.part(1, lag, sector);
-      const perspective = s * (1 + z * 0.046 + 0.091 * air.stroke.part(0, lag, sector));
-      const size = 11 + 1.24 * z + 1.87 * swarm.traits[i * 8 + 2] + 0.116 * s + 3 * air.swell;
-      const id = i % 7 ? k : k + 2;
-      c.globalAlpha = clamp(0.506 + 0.114 * sin(i + air.phase * 3.4) + 0.106 * air.shine);
-      c.drawImage(
-        lamps[id % lamps.length],
-        (x - 0.117 * turn * y) * perspective - size * 0.5,
-        -(y + 0.117 * turn * x) * perspective - size * 0.5 - 11 * air.stroke.part(2, lag, sector) * z,
-        size,
-        size
-      );
-    }
-    c.restore();
-  };
-}
-
 export function valley(models, seed, name) {
   const { nets } = models;
   const train = name === 'railway' ? express(nets, seed) : null;
-  const swarm = train ? null : new Swarm(models, seed, 864);
-  const lamps = swarm && lanterns();
+  const steam = train && paperSteam(seed);
+  const sleigh = train ? null : paperSleigh();
+  let start = 0,
+    road = null;
   const sky = night(nets, seed);
   const veil = curtains(nets, seed);
   const village = hillside(nets, seed);
@@ -325,30 +298,62 @@ export function valley(models, seed, name) {
   const snow = flurries(nets.frost, seed);
   return {
     begin(row) {
+      start = row.start;
+      road = null;
       train?.begin(row);
+      steam?.begin(row.start + 0.9);
+      sleigh?.begin(row.start);
     },
     step(dt, air, t) {
+      if (road?.over) {
+        start = t;
+        train.begin({ start, length: 30 }, road.pan);
+        steam.begin(t + 3);
+        road = null;
+      }
       train?.update(t, air);
-      if (swarm) swarm.step(dt, air);
+      steam?.step(t, air);
+      if (train && t - start > 12.5 && t - start < 14) steam.strike(t, 0.1, 0.05);
+      if (road?.nose > 1500) steam.leave(t);
     },
     paint(d, air, take, weather, t, width, height) {
       const { c } = d;
-      const road = train ? train.position(t, width) : null;
+      road = train ? train.position(t, width) : null;
       const dx = road ? -0.109 * road.pan : 65 * take.shot[4];
       c.save();
       const zoom = 1.051 + 0.049 * clamp(take.shot[6], -1, 1);
       c.scale(zoom, zoom);
       c.drawImage(sky, 0, 0, 2600, 724, -1300 + dx * 0.127, -550, 2600, 724);
       veil(d, air, weather);
+      // Once in a visit the kitten finds the valley under his tree.
+      const age = t - start;
+      const up = train ? smooth(8, 10.6, age) * smooth(18, 15.6, age) : 0;
+      // Leave the middle of the sky to the greeting.
+      const run =
+        Math.min(330, width * 0.17) +
+        40 * sin(0.21 * t) +
+        Math.min(330, width * 0.13) * smooth(15, 18.5, age);
+      const hit = smooth(12, 12.5, age) * smooth(13.9, 13.1, age);
+      if (up > 0) giantKitten(d, t, up, road.sign, air.stroke, hit);
       village(d, dx, air);
+      steam?.draw(
+        d,
+        t,
+        [road?.funnel, -143],
+        road && road.sign * (run - 0.62 * run * up),
+        -238 - 40 * up,
+        118,
+        road?.sign,
+      );
       if (train) train.draw(d, air, road, t);
-      else lamps(d, swarm, air, take, width);
+      else {
+        sleigh.wake(d, t, air);
+        sleigh.team(d, t, air, false);
+      }
       c.restore();
-      lake(d, air, weather, width, height);
+      lake(d, air, weather, width, height, sleigh && ((pad) => sleigh.team(pad, t, air, true)));
       snow(d, air, weather.wind, road?.pan);
-    },
-    get pose() {
-      return swarm?.target.name;
+      overhead(d, up, width, height);
     },
     get consist() {
       return train?.consist;

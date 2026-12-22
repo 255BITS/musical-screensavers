@@ -1,0 +1,649 @@
+import { clamp, mix, smooth, TAU } from '../random.js';
+
+// What the two koi do. They circle, and close into yin and yang: the middle
+// line of either half of that sign is exactly half an ellipse, and a fish can
+// lie along it. Then they swim up the stream to the falls. The one that clears
+// them is a dragon. It winds round the reflection of the moon, dives into it
+// and is a koi again, in the next pond up the hill.
+export const knots = 64;
+export const fry = 36;
+export const reach = 1.3;
+export const land = { half: 2.15, lip: 13, rise: 4, step: 24 };
+const { half: R, lip, rise, step } = land;
+const deep = 0.42;
+const slow = -Math.PI / 2;
+
+// One half of the sign, head first, for a fish that swims anticlockwise.
+// Every knot has a place, the way to the tail and half of the width there.
+const comma = (() => {
+  const b = R * Math.SQRT1_2,
+    a = 0.75 * R,
+    n = 600;
+  const arc = [0];
+  const at = (f) => [b * Math.sin(f), -R / 4 + a * Math.cos(f)];
+  for (let i = 1; i <= n; i++) {
+    const [x, y] = at((Math.PI * i) / n),
+      [u, v] = at((Math.PI * (i - 1)) / n);
+    arc.push(arc[i - 1] + Math.hypot(x - u, y - v));
+  }
+  const length = R / 2 + arc[n];
+  const list = [];
+  for (let k = 0, j = 0; k < knots; k++) {
+    const d = (length * reach * k) / (knots - 1) - R / 2;
+    if (d <= 0) list.push([d, R / 2, 1, 0, Math.sqrt(Math.max(0, (R * R) / 4 - d * d))]);
+    else if (d < arc[n]) {
+      while (arc[j + 1] < d) j++;
+      const f = (Math.PI * (j + (d - arc[j]) / (arc[j + 1] - arc[j]))) / n;
+      const [x, y] = at(f);
+      let u = b * Math.cos(f),
+        v = -a * Math.sin(f);
+      const l = Math.hypot(u, v);
+      u /= l;
+      v /= l;
+      // Circles along the line touch their envelope a little to the side.
+      const w = R - Math.hypot(x, y),
+        dw = -(x * u + y * v) / Math.hypot(x, y);
+      list.push([x - w * dw * u, y - w * dw * v, u, v, w * Math.sqrt(Math.max(0, 1 - dw * dw))]);
+    } else {
+      const f = slow - (d - arc[n]) / R;
+      list.push([R * Math.cos(f), R * Math.sin(f), Math.sin(f), -Math.cos(f), 0]);
+    }
+  }
+  return { list, length };
+})();
+const nose = Math.atan2(R / 2, -R / 2);
+
+// Half the width of a koi of length 1, and of the dragon.
+const girth = (s) =>
+  s > 1
+    ? 0.018
+    : 0.116 *
+        Math.sqrt(1 - (1 - Math.min(1, s / 0.17)) ** 2) *
+        (0.8 + 0.2 * smooth(0.06, 0.34, s)) *
+        (1 - 0.83 * smooth(0.36, 1.03, s)) +
+      0.001;
+const coil = (s) =>
+  0.49 *
+    (0.72 + 0.28 * smooth(0, 0.24, s)) *
+    Math.max(0, 1 - s) ** 0.62 *
+    (0.5 + 0.5 * smooth(-0.02, 0.05, s)) +
+  0.03 * (1 - clamp(s - 0.9));
+
+export const surface = (y) => (y > lip ? rise : 0);
+// The eight trigrams, clockwise from heaven, each from the inside out.
+const trigrams = ['111', '011', '010', '001', '000', '100', '101', '110'];
+const slots = [[], []];
+trigrams.forEach((bits, k) =>
+  [...bits].forEach((bit, j) => {
+    const r = R + 0.46 + 0.29 * j,
+      a = TAU / 4 - (k * TAU) / 8;
+    if (bit === '1') slots[0].push([r, a, 0]);
+    else slots[1].push([r, a, -0.265], [r, a, 0.265]);
+  }),
+);
+const places = [...slots[0], ...slots[1]];
+
+export const misc = {
+  x: 0,
+  y: 1,
+  z: 2,
+  high: 3,
+  tilt: 4,
+  wheel: 5,
+  sign: 6,
+  hour: 7,
+  moon: 8,
+  fish: 9,
+  grow: 11,
+  ring: 13,
+};
+const spineSize = 2 * knots * 8,
+  frySize = fry * 8,
+  size = spineSize + frySize + 16;
+
+export class Tale {
+  constructor(rng, design, group, still) {
+    this.rng = rng;
+    this.still = still;
+    this.hand = group.direction;
+    // Where a nose is on the sign, and which way it points.
+    this.tip = this.hand > 0 ? nose : Math.PI - nose;
+    this.ahead = this.hand > 0 ? Math.PI : 0;
+    this.now = new Float32Array(size);
+    this.last = new Float32Array(size);
+    this.drops = Array.from({ length: 10 }, () => [0, 0, -99, 0]);
+    this.splash = [
+      [0, 0, 0, -99],
+      [0, 0, 0, -99],
+    ];
+    this.level = 0;
+    this.time = 0;
+    this.drop = 0;
+    this.act = 'meet';
+    this.age = 0;
+    this.long = 5.5;
+    this.wheel = rng() * TAU;
+    this.kick = 0;
+    this.sign = 0;
+    this.ring = rng() * TAU;
+    this.hour = 0.12 + 0.12 * design[7];
+    this.oval = [3.5 + 0.35 * design[5], 2.35 + 0.2 * design[11]];
+    this.side = design[8] > 0 ? 1 : -1;
+    this.hero = 0;
+    this.camera = { x: 0, y: 0, z: 0, high: 11.4, tilt: 0.1 };
+    this.pull = { x: 0, y: 0, z: 0, high: 0, tilt: 0 };
+    this.fish = [0, 1].map((k) => {
+      const a = this.wheel + this.tip + k * Math.PI;
+      const x = this.oval[0] * Math.cos(a),
+        y = this.oval[1] * Math.sin(a);
+      return {
+        k,
+        x,
+        y,
+        z: -deep,
+        h: a + (this.hand * Math.PI) / 2,
+        v: 1.5,
+        home: 0,
+        mode: 'orbit',
+        size: 4.9,
+        grow: 0,
+        stroke: 9 * rng(),
+        beat: 0,
+        u: 0,
+        trail: [[x, y, -deep]],
+      };
+    });
+    this.small = Array.from({ length: fry }, (_, i) => {
+      const a = TAU * rng();
+      return {
+        x: 5 * Math.cos(a),
+        y: 3 * Math.sin(a),
+        z: -0.6,
+        u: 0,
+        v: 0,
+        h: a,
+        hop: -1,
+        stroke: 9 * rng(),
+        dx: rng() - 0.5,
+        dy: rng() - 0.5,
+        shoal: i % 3,
+        place: places[i],
+      };
+    });
+    // Begin in the middle of a turn, with a wake behind every fish.
+    const quiet = { level: 0, justBeat: false, pulse: 0 };
+    for (let i = 0; i < 180; i++) {
+      this.age = 0;
+      this.step(1 / 30, { air: quiet, pose: design, rare: false });
+    }
+    this.last.set(this.now);
+  }
+  ripple(x, y, force) {
+    this.drops[this.drop++ % this.drops.length] = [x, y, this.time, force];
+  }
+  crash(k, x, y) {
+    this.splash[k] = [x, y, surface(y), this.time];
+    this.ripple(x, y, 2.2);
+  }
+  enter(act, long) {
+    this.act = act;
+    this.age = 0;
+    this.long = long;
+  }
+  step(dt, { air, pose, rare }) {
+    if (this.still) dt *= 0.7;
+    this.last.set(this.now);
+    this.time += dt;
+    this.age += dt;
+    const { age, long } = this;
+    const beat = air.justBeat ? 0.6 + 0.6 * air.pulse : 0;
+    this.kick = Math.max(this.kick * Math.exp(-3.2 * dt), 1.1 * beat);
+    const peak = air.level > 0.3 && beat > 0;
+    if (rare) this.rare = true;
+    switch (this.act) {
+      case 'meet':
+        this.hour += (0.14 - this.hour) * -Math.expm1(-dt * 0.5);
+        if (age > (this.rare ? 0.45 : 1) * long || (peak && age > 0.7 * long))
+          this.enter('wheel', this.rare ? 8 : 14.5);
+        break;
+      case 'wheel':
+        this.sign = smooth(0, 2.9, age) * (1 - smooth(long - 1.7, long, age));
+        this.hour += (0.3 - this.hour) * dt * 0.4;
+        if (age > long) {
+          this.sign = 0;
+          const up = (f) => Math.sin(f.h);
+          this.hero = up(this.fish[0]) > up(this.fish[1]) ? 0 : 1;
+          for (const f of this.fish) f.mode = 'swim';
+          this.enter('stream', 99);
+        }
+        break;
+      case 'stream':
+        this.hour += (0.62 - this.hour) * dt * 0.35;
+        break;
+      case 'fly':
+        this.hour += (1 - this.hour) * dt * 0.7;
+        if (age > long) {
+          for (const f of this.fish) if (f.grow > 0) f.mode = 'dive';
+          this.enter('dive', 99);
+        }
+        break;
+      case 'dive':
+        this.hour += (0.8 - this.hour) * dt * 0.3;
+        if (this.fish.every((f) => f.mode === 'orbit' && f.grow === 0 && f.size < 5) || age > 14)
+          this.climb();
+    }
+    this.wheel += this.hand * dt * (0.44 + 0.75 * this.kick * (0.35 + 0.65 * this.sign));
+    this.ring -= this.hand * dt * (0.07 + 0.2 * this.kick);
+    for (const f of this.fish) this.swim(f, dt, beat, pose);
+    this.shoal(dt, beat);
+    this.film(dt, pose);
+    this.write();
+  }
+  // The upper pond becomes the lower one. Nothing on the screen moves.
+  climb() {
+    this.level++;
+    const down = (f) => {
+      f.y -= step;
+      f.z -= rise;
+    };
+    for (const f of this.fish) {
+      down(f);
+      f.home = 0;
+      for (const p of f.trail) {
+        p[1] -= step;
+        p[2] -= rise;
+      }
+      f.grow = 0;
+    }
+    this.small.forEach(down);
+    for (const d of this.drops) d[1] -= step;
+    for (const s of this.splash) {
+      s[1] -= step;
+      s[2] -= rise;
+    }
+    down(this.camera);
+    // The frame between two steps must not see the jump.
+    this.write();
+    this.last.set(this.now);
+    this.side = this.rng() > 0.5 ? 1 : -1;
+    this.rare = false;
+    this.enter('meet', 6.5);
+  }
+  chase(f, x, y, z, speed, agile, dt) {
+    const want = Math.atan2(y - f.y, x - f.x);
+    let turn = (want - f.h) % TAU;
+    if (turn > Math.PI) turn -= TAU;
+    if (turn < -Math.PI) turn += TAU;
+    f.h += clamp(3 * turn, -agile, agile) * dt;
+    f.v += (speed - f.v) * -Math.expm1(-dt * 2);
+    const go = f.v * (1 + 0.5 * f.beat) * dt;
+    f.x += Math.cos(f.h) * go;
+    f.y += Math.sin(f.h) * go;
+    f.z += (z - f.z) * -Math.expm1(-dt * 1.6);
+    return Math.hypot(x - f.x, y - f.y);
+  }
+  swim(f, dt, beat, pose) {
+    const { hand } = this;
+    f.beat = Math.max(f.beat * Math.exp(-3 * dt), beat);
+    f.stroke += dt * (2.2 + 0.9 * f.v + 5 * f.beat);
+    const low = surface(f.y) - deep;
+    const phase = this.wheel + f.k * Math.PI;
+    if (f.mode === 'orbit') {
+      const a = phase + this.tip + hand * 0.5;
+      const [w, h] = this.oval;
+      const x = (w + 0.25 * pose[4]) * Math.cos(a),
+        y = f.home + (h + 0.2 * pose[6]) * Math.sin(a);
+      const far = Math.hypot(x - f.x, y - f.y);
+      this.chase(f, x, y, low, clamp(1.05 * far, 0.8, 3.4), 2.2, dt);
+      if (this.sign > 0) {
+        const n = phase + this.tip,
+          r = R * Math.SQRT1_2;
+        f.x = mix(f.x, r * Math.cos(n), this.sign);
+        f.y = mix(f.y, r * Math.sin(n), this.sign);
+        if (this.sign > 0.4) f.h = phase + this.ahead;
+      }
+      if (f.size > 5) {
+        f.size += (4.9 - f.size) * -Math.expm1(-dt * 1.5) - 0.8 * dt;
+        f.size = Math.max(4.9, f.size);
+      }
+      const z = Math.max(...this.heights(f));
+      if (f.grow > 0 && f.size <= 5 && z < surface(f.y)) f.grow = 0;
+    } else if (f.mode === 'swim') {
+      const lead = f.k === this.hero;
+      const x = this.side * (lead ? 0.7 : -0.9),
+        goal = lip - 2.7;
+      const pool = f.y > goal - 1.6;
+      const y = Math.min(goal, f.y + 2.4);
+      this.chase(
+        f,
+        x + 0.5 * Math.sin(1.1 * this.time + 3 * f.k),
+        pool ? goal + 0.6 : y,
+        low,
+        pool ? 0.8 : lead ? 3 : 2.7,
+        2.6,
+        dt,
+      );
+      f.wait = pool ? (f.wait ?? 0) + dt : 0;
+      const ready = lead || this.act === 'fly';
+      if (pool && ready && (f.wait > 1.3 || (beat && f.wait > 0.25))) {
+        f.mode = 'leap';
+        f.u = 0;
+        f.from = [f.x, f.y];
+        this.crash(f.k, f.x, f.y + 0.3);
+        if (lead) this.enter('fly', this.rare ? 15 : 13.5);
+      }
+    } else if (f.mode === 'leap') {
+      const magic = f.k === this.hero || this.rare;
+      f.u = Math.min(1, f.u + dt / 2.1);
+      const u = f.u,
+        q = 1 - u,
+        x = f.from[0] * (1 - 0.6 * u);
+      const curve = (a, b, c, d) => q * q * q * a + 3 * q * q * u * b + 3 * q * u * u * c + u * u * u * d;
+      f.y = curve(f.from[1], lip - 1.1, lip + 0.4, lip + 4.6);
+      f.z = curve(-deep, 4.2, rise + 5, magic ? rise + 1.7 : rise - deep);
+      f.x = x;
+      f.h = Math.PI / 2;
+      f.v = 3.4;
+      if (magic) f.grow = Math.max(f.grow, smooth(0.3, 1, u));
+      if (u === 1) {
+        f.mode = magic ? 'fly' : 'orbit';
+        f.home = step;
+        if (!magic) this.crash(f.k, f.x, f.y);
+        f.a = Math.atan2(f.y - step, f.x);
+      }
+    } else if (f.mode === 'fly') {
+      // Round the moon in waves, always a little behind its aim.
+      const way = this.rare ? hand : this.side;
+      const long = this.rare ? 11.5 : 15;
+      f.size += (long - f.size) * -Math.expm1(-dt * 0.75);
+      const aim = () => {
+        const r = (this.rare ? 3.05 : 3.0) + (this.rare ? 0.55 : 0.95) * Math.sin((this.rare ? 4 : 3) * f.a);
+        return [1.42 * r * Math.cos(f.a), step + r * Math.sin(f.a)];
+      };
+      // Two of them keep the moon between them.
+      const pair = this.rare && f.k !== this.hero;
+      if (pair) f.a = this.fish[this.hero].a + Math.PI;
+      let [x, y] = aim();
+      for (let i = 0; !pair && i < 12 && Math.hypot(x - f.x, y - f.y) < 1.5; i++) {
+        f.a += way * 0.06;
+        [x, y] = aim();
+      }
+      this.chase(
+        f,
+        x,
+        y,
+        rise + 1.5 + 0.45 * Math.sin(1.2 * this.time + 2 * f.k),
+        pair ? clamp(2.4 * Math.hypot(x - f.x, y - f.y), 2.6, 6) : 3.7,
+        3,
+        dt,
+      );
+    } else if (f.mode === 'dive') {
+      const far = Math.hypot(f.x, f.y - step);
+      const other = this.fish[1 - f.k];
+      const turn = other.mode === 'dive' && other.grow > 0 && f.k !== this.hero;
+      const near = !turn && far < 1.1;
+      this.chase(f, 0, step, near ? rise - 2.2 : rise + 1.3, turn ? 2.6 : 4.6, turn ? 1.2 : 4.2, dt);
+      if (near) f.z -= 2.2 * dt;
+      if (f.z < rise - 0.1) {
+        this.crash(f.k, f.x, f.y);
+        f.mode = 'orbit';
+        const a = Math.atan2(f.y - step + 0.8 * Math.sin(f.h), f.x + 0.8 * Math.cos(f.h));
+        if (!this.fish.some((o) => o !== f && o.mode === 'orbit')) this.wheel = a - this.tip - f.k * Math.PI;
+      }
+    }
+    f.trail.unshift([f.x, f.y, f.z]);
+    let sum = 0;
+    for (let i = 1; i < f.trail.length; i++) {
+      const p = f.trail[i - 1],
+        q = f.trail[i];
+      sum += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+      if (sum > 23) {
+        f.trail.length = i + 1;
+        break;
+      }
+    }
+    if (beat && Math.abs(f.z - low) < 0.2 && this.sign < 0.5) this.ripple(f.x, f.y, 0.8 * beat);
+  }
+  heights(f) {
+    const at = f.k * knots * 8;
+    return [0, 12, 24, 36, 48].map((i) => this.now[at + 8 * i + 2]);
+  }
+  shoal(dt, beat) {
+    const { act, age, time, rng } = this;
+    const sign = act === 'wheel' && age > 1.6 && age < this.long - 2;
+    const upper = act === 'fly' || act === 'dive';
+    if (act === 'fly' && age > 3.4 && this.small[0].y < lip)
+      for (const s of this.small) {
+        const a = TAU * rng();
+        s.x = 9 * Math.cos(a);
+        s.y = step + 6.4 * Math.sin(a);
+        s.z = rise - 0.6;
+        s.u = s.v = 0;
+        s.jump = true;
+      }
+    const calls = beat ? 3 : 0;
+    for (let i = 0; i < calls; i++) {
+      const s = this.small[Math.floor(rng() * fry)];
+      if (!sign && s.hop < 0) {
+        s.hop = 0;
+        this.ripple(s.x, s.y, 0.45);
+      }
+    }
+    this.small.forEach((s, i) => {
+      let x,
+        y,
+        h = null,
+        pull = 2.4;
+      const loop = 0.24 * time * (s.shoal === 1 ? -1 : 1) + (TAU * s.shoal) / 3;
+      const cy = s.y > lip ? step : 0;
+      if (sign) {
+        const [r, a, off] = s.place;
+        const q = a + this.ring;
+        x = r * Math.cos(q) - off * Math.sin(q);
+        y = r * Math.sin(q) + off * Math.cos(q);
+        h = q + Math.PI / 2;
+        pull = 5;
+      } else if (act === 'stream' || (upper && cy === 0)) {
+        const lead = this.fish[this.hero];
+        x = 5.6 * s.dx * (1 - 0.35 * smooth(6, 11, s.y)) + 0.3 * Math.sin(time + i);
+        y = Math.min(lip - 1 - 2.4 * (s.dy + 0.5), (upper ? lip : lead.y) - 0.9 + 5 * s.dy);
+        pull = 1.6;
+      } else {
+        const wide = act === 'wheel' ? 1.25 : upper ? 1.1 : 1;
+        x = wide * (5.1 * Math.cos(loop) + 2.1 * s.dx);
+        y = cy + wide * (3.0 * Math.sin(loop) + 1.7 * s.dy);
+      }
+      s.u += (pull * (x - s.x) - 2.6 * s.u) * dt;
+      s.v += (pull * (y - s.y) - 2.6 * s.v) * dt;
+      const fast = Math.hypot(s.u, s.v),
+        most = 4.2;
+      if (fast > most) {
+        s.u *= most / fast;
+        s.v *= most / fast;
+      }
+      s.x += s.u * dt;
+      s.y += s.v * dt;
+      if (s.y > lip - 0.7 && s.y < lip + 2) s.y = lip - 0.7;
+      const near = h === null ? 0 : 1 - smooth(0.05, 0.5, Math.hypot(x - s.x, y - s.y));
+      const course = Math.atan2(s.v, s.u);
+      const face = (want, rate) => {
+        let d = (want - s.h) % TAU;
+        if (d > Math.PI) d -= TAU;
+        if (d < -Math.PI) d += TAU;
+        s.h += d * -Math.expm1(-dt * rate);
+      };
+      if (near < 1 && fast > 0.12) face(course, 7 * (1 - near));
+      // Either end will do for a line of a trigram.
+      if (near) face(Math.cos(h - s.h) < 0 ? h + Math.PI : h, 7 * near);
+      s.stroke += dt * (3 + 5 * fast);
+      const low = surface(s.y) - (sign ? 0.16 : 0.62);
+      if (s.hop >= 0) {
+        s.hop += dt / 0.75;
+        if (s.hop >= 1) {
+          s.hop = -1;
+          this.ripple(s.x, s.y, 0.6);
+        }
+      }
+      const up = s.hop >= 0 ? 4 * s.hop * (1 - s.hop) * (act === 'stream' || upper ? 1.9 : 1.2) : 0;
+      s.z += (low + up - s.z) * -Math.expm1(-dt * 14);
+    });
+  }
+  film(dt, pose) {
+    const { act, age, camera: c, pull, still } = this;
+    const lead = this.fish[this.hero];
+    let x = 0.2 * pose[4],
+      y = 0.12 * pose[5],
+      z = 0,
+      high = 11.3 + 0.3 * pose[6],
+      tilt = 0.1,
+      rate = 1.3;
+    if (act === 'wheel') high = 9.55;
+    else if (act === 'stream') {
+      const k = smooth(4, 10, lead.y);
+      x = 0.4 * lead.x;
+      y = Math.min(lip - 0.6, lead.y + 1.4);
+      z = 1.3 * k;
+      tilt = mix(0.2, 0.95, k);
+      high = mix(11, 11.5, k);
+    } else if (act === 'fly' || act === 'dive') {
+      // Stay with the leap, then rise until the whole pond is in the picture.
+      const over = act === 'dive' ? 1 : smooth(1.9, 4.6, age);
+      x = mix(0.5 * lead.x, 0, over);
+      y = mix(clamp(lead.y - 0.6, lip - 0.6, step), step, over);
+      z = mix(clamp(lead.z - 0.8, 1.3, rise), rise, over);
+      tilt = mix(0.88, 0.1, over);
+      high = mix(11.2, act === 'dive' ? 12.2 : 13.6, over);
+      rate = mix(2.6, 1.3, over);
+    }
+    if (still) tilt *= 0.45;
+    const want = { x, y, z, high, tilt };
+    for (const key in want) {
+      pull[key] += ((want[key] - c[key]) * rate * rate - 2 * rate * pull[key]) * dt;
+      c[key] += pull[key] * dt;
+    }
+  }
+  write() {
+    const { now, sign, hand } = this;
+    const turn = Math.cos(this.wheel),
+      lean = Math.sin(this.wheel);
+    for (const f of this.fish) {
+      const long = mix(f.size, comma.length, sign);
+      const at = f.k * knots * 8;
+      const face = f.k ? -1 : 1;
+      let i = 0,
+        walked = 0,
+        gap = 0;
+      const step_ = (long * reach) / (knots - 1);
+      const flat = 1 - 0.93 * sign;
+      for (let n = 0; n < knots; n++) {
+        const s = (reach * n) / (knots - 1);
+        const goal = n * step_;
+        let p = f.trail[i],
+          q = f.trail[i + 1] ?? p;
+        gap = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        while (walked + gap < goal && i < f.trail.length - 2) {
+          walked += gap;
+          i++;
+          p = f.trail[i];
+          q = f.trail[i + 1];
+          gap = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        }
+        const k = gap ? Math.min(1.5, (goal - walked) / gap) : 0;
+        let x = mix(p[0], q[0], k),
+          y = mix(p[1], q[1], k),
+          z = mix(p[2], q[2], k);
+        const g = f.grow * smooth(-0.25, 0.3, z - surface(y));
+        const o = at + n * 8;
+        // Swim: the wave grows on its way to the tail.
+        const dx = p[0] - q[0],
+          dy = p[1] - q[1],
+          l = Math.hypot(dx, dy) || 1;
+        const wave =
+          flat *
+          (0.05 + 0.055 * f.beat) *
+          (0.25 + 5 * s * s) *
+          (1 - 0.6 * g) *
+          Math.sin(f.stroke - 4.6 * s) *
+          Math.min(1, long / 5);
+        x += (-dy / l) * wave;
+        y += (dx / l) * wave;
+        let w = mix(girth(s) * Math.min(long, comma.length), coil(s), g);
+        if (sign > 0) {
+          const c = comma.list[n];
+          const cx = face * hand * c[0],
+            cy = face * c[1];
+          x = mix(x, cx * turn - cy * lean, sign);
+          y = mix(y, cx * lean + cy * turn, sign);
+          z = mix(z, -0.12, sign);
+          w = mix(w, c[4], sign);
+        }
+        now[o] = x;
+        now[o + 1] = y;
+        now[o + 2] = z;
+        now[o + 3] = w;
+        now[o + 7] = g;
+      }
+      for (let n = 0; n < knots; n++) {
+        const a = at + 8 * Math.max(0, n - 1),
+          b = at + 8 * Math.min(knots - 1, n + 1),
+          o = at + 8 * n;
+        let x = now[a] - now[b],
+          y = now[a + 1] - now[b + 1],
+          z = now[a + 2] - now[b + 2];
+        const l = Math.hypot(x, y, z) || 1;
+        x /= l;
+        y /= l;
+        z /= l;
+        if (sign > 0) {
+          const c = comma.list[n];
+          const cx = -face * hand * c[2],
+            cy = -face * c[3];
+          x = mix(x, cx * turn - cy * lean, sign);
+          y = mix(y, cx * lean + cy * turn, sign);
+          z *= 1 - sign;
+        }
+        now[o + 4] = x;
+        now[o + 5] = y;
+        now[o + 6] = z;
+      }
+    }
+    this.small.forEach((s, i) => {
+      const o = spineSize + 8 * i;
+      now[o] = s.x;
+      now[o + 1] = s.y;
+      now[o + 2] = s.z;
+      now[o + 3] = s.h;
+      now[o + 4] = s.stroke;
+      if (s.jump) {
+        s.jump = false;
+        for (let k = 0; k < 8; k++) this.last[o + k] = now[o + k];
+      }
+    });
+    const o = spineSize + frySize,
+      c = this.camera;
+    now[o] = c.x;
+    now[o + 1] = c.y;
+    now[o + 2] = c.z;
+    now[o + 3] = c.high;
+    now[o + 4] = c.tilt;
+    now[o + misc.wheel] = this.wheel;
+    now[o + misc.sign] = sign;
+    now[o + misc.hour] = this.hour;
+    now[o + misc.moon] = smooth(0.62, 0.93, this.hour);
+    for (const f of this.fish) {
+      now[o + misc.fish + f.k] = mix(f.size, comma.length, sign);
+      now[o + misc.grow + f.k] = f.grow;
+    }
+    now[o + misc.ring] = this.ring;
+  }
+  // The state between the last two steps.
+  read(fraction, spine, small) {
+    const { now, last } = this;
+    for (let i = 0; i < spineSize; i++) spine[i] = mix(last[i], now[i], fraction);
+    for (let i = 0; i < frySize; i++) small[i] = mix(last[spineSize + i], now[spineSize + i], fraction);
+    const o = spineSize + frySize;
+    const at = (i) => mix(last[o + i], now[o + i], fraction);
+    this.clock = this.time + (fraction - 1) / 30;
+    return at;
+  }
+}

@@ -1,6 +1,7 @@
 import { deckSize } from './transport/setting.js';
 import { printInscription, symbol } from './transport/press.js';
 import lettering from './lettering.json' with { type: 'json' };
+import { finish, gradual, spend } from './gradual.js';
 import { clamp, random, smooth, TAU } from './random.js';
 
 // Work with local calendar fields, then count whole dates independently
@@ -193,25 +194,16 @@ function emblem(g, points) {
   g.restore();
 }
 
-// Reuse the bundled display face for the small New Year date window.
-export function yearStamp(year) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 560;
-  canvas.height = 192;
-  const g = canvas.getContext('2d');
-  g.translate(-520, 0);
-  text(g, String(year), 'display', 150, 522, 171, 0.088);
-  printInscription(g);
-  return canvas;
-}
-
-export function card(canvas, { heading, script }, crest) {
+export const card = gradual(function* (canvas, { heading, script }, crest) {
   canvas.width = 1600;
   canvas.height = 1000;
   const g = canvas.getContext('2d', { willReadFrequently: true });
   text(g, heading.toUpperCase(), 'display', 462, 1290, 144, 0.08);
+  yield;
   text(g, script, 'script', 750, 1433, 361, 0);
-  printInscription(g, 260, 923);
+  yield;
+  yield* printInscription.steps(g, 260, 923);
+  yield;
   if (crest) emblem(g, crest);
   else crystal(g);
   const stroke = g.createLinearGradient(97, 0, 1503, 0);
@@ -231,14 +223,16 @@ export function card(canvas, { heading, script }, crest) {
   }
   g.stroke();
   return canvas;
-}
+});
 
-export function destinations(canvas, positions, rng) {
+export const destinations = gradual(function* (canvas, positions, rng) {
   const { width, height } = canvas;
   const mask = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  yield;
   const count = positions.length / 3;
   let ink = 0;
   for (let i = 3; i < mask.length; i += 4) ink += mask[i];
+  yield;
   if (!ink) throw Error('The title has no strokes');
   // Stratified, alpha-weighted coverage also catches very fine strokes.
   const brush = symbol('brush');
@@ -259,7 +253,7 @@ export function destinations(canvas, positions, rng) {
   }
   // Reuse the exact pixels behind the particles for the texture upload.
   return new Uint8Array(mask.buffer, mask.byteOffset, mask.byteLength);
-}
+});
 
 // The renderer may stay open over midnight. Refresh the texture once on
 // a change of text, never per frame. The clock source can also be a custom
@@ -268,43 +262,52 @@ export function greeting(message = christmas, crest) {
   let canvas = document.createElement('canvas');
   let signature,
     spare,
-    prepared,
     points,
-    pixels,
+    job,
     next = -Infinity;
-  // While a number is visible, paint the next card and locate its
-  // particles on separate frames. Always check the actual words before
-  // swapping, since the TV can skip seconds or wake on another date.
-  function update(t, targets, seed, following) {
-    if (t < next) return false;
-    next = t + (crest ? 0 : 0.5);
+  // Paint a card on the spare canvas and locate its particles there.
+  function* prepare(words, size, seed) {
+    spare ??= document.createElement('canvas');
+    points ??= new Float32Array(size);
+    yield* card.steps(spare, words, crest);
+    yield;
+    job.pixels = yield* destinations.steps(spare, points, random(seed));
+  }
+  // Take a few milliseconds of it. True once the card is complete.
+  function ahead(words, key, size, seed) {
+    if (job?.key !== key) {
+      job = { key };
+      job.work = prepare(words, size, seed);
+    }
+    return !!job.pixels || spend(job.work, 4);
+  }
+  // While a number is visible, prepare the next card between the frames.
+  // Always check the actual words before swapping, since the TV can skip
+  // seconds or wake on another date. New words that nobody can see yet are
+  // `early`: they too take a few frames, and are finished once they show.
+  function update(t, targets, seed, following, early = false) {
+    const busy = job && !job.pixels;
+    if (t < next && !busy) return false;
+    if (t >= next) next = t + (crest ? 0 : 0.5);
     const words = message(new Date());
     const key = JSON.stringify(words);
     if (signature === key) {
-      if (following) {
-        const wanted = JSON.stringify(following);
-        if (prepared !== wanted) {
-          spare ??= document.createElement('canvas');
-          card(spare, following, crest);
-          prepared = wanted;
-          pixels = null;
-        } else if (!pixels) {
-          points ??= new Float32Array(targets.length);
-          pixels = destinations(spare, points, random(seed));
-        }
-      }
+      if (following) ahead(following, JSON.stringify(following), targets.length, seed);
       return false;
     }
+    if (early && !ahead(words, key, targets.length, seed)) return false;
     signature = key;
-    const hit = key === prepared;
-    prepared = undefined;
-    if (hit) [canvas, spare] = [spare, canvas];
-    else card(canvas, words, crest);
-    const data = hit && pixels;
-    pixels = null;
-    if (!data) return destinations(canvas, targets, random(seed));
-    targets.set(points);
-    return data;
+    if (job?.key === key) {
+      if (!job.pixels) finish(job.work);
+      const { pixels } = job;
+      job = null;
+      [canvas, spare] = [spare, canvas];
+      targets.set(points);
+      return pixels;
+    }
+    job = null;
+    card(canvas, words, crest);
+    return destinations(canvas, targets, random(seed));
   }
   return {
     get canvas() {

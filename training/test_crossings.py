@@ -35,7 +35,7 @@ class CrossingTests(unittest.TestCase):
         train, valid, test = [
             set(map(tuple, pairs(p).tolist())) for p in ("train", "valid", "holdout")
         ]
-        self.assertEqual((len(train), len(valid), len(test)), (2056, 350, 350))
+        self.assertEqual((len(train), len(valid), len(test)), (3460, 350, 350))
         scenes = range(len(cards()))
         all_pairs = {(i, j) for i in scenes for j in scenes if i != j}
         self.assertEqual(train | valid | test, all_pairs)
@@ -132,8 +132,8 @@ class CrossingTests(unittest.TestCase):
         import relay
 
         values, labels = relay.tables()
-        self.assertEqual(values.shape, (53, 2, 40, 5))
-        self.assertEqual(labels.shape, (53, 2, 40, 4))
+        self.assertEqual(values.shape, (65, 2, 40, 5))
+        self.assertEqual(labels.shape, (65, 2, 40, 4))
         self.assertTrue((values.abs() <= 1).all())
         self.assertTrue((labels.abs() <= 1).all())
         # A scene-blind move toward the centre will not pass this test.

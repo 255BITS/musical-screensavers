@@ -1,0 +1,80 @@
+// The light and the colors of the four seasons, and where they are.
+// Linear light, in the order winter, spring, summer, autumn.
+const tones = {
+  HIGH: [
+    [0.012, 0.036, 0.15],
+    [0.05, 0.3, 0.42],
+    [0.3, 0.1, 0.13],
+    [0.03, 0.008, 0.05],
+  ], // top of the sky
+  MID: [
+    [0.045, 0.13, 0.4],
+    [0.2, 0.56, 0.6],
+    [0.95, 0.36, 0.1],
+    [0.15, 0.022, 0.075],
+  ],
+  LOW: [
+    [0.36, 0.42, 0.72],
+    [0.74, 0.82, 0.68],
+    [1.3, 0.82, 0.32],
+    [0.58, 0.13, 0.08],
+  ], // the horizon
+  DISC: [
+    [1, 1.06, 1.16],
+    [1.2, 1.12, 0.8],
+    [2.4, 1.5, 0.5],
+    [1.5, 0.62, 0.2],
+  ], // moon, sun, sun, harvest moon
+  HILL: [
+    [0.05, 0.1, 0.25],
+    [0.1, 0.27, 0.24],
+    [0.3, 0.17, 0.05],
+    [0.1, 0.02, 0.045],
+  ],
+  WOOD: [
+    [0.013, 0.026, 0.07],
+    [0.03, 0.11, 0.09],
+    [0.075, 0.05, 0.018],
+    [0.035, 0.008, 0.02],
+  ], // firs on the far shore
+  EARTH: [
+    [0.5, 0.62, 0.9],
+    [0.13, 0.3, 0.06],
+    [0.19, 0.24, 0.025],
+    [0.19, 0.05, 0.02],
+  ], // the island
+};
+const list = Object.values(tones);
+export const hues = () => Float32Array.from([0, 1, 2, 3].flatMap((i) => list.flatMap((row) => row[i])));
+
+// Side 0 is the world above the shore line at the start, side 1 its reflection.
+// Both use the same coordinates q: x along the shore and y away from it, about
+// one unit from the shore to the edge of the picture.
+export const yearGLSL = /* glsl */ `
+uniform vec4 turning[2]; // season, next season, how far the change has spread
+uniform vec4 stage;      // x of the tree, zoom, roll, 1 while nothing turns over
+${Object.keys(tones)
+  .map((k, i) => `const int ${k}=${i};`)
+  .join('')}
+uniform vec3 hues[${4 * list.length}];
+uniform vec2 disc,shore; // the sun or moon; where a change starts
+// 1 where the next season has arrived at q.
+float arrived(vec2 q,int side){
+  vec4 v=turning[side];
+  return v.x==v.y?0.:1.-smoothstep(v.z-.34,v.z,length((q-shore)*vec2(1.,1.15)));
+}
+vec3 of(int tone,int side,float m){
+  ivec2 i=ivec2(turning[side].xy)*${list.length}+tone;
+  return mix(hues[i.x],hues[i.y],m);
+}
+float share(int season,int side,float m){
+  return mix(float(int(turning[side].x)==season),float(int(turning[side].y)==season),m);
+}
+// From the coordinates of a side to the picture plane of the camera.
+vec3 onScreen(vec2 q,int side){
+  q.y*=side==0?1.:-1.;
+  return vec3(turn(stage.z)*(q*stage.y),0.);
+}
+// 1 where this side is the water: the lower one, and none while they stand upright.
+float wetness(int side){float c=cos(stage.z);return smoothstep(-.35,.8,side==1?c:-c);}
+`;

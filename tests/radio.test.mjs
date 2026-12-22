@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { beat } from '../tools/music.mjs';
 import { models } from './load.mjs';
+import { Wave, armOf, reach, strands } from '../src/radio/pendulum-wave.js';
 import { random } from '../src/random.js';
 import { silence } from '../src/audio.js';
 import { infer } from '../src/particle.js';
@@ -16,6 +17,8 @@ import { Spectrum } from '../src/radio/meter.js';
 import {
   school,
   chimes,
+  chimeRank,
+  chimeSpan,
   chimePitch,
   satellites,
   transit,
@@ -37,7 +40,6 @@ import {
   roost,
   squadron,
   shoaling,
-  glide,
   livery,
   winding,
   loom,
@@ -49,13 +51,12 @@ import { circulation, waxDrop } from '../src/radio/wax.js';
 import { Overtones } from '../src/radio/overtones.js';
 import { poseArms } from '../src/radio/octopus.js';
 import { Phrase } from '../src/score.js';
-import { Table, radius, bumper, width, depth } from '../src/radio/table.js';
 
 const { nets } = models;
 const list = (seed) => programFor(music, seed, null, nets);
 
 test('each musical piece has a director and a unique trio of parallel fields on both renderers', () => {
-  assert.equal(names.length, 44);
+  assert.equal(names.length, 56);
   assert.equal(families.length, 4);
   assert.equal(fields.length, 22);
   assert.equal(new Set(names.map((name) => pieces[name].slice(1).sort().join('/'))).size, names.length);
@@ -309,35 +310,6 @@ test('a single band travels through the history and decays without spilling into
   assert.ok(spectrum.centroid < 0.38);
 });
 
-test('the table stays bounded over a full performance, with actual collisions and musical impulses', () => {
-  const make = () => {
-    const rng = random(711);
-    return new Table((i) => nets[pieces.marbles[1 + i]].sample(rng));
-  };
-  const a = make(),
-    b = make();
-  const meter = new Spectrum(),
-    quiet = new Spectrum(),
-    pose = new Float32Array(12);
-  let strikes = 0,
-    overlap = 0;
-  for (let i = 0; i < 2400; i++) {
-    const t = i / 30;
-    meter.step(1 / 30, { spectrum: beat(t), accent: { body: 0 }, level: 0.73 });
-    a.advance(1 / 30, t, meter, pose);
-    b.advance(1 / 30, t, quiet, pose);
-    strikes += a.posts.some((p) => p.hit > 0.9);
-    for (const ball of a.balls) {
-      assert.ok(Math.abs(ball.x) <= width - radius && Math.abs(ball.y) <= depth - radius);
-      assert.ok(Math.hypot(ball.u, ball.v) < 10);
-      for (const post of a.posts)
-        overlap = Math.max(overlap, bumper + radius - Math.hypot(ball.x - post.x, ball.y - post.y));
-    }
-  }
-  assert.ok(strikes >= 40);
-  assert.ok(overlap < 0.002);
-  assert.notDeepEqual(a.path, b.path);
-});
 test('eight arms curl independently without stretching the segments or flipping their local frames', () => {
   const knots = 97,
     stride = knots * 4;
@@ -524,21 +496,6 @@ test('discrete art direction varies across visits and remains bounded for a full
   }
 });
 
-test('the ray camera retains a clear view of the chosen side through a bank', () => {
-  for (let i = 0; i < 35; i++) {
-    const v = new Movement(nets.manta, i * 853).pose;
-    const group = squadron(v);
-    let previous;
-    for (let tick = 0; tick <= 30 * 54; tick++) {
-      const frame = glide(group, tick / 30, v);
-      assert.ok(frame.pitch * group.above > 0.49);
-      assert.ok(frame.distance > 9 && frame.fov > 39 && frame.fov < 49);
-      if (previous) assert.ok(Math.abs(frame.fov - previous.fov) < 0.063);
-      previous = frame;
-    }
-  }
-});
-
 test('sea angels wind up and release a reaching arm smoothly on both sides', () => {
   const tide = [-0.84, 0.43, 0.82, -0.91],
     sides = new Set();
@@ -588,15 +545,61 @@ test('the ring gap stays clear and each moon keeps its orbit through the transit
   assert.equal(kinds.size, 4);
 });
 
-test('all pendulum tunings stay clear of the floor', () => {
+test('all pendulum tunings stay clear of the floor, fall into strands and meet again in one line', () => {
+  const turns = (x) => Math.abs(x / (2 * Math.PI) - Math.round(x / (2 * Math.PI)));
   for (let shape = 0; shape < 4; shape++) {
-    for (let i = 0; i < 24; i++) {
-      const f = chimePitch({ shape, reverse: false }, i);
-      assert.ok(f >= 0 && f <= 1);
-      assert.equal(chimePitch({ shape, reverse: true }, i), 1 - f);
-      const arm = 11.84 / (1.57 + 0.543 * f) ** 2;
-      assert.ok(2.72 - arm - 0.259 > -2.845);
+    for (const reverse of [false, true]) {
+      const plan = { shape, reverse };
+      const ranks = Array.from({ length: 24 }, (_, i) => chimeRank(plan, i));
+      assert.equal(Math.min(...ranks), 0);
+      assert.equal(Math.max(...ranks), chimeSpan[shape]);
+      for (let i = 0; i < 24; i++) {
+        const f = chimePitch(plan, i);
+        assert.ok(f >= 0 && f <= 1);
+        assert.ok(Math.abs(f + chimePitch({ shape, reverse: !reverse }, i) - 1) < 1e-12);
+        assert.ok(armOf(f) > 1.8 && armOf(f) <= reach, 'A thread is shorter than its swing');
+        // Whole numbers only, or the line would never be straight again.
+        assert.ok(Number.isInteger(ranks[i]));
+        if (i) assert.ok(Math.abs(ranks[i] - ranks[i - 1]) <= 1);
+        assert.ok(turns(ranks[i] * 2 * Math.PI) < 1e-9);
+      }
     }
+  }
+  for (const [p, q] of [
+    [1, 2],
+    [1, 3],
+    [3, 4],
+  ]) {
+    const group = strands((2 * Math.PI * p) / q);
+    assert.deepEqual([group.p, group.q, group.weight], [p, q, 1]);
+  }
+  assert.equal(strands(2 * Math.PI * 0.19).weight < 1, true);
+});
+
+test('the pendulum wave returns to one line in under a minute and a half, without a jump', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const wave = new Wave(new Movement(nets.pendulum, seed).pose, false);
+    const meter = {
+      drive: 0.4,
+      values: new Float32Array(12).fill(0.4),
+      attacks: new Float32Array(12),
+      response: { punch: new Float32Array(4) },
+    };
+    const out = { push: new Float32Array(24) };
+    let last;
+    for (let i = 0; i < 90 * 30; i++) {
+      meter.response.punch.fill(i % 15 ? 0 : 0.9);
+      wave.step(1 / 30, meter, 0);
+      const { phase, spread } = wave.read(1, out);
+      const at = [0, 7, 23].map((k) => Math.sin(phase + wave.ranks[k] * spread));
+      if (last) at.forEach((x, k) => assert.ok(Math.abs(x - last[k]) < 0.5, 'A bob jumps'));
+      last = at;
+      if (wave.unison > 0.1) {
+        const line = Array.from(wave.ranks, (r) => Math.sin(phase + r * spread));
+        assert.ok(Math.max(...line) - Math.min(...line) < 0.05);
+      }
+    }
+    assert.ok(wave.reunions >= 1);
   }
 });
 

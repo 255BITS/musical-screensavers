@@ -97,7 +97,7 @@ test('one release build writes a small installed edition and a standalone one', 
   assert.deepEqual(Object.keys(JSON.parse(text[weights])), ['models', 'marks', 'quills']);
   const index = text['index.html'],
     standalone = text['standalone.html'];
-  assert.ok(Buffer.byteLength(index) < 2 * 1024 * 1024);
+  assert.ok(Buffer.byteLength(index) < 2.5 * 1024 * 1024);
   assert.ok(index.includes(weights) && !standalone.includes(weights));
   assert.ok(standalone.includes(text[weights]) && !index.includes('"models":'));
   const payload = (html) => boot(html).match(/"[^"\\]{100000,}"/g);

@@ -227,7 +227,7 @@ try {
     console.log(row.name, row.network, row.enter, row.exit, row.worst, row.mean, row.unaccounted);
   assert.equal(new Set(report.map((r) => r.network)).size, 6);
   assert.ok(count > 100000);
-  if (process.argv.includes('--all')) assert.equal(new Set(report.map((r) => r.name)).size, 53);
+  if (process.argv.includes('--all')) assert.equal(new Set(report.map((r) => r.name)).size, 65);
   for (const row of report) {
     assert.equal(row.unaccounted, 0, JSON.stringify(row));
     assert.ok(row.worst < 0.06 && row.mean < 0.005, JSON.stringify(row));
