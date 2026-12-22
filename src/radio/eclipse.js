@@ -71,6 +71,7 @@ export const eclipse = gradual(function* (models, seed) {
     look: four(),
     sight: four(),
     spring: uniform(new T.Vector3()),
+    burst: uniform(new T.Vector3()),
   });
   sun(w);
   threads(w);
@@ -92,6 +93,7 @@ export const eclipse = gradual(function* (models, seed) {
     u.toLife.value.fromArray(to.life);
     u.flown.value.set(play.unfold, play.flap, play.away, play.cover);
     u.spring.value.set(play.near, play.wound, play.arc);
+    u.burst.value.set(play.hit, play.power, play.go < 1 ? play.sprung : 0);
     const e = smooth(0, 1, play.go);
     const blend = (kind) => (from.kind === kind ? 1 - e : 0) + (to.kind === kind ? e : 0);
     const seen = to.kind === 1 ? to : from;
@@ -132,6 +134,8 @@ export const eclipse = gradual(function* (models, seed) {
   return w;
 });
 
+// How fast the light runs round the rim when the diamond breaks.
+const breaks = 5.5;
 const ease = (now, goal, rate, dt) => now + (goal - now) * -Math.expm1(-rate * dt);
 export class Play {
   constructor({ air, omen, rng, still }) {
@@ -153,6 +157,8 @@ export class Play {
     this.growth = 0;
     this.way = 1;
     this.hit = 9; // Seconds since the last stroke
+    this.blow = this.power = 0; // How bright the diamond breaks
+    this.sprung = 0; // 1 while a picture comes out of the spring
     this.script = this.acts();
   }
   become(kind, seconds) {
@@ -160,6 +166,7 @@ export class Play {
     this.to = this.seat(kind);
     this.go = 0;
     this.pace = 1 / seconds;
+    this.sprung = 0;
   }
   *wait(least, most = least) {
     for (let t = 0; t < most; t += this.dt) {
@@ -191,7 +198,8 @@ export class Play {
     this.ready = true;
     while (this.go < 1) yield;
     if (this.to.kind) this.become(0, 1.5);
-    while (f.until < Infinity && f.struck === struck) yield;
+    // After a skip the next moment may be far away, and then this one is off.
+    while (f.until < horizon + 1 && f.struck === struck) yield;
     this.ready = false;
     if (f.struck === struck) return yield* this.acts();
     if (this.called()) return yield* this.flight(true);
@@ -202,6 +210,7 @@ export class Play {
     if (f.theme) this.drawn.set(f.theme, next);
     this.growth = Math.min(1.4, next.times);
     this.become(next.kind, 1.7 / clamp(f.force, 0.8, 1.2));
+    this.sprung = 1;
     // The eye is open and the lion roars as soon as they are there.
     this.to.age = [0, 2.6, 3.9, 0.8][next.kind];
     yield* this.acts(next.kind);
@@ -262,14 +271,18 @@ export class Play {
     if (until < horizon && !this.ready && !this.flying && !this.still) this.script = this.windup();
     this.hit = this.foresight.struck === (this.struck ?? this.foresight.struck) ? this.hit + dt : 0;
     this.struck = this.foresight.struck;
+    if (!this.hit) this.blow = this.still ? 0 : this.near * clamp(this.foresight.force, 0.8, 1.2);
+    this.power = this.hit < 2 ? this.blow * smooth(-0.02, 0.05, this.hit) * smooth(2, 0.2, this.hit) ** 1.4 : 0;
     const waits = until < horizon,
-      k = this.still ? 0 : 1;
+      k = this.still ? 0 : 1,
+      // One promise may follow another; then nothing is undone in a hurry.
+      keen = mix(14, 3, smooth(0.7, 0.95, left));
     this.way = waits && !this.wound ? (manner[0] < 0 ? -1 : 1) : this.way;
     // The blades hold for an instant after the stroke while they fly open.
-    this.near = ease(this.near, waits ? k * smooth(1, 0.68, left) : 0, waits ? 12 : this.hit < 0.9 ? 0 : 2, dt);
-    this.wound = ease(this.wound, waits ? k * this.way * smooth(0.82, 0, left) ** 1.2 : 0, waits ? 14 : this.hit < 1 ? 16 : 2, dt);
-    this.arc = ease(this.arc, waits ? (k || 0.3) * Math.min(1, 1.05 * (1 - left)) : 0, waits ? 14 : this.hit < 1 ? 7 : 2, dt);
-    if (!waits && this.near < 0.001) this.near = this.wound = this.arc = 0;
+    this.near = ease(this.near, waits ? k * smooth(1, 0.68, left) : 0, waits ? 0.86 * keen : this.hit < 0.9 ? 0 : 2, dt);
+    this.wound = ease(this.wound, waits ? k * this.way * smooth(0.82, 0, left) ** 1.2 : 0, waits ? keen : this.hit < 1 ? 16 : 2, dt);
+    this.arc = ease(this.arc, waits ? (k || 0.3) * Math.min(1, 1.05 * (1 - left)) : 0, waits ? keen : this.hit < 1 ? breaks : 2, dt);
+    if (!waits && this.near < 0.001 && this.arc < 0.001) this.near = this.wound = this.arc = 0;
   }
   live(s, dt, punch, mass) {
     const { life } = s;
@@ -318,7 +331,10 @@ const shared =
   lidGLSL +
   /* glsl */ `
   uniform vec4 look,flown,sight;
-  uniform vec3 spring;
+  uniform vec3 spring,burst;
+  // How far around the rim from the diamond, 0 to 1.
+  float round_(vec2 d){return abs(atan(d.x*.6-d.y*.8,d.x*.8+d.y*.6))/pi;}
+  vec3 gold(){return mix(dye[2],vec3(1.,.8,.45),.6);}
   // 1 inside the great eye, for whatever is not drawn by the threads.
   float open_(vec2 q){
     vec2 l=lids(q.x);
@@ -399,13 +415,23 @@ function sun(w) {
       color*=1.-.6*near;
       if(spring.z>0.){
         // What is left of the rim runs together into one bead, the diamond.
-        float off=abs(atan(d.x*.6-d.y*.8,d.x*.8+d.y*.6))/pi;
+        float off=round_(d);
         float left=1.-spring.z,lit=1.-smoothstep(left-.01,left+.02,off);
         color*=mix(1.,lit,(1.-look.w)*smoothstep(0.,.1,spring.z)*exp(-3.*above));
         float tip=bell((off-left)*r*pi*9.)*bell(14.*(r-edge-.02));
         vec2 b=l-edge*vec2(.8,.6);
         float gem=smoothstep(.75,1.,spring.z);
         color+=dye[2]*(1.6*tip*smoothstep(0.,.15,spring.z)+gem*(4.*exp(-45.*dot(b,b))+1.5*exp(-length(b*vec2(1.8,45.)))+1.5*exp(-length(b*vec2(45.,1.8)))));
+        if(burst.y>0.){
+          // It breaks in two. Both halves run around the rim, and the light
+          // behind them pours outwards.
+          float behind=max(0.,left-off);
+          float trail=smoothstep(-.012,.012,left-off)*exp(-2.*behind);
+          vec2 star=vec2((off-left)*pi*r,r-edge);
+          color+=gold()*burst.y*smoothstep(0.,.12,spring.z)*(
+            trail*(1.7*exp(-9.*above)+.2*exp(-1.6*above)*(.35+ray))*smoothstep(edge-.05,edge,r)
+            +4.*exp(-38.*dot(star,star))+1.3*exp(-length(star*vec2(22.,1.5))));
+        }
       }
       color*=1.-.96*look.y;
       color+=mix(dye[1],dye[2],.4)*look.w*.5*exp(-.75*above);
@@ -432,6 +458,20 @@ function threads(w) {
     int k=j==${POINTS - 1}?j-1:j;
     a=place(fromMap,int(kinds.x),k,fromLife,own,dice);a0=place(fromMap,int(kinds.x),k+1,fromLife,own,dice);
     b=place(toMap,int(kinds.y),k,toLife,own,dice);b0=place(toMap,int(kinds.y),k+1,toLife,own,dice);
+    float seen=1.;
+    if(burst.z>0.&&kinds.y>1.5&&kinds.y<2.5){
+      // The face does not fly in. Its threads go out in the blades and come up
+      // where they belong: the eyes open first, the fur grows from the nose.
+      vec4 at0=texelFetch(toMap,ivec2(12,gl_InstanceID),0);
+      int part=int(at0.w/10.);
+      if(part!=4){
+        e=step(.3,kinds.z);
+        float from_=part==3?.4:part>4?.54:.5+.2*min(1.6,length(at0.xy-vec2(0.,-.1)));
+        float up=smoothstep(from_,from_+.14,kinds.z);
+        seen=mix(1.-smoothstep(.02,.28,kinds.z),up,e);
+        if(part==3){b.y=mix(.32,b.y,.12+.88*up);b0.y=mix(.32,b0.y,.12+.88*up);}
+      }
+    }
     vec4 m=mix(a,b,e),m0=mix(a0,b0,e),here=j==k?m:m0;
     vec2 along=normalize(m0.xy-m.xy+1e-5);
     // On the way they are blown out from the sun a little.
@@ -446,7 +486,15 @@ function threads(w) {
     float warm=.16+.62*min(1.,here.z)+.2*(dice-.5);
     paint=ramp(warm+.25*run*depth)*(.75+.35*step(.8,here.z));
     alpha=here.z*(.5+.34*bandLight)*(1.+.7*run*(.4+.6*depth))*(1.+.3*fly);
-    alpha*=1.-.55*look.w;
+    alpha*=seen*(1.-.55*look.w);
+    if(burst.y>0.){
+      // As the light passes the foot of a thread it runs out along it.
+      float r=length(here.xy),late=burst.x+log(max(.03,1.-round_(here.xy/max(.01,r))))/${breaks.toFixed(1)};
+      float front=1.5+(5.5+3.*dice)*late,lit=smoothstep(0.,.05,late)*smoothstep(front+.3,front-.5,r)*exp(-.5*max(0.,front-r));
+      lit*=burst.y*depth;
+      paint=mix(paint,gold()*1.25,min(1.,lit));
+      alpha*=1.+.7*lit;
+    }
   `,
     {
       code:
@@ -475,17 +523,24 @@ function threads(w) {
         float out_=1.5+3.1*t*(.45+.55*row);
         r=mix(r,out_,far);q=mix(q,tau*own+.04*swift+.18*sin(arm+.2*swift)*t*t+.03*sin(6.*t-swift+arm),far);
         float light=mix(.42*(.3+.7*row*row)*(.4+.6*sin(theta)),.6*(1.-t)*(1.-t),far);
+        float wide=.75;
         if(spring.x>0.){
           // Before a moment they lie in twelve blades, like the shutter of a
           // camera. These wind up into a tight ring, and fly open on the stroke.
+          // Each blade is a lock of single threads: they end where they like,
+          // and only a few of them shine.
           float blade=floor(own*12.),f=fract(own*12.)*2.-1.,w=abs(spring.y);
+          float h2=fract(dice*47.31),h3=fract(dice*113.7),h4=fract(dice*71.93);
           float long_=mix(mod(blade,2.)<.5?2.9:1.9,.42,smoothstep(0.,1.,w))+1.3*foretold.y;
-          float q1=tau*(blade+.5+.47*f*pow(1.-t,1.4))/12.+.04*swift+spring.y*(1.+2.5*t);
-          r=mix(r,1.56+long_*t,spring.x);q=mix(q,q1,spring.x);
-          float rib=pow(abs(f),8.)+.7*bell(7.*f);
-          light=mix(light,(.16+.84*min(1.,rib))*(1.-.6*t)*mix(.8,.24,w),spring.x);
+          float x=t*mix(.3,1.,sqrt(h3));
+          float q1=tau*(blade+.5+.47*f*pow(1.-x,1.2))/12.+.04*swift+spring.y*(1.+2.5*x);
+          q1+=(1.-.7*w)*x*(.09*(h4-.5)+.03*sin(7.*x+40.*h3-1.3*swift));
+          r=mix(r,1.56+long_*x*(1.+.6*w*(h4-.5)),spring.x);q=mix(q,q1,spring.x);
+          float shine=.012+1.3*pow(h2,11.);
+          light=mix(light,shine*(1.-.55*t)*smoothstep(1.,.75,t)*mix(1.15,.75,w),spring.x);
+          wide=mix(.75,.6-.12*w,spring.x);
         }
-        return vec4(cos(q)*r,sin(q)*r,light,.75);
+        return vec4(cos(q)*r,sin(q)*r,light,wide);
       }
       vec4 place(highp sampler2D map,int kind,int j,vec4 life,float own,float dice){
         float t=float(j)/${POINTS - 1}.;
