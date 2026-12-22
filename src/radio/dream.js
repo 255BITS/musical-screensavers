@@ -129,7 +129,8 @@ export function omens(w, { rest = 26, first = 9, rise = 1.6, hold = 6.5, fall = 
     bed = 0,
     count = 0,
     force = 0;
-  const forced = typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA && globalThis.midwinterOmen;
+  const forced =
+    typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA ? globalThis.midwinterOmen : undefined;
   w.simulations.push((dt) => {
     const { punch } = w.meter.response;
     const hit = 0.5 * punch[0] + 0.3 * punch[3] + 0.2 * punch[1];
