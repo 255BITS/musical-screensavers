@@ -23,6 +23,7 @@ export function water(w, deep, violet = false) {
         (1.+ceiling*(3.8*caustic*caustic-.36)+.29*ripple.z);
       color+=vec3(.04,.012,.16)*bell(1.8*xy.y+1.23)*bell(xy.x+.46);
       light*=.94+.14*wash.z+.06*sin(3.3*q.x+swift);
+      light*=1.-.4*manner.y;
       ${violet ? 'color=color.brg*.42+color*.72;light=light.rbg*.62+light*.32;' : ''}
       return (color+light)*${deep ? '.51' : '1.21'};
     }`

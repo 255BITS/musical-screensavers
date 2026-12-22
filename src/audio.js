@@ -22,6 +22,22 @@ export function decode(record, now = Date.now()) {
   return decoded;
 }
 
+// The next big moments of the song, from the player that already holds them:
+// [now, epoch, [at, size, turn, theme, times], ...]. See bazzite/foresight.py in
+// Framework Home. Other players and games have none, and the file is missing.
+export function decodeAhead(record, now = Date.now()) {
+  if (!Array.isArray(record) || record.length > 10 || !record.slice(0, 2).every(Number.isSafeInteger)) return [];
+  // While it promises something the helper repeats it every two seconds.
+  if (Math.abs(now - record[0]) > 5000) return [];
+  const moments = [];
+  for (const row of record.slice(2)) {
+    if (!Array.isArray(row) || row.length !== 5 || !row.every(Number.isSafeInteger)) return [];
+    const [at, size, turn, theme, times] = row;
+    if (at < now + 60000) moments.push({ at, size, turn, theme, times });
+  }
+  return moments;
+}
+
 // The Bazzite launcher serves this same file in a sandboxed TV frame. Its
 // per-launch path is also the only directory where it exposes the meter.
 export function homeFrame(url, framed) {
@@ -152,6 +168,40 @@ export function monitor(mode) {
       busy = false;
     }
   }
+  // The next moments change a few times a minute. Ask twice a second, never
+  // while the levels are being read, and seldom where there is no such helper.
+  let moments = [],
+    ask = 0,
+    asking = false,
+    absent = 0,
+    heard = 0;
+  async function look(now) {
+    asking = true;
+    try {
+      const response = await fetch('./ahead.json?v=' + ++seq, {
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        signal: AbortSignal.timeout(520),
+      });
+      if (!response.ok) throw Error(String(response.status));
+      moments = decodeAhead(await response.json());
+      heard = performance.now();
+      absent = 0;
+    } catch {
+      absent++;
+    } finally {
+      ask = now + Math.min(15000, 480 * 2 ** absent);
+      asking = false;
+    }
+  }
+  Object.defineProperty(current, 'ahead', {
+    get() {
+      const now = Date.now();
+      for (const x of moments) x.until = (x.at - now) / 1000;
+      return moments;
+    },
+  });
   let then = performance.now();
   // Never serialize a second set of raw levels in the player protocol.
   // The score, motion and camera still see the normal meter followers.
@@ -161,6 +211,8 @@ export function monitor(mode) {
   }
   function listen(now) {
     poll(now);
+    if (active && !asking && now >= ask && !document.hidden) look(now);
+    if (moments.length && now - heard > 4000) moments = [];
     if (now > deadline) target = silence;
     const dt = clamp((now - then) / 1000, 0.001, 0.2);
     then = now;

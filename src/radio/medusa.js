@@ -5,6 +5,7 @@ import { water } from './ocean.js';
 import { procession } from './encounters.js';
 import { swarm } from './medusa-swarm.js';
 import { gradual } from '../gradual.js';
+import { mix } from '../random.js';
 
 export const medusa = gradual(function* (models, seed) {
   const w = studio(models, seed, 'medusa', { bloom: 0.143 });
@@ -26,7 +27,7 @@ export const medusa = gradual(function* (models, seed) {
     vec3 center;
     mat2 tilt;
     float upright;
-    float scale,flex,radius,phase,vital,seat;
+    float scale,flex,radius,phase,vital,seat,tuck;
     float squeeze(float u) {
       vec4 kick=excitationAt(0.,.48*u);
       return .041*kick.r+.094*shareOf(kick,seat)+.032*kick.g;
@@ -44,7 +45,11 @@ export const medusa = gradual(function* (models, seed) {
       }
       vital=.71*beat(n)+.28*mass.x+.15*punch.x;
       flex=.5+.5*sin(phase+.31*sin(.74*phase)+.16*inflect.x);
-      radius=1.12+.087*C.z-.253*flex-.109*vital-.071*punch.w;
+      // Before a moment the bell draws in: low, round, its rim rolled under.
+      // On the moment it stands up tall in a single stroke.
+      tuck=min(1.,foretold.x);
+      flex=mix(mix(flex,.35,tuck),1.,min(1.,foretold.y));
+      radius=1.12+.087*C.z-.253*flex-.109*vital-.071*punch.w-.05*tuck+.06*foretold.w;
       center=vec3(.53*sin(.41*swift+i*3.)+.38*A.x+.23*movement.x,
         .91+.37*sin(.57*swift+i)+.21*A.y+.166*cos(phase)+.14*lift+.095*wash.z,
         .39*sin(.26*swift)+.56*A.z);
@@ -61,6 +66,13 @@ export const medusa = gradual(function* (models, seed) {
         scale=(.56+.34*fract(i*.715)+.21*B.z)*falloff(age)+.0001;
       }
       if(n==0)center.x-=duet.x*1.01;
+      center.y+=scale*(1.15*foretold.w-.6*tuck);
+      // She takes the middle of the flower, and her partner makes room.
+      if(n==0)center.xy=mix(center.xy,vec2(0.,.35),.75*tuck);
+      else if(partner){
+        center+=tuck*vec3(2.3*duet.x,-1.1,-6.);
+        scale*=1.-.25*tuck;
+      }
       // When the swarm takes shape the largest hangs in the middle of it.
       float near=n==0?smoothstep(0.,.6,core.x):0.;
       center=mix(center,vec3(0.,core.y+.35,0.),near);
@@ -89,9 +101,9 @@ export const medusa = gradual(function* (models, seed) {
     28,
     `
     animal(idx);
-    float a=st.x*tau, v=st.y*1.72;
+    float a=st.x*tau, v=st.y*(1.72+.8*tuck);
     float r=sin(v)*radius*(1.+.031*cos(12.*a)*st.y);
-    float y=.13+cos(v)*(.76+.21*flex+.129*vital)+pow(st.y,7.)*frill(a);
+    float y=.13+cos(v)*(.76+.21*flex+.129*vital-.12*tuck+.2*foretold.y)+pow(st.y,7.)*frill(a);
     // A kick passes through the umbrella into the frill. Keep the
     // animal's centre and the existing beat of its swimming stroke.
     float muscle=squeeze(st.y);
@@ -116,6 +128,7 @@ export const medusa = gradual(function* (models, seed) {
     float spiral=bell(8.2*sin(3.*st.x*tau-1.41*swift+4.72*st.y+.37*inflect.z));
     float pulse=bell(12.*(st.y-fract(.49*swift+.049*inflect.x)))*falloff(st.y);
     float shine=.061+.32*edge+.16*ribs+.087*cells+1.18*rim+.69*spot;
+    shine*=1.-.3*manner.y;
     shine+=.29*spiral*(.33+lightLevel.z)*st.y+.46*lightLevel.w*pulse*(.21+ribs+edge);
     gl_FragColor=vec4(paint+vec3(.18,.1,.09)*rim,shine*alpha);
   `,
@@ -132,7 +145,7 @@ export const medusa = gradual(function* (models, seed) {
     animal(idx/4);
     float a=st.x*5.4-2.7, r=.146+.052*st.y;
     vec2 top=turn(float(lobe)*.5*pi+swift*.128)*vec2(.28+r*cos(a),r*sin(a))*radius;
-    p=ocean(vec3(top.x,.42+.13*flex-.15*cos(a),top.y));
+    p=ocean(vec3(top.x,.42+.13*flex-.15*cos(a)-.12*tuck,top.y));
     paint=mix(hue,dye[2],.74);
     alpha=.47*falloff(st.x);
   `,
@@ -154,6 +167,11 @@ export const medusa = gradual(function* (models, seed) {
     float r=veil?.37:radius*.976*(1.-squeeze(1.));
     float y=veil?.21:frill(a);
     float d=(veil?2.24:2.65)+.54*driftF.x+.29*driftB.y;
+    // The ribbons wind up like springs under the rolled rim, and let go.
+    float spring=min(1.,max(tuck,abs(manner.x)));
+    d*=1.-.66*spring+.42*foretold.w;
+    y-=veil?.12*tuck:.5*tuck;
+    r*=veil?1.:1.-.2*tuck-.2*tuck*tuck;
     float side=st.x*2.-1.;
     float folds=sin(31.*age+.79*lag+a*3.);
     float wisp=veil?(.066+.084*age)*(1.18+.47*folds): .013;
@@ -168,8 +186,12 @@ export const medusa = gradual(function* (models, seed) {
     tail+=turn(a)*vec2(.14*impulse.g+.14*reach,(veil?.34:.18)*reach)*smoothstep(0.,.43,age);
     tail.x+=side*wisp*(1.-.69*age);
     tail.y+=veil?.13*folds:0.;
+    float wind=17.*age*(manner.x<0.?-1.:1.)+a;
+    tail=mix(tail,vec2(r*cos(a),r*sin(a)),.75*spring);
+    tail+=(veil?.1:.2)*spring*smoothstep(0.,.2,age)*vec2(cos(wind),sin(wind));
     p=ocean(vec3(tail.x,y-age*d,tail.y));
     float hot=bell((age-fract(.54*swift+.081*strand))/.081);
+    hot+=min(1.,foretold.y)*bell((age-1.2*(1.-foretold.y))/.16);
     paint=mix(hue,dye[2],sat((veil?.29:.71)+.17*hot+.097*inflect.z+.088*impulse.a));
     alpha=(1.-.5*upright)*(veil?.176:.474)*(.74+.29*driftF.y)*shimmer(hot+lightBand(j))*(.94+.85*hot*lightLevel.y)*(1.-smoothstep(.51,1.,age));
   `,
@@ -203,6 +225,8 @@ export const medusa = gradual(function* (models, seed) {
     float scaleRing=1.031+.24*t+.41*t*t;
     float dist=radius*scaleRing+.29*t*cos(swirl)+.092*glow.x;
     float y=-1.97*t+.41*t*sin(swirl)+.57*t*dust.y+.147*glow.z;
+    dist*=1.-.4*tuck*t+1.1*foretold.w*t;
+    y*=1.-.5*tuck;
     p=ocean(vec3(dist*cos(arc),y,dist*sin(arc)));
     p.xz+=t*t*(.46*saltWater.zw+.32*tideOut.zw);
     paint=mix(hue,dye[2],sat(.351+.29*dust.y+.23*tone));
@@ -225,25 +249,33 @@ export const medusa = gradual(function* (models, seed) {
     troupe.view(drift);
   });
   w.hero = () => {
-    if (u.shown_.value.x > 0.5) return troupe.round ? troupe.hero : undefined;
+    if (troupe.formed > 0.5) return troupe.round ? troupe.hero : undefined;
     const row = rowsOf(w, 12),
       { movement, inflect, tideIn, wash, lift } = w.uniforms,
       s = w.time,
       beat = 0.18 * Math.cos(w.uniforms.salt.value);
     const phase = (2.02 + beat) * s + 0.97 * swing + 0.41 * tideIn.value[0];
-    const flex = 0.5 + 0.5 * Math.sin(phase + 0.31 * Math.sin(0.74 * phase) + 0.16 * inflect.value[0]);
-    return {
-      at: [
+    const { x: gather, y: release, w: glow } = w.uniforms.foretold.value,
+      tuck = Math.min(1, gather);
+    const swim = 0.5 + 0.5 * Math.sin(phase + 0.31 * Math.sin(0.74 * phase) + 0.16 * inflect.value[0]);
+    const flex = mix(mix(swim, 0.35, tuck), 1, Math.min(1, release));
+    const at = [
         0.53 * Math.sin(0.41 * s) + 0.38 * row[0] + 0.23 * movement.value.x - (duet ? 1.01 * side : 0),
         1.04 +
           0.37 * Math.sin(0.57 * s) +
           0.21 * row[1] +
           0.166 * Math.cos(phase) +
           0.14 * lift.value +
-          0.095 * wash.value[2],
+          0.095 * wash.value[2] +
+          1.22 * (1.15 * glow - 0.6 * tuck),
         0.39 * Math.sin(0.26 * s) + 0.56 * row[2],
-      ],
-      radius: 1.16 * (1.12 + 0.087 * row[10] - 0.253 * flex),
+    ];
+    // As in the shader.
+    at[0] = mix(at[0], 0, 0.75 * tuck);
+    at[1] = mix(at[1], 0.48, 0.75 * tuck);
+    return {
+      at,
+      radius: 1.16 * (1.12 + 0.087 * row[10] - 0.253 * flex - 0.05 * tuck + 0.06 * glow),
       turn: 0.09 * swing + 0.32 * Math.sin(0.41 * s),
     };
   };
