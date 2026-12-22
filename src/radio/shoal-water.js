@@ -21,7 +21,8 @@ float surf(float x){
     float d=abs(x-s.x)-2.4*s.y;
     y+=s.z*exp(-.75*s.y)*(.34*exp(-1.4*d*d)-.2*exp(-1.4*sq(d+1.3)));
   }
-  return y;
+  // The pull of the ball under the boat, and its burst.
+  return y+swash[0].w*exp(-.12*x*x);
 }
 vec2 cutAt(vec3 ray){return (cameraPosition+ray*(cameraPosition.z/max(.2,-ray.z))).xy;}
 float wet(vec3 ray){vec2 q=cutAt(ray);return smoothstep(.02,-.02,q.y-surf(q.x));}
@@ -79,7 +80,7 @@ export function surfAt(x, t, swash) {
     const d = abs(x - at) - 2.4 * age;
     y += strong * exp(-0.75 * age) * (0.34 * exp(-1.4 * d * d) - 0.2 * exp(-1.4 * (d + 1.3) ** 2));
   }
-  return y;
+  return y + swash[0].w * exp(-0.12 * x * x);
 }
 
 const floorGLSL = /* glsl */ `
