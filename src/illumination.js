@@ -8,6 +8,90 @@ import { accents, noiseGLSL } from './shaders.js';
 import { lake, snowfall } from './weather.js';
 import { random, clamp, TAU, mix, smooth } from './random.js';
 import { inscription } from './inscription.js';
+import { dreamGLSL, figures, omens } from './radio/dream.js';
+
+// Something rare in a winter scene: at a peak in the music its own snow,
+// steam or sparks gather into a figure that learned generators draw.
+//
+// `body` places one grain. It reads id, clock and omen, and sets p (world),
+// size (world radius), tint and alpha.
+export function wonder(w, names, body, options = {}) {
+  const { count = 4000, order = 6, code = '', solid = false, extra = {}, ready, ...when } = options;
+  // The omen listens to four drums. These scenes hear the same music through
+  // their own ears, so translate.
+  const punch = [0, 0, 0, 0];
+  w.simulations.push((dt, air) => {
+    const awake = ready ? ready() : true;
+    punch[0] = awake * air.accent.body;
+    punch[1] = awake * air.accent.glint;
+    punch[3] = awake * air.pulse;
+  });
+  const { uniforms, simulations } = w;
+  const omen = omens({ uniforms, simulations, meter: { response: { punch } } }, when);
+  // The figures travel apart from the scenes' own models. Without them the
+  // scene plays on and simply has no secret.
+  if (!names.every((name) => w.models.nets[name])) return omen;
+  figures(w, names);
+  const height = uniform(720);
+  const material = shader(
+    { ...uniforms, ...extra, targetHeight: height },
+    /* glsl */ `
+    precision highp int;
+    uniform float clock,targetHeight;
+    varying vec3 vTint;
+    varying float vAlpha;
+    const float TAU=6.2831853;
+    mat2 turn(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+    float sat(float x){return clamp(x,0.,1.);}
+    float ramp(float a,float b,float x){x=sat((x-a)/(b-a));return x*x*(3.-2.*x);}
+    // Across the picture, level with the ground.
+    vec3 across(){return normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0]));}
+    ${dreamGLSL}
+    ${code}
+    void main(){
+      float id=float(gl_VertexID);
+      vec3 p=vec3(0.),tint=vec3(1.);
+      float size=0.,alpha=0.;
+      // Asleep it costs nothing: no generator runs.
+      if(omen.x>0.){${body}}
+      vTint=tint;
+      vAlpha=alpha;
+      vec4 eye=viewMatrix*vec4(p,1.);
+      gl_Position=alpha>.002?projectionMatrix*eye:vec4(9.,9.,9.,1.);
+      float px=size*projectionMatrix[1][1]*targetHeight/max(.01,-eye.z);
+      // A grain smaller than a pixel dims instead of flickering.
+      vAlpha*=min(1.,px*px*.44);
+      gl_PointSize=clamp(px,1.5,220.);
+    }`,
+    /* glsl */ `
+    varying vec3 vTint;
+    varying float vAlpha;
+    void main(){
+      vec2 q=gl_PointCoord*2.-1.;
+      float r=dot(q,q);
+      if(r>1.)discard;
+      ${
+        solid
+          ? 'gl_FragColor=vec4(vTint,vAlpha*(1.-r)*(1.-r));'
+          : 'gl_FragColor=vec4(vTint*(exp(-r*9.)+.12*(1.-r)),vAlpha);'
+      }
+    }`,
+    solid ? { transparent: true, depthWrite: false } : additive
+  );
+  // Only gl_VertexID is read, so a draw range replaces the vertex buffer.
+  const geometry = new T.BufferGeometry();
+  const cloud = new T.Points(geometry, material);
+  cloud.frustumCulled = false;
+  cloud.renderOrder = order;
+  cloud.onBeforeRender = (renderer) => {
+    height.value = (renderer.getRenderTarget() || renderer.domElement).height;
+  };
+  // One hidden point keeps the program ready, so the first peak never stutters.
+  geometry.setDrawRange(0, 1);
+  w.updates.push(() => geometry.setDrawRange(0, omen.value.x > 0 ? count : 1));
+  w.scene.add(cloud);
+  return omen;
+}
 
 const starlight = /* glsl */ `
 ${strikesGLSL}
@@ -304,6 +388,61 @@ function hall(w, rng) {
   return topper;
 }
 
+// A firebird climbs out of the glowing ring, circles the tree on beating wings
+// and goes home into the star, which flares.
+function firebird(w, heading) {
+  return wonder(
+    w,
+    ['firebird'],
+    /* glsl */ `
+    float lag=.34*fract(id*.7548);
+    float here=omen.y>6.?omen.x:ramp(lag,lag+.66,omen.x);
+    // A fifth of the grains are sparks it drops: they stay where it was.
+    float loose=step(fract(id*.2113),.2);
+    float late=loose*(.1+1.5*fract(id*.377));
+    float age=max(0.,omen.y-late);
+    float climb=ramp(.5,11.6,age);
+    float a=heading-2.1+.86*age;
+    float r=mix(4.5,2.1,climb);
+    vec3 ahead=vec3(cos(a),.24,-sin(a)),out3=vec3(sin(a),0.,cos(a));
+    vec3 at=out3*r+vec3(0.,mix(2.,7.6,climb),0.);
+    if(loose<.5){
+      vec2 q=dream(0,latent(0,id,.5*clock));
+      // What stands above the back is wing: one pair, beating in depth.
+      float line=.13+.2*q.x;
+      float wing=step(line,q.y)*step(q.x,.33)*max(step(-.7,q.x),step(.25,q.y));
+      float span=(q.y-line)*wing;
+      float beat=.95+.72*sin(5.4*clock)+.35*span*sin(5.4*clock-1.1);
+      q.y-=span;
+      float z=(mod(id,2.)*2.-1.)*span*sin(beat)+.05*sin(id*3.);
+      q.y+=span*cos(beat);
+      q.y+=.05*sin(5.*q.x+4.*clock)*ramp(-.2,-.9,q.x);
+      at+=1.32*(normalize(ahead)*q.x+vec3(0.,q.y+.05*sin(5.4*clock-1.6),0.)+out3*z);
+    }else{
+      at+=vec3(.3*sin(id*1.9),.2*sin(id)-.55*late*late,.3*cos(id*1.3));
+    }
+    float hoop=id*2.39996+.4*clock;
+    vec3 ring=vec3(2.3*sin(hoop),.2,2.3*cos(hoop));
+    vec3 crown=vec3(.35*sin(id*1.3),8.08+.35*cos(id*1.7),.35*sin(id*2.3));
+    p=mix(omen.y>6.?crown:ring,at,here);
+    float hot=fract(id*.61803);
+    size=.034*(.7+.8*hot*hot)*(1.-.4*loose);
+    tint=mix(vec3(1.,.2,.03),vec3(1.,.74,.3),hot)*(1.1+1.7*step(.88,hot));
+    alpha=.9*ramp(0.,.3,here)*(1.-loose*late*.55)*(.75+.25*sin(id+6.*clock));
+  `,
+    {
+      count: 5200,
+      code: 'uniform float heading;',
+      extra: { heading },
+      rest: 40,
+      first: 13,
+      rise: 1.8,
+      hold: 9.4,
+      fall: 1.4,
+    }
+  );
+}
+
 export function illumination(models, seed, showTitle = true, edition) {
   const w = world(models, {
     seed,
@@ -417,6 +556,27 @@ export function illumination(models, seed, showTitle = true, edition) {
     offset += dt * (0.198 + 0.058 * air.rotation + 0.127 * air.level);
     turn += path * dt * (0.127 + 0.04 * air.energy + 0.055 * w.take.shot[11]);
   });
+  // The crown moves across the picture as the camera circles. A song title
+  // keeps to the wider piece of sky beside it.
+  const crown = new T.Vector3(),
+    foot = new T.Vector3(),
+    head = new T.Vector3();
+  let wing = 1;
+  w.perch = (k) => {
+    if (k === 0) {
+      crown.set(0, 8.079, 0).project(w.camera);
+      if (crown.x * wing > 0.24) wing = -wing;
+    }
+    // A tall picture has no room beside the star, only above it.
+    const above = w.camera.aspect < 1;
+    const near = clamp(crown.x * wing, -0.6, 0.24) + 0.21;
+    const x = above ? 1.84 * (k - 0.5) : wing * mix(near, 0.93, wing > 0 ? k : 1 - k);
+    foot.set(x, above ? 0.85 : 0.58, 0.5).unproject(w.camera);
+    head.set(x, above ? 0.96 : 0.78, 0.5).unproject(w.camera);
+    return [foot, head];
+  };
+  const heading = uniform(0);
+  const bird = firebird(w, heading);
   w.bloom = bloom.illumination;
   w.exposure = 0.781;
   w.updates.push((t) => {
@@ -449,9 +609,11 @@ export function illumination(models, seed, showTitle = true, edition) {
       42.316 + 0.682 * framing[11]
     );
     w.titleState = title?.(t, q, side);
+    if (bird.value.y < 0.1) heading.value = a;
+    const landed = smooth(11.5, 12.4, bird.value.y);
     topper.rotation.y = a + 0.315 * Math.sin(offset);
     topper.rotation.x = 0.054 * Math.cos(offset * 1.729) + 0.47 * Math.atan2(8 - y, r);
-    topper.scale.setScalar(0.946 + 0.043 * Math.sin(offset * 3.2) + w.air.pulse * 0.041);
+    topper.scale.setScalar(0.946 + 0.043 * Math.sin(offset * 3.2) + w.air.pulse * 0.041 + 0.34 * landed);
     controls.mood.value = mood + w.air.response[11] * 0.27 + 1.83 * w.take.score[10];
     controls.spin.value = spin;
     controls.shine.value = w.air.sparkle;

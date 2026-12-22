@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { studio, backdrop, sheet, scatter, batch } from './stage.js';
 import { normals } from './ocean.js';
+import { dreamGLSL, figures, omens } from './dream.js';
 
 import { school } from './encounters.js';
 // The spine follows an ellipse with a travelling lateral wave. All meshes
@@ -278,6 +279,7 @@ export function koi(models, seed) {
     }
   );
   lilies(w);
+  ascent(w);
   w.updates.push(() => {
     const v = w.movement.pose,
       t = w.time;
@@ -289,6 +291,242 @@ export function koi(models, seed) {
     );
   });
   return w;
+}
+
+// A carp that swims up the falls at the Dragon Gate becomes a dragon. At a
+// peak of the music gold leaves the ring of fish and gathers as one great
+// carp. It bursts: one generator is the head of the dragon, and a gilded body
+// grows out behind it in long waves, still chasing the pearl.
+const dragon = /* glsl */ `
+  // The spine in its own frame, head to the right. s runs from neck to tail.
+  vec2 coil(float s){
+    float wave=7.6*s+1.5*omen.y;
+    float sway=.98*smoothstep(-.04,.3,s)*(1.-.3*s);
+    return vec2(1.15-5.5*s+.26*sway*sin(2.*wave+.5),.05+sway*sin(wave)-.12*s);
+  }
+  vec2 coilWay(float s){return normalize(coil(s-.006)-coil(s+.006));}
+  float girth(float s){return .33*pow(max(0.,1.-s),.6)*mix(.8,1.,smoothstep(0.,.2,s))+.014;}
+  // The head nods into the beat and the whole animal drifts forward.
+  vec2 settle(vec2 v){
+    float hand=mod(omen.z,2.)*2.-1.;
+    v=turn(.07*sin(.8*omen.y))*v+vec2(-.75+.1*omen.y,.14*sin(.7*omen.y)-.05);
+    return v*vec2(hand,1.);
+  }
+  float grown(float s){return smoothstep(3.1+1.7*s,4.1+1.9*s,omen.y);}
+`;
+function ascent(w) {
+  figures(w, ['carp', 'dragonhead']);
+  omens(w, { rest: 34, first: 12, rise: 2, hold: 11.5, fall: 3 });
+  // Its shadow, then the body: overlapping scales with a lighter belly.
+  for (const shadow of [true, false])
+    sheet(
+      w,
+      1,
+      150,
+      10,
+      /* glsl */ `
+      if(omen.x<=0.){p=vec3(0.);alpha=0.;}
+      else{
+        float s=st.x,u=st.y*2.-1.;
+        vec2 f=coilWay(s);
+        float wide=girth(s)${shadow ? '*1.7+.08' : ''};
+        vec2 v=coil(s)+vec2(-f.y,f.x)*u*wide;
+        p=vec3(settle(v)${shadow ? '+vec2(.12,-.2)' : ''},${shadow ? '1.02' : '1.12'});
+        paint=vec3(s,u,wide);
+        alpha=grown(s)*step(.001,omen.x);
+      }
+    `,
+      {
+        order: shadow ? 6 : 7,
+        code: 'uniform vec4 omen;' + dragon,
+        fragmentCode: 'uniform vec4 omen;',
+        material: { transparent: true, depthWrite: false },
+        fragment: shadow
+          ? 'gl_FragColor=vec4(0.,.006,.014,.62*alpha*omen.x*(1.-sq(paint.y))*smoothstep(0.,.04,st.x));'
+          : /* glsl */ `
+        float s=paint.x,u=paint.y;
+        vec2 g=vec2(s*58.,u*2.6);
+        g.x+=.5*mod(floor(g.y+.5),2.);
+        vec2 c=vec2(fract(g.x)-.5,fract(g.y+.5)-.5);
+        // Each scale is an arc that covers the root of the next.
+        float arc=length(vec2(c.x+.5,c.y*1.1));
+        float lip=bell(9.*(arc-.62));
+        float lit=.52+.48*sqrt(max(0.,1.-u*u));
+        float run=bell(5.*(fract(s*1.4-.3*omen.y)-.5));
+        vec3 gold=mix(vec3(.5,.07,.006),vec3(1.,.5,.06),smoothstep(1.,-.3,u)*.55+.45*(1.-arc));
+        gold+=vec3(1.,.8,.4)*(lip*(.32+.5*lightLevel.x)+.7*run*lip+.18*run);
+        // Pale plates under the throat and belly.
+        float belly=smoothstep(-.42,-.6,u);
+        gold=mix(gold,vec3(1.,.86,.56)*(.62+.3*sin(s*230.)),.8*belly);
+        gold*=lit*(1.-.55*smoothstep(.82,1.,abs(u)));
+        // It dissolves into the grains it was made of.
+        float grain=.75*noise(vec2(s*130.,u*9.))+.2*noise(vec2(s*31.,u*3.));
+        float left=smoothstep(grain-.08,grain+.08,min(omen.x*1.1,alpha*1.1));
+        gl_FragColor=vec4(gold*1.25,.96*left);
+      `,
+      }
+    );
+  scatter(
+    w,
+    9600,
+    /* glsl */ `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float t=omen.y,hot=fract(id*.61803),r=fract(id*.7548);
+      float s=0.,own=1.;
+      size=.024;
+      vec2 v;
+      if(id<1900.){
+        // A crest of flames down the back, blown towards the tail.
+        s=.01+.94*hot;
+        float tooth=fract(s*24.),tall=.4*(1.-.5*s)*pow(1.-tooth,.7);
+        vec2 f=coilWay(s);
+        v=coil(s)+vec2(-f.y,f.x)*(.86*girth(s)+r*tall)-f*(.16*r+.05*r*sin(9.*s-5.*t));
+        paint=mix(vec3(1.,.42,.05),vec3(.86,.05,.012),r)*(.75+.5*tooth);
+        size=.026-.009*r;
+      }else if(id<2700.){
+        // Four legs, each with three claws spread.
+        float k=id-1900.,limb=mod(k,4.);
+        s=limb<2.?.2+.05*limb:.55+.06*(limb-2.);
+        vec2 f=coilWay(s),n=vec2(f.y,-f.x);
+        float reach=min(1.,hot*1.7),step_=sin(1.5*t+limb*2.1);
+        vec2 arm=n*(.7*girth(s)+.42*reach)+f*(.26*step_*reach-.1*sin(pi*reach));
+        arm+=vec2(f.y,-f.x)*.06*(r-.5)*(1.-reach);
+        float claw=floor(r*3.)-1.;
+        arm+=max(0.,hot-.59)*.62*(turn(claw*.7)*normalize(n*.7+f));
+        v=coil(s)+arm+.05*(1.-reach)*vec2(cos(id),sin(id));
+        paint=mix(vec3(.9,.36,.04),vec3(1.,.86,.6),smoothstep(.6,.95,hot));
+        size=.027-.012*smoothstep(.6,1.,hot);
+      }else if(id<3200.){
+        // The tail ends in a flame.
+        float k=(id-2700.)/500.;
+        s=.985;
+        vec2 f=coilWay(.97);
+        v=coil(1.)-f*(.62*k-.05)+vec2(-f.y,f.x)*(.26*sin(pi*pow(k,.6))*(r*2.-1.)+.12*k*sin(5.*k-4.*t));
+        paint=mix(vec3(1.,.5,.08),vec3(.9,.06,.015),k);
+        size=.022;
+      }else if(id<8100.){
+        // The head: jaws open, antlers back, mane streaming.
+        vec2 q=dream(1,latent(1,id*1.7,1.1*clock));
+        float open=.5+.5*sin(1.3*t);
+        float jaw=smoothstep(-.16,-.24,q.y+.12*smoothstep(0.,-.3,q.x))*smoothstep(-.3,.1,q.x);
+        float mane=smoothstep(-.38,-.8,q.x)*step(q.y,.4);
+        float horn=smoothstep(.26,.34,q.y+.12*smoothstep(-.1,-.5,q.x)*step(q.y,.4)-.14*smoothstep(-.1,-.5,q.x)*step(q.y,.4));
+        paint=mix(vec3(.72,.18,.012),vec3(1.,.62,.13),smoothstep(-.42,.2,q.y));
+        paint+=vec3(.42,.28,.08)*bell(5.*(fract(5.*q.x+2.5*abs(q.y))-.5))*step(q.x,.12);
+        paint=mix(paint,vec3(.78,.05,.012)*(.6+.8*hot),mane);
+        paint=mix(paint,vec3(1.,.9,.68),horn);
+        // Lips, brow and nostril are drawn in shadow, the teeth in light.
+        float lip=bell(26.*(q.y+.045))*step(.1,q.x)+bell(24.*(q.y+.255-.02*q.x))*step(.08,q.x);
+        paint=mix(paint,vec3(.24,.02,.01),.75*lip);
+        paint*=1.-.8*bell(20.*length((q-vec2(.68,.1))*vec2(.8,1.)));
+        paint*=1.-.7*bell(16.*(q.y-.2+.5*(q.x-.1)))*bell(5.*(q.x-.1));
+        paint=mix(paint,vec3(.78,.05,.012),smoothstep(-.42,-.52,q.y));
+        size=mix(.036,.024,max(horn,mane));
+        // The beard spreads into hairs.
+        float beard=smoothstep(-.44,-.6,q.y);
+        q.x+=.17*beard*(hot-.5)-.1*beard*sin(3.*t+6.*q.y);
+        size=mix(size,.016,beard);
+        own=1.-smoothstep(-.78,-.86,q.y);
+        float spare=id-7500.;
+        if(spare>=0.&&spare<420.){
+          // Seven teeth above and seven below, each filled from root to tip.
+          float tooth=mod(spare,14.),upper=step(7.,tooth),tall=floor(spare/14.)/30.;
+          tooth=mod(tooth,7.);
+          float at_=.17+.076*tooth+.05*(1.-tall)*(hot-.5);
+          q=vec2(at_,upper>.5?-.05-.1*tall:-.25+.09*tall);
+          paint=vec3(1.05,1.,.86);
+          size=mix(.024,.009,tall);
+          jaw=1.-upper;
+          mane=0.;
+          own=1.;
+        }
+        q=mix(q,vec2(-.1,-.24)+turn(-.17*open)*(q-vec2(-.1,-.24)),jaw);
+        q.y+=mane*.1*sin(7.*q.x+4.1*t);
+        if(spare>=420.){
+          // The eye comes last, from the dark lid to the glint.
+          float k=(spare-420.)/180.,b=id*2.39996;
+          float wide=k<.36?.106:k<.72?.068:k<.94?.046:.011;
+          q=vec2(.1,.11)+(k<.94?0.:.022)+wide*sqrt(r)*vec2(k<.72||k>.94?cos(b):.42*cos(b),sin(b));
+          own=1.;
+          paint=k<.36?vec3(.2,.02,.008):k<.72?vec3(1.5,1.,.24):k<.94?vec3(.015,.006,.01):vec3(1.8);
+          size=k<.72?.026:.016;
+        }
+        v=vec2(1.15,.05)+1.32*(turn(.1+.06*sin(1.5*t))*(q+vec2(.42,.12)));
+      }else if(id<8800.){
+        // Two long whiskers.
+        float k=id-8100.,c=mod(k,2.)*2.-1.,u=floor(k*.5)/350.;
+        v=vec2(2.6+.55*sin(2.6*u)-2.3*u*u,.16+.16*c+c*.62*u+.26*u*sin(6.*u-2.9*t+c));
+        paint=mix(vec3(1.,.84,.5),vec3(1.,.5,.12),u);
+        size=.021-.012*u;
+      }else if(id<9100.){
+        // The pearl it never catches.
+        float b=id*2.39996,q=sqrt(r);
+        v=vec2(3.62+.08*sin(2.*t),.52+.1*cos(1.6*t))+.17*q*vec2(cos(b),sin(b));
+        paint=mix(vec3(1.7),vec3(.5,.9,1.1),q)*(1.+.7*punch.x);
+        size=.03;
+      }else{
+        // Loose gold keeps rising off the scales.
+        float age=fract(.4*clock+r);
+        s=hot;
+        v=coil(s)+vec2(.12*sin(id+6.*age),girth(s)+.8*age);
+        paint=vec3(1.,.72,.26)*1.3;
+        size=.013;
+        own=(1.-age)*.8;
+      }
+      v=settle(v);
+      // First the carp, whole. Then the dragon leaves it, head first.
+      float lag=.3*r,here=smoothstep(lag,lag+.66,omen.x);
+      float turnover=smoothstep(2.6+1.6*s+.8*r,3.7+1.9*s+.8*r,t);
+      vec3 seat=vec3(v,1.2);
+      if(turnover<1.){
+        vec2 q=dream(0,latent(0,id,2.4*clock));
+        // Half of the grains leave the outline and fill the body.
+        bool flesh=id<5400.;
+        vec3 coat=vec3(1.35,1.02,.46);
+        if(flesh){
+          q.y=mix(.04,q.y,fract(id*.2917));
+          float head=smoothstep(.27,.33,q.x),tail=smoothstep(-.52,-.66,q.x);
+          vec2 g=vec2(q.x*11.,q.y*10.);
+          g.x+=.5*mod(floor(g.y+.5),2.);
+          float arc=length(vec2(fract(g.x),1.1*(fract(g.y+.5)-.5)));
+          float lip=bell(8.*(arc-.62))*(1.-head)*(1.-tail);
+          coat=mix(vec3(.8,.4,.1),vec3(.72,.1,.012),smoothstep(-.3,.34,q.y));
+          coat=mix(coat,vec3(1.,.42,.05)*(.7+.4*sin(34.*q.y)),tail);
+          coat+=vec3(.95,.62,.2)*lip*(.55+.5*lightLevel.x);
+          float iris=length(q-vec2(.639,.105));
+          coat=mix(coat,vec3(1.3,1.,.5),smoothstep(.1,.085,iris));
+          coat=mix(coat,vec3(.01,.005,.01),smoothstep(.055,.045,iris));
+        }
+        q.y+=(.04+.05*punch.x)*sin(4.2*q.x-2.6*clock)*(1.1-q.x*.4);
+        q.x*=mod(omen.z,2.)*2.-1.;
+        vec2 burst=normalize(q+.001)*2.2*turnover*(1.-turnover);
+        seat=mix(vec3(q*1.6+burst,1.2),seat,turnover);
+        paint=mix(coat*(.85+.3*hot),paint,smoothstep(.6,1.,turnover));
+        size=mix(flesh?.034:.0155,size,smoothstep(.5,1.,turnover));
+        own=mix(1.,own,turnover);
+      }
+      // It gathers from the ring of fish and goes up as spray.
+      float spot=id*2.39996+.5*clock;
+      vec3 far=t>8.?vec3(v*1.12,.9)+vec3(.8*sin(id),.7+1.5*r,1.4*fract(id*.77))
+        :vec3((2.05+.35*fract(id*.387))*vec2(cos(spot),sin(spot)),.7);
+      p=mix(far,seat,here);
+      size*=1.+.5*glintHit.w*step(.85,hot);
+      alpha=own*here;
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 8,
+      code: dreamGLSL + dragon,
+      fragment: /* glsl */ `
+    float r=dot(st,st);
+    gl_FragColor=vec4(paint*(1.16-.42*r),alpha*(1.-smoothstep(.42,1.,r)));
+  `,
+    }
+  );
 }
 
 function lilies(w) {

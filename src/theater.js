@@ -688,7 +688,9 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
         scene.captionArea,
         scene.camera,
         outgoing?.world.camera,
-        conductor.sound
+        conductor.sound,
+        scene,
+        outgoing?.world
       );
       if (MIDWINTER_QA) {
         scene.scene.traverseVisible((o) => {

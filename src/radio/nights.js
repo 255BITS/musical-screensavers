@@ -2,12 +2,15 @@ import * as T from 'three';
 import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
 import { watch, orbit } from './encounters.js';
 import { heavens } from './sky.js';
+import { figures, omens, dreamGLSL } from './dream.js';
 
 // Fall into a fold of the curtain. Each depth slice samples a different
 // point of the shared filament field. The water sees the same sky from a
 // disturbed direction, including the ridgeline and the moving green edge.
 export function polar(models, seed) {
   const w = studio(models, seed, 'polar', { bloom: 0.119, exposure: 0.97 });
+  figures(w, ['firefox']);
+  omens(w, { rest: 36, first: 12, rise: 1.4, hold: 10.5, fall: 2 });
   w.palette(
     [0x2059cb, 0x0ae39b, 0xc167f7],
     [0x2c28ad, 0x22edce, 0xfb60ac],
@@ -172,7 +175,119 @@ export function polar(models, seed) {
       1.12
     );
   });
+  foxfire(w);
   return w;
+}
+
+// The Finnish word for the northern lights is revontulet, fox fires. An
+// arctic fox runs along the shore, brushes the snow with its tail, and the
+// sparks fly up and become aurora. The body is a generator. Its four legs are
+// swung from hip and shoulder so that it can gallop.
+function foxfire(w) {
+  const gait = /* glsl */ `
+    float stride(){return 8.6*omen.y;}
+    // Where the fox is after t seconds, a little faster on the bass.
+    float course(float t){return -5.3+.79*t;}
+    const float far=-5.3;
+    vec2 gallop(vec2 q){
+      float s=stride();
+      // The spine folds and stretches, the tail streams out behind.
+      q.y+=.055*sin(s)*(1.-sq((q.x-.05)/.55))*step(abs(q.x-.05),.55);
+      float tail=max(0.,-.34-q.x);
+      q.y+=tail*(.24*sin(s-4.2*tail-.6)-.1)+.03*sin(2.*s-9.*tail)*smoothstep(0.,.3,tail);
+      q=turn(.085*sin(s+.9))*q;
+      return q+vec2(0.,.045*(1.-cos(s)));
+    }
+    vec2 paw(float leg,float t,float side){
+      bool front=leg<1.5;
+      float s=stride()+(front?.0:2.35)+(mod(leg,2.)<.5?0.:.62);
+      vec2 hip=front?vec2(.33,-.06):vec2(-.24,-.05);
+      float swing=(front?.95:.9)*sin(s)+(front?.12:-.12);
+      float bend=(front?-1.:1.15)*sat(.18+.95*max(0.,cos(s)));
+      vec2 upper=vec2(sin(swing),-cos(swing))*.21;
+      vec2 lower=vec2(sin(swing+bend),-cos(swing+bend))*.2;
+      vec2 v=t<.5?upper*t*2.:upper+lower*(t*2.-1.);
+      vec2 way=normalize(t<.5?upper:lower);
+      return gallop(hip)+v+vec2(way.y,-way.x)*side*mix(.075,.018,smoothstep(0.,.75,t));
+    }
+  `;
+  const code = dreamGLSL + gait;
+  scatter(
+    w,
+    12800,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      // Every fourth point belongs to the image in the water.
+      float turned=idx%4==3?1.:0., hot=fract(id*.61803), n=floor(id/48.);
+      int part=(idx/4)%12;
+      vec2 q; float fur=0.;
+      if(part<10){
+        q=dream(0,latent(0,id*.29,1.1*clock));
+        // More than half of the points are the coat, a soft light inside.
+        if(part>3){
+          fur=1.;
+          float middle=q.x<-.34?.17:mix(.02,.3,smoothstep(.2,.7,q.x));
+          q.y=mix(middle,q.y,sqrt(fract(id*.7548)));
+        }
+        q=gallop(q);
+      }else q=paw(mod(n,4.),fract(id*.7548),2.*hot-1.);
+      float s=.86;
+      vec2 v=vec2(course(omen.y),.425*s+.012)+q*s;
+      // Snow lights up along its back.
+      float lit=smoothstep(-.3,.5,q.y);
+      p=vec3(cameraPosition.x+v.x,v.y,far);
+      if(turned>.5){
+        p.y=-.9*v.y;
+        p.x+=.05*sin(31.*v.y-2.6*clock)+.03*sin(73.*v.y+3.7*clock);
+      }
+      float here=smoothstep(.4*hot,.4*hot+.5,omen.x);
+      p.xy+=(1.-here)*vec2(-.5*hot,1.1*fract(id*.381));
+      size=mix(.0085+.008*hot*hot,.021+.016*hot,fur);
+      paint=mix(mix(dye[1],vec3(.9,.97,1.),.72),dye[2],.4*(1.-lit)*step(.5,hot))*(1.05+.7*step(.93,hot));
+      // The brush is the brightest part, it is what lights the sky.
+      float brush=smoothstep(-.4,-.8,q.x);
+      paint=mix(paint,mix(dye[1],dye[2],.5*brush+.3*hot)*(1.+.9*brush),.8*fur);
+      alpha=here*mix(.9,.2,fur)*mix(1.,.26*(.6+.8*fract(id*.23)),turned);
+    }
+  `,
+    { points: true, order: 6, code }
+  );
+  // What the brush throws up. A spark rises from where the tail was, draws
+  // out into a ray, and turns from the colour of the hem to that of the top.
+  scatter(
+    w,
+    1500,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float hot=fract(id*.61803);
+      float born=u*11.6+.35*hot, age=omen.y-born;
+      float life=age/(2.6+2.2*fract(id*.7548));
+      if(age<0.||life>1.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+      else{
+        float s=8.6*born, kick=.5+.5*sin(s-2.6);
+        vec2 from=vec2(course(born)-.74+.1*hot,.62+.13*sin(s-2.4)-.24*fract(id*.569));
+        float up=age*(.2+.34*hot)+.26*age*age*(.3+hot);
+        p=vec3(cameraPosition.x+from.x-.12*age+.07*sin(2.*age+id),from.y+up*(.45+.6*kick),far-.05);
+        p.x+=.14*sin(1.7*p.y+.9*clock)*life;
+        float ray=smoothstep(.08,.6,life);
+        size=mix(.012,.03,ray)*(.7+.6*hot);
+        shape=mix(vec2(1.),vec2(.75,13.),ray);
+        paint=mix(mix(dye[1],vec3(1.),.5*(1.-ray)),dye[2],smoothstep(1.1,2.6,p.y));
+        alpha=(1.-life)*smoothstep(0.,.04,life)*mix(.95,.26+.3*kick,ray)*smoothstep(0.,.3,omen.x);
+      }
+    }
+  `,
+    {
+      order: 5,
+      code,
+      fragment: `
+    float r2=dot(st,st);
+    gl_FragColor=vec4(paint,alpha*exp(-r2*4.6)*smoothstep(1.,.7,r2));
+  `,
+    }
+  );
 }
 
 // Look almost along the surface. Field lines start below the crust so
@@ -188,6 +303,69 @@ const star = /* glsl */ `
     return vec3(v,sin(latitude));
   }
 `;
+// The field lines of a star fold like wings. At a peak a luna moth of plasma
+// opens out of the arches, flutters out into the dark, and turns back, as a moth
+// must, into the flame.
+function moth(w) {
+  figures(w, ['moth']);
+  omens(w, { rest: 34, first: 12, rise: 2.2, hold: 8, fall: 2.2 });
+  scatter(
+    w,
+    7000,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float hot=fract(id*.61803),lag=fract(id*.7548),t=omen.y;
+      float here=smoothstep(.5*lag,.5*lag+.5,t/3.2);
+      float burn=smoothstep(8.4+.8*lag,11.4+.6*lag,t);
+      vec2 q=dream(0,latent(0,id,.9*clock));
+      // Two antennae, too fine for the network.
+      if(idx<180){float k=fract(id*.3819);q=vec2((mod(id,2.)*2.-1.)*(.03+.27*k*k+.03*hot*sin(pi*k)),.38+.44*k-.1*k*k);}
+      // Wings beat about the body, the tails follow late.
+      float beatOf=t*5.2+.5*sin(t*1.3);
+      float flap=.62+.5*sin(beatOf+.9*min(0.,q.y+.2));
+      float span=abs(q.x);
+      vec3 wing=vec3(q.x*cos(flap),q.y+.05*sin(beatOf*.5)*span,span*sin(flap)*.9);
+      // Its way: out of the limb, a loop in the dark, and back to the light.
+      float side=stellar.x;
+      vec3 star_=primary();
+      vec2 away=normalize(vec2(side*1.,.42));
+      float u=clamp(t/11.6,0.,1.);
+      float reach=radius*.72+3.3*sin(pi*min(1.,u*1.04))-.9*smoothstep(.75,1.,u);
+      float swing=.27*sin(tau*u*1.1-.5)+.12*(u-.5);
+      vec2 path=turn(side*swing)*away*reach;
+      path+=.13*vec2(sin(3.1*t),cos(2.3*t)+.8*sin(beatOf));
+      vec3 at=vec3(star_.xy+path,1.5);
+      // Whatever the size of the star, it turns back before the edge of the
+      // picture, and sooner below: its tails hang down to where the controls are.
+      vec4 seen=projectionMatrix*viewMatrix*vec4(at,1.);
+      vec2 off=seen.xy/seen.w,rim=vec2(.76,off.y<0.?.26:.6);
+      off=(rim*tanh(off/rim)-off)*seen.w/vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+      off*=smoothstep(.3,.8,length(seen.xy/seen.w/rim));
+      at+=off.x*vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0])
+        +off.y*vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+      // It flies head first and rolls a little.
+      float lean_=side*(-.62+1.25*u)+.16*sin(1.9*t);
+      wing.xy=turn(lean_)*wing.xy;
+      wing.yz=turn(-.34)*wing.yz;
+      vec3 body=at+wing*mix(1.02,.35,burn*burn);
+      // Before that these grains climb the loops.
+      float a=side*(.2+.9*lag)+.8*hot;
+      vec3 loop=star_+magnetic(.1+1.3*lag,.3+.3*sin(id))*(radius+.9*sin(pi*fract(id*.31+.1*t)));
+      p=mix(loop,body,here);
+      p=mix(p,star_+normalize(p-star_)*radius*1.02,burn*burn*.7);
+      p+=.5*burn*vec3(sin(id*3.+2.*t),cos(id*5.+2.*t),0.)*lag;
+      float vein=smoothstep(.0,.9,span);
+      paint=mix(ramp(.5+.5*vein+.2*hot),vec3(.78,1.,.62),.4+.2*vein);
+      paint=mix(paint,vec3(1.,1.,.92),.5*hot*hot*hot);
+      size=(.013+.018*hot*hot)*(1.+1.2*glintHit.w+1.4*burn);
+      alpha=(.2+.5*hot)*omen.x*mix(.4,1.,here)*(1.-burn*.8);
+    }
+  `,
+    { points: true, order: 8, code: star + dreamGLSL }
+  );
+}
+
 export function magnetar(models, seed) {
   const w = studio(models, seed, 'magnetar', { bloom: 0.14, exposure: 0.945 });
   w.palette(
@@ -370,5 +548,6 @@ export function magnetar(models, seed) {
     w.camera.rotateZ(system.angle + 0.087 * Math.sin(0.115 * t + 0.53 * v[9]));
     w.camera.updateMatrixWorld();
   });
+  moth(w);
   return w;
 }

@@ -2,7 +2,7 @@
 
 The song title forms from particles. Play and Pause share the largest object. The heart and bin appear when your player supports them. A moving light follows the song clock. You can operate the same buttons as they transform into railcars, jellyfish, koi, spiral shells and other pieces of each scene.
 
-Watch for a name at the start of a track, then on occasional musical accents. The same lettering carries across songs. Long titles continue in short phrases. The full name stays available to assistive technology even while the particles are gone.
+Watch for a name at the start of a track, then on occasional musical accents. Each scene writes it in its own typeface and material, from neon tubing to burning letters. Long titles continue in short phrases. The full name stays available to assistive technology even while the particles are gone.
 
 The selected control gets the brightest light. Leave the controls alone for just over three seconds and they start dimming. After about five seconds only faint buttons remain. The bottom line stays bright whenever the player supplies position and duration. Its star follows the playback clock. A passing phrase sends a wave out from the part of the scene it touched. Moving the pointer brings the buttons back. Navigate to recall the title too. The first press still takes effect, and a trash confirmation stays readable until you choose.
 
@@ -122,19 +122,26 @@ Actions may return promises. Reject with a short user-facing error on failure. U
 
 ### Embed the controls beside an isolated renderer
 
-A host that already owns its player can import `mountPlayer` from [controls.js](src/transport/controls.js). Copy the [transport directory](src/transport/) and [alphabet archive](models/letterpress/alphabets.bin) together, preserving the paths below. Mount into a positioned element over the animation. Supply the same provider as above. The host handles audio metering and key events in this arrangement.
+A host that already owns its player can import `mountPlayer` from [controls.js](src/transport/controls.js). Copy the [transport directory](src/transport/) including `cast/`, the [alphabet archive](models/letterpress/alphabets.bin), the [typefaces](models/faces/faces.bin) and the [title materials](models/grafts/grafts.bin) together, preserving the paths below. Mount into a positioned element over the animation. Supply the same provider as above. The host handles audio metering and key events in this arrangement.
 
 ```js
 import { mountPlayer, warmPlayer } from './src/transport/controls.js'
 import { installAlphabet } from './src/transport/press.js'
+import { installFaces, installGrafts } from './src/transport/cast/archive.js'
 
 warmPlayer() // optional, evaluates common symbols during idle time
-const archive = new URL('./models/letterpress/alphabets.bin', import.meta.url)
-await fetch(archive)
-  .then(async response => {
-    if (response.ok) installAlphabet(new Uint8Array(await response.arrayBuffer()))
-  })
-  .catch(() => { /* the trained brush keeps drawing the title */ })
+const archives = {
+  'letterpress/alphabets.bin': installAlphabet,
+  'faces/faces.bin': installFaces,
+  'grafts/grafts.bin': installGrafts
+}
+for (const [path, install] of Object.entries(archives)) {
+  fetch(new URL('./models/' + path, import.meta.url))
+    .then(async response => {
+      if (response.ok) install(new Uint8Array(await response.arrayBuffer()))
+    })
+    .catch(() => { /* a simpler title is drawn without this file */ })
+}
 const controls = mountPlayer(container, provider)
 function onKey(event) {
   const key = event.key === 'Tab' && event.shiftKey ? 'Shift+Tab' : event.key
@@ -147,7 +154,7 @@ window.addEventListener('keydown', onKey)
 
 If the host handles a separate shortcut, call `controls.wake()` on that press to restore the buttons. Pass `true` to request the song name too. `controls.key()` does this for navigation and playback. Playback updates and scene changes leave the idle timer alone.
 
-The [player builder](tools/attach-player.mjs) includes the archive and all 84 lettering and motion networks for local and self-hosted players. Calling `Midwinter.connect()` directly on a bare `standalone.html` uses its smaller onboard set of 40. The installed Steam `index.html` reads its weights from a separate file before it starts, so it stays within the 8 MiB viewer limit. Its automatic idle mode has no song metadata. A script which calls `connect()` as the page loads needs the standalone file. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The [PGF2 archive](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/training/letterpress.md) supplies 222 characters for the music titles and 94 for prompts. The reader also accepts the original PGF1 archive. The brush handles the remaining characters and keeps joining scripts together. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
+The [player builder](tools/attach-player.mjs) includes the three archives and all 84 lettering and motion networks for local and self-hosted players. Calling `Midwinter.connect()` directly on a bare `standalone.html` uses its smaller onboard set of 40. The installed Steam `index.html` reads its weights from a separate file before it starts, so it stays within the 8 MiB viewer limit. Its automatic idle mode has no song metadata. A script which calls `connect()` as the page loads needs the standalone file. A custom host can preload the archive once and keep it across sessions on that page. Without it, the player uses a trained particle brush and local text shaping. The [PGF2 archive](https://github.com/255BITS/musical-screensavers/blob/v1.14.0/training/letterpress.md) supplies 222 characters for the music titles and 94 for prompts. The reader also accepts the original PGF1 archive. The brush handles the remaining characters and keeps joining scripts together. Install fonts covering your song titles on the viewing device. Preload the archive before mounting when possible. If it takes longer than 650 ms of active drawing to arrive, the current player keeps using the brush until it closes. The next player can use the loaded archive.
 
 The scene cue can include a `strings` field with 108 bytes of wave samples. Forward it with the rest of the cue. Hosts without that field can still use the same controls and title renderer. No additional callbacks are required.
 

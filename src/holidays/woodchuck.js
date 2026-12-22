@@ -8,6 +8,9 @@ import { fir } from '../greens.js';
 import { whistle } from './whistle.js';
 import { atmosphere, flutter, particleInputs } from './atmosphere.js';
 import { stage, frame, titles, travel } from './stage.js';
+import { scatter } from '../radio/stage.js';
+import { dreamGLSL, figures } from '../radio/dream.js';
+import { interlude, lane } from './midnight.js';
 
 const { sin, cos } = Math;
 const sides = [-1, 1],
@@ -584,6 +587,62 @@ function cardinal(w, volumes, rng, cue) {
   });
 }
 
+// Six more weeks, or spring? Now and then the falling snow gathers into one
+// great flake, turns once in the low sun, and thaws into a crocus: the
+// generator of the crystal is blended into the generator of the flower.
+function thaw(w) {
+  figures(w, ['crystal', 'crocus']);
+  interlude(w, { first: 12, rest: 16, rise: 2.2, hold: 5.8, fall: 2.2 });
+  scatter(
+    w,
+    6400,
+    /* glsl */ `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,999.);}
+    else{
+      // The first half is the blue shade behind the second half.
+      float shade=step(id,3199.5),k=mod(id,3200.);
+      // It leaves when its time is up, or when the greeting needs the place.
+      float t=omen.y,go=max(t>8.?1.-omen.x:0.,smoothstep(0.,.35,hush));
+      vec3 dice=fract((k+1.)*vec3(.61803,.75488,.56984));
+      float turnover=smoothstep(3.9,5.9,t-.5*dice.x);
+      vec2 q=dreamWalk(0,1,k,.35*clock,turnover);
+      float bend=turnover*.07*sin(1.3*clock)*(q.y+1.);
+      vec2 v=mix(turn(.42*t+.2)*q,q+vec2(bend,0.),turnover);
+      // It sinks as it thaws, and the flower stands in the snow where it melts.
+      float s=.86*(1.+.09*exp(-2.4*max(0.,t-6.))*sin(9.*max(0.,t-6.))*step(6.,t));
+      vec3 rest=vec3(1.98,mix(2.2,.9,turnover),-.7)+vec3(v*s,.06*sin(k));
+      float lag=.5*dice.y;
+      float here=smoothstep(lag,lag+.5,t/2.4);
+      vec3 far=vec3(1.98+5.4*(dice.x-.5),2.4+3.4*dice.z,-1.5+2.6*dice.y);
+      far.x+=.3*sin(2.*clock+k);
+      p=mix(far,rest,here);
+      // What is left comes down as petals and as water.
+      p+=go*vec3(.9*(dice.x-.35)+.22*sin(7.*go+k),-go*(1.2+1.5*dice.z),.5*dice.y);
+      vec3 ice=mix(vec3(.42,.68,1.),vec3(1.05,1.08,1.1),dice.x+.25*sin(4.*clock+k));
+      float cup=smoothstep(-.13,-.06,q.y);
+      vec3 petal=mix(vec3(.23,.05,.62),vec3(.62,.33,1.),smoothstep(-.1,.95,q.y+.35*(dice.x-.5)));
+      float heart=bell(9.*q.x)*smoothstep(.05,.2,q.y)*smoothstep(.74,.6,q.y)*step(.45,dice.z);
+      petal=mix(petal,vec3(1.,.42,.02),heart);
+      vec3 flower=mix(mix(vec3(.03,.16,.07),vec3(.13,.42,.15),dice.y),petal,cup);
+      float warm=smoothstep(.25,.85,turnover);
+      paint=mix(ice,flower*(1.+.3*strike.x),warm);
+      paint=mix(paint,mix(vec3(.11,.14,.36),flower*.25,warm),shade);
+      size=(.0135+.009*dice.z)*(1.+.9*shade);
+      p.xy+=shade*vec2(.018,-.022);
+      alpha=smoothstep(0.,.2,omen.x)*mix(.6,1.,here)*mix(1.,.55,shade)*(1.-smoothstep(.6,1.,go));
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 13,
+      code: `uniform float hush;\n${dreamGLSL}`,
+      fragment: 'gl_FragColor=vec4(paint*(1.06-.22*st.y),alpha*(1.-smoothstep(.62,1.,length(st))));',
+    }
+  );
+}
+
 export function woodchuck(models, seed, showTitle, edition) {
   const w = stage(models, seed, edition, {
     sky: 0xc3c3dc,
@@ -611,10 +670,12 @@ export function woodchuck(models, seed, showTitle, edition) {
   animal(w, rng, volumes, cue);
   cardinal(w, volumes, rng, cue);
   clearing(w, volumes);
+  thaw(w);
   w.point(0, 1.304, 1.873, 1.883, 0xffc78d, 0.713, 4.614);
   w.point(1, -0.623, 0.794, 2.671, 0xffb579, 0.391, 4.21);
   w.bloom = 0.083;
   w.exposure = 0.853;
+  w.perch = lane(w, { at: 0.17, tall: 0.136, side: 1, above: true });
   const write = titles(
     w,
     w.special

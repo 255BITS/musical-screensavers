@@ -1,7 +1,20 @@
 import { valley, winding, loom } from './encounters.js';
 import { attachHistory, history } from './history.js';
 import * as T from 'three';
-import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
+import { studio, backdrop, scatter, sheet, batch, additive, linePerch } from './stage.js';
+import { dreamGLSL, figures, omens } from './dream.js';
+
+// Sparks in front of a bright picture. Each one brings a dark margin, so a
+// figure stays clear of whatever is behind it.
+const margin = `
+    float r2=dot(st,st);
+    gl_FragColor=vec4(paint*exp(-r2*9.)*alpha,.34*alpha*exp(-r2*3.)*(1.-smoothstep(.7,1.,r2)));
+`;
+const overlay = {
+  blending: T.CustomBlending,
+  blendSrc: T.OneFactor,
+  blendDst: T.OneMinusSrcAlphaFactor,
+};
 
 export function silks(models, seed) {
   const w = studio(models, seed, 'silks', { bloom: 0.109, exposure: 0.77 });
@@ -27,10 +40,12 @@ export function silks(models, seed) {
   );
   // Per-knot steering with a continuous transverse vector. Fine threads
   // and passing sparks use the same cloth coordinates as the wide folds.
+  figures(w, ['dancer', 'butterfly']);
+  omens(w, { rest: 34, first: 17, rise: 2.2, hold: 9.4, fall: 2.6 });
   const { fold, wind, width, lift } = loom(w.design);
   w.uniforms.loom = { value: new T.Vector4(fold, wind, width, lift) };
   const silk = `
-    uniform vec4 loom;
+    uniform vec4 loom,omen;
     vec3 shuttle(float k,float x,float side){
       float t=.47*swift;
       float v=.5+.125*x;
@@ -127,6 +142,8 @@ export function silks(models, seed) {
     paint=ramp(sat(.52+.46*a+.21*D.z+.11*E.x+.168*movement.z));
     float path=bell(2.61*sin(x*1.3-1.224*swift+.42*id*2.39996));
     alpha=(.36+.13*A.x+.11*B.z)*(.87+.43*lightBand(idx)+.43*lightLevel.w*path);
+    // The cloth dims for the dancer.
+    alpha*=1.-.8*omen.x;
     if(loom.x==1.)alpha*=.86+.14*sin(st.x*pi);
     if(loom.x==2.)alpha*=smoothstep(.0,.23,st.x)*(1.-smoothstep(.84,1.,st.x));
   `,
@@ -187,9 +204,11 @@ export function silks(models, seed) {
         p.xy=turn(.62*loom.w+.091*sin(.235*swift)+.097*lean.y)*p.xy;
       }
     }
+    alpha*=1.-.72*omen.x;
   `,
     { code: silk, points: true }
   );
+  serpentine(w, silk);
   w.updates.push(() => {
     const v = w.movement.pose;
     if (fold === 1) {
@@ -213,6 +232,75 @@ export function silks(models, seed) {
   return w;
 }
 
+// The serpentine dance. At a peak of the music the sparks leave the cloth and
+// gather as a dancer who swings two lengths of silk. She winds herself into
+// them, and what opens out of the cocoon is a moth.
+function serpentine(w, silk) {
+  const dancer = scatter(
+    w,
+    9216,
+    `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float age=omen.y;
+      float wrap=smoothstep(6.4,7.5,age)*(1.-smoothstep(8.1,9.5,age));
+      float moth=smoothstep(7.3,8.,age);
+      vec2 q=dreamWalk(0,1,id,1.6*clock,moth);
+      // The wings are drawn four times, one inside the other, like threads.
+      q*=1.-.14*mod(floor(id/2048.),4.)*smoothstep(7.9,9.,age);
+      float hot=fract(id*.61803),lane=mod(id,8.),veil=lane<4.?1.:0.;
+      if(veil>0.&&moth<1.){
+        // Half of the sparks are silk: two lengths of four threads each. They
+        // leave her hands, one over her head and one round her feet, and a
+        // wave runs out along them.
+        float hand=mod(lane,2.),t=fract(floor(id/8.)*.61803),thread=(lane+4.*mod(floor(id/8.),2.))/7.;
+        float swing=sin(1.15*age+2.*hand),a=hand<.5?.96+(2.5+.45*swing)*t:-3.35+(3.35+.45*swing)*t;
+        float far=mix(hand<.5?.73:.47,.93,smoothstep(0.,.4,t))-(thread-.5)*.27*sqrt(max(0.,sin(pi*min(1.,t+.02))));
+        far+=t*(.05+.07*punch.x)*sin(11.*t-4.6*clock+3.*hand);
+        q=mix(far*vec2(cos(a),sin(a)),q,moth);
+      }
+      q+=(1.-moth)*.014*(vec2(hot,fract(id*.7548))-.5);
+      float r=length(q),a=atan(q.y,q.x);
+      // She sways from side to side, never so far that one sees her edge on.
+      float phi=.66*sin(1.15*age-.75*veil);
+      vec3 turning=vec3(q.x*cos(phi),q.y,q.x*sin(phi));
+      float beating=.15+.9*sq(.5+.5*sin(5.2*clock));
+      vec3 flying=vec3(q.x*cos(beating),q.y,abs(q.x)*sin(beating));
+      // Then the silk closes round her: twelve threads wind up a cocoon.
+      float wound=tau*floor(12.*hot)/12.+5.5*q.y+3.6*age;
+      float belly=.38*sqrt(max(0.,1.-1.24*q.y*q.y))*(1.+.12*punch.x);
+      vec3 cocoon=vec3(belly*cos(wound),.86*q.y,belly*sin(wound));
+      vec3 figure=mix(mix(turning,flying,moth),cocoon,wrap)*3.;
+      float gone=smoothstep(11.4,14.,age);
+      figure.y+=.12*sin(1.7*clock)*moth+3.1*gone*gone;
+      figure.xy=turn(.1*sin(.8*clock)+.24*gone)*figure.xy;
+      figure.z+=.6+3.*gone*gone;
+      // The sparks come out of the cloth itself.
+      float lag=.42*fract(id*.7548),here=smoothstep(lag,lag+.58,sat(age/2.6));
+      if(here<1.){
+        vec3 loose=fiber(mod(id,12.),fract(id*.08167+.073*swift)*8.-4.,1.2*fract(id*.387)-.6);
+        figure=mix(loose,figure,here);
+      }
+      p=figure;
+      vec3 tint=ramp(sat(.5+.48*sin(1.5*a+1.1*r-.8*clock)),0.);
+      paint=mix(mix(vec3(1.,.93,.86),tint*1.9,max(mix(veil,1.,moth),wrap)),vec3(1.),.12+.6*step(.93,hot));
+      paint*=1.-.45*wrap*(.5-.5*sin(wound));
+      size=(.03+.018*hot*hot)*(1.+1.4*glintHit.w*hot);
+      alpha=.72*omen.x*(.5+.5*here)*(.85+.15*sin(id+6.*clock));
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 9,
+      code: silk + dreamGLSL.replace('uniform vec4 omen;', ''),
+      fragment: margin,
+    }
+  );
+  Object.assign(dancer.material, overlay);
+}
+
 // A moving rose window. Work in folded polar coordinates so neighboring
 // facets share a seam. Each of the nested rings uses a separate band.
 export function prism(models, seed) {
@@ -220,6 +308,7 @@ export function prism(models, seed) {
   w.palette([0x0462df, 0x12ecbc, 0xffac25], [0x2456fb, 0xe62a84, 0xffcf35], [0x186ace, 0x831edf, 0x67e4ff]);
   const order = [6, 8, 9, 10, 12][Math.min(4, Math.floor((w.design[9] + 1) * 2.4999))];
   const rose = `
+    uniform vec4 omen;
     const float petals=${order}.;
     float angular(float a,float n){return abs(mod(a*n/tau+.5,1.)-.5)*tau/n;}
     mat2 rot(){return turn(.084*swift+.36*lens.w+.193*reverb.x+.041*tideOut.z);}
@@ -297,9 +386,16 @@ export function prism(models, seed) {
       float enamel=bell(5.3*sin(d*petals+.7*r+.41*soul.z));
       light+=mix(dye[2],dye[0],sat(.49+.48*soul.y))*crown*(.38+.58*enamel+.41*lightLevel.w);
       light*=1.-.53*smoothstep(.82,1.73,r);
+      // The window darkens for the birds. A beam of white light comes in from
+      // the left and ends at its heart.
+      light*=1.-.74*omen.x;
+      vec2 lance=xy-center();
+      float beam=smoothstep(0.,1.2,omen.y+.9*lance.x)*(1.-smoothstep(3.,4.2,omen.y))*step(.0001,omen.x);
+      light+=vec3(1.,.97,.9)*beam*(1.-smoothstep(-.06,.02,lance.x))*(1.1*bell(210.*lance.y)+.16*bell(24.*lance.y));
       return light;
     }`
   );
+  disperse(w, rose);
   scatter(
     w,
     7056,
@@ -318,6 +414,60 @@ export function prism(models, seed) {
   w.updates.push(() => w.view([0, 0, 10], [0, 0, 0], 39.8, 1));
   return w;
 }
+
+// White light falls apart. A beam strikes the heart of the rose and a white
+// swallow gathers there from the glitter. It is seven birds in one place, one
+// for each colour of the spectrum: they part, and fly round the window.
+function disperse(w, rose) {
+  figures(w, ['swallow']);
+  omens(w, { rest: 32, first: 16, rise: 1.8, hold: 9.4, fall: 2.4 });
+  const flock = scatter(
+    w,
+    11200,
+    `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float k=mod(id,7.),n=floor(id/7.),hot=fract(n*.61803);
+      // One spark in eight belongs to the trail and is where the bird was.
+      float late=mod(n,8.)<1.?.12+1.3*fract(n*.7548):0.;
+      float age=max(0.,omen.y-late);
+      float apart=smoothstep(3.2,4.9,age),ring=smoothstep(4.7,6.4,age),gone=smoothstep(10.6,13.4,age);
+      float b=tau*k/7.*smoothstep(3.1,4.3,age)+.34*max(0.,age-4.2);
+      float radius=.62*apart+1.6*gone*gone;
+      float heading=b+.5*pi*ring*(1.-smoothstep(10.2,11.4,age));
+      vec2 q=vec2(0.);
+      if(late==0.){
+        q=dream(0,latent(0,1.4629*n,1.9*clock));
+        // The beat of the wings: the span closes and the tips sweep back.
+        float beating=.5+.5*sin(7.4*clock+1.7*k*apart);
+        q=vec2(q.x*(.62+.38*beating),q.y-.26*q.x*q.x*(1.-beating));
+      }else q=.11*vec2(sin(id*7.1),cos(id*3.7));
+      vec2 fore=vec2(sin(heading),cos(heading)),wing=vec2(fore.y,-fore.x);
+      float scale=mix(.74,.31,apart)*(1.+.1*punch.x);
+      vec2 at=radius*vec2(1.18*sin(b),cos(b))+scale*(q.x*wing+q.y*fore);
+      at.y+=.035*sin(1.3*clock)*(1.-apart);
+      // It gathers from the dust on the wheels.
+      float lag=.5*fract(n*.387),here=smoothstep(lag,lag+.5,sat((omen.y-.5)/2.));
+      vec2 dust=(.35+1.1*fract(n*.1826))*vec2(cos(id*2.4),sin(id*2.4));
+      p=vec3((mix(dust,at,here)+center()*(1.-gone))*3.62,.4);
+      vec3 tone=.5+.5*cos(tau*(k/7.-.02+vec3(0.,.67,.33)));
+      paint=mix(tone*tone*1.7,vec3(1.),.1+.35*step(.94,hot));
+      size=mix(.04,.03,apart)*(.75+.7*hot);
+      // Seven overlapping birds are seven times as bright as one.
+      alpha=mix(.16,.8,apart)*omen.x*(late>0.?.6*sq(1.-late/1.5)*apart:1.);
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 9,
+      code: rose + dreamGLSL.replace('uniform vec4 omen;', ''),
+      fragment: margin,
+    }
+  );
+  Object.assign(flock.material, overlay);
+}
 export function ferro(models, seed) {
   const w = studio(models, seed, 'ferro', { bloom: 0.107, exposure: 0.869 });
   w.palette([0x1daafb, 0xae15de, 0xffc95a], [0x18ffe4, 0x1c5eff, 0xff442e], [0xff8a20, 0xef1762, 0x5587ff]);
@@ -333,6 +483,7 @@ export function ferro(models, seed) {
     }`
   );
   const chrome = `
+    uniform vec4 omen;
     vec3 polish(vec3 n,vec3 p,float glaze){
       vec3 v=normalize(cameraPosition-p),r=reflect(-v,n);
       float fresnel=pow(1.-sat(dot(n,v)),2.1);
@@ -403,6 +554,8 @@ export function ferro(models, seed) {
       float lobes=(.31+.21*mass.x)*shape+.21*f.w+.29*g.w+.163*h.y;
       lobes+=.18*wave*(.51+mass.y)+.21*lean.y*d.y*d.x;
       lobes+=.137*pull.x*shape+.29*pull.z*serration+.122*pull.y*(d.x*d.y-d.z);
+      // While the field shows, both poles bristle.
+      pulse+=.9*omen.x*pow(abs(d.y),5.);
       float radius=1.93+lobes+.089*pulse+(.17+.55*pulse+.13*movement.x+.32*mass.x)*serration;
       return radius*d*vec3(1.26+.13*movement.w,.96,1.06);
     }
@@ -452,11 +605,62 @@ export function ferro(models, seed) {
   `,
     { code: chrome }
   );
+  magnetosphere(w);
   w.updates.push(() => {
     const v = w.movement.pose;
     w.view([1.12 * v[4], 0.81 * v[5], 9.63 + 0.96 * v[6]], [0.48 * v[4], 0.27 * v[7], 0], 38.3, 1.18);
   });
   return w;
+}
+
+// The field that raises the spikes becomes visible. The network has learned
+// the field lines of a magnet in half a plane. Turned about the axis they
+// enclose the metal, and iron dust streams along them from pole to pole.
+function magnetosphere(w) {
+  figures(w, ['dipole']);
+  omens(w, { rest: 30, first: 16, rise: 2.4, hold: 7, fall: 2.6 });
+  scatter(
+    w,
+    16384,
+    `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      // Eight meridians share the learned rows evenly, so a line has no gaps.
+      float side=mod(id,8.),hot=fract(id*.61803);
+      vec2 q=dream(0,latent(0,floor(id/8.),3.2*clock));
+      float out_=sat(.5*(q.x+.95));
+      // They turn with the metal and flap on a kick.
+      float around=tau*side/8.+.3*swift;
+      float lag=.4*out_,here=smoothstep(lag,lag+.6,omen.x);
+      float reach=mix(1.6,4.8,here)*(1.+.05*punch.x*sin(3.*q.y+4.*clock));
+      vec3 v=vec3(out_*cos(around),q.y*.54,out_*sin(around))*reach;
+      v.xz+=(.05+.1*punch.y)*sin(vec2(2.,2.6)*v.y+2.*clock+side)*out_;
+      // Loose filings lie beside the line.
+      v+=.13*pow(hot,6.)*vec3(sin(id),cos(1.7*id),sin(2.3*id));
+      p=spinField(v);
+      // One pole is warm and one is cold. Light runs from the one to the other.
+      float run=.5+.5*sin(5.*q.y-5.*clock+side);
+      vec3 pole=mix(dye[0],dye[2],smoothstep(-.5,.5,q.y));
+      paint=mix(pole/max(.3,max(pole.r,max(pole.g,pole.b))),vec3(1.),.12+.4*run*run+.4*step(.95,hot))*1.3;
+      size=(.034+.026*hot*hot)*(1.+.5*run*run)*(1.+1.6*glintHit.x*hot);
+      alpha=.8*here*(.55+.45*smoothstep(1.,.3,out_))*(.7+.3*run);
+    }
+  `,
+    {
+      points: true,
+      order: 9,
+      code:
+        dreamGLSL +
+        `
+    vec3 spinField(vec3 v){
+      v.xz=turn(.136*swift+.37*lens.x+.24*reverb.x)*v.xz;
+      v.xy=turn(.15*swift+.39*lens.w)*v.xy;
+      return v;
+    }
+  `,
+    }
+  );
 }
 
 export function helix(models, seed) {
@@ -496,9 +700,11 @@ export function helix(models, seed) {
   const dna =
     history +
     `
-    uniform vec4 coil;
+    uniform vec4 coil,omen;
+    // The coil opens in the middle, as it does when a cell copies it.
+    float bubble(float v){return coil.x==0.?omen.x*bell(.37*v):0.;}
     float strand(float u,float z){
-      return coil.x==0.?falloff(u):mix(.28,.95,smoothstep(-1.96,1.14,z));
+      return coil.x==0.?falloff(u):mix(.28,.95,smoothstep(-1.96,1.14,z))*(coil.x==2.?1.-.35*omen.x:1.);
     }
     vec3 helix(float v,float side,float phase,float swell){
       // Both rails and every rung sample a common twist.
@@ -525,14 +731,17 @@ export function helix(models, seed) {
           axis=vec3(4.18*cos(a),y*sin(a),z*sin(a)+.44*cos(3.*a));
           deriv=vec3(-4.18*sin(a),y*cos(a),z*cos(a)-1.32*sin(3.*a));
         }else{
-          axis=vec3(4.36*sin(u),1.92*sin(2.*u),1.29*cos(u));
-          deriv=vec3(4.36*cos(u),3.84*cos(2.*u),-1.29*sin(u));
+          // The two loops open to make room for what grows in them.
+          float tall=1.92+.5*omen.x;
+          axis=vec3(4.36*sin(u),tall*sin(2.*u),1.29*cos(u));
+          deriv=vec3(4.36*cos(u),2.*tall*cos(2.*u),-1.29*sin(u));
         }
         vec3 across=normalize(vec3(-deriv.y,deriv.x,0.));
         vec3 along=normalize(cross(deriv,across));
         float pulse=bell(2.45*sin(u*2.-.74*swift-.38*tideOut.x));
         float angle=u*coil.y+.69*swift+.49*braid.w+.31*trace.y+phase+.49*wash.y+.34*tideIn.z+.153*punch.x*pulse;
         float r=.68+.076*braid.z+.061*trace.w+.19*swell+.128*movement.x+.221*pulse*mass.y;
+        r*=1.-(coil.x==2.?.5:.2)*omen.x;
         vec3 p=axis+r*side*(cos(angle)*across+sin(angle)*along);
         p.xy=turn(coil.z+.061*sin(.19*swift)+.134*reverb.x)*p.xy;
         p.yz=turn(.146*lens.w+.07*sin(.32*swift)+.138*lean.x)*p.yz;
@@ -544,8 +753,9 @@ export function helix(models, seed) {
       float front=bell(2.61*sin(.83*abs(v)-1.97*swift+.29*inflect.z));
       angle+=.28*lean.x+.39*front*mass.y+.148*punch.x*front;
       float radius=1.32+.27*twist.y+.17*wave.x+.23*movement.x+.31*swell+.34*front*(.36+mass.x);
-      vec3 p=vec3(v,radius*cos(angle)*side,radius*sin(angle)*side);
-      p.y+=.76*sin(.57*v-.38*swift)+.26*twist.z;
+      vec2 rail=mix(radius*vec2(cos(angle),sin(angle)),vec2(2.35,0.),bubble(v));
+      vec3 p=vec3(v,rail*side);
+      p.y+=(.76*sin(.57*v-.38*swift)+.26*twist.z)*(1.-.8*bubble(v));
       p.z+=1.36*cos(v*.42+.29*swift)+.27*wave.w;
       p.xy=turn(.36*lens.w+.146*sin(swift*.16)+.27*reverb.x)*p.xy;
       return p;
@@ -562,6 +772,7 @@ export function helix(models, seed) {
       return mix(ago(band,int(age)),ago(band,int(age)+1),fract(age));
     }
   `;
+  ancestry(w, dna);
   const strands = sheet(
     w,
     18,
@@ -605,6 +816,8 @@ export function helix(models, seed) {
     float spark=bell(10.*(side-.84*sin(swift*3.41+x+.44*B.y)));
     paint+=spark*.61*mix(dye[1],vec3(1.),punch.z);
     alpha=((.21+.56*a)*smoothstep(width-.14,width,r)+spark*(.43+.79*lightLevel.w))*strand(u,p.z);
+    // Unzipped: the rungs let go in the middle.
+    alpha*=1.-smoothstep(.1,.5,bubble(x));
   `,
     { code: dna, material: additive }
   );
@@ -654,6 +867,67 @@ export function helix(models, seed) {
   });
   return w;
 }
+
+// What the code is for. At a peak of the music dust leaves the rails and runs
+// through the ages: a shell, a fish, a dinosaur, a bird, and somebody who walks.
+// Each hands its sparks to the next, and on the way they fly a turn of the helix.
+function ancestry(w, dna) {
+  figures(w, ['whorl', 'carp', 'longneck', 'songbird', 'strider']);
+  omens(w, { rest: 36, first: 16, rise: 1.8, hold: 11.6, fall: 2.6 });
+  const kin = scatter(
+    w,
+    8192,
+    `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      bool eight=coil.x==2.;
+      // In a figure of eight the second loop is one age ahead.
+      float loop=eight?mod(id,2.):0.;
+      float age=clamp((omen.y-1.5)/2.5+loop,0.,3.999);
+      int form=int(age);
+      // One form lets go of its sparks, one after another, and the next takes
+      // them. Between two forms a spark flies a turn of a helix.
+      float wait=.22*fract(id*.7548777),change=smoothstep(.56+wait,.78+wait,fract(age));
+      vec2 q=dreamMix(form,form+1,latent(change<.5?form:form+1,id,1.5*clock),step(.5,change));
+      // They all swim, tread, fly or walk to the right.
+      float upright=smoothstep(3.6,3.9,age);
+      q.y+=(1.-upright)*(float(form)+step(.5,change)==1.?.045:.018)*sin(4.4*q.x-4.6*clock)*(1.1-.7*q.x);
+      // A step: legs and arms close and open again.
+      float stride=mix(1.,.45+.55*abs(cos(2.9*clock)),upright),limb=q.y<0.?0.:sign(q.x)*min(abs(q.x),.13);
+      q.x=limb+(q.x-limb)*mix(1.,stride,q.y<0.?smoothstep(0.,-.25,q.y):1.);
+      q.y+=.05*upright*(1.-stride);
+      float loose=sin(pi*change);
+      q=turn(1.1*loose*(mod(id,2.)*2.-1.))*q*(1.+.3*loose*sin(id*3.1));
+      // Their outline is a helix as well: two strands wind round each other.
+      float side=mod(floor(id*.5),2.)*2.-1.,r=length(q);
+      float twist=23.*atan(q.y,q.x)+15.*r-2.6*clock,near=side*cos(twist);
+      q+=q/max(.1,r)*side*.034*sin(twist)*(1.+1.4*loose);
+      float scale=eight?1.16:coil.x==1.?1.7:1.85;
+      vec2 centre=eight?vec2(loop*2.-1.,0.)*2.7:vec2(0.);
+      centre+=vec2(.12*sin(.7*clock),.08*sin(1.1*clock));
+      vec3 figure=vec3(turn(eight?coil.z:0.)*centre+q*scale,.35+.2*sin(id));
+      float spot=fract(id*.61803),lag=.5*fract(id*.7548);
+      float here=smoothstep(lag,lag+.5,omen.x);
+      p=figure;
+      if(here<1.){
+        float x=20.*spot-10.;
+        p=mix(helix(x,side,0.,swelling(x))+.16*E.xyz,figure,here);
+      }
+      p.z+=.9*sin(pi*here)*sin(id);
+      // Two strands, two colours. New life is white for a moment.
+      float hot=fract(id*.38197);
+      paint=mix(dye[0],dye[2],step(0.,side))*(1.25+.4*near);
+      paint=mix(paint,vec3(1.),.08+.3*loose+.45*step(.95,hot));
+      size=(.034+.02*hot*hot)*(1.+.25*near)*(1.+1.5*glintHit.z*hot);
+      alpha=.8*omen.x*(.6+.4*here)*(.75+.25*near)*(1.-.35*loose);
+    }
+  `,
+    { points: true, glow: false, order: 9, code: dna + dreamGLSL.replace('uniform vec4 omen;', ''), fragment: margin }
+  );
+  Object.assign(kin.material, overlay);
+}
+
 export function terrain(models, seed) {
   const w = studio(models, seed, 'terrain', { bloom: 0.152 });
   attachHistory(w);
@@ -845,6 +1119,9 @@ export function terrain(models, seed) {
   `,
     { code: ridge }
   );
+  cruise(w, ridge);
+  // The title is a range of hills on the horizon, in front of the sun.
+  w.perch = linePerch([-18, -2.2, -20], [18, -2.2, -20], [0, 5.4, 0]);
   w.updates.push(() => {
     const v = w.movement.pose;
     w.view(
@@ -855,4 +1132,113 @@ export function terrain(models, seed) {
     );
   });
   return w;
+}
+
+// Night drive. Palms grow out of the ridge on both sides of the sun, and a
+// low sports car crosses the land in front of it. The road is the music: both
+// axles stand on the height of the ridge below them.
+function cruise(w, ridge) {
+  figures(w, ['coupe', 'palmtree']);
+  omens(w, { rest: 34, first: 18, rise: 2, hold: 8, fall: 2.4 });
+  const drive = scatter(
+    w,
+    14000,
+    `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float age=omen.y,hot=fract(id*.61803),rnd=fract(id*.7548777);
+      if(idx<4500){
+        // Three black palms. They stand clear of the sun and bend in the wind
+        // that the car draws behind it.
+        float k=mod(id,3.),n=floor(id/3.),deep=k==1.?-13.:-10.5;
+        float x=horizon.x*(9.7-deep)+(k==0.?-4.9:k==1.?-9.6:5.3);
+        vec2 q=dream(1,latent(1,n*1.3653,.5*clock));
+        float up=.5+.5*q.y,grown=smoothstep(.35*k,.35*k+1.7,age)*(1.-smoothstep(10.4,12.2,age+.25*k));
+        float draught=bell(.22*(x-road(age)+2.6));
+        q.x=q.x*(k==2.?-1.:1.)+up*up*(.05*sin(1.1*clock+k)+.24*draught+.03*punch.x);
+        q.y+=.05*up*sin(2.3*clock+5.*q.x)*step(.3,q.y);
+        float tall=k==0.?4.3:k==1.?3.4:3.7;
+        p=vec3(x+q.x*tall*grown,ground(x-.2*tall,deep)-.5+(q.y+.96)*tall*grown,deep);
+        // Night in the leaves, and the light of the sun along some of them.
+        float lit=step(.86,hot)*step(.2,q.y);
+        paint=mix(vec3(.01,.004,.03),mix(dye[2],vec3(1.,.8,.5),.35),lit);
+        size=mix(q.y>.2?.1:.15,.055,lit);
+        alpha=mix(2.3,1.1,lit)*smoothstep(.1,.35,grown);
+      }else{
+        float x=road(age),near=-3.2,big=2.65;
+        float back=ground(x-.57*big,near),front=ground(x+.56*big,near);
+        // On a kick the nose comes up.
+        vec2 axle=vec2(1.13*big,front-back);
+        vec2 ahead=normalize(axle),above=vec2(-ahead.y,ahead.x);
+        float lift=.05*punch.x+.012*sin(9.*clock);
+        vec2 q;
+        vec3 metal=mix(dye[0]/max(.3,max(dye[0].r,max(dye[0].g,dye[0].b))),vec3(1.),.45)*1.2;
+        size=.034+.022*hot*hot;
+        alpha=.85;
+        if(idx<6200){
+          // The body is dark, or the ridges would shine through it.
+          q=dream(0,latent(0,id*1.2047,.3*clock))*vec2(.95,.86);
+          q.y=mix(q.y,-.06,rnd);
+          paint=vec3(.004,.002,.012);size=.2;alpha=1.7;
+          if(length(q-vec2(q.x<0.?-.57:.56,-.2))<.17)alpha=0.;
+        }else if(idx<10400){
+          q=dream(0,latent(0,id*.4876,.8*clock));
+          paint=mix(metal,vec3(1.,.88,.66)*1.25,max(step(.95,hot),smoothstep(-.02,.22,q.y)));
+        }else if(idx<11600){
+          // Window, door, fins and wing.
+          int k=int(mod(id,12.));
+          vec4 a=k<2?vec4(-.33,.13,-.18,.27):k<4?vec4(-.18,.27,0.,.27):k<6?vec4(0.,.27,.32,.1):k<7?vec4(-.33,.13,.32,.1):
+            k<8?vec4(-.06,.27,-.06,-.19):k<9?vec4(-.34,.02,-.11,.02):k<10?vec4(-.35,-.08,-.11,-.08):
+            vec4(-1.,.27,-.7,.29);
+          if(k==11&&rnd<.4)a=vec4(-.88,.27,-.84,.13);
+          q=mix(a.xy,a.zw,fract(floor(id/12.)*.61803+rnd));
+          paint=k<7?vec3(1.,.88,.66)*.95:metal*.9;size=.034;alpha=.75;
+        }else if(idx<12900){
+          // The wheels roll exactly as far as the car drives.
+          float five=floor(mod(id,30.)/6.),spin=-x/(.155*big),t=sqrt(rnd);
+          vec2 hub=vec2(mod(id,2.)<1.?-.57:.56,-.2);
+          float turned=mod(id,3.)<1.?spin+tau*(five+.13*(hot-.5))/5.:tau*hot;
+          float far=mod(id,3.)<1.?.115*t:mod(id,3.)<2.?.155:.118;
+          q=hub+far*vec2(cos(turned),sin(turned));
+          lift=0.;
+          paint=mod(id,3.)<2.&&mod(id,3.)>=1.?metal:vec3(1.,.95,.9);
+          size=.032;alpha=.8;
+        }else if(idx<13500){
+          // Headlights reach ahead of it.
+          float t=fract(hot+.6*clock);
+          q=vec2(.98+1.5*t,-.09-.1*t+.34*t*(rnd-.5));
+          paint=vec3(1.,.93,.72);size=.05+.05*t;alpha=.62*sq(1.-t);
+        }else{
+          // Its tail lights stay behind in the air.
+          float t=hot*hot,line=mod(id,3.);
+          q=vec2(-1.-2.3*t,.09-.045*line+.02*t*sin(9.*t+5.*clock+line));
+          paint=mix(vec3(1.,.05,.12),dye[2],.45*t)*1.8;size=.045;alpha=.9*(1.-t);
+        }
+        vec2 v=big*(ahead*(q.x+.005)+above*(q.y+.355))+vec2(0.,lift*big);
+        p=vec3(x+v.x,.5*(front+back)+.06+v.y,near+.004*mod(id,20.));
+        alpha*=min(1.,2.*omen.x);
+      }
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 9,
+      code:
+        ridge +
+        'uniform vec4 horizon;' +
+        dreamGLSL +
+        `
+    // It comes in fast, takes its time in front of the sun, and is gone.
+    float road(float age){float u=age/6.2-1.;return 14.5*u*(.42+.58*u*u);}
+    float ground(float x,float z){
+      float age=(5.41-z)/27.,wide=17.1+29.3*age,e;
+      return .5*(mountain(clamp((x-.5)/wide+.5,0.,1.),age,e).y+mountain(clamp((x+.5)/wide+.5,0.,1.),age,e).y);
+    }
+  `,
+      fragment: margin,
+    }
+  );
+  Object.assign(drive.material, overlay);
 }

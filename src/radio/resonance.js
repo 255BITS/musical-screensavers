@@ -2,12 +2,15 @@ import * as T from 'three';
 import { studio, backdrop, sheet, scatter, batch, additive } from './stage.js';
 import { modes, resonators } from './encounters.js';
 import { normals } from './ocean.js';
+import { dreamGLSL, figures, omens } from './dream.js';
 
 // Chladni modes on a hexagonal bed of beads. The rows are buried in
 // darkness beyond the focal region. Near the camera each bead occupies
 // four vertices and writes the depth of its curved surface.
 export function cymatics(models, seed) {
   const w = studio(models, seed, 'cymatics', { bloom: 0.103, exposure: 0.988 });
+  figures(w, ['nodal', 'violin']);
+  omens(w, { rest: 38, first: 13, rise: 2.2, hold: 9.5, fall: 2.6 });
   w.palette(
     [0x152375, 0x19cedf, 0xff9676],
     [0x1c0969, 0xd63aa9, 0xffc44e],
@@ -130,7 +133,123 @@ export function cymatics(models, seed) {
       1.12
     );
   });
+  violin(w);
   return w;
+}
+
+// Chladni bowed the edge of his plates with a violin bow. At a peak the
+// beads leap off this plate into a nodal flower, and the flower becomes the
+// instrument itself. The outline and the neck are learned; the scene fills it,
+// strings it, and draws a bow over it.
+function violin(w) {
+  const pose = /* glsl */ `
+    vec3 hung(vec2 q,float near){
+      vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+      vec3 up=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+      vec3 toward=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+      q=turn(.2+.06*sin(.6*clock))*q*1.85;
+      return toward*(3.+near)+right*q.x+up*(q.y+.1+.05*sin(1.1*clock));
+    }
+  `;
+  // It stands clear of the plate behind it.
+  sheet(w, 1, 1, 1, 'p=omen.x<=0.?vec3(0.,0.,99.):hung(position.xy*vec2(2.1,2.6),-.6);', {
+    code: dreamGLSL + pose,
+    fragmentCode: 'uniform vec4 omen;',
+    order: 5,
+    material: { transparent: true, depthWrite: false },
+    fragment: `
+    float r=length(st-.5)*2.;
+    gl_FragColor=vec4(.003,.004,.014,.74*omen.x*(1.-smoothstep(.3,1.,r)));
+  `,
+  });
+  scatter(
+    w,
+    5200,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float hot=fract(id*.61803), t=fract(id*.7548), n=float(idx%400);
+      // Beads are painted in this order, so the bow comes last.
+      int part=idx/400;
+      float turnover=smoothstep(2.6,4.8,omen.y);
+      vec2 flower=dream(0,latent(0,id*.47,.9*clock))*(.92+.07*sin(3.*clock));
+      vec2 q; float bright=0., near=0., small=1., wood=0.;
+      if(part<5){
+        // The belly, filled between the learned edges.
+        float y=mix(-.95,.13,t);
+        float upper=.3*pow(max(0.,1.-sq((y+.03)/.175)),.35), lower=.385*pow(max(0.,1.-sq((y+.69)/.275)),.4);
+        float wide=max(max(upper,lower),y<-.08&&y>-.55?.14:0.);
+        float across=2.*hot-1.;
+        q=vec2(wide*across,y);
+        // Maple: long grain with a flame across it, and darker to the edge.
+        wood=.62+.24*sin(46.*q.x+2.*sin(5.*y))*cos(9.*y)-.4*pow(abs(across),3.);
+      }else if(part<8){
+        // Rib, neck and scroll come from the generator.
+        // Few beads, so they are spread over all 2048 learned rows.
+        q=dream(1,latent(1,id*2.567,.4*clock));
+        bool neck=q.y>.17||abs(q.x)<.07&&q.y>-.24;
+        if(part==7){
+          // Plain beads make the neck solid.
+          neck=true;
+          q=vec2((hot-.5)*mix(.095,.07,t),mix(-.2,.7,t));
+        }
+        wood=neck?.5:1.2;
+        near=neck?.12:.07;
+      }else if(part<9){
+        // Two f holes, which stay dark.
+        float side=mod(n,2.)*2.-1.;
+        q=vec2(side*(mix(.1,.2,t)+.024*sin(2.*pi*t)),mix(-.32,-.64,t));
+        if(hot<.36)q=vec2(side*(hot<.18?.122:.178),hot<.18?-.335:-.625)+.014*vec2(cos(id),sin(id));
+        wood=-1.;near=.1;small=.75;
+      }else if(part<11){
+        // Four strings between the tailpiece and the pegs.
+        float k=mod(n,4.);
+        float loud=beat(int(k)*3)+.5*beat(int(k)*3+1);
+        q=vec2(mix(.062,.028,t)*(k-1.5)/1.5,mix(-.74,.7,t));
+        q.x+=(.005+.04*loud)*sin(pi*t*(1.+k))*sin((29.+7.*k)*clock);
+        bright=.7+.9*loud;near=.2;small=.44;
+      }else{
+        // The bow: a stick, a ribbon of hair and the frog.
+        float stroke=.36*sin(1.25*clock+.4*sin(.7*clock));
+        bool stick=hot<.5;
+        q=vec2(mix(-.9,.9,t),stick?.075+.045*sin(pi*t):0.);
+        if(hot>.92)q=vec2(-.84+.07*fract(id*.31),.07*fract(id*.569));
+        q=turn(-.24)*(q+vec2(stroke,0.))+vec2(0.,-.26);
+        bright=stick?.25:.8;near=.32;small=stick?.8:.62;
+      }
+      float into=smoothstep(.45*hot,.45*hot+.55,turnover);
+      q=mix(flower,q,into);
+      vec3 shown=hung(q,near*into);
+      // Beads jump from the plate in arcs, and rain back on it.
+      float a=id*2.39996, r=4.6*sqrt(fract(id*.7548+.17));
+      vec3 plate=vec3(r*cos(a),.4+.5*sin(2.*r),r*sin(a));
+      float go=smoothstep(.45*hot,.45*hot+.55,omen.x);
+      p=mix(plate,shown,go)+vec3(0.,1.3*sin(pi*go)*(.3+hot),0.);
+      size=(.033+.009*hot)*mix(1.,small,into)*smoothstep(0.,.12,omen.x);
+      size*=1.+.3*punch.y*step(.7,hot);
+      vec3 varnish=mix(dye[1]*.5,dye[2]*mix(dye[2],vec3(1.),.35),sat(.4+.55*wood));
+      varnish=wood<0.?vec3(.012,.008,.02):varnish*(.62+.6*wood);
+      vec3 played=part<9?varnish:mix(dye[2],vec3(1.),.45)*(.6+bright);
+      paint=mix(mix(dye[1],dye[2],.4+.5*hot)*1.2,played,into);
+      alpha=1.;
+    }
+  `,
+    {
+      glow: false,
+      order: 6,
+      code: dreamGLSL + pose,
+      // The same beads as those on the plate, under the same lamp.
+      fragment: /* glsl */ `
+    float r2=dot(st,st);
+    if(r2>=1.||alpha<=0.)discard;
+    vec3 n=vec3(st,sqrt(1.-r2));
+    float sun=clamp(dot(n,vec3(-.43,.72,.54)),0.,1.);
+    float glint=exp(-130.*dot(n.xy-vec2(-.29,.41),n.xy-vec2(-.29,.41)));
+    vec3 c=paint*(.12+.95*sun*sun+.2*(1.-n.z))+vec3(1.,.97,.9)*.7*glint*dot(paint,vec3(.33));
+    gl_FragColor=vec4(c,smoothstep(1.,.86,r2));
+  `,
+    }
+  );
 }
 
 // Twelve tuned resonators form an arc in the gallery. The same electrode
@@ -229,6 +348,8 @@ function lathe() {
 
 export function tesla(models, seed) {
   const w = studio(models, seed, 'tesla', { bloom: 0.181, exposure: 0.955 });
+  figures(w, ['catsit', 'cathead']);
+  omens(w, { rest: 38, first: 13, rise: 1.5, hold: 9.5, fall: 1.8 });
   w.palette(
     [0x7c41ff, 0x29a9ff, 0xb8f9ff],
     [0xe82478, 0xff6838, 0xffefad],
@@ -459,5 +580,87 @@ export function tesla(models, seed) {
       1.28
     );
   });
+  macak(w);
   return w;
+}
+
+// As a boy Tesla stroked his cat in the dark, saw its back become a sheet of
+// light, and asked whether nature was a giant cat. At a peak the arc gathers
+// on top of the nearer coil and sits there: fur on end, tail over the edge,
+// eyes on the room. Body and head are generators and carry a fast current.
+function macak(w) {
+  scatter(
+    w,
+    12100,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      int seat=resonators.y>0.?1:0;
+      float away=seat==1?-1.:1.;
+      float hot=fract(id*.61803), n=floor(id/11.);
+      int part=idx%11;
+      // Lightning is redrawn fourteen times a second.
+      float frame=floor(14.*clock);
+      vec2 jitter=vec2(hash21(vec2(id,frame)),hash21(vec2(frame,id+7.)))-.5;
+      vec2 q; float lit=0., live=1.;
+      vec2 heart=vec2(0.,.62);
+      if(part<5){
+        q=dream(0,latent(0,id*.31,7.*clock))*vec2(.66,.62)+vec2(0.,.585);
+        lit=.16;
+      }
+      else if(part<8){
+        q=dream(1,latent(1,id*.33,4.*clock));
+        // Eyes: they glow, look about and shut now and then.
+        float eye=step(length((vec2(abs(q.x),q.y)-vec2(.32,.14))/vec2(.24,.24)),1.);
+        float blink=smoothstep(.93,.97,sin(.83*clock+salt))+smoothstep(.985,.995,sin(2.1*clock));
+        q.y=mix(q.y,.14,eye*sat(blink));
+        q.x+=.1*sin(.47*clock)*step(length(q),.62);
+        lit=eye;
+        // One ear turns to a sudden sound.
+        q.x+=.12*punch.z*step(.62,q.y)*step(0.,q.x);
+        q=turn(.12*sin(.53*clock))*q*.44+vec2(.03*sin(.47*clock),1.42);
+        heart=vec2(0.,1.36);
+      }else if(part<10){
+        // The tail hangs over the rim of the coil and curls at its tip.
+        float t=fract(id*.7548), sway=.5*sin(1.05*clock)+.3*sin(.6*clock), bend=0.;
+        q=vec2(.36,.06);
+        // Follow the bend from the root. Eight steps are smooth enough here.
+        for(int i=0;i<9;i++){
+          float k=min(1.,(float(i)+.5)/8.)*t;
+          bend=-.1-1.75*smoothstep(0.,.42,k)+(2.3+.7*sway)*smoothstep(.5,1.,k);
+          if(i<8)q+=vec2(cos(bend),sin(bend))*1.25*t/8.;
+        }
+        q+=(hot-.5)*.12*(1.-.35*t)*vec2(-sin(bend),cos(bend));
+        q.x*=away;
+        heart=q;
+        lit=.5*bell(9.*(t-fract(.7*clock)));
+      }else{
+        // It feeds on the terminal: threads of light run up into the paws.
+        float t=fract(id*.7548), k=mod(n,5.)-2.;
+        q=vec2(k*.16*(.4+.6*t),-.28+.34*t)+vec2(.16*(noise(vec2(5.*t+k,frame))-.5),0.);
+        heart=q; live=step(.35,hash21(vec2(k,frame)));
+      }
+      // A third of the body and the head is a mist of gas inside the outline.
+      float gas=part<8&&lit<.5?step(fract(id*.4142),.36):0.;
+      q=mix(q,heart+(q-heart)*sqrt(fract(id*.7548)),gas);
+      // Every hair stands on end, and further on a beat.
+      vec2 out_=(q-heart)/max(.12,length(q-heart));
+      float hair=pow(fract(id*.1913),7.)*(1.-lit)*(1.-gas);
+      q+=out_*hair*(.1+.3*punch.x+.16*glintHit.w)+jitter*(.012+.03*punch.w);
+      vec3 base=onTower(seat,vec3(0.,3.05,0.));
+      float s=1.04*heightAt(seat);
+      vec3 shown=base+vec3(q*s,.34);
+      // The tail falls in front of the metal.
+      if(part>7&&part<10)shown.z+=.72*s*smoothstep(0.,.3,fract(id*.7548));
+      // It comes down the arc and leaves by it.
+      float go=smoothstep(.55*hot,.55*hot+.45,omen.x);
+      vec3 arc=discharge(omen.y<5.?(seat==1?hot:1.-hot):fract(hot+omen.y),0);
+      p=mix(arc,shown,go)+(1.-go)*vec3(jitter,0.)*.5;
+      size=(.0085+.0095*hot*hot)*(1.+1.1*lit)*(1.+glintHit.w)*(1.+2.2*gas);
+      paint=mix(mix(dye[1],dye[2],.35+.5*hot),vec3(1.),(.18+.5*lit)*(1.-gas));
+      alpha=live*mix(1.,.3+.25*mass.y,gas)*(.42+.58*go)*(.55+.45*hash21(vec2(frame,id)))*(1.-.75*hair);
+    }
+  `,
+    { points: true, order: 6, code: dreamGLSL + wire }
+  );
 }

@@ -39,7 +39,7 @@ try {
     const path = new URL(route.request().url()).pathname.slice(1);
     if (!path)
       return route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><body><canvas></canvas>' });
-    if (!/^[a-z]+\.js$/.test(path) && path !== 'alphabets.bin') return route.abort();
+    if (!/^(cast\/)?[a-z]+\.js$/.test(path) && path !== 'alphabets.bin') return route.abort();
     const data = await readFile((path.endsWith('bin') ? 'models/letterpress/' : 'src/transport/') + path);
     return route.fulfill({
       contentType: path.endsWith('bin') ? 'application/octet-stream' : 'text/javascript',

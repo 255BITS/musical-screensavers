@@ -1,6 +1,7 @@
 import { bloom } from './lighting.js';
 import { contacts } from './shadows.js';
-import { world } from './world.js';
+import { world, uniform } from './world.js';
+import { wonder } from './illumination.js';
 import {
   Parts,
   wood,
@@ -16,15 +17,17 @@ import {
   knit,
   star,
   parcel,
+  vec,
 } from './craft.js';
 import { fir, forest, garland } from './greens.js';
 import { chalet } from './village.js';
 import { sky, peaks, snowfall } from './weather.js';
-import { mix, TAU } from './random.js';
+import { clamp, mix, smooth, TAU } from './random.js';
 import { mantel, candle } from './mantel.js';
 import { dozing } from './cat.js';
 import { nightcap } from './holidays/nightcap.js';
 import { plume } from './plume.js';
+import { linePerch } from './radio/stage.js';
 
 const dark = wood(0x42202a),
   beam = wood(0x643220);
@@ -216,6 +219,92 @@ function cocoa(w, b) {
   w.point(9, x - 0.328, 1.291, z - 0.36, CANDLE, 1.437, 2.389);
 }
 
+// While the cat sleeps, embers rise from the fire and show what it dreams of:
+// a fish, which turns into a mouse, which gets away.
+function dream(w, mark, asleep) {
+  wonder(
+    w,
+    ['dreamfish', 'dreammouse'],
+    /* glsl */ `
+    float lag=.4*fract(id*.7548);
+    float here=ramp(lag,lag+.6,omen.x);
+    float turnover=ramp(4.6,6.8,omen.y);
+    vec2 q=dreamWalk(0,1,id,.5*clock,turnover);
+    // The fish beats its tail. The mouse trembles, then runs.
+    q.y+=(1.-turnover)*.09*sin(3.4*q.x-5.*clock)*(.9-q.x);
+    q.y+=turnover*.03*abs(sin(9.*clock));
+    float run=ramp(9.6,12.6,omen.y);
+    float s=.6;
+    vec3 at=vec3(.78+q.x*s+1.5*run*run,1.78+q.y*s+.035*sin(1.1*clock),1.75);
+    // Three small bubbles lead from the sleeping head up to it.
+    float k=mod(id,26.);
+    if(k<3.){
+      float a=id*2.4;
+      vec2 c=k<1.?vec2(-.16,.96):k<2.?vec2(-.05,1.13):vec2(.12,1.35);
+      at=vec3(c+(.032+.024*k)*vec2(cos(a),sin(a)),1.95);
+      here*=ramp(.1+.2*k,.4+.2*k,omen.y*.5);
+    }
+    vec3 fire=vec3(hearthAt+.7*sin(id*1.7),.62+.5*fract(id*.31),.25);
+    vec3 rise=mix(fire,at,here);
+    rise.xy+=vec2(.22*sin(id+3.*here),.5)*sin(3.1416*here);
+    vec3 off=at+vec3(.3*sin(id),.35+.5*fract(id*.41),0.);
+    p=omen.y>6.?mix(off,at,here):rise;
+    float hot=fract(id*.61803);
+    size=.0145*(.65+.9*hot*hot);
+    tint=mix(vec3(1.,.42,.08),vec3(1.,.76,.32),hot)*(1.1+1.5*step(.9,hot));
+    alpha=.7*here*(1.-run*.7)*slumber*(.72+.28*sin(id+5.*clock));
+  `,
+    {
+      count: 4400,
+      code: 'uniform float slumber,hearthAt;',
+      extra: { slumber: asleep, hearthAt: uniform(mark) },
+      ready: () => asleep.value > 0.9,
+      rest: 40,
+      first: 10,
+      rise: 2.2,
+      hold: 8,
+      fall: 2.4,
+    }
+  );
+}
+
+// A song title stands on the front edge of the mantelpiece. When the camera
+// leans in to the cat, the mantel leaves the picture. The words then slide down
+// the chimney breast and draw together, just enough to stay in it.
+function shelf(w, mark) {
+  const edge = linePerch([mark - 2.3, 2.805, 0.5], [mark + 2.3, 2.805, 0.5], [0, 0.9, 0]);
+  const left = vec(),
+    right = vec(),
+    top = vec();
+  return (k) => {
+    left.copy(edge(0)[0]).project(w.camera);
+    top.copy(edge(0)[1]).project(w.camera);
+    right.copy(edge(1)[0]).project(w.camera);
+    const half = (right.x - left.x) / 2,
+      x = (right.x + left.x) / 2,
+      y = (right.y + left.y) / 2;
+    const fit = Math.min(1, 0.68 / Math.max(0.01, half));
+    const room = 0.94 - half * fit;
+    // Near the cat a short name stays small enough to leave its face free.
+    const tall = fit * (top.y - left.y);
+    const squash = mix(1, Math.min(1, 0.28 / tall), smooth(0.3, 0.8, y));
+    // Two rows and their flames reach this far above the edge.
+    const roof = 0.97 - 1.7 * tall * squash - 0.5 * fit * Math.abs(left.y - right.y);
+    const place = [x, y, clamp(x, -room, room), Math.min(y, roof)];
+    const ends = edge(k);
+    for (const v of ends) {
+      v.project(w.camera);
+      v.x = place[2] + fit * (v.x - place[0]);
+      v.y = place[3] + fit * (v.y - place[1]);
+    }
+    const [foot, head] = ends;
+    head.x = foot.x + squash * (head.x - foot.x);
+    head.y = foot.y + squash * (head.y - foot.y);
+    for (const v of ends) v.unproject(w.camera);
+    return ends;
+  };
+}
+
 export function hearth(models, seed, _showTitle, edition) {
   const w = world(models, {
     seed,
@@ -277,9 +366,13 @@ export function hearth(models, seed, _showTitle, edition) {
   w.exposure = 0.844;
   w.focus = 8.11;
   w.aperture = 1.861;
+  w.perch = shelf(w, mark);
+  const asleep = uniform(1);
+  dream(w, mark, asleep);
   const phase = Math.PI * w.director[0] + w.director[1];
   w.updates.push((t) => {
     const view = w.take.shot;
+    asleep.value = 1 - smooth(0.05, 0.45, Math.max(w.catState.focus, w.catState.eyes));
     const p = phase + t * 0.122,
       z = 8.97 + 0.546 * cos(p * 0.91);
     const cat = w.catState;

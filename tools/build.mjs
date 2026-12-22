@@ -19,6 +19,11 @@ import { seasonalModels } from '../src/holidays/catalog.js';
 const files = {},
   quillFiles = {},
   scales = {};
+// Drawn in training/figures, used by scenes through src/radio/dream.js.
+const figures = (await readdir('models/figures').catch(() => []))
+  .filter((f) => f.endsWith('.pgn'))
+  .map((f) => f.slice(0, -4))
+  .sort();
 for (const name of [
   'crystal',
   'star',
@@ -64,10 +69,11 @@ for (const name of [
   'counterpoint',
   'calligraphy',
   ...pens,
+  ...figures,
 ]) {
   if (Object.hasOwn(files, name) || Object.hasOwn(quillFiles, name))
     throw Error('More than one generator uses the name ' + name);
-  const path = 'models/' + name;
+  const path = (figures.includes(name) ? 'models/figures/' : 'models/') + name;
   const bytes = await readFile(path + '.pgn').catch((e) => {
     if (process.argv.includes('--working') && e.code === 'ENOENT') return null;
     throw e;
@@ -129,6 +135,10 @@ if (!qa)
     delete quillFiles[name];
   }
 const quillTables = checkedGroup(quillFiles);
+// The player's host installs these in a release. QA carries them inside.
+async function sidecar(path) {
+  return JSON.stringify(qa ? (await readFile(path)).toString('base64') : '');
+}
 const result = await build({
   entryPoints: ['src/main.js'],
   plugins: [
@@ -191,9 +201,9 @@ const result = await build({
     MIDWINTER_QUILLS: qa ? JSON.stringify(quillTables) : 'tables.quills',
     MIDWINTER_MARKS: qa ? JSON.stringify(markTables) : 'tables.marks',
     MIDWINTER_QA: String(qa),
-    MIDWINTER_ALPHABET: JSON.stringify(
-      qa ? (await readFile('models/letterpress/alphabets.bin')).toString('base64') : ''
-    ),
+    MIDWINTER_ALPHABET: await sidecar('models/letterpress/alphabets.bin'),
+    MIDWINTER_FACES: await sidecar('models/faces/faces.bin'),
+    MIDWINTER_GRAFTS: await sidecar(process.env.GRAFTS || 'models/grafts/grafts.bin'),
   },
 });
 const digest = (script) => "'sha256-" + createHash('sha256').update(script).digest('base64') + "'";

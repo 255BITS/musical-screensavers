@@ -5,6 +5,7 @@ import { studio, sheet, scatter } from './stage.js';
 import { water, eye, pigment, normals, globe } from './ocean.js';
 import { visitors, pursuit } from './encounters.js';
 import { seaAngels, coat } from './sea-angels.js';
+import { dreamGLSL, figures, omens } from './dream.js';
 
 const knots = 97;
 // The model stores the arms in mirrored pairs. Play in the order
@@ -115,13 +116,113 @@ void frame(int arm,float u,float roll){
   vec4 a=fetchArm(arm*2,u),b=fetchArm(arm*2+1,u);
   base=a.xyz; r=a.w;
   axis=normalize(b.xyz);
-  vec3 n=normalize(vec3(-axis.y,axis.x,0.));
+  // An arm that points straight at the camera has no sideways of its own.
+  vec3 n=normalize(vec3(-axis.y,axis.x+1e-6,0.));
   vec3 v=cross(axis,n);
   float t=roll+b.w;
   up=n*sin(t)+v*cos(t);
   side=n*cos(t)-v*sin(t);
 }
 `;
+
+// Startled by a peak in the music, the octopus squirts ink and leaves a ghost
+// of itself in the water: the cloud curls up, finds the shape of an octopus
+// (training/figures/decoy.py), opens two eyes, and thins out again.
+function ghost(w, guest) {
+  figures(w, ['decoy']);
+  omens(w, { rest: 32, first: 17, rise: 1.3, hold: 8.2, fall: 3.2 });
+  // The free side of the frame, away from the sea angels.
+  const side = guest.count ? -guest.side : 1;
+  const code = /* glsl */ `
+    ${dreamGLSL}
+    // It floats in the plane of the picture whichever way the camera drifts.
+    vec3 facing(vec2 q,float near){
+      mat4 v=modelViewMatrix;
+      return q.x*vec3(v[0][0],v[1][0],v[2][0])+q.y*vec3(v[0][1],v[1][1],v[2][1])+near*vec3(v[0][2],v[1][2],v[2][2]);
+    }
+    vec2 curl(vec2 q){
+      float a=tau*(noise(q)+.6*noise(q*2.3+7.1));
+      return vec2(cos(a),sin(a));
+    }
+    // From the siphon through a rolling cloud into the figure.
+    vec3 ink(float seed,vec2 loose,out float here){
+      float age=omen.y, late=.8*fract(seed*.618);
+      float shot=1.-pow(1.-sat((age-late)/1.5),3.);
+      float form=smoothstep(1.5+late,3.9+late,age);
+      float gone=1.-omen.x;
+      vec2 q=dream(0,latent(0,seed,1.1*age));
+      // The arms stream, the mantle breathes.
+      float arm=smoothstep(.16,-.7,q.y);
+      q.x+=.09*arm*sin(5.*q.y+1.7*age);
+      q.y+=.06*arm*sin(4.*q.x-1.4*age);
+      q.x*=1.+(1.-arm)*.07*sin(2.1*age);
+      vec2 body=vec2(${side}.*(4.15+.05*age),.62+.045*age)+turn(${side}.*.16+.05*sin(.8*age))*q*2.2;
+      vec2 cloud=vec2(${side}.*4.1,.35)+1.75*loose*vec2(1.15,.9)+.34*curl(1.3*loose+.35*age);
+      vec2 spot=mix(cloud,body,form);
+      spot=mix(vec2(${side}.*.35,-.35),spot,shot);
+      spot+=.24*sin(pi*shot)*curl(3.*loose);
+      // It leaves as smoke does: up, apart, and in curls.
+      spot+=gone*step(4.,age)*(1.1*curl(1.1*body+.2*age)+vec2(${side}.*.5,.9)*(.4+fract(seed*.387)));
+      here=smoothstep(late,late+.25,age)*mix(1.,omen.x*omen.x,step(4.,age));
+      return facing(spot,mix(1.2,-1.35,shot));
+    }
+  `;
+  // Dark ink first, so the ghost reads against bright water.
+  scatter(
+    w,
+    900,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float r=sqrt(fract(id*.7548)),a=id*2.39996,here;
+      p=ink(id*3.657,r*vec2(cos(a),sin(a)),here);
+      float form=smoothstep(2.,4.4,omen.y);
+      size=mix(.58,.21,form)*(.6+.8*fract(id*.31))+.5*(1.-omen.x)*step(4.,omen.y);
+      // Lit from above, so the cloud has a violet side and a black one.
+      float shade=fract(id*.532);
+      paint=mix(vec3(.004,.002,.014),mix(dye[0],vec3(.16,.03,.4),.6)*mix(.3,.62,form),shade*shade);
+      alpha=mix(.2,.34,form)*here;
+    }
+  `,
+    { glow: false, order: 4, code, fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*smoothstep(1.,.1,r2));' }
+  );
+  // Then the light in it: a violet body with an electric edge.
+  scatter(
+    w,
+    7200,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float r=sqrt(fract(id*.7548)),a=id*2.39996,here;
+      vec2 loose=r*vec2(cos(a),sin(a));
+      float form=smoothstep(1.8,4.2,omen.y);
+      float hot=fract(id*.61803);
+      if(idx<520){
+        // Two eyes open once the shape has settled, with the slit of the real ones.
+        float x=idx%2==0?-.13:.15;
+        float lid=smoothstep(4.2,4.8,omen.y)*(1.-.95*bell(9.*(omen.y-7.)));
+        float turns=tau*fract(.56984*float(idx));
+        vec2 disc=vec2(cos(turns),sin(turns))*sqrt(fract(.754878*float(idx)));
+        disc.y+=sign(disc.y)*.16*sqrt(max(0.,1.-disc.x*disc.x))*step(abs(disc.y),.2);
+        vec2 q=vec2(x,.3)+.082*disc*vec2(1.,lid);
+        vec2 body=vec2(${side}.*(4.15+.05*omen.y),.62+.045*omen.y)+turn(${side}.*.16+.05*sin(.8*omen.y))*q*2.2;
+        p=facing(body,-1.2);
+        size=.02;
+        paint=vec3(1.,.62,.12);
+        alpha=lid*omen.x*omen.x;
+      }else{
+        p=ink(id,loose,here);
+        // Rings of colour run over the ghost as they do over the animal.
+        float wave=bell(2.6*sin(3.1*length(p.xy)-2.6*omen.y));
+        size=mix(.017,.026,form)*(.65+.8*hot*hot)*(1.+1.4*glintHit.w);
+        paint=mix(mix(dye[0],dye[1],.35*hot),dye[2],sat(.22+.75*wave+.5*step(.86,hot)));
+        alpha=here*mix(.5,1.,form)*(.6+.6*wave);
+      }
+    }
+  `,
+    { points: true, order: 5, code }
+  );
+}
 
 export function octopus(models, seed) {
   const w = studio(models, seed, 'octopus', { bloom: 0.126, exposure: 0.94 });
@@ -143,11 +244,18 @@ export function octopus(models, seed) {
     texture.needsUpdate = true;
   });
 
+  ghost(w, guest);
+
   const surface = {
     code: spine,
-    fragmentCode: normals + 'uniform int coat;',
+    fragmentCode: normals + 'uniform int coat;uniform vec4 omen;',
     fragment: pigment,
-    finish: coat,
+    // It goes pale with fright as the ink leaves, then the colours flow back.
+    finish: `${coat}
+    float fright=omen.x*smoothstep(0.,.5,omen.y)*(1.-smoothstep(3.4,7.,omen.y+2.2*paint.x));
+    float grey=dot(gl_FragColor.rgb,vec3(.34,.5,.16));
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(1.22,1.13,1.05)*(.08+grey),.86*fright);
+  `,
   };
   sheet(
     w,

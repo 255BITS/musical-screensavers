@@ -3,6 +3,18 @@ import { attachHistory, history } from './history.js';
 import { circulation, waxDrop } from './wax.js';
 import { shader } from '../world.js';
 import { studio, stageGLSL, sheet, scatter, backdrop, additive } from './stage.js';
+import { dreamGLSL, figures, omens } from './dream.js';
+import { troupe } from './wax.js';
+
+// Set pieces face the viewer wherever the camera has wandered to.
+const facing = /* glsl */ `
+  vec3 facing(vec2 q,float near){
+    vec3 across=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+    vec3 upward=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+    vec3 back=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+    return across*q.x+upward*q.y+back*near;
+  }
+`;
 
 // An isosurface keeps the necks continuous as the wax joins and parts.
 // Only the compact field runs on the CPU. The shader samples all three
@@ -75,11 +87,17 @@ export function lava(models, seed) {
   const course = circulation(w.design);
   const point = new Float32Array(4);
   const drops = Array.from({ length: 21 }, (_, i) => w.sample(i % 3));
+  // At a peak the wax pulls itself together and dances a few bars.
+  const omen = omens(w, { rest: 32, first: 15, rise: 2.2, hold: 8.5, fall: 2.6 });
+  const dance = troupe(w.models.nets);
+  w.simulations.push((dt) => dance.step(dt, omen.value, w.meter.response.punch));
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose,
       { punch, reverb } = w.movement.response;
     wax.reset();
+    const angle = 0.48 * Math.sin(t * 0.188) + 0.36 * v[4];
+    const awake = omen.value.x > 0;
     for (let i = 0; i < drops.length; i++) {
       const a = drops[i];
       const [x, y, z] = waxDrop(course, t, a, i, v, w.movement.response, point, w.stroke);
@@ -87,11 +105,11 @@ export function lava(models, seed) {
       const note = w.meter.lightBands[i % 12];
       // Neighbouring groups trade mass as a note lands.
       const trade = (i & 4 ? -1 : 1) * (punch[i % 4] - 0.42);
-      const fuel = size * (0.9 + 0.29 * note + 0.21 * trade + point[3]);
-      wax.addBall(x, y, z, Math.max(0.17, fuel), 53);
+      const fuel = Math.max(0.17, size * (0.9 + 0.29 * note + 0.21 * trade + point[3]));
+      if (awake) dance.join(wax, i, x, y, z, fuel, angle);
+      else wax.addBall(x, y, z, fuel, 53);
     }
     wax.update();
-    const angle = 0.48 * Math.sin(t * 0.188) + 0.36 * v[4];
     // Frame the full orbit. Fit changes with the camera, never with a note
     // or the current mesh bounds, so merging drops cannot jerk the lens.
     const r = 2.537 + 0.067 * v[6] + 0.045 * Math.cos(0.136 * t);
@@ -244,10 +262,11 @@ export function trefoil(models, seed) {
     float flash=bell(5.4*sin(a*7.+.68*swift));
     size=(.036+.056*flash+.012*A.x)*(1.+.42*lightBand(idx));
     paint=ramp(.56+.38*D.x+.23*flash)+.21;
-    alpha=.51+.38*flash+.29*lightLevel.w;
+    alpha=(.51+.38*flash+.29*lightLevel.w)*(1.-.7*omen.x);
   `,
-    { code: braid }
+    { code: braid + 'uniform vec4 omen;' }
   );
+  luckyCat(w);
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose,
@@ -261,6 +280,56 @@ export function trefoil(models, seed) {
     );
   });
   return w;
+}
+// What does a cat do with a rope that never ends? The beads slide off it and
+// sit down next to the knot as a cat, which bats at it in time.
+function luckyCat(w) {
+  figures(w, ['luckycat']);
+  omens(w, { rest: 33, first: 14, rise: 2.2, hold: 8.5, fall: 2.4 });
+  scatter(
+    w,
+    6400,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float key=fract(id*.61803);
+      float lag=.42*fract(id*.7548);
+      float here=smoothstep(lag,lag+.56,omen.x);
+      vec2 raw=dream(0,latent(0,id,.35*clock)), q=raw;
+      // The tail curls to its own slow tune, the paw keeps the beat, and the
+      // head follows the paw. Everything else sits still, as cats do.
+      float tail=smoothstep(-.42,-.7,q.x)*smoothstep(-.9,.1,q.y);
+      q.x+=tail*.15*sin(1.7*clock-2.2*q.y);
+      q.y+=tail*.05*cos(1.7*clock);
+      float paw=smoothstep(.42,.52,q.x)*smoothstep(-.3,.0,q.y);
+      vec2 elbow=vec2(.5,-.1);
+      float wave=.3*sin(3.1*clock)-.55*punch.x;
+      q=mix(q,elbow+turn(wave)*(q-elbow),paw);
+      float head=smoothstep(.02,.16,q.y)*(1.-smoothstep(.4,.47,abs(q.x)));
+      float blink=smoothstep(.94,.985,sin(1.1*clock+omen.z));
+      bool eye=head>.9&&abs(abs(q.x)-.155)<.1&&abs(q.y-.47)<.075;
+      if(eye)q.y=mix(q.y,.46,.86*blink);
+      q=mix(q,vec2(0.,.1)+turn(-.1*sin(.8*clock)-.08*punch.x)*(q-vec2(0.,.1)),head);
+      vec3 seat=facing(vec2(-3.5,-.9)+1.12*q,.3+.1*sin(id));
+      // Home is a place on one of the two strings that wind round the rope.
+      float a=tau*fract(id*.38197)+swift*.178;
+      knot(a);
+      vec3 rope=center+strand(a*12.-swift*.91+pi*mod(id,2.))*(gauge+.17);
+      vec3 way=rope+vec3(0.,0.,.9)*sin(pi*here)+.5*sin(pi*here)*vec3(sin(3.*key*tau),cos(5.*key*tau),0.);
+      p=mix(way,seat,here);
+      size=(.019+.017*key*key)*(1.+1.2*glintHit.w*key);
+      paint=ramp(.2+.75*fract(.5*q.y+.25*q.x+.06*swift))*1.1+.16;
+      alpha=min(1.,2.*omen.x)*(.66+.34*sin(id+4.*clock));
+      if(eye){
+        // Half of the lamps go out, or the eyes would be headlights,
+        // and a slit down the middle makes them a cat's.
+        paint=mix(ramp(.9),vec3(1.,.86,.4),.65)*1.5;
+        alpha*=step(key,.55)*max(smoothstep(.014,.03,abs(abs(raw.x)-.155)),blink);
+      }
+    }
+  `,
+    { points: true, order: 8, code: braid + facing + dreamGLSL }
+  );
 }
 // The newest point of each pen is live. Read the corresponding delay
 // along each tail so that a note physically travels around the drawing.
@@ -331,10 +400,10 @@ export function harmonograph(models, seed) {
     p+=side*(st.y-.5)*(.029+.034*swell+.051*lead+.019*punch.w);
     paint=ramp(.5+.41*voice+.18*A.x+.13*sin(a*6.+.19*time+.36*inflect.z));
     paint+=.28*lead+.094*pulse;
-    alpha=(.417+.65*swell+.52*lead+.37*lightLevel.y*pulse)*pow(1.-age,.86)*exp(-.76*trail);
+    alpha=(.417+.65*swell+.52*lead+.37*lightLevel.y*pulse)*pow(1.-age,.86)*exp(-.76*trail)*(1.-.97*omen.x);
   `,
     {
-      code: pens,
+      code: pens + 'uniform vec4 omen;',
       material: additive,
       fragment: `
     gl_FragColor=vec4(paint,alpha*bell((st.y-.5)*3.56));
@@ -355,10 +424,11 @@ export function harmonograph(models, seed) {
     float lead=1.-step(.001,age);
     size=.046+.073*vol+lead*(.081+.079*lightLevel.z);
     paint=ramp(.5+.41*voice+.18*B.z)+.49*lead;
-    alpha=(.13+1.21*lead+.32*vol)*(1.-age);
+    alpha=(.13+1.21*lead+.32*vol)*(1.-age)*(1.-.93*omen.x);
   `,
-    { code: pens }
+    { code: pens + 'uniform vec4 omen;' }
   );
+  gallop(w);
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose;
@@ -370,6 +440,53 @@ export function harmonograph(models, seed) {
     );
   });
   return w;
+}
+// Now and then the pens agree on a picture: a horse at full gallop, exposed
+// five times like the old photographs, one pen colour to each exposure.
+function gallop(w) {
+  figures(w, ['courser']);
+  omens(w, { rest: 32, first: 14, rise: 2.1, hold: 7.5, fall: 2.3 });
+  scatter(
+    w,
+    10240,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float echo=floor(id/2048.), key=fract(id*.61803);
+      float lag=.4*fract(id*.7548)+.03*echo;
+      float here=smoothstep(lag,lag+.48,omen.x);
+      vec2 q=dream(0,latent(0,id,1.6*clock));
+      // Stretched is how it was drawn. In between, all four legs fold in
+      // under the body, the second of each pair a moment after the first.
+      float stride=omen.y*8.4-.42*echo;
+      float fore=smoothstep(.02,.16,q.x)*smoothstep(-.06,-.2,q.y), hind=smoothstep(-.3,-.42,q.x)*smoothstep(-.0,-.16,q.y);
+      vec2 shoulder=vec2(.38,-.04), hip=vec2(-.45,.0);
+      vec2 f=q-shoulder, h=q-hip;
+      float second=fore>0.?smoothstep(-.75,-1.,atan(f.y,f.x)):smoothstep(-.95,-1.2,atan(h.y,-h.x));
+      float fold=.5-.5*cos(stride-.75*second);
+      f=turn(-1.55*fold*(.55+.8*length(f)))*f*(1.-.3*fold*length(f));
+      h=turn(1.5*fold*(.55+.8*length(h)))*h*(1.-.3*fold*length(h));
+      q=mix(q,shoulder+f,fore);
+      q=mix(q,hip+h,hind);
+      float tail=smoothstep(-.52,-.8,q.x)*smoothstep(-.02,.1,q.y);
+      float mane=smoothstep(.3,.45,q.y)*smoothstep(.62,.4,q.x);
+      q.y+=(.09*tail+.045*mane)*sin(11.*q.x+1.*stride);
+      q=turn(.085*sin(stride+.6))*q;
+      q.y+=.07*sin(stride-.9)+.04*punch.x;
+      // It crosses the page, faster at the end, and is gone.
+      float run=mix(-1.5,1.7,smoothstep(0.,11.,omen.y))+3.4*sq(smoothstep(9.2,11.9,omen.y));
+      vec3 seat=facing(vec2(run-.36*echo*(.75+.25*sin(stride)),.12)+2.25*q,-.25*echo);
+      float voice=2.*fract(id*.38197)-1.;
+      vec3 page=pen(tau*key+.64*swift,voice,swift,.3);
+      p=mix(page,seat,here)+.35*sin(pi*here)*vec3(sin(id),cos(1.7*id),0.);
+      float glow=bell(2.6*sin(2.6*q.x-3.1*clock+q.y));
+      size=(.021+.013*key+.013*glow)*(1.-.12*echo);
+      paint=ramp(.06+.23*echo)*(1.1+.7*glow)+(echo<.5?.22:.02);
+      alpha=min(1.,2.4*omen.x)*(echo<.5?1.:.42-.08*echo)*(.68+.32*glow);
+    }
+  `,
+    { points: true, order: 8, code: pens + facing + dreamGLSL }
+  );
 }
 // The golden angle spaces the blades on a continuous spiral. Each grows
 // from a bud, opens, curls back and shrinks before returning to the center.
@@ -393,7 +510,7 @@ export function bloom(models, seed) {
     }
   `
   );
-  const extras = 'varying float wave,edgeLight;';
+  const extras = 'varying float wave,edgeLight;varying vec2 eyespot;uniform vec4 omen;';
   sheet(
     w,
     233,
@@ -432,6 +549,11 @@ export function bloom(models, seed) {
     edgeLight=.19+.22*C.z+.23*F.w+.12*fold;
     paint=ramp(tint);
     alpha=.59+.34*E.x+.29*wave*vol;
+    // How far this petal has turned into a peacock's feather. The change
+    // runs from the heart of the flower to its rim.
+    float feather=smoothstep(.12,.3,age)*sat(2.4*omen.x-1.4*age);
+    eyespot=vec2(feather,.24+.2*q);
+    paint*=1.-.42*feather*(1.-x);
   `,
     {
       code: extras,
@@ -452,6 +574,17 @@ export function bloom(models, seed) {
     vec3 color=tint*body;
     color+=dye[2]*(.48*vein+.63*rim+.34*tip)*(.36+edgeLight+.42*wave*lightLevel.w);
     color+=vec3(1.,.76,.61)*(.23*sheen+.38*rim*wave*lightLevel.z);
+    if(eyespot.x>0.){
+      float side=st.y*2.-1.;
+      vec2 e=vec2((x-.7)*4.1,side*pow(max(0.,sin(pi*x)),.717)*1.3);
+      float r=length(e*vec2(1.,1.08)), heart=length(e-vec2(-.2,0.));
+      float iris=1.-smoothstep(.92,.99,r);
+      vec3 look=mix(dye[2]*1.25,dye[0]*.95+.08,1.-smoothstep(.74,.8,r));
+      look=mix(look,mix(dye[1],vec3(.05,.45,.8),.4)*.9,1.-smoothstep(.5,.56,heart));
+      look=mix(look,vec3(.012,.006,.04),1.-smoothstep(.27,.33,heart));
+      look*=.55+.5*light+.5*sheen+.35*mass.x;
+      color=mix(color,look,iris*eyespot.x);
+    }
     gl_FragColor=vec4(color,1.);
   `,
     }
@@ -469,6 +602,7 @@ export function bloom(models, seed) {
     alpha=falloff(age)*(.213+.41*lightLevel.z+.21*B.w);
   `
   );
+  peacock(w);
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose,
@@ -483,4 +617,75 @@ export function bloom(models, seed) {
     );
   });
   return w;
+}
+// Every petal grows an eye, and the flower turns out to be the fan of a
+// peacock. The bird itself gathers out of the pollen: first its shadow, so it
+// stands clear of the petals, then its light.
+function peacock(w) {
+  figures(w, ['strutter']);
+  omens(w, { rest: 34, first: 15, rise: 2.4, hold: 8, fall: 2.6 });
+  const bird = /* glsl */ `
+    vec2 posture(vec2 q){
+      // It struts: the neck draws an s, the head stays level, the crest shakes.
+      float neck=smoothstep(-.1,.55,q.y);
+      q.x+=neck*(.05*sin(1.5*clock)+.05*punch.x)+.03*sin(1.5*clock+2.4*q.y);
+      q.x+=.012*smoothstep(.74,.95,q.y)*sin(23.*clock+7.*q.x);
+      q.y+=.02*sin(3.*clock)*smoothstep(-.9,-.6,q.y);
+      return q;
+    }
+  `;
+  const code = facing + dreamGLSL + bird;
+  scatter(
+    w,
+    2600,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      vec2 q=posture(dream(0,latent(0,id*3.,.1*clock)));
+      p=vec3(0.,0.,.4)+facing(1.42*q-vec2(0.,.42),1.45);
+      // Its own deep colour, lit from above like a satin waistcoat.
+      size=.1;
+      paint=mix(dye[1],vec3(.02,.2,.55),.45)*(.1+.26*smoothstep(-.8,.7,q.y)+.1*bell(3.*q.x+.9));
+      alpha=.5*smoothstep(.25,.9,omen.x)*step(q.y,.76);
+    }
+  `,
+    {
+      glow: false,
+      order: 6,
+      code,
+      points: true,
+      fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*exp(-3.4*r2)*step(r2,1.));',
+    }
+  );
+  scatter(
+    w,
+    7200,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float key=fract(id*.61803), lag=.4*fract(id*.7548);
+      float here=smoothstep(lag,lag+.58,omen.x);
+      vec2 raw=dream(0,latent(0,id,.5*clock));
+      float crest=step(.77,raw.y);
+      if(crest>0.){
+        // The generator gives the crest as one cloud. Comb it into five plumes.
+        float plume=mod(id,5.)-2., up=min(1.,1.7*fract(id*.7548));
+        raw=mix(vec2(.02,.72),vec2(.02+.125*plume,1.-.022*plume*plume),up)
+          +step(1.,up)*.038*sqrt(key)*vec2(cos(id),sin(id));
+      }
+      vec2 q=posture(raw);
+      vec3 seat=vec3(0.,0.,.4)+facing(1.42*q-vec2(0.,.42),1.5+.04*sin(id));
+      // Pollen climbs its own spiral on the way in and out.
+      float a=2.39996*id+.6*clock+4.*(1.-here), r=.3+2.6*key;
+      vec3 dust=vec3(turn(a)*vec2(r,0.),.9+.5*sin(id));
+      p=mix(dust,seat,here);
+      float glow=bell(2.4*sin(3.*raw.y-2.4*clock+raw.x));
+      size=(.018+.014*key*key)*(1.+.4*glow+.2*crest)*(1.+1.2*glintHit.w);
+      paint=mix(mix(dye[1],vec3(.1,.75,.95),.55)*(.7+.6*glow)+.08,dye[2]*1.15,max(crest,.8*smoothstep(-.6,-.8,raw.y)+.5*step(.8,key)));
+      paint+=.18*step(.93,key);
+      alpha=min(1.,2.*omen.x)*(.7+.3*sin(id+5.*clock));
+    }
+  `,
+    { points: true, order: 8, code }
+  );
 }

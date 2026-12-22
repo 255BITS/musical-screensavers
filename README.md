@@ -29,7 +29,11 @@ The collection has [44 music visuals and nine seasonal scenes](training/antiphon
 
 [![The song title Electric Reef and three tiny octopuses carrying Pause, Favorite and Trash](previews/now-playing.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/now-playing.html)
 
-Watch your song’s name gather out of sparks, ripple on a beat and drift away. Snowy railcars carry Pause, Favorite and Trash. A wave rolls across the tracks, and the railcars become jellyfish. Each scene has its own [playable objects](PLAYER.md). The buttons stay under your thumb throughout the transition.
+Every scene writes your song’s name in its own material. The city bends it from neon tubing. The turntable presses it into the record. On the mantelpiece it burns, and above the sunset lake a flock of starlings holds the letters. [How a scene learns to write](training/grafts.md)
+
+[![One song title in twelve scenes: neon tubes, a record, a brass orrery, fire, starlings, a carousel, a corona, tentacles, koi, jellyfish, a railway bridge and northern lights](previews/titles.jpg)](training/grafts.md)
+
+Snowy railcars carry Pause, Favorite and Trash. A wave rolls across the tracks, and the railcars become jellyfish. Each scene has its own [playable objects](PLAYER.md). The buttons stay under your thumb throughout the transition.
 
 [Watch Now Playing · 25 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.9.0/now-playing.mp4) · [Connect your own player](PLAYER.md)
 
@@ -45,7 +49,9 @@ In the paired **Framework Home** app on Bazzite, start **Music visuals** or **Sc
 
 [Watch Lightwriting · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.11.0/lightwriting.mp4). [Lightwriting](training/lightwriting.md) adds 28 ParticleGANs for the light, position, pressure and motion of the ink. The title finds room beside the subject, then stays put while the music travels through it. When two pictures meet, the change in colour follows their moving edge across each word. A title can appear on a musical accent, drift away and leave the screen to the scene.
 
-The music titles keep one serif face through scene changes and skips. [128 more character generators](training/letterpress.md) handle accents, ligatures and punctuation in names like *Cœur de mer* and *Lumière d’hiver*. A trained particle brush handles text that needs local shaping.
+A title changes hands when the scene changes: each scene has its own typeface, [material](src/transport/cast/README.md) and way to arrive and leave. A [small ParticleGAN per scene](training/grafts.md), trained on pictures of that scene, paints the strokes. Browsers without WebGL2 keep the [learned serif alphabet](training/letterpress.md), and a trained particle brush handles text that needs local shaping.
+
+At a peak in the music, some scenes gather their own particles into a figure. Watch the koi: gold leaves the ring, becomes one great carp, and the carp becomes a dragon.
 
 Most of the time the scene has the screen to itself. The buttons dim after a few seconds. The progress line stays bright when the player supplies a clock. Bass leaves marks below it, higher notes above. A passing title sets earlier notes ringing. Skipping ahead leaves space for the music the player missed. Press the D-pad to bring back the title. The first press still moves the selection.
 
@@ -336,7 +342,7 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 53 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **569 trained generators**. The standalone Steam viewer carries 203 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 53 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **569 trained generators**, plus 53 that paint the song titles and 65 that draw the figures at a musical peak. The standalone Steam viewer carries 203 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 [Explore the validation curves](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/steps.html) from all 555 returning networks. The first round gave each fit at least twice as long. **454** chose a step beyond the previous budget. After the [coverage and motion checks](training/README.md#what-did-the-longer-training-buy), we kept 292 replacements and 263 originals. Choose **Matched budgets** to compare two ParticleGAN releases on the same hardware. Try [Samara](training/conditioning.md) to see why a split input can change the result, or [follow a single stroke](training/letterpress.md) to see why a lower error can still lose part of a letter.
 

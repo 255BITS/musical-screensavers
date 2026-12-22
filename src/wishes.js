@@ -8,6 +8,49 @@ import { chalet } from './village.js';
 import { fir, forest, lantern } from './greens.js';
 import { lightShow } from './lights.js';
 import { procession } from './procession.js';
+import { wonder } from './illumination.js';
+import { linePerch } from './radio/stage.js';
+
+// Falling snow settles into two swans of light. They glide towards each other
+// over the water, bow until their beaks touch, and leave as snow again.
+function courtship(w) {
+  wonder(
+    w,
+    ['waterswan'],
+    /* glsl */ `
+    float side=mod(id,2.)*2.-1.,k=floor(id*.5);
+    float lag=.42*fract(id*.7548);
+    float here=ramp(lag,lag+.58,omen.x);
+    vec2 q=dream(0,latent(0,k,.3*clock));
+    // The neck bows from the breast when the two have met.
+    float meet=ramp(1.2,6.4,omen.y);
+    float bow=.05*ramp(6.,7.4,omen.y)+.03*sin(.9*clock+side)*(1.-meet);
+    vec2 root=vec2(.5,-.12);
+    q=mix(q,root+turn(-bow)*(q-root),ramp(-.1,.25,q.y)*ramp(.2,.42,q.x));
+    float s=1.2;
+    float gap=mix(3.7,.79*s,meet);
+    float bob=.035*sin(1.3*clock+1.7*side);
+    vec3 at=vec3(-side*q.x*s+side*gap,(q.y+.36)*s+bob,6.5+.35*sin(id*1.7)*ramp(.0,.4,.5-abs(q.x+.2)));
+    // One grain in ten draws the wake that spreads behind the tail.
+    if(mod(k,10.)<1.){
+      float t=fract(id*.618+.12*clock);
+      at=vec3(side*(gap+(.75+1.7*t)*s),.03,6.5+(mod(k,20.)<10.?1.:-1.)*(.12+.85*t));
+      here*=(1.-t)*.6;
+    }
+    vec3 snow=vec3(9.*sin(id*2.4),0.,6.*sin(id*1.13));
+    vec3 far=omen.y>6.?at+vec3(.7*sin(id+clock),1.4+2.2*fract(id*.31),.5*sin(id*.7))
+      :vec3(at.x+.28*snow.x,at.y+2.6+2.4*fract(id*.41),at.z+.3*snow.z);
+    p=mix(far,at,here);
+    p.y=max(p.y,.02);
+    float warm=fract(id*.61803);
+    float twinkle=pow(max(0.,.5+.5*sin(id*3.1+2.2*clock)),6.);
+    size=.026*(.7+.8*warm*warm+.9*twinkle);
+    tint=mix(vec3(.5,.74,1.),vec3(1.,.82,.52),step(.86,warm))*(1.+1.6*twinkle);
+    alpha=.85*here;
+  `,
+    { count: 5200, rest: 38, first: 12, rise: 2.4, hold: 8, fall: 3 }
+  );
+}
 
 export function wishes(models, seed = 732, showTitle = true, edition) {
   const rng = random(seed ^ 101);
@@ -101,6 +144,10 @@ export function wishes(models, seed = 732, showTitle = true, edition) {
   snowfall(w, { count: 3900, speed: 0.68, size: 0.92 });
   const pen = showTitle && dedication(w, 'wishes', edition);
   const crossing = pen && procession(w);
+  courtship(w);
+  // A song title stands on the far water between the two trees,
+  // clear of the swans, which meet on the near side.
+  w.perch = linePerch([-6.2, 0, -1.4], [6.2, 0, -1.4], [0, 1.52, 0]);
   w.mirrorScale = 0.557;
   let start = 0,
     duration = 40;

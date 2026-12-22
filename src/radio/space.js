@@ -4,6 +4,10 @@ import { TAU } from '../random.js';
 import { studio, backdrop, scatter, sheet, batch, additive, lightLayers } from './stage.js';
 import { satellites, transit, concourse } from './encounters.js';
 import { heavens } from './sky.js';
+import { figures, omens, dreamGLSL } from './dream.js';
+import { clamp } from '../random.js';
+
+const glide = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
 
 export function orrery(models, seed) {
   const w = studio(models, seed, 'orrery', {
@@ -172,14 +176,18 @@ export function orrery(models, seed) {
     alpha=.079+.53*lightBand(j)+.34*crest(u)+.15*lightLevel.z;
   `
   );
+  const limb = graduatedLimb(w, b, copper);
+  const conjunction = alignment(w, planets);
   w.updates.push(() => {
     const v = w.movement.pose;
     planets.forEach(({ g, angle, speed, trail }, i) => {
-      g.rotation.y =
+      g.rotation.y = conjunction(
+        i,
         angle +
-        speed * w.time +
-        0.029 * w.movement.resonance[i] +
-        0.064 * w.movement.response.wash[1] * Math.cos(i);
+          speed * w.time +
+          0.029 * w.movement.resonance[i] +
+          0.064 * w.movement.response.wash[1] * Math.cos(i)
+      );
       trail.z = g.rotation.y;
     });
     const turn = w.time * 0.084 + 0.68 * v[4] + 0.077 * w.movement.response.reverb[0],
@@ -191,21 +199,194 @@ export function orrery(models, seed) {
       34,
       1.43
     );
+    limb();
   });
   return w;
 }
+
+// A graduated arc of brass behind the outermost orbit, turned by its own
+// gear so that it always lies opposite the audience. The title stands on it.
+function graduatedLimb(w, b, copper) {
+  const r = 5.06,
+    y = -0.2,
+    span = 2.36;
+  const on = (k, radius, height) => {
+    const a = span * (k - 0.5);
+    return [radius * Math.sin(a), height, -radius * Math.cos(a)];
+  };
+  const arc = (radius, height, thick, paint) =>
+    b.curve(
+      paint,
+      Array.from({ length: 25 }, (_, i) => on(i / 24, radius, height)),
+      thick,
+      false,
+      96
+    );
+  arc(r, y, 0.03, gold);
+  arc(r - 0.24, y - 0.03, 0.017, copper);
+  for (let i = 0; i <= 72; i++) {
+    const main = i % 6 === 0;
+    b.rod(main ? gold : brass, on(i / 72, r, y), on(i / 72, r - (main ? 0.24 : 0.12), y - 0.02), main ? 0.014 : 0.008, 6);
+  }
+  // Struts down to the ring of the last planet, and a finial at each end.
+  for (let i = 0; i <= 6; i++) b.rod(copper, on(i / 6, r, y), on(i / 6, 4.674, -0.424), 0.013, 6);
+  for (const k of [0, 1]) b.ball(gold, ...on(k, r, y), 0.075);
+  const arm = b.bake();
+  const foot = new T.Vector3(),
+    head = new T.Vector3();
+  w.perch = (k) => {
+    foot.set(...on(0.015 + 0.97 * k, r, y)).applyMatrix4(arm.matrixWorld);
+    // Near the top of the frame the letters stay inside it.
+    const room = 0.93 - head.copy(foot).project(w.camera).y;
+    const unitUp = head.copy(foot).setY(foot.y + 1).project(w.camera).y + room - 0.93;
+    head.copy(foot);
+    head.y += Math.min(1.18, (1.32 * room) / Math.max(0.02, unitUp));
+    return [foot, head];
+  };
+  return () => {
+    const { x, z } = w.camera.position;
+    arm.rotation.y = Math.atan2(x, z);
+    arm.updateMatrixWorld();
+  };
+}
+
+// At a peak of the music the gears race until all eight planets stand in one
+// line. Light runs out along it, and the stars behind the machine close up
+// into one of the old constellations: the winged horse, the next time the swan.
+function alignment(w, planets) {
+  figures(w, ['pegasus', 'cygnus']);
+  const rise = 3,
+    stay = 7,
+    fall = 3;
+  const omen = omens(w, { rest: 32, first: 13, rise, hold: stay, fall });
+  const line = new Float64Array(planets.length),
+    serial = new Float64Array(planets.length);
+  sheet(
+    w,
+    1,
+    96,
+    1,
+    /* glsl */ `
+    if(omen.x<=0.)p=vec3(0.,0.,99.);
+    else{
+      // One wire of light through the middle of every planet.
+      float at=st.x*8.-1.;
+      int j=int(clamp(floor(at),0.,6.));
+      vec4 a=gears[j],b=gears[j+1];
+      float k=at-float(j);
+      vec3 from=vec3(a.x*cos(a.z),a.y,-a.x*sin(a.z)),to=vec3(b.x*cos(b.z),b.y,-b.x*sin(b.z));
+      if(at<0.){from=vec3(0.,.16,0.);to=vec3(gears[0].x*cos(gears[0].z),gears[0].y,-gears[0].x*sin(gears[0].z));k=at+1.;}
+      p=mix(from,to,k);
+      vec3 side=normalize(cross(to-from,cameraPosition-p));
+      p+=side*(st.y-.5)*.3;
+      float front=smoothstep(2.6,4.6,omen.y)*1.25;
+      paint=mix(dye[2],vec3(1.,.95,.84),.5);
+      alpha=omen.x*smoothstep(0.,.08,front-st.x)*(.55+.9*bell(9.*(st.x-front+.1))+.35*glintHit.x)*(1.-.4*st.x);
+    }
+  `,
+    {
+      code: 'uniform vec4 gears[8];uniform vec4 omen;',
+      material: additive,
+      order: 6,
+      fragment: `
+      float h=(st.y-.5)*2.;
+      gl_FragColor=vec4(paint,alpha*(1.1*bell(11.*h)+.22*bell(2.7*h)));
+    `,
+    }
+  );
+  const sky = /* glsl */ `
+    // A window of sky far behind the machine, left or right of the sun.
+    vec3 firmament(vec2 q,float depth){
+      vec3 x=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+      vec3 y=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+      vec3 z=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+      return cameraPosition-z*depth+x*q.x+y*q.y;
+    }
+    vec2 figureAt(int net,vec2 q){
+      if(net==0){
+        // The wing beats slowly from the shoulder.
+        float w=smoothstep(.02,.5,q.y-.1)*(1.-smoothstep(.08,.24,q.x));
+        q=mix(q,vec2(.14,.1)+turn(.2*sin(1.3*clock))*(q-vec2(.14,.1)),w);
+        return q;
+      }
+      q.y*=1.-.2*(.5+.5*sin(1.4*clock))*smoothstep(.1,.5,abs(q.y));
+      return turn(.32)*q;
+    }
+  `;
+  const gather = /* glsl */ `
+      int net=int(mod(omen.z+1.,2.));
+      float side=mod(omen.z,2.)<.5?1.:-1.;
+      float lag=.4*fract(id*.7548);
+      float here=smoothstep(1.7+3.*lag,3.6+3.*lag,omen.y)*smoothstep(0.,.55,omen.x);
+      vec2 home=vec2(side*7.,3.3);
+      vec2 loose=(vec2(fract(id*.6180339),fract(id*.7548776))-.5)*vec2(30.,17.);
+  `;
+  const wide = { points: true, order: -50, code: dreamGLSL + sky };
+  scatter(
+    w,
+    4200,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,1e3);}
+    else{
+      ${gather}
+      vec2 q=figureAt(net,dream(net,latent(net,id,.35*clock)));
+      p=firmament(mix(loose,home+q*3.5,here),24.);
+      float hot=fract(id*.61803);
+      size=.034*(.6+hot*hot)*(1.+1.4*glintHit.z);
+      paint=mix(dye[0],mix(dye[2],vec3(1.),.6),hot);
+      alpha=omen.x*here*(.46+.5*hot);
+    }
+  `,
+    wide
+  );
+  // The named stars: few, bright, and they never leave their place.
+  scatter(
+    w,
+    64,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,1e3);}
+    else{
+      ${gather}
+      here=smoothstep(.4+2.*lag,2.7+2.*lag,omen.y)*smoothstep(0.,.55,omen.x);
+      vec2 q=figureAt(net,dream(net,dreamRow(net,idx*32+7)));
+      p=firmament(mix(loose,home+q*3.5,here),24.);
+      float big=fract(id*.61803);
+      size=(.13+.36*big*big*big)*(.85+.15*sin(3.*clock+id*2.4)+.8*glintHit.w);
+      paint=mix(vec3(1.),mix(dye[0],dye[2],fract(id*.31)),.45);
+      alpha=omen.x*(.5+.5*here);
+    }
+  `,
+    { order: -49, code: dreamGLSL + sky, fragment: glimmer }
+  );
+  const total = rise + stay + fall;
+  return (i, natural) => {
+    const { x: presence, y: age, z: count } = omen.value;
+    if (presence <= 0) return natural;
+    if (serial[i] !== count) {
+      // Take the shorter way round to the line, and stay on that side.
+      const { x, z } = w.camera.position;
+      const goal = Math.atan2(-z, x) + (count % 2 ? 0.62 : -0.62);
+      line[i] = goal + TAU * Math.round((natural - goal) / TAU);
+      serial[i] = count;
+    }
+    const q = glide(age / (1.9 + 0.16 * i)) * glide((total - age) / (fall - 0.1 * i));
+    return natural + (line[i] - natural) * q;
+  };
+}
+const pole = /* glsl */ `
+  vec3 pole(){
+    float tilt=.5*movement.y+.26*sin(swift*.12);
+    return vec3(-sin(tilt),cos(tilt),0.);
+  }
+`;
 // Two crossings of the accretion plane. Advancing the angular coordinate
 // bends the far side above the shadow and reveals a smaller underside.
 // This is an analytic lens effect, not a numerical relativistic integrator.
 export function pulsar(models, seed) {
   const w = studio(models, seed, 'pulsar', { bloom: 0.138, exposure: 0.854 });
   w.palette([0xc11d12, 0xff9328, 0x8ad3ff], [0x7d22e0, 0xfc6254, 0x3bedff], [0xcb2e27, 0xffb454, 0x79a6ff]);
-  const plane = `
-    vec3 pole(){
-      float tilt=.5*movement.y+.26*sin(swift*.12);
-      return vec3(-sin(tilt),cos(tilt),0.);
-    }
-  `;
+  serpent(w);
+  const plane = 'uniform vec4 omen;' + pole;
   backdrop(
     w,
     `${heavens}
@@ -232,6 +413,8 @@ export function pulsar(models, seed) {
       vec3 gas=mix(dye[0]*.58,dye[1],heat*heat);
       gas=mix(gas,dye[2],pow(Doppler,4.)*.96);
       gas=mix(gas,vec3(1.,.92,.76),.54*heat*smoothstep(.44,1.94,intensity));
+      // The serpent is made of this gas: while it lives the disc runs low.
+      gas*=1.-.9*omen.x;
       return vec4(gas*(.09+intensity)*(.093+heat*heat*1.87)*(.54+1.41*Doppler)
         *shimmer(.66*pluck[ring]+.5*crest(distanceBand)),opacity);
     }
@@ -306,6 +489,62 @@ export function pulsar(models, seed) {
     );
   });
   return w;
+}
+// The oldest picture of a thing that lives on itself. Gas winds up out of the
+// disc, closes round the shadow as a serpent with its tail in its mouth, and
+// circles until the hole has swallowed it.
+function serpent(w) {
+  figures(w, ['ouroboros']);
+  omens(w, { rest: 34, first: 12, rise: 2.8, hold: 7, fall: 2.6 });
+  scatter(
+    w,
+    9000,
+    /* glsl */ `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float lag=fract(id*.7548),hot=fract(id*.61803);
+      float here=smoothstep(.45*lag,.45*lag+.55,smoothstep(0.,3.4,omen.y));
+      float gone=smoothstep(9.6,12.4,omen.y+.8*lag);
+      // Light runs along the body faster than the body goes round.
+      vec2 q=dream(0,latent(0,id,1.6*clock));
+      q.x=-q.x;
+      float a=atan(q.y,q.x),r=length(q)*3.2;
+      // Scales: two families of oblique lines across the back.
+      float scale=smoothstep(-.35,.5,sin(38.*a+7.*r)*sin(38.*a-7.*r));
+      r+=.05*sin(5.*a+3.*clock)+.12*punch.x*sin(2.*a-4.*clock);
+      float turnBy=1.75-.3*omen.y-2.6*gone*gone;
+      a+=turnBy;
+      r=mix(r,.9,gone*gone);
+      vec3 x=normalize(cross(vec3(0.,1.,0.),cameraPosition)),y=normalize(cross(cameraPosition,x));
+      vec3 body=(x*cos(a)+y*sin(a))*r;
+      // Where the same grain was in the disc.
+      float R=3.+5.6*fract(id*.5698403);
+      float b=tau*fract(id*.618034)+2.7*swift/R-3.*here;
+      vec3 n=pole();
+      vec3 disc=vec3(R*cos(b)*n.y,-R*cos(b)*n.x,R*sin(b));
+      p=mix(disc,body,here);
+      // One side of it comes towards us and is bluer, like the gas it is made of.
+      float side=sat(.5+.21*r*cos(a));
+      paint=mix(mix(dye[1],dye[2],smoothstep(.25,.75,side)),vec3(1.,.95,.86),.5*hot*hot);
+      paint*=mix(1.,.35+1.1*scale,here);
+      // A few large soft grains fill the body with light, the rest draw it.
+      bool soft=mod(id,5.)<.5;
+      size=soft?.12:(.018+.02*hot*hot)*(1.+1.1*glintHit.w)*mix(1.3,1.,here);
+      float face=bell(1.5*length(q-vec2(.66,.36)));
+      alpha=(soft?.1:.4+.6*hot+.15*face)*(.75+.4*side)*omen.x*mix(.35,1.,here)*smoothstep(1.1,1.3,r);
+      paint=mix(paint,vec3(1.,.96,.88),.3*face*hot);
+      // The eye.
+      if(idx<18){
+        vec2 e=vec2(.663,.457)*3.2;
+        float c=atan(e.y,e.x)+turnBy;
+        p=(x*cos(c)+y*sin(c))*mix(length(e),.9,gone*gone);
+        size=.05+.05*fract(id*.37);paint=vec3(1.,.97,.9);alpha=.8*here*(1.-gone);
+      }
+    }
+  `,
+    { points: true, order: 8, code: pole + dreamGLSL }
+  );
 }
 export function rings(models, seed) {
   const w = studio(models, seed, 'rings', { bloom: 0.093, exposure: 0.885 });
@@ -500,8 +739,234 @@ export function rings(models, seed) {
       33.2,
       1.52
     );
+    plane.set(Math.cos(tilt), Math.sin(tilt));
   });
+  const plane = new T.Vector2(1, 0);
+  grooves(w, route.side, plane);
+  pod(w, route.side, equator);
   return w;
+}
+
+// Seen from close by the rings are a sea of ice. At a peak three dolphins made
+// of it swim along the outer shore, leap clear of the plane and dive back in.
+function pod(w, side, equator) {
+  figures(w, ['dolphin']);
+  omens(w, { rest: 34, first: 12, rise: 1.2, hold: 9.4, fall: 1.4 });
+  // From above there is room in front of the planet. From below the near shore
+  // is high in the picture, so they stay close to it and leap less far.
+  const shore = side > 0 ? '3.45+.4*who' : '2.8+.28*who',
+    height = side > 0 ? '1.75' : '1.3';
+  scatter(
+    w,
+    9600,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float who=mod(id,3.),own=floor(id/3.),hot=fract(own*.61803),lag=fract(own*.7548777);
+      bool splash=own<520.;
+      float t=omen.y*.42-.55*who-.1;
+      float ahead=splash?.1:0.;
+      float leap=floor(t+ahead),k=t+ahead-leap;
+      // Each leap carries it a good way along the shore, from left to right, and
+      // the last one ends before it gets to the corner with the controls.
+      float k0=splash?(mod(own,2.)<1.?.04:.8):k;
+      float r=${shore};
+      float a=.5*pi+.98-.46*(leap+k0*.86);
+      vec3 Y=axis(),U=vec3(Y.y,-Y.x,0.);
+      vec3 out_=U*cos(a)+vec3(0.,0.,sin(a)),along=U*sin(a)-vec3(0.,0.,cos(a));
+      vec3 at=out_*r;
+      // Three leaps each, so that the last one is finished in time.
+      if(leap<0.||leap>2.5){alpha=0.;p=vec3(0.,0.,99.);size=0.;}
+      else if(splash){
+        // Ice thrown up where one of them breaks the surface.
+        float s=max(0.,k-k0)*2.4,v=tau*fract(own*.3183),up=1.1+1.5*hot;
+        p=at+(along*cos(v)+out_*sin(v))*(.1+.22*lag+(.12+.4*lag)*s)+Y*(up*s-1.5*s*s)*.7;
+        alpha=smoothstep(0.,.16,s)*step(0.,up-1.5*s)*(1.-.4*s)*(.3+.6*hot);
+        size=.016+.026*hot*hot;
+        paint=mix(dye[2],vec3(.86,.95,1.),.6);
+      }else{
+        vec2 q=dream(0,latent(0,id,.5*clock));
+        // The tail beats and the back bends with the arc.
+        q.y+=.08*sin(9.*k+2.6*q.x+1.)*(1.-smoothstep(-1.,.3,q.x));
+        // Above the middle of the arched body is the dark back.
+        float back=smoothstep(-.1,.1,q.y-.1+.5*q.x*q.x);
+        float h=${height}*sin(pi*min(1.,k*1.12))-.72;
+        q=turn(.9*cos(pi*k)+.2)*q*.8;
+        float high=h+q.y;
+        p=at+along*q.x+Y*high+out_*.1*sin(own*1.7);
+        vec3 ice=mix(dye[2],vec3(.8,.93,1.),.6);
+        if(own<1500.){
+          // Large soft grains make a body that covers what is behind it.
+          paint=mix(ice*mix(vec3(.5),dye[1],.35),mix(dye[0],vec3(.05,.12,.2),.55)*.55,back);
+          size=.085;alpha=.4;
+        }else{
+          paint=mix(ice,vec3(1.),.6*hot*hot)*mix(1.,.72,back*(1.-hot));
+          size=(.013+.02*hot*hot)*(1.+.9*glintHit.z);
+          alpha=.3+.6*hot;
+        }
+        // Only what is out of the ice can be seen.
+        alpha*=smoothstep(-.03,.1,high)*(1.-smoothstep(.9,.97,k));
+      }
+      alpha*=omen.x;
+      vec3 v=p-cameraPosition,ray=normalize(v);
+      alpha*=step(length(v),hit(cameraPosition,ray,2.21));
+    }
+  `,
+    { points: true, order: 8, code: equator + dreamGLSL, glow: false }
+  );
+}
+
+// The title stands on the near side of the rings. The camera drifts, so look
+// for the longest piece of a ringlet that is in the frame and nearly level, and
+// follow it slowly. The letters rise out of the ice and face the audience: flat
+// in the plane they would be foreshortened beyond reading.
+function grooves(w, side, plane) {
+  // Seen from above the outer edge is nearer, from below it is the inner one.
+  const radii = side > 0 ? [5.3, 4.75, 4.2, 3.6, 3.1, 2.8] : [2.6, 2.9, 3.4, 4, 4.6];
+  const steps = 48,
+    reach = 1.5,
+    tall = 0.12;
+  const foot = new T.Vector3(),
+    head = new T.Vector3(),
+    next = new T.Vector3(),
+    up = new T.Vector3();
+  const on = (out, r, a) => out.set(plane.x * r * Math.cos(a), plane.y * r * Math.cos(a), r * Math.sin(a));
+  // One em is the same part of the picture everywhere along the ringlet.
+  const lift = (out, base, lean) => {
+    const { matrixWorld, matrixWorldInverse, projectionMatrix } = w.camera;
+    const deep = -out.copy(base).applyMatrix4(matrixWorldInverse).z;
+    const size = (2 * tall * deep) / projectionMatrix.elements[5];
+    return out
+      .copy(base)
+      .addScaledVector(up.setFromMatrixColumn(matrixWorld, 1), size * Math.cos(lean))
+      .addScaledVector(up.setFromMatrixColumn(matrixWorld, 0), -size * Math.sin(lean));
+  };
+  const seat = { ring: 0, from: 0, to: 0, size: 0 };
+  function search(r) {
+    const { camera } = w;
+    let best = { size: 0 },
+      from = null,
+      run = 0,
+      x0 = 0,
+      y0 = 0;
+    for (let i = 0; i <= steps + 1; i++) {
+      const a = Math.PI / 2 + reach * (1 - (2 * i) / steps);
+      on(foot, r, a).project(camera);
+      on(next, r, a - 0.03).project(camera);
+      const steep = Math.abs(next.y - foot.y) / Math.max(1e-4, (next.x - foot.x) * camera.aspect);
+      const good =
+        i <= steps &&
+        next.x > foot.x &&
+        steep < 0.42 &&
+        Math.abs(foot.x) < 0.9 &&
+        foot.y > -0.72 + 0.25 * clamp((foot.x - 0.12) / 0.3, 0, 1) &&
+        foot.y < 0.72 &&
+        foot.y + 2 * tall < 0.96;
+      if (good) {
+        if (from === null) from = a;
+        else run += Math.hypot((foot.x - x0) * camera.aspect, foot.y - y0);
+        x0 = foot.x;
+        y0 = foot.y;
+      } else if (from !== null) {
+        if (run > best.size) best = { size: run, from, to: a + (2 * reach) / steps };
+        from = null;
+        run = 0;
+      }
+    }
+    return best;
+  }
+  const near = (a, b) => (seat.size ? a + (b - a) * 0.03 : b);
+  w.perch = (k) => {
+    if (!k) {
+      let found = search(radii[seat.ring]);
+      if (found.size < 1.5 || !seat.size) {
+        const all = radii.map(search);
+        const top = all.reduce((i, v, j) => (v.size > all[i].size * (seat.size ? 1.25 : 1) ? j : i), seat.ring);
+        if (top !== seat.ring) seat.size = 0;
+        seat.ring = top;
+        found = all[top];
+      }
+      // A short stretch would make small letters. Then they float instead.
+      if (found.size < (seat.size ? 1.05 : 1.3)) seat.size = 0;
+      else {
+        seat.from = near(seat.from, found.from);
+        seat.to = near(seat.to, found.to);
+        seat.size = found.size;
+      }
+    }
+    if (!seat.size) return null;
+    const a = seat.from + (seat.to - seat.from) * k,
+      r = radii[seat.ring];
+    on(foot, r, a);
+    // A letter stands square on its piece of the line, whatever its slope.
+    next.copy(foot).project(w.camera);
+    on(head, r, a - 0.03).project(w.camera).sub(next);
+    return [foot, lift(head, foot, Math.atan2(head.y, head.x * w.camera.aspect))];
+  };
+}
+
+// The spin of the whole galaxy, seen as what it looks like: a skirt. A dancer of
+// stars stands up out of the core and whirls, and the arms are her hem.
+function dancer(w) {
+  figures(w, ['dervish']);
+  scatter(
+    w,
+    9000,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float lag=fract(id*.7548),hot=fract(id*.61803);
+      float here=smoothstep(.5*lag,.5*lag+.5,smoothstep(.2,3.4,omen.y))*smoothstep(.5*lag,.5*lag+.5,smoothstep(0.,1.,omen.x));
+      // She turns twice, and lingers when she faces us or shows her back.
+      float spin=-1.25*omen.y-.35*mass.x;
+      spin-=.46*sin(2.*spin);
+      vec3 X=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+      vec3 V=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+      vec3 Z=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+      // Seen from high above she has to lean back and stand taller to be seen.
+      float above=cameraPosition.y/length(cameraPosition);
+      vec3 up=normalize(vec3(0.,1.,0.)+(.55+2.*smoothstep(.5,.95,above))*V);
+      const float tall=.92;
+      float grown=1.75+.5*smoothstep(.2,.6,above);
+      vec3 body;
+      float glow=1.;
+      if(mod(id,20.)<11.){
+        vec2 q=dream(0,latent(0,id,.45*clock));
+        // Head and trunk are round, or she would vanish when seen from the side.
+        // Hat, face, neck and trunk each have their own width.
+        float wide=q.y>.44?.115-.12*(q.y-.44):q.y>.21?.115:q.y>.14?.05:.15+.1*smoothstep(-.4,.1,q.y);
+        float mid=q.y>.44?-.07:q.y>.21?-.015:.02;
+        float turnBy=spin,depth=sin(id*2.4)*sqrt(max(0.,wide*wide-(q.x-mid)*(q.x-mid)));
+        // Arms float a little behind the shoulders.
+        turnBy+=.35*abs(q.x)*abs(q.x);
+        float x=q.x*cos(turnBy)-depth*sin(turnBy),z=q.x*sin(turnBy)+depth*cos(turnBy);
+        body=vec3(0.,1.,0.)*tall+(X*x+Z*z+up*(q.y+.45+.03*sin(4.*q.x+3.*clock)*abs(q.x)))*grown;
+        paint=mix(vec3(1.,.93,.78),mix(dye[2],vec3(1.),.4),hot*abs(q.x));
+        size=.034*(.6+.7*hot*hot);
+        glow=.72+.4*hot;
+      }else{
+        // The skirt: 22 folds from the waist to a hem that flies over the core.
+        bool hem=fract(id*.7320508)<.3;
+        float t=hem?1.:pow(fract(id*.7548777),.62);
+        float fold=floor(fract(id*.5698403)*22.);
+        float a=(hem?tau*fract(id*.4142136):tau*(fold+.42*(fract(id*.6180340)-.5))/22.)+spin-1.1*t*t;
+        float r=.24+1.95*pow(t,1.25)*(.95+.05*sin(3.*a))+.05*t*sin(22.*(a-spin));
+        float y=tall*(1.-.74*pow(t,1.15))+.2*t*sin(3.*a-2.6*clock)*(1.+.8*punch.x);
+        body=vec3(r*cos(a),y,r*sin(a));
+        paint=mix(vec3(1.,.93,.78),mix(dye[2],vec3(1.),.35),t);
+        size=(.028+.026*hot*hot)*(hem?1.25:1.);
+        glow=.9*(.45+.55*hot);
+      }
+      // Before and after, the same stars go round in the disc.
+      float R=.6+5.*fract(id*.4142136),b=tau*fract(id*.618034)-.4*swift/sqrt(R)-2.4*(1.-here);
+      vec3 disc=vec3(R*cos(b),.12*sin(id),R*sin(b));
+      p=mix(disc,body,here)+up*.7*sin(pi*here);
+      alpha=glow*omen.x*mix(.25,1.,here)*(.8+.2*sin(id+4.*clock));
+      size*=1.+.8*glintHit.z*hot;
+    }
+  `,
+    { points: true, order: 9, code: dreamGLSL }
+  );
 }
 
 const glimmer = `
@@ -527,6 +992,9 @@ export function stardust(models, seed) {
         +texture2D(clusterLayer,uv).rgb+texture2D(gasLayer,uv).rgb;
     }`
   );
+  // Known before the stars are made: they dim while the dancer is out.
+  omens(w, { rest: 34, first: 12, rise: 2.6, hold: 8, fall: 2.8 });
+  const code = 'uniform vec4 omen;';
   // Stable star IDs hold an arm as local fields drift. The built-up light
   // of faint stars reveals the spiral even in complete silence.
   const spiral = `
@@ -559,6 +1027,7 @@ export function stardust(models, seed) {
     float wave=bell((d+.31-fract(swift*.13)*1.62)*10.);
     float power=(1.-smoothstep(.72,1.,d))*(.68+.39*D.x+.21*E.w)
       *(1.-.87*lane)*(.23+.68*smoothstep(.04,.4,d))*(1.+wave*(.22+.63*lightLevel.w)+.32*nursery*lightLevel.x);
+    power*=1.-.6*omen.x;
   `;
   const clusters = scatter(
     w,
@@ -570,6 +1039,7 @@ export function stardust(models, seed) {
   `,
     {
       points: true,
+      code,
       // Recover the bright center of a point after bilinear reconstruction.
       // Match integrated light and drop the near-transparent outer edge.
       fragment: `
@@ -587,7 +1057,7 @@ export function stardust(models, seed) {
     size=.38+.27*coin.y+.12*B.z;
     alpha=power*.044*(.97+gas)*(.61+d);
   `,
-    { points: true }
+    { points: true, code }
   );
   lightLayers(w, [
     ['clusterLayer', 0.5, clusters],
@@ -603,7 +1073,7 @@ export function stardust(models, seed) {
     paint+=.41;
     alpha=power*(.65+coin.z*2.7)*shimmer(pluck[idx%12]);
   `,
-    { fragment: glimmer }
+    { fragment: glimmer, code }
   );
   w.updates.push(() => {
     const t = w.time,
@@ -618,6 +1088,7 @@ export function stardust(models, seed) {
       1.37
     );
   });
+  dancer(w);
   return w;
 }
 export function redshift(models, seed) {
@@ -804,6 +1275,7 @@ export function redshift(models, seed) {
       gl_FragColor=vec4(paint,kernel*alpha);`,
     }
   );
+  hare(w);
   trails.onBeforeRender = (renderer) => {
     w.uniforms.railHeight.value = (renderer.getRenderTarget() || renderer.domElement).height;
   };
@@ -817,4 +1289,57 @@ export function redshift(models, seed) {
     );
   });
   return w;
+}
+
+// Every tunnel of this kind has someone running ahead in it. A white hare of
+// light streaks bounds from wall to wall, always out of reach, looks as if it
+// were late, and is gone down the hole.
+function hare(w) {
+  figures(w, ['hare']);
+  omens(w, { rest: 34, first: 12, rise: 1.4, hold: 8.2, fall: 1.8 });
+  scatter(
+    w,
+    7000,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float hot=fract(id*.61803),lag=fract(id*.7548);
+      // One particle in three is an afterimage of a moment ago.
+      float ghost=step(mod(id,3.),.5)*lag;
+      float t=omen.y-.42*ghost;
+      float gone=max(0.,t-8.4);
+      float stride=t*1.06,k=fract(stride);
+      float cross_=1.05*t+.4;
+      float x=2.15*sin(cross_),way=cos(cross_);
+      float z=-7.6-1.1*sin(.7*t)-1.6*gone-7.*gone*gone;
+      // It turns round in the air, quickly, between two leaps.
+      float face=clamp(way*4.,-1.,1.);
+      face=abs(face)<.22?.22*(face<0.?-1.:1.):face;
+      vec2 q=dream(0,latent(0,id,.5*clock));
+      // Stretched in the air, gathered when it lands: the back bends and the
+      // legs swing under it.
+      float gather=pow(sat(.5+.5*cos(tau*k)),1.6);
+      float bend=.72*gather;
+      vec2 hip=vec2(q.x-.02,q.y-.1);
+      q=vec2(.02,.1)+turn(-bend*hip.x*(q.y<.12?1.25:.55))*vec2(hip.x*(1.-.22*gather),hip.y);
+      // Ears lie back in the leap.
+      q+=vec2(-.1,-.06)*(1.-gather)*smoothstep(.36,.8,q.y);
+      q=turn(.34*cos(pi*k))*q;
+      float hop=1.75*4.*k*(1.-k);
+      vec2 mid=vec2(1.3*sin(z*.064+.41*swift),.86*cos(z*.076+.31*swift));
+      vec3 dir=normalize(vec3(face,0.,-.34));
+      p=vec3(mid.x+x,mid.y-1.9+hop,z)+dir*q.x*2.35+vec3(0.,q.y*2.35,0.);
+      p+=vec3(0.,0.,1.)*.12*sin(id*1.7);
+      paint=mix(mix(dye[0],dye[2],.5+.5*face),vec3(1.),mix(.72,.15,ghost));
+      bool soft=mod(id,7.)<.5&&ghost==0.;
+      size=soft?.17:(.021+.03*hot*hot)*(1.+.7*glintHit.x);
+      alpha=(soft?.085:.4+.6*hot)*omen.x*(1.-ghost)*(1.-ghost*.6)*(1.-smoothstep(1.3,1.9,gone));
+      // It assembles out of streaks that come from behind us.
+      float here=smoothstep(.5*lag,.5*lag+.5,omen.y/1.5);
+      p.z+=(1.-here)*(5.+9.*lag);
+      p.xy*=1.+.6*(1.-here);
+    }
+  `,
+    { points: true, order: 9, code: dreamGLSL }
+  );
 }

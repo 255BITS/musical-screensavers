@@ -22,7 +22,7 @@ try {
         contentType: 'application/octet-stream',
         body: await readFile('models/letterpress/' + name),
       });
-    if (!/^[a-z]+\.js$/.test(name)) return route.abort();
+    if (!/^(cast\/)?[a-z]+\.js$/.test(name)) return route.abort();
     let body = await readFile('src/transport/' + name, 'utf8');
     if (name === 'nibs.js') {
       // The accelerated renderer normally draws extra prior rows. Replay

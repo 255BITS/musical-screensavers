@@ -181,11 +181,12 @@ async function gallery(browser, canvas) {
       assert.equal(end.blend, 0);
       if (!canvas) {
         const size = [info.geometries, info.textures, info.programs];
-        assert.ok(size[0] < 170 && size[1] < 24 && size[2] < 30, name + ' too many resources ' + size);
+        assert.ok(size[0] < 170 && size[1] < 28 && size[2] < 30, name + ' too many resources ' + size);
         const prior = resources.get(name);
         if (prior)
           for (let j = 0; j < size.length; j++)
-            assert.ok(size[j] <= prior[j] + 2, name + ' grew ' + prior + ' to ' + size);
+            // Textures of the neighbouring scenes come and go with the preload.
+            assert.ok(size[j] <= prior[j] + (j === 1 ? 4 : 2), name + ' grew ' + prior + ' to ' + size);
         resources.set(name, size);
       }
     }

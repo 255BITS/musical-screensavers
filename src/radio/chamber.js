@@ -1,7 +1,9 @@
 import * as T from 'three';
+import { clamp } from '../random.js';
 import { voyage, jet, lantern } from './encounters.js';
-import { studio, sheet, scatter } from './stage.js';
+import { studio, sheet, scatter, additive } from './stage.js';
 import { water, globe, normals } from './ocean.js';
+import { dreamGLSL, figures, omens } from './dream.js';
 
 // The same growth ratio controls the coil and the width of its opening.
 // At each turn the inner edge just meets the previous whorl.
@@ -107,12 +109,129 @@ const skin = /* glsl */ `
   c+=dye[2]*sq(rim)*.22;
   gl_FragColor=vec4(c,1.);
 `;
+// Two of them share a name. At a peak Captain Nemo's boat
+// (training/figures/submarine.py) comes out of the dark with its windows lit,
+// finds the animal in its lamp, and slips away behind the shell.
+function namesake(w, facing) {
+  figures(w, ['submarine']);
+  omens(w, { rest: 37, first: 16, rise: 2.8, hold: 9.6, fall: 3 });
+  const code = /* glsl */ `
+    const float way=${(-facing).toFixed(1)};
+    vec3 inView(vec2 q,float near){
+      mat4 v=modelViewMatrix;
+      return cameraPosition+q.x*vec3(v[0][0],v[1][0],v[2][0])+q.y*vec3(v[0][1],v[1][1],v[2][1])+near*vec3(v[0][2],v[1][2],v[2][2]);
+    }
+    // From the drawing to the plane of the picture, nose a little down.
+    vec2 craft(vec2 q){
+      float t=omen.y;
+      q=turn(.02-.07*sin(.42*t+.6))*q*3.75;
+      return vec2(way*(q.x-12.6+.86*t),q.y+3.25+.22*sin(.5*t));
+    }
+  `;
+  // The hull: soft iron, lit from the surface.
+  scatter(
+    w,
+    1500,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      vec2 q=dream(0,latent(0,id*3.731,.3*clock));
+      if(abs(q.y)<.31&&q.x>-.8&&q.x<.9)q.y*=.95*sqrt(fract(id*.4421));
+      p=inView(craft(q),-17.3);
+      size=(q.x<-.62||q.y>.32?.2:.42)*(.7+.5*fract(id*.311));
+      paint=mix(vec3(.004,.02,.045),vec3(.05,.17,.2),smoothstep(-.2,.34,q.y+.06*sin(id)));
+      alpha=.36*sq(omen.x);
+    }
+  `,
+    {
+      glow: false,
+      order: -3,
+      code: dreamGLSL + code,
+      fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*smoothstep(1.,.2,r2));',
+    }
+  );
+  // Rivets, portholes and what the screw stirs up.
+  scatter(
+    w,
+    7000,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float t=omen.y,hot=fract(id*.61803),late=.4*fract(id*.7548);
+      float here=smoothstep(late,late+.6,omen.x);
+      if(idx<6200){
+        vec2 q=dream(0,latent(0,id,.5*clock));
+        // Four round windows, the saloon first.
+        float room=min(min(length(q-vec2(.291,-.019))-.145,length(q-vec2(-.039,-.01))-.075),
+          min(length(q-vec2(-.252,-.01))-.065,length(q-vec2(-.446,-.01))-.055));
+        float lamp=1.-smoothstep(.0,.03,room);
+        float lit=smoothstep(1.6,3.4,t+.8*q.x)*omen.x;
+        if(q.x<-.865)q.y*=cos(7.*t);
+        float back=smoothstep(-.1,.3,q.y);
+        paint=mix(mix(vec3(.12,.42,.52),vec3(.55,.95,1.),back*hot),vec3(1.,.55,.24),.45*step(.6,fract(id*.387)));
+        paint=mix(paint,vec3(1.,.7,.27)*(1.2+.5*punch.x),lamp*lit);
+        q+=(1.-here)*.35*vec2(sin(id+t),cos(1.7*id+t));
+        p=inView(craft(q),-17.);
+        size=.036*(.65+.7*hot)*(1.+.5*lamp*lit);
+        // A few grains always miss the drawing. The mast ends at .56.
+        alpha=here*mix(.42+.3*back,.95,lamp*lit)*step(q.y,.6);
+      }else if(idx<6240){
+        // The glow of the windows in the water.
+        float k=mod(id,4.);
+        vec2 q=k<1.?vec2(.291,-.019):vec2(k<2.?-.039:k<3.?-.252:-.446,-.01);
+        p=inView(craft(q),-16.9);
+        size=k<1.?1.5:.7;
+        paint=vec3(1.,.6,.2);
+        alpha=.022*sq(omen.x)*smoothstep(2.,4.,t)*(1.+.6*punch.x);
+      }else{
+        float age=fract(.3*clock+id*.618);
+        p=inView(craft(vec2(-.95-.85*age,.2*sin(id)*(.4+age)))+vec2(0.,1.5*age*age),-17.);
+        size=.02+.07*pow(hot,5.);
+        paint=vec3(.5,.9,1.);
+        alpha=here*falloff(age)*(1.-age)*.7;
+      }
+    }
+  `,
+    { points: true, order: -2, code: dreamGLSL + code }
+  );
+  // The lamp in the bow feels its way to the animal.
+  sheet(
+    w,
+    1,
+    1,
+    30,
+    /* glsl */ `
+    if(omen.x<=0.){p=vec3(0.,0.,99.);alpha=0.;}
+    else{
+      float t=omen.y,found=smoothstep(3.2,6.,t);
+      vec3 bow=inView(craft(vec2(.95,0.)),-17.);
+      vec3 goal=mix(vec3(way*-5.5,-4.6,-1.),vec3(way*1.2+.3*sin(.6*t),.7,2.1),found);
+      vec3 axis=goal-bow;
+      vec3 side=normalize(cross(axis,cameraPosition-bow));
+      p=bow+axis*st.y+side*(2.*st.x-1.)*mix(.07,1.75,st.y);
+      alpha=sq(omen.x)*smoothstep(2.,3.4,t);
+    }
+  `,
+    {
+      order: 4,
+      material: additive,
+      code: 'uniform vec4 omen;' + code,
+      fragment: /* glsl */ `
+    float edge=sq(1.-sq(2.*st.x-1.));
+    float dust=.75+.5*noise(vec2(5.*st.x,16.*st.y-1.2*clock));
+    gl_FragColor=vec4(vec3(1.,.86,.56),alpha*edge*dust*(.6*exp(-5.*st.y)+.2)*(1.-smoothstep(.72,1.,st.y)));
+  `,
+    }
+  );
+}
+
 export function nautilus(models, seed) {
   const w = studio(models, seed, 'nautilus', { bloom: 0.11, exposure: 0.98 });
   w.palette([0xcb4116, 0xe65199, 0x39f2ed], [0xb91c14, 0x3a91ff, 0x6afae2], [0xbc4517, 0x557edf, 0xffb26c]);
   water(w, true);
   const path = voyage(w.design);
   const { facing, depth, lead, turn } = path;
+  namesake(w, facing);
   w.uniforms.breath = { value: 0 };
   w.uniforms.lantern = { value: 0 };
   const animal = new T.Group();
@@ -350,7 +469,10 @@ export function nautilus(models, seed) {
       m = w.movement.response;
     const { glide, tilt, lift, breath } = jet(path, t, m.tideIn);
     w.uniforms.breath.value = breath + 0.84 * w.stroke.at(0, 0.04);
-    w.uniforms.lantern.value = lantern(path, t, m.tideOut);
+    // The lamp of the boat wakes the chambers inside the shell.
+    const [seen, age] = w.uniforms.omen.value;
+    const found = seen * seen * clamp((age - 5) / 1.6);
+    w.uniforms.lantern.value = lantern(path, t, m.tideOut) * (1 - found) + 1.12 * found;
     animal.position.set(
       facing * (-0.84 + 0.45 * Math.sin(0.26 * t) + 0.27 * v[8] + glide + lead),
       0.676 + 0.158 * Math.sin(0.47 * t + 0.51 * v[10]) + 0.11 * m.mass[0] + lift,
@@ -367,7 +489,8 @@ export function nautilus(models, seed) {
       const narrow = Math.max(0, Math.min(1, (1.61 - w.camera.aspect) * 3.125));
       smaller.position.set(
         facing * (4.96 - 1.32 * narrow - 0.43 * Math.sin(0.34 * u) - follower.glide + 0.49 * lead),
-        3.02 + 0.5 * narrow + 0.31 * Math.cos(0.41 * u) + follower.lift - 0.21 * v[9],
+        // The boat needs its corner. It dives out of the way, and comes back.
+        3.02 + 0.5 * narrow + 0.31 * Math.cos(0.41 * u) + follower.lift - 0.21 * v[9] - 4.1 * seen,
         -3.68 + 0.28 * Math.cos(0.24 * u)
       );
       smaller.rotation.set(

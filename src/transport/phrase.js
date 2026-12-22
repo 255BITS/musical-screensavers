@@ -66,13 +66,16 @@ export function cloud(line) {
 // Track the front of the music relative to its own recent level. The
 // incoming cues and nine local gestures are already ParticleGAN outputs.
 // A quiet section or a provider with no meter still has a finite wait.
-export function performanceForTitle() {
+// A pen for casts (cast/writing.js) lays out its own pages and can change how
+// long a scene takes to write, hold and release them.
+export function performanceForTitle(press) {
   let time = 0,
     due = 0,
     lines,
     index = 0,
     book,
     sheet,
+    world,
     active;
   let bed = 0,
     last = 0,
@@ -104,8 +107,9 @@ export function performanceForTitle() {
     // Pin the source at the first entrance. If the optional archive arrives
     // late, never re-typeset a title in view or switch faces on track skip.
     if (book === undefined && (edition() || time > 0.65)) book = !!edition();
+    if (press && !lines) lines = press.lines(s.title);
     const end = !lines ? performance.now() + 2.9 : null;
-    if (!lines && book !== undefined && width > 0 && (!book || prepareType(s.title, true, 2.9))) {
+    if (!press && !lines && book !== undefined && width > 0 && (!book || prepareType(s.title, true, 2.9))) {
       lines = scoreLines(s.title, width, compact, book);
       if (index >= lines.length) index = 0;
       if (active && active.sheet === sheet && lines[index]) {
@@ -127,6 +131,7 @@ export function performanceForTitle() {
     if (active) {
       const a = active;
       a.reduced = reduced;
+      a.age = time - a.start;
       // Keep the original path, order and stage of formation on the
       // first frame of a skip. An unfinished name dissolves in place.
       if ((a.sheet !== sheet || s.prompt) && !a.cut) {
@@ -144,6 +149,7 @@ export function performanceForTitle() {
         )
           a.drop = time;
         if (a.drop != null) a.exit = unit((time - a.drop) / a.fall);
+        a.held = Math.max(0, time - a.start - a.rise);
         // A distinct attack can lift one crest across the assembled line.
         // Finish it before accepting another, even on a rapid drum roll.
         if (s.playing && !reduced && a.enter > 0.62 && a.drop == null && accent >= gate && time >= a.next) {
@@ -165,10 +171,16 @@ export function performanceForTitle() {
       active = null;
     }
     if (s.prompt || !lines?.length) return null;
+    // A scene that has just taken over shows the name in its own hand.
+    if (press?.scene && press.scene !== world) {
+      if (world && played) due = Math.min(due, time + 2.4);
+      world = press.scene;
+    }
     // During the breath before a phrase precompute one mark at a time.
     // On long and mixed-script names, start the music gesture only after
     // the local pressure field is ready for the entire line.
-    if (!precache(lines[index], end ?? performance.now() + 2.9) || time < due) return null;
+    const deadline = end ?? performance.now() + 2.9;
+    if (!(press ?? { ready: precache }).ready(lines[index], deadline) || time < due) return null;
     const continuation = index > 0 && index % 2 === 1;
     const repeat = played && !requested && !continuation;
     if (repeat && !s.playing) return null;
@@ -189,20 +201,24 @@ export function performanceForTitle() {
     const next = bias < -band ? 0 : bias > band ? 2 : 1;
     figure = next !== figure ? next : (figure + (timing > 0 ? 1 : 2)) % 3;
     const line = lines[index];
-    cloud(line);
-    const rise = reduced ? 0.24 : requested ? 1.16 : 1.97 + 0.32 * timing - 0.18 * accent;
+    if (!press) cloud(line);
+    const pace = press?.timing(line) ?? { rise: 1, hold: 1, fall: 1 };
+    const rise = reduced ? 0.24 : pace.rise * (requested ? 1.16 : 1.97 + 0.32 * timing - 0.18 * accent);
     const hold =
-      lines.length > 1 ? 2.95 : 4.18 + 0.59 * script[31] + 0.28 * script[5] + 0.56 * (vocal?.[1] ?? 0);
+      pace.hold *
+      (lines.length > 1 ? 2.95 : 4.18 + 0.59 * script[31] + 0.28 * script[5] + 0.56 * (vocal?.[1] ?? 0));
     active = {
       sheet,
       line,
       start: time,
       rise,
       release: time + rise + hold,
-      fall: reduced ? 0.24 : 1.78 + 0.31 * script[52] + 0.24 * (vocal?.[2] ?? 0),
+      fall: reduced ? 0.24 : pace.fall * (1.78 + 0.31 * script[52] + 0.24 * (vocal?.[2] ?? 0)),
       amount: 0,
       enter: 0,
       exit: 0,
+      age: 0,
+      held: 0,
       figure,
       reduced,
       next: 0,

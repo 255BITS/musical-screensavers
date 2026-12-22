@@ -5,6 +5,9 @@ import { atmosphere, flutter, constellation, instances, particleInputs } from '.
 import { stage, frame, titles, travel } from './stage.js';
 import { meadow, height } from './meadow.js';
 import { shader, noCull } from '../world.js';
+import { scatter } from '../radio/stage.js';
+import { dreamGLSL, figures } from '../radio/dream.js';
+import { interlude, lane } from './midnight.js';
 
 const { sin, cos } = Math;
 const palettes = {
@@ -308,6 +311,72 @@ function butterflies(w, rng, perches) {
   );
   w.scene.add(noCull(g, m));
 }
+// A flower that wants to fly. Pollen draws up into one great crocus, its
+// petals open flat, and the generator of the flower turns into the generator
+// of a butterfly. It beats its wings, climbs, and is blown away as petals.
+function metamorphosis(w) {
+  figures(w, ['crocus', 'butterfly']);
+  const x = -0.95,
+    z = 2.3;
+  interlude(w, { first: 12, rest: 16, rise: 2.2, hold: 6.2, fall: 2 });
+  scatter(
+    w,
+    6600,
+    /* glsl */ `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,999.);}
+    else{
+      const vec3 root=vec3(${x},${(height(x, z) + 0.02).toFixed(3)},${z});
+      // The last ones draw the dark lines, on top of the colour.
+      float line=step(4299.5,id),t=omen.y;
+      float go=max(t>8.4?1.-omen.x:0.,smoothstep(0.,.35,hush));
+      vec3 dice=fract((id+1.)*vec3(.61803,.75488,.56984));
+      float turnover=smoothstep(3.7,5.5,t-.4*dice.x);
+      vec2 q=dreamWalk(0,1,id,.4*clock,turnover);
+      // The figure is an outline. Shrunk towards the middle of its own wing
+      // it becomes a wing.
+      vec2 wing=q.y>-.04?vec2(sign(q.x)*.33,.27):vec2(sign(q.x)*.27,-.3);
+      q=mix(q,mix(wing,q,mix(sqrt(dice.y),1.,line)),turnover*step(.09,abs(q.x)));
+      float fly=smoothstep(5.1,6.2,t),up=max(0.,t-5.3);
+      // It holds its wings open for a moment, then beats them.
+      float beat=mix(.12,.5+.62*sin(8.4*up),fly);
+      vec2 flat_=q*mix(1.42,1.16,turnover);
+      vec3 v=vec3(flat_.x*mix(1.,cos(beat),turnover),flat_.y,abs(flat_.x)*sin(beat)*turnover);
+      v.x+=(1.-turnover)*.06*sin(1.3*clock)*(q.y+1.);
+      v.yz=turn(-.42*fly)*v.yz;
+      v.xy=turn(.24*fly*sin(1.4*up))*v.xy;
+      vec3 rest=root+vec3(0.,1.42,0.)+v;
+      rest+=fly*vec3(.8*sin(1.1*up),.8*up+.11*sin(8.4*up-1.2),-.25*up);
+      float lag=.42*(.5+.5*q.y)+.12*dice.y;
+      float here=smoothstep(lag,lag+.46,t/2.3);
+      vec2 round_=sqrt(dice.x)*vec2(cos(tau*dice.y),sin(tau*dice.y));
+      vec3 far=root+vec3(3.4*round_.x,.15+.6*dice.z,1.3*round_.y);
+      p=mix(far,rest,here)+sin(pi*here)*vec3(.35*sin(4.*here+id),.3*dice.z,0.);
+      // The wind of the mill takes it apart.
+      p+=go*vec3(1.4*dice.x+.4*sin(6.*go+id),.6*(dice.y-.4)-.7*go*dice.z,1.2*(dice.z-.5));
+      float cup=smoothstep(-.13,-.06,q.y);
+      vec3 petal=mix(vec3(.23,.05,.62),vec3(.68,.36,1.),smoothstep(-.1,.95,q.y+.35*(dice.x-.5)));
+      float heart=bell(9.*q.x)*smoothstep(.05,.2,q.y)*smoothstep(.74,.6,q.y)*step(.45,dice.z);
+      petal=mix(petal,vec3(1.,.42,.02),heart);
+      vec3 flower=mix(mix(vec3(.03,.16,.05),vec3(.16,.48,.13),dice.y),petal,cup);
+      vec3 scale=mix(vec3(1.,.66,.07),vec3(1.,.2,.012),smoothstep(.1,.85,abs(q.x)+.3*(dice.z-.5)));
+      // The dark lines come last, once the wings are whole.
+      scale=mix(scale,vec3(.03,.012,.03),max(line,step(abs(q.x),.09))*step(.12,dice.x)*smoothstep(.72,1.,turnover));
+      paint=mix(flower,scale,smoothstep(.3,.9,turnover))*(.94+.3*strike.x+.12*sin(3.*clock+id));
+      size=(.025+.017*dice.z)*(1.-.25*line)*(1.+.35*go);
+      alpha=smoothstep(0.,.2,omen.x)*mix(.35+.4*step(.6,dice.z),1.,here)*(1.-smoothstep(.55,1.,go));
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      order: 13,
+      code: `uniform float hush;\n${dreamGLSL}`,
+      fragment: 'gl_FragColor=vec4(paint*(1.06-.22*st.y),alpha*(1.-smoothstep(.62,1.,length(st))));',
+    }
+  );
+}
+
 export function equinox(models, seed, showTitle, edition) {
   const w = stage(models, seed, edition, {
     sky: 0xa4bded,
@@ -336,6 +405,7 @@ export function equinox(models, seed, showTitle, edition) {
   mill(w, b, rng);
   b.bake();
   butterflies(w, rng, perches);
+  metamorphosis(w);
   flutter(w, 'nectar', {
     kind: 'petal',
     count: edition.phase === 'summer' ? 236 : 581,
@@ -377,6 +447,7 @@ export function equinox(models, seed, showTitle, edition) {
   );
   w.exposure = 0.817;
   w.bloom = 0.083;
+  w.perch = lane(w, { at: 0.17, tall: 0.146, side: 1 });
   w.updates.push((t) => {
     const { tempo, pose: d, phase } = w.movement;
     const balance = write(t);
@@ -400,7 +471,7 @@ export function equinox(models, seed, showTitle, edition) {
         (1 - smooth(7.14, 15.31, tempo) * (0.538 - 0.273 * sin(tempo * 0.261) - 0.178 * d[8]));
       rainbow.value = 0.386 * k;
       const flight = smooth(0.487, 0.679, phase) * (1 - smooth(0.758, 0.891, phase));
-      const active = flight * (1 - 0.98 * balance);
+      const active = flight * (1 - 0.98 * balance) * (1 - w.uniforms.omen.value.x);
       spring.position.set(
         -2.538 + 1.291 * sin(tempo * 0.73),
         2.822 + 0.507 * cos(0.662 * tempo),

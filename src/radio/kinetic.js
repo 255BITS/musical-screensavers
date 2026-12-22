@@ -5,7 +5,8 @@ import { Parts, brass, gold, iron, metal, wood, lit, RIGHT } from '../craft.js';
 import { TAU } from '../random.js';
 import { chimes, chimePitch } from './encounters.js';
 import { Table, radius, bumper, width, depth } from './table.js';
-import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
+import { studio, backdrop, scatter, sheet, batch, additive, arcPerch, linePerch } from './stage.js';
+import { figures, omens, dreamGLSL } from './dream.js';
 
 // Long studio lights reflected in a curved surface. Keep grazing
 // highlights narrow so the colored enamel reads in the midtones.
@@ -78,7 +79,10 @@ export function keys(models, seed) {
   b.bake();
   // A spectrum is not a pitch detector. Use a chromatic layout as 12
   // frequency meters. The score and the impact field voice the octaves.
+  // The octave under a hand of light goes down with its fingers.
   const action = `
+    uniform vec4 omen;
+    ${touch}
     const float offset[12]=float[12](0.,.5,1.,1.5,2.,3.,3.5,4.,4.5,5.,5.5,6.);
     float keyX,black,stroke,stringX,tension,reflection;
     vec3 tint;
@@ -99,6 +103,7 @@ export function keys(models, seed) {
       float bank=float(k/20);
       float rank=.61*float(k%20)/19.+.106*bank;
       float touch=partAt(bank,rank,float(band)/12.);
+      if(omen.x>0.)stroke=max(stroke*(1.-.6*omen.x),omen.x*fingers(keyX));
       reflection=stroke;
       stroke=mix(stroke,1.,.93*touch*touch*(.39+.61*touch));
       tension=stroke*(.66+.26*B.w+.17*C.z);
@@ -200,8 +205,134 @@ export function keys(models, seed) {
       1.39
     );
   });
+  pianist(w);
+  // The title is strung over the soundboard, just behind the hammers, on the
+  // stretch of wire that the camera is looking at.
+  const gaze = new T.Vector3();
+  w.perch = (k) => {
+    w.camera.getWorldDirection(gaze);
+    const over = w.camera.position.x + (gaze.x / Math.min(-0.2, gaze.z)) * (-2 - w.camera.position.z);
+    const middle = Math.max(-1.2, Math.min(1.2, 0.8 * over));
+    return linePerch([middle - 4.6, 0.75, -1.85], [middle + 4.6, 0.75, -1.85], [0, 0.24, -1.62])(k);
+  };
   return w;
 }
+
+// The stretch of a straight edge that is inside the picture. A title that sat
+// on the whole edge would be thrown off as soon as one end left the frame.
+function shown(w, from, to, up, margin = 0.05) {
+  const a = new T.Vector4(),
+    b = new T.Vector4(),
+    side = 1 - 2 * margin;
+  const clip = (out, [x, y, z]) =>
+    out.set(x, y, z, 1).applyMatrix4(w.camera.matrixWorldInverse).applyMatrix4(w.camera.projectionMatrix);
+  return (k) => {
+    clip(a, from);
+    clip(b, to);
+    const at = (c) => (c * a.w - a.x) / (b.x - a.x - c * (b.w - a.w));
+    const first = a.x < -side * a.w ? at(-side) : 0,
+      last = b.x > side * b.w ? at(side) : 1;
+    if (a.w <= 0 || b.w <= 0 || !(last - first > 0.3)) return null;
+    const u = first + (last - first) * k;
+    const foot = new T.Vector3(...from).lerp(new T.Vector3(...to), u);
+    return [foot, new T.Vector3(...up).add(foot)];
+  };
+}
+
+// A figure of light over a bright scene needs a body of its own. The same
+// generator lays soft, coloured points under the sparks.
+const body = {
+  points: true,
+  glow: false,
+  order: 7,
+  fragment: 'gl_FragColor=vec4(paint,alpha*exp(-3.*dot(st,st)));',
+};
+
+// Two hands of light, a side of -1 for the left. They wander over the
+// keyboard and roll through a chord. Finger 0 is the thumb.
+const touch = /* glsl */ `
+  uniform float bench;
+  const float span=1.66;
+  const float tips[5]=float[5](-.71,-.39,-.03,.31,.62);
+  float handX(float side){return bench+1.95*side+.6*sin(.43*swift+1.3*side)+.25*sin(1.07*swift+side);}
+  float press(float side,int finger){
+    float roll=fract(.66*swift+.2*float(finger)*side+.25*side);
+    return sat(bell((roll-.2)*6.)+.7*pluck[finger*2+(side>0.?1:0)]);
+  }
+  float fingers(float x){
+    float down=0.;
+    for(int i=0;i<10;i++){
+      float side=i<5?-1.:1.;
+      float d=abs(x-handX(side)-side*span*tips[i%5]);
+      if(d<.24)down=max(down,press(side,i%5)*(1.-smoothstep(.11,.24,d)));
+    }
+    return down;
+  }
+`;
+
+// Who is playing? At a peak the sparks that rise from the keys gather into
+// the two hands of a pianist. They play on, and the keys go down under them.
+function pianist(w) {
+  figures(w, ['pianohand']);
+  // They sit where the camera looks.
+  const gaze = new T.Vector3();
+  w.uniforms.bench = { value: 0 };
+  w.updates.push(() => {
+    const { position } = w.camera;
+    w.camera.getWorldDirection(gaze);
+    const x = position.x + (gaze.x / Math.min(-0.2, gaze.z)) * (2.4 - position.z);
+    w.uniforms.bench.value = Math.max(-2.6, Math.min(2.6, x));
+  });
+  omens(w, { rest: 32, first: 13, rise: 1.9, hold: 8.6, fall: 2.4 });
+  const pose = /* glsl */ `
+    ${dreamGLSL}
+    ${touch}
+    // Lay the flat figure over the keys: an arched back, hanging fingers.
+    vec3 hand(float side,vec2 q,out float glow){
+      float a=atan(q.x,q.y+.45);
+      int finger=a<-.6?0:a<-.17?1:a<.12?2:a<.43?3:4;
+      float reach=smoothstep(.2,.86,length(q+vec2(0.,.2)));
+      float down=press(side,finger);
+      glow=down*reach;
+      float y=.66+.42*bell((q.y-.1)*1.6)+reach*(.13-.34*down)+.06*sin(1.7*swift+side);
+      return vec3(handX(side)+side*span*q.x,y,2.98-span*q.y);
+    }
+  `;
+  const hands = (soft) => /* glsl */ `
+    // Asleep it must cost nothing: no generator runs.
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float side=mod(id,2.)*2.-1.,k=floor(id*.5);
+      float lag=.45*fract(k*.7548);
+      float here=smoothstep(lag,lag+.55,omen.x);
+      float glow;
+      vec2 q=dream(0,latent(0,k,.9*clock));
+      ${soft ? 'if(mod(k,3.)<1.)q=vec2(.04,-.25)+.34*sqrt(fract(k*.381966))*vec2(cos(k),1.2*sin(k));' : ''}
+      vec3 home=hand(side,q,glow);
+      float a=fract(id*.618),b=fract(id*.387);
+      vec3 far=omen.y>9.?home+vec3(.7*sin(id),1.1+1.9*a,-1.6*b)
+        :vec3(home.x+2.4*(a-.5),.6+2.3*b,.4-.8*a);
+      p=mix(far,home,here);
+      p.xy+=.3*sin(pi*here)*vec2(sin(id+3.*clock),cos(id*1.7+2.*clock));
+      ${
+        soft
+          ? `
+      size=.27;
+      paint=mix(dye[0],dye[2],sat(.35+.6*q.y+.3*glow))*(.16+.5*glow);
+      alpha=.17*here*here;
+      p.y-=.04;`
+          : `
+      float hot=fract(id*.7236);
+      size=(.015+.017*hot*hot)*(1.+.6*glow);
+      paint=mix(vec3(1.,.94,.84),mix(dye[0],dye[2],sat(.35+.6*q.y)),.45)*(.8+1.5*glow+1.5*glintHit.w);
+      alpha=(.35+.65*here)*(.7+.3*sin(id+6.*clock));`
+      }
+    }
+  `;
+  scatter(w, 2600, hands(true), { ...body, code: pose });
+  scatter(w, 7600, hands(false), { points: true, order: 8, code: pose });
+}
+
 export function pendulum(models, seed) {
   const w = studio(models, seed, 'pendulum', {
     bloom: 0.099,
@@ -409,8 +540,95 @@ export function pendulum(models, seed) {
       1.61
     );
   });
+  trapeze(w);
+  // The title hangs from the beam, above the bobs, wherever we see the beam.
+  w.perch = shown(w, [-6.5, 1.22, 0], [6.5, 1.22, 0], [0, 0.92, 0]);
   return w;
 }
+// The scene is a row of swings, so somebody takes one. Sparks gather into a
+// trapeze artist under the beam, who lets go at the top, turns over in the
+// air and is caught by the next trapeze.
+function trapeze(w) {
+  figures(w, ['aerialist', 'somersault']);
+  omens(w, { rest: 33, first: 14, rise: 1.7, hold: 7.9, fall: 1.7 });
+  const act = /* glsl */ `
+    ${dreamGLSL}
+    // Let go just before the top of the second swing, caught at the next.
+    const float loose=4.38,flown=5.85;
+    vec3 grip(float x,float a){return vec3(x+2.05*sin(a),2.72-2.05*cos(a),a);}
+    vec3 left(){return grip(-2.75,-.98*cos(2.15*omen.y));}
+    vec3 right(){return grip(2.75,-.98*cos(2.15*(omen.y-flown)));}
+    float turning(){return sat((omen.y-loose)/(flown-loose));}
+    float tucked(){float u=turning();return smoothstep(.0,.32,u)*(1.-smoothstep(.62,.96,u));}
+    // Two swings and a flight between them, all on one clock.
+    vec3 artist(vec2 q){
+      float t=omen.y,u=turning(),tuck=tucked();
+      vec3 one=left(),two=right();
+      vec3 hold=t<loose?one:t>flown?two:mix(one,two,u);
+      hold.y+=1.7*u*(1.-u);
+      float angle=t<loose?one.z:t>flown?two.z:mix(one.z,two.z-tau,smoothstep(0.,1.,u));
+      float speed=t<loose?sin(2.15*t):t>flown?sin(2.15*(t-flown)):1.-2.*u;
+      // The legs trail behind the swing.
+      float below=max(0.,.45-q.y);
+      q.x+=(.26-.4*speed)*below*below*(1.-tuck);
+      q-=mix(vec2(.14,.95),vec2(0.),tuck);
+      vec2 v=turn(angle)*(q*mix(1.48,1.25,tuck));
+      return vec3(hold.xy+v-vec2(0.,1.2*tuck),2.1);
+    }
+    // A sequined costume from the shoulders to the hips.
+    float suit(vec2 q){return mix((1.-smoothstep(.38,.46,q.y))*smoothstep(-.36,-.24,q.y),1.-smoothstep(-.16,-.04,q.x),tucked());}
+  `;
+  scatter(
+    w,
+    1500,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      vec2 q=dreamWalk(0,1,id*1.366,.6*clock,tucked());
+      p=artist(q);
+      p.z-=.05;
+      size=.135;
+      paint=mix(vec3(.17,.07,.05),dye[0]*.13,suit(q));
+      alpha=.34*smoothstep(.45,1.,omen.x);
+    }
+  `,
+    { ...body, code: act }
+  );
+  scatter(
+    w,
+    7600,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float lag=.4*fract(id*.7548);
+      float here=smoothstep(lag,lag+.6,omen.x);
+      float hot=fract(id*.61803);
+      if(id<1800.){
+        // Ropes and bars.
+        bool first=id<900.,bar=id<200.||id>1600.;
+        vec3 g=first?left():right();
+        p=vec3(mix(vec2(first?-2.75:2.75,2.72),g.xy,bar?1.:fract(id*.381966)),2.1);
+        p.z+=.3*(bar?2.*fract(id*.618)-1.:mod(id,2.)*2.-1.);
+        size=.02;
+        paint=mix(vec3(.9,.95,1.),dye[2],.3)*.9;
+        alpha=.65*here;
+      }else{
+        vec2 q=dreamWalk(0,1,id,1.3*clock,tucked());
+        p=artist(q);
+        p.z+=.09*sin(id*3.1);
+        size=.015+.016*hot*hot;
+        paint=mix(vec3(1.,.88,.74),dye[0]*1.2+.12,.8*suit(q))*(.72+1.7*step(.94,hot)*(.5+.5*sin(id+9.*swift))+1.2*glintHit.w);
+        alpha=.75*here;
+      }
+      float a=id*2.39996;
+      vec3 far=p+vec3(cos(a),.4+sin(a),.3*sin(id))*(.5+1.5*lag);
+      p=mix(far,p,here);
+    }
+  `,
+    { points: true, order: 8, code: act }
+  );
+}
+
 // Draw a dial once at print resolution. The actual needles are brass
 // rods on pivots and are driven continuously by the low and high bands.
 function meterFace() {
@@ -593,7 +811,7 @@ export function turntable(models, seed) {
     vec2 local=at.xz+vec2(1.84,0.);
     float radius=length(local);
     if(radius>3.804)discard;
-    vec2 disk=turn(3.49066*clock)*local;
+    vec2 disk=turn(-3.49066*clock)*local;
     vec4 die=fieldAt(neuralA,field1,16,vec2(disk.x,disk.y)*.91);
     vec3 view=normalize(cameraPosition-at);
     float r=radius+.004*sin(7.*disk.x+.48*die.z);
@@ -704,8 +922,121 @@ export function turntable(models, seed) {
       1.49
     );
   });
+  carousel(w);
+  // The title is pressed into the near half of the record, around the label.
+  // Seen from high up the rim leaves the picture, so the words move inwards.
+  const near = new T.Vector3();
+  const span = 2.1;
+  const fits = (r) => {
+    const { x, z } = w.camera.position;
+    const facing = Math.atan2(z, x + 1.84);
+    return [-0.5, -0.25, 0, 0.25, 0.5].every((k) => {
+      const a = facing + k * span;
+      return near.set(-1.84 + r * Math.cos(a), 0.64, r * Math.sin(a)).project(w.camera).y > -0.67;
+    });
+  };
+  w.perch = (k) => {
+    let r = 3.6;
+    if (!fits(r)) for (let i = 0, step = 0.55; i < 9; i++, step /= 2) r += fits(r) ? step : -step;
+    return arcPerch(w, [-1.84, 0.64, 0], r, Math.max(1.3, r - 1.4), span)(k);
+  };
   return w;
 }
+// The dust of the last groove rises and the record becomes a merry-go-round:
+// horses on poles gallop round the label under a ring of lamps.
+function carousel(w) {
+  figures(w, ['galloper']);
+  omens(w, { rest: 32, first: 13, rise: 2.2, hold: 8.4, fall: 2.6 });
+  const ride = /* glsl */ `
+    ${dreamGLSL}
+    // Horse j, and the point of the figure it is made of.
+    vec3 horse(float j,vec2 q,float depth,out float a){
+      a=j*tau/5.+.72*swift+salt;
+      // Lean the figures back a little, towards a camera that looks down.
+      vec3 up=normalize(vec3(0.,1.,0.)+.5*vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]));
+      // Legs reach and fold. The mane and the tail stream.
+      float gait=sin(4.6*swift+j*2.1+(q.x>0.?0.:2.4));
+      bool pole=abs(q.x)<.035&&abs(q.y)>.3;
+      q.x+=.16*gait*max(0.,-.08-q.y)*step(.12,abs(q.x));
+      q.y+=.03*sin(9.*q.x+7.*swift)*step(q.x,-.5);
+      float bob=.17*sin(2.3*swift+j*2.1)+.12*punch[int(j)%3];
+      vec3 v=vec3(-1.84+2.42*cos(a),.66,2.42*sin(a));
+      vec3 along=vec3(-sin(a),0.,cos(a)),across=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+      // A drawing seen from its edge is a stick. Each horse turns its flank
+      // to the camera and wheels round quickly where it changes sides.
+      float flank=dot(along,across);
+      along=normalize(along+1.1*across*flank/sqrt(flank*flank+.02));
+      // And it has a body: a round trunk, a leg on each side, a narrow neck.
+      float trunk=.27*sqrt(max(0.,1.-sq((q.x+.02)/.52)))*smoothstep(-.24,-.08,q.y)*(1.-smoothstep(.2,.36,q.y));
+      float wide=max(trunk,q.y<-.16?.18:.07);
+      v+=normalize(cross(along,up))*(pole?0.:wide*depth);
+      return v+along*q.x*1.17+up*(1.12+q.y*1.12+(pole?0.:bob));
+    }
+    vec3 livery(float j){return mix(dye[int(j)%3],vec3(1.,.8,.5),j>2.5?.45:.12);}
+    // From the rim of the record, and back into its grooves.
+    vec3 dust(float a,float here,float id){
+      float b=a+1.5*(1.-here)+.6*sin(id);
+      float rim=omen.y>8.?1.4+2.2*fract(id*.31):3.8;
+      return vec3(-1.84+rim*cos(b),.66+.5*fract(id*.77),rim*sin(b));
+    }
+  `;
+  scatter(
+    w,
+    3000,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float j=mod(id,5.),a;
+      vec2 q=dream(0,latent(0,floor(id/5.)*3.41,.8*clock));
+      if(abs(q.x)<.035&&abs(q.y)>.3)q=vec2(.3*sin(id),.05);
+      p=horse(j,q,0.,a);
+      size=.19;
+      paint=livery(j)*(.24+.34*sat(q.y+.4));
+      alpha=.26*smoothstep(.45,1.,omen.x);
+    }
+  `,
+    { ...body, code: ride }
+  );
+  scatter(
+    w,
+    9400,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float lag=.5*fract(id*.7548);
+      float here=smoothstep(lag,lag+.5,omen.x);
+      float hot=fract(id*.61803),a;
+      vec3 home;
+      if(id<7000.){
+        float j=mod(id,5.);
+        vec2 q=dream(0,latent(0,floor(id/5.)*1.463,1.2*clock));
+        home=horse(j,q,q.y<-.16?mod(floor(id/5.),2.)*2.-1.:2.*fract(id*.7548)-1.,a);
+        paint=mix(mix(vec3(1.,.95,.84),livery(j),.5),vec3(1.,.72,.34),step(abs(q.x),.035));
+        paint*=.72+1.3*step(.92,hot)+1.4*glintHit.w;
+        size=.016+.015*hot*hot;
+      }else{
+        // A scalloped rim with bulbs, and the ribs of a pointed roof.
+        float k=id-7000.,v=fract(k*.61803);
+        float turning=.72*swift+salt;
+        bool rib=k>1100.,pole=k>1800.;
+        a=(pole?mod(k,5.)*.2:rib?floor(v*10.)*.1:v)*tau+turning;
+        float r=rib&&!pole?fract(k*.7548):1.;
+        float high=pole?2.12*fract(k*.7548):rib?2.86-.62*sqrt(r):2.2-.15*abs(sin(5.*(a-turning)));
+        vec3 up=normalize(vec3(0.,1.,0.)+.5*vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]));
+        home=vec3(-1.84+2.42*r*cos(a),.66,2.42*r*sin(a))+up*high;
+        float bulb=rib?0.:step(.86,cos(40.*(a-turning)));
+        paint=mix(vec3(1.,.72,.34),dye[2],.4)*((pole?.85:rib?.4:.6)+2.2*bulb*(.4+.6*step(.0,sin(id+5.*swift))));
+        size=.016+.034*bulb;
+      }
+      p=mix(dust(a,here,id),home,here);
+      p.y+=.5*sin(pi*here)*fract(id*.77);
+      alpha=.9*(.25+.75*here)*smoothstep(0.,.2,omen.x);
+    }
+  `,
+    { points: true, order: 8, code: ride }
+  );
+}
+
 export function metropolis(models, seed) {
   const w = studio(models, seed, 'metropolis', { bloom: 0.159 });
   w.palette([0x13caff, 0x4b24b9, 0xfc1862], [0x35ffbf, 0x1055be, 0xff5722], [0x306eff, 0x8636bc, 0xff9455]);
@@ -1073,7 +1404,89 @@ export function metropolis(models, seed) {
       1.16
     );
   });
+  nightowl(w);
   return w;
+}
+// A pair of headlights far down the street leaves the road and turns into two
+// round eyes. The rain draws an owl around them, and it glides over the car.
+function nightowl(w) {
+  figures(w, ['nightowl', 'owlface']);
+  omens(w, { rest: 34, first: 13, rise: 3.2, hold: 6.2, fall: 1.9 });
+  const flight = /* glsl */ `
+    ${dreamGLSL}
+    vec3 owl(vec2 q){
+      float t=omen.y;
+      float beat_=smoothstep(1.2,2.6,t)*(1.-smoothstep(4.2,5.4,t))+smoothstep(7.6,8.6,t);
+      float lift=.1+.46*beat_*sin(5.6*t)+.05*sin(1.3*t);
+      // The wings fold at the shoulder and sweep back a little.
+      float w=max(0.,abs(q.x)-.15),s=q.x<0.?-1.:1.;
+      // Five broad feathers with a little air between them, longest outside.
+      float quill=.165*(floor(w/.165)+.5),fan=(1.-smoothstep(.1,.42,q.y));
+      w=mix(w,quill,.5*fan*step(.02,w));
+      q.y-=.2*fan*sat(w*1.3)*step(.02,w);
+      w*=1.24;
+      float bend=lift*(1.+.7*w);
+      vec3 v=vec3(s*(min(abs(q.x),.15)+w*cos(bend)),q.y+w*sin(bend),-.34*w);
+      v.xy=turn(.13*sin(.62*t))*v.xy;
+      vec3 seat=vec3(-3.35*(1.-smoothstep(.6,4.4,t))+.6*sin(.55*t),
+        mix(.54-.43*3.3,3.5,smoothstep(.7,3.6,t))+.2*sin(1.1*t)+3.6*sq(smoothstep(8.,11.3,t)),
+        -45.+38.5*pow(t/11.3,.78));
+      return seat+3.3*v;
+    }
+    // The head rides on the shoulders and looks where the street goes.
+    vec3 crown(vec2 q){
+      vec2 look=vec2(.05*sin(.8*omen.y),.45)+turn(.12*sin(1.1*omen.y))*q*.37;
+      return owl(vec2(0.,.0))+3.3*vec3(turn(.13*sin(.62*omen.y))*look,.16-.1*dot(q,q));
+    }
+  `;
+  scatter(
+    w,
+    6800,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      bool head=id<2600.;
+      vec2 q=dream(head?1:0,latent(head?1:0,id,1.4*clock));
+      float lag=.5*fract(id*.7548);
+      float here=smoothstep(lag,lag+.5,omen.x);
+      p=head?crown(q):owl(q);
+      // Drops fall into their place and drip out of it again.
+      float drip=fract(id*.381966+.7*clock);
+      p.y-=(head?.1:.34)*drip*drip;
+      p+=vec3(1.2*sin(id),9.*(omen.y>8.?-.6:1.)*(.3+fract(id*.77)),0.)*(1.-here);
+      float hot=fract(id*.61803);
+      size=(head?.05:.075)+.04*hot;
+      paint=mix(dye[0],dye[2],smoothstep(-.7,.7,q.x));
+      paint=mix(paint,vec3(1.),.22+.3*step(.9,hot))*(1.15+1.5*step(.93,hot)+1.6*glintHit.w);
+      alpha=(.2+.8*here)*(1.-.8*drip)*smoothstep(0.,.1,omen.x);
+    }
+  `,
+    {
+      points: true,
+      order: 8,
+      code: flight,
+      fragment: 'gl_FragColor=vec4(paint,alpha*exp(-st.x*st.x*30.-st.y*st.y*3.4));',
+    }
+  );
+  scatter(
+    w,
+    2,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float risen=smoothstep(.8,3.,omen.y);
+      p=crown(vec2((id*2.-1.)*mix(.6,.37,risen),-.06));
+      p.z+=.05;
+      size=mix(.62,.4,risen);
+      paint=mix(vec3(.55,.86,1.),vec3(1.,.74,.26),risen);
+      // Owls blink. Headlights do not.
+      float wink=1.-bell((fract(.37*omen.y)-.5)*38.)*risen;
+      shape=vec2(1.,max(.06,wink));
+      alpha=smoothstep(0.,.25,omen.y)*smoothstep(0.,.3,omen.x+1.-risen)*1.5;
+    }
+  `,
+    { order: 9, code: flight }
+  );
 }
 export function marbles(models, seed) {
   const w = studio(models, seed, 'marbles', { bloom: 0.119, sky: 0x87a3e4, fill: 0x1a1c48, light: 0xffdca1 });
@@ -1248,5 +1661,99 @@ export function marbles(models, seed) {
       1.49
     );
   });
+  scarab(w);
+  // The title is routed into a sheet of glass over the far half of the table,
+  // above the caps of the bumpers and clear of the controls.
+  w.perch = shown(w, [-5.6, 0.62, -1.2], [5.6, 0.62, -1.2], [0, 0, -1.5]);
   return w;
+}
+
+// Somebody has to bring the marbles. A jewel beetle of light crosses the
+// table and rolls a big one along in front of it.
+function scarab(w) {
+  figures(w, ['scarab']);
+  omens(w, { rest: 33, first: 13, rise: 1.6, hold: 8.6, fall: 1.8 });
+  const walk = /* glsl */ `
+    ${dreamGLSL}
+    // Where it is after t seconds, and which way it faces.
+    vec2 trail(float t){
+      float side=sin(37.*salt)>0.?1.:-1.;
+      return vec2(side*(-5.1+.86*t),1.25*sin(.62*t+salt)+.35*sin(1.3*t));
+    }
+    mat2 facing(float t){vec2 v=normalize(trail(t+.05)-trail(t));return mat2(v.y,-v.x,v);}
+    // Three legs step while the other three push.
+    vec3 beetle(inout vec2 q,out float leg){
+      leg=smoothstep(.33,.5,abs(q.x))*step(q.y,.2)+smoothstep(.24,.4,abs(q.x))*step(.3,q.y);
+      float pair=q.y>.25?0.:q.y>-.24?1.:2.;
+      float gait=sin(7.*omen.y+pi*(pair+step(0.,q.x)));
+      q.y+=leg*.085*gait;
+      vec2 r=q*vec2(2.4,1.25)+vec2(0.,.3);
+      vec2 seat=trail(omen.y)+facing(omen.y)*(q*1.08);
+      return vec3(seat.x,.5+.3*sqrt(sat(1.-dot(r,r)))+.05*leg*max(0.,gait),seat.y);
+    }
+    // The colour of the wing cases slides along the body as it turns.
+    vec3 lacquer(vec2 q){return ramp(fract(.42*q.y+.3*abs(q.x)+.1*omen.y));}
+  `;
+  scatter(
+    w,
+    2200,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      vec2 q=dream(0,latent(0,id,.6*clock));
+      if(mod(id,2.)<1.)q=vec2(0.,-.26)+sqrt(fract(id*.381966))*vec2(.31,.44)*vec2(cos(id),sin(id));
+      float leg;
+      p=beetle(q,leg);
+      p.y-=.06;
+      size=.17-.08*leg;
+      // Dark glass with one long light down each wing case.
+      float shine=bell((abs(q.x)-.17)*13.)*smoothstep(-.7,.1,q.y);
+      paint=lacquer(q)*(.1+.5*shine)*(1.+mass.y);
+      alpha=.36*smoothstep(.45,1.,omen.x);
+    }
+  `,
+    { ...body, code: walk }
+  );
+  scatter(
+    w,
+    6000,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      vec2 q=dream(0,latent(0,id,1.1*clock));
+      float leg;
+      p=beetle(q,leg);
+      float lag=.45*fract(id*.7548);
+      float here=smoothstep(lag,lag+.55,omen.x);
+      float a=id*2.39996;
+      vec3 far=vec3(p.x+cos(a)*(.6+1.3*lag),.06+.3*lag,p.z+sin(a)*(.6+1.3*lag));
+      p=mix(far,p,here);
+      float hot=fract(id*.61803);
+      size=.017+.017*hot*hot;
+      paint=mix(lacquer(q),vec3(1.,.84,.55),.16+.5*leg)*(.62+1.5*step(.93,hot)+1.5*glintHit.w);
+      alpha=.92*(.2+.8*here)*smoothstep(0.,.15,omen.x);
+    }
+  `,
+    { points: true, order: 8, code: walk }
+  );
+  batch(
+    w,
+    new T.SphereGeometry(1, 40, 28),
+    1,
+    /* glsl */ `
+    if(omen.x<=0.)p=vec3(0.,0.,99.);
+    else{
+      float t=omen.y,r=.43*smoothstep(0.,1.,omen.x);
+      vec2 v=normalize(trail(t+.05)-trail(t)),seat=trail(t)+v*1.36;
+      float roll=.86*t/.43;
+      vec3 axis=vec3(v.y,0.,-v.x),n=normal;
+      n=n*cos(roll)+cross(axis,n)*sin(roll)+axis*dot(axis,n)*(1.-cos(roll));
+      p=p*r+vec3(seat.x,.47,seat.y);
+      float iris=bell((n.x+.31*sin(4.*n.y))*2.6);
+      vec3 hue=mix(ramp(.5+.5*n.y),vec3(.93,.96,1.),.12+.7*iris);
+      paint=litMetal(hue,normal,p,1.5)+hue*(.2+.5*mass.y);
+    }
+  `,
+    { order: 7, code: walk + studioLight }
+  );
 }

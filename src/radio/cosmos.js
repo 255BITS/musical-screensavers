@@ -2,11 +2,41 @@ import * as T from 'three';
 import { studio, backdrop, scatter, sheet, batch, additive } from './stage.js';
 import { tracery } from './encounters.js';
 import { heavens } from './sky.js';
+import { dreamGLSL, figures, omens } from './dream.js';
+
+// Words stand on the edge of the moon like mountains on its limb, so the
+// corona shines behind them. The edge is where rays from the camera graze
+// the sphere: a circle a little nearer and smaller than the equator.
+function limbPerch(w, radius, high, span) {
+  const foot = new T.Vector3(),
+    head = new T.Vector3(),
+    out = new T.Vector3(),
+    up = new T.Vector3(),
+    side = new T.Vector3();
+  return (k) => {
+    const { position, matrixWorld } = w.camera;
+    const far = position.length();
+    out.copy(position).divideScalar(far);
+    up.setFromMatrixColumn(matrixWorld, 1).addScaledVector(out, -up.dot(out)).normalize();
+    side.crossVectors(up, out);
+    const a = span * (k - 0.5);
+    head.set(0, 0, 0).addScaledVector(side, Math.sin(a)).addScaledVector(up, Math.cos(a));
+    const edge = radius * Math.sqrt(1 - (radius / far) ** 2);
+    foot
+      .copy(out)
+      .multiplyScalar(radius ** 2 / far)
+      .addScaledVector(head, edge);
+    head.multiplyScalar(high).add(foot);
+    return [foot, head];
+  };
+}
 
 // A sphere actually occults the luminous disc. The camera creeps across
 // totality, revealing a moving crescent on either side of the limb.
 export function eclipse(models, seed) {
   const w = studio(models, seed, 'eclipse', { bloom: 0.186, exposure: 0.92 });
+  figures(w, ['quill']);
+  omens(w, { rest: 38, first: 13, rise: 2.8, hold: 8, fall: 3.4 });
   w.palette(
     [0xff4143, 0xff8612, 0xffe0a7],
     [0xb331ff, 0xff3969, 0xffc55a],
@@ -96,9 +126,10 @@ export function eclipse(models, seed) {
     float flow=bell(12.*(t+.16-fract(.22*swift+arm*.519+layer*.187)*1.32));
     paint=ramp(.16+.47*layer+.25*c.x+.39*flow+.28*force);
     alpha=(.146+.15*lightBand(band)+.25*flow*(1.+lightLevel.w)+.13*lightLevel.z*B.w)
-      *(.78+.52*heave)*falloff(t);
+      *(.78+.52*heave)*falloff(t)*(1.-.72*omen.x);
   `,
     {
+      code: 'uniform vec4 omen;',
       material: additive,
       order: 2,
       fragment: `
@@ -135,7 +166,57 @@ export function eclipse(models, seed) {
       1
     );
   });
+  wings(w);
+  w.perch = limbPerch(w, 1.54, 0.55, 2.5);
   return w;
+}
+
+// Egypt drew the sun with wings, very likely after a corona like this one.
+// At a peak of the music the loops let go of the limb and lie down as the
+// feathers of two wings. One generator has learned a single flight feather.
+// Each of the 36 on the sky belongs to a band of the music.
+function wings(w) {
+  scatter(
+    w,
+    36 * 330,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      int plume=idx%36, own=idx/36;
+      float side=plume%2==0?-1.:1., k=float(plume/2);
+      // Eleven primaries, and seven coverts over their roots.
+      bool covert=k>10.5;
+      float t=covert?(k-10.7)/7.:(k+.4)/11.;
+      float open=smoothstep(.42*t,.42*t+.58,omen.x);
+      float beatOf=beat(int(k));
+      // Its points are spread over all the learned rows, so it is complete.
+      vec2 q=dream(0,latent(0,float(own)*6.27+k*113.,3.2*clock));
+      float along=.5*(q.y+.97), hot=fract(id*.61803);
+      vec2 a=vec2(1.36,.02), b=vec2(2.02,1.42), c=vec2(3.02,.86);
+      vec2 root=mix(mix(a,b,t),mix(b,c,t),t);
+      root=mix(a,root,.3+.7*open);
+      float reach=covert?.5+.2*t:1.06+.5*sin(pi*(.12+.66*t))-.42*t*t;
+      reach*=(.2+.8*open)*(1.+.1*beatOf);
+      // They hang beside the sun and fan out towards the tip.
+      float angle=mix(-1.75,mix(-1.62,-.16,pow(t,.8)),open)+(covert?.1:0.);
+      vec2 way=vec2(cos(angle),sin(angle)), off=vec2(-way.y,way.x);
+      vec2 v=root+way*along*reach+off*(q.x*reach*(covert?.5:.4)+.17*along*along*reach);
+      // One slow stroke, heavier with the bass.
+      float flap=(.075*sin(.8*clock)+.1*mass.x-.03)*smoothstep(1.2,4.,v.x);
+      v=a+turn(flap)*(v-a);
+      v.x*=side;
+      // The light leaves the limb on both sides and streams into its feather.
+      float rim=tau*fract(id*.7548)+.1*clock;
+      float here=smoothstep(.5*hot,.5+.5*hot,open);
+      vec2 far=vec2(cos(rim),sin(rim))*(1.6+.5*hot*(1.-here));
+      p=vec3(mix(far,v,here)+.1*sin(pi*here)*vec2(sin(id),cos(id)),-.3-.012*k);
+      size=(.0095+.012*hot*hot)*(covert?.9:1.15)*(1.+1.6*glintHit.w);
+      paint=ramp(.98-.62*along-.18*t+.3*hot)*(1.1+.9*step(.92,hot)+.6*beatOf);
+      alpha=(.32+.62*here)*smoothstep(0.,.12,open)*(.72+.28*sin(id+4.*clock));
+    }
+  `,
+    { points: true, order: 3, code: dreamGLSL }
+  );
 }
 // A moving nave of twelve twisted bays. Build the glass, its embossed
 // leading, and the floating ribs from the same continuous cross-section.
@@ -156,6 +237,8 @@ const nave = `
 `;
 export function vitrail(models, seed) {
   const w = studio(models, seed, 'vitrail', { bloom: 0.125, exposure: 0.9 });
+  figures(w, ['peafeather', 'peacock']);
+  omens(w, { rest: 40, first: 14, rise: 2.6, hold: 8.5, fall: 2.6 });
   const { petals, twist, tips, weave } = tracery(w.design);
   w.uniforms.tracery = { value: new T.Vector4(petals, twist, tips, weave) };
   w.palette(
@@ -294,6 +377,7 @@ export function vitrail(models, seed) {
   `,
     { code: nave }
   );
+  peacock(w);
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose;
@@ -306,10 +390,200 @@ export function vitrail(models, seed) {
   });
   return w;
 }
+// A peacock waits where the nave turns dark. It walks with us for a while and
+// opens its train, feather by feather, into a rose window. One generator
+// draws the bird and one a single feather, dealt out like a hand of cards.
+function peacock(w) {
+  const feathers = 25;
+  const rig = /* glsl */ `
+    vec3 middle(){
+      // Near enough for the whole fan to stay clear of the walls.
+      const float z=-3.4;
+      float wave=z-.407*swift;
+      return vec3(.74*sin(.23*wave+.39*movement.y),.57*cos(.27*wave+.43*movement.z)-.78,z);
+    }
+    const float span=.7;
+    float loudness(int n){return beat(int(mod(float(n)*5.,12.)));}
+    // Thirteen long feathers behind, twelve shorter ones between them. They
+    // open like a hand of cards. q is a point of one upright feather.
+    vec2 train(int n,vec2 q,out float open,out float angle){
+      float k=float(n);
+      bool back=n<13;
+      float t=back?k/12.-.5:(k-12.5)/12.-.5;
+      open=smoothstep(.12+.3*abs(t),.62+.7*abs(t),omen.x*1.12);
+      float reach=(back?3.05:2.2)*(.42+.58*open)*(1.+.05*loudness(n));
+      // The train shivers when it is open, faster on a beat.
+      angle=t*3.4*open+(.006+.02*punch.z)*sin(37.*clock+2.4*k)*open+.05*sin(.7*clock+k)*(1.-open);
+      vec2 way=vec2(sin(angle),cos(angle));
+      return way*(.15+.5*(q.y+.97)*reach)+vec2(way.y,-way.x)*q.x*(back?.8:.61)*(.5+.5*open);
+    }
+    // The bird looks about, and bows to the bass.
+    vec2 bird(vec2 q){
+      float up=smoothstep(.1,.9,q.y);
+      return vec2(q.x*.76+.07*up*sin(.9*clock)+.04*punch.x*up,.92*q.y+.02-.04*mass.x*up);
+    }
+  `;
+  const code = nave + dreamGLSL + rig;
+  // The windows behind it are shaded, or the feathers would be lost in them.
+  sheet(
+    w,
+    1,
+    1,
+    1,
+    /* glsl */ `
+    if(omen.x<=0.)p=vec3(0.,0.,99.);
+    else p=middle()+vec3(5.9*position.xy+vec2(0.,.72),-.25);
+  `,
+    {
+      code,
+      fragmentCode: 'uniform vec4 omen;',
+      order: 3,
+      material: { transparent: true, depthWrite: false },
+      fragment: `
+    float r=length(st-.5)*2.;
+    gl_FragColor=vec4(.006,.003,.017,.9*omen.x*(1.-smoothstep(.56,1.,r)));
+  `,
+    }
+  );
+  // Every feather is a window of its own, and so is the breast of the bird.
+  sheet(
+    w,
+    feathers + 1,
+    2,
+    10,
+    /* glsl */ `
+    if(omen.x<=0.){p=vec3(0.,0.,99.);alpha=0.;}
+    else{
+      vec3 o=middle();
+      if(idx<${feathers}){
+        float open,angle;
+        vec2 q=vec2(.9*(st.x-.5),mix(-1.,1.03,st.y));
+        p=o+vec3(train(idx,q,open,angle)*span,idx<13?-.1:-.05);
+        // Light climbs up the shaft and into the eye.
+        paint=vec3(float(idx),open,loudness(idx)+1.3*bell(2.6*sin(.5*(angle-1.7*clock))));
+      }else{
+        p=o+vec3(bird(vec2(1.1*(st.x-.5),2.*st.y-1.))*span,.04);
+        paint=vec3(99.,smoothstep(.1,.8,omen.x),punch.y);
+      }
+      alpha=1.;
+    }
+  `,
+    {
+      code,
+      fragmentCode: /* glsl */ `
+    uniform vec4 omen;
+    float lead(float d,float wide){float e=max(.0008,fwidth(d));return 1.-smoothstep(wide-e,wide+e,abs(d));}
+    float girth(float y){
+      float body=.39*sqrt(max(0.,1.-sq((y+.47)/.48)))*step(y,.02);
+      float neck=mix(.33,.1,smoothstep(-.22,.3,y));
+      float head=.145*sqrt(max(0.,1.-sq((y-.555)/.125)));
+      return max(body*step(y,-.2),max(neck*step(-.2,y)*step(y,.5),head));
+    }
+  `,
+      order: 3,
+      material: { transparent: true, depthWrite: false },
+      fragment: /* glsl */ `
+    if(omen.x<=0.)discard;
+    float open=paint.y, lit=paint.z;
+    vec3 c; float a, leading;
+    float seeds=noise(st*vec2(23.,61.)+paint.x*7.);
+    if(paint.x<50.){
+      vec2 q=vec2(.9*(st.x-.5),mix(-1.,1.03,st.y));
+      vec2 e=(q-vec2(0.,.54))/vec2(.4,.44);
+      float r=length(e);
+      // The vane widens from the root to the eye.
+      float vane=abs(q.x)-(.03+.29*smoothstep(-1.,.45,q.y));
+      float d=q.y>.54?(r-1.)*.4:min((r-1.)*.4,vane);
+      a=1.-smoothstep(-fwidth(d),0.,d);
+      // Rings of the eye, and a heart in the middle.
+      vec2 h=(q-vec2(0.,.47))/vec2(.15,.17);
+      h.y+=.42*sqrt(abs(h.x));
+      float heart=length(h)-1.;
+      vec3 gold=mix(dye[1],dye[2],.8)*.95+vec3(.05,.03,0.), ring=mix(dye[0],dye[2],.12), blue=mix(dye[1],dye[0],.18)*.8;
+      vec3 eye=r>.76?gold:r>.5?ring:heart<0.?blue*.55:mix(dye[2],vec3(1.,.92,.7),.4)*1.3;
+      eye=r>.5?eye:heart<0.?blue*.55:mix(ring,vec3(1.),.35)*1.25;
+      // Barbs are leaded like the ribs of a leaf.
+      float barb=fract((q.y-.95*abs(q.x))*4.6);
+      vec3 leaf=mix(mix(dye[1],dye[0],.55),dye[0],smoothstep(-.8,.3,q.y))*(.42+.3*step(.5,fract((q.y-.95*abs(q.x))*2.3)));
+      c=r<1.?eye:leaf;
+      leading=max(lead(d+.012,.014),r<1.?max(lead((r-.76)*.4,.007),max(lead((r-.5)*.4,.008),r<.5?lead(heart*.15,.007):0.)):max(lead(q.x,.011),lead((min(barb,1.-barb))/4.6,.006)));
+      // Glass is dark until the light has climbed to it.
+      float climb=smoothstep(0.,.3,open*1.35-st.y);
+      c*=(.2+.62*climb+.5*lit*climb)*(.72+.5*seeds);
+      a*=smoothstep(0.,.25,open*1.5-st.y);
+    }else{
+      vec2 q=vec2(1.1*(st.x-.5),2.*st.y-1.);
+      float x=q.x-.02*smoothstep(0.,.5,q.y);
+      float d=(abs(x)-girth(q.y))*.8;
+      // The beak.
+      float beak=max(abs(q.y-.53)-.055*(1.-(q.x-.12)/.28),max(.12-q.x,q.x-.4));
+      bool bill=beak<0.&&d>0.;
+      a=1.-smoothstep(-fwidth(d),0.,min(d,beak));
+      // Scales on the breast, row over row.
+      vec2 s=vec2(q.x*7.5,q.y*8.); s.x+=.5*mod(floor(s.y),2.);
+      vec2 f=vec2(fract(s.x)-.5,fract(s.y));
+      float scale=length(f*vec2(1.,.9)-vec2(0.,1.))-.62;
+      float tone=fract(sin(dot(floor(s),vec2(12.99,78.23)))*43758.5);
+      c=mix(mix(dye[0],vec3(1.),.12),mix(dye[1],dye[0],.5),smoothstep(.2,-.8,q.y))*(.62+.5*tone);
+      c=scale>0.?c*.75:c;
+      if(bill)c=mix(dye[2],vec3(1.,.9,.7),.4);
+      leading=max(lead(min(d,beak)+.012,.014),d<0.&&q.y<.42?lead(scale*.12,.006):0.);
+      float gaze=length(q-vec2(.065,.565));
+      if(gaze<.036)c=vec3(1.,.96,.85);
+      if(gaze<.018)c=vec3(.01);
+      c*=(.5+.5*open+.35*lit)*(.75+.4*seeds)*(1.-.35*smoothstep(.0,.4,abs(x)));
+      a*=smoothstep(.1,.6,omen.x);
+    }
+    c=mix(c,vec3(.009,.006,.014),leading);
+    gl_FragColor=vec4(c,a*smoothstep(.02,.3,omen.x));
+  `,
+    }
+  );
+  scatter(
+    w,
+    feathers * 340 + 1500,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float hot=fract(id*.61803);
+      vec3 o=middle();
+      vec2 v; float here;
+      if(idx<${feathers * 340}){
+        int n=idx%${feathers}; float k=float(n), open, angle;
+        // Its points are spread over all the learned rows, so it is complete.
+        vec2 q=dream(0,latent(0,float(idx/${feathers})*6.07+k*83.,2.*clock));
+        v=train(n,q,open,angle);
+        here=smoothstep(.4*hot,.4*hot+.4,omen.x);
+        paint=mix(vec3(1.,.84,.52),dye[2],.4*hot)*(.45+.5*loudness(n)+.9*glintHit.y*step(.8,hot));
+        // Light runs around the fan from eye to eye.
+        paint*=.6+1.1*bell(2.6*sin(.5*(angle-1.7*clock)));
+        size=.006+.006*hot;
+        o.z-=n<13?.09:.04;
+      }else{
+        v=bird(dream(1,latent(1,1.37*float(idx-${feathers * 340}),1.3*clock)));
+        here=smoothstep(.4*hot,.4*hot+.35,omen.x*1.4);
+        paint=mix(vec3(1.,.88,.62),dye[2],.3)*(.7+.4*hot);
+        size=.007+.0045*hot;
+        o.z+=.05;
+      }
+      // Made of the dust of light in the nave, and given back to it.
+      float a=tau*fract(id*.7548);
+      vec3 far=vec3(vec2(cos(a),sin(a))*(2.3+.6*sin(id)),-2.6*fract(id*.569));
+      p=o+mix(far,vec3(v*span,0.),here);
+      alpha=here*(.7+.3*sin(id+5.*clock));
+      size*=1.+.8*(1.-here);
+    }
+  `,
+    { points: true, order: 4, code }
+  );
+}
+
 // Paint both halves of the horizon in one pass. The water samples the
 // same two moons through a foreshortened moving wave field.
 export function mirage(models, seed) {
   const w = studio(models, seed, 'mirage', { bloom: 0.153, exposure: 0.92 });
+  figures(w, ['shiphull', 'shipsail']);
+  omens(w, { rest: 42, first: 15, rise: 3.2, hold: 13, fall: 3.6 });
   w.palette(
     [0x00e9ed, 0x6819d7, 0xff6165],
     [0xff51a4, 0x3314a1, 0xffb956],
@@ -405,5 +679,138 @@ export function mirage(models, seed) {
       1.13
     );
   });
+  phantom(w);
+  // The water line is as high as the eye, however the camera bobs.
+  const foot = new T.Vector3(),
+    head = new T.Vector3();
+  w.perch = (k) => {
+    foot.set(7.4 * (k - 0.5), 0, -6.1).add(w.camera.position);
+    return [foot, head.copy(foot).setY(foot.y + 0.62)];
+  };
   return w;
+}
+
+// Fata Morgana. A tall ship comes up in the warm air over the lake, hanging
+// a little above the water with its own image upside down beneath it, and
+// sails by without ever arriving. The hull and one sail are generators, and
+// the same sail is set nine times.
+function phantom(w) {
+  const rig = /* glsl */ `
+    // x, foot, half width, height of the sails. Lengths of half a hull.
+    vec4 canvas(int i){
+      if(i==0)return vec4(.02,.3,.42,.62);
+      if(i==1)return vec4(.02,.96,.33,.5);
+      if(i==2)return vec4(.02,1.5,.23,.36);
+      if(i==3)return vec4(.52,.32,.33,.54);
+      if(i==4)return vec4(.52,.9,.26,.42);
+      if(i==5)return vec4(.52,1.36,.18,.3);
+      if(i==6)return vec4(-.54,.52,.27,.42);
+      if(i==7)return vec4(-.54,.98,.2,.34);
+      return vec4(-.54,1.36,.14,.24);
+    }
+    // Wind fills the cloth from the left, more of it with the bass.
+    vec2 billow(vec2 q,float i){
+      float belly=(1.-sq((q.y-.1)/.8))*(.1+.12*mass.x+.05*sin(1.3*clock+i));
+      return q+vec2(belly,.05*sin(2.*q.x+1.9*clock+i)*(.5-.5*q.y));
+    }
+    vec3 aboard(vec2 v,float turned){
+      const float s=.66;
+      // The whole ship rides a slow swell.
+      v=turn(.022*sin(.62*clock))*v;
+      float y=max(.0,v.y*s+.3+.02*sin(.8*clock));
+      // Layers of air slip past each other. Most of all while it forms.
+      float loose=1.-smoothstep(.1,1.,omen.x);
+      float slip=(noise(vec2(y*13.-.8*clock,salt))-.5)*(.05+1.5*loose+.13*turned)
+        +(noise(vec2(y*39.+1.7*clock,turned))-.5)*(.02+.5*loose+.06*turned);
+      float course=mix(-2.5,1.5,sat(omen.y/20.));
+      return cameraPosition+vec3(course+v.x*s+slip,mix(y,-.9*y,turned),-6.1);
+    }
+  `;
+  const code = dreamGLSL + rig;
+  // Moonlit cloth and a dark hull, so that the ship is a thing and not a sketch.
+  sheet(
+    w,
+    20,
+    14,
+    12,
+    /* glsl */ `
+    float turned=idx>=10?1.:0.;
+    int i=idx%10;
+    if(omen.x<=0.){p=vec3(0.,0.,99.);alpha=0.;}
+    else{
+      vec2 q=st*2.-1.,v;
+      if(i<9){
+        vec4 c=canvas(i);
+        // The outline of the learned sail.
+        float up=.5+.5*q.y;
+        float l=mix(-.8,-.72,up)+.27*sin(pi*up), r=mix(.86,.68,up)+.17*sin(pi*up);
+        vec2 k=vec2(mix(l,r,st.x),mix(-.66+.25*(1.-q.x*q.x),.86,up));
+        k=billow(k,float(i));
+        v=vec2(c.x+k.x*c.z,c.y+(k.y+.66)/1.52*c.w);
+      }else{
+        float x=mix(-.85,.71,st.x);
+        float deck=x<-.5?.35:x<-.44?mix(.35,.08,(x+.5)/.06):mix(.07,.2,smoothstep(.35,.72,x));
+        float keel=mix(-.39,.2,pow(abs(x+.04)/.84,4.6));
+        v=vec2(x,mix(min(keel,deck),deck,st.y));
+      }
+      p=aboard(v,turned);
+      paint=vec3(float(i),v.y,turned);
+      alpha=smoothstep(.1,.9,omen.x)*mix(.8,.34,turned);
+    }
+  `,
+    {
+      code,
+      fragmentCode: 'uniform vec4 omen;',
+      order: 3,
+      material: { transparent: true, depthWrite: false },
+      fragment: /* glsl */ `
+    float cloth=1.-step(8.5,paint.x);
+    float light=smoothstep(-.1,1.05,st.x+.34*st.y-.18+.06*sin(st.x*19.));
+    vec3 sail=mix(mix(dye[1],vec3(.03,.02,.07),.45),mix(dye[2],vec3(1.,.93,.82),.72),light);
+    vec3 hull=mix(vec3(.012,.008,.035),dye[1]*.34,smoothstep(.3,1.,st.y))+dye[2]*.3*bell(9.*(st.y-.62));
+    vec3 c=mix(hull,sail,cloth);
+    // The reflection lies in broken strips.
+    float strips=mix(1.,smoothstep(.3,.62,noise(vec2(st.x*3.,paint.y*17.-1.6*clock))),paint.z);
+    gl_FragColor=vec4(c,alpha*strips);
+  `,
+    }
+  );
+  scatter(
+    w,
+    9600,
+    /* glsl */ `
+    if(omen.x<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
+    else{
+      float turned=idx%4==3?1.:0., hot=fract(id*.61803), n=floor(id/9.6);
+      int part=idx%10;
+      vec2 v; float lamp=0.;
+      if(part<7){
+        int i=int(mod(n,9.));
+        vec4 c=canvas(i);
+        vec2 q=billow(dream(1,latent(1,id*.37+float(i)*200.,.8*clock)),float(i));
+        v=vec2(c.x+q.x*c.z,c.y+(q.y+.66)/1.52*c.w);
+      }else if(part<9){
+        v=dream(0,latent(0,id*.31,.7*clock));
+        // Someone has lit the lanterns in the stern.
+        lamp=bell(12.*length((v-vec2(-.7,.19))*vec2(.7,1.5)));
+      }else{
+        // Masts, stays and three pennants.
+        float t=fract(id*.7548), m=mod(n,3.)-1.;
+        float x=m*.53+.01, top=m<-.5?1.72:m<.5?2.:1.78;
+        float k=mod(floor(id*.1),4.);
+        if(k<2.)v=vec2(x,mix(.1,top,t));
+        else if(k<3.)v=vec2(x-.24*t,top-.03*t+.03*sin(9.*t-5.*clock)*t);
+        else v=mix(vec2(.97,.4),vec2(.53,m<.5?1.7:1.2),t);
+      }
+      p=aboard(v,turned);
+      float here=smoothstep(.5*hot,.5+.5*hot,omen.x);
+      p.x+=(1.-here)*1.4*(hot-.5);
+      p.z+=.02;
+      size=(.0095+.008*hot)*(1.+1.2*glintHit.z)+.03*lamp;
+      paint=mix(mix(dye[2],vec3(1.,.95,.86),.66),dye[0],.35*step(.7,hot))+vec3(1.,.55,.15)*2.*lamp;
+      alpha=here*mix(.85,.3,turned)*(.7+.3*sin(id+3.*clock))+.5*here*lamp;
+    }
+  `,
+    { points: true, order: 4, code }
+  );
 }

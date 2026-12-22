@@ -33,12 +33,17 @@ export async function withPlayer(source, { calendar = false, media = false, orig
     ? 'window.top===window && location.origin===' + JSON.stringify(host)
     : "location.protocol==='file:'";
   const start = calendar ? '' : 'if(' + allowed + "&&!location.hash)location.hash='music';\n";
-  const letters = await readFile(new URL('../models/letterpress/alphabets.bin', import.meta.url));
-  const alphabet = 'if(' + allowed + ')window.midwinterAlphabet="' + letters.toString('base64') + '";\n';
+  // The learned alphabet, the typefaces and what each picture lends to a title.
+  const archives = { Alphabet: 'letterpress/alphabets', Faces: 'faces/faces', Grafts: 'grafts/grafts' };
+  let lettering = '';
+  for (const [key, path] of Object.entries(archives)) {
+    const data = await readFile(new URL('../models/' + path + '.bin', import.meta.url));
+    lettering += 'if(' + allowed + ')window.midwinter' + key + '="' + data.toString('base64') + '";\n';
+  }
   const motions = Object.fromEntries(extraPens.map((name) => [name, quills[name]]));
   const script =
     start +
-    alphabet +
+    lettering +
     'if(' +
     allowed +
     ')window.midwinterQuills=' +
