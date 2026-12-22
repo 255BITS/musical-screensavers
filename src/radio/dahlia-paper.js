@@ -1,5 +1,5 @@
 import { TAU, mix, random, smooth } from '../random.js';
-import { Tale } from './dahlia-tale.js';
+import { spot as place, Tale } from './dahlia-tale.js';
 
 const { sin, cos, max, min, abs, floor, sqrt, PI } = Math;
 const blue = ['#0c3f9e', '#1763c4', '#1a86c8', '#2a4fc0'];
@@ -27,14 +27,23 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
   }
   const { eyes, fan, rise, t } = tale,
     k = h / 3.5;
-  c.fillStyle = '#04070f';
+  // Evening over a clipped hedge, a lawn and a path.
+  c.fillStyle = gradient(0, -h, 0, 0.25 * h, '#27306e', '#a86a86', '#ffb27a');
   c.fillRect(-1.2 * w, -1.2 * h, 2.4 * w, 2.4 * h);
-  spot(0, 0, 5 * k, colors[1] + '40');
-  c.fillStyle = '#0c0a1a';
-  c.fillRect(-1.2 * w, 2.4 * k, 2.4 * w, 2 * k);
+  spot(0.6 * w * tale.hand, -0.25 * h, 3 * k, '#ffd9a0a0');
+  c.fillStyle = '#123a24';
+  c.fillRect(-1.2 * w, -0.55 * k, 2.4 * w, 4 * k);
+  for (let i = 0; i < 90; i++) {
+    const x = ((((i * 0.31 - tale.travel * 0.5) % 9) + 9) % 9) * 1.6 - 7.2;
+    oval(x * k, (-0.55 + 0.12 * a[i % 60][1]) * k, 0.24 * k, 0.17 * k, i % 3 ? '#164a2a' : '#1f5c30');
+  }
+  c.fillStyle = '#2f7a35';
+  c.fillRect(-1.2 * w, 2 * k, 2.4 * w, 3 * k);
+  c.fillStyle = '#8d7c86';
+  c.fillRect(-1.2 * w, 2.55 * k, 2.4 * w, 0.62 * k);
   c.save();
   c.scale(k, k);
-  oval(0, 2.95, 1.8, 0.16, '#00000090');
+  oval(tale.leave, 2.95, 1.8 * tale.size, 0.16, '#00000070');
 
   const petal = (x, y, turn, long, wide, tone, edge, eye = 0) => {
     if (long < 0.01) return;
@@ -73,7 +82,7 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
         run = Math.exp(-((2.6 * q - 3.6 * tale.ring + 0.3) ** 2) * 4),
         r = size * (2 * q * mix(1, 1.18, open) + 0.05 * a[j][1]),
         turn = side - PI / 2,
-        eye = smooth(0.12, 0.3, age) * min(1, max(0, 2.4 * seen - 1.4 * age));
+        eye = smooth(0.12, 0.3, age) * min(1, max(0, 7 * (seen * 1.15 - (0.7 * abs(side)) / PI - 0.22 * (1 - q))));
       petal(
         x0 + r * cos(turn),
         y0 + 0.45 * open * size + r * sin(turn),
@@ -147,8 +156,8 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
   };
 
   for (let i = 0; i < 5; i++) {
-    const x = ((((i * 2.6 - tale.way * tale.hand * 0.8) % 13) + 13) % 13) - 6.5;
-    c.globalAlpha = 0.35;
+    const x = ((((i * 2.6 - tale.travel * 0.5) % 13) + 13) % 13) - 6.5;
+    c.globalAlpha = 0.75;
     flower(x, [-1.4, 0.7, -0.6, 1.1, -1.9][i], 0.36, 60, 0, 0, i);
     c.globalAlpha = 1;
   }
@@ -156,7 +165,14 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
     look = tale.look[0];
   if (profile < 0.5) {
     c.save();
-    c.scale(1 - 1.6 * profile, 1);
+    if (tale.stalk > 0.02) {
+      const top = -tale.up;
+      line(0.1, 2.95, 0, mix(2.95, top, tale.stalk), '#2c6b2c', 0.13);
+      for (const side of [-1, 1])
+        petal(0.05, 2.7, side > 0 ? -0.5 : PI + 0.5, 1.3 * tale.stalk, 0.3, '#2f7a35', '#8fbf5a');
+    }
+    c.translate(0, -tale.up);
+    c.scale((1 - 1.6 * profile) * tale.size, tale.size);
     flower(
       0,
       0,
@@ -192,7 +208,7 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
   } else {
     c.save();
     c.scale(tale.hand * (2 * profile - 1), 1);
-    c.translate(1.2, 0);
+    c.translate(1.2 + abs(tale.leave), 0);
     // The train, the longest feathers below.
     for (let i = 0; i < 64; i++) {
       const q = 1 - i / 64,
@@ -234,5 +250,18 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
     head(0.98 + nod, -1.62 + 0.14 * tale.bow, 1, 1);
     c.restore();
   }
+  // The feather it dropped.
+  const planted = tale.act === 'grow' ? 1 - smooth(0.6, 2.2, tale.age) : tale.drop;
+  if (planted > 0.02)
+    petal(
+      tale.act === 'grow' ? 0 : -tale.hand * mix(3, place, tale.drop),
+      2.9 - 1.2 * sin(PI * tale.drop),
+      -PI / 2 + tale.hand * 1.2 * (1 - tale.drop) * cos(6 * tale.drop),
+      1.9 * planted,
+      0.4,
+      tints[0],
+      colors[2],
+      1,
+    );
   c.restore();
 }

@@ -195,7 +195,8 @@ export function inscription(w, message, placed = false, crest = w.emblem, scene 
       w.camera.setViewOffset(fw, 1000, frame.shiftX * fw * balance, lift * 1000 * balance, fw, 1000);
     }
     // Rasterize when the visit starts, before the pen enters the shot.
-    const data = q < 0.7 && source.update(t, g.attributes.target.array, w.seed ^ 78234, following);
+    const shown = !w.ending && reveal > -0.239 && fade > 0.0001;
+    const data = q < 0.7 && source.update(t, g.attributes.target.array, w.seed ^ 78234, following, !shown);
     if (data) {
       ink.image = { data, width: source.canvas.width, height: source.canvas.height };
       ink.needsUpdate = true;
@@ -206,7 +207,7 @@ export function inscription(w, message, placed = false, crest = w.emblem, scene 
     if (w.shade !== undefined) u.shadeStrength.value = w.shade;
     u.reveal.value = reveal;
     u.fade.value = fade;
-    plane.visible = motes.visible = !w.ending && reveal > -0.239 && fade > 0.0001;
+    plane.visible = motes.visible = shown;
     if (motes.visible) script.read(t, v, w.air);
     return { balance, reveal, fade, side, x: box.x, y: box.y, width: box.z, height: box.w };
   };

@@ -46,7 +46,7 @@ export function mosaic({ c, clock, w, h, design, punch, cache, oval, spot, color
     const beat = hit > 0.12 && cache.waited > 0.34;
     if (beat) cache.waited = 0;
     cache.steps++;
-    tale.step(1 / 30, { hit, beat, rare: cache.steps % 2700 === 0 });
+    tale.step(1 / 30, { hit, beat });
   }
   const { R, T } = tale.camera(),
     near = smooth(9, 3, R),
@@ -59,9 +59,24 @@ export function mosaic({ c, clock, w, h, design, punch, cache, oval, spot, color
   c.scale(k, k);
   c.translate(-T[0] * near, (T[1] - 0.4) * near + 0.4);
 
-  // The leaf slides by under it.
+  // The night it flies into: rows of stones round the moon.
+  if (tale.high > 0) {
+    for (let i = 1; i < 26; i++) {
+      c.setLineDash([0.4, 0.07]);
+      c.lineDashOffset = i * 0.37 + tale.flown * 0.02;
+      const tone = i < 6 ? '#e8d29a' : i < 7 ? '#ffc04a' : ['#0b1a4c', '#10246a', '#14407c'][(i * 5) % 3];
+      c.globalAlpha = tale.high;
+      oval(2.6, -2.6, 0.42 * i, 0.42 * i, tone, 0.36);
+    }
+    c.globalAlpha = 1;
+    c.setLineDash([]);
+  }
+
+  // The leaf slides by under it, and falls away when it flies.
+  const size = max(0, 1 - 1.15 * tale.high);
   c.save();
-  c.scale(1 - 0.35 * tale.high, 1 - 0.35 * tale.high);
+  c.rotate(1.2 * tale.high);
+  c.scale(size, size);
   const step = 0.42;
   for (let row = -22; row < 22; row++) {
     const j = row + floor(tale.way / step),
@@ -83,7 +98,7 @@ export function mosaic({ c, clock, w, h, design, punch, cache, oval, spot, color
     c.fillRect(-0.12, -y - 0.17, 0.24, 0.34);
   }
   c.restore();
-  spot(0, 0.2, 5.4, '#000000a0');
+  if (!tale.high) spot(0, 0.2, 5.4, '#000000a0');
 
   const limb = (points, tone, wide) => {
     c.beginPath();
@@ -183,7 +198,7 @@ export function mosaic({ c, clock, w, h, design, punch, cache, oval, spot, color
 
   for (const b of tale.beasts) {
     const rows = cache.stones[b.i],
-      s = tale.stand(b, [0, 1, 0], 1 / 30);
+      s = tale.stand(b, [0, 1, 0], 1 / 30, [0, 0, 1]);
     if (!rows) continue;
     if (near > 0.7 && hypot(s.at[0] - T[0], s.at[1] - T[1]) > 2.6) continue;
     const mood = { t: tale.t + b.phase, hit: b.hit, look: b.look, go: s.go },
@@ -205,6 +220,15 @@ export function mosaic({ c, clock, w, h, design, punch, cache, oval, spot, color
       c.restore();
     }
     c.restore();
+  }
+  // The night sets into a picture with a rim of gold.
+  if (tale.act.name === 'fly' && tale.stone > 0) {
+    const r = 9 - 4.4 * tale.stone;
+    oval(0, 0, r + 4, r + 4, '#b8101c', 7);
+    oval(0, 0, r + 0.25, r + 0.25, '#ffc04a', 0.5);
+    c.setLineDash([0.3, 0.3]);
+    oval(0, 0, r + 0.25, r + 0.25, '#120b1c', 0.22);
+    c.setLineDash([]);
   }
   tale.fresh = false;
   c.restore();

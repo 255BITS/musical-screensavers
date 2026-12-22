@@ -1,12 +1,11 @@
 import * as T from 'three';
 import { noCull, shader, uniform } from '../../world.js';
 import { inkwork, wide, tall } from './tessera-ink.js';
-import { chords, each, even, high, outlines, tiles } from './tessera-tiles.js';
+import { formTall, formWide, formwork } from './tessera-forms.js';
+import { each, even, high, outlines, tiles } from './tessera-tiles.js';
 
-// Every pair of animals grows out of plain diamonds in eight steps. For each step
-// one layer holds: the distance to the shared edge (+ in A, - in B), a rounded
+// For each pair of animals one layer holds: the distance to the shared edge (+ in A, - in B), a rounded
 // height, and which of the neighboring copies this place belongs to.
-export const steps = 9;
 const size = [320, 256];
 
 const measure = /* glsl */ `
@@ -53,7 +52,7 @@ const measure = /* glsl */ `
 `;
 
 export function* bake(w, order) {
-  const target = new T.WebGLArrayRenderTarget(...size, order.length * steps, {
+  const target = new T.WebGLArrayRenderTarget(...size, order.length, {
     type: T.HalfFloatType,
     depthBuffer: false,
     stencilBuffer: false,
@@ -64,35 +63,51 @@ export function* bake(w, order) {
     wrapS: T.RepeatWrapping,
     wrapT: T.RepeatWrapping,
   });
-  const bytes = new Uint8Array(4 * wide * tall * order.length);
-  const inks = new T.DataArrayTexture(bytes, wide, tall, order.length);
-  Object.assign(inks, {
-    minFilter: T.LinearMipmapLinearFilter,
-    magFilter: T.LinearFilter,
-    wrapS: T.RepeatWrapping,
-    wrapT: T.RepeatWrapping,
-    generateMipmaps: true,
-    needsUpdate: true,
-  });
-  let drawn = 0,
-    work = null;
+  const layers = (x, y, format, type, Data, k) => {
+    const map = new T.DataArrayTexture(new Data(k * x * y * order.length), x, y, order.length);
+    Object.assign(map, { format, type, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
+    map.needsUpdate = true;
+    return map;
+  };
+  const inks = layers(wide, tall, T.RGBAFormat, T.UnsignedByteType, Uint8Array, 4),
+    formInks = layers(formWide, formTall, T.RGBAFormat, T.UnsignedByteType, Uint8Array, 4),
+    forms = layers(formWide / 2, formTall / 2, T.RedFormat, T.HalfFloatType, Uint16Array, 1);
+  for (const map of [inks, formInks])
+    Object.assign(map, { minFilter: T.LinearMipmapLinearFilter, generateMipmaps: true });
+  Object.assign(inks, { wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping });
+  const put = (map, layer, data) => {
+    map.image.data.set(data, data.length * layer);
+    map.addLayerUpdate(layer);
+    map.needsUpdate = true;
+  };
+  // Two forms are there from the start: the one we follow, and the first giant.
+  const drawn = { tiles: 0, forms: 0 };
+  let work = null;
   const draw = () => {
-    work ??= inkwork(order[drawn]);
+    const form = drawn.forms < Math.min(order.length, drawn.tiles + 1);
+    const layer = form ? drawn.forms : drawn.tiles;
+    work ??= (form ? formwork : inkwork)(order[layer]);
     const { done, value } = work.next();
     if (!done) return;
-    bytes.set(value, 4 * wide * tall * drawn);
-    inks.addLayerUpdate(drawn++);
-    inks.needsUpdate = true;
+    if (form) {
+      put(forms, layer, value.edge);
+      put(formInks, layer, value.ink);
+    } else put(inks, layer, value);
+    drawn[form ? 'forms' : 'tiles']++;
     work = null;
   };
-  while (!drawn) {
+  while (drawn.forms < 2) {
     yield;
     draw();
   }
   yield;
-  inks.clearLayerUpdates();
-  w.uniforms.shapes = uniform(target.texture);
-  w.uniforms.inks = uniform(inks);
+  for (const map of [inks, forms, formInks]) map.clearLayerUpdates();
+  Object.assign(w.uniforms, {
+    shapes: uniform(target.texture),
+    inks: uniform(inks),
+    forms: uniform(forms),
+    formInks: uniform(formInks),
+  });
 
   const shapes = order.map((name) => outlines(tiles[name]).map((side) => side.map(even)));
   const outline = new Float32Array(16 * each);
@@ -100,7 +115,7 @@ export function* bake(w, order) {
     { outline: uniform(outline) },
     'varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
     measure,
-    { depthTest: false, depthWrite: false }
+    { depthTest: false, depthWrite: false },
   );
   const scene = new T.Scene(),
     camera = new T.Camera();
@@ -108,35 +123,25 @@ export function* bake(w, order) {
   w.offstage = [scene];
   let done = 0;
   const { generate, dispose } = w;
-  // The first pair fully grown at once, everything else while it plays.
   w.generate = function (renderer) {
-    if (done && drawn < order.length) draw();
-    if (done < order.length * steps) {
+    if (done && drawn.tiles < order.length) draw();
+    if (done < order.length) {
       const before = renderer.getRenderTarget();
-      const step = steps - 1 - (done % steps),
-        grown = step / (steps - 1);
-      shapes[Math.floor(done / steps)].forEach((side, s) =>
-        side.forEach((edge, e) =>
-          edge.forEach((p, i) => {
-            const c = chords[e][i];
-            const k = 2 * ((4 * s + e) * each + i);
-            outline[k] = c[0] + grown * (p[0] - c[0]);
-            outline[k + 1] = c[1] + grown * (p[1] - c[1]);
-          })
-        )
+      shapes[done].forEach((side, s) =>
+        side.forEach((edge, e) => outline.set(edge.flat(), 2 * (4 * s + e) * each)),
       );
-      renderer.setRenderTarget(target, done - (done % steps) + step);
+      renderer.setRenderTarget(target, done++);
       renderer.render(scene, camera);
-      done++;
       renderer.setRenderTarget(before);
     }
     generate.call(this, renderer);
   };
   w.dispose = () => {
     target.dispose();
-    inks.dispose();
+    for (const map of [inks, forms, formInks]) map.dispose();
     material.dispose();
     dispose?.call(w);
   };
-  return () => Math.min(drawn, Math.floor(done / steps));
+  // Can the wall of this animal be shown, and the next one in it?
+  return (i) => Math.min(drawn.tiles, done) > i && drawn.forms > (i + 1) % order.length;
 }

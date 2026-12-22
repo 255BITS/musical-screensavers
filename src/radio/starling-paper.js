@@ -1,6 +1,6 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { roost } from './encounters.js';
-import { DEEP, LENGTH, Tale } from './starling-tale.js';
+import { HIGH, Tale } from './starling-tale.js';
 
 const { sin, cos, abs, max, min, sqrt, exp, PI, sign, floor } = Math;
 const frac = (x) => x - floor(x);
@@ -8,8 +8,9 @@ const chance = (i, k) => frac(sin(i * 12.9898 + k * 78.233) * 43758.5453);
 const count = 2600,
   unit = 34;
 
-// The same evening in ink: a whale of birds eats the sun, a moth comes to the
-// lighthouse, and a great bird brings the day back.
+// The same evening in ink: an eye that the lake completes, a lighthouse that
+// flies off on wings of birds, and a cat that plays ball with the sun. One light
+// goes from one to the next.
 export function murmuration({
   stroke: touch,
   c,
@@ -47,9 +48,8 @@ export function murmuration({
   }
   const { light, flock, sun, speed, season } = roost(design);
   const side = sign(sun),
-    away = 3.4 + 12 * abs(sun),
-    high = 9.8;
-  const s = tale.read(1 - clamp(cache.steps - goal), away, high);
+    away = 3.4 + 12 * abs(sun);
+  const s = tale.read(1 - clamp(cache.steps - goal), away, HIGH);
   const horizon = h * 0.52,
     X = (x) => x * unit,
     Y = (y) => horizon - y * unit;
@@ -83,8 +83,9 @@ export function murmuration({
         1.4,
         `rgba(220,230,255,${0.8 * (1 - s.day)})`,
       );
-  const sx = X(side * away),
-    sy = Y(s.t > 20 ? mix(-3.4, high, s.rise) : high);
+  const sx = X(side * (away + s.roll)),
+    sy = Y(s.height),
+    size = 80 + 30 * s.eye;
   if (s.sun > 0.02) {
     c.save();
     c.beginPath();
@@ -92,7 +93,11 @@ export function murmuration({
     c.clip();
     c.globalAlpha = s.sun;
     spot(sx, sy, 270, '#ffd98a9c');
-    oval(sx, sy, 80, 80, '#fff0c4');
+    oval(sx, sy, size, size, '#fff0c4');
+    if (s.eye > 0.5) {
+      oval(sx, sy, size * 0.94, size * 0.94, '#e8862c');
+      oval(sx + side * 38 * s.look, sy, 50, 50, '#1a0d12');
+    }
     c.restore();
   }
   // Three ranges, the farther the paler.
@@ -120,7 +125,28 @@ export function murmuration({
       gradient(0, horizon, 0, h, dark ? '#234a5e' : dusk[2], dark ? '#0a1530' : dusk[0]),
     ),
   );
-  if (s.sun > 0.05 && sy < horizon)
+  if (s.calm > 0.3 && sy < horizon + size) {
+    // Still water shows it once more. As an iris or a ball it stands before the hills.
+    if (s.eye > 0.5 || s.cat > 0.5) {
+      c.save();
+      c.beginPath();
+      c.rect(-2 * w, -2 * h, 4 * w, 2 * h + horizon);
+      c.clip();
+      oval(sx, sy, size, size, s.eye > 0.5 ? '#e8862c' : '#fff0c4');
+      if (s.eye > 0.5) oval(sx + side * 38 * s.look, sy, 50, 50, '#1a0d12');
+      c.restore();
+    }
+    c.save();
+    c.beginPath();
+    c.rect(-2 * w, horizon, 4 * w, 2 * h);
+    c.clip();
+    c.globalAlpha = 0.8 * s.sun * s.calm;
+    const under = 2 * horizon - sy;
+    oval(sx, under, size, size, s.eye > 0.5 ? '#e8862c' : '#fff0c4');
+    if (s.eye > 0.5) oval(sx + side * 38 * s.look, under, 50, 50, '#1a0d12');
+    c.restore();
+  }
+  if (s.sun > 0.05 && s.calm < 0.3 && sy < horizon)
     for (let j = 0; j < 46; j++) {
       const y = frac(j * 0.6180339);
       line(
@@ -144,9 +170,14 @@ export function murmuration({
   const lx = X(-side * 13.5),
     foot = horizon + 34,
     top = foot - 300;
+  const flown = [side * 215 * (1 - cos(s.round)), -190 * s.lift + 9 * sin(2.6 * t) * s.lift],
+    tilt = side * 0.2 * sin(s.round) * s.lift + 0.02 * s.strain * sin(29 * t);
   c.save();
   c.translate(lx, 0);
   shape(() => c.ellipse(0, foot + 8, 190, 34, 0, PI, TAU), '#2b2436');
+  c.translate(flown[0], flown[1] + foot);
+  c.rotate(tilt);
+  c.translate(0, -foot);
   for (let i = 0; i < 4; i++) {
     const y0 = foot - 66 * i - 20,
       wide = (k) => 40 - 5 * k;
@@ -161,14 +192,14 @@ export function murmuration({
     );
   }
   rect(-30, top + 10, 60, 8, '#1b1724');
-  rect(-16, top - 24, 32, 34, '#ffe6a8');
+  rect(-16, top - 24, 32, 34, s.lamp > 0.5 ? '#ffe6a8' : '#5b5166');
   shape(() => {
     c.moveTo(-24, top - 24);
     c.lineTo(0, top - 52);
     c.lineTo(24, top - 24);
   }, '#7e2226');
   const beam = 0.62 * t;
-  for (const way of [1, -1]) {
+  for (const way of s.lamp > 0.5 ? [1, -1] : []) {
     const reach = 900 * cos(beam) * way || 1;
     c.fillStyle = gradient(0, 0, reach, 0, `rgba(255,214,140,${mix(0.6, 0.14, s.day)})`, '#ffd68c00');
     c.beginPath();
@@ -177,78 +208,80 @@ export function murmuration({
     c.lineTo(reach, top + 70);
     c.fill();
   }
-  spot(0, top - 7, 60, '#ffd992cf');
+  if (s.lamp > 0.5) spot(0, top - 7, 60, '#ffd992cf');
   c.restore();
-  if (s.lit > 0.02) {
-    c.save();
-    c.globalAlpha = s.lit;
-    spot(X(side * s.belly[0]), Y(max(-1, s.belly[1])), 230, '#ff9a35d0');
-    c.restore();
+  // The light on its way between the sun and the lamp.
+  if (s.carry) {
+    const k = s.ember;
+    c.globalAlpha = abs(s.carry);
+    spot(mix(X(side * away), lx, k), mix(horizon, top - 7, k) - 600 * k * (1 - k), 110, '#ffcf7ae0');
+    c.globalAlpha = 1;
   }
-
   const phase = t * speed * 0.32,
-    mothX = lx + 95 * cos(0.8 * s.circling),
-    mothY = top - 30 - 30 * sin(1.36 * s.circling);
-  const lift = smooth(47, 52, s.t);
+    beatOf = sin(3.4 * t);
+  // The cat in round limbs: from, to, how thick at both ends; how many birds.
+  const paw =
+    s.paw < 1
+      ? [mix(0.21, 0.35, s.paw), mix(0.05, 0.68, s.paw)]
+      : [mix(0.35, 0.47, s.paw - 1), mix(0.68, 0.47, s.paw - 1)];
+  const limbs = [
+    [0.24, [-0.12, 0.27], [0.07, 0.6], 0.205, 0.125],
+    [0.4, [-0.13, 0.2], [-0.09, 0.19], 0.2, 0.19],
+    [0.45, [-0.08, 0.045], [0.09, 0.04], 0.05, 0.04],
+    [0.53, [0.06, 0.36], [0.12, 0.58], 0.12, 0.1],
+    [0.59, [0.12, 0.45], [0.16, 0.045], 0.065, 0.04],
+    [0.66, [0.13, 0.55], paw, 0.07, 0.045],
+    [0.7, [0.09, 0.63], [0.17, 0.76], 0.105, 0.095],
+    [0.82, [0.175, 0.81], [0.205, 0.805], 0.134, 0.126],
+    [0.85, [0.275, 0.768], [0.315, 0.762], 0.068, 0.054],
+    [0.875, [0.24, 0.9], [0.272, 1.02], 0.055, 0.004],
+    [0.9, [0.115, 0.9], [0.078, 1.03], 0.055, 0.004],
+    [0.95, [-0.2, 0.05], [-0.49, 0.1], 0.042, 0.038],
+    [1.01, [-0.49, 0.1], [-0.45 - 0.05 * sin(1.6 * t), 0.5], 0.038, 0.03],
+  ];
   const place = (i) => {
     const r1 = chance(i, 1),
       r2 = chance(i, 2),
       r3 = chance(i, 3),
       kind = chance(i, 4);
-    if (s.whale > 0) {
-      const beat = 1.7 * clock;
-      let q, y;
-      let u = 1 - sqrt(1 - 0.998 * r1);
-      if (kind < 0.8) {
-        const r = 3.9 * min(1, sqrt(u * 6.5)) * mix(1, 0.15, smooth(0.2, 0.96, u));
-        q = -u * LENGTH;
-        y = r * 0.88 * cos(TAU * r2);
-        if (u < 0.27) {
-          const upper = y > -0.9,
-            turn = s.gape * (upper ? 0.48 : -0.74),
-            dx = q + 0.27 * LENGTH,
-            dy = y + 0.9;
-          q = dx * cos(turn) - dy * sin(turn) - 0.27 * LENGTH;
-          y = dx * sin(turn) + dy * cos(turn) - 0.9;
-        }
-        if (Math.hypot(u * LENGTH - 7, y - 0.6) < 0.7) y += 1.4;
-      } else if (kind < 0.9) {
-        q = -0.37 * LENGTH - 3.4 * r1 + r3;
-        y = -1.9 - 3.8 * r1;
-      } else {
-        const l = 2 * r1 - 1;
-        u = 1;
-        q = -LENGTH - 1.9 * abs(l) + 1.4 * r3;
-        y = 3 * l;
-      }
-      y += u * u * sin(beat - 2.4 * u);
-      const along = s.head + q,
-        turn = max(0, along - away - 3) / DEEP;
-      const px = turn > 0 ? away + 3 + (DEEP + y) * sin(turn) : along,
-        py = turn > 0 ? high - DEEP + (DEEP + y) * cos(turn) : high + y;
-      return py < 0.1 ? null : [X(side * px), Y(py), s.whale];
+    if (s.eye > 0) {
+      // The upper half of an eye round the sun.
+      let x = 2 * r1 - 1,
+        y;
+      const arch = (v) => max(0, 1 - abs(v) ** 2.1) ** 0.92,
+        lid = 175 * s.open;
+      if (kind < 0.6) y = lid * arch(x) + (12 + 60 * arch(x)) * r2 ** 2.2;
+      else if (kind < 0.86) {
+        x = (floor(r1 * 21) + 0.5) / 10.5 - 1;
+        y = lid * arch(x) + 95 * r2 * (s.open > 0.3 ? 1 : -0.4);
+        x += 0.17 * x * r2;
+      } else y = 300 + 70 * sqrt(max(0, 1 - x * x)) + 14 * r2;
+      return [sx + 400 * x, horizon - 2 - max(0, y), s.eye, true];
     }
-    if (s.moth > 0) {
-      const wing = r1 < 0.62,
+    if (s.wings > 0) {
+      const upper = r1 < 0.62,
         g = TAU * r2,
         l = r3 ** 0.4,
         hand = i % 2 ? 1 : -1;
-      const fold = 0.72 + 0.28 * cos(5.2 * s.circling);
-      const x = kind < 0.12 ? 8 * (r2 - 0.5) : hand * (wing ? 62 + 56 * l * cos(g) : 40 + 30 * l * cos(g));
-      const y =
-        kind < 0.12 ? 70 * (r1 - 0.5) : wing ? -30 + 38 * l * sin(g) - 0.28 * abs(x) : 42 + 44 * l * sin(g);
-      return [mothX + x * fold, mothY + y, s.moth];
+      const fold = 0.8 + 0.2 * beatOf;
+      const x = hand * (upper ? 128 + 95 * l * cos(g) : 88 + 55 * l * cos(g)) * fold;
+      const y = upper ? -70 + 75 * l * sin(g) - 0.35 * abs(x) : 75 + 85 * l * sin(g);
+      const turn = tilt;
+      return [
+        lx + flown[0] + x * cos(turn) - y * sin(turn),
+        top + 110 + flown[1] + y * cos(turn) + x * sin(turn),
+        s.wings,
+      ];
     }
-    if (s.bird > 0) {
-      const x = 2 * r1 - 1,
-        wave = sin(2.1 * (s.t - 36) - 1.2 * abs(x));
-      let px = x * 270,
-        py = -90 * wave * abs(x) ** 1.4 + 60 * abs(x) + (r2 - 0.5) * 96 * (1 - 0.75 * abs(x));
-      if (kind < 0.25) {
-        px = (r2 - 0.5) * 46 * (1 - abs(x));
-        py = x * 105;
-      }
-      return [sx - side * (90 + 260 * lift) + px, sy - 165 - 190 * lift + py, s.bird];
+    if (s.cat > 0) {
+      const [, from, to, thick, thin] = limbs.find(([up]) => kind < up);
+      const wide = mix(thick, thin, r1) * sqrt(r3);
+      return [
+        X(side * (away - 7 + 10.4 * (mix(from[0], to[0], r1) + wide * cos(TAU * r2)))),
+        min(horizon - 2, Y(10.4 * (mix(from[1], to[1], r1) + wide * sin(TAU * r2)))),
+        s.cat,
+        true,
+      ];
     }
     return null;
   };
@@ -272,19 +305,24 @@ export function murmuration({
     y = -110 * y * (1 - 0.6 * s.low) - 20 + 60 * s.low + spread * b[j][0] + 43 * d[j][3];
     y = min(y, horizon - 12);
     const to = i % 22 ? place(i) : null;
-    let ink = '#0b0d1c';
+    let ink = s.day < 0.5 ? '#46567c' : '#0b0d1c',
+      half = 0;
     if (to) {
+      half = to[3] ? smooth(0.6, 1, to[2]) * s.calm : 0;
       const late = 0.4 * chance(i, 5),
         k = smooth(late, late + 0.6, to[2]);
       x = mix(x, to[0], k);
       y = mix(y, to[1], k);
-      // Lit by the lamp, by the sun inside and by the sun below.
-      const near = exp(-(((x - lx) / 190) ** 2) - ((y - top) / 190) ** 2) * (1 - s.day);
-      if (near > 0.12 && s.moth > 0) ink = near > 0.5 ? '#ffd98a' : '#c98d45';
-      if (s.lit > 0.3 && Math.hypot(x - X(side * s.belly[0]), y - Y(s.belly[1])) < 110) ink = '#8a4a1c';
+      // Lit by the lamp.
+      const far = Math.hypot(x - lx - flown[0], y - top - flown[1]);
+      if (s.wings > 0.4) ink = far < 130 ? '#ffd98a' : far < 200 ? '#f2a35e' : '#e0688c';
     }
     const flap = (3.2 + 2.4 * m[j % 12]) * sin(10 * t + i);
     line(x - 4.6, y + flap, x, y, ink, 2);
     line(x, y, x + 4.6, y + flap, ink, 2);
+    if (half > 0.1) {
+      const under = 2 * horizon - y;
+      line(x - 5, under, x + 5, under - flap, `rgba(20,14,32,${0.6 * half})`, 2);
+    }
   }
 }

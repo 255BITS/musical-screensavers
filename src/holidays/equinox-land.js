@@ -101,7 +101,7 @@ export function skies(w) {
 }
 
 // One tree tells the time of year: bare, in blossom, in leaf, on fire.
-export function tree(w, b, rng, x, z) {
+export function* tree(w, b, rng, x, z) {
   const y = height(x, z),
     bark = wood(0x3a2430),
     tips = [];
@@ -127,11 +127,13 @@ export function tree(w, b, rng, x, z) {
     }
   };
   grow([x, y - 0.1, z], [0.1, 0.99, 0], 1.12, 0.21, 0);
+  yield;
   const middle = tips.reduce((a, p) => a.map((v, i) => v + p[i] / tips.length), [0, 0, 0]);
   const count = 6800,
     root = [],
     form = [];
   for (let i = 0; i < count; i++) {
+    if (i % 512 === 511) yield;
     const p = tips[i % tips.length],
       v = w.models.nets.nectar.sample(rng, 0.2);
     root.push(p[0] + 0.3 * v[0], p[1] + 0.24 * v[1], p[2] + 0.3 * v[2], rng());

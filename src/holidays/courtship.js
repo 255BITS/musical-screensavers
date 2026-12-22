@@ -1,3 +1,4 @@
+import { gradual } from '../gradual.js';
 import * as T from 'three';
 import { mix, smooth } from '../random.js';
 import { color, uniform } from '../world.js';
@@ -18,8 +19,8 @@ const little = 0.46;
 // Then the black one swims out from under it and comes up. The heart they make
 // in the air, the lake makes twice. Their young are gray, and come up the same
 // way. In the end the black one goes back to being a reflection.
-export function courtship(models, seed, showTitle, edition) {
-  const w = stage(models, seed, edition, {
+export const courtship = gradual(function* (models, seed, showTitle, edition) {
+  const w = yield* stage.steps(models, seed, edition, {
     sky: 0x9e9dd7,
     fill: 0x604383,
     light: 0xffcfae,
@@ -36,20 +37,22 @@ export function courtship(models, seed, showTitle, edition) {
   w.uniforms.glint = uniform(0);
   w.titleHalo = 0.55;
   dusk(w);
+  yield;
   reeds(w);
+  yield;
   lanterns(w, w.special ? 120 : 70);
   mist(w);
   // The one above the water and the one in it are two birds each: the first is
   // seen by us, the other only by the lake.
-  const [white, black] = ['white', 'black'].map((coat) => ({
-    above: swan(w, { coat }),
-    below: swan(w, { coat }),
-  }));
-  const young = Array.from({ length: 5 }, () => ({
-    above: swan(w, { coat: 'gray', young: true }),
-    below: swan(w, { coat: 'gray', young: true }),
-  }));
-  const everyone = [white, black, ...young];
+  const everyone = [];
+  for (const coat of ['white', 'black', ...Array(5).fill('gray')]) {
+    const kind = { coat, young: coat === 'gray' };
+    const above = swan(w, kind);
+    yield;
+    everyone.push({ above, below: swan(w, kind) });
+    yield;
+  }
+  const [white, black, ...young] = everyone;
   for (const { above, below } of everyone) above.here = below.here = below.root.visible = false;
   white.above.here = black.below.here = true;
   const rings = wakes(w, 7);
@@ -292,4 +295,4 @@ export function courtship(models, seed, showTitle, edition) {
     normal: [0, 0, 1],
   });
   return w;
-}
+});

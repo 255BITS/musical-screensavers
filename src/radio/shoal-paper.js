@@ -1,20 +1,10 @@
 import { TAU, mix, smooth } from '../random.js';
 import { shoaling } from './encounters.js';
 
-const { sin, cos, abs, sqrt, floor, PI } = Math;
+const { sin, cos, sqrt, floor, max, min, PI } = Math;
 const colors = ['#e5401f', '#ffb02e', '#a8d4ff'];
 const frac = (x) => x - floor(x);
-// Back and belly along the great fish and the shark, from the nose.
-const goldfish = [
-  [1, 0, 0],
-  [0.9, 0.16, -0.15],
-  [0.7, 0.31, -0.27],
-  [0.4, 0.42, -0.38],
-  [0.05, 0.41, -0.4],
-  [-0.3, 0.29, -0.3],
-  [-0.6, 0.15, -0.16],
-  [-0.85, 0.1, -0.1],
-];
+// Back and belly along the shark and the whale, from the nose.
 const shark = [
   [1.2, 0, 0],
   [1, 0.13, -0.12],
@@ -25,45 +15,48 @@ const shark = [
   [-0.88, 0.09, -0.085],
   [-1.18, 0.05, -0.045],
 ];
-const goldFins = [
-  [
-    [-0.76, 0.09],
-    [-1.3, 0.56],
-    [-0.98, 0],
-    [-1.24, -0.5],
-    [-0.76, -0.09],
-  ],
-  [
-    [0.46, 0.38],
-    [0.12, 0.74],
-    [-0.78, 0.44],
-    [-0.5, 0.2],
-  ],
-  [
-    [-0.1, -0.34],
-    [-0.36, -0.64],
-    [-0.8, -0.36],
-    [-0.52, -0.17],
-  ],
+const whale = [
+  [1.1, 0, 0],
+  [0.94, 0.05, -0.12],
+  [0.7, 0.1, -0.21],
+  [0.4, 0.15, -0.25],
+  [0, 0.16, -0.21],
+  [-0.4, 0.12, -0.12],
+  [-0.75, 0.06, -0.05],
+  [-1.0, 0.03, -0.03],
 ];
 const sharkFins = [
   [
-    [0.24, 0.27],
-    [-0.24, 0.68],
-    [-0.3, 0.65],
-    [-0.18, 0.23],
+    [0.3, 0.25],
+    [-0.24, 0.74],
+    [-0.32, 0.7],
+    [-0.2, 0.2],
   ],
   [
-    [-1, 0.06],
-    [-1.64, 0.64],
-    [-1.2, 0],
-    [-1.44, -0.42],
-    [-1.04, -0.05],
+    [-0.95, 0.07],
+    [-1.6, 0.6],
+    [-1.24, 0],
+    [-1.46, -0.42],
+    [-1, -0.05],
   ],
   [
     [0.54, -0.2],
     [0, -0.52],
     [0.2, -0.24],
+  ],
+];
+const whaleFins = [
+  [
+    [-0.9, 0.03],
+    [-1.36, 0.2],
+    [-1.2, 0.02],
+    [-1.36, -0.12],
+    [-0.9, -0.03],
+  ],
+  [
+    [0.42, -0.16],
+    [0, -0.52],
+    [0.22, -0.16],
   ],
 ];
 const heights = (rows, x) => {
@@ -75,29 +68,46 @@ const heights = (rows, x) => {
   return [0, 0];
 };
 
-// The shoal on paper: golden fish close up into a great one, the shark runs and
-// turns out to be silver fish, and the two shoals turn in one wheel.
+// On paper: a man in a boat, small fish under it that make him see the fin of a
+// shark, and then carry him on their back as a whale.
 export function shoal(s) {
   const { t, c, w, h, clock, rect, gradient, spot, a, b, d, punch, oval } = s;
-  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#0a7d964a', '#09334c83', '#0109169a'));
-  spot(0.1 * w, -h, 1.28 * h, '#06bdbb64');
   const { hand } = shoaling(s.design);
-  const time = clock % 44;
-  const gold = smooth(4, 7, time) * (1 - smooth(21, 23, time)),
-    silver = 1 - smooth(17.5, 19.5, time) + smooth(41, 43.5, time),
-    wheel = smooth(24, 27.5, time) * (1 - smooth(39, 42, time));
-  const chase = smooth(10, 12, time),
-    near = smooth(11, 17.5, time);
-  const giant = { x: mix(-330, -190, near), y: 20 * sin(1.4 * t), size: 235, dir: 1 };
-  const other = {
-    x: mix(1000, 300, smooth(2, 6, time)) + 80 * chase,
-    y: 18 * sin(1.4 * t + 1),
-    size: 200,
-    dir: chase > 0.5 ? 1 : -1,
-  };
-  const turning = 0.35 * clock;
+  const time = clock % 36;
+  const sharkly = smooth(5, 8, time) * (1 - smooth(16, 18.5, time)),
+    whaling = smooth(20, 23, time) * (1 - smooth(32, 34.5, time)),
+    scare = smooth(8, 8.6, time) * (1 - smooth(16, 17, time)),
+    lift = smooth(23, 25.5, time) * (1 - smooth(30, 32.5, time));
+  const level = (x) => -130 + 6 * sin(0.011 * x - 1.1 * t) + 3 * sin(0.03 * x + 1.7 * t);
+  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, -130, '#4a2a5c', '#d8705f', '#ffc678'));
+  oval(-250 * hand, -245, 34, 34, '#fff0c4');
+  c.beginPath();
+  c.moveTo(-2 * w, 2 * h);
+  for (let x = -2 * w; x <= 2 * w; x += 24) c.lineTo(x, level(x));
+  c.lineTo(2 * w, 2 * h);
+  c.closePath();
+  c.fillStyle = gradient(0, -130, 0, h, '#1c9aa6', '#0d5c80', '#06203f');
+  c.fill();
+  spot(-0.2 * w * hand, -110, 0.7 * h, '#a8f0d04a');
+  for (let i = 0; i < 26; i++) {
+    const x = (frac(i * 0.618) - 0.5) * 2.3 * w,
+      tall = 60 + 120 * frac(i * 0.37);
+    c.beginPath();
+    c.moveTo(x, 1.1 * h);
+    c.quadraticCurveTo(x + 20, h - tall / 2, x + 18 * sin(0.7 * t + i), h - tall);
+    c.lineWidth = 9;
+    c.strokeStyle = i % 4 ? '#0d5a55' : '#7c3563';
+    c.stroke();
+  }
   c.save();
   c.scale(hand, 1);
+  const swim = smooth(9, 15.5, time);
+  const fin = {
+    x: mix(-330, 300, swim),
+    y: mix(120, -78, smooth(6.6, 8.2, time)) + 66 * sin(PI * swim),
+    size: 205,
+  };
+  const back = { x: -20, y: mix(200, -150, lift) + 5 * sin(1.3 * t), size: 380 };
   const fish = (x, y, angle, size, color, flick = 0) => {
     c.save();
     c.translate(x, y);
@@ -117,106 +127,148 @@ export function shoal(s) {
     c.restore();
   };
   // Outlines under the fish, so that nothing shows through.
-  const beast = (rows, fins, at, body, fin, alpha) => {
+  const beast = (rows, fins, at, body, side, alpha) => {
     if (alpha < 0.02) return;
     c.save();
     c.globalAlpha = alpha;
     c.translate(at.x, at.y);
-    c.scale(at.size * at.dir, -at.size);
+    c.scale(at.size, -at.size);
     for (const points of fins) {
       c.beginPath();
       points.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x, y + (x < -0.8 ? 0.05 * sin(5 * t) : 0)));
       c.closePath();
-      c.fillStyle = fin;
+      c.fillStyle = side;
       c.fill();
     }
     c.beginPath();
-    for (let i = 0; i <= 40; i++) {
-      const x = mix(rows[0][0], rows[7][0], i / 40);
-      c.lineTo(x, heights(rows, x)[0]);
-    }
-    for (let i = 40; i >= 0; i--) {
-      const x = mix(rows[0][0], rows[7][0], i / 40);
-      c.lineTo(x, heights(rows, x)[1]);
-    }
+    for (const edge of [0, 1])
+      for (let i = 0; i <= 40; i++) {
+        const x = mix(rows[0][0], rows[7][0], edge ? 1 - i / 40 : i / 40);
+        c.lineTo(x, heights(rows, x)[edge]);
+      }
     c.closePath();
     c.fillStyle = body;
     c.fill();
     c.restore();
   };
-  beast(shark, sharkFins, other, '#31485c', '#22364a', smooth(0.6, 1, silver));
-  beast(goldfish, goldFins, giant, '#9c3f14', colors[0], smooth(0.75, 1, gold));
-  if (silver > 0.9) {
-    const { x, y, size, dir } = other;
-    const at = (u, v) => [x + dir * size * u, y - size * v];
-    c.beginPath();
-    c.moveTo(...at(1.12, -0.03));
-    c.lineTo(...at(0.74, -0.12));
-    c.lineTo(...at(1.02, -0.13 - 0.1 * (0.5 + 0.5 * sin(4 * t))));
-    c.fillStyle = '#5a1216';
-    c.fill();
-    for (let i = 0; i < 7; i++) {
-      c.beginPath();
-      c.moveTo(...at(0.8 + 0.045 * i, -0.115 + 0.012 * i));
-      c.lineTo(...at(0.82 + 0.045 * i, -0.17 + 0.012 * i));
-      c.lineTo(...at(0.84 + 0.045 * i, -0.105 + 0.012 * i));
-      c.fillStyle = '#f4f0e0';
-      c.fill();
-    }
-    oval(...at(0.95, 0.055), 8, 8, '#05070b');
-  }
+  beast(shark, sharkFins, fin, '#9c3f14', colors[0], smooth(0.75, 1, sharkly));
+  beast(whale, whaleFins, back, '#8d5a3a', colors[0], smooth(0.75, 1, whaling));
   for (let i = 0; i < 900; i++) {
     const j = i & 511,
       golden = i % 5 < 3,
       lot = frac(i * 0.7548),
       luck = frac(i * 0.4391);
     const angle = TAU * frac(i * 0.618034) + 0.34 * t + 0.43 * d[j][0];
-    const reach = 400 + 110 * a[j][1] + 60 * b[j][2];
+    const reach = 380 + 110 * a[j][1] + 60 * b[j][2];
     let x = reach * cos(angle),
-      y = 150 * sin(2 * angle + 0.34 * t) + 130 * b[j][0],
-      way = Math.atan2(300 * cos(2 * angle + 0.34 * t), -reach * sin(angle));
-    if (!golden) [x, y, way] = [-0.8 * x + 0.5 * y, 0.6 * x + 0.4 * y, way + 2];
-    let size = 11 + 4 * sin(angle);
-    let color = golden ? colors[luck > 0.6 ? 0 : 1] : luck > 0.5 ? colors[2] : '#6f8fb4';
-    const at = golden ? giant : other,
-      join = golden ? smooth(0.4 * lot, 0.4 * lot + 0.6, gold) : silver;
-    if (join > 0) {
-      const rows = golden ? goldfish : shark;
+      y = 105 + 85 * sin(2 * angle + 0.34 * t) + 80 * b[j][0],
+      way = Math.atan2(170 * cos(2 * angle + 0.34 * t), -reach * sin(angle));
+    if (!golden) [x, y, way] = [-0.9 * x, y + 30, PI - way];
+    y = max(y, -85);
+    let size = 11 + 4 * sin(angle),
+      color = golden ? colors[luck > 0.6 ? 0 : 1] : luck > 0.5 ? colors[2] : '#6f8fb4';
+    for (const [rows, at, much] of [
+      [shark, fin, golden ? sharkly : 0],
+      [whale, back, whaling],
+    ]) {
+      const join = smooth(0.4 * lot, 0.4 * lot + 0.6, much);
+      if (join <= 0) continue;
       const u = mix(rows[0][0] - 0.04, rows[7][0] + 0.04, frac(i * 0.618034)),
         [up, low] = heights(rows, u),
-        v = mix(low, up, 0.04 + 0.92 * frac(i * 0.4142));
-      x = mix(x, at.x + at.dir * at.size * u, join);
-      y = mix(y, at.y - at.size * v, join);
-      way = join > 0.5 ? (at.dir > 0 ? 0 : PI) : way;
-      size = mix(size, golden ? 17 : 13, join);
-      if (golden && join > 0.6) color = v > 0.16 ? colors[0] : v < -0.2 ? '#ffe2ae' : colors[1];
-      if (!golden && join > 0.6) color = v < -0.05 ? '#c3ced2' : '#3d566c';
+        half = rows === whale ? (golden ? 0.5 : 0) + 0.48 * frac(i * 0.4142) : 0.04 + 0.92 * frac(i * 0.4142);
+      x = mix(x, at.x + at.size * u, join);
+      y = mix(y, at.y - at.size * mix(low, up, half), join);
+      way = join > 0.5 ? 0 : way;
+      size = mix(size, 17, join);
+      if (rows === shark && join > 0.6) color = half > 0.62 ? colors[0] : half < 0.25 ? '#ffe2ae' : colors[1];
     }
-    if (wheel > 0) {
-      const r = sqrt(lot),
-        q = TAU * frac(i * 0.5698);
-      let u = r * cos(q),
-        v = r * sin(q);
-      const mine = (u > 0 && Math.hypot(u, v + 0.5) > 0.5) || Math.hypot(u, v - 0.5) < 0.5;
-      if (mine !== golden) [u, v] = [-u, -v];
-      // The heart of each is of the other kind.
-      if (Math.hypot(u, abs(v) - 0.5) < 0.15) color = v > 0 ? colors[2] : colors[1];
-      const px = 330 * (u * cos(turning) - v * sin(turning)),
-        py = 330 * (u * sin(turning) + v * cos(turning));
-      x = mix(x, px, wheel);
-      y = mix(y, py, wheel);
-      if (wheel > 0.5) way = Math.atan2(px, -py);
-      size = mix(size, 17, wheel);
-    }
-    if (silver > 0.9 && !golden && wheel <= 0) continue;
     fish(x, y, way, size * (1 + 0.1 * punch[0]), color, 0.2 * sin(10 * t + i));
   }
-  if (gold > 0.8) {
-    const x = giant.x + 0.7 * giant.size,
-      y = giant.y - 0.11 * giant.size;
-    oval(x, y, 30, 30, '#5c1a10');
-    oval(x, y, 25, 25, '#fff3d6');
-    fish(x, y, 0, 17, '#1f5fd8');
+  // The odd one is the eye of both.
+  if (sharkly > 0.8) {
+    const x = fin.x + 0.93 * fin.size,
+      y = fin.y - 0.06 * fin.size;
+    oval(x, y, 20, 20, '#5c1a10');
+    oval(x, y, 17, 17, '#fff3d6');
+    fish(x, y, 0, 12, '#1f5fd8');
+  } else if (whaling > 0.8) fish(back.x + 0.6 * back.size, back.y - 0.02 * back.size, 0, 20, '#1f5fd8');
+  else {
+    const bite = smooth(1, 2.6, time) * (1 - smooth(5, 6, time));
+    fish(
+      mix(120 * cos(0.5 * t), 268, bite),
+      mix(90 + 40 * sin(0.8 * t), 32, bite),
+      -0.7 * bite,
+      25,
+      '#1f5fd8',
+    );
   }
+  // The boat and the man.
+  c.save();
+  c.translate(0, mix(level(0), min(level(0), back.y - 0.16 * back.size - 28), whaling));
+  c.rotate(0.03 * sin(1.2 * t));
+  c.beginPath();
+  c.moveTo(108, -62);
+  c.quadraticCurveTo(200, -172 + 20 * scare, 262, -118);
+  c.lineWidth = 4;
+  c.strokeStyle = '#6b3d1b';
+  c.stroke();
+  c.beginPath();
+  c.moveTo(262, -118);
+  c.lineTo(268, mix(-20, 128, (1 - scare) * (1 - whaling)));
+  c.lineWidth = 1.6;
+  c.strokeStyle = '#f2f6f4';
+  c.stroke();
+  const planks = (top, low, color) => {
+    c.beginPath();
+    c.moveTo(-122, -26 + top);
+    c.quadraticCurveTo(30, -10 + top, 142, -46 + top * 1.2);
+    c.quadraticCurveTo(120, 20, 70, low);
+    c.lineTo(-92, low);
+    c.quadraticCurveTo(-118, 10, -122, -26 + top);
+    c.fillStyle = color;
+    c.fill();
+  };
+  const leap = 16 * scare,
+    eye = 1 + 0.4 * scare;
+  c.beginPath();
+  c.moveTo(-62, -14);
+  c.quadraticCurveTo(-60, -66 - leap, -30, -74 - leap);
+  c.quadraticCurveTo(0, -68 - leap, 10, -14);
+  c.fillStyle = '#f7b41c';
+  c.fill();
+  c.beginPath();
+  c.moveTo(-30, -58 - leap);
+  c.quadraticCurveTo(0, -36, 22, -44 - leap);
+  c.lineWidth = 13;
+  c.strokeStyle = '#e39f12';
+  c.stroke();
+  c.beginPath();
+  c.moveTo(18, -44 - leap);
+  c.lineTo(110, -63);
+  c.lineWidth = 5;
+  c.strokeStyle = '#6b3d1b';
+  c.stroke();
+  oval(-22, -86 - leap, 19, 19, '#e59a72');
+  oval(-20, -76 - leap, 19, 15, '#f3efe4');
+  oval(-2, -87 - leap, 6, 5, '#d9694e');
+  for (const x of [-16, -6]) {
+    oval(x, -94 - leap, 5 * eye, 6 * eye, '#ffffff');
+    oval(x + 2, -94 - leap, 2, 3, '#0b0f16');
+  }
+  oval(-24, -104 - leap - 26 * scare, 34, 5, '#e39f12');
+  c.beginPath();
+  c.arc(-24, -105 - leap - 26 * scare, 21, PI, 0);
+  c.fillStyle = '#f7b41c';
+  c.fill();
+  planks(0, 30, '#a3271c');
+  planks(0, 8, '#ece7d8');
+  planks(0, -8, '#235f9c');
+  c.restore();
+  // The line of the water runs before everything.
+  c.beginPath();
+  for (let x = -1.2 * w; x <= 1.2 * w; x += 16) c.lineTo(x, level(x * hand));
+  c.lineWidth = 4;
+  c.strokeStyle = '#d9fff4c0';
+  c.stroke();
   c.restore();
 }

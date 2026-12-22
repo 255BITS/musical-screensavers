@@ -1,3 +1,4 @@
+import { gradual } from '../gradual.js';
 import { Parts, PI, snow, stone, velvet, wood } from '../craft.js';
 import { fir } from '../greens.js';
 import { random, smooth, TAU } from '../random.js';
@@ -34,7 +35,7 @@ function west(w) {
   );
 }
 
-function woodland(w, b, rng, crest) {
+function* woodland(w, b, rng, crest) {
   const burrow = () => w.models.nets.burrow.sample(rng, 0.24);
   const catkin = () => w.models.nets.catkin.sample(rng, 0.21);
   const [x0, z0] = foot;
@@ -65,12 +66,14 @@ function woodland(w, b, rng, crest) {
       14,
     );
   }
+  yield;
   for (let j = 0; j < 46; j++) {
     const c = burrow();
     const x = -17 + 34 * rng(),
       z = -7.5 - rng() * 11;
     fir(b, x, -0.4, z, 1.9 + 0.7 * c[1] - 0.06 * z, { detail: 0, broad: 0.21 });
   }
+  yield;
   // Two birches hold the edge of the picture.
   for (const [x, z, lean] of [
     [-5.5, -0.7, 0.05],
@@ -104,6 +107,7 @@ function woodland(w, b, rng, crest) {
         b.rod(snow, [0, base + 0.04, 0], [v[0], v[1] + 0.035, v[2]], 0.026, 7, 0.26);
       }
     });
+  yield;
   // The first crocuses, in the corners where nobody plays.
   for (let i = 0; i < 64; i++) {
     const c = catkin();
@@ -128,6 +132,7 @@ function woodland(w, b, rng, crest) {
       0.62 + 0.2 * c[2],
     );
   }
+  yield;
   // Tufts of dry grass on the crest.
   for (let i = 0; i < 26; i++) {
     const x = -6 + 12 * rng(),
@@ -144,7 +149,7 @@ function woodland(w, b, rng, crest) {
       );
     }
   }
-  b.bake();
+  yield* b.baking();
 }
 
 const still = {
@@ -164,8 +169,8 @@ const plain = { x: 0, grow: 0, face: 0, claws: 0, many: 0, hx: 0, hy: 0, hs: 0 }
 
 // It is the second of February. The woodchuck comes out and sees its shadow,
 // and the shadow sees that nobody is watching.
-export function woodchuck(models, seed, showTitle, edition) {
-  const w = stage(models, seed, edition, {
+export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
+  const w = yield* stage.steps(models, seed, edition, {
     sky: 0x8d93d6,
     fill: 0x4b4688,
     light: 0xffbd85,
@@ -178,12 +183,15 @@ export function woodchuck(models, seed, showTitle, edition) {
   const rng = random(seed ^ 0x524c);
   w.titleHalo = 0.5;
   west(w);
-  const screen = drift(w, foot, size);
+  yield;
+  const screen = yield* drift(w, foot, size);
+  yield;
   const b = new Parts(w, seed);
-  woodland(w, b, rng, screen.crest);
+  yield* woodland(w, b, rng, screen.crest);
   const cue = {};
   w.updates.push(() => whistle(w.stroke, cue));
   const star = animal(w, cue, size);
+  yield;
   star.root.position.set(foot[0], 0, foot[1]);
   cardinal(w, rng, cue, [
     [1.05, 0, 1.35],
@@ -412,4 +420,4 @@ export function woodchuck(models, seed, showTitle, edition) {
   const middle = [(foot[0] - k * lamp[0]) / (1 - k), (1.45 * size - k * lamp[1]) / (1 - k), -2.6];
   w.hero = () => ({ at: middle, radius: 1.5, normal: [0, 0, 1] });
   return w;
-}
+});

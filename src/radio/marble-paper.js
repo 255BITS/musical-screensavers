@@ -1,94 +1,117 @@
-import { clamp, random } from '../random.js';
-import { Run, size } from './marble-run.js';
-import { middle, most } from './marble-wire.js';
+import { TAU, clamp, mix, smooth } from '../random.js';
+import { pairs } from './marble-lines.js';
+import { Sculpture, half, most } from './marble-wire.js';
 
-const { sin, cos, abs, floor, max, PI } = Math;
+const { sin, cos, abs, floor, PI } = Math;
+const long = 15; // seconds with one wire
+const ink = '#2a1810';
 
-// The wire animals as a drawing. Here a turn is a turn of the points.
-export function marbles({
-  c,
-  w,
-  clock,
-  design,
-  meter,
-  punch,
-  colors,
-  cache,
-  rect,
-  oval,
-  bead,
-  spot,
-  gradient,
-}) {
-  if (!cache.run) {
-    cache.run = new Run(design, random(floor(1e6 * abs(design[3] + 3 * design[8]))), true);
-    cache.from = clock;
-    cache.left = 0;
+// The wire on its table and its two shadows on two walls. It turns a quarter,
+// the shadows melt, and the animals have changed walls. Then a spring again.
+export function marbles({ c, w, h, t, clock, design, punch, colors, cache, bead, spot, gradient }) {
+  const n = floor(clock / long),
+    since = clock - n * long;
+  if (cache.n !== n) {
+    const first = floor(pairs.length * ((abs(design[8]) * 3.7) % 1));
+    cache.n = n;
+    cache.wire = new Sculpture(...pairs[(first + n) % pairs.length]);
   }
-  const { run } = cache;
-  cache.left += clamp(clock - cache.from, 0, 0.2);
-  cache.from = clock;
-  for (; cache.left >= 1 / 30; cache.left -= 1 / 30)
-    run.step(1 / 30, { attacks: meter.attacks, punch, rare: -1 });
-  const now = run.read(1),
-    angle = (now.turn * PI) / 2,
-    [cs, sn] = [cos(angle), sin(angle)],
-    unit = 505 / now.tall,
-    wide = max(w, 1000) + 100;
-  const see = ([x, y, z]) => [(x * cs - z * sn - now.x) * unit, (now.y - 0.45 - y) * unit];
-  const ground = (now.y - 0.45) * unit;
-  rect(-wide, -700, 2 * wide, 1500, gradient(0, -540, 0, ground, '#0a0c18', '#14162a'));
-  rect(-wide, ground, 2 * wide, 1500, gradient(0, ground, 0, ground + 260, '#0d0e1a', '#06070d'));
+  const { points, eyes, noses } = cache.wire;
+  const spring = 1 - smooth(0, 3, since) + smooth(long - 2.2, long, since),
+    turn = 0.5 * PI * smooth(5.5, 9.5, since);
+  const wide = Math.max(w, 1000),
+    corner = -30;
+  // Two warm walls and a floor.
+  const wall = (x0, x1, color, lit) => {
+    c.fillStyle = color;
+    c.fillRect(x0, -2 * h, x1 - x0, 4 * h);
+    spot((x0 + x1) / 2, -110, 520, lit);
+  };
+  wall(-wide, corner, '#8f4a34', '#f0a468d0');
+  wall(corner, wide, '#8a6230', '#f4cc80d0');
+  c.fillStyle = gradient(corner - 90, 0, corner + 30, 0, '#0000', '#2a120a90', '#0000');
+  c.fillRect(corner - 90, -2 * h, 180, 4 * h);
+  c.beginPath();
+  c.moveTo(-wide, 420);
+  c.lineTo(corner, 265);
+  c.lineTo(wide, 420);
+  c.lineTo(wide, 2 * h);
+  c.lineTo(-wide, 2 * h);
+  c.fillStyle = gradient(0, 260, 0, 560, '#5a2c16', '#33170b');
+  c.fill();
 
-  const { points, marks } = run.thread;
-  // Along the wire, seen from the front, or as its shadow on one of two walls.
-  const wire = (color, thick, place) => {
-    c.strokeStyle = color;
-    c.lineWidth = thick;
-    c.lineCap = c.lineJoin = 'round';
+  const at = ([x, y, z], i) => {
+    const k = clamp(1.6 * spring - (0.6 * i) / most),
+      u = i / most,
+      q = y / (2 * half) + 0.5;
+    x += half * 0.09 * q * q * sin(1.6 * t);
+    z += half * 0.09 * q * q * sin(2.1 * t + 2);
+    x = mix(x, 1.3 * cos(TAU * 14 * u), k);
+    z = mix(z, 1.3 * sin(TAU * 14 * u), k);
+    y = mix(y, half * (1.9 * u - 1), k) + 0.06 * punch[0] * (q * 2 - 1);
+    return [x * cos(turn) + z * sin(turn), y, z * cos(turn) - x * sin(turn)];
+  };
+  // The one wall sees x, the other z, and we see both.
+  const views = [
+    ([, y, z]) => [-455 - 62 * z, -95 - 74 * y + 6 * z],
+    ([x, y]) => [corner + 425 + 62 * x, -95 - 74 * y + 6 * x],
+    ([x, y, z]) => [corner + 44 * (x - z), 95 - 57 * y + 7 * (x + z)],
+  ];
+  const line = (see, width, color) => {
     c.beginPath();
-    let open = false;
-    for (let i = 0; i < most; i += 4) {
-      const s = marks[4 * i],
-        there = s >= now.from && s <= now.drawn;
-      if (there) {
-        const [x, y] = place([points[4 * i], points[4 * i + 1], points[4 * i + 2]]);
-        if (open) c.lineTo(x, y);
-        else c.moveTo(x, y);
-      }
-      open = there;
+    for (let i = 0; i < most; i += 5) {
+      const [x, y] = see(at([points[4 * i], points[4 * i + 1], points[4 * i + 2]], i));
+      if (i) c.lineTo(x, y);
+      else c.moveTo(x, y);
     }
+    c.lineWidth = width;
+    c.strokeStyle = color;
     c.stroke();
   };
-  if (now.light > 0.01) {
-    c.globalAlpha = now.light;
-    const walls = [
-      [-1, cs, (p) => p[0], colors[0]],
-      [1, sn, (p) => -p[2], colors[2]],
-    ];
-    for (const [side, thin, flat, color] of walls) {
-      const x = side * 640 * (side < 0 ? sn : cs) * 1.05,
-        y = (now.y - 0.45 - middle) * unit;
-      oval(x, y, 390 * max(0.05, thin), 390, color);
-      wire('#14101c', 7, (p) => [x + flat(p) * unit * 0.68 * thin, y + (middle - p[1]) * unit * 0.68]);
-    }
+  c.lineCap = c.lineJoin = 'round';
+  line(views[0], 10, ink);
+  line(views[1], 10, ink);
+  const shown = clamp(1 - 4 * spring);
+  eyes.forEach((eye, i) => {
+    const seen = turn > 0.25 * PI ? i : 1 - i;
+    const [x, y] = views[seen](at(eye, 0));
+    c.globalAlpha = shown;
+    c.fillStyle = ink;
+    c.beginPath();
+    c.arc(x, y, 9, 0, TAU);
+    c.fill();
     c.globalAlpha = 1;
-  }
-  wire('#e0a04c40', 22, see);
-  wire('#ffd694', 8, see);
-  wire('#fff3da', 3, see);
-  run.balls.forEach((ball, i) => {
-    if (ball.there < 0.05) return;
-    const [x, y] = see(ball.place),
-      color = colors[i % 3];
-    if (ball.flash > 0.05) spot(x, y, 20 + 70 * ball.flash, color + '90');
-    bead(x, y, size * unit * ball.there, color);
   });
-  const eye = run.eye(now);
-  if (eye && now.drawn > 0.95 && now.from < 0.2) bead(...see(eye), 0.2 * unit, '#fff0d0');
-  if (now.drawn < 1) {
-    const [x, y] = see(run.work.drawnTo(now.drawn));
-    spot(x, y, 80, '#ffd08a90');
-    bead(x, y, 0.2 * unit, '#ffe2b0');
-  }
+  // The table.
+  c.fillStyle = '#7a4220';
+  c.fillRect(corner - 190, 306, 380, 74);
+  c.beginPath();
+  c.ellipse(corner, 380, 190, 38, 0, 0, PI);
+  c.fill();
+  c.beginPath();
+  c.ellipse(corner, 306, 200, 42, 0, 0, TAU);
+  c.fillStyle = '#8a4e28';
+  c.fill();
+  c.lineWidth = 6;
+  c.strokeStyle = '#d9a04e';
+  c.stroke();
+  line(views[2], 11, '#6b3c12');
+  line(views[2], 8, '#e0a040');
+  line(views[2], 2.5, '#fff0c8');
+  // The two shadows play ball, over the corner.
+  const [mine, yours] = noses.map(([x, y], i) => {
+    const seen = turn > 0.25 * PI ? i : 1 - i;
+    return views[seen](at(i ? [0, y, -x] : [x, y, 0], 0));
+  });
+  const steps = 0.5 * t,
+    k = smooth(0.25, 1, steps % 1),
+    fly = floor(steps) % 2 ? 1 - k : k;
+  const still = shown * (1 - smooth(0.05, 0.2, sin(2 * turn)));
+  if (still > 0.02)
+    bead(
+      mix(mine[0], yours[0], fly),
+      mix(mine[1], yours[1], fly) - 24 - 300 * k * (1 - k),
+      24 * still,
+      colors[2],
+    );
 }

@@ -234,6 +234,42 @@ test('the next second and its particles wait for the clock, even across a skippe
   }
 });
 
+test('words that nobody can see yet are painted over a few frames, and at once when they show', () => {
+  globalThis.Path2D = Path2D;
+  globalThis.document = { createElement: () => createCanvas(1, 1) };
+  try {
+    let words = greetingFor(dates[1]);
+    const expected = new Float32Array(2048 * 3),
+      points = new Float32Array(2048 * 3);
+    const wanted = () => destinations(card(createCanvas(1, 1), words), expected, random(5));
+    const art = greeting(() => words);
+    let time = 0,
+      ink,
+      frames = 0;
+    const frame = (early) => art.update((time += 1 / 30), points, 5, null, early);
+    while (!(ink = frame(true))) assert.ok(++frames < 200);
+    assert.ok(frames > 1);
+    assert.deepEqual(ink, wanted());
+    assert.deepEqual(points, expected);
+    // Shown before the card is done, and then with other words than were begun.
+    for (const other of [null, { heading: 'All is', script: 'Bright' }]) {
+      time += 1;
+      words = { heading: 'Peace on', script: 'Earth' };
+      assert.equal(frame(true), false);
+      words = other ?? words;
+      time += 1;
+      assert.deepEqual(frame(false), wanted());
+      assert.deepEqual(points, expected);
+      words = { heading: 'Silent', script: 'Night' };
+      time += 1;
+      frame(false);
+    }
+  } finally {
+    delete globalThis.Path2D;
+    delete globalThis.document;
+  }
+});
+
 test('the hands of the clock turn with wall time and meet at midnight', () => {
   const turns = clockHands(new Date(2026, 11, 31, 15, 30, 30, 500)).map((x) => x / (Math.PI * 2));
   assert.ok(Math.abs(turns[2] - 30.5 / 60) < 1e-9);

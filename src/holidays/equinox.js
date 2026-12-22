@@ -1,3 +1,4 @@
+import { gradual } from '../gradual.js';
 import { Parts } from '../craft.js';
 import { mix, random } from '../random.js';
 import { butterflies, mill } from './equinox-mill.js';
@@ -12,8 +13,8 @@ const { sin, cos } = Math;
 // A mill turns, and its golden sail wipes the winter off the land like the
 // hand of a clock. Later the other seasons follow, and sometimes all four
 // sails work at once.
-export function equinox(models, seed, showTitle, edition) {
-  const w = stage(models, seed, edition, {
+export const equinox = gradual(function* (models, seed, showTitle, edition) {
+  const w = yield* stage.steps(models, seed, edition, {
     sky: 0xb4c6f2,
     fill: 0x786996,
     light: 0xffe0b0,
@@ -28,12 +29,15 @@ export function equinox(models, seed, showTitle, edition) {
   w.uniforms.villageRow = w.uniforms.nectarRow;
   w.titleHalo = 0.6;
   skies(w);
-  const perches = meadow(w, rng);
+  yield;
+  const perches = yield* meadow(w, rng);
   copses(w, rng);
+  yield;
   const b = new Parts(Object.assign(Object.create(w), { material: weathered(w) }), seed);
-  tree(w, b, rng, -5.1, -0.9);
+  yield* tree(w, b, rng, -5.1, -0.9);
+  yield;
   const sails = mill(w, b, rng);
-  b.bake();
+  yield* b.baking();
   butterflies(w, rng, perches);
   weather(w);
   furrow(w, sails.at);
@@ -92,4 +96,4 @@ export function equinox(models, seed, showTitle, edition) {
   });
   w.hero = () => ({ at: sails.at.toArray(), radius: 2.9, normal: [0, 0, 1] });
   return w;
-}
+});

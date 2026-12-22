@@ -1,3 +1,4 @@
+import { gradual } from './gradual.js';
 import * as T from 'three';
 import { TAU, mix, smooth } from './random.js';
 import { shader } from './world.js';
@@ -222,7 +223,7 @@ function antler(skin, side, tone) {
 
 let made;
 // The geometry is shared by every reindeer in the show, like the other shapes.
-export function reindeer() {
+export const reindeer = gradual(function* () {
   if (made) return made;
   const skin = new Skin();
   const still = () => [0, 0];
@@ -238,6 +239,7 @@ export function reindeer() {
         0.9 * smooth(0.42, 0.9, -cos(a)) * smooth(0.02, 0.2, u)
       ),
   });
+  yield;
   // Neck, with the pale ruff that reindeer wear down the front.
   skin.loft(
     [
@@ -279,6 +281,7 @@ export function reindeer() {
         ),
     }
   );
+  yield;
   skin.ball(0.9, 0.482, 0, 0.042, [0.03, 0.015, 0.02], [7, 1], [6, 1, 0], [0.8, 0.8, 1.1], 12);
   skin.loft(
     [
@@ -378,6 +381,7 @@ export function reindeer() {
       ],
       { sides: 12, steps: 32, rig: (u) => [limb + 2, 4 * u], paint: leg }
     );
+    yield;
     // Soles, or the hooves would be open tubes.
     skin.ball(0.285, -0.795, side * 0.1, 0.038, hoof, [limb, 4], plain, [1.1, 0.3, 0.95], 8);
     skin.ball(-0.395, -0.795, side * 0.1, 0.038, hoof, [limb + 2, 4], plain, [1.1, 0.3, 0.95], 8);
@@ -396,6 +400,7 @@ export function reindeer() {
       paint: (u, a) => blend(cream, dark, 0.7 * smooth(0.2, 0.9, cos(a)) * (1 - u)),
     }
   );
+  yield;
   // A slightly larger head reads better from the sofa.
   for (let i = 0; i < skin.rig.length / 2; i++) {
     if (skin.rig[2 * i] < 4.5 || skin.rig[2 * i + 1] !== 1 || skin.rig[2 * i] === 6) continue;
@@ -407,11 +412,13 @@ export function reindeer() {
   g.setAttribute('finish', new T.Float32BufferAttribute(skin.finish, 3));
   g.setAttribute('rig', new T.Float32BufferAttribute(skin.rig, 2));
   g.setIndex(skin.index);
+  yield;
   g.computeVertexNormals();
   g.userData.horns = skin.horns;
+  yield;
   weld(g);
   return (made = g);
-}
+});
 
 // Lofts close on themselves. Share the normal across the seam.
 function weld(g) {
@@ -433,9 +440,10 @@ function weld(g) {
 
 // Everything a set of parts holds, as one geometry with a paint per vertex. A
 // sleigh or a parcel then takes a single draw however many there are.
-export function fuse(w, build) {
+export const fuse = gradual(function* (w, build) {
   const b = new Parts(w);
   build(b);
+  yield;
   const out = { position: [], normal: [], paint: [], finish: [] };
   const index = [];
   const at = new T.Vector3(),
@@ -456,13 +464,14 @@ export function fuse(w, build) {
       const order = shape.index?.array ?? Array.from({ length: position.count }, (_, j) => j);
       for (const j of order) index.push(first + j);
     }
+    yield;
   }
   const g = new T.BufferGeometry();
   for (const [name, data] of Object.entries(out)) g.setAttribute(name, new T.Float32BufferAttribute(data, 3));
   g.setAttribute('rig', new T.Float32BufferAttribute(new Float32Array((out.position.length / 3) * 2), 2));
   g.setIndex(index);
   return g;
-}
+});
 
 // Many copies of one shape in the light of its scene.
 //   pose = (strides so far, gallop 0..1, lift of the head, red nose)

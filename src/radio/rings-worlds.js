@@ -1,0 +1,118 @@
+import * as T from 'three';
+import { batch } from './stage.js';
+import { R } from './rings-disc.js';
+import { pivot } from './rings-record.js';
+
+const place = 'flat varying int who;varying vec3 loc;';
+const vertex = (body) => /* glsl */ `
+  who=gl_InstanceID;
+  ${body}
+  p=(stand[gl_InstanceID]*vec4(loc,1.)).xyz;
+`;
+
+// The planet is the spindle. Its belts of cloud turn with the record.
+export function planets(w, count, code) {
+  batch(w, new T.SphereGeometry(1, 128, 80), count, vertex(`loc=p*${R};`), {
+    order: 1,
+    code: code + place,
+    fragmentCode: code + place + 'uniform vec4 cyclone;',
+    fragment: /* glsl */ `
+    vec3 sun=facing(who,star),v=normalize(home(who,cameraPosition)-loc);
+    vec3 n=normalize(loc);
+    float side=who==0?disc.x:mod(float(who),2.),own=who==0?1.:0.;
+    float h=n.y,spun=.55*tau*needle.w+1.7*float(who);
+    float turned=atan(n.z,n.x)-spun;
+    float longitude=mod(turned-cyclone.z+pi,tau)-pi;
+    vec2 storm=vec2(.552*longitude,h-cyclone.x)/cyclone.y;
+    vec2 rim=storm/vec2(1.32,1.02);
+    // The belts part round the storm, and run in six straight stretches about
+    // the pole.
+    h=cyclone.x+(h-cyclone.x)*(1.-.5/max(1.,dot(rim,rim)));
+    h+=.017*smoothstep(.72,.88,abs(h))*(1.-smoothstep(.985,1.,abs(h)))*cos(6.*turned);
+    vec2 around=vec2(cos(turned),sin(turned));
+    vec2 k=vec2(4.1*turned+sin(14.*h),h*34.)+salt;
+    vec4 eddy=fieldAt(neuralA,field2,8,vec2(3.*around.x,h*13.)+2.*around.y);
+    float cloud=fbm(vec2(6.*around.x+2.*h,h*30.)+eddy.xz*.4)*.5+fbm(vec2(6.*around.y-2.*h,h*30.)+7.)*.5;
+    // Notes wrinkle the belts from pole to pole.
+    float curl=h+.042*(cloud-.5)+.008*eddy.y+.012*own*partAt(1.,.5+.5*h,turned/tau)*(1.-h*h)*cos(4.*turned);
+    float pigment=.62*noise(vec2(salt,curl*23.+.8*cloud))+.22*cloud+.18*noise(vec2(curl*71.,salt))+.14*(1.-h*h);
+    pigment+=.07*own*mass.x*sin(19.*h);
+    vec3 c0=dyeOf(who,side,0),c1=dyeOf(who,side,1),c2=dyeOf(who,side,2);
+    vec3 color=mix(mix(c0,c1,smoothstep(0.,.5,pigment)),c2,smoothstep(.44,.92,pigment));
+    float far=length(storm);
+    if(far<1.8){
+      vec2 q=turn(5.6*bell(far*1.12))*storm;
+      float lace=fbm(vec2(3.7*q.x,13.*q.y)+salt);
+      float d=far+.12*(lace-.5);
+      vec3 eye_=mix(mix(c0,vec3(.62,.12,.03),.5),c2,.25+.6*lace);
+      eye_+=c2*.35*bell(12.*(d-.72));
+      color=mix(color,eye_,.86*(1.-smoothstep(1.02,1.7,far)));
+    }
+    float day=dot(n,sun);
+    // The record throws its shadow on the clouds, as rings do.
+    float f=tipped(who);
+    vec3 up=vec3(0.,cos(f),sin(f));
+    float s=-dot(loc,up)/(abs(dot(sun,up))<1e-4?1e-4:dot(sun,up));
+    float shade=s>0.?solid(length(loc+sun*s)):0.;
+    float light=smoothstep(-.06,.95,day)*(1.-.86*shade);
+    // Pale clouds would burn out in full sun. The limb is always a little darker.
+    color*=color*.35+.62;
+    color*=.035+(.5+.5*sat(dot(n,v)))*light;
+    float edge=pow(1.-sat(dot(n,v)),3.2);
+    color+=mix(c2,vec3(1.),.2)*edge*(.03+.55*smoothstep(-.35,.6,day));
+    // The curtains light the clouds that face them.
+    if(own>.5){
+      vec3 glow=vec3(0.);
+      float a=atan(n.z,n.x);
+      vec3 loud=played(fract((a-needle.x)/tau));
+      glow+=mix(aurora[0],aurora[1],.5+.5*n.y)*max(.7*loud.x*exp(-1.1*fract((a-needle.x)/tau)),disc.w);
+      color+=glow*disc.z*(color*1.6+.018)*bell(1.7*(n.y-.22));
+    }
+    gl_FragColor=vec4(color,1.);
+  `,
+  });
+}
+
+// The arm stands on a moon.
+export function moons(w, count, code) {
+  const [x, z] = pivot;
+  batch(
+    w,
+    new T.SphereGeometry(1, 72, 48),
+    count,
+    vertex(`loc=p*1.42;`).replace('vec4(loc,1.)', `vec4(loc+vec3(${x},-1.3,${z}),1.)`),
+    {
+      order: 1,
+      code: code + place,
+      fragmentCode:
+        code +
+        place +
+        /* glsl */ `
+        // Two scales of impact basin: the rim is bright on one side and dark
+        // on the other.
+        vec3 basin(vec3 n,vec3 axis,float scale,vec3 sun){
+          vec3 u=normalize(cross(axis,vec3(.31,.2,.9))),w_=cross(axis,u);
+          vec2 q=vec2(dot(n,u),dot(n,w_))*scale;
+          vec2 tile=floor(q),d=fract(q)-.5+.3*(vec2(hash21(tile),hash21(tile+6.2))-.5);
+          float size=.1+.24*pow(hash21(tile-7.1),2.),r=length(d)/size;
+          float ring=bell(5.*(r-1.));
+          vec2 way=vec2(dot(sun,u),dot(sun,w_));
+          return vec3(ring,1.-smoothstep(.6,1.,r),dot(d/max(.001,length(d)),way)*(ring-.8*(1.-smoothstep(.75,1.,r))*smoothstep(.3,.9,r)))
+            *smoothstep(.25,.7,dot(n,axis));
+        }`,
+      fragment: /* glsl */ `
+      vec3 sun=facing(who,star),n=normalize(loc),v=normalize(home(who,cameraPosition)-loc-vec3(${x},-1.3,${z}));
+      vec3 top=normalize(vec3(.3,.8,.5)),front=normalize(vec3(-.2,-.1,1.));
+      vec3 a=basin(n,top,4.2,sun)+basin(n,front,3.4,sun);
+      vec3 b=basin(n,top,11.,sun)+basin(n,front,10.,sun);
+      float dust=fbm(n.xy*5.+n.z*3.+salt);
+      vec3 rock=mix(vec3(.2,.17,.17),vec3(.74,.69,.62),sat(.25+.8*dust+.2*a.x+.15*b.x-.25*a.y));
+      float day=dot(n,sun)+.35*a.z+.25*b.z+.3*(dust-.45);
+      vec3 color=rock*(.02+.95*sat(day));
+      float edge=pow(1.-sat(dot(n,v)),3.);
+      color+=dyeOf(who,who==0?disc.x:0.,1)*edge*(.03+.3*sat(day+.3));
+      gl_FragColor=vec4(color,1.);
+    `,
+    },
+  );
+}

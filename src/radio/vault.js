@@ -1,629 +1,630 @@
-// A flower that opens for ever, until its petals turn out to be a face. It
-// wakes, sings, and in its mouth the next flower is already in bud.
-import { gradual } from '../gradual.js';
+// Dandelion, dent-de-lion: a yellow flower in a meadow turns out to be the mane of a lion.
+// It greys into a clock, a bee sits down on its nose, and it sneezes all its seeds away.
+// The next flower to open is a tiger lily. Once in a while the whole meadow wakes up.
 import * as T from 'three';
-import { studio, backdrop, stageGLSL } from './stage.js';
+import { gradual } from '../gradual.js';
+import { clamp, mix, smooth, TAU, wrap } from '../random.js';
+import { color, noCull, shader, uniform } from '../world.js';
 import { omens } from './dream.js';
-import { onGlass } from './subject.js';
-import { rosette } from './encounters.js';
-import { shader, uniform, noCull } from '../world.js';
-import { clamp, mix, smooth, TAU } from '../random.js';
-import { eyeAt, eyeDepth, face, flower, inner, people, petals, relief, stride } from './vault-face.js';
+import { Skin } from './hide.js';
+import { backdrop, scatter, studio } from './stage.js';
+import { eyeAt, lion } from './vault-lion.js';
+import * as G from './vault-glsl.js';
 
-// Two hues at a time: pale and deep of the skin, pale and deep of the mane.
-const pairs = [
-  [0xffc9a0, 0xe0583c, 0x7a5be0, 0x24104f],
-  [0xffe2a4, 0xe08a22, 0xd23a5e, 0x4a0a24],
-  [0xffc4d6, 0xd8447e, 0x2f8fb0, 0x062c48],
-  [0xd9ccff, 0x8a63dc, 0xf08a3c, 0x5a1c08],
-  [0xffe9c8, 0xd98a62, 0x2f9a78, 0x06332e],
-];
-const H = 6 * Math.tan((41 * TAU) / 720);
+const { abs, cos, expm1, PI, sin } = Math;
 const ease = (k) => k * k * k * (k * (6 * k - 15) + 10);
+const ramp = (a, b, x) => ease(clamp((x - a) / (b - a)));
+const bump = (a, b, c, d, x) => smooth(a, b, x) * (1 - smooth(c, d, x));
+
+// Horizon, height, sunlight, shade; where the sun stands and how large; how the coat is dyed.
+const evenings = [
+  { airs: [0xffb466, 0x3f7fc4, 0xffa040, 0x36507a], sun: [0.34, 0.17, -1, 0.034] },
+  { airs: [0xff8f78, 0x4a4fa8, 0xff7a48, 0x46407c], sun: [-0.42, 0.13, -1, 0.04] },
+  { airs: [0xf2e0a0, 0x3aa0b8, 0xffd884, 0x3c6470], sun: [-0.3, 0.2, -1, 0.032] },
+  { airs: [0x5c74a8, 0x101a42, 0xb4c8f4, 0x24304e], sun: [0.4, 0.2, -1, 0.036] },
+];
+const lions = [
+  { rays: [0xe86a00, 0xffb400, 0xffe04a], furs: [0xe2a650, 0x6e3410], iris: 0xf0a020 },
+  { rays: [0xd84a10, 0xff8c1a, 0xffc050], furs: [0xdc9a48, 0x662c10], iris: 0xe0b030 },
+];
+const lilies = [
+  { rays: [0xf08a2c, 0xf0582a, 0xffc890], furs: [0xf59a30, 0x0c0605], iris: 0xe8b428 },
+  { rays: [0xe8f0a8, 0xf6eef2, 0xffc8dc], furs: [0xe8e4e0, 0x241c20], iris: 0x58b8e8 },
+];
+
+// What happens in a life, as a function of its age. T stands still at a cue until a note
+// comes, or for a moment at most.
+const plays = {
+  lion: {
+    length: 42,
+    cues: [7.2, 18, 23.2, 30],
+    awake: [8.5, 16.5],
+    at(T) {
+      const shut = bump(18, 19.8, 20.2, 21.8, T),
+        first = ramp(4.6, 7.2, T) * (1 - ramp(18, 19.7, T)),
+        second = ramp(20.6, 22.6, T);
+      const itch = bump(27.6, 29.9, 30.02, 30.2, T),
+        pop = bump(30.02, 30.12, 30.4, 31.2, T);
+      return {
+        open: ramp(-1.2, 2.4, T) * (1 - shut),
+        out: max2(first, second),
+        // Bald, it feels a stubble grow, then a crew cut.
+        rays: 1 - ramp(19.9, 20.8, T) + 0.3 * ramp(33.4, 34.6, T) + 0.7 * ramp(37.4, 40, T),
+        wither: ramp(18.2, 20.2, T) * (1 - smooth(31, 32, T)),
+        clock: ramp(20.1, 22.3, T),
+        clockThere: T > 19.6 ? ramp(19.6, 20.4, T) : 0,
+        blow: T > 30.05 ? T - 30.05 : 0,
+        lids:
+          bump(7.2, 7.8, 17.6, 18.5, T) +
+          bump(23.2, 23.9, 40, 41, T) * (1 - 0.72 * itch) * (1 - pop) +
+          0.3 * bump(30.7, 31, 33.2, 34, T),
+        itch,
+        pop,
+        yawn: 0.95 * pop + 0.55 * bump(28.2, 28.6, 28.8, 29.2, T) + 0.7 * bump(29.2, 29.7, 29.9, 30.05, T),
+        bee: T > 23.4 && T < 38 ? T - 23.4 : -1,
+        crown: bump(31.6, 32.3, 34.4, 35, T),
+        smile: 0.8 * bump(35, 35.8, 41, 42, T) + 0.5 * bump(9, 11, 17, 18, T),
+        rise: ramp(37.4, 41.8, T),
+        shot:
+          T < 4
+            ? 'field'
+            : T < 17.6
+              ? 'face'
+              : T < 27.4
+                ? 'side'
+                : T < 30
+                  ? 'near'
+                  : T < 33
+                    ? 'gust'
+                    : T < 37.4
+                      ? 'bare'
+                      : 'sky',
+      };
+    },
+  },
+  lily: {
+    length: 25,
+    cues: [5.8, 16.6],
+    awake: [7.5, 15.5],
+    at(T) {
+      const yawn = bump(16.6, 17.5, 18.4, 19, T);
+      return {
+        open: ramp(0.6, 4, T) * (1 - ramp(18.8, 21.4, T)),
+        out: ramp(5, 7, T) * (1 - ramp(18.8, 20.6, T)),
+        rays: 0,
+        wither: 0,
+        clock: 0,
+        clockThere: 0,
+        blow: 0,
+        lids: bump(4, 4.5, 18.6, 19.4, T) * (1 - 0.85 * yawn),
+        itch: 0.35 * yawn,
+        pop: 0,
+        yawn,
+        bee: T > 9 && T < 17 ? T + 30 : -1,
+        crown: 0,
+        smile: 0.7 * bump(8, 10, 16, 16.6, T),
+        rise: ramp(20.8, 24.8, T),
+        shot: T < 5 ? 'low' : T < 11 ? 'face' : T < 20.8 ? 'side' : 'dusk',
+      };
+    },
+  },
+};
+function max2(a, b) {
+  return a > b ? a : b;
+}
+// Eye, aim, field of view. The flower stands at the origin.
+const shots = {
+  field: [[-2.6, -0.9, 15.5], [0.6, 0.25, 0], 34],
+  face: [[1.6, 0.45, 11.4], [0, 0.0, 0], 30],
+  side: [[-4.2, 0.6, 11.4], [-0.1, 0, 0], 31],
+  near: [[2.2, 0.1, 9.6], [0.1, -0.05, 0], 32],
+  gust: [[-2.4, -0.6, 16], [1.9, 1.3, 0], 36],
+  dusk: [[-1.5, 0.2, 16.5], [1.5, 4.6, 0], 38],
+  low: [[3.2, -2.2, 14.6], [0.1, 0.1, 0], 32],
+  bare: [[1.3, 0.5, 9.4], [0, 0.3, 0], 27],
+  sky: [[-1.5, 0.4, 16.5], [8, 8.2, 0], 38],
+  all: [[0, 1.5, 17.5], [0, 0.35, -8], 39],
+};
 
 export const vault = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'vault', { bloom: 0.09, exposure: 0.98 });
-  const v = w.design,
-    { rng } = w,
-    u = w.uniforms;
-  const first = Math.floor(
-    clamp(0.5 + 0.33 * v[10] + 0.27 * v[5] + 0.29 * (rng() - 0.5), 0, 0.9999) * pairs.length,
-  );
-  const { sectors, hand } = rosette(v);
-  w.palette([pairs[first][0], pairs[first][1], pairs[first][2]]);
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const omen = omens(w, { rest: 36, first: 14, rise: 1, hold: 8, fall: 1 });
-
-  const petal = petalMesh(),
-    ball = new T.SphereGeometry(1, 28, 20),
-    mould = maskMesh();
-  let count = 0;
-  const head = () => {
-    const own = {
-      inks: uniform(pairs[0].map((c) => new T.Color(c))),
-      place: uniform(new T.Matrix4()),
-      gaze: uniform(new T.Vector4(0, 0, 1, 1)),
-      dim: uniform(1),
-      mould: uniform(new T.Vector2()),
-    };
-    const uniforms = { ...u, ...own };
-    const g = new T.InstancedBufferGeometry();
-    g.index = petal.index;
-    g.setAttribute('position', petal.attributes.position);
-    const rows = new T.InstancedInterleavedBuffer(new Float32Array(petals * stride), stride);
-    rows.setUsage(T.DynamicDrawUsage);
-    ['foot', 'way', 'face', 'form'].forEach((name, i) =>
-      g.setAttribute(name, new T.InterleavedBufferAttribute(rows, 4, 4 * i)),
-    );
-    g.instanceCount = petals;
-    const mesh = noCull(
-      g,
-      shader(uniforms, petalVertex, petalFragment, { side: T.DoubleSide, forceSinglePass: true }),
-      2,
-    );
-    const beads = new T.InstancedBufferGeometry();
-    beads.index = ball.index;
-    beads.setAttribute('position', ball.attributes.position);
-    const spots = new T.InstancedBufferAttribute(new Float32Array(16), 4).setUsage(T.DynamicDrawUsage);
-    beads.setAttribute('foot', spots);
-    beads.instanceCount = 3;
-    const eyes = noCull(
-      beads,
-      shader(uniforms, beadVertex, beadFragment, { side: T.DoubleSide, forceSinglePass: true }),
-      1,
-    );
-    // What shows between the petals of the skin is more of the same.
-    const under = noCull(mould, shader(uniforms, underVertex, underFragment), 1);
-    w.scene.add(mesh, eyes, under);
-    return {
-      own,
-      rows,
-      spots,
-      mesh,
-      eyes,
-      under,
-      plan: new Int16Array(petals),
-      ranks: new Float32Array(petals),
-    };
-  };
-  const heads = [head()];
-  yield;
-  heads.push(head());
-  yield;
-  const show = (one, on) => (one.mesh.visible = one.eyes.visible = one.under.visible = on);
-  const reset = (one, age) => {
-    const pair = pairs[(first + 2 * count) % pairs.length];
-    one.who = people[(sectors + count) % people.length];
-    count++;
-    one.own.inks.value.forEach((c, i) => c.set(pair[i]));
-    one.age = age;
-    one.phase = 300 + 97 * rng();
-    one.speed = 1;
-    one.made = 0;
-    one.before = 0;
-    one.lid = one.mouth = 0;
-    one.brow = one.smile = 0;
-    one.open = 1;
-    one.fixed = false;
-    one.tall = 0;
-    one.look = [0, 0];
-    return one;
-  };
-  let now = reset(heads[0], 3.2),
-    next = heads[1];
-  show(next, false);
-  yield;
-  let dive = 0,
-    dived = 0,
-    burst = -1,
-    blink = 9,
-    breath = 0,
-    beatAge = 9;
-  // While a flower turns into a face every petal goes to the nearest free place.
-  const scratch = new Float32Array(petals * stride),
-    mask = new Float32Array(petals * stride);
-  const assign = (one) => {
-    flower(scratch, one.ranks, { phase: one.phase, open: 1, hand, flutter: 0 });
-    const many = face(mask, one.who, { lid: 0, mouth: 0, brow: 0, smile: 0 });
-    one.many = many;
-    one.plan.fill(-1);
-    const free = [];
-    for (let i = 0; i < petals; i++) if (one.ranks[i] < inner) free.push(i);
-    free.sort((a, b) => one.ranks[b] - one.ranks[a]);
-    const slots = Array.from({ length: many }, (_, k) => k);
-    const far = (k) => Math.hypot(mask[k * stride], mask[k * stride + 1]);
-    slots.sort((a, b) => far(b) - far(a));
-    for (const k of slots) {
-      let best = -1,
-        least = 99;
-      const x = mask[k * stride],
-        y = mask[k * stride + 1];
-      for (const i of free) {
-        const d = (scratch[i * stride] * 1.25 - x) ** 2 + (scratch[i * stride + 1] * 1.25 - y) ** 2;
-        if (d < least) {
-          least = d;
-          best = i;
-        }
-      }
-      one.plan[best] = k;
-      free.splice(free.indexOf(best), 1);
-    }
-    // Those that are left over hide behind the face.
-    for (const i of free) one.plan[i] = -2;
-    one.fixed = true;
-  };
-
-  const loose = Array.from({ length: 36 }, () => ({ age: 99 }));
-  let turn = 0;
-  const live = still ? 0.45 : 1;
-  w.simulations.push((dt, air) => {
-    const { response, drive, mid } = w.meter;
-    const beat = air.justBeat && beatAge > 0.26;
-    beatAge = beat ? 0 : beatAge + dt;
-    dived = dive;
-    now.before = now.age;
-    now.age += dt;
-    blink += dt;
-    if (blink > 3.1 + 2 * Math.sin(5 * now.age) && now.made > 0.98) blink = 0;
-    // The flower opens, holds still, and is a face.
-    const calm = now.age > 7 ? 0 : 1;
-    now.speed += (calm - now.speed) * -Math.expm1(-3 * dt);
-    now.phase += dt * live * now.speed * (3.4 + 3.4 * drive + 2.4 * response.punch[0]);
-    if (now.age > 7.6 && !now.fixed) assign(now);
-    if (now.fixed) now.made = Math.min(1, now.made + dt / 2.6);
-    const up = now.age > 11.4;
-    // It sings what it hears.
-    const voice = clamp(1.25 * mid + 0.7 * response.punch[1] + 0.25 * response.punch[0] - 0.28);
-    let lid = up ? 1 : 0,
-      mouth = up ? 0.08 + 0.78 * voice : 0.02 + 0.05 * Math.sin(1.7 * now.age),
-      brow = up ? 0.5 * voice + 0.25 * response.punch[2] : 0,
-      smile = up ? 0.65 * (1 - voice) : 0.3;
-    // The rare event is a sneeze.
-    const { x: shown, y: since } = omen.value;
-    if (!still && burst < 0 && shown > 0 && since < 0.3 && now.age > 13 && !dive) burst = 0;
-    if (burst >= 0) {
-      burst += dt;
-      if (burst < 1.7) {
-        const a = smooth(0, 1.6, burst);
-        lid = 1 - 0.95 * a;
-        now.squint = a;
-        mouth = a * (0.55 + 0.45 * Math.sin(5.5 * burst) ** 2);
-        brow = a;
-        smile = 0;
-      } else {
-        now.squint *= Math.exp(-8 * dt);
-        lid = 1;
-        brow = 1;
-        mouth = burst > 6 ? 0.45 : 0.1;
-      }
-      if (burst > 9.2) burst = -1;
-    } else now.squint = 0;
-    // On a strong note it opens wide, and there is the next one.
-    const ready = now.age > (still ? 34 : 26);
-    if (!dive && burst < 0 && ready && (response.punch[0] > 0.5 || beat || now.age > 33)) {
-      dive = 1e-4;
-      reset(next, 0);
-      next.open = 0;
-    }
-    if (dive) {
-      dive += dt / (still ? 9 : 6.4);
-      lid = 1;
-      mouth = 1.12;
-      brow = 0.9;
-      smile = 0;
-      next.phase += dt * 3.4;
-      next.open = smooth(0.4, 0.95, dive);
-      if (dive >= 1) {
-        [now, next] = [next, now];
-        show(next, false);
-        now.open = 1;
-        now.age = now.before = 1.6;
-        dive = dived = 0;
-      }
-    }
-    now.lid += (lid - now.lid) * -Math.expm1(-(up ? 4 : 2.2) * dt);
-    now.mouth += (mouth - now.mouth) * -Math.expm1(-(dive ? 3.2 : 13) * dt);
-    now.brow += (brow - now.brow) * -Math.expm1(-7 * dt);
-    now.smile += (smile - now.smile) * -Math.expm1(-3 * dt);
-    breath += dt * (1 + drive);
-    // Notes leave the mouth as petals.
-    for (const one of loose) one.age += dt;
-    if (beat && up && now.mouth > 0.2 && burst < 0 && !dive)
-      for (let k = 0; k < 2; k++) {
-        const one = loose[turn++ % loose.length];
-        Object.assign(one, {
-          age: 0,
-          a: TAU * rng(),
-          fast: 0.6 + 0.6 * rng(),
-          spin: 2 + 3 * rng(),
-          b: rng(),
-        });
-      }
+  const w = studio(models, seed, 'vault', { bloom: 0.1, exposure: 0.96 });
+  const { design: v, rng, uniforms: u } = w;
+  w.palette([0xffc22e, 0xff8a4a, 0xbfe0ff]);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches,
+    live = still ? 0.4 : 1;
+  const pick = (n, k) => Math.floor(n * wrap(0.35 * v[k] + rng(), 1));
+  const eve = pick(evenings.length, 3),
+    kin = pick(2, 5),
+    side = v[4] > 0 ? 1 : -1;
+  let begins = pick(3, 8) === 0 ? 1 : 0;
+  let life = begins,
+    when = begins ? 1.6 : 1.4,
+    held = 0;
+  const of = (n) => (n % 2 ? 'lily' : 'lion');
+  const omen = omens(w, {
+    rest: 46,
+    first: 30,
+    rise: 1.2,
+    hold: 13.6,
+    fall: 1.2,
+    ready: () => {
+      const [a, b] = plays[of(life)].awake;
+      return when > a && when < b;
+    },
   });
 
-  const turnTo = new T.Matrix4(),
-    grow = new T.Matrix4(),
-    angles = new T.Euler();
-  const lay = (one, t) => {
-    const out = one.rows.array;
-    flower(out, one.ranks, { phase: one.phase, open: one.open, hand, flutter: live });
-    const wink = blink < 0.26 ? Math.sin((Math.PI * blink) / 0.26) : 0;
-    const spray = one === now && burst > 1.7 ? smooth(1.7, 2.5, burst) * (1 - smooth(5.4, 8.6, burst)) : 0;
-    if (one.fixed) {
-      face(mask, one.who, {
-        lid: one.lid * (1 - wink),
-        squint: one.squint,
-        mouth: one.mouth,
-        brow: one.brow + 0.06 * Math.sin(t),
-        smile: one.smile,
-        puff: 0.35 * one.mouth * (1 - one.smile),
-      });
-      for (let i = 0; i < petals; i++) {
-        const k = one.plan[i];
-        if (k === -1) continue;
-        const lag = 0.45 * ((i * 0.61803) % 1),
-          q = ease(clamp((one.made * 1.45 - lag) / 1));
-        const a = i * stride;
-        if (k === -2) {
-          out[a + 2] -= 0.35 * q;
-          out[a + 3] *= 1 - q;
-          continue;
-        }
-        const b = k * stride,
-          hop = 0.55 * Math.sin(Math.PI * q);
-        for (let j = 0; j < stride; j++) out[a + j] = mix(out[a + j], mask[b + j], q);
-        out[a + 2] += hop * 0.5;
-      }
-    }
-    if (spray > 0)
-      for (let i = 0; i < petals; i++) {
-        const a = i * stride,
-          r1 = (i * 0.61803) % 1,
-          r2 = (i * 0.75488) % 1;
-        const go = ease(clamp(spray * 1.3 - 0.3 * r1)),
-          x = out[a],
-          y = out[a + 1],
-          l = Math.hypot(x, y) + 0.05;
-        const swirl = 2.2 * go * (r1 - 0.2);
-        const far = go * (0.35 + 1.05 * r1);
-        const nx = x + (far * x) / l,
-          ny = y + (far * y) / l;
-        out[a] = nx * Math.cos(swirl) - ny * Math.sin(swirl);
-        out[a + 1] = nx * Math.sin(swirl) + ny * Math.cos(swirl) + 0.2 * go * Math.sin(1.3 * t + 9 * r2);
-        out[a + 2] += go * (0.9 * r2 - 0.9);
-        // Timed from the sneeze, so a long show does not make them spin faster.
-        const roll = go * (4 * r2 + 0.8 * (burst - 1.7) * (0.4 + r1));
-        for (const at of [a + 4, a + 8]) {
-          const c = Math.cos(roll),
-            s = Math.sin(roll),
-            p = out[at],
-            z = out[at + 2];
-          out[at] = c * p + s * z;
-          out[at + 2] = c * z - s * p;
-        }
-      }
-    one.rows.needsUpdate = true;
-    // Eyes, and the dark of the mouth.
-    const there = one.fixed ? ease(clamp(one.made * 1.8 - 0.8)) : 0,
-      { x, y, r } = eyeAt,
-      big = r * one.who.eye * there;
-    one.spots.array.set([-x, y, eyeDepth(), big, x, y, eyeDepth(), big]);
-    one.spots.array.set(
-      [0, -0.31 - 0.06 * one.mouth, 0.505, (0.012 + 0.1 * one.mouth) * there * (1 - spray)],
-      8,
-    );
-    one.own.mould.value.set(there * (1 - smooth(0, 0.15, spray)), one.mouth);
-    one.spots.needsUpdate = true;
-    one.own.gaze.value.set(one.look[0], one.look[1], 1, one.mouth);
+  const own = {
+    airs: uniform(evenings[0].airs.map((c) => color(c))),
+    sunAt: uniform(new T.Vector4(0, 0.3, -1, 0.05)),
+    kindly: uniform(new T.Vector4(0, 0, 0, 1)),
+    mien: uniform(new T.Vector4(0, 0, 0, 1)),
+    look: uniform(new T.Vector3(0, 0, 9)),
+    lids: uniform(new T.Vector4(0, 0, 0, 0.4)),
+    head: uniform(new T.Matrix4()),
+    bed: uniform(new T.Matrix4()),
+    furs: uniform(Array.from({ length: 6 }, () => new T.Color())),
+    rays: uniform(Array.from({ length: 3 }, () => new T.Color())),
+    tepals: uniform(Array.from({ length: 3 }, () => new T.Color())),
+    life: uniform(new T.Vector4(1, 0, 1, 0)),
+    lily: uniform(0),
+    throat: uniform(0),
+    howl: uniform(0),
+    clock_: uniform(new T.Vector4(0, 0, 0, 1080)),
+    wake: uniform(new T.Vector4()),
+    // The clocks of the others, that have to grow again.
+    again: uniform(1),
+    stems: uniform([0, 1, 2, 3].map(() => new T.Vector4(0, 0, 0, 1))),
+    bee: uniform(new T.Matrix4()),
+    hum: uniform(0),
   };
+  Object.assign(u, own);
+  const both = { side: T.DoubleSide, forceSinglePass: true };
+  const add = (geometry, vertex, fragment, order, more = both) => {
+    const mesh = noCull(geometry, shader(u, vertex, fragment, more), order);
+    w.scene.add(mesh);
+    return mesh;
+  };
+  const many = (base, n) => {
+    const g = new T.InstancedBufferGeometry();
+    g.index = base.index;
+    for (const key in base.attributes) g.setAttribute(key, base.attributes[key]);
+    g.instanceCount = n;
+    return g;
+  };
+  const blade = (nx, ny) => new T.PlaneGeometry(2, 1, nx, ny).translate(0, 0.5, 0);
+  backdrop(w, G.skyGLSL);
+  add(new T.PlaneGeometry(1, 1, 60, 50), G.landVertex, G.landFragment, 0);
+  add(many(blade(1, 5), still ? 4000 : 10000), G.grassVertex, G.grassFragment, 1);
+  yield;
+  const parts = yield* lion();
+  const face = [
+    add(parts.skin, G.skinVertex, G.skinFragment, 0),
+    add(parts.coat, G.coatVertex, G.coatFragment, 0),
+  ];
+  yield;
+  const mane = add(many(blade(4, 14), G.florets + G.bracts), G.rayVertex, G.rayFragment, 0),
+    base = add(new T.CircleGeometry(1, 40), G.bedVertex, G.rayFragment, 0);
+  const lily = add(many(blade(18, 44), 6), G.lilyVertex, G.lilyFragment, 0);
+  add(new T.PlaneGeometry(1, 1, 16, 44), G.stemVertex, G.stemFragment, 0);
+  const clockSeeds = add(many(seedMesh(), G.seeds), G.seedVertex, G.seedFragment, 6, {
+    ...both,
+    transparent: true,
+  });
+  clockSeeds.onBeforeRender = (renderer) => {
+    own.clock_.value.w = (renderer.getRenderTarget() || renderer.domElement).height;
+  };
+  yield;
+
+  // The others.
+  const stand = new Float32Array(4 * G.herd),
+    habit = new Float32Array(4 * G.herd),
+    herds = [];
+  const land = (x, z) => G.ground + 0.55 * sin(x * 0.11 + 1) * sin(z * 0.09) + 0.035 * Math.max(0, -z - 10);
+  for (let i = 0; i < G.herd; i++) {
+    const k = (i + 0.5) / G.herd,
+      z = -5 - 34 * k ** 1.2,
+      wide = 9 - 0.72 * z;
+    let x = ((i * 0.618034 + 0.31 * v[6]) % 1) * 2 - 1;
+    x = (x < -1 ? x + 2 : x) * wide;
+    const size = 0.45 + 0.5 * rng() ** 1.5,
+      tall = 2.9 + 2.3 * rng() + 0.7 * smooth(-6, -2, z),
+      seen = (j) => {
+        const d = 17.5 - stand[4 * j + 2];
+        return [stand[4 * j] / d, (stand[4 * j + 1] - 1.5) / d, stand[4 * j + 3] / d];
+      };
+    // No face stands before another, as we see them.
+    for (let tries = 0; tries < 40; tries++) {
+      if (z > -13 && abs(x) < 4.4) x += (x < 0 ? -1 : 1) * 4.4;
+      const at = [x / (17.5 - z), (land(x, z) + tall - 1.5) / (17.5 - z), size / (17.5 - z)];
+      let free = true;
+      for (let j = 0; j < i && free; j++) {
+        const [a, b, r] = seen(j);
+        free = Math.hypot(a - at[0], b - at[1]) > (tries < 25 ? 2 : 1.3) * (at[2] + r);
+      }
+      if (free) break;
+      x = wrap(x + 0.618034 * wide + wide, 2 * wide) - wide;
+    }
+    stand.set([x, land(x, z) + tall, z, size], 4 * i);
+    habit.set(
+      [0.9 * (rng() - 0.5) - 0.02 * x, -0.12 + 0.25 * (rng() - 0.5), i % 3 === 1 ? 1 : 0, rng()],
+      4 * i,
+    );
+    herds.push(new T.Vector4().fromArray(stand, 4 * i), new T.Vector4().fromArray(habit, 4 * i));
+  }
+  u.herds = uniform(herds);
+  const crowd = (base, per) => {
+    const g = many(base, G.herd * per);
+    g.setAttribute('stand', new T.InstancedBufferAttribute(stand, 4, false, per));
+    g.setAttribute('habit', new T.InstancedBufferAttribute(habit, 4, false, per));
+    return g;
+  };
+  const low = yield* lion(false);
+  const pride = add(crowd(low.skin, 1), G.skinVertex, G.skinFragment, 0, { ...both, defines: { HERD: 1 } });
+  add(crowd(blade(2, 5), G.rough), G.rayVertex, G.rayFragment, 0, { ...both, defines: { HERD: 1 } });
+  add(crowd(blade(1, 8), 1), G.herdStemVertex, G.herdStemFragment, 0);
+  yield;
+  scatter(
+    w,
+    G.herd * 64 + 90,
+    G.puffBody + 'paint=mix(vec3(.95,.96,1.),airs[2]*1.6,.4);paint=haze(paint,p);',
+    {
+      glow: false,
+      order: 4,
+      code: `uniform vec3 airs[4];uniform float again;uniform vec4 wake,herds[${2 * G.herd}];
+    vec3 haze(vec3 c,vec3 p){return mix(c,airs[0]*.8,.5*(1.-exp(-.02*max(0.,8.-p.z))));}`,
+      fragment: G.puffFragment,
+    },
+  );
+  const insect = beeMesh();
+  const bee = [
+    add(insect.body, G.beeVertex, G.beeFragment, 0),
+    add(insect.wings, G.beeVertex, G.beeFragment, 7, { ...both, transparent: true, depthWrite: false }),
+  ];
+  yield;
+
+  // Springs that the music strikes.
+  const now = {
+    when,
+    jaw: 0,
+    nod: 0,
+    stir: 0,
+    pupil: 0.4,
+    ears: 0,
+    sway: 0,
+    blink: 9,
+    gx: 0,
+    gy: 0,
+    roar: 0,
+  };
+  let last = { ...now },
+    bed = 0,
+    since = 9,
+    wait = 3,
+    target = [0, 0],
+    lastShot = null,
+    shotAge = 9,
+    from = null,
+    view = null,
+    regrow = -9,
+    dyed = -1;
+  const calls = { roar: 9 };
+  w.simulations.push((dt) => {
+    last = { ...now };
+    const { response, drive, mid } = w.meter;
+    const hit = 0.6 * response.punch[0] + 0.4 * response.punch[3],
+      struck = hit - bed > 0.18 && since > 0.36;
+    bed += (hit - bed) * -expm1(-3 * dt);
+    since = struck ? 0 : since + dt;
+    calls.roar += dt;
+    const play = plays[of(life)],
+      party = omen.value.x > 0;
+    const cue = play.cues.find((c) => when <= c && when + dt > c);
+    if (party) {
+      // The hero watches the others.
+    } else if (cue !== undefined && !struck && held < 1.1) held += dt;
+    else {
+      held = 0;
+      when += dt * (still ? 0.7 : 0.9 + 0.3 * drive);
+    }
+    if (when > play.length) {
+      life++;
+      when = -0.6;
+      now.when = last.when = when;
+      begins = -1;
+    }
+    now.when = when;
+    const [a, b] = play.awake,
+      awake = when > a - 1 && when < b + 1;
+    const go = (key, goal, rate) => (now[key] += (goal - now[key]) * -expm1(-rate * dt));
+    if (struck) {
+      now.stir = Math.min(1, now.stir + 0.55);
+      now.sway += (rng() - 0.5) * 0.3;
+      target = [1.3 * (rng() - 0.5), 0.7 * (rng() - 0.45)];
+      if (awake && hit > 0.42 && calls.roar > 3.2) calls.roar = 0;
+    }
+    go('stir', 0, 2.6);
+    go('sway', 0, 1.2);
+    // A roar: a breath in, then out.
+    const r = calls.roar;
+    go('roar', awake && r < 1.9 ? smooth(0, 0.25, r) * (1 - smooth(1.2, 1.9, r)) : 0, 14);
+    go('jaw', awake ? 0.3 * clamp(1.5 * mid - 0.3 + 0.5 * response.punch[1]) : 0, 11);
+    go('nod', struck ? 1.4 : 0, struck ? 20 : 5);
+    go('pupil', 0.4 + 0.1 * (1 - drive) + 0.14 * response.punch[1], 5);
+    go('ears', struck ? 1 : 0, struck ? 25 : 6);
+    go('gx', target[0], 4);
+    go('gy', target[1], 4);
+    now.blink += dt;
+    if (now.blink > wait) {
+      now.blink = 0;
+      wait = 2.4 + 2.6 * rng();
+    }
+  });
+
+  // The lions stay as they are, for the whole meadow wears their coat.
+  const coat = lions[kin],
+    f = own.furs.value;
+  f[0].set(coat.furs[0]);
+  f[4].set(0xfff2de);
+  own.rays.value.forEach((c, i) => c.set(coat.rays[i]));
+  const dye = (n) => {
+    if (n === dyed) return;
+    dyed = n;
+    const lily = lilies[(kin + (n >> 1)) % 2],
+      tiger = of(n) === 'lily';
+    f[1].set(coat.furs[1]);
+    f[2].set(lily.furs[0]);
+    f[3].set(lily.furs[1]);
+    f[5].set(tiger ? lily.iris : coat.iris);
+    own.tepals.value.forEach((c, i) => c.set(lily.rays[i]));
+  };
+  const cast = (n) => evenings[wrap(eve + n, 4)];
+  const a4 = new T.Vector4(),
+    mat = new T.Matrix4(),
+    turnBy = new T.Euler(),
+    tmp = new T.Color(),
+    p3 = new T.Vector3();
+  const beeSpot = new T.Vector3(),
+    beeTurn = new T.Euler(0, 0, 0, 'YXZ');
 
   w.updates.push((_, fraction) => {
-    const t = w.time,
-      fit = Math.min(1, w.camera.aspect / 1.25);
-    const { pose } = w.movement;
-    const size = 1.13 * fit * H;
-    const k = dive ? mix(Math.min(dived, dive), dive, fraction) : 0,
-      q = k * k * (3 - 2 * k),
-      small = 0.075;
-    const zoom = Math.exp(-Math.log(small) * q);
-    now.look[0] = 0.42 * Math.sin(0.37 * t) * Math.cos(0.13 * t + v[6]);
-    now.look[1] = 0.2 * Math.sin(0.29 * t + v[7]);
-    lay(now, t);
-    // The mouth stays where it is on the way in, then comes to the middle.
-    const my = -0.31 - 0.45 * 0.13 * now.mouth,
-      mz = 0.52,
-      gone = smooth(0, 0.5, k);
-    const nod = live * (1 - gone);
-    const awake = smooth(11, 12.5, now.age);
-    angles.set(
-      nod * (0.1 * Math.sin(0.43 * t) - 0.12 * now.mouth * awake + 0.06 * pose[5]),
-      nod * (0.24 * Math.sin(0.31 * t + v[4]) + 0.08 * pose[4]) * mix(0.5, 1, awake),
-      nod * (0.09 * Math.sin(0.53 * t) * awake + 0.03 * Math.sin(breath)),
+    const lerp = (key) => mix(last[key], now[key], fraction),
+      time = live * w.time,
+      age = lerp('when'),
+      kind = of(life),
+      s = plays[kind].at(age);
+    dye(life);
+    const tiger = kind === 'lily' ? 1 : 0;
+    // The air changes while we look at the sky.
+    const e0 = cast(life),
+      e1 = cast(life + 1),
+      turn = s.rise * s.rise;
+    own.airs.value.forEach((c, i) => c.set(e0.airs[i]).lerp(tmp.set(e1.airs[i]), turn));
+    own.sunAt.value.fromArray(e0.sun).lerp(a4.fromArray(e1.sun), turn);
+    const { x: party, y: since_ } = omen.value,
+      show = party > 0 ? since_ : 0;
+    const roarAll = bump(6.2, 6.6, 8.6, 9.2, show) * (0.55 + 0.45 * lerp('stir')),
+      heads = party > 0 ? smooth(1.4, 4.6, show) * (1 - smooth(13.6, 15.6, show)) : 0,
+      gust = Math.max(0, show - 9.7);
+    own.wake.value.set(heads, gust, Math.max(roarAll, bump(9.6, 9.75, 10.1, 10.6, show)), time);
+    if (party > 0) regrow = w.time + (show < 9 ? -9 : 0);
+    own.again.value = smooth(1, 6, w.time - regrow) + (party > 0 && show > 9 ? 1 : 0);
+    pride.visible = heads > 0.001;
+
+    const roar = Math.max(lerp('roar') * (party > 0 ? 0 : 1), 0.9 * roarAll);
+    own.life.value.set(s.open, s.out, s.rays * (1 - tiger), clamp(lerp('stir') * 0.6 + roar) * s.open);
+    own.kindly.value.set(tiger, 0, s.wither, still ? 0.5 : 1);
+    own.lily.value = tiger ? 1 : 0;
+    own.throat.value = s.out;
+    own.howl.value = roar;
+    mane.visible = base.visible = !tiger;
+    lily.visible = !!tiger;
+    clockSeeds.visible = s.clockThere > 0 && !tiger;
+    Object.assign(own.clock_.value, { x: s.clock, y: s.clockThere, z: s.blow });
+
+    // How the flower stands and nods.
+    const wind = 0.05 * sin(0.9 * time) + 0.03 * sin(1.7 * time + 1),
+      awake = s.out * s.lids,
+      kick = s.pop * 0.42 - 0.2 * s.itch;
+    const x = 0.16 * sin(0.45 * time + v[7]) + 0.35 * lerp('sway'),
+      y = 0.07 * sin(0.8 * time) - 0.07 * lerp('nod') - 0.3 * s.pop;
+    const yaw = 0.24 * sin(0.33 * time + v[6]) * (1 - s.itch) + 0.25 * lerp('gx') * awake,
+      pitch = -0.05 + 0.09 * lerp('nod') * awake + kick - 0.16 * roar - 0.2 * s.crown + 0.1 * (1 - s.out),
+      roll = wind + 0.14 * lerp('sway') + 0.09 * sin(0.5 * time) * awake;
+    turnBy.set(pitch, yaw, roll);
+    const sizeOf = tiger ? 1.02 : 1.06;
+    own.bed.value.makeRotationFromEuler(turnBy).scale(p3.setScalar(sizeOf)).setPosition(x, y, 0);
+    // The head waits behind the disc, small and in the dark.
+    const out = s.out,
+      back = tiger ? mix(-1.25, 0.2, out) : mix(-1.5, 0, out),
+      grown = tiger ? mix(0.42, 1.12, out) : mix(0.5, 1.2, out);
+    own.head.value.copy(own.bed.value).multiply(mat.makeScale(grown, grown, grown).setPosition(0, 0, back));
+    const hidden = out < 0.004;
+    face.forEach((mesh) => (mesh.visible = !hidden));
+
+    const blink = now.blink < 0.22 ? sin((PI * now.blink) / 0.22) : 0;
+    const wide = s.lids * (1 - blink * (s.itch > 0.05 || s.pop > 0.01 ? 0 : 1)) * (1 - 0.3 * roar);
+    own.lids.value.set(wide, wide, clamp(s.smile + 0.4 * roar), lerp('pupil'));
+    const jaw = clamp(Math.max(s.yawn, roar, lerp('jaw') * (1 - s.itch) * out));
+    own.mien.value.set(
+      jaw,
+      clamp(s.itch + 0.35 * roar),
+      0.35 * lerp('ears') + 0.9 * s.itch + 0.5 * roar + 0.25 * sin(0.7 * time) * 0.4,
+      out,
     );
-    const lean =
-      1 + 0.03 * Math.sin(0.23 * t) * live + 0.05 * smooth(1.2, 1.7, burst) - 0.05 * smooth(0, 1.2, burst);
-    turnTo.makeRotationFromEuler(angles);
-    const s = size * zoom * lean;
-    now.own.place.value
-      .makeTranslation(0, mix(0.02 * H, 0, gone), -mz * s * gone)
-      .multiply(grow.makeScale(s, s, s))
-      .multiply(turnTo)
-      .multiply(grow.makeTranslation(0, -my * gone, 0));
-    now.own.dim.value = 1 - 0.75 * smooth(0.45, 0.95, k);
-    show(now, true);
-    if (dive) {
-      show(next, true);
-      next.look[0] = next.look[1] = 0;
-      lay(next, t);
-      const n = size * mix(small * zoom, 1, smooth(0.9, 1, k)) * mix(0.8, 1, smooth(0, 0.5, k));
-      next.own.place.value.copy(now.own.place.value).multiply(grow.makeTranslation(0, my, mz + 0.02));
-      const e = next.own.place.value.elements,
-        [x, y, z] = [e[12], e[13], e[14]];
-      next.own.place.value
-        .makeTranslation(x * (1 - gone), mix(y, 0.02 * H * smooth(0.9, 1, k), gone), z)
-        .multiply(grow.makeScale(n, n, n));
-      next.own.dim.value = smooth(0.02, 0.3, k);
-    }
-    drifting(t, size);
-    w.view([0, 0, 6], [0, 0, 0], 41, 0);
-  });
 
-  // The loose petals use the shape and the colors of the ones that stay.
-  const own = {
-    inks: heads[0].own.inks,
-    place: uniform(new T.Matrix4()),
-    gaze: heads[0].own.gaze,
-    dim: uniform(1),
-    mould: uniform(new T.Vector2()),
-  };
-  const g = new T.InstancedBufferGeometry();
-  g.index = petal.index;
-  g.setAttribute('position', petal.attributes.position);
-  const flying = new T.InstancedInterleavedBuffer(new Float32Array(loose.length * stride), stride).setUsage(
-    T.DynamicDrawUsage,
-  );
-  ['foot', 'way', 'face', 'form'].forEach((name, i) =>
-    g.setAttribute(name, new T.InterleavedBufferAttribute(flying, 4, 4 * i)),
-  );
-  g.instanceCount = loose.length;
-  const song = noCull(
-    g,
-    shader({ ...u, ...own }, petalVertex, petalFragment, { side: T.DoubleSide, forceSinglePass: true }),
-    3,
-  );
-  w.scene.add(song);
-  const drifting = (t, size) => {
-    song.material.uniforms.inks.value = now.own.inks.value;
-    own.place.value.copy(now.own.place.value);
-    let any = false;
-    loose.forEach((one, i) => {
-      const on = one.age < 4.5 && !dive;
-      any ||= on;
-      const a = one.age * one.fast,
-        long = on ? 0.11 * smooth(0, 0.3, one.age) * (1 - smooth(3, 4.5, one.age)) : 0;
-      const roll = one.spin * one.age + 6 * one.b,
-        c = Math.cos(roll),
-        s = Math.sin(roll);
-      const x = Math.cos(one.a) * 0.42 * a + 0.09 * Math.sin(2 * one.age + one.a),
-        y = -0.33 + 0.3 * a * (0.3 + 0.7 * one.b) + 0.1 * a * Math.sin(one.a);
-      flying.array.set(
-        [
-          on ? x : 0,
-          on ? y : 0,
-          0.5 + 0.55 * a,
-          long,
-          c,
-          s * 0.8,
-          0.6 * s,
-          long * 0.5,
-          -s,
-          c * 0.8,
-          0.6 * c,
-          0.5,
-          0.9,
-          0,
-          0.3,
-          i & 1 ? 1.35 : 0.9,
-        ],
-        i * stride,
+    // The bee: a wide round, the nose, and off in a daze.
+    const b = s.bee,
+      visit = b >= 0 && !(party > 0);
+    bee.forEach((mesh) => (mesh.visible = visit));
+    const goal = p3.set(3.2 * lerp('gx'), 2.2 * lerp('gy') + 0.3, 7);
+    if (visit) {
+      const near = kind === 'lion' ? ramp(1.4, 3.9, b) : 0,
+        off = kind === 'lion' ? smooth(6.62, 8.6, b) : 0;
+      const far = 1 - near,
+        q = 1.25 * b;
+      const nose = p3.set(0, 0.03, 1.2).applyMatrix4(own.head.value);
+      const spin = off * 9;
+      beeSpot.set(
+        nose.x + far * (2.5 * cos(q) + 1.2 * cos(2.3 * q)) + off * (2.3 + 0.7 * cos(spin)),
+        nose.y + far * (1.1 + 1.0 * sin(1.7 * q)) + 0.02 * sin(9 * b) * near + off * (0.9 + 0.8 * sin(spin)),
+        nose.z + far * (1.2 + 0.9 * sin(q)) + off * (2.0 + 0.5 * sin(spin)),
       );
-    });
-    song.visible = any;
-    flying.needsUpdate = true;
-  };
-
-  backdrop(
-    w,
-    /* glsl */ `
-    vec3 sky(vec3 ray,vec2 xy){
-      vec4 slow=fieldAt(neuralA,field1,16,xy*1.7+.11*swift);
-      float r=length(xy);
-      vec3 c=mix(dye[1],dye[2],.5+.5*slow.x)*(.05+.05*bell(r*.9)*(1.+lightLevel.x));
-      return c+vec3(.004,.003,.009);
+      if (kind === 'lion') {
+        const gone = smooth(9.5, 13, b);
+        beeSpot.x += 9 * gone;
+        beeSpot.y += 4 * gone;
+      } else {
+        const come = smooth(39, 41, b) * (1 - smooth(45, 47, b));
+        beeSpot.x += (1 - come) * 9 * side;
+        beeSpot.y += (1 - come) * 3;
+      }
+      beeTurn.set(
+        0.25 * near - 0.5 * off,
+        mix(1.2 * sin(q) + 1.4, 1.35, near) + spin,
+        0.3 * sin(3 * q) * far + 0.8 * off * sin(7 * b),
+      );
+      const landed = near * (1 - off);
+      own.bee.value
+        .makeRotationFromEuler(beeTurn)
+        .scale(p3.setScalar(0.6))
+        .setPosition(beeSpot.x, beeSpot.y, beeSpot.z);
+      own.hum.value = w.time * mix(1, 0.05, landed);
+      goal.copy(beeSpot).applyMatrix4(mat.copy(own.head.value).invert());
+      if (goal.z < 1.0) goal.z = 1.0;
     }
-  `,
-  );
-  w.hero = () => (dive ? null : onGlass(w, 0, 0.02, 0.72 * 1.2 * Math.min(1, w.camera.aspect / 1.25), 0));
+    if (s.crown > 0) goal.lerp(p3.set(0.25, 5, 3.4), s.crown);
+    if (party > 0) goal.lerp(p3.set(3.4 * sin(0.9 * show), 0.2, 5), bump(2, 3, 6, 7, show));
+    own.look.value.copy(goal);
+
+    // The stem runs from the grass to the back of the flower.
+    const [foot, knee, neck, top] = own.stems.value;
+    foot.set(1.1 * side, G.ground - 0.2, -1.6, 1);
+    knee.set(1.1 * side, -3.2, -1.7, 1);
+    p3.set(0, -0.12, -0.72).applyMatrix4(own.bed.value);
+    top.set(p3.x, p3.y, p3.z, 1);
+    p3.set(0, -0.9, -2.2).applyMatrix4(own.bed.value);
+    neck.set(p3.x, p3.y - 0.7, p3.z, 1);
+
+    // The camera goes from one place to the next, and never quite stops.
+    const name = party > 0 && show < 15 ? 'all' : s.shot;
+    if (name !== lastShot) {
+      from = view;
+      lastShot = name;
+      shotAge = w.time;
+    }
+    const ride = name === 'sky' || name === 'dusk' ? 5 : name === 'gust' ? 2.6 : name === 'all' ? 4.6 : 4.2;
+    const go = from ? ease(clamp((w.time - shotAge) / (ride * (still ? 1.7 : 1)))) : 1;
+    const [eye, aim, fov] = shots[name],
+      flip = [name === 'all' || name === 'sky' ? 1 : side, 1, 1];
+    const goalView = [eye.map((c, i) => c * flip[i]), aim.map((c, i) => c * flip[i]), fov];
+    view = from
+      ? goalView.map((c, i) => (i === 2 ? mix(from[2], c, go) : c.map((d, j) => mix(from[i][j], d, go))))
+      : goalView;
+    // A new life starts under the sky it was left with.
+    const drift = [
+      0.55 * sin(0.21 * time + v[2]) + 0.1 * w.movement.pose[4],
+      0.2 * sin(0.17 * time + v[1]),
+      0.35 * sin(0.13 * time),
+    ];
+    w.view(
+      view[0].map((c, i) => c + drift[i]),
+      view[1],
+      view[2],
+      1.5,
+    );
+    w.focus = w.camera.position.length();
+    w.aperture = party > 0 ? 0.6 : 2.2;
+  });
+  w.hero = () =>
+    lastShot === 'sky' || lastShot === 'dusk' || omen.value.x > 0
+      ? null
+      : { at: [own.stems.value[3].x, own.stems.value[3].y, 0], radius: 2, turn: 0 };
   return w;
 });
 
-// The relief as one thin sheet, with room for the mouth.
-function maskMesh() {
-  const rings = new T.RingGeometry(0.001, 1, 56, 22),
-    at = rings.attributes.position;
-  for (let i = 0; i < at.count; i++) {
-    const x = 0.58 * at.getX(i),
-      y = 0.7 * at.getY(i) - 0.01;
-    at.setXYZ(i, x, y, relief(x, y) - 0.085);
-  }
-  rings.computeVertexNormals();
-  return rings;
-}
-
-function petalMesh() {
-  const g = new T.PlaneGeometry(2, 1, 8, 22);
-  g.translate(0, 0.5, 0);
-  // More rows toward the tip, where the outline turns.
-  const at = g.attributes.position;
-  for (let i = 0; i < at.count; i++) at.setY(i, 1 - (1 - at.getY(i)) ** 2.4);
+function seedMesh() {
+  const position = [],
+    index = [];
+  const strip = (kind, n) => {
+    const from = position.length / 3;
+    for (let i = 0; i <= n; i++) position.push(-1, i / n, kind, 1, i / n, kind);
+    for (let i = 0; i < n; i++) {
+      const a = from + 2 * i;
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  };
+  strip(-1, 4);
+  strip(0, 1);
+  for (let k = 1; k <= G.hairs; k++) strip(k, 2);
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  g.setIndex(index);
   return g;
 }
 
-const common = /* glsl */ `
-${stageGLSL}
-uniform mat4 place;
-uniform vec3 inks[4];
-uniform vec4 gaze;
-uniform float dim;
-uniform vec2 mould;
-varying vec3 at,vN;
-// Soft daylight from the upper left, the second color from below.
-vec3 lit(vec3 n,vec3 v,vec3 base,float open,float thin){
-  const vec3 key=normalize(vec3(-.52,.66,.6)),rim=normalize(vec3(.8,.25,-.35));
-  float kd=dot(n,key);
-  vec3 c=base*(vec3(1.34,1.2,1.02)*1.42*sat(kd*.92+.08)+mix(inks[2]*.5,vec3(.5,.56,.72),.5+.5*n.y)*.42)*mix(.24,1.,open);
-  c+=base*sqrt(base+.003)*thin*.5*sat(.5-.6*kd)*open;
-  float edge=pow(1.-sat(dot(n,v)),3.);
-  c+=mix(base,vec3(1.),.45)*edge*(.18+.9*sat(dot(n,rim)))*open;
-  vec3 h=normalize(key+v);
-  c+=vec3(1.,.95,.9)*.09*pow(sat(dot(n,h)),14.)*open;
-  return c;
+// It flies along z.
+function beeMesh() {
+  const body = new Skin(),
+    wings = new Skin();
+  const egg = (c, r, matter, n = 18) =>
+    body.grid(n, n, (a, b) => {
+      const t = PI * a,
+        d = [sin(t) * cos(TAU * b), cos(t), sin(t) * sin(TAU * b)];
+      return {
+        p: d.map((x, i) => c[i] + x * r[i]),
+        n: d.map((x, i) => x / r[i]),
+        joint: [0, 0, 0, matter],
+        paint: [0, 0, 0, 0],
+      };
+    });
+  egg([0, -0.02, -0.3], [0.17, 0.165, 0.27], 0, 24);
+  egg([0, 0.02, 0.02], [0.155, 0.15, 0.16], 1);
+  egg([0, 0, 0.22], [0.115, 0.115, 0.1], 2);
+  for (const s of [1, -1]) {
+    egg([0.075 * s, 0.03, 0.265], [0.05, 0.065, 0.05], 2, 12);
+    body.tube(
+      [
+        [0.04 * s, 0.09, 0.29],
+        [0.07 * s, 0.2, 0.36],
+        [0.1 * s, 0.2, 0.46],
+      ],
+      () => 0.009,
+      8,
+      5,
+      [0, 0, 0, 2],
+      [0, 0, 0, 0],
+    );
+    for (const z of [0.1, 0.0, -0.1])
+      body.tube(
+        [
+          [0.1 * s, -0.08, z],
+          [0.2 * s, -0.12, 1.5 * z],
+          [0.2 * s, -0.24, 1.9 * z],
+        ],
+        (k) => 0.014 - 0.007 * k,
+        6,
+        5,
+        [0, 0, 0, 2],
+        [0, 0, 0, 0],
+      );
+    for (const [phase, long, back] of [
+      [0, 0.55, 0.18],
+      [0.6, 0.38, 0.42],
+    ])
+      wings.grid(10, 6, (a, b) => {
+        const wide = 0.13 * Math.sqrt(sin(PI * Math.min(1, 0.06 + 0.94 * a ** 0.8))) * (2 * b - 1);
+        return {
+          p: [s * (0.05 + long * a), 0.12 + 0.05 * a, 0.02 - back * a + wide],
+          n: [0, 1, 0],
+          joint: [1, s, phase, 3],
+          paint: [0, 0, 0, 0],
+        };
+      });
+  }
+  const bake = (skin) => {
+    const g = skin.bake();
+    g.deleteAttribute('paint');
+    return g;
+  };
+  return { body: bake(body), wings: bake(wings) };
 }
-`;
-const petalVertex = /* glsl */ `
-${common}
-attribute vec4 foot,way,face,form;
-varying vec2 leaf;
-varying vec4 tint;
-varying float hollow;
-void main(){
-  float id=float(gl_InstanceID);
-  float s=position.x,k=position.y;
-  vec3 d=normalize(way.xyz),n=normalize(face.xyz-d*dot(face.xyz,d)),b=cross(n,d);
-  float a=form.x*k,tall=foot.w;
-  // An arc of the given curl, a leaf-shaped width, a cup across it.
-  vec2 arc=abs(form.x)<.01?vec2(k,0.):vec2(sin(a),1.-cos(a))/form.x;
-  vec3 up=n*cos(a)-d*sin(a),on=d*cos(a)+n*sin(a);
-  float e=mix(.3,.95,form.z),f=.62,top=f/(f+e);
-  float wide=pow(max(k,1e-4),f)*pow(max(1.-k,0.),e)/(pow(top,f)*pow(1.-top,e));
-  wide=max(wide,.012);
-  vec4 A1=texelFetch(neuralA,fieldCell(field1,gl_InstanceID&2047),0);
-  float frill=.035*sin(9.*k+6.*A1.x+2.*s)*abs(s)*s*form.z*2.;
-  vec3 p=foot.xyz+tall*(d*arc.x+n*arc.y)+b*(s*wide*way.w+form.y*4.*k*(1.-k))+up*(face.w*s*s*wide*way.w+frill*way.w);
-  vec3 N=normalize(up-b*2.*face.w*s*wide);
-  // The head throws its shadow on the mane.
-  hollow=mould.x*smoothstep(1.02,.6,length((p.xy-vec2(-.03,.05))*vec2(1.,.86)))*smoothstep(.3,.05,p.z);
-  p=(place*vec4(p,1.)).xyz;
-  vN=normalize(mat3(place)*N);
-  at=p;
-  leaf=vec2(s,k);
-  tint=vec4(form.w,fract(id*.61803),A1.yz);
-  if(tall<=0.)p=vec3(0.,0.,-1e4);
-  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-}
-`;
-const petalFragment = /* glsl */ `
-${common}
-varying vec2 leaf;
-varying vec4 tint;
-varying float hollow;
-void main(){
-  vec3 v=normalize(cameraPosition-at),n=normalize(vN);
-  if(dot(n,v)<0.)n=-n;
-  float s=leaf.x,k=leaf.y;
-  // Color: below 1 the skin, above it the second hue, dark at 2.
-  float hue=tint.x;
-  vec3 pale=inks[0],deep=inks[1];
-  vec3 base=mix(deep,pale,sat(.18+.9*hue)*mix(.55,1.,smoothstep(.0,.8,k)));
-  vec3 other=mix(inks[2],inks[3],sat((hue-1.25)*1.35));
-  other=mix(other*.55,mix(other,vec3(1.,.93,.9),.16),smoothstep(.05,.95,k));
-  base=mix(base,other,smoothstep(.97,1.05,hue));
-  // Veins run from the foot to the rim. The learned field mottles them.
-  float fan=s*(3.2+1.2*k),foot=fwidth(fan);
-  float vein=pow(abs(cos(pi*fan)),12.)*sat(1.2-2.5*foot);
-  vec4 grainy=fieldAt(neuralB,field2,8,vec2(3.*s+31.*tint.y,5.*k));
-  vec4 sheen=fieldAt(neuralA,field3,8,vec2(at.xy*.8+.15*swift));
-  base*=1.-.16*vein*(1.-k)+.05*grainy.x;
-  base=mix(base,base*base*1.4,.24*smoothstep(.55,1.,abs(s))*(1.-k));
-  // What lies deep between the others is dark.
-  float open=smoothstep(-.12,.62,k)*(1.-.2*bell(s*4.)*(1.-k));
-  vec3 c=lit(n,v,base,open,.9);
-  float seat=atan(at.y,at.x)/tau;
-  vec3 note=chordAt(min(1.,.24*length(at.xy)),seat);
-  float song=sat(dot(max(note,0.),vec3(.6)));
-  c+=base*(.3*song+.12*sheen.x*lightLevel.y)*smoothstep(.3,1.,k);
-  c*=dim*(1.-.72*hollow)*mix(1.,.62,smoothstep(1.6,4.6,length(at.xy)));
-  gl_FragColor=vec4(max(c,vec3(0.)),1.);
-}
-`;
-const underVertex = /* glsl */ `
-${common}
-varying float deep;
-void main(){
-  vec3 p=position;
-  float jaw=.13*mould.y;
-  p.y-=jaw*smoothstep(-.26,-.36,p.y);
-  // The mouth is a hollow, the eyes lie in one.
-  float m=exp(-sq(p.x/.1)-sq((p.y+.31+.5*jaw)/(.03+.09*mould.y)));
-  float e=exp(-sq((abs(p.x)-${eyeAt.x})/.09)-sq((p.y-${eyeAt.y})/.075));
-  p.z-=.2*m+.16*e;
-  deep=max(m,e);
-  p.z=mix(-.6,p.z,mould.x);
-  p=(place*vec4(p,1.)).xyz;
-  at=p;
-  vN=normalize(mat3(place)*normal);
-  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-}
-`;
-const underFragment = /* glsl */ `
-${common}
-varying float deep;
-void main(){
-  if(mould.x<.05)discard;
-  vec3 base=mix(inks[1],inks[0],.45);
-  gl_FragColor=vec4(lit(normalize(vN),normalize(cameraPosition-at),base,.5*(1.-.7*deep),.4)*dim,1.);
-}
-`;
-const beadVertex = /* glsl */ `
-${common}
-attribute vec4 foot;
-varying vec3 local;
-varying float dark;
-void main(){
-  local=position;
-  dark=float(gl_InstanceID==2);
-  vec3 p=foot.xyz+position*foot.w*(dark>.5?vec3(.115/max(foot.w,.03),1.,.1):vec3(1.));
-  p=(place*vec4(p,1.)).xyz;
-  vN=normalize(mat3(place)*position);
-  at=p;
-  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-}
-`;
-const beadFragment = /* glsl */ `
-${common}
-varying vec3 local;
-varying float dark;
-void main(){
-  vec3 v=normalize(cameraPosition-at),n=normalize(vN);
-  if(dark>.5){gl_FragColor=vec4(inks[3]*.05*dim,1.);return;}
-  // The iris is a small flower of the second color.
-  vec3 g=normalize(vec3(gaze.xy,1.)),l=normalize(local);
-  float r=acos(clamp(dot(l,g),-1.,1.));
-  vec3 a=normalize(cross(vec3(0.,1.,0.),g)),b=cross(g,a);
-  float t=atan(dot(l,b),dot(l,a));
-  float ray=.5+.5*cos(t*14.+3.*sin(t*3.));
-  float edge=.86+.02*ray;
-  vec3 white=vec3(.95,.88,.8);
-  vec3 iris=mix(inks[3]*1.5,mix(inks[2],vec3(1.,.9,.7),.25),ray*smoothstep(.84,.45,r));
-  iris*=mix(.25,1.2,smoothstep(edge,edge-.24,r));
-  float pupil=.46+.05*lightLevel.x;
-  iris=mix(vec3(.008,.004,.012),iris,smoothstep(pupil,pupil+.035,r));
-  vec3 c=mix(iris,white,smoothstep(edge-.02,edge+.03,r));
-  c*=.42+.75*sat(dot(n,normalize(vec3(-.52,.66,.6)))*.7+.35);
-  c*=smoothstep(1.05,.45,abs(local.y))*.55+.45;
-  vec3 h=reflect(-v,n);
-  c+=vec3(1.,.98,.94)*2.*smoothstep(.95,.975,dot(h,normalize(vec3(-.5,.62,.62))));
-  c+=inks[0]*.35*smoothstep(.9,.96,dot(h,normalize(vec3(.5,-.4,.8))));
-  gl_FragColor=vec4(c*dim,1.);
-}
-`;

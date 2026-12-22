@@ -1,3 +1,4 @@
+import { gradual } from '../gradual.js';
 import { Vector3 } from 'three';
 import { clamp, mix, random, smooth, TAU } from '../random.js';
 import { color } from '../world.js';
@@ -28,9 +29,9 @@ const rows = [
 // the fireworks: one after another they take off and break into their own lit
 // windows, the clock tower last. The windows float on the harbor, write the
 // new year, and come home; the town is built of them again.
-export function midnight(models, seed, showTitle, edition) {
+export const midnight = gradual(function* (models, seed, showTitle, edition) {
   const day = edition.phase === 'day';
-  const w = stage(models, seed, edition, {
+  const w = yield* stage.steps(models, seed, edition, {
     sky: 0x56689f,
     fill: 0x3a2452,
     light: 0xf3bd86,
@@ -46,14 +47,20 @@ export function midnight(models, seed, showTitle, edition) {
   const blocks = layout(w);
   const course = plan(w, blocks);
   const { flights, act: clocks } = course;
+  yield;
   const fire = shells(w);
   night(w);
-  const town = city(w, blocks);
+  yield;
+  const town = yield* city(w, blocks);
+  yield;
   const rocket = tower(w, town.land);
   const towers = [...town.towers, rocket];
   const burning = launches(w);
+  yield;
   const lanterns = flyingWindows(w, blocks, town.panes, edition.year);
-  const float = isle(w, town.land);
+  yield;
+  const float = yield* isle(w, town.land);
+  yield;
   let island = { rise: 0, burn: 0, yaw: 0 };
   const face = skyClock(w);
   lake(w, { level: 0, z: -2, width: 300, depth: 126, waves: 0.8, tint: 0x02040b, gleam: 1.75 });
@@ -425,4 +432,4 @@ export function midnight(models, seed, showTitle, edition) {
       .toArray();
   }
   return w;
-}
+});

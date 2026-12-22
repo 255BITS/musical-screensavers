@@ -72,7 +72,7 @@ export const cat = gradual(function* () {
         paint: [u, cos(a), 0, 0],
       };
     });
-  skin.turned(
+  yield* skin.turning(
     head,
     -0.95,
     1.12,
@@ -273,6 +273,8 @@ function knee(a, b, one, two, bend) {
     side = unit(along(bend, t, -(bend[0] * t[0] + bend[1] * t[1] + bend[2] * t[2])));
   return along(along(a, t, k), side, off);
 }
+// p.paws and p.toes, if given, are the fore and the hind paws one by one, the right one first;
+// p.hips is half the distance between the hips.
 // put takes for every line its points and the direction of its back.
 export function rig(put, p, { time, sway, breath, turn, tilt, nod }) {
   const swing = (v, k) => [v[0] + k * sin(0.8 * time) * 0.09, v[1] + 0.02 * breath, v[2]];
@@ -308,12 +310,12 @@ export function rig(put, p, { time, sway, breath, turn, tilt, nod }) {
   for (const s of [1, -1]) {
     const side = (v) => [v[0] * s, v[1], v[2]];
     const shoulder = add(chest, [0.52 * s, -0.25, 0.1]),
-      paw = side(p.fore),
+      paw = p.paws?.[s > 0 ? 0 : 1] ?? side(p.fore),
       wrist = add(paw, [0, 0.16, -0.12]),
       elbow = knee(shoulder, wrist, 0.95, 1.05, [0.35 * s, 0.1, -1]);
     put(s > 0 ? 2 : 3, [shoulder, elbow, wrist, add(paw, [0, -0.02, 0.24])], [0, 0.3, 1]);
-    const hip = add(rump, [0.62 * s, -0.05, 0.25]),
-      toe = side(p.hind),
+    const hip = add(rump, [(p.hips ?? 0.62) * s, -0.05, 0.25]),
+      toe = p.toes?.[s > 0 ? 0 : 1] ?? side(p.hind),
       heel = add(toe, [0, 0.1, -0.3]);
     put(
       s > 0 ? 4 : 5,

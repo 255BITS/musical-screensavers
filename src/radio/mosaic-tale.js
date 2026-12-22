@@ -14,8 +14,11 @@ const beside = [
   [4, 6],
   [5, 0],
 ];
-const scenes = ['near', 'far', 'follow', 'face', 'side', 'near', 'far', 'follow', 'side', 'face'];
-const flight = 13;
+const scenes = ['near', 'far', 'face', 'fly', 'home', 'follow', 'side', 'face', 'fly', 'home'];
+// How long it is in the air, and how long the grand way with everybody out.
+const flight = 14,
+  parade = 20;
+export const setting = 2.1;
 
 const unit = (v) => {
   const l = hypot(...v) || 1;
@@ -28,7 +31,9 @@ const crown = { at: [0, 3.62, 2.12], X: [-1, 0, 0], Y: [0, 0, 1], n: [0, 1, 0] }
 export const place = (i) => (i === head ? crown : spots[i]);
 
 export class Tale {
-  constructor(rng, design, still) {
+  constructor(rng, design, still, pet = 6) {
+    this.pet = pet; // the small ladybird among the animals
+    this.close = 0.92;
     this.rng = rng;
     this.still = still;
     this.pace = still ? 0.55 : 1;
@@ -48,7 +53,7 @@ export class Tale {
     this.spot = 1 + floor(6 * rng());
     this.t = this.age = this.way = this.beat = 0;
     this.speed = 0.6;
-    this.open = this.high = this.lit = 0;
+    this.open = this.high = this.lit = this.flown = this.stone = 0;
     this.act = this.before = { name: 'near', spot: this.spot };
     this.done = 0;
     this.rest = 0;
@@ -63,6 +68,7 @@ export class Tale {
     beast.from = beast.to;
     beast.to = to;
     beast.hop = 0;
+    beast.long = false;
     this.rest = 0;
     return true;
   }
@@ -74,10 +80,13 @@ export class Tale {
     this.jump(two, a);
     return true;
   }
-  // Everybody moves on by one picture.
+  // Everybody moves on by one picture, high over the shell.
   round() {
     if (this.beasts.some((b) => b.hop >= 0 || b.to === head)) return;
-    for (const b of this.beasts) this.jump(b, (b.to + (this.hand > 0 ? 1 : 6)) % 7);
+    for (const b of this.beasts) {
+      this.jump(b, (b.to + (this.hand > 0 ? 1 : 6)) % 7);
+      b.long = true;
+    }
   }
   wave(at) {
     const w = this.waves.pop();
@@ -97,6 +106,25 @@ export class Tale {
     this.act = { name, spot: this.spot, side: this.rng() < 0.5 ? -1 : 1 };
     this.age = this.done = 0;
   }
+  // The whole night has turned to stone: it was the first spot of a ladybird.
+  land() {
+    const pet = this.beasts[this.pet];
+    for (const b of this.beasts) {
+      if (b.to === head) b.to = 0;
+      b.hop = -1;
+    }
+    const other = this.at(0);
+    if (other !== pet) {
+      other.to = pet.to;
+      pet.to = 0;
+    }
+    for (const b of this.beasts) b.from = b.to;
+    while (scenes[this.turn % scenes.length] !== 'home') this.turn++;
+    this.enter('home');
+    this.spot = 0;
+    this.open = this.high = this.flown = 0;
+    this.fresh = true;
+  }
   step(dt, { hit = 0, beat = false, rare = false } = {}) {
     const { act, pace } = this;
     this.t += dt * pace;
@@ -107,14 +135,27 @@ export class Tale {
     const flying = act.name === 'fly',
       age = this.age,
       go = beat || this.rest > 3.4;
-    if (rare && !flying) this.enter('fly');
-    this.way += dt * pace * (this.speed + (flying ? 13 * smooth(2.2, 4, age) * smooth(11, 9.4, age) : 0));
-    this.open = flying ? smooth(1.3, 2.7, age) * smooth(11.6, 10.6, age) : max(0, this.open - dt);
-    this.high = flying ? smooth(2, 4.6, age) * smooth(11, 8.9, age) : max(0, this.high - dt);
+    if (rare && !flying && act.name !== 'home') {
+      this.enter('fly');
+      this.act.grand = true;
+      return this.step(dt, { hit, beat });
+    }
+    this.way += dt * pace * (flying ? this.speed * smooth(2.2, 1, age) : this.speed);
+    this.open = flying ? smooth(1.1, 2.5, age) : max(0, this.open - dt);
+    this.high = flying ? smooth(2, 5.6, age) : max(0, this.high - dt);
+    this.flown += dt * pace * 7 * this.high;
+    const length = act.grand ? parade : flight;
+    this.stone = flying
+      ? clamp((age - length + setting) / setting)
+      : act.name === 'home'
+        ? smooth(8.6, 7.4, age)
+        : 0;
     if (act.name === 'near') {
       if (!this.done && age > 2.6 && go)
         this.done = +this.trade(this.spot, beside[this.spot][floor(2 * this.rng())]);
       if (age > (this.t < 9 ? 5.6 : 6.8)) this.next();
+    } else if (act.name === 'home') {
+      if (age > 9.4) this.next();
     } else if (act.name === 'follow') {
       if (this.done < 2 && age > 2.8 + 2.9 * this.done && go) {
         const [a, b] = beside[this.spot],
@@ -129,25 +170,21 @@ export class Tale {
       }
       if (age > 9.6) this.next();
     } else if (act.name === 'far' || act.name === 'side') {
-      if (age > 2.4 && this.done < 3 && this.rest > 2.1 && go) {
+      if (age > 2.2 + 4.2 * this.done && this.done < 2 && go) {
         this.round();
         this.done++;
       }
-      if (age > (act.name === 'far' ? 11 : 9)) this.next();
+      if (age > (act.name === 'far' ? 8.4 : 9)) this.next();
     } else if (act.name === 'face') {
-      const up = this.at(head);
-      if (!this.done && age > 2.6 && go) this.done = +this.jump(this.at(0), head);
-      if (this.done === 1 && age > 6.8 && go && up) this.done += +this.jump(up, 0);
-      if (age > 9.4 && !up) this.next();
+      if (!this.done && age > 1.8 && go) this.done = +this.jump(this.at(0), head);
+      if (age > 5.4 && this.done) this.next();
     } else {
-      const up = this.at(head);
-      if (!this.done && age > 0.3 && !up) this.done = +this.jump(this.at(0), head);
-      if (age > flight - 1.2 && up) this.jump(up, 0);
-      if (age > flight && !up) this.next();
+      if (!this.done && age > 0.3) this.done = this.at(head) ? 1 : +this.jump(this.at(0), head);
+      if (age > length) this.land();
     }
     for (const b of this.beasts) {
       if (b.hop >= 0) {
-        b.hop += (dt * pace) / 0.85;
+        b.hop += (dt * pace) / (b.long ? 2.9 : 0.95);
         if (b.hop >= 1) {
           b.hop = -1;
           b.from = b.to;
@@ -193,6 +230,7 @@ export class Tale {
         D: unit(s.n.map((x, i) => x + lean * (cos(a) * s.X[i] + (sin(a) - 0.7) * s.Y[i]))),
         R: (this.turn ? 2.5 : 2.1) + 0.12 * sin(0.4 * t),
         U: s.Y,
+        W: 1,
       };
     }
     const from = (yaw, up, R, T) => ({
@@ -200,32 +238,64 @@ export class Tale {
       D: [sin(yaw) * cos(up), cos(yaw) * cos(up), sin(up)],
       R,
       U: [0, 0, 1],
+      W: 0, // 1: as the ladybird sees it, 0: as the world does
     });
-    if (act.name === 'face') return from(0.34 * hand * sin(0.3 * t), 0.3, 8.6, [0, 3, 1.55]);
-    if (act.name === 'side') return from(away * (1.25 + 0.07 * sway * sin(0.3 * t)), 0.42, 12.4, [0, 0.4, 1]);
-    if (act.name === 'fly') return from(hand * (0.3 + 0.22 * sin(0.35 * t)), 0.5, 18, [0, 0.8, 1.6]);
+    if (act.name === 'face') return from(0.34 * hand * sin(0.3 * t), 0.12, 9, [0, 2.6, 1.75]);
+    if (act.name === 'side') return from(hand * (0.86 + 0.07 * sway * sin(0.3 * t)), 0.24, 13, [0, 0.4, 1.6]);
+    if (act.name === 'fly') {
+      const up = smooth(4.2, 7.6, age),
+        out = act.grand ? smooth(6.4, 9, age) : 0,
+        close = act.grand ? 0 : smooth(flight - 4.6, flight - 1.4, age); // its face must be read in stone
+      return from(
+        hand *
+          (mix(0.62, mix(0.08, 0.25, out), smooth(2.5, 8, age)) + 0.13 * sway * (1 - out) * sin(0.4 * age)),
+        mix(0.46, mix(0.16, 0.06, out), up),
+        mix(mix(16, 18.5, smooth(1, 4, age)), 20.5, out) - 4.3 * close,
+        [0, 0.6, mix(1.2, 2, up) - 0.7 * close],
+      );
+    }
+    if (act.name === 'home') {
+      const s = place(0),
+        k = smooth(0.5, 6.4, age),
+        to = from(0.3 * hand, 0.6, 13, [0, 0.35, 0.9]);
+      return {
+        T: blend(s.at, to.T, k),
+        D: unit(blend(s.n, to.D, k)),
+        R: this.close * (to.R / this.close) ** k,
+        U: unit(
+          blend(
+            s.Y.map((v) => -v),
+            to.U,
+            k,
+          ),
+        ),
+        W: 1 - k,
+      };
+    }
     // Slowly round from the side to the front.
     return from(
       away * (1.35 - 0.085 * sway * age),
       this.steep - 0.022 * age,
-      12.6 + 0.12 * age,
-      [0, 0.35, 0.9],
+      13.4 + 0.12 * age,
+      [0, 0.1, 1.7],
     );
   }
   camera() {
     const b = this.shot(this.act),
       k = smooth(0, 1, this.age / (this.act.name === 'fly' ? 2 : 2.7));
-    if (k >= 1 || this.before === this.act) return b;
+    if (k >= 1 || this.before === this.act || this.act.name === 'home') return b;
     const a = this.shot(this.before);
     return {
       T: blend(a.T, b.T, k),
       D: unit(blend(a.D, b.D, k)),
       R: a.R * (b.R / a.R) ** k + 1.6 * sin(PI * k) * (a.R < 4 && b.R < 4),
       U: unit(blend(a.U, b.U, k)),
+      W: mix(a.W, b.W, k),
     };
   }
-  // The place of an animal on the shell or in the air, feet down on the screen.
-  stand(b, U, dt) {
+  // The place of an animal: feet down on the shell, face to face with us in the air.
+  // U is up and D towards the camera, as the ladybird sees them.
+  stand(b, U, dt, D) {
     const from = place(b.from),
       to = place(b.to),
       k = b.hop < 0 ? 1 : b.hop * b.hop * (3 - 2 * b.hop);
@@ -241,15 +311,22 @@ export class Tale {
     b.spin += this.fresh ? d : clamp(d * 2.4 * dt, -2.6 * dt, 2.6 * dt);
     const c = cos(b.spin),
       s = sin(b.spin),
-      lift = b.hop < 0 ? 0 : sin(PI * b.hop);
-    const grown = 1 + 0.45 * mix(+(b.from === head), +(b.to === head), k),
-      far = hypot(...from.at.map((x, i) => x - to.at[i]));
+      lift = b.hop < 0 ? 0 : sin(PI * b.hop),
+      over = blend(from.at, to.at, k),
+      far = hypot(...from.at.map((x, i) => x - to.at[i])),
+      free = b.hop < 0 ? 0 : smooth(0, 0.24, b.hop) * smooth(1, 0.76, b.hop),
+      high = (b.long ? 2 : 0.65 + 0.32 * far) * lift;
+    let grown = 1 + 0.45 * mix(+(b.from === head), +(b.to === head), k) + (b.long ? 0.55 : 0.3) * lift;
+    let x = X.map((x, i) => c * x + s * Y[i]),
+      y = Y.map((y, i) => c * y - s * X[i]);
+    if (free) [x, y] = this.facing(x, y, U, D, free, 0.5 * sin(1.7 * this.t + 1.3 * b.i));
     return {
-      at: blend(from.at, to.at, k),
-      X: X.map((x, i) => grown * (c * x + s * Y[i])),
-      Y: Y.map((y, i) => grown * (c * y - s * X[i])),
-      n,
-      lift: lift * (0.55 + 0.32 * far),
+      over,
+      at: over.map((x, i) => x + high * n[i]),
+      X: x.map((v) => v * grown),
+      Y: y.map((v) => v * grown),
+      n: cross(x, y),
+      lift,
       flat:
         b.hop < 0
           ? +(b.to !== head)
@@ -260,6 +337,16 @@ export class Tale {
       spot: b.hop < 0 ? b.to : b.hop < 0.1 ? b.from : b.hop > 0.9 ? b.to : -1,
       go: lift,
     };
+  }
+  // Turn a frame towards us by k, a little to one side so that it shows how thick it is.
+  facing(X, Y, U, D, k, yaw) {
+    const right = unit(cross(U, D)),
+      n = unit(D.map((v, i) => v + yaw * right[i])),
+      goal = unit(cross(U, n));
+    const up = cross(n, goal);
+    const y = unit(blend(Y, up, k)),
+      z = unit(cross(blend(X, goal, k), y));
+    return [cross(y, z), y];
   }
 }
 

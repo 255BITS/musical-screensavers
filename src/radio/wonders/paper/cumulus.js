@@ -1,170 +1,140 @@
-import { random, smooth } from '../../../random.js';
-import { heap, herd } from '../cumulus-herd.js';
-import { Sky, sculpt } from '../cumulus-puffs.js';
+import { mix, smooth } from '../../../random.js';
 
-const { sin, cos, abs, sign, floor, PI } = Math;
-const unit = 430;
-const zoo = ['whale', 'elephant', 'cat', 'rabbit', 'ship'];
+const { sin, cos, abs, PI } = Math;
 
-// Noon, golden hour, dusk: top, middle and foot of the sky, lit and shaded cloud,
-// hills, grass.
+// Noon, golden hour, dusk: top, middle and foot of the sky, lit and shaded wool,
+// hill, grass.
 const hours = [
-  ['#1652b8', '#4f9fe8', '#cfe9f8', '#ffffff', '#93acd4', '#6f9f55', '#2f6d22'],
-  ['#2b5aa6', '#93b4d4', '#ffd48a', '#ffe9bd', '#a493b4', '#8f8c45', '#56631c'],
-  ['#2a2f80', '#8a63b4', '#ff9a94', '#ffb7ae', '#7a68ac', '#5d5570', '#2c3a3c'],
+  ['#1652b8', '#4f9fe8', '#cfe9f8', '#ffffff', '#b3c3e0', '#6da53a', '#2f6d22'],
+  ['#2b5aa6', '#93b4d4', '#ffd48a', '#fff0cf', '#c3a9b8', '#97962f', '#56631c'],
+  ['#2a2f80', '#8a63b4', '#ff9a94', '#ffc9bf', '#8f78b8', '#5d6a50', '#2c3a3c'],
 ];
+// The wool of a sheep, and the same balls as a cloud: x, y, radius.
+const wool = [
+    [-30, -3, 21],
+    [-14, -14, 21],
+    [6, -16, 21],
+    [24, -9, 19],
+    [30, 5, 17],
+    [12, 9, 20],
+    [-8, 10, 20],
+    [-27, 9, 18],
+    [0, -2, 24],
+    [37, -10, 12],
+  ],
+  puff = [
+    [-50, 6, 17],
+    [-32, -7, 23],
+    [-8, -22, 29],
+    [18, -13, 26],
+    [48, 5, 18],
+    [25, 8, 20],
+    [-4, 8, 21],
+    [-29, 9, 19],
+    [2, -5, 26],
+    [64, 11, 11],
+  ];
 
-export function cumulus({
-  c,
-  w,
-  h,
-  t,
-  clock,
-  a,
-  b,
-  d,
-  m,
-  cache,
-  design,
-  gradient,
-  rect,
-  oval,
-  spot,
-  punch,
-  colors,
-}) {
-  const trace = (points, ink, width, alpha) => {
-    c.strokeStyle = ink;
-    c.lineWidth = width;
-    c.globalAlpha = alpha;
-    c.beginPath();
-    for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
-    c.stroke();
-    c.globalAlpha = 1;
-  };
-  const hand = design[3] > 0 ? 1 : -1;
-  // The scene in few balls: the same clouds, springs and animals.
-  const room = (cache.room ??= (() => {
-    const rng = random(floor(1e6 * abs(design[1])) + 3);
-    const sky = new Sky(
-      [
-        [60, 56, 40],
-        [14, 14, 6],
-        [14, 14, 6],
-      ],
-      0,
-      rng,
-    );
-    const seats = [
-      [0, 0.16, 0.92],
-      [-1.15 * hand, -0.12, 0.42],
-      [1.2 * hand, -0.2, 0.46],
-    ];
-    sky.clouds.forEach((cloud, i) => {
-      cloud.start(sculpt(heap(floor(1e9 * rng())), cloud.sizes, rng));
-      Object.assign(cloud.seat, {
-        x: seats[i][0],
-        y: seats[i][1],
-        scale: seats[i][2],
-        dir: rng() < 0.5 ? -1 : 1,
-      });
-    });
-    sky.rest();
-    return { rng, sky, at: 0, turn: -1, first: floor(6 * rng()), balls: new Float32Array(4 * sky.count) };
-  })());
-  const { sky, rng, balls } = room;
-  const hero = sky.clouds[0];
-  const turn = floor(clock / 7);
-  if (turn !== room.turn) {
-    room.turn = turn;
-    const name = zoo[(room.first + (turn >> 1)) % zoo.length];
-    hero.become(sculpt(turn % 2 ? heap(floor(1e9 * rng())) : herd[name], hero.sizes, rng), 2.4);
-  }
-  for (let n = 0; room.at < clock && n < 4; n++) {
-    room.at += 1 / 30;
-    sky.step(1 / 30, room.at, punch[0]);
-  }
-  if (room.at < clock) room.at = clock;
-  sky.read(balls, 1);
-
-  const day = clock / 45,
-    hour = hours[floor(day) % 3];
-  rect(-1.4 * w, -1.4 * h, 2.8 * w, 2.8 * h, gradient(0, -h, 0, 0.62 * h, ...hour.slice(0, 3)));
-  const sx = 0.72 * w * hand,
-    sy = -0.68 * h + 0.24 * h * (day % 3);
+// Sheep on a hill. One after another they float off the grass and are clouds.
+export function cumulus({ c, w, h, t, clock, a, d, m, design, gradient, rect, oval, spot, punch, colors }) {
+  const hand = design[3] > 0 ? 1 : -1,
+    hour = hours[Math.floor(clock / 45) % 3],
+    crest = (x) => h * (0.24 + (0.17 * hand * x) / w) + 9 * sin(0.009 * x + 3 * design[5]);
+  rect(-1.4 * w, -1.4 * h, 2.8 * w, 2.8 * h, gradient(0, -h, 0, 0.5 * h, ...hour.slice(0, 3)));
+  const sx = 0.62 * w * hand,
+    sy = -0.62 * h + (0.5 * h * (clock % 135)) / 135;
   spot(sx, sy, 330, hour[3] + 'a0');
   oval(sx, sy, 34 + 2 * m[0], 34 + 2 * m[0], '#fffdf0');
-  // High ice.
-  for (let i = 0; i < 26; i++) {
-    const x = w * a[i][0] * 1.3 + 12 * sin(0.1 * t + i),
-      y = -0.45 * h + 0.42 * h * b[i][1];
-    trace([x - 120, y + 26, x, y + 4 * d[i][0], x + 130, y - 30], hour[3], 1.4 + 2 * abs(b[i][2]), 0.13);
-  }
-  const order = Array.from({ length: sky.count }, (_, i) => i).sort(
-    (i, j) => balls[4 * i + 2] - balls[4 * j + 2],
-  );
-  const lx = sign(sx) * 0.2,
-    ly = -0.22;
-  // First the shaded rim of the whole heap, then each ball with its lit side.
-  for (const rim of [true, false])
-    for (const i of order) {
-      const x = unit * balls[4 * i],
-        y = -unit * balls[4 * i + 1],
-        r = unit * balls[4 * i + 3] * (1 + 0.06 * m[i % 12]);
-      if (r < 0.5) continue;
-      if (rim) oval(x, y + 4, 1.04 * r, 1.04 * r, hour[4]);
-      else if (r < 13) oval(x, y - 1, r, r, hour[3]);
-      else {
-        const u = 4 * r * lx,
-          v = 4 * r * ly;
-        oval(x, y, r, r, gradient(x + u, y + v, x - u, y - v, hour[3], hour[3], hour[4]));
+
+  const flock = Array.from({ length: 10 }, (_, i) => {
+    // Up for a while, then down again to graze.
+    const q = (((clock / 46 + i * 0.1 + 0.02 * design[i]) % 1) + 1) % 1,
+      up = smooth(0.06, 0.2, q) * (1 - smooth(0.74, 0.9, q));
+    const lane = ((i * 0.618 + 0.2) % 1) * 2 - 1,
+      ground = 0.82 * w * lane,
+      depth = (i * 0.382) % 1;
+    const x = mix(ground, 0.86 * w * (((i * 0.7548 + 0.1) % 1) * 2 - 1), up) + 8 * a[i][0] * up,
+      y = mix(crest(ground) + 26 + 0.24 * h * depth, h * (-0.74 + 0.62 * ((i * 0.4142) % 1)), up);
+    return {
+      i,
+      x,
+      y: y - 6 * punch[0] * up,
+      k: smooth(0.15, 0.95, up),
+      size: mix(0.8 + 0.5 * depth, 1.5, up),
+      up,
+    };
+  });
+  const draw = ({ i, x, y, k, size }) => {
+    const side = i % 2 ? 1 : -1,
+      black = i === 3,
+      lit = black ? '#6d6f86' : hour[3],
+      dim = black ? '#34364a' : hour[4];
+    c.save();
+    c.translate(x, y - 40 * size);
+    c.scale(side * size, size);
+    const solid = 1 - smooth(0.4, 0.8, k);
+    if (solid > 0) {
+      c.strokeStyle = '#2a2430';
+      c.lineWidth = 7;
+      c.lineCap = 'round';
+      for (const [u, lag] of [
+        [-22, 0],
+        [-14, 2],
+        [16, 1],
+        [24, 3],
+      ]) {
+        const swing = 14 * smooth(0, 0.2, k) * sin(5 * t + lag);
+        c.beginPath();
+        c.moveTo(u, 14);
+        c.lineTo(u + swing, 14 + 28 * solid);
+        c.stroke();
       }
     }
-  // Eyes and folds of the animal.
-  if (hero.q > 0.85) {
-    for (const [x, y, r, part] of hero.shape.eyes ?? []) {
-      const [u, v] = hero.at(x, y, part);
-      oval(
-        unit * u,
-        -unit * v,
-        1.1 * unit * r * hero.seat.scale,
-        1.1 * unit * r * hero.seat.scale,
-        '#3f568c',
-      );
+    const balls = wool.map((p, j) => p.map((v, n) => mix(v, puff[j][n], k)));
+    for (const [u, v, r] of balls) oval(u, v + 3, r + 2, r + 2, dim);
+    for (const [u, v, r] of balls) oval(u, v, r, r, gradient(u + 4, v - r, u - 3, v + r, lit, lit, dim));
+    if (solid > 0) {
+      const low = (1 - smooth(0.02, 0.2, k)) * (0.5 + 0.5 * sin(0.7 * clock + i) > 0.35 ? 1 : 0);
+      c.translate(47, mix(-18, 16, low));
+      c.rotate(mix(0.25, 1.1, low));
+      c.scale(solid, solid);
+      oval(-2, 9, 13, 4.5, '#3a3038');
+      oval(7, 3, 19, 11, '#2a2430');
+      oval(-7, -8, 9, 7, lit);
+      oval(6, -1, 2.4, 2.4, '#ffffff');
     }
-    for (const fold of hero.shape.folds ?? [])
-      trace(
-        fold.flatMap(([x, y]) => hero.at(x, y).map((v, k) => v * (k ? -unit : unit))),
-        '#5f78aa',
-        5,
-        0.7,
-      );
+    c.restore();
+  };
+  for (const one of flock) if (one.up > 0.35) draw(one);
+
+  // The hill.
+  c.beginPath();
+  c.moveTo(-1.4 * w, 1.4 * h);
+  for (let i = 0; i <= 48; i++) {
+    const x = 1.4 * w * (i / 24 - 1);
+    c.lineTo(x, crest(x));
   }
-  // Hills, then grass that leans in from both sides.
-  for (let k = 0; k < 3; k++) {
-    c.beginPath();
-    c.moveTo(-1.4 * w, 1.4 * h);
-    for (let i = 0; i <= 48; i++) {
-      const x = 1.4 * w * (i / 24 - 1);
-      c.lineTo(
-        x,
-        (0.6 + 0.1 * k) * h -
-          16 * sin(x * 0.005 * (1 + 0.3 * k) + 2.3 * k + 5 * design[5]) -
-          7 * sin(x * 0.014 + k),
-      );
-    }
-    c.lineTo(1.4 * w, 1.4 * h);
-    c.closePath();
-    c.fillStyle = hour[5];
-    c.globalAlpha = 0.55 + 0.2 * k;
-    c.fill();
+  c.lineTo(1.4 * w, 1.4 * h);
+  c.closePath();
+  c.fillStyle = gradient(0, 0.05 * h, 0, h, hour[5], hour[5], hour[6]);
+  c.fill();
+  flock.sort((p, q) => p.y - q.y);
+  for (const one of flock) {
+    if (one.up > 0.35) continue;
+    // Its shadow stays behind on the grass.
+    const foot = crest(one.x) + 26 + 0.24 * h * ((one.i * 0.382) % 1);
+    c.globalAlpha = 0.3 * (1 - 1.8 * one.up);
+    oval(one.x, foot + 2, 50 * one.size, 11 * one.size, '#12300f');
+    c.globalAlpha = 1;
+    draw(one);
   }
-  c.globalAlpha = 1;
+
+  // Grass that leans in from both sides, with flowers in it.
   c.strokeStyle = hour[6];
-  for (let i = 0; i < 210; i++) {
+  for (let i = 0; i < 190; i++) {
     const x = 1.15 * w * (((i * 0.61803) % 1) * 2 - 1),
-      side = smooth(0.25, 1, abs(x) / w);
-    const tall = (50 + 60 * ((i * 0.7548) % 1) + 190 * side * ((i * 0.327) % 1)) * (1 + 0.1 * a[i][1]),
+      side = smooth(0.3, 1, abs(x) / w);
+    const tall = (30 + 50 * ((i * 0.7548) % 1) + 170 * side * ((i * 0.327) % 1)) * (1 + 0.1 * a[i][1]),
       lean = -0.25 * tall * (x / w) + 10 * sin(0.9 * t + x * 0.01) + 6 * d[i][1];
     c.lineWidth = 3 + 3 * ((i * 0.41) % 1);
     c.beginPath();
@@ -172,7 +142,6 @@ export function cumulus({
     c.quadraticCurveTo(x, h - 0.6 * tall, x + lean, h - tall);
     c.stroke();
     if (i % 13) continue;
-    // A poppy or a daisy at the tip.
     const r = 11 + 5 * m[i % 12];
     if (i % 2) oval(x + lean, h - tall, r * 1.2, r, '#e8321f');
     else
@@ -181,5 +150,20 @@ export function cumulus({
         oval(x + lean + 0.7 * r * cos(u), h - tall + 0.6 * r * sin(u), 0.5 * r, 0.36 * r, '#fbfaff');
       }
     oval(x + lean, h - tall, 0.34 * r, 0.3 * r, i % 2 ? '#2a1420' : colors[2]);
+  }
+  // Our own shoes.
+  for (const side of [-1, 1]) {
+    const x = -0.24 * w * hand + 42 * side,
+      y = h - 34 + 5 * punch[side > 0 ? 0 : 1];
+    oval(x, y, 38, 52, '#c8241c');
+    oval(x, y - 26, 34, 27, '#fbf4e6');
+    c.strokeStyle = '#fbf4e6';
+    c.lineWidth = 5;
+    for (let k = 0; k < 3; k++) {
+      c.beginPath();
+      c.moveTo(x - 15, y + 10 + 13 * k);
+      c.lineTo(x + 15, y + 6 + 13 * k);
+      c.stroke();
+    }
   }
 }

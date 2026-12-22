@@ -1,3 +1,4 @@
+import { gradual } from './gradual.js';
 import * as T from 'three';
 import { fieldsGLSL } from './neural.js';
 import { noiseGLSL } from './shaders.js';
@@ -614,16 +615,18 @@ function water(w) {
   };
 }
 
-export function catDream(w, flames) {
+export const catDream = gradual(function* (w, flames) {
   const rng = random(w.seed ^ 0x3f11a);
   const tide = (w.uniforms.tide = uniform(new T.Vector4(-1, 0, 1, 0)));
   flood(w);
   const { fish, controls } = greatFish(w);
+  yield;
   const wake = uniform(Array.from({ length: steps }, () => new T.Vector3()));
   const power = uniform(0),
     school = uniform(0);
   const trail = sparks(w, wake, power);
   const small = shoal(w, wake, school);
+  yield;
   const eyes = giant(w);
   const wet = water(w);
   const omen = omens(
@@ -762,7 +765,7 @@ export function catDream(w, flames) {
     p.reach = max(p.reach, 1.7 * smooth(0.46, 0.2, left) * smooth(-0.35, 0.02, left));
   };
   return state;
-}
+});
 
 function ears(w) {
   const punch = [0, 0, 0, 0];

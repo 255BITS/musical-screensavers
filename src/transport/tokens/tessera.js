@@ -1,4 +1,4 @@
-import { outlines, tiles } from '../../radio/wonders/tessera-tiles.js';
+import { outlines, tiles } from './tessera-tiles.js';
 import { fill, line } from '../vessels.js';
 import { dot, stroke } from '../seals.js';
 

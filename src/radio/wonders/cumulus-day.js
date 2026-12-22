@@ -1,7 +1,7 @@
 import { color } from '../../world.js';
 import { mix, smooth } from '../../random.js';
 
-// A day in four minutes. Each hour: seconds, height of the sun, then the colors.
+// A day in four minutes. The sun is always behind the flock. Each hour: seconds, height of the sun, then the colors.
 // Linear light, so a number above one is brighter than paper.
 const hours = [
   // noon
@@ -42,7 +42,7 @@ const hours = [
     sun: [0xffb06a, 1.08],
     sky: [0x7a93e0, 0.33],
     ground: [0x9a78a0, 0.25],
-    land: [0xa59430, 0.75],
+    land: [0x8f9a30, 0.78],
     night: 0,
     silver: 2,
   },
@@ -56,7 +56,7 @@ const hours = [
     sun: [0xff8052, 1.12],
     sky: [0x6272d2, 0.32],
     ground: [0x7a55a0, 0.22],
-    land: [0x7c6a3a, 0.6],
+    land: [0x6c783a, 0.62],
     night: 0.12,
     silver: 1.5,
   },
@@ -70,7 +70,7 @@ const hours = [
     sun: [0xff7a7c, 0.92],
     sky: [0x4c5cc8, 0.32],
     ground: [0x4c459c, 0.2],
-    land: [0x51506a, 0.5],
+    land: [0x4a5c5c, 0.52],
     night: 0.6,
     silver: 1,
   },

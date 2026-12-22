@@ -1,61 +1,47 @@
-import { steps } from './tessera-bake.js';
+import { nest } from './tessera-story.js';
 import { high } from './tessera-tiles.js';
+import { across, upwards } from './tessera-forms.js';
 
 // Shared by the wall and by the animals that leave it, so nothing changes in
 // the moment when a tile comes loose.
 export const skin = /* glsl */ `
   const vec2 period=vec2(2.,${2 * high});
-  uniform highp sampler2DArray shapes,inks;
-  uniform highp sampler2D away;      // who has left, by tile
+  uniform highp sampler2DArray shapes,inks,forms,formInks;
+  uniform highp sampler2D away;      // who has left the ball, by tile
   uniform vec3 coat[6];              // pale, its second, dark, its second, accent, wire
   uniform vec4 airs[4];              // zenith, horizon, shallows, deep
-  uniform vec4 front;                // pair ahead, pair behind, where, how wide
-  uniform vec2 course;               // the direction in which it runs
-  uniform vec4 sheet;                // turn (cos, sin) and shift of the wall
-  uniform vec4 coil;                 // the plane as a whirlpool: factor, inner and outer radius
+  uniform vec4 pairs;                // the tiles, the large animal, -, how far the wall has gone
   uniform vec4 click[4];             // where a tile fell home, and how long ago
   uniform vec4 craft;                // enamel, wood, woodcut
-  uniform vec4 stage;                // open air, pale solo, dark solo, dimmed wall
   uniform vec3 lamp;
 
   vec2 cmul(vec2 a,vec2 b){return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}
   vec2 cdiv(vec2 a,vec2 b){return vec2(a.x*b.x+a.y*b.y,a.y*b.x-a.x*b.y)/dot(b,b);}
-  bool coiled(vec2 p){float r=length(p);return r>coil.z && r<coil.w;}
-  vec2 toTile(vec2 p,bool round){
-    if(round)return cmul(coil.xy,vec2(log(max(length(p),1e-4)),atan(p.y,p.x)))+sheet.zw;
-    return vec2(sheet.x*p.x+sheet.y*p.y,sheet.x*p.y-sheet.y*p.x)+sheet.zw;
+  // Distance to the shared edge, + in the pale animal, and height of the cushion.
+  vec2 shapeAt(vec2 l,float pair){
+    return textureLod(shapes,vec3(l/period,floor(pair+.5)),0.).xy;
   }
-  vec2 toWall(vec2 l,bool round){
-    l-=sheet.zw;
-    if(round){vec2 z=cdiv(l,coil.xy);return exp(z.x)*vec2(cos(z.y),sin(z.y));}
-    return vec2(sheet.x*l.x-sheet.y*l.y,sheet.y*l.x+sheet.x*l.y);
-  }
-  // Which pair lives here, and how far it has grown out of the plain diamonds.
-  vec2 pairAt(vec2 p){
-    float x=dot(p,course)-front.z;
-    return vec2(x<0.?front.y:front.x,smoothstep(.1*front.w,front.w,abs(x)));
-  }
-  vec2 shapeAt(vec2 l,float pair,float grown){
-    float f=grown*${steps - 1}.,i=min(floor(f),${steps - 2}.);
-    vec3 at=vec3(l/period,pair*${steps}.+i);
-    return mix(textureLod(shapes,at,0.).xy,textureLod(shapes,at+vec3(0.,0.,1.),0.).xy,f-i);
+  // Distance to the edge of the large animal, + inside.
+  float formAt(vec2 L,float who){
+    vec2 box=vec2(${across.toFixed(1)},${upwards.toFixed(1)});
+    return textureLod(forms,vec3(L/box+.5,floor(who+.5)),0.).x-length(max(abs(L)-.5*box+.01,0.));
   }
   struct Tile{float d,h;bool pale;vec2 home,name,q,slope;};
-  Tile tileAt(vec2 l,float pair,float grown){
+  Tile tileAt(vec2 l,float pair){
     Tile t;
-    vec2 s=shapeAt(l,pair,grown);
+    vec2 s=shapeAt(l,pair);
     t.d=s.x;t.h=s.y;t.pale=s.x>0.;
     vec2 u=l/period;
     ivec2 size=textureSize(shapes,0).xy;
     ivec2 cell=min(ivec2(fract(u)*vec2(size)),size-1);
-    int code=int(texelFetch(shapes,ivec3(cell,int(pair*${steps}.+floor(grown*${steps - 1}.+.5))),0).z+.5);
+    int code=int(texelFetch(shapes,ivec3(cell,int(pair+.5)),0).z+.5);
     t.home=t.pale?(floor(u)+vec2(code&1,(code>>1)&1))*period
       :(floor(u-.5)+vec2((code>>2)&1,(code>>3)&1))*period+.5*period;
     t.name=t.home;
     t.q=l-t.home;
     const float e=.011;
-    t.slope=vec2(shapeAt(l+vec2(e,0.),pair,grown).y-shapeAt(l-vec2(e,0.),pair,grown).y,
-      shapeAt(l+vec2(0.,e),pair,grown).y-shapeAt(l-vec2(0.,e),pair,grown).y)/(2.*e);
+    t.slope=vec2(shapeAt(l+vec2(e,0.),pair).y-shapeAt(l-vec2(e,0.),pair).y,
+      shapeAt(l+vec2(0.,e),pair).y-shapeAt(l-vec2(0.,e),pair).y)/(2.*e);
     return t;
   }
   // The same tile has one name on both sides of the seam of the whirlpool.
@@ -74,24 +60,10 @@ export const skin = /* glsl */ `
     float t=.5+.5*sin(11.*r.x-6.*r.y+.13*swift);
     return metal*(.2+.95*s*s+.35*t*s)+vec3(1.,.9,.7)*pow(sat(r.z*.5+.5*s),24.)*.6;
   }
-  // The open sky above and the sea below.
-  vec3 air(vec2 p){
-    float y=p.y/4.;
-    vec4 f=fieldAt(neuralA,field3,8,p*.55+vec2(.05*swift,0.));
-    vec3 sky=mix(airs[1].rgb,airs[0].rgb,smoothstep(.0,1.05,y+.07*f.x));
-    float cloud=fbm(p*vec2(.52,1.35)+vec2(.06*swift+salt,.2*f.y));
-    float lit=fbm(p*vec2(.52,1.35)+vec2(.06*swift+salt-.12,.2*f.y+.2));
-    sky=mix(sky,mix(airs[1].rgb,vec3(1.,.95,.88),.55)*(1.+1.3*(cloud-lit)),smoothstep(.44,.72,cloud)*.85);
-    sky+=airs[1].rgb*.5*exp(-1.3*length((p-vec2(3.1,1.7))*vec2(1.,1.2)));
-    vec3 sea=mix(airs[2].rgb,airs[3].rgb,smoothstep(.0,1.,-y+.08*f.y));
-    float shaft=fbm(vec2(p.x*1.1+.45*p.y+.11*swift,.12*p.y+salt));
-    float web=abs(noise(p*2.3+f.xy*.7+.22*swift)-.5)+abs(noise(p*3.1-f.yz*.6-.19*swift)-.5);
-    sea+=airs[2].rgb*(.9*smoothstep(.45,.8,shaft)+.5*smoothstep(.17,.0,web))*smoothstep(-1.15,.1,y);
-    return mix(sea,sky,smoothstep(-.12,.12,y));
-  }
-
-  // on is how much of its own drawing a tile shows. A side without it is ground.
-  vec3 paint(Tile t,float pair,float grown,float px,mat3 frame,vec3 at,float on,float loose){
+  // Colors laid over a tile: base, second, how much. And how bright its wire is.
+  vec3 over_=vec3(0.),second_=vec3(0.);
+  float much=0.,wired=1.,spice=1.,hush=0.,stir=0.;
+  vec3 paint(Tile t,float pair,float px,mat3 frame,vec3 at){
     vec2 id=t.name*vec2(.5,.625);
     float dice=hash21(id+salt);
     vec4 f=fieldAt(neuralA,field1,16,id*.39+salt);
@@ -110,19 +82,22 @@ export const skin = /* glsl */ `
     float grain=noise(vec2(w.x*3.+9.*dice,w.y*46.+3.*noise(w*vec2(2.,5.)+17.*dice)));
     float rings=.5+.5*sin(w.y*34.+7.*noise(w*vec2(1.3,2.6)+31.*dice));
     vec4 k=textureLod(inks,vec3((t.home+t.q)/period,pair),max(0.,log2(px*512.)-.45));
-    float drawn=smoothstep(.62,.95,grown)*on;
     vec3 base=t.pale?coat[0]:coat[2],second=t.pale?coat[1]:coat[3];
     base=mix(base,second,sat((t.pale?.13:.24)+.3*f.x+.16*g.x));
     base*=1.+.16*f.y+.12*(dice-.5);
     base=mix(base,coat[4],(t.pale?.07:.05)*sat(f.z));
-    base=mix(base,second*(1.+.3*f.w),k.g*drawn);
+    base=mix(base,over_*(.85+.3*dice+.16*f.y),much);
+    second=mix(second,second_,much);
+    base=mix(base,second*(1.+.3*f.w),k.g);
+    k.r*=1.-.92*hush;
     float cushion=1.-exp(-7.*t.h);
     // Glaze is deep in the middle of a cell and thin along the wires.
     base*=mix(1.,mix(.62,1.2,cushion),craft.x*.9);
     base*=mix(1.,.62+.42*rings+.28*grain,craft.y*.85);
-    base=mix(base,coat[4]*(t.pale?1.:1.25),k.b*drawn);
+    base=mix(base,coat[4]*(t.pale?1.:1.25),k.b*spice);
     float bandlight=beat(lane);
-    float swell=(.75+.55*bandlight+.5*loose)*mix(.4,1.,on);
+    base*=1.+stir*bandlight;
+    float swell=(.75+.55*bandlight);
     vec2 s=t.slope*7.*exp(-7.*t.h)*.115*swell;
     // Cut lines catch the light on one side.
     vec3 n=normalize(frame*vec3(-s,1.));
@@ -138,53 +113,136 @@ export const skin = /* glsl */ `
     float cut=.5+.5*cos(t.h*205.);
     float shade=(.35+.5*sat(1.1-1.2*diffuse))*exp(-9.*t.h);
     float hatch=smoothstep(-.12,.12,shade-cut)*(1.-smoothstep(.004,.01,px));
-    base=mix(base,ink,craft.z*hatch*.62*on*(1.-k.b*drawn));
+    base=mix(base,ink,craft.z*hatch*.62*(1.-k.b));
     vec3 c=base*light;
-    c*=mix(1.,.55+.45*smoothstep(0.,.09,t.h),mix(.5,1.,on));
-    c=mix(c,ink*(t.pale?.7+.3*light:.35+.8*light),k.r*drawn);
-    float gloss=craft.x*.75+craft.y*.3+craft.z*.06;
-    c+=vec3(1.,.93,.82)*gloss*on*(pow(nh,110.)*.95+pow(nh,14.)*.05);
-    c+=base*gloss*.3*pow(1.-sat(dot(n,v)),3.)*on;
+    c*=mix(1.,.55+.45*smoothstep(0.,.09,t.h),1.);
+    c=mix(c,ink*(t.pale?.7+.3*light:.35+.8*light),k.r);
+    float gloss=(craft.x*.75+craft.y*.3+craft.z*.06)*(1.-.75*hush);
+    c+=vec3(1.,.93,.82)*gloss*(pow(nh,110.)*.7+pow(nh,14.)*.05);
+    c+=base*gloss*.3*pow(1.-sat(dot(n,v)),3.);
     c+=coat[5]*craft.x*.1*step(.985,hash21(floor(t.q*170.)+dice))*sat(1.-px*90.)*(.3+bandlight);
     // The wire between the two. Both sides share it.
     float wide=.0135+.003*bandlight;
-    float wire=(1.-smoothstep(wide-px,wide+px,abs(t.d)))*mix(.25,1.,max(stage.x>.5?on:1.,.0));
+    float wire=(1.-smoothstep(wide-px,wide+px,abs(t.d)))*wired;
     vec3 wn=normalize(frame*vec3(normalize(t.slope+1e-5)*(t.pale?-1.:1.)*(1.-abs(t.d)/wide)*.9,.8));
     vec3 metal=gild(reflect(-v,wn),coat[5])*(.35+.8*light);
-    metal+=coat[5]*(1.5*ring_+2.4*flash+.35*bandlight*glintHit.x);
+    metal+=coat[5]*(1.5*ring_*(1.-.8*hush)+2.4*flash+.35*bandlight*glintHit.x);
     c=mix(c,metal,wire);
-    c+=coat[5]*(.5*ring_*bell(9.*t.d)+.3*flash);
+    c+=coat[5]*(.5*ring_*bell(9.*t.d)+.3*flash)*(1.-.75*much);
+    return c;
+  }
+
+  // A large animal is made of small ones. Those in it are light, those round it lie back
+  // in one deep color, and those of the one we follow are gold.
+  // F: distance to its edge. body_: 1 inside. k: how far one may see it yet.
+  vec3 cloth(Tile f,vec2 L,float F,float inner,float outer,float body_,float gold,float k,float px,mat3 frame,vec3 at){
+    vec3 yellow=mix(coat[5],vec3(1.,.72,.2),.6)*1.3;
+    vec3 lit=f.pale?coat[0]*1.05:mix(coat[1],coat[4],.22)*.85,lit2=f.pale?coat[1]:mix(coat[1],coat[4],.6)*.7;
+    vec3 deep_=mix(coat[2],coat[3],.22)*1.15;
+    vec3 dim=deep_*(f.pale?1.12:.82),dim2=deep_*(f.pale?.95:.7);
+    vec3 warm=f.pale?yellow:mix(coat[4],yellow,.45),warm2=f.pale?mix(coat[4],yellow,.45):yellow*.6;
+    over_=mix(mix(dim,lit,body_),warm,gold);
+    second_=mix(mix(dim2,lit2,body_),warm2,gold);
+    much=max(k,gold);
+    wired=mix(1.,mix(.1,.6,body_),k);
+    spice=mix(mix(1.,.2*body_,k),.4,gold);
+    hush=k*(1.-body_);
+    stir=.35*k*body_;
+    vec3 c=paint(f,inner,px,frame,at);
+    much=0.;wired=1.;spice=1.;hush=0.;stir=0.;
+    if(k*body_>0.){
+      // The large drawing, over all of them.
+      vec4 ink=textureLod(formInks,vec3(L/vec2(${across.toFixed(1)},${upwards.toFixed(1)})+.5,floor(outer+.5)),max(0.,log2(px/${nest}.*410.)-.2));
+      ink*=k*body_;
+      c*=mix(1.,mix(.55,1.16,1.-exp(-16.*max(F,0.))),k*body_);
+      c=mix(c,c*(coat[1]*1.05+.04),ink.g*.85);
+      c=mix(c,(coat[4]+.02)*(.55+.6*dot(c,vec3(.33))),ink.b*.92);
+      c=mix(c,coat[2]*.25,min(1.,ink.r*1.4)*.92);
+    }
     return c;
   }
 `;
 
-// The wall itself, or whatever it has been wrapped around, in one evaluation.
+// The wall, the sky behind it, and the ball.
 export const wall = /* glsl */ `
   uniform float tanHalf;
-  uniform vec4 omen,globe,spin;       // globe: center, radius. spin: what it does
-  uniform vec4 ballCoil;             // the factor for the ball, and tiles passed on the disc
-  // Eight squares round a corner instead of four: a plane with room for more at
-  // every step. Points live on a hyperboloid. Crossing an edge is a boost.
-  const float edge=.643594,ch=2.414214,sh=2.197368;
-  vec3 lift3(vec2 z){float r=dot(z,z);return vec3(2.*z,1.+r)/max(1.-r,1e-5);}
-  vec2 hop(vec2 z,vec2 a){   // move the disc so that a comes to the middle
-    vec2 n=z-a,d=vec2(1.,0.)-cmul(vec2(a.x,-a.y),z);
-    return cdiv(n,d);
-  }
-  vec2 inCell(vec3 v){vec2 u=v.xy/v.z/edge;return vec2(.5*(u.x-u.y),${(high / 2).toFixed(2)}*(u.x+u.y));}
+  uniform vec4 grid;                 // middle and size of the large tiles, how far one sees them
+  uniform vec4 seat;                 // place of the one we follow: tile, how far its gold has run, is it home
+  uniform vec4 slip;                 // how the small tiles are shifted in the large one
+  uniform float night,flow;          // and the wind of the flight
+  uniform float hollow;              // the large one in the middle has left
+  uniform vec4 globe,spin;           // center, radius / shell, shift, tilt, light within
+  uniform vec4 ballCoil,leadAt;
 
-  vec3 socket(Tile t,float pair,float px,vec3 at,float open){
-    // An empty place: a cut in dark wood with the light falling in from above.
-    vec2 toLamp=normalize(lamp.xy-at.xy);
-    float side=dot(normalize(t.slope+1e-5),toLamp);
-    float grain=noise(vec2(t.q.x*4.+t.q.y,t.q.y*60.));
-    vec3 c=mix(coat[2]*.22,coat[1]*.2,t.pale?.65:.2)*(.75+.5*grain);
-    c*=.25+.75*smoothstep(0.,.05+.2*sat(-side+.2),t.h);
-    vec4 k=textureLod(inks,vec3((t.home+t.q)/period,pair),max(0.,log2(px*512.)));
-    c+=coat[5]*.09*k.r;
-    float wire=1.-smoothstep(.0135-px,.0135+px,abs(t.d));
-    c=mix(c,coat[5]*(.45+.4*sat(-side)),wire);
-    return mix(c,air(at.xy),open);
+  // The open sky above and the sea below.
+  vec3 air(vec2 p){
+    float y=p.y/4.+.3;
+    vec4 f=fieldAt(neuralA,field3,8,p*.4+vec2(.05*swift+.3*flow,0.));
+    vec3 sky=mix(airs[1].rgb,airs[0].rgb,smoothstep(.0,1.05,y+.07*f.x));
+    vec2 w=p*vec2(.42,1.05)+vec2(.04*swift+.42*flow+salt,.2*f.y);
+    float cloud=fbm(w),lit=fbm(w+vec2(-.12,.22));
+    vec2 sun=(p-vec2(2.7,-.1))*vec2(1.,1.15);
+    float away_=length(sun);
+    sky+=airs[1].rgb*(.55*exp(-1.1*away_)+.5*exp(-4.*max(0.,away_-.5)));
+    sky=mix(sky,vec3(1.,.93,.74)*1.25,smoothstep(.52,.5,away_));
+    float veil=smoothstep(.43,.55,cloud);
+    vec3 white=mix(airs[1].rgb,vec3(1.,.96,.9),.65)*(.98+2.4*(cloud-lit));
+    white=mix(white,airs[0].rgb*1.3+airs[1].rgb*.25,.5*smoothstep(.0,-.09,cloud-lit));
+    sky=mix(sky,white,veil*.95);
+    // Clouds and waves are cut as in a print: a few lines that follow the form.
+    float step_=max(fwidth(cloud),1e-4),lines=0.;
+    for(int i=0;i<4;i++)lines=max(lines,(1.-smoothstep(.6,1.7,abs(cloud-.47-.055*float(i))/step_))*(1.-.2*float(i)));
+    sky=mix(sky,mix(airs[0].rgb*.55,coat[5],.35),lines*.55);
+    float down=max(.004,-y),deep=1./(down+.1);
+    vec2 v=vec2(p.x*deep*.42+.75*flow,deep*1.7);
+    vec3 sea=mix(mix(airs[2].rgb,airs[1].rgb,.35),airs[2].rgb,smoothstep(.0,.1,down));
+    sea=mix(sea,airs[3].rgb,smoothstep(.05,.55,down));
+    float swell_=noise(v*vec2(.9,1.1)+vec2(.1*swift,.0)),wave=v.y*3.4+3.2*swell_+.25*swift;
+    float crest=abs(fract(wave)-.5)*2.,thin=max(fwidth(wave)*2.,1e-4);
+    float cut_=smoothstep(.72-thin,.72+thin,crest)*smoothstep(.35,.62,noise(v*vec2(1.6,.7)+vec2(floor(wave)*7.3,.0)));
+    sea*=.8+.45*swell_;
+    sea=mix(sea,mix(airs[2].rgb*1.5,vec3(1.,.95,.85),.45),cut_*.75*(1.-smoothstep(.5,1.6,thin)));
+    sea+=(airs[1].rgb+.12)*exp(-1.6*abs(p.x-2.7)/(1.+1.4*down))*(.2+1.1*cut_)*smoothstep(1.2,.0,down);
+    vec3 c=mix(sea,sky,smoothstep(-.012,.012,y));
+    // At night the sun is a moon.
+    vec3 dark=airs[0].rgb*.5+airs[3].rgb*.3+.02;
+    float glow=dot(c,vec3(.3,.5,.2));
+    vec3 star=vec3(1.,.95,.8)*step(.9985,hash21(floor(p*42.)))*smoothstep(.1,.5,y)*(1.-veil);
+    return mix(c,dark*(.12+.75*glow*glow)+star*.8*night+vec3(.9,.95,1.)*.5*smoothstep(.52,.5,away_)*step(0.,y)*(1.-.6*veil),night);
+  }
+
+  // How far a tile has shrunk away. The middle opens first and closes last.
+  float melting(vec2 where_,float key){
+    float r=length(where_*vec2(.62,1.));
+    return smoothstep(0.,1.,pairs.w*2.8-.28*r-.14+.25*(key-.5));
+  }
+  float shrunk(float d,float g,float px){
+    return g<=0.?1.:smoothstep(-px,px,abs(d)-.62*g+.02);
+  }
+  uniform float within;              // the light in the ball
+  vec3 ballTile(vec3 n,vec3 ray,float pixel,vec3 o,out Tile t,out float there){
+    vec3 m=vec3(n.x,cos(spin.w)*n.y-sin(spin.w)*n.z,sin(spin.w)*n.y+cos(spin.w)*n.z);
+    vec2 z=m.xz/max(1.-m.y,1e-4);
+    float s0=max(length(m.xz),1e-3);
+    vec2 c0=ballCoil.xy;
+    vec2 l=cmul(c0,vec2(log(max(length(z),1e-5)),atan(z.y,z.x)))+spin.yz;
+    vec3 em=vec3(-m.x*m.y/s0,s0,-m.z*m.y/s0),ep=vec3(-m.z/s0,0.,m.x/s0);
+    vec2 inv=cdiv(vec2(1.,0.),c0);
+    vec3 ex=normalize(inv.x*em+inv.y*ep);
+    ex=vec3(ex.x,cos(spin.w)*ex.y+sin(spin.w)*ex.z,-sin(spin.w)*ex.y+cos(spin.w)*ex.z);
+    mat3 frame=mat3(ex,cross(n,ex),n);
+    float px=pixel*length(globe.w*n-o)*tanHalf/globe.w*length(c0)/s0/max(.25,abs(dot(n,ray)));
+    t=tileAt(l,pairs.x);
+    t.name=named(t.home,c0);
+    float key=hash21(t.name*.37+3.);
+    there=shrunk(t.d,smoothstep(0.,1.,(1.-spin.x)*1.6-.6*key),px);
+    ivec2 i=ivec2(floor(t.name/period+.01))&15;
+    vec4 v=texelFetch(away,i,0);
+    if((t.pale?v.x:v.y)>.5)there=0.;
+    vec3 c=paint(t,pairs.x,px,frame,globe.xyz+n*globe.w);
+    // Light from within leaks through the joints.
+    c+=coat[5]*within*.9*bell(abs(t.d)*26.);
+    return mix(c,.5*(coat[0]+coat[2]),smoothstep(.12,.4,px));
   }
 
   vec3 sky(vec3 ray,vec2 xy){
@@ -192,198 +250,125 @@ export const wall = /* glsl */ `
     vec3 at=eye-ray*eye.z/min(ray.z,-1e-3);
     float pixel=1.15*length(fwidth(xy))*.5;
     float dist=length(at-eye);
-    float dark=1.,rim=0.;
-    vec3 rimColor=vec3(0.);
-    vec2 pg=pairAt(at.xy);
-    vec2 l;
-    float px;
-    mat3 frame;
-    bool round=coiled(at.xy),plane=true;
-    vec3 view=normalize(eye-at);
     float perPixel=pixel*dist*tanHalf;
-
-    if(omen.x>0. && globe.w>.02){
+    vec3 open=air(at.xy);
+    vec3 c=open;
+    float n_=${nest}.;
+    vec2 L=at.xy/grid.z+grid.xy,l=L*n_+slip.xy;
+    float px=perPixel/grid.z*n_;
+    if(pairs.w<.999){
+      Tile f=tileAt(l,pairs.x);
+      vec2 own=(f.home-slip.xy)/n_,eye_=(seat.xy-slip.xy)/n_;
+      float key=hash21(f.home*.37+7.),thin=px/n_,F=formAt(L,pairs.y);
+      float inside=smoothstep(-thin,thin,F);
+      // The large animal comes out in a ring that runs from the empty seat.
+      float run=4.*grid.w-length(L-eye_),k=smoothstep(0.,.12,run),crest=bell(24.*(run-.03))*step(grid.w,.99)*step(.01,grid.w);
+      float g=melting((own-grid.xy)*grid.z,key);
+      bool seated=distance(f.home,seat.xy)<.1&&f.pale;
+      if(seated&&seat.w<.5)g=9.;
+      float there=shrunk(f.d,g,px);
+      if(hollow>.5)there*=1.-inside;
+      if(there>0.){
+        float lit=hollow>.5?0.:inside;
+        float gold=seated?1.:lit*smoothstep(.0,.25,seat.z-length(own-eye_));
+        float front_=lit*(seat.z<3.?bell(5.*(seat.z-length(own-eye_))):0.);
+        c=cloth(f,L,F,pairs.x,pairs.y,lit,gold,k,px,mat3(1.),at);
+        c+=coat[5]*front_*.5;
+        // It lies on the others, and throws a shadow.
+        float cast_=smoothstep(-.05,.045,formAt(L+vec2(-.035,.05),pairs.y));
+        c*=1.-.62*k*cast_*(1.-inside);
+        vec3 even_=mix(mix(coat[2],coat[3],.22)*1.1,mix(coat[0],coat[1],.4)*.9,lit);
+        c=mix(c,even_,smoothstep(.16,.5,px)*k);
+        // Until then it is a quiet ground for the golden one.
+        c*=mix(.36+.42*smoothstep(.5,1.7,length(at.xy-leadAt.xy)/leadAt.w),1.,k);
+        // One gold line round the whole of it.
+        c=mix(c,coat[5]*1.15,k*(1.-smoothstep(.0045,.0045+1.4*thin,abs(F))));
+        c+=coat[5]*crest*.7;
+        c*=1.-.62*pairs.w*(1.-pairs.w)*2.;
+      }
+      // Daylight falls through an open place and gilds its edge.
+      float lip=bell((abs(f.d)-.62*min(g,1.)+.02)/max(.05,px*1.5))*step(.01,g)*step(g,1.5);
+      if(g>1.5)lip=bell(f.d/max(.03,px*1.5));
+      if(hollow>.5){
+        // The wall is thick, and its shadow falls across the sky behind.
+        float side=(1.-smoothstep(-thin,thin,formAt(L+vec2(-.016,.024),pairs.y)))*inside*(1.-smoothstep(.0,.3,pairs.w));
+        open=mix(open,coat[3]*.3+coat[5]*.16,side);
+        lip=max(lip,bell(F/.02)*(1.-pairs.w));
+      }
+      c=mix(open,c,there);
+      c+=coat[5]*lip*.6*there;
+      if(seat.w<.5&&k>0.){
+        // The empty seat calls it home.
+        vec2 to=l-seat.xy;
+        c+=mix(coat[5],airs[1].rgb,.5)*(.2+.14*sin(3.*swift))*k*exp(-1.3*length(to));
+      }
+    }
+    if(globe.w>.02){
       vec3 o=eye-globe.xyz;
-      if(spin.x<.5){
-        // The disc, a dish of enamel in a golden hoop.
-        vec3 hit=o-ray*o.z/ray.z;
-        float r=length(hit.xy)/globe.w;
-        float tube=(r-1.03)*globe.w/.105;
-        if(r<1.+.105/globe.w){
-          vec3 n=vec3(hit.xy/max(length(hit.xy),1e-4)*clamp(tube,-1.,1.),0.);
-          n.z=sqrt(max(0.,1.-dot(n,n)));
-          rim=smoothstep(1.02,.98,abs(tube));
-          vec3 q=hit+globe.xyz;
-          vec3 rr=reflect(ray,n);
-          rimColor=gild(rr,coat[5])*(.55+.9*sat(dot(n,normalize(lamp-q))));
-          float a=atan(hit.y,hit.x);
-          rimColor*=.8+.2*smoothstep(-.2,.2,sin(a*96.+tube*2.));
-          if(r<1.){
-            plane=false;
-            vec2 z=hit.xy/globe.w*.9995;
-            float rr2=dot(z,z);
-            z=hop(cmul(z,vec2(cos(spin.y),sin(spin.y))),spin.zw);
-            vec2 z2=hop(cmul(hit.xy/globe.w*.9995+vec2(.002,0.),vec2(cos(spin.y),sin(spin.y))),spin.zw);
-            // The square stands on its corner, as the diamonds of the wall do.
-            const vec2 eighth=vec2(.70710678,-.70710678);
-            vec3 a3=lift3(cmul(z,eighth)),b3=lift3(cmul(z2,eighth));
-            vec2 cell=vec2(0.);
-            float walk=0.;
-            for(int i=0;i<18;i++){
-              vec2 kk=a3.xy/a3.z;
-              vec2 far=abs(kk);
-              if(max(far.x,far.y)<edge)break;
-              if(far.x>far.y){
-                float s=sign(kk.x);
-                a3=vec3(ch*a3.x-s*sh*a3.z,a3.y,ch*a3.z-s*sh*a3.x);
-                b3=vec3(ch*b3.x-s*sh*b3.z,b3.y,ch*b3.z-s*sh*b3.x);
-                cell+=s*vec2(1.,${high});
-              }else{
-                float s=sign(kk.y);
-                a3=vec3(a3.x,ch*a3.y-s*sh*a3.z,ch*a3.z-s*sh*a3.y);
-                b3=vec3(b3.x,ch*b3.y-s*sh*b3.z,ch*b3.z-s*sh*b3.y);
-                cell+=s*vec2(-1.,${high});
-              }
-              walk+=1.;
-            }
-            vec2 q0=inCell(a3),q1=inCell(b3);
-            l=q0+cell+ballCoil.zw;
-            vec2 x=normalize(q1-q0);
-            // Turn the drawing back into the picture.
-            vec3 nn=normalize(vec3(hit.xy/globe.w*.34,1.));
-            vec3 ex=normalize(vec3(x.x,-x.y,0.)-nn*dot(nn,vec3(x.x,-x.y,0.)));
-            frame=mat3(ex,cross(nn,ex),nn);
-            px=perPixel*(o.z/eye.z)*1.7/(globe.w*max(1.-rr2,1e-3));
-            at=q;
-            pg=vec2(front.x,1.);
-            round=false;
-            dark=1.-.75*smoothstep(.93,1.,r);
-          }
+      float b=dot(o,ray),q=dot(o,o)-globe.w*globe.w,h=b*b-q,s=sqrt(max(h,0.));
+      float inner=within,near=length(o-ray*b)/globe.w;
+      vec3 light=coat[5]*inner*(.9*bell(near*2.6)+.4*exp(-1.9*near)+.1*exp(-.6*near));
+      if(h>0.){
+        vec3 n=(o+ray*(-b-s))/globe.w;
+        Tile t;
+        float there=0.,far_=0.;
+        vec3 shell=ballTile(n,ray,pixel,o,t,there);
+        if(there<.99){
+          // Through the gap: the inside of the far wall, lit from the middle.
+          vec3 m=(o+ray*(-b+s))/globe.w;
+          vec3 in_=ballTile(-m*vec3(-1.),ray,pixel,o,t,far_);
+          in_=in_*.35+(t.pale?coat[1]:coat[3])*(.15+1.2*inner)*sat(t.h*3.+.2)*.7;
+          c=mix(c,in_,far_);
         }
-        // It hangs in front of the wall and shades it.
-        if(plane)dark*=1.-.72*(1.-smoothstep(.75,1.32,length(at.xy-globe.xy-vec2(.3,-.45))/globe.w));
-      }else{
-        // A ball. Two poles, and the animals wind from one to the other.
-        float b=dot(o,ray),c=dot(o,o)-globe.w*globe.w,h=b*b-c;
-        float soft=sqrt(max(h,0.));
-        if(h>0.){
-          plane=false;
-          vec3 n=(o+ray*(-b-soft))/globe.w;
-          vec3 m=vec3(n.x,cos(spin.z)*n.y-sin(spin.z)*n.z,sin(spin.z)*n.y+cos(spin.z)*n.z);
-          vec2 z=m.xz/max(1.-m.y,1e-4);
-          float s0=max(length(m.xz),1e-3);
-          vec2 c0=ballCoil.xy;
-          l=cmul(c0,vec2(log(max(length(z),1e-5)),atan(z.y,z.x)))+vec2(spin.y,spin.w);
-          vec3 em=vec3(-m.x*m.y/s0,s0,-m.z*m.y/s0),ep=vec3(-m.z/s0,0.,m.x/s0);
-          vec2 inv=cdiv(vec2(1.,0.),c0);
-          vec3 ex=normalize(inv.x*em+inv.y*ep);
-          ex=vec3(ex.x,cos(spin.z)*ex.y+sin(spin.z)*ex.z,-sin(spin.z)*ex.y+cos(spin.z)*ex.z);
-          vec3 ey=cross(n,ex);
-          frame=mat3(ex,ey,n);
-          px=pixel*length(globe.w*n-o)*tanHalf/globe.w*length(c0)/s0/max(.25,dot(n,-ray));
-          at=globe.xyz+n*globe.w;
-          pg=vec2(front.x,1.);
-          round=true;
-          rim=smoothstep(.13,.0,soft/globe.w)*.6;
-          rimColor=gild(reflect(ray,n),coat[5])*.6;
-        }
-        if(plane)dark*=1.-.72*(1.-smoothstep(.55,1.45,length(at.xy-globe.xy-vec2(.55,-.75))/globe.w));
-      }
+        c+=light;
+        c=mix(c,shell,there);
+        c+=there*vec3(1.,.95,.85)*.35*pow(1.-sat(dot(n,-ray)),4.);
+      }else c+=light;
     }
-
-    if(plane){
-      l=toTile(at.xy,round);
-      if(round){
-        vec2 x=normalize(cdiv(at.xy,coil.xy));
-        frame=mat3(vec3(x,0.),vec3(-x.y,x.x,0.),vec3(0.,0.,1.));
-        px=perPixel*length(coil.xy)/max(length(at.xy),1e-3);
-      }else{
-        frame=mat3(vec3(sheet.x,sheet.y,0.),vec3(-sheet.y,sheet.x,0.),vec3(0.,0.,1.));
-        px=perPixel/max(.3,view.z);
-      }
-    }
-    Tile t=tileAt(l,pg.x,pg.y);
-    if(round)t.name=named(t.home,plane?coil.xy:ballCoil.xy);
-    float open=0.,on=t.pale?1.-stage.z:1.-stage.y;
-    if(plane){
-      // Above, the fish melt into the sky. Below, the birds into the sea.
-      float y=at.y+.25*sin(.7*at.x+.2*swift);
-      open=stage.x*(t.pale?smoothstep(-.9,-2.6,y):smoothstep(.9,2.6,y));
-      on*=1.-open;
-    }
-    vec3 c;
-    float solo=t.pale?stage.z:stage.y;
-    vec3 ground=vec3(0.);
-    if(plane && gone(t))c=socket(t,pg.x,px,at,stage.x*smoothstep(.7,2.2,abs(at.y)));
-    else{
-      c=paint(t,pg.x,pg.y,px,frame,at,on,0.);
-      float veil=max(open,solo*.93);
-      if(veil>0.)c=mix(c,plane?air(at.xy):c*.2,veil*smoothstep(.0,.03,abs(t.d)+.03*open));
-    }
-    // Too small to draw: the even tone of both.
-    vec3 blend_=.5*(coat[0]*.7+coat[2])*.8+coat[5]*.1;
-    c=mix(c,blend_,smoothstep(.12,.4,px));
-    if(plane && round){
-      // The eye of the whirlpool glows, and a hoop travels with its edge.
-      float r=length(at.xy);
-      c=mix(c,coat[5]*1.6+.4,bell(r*7.)+.35*bell(r*2.6)*(.6+.5*lightLevel.x));
-    }
-    if(plane){
-      float r=length(at.xy);
-      float hoop=min(abs(r-coil.z),abs(r-coil.w));
-      float lip=coil.w>.0&&(coil.z>.02||coil.w<30.)?1.:0.;
-      c=mix(c,coat[5]*(1.1+.5*sin(9.*atan(at.y,at.x)+3.*r)),lip*smoothstep(.075,.05,hoop));
-      c*=1.+lip*1.1*exp(-hoop*2.4);
-      dark*=1.-stage.w*.7;
-    }
-    c*=dark;
-    c=mix(c,rimColor,rim);
     c*=1.-.34*smoothstep(.62,1.5,length(xy*vec2(.62,1.)));
     return c;
   }
 `;
 
-// An animal that has come loose. Home is a place in the tiling. It leaves
-// along its own heading, makes a round through the room and comes back to it.
+// An animal in the open: the one we follow, or one that hatched from the ball.
 export const body = /* glsl */ `
-  uniform vec4 kinds;                  // bird, butterfly, lizard, pegasus: which pair is which
-  attribute vec4 home,mood;            // where and which side, how far on its way / pair, dice, reach, lift
+  uniform vec4 kinds;                  // bird, butterfly, lizard, horse: which pair is which
+  uniform vec4 leadAt;                 // where the one we follow is, and its size
+  uniform mat3 leadTurn;
+  uniform float leadForm;              // 1 in its own form, 0 as the tile it will be
+  uniform vec4 globe,spin,ballCoil;
+  attribute vec4 home,mood;            // tile and side, seconds in the open / pair, dice, is it the one, how loose
   varying vec2 q;
   varying vec3 at,ex,ey;
   varying vec4 kin;                    // pair, side, the tile
-  varying float face;
+  varying float face,first;
   vec2 turned(vec2 v,float a){float s=sin(a),c=cos(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}
-  vec2 heading(float pair,bool pale){
-    if(pair==kinds.x)return vec2(pale?-1.:1.,0.);
-    if(pair==kinds.y)return vec2(0.,1.);
-    if(pair==kinds.z)return normalize(vec2(pale?.8:-.8,.55));
-    return vec2(pale||pair==kinds.w?-1.:1.,.0);
-  }
+  bool is(float a,float b){return abs(a-b)<.5;}
   vec3 bend(vec2 p,float pair,bool pale,float a,float t){
     vec3 o=vec3(p,0.);
-    if(pair==kinds.x){
+    if(is(pair,kinds.x)){
       if(pale){
         // Wings turn about the back, the tips a little late.
         float r=abs(p.y),wing=smoothstep(.06,.3,r);
-        float f=a*wing*(.16+.82*sin(6.2*t-1.5*r-.5*p.x));
+        float f=a*wing*(.16+.82*sin(5.2*t-1.5*r-.5*p.x));
         o.y=sign(p.y)*mix(r,r*cos(f),wing);
-        o.z=r*sin(f)+a*.05*sin(6.2*t+2.6);
+        o.z=r*sin(f)+a*.05*sin(5.2*t+2.6);
       }else o.z=a*.2*sin(3.6*p.x+6.*t)*(.3+.7*smoothstep(.7,-1.,p.x));
-    }else if(pair==kinds.y){
+    }else if(is(pair,kinds.y)){
       float r=abs(p.x);
-      if(pale){float f=a*(.35+.85*sin(8.5*t+.4*p.y));o.x=sign(p.x)*r*cos(f);o.z=r*sin(f);}
+      if(pale){float f=a*(.3+.75*sin(6.5*t+.4*p.y));o.x=sign(p.x)*r*cos(f);o.z=r*sin(f);}
       else o.z=a*(.42*r*r*sin(2.7*t-2.2*r)+.05*sin(3.*p.y+3.*t));
-    }else if(pair==kinds.z){
-      vec2 h=heading(pair,pale);
+    }else if(is(pair,kinds.z)){
+      vec2 h=normalize(vec2(pale?.8:-.8,.55));
       float s=dot(p,h);
-      o.xy+=vec2(-h.y,h.x)*a*.085*sin(4.2*s-7.*t)*(1.2-.6*s);
-      o.z=a*.05*sin(8.*s-7.*t);
-    }else if(pair==kinds.w){
-      float wing=smoothstep(.2,.75,p.y)*smoothstep(-.2,.05,p.x);
-      o.z=a*wing*(.35+.6*sin(5.*t-1.2*p.y));
-      o.y-=a*wing*.12*(1.-cos(5.*t));
-      o.xy=turned(o.xy,a*.09*sin(5.*t+1.));
-      o.z+=a*.1*sin(3.*p.x+5.*t)*smoothstep(-.1,-.6,p.y);
+      o.xy+=vec2(-h.y,h.x)*a*.085*sin(4.2*s-6.*t)*(1.2-.6*s);
+      o.z=a*.06*sin(8.*s-6.*t);
+    }else if(is(pair,kinds.w)){
+      // It rocks as on a roundabout, paws the air and swings its tail.
+      o.xy=turned(o.xy,a*.13*sin(3.2*t));
+      float leg=smoothstep(-.35,-.8,p.x)*smoothstep(.3,.05,p.y);
+      o.y+=a*leg*.16*sin(6.4*t);
+      o.z+=a*(.35*smoothstep(.6,1.,p.x)*sin(4.*t+4.*p.y)+.12*leg*cos(6.4*t));
     }else{
       float s=pale?p.x:-p.x;
       o.z=a*(.3*smoothstep(.62,1.05,s)*sin(4.*t+3.*p.y)+.1*smoothstep(-.3,-.8,p.y)*sin(6.*t+3.*s));
@@ -391,38 +376,67 @@ export const body = /* glsl */ `
     }
     return o;
   }
+  // The one we follow, in its own form.
+  vec3 stride(vec2 p,float pair,float a,float t){
+    vec3 o=vec3(p,0.);
+    if(is(pair,kinds.x)){
+      float r=abs(p.y),wing=smoothstep(.08,.3,r),f=a*wing*(.1+.55*sin(4.6*t-1.3*r-.5*p.x));
+      o.y=sign(p.y)*mix(r,r*cos(f),wing);
+      o.z=r*sin(f)+a*.05*sin(4.6*t+2.6);
+    }else if(is(pair,kinds.y)){
+      float r=abs(p.x),f=a*(.25+.5*sin(5.4*t+.4*p.y));
+      o.x=sign(p.x)*r*cos(f);o.z=r*sin(f);
+    }else if(is(pair,kinds.z)){
+      vec2 h=normalize(vec2(.8,.55));
+      float s=dot(p,h);
+      o.xy+=vec2(-h.y,h.x)*a*.075*sin(4.2*s-6.*t)*(1.15-.6*s);
+      o.z=a*.05*sin(8.*s-6.*t);
+    }else if(is(pair,kinds.w)){
+      float low=smoothstep(-.12,-.75,p.y),hind=smoothstep(-.1,.15,p.x),q=5.6*t+2.4*hind;
+      o.x+=a*low*.13*sin(q+1.3*step(.38,abs(p.x+.05)));
+      o.y+=a*low*.07*cos(q);
+      o.y+=a*.09*smoothstep(.58,1.1,p.x)*sin(5.*t-4.*p.x);
+      o.xy=turned(o.xy,a*.07*sin(5.6*t+.6));
+      o.y+=a*.05*sin(5.6*t);
+    }else{
+      float tail=smoothstep(.34,.6,p.x)*smoothstep(-.75,.1,p.y);
+      o.x+=a*.12*tail*sin(3.4*t+2.*p.y);
+      float up=smoothstep(.1,.4,p.y)*(1.-smoothstep(.3,.45,p.x));
+      o.xy=mix(o.xy,vec2(-.2,.2)+turned(o.xy-vec2(-.2,.2),a*.16*sin(1.7*t)),up);
+      o.xy=turned(o.xy,a*.05*sin(3.4*t));
+    }
+    return o;
+  }
+  vec3 onBall(vec2 l,out vec3 n){
+    vec2 z=cdiv(l-spin.yz,ballCoil.xy);
+    float e=1./cosh(z.x);
+    vec3 m=vec3(e*cos(z.y),tanh(z.x),e*sin(z.y));
+    n=vec3(m.x,cos(spin.w)*m.y+sin(spin.w)*m.z,-sin(spin.w)*m.y+cos(spin.w)*m.z);
+    return globe.xyz+globe.w*n;
+  }
   vec3 place(vec2 p,float dome){
-    float pair=mood.x,way=home.w,s=way*tau;
-    bool pale=home.z<.5,round=coil.w>20.&&coil.z<.02;
-    float loose=max(smoothstep(0.,.09,way)*(1.-smoothstep(.9,1.,way)),mood.w);
+    bool pale=home.z<.5;
     float time=swift*1.05+mood.y*9.;
-    vec3 o=bend(p,pair,pale,loose,time);
+    if(mood.z>.5){
+      vec3 o=mix(vec3(p,0.),stride(p,mood.x,1.,swift*.9),mood.w);
+      o.z+=dome*mood.w;
+      return leadAt.xyz+leadAt.w*(leadTurn*o);
+    }
+    float age=home.w,loose=smoothstep(0.,.7,age);
+    vec3 n,n1;
+    vec3 base=onBall(home.xy,n),here=onBall(home.xy+p,n1);
+    float size=globe.w/length(ballCoil.xy)*sqrt(max(0.,1.-n1.y*n1.y));
+    vec3 o=bend(p,mood.x,pale,loose,time);
     o.z+=dome*loose;
-    vec2 h=heading(pair,pale),side=vec2(-h.y,h.x)*(mood.y>.5?1.:-1.);
-    float reach=mood.z;
-    vec3 away_=vec3(0.);
-    bool cat=pair!=kinds.x&&pair!=kinds.y&&pair!=kinds.z&&pair!=kinds.w;
-    bool flat_=pair==kinds.x&&pale||pair==kinds.y||pair==kinds.z;
-    if(way>0.){
-      if(flat_){
-        o.xy=turned(o.xy,s*(mood.y>.5?1.:-1.));
-        away_.xy=reach*(sin(s)*h+(1.-cos(s))*side);
-        away_.z=pair==kinds.z?(.07+.3*mood.y)*loose:reach*.75*sin(.5*s)*sin(.5*s)+.35*loose;
-      }else{
-        float d=h.x;
-        o=vec3(cos(s)*o.x-sin(s)*o.z*d,o.y,cos(s)*o.z+sin(s)*o.x*d);
-        away_=vec3(reach*sin(s)*h.x,.28*reach*sin(s)*(mood.y-.5)+(cat?.2*abs(sin(3.*s))*loose:0.),reach*.62*(1.-cos(s))+.3*loose);
-      }
-    }
-    if(mood.w>0.){
-      away_+=mood.w*vec3(h.x*.5+.16*sin(.7*swift+6.*mood.y),.12*sin(.9*swift+11.*mood.y),.35+2.3*mood.y*mood.y+.2*sin(.6*swift+7.*mood.y));
-      o.xy=turned(o.xy,.22*mood.w*sin(.5*swift+17.*mood.y));
-    }
-    vec2 l=home.xy+o.xy;
-    vec2 base=toWall(home.xy,round);
-    float scale=round?length(base)/length(coil.xy):1.;
-    vec2 wall_=mix(toWall(l,round),base+scale*(round?cdiv(cmul(o.xy,base),coil.xy)/scale:turned(o.xy,atan(sheet.y,sheet.x))),loose);
-    vec2 go=round?normalize(cdiv(base,coil.xy)):sheet.xy;
-    return vec3(wall_+scale*cmul(away_.xy,go),scale*(o.z+away_.z));
+    // Out along its own ray, then all of them wheel round the light.
+    float a=(.25+.2*mood.y)*age,s=sin(a),c=cos(a);
+    vec3 way=vec3(c*n.x+s*n.z,n.y+.2*sin(time*.3),c*n.z-s*n.x);
+    float far=globe.w+(1.1+1.4*mood.y)*smoothstep(0.,2.4,age)+.5*pow(max(0.,age-5.5),1.7);
+    vec3 goal=globe.xyz+way*far*vec3(1.5,1.02,.42);
+    float yaw=.5*sin(time*.5),grown=mix(.42,.5,mood.y);
+    vec3 X=vec3(cos(yaw),0.,-sin(yaw)),Z=vec3(sin(yaw),0.,cos(yaw));
+    o.xy=turned(o.xy,.25*sin(time*.37));
+    vec3 free=goal+grown*(X*o.x+vec3(0.,1.,0.)*o.y+Z*o.z);
+    return mix(here+n1*(o.z*.3+.02*step(.001,age)),free,smoothstep(.0,1.5,age));
   }
 `;

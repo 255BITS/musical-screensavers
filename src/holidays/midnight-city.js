@@ -423,14 +423,15 @@ const builders = {
   },
 };
 
-export function city(w, blocks) {
+export function* city(w, blocks) {
   const land = new T.Group();
   w.scene.add(land);
   const page = display();
   const town = uniform(new T.Vector4(0, 0, 9, 0));
   const box = new T.BoxGeometry().translate(0, 0.5, 0);
   const panes = []; // home, key and place on the globe of every window
-  const towers = blocks.map((o, k) => {
+  const towers = [];
+  for (const [k, o] of blocks.entries()) {
     const own = uniform(new T.Vector4(40, 0, 0, 0));
     const group = new T.Group();
     group.position.set(o.x, floor, 0);
@@ -496,9 +497,11 @@ export function city(w, blocks) {
         ),
       ),
     );
-    return { group, glows, own: own.value, high: o.high };
-  });
+    towers.push({ group, glows, own: own.value, high: o.high });
+    yield;
+  }
   island(w, land, blocks);
+  yield;
   farShore(w);
   const { dispose } = w;
   w.dispose = () => {

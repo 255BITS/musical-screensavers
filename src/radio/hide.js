@@ -3,6 +3,7 @@
 // Every vertex knows its bone, and the scene that owns the animal poses it.
 import * as T from 'three';
 import { clamp, mix, random, TAU } from '../random.js';
+import { finish } from '../gradual.js';
 
 const { cos, hypot, sin } = Math;
 export const unit = ([x, y, z]) => {
@@ -99,14 +100,21 @@ export class Skin {
       }
   }
   // Around an axis, out to the surface of a distance field.
-  turned(field, x0, x1, axis, nx, ny, joint, paint) {
-    this.grid(nx, ny, (u, v) => {
-      const x = mix(x0, x1, 0.5 - 0.5 * cos(Math.PI * u)),
-        a = v * TAU,
-        p = reachOf(field, x, axis(x), a),
-        n = slope(field, p);
-      return { p, n, joint, paint: typeof paint === 'function' ? paint(p, n) : paint };
-    });
+  turned(...args) {
+    finish(this.turning(...args));
+  }
+  *turning(field, x0, x1, axis, nx, ny, joint, paint) {
+    const found = [];
+    for (let i = 0; i <= nx; i++) {
+      if (i % 4 === 3) yield;
+      const x = mix(x0, x1, 0.5 - 0.5 * cos((Math.PI * i) / nx));
+      for (let j = 0; j <= ny; j++) {
+        const p = reachOf(field, x, axis(x), (j / ny) * TAU),
+          n = slope(field, p);
+        found.push({ p, n, joint, paint: typeof paint === 'function' ? paint(p, n) : paint });
+      }
+    }
+    this.grid(nx, ny, (u, v, i, j) => found[i * (ny + 1) + j]);
   }
   // A tube through points. joint and paint may depend on how far along it is.
   tube(points, radius, nx, ny, joint, paint) {

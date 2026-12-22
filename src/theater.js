@@ -129,6 +129,15 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
     dissolve = 1.37;
   // With `gently` a slow scene is only taken a step further.
   function prepare(row, active = program, event = edition, gently = false) {
+    try {
+      return build(row, active, event, gently);
+    } catch (error) {
+      // What is half done cannot go on. The next attempt starts afresh.
+      row.building = row.built = null;
+      throw error;
+    }
+  }
+  function build(row, active, event, gently) {
     if (!row.world) {
       const start = performance.now();
       // The gallery releases the outgoing buffers after each handoff.
@@ -138,15 +147,15 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
       // would force the lazy weights for other scenes to be decoded.
       const kit = row.arrival ? Object.assign(Object.create(models), { arrival: row.arrival }) : models;
       blame(row.name, () => {
-        const build = sets[row.name],
+        const make = sets[row.name],
           given = [kit, row.seed ?? seed, active.titles, event];
-        if (gently && build.steps) {
+        if (gently && make.steps) {
           row.building ??= (function* () {
-            row.built = yield* build.steps(...given);
+            row.built = yield* make.steps(...given);
           })();
           if (!spend(row.building, spare)) return;
           row.world = row.built;
-        } else row.world = row.building ? (finish(row.building), row.built) : build(...given);
+        } else row.world = row.building ? (finish(row.building), row.built) : make(...given);
         row.building = row.built = null;
         row.world.viewer = mode;
         conductor.attach(row.world, row.name, row.seed ?? seed);
@@ -257,42 +266,55 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
       renderer.setRenderTarget(saved);
     }
   }
-  // Compile each other scene once, several seconds apart, in quiet gaps.
-  // Never build a stale world after a wall-clock change.
+  // Take one more slice of a scene that is not on screen: build it, link its
+  // shaders, then draw it once out of sight. True when nothing is left to do.
+  function advance(row, active = program, event = edition) {
+    if (!row.world) prepare(row, active, event, true);
+    else if (!primed.has(row.world)) prime(row.world, row);
+    else if (!row.linking && !(program.time < row.settled)) {
+      row.loading ??= pipeline.uploads(row.world, true);
+      return blame(row.name, () => spend(row.loading, spare));
+    }
+    return false;
+  }
+  // Get each other scene ready once, several seconds apart, in small slices
+  // between the frames. A new programme replaces what was still waiting.
+  let waiting = [];
   function warmup(active) {
     if (MIDWINTER_QA) return;
-    active.entries
-      .filter((e) => !e.world)
-      .forEach((row, i) => {
-        // If the express opens the show, do the heavy geometry assembly
-        // before the frame clock starts. Only warm the shaders in transit.
-        if (program.current.name === 'railway') {
-          try {
-            prepare(row);
-          } catch {
-            // The idle pass below tries again and reports it.
-          }
-        }
-        timers.push(
-          setTimeout(
-            () =>
-              requestIdleCallback(
-                () => {
-                  if (closed || active !== program || document.hidden || gl.isContextLost()) return;
-                  if (row.visits || !active.entries.includes(row)) return;
-                  try {
-                    prime(prepare(row), undefined, row.name);
-                  } catch (error) {
-                    failed(error);
-                  }
-                },
-                { timeout: 1800 }
-              ),
-            3800 + i * 5100
-          )
-        );
-      });
+    waiting = active.entries
+      .filter((row) => row !== active.current)
+      .map((row, i) => ({ row, active, at: 3.8 + i * 5.1 }));
   }
+  function warm() {
+    const job = waiting[0];
+    if (!job || program.time < job.at) return;
+    const { row, active } = job;
+    if (closed || active !== program || document.hidden || gl.isContextLost()) return;
+    // Two pictures are enough work for one frame.
+    if (program.outgoing) return;
+    // The show got there first, and has finished it in one go.
+    if (row.visits || !active.entries.includes(row)) {
+      waiting.shift();
+      return;
+    }
+    try {
+      if (advance(row)) waiting.shift();
+    } catch (error) {
+      waiting.shift();
+      failed(error);
+    }
+  }
+  // If the express opens the show, do the heavy geometry assembly before
+  // the frame clock starts. Only the shaders and uploads are left in transit.
+  if (!MIDWINTER_QA && program.current.name === 'railway')
+    for (const row of program.entries) {
+      try {
+        prepare(row);
+      } catch {
+        // The slices above try again and report it.
+      }
+    }
   warmup(program);
   // Start compiling both passage programs during the first visit. The
   // live renderer will otherwise link them when it is drawing two worlds.
@@ -351,14 +373,18 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
   }
   function assembleJanuary(entry) {
     if (!january) {
-      const midnight = new Date(entry.year, 0, 1);
-      const event = calendar(midnight);
-      const active = programFor(event, seed, only, models.nets, banned);
+      const date = new Date(entry.year, 0, 1);
+      const event = calendar(date);
       // The old cast releases its geometry buffers on the stroke of twelve.
       clearShapes();
-      const world = enter(active.current, active, event);
-      world.date = midnight;
-      january = { program: active, key: event.key, world };
+      january = { program: programFor(event, seed, only, models.nets, banned), key: event.key, event, date };
+    }
+    const { program: active, event } = january;
+    if (!january.world) {
+      // A slice for each frame. A QA draw can advance a whole show in one turn.
+      if (!MIDWINTER_QA && !advance(active.current, active, event)) return;
+      january.world = enter(active.current, active, event);
+      january.world.date = january.date;
     } else {
       pipeline.draw(january.world, 0, null, pipeline.last);
       january.ready = true;
@@ -614,7 +640,8 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
         edition = next;
         if (january?.key === edition.key) {
           program = january.program;
-          scene = january.world;
+          // The clock may strike before the last slice.
+          scene = january.world ?? enter(program.current);
           if (MIDWINTER_QA) scene.audioOffset = origin;
           january = null;
         } else {
@@ -741,6 +768,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
         transitionFrames = 0;
       }
       if (!(MIDWINTER_QA && window.testCut)) prepareJanuary(date, next, blend);
+      if (!MIDWINTER_QA && !busy) warm();
       if (opening) {
         // On a cold skip, upload geometry while the edge is offscreen.
         // Visible coverage always takes the regular full-size path.

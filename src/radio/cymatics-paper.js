@@ -5,7 +5,7 @@ import { GRAINS, Sand, creatures, fHole, kinds, outline } from './cymatics-figur
 import { Show } from './cymatics.js';
 
 const { sin, cos, max, PI } = Math,
-  every = 9,
+  every = 18,
   tall = 0.62,
   flat = 0.86;
 
@@ -32,7 +32,8 @@ const sands = gradual(function* (cache, design) {
   const zoo = [];
   for (const [i, name] of shuffled(creatures, rng).entries()) zoo.push(yield* sand.deal(name, notes[i][0]));
   const violin = yield* sand.violin();
-  for (const s of [...notes.map((n) => n[1]), ...zoo, violin]) s.kind = kinds[s.name];
+  for (const s of [...notes.map((n) => n[1]), ...zoo, ...zoo.flatMap((z) => z.steps), violin])
+    s.kind = kinds[s.name];
   cache.air = { beats: 0 };
   cache.omen = { value: { y: -1, z: 0 } };
   cache.show = new Show({ notes: notes.map((n) => n[1]), zoo, violin, omen: cache.omen, air: cache.air });
@@ -61,19 +62,6 @@ function seat({ sand, pose, act }, k, clock, played) {
     } else if (kind === kinds.turtle && ((x + 0.1) / 0.91) ** 2 + (side / 0.665) ** 2 > 1) {
       if (x > -0.15 && side > 0.3) swing(0.42, s * 0.42, s * (0.42 * act[0] - 0.1));
       else if (x < -0.4 && side > 0.12) swing(-0.68, s * 0.24, -s * 0.34 * act[0]);
-    } else if (kind === kinds.gecko) {
-      const fore = x > 0.2;
-      if (side > 0.2)
-        swing(
-          fore ? 0.52 : -0.36,
-          s * 0.14,
-          s * 0.42 * smooth(0.2, 0.36, side) * act[0] * sin(act[1] + (fore ? 0 : PI) + (s > 0 ? 0 : PI)),
-        );
-      const tail = smooth(0.5, -1.8, x);
-      z +=
-        act[0] *
-        (0.4 + tail) *
-        (0.09 * sin(act[1] - x * 2.2) * (0.6 + 2.6 * tail * tail) + 0.5 * tail * tail * sin(0.21 * act[1]));
     } else if (kind === kinds.tree) {
       // It grows, and then there is wind in it.
       const late = at[k + 3] - 1,
@@ -114,13 +102,14 @@ export function cymatics({ c, clock, w, h, m, design, colors, mass, punch, cache
     show.step(dt, punch, mass);
   }
   const wide = show ? smooth(0, 1, show.wide) : 0,
-    stands = show ? smooth(0, 1, show.stands) : 0;
+    stands = show ? smooth(0, 1, show.stands) : 0,
+    flies = show ? smooth(0, 1, show.near) * (1 - stands) : 0;
   const scale = mix(mix(330, 215, stands), 232, wide);
-  // The bench: old boards under a lamp.
-  rect(-1.6 * w, -1.6 * h, 3.2 * w, 3.2 * h, '#1c0e07');
-  spot(-120, -60, 900, '#8a5228c0');
+  // The stage: black lacquer, and one lamp low at the side.
+  rect(-1.6 * w, -1.6 * h, 3.2 * w, 3.2 * h, '#07060a');
+  spot(-620, -160, 900, '#6a3a1c90');
   c.lineWidth = 3;
-  c.strokeStyle = '#120804';
+  c.strokeStyle = '#020204';
   for (let y = -930; y < 1000; y += 124) {
     c.beginPath();
     c.moveTo(-1.6 * w, y);
@@ -128,7 +117,7 @@ export function cymatics({ c, clock, w, h, m, design, colors, mass, punch, cache
     c.stroke();
   }
   c.save();
-  c.translate(-1.1 * wide * scale, 20 + 175 * stands);
+  c.translate(-1.1 * wide * scale, 20 + 175 * stands + 75 * flies);
   c.rotate(0.05 * sin(0.1 * clock) * (1 - wide));
   cache.edge ??= outline();
   const shape = (line, down) => {
@@ -145,7 +134,7 @@ export function cymatics({ c, clock, w, h, m, design, colors, mass, punch, cache
   board(150, '#000000a0');
   c.translate(-90, 0);
   board(16, '#2a0c05');
-  board(0, gradient(-1.8 * scale, -scale, 1.8 * scale, scale, '#8a3312', '#6d2309', '#3f1306'));
+  board(0, gradient(-1.8 * scale, -scale, 1.8 * scale, scale, '#6a1a0c', '#430d07', '#200604'));
   c.lineCap = c.lineJoin = 'round';
   c.save();
   c.scale(0.955, 0.945);
@@ -213,7 +202,7 @@ function grains(c, show, clock, scale, colors, m) {
   for (let i = 0; i < shade.length; i += 2)
     c.fillRect(shade[i] * scale - s / 2, shade[i + 1] * scale * flat - s / 2, s, s);
   piles.forEach((pile, k) => {
-    c.fillStyle = ['#f2dcae', colors[2], colors[1], '#a8561f', '#eab25e'][k];
+    c.fillStyle = ['#f0ac44', '#ffd488', '#ffe6b4', '#a85a1c', '#d98a2e'][k];
     for (let i = 0; i < pile.length; i += 2)
       c.fillRect(pile[i] * scale - s / 2, pile[i + 1] * scale - s / 2, s, s);
   });

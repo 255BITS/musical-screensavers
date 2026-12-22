@@ -71,7 +71,7 @@ export class Stones {
 // Round a spot outward: rows at equal distance, until another spot is nearer.
 export function* carapace(rng) {
   const out = new Stones(),
-    size = 0.082,
+    size = 0.066,
     taken = new Map(),
     key = (p) => floor(p[0] / size) * 40000 + floor(p[1] / size) * 200 + floor(p[2] / size);
   const free = (p, r) => {
@@ -153,7 +153,7 @@ export function* carapace(rng) {
           shell,
         );
       const path = [];
-      for (let row = 0; row < 40; row++) {
+      for (let row = 0; row < 50; row++) {
         const n = normal(p, shell),
           d = dot(way, n);
         way = unit(way.map((c, j) => c - d * n[j]));
@@ -171,7 +171,7 @@ export function* carapace(rng) {
       }
       paths.push(path);
     }
-    for (let row = 0; row < 40; row++) {
+    for (let row = 0; row < 50; row++) {
       let last = [9, 9, 9],
         any = false;
       for (const path of paths) {
@@ -238,7 +238,7 @@ export function* front() {
   const out = new Stones(),
     [neck, head, eyeA, eyeB, belly] = bodies;
   const about = (e, size, paint) => egg(out, e.at, e.axes, [0, 1, 0], size, e.part, paint);
-  about(neck, 0.082, (p) => {
+  about(neck, 0.068, (p) => {
     if (p[2] < -0.1 || (p[1] < 2.4 && p[2] < 1)) return;
     const x = abs(p[0]),
       d = hypot((x - 1.32) / 0.46, (p[1] - 3.05) / 0.62);
@@ -247,7 +247,7 @@ export function* front() {
     return (x * 37 + p[1] * 91) % 1 < 0.1 ? plum : ink;
   });
   yield;
-  about(head, 0.07, (p, n) => {
+  about(head, 0.062, (p, n) => {
     const x = abs(p[0]);
     if (p[2] < -0.45) return;
     // A smile and rosy cheeks, for those who meet it face to face.

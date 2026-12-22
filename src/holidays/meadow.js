@@ -20,9 +20,11 @@ export function height(x, z) {
     Math.max(-z - 3, 0) * 0.099
   );
 }
-function terrain(w) {
+function* terrain(w) {
   const g = new T.PlaneGeometry(94, 64, 209, 159);
+  yield;
   g.rotateX(-Math.PI / 2);
+  yield;
   const pos = g.attributes.position;
   const path = [];
   for (let i = 0; i < pos.count; i++) {
@@ -32,7 +34,9 @@ function terrain(w) {
     path.push(x - pathX(z));
   }
   g.setAttribute('road', new T.Float32BufferAttribute(path, 1));
+  yield;
   g.computeVertexNormals();
+  yield;
   const m = shader(
     w.uniforms,
     /* glsl */ `
@@ -275,8 +279,8 @@ function flowers(w, anchors, settings) {
 
 // The meadow and, on both sides of the path, a field of flowers in broad bands
 // that run up to the mill.
-export function meadow(w, rng) {
-  terrain(w);
+export function* meadow(w, rng) {
+  yield* terrain(w);
   const perches = [];
   for (const bloom of [false, true]) {
     const anchors = [],
@@ -285,6 +289,7 @@ export function meadow(w, rng) {
     const count = bloom ? 4300 : 34000;
     const shift = Math.floor(5 * rng());
     for (let i = 0; i < count; i++) {
+      if (i % 512 === 511) yield;
       const a = net.sample(rng, 0.184);
       const z = bloom ? 8.6 - 11.2 * Math.sqrt(rng()) : 11.958 - 21.852 * rng();
       const span = bloom ? 9.5 : 10.5;
@@ -307,8 +312,10 @@ export function meadow(w, rng) {
       );
       if (bloom && Math.abs(x) < 5 && z > -0.64 && z < 4.5) perches.push([x, height(x, z) + 0.426, z]);
     }
+    yield;
     if (bloom) flowers(w, anchors, settings);
     else blades(w, anchors, settings);
+    yield;
   }
   return perches;
 }

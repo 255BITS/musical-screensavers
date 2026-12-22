@@ -1,14 +1,17 @@
-import { chords, even, high, outlines, tiles } from '../tessera-tiles.js';
+import { DataUtils } from 'three';
+import { smooth } from '../../../random.js';
+import { freedAt, landed, nest, round, seatOf, swap, wallAt } from '../tessera-story.js';
+import { even, outlines, tiles } from '../tessera-tiles.js';
 import { inkwork, tall, wide } from '../tessera-ink.js';
+import { across, formTall, formWide, formwork, upwards } from '../tessera-forms.js';
 
-const names = ['bird', 'cat', 'butterfly', 'lizard', 'pegasus'];
+const names = ['bird', 'cat', 'butterfly', 'lizard', 'horse'];
 const inks = [
   ['#f4e7c8', '#cf9a5c', '#14306e', '#188390', '#e8502a', '#f5b445'],
   ['#fbdcc4', '#ee8a70', '#07505a', '#189a86', '#ffb02c', '#f2a765'],
   ['#daf0df', '#6ec2a5', '#64102c', '#b9263f', '#ffc044', '#f5bd55'],
 ];
-const { sin, cos, PI, floor, abs } = Math;
-const straight = chords.flat();
+const { sin, cos, floor, abs } = Math;
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
 // The repeating rectangle of one pair, inked and colored, and its outlines.
@@ -30,7 +33,7 @@ function plate(name, coat) {
       c.fill();
     }
   const work = inkwork(name);
-  const made = { shape, pattern: null };
+  const made = { name, shape, pattern: null };
   made.step = () => {
     const { done, value } = work.next();
     if (!done) return;
@@ -53,128 +56,197 @@ function plate(name, coat) {
   return made;
 }
 
-// Two animals in one plane, inked once. A band of plain diamonds runs across
-// and turns one pair into the next, and some fly a round and come home.
-export function tessera({ c, w, h, t, a, b, d, m, design, cache, punch, lightBands }) {
+// The form of one animal, laid out in the small tiles of another: pale, and in gold.
+function giant(name, coat) {
+  const work = formwork(name),
+    [w, h] = [formWide / 2, formTall / 2],
+    colors = coat.map(rgb),
+    made = { drawing: null, sheets: new Map() };
+  const sheet = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    return canvas.getContext('2d');
+  };
+  made.step = () => {
+    const { done, value } = work.next();
+    if (!done) return;
+    const c = sheet(),
+      image = c.createImageData(w, h),
+      d = image.data;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x,
+          j = 4 * (4 * y * w + 2 * x),
+          edge = DataUtils.fromHalfFloat(value.edge[i]) / (across / w);
+        const [line, part, spot] = [0, 1, 2].map((k) => value.ink[j + k] / 255);
+        for (let k = 0; k < 3; k++) {
+          let v = 255 + (colors[1][k] - 255) * part;
+          v += (colors[4][k] - v) * spot;
+          d[4 * i + k] = v + (colors[2][k] * 0.4 - v) * line;
+        }
+        d[4 * i + 3] = 255 * Math.min(1, Math.max(0, edge + 0.5));
+      }
+    c.putImageData(image, 0, 0);
+    made.drawing = c.canvas;
+  };
+  made.in = (one, gold) => {
+    const key = one.name + gold;
+    if (!made.sheets.has(key)) {
+      const c = sheet(),
+        { slip } = seatOf(name);
+      c.setTransform(w / across, 0, 0, h / upwards, w / 2, h / 2);
+      c.scale(1 / nest, 1 / nest);
+      c.translate(-slip[0], -slip[1]);
+      c.fillStyle = one.pattern;
+      c.fillRect(-nest * 2, -nest * 2, nest * 4, nest * 4);
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalAlpha = gold ? 0.72 : 0.6;
+      c.fillStyle = gold ? '#ffc94e' : coat[0];
+      c.fillRect(0, 0, w, h);
+      c.globalAlpha = 1;
+      c.globalCompositeOperation = 'multiply';
+      c.drawImage(made.drawing, 0, 0);
+      c.globalCompositeOperation = 'destination-in';
+      c.drawImage(made.drawing, 0, 0);
+      made.sheets.set(key, c.canvas);
+    }
+    return made.sheets.get(key);
+  };
+  // What one sees through the hole it leaves.
+  made.hole = () => {
+    if (!made.sky) {
+      const c = sheet(),
+        air = c.createLinearGradient(0, h * 1.08, 0, -h * 0.08);
+      airs.forEach((stop) => air.addColorStop(...stop));
+      c.fillStyle = air;
+      c.fillRect(0, 0, w, h);
+      c.globalCompositeOperation = 'destination-in';
+      c.drawImage(made.drawing, 0, 0);
+      made.sky = c.canvas;
+    }
+    return made.sky;
+  };
+  return made;
+}
+// The sky, and the sea under it.
+const airs = [
+  [0, '#27418f'],
+  [0.36, '#b98fb4'],
+  [0.62, '#ffd9a6'],
+  [0.63, '#1c8f98'],
+  [1, '#062a42'],
+];
+const lay = (c, image) => c.drawImage(image, -across / 2, -upwards / 2, across, upwards);
+
+// The one we follow leaves the wall. Its wall is, from further off, a larger animal; it
+// flies home into the eye of it, and then the large one leaves the wall.
+export function tessera({ c, w, h, t, m, design, cache, punch }) {
   const coat = (cache.coat ??= inks[floor(abs(17 * design[2])) % inks.length]);
   const plates = (cache.plates ??= {});
-  const size = 150 + 10 * sin(0.09 * t);
-  const turns = t / 17,
-    pair = floor(turns),
-    run = (turns - pair) * 17;
-  const get = (i) => (plates[names[i % names.length]] ??= plate(names[i % names.length], coat));
-  const now = get(pair),
-    next = get(pair + 1);
-  for (const one of [now, next])
-    if (!one.pattern) for (let i = one === now ? 40 : 1; i && !one.pattern; i--) one.step();
-  const reach = w / size + 1.5,
-    band = 1.7;
-  const front = run < 9 ? 99 : reach + band - ((run - 9) / 8) * (2 * reach + 2 * band);
-  const ox = 0.13 * t + design[1],
-    oy = 0.05 * t;
+  const time = t + 8.8,
+    level = floor(time / round),
+    phase = time - level * round,
+    early = phase < swap;
+  const get = (i) => {
+    const name = names[Math.max(0, i) % names.length];
+    return (plates[name] ??= plate(name, coat));
+  };
+  const forms = (cache.forms ??= {});
+  const form = (i) => {
+    const name = names[Math.max(0, i) % names.length];
+    return (forms[name] ??= giant(name, coat));
+  };
+  const before = get(level - 1),
+    now = get(level),
+    next = get(level + 1);
+  const me = form(level),
+    big = early ? me : form(level + 1),
+    small = early ? before : now;
+  for (const one of [before, now, me, form(level + 1), next])
+    if (!one.pattern && !one.drawing) {
+      const all = one === before || one === now;
+      for (let i = all ? 40 : 1; i && !one.pattern; i--) one.step();
+      if (!all) break;
+    }
+  const { size, middle, open, seen } = wallAt(phase),
+    seat = seatOf(names[(level + 1) % names.length]),
+    slip = early ? seatOf(names[level % names.length]).slip : seat.slip,
+    reach = w / h + 1;
   c.save();
-  c.scale(size, -size);
-  // The place of a tile on the paper, and how far it has grown there.
-  const grown = (x) => {
-    const u = Math.min(1, Math.max(0, (abs(x - front) - 0.1) / band));
-    return u * u * (3 - 2 * u);
-  };
-  const field = (plate, from, to) => {
-    if (!plate.pattern || to <= from) return;
-    c.save();
-    c.beginPath();
-    c.rect(from, -(h + 220) / size, to - from, (2 * h + 440) / size);
-    c.clip();
-    c.translate(-ox, -oy);
-    c.fillStyle = plate.pattern;
-    c.fillRect(from + ox, oy - (h + 220) / size, to - from, (2 * h + 440) / size);
-    c.restore();
-  };
-  field(now, -reach - 1, Math.min(front, reach + 1));
-  field(next.pattern ? next : now, Math.max(front, -reach - 1), reach + 1);
-  const edge = (side, x, y, open) => {
-    c.beginPath();
-    straight.forEach(([p, q], i) => {
-      // Neighbors ask at the same point, so that they share the answer.
-      const [u, v] = (open || x + p < front ? now : next).shape[side][i],
-        k = open ?? grown(x + p);
-      c.lineTo(x + p + k * (u - p), y + q + k * (v - q));
-    });
+  c.scale(h / 3, -h / 3);
+  const air = c.createLinearGradient(0, 3, 0, -3);
+  airs.forEach((stop) => air.addColorStop(...stop));
+  c.fillStyle = air;
+  c.fillRect(-3 * reach, -4, 6 * reach, 8);
+  c.fillStyle = '#fff3d2';
+  c.beginPath();
+  c.arc(2.4, 0.1, 0.45, 0, 7);
+  c.fill();
+  const ring = (shape) => {
+    c.moveTo(...shape[0]);
+    for (const [x, y] of shape) c.lineTo(x, y);
     c.closePath();
   };
-  // Tiles around the front, plain, and the golden wire of all.
-  const cx = 2 * floor(ox / 2),
-    cy = 2 * high * floor(oy / (2 * high));
-  c.lineWidth = 0.022 + 0.012 * punch[0];
-  c.strokeStyle = coat[5];
-  for (let side = 1; side >= 0; side--)
-    for (let i = -floor(reach / 2) - 2; i <= reach / 2 + 2; i++)
-      for (let j = -4; j <= 4; j++) {
-        const x = cx + 2 * i + side - ox,
-          y = cy + 2 * high * j + side * high - oy;
-        const near = abs(x - front) < band + 1;
-        edge(side, x, y);
-        if (near) {
-          c.fillStyle = side ? coat[2] : coat[0];
-          c.fill();
-        }
-        if (!side) c.stroke();
-      }
-  // Light falls from one side, and pools where the bass is.
-  const glow = c.createRadialGradient(cos(0.2 * t), 1.2, 0.5, 0, 0, reach);
-  glow.addColorStop(0, `rgba(255,240,205,${0.16 + 0.12 * m[0]})`);
-  glow.addColorStop(0.4, 'rgba(10,8,30,0)');
-  glow.addColorStop(1, 'rgba(4,3,18,0.72)');
-  c.fillStyle = glow;
-  c.fillRect(-reach, -(h + 220) / size, 2 * reach, (2 * h + 440) / size);
-  // Six are out. Their places stay empty until they are back.
-  const over = ['bird', 'butterfly', 'lizard'].includes(names[pair % names.length]);
-  const away = run < 1 || run > 9 ? 0 : 6;
-  for (let i = 0; i < away; i++) {
-    const side = i % 2,
-      q = Math.min(1, Math.max(0, (run - 1 - 0.35 * i) / 5.6)),
-      s = 2 * PI * q * q * (3 - 2 * q);
-    if (q <= 0 || q >= 1) continue;
-    const home = [
-      2 * Math.round(0.5 * (cx + 1.6 * reach * (i / 5 - 0.5)) + 0.2 * a[i][0]) + side,
-      cy + 2 * high * ((i % 3) - 1) + side * high,
-    ];
-    const x = home[0] - ox,
-      y = home[1] - oy;
-    edge(side, x, y, 1);
-    c.fillStyle = side ? '#120a18' : '#3a2016';
+  const cloth = (one, k) => {
+    if (!one.pattern) return;
+    c.save();
+    c.scale(k, k);
+    c.fillStyle = one.pattern;
     c.fill();
-    c.stroke();
-    const lift = sin(PI * q),
-      way = side ? 1 : -1,
-      far = 1.1 + 0.4 * abs(b[i][1]);
-    const beat = 0.75 + 0.25 * cos(9 * t + i) * lift + 0.25 * (1 - lift);
-    for (const shade of [1, 0]) {
-      c.save();
-      c.translate(
-        x + way * far * sin(s) + 0.16 * lift * shade,
-        y + (1 - cos(s)) * 0.55 * (d[i][0] > 0 ? 1 : -1) - 0.2 * lift * shade
-      );
-      c.scale(
-        (1 + 0.35 * lift) * (side || !over ? cos(s) || 0.01 : 1),
-        (1 + 0.35 * lift) * (side || !over ? 1 : beat)
-      );
-      // Seen from above they turn. The others only look round.
-      if (over && !side) c.rotate(s);
-      edge(side, 0, 0, 1);
-      if (shade) {
-        c.fillStyle = '#02031066';
-        c.fill();
-      } else {
-        c.translate(-side, -side * high);
-        c.fillStyle = now.pattern ?? coat[side * 2];
-        c.fill();
-        c.lineWidth = 0.02 + 0.02 * lightBands[i];
-        c.strokeStyle = coat[5];
-        c.stroke();
-      }
-      c.restore();
+    c.restore();
+  };
+  if (open < 1 && small.pattern && big.drawing) {
+    const [x, y] = seat.at.map((v) => -v * middle * size);
+    c.save();
+    c.globalAlpha = 1 - open;
+    c.translate(x, y);
+    c.scale(size, size);
+    const [a, b] = [(3 * reach) / size + 1, 4 / size + 1];
+    // Through an empty place one sees the sky.
+    c.beginPath();
+    c.rect(-a, -b, 2 * a, 2 * b);
+    if (!early && phase < landed)
+      ring(small.shape[0].map(([u, v]) => [u / nest + seat.at[0], v / nest + seat.at[1]]));
+    c.clip('evenodd');
+    c.save();
+    c.scale(1 / nest, 1 / nest);
+    c.translate(-slip[0], -slip[1]);
+    c.beginPath();
+    c.rect(-2 * a * nest, -2 * b * nest, 4 * a * nest, 4 * b * nest);
+    cloth(small, 1);
+    c.restore();
+    // All but the large animal turns to one deep color.
+    c.globalAlpha *= 0.88 * seen;
+    c.fillStyle = coat[2];
+    c.fillRect(-a, -b, 2 * a, 2 * b);
+    if (early) {
+      c.globalAlpha = Math.min(1, 1.6 * (1 - open));
+      lay(c, big.hole());
+    } else {
+      c.globalAlpha = seen;
+      lay(c, big.in(small, 0));
+      c.globalAlpha = smooth(landed, landed + 2, phase);
+      if (c.globalAlpha) lay(c, big.in(small, 1));
     }
+    c.restore();
+  }
+  if (phase < landed) {
+    const free = freedAt(phase),
+      from = early ? size : size / nest,
+      home = early ? [0, 0] : seat.at.map((v) => v * (1 - middle) * size),
+      aside = smooth(11.2, 13.8, phase),
+      wide = 1.8 - 1.2 * aside;
+    c.save();
+    c.translate(
+      home[0] + (sin(0.6 * t) * (1 - 0.7 * aside) - 4 * aside - home[0]) * free,
+      home[1] + (0.4 * sin(0.8 * t) + 0.7 * aside - home[1]) * free,
+    );
+    c.rotate(0.18 * free * cos(0.7 * t));
+    const k = from * (wide / from) ** free;
+    c.scale(k, k * (1 - 0.1 * free * (0.5 + 0.5 * sin(6 * t))));
+    if (before.pattern && me.drawing) lay(c, me.in(before, 1));
+    c.restore();
   }
   c.restore();
 }

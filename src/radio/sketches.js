@@ -15,13 +15,14 @@ import { marbles } from './marble-paper.js';
 import { pendulum } from './pendulum-paper.js';
 import { pulsar } from './pulsar-paper.js';
 import { redshift } from './redshift-paper.js';
+import { rings } from './rings-paper.js';
 import { stardust } from './stardust-paper.js';
 import * as reef from './reef-sketches.js';
 import { octopus } from './octopus-paper.js';
 import { medusa } from './medusa-paper.js';
 import { shoal } from './shoal-paper.js';
 import { train } from './dunes-paper.js';
-import { winding, caravan, satellites, transit } from './encounters.js';
+import { winding, caravan } from './encounters.js';
 import { silks } from './silks-sketch.js';
 import { terrain } from './terrain-paper.js';
 import { TAU, smooth, clamp, mix } from '../random.js';
@@ -33,94 +34,6 @@ const ivory = '#ffe8be',
   ink = '#0b1024';
 
 const frac = (x) => x - Math.floor(x);
-
-function rings({ stroke: touch, c, t, m, v, a, b, d, oval, spot, gradient, colors, design }) {
-  const route = satellites(design);
-  function moon(small, near) {
-    const [x0, y0, z, r0] = transit(route, t, small);
-    if (!r0 || near !== z > 0) return;
-    const scale = 116 / (1 - 0.047 * z);
-    const x = x0 * scale,
-      y = (route.side * 0.214 * z - y0 * 0.976) * scale,
-      r = r0 * scale;
-    c.save();
-    oval(
-      x,
-      y,
-      r,
-      r,
-      gradient(x - r, y - r, x + 0.87 * r, y + 0.18 * r, '#fff7d6', '#a39284', '#252345', '#080d24')
-    );
-    c.clip();
-    for (let i = 0; i < 33; i++) {
-      const h = x + r * 0.931 * cos(i * 1.781) * frac(i * 0.791),
-        k = y + r * 0.86 * sin(i * 4.387);
-      const size = r * (0.015 + 0.133 * frac(i * 0.469));
-      oval(h, k, size, size, '#24142475');
-      oval(h, k, size, size, '#ffdfaf70', 0.7 + 0.63 * m[i % 12], 0.1, 1.84);
-    }
-    c.restore();
-  }
-  c.rotate(-0.32 + 0.29 * v[7]);
-  moon(false, false);
-  moon(true, false);
-  for (let j = 0; j < 2; j++) {
-    for (let i = 0; i < 143; i++) {
-      const r =
-        342 +
-        i * 2.4 +
-        8 * touch.part(0, i / 143, i / 43) +
-        5 * touch.part(2, i / 143, i / 16) +
-        1.3 * d[i][3] +
-        0.65 * m[i % 12];
-      if (r > 491 && r < 524) continue;
-      const half = route.side > 0 ? 1 - j : j;
-      oval(0, 0, r, r * 0.214, i % 5 ? colors[i % 3] + 'b6' : ivory, 1.57, PI * half, PI * (1 + half));
-    }
-    if (j) break;
-    spot(0, 0, 372, colors[0] + '86');
-    c.save();
-    oval(0, 0, 256, 256, colors[0]);
-    c.clip();
-    for (let i = 0; i < 94; i++) {
-      const y = i * 5.5 - 266 + 12 * touch.part(1, i / 94, i / 31);
-      oval(0, y - 81, 324, 111 + 6 * a[i][0], i % 2 ? colors[1] + 'b2' : ivory + '7a', 3.4, 0, PI);
-      if (i % 3 === 0) oval(196 * sin(t * 0.16 + 1.93 * i), y, 33 + 19 * b[i][2], 3, colors[2] + '99');
-    }
-    const phase = route.longitude + 0.137 * t;
-    const width = route.width * 257;
-    const h = -route.latitude * 256;
-    const x = -Math.sqrt(256 ** 2 - h * h) * sin(phase);
-    if (cos(phase) > 0) {
-      c.save();
-      c.translate(x, h);
-      c.scale(1.7 * cos(phase), 1);
-      c.globalAlpha = smooth(0, 0.31, cos(phase));
-      for (let j = 13; j >= 1; j--) {
-        const r = width * (0.072 * j + 0.023 * d[j][2]);
-        const cloud = j === 10 || j === 7 ? ivory : j < 8 ? '#ba543c' : colors[j % 3] + '9c';
-        oval(0, 0, r, r, cloud);
-      }
-      for (let i = 0; i < 106; i++) {
-        const q = i / 106,
-          u = q * width,
-          angle = route.circulation * (23 * q + t * 0.17);
-        oval(u * cos(angle), u * sin(angle), 2.41 + 2 * a[i][0], 1.69, ivory + '9a');
-      }
-      c.restore();
-    }
-    oval(
-      0,
-      0,
-      256,
-      256,
-      gradient(-246, -98 * route.side, 237, 74 * route.side, '#ffdc9661', '#2b265338', '#070e2bf6')
-    );
-    c.restore();
-  }
-  moon(true, true);
-  moon(false, true);
-}
 
 function dunes({
   stroke: touch,

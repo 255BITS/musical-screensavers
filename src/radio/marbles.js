@@ -1,218 +1,309 @@
 import * as T from 'three';
-import { noCull, shader, uniform } from '../world.js';
-import { clamp } from '../random.js';
+import { additive, noCull, shader, uniform } from '../world.js';
+import { mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
-import { additive, backdrop, batch, scatter, stageGLSL, studio } from './stage.js';
+import { backdrop, batch, scatter, sheet, stageGLSL, studio } from './stage.js';
 import { omens } from './dream.js';
-import { Run, size } from './marble-run.js';
-import { middle, most, seated } from './marble-wire.js';
+import { pairs, tails } from './marble-lines.js';
+import { Show, hung, large, plinth, stage } from './marble-show.js';
+import { Sculpture, half, most } from './marble-wire.js';
 
 const across = 1024,
   rows = most / across;
-const guests = 4; // the eyes of a row
-const balls = seated + 2 + guests;
+const strings = 7;
 const f = (x) => x.toFixed(3);
+// Paint of the right and of the left wall, light of either lamp, and what comes
+// in through the window.
+const coats = [
+  [0xd69c60, 0xb5604a, 0xffeec8, 0xffe2c4, 0xff8a40],
+  [0x4b93ad, 0xc0587c, 0xe4f6ff, 0xffdccf, 0xff6a78],
+  [0x9fae6a, 0x8a5aa0, 0xfff0cc, 0xffdcf0, 0xc070ff],
+  [0xe2a44c, 0x5566b8, 0xffe8bc, 0xdfe8ff, 0x5a86ff],
+  [0xdc7a62, 0x3a9a96, 0xffe6cc, 0xe0fff4, 0x4fb0ff],
+].map((set) => set.map((c) => new T.Color(c)));
 
-// An empty studio at night. Two lamps, one in front and one at the side, throw
-// the shadow of the wire on two walls.
+// The corner of a room in the evening. Two lamps stand to the left and to the
+// right of us, and each throws the shadow of the wire on one wall.
 const roomGLSL = /* glsl */ `
-uniform vec4 facing;  // cosine and sine of the quarter, how far round, light of the lamps
-uniform vec4 show;    // the line from and to, the beat, a row or not
-uniform vec3 lamps[2];
-const float WALL=9.;
-vec3 placed(vec3 p){return vec3(p.x*facing.x+p.z*facing.y,p.y,p.z*facing.x-p.x*facing.y);}
-vec3 lifted(vec3 p){return vec3(p.x*facing.x-p.z*facing.y,p.y,p.z*facing.x+p.x*facing.y);}
-float pool(vec2 q){return smoothstep(5.9,5.5,length(q-vec2(0.,${f(middle)})));}
-vec3 wall(vec2 q,int side){
-  float grain=.86+.2*noise(q*vec2(1.3,1.9))+.08*noise(q*9.);
-  vec3 c=vec3(.0085,.0095,.021)*(1.2-.05*q.y)*grain;
-  float r=length(q-vec2(0.,${f(middle)}));
-  c+=lamps[side]*facing.w*grain*(pool(q)*(.56-.0115*r*r)+.05*exp(-.22*max(0.,r-5.6)));
-  return c;
+uniform vec4 stand[${hung}],bent[${hung}]; // place and size; which wire, how bent, how far turned, how dim
+uniform vec4 lamp;     // the light of either lamp, how large the shadows are on either wall
+uniform vec4 mood;     // sway, a beat, the mobile
+uniform vec3 paints[2],shines[2],pane;
+const float WALL=12.2,FOOT=${f(stage)};
+// A point of a wall in the shadow of a point in the room: along the wall, up.
+vec2 thrown(vec3 p,int side){
+  float k=side==0?lamp.z:lamp.w;
+  return vec2(side==0?p.x:p.z,p.y-FOOT)*k+vec2(0.,FOOT);
 }
-vec3 room(vec3 o,vec3 d){
-  float a=d.z<0.?(-WALL-o.z)/d.z:1e9,b=d.x<0.?(-WALL-o.x)/d.x:1e9,t=min(a,b);
-  vec3 p=o+d*t;
-  return a<b?wall(p.xy,0):wall(vec2(-p.z,p.y),1);
+vec3 onWall(vec2 q,int side,float off){return side==0?vec3(q.x,q.y,-WALL+off):vec3(-WALL+off,q.y,q.x);}
+float pool(vec2 q){
+  q-=vec2(.8*mood.z,mix(5.7,10.6,mood.z));
+  float r=length(q*mix(vec2(1.),vec2(.56,.58),mood.z));
+  return .1+.9*smoothstep(8.4,5.4,r)*(1.-.0055*r*r);
 }
 `;
+
+const roomLook = /* glsl */ `
+vec3 wall(vec2 q,int side,float stands){
+  // Plaster, put on with a trowel.
+  float strokes=fbm(q*vec2(.8,1.1)+(side==0?3.:41.)),fine=noise(q*vec2(17.,23.)+4.*strokes);
+  float ridge=noise(vec2(q.x*2.3+3.*strokes,q.y*5.1-2.*strokes));
+  vec3 paint=paints[side]*(.76+.36*strokes+.08*fine+.1*ridge);
+  float bright=pool(q),light=bright*(side==0?lamp.x:lamp.y);
+  // Paper with a pattern, which the light of the lamp drowns.
+  vec2 g=q*vec2(.62,.5);
+  g.x+=.5*mod(floor(g.y),2.);
+  vec2 leaf=fract(g)-.5;
+  float round_=atan(leaf.x,leaf.y),far=length(leaf);
+  float motif=smoothstep(.03,-.03,far-.27-.11*cos(4.*round_)*cos(8.*round_))-.8*smoothstep(.03,-.03,far-.12-.05*cos(4.*round_));
+  paint*=1.+.34*motif*(1.-.86*smoothstep(.2,.75,bright));
+  // The table stands in the light as well: the animals stand on its shadow.
+  float k=side==0?lamp.z:lamp.w,wide=${f(plinth)}*k;
+  float table=smoothstep(wide+.09,wide-.09,abs(q.x))*smoothstep(FOOT+.05,FOOT-.05,q.y);
+  light*=1.-.88*table*stands;
+  vec3 c=paint*(shines[side]*light+vec3(.075,.065,.085));
+  // Light that the other wall gives back, and the dark of the corner.
+  float d=q.x+WALL;
+  c+=paint*shines[1-side]*.1*exp(-.16*d);
+  c*=1.-.42*exp(-1.1*d);
+  // A picture rail.
+  c*=1.-.5*bell((q.y-22.6)*5.);
+  if(q.y>22.75&&q.y<23.2)c+=vec3(.5,.27,.1)*(.06+.5*light)*bell((q.y-23.)*9.);
+  // A skirting board.
+  if(q.y<.82){
+    float edge=smoothstep(.82,.79,q.y),bead_=bell((q.y-.72)*40.);
+    vec3 wood=vec3(.2,.085,.04)*(.7+.5*noise(vec2(q.x*1.5,q.y*24.)));
+    c=mix(c,wood*(.16+light*shines[side]*(.7+1.6*bead_)),edge);
+  }
+  return c*(1.-.35*exp(-5.*q.y));
+}
+vec3 room(vec3 o,vec3 d,float stands){
+  float a=d.z<0.?(-WALL-o.z)/d.z:1e9,b=d.x<0.?(-WALL-o.x)/d.x:1e9,t=min(a,b);
+  vec3 p=o+d*min(t,400.);
+  return a<b?wall(p.xy,0,stands):wall(p.zy,1,stands);
+}
+`;
+
 const wireGLSL = /* glsl */ `
 uniform highp sampler2D wire;
-uniform vec4 knocks[${seated}];
-uniform float flashes[${seated}];
-vec4 cell(int i,int k){return texelFetch(wire,ivec2(i&${across - 1},k*${rows}+(i>>10)),0);}
-// As one sees them now, two bits of wire behind one another move together.
-vec2 across(vec3 d){float a=facing.z*pi*.5;return vec2(d.x*cos(a)-d.z*sin(a),d.y);}
-vec3 rung(vec3 p){
-  for(int i=0;i<${seated};i++)
-    p.y+=knocks[i].w*exp(-1.6*sq(length(across(p-knocks[i].xyz))));
-  // It breathes with the beat.
-  p.y+=.016*show.z*p.y;
+uniform float tail[${2 * pairs.length}];
+uniform vec2 leans; // of either animal toward the other
+vec4 cell(int slot,int i,int k){return texelFetch(wire,ivec2(i&${across - 1},(2*slot+k)*${rows}+(i>>10)),0);}
+// Both animals dance, each to its own step. A push along x is seen on the one
+// wall only, a push along z on the other.
+vec3 dance(vec3 p,vec2 s,int slot){
+  float h=p.y*${f(0.5 / half)}+.5,t=mood.x,g=${f(half)};
+  float jump=.5+.5*mood.y;
+  p.x+=g*h*(.11*sin(t)*h+.045*sin(4.6*h-1.9*t))*(.5+jump);
+  p.z+=g*h*(.11*sin(1.31*t+2.)*h+.045*sin(4.1*h+1.7*t))*(.5+jump);
+  vec2 far=vec2(tail[2*slot],tail[2*slot+1]);
+  vec2 w=max(vec2(0.),1.-s/max(far,vec2(1e-4)));
+  w*=w*step(vec2(1e-3),far);
+  // Both look the way that is less: the one along x, the other along z.
+  float bow=max(0.,h);
+  p.xz-=g*.62*leans*bow*bow;
+  p.x+=g*.3*w.x*sin(1.7*t+3.*s.x/max(far.x,.01));
+  p.z+=g*.3*w.y*sin(1.45*t+1.+3.*s.y/max(far.y,.01));
+  p.y+=.05*mood.y*(h*2.-1.)*g*.5;
   return p;
 }
-// Like a broad pen: thick one way, thin the other.
-float nib(vec2 way){
-  vec2 k=abs(cos(way-.9));
-  return mix(k.x,k.y,smoothstep(.2,.8,facing.z));
+vec3 bend(int k,int i){
+  i=clamp(i,0,${most - 1});
+  int slot=int(bent[k].x+.5);
+  float u=float(i)/${f(most - 1)},q=bent[k].y;
+  // How much of a spring it is here. It winds up from one end and unwinds from
+  // the same.
+  float w=q<1.?clamp(q*1.7-.7*u,0.,1.):1.-clamp((q-1.)*1.7-.7*u,0.,1.);
+  w=w*w*(3.-2.*w);
+  vec3 p=vec3(0.);
+  if(w<1.)p=dance(cell(slot,i,0).xyz,cell(slot,i,1).xy,slot);
+  if(w>0.){
+    float a=tau*14.*u+bent[k].z+.5*mood.x,r=1.3+.12*sin(4.*u*tau-mood.x);
+    vec3 c=vec3(r*cos(a),${f(half)}*(1.9*u-1.)+.07*mood.y*sin(20.*u-3.*mood.x),r*sin(a));
+    // On the way from the one to the other it swings out.
+    p=mix(p,c,w)*(1.+.1*sin(pi*w));
+  }
+  return p;
+}
+vec3 stood(int k,vec3 p){
+  float a=bent[k].z,c=cos(a),s=sin(a);
+  return stand[k].xyz+stand[k].w*vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s);
 }
 `;
 
 export const marbles = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'marbles', { bloom: 0.15, exposure: 1 });
+  const w = studio(models, seed, 'marbles', { bloom: 0.1, exposure: 1 });
   w.palette(
-    [0xff5a48, 0xffb648, 0x3fc3dc],
-    [0x46b4ff, 0xf0609c, 0xffc45a],
-    [0x3fdcb4, 0x5a86ff, 0xffa078],
-    [0xffc44a, 0xff6a50, 0x9a7aff],
+    [0xff4a3a, 0xffb430, 0x2fc4e0],
+    [0x3fa8ff, 0xf0508c, 0xffc040],
+    [0x34d8a8, 0x5a7dff, 0xff8a58],
+    [0xffc030, 0xff5a48, 0x9a6cff],
   );
-  const u = w.uniforms;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const coat = Math.floor(coats.length * w.rng());
   yield;
-  const run = new Run(w.design, w.rng, still);
-  yield;
+  const show = new Show(w.design, w.rng, still);
   const omen = omens(w, {
-    rest: 60,
-    first: 16,
-    rise: 0.5,
-    hold: 16,
-    fall: 0.5,
-    ready: () => run.stage === 'dance' || run.stage === 'show',
+    rest: 46,
+    first: 19,
+    rise: 3.2,
+    hold: 11.4,
+    fall: 3.4,
+    ready: () => ['live', 'spin', 'after'].includes(show.act),
   });
-  const map = new T.DataTexture(
-    new Float32Array(4 * across * rows * 3),
-    across,
-    rows * 3,
-    T.RGBAFormat,
-    T.FloatType,
-  );
-  const wind = () => {
-    const { points, marks, ways } = run.thread;
-    [points, marks, ways].forEach((list, k) => map.image.data.set(list, k * list.length));
-    map.needsUpdate = true;
-  };
-  wind();
-  const list = (n) => uniform(Array.from({ length: n }, () => new T.Vector4()));
-  Object.assign(u, {
+  const data = new Float32Array(4 * across * rows * 2 * pairs.length),
+    looks = [],
+    noses = [];
+  for (const [i, [a, b]] of pairs.entries()) {
+    yield;
+    const it = new Sculpture(a, b);
+    data.set(it.points, 8 * most * i);
+    data.set(it.marks, 8 * most * i + 4 * most);
+    looks.push(...it.eyes.map((p) => new T.Vector3(...p)));
+    noses.push(new T.Vector4(...it.noses.flat()));
+  }
+  const map = new T.DataTexture(data, across, rows * 2 * pairs.length, T.RGBAFormat, T.FloatType);
+  map.needsUpdate = true;
+  const list = (n, C = T.Vector4) => uniform(Array.from({ length: n }, () => new C()));
+  const u = Object.assign(w.uniforms, {
     wire: uniform(map),
-    facing: uniform(new T.Vector4(1, 0, 0, 0)),
-    show: uniform(new T.Vector4()),
-    lamps: uniform([new T.Color(), new T.Color()]),
-    knocks: list(seated),
-    flashes: uniform(new Float32Array(seated)),
-    balls: list(balls),
-    eyes: list(2),
-    hues: uniform(new Float32Array(balls)),
+    tail: uniform(Float32Array.from(pairs.flat(), (name) => tails[name] ?? 0)),
+    looks: uniform(looks),
+    noses: uniform(noses),
+    leans: uniform(new T.Vector2()),
+    ball: uniform(new T.Vector4()),
+    thrower: uniform(1),
+    stand: list(hung),
+    bent: list(hung),
+    lamp: uniform(new T.Vector4(1, 1, large, large)),
+    mood: uniform(new T.Vector4()),
+    paints: list(2, T.Color),
+    shines: list(2, T.Color),
+    pane: uniform(new T.Color()),
+    knots: list(2 * strings, T.Vector3),
   });
   const { dispose } = w;
   w.dispose = () => {
     map.dispose();
     dispose?.call(w);
   };
-  w.simulations.push((dt) => {
-    run.step(dt, {
-      attacks: w.meter.attacks,
+  w.simulations.push((dt, air) => {
+    show.step(dt, {
+      beat: air.justBeat,
       punch: w.meter.response.punch,
-      rare: omen.value.x > 0 ? omen.value.y : -1,
+      level: air.level,
+      rare: omen.value.y,
     });
   });
+  yield;
   backdrop(
     w,
     /* glsl */ `
     ${roomGLSL}
+    ${roomLook}
     vec3 sky(vec3 ray,vec2 xy){
-      vec3 o=lifted(cameraPosition),d=lifted(ray);
+      vec3 o=cameraPosition,d=ray;
       float t=d.y<0.?-o.y/d.y:1e9;
       vec3 p=o+d*t,c;
       if(d.y<0.&&p.x>-WALL&&p.z>-WALL){
-        // Polished, almost black.
-        c=vec3(.004,.0045,.01)+room(vec3(p.x,0.,p.z),vec3(d.x,-d.y,d.z))*(.12+.3*pow(1.-sat(-d.y),6.));
-      }else c=room(o,d);
-      // Behind a drawing the dark is a little less dark.
-      c+=vec3(.012,.015,.036)*exp(-1.9*dot(xy*vec2(.7,1.),xy*vec2(.7,1.)));
-      return c+(hash21(gl_FragCoord.xy)-.5)*.0016;
+        // Oiled boards.
+        vec2 q=vec2(p.z,p.x)*.72;
+        float board=floor(q.y),lot=hash21(vec2(board,7.));
+        q.x+=9.*lot;
+        float butt=floor(q.x/6.),tone=hash21(vec2(board,butt));
+        float grain=fbm(vec2(q.x*.9+20.*tone,q.y*9.));
+        float rings_=noise(vec2(q.x*.5+tone*30.,q.y*21.+3.*grain));
+        vec3 wood=mix(vec3(.33,.14,.055),vec3(.5,.25,.1),tone)*(.55+.6*grain+.28*rings_);
+        float e=abs(fract(q.y)-.5),g=abs(fract(q.x/6.)-.5)*6.;
+        wood*=1.-.75*max(smoothstep(.478,.496,e),smoothstep(2.985,2.998,g));
+        // Lit by the walls, dark under the table.
+        float walls=exp(-.13*(p.z+WALL))*lamp.x+exp(-.13*(p.x+WALL))*lamp.y;
+        float r=length(p.xz);
+        c=wood*vec3(1.,.8,.62)*(.13+.42*walls)*(1.-.8*smoothstep(${f(plinth + 1.1)},${f(plinth - 0.4)},r));
+        vec3 m=vec3(d.x,-d.y,d.z);
+        m.xz+=.02*vec2(noise(q*vec2(2.,30.))-.5,noise(q*vec2(3.,20.)+5.)-.5);
+        // A round rug in the colors of the two walls.
+        float turned=atan(p.z,p.x),ring_=r/6.4;
+        if(r<6.6){
+          float petals=cos(12.*turned),weave=.8+.4*noise(vec2(turned*r*7.,r*26.));
+          vec3 pale=mix(paints[0],vec3(.75,.6,.42),.55),deep_=paints[1]*.32;
+          float line_=smoothstep(.02,.008,abs(ring_-.94))+smoothstep(.018,.006,abs(ring_-.66))+smoothstep(.05,.03,abs(ring_-.8-.055*petals))+smoothstep(.02,.008,abs(ring_-.8+.09*cos(24.*turned)*.5));
+          vec3 rug=mix(ring_>.66?deep_:deep_*.7+paints[0]*.05,pale,.75*min(1.,line_))*weave;
+          float lie=smoothstep(6.5,6.36,r);
+          c=mix(c*(1.-.45*smoothstep(6.6,6.4,r)),rug*(.1+.42*walls)*(1.-.7*smoothstep(${f(plinth + 1.1)},${f(plinth - 0.4)},r)),lie);
+          grain*=1.-.9*lie;
+        }
+        // What is left of the day falls in through a window behind us.
+        vec2 w_=turn(-.32)*(p.xz-vec2(3.6,6.));
+        w_.x+=.25*w_.y;
+        vec2 cell_=abs(fract(w_/vec2(1.5,1.9)+.5)-.5)*vec2(1.5,1.9);
+        float open=smoothstep(2.3,2.2,abs(w_.x))*smoothstep(3.9,3.7,abs(w_.y))*smoothstep(.02,.1,min(.75-cell_.x,.95-cell_.y));
+        c+=(c*5.+.012)*pane*open*(1.-.8*smoothstep(${f(plinth + 0.6)},${f(plinth - 0.2)},r));
+        c+=room(vec3(p.x,0.,p.z),m,.3)*(.09+.5*pow(1.-sat(-d.y),5.))*(.6+.5*grain);
+      }else c=room(o,d,1.);
+      c*=1.-.2*dot(xy,xy)*.35;
+      return c+(hash21(gl_FragCoord.xy)-.5)*.0018;
     }`,
   );
+  table(w);
   yield;
-  wires(w, 'floor');
-  wires(w, 'front');
-  wires(w, 'side');
-  wires(w, '');
+  const wires = [wireOf(w), shadowOf(w, 0), shadowOf(w, 1)];
+  const cords = [cord(w), cordShadow(w)];
   yield;
-  glass(w);
+  footlights(w);
+  eyes(w);
+  ball(w);
   dust(w);
-  const warm = new T.Color(1, 0.86, 0.66);
   w.updates.push((_, k) => {
-    if (run.swapped) {
-      wind();
-      run.swapped = false;
-    }
-    const now = run.read(k),
-      a = (run.quarter * Math.PI) / 2;
-    const row = run.stage === 'row';
-    u.facing.value.set(Math.round(Math.cos(a)), Math.round(Math.sin(a)), now.turn, now.light);
-    u.show.value.set(now.from, now.drawn, run.beat, +row);
-    // The lamps go round with the walls: what was the side is the front next.
-    const swap = run.quarter % 2;
-    u.lamps.value[swap].copy(u.dye.value[2]).lerp(warm, 0.45);
-    u.lamps.value[1 - swap].copy(u.dye.value[0]).lerp(warm, 0.3);
-    const drift = still ? 0 : 1.6 * w.movement.pose[4];
-    const { eye, at, fov, far } = run.camera(now, 1.62 / w.camera.aspect, drift);
+    const now = show.read(k);
+    const poses = show.poses(now);
+    poses.forEach(({ at, size, slot, bend, turn, dim }, i) => {
+      u.stand.value[i].set(...at, size);
+      u.bent.value[i].set(slot, bend, turn, dim);
+    });
+    for (let i = poses.length; i < hung; i++) u.stand.value[i].set(0, -90, 0, 0);
+    for (const mesh of wires) mesh.geometry.instanceCount = poses.length;
+    // Every pair has its own evening.
+    const [old, coat_] = [show.index - 1, show.index].map(
+      (i) => coats[(coat + i + coats.length) % coats.length],
+    );
+    const dry = smooth(0.35, 0.65, now.paint);
+    // The lamps go down for it.
+    const down = 1 - 0.85 * smooth(0, 0.35, now.paint) * smooth(1, 0.65, now.paint);
+    [...u.paints.value, ...u.shines.value, u.pane.value].forEach((c, i) =>
+      c.copy(old[i]).lerp(coat_[i], dry),
+    );
+    u.leans.value.set(now.lean, now.lean2);
+    u.ball.value.set(now.toss, now.high, now.ball * (1 - Show.aligned(1.8 * now.walk)), 0);
+    u.thrower.value = show.holder ? 1 : -1;
+    const lines = show.lines(poses, now.mobile);
+    lines.forEach((line, i) => line.forEach((p, j) => u.knots.value[2 * i + j].set(...p)));
+    for (const mesh of cords) mesh.visible = lines.length > 0;
+    const drift = still ? 0 : w.movement.pose[4] + 0.6 * Math.sin(0.13 * w.time);
+    const { eye, at, fov, far } = show.camera(now, 1.778 / w.camera.aspect, drift);
     w.camera.near = Math.max(0.2, far - 40);
-    w.camera.far = far + 60;
+    w.camera.far = far + 70;
     w.look(eye, at, fov);
     w.focus = far;
     w.aperture = 0;
-    const put = (i, place, r, hue) => {
-      u.balls.value[i].set(...run.world(place), r);
-      u.hues.value[i] = hue;
-    };
-    run.balls.forEach((ball, i) => {
-      put(i, ball.place, size * ball.there, ball.tint);
-      const [x, y, z] = ball.place;
-      const seat = y - size - 4 * ball.high * ball.air * (1 - ball.air);
-      u.knocks.value[i].set(x, seat, z, row ? 0 : ball.dip);
-      u.flashes.value[i] = ball.flash * ball.there;
-    });
-    // The marble that draws, and the eyes.
-    const pen = row ? run.thread.at(now.drawn * most) : run.work.drawnTo(now.drawn);
-    const busy = row ? clamp((1 - now.drawn) * 60) : clamp((1 - now.drawn) * 30);
-    put(seated, pen, 0.2 * busy, 0.5);
-    const look = run.eye(now),
-      open = clamp((now.drawn - 0.93) * 15) * clamp(1 - 4 * now.from);
-    put(seated + 1, look ?? [0, 0, 0], look ? 0.175 * open : 0, 0.5);
-    for (let i = 0; i < guests; i++) {
-      const stop = row && run.row.stops[i];
-      put(
-        seated + 2 + i,
-        stop ? stop.eye : [0, 0, 0],
-        stop ? 0.2 * clamp((now.drawn - stop.end) * 60 + 1) : 0,
-        0.5,
-      );
-    }
-    const [front, side] = run.work.eyes;
-    u.eyes.value[0].set(...front, 0.2);
-    u.eyes.value[1].set(...side, 0.2);
+    // Who stands at a lamp sees no shadow: the wire is in front of all of it.
+    const alone = Show.aligned(now.walk),
+      close = mix(large, 1, alone);
+    u.lamp.value.set(
+      down * (1 + 0.09 * now.bob),
+      down * (1 + 0.09 * now.bob),
+      now.walk < 0 ? close : large,
+      now.walk > 0 ? close : large,
+    );
+    u.mood.value.set(now.sway, now.bob, now.mobile, 0);
   });
   return w;
 });
 
-// The wire itself, its image in the floor, and its shadow on either wall.
-function wires(w, where) {
-  const flat = where === 'front' || where === 'side',
-    sides = where ? 5 : 9,
-    step = where ? 2 : 1,
-    n = most / step,
-    index = [];
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(3 * n * sides), 3));
-  for (let i = 0; i < n - 1; i++)
-    for (let j = 0; j < sides; j++) {
-      const a = i * sides + j,
-        b = i * sides + ((j + 1) % sides);
-      index.push(a, b, a + sides, b, b + sides, a + sides);
-    }
-  g.setIndex(index);
-  const onWall = where === 'front' ? 'p.z=-WALL+.03;' : where === 'side' ? 'p.x=-WALL+.03;' : '';
+// Brass wire as thick as a finger.
+function wireOf(w) {
+  const sides = 9;
+  const g = tube(most, sides);
   const mesh = noCull(
     g,
     shader(
@@ -221,161 +312,444 @@ function wires(w, where) {
       ${stageGLSL}
       ${roomGLSL}
       ${wireGLSL}
-      varying vec3 at,nn,glow;
-      varying vec4 mark;
+      varying vec3 at,nn;
+      varying float along_;
       void main(){
-        int i=min(${step}*(gl_VertexID/${sides}),${most - 1});
-        float a=float(gl_VertexID%${sides})*tau/${sides}.;
-        vec4 q=cell(i,0);
-        vec3 p=q.xyz,way=cell(i,2).xyz;
-        mark=cell(i,1);
-        // Seen as a drawing it is flat and lies as the pen went, or bits that are
-        // behind one another would show.
-        float turned=facing.z*pi*.5,open=smoothstep(0.,.3,sin(pi*facing.z));
-        vec3 v=vec3(sin(turned),0.,cos(turned));
-        vec3 pen=facing.z<.5?vec3(cos(mark.z),sin(mark.z),0.):vec3(0.,sin(mark.w),-cos(mark.w));
-        float same=dot(way,pen)<0.?-1.:1.;
-        vec3 along=normalize(mix(pen,way*same,open));
-        vec3 b=cross(along,v);
-        b*=(open>.5?same:1.)/max(length(b),1e-3);
-        vec3 c=cross(b,along);
-        vec3 n=b*cos(a)+c*sin(a);
-        // It is there as far as it has been drawn, and thin at both ends.
-        float s=mark.x,done=step(.999,show.y),ends=mix(s,mark.y,smoothstep(.3,.7,facing.z));
-        float thick=smoothstep(show.x-.004,show.x+.012,s+step(show.x,0.))*smoothstep(show.y+.0005,show.y-.004,s-done);
-        thick*=mix(.35+.65*smoothstep(0.,.025,min(ends,1.-ends)),1.,show.w);
-        thick*=.036+.05*nib(mark.zw);
-        glow=vec3(0.);
-        for(int k=0;k<${seated};k++)
-          glow+=flashes[k]*ramp(fract(float(k)*.417),0.)*exp(-.9*sq(length(across(p-knocks[k].xyz))));
-        p=rung(p)+n*thick;
-        nn=n;
-        ${onWall}
-        at=placed(p);nn=placed(nn);
-        ${where === 'floor' ? 'at.y=-at.y;nn.y=-nn.y;' : ''}
+        int k=gl_InstanceID,i=gl_VertexID/${sides};
+        float a=float(gl_VertexID%${sides})*tau/${f(sides)};
+        vec3 p=stood(k,bend(k,i)),way=stood(k,bend(k,i+1))-stood(k,bend(k,i-1));
+        way=normalize(way+vec3(0.,1e-6,0.));
+        // Round, and turned to us, so it never twists.
+        vec3 b=cross(way,normalize(cameraPosition-p));
+        b/=max(length(b),1e-3);
+        nn=b*cos(a)+cross(b,way)*sin(a);
+        float ends=min(float(i),${f(most - 1)}-float(i));
+        at=p+nn*.088*pow(stand[k].w,.6)*sqrt(min(1.,ends*.1+.0));
+        along_=float(i)/${f(most - 1)};
         gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
-        // What has no width would still be drawn as a hair.
-        if(thick<.004)gl_Position=vec4(0.,0.,9.,1.);
-      }
-    `,
-      flat
-        ? /* glsl */ `
+      }`,
+      /* glsl */ `
       ${stageGLSL}
       ${roomGLSL}
-      varying vec3 at,nn,glow;
-      varying vec4 mark;
-      void main(){
-        vec3 p=lifted(at);
-        float dark=pool(${where === 'front' ? 'p.xy' : 'vec2(-p.z,p.y)'})*smoothstep(.02,.3,facing.w);
-        if(dark<.01)discard;
-        gl_FragColor=vec4(vec3(1.-.95*dark),1.);
+      varying vec3 at,nn;
+      varying float along_;
+      vec3 around(vec3 r){
+        // What a polished thing sees here: two lamps, two walls, the boards.
+        vec3 c=mix(vec3(.13,.05,.02),vec3(.3,.17,.09),smoothstep(-.35,.2,r.y));
+        c+=paints[0]*.55*sat(-r.z)+paints[1]*.55*sat(-r.x);
+        c=mix(c,vec3(.08,.05,.05),smoothstep(.45,.9,r.y));
+        c+=vec3(1.,.93,.78)*(5.*lamp.x*smoothstep(.93,.985,r.z)+5.*lamp.y*smoothstep(.93,.985,r.x));
+        c+=vec3(1.,.8,.55)*.8*bell(7.*(r.y-.62));
+        return c;
       }
-    `
-        : /* glsl */ `
-      ${stageGLSL}
-      ${roomGLSL}
-      varying vec3 at,nn,glow;
-      varying vec4 mark;
       void main(){
         vec3 n=normalize(nn),v=normalize(cameraPosition-at),r=reflect(-v,n);
-        float nv=sat(dot(n,v)),s=mix(mark.x,mark.y,smoothstep(.3,.7,facing.z));
-        // Polished gold that keeps some of the light it was drawn with.
-        vec3 key=normalize(v+vec3(-.3,1.1,0.));
-        vec3 gold=mix(vec3(1.,.56,.2),vec3(1.,.72,.36),nv);
-        vec3 c=gold*(.16+.6*sat(dot(n,key))+.8*pow(sat(dot(r,key)),9.));
-        c*=1.-.35*sat(-.1*dot(at-vec3(0.,${f(middle)},0.),v));
-        // Light runs along it with the music.
-        float wave=0.;
-        for(int k=0;k<3;k++)wave+=bell((fract(s-.11*clock+float(k)/3.)-.5)*34.)*(.35+1.3*lightBand(k*4+1));
-        c+=mix(ramp(.5+.5*sin(9.*s),0.),vec3(1.,.9,.75),.35)*wave*.55;
-        c+=glow*.85;
-        float fresh=exp(-max(0.,show.y-mark.x)*mix(26.,70.,show.w))*step(show.y,.9995);
-        c+=vec3(1.,.8,.5)*fresh*1.5;
-        ${where === 'floor' ? 'c*=.2*exp(.42*at.y);' : ''}
+        float nv=sat(dot(n,v));
+        vec3 brass=mix(vec3(1.,.63,.24),vec3(1.,.8,.5),pow(1.-nv,3.));
+        float lit=.55*sat(n.z)+.55*sat(n.x)+.2*sat(n.y);
+        vec3 c=brass*(around(r)*.95+.2*lit)*(.55+.45*smoothstep(0.,.55,nv));
+        // Drawn wire has fine marks along it.
+        c*=.93+.14*noise(vec2(along_*2600.,9.*atan(n.y,n.x)));
+        // A note runs along it as a glint.
+        float glint=0.;
+        for(int k=0;k<3;k++)glint+=bell((fract(along_-.07*clock+float(k)/3.)-.5)*46.)*lightBand(k*4+1);
+        c+=vec3(1.,.6,.2)*glint*.5*(.3+nv);
         gl_FragColor=vec4(c,1.);
-      }
-    `,
-      where === 'floor'
-        ? additive
-        : flat
-          ? { transparent: true, depthWrite: false, blending: T.MultiplyBlending, premultipliedAlpha: true }
-          : {},
+      }`,
+      { side: T.FrontSide },
     ),
-    where === 'floor' ? 1 : flat ? 2 : 3,
+    3,
   );
+  mesh.material.side = T.DoubleSide;
   w.scene.add(mesh);
+  return mesh;
 }
 
-// Marbles of clear glass with a ribbon of color inside.
-function glass(w) {
-  batch(
+// A tube of n rings with so many corners each.
+function tube(n, sides) {
+  const index = [];
+  for (let i = 0; i < n - 1; i++)
+    for (let j = 0; j < sides; j++) {
+      const a = i * sides + j,
+        b = i * sides + ((j + 1) % sides);
+      index.push(a, b, a + sides, b, b + sides, a + sides);
+    }
+  const g = new T.InstancedBufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(3 * n * sides), 3));
+  g.setIndex(index);
+  g.instanceCount = 1;
+  return g;
+}
+// The darkest of all that fall on a spot counts, so that a wire bent back along
+// itself throws one shadow and not two.
+const shade = {
+  transparent: true,
+  depthWrite: false,
+  blending: T.CustomBlending,
+  blendEquation: T.MinEquation,
+  blendSrc: T.OneFactor,
+  blendDst: T.OneFactor,
+  side: T.DoubleSide,
+};
+const shadeGLSL = /* glsl */ `
+vec4 dark(float a){return vec4(mix(vec3(1.6),vec3(.034,.02,.017),a),1.);}`;
+
+// Its shadow on a wall, as if drawn with a broad pen.
+function shadowOf(w, side) {
+  const sides = 8;
+  const mesh = noCull(
+    tube(most, sides),
+    shader(
+      w.uniforms,
+      /* glsl */ `
+      ${stageGLSL}
+      ${roomGLSL}
+      ${wireGLSL}
+      varying float edge,soft;
+      void main(){
+        int k=gl_InstanceID,i=gl_VertexID/${sides};
+        float a=float(gl_VertexID%${sides})*tau/${f(sides)};
+        vec3 p=stood(k,bend(k,i)),way=stood(k,bend(k,i+1))-stood(k,bend(k,i-1));
+        way=normalize(way+vec3(0.,1e-6,0.));
+        vec3 b=cross(way,${side ? 'vec3(1.,0.,0.)' : 'vec3(0.,0.,1.)'});
+        b/=max(length(b),.05);
+        vec2 q=${side ? 'way.zy' : 'way.xy'};
+        float nib=mix(.075,.15,abs(dot(q/max(length(q),.05),vec2(.62,.78))));
+        nib=mix(.09,nib,smoothstep(.1,.7,length(q)))*(1.-.3*smoothstep(.5,0.,abs(bent[k].y-1.)));
+        float ends=sqrt(min(1.,min(float(i),${f(most - 1)}-float(i))*.1));
+        soft=bent[k].w;
+        p+=(b*cos(a)+cross(b,way)*sin(a))*nib*(1.+soft+.25*mood.z)*pow(stand[k].w,.75)*ends;
+        edge=abs(cos(a));
+        vec2 at=thrown(p,${side});
+        gl_Position=projectionMatrix*viewMatrix*vec4(onWall(at,${side},.03),1.);
+        if(at.x<-WALL+.05)gl_Position=vec4(0.,0.,9.,1.);
+      }`,
+      /* glsl */ `
+      varying float edge,soft;
+      uniform vec3 paints[2],shines[2];
+      ${shadeGLSL}
+      void main(){
+        float a=smoothstep(1.,mix(.74,.1,soft),edge);
+        // A faint one is the wall in a darker shade.
+        vec3 faint=paints[${side}]*shines[${side}]*mix(1.25,.55,a);
+        gl_FragColor=vec4(mix(dark(a).rgb,faint,soft),1.);
+      }`,
+      shade,
+    ),
+    1,
+  );
+  w.scene.add(mesh);
+  return mesh;
+}
+
+// The rods and threads of the mobile, and their shadows.
+function cord(w) {
+  return batch(
     w,
-    new T.SphereGeometry(1, 36, 24),
-    balls,
+    new T.CylinderGeometry(1, 1, 1, 8, 1, true),
+    strings,
     /* glsl */ `
-    vec4 b=balls[idx];
-    nn=normal;own=position;
-    p=b.xyz+position*b.w;
-    if(b.w<=.001)p=vec3(0.,-99.,0.);
-    paint=idx==${seated}?vec3(1.,.8,.48):idx>${seated}?vec3(1.,.93,.82):ramp(hues[idx],0.);
-    own.xy=turn(2.*dot(b.xyz,vec3(1.)))*own.xy;
-    alpha=idx<${seated}?.25+1.1*flashes[idx]:idx==${seated}?1.5:.9;
+    vec3 a=knots[2*idx],b=knots[2*idx+1],y=b-a;
+    float l=max(length(y),1e-3);
+    y/=l;
+    vec3 x=normalize(cross(y,vec3(.31,.2,.93))),z=cross(x,y);
+    bool rod=idx==3||idx==4;
+    nn=x*position.x+z*position.z;
+    p=mix(a,b,position.y+.5)+nn*(rod?.075:.022);
   `,
     {
       order: 3,
-      code: `uniform vec4 balls[${balls}];uniform float hues[${balls}],flashes[${seated}];varying vec3 nn,own;`,
-      fragmentCode: 'varying vec3 nn,own;',
+      code: `uniform vec3 knots[${2 * strings}];varying vec3 nn;`,
+      fragmentCode: 'varying vec3 nn;',
       fragment: /* glsl */ `
-    vec3 n=normalize(nn),v=normalize(cameraPosition-at);
-    float nv=sat(dot(n,v)),rim=pow(1.-nv,2.5);
-    vec3 q=own+.5*(own-dot(own,n)*n);
-    float ribbon=bell((q.x+.4*sin(3.2*q.y))*3.4),second=bell((q.x-.5+.3*sin(2.6*q.y+1.))*6.);
-    vec3 c=paint*(.1+.5*nv*nv)+mix(paint,vec3(1.),.55)*ribbon*nv*.8+vec3(1.)*second*nv*.3;
-    c+=paint*alpha*(.35+nv);
-    c+=(paint+.4)*rim*.7;
-    // A lamp above, and its light gathered on the other side.
-    vec3 up=normalize(v+vec3(-.35,1.,0.)*.9);
-    c+=vec3(1.,.96,.9)*2.2*smoothstep(.955,.985,dot(n,up));
-    c+=paint*.8*smoothstep(.55,1.,dot(n,normalize(v-vec3(-.35,1.,0.)*.9)));
+    vec3 n=normalize(nn);
+    float lit=sat(n.z)+sat(n.x);
+    gl_FragColor=vec4(vec3(1.,.62,.26)*(.12+.5*lit+1.6*pow(sat(n.x*.7+n.z*.7),20.)),1.);
+  `,
+    },
+  );
+}
+function cordShadow(w) {
+  return sheet(
+    w,
+    2 * strings,
+    1,
+    1,
+    /* glsl */ `
+    int line_=idx/2,wall_=idx%2;
+    vec2 a=thrown(knots[2*line_],wall_),b=thrown(knots[2*line_+1],wall_),way=b-a;
+    way/=max(length(way),1e-3);
+    bool rod=line_==3||line_==4;
+    vec2 q=mix(a,b,st.y)+vec2(-way.y,way.x)*(2.*st.x-1.)*(rod?.12:.075);
+    p=onWall(q,wall_,.028);
+    alpha=1.;
+  `,
+    {
+      order: 1,
+      code: roomGLSL + `uniform vec3 knots[${2 * strings}];`,
+      fragmentCode: shadeGLSL,
+      fragment: 'gl_FragColor=dark(smoothstep(1.,.5,abs(2.*st.x-1.)));',
+      material: shade,
+    },
+  );
+}
+
+// A turntable of walnut with a brass rim, studs and all.
+function table(w) {
+  const outline = [
+    [0, 1],
+    [0.965, 1],
+    [0.985, 0.985],
+    [1, 0.95],
+    [1, 0.8],
+    [0.975, 0.77],
+    [0.95, 0.75],
+    [0.93, 0.7],
+    [0.9, 0.4],
+    [0.92, 0.2],
+    [0.98, 0.12],
+    [1, 0.08],
+    [1, 0],
+  ].map(([r, y]) => new T.Vector2(r * plinth, y * stage));
+  const points = [];
+  outline.forEach((p, i) => {
+    // Corners stay corners.
+    if (i) points.push(p.clone().lerp(outline[i - 1], 0.02));
+    points.push(p);
+  });
+  const g = new T.LatheGeometry(points, 96);
+  batch(
+    w,
+    g,
+    1,
+    /* glsl */ `
+    nn=normal;own=position;
+  `,
+    {
+      order: 0,
+      code: 'varying vec3 nn,own;',
+      fragmentCode: roomGLSL + 'varying vec3 nn,own;',
+      fragment: /* glsl */ `
+    vec3 n=normalize(cross(dFdx(at),dFdy(at))),v=normalize(cameraPosition-at);
+    n=normalize(mix(n,normalize(nn),n.y>.9?0.:.85));
+    if(dot(n,v)<0.)n=-n;
+    vec3 r=reflect(-v,n);
+    float a=atan(own.z,own.x)+bent[0].z,h=own.y/FOOT,rad=length(own.xz);
+    bool top=n.y>.9;
+    float grain=top?fbm(turn(bent[0].z)*own.xz*vec2(1.,7.)+3.):fbm(vec2(a*2.,h*9.));
+    vec3 wood=vec3(.3,.125,.055)*(.55+.9*grain);
+    float lit=.1+.62*(sat(n.z)*lamp.x+sat(n.x)*lamp.y)+.16*sat(n.y);
+    vec3 c=wood*vec3(1.,.85,.66)*lit;
+    vec3 shine=vec3(1.,.85,.6)*(pow(sat(r.z),30.)+pow(sat(r.x),30.));
+    c+=shine*.22;
+    // The rim, and a stud at every quarter that shows how far it has turned.
+    float rim=smoothstep(.785,.8,h)*smoothstep(.96,.945,h)*float(!top);
+    float inlay=top?smoothstep(.05,.03,abs(rad-${f(plinth * 0.86)})):0.;
+    float stud=top?smoothstep(.17,.13,length(vec2(rad-${f(plinth * 0.7)},(fract(a/(.5*pi))-.5)*.5*pi*rad))):0.;
+    float metal=max(max(rim,inlay),stud);
+    vec3 brass=vec3(.86,.48,.16)*(.1+.42*lit+.8*shine+.06*noise(vec2(a*90.,h*3.)));
+    c=mix(c,brass,metal);
+    // Under the wire it is darker.
+    if(top)c*=.62+.38*smoothstep(0.,2.6,rad);
     gl_FragColor=vec4(c,1.);
   `,
     },
   );
-  // A soft light round each, so that it reads from the sofa.
-  scatter(
-    w,
-    balls,
-    /* glsl */ `
-    vec4 b=balls[idx];
-    p=b.w<=.001?vec3(0.,-99.,0.):b.xyz;
-    float lit=idx<${seated}?.12+.9*flashes[idx]:idx==${seated}?1.2:.35;
-    size=b.w*(idx==${seated}?6.:4.5);
-    paint=idx>=${seated}?vec3(1.,.8,.5):ramp(hues[idx],0.);
-    alpha=.5*lit;
-  `,
-    {
-      points: true,
-      order: 6,
-      code: `uniform vec4 balls[${balls}];uniform float hues[${balls}],flashes[${seated}];`,
-      fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*exp(-r2*5.)*(1.-r2)*step(r2,1.));',
-    },
-  );
-  // The dark round shadows of the two eyes.
+}
+
+// The two lamps, on the floor to either side of us, each before its own wall.
+function footlights(w) {
+  const outline = [
+    [0, -0.9],
+    [0.42, -0.86],
+    [0.6, -0.6],
+    [0.62, 0.35],
+    [0.7, 0.4],
+    [0.7, 0.55],
+    [0.62, 0.6],
+    [0.56, 0.42],
+    [0, 0.36],
+  ].map(([r, y]) => new T.Vector2(r, y));
+  const place = /* glsl */ `
+    float to=idx==0?0.:1.;
+    vec3 seat=mix(vec3(-1.,.8,9.3),vec3(9.3,.8,-1.),to);
+    // Out of the way of whoever goes to stand there.
+    seat.y-=4.*smoothstep(${large},1.,to<.5?lamp.z:lamp.w);
+    // From along the axis of the can to across the room and a little up.
+    vec3 ahead=normalize(mix(vec3(.06,.34,-1.),vec3(-1.,.34,.06),to)),x=normalize(cross(ahead,vec3(0.,1.,0.))),up=cross(x,ahead);
+  `;
   batch(
     w,
-    new T.CircleGeometry(1, 32),
+    new T.LatheGeometry(outline, 40),
     2,
     /* glsl */ `
-    vec4 e=eyes[idx];
-    p=idx==0?vec3(e.xy+position.xy*e.w,-WALL+.04):vec3(-WALL+.04,e.y+position.y*e.w,e.z-position.x*e.w);
-    alpha=smoothstep(.02,.3,facing.w);
-    p=alpha>0.?placed(p):vec3(0.,-99.,0.);
+    ${place}
+    p=seat+(x*position.x+ahead*position.y+up*position.z)*.8;
+    nn=x*normal.x+ahead*normal.y+up*normal.z;
+    own=vec3(position.y,length(position.xz),to);
+  `,
+    {
+      code: roomGLSL + 'varying vec3 nn,own;',
+      fragmentCode: roomGLSL + 'varying vec3 nn,own;',
+      fragment: /* glsl */ `
+    vec3 n=normalize(nn),v=normalize(cameraPosition-at);
+    if(dot(n,v)<0.)n=-n;
+    vec3 light=mix(shines[0],shines[1],own.z);
+    float lens=smoothstep(.57,.55,own.y)*step(.2,own.x),rim=pow(1.-sat(dot(n,v)),3.);
+    vec3 c=vec3(.025,.022,.028)+light*(.1*sat(-n.z-n.x)+.3*rim)+vec3(.5,.3,.12)*smoothstep(.36,.4,own.x)*(.15+.8*pow(sat(n.y),3.));
+    c=mix(c,light*2.6,lens);
+    gl_FragColor=vec4(c,1.);
+  `,
+    },
+  );
+  // The air before each of them.
+  sheet(
+    w,
+    2,
+    1,
+    1,
+    /* glsl */ `
+    ${place}
+    float k=st.y;
+    vec3 along=ahead,side=normalize(cross(along,cameraPosition-seat));
+    p=seat+along*(.4+7.*k)+side*(2.*st.x-1.)*(.5+2.3*k);
+    paint=mix(shines[0],shines[1],to);
+    alpha=.1+.03*mood.y;
+  `,
+    {
+      order: 4,
+      code: roomGLSL,
+      material: additive,
+      fragment:
+        'float x=2.*st.x-1.;gl_FragColor=vec4(paint,alpha*sq(1.-x*x)*sq(1.-st.y)*smoothstep(0.,.03,st.y));',
+    },
+  );
+}
+
+const eyeGLSL = /* glsl */ `
+${roomGLSL}
+${wireGLSL}
+uniform vec3 looks[${2 * pairs.length}];
+// Two for each sculpture. xyz, radius.
+vec4 eye(int n){
+  int k=n/2,slot=int(bent[k].x+.5);
+  float q=bent[k].y,there=q<1.?smoothstep(.12,0.,q):smoothstep(1.85,2.,q);
+  return vec4(stood(k,dance(looks[2*slot+n%2],vec2(.5),slot)),.17*there*stand[k].w);
+}
+`;
+
+// Eyes of black glass, and on the walls a dark dot for each.
+function eyes(w) {
+  batch(
+    w,
+    new T.SphereGeometry(1, 28, 18),
+    2 * hung,
+    /* glsl */ `
+    vec4 b=eye(idx);
+    nn=normal;
+    p=b.w>.001?b.xyz+position*b.w:vec3(0.,-99.,0.);
+  `,
+    {
+      order: 3,
+      code: eyeGLSL + 'varying vec3 nn;',
+      fragmentCode: 'varying vec3 nn;',
+      fragment: /* glsl */ `
+    vec3 n=normalize(nn),v=normalize(cameraPosition-at),r=reflect(-v,n);
+    vec3 spark=vec3(1.,.95,.85)*(2.4*smoothstep(.93,.97,dot(r,normalize(vec3(.4,.72,.56))))+.35*smoothstep(.7,.95,r.x));
+    gl_FragColor=vec4(vec3(.03,.02,.025)+vec3(.5,.33,.22)*pow(1.-sat(dot(n,v)),2.5)+spark,1.);
+  `,
+    },
+  );
+  sheet(
+    w,
+    4 * hung,
+    1,
+    1,
+    /* glsl */ `
+    int n=idx/2,wall_=idx%2,k_=n/2;
+    vec4 b=eye(n);
+    vec2 c=thrown(b.xyz,wall_);
+    // Of the two eyes only one belongs to the animal on this wall.
+    int whose=(int(floor(bent[k_].z/(.5*pi)+.5))+wall_)%2;
+    p=onWall(c+(st*2.-1.)*b.w*(wall_==0?lamp.z:lamp.w)*1.35,wall_,.04);
+    if(b.w<=.001||c.x<-WALL+.4||n%2!=whose)p=vec3(0.,-99.,0.);
+    alpha=1.-smoothstep(0.,.5,bent[k_].w);
   `,
     {
       order: 2,
-      code: `${roomGLSL}uniform vec4 eyes[2];`,
-      material: { transparent: true, depthWrite: false },
-      fragment: 'gl_FragColor=vec4(vec3(.012,.01,.014),.95*alpha);',
+      code: eyeGLSL,
+      fragment:
+        'float a=alpha*smoothstep(1.,.85,length(st*2.-1.));gl_FragColor=vec4(vec3(.034,.02,.017)*a,a);',
+      material: over,
+    },
+  );
+}
+const over = {
+  transparent: true,
+  depthWrite: false,
+  blending: T.CustomBlending,
+  blendSrc: T.OneFactor,
+  blendDst: T.OneMinusSrcAlphaFactor,
+};
+
+// The ball the two shadows play with. It lies on a nose, flies to the corner,
+// and comes out of the corner on the other wall. Behind it, where it was.
+function ball(w) {
+  const trail = 9;
+  sheet(
+    w,
+    trail,
+    1,
+    1,
+    /* glsl */ `
+    float late=float(${trail - 1}-idx),slot_=bent[0].x;
+    int slot=int(slot_+.5),quarter=int(floor(bent[0].z/(.5*pi)+.5))%2;
+    vec4 n=noses[slot];
+    // A nose is a point of a drawing: anywhere along the light will do.
+    vec3 a=stood(0,dance(vec3(n.x,n.y,0.),vec2(.5),slot)),b=stood(0,dance(vec3(0.,n.w,-n.z),vec2(.5),slot));
+    int first=quarter;
+    vec2 q0=thrown(a,first),q1=thrown(b,1-first);
+    // Along both walls, with the corner in the middle.
+    float s0=(q0.x+WALL)*(first==0?1.:-1.),s1=(q1.x+WALL)*(first==0?-1.:1.);
+    float flying=smoothstep(0.,.12,ball.y),t=ball.x,h=ball.y;
+    // Where it was a moment ago, by the same path.
+    float back=.028*late*thrower;
+    t=clamp(t-back,0.,1.);h=4.*t*(1.-t);
+    float s=mix(s0,s1,t),y=mix(q0.y,q1.y,t)+3.3*h+.62;
+    float away=mix(sign(s0),sign(s1),step(.5,t));
+    // On the nose, not in the face.
+    s-=.3*away*(1.-h);
+    int side=s>0.?0:1;
+    float r=.74*ball.z*(late>0.?flying*(1.-.085*late):1.+.1*mood.y);
+    vec2 c=vec2(abs(s)-WALL,y);
+    p=onWall(c+(st*2.-1.)*r*1.25,side,.05+.002*id);
+    if(r<.01)p=vec3(0.,-99.,0.);
+    paint=vec3(s,late,side);
+    alpha=late>0.?.3*(1.-late/${trail}.):1.;
+  `,
+    {
+      order: 2,
+      code: roomGLSL + wireGLSL + `uniform vec4 noses[${pairs.length}],ball;uniform float thrower;`,
+      material: over,
+      fragment: /* glsl */ `
+    vec2 q=(st*2.-1.)*1.25;
+    float r=length(q);
+    vec3 warm=mix(dye[2],vec3(1.,.95,.75),.35);
+    if(paint.y>.5){
+      float a=alpha*smoothstep(1.,.3,r);
+      gl_FragColor=vec4(warm*a*1.2,a*.35);
+    }else{
+      // Light that went through a glass marble: a dark rim, a ribbon of color
+      // that rolls, a bright heart.
+      vec2 e=turn(-1.6*paint.x)*q;
+      float ribbon=bell((e.x+.35*sin(3.2*e.y))*3.2),inside=smoothstep(1.,.9,r);
+      vec3 c=mix(warm*1.05,dye[0]*1.1,ribbon*.9)*(.72+.5*(1.-r*r));
+      c+=vec3(1.,.96,.85)*.9*bell(length(q-vec2(-.3,.34))*4.2);
+      c*=1.-.8*smoothstep(.76,.95,r);
+      float halo=.3*exp(-2.6*max(0.,r-.9)*4.)*smoothstep(1.25,1.,r);
+      gl_FragColor=vec4(c*inside+warm*halo*(1.-inside),inside);
+    }
+  `,
     },
   );
 }
@@ -389,12 +763,10 @@ function dust(w) {
     /* glsl */ `
     vec3 q=vec3(A.x+.5*C.y,A.y+.4*E.x,A.z+.5*C.w);
     q+=.25*sin(vec3(.21,.17,.24)*clock+vec3(id,id*1.7,id*2.3));
-    p=vec3(4.6*q.x,${f(middle)}+3.*q.y,4.6*q.z);
-    float beam=max(smoothstep(6.,4.5,length(p.xy-vec2(0.,${f(middle)}))),smoothstep(6.,4.5,length(p.zy-vec2(0.,${f(middle)}))));
-    p=placed(p);
-    size=.018+.03*hash21(vec2(id,3.));
-    paint=mix(lamps[0],lamps[1],step(.5,hash21(vec2(id,5.))));
-    alpha=beam*facing.w*(.25+.75*sq(sin(id+.6*clock)))*.8;
+    p=vec3(6.*q.x,5.3+3.4*q.y,6.*q.z);
+    size=.014+.026*hash21(vec2(id,3.));
+    paint=mix(shines[0],shines[1],step(.5,hash21(vec2(id,5.))));
+    alpha=(.12+.6*sq(sin(id+.6*clock)))*.5*(.7+.6*lightBand(idx));
   `,
     { points: true, order: 5, code: roomGLSL },
   );

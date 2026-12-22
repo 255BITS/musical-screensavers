@@ -1,6 +1,7 @@
 import { strikesGLSL } from './radio/conduction.js';
 import * as T from 'three';
 import { vec, surface, Parts } from './craft.js';
+import { gradual } from './gradual.js';
 import { random, mix } from './random.js';
 import { shader, uniform, billboards, noCull, color } from './world.js';
 import { accents, noiseGLSL } from './shaders.js';
@@ -148,7 +149,7 @@ export function sky(
   return mat;
 }
 
-export function peaks(w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}) {
+export const peaks = gradual(function* (w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}) {
   const rand = random(seed);
   // Faceted ridge lines. Snow caps stop at differently eroded elevations.
   for (let row = 0; row < count; row++) {
@@ -201,10 +202,11 @@ export function peaks(w, { z = -38, y = -2, h = 15, count = 3, seed = 412 } = {}
       const g = surface(vertices, indices).toNonIndexed();
       g.computeVertexNormals();
       b.part(g, paint, 0, 0, 0);
+      yield;
     }
     b.bake();
   }
-}
+});
 
 const snowVertex = /* glsl */ `
 ${strikesGLSL}

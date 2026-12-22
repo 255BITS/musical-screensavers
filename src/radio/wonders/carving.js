@@ -25,7 +25,8 @@ export function* carve(rods, cell) {
   const size = lo.map((x, k) => Math.ceil((hi[k] - x) / cell) + 1);
   const [nx, ny, nz] = size;
   const field = new Float32Array(nx * ny * nz);
-  const far = 2.1 * cell;
+  // As far as a rod still counts: less would leave splinters where many meet.
+  const far = Math.max(2.1 * cell, 0.08);
   for (const { a, b, d, r, s, ll } of bars) {
     yield;
     const from = [],
@@ -273,4 +274,6 @@ export const bird = [
 // The two rings of the machine. Each holds one gallop, or one beat of wings.
 export const places = 13;
 export const horses = { radius: 2.35, floor: 0.42, scale: 0.74 };
-export const birds = { radius: 1.75, floor: 2.02, scale: 0.62 };
+export const birds = { radius: 2.14, floor: 2.42, scale: 0.56 };
+// The gallery of the lamp, from which the wires of the birds spring.
+export const gallery = { radius: 0.44, floor: 1.6 };

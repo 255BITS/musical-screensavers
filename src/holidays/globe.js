@@ -129,9 +129,10 @@ void main(){
 `;
 
 // What the globe stands on, and the room it stands in.
-export function room(w) {
+export function* room(w) {
   const home = indoors(w);
-  parlor(w, home);
+  yield* parlor(w, home);
+  yield;
   const b = new Parts(home, w.seed ^ 0x610be);
   b.lathe(
     walnut,
@@ -168,6 +169,7 @@ export function room(w) {
       b.lamp(1.29, -2.86, 9.86, 0.1, 0xffc46a, 2.2, 4, i);
     });
   }
+  yield;
   key(b);
   // The table, laid for the evening.
   for (let k = 0; k < 13; k++)

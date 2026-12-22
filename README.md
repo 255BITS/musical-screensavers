@@ -97,14 +97,14 @@ Every other change of scene in the live show does something to the picture as a 
 | Trick | What happens |
 | --- | --- |
 | Alchemy | The old picture runs through an hourglass as sand. The next one piles up at the bottom. |
-| Anamorph | The picture shatters. The pieces gather into a glass butterfly, show the next scene on their other side and fly apart into it. |
+| Anamorph | The picture lies on a table. A silver drum rises out of its middle and pulls it into a smear, and in the curved mirror the smear is the next scene. |
 | Coin | Heads or tails. The picture is one side of a coin, flicked into the air. It spins on its edge until both worlds show at once, then falls with the next one up. |
 | Droste | The old picture holds a copy of itself, which holds the next one, without end. The nest twists into a spiral and you fall in. |
 | Knit | Somebody pulls the loose end. The picture comes undone row by row, and the same yarn knits the next one. |
 | Marble | The picture is the skin of a pond. A glass marble with the next world inside falls in, and the splash spreads that world over the water. |
-| Match | A moon covers the old subject. After the eclipse it turns out to be a glass ball with the next world inside. |
-| Mirror | Water rises over the picture and reflects the next world instead. Then the camera tips over the horizon. |
-| Mosaic | Pull back until the picture is one tile among thousands, all cut from the two live scenes. Together they are the next picture. |
+| Match | A moon covers the old subject. The last bead of sunlight turns the eclipse into a diamond ring, and the next world is on the other side of it. |
+| Mirror | Still water comes in under the picture, but the next world is reflected in it. Then the reflection stands up as a wave and breaks over you. |
+| Mosaic | The picture is one card held up in a crowd. The whole stand turns its cards over to show the next one, except for somebody who was not paying attention. |
 | Origami | The picture is a sheet of paper. It folds itself into a crane, flies one wide turn and opens with the other side down. |
 | Tablecloth | The picture is the cloth on a laid table. Somebody whips it away, the glasses wobble and stay up, and the next picture lies underneath. |
 | Zip | The old world was a jacket. The slider comes down in two long tugs. |
@@ -148,8 +148,8 @@ The films use a [directed running order](tools/cut.mjs). The live show chooses a
 | Ocean | Moon jelly, comb jellies, octopus, cuttlefish, manta ray, drifting jellyfish, seahorses, a shoal of fish and a chambered nautilus |
 | Space and night skies | Solar eclipse, a ship on a planet’s ring, a spiral galaxy, a brass orrery, a planet with grooves in its rings, a black hole, a cinema full of film strips, polar lights and a magnetar |
 | Living landscapes | Hummingbirds at a water lily, a flock at sunset, balloons over the dunes and koi under lily pads |
-| Instruments and machines | Piano, turntable, swinging pendulums, marbles on a ring of drums, a city across the harbor, Tesla coils and a violin covered in sand |
-| Optical effects | Marbled ink, an eye, a jeweled floor, a glass prism, a stained-glass window, forty silk ribbons, liquid metal, a double helix and a flower that looks back |
+| Instruments and machines | Piano, turntable, swinging pendulums, a wire that throws two shadows, a city across the harbor, Tesla coils and a violin covered in sand |
+| Optical effects | Marbled ink, an eye, a jeweled floor, a glass prism, a stained-glass window, one long silk ribbon, liquid metal, a double helix and a flower that looks back |
 | Moving sculptures | A trefoil knot, a drawing machine, an unfolding dahlia, a lava lamp, a night drive through the hills and soap bubbles with a world in each |
 
 Twelve newer pieces each hide a surprise:
@@ -158,9 +158,9 @@ Twelve newer pieces each hide a surprise:
 | --- | --- |
 | Powers | Eleven worlds, each inside a detail of the one before. The first is inside the last. |
 | Stairs | An impossible stone staircase that always leads up. |
-| Cumulus | Lie in the grass and find animals in the clouds. |
+| Cumulus | Count the sheep. Some of them are clouds. |
 | Solstice | A tree in winter whose reflection stands in summer. |
-| Tessera | Tiles that turn into animals and fit together without a gap. |
+| Tessera | Tiles that are animals, in a wall that is an animal. |
 | Lampyris | Fireflies that fall into step with the song, and light up who is hiding in the meadow. |
 | Epicycle | Circles turning on circles, and one pen that draws anything. |
 | Zoetrope | Still figures on a spinning drum. A strobe makes them gallop. |
@@ -190,7 +190,7 @@ Many of the older pieces have one too. Give these half a minute:
 | Film strip | One of the hares has noticed you. |
 | Orrery | Find out where it stands. |
 | Pendulums | The wave belongs to an animal. |
-| Marbles | Walk a quarter of the way round. |
+| Marbles | One tangle of wire, two lamps, two animals. |
 | Jeweled floor | It is a spot on somebody's back. |
 | Comb jelly | Watch the waterline. |
 | Octopus | There was no octopus on that pot. |
@@ -409,7 +409,7 @@ For a hardware integration test with the saver dismissed and no active playback,
 
 ## ParticleGAN
 
-All 65 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **581 trained generators**, plus 65 that paint the song titles and 30 that draw figures in the scenes. The standalone Steam viewer carries 215 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
+All 65 WebGL scenes sample [ParticleGAN](https://github.com/HyperGAN/ParticleGAN/releases/tag/v0.19.0). The full player uses **581 trained generators**, plus 65 that paint the song titles and 10 that draw figures in the scenes. The standalone Steam viewer carries 215 scene, music, transition and choreography networks plus six marks. The player kit adds 44 motion and lighting networks and 316 glyph generators. Each scene runs a subset. Each of the five holiday specials has five of its own. A director interprets the music, three independent fields animate the scene and a point generator draws the holiday emblem. The [training notes](training/) explain how to reproduce a training stall and why we removed the extra refinement stage from 1.0. Download the [interactive comparison](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/reindeer.html) or open [the local file](previews/reindeer.html) to inspect the reindeer and snowman before animation.
 
 [Explore the validation curves](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/steps.html) from all 555 returning networks. The first round gave each fit at least twice as long. **454** chose a step beyond the previous budget. After the [coverage and motion checks](training/README.md#what-did-the-longer-training-buy), we kept 292 replacements and 263 originals. Choose **Matched budgets** to compare two ParticleGAN releases on the same hardware. Try [Samara](training/conditioning.md) to see why a split input can change the result, or [follow a single stroke](training/letterpress.md) to see why a lower error can still lose part of a letter.
 

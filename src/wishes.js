@@ -8,13 +8,13 @@ import { dedication } from './inscription.js';
 import { sky, lake, peaks, snowfall } from './weather.js';
 import { chalet } from './village.js';
 import { fir, forest, lantern } from './greens.js';
-import { Sleigh } from './sleigh.js';
+import { sleigh as ride } from './sleigh.js';
 import { omens } from './radio/dream.js';
 import { linePerch } from './radio/stage.js';
 
 export const wishes = gradual(function* (models, seed = 732, showTitle = true, edition) {
   const rng = random(seed ^ 101);
-  const w = world(models, {
+  const w = yield* world.steps(models, {
     seed,
     fields: { village: 2, frost: 32, swell: 16, veil: 8, kindle: 16, draft: 4, lace: 16 },
     sky: 0x425894,
@@ -32,7 +32,8 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
     midnight: 0x010421,
     aurora: 0.51,
   });
-  peaks(w, { h: 9.53, y: -2.68, z: -34, seed: seed ^ 875 });
+  yield;
+  yield* peaks.steps(w, { h: 9.53, y: -2.68, z: -34, seed: seed ^ 875 });
   yield;
   const b = new Parts(w, seed ^ 675);
   forest(b, -34, 34, -19, -0.64, 104, 1.8, 5.1, 4);
@@ -104,7 +105,7 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
     }
   }
   yield;
-  b.bake();
+  yield* b.baking();
   yield;
   const phase = Math.PI * w.director[0] + w.director[1];
   const { waves } = lake(w, { level: 0, z: 2, depth: 30, waves: 0.87, tint: 0x08122d, samples: 4 }).uniforms;
@@ -112,7 +113,7 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
   yield;
   const pen = showTitle && dedication(w, 'wishes', edition);
   yield;
-  const sleigh = new Sleigh(w);
+  const sleigh = yield* ride(w);
   yield;
   // Now and then he throws a line around the moon and takes it along.
   const punch = [0, 0, 0, 0];

@@ -52,7 +52,7 @@ function lattice(seed) {
 
 // What the harbor always hid: a mountain hanging upside down, with roots,
 // cellars and drains, and the engines between its crags.
-export function rock(w, land) {
+export function* rock(w, land) {
   const net = w.models.nets.skyline,
     rng = random(w.seed ^ 0x15e);
   const noise = lattice(w.seed);
@@ -100,15 +100,19 @@ export function rock(w, land) {
     down = 46;
   const rows = [],
     index = [];
-  for (let j = 0; j <= down; j++)
+  for (let j = 0; j <= down; j++) {
+    if (j % 8 === 7) yield;
     for (let i = 0; i < around; i++) rows.push(...face((j / down) * 0.995, (TAU * i) / around));
+  }
   for (let j = 0; j < down; j++)
     for (let i = 0; i < around; i++) {
       const a = j * around + i,
         b = j * around + ((i + 1) % around);
       index.push(a, b, a + around, b, b + around, a + around);
     }
+  yield;
   const geometry = surface(rows, index);
+  yield;
 
   w.uniforms.hoist = uniform(new T.Vector4());
   const nozzle = bells.map(([x, z, r]) => {
@@ -175,6 +179,7 @@ export function rock(w, land) {
   );
   root.add(noCull(geometry, stoneSkin));
 
+  yield;
   // Roots, three strands to a tuft, swinging a little.
   const from = [],
     way = [];
@@ -227,6 +232,7 @@ export function rock(w, land) {
     ),
   );
 
+  yield;
   // Cellars with somebody at home, drains, and the bells.
   const b = new Parts(skinOf(w, uniform(new T.Vector4(60, 0, 0, 0))), w.seed ^ 5);
   const frameStone = stone(0x6f6270),
@@ -282,6 +288,6 @@ export function rock(w, land) {
     b.cyl(iron, x, y + 2.1 * r, z, 0.4 * r, 1.2 * r, null, 16, 1.5);
     b.ring(metal(0xffbe61, 0.8), x, y + 0.45 * r, z, 0.67 * r, 0.04 * r, [Math.PI / 2, 0, 0], 28);
   }
-  b.bake(root);
+  yield* b.baking(root);
   return { root, drains };
 }

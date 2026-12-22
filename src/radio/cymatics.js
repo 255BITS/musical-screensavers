@@ -2,6 +2,7 @@ import * as T from 'three';
 import { studio, backdrop, scatter, batch } from './stage.js';
 import { modes } from './encounters.js';
 import { omens } from './dream.js';
+import { mirror } from './mirror.js';
 import { uniform } from '../world.js';
 import { gradual } from '../gradual.js';
 import { clamp, mix, shuffled, smooth } from '../random.js';
@@ -20,39 +21,51 @@ import {
 
 // Ernst Chladni strewed sand on a plate and made it sound: the sand leaves the
 // places that shake and draws the ones that do not. Violin makers do the same
-// with the back of a violin. So this plate is one. All figures on it are alike on
-// both sides, and so are animals from above; one grows out of the other.
-const table = -0.3;
-const key = new T.Vector3(-0.56, 0.62, -0.2).normalize();
+// with the back of a violin. So this plate is one. It lies on the black stage of
+// an empty hall with one lamp low at the side. The lines bend until they are an
+// animal, and at the peak the sand builds what the plate lacks: a neck, strings,
+// a scroll. Then a bow comes and the violin rises to be played.
+const table = -0.42;
+const key = new T.Vector3(-0.8, 0.4, 0.22).normalize();
 
 export const cymatics = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'cymatics', { bloom: 0.1, exposure: 1.0 });
+  const w = studio(models, seed, 'cymatics', { bloom: 0.13, exposure: 1.0 });
   const u = w.uniforms;
   w.palette(
-    [0x123a6b, 0x39c6d6, 0xffb066],
-    [0x4a1a5c, 0xe0559a, 0xffc76a],
-    [0x0f4a44, 0x3fd8a0, 0xffd98a],
-    [0x2c2470, 0x8f7bff, 0x8fe6ff],
+    [0x123a6b, 0x4aa0c6, 0xffb95e],
+    [0x4a1a5c, 0xc05f8c, 0xffc163],
+    [0x0f4a44, 0x4aa88c, 0xffc66a],
+    [0x2c2470, 0x7f78c8, 0xffbc66],
   );
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const omen = omens(w, { rest: 44, first: 12, rise: 1.6, hold: 12, fall: 2 });
+  const omen = omens(w, { rest: 46, first: 14, rise: 2, hold: 17, fall: 3 });
   const sand = new Sand();
   yield* sand.build(w.rng);
 
   const textures = [];
-  const load = ({ name, at, lie }) => {
-    const [a, b] = [at, lie].map((data) => {
-      const t = new T.DataTexture(data, ROW, GRAINS / ROW, T.RGBAFormat, T.FloatType);
+  const load = function* ({ name, at, lie, steps = [] }) {
+    const pair = [];
+    for (const data of [at, lie]) {
+      // Half the memory, and still finer than a grain.
+      const half = new Uint16Array(data.length);
+      for (let i = 0; i < half.length; i++) {
+        half[i] = T.DataUtils.toHalfFloat(data[i]);
+        if (i % 131072 === 131071) yield;
+      }
+      const t = new T.DataTexture(half, ROW, GRAINS / ROW, T.RGBAFormat, T.HalfFloatType);
       t.needsUpdate = true;
       textures.push(t);
-      return t;
-    });
-    return { kind: kinds[name], at: a, lie: b };
+      pair.push(t);
+      yield;
+    }
+    const before = [];
+    for (const step of steps) before.push(yield* load(step));
+    return { kind: kinds[name], at: pair[0], lie: pair[1], steps: before };
   };
   // Which notes the plate knows is up to the generators.
   const plan = modes(w.design),
     notes = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 5; i++) {
     const v = w.sample(1),
       q = w.sample(0);
     const m = 2 + ((i * 2 + plan.petals) % 5),
@@ -66,12 +79,12 @@ export const cymatics = gradual(function* (models, seed) {
       0.45 * q[1] + 0.2 * v[2],
     ]);
     yield;
-    notes.push([field, load(yield* sand.deal(null, field))]);
+    notes.push([field, yield* load(yield* sand.deal(null, field))]);
   }
   const zoo = [];
   for (const [i, name] of shuffled(creatures, w.rng).entries())
-    zoo.push(load(yield* sand.deal(name, notes[i][0])));
-  const violin = load(yield* sand.violin());
+    zoo.push(yield* load(yield* sand.deal(name, notes[i][0])));
+  const violin = yield* load(yield* sand.violin());
 
   const show = new Show({ notes: notes.map((n) => n[1]), zoo, violin, omen, air: w.air, still });
   const plate = plateMap();
@@ -91,17 +104,21 @@ export const cymatics = gradual(function* (models, seed) {
     go: four(),
     bow: four(),
     ring: four(),
+    hold: uniform(new T.Matrix4()),
+    unhold: uniform(new T.Matrix4()),
+    aloft: uniform(0),
     keyWay: uniform(key),
     keyEye: uniform(new T.Vector3()),
     plateMap: uniform(plate),
   });
   w.dispose = () => [...textures, plate].forEach((t) => t.dispose());
 
-  ground(w);
+  const floor = ground(w);
   wood(w);
   bow(w);
   yield;
   grains(w);
+  mirror(w, [floor], table);
 
   let last = 0;
   w.updates.push((t) => {
@@ -122,6 +139,7 @@ export const cymatics = gradual(function* (models, seed) {
     u.go.value.set(show.go, show.high, show.shake, show.time);
     u.bow.value.set(show.stroke, show.lean, show.bowed, show.played);
     u.ring.value.set(plan.harmonic, plan.overtone, show.ring, show.played);
+    lift(u, show, w.time);
     look(t);
     u.keyEye.value.copy(key).transformDirection(w.camera.matrixWorldInverse);
   });
@@ -130,20 +148,34 @@ export const cymatics = gradual(function* (models, seed) {
       k = still ? 0.3 : 1,
       o = smooth(0, 1, show.wide),
       stands = smooth(0, 1, show.stands),
+      close = smooth(0, 1, show.close) * (1 - o),
       c = smooth(0, 1, show.near) * (1 - stands);
-    const turn =
-      k * (0.26 * Math.sin(0.09 * t * plan.rotation + 2 * w.design[8]) + 0.1 * v[4]) * (1 - 0.5 * o) -
-      0.12 * o;
     const sway = k * (0.1 * Math.sin(0.13 * t + 1) + 0.06 * v[5]);
+    const drift = k * (0.26 * Math.sin(0.09 * t * plan.rotation + 2 * w.design[8]) + 0.1 * v[4]);
+    // turn, tilt, distance, what it looks at, lens
+    let s = [drift, 0.92 + sway - 0.12 * c, 4.15 + 0.2 * v[6], 0, 0.05 + 0.22 * c, 0.05, 40];
     // A tree is looked at from where one stands, not from above.
-    const tilt = mix(mix(0.98 + sway + 0.1 * c, 0.42 + 0.5 * sway, stands), 0.86, o);
-    const far = mix(mix(4.3 + 0.25 * c + 0.2 * v[6], 5.0, stands), 5.7, o);
-    const at = [mix(0.0, 1.12, o), mix(mix(0.05 + 0.22 * c, 0.98, stands), 0.1, o), mix(0.03, 0.12, o)];
+    s = blend(s, [drift, 0.3 + 0.5 * sway, 5, 0, 0.95, 0, 40], stands);
+    // Down among the ridges, with the lamp behind them.
+    const pass = k * 0.5 * Math.sin(0.21 * t + 3 * w.design[6]);
+    s = blend(s, [0.75 + 0.5 * drift, 0.4 + 0.3 * sway, 2.15, -0.3 + pass, 0.02, 0.05, 38], close);
+    if (o > 0) {
+      const T_ = show.since;
+      const along = smooth(2.6, 6.4, T_);
+      let solo = [0.1 + 0.5 * drift, 0.8, 6.1, 1.05, 0.05, 0.1, 40];
+      const walk = [mix(1.2, 0.5, along), mix(0.2, 0.3, along), 2.7, mix(3.0, 0.7, along), 0.12, 0, 42];
+      solo = blend(solo, walk, smooth(1.9, 3.6, T_));
+      solo = blend(solo, [-0.62 + 0.4 * drift, 0.42, 2.7, 0.05, 0.22, 0, 38], smooth(6, 7.8, T_));
+      solo = blend(solo, [0.35 * drift, 0.1, 6.9, 0.7, 1.12, 0, 41], smooth(9.6, 11.8, T_));
+      solo = blend(solo, [0.1 + 0.5 * drift, 0.75, 5.6, 0.8, 0.05, 0.1, 40], smooth(17.6, 19.6, T_));
+      s = blend(s, solo, o);
+    }
+    const [turn, tilt, far, x, y, z, fov] = s;
     const r = Math.cos(tilt) * far;
     w.view(
-      [at[0] + r * Math.sin(turn), at[1] + far * Math.sin(tilt), at[2] + r * Math.cos(turn)],
-      at,
-      40 + 1.5 * v[6],
+      [x + r * Math.sin(turn), y + far * Math.sin(tilt), z + r * Math.cos(turn)],
+      [x, y, z],
+      fov + 1.5 * v[6],
       1.5,
     );
   }
@@ -155,6 +187,25 @@ export const cymatics = gradual(function* (models, seed) {
   });
   return w;
 });
+
+const blend = (a, b, k) => a.map((x, i) => mix(x, b[i], k));
+
+// Nobody holds it, but it is held the way a player would: up, the scroll high,
+// leaning into every long note.
+const middle = new T.Vector3(0.9, 0, 0),
+  parts = [0, 1, 2].map(() => new T.Matrix4());
+function lift(u, show, t) {
+  const up = smooth(0, 1, show.aloft);
+  const [move, roll, face] = parts;
+  const sway = up * (0.1 * Math.sin(1.55 * show.time) + 0.05 * Math.sin(0.6 * t));
+  move.makeTranslation(middle.x - 0.25 * up, 1.35 * up + 0.05 * sway, 0.15 * up);
+  roll.makeRotationZ(0.42 * up + sway);
+  face.makeRotationX(1.12 * up + 0.4 * sway);
+  u.hold.value.copy(move).multiply(roll).multiply(face);
+  u.hold.value.multiply(move.makeTranslation(-middle.x, 0, 0));
+  u.unhold.value.copy(u.hold.value).invert();
+  u.aloft.value = up;
+}
 
 // What is on the plate and for how long. Beats change it.
 export class Show {
@@ -169,6 +220,8 @@ export class Show {
     this.pace = 1.8;
     this.time = this.shake = this.ring = this.near = this.wide = this.stands = 0;
     this.stroke = this.lean = this.bowed = this.played = 0;
+    this.close = this.closely = this.aloft = this.raised = 0;
+    this.since = 0;
     this.beats = this.met = 0;
     this.nearly = this.widely = this.bowing = 0;
     this.note = 1;
@@ -201,21 +254,35 @@ export class Show {
     yield* this.wait(1.2, 2);
     for (;;) {
       yield* this.figures(2);
-      this.throw(this.zoo[this.next++ % this.zoo.length], 0.55, 1.25);
+      // The lines bend towards it, once with each beat, before it stirs.
+      const beast = this.zoo[this.next++ % this.zoo.length];
       this.nearly = 1;
-      yield* this.wait(9.5, 11);
+      for (const step of beast.steps) {
+        this.throw(step, 0.05, 0.85);
+        yield* this.wait(0.9, 1.3);
+      }
+      this.throw(beast, 0.05, 0.9);
+      yield* this.wait(8.5, 10);
       this.nearly = 0;
+      this.closely = 1;
+      yield* this.figures(4);
+      this.closely = 0;
     }
   }
   *solo() {
-    this.nearly = 0;
+    this.nearly = this.closely = 0;
     this.widely = 1;
-    this.throw(this.violin, 0.9, 1.9);
-    yield* this.wait(1.6);
+    this.throw(this.violin, 0.3, 3.3);
+    yield* this.wait(2.7);
     this.bowing = 1;
-    while (this.omen.value.y >= 0 && this.omen.value.y < 12.8) yield;
-    this.bowing = 0;
-    yield* this.wait(0.8);
+    const until = function* (omen, t) {
+      while (omen.value.y >= 0 && omen.value.y < t) yield;
+    };
+    yield* until(this.omen, 9.4);
+    this.raised = 1;
+    yield* until(this.omen, 17.4);
+    this.raised = this.bowing = 0;
+    yield* this.wait(2.2);
     yield* this.figures(1);
     this.widely = 0;
     yield* this.acts();
@@ -235,7 +302,10 @@ export class Show {
     this.script.next();
     this.go = Math.min(1, this.go + dt * this.pace);
     const ease = (now, goal, rate) => now + (goal - now) * -Math.expm1(-rate * dt);
+    this.since = this.widely ? (this.omen.value.y < 0 ? this.since + dt : this.omen.value.y) : this.since;
     this.near = ease(this.near, this.nearly, 0.9);
+    this.close = ease(this.close, this.closely, 1.1);
+    this.aloft = clamp(this.aloft + (this.raised ? dt / 2.6 : -dt / 2));
     this.wide = ease(this.wide, this.widely, 1.5);
     this.stands = ease(this.stands, this.to.sand.kind === kinds.tree ? 1 : 0, 1.1);
     this.bowed = clamp(this.bowed + (this.bowing ? dt / 1.1 : -dt / 0.8));
@@ -253,11 +323,11 @@ export class Show {
     if (this.beat) s.beat = 1;
     s.beat *= Math.exp(-4 * dt);
     const t = s.age,
-      up = smooth(0.9, 3.4, t);
+      up = smooth(1.5, 4.2, t);
     if (sand.kind === kinds.butterfly) {
       // act: angle of the wings, bend, bank, size.
       act[1] += dt * (3.6 + 5.5 * s.beat) * calm;
-      act[0] = mix(0.12, 0.42 + 0.62 * Math.sin(act[1]), smooth(0.7, 2, t));
+      act[0] = mix(0.02, 0.42 + 0.62 * Math.sin(act[1]), smooth(1.3, 2.8, t));
       pose[0] = up * 0.62 * Math.sin(0.62 * (t - 0.9));
       pose[1] = up * 0.3 * Math.sin(1.1 * (t - 0.9));
       pose[2] = up * 0.75 * Math.sin(0.5 * (t - 0.9) + 0.4);
@@ -274,13 +344,6 @@ export class Show {
       pose[3] = 0.1 + up * (0.28 + 0.05 * Math.sin(act[1] + 0.6));
       act[2] = 0.2 * Math.cos(a) * up;
       act[3] = 0.84;
-    } else if (sand.kind === kinds.gecko) {
-      act[1] += dt * (3.0 + 5 * s.beat) * calm * smooth(0.8, 1.6, t);
-      act[0] = smooth(0.7, 1.8, t);
-      pose[0] = 0.24 * Math.sin(0.45 * t) * up;
-      pose[2] = 0.16 * Math.sin(0.6 * t) * up;
-      pose[3] = 0.015;
-      act[3] = 0.94;
     } else if (sand.kind === kinds.tree) {
       act[0] = 0.4 + 0.5 * punch[0] + 0.8 * s.beat;
       act[1] = t;
@@ -356,53 +419,83 @@ const varnish = /* glsl */ `
   uniform vec3 keyWay;
   uniform highp sampler2D plateMap;
   uniform vec4 ring,go,bow;
+  uniform mat4 hold,unhold;
+  uniform float aloft;
   vec3 room(vec3 r){
-    // One tall soft lamp, a cold sky behind and nothing else.
-    float lampAt=bell(3.2*length(r-keyWay));
-    float strip=bell(5.*(r.z+.72))*smoothstep(-.1,.5,r.y);
-    return vec3(1.,.8,.56)*1.35*lampAt+mix(vec3(.25,.4,.7),dye[1],.4)*.2*strip+vec3(.012,.012,.018)+dye[0]*.05*sat(r.y);
+    // One tall lamp low at the side, the cold hall and nothing else.
+    float lampAt=bell(3.4*length(r-keyWay));
+    float strip=bell(6.*(r.z+.6))*smoothstep(-.1,.4,r.y)*smoothstep(1.,.5,r.y);
+    return vec3(1.,.74,.44)*2.1*lampAt+mix(vec3(.25,.4,.7),dye[1],.5)*.3*strip+vec3(.012,.012,.018)+dye[0]*.07*sat(r.y);
+  }
+  // Where the light that arrives here has passed the plate, on its map.
+  vec4 past(vec3 p){
+    vec3 o=(unhold*vec4(p,1.)).xyz,d=mat3(unhold)*keyWay;
+    float t=-o.y/(abs(d.y)<.02?.02:d.y);
+    return vec4((o+d*t).xz/4.2+.5,t,0.);
   }
 `;
 
 function ground(w) {
-  backdrop(
+  return backdrop(
     w,
     varnish +
       /* glsl */ `
+    uniform sampler2D mirrorImage;
+    uniform vec2 frame;
+    // Tiers of a dark hall. Here and there the lamp of a box is lit.
+    vec3 hall(vec3 ray){
+      float a=atan(ray.x,-ray.z),e=asin(clamp(ray.y,-1.,1.));
+      vec3 c=vec3(.0035,.0025,.0035)+dye[0]*.02*bell(2.*(e-.25));
+      for(int i=0;i<3;i++){
+        float k=float(i),line_=.075+.115*k+.012*k*k-.05*a*a;
+        float rail=e-line_;
+        c+=vec3(1.,.5,.2)*(.016*exp(-14.*abs(rail+.02))*step(rail,0.)+.03*bell(rail*420.));
+        float x=a*(19.-2.*k)+3.*k,n=floor(x);
+        vec2 q=vec2((fract(x)-.5)/(19.-2.*k),rail-.012);
+        float on=hash21(vec2(n,k+salt));
+        float r=length(q);
+        c+=mix(vec3(1.,.5,.18),dye[1],.12)*(.03+.24*on*on)*(smoothstep(.0125,.009,r)+.2*exp(-70.*r)*(1.-smoothstep(.25,.5,abs(fract(x)-.5))))*(.75+.4*lightBand(int(on*11.9)));
+      }
+      return c;
+    }
     vec3 sky(vec3 ray,vec2 xy){
-      // The workshop is dark behind the bench.
-      vec3 dark=vec3(.009,.0055,.005)+dye[0]*.014;
-      dark+=vec3(1.,.5,.2)*.02*bell(2.2*(xy.y-1.15))*bell(.9*(xy.x+.8));
-      if(ray.y>-.02)return dark;
+      vec3 dark=hall(ray);
+      // The beam of the lamp in the dust of the stage.
+      vec2 way=xy-vec2(-2.3,.9);
+      float across=way.y+.52*way.x;
+      dark+=vec3(1.,.66,.34)*.075*bell(across*2.1/(.35+.35*length(way)))*exp(-.45*length(way))*smoothstep(-.2,.15,ray.y);
+      if(ray.y>-.012)return dark;
       vec3 p=cameraPosition+ray*((${table.toFixed(2)}-cameraPosition.y)/ray.y);
-      // Old boards, worn by the work.
+      // Black lacquer over broad boards.
       vec4 own=fieldAt(neuralB,field3,8,p.xz*.7+salt);
-      float board=p.z/.78+.37,row=floor(board),f=fract(board);
-      vec2 q=vec2(p.x*.55+row*5.3,p.z*7.);
-      float near=1.-smoothstep(.004,.03,fwidth(p.z));
-      float rings=noise(vec2(q.x*1.3,q.y*.55+2.2*noise(q*vec2(.7,.25))));
-      float line_=.5+.5*sin(46.*rings+9.*own.x);
-      float pores=noise(vec2(p.x*9.+row*3.,p.z*120.));
-      vec3 oak=mix(vec3(.062,.03,.0155),vec3(.15,.082,.043),.25+.5*rings+.25*hash21(vec2(row,3.)));
-      oak*=1.-.3*line_*line_*(.4+.6*near)-.28*near*smoothstep(.55,.85,pores);
-      float seam=min(f,1.-f)*.78;
-      oak*=1.-.85*bell(seam/.007)-.25*bell(seam/.04);
-      oak*=.8+.35*fbm(p.xz*1.7+own.xy*.3);
-      float d2=dot(p.xz-vec2(-.5,-.1),p.xz-vec2(-.5,-.1));
-      float pool=exp(-.075*d2);
-      vec2 s=(p.xz+keyWay.xz*(${(-table).toFixed(2)}/keyWay.y))/4.2+.5;
-      float shade=textureLod(plateMap,s,4.2).g*.55+textureLod(plateMap,s,5.8).g*.45;
-      vec3 c=oak*(vec3(1.35,1.08,.8)*(.16+1.25*pool)+dye[0]*.35)*(1.-.88*shade);
-      // The lamp in the old polish, and grains that have hopped off.
-      vec3 back=reflect(ray,normalize(vec3(.05*(rings-.5),1.,.05*(pores-.5))));
-      c+=vec3(1.,.72,.45)*.05*pow(sat(dot(back,keyWay)),6.)*(1.-.8*shade)*(.6+.6*rings);
-      vec2 cell_=p.xz*70.;
+      float board=p.z/1.15+.31,row=floor(board),f=fract(board);
+      float seam=min(f,1.-f)*1.15,sharp=fwidth(p.z);
+      float gap=bell(seam/(.005+sharp));
+      float wave=noise(vec2(p.x*.7+9.*row,p.z*3.))-.5;
+      vec3 n=normalize(vec3(.006*wave+.004*own.x,1.,.012*wave+.03*(hash21(vec2(row,7.))-.5)+.025*sign(f-.5)*bell(seam/.02)));
+      vec2 d_=p.xz-vec2(-1.1,.3);
+      float pool=exp(-.05*dot(d_*vec2(.8,1.),d_*vec2(.8,1.)));
+      vec4 on=past(p);
+      float soft=clamp(3.2+1.1*on.z,3.,6.5);
+      float shade=on.z>0.?textureLod(plateMap,on.xy,soft).g*.55+textureLod(plateMap,on.xy,soft+1.4).g*.45:0.;
+      vec3 c=vec3(.011,.0085,.0085)*(.2+.7*pool)+dye[0]*.008;
+      vec3 back=reflect(ray,n);
+      // The lamp lies long in the polish.
+      float glow=pow(sat(dot(back,keyWay)),5.);
+      c+=vec3(1.,.62,.3)*(.07*glow+.011*pool*(.7+.6*wave))*(1.-.85*shade);
+      float fresnel=.24+.7*pow(1.-sat(-ray.y),4.);
+      vec2 uv=gl_FragCoord.xy*frame+n.xz*vec2(.9,.5);
+      vec3 image=texture2D(mirrorImage,uv).rgb*.6+texture2D(mirrorImage,uv+vec2(.0012,.002)).rgb*.2+texture2D(mirrorImage,uv-vec2(.0012,.002)).rgb*.2;
+      c+=image*fresnel*1.25+hall(back)*fresnel;
+      c*=1.-.8*gap;
+      // Grains that have hopped off.
+      vec2 cell_=p.xz*95.;
       float dot_=hash21(floor(cell_));
-      c+=vec3(.75,.6,.4)*step(1.-.022*exp(-.3*dot(p.xz,p.xz)),dot_)*bell(3.6*length(fract(cell_)-.5))*(.2+.6*pool)*(1.-.8*shade);
-      c=mix(c,dark,smoothstep(3.5,11.,length(p.xz-vec2(cameraPosition.x,0.))));
+      c+=vec3(1.,.68,.3)*step(1.-.02*exp(-.3*dot(p.xz,p.xz)),dot_)*bell(3.6*length(fract(cell_)-.5))*(.15+.6*pool)*(1.-.8*shade);
+      c=mix(c,dark,smoothstep(5.,15.,length(p.xz-vec2(cameraPosition.x,0.))));
       // Sound leaves the plate.
       float r=length(p.xz*vec2(.8,1.));
-      c+=dye[1]*.02*ring.z*bell(3.*sin(4.*r-9.*clock))*exp(-.5*r)*(1.-shade);
+      c+=vec3(1.,.7,.36)*.02*ring.z*bell(3.*sin(4.*r-9.*clock))*exp(-.5*r)*(1.-shade);
       return c;
     }
   `,
@@ -412,50 +505,61 @@ function ground(w) {
 function wood(w) {
   const shape = new T.Shape(outline().map(([x, z]) => new T.Vector2(x, z)));
   const g = new T.ExtrudeGeometry(shape, {
-    depth: 0.06,
-    bevelThickness: 0.025,
+    depth: 0.27,
+    bevelThickness: 0.03,
     bevelSize: 0.02,
     bevelOffset: -0.02,
     bevelSegments: 3,
     curveSegments: 4,
   });
   g.rotateX(Math.PI / 2);
-  g.translate(0, -0.025, 0);
-  batch(w, g, 1, 'p=position;facing=normal;', {
-    code: 'varying vec3 facing;',
-    fragmentCode: 'varying vec3 facing;' + varnish,
+  g.translate(0, -0.03, 0);
+  batch(w, g, 1, 'loc=position;facing=normal;p=(hold*vec4(position,1.)).xyz;', {
+    code: 'uniform mat4 hold;varying vec3 facing,loc;',
+    fragmentCode: 'varying vec3 facing,loc;' + varnish,
     fragment: /* glsl */ `
     vec3 n=normalize(facing),v=normalize(cameraPosition-at);
-    if(dot(n,v)<0.)n=-n;
-    vec2 q=at.xz;
+    vec2 q=loc.xz;
+    float top=step(.8,n.y);
     vec4 own=fieldAt(neuralA,field1,16,q*vec2(1.5,3.)+salt);
-    // Spruce: straight lines from end to end, and flecks across them.
+    // Spruce under a dark varnish: straight lines from end to end.
     float year=q.y*210.+4.*noise(q*vec2(1.2,3.))+.5*own.x;
     float line_=pow(.5+.5*sin(year),2.2)*(1.-smoothstep(.3,1.2,fwidth(year)));
     float fleck=noise(q*vec2(34.,170.))*noise(q*vec2(9.,30.));
-    vec3 base=mix(vec3(.16,.036,.0085),vec3(.3,.085,.02),.35+.4*noise(q*vec2(1.3,2.6)+3.)+.35*fleck);
-    base*=1.-.42*line_;
+    vec3 base=mix(vec3(.045,.005,.004),vec3(.15,.02,.008),.3+.4*noise(q*vec2(1.3,2.6)+3.)+.35*fleck);
+    base*=1.-.35*line_;
     vec4 map=texture2D(plateMap,q/4.2+.5);
-    base=mix(base,vec3(.012,.006,.004),smoothstep(.45,.95,map.r)*step(.5,n.y));
-    float hole=smoothstep(.42,.58,map.b)*step(.5,n.y);
-    if(n.y>.8){
+    base=mix(base,vec3(.55,.36,.14),smoothstep(.45,.95,map.r)*top);
+    float hole=smoothstep(.42,.58,map.b)*top;
+    if(top>.5){
+      // It is carved in an arch: the edge falls away from the light.
+      vec2 e=vec2(.05,0.);
+      vec2 u=q/4.2+.5;
+      vec2 fall=vec2(textureLod(plateMap,u+e.xy,5.6).g-textureLod(plateMap,u-e.xy,5.6).g,
+        textureLod(plateMap,u+e.yx,5.6).g-textureLod(plateMap,u-e.yx,5.6).g);
+      n.xz-=fall*.62;
       // The plate itself moves: the lamp swims in its varnish.
       vec2 k=ring.xy*2.4;
       vec2 slope=vec2(sin(k.x*q.x)*cos(k.y*q.y),cos(k.x*q.x)*sin(k.y*q.y));
       float hum=.028*go.z+.035*ring.z+.02*ring.w;
       n.xz+=slope*hum*sin(21.*clock)+.012*(vec2(noise(q*7.),noise(q*7.+9.))-.5);
       n=normalize(n);
+    }else{
+      // The ribs are of maple, with flames across.
+      float flame=.5+.5*sin(60.*(q.x+q.y)+4.*noise(q*9.));
+      base=mix(vec3(.05,.007,.0035),vec3(.24,.05,.014),.25+.6*flame*sat(-loc.y*6.));
     }
-    float lam=sat(dot(n,keyWay));
-    float pool=.35+.9*exp(-.35*dot(q-vec2(-.7,-.2),q-vec2(-.7,-.2)));
-    vec3 c=base*(vec3(1.3,1.12,.9)*lam*pool+vec3(.05)+dye[0]*.12);
+    n=normalize(mat3(hold)*n);
+    float lam=sat(dot(n,keyWay)*1.15);
+    float pool=.3+1.1*exp(-.3*dot(q-vec2(-.8,.1),q-vec2(-.8,.1)));
+    pool=mix(pool,1.15,aloft);
+    vec3 c=base*(vec3(2.3,1.85,1.4)*lam*pool+vec3(.05)+dye[0]*.3);
     vec3 r=reflect(-v,n);
-    float fresnel=.05+.7*pow(1.-sat(dot(n,v)),5.);
-    c+=room(r)*fresnel*(.6+.5*pool);
+    float fresnel=.045+.75*pow(1.-sat(dot(n,v)),5.);
+    c+=room(r)*fresnel*(.7+.5*pool);
     // Through the hole one sees the edge of the wood, and then nothing.
     float lip=smoothstep(.42,.58,texture2D(plateMap,(q+vec2(-.012,.02))/4.2+.5).b);
-    c=mix(c,vec3(.09,.024,.007)*(1.-lip),hole);
-    if(at.y<-.08)c*=.4;
+    c=mix(c,vec3(.12,.034,.01)*(1.-lip),hole);
     gl_FragColor=vec4(c,1.);
   `,
   });
@@ -464,14 +568,16 @@ function wood(w) {
 const alive = /* glsl */ `
   uniform highp sampler2D fromAt,fromLie,toAt,toLie;
   uniform int fromKind,toKind;
-  uniform vec4 fromPose,fromAct,toPose,toAct,go,bow;
+  uniform vec4 fromPose,fromAct,toPose,toAct,go,bow,ring;
   uniform vec3 keyWay,keyEye;
+  uniform mat4 hold,unhold;
+  uniform float aloft;
   uniform highp sampler2D plateMap;
   void swing(inout vec2 p,inout vec2 n,vec2 pivot,float a){
     mat2 m=turn(a);p=pivot+m*(p-pivot);n=m*n;
   }
   // One grain in one picture, and what that picture is doing at the moment.
-  vec3 seat(vec4 at,vec4 lie,int kind,vec4 pose,vec4 act,float dice,out vec3 n){
+  vec3 place(vec4 at,vec4 lie,int kind,vec4 pose,vec4 act,float dice,out vec3 n){
     vec3 p=vec3(at.x,at.z,at.y);
     n=normalize(vec3(lie.x,1.,lie.y));
     if(at.w<.5){
@@ -506,18 +612,6 @@ const alive = /* glsl */ `
       }else if(p.x>.7){
         swing(p.xz,n.xz,vec2(.7,0.),.16*sin(.5*act.y));
       }
-    }else if(kind==3){
-      if(side>.2){
-        // Two legs at a time, the ones across from each other.
-        vec2 hip=p.x>.2?vec2(.52,s*.14):vec2(-.36,s*.14);
-        float step_=sin(act.y+(p.x>.2?0.:pi)+(s>0.?0.:pi));
-        swing(p.xz,n.xz,hip,s*.42*step_*act.x*smoothstep(.2,.36,side));
-        p.y+=.07*max(0.,cos(act.y+(p.x>.2?0.:pi)+(s>0.?0.:pi)))*act.x*smoothstep(.27,.5,side);
-      }
-      float tail=smoothstep(.5,-1.8,p.x);
-      float a=act.x*(.09*sin(act.y-p.x*2.2)*(.6+2.6*tail*tail)+.5*tail*tail*sin(.21*act.y));
-      p.z+=a*(.4+tail);
-      n.z+=a;
     }else if(kind==4){
       // It grows out of the wood, the limbs after the trunk, and then there is wind in it.
       float late=at.w-1.,leaf=step(-.9,lie.z);
@@ -550,14 +644,30 @@ const alive = /* glsl */ `
     p+=vec3(pose.x,pose.w,pose.y);
     return p;
   }
+  vec3 seat(vec4 at,vec4 lie,int kind,vec4 pose,vec4 act,float dice,out vec3 n){
+    vec3 p=place(at,lie,kind,pose,act,dice,n);
+    if(kind!=5)return p;
+    p=(hold*vec4(p,1.)).xyz;n=mat3(hold)*n;
+    // While it is up, some of the sand trickles down through the light.
+    float loose=fract(dice*173.3);
+    if(aloft>.2&&loose>.965){
+      float fall=fract(clock*.31+dice*77.);
+      p+=smoothstep(.2,.6,aloft)*vec3(.3*sin(6.*fall+dice*90.)*fall,-1.9*fall*fall,.25*cos(5.*fall+dice*70.)*fall);
+      p.y=max(p.y,${(table + 0.01).toFixed(2)});
+    }
+    return p;
+  }
   vec3 grain(out vec3 n,out vec4 lie,out float dice){
     ivec2 cell=ivec2(gl_VertexID&${ROW - 1},gl_VertexID/${ROW});
     dice=fract(float(gl_VertexID)*.754877666);
-    float e=smoothstep(0.,1.,go.x*1.45-.45*dice);
+    vec4 goal=texelFetch(toAt,cell,0);
+    // The violin grows from its body outwards, up to the scroll.
+    float late=toKind==5?sat((goal.x+.6)/4.6)*.8+.2*dice:dice,spread=toKind==5?5.:1.7;
+    float e=smoothstep(0.,1.,go.x*(1.+spread)-spread*late);
     vec3 a=vec3(0.),b=vec3(0.),na=vec3(0.,1.,0.),nb=na;
     vec4 la=vec4(0.),lb=la;
     if(e<1.){la=texelFetch(fromLie,cell,0);a=seat(texelFetch(fromAt,cell,0),la,fromKind,fromPose,fromAct,dice,na);}
-    if(e>0.){lb=texelFetch(toLie,cell,0);b=seat(texelFetch(toAt,cell,0),lb,toKind,toPose,toAct,dice,nb);}
+    if(e>0.){lb=texelFetch(toLie,cell,0);b=seat(goal,lb,toKind,toPose,toAct,dice,nb);}
     vec3 p=mix(a,b,e);
     lie=mix(la,lb,e);n=normalize(mix(na,nb,e));
     float fly=4.*e*(1.-e);
@@ -579,13 +689,20 @@ function grains(w) {
     /* glsl */ `
     vec3 n;vec4 lie;float dice;
     p=grain(n,lie,dice);
-    vec2 on=p.xz-keyWay.xz*(p.y/keyWay.y);
-    bool falls=texture(plateMap,on/4.2+.5).g<.5;
-    float level=falls?${(table + 0.006).toFixed(3)}:.004;
-    float high=p.y-level;
-    p=vec3(p.x-keyWay.x*high/keyWay.y,level,p.z-keyWay.z*high/keyWay.y);
-    size=.0095*(1.+2.6*min(1.,high));
-    alpha=.62/(1.+7.*min(1.,high)*min(1.,high)+2.*high);
+    // On the plate, however it is held, or else on the floor.
+    vec3 o=(unhold*vec4(p,1.)).xyz,d=mat3(unhold)*keyWay;
+    float high=(o.y-.004)/max(.05,d.y);
+    vec3 on=o-d*high;
+    float weak=.62;
+    if(o.y<-.02||d.y<.05||textureLod(plateMap,on.xz/4.2+.5,0.).g<.5){
+      high=(p.y+${(-table - 0.006).toFixed(3)})/keyWay.y;
+      p-=keyWay*high;
+      // What lies flat on the plate is lost in the shadow of the plate.
+      weak=o.y<-.02?.5:.4*smoothstep(.08,.35,o.y);
+    }else p=(hold*vec4(on,1.)).xyz;
+    high=max(0.,high*.5);
+    size=.0062*(1.+3.6*min(1.,high));
+    alpha=weak/(1.+7.*min(1.,high)*min(1.,high)+2.*high);
   `,
     {
       points: true,
@@ -602,15 +719,16 @@ function grains(w) {
     /* glsl */ `
     vec3 n;vec4 lie;float dice;
     p=grain(n,lie,dice);
-    size=.0066*(.8+.5*fract(dice*5.3));
-    vec3 pale=mix(vec3(1.,.86,.62),dye[2],.3);
-    vec3 tone=mix(pale,mix(dye[2],dye[1],smoothstep(.25,.7,lie.z)),smoothstep(.05,.45,lie.z)*.85);
-    tone=mix(tone,dye[0]*1.3+vec3(.1,.05,.03),smoothstep(.72,1.,lie.z)*.8);
-    tone=mix(tone,vec3(1.,.7,.36),.7*sat(-4.*lie.z));
-    tone=mix(tone,vec3(.62,.2,.055),sat(-lie.z));
-    tone*=.72+.5*fract(dice*91.7);
+    size=.0043*(.8+.5*fract(dice*5.3))*mix(.52,1.,smoothstep(1.,4.6,distance(p,cameraPosition)));
+    // Gold: pale where the pen pressed, bronze in the hollows.
+    vec3 tone=mix(vec3(1.,.47,.12),dye[2],.3);
+    tone=mix(tone,vec3(1.,.74,.4),smoothstep(.1,.8,lie.z));
+    tone=mix(tone,vec3(.74,.31,.075),sat(-lie.z));
+    tone*=.7+.55*fract(dice*91.7);
     float lam=dot(n,keyWay);
-    paint=tone*lie.w*(vec3(1.25,1.1,.92)*(.2+.95*sat(lam*.9+.1)));
+    paint=tone*lie.w*(vec3(1.85,1.6,1.3)*sat(lam*.95+.05)+vec3(.13,.1,.09)+dye[0]*.25);
+    // Every grain glows a little when the plate is loud.
+    paint+=tone*(.05+.1*ring.z+.08*go.z);
     // Quartz: here and there one flashes, more of them with the high notes.
     alpha=step(.985,fract(dice*37.+.13*floor(clock*5.+dice*9.)))*(.5+3.*beat(9+int(dice*3.)));
   `,
@@ -624,7 +742,7 @@ function grains(w) {
     if(r2>1.)discard;
     vec3 n=vec3(st.x,-st.y,sqrt(1.-r2));
     float lit=max(0.,dot(n,keyEye));
-    vec3 c=paint*(.3+.95*lit)+paint*.16*n.y+vec3(1.,.95,.85)*alpha*smoothstep(.55,.0,r2);
+    vec3 c=paint*(.34+1.*lit)+paint*.16*n.y+vec3(1.,.95,.85)*alpha*smoothstep(.55,.0,r2);
     gl_FragColor=vec4(c,1.);
   `,
     },
@@ -720,10 +838,11 @@ function bow(w) {
     p.yz=turn(bow.y)*p.yz;
     facing=normalize(normal);facing.yz=turn(bow.y)*facing.yz;
     p+=vec3(.1,${(top + 0.012).toFixed(3)}+(1.-in_)*1.4,0.);
+    p=(hold*vec4(p,1.)).xyz;facing=mat3(hold)*facing;
     if(bow.z<=0.)p=vec3(0.,0.,99.);
   `,
     {
-      code: 'uniform vec4 bow;varying vec3 facing;',
+      code: 'uniform vec4 bow;uniform mat4 hold;varying vec3 facing;',
       fragmentCode: 'varying vec3 facing;' + varnish,
       fragment: /* glsl */ `
     int part=int(st.y+.5);

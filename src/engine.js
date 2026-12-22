@@ -1,3 +1,4 @@
+import { gradual } from './gradual.js';
 import * as T from 'three';
 import {
   Parts,
@@ -179,7 +180,7 @@ function locomotive(w, parent, detailed) {
   const link = new Parts(w);
   for (const s of [-1, 1]) link.box(steel, 0.415, 0, 0.677 * s, 0.838, 0.052, 0.05);
   const piston = link.bake(parent);
-  plume(w, parent, 1.307, 2.381, 0, { period: 3.81, count: 232, wind: 5.61, size: 1.2 });
+  plume(w, parent, 1.307, 2.381, 0, { period: 3.81, count: 232, wind: 5.61, size: 1.2 }).name = 'Smoke';
   return (distance) => {
     rotate(distance);
     pilot(distance);
@@ -379,11 +380,12 @@ function paintShop(root) {
   };
 }
 // Local +X is forward. Distances are in track units; no frame-count motion.
-export function train(w, { detailed = true } = {}) {
+export const train = gradual(function* (w, { detailed = true } = {}) {
   const root = new T.Group();
   root.name = 'Midwinter Express';
   w.scene.add(root);
   const drivers = [locomotive(w, root, detailed)];
+  yield;
   const list = [
     [-3.73, evergreen, 'tender'],
     [-6.995, enamel, 'cabin'],
@@ -392,7 +394,8 @@ export function train(w, { detailed = true } = {}) {
     [-18.705, 0x164e60, 'cabin'],
   ];
   const runningGear = [];
-  const cars = list.map(([x, finish, kind], i) => {
+  const cars = [];
+  for (const [i, [x, finish, kind]] of list.entries()) {
     const car = new T.Group();
     car.name = kind + '-' + i;
     root.add(car);
@@ -402,10 +405,12 @@ export function train(w, { detailed = true } = {}) {
     root.add(gear);
     gear.position.x = x;
     drivers.push(coach(w, car, gear, i + 1, finish, kind));
-    return car;
-  });
+    cars.push(car);
+    yield;
+  }
   const loads = cargo(w, cars[3]);
   const roof = observation(w, cars[1]);
+  yield;
   const paint = paintShop(root);
   let last = -1;
   const positions = [0, 1, 2, 3, 4];
@@ -435,4 +440,4 @@ export function train(w, { detailed = true } = {}) {
       }
     },
   };
-}
+});

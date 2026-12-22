@@ -1,3 +1,4 @@
+import { gradual } from './gradual.js';
 import { bloom } from './lighting.js';
 import { contacts } from './shadows.js';
 import { world } from './world.js';
@@ -36,7 +37,7 @@ const { sin, cos } = Math;
 const sides = [-1, 1];
 const mark = -0.992;
 
-function room(w, b) {
+function* room(w, b) {
   const rng = b.random;
   // Narrow old floorboards with irregular joints and a woven red rug.
   b.box(0x1d1020, 0, -0.13, 1.43, 28, 0.153, 7.2);
@@ -60,6 +61,7 @@ function room(w, b) {
     b.box(knit(0x9a3825), x, 0.026, 2.24, 0.42, 0.008, 0.42, [0, 0.793, 0]);
     b.box(knit(0x641223), x, 0.031, 2.24, 0.34, 0.008, 0.34, [0, 0.793, 0]);
   }
+  yield;
   // The windows are physical openings into another snowy layer of the scene.
   const panel = (x, width) => {
     b.box(0x7c282a, x, 3.62, -1.881, width, 5.931, 0.214);
@@ -78,6 +80,7 @@ function room(w, b) {
   for (const y of [0.14, 0.817, 1.081, 4.95, 5.277]) b.box(beam, 0, y, -1.621, 18, 0.161, 0.286);
   for (let j = -23; j <= 23; j++) b.box(beam, j * 0.363, 0.496, -1.731, 0.075, 0.844, 0.101);
   for (const s of sides) {
+    yield;
     b.at(4.69 * s, 2.968, -1.719, null, () => {
       for (const j of sides) {
         b.box(beam, j * 1.342, 0, 0, 0.222, 4.061, 0.431);
@@ -257,8 +260,8 @@ function shelf(w, mark) {
   };
 }
 
-export function hearth(models, seed, _showTitle, edition) {
-  const w = world(models, {
+export const hearth = gradual(function* (models, seed, _showTitle, edition) {
+  const w = yield* world.steps(models, {
     seed,
     fields: { village: 2, frost: 48, veil: 8, flame: 16, kindle: 4, draft: 4 },
     sky: 0x765967,
@@ -278,14 +281,18 @@ export function hearth(models, seed, _showTitle, edition) {
     moon: [-0.416, 0.133, -1],
     radius: 0.032,
   });
-  peaks(w, { z: -36, h: 9.21, seed: seed ^ 567 });
+  yield;
+  yield* peaks.steps(w, { z: -36, h: 9.21, seed: seed ^ 567 });
   b.ball(snow, 0, -1.79, -13.924, 29, 2.392, 12.47, null, 32);
   forest(b, -33, 33, -19.8, -0.05, 61, 2.79, 8.95, 3);
+  yield;
   forest(b, -22, 22, -11, 0, 19, 2.57, 5.69, 2);
+  yield;
   for (const s of sides) {
     fir(b, 7.31 * s, 0.098, -5.928, 5.46, { detail: 1, festive: s === 1 });
     chalet(b, 9.44 * s, 0.09, -10.982, 1.128, -0.19 * s, { fancy: false });
   }
+  yield;
   snowfall(w, {
     follow: false,
     count: 5931,
@@ -294,14 +301,21 @@ export function hearth(models, seed, _showTitle, edition) {
     speed: 0.731,
     size: 1.25,
   });
-  room(w, b);
-  const flames = mantel(w, b, mark);
+  yield;
+  yield* room(w, b);
+  yield;
+  const flames = yield* mantel.steps(w, b, mark);
+  yield;
   presents(w, b);
+  yield;
   cocoa(w, b);
-  const dream = catDream(w, flames);
-  const face = dozing(w, 0.081, 1.916, 0.137);
+  yield;
+  const dream = yield* catDream.steps(w, flames);
+  yield;
+  const face = yield* dozing.steps(w, 0.081, 1.916, 0.137);
+  yield;
   if (edition?.name === 'musicbox') nightcap(w, face);
-  b.bake();
+  yield* b.baking();
   contacts(w, [
     [0.086, 0.054, 2.025, 1.66, 1.051, 0.89, 0.148],
     [0.263, 0.05, 2.526, 1.331, 1.243, 0.576, 0.17],
@@ -377,4 +391,4 @@ export function hearth(models, seed, _showTitle, edition) {
     w.exposure = 0.844 - 0.046 * f;
   });
   return w;
-}
+});

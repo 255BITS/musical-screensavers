@@ -158,7 +158,6 @@ function coach(d, id, colors, plan) {
 export function express(nets, seed) {
   const route = random(seed ^ 0x5de41);
   const bridge = sheet(span, 136, viaduct);
-  const smoke = samples(nets.draft, 49, seed ^ 617);
   const sparks = samples(nets.kindle, 59, seed ^ 459);
   let start, length, shift, entering, kept, motion, sign, plan, consist, cars, engine, last;
   return {
@@ -209,7 +208,7 @@ export function express(nets, seed) {
         shift = kept - pan;
         kept = null;
       }
-      return { nose, distance, sign, pan: pan + shift, over: nose > width / 2 + 1150 };
+      return { nose, distance, sign, funnel: sign * (nose + 43), pan: pan + shift, over: nose > width / 2 + 1150 };
     },
     draw(d, air, { nose, distance, pan }, t) {
       const { c, rect, line, spot, oval, polygon, gradient } = d;
@@ -223,18 +222,6 @@ export function express(nets, seed) {
       c.scale(sign, 1);
       c.translate(nose, 0);
       const { swell, shine } = air;
-      for (let i = 0; i < smoke.length; i++) {
-        const f = smoke[i];
-        const u = wrap(distance / 512 + i / smoke.length, 1);
-        const x = 43 - 517 * u + u * f[1] * 72 + 19 * air.stroke.part(1, u, f[4]) * sin(7 * u);
-        const y =
-          -175 -
-          (189 + 42 * air.stroke.at(0, u) + 21 * air.stroke.part(2, u, f[3])) * Math.sqrt(u) +
-          u * (36 * f[3] + 24 * sin(t + 2.1 * f[0]));
-        const r = 13 + u * (48 + 17 * f[7]);
-        c.globalAlpha = (1 - u) * 0.286;
-        oval(x, y, r * 1.2, r, '#cbd5e2');
-      }
       c.globalAlpha = 1;
       for (let i = 0; i < cars.length; i++) {
         c.save();

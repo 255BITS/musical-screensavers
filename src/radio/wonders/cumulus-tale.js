@@ -1,352 +1,435 @@
-import { mix, shuffled, smooth } from '../../random.js';
-import { herd } from './cumulus-herd.js';
+import { clamp, mix, smooth } from '../../random.js';
+import { herd, stand } from './cumulus-flock.js';
 import { seeds } from './cumulus-meadow.js';
 
-// A fold is drawn through its points, four short lines from one to the next.
-const curves = new Map();
-function curve(line) {
-  if (curves.has(line)) return curves.get(line);
-  const at = (i) => line[Math.max(0, Math.min(line.length - 1, i))];
-  const row = [];
-  for (let i = 0; i < line.length - 1; i++)
-    for (let k = 0; k < 4; k++) {
-      const t = k / 4;
-      row.push(
-        [0, 1].map((j) => {
-          const [a, b, c, d] = [at(i - 1)[j], at(i)[j], at(i + 1)[j], at(i + 2)[j]];
-          return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
-        }),
-      );
+// What happens on the hill. Sheep let go of the grass and are clouds, the black
+// one is the storm, a cloud comes down and grazes, and the dog brings the sky home.
+const { sin, cos, PI, min, max, abs, sign, exp } = Math;
+// Across the picture up the hill, and away from us.
+const lawn = [
+  [0.4, -5.5],
+  [1.2, -6.2],
+  [1.06, -9.3],
+  [-0.4, -7.9],
+  [1.62, -8.6],
+  [0.74, -8.9],
+  [-0.86, -6.4],
+  [-0.1, -8.9],
+  [-1.3, -5.6],
+  [0.8, -7.4],
+  [-0.45, -5.6],
+  [-0.62, -8.6],
+];
+// Across, up, away and how large, all as seen on the picture. A flock that goes
+// on to the horizon.
+const pasture = [
+  [0.98, 0.56, -9, 0.42],
+  [-0.05, 0.63, -10, 0.36],
+  [-1.12, 0.6, -9, 0.42],
+  [0.42, 0.42, -11, 0.29],
+  [-0.52, 0.4, -11, 0.31],
+  [1.38, 0.27, -12, 0.25],
+  [-1.4, 0.3, -12, 0.25],
+  [0.02, 0.2, -12.5, 0.2],
+  [0.82, 0.12, -13, 0.17],
+  [-0.86, 0.14, -13, 0.18],
+  [0.34, 0.03, -13.4, 0.13],
+  [1.3, -0.01, -13.6, 0.12],
+  [-0.3, 0.06, -13.4, 0.13],
+];
+const lying = 0.98;
+
+export function tale(w, { flock, ground, hand, still, omen }) {
+  const { rng, uniforms: u, meter, design } = w,
+    { beasts, giant } = flock;
+  const [hero, black] = beasts;
+  const onHill = ([a, z]) => {
+    const x = (-hand * a * (4 - z)) / 4;
+    return { at: [x, ground(x, z) + stand * lying, z], size: lying };
+  };
+  const inSky = ([x, y, z, wide]) => {
+    const d = (4 - z) / 4;
+    return { at: [x * hand * d, y * d, z], size: wide * d };
+  };
+  const spots = lawn.map((s, i) =>
+    onHill([s[0] + (i ? 0.04 * design[i % 12] : 0), s[1] + (i ? 0.12 * w.sample(0)[2] : 0)]),
+  );
+  const seats = pasture.map((s) =>
+    inSky([
+      s[0] + 0.05 * w.sample(1)[0],
+      s[1] + 0.03 * w.sample(2)[1],
+      s[2],
+      s[3] * (1 + 0.1 * w.sample(1)[2]),
+    ]),
+  );
+  const free = new Set(spots.map((_, i) => i)),
+    open = new Set(seats.map((_, i) => i));
+  const take = (set, i) => {
+    if (i === undefined || !set.has(i)) i = [...set][Math.floor(rng() * set.size)];
+    set.delete(i);
+    return i;
+  };
+  const leave = (b) => {
+    if (b.spot >= 0) free.add(b.spot);
+    if (b.seat >= 0) open.add(b.seat);
+    b.spot = b.seat = -1;
+  };
+  beasts.forEach((b, i) => {
+    b.spot = b.seat = -1;
+    b.face = null;
+    b.side = rng() < 0.5 ? 0 : PI;
+    b.yaw = (b.side || 1e-3) + 0.5 * (rng() - 0.5);
+    b.t = 0;
+    if (i < 9) {
+      b.spot = take(free, i);
+      Object.assign(b, { mode: 'graze', k: 0, at: [...spots[b.spot].at], size: lying });
+    } else {
+      b.seat = take(open, i === 9 ? 1 : i === 10 ? 4 : undefined);
+      Object.assign(b, { mode: 'sky', k: 1, at: [...seats[b.seat].at], size: seats[b.seat].size });
     }
-  row.push(line[line.length - 1]);
-  curves.set(line, row);
-  return row;
-}
-
-// What the clouds do. One large cloud is an animal most of the time, does
-// something, and is a cloud again. A guest comes out of what it did. Every step
-// has a time after which it waits for a beat, and a time when it goes anyway.
-export function tale(w, { sky, figure, pile, omen, hand, still }) {
-  const { rng, design, uniforms: u, meter } = w;
-  const [hero, guest, ...idle] = sky.clouds;
-  const home = [0.24, 0.86];
-  let clock = 0,
-    age = 0,
-    act = -1,
-    steps = [],
-    beat = 0,
-    lead = 0,
-    last = -9,
-    lift = home[0],
-    count = 0;
-
-  // Idle clouds: three seats around the edge that drift and come back.
-  idle.forEach((cloud, i) => {
-    cloud.start(pile(cloud, 1.1));
-    Object.assign(cloud.seat, {
-      x: [-1.28, 1.24, 0.62 * hand][i] + 0.12 * design[i],
-      y: [-0.2, -0.26, -0.4][i] + 0.04 * design[i + 4],
-      z: -0.2 - 0.1 * i,
-      scale: [0.36, 0.4, 0.27][i] * (1 + 0.1 * design[i + 7]),
-      dir: rng() < 0.5 ? -1 : 1,
-    });
-    cloud.home = [cloud.seat.x, cloud.seat.y];
   });
-  hero.start(pile(hero));
-  Object.assign(hero.seat, { x: -0.1 * hand, y: home[0], scale: home[1], dir: design[1] > 0 ? 1 : -1 });
-  guest.start(pile(guest, 1.2));
-  Object.assign(guest.seat, { x: 1.24 * hand, y: 0.68, z: 0.12, scale: 0.24 });
+  // The first one looks toward the sun and a little at us.
+  hero.side = hand > 0 ? 0 : PI;
+  hero.yaw = hand > 0 ? -0.42 : PI + 0.42;
 
-  // Where a rabbit can sit: on the idle clouds and on the back of the hero.
-  const perch = (k) => {
-    if (k === 0) {
-      const [x, y] = hero.at(...(hero.shape.back ?? [0, 0.3]));
-      return { x, y: y + 0.1 };
-    }
-    const { seat } = idle[k - 1];
-    return { x: seat.x, y: seat.y + 0.72 * seat.scale };
-  };
-  const hop = { on: false, at: 0, to: 0, from: null, t: 9, wait: 0, left: 0 };
-  const visit = (x, y, size, hops) => {
-    Object.assign(hop, {
-      on: true,
-      from: { x, y },
+  const go = (b, mode, to, long) => {
+    Object.assign(b, {
+      mode,
       t: 0,
-      to: 1 + Math.floor(3 * rng()),
-      wait: 0,
-      left: hops,
+      long,
+      from: [...b.at],
+      first: b.size,
+      was: b.k,
+      to: to.at,
+      last: to.size,
     });
-    guest.size = size;
+  };
+  const lift = (b) => {
+    leave(b);
+    b.seat = take(open, b === hero ? 0 : undefined);
+    go(b, 'rise', seats[b.seat], still ? 10 : 7.6);
+  };
+  const land = (b, spot, long = 7.5) => {
+    leave(b);
+    b.spot = take(free, spot);
+    go(b, 'fall', spots[b.spot], long);
   };
 
-  const turnInto = (name, seconds) => hero.become(name ? figure(name, hero) : pile(hero), seconds);
-  const burst = (n, x, y, dx, dy, wide, size, warm = 0) => {
-    for (let i = 0; i < n; i++) {
-      const a = (rng() - 0.5) * wide,
-        v = 0.55 + 0.6 * rng();
-      sky.puff(
-        x,
-        y,
-        (dx * Math.cos(a) - dy * Math.sin(a)) * v,
-        (dx * Math.sin(a) + dy * Math.cos(a)) * v,
-        size * (0.6 + 0.7 * rng()),
-        warm,
-      );
-    }
-  };
-  // The blow of a whale: up, and over to both sides.
-  let fountain = null;
-  const blow = (dt) => {
-    fountain.left -= dt;
-    const { cloud, size, left } = fountain;
-    const [x, y] = cloud.at(fountain.x, fountain.y);
-    for (const side of [-1, 1]) {
-      const v = cloud.seat.scale * (0.75 + 0.35 * rng());
-      sky.puff(
-        x,
-        y,
-        side * v * (0.5 + 0.3 * rng()),
-        2.1 * v,
-        size * (0.6 + rng()),
-        0,
-        1.9 * cloud.seat.scale,
-      );
-    }
-    if (left <= 0) fountain = null;
-  };
-  // [earliest, latest, what]. The first ones of an act are never late.
+  const dog = { on: false, x: 0, z: -5, speed: 0, way: 0, dir: -hand, bark: 0, sit: 0, goal: 0 };
+  let age = 0,
+    round = 0,
+    steps = [],
+    shot = 'close',
+    star = hero,
+    lead = 9,
+    wind = 0,
+    flash = 0,
+    dark = 9,
+    raining = 0,
+    wet = 0,
+    clock = 0,
+    begun = 0,
+    giants = 0,
+    caught = 0,
+    seenBy = 0;
+  const calm = (list) => list.filter((b) => b !== black);
+  const grazing = () => calm(beasts).filter((b) => b.mode === 'graze');
+  const flying = () => calm(beasts).filter((b) => b.mode === 'sky');
+  const pick = (list) => list[Math.floor(rng() * list.length)];
+  const inView = (b) => abs(b.at[0] / (4 - b.at[2])) * 4;
+
   const acts = {
-    whale: () => [
-      [0, 0, () => turnInto('whale', 3.4)],
-      [
-        5.6,
-        7.6,
-        () => {
-          const [x, y] = hero.at(...hero.shape.blow);
-          guest.seat.x = x;
-          guest.seat.y = y;
-          guest.show = 0;
-          guest.become(pile(guest, 1.3), 0.1);
-          fountain = { left: 1.7, x: 0.42, y: 0.4, cloud: hero, size: 0.045 };
-        },
-      ],
-      [
-        6.6,
-        8.6,
-        () => {
-          guest.show = 1;
-          guest.seat.scale = 0.22;
-          guest.size = 0.27;
-          guest.rise = 1.6;
-        },
-      ],
-      [8.8, 10, () => guest.become(figure('rabbit', guest), 1.7)],
-      [11, 13, () => visit(guest.seat.x, guest.seat.y, 0.34, 5)],
-      [17.5, 19.5, () => turnInto(null, 2.6)],
-      [20.4, 21, null],
-    ],
-    elephant: () => [
-      [0, 0, () => turnInto('elephant', 3.4)],
-      [6, 8, () => (hero.lift = 1)],
-      ...[6.9, 7.7, 8.5, 9.3].map((t, i) => [
+    lift: () => [
+      [0, 0, () => ((shot = 'close'), (star = round ? pick(grazing()) : hero), (star.head.goal = 1))],
+      [round ? 2.6 : 0.5, round ? 3.4 : 1, () => (star.head.goal = 0)],
+      [round ? 3.6 : 1.3, round ? 4.4 : 2, () => lift(star)],
+      [round ? 7 : 4.6, round ? 8 : 5.6, () => (shot = 'follow')],
+      ...[7.4, 8.4, 9.4, 10.6, 11.8].map((t, i) => [
         t,
-        t + 1.4,
+        t + 0.8,
         () => {
-          const [x, y] = hero.at(...hero.shape.blow);
-          burst(9, x, y, 0.55 * hero.seat.dir, 0.8, 0.7, 0.042 + 0.006 * i);
+          if (!i) shot = 'wide';
+          const list = grazing();
+          if (list.length > 2) lift(pick(list));
         },
       ]),
-      [11.4, 12.8, () => (hero.lift = 0)],
-      [15.5, 17.5, () => turnInto(null, 2.6)],
-      [18.4, 19, null],
+      [16.6, 17.4, null],
     ],
-    cat: () => [
-      [0, 0, () => turnInto('cat', 3.2)],
-      // It snores small clouds.
-      ...[4.4, 5.5, 6.6].map((t) => [
-        t,
-        t + 0.9,
-        () => {
-          const [x, y] = hero.at(0.86, -0.2);
-          burst(3, x, y, 0.2 * hero.seat.dir, 0.36, 0.3, 0.032);
-        },
-      ]),
-      [8, 10, () => turnInto('stretch', 1.9)],
-      [12.6, 14, () => turnInto('cat', 1.7)],
-      [18, 20, () => turnInto(null, 2.6)],
-      [20.8, 21.4, null],
-    ],
-    dragon: () => [
-      [0, 0, () => turnInto('dragon', 3.4)],
-      ...[6.4, 9.4].flatMap((t) => [
-        [t, t + 1.6, () => (hero.lift = 1)],
-        ...[0.35, 0.6, 0.85, 1.1, 1.35].map((d) => [
-          t + d,
-          t + 1.6 + d,
-          () => {
-            const [x, y] = hero.at(...hero.shape.blow);
-            burst(7, x, y, 1.15 * hero.seat.dir, -0.12, 0.4, 0.052, 1);
-          },
-        ]),
-        [t + 2, t + 3.6, () => (hero.lift = 0)],
-      ]),
-      [15.5, 17.5, () => turnInto(null, 2.6)],
-      [18.4, 19, null],
-    ],
-    ship: () => [
-      [0, 0, () => turnInto('ship', 3.4)],
+    storm: () => [
       [
-        4.6,
-        5.6,
+        0,
+        0.6,
         () => {
-          hop.on = false;
-          guest.become(figure('whale', guest), 1.8);
-          guest.swim = 0;
-          guest.size = 0.44;
+          shot = 'wide';
+          leave(black);
+          const d = 1.9;
+          go(black, 'rise', { at: [-hand * 0.34 * d, 0.39 * d, 4 - 4 * d], size: 1.75 }, 5.6);
         },
       ],
+      [2.6, 3.2, () => (shot = 'rain')],
+      [4.6, 5.4, () => (raining = 1)],
       [
-        9.4,
+        13.4,
+        14.4,
+        () => {
+          raining = 0;
+          black.seat = take(open);
+          go(black, 'rise', seats[black.seat], 7);
+        },
+      ],
+      [15.6, 16.4, null],
+    ],
+    home: () => [
+      [
+        0,
+        0.6,
+        () => {
+          const list = flying();
+          // The one that is easiest to follow.
+          list.sort((a, b) => b.size - a.size + 0.6 * (inView(a) - inView(b)));
+          star = list[0] ?? hero;
+          land(star, 0, 8.2);
+          shot = 'land';
+        },
+      ],
+      [11, 11.8, null],
+    ],
+    dog: () => [
+      [
+        0,
+        0.6,
+        () => {
+          shot = 'dog';
+          Object.assign(dog, { on: true, x: hand * 5.6, dir: -hand, goal: -hand * 1.7, speed: 0, sit: 0 });
+          for (const b of flying()) Object.assign(b, { mode: 'run', t: 0, back: [...b.at] });
+        },
+      ],
+      ...[5.2, 5.9, 6.6, 7.3, 8].map((t, i) => [
+        t,
+        t + 0.7,
+        () => {
+          dog.bark = 1;
+          const list = beasts.filter((b) => b.mode === 'run');
+          if (!i) shot = 'wide';
+          if (list.length && grazing().length < 9) land(pick(list), undefined, 5.4);
+        },
+      ]),
+      [
         11,
+        12,
         () => {
-          fountain = { left: 1.6, x: 0.42, y: 0.4, cloud: guest, size: 0.028 };
+          for (const b of beasts.filter((x) => x.mode === 'run'))
+            go(b, 'rise', { at: b.back, size: seats[b.seat].size }, 5);
+          dog.goal = -hand * 9;
         },
       ],
-      [
-        17,
-        19,
-        () => {
-          turnInto(null, 2.6);
-          guest.become(pile(guest, 1.2), 2.2);
-          guest.swim = -1;
-          guest.size = 0.24;
-        },
-      ],
-      [20, 20.6, null],
+      [15.4, 16.2, null],
     ],
   };
-  // The first is always one that reads at a glance.
-  const opening = ['whale', 'elephant', 'cat'][
-    Math.floor(2.999 * Math.abs(Math.sin(5 * design[0] + 3 * design[8] + rng())))
-  ];
-  const order = [
-    opening,
-    ...shuffled(
-      Object.keys(acts).filter((k) => k !== opening),
-      rng,
-    ),
-  ];
-  guest.swim = -1;
-  guest.size = 0.24;
-
+  const middle = rng() < 0.5 ? ['storm', 'home'] : ['home', 'storm'];
+  let order = ['lift', ...middle, 'dog'],
+    act = -1;
   const next = () => {
-    act = (act + 1) % order.length;
+    act++;
+    if (act === order.length) {
+      act = 0;
+      round++;
+      order = ['lift', order[2], order[1], 'dog'];
+    }
+    // The storm needs its sheep on the ground, or it comes out of the sky.
     age = 0;
-    count = 0;
     steps = acts[order[act]]();
-    hero.lift = 0;
   };
 
-  let giants = 0;
-  const giant = { x: 0, y: 0.2, z: 0, scale: 1.12, dir: 1, turn: 0 };
-  const kite = { x: 1.3 * -hand, y: 0.42, vx: 0, vy: 0, lean: 0 };
-  const taps = [0, 0];
-  let launched = 0;
+  const ease = (a, b, x) => smooth(a, b, x);
+  const move = (b, dt) => {
+    b.t += dt;
+    b.stretch *= exp(-dt * 5);
+    b.steps += dt * (3 + 5 * b.run);
+    const sway = still ? 0.4 : 1;
+    const { head } = b;
+    head.wait -= dt;
+    if (head.wait < 0 && b.mode === 'graze' && !(b === star && order[act] === 'lift' && age < 3)) {
+      head.goal = head.goal > 0.5 && rng() < 0.4 ? 0 : 1;
+      head.wait = 2.4 + 4 * rng();
+      head.look = 0.9 * (rng() - 0.35) * (b.side ? 1 : -1);
+    }
+    if (b.mode === 'graze') {
+      b.k = 0;
+      b.hill = 1;
+    } else if (b.mode === 'rise') {
+      const a = min(1, b.t / b.long);
+      const across = ease(0.2, 1, a),
+        up = ease(b.was > 0.5 ? 0 : 0.05, 1, a);
+      b.at[0] = mix(b.from[0], b.to[0], across) + 0.12 * sin(2.2 * b.t + b.phase) * sin(PI * a);
+      b.at[1] = mix(b.from[1], b.to[1], up) - (b.was < 0.5 ? 0.09 * sin(PI * smooth(0, 0.09, a)) : 0);
+      b.at[2] = mix(b.from[2], b.to[2], across);
+      b.k = mix(b.was, 1, ease(0.16, 0.84, a));
+      b.size = mix(b.first, b.last, ease(0.12, 1, a));
+      b.hill = a < 0.42 && b.was < 0.5 ? 1 : 0;
+      head.goal = 0;
+      head.look = 0.55 * (b.side ? 1 : -1);
+      b.run += ((a < 0.6 ? 0.7 : 0) - b.run) * dt * 3;
+      if (a >= 1) Object.assign(b, { mode: b.seat >= 0 ? 'sky' : 'hang', base: [...b.at], t: 0 });
+    } else if (b.mode === 'fall') {
+      const a = min(1, b.t / b.long);
+      const across = ease(0, 0.8, a),
+        down = ease(0.02, 1, a) ** 1.15;
+      b.at[0] = mix(b.from[0], b.to[0], across) + 0.1 * sin(2 * b.t) * sin(PI * a);
+      b.at[1] = mix(b.from[1], b.to[1], down) + 0.45 * sin(PI * a) * (1 - a);
+      b.at[2] = mix(b.from[2], b.to[2], across);
+      b.k = mix(b.was, 0, ease(0.22, 0.74, a));
+      b.size = mix(b.first, b.last, ease(0.05, 0.82, a));
+      b.hill = a > 0.5 ? 1 : 0;
+      b.run += ((a > 0.3 && a < 0.92 ? 0.8 : 0) - b.run) * dt * 4;
+      head.goal = a < 0.9 ? 0.35 : 0;
+      if (a >= 1) {
+        Object.assign(b, { mode: 'graze', t: 0, stretch: 0.16 });
+        head.goal = 0;
+        head.wait = 1.1;
+        head.look = 0.8 * (b.side ? 1 : -1);
+      }
+    } else if (b.mode === 'run') {
+      // They gallop ahead of the dog, on cloud legs.
+      const d = (4 - b.at[2]) / 4,
+        lane = (b.i * 0.618) % 1,
+        dogAt = (dog.x / (4 - dog.z)) * 4;
+      const gx = dog.dir * min(dog.dir * dogAt + 0.3 + 0.95 * lane, 1.2 - 0.85 * ((b.i * 0.382) % 1)) * d,
+        gy = (0.1 + 0.5 * ((b.i * 0.755) % 1)) * d;
+      const pull = min(1, dt * 1.5) * smooth(0, 1.5, b.t),
+        before = b.at[0];
+      b.at[0] += (gx - b.at[0]) * pull;
+      b.at[1] += (gy + 0.13 * d * abs(sin(b.steps)) - b.at[1]) * min(1, dt * 3) * smooth(0, 1.5, b.t);
+      b.k += (0.2 - b.k) * dt * 2;
+      b.run += (clamp(abs(b.at[0] - before) / dt / 1.6, 0.25, 1) - b.run) * dt * 4;
+      b.side = (b.at[0] > before ? 0 : PI) || 0;
+      b.hill = 0;
+      head.goal = 0;
+      head.look = 0.3 * (b.side ? 1 : -1);
+    } else {
+      const { base = (b.base = [...b.at]) } = b,
+        s = 1 - exp(-0.5 * b.t);
+      b.k += (1 - b.k) * dt;
+      b.hill = 0;
+      b.run *= exp(-dt * 3);
+      b.at[0] = base[0] + 0.14 * s * sway * sin(0.21 * b.t + b.phase) - 0.14 * s * sway * sin(b.phase);
+      b.at[1] = base[1] + 0.07 * s * sway * sin(0.37 * b.t);
+    }
+    const goal = (b.side || 1e-3) + (b.side ? 0.32 : -0.32) * (b.i % 3 ? 1 : 1.6);
+    if (b.mode !== 'graze' || b !== hero) b.yaw += (goal - b.yaw) * min(1, dt * 2.5);
+    head.low += (head.goal - head.low) * min(1, dt * 2.6);
+    head.turn += ((head.goal > 0.5 ? 0 : head.look) - head.turn) * min(1, dt * 2.4);
+  };
+
+  const kite = { x: 1.3 * -hand, y: 0.42, vx: 0, vy: 0, lean: 0 },
+    taps = [0, 0];
+  let beats = 0;
+  const seen = ([x, y, z]) => [(4 * x) / (4 - z), (4 * y) / (4 - z)];
+  const camera = { x: 0, y: 0, f: 1, set: false };
 
   w.simulations.push((dt, air) => {
     clock += dt;
     lead += dt;
-    beat *= Math.exp(-dt * 4.2);
+    dark += dt;
+    flash *= exp(-dt * 5.5);
     u.thump.value.z += dt;
     const punch = meter.response.punch[0];
     if (air.justBeat) {
-      beat = Math.min(1, 0.55 + punch * 0.6);
-      if (lead > 0.9) {
-        // A swelling runs through the clouds from the middle of the largest.
-        u.thump.value.set(hero.seat.x - 0.5 * hero.seat.dir, hero.seat.y - 0.3, 0, 0.5 + 0.6 * punch);
+      beats++;
+      if (lead > 0.8) {
+        const at = pick(beasts).at;
+        u.thump.value.set(at[0], at[1], 0, 0.5 + 0.6 * punch);
         lead = 0;
       }
-      count++;
-      taps[launched % 2] = 1;
-      launched++;
-      const f = u.fluff.value[launched % seeds];
+      taps[beats % 2] = 1;
+      if (raining && dark > 1.1) {
+        flash = 0.8 + 0.5 * punch;
+        dark = 0;
+      }
+      const f = u.fluff.value[beats % seeds];
       if (f.z < 0 || f.z > 11)
         f.set((rng() < 0.5 ? -1 : 1) * (0.5 + 1.1 * rng()), -0.7 + 0.24 * rng(), 0, rng());
     }
     for (const f of u.fluff.value) if (f.z >= 0) f.z += dt;
-    for (let i = 0; i < 2; i++) taps[i] *= Math.exp(-dt * 5);
-    u.toes.value.set(still ? 0 : taps[0], still ? 0 : taps[1], meter.response.mass[1], 0.42 * -hand);
 
     const rare = omen.value.x;
-    if (act < 0 && clock > 0.7) next();
-    if (rare <= 0 && act >= 0) {
+    if (act < 0) next();
+    if (rare <= 0) {
       age += dt;
       while (steps.length && age > steps[0][0] && (air.justBeat || age > steps[0][1])) {
         // A step that had to wait makes the later ones wait as long.
-        const [begin, , what] = steps.shift();
-        const late = age - begin;
+        const [begin, , what] = steps.shift(),
+          late = age - begin;
         for (const s of steps) {
           s[0] += late;
           s[1] += late;
         }
-        if (!what) next();
-        else what();
+        if (what) what();
+        else next();
       }
     }
-    // The hero drifts with the wind, always about the middle.
-    const s = hero.seat;
-    s.x += (0.13 * Math.sin(0.09 * clock + design[2]) - 0.08 * hand - s.x) * dt * 0.4;
-    const [high, size] = hero.shape.seat ?? home;
-    lift += (high - lift) * dt * 1.2;
-    s.scale += (size - s.scale) * dt * 1.2;
-    s.y = lift + 0.018 * Math.sin(0.5 * clock);
-    s.turn = still
-      ? 0
-      : hero.shape === herd.ship
-        ? 0.055 * Math.sin(1.1 * clock)
-        : 0.025 * Math.sin(0.4 * clock);
-    hero.act += ((hero.lift ?? 0) - hero.act) * dt * 3.2;
-    idle.forEach((cloud, i) => {
-      cloud.seat.x = cloud.home[0] + 0.09 * Math.sin(0.05 * clock + 2 * i);
-      // They make room for the whale under the ship.
-      const deep = cloud.home[1] - (guest.swim >= 0 ? 0.3 : 0);
-      cloud.seat.y += (deep - cloud.seat.y) * dt * 0.7;
-      cloud.seat.squash += (-cloud.seat.squash * 60 - (cloud.push ?? 0) * 9) * dt * 0.12;
-      cloud.seat.squash = Math.max(-0.2, cloud.seat.squash);
-    });
-    company(dt, air);
-    if (fountain) blow(dt);
+    for (const b of beasts) move(b, dt);
 
-    // The set piece.
+    // Rain.
+    const pour = raining && rare <= 0 ? 1 : 0;
+    u.storm.value.w += (pour - u.storm.value.w) * dt * 1.8;
+    u.storm.value.x = black.at[0];
+    u.storm.value.y = black.at[1];
+    u.storm.value.z = black.at[2];
+    wet += (pour ? 0.13 : -0.012) * dt;
+    u.wet.value = wet = clamp(wet);
+
+    // The dog runs, stops and barks at the sky.
+    if (dog.on) {
+      const rest = dog.goal - dog.x,
+        want = sign(rest) * min(2.9, 2.2 * abs(rest));
+      dog.speed += (want - dog.speed) * dt * 4;
+      dog.x += dog.speed * dt;
+      dog.way += dog.speed * dt;
+      if (abs(dog.speed) > 0.4) dog.dir = sign(dog.speed);
+      dog.sit += ((abs(dog.speed) < 0.5 ? 1 : 0) - dog.sit) * dt * 4;
+      dog.bark *= exp(-dt * 6);
+      if (abs(dog.x) > 8.5) dog.on = false;
+    }
+
+    // All of them are one.
     if (omen.value.z > giants) {
       giants = omen.value.z;
-      giant.dir = giants % 2 ? hero.seat.dir : -hero.seat.dir;
-      giant.x = -1.0 * giant.dir;
-      sky.gather(herd.whale, w.models.nets[herd.whale.figure], giant);
-      last = clock;
+      begun = clock;
+      raining = 0;
+      giant.at = [hand * 0.45, 0.72, -11.2];
+      giant.size = 3.9;
+      giant.yaw = hand > 0 ? PI + 0.4 : -0.4;
+      giant.turn = 0.55 * hand;
+      flock.gather();
+      shot = 'giant';
     }
-    if (sky.giant) {
-      const t = Math.max(0, clock - last);
-      sky.giant.q = rare;
-      giant.x = giant.dir * (-0.95 + 0.115 * t);
-      giant.y = 0.2 + 0.05 * Math.sin(0.5 * t);
-      giant.turn = giant.dir * 0.05 * Math.sin(0.5 * t + 1);
-      if (omen.value.y < 0) {
-        sky.giant = null;
-        steps = [];
-        turnInto(null, 2);
-        guest.become(pile(guest), 2);
-        hop.on = false;
-        age = 0;
-        steps = [[2.2, 3, null]];
-      }
+    giant.show = rare;
+    for (const b of beasts) b.grounded = b.hill > 0;
+    if (rare > 0) {
+      const t = clock - begun - 1.4,
+        turn = hand > 0 ? 1 : -1;
+      // It looks at us, bends down over the hill, takes the kite and shows it to us.
+      const low = smooth(5.6, 7.8, t) * (1 - smooth(10.6, 12.8, t)),
+        look = smooth(3, 4.4, t) * (1 - smooth(5.4, 6.8, t)) + smooth(11.6, 13.4, t);
+      giant.low += (low - giant.low) * dt * 3;
+      giant.turn += (turn * mix(mix(0.55, 0.4, low), 1, look) - giant.turn) * dt * 2.2;
+      giant.chew += ((air.justBeat ? 1 : 0) * (t > 8 ? 8 : 0) - 4 * giant.chew) * dt;
+      giant.perk += ((air.justBeat ? 7 : 0) + 1.2 * look - 4 * giant.perk) * dt;
+      giant.made = smooth(0.72, 1, rare);
+      seenBy = look;
+      caught += ((t > 8.4 && t < 17.4 ? 1 : 0) - caught) * dt * 3;
+    } else {
+      caught *= exp(-dt * 2);
+      giant.made = seenBy = 0;
+      if (shot === 'giant') shot = 'wide';
     }
-    sky.step(dt, still ? 0.4 * clock : clock, beat);
+    flock.fill(clock);
 
     // The kite pulls at its string and dances on the beats.
-    const gust = 0.12 * Math.sin(0.7 * clock) + 0.07 * Math.sin(1.9 * clock + 1);
-    kite.vx += ((-hand * 1.34 + gust - kite.x) * 5 - 1.6 * kite.vx) * dt;
-    kite.vy += ((0.5 + 0.1 * Math.sin(1.1 * clock) - kite.y) * 5 - 1.6 * kite.vy) * dt;
+    const gust = 0.12 * sin(0.7 * clock) + 0.07 * sin(1.9 * clock + 1);
+    kite.vx += ((-hand * 1.38 + gust - kite.x) * 5 - 1.6 * kite.vx) * dt;
+    kite.vy += ((0.5 + 0.1 * sin(1.1 * clock) - kite.y) * 5 - 1.6 * kite.vy) * dt;
     if (air.justBeat) {
       kite.vx += (rng() - 0.5) * 0.5;
       kite.vy += 0.14 + 0.2 * punch;
@@ -354,115 +437,69 @@ export function tale(w, { sky, figure, pile, omen, hand, still }) {
     kite.x += kite.vx * dt;
     kite.y += kite.vy * dt;
     kite.lean += (-1.1 * kite.vx + hand * 0.25 - kite.lean) * dt * 5;
-    u.kite.value.set(kite.x, kite.y, kite.lean, 0.085);
+    const [mx, my] = seen(flock.crown(0.24, -0.14, 0));
+    u.kite.value.set(
+      mix(kite.x, mx, caught),
+      mix(kite.y, my - 0.03, caught),
+      kite.lean + 1.2 * hand * caught,
+      0.085,
+    );
+
+    // Our toes tap, and curl up in the rain and under that look.
+    for (let i = 0; i < 2; i++) taps[i] *= exp(-dt * 5);
+    u.toes.value.x = still ? 0 : taps[0];
+    u.toes.value.y = still ? 0 : taps[1];
+    u.toes.value.z += (max(u.storm.value.w, 0.8 * seenBy) - u.toes.value.z) * dt * 2.5;
+    u.toes.value.w = 0.42 * -hand;
+
+    // Where we look.
+    let x = 0,
+      y = 0,
+      f = 1;
+    if (!still) {
+      const [sx, sy] = seen(star.at);
+      if (shot === 'close') [x, y, f] = [sx + 0.12 * hand, sy + 0.23, 0.38];
+      else if (shot === 'follow') [x, y, f] = [sx, sy + 0.02, 0.56];
+      else if (shot === 'land')
+        [x, y, f] = [
+          sx,
+          sy + mix(0.05, 0.23, smooth(4, 8, star.t + (star.mode === 'graze' ? 9 : 0))),
+          mix(0.62, 0.36, smooth(3, 9, star.t + (star.mode === 'graze' ? 9 : 0))),
+        ];
+      else if (shot === 'dog') [x, y, f] = [(0.6 * 4 * dog.x) / (4 - dog.z), 0.12, 0.78];
+      else if (shot === 'rain') [x, y, f] = [-hand * 0.12, -0.04, 0.96];
+      else if (shot === 'giant') [x, y, f] = [-hand * 0.02, 0.02, 0.98];
+    }
+    const room = max(0, 1 - f);
+    x = clamp(x, -1.78 * room - 0.08, 1.78 * room + 0.08);
+    y = clamp(y, -room - 0.02, 0.7);
+    const k = camera.set ? 1 - exp(-dt * (shot === 'follow' || shot === 'land' ? 2.6 : 1.25)) : 1;
+    camera.set = true;
+    camera.vx = mix(camera.vx ?? x, x, k);
+    camera.vy = mix(camera.vy ?? y, y, k);
+    camera.vf = mix(camera.vf ?? f, f, k);
+    const soft = 1 - exp(-dt * 3);
+    camera.lx = camera.x;
+    camera.ly = camera.y;
+    camera.lf = camera.f;
+    camera.x = clock < 0.2 ? x : mix(camera.x, camera.vx, soft);
+    camera.y = clock < 0.2 ? y : mix(camera.y, camera.vy, soft);
+    camera.f = clock < 0.2 ? f : mix(camera.f, camera.vf, soft);
+    wind += dt;
   });
-
-  // The guest: a puff that rises, a rabbit that hops, a whale under the ship.
-  function company(dt, air) {
-    const { seat } = guest;
-    seat.scale += (guest.size - seat.scale) * dt * 0.8;
-    if (guest.rise > 0) {
-      guest.rise -= dt;
-      seat.y += (0.74 - seat.y) * dt * 1.8;
-      seat.x += dt * 0.08 * hero.seat.dir;
-    }
-    if (hop.on) {
-      hop.t += dt;
-      const flight = 0.95;
-      const goal = perch(hop.to);
-      if (hop.t < flight) {
-        const k = hop.t / flight,
-          high = 0.22 + 0.25 * Math.abs(goal.x - hop.from.x);
-        seat.x = mix(hop.from.x, goal.x, k);
-        seat.y = mix(hop.from.y, goal.y, k) + 4 * high * k * (1 - k);
-        seat.dir = goal.x >= hop.from.x ? 1 : -1;
-        seat.turn = seat.dir * mix(0.55, -0.5, k);
-        seat.squash = 0;
-      } else {
-        if (hop.wait === 0) {
-          // It lands: the cloud under it gives, the rabbit is a rabbit again.
-          guest.become(figure('rabbit', guest), 0.4);
-          seat.squash = 0.34;
-          if (hop.to > 0) idle[hop.to - 1].seat.squash = 0.3;
-        }
-        hop.wait += dt;
-        seat.x = goal.x;
-        seat.y = goal.y;
-        seat.turn *= Math.exp(-dt * 9);
-        seat.squash *= Math.exp(-dt * 5);
-        if (hop.wait > 1.5 && (air.justBeat || hop.wait > 2.6)) {
-          if (hop.left-- <= 0) {
-            hop.on = false;
-            guest.become(pile(guest, 1.2), 2);
-            guest.size = 0.24;
-          } else {
-            const to = [0, 1, 2, 3].filter((k) => k !== hop.to);
-            Object.assign(hop, {
-              from: { x: seat.x, y: seat.y },
-              t: 0,
-              wait: 0,
-              to: to[Math.floor(3 * rng())],
-            });
-            guest.become(figure('leap', guest), 0.32);
-          }
-        }
-      }
-    } else if (guest.swim >= 0) {
-      // Under the ship from behind, then up, and the ship rides on its back.
-      guest.swim += dt;
-      const t = guest.swim,
-        d = hero.seat.dir;
-      const gx = hero.seat.x + d * mix(1.35, 0.5, smooth(1, 9, t)),
-        gy = mix(-0.55, -0.3, smooth(0.5, 5, t)) + 0.04 * Math.sin(1.1 * t);
-      seat.x += (gx - seat.x) * dt * 1.6;
-      seat.y += (gy - seat.y) * dt * 1.6;
-      seat.dir = -d;
-      seat.turn = 0.08 * Math.sin(1.1 * t);
-    } else {
-      seat.turn *= Math.exp(-dt * 2);
-      if (!(guest.rise > 0) && guest.shape !== herd.rabbit) {
-        seat.x += (1.28 * hand - seat.x) * dt * 0.12;
-        seat.y += (0.7 - seat.y) * dt * 0.12;
-      }
-    }
-  }
-
-  // Eyes and folds follow their figures.
-  const shut = [0, 0];
+  flock.fill(0);
   return {
-    show(t) {
-      let e = 0,
-        f = 0;
-      const { eyes, folds, foldInk } = u;
-      const list = sky.giant?.q > 0.55 ? [sky.giant] : [hero, guest];
-      // A face fades out with the old figure and in with the new one.
-      const faces = list.flatMap((cloud) => [
-        [cloud, cloud.to, cloud.parts, smooth(0.62, 0.95, cloud.q)],
-        [cloud, cloud.from, cloud.old, cloud.old ? smooth(0.3, 0.05, cloud.q) : 0],
-      ]);
-      for (const [cloud, figure, joints, clear] of faces) {
-        const sure = clear * cloud.show;
-        if (sure <= 0) continue;
-        const { shape } = figure,
-          { seat } = cloud;
-        const wink = Math.abs(((0.23 * t + shut[0] + 0.37 * e) % 1) - 0.5) < 0.012 ? 0.1 : 1;
-        for (const [x, y, r, part] of shape.eyes ?? []) {
-          if (e > 3) break;
-          const [a, b] = cloud.at(x, y, part, figure, joints);
-          eyes.value[e++].set(a, b, r * seat.scale * sure, wink);
-        }
-        for (const line of shape.folds ?? []) {
-          const row = curve(line);
-          for (let i = 1; i < row.length && f < 24; i++) {
-            const [a, b] = cloud.at(...row[i - 1], null, figure),
-              [c, d] = cloud.at(...row[i], null, figure);
-            folds.value[f].set(a, b, c, d);
-            foldInk.value[f++].set(0.02 * seat.scale, 0.78 * sure);
-          }
-        }
-      }
-      while (e < 4) eyes.value[e++].set(9, 9, 0, 1);
-      while (f < 24) foldInk.value[f++].set(1, 0);
+    dog,
+    camera,
+    view(fraction) {
+      const { x, y, f, lx = x, ly = y, lf = f } = camera,
+        s = still ? 0 : 1;
+      const at = [mix(lx, x, fraction), mix(ly, y, fraction)],
+        eye = [0.16 * s * sin(0.13 * wind), 0.03 * s * cos(0.17 * wind), 4];
+      return { eye, aim: [at[0], at[1], 0], half: mix(lf, f, fraction) };
+    },
+    get flash() {
+      return [...black.at, flash];
     },
   };
 }

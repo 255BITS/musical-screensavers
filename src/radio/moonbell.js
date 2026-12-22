@@ -1,264 +1,160 @@
 import * as T from 'three';
-import { studio, sheet, scatter, additive } from './stage.js';
-import { uniform } from '../world.js';
-import { mix, smooth } from '../random.js';
-import { water, normals } from './ocean.js';
-import { omens } from './dream.js';
-import { rowsOf } from './subject.js';
+import { studio, batch, scatter, additive } from './stage.js';
+import { normals } from './ocean.js';
 import { gradual } from '../gradual.js';
-import { Dancer, figure, maiden } from './moonbell-dancer.js';
+import { golden, ring, scarf, solo, veil } from './moonbell-cast.js';
+import { Tale } from './moonbell-tale.js';
+import { figure, maiden } from './moonbell-dancer.js';
+import { sea } from './moonbell-sea.js';
 
-// One moon jelly. Its bell is a gown, and a dancer rises out of its crown and
-// waltzes. Then the outer veil of the gown closes round her into a globe, the
-// moon, and she dances in it through all its phases, until it opens as a jelly. On a rare night all the other
-// jellies come and dance in a ring around her.
-const plan = [
-  ['jelly', 6],
-  ['gown', 21],
-  ['moon', 12],
-];
-function acts(w) {
-  const u = w.uniforms;
-  omens(w, { rest: 40, first: 17, rise: 4, hold: 13, fall: 4.5 });
-  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const dancer = new Dancer(w.design[8] < 0 ? -1 : 1);
-  Object.assign(u, {
-    form: uniform(new T.Vector4(0, 0, 0, 9)),
-    whirl: uniform(new T.Vector4()),
-    phase: uniform(0),
-    joints: uniform(dancer.points),
-    carriage: uniform(new T.Vector2()),
-  });
-  const now = { gown: 0, moon: 0, corps: 0, flare: 0, twist: 0, beat: 9, sky: 0 };
-  const last = { ...now };
-  const play = { act: 0, age: 0 };
-  const toward = (key, goal, rate) => {
-    now[key] += Math.max(-rate, Math.min(rate, goal - now[key]));
-  };
-  w.simulations.push((dt, air) => {
-    Object.assign(last, now);
-    play.age += dt;
-    now.beat = air.justBeat && now.beat > 0.5 ? 0 : now.beat + dt;
-    if (!now.beat) last.beat = 0;
-    const { x: rare, y: since } = u.omen.value;
-    const called = since >= 0;
-    let [act, least] = plan[play.act];
-    // The ring needs somebody in the middle.
-    if (called && act !== 'gown') {
-      play.act = 1;
-      play.age = 0;
-      act = 'gown';
-    }
-    if (!called && (play.age > least + 3 || (play.age > least && air.justBeat))) {
-      play.act = (play.act + 1) % plan.length;
-      play.age = 0;
-      [act] = plan[play.act];
-      if (act === 'gown') dancer.begin();
-    }
-    const pace = dt / (still ? 6 : 3.8);
-    toward('gown', act === 'jelly' ? 0 : 1, pace);
-    toward('moon', act === 'moon' ? 1 : 0, pace * 0.8);
-    now.corps = rare;
-    now.sky = act === 'moon' || now.moon > 0 ? now.sky + dt : 0;
-    dancer.step(dt, air.justBeat, air.level, still);
-    const flying = Math.max(dancer.lift, smooth(0.5, 4.4, Math.abs(dancer.rate)));
-    now.flare += (flying - now.flare) * -Math.expm1(-dt * 3.2);
-    now.twist += (0.17 * dancer.rate - now.twist) * -Math.expm1(-dt * 2.6);
-  });
-  return {
-    show(fraction) {
-      const at = (key) => mix(last[key], now[key], fraction);
-      const ease = (x) => smooth(0, 1, x);
-      u.form.value.set(ease(at('gown')), ease(at('moon')), ease(at('corps')), at('beat'));
-      const angle = dancer.pose(fraction);
-      u.whirl.value.set(angle, at('flare'), at('twist'), 0);
-      u.carriage.value.set(
-        dancer.now[36],
-        0.16 * Math.sin(0.9 * w.time) + 0.1 * dancer.now[0] + 0.1 * dancer.now[9],
-      );
-      u.phase.value = at('sky');
-    },
-  };
+// One moon jelly. Its bell is a gown, and a dancer of light rises out of its
+// crown. A golden jelly comes down to be her parasol, then swims up behind her
+// and is the moon she dances in front of. On a rare night all the others dance
+// round her. Her bell widens until its rim lies in their hands, and out of that
+// enormous jelly she rises once more, in a gown that fourteen dancers carry.
+
+// The shape of a bell, a gown and a full moon, and how each animal carries it.
+// Crown up: x and z across, y the axis.
+const bellGLSL = /* glsl */ `
+uniform vec4 seats[${solo + 1}],tilts[${solo + 1}],moods[${solo + 1}];
+uniform vec4 acts,glow; // parasol, moon, formation, grand
+uniform float struck;
+int who;
+float gown,moon,flex,breath,size,seat;
+vec4 mood;
+vec3 center,tilt;
+int crew(float first,int i){return int(first+.5)+i;}
+void animal(int n){
+  who=n;
+  readFields(24+who*61);
+  seat=.381*float(who);
+  mood=moods[who];
+  center=seats[who].xyz;size=seats[who].w;
+  tilt=tilts[who].xyz;gown=tilts[who].w;
+  moon=who==${golden}?acts.y:0.;
+  breath=mood.z;
+  flex=.5+.5*cos(breath+.34*sin(breath));
 }
-
-const moonGLSL = /* glsl */ `
-varying vec2 silk;
-varying vec3 globe_;
-uniform float phase;
-// Gray seas, bright craters with rays, and a shadow that goes over it all.
-vec3 moonlight(vec3 q,vec3 n,vec3 v){
-  // We look at the far wall of the globe, as if it were the near side of a moon.
-  n=normalize(vec3(q.xy,abs(q.z)));
-  vec3 m=n;
-  m.xz=turn(.05*phase)*m.xz;
-  vec2 p=m.xy*2.1+m.z*vec2(.7,-.4);
-  float seas=smoothstep(.45,.56,fbm(p*1.15+3.1)+.14*fbm(p*6.));
-  float grain=fbm(p*17.)-.5;
-  float light=1.05-.68*seas+.3*grain;
-  float relief=0.;
-  for(int i=0;i<16;i++){
-    float k=float(i),z=1.-2.*(k+.5)/16.,s=sqrt(1.-z*z),t=2.39996*k+1.3;
-    vec3 c=vec3(s*cos(t),z,s*sin(t));
-    float size=.05+.13*pow(fract(k*.618),3.);
-    float d=length(m-c)/size;
-    if(d<5.){
-      float a=atan(dot(m-c,normalize(cross(c,vec3(.1,1.,.2)))),m.y-c.y);
-      light+=.26*bell(3.*(d-1.))-.16*smoothstep(1.,.6,d);
-      light+=.16*step(.12,size)*smoothstep(5.,1.,d)*smoothstep(.9,1.5,d)*pow(.5+.5*sin(11.*a+k),4.);
-      relief+=(d-1.)*bell(2.4*(d-1.))*.4;
-    }
-  }
-  // From a thin crescent to the full moon and on to the other side.
-  float turned=mix(-2.75,1.9,smoothstep(0.,15.,phase));
-  vec3 sun=normalize(vec3(sin(turned),.22,cos(turned)));
-  float day=smoothstep(-.06,.3,dot(n,sun)+relief*.12+.07*grain);
-  vec3 c=mix(vec3(1.,.95,.84),vec3(.8,.9,1.),seas)*light*day*(.82+.18*lightLevel.x);
-  float rim=pow(1.-n.z,3.);
-  return c*.5+dye[0]*.012*(1.-day)+dye[1]*rim*(.1+.3*day);
+vec3 turned(vec3 p){
+  p.xz=turn(-tilt.z)*p.xz;
+  p.yz=turn(tilt.x)*p.yz;
+  p.xy=turn(tilt.y)*p.xy;
+  return p;
+}
+vec3 place(vec3 p){return center+size*turned(p);}
+// The rim rolls up on one side of a scallop and down on the other. The threads
+// sample the same deformed edge.
+float foldPhase(float a){
+  return 8.*a+.48*breath+.83*strain().z;
+}
+float edgeR(float a){
+  return 1.+.031*sin(foldPhase(a))+.014*cos(16.*a+breath)+.009*sin(37.*a-.87*swift);
+}
+float span(float q){return 1.-q*q*(.131*flex+.062*punch.x);}
+vec3 shell(float a,float u){
+  float r=sin(u*1.68)*span(u)*mix(1.,edgeR(a),u*u);
+  // Dish in from crown to scalloped rim, by the note that reaches it.
+  vec4 squeeze=excitationAt(0.,u*.59);
+  float drawIn=.124*shareOf(squeeze,seat)+.054*squeeze.r;
+  r*=1.-drawIn*u;
+  float h=(.48+.164*flex+.08*punch.x+drawIn)*cos(1.68*u);
+  h+=.046*u*u*sin(foldPhase(a)-.05*breath)+.021*sin(5.*a+swift)*u;
+  vec3 bell_=vec3(r*cos(a),h,r*sin(a));
+  if(gown<=0.&&moon<=0.)return bell_;
+  // The gown falls from the waist in folds. In a turn it flies out, and its hem
+  // comes after.
+  float full=mix(.8,1.13,mood.x),long_=mix(1.02,.56,mood.x);
+  full*=1.+.05*(1.-flex);
+  float b=a+mood.y*u*u;
+  float pleat=sin(9.*b+1.3*sin(3.*b+.6*swift))+.45*sin(17.*b-swift);
+  float dome=sin(1.5*u);
+  float g=.066+(full-.066)*mix(.24*smoothstep(0.,.2,u)+.76*pow(u,1.35),dome,.55);
+  g*=1.+(.085-.03*mood.x)*pleat*smoothstep(.05,.8,u);
+  float fall=-long_*mix(.12*u+.88*pow(u,mix(1.05,1.5,mood.x)),(1.-cos(1.45*u))/.88,.6);
+  fall+=-.05*sin(4.*b-2.2*swift)*u*u+.03*pleat*u*u;
+  // Each dancer of the ring holds up her own scallop of the great hem.
+  if(who==${solo})fall-=.045*acts.w*u*u*u*u*cos(${ring}.*(b-tilt.z)+${(0.1 * ring).toFixed(1)}*swift);
+  vec3 dress=vec3(g*cos(b),fall+.03,g*sin(b));
+  // The moon is the bell, blown up until it is round.
+  float c=1.8*u;
+  vec3 full_=vec3(sin(c)*cos(a),cos(c),sin(c)*sin(a));
+  return mix(mix(bell_,dress,gown),full_,moon);
+}
+// A ring of light runs from the crown to the hem on every beat.
+float stroke(float u){return bell(6.*(u-1.1*struck))*exp(-1.3*struck);}
+vec3 coat(float k){
+  if(who==${golden})return mix(vec3(1.,.4,.1),vec3(1.,.78,.36),k);
+  if(who==${solo})return mix(dye[0],dye[1],k);
+  // The ring is the setting of the stone: of one color, and dimmer than she is.
+  return mix(mix(dye[who%3],dye[(who+1)%3],.4*k)*1.1,mix(dye[0],dye[1],.3+.6*k)*.85,acts.z);
 }
 `;
 
-export const moonbell = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'moonbell', { bloom: 0.133, exposure: 0.91 });
-  w.palette([0x3067ef, 0x36f7e7, 0xff9977], [0x6043f8, 0x33ffe1, 0xff9d56], [0x1d76f7, 0xec98ff, 0xff5c7e]);
-  water(w, true, true);
-  const u = w.uniforms;
-  const scene = acts(w);
-  const parts = yield* maiden();
-  yield;
+const moonGLSL = /* glsl */ `
+varying vec3 silk,nn,globe_;
+flat varying int cast_;
+uniform vec4 acts,glow;
+uniform float struck;
+uniform vec4 seats[${solo + 1}];
+// The moon by its four seas, which are the four rings of the jelly.
+vec3 moonlight(vec3 m){
+  vec2 p=m.xz*1.02;
+  float wash_=fbm(p*2.3+3.1);
+  vec2 q=abs(turn(.42)*p)-.31;
+  float rough=fbm(p*7.)-.5;
+  float rings=smoothstep(.15,.03,abs(length(q)-.17-.3*(wash_-.5))+.22*rough);
+  float seas=max(rings*(.55+.6*wash_),smoothstep(.55,.68,wash_)*.6);
+  float light=1.1-.52*seas+.34*(fbm(p*13.)-.5);
+  for(int i=0;i<12;i++){
+    float k=float(i),s=sqrt((k+.4)/12.)*.93,t=2.39996*k+1.3;
+    vec2 e=p-s*vec2(cos(t),sin(t));
+    float size=.03+.075*pow(fract(k*.618),3.),d=length(e)/size;
+    if(d<6.){
+      light+=.3*bell(3.*(d-1.))*(.6+.6*e.y/max(size*d,.001))-.13*smoothstep(1.,.6,d);
+      light+=.2*step(.06,size)*smoothstep(6.,1.,d)*smoothstep(.9,1.6,d)*pow(.5+.5*sin(9.*atan(e.x,e.y)+k),4.);
+    }
+  }
+  return mix(vec3(1.,.77,.47),vec3(1.,.6,.38),.7*seas)*light;
+}
+`;
 
-  // A macro view through the bell. The four horseshoes and the radial
-  // canals are beneath the glass, with their own parallax and refraction.
-  const bellPose = /* glsl */ `
-    uniform vec4 form,whirl; // gown, moon, corps, seconds since a beat / angle, flare, twist
-    float gown,moon,petticoat;
-    float flex,breath,size,seat;
-    mat2 pitchBell,spinBell,swingBell;
-    vec3 center;
-    bool maid=false; // what stays with the dancer when the globe closes round her
-    void animal(int n){
-      readFields(24+n*61);
-      float i=float(n);
-      seat=.381*i;
-      breath=1.71*swift+.55*sin(.68*swift+2.3*A.y)+i*4.117;
-      flex=.5+.5*cos(breath+.34*sin(breath));
-      size=2.33+.29*movement.y+.16*A.w;
-      center=vec3(.87*sin(swift*.29)+.73*lens.x,.43+.29*cos(.54*swift)+.16*sin(breath),.37*C.z);
-      gown=form.x;moon=form.y;petticoat=0.;
-      float slope=.66+.42*sin(.23*swift+1.2*B.y)+.29*movement.x+.14*wash.y;
-      if(n>0){
-        size=(.71+.47*B.w+.55*fract(.186*i));
-        float a=i*2.39+.24*A.x;
-        center=vec3(cos(a)*9.74,sin(.67*a+.121*swift)*6.1,-6.-i*1.55)+1.24*F.xyz;
-        slope+=1.36*D.y;
-        // The others stay away from the moon. Once in a while they come as well,
-        // and dance in a ring around her.
-        gown=form.z;moon=0.;
-        float round_=tau*(i-1.)/6.+.32*whirl.x;
-        size*=1.-.45*form.y;
-        center=mix(center,vec3(4.3*sin(round_),-.35+.5*cos(round_)+.12*sin(2.*whirl.x+i),2.8*cos(round_)-3.3),gown);
-        size=mix(size,1.2,gown);
-      }else{
-        center=mix(center,vec3(.35*sin(.31*swift),.62+.16*sin(.62*swift),0.),gown);
-        center=mix(center,vec3(.3*sin(.2*swift),.25+.1*sin(.5*swift),0.),moon);
-        size=mix(mix(size,1.98,gown),2.25,moon);
-        if(maid&&moon>0.){
-          size=mix(1.98,1.36,moon);
-          center=mix(vec3(.35*sin(.31*swift),.62+.16*sin(.62*swift),0.),center+vec3(0.,.3,.1),moon);
-          moon=0.;
-        }
-      }
-      slope=mix(mix(slope,.5*pi-.05*sin(1.3*swift),gown),.35,moon);
-      pitchBell=turn(-slope);
-      swingBell=turn(.05*gown*sin(.8*swift+i));
-      spinBell=turn(mix(swift*.153+.65*lens.w+.7*C.y,.05*swift,moon)*(1.-gown)+whirl.x*gown);
-    }
-    // The rim rolls up on one side of a scallop and down on the
-    // other. The trailing filaments sample the same deformed edge.
-    float foldPhase(float a){
-      return 8.*a+.48*breath+.83*strain().z;
-    }
-    float edgeR(float a){
-      return 1.+.031*sin(foldPhase(a))+.014*cos(16.*a+breath)+.009*sin(37.*a-.87*swift);
-    }
-    float span(float q){return 1.-q*q*(.131*flex+.062*punch.x+.029*C.x);}
-    vec3 shell(float a,float u){
-      float r=sin(u*1.68)*span(u)*mix(1.,edgeR(a),u*u);
-      // Dish in from crown to scalloped rim. Threads sample this same
-      // shell at their roots, so a strong bass line cannot pull them off.
-      vec4 squeeze=excitationAt(0.,u*.59);
-      float drawIn=.124*shareOf(squeeze,seat)+.054*squeeze.r;
-      r*=1.-drawIn*u;
-      float z=(.48+.164*flex+.08*punch.x+drawIn)*cos(1.68*u);
-      z+=.046*u*u*sin(foldPhase(a)-.05*breath)+.021*sin(5.*a+swift)*u;
-      vec3 bell=vec3(r*cos(a),r*sin(a),z);
-      if(gown<=0.&&moon<=0.)return bell;
-      // The gown falls from the waist in folds. In a turn it flies out, and its
-      // hem comes after.
-      float full=mix(.8,1.13,whirl.y),long_=mix(1.02,.56,whirl.y);
-      full*=1.+.05*(1.-flex)-.2*petticoat*(1.-.3*u);
-      float at0=a-whirl.z*u*u;
-      float pleat=sin(9.*at0+1.3*sin(3.*at0+.6*swift))+.45*sin(17.*at0-swift);
-      float dome=sin(1.5*u);
-      float g=.08+(full-.08)*mix(.24*smoothstep(0.,.2,u)+.76*pow(u,1.35),dome,.55);
-      g*=1.+(.075-.03*whirl.y+.05*petticoat)*pleat*smoothstep(.05,.8,u);
-      float fall=-long_*mix(.12*u+.88*pow(u,mix(1.05,1.5,whirl.y)),(1.-cos(1.45*u))/.88,.6)-.035*sin(4.*at0-2.2*swift)*u*u+.02*pleat*u;
-      vec3 dress=vec3(g*cos(at0),g*sin(at0),fall+.03);
-      // The moon is the bell, closed.
-      float b=pi*u;
-      vec3 globe_=vec3(sin(b)*cos(a),sin(b)*sin(a),cos(b))*.98;
-      return mix(mix(bell,dress,gown),globe_,moon);
-    }
-    // From the frame of the dancer.
-    vec3 place(vec3 q){
-      vec3 p=vec3(q.x,-q.z,q.y);
-      p.xy=spinBell*p.xy;
-      p.yz=pitchBell*p.yz;
-      p.xy=swingBell*p.xy;
-      return center+p*size;
-    }
-    // A ring of light runs from the crown to the hem on every beat.
-    float stroke(float u){return bell(6.*(u-1.1*form.w))*exp(-1.3*form.w);}
-    vec3 orient(vec3 q){
-      q.xy=spinBell*q.xy;
-      q.yz=pitchBell*q.yz;
-      q.xy=swingBell*q.xy;
-      return center+q*size;
-    }
-  `;
-  const bellCode = bellPose;
-  const filigree = { code: bellCode, fragmentCode: normals, material: additive };
-  figure(w, bellPose, parts);
-  sheet(
-    w,
-    8,
-    192,
-    48,
-    `
-    // The last one is a petticoat under the gown.
-    maid=idx==7;
-    animal(idx%7);
-    if(maid)petticoat=1.;
+// A flat grid whose z says which animal the first one is, so one program
+// serves the few that are seen near and the many that are small.
+const cloth = (x, y, first) => {
+  const g = new T.PlaneGeometry(1, 1, x, y);
+  const { position } = g.attributes;
+  for (let i = 0; i < position.count; i++) position.setZ(i, first);
+  return g;
+};
+function bells(w) {
+  const body = /* glsl */ `
+    animal(int(position.z+.5)+idx);
     float a=tau*st.x;
-    p=orient(shell(a,st.y));
-    paint=mix(dye[0],dye[1],sat(.54+.21*C.x+.43*st.y+.21*wash.x));
-    alpha=idx%7==0?.39+.6*stroke(st.y):mix(.167,.3,gown);
-    alpha*=idx==7?(1.1+.9*form.y)*gown:1.;
-    silk=vec2(gown,moon);
-    globe_=(p-center)/size;
-  `,
-    {
-      ...filigree,
-      code: bellCode + 'varying vec2 silk;varying vec3 globe_;',
-      fragmentCode: normals + moonGLSL,
-      fragment: `
-    vec3 n=viewNormal(at);
-    vec3 v=normalize(cameraPosition-at);
+    globe_=shell(a,st.y);
+    p=place(globe_);
+    paint=coat(sat(.5+.2*C.x+.43*st.y+.2*wash.x));
+    alpha=mix(.36,who==${solo}?.62:.3,gown)+.5*stroke(st.y);
+    if(who==${golden})alpha=mix(.62,1.,moon)+.4*stroke(st.y);
+    silk=vec3(gown,moon,mood.x);
+    // Silk has to be smooth, so the soloist gets true normals.
+    nn=vec3(0.);
+    if(who==${solo}&&gown>0.){
+      float e=.012,v=min(st.y,.985);
+      vec3 o=shell(a,v);
+      nn=turned(normalize(cross(shell(a,v+e)-o,shell(a+e,v)-o)+1e-9));
+    }
+    cast_=who;
+  `;
+  const fragment = /* glsl */ `
+    vec3 n=viewNormal(at),v=normalize(cameraPosition-at);
+    if(dot(nn,nn)>.01){
+      n=normalize(mix(n,normalize(nn)*(dot(nn,v)<0.?-1.:1.),silk.x));
+    }
     float rim=pow(1.-sat(dot(n,v)),2.9);
     float a=tau*st.x,h=st.y;
+    bool gold=cast_==${golden},star=cast_==${solo};
     float band=bell(53.*(h-.962))+.37*bell(74.*(h-.926));
-    // Each canal carries color outward in counterpoint to the
-    // contraction. Keep the fast glints on the rim of the bell.
+    // Each canal carries color outward in counterpoint to the contraction.
     float pulse=sin(11.7*h-2.24*swift+inflect.z+.41*cos(8.*a));
     float radial=h*23.+.63*sin(8.*a)+.28*sin(swift*1.74+a*5.)+.174*inflect.y*pulse;
     float groove=pow(.5+.5*cos(radial*tau),5.);
@@ -270,165 +166,287 @@ export const moonbell = gradual(function* (models, seed) {
     float flecks=bell((h-.82)*33.)*pearls+groove*.074;
     float crest=bell(14.*(h-fract(.42*swift+.03*tideIn.x)))*(.33+.93*lightLevel.w);
     crest*=smoothstep(0.,.13,h)*(1.-smoothstep(.88,1.,h));
-    vec3 glow=paint*(.056+.67*rim+veins*(.73+.83*crest)+band*(.93+pearls*.54)+flecks*.56);
-    glow+=dye[1]*bell(9.*(h-.9))*(.16+.12*groove+.18*lightLevel.z);
-    glow+=dye[2]*(.31*spokes+.17*branches)*crest+.16*rim;
-    glow+=dye[1]*band*pearls*.8*glintHit.z;
-    glow=mix(glow,glow.gbr,.28*glintHit.y*sq(.5+.5*pulse));
+    vec3 cool=gold?vec3(1.,.8,.42):dye[1],hot=gold?vec3(1.,.45,.2):dye[2];
+    vec3 light=paint*(.056+.67*rim+veins*(.73+.83*crest)+band*(.93+pearls*.54)+flecks*.56);
+    light+=cool*bell(9.*(h-.9))*(.16+.12*groove+.18*lightLevel.z)*(1.-.5*silk.x);
+    light+=hot*(.31*spokes+.17*branches)*crest+.16*rim;
+    light+=cool*band*pearls*.8*glintHit.z;
     // The canals of the bell are the lace of the gown, denser at the hem.
     float hem=bell(26.*(h-.9))*pow(.5+.5*cos(72.*a+3.*sin(60.*h)),2.)+bell(60.*(h-.975));
-    glow+=silk.x*(paint*.05+dye[2]*.34*hem+dye[1]*.2*pow(.5+.5*cos(36.*a),8.)*smoothstep(.3,1.,h));
-    glow*=1.-.93*silk.y;
-    vec4 c=vec4(glow,alpha);
-    if(silk.y>0.)c+=vec4(moonlight(globe_,n,v)*silk.y,0.);
-    // The far side of the globe is the moon, the near side only glass.
-    if(silk.y>0.&&dot(globe_,v)>0.)c.rgb=mix(c.rgb,paint*(.42*rim+.02),silk.y);
-    c.a=mix(c.a,1.,silk.y);
-    gl_FragColor=c;
-  `,
-    },
-  );
-  sheet(
+    light+=silk.x*(paint*.05+hot*.4*hem+cool*.2*pow(.5+.5*cos(36.*a),8.)*smoothstep(.3,1.,h));
+    // The golden jelly lights whoever is under it.
+    if(!gold){
+      vec3 to=glow.xyz-at;
+      float warm=glow.w*(.35+.65*abs(dot(n,normalize(to))))/(.55+.13*dot(to,to));
+      light*=1.-.45*silk.x*min(1.,warm);
+      warm*=1.-.25*acts.w;
+      light+=vec3(1.,.42,.12)*warm*(.26+.6*groove+.9*veins+.6*rim+.6*band)*mix(.35,.8,silk.x);
+    }
+    float solid=.1*silk.x;
+    if(star&&silk.x>0.){
+      // The glass of the bell turns to silk: it takes the light, and stays half clear.
+      float lit=pow(sat(.2+.8*dot(n,normalize(.6*v+vec3(-.6,.7,.1)))),1.9);
+      float shine=pow(sat(dot(n,normalize(1.7*v+vec3(-.5,.8,.1)))),24.);
+      vec3 satin=paint*(.04+.34*lit)*mix(.6,1.1,h)+mix(cool,vec3(1.),.5)*.3*shine;
+      // On the rare night the golden jelly is a lantern inside.
+      satin+=acts.w*vec3(1.,.44,.12)*.85*exp(-7.*sq(h-.12))*(.35+.65*sat(dot(n,v)));
+      light=mix(light,mix(.95,.4,acts.w)*light+satin,.9*silk.x);
+      solid=mix(solid,mix(.7,.9,acts.w),silk.x);
+      // A ring of light where she comes through the crown.
+      light+=vec3(1.,.8,.62)*silk.x*(1.-silk.x)*5.*exp(-90.*h*h)*(.6+.4*sin(40.*a));
+    }
+    if(star){
+      // Before the moon her gown is smoke with a burning hem.
+      float dusk=acts.y;
+      light=mix(light,vec3(1.,.62,.3)*(.05+.8*rim+.75*band+.5*hem+.24*veins)+paint*.03,dusk);
+      solid=mix(solid,.5+.25*groove+.25*rim,dusk*silk.x);
+    }
+    float shown=alpha;
+    // The far side is gone by the time the near one hides it.
+    if(star&&dot(nn,v)>0.)shown*=1.-smoothstep(.2,.5,silk.x)+smoothstep(.58,.8,silk.x);
+    if(star)shown+=1.4*acts.w*silk.x*(1.-silk.x);
+    if(gold&&silk.y>0.){
+      vec3 face=moonlight(globe_)*(.62+.12*lightLevel.x+.16*exp(-3.*struck)*bell(3.*(h-.5-struck)));
+      light=mix(light*(1.-silk.y),face,smoothstep(.35,1.,silk.y));
+      solid=smoothstep(.45,1.,silk.y);
+      // What lies behind its edge is no part of the moon.
+      shown=mix(shown,1.,silk.y)*(1.-silk.y*step(globe_.y,-.05));
+    }
+    gl_FragColor=vec4(light*shown,solid*min(1.,shown*1.4));
+  `;
+  // Silk hides its own far folds, so its depth is drawn first. As glass it does not.
+  const solid = {
+    fragment: 'if(silk.x<.55)discard;gl_FragColor=vec4(0.);',
+    material: { colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 },
+  };
+  for (const [x, y, first, n, order, how] of [
+    [192, 48, golden, 1, -6],
+    [56, 22, 1, ring, -1],
+    [192, 48, solo, 1, -0.5, solid],
+    [192, 48, solo, 1, 0],
+  ]) {
+    const mesh = batch(w, cloth(x, y, first), 1, body, {
+      code: bellGLSL + 'varying vec3 silk,nn,globe_;flat varying int cast_;',
+      fragmentCode: normals + moonGLSL,
+      fragment,
+      order,
+      material: veil,
+      ...how,
+    });
+    mesh.geometry.instanceCount = n;
+  }
+}
+
+// The four rings under the glass of each jelly, embroidery on a gown.
+function horseshoes(w) {
+  batch(
     w,
-    28,
-    53,
-    7,
-    `
+    cloth(53, 7, 0),
+    4 * (solo + 1),
+    /* glsl */ `
     int lobe=idx%4;
-    maid=true;
     animal(idx/4);
     float theta=st.x*5.05-2.525;
     float a=.5*pi*float(lobe)+.42;
     float r=.162+st.y*.061+.017*cos(27.*theta)*sin(pi*st.y);
     vec2 h=turn(a)*vec2(.28+r*cos(theta),r*sin(theta))*span(.55);
-    float z=.357+.12*flex-.036*cos(theta)+.026*sin(st.y*pi);
-    // On the gown they are embroidery.
-    vec3 sewn=shell(atan(h.y,h.x)+whirl.z*.2,.2+.95*length(h));
-    p=orient(mix(vec3(h,z),sewn*1.02,max(smoothstep(0.,.3,gown),moon)));
+    float lifted=.357+.12*flex-.036*cos(theta)+.026*sin(st.y*pi);
+    vec3 sewn=shell(atan(h.y,h.x)-mood.y*.2,.2+.95*length(h));
+    p=place(mix(vec3(h.x,lifted,h.y),sewn*1.02,max(smoothstep(0.,.3,gown),moon)));
     paint=mix(dye[2],dye[1],.06+.36*st.y+.068*D.y);
-    alpha=(1.-.46*st.y)*(.72+.48*lightBand(lobe)+.28*lightLevel.y)*(idx<4?.61+.5*stroke(.4):.165)*(1.-moon);
+    if(who==${golden})paint=mix(vec3(1.,.36,.12),vec3(1.,.74,.4),st.y);
+    alpha=(1.-.46*st.y)*(.72+.48*lightBand(lobe)+.28*lightLevel.y);
+    alpha*=who==${golden}?.8*(1.-moon):who==${solo}?(.61+.5*stroke(.4))*(1.-.7*acts.y)*mood.w*(1.-.45*gown):.32*(1.-.6*acts.z);
   `,
     {
-      ...filigree,
-      fragment: `
+      code: bellGLSL,
+      material: additive,
+      fragment: /* glsl */ `
     float pearls=pow(.5+.5*cos(st.x*187.),4.);
     gl_FragColor=vec4(paint,alpha*(.45+.52*pearls+.43*bell(13.*(st.y-.12))));
   `,
     },
   );
-  // The central oral arms have rippled, lace-like margins. Surround them
-  // with 144 finer threads that lag the swimming stroke by their length.
-  for (const ruffles of [true, false])
-    sheet(
-      w,
-      ruffles ? 8 : 144,
-      ruffles ? 7 : 1,
-      ruffles ? 85 : 58,
-      `
-    int j=idx+${ruffles ? 0 : 8};
+}
+
+// Eight rippled arms and a fringe of threads. The arms of the golden jelly
+// twine into the stick of the parasol.
+function fringe(w) {
+  const shared = /* glsl */ `
+    animal(int(position.z+.5));
     vec4 curl=A,drift=D,current=F;
-    bool thick=j<8;
-    maid=true;
-    animal(0);
-    float a=tau*(thick?float(j)/8.:float(j-8)/144.);
-    float k=st.y;
-    float lag=breath-k*(5.7+drift.y);
-    float phase=a+k*(.95+.87*curl.y+.39*strain().y)+.18*k*sin(lag);
-    float l=thick?1.099+.22*drift.x:.54+.59*fract(id*.618)+.21*current.x;
-    float fold=sin(27.*k+3.43*a-lag);
-    float width=thick?.069*(.83+.67*k+.22*fold):.0062;
-    float side=2.*st.x-1.;
-    vec3 base=shell(a,.988);
-    if(thick)base=vec3(.175*cos(a),.175*sin(a),.25);
-    vec4 wavefront=excitationAt(thick?1.:2.,.13+.87*k);
-    float flare=shareOf(wavefront,a/tau);
-    phase+=(.47*wavefront.g+.93*flare)*smoothstep(0.,.42,k);
-    vec3 line=base;
-    line.xy+=turn(phase)*vec2(.11*flare,.061*wavefront.g)*smoothstep(0.,.42,k);
-    line.xy+=vec2(cos(phase),sin(phase))*k*(thick?.23+.038*fold:.14+.21*curl.w);
-    line.xy+=turn(phase+.4*fold)*vec2(side*width,k*.12*sin(1.2*lag+curl.z));
-    // After the rim contracts the expelled water draws the trailing
-    // threads together. The ends fan back out in the wake. Keep each
-    // root fixed to the rim, including where the next note overlaps.
-    float jet=partAt(0.,.59+.41*k,seat);
-    float wake=jet*smoothstep(0.,.39,k);
-    line.xy-=vec2(cos(a),sin(a))*wake*(thick?.073:.19)*cos(3.7*k-.81);
-    line.z+=-k*(l+.151*jet)+side*width*fold*.46;
-    if(gown>0.&&!thick){
-      // Long fringes that fly after the hem.
-      vec3 out_=vec3(normalize(base.xy+1e-5),0.);
-      vec3 fly=base+out_*k*(.14+.62*whirl.y)-vec3(0.,0.,k*(.3+.36*fract(id*.618))*(1.-.62*whirl.y))+vec3(-out_.y,out_.x,0.)*k*(-.6*whirl.z+.09*sin(5.*k-lag));
-      fly.xy+=side*width*vec2(cos(a),sin(a));
-      line=mix(line,fly,gown);
-    }
-    p=orient(line);
-    float loose=1.-gown;
-    p.x+=loose*k*(1.28*curl.z+.48*sin(4.*k+.83*lag)+.71*wash.w+.47*tideOut.x-.44);
-    p.y-=loose*k*k*(.27+.26*l);
-    float fire=bell(11.*(k-fract(swift*.43+drift.y*.11)))*falloff(k);
-    paint=mix(dye[1],dye[2],sat((thick?.31+.23*fold:.21+.67*fire)+.084*wavefront.a));
-    alpha=(thick?.165:.363)*(.77+.29*current.z+.52*lightBand(j)+.66*fire+.5*stroke(1.+k))*(1.-smoothstep(.49,1.,k))*(1.-moon)*(thick?1.-smoothstep(.1,.7,gown):1.);
-  `,
-      {
-        ...filigree,
-        fragment: `
+    float k=st.y,side=2.*st.x-1.,lag=breath-k*(5.7+drift.y);
+  `;
+  const fragment = /* glsl */ `
     float edge=pow(abs(2.*st.x-1.),3.);
     gl_FragColor=vec4(paint,alpha*(.46+.91*edge+.39*bell(13.*(st.x-.27))));
+  `;
+  const tint = /* glsl */ `
+    paint=mix(dye[1],dye[2],sat(.24+.67*fire+.084*A.a));
+    if(who==${golden})paint=mix(vec3(1.,.5,.16),vec3(1.,.8,.45),fire);
+  `;
+  for (const first of [golden, solo])
+    batch(
+      w,
+      cloth(7, 85, first),
+      8,
+      /* glsl */ `
+    ${shared}
+    float hold=who==${golden}?max(acts.x,acts.z):0.;
+    float a=tau*id/8.,phase=a+k*(.95+.87*curl.y+.39*strain().y)+.18*k*sin(lag);
+    float l=mix(1.099+.22*drift.x,.56,hold*(1.-acts.z)),fold=sin(27.*k+3.43*a-lag);
+    float width=.069*(.83+.67*k+.22*fold)*(1.-.6*hold);
+    float r=mix(.175+k*(.23+.038*fold),.175*pow(1.-k,3.)+.022,hold);
+    phase+=9.*hold*k;
+    vec3 line=vec3(r*cos(phase),.25-k*l,r*sin(phase));
+    line.xz+=turn(phase+.4*fold)*vec2(side*width,(1.-hold)*k*.12*sin(1.2*lag+curl.z));
+    line.y+=side*width*fold*.46-.42*smoothstep(0.,.5,gown);
+    p=place(line);
+    float loose=(1.-hold)*size/2.2;
+    p.x+=loose*k*(.9*curl.z+.48*sin(4.*k+.83*lag)+.71*wash.w-.3);
+    p.y-=loose*k*k*(.27+.26*l);
+    float fire=bell(11.*(k-fract(swift*.43+drift.y*.11)))*falloff(k);
+    ${tint}
+    alpha=(.17+.3*hold)*(.77+.29*current.z+.52*lightBand(idx)+.66*fire)*(1.-(1.-hold)*smoothstep(.49,1.,k))*(1.-moon);
+    // Under the gown they are what other dancers have legs for.
+    if(who==${solo})alpha*=1.-(1.-.6*smoothstep(.2,.7,mood.x))*smoothstep(.05,.6,gown);
+    alpha*=1.-acts.w;
   `,
-      },
+      { code: bellGLSL, material: additive, fragment },
     );
+  for (const [first, n] of [
+    [golden, 96],
+    [solo, 144],
+  ])
+    batch(
+      w,
+      cloth(1, 58, first),
+      n,
+      /* glsl */ `
+    ${shared}
+    float a=tau*id/${n}.,lot=fract(id*.618);
+    float phase=a+k*(.95+.87*curl.y+.39*strain().y)+.18*k*sin(lag);
+    float l=.54+.59*lot+.21*current.x;
+    bool brolly=who==${golden};
+    if(brolly)l*=1.-.62*acts.x;
+    vec3 base=shell(a,.988),line=base;
+    vec4 front=excitationAt(2.,.13+.87*k);
+    float flare=shareOf(front,a/tau);
+    phase+=(.47*front.g+.93*flare)*smoothstep(0.,.42,k);
+    line.xz+=turn(phase)*vec2(.11*flare,.061*front.g)*smoothstep(0.,.42,k);
+    line.xz+=vec2(cos(phase),sin(phase))*k*(.14+.1*sin(5.*a))*(brolly?1.-.8*acts.x:1.);
+    // After the rim contracts the expelled water draws the threads together.
+    // Each root stays on the rim.
+    float jet=partAt(0.,.59+.41*k,seat);
+    line.xz-=vec2(cos(a),sin(a))*jet*smoothstep(0.,.39,k)*.19*cos(3.7*k-.81);
+    line.y-=k*(l+.151*jet);
+    if(gown>0.){
+      // Long fringes that fly after the hem.
+      vec3 out_=normalize(vec3(base.x+1e-5,0.,base.z));
+      vec3 fly=base+out_*k*(.14+.62*mood.x)-vec3(0.,k*(.3+.36*lot)*(1.-.62*mood.x),0.)+vec3(-out_.z,0.,out_.x)*k*(.6*mood.y+.09*sin(5.*k-lag));
+      line=mix(line,fly,gown);
+    }
+    p=place(line);
+    float loose=(1.-gown)*size/2.2*(brolly?1.-.9*acts.x:1.);
+    p.x+=loose*k*(.7*curl.z+.48*sin(4.*k+.83*lag)+.71*wash.w+.2*sin(9.*a));
+    p.y-=loose*k*k*(.27+.26*l);
+    vec3 across=normalize(cross(cameraPosition-p,vec3(.2*sin(6.*k+a),-1.,.1)));
+    p+=across*side*.0062*min(size,2.6);
+    float fire=bell(11.*(k-fract(swift*.43+lot)))*falloff(k);
+    ${tint}
+    alpha=.36*(.77+.29*current.z+.52*lightBand(idx)+.66*fire+.5*stroke(1.+k))*(1.-smoothstep(.49,1.,k))*(1.-moon);
+    // In the great jelly the dancers are the fringe.
+    if(who==${solo}){alpha*=1.-.9*acts.w;paint=mix(paint,vec3(1.,.55,.24),.85*acts.y);}
+  `,
+      { code: bellGLSL, material: additive, fragment },
+    );
+}
+
+// A scarf of the same rippled stuff follows the path of her free hand.
+function veiled(w) {
+  batch(
+    w,
+    new T.PlaneGeometry(1, 1, 8, 150),
+    1,
+    /* glsl */ `
+    animal(${solo});
+    float k=st.y,s=k*${scarf - 2}.,side=2.*st.x-1.;
+    int i=int(s);
+    float f=s-float(i);
+    vec3 a=trail[max(i-1,0)],b=trail[i],c=trail[i+1],d=trail[min(i+2,${scarf - 1})];
+    p=.5*(2.*b+f*(c-a+f*(2.*a-5.*b+4.*c-d+f*(3.*(b-c)+d-a))));
+    vec3 along=normalize(.5*(c-a+f*(4.*a-10.*b+8.*c-2.*d+3.*f*(3.*(b-c)+d-a)))+vec3(0.,-.0001,0.));
+    float wave=sin(9.*k-2.1*swift);
+    vec3 across=cross(along,normalize(vec3(.4+.3*wave,.25,.8+.2*sin(4.*k+swift))));
+    // Where it runs straight at the eye it narrows to a thread and turns over.
+    float turned_=length(across);
+    across/=max(turned_,.001);
+    float wide=.3*smoothstep(.05,.65,turned_)*smoothstep(0.,.3,k)*(1.-.35*smoothstep(.6,1.,k))+.012;
+    wide*=size/1.9;
+    vec3 fold=normalize(cross(along,across));
+    p+=across*side*wide+fold*wide*(.34*sin(3.*side+11.*k-1.6*swift)+.16*sin(17.*k+2.*side+swift));
+    alpha=smoothstep(.7,1.,gown)*smoothstep(1.-.45*mood.x,.55-.4*mood.x,k);
+    // Whatever would lie between her face and the camera is clear.
+    vec3 sight=normalize(brow-cameraPosition),off=p-cameraPosition;
+    alpha*=smoothstep(.11,.27,length(off-sight*dot(off,sight))/size);
+    paint=vec3(k,side,wide);
+  `,
+    {
+      code: bellGLSL + `uniform vec3 trail[${scarf}],brow;`,
+      fragmentCode: normals + 'uniform vec4 acts,glow;uniform float struck;',
+      material: veil,
+      order: 2,
+      fragment: /* glsl */ `
+    vec3 n=viewNormal(at),v=normalize(cameraPosition-at);
+    float rim=pow(1.-sat(dot(n,v)),2.),edge=pow(abs(paint.y),9.);
+    float rib=pow(.5+.5*cos(paint.y*26.+2.*sin(9.*paint.x)),6.);
+    vec3 to=glow.xyz-at;
+    float warm=glow.w/(.6+.14*dot(to,to));
+    vec3 tint=mix(dye[2],mix(dye[2],dye[0],.55),paint.x);
+    vec3 c=tint*(.1+.5*rim+.75*edge+.2*rib+.6*bell(6.*(paint.x-.7*struck))*exp(-1.4*struck));
+    c+=vec3(1.,.55,.22)*warm*(.12+.5*rim+.5*edge);
+    c=mix(c,vec3(1.,.5,.2)*(.12+.5*rim+.7*edge),acts.y);
+    gl_FragColor=vec4(c*alpha,alpha*mix(.12+.25*rim,.55,acts.y));
+  `,
+    },
+  );
+}
+
+export const moonbell = gradual(function* (models, seed) {
+  const w = studio(models, seed, 'moonbell', { bloom: 0.13, exposure: 0.95 });
+  w.palette([0x3067ef, 0x36f7e7, 0xff8f7a], [0x6043f8, 0x4fe8ff, 0xff7fa8], [0x1d8ff7, 0xa9b8ff, 0xff6f9c]);
+  const tale = new Tale(w);
+  const parts = yield* maiden();
+  yield;
+  sea(w);
+  figure(w, bellGLSL, parts);
+  bells(w);
+  horseshoes(w);
+  yield;
+  fringe(w);
+  veiled(w);
+  // Grains flow through the canals of the gown.
   scatter(
     w,
-    3346,
-    `
-    vec4 seeds=A;
+    1800,
+    /* glsl */ `
     float x=fract(id*.23428+swift*.037),a=tau*fract(id*.71309+.004*D.x);
-    maid=true;
-    animal(0);
-    // Flow through the canals with the bell as it contracts.
+    vec4 seeds=A;
+    animal(${solo});
     x+=.496*partAt(2.,x,a/tau)*x*(1.-x);
-    p=orient(shell(a,x)*(.971+.039*seeds.x));
-    size=.023+.017*seeds.y;
-    paint=mix(dye[2],dye[1],.5+.45*seeds.w);
-    alpha=falloff(x)*(.188+.57*lightBand(idx)+.44*lightLevel.z)*(1.-moon);
+    p=place(shell(a,x)*(.971+.039*seeds.x));
+    size=.02+.015*seeds.y;
+    paint=mix(mix(dye[2],dye[1],.5+.45*seeds.w),vec3(1.,.7,.35),.8*acts.y);
+    alpha=falloff(x)*(.188+.57*lightBand(idx)+.44*lightLevel.z)*(1.-.75*acts.y);
   `,
-    { code: bellCode, points: true },
+    { code: bellGLSL, points: true },
   );
-  w.updates.push((_, fraction) => {
-    const v = w.movement.pose,
-      t = w.time;
-    scene.show(fraction);
-    const { x: gown, y: moon, z: corps } = u.form.value;
-    const near = gown * (1 - moon) * (1 - corps);
-    const far = mix(mix(9.1, 7.4, gown), 7.5, moon);
-    w.view(
-      [
-        (1.24 * Math.sin(0.19 * t) + 0.81 * v[4]) * (1 - 0.45 * gown),
-        0.38 + 0.44 * v[5] + 0.9 * corps,
-        mix(far, 9.2, corps) + 0.5 * v[6] * (1 - gown) + (0.68 - 0.4 * gown) * Math.cos(0.35 * t),
-      ],
-      [0.52 * v[7] * (1 - gown), mix(-0.28 + 0.24 * Math.sin(0.26 * t), 0.26, gown) + 0.06 * near, 0],
-      41,
-      1.17,
-    );
-  });
+  w.updates.push((_, fraction) => tale.show(fraction));
   w.hero = () => {
-    const { x: gown, y: moon } = u.form.value;
-    if (gown > 0.5 || moon > 0.5)
-      return { at: [0, moon > 0.5 ? 0.25 : 0.3, 0], radius: 2.2, turn: 0.153 * w.time };
-    const row = rowsOf(w, 24),
-      { lens, movement } = w.uniforms,
-      s = w.time;
-    const breath = 1.71 * s + 0.55 * Math.sin(0.68 * s + 2.3 * row[1]);
-    return {
-      at: [
-        0.87 * Math.sin(0.29 * s) + 0.73 * lens.value.x,
-        0.43 + 0.29 * Math.cos(0.54 * s) + 0.16 * Math.sin(breath),
-        0.37 * row[10],
-      ],
-      radius: 0.88 * (2.33 + 0.29 * movement.value.y + 0.16 * row[3]),
-      turn: 0.153 * s,
-    };
+    const { seats, acts } = w.uniforms;
+    const n = acts.value.y > 0.5 ? golden : solo;
+    const { x, y, z, w: size } = seats.value[n];
+    return { at: [x, y, z], radius: size * (n ? 0.95 : 1), turn: 0.153 * w.time };
   };
   return w;
 });

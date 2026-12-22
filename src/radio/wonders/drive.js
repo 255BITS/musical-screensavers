@@ -7,20 +7,18 @@ import { places } from './carving.js';
 // taken of the drum at the very moment the phase passes a whole number.
 const kept = 32;
 
-// One round, in seconds: the figures stand; the drum runs up until nobody can
-// see them; the flashes grow short and they are alive; and it runs down again.
+// One round, in seconds: the figures stand; the drum runs up, and the flashes
+// begin before the eye loses them; they are alive; and it runs down again.
 const round = {
-  up: 1.3,
-  fast: 4.4,
-  flash: 5.3,
-  alive: 7.3,
-  wide: 13,
-  near: 27,
-  open: 30,
-  slow: 31.2,
-  stop: 34,
+  up: 2.4,
+  fast: 5.2,
+  flash: 3,
+  alive: 5.4,
+  open: 30.4,
+  slow: 32.6,
+  stop: 33.6,
 };
-const whole = 35.2;
+export const whole = 35;
 
 export class Drive {
   constructor(rng, design, still) {
@@ -28,13 +26,15 @@ export class Drive {
     this.history = Array.from({ length: kept }, () => [0, 0]);
     this.angle = places * rng();
     this.phase = 0;
+    this.coat = 0;
     this.time = 0;
-    this.clock = still ? round.wide + 4 : 0;
+    this.clock = still ? 17 : 0;
     this.rounds = design[7] > 0.55 ? 1 : 0;
     this.rate = this.motor = 24;
     this.flow = 0;
     this.kick = 0;
     this.hush = 0;
+    this.loose = 1;
     this.sinceBeat = 0;
     this.wander = 0.012 + 0.006 * design[5];
     this.turn = design[9] * 3;
@@ -45,23 +45,13 @@ export class Drive {
     this.history[0][0] = this.phase;
     this.history[0][1] = this.angle;
   }
-  // Time for something larger: all is alive, and all of it is in view.
+  // Time for something larger: all is alive, and the drum turns evenly.
   get open() {
-    return !this.still && this.clock > round.wide && this.clock < round.near - 3;
+    return !this.still && this.clock > 9 && this.clock < 24;
   }
   // How short the flash is: 0 is an open lamp, 1 stops everything.
   get flash() {
     return smooth(round.flash, round.alive, this.clock) * (1 - smooth(round.open, round.slow, this.clock));
-  }
-  // How close the camera stands.
-  get visit() {
-    return (
-      1 - smooth(round.alive + 1.2, round.wide, this.clock) * (1 - smooth(round.near, round.open, this.clock))
-    );
-  }
-  // Which ring it visits, the horses or the birds.
-  get ring() {
-    return (this.rounds + (this.clock > round.wide ? 1 : 0)) % 2;
   }
   step(dt, air, busy) {
     this.time += dt;
@@ -73,7 +63,7 @@ export class Drive {
     this.hush = air.level < 0.045 ? this.hush + dt : 0;
     const quiet = this.hush > 1.3;
     // Without music it runs down, and stands until there is some.
-    if (quiet && this.clock > round.alive && this.clock < round.near) this.clock = round.near;
+    if (quiet && this.clock > round.alive && this.clock < round.open) this.clock = round.open;
     if (!(quiet && this.clock < 0.5) && !busy) this.clock += dt;
     if (this.clock > whole) {
       this.clock -= whole;
@@ -84,10 +74,18 @@ export class Drive {
     // slide back or forward a little.
     this.motor += (this.rate - this.motor) * -Math.expm1(-dt * 3);
     this.kick *= Math.exp(-dt * 9);
-    const slip = this.wander * Math.sin(0.37 * this.time + this.turn);
+    // While a pair is away its place must wait for it.
+    this.loose += ((busy ? 0 : 1) - this.loose) * -Math.expm1(-dt * 6);
+    // Every horse has a coat of its own. While they live, a coat belongs to a
+    // place in the room, or the colors would change with every flash.
+    if (this.flash > 0) this.coat = Math.floor(this.phase);
+    const slip = this.loose * this.wander * Math.sin(0.37 * this.time + this.turn);
     this.phase += dt * this.rate;
     this.flow = this.motor * power;
-    this.angle += dt * (this.flow * (1 + slip) + power * this.kick);
+    this.angle +=
+      dt * (mix(this.rate * power, this.flow, this.loose) * (1 + slip) + this.loose * power * this.kick);
+    // Even before it runs it drifts a little, if there is music.
+    if (!quiet) this.angle += dt * 0.35 * (1 - power);
     this.push();
   }
   // One round of the strobe, a whole gallop, is one beat of the music.
@@ -111,6 +109,7 @@ export class Drive {
     out.phase = mix(h[1][0], h[0][0], fraction);
     out.pulse = Math.floor(out.phase);
     const flash = this.flash;
+    out.coat = flash > 0 ? out.pulse : this.coat;
     out.width = Math.min(1, this.flow / 13) * (1 - flash);
     if (flash > 0) {
       let i = 0;

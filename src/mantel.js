@@ -1,3 +1,4 @@
+import { gradual } from './gradual.js';
 import {
   Parts,
   wood,
@@ -211,14 +212,18 @@ function logs(b) {
   b.glow(0, 0.514, 0.308, 1.119, 0xff6013, 0.61, -0.49);
 }
 
-export function mantel(w, b, x) {
+export const mantel = gradual(function* (w, b, x) {
   w.point(0, x, 1.153, 0.414, 0xff8227, 5.3, 6.33, 1.57);
   w.point(2, x, 1.17, -0.53, 0xff5521, 2.727, 3.414);
   w.point(3, x, 3.013, 0.533, CANDLE, 0.832, 3.241);
   const flames = fire(w, x, 0.558, 0);
+  yield;
   b.at(x, 0, 0, null, () => {
     stonework(b);
     logs(b);
+  });
+  yield;
+  b.at(x, 0, 0, null, () => {
     wreath(b, 0, 4.051, -0.079, 1.032);
     star(b, 0, 4.099, -0.178, 0.261, gold, false);
     garland(b, (u) => [4.511 * (u - 0.5), 2.766 - 0.302 * Math.abs(sin(PI * u * 3)), 0.568], 86, 0.116);
@@ -248,5 +253,5 @@ export function mantel(w, b, x) {
     }
   });
   return flames;
-}
+});
 const timberColor = wood(0x43262a);

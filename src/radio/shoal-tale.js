@@ -1,46 +1,55 @@
 import { clamp, mix, smooth } from '../random.js';
+import { SEA } from './shoal-water.js';
 
-// What happens, in order. A shark comes for a shoal of golden fish. They close
-// up into one enormous fish, and now it is the shark that runs. Caught, it turns
-// out to be a shoal as well, of silver fish. The two odd ones, a blue one among
-// the golden and an orange one among the silver, meet, and the shoals turn in
-// one wheel. The next time the shark does the chasing.
-const plan = [
-  ['school', 3.4],
-  ['hunt', 4.6],
-  ['face', 4.6],
-  ['chase', 6.6],
-  ['burst', 4],
-  ['meet', 5.4],
-  ['wheel', 13],
-  ['part', 3],
+// A man fishes over a golden shoal. When the odd blue one bites, the others
+// close up into a shark, and he is the last to see its fin. A gray one
+// comes for its share, both sharks bump noses, and both turn out to be small
+// fish. Then the two shoals carry him on their back as one whale. On the next
+// evening they try a sea monster.
+const evenings = [
+  [
+    ['calm', 4.2],
+    ['bite', 4],
+    ['rally', 4.4],
+    ['prowl', 6],
+    ['rival', 7.4],
+    ['bump', 5.4],
+    ['meet', 4.4],
+    ['carry', 13],
+    ['part', 3],
+  ],
+  [
+    ['calm', 3.4],
+    ['bite', 4],
+    ['monster', 15],
+    ['part', 4],
+  ],
 ];
 const { sin, cos, exp, PI, max, min } = Math;
-export const slots = 5;
 export const GIANT = 0,
   SHARK = 1,
   BLUE = 2,
   ORANGE = 3,
-  WHALE = 4;
-// Where the eyes are, in units of the animal.
-const eyes = [
-  [0.7, 0.105, 0.19],
-  [0.95, 0.06, 0.16],
-];
+  WHALE = 4,
+  slots = 5;
+// Where the back fin stands clear of the water.
+const prowling = SEA - 0.96;
+
+// The rest of his face and his back, when nothing calls for more.
+const rest = { peer: 0, jaw: 0, duck: 0, lids: 0.3, merry: 0.2 };
 
 export class Tale {
   constructor(rng, still) {
     this.still = still;
+    this.evening = 0;
     this.act = 0;
     this.age = 0;
-    this.round = 0;
     this.time = 0;
-    this.phase = [rng() * 6, rng() * 6];
-    this.spin = 0;
-    const animal = (x, yaw, size) => ({
+    this.phase = rng() * 6;
+    const animal = (x, y, yaw, size) => ({
       x,
-      y: 0,
-      z: 0,
+      y,
+      z: -1.1,
       yaw,
       pitch: 0,
       roll: 0,
@@ -48,26 +57,37 @@ export class Tale {
       size,
       bend: 0,
       stroke: 0,
-      speed: 1,
     });
     this.now = {
-      giant: animal(-4, 0, 3.1),
-      shark: animal(16, PI, 2.8),
-      whale: animal(-3, 0, 4.4),
+      giant: animal(-4.4, -1.4, 0, 2.6),
+      shark: animal(-17, prowling, 0, 2.6),
+      whale: animal(-3, -2, 0, 4.4),
       state: {
         gold: 0,
         apart: 0,
-        wheel: 0,
+        worm: 0,
         whale: 0,
         meet: 0,
+        nose: 0,
+        eye: 0,
+        rain: -1,
+        crown: 0,
         drift: 0,
         rush: 0,
-        spin: 0,
-        far: 11,
-        cx: 0,
-        cy: 0,
+        spout: 0,
+        nod: 0,
+        lift: 0,
+        far: 12.4,
+        cx: 0.4,
+        cy: 0.95,
+        low: 0,
+        round: 0,
+        arch: 0,
+        flown: 0,
+        climb: 0,
         beat: 9,
       },
+      man: { scare: 0, haul: 0, hat: 0, wave: 0, bent: 0, worm: 1, hook: 0.6, ...rest, pop: 0 },
     };
     this.rate = {};
     for (const [name, one] of Object.entries(this.now))
@@ -75,14 +95,23 @@ export class Tale {
     this.last = structuredClone(this.now);
     this.out = structuredClone(this.now);
     this.snap = 9;
+    // Seconds since something made him jump, and where he looks.
+    this.jolt = 9;
+    this.gaze = 'hook';
+    this.splashes = 0;
+    // Place, age and strength of the last three splashes.
+    this.swash = [0, 1, 2].map(() => ({ x: 0, y: 9, z: 0 }));
+  }
+  get name() {
+    return evenings[this.evening][this.act][0];
   }
   // When the rare event may begin.
   get idle() {
     const { name, age } = this;
-    return name === 'school' || name === 'part' || (name === 'wheel' && age > 9);
+    return name === 'calm' || name === 'part' || (name === 'carry' && age > 11);
   }
-  get name() {
-    return plan[this.act][0];
+  splash(x, strong) {
+    Object.assign(this.swash[this.splashes++ % 3], { x, y: 0, z: strong });
   }
   // Swing toward a place like something with a weight.
   toward(name, goal, pull, dt) {
@@ -93,242 +122,442 @@ export class Tale {
       now[key] += dt * rate[key];
     }
   }
-  slide(key, to, dt) {
-    const s = this.now.state;
+  slide(key, to, dt, who = 'state') {
+    const s = this.now[who];
     s[key] += clamp(to - s[key], -dt, dt);
   }
-  step(dt, air, rare, since) {
+  // Is this the step in which the act passes the given second?
+  at(second, dt) {
+    return this.passed(this.age, second, dt);
+  }
+  step(dt, air, since) {
     const { now, last } = this;
     for (const name of Object.keys(now)) Object.assign(last[name], now[name]);
-    const pace = this.still ? 0.7 : 1;
-    dt *= pace;
+    dt *= this.still ? 0.7 : 1;
     this.time += dt;
     this.age += dt;
-    const hit = air.justBeat && now.state.beat > 0.35;
-    now.state.beat = hit ? 0 : now.state.beat + dt;
+    const s = now.state;
+    const hit = air.justBeat && s.beat > 0.35;
+    s.beat = hit ? 0 : s.beat + dt;
     if (hit) last.state.beat = 0;
     this.snap = hit ? 0 : this.snap + dt;
-    const calling = since >= 0 && rare > 0;
-    const long = plan[this.act][1];
-    if (!calling && (this.age > long + 0.8 || (this.age > long && air.justBeat))) {
-      this.act = (this.act + 1) % plan.length;
-      this.age = 0;
-      if (!this.act) this.round++;
+    for (const one of this.swash) one.y += dt;
+    this.jolt += dt;
+    now.man.pop = exp(-5 * this.jolt) * sin(15 * this.jolt);
+    this.gaze = 'hook';
+    const long = evenings[this.evening][this.act][1];
+    if (since >= 0) this.breach(since * (this.still ? 0.7 : 1), dt);
+    else {
+      if (this.age > long + 0.8 || (this.age > long && air.justBeat)) {
+        this.age = 0;
+        if (++this.act === evenings[this.evening].length) {
+          this.act = 0;
+          this.evening = 1 - this.evening;
+        }
+      }
+      if (s.rain >= 0) {
+        s.rain = last.state.rain = -1;
+        s.crown = s.arch = last.state.arch = 0;
+        s.flown = last.state.flown = 0;
+      }
+      s.climb = max(0, s.climb - dt / 3);
+      this[this.name](this.age, dt);
     }
-    // After the whale everybody swims free, and it starts again.
-    if (calling && since > 1) {
-      if (this.act) this.round++;
+    now.giant.stroke += dt * (2.4 + 5 * s.rush);
+    now.shark.stroke += dt * (2.4 + 5 * s.rush);
+    now.whale.stroke += dt * 1.5;
+    s.drift += dt * (0.12 + s.rush);
+  }
+  // How far off we are, what we look at, how far below or above it we stand,
+  // and how far round to the side of his face.
+  view(far, cx, cy, dt, pull = 1.5, low = 0, round = 0) {
+    if (this.still) low = round = 0;
+    this.toward('state', { far, cx, cy, low, round }, pull, dt);
+  }
+  mood(goal, dt, pull = 5) {
+    this.toward('man', { ...rest, ...goal }, pull, dt);
+  }
+  jump() {
+    this.jolt = 0;
+  }
+  calm(age, dt) {
+    const s = this.now.state;
+    s.rush += (0.05 - s.rush) * dt * 2;
+    for (const key of ['gold', 'worm', 'whale', 'meet', 'eye', 'spout', 'nod', 'lift'])
+      this.slide(key, 0, dt / 1.4);
+    this.slide('apart', this.evening ? 2 : 0, dt);
+    this.slide('nose', smooth(1.4, 3.2, age), dt);
+    this.away(dt);
+    this.toward('giant', { x: -4.4, y: -1.6, z: -1.1, yaw: 0, pitch: 0, gape: 0, bend: 0 }, 3, dt);
+    this.mood({ scare: 0, haul: 0, hat: 0, wave: 0, bent: 0.1 * exp(-5 * this.snap), hook: 0.5 }, dt, 4);
+    this.slide('worm', 1, dt, 'man');
+    this.view(11.8, 0.5, 0.95, dt);
+  }
+  bite(age, dt) {
+    const pull = smooth(0.7, 1.4, age),
+      tug = 0.5 + 0.5 * sin(9 * age);
+    this.slide('nose', 1, dt);
+    if (age > 0.5) this.now.man.worm = 0;
+    this.slide('apart', this.evening ? 2 : 0, dt);
+    this.away(dt);
+    this.mood(
+      { haul: pull, bent: pull * (0.75 + 0.25 * tug), hook: mix(0.5, 1.75, smooth(1.2, 3.8, age)) },
+      dt,
+      7,
+    );
+    this.view(mix(11.8, 8.8, smooth(0.2, 1.6, age)), 1.4, 2.0, dt, 2);
+  }
+  // The silver ones go off to make the gray shark, out of sight.
+  away(dt) {
+    if (!this.evening)
+      this.toward('shark', { x: -17, y: prowling, z: -1.1, yaw: 0, gape: 0, bend: 0 }, 2, dt);
+  }
+  rally(age, dt) {
+    const s = this.now.state;
+    this.slide('gold', 1.6, dt / 1.9);
+    this.slide('worm', 0, dt);
+    this.toward(
+      'giant',
+      { x: -4.2, y: mix(-0.9, prowling, smooth(1.4, 3, age)), z: -1.1, yaw: 0, pitch: 0 },
+      2.4,
+      dt,
+    );
+    if (this.at(2.7, dt)) this.splash(-4.2, 0.35);
+    // The line goes slack. He looks at a bare hook, and sees nothing else.
+    const slack = smooth(1.2, 1.7, age);
+    this.mood(
+      { haul: 1 - slack, bent: 1 - slack, hook: mix(1.7, -0.5, smooth(1.4, 3, age)), lids: 0.42 },
+      dt,
+      6,
+    );
+    this.now.man.hat = 0;
+    if (age > 1.2) {
+      this.slide('nose', 0, dt / 0.8);
+      this.slide('eye', 1, dt / 1.4);
+    }
+    s.rush += (0.1 - s.rush) * dt;
+    this.view(12.6, -0.6, 0.95, dt, 2);
+  }
+  prowl(age, dt) {
+    const s = this.now.state;
+    this.slide('gold', 1.6, dt);
+    // The fin goes by behind his back, and comes out before his nose.
+    const past = smooth(0, 3, age),
+      flip = smooth(3.6, 5.4, age);
+    this.toward(
+      'giant',
+      {
+        x: mix(-4.2, 4, past),
+        y: prowling + 0.12 + 0.05 * sin(2 * age),
+        z: mix(-1.1, -2.7, smooth(0, 0.8, age)) + 1.6 * flip,
+        yaw: PI * flip,
+        bend: 0.35 * sin(PI * flip) + 0.08 * sin(2.2 * age),
+        gape: 0.3 * exp(-3 * this.snap),
+      },
+      3.4,
+      dt,
+    );
+    s.rush += (0.3 - s.rush) * dt;
+    // He sees it, thinks nothing of it, turns to us, and then it sinks in.
+    const shock = 3.6;
+    this.gaze = age < 1.9 ? 'hook' : age < 2.7 ? 'giant' : age < shock ? 'us' : 'giant';
+    if (this.at(shock, dt)) this.jump();
+    const saw = smooth(shock, shock + 0.12, age);
+    this.mood(
+      {
+        scare: saw,
+        jaw: saw,
+        wave: smooth(shock + 0.5, shock + 0.8, age),
+        lids: 0.35,
+        merry: 0.7 * (1 - saw),
+        hook: -0.4,
+      },
+      dt,
+      saw ? 14 : 5,
+    );
+    this.now.man.hat = 0.9 * max(0, sin(min(PI, 4.4 * max(0, age - shock))));
+    this.view(8, 0.75, 3.85, dt, 2.2, 1.15, 0.46);
+  }
+  rival(age, dt) {
+    const s = this.now.state;
+    s.apart = 0;
+    const open = smooth(3.7, 4.3, age) * (0.45 + 0.6 * exp(-3 * this.snap));
+    if (age < dt * 1.5) {
+      Object.assign(this.now.shark, { x: -16, yaw: 0, y: prowling, gape: 0, bend: 0 });
+      Object.assign(this.last.shark, this.now.shark);
+      this.rate.shark.x = 0;
+    }
+    this.toward(
+      'shark',
+      {
+        x: mix(-4.6, -4.3, smooth(3.8, 6.4, age)),
+        y: prowling + 0.05 * sin(2 * age),
+        z: -1.1,
+        gape: open,
+        bend: 0.08 * sin(2 * age),
+      },
+      2,
+      dt,
+    );
+    this.toward(
+      'giant',
+      {
+        x: mix(5, 4.3, smooth(3.8, 6.4, age)),
+        y: prowling,
+        z: -1.1,
+        yaw: PI,
+        gape: open,
+        bend: 0.08 * sin(2 * age + 2),
+      },
+      2.6,
+      dt,
+    );
+    if (this.at(1.6, dt)) this.splash(-5, 0.4);
+    s.rush += (0.12 - s.rush) * dt * 2;
+    // From underneath: his face over the rail, first on this side, then on that.
+    const over = smooth(0.2, 0.9, age) * (1 - smooth(3.4, 3.9, age));
+    this.gaze = age < 1.6 || (age > 4 && age % 1.4 < 0.7) ? 'giant' : 'shark';
+    this.mood({ scare: 1 - 0.7 * over, wave: 1 - over, peer: over, jaw: 0.8, lids: 0, hook: -0.4 }, dt);
+    if (age < 3.5) this.view(8.8, 0, 1.9, dt, 2, -6.1);
+    else this.view(13.6, 0, 0.95, dt, 1.8);
+  }
+  bump(age, dt) {
+    const s = this.now.state,
+      hitting = age < 0.5 ? 1 : 0,
+      back = smooth(0.5, 1.6, age);
+    this.toward(
+      'shark',
+      { x: hitting ? -2.9 : mix(-3.6, -4.4, back), gape: 0.25 * back, pitch: 0.1 * back },
+      8 - 5 * back,
+      dt,
+    );
+    this.toward(
+      'giant',
+      { x: hitting ? 2.9 : mix(3.6, 4.4, back), gape: 0.25 * back, pitch: 0.1 * back },
+      8 - 5 * back,
+      dt,
+    );
+    if (this.at(0.42, dt)) this.splash(0, 0.8);
+    if (age > 0.7) this.slide('apart', 2, dt * 0.68);
+    if (age > 2.3) this.slide('gold', 0, dt / 1.9);
+    if (age > 2.6) this.slide('eye', 0, dt / 1.2);
+    s.rush += (0.05 - s.rush) * dt * 2;
+    const calm = smooth(2, 3.6, age);
+    this.gaze = 'meet';
+    if (this.at(0.45, dt)) this.jump();
+    this.mood({ scare: 1 - calm, wave: 1 - calm, jaw: 1 - 0.7 * calm, hook: -0.2 }, dt);
+    if (age < 1.6) this.now.man.hat = 0.8 * max(0, sin(min(PI, 3.4 * max(0, age - 0.45))));
+    this.view(13.2, 0, 0.8, dt);
+  }
+  meet(age, dt) {
+    this.slide('gold', 0, dt);
+    this.slide('eye', 0, dt);
+    this.slide('apart', 2, dt);
+    this.slide('meet', 1, dt / 1.6);
+    // Two small fish. He looks at them, and at us.
+    this.gaze = age > 1.9 && age < 3.1 ? 'us' : 'meet';
+    this.mood(
+      {
+        scare: 0,
+        wave: 0,
+        bent: 0,
+        hook: -0.2,
+        lids: age > 1.9 && age < 3.1 ? 0.55 : 0.1,
+        merry: smooth(3, 3.6, age),
+      },
+      dt,
+      4,
+    );
+    this.view(8.2, -0.1, 2.25, dt, 1.9, 0.2, 0.12);
+  }
+  carry(age, dt) {
+    const s = this.now.state,
+      { whale } = this.now;
+    if (age < dt * 1.5) {
+      Object.assign(whale, { x: -0.6, y: -0.6, z: -0.1, yaw: 0, pitch: 0, roll: 0 });
+      Object.assign(this.last.whale, whale);
+    }
+    this.slide('whale', age < 11.6 ? 1.5 : 0, dt / 2.3);
+    if (age > 1) this.slide('meet', 0, dt / 1.8);
+    // Up under the keel, a ride, and gently down again.
+    const up = smooth(2.6, 5.2, age) * (1 - smooth(10, 12, age));
+    this.toward(
+      'whale',
+      {
+        x: -0.35,
+        y: mix(age < 6 ? 0.1 : -1.7, SEA + 0.62, up) + 0.07 * sin(1.3 * age),
+        z: -0.1,
+        pitch: 0.1 * sin(0.9 * age),
+      },
+      2.6,
+      dt,
+    );
+    if (this.at(4, dt)) {
+      this.splash(-2.6, 0.7);
+      this.splash(2.2, 0.7);
+    }
+    this.slide('spout', age > 6 && age < 9.6 ? 1 : 0, dt * 2);
+    s.rush += (0.42 * up - s.rush) * dt * 1.2;
+    const saw = smooth(3.2, 3.8, age) * (1 - smooth(5.5, 6.5, age)),
+      merry = smooth(6.4, 7, age) * (1 - smooth(9.6, 10.4, age));
+    this.gaze = age < 1 ? 'meet' : age < 6.2 ? 'whale' : age % 3 < 1.2 ? 'us' : 'ahead';
+    if (this.at(3.3, dt)) this.jump();
+    this.mood(
+      {
+        scare: saw,
+        wave: max(saw, merry),
+        jaw: max(saw, 0.35 * merry),
+        peer: smooth(1.2, 2, age) * (1 - smooth(3, 3.4, age)),
+        haul: 0,
+        hook: -0.2,
+        merry: max(merry, smooth(6.4, 7, age)),
+        lids: 0.2,
+      },
+      dt,
+    );
+    this.now.man.hat = 0.5 * merry * max(0, sin(4 * age));
+    // It comes up at us from the deep, and then we sail beside it.
+    if (age < 3.7) this.view(8, 0, 2, dt, 1.8, -6.2);
+    else this.view(mix(13.4, 11.8, smooth(6, 9, age)), 0.2, 2.7, dt, 1.5, mix(1.6, 2.7, up), 0.3);
+  }
+  part(age, dt) {
+    for (const key of ['whale', 'worm', 'gold', 'meet', 'eye', 'nod']) this.slide(key, 0, dt / 1.6);
+    this.slide('spout', 0, dt);
+    this.slide('apart', this.evening ? 0 : 2, dt);
+    this.now.state.rush *= 1 - dt;
+    this.mood({ scare: 0, wave: 0, haul: 0, bent: 0, hook: 0.5 }, dt, 3);
+    this.slide('worm', 1, dt, 'man');
+    this.now.man.hat = 0;
+    this.view(12, 0.4, 0.95, dt);
+  }
+  monster(age, dt) {
+    const s = this.now.state;
+    this.slide('worm', age < 12.6 ? 1.5 : 0, dt / 2.4);
+    this.slide('lift', age > 1.6 && age < 11.6 ? 1 : 0, dt / 3);
+    if (age > 1.2) {
+      this.slide('nose', 0, dt / 0.8);
+      this.slide('eye', age < 12 ? 1 : 0, dt / 1.6);
+    }
+    if (this.at(2.8, dt)) this.splash(3.9, 0.9);
+    if (this.at(12.4, dt)) this.splash(3.9, 0.8);
+    s.rush += (0.05 - s.rush) * dt;
+    // A fright, a long look, and then they greet each other.
+    const saw = smooth(3, 3.5, age) * (1 - smooth(7, 8, age)),
+      greet = smooth(8, 8.6, age) * (1 - smooth(10.6, 11.2, age));
+    this.mood(
+      {
+        scare: saw,
+        jaw: max(saw, 0.4 * greet),
+        merry: greet,
+        wave: max(saw, greet),
+        haul: 1 - smooth(1, 1.6, age),
+        bent: 1 - smooth(1, 1.6, age),
+        hook: 1.2,
+      },
+      dt,
+    );
+    this.now.man.hat = max(0.8 * max(0, sin(min(PI, 3.2 * max(0, age - 3.1)))), 0.45 * greet);
+    s.nod = smooth(8.8, 9.6, age) * (1 - smooth(10, 11, age));
+    this.gaze = 'worm';
+    if (this.at(3.05, dt)) this.jump();
+    this.view(13.4, 2.4, 2.1, dt, 1.4, age > 1.4 && age < 12 ? -1.5 : 0, 0.2);
+  }
+  // The rare event: the whale leaps right over the boat, before a moon that has
+  // come up for it. It hangs there, comes apart from the tail, and it rains
+  // fish. One stays on his hat for a while.
+  breach(t, dt) {
+    const s = this.now.state,
+      { whale, man } = this.now,
+      up = 3.9,
+      top = up + 1.5,
+      over = top + 2.9;
+    if (t < 0.1 && this.act > 1) {
+      this.evening = 1 - this.evening;
       this.act = 0;
-      this.age = 1.4;
     }
-    this[this.name](this.age, dt);
-    const s = now.state;
-    this.slide('whale', calling && since < 15 ? 1.5 : 0, dt / 2.6);
-    if (calling) {
-      this.slide('gold', 0, dt / 1.2);
-      if (since > 0.5) this.slide('apart', 2, dt * 1.6);
-      s.wheel = max(0, s.wheel - dt / 2);
-      s.meet = max(0, s.meet - dt / 1.5);
-      const t = since;
+    if (this.act || this.age > 1.4) {
+      this.act = 0;
+      this.age = 0;
+    }
+    for (const key of ['gold', 'worm', 'meet', 'nose', 'spout', 'lift', 'nod']) this.slide(key, 0, dt / 1.2);
+    this.slide('eye', 0, dt);
+    this.slide('apart', 2, dt * 1.6);
+    s.climb = smooth(0.4, 4.6, t) * (1 - smooth(12.6, 17, t));
+    if (t < up) {
+      this.slide('whale', 1.5, dt / 1.7);
       this.toward(
         'whale',
         {
-          x: 0.6 * sin(0.4 * t),
-          y: mix(-1.9, 0.4, smooth(1, 6, t)) + 0.3 * sin(0.9 * t),
-          z: 0,
-          yaw: mix(-0.35, 0.5, smooth(2, 12, t)),
-          pitch: 0.42 * smooth(0.5, 4, t) - 0.55 * smooth(5, 9, t) + 0.3 * smooth(11, 15, t),
-          roll: 0.25 * sin(0.5 * t),
-        },
-        2,
-        dt,
-      );
-      this.view(12.2, 0, 0.1, dt);
-      s.rush += (0.5 - s.rush) * dt;
-    }
-    now.giant.stroke += dt * (2.2 + 5 * s.rush);
-    now.shark.stroke += dt * (2.6 + 7 * s.rush);
-    now.whale.stroke += dt * 1.5;
-    s.drift += dt * (0.25 + 5.5 * s.rush) * this.goes;
-    s.spin += dt * (0.12 + 0.34 * smooth(0, 1, s.wheel)) * (1 + 0.9 * exp(-3 * s.beat));
-  }
-  // Which way the chase goes: 1 to the right.
-  get goes() {
-    return this.round % 2 ? -1 : 1;
-  }
-  view(far, cx, cy, dt, pull = 1.6) {
-    this.toward('state', { far, cx, cy }, pull, dt);
-  }
-  school(age, dt) {
-    const { state: s } = this.now;
-    this.slide('gold', 0, dt / 1.2);
-    s.rush += (0.05 - s.rush) * dt * 2;
-    if (this.round) this.slide('apart', 2, dt);
-    this.toward('giant', { x: -4, y: 0, z: 0, yaw: 0, pitch: 0, gape: 0, bend: 0 }, 3, dt);
-    this.toward(
-      'shark',
-      { x: this.round ? 3.8 : 13, y: 0.4, z: 0, yaw: PI, pitch: 0, gape: 0, bend: 0 },
-      3,
-      dt,
-    );
-    this.view(11.2, 0, 0, dt);
-  }
-  hunt(age, dt) {
-    const { state: s } = this.now;
-    s.rush += (0.1 - s.rush) * dt * 2;
-    const bite = 0.35 + 0.6 * exp(-4 * this.snap);
-    if (this.round) {
-      // Now we see it being put together.
-      this.slide('apart', 0, dt / 1.5);
-      if (age > 1.6) this.slide('gold', 1.6, dt / 1.7);
-      this.toward('shark', { x: 3.8, y: 0.25 * sin(age), yaw: PI, gape: age > 3.2 ? bite : 0.1 }, 2, dt);
-    } else {
-      // It tears through the middle of the shoal.
-      this.toward(
-        'shark',
-        {
-          x: age < 2.4 ? 1.8 : 3.8,
-          y: 0.2 * sin(1.3 * age),
-          z: age < 2.4 ? 0.9 : 0,
-          yaw: PI + 0.35 * sin(1.6 * age),
-          gape: bite,
-          bend: 0.18 * sin(1.6 * age),
-        },
-        1.9,
-        dt,
-      );
-      if (age > 1.7) this.slide('gold', 1.6, dt / 1.8);
-    }
-    this.toward('giant', { x: -4.3, y: 0.1, yaw: 0 }, 2, dt);
-    this.view(13.4, 0, 0, dt);
-  }
-  face(age, dt) {
-    const { state: s } = this.now,
-      open = 0.55 + 0.5 * exp(-3 * this.snap);
-    this.slide('gold', 1.6, dt / 1.2);
-    this.slide('apart', 0, dt);
-    s.rush += (0.12 - s.rush) * dt * 2;
-    const back = smooth(1.6, 3.2, age);
-    if (this.round % 2) {
-      this.toward(
-        'shark',
-        {
-          x: mix(3.8, 3.1, back),
-          y: 0.15 * sin(2 * age),
-          z: 0.2,
-          yaw: PI,
-          pitch: 0,
-          gape: age > 0.9 ? open : 0.1,
-          bend: 0,
-        },
-        2.6,
-        dt,
-      );
-      this.toward(
-        'giant',
-        { x: mix(-4.3, -4.8, back), y: 0.1, yaw: 0, pitch: 0.1 * back, gape: 0.25 * back, bend: 0 },
-        2.6,
-        dt,
-      );
-    } else {
-      this.toward(
-        'giant',
-        {
-          x: mix(-4.2, -3.5, back),
-          y: 0.1 + 0.1 * sin(2 * age),
+          x: mix(1.2, -6.2, smooth(1, up, t)),
+          y: mix(0.2, -2.9, smooth(2, up, t)),
+          z: -3,
           yaw: 0,
-          pitch: 0,
-          gape: age > 0.9 ? open : 0.05,
-          bend: 0,
+          pitch: 0.95 * smooth(2.8, up, t),
+          roll: 0,
+          size: 5.9,
         },
-        2.6,
+        2.4,
         dt,
       );
-      this.toward(
-        'shark',
-        {
-          x: mix(3.8, 4.5, back),
-          y: 0.15 - 0.3 * back,
-          z: 0,
-          yaw: PI,
-          pitch: 0.12 * back,
-          gape: 0.4 * (1 - back),
-          bend: 0,
-        },
-        2.6,
-        dt,
-      );
-    }
-    this.view(13.4, 0, 0.05, dt);
-  }
-  chase(age, dt) {
-    const { state: s } = this.now,
-      long = plan[3][1];
-    const go = this.goes,
-      near = smooth(2, long, age),
-      flip = smooth(0, 1.5, age);
-    s.rush += ((age > 0.6 ? 1 : 0) - s.rush) * dt * 2.4;
-    const sway = sin(1.9 * age),
-      hunger = 0.3 + 0.5 * exp(-3.4 * this.snap) + 0.35 * near;
-    const runner = {
-      y: 0.55 * sin(1.5 * age),
-      z: 0.3,
-      bend: 0.12 * cos(1.9 * age) + 0.5 * sin(PI * flip),
-      pitch: 0.16 * cos(1.5 * age),
-      gape: 0.12,
-    };
-    const hunter = {
-      y: 0.45 * sin(1.5 * age - 0.8),
-      z: 0,
-      bend: 0.1 * cos(1.9 * age - 0.8),
-      pitch: 0.12 * cos(1.5 * age - 0.8),
-      gape: hunger,
-    };
-    if (go > 0) {
-      this.toward('shark', { ...runner, x: mix(5.1, 4.7, near), yaw: PI * (1 - flip) + 0.12 * sway }, 3, dt);
-      this.toward('giant', { ...hunter, x: mix(-4.4, -2.5, near), yaw: 0.1 * sway }, 2.6, dt);
+      this.start = { x: whale.x, y: whale.y, pitch: whale.pitch };
+      s.flown = s.arch = 0;
+    } else if (t < over) {
+      // Up like a ball, and then time stands almost still.
+      const k = min(1, (t - up) / (top - up)),
+        hang = clamp((t - top) / (over - top));
+      s.whale = 1.5;
+      whale.x = mix(this.start.x, 0.1, 1 - (1 - k) ** 1.6) + 0.7 * hang;
+      whale.y = mix(this.start.y, SEA + 4.7, 1 - (1 - k) ** 2.1) - 0.3 * hang * hang;
+      whale.pitch = mix(this.start.pitch, 0.34, smooth(0.1, 1, k)) - 0.3 * hang;
+      whale.roll = 0.42 * smooth(0, 0.6, k);
+      s.arch = 0.62 * smooth(0.35, 1, k) + 0.12 * hang;
+      s.flown += dt * mix(1, 0.4, smooth(0.8, 1, k));
+      if (this.passed(t, up + 0.42, dt)) this.splash(-4.4, 1.3);
     } else {
-      this.toward('giant', { ...runner, x: mix(-5.1, -4.7, near), yaw: PI * flip + 0.12 * sway }, 3, dt);
-      this.toward('shark', { ...hunter, x: mix(4.2, 2.6, near), yaw: PI + 0.1 * sway }, 2.6, dt);
+      if (s.rain < 0) this.last.state.rain = 0;
+      s.rain = max(0, s.rain) + dt;
+      s.flown += dt * 0.8;
+      for (const [when, x, strong] of [
+        [1.9, -3.4, 0.6],
+        [2.5, 1.6, 0.7],
+        [3.1, 4.6, 0.6],
+      ])
+        if (s.rain >= when && s.rain - dt < when) this.splash(x, strong);
+      if (s.rain > 4.6) s.whale = this.last.state.whale = 0;
     }
-    this.view(mix(13.6, 12.8, near), 0.3 * go, 0, dt);
+    // The blue one: down on his hat, a rest, and off with a jump.
+    const c = (s.crown = t < over ? 0 : t - over);
+    // A shadow. He looks at us, then up, and his mouth falls open.
+    const awed = smooth(top - 0.2, top + 1, t) * (1 - smooth(over + 1, over + 1.6, t)),
+      hides = smooth(over + 0.5, over + 0.9, t) * (1 - smooth(over + 1.9, over + 2.4, t));
+    this.gaze = t < up + 0.7 ? 'hook' : t < top - 0.1 ? 'us' : c < 0.6 ? 'whale' : c < 2.5 ? 'hook' : 'hat';
+    if (c > 3.6 && c < 4.8) this.gaze = 'us';
+    if (this.passed(t, over + 4.85, dt) || this.passed(t, over + 2.15, dt)) this.jump();
+    const twice = smooth(4.8, 5, c) * (1 - smooth(6, 6.6, c));
+    this.mood(
+      {
+        scare: 0.55 * twice,
+        wave: 0,
+        haul: 0,
+        bent: 0,
+        hook: 1.2,
+        jaw: max(awed, 0.8 * twice),
+        duck: hides,
+        lids: c > 3.6 && c < 4.8 ? 0.5 : 0.05,
+        merry: smooth(6.4, 7, c),
+      },
+      dt,
+      6,
+    );
+    man.hat = 0;
+    s.rush += (0.1 - s.rush) * dt;
+    if (t < up - 0.5) this.view(8.8, -0.2, 1.6, dt, 1.9, -6);
+    else if (c < 2.2) this.view(14.6, 0, 4.3, dt, 2.3, -1.5);
+    else if (c < 7.8) this.view(6.4, 0.2, 4.35, dt, 1.7, 1.2, 0.2);
+    else this.view(12, 0.4, 0.95, dt);
   }
-  burst(age, dt) {
-    const { state: s } = this.now,
-      go = this.goes;
-    s.rush += (0.12 - s.rush) * dt * 1.6;
-    const shut = age < 0.25 ? 1 : 0;
-    if (go > 0) {
-      this.slide('apart', 2, dt * 0.62);
-      if (age > 2) this.slide('gold', 0, dt / 1.6);
-      this.toward('giant', { x: -2, y: 0, gape: shut, yaw: 0, pitch: 0, bend: 0 }, age < 0.3 ? 5 : 2.4, dt);
-      this.toward('shark', { x: 4.4, y: 0.2, yaw: 0, pitch: 0, bend: 0 }, 2, dt);
-    } else {
-      this.slide('gold', 0, dt / 1.5);
-      if (age > 1.8) this.slide('apart', 2, dt * 0.8);
-      this.toward('shark', { x: 2, y: 0, gape: shut, yaw: PI, pitch: 0, bend: 0 }, age < 0.3 ? 5 : 2.4, dt);
-      this.toward('giant', { x: -4.4, y: 0, yaw: PI, pitch: 0, bend: 0 }, 2, dt);
-    }
-    this.view(12.6, 0, 0, dt);
-  }
-  meet(age, dt) {
-    const { state: s } = this.now;
-    this.slide('gold', 0, dt);
-    this.slide('apart', 2, dt);
-    s.rush += (0.04 - s.rush) * dt * 2;
-    this.slide('meet', 1, dt / 2);
-    this.view(age > 0.6 ? 6.2 : 9, 0, 0, dt, 1.5);
-  }
-  wheel(age, dt) {
-    const s = this.now.state;
-    s.rush += (0 - s.rush) * dt * 2;
-    this.slide('wheel', 1.5, dt / 2.6);
-    if (age > 1.5) this.slide('meet', 0, dt / 2.4);
-    this.view(11.2, 0, 0, dt, 1.3);
-  }
-  part(age, dt) {
-    this.slide('wheel', 0, dt / 1.8);
-    this.view(11, 0, 0, dt);
+  passed(now, second, dt) {
+    return now >= second && now - dt < second;
   }
   show(fraction) {
     const { now, last, out } = this;
@@ -339,20 +568,47 @@ export class Tale {
   }
 }
 
-// A point of an animal in the world, as toWorld in shoal-bodies.js has it.
-export function eyeOf(kind, a, out) {
-  const [x, y, z0] = eyes[kind];
-  const cy = cos(a.yaw),
-    sy = sin(a.yaw),
-    cp = cos(a.pitch),
-    sp = sin(a.pitch);
-  // The eye on our side.
-  const z = cy >= 0 ? z0 : -z0;
-  const up = a.gape > 0 && x > 0.7 ? 0.03 * min(1, a.gape) : 0;
-  out.set(
-    a.x + a.size * (cy * cp * x - cy * sp * (y + up) - sy * z),
-    a.y + a.size * (sp * x + cp * (y + up)),
-    a.z + a.size * (sy * cp * x - sy * sp * (y + up) + cy * z),
+// The sea monster's spine from the nose to the tail, measured from the surface.
+const bones = [
+  [2.42, 2.12],
+  [2.98, 2.44],
+  [3.56, 2.5],
+  [4.06, 1.84],
+  [4.12, 0.75],
+  [4.06, -0.4],
+  [4.9, -1.5],
+  [6.2, -1.7],
+  [7.2, -2.7],
+  [6.4, -4.0],
+  [4.6, -4.35],
+  [2.6, -3.6],
+];
+export function spineOf(out, girths, hand, t, { lift, nod }) {
+  const up = lift * lift * (3 - 2 * lift);
+  bones.forEach(([x, y], i) => {
+    const neck = clamp((6 - i) / 4),
+      front = i < 3 ? 1 : 0;
+    out[i].set(
+      hand * (x + 0.1 * sin(0.9 * t - 0.6 * i) + 0.35 * nod * neck * -1),
+      SEA +
+        y * mix(1, 0.45, (1 - up) * neck) -
+        (1 - up) * (0.9 + 2.9 * neck) +
+        0.09 * sin(1.1 * t - 0.8 * i) -
+        0.55 * nod * front * (1 - 0.3 * i),
+      -0.35,
+      girths[i] * 1.12,
+    );
+  });
+}
+// A point of an animal in the world: ahead, up and to its side.
+export function partOf(out, { x, y, z, yaw, pitch, size }, f, up, side) {
+  const cy = cos(yaw),
+    sy = sin(yaw),
+    cp = cos(pitch),
+    sp = sin(pitch);
+  return out.set(
+    x + size * (cy * (cp * f - sp * up) - sy * side),
+    y + size * (sp * f + cp * up),
+    z + size * (sy * (cp * f - sp * up) + cy * side),
   );
-  return out;
 }

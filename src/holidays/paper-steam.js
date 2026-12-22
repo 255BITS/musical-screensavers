@@ -1,4 +1,4 @@
-import { clamp, random, smooth } from '../random.js';
+import { clamp, mix, random, smooth } from '../random.js';
 import { herd, limbs } from '../steam-bones.js';
 import { face } from './kitten.js';
 
@@ -13,8 +13,13 @@ export function paperSteam(seed) {
   return {
     begin: animal.begin,
     leave: animal.leave,
-    step: (t, air) => animal.step(t, air.accent.fresh && air.accent.strength > 0.55),
-    draw(d, t, x, y, size, way) {
+    strike: animal.strike,
+    step(t, air) {
+      animal.step(t, air.accent.fresh && air.accent.strength > 0.55);
+      if (animal.over(t)) animal.begin(t);
+    },
+    // `from` is the chimney.
+    draw(d, t, from, x, y, size, way) {
       const s = animal.pose(t);
       if (s.fade <= 0) return;
       const { c, oval } = d;
@@ -22,9 +27,31 @@ export function paperSteam(seed) {
       const far = (i) => girth[4 * i + 2];
       order.sort((a, b) => far(b) - far(a) || a - b);
       const rise = smooth(0.2, 3, s.age);
-      c.save();
-      c.translate(x, y + 90 * (1 - rise));
       const k = size * s.scale * (0.3 + 0.7 * rise);
+      x = mix(from[0], x, rise);
+      y = mix(from[1] - 20, y, rise);
+      // Puffs climb from the chimney into the animal.
+      const toX = x + way * k * s.root[0],
+        toY = y - k * s.root[1];
+      for (const [tone, shift] of [
+        [dim, 0],
+        [lit, -4],
+      ]) {
+        c.globalAlpha = s.fade * 0.9;
+        for (let i = 0; i < 16; i++) {
+          const u = (i + ((0.9 * t) % 1)) / 16,
+            r = mix(9, 0.24 * k, u) * (1 + 0.15 * sin(2.4 * i));
+          oval(
+            mix(from[0], toX, u * u * (3 - 2 * u)) + shift * way * -0.5,
+            mix(from[1], toY, u) + shift,
+            r,
+            r,
+            `rgb(${tone})`,
+          );
+        }
+      }
+      c.save();
+      c.translate(x, y);
       c.scale(way * k, -k);
       // Rim, body and light are one drawing shifted twice, so no seam shows between limbs.
       for (const [grow, dx, dy, tone, alpha] of [
@@ -80,7 +107,7 @@ function limb(c, ax, ay, bx, by, ra, rb) {
 }
 
 // He rises behind the hills, as large as they are, and watches the steam.
-export function giantKitten(d, t, up, side, stroke) {
+export function giantKitten(d, t, up, side, stroke, hit = 0) {
   if (up <= 0) return;
   const { c, oval } = d;
   c.save();
@@ -107,6 +134,27 @@ export function giantKitten(d, t, up, side, stroke) {
     moteY: 0.5,
   };
   face(d, pose, 0, 0, false, stroke);
+  // A paw comes round and strikes the smoke.
+  if (hit > 0) {
+    const x = mix(120, 330, hit) * side,
+      y = 150 - 230 * sin(1.9 * hit);
+    c.lineCap = 'round';
+    c.strokeStyle = '#dc6a2b';
+    c.lineWidth = 84;
+    c.beginPath();
+    c.moveTo(110 * side, 230);
+    c.quadraticCurveTo(230 * side, 190, x, y);
+    c.stroke();
+    oval(x, y, 54, 50, '#ffdfaa');
+    oval(x, y + 14, 21, 15, '#e58a80');
+    for (const [dx, dy] of [
+      [-31, -4],
+      [-12, -20],
+      [12, -20],
+      [31, -4],
+    ])
+      oval(x + dx, y + dy, 8, 10, '#e58a80');
+  }
   c.restore();
 }
 

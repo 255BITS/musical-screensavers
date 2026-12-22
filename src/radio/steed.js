@@ -5,11 +5,11 @@ import { carve, horse } from './wonders/carving.js';
 // carved once, in one phase of its stride. Each point then hangs on the few
 // rods nearest to it, and the rods of all other phases lie in a texture.
 export const phases = 16;
-const rest = 0.3;
+export const rest = 0.3;
 const hold = 4;
 
-export function* steed(cell = 0.032) {
-  const rods = horse(rest);
+export function* steed(cell = 0.032, draw = horse) {
+  const rods = draw(rest);
   const { points, index } = yield* carve(rods, cell);
   yield;
   const position = [],
@@ -30,10 +30,12 @@ export function* steed(cell = 0.032) {
       return [Math.exp(-55 * Math.max(gap, -0.02)), i];
     });
     near.sort((p, q) => q[0] - p[0]);
-    const sum = near.slice(0, hold).reduce((n, [k]) => n + k, 0);
+    // Less what the next one would hold, or the skin tears where they change.
+    const least = near[0][0] > 1.02 * near[hold][0] ? near[hold][0] : 0;
+    const sum = near.slice(0, hold).reduce((n, [k]) => n + k - least, 0);
     for (let i = 0; i < hold; i++) {
       bones.push(near[i][1]);
-      grip.push(near[i][0] / sum);
+      grip.push((near[i][0] - least) / sum);
     }
   }
   const g = new T.BufferGeometry();
@@ -52,7 +54,7 @@ export function* steed(cell = 0.032) {
     root = new T.Vector3(),
     q = new T.Quaternion();
   for (let k = 0; k < phases; k++)
-    horse(k / phases).forEach(([a, b], i) => {
+    draw(k / phases).forEach(([a, b], i) => {
       const [p, r] = rods[i];
       from.set(r[0] - p[0], r[1] - p[1], r[2] - p[2]).normalize();
       to.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();

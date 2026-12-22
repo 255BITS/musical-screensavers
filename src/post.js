@@ -256,10 +256,12 @@ export class Pipeline {
   }
   // The same, but one thing in the scene at a time, with a pause after each.
   // Whatever is hidden now is included, so that it can appear without a halt.
-  *uploads(world) {
+  // A scene that picks its words on the first frame has to be left `untouched`.
+  *uploads(world, untouched = false) {
     const { renderer, source } = this;
     const things = [];
-    world.animate(0, source.width / source.height);
+    if (!untouched) world.animate(0, source.width / source.height);
+    yield;
     world.generate?.(renderer);
     yield;
     for (const scene of stages(world))
@@ -291,6 +293,7 @@ export class Pipeline {
       }
       yield;
     }
+    if (untouched) return;
     this.upload(world);
   }
   // Every pass of a trick once, in a corner that the next picture covers.

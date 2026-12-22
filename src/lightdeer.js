@@ -11,8 +11,9 @@ const { sin, cos, hypot, atan2 } = Math;
 // Points spread evenly over the skin of the reindeer, more where `weight`
 // (limb, reach, height) asks for them.
 export const skinned = gradual(function* (count, seed, weight = () => 1) {
-  const { position, normal, paint, rig } = reindeer().attributes;
-  const index = reindeer().index.array;
+  const shape = yield* reindeer.steps();
+  const { position, normal, paint, rig } = shape.attributes;
+  const index = shape.index.array;
   const rng = random(seed);
   const sums = new Float32Array(index.length / 3);
   const at = (a, i, k) => a.array[i * a.itemSize + k];
@@ -29,7 +30,7 @@ export const skinned = gradual(function* (count, seed, weight = () => 1) {
     out[name] = { data: new Float32Array(count * a.itemSize), size: a.itemSize, from: a };
   let f = 0;
   for (let i = 0; i < count; i++) {
-    if (i % 8192 === 8191) yield;
+    if (i % 2048 === 2047) yield;
     const mark = ((i + rng()) / count) * total;
     while (f < sums.length - 1 && sums[f] < mark) f++;
     let p = rng(),
@@ -142,9 +143,8 @@ const nimble = (limb, reach, y) => (limb === 5 && y > 0.66 ? 4.2 : limb && limb 
 
 // A reindeer made of the lights of the tree. A dark body under the lights
 // hides what is behind it, so that it reads as a solid animal from any side.
-export class Lightdeer {
-  constructor(w) {
-    const skin = skinned(15000, w.seed ^ 0x11de, nimble);
+class Lightdeer {
+  constructor(w, skin) {
     const g = new T.BufferGeometry();
     for (const [name, data] of Object.entries(skin))
       g.setAttribute(name, new T.BufferAttribute(data, (3 * data.length) / skin.position.length));
@@ -206,6 +206,9 @@ export class Lightdeer {
     this.body.cue.array[0] = presence > 0.99 ? 2 : presence;
     this.body.send();
   }
+}
+export function* lightdeer(w) {
+  return new Lightdeer(w, yield* skinned.steps(15000, w.seed ^ 0x11de, nimble));
 }
 
 // The gallop around the tree. Every pass winds the lights once: the first

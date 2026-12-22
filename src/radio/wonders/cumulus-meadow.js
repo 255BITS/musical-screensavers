@@ -126,8 +126,8 @@ function shoes(w) {
     size=.21;
     // A foot that taps turns about its heel, so it looks shorter.
     shape=vec2(1.,1.-.2*tap);
-    angle=-way*(.17+.05*sin(.6*swift+id)+.1*toes.z);
-    p=vec3(toes.w+way*.118,-1.+.21*shape.y*.72,0.);
+    angle=-way*(.17+.05*sin(.6*swift+id)-.3*toes.z);
+    p=vec3(toes.w+way*(.118-.02*toes.z),-1.+.21*shape.y*.72,0.);
     paint=vec3(way,tap,0.);
     alpha=1.;
   `,

@@ -1,6 +1,8 @@
+import { gradual } from '../gradual.js';
 import * as T from 'three';
 import { Parts, PI, RIGHT, gold, brass, metal, wood, snow, star, surface } from '../craft.js';
 import { clamp, mix, random, smooth, TAU } from '../random.js';
+import { reindeer } from '../reindeer.js';
 import { contacts } from '../shadows.js';
 import { snowfield } from './snowfield.js';
 import { additive, billboards, noCull, shader } from '../world.js';
@@ -181,7 +183,7 @@ function inlay(w, deck) {
 // The village under the glass: a ring of small houses with the carousel on
 // its square. The front stays open to the viewer, and one house has a window
 // larger than the others.
-function garden(w, b, rng) {
+function* garden(w, b, rng) {
   const shadows = [
     [0, 0.03, 0, 3.75, 3.46, 0.89],
     [pane.x - 0.3, 0.03, pane.z - 1.2, 2.5, 2.2, 0.7],
@@ -201,6 +203,7 @@ function garden(w, b, rng) {
     if (i === 8) [x, z] = [-7.8, -0.9];
     else if (Math.hypot(x - pane.x, z - pane.z + 1.2) < 3.3) continue;
     chalet(b, x, 0, z, 0.5 + 0.05 * c[6], a + PI + 0.16 * c[4], { fancy: i % 3 !== 1, smoke: i % 4 === 1 });
+    yield;
     shadows.push([x, 0.03, z, 1.25, 1.1, 0.6]);
     cast(x, z, 0.95, 1.7);
   }
@@ -219,8 +222,9 @@ function garden(w, b, rng) {
       festive,
     });
   }
+  yield;
   lodge(w, b);
-  b.bake();
+  yield* b.baking();
   contacts(w, shadows);
   snowfall(w, { volume: [11.6, 9.4, 11.6], count: 1500, size: 0.6, follow: false, offset: [0, 4.9, 0] });
 }
@@ -229,8 +233,8 @@ function garden(w, b, rng) {
 // near, and slow again at the end.
 const eased = (q) => q ** 3 / (q ** 3 + (1 - q) ** 2);
 
-export function musicbox(models, seed, showTitle, edition) {
-  const w = stage(models, seed, edition, {
+export const musicbox = gradual(function* (models, seed, showTitle, edition) {
+  const w = yield* stage.steps(models, seed, edition, {
     sky: 0x607bba,
     fill: 0x472b61,
     light: 0xdaa78a,
@@ -242,12 +246,16 @@ export function musicbox(models, seed, showTitle, edition) {
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const rng = random(seed ^ 81747);
   const b = new Parts(w, seed);
-  garden(w, b, rng);
+  yield;
+  yield* garden(w, b, rng);
+  yield;
   const turntable = platform(w, b);
   inlay(w, turntable);
   star(b, 0, 5.06, 0, 0.369, gold, true);
   const finial = b.bake();
+  yield* reindeer.steps();
   const herd = new Herd(w);
+  yield;
   for (let i = 0; i < riders; i++) {
     const phi = (TAU * i) / riders;
     b.at(0, 0, 0, [0, phi, 0], () => {
@@ -262,13 +270,15 @@ export function musicbox(models, seed, showTitle, edition) {
       }
     });
   }
-  b.bake(turntable);
+  yield* b.baking(turntable);
   // Snow without end for the time outside, where there is no glass round it.
   const field = snowfield(w);
   const flakes = wake(w);
 
   const others = new Set(w.scene.children);
-  const home = room(w);
+  yield;
+  const home = yield* room(w);
+  yield;
   const prints = hoofprints(w),
     blot = blots(riders);
   w.scene.add(prints.mesh, blot.mesh);
@@ -588,4 +598,4 @@ export function musicbox(models, seed, showTitle, edition) {
     else if (portal.size !== width * 10000 + height) portal.take(renderer, width, height, still, inner);
   };
   return w;
-}
+});

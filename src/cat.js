@@ -1,3 +1,4 @@
+import { gradual } from './gradual.js';
 import { lightVisitor } from './visitors.js';
 import { tabbyPerformance } from './tabby.js';
 import { clamp, mix, smooth } from './random.js';
@@ -38,7 +39,7 @@ function ear(w, parent, s) {
   pinna.position.set(0.199 * s, 0.225, 0);
   return pinna;
 }
-export function dozing(w, x, z, yaw = 0.37) {
+export const dozing = gradual(function* (w, x, z, yaw = 0.37) {
   const pillow = new Parts(w);
   pillow.at(x, 0, z, [0, yaw, 0], () => {
     pillow.ball(velvet(0x5c1020), 0, 0.132, 0, 1.178, 0.167, 0.738, null, 32);
@@ -69,6 +70,7 @@ export function dozing(w, x, z, yaw = 0.37) {
   const torso = body.bake();
   torso.position.set(x, 0.313, z);
   torso.rotation.y = yaw;
+  yield;
   const paws = [];
   for (let i = 0; i < 2; i++) {
     const feet = new Parts(w);
@@ -155,6 +157,7 @@ export function dozing(w, x, z, yaw = 0.37) {
   face.name = 'Tabby';
   face.position.set(-0.476, 0.37, 0.143);
   face.rotation.set(0.159, -0.19, -0.221);
+  yield;
   const ears = sides.map((s) => ear(w, face, s));
   const whiskers = fans.map((a, i) => {
     const fan = a.bake(face);
@@ -197,6 +200,7 @@ export function dozing(w, x, z, yaw = 0.37) {
   pink.ball(0xf48281, 0, 0.125, 0.009, 0.057, 0.034, 0.022, null, 18);
   pink.ball(0xb44158, 0, 0.077, 0.023, 0.004, 0.056, 0.003);
   const tongue = pink.bake(face);
+  yield;
   // A tapered, striped tail curled over the sleeping paws.
   const tail = new Parts(w);
   const path = [
@@ -226,7 +230,9 @@ export function dozing(w, x, z, yaw = 0.37) {
   }
   mote.glow(0, 0, 0, 0.216, 0xffcd67, 1.244, 0, 0.49);
   const crystal = mote.bake(torso);
+  yield;
   const visitor = lightVisitor(w, torso);
+  yield;
   const gaze = vec(),
     inverse = face.quaternion.clone();
   const cycle = tabbyPerformance(w.models.nets, w.seed);
@@ -320,4 +326,4 @@ export function dozing(w, x, z, yaw = 0.37) {
     curl.rotation.y = -0.057 * p.paw;
   });
   return face;
-}
+});

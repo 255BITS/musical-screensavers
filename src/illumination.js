@@ -11,7 +11,7 @@ import { inscription } from './inscription.js';
 import { framing as cardAt, playerInset } from './greetings.js';
 import { dreamGLSL, figures, omens } from './radio/dream.js';
 import { fir } from './greens.js';
-import { Lightdeer, Winding, lane } from './lightdeer.js';
+import { lightdeer, Winding, lane } from './lightdeer.js';
 import { bodies, controls as herdControls, evergreen, pools, powder, sparkFragment } from './firdeer.js';
 import { Procession } from './procession.js';
 
@@ -274,8 +274,7 @@ function* hall(w, rng, control, aurora) {
     );
   }
   yield;
-  b.bake();
-  yield;
+  yield* b.baking();
   const crown = new Parts(w);
   star(crown, 0, 0, 0, 0.638, gold);
   for (let k = 0; k < 512; k++) {
@@ -304,7 +303,7 @@ const tones = [
 ];
 
 export const illumination = gradual(function* (models, seed, showTitle = true, edition) {
-  const w = world(models, {
+  const w = yield* world.steps(models, {
     seed,
     fields: { village: 2, frost: 10, swell: 16, veil: 8, bough: 64, filament: 64, lace: 16 },
     sky: 0x5f7fa8,
@@ -327,7 +326,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
   const wave = uniform(0),
     aurora = uniform(0.5);
   yield;
-  const runner = new Lightdeer(w);
+  const runner = yield* lightdeer(w);
   yield;
   const winding = new Winding(runner);
   controls.front.value = winding.front;

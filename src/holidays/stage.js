@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { gradual } from '../gradual.js';
 import { world, uniform } from '../world.js';
 import { playerInset, portraitCard } from '../greetings.js';
 import { inscription } from '../inscription.js';
@@ -11,9 +12,13 @@ import { countdown, greetingFor } from './calendar.js';
 // All three local networks share a single forward pass with the weather,
 // lettering and any water. Directors and the model behind the seal are
 // also local to this production.
-export function stage(models, seed, edition, options) {
+export const stage = gradual(function* (models, seed, edition, options) {
   const { fields, motif } = catalog[edition.name];
-  const w = world(models, {
+  for (const name of [motif, edition.name]) {
+    models.nets[name];
+    yield;
+  }
+  const w = yield* world.steps(models, {
     ...options,
     seed,
     fields: {
@@ -44,7 +49,7 @@ export function stage(models, seed, edition, options) {
     w.uniforms.lift.value = movement.lift;
   });
   return w;
-}
+});
 
 // A title occupies a reserved side of the composition. Start with the
 // date, then alternate with brief lines chosen from the verse generator.

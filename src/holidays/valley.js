@@ -39,7 +39,7 @@ function mountains(d, rng) {
         x - 36,
         b - 27,
         x - 34,
-        b - 51
+        b - 51,
       );
       polygon('#c1e1ea72', x, y, a, b - 19, a + 33, b + 30, x + 36, b - 23, x + 25, b - 31);
     }
@@ -268,7 +268,7 @@ function ripples(nets, seed) {
         x - width * 0.5 - 14,
         y,
         width + 28,
-        dy + 0.91
+        dy + 0.91,
       );
     }
     for (let i = 0; i < bands.length; i++) {
@@ -313,6 +313,7 @@ export function valley(models, seed, name) {
       }
       train?.update(t, air);
       steam?.step(t, air);
+      if (train && t - start > 12.5 && t - start < 14) steam.strike(t, 0.1, 0.05);
       if (road?.nose > 1500) steam.leave(t);
     },
     paint(d, air, take, weather, t, width, height) {
@@ -328,10 +329,22 @@ export function valley(models, seed, name) {
       const age = t - start;
       const up = train ? smooth(8, 10.6, age) * smooth(18, 15.6, age) : 0;
       // Leave the middle of the sky to the greeting.
-      const run = Math.min(330, width * 0.17) + 40 * sin(0.21 * t) + Math.min(330, width * 0.13) * smooth(15, 18.5, age);
-      if (up > 0) giantKitten(d, t, up, road.sign, air.stroke);
+      const run =
+        Math.min(330, width * 0.17) +
+        40 * sin(0.21 * t) +
+        Math.min(330, width * 0.13) * smooth(15, 18.5, age);
+      const hit = smooth(12, 12.5, age) * smooth(13.9, 13.1, age);
+      if (up > 0) giantKitten(d, t, up, road.sign, air.stroke, hit);
       village(d, dx, air);
-      steam?.draw(d, t, road && road.sign * run, -238, 118, road?.sign);
+      steam?.draw(
+        d,
+        t,
+        [road?.funnel, -143],
+        road && road.sign * (run - 0.62 * run * up),
+        -238 - 40 * up,
+        118,
+        road?.sign,
+      );
       if (train) train.draw(d, air, road, t);
       else {
         sleigh.wake(d, t, air);

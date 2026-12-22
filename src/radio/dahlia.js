@@ -2,20 +2,22 @@ import * as T from 'three';
 import { uniform } from '../world.js';
 import { mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
-import { studio, batch, backdrop, scatter } from './stage.js';
+import { studio, batch, scatter } from './stage.js';
 import { omens } from './dream.js';
-import { Tale, ground } from './dahlia-tale.js';
+import { Tale, ground, spot } from './dahlia-tale.js';
+import { around, dropped, garden, leafLight, stalk } from './dahlia-garden.js';
+import { company, Court, guestGLSL, guests, stalks } from './dahlia-guests.js';
+import { bead, headFragment, headShape, socket } from './dahlia-head.js';
 
-const neighbors = 9,
-  each = 96,
-  sticks = 24;
+const sticks = 24;
 
 const birdGLSL = /* glsl */ `
 varying float wave,edgeLight,near_;
 varying vec2 eyespot;
 uniform vec4 mood;   // eyes, fan, fold, how much of the bird there is
 uniform vec4 stir;   // growth of the flower, its turn, the shaking, the garden joining in
-uniform vec4 beatAt; // age of the last beat, bow, way walked, portrait
+uniform vec4 beatAt; // age of the last beat, bow, way of the garden, which petal turns first
+uniform vec4 sprout; // how far the flower is open, its stalk, its height, the feather
 uniform vec4 spine[8];
 uniform mat4 stand,skull;
 const vec3 blue=vec3(.015,.19,.62);
@@ -60,7 +62,14 @@ vec3 silk(vec2 st,vec3 at,vec3 paint,float body_){
   vec3 c=tint*body*.86;
   c+=dye[2]*.84*(.48*vein+.63*rim+.34*tip)*(.36+edgeLight+.42*wave*lightLevel.w)*body_;
   c+=vec3(1.,.76,.61)*(.23*sheen+.38*rim*wave*lightLevel.z);
+  // The light of the evening comes from behind the hedge.
+  c+=tint*vec3(1.,.72,.46)*.5*thin*(.4+.6*x);
+  float turned=0.,seam=0.;
   if(eyespot.x>0.){
+    // The change runs along the petal, from its root to its tip.
+    float edge=eyespot.x*1.3-.12-x;
+    turned=smoothstep(0.,.07,edge);
+    seam=bell(edge*15.)*step(eyespot.x,.985);
     float side=st.y*2.-1.;
     vec2 e=vec2((x-.7)*4.1,side*pow(max(0.,sin(pi*x)),.717)*1.3);
     float r=length(e*vec2(1.,1.08)),heart=length(e-vec2(-.2,0.));
@@ -68,21 +77,32 @@ vec3 silk(vec2 st,vec3 at,vec3 paint,float body_){
     vec3 look=mix(dye[2]*.95,dye[0]*.8+.05,1.-smoothstep(.74,.8,r));
     look=mix(look,mix(dye[1],vec3(.02,.42,.7),.7)*1.05,1.-smoothstep(.5,.56,heart));
     look=mix(look,vec3(.012,.006,.04),1.-smoothstep(.27,.33,heart));
-    float barb=.5+.5*cos(26.*atan(e.y,e.x+1.1)+3.*x);
+    // Barbs: fine hairs that leave the shaft at a slant, and part at the rim.
+    float run=x*46.-y*13.,fine=1.-smoothstep(.22,.55,fwidth(run));
+    float hair=abs(fract(run)-.5)*2.,far=smoothstep(.62,1.,y)+smoothstep(.93,1.,x);
+    if(turned>.5&&fine>.3&&hair<.55*far-.06)discard;
+    float barb=mix(.5+.5*cos(26.*atan(e.y,e.x+1.1)+3.*x),.25+.75*hair,fine);
+    vec3 web=mix(dye[0],dye[2],.35+.5*sin(5.*x+3.*y))*(.25+.55*light+.5*thin)*(.45+.75*barb);
+    web=mix(web,dye[2]*(.4+.7*light),bell(side*30.)*.85);
+    c=mix(c,web,turned*.85);
     look*=(.62+.38*barb)*(.45+.55*light)+.5*sheen+.35*mass.x+.9*wave*eyespot.y;
-    c=mix(c,look,iris*eyespot.x);
+    c=mix(c,look,iris*turned*sat(4.*edge));
+    c+=(dye[2]*.8+vec3(.5,.4,.25))*seam*.8;
   }
   return c;
 }
 `;
 // One petal of the flower in slot age, the golden angle from the last.
 const petalGLSL = /* glsl */ `
-vec3 petal(vec2 st,float id,float age,float turned,float fan,float fold,float eyes,out vec3 shade){
+vec3 petal(vec2 st,float id,float age,float turned,float fan,float fold,float eyes,float open,out vec3 shade){
   float start=smoothstep(.0,.082,age);
   float end=1.-smoothstep(.868,1.,age);
   float x=st.x,y=st.y*2.-1.;
   float q=sqrt(age);
   float a=id*2.3999632+turned+.51*wash.y*q*(1.-fan);
+  // Petals turn to feathers one after another, away from the first.
+  float ord=.7*abs(mod(a-beatAt.w+pi,tau)-pi)/pi+.22*(1.-q);
+  float conv=sat((eyes*1.1-ord)/.14);
   // The fan opens at the bottom, and shuts to a train.
   float side=mod(a-.5*pi+pi,tau)-pi;
   float shut=smoothstep(0.,.75,fold);
@@ -94,12 +114,17 @@ vec3 petal(vec2 st,float id,float age,float turned,float fan,float fold,float ey
   vec3 bud=vec3(partAt(0.,lag+.31*x,a/tau),partAt(1.,lag+.39*(1.-x),a/tau),partAt(2.,lag+.38*x,a/tau));
   hinge+=.30*bud.x+.18*beat(idx)+.39*wave*punch.x+.12*A.z;
   hinge=mix(hinge,.25-.4*age+.12*bud.x,fan);
-  float lengthScale=(.47+.69*q+.17*B.y)*start*end;
+  // A bud holds them all together.
+  hinge+=(1.-open)*(1.5-.35*age);
+  // One that turns gives a shiver.
+  float shiver=conv*(1.-conv)*4.;
+  hinge+=shiver*(.16*sin(23.*clock+id)-.25)*(1.-fan);
+  float lengthScale=(.47+.69*q+.17*B.y)*start*end*mix(.75,1.+.1*conv,open);
   float span=pow(max(.0,sin(pi*x)),.717)*(.16+.22*q+.063*C.y)*start*end;
   // A train shows fewer feathers, and wider ones.
   span*=mix(1.,step(mod(id,3.),.5)*(1.5+.5*q),shut);
   float curve=(sin(3.7*x+.42*A.x)*.223+.15*x*B.z)*(1.-.5*fan)+.46*bud.y*x*x;
-  float r=2.09*q+.048*A.y+x*lengthScale*cos(hinge-curve);
+  float r=2.09*q*mix(.35,1.,open)+.048*A.y+x*lengthScale*cos(hinge-curve);
   float width=(y+.42*x*movement.z*(1.-fan)+.19*punch.y*inflect.x)*span;
   float z=.51-1.17*age+x*lengthScale*sin(hinge-curve);
   z+=span*(.61*bud.z*y+.49*y*y+.17*y*D.z+.23*abs(y)-.064*abs(sin(y*17.)));
@@ -118,7 +143,7 @@ vec3 petal(vec2 st,float id,float age,float turned,float fan,float fold,float ey
   float tint=.43+.34*sin(5.4*age-.32*swift*(1.-fan)+.61*B.z)+.29*F.z+.12*beat(idx);
   edgeLight=.19+.22*C.z+.23*F.w+.02*cos(y*5.7+x*2.1);
   wave=max(wave*(1.-.6*fan),front);
-  float feather=smoothstep(.12,.3,age)*sat(2.4*eyes-1.4*age);
+  float feather=step(.21,age)*conv;
   eyespot=vec2(feather,fan);
   shade=ramp(tint)*(1.-.42*feather*(1.-x))*(1.-.5*fan*(1.-smoothstep(.1,.55,age)));
   return p;
@@ -127,79 +152,50 @@ vec3 petal(vec2 st,float id,float age,float turned,float fan,float fold,float ey
 
 // A dahlia in a garden at night. Its petals open their eyes, and it was a peacock.
 export const bloom = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'bloom', { bloom: 0.128, exposure: 0.95 }),
+  const w = studio(models, seed, 'bloom', { bloom: 0.075, exposure: 0.98 }),
     u = w.uniforms;
   w.palette(
-    [0xd32aa4, 0x5327ca, 0xffc927],
+    [0xc22c86, 0x4a2ab4, 0xf5b53a],
     [0xf31e51, 0x72154f, 0xff9f34],
-    [0x0fd4ce, 0x3923c5, 0xff619d],
+    [0x16a7a4, 0x2a2fae, 0xf2a552],
     [0xff852f, 0xaa1674, 0xe9ff67],
   );
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const tale = new Tale(w.rng, w.design, still);
   const omen = omens(w, {
     rest: 60,
-    first: 34,
+    first: 24,
     rise: 2,
-    hold: 15,
+    hold: 14,
     fall: 2.5,
-    ready: () => tale.act === 'fold' || tale.act === 'show',
+    ready: () => tale.act === 'show' && tale.age < 5,
   });
   u.mood = uniform(new T.Vector4());
   u.stir = uniform(new T.Vector4());
   u.beatAt = uniform(new T.Vector4(9, 0, 0, 0));
   u.spine = uniform(Array.from({ length: 8 }, () => new T.Vector4()));
+  u.sprout = uniform(new T.Vector4(1, 1, 0, 0));
+  u.stage = uniform(new T.Vector4());
+  u.evening = uniform(new T.Vector4(tale.hand, 0, 0, 0));
+  u.plume = uniform(new T.Matrix4());
   u.stand = uniform(new T.Matrix4());
   u.skull = uniform(new T.Matrix4());
   u.rods = uniform(Array.from({ length: sticks }, () => new T.Vector4()));
-  backdrop(
-    w,
-    /* glsl */ `
-    uniform vec4 beatAt,mood;
-    vec3 sky(vec3 ray,vec2 xy){
-      // A hedge in moonlight, wet stone before it.
-      vec3 o=cameraPosition;
-      float down=(${ground.toFixed(2)}-o.y)/min(-1e-3,ray.y);
-      float wall=(-9.5-o.z)/min(-1e-3,ray.z);
-      vec3 far=o+ray*wall;
-      vec2 q=far.xy*vec2(.55,.7)+vec2(beatAt.z*.55*sign(mood.w+1.),0.);
-      float leafy=0.;
-      for(int i=0;i<3;i++){
-        vec2 g=q*(1.+.5*float(i))+float(i)*7.7,c=floor(g);
-        vec2 f=fract(g)-.5+.3*(vec2(hash21(c),hash21(c+9.1))-.5);
-        f=turn(6.28*hash21(c+3.3))*f;
-        float leaf=smoothstep(.02,-.05,abs(f.y)-.24*(1.-4.*f.x*f.x));
-        leafy=max(leafy,leaf*(.35+.4*hash21(c+5.))*(1.-.6*bell(f.y*30.)));
-      }
-      float glow=bell(.23*length(far.xy-vec2(0.,.4)));
-      vec3 hedge=mix(vec3(.004,.007,.014),vec3(.012,.05,.05),leafy)*(.35+1.5*glow);
-      hedge+=(dye[1]*.05+dye[0]*.015)*glow*(.8+.6*lightLevel.x);
-      if(ray.y>-1e-3||down>wall)return hedge;
-      vec3 g=o+ray*down;
-      vec2 s=g.xz-vec2(0.,-.4);
-      float pool=bell(.24*length(s*vec2(1.,1.3)));
-      vec2 slab=vec2(g.x+beatAt.z*1.6,g.z)*vec2(.42,.55);
-      slab.x+=.5*mod(floor(slab.y),2.);
-      vec2 e=abs(fract(slab)-.5);
-      float seam=smoothstep(.5,.46,max(e.x,e.y));
-      vec3 stone=mix(vec3(.006,.008,.02),mix(dye[1],dye[0],.35)*.16,pool)*(.55+.45*hash21(floor(slab)+4.))*(.5+.5*seam);
-      stone*=.75+.4*noise(g.xz*9.);
-      stone*=1.-.7*mood.x*bell(1.1*length(s*vec2(1.,1.5)));
-      return mix(stone,hedge,smoothstep(3.,9.,-g.z));
-    }
-  `,
-  );
+  garden(w);
+  yield;
 
   const extras = birdGLSL,
     seen = birdGLSL + silkGLSL;
+  stalk(w, extras);
+  dropped(w, extras, seen);
   const sheetOf = (x, y) => new T.PlaneGeometry(1, 1, x, y);
   batch(
     w,
-    sheetOf(17, 12),
+    sheetOf(20, 14),
     233,
     /* glsl */ `
     float age=fract(u+stir.x);
-    p=petal(st,id,age,stir.y,mood.y,mood.z,mood.x,paint);
+    p=petal(st,id,age,stir.y,mood.y,mood.z,mood.x,sprout.x,paint);
     p=(stand*vec4(p,1.)).xyz;
   `,
     {
@@ -212,10 +208,11 @@ export const bloom = gradual(function* (models, seed) {
 
   // Small petals: the heart of the flower, and then breast, back and neck.
   const scales = [];
-  for (let k = 0; k < 47; k++) {
-    const s = 0.02 + 0.98 * (k / 47) ** 0.86,
+  const rings = 62;
+  for (let k = 0; k < rings; k++) {
+    const s = 0.02 + 0.98 * (k / rings) ** 0.8,
       girth = Math.sin(Math.PI * Math.min(1, 0.12 + 0.95 * s)) ** 0.8;
-    const many = Math.round(mix(11, 21, girth));
+    const many = Math.round(mix(14, 23, girth));
     for (let j = 0; j < many; j++) scales.push(s, ((j + 0.5 * (k % 2)) / many) * 2 * Math.PI, 1 / many, 0);
   }
   // Longer ones lie on the flanks: the wings.
@@ -238,18 +235,21 @@ export const bloom = gradual(function* (models, seed) {
     /* glsl */ `
     vec3 way;
     float s=scale_.x,x=st.x,y=st.y*2.-1.,wing=step(.5,abs(scale_.w));
+    // The heart of a flower has fewer, larger petals than a breast has feathers.
+    float grown=smoothstep(.25,.8,mood.w),few=mod(floor(id*.5)+floor(id/19.),7.)<.5?1.:0.;
     vec4 c=along(s,way);
     vec3 side=normalize(vec3(1.,0.,0.)-way*way.x),up=cross(side,way);
     float a=scale_.y;
     vec3 n=cos(a)*side+sin(a)*up*(up.y<0.?-1.:1.);
     vec3 b=normalize(cross(way,n));
-    float grown=smoothstep(.25,.8,mood.w);
     float run=bell(2.2*(s*3.2-4.*beatAt.x+.3))*exp(-1.1*beatAt.x);
-    float width=wing>.5?.17:c.w*tau*scale_.z*.86,tall=wing>.5?.62+.16*scale_.z:.12+.34*c.w;
+    float width=wing>.5?.17:c.w*tau*scale_.z*.86,tall=wing>.5?.62+.16*scale_.z:.1+.3*c.w;
     tall*=mix(1.15,1.,grown);
     // In the bud the tips come together before us. On the bird they lie down.
+    width*=mix(3.4*few,1.,grown);
+    tall*=mix(2.*few,1.,grown);
     float swing=mix(-1.,1.,grown);
-    float open_=mix(.32,.13+.35*run+.12*mass.x*bell(4.*(s-.55)),grown)+.5*sin(pi*grown);
+    float open_=mix(.75,.2+.35*run+.14*mass.x*bell(4.*(s-.55)),grown)+.18*sin(pi*grown);
     if(wing>.5){open_=.06+.2*run;tall*=smoothstep(.55,1.,mood.w);width*=smoothstep(.55,1.,mood.w);}
     vec3 d=normalize(-way*swing+n*open_);
     float span=pow(max(0.,sin(pi*min(.98,x*.86+.1))),.8)*width;
@@ -259,11 +259,14 @@ export const bloom = gradual(function* (models, seed) {
     eyespot=vec2(0.);
     near_=s;
     vec3 petal_=ramp(.3+.5*s+.25*F.z);
-    vec3 neck=mix(blue*(.9+.5*A.x),mix(dye[1],vec3(0.,.42,.5),.45),.5+.45*sin(9.*s+2.*n.y));
-    neck=mix(neck,mix(blue,vec3(0.,.34,.3),.6),smoothstep(.42,.12,s))*(.55+.45*smoothstep(.1,.4,s));
-    paint=mix(petal_,neck*1.35,grown);
+    vec3 neck=mix(blue*(.9+.5*A.x),mix(dye[1],vec3(0.,.42,.5),.45),.22+.2*sin(5.*s+2.5*n.y+2.*A.y));
+    // Cobalt on the neck, and toward the breast more and more green and bronze.
+    neck=mix(neck,mix(vec3(0.,.3,.27),vec3(.3,.2,.03),.35*hash21(vec2(id,8.))),smoothstep(.55,.2,s))*(.6+.4*smoothstep(.1,.4,s));
+    // One by one they turn blue; all at once would be mauve.
+    float blued=smoothstep(0.,.12,grown*1.12-hash21(vec2(id,3.)));
+    paint=mix(petal_,neck*1.05,blued);
     if(wing>.5)paint=mix(dye[2]*.55,dye[0]*.42,mod(scale_.z+abs(scale_.w),2.));
-    alpha=grown*(1.-wing);
+    alpha=blued*(1.-wing);
     p=(stand*vec4(p,1.)).xyz;
   `,
     {
@@ -274,51 +277,56 @@ export const bloom = gradual(function* (models, seed) {
       vec3 c=silk(st,at,paint,1.-.72*alpha);
       vec3 n=normalize(cross(dFdx(at),dFdy(at))),eye=normalize(cameraPosition-at);
       float thin=1.-abs(dot(n,eye));
+      // Every feather is dark at its root, with a rim that changes with the angle,
+      // and hairs on both sides of its shaft.
+      float x=st.x,y=st.y*2.-1.,run=x*13.-abs(y)*5.,fine=1.-smoothstep(.3,.7,fwidth(run));
+      float hairs=mix(.8,.5+.6*abs(fract(run)-.5)*2.,fine);
+      float rim=smoothstep(.5,.92,x+.35*y*y),root=smoothstep(.05,.55,x);
+      vec3 gloss=mix(vec3(0.,.4,.46),vec3(.26,.09,.75),sat(1.5*thin+.25*sin(9.*near_)));
+      float key=.35+.75*sat(dot(n*sign(dot(n,eye)),normalize(vec3(.55,.6,.55))));
+      vec3 plume=paint*(.35+1.3*root)*hairs*key;
+      plume=mix(plume,gloss*(.55+.5*key),rim*(.5+.3*thin)*alpha*alpha);
+      // The low sun catches the edge of every feather on that side.
+      plume+=vec3(1.,.62,.3)*rim*pow(thin,3.)*.3;
+      plume+=vec3(1.,.7,.42)*thin*thin*.16;
+      c=mix(c,plume,alpha);
       // Feathers change color with the angle.
-      c+=alpha*(.55*mix(vec3(0.,.5,.42),vec3(.35,.1,.8),sat(1.6*thin))*thin*thin+paint*.4*smoothstep(.75,1.,st.x));
+      c+=alpha*(.13*mix(vec3(0.,.5,.42),vec3(.35,.1,.8),sat(1.6*thin))*thin*thin);
       gl_FragColor=vec4(c,1.);`,
     },
   );
   yield;
 
-  // Other flowers in the hedge. Once in a while they too have eyes.
-  const plots = Array.from({ length: neighbors }, (_, i) => {
-    const s = w.sample(i % 3);
-    return new T.Vector4(
-      (i - 4) * 4.1 + 1.1 * s[0],
-      [0.9, -1.3, 1.7, -0.7][i % 4] + 0.4 * s[1],
-      -6.4 - 1.2 * (i % 2) + 0.4 * s[2],
-      0.62 + 0.13 * s[3],
-    );
-  });
-  u.plots = uniform(plots);
-  const plotGLSL = /* glsl */ `
-    uniform vec4 plots[${neighbors}];
-    vec4 plot(int i){
-      vec4 o=plots[i];
-      o.x=mod(o.x-beatAt.z*1.6+18.45,36.9)-18.45;
-      return o;
-    }`;
-  // Whose head it is: the peacock's, or one of those in the hedge.
+  // The other flowers of the garden. Once in a while they too have eyes.
+  const salt = u.salt.value,
+    ballTop = (k) => {
+      const x = ((k + 0.5) * around) / 6,
+        a = (2 * Math.PI * x) / around;
+      const top = 1.55 + 0.2 * Math.sin(3 * a + salt) + 0.1 * Math.sin(8 * a + 2 * salt);
+      return [x, top + 1.44 + 0.12 * Math.sin(2.6 * k + salt)];
+    };
+  const court = new Court(w, ballTop);
+  stalks(w, leafLight);
+  company(w, { extras, petals: petalGLSL, seen });
+  yield;
+  // Whose head it is: that of the peacock, or of one of the guests.
   const wearer = /* glsl */ `
-    ${plotGLSL}
-    float woken(float own){return smoothstep(.15,1.,2.*stir.w-.12*own);}
+    ${guestGLSL}
+    varying vec3 skin_;
+    varying float pale;
     vec3 worn(int k,vec3 p){
-      near_=1.;
+      near_=1.;pale=0.;
       if(k==0)return (stand*skull*vec4(p,1.)).xyz;
-      float own=float(k-1),rise=woken(own),look=.9*sin(.8*clock+own*2.);
-      if(rise<.02)return vec3(0.,0.,-90.);
-      vec4 o=plot(k-1);
-      near_=.8*(1.-smoothstep(13.,18.,abs(o.x)));
-      p.xz=turn(-look)*p.xz;
-      p=p*1.5*rise+vec3(.1*sin(3.3+clock+own),1.45*rise,.75);
-      return p*o.w+o.xyz;
+      near_=farAway(plots[k-1].x);
+      pale=mod(float(k-1),5.)==2.?1.:0.;
+      if(poses[k-1].x<.35)return vec3(0.,0.,-90.);
+      return headOf(p,k-1);
     }`;
   const paintBody = (geometry, n, vertex, fragment, order = 1) =>
     batch(w, geometry, n, vertex, {
       order,
       code: `${extras}${wearer}uniform vec4 rods[${sticks}];`,
-      fragmentCode: seen,
+      fragmentCode: `${seen}varying vec3 skin_;varying float pale;`,
       fragment,
     });
   // Under the feathers.
@@ -335,72 +343,47 @@ export const bloom = gradual(function* (models, seed) {
     p=(stand*vec4(p,1.)).xyz;`,
     'gl_FragColor=vec4(paint,1.);',
   );
-  // The head: one egg, drawn out to a beak.
+  const crown = yield* headShape();
+  yield;
   paintBody(
-    new T.SphereGeometry(1, 56, 40),
-    1 + neighbors,
+    crown,
+    1 + guests,
     /* glsl */ `
-    vec3 d=normalize(position),beak=normalize(vec3(0.,-.12,1.));
-    float k=sat(dot(d,beak)),b=pow(k,22.);
-    p=d*vec3(.205,.235,.29);
-    p.x*=1.-.25*smoothstep(.0,1.,d.z);
-    p=mix(p,p*vec3(.8,.75,1.),b)+beak*.4*b-vec3(0.,.085*b*b,0.);
-    paint=d;
-    alpha=b;
-    p=worn(gl_InstanceID,p);`,
-    /* glsl */ `
-    vec3 d=normalize(paint),n=normalize(cross(dFdx(at),dFdy(at))),eye=normalize(cameraPosition-at);
-    if(dot(n,eye)<0.)n=-n;
-    float light=.25+.8*sat(dot(n,normalize(vec3(.61,.62,.47))))+.25*sat(-n.y),thin=1.-sat(dot(n,eye));
-    float side=abs(d.x);
-    // Small feathers, a mask of white about the eye, a beak of horn.
-    vec2 g=vec2(atan(d.y,d.x)*7.,acos(clamp(d.z,-1.,1.))*9.);
-    g.x+=.5*mod(floor(g.y),2.);
-    vec2 f=fract(g)-.5;
-    float plume=smoothstep(.55,.2,length(f*vec2(1.,.8)+vec2(0.,-.15)));
-    vec3 c=mix(blue*.5,mix(blue,vec3(0.,.45,.62),.4)*1.5,plume)*light;
-    c+=mix(vec3(0.,.4,.4),vec3(.4,.1,.8),thin)*thin*thin*.8;
-    float lane=d.y-.02;
-    float about=acos(clamp(dot(vec3(side,d.yz),vec3(.85,.21,.48)),-1.,1.));
-    float white=smoothstep(.045,.015,abs(about-.4)-.05)*smoothstep(.36,.46,d.y);
-    white=max(white,smoothstep(.05,.0,abs(about-.42)-.11)*smoothstep(.06,-.04,d.y));
-    c=mix(c,vec3(.95,.9,.82)*light*1.1,white*step(alpha,.2));
-    c=mix(c,vec3(.01,.01,.03),smoothstep(.07,.03,abs(lane-.14*(1.-d.z)))*smoothstep(.1,.3,d.z)*(1.-smoothstep(.1,.2,alpha))*smoothstep(.2,.4,side));
-    float gape=smoothstep(.012,.004,abs(dot(d,vec3(0.,1.,.12))+.0))*step(.12,alpha);
-    vec3 horn=mix(vec3(.25,.2,.18),vec3(.9,.82,.68),smoothstep(-.4,.5,n.y))*light+.35*pow(sat(dot(reflect(-eye,n),normalize(vec3(.6,.7,.4)))),20.);
-    c=mix(c,horn*(1.-.8*gape),smoothstep(.09,.16,alpha));
-    gl_FragColor=vec4(c*near_,1.);`,
+    paint=position;
+    p=worn(gl_InstanceID,position);
+    skin_=(worn(gl_InstanceID,position+.02*normal)-p)*50.;`,
+    headFragment,
   );
   paintBody(
-    new T.SphereGeometry(1, 20, 14),
-    2 + 2 * neighbors,
+    bead(),
+    2 + 2 * guests,
     /* glsl */ `
     float side=mod(id,2.)*2.-1.;
     vec3 q=normalize(position);
-    p=vec3(side*.158,.045,.125)+q*vec3(.05,.056,.056);
+    p=vec3(side*${socket[0]},${socket[1]},${socket[2]})+q*vec3(.026,.036,.036);
     paint=q;alpha=side;
     p=worn(gl_InstanceID/2,p);`,
     /* glsl */ `
     vec3 q=normalize(paint),eye=normalize(cameraPosition-at);
-    vec3 axis=normalize(vec3(alpha,.05,.35));
-    float a=acos(clamp(dot(q,axis),-1.,1.));
-    vec3 c=mix(vec3(.004),mix(vec3(.5,.18,.02),vec3(1.,.55,.1),smoothstep(.5,.9,a)),smoothstep(.56,.62,a));
-    c=mix(c,vec3(.01),smoothstep(1.,1.12,a));
+    float a=acos(clamp(dot(q,normalize(vec3(alpha,.02,.2))),-1.,1.));
+    vec3 c=mix(vec3(.003),mix(vec3(.16,.05,.015),vec3(.34,.13,.03),smoothstep(.6,.85,a)),smoothstep(.52,.6,a));
+    c=mix(c,vec3(.006),smoothstep(.95,1.08,a));
     vec3 n=normalize(cross(dFdx(at),dFdy(at)));if(dot(n,eye)<0.)n=-n;
-    c+=1.5*smoothstep(.93,.97,dot(reflect(-eye,n),normalize(vec3(.5,.75,.45))));
+    vec3 back=reflect(-eye,n);
+    c+=1.5*smoothstep(.94,.975,dot(back,normalize(vec3(.35,.7,.6))))+vec3(1.,.6,.35)*.16*sat(-back.z+.2);
     gl_FragColor=vec4(c*near_,1.);`,
   );
   // The crest: a small fan of petals on stalks.
   batch(
     w,
     sheetOf(6, 4),
-    36 * (1 + neighbors),
+    36 * (1 + guests),
     /* glsl */ `
     id=mod(id,36.);
     float plume=floor(id/4.)-4.,part_=mod(id,4.),x=st.x,y=st.y*2.-1.;
     float a=plume*.17+.05*sin(3.*clock+plume)+.12*beatAt.y*plume*.4,tall=(.56-.012*plume*plume)*smoothstep(.55,1.,gl_InstanceID<36?mood.w:1.);
     vec3 up=normalize(vec3(sin(a),cos(a),-.42-.35*beatAt.y)),across=normalize(vec3(cos(a),-sin(a),0.));
-    vec3 root=vec3(.012*plume,.2,-.03);
+    vec3 root=vec3(.009*plume,.17,-.02);
     if(part_<.5)p=root+up*tall*x+across*.008*y;
     else{
       float b=(part_-2.)*.55;
@@ -414,8 +397,8 @@ export const bloom = gradual(function* (models, seed) {
     {
       order: 2,
       code: extras + wearer,
-      fragmentCode: seen,
-      fragment: 'gl_FragColor=vec4(silk(st,at,paint,.8)*near_,1.);',
+      fragmentCode: `${seen}varying vec3 skin_;varying float pale;`,
+      fragment: 'gl_FragColor=vec4(mix(silk(st,at,paint,.8),vec3(.7,.66,.6),.8*pale)*near_,1.);',
     },
   );
   paintBody(
@@ -424,75 +407,14 @@ export const bloom = gradual(function* (models, seed) {
     /* glsl */ `
     int i=gl_InstanceID*2;
     vec3 a=rods[i].xyz,b=rods[i+1].xyz,d=normalize(b-a+vec3(1e-4,0.,0.)),e=normalize(cross(d,vec3(.9,.1,.3))),f=cross(e,d);
-    p=mix(a,b,position.y+.5)+(position.x*e+position.z*f)*rods[i].w*(1.-.25*position.y);
-    paint=dye[2];
+    p=mix(a,b,position.y+.5)+(position.x*e+position.z*f)*mix(rods[i].w,rods[i+1].w,sq(position.y+.5)*(3.-2.*(position.y+.5)));
+    paint=rods[i].w>.1?blue*.5:dye[2]*.8+.08;
     p=(stand*vec4(p,1.)).xyz;`,
     `vec3 n=normalize(cross(dFdx(at),dFdy(at)));if(dot(n,cameraPosition-at)<0.)n=-n;
-     gl_FragColor=vec4(paint*(.07+.4*sat(dot(n,normalize(vec3(.6,.5,.5))))),1.);`,
+     gl_FragColor=vec4(paint*(.16+.6*sat(dot(n,normalize(vec3(.6,.5,.5))))),1.);`,
   );
   yield;
 
-  batch(
-    w,
-    sheetOf(7, 4),
-    neighbors * each,
-    /* glsl */ `
-    int k=gl_InstanceID/${each},j=gl_InstanceID%${each};
-    vec4 o=plot(k);
-    float own=float(k),leaf=step(${each - 8}.,float(j));
-    float awake=smoothstep(0.,.8,2.*stir.w-.12*own);
-    if(leaf<.5){
-      float age=(float(j)+.5)/${each - 8}.;
-      age=min(.93,age);
-      p=petal(st,float(j),age,own*1.7+.05*swift*(1.-awake),awake,0.,awake,paint);
-      p.xy*=1.12;
-      vec3 other=mix(dye[int(mod(own,3.))],dye[int(mod(own+1.,3.))],age);
-      paint=mix(paint,other,.6);
-    }else{
-      float a=float(j)*2.4+own,x=st.x,y=st.y*2.-1.;
-      p=vec3(turn(a)*vec2(1.7+2.1*x,y*.75*sin(pi*min(.97,x+.06))),-1.-.5*x*x+.2*y*y);
-      paint=vec3(.02,.13,.08);wave=0.;edgeLight=-.2;eyespot=vec2(0.);
-    }
-    alpha=leaf;
-    near_=1.-smoothstep(13.,18.,abs(o.x));
-    p=p*o.w+o.xyz;`,
-    {
-      order: 0,
-      code: extras + petalGLSL + plotGLSL,
-      fragmentCode: seen,
-      fragment: 'gl_FragColor=vec4(silk(st,at,paint,1.-.95*alpha)*mix(.34,.75,stir.w)*near_,1.);',
-    },
-  );
-  // Their necks.
-  batch(
-    w,
-    new T.CylinderGeometry(1, 1, 1, 14, 34, true),
-    neighbors,
-    /* glsl */ `
-    vec4 o=plot(gl_InstanceID);
-    float own=id,rise=woken(own),s=position.y+.5;
-    float r=s<.4?mix(.1,.62,sin(pi*.5*s/.4)):mix(.62,.2,smoothstep(.4,.82,s));
-    vec3 c=vec3(.1*sin(3.3*s+clock+own)*smoothstep(.3,.9,s),mix(-1.7,1.5,s),.75);
-    p=(c+vec3(position.x*r,0.,position.z*r))*vec3(rise,rise,1.);
-    paint=mix(blue,mix(dye[1],dye[0],.4),smoothstep(.4,.05,s));
-    alpha=(1.-smoothstep(13.,18.,abs(o.x)))*step(.01,rise);
-    st=vec2(position.x,s);
-    p=p*o.w+o.xyz;
-    if(rise<.01)p=vec3(0.,0.,-90.);`,
-    {
-      order: 1,
-      code: extras + wearer,
-      fragmentCode: seen,
-      fragment: /* glsl */ `
-      vec3 n=normalize(cross(dFdx(at),dFdy(at))),eye=normalize(cameraPosition-at);if(dot(n,eye)<0.)n=-n;
-      float thin=1.-sat(dot(n,eye));
-      vec2 g=vec2(st.x*5.,st.y*30.);g.x+=.5*mod(floor(g.y),2.);
-      float plume=smoothstep(.6,.25,length(fract(g)-.5));
-      vec3 c=paint*(.2+.8*sat(dot(n,normalize(vec3(.6,.5,.5)))))*(.6+.6*plume)+.3*vec3(0.,.4,.5)*thin*thin;
-      gl_FragColor=vec4(c*.8*alpha,1.);`,
-    },
-  );
-  yield;
   scatter(
     w,
     500,
@@ -502,7 +424,7 @@ export const bloom = gradual(function* (models, seed) {
     float r=2.91*pow(age,1.47)+.17*age*E.x+.082*D.y;
     p=vec3(turn(a)*vec2(r,0.),.73+.49*sin(age*pi)+.26*B.x+.41*age*F.z);
     paint=mix(dye[2],dye[0],age)+.17;
-    size=(.04+.04*lightBand(idx)+.012*A.z)*(1.-.62*age);
+    size=(.026+.03*lightBand(idx)+.01*A.z)*(1.-.62*age);
     alpha=falloff(age)*(.213+.41*lightLevel.z+.21*B.w)*(1.-mood.w);
   `,
     { code: 'uniform vec4 mood;' },
@@ -511,7 +433,8 @@ export const bloom = gradual(function* (models, seed) {
   let bed = 0,
     waited = 9,
     last = 0,
-    turned = 0;
+    turned = 0,
+    moved = 0;
   w.simulations.push((dt) => {
     const { punch } = w.meter.response,
       hit = Math.max(0, punch[0] - bed);
@@ -520,22 +443,122 @@ export const bloom = gradual(function* (models, seed) {
     const beat = hit > 0.12 && waited > (still ? 1.4 : 0.36);
     if (beat) waited = 0;
     tale.step(dt, { hit, beat, rare: omen.value.x });
+    moved += tale.shift;
+    court.step(dt, { age: omen.value.y, over: 2 + 14, travel: tale.travel, beat, hit });
   });
   const Z = new T.Vector3(),
     X = new T.Vector3(),
     Y = new T.Vector3(),
     up = new T.Vector3(0, 1, 0),
-    head = new T.Vector3();
+    head = new T.Vector3(),
+    move = new T.Matrix4(),
+    eye = [0, 0, 8],
+    aim = [0, 0, 0],
+    first = 0.95;
+  const { PI, sin, cos } = Math;
+  // Where we look from in each act: k is how far it has come.
+  const shots = {
+    flower: (h) => [
+      [1.9 * h, 0.5, 8.9],
+      [0.1 * h, -0.12, 0],
+    ],
+    // Close along the rim, from petal to petal, and back at the end.
+    turn: (h, k) => {
+      const a = (h > 0 ? first : PI - first) + 1.5 * h * smooth(0.1, 0.85, k),
+        back = smooth(0.74, 1, k),
+        [x, y] = [cos(a), sin(a)];
+      return [
+        [mix(2.3 * x + 0.9 * h, -1.5 * h, back), mix(2.15 * y + 0.1, 0.2, back), mix(3, 8.6, back)],
+        [mix(1.76 * x, 0, back), mix(1.72 * y + 0.35, -0.15, back), 0],
+      ];
+    },
+    rise: (h, k) => [
+      [mix(-1.5, -2.6, k) * h, -0.4 - 0.7 * k, 9],
+      [0, -0.35, 0],
+    ],
+    show: (h, k) => {
+      const a = h * mix(-0.42, 0.46, smooth(0, 1, k));
+      return [
+        [9.3 * sin(a), -1.5, 9.3 * cos(a)],
+        [0, -0.3, 0],
+      ];
+    },
+    // First all of them from the front, and at the end along the rows, from the grass.
+    all: (h, k) => {
+      const q = smooth(0.42, 1, k),
+        a = h * mix(-0.12, 0.27, q);
+      return [
+        [11.6 * sin(a), mix(0.5, -1.7, q), mix(11.6, 10.4, q) * cos(a)],
+        [mix(0, -0.5 * h, q), mix(-0.75, -0.45, q), -2],
+      ];
+    },
+    portrait: (h, k) => {
+      const a = h * mix(0.85, 0.2, k);
+      return [
+        [head.x + 3.5 * sin(a), head.y - 0.1, head.z + 3.5 * cos(a)],
+        [head.x * 0.8, head.y - 0.22, head.z - 0.15],
+      ];
+    },
+    fold: (h) => [
+      [-1.2 * h, 0.9, 10.2],
+      [-1.4 * h, -0.5, 0],
+    ],
+    stroll: (h, k) => [
+      [mix(-0.2, -1.8, k) * h, mix(-1.1, -1.5, k), 9.3],
+      [-1.35 * h, -0.55, 0],
+    ],
+    plant: (h, k) => {
+      const q = smooth(0.3, 0.95, k);
+      return [
+        [(-spot + mix(0.5, -0.2, q)) * h, -1.55, mix(9.3, 4.6, q)],
+        [(-spot + mix(0.9, 0, q)) * h, mix(-0.55, -1.6, q), 0],
+      ];
+    },
+    grow: (h, k) => {
+      const q = smooth(0.1, 0.95, k);
+      return [
+        [mix(-0.2, 1.9, q) * h, mix(-1.55, 0.5, q), mix(4.6, 8.9, q)],
+        [0.1 * h * q, mix(-1.6, -0.12, q), 0],
+      ];
+    },
+  };
+  let set = false;
   w.updates.push(() => {
     const t = w.time,
       dt = Math.max(0, Math.min(0.1, t - last)),
-      v = w.movement.pose;
+      v = w.movement.pose,
+      calm = still ? 0.35 : 1,
+      { hand, act } = tale;
     last = t;
-    turned += dt * 0.187 * (1 - tale.fan);
+    if (act === 'flower' || act === 'grow') turned += dt * 0.16;
     u.mood.value.set(tale.eyes, tale.fan, tale.fold, tale.rise);
     u.stir.value.set(0.036 * tale.grow, turned, tale.shake * (still ? 0.4 : 1), tale.all);
-    u.beatAt.value.set(tale.ring, tale.bow, tale.way * tale.hand, tale.close);
-    u.stand.value.makeRotationY(tale.yaw);
+    u.beatAt.value.set(tale.ring, tale.bow, tale.travel, hand > 0 ? first : PI - first);
+    u.sprout.value.set(tale.open, tale.stalk, tale.up, tale.drop);
+    const away = Math.abs(tale.leave) > 13;
+    u.stage.value.set(tale.leave, away ? 0 : tale.size, act === 'grow' ? 0 : -spot * hand, tale.drop ** 3);
+    u.stand.value
+      .makeTranslation(tale.leave, tale.up, 0)
+      .multiply(move.makeRotationY(tale.yaw))
+      .multiply(move.makeScale(tale.size, tale.size, tale.size));
+
+    // The feather floats out of the train, turns over and stands.
+    const d = tale.drop,
+      float_ = sin(PI * Math.min(1, d * 1.05)),
+      foot = act === 'grow' ? 0 : -spot * hand,
+      gone = act === 'grow' ? 1 - smooth(0.6, 2.2, tale.age) : 1;
+    const lean = mix(hand > 0 ? PI - 0.25 : 0.25, PI / 2, smooth(0.1, 0.95, d)) + 0.5 * hand * sin(7 * d) * float_;
+    const big = Math.max(1e-3, gone * smooth(0, 0.12, d));
+    u.plume.value
+      .makeTranslation(
+        foot + hand * (1 - d) * -0.7 + 0.5 * hand * sin(5 * d) * float_,
+        ground - 0.12 + 1.5 * float_ + 0.8 * (1 - d) * smooth(0, 0.2, 1 - d),
+        0.45,
+      )
+      .multiply(move.makeRotationZ(lean))
+      .multiply(move.makeRotationX(2.2 * float_ + 0.12 * sin(0.9 * t)))
+      .multiply(move.makeScale(big, big, big));
+
     const { at, dir } = tale.spine(u.spine.value);
     Z.fromArray(dir);
     X.crossVectors(up, Z).normalize();
@@ -552,41 +575,35 @@ export const bloom = gradual(function* (models, seed) {
     one.lerp(two, tale.dress);
     two.lerp(kept, tale.dress);
 
-    // Close to the flower, back for the fan, along with the walk, and up to the face.
-    const calm = still ? 0.35 : 1,
-      a = t * 0.116 + 0.63 * v[4],
-      tilt =
-        0.4 * calm * Math.sin(0.17 * t + 0.72 * v[5]) * (1 - tale.fan) + 0.12 * tale.fan * Math.sin(0.3 * t);
-    const walk = tale.fold,
-      R = mix(mix(7.7 + 0.5 * v[6] + 0.5 * Math.sin(0.14 * t), 9.4, tale.fan), 10, walk);
-    const aim = [
-      mix(0.27 * v[7] * (1 - tale.fan), -1.75 * Math.sin(tale.yaw), walk),
-      mix(0.2 * v[8] * (1 - tale.fan) + 0.1 * tale.fan, -0.75, walk),
-      0.14,
-    ];
-    let eye = [
-      aim[0] + R * Math.sin(tilt) * Math.cos(a),
-      aim[1] + R * Math.sin(tilt) * Math.sin(a) * mix(1, 0.25, tale.fan) + 1.7 * walk,
-      R * Math.cos(tilt),
-    ];
-    // While it dances we walk round it, low.
-    if (tale.round) {
-      const g = 0.75 * calm * tale.round;
-      eye = [
-        aim[0] + 8.4 * Math.sin(g) + eye[0] * (1 - Math.abs(g)),
-        eye[1] - 1.2 * Math.abs(g),
-        9.4 * Math.cos(g),
-      ];
+    head.fromArray(at).applyMatrix4(u.stand.value);
+    // With reduced motion we stay back, and follow only the walk and the feather.
+    const seat = still && ['turn', 'rise', 'portrait', 'fold'].includes(act) ? 'show' : act;
+    const shot = tale.all > 0.08 && act === 'show' ? 'all' : seat;
+    const k =
+      shot === 'all'
+        ? Math.max(0, omen.value.y) / 16
+        : still && seat === 'show'
+          ? 0.45
+          : Math.min(1, tale.age / tale.long);
+    const [from, to] = shots[shot](hand, k, t);
+    // The seat of the camera drifts with the learned pose.
+    from[0] += 0.3 * calm * sin(0.17 * t + v[4]);
+    from[1] += 0.12 * calm * sin(0.21 * t + v[5]);
+    // The garden has moved over for the next flower, and we with it.
+    if (moved) {
+      eye[0] -= moved;
+      aim[0] -= moved;
+      moved = 0;
     }
-    if (tale.close > 0) {
-      const k = tale.close;
-      head.fromArray(at).applyMatrix4(u.stand.value);
-      eye = eye.map((x, i) => mix(x, [head.x - 0.55 * Math.sin(0.4 * t), head.y + 0.05, head.z + 2.7][i], k));
-      aim.forEach((x, i) => (aim[i] = mix(x, [head.x * 0.7, head.y - 0.1, head.z][i], k)));
+    const pull = set ? 1 - Math.exp(-dt * (still ? 0.6 : act === 'turn' ? 1.9 : act === 'fold' ? 3 : 1.6)) : 1;
+    set = true;
+    for (let i = 0; i < 3; i++) {
+      eye[i] += (from[i] - eye[i]) * pull;
+      aim[i] += (to[i] - aim[i]) * pull;
     }
     w.view(eye, aim, 44, 1.08);
   });
   w.hero = () =>
-    tale.fold > 0.05 || tale.close > 0.1 ? null : { at: [0, 0, 0], radius: 2.55, turn: turned };
+    tale.act === 'flower' || tale.act === 'show' ? { at: [0, tale.up, 0], radius: 2.55 * tale.size, turn: turned } : null;
   return w;
 });

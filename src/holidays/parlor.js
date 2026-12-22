@@ -46,7 +46,7 @@ const floor = -42,
   scale = 17,
   hearth = -76;
 
-export function parlor(w, home) {
+export function* parlor(w, home) {
   const b = new Parts(home, w.seed ^ 0x3a7e);
   const green = 0x2d5140,
     cream = 0xd8c3a0;
@@ -78,6 +78,7 @@ export function parlor(w, home) {
     }
   });
 
+  yield;
   // A window with the same night in it as under the glass.
   const wx = 62,
     wy = 12;
@@ -130,6 +131,7 @@ export function parlor(w, home) {
       b.cyl(velvet(k % 2 ? 0x8d1426 : 0xa81a30), wx + side * (23 + 2.6 * k), wy, far - 9 + (k % 2), 1.9, 78);
   b.cyl(brass, wx, wy + 38, far - 8, 0.9, 84, [0, 0, RIGHT]);
 
+  yield;
   // The tree, with more lights than branches.
   const x = 118,
     z = far + 10,
@@ -152,7 +154,7 @@ export function parlor(w, home) {
       b.box(tint, 136 + 2.9 * k, floor + 16 * row + 6, far - 4, 2.4, 10 + 3 * b.random(), 8);
     }
   }
-  b.bake();
+  yield* b.baking();
   home.point(1, x, floor + 34, z + 34, 0xffb867, 900, 90);
   home.point(9, -20, 60, far + 40, 0xffa65c, 1500, 190);
 }

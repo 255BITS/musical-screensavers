@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { tricks, trickNames } from '../src/transitions/tricks/index.js';
 import { Landing } from '../src/transitions/tricks/landing.js';
-import { panes } from '../src/transitions/tricks/anamorph.js';
+import { bounce, edge, eyeAt, setting } from '../src/transitions/tricks/anamorph.js';
 import { pose as toss } from '../src/transitions/tricks/coin.js';
 import { creases, pose, sheetOf } from '../src/transitions/tricks/crane.js';
 
@@ -13,28 +13,35 @@ const area = (ring) =>
     return sum + (p[0] * o[1] - p[1] * o[0]) / 2;
   }, 0);
 
-test('the panes tile the frame and make a butterfly with two equal wings', () => {
+test('the smear on the table holds the whole picture, and the drum is tall enough to show it', () => {
   for (const [ax, ay] of [
     [16 / 9, 1],
+    [21 / 9, 1],
+    [4 / 3, 1],
     [1, 16 / 9],
   ]) {
-    const list = panes(ax, ay, 40.3);
-    const covered = list.reduce((sum, { home }) => sum + area(home), 0);
-    assert.ok(Math.abs(covered / (4 * ax * ay) - 1) < 1e-9, `${covered}`);
-    for (const { home, wings } of list) {
-      assert.ok(area(home) > 0);
-      // Never turned over, so the old picture stays on the upper side.
-      assert.ok(area(wings) > -1e-6);
-    }
-    for (const part of [1, 2]) {
-      const [left, right] = [-1, 1].map((side) =>
-        list
-          .filter((pane) => pane.part === part && side * pane.wings[0][0] > 0)
-          .reduce((sum, { wings }) => sum + area(wings), 0),
-      );
-      assert.ok(Math.abs(left / right - 1) < 1e-9);
-    }
-    assert.ok(list.some(({ part }) => part === 0));
+    const { eye, r, tall, window } = setting(ax, ay);
+    for (let j = -10; j <= 10; j++)
+      for (let i = -10; i <= 10; i++) {
+        const x = window[0] + (window[2] * ax * i) / 10,
+          y = window[1] + (window[2] * ay * j) / 10;
+        const { hit, table } = bounce(eye, x, y, r);
+        assert.ok(hit[1] < tall - 0.075 * r, `${ax} ${i} ${j}: over the rim`);
+        assert.ok(hit[1] > 0, `${ax} ${i} ${j}: under the table`);
+        assert.ok(Math.hypot(...table) < edge, `${ax} ${i} ${j}: off the disc`);
+      }
+  }
+});
+
+test('the first look straight down shows the old picture as it was', () => {
+  const { at, back, right, over, focal } = eyeAt(Math.PI / 2, 0, 0, 1);
+  for (const [x, y] of [
+    [1.7, 0.9],
+    [-0.4, 0.2],
+  ]) {
+    const d = [0, 1, 2].map((k) => right[k] * x + over[k] * y - back[k] * focal),
+      t = -at[1] / d[1];
+    assert.ok(Math.hypot(at[0] + d[0] * t - x, at[2] + d[2] * t + y) < 1e-9);
   }
 });
 

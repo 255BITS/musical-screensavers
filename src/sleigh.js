@@ -358,8 +358,9 @@ void main(){
 // nobody is there. Then the mirror picture swims up to the surface and one after
 // another they come through it, real. What they leave behind in the sky is the
 // northern lights. At the end they dive back into their own reflection.
-export class Sleigh {
-  constructor(w) {
+class Sleigh {
+  // `sled` and `gift` are single shapes, fused beforehand.
+  constructor(w, sled, gift) {
     this.w = w;
     this.rng = random(w.seed ^ 0x51e16);
     const row = new Float32Array(steps * 4);
@@ -390,13 +391,8 @@ export class Sleigh {
     };
     // v and n only exist in the fragment stage of the solid material.
     this.team = troupe(w, reindeer(), animals, emerge);
-    this.sled = troupe(
-      w,
-      fuse(w, (b) => carriage(b)),
-      1,
-      emerge
-    );
-    this.gifts = troupe(w, fuse(w, drop), 12);
+    this.sled = troupe(w, sled, 1, emerge);
+    this.gifts = troupe(w, gift, 12);
     for (const mesh of [this.team, this.sled, this.gifts]) w.scene.add(mesh);
     const strip = new T.PlaneGeometry(1, 1, steps - 2, 7).translate(0.5, 0.5, 0);
     this.wake = noCull(
@@ -834,4 +830,11 @@ export class Sleigh {
     });
     gifts.send();
   }
+}
+
+export function* sleigh(w) {
+  yield* reindeer.steps();
+  const sled = yield* fuse.steps(w, carriage);
+  const gift = yield* fuse.steps(w, drop);
+  return new Sleigh(w, sled, gift);
 }

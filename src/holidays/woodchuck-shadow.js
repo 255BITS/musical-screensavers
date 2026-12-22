@@ -99,7 +99,7 @@ float shadowAt(vec2 q){
 `;
 
 // A drift as high as a house stands behind the burrow like a screen.
-export function drift(w, foot, size) {
+export function* drift(w, foot, size) {
   const rng = random(w.seed ^ 0x5de1);
   const bumps = Array.from({ length: 64 }, () => rng() - 0.5);
   const wave = (x) => {
@@ -138,12 +138,14 @@ export function drift(w, foot, size) {
       }
       at.push(x, y, z);
     }
+  yield;
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
       const k = j * (cols + 1) + i;
       tri.push(k, k + 1, k + cols + 1, k + 1, k + cols + 2, k + cols + 1);
     }
   const g = surface(new Float32Array(at), tri);
+  yield;
   g.computeVertexNormals();
   const pose = {
     shape: uniform(new T.Vector4()),

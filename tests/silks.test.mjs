@@ -1,73 +1,56 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Winding, change, gone, ribbons, slide, steps } from '../src/radio/silks-wind.js';
-import { Butterfly, Dancer, Horse, stream } from '../src/radio/silks-shapes.js';
-import { Face } from '../src/radio/silks-face.js';
+import { finish } from '../src/gradual.js';
+import { figures, moves, orders } from '../src/radio/silks-cast.js';
+import { act, apart, flight, leads, leave, reach } from '../src/radio/silks-path.js';
 
-const design = Float32Array.from({ length: 12 }, (_, i) => Math.sin(3 * i));
-const a = Array.from({ length: ribbons }, (_, k) => [0, 1, 2, 3].map((i) => Math.sin(k + 2 * i)));
-const mood = { hit: 0.5, energy: 0.6, calm: false };
+const cast = Object.fromEntries(Object.entries(figures).map(([name, make]) => [name, finish(make())]));
+const gap = (a, b) => Math.hypot(...a.map((x, i) => x - b[i]));
 
-test('every figure uses all forty ribbons and stays on the stage', () => {
-  for (const Figure of [Dancer, Horse, Butterfly, Face]) {
-    const figure = new Figure(design),
-      silk = new Winding();
-    for (let i = 0; i < 600; i++) {
-      figure.step(1 / 30, { ...mood, beat: i % 14 === 0 });
-      if (i % 40) continue;
-      silk.at.fill(NaN);
-      silk.wide.fill(NaN);
-      const { centre, radius } = figure.draw(silk, { t: i / 30, f: 0.4, a, press: 0.7 });
-      assert.ok([...centre, radius].every(Number.isFinite));
-      for (let k = 0; k < ribbons; k++) {
-        const reach = silk.part[k] ? 11 : 14;
-        for (let o = 3 * k * steps; o < 3 * (k + 1) * steps; o += 3) {
-          assert.ok(Math.hypot(...silk.at.subarray(o, o + 3)) < reach, `${Figure.name} ribbon ${k}`);
-          assert.ok(Math.hypot(...silk.wide.subarray(o, o + 3)) < 1, `${Figure.name} ribbon ${k}`);
-        }
-      }
+test('every figure is one unbroken ribbon that stays on the stage', () => {
+  for (const [name, { path, radius, high }] of Object.entries(cast)) {
+    assert.ok([radius, high].every(Number.isFinite));
+    path.at.forEach((p, i) => {
+      assert.ok([...p, ...path.wide[i], ...path.kind[i], ...path.dye[i]].every(Number.isFinite), name);
+      assert.ok(Math.hypot(...p) < 7 && p[1] > -0.2, `${name} leaves the stage at ${i}: ${p}`);
+      assert.ok(Math.hypot(...path.wide[i]) < 0.4, `${name} is too wide at ${i}`);
+      if (i) assert.ok(gap(p, path.at[i - 1]) < 0.7, `${name} is torn at ${i}`);
+    });
+    for (let t = 0; t < 20; t += 0.7) {
+      const { pose, joints } = moves(name, cast[name], t, { beat: 0.5 });
+      for (const m of [pose, ...joints]) assert.ok(m.elements.every(Number.isFinite), name);
     }
   }
 });
 
-test('a ribbon runs from one figure into the next without a jump or a splinter', () => {
-  const s = { t: 4, f: 0, a, press: 0 };
-  const dancer = new Winding(),
-    horse = new Winding(),
-    streams = new Winding(),
-    way = new Winding();
-  new Dancer(design).draw(dancer, s);
-  new Horse(design).draw(horse, s);
-  for (let k = 0; k < ribbons; k++) stream(streams, k, s);
-  for (const [from, to] of [
-    [streams, dancer],
-    [dancer, horse],
-    [horse, streams],
-  ])
-    for (let k = 0; k < ribbons; k++) {
-      assert.equal(gone(k, ribbons, 0), 0);
-      assert.ok(gone(k, ribbons, change) > 0.9999);
-      for (const [g, same] of [
-        [0, from],
-        [1, to],
-      ]) {
-        slide(from, to, way, k, g);
-        for (let o = 3 * k * steps; o < 3 * (k + 1) * steps; o++)
-          assert.ok(Math.abs(way.at[o] - same.at[o]) < 1e-3 && Math.abs(way.wide[o] - same.wide[o]) < 1e-3);
+test('the ribbon runs from one figure into the next without a tear', () => {
+  for (const order of [...orders, ['woman', 'pegasus', 'dancer'], ['butterfly', 'pegasus']])
+    order.forEach((name, k) => {
+      const from = cast[name],
+        to = cast[order[(k + 1) % order.length]],
+        path = flight(from, to);
+      assert.equal(path.size, leads);
+      assert.ok(gap([path.at[0][0] + apart, path.at[0][1], path.at[0][2]], from.end) < 1e-9);
+      assert.ok(gap(path.at.at(-1), to.start) < 1e-6);
+      for (let i = 1; i < leads; i++) {
+        assert.ok(gap(path.at[i], path.at[i - 1]) < 0.3);
+        assert.ok(path.at[i][1] > 0);
       }
-      // In between it is still one ribbon: no step is much longer than the others.
-      let last = null;
-      for (let g = 0; g <= 1; g += 0.05) {
-        slide(from, to, way, k, g);
-        for (let i = 0, o = 3 * k * steps; i < steps; i++, o += 3) {
-          if (i) {
-            const long = Math.hypot(...[0, 1, 2].map((j) => way.at[o + j] - way.at[o + j - 3]));
-            assert.ok(long < 0.6, `ribbon ${k} at ${g}: ${long}`);
-          }
-          assert.ok(Math.hypot(...way.wide.subarray(o, o + 3)) < 1);
-        }
-        last = way.at.slice(3 * k * steps, 3 * k * steps + 3);
-        assert.ok(last.every(Number.isFinite));
-      }
+    });
+});
+
+test('both ends only ever move on, and the old figure is gone before the new one is left', () => {
+  for (const { path } of Object.values(cast)) {
+    const all = leads + path.size - 1;
+    let was = [0, 0, 0];
+    for (let t = 0; t <= act.early; t += 0.05) {
+      const now = [...reach(t, path.size), leave(t, path.size)];
+      now.forEach((x, i) => assert.ok(x >= was[i] - 1e-9 && x <= all + 1.01));
+      assert.ok(now[0] <= now[1]);
+      was = now;
     }
+    assert.ok(Math.abs(was[1] - all) < 1e-6 && was[2] >= all);
+    // Until its end has come through, the ribbon hangs on what it has left.
+    assert.equal(reach(7, path.size)[0], 0);
+  }
 });

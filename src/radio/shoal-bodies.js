@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { stations as whale } from './pelagic-bodies.js';
 
-// The great fish and the shark. Each looks along +x, is about two units long
+// A reef fish and a shark. Each looks along +x, is about two units long
 // and is a function of two numbers, so that a mesh and a school of small fish
 // can both take its shape. Stations: x, back, belly, half width.
 const goldfish = [
@@ -20,10 +20,10 @@ const goldfish = [
   [-0.85, 0.1, -0.1, 0.02],
 ];
 const shark = [
-  [1.22, 0.0, 0.0, 0.0],
-  [1.19, 0.042, -0.02, 0.055],
-  [1.08, 0.095, -0.075, 0.118],
-  [0.9, 0.158, -0.17, 0.172],
+  [1.27, 0.012, 0.0, 0.0],
+  [1.22, 0.042, -0.022, 0.045],
+  [1.1, 0.084, -0.062, 0.1],
+  [0.9, 0.15, -0.165, 0.165],
   [0.66, 0.225, -0.245, 0.215],
   [0.36, 0.285, -0.285, 0.238],
   [0.04, 0.282, -0.268, 0.226],
@@ -102,24 +102,24 @@ export const fins = [
     [1, 0],
   ],
   [
-    [0.24, 0.25, 0, 0],
-    [-0.18, 0.21, 0, 0],
-    [-0.24, 0.68, 0, 0.01],
-    [-0.3, 0.65, 0, 0],
+    [0.3, 0.25, 0, 0],
+    [-0.2, 0.2, 0, 0],
+    [-0.2, 0.74, 0, 0.01],
+    [-0.32, 0.7, 0, 0],
     [8, 8],
   ],
   [
-    [-1.0, 0.06, 0, 0],
-    [-1.18, -0.02, 0, 0],
-    [-1.64, 0.64, 0, 0.02],
-    [-1.68, 0.59, 0, 0],
+    [-0.94, 0.07, 0, 0],
+    [-1.24, -0.02, 0, 0],
+    [-1.56, 0.6, 0, 0.02],
+    [-1.68, 0.56, 0, 0],
     [8, 9],
   ],
   [
-    [-1.04, -0.05, 0, 0],
-    [-1.18, 0.01, 0, 0],
-    [-1.42, -0.42, 0, 0.02],
-    [-1.46, -0.38, 0, 0],
+    [-0.98, -0.05, 0, 0],
+    [-1.24, 0.01, 0, 0],
+    [-1.38, -0.42, 0, 0.02],
+    [-1.49, -0.38, 0, 0],
     [8, 6],
   ],
   wing,
@@ -134,11 +134,14 @@ export const fins = [
   keel,
   mirrored(keel),
 ];
-// On the skin of the body, and in the fins.
-export const crowd = [1560, 1080].map((skin, kind) => ({
+// Two shoals, and both can close up into a shark: so many on the skin of the
+// body, the others in the fins.
+export const crowd = [1500, 1140].map((skin) => ({
   skin,
-  all: skin + fins.slice(8 * kind, 8 * kind + 8).reduce((sum, [, , , , [a, b]]) => sum + a * b, 0),
+  all: skin + fins.slice(8).reduce((sum, [, , , , [a, b]]) => sum + a * b, 0),
 }));
+// The sea monster along its spine, from the nose to the tail: how thick it is.
+export const girths = [0.13, 0.36, 0.3, 0.21, 0.24, 0.34, 0.62, 0.7, 0.56, 0.4, 0.24, 0.05];
 
 // Where along the body the small fish go, so that they lie equally dense.
 const steps = 32;
@@ -187,17 +190,39 @@ export function bodies(u) {
       ...spread(goldfish, 0, girth),
       ...spread(shark, 0, girth),
       ...spread(whale, 0, (s) => s[1] + Math.abs(s[2]) + 2 * s[3]),
+      ...spread(
+        girths.map((r, i) => [i, r]),
+        0,
+        (s) => s[1],
+      ),
     ]),
   };
 }
 
 export const bodiesGLSL = /* glsl */ `
 uniform vec4 outline[26],fin0[16],fin1[16],fin2[16],fin3[16],finPlan[16];
-uniform float spread[99];
+uniform float spread[132];
 // Of each animal: place; yaw, pitch, roll, open mouth; size, stroke, how strong
-// it swims, bend. 0 the great fish, 1 the shark, 2 and 3 the two odd ones, 4 the whale.
+// it swims, bend. 0 the golden shark, 1 the gray one, 2 and 3 the two odd ones, 4 the whale.
 uniform vec4 seat[5],way[5],how[5];
-uniform vec4 acts; // gold gathered, shark come apart, wheel, whale
+uniform vec4 acts; // gold gathered, gray shark come apart, sea monster, whale
+uniform vec4 spine[12];
+uniform float currentSide;
+
+// The sea monster: around it by a, along it by t. Its spine lies in one plane.
+vec3 wormAt(float a,float t,out vec3 along_,out vec3 out_){
+  float x=clamp(t,0.,.9999)*11.;
+  int i=int(x);
+  float f=x-float(i);
+  vec4 a0=spine[max(i-1,0)],b=spine[i],c=spine[i+1],d=spine[min(i+2,11)];
+  vec4 r=b+.5*f*(c-a0+f*(2.*a0-5.*b+4.*c-d+f*(3.*(b-c)+d-a0)));
+  vec3 g=.5*(c-a0).xyz+f*(2.*a0-5.*b+4.*c-d).xyz+1.5*f*f*(3.*(b-c)+d-a0).xyz;
+  along_=normalize(g+vec3(1e-5,0.,0.));
+  vec3 up=normalize(vec3(-along_.y,along_.x,0.)+1e-5);
+  up*=currentSide;
+  out_=normalize(cos(a)*vec3(0.,0.,1.)+sin(a)*up);
+  return r.xyz+max(.01,r.w)*out_*vec3(1.,1.,.9);
+}
 
 vec4 hullAt(int kind,float t){
   float x=clamp(t,0.,.9999)*12.;
@@ -261,6 +286,7 @@ vec3 turned(int slot,vec3 q){
   frameOf(slot,f,u,s);
   return f*q.x+u*q.y+s*q.z;
 }
+vec3 wayOf(int slot){vec3 f,u,s;frameOf(slot,f,u,s);return f;}
 // The shark comes apart from the tail to the nose.
 float along(float x){return (x+1.7)/2.95;}
 `;

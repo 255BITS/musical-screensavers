@@ -76,8 +76,9 @@ export const homeward = course([
 
 // Once in a long while no house leaves alone. The whole island goes, with its
 // quay, its lamps and everybody on it, and the harbor runs off its roots.
-export function isle(w, land) {
-  const { root, drains } = rock(w, land);
+export function* isle(w, land) {
+  const { root, drains } = yield* rock(w, land);
+  yield;
   const water = falls(w, drains);
   const fire = noCull(
     billboards(nozzles, {}),
