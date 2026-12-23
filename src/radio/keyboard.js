@@ -21,7 +21,8 @@ export const strandGLSL = /* glsl */ `
   // How tightly it is wound, the extra turn for each unit of length, and the
   // age and strength of the light that runs out when it springs open.
   uniform vec4 twine;
-  uniform float hand;
+  uniform float hand,drawn; // drawn: how far the strand has become a sign
+
   const float WHITE=${white},OCT=${octave.toFixed(3)},LONG=${long.toFixed(3)},BEHIND=${behind.toFixed(2)},RAIL=1.92;
   void axis(float s,out vec3 c,out vec3 n,out vec3 b){
     float k=clamp((s+BEHIND)/LONG,0.,1.)*${table - 1}.;
@@ -44,11 +45,13 @@ export const strandGLSL = /* glsl */ `
   float place(float s,float k,out vec3 c,out vec3 n,out vec3 b){
     axis(s,c,n,b);
     float side=seat(k),open=parted(s);
-    c+=n*side*2.5*open*(side<0.?1.-fork.y:1.+4.*fork.y*fork.y);
+    c+=n*side*2.5*open*(1.-clamp(twine.x,0.,1.))*(side<0.?1.-fork.y:1.+4.*fork.y*fork.y);
     if(side>0.)c-=b*side*9.*fork.y*fork.y;
     float flat_=s-fork.w*3.6*tanh(s/3.6);
     float a=hand*((flat_+course.x)*tau/(4.*OCT)+course.y)+.1*fork.w*bell(s/5.)+.35*open*side*(1.-fork.y);
     a+=hand*s*twine.y*(1.-fork.w)+.1*inflect.y*sin(.4*s-swift);
+    // Turned to lie flat in the picture.
+    if(drawn>0.)a-=(mod(a+pi,tau)-pi)*drawn;
     return a+(low(k)?0.:pi);
   }
   // The point r from the axis and h above the ribbon.

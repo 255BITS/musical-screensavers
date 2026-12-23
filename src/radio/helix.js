@@ -94,6 +94,7 @@ export function helix(models, seed) {
     course: uniform(new T.Vector4()),
     fork: uniform(new T.Vector4(99, 0, 0, 0)),
     twine: uniform(new T.Vector4()),
+    drawn: uniform(0),
     hand: uniform(form.turns > 0 ? 1 : -1),
     sun: uniform(new T.Vector3(0.3, 0.16, -1).normalize()),
   });
@@ -102,6 +103,7 @@ export function helix(models, seed) {
     w,
     airGLSL +
       /* glsl */ `
+    uniform vec4 twine;
     vec3 sky(vec3 ray,vec2 xy){
       vec3 c=air(ray,.0);
       vec4 mist=fieldAt(neuralA,field1,16,ray.xy*3.+vec2(.02*swift,salt));
@@ -114,6 +116,8 @@ export function helix(models, seed) {
       vec2 way=q/max(l,1e-4);
       float shaft=noise(way*4.+vec2(.05*swift,3.))*noise(way*9.-vec2(.07*swift,9.));
       c+=mix(dye[2],vec3(1.,.9,.75),.5)*shaft*.34*exp(-2.6*l)*smoothstep(.0,.25,l)*(.7+.6*lightLevel.x);
+      // The hall goes dark, and only the wire is left alight.
+      if(twine.x>0.)c*=1.-.72*sq(min(1.,twine.x));
       return c;
     }
   `,
@@ -158,45 +162,50 @@ export function helix(models, seed) {
   });
   conductor = conduct(w, kin, omen.value, form.turns > 0 ? 1 : -1, still);
   const coil = coiled(w, form.knot);
+  const at = [0, 0, 0],
+    eye = [0, 0, 0],
+    seat = data.subarray(middle, middle + 3);
   w.updates.push((t, fraction) => {
     const k = conductor.read(fraction);
     const v = w.movement.pose;
     const time = still ? 0.3 * w.time : w.time;
     lay(data, form, time, w.movement.response, coil);
     u.twine.value.set(coil.tight, coil.twist, coil.age, coil.light);
+    u.drawn.value = coil.shape;
     map.needsUpdate = true;
     // Whole octaves count too, for the winding takes four of them to come round.
     const rest = wrap(k.along, octave);
     u.course.value.set(rest, k.spin + (k.along - rest) * pitch, Math.floor(k.along / octave) % 997, k.along);
     u.fork.value.set(k.fork, k.leave, k.copies, smooth(k.play));
-    const guest = kin.here * (1 - k.play),
+    const guest = kin.here * (1 - k.play) * (1 - coil.gone),
       { play } = k;
     // A slow arc before it. Further off while there are two, and when
     // something swims up between us and the strand. For the recital we take a
     // seat in the middle, and look down on the keys a little.
-    const a =
+    let a =
         ((still ? 0.12 : 0.34) * Math.sin(0.11 * time + 2 * v[4]) * (1 - 0.6 * guest) + 0.06 * v[5]) *
           (1 - 0.75 * play) +
         0.12 * play * Math.sin(0.3 * time),
       high = mix(0.1 * Math.sin(0.083 * time + v[6]) + 0.05 * v[6], 0.2, play);
-    const far =
+    let far =
       9.6 +
       (0.35 * v[7] + 3.9 * k.middle) * (1 - guest) * (1 - play) +
       5.5 * guest +
       0.2 * play -
       0.16 * w.movement.response.punch[0];
-    const at = [0.25 * v[8] * (1 - play), 0.15 + 2.5 * guest + 1.75 * play, 0];
-    w.view(
-      [
-        at[0] + far * Math.sin(a) * Math.cos(high),
-        at[1] + far * Math.sin(high),
-        far * Math.cos(a) * Math.cos(high),
-      ],
-      at,
-      42,
-      1.2,
-    );
-    kin.place(w.camera, fraction, 0.5 * a, data.subarray(middle, middle + 3));
+    // To read what the wire draws, we stand right before it.
+    const face = 1 - coil.shape;
+    a *= face;
+    high *= face;
+    far = mix(9.6, far, face);
+    at[0] = 0.25 * v[8] * (1 - play) * face;
+    at[1] = (0.15 + 2.5 * guest + 1.75 * play) * face;
+    eye[0] = at[0] + far * Math.sin(a) * Math.cos(high);
+    eye[1] = at[1] + far * Math.sin(high);
+    eye[2] = far * Math.cos(a) * Math.cos(high);
+    w.view(eye, at, 42, 1.2);
+    // Whoever is visiting melts away and leaves the stage to it.
+    kin.place(w.camera, fraction, 0.5 * a, seat, coil.gone);
   });
   return w;
 }
@@ -221,13 +230,13 @@ function distant(w) {
     if(kind<1.5)p=mid+r*s*way+vec3((st.x-.5)*.34,0.,0.);
     else p=mid+way*r*(st.x*2.-1.);
     paint=mix(kind<.5?dye[0]:kind<1.5?dye[2]:mix(dye[2],vec3(1.),.4),dye[1],.35);
-    alpha=here*smoothstep(23.,12.,abs(y))*(.6+.4*(kind<1.5?s:st.x*2.-1.)*sin(a));
+    alpha=here*(1.-.85*clamp(twine.x,0.,1.))*smoothstep(23.,12.,abs(y))*(.6+.4*(kind<1.5?s:st.x*2.-1.)*sin(a));
     float level=lightBand(int(mod(floor(y/.62)+48.,12.)));
     lie=vec4(st.x,y,kind,level);
   `,
     {
       order: -5,
-      code: 'uniform vec4 fork;' + vary,
+      code: 'uniform vec4 fork,twine;' + vary,
       material: { transparent: true, depthWrite: false },
       fragmentCode: vary,
       fragment: /* glsl */ `
@@ -259,7 +268,7 @@ function along_(line, p, j) {
     d = at(k + 2);
   return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
 }
-function lay(data, form, time, { tideIn }, { from, to, morph, tight }) {
+function lay(data, form, time, { tideIn }, { from, to, morph, tight, shape, figure, size }) {
   const old = courses[from],
     next = courses[to],
     n = next.length - 1;
@@ -271,12 +280,11 @@ function lay(data, form, time, { tideIn }, { from, to, morph, tight }) {
   for (let i = 0; i <= fine; i++) {
     const p = i / fine,
       q = p * n;
-    const curve = (j) => mix(along_(old, p, j), along_(next, p, j), morph);
     const slow = 0.5 * Math.sin(1.1 * q - 0.21 * time) + 0.25 * tideIn[1] * Math.sin(1.7 * q);
     knots[i].set(
-      curve(0),
-      (curve(1) * (1 + 0.5 * form.tilt) + slow) * slack,
-      (curve(2) + 0.6 * Math.sin(0.9 * q + 0.13 * time)) * (0.4 + 0.6 * slack),
+      mix(along_(old, p, 0), along_(next, p, 0), morph),
+      (mix(along_(old, p, 1), along_(next, p, 1), morph) * (1 + 0.5 * form.tilt) + slow) * slack,
+      (mix(along_(old, p, 2), along_(next, p, 2), morph) + 0.6 * Math.sin(0.9 * q + 0.13 * time)) * (0.4 + 0.6 * slack),
     );
     along[i] = i ? along[i - 1] + knots[i].distanceTo(knots[i - 1]) : 0;
     if (q <= 3) home = along[i];
@@ -294,47 +302,154 @@ function lay(data, form, time, { tideIn }, { from, to, morph, tight }) {
     across.crossVectors(toward, tangent).toArray(data, 4 * (table + i));
     toward.toArray(data, 4 * (2 * table + i));
   }
+  if (shape > 0) draw(data, drawings[figure], shape, size);
 }
 lay.along = new Float32Array(knots.length);
+
+// Carries the strand over into a drawing, and turns its ribbon to match.
+function draw(data, line, k, size) {
+  for (let i = 0; i < table; i++)
+    for (let j = 0; j < 3; j++) data[4 * i + j] = mix(data[4 * i + j], line[3 * i + j] * size, k);
+  for (let i = 0; i < table; i++) {
+    const a = 4 * Math.max(0, i - 1),
+      b = 4 * Math.min(table - 1, i + 1);
+    tangent.set(data[b] - data[a], data[b + 1] - data[a + 1], data[b + 2] - data[a + 2]).normalize();
+    toward.set(0, 0, 1).addScaledVector(tangent, -tangent.z).normalize();
+    across.crossVectors(toward, tangent).toArray(data, 4 * (table + i));
+    toward.toArray(data, 4 * (2 * table + i));
+  }
+}
+
+// What the wire can draw: a treble clef, and two notes under one beam. Each is
+// one line, x and y as we see it and z so that it passes itself.
+const figures = [
+  [
+    [-0.75, -2.45, 0],
+    [-0.35, -2.95, 0],
+    [0.35, -2.9, 0],
+    [0.6, -2.3, -0.2],
+    [0.45, -1.4, -0.4],
+    [0.15, -0.2, -0.4],
+    [-0.2, 1.3, -0.3],
+    [-0.35, 2.55, 0],
+    [-0.1, 3.5, 0],
+    [0.35, 3.9, 0],
+    [0.75, 3.4, 0],
+    [0.65, 2.6, 0.1],
+    [0.05, 1.85, 0.2],
+    [-0.8, 1.05, 0.2],
+    [-1.35, 0.15, 0.2],
+    [-1.3, -0.75, 0.3],
+    [-0.65, -1.4, 0.3],
+    [0.35, -1.55, 0.3],
+    [1.2, -1.15, 0.2],
+    [1.4, -0.35, 0.2],
+    [0.95, 0.3, 0.2],
+    [0.2, 0.4, 0.2],
+    [-0.35, -0.05, 0.1],
+    [-0.25, -0.6, 0],
+    [0.2, -0.7, 0],
+  ],
+  [
+    [-1.2, -1.9, 0],
+    [-1.5, -1.45, 0],
+    [-2.3, -1.45, 0],
+    [-2.95, -1.95, 0],
+    [-2.75, -2.55, 0],
+    [-2, -2.65, 0],
+    [-1.35, -2.3, 0],
+    [-1.15, -1.7, 0],
+    [-1.15, 0, 0],
+    [-1.15, 2.2, 0],
+    [-1.1, 2.6, 0],
+    [-0.8, 2.75, 0],
+    [0.8, 3.1, 0],
+    [2.4, 3.45, 0],
+    [2.7, 3.3, 0],
+    [2.75, 2.9, 0],
+    [2.75, 1, 0],
+    [2.75, -1, 0],
+    [2.6, -1.6, 0],
+    [1.95, -1.95, 0],
+    [1.2, -1.85, 0],
+    [1, -1.25, 0],
+    [1.55, -0.75, 0.1],
+    [2.35, -0.7, 0.2],
+    [2.75, -1.05, 0.2],
+  ],
+];
+// Sampled once along the length of the strand, its middle in the middle of the
+// drawing. What is left over runs off behind, out of sight.
+const drawings = figures.map((figure) => {
+  const fine = 600,
+    points = Array.from({ length: fine + 1 }, (_, i) => [0, 1, 2].map((j) => along_(figure, i / fine, j)));
+  const scale = 0.76,
+    lift = -0.36;
+  for (const p of points) p.splice(0, 3, p[0] * scale, p[1] * scale + lift, p[2]);
+  const along = [0];
+  for (let i = 1; i <= fine; i++)
+    along.push(along[i - 1] + Math.hypot(...points[i].map((v, j) => v - points[i - 1][j])));
+  const length = along[fine],
+    out = new Float32Array(3 * table),
+    // Straight away from the eye, so that each tail hides behind its own end.
+    ends = [points[0], points[fine]].map(([x, y, z]) => {
+      const d = Math.hypot(x, y, z - 9.6);
+      return [x / d, y / d, (z - 9.6) / d];
+    });
+  for (let i = 0, k = 0; i < table; i++) {
+    const s = -behind + (long * i) / (table - 1) + length / 2;
+    while (k < fine - 1 && along[k + 1] < s) k++;
+    const f = clamp((s - along[k]) / (along[k + 1] - along[k])),
+      past = s < 0 ? -s : Math.max(0, s - length),
+      end = ends[s < 0 ? 0 : 1];
+    for (let j = 0; j < 3; j++) out[3 * i + j] = mix(points[k][j], points[k + 1][j], f) + past * end[j];
+  }
+  return out;
+});
 
 const pitch = TAU / (4 * octave);
 // How it can be wound, as extra radians of turn for each unit of length: a
 // helix, a slow road of keys, a close coil.
 const windings = [0, -0.62, 0.8];
-// Before a big moment the strand winds itself tight and thin, to a wire. On the
-// hit it springs open into another form, on another course, and light runs out
-// along the rails. The same passage opens into the same form.
+// Before a big moment the strand winds itself thin, to a wire of light, and the
+// wire draws a great sign in the dark. On the hit the sign springs open into
+// another helix, on another course. The same passage draws the same sign and
+// opens the same way.
 function coiled(w, knot) {
   const kept = new Map(),
-    out = { from: knot, to: knot, morph: 1, tight: 0, twist: 0, age: 9, light: 0 };
+    out = {
+      from: knot,
+      to: knot,
+      morph: 1,
+      tight: 0,
+      twist: 0,
+      age: 9,
+      light: 0,
+      shape: 0,
+      figure: 0,
+      size: 1,
+      gone: 0,
+    },
+    plan = { next: 0, figure: 0, theme: 0, grand: false, times: 0 };
   let wound = 0,
     form = 0,
     struck = 0,
     popped = 0,
     reach = 0,
-    plan = null;
+    breath = 0,
+    planned = false;
   w.simulations.push((dt) => {
     const f = w.foresight,
       calm = f.calm ? 0.3 : 1;
-    if (f.until < horizon) {
-      let next = f.times ? kept.get(f.theme) : undefined;
-      if (next === undefined) {
-        next = f.pick('helix', windings.length);
-        if (next === form) next = (next + 1) % windings.length;
-      }
-      plan = { next, theme: f.theme, grand: f.grand, times: f.times };
-    }
-    // A silence draws it in a little, and there it holds its breath.
-    let want = 0.45 * Math.max(f.pause[0], f.pause[1]);
-    if (f.until < horizon)
-      want = Math.max(want, smooth(0.95 * clamp(1 - f.until / horizon) ** 0.75) * Math.min(1, f.force));
     out.age += dt;
     out.morph += (1 - out.morph) * -Math.expm1(-dt * 9);
+    // Before the plan is renewed: the next moment may already be on the list.
     const hit = f.struck !== struck;
     struck = f.struck;
-    if (hit && plan && wound > 0.3 * calm) {
+    if (hit && planned && wound > 0.3 * calm) {
       form = plan.next;
-      kept.set(plan.theme, form);
+      // One map for both: the winding, and ten times the sign.
+      kept.set(plan.theme, form + 10 * plan.figure);
       out.from = out.to;
       out.to = (knot + form) % courses.length;
       out.morph = 0;
@@ -342,12 +457,39 @@ function coiled(w, knot) {
       popped = wound;
       wound = 0;
       reach = (plan.grand ? 2 : 1) + 0.3 * Math.min(2, plan.times);
-      plan = null;
-    } else wound += clamp(want * calm - wound, -1.1 * dt, 0.5 * dt);
+      planned = false;
+    }
+    const coming = f.until < horizon;
+    // A silence draws it in a little, and there it holds its breath.
+    let want = 0.3 * Math.max(f.pause[0], f.pause[1]);
+    if (coming) {
+      const old = f.times ? kept.get(f.theme) : undefined;
+      let next = old === undefined ? f.pick('helix', windings.length) : old % 10;
+      if (next === form) next = (next + 1) % windings.length;
+      plan.next = next;
+      plan.figure =
+        old !== undefined ? Math.floor(old / 10) : f.grand ? 0 : f.pick('helix:sign', figures.length);
+      plan.theme = f.theme;
+      plan.grand = f.grand;
+      plan.times = f.times;
+      want = Math.max(want, smooth(1.5 * clamp(1 - f.until / horizon)) * Math.min(1, f.force));
+    }
+    planned = coming;
+    wound += clamp(want * calm - wound, -1.1 * dt, 0.6 * dt);
+    // The drawing follows the wire, and on the hit lets go in a fifth of a second.
+    const drawn = smooth((wound - 0.2) / 0.75);
+    if (drawn > 0 && out.shape === 0) out.figure = plan.figure;
+    out.shape = drawn > out.shape ? drawn : Math.max(drawn, out.shape - 6 * dt);
+    // The visitor stays away until the sign has sprung open and been seen.
+    out.gone = out.age < 2.5 && popped > 0 ? 1 : Math.max(out.shape, out.gone - 0.7 * dt);
+    // A last held breath, just before.
+    breath += ((coming && !f.calm ? smooth((0.7 - f.until) / 0.65) : 0) - breath) * Math.min(1, dt * 9);
+    out.size = (planned && plan.grand ? 1.06 : 1) * (1 - 0.1 * breath);
     // It springs past open, wider than it was, and settles.
     const spring = out.age < 3 ? popped * Math.exp(-4.5 * out.age) * Math.cos(12 * out.age) : 0;
     out.tight = wound + (spring > 0 ? spring : f.calm ? 0 : spring * 0.8 * reach);
-    out.twist += (windings[form] + 2.3 * wound - out.twist) * -Math.expm1(-dt * 7);
+    // In the sign the rails run side by side, so that its line reads clean.
+    out.twist += (mix(windings[form] + 2.3 * wound, -pitch, drawn) - out.twist) * -Math.expm1(-dt * 7);
     out.light = out.age < 2.5 ? 1.1 * reach * calm : 0;
   });
   return out;
