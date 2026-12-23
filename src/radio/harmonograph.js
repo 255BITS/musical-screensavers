@@ -565,7 +565,8 @@ class Drawings {
   }
   // How much of the paper belongs to the moment, 0 to 1.
   get veil() {
-    return this.since < 5.4 ? smooth(5.4, 4, this.since) : this.charge;
+    // The rose is gone by 5.4; what it covered comes back a second after that.
+    return this.since < 6.4 ? smooth(6.4, 5, this.since) : this.charge;
   }
   // Before a big moment every line winds into the middle and the pens circle
   // ever tighter, down to a knot of ink. On the moment one sweep draws a great
@@ -624,7 +625,7 @@ class Drawings {
       c = this.charge,
       spot = [0, 0];
     if (v <= 0) return;
-    const swept = this.since < 5.4;
+    const swept = this.since < 6.4;
     for (let j = 0; j < 3; j++) {
       let x, z, y;
       if (swept) {
