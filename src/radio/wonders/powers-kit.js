@@ -115,14 +115,25 @@ const fragment = (stage, body) => /* glsl */ `
   uniform vec4 whirl;
   uniform vec3 hole;
   uniform vec2 whole,coil,slide,rim;
-  uniform vec3 tense;
+  uniform vec2 marble;   // radius of the glass marble on the screen, how much of a marble it is
   uniform float pixel,whirling;
   varying vec2 xy;
   ${kitGLSL}
   ${body}
   void main(){
     vec2 z=xy-aim;
-    float r=max(length(z),1e-6),th=atan(z.y,z.x),grow=1.,far=log(r)+at.z;
+    float r=max(length(z),1e-6),th=atan(z.y,z.x),grow=1.,u=0.,round_=1.;
+    // Before a moment the whole world is gathered into a ball of glass in the
+    // dark: the middle swells and the rest crowds to the edge.
+    if(marble.y>0.){
+      u=r/marble.x;
+      round_=sat((marble.x-r)/(1.5*pixel)+.5);
+      if(round_<=0.)discard;
+      float u4=u*u*u*u,m=1.6/marble.x;
+      grow=mix(1.,m*(.6+2.*u4),marble.y);
+      r*=mix(1.,m*(.6+.4*u4),marble.y);
+    }
+    float far=log(r)+at.z;
     note=chordAt(min(1.,.42*length(z)),th/tau);
     if(whirling>.5){
       vec2 a=z-whirl.xy,b=z-whirl.zw;
@@ -131,7 +142,7 @@ const fragment = (stage, body) => /* glsl */ `
       far+=coil.x*l.x-coil.y*l.y+slide.x;
       th+=coil.x*l.y+coil.y*l.x+slide.y;
       vec2 g=vec2(a.x/a2-b.x/b2,b.y/b2-a.y/a2);
-      grow=r*length(vec2(z.x,-z.y)/(r*r)+vec2(coil.x*g.x-coil.y*g.y,coil.x*g.y+coil.y*g.x));
+      grow*=r*length(vec2(z.x,-z.y)/(r*r)+vec2(coil.x*g.x-coil.y*g.y,coil.x*g.y+coil.y*g.x));
       float n=floor((far+1.4)/whole.x+.5);
       far-=n*whole.x;
       th-=n*whole.y;
@@ -142,12 +153,15 @@ const fragment = (stage, body) => /* glsl */ `
     if(length(p)>rim.x||length(p-hole.xy)<hole.z-2.*f)discard;
     if(rim.y>0.?ray>rim.y:ray<-rim.y)discard;
     vec4 c=level(p,v,f,f/pixel);
-    if(tense.x>0.){
-      // Rings run inwards to the vanishing point while the edges close in.
-      float d=fract(1.4*log(max(length(z),.02))+1.3*tense.y)-.5;
-      c.rgb=(c.rgb+vec3(.13,.14,.2)*tense.x*exp(-140.*d*d)*c.a*smoothstep(1.,.35,length(z)))*(1.-.5*tense.x*smoothstep(.3,1.5,length(z)));
+    if(marble.y>0.){
+      // Dark towards the edge, a thin bright skin and a window in the glass.
+      float u2=u*u;
+      vec2 w_=z/marble.x-vec2(-.42,.46);
+      float skin_=exp(-90.*(1.-u)*(1.-u))*(.55+.45*dot(z,vec2(-.6,.8))/max(length(z),1e-4));
+      vec3 glint=vec3(.34,.46,.8)*skin_+vec3(.5,.55,.65)*exp(-60.*dot(w_,w_));
+      c.rgb=(c.rgb*(1.-.6*marble.y*u2*u2*u2)+glint*marble.y*c.a)*round_;
+      c.a*=round_;
     }
-    if(tense.z>0.)c.rgb*=1.-.72*tense.z;
     gl_FragColor=vec4(max(c.rgb,vec3(0.)),sat(c.a));
   }
 `;
