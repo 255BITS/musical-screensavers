@@ -11,6 +11,7 @@ import { solids } from './cumulus-solids.js';
 import { landscape } from './cumulus-land.js';
 import { meadow } from './cumulus-meadow.js';
 import { daylight } from './cumulus-day.js';
+import { horizon } from '../foresight.js';
 import { tale } from './cumulus-tale.js';
 
 // Lying in the grass below a hill with sheep on it. The sheep are clouds.
@@ -37,6 +38,8 @@ export const cumulus = gradual(function* (models, seed) {
     silver: uniform(1),
     thump: uniform(new T.Vector4(0, 0, 9, 0)),
     haze: uniform(0.4),
+    gale: vec(),
+    rain: uniform(0),
     night: uniform(0),
     eyes: uniform([vec().value, vec().value]),
     lids: uniform([vec().value, vec().value]),
@@ -191,11 +194,13 @@ export const cumulus = gradual(function* (models, seed) {
 
     // The light: always from behind the flock.
     const now = day(t + from);
+    bow();
+    gloom(now);
     const { rise, night, silver } = now;
     const x = hand * (0.7 + 0.2 * (0.8 - rise)),
       high = -0.02 + 0.86 * rise,
       dark = smooth(0.55, 0.98, night);
-    u.disc.value.set(x, high, 0.062 + 0.03 * smooth(0.5, -0.2, rise), 1 - dark);
+    u.disc.value.set(x, high, 0.062 + 0.03 * smooth(0.5, -0.2, rise), (1 - dark) * (1 - u.gale.value.x));
     u.moon.value.set(-hand * 0.5, mix(-0.75, 0.56, dark), 0.09, smooth(0.2, 0.6, night));
     u.sun.value.set(mix(x, -hand * 0.5, dark), mix(high, 0.56, dark), 0, silver);
     u.toSun.value.set(u.sun.value.x, Math.max(-0.4, u.sun.value.y), -4).normalize();
@@ -290,6 +295,52 @@ export const cumulus = gradual(function* (models, seed) {
         made * smooth(-0.1, 0.4, facing(0.226, -0.094, 0.022, [0.19, -0.104, 0])),
       );
     });
+  };
+  // Before a great moment a storm shuts over the meadow, and on the stroke it
+  // breaks: the light comes back and a rainbow springs across the sky. A grand
+  // moment, or a passage that comes back, is given two.
+  const sky = { storm: 0, peak: 0, bright: 0, age: 99, struck: 0, twice: 0 };
+  w.simulations.push((dt) => {
+    const f = w.foresight;
+    sky.age += dt;
+    if (f.struck !== sky.struck) {
+      sky.struck = f.struck;
+      sky.peak = sky.bright = sky.storm;
+      sky.age = 0;
+      sky.twice = f.landedGrand || f.times > 0 ? 1 : 0;
+    }
+    const want = f.until < horizon ? (1 - Math.max(0, f.until) / horizon) ** 0.45 : 0;
+    // After the stroke it clears in under a second, a false alarm more slowly.
+    sky.peak *= Math.exp(-dt * 4);
+    const left = Math.max(want, sky.peak);
+    sky.storm += (left - sky.storm) * Math.min(1, dt * (left > sky.storm ? 8 : 3.5));
+    if (sky.storm < 0.002) sky.storm = 0;
+    // In a silence the rain hangs where it is.
+    u.rain.value += dt * (f.calm ? 0.15 : 1) * (1 - f.pause[1]);
+  });
+  const bow = () => {
+    const storm = sky.storm * (w.foresight.calm ? 0.65 : 1);
+    let won = sky.age < 9 ? smooth(0.2, 0.6, sky.bright) * (1 - smooth(5.5, 9, sky.age)) : 0;
+    // The next storm puts the old bow out.
+    if (sky.age > 1) won *= 1 - smooth(0.05, 0.45, sky.storm);
+    u.gale.value.set(storm, smooth(0, 0.16, sky.age), won, sky.twice);
+  };
+  // The daylight under the lid: slate above, a sick yellow along the land.
+  const dim = (tint, r, g, b, k) => {
+    tint.r = mix(tint.r, r, k);
+    tint.g = mix(tint.g, g, k);
+    tint.b = mix(tint.b, b, k);
+  };
+  const gloom = (now) => {
+    const k = u.gale.value.x;
+    if (k <= 0) return;
+    dim(now.zenith, 0.012, 0.022, 0.06, k);
+    dim(now.middle, 0.05, 0.075, 0.12, k);
+    dim(now.low, 0.5, 0.38, 0.13, k * 0.9);
+    dim(now.sun, 0.42, 0.36, 0.22, k * 0.85);
+    dim(now.sky, 0.07, 0.1, 0.17, k);
+    dim(now.ground, 0.04, 0.05, 0.09, k);
+    dim(now.land, 0.075, 0.13, 0.06, k * 0.85);
   };
   const slopeAt = slope(hand, u.salt.value);
   // The sun, or later the moon.
