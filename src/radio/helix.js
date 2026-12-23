@@ -197,7 +197,7 @@ export function helix(models, seed) {
     const face = 1 - coil.shape;
     a *= face;
     high *= face;
-    far = mix(9.6, far, face);
+    if (face < 1) far = mix(9.6, far, face);
     at[0] = 0.25 * v[8] * (1 - play) * face;
     at[1] = (0.15 + 2.5 * guest + 1.75 * play) * face;
     eye[0] = at[0] + far * Math.sin(a) * Math.cos(high);
@@ -481,7 +481,7 @@ function coiled(w, knot) {
     if (drawn > 0 && out.shape === 0) out.figure = plan.figure;
     out.shape = drawn > out.shape ? drawn : Math.max(drawn, out.shape - 6 * dt);
     // The visitor stays away until the sign has sprung open and been seen.
-    out.gone = out.age < 2.5 && popped > 0 ? 1 : Math.max(out.shape, out.gone - 0.7 * dt);
+    out.gone = out.age < 2.5 && popped > 0 ? 1 : clamp(Math.max(1.1 * out.shape, out.gone - 0.7 * dt));
     // A last held breath, just before.
     breath += ((coming && !f.calm ? smooth((0.7 - f.until) / 0.65) : 0) - breath) * Math.min(1, dt * 9);
     out.size = (planned && plan.grand ? 1.06 : 1) * (1 - 0.1 * breath);
