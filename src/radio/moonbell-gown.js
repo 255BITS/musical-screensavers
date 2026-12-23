@@ -427,7 +427,10 @@ export function wear(w) {
       float rib=pow(.5+.5*cos(16.*a),20.)*smoothstep(.3,.9,h);
       if(dot(nn,v)<0.)c*=1.-.6*silk.x;
       c=mix(c,c*.8+vec3(1.,.8,.5)*(.5*rib+.8*edge+bell(40.*(h-.96))),sat(2.5*silk.x));
-      gl_FragColor=vec4(c,1.)*alpha;
+      // It melts from the rim inwards, so that no faint disc is left in the water.
+      float there=alpha*mix(smoothstep(.1,1.,abs(dot(normalize(nn),v))),1.,smoothstep(.2,.9,alpha));
+      if(there<.01)discard;
+      gl_FragColor=vec4(c,1.)*there;
     `,
   });
   return mirror;

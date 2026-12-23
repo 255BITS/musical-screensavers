@@ -6,6 +6,7 @@ import { eye } from './vitrail-lion.js';
 
 export const glassGLSL = /* glsl */ `
 uniform sampler2D cartoon;
+uniform float haste;
 uniform vec4 sheet_,gaze,beast,after,door,born,window_,flight,nod;
 uniform vec2 bend_,pulse[4];
 uniform vec4 prey;     // what the creatures look at, how much of them does, and how wide
@@ -140,6 +141,8 @@ vec4 wheel(vec2 p,float pix,vec4 kind,float shut,float far){
   float bevel=bell((edge-thick*.35)/(.3*thick+foot));
   // Rings too fine to see run together into one glow.
   float fine=smoothstep(.12,.45,foot);
+  // So do rings that go by too fast, or they would flicker.
+  fine=max(fine,.7*smoothstep(1.4,3.,haste/kind.z));
   vec3 mean_=kind.x<.5?vec3(.18,.5,.36):kind.x<1.5?vec3(.85,.32,.05):vec3(.5,.28,.6);
   c=mix(c,mean_*.55,fine);
   lead_*=1.-fine;

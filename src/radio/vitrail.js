@@ -28,7 +28,8 @@ export const wide = (name) => log(0.63 / figures[name].frame);
 // Low behind the cat, whose head then stands before the face in the window.
 const low = (name) => log(0.87 / figures[name].frame);
 const shown = 13.6, // seconds in the church
-  round = 9.6; // when the cat looks round
+  round = 9.6, // when the cat looks round
+  dive = 5.4;
 
 // We fly down a tunnel of colored glass. Drawing back, the tunnel turns out to
 // be the wheel of a peacock, the mane of a lion or the feathers round the eye
@@ -86,6 +87,8 @@ export const vitrail = gradual(function* (models, seed) {
     stand_: uniform(new T.Vector4(0, -1.4, 0.6, 0)),
     gleam: uniform([new T.Vector4(), new T.Vector4()]),
     lids_: uniform(0),
+    // How fast the rings come: the logarithm of the zoom, per second.
+    haste: uniform(0),
   });
 
   let stage = 'tunnel',
@@ -181,7 +184,7 @@ export const vitrail = gradual(function* (models, seed) {
       if (age > long || (age > long - 1.2 && peak > 0.26)) put('dive');
     } else {
       const last = log(2.3 / door()[2]),
-        e = clamp(age / (4.2 * slow));
+        e = clamp(age / (dive * slow));
       zoom = mix(from, last, glide(e, 0.42, 0));
       if (e === 1) {
         // Through the door: what was small in there is now all around.
@@ -198,6 +201,9 @@ export const vitrail = gradual(function* (models, seed) {
         side = -side;
       }
     }
+    // Eased, since the speed drops at the door.
+    const speed = Math.abs(zoom - lastZoom) / dt;
+    u.haste.value += (speed - u.haste.value) * -Math.expm1(-dt * 3);
   });
 
   // The cat, on the glass: where it stands and how large, before and after we come down to it.
@@ -264,7 +270,7 @@ export const vitrail = gradual(function* (models, seed) {
     // Home is well under the window, so that the light on the floor is seen.
     const sunk = stage === 'back' ? 0 : clamp(close / (low(now) - wide(now)));
     const home = [window[0], window[1] - mix(0.5, 0.1, sunk) * frame];
-    const k = stage === 'dive' ? smooth(0, 0.72, later / (4.2 * slow)) : 0;
+    const k = stage === 'dive' ? smooth(0, 0.72, later / (dive * slow)) : 0;
     const back = exp(-z);
     if (stage === 'dive') {
       const out = back * exp(from) * (1 - k);
