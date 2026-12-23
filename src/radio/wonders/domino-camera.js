@@ -40,7 +40,7 @@ export function shots({ run, hand: h, still, trait, pose }) {
     carpet: ({ u, game }) => {
       const z = ROWS / 2 - 0.86 * clamp(u / 0.62) * ROWS;
       if (u > 0.5) return above();
-      return goal([-17 * h, 4.6 + 16 * u, z + 13 - 4 * u], [6 * h, 0.6, z - 9], {
+      return goal([-17 * h, 22 + 6 * u, z + 23 - 8 * u], [6 * h, 0.6, z - 9], {
         fov: 38,
         focus: [-4 * h, 1, z - 1],
         open: 0.022,
@@ -97,8 +97,9 @@ export function shots({ run, hand: h, still, trait, pose }) {
     slam: ({ since, burst }) => {
       // Up at once, for the picture runs out from under the tower.
       if (burst && since > 0.08)
+        // Then drift up: a quick pull back runs the picture's pattern past.
         return since > 0.8
-          ? above()
+          ? { ...above(), weight: 1.45 }
           : goal([31 * h, 27, -8], [3 * h, 0, -29], { fov: 41, half: 60, center: [0, -20], weight: 4.4 });
       if (since > 1.6) return above();
       const kick = Math.exp(-5 * since) * sin(38 * since) * (still ? 0 : 1);

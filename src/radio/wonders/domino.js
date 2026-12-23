@@ -106,6 +106,7 @@ export const domino = gradual(function* (models, seed) {
     ebony: uniform(w.rng() < 0.55 + 0.3 * v[9] ? 1 : 0),
     keys: uniform(new Float32Array(8)),
     swing: uniform(0),
+    veil: uniform(0),
     pivot: uniform(new T.Vector4(hand * props.metronome[0], 5, 0, 0)),
   });
   const { dispose } = w;
@@ -234,6 +235,10 @@ class Game {
       if (this.wait) this.stand(dt);
       else this.wave(b);
     }
+    // While the field waits, its rows are drawn softly: the camera sweeps
+    // over them, and bright tops between black gaps would flicker.
+    const { veil } = this.w.uniforms;
+    veil.value += clamp((this.wait ? 1 : 0) - veil.value, -1.2 * dt, 2.5 * dt);
     this.pulse(dt, air);
     this.rest(dt, b);
     this.write();
