@@ -71,7 +71,6 @@ ${yearGLSL}
 uniform sampler2D land,treeA,treeB;
 uniform vec4 rings[${ripples}];
 uniform vec4 frameBox;
-uniform vec3 swell; // how much larger the sun or moon stands, its halo, the dusk
 vec4 oneTree(vec2 q,int side){
   vec2 uv=(q-vec2(stage.x,0.)-frameBox.xy)/frameBox.zw;
   if(uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.)return vec4(0.);
@@ -93,9 +92,6 @@ float crags(vec2 p){
 // The world of one side at q. px is the size of a pixel.
 vec3 worldAt(vec2 q,int side,float px){
   vec4 t=oneTree(q,side);
-  // As the discs meet, the day goes into them and the tree turns to a shadow.
-  float dusk=swell.z,rim=.132*(1.+swell.x);
-  t.rgb*=1.-.72*dusk;
   if(t.a>.995)return t.rgb;
   float m=arrived(q,side);
   vec3 high=of(HIGH,side,m),mid=of(MID,side,m),low=of(LOW,side,m),glow=of(DISC,side,m);
@@ -130,25 +126,14 @@ vec3 worldAt(vec2 q,int side,float px){
     float shaft=noise(vec2(a*7.+.06*clock,1.7*clock*.1))*noise(vec2(a*17.-.05*clock,3.));
     c+=glow*shaft*exp(-1.9*d)*(.3*summer+.1*spring)*(.8+.5*punch.x);
   }
-  if(dusk>0.){
-    float out_=max(0.,d-rim);
-    c*=1.-.55*dusk*smoothstep(0.,.45,out_);
-    c+=glow*dusk*.22*exp(-11.*out_)*step(rim,d);
-  }
-  float face=1.-smoothstep(rim-px,rim+px,d);
-  if(swell.y>0.){
-    // A grand solstice wears a ring of ice light around the whole tree.
-    float ring=bell((d-rim*1.75)/.014)+.4*bell((d-rim*2.2)/.03);
-    c+=ring*swell.y*mix(glow,vec3(.8,.9,1.2),.5)*.55;
-  }
+  float face=1.-smoothstep(.132-px,.132+px,d);
   if(face>0.){
-    vec2 s=toDisc/rim;
+    vec2 s=toDisc/.132;
     float seas=fbm(s*1.7+4.)*.7+.3*fbm(s*5.+9.);
     float ball=sqrt(max(0.,1.-dot(s,s)));
     vec3 moon=glow*(.75+.75*smoothstep(.62,.36,seas))*(.75+.35*ball);
     vec3 sun=glow*(1.1+.7*ball);
-    // A great disc is dimmer, or it would be a hole in the picture.
-    c=mix(c,mix(sun,moon,night)*(1.-.36*min(1.,swell.x)),face*(1.-.4*cover*(1.-night)));
+    c=mix(c,mix(sun,moon,night),face*(1.-.4*cover*(1.-night)));
   }
   vec4 far=texture(land,vec2(q.x/6.4+.5,.5));
   if(h<far.x+px){
@@ -209,7 +194,7 @@ export const solstice = gradual(function* (models, seed) {
     disc: uniform(new T.Vector2(x - hand * (0.6 + 0.07 * design[5]), 0.52 + 0.05 * design[6])),
     shore: uniform(new T.Vector2(x - hand * 0.45, 0)),
     land: uniform(map),
-    swell: uniform(new T.Vector3()),
+    globe: uniform(new T.Vector3(0, 3, 0)),
     rings: uniform(Array.from({ length: ripples }, () => new T.Vector4(0, 1, 99, 0))),
     flock: uniform(new T.Vector4(99, 0, 0, 0)),
     cross: uniform(Array.from({ length: guests }, () => new T.Vector4(0, 1, -9, 0))),
@@ -228,9 +213,18 @@ export const solstice = gradual(function* (models, seed) {
     ${world}
     vec3 sky(vec3 ray,vec2 xy){
       vec2 q=xy*turn(stage.z)/stage.y;
+      float px=.75*fwidth(xy.y)/stage.y;
+      // In the ball the world bulges: more of it the nearer the glass.
+      vec2 ball=q-vec2(stage.x,0.);
+      float far=0.,pixel=px;
+      if(globe.x>0.){
+        far=length(ball);
+        float a=globe.x/sq(globe.y),den=max(.25,1.-a*far*far);
+        q=ball/den+vec2(stage.x,0.);
+        px*=min(5.,(1.+a*far*far)/sq(den));
+      }
       int side=q.y>=0.?0:1;
       q.y=abs(q.y);
-      float px=.75*fwidth(xy.y)/stage.y;
       float wet=wetness(side);
       vec2 at=q;
       float shine=0.,path=0.;
@@ -277,6 +271,26 @@ export const solstice = gradual(function* (models, seed) {
       // The shore line itself: a hair of light.
       vec3 rim=.5*(of(LOW,0,arrived(q,0))+of(LOW,1,arrived(q,1)));
       c=mix(c,rim,.5*bell(q.y/(px*1.4+.0012)));
+      if(globe.x>0.){
+        // All that is left outside the glass is one deep night.
+        float seen=smoothstep(0.,.2,globe.x),r=far/globe.y;
+        float out_=smoothstep(-pixel,pixel,far-globe.y);
+        vec2 g=ball*23.,cell=floor(g),o=g-cell-.2-.6*vec2(hash21(cell+3.),hash21(cell+11.));
+        float star=step(.86,hash21(cell+7.))*exp(-dot(o,o)*110.);
+        vec3 glow=mix(of(DISC,0,0.),vec3(.7,.85,1.3),.6);
+        vec3 night=vec3(.0025,.005,.017)+star*vec3(.45,.55,.85);
+        night+=glow*.11*exp(-13.*max(0.,far-globe.y));
+        // Thick glass: bright at its edge, with one window of light on the shoulder.
+        c*=1.-.42*seen*smoothstep(.62,1.,r);
+        c+=seen*glow*.22*smoothstep(.82,1.,r);
+        float shoulder=smoothstep(.55,.98,dot(ball/max(far,.001),vec2(-.6,.8)));
+        c+=seen*shoulder*bell((r-.9)/.028)*.6;
+        c=mix(c,night,out_*seen);
+        float lip=bell((far-globe.y)/.007);
+        // A grand solstice rings the ball twice more.
+        if(globe.z>0.) lip+=globe.z*(.7*bell((far-globe.y*1.13)/.011)+.4*bell((far-globe.y*1.27)/.02));
+        c+=seen*lip*glow*.85;
+      }
       return c;
     }
   `,
@@ -323,7 +337,7 @@ export const solstice = gradual(function* (models, seed) {
       paint=season<2.?mix(vec3(1.05,.5,.6),vec3(1.1,.86,.88),k):mix(vec3(1.2,.42,.05),vec3(.8,.09,.02),k);
       alpha=step(k,.8)*smoothstep(0.,.04,q.y)*smoothstep(1.,.93,drop);
     }
-    alpha*=hide;
+    alpha*=hide*glass(q);
     p=onScreen(q,side);
     p.z+=.001;
     angle+=stage.z;
@@ -351,8 +365,16 @@ export const solstice = gradual(function* (models, seed) {
     const s = Math.sin(roll),
       c = Math.cos(roll),
       up = c >= 0 ? b : -b;
-    const radius = 0.132 * (1 + u.swell.value.x) * zoom;
-    return { at: [zoom * (c * a - s * up), zoom * (s * a + c * up), 0], radius, turn: roll };
+    // Seen through the ball, it is drawn toward the middle.
+    const g = u.globe.value,
+      r2 = (a - x) ** 2 + b * b,
+      m = 2 / (1 + Math.sqrt(1 + (4 * g.x * r2) / g.y ** 2)),
+      sx = x + (a - x) * m;
+    return {
+      at: [zoom * (c * sx - s * up * m), zoom * (s * sx + c * up * m), 0],
+      radius: 0.132 * m * zoom,
+      turn: roll,
+    };
   };
   // A title stands on the shore line, on the wider side of the tree.
   const foot = new T.Vector3(),
@@ -393,56 +415,64 @@ function timeline(w, { rng, hand, x, omen }) {
     from = 0,
     turned = 0;
   const ring = (a, z, force) => rings[next++ % ripples].set(a, z, 0, force);
-  // Before a big moment the sun and its image in the lake sink toward each
-  // other, swell, and meet behind the tree: one disc, half of each year. On the
-  // hit a new season runs out from there. The same passage brings the same one.
-  const home = u.disc.value.clone(),
-    years = new Map();
+  // Before a big moment the whole year, both halves of it, is drawn into one
+  // glass ball, and the night closes round it. On the hit the ball bursts and a
+  // new season runs out from there. The same passage brings the same one.
+  const years = new Map(),
+    plan = { season: 0, theme: 0, grand: false, times: 0 };
+  const home = u.disc.value.clone();
   let sink = 0,
-    held = 0,
-    grand = false,
-    struck = 0,
-    plan = null;
+    planned = false,
+    burst = false,
+    squeeze = 0,
+    struck = 0;
   const solstice = (dt) => {
-    const f = w.foresight,
-      coming = f.until < warning && flat();
-    if (coming) {
-      let season = f.times ? years.get(f.theme) : undefined;
-      if (season === undefined) season = f.pick('solstice', 4);
-      plan = { season, theme: f.theme, grand: f.grand, times: f.times };
-    }
+    const f = w.foresight;
+    // Before the plan is renewed: the next moment may already be on the list.
     const hit = f.struck !== struck;
     struck = f.struck;
-    if (hit && plan && sink > 0.3 * (f.calm ? 0.3 : 1)) {
+    if (hit && planned && sink > 0.3 * (f.calm ? 0.3 : 1)) {
       // The season already standing would be no change: go one further.
       const season = plan.season === sides[0].y ? (plan.season + 1) % 4 : plan.season;
       years.set(plan.theme, season);
-      sides.forEach((v, i) => v.set(v.y, (season + 2 * i) % 4, 0, 0));
+      for (let i = 0; i < 2; i++) sides[i].set(sides[i].y, (season + 2 * i) % 4, 0, 0);
       // Already well under way, so that the hit itself is seen.
-      changed = age - 1.4;
-      u.shore.value.set(u.disc.value.x, 0);
-      for (const [y, force] of [[0.3, 2.2], [0.13, 1.8]]) ring((u.disc.value.x * eye) / y, eye / y, force);
+      changed = age - 2;
+      u.shore.value.set(x, 0);
+      ring((x * eye) / 0.3, eye / 0.3, 2.2);
+      ring((x * eye) / 0.13, eye / 0.13, 1.8);
       flown = age;
       u.flock.value.set(0, 1 + ((u.flock.value.y + 1) % 97), rng(), 0);
-      held = 0.5 + 0.3 * Math.min(2, plan.times);
-      grand = plan.grand;
-      plan = null;
+      burst = true;
+      planned = false;
     }
-    held -= dt;
+    const coming = f.until < warning && flat();
     let want = 0;
-    if (coming) want = smooth(0, 0.93, 1 - f.until / warning) * Math.min(1, f.force);
-    if (f.calm) want *= 0.3;
-    // After the hit the disc stands in its new light before it climbs home.
-    if (held <= 0) sink += Math.max(-0.55 * dt, Math.min(0.42 * dt, want - sink));
+    if (coming && !burst) {
+      let season = f.times ? years.get(f.theme) : undefined;
+      plan.season = season === undefined ? f.pick('solstice', 4) : season;
+      plan.theme = f.theme;
+      plan.grand = f.grand;
+      plan.times = f.times;
+      planned = true;
+      want = smooth(0, 0.78, 1 - f.until / warning) * Math.min(1, f.force);
+      if (f.calm) want *= 0.3;
+    } else if (!coming) planned = false;
+    // It bursts in a fifth of a second; a promise taken back lets it grow gently.
+    if (burst) sink = Math.max(0, sink - 5 * dt);
+    else sink += Math.max(-0.9 * dt, Math.min(0.6 * dt, want - sink));
+    if (sink <= 0) burst = false;
+    // A last held breath, just before.
+    const breath = coming && !f.calm ? smooth(0.9, 0.05, f.until) : 0;
+    squeeze += (breath - squeeze) * Math.min(1, dt * 9);
+    const still_ = Math.max(f.pause[0], f.pause[1]) * (f.calm ? 0.3 : 1);
     const k = sink * sink * (3 - 2 * sink),
-      nod = 0.09 * f.pause[3] * (f.calm ? 0.3 : 1);
-    u.disc.value.set(mix(home.x, x, k), mix(home.y, 0.05, k) - nod);
-    const larger = coming ? plan.grand : held > 0 && grand;
-    // It stands larger each time the passage returns.
-    u.swell.value.x = k * (1.55 + (larger ? 0.5 : 0) + 0.18 * Math.min(2, plan?.times ?? 0));
-    // The hit lets the light through at once.
-    u.swell.value.z += ((held > 0 ? 0 : k) - u.swell.value.z) * Math.min(1, dt * (held > 0 ? 7 : 3));
-    u.swell.value.y += ((larger ? k : 0) - u.swell.value.y) * Math.min(1, dt * 3);
+      g = u.globe.value;
+    const final = plan.grand ? 0.6 : 0.7;
+    g.x = 0.65 * k;
+    g.y = 2.6 * (final / 2.6) ** k * (1 - k * (0.09 * squeeze + 0.06 * still_));
+    g.z += ((plan.grand && (planned || burst) ? 1 : 0) - g.z) * Math.min(1, dt * 3);
+    u.disc.value.y = home.y - 0.09 * f.pause[3] * (f.calm ? 0.3 : 1);
   };
   const flat = () => Math.abs(Math.sin(roll)) < 0.05;
   let passed = 0;
