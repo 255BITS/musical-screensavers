@@ -105,6 +105,8 @@ export function* birds(w, action, shading) {
     p.xz=shake*p.xz;n.xz=shake*n.xz;
     // It breathes, and stretches a little when the note under it sounds.
     p.xz*=1.+.03*sin(2.*swift+id)*smoothstep(.1,.4,p.y)*smoothstep(.8,.5,p.y);
+    // They duck under the cocked hammers.
+    p*=vec3(1.+.28*m.w,1.-.4*m.w,1.+.28*m.w);
     p*=${tall.toFixed(2)};
     p=mix(key,p,f.y);n=normalize(mix(keyN,n,f.y)+.0001);
     // Roll from foot to foot, slide on the belly, turn, sit up.
@@ -171,7 +173,7 @@ export class Flock {
     this.steps = Array.from({ length: count }, () => TAU * rng());
     this.pressed = new Float32Array(60);
   }
-  place({ age, t, frost, jumps, orca, away, parade, still }) {
+  place({ age, t, frost, jumps, orca, away, parade, still, poise }) {
     const { seat, form, mood, pressed: press } = this.w.uniforms;
     const pressed = press.value;
     pressed.fill(0);
@@ -236,11 +238,16 @@ export class Flock {
       // Face the way it goes, or us when it stands.
       const heading = (speed > 0 ? 1 : -1) * 1.32 * smooth(0.15, 0.6, abs(speed)) * out;
       const yaw = mix(PI, 0, turned) * (i % 3 ? 1 : -1) + heading;
-      const lift = hop * out + 0.05 * walking * abs(stepping);
+      // The chord throws them up, those at the note first.
+      const note_ = keyX(Math.round(poise.note));
+      const k_ = clamp((poise.age - 0.035 * abs(x - note_)) / 1.05);
+      const flight = 4 * k_ * (1 - k_) * poise.power * (still ? 0.3 : 1) * morph;
+      const lift = hop * out * (1 - poise.wait) + 0.05 * walking * abs(stepping) * (1 - poise.wait) + 0.7 * flight;
       const y = mix(0.27, 0.262 + frost * swell(x, t) - 0.05 * out, up) + lift;
       seat.value[i].set(x, y, z, yaw);
       const flap =
-        0.12 + 2 * hop + 0.22 * walking + 0.5 * slide + 0.16 * sin(3 * t + i) * (1 - walking) * turned;
+        0.12 + 2 * hop + 0.22 * walking + 0.5 * slide + 0.16 * sin(3 * t + i) * (1 - walking) * turned +
+        1.5 * Math.min(1, flight);
       form.value[i].set(up, morph, flap * morph, 0.13 * walking * stepping);
       // Everybody watches the whale go over.
       const seen = orca ? smooth(0, 0.5, orca.show) : 0;
@@ -251,7 +258,12 @@ export class Flock {
         head = mix(head, clamp(to, -1.4, 1.4), seen);
         raise = mix(raise, 0.62, seen);
       }
-      mood.value[i].set(slide, head, raise, 0);
+      // Everybody stops to look at where it will land, and ducks.
+      const heed = poise.wait * turned;
+      head = mix(head, clamp(Math.atan2(note_ - x, 2.5) - heading, -1.4, 1.4), heed);
+      raise = mix(raise, 0.55, heed);
+      const duck = morph * Math.max(heed * smooth(0.25, 0.9, poise.cue.p), 0.8 * still_(this.w)) - 0.25 * Math.min(1, flight);
+      mood.value[i].set(slide * (1 - heed), head, raise, duck);
       if (out > 0.3) {
         // Feet and bellies play the keys they are on.
         const weight = lift < 0.05 ? out : 0;
@@ -264,6 +276,9 @@ export class Flock {
     }
   }
 }
+
+// The silence, as far as it is to show.
+const still_ = (w) => w.foresight.pause[1] * (w.foresight.calm ? 0.3 : 1);
 
 // Snow that they kick up, and snow that falls.
 export function snow(w) {
