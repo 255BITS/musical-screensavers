@@ -131,7 +131,7 @@ class Stage {
     const soon = f.until < horizon ? smooth(horizon, 0.8, f.until) * Math.min(1, f.force) : 0;
     const quiet = 0.85 * Math.max(f.pause[0], f.pause[1]);
     const goal = flying ? 0 : Math.max(soon, quiet);
-    if (this.dark < 0.02 && goal > 0 && this.wave > 1.8) {
+    if (this.dark < 0.02 && goal > 0 && this.wave > 1.7) {
       this.mode = f.pick('metropolis', 3);
       this.side2 = f.pick('metropolis:ear', 2) ? 1 : -1;
     }
