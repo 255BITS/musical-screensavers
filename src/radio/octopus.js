@@ -199,10 +199,12 @@ export const octopus = gradual(function* (models, seed) {
     surge.arms[0] = coil * (1 - fling);
     surge.arms[1] = fling;
     // Each passage flings out a pattern of its own, which it keeps until the pot is changed.
-    if (surge.paid && surge.turn === tale.turn) {
+    if (surge.turn < 0) surge.turn = tale.turn;
+    if (surge.turn !== tale.turn) surge.paid = false;
+    if (surge.paid) {
       u.coat.value = way[0];
       u.coatDye.value.forEach((c, i) => c.set(coats[way[1]][i]));
-    } else surge.turn = tale.turn;
+    }
     u.hidden.value = coil * (1 - fling);
     u.charge.value.set(coats[surge.next[1]][1]);
     u.bodyAt.value.set(s.x, s.y, s.z, s.size * (1 - 0.2 * coil + 0.16 * fling));
