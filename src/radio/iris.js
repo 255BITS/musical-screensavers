@@ -145,7 +145,10 @@ export const iris = gradual(function* (models, seed) {
     } else if (coming) {
       // A new stream numbers its passages anew.
       if (!f.times) found.delete(f.theme);
-      seen = { who: 1 + f.pick('iris', 2), times: f.times, theme: f.theme };
+      seen ||= {};
+      seen.who = 1 + f.pick('iris', 2);
+      seen.times = f.times;
+      seen.theme = f.theme;
     }
     else seen = null;
     const p = seen ? clamp(1 - until / 5) : 0,
@@ -258,7 +261,8 @@ export const iris = gradual(function* (models, seed) {
     let half = Math.exp(mix(near, Math.log(whole), out));
     half = Math.exp(mix(Math.log(half), Math.log(0.6 * Math.min(1, 0.6 + 0.4 * room)), ease(see)));
     half = Math.exp(mix(Math.log(half), Math.log(floor), k * k * (3 - 2 * k)));
-    const near_ = ease(mix(zoomed, zoom, fraction));
+    // Reduced motion comes less close.
+    const near_ = ease(mix(zoomed, zoom, fraction)) * (still ? 0.7 : 1);
     half = Math.exp(mix(Math.log(half), Math.log(Math.min(half, 1.75 * room)), near_));
     const q = clamp((half - floor) / (whole - floor)),
       sway = smooth(0.1, 0.6, q);

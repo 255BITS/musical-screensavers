@@ -187,7 +187,11 @@ export const loom = gradual(function* (models, seed) {
       troupe.spring(head);
       for (let i = 0; i < 8; i++) troupe.touch(COLS * (0.1 + 0.115 * i), head + 90, f.landedGrand ? 3 : 2.2);
       held = null;
-    } else held = coming ? { pick: f.pick('loom', motifs.length), times: f.times } : null;
+    } else if (coming) {
+      held ||= {};
+      held.pick = f.pick('loom', motifs.length);
+      held.times = f.times;
+    } else held = null;
     const want = held ? smooth(0, 0.75, 1 - until / 5) : 0;
     tensed = tense;
     tense += (want - tense) * -Math.expm1(-dt * (after < 0.4 ? 22 : held ? 6 : 2));

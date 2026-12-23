@@ -79,7 +79,10 @@ export function prism(models, seed) {
     } else if (until < 5 && (held || until > 1.8)) {
       // A new stream numbers its passages anew.
       if (!f.times) hoard.delete(f.theme);
-      held = { shape: f.pick('prism', 3), times: f.times, theme: f.theme };
+      held ||= {};
+      held.shape = f.pick('prism', 3);
+      held.times = f.times;
+      held.theme = f.theme;
     } else held = null;
     const want = held ? smooth(0, 0.7, 1 - until / 5) : 0;
     tense += (want - tense) * -Math.expm1(-dt * (after < 0.5 ? 26 : held ? 7 : 2.5));
