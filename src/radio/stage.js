@@ -39,6 +39,7 @@ export function studio(models, seed, name, options = {}) {
   u.glintHit = uniform(new T.Vector4());
   u.foretold = uniform(new T.Vector4());
   u.manner = uniform(new T.Vector4());
+  u.pause = uniform(new T.Vector4());
   let warp = 0,
     warped = 0;
   Object.assign(u, {
@@ -76,9 +77,12 @@ export function studio(models, seed, name, options = {}) {
     meter.step(dt, air);
     action.step(dt, air);
     // Held breath: the whole set slows down, and catches up on the stroke.
-    const [gather, release] = w.foresight.signal;
+    // A silence slows it to a quarter, and never further.
+    const [gather, release] = w.foresight.signal,
+      [, still, wake] = w.foresight.pause;
     warped = warp;
-    if (!w.foresight.calm) warp += motion.rate * dt * (0.75 * release - 0.6 * Math.min(1, gather));
+    const slow = Math.max(0.6 * Math.min(1, gather), 0.75 * still);
+    if (!w.foresight.calm) warp += motion.rate * dt * (0.75 * Math.min(1.5, release + wake) - slow);
   });
   w.updates.push((_, fraction) => {
     motion.read(fraction);
@@ -102,7 +106,8 @@ export function studio(models, seed, name, options = {}) {
     u.tone.value.set(motion.low, motion.mid, motion.high, motion.drive);
     u.lift.value = motion.lift;
     // Reduced motion keeps the timing and a third of the size.
-    const { signal, manner, calm } = w.foresight;
+    const { signal, manner, pause, calm } = w.foresight;
+    u.pause.value.fromArray(pause).multiplyScalar(calm ? 0.3 : 1);
     u.foretold.value.fromArray(signal).multiplyScalar(calm ? 0.3 : 1);
     u.manner.value.fromArray(manner).multiplyScalar(calm ? 0.3 : 1);
     u.swift.value = w.time = motion.time + mix(warped, warp, fraction);
@@ -113,7 +118,9 @@ export function studio(models, seed, name, options = {}) {
     const expand = Math.max(1, fit / w.camera.aspect);
     const angle = (720 / TAU) * Math.atan(expand * Math.tan((fov * TAU) / 720));
     const { x: gather, w: glow } = u.foretold.value;
-    w.look(eye, at, clamp(angle * (1 - 0.055 * gather + 0.05 * glow), 16, 97));
+    // Closer while it waits or listens, wider after a grand moment.
+    const open = (w.foresight.landedGrand ? 0.08 : 0.05) * glow - 0.055 * gather - 0.035 * u.pause.value.y;
+    w.look(eye, at, clamp(angle * (1 + open), 16, 97));
     w.focus = w.camera.position.distanceTo(new T.Vector3(...at));
     w.aperture = 0;
   };
@@ -163,6 +170,8 @@ uniform float lightBands[12];
 uniform vec4 mass,lean,glintHit,tideIn,tideOut;
 // See foresight.js. gather, release, familiar, afterglow / coil, hush, reach, tinge
 uniform vec4 foretold,manner;
+// The silences: ebb, still, wake, nod
+uniform vec4 pause;
 uniform vec3 dye[3];
 const float pi=3.14159265359,tau=6.28318530718;
 mat2 turn(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}

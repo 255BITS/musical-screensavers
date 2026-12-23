@@ -35,7 +35,8 @@ export function decodeAhead(record, now = Date.now()) {
     const [at, size, turn, theme, times] = row;
     if (at < now + 60000) moments.push({ at, size, turn, theme, times });
   }
-  return moments;
+  // Themes are numbered anew when this changes. Hidden, as it is not a moment.
+  return Object.defineProperty(moments, 'epoch', { value: record[1] });
 }
 
 // The Bazzite launcher serves this same file in a sandboxed TV frame. Its

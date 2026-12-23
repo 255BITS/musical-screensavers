@@ -129,7 +129,8 @@ export function omens(w, { rest = 26, first = 9, rise = 1.6, hold = 6.5, fall = 
     age = -1,
     bed = 0,
     count = 0,
-    force = 0;
+    force = 0,
+    waited = 0;
   const forced =
     typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA ? globalThis.midwinterOmen : undefined;
   w.simulations.push((dt) => {
@@ -141,11 +142,20 @@ export function omens(w, { rest = 26, first = 9, rise = 1.6, hold = 6.5, fall = 
       const gate = 0.34 * clamp(1.6 - (quiet - rest) / 14);
       if (forced === false || !ready()) return;
       // Known in time: begin so that it is complete as the moment comes.
-      const { until, force: size } = w.foresight ?? resting,
+      const { until, force: size, grand, grandUntil, times } = w.foresight ?? resting,
         seen = !forced && until < horizon && size > 0.7;
+      // A set piece is rare: keep it for a grand moment that is coming, if that
+      // makes it wait no more than 20 seconds beyond its time.
+      if (!forced && !(seen && grand) && grandUntil < 30 && grandUntil - rise < 20 - waited + Math.max(0, rest - quiet)) {
+        if (quiet > rest) waited += dt;
+        return;
+      }
       if (seen && until > rise) return;
-      if ((seen && quiet > rest - 6) || (forced ? quiet > 0 : quiet > rest && hit - bed > gate)) {
+      // What is grand or has been heard before may call it a little sooner.
+      const early = grand || times ? 10 : 6;
+      if ((seen && quiet > rest - early) || (forced ? quiet > 0 : quiet > rest && hit - bed > gate)) {
         age = 0;
+        waited = 0;
         count++;
         force = clamp(0.4 + hit);
       }
