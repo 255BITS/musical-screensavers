@@ -284,8 +284,11 @@ export const pulsar = gradual(function* (models, seed) {
       float t=fract(id*.7548+clock*.55),up=1.45+t*max(0.,beam.x-1.45),side=idx%2==0?1.:-1.;
       float round=tau*fract(id*.5698),wide=(.1+.15*up)*sqrt(fract(id*.4301));
       if(beam.z>1.5){
-        up=1.45+(floor(t*6.)+.14*fract(id*.91))/6.*max(0.,beam.x-1.45);
-        wide=(.3+.2*up)*(.93+.14*fract(id*.4301));
+        // Six rings climb, none spaced or sized quite like the next.
+        float ring_=floor(fract(id*.8191)*6.);
+        t=fract((ring_+.32*sin(ring_*2.4))/6.+clock*.55);
+        up=1.45+(t+.016*fract(id*.91))*max(0.,beam.x-1.45);
+        wide=(.3+.2*up)*(1.+.3*sin(ring_*2.7))*(.93+.14*fract(id*.4301));
       }else if(beam.z>.5){
         round=2.1*up-5.*clock+pi*float(idx%2==0)+.5*fract(id*.33);
         side=idx%4<2?1.:-1.;
@@ -293,9 +296,10 @@ export const pulsar = gradual(function* (models, seed) {
       }
       vec3 across=vec3(normalD.y,-normalD.x,0.);
       p=normalD*side*up+(across*cos(round)+vec3(0.,0.,1.)*sin(round))*wide;
-      size=.1+.1*fract(id*.77);
+      size=.09+.07*fract(id*.77);
       paint=mix(dye[2],vec3(1.,.9,.72),exp(-.4*up));
-      alpha=min(1.,beam.y)*.6*smoothstep(1.,.6,t);
+      // A ring comes in at the foot, not out of nothing.
+      alpha=min(1.,beam.y)*.75*smoothstep(1.,.6,t)*smoothstep(0.,.06,t);
       shape=vec2(1.,1.);
     }
   `,
@@ -330,7 +334,8 @@ export const pulsar = gradual(function* (models, seed) {
   let drawn = 0,
     ran = -1,
     met = 0,
-    blow = 0;
+    blow = 0,
+    reach = 0;
   const beam = u.beam.value;
   const gather = (dt) => {
     const f = w.foresight;
@@ -345,13 +350,14 @@ export const pulsar = gradual(function* (models, seed) {
     const soon = f.until < horizon && omen.value.y < 0 && (drawn > 0.01 || f.until > 1.8);
     const want = soon && (ran < 0 || ran > 1.2) ? smooth(0, 0.92, 1 - f.until / horizon) ** 0.65 : 0;
     drawn += (want - drawn) * -Math.expm1(-dt * (ran >= 0 && ran < 0.6 ? 9 : want > drawn ? 7 : 2.5));
-    if (soon) {
+    // Not while jets are out: the next promise may not change the ones in flight.
+    if (soon && ran < 0) {
       blow = Math.min(1.5, f.force * (f.grand ? 1.3 : 1));
       beam.z = f.pick('pulsar', 3);
+      // A passage that returns throws them farther.
+      reach = (f.grand ? 13 : 8.5) + 2.5 * Math.min(2, f.times);
     }
-    // A passage that returns throws them farther.
-    if (soon) gather.far = (f.grand ? 13 : 8.5) + 2.5 * Math.min(2, f.times);
-    beam.x = ran < 0 ? 0 : 1.4 + gather.far * (1 - Math.exp(-3.2 * ran));
+    beam.x = ran < 0 ? 0 : 1.4 + reach * (1 - Math.exp(-3.2 * ran));
     beam.y = ran < 0 ? 0 : blow * smooth(0, 0.08, ran) * smooth(3, 1.1, ran);
     beam.w = drawn;
     if (ran > 3) ran = -1;
