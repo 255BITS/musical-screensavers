@@ -52,6 +52,16 @@ void slate(float back,float key){
   if(back<=0.)return;
   paint=mix(paint,vec3(.035,.03,.07)*(.6+.9*chance(key+.29)),smoothstep(.3,.7,back));
   gleam*=1.-back;
+  if(turned.z<=0.)return;
+  // Before the hit the light under the slate breaks through, stone by stone from
+  // the heart outward, and the hot stones work loose.
+  vec4 c=projectionMatrix*viewMatrix*vec4(at,1.);
+  float r=length(c.xy/c.w*vec2(projectionMatrix[1][1]/projectionMatrix[0][0],1.));
+  float hot=back*smoothstep(.2,-.2,r-1.7*turned.z+.8*(chance(key+.53)-.5))
+    *step(1.-.36*turned.z,chance(key+.81));
+  paint=mix(paint,mix(vec3(.55,.07,.02),vec3(1.,.45,.07),chance(key+.19)),hot);
+  gleam.y+=hot*(.1+.9*turned.z*turned.z);
+  at+=upward*hot*turned.z*turned.z*(.05+.09*chance(key+.61))*(1.+.3*sin(turned.w+40.*key));
 }
 // Each stone is cut and set by hand: no two alike, none quite level.
 void stoneAt(vec3 p,vec3 along,vec3 n,vec2 size,float key){
@@ -581,6 +591,8 @@ export const mosaic = gradual(function* (models, seed) {
   let turned = 0,
     spark = 0,
     back = -1,
+    strain = 0,
+    shake = 0,
     struck = 0,
     planned = false,
     coat = 0,
@@ -620,7 +632,12 @@ export const mosaic = gradual(function* (models, seed) {
       const last = coming && !f.calm ? 0.27 * smooth(0.55, 0.15, f.until) : 0;
       spark += (last - spark) * Math.min(1, dt * 14);
     }
-    u.turned.value.set(turned + spark, back, 0, 0);
+    // The last two seconds, strongest on the final frame.
+    const near = coming && back < 0 ? clamp(1 - f.until / 2, 0, 1) ** 1.4 * Math.min(1, f.force) : 0;
+    if (back >= 0) strain = Math.max(0, strain - 2.5 * dt);
+    else strain += clamp(near * calm - strain, -1.5 * dt, 3 * dt);
+    if (!f.calm) shake += dt * (6 + 20 * strain);
+    u.turned.value.set(turned + spark, back, strain, f.calm ? 0 : shake);
   };
   w.simulations.push((dt) => {
     overturn(dt);
