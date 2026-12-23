@@ -251,7 +251,8 @@ export const tesla = gradual(function* (models, seed) {
   function light(x, y, seen, power, surge, big) {
     const { lamp, lampColor, dye, mass, dusk, moon, jaw, cheer, ember } = u;
     const d = live.image.data,
-      [charge, zap] = [u.bolt.value.x, u.bolt.value.y],
+      charge = u.bolt.value.x,
+      zap = u.bolt.value.y,
       strong = power * (0.8 + 0.3 * mass.value[0] + 1.5 * surge) * (1 - 0.3 * big) * (1 - 0.6 * charge);
     for (let i = 0; i < 5; i++) {
       const k = 4 * Math.floor(((i + 0.5) / 5) * N);
