@@ -62,6 +62,7 @@ uniform vec4 inOuter;
 uniform vec4 glowAt[4];
 uniform vec3 glowTint[4];
 uniform vec4 stir;
+uniform float leak;
 varying vec4 A,B,where;
 varying vec3 at,norm;
 flat varying vec2 own;
@@ -330,6 +331,8 @@ void main(){
   }
   float rim=pow(1.-sat(dot(n,v)),3.);
   vec3 c=s.base*light+spec+s.shine+rim*s.base*moonTint*.35;
+  // The cut rims near the fold catch the light that is shut in.
+  if(leak>0.&&edge>-.5)c+=vec3(2.6,1.25,.3)*leak*smoothstep(.15,.8,1.-edge)*smoothstep(2.2,.3,abs(at.x))*step(.08,at.y);
   gl_FragColor=vec4(c,1.);
 }
 `;

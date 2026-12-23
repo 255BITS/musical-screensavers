@@ -34,7 +34,7 @@ export class Book {
     this.home = [this.spot(), this.spot()];
     this.flew = -99;
     // The windup: how far the covers stand up, and what will spring out of them.
-    this.shut = this.angle = this.popFrom = this.struck = this.shiver = 0;
+    this.shut = this.angle = this.popFrom = this.struck = this.shiver = this.strain = 0;
     this.popAt = -99;
     this.plan = { to: 0, grand: false, times: 0, theme: 0 };
     this.planned = false;
@@ -101,7 +101,7 @@ export class Book {
         this.blaze = 0.5 + 0.55 * min(2, times) + (grand ? 0.9 : 0);
         if (grand || (times && order[to] === 'dragon')) this.fireAt = t + 0.15;
       }
-      this.shut = 0;
+      this.shut = this.strain = 0;
       this.planned = false;
       this.hit = 1.4;
       this.age = 0;
@@ -120,17 +120,21 @@ export class Book {
       plan.theme = f.theme;
     }
     this.planned = coming;
+    // The last two seconds: what is shut in pushes harder, most on the final frame.
+    const near = coming ? clamp(1 - f.until / 2) ** 1.5 * min(1, this.shut) : 0;
+    this.strain += clamp(near - this.strain, -1.5 * dt, 3 * dt);
     if (this.shut > 0.3 && t - this.flew > 7.5) this.flew = t;
     // The covers shiver near the end, but not while everything holds still.
     this.shiver += dt * 34 * (1 - f.pause[1]);
     const s = t - this.popAt,
       bounce = 0.13 * abs(sin(17 * max(0, s - 0.15))) * exp(-6 * s),
       pop = s < 1.2 ? this.popFrom * (1 - smooth(0, 0.15, s)) + bounce : 0;
-    const tremble = 0.035 * calm * sin(this.shiver) * smooth(0.45, 0.95, this.shut) * (1 - f.pause[1]);
+    const tremble = (f.calm ? 0 : 0.035 + 0.02 * this.strain) * sin(this.shiver) * smooth(0.45, 0.95, this.shut) * (1 - f.pause[1]);
     // In the last second the covers squeeze tighter. One way only: a big page
     // shaking fast would flicker.
     const squeeze = coming ? 0.09 * calm * smooth(1.3, 0.05, f.until) * this.shut : 0;
-    this.angle = max(pop, 1.14 * this.shut + squeeze + tremble);
+    const press = 0.17 * calm * this.strain;
+    this.angle = max(pop, min(1.47, 1.14 * this.shut + squeeze + press) + tremble);
   }
   // The lamps of the world that sprang open blaze, more each time it returns.
   flare(t) {

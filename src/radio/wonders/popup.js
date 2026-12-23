@@ -114,6 +114,7 @@ export const popup = gradual(function* (models, seed) {
     moonTint: uniform(color(0x7fa2ff, 0.62)),
     lampView: uniform(lampView),
     stir: uniform(new T.Vector4()),
+    leak: uniform(0),
   });
   // Two worlds: the one we are in, and the one on its page.
   const layers = [0, 1].map((n) => {
@@ -217,6 +218,11 @@ export const popup = gradual(function* (models, seed) {
         power = g.power(act) * open * (1 + flare);
       ink.set(c.r * power, c.g * power, c.b * power);
     }
+    // Light forces its way out of the shut book. Its own lamps are dark by then.
+    if (!n && book.strain > 0.001) {
+      layer.own.glowAt.value[3].set(0, 0.75, 0.9, 1.7);
+      layer.own.glowTint.value[3].set(1, 0.48, 0.12).multiplyScalar(2.2 * book.strain);
+    }
   };
   // Through the hole in the forest something can be seen that lies below.
   const resting = (name, breath, left = PI) => [
@@ -235,6 +241,7 @@ export const popup = gradual(function* (models, seed) {
     act.bass = clamp(response.mass[0] + 0.5 * response.punch[0], 0, 1.4);
     act.notch = book.beats - 1 + smooth(0, 0.24, t - book.beatAt);
     u.stir.value.set(act.hit, act.bass, 0, 0);
+    u.leak.value = book.strain;
     const view = book.view(t),
       { angle, turning, closing, opening, inner } = view;
     // Each beat lifts the open page a little, and all that stands on it nods.
