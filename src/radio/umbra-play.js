@@ -2,7 +2,8 @@ import * as T from 'three';
 import { clamp, mix, shuffled, smooth } from '../random.js';
 import { Pen } from './umbra-pen.js';
 import { deal, hang, Ink } from './umbra-shards.js';
-import { tales, beast } from './umbra-tales.js';
+import { tales, beast, curled, reveals } from './umbra-tales.js';
+import { horizon } from './foresight.js';
 
 const { sin, cos, exp, floor, sqrt, PI } = Math;
 const COUNT = 2300,
@@ -53,7 +54,13 @@ export function shadowPlay(w, far, omen, calm) {
     armed = false,
     quiet = 0,
     aimed = -9,
-    last = 0;
+    last = 0,
+    // What the shadows do before and after a great moment.
+    held = null,
+    hits = w.foresight.struck;
+  // The passages that once brought the dragon out.
+  const lairs = new Set();
+  const coil = { gather: 0, open: 0, breath: 0, tremble: 0, hush: 0, times: 0 };
 
   const begin = (tale) => ({ tale, began: clock, came: {} });
   const stage = (o, t) => ({
@@ -65,6 +72,7 @@ export function shadowPlay(w, far, omen, calm) {
     stepAge: Math.max(0, t - stepped),
     hit: calm ? 0.3 * hit : hit,
     hop: calm ? 0 : hit * sin(PI * clamp((t - quiet) / 0.42)),
+    coil,
   });
   // Cut both pictures out of card and find out where their ink is.
   const cut = (o, t, read = true) => {
@@ -84,14 +92,72 @@ export function shadowPlay(w, far, omen, calm) {
     order.push(name);
     return tales[name];
   };
-  const turnTo = (tale, how) => {
-    const long = (how === 'fly' ? 4.2 : 3.4) * (calm ? 1.5 : 1);
+  const turnTo = (tale, how, quick) => {
+    const long = quick ?? (how === 'fly' ? 4.2 : 3.4) * (calm ? 1.5 : 1);
     next = begin(tale);
     next.began = clock + 0.62 * long;
     change = { how, at: clock, long, way: acts++ % 2 ? -1 : 1 };
-    left.set(seats);
+    if (quick) catchAll();
+    else left.set(seats);
     cut(next, clock);
     hang(shards, inks[0], inks[1], far, goal);
+  };
+
+  // Everything leaves from wherever it is now.
+  const catchAll = () => {
+    for (let i = 0; i < COUNT; i++)
+      for (let j = 0; j < 3; j++) {
+        left[6 * i + j] = place.array[4 * i + j];
+        left[6 * i + 3 + j] = reach.array[4 * i + j];
+      }
+  };
+  // The creature is out on the stroke: a flock of pieces flies from the lump.
+  const burst = (tale) => {
+    catchAll();
+    act = next = begin(tale);
+    change = { how: 'burst', at: clock, long: calm ? 1.1 : 0.7, way: acts++ % 2 ? -1 : 1 };
+    if (tale === beast) {
+      act.began = clock - 4.8;
+      act.came.fire = clock;
+    }
+    cut(act, clock);
+    hang(shards, inks[0], inks[1], far, goal);
+    seats.set(goal);
+  };
+  // Get ready: see src/radio/foresight.js.
+  const foresee = (dt) => {
+    const f = w.foresight,
+      { until } = f,
+      [ebb, still] = f.pause;
+    const struck = f.struck !== hits;
+    hits = f.struck;
+    // A new stream numbers its passages anew.
+    if (f.times === 0 && f.until < Infinity) lairs.delete(f.theme);
+    const hush = Math.max(ebb, still);
+    coil.hush = hush;
+    coil.breath += dt * (1 - hush) * (1.5 + 5 * coil.gather);
+    if (held) {
+      if (struck) {
+        coil.times = held.times;
+        if (f.landedGrand && held.theme) lairs.add(held.theme);
+        burst(f.landedGrand || lairs.has(held.theme) ? beast : reveals[held.pick]);
+        held = null;
+      } else if (until > horizon + 1) {
+        // The promise is gone: back to what was being told.
+        turnTo(held.back, 'fly', 1.8);
+        held = null;
+      } else {
+        const p = clamp(1 - until / horizon);
+        coil.gather = smooth(0, 1, p);
+        // The eyes open late, or at once to stare when the song holds its breath.
+        coil.open = Math.max(smooth(0.6, 0.78, p), smooth(0.3, 0.8, hush) * smooth(0.2, 0.4, p));
+        coil.tremble = calm ? 0 : 0.022 * smooth(0.65, 1, p) * (1 - hush);
+      }
+    } else if (until < horizon && until > 1.8 && !change) {
+      held = { back: act.tale, theme: f.theme, times: f.times, pick: f.pick('umbra', reveals.length) };
+      coil.gather = coil.open = coil.tremble = 0;
+      turnTo(curled, 'gather', Math.min(2.6, until - 0.7));
+    }
   };
 
   // It begins in the middle of a turn, so the first thing to see is a heap of
@@ -119,14 +185,19 @@ export function shadowPlay(w, far, omen, calm) {
       steps++;
       stepped = t;
     }
-    if (change) return;
+    foresee(dt);
+    if (change || held) return;
     const age = t - act.began;
     let waits = 0;
     for (const [name, at] of Object.entries(act.tale.cues)) {
       if (name in act.came) waits = t - act.came[name];
       else if (age > at && (struck || age > at + 0.9)) act.came[name] = t;
     }
-    if (act.tale === beast) {
+    // No new tale may begin in the way of a moment.
+    if (w.foresight.until < horizon + 3) return;
+    if (reveals.includes(act.tale)) {
+      if (age > 7.5) turnTo(upcoming(), 'fly');
+    } else if (act.tale === beast) {
       if (age > beast.long) turnTo(upcoming(), 'fly');
     } else if (omen.value.z > seen && age > 1) {
       seen = omen.value.z;
@@ -143,7 +214,8 @@ export function shadowPlay(w, far, omen, calm) {
       q = clamp((t - change.at) / change.long);
       if (q >= 0.5) act = next;
     }
-    play.broad += ((act.tale === beast && q > 0.45 ? 1 : 0) - play.broad) * -Math.expm1(-dt * 1.7);
+    const open = act.tale === beast && (q > 0.45 || change?.how === 'burst');
+    play.broad += (+open - play.broad) * -Math.expm1(-dt * (open && change?.how === 'burst' ? 8 : 1.7));
     // The outlines move with every frame. The shards may follow at half the rate.
     const aim = (q >= 0.5 || !change) && (t < aimed || t - aimed > 0.024);
     cut(act, t, aim);
@@ -152,7 +224,9 @@ export function shadowPlay(w, far, omen, calm) {
       hang(shards, inks[0], inks[1], far, goal);
     }
     const turning = change?.how === 'turn',
-      flying = change?.how === 'fly';
+      flying = change?.how === 'fly',
+      gathering = change?.how === 'gather',
+      bursting = change?.how === 'burst';
     const way = change?.way ?? 1;
     // The pictures belong to the heap, so they turn with it. Half way round the
     // heap takes the next two for its own.
@@ -166,7 +240,7 @@ export function shadowPlay(w, far, omen, calm) {
       sb = sin(after);
     // A limb that moves takes its shards along, not quite at once.
     const follow = -Math.expm1(-dt * 16);
-    const lag = turning ? 0.3 : 0.95;
+    const lag = turning || bursting ? 0.3 : 0.95;
     for (let i = 0; i < COUNT; i++) {
       const o = 6 * i,
         p = 4 * i,
@@ -176,8 +250,11 @@ export function shadowPlay(w, far, omen, calm) {
       if (change) {
         const late = turning ? s.rank : clamp(0.62 * (0.5 - 0.42 * s.y) + 0.38 * s.rank);
         const k = clamp((turning ? (q - 0.36) / 0.28 : q) * (1 + lag) - lag * late);
-        e = smooth(0, 1, k);
-        loose = smooth(0, 0.16, k) * (1 - smooth(0.8, 1, k)) * (turning ? 0.8 : 1);
+        e = bursting ? 1 - (1 - k) ** 3 : smooth(0, 1, k);
+        // On the stroke they are wings at once, and stones only when they land.
+        loose = bursting
+          ? 1 - smooth(0.55, 1, k)
+          : smooth(0, 0.16, k) * (1 - smooth(0.8, 1, k)) * (turning ? 0.8 : 1);
       }
       if (!change || q >= 0.5) {
         // Nobody should see a shard cross from the middle to a lamp.
@@ -189,6 +266,16 @@ export function shadowPlay(w, far, omen, calm) {
       let x = mix(left[o] * ca + left[o + 2] * sa, to[o] * cb + to[o + 2] * sb, e),
         y = mix(left[o + 1], to[o + 1], e),
         z = mix(left[o + 2] * ca - left[o] * sa, to[o + 2] * cb - to[o] * sb, e);
+      if ((gathering || bursting) && loose > 0) {
+        // Round on the way in; thrown outward on the way out.
+        const lift = sin(PI * e),
+          a = way * (gathering ? 1.5 : 0.7) * lift,
+          grow = bursting ? 1 + lift * (0.25 + 0.5 * s.a) : 1,
+          c = cos(a),
+          d = sin(a);
+        [x, z] = [(x * c + z * d) * grow, (z * c - x * d) * grow];
+        y = y * grow;
+      }
       if (flying && loose > 0) {
         // Up and round, like a flock.
         const lift = sin(PI * e),
