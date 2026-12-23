@@ -21,10 +21,10 @@ export function murmuration(models, seed) {
     w.palette([0x423372, 0xe66958, 0xffc060], [0x254576, 0xb6538f, 0xffb468], [0x2b2f6b, 0xff7257, 0xffc98a]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const tale = new Tale(still);
-  // Once in an evening at most, and never on the first.
+  // Its first round is a full visit. Every third visit opens with the set piece.
   const omen = omens(w, {
     rest: 70,
-    first: 60,
+    first: seed % 3 ? 60 : -24,
     rise: 3,
     hold: 14,
     fall: 3,

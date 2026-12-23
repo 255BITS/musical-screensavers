@@ -25,7 +25,7 @@ shares are at the top of `engine.js`. `kit.pass` is a pass over the whole frame,
 `kit.mesh` draws your own geometry, `kit.buffer` makes a target.
 `parts.js` has small mipmapped copies of both pictures, the last four beats as
 ages, and a zoom that starts and stops gently. `landing.js` picks the beat a
-trick lands on, `crane.js` folds the paper for `origami.js` (margins, square, bird base, crane), `jewel.js` makes the ring and the stone for `match.js` and `moon.js` its Moon, and `studio.js` has a lit room and a
+trick lands on, `crane.js` folds the paper for `origami.js` (margins, square, bird base, crane), `jewel.js` makes the ring and the stone for `match.js` and `moon.js` its Moon, `wings.js` lays out the butterfly of `zip.js`, and `studio.js` has a lit room and a
 target with depth and smooth edges for tricks with solid things.
 
 Rules

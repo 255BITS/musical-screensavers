@@ -3,7 +3,7 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { figureOf, rider } from './silks-dancer.js';
 import { Limb, Path, add, cross, mirrored, unit } from './silks-path.js';
-import { closed, hoofed, muzzle, steed, wind } from './silks-solid.js';
+import { hoofed, muzzle, steed } from './silks-solid.js';
 
 const { sin, cos, min, PI } = Math;
 const ink = [2, 0];
@@ -117,31 +117,32 @@ export function* horse(wings) {
       fore,
     ),
   ];
-  const coat = [0.5, 0.86],
-    colors = [
-      [0.06, 0],
-      [0.98, 0],
-      [0.55, 0],
-    ];
+  const coat = [0.5, 0.86];
   const paw = up([0.76, 2.0, 0.27]),
     withers = up([0.62, 2.35]);
-  // Up the first leg, then down the others: porcelain, with a wrap of bright ribbon over
-  // each cannon and a dark hoof.
+  // Up the first leg, then down the others: pale, with a bright wrap over each cannon and a
+  // dark hoof.
   const strides = (i) => (v) =>
-    v > 0.862 ? closed(0.04) : v > 0.58 && v < 0.72 ? [i % 2 ? 0.55 : 0.98, 0] : closed(0.5, 0.86);
+    v > 0.86
+      ? [0.02, 0]
+      : v > 0.56 && v < 0.74
+        ? [i % 2 ? 0.5 : 0.98, 0]
+        : [0.02, (i < 2 ? 0.1 : 0.45) + 0.3 * smooth(0.1, 0.6, v)];
   const walk = function* (i) {
     const start = to.size,
       one = legs[i],
-      ends = [0.01, 1.045];
+      ends = [i < 2 ? 0.1 : 0.05, 1.02];
     if (i) to.hop(one.frame(0.02).c, [up([i > 1 ? 0.6 : -0.6, 2.1])]);
-    yield* wind(to, hoofed(one), 34, 26, {
+    to.coil(hoofed(one), 11, 40, {
       from: ends[i ? 0 : 1],
       till: ends[i ? 1 : 0],
+      cover: 0.7,
       dye: strides(i),
     });
     if (i === 3) to.tie(start, 3, paw, 0.15, 0.6);
+    yield;
   };
-  yield* walk(0);
+  for (let i = 0; i < 4; i++) yield* walk(i);
   const bow = wings ? 0.75 : 1;
   // From the dock over the back to the poll in one.
   const trunk = new Limb(
@@ -170,28 +171,42 @@ export function* horse(wings) {
       [1, 0.12, 0.1],
     ],
   );
-  const crest = to.size,
-    bands = 11;
-  to.hop(trunk.frame(0.01).c, [up([0.3, 2]), up([-0.8, 2])]);
-  const sash = function* (first, last) {
-    for (let i = first; i < last; i++) {
-      // Every way round the body early on.
-      const place = (4 * i) % bands;
-      to.gores(trunk, 1, {
-        from: i % 2 ? 0.995 : 0.01,
-        till: i % 2 ? 0.01 : 0.995,
-        phase: PI + (TAU * place) / bands,
-        twist: 0.35,
-        fill: 0.76 / bands,
-        steps: 84,
-        tip: 0.05,
-        dyes: () => (place % 3 === 0 ? colors[(place / 3) % 3] : coat),
-      });
-      if (i % 3 === 2) yield;
+  // The tail: a few tongues, there and back. With wings it is last, and goes on.
+  const dock = up([-1.46, 2.32]);
+  const tail = () => {
+    to.hop(dock, [up([0.6, 2.2]), up([-0.2, 2.1])]);
+    for (let i = 0; i < 4; i++) {
+      const far = 1.75 - 0.22 * i;
+      to.dyed([0.3, 0.04, 0.98, 0.5][i], 0.05);
+      to.lay(
+        (u) => {
+          const q = 0.5 - 0.5 * cos(TAU * u),
+            o = 0.12 * sin(TAU * u);
+          return add(dock, [
+            -far * (0.55 * sin(1.9 * q) + 0.12 * q * i) + 0.5 * o,
+            0.34 * sin(PI * min(1, 1.6 * q)) * (1 - 0.2 * i) - far * 0.75 * q * q * q + o,
+            0.1 * (i - 1.5) * q,
+          ]);
+        },
+        56,
+        () => [0.1, 0.25, 1],
+        (u) => 0.085 * (0.4 + 0.6 * smooth(0, 0.15, min(u, 1 - u))),
+        (u) => 0.3 * sin(PI * u),
+      );
     }
   };
-  // The lines of the neck, and then the head at once: it is never without one.
-  yield* sash(0, 3);
+  if (!wings) tail();
+  // One long coil from the tail to the ears, with a bright turn now and then.
+  const hoop = (n) => [n % 4 < 1 ? 0.98 : 0.02, 0.62 * smooth(2, 15, n)];
+  const crest = to.size;
+  to.hop(trunk.frame(0.02).c, [up([-1.2, 2.1])]);
+  to.coil((v, a) => trunk.at(v, a), 19, 64, {
+    from: 0.02,
+    till: 0.985,
+    cover: 0.7,
+    dye: (v) => hoop(v * 19),
+  });
+  yield;
   // The head: a deep cheek, a straight nose, a small soft muzzle.
   const late = to.size,
     poll = up([1.47, 3.6], bow),
@@ -205,7 +220,11 @@ export function* horse(wings) {
     return { p: seat(p), c: seat(c) };
   };
   to.hop(seat([0, -0.05, 0]));
-  yield* wind(to, skull, 26, 48, { dye: closed(0.5, 0.86), from: 0.005 });
+  to.dyed(...coat);
+  to.coil(skull, 6, 48, { from: 0.01, till: 0.5, cover: 0.82 });
+  yield;
+  to.coil(skull, 6, 48, { from: 0.5, till: 0.995, cover: 0.82 });
+  yield;
   // Of the skin at a place seen from the side.
   const cheek = (x, y, side, off = 0.012) => {
     let z = 0.2;
@@ -213,6 +232,7 @@ export function* horse(wings) {
     return seat([x, y, side * (z + off)]);
   };
   for (const side of [1, -1]) {
+    yield;
     const face = () => [0, 0, side];
     // A large dark eye, and a nostril.
     for (const [x, y, wide, tall] of [
@@ -284,13 +304,8 @@ export function* horse(wings) {
       (u) => 0.12 * sin(PI * u),
     );
   }
-  to.tie(late, 4, withers, 0.5, 1.5);
-  const rest = to.size;
-  to.hop(trunk.frame(0.99).c);
-  yield* sash(3, bands);
-  to.tie(rest, 4, withers, 0.5, 1.5);
-  for (let i = crest; i < to.size; i++)
-    if (to.at[i][0] < withers[0] && (i < late || i >= rest)) to.kind[i][3] = 0;
+  to.tie(crest, 4, withers, 0.5, 1.5);
+  for (let i = crest; i < late; i++) if (to.at[i][0] < withers[0]) to.kind[i][3] = 0;
   if (wings) {
     // Long feathers side by side, each there and back in one loop.
     for (const side of [1, -1]) {
@@ -328,29 +343,7 @@ export function* horse(wings) {
     }
   }
   yield;
-  for (const i of [1, 2, 3]) yield* walk(i);
-  // The tail: two tongues, and what is left of the ribbon.
-  const dock = up([-1.46, 2.32]);
-  to.hop(dock, [up([0.6, 2.2]), up([-0.2, 2.1])]);
-  for (let i = 0; i < 4; i++) {
-    const far = 1.75 - 0.22 * i;
-    to.dyed([0.3, 0.04, 0.98, 0.5][i], 0.05);
-    to.lay(
-      (u) => {
-        const q = 0.5 - 0.5 * cos(TAU * u),
-          o = 0.12 * sin(TAU * u);
-        return add(dock, [
-          -far * (0.55 * sin(1.9 * q) + 0.12 * q * i) + 0.5 * o,
-          0.34 * sin(PI * min(1, 1.6 * q)) * (1 - 0.2 * i) - far * 0.75 * q * q * q + o,
-          0.1 * (i - 1.5) * q,
-        ]);
-      },
-      56,
-      () => [0.1, 0.25, 1],
-      (u) => 0.085 * (0.4 + 0.6 * smooth(0, 0.15, min(u, 1 - u))),
-      (u) => 0.3 * sin(PI * u),
-    );
-  }
+  if (wings) tail();
   if (wings) {
     to.dyed(0.12, 0.05);
     to.fly(
@@ -374,13 +367,17 @@ export function* horse(wings) {
     [0.6, 2.2, 0],
     [0.2, 2.1, 0],
   ]);
-  const { path, face } = yield* rider();
+  const { path, face, quick } = yield* rider(),
+    seated = it.size;
   it.join(path, 0.62, back);
   return {
     ...figureOf(it),
-    radius: 3.0,
-    high: 2.75,
+    // Its ribbon flies on with a twist more, so that we never look along its edge for long.
+    twists: 2.5,
+    radius: 3.1,
+    high: 2.9,
     joints,
+    quick: quick.map((i) => i + seated),
     face: { at: face.at.map((x, i) => back[i] + 0.62 * x), size: 0.62 * face.size, turn: face.turn },
   };
 }

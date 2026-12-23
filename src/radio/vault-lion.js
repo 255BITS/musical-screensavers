@@ -9,29 +9,32 @@ const { abs, acos, cos, hypot, max, min, PI, pow, sin, sqrt } = Math;
 const SKULL = 0,
   JAW = 1,
   EAR = 2;
-export const eyeAt = [0.345, 0.115, 0.5];
-export const eyeSize = 0.2;
+export const eyeAt = [0.37, 0.2, 0.53];
+export const eyeSize = 0.165;
 // The nose of a lion is broad and long.
-const broad = 1.22,
-  high = 1.4;
+const broad = 1.36,
+  high = 1.32;
 
 export const skull = ([x, y, z]) => {
   const p = [abs(x), y, z];
-  let d = egg(p, [0, 0.16, -0.08], [0.78, 0.78, 0.72]);
-  d = melt(d, egg(p, [0.42, -0.26, 0.08], [0.33, 0.38, 0.38]), 0.25);
-  // The long broad bridge of the nose.
-  d = melt(d, bone(p, [0.08, 0.42, 0.46], [0.08, -0.06, 0.87], 0.2, 0.17), 0.13);
-  d = melt(d, bone(p, [0.22, 0.4, 0.5], [0.52, 0.32, 0.36], 0.1, 0.09), 0.14);
-  // Hollows for the eyes, then the two soft pads of the lip.
-  d = max(d, 0.195 - hypot(p[0] - 0.355, y - 0.11, z - 0.64) * 0.98);
-  d = melt(d, egg(p, [0.205, -0.36, 0.84], [0.265, 0.21, 0.29]), 0.06);
-  return max(d, -egg(p, [0, -0.56, 0.5], [0.19, 0.13, 0.36]));
+  let d = egg(p, [0, 0.16, -0.1], [0.74, 0.84, 0.72]);
+  // Cheekbones, set wide and low.
+  d = melt(d, egg(p, [0.45, -0.2, 0.1], [0.34, 0.42, 0.4]), 0.25);
+  // The long flat bridge of the nose, broad all the way up to the brow.
+  d = melt(d, bone(p, [0.1, 0.5, 0.42], [0.105, -0.06, 0.92], 0.21, 0.165), 0.12);
+  // The brow stands over the eyes like a roof, lower at the nose.
+  d = melt(d, bone(p, [0.19, 0.37, 0.62], [0.58, 0.485, 0.33], 0.125, 0.11), 0.11);
+  // Hollows for the eyes, then the deep square muzzle.
+  d = max(d, 0.17 - hypot(p[0] - 0.375, (y - 0.19) * 1.12, z - 0.665) * 0.98);
+  d = melt(d, egg(p, [0.1, -0.3, 0.66], [0.33, 0.3, 0.38]), 0.12);
+  d = melt(d, egg(p, [0.215, -0.385, 0.87], [0.265, 0.235, 0.27]), 0.07);
+  return max(d, -egg(p, [0, -0.61, 0.52], [0.21, 0.13, 0.38]));
 };
 const jaw = ([x, y, z]) => {
   const p = [abs(x), y, z];
-  let d = egg(p, [0, -0.61, 0.68], [0.235, 0.17, 0.27]);
-  d = melt(d, egg(p, [0.12, -0.5, 0.3], [0.24, 0.14, 0.32]), 0.12);
-  return max(d, -egg(p, [0, -0.4, 0.5], [0.15, 0.09, 0.27]));
+  let d = egg(p, [0.05, -0.69, 0.72], [0.24, 0.2, 0.27]);
+  d = melt(d, egg(p, [0.14, -0.56, 0.3], [0.27, 0.17, 0.34]), 0.14);
+  return max(d, -egg(p, [0, -0.45, 0.52], [0.17, 0.1, 0.28]));
 };
 const nose = ([x, y, z]) => {
   const p = [abs(x) / broad, (y + 0.12) / high - 0.12, z];
@@ -81,11 +84,11 @@ function* shell(skin, field, c, far, nu, nv, axis, joint, paint) {
 function coatAt([x, y, z]) {
   const s = abs(x);
   const muzzle =
-    smooth(0.4, 0.27, hypot(s - 0.15, (y + 0.42) * 1.2, (z - 0.9) * 0.5)) * smooth(-0.2, -0.29, y);
-  const chin = smooth(-0.42, -0.5, y) * smooth(0.0, 0.3, z);
-  const under = smooth(0.15, 0.07, hypot((s - 0.36) * 0.72, y + 0.115)) * smooth(0.2, 0.4, z);
-  const above = smooth(0.13, 0.05, hypot((s - 0.33) * 0.62, y - 0.385)) * smooth(0.2, 0.4, z);
-  const pale = clamp(max(muzzle, chin, 0.8 * under, 0.3 * above));
+    smooth(0.44, 0.3, hypot(s - 0.17, (y + 0.46) * 1.15, (z - 0.9) * 0.5)) * smooth(-0.2, -0.29, y);
+  const chin = smooth(-0.48, -0.56, y) * smooth(0.2, 0.5, z);
+  const under = smooth(0.15, 0.07, hypot((s - 0.37) * 0.72, y - 0.0)) * smooth(0.2, 0.4, z);
+  const above = smooth(0.13, 0.05, hypot((s - 0.36) * 0.62, y - 0.47)) * smooth(0.2, 0.4, z);
+  const pale = clamp(max(muzzle, chin, 0.75 * under, 0.45 * above));
   // Only the tiger has white cheeks and brows.
   const cheek = max(
     smooth(0.5, 0.3, hypot(s - 0.66, (y + 0.3) * 0.9)),
@@ -96,17 +99,17 @@ function coatAt([x, y, z]) {
   dark *= smooth(0.12, 0.02, y) * smooth(0.45, 0.6, z) * 0.75;
   dark = max(dark, 0.35 * smooth(0.45, 0.8, y) * smooth(0.26, 0, s));
   for (const [a, b] of [
-    [0.17, -0.3],
-    [0.24, -0.29],
-    [0.31, -0.275],
-    [0.19, -0.365],
-    [0.27, -0.36],
-    [0.34, -0.345],
+    [0.2, -0.33],
+    [0.28, -0.32],
+    [0.36, -0.305],
+    [0.22, -0.4],
+    [0.31, -0.395],
+    [0.39, -0.38],
   ])
     dark = max(dark, 0.95 * smooth(0.028, 0.012, hypot(s - a, y - b)) * smooth(0.6, 0.7, z));
   // The seam under the nose, and the dark lips.
   dark = max(dark, smooth(0.024, 0.008, s) * smooth(-0.24, -0.28, y) * smooth(0.7, 0.8, z));
-  dark = max(dark, smooth(-0.5, -0.545, y - 0.3 * s * s) * smooth(0.45, 0.6, z) * smooth(0.44, 0.36, s));
+  dark = max(dark, smooth(-0.545, -0.6, y - 0.3 * s * s) * smooth(0.45, 0.6, z) * smooth(0.44, 0.36, s));
   // Stripes: chevrons on the brow, bars on the cheeks that run back to the ears.
   let bar = 0;
   const brow = smooth(0.27, 0.36, y) * smooth(0.52, 0.4, s);
@@ -143,9 +146,9 @@ const ear = (s) => (u, v) => {
   // A round shell that opens to the front.
   const a = v * TAU,
     front = max(0, cos(a)),
-    w = 0.27 * sqrt(max(0, 1 - pow(max(0, (u - 0.42) / 0.58), 2.2))) * (0.86 + 0.14 * smooth(0, 0.4, u)),
+    w = 0.29 * sqrt(max(0, 1 - pow(max(0, (u - 0.42) / 0.58), 2.2))) * (0.86 + 0.14 * smooth(0, 0.4, u)),
     deep = 0.2 * w * cos(a) - 0.62 * w * pow(front, 1.4) * (1 - 0.5 * u);
-  const root = [0.53 * s, 0.53, 0],
+  const root = [0.56 * s, 0.52, 0.06],
     tall = 0.44 * u,
     out = sin(a) * w;
   return {
@@ -165,17 +168,17 @@ export function* lion(full = true) {
     size = full ? 1 : 0.52,
     q = (n) => Math.round(n * size);
   const mouth = (p) =>
-    p[1] < -0.41 && egg([abs(p[0]), p[1], p[2]], [0, -0.56, 0.5], [0.19, 0.13, 0.36]) < 0.02;
+    p[1] < -0.45 && egg([abs(p[0]), p[1], p[2]], [0, -0.61, 0.52], [0.21, 0.13, 0.38]) < 0.02;
   yield* shell(skin, skull, [0, 0, 0.12], 1.5, q(84), q(120), unit([0, -0.12, 1]), [SKULL, 0, 0, 0], (p) => {
     const [pale, dark, bar] = coatAt(p);
     // From afar a thin lip would only be a smear.
-    return [pale, full ? dark : dark * smooth(-0.5, -0.4, p[1]), bar, mouth(p) ? 5 : 0];
+    return [pale, full ? dark : dark * smooth(-0.55, -0.45, p[1]), bar, mouth(p) ? 5 : 0];
   });
-  yield* shell(skin, jaw, [0, -0.56, 0.4], 0.6, q(30), q(44), unit([0, -0.2, 1]), [JAW, 0, 0, 0], (p) => [
+  yield* shell(skin, jaw, [0, -0.63, 0.42], 0.66, q(30), q(44), unit([0, -0.2, 1]), [JAW, 0, 0, 0], (p) => [
     1,
     0,
     0,
-    p[1] > -0.47 || egg([abs(p[0]), p[1], p[2]], [0, -0.4, 0.5], [0.15, 0.09, 0.27]) < 0.03 ? 5 : 0,
+    p[1] > -0.52 || egg([abs(p[0]), p[1], p[2]], [0, -0.45, 0.52], [0.17, 0.1, 0.28]) < 0.03 ? 5 : 0,
   ]);
   yield* shell(skin, nose, [0, -0.13, 1.05], 0.4, q(30), q(40), unit([0, 0, 1]), [SKULL, 0, 0, 0], (p) => [
     p[0] / broad,
@@ -189,10 +192,10 @@ export function* lion(full = true) {
     if (!full) continue;
     // Teeth: long above, short below.
     for (const [x, y, z, l, r, part] of [
-      [0.11, -0.43, 0.88, -0.15, 0.03, SKULL],
-      [0.085, -0.47, 0.8, 0.085, 0.024, JAW],
-      [0.03, -0.45, 0.93, -0.035, 0.018, SKULL],
-      [0.065, -0.45, 0.915, -0.035, 0.018, SKULL],
+      [0.13, -0.49, 0.9, -0.15, 0.034, SKULL],
+      [0.1, -0.53, 0.82, 0.09, 0.027, JAW],
+      [0.03, -0.51, 0.95, -0.035, 0.018, SKULL],
+      [0.07, -0.51, 0.935, -0.035, 0.018, SKULL],
     ])
       skin.tube(
         [
@@ -208,9 +211,9 @@ export function* lion(full = true) {
       );
     // Whiskers. On a tiger lily they are stamens, so they carry their own length.
     for (let i = 0; i < 4; i++) {
-      const y = -0.29 - 0.045 * i,
+      const y = -0.32 - 0.045 * i,
         up = 0.3 - 0.2 * i;
-      const from = [(0.3 + 0.02 * (i % 2)) * s, y - 0.03, 0.99 - 0.02 * i];
+      const from = [(0.34 + 0.02 * (i % 2)) * s, y - 0.03, 1.0 - 0.02 * i];
       skin.tube(
         [
           from,
@@ -234,7 +237,7 @@ export function* lion(full = true) {
       return {
         p: [
           w * n[0] * (1 - 0.1 * u),
-          -0.475 + 0.028 * n[1] + 0.05 * sin(PI * u) - 0.02 * abs(n[0]),
+          -0.53 + 0.028 * n[1] + 0.05 * sin(PI * u) - 0.02 * abs(n[0]),
           0.36 + 0.42 * u,
         ],
         n: unit([0.5 * n[0], n[1] + 0.2, 0.3 * u]),
@@ -245,8 +248,8 @@ export function* lion(full = true) {
   yield;
   if (!full) {
     // A dark throat and a tongue are all one sees from afar.
-    skin.ball([0, -0.48, 0.46], 0.2, 10, 14, [JAW, 0, 0, 0], () => [0, 0, 0, 5]);
-    skin.ball([0, -0.5, 0.66], 0.09, 8, 12, [JAW, 0, 0, 0], () => [0.7, 0, 0.4, 6]);
+    skin.ball([0, -0.54, 0.46], 0.2, 10, 14, [JAW, 0, 0, 0], () => [0, 0, 0, 5]);
+    skin.ball([0, -0.56, 0.66], 0.09, 8, 12, [JAW, 0, 0, 0], () => [0.7, 0, 0.4, 6]);
     return { skin: skin.bake() };
   }
 
@@ -263,8 +266,8 @@ export function* lion(full = true) {
       d = [sin(t) * cos(a), sin(t) * sin(a), cos(t)],
       p = reach(skull, [0, 0, 0.12], d, 1.5),
       s = abs(p[0]);
-    if (hypot(s - 0.355, p[1] - 0.115, p[2] - 0.62) < 0.215 || mouth(p)) continue;
-    if (p[2] > 0.86 && s < 0.27 * smooth(-0.35, -0.08, p[1]) && p[1] < -0.02 && p[1] > -0.3) continue;
+    if (hypot(s - 0.375, (p[1] - 0.19) * 1.12, p[2] - 0.665) < 0.19 || mouth(p)) continue;
+    if (p[2] > 0.8 && s < 0.34 * smooth(-0.35, -0.06, p[1]) && p[1] < 0 && p[1] > -0.3) continue;
     const near = smooth(-0.1, 0.65, p[2]),
       pad = smooth(0.3, 0.2, hypot(s - 0.17, p[1] + 0.34)) * near;
     if (!room.take(p, mix(mix(0.058, 0.0245, near), 0.021, pad))) continue;
@@ -282,7 +285,9 @@ export function* lion(full = true) {
       p,
       [way[0] + 0.25 * (rng() - 0.5), way[1] + 0.25 * (rng() - 0.5), way[2]],
       n,
-      mix(mix(0.26, 0.115, near), 0.062, pad) * (0.75 + 0.5 * rng()) * (1 + 0.5 * smooth(0.55, 0.8, s)),
+      mix(mix(0.26, 0.1, near), 0.062, pad) *
+        (0.75 + 0.5 * rng()) *
+        (1 + 1.1 * smooth(0.5, 0.75, hypot(s, p[1] - 0.1)) * smooth(0.55, 0.3, p[2])),
       mix(mix(0.025, 0.0098, near), 0.0078, pad),
       {
         ...fur({ lift: mix(0.2, 0.12, near) + 0.12 * rng() }),
@@ -294,9 +299,9 @@ export function* lion(full = true) {
   for (let i = 0; i < 1500; i++) {
     const t = acos(1 - 2 * ((i + 0.5) / 1500)),
       a = i * 2.399963,
-      p = reach(jaw, [0, -0.56, 0.4], [sin(t) * cos(a), sin(t) * sin(a), cos(t)], 0.6);
-    if (p[1] > -0.5 || !room.take([p[0], p[1] - 4, p[2]], 0.03)) continue;
-    const beard = smooth(0.12, 0.03, abs(p[0])) * smooth(-0.56, -0.64, p[1]) * smooth(0.4, 0.6, p[2]);
+      p = reach(jaw, [0, -0.63, 0.42], [sin(t) * cos(a), sin(t) * sin(a), cos(t)], 0.66);
+    if (p[1] > -0.56 || !room.take([p[0], p[1] - 4, p[2]], 0.03)) continue;
+    const beard = smooth(0.2, 0.05, abs(p[0])) * smooth(-0.6, -0.72, p[1]) * smooth(0.4, 0.6, p[2]);
     coat.lay(
       p,
       [p[0], -0.55 - beard, mix(-0.55, 0.05, beard)],

@@ -13,8 +13,7 @@ export const ribbonVertex = /* glsl */ `
   uniform float place,flip,wound_;
   // Up to where it is broad, from where it still is, and how long the figure is.
   uniform vec3 broad;
-  uniform float woman;
-  uniform mat4 before,pose,joints[5];
+  uniform mat4 before,pose,joints[6];
   varying vec3 at,local,normal_,along;
   varying vec2 st,ends;
   varying vec3 dyed;
@@ -75,14 +74,16 @@ export const ribbonVertex = /* glsl */ `
     p+=n*s.kind.x*(1.-fine)*wave*(.045+.03*lightLevel.y);
     p+=n*s.kind.z*(1.-fine)*.05*pluck[int(x*.02)%12]*bell(mod(x-420.*swift,1500.)/90.-4.);
     float whole=length(hem),k=(x-${leads}.)/broad.z;
-    float grown=mix(mix(.16,.36,woman),1.,smoothstep(0.,${slow.toFixed(2)},broad.x-k)*smoothstep(0.,${slow.toFixed(2)},k-broad.y));
+    float grown=mix(mix(.5,.16,cut.y),1.,smoothstep(0.,${slow.toFixed(2)},broad.x-k)*smoothstep(0.,${slow.toFixed(2)},k-broad.y));
     // Only the figure is drawn so. What flies there and what flies on is as broad as ever.
     grown=mix(1.,grown,smoothstep(-30.,20.,x-${leads}.)*smoothstep(0.,70.,span.z-40.-x));
+    // A face is whole as soon as it is there.
+    grown=max(grown,fine);
     vec3 across=hem/max(whole,1.e-5);
     // Never thinner than a line on the screen.
     if(whole>.004)grown=max(grown,min(1.,.0008*distance(cameraPosition,s.at+vec3(place,0.,0.))/whole));
     hem*=grown;
-    shut=fine*smoothstep(.8,1.,grown);
+    shut=fine;
     s.cup*=1.-fine;
     p+=hem*side+n*s.cup*whole*(1.-grown*side*side);
     normal_=normalize(n+mix(max(2.*s.cup,mix(.45,.2,s.kind.z))*side,bend*abs(side),fine)*across+vec3(0.,1.e-6,0.));
@@ -108,16 +109,51 @@ export const ribbonVertex = /* glsl */ `
   }
 `;
 
-// What was painted on the silk before it was wound: her lips, a breath on the cheeks, lashes
-// and brows, seen only from in front.
+// What was painted on the silk before it was wound, seen only from in front: her lips, a
+// breath on the cheeks, lashes and brows; or the face of the cat.
 const paintedGLSL = /* glsl */ `
-  uniform float woman;
+  uniform float puss;
   // Where the middle of a face is and its size; the way it looks.
   uniform vec4 face;
-  uniform vec2 gaze;
+  uniform vec4 gaze;
+  vec3 whiskered(vec3 c,vec3 q){
+    if(q.z<-.1)return c;
+    float x=abs(q.x),y=q.y;
+    vec3 ink=vec3(.03,.014,.035),cream=vec3(1.,.88,.76);
+    vec3 mark=ramp(.52);
+    // Tabby: strokes on the brow and the cheeks.
+    float s=min(abs(q.x)-.045*smoothstep(.85,.4,y),abs(x-.2-.1*(y-.5))-.04*smoothstep(.8,.45,y));
+    c=mix(c,mark,.85*smoothstep(.012,-.012,s)*smoothstep(.36,.42,y));
+    s=abs(y+.1+.22*(x-.6))-.035*smoothstep(.5,.8,x);
+    s=min(s,abs(y+.27+.1*(x-.6))-.03*smoothstep(.55,.8,x));
+    c=mix(c,mark,.8*smoothstep(.012,-.012,s)*smoothstep(.62,.68,x));
+    // A pale muzzle, and a blaze up to the brow.
+    c=mix(c,cream,smoothstep(.04,-.04,length(vec2(x-.1,(y+.38)*1.15))-.3));
+    c=mix(c,cream,smoothstep(.03,-.03,x-.07+.1*(y-.1))*smoothstep(.3,.1,y)*step(-.4,y));
+    c=mix(c,vec3(.95,.42,.4),.3*bell((x-.55)/.15)*bell((y+.28)/.11));
+    // Large eyes; she looks up at it.
+    vec2 e=vec2(x-.35,y-.03)*mat2(.97,.24,-.24,.97);
+    float d=length(e*vec2(1.,1.08+.2*step(0.,e.y)))-.185;
+    c=mix(c,ink,smoothstep(.045,.03,d));
+    vec3 iris=mix(vec3(.2,.78,.55),vec3(.95,.85,.3),sat(.5-3.*e.y));
+    iris*=.75+.35*smoothstep(-.18,-.03,d);
+    c=mix(c,iris,smoothstep(.008,-.008,d));
+    vec2 p=vec2(q.x-.35*sign(q.x),y-.03)-vec2(.035,.045);
+    c=mix(c,ink,smoothstep(.012,-.012,length(p*vec2(1.2,1.))-.12)*step(d,0.));
+    c=mix(c,vec3(1.),smoothstep(.01,-.01,length(p-vec2(-.045,.055))-.038)*step(d,0.));
+    c=mix(c,vec3(1.),.7*smoothstep(.01,-.01,length(p-vec2(.05,-.06))-.018)*step(d,0.));
+    // A nose, and a small smile.
+    float nose=max(abs(y+.19)-.045,x-.075-.6*(y+.19));
+    c=mix(c,vec3(.86,.25,.3),smoothstep(.012,-.006,nose));
+    float m=min(max(x-.012,abs(y+.28)-.05),abs(length(vec2(x-.085,y+.33))-.085)+step(-.33,y));
+    c=mix(c,ink,.85*smoothstep(.02,.006,m));
+    return c;
+  }
   vec3 painted(vec3 c){
     vec3 q=(local-face.xyz)/face.w;
     q.xz=vec2(q.x*gaze.x+q.z*gaze.y,q.z*gaze.x-q.x*gaze.y);
+    q.yz=vec2(q.y*gaze.z+q.z*gaze.w,q.z*gaze.z-q.y*gaze.w);
+    if(puss>.5)return whiskered(c,q);
     if(q.z<.3)return c;
     float x=abs(q.x),y=q.y;
     vec3 rose=vec3(.6,.04,.07);
@@ -164,13 +200,15 @@ export const ribbonFragment = /* glsl */ `
     key.y*=flip;back_.y*=flip;heart.y*=flip;
     vec3 silk=ramp(sat(dyed.x+.04*sin(.013*st.x)));
     silk=silk*silk*.45+silk*.55;
-    vec3 ivory=vec3(.86,.77,.7);
+    vec3 ivory=vec3(.92,.79,.69);
     float pale=dyed.y-2.*step(1.5,dyed.y);
+    // Her skin is warmer than any silk.
+    ivory=mix(ivory,vec3(.97,.73,.6),smoothstep(.91,.925,pale));
     silk=mix(silk,ivory,pale);
     // Hair; an eye, a nostril: ink.
     silk=mix(silk,vec3(.17,.045,.06),step(1.1,dyed.x));
     silk=mix(silk,vec3(.02,.012,.03),step(1.5,dyed.x));
-    if(face.w>0.&&pale>.5&&inside<.5)silk=mix(silk,painted(silk),mix(1.,shut,step(1.5,dyed.y)));
+    if(face.w>0.&&inside<.5&&(puss>.5?dyed.y>1.5:pale>.5))silk=mix(silk,painted(silk),mix(1.,shut,step(1.5,dyed.y)));
     // Warp of one dye, weft of another.
     vec3 weft=mix(ramp(fract(dyed.x+.35)),vec3(.62,.56,.8),pale);
     silk=mix(silk,weft,.45*pow(1.-facing,2.));
@@ -186,12 +224,12 @@ export const ribbonFragment = /* glsl */ `
     // Within, a lamp.
     float warm=lantern.w*exp(-.6*length(at-heart));
     vec3 within=silk*.12+(.25+silk)*vec3(1.,.5,.2)*warm*1.6;
-    c=mix(c,within,inside*dyed.z*(1.-.75*woman));
+    c=mix(c,within,inside*dyed.z);
     // A gold thread along each hem, and the notes that run on it.
     float hem=min(st.y,1.-st.y),edge=max(fwidth(st.y),1.e-4);
     float gold=smoothstep(.1+edge,.1,hem)*smoothstep(.035-edge,.035,hem)*sat(.12/edge);
     float note=bell(9.*(fract(st.x/260.-.5*swift)-.5))*lightBand(int(st.x/260.));
-    c=mix(c,vec3(1.,.68,.3)*(.2+.7*day+shine+1.6*note),gold*mix(.8,.3,pale)*(1.-shut)*step(dyed.x,1.5));
+    c=mix(c,vec3(1.,.68,.3)*(.2+.7*day+shine+1.6*note),gold*mix(.8,.65,pale)*(1.-shut)*step(dyed.x,1.5));
     // The shadow of a turn on the one below it.
     c*=1.-.35*dyed.z*(1.-shut)*smoothstep(.13,0.,st.y);
     float there=smoothstep(0.,min(1.3*edge,.09),hem);

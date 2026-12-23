@@ -2,7 +2,7 @@ import * as T from 'three';
 import { batch, sheet, scatter, additive } from './stage.js';
 
 export const eggGLSL = /* glsl */ `
-uniform vec4 egg,shell,omen,flight;   // flight: x how brightly it burns, y seconds since then
+uniform vec4 egg,shell,flight;   // flight: x how brightly it burns, y seconds since then
 uniform vec3 ember[3];
 `;
 
@@ -40,14 +40,14 @@ export function harp(w, star) {
     p+=across*(st.y-.5)*width*2.4;
     float note=fract(.31*swift+lane*.618);
     float spark=bell(13.*(k-note*1.3+.12))*(.25+1.3*loud);
-    float held=1.-shell.z;
+    float held=(1.-shell.z)*(1.-smoothstep(0.,.35,burst.y));
     paint=mix(mix(dye[1],dye[2],.35+.5*loud+.3*spark),vec3(1.),.25*spark);
     alpha=(f==0.?.8:.2)*(.55+1.3*loud)+(f==0.?1.:.3)*spark;
     // The lines let go when the shell breaks, and take hold of the next one.
     alpha*=held*smoothstep(0.,.05,k)*(1.-.4*k)*smoothstep(.36,.5,egg.w);
   `,
     {
-      code: star + eggGLSL,
+      code: star + eggGLSL + 'uniform vec4 burst;',
       order: 2,
       material: additive,
       fragment: 'float d=2.*(st.y-.5);gl_FragColor=vec4(paint,alpha*(bell(4.2*d)+.22*bell(1.7*d)));',
@@ -166,40 +166,6 @@ export function planet(w, star) {
       code: star + eggGLSL,
       order: 3,
       fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*(exp(-r2*4.2)-.015));',
-    },
-  );
-  // Pieces of the shell tumble away.
-  batch(
-    w,
-    new T.TetrahedronGeometry(1),
-    54,
-    /* glsl */ `
-    float t=shell.w,hot=fract(id*.618),lag=fract(id*.7548);
-    if(shell.z<=0.||t>9.){p=vec3(0.,0.,99.);}
-    else{
-      float h=1.-2.*u,a=id*2.39996;
-      vec3 out_=vec3(sqrt(1.-h*h)*vec2(cos(a),sin(a)),h).xzy;
-      p*=vec3(.24,.05,.17)*(.45+.9*lag);
-      p.xy=turn(id+t*(1.+2.*hot))*p.xy;
-      p.yz=turn(1.7*id+t*(.6+1.6*lag))*p.yz;
-      norm_=normalize(p+out_*.02);
-      float flown=(1.-exp(-1.5*t))*(.7+1.1*hot)+.13*t;
-      p=p*(1.-smoothstep(5.,9.,t))+egg.xyz+out_*(egg.w*.9+flown)-vec3(0.,.02*t*t,0.);
-      heat=exp(-t*(.5+.5*lag));
-    }
-  `,
-    {
-      code: star + eggGLSL + 'varying vec3 norm_;varying float heat;',
-      fragmentCode: star + eggGLSL + 'varying vec3 norm_;varying float heat;',
-      fragment: /* glsl */ `
-      vec3 n=normalize(cross(dFdx(at),dFdy(at))),v=normalize(cameraPosition-at);
-      if(dot(n,v)<0.)n=-n;
-      float day=sat(dot(n,normalize(primary()-at)));
-      float grain=noise(at.xy*19.);
-      vec3 c=mix(vec3(.02,.018,.035),vec3(.5,.4,.42),grain)*(.06+dye[2]*day);
-      c+=ember[1]*heat*(.35+.9*grain);
-      gl_FragColor=vec4(c,1.);
-    `,
     },
   );
 }

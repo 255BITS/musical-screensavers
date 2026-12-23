@@ -11,12 +11,19 @@ export const stuff = {
   leaf: 5,
   water: 6,
   dark: 7,
-  cloth: 8,
   lamp: 9,
   rock: 10,
   glass: 11,
   cut: 12,
+  ground: 13,
+  paint: 14,
+  coat: 15,
+  flag: 16,
 };
+// Every surface belongs to one of three worlds, which the shader reads from
+// the same number.
+export const realms = 20;
+export const paints = { red: 1, white: 2, black: 3, orange: 4, window: 5 };
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const lerp3 = (a, b, t) => a.map((v, i) => mix(v, b[i], t));
@@ -184,6 +191,7 @@ export class Mason {
     this.fills = [];
     this.lamps = [];
     this.base = 0;
+    this.realm = 0;
     this.turned = [0, 1, 2];
     this.part = null;
   }
@@ -209,7 +217,7 @@ export class Mason {
     this.position.push(...q);
     this.normal.push(...m);
     this.uv.push(uv[0], uv[1], uv[2] ?? 1, uv[3] ?? 1);
-    this.kind.push(...kind);
+    this.kind.push(kind[0] + realms * this.realm, kind[1], kind[2], kind[3]);
   }
   face(p, n, kind, uv) {
     for (let i = 2; i < p.length; i++)

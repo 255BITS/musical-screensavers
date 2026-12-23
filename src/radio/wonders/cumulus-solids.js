@@ -21,11 +21,12 @@ const rod = (p, a, b, r, s) => {
   return hypot(...v.map((x, i) => x - k * d[i])) - (r + (s - r) * k);
 };
 
-function skin(form, from, wide, high, paint) {
+function* skin(form, from, wide, high, paint) {
   const g = new T.SphereGeometry(1, wide, high),
     at = g.attributes.position,
     tint = new Float32Array(4 * at.count);
   for (let i = 0; i < at.count; i++) {
+    if (i % 400 === 399) yield;
     const d = [at.getX(i), at.getY(i), at.getZ(i)];
     let r = 0;
     for (let k = 0; k < 26; k++) r += 0.8 * max(0.0004, -form(d.map((x, j) => from[j] + r * x)));
@@ -108,8 +109,8 @@ export const faceForm = (p) => {
   return max(d, 0.021 - hypot(q[0] - 0.078, q[1] - 0.032, q[2] - 0.095));
 };
 const night = [0.028, 0.024, 0.03];
-function sheepHead() {
-  const face = skin(faceForm, [0.05, -0.02, 0], 44, 34, ([x, y, z]) => {
+function* sheepHead() {
+  const face = yield* skin(faceForm, [0.05, -0.02, 0], 44, 34, ([x, y, z]) => {
     const nose = hypot(x - 0.248, y + 0.085, abs(z) - 0.024) < 0.013;
     const mouth = x > 0.15 && abs(y + 0.118 - 0.12 * (0.25 - x)) < 0.007;
     const c = nose || mouth ? [0.002, 0.002, 0.003] : night.map((k) => k * (1 + 1.6 * max(0, x - 0.1) * 5));
@@ -121,7 +122,7 @@ function sheepHead() {
       r = 0.052 * sqrt(i / 15);
     return [-0.035 + 1.1 * r * Math.cos(a), 0.088 - 5 * r * r, 1.15 * r * Math.sin(a), 0.031];
   });
-  const wool = skin(
+  const wool = yield* skin(
     (p) => lumps.reduce((d, [x, y, z, r]) => blend(d, ball(p, [x, y, z], r), 0.012), 9),
     [-0.035, 0.07, 0],
     34,
@@ -137,26 +138,62 @@ function sheepHead() {
     ]),
   ]);
 }
-function dogBody() {
+// The horns of a ram: around the ear and forward again, ringed and thinner to the end.
+function horns() {
+  const count = 44;
+  const one = (side) => {
+    const at = (k) => {
+      const a = 0.2 + 5.3 * k,
+        r = 0.082 - 0.03 * k;
+      return new T.Vector3(
+        -0.035 - r * Math.sin(a),
+        0.015 + r * Math.cos(a),
+        side * (0.05 + 0.085 * k ** 0.8),
+      );
+    };
+    const curve = new T.CatmullRomCurve3(Array.from({ length: 16 }, (_, i) => at(i / 15)));
+    const g = new T.TubeGeometry(curve, count, 0.029, 9),
+      spots = g.attributes.position,
+      tint = new Float32Array(4 * spots.count),
+      p = new T.Vector3(),
+      middle = new T.Vector3();
+    for (let i = 0; i < spots.count; i++) {
+      const k = Math.floor(i / 10) / count,
+        ring = Math.floor(i / 10) % 3 ? 1.04 : 0.88;
+      curve.getPointAt(k, middle);
+      p.fromBufferAttribute(spots, i)
+        .sub(middle)
+        .multiplyScalar((1.02 - 0.9 * k ** 1.6) * ring)
+        .add(middle);
+      spots.setXYZ(i, p.x, p.y, p.z);
+      tint.set([...[0.34, 0.25, 0.15].map((c) => c * (ring > 1 ? 1 : 0.55)), 0.03], 4 * i);
+    }
+    g.computeVertexNormals();
+    g.setAttribute('coat', new T.BufferAttribute(tint, 4));
+    return g;
+  };
+  return join([one(-1), one(1)]);
+}
+function* dogBody() {
   const form = (p) => {
     let d = egg(p, [0.13, -0.01, 0], [0.16, 0.13, 0.1]);
     d = blend(d, egg(p, [-0.05, 0.02, 0], [0.18, 0.085, 0.08]), 0.08);
     d = blend(d, egg(p, [-0.22, 0.01, 0], [0.1, 0.1, 0.085]), 0.07);
     return blend(d, rod(p, [0.16, 0.05, 0], [0.31, 0.15, 0], 0.095, 0.07), 0.06);
   };
-  return skin(form, [0.02, 0.01, 0], 40, 26, ([x, y]) => [
+  return yield* skin(form, [0.02, 0.01, 0], 40, 26, ([x, y]) => [
     ...(x > 0.15 && x + 0.5 * y < 0.36 && x + 0.9 * y > 0.12 ? [0.8, 0.78, 0.74] : night),
     0.15,
   ]);
 }
-function dogHead() {
+function* dogHead() {
   const form = (p) => {
     const q = [p[0], p[1], abs(p[2])];
     let d = egg(q, [0, 0, 0], [0.088, 0.078, 0.074]);
     d = blend(d, rod(q, [0.04, -0.02, 0], [0.165, -0.04, 0], 0.045, 0.028), 0.05);
     return d;
   };
-  const head = skin(form, [0.03, -0.01, 0], 34, 24, ([x, y, z]) => {
+  const head = yield* skin(form, [0.03, -0.01, 0], 34, 24, ([x, y, z]) => {
     const nose = x > 0.178,
       blaze = !nose && (abs(z) < 0.018 || x > 0.11 || y < -0.045);
     return [...(blaze ? [0.8, 0.78, 0.74] : night.map((k) => k * (nose ? 0.3 : 1))), nose ? 1 : 0.15];
@@ -195,15 +232,18 @@ function limb() {
 
 const vertex = /* glsl */ `
   in vec4 coat;
+  in float mist;      // how much of it has turned to cloud
   out vec3 at,face,hue;
-  out float gloss;
+  out float gloss,steam;
   void main(){
     mat4 m=instanceMatrix;
     vec4 p=m*vec4(position,1.);
     at=p.xyz;
     vec3 size=vec3(dot(m[0].xyz,m[0].xyz),dot(m[1].xyz,m[1].xyz),dot(m[2].xyz,m[2].xyz));
     face=mat3(m)*(normal/max(size,vec3(1e-7)));
-    hue=coat.rgb*instanceColor;
+    // Wool and eyes keep their own color, skin takes that of the animal.
+    hue=coat.a>.05&&coat.a<1.5?min(coat.rgb*instanceColor,vec3(.52,.4,.35)):coat.rgb;
+    steam=mist;
     gloss=coat.a;
     gl_Position=projectionMatrix*viewMatrix*p;
   }
@@ -214,7 +254,7 @@ const fragment = (inside) => /* glsl */ `
   uniform vec2 pixel;
   uniform vec3 sunTint,skyTint,groundTint,hazeTint,toSun;
   in vec3 at,face,hue;
-  in float gloss;
+  in float gloss,steam;
   void main(){
     float show=1.;
     ${
@@ -223,7 +263,7 @@ const fragment = (inside) => /* glsl */ `
     vec2 uv=gl_FragCoord.xy*pixel;
     vec4 n0=texture(facing,uv),m0=texture(bulk,uv);
     float front=m0.z/max(1e-5,n0.w)-8.;
-    show=1.-smoothstep(.3,.7,m0.x)*smoothstep(${inside},front-at.z);
+    show=1.-smoothstep(.3,.7,m0.x)*smoothstep(${inside});
     if(show<.02)discard;`
         : ''
     }
@@ -238,12 +278,19 @@ const fragment = (inside) => /* glsl */ `
     c+=(sunTint+skyTint)*.09*gloss*pow(sat(dot(n,half_)),22.);
     c+=shine*(sunTint*.9+skyTint)*(pow(sat(dot(n,normalize(eye+vec3(.25,.5,0.)))),90.)*1.5+.12*rim);
     c=mix(c,hazeTint,.22*smoothstep(6.,14.,-at.z));
+    if(steam>0.){
+      // It pales, frays along its edge and is vapor.
+      vec3 cloud=sunTint*(.5+.25*n.y+.5*rim*back)+skyTint*(.75+.3*n.y);
+      c=mix(c,cloud,smoothstep(0.,.45,steam));
+      float thick=dot(n,eye)+.7*(noise(at.xy*17.+at.z*9.)-.5);
+      show*=mix(1.,smoothstep(.1,.95,thick),smoothstep(.1,.5,steam))*smoothstep(1.,.55,steam);
+    }
     gl_FragColor=vec4(c,show);
   }
 `;
 
 // heads and limbs: how many there are at most.
-export function solids(w, heads, limbs) {
+export function* solids(w, heads, limbs) {
   const u = w.uniforms;
   const make = (geometry, count, order, inside) => {
     const mesh = new T.InstancedMesh(
@@ -252,6 +299,7 @@ export function solids(w, heads, limbs) {
       count,
     );
     mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(3 * count).fill(1), 3);
+    mesh.geometry.setAttribute('mist', new T.InstancedBufferAttribute(new Float32Array(count), 1));
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.renderOrder = order;
@@ -259,10 +307,11 @@ export function solids(w, heads, limbs) {
     return mesh;
   };
   const set = {
-    heads: make(sheepHead(), heads, 0, '.28,.4'),
-    legs: make(limb(), limbs, -20, '.02,.09'),
-    body: make(dogBody(), 1, 1),
-    muzzle: make(dogHead(), 1, 1),
+    heads: make(yield* sheepHead(), heads, 0, '.28,.4,front-at.z'),
+    horns: make(horns(), heads, 0, '.28,.4,front-at.z'),
+    legs: make(limb(), limbs, -20, '.02,.09,front-at.z+.4*steam'),
+    body: make(yield* dogBody(), 1, 1),
+    muzzle: make(yield* dogHead(), 1, 1),
     // Those of the dog are not hidden by any wool.
     paws: make(limb(), 11, 1),
   };

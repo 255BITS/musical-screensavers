@@ -6,7 +6,9 @@ list of needle strokes that pulls round drops into a given outline, one stroke
 after another, each chosen from many and then all of them tuned together.
 
   node training/ebru.mjs build/ebru
-  python training/ebru.py --masks build/ebru --out build/figures --names steed
+  python training/ebru.py --masks build/ebru --out build/figures --names horse
+
+A graphics card does an animal in some minutes.
 """
 
 import argparse
@@ -18,7 +20,8 @@ import time
 import torch
 import torch.nn.functional as F
 
-TALL = 90
+TALL = 100
+FINE = 200
 
 
 def read(path):
@@ -71,15 +74,18 @@ def inks(p, wells, soft):
     return torch.stack(out[::-1])
 
 
+def aims(masks, tall):
+    goal = torch.stack([F.interpolate(m[None, None], (tall, tall * 16 // 9), mode="area")[0, 0] for m in masks])
+    # Thin limbs hold few points. Weigh every part by how thin it is there.
+    r = round(0.07 * tall)
+    fat = F.avg_pool2d(goal.sum(0)[None, None].clamp(max=1), 2 * r + 1, 1, r)[0, 0]
+    weight = (1 + 3 * goal.sum(0) * (1 - fat)).reshape(-1)
+    return grid(tall).to(goal).reshape(-1, 2), goal, goal.reshape(len(masks), -1), weight
+
+
 def fit(masks, count, seed, rounds):
     torch.manual_seed(seed)
-    small = grid(TALL)
-    goal = torch.stack([F.interpolate(m[None, None], (TALL, TALL * 16 // 9), mode="area")[0, 0] for m in masks])
-    flat = small.reshape(-1, 2)
-    # Thin limbs hold few points. Weigh every part by how thin it is there.
-    fat = F.avg_pool2d(goal.sum(0)[None, None].clamp(max=1), 13, 1, 6)[0, 0]
-    weight = (1 + 2.6 * goal.sum(0) * (1 - fat)).reshape(-1)
-    aim = goal.reshape(len(masks), -1)
+    flat, goal, aim, weight = aims(masks, TALL)
     wells = []
     for m in aim:
         area = m.sum() * (2 / TALL) ** 2
@@ -87,14 +93,14 @@ def fit(masks, count, seed, rounds):
         # The heart of the pool lies in the thick of the figure.
         deep = F.avg_pool2d(m.reshape(1, 1, TALL, -1), 25, 1, 12).reshape(-1)
         mid = 0.35 * mid + 0.65 * flat[deep.argmax()]
-        wells.append(torch.tensor([mid[0], mid[1], 0.93 * math.sqrt(area / math.pi)]))
+        wells.append(torch.stack([mid[0], mid[1], 0.93 * (area / math.pi).sqrt()]))
     wells = torch.stack(wells)
-    strokes = torch.zeros(0, 5)
+    strokes = torch.zeros(0, 5, device=flat.device)
 
-    def loss_of(p, wells, soft, w=weight):
+    def loss_of(p, wells, soft):
         got = inks(p, wells, soft)
         a = aim if got.dim() == 2 else aim[:, None]
-        return ((got - a) ** 2 * w).sum(0).mean(-1)
+        return ((got - a) ** 2 * weight).sum(0).mean(-1)
 
     def tune(strokes, wells, steps, soft, rate):
         s, q = strokes.clone().requires_grad_(), wells.clone().requires_grad_()
@@ -134,7 +140,7 @@ def fit(masks, count, seed, rounds):
             near = torch.exp(-((flat[None] - tips[:, None]).norm(dim=-1) / 0.3) ** 2)
             froms = flat[torch.multinomial(outside * near + 1e-9, 1)[:, 0]]
             push = torch.cat([tips, tips - froms], 1)
-            wide = 0.05 + 0.25 * torch.rand(many, 1) ** 1.5
+            wide = 0.05 + 0.25 * torch.rand(many, 1, device=flat.device) ** 1.5
             tries = torch.cat([torch.cat([pull, push]), wide], 1)
             best = (1e9, None)
             for part in tries.split(64):
@@ -145,11 +151,13 @@ def fit(masks, count, seed, rounds):
                     best = (l[k].item(), part[k])
         strokes = torch.cat([strokes, best[1][None]])
         strokes, wells, loss = tune(strokes, wells, rounds, 0.02, 0.006)
-    strokes, wells, loss = tune(strokes, wells, rounds * 14, 0.012, 0.004)
+    flat, goal, aim, weight = aims(masks, FINE)
+    strokes, wells, loss = tune(strokes, wells, rounds * 30, 0.008, 0.003)
     return strokes, wells, loss
 
 
 def picture(path, masks, strokes, wells):
+    masks, strokes, wells = [m.cpu() for m in masks], strokes.cpu(), wells.cpu()
     p = before(grid(360).reshape(-1, 2), strokes)
     h, w = 360, 640
     img = torch.full((h * w, 3), 0.12)
@@ -177,14 +185,15 @@ if __name__ == "__main__":
     a.add_argument("--masks", default="build/ebru")
     a.add_argument("--out", default="build/figures")
     a.add_argument("--names", nargs="+", required=True)
-    a.add_argument("--strokes", type=int, default=30)
+    a.add_argument("--strokes", type=int, default=56)
     a.add_argument("--rounds", type=int, default=40)
     a.add_argument("--seeds", type=int, default=1)
+    a.add_argument("--device", default="cpu")
     a = a.parse_args()
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     for name in a.names:
-        masks = [read(f) for f in sorted(pathlib.Path(a.masks).glob(name + "-*.pgm"))]
+        masks = [read(f).to(a.device) for f in sorted(pathlib.Path(a.masks).glob(name + "-*.pgm"))]
         best = None
         for seed in range(a.seeds):
             begun = time.time()

@@ -22,7 +22,8 @@ export const polar = gradual(function* (models, seed) {
   const { uniforms: u, rng } = w;
   w.palette(...nights);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const omen = omens(w, { rest: 96, first: 90, rise: 1, hold: 60, fall: 1 });
+  // Its first round is a full visit. Every third visit opens with the set piece.
+  const omen = omens(w, { rest: 96, first: seed % 3 ? 90 : -24, rise: 1, hold: 60, fall: 1 });
   const sky = watch(w.design);
   land(w);
   yield;

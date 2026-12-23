@@ -105,7 +105,7 @@ export function pendulum({ c, w, clock, m, design, punch, colors, cache, rect, l
           [0.8, hue(0.5 + side * (wing ? 0.42 : 0.18))],
           [0.42, hue(0.5 + side * 0.08)],
         ]) {
-          c.fillStyle = color;
+          c.fillStyle = fly.leaf > 0.5 ? '#7fae2e' : color;
           c.beginPath();
           for (let i = 0; i <= 26; i++) {
             const [x, y] = wings.at(wing, s, i / 26);

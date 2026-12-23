@@ -164,7 +164,8 @@ export const bloom = gradual(function* (models, seed) {
   const tale = new Tale(w.rng, w.design, still);
   const omen = omens(w, {
     rest: 60,
-    first: 24,
+    // In half the visits it takes the first show, at 17 s. The next is a minute in.
+    first: seed % 2 ? 24 : -6,
     rise: 2,
     hold: 14,
     fall: 2.5,

@@ -24,14 +24,14 @@ export function* gift() {
     };
   to.dyed(0.06, 0);
   to.coil(box(half, 0.04, tall), 6, 88, {
-    cover: 0.86,
+    cover: 0.68,
     phase: 0.8,
     dye: (v) => [0.02 + 0.16 * v, 0],
   });
   yield;
   // The lid stands over them.
   to.dyed(0.55, 0);
-  to.coil(box(half + 0.09, tall - 0.14, tall + 0.34), 2, 88, { cover: 0.9, phase: 0.8 });
+  to.coil(box(half + 0.09, tall - 0.14, tall + 0.34), 2, 88, { cover: 0.74, phase: 0.8 });
   const top = tall + 0.33;
   to.coil(
     (v, a) => {
@@ -40,7 +40,7 @@ export function* gift() {
     },
     6,
     72,
-    { from: 0.05, till: 0.97, cover: 0.88, phase: 0.8 },
+    { from: 0.05, till: 0.97, cover: 0.7, phase: 0.8 },
   );
   yield;
   // Twice round the box, crossed.

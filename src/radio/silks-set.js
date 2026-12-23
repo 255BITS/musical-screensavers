@@ -1,90 +1,100 @@
-// The scenery is of ribbon too, and every figure has its own: garlands over the present, a
-// garden for the butterfly, a theater for the dancer, a night of clouds for the sleeper, and
-// hills at sunrise for the horse. It folds itself away as the ribbon flies on.
+// The scenery is of ribbon too, and it is one long panorama: a row of firs behind the
+// present, a garden for the butterfly, a theater for the dancer, roofs under the moon for
+// the cat, sunrise for the horse, and a rainbow over the clouds. The ribbon flies from one
+// place into the next, and halfway we see both.
 import * as T from 'three';
-import { clamp, mix, smooth } from '../random.js';
+import { mix, smooth } from '../random.js';
 import { color, uniform } from '../world.js';
 import { apart } from './silks-path.js';
 
-const { sin, min, max } = Math;
-// airs: high up, low down, the light. props: hills, clouds, curtains, rays. moon: how much of
-// the disc is in the dark. view: how far we look past the figure and how near we stand; how
-// far the disc is to the side and higher, and how large. blooms: x, y, size, tone; they hang when they are high.
+// From one place to the next, on the far cloth.
+export const span = 27;
+// view: how far we look past the figure, how near we stand, how high and how far round it.
+// airs: high up, low down, the light. land: hills, clouds, curtains, rays. more: firs, roofs,
+// a spotlight, a rainbow. disc: to the side, up, its size, how much of it is dark.
+// blooms: x, y, size, tone; they hang, or have stems.
 export const scenes = {
   gift: {
-    view: [0, 1, 2.6, -0.3, 1],
-    airs: [0x152050, 0x8a4c78, 0xffcf9a],
-    props: [0.35, 0, 0.35, 0],
-    moon: 0,
+    view: [0.5, 0.97, 0.5, -0.12],
+    airs: [0x101a4c, 0x8a4c78, 0xffcf9a],
+    land: [0.16, 0, 0, 0],
+    more: [1, 0, 0, 0],
+    disc: [0, 0, 0, 0],
     hang: 1,
     blooms: [
-      [-8.6, 6.4, 1.5, 0.1],
-      [-6.1, 8.0, 1.05, 0.55],
-      [8.3, 6.8, 1.6, 0.95],
-      [5.9, 8.3, 0.95, 0.1],
-      [-10.9, 8.2, 1.15, 0.9],
-      [10.9, 8.1, 1.1, 0.5],
-      [11.6, 4.6, 0.9, 0.2],
+      [-8.6, 7.4, 1.35, 0.1],
+      [-5.6, 9.2, 0.95, 0.55],
+      [6.6, 8.4, 1.45, 0.95],
+      [3.9, 9.6, 0.85, 0.1],
+      [-11, 9, 1.05, 0.9],
+      [9.7, 9.3, 1, 0.5],
+      [11.4, 6.6, 0.8, 0.2],
     ],
   },
   butterfly: {
-    view: [-0.9, 1.03, -5.2, 0, 1],
-    airs: [0x12405c, 0x6fa79a, 0xfff0c0],
-    props: [0.62, 0, 0, 0],
-    moon: 0,
+    view: [1.3, 0.94, -0.9, 0.16],
+    airs: [0x1c86a4, 0xf0c79a, 0xfff0c0],
+    land: [0.5, 0, 0, 0],
+    more: [0, 0, 0, 0],
+    disc: [0, 0, 0, 0],
     hang: 0,
     blooms: [
-      [-7.6, 5.4, 1.9, 0.62],
-      [-10.6, 3.6, 1.7, 0.97],
-      [7.9, 5.9, 2.05, 0.95],
-      [10.9, 4.0, 1.75, 0.55],
-      [5.6, 2.7, 1.2, 0.35],
-      [-5.0, 2.4, 1.1, 0.95],
-      [-12.6, 6.9, 1.6, 0.4],
+      [-8.4, 5.6, 1.5, 0.62],
+      [-11.2, 3.4, 1.3, 0.97],
+      [5.8, 7.6, 2.9, 0.95],
+      [10.6, 4.6, 1.9, 0.55],
+      [3.6, 2.5, 1.1, 0.35],
+      [-5.6, 2.7, 1.2, 0.95],
+      [8.1, 2.1, 0.9, 0.2],
     ],
   },
   dancer: {
-    view: [1.1, 1, -3, 0.2, 1],
-    airs: [0x1a0f38, 0x7a2f56, 0xffd9a8],
-    props: [0, 0, 1, 0.55],
-    moon: 0,
+    view: [1.9, 0.94, 0.4, 0],
+    airs: [0x150a30, 0x6a2450, 0xffd9a8],
+    land: [0, 0, 1, 0],
+    more: [0, 0, 1, 0],
+    disc: [0, 0, 0, 0],
     hang: 0,
     blooms: [],
   },
-  woman: {
-    view: [0, 1, 0, 0, 1],
-    airs: [0x0b1238, 0x3c4c96, 0xf4ecd8],
-    props: [0, 1, 0, 0],
-    moon: 1,
+  cat: {
+    view: [0.2, 0.92, -0.5, -0.1],
+    airs: [0x0a1138, 0x44509c, 0xf4ecd8],
+    land: [0.42, 0, 0, 0],
+    more: [0, 1, 0, 0],
+    disc: [-7.6, 7.4, 2.1, 1],
     hang: 1,
     blooms: [
-      [-8.9, 6.6, 0.62, 0.95],
-      [-6.6, 8.6, 0.42, 0.9],
-      [8.6, 7.7, 0.55, 0.92],
-      [10.9, 5.4, 0.7, 0.96],
-      [-11.4, 8.3, 0.5, 0.9],
-      [6.6, 9.2, 0.36, 0.97],
-      [12.4, 8.6, 0.42, 0.93],
+      [-11.4, 8.4, 0.55, 0.95],
+      [-3.6, 9.4, 0.42, 0.9],
+      [8.6, 8.3, 0.55, 0.92],
+      [10.9, 6.2, 0.6, 0.96],
+      [0.4, 9.9, 0.4, 0.9],
+      [6.0, 9.7, 0.36, 0.97],
+      [11.9, 9.4, 0.42, 0.93],
     ],
   },
   horse: {
-    view: [-1.2, 1, -5.4, -0.9, 1.3],
+    view: [-1.5, 1, -1.1, 0.14],
     airs: [0x2a2a66, 0xd8707a, 0xffd48a],
-    props: [1, 0, 0, 1],
-    moon: 0,
+    land: [0.72, 0, 0, 1],
+    more: [0, 0, 0, 0],
+    disc: [-5.6, 2.2, 5.4, 0],
     hang: 0,
     blooms: [],
   },
   pegasus: {
-    view: [-0.4, 1.05, 4.6, 0.4, 1.2],
-    airs: [0x141a50, 0x8a5aa8, 0xffe0b8],
-    props: [0, 0.8, 0, 1],
-    moon: 0,
+    view: [0.6, 1.06, -1.2, -0.14],
+    airs: [0x26286c, 0xdc92ac, 0xffe0b8],
+    land: [0, 0.7, 0, 0],
+    more: [0, 0, 0, 1],
+    disc: [0, 0, 0, 0],
     hang: 1,
     blooms: [],
   },
 };
 
+const four = (n = 2) => uniform(Array.from({ length: n }, () => new T.Vector4()));
 export class Scenery {
   constructor(shift, rng) {
     this.airs = Object.fromEntries(
@@ -93,62 +103,53 @@ export class Scenery {
         airs.map((c) => color(c).offsetHSL(0.02 * Math.tanh(shift), 0, 0)),
       ]),
     );
-    this.dusk = [0x231c5c, 0xa8507e, 0xffd0a0].map((c) => color(c));
     this.nudge = Array.from({ length: 14 }, () => rng() - 0.5);
     this.uniforms = {
+      // The light that falls on the figures.
       airs: uniform([0, 1, 2].map(() => new T.Color())),
-      props: uniform(new T.Vector4()),
-      blooms: uniform(Array.from({ length: 7 }, () => new T.Vector4())),
-      moon: uniform(0),
-      // Whether the blooms hang, and how the present figure stands with the scenery.
-      hang: uniform(0),
+      // Where we were, and where we go: two of each.
+      skies: uniform(Array.from({ length: 6 }, () => new T.Color())),
+      land: four(),
+      more: four(),
+      discs: four(),
+      blooms: four(14),
+      hangs: uniform(new T.Vector2()),
+      // The middle of the picture on the far cloth, that of the place we go to, and how far
+      // we have come in all.
+      pan: uniform(new T.Vector3()),
     };
   }
-  set(from, to, age, beat) {
-    const u = this.uniforms,
-      k = from ? smooth(0.6, 4.4, age) : 1,
-      a = scenes[from ?? to],
-      b = scenes[to];
-    // Between two airs lies a dusk, never gray.
-    const dusk = 2.4 * k * (1 - k);
-    u.airs.value.forEach((c, i) =>
-      c
-        .copy(this.airs[from ?? to][i])
-        .lerp(this.airs[to][i], k)
-        .lerp(this.dusk[i], dusk),
-    );
-    // The old props are away before the new ones come.
-    const out = smooth(0.62, 0.05, k),
-      into = smooth(0.3, 0.95, k);
-    u.props.value.fromArray(
-      b.props.map((x, i) =>
-        a.props[i] && x ? mix(a.props[i], x, k) : a.props[i] * out * (from ? 1 : 0) + x * into,
-      ),
-    );
-    u.moon.value = mix(a.moon, b.moon, k);
-    const now = k < 0.5 && from ? a : b;
-    u.hang.value = now.hang;
-    u.blooms.value.forEach((v, i) => {
-      const one = now.blooms[i];
-      if (!one) return v.set(0, 0, 0, 0);
-      const wait = 0.06 * i,
-        grown = now === a && from ? smooth(0.4 - wait * 0.5, 0, k) : clamp((k - 0.5 - wait * 0.4) / 0.33),
-        s = grown * (1 + 0.5 * sin(3.1416 * grown) * (now === b ? 1 : 0)),
-        near = now.hang ? 10.5 : 0.4;
-      v.set(
-        one[0] + 0.9 * this.nudge[i],
-        mix(near, one[1] + 0.8 * this.nudge[i + 7], min(1, max(0, s))),
-        one[2] * s * (1 + 0.05 * beat),
-        one[3],
-      );
+  set(from, to, k, beat, middle, count) {
+    const u = this.uniforms;
+    [from ?? to, to].forEach((name, side) => {
+      const one = scenes[name];
+      this.airs[name].forEach((c, i) => u.skies.value[3 * side + i].copy(c));
+      u.land.value[side].fromArray(one.land);
+      u.more.value[side].fromArray(one.more);
+      u.discs.value[side].fromArray(one.disc);
+      u.hangs.value.setComponent(side, one.hang);
+      for (let i = 0; i < 7; i++) {
+        const [x, y, size, tone] = one.blooms[i] ?? [0, 0, 0, 0];
+        u.blooms.value[7 * side + i].set(
+          x + 0.6 * this.nudge[i],
+          y + 0.6 * this.nudge[i + 7],
+          size * (1 + 0.05 * beat),
+          tone,
+        );
+      }
     });
+    u.airs.value.forEach((c, i) =>
+      c.copy(this.airs[from ?? to][i]).lerp(this.airs[to][i], smooth(0.2, 0.8, k)),
+    );
+    u.pan.value.set(middle, middle + span * (from ? 1 - k : 0), span * count);
+    if (!from) u.pan.value.y = mix(middle, u.pan.value.y, k);
   }
 }
 
 export const skyGLSL = /* glsl */ `
-  uniform vec4 foot,disc,props,blooms[7];
-  uniform vec3 airs[3];
-  uniform float moon,hang;
+  uniform vec4 foot,land[2],more[2],discs[2],blooms[14];
+  uniform vec3 skies[6],pan;
+  uniform vec2 hangs;
   // One ribbon beside the next: k counts them, a is a pixel in the same measure.
   vec3 satin(vec3 dye_,float k,float a){
     float f=fract(k),hem=min(f,1.-f);
@@ -161,37 +162,55 @@ export const skyGLSL = /* glsl */ `
   vec3 above(vec3 from,vec3 ray,float soft,float px){
     float far=(-15.-from.z)/min(ray.z,-.04);
     vec3 q=from+ray*far;
-    float h=q.y,x=q.x-disc.x;
+    float h=q.y,on_=q.x-pan.y,x=on_+pan.z;
     vec4 drift=fieldAt(neuralA,field2,8,vec2(.05*x+.004*swift,.16*h)+salt);
+    // One place goes over into the other; what stands in them has a side.
+    const float HALF=${span.toFixed(1)}/2.;
+    float there=smoothstep(-HALF-6.,-HALF+6.,on_);
+    int side=on_<-HALF?0:1;
+    float X=side<1?on_+${span.toFixed(1)}:on_,edge_=smoothstep(HALF,HALF-4.,abs(X));
+    vec4 props=mix(land[0],land[1],there),also=more[side],disc=discs[side];
+    vec3 airs[3];
+    // Between two airs lies a dusk, never gray.
+    for(int i=0;i<3;i++)airs[i]=mix(skies[i],skies[i+3],there)*(1.-.35*there*(1.-there));
     vec3 c=mix(airs[1],airs[0],smoothstep(-1.,9.5+drift.x,h));
     c+=airs[2]*.12*bell((h-1.6-.5*drift.y)*.42)*(.8+.3*lightLevel.x);
-    vec2 d=q.xy-disc.xy-vec2(disc.w,0.)+moon*vec2(1.5,-.3);
+    float moon=disc.w;
+    vec2 d=vec2(X,h)-disc.xy;
     float r=length(d),a=atan(d.y,d.x);
     px+=soft*.5;
     // Rays, broad as sashes.
-    if(props.w>.001){
+    float beams=land[side].w*edge_;
+    if(beams>.001){
       float k=a*16./tau+.05*swift,aa=px*16./(tau*max(r,1.));
       float f=abs(fract(k)-.5)*2.;
-      float on=smoothstep(.5-2.*aa-.02,.5+2.*aa+.02,f)*props.w*smoothstep(disc.z,disc.z+.6,r);
+      float on=smoothstep(.5-2.*aa-.02,.5+2.*aa+.02,f)*beams*smoothstep(disc.z,disc.z+.6,r);
       vec3 sash=satin(mix(airs[1],airs[2],.35),k*2.+.5,2.*aa);
       c=mix(c,mix(c,sash,.55),on*exp(-.05*max(0.,r-disc.z)));
     }
-    c+=airs[2]*.15*exp(-.42*max(0.,r-disc.z));
+    c+=airs[2]*.15*exp(-.42*max(0.,r-disc.z))*step(.01,disc.z)*edge_;
     // The disc is a ribbon rolled up.
     float on=smoothstep(px,-px,r-disc.z);
-    if(on>0.){
-      float wide=disc.z/9.,k=r/wide-a/tau-.06*swift;
+    if(on>0.&&disc.z>.01){
+      float wide=disc.z/mix(9.,5.,moon),k=r/wide-a/tau-.06*swift;
       vec3 roll=airs[2]*(.6+.12*d.y/disc.z+.05*drift.z);
       vec3 lit=roll*(.92+.13*sin(pi*fract(k)))*(1.-.2*bell(min(fract(k),1.-fract(k))/(.06+px/wide)));
-      vec2 e=d-disc.z*vec2(.3,.16);
+      vec2 e=d-disc.z*vec2(.42,.2);
       float dark=moon*smoothstep(px,-px,length(e)-disc.z*.9);
       c=mix(c,mix(lit,c*1.12+airs[1]*.05,dark),on);
+    }
+    // A spotlight from the wings, on a cloth in deep folds.
+    if(also.z>.001){
+      float fold=X*2.6+1.3*sin(.45*X)+.25*sin(.5*h+X);
+      c=mix(c,mix(airs[0],airs[1],.5)*(.72+.34*sin(fold)+.14*sin(2.3*fold+1.)),.6*also.z*edge_);
+      float t=(13.-h)/13.,s=abs(X+4.7+3.5*(1.-t));
+      c+=airs[2]*also.z*(.34*smoothstep(.5+2.7*t,.35+2.3*t,s)+.1*exp(-.5*s))*(.75+.25*lightLevel.x);
     }
     // Hills, the far ones first.
     if(props.x>.001)for(int j=0;j<4;j++){
       float n=float(j),s=.23+.07*n;
       float p=s*x+2.4*n+salt+.01*swift*(n+1.);
-      float top_=(5.2-1.02*n)*props.x+.62*sin(p)+.32*sin(1.9*p+n)+.05*x*(n-1.5)*(mod(n,2.)-.5);
+      float top_=(5.2-1.02*n)*props.x+.62*sin(p)+.32*sin(1.9*p+n)+.3*sin(.13*x+n);
       float slope=s*(.62*cos(p)+.61*cos(1.9*p+n));
       top_=mix(-.6,top_,smoothstep(0.,.35,props.x));
       float e=(top_-h)*inversesqrt(1.+slope*slope);
@@ -203,6 +222,51 @@ export const skyGLSL = /* glsl */ `
         land=mix(land*.55,airs[1],.68-.12*n);
         c=mix(c,satin(land,e/wide,px/wide),in_);
       }
+    }
+    // Firs, each of a few skirts of ribbon.
+    if(also.x>.001)for(int j=0;j<2;j++){
+      float n=float(j),w_=4.6-1.1*n,p=X/w_+.37*n;
+      float i=floor(p+.5),tall=(7.4-2.6*n)*(.8+.2*sin(4.7*i+2.*n+salt))*step(abs((i-.37*n)*w_),HALF-2.3)-step(also.x,.5);
+      float s=abs(p-i)*w_,k=(tall-h)/(.98-.16*n);
+      float rim=(.03+.32*(.55*k+.45*fract(k))*(.98-.16*n)*1.15)*step(0.,k);
+      rim=min(rim,.5*w_*1.02);
+      float e=min(rim-s,tall-h);
+      c*=1.-.3*exp(-3.*max(0.,-e))*step(e,0.);
+      float in_=smoothstep(-px,px,e);
+      if(in_>0.){
+        vec3 fir=mix(ramp(fract(.02+.04*floor(k)+.5))*.62,airs[1],.42-.3*n);
+        c=mix(c,satin(fir,k+.1*s,1.2*px),in_);
+      }
+    }
+    // Roofs, with here and there a lamp behind a window.
+    if(also.y>.001)for(int j=0;j<3;j++){
+      float n=float(j),w_=3.9-.35*n,p=X/w_+.41*n+.13;
+      float i=floor(p),f=p-i-.5,odd=fract(sin(12.99*i+7.1*n+floor(salt))*43.7);
+      float wall=mix(-3.,4.6-1.35*n+1.1*odd,step(abs((i+.37-.41*n)*w_),HALF-5.+1.5*n)),roof=wall+(1.25+.5*odd)*(1.-2.*abs(f));
+      float e=(roof-h)*.8;
+      // A chimney.
+      vec2 o=vec2((f-.24)*w_,h-wall-.9);
+      e=max(e,min(.2-abs(o.x),.75-abs(o.y)));
+      c*=1.-.35*exp(-2.4*max(0.,-e))*step(e,0.);
+      float in_=smoothstep(-px,px,e);
+      if(in_>0.){
+        float tiles=step(wall,h);
+        vec3 house=mix(ramp(fract(.31*i+.27*n))*mix(.3,.62,tiles),airs[1],.52-.17*n);
+        c=mix(c,satin(house,mix(h/.62,(roof-h)/.42,tiles),px/.45),in_);
+        vec2 g=vec2(abs(f)*w_-.62,h-wall+.85);
+        float pane=max(abs(g.x)-.24,abs(g.y)-.36);
+        float lit=step(.45,fract(odd*7.3+.5*step(0.,f)))*(.8+.2*sin(.7*swift+9.*odd));
+        vec3 lamp=mix(airs[0]*.7,vec3(1.,.62,.25),lit);
+        lamp*=1.-.5*smoothstep(.05,.02,min(abs(g.x),abs(g.y+.05)));
+        c=mix(c,lamp,in_*smoothstep(px,-px,pane));
+        c=mix(c,vec3(.95,.66,.34)*.6,in_*smoothstep(.06+px,.06,abs(pane)));
+      }
+    }
+    // A rainbow, a sash for each color.
+    if(also.w>.001){
+      float r_=length(vec2(X-1.2,(h+3.4)*1.05)),k=(11.8-r_)/.72;
+      float in_=smoothstep(0.,2.*px/.72,k)*smoothstep(7.,7.-2.*px/.72,k)*also.w;
+      if(in_>0.)c=mix(c,mix(satin(mix(.52+.36*cos(6.2832*(floor(k)/7.5+vec3(0.,.67,.33))),airs[2],.3),k,px/.72),airs[1],.26),in_);
     }
     // Clouds, rolled up like the disc.
     if(props.y>.001)for(int j=0;j<3;j++){
@@ -224,17 +288,18 @@ export const skyGLSL = /* glsl */ `
       }
     }
     // A shore of two straight ones, so that nothing is cut by its own reflection.
-    float e=.62*min(1.,1.6*max(props.x,props.y))+.05*sin(.5*x+salt)-h;
+    float e=(.3+.32*min(1.,1.6*max(props.x,props.y)))+.05*sin(.5*x+salt)-h;
     if(e>-3.*px){
       vec3 shore=mix(ramp(.2+.55*step(.31,e))*.5,airs[1],.6);
       c=mix(c,satin(shore,e/.31,px/.31),smoothstep(-px,px,e));
     }
     for(int j=0;j<7;j++){
-      vec4 b=blooms[j];
+      vec4 b=blooms[j+7*side];
       if(b.z<.01)continue;
-      vec2 o=vec2(x-b.x,h-b.y);
+      vec2 o=vec2(X-b.x,h-b.y);
       // A stem, or a thread.
-      float bend=hang>.5?0.:.35*sin(1.1*o.y+b.x)*smoothstep(0.,-2.,o.y);
+      float bend=hangs[side]>.5?0.:.35*sin(1.1*o.y+b.x)*smoothstep(0.,-2.,o.y);
+      float hang=hangs[side];
       float s=abs(o.x-bend),thick=hang>.5?.03:.11;
       float stem=smoothstep(thick+px,thick-px,s)*step(0.,hang>.5?o.y:-o.y);
       c=mix(c,hang>.5?vec3(.8,.58,.32):mix(dye[0]*.5,airs[1],.3)*(1.2-3.*s),stem);
@@ -242,7 +307,7 @@ export const skyGLSL = /* glsl */ `
       if(l>b.z*1.5)continue;
       float n=5.+float(j%3)*2.,t=atan(o.y,o.x)+.05*swift*(float(j%2)*2.-1.);
       float rim=b.z*(hang>.5&&moon>.5?mix(.42,1.,pow(abs(cos(.5*5.*t)),3.)):.8+.2*sqrt(abs(cos(.5*n*t))));
-      c*=1.-.4*exp(-3.*max(0.,l-rim)/b.z)*step(rim,l);
+      c*=1.-.4*exp(-3.*max(0.,l-rim)/b.z)*step(rim,l)*smoothstep(1.5,.9,l/b.z);
       float in_=smoothstep(px,-px,l-rim);
       if(in_>0.){
         float k=5.*l/rim;
@@ -252,24 +317,25 @@ export const skyGLSL = /* glsl */ `
         c=mix(c,satin(leaf,k,5.*px/rim),in_);
       }
     }
-    // Curtains that are held back, and swags above.
-    if(props.z>.001){
-      float u=abs(x),y=h-3.2;
-      float edge=mix(17.,12.6-.105*y*y*step(0.,y)-.16*y*y*step(y,0.),props.z),e=u-edge;
+    // Curtains that are held back, and swags above: a stage that stands in the open.
+    float stage=max(land[0].z*step(on_,-HALF+5.),land[1].z*step(-HALF-5.,on_));
+    if(stage>.001){
+      float mid=land[1].z>.5?on_:on_+${span.toFixed(1)},u=abs(mid),y=h-3.2;
+      float edge=12.2-.105*y*y*step(0.,y)-.16*y*y*step(y,0.),far_=17.2+.35*sin(1.3*h)+.3*sin(.5*h+1.),e=min(u-edge,far_-u);
       vec3 red=mix(dye[1]*.42,airs[0],.25);
-      c*=1.-.45*exp(-1.3*max(0.,-e))*step(e,0.)*props.z;
+      float away=smoothstep(18.4,17.4,u);
+      c*=1.-.45*exp(-1.3*max(0.,-e))*step(e,0.)*away;
       float in_=smoothstep(-px,px,e);
       if(in_>0.){
-        float wide=(18.-edge)/8.;
-        c=mix(c,satin(red*(.75+.4*sin(1.7*e/wide)),e/wide+.05*sin(.8*h+swift*.6),px/wide),in_);
-        c=mix(c,vec3(.95,.66,.34)*(.35+.4*bell(y/.1)),smoothstep(.17+px,.17,abs(y+.12*(u-14.))));
+        float wide=(17.4-edge)/7.;
+        c=mix(c,satin(red*(.75+.4*sin(1.7*(u-edge)/wide)),(u-edge)/wide+.05*sin(.8*h+swift*.6),px/wide),in_);
+        c=mix(c,vec3(.95,.66,.34)*(.35+.4*bell(y/.1)),in_*smoothstep(.17+px,.17,abs(y+.12*(u-14.))));
       }
-      float v=x/4.7+.5,f=fract(v)*2.-1.;
-      float hem=mix(13.,8.6,min(1.,props.z*1.4))+1.35*f*f;
-      e=h-hem;
-      c*=1.-.45*exp(-1.8*max(0.,-e))*step(e,0.)*props.z;
+      float f=fract(mid/4.7+.5)*2.-1.;
+      e=min(h-8.6-1.35*f*f,far_-u);
+      c*=1.-.45*exp(-1.8*max(0.,-e))*step(e,0.)*away;
       in_=smoothstep(-px,px,e);
-      if(in_>0.)c=mix(c,satin(red*1.15,e/.42,px/.42),in_);
+      if(in_>0.)c=mix(c,satin(red*1.15,(h-8.6-1.35*f*f)/.42,px/.42),in_);
     }
     return c;
   }

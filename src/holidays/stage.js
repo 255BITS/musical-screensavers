@@ -56,11 +56,11 @@ export const stage = gradual(function* (models, seed, edition, options) {
 // A set with a story of its own says when it is `ready` for the next line, and
 // may take them at a quicker `pace`.
 // On a tall screen the title stands on the ground, or `above` in the sky where
-// the ground is too pale for it.
+// the ground is too pale for it. On a wide one a set may `place` it elsewhere.
 export function titles(
   w,
   lines,
-  { side = 1, y = 0.55, width = 0.441, ready = () => true, above = false, pace = 1 } = {}
+  { side = 1, y = 0.55, width = 0.441, ready = () => true, above = false, pace = 1, place } = {}
 ) {
   const rng = random(w.seed ^ 0x81d363);
   if (w.holiday.days === null) return () => 0;
@@ -116,7 +116,7 @@ export function titles(
       side,
       portrait
         ? card
-        : {
+        : place?.() ?? {
             x: 0.5 + side * Math.min(0.247, 0.475 / aspect),
             // Keep the top lane clear even when the animal stands up.
             y: inset && w.holiday.name === 'woodchuck' ? 0.485 : y,

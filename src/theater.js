@@ -671,7 +671,8 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
               !future.linking &&
               // Nobody waits for an automatic change. Let it be complete.
               (future.uploaded || program.requested));
-      const changed = program.advance(t - origin, music, ready);
+      const holding = scene.uniforms?.omen?.value.x > 0;
+      const changed = program.advance(t - origin, music, ready, holding);
       // One pass of a trick in a frame, and only while a single scene plays.
       if (rehearsals.length && !busy && !program.outgoing && !program.upcoming) {
         const [name, work, settled] = rehearsals[0];

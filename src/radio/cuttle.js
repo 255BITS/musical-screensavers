@@ -2,30 +2,51 @@ import * as T from 'three';
 import { uniform, shader, noCull } from '../world.js';
 import { screenVertex } from '../shaders.js';
 import { clamp, mix, smooth } from '../random.js';
+import { gradual } from '../gradual.js';
 import { studio, scatter } from './stage.js';
 import { livery } from './encounters.js';
 import { omens } from './dream.js';
-import { cast, dress } from './cuttle-skin.js';
+import { cast, dress, giant, ground } from './cuttle-skin.js';
+import { Shoal, crabAt, fright, guests } from './cuttle-guests.js';
 import { span, seabed } from './cuttle-reef.js';
 
 const ease = (x) => smooth(0, 1, clamp(x));
+// The wave keeps nearly the same pace all the way.
+const even = (x) => mix(clamp(x), ease(x), 0.35);
 
-// Where the sleepers lie, around the place where the camera stops:
-// x, z, the way they look, size.
+// Where the sleepers lie, around the place where the camera stops: x, z, the
+// way they look, size, how high they swim, nose up, over on the side, arms.
 const beds = [
-  [-3.1, 2.05, 0.5, 0.5],
-  [3.25, 2.15, 2.75, 0.48],
-  [-4.6, -1.5, 0.15, 0.66],
-  [-1.7, -4.3, 2.9, 0.78],
-  [2.0, -3.5, 0.4, 0.66],
-  [4.8, -1.3, 3.3, 0.62],
-  [-5.5, -6.2, 0.2, 0.95],
-  [5.2, -6, 3.0, 0.95],
+  [-3.2, 1.9, 0.75, 0.46, 0.1, 0.1, 0.1, 0.2],
+  [3.5, 2, 2.2, 0.36, 0.3, -0.25, -0.2, 0.9],
+  [-4.9, -1, -0.5, 0.66, 0.2, 0.05, 0, 0],
+  [4.6, -0.6, 3.7, 0.7, 0.5, 0.2, -0.15, 1],
+  [-2.2, -3.6, 2.6, 0.62, 0.7, 0.35, 0.2, 0.7],
+  [2.5, -3.6, -0.9, 0.8, 0.1, 0, 0.1, 0],
+  [-5.5, -4.8, 0.35, 0.92, 0.7, -0.12, 0, 0.3],
+  [5.8, -4.9, 2.75, 0.9, 0.8, 0.28, 0.1, 0.5],
+  [0.2, -5.4, 4.2, 0.68, 1.1, 0.1, -0.3, 0.1],
+  // A mother's three small ones.
+  [1.35, 2.7, 2.7, 0.2, 0.35, 0.3, 0, 1],
+  [0.75, 3.1, 2.35, 0.17, 0.1, -0.1, 0.2, 0.4],
+  [0.1, 2.75, 2.95, 0.185, 0.5, 0.15, -0.2, 0.7],
+  [-0.7, -1.7, 0.95, 0.44, 0.05, -0.05, 0.1, 0.2],
 ];
+// What the rare event consists of, in seconds from its start.
+const wake = 2.6,
+  hush = 8,
+  stir = 8.5,
+  bloom = 10.3,
+  rise = 12.7,
+  gone = 17.7;
+// How long a change of skin takes, and until the animal lies flat.
+const turning = 2.6,
+  settling = 3.3;
 
 // The performance: it crosses to the next ground still wearing the last one,
-// shows its colors, matches the new ground cell by cell, and is gone but for
-// an eye. A beat can bring every step forward.
+// shows its colors, puts on the new ground in one wave, and is gone but for an
+// eye. Somebody small comes by and has a fright. A beat can bring every step
+// forward.
 class Troupe {
   constructor({ partner, direction, pattern }, still) {
     this.pair = partner;
@@ -37,20 +58,29 @@ class Troupe {
     this.begun = 0;
     this.act = 'show';
     this.left = false;
-    this.trip = still ? 8 : 3.7;
+    this.trip = still ? 8 : 4;
+    // Since the last glimpse of color, and since it began to hide.
+    this.glimpse = 9;
+    this.hiding = 0;
   }
   enter(act) {
+    if (act === 'match') this.hiding = 0;
     this.act = act;
     this.begun = this.now;
   }
   step(dt, hit, rare) {
     this.now += dt;
+    this.glimpse += dt;
+    this.hiding += dt;
     const age = this.now - this.begun;
+    if (this.act === 'hidden' && hit > 0.5 && !rare && this.glimpse > 2.2 && this.hiding > fright)
+      this.glimpse = 0;
     const cue = (from, to) => age > to || (age > from && hit > 0.52);
-    if (this.act === 'show' && cue(this.stop ? 6.4 : 4.1, this.stop ? 8.6 : 5.4)) this.enter('match');
-    else if (this.act === 'match' && age > 2.5) this.enter('hidden');
+    if (this.act === 'show' && rare && age > 2.2) this.enter('match');
+    else if (this.act === 'show' && cue(this.stop ? 5.4 : 3.8, this.stop ? 7 : 4.8)) this.enter('match');
+    else if (this.act === 'match' && age > settling) this.enter('hidden');
     // Nobody leaves while the whole reef is looking.
-    else if (this.act === 'hidden' && rare <= 0 && cue(2.1, 3.6)) {
+    else if (this.act === 'hidden' && !rare && cue(5.1, 6)) {
       this.enter('travel');
       this.left = true;
       this.stop++;
@@ -64,16 +94,26 @@ class Troupe {
     out.x = this.stop ? at(ease(go * 1.12)) : 0;
     out.eye = this.stop ? at(ease(go * 1.1 - 0.1)) : 0;
     out.home = this.hand * span * this.stop;
-    out.go = Math.sin(Math.PI * clamp(go * 1.06));
     const { act } = this;
-    out.fresh = act === 'travel' || (act === 'show' && age < 2) ? 0 : 1;
+    out.near =
+      act === 'match'
+        ? ease((age - 0.2) / 2.6)
+        : act === 'travel'
+          ? 1 - ease(age / 1.6)
+          : +(act === 'hidden');
+    out.go = Math.sin(Math.PI * clamp(go * 1.06));
+    out.fresh = act === 'travel' || (act === 'show' && age < 2.6 && this.stop > 0) ? 0 : 1;
     out.cloak =
-      act === 'show' ? 1 - ease((age - (this.stop ? 0.7 : -2)) / 1.1) : act === 'match' ? ease(age / 1.5) : 1;
+      act === 'show'
+        ? 1 - even((age - (this.stop ? 0.4 : -4)) / turning)
+        : act === 'match'
+          ? even(age / turning)
+          : 1;
     out.flat =
       act === 'hidden'
         ? 1
         : act === 'match'
-          ? ease((age - 1.3) / 1.1)
+          ? ease((age - 1.6) / 1.7)
           : act === 'travel'
             ? 1 - ease(age / 0.5)
             : 0;
@@ -101,10 +141,10 @@ function mirror(w, bed) {
         u,
         screenVertex,
         'varying vec2 st;uniform sampler2D reefNow;void main(){gl_FragColor=vec4(texture2D(reefNow,st).rgb,1.);}',
-        { depthTest: false, depthWrite: false }
+        { depthTest: false, depthWrite: false },
       ),
-      -100
-    )
+      -100,
+    ),
   );
   const draw = (renderer, target) => {
     renderer.setRenderTarget(target);
@@ -138,8 +178,9 @@ function mirror(w, bed) {
 }
 
 // The greatest camouflage artist alive, and a reef that is more than it seems.
-export function cuttle(models, seed) {
+export const cuttle = gradual(function* (models, seed) {
   const w = studio(models, seed, 'cuttle', { bloom: 0.13, exposure: 0.98 });
+  yield;
   const ensemble = livery(w.design);
   if (ensemble.pattern === 1) w.palette([0x2b3fd0, 0x12c4c0, 0xffe28d], [0x3a24a0, 0x3f8cf2, 0x7bf7c8]);
   else if (ensemble.pattern === 2) w.palette([0x9b1d37, 0xff8c36, 0x91eced], [0xb01c4a, 0xf8543a, 0xffec91]);
@@ -150,12 +191,26 @@ export function cuttle(models, seed) {
   const bed = new T.Scene();
   const u = w.uniforms;
   const list = () => uniform(Array.from({ length: cast }, () => new T.Vector4()));
-  for (const key of ['places', 'wasAt', 'moods', 'airs']) u[key] = list();
-  seabed(w, bed, ensemble, seed);
+  for (const key of ['places', 'wasAt', 'moods', 'airs', 'poses']) u[key] = list();
+  // Where the great one lay, how bare the sand is there, and which way it lies.
+  u.dent = uniform(new T.Vector4());
+  yield* seabed(w, bed, seed);
+  yield;
   mirror(w, bed);
   dress(w);
-  // Each sleeper opens an eye, then its colors. Then there was nobody there.
-  const omen = omens(w, { rest: 34, first: 15, rise: 2.4, hold: 8.6, fall: 2.6 });
+  yield;
+  guests(w);
+  const school = new Shoal(w.rng());
+  // Each sleeper opens an eye, then its colors. Then all of them hide, for a
+  // much larger eye opens in the ground they were lying on.
+  const omen = omens(w, {
+    rest: 34,
+    first: 17,
+    rise: 2.4,
+    hold: 13.8,
+    fall: 1.8,
+    ready: () => troupe.act !== 'travel',
+  });
   scatter(
     w,
     420,
@@ -168,19 +223,34 @@ export function cuttle(models, seed) {
     paint=mix(vec3(.5,.9,1.),dye[2],.3);
     alpha=falloff(k)*(.2+.2*D.z+.4*lightBand(idx))*(1.-.6*near);
   `,
-    { points: true }
+    { points: true },
   );
+  const busy = () => troupe.act === 'match' || troupe.act === 'hidden';
+  const away = () => busy() && troupe.stop % 2 === 1;
+  // Two of the crowd are there all along, for those who look closely.
+  const first = Math.floor(2 * w.rng()),
+    early = [4 + first, 7 + 5 * first];
   const pose = {},
     ghosts = new Float32Array(cast * 4);
+  // Where the great one sleeps.
+  let nest = 0;
   const [a, b] = ensemble.partner
     ? [
-        [-1.75, 0.95, 0, 0.86],
-        [2.35, -1.15, Math.PI, 0.8],
+        [-1.3, 0.75, 0, 0.84],
+        [1.95, -1.55, Math.PI, 0.8],
       ]
     : [[-0.35, 0.1, 0, 1.12]];
   w.simulations.push((dt) => {
     const { punch } = w.meter.response;
-    troupe.step(dt, 0.6 * punch[0] + 0.4 * punch[3], omen.value.x);
+    const before = troupe.hiding;
+    troupe.step(dt, 0.6 * punch[0] + 0.4 * punch[3], omen.value.x > 0 && omen.value.y < rise + 3.4);
+    // Every other time it is the shoal that comes to graze, near the head.
+    const graze = away() && omen.value.x <= 0 && troupe.hiding > 1 && troupe.hiding < fright;
+    school.step(dt, w.time, graze ? [ensemble.direction * (a[0] + 0.5), -0.05, a[1] + 0.1] : null);
+    if (before < fright && troupe.hiding >= fright && omen.value.x <= 0 && busy()) {
+      troupe.glimpse = 0;
+      if (away()) school.bolt = 0;
+    }
   });
   w.updates.push((_, fraction) => {
     const v = w.movement.pose,
@@ -194,6 +264,9 @@ export function cuttle(models, seed) {
       for (let i = 0; i < cast; i++) u.wasAt.value[i].fromArray(ghosts, i * 4);
     }
     const lie = pose.flat;
+    const { x: rare, y: age } = omen.value;
+    // Even the performers shut their eyes while the great one is about.
+    const shy = rare > 0 ? ease((age - hush + 0.5) / 0.5) * ease((rise + 2.8 - age) / 0.8) : 0;
     [a, b].forEach((seat, i) => {
       const place = u.places.value[i],
         air = u.airs.value[i];
@@ -207,44 +280,106 @@ export function cuttle(models, seed) {
         side * (turn ? -1 : 1) * (0.22 + 0.13 * Math.sin(0.23 * t + i) + 0.08 * v[7]);
       place.set(
         pose.x + side * x - side * lag * pose.go * 3,
-        -0.1 - 0.42 * lie + bob + 0.55 * pose.go,
+        0.05 - 0.6 * lie + bob + 0.55 * pose.go,
         z + 0.1 * Math.sin(0.31 * t + 3 * i) * (1 - lie),
-        size
+        shy > 0.99 ? 0 : size,
+      );
+      if (shy > 0.99) place.y = -50;
+      u.poses.value[i].set(
+        0.06 * Math.sin(0.4 * t + 2 * i) * (1 - lie),
+        0,
+        0,
+        -0.4 + 1.1 * troupe.glimpse - 0.1 * i,
       );
       u.moods.value[i].set(pose.cloak, pose.fresh, pose.flat, yaw);
       // One speaks, the other answers with the same words.
       const talk = b ? 0.5 + 0.5 * Math.sin(1.25 * t + Math.PI * i) : 1;
       const show = (ensemble.pattern + troupe.stop) % 4;
-      air.set(show, talk, 1, pose.go);
+      air.set(show, talk, 1 - shy, pose.go);
     });
-    const { x: rare, y: age } = omen.value;
-    beds.forEach(([x, z, yaw, size], k) => {
+    // The crab comes to the first animal, and climbs what it takes for a rock.
+    school.read(fraction, pose.eye, { school: u.school.value, course: u.course.value });
+    // While the others cross over, those who watched them stay behind.
+    const crossing = troupe.act === 'travel',
+      parting = crossing && pose.age < 1.2;
+    const watch = crossing
+      ? parting
+        ? 1 - ease(pose.age / 1.1)
+        : 0
+      : ease((pose.age - (troupe.act === 'show' ? 1.5 : -3)) / 1.5);
+    const here = pose.home - (parting ? side * span : 0);
+    beds.forEach(([x, z, yaw, size, high, nose, roll, arms], k) => {
       const i = k + 2;
-      const wait = 0.24 * k;
-      const awake = rare > 0 ? ease((age - wait) / 0.5) * ease((12.6 - 0.1 * k - age) / 0.6) : 0;
-      const bare = rare > 0 ? ease((age - 3.1 - 0.16 * k) / 1.1) * ease((11.2 - 0.12 * k - age) / 1.4) : 0;
+      const wait = 0.17 * ((k * 5) % beds.length);
+      const up = ease((hush + 0.9 - 0.04 * k - age) / 0.5);
+      const seen = early.includes(i) ? watch * (rare > 0 ? up : 1) : 0;
+      const awake = Math.max(seen, rare > 0 ? ease((age - wait) / 0.7) * up : 0);
+      const bare = rare > 0 ? ease((age - wake - wait) / 1.4) * ease((hush + 0.03 * k - age) / 0.8) : 0;
+      const swim = 0.5 * bare * Math.sin(0.4 * t + 1.7 * k);
       u.places.value[i].set(
-        pose.home + side * x,
-        awake > 0 ? -0.86 + 0.42 * size + 0.3 * bare : -50,
+        here + side * (x + 0.4 * swim),
+        awake > 0 ? ground + 0.36 * size + 0.1 + (0.5 + high) * bare + 0.12 * swim : -50,
         z,
-        size
+        size,
       );
-      u.moods.value[i].set(1 - bare, 1, 1 - bare, side < 0 ? Math.PI - yaw : yaw);
-      u.airs.value[i].set((ensemble.pattern + troupe.stop + 1) % 4, 1, awake, 0);
+      u.moods.value[i].set(1 - bare, 1, 1 - bare, (side < 0 ? Math.PI - yaw : yaw) + 0.3 * swim);
+      u.airs.value[i].set((ensemble.pattern + troupe.stop + 1 + (k % 3 === 1)) % 4, 1, awake, 0.3 * bare);
+      u.poses.value[i].set(nose * bare, roll * bare * side, arms * bare, -1);
     });
+    // It was under them all the time.
+    if (rare <= 0 || age < stir) nest = pose.home;
+    const lifted = ease((age - rise) / 5),
+      there = rare > 0 && age > stir && age < gone;
+    if (rare > 0 && age < stir) u.dent.value.z = 0;
+    else if (there) u.dent.value.set(nest - side * 3.3, -3.6, ease((age - bloom - 1.5) / 0.6), side);
+    const color = ease((age - bloom) / 2.2),
+      swell = ease((age - stir) / 1.5);
+    u.places.value[giant].set(
+      nest - side * (2.3 - 19 * lifted ** 1.6),
+      there ? -1.3 - 2.7 * (1 - swell) + 0.2 * color + 3.3 * lifted : -50,
+      -3.4 + 1.2 * lifted,
+      2.7,
+    );
+    u.moods.value[giant].set(1 - color, 1, 1 - color, (side < 0 ? Math.PI : 0) - side * (0.3 - 0.1 * lifted));
+    u.airs.value[giant].set((ensemble.pattern + troupe.stop) % 4, 1, swell, 0.7 * lifted);
+    u.poses.value[giant].set(0.16 * Math.sin(Math.PI * lifted), 0, 0, -1);
+    // The crab climbs the first animal, which it takes for a rock. On the rare
+    // day it climbs the great one, and has to come along.
+    const riding = rare > 0,
+      steed = riding ? giant : 0;
+    const rock = {
+      place: u.places.value[steed].toArray(),
+      yaw: u.moods.value[steed].w,
+      pitch: 0.05 + 0.12 * u.airs.value[steed].w + u.poses.value[steed].x,
+      side,
+      rides: riding,
+    };
+    if (riding) {
+      rock.x = nest + side * (-0.1 + 19 * lifted ** 1.6);
+      rock.z = -2.9 + 1.2 * lifted;
+    } else [rock.x, , rock.z] = rock.place;
+    let since = -1;
+    if (riding) since = age < gone ? age - bloom - 1.1 + fright : -1;
+    else if (busy() && !away()) since = troupe.hiding + (fraction - 1) / 30;
+    crabAt(since, rock, { crab: u.crab.value, gait: u.gait.value, tilt: u.tilt.value });
     u.places.value.forEach((p, i) => p.toArray(ghosts, i * 4));
     const sway = still ? 0.3 : 1;
-    const wide = 1 + 0.12 * rare;
+    const wide = 1 + 0.24 * rare;
+    // It comes closer to see where they went.
+    const close = pose.near * (1 - rare) * (still ? 0.5 : 1);
+    // Low over the ground while they show off, to see the arches and the
+    // light; from above when there is something to look for.
+    const above = Math.max(close, rare);
     w.view(
       [
         pose.eye + sway * (0.9 * Math.sin(0.17 * t) + 0.5 * v[4]),
-        (3.75 + sway * (0.35 * Math.sin(0.13 * t) + 0.3 * v[6])) * wide,
-        7.6 * wide,
+        (2.3 + 1.5 * above + sway * (0.2 * Math.sin(0.13 * t) + 0.2 * v[6])) * wide,
+        7.9 * wide - 1.5 * close,
       ],
-      [pose.eye + 0.25 * v[7] * sway, -0.42, -0.35],
+      [pose.eye + 0.25 * v[7] * sway, 0.3 - 0.9 * above, -0.8 + 0.4 * above],
       39,
-      1.5
+      1.5,
     );
   });
   return w;
-}
+});

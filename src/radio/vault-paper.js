@@ -1,10 +1,10 @@
-// Dent-de-lion, cut from paper: a dandelion, a lion, a clock, and a sneeze.
+// Dent-de-lion, cut from paper: a dandelion, a lion, a clock, a sneeze, and a litter of cubs.
 import { clamp, mix, smooth, TAU } from '../random.js';
 
 const evenings = [
-  ['#ffd9a0', '#7fb0dc', '#5b8f3a', '#ffb52e', '#e9760c'],
-  ['#ffb8a4', '#6a68b4', '#4c7f42', '#ffc83c', '#e88a10'],
-  ['#f6ecc4', '#7cc4d0', '#5f9c3c', '#ffa62a', '#df5f10'],
+  ['#ffc070', '#7d8fc0', '#7d8a2c', '#ffc02e', '#ee7a0c'],
+  ['#ff9c6a', '#5c5aa6', '#6f7a30', '#ffc83c', '#f08410'],
+  ['#ffdc8c', '#6fb4c0', '#849634', '#ffae2a', '#e6620e'],
 ];
 const { sin, cos, PI } = Math;
 const golden = 2.399963;
@@ -14,6 +14,19 @@ function dot(c, x, y, rx, ry, tint, turn = 0) {
   c.ellipse(x, y, rx, ry, turn, 0, TAU);
   c.fillStyle = tint;
   c.fill();
+}
+// A petal, broad near its root and sharp at its end.
+function petal(c, x, y, long, wide, tint, turn) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(turn);
+  c.beginPath();
+  c.moveTo(-0.5 * long, 0);
+  c.quadraticCurveTo(-0.2 * long, -1.7 * wide, 0.5 * long, 0);
+  c.quadraticCurveTo(-0.2 * long, 1.7 * wide, -0.5 * long, 0);
+  c.fillStyle = tint;
+  c.fill();
+  c.restore();
 }
 function seed(c, x, y, long, turn, tint) {
   c.save();
@@ -38,21 +51,24 @@ function face(c, k, { lid, jaw, look, squint }) {
     dot(c, 0.24 * s, -0.27, 0.1, 0.1, '#9a5a22');
     dot(c, 0.24 * s, -0.26, 0.062, 0.066, '#f2b99a');
   }
-  dot(c, 0, 0, 0.34, 0.33, '#e0a052');
+  dot(c, 0, 0.0, 0.3, 0.35, '#eba648');
+  // The long nose, and the brow over the eyes.
+  dot(c, 0, -0.03, 0.075, 0.2, '#f8cf82');
+  for (const s of [1, -1]) dot(c, 0.15 * s, -0.135, 0.105, 0.036, '#f8cf82', -0.3 * s);
   dot(c, 0, 0.2 + 0.09 * jaw, 0.12, 0.09, '#f6e2c0');
   if (jaw > 0.03) dot(c, 0, 0.19 + 0.04 * jaw, 0.085, 0.09 * jaw, '#6e1c1e');
   for (const s of [1, -1]) {
-    dot(c, 0.095 * s, 0.13, 0.115, 0.085, '#fbeed6');
-    dot(c, 0.145 * s, -0.05, 0.078, 0.078, '#2a1408');
-    dot(c, 0.145 * s + 0.018 * look, -0.05, 0.066, 0.066, '#f0a828');
-    dot(c, 0.145 * s + 0.026 * look, -0.05, 0.036, 0.04, '#120806');
+    dot(c, 0.085 * s, 0.15, 0.115, 0.095, '#fbeed6');
+    dot(c, 0.145 * s, -0.05, 0.066, 0.054, '#2a1408');
+    dot(c, 0.145 * s + 0.018 * look, -0.05, 0.054, 0.043, '#f0a828');
+    dot(c, 0.145 * s + 0.026 * look, -0.05, 0.026, 0.03, '#120806');
     dot(c, 0.145 * s - 0.018, -0.075, 0.014, 0.014, '#fff');
     const shut = 1 - lid * (1 - 0.7 * squint);
     c.save();
     c.beginPath();
-    c.rect(0.05 * s - 0.2, -0.15, 0.5, 0.2 * shut);
+    c.rect(0.05 * s - 0.2, -0.11, 0.5, 0.12 * shut);
     c.clip();
-    dot(c, 0.145 * s, -0.05, 0.082, 0.082, '#d08e42');
+    dot(c, 0.145 * s, -0.05, 0.07, 0.058, '#d98f36');
     c.restore();
     c.beginPath();
     for (let i = 0; i < 3; i++) {
@@ -63,10 +79,10 @@ function face(c, k, { lid, jaw, look, squint }) {
     c.stroke();
   }
   c.beginPath();
-  c.moveTo(-0.075, 0.03);
-  c.quadraticCurveTo(0, -0.005, 0.075, 0.03);
-  c.quadraticCurveTo(0.03, 0.1, 0, 0.105);
-  c.quadraticCurveTo(-0.03, 0.1, -0.075, 0.03);
+  c.moveTo(-0.1, 0.05);
+  c.quadraticCurveTo(0, 0.02, 0.1, 0.05);
+  c.quadraticCurveTo(0.05, 0.115, 0, 0.135);
+  c.quadraticCurveTo(-0.05, 0.115, -0.1, 0.05);
   c.fillStyle = '#7a2f28';
   c.fill();
   c.restore();
@@ -146,15 +162,15 @@ export function vault({ stroke: touch, c, t, a, m, design, w, h }) {
       const q = (i + 0.5) / 110,
         b = i * golden,
         away = wakes * smooth(0.0, 0.5, wakes * 1.5 - 0.5 * q);
-      const from = mix(0.34 * Math.sqrt(q), 0.3, away) * mix(0.4, 1, open),
-        long = mix(0.12 + 0.34 * q, 0.4 + 0.12 * q, away) * mix(0.35, 1, open) * (1 - grey);
+      const from = mix(0.34 * Math.sqrt(q), 0.17, away) * mix(0.4, 1, open),
+        long = mix(0.2 + 0.4 * q, 0.56 + 0.16 * q, away) * mix(0.35, 1, open) * (1 - grey);
       const s = 1 + 0.12 * beat * sin(9 * b);
-      dot(
+      petal(
         c,
         (from + 0.5 * long) * cos(b),
         (from + 0.5 * long) * sin(b),
-        0.5 * long * s,
-        0.034,
+        long * s,
+        0.05,
         sin(i * 7.3) > -0.5 ? ray : root,
         b,
       );
@@ -186,5 +202,28 @@ export function vault({ stroke: touch, c, t, a, m, design, w, h }) {
       squint: itch,
     });
   c.restore();
+  // Where the seeds came down, small ones come up.
+  for (const [i, x, y, r] of [
+    [0, -0.62, 0.42, 0.42],
+    [1, 0.66, 0.34, 0.46],
+    [2, 0.12, 0.6, 0.36],
+    [3, -1.12, 0.3, 0.4],
+    [4, 1.18, 0.5, 0.38],
+  ]) {
+    const up = smooth(0.78 + 0.02 * i, 0.82 + 0.02 * i, k) * (1 - smooth(0.975, 1, k));
+    if (up < 0.01) continue;
+    c.save();
+    c.translate(x * u, (y + 1.1 * (1 - up)) * u);
+    c.rotate(0.06 * sin(2 * t + 2 * i));
+    c.scale(r * u, r * u);
+    for (let j = 0; j < 44; j++) {
+      const b = j * golden,
+        far = 0.4 + 0.07 * (j % 3);
+      petal(c, far * cos(b), far * sin(b), 0.42, 0.045, j % 3 ? ray : root, b);
+    }
+    c.lineWidth = 0.008;
+    face(c, 0.95, { lid: smooth(0.83 + 0.02 * i, 0.85 + 0.02 * i, k), jaw: 0.5 * m[5], look: -x, squint: 0 });
+    c.restore();
+  }
   field(0.92 * h, 48, 0.26);
 }

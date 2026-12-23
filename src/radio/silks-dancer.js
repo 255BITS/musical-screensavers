@@ -1,15 +1,41 @@
 // A dancer on the tip of one foot, in a few long sweeps. The ribbon leaves by her hand.
 import { TAU, mix, smooth } from '../random.js';
-import { placed } from './silks-head.js';
 import { Limb, Path, add, cross, mirrored, unit } from './silks-path.js';
-import { closed, dollHead, wind } from './silks-solid.js';
+import { dollHead, placed } from './silks-solid.js';
 
-const { sin, cos, PI } = Math;
+const { sin, cos } = Math;
+const tube = (limb) => (v, a) => limb.at(v, a);
 export const figureOf = (path) => ({ path, start: path.at[0], end: path.at.at(-1) });
 
 const skin = [0.94, 0.93],
   shoe = 0.98;
-export function* dancer() {
+// Where her ribbon goes from her hand: up and over and round, as gymnasts throw it. On a horse
+// it streams behind her.
+const thrown = [
+  [1.5, 4.3, 0.4],
+  [1.95, 4.62, 0.4],
+  [2.6, 4.5, 0.2],
+  [3.05, 3.85, 0],
+  [2.85, 3.1, 0],
+  [2.25, 2.95, 0.2],
+  [1.95, 3.45, 0.4],
+  [2.4, 3.9, 0.4],
+  [3.1, 3.6, 0.2],
+  [3.6, 2.85, 0],
+  [4.1, 2.5, 0],
+  [4.7, 2.7, 0.1],
+];
+const streaming = [
+  [1.36, 4.5, 0.4],
+  [0.95, 5.0, 0.3],
+  [0.1, 5.1, 0.1],
+  [-0.8, 4.7, 0],
+  [-1.6, 4.45, 0.1],
+  [-2.4, 4.75, 0.2],
+  [-3.2, 4.8, 0.1],
+  [-3.9, 4.35, 0],
+];
+export function* dancer(ribbon = thrown) {
   const to = new Path(),
     limb = [
       [0, 0.16, 0.17],
@@ -39,41 +65,13 @@ export function* dancer() {
       ],
       limb,
     );
-  // Ivory, and a shoe whose laces run up to the calf.
-  const stocking = (i) => (v) => [shoe, i === 1 ? 0 : skin[1] * smooth(0.86, 0.8, v)];
-  const legs = { fill: 0.76, twist: 2.4, steps: 44, tip: 0.06, dyes: stocking };
-  to.gores(stand, 3, { ...legs, from: 0.998, till: 0.01 });
+  // Ivory, and a bright shoe whose laces run up to the calf.
+  const stocking = (v) => [shoe, 0.8 * smooth(0.9, 0.2, v)];
+  const leg = { cover: 0.68, dye: stocking };
+  to.coil(tube(stand), 9, 32, { ...leg, from: 0.995, till: 0.02 });
   yield;
   to.hop(free.frame(0.03).c, [[-0.02, 2.2, 0]]);
-  to.gores(free, 4, { ...legs, from: 0.03, till: 0.998, fill: 0.8 });
-  yield;
-  // The skirt: three rounds of petals.
-  const waist = [0, 2.34, 0],
-    tip = unit([0.2, 1, 0.2]),
-    X = unit(cross(tip, [0, 0, 1])),
-    Z = cross(X, tip);
-  to.hop([0, 2.28, 0], [free.frame(0.5).c]);
-  for (const [n, far, high, tone, turn] of [
-    [11, 1.42, -0.09, 0.55, 0],
-    [11, 1.18, 0.0, 0.78, 0.5],
-    [9, 0.88, 0.08, 0.98, 0.25],
-  ]) {
-    to.dyed(tone, 0.04);
-    to.lay(
-      (u) => {
-        const k = u * n + turn,
-          q = 0.5 - 0.5 * cos(TAU * u * n),
-          a = (TAU / n) * (k + 0.36 * sin(TAU * u * n)),
-          r = mix(0.17, far, q),
-          y = high - 0.24 * q * q + 0.11 * q * sin(3 * a);
-        return add(add(add(waist, X, r * cos(a)), Z, r * sin(a)), tip, y);
-      },
-      n * 36,
-      () => tip,
-      () => 0.135,
-      0.05,
-    );
-  }
+  to.coil(tube(free), 9, 32, { ...leg, from: 0.03, till: 0.995 });
   yield;
   // The bodice: staves from the waist to the breast.
   const trunk = new Limb(
@@ -103,12 +101,18 @@ export function* dancer() {
     dyes: (i) => [i % 3 === 1 ? 0.55 : 0.99, 0],
   });
   // Her skin goes on under the bodice.
-  const under = ({ p, c }) => ({ p: p.map((x, i) => mix(c[i], x, 0.96)), c });
-  to.hop(trunk.frame(0.68).c);
-  yield* wind(to, (v, a) => under(trunk.at(v, a)), 8, 48, { dye: closed(...skin), from: 0.68 });
+  const under = (v, a) => {
+    const { p, c } = trunk.at(v, a);
+    return { p: p.map((x, i) => mix(c[i], x, 0.96)), c };
+  };
+  to.hop(trunk.frame(0.66).c);
+  to.dyed(...skin);
+  to.coil(under, 3, 56, { from: 0.66, till: 0.97, cover: 0.8 });
   yield;
-  const seat = { at: [0.24, 3.7, 0], size: 0.32, turn: -0.95 };
+  const first = to.size;
+  const seat = { at: [0.24, 3.62, 0], size: 0.32, turn: -0.95 };
   yield* dollHead(to, placed(seat), seat.size, skin);
+  const quick = [first, to.size];
   const arm = [
       [0, 0.06, 0.06],
       [0.14, 0.076, 0.08],
@@ -140,24 +144,58 @@ export function* dancer() {
     [0.25, 3.5, 0],
     [0.13, 3.1, 0],
   ]);
-  yield* wind(to, (v, a) => back.at(v, a), 18, 20, { dye: closed(...skin) });
-  to.hop(front.frame(0.02).c, [[0.12, 3.05, 0]]);
-  yield* wind(to, (v, a) => front.at(v, a), 18, 20, { dye: closed(...skin) });
-  // From her hand it goes in rings, as gymnasts throw it.
-  const rings = Array.from({ length: 17 }, (_, i) => {
-    const k = i / 16,
-      a = 1.4 + k * 3 * TAU,
-      r = 0.36 * smooth(0, 0.2, k);
-    return [1.42 + 1.75 * k, 3.98 + r * sin(a) + 0.12 * k, 0.36 + r * cos(a)];
+  to.dyed(...skin);
+  to.coil(tube(back), 5, 40, { cover: 0.76 });
+  // The skirt: three rounds of petals.
+  const waist = [0, 2.34, 0],
+    tip = unit([0.2, 1, 0.2]),
+    X = unit(cross(tip, [0, 0, 1])),
+    Z = cross(X, tip);
+  to.hop([0, 2.28, 0], [[0.15, 3, 0]]);
+  for (const [n, far, high, tone, turn] of [
+    [11, 1.42, -0.09, 0.55, 0],
+    [11, 1.18, 0.0, 0.78, 0.5],
+    [9, 0.88, 0.08, 0.98, 0.25],
+  ]) {
+    to.dyed(tone, 0.04);
+    to.lay(
+      (u) => {
+        const k = u * n + turn,
+          q = 0.5 - 0.5 * cos(TAU * u * n),
+          a = (TAU / n) * (k + 0.36 * sin(TAU * u * n)),
+          r = mix(0.17, far, q),
+          y = high - 0.24 * q * q + 0.11 * q * sin(3 * a);
+        return add(add(add(waist, X, r * cos(a)), Z, r * sin(a)), tip, y);
+      },
+      n * 36,
+      () => tip,
+      () => 0.135,
+      0.05,
+    );
+  }
+  yield;
+  to.dyed(...skin);
+  to.hop(front.frame(0.02).c, [
+    [0.05, 2.5, 0],
+    [0.14, 3, 0],
+  ]);
+  to.coil(tube(front), 5, 40, { cover: 0.76 });
+  to.dyed(0.02, 0);
+  to.fly(ribbon, 170, {
+    // It shows us its broad side to the end.
+    end: [0.03, 0.15, 0.05],
+    wide: 0.17,
+    twists: 1,
+    open: 0.05,
+    loose: (u) => 0.3 * u,
   });
-  to.dyed(0.3, 0);
-  to.fly(rings, 150, { wide: 0.14, twists: 0, loose: (u) => 0.35 * u });
-  return { ...figureOf(to), radius: 2.2, high: 2.35, face: seat };
+  return { ...figureOf(to), radius: 2.35, high: 2.42, face: seat, quick };
 }
 // The same, looking the other way.
 export function* rider() {
-  const { path, face } = yield* dancer();
+  const { path, face, quick } = yield* dancer(streaming);
   return {
+    quick,
     path: mirrored(path),
     face: { ...face, at: [-face.at[0], face.at[1], face.at[2]], turn: -face.turn },
   };

@@ -4,15 +4,13 @@ import { gradual, finish, spend } from '../gradual.js';
 import { clamp, mix, smooth } from '../random.js';
 import { loom } from './encounters.js';
 import { figures, moves, orders } from './silks-cast.js';
-import { ring } from './silks-face.js';
-import { placed } from './silks-head.js';
 import { scenes } from './silks-set.js';
-import { apart, flight, leads, leave, reach } from './silks-path.js';
-import { dark } from './silks-solid.js';
+import { act, apart, flight, hurried, leads, leave, reach } from './silks-path.js';
+import { dark, placed } from './silks-solid.js';
 
 const { ceil, floor, max, min } = Math;
 const stride = 4,
-  long = 14.5,
+  long = 13,
   key = new T.Vector3(-0.5, 0.75, 0.6).normalize();
 const bytes = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -21,11 +19,12 @@ const split = (hex) => [16, 8, 0].map((i) => (hex >> i) & 255);
 // The scenery of a figure, each thing in a few rings or bands. It rises as we come.
 function backcloth({ c, w, h, shore, dyes, rect, gradient, unit, clock }, set, there) {
   const [high, low, light] = set.airs.map(split),
-    [hills, clouds, curtains, rays] = set.props.map((x) => x * there),
-    [, , side, up, large] = set.view.map((x, i) => mix(i === 4 ? 1 : 0, x, there)),
+    [hills, clouds, curtains, rays] = set.land.map((x) => x * there),
+    [firs, roofs, beam, rainbow] = set.more.map((x) => x * there),
+    [side, up, large, moon] = set.disc,
     x0 = side * unit,
-    y0 = shore - (3.9 + up) * unit,
-    r = 4.6 * unit * large;
+    y0 = shore - up * unit * there,
+    r = large * unit;
   const disc = (x, y, size, tint) => {
     c.fillStyle = tint;
     c.beginPath();
@@ -43,8 +42,80 @@ function backcloth({ c, w, h, shore, dyes, rect, gradient, unit, clock }, set, t
       c.fill();
     }
   }
-  for (let i = 0; i < 6; i++) disc(x0, y0, r * (1 - i / 6), ink(light, i % 2 ? 0.8 : 0.86, high));
-  if (set.moon) disc(x0 + 1.6 * unit, y0 - 0.8 * unit, 0.93 * r, ink(low, 0.6, high));
+  for (let i = 0; r && i < 6; i++) disc(x0, y0, r * (1 - i / 6), ink(light, i % 2 ? 0.8 : 0.86, high));
+  if (moon) disc(x0 + 0.42 * r, y0 - 0.2 * r, 0.9 * r, ink(low, 0.4, high));
+  const shape = (points, tint) => {
+    c.beginPath();
+    for (const [x, y] of points) c.lineTo(x * unit, shore - y * unit);
+    c.fillStyle = tint;
+    c.fill();
+  };
+  if (beam > 0)
+    shape(
+      [
+        [-9.6, 15],
+        [-8.4, 15],
+        [-2, 0],
+        [-7.6, 0],
+      ],
+      `rgba(${light.join()},${0.3 * beam})`,
+    );
+  for (let k = 0; rainbow > 0 && k < 7; k++)
+    disc(
+      4.5 * unit,
+      shore + 2 * unit,
+      (12 - 0.75 * k) * unit * rainbow,
+      ink([...dyes, light][k % 4], 0.45, low),
+    );
+  if (rainbow > 0) disc(4.5 * unit, shore + 2 * unit, 6.8 * unit * rainbow, ink(low));
+  for (let i = -5; firs > 0 && i <= 5; i++)
+    for (let k = 0; k < 6; k++) {
+      const tall = (5.6 + 1.6 * Math.sin(4.7 * i)) * firs,
+        x = 2.2 * i,
+        y = (tall * k) / 6,
+        broad = 1.25 * (1 - k / 7);
+      shape(
+        [
+          [x - broad, y],
+          [x + broad, y],
+          [x, y + tall / 3.4],
+        ],
+        ink(dyes[0], k % 2 ? 0.45 : 0.6, low),
+      );
+    }
+  for (let i = -4; roofs > 0 && i <= 4; i++) {
+    const x = 2.8 * i,
+      wall = (3 + Math.sin(5.1 * i)) * roofs,
+      tint = dyes[(i + 9) % 3];
+    shape(
+      [
+        [x - 1.4, 0],
+        [x + 1.4, 0],
+        [x + 1.4, wall],
+        [x - 1.4, wall],
+      ],
+      ink(tint, 0.35, low),
+    );
+    for (let k = 0; k < 3; k++)
+      shape(
+        [
+          [x - 1.5 + 0.4 * k, wall],
+          [x + 1.5 - 0.4 * k, wall],
+          [x, wall + 1.5 - 0.4 * k],
+        ],
+        ink(tint, k % 2 ? 0.5 : 0.7, low),
+      );
+    for (const s of [-0.65, 0.65])
+      shape(
+        [
+          [x + s - 0.25, wall - 1.3],
+          [x + s + 0.25, wall - 1.3],
+          [x + s + 0.25, wall - 0.6],
+          [x + s - 0.25, wall - 0.6],
+        ],
+        (i + (s > 0)) % 3 ? '#ffc46a' : ink(high),
+      );
+  }
   const layer = (top, tint, size) => {
     for (let k = 0; k < 4; k++) {
       c.beginPath();
@@ -118,7 +189,7 @@ export function silks({ c, clock, w, h, colors, design, punch, lightLevel, cache
     past = scenes[names[1]].view[0],
     x0 = mix(turn ? scenes[names[0]].view[0] - apart : -2, past, there),
     y0 = mix(2.4, now.high, there),
-    unit = (now.close ? 128 : 122) * (names[1] === 'butterfly' ? 0.92 : 1),
+    unit = 122 * (names[1] === 'butterfly' ? 0.92 : 1),
     ground = 0.12 * h + unit * y0;
   const shore = ground - 0.75 * unit;
   backcloth({ c, w, h, shore, dyes, rect, gradient, unit: 0.45 * unit, clock }, scenes[names[1]], there);
@@ -161,10 +232,11 @@ export function silks({ c, clock, w, h, colors, design, punch, lightLevel, cache
     }
   };
   const size = leads + now.path.size,
-    [lo, hi] = reach(age, now.path.size);
-  stretch(now, names[1], show.lead, lo, min(size - 1, hi), 0, max(0, age - 7.2));
+    [lo, far] = reach(age, now.path.size),
+    hi = far < leads ? far : leads + hurried(far - leads, now);
+  stretch(now, names[1], show.lead, lo, min(size - 1, hi), 0, max(0, age - act.wound));
   if (last) {
-    const from = leave(age, last.path.size);
+    const from = leads + hurried(leave(age, last.path.size) - leads, last);
     stretch(
       last,
       names[0],
@@ -172,7 +244,7 @@ export function silks({ c, clock, w, h, colors, design, punch, lightLevel, cache
       max(leads, from),
       leads + last.path.size - 1,
       -apart,
-      long - 7.2 + age,
+      long - act.wound + age,
     );
   }
   parts.sort((x, y) => x[0] - y[0]);
@@ -216,69 +288,36 @@ export function silks({ c, clock, w, h, colors, design, punch, lightLevel, cache
     c.lineTo(...b.s[1]);
     c.stroke();
   }
-  if (now.close && hi > 0.62 * size)
-    features({
-      c,
-      unit,
-      ground,
-      x0,
-      stand: placed(now.face),
-      pose: moves('woman', now, max(0, age - 7.2)).pose,
-    });
+  if (now.face?.cat && hi > 0.62 * size) features({ c, unit, ground, x0, now, t: max(0, age - act.wound) });
 }
 
-const onSkin = (y, a) => ring((y + 1.5 + 0.07 * Math.sin(a)) / 2.7, a).p;
-// Lashes, brows and lips on the outside of the peel.
-function features({ c, unit, ground, x0, stand, pose }) {
-  const v = new T.Vector3();
-  const line = (points, ink, wide, fill) => {
+// Eyes, a nose and a smile on the front of her head.
+function features({ c, unit, ground, x0, now, t }) {
+  const stand = placed(now.face),
+    { pose, joints } = moves('cat', now, t),
+    v = new T.Vector3();
+  const spot = (x, y, wide, high, tint) => {
     c.beginPath();
-    for (const [x, y] of points) {
-      let a = Math.PI / 2;
-      for (let i = 0; i < 5; i++) a -= (x - onSkin(y, a)[0]) / 0.9;
-      v.set(...stand(onSkin(y, a))).applyMatrix4(pose);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * 6.283,
+        px = x + wide * Math.cos(a),
+        py = y + high * Math.sin(a);
+      v.set(...stand([px, py, 0.95 * Math.sqrt(max(0, 1 - px * px - py * py))]))
+        .applyMatrix4(joints[4])
+        .applyMatrix4(pose);
       const size = unit / (1 - 0.07 * v.z);
       c.lineTo(size * (v.x - x0), ground - size * v.y + 14 * v.z);
     }
-    c.lineWidth = wide;
-    c.strokeStyle = c.fillStyle = ink;
-    if (fill) c.fill();
-    else c.stroke();
+    c.fillStyle = tint;
+    c.fill();
   };
-  const arc = (from, till, high) =>
-    Array.from({ length: 11 }, (_, i) => {
-      const x = mix(from, till, i / 10);
-      return [x, high(x)];
-    });
-  for (const side of [1, -1]) {
-    line(
-      arc(0.12 * side, 0.41 * side, (x) => 0.105 + 2.4 * (x - 0.265 * side) ** 2),
-      '#2a1626',
-      2.4,
-    );
-    line(
-      arc(0.11 * side, 0.45 * side, (x) => 0.385 + 0.05 * Math.sin(6 * (Math.abs(x) - 0.1))),
-      '#7a5a64',
-      2,
-    );
+  spot(0, -0.38, 0.32, 0.22, '#f4e2cc');
+  for (const s of [-0.35, 0.35]) {
+    spot(s, 0.03, 0.2, 0.19, '#22141f');
+    spot(s, 0.03, 0.17, 0.16, '#8fd08a');
+    spot(s + 0.03, 0.07, 0.1, 0.11, '#22141f');
+    spot(s - 0.01, 0.12, 0.035, 0.035, '#ffffff');
   }
-  const seam = -0.342;
-  line(
-    [
-      ...arc(
-        -0.22,
-        0.22,
-        (x) => seam + 0.075 * (1 - (x / 0.225) ** 2) - 0.018 * Math.exp(-((x / 0.03) ** 2)),
-      ),
-      ...arc(0.22, -0.22, (x) => seam - 0.095 * (1 - (x / 0.225) ** 2)),
-    ],
-    '#b03a4c',
-    1,
-    true,
-  );
-  line(
-    arc(-0.21, 0.21, () => seam),
-    '#5e1a2c',
-    1.2,
-  );
+  spot(0, -0.19, 0.07, 0.045, '#d9596a');
+  for (const s of [-0.08, 0.08]) spot(s, -0.39, 0.08, 0.018, '#5e2a34');
 }

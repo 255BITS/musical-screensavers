@@ -8,20 +8,34 @@ import { omens } from './dream.js';
 import { onGlass } from './subject.js';
 import { figures, glaze } from './vitrail-art.js';
 import { beasts } from './vitrail-beasts.js';
+import { bones, visit } from './vitrail-cat.js';
 import { glassGLSL } from './vitrail-glass.js';
 
 const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const { exp, log, sin, cos, min, max, PI } = Math;
 
+// Off gently, then at one speed: a faster middle would make the rings flicker.
+const glide = (e, a, b) => {
+  const top = 1 / (1 - (a + b) / 2);
+  if (e < a) return (0.5 * top * e * e) / a;
+  return e > 1 - b ? 1 - (0.5 * top * (1 - e) ** 2) / b : top * (e - a / 2);
+};
 const start = 3.4, // the zoom at which a tunnel hides its own edge
   lap = 6; // rings after which the pattern repeats
 const rare = { rest: 44, first: 18, rise: 0.8, hold: 28, fall: 1.5 };
 
-export const wide = (name) => log(0.76 / figures[name].frame);
+export const wide = (name) => log(0.63 / figures[name].frame);
+// Low behind the cat, whose head then stands before the face in the window.
+const low = (name) => log(0.87 / figures[name].frame);
+const shown = 13.6, // seconds in the church
+  round = 9.6, // when the cat looks round
+  dive = 5.4;
 
 // We fly down a tunnel of colored glass. Drawing back, the tunnel turns out to
 // be the wheel of a peacock, the mane of a lion or the feathers round the eye
-// of an owl, in the window of a dark church. Then into an eye, and on.
+// of an owl, in the window of a church, with the sun behind it and its colors on
+// the floor. A cat comes in and sits down before it, and wears the mane. Then into
+// an eye, and on.
 export const vitrail = gradual(function* (models, seed) {
   const w = studio(models, seed, 'vitrail', { bloom: 0.1, exposure: 0.95 });
   const { uniforms: u, design } = w;
@@ -32,11 +46,12 @@ export const vitrail = gradual(function* (models, seed) {
     [0x14d69a, 0x1553ff, 0xff5a4a],
     [0xf02bb0, 0x2b3dff, 0xffc23a]
   );
-  const { twist, petals } = tracery(design);
+  const { twist } = tracery(design);
   const names = Object.keys(beasts);
   const cartoons = {};
+  yield;
   for (const name of names) {
-    const map = new T.CanvasTexture(glaze(name, 1536));
+    const map = new T.CanvasTexture(yield* glaze.steps(name, 1536));
     map.colorSpace = T.NoColorSpace;
     map.generateMipmaps = true;
     map.minFilter = T.LinearMipmapLinearFilter;
@@ -44,7 +59,9 @@ export const vitrail = gradual(function* (models, seed) {
     cartoons[name] = map;
     yield;
   }
+  // The owl never opens, for the cat does not sit in its face.
   const order = shuffled(names, rng);
+  if (order[0] === 'owl') order.push(order.shift());
   const omen = omens(w, rare);
   const pulse = Array.from({ length: 4 }, () => new T.Vector2(99, 0));
   Object.assign(u, {
@@ -63,13 +80,20 @@ export const vitrail = gradual(function* (models, seed) {
     pulse: uniform(pulse),
     flight: uniform(new T.Vector4()),
     nod: uniform(new T.Vector4()),
-    roundels: uniform(petals + 4),
+    prey: uniform(new T.Vector4()),
+    sunIn: uniform(new T.Vector3(0.3, 0.4, 1.15)),
+    fur_: uniform(Array.from({ length: bones }, () => new T.Vector4())),
+    girth: uniform(Array.from({ length: bones }, () => new T.Vector2(0.01, 0.01))),
+    stand_: uniform(new T.Vector4(0, -1.4, 0.6, 0)),
+    gleam: uniform([new T.Vector4(), new T.Vector4()]),
+    lids_: uniform(0),
+    // How fast the rings come: the logarithm of the zoom, per second.
+    haste: uniform(0),
   });
 
-  let turn = 0,
-    stage = 'tunnel',
+  let stage = 'tunnel',
     age = 0,
-    long = 5.2,
+    long = 3.6,
     zoom = start + 0.6,
     pace = 0,
     from = zoom,
@@ -84,10 +108,15 @@ export const vitrail = gradual(function* (models, seed) {
     lastZoom = zoom,
     lidAge = 9,
     close = 0,
-    bed = 0;
+    bed = 0,
+    side = rng() < 0.5 ? -1 : 1,
+    twitch = 0,
+    lastTwitch = 0;
   let now = order[0],
     next = order[1];
+  let left = shown; // how old the show was when we left it
   const put = (name) => {
+    if (name === 'dive') left = age;
     stage = name;
     age = 0;
     from = zoom;
@@ -114,6 +143,8 @@ export const vitrail = gradual(function* (models, seed) {
     }
     lastLean = lean;
     lean += (tilt - lean) * -Math.expm1(-dt * 4.2);
+    lastTwitch = twitch;
+    twitch += ((beatAge < 0.12 ? 1 : 0) - twitch) * -Math.expm1(-dt * (beatAge < 0.12 ? 16 : 5));
     if (omen.value.y >= 0 && !special && !asked) {
       asked = true;
     }
@@ -121,10 +152,11 @@ export const vitrail = gradual(function* (models, seed) {
     // the tunnel that can already be seen in the eye.
     if (asked && now !== 'peacock' && stage !== 'dive') next = 'peacock';
     // Whoever is there now makes room.
-    if (asked && now !== 'peacock') long = min(long, stage === 'tunnel' ? 1.5 : 3);
-    if (omen.value.y < 0) asked = special = false;
+    if (asked && now !== 'peacock') long = min(long, stage === 'tunnel' ? 1.5 : 11.4);
+    if (omen.value.y < 0) asked = false;
+    if (stage !== 'show' && stage !== 'dive') special = false;
     lastZoom = zoom;
-    const { step, eye } = beasts[now],
+    const { step } = beasts[now],
       slow = calmly();
     if (stage === 'tunnel') {
       pace += (0.3 / slow - pace) * -Math.expm1(-dt * 2.4);
@@ -135,42 +167,91 @@ export const vitrail = gradual(function* (models, seed) {
       }
       if (age > long || (age > long - 2 && peak > 0.26)) put('back');
     } else if (stage === 'back') {
-      const e = clamp(age / (4.4 * slow));
-      zoom = mix(from, wide(now), e * e * e * (e * (6 * e - 15) + 10));
+      const e = clamp(age / (5.4 * slow));
+      zoom = mix(from, wide(now), glide(e, 0.28, 0.28));
       if (e === 1) {
         put('show');
         special = asked && now === 'peacock';
-        long = special ? 13 : 9.5;
+        long = shown;
         lidAge = 0;
       }
     } else if (stage === 'show') {
       pace = 0;
-      // Never quite still, and close to the hundred eyes when they open.
-      close = special
-        ? 0.55 * smooth(2.2, 6.5, age) * (1 - 0.8 * smooth(long - 3, long, age))
-        : 0.12 * smooth(0, 8, age);
-      close /= slow;
+      // First the whole church, then down behind the cat. The owl looks at it from above.
+      const down = now === 'owl' ? 0.5 : 1;
+      close = down * (low(now) - wide(now)) * smooth(6.2, 9, age) + 0.03 * smooth(0, 6, age);
       zoom = wide(now) + close;
-      if (age > long || (age > long - 2.5 && !special && peak > 0.26)) put('dive');
+      if (age > long || (age > long - 1.2 && peak > 0.26)) put('dive');
     } else {
-      const last = log(2.3 / eye[2]),
-        e = clamp(age / (3.6 * slow));
-      zoom = mix(from, last, e * e * (e < 1 ? 1.55 - 0.55 * e : 1));
+      const last = log(2.3 / door()[2]),
+        e = clamp(age / (dive * slow));
+      zoom = mix(from, last, glide(e, 0.42, 0));
       if (e === 1) {
         // Through the door: what was small in there is now all around.
-        const shift = log(eye[2]) + start;
+        const shift = log(door()[2]) + start;
         zoom += shift;
         lastZoom = zoom - (0.5 / slow) * dt;
         pace = 0.5 / slow;
         now = next;
-        turn++;
-        next = order[(turn + 1) % order.length];
-        if (next === now) next = order[(turn + 2) % order.length];
+        // Whoever has been away longest comes next.
+        order.push(...order.splice(order.indexOf(now), 1));
+        next = order[0];
         put('tunnel');
-        long = asked ? 3.2 : 6.5;
+        long = asked ? 2 : 2.8;
+        side = -side;
       }
     }
+    // Eased, since the speed drops at the door.
+    const speed = Math.abs(zoom - lastZoom) / dt;
+    u.haste.value += (speed - u.haste.value) * -Math.expm1(-dt * 3);
   });
+
+  // The cat, on the glass: where it stands and how large, before and after we come down to it.
+  const seen = { eye: [0, 0, 0.03] };
+  // The way out: into the eye of the owl, or of the cat.
+  function door() {
+    return now === 'owl' ? beasts.owl.eye : seen.eye;
+  }
+  const follow = (later, fraction) => {
+    const there = stage === 'show' ? later : stage === 'dive' ? left + later : -1;
+    const owl = now === 'owl';
+    if (there < 0) {
+      u.stand_.value.w = 0;
+      u.prey.value.set(0, -1, 0, 0);
+      return;
+    }
+    const { frame, window } = figures[now],
+      down = smooth(6.2, 9, there),
+      { x, back, pose } = visit(there, side, owl ? 7.5 : round, mix(lastTwitch, twitch, fraction));
+    const size = mix(0.62, owl ? 0.95 : 2.2, down),
+      foot = mix(-1.42, owl ? -1.62 : 0.03 - 0.79 * 2.2, down);
+    // Its head stays before the middle of the window, however it sits.
+    u.stand_.value.set(x * (1 - down) - pose.head[0] * size * down, foot, size, 1);
+    pose.list.forEach(([a, b, c, d, r0, r1], i) => {
+      u.fur_.value[i].set(a, b, c, d);
+      u.girth.value[i].set(r0, r1);
+    });
+    const wink = stage === 'dive' ? 0 : exp(-(((lidAge + fraction / 30 - 0.16) * 11) ** 2));
+    u.lids_.value = back * (1 - 0.95 * wink) * 0.96;
+    const wideOpen = stage === 'dive' ? smooth(0, 0.9, later) : 0;
+    pose.eyes.forEach(([ex, ey, facing], i) => {
+      u.gleam.value[i].set(ex, ey, facing, mix(0.2 + 0.1 * twitch, 0.72, wideOpen));
+    });
+    const [ex, ey] = pose.eyes[side < 0 ? 0 : 1];
+    seen.eye = [
+      window[0] + frame * (u.stand_.value.x + size * ex),
+      window[1] + frame * (foot + size * ey),
+      frame * size * 0.04 * 0.72,
+    ];
+    // Every eye in the window follows it.
+    const [hx, hy] = pose.head;
+    u.prey.value.set(
+      window[0] + frame * (u.stand_.value.x + size * hx),
+      window[1] + frame * (foot + size * hy) * (1 - 0.6 * down),
+      smooth(0.4, 1.6, there) * (stage === 'dive' && owl ? 1 - smooth(0, 0.7, later) : 1),
+      0
+    );
+  };
 
   let look = [0, 0],
     fit = 1;
@@ -178,23 +259,26 @@ export const vitrail = gradual(function* (models, seed) {
     const v = w.movement.pose,
       s = w.time,
       slow = calmly();
-    const { kind, around, step, eye } = beasts[now],
+    const { kind, around, step } = beasts[now],
       { at, reach, size, window, frame } = figures[now],
       other = beasts[next];
     const z = mix(lastZoom, zoom, fraction),
       later = age + fraction / 30;
-    const far = smooth(start - 0.2, wide(now) + 0.5, z);
-    // Home is a little under the window, so that the floor is seen.
-    const home = [window[0], window[1] - (stage === 'back' ? 0.27 : mix(0.27, -0.05, close / 0.55)) * frame];
-    const k = stage === 'dive' ? smooth(0, 0.72, later / (3.6 * slow)) : 0;
+    follow(later, fraction);
+    const eye = door();
+    const far = smooth(start - 0.2, wide(now) + 0.6, z);
+    // Home is well under the window, so that the light on the floor is seen.
+    const sunk = stage === 'back' ? 0 : clamp(close / (low(now) - wide(now)));
+    const home = [window[0], window[1] - mix(0.5, 0.1, sunk) * frame];
+    const k = stage === 'dive' ? smooth(0, 0.72, later / (dive * slow)) : 0;
     const back = exp(-z);
     if (stage === 'dive') {
       const out = back * exp(from) * (1 - k);
       look = [0, 1].map((i) => eye[i] - out * (eye[i] - home[i]));
     } else look = home.map((x) => x * far);
-    const roll = (1 - far) * twist * (0.05 * s + 0.4 * v[4]) + 0.012 * sin(0.4 * s) * far;
+    const roll = (1 - far) * twist * (0.6 * sin(0.083 * s) + 0.4 * v[4]) + 0.012 * sin(0.4 * s) * far;
     // On a narrow screen the whole window needs more room.
-    fit = mix(1, max(1, 0.86 / w.camera.aspect), far);
+    fit = mix(1, max(1, 0.8 / w.camera.aspect), far);
     u.gaze.value.set(look[0], look[1], back * fit, roll);
     const sway = (1 - far) * (still?.matches ? 0.3 : 1);
     u.bend_.value.set(
@@ -205,9 +289,12 @@ export const vitrail = gradual(function* (models, seed) {
     u.after.value.set(other.kind, other.around, other.step, twist);
     u.door.value.set(eye[0], eye[1], eye[2], exp(-start) / eye[2]);
     if (stage !== 'dive') u.door.value.z = 0;
-    const grown = stage === 'tunnel' ? 0 : stage === 'back' ? smooth(0.38, 0.93, later / (4.4 * slow)) : 1;
+    const grown = stage === 'tunnel' ? 0 : stage === 'back' ? smooth(0.38, 0.93, later / (5.4 * slow)) : 1;
     const blink = exp(-(((lidAge + fraction / 30 - 0.16) * 11) ** 2));
-    const open = special ? smooth(1.2, 3.6, later) * (1 - smooth(long - 1.6, long - 0.4, later)) : 0;
+    const open = !special ? 0 : stage === 'dive' ? 1 : stage === 'show' ? smooth(0.6, 3, later) : 0;
+    // It is late in the day, and the sun goes by behind the glass.
+    const day = 0.09 * s + design[6];
+    u.sunIn.value.set(0.62 * sin(day), 0.3 + 0.12 * cos(0.7 * day), 1.15);
     u.born.value.set(grown, stage === 'tunnel' ? 0 : 1, blink, open);
     u.flight.value.set(stage === 'dive' ? 1 : far, stage === 'dive' ? later : -1, later, special ? 1 : 0);
     const sheet = cartoons[now];

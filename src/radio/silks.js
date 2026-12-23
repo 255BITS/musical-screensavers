@@ -1,6 +1,8 @@
-// One ribbon in the evening. Its end flies in, runs up a dancer from the foot to the hand,
-// flies on, and as the horse beside her takes shape she runs out of silk. There is only ever
-// one ribbon, and nobody inside. Once in a while the horse has wings, and leaves the floor.
+// One ribbon. It is tied round a present; its end flies on and winds a butterfly, and as that
+// takes shape the present runs out of silk. So a dancer comes of it, and a horse for her, and
+// each has a place of its own in one long panorama. There is only ever one ribbon, there is
+// air between its turns, and nobody inside. And whose is it? A cat sits there, and what she
+// pats at is the end of her own tail. Once in a while the horse has wings.
 import * as T from 'three';
 import { gradual } from '../gradual.js';
 import { clamp, mix, smooth } from '../random.js';
@@ -9,7 +11,7 @@ import { omens } from './dream.js';
 import { loom } from './encounters.js';
 import { figures, moves, orders } from './silks-cast.js';
 import { piece, ribbonFragment, ribbonVertex, row } from './silks-glsl.js';
-import { act, apart, flight, leads, leave, reach, swell, thin } from './silks-path.js';
+import { act, apart, flight, hurried, leads, leave, reach, swell, thin } from './silks-path.js';
 import { Scenery, scenes, skyGLSL } from './silks-set.js';
 import { backdrop, scatter, studio } from './stage.js';
 
@@ -58,7 +60,6 @@ export const silks = gradual(function* (models, seed) {
     ...scenery.uniforms,
     flown: uniform(0),
     foot: uniform(new T.Vector4(0, 0, 2, 0)),
-    disc: uniform(new T.Vector4(0, 3.6, 4.4, 0)),
   });
   backdrop(w, skyGLSL);
   // Two stretches of the ribbon: at the figure it winds, and at the one it leaves.
@@ -73,12 +74,12 @@ export const silks = gradual(function* (models, seed) {
       place: uniform(0),
       before: uniform(new T.Matrix4()),
       pose: uniform(new T.Matrix4()),
-      joints: uniform(Array.from({ length: 5 }, () => new T.Matrix4())),
+      joints: uniform(Array.from({ length: 6 }, () => new T.Matrix4())),
       lantern: uniform(new T.Vector4(0, 2, 0, 0)),
-      woman: uniform(0),
       broad: uniform(new T.Vector3(2, -1, 1)),
       face: uniform(new T.Vector4()),
-      gaze: uniform(new T.Vector2(1, 0)),
+      gaze: uniform(new T.Vector4(1, 0, 1, 0)),
+      puss: uniform(0),
       // How much of the ribbon has gone before.
       wound_: uniform(0),
     };
@@ -127,6 +128,8 @@ export const silks = gradual(function* (models, seed) {
     view = scenes[order[0]].view.slice(),
     seen = view.slice(),
     left = { y: 2.4, r: 2.7 };
+  let panned = 1,
+    count = 0;
   const next = (name) => {
     [now, last] = [last, now];
     const from = last.name && cast[last.name],
@@ -137,23 +140,28 @@ export const silks = gradual(function* (models, seed) {
     own.lead.value.dispose();
     own.lead.value = skein(flight(from, to), leads);
     own.span.value.z = leads + to.path.size;
-    own.woman.value = to.close ? 1 : 0;
     own.broad.value.z = to.path.size;
     if (to.face) {
       own.face.value.set(...to.face.at, to.face.size);
-      own.gaze.value.set(cos(to.face.turn), sin(to.face.turn));
+      const { turn, tip = 0 } = to.face;
+      own.gaze.value.set(cos(turn), sin(turn), cos(tip), sin(tip));
+      own.puss.value = to.face.cat ? 1 : 0;
     } else own.face.value.w = 0;
     own.wound_.value = from ? (last.own.wound_.value + last.own.span.value.z - 1) % 1e5 : 0;
     // The last figure is now one stand to the left, and so are we.
     for (const v of [eye, look, stand]) v.x -= from ? apart : 0;
     left.y = stand.y;
     left.r = stand.r;
-    seen.splice(0, 5, ...view);
+    seen.splice(0, 4, ...view);
+    if (from) {
+      panned = 0;
+      count++;
+    }
     age = was = spin = spun = 0;
   };
   next(order[0]);
   // The present is there when we come.
-  age = was = act.early - 3.6;
+  age = was = act.early - 3.2;
   w.simulations.push((dt) => {
     const { punch } = w.meter.response,
       hit = clamp(0.5 * punch[0] + 0.3 * punch[3] + 0.2 * punch[1]),
@@ -165,7 +173,7 @@ export const silks = gradual(function* (models, seed) {
     spun = spin;
     age += dt;
     // She waits for a note, and turns once.
-    if (now.name === 'dancer' && age > 8.6 && spin < 1 && (spin > 0 || peak > 0.12 || age > 10.6))
+    if (now.name === 'dancer' && age > 7.4 && spin < 1 && (spin > 0 || peak > 0.12 || age > 8.6))
       spin = clamp(spin + dt / 1.7);
     if (age < act.early || (age < act.late && peak < 0.2)) return;
     const rare = omen.value.y >= 0 && now.name !== 'pegasus';
@@ -203,11 +211,12 @@ export const silks = gradual(function* (models, seed) {
       ease_ = (k) => k * k * (3 - 2 * k),
       figure = cast[now.name],
       size = figure.path.size;
-    const [lo, hi] = reach(T_, size);
+    const [lo, far_] = reach(T_, size),
+      hi = far_ < leads ? far_ : leads + hurried(far_ - leads, figure);
     const heart = show(
       now,
       [lo, hi],
-      [smooth(7, 7.6, T_) * (1 - smooth(9, 9.8, T_)), 1 - smooth(act.drawn - 0.5, act.drawn, T_)],
+      [smooth(6.2, 6.8, T_) * (1 - smooth(8, 8.8, T_)), 1 - smooth(act.drawn - 0.5, act.drawn, T_)],
       0,
       max(0, T_ - act.wound + 0.6),
       ease_(mix(spun, spin, fraction)),
@@ -215,7 +224,7 @@ export const silks = gradual(function* (models, seed) {
     );
     if (last.name) {
       const old = cast[last.name],
-        from = leave(T_, old.path.size);
+        from = leads + hurried(leave(T_, old.path.size) - leads, old);
       const hearts = leads + old.path.size;
       show(last, [from, hearts - 1], [smooth(0.4, 1, T_), 0], -apart, last.age + T_, 0, T_);
       now.own.before.value.copy(last.own.pose.value);
@@ -224,39 +233,38 @@ export const silks = gradual(function* (models, seed) {
     now.age = max(0, T_ - act.wound + 0.6);
 
     const v = w.movement.pose,
-      there = smooth(0.8, 4.2, T_),
-      tall = w.camera.aspect < 1 ? 1.1 : 1;
-    // The camera goes with the end of the ribbon to the place of the next figure.
-    if (there > 0) {
-      stand.x = mix(last.name ? -apart : -2, heart.x, there);
-      stand.y = mix(left.y, heart.y, there);
-      scenes[now.name].view.forEach((x, i) => (view[i] = mix(seen[i], x, there)));
-      stand.r = mix(left.r, figure.radius, there) + 0.5 * sin(3.14159 * there);
-    }
-    const near = smooth(7, 13, T_) * (figure.close ? 0.7 : 0.35),
-      far = (4.7 + 1.95 * stand.r - near - 0.3 * v[6]) * tall * view[1],
-      past = stand.x + (tall > 1 ? 0 : view[0]),
-      sway = live * (0.16 * sin(0.17 * w.time + 3 * design[8]) + 0.06 * v[4]) + 0.1 * wind;
-    const flown =
-      now.name === 'pegasus' ? smooth(9, 13, T_) : last.name === 'pegasus' ? smooth(3, 0.5, T_) : 0;
-    u.flown.value = flown;
+      // The camera goes with the end of the ribbon, and halfway it stands back and waits: we
+      // see the one figure run out as the other fills.
+      there = 0.5 * smooth(0.2, 2.1, T_) + 0.5 * smooth(4.5, 6.8, T_),
+      flat = w.camera.aspect < 1,
+      both = last.name && !flat ? (still ? 0.4 : 1) * smooth(0.2, 2, T_) * smooth(6.7, 4.3, T_) : 0;
+    stand.x = mix(last.name ? -apart : -2, heart.x, there);
+    stand.y = mix(mix(left.y, heart.y, there), 2.7, both);
+    stand.r = mix(left.r, figure.radius, there);
+    scenes[now.name].view.forEach((x, i) => (view[i] = mix(seen[i], x, there)));
+    const [past_, close, high, round] = view.map((x, i) => mix(x, i === 1 ? 1 : 0, both)),
+      near = 0.35 * smooth(6, 11, T_),
+      far = (4.7 + 1.95 * stand.r - near - 0.3 * v[6]) * (flat ? 1.1 : 1) * close + 5.4 * both,
+      past = stand.x + (flat ? 0 : past_),
+      sway = round + live * (0.13 * sin(0.17 * w.time + 3 * design[8]) + 0.05 * v[4]) + 0.06 * wind;
+    u.flown.value =
+      now.name === 'pegasus' ? smooth(8, 11, T_) : last.name === 'pegasus' ? smooth(3, 0.5, T_) : 0;
     const aim = [past, stand.y - 0.15, 0],
-      seat = [past + far * sin(sway), stand.y - 0.25 + live * 0.4 * sin(0.13 * w.time + design[9]), far];
+      seat = [
+        past + far * sin(sway),
+        max(0.7, stand.y - 0.25 + high + live * 0.3 * sin(0.13 * w.time + design[9])),
+        far * cos(sway),
+      ];
     const dt = before < 0 ? 1 : clamp(t - before, 0, 0.2),
       k = before < 0 ? 1 : -expm1(-dt * 2.2);
     before = t;
     eye.lerp(new T.Vector3(...seat), k);
     look.lerp(new T.Vector3(...aim), k);
+    panned = mix(panned, there, k);
     w.view(eye.toArray(), look.toArray(), 34, 1.2);
-    // The sun keeps its distance.
-    u.disc.value.set(
-      mix(eye.x, look.x, (eye.z + 15) / eye.z) + 0.5 * wind,
-      3.9 + 0.9 * flown + view[3],
-      (4.6 + 0.08 * lit + 0.6 * flown) * view[4],
-      view[2],
-    );
-    scenery.set(last.name, now.name, T_, beat);
-    u.foot.value.set(mix(-apart, 0, smooth(3, 7, T_)), 0, stand.r, last.name || T_ > 5 ? 1 : 0);
+    const middle = mix(eye.x, look.x, (eye.z + 15) / eye.z);
+    scenery.set(last.name, now.name, panned, beat, middle, count);
+    u.foot.value.set(mix(-apart, 0, smooth(2.5, 6, T_)), 0, stand.r, last.name || T_ > 5 ? 1 : 0);
   });
 
   scatter(
@@ -264,13 +272,13 @@ export const silks = gradual(function* (models, seed) {
     160,
     /* glsl */ `
     float k=fract(id*.61803+.012*swift*(1.+.5*B.x));
-    p=vec3((fract(id*.7548)-.5)*17.+disc.x+.5*A.x*sin(.3*swift+id),mix(0.,6.,k),mix(-6.,3.,fract(id*.5698)));
+    p=vec3((fract(id*.7548)-.5)*17.+pan.x+.5*A.x*sin(.3*swift+id),mix(0.,6.,k),mix(-6.,3.,fract(id*.5698)));
     size=.012+.016*sq(fract(id*.317));
     paint=airs[2];
     size*=1.+flown;
     alpha=(.1+.5*glintHit.z+.6*flown)*sin(pi*k)*(.6+.4*sin(id+swift));
   `,
-    { points: true, order: 9, code: 'uniform vec4 disc;uniform float flown;uniform vec3 airs[3];' },
+    { points: true, order: 9, code: 'uniform vec3 pan;uniform float flown;uniform vec3 airs[3];' },
   );
   const { dispose } = w;
   w.dispose = () => {

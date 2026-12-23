@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { beat } from '../tools/music.mjs';
 import { models } from './load.mjs';
 import { Wave, armOf, reach, strands } from '../src/radio/pendulum-wave.js';
 import { random } from '../src/random.js';
 import { silence } from '../src/audio.js';
+import { patience, stay } from '../src/radio/playlist.js';
 import { infer } from '../src/particle.js';
 import { programFor } from '../src/program.js';
 import { music } from '../src/holidays/calendar.js';
@@ -116,7 +117,7 @@ test('five complete shuffled cycles never repeat a family or replay a recent vis
         const row = playlist.current;
         assert.ok(!order.slice(-6).includes(row.name), row.name + ' repeated too soon');
         assert.notEqual(pieces[row.name][0], pieces[order.at(-1)]?.[0]);
-        assert.ok(row.length >= 27.5 && row.length <= 52.5);
+        assert.ok(row.length >= stay[0] && row.length <= stay[1]);
         assert.ok(row.fade >= 2.28 && row.fade <= 3.16);
         assert.ok(!seeds.has(row.seed));
         seeds.add(row.seed);
@@ -634,4 +635,37 @@ test('wax flows keep their identity between frames and use the supplied particle
       }
     }
   }
+});
+
+test('a scene is not left in the middle of its set piece', () => {
+  const playlist = list(77);
+  const row = playlist.current;
+  playlist.advance(row.length - 4);
+  assert.ok(!playlist.advance(row.length + 10, silence, true, true));
+  assert.equal(playlist.current, row);
+  assert.ok(playlist.advance(row.length + 10.1, silence, true, false));
+  // It cannot keep the gallery waiting for good, nor against a wish to move on.
+  const next = playlist.current;
+  playlist.advance(playlist.time + next.fade + 0.1);
+  playlist.skip();
+  playlist.advance(playlist.time + 0.1, silence, false, true);
+  assert.ok(playlist.advance(playlist.time + 0.1, silence, true, true));
+  const last = playlist.current;
+  playlist.advance(playlist.time + last.length - 4, silence, true, true);
+  playlist.advance(playlist.time + 0.1, silence, true, true);
+  assert.ok(playlist.advance(playlist.time + patience + 5, silence, true, true));
+});
+
+test('every set piece is due within a visit', () => {
+  const folder = new URL('../src/radio/', import.meta.url);
+  let found = 0;
+  for (const file of readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('.js'))) {
+    const source = readFileSync(new URL(file, folder), 'utf8');
+    for (const [, options] of source.matchAll(/= omens\(w(?:,\s*\{(.*?)\})?,?\s*\)/gs)) {
+      found++;
+      const first = options?.match(/first: (?:seed % \d \? \d+ : )?(-?\d+)/)?.[1] ?? 9;
+      assert.ok(first <= 50, file + ' waits ' + first + ' s');
+    }
+  }
+  assert.ok(found > 40, String(found));
 });

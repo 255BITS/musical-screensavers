@@ -7,7 +7,6 @@ import { omens } from '../dream.js';
 import { Flock, herd } from './cumulus-flock.js';
 import { vapor } from './cumulus-vapor.js';
 import { hill, slope } from './cumulus-hill.js';
-import { eyeAt, head } from './cumulus-head.js';
 import { solids } from './cumulus-solids.js';
 import { landscape } from './cumulus-land.js';
 import { meadow } from './cumulus-meadow.js';
@@ -25,7 +24,6 @@ export const cumulus = gradual(function* (models, seed) {
   w.palette([0x2f7bff, 0xff4a3d, 0xffc22e], [0x4a5cff, 0xff7a1c, 0x14c7b4], [0x1f9bff, 0xf03a7a, 0xffd94a]);
   // The side of the sun. The hill climbs to the other one.
   const hand = design[3] + 0.4 * (rng() - 0.5) > 0 ? 1 : -1;
-  const omen = omens(w, { rest: 58, first: 30, rise: 4.6, hold: 14, fall: 3.4 });
   const vec = () => uniform(new T.Vector4());
   Object.assign(u, {
     frame: vec(),
@@ -40,7 +38,9 @@ export const cumulus = gradual(function* (models, seed) {
     thump: uniform(new T.Vector4(0, 0, 9, 0)),
     haze: uniform(0.4),
     night: uniform(0),
-    eyes: uniform([new T.Vector4(), new T.Vector4()]),
+    eyes: uniform([vec().value, vec().value]),
+    lids: uniform([vec().value, vec().value]),
+    nostrils: uniform([vec().value, vec().value]),
   });
   const day = daylight(),
     tints = day(0);
@@ -61,15 +61,20 @@ export const cumulus = gradual(function* (models, seed) {
   landscape(w);
   hill(w, hand);
   yield;
-  meadow(w);
-  const heap = vapor(w, flock.seat, flock.trait, flock.lay);
+  yield* meadow(w);
+  vapor(w, flock.seat, flock.trait, flock.lay);
   yield;
-  // It reads the texture that the vapor has made.
-  const bust = yield* head(w);
-  heap.add(bust);
+  const parts = yield* solids(w, herd, 8 * herd);
   yield;
-  const parts = solids(w, herd, 8 * herd);
-  yield;
+  const omen = omens(w, {
+    rest: 58,
+    first: 30,
+    rise: 6.5,
+    hold: 14.5,
+    fall: 3.2,
+    // Not while they are still coming down from the last one.
+    ready: () => !flock.beasts.some((b) => b.mode === 'fall'),
+  });
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const story = tale(w, { flock, ground: slope(hand, u.salt.value), hand, still, omen });
 
@@ -79,8 +84,9 @@ export const cumulus = gradual(function* (models, seed) {
     tint = new T.Color(),
     p = new T.Vector3();
   const put = (b, x, y, z) => p.set(x, y, z).applyMatrix4(base).toArray();
-  const legs = (b, t) => {
-    const show = 1 - smooth(0.34, 0.72, b.k),
+  const legs = (b) => {
+    const show = (1 - 0.35 * smooth(0.2, 0.62, b.k)) * (b.k < 0.78 && b.bare > 0 ? 1 : 0),
+      deep = 1 - 0.75 * smooth(0.12, 0.4, b.k),
       n = 8 * b.i;
     for (let i = 0; i < 4; i++) {
       if (show <= 0.01) {
@@ -92,7 +98,7 @@ export const cumulus = gradual(function* (models, seed) {
         side = i % 2 ? 1 : -1,
         swing = b.run * Math.sin(b.steps + (i % 2 ? 2.2 : 0) + (fore > 0 ? 0 : 1.7)),
         free = smooth(0.02, 0.2, b.k + 0.3 * b.run);
-      const hip = [0.23 * fore, -0.16, 0.115 * side],
+      const hip = [0.23 * fore, -0.16, 0.115 * side * deep],
         a = 0.75 * swing + 0.12 * free * fore,
         fold = free * (0.35 + 0.4 * Math.max(0, -swing)),
         l = 0.21 * show;
@@ -103,7 +109,11 @@ export const cumulus = gradual(function* (models, seed) {
       parts.reach(parts.legs, n + 2 * i + 1, at, put(b, ...foot), 0.031 * b.size * show);
     }
   };
-  for (let i = 0; i < 8 * herd; i++) parts.legs.setColorAt(i, tint.setRGB(...soot));
+  for (const { i, breed } of flock.beasts) {
+    parts.heads.setColorAt(i, tint.setRGB(...breed.hue));
+    for (let k = 0; k < 8; k++)
+      parts.legs.setColorAt(8 * i + k, tint.setRGB(...breed.hue.map((x, j) => 0.9 * x * soot[j])));
+  }
   for (let i = 0; i < 11; i++) parts.paws.setColorAt(i, tint.setRGB(...(i % 2 && i < 8 ? wool : soot)));
 
   const collie = () => {
@@ -150,6 +160,14 @@ export const cumulus = gradual(function* (models, seed) {
     for (const mesh of [parts.body, parts.muzzle, parts.paws]) mesh.instanceMatrix.needsUpdate = true;
   };
 
+  // Where a place in the world is on the picture, and how large things look there.
+  const seen = (v) => {
+    const { camera } = w,
+      zoom = camera.projectionMatrix.elements[5];
+    eye.fromArray(v).applyMatrix4(camera.matrixWorldInverse);
+    const d = Math.max(0.1, -eye.z);
+    return [(eye.x * zoom) / d, (eye.y * zoom) / d, zoom / d];
+  };
   const from = 30 + 16 * rng(),
     eye = new T.Vector3(),
     front = new T.Vector3();
@@ -197,48 +215,82 @@ export const cumulus = gradual(function* (models, seed) {
         .makeTranslation(...at)
         .multiply(m.makeRotationY(b.turned))
         .multiply(m.makeScale(size, size, size));
-      legs(b, t);
+      legs(b);
+      const mist = Math.max(smooth(0.12, 0.78, b.k), 1 - b.bare);
+      for (const [mesh, count] of [
+        [parts.heads, 1],
+        [parts.horns, 1],
+        [parts.legs, 8],
+      ])
+        mesh.geometry.attributes.mist.array.fill(mist, count * b.i, count * (b.i + 1));
       const { at: held, pitch, turn, size: grown } = b.face;
-      if (grown <= 0.02) parts.hide(parts.heads, b.i);
+      // A lamb has a large head for its size.
+      const full = (b.breed.big < 0.7 ? 1.32 : 1.12) * grown * (b.bare > 0 ? 1 : 0);
+      parts.hide(parts.horns, b.i);
+      if (full <= 0.02) parts.hide(parts.heads, b.i);
       else {
         base
           .multiply(m.makeTranslation(...held))
           .multiply(m.makeRotationY(turn))
           .multiply(m.makeRotationZ(pitch))
-          .multiply(m.makeScale(1.12 * grown, 1.12 * grown, 1.12 * grown));
+          .multiply(m.makeScale(full, full, full));
         parts.heads.setMatrixAt(b.i, base);
+        if (b.breed.horns) parts.horns.setMatrixAt(b.i, base);
       }
     }
-    parts.heads.instanceMatrix.needsUpdate = parts.legs.instanceMatrix.needsUpdate = true;
+    for (const mesh of [parts.heads, parts.horns, parts.legs])
+      mesh.geometry.attributes.mist.needsUpdate = true;
+    parts.horns.instanceMatrix.needsUpdate =
+      parts.heads.instanceMatrix.needsUpdate =
+      parts.legs.instanceMatrix.needsUpdate =
+        true;
     collie();
 
     // What the shader of the clouds has to know on the picture.
-    const { camera } = w,
-      zoom = camera.projectionMatrix.elements[5];
-    const seen = (v) => {
-      eye.fromArray(v).applyMatrix4(camera.matrixWorldInverse);
-      const d = Math.max(0.1, -eye.z);
-      return [(eye.x * zoom) / d, (eye.y * zoom) / d, zoom / d];
-    };
     const bolt = story.flash,
       [bx, by] = seen(bolt);
     u.flash.value.set(bx, by, 0, bolt[3]);
-    const { giant } = flock,
-      wink = Math.abs(((0.21 * t) % 1) - 0.5) < 0.016 ? 0.08 : 1 - 0.3 * giant.low;
-    bust.wear(flock, t, wink);
-    [-1, 1].forEach((side, i) => {
-      const [x, y, z] = eyeAt,
-        socket = flock.crown(x, y, z * side),
-        inner = flock.crown(x - 0.03, y, 0);
-      socket[2] += 0.32 * giant.size;
-      inner[2] += 0.32 * giant.size;
-      const facing = front.fromArray(socket).sub(eye.fromArray(inner)).normalize().z,
-        clear = smooth(0.75, 1, giant.made) * smooth(0.05, 0.35, facing);
-      if (clear <= 0) return u.eyes.value[i].set(9, 9, 0, 1);
-      const [ex, ey, near] = seen(socket);
-      u.eyes.value[i].set(ex, ey, 0.029 * giant.size * near * clear, wink);
-    });
+    look(t);
   });
+  // The eyes and the nose of the giant, as they lie on the picture.
+  const look = (t) => {
+    const { giant } = flock,
+      made = smooth(0.8, 0.97, giant.made),
+      blink = Math.abs(((0.19 * t) % 1) - 0.5) < 0.016 ? 0 : 1,
+      open = (0.76 - 0.2 * giant.low + 0.08 * giant.near) * blink * (1 - smooth(0.25, 0.8, giant.back));
+    const [ax, ay] = seen(giant.crown(-0.02, 0.03, 0.09)),
+      [bx, by] = seen(giant.crown(-0.02, 0.03, -0.09));
+    const [nx, ny] = seen(giant.crown(0.2, -0.06, 0)),
+      [hx, hy] = seen(giant.crown(0, 0.03, 0));
+    [-1, 1].forEach((side, i) => {
+      const facing = (x, y, z, inner) => {
+        const out = giant.crown(x, y, z * side),
+          root = giant.crown(...inner);
+        return front.fromArray(out).sub(eye.fromArray(root)).normalize().z;
+      };
+      const [x, y, near] = seen(giant.crown(0.076, 0.022, 0.08 * side)),
+        turned = facing(0.076, 0.022, 0.08, [0.04, 0.022, 0]),
+        clear = made * smooth(0, 0.3, turned);
+      if (clear <= 0) u.eyes.value[i].set(9, 9, 0, 1);
+      else u.eyes.value[i].set(x, y, 0.035 * giant.size * near * clear, open);
+      // Seen from the side the line of the face tilts it, from the front the line of the ears.
+      const flat =
+          Math.hypot(ax - bx, ay - by) / (Math.hypot(nx - hx, ny - hy) + Math.hypot(ax - bx, ay - by) + 1e-5),
+        way = nx > hx ? 1 : -1,
+        slant = Math.atan2(ny - hy, Math.abs(nx - hx) + 1e-5) * way * 0.35,
+        level = Math.atan((ay - by) / (ax - bx || 1e-5));
+      // The outer corners hang a little, which makes it gentle.
+      const a = mix(slant, level - 0.2 * Math.sign(ax - bx) * side, smooth(0.4, 0.8, flat));
+      u.lids.value[i].set(Math.cos(a), Math.sin(a), mix(0.62, 1, smooth(0.1, 0.75, turned)), side);
+      const [sx, sy, close] = seen(giant.crown(0.226, -0.088, 0.013 * side));
+      u.nostrils.value[i].set(
+        sx,
+        sy,
+        0.011 * giant.size * close,
+        made * smooth(-0.1, 0.4, facing(0.226, -0.094, 0.022, [0.19, -0.104, 0])),
+      );
+    });
+  };
   const slopeAt = slope(hand, u.salt.value);
   // The sun, or later the moon.
   w.hero = () => {

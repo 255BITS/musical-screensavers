@@ -213,7 +213,7 @@ export class Path {
     }
   }
   // Through the air along points, from the hem it has now to one it should have at the end.
-  fly(points, n, { end = null, wide = 0.15, twists = 1, tones = null, loose = () => 1 } = {}) {
+  fly(points, n, { end = null, wide = 0.15, twists = 1, tones = null, open = 0.18, loose = () => 1 } = {}) {
     const at = [],
       from = this.at.at(-1),
       first = this.wide.at(-1) ?? [0, wide, 0],
@@ -238,7 +238,7 @@ export class Path {
         t = way(i),
         b = cross(t, hems[i]),
         turn = last * smooth(0.25, 1, s) + twists * TAU * smooth(0.08, 0.92, s),
-        size = mix(mix(a, wide, smooth(0, 0.18, s)), z, end ? smooth(0.82, 1, s) : 0);
+        size = mix(mix(a, wide, smooth(0, open, s)), z, end ? smooth(0.82, 1, s) : 0);
       if (tones) this.tint = tones(s);
       this.push(
         at[i],
@@ -267,7 +267,7 @@ export const lengthOf = (a, b) => hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 export const apart = 9.6,
   leads = 230,
   left = 64,
-  act = { fly: 2.2, drawn: 4.9, wound: 7.8, early: 13, late: 15.5 };
+  act = { fly: 2, drawn: 4.6, wound: 6.8, early: 10.8, late: 13 };
 export function flight(from, to) {
   const path = new Path(),
     [x, y, z] = from ? from.end : [2.2, 3.4, 0.6],
@@ -287,7 +287,7 @@ export function flight(from, to) {
   path.fly(
     [
       [x0 + 0.5 * on[0], y + 0.5 * on[1], z + 0.5 * on[2]],
-      [mix(x0, -4, 0.45), y + 0.5, z + 0.5],
+      [mix(x0, -4, 0.42), y + 0.3, z + 0.5],
       [mix(x0, -4, 0.75), mix(y, 4.4, 0.6), 1.1],
       [-3.1, 3.2, 1.5],
       [-3.3, 1.9, 1.3],
@@ -305,7 +305,7 @@ export function flight(from, to) {
     {
       end: to.path.wide[0],
       wide: 0.19,
-      twists: 1.5,
+      twists: from?.twists ?? 1.5,
       tones: (s) => tint.map((v, i) => mix(v, goal[i], smooth(0.15, 0.85, s))),
       loose: (s) => mix(free, 1, smooth(0, 0.2, s)) * (1 - smooth(0.55, 0.8, s)),
     },
@@ -317,17 +317,26 @@ export function reach(age, many) {
   const out = leads * clamp(age / act.fly) ** 1.25,
     k = clamp((age - act.fly) / (act.drawn - act.fly));
   return [
-    (leads - left) * smooth(7, 9.6, age),
+    (leads - left) * smooth(6.2, 8.6, age),
     age < act.fly ? out : leads + (many - 1) * mix(k, smooth(0, 1, k), 0.4),
   ];
 }
 export function leave(age, many) {
-  const k = clamp((age - 1.4) / 5.4) ** 1.3;
+  const k = clamp((age - 1.4) / 4.8) ** 1.2;
   return leads - left + (many + left) * mix(k, k * k * (3 - 2 * k), 0.7);
+}
+// Nobody shall see half a face: the end of the ribbon hurries over it. quick is where it
+// lies in the path, x how far the end would be without it.
+export function hurried(x, { path: { size }, quick }) {
+  if (!quick || x <= 0) return x;
+  const [a, b] = quick,
+    spare = 0.88 * (b - a),
+    s = (x * (size - spare)) / size;
+  return s < a ? s : s < b - spare ? a + (s - a) / 0.12 : s + spare;
 }
 // It draws a figure as a thin line and grows broad behind its end. It is broad up to this
 // step, in parts of the figure, and grows over `slow` of it.
 export const slow = 0.8;
 // The one it leaves is a thin line again before it goes.
-export const thin = (age) => -slow + (1 + slow) * smooth(0.3, 3.4, age);
+export const thin = (age) => -slow + (1 + slow) * smooth(1.8, 5, age);
 export const swell = (age) => (1 + slow) * clamp((age - act.fly) / (act.wound - act.fly));

@@ -43,12 +43,12 @@ const puffVertex = /* glsl */ `
   ${stageGLSL}
   in vec4 seat;    // place and radius
   in vec4 trait;   // seed, how dark, on the hill or in the sky, how loose
-  in vec3 lay;     // how far in front of its body, size of the body, how much there is of it
+  in vec4 lay;     // how far in front of its body, size of the body, how much of it, how curly
   uniform vec4 thump;
   varying vec2 st;
   varying vec2 grain;
   varying vec4 kind;   // dark, hill, loose, weight
-  varying vec3 depth;
+  varying vec4 depth;
   void main(){
     int id=gl_InstanceID;
     vec4 a=texelFetch(neuralA,fieldCell(field1,id&2047),0);
@@ -62,8 +62,8 @@ const puffVertex = /* glsl */ `
     st=position.xy;
     grain=vec2(fract(trait.x*17.3),fract(trait.x*61.7))+.009*swift*loose*vec2(.6+a.z,b.y);
     vec4 eye=viewMatrix*vec4(p,1.);
-    kind=vec4(trait.yz,loose,exp(5.*lay.x+.5*(p.z+8.)));
-    depth=vec3(p.z+8.,r/max(.01,lay.y),lay.z);
+    kind=vec4(trait.yz,loose,exp(5.*lay.x+.5*min(1.5,p.z+8.)));
+    depth=vec4(p.z+8.,r/max(.01,lay.y),lay.zw);
     eye.xy+=position.xy*r*mix(1.18,1.5,loose);
     gl_Position=r<.004?vec4(9.,9.,0.,1.):projectionMatrix*eye;
   }
@@ -74,7 +74,7 @@ const puffFragment = /* glsl */ `
   varying vec2 st;
   varying vec2 grain;
   varying vec4 kind;
-  varying vec3 depth;
+  varying vec4 depth;
   void main(){
     float loose=kind.z;
     vec2 p=st*mix(1.18,1.5,loose);
@@ -82,13 +82,21 @@ const puffFragment = /* glsl */ `
     vec4 n=texture(crumpled,grain+p*.105);
     float f=texture(crumpled,grain.yx+p*(.16+.16*loose)).g;
     float skin=(n.r-.6)*1.1+(f-.6)*.35;
+    vec2 roll=vec2(0.);
+    if(depth.w>.02){
+      // A lock of wool winds up like a snail.
+      float r=sqrt(d)+.001,a=atan(p.y,p.x)*(grain.x>.5?1.:-1.)-7.5*r+6.3*grain.y;
+      float on=depth.w*smoothstep(.05,.4,r)*smoothstep(1.25,.7,r);
+      skin+=.3*on*cos(a);
+      roll=-.7*on*sin(a)*p/r;
+    }
     float lump=1.-d*mix(1.,.74,loose)+skin*mix(.7,.95,loose);
     lump*=1.-smoothstep(1.,mix(1.39,2.25,loose),d);
     if(lump<=0.)discard;
     float up=sqrt(min(1.4,lump));
     float thick=mix(smoothstep(0.,.42,lump)*1.35,lump*lump*1.25,loose);
     thick*=depth.z;
-    vec3 way=normalize(vec3(p,.55+up));
+    vec3 way=normalize(vec3(p+roll,.55+up));
     float weight=thick*kind.w*exp(4.*up*depth.y);
     gl_FragColor=vec4(way.xy*weight,weight*kind.x,weight);
     bulk=vec4(thick,weight*kind.y,weight*depth.x,weight*(.5+skin));
@@ -100,6 +108,10 @@ const shade = /* glsl */ `
   uniform vec4 frame,sunAt,flash;
   uniform vec3 sunTint,skyTint,groundTint,hazeTint;
   uniform vec4 eyes[2];     // place on the picture, size, how open
+  uniform vec4 lids[2];     // how the head is tilted, how narrow the eye looks, its outer side
+  uniform vec4 nostrils[2]; // place on the picture, size, how much
+  uniform vec3 zenithTint,middleTint;
+  uniform float night;
   uniform float clock,haze,aspect;
   varying vec2 st;
   void main(){
@@ -120,7 +132,6 @@ const shade = /* glsl */ `
     float w=max(1e-5,n.w);
     vec2 way=n.xy/w;
     float dark=clamp(n.z/w,0.,2.),bump=m.w/w-.5,depth=m.z/w;
-    float ink=smoothstep(1.02,1.55,dark);
     float t=max(0.,m.x-.5*rim*(1.-fine.b)*(1.-.6*smoothstep(.3,1.6,m.x)));
     float a=1.-exp(-2.3*t);
     // Vapor hangs about it.
@@ -146,18 +157,48 @@ const shade = /* glsl */ `
     // The silver lining: thin at the rim, with the sun behind it.
     float thin=exp(-1.05*m.x)+.35*exp(-.55*body);
     c+=sunTint*thin*(.3+sunAt.w*1.1*glow)*(.35+.65*open);
+    // Farther in than the lining, the edges glow like a lampshade.
+    c+=sunTint*exp(-.3*body)*(.22+.5*glow)*(.4+.6*open);
     c*=1.+.5*bump;
-    vec3 storm=c*vec3(.2,.225,.3)*(.55+1.1*lit+.9*bump)+sunTint*thin*.4*(.25+glow);
+    vec3 storm=c*vec3(.2,.225,.3)*(.55+1.1*lit+.9*bump)+sunTint*thin*.8*(.4+glow);
     dark=min(1.,dark);
-    c=mix(mix(c,storm,dark),vec3(.02,.014,.03)+.03*skyTint,ink);
+    c=mix(c,storm,dark);
     // Lightning stays inside.
     float bolt=flash.w*exp(-5.*length(q-flash.xy-.5*wisp))*(.2+far.r)*smoothstep(.2,1.,dark);
     c+=vec3(.72,.8,1.25)*bolt*exp(-.12*body);
-    // A wet light in the eye.
+    float front=min(nostrils[0].w,nostrils[1].w);
+    if(front>.01){
+      // From the front a nose like a soft Y, and the corners of a smile.
+      vec2 d=(q-.5*(nostrils[0].xy+nostrils[1].xy))/nostrils[0].z+.3*wisp;
+      d=mat2(lids[0].x,-lids[0].y,lids[0].y,lids[0].x)*d;
+      float soft=.5*exp(-1.4*d.x*d.x)*smoothstep(-3.,-2.2,d.y)*smoothstep(.2,-.4,d.y);
+      soft+=.2*exp(-2.6*pow(d.y+3.1-.17*d.x*d.x,2.))*smoothstep(3.6,2.2,abs(d.x));
+      c*=1.-front*soft;
+    }
     for(int i=0;i<2;i++){
-      if(eyes[i].z<=0.)continue;
-      vec2 d=(q-eyes[i].xy)/eyes[i].z,g=d-vec2(.24*sign(sunAt.x-q.x),.3);
-      c+=ink*step(.35,eyes[i].w)*(sunTint*1.2*exp(-26.*dot(g,g))+skyTint*.14*exp(-5.*dot(d+vec2(0.,.35),d+vec2(0.,.35))));
+      vec4 n=nostrils[i];
+      if(n.w>0.){
+        vec2 d=(q-n.xy)/n.z+.25*wisp;
+        d=mat2(lids[0].x,-lids[0].y,lids[0].y,lids[0].x)*d;
+        c*=1.-.62*n.w*exp(-1.6*dot(d*vec2(1.,1.7),d*vec2(1.,1.7)));
+      }
+      vec4 e=eyes[i],l=lids[i];
+      if(e.z<=0.)continue;
+      // Its eyes are gaps in the cloud with the sky in them, stars and all.
+      vec2 d=mat2(l.x,-l.y,l.y,l.x)*(q-e.xy)/e.z+.1*wisp;
+      d.x/=l.z;
+      if(dot(d,d)>5.)continue;
+      float arch=sqrt(max(0.,1.-d.x*d.x)),px=3./(e.z*float(textureSize(bulk,0).y));
+      float low=-.82*arch,high=mix(low+.12,.95*arch,e.w);
+      float gap=smoothstep(-px,px,d.y-low)*smoothstep(px,-px,d.y-high)*step(abs(d.x),1.);
+      vec3 sky=mix(middleTint*.5,zenithTint*.16,smoothstep(-.95,.15,d.y));
+      vec2 g=d-vec2(.3*sign(sunAt.x-q.x),.36);
+      sky+=(sunTint*1.3+.3)*smoothstep(.3,.17,length(g))+(skyTint+.12)*.8*smoothstep(.17,.08,length(d-vec2(-.34*sign(sunAt.x-q.x),-.4)));
+      // The shade it lies in, then the sky, then the lashes.
+      c*=1.-.3*e.w*exp(-.9*dot(d,d));
+      c=mix(c,sky,gap);
+      float lash=smoothstep(.17+px,.17-px,abs(d.y-high-.05)+.12*abs(d.x))*smoothstep(1.12,.95,abs(d.x));
+      c=mix(c,vec3(.03,.025,.05)+.05*zenithTint,.9*lash);
     }
     float air=haze*smoothstep(-2.2,-7.5,depth);
     c=mix(c,hazeTint*.92,air);
@@ -231,7 +272,7 @@ export function vapor(w, seats, traits, lays) {
   const live = [
     ['seat', seats, 4],
     ['trait', traits, 4],
-    ['lay', lays, 3],
+    ['lay', lays, 4],
   ].map(([name, data, size]) => {
     const list = new T.InstancedBufferAttribute(data, size);
     list.setUsage(T.DynamicDrawUsage);
@@ -311,5 +352,4 @@ export function vapor(w, seats, traits, lays) {
       }
     dispose?.call(w);
   };
-  return passes.heap;
 }
