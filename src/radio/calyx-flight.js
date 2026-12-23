@@ -55,6 +55,9 @@ export class Bud {
     this.age = 9;
     this.times = this.kind = this.struck = 0;
     this.grand = this.seen = false;
+    // The kind of opening, the returns and grand: of the coming and the paid.
+    this.way = [0, 0, false];
+    this.next = [0, 0, false];
   }
   step(dt, f, rare) {
     this.was = this.shut;
@@ -65,7 +68,7 @@ export class Bud {
       if (this.shut > 0.2) {
         this.age = 0;
         this.power = Math.min(1, 1.15 * this.shut);
-        this.way = this.next;
+        for (let i = 0; i < 3; i++) this.way[i] = this.next[i];
       }
       this.seen = false;
     }
@@ -74,7 +77,9 @@ export class Bud {
       // Seen too late, it only stirs.
       if (!this.seen) this.weight = smooth(0.8, 2.4, f.until);
       this.seen = true;
-      this.next = [f.pick('garden', 3), f.times, f.grand];
+      this.next[0] = f.pick('garden', 3);
+      this.next[1] = f.times;
+      this.next[2] = f.grand;
       want = this.weight * smooth(5, 1.5, f.until);
     } else this.seen = false;
     // In a silence it holds its breath, half shut.
@@ -85,7 +90,7 @@ export class Bud {
   }
   // How far the petal at this seat and ring is flung open.
   flung(stay, ring) {
-    if (this.age > 7 || !this.way) return 0;
+    if (this.age > 7) return 0;
     const [kind, times] = this.way;
     const late = kind === 1 ? 0.06 * stay : kind === 2 ? 0.3 * (stay % 2) : 0;
     const a = this.age - late - 0.16 * (1 - ring);
@@ -330,14 +335,19 @@ export class Flight {
       const { shut } = this.bud,
         blown = this.bud.flung(0, 1);
       if (!want.home && !want.tip && !rare && shut + blown > 0) {
-        const [x, y, z] = want.at,
-          a = atan2(z, x),
-          near = 0.7 * shut;
-        want.at = [
-          mix(x, 2.8 * cos(a), near) * (1 + 0.45 * blown),
-          mix(y, 3.1 + 0.4 * sin(b.i), near) + 0.5 * blown,
-          mix(z, 2.8 * sin(a), near) * (1 + 0.45 * blown),
-        ];
+        const at = want.at,
+          a = atan2(at[2], at[0]),
+          near = 0.9 * shut,
+          wide = 1 + 0.45 * blown;
+        // A wide ring on the far side, so that none of them hides the flower.
+        const cx = camera.position.x,
+          cz = camera.position.z,
+          far = Math.hypot(cx, cz) || 1,
+          front = (cos(a) * cx + sin(a) * cz) / far,
+          back = front + Math.abs(front);
+        at[0] = mix(at[0], 4.4 * (cos(a) - (back * cx) / far), near) * wide;
+        at[1] = mix(at[1], 3.3 + 0.4 * sin(b.i), near) + 0.5 * blown;
+        at[2] = mix(at[2], 4.4 * (sin(a) - (back * cz) / far), near) * wide;
       }
       if (want.tip) {
         // Bring the end of the beak there, not the middle of the bird.
@@ -421,7 +431,7 @@ export class Flight {
         const shut = mix(this.bud.was, this.bud.shut, f),
           open_ = this.bud.flung(stay, ring);
         fold = mix(fold, mix(0.5, 1.45, ring), shut);
-        bend = mix(bend, mix(1.45, 0.35, ring), shut);
+        bend = mix(bend, mix(1.6, 0.75, ring), shut);
         // The whole bud tips to one side of the picture.
         fold -= 0.4 * shut * cos(seat - az - PI / 2);
         fold = mix(fold, mix(-0.12, 0.62, ring), open_);

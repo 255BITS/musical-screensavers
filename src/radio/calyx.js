@@ -151,7 +151,8 @@ export const garden = gradual(function* (models, seed) {
     const { bud } = flight,
       shut = mix(bud.was, bud.shut, f),
       flung = bud.flung(0, 1),
-      [, times = 0, grand = false] = bud.way ?? [];
+      times = bud.way[1],
+      grand = bud.way[2];
     u.bud_.value.set(shut, flung, 1.2 + 4.6 * bud.age, bud.power * smooth(0, 0.1, bud.age) * Math.exp(-0.55 * bud.age));
     // The greatest moment sends a shaft of light out between every two petals.
     if (grand) for (let j = 0; j < each; j++) u.gaps.value[j] = Math.max(u.gaps.value[j], 0.9 * flung);
