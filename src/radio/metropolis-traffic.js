@@ -11,18 +11,19 @@ export const deck = { z: 76, y: 2.3 };
 // spot and the heading of a car: 1 is to the right, or into the town.
 const trafficGLSL = /* glsl */ `
   uniform float drive;
+  uniform float rush; // Seconds the cars are ahead since the light came back
   const float bridge=${bridge}.;
   vec4 place(float car){
     if(car<bridge){
       float lane=mod(car,2.),dir=1.-2.*lane;
       float pace=lane<.5?7.4:6.2;
-      float x=mod(car*17.7+salt+dir*pace*swift,130.)-65.;
+      float x=mod(car*17.7+salt+dir*pace*(swift+rush),130.)-65.;
       return vec4(x,${deck.y.toFixed(1)}+.03,${deck.z.toFixed(1)}+(lane<.5?1.7:-1.5),dir);
     }
     float k=car-bridge,lane=mod(k,2.),dir=1.-2.*lane;
     float row=floor(k/2.);
     // Those who go our way are a little slower, the others come towards us.
-    float z=dir>0.?-mod(row*19.+7.*swift,152.)-14.:mod(row*19.+5.4*swift,152.)-166.;
+    float z=dir>0.?-mod(row*19.+7.*(swift+rush),152.)-14.:mod(row*19.+5.4*(swift+rush),152.)-166.;
     float width=lane<.5?1.72:-1.78;
     return vec4(width,.02,z,dir);
   }

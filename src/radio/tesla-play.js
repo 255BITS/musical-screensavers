@@ -56,7 +56,9 @@ export class Play {
     this.glance = [0, 0];
     this.gaze = [0, 0];
     this.look = [0, 0];
-    this.wink = 0;
+    this.wink = this.awe = 0;
+    // What the cat was about when it stepped out of the lightning's way.
+    this.aside = { on: false, x: 0, goal: null, stiff: 0, face: 1 };
     this.shut = 0;
     this.nextWink = 3;
     this.burst = { age: 9, power: 0 };
@@ -445,6 +447,44 @@ export class Play {
     yield* this.great();
     yield* this.acts();
   }
+  // Out of the way of what is coming: it trots to the middle and sits under
+  // the arch. Afterwards it goes back and takes up what it was doing, which
+  // waits meanwhile. False when there is nothing to wait for.
+  makeWay(dt) {
+    const { cat, wire, aside } = this;
+    const want =
+      this.awe > 0.15 &&
+      this.perch === null &&
+      this.giant < 0.05 &&
+      this.seen > 0.9 &&
+      wire.gap < 0.01 &&
+      wire.ball.on < 0.05;
+    if (this.air || !(want || aside.on)) return false;
+    if (!aside.on) {
+      Object.assign(aside, { on: true, x: this.x, goal: cat.goal, stiff: cat.stiff, face: cat.face });
+      cat.paw = null;
+    }
+    const d = (want ? 0 : aside.x) - this.x;
+    if (Math.abs(d) > 0.06) {
+      cat.goal = poses.walk;
+      cat.stiff = 10;
+      cat.face = sign(d);
+      if (Math.cos(cat.yaw) * cat.face > 0.5) {
+        const step = clamp(d, -2 * dt, 2 * dt);
+        this.x += step;
+        this.moved += step;
+      }
+    } else if (want) {
+      cat.goal = poses.sit;
+      cat.stiff = 7;
+    } else {
+      cat.goal = aside.goal;
+      cat.stiff = aside.stiff;
+      cat.face = aside.face;
+      aside.on = false;
+    }
+    return true;
+  }
   step(dt, air, punch) {
     const { cat, wire, goal, rate, omen } = this;
     this.time += dt;
@@ -460,8 +500,9 @@ export class Play {
       this.met = omen.value.z;
       this.reset();
       this.scene = this.interrupted();
+      this.aside.on = false;
     }
-    this.scene.next();
+    if (!this.makeWay(dt)) this.scene.next();
     if (this.hit > 0.5) this.strike();
     this.rested += dt;
     this.rest += dt;
@@ -487,7 +528,9 @@ export class Play {
     wire.sag[1] += (heavy - wire.sag[1]) * -Math.expm1(-9 * dt);
     wire.step(dt, this.hit);
     // The eyes find what the cat is thinking about, and shut now and then.
-    for (let i = 0; i < 2; i++) this.gaze[i] += (this.look[i] - this.gaze[i]) * -Math.expm1(-7 * dt);
+    // While charge gathers overhead, both cats look up at it.
+    for (let i = 0; i < 2; i++)
+      this.gaze[i] += (mix(this.look[i], i, this.awe) - this.gaze[i]) * -Math.expm1(-7 * dt);
     // The great one looks at the paw, or else at the small cat.
     const [sx, sy] = this.watch ?? [this.x, this.y];
     const wish = [sx, clamp((sy - 0.9) / 1.6, -1, 1)];

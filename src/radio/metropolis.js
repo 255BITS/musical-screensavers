@@ -7,8 +7,9 @@ import { gradual } from '../gradual.js';
 import { clamp, mix, random, shuffled, smooth } from '../random.js';
 import { uniform, color } from '../world.js';
 import { pictures } from './metropolis-faces.js';
-import { lamps, signs, town, townGLSL } from './metropolis-town.js';
+import { lamps, signs, street, town, townGLSL } from './metropolis-town.js';
 import { causeway, traffic } from './metropolis-traffic.js';
+import { horizon } from './foresight.js';
 
 // A town at night, seen across the harbor. Its lit windows are the dots of a
 // picture: a face as wide as a district wakes up, blinks and watches the cars.
@@ -41,6 +42,11 @@ export const metropolis = gradual(function* (models, seed) {
     night: uniform(color(0x04060f)),
     moonAt: uniform(new T.Vector3()),
     murk: uniform(0),
+    power: uniform(new T.Vector4(0, -1, 0, 0)),
+    hub: uniform(new T.Vector3(0, -15, 0)),
+    echo: uniform(0),
+    rush: uniform(0),
+    beam: uniform(new T.Vector4()),
   });
   const show = yield* pictures(w);
   yield;
@@ -96,6 +102,12 @@ class Stage {
     this.pupil = 3;
     this.wings = 0;
     this.lastAge = 0;
+    // The blackout: how far it has closed in, seconds since the light came
+    // back, how strong that was, and what it takes from the moment.
+    this.dark = this.rush = this.woke = this.mode = this.side2 = this.gold = 0;
+    this.wave = Infinity;
+    this.blow = this.echo = this.fill = this.linger = 0;
+    this.struck = null;
     w.simulations.push((dt) => this.step(dt));
     const { moonAt } = w.uniforms;
     moonAt.value.set(0.4 * this.side + 0.05 * v[8], 0.33 + 0.03 * v[5], -1);
@@ -104,14 +116,54 @@ class Stage {
   get act() {
     return this.program[this.part];
   }
+  // Before a big moment the town goes dark around one last house, which fills
+  // with light. On the moment that light runs out through every street.
+  blackout(dt) {
+    const f = this.w.foresight,
+      flying = this.omen.value.y >= 0;
+    this.struck ??= f.struck;
+    if (f.struck !== this.struck) {
+      this.struck = f.struck;
+      this.release(clamp(f.force, 0.6, 1.5) * (0.35 + 0.65 * Math.min(1, 1.6 * this.dark)), f.times > 0, f.landedGrand);
+    } else if (f.pause[2] > this.woke + 0.3 && this.wave > 1.8 && this.dark > 0.2)
+      this.release(0.7 * f.pause[2], false, false);
+    this.woke = f.pause[2];
+    const soon = f.until < horizon ? smooth(horizon, 0.8, f.until) * Math.min(1, f.force) : 0;
+    const quiet = 0.85 * Math.max(f.pause[0], f.pause[1]);
+    const goal = flying ? 0 : Math.max(soon, quiet);
+    if (this.dark < 0.02 && goal > 0 && this.wave > 1.7) {
+      this.mode = f.pick('metropolis', 3);
+      this.side2 = f.pick('metropolis:ear', 2) ? 1 : -1;
+    }
+    // The last house fills in step with the time that is left.
+    const fill = f.until < horizon ? smooth(horizon - 0.3, 0.15, f.until) : 0;
+    this.fill += this.wave < 1 ? 0 : clamp(fill - this.fill, -0.9 * dt, 0.8 * dt);
+    this.wave += dt;
+    // The dark stays until the returning light has covered it.
+    if (this.wave > 1.7 && this.wave - dt <= 1.7) this.dark = 0;
+    else if (this.wave > 1.7) this.dark += clamp(goal - this.dark, -0.9 * dt, 0.6 * dt);
+    this.rush += dt * (this.wave < 8 ? 3.5 * this.blow * Math.exp(-0.7 * this.wave) * (f.calm ? 0.3 : 1) : 0);
+  }
+  release(blow, again, grand) {
+    this.wave = 0;
+    this.blow = blow;
+    this.echo = +(again || grand);
+    this.gold = +grand;
+  }
   step(dt) {
     const { w, omen, rng } = this;
     const { punch, mass } = w.meter.response;
     const flying = omen.value.y >= 0;
+    this.blackout(dt);
     this.lastAge = this.age;
     this.last = this.look.slice();
-    // Nobody leaves while the bird is in the air.
-    this.age += dt * (flying ? 0.05 : 0.94 + 0.3 * w.meter.drive + 0.3 * mass[3]);
+    // Nobody leaves while the bird is in the air, and nobody starts for the
+    // clouds with a moment about to land or just landed.
+    const f = w.foresight,
+      end = this.act.town ? harbor - 4 : ride - 7,
+      stay = (f.until < horizon || this.wave < 3) && this.age > end && this.age < end + 3;
+    this.linger += clamp(+stay - this.linger, -1.5 * dt, 1.5 * dt);
+    this.age += dt * (flying ? 0.05 : (0.94 + 0.3 * w.meter.drive + 0.3 * mass[3]) * (1 - 0.92 * this.linger));
     if (this.age > (this.act.town ? harbor : ride)) {
       this.part = (this.part + 1) % this.program.length;
       this.age = this.lastAge = 0;
@@ -206,6 +258,25 @@ class Stage {
       u.aim.value.set(6 * sin(0.13 * t + 2 * v[4]), 9, 100);
     }
     u.murk.value = murk;
+    const run = this.wave < 1.8 && this.wave >= 0;
+    u.power.value.set(this.dark, run ? 4 + (100 - 35 * u.inTown.value) * this.wave : -1, run ? Math.min(1.3, this.blow) : 0, this.mode);
+    u.echo.value = this.echo;
+    u.rush.value = this.rush;
+    // The central house, one of the two ears, or in the avenue a house ahead.
+    const side = this.mode === 1 ? this.side2 : 0;
+    const ahead = act.town ? (side ? -2.5 : -15) : Math.min(side ? -2.5 : -15, eye[2] - 70);
+    // The central house stands on arches, so its light starts higher.
+    const foot = side || !act.town ? 1 : 13,
+      top = side ? 54 : 41;
+    u.hub.value.set(side * (street + 15), ahead, foot + (top - foot) * this.fill);
+    // For the greatest moment two beams of gold stand up from the house.
+    const up = side ? 57 : 41;
+    u.beam.value.set(
+      (u.hub.value.x - eye[0]) / Math.max(1, eye[2] - ahead),
+      (up - eye[1]) / Math.max(1, eye[2] - ahead),
+      this.gold && this.wave < 8 ? smooth(0, 0.35, this.wave) * Math.exp(-0.45 * Math.max(0, this.wave - 3)) * smooth(8, 5, this.wave) : 0,
+      0.3 + 0.4 * smooth(0, 3, this.wave),
+    );
     w.view(eye, at, fov, 1.45);
   }
 }
@@ -216,17 +287,18 @@ function sky(w) {
     w,
     /* glsl */ `
     uniform vec3 moonAt;
+    uniform vec4 beam;
     ${townGLSL}
     vec3 sky(vec3 ray,vec2 xy){
       float up=ray.y;
-      vec3 low=mix(dye[1],dye[2],.34)*.32,high=mix(dye[1],dye[0],.15)*.026+night;
+      vec3 low=mix(dye[1],dye[2],.34)*.32*(1.-.45*gloom()),high=mix(dye[1],dye[0],.15)*.026+night;
       vec3 c=mix(low,high,pow(sat(up*1.7+.02),.62));
       vec2 q=ray.xy/max(.12,-ray.z);
       // Long banks of cloud, lit by the town from below.
       float bank=fbm(vec2(q.x*2.2+.012*swift+salt,q.y*8.5));
       float wisp=fbm(vec2(q.x*5.+.02*swift,q.y*22.+salt));
       float cover=smoothstep(.3,.62,bank+.3*wisp-.12);
-      vec3 lit_=mix(dye[2],dye[1],sat(.2+2.2*up))*(.36-.42*sat(up));
+      vec3 lit_=mix(dye[2],dye[1],sat(.2+2.2*up))*(.36-.42*sat(up))*(1.-.6*gloom());
       c=mix(c,max(lit_,vec3(0.))+high,cover*.72*smoothstep(-.02,.1,up));
       vec2 s=q*190.;
       vec2 cell=floor(s);
@@ -242,6 +314,12 @@ function sky(w) {
         vec3 disc=vec3(1.,.93,.8)*(1.05-.62*smoothstep(.42,.66,seas))*(1.-.35*r*r);
         c=mix(c,disc*mix(1.,.42,cover),smoothstep(1.02,.985,r));
         c+=mix(vec3(1.,.86,.66),dye[1],.4)*(.2*exp(-1.3*max(0.,r-1.))+.05*exp(-.35*r));
+      }
+      if(beam.z>0.&&ray.z<0.){
+        vec2 d=q-beam.xy;
+        float a=atan(d.x,max(.001,d.y));
+        float ray_=bell((abs(a)-beam.w)*17.)+.6*bell(a*22.);
+        c+=mix(vec3(1.,.76,.38),dye[2],.2)*.34*beam.z*ray_*smoothstep(0.,.1,d.y)*exp(-.75*length(d));
       }
       return c;
     }`,
