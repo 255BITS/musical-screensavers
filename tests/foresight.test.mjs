@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeAhead } from '../src/audio.js';
-import { Foresight, Suspense, horizon, windup } from '../src/radio/foresight.js';
+import { Foresight, Suspense, horizon, staged, windup } from '../src/radio/foresight.js';
+import { names } from '../src/radio/catalog.js';
 import { random } from '../src/random.js';
 import { silence } from '../src/audio.js';
 import { programFor } from '../src/program.js';
@@ -360,4 +361,9 @@ test('without a preview the silences are exactly zero', () => {
   run(f, 0, 20, () => undefined, (t, f) => assert.ok(f.pause.every((x) => x === 0)));
   run(f, 20, 25, () => [], (t, f) => assert.ok(f.pause.every((x) => x === 0)));
   assert.deepEqual([f.quiet, f.grandUntil, f.held, f.grand, f.pick('a', 5)], [Infinity, Infinity, false, false, 0]);
+});
+
+test('every staged scene is in the catalog', () => {
+  assert.equal(staged.size, 34);
+  for (const name of staged) assert.ok(names.includes(name), name);
 });

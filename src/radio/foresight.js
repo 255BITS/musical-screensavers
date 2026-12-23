@@ -264,3 +264,15 @@ export class Suspense {
     return time > this.moment - 7 && time < this.moment + 3.6;
   }
 }
+
+// The scenes that get ready for a great moment in a way of their own. A
+// transition leaves that moment to them.
+export const staged = new Set(
+  `
+  medusa ferro shoal lampyris domino eclipse orrery rings pulsar powers comb mirage cumulus
+  stairs garden manta octopus koi keys turntable marbles zoetrope metropolis tesla lava
+  harmonograph popup solstice mosaic helix umbra iris loom prism
+  `
+    .trim()
+    .split(/\s+/)
+);
