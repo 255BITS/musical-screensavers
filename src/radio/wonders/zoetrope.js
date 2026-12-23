@@ -181,8 +181,7 @@ class Shade {
     const { cue } = this,
       f = this.w.foresight,
       u = this.w.uniforms;
-    const dt = clamp(f.time - (this.time ?? f.time), 0, 0.1);
-    this.time = f.time;
+    const { dt } = cue;
     this.dim += (0.5 * cue.amp * cue.calm - this.dim) * -Math.expm1(-dt * 2.5);
     if (cue.waits) {
       if (f.epoch !== this.epoch) {

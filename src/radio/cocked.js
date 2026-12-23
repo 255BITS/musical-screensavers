@@ -14,10 +14,15 @@ export class Cocked {
     this.grand = false;
     this.struck = undefined;
     this.waits = false;
+    this.calm = 1;
+    this.dt = 0;
   }
   step(f) {
-    const dt = clamp(f.time - (this.time ?? f.time), 0, 0.1);
-    this.time = f.time;
+    // A foresight that was never stepped has no time yet.
+    const now = f.time ?? 0,
+      dt = clamp(now - (this.time ?? now), 0, 0.1);
+    this.time = now;
+    this.dt = dt;
     this.age += dt;
     const struck = this.struck !== undefined && f.struck !== this.struck;
     this.struck = f.struck;

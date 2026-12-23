@@ -217,7 +217,7 @@ class Ride {
     // silence it stops dead; let go, it spins off.
     const { cue } = this,
       { pause, calm } = w.foresight;
-    const held = cue.amp * smooth(0.05, 0.45, cue.p),
+    const held = cue.calm * cue.amp * smooth(0.05, 0.45, cue.p),
       quiet = calm ? 0 : pause[1];
     const off = cue.age < 3 ? 3.5 * cue.calm * cue.power * Math.exp(-1.8 * cue.age) : 0;
     this.spin += dt * (this.still ? 0.5 : 1) * ((pace * (1 - held) - 0.55 * held) * (1 - quiet) + off);
