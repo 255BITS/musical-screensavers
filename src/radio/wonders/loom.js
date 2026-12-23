@@ -121,6 +121,7 @@ export const loom = gradual(function* (models, seed) {
     goldInk: uniform(linear(inks.gold)),
     dawn: uniform(color(set.dawn)),
     lamp: uniform(new T.Vector3(-5, 7, 8)),
+    undone: uniform(new T.Vector2()),
     window_: uniform(new T.Vector3(sunX, 6.3, -11)),
     touch: uniform(touch),
     sky_: uniform(0),
@@ -159,7 +160,67 @@ export const loom = gradual(function* (models, seed) {
     painted = false,
     shown = 0,
     lead = null,
-    asked = 0;
+    asked = 0,
+    // Before a great moment the cloth is unpicked down to bare strings; on the
+    // stroke it is whole again, with one great picture in it.
+    undone = 0,
+    undid = 0,
+    tight = 0,
+    tightened = 0,
+    // How far the eye has turned to the face of the cloth.
+    face = 0,
+    faced = 0,
+    held = null,
+    after = Infinity,
+    hits = w.foresight.struck;
+  const creatures = ['meadow', 'night', 'sea'];
+  const toward = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
+  // See src/radio/foresight.js.
+  const foresee = (dt, flying) => {
+    const f = w.foresight,
+      { until } = f,
+      [ebb, still] = f.pause;
+    const struck = f.struck !== hits;
+    hits = f.struck;
+    after += dt;
+    if (struck && held && !flying) {
+      held = null;
+      after = 0;
+    } else if (until < 5 && !flying && (held || until > 1.8)) {
+      held ||= {};
+      held.kind = creatures[f.pick('loom', 3)];
+      held.grand = f.grand;
+      held.more = Math.min(3, f.times);
+    } else {
+      // Withdrawn: its picture is taken back while it is still out of sight.
+      if (held && cartoon.feast?.of === held) cartoon.feast = null;
+      held = null;
+    }
+    undid = undone;
+    // Whole again within the stroke; a withdrawn promise reweaves gently.
+    if (after < 1) undone = Math.max(0, undone - 7 * dt);
+    else undone = toward(undone, held ? smooth(0, 0.82, 1 - until / 5) : 0, held ? 6 : 2.5, dt);
+    if (undone < 0.001) undone = 0;
+    // Then the bare strings are drawn tight; a silence stops them where they are.
+    tightened = tight;
+    if (!(held && still > 0.5)) tight = toward(tight, held ? smooth(0.55, 1, 1 - until / 5) : 0, held ? 8 : 3, dt);
+    // The picture is changed while nobody can see the cloth.
+    if (held && undone > 0.86 && cartoon.feast?.of !== held) {
+      const { kind, grand, more } = held,
+        top = Math.floor(head) + 2;
+      cartoon.feast = { of: held, kind, grand, more, top, bottom: top - 322, cut: top };
+    }
+    const { feast } = cartoon;
+    if (feast) {
+      // Later the old picture is woven back over it, from the top down.
+      if (!held && after < 9) feast.cut = feast.top - Math.round(324 * smooth(5.4, 7.4, after));
+      if (flying || feast.cut <= feast.bottom) cartoon.feast = null;
+    }
+    faced = face;
+    face = toward(face, held || after < 6 ? 1 : 0, 1.8, dt);
+    if (face < 0.001) face = 0;
+    return Math.max(ebb, still);
+  };
   w.simulations.push((dt, air) => {
     const { punch, emphasis } = w.meter.response;
     const hit = 0.5 * punch[0] + 0.3 * punch[3] + 0.2 * punch[1],
@@ -173,8 +234,10 @@ export const loom = gradual(function* (models, seed) {
       troupe.asked = false;
     }
     loose = flying;
+    // The weaver holds still while the cloth is unpicked, and in a silence.
+    const waits = foresee(dt, flying) > 0.5 || undone > 0.05;
     const late = beatAge > (air.level > 0.03 ? 0.78 : 1.3);
-    if (!flying && ((air.justBeat && beatAge > 0.42) || late)) {
+    if (!flying && !waits && ((air.justBeat && beatAge > 0.42) || late)) {
       beatAge = 0;
       fresh = true;
       beats++;
@@ -201,7 +264,8 @@ export const loom = gradual(function* (models, seed) {
     const { y: age } = omen.value;
     if (age > 7 && age < 11.5 && rolled > 5 && peak > 0.12 && !still?.matches) rolled = 0;
     turned = smooth(0, 2.6, rolled) * 2 * PI;
-    if (since > 13 && (peak > 0.3 || emphasis > 0.9 || since > 19) && asked < 1) {
+    if (since > 13 && (peak > 0.3 || emphasis > 0.9 || since > 19) && asked < 1 && w.foresight.until > 12) {
+      // Nobody leaves the cloth of their own accord when it is about to be unpicked.
       troupe.ask();
       asked = 1;
     }
@@ -267,6 +331,7 @@ export const loom = gradual(function* (models, seed) {
       fresh || age < 0.09 ? way * far : mix(-way * far, way * far, run + 0.08 * sin(2 * PI * run) * -1);
     u.pass.value.set(x, way, fresh ? smooth(0, 0.09, age) : 0, comb);
     u.loomAt.value.set(head, laid, shown, 0);
+    u.undone.value.set(mix(undid, undone, fraction), mix(tightened, tight, fraction));
     const reed = onLoom(0, comb, 0.1);
     works.reed.position.set(...reed);
     works.reed.rotation.x = 0.7 - 0.3 * (1 - strike);
@@ -313,7 +378,11 @@ export const loom = gradual(function* (models, seed) {
       until = t + 26;
     }
 
-    if (lead?.act === 'leap' && shot !== 'harp') go('harp', t, 1.5);
+    // The whole cloth has to be seen while it is unpicked and afterwards.
+    if ((held || after < 6) && !gone) {
+      if (shot !== 'wide') go('wide', t, 2.2);
+      until = Math.max(until, t + 3);
+    } else if (lead?.act === 'leap' && shot !== 'harp') go('harp', t, 1.5);
     else if (shot === 'harp' && (lead?.act === 'home' || (lead?.act === 'down' && lead.age > 0.3))) {
       go('close', t, 2.2);
       until = t + 7;
@@ -338,7 +407,11 @@ export const loom = gradual(function* (models, seed) {
     const eye = blend(0);
     eye[0] += 0.12 * v[4];
     eye[1] += 0.08 * v[5];
-    w.view(eye, blend(1), mix(a[2], b[2], k), 1.45);
+    const aim = blend(1),
+      down = mix(faced, face, fraction);
+    eye[1] -= 0.5 * down;
+    aim[1] -= 1.15 * down;
+    w.view(eye, aim, mix(a[2], b[2], k), 1.45);
     // Close to the comb the lens is wide open.
     const near = (shot === 'thread' ? k : 0) + (before === 'thread' ? 1 - k : 0);
     w.aperture = 3.4 * near;

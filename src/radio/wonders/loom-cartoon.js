@@ -422,6 +422,8 @@ export class Cartoon {
     this.guests = guests;
     this.sprites = [];
     this.base = 0;
+    // The one great picture of a great moment, from row `bottom` to row `cut`.
+    this.feast = null;
   }
   // One step of the slow work, called on every tick: small figures first, then
   // the picture that comes next.
@@ -609,6 +611,7 @@ export class Cartoon {
       c.restore();
     }
     for (let n = first; n <= last; n++) if (n * PANEL < head) this.frame(p, n, t);
+    if (this.feast) this.portrait(p, this.feast, t, wind);
     c.fillStyle = k.gold;
     for (const x of [6, EDGE - 5]) {
       c.fillRect(x, base, 2, ROWS);
@@ -622,6 +625,47 @@ export class Cartoon {
     c.fillStyle = k.silk;
     c.fillRect(0, base, 6, ROWS);
     c.fillRect(COLS - 6, base, 6, ROWS);
+  }
+  // One creature so large that only its face fits on the cloth.
+  portrait(p, { kind, grand, more, bottom, cut }, t, wind) {
+    const { c, k } = p;
+    const x = COLS / 2,
+      y = bottom + 172,
+      wide = COLS - 2 * EDGE;
+    c.save();
+    c.beginPath();
+    c.rect(EDGE, bottom, wide, cut - bottom);
+    c.clip();
+    c.fillStyle = k.deep;
+    c.fillRect(EDGE, bottom, wide, cut - bottom);
+    if (grand)
+      // The greatest moment fills the whole sky with sun.
+      for (let i = 0; i < 24; i += 2) {
+        c.beginPath();
+        c.moveTo(x, y);
+        for (const j of [i, i + 1]) c.lineTo(x + 600 * cos((TAU * j) / 24), y + 600 * sin((TAU * j) / 24));
+        c.fillStyle = i % 4 ? k.a : k.gold;
+        c.fill();
+      }
+    orb(p, x, y, grand ? 108 : 86, t, false);
+    // A returning passage is strewn with more stars.
+    for (let i = 0; i < 10 + 8 * more; i++) {
+      const sx = i % 2 ? EDGE + 14 + ((i * 47) % 110) : COLS - EDGE - 14 - ((i * 47) % 110);
+      star(p, sx, bottom + 30 + ((i * 89) % 250), 7 + (i % 3) * 4, i);
+    }
+    if (kind === 'meadow') p.at(x - 165, y - 228, 0, 235, () => unicorn(p, 0.1, wind));
+    else if (kind === 'night') p.at(x - 120, y - 80, 0, 235, () => phoenix(p, 0.3, wind));
+    else {
+      const spine = [];
+      for (let i = 0; i < 44; i++) {
+        const q = i / 43;
+        spine.push([0.15 - 1.9 * q + 0.1 * sin(9 * q), 0.55 * sin(5.5 * q)]);
+      }
+      p.at(x + 20, y, 0, 215, () => dragon(p, spine, wind, 1.5));
+    }
+    c.fillStyle = k.gold;
+    for (const h of [bottom + 4, bottom + 14, cut - 6]) c.fillRect(EDGE, h, wide, 4);
+    c.restore();
   }
   // Browsers put painting off until somebody looks.
   settle() {
