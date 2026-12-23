@@ -148,9 +148,12 @@ export function shadowPlay(w, far, omen, calm) {
         held = null;
       } else {
         const p = clamp(1 - until / horizon);
-        coil.gather = smooth(0, 1, p);
+        // Eased, so that a promise that moves does not make the lump jump.
+        const near = -Math.expm1(-8 * dt);
+        coil.gather += (smooth(0, 1, p) - coil.gather) * near;
         // The eyes open late, or at once to stare when the song holds its breath.
-        coil.open = Math.max(smooth(0.6, 0.78, p), smooth(0.3, 0.8, hush) * smooth(0.2, 0.4, p));
+        const stare = Math.max(smooth(0.6, 0.78, p), smooth(0.3, 0.8, hush) * smooth(0.2, 0.4, p));
+        coil.open += (stare - coil.open) * near;
         coil.tremble = calm ? 0 : 0.022 * smooth(0.65, 1, p) * (1 - hush);
       }
     } else if (until < horizon && until > 1.8 && !change) {

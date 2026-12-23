@@ -246,20 +246,30 @@ export const beast = {
 
 // Before a great moment both shadows curl into one dark shape that cannot be
 // named. It draws tighter, and late two eyes open in it.
+const rim = Array.from({ length: 24 }, () => [0, 0]),
+  ring = [...rim, rim[0]];
 export const curled = {
   cues: {},
   draw(pen, side, s) {
     const { gather = 0, open = 0, breath = 0, tremble = 0, hush = 0 } = s.coil;
-    const r = mix(0.98, 0.6, gather) * (1 - 0.14 * hush);
+    // The whole of it swells and sinks as it breathes.
+    const r = mix(0.98, 0.6, gather) * (1 - 0.14 * hush) * (1 + 0.05 * sin(1.3 * breath));
     facing(pen, side, 1, 0, () =>
       pen.at(tremble * sin(37 * s.t), -0.02, 0, 1, () => {
-        const rim = Array.from({ length: 24 }, (_, i) => {
-          const a = (2 * PI * i) / 24,
-            k = r * (1 + 0.09 * sin(3 * a + breath) + 0.06 * sin(5 * a - 1.4 * breath + 2 * side));
-          return [1.08 * k * cos(a), 0.9 * k * sin(a)];
-        });
+        const edge = (grow) => {
+          for (let i = 0; i < 24; i++) {
+            const a = (2 * PI * i) / 24,
+              k = grow * r * (1 + 0.09 * sin(3 * a + breath) + 0.06 * sin(5 * a - 1.4 * breath + 2 * side));
+            rim[i][0] = 1.08 * k * cos(a);
+            rim[i][1] = 0.9 * k * sin(a);
+          }
+        };
+        // A soft edge: a gauze of long fine down round a solid heart.
+        edge(1.04);
+        pen.with(0.5, () => pen.fur(ring, 83, 0.15 * (1 - 0.5 * hush), 0.7));
+        edge(1);
         pen.shape(rim);
-        pen.fur([...rim, rim[0]], 58, 0.085 * (1 - 0.5 * hush), 1.3);
+        pen.fur(ring, 97, 0.045, 0.9);
         if (open < 0.02) return;
         for (const x of [-0.04, 0.3]) {
           pen.hole(() => pen.disc(x, 0.12, 0.12, 0.085 * open, 12));
