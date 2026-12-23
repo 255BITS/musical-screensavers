@@ -8,6 +8,7 @@ const low = [-0.72, 0.17, 10.6, 0.5, 0.35, 0.2, 36];
 const turning = [-0.2, 0.36, 18.6, 1.2, 0, 0, 34];
 const crown = [-0.42, 0.3, 13.4, 0.8, 0.5, 0, 36];
 const many = [-2.78, 0.42, 38, 4, 3.6, 7, 40];
+const seen = [-0.25, 0.72, 17, 0.2, -0.3, 0, 36];
 // Where the others are in that last view: across, up, and how deep.
 export const company = [
   [0.62, -0.3, 66],
@@ -89,6 +90,8 @@ export function film(w, omen, arm, still) {
       s = blend(s, many, ease(clamp((T - 14.4) / 4.6)));
       s = blend(s, shots[order[k]](), ease(clamp((T - 20.6) / 4.4)));
     }
+    // To see the disc draw together it stands back and looks down on it.
+    s = blend(s, seen, ease(clamp(w.uniforms.cue.value.x * 1.1)));
     const calm = still ? 0.3 : 1;
     const az = s[0] + calm * (0.09 * Math.sin(0.13 * t + design[4]) + 0.05 * design[5]);
     const el = s[1] + calm * 0.03 * Math.sin(0.17 * t + 2 * design[6]);

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { uniform } from '../world.js';
 import { clamp, mix, smooth, TAU } from '../random.js';
+import { horizon } from './foresight.js';
 
 export const perTurn = 128,
   turns = 4,
@@ -42,6 +43,10 @@ export function recording(w, still) {
     disc: uniform(new T.Vector4(0, 0, 1, 0)),
     // Rings of light that run out over the disc: x, z, age, strength.
     waves: uniform(Array.from({ length: 4 }, () => new T.Vector4(0, 0, 9, 0))),
+    // Getting ready: how far the rings are drawn together, onto which radius,
+    // how far the wave has run from there (below zero: none), how strong.
+    cue: uniform(new T.Vector4(0, 3.9, -1, 0)),
+    echo: uniform(0), // a second wave follows
   });
   const { dispose } = w;
   w.dispose = () => {
@@ -87,7 +92,48 @@ export function recording(w, still) {
     show.lift = s.lift;
     return show;
   };
+  // Before a great moment the whole disc is drawn into one thin line and the
+  // needle leaves it. On the stroke a wave tears out of the line, and behind it
+  // the rings are whole again. A passage keeps its own place for the line.
+  const lines = [2.4, 3.9, 5.3];
+  let drawn = 0,
+    ran = -1,
+    met = 0,
+    blow = 0;
+  const gather = (dt) => {
+    const f = w.foresight,
+      cue = u.cue.value;
+    if (f.struck !== met) {
+      met = f.struck;
+      if (drawn > 0.3) ran = 0;
+    }
+    if (ran >= 0) {
+      ran += dt;
+      cue.z = 7 * ran * (1 - 0.12 * ran);
+      cue.w = blow * smooth(2.4, 0.5, ran);
+      // The wave has put every ring back. Only the audience is still drawn in.
+      if (ran > 1.6) drawn *= Math.exp(-2.6 * dt);
+      if (ran > 2.4 && drawn < 0.02) {
+        ran = -1;
+        drawn = 0;
+        cue.z = -1;
+        cue.w = 0;
+      }
+    } else {
+      // Too late to draw it in calmly: then not at all.
+      const soon = f.until < horizon && u.omen.value.y < 0 && (drawn > 0.01 || f.until > 1.8);
+      const want = soon ? smooth(0, 0.93, 1 - f.until / horizon) ** 1.15 : 0;
+      if (soon && drawn < 0.01) cue.y = lines[f.pick('rings', lines.length)];
+      if (soon) {
+        blow = f.force * (f.grand ? 1.3 : 1);
+        u.echo.value = +(f.grand || f.times > 0);
+      }
+      drawn += (want - drawn) * -Math.expm1(-dt * (want > drawn ? 7 : 2.5));
+    }
+    cue.x = drawn;
+  };
   w.simulations.push((dt) => {
+    gather(dt);
     const { meter } = w,
       { punch } = meter.response;
     Object.assign(last, now);
@@ -125,11 +171,14 @@ export function recording(w, still) {
         if (back >= 1) back = -1;
       }
     }
+    // The needle rises off the narrowing disc, and drops back on the stroke.
+    lift = Math.max(lift, ran < 0 ? smooth(0.08, 0.6, drawn) : smooth(0.2, 0, ran));
     now.lift = lift;
     now.swing = swing;
     now.song += ((lift > 0.3 ? 0 : 1) - now.song) * -Math.expm1(-dt * (lift > 0.3 ? 1.4 : 3));
     spin += ((still ? 0.2 : 0.42) + 0.2 * meter.drive - spin) * -Math.expm1(-dt * 1.2);
-    const step = spin * flow * dt;
+    // In a silence the record stops.
+    const step = spin * flow * dt * (1 - 0.97 * w.foresight.pause[1]);
     now.turned += step / TAU;
     const playing = lift < 0.06;
     if (playing) now.radius -= (pitch * step) / TAU;
@@ -167,7 +216,17 @@ export function recording(w, still) {
 
 export const recordGLSL = /* glsl */ `
 uniform sampler2D groove;
-uniform vec4 needle,disc,waves[4];
+uniform vec4 needle,disc,waves[4],cue;
+uniform float echo;
+// How much of the drawing together still holds at a radius: none behind the wave.
+float gathered(float r){
+  return cue.z<0.?cue.x:cue.x*smoothstep(cue.z-.35,cue.z+.05,abs(r-cue.y));
+}
+float wavecrest(float r){
+  if(cue.z<0.)return 0.;
+  float a=abs(r-cue.y)-cue.z,b=a+1.3;
+  return cue.w*(exp(-32.*a*a)+echo*.8*exp(-36.*b*b));
+}
 // How loud the lows, middles and highs were when this part was played.
 vec3 played(float ago){
   return texture2D(groove,vec2((needle.w-ago)*${(1 / turns).toFixed(4)}+${(0.5 / samples).toFixed(6)},.5)).xyz;
