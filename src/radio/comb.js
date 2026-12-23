@@ -149,7 +149,9 @@ export function comb(models, seed) {
       if(boom.x>0.){
         float wide=tau/boom.y,b=mod(a+.5*lee+.012*wind.z,wide)-.5*wide;
         float x=.5+b/(.66*wide);
-        float out_=smoothstep(wind.z,wind.z-1.8,r)*smoothstep(.7,1.9,r);
+        // The arms leap out with the blow and then creep on.
+        float front=wind.z+6.*(1.-exp(-3.*(wind.z-1.)));
+        float out_=smoothstep(front,front-1.8,r)*smoothstep(.7,1.9,r);
         bloom+=spectral(x)*smoothstep(-.02,.14,x)*smoothstep(1.02,.86,x)*out_*exp(-.1*r)*boom.x*.66
           *(.82+.18*noise(vec2(a*40.,r-4.*swift)));
         // Every return of the passage sends one more ring after them.
@@ -159,8 +161,8 @@ export function comb(models, seed) {
         }
       }
       // The first fan goes in while they are out.
-      c*=1.-.8*boom.x;
-      gl_FragColor=vec4((bloom+c+vec3(1.,.96,.88)*beam*ray.y*(1.+.5*wind.x))*(1.-.6*ray.w)*smoothstep(.002,-.002,q.y-lineAt(q.x)),1.);
+      if(boom.x>0.)c*=1.-.8*boom.x;
+      gl_FragColor=vec4((bloom+c+vec3(1.,.96,.88)*beam*ray.y*(wind.x>0.?1.+.5*wind.x:1.))*(1.-.6*ray.w)*smoothstep(.002,-.002,q.y-lineAt(q.x)),1.);
     `,
     },
   );
@@ -321,7 +323,7 @@ export function comb(models, seed) {
       p=vec3(heroAt.xy+(1.+9.*age)*vec2(cos(a),sin(a))+.2*A.xy,heroAt.z+1.6*(fract(id*.4142)-.5)*age);
     }
     // The whole sea is drawn towards it and thrown out again.
-    p.xy+=(p.xy-heroAt.xy)*(.28*foretold.y-.55*wind.x*(.5+.5*fract(id*.2917)));
+    if(wind.x>0.||foretold.y>0.)p.xy+=(p.xy-heroAt.xy)*(.28*foretold.y-.55*wind.x*(.5+.5*fract(id*.2917)));
     see(p);
     float x;
     vec3 lit=splitAt(p.xy-heroAt.xy,x)*smoothstep(1.,2.,length(p.xy-heroAt.xy));
@@ -389,7 +391,7 @@ export function comb(models, seed) {
     // It folds its rainbow into one white thread while it waits.
     // On the stroke it stays folded until the star is out, or it would blink back.
     const held = play.tide.power * (1 - smooth(0.3, 1.2, play.tide.age));
-    const spread = (1.02 + 0.08 * v[10]) * open * (1 - 0.97 * Math.max(play.tide.wind, held));
+    const spread = (1.02 + 0.08 * v[10]) * open * (1 - 0.97 * Math.max(play.tide.fold, smooth(0, 0.6, play.tide.wind), held));
     u.fan.value.set(hand > 0 ? -Math.PI + aim : -aim, spread, 0.95 * lit, 4.4);
     u.surf.value.set(line, horizon, sky, lit * smooth(0.2, 3, struck));
     const { wind, size, arms, rings, age } = play.tide;
@@ -440,7 +442,7 @@ class Play {
       ready: () => this.struck > 6 && this.near < 0.02,
     });
     // What the sea makes of the coming moment.
-    this.tide = { wind: 0, coming: 0, near: 0, size: 1, arms: 3, rings: 0, age: 9, power: 0 };
+    this.tide = { wind: 0, fold: 0, coming: 0, near: 0, size: 1, arms: 3, rings: 0, age: 9, power: 0 };
     this.plan = { arms: 3, rings: 0, seen: 0 };
     this.struckBefore = 0;
     this.stars = new Map();
@@ -450,11 +452,20 @@ class Play {
   draw(dt) {
     const f = this.w.foresight,
       { tide, plan } = this;
+    // A new stream numbers its themes anew.
+    if (f.epoch !== this.epoch) {
+      this.epoch = f.epoch;
+      this.stars.clear();
+    }
     tide.size = f.calm ? 0.3 : 1;
     tide.age += dt;
     tide.coming = clamp(f.signal[0] / Math.max(0.6, f.force), 0, 1);
     tide.wind = Math.max(tide.coming, clamp(0.8 * f.pause[0], 0, 1), f.pause[1]);
     if (f.until < horizon) tide.near = 1 - f.until / horizon;
+    // The rainbow folds by the clock, so that the thread is there well ahead.
+    const fold = f.until < horizon ? smooth(0, 0.5, 1 - f.until / horizon) : 0;
+    tide.fold += (fold - tide.fold) * Math.min(1, dt * (fold > tide.fold ? 8 : 2));
+    if (tide.fold < 0.001) tide.fold = 0;
     if (f.struck !== this.struckBefore) {
       this.struckBefore = f.struck;
       // A promise that came too late only gets a little of it.
@@ -473,7 +484,7 @@ class Play {
       plan.seen = Math.max(plan.seen, tide.wind);
       // The light has to be there to be drawn in.
       if (this.struck < 0) this.struck = 0;
-    }
+    } else plan.seen = 0; // withdrawn: nothing is owed to it
   }
   step(dt) {
     this.draw(dt);
@@ -536,7 +547,7 @@ function shoal(w) {
     vec3 off=(dice.yzw-.5)*vec3(.9,1.15,1.5)+.22*own.yzw;
     off+=.12*sin(vec3(1.1,1.4,.9)*swift+id);
     p=c0+off*(1.+.7*surf.z);
-    p+=(heroAt.xyz-p)*(.5*wind.x-.25*foretold.y)*(1.-surf.z);
+    if(wind.x>0.||foretold.y>0.)p+=(heroAt.xyz-p)*(.5*wind.x-.25*foretold.y)*(1.-surf.z);
     vec3 way=c1-c0;
     float long_=length(way);
     vec2 ahead=normalize(way.xy+vec2(1e-3,.04*sin(2.*swift+id)));

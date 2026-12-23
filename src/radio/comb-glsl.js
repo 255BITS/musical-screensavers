@@ -148,8 +148,9 @@ void creature(int n){
   dim=1.;
   caught=vec3(0.);
   kind=vec2(i,flare(i));
-  kind.y=kind.y*(1.-.8*wind.x)+foretold.y;
-  if(hero){origin=heroAt.xyz;size=heroAt.w*(1.-.17*wind.x+.09*foretold.y);return;}
+  bool drawn=wind.x>0.||foretold.y>0.;
+  if(drawn)kind.y=kind.y*(1.-.8*wind.x)+foretold.y;
+  if(hero){origin=heroAt.xyz;size=heroAt.w;if(drawn)size*=1.-.17*wind.x+.09*foretold.y;return;}
   float age=fract(.147*i+.009*swift+.21);
   tilt=turn((.4*sin(drift*.44)+.35*E.x)*(1.-surf.z)*smoothstep(0.,.8,abs(surf.x)));
   rolls=turn(.121*drift+.56*C.y);
@@ -162,7 +163,7 @@ void creature(int n){
   origin=mix(origin,up,surf.z);
   size=mix(size,.62+.2*fract(i*.616),surf.z);
   // The little ones lean in with it and are blown back.
-  origin.xy+=(heroAt.xy-origin.xy)*(.24*wind.x-.1*foretold.y);
+  if(drawn)origin.xy+=(heroAt.xy-origin.xy)*(.24*wind.x-.1*foretold.y);
   float lane;
   vec2 seen=origin.xy*8.45/(8.45-origin.z)-heroAt.xy;
   caught=splitAt(seen,lane)*smoothstep(1.5,3.,length(seen));
@@ -180,7 +181,9 @@ vec3 jelly(float a,float v){
   // Two lobes hang down to the left and right of the mouth. They open and close.
   float lobe=sq(cos(a)),low=smoothstep(.25,1.,u);
   float swim=sin(1.7*drift-1.5*u);
-  y*=y<0.?mix(.55,(1.42+.07*swim)*(1.-.34*wind.x+.12*foretold.y),lobe):1.;
+  float hang=1.42+.07*swim;
+  if(wind.x>0.||foretold.y>0.)hang*=1.-.34*wind.x+.12*foretold.y;
+  y*=y<0.?mix(.55,hang,lobe):1.;
   r*=1.+low*(.2*lobe+.1*swim*lobe-.14*(1.-lobe));
   r*=1.-.04*cos(8.*a)*smoothstep(0.,.25,u)*(1.-low);
   r*=1.+.03*sin(1.3*drift-4.*u)+.035*punch.x*sin(pi*u);
@@ -286,7 +289,7 @@ export function strands(w, others, glass) {
     vec3 p=from+turned(vec3(side*.72*smoothstep(0.,.16,s),.1*smoothstep(0.,.1,s),0.))*size;
     float lead=hero?1.:.0;
     vec3 way=normalize(vec3(lee*mix(.0,.62,lead)+side*.16,-1.,-.1));
-    s*=1.-.62*wind.x+.16*foretold.y;
+    if(wind.x>0.||foretold.y>0.)s*=1.-.62*wind.x+.16*foretold.y;
     p+=way*s*(hero?3.4:2.7)*size;
     float loose=s*size;
     p.x+=loose*(.5*sin(5.2*s-1.3*t+side)+.18*sin(11.*s-2.1*t+2.*side));
@@ -349,7 +352,8 @@ export function strands(w, others, glass) {
     float flip=idx/2%2==0?-1.:1.;
     vec3 out_=normalize(cross(on,vec3(.2*own.x,.15*own.y,1.)))*flip;
     // Each hangs behind, and curls when the wave comes by.
-    float long_=(1.-.7*wind.x+.3*foretold.y)*(.75+.28*own.z)*pow(sin(pi*min(1.,.12+.86*s)),.7)*size;
+    float long_=(.75+.28*own.z)*pow(sin(pi*min(1.,.12+.86*s)),.7)*size;
+    if(wind.x>0.||foretold.y>0.)long_*=1.-.7*wind.x+.3*foretold.y;
     float wave=3.*q-5.*s-1.7*swift+own.w;
     vec3 way=normalize(out_*(.8-.35*q)+on*.42+vec3(0.,-.42*q,0.)+.22*vec3(sin(wave),0.,cos(wave)));
     p=from+way*long_*q+out_*.12*sin(2.2*wave)*q*q*size;
