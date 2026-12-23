@@ -195,6 +195,7 @@ export const solstice = gradual(function* (models, seed) {
     shore: uniform(new T.Vector2(x - hand * 0.45, 0)),
     land: uniform(map),
     globe: uniform(new T.Vector3(0, 3, 0)),
+    taut: uniform(new T.Vector3()),
     rings: uniform(Array.from({ length: ripples }, () => new T.Vector4(0, 1, 99, 0))),
     flock: uniform(new T.Vector4(99, 0, 0, 0)),
     cross: uniform(Array.from({ length: guests }, () => new T.Vector4(0, 1, -9, 0))),
@@ -219,9 +220,12 @@ export const solstice = gradual(function* (models, seed) {
       float far=0.,pixel=px;
       if(globe.x>0.){
         far=length(ball);
-        float a=globe.x/sq(globe.y),den=max(.25,1.-a*far*far);
-        q=ball/den+vec2(stage.x,0.);
-        px*=min(5.,(1.+a*far*far)/sq(den));
+        // Outside the glass the world keeps its own shape, to show dimly.
+        if(far<globe.y+pixel){
+          float a=globe.x/sq(globe.y),den=max(.25,1.-a*far*far);
+          q=ball/den+vec2(stage.x,0.);
+          px*=min(5.,(1.+a*far*far)/sq(den));
+        }
       }
       int side=q.y>=0.?0:1;
       q.y=abs(q.y);
@@ -271,6 +275,9 @@ export const solstice = gradual(function* (models, seed) {
       // The shore line itself: a hair of light.
       vec3 rim=.5*(of(LOW,0,arrived(q,0))+of(LOW,1,arrived(q,1)));
       c=mix(c,rim,.5*bell(q.y/(px*1.4+.0012)));
+      vec3 scene=c;
+      // After the burst the light comes back over half a second, not at once.
+      if(taut.z>0.) c*=1.-.82*taut.z*smoothstep(.6,.9,length(ball));
       if(globe.x>0.){
         // All that is left outside the glass is one deep night.
         float seen=smoothstep(0.,.2,globe.x),r=far/globe.y;
@@ -279,7 +286,9 @@ export const solstice = gradual(function* (models, seed) {
         float star=step(.86,hash21(cell+7.))*exp(-dot(o,o)*110.);
         vec3 glow=mix(of(DISC,0,0.),vec3(.7,.85,1.3),.6);
         vec3 night=vec3(.0025,.005,.017)+star*vec3(.45,.55,.85);
-        night+=glow*.11*exp(-13.*max(0.,far-globe.y));
+        night+=scene*.13+glow*(.11+.1*taut.x)*exp(-(13.-8.*taut.x)*max(0.,far-globe.y));
+        // Rings of light draw in on the glass as it strains.
+        night+=glow*taut.x*(.5*bell((far-globe.y*(1.9-.75*taut.x))/.014)+.25*bell((far-globe.y*(2.6-1.3*taut.x))/.024));
         // Thick glass: bright at its edge, with one window of light on the shoulder.
         c*=1.-.42*seen*smoothstep(.62,1.,r);
         c+=seen*glow*.22*smoothstep(.82,1.,r);
@@ -289,7 +298,7 @@ export const solstice = gradual(function* (models, seed) {
         float lip=bell((far-globe.y)/.007);
         // A grand solstice rings the ball twice more.
         if(globe.z>0.) lip+=globe.z*(.7*bell((far-globe.y*1.13)/.011)+.4*bell((far-globe.y*1.27)/.02));
-        c+=seen*lip*glow*.85;
+        c+=seen*lip*glow*.85*(1.+1.6*taut.x);
       }
       return c;
     }
@@ -337,6 +346,8 @@ export const solstice = gradual(function* (models, seed) {
       paint=season<2.?mix(vec3(1.05,.5,.6),vec3(1.1,.86,.88),k):mix(vec3(1.2,.42,.05),vec3(.8,.09,.02),k);
       alpha=step(k,.8)*smoothstep(0.,.04,q.y)*smoothstep(1.,.93,drop);
     }
+    // The snow in the straining glass whirls wider and faster.
+    q+=.085*taut.x*vec2(cos(taut.y+id*2.4),sin(taut.y+id*2.4));
     alpha*=hide*glass(q);
     p=onScreen(q,side);
     p.z+=.001;
@@ -425,6 +436,8 @@ function timeline(w, { rng, hand, x, omen }) {
     planned = false,
     burst = false,
     squeeze = 0,
+    strain = 0,
+    spin = 0,
     struck = 0;
   const solstice = (dt) => {
     const f = w.foresight;
@@ -466,11 +479,21 @@ function timeline(w, { rng, hand, x, omen }) {
     const breath = coming && !f.calm ? smooth(0.9, 0.05, f.until) : 0;
     squeeze += (breath - squeeze) * Math.min(1, dt * 9);
     const still_ = Math.max(f.pause[0], f.pause[1]) * (f.calm ? 0.3 : 1);
+    // The last two seconds strain harder and harder, and most on the final frame.
+    const near = coming && !burst ? Math.max(0, 1 - f.until / 2) ** 1.6 * Math.min(1, f.force) : 0;
+    if (burst) strain = Math.max(0, strain - 6 * dt);
+    else strain += Math.max(-1.2 * dt, Math.min(3 * dt, near * (f.calm ? 0.3 : 1) - strain));
+    spin += dt * (2 + 11 * strain);
     const k = sink * sink * (3 - 2 * sink),
-      g = u.globe.value;
+      g = u.globe.value,
+      taut = u.taut.value;
+    // The dark outside outlasts the glass.
+    taut.set(strain * k, spin, burst ? Math.max(0, taut.z - 1.8 * dt) : 0);
+    if (hit && burst) taut.z = 1;
+    const shiver = f.calm ? 0 : 0.011 * strain * strain * Math.sin(3 * spin);
     const final = plan.grand ? 0.6 : 0.7;
-    g.x = 0.65 * k;
-    g.y = 2.6 * (final / 2.6) ** k * (1 - k * (0.09 * squeeze + 0.06 * still_));
+    g.x = 0.65 * k * (1 + 0.4 * taut.x);
+    g.y = 2.6 * (final / 2.6) ** k * (1 - k * (0.09 * squeeze + 0.06 * still_ + 0.17 * strain + shiver));
     g.z += ((plan.grand && (planned || burst) ? 1 : 0) - g.z) * Math.min(1, dt * 3);
     u.disc.value.y = home.y - 0.09 * f.pause[3] * (f.calm ? 0.3 : 1);
   };
