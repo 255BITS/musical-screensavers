@@ -3,6 +3,7 @@ import { uniform } from '../world.js';
 import { clamp, mix, smooth, TAU } from '../random.js';
 import { studio, backdrop, batch, scatter } from './stage.js';
 import { omens } from './dream.js';
+import { horizon } from './foresight.js';
 import { Voyage, aboard, cycle, inner, layout, outer, spot, touchdown } from './mirage-voyage.js';
 import { flag, lamp, ship, spar, stern } from './mirage-ship.js';
 
@@ -59,6 +60,78 @@ float grit(vec2 p,float chance){
   float r=.02+.035*bright+.5*px;
   return step(1.-chance,k)*exp(-dot(q,q)/(r*r))*(.25+2.2*bright)*min(1.,.0012/(r*r)+.1);
 }
+// A mirage over the far shore: how clear it is, how far it has stood up, where,
+// and which. Then: unused, its size, the looming, how far we are aboard.
+uniform vec4 vision,vision2;
+uniform mat3 visionFrame;      // right, up and ahead of the window it shows in
+// Towers with domes and spires, a tall ship, or a castle. q.x from its middle,
+// q.y up from the line it stands on.
+float mirageShape(vec2 q,int kind){
+  float x=q.x,h=q.y;
+  if(h<0.||abs(x)>1.||h>1.1)return 0.;
+  if(kind==1){
+    if(h<.15)return step(abs(x),.52+1.7*h)+step(abs(h-.14),.012)*step(abs(x-.62),.22);
+    float in_=0.;
+    for(int i=-1;i<2;i++){
+      float k=float(i),top=.86-.14*abs(k),dx=x-.4*k;
+      in_+=step(abs(dx),.009)*step(h,top);
+      for(int j=0;j<3;j++){
+        float low=.2+.21*float(j),v=(h-low)/.18;
+        if(v>0.&&v<1.&&low+.1<top)in_+=step(abs(dx-.035*sin(pi*v)),(.175-.035*float(j))*(1.-.2*v));
+      }
+      // A pennant.
+      in_+=step(0.,dx)*step(dx,.17)*step(abs(h-top+.02*sin(dx*30.-6.*swift)),.028*(1.-dx/.17));
+    }
+    return min(1.,in_);
+  }
+  if(kind==2){
+    // A wall with teeth, a keep and four towers with pointed roofs.
+    float in_=step(abs(x),.74)*step(h,.2+.045*step(.5,fract(x*13.)));
+    for(int i=0;i<5;i++){
+      float k=float(i)-2.,dx=x-.33*k,half_=i==2?.14:.066,high=i==2?.6:.46-.06*abs(k);
+      in_+=step(abs(dx),half_)*step(h,high)+step(high,h)*step(abs(dx),(half_+.025)*(1.-(h-high)/(half_*2.3)));
+    }
+    return min(1.,in_);
+  }
+  float id=floor(x*8.),dx=fract(x*8.)-.5,k=hash21(vec2(id,3.)+salt);
+  float high=(.17+.55*k)*max(0.,1.-.8*x*x)+.04;
+  float half_=.3+.1*fract(k*7.);
+  float in_=step(abs(dx),half_)*step(h,high);
+  float sort=fract(k*13.);
+  // Domes, spires, flat roofs.
+  if(sort<.4)in_+=step(length(vec2(dx/8.,h-high)),half_/8.*1.05)*step(high,h)+step(abs(dx),.04)*step(h,high+.11);
+  else if(sort<.75)in_+=step(high,h)*step(abs(dx),half_*(1.-(h-high)/.2));
+  return min(1.,max(in_,step(h,.055)));
+}
+vec3 apparition(vec3 c,vec3 d){
+  vec3 l=d*visionFrame;
+  if(l.z<.2)return c;
+  int kind=int(vision.w+.5);
+  float wide=vision2.y*.66,rise=vision.y;
+  vec2 q=2.62*l.xy/l.z;
+  q=vec2(q.x/(wide*(kind==1?1.25:1.7)),(q.y-vision.z)/wide);
+  if(abs(q.x)>1.3||abs(q.y)>1.3)return c;
+  float soft=1.-rise;
+  // It swims while it is thin, and is sharp when it stands.
+  q.x+=soft*soft*.025*sin(q.y*120.-9.*swift)*sat(.3+4.*abs(q.y));
+  float tall=mix(.07,1.,rise);
+  float up=mirageShape(vec2(q.x,q.y/tall),kind);
+  float edge=up-mirageShape(vec2(q.x,(q.y+.014)/tall),kind);
+  float down=mirageShape(vec2(q.x,-q.y/(tall*.55)-.03),kind)*(.55+.45*step(.35,fract(q.y*38.-.4*swift)));
+  // Dusky against the planet, warm at its foot, and lit along its edges.
+  vec3 pale=mix(dye[2],vec3(1.,.93,.84),.45),body=mix(dye[1]*.3+pale*.1,dye[1]*.12+.006,smoothstep(0.,.55,q.y));
+  // Over the dark of the ring it has to shine more than against the planet.
+  vec2 grid=vec2(q.x*22.,q.y/tall*14.),pane=fract(grid)-.5;
+  // Arched windows, few of them.
+  float lit=step(.8,hash21(floor(grid)+7.))*step(abs(pane.x),.2)*step(-.3,pane.y)*step(pane.y,.34-2.6*pane.x*pane.x)*smoothstep(.5,.95,rise);
+  float fade=vision.x*smoothstep(1.3,1.05,abs(q.x));
+  c=mix(c,body,up*.92*fade);
+  c+=(vec3(1.,.66,.28)*lit*up*(1.-edge)+pale*sat(edge)*.85)*fade;
+  c=mix(c,body*.75,down*.5*fade);
+  // The line that the pictures hang from.
+  c+=pale*bell(q.y*(60.-30.*soft))*smoothstep(1.7,.4,abs(q.x))*(.2+.4*soft)*vision.x;
+  return c;
+}
 vec3 heaven(vec3 d){
   float level=max(1e-4,length(d.xz));
   vec2 way=d.xz/level;
@@ -91,6 +164,8 @@ vec3 heaven(vec3 d){
   float slope_=noise(q+salt+.05)*.5+noise(q*3.1+salt+.09)*.2+noise(q*8.7+.09)*.085-crag+noise(q*23.)*.032;
   float far=.02+(.2+.95*open)*crag+.12*open;
   float px=max(fwidth(y),.0015);
+  // In the heat the mountains are pulled up out of their places.
+  if(vision2.z>0.)far*=1.+vision2.z*(.55+.25*sin(az*9.+.3*swift));
   if(y<far+.03){
     // Spurs run down from the summits. One side of each has the light.
     float k=az*26.,down_=far-y;
@@ -240,7 +315,11 @@ vec3 things(vec3 c,vec3 o,vec3 d,float end,float moon){
 vec3 sky(vec3 ray,vec2 xy){
   vec3 o=cameraPosition;
   pixel=length(fwidth(ray))*.75;
-  if(ray.y>=-.0004)return things(heaven(ray),o,ray,1e5,0.);
+  if(ray.y>=-.0004){
+    vec3 above=things(heaven(ray),o,ray,1e5,0.);
+    // It floats before the planet: nothing is behind a mirage.
+    return vision.x>0.?apparition(above,ray):above;
+  }
   float t=o.y/-ray.y;
   vec2 at=o.xz+t*ray.xz;
   // The lake. The learned waves run in it, and flatten to a mirror far away.
@@ -253,7 +332,8 @@ vec3 sky(vec3 ray,vec2 xy){
   #define SWELL(p) (noise((p)+wave.xy)+.45*noise((p)*2.7-.4*clock+wave.zw)*fine+.16*noise((p)*7.3+.9*clock)*fine)
   float h=SWELL(q);
   vec2 g=vec2(SWELL(q+vec2(e,0.))-h,SWELL(q+vec2(0.,e))-h)/e;
-  g*=(.055+.02*strain().x+.02*lens.w)*mix(.25,1.,far);
+  // The lake holds its breath with the song.
+  g*=(.055+.02*strain().x+.02*lens.w)*mix(.25,1.,far)*(1.-.9*pause.y);
   if(splash.w>0.){
     vec2 r=at-splash.xy;
     float l=length(r),ripple=(l-3.1*splash.z)*1.5;
@@ -263,6 +343,7 @@ vec3 sky(vec3 ray,vec2 xy){
   vec3 m=reflect(ray,n);
   m.y=abs(m.y)+.002;
   vec3 mirror=things(heaven(normalize(m)),vec3(at.x,0.,at.y),normalize(m),1e5,1.);
+  if(vision.x>0.)mirror=apparition(mirror,normalize(m));
   float glance=.12+.88*pow(1.-sat(dot(-ray,n)),3.);
   vec3 c=(vec3(.002,.004,.02)+dye[1]*.035+dye[0]*.012)*(1.+.5*wave.y)+mirror*mix(.42,.95,glance);
   // Sparks on the crests, more of them with the treble, in the road of light
@@ -273,7 +354,9 @@ vec3 sky(vec3 ray,vec2 xy){
   c+=dye[0]*.06*lightLevel.y*glint*fine;
   // Mist where the far shore meets it.
   c=mix(c,mix(dye[2],dye[0],.38)*.3,.4*smoothstep(60.,500.,t));
-  return things(c,o,ray,t,0.);
+  c=things(c,o,ray,t,0.);
+  // Seen from the ship it floats over the water and the ring as well.
+  return vision.x>0.&&vision2.w>0.?mix(c,apparition(c,ray),vision2.w):c;
 }
 `;
 
@@ -370,6 +453,9 @@ export function mirage(models, seed) {
     sun: uniform(new T.Vector3(0.85 * plan.side, 0.36, 0.36).normalize()),
     stand: uniform(0),
     splash: uniform(new T.Vector4()),
+    vision: uniform(new T.Vector4()),
+    vision2: uniform(new T.Vector4()),
+    visionFrame: uniform(new T.Matrix3()),
     ships: uniform(matrices()),
     mirrors: uniform(matrices()),
     shipLook: uniform(Array.from({ length: fleet }, () => new T.Vector4())),
@@ -389,9 +475,62 @@ export function mirage(models, seed) {
     before = start;
   w.simulations.push((dt) => {
     before = time;
+    conjure(dt);
     time += dt * (0.93 + 0.2 * Math.min(1, w.meter.drive ?? 0));
   });
   const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // What the song is about to bring stands up over the far shore.
+  const show = { near: 0, age: 9, struck: 0, seen: 0, power: 0, kind: 0, size: 1, az: 0, next: null };
+  const toward = new T.Vector3(),
+    right = new T.Vector3(),
+    over = new T.Vector3(),
+    level = new T.Vector3();
+  const conjure = (dt) => {
+    const f = w.foresight;
+    show.age += dt;
+    const wind = clamp(Math.max(f.signal[0] / Math.max(0.6, f.force), 0.6 * f.pause[0], f.pause[1]), 0, 1);
+    if (f.struck !== show.struck) {
+      show.struck = f.struck;
+      if (show.next) Object.assign(show, show.next, { age: 0, power: 0.3 + 0.7 * smooth(0.25, 0.7, show.seen) });
+      show.seen = 0;
+      show.next = null;
+    } else if (f.until < horizon) {
+      // A passage that comes back brings the same place, larger.
+      show.next ??= {};
+      show.next.kind = f.pick('mirage', 3);
+      show.next.size = 1 + 0.12 * Math.min(2, f.times) + (f.grand ? 0.22 : 0);
+      show.seen = Math.max(show.seen, wind);
+    }
+    // Like every mirage it goes where we look: on the far shore from the lake,
+    // and from the ship in the sky ahead.
+    w.camera.getWorldDirection(toward);
+    const sweep = Math.atan2(toward.x, -toward.z) - show.az,
+      away = sweep - TAU * Math.round(sweep / TAU);
+    show.az += away * (wind === 0 && show.age > 6.6 ? 1 : -Math.expm1(-2 * dt));
+    const aloft = smooth(0, 1, shown);
+    level.set(Math.sin(show.az), 0, -Math.cos(show.az)).lerp(toward, aloft).normalize();
+    over.setFromMatrixColumn(w.camera.matrixWorld, 1).multiplyScalar(aloft);
+    over.y += 1 - aloft;
+    right.crossVectors(level, over).normalize();
+    // Up there it stands to one side of the ship, away from the planet.
+    const planetRight = plan.center.dot(right) - w.camera.position.dot(right) > 0;
+    level.addScaledVector(right, (planetRight ? -0.42 : 0.42) * aloft).normalize();
+    right.crossVectors(level, over).normalize();
+    over.crossVectors(right, level);
+    u.visionFrame.value.set(right.x, over.x, level.x, right.y, over.y, level.y, right.z, over.z, level.z);
+    const left = 1 - smooth(4.2, 6.4, show.age),
+      stood = show.age < 6.4 ? show.power * left : 0;
+    const coming = show.next?.kind !== undefined && wind > 0.02;
+    const vis = Math.max(smooth(0, 0.45, wind), stood);
+    // Still thin, it grows as the stroke comes nearer.
+    if (f.until < horizon) show.near = 1 - f.until / horizon;
+    const rise = Math.max(wind * (0.04 + 0.3 * show.near * show.near), stood * smooth(0, 0.16, show.age));
+    // It thins while we climb aboard, or it would sweep across the whole swing.
+    const swing = 1 - 0.7 * 4 * aloft * (1 - aloft) - 0.2 * aloft;
+    const now = coming && show.age > 6.4 ? show.next : show;
+    u.vision.value.set(vis * swing * (f.calm ? 0.6 : 1), rise, mix(0.16, 0.22, aloft), now.kind);
+    u.vision2.value.set(0, now.size * (1 + 0.2 * aloft), f.calm ? 0.3 * wind : wind, smooth(0, 0.5, shown));
+  };
   const here = spot(),
     next = spot(),
     lead = spot(),
