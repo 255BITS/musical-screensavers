@@ -40,7 +40,7 @@ export function shots({ run, hand: h, still, trait, pose }) {
     carpet: ({ u, game }) => {
       const z = ROWS / 2 - 0.86 * clamp(u / 0.62) * ROWS;
       if (u > 0.5) return above();
-      return goal([-17 * h, 4.6 + 16 * u, z + 13 - 4 * u], [6 * h, 0.6, z - 9], {
+      return goal([-17 * h, 22 + 6 * u, z + 23 - 8 * u], [6 * h, 0.6, z - 9], {
         fov: 38,
         focus: [-4 * h, 1, z - 1],
         open: 0.022,
