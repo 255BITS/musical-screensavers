@@ -35,6 +35,8 @@ export class Drive {
     this.kick = 0;
     this.hush = 0;
     this.loose = 1;
+    // A finger on the drum, 0 to 1, and how hard it was let go.
+    this.held = this.burst = 0;
     this.sinceBeat = 0;
     this.wander = 0.012 + 0.006 * design[5];
     this.turn = design[9] * 3;
@@ -69,7 +71,10 @@ export class Drive {
       this.clock -= whole;
       this.rounds++;
     }
-    const power = smooth(round.up, round.fast, this.clock) * (1 - smooth(round.slow, round.stop, this.clock));
+    this.burst *= Math.exp(-dt * 0.9);
+    const run = smooth(round.up, round.fast, this.clock) * (1 - smooth(round.slow, round.stop, this.clock));
+    const power = Math.max(run, Math.min(1, this.burst)) * (1 - this.held);
+    const quick = 1 + 0.9 * this.burst;
     // The heavy drum follows a change of tempo late, and meanwhile the figures
     // slide back or forward a little.
     this.motor += (this.rate - this.motor) * -Math.expm1(-dt * 3);
@@ -80,12 +85,12 @@ export class Drive {
     // place in the room, or the colors would change with every flash.
     if (this.flash > 0) this.coat = Math.floor(this.phase);
     const slip = this.loose * this.wander * Math.sin(0.37 * this.time + this.turn);
-    this.phase += dt * this.rate;
+    this.phase += dt * this.rate * quick * (1 - this.held);
     this.flow = this.motor * power;
     this.angle +=
-      dt * (mix(this.rate * power, this.flow, this.loose) * (1 + slip) + this.loose * power * this.kick);
+      dt * quick * (mix(this.rate * power, this.flow, this.loose) * (1 + slip) + this.loose * power * this.kick);
     // Even before it runs it drifts a little, if there is music.
-    if (!quiet) this.angle += dt * 0.35 * (1 - power);
+    if (!quiet) this.angle += dt * 0.35 * (1 - power) * (1 - this.held);
     this.push();
   }
   // One round of the strobe, a whole gallop, is one beat of the music.
@@ -110,8 +115,10 @@ export class Drive {
     out.pulse = Math.floor(out.phase);
     const flash = this.flash;
     out.coat = flash > 0 ? out.pulse : this.coat;
-    out.width = Math.min(1, this.flow / 13) * (1 - flash);
-    if (flash > 0) {
+    // A drum that is held, or was just let go, is seen sharp.
+    out.width = Math.min(1, this.flow / 13) * (1 - Math.max(flash, this.held, Math.min(1, 4 * this.burst)));
+    // While it is held it moves too little to be caught by the lamp.
+    if (flash > 0 && this.held < 0.9) {
       let i = 0;
       while (i < kept - 2 && h[i + 1][0] > out.pulse) i++;
       const f = clamp((out.pulse - h[i + 1][0]) / Math.max(1e-6, h[i][0] - h[i + 1][0]));

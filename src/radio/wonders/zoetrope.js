@@ -11,6 +11,7 @@ import { cast } from './figures.js';
 import { tower } from './tower.js';
 import { pairs } from './posture.js';
 import { gradual } from '../../gradual.js';
+import { Cocked } from '../cocked.js';
 
 // A zoetrope with a lamp in the middle. Thirteen painted horses stand on it,
 // and thirteen birds above them, and none of them ever moves. The drum turns,
@@ -52,6 +53,8 @@ export const zoetrope = gradual(function* (models, seed) {
     hand: uniform(hand),
     dusk: uniform(0),
     wed: uniform(0),
+    giant: uniform(new T.Vector4()),
+    breed: uniform(new T.Vector4()),
   });
   room(w);
   tower(w);
@@ -68,7 +71,12 @@ export const zoetrope = gradual(function* (models, seed) {
     first = 0,
     screen = 0;
   const aside = hand * (0.4 + 0.1 * v[11]);
-  w.simulations.push((dt, air) => drive.step(dt, air, omen.value.x > 0));
+  const shade = new Shade(w, drive, hand);
+  w.simulations.push((dt, air) => {
+    const busy = omen.value.x > 0;
+    shade.hold(busy);
+    drive.step(dt, air, busy);
+  });
   w.updates.push((t, fraction) => {
     drive.read(fraction, now);
     const [there, age, calls] = omen.value;
@@ -95,7 +103,9 @@ export const zoetrope = gradual(function* (models, seed) {
       light = Math.max(light, lit);
       if (on && k === 0) hero.copy(here).y += 1.12;
     }
-    u.dusk.value = light;
+    const { cue } = shade;
+    cue.step(w.foresight);
+    u.dusk.value = Math.max(light, shade.dim);
     w.bloom = 0.1 + 0.05 * light;
     const over = there > 0 ? 1 - smooth(whole - 3.6, whole - 0.8, age) : 0;
     u.wed.value = over * smooth(1.9, 6.4, age);
@@ -125,18 +135,88 @@ export const zoetrope = gradual(function* (models, seed) {
       for (const [from_, to_, next] of cues)
         if (age > from_) shot = blend(shot, next, smooth(from_, to_, age));
     }
+    // It steps back to see the wall, and what grows there.
+    const back = shade.step(now.phase, there > 0);
+    if (back > 0) shot = blend(shot, { ...shots.wide, high: 3, look: 2.75, far: 11.2, side: shot.side * 0.3 }, back);
     const { far, side, near } = shot;
     aim.set(shot.x + near * Math.sin(side), shot.look, near * Math.cos(side));
     // It follows the one that flies, until that is above us.
     const heed = there > 0 ? looked(age - leap) : 0;
     aim.lerp(hero, heed);
     w.view([far * Math.sin(side), shot.high, far * Math.cos(side)], aim.toArray(), 31, 1.5);
+    shade.place(side);
     w.focus = mix(shot.sharp, w.camera.position.distanceTo(hero), smooth(0, 0.3, heed));
     w.aperture = mix(shot.blur, 0.9, smooth(0, 0.3, heed));
   });
   w.hero = () => ({ at: [0, 1.4, 0], radius: 2.7, turn: u.ring.value.x });
   return w;
 });
+
+// Before a moment a finger drags the drum until every figure stands still by
+// itself, the flame sinks, and a great shadow rises on the far wall: a horse or
+// a bird, as the passage has it, and for the largest moment both as one. On the
+// stroke the drum is let go and the shadow gallops away round the room. A
+// passage that returns brings a young one behind it.
+class Shade {
+  constructor(w, drive, hand) {
+    Object.assign(this, { w, drive, hand });
+    this.cue = new Cocked();
+    this.dim = this.back = this.angle = this.kind = this.young = this.size = this.pose = 0;
+    this.struck = 0;
+    this.great = new Set(); // Passages that once drew the two as one
+  }
+  hold(busy) {
+    const { drive, cue, w } = this;
+    const still = w.foresight.calm ? 0 : w.foresight.pause[1];
+    // Running ahead, it takes no finger until it has slowed.
+    drive.held = busy || drive.burst > 0.2 ? 0 : Math.max(cue.amp * cue.calm * smooth(0.05, 0.45, cue.p), still);
+    // Let go: it runs ahead of itself.
+    if (w.foresight.struck !== this.struck) {
+      this.struck = w.foresight.struck;
+      // The cue has not stepped yet: what it held ready is what goes off.
+      if (!busy) drive.burst = 1.1 * cue.calm * cue.lead * cue.force;
+    }
+  }
+  step(phase, busy) {
+    const { cue } = this,
+      f = this.w.foresight,
+      u = this.w.uniforms;
+    const dt = clamp(f.time - (this.time ?? f.time), 0, 0.1);
+    this.time = f.time;
+    this.dim += (0.5 * cue.amp * cue.calm - this.dim) * -Math.expm1(-dt * 2.5);
+    if (cue.waits) {
+      if (f.epoch !== this.epoch) {
+        this.epoch = f.epoch;
+        this.great.clear();
+      }
+      if (cue.grand && f.theme) this.great.add(f.theme);
+      this.kind = cue.grand || this.great.has(f.theme) ? 2 : f.pick('zoetrope', 2);
+      this.young = +(cue.times > 0);
+      this.size = Math.min(2.5, (1.45 + 0.4 * cue.force) * (1 + 0.08 * Math.min(2, cue.times)));
+      this.pose = f.pick('zoetrope:pose', places);
+    }
+    const after = cue.age < 4.2 && cue.power > 0;
+    const gone = after ? smooth(4.2, 2.6, cue.age) * Math.min(1, cue.power * 1.4) : 0;
+    const there = busy ? 0 : cue.calm * Math.max(cue.amp * smooth(0.05, 0.5, cue.p), gone);
+    const grow = after ? 1 : smooth(0.05, 0.95, cue.p);
+    const run = after ? Math.max(0, cue.age - 0.15) : 0;
+    u.giant.value.set(
+      this.angle + this.hand * 0.42 * run * run / (0.6 + run),
+      mix(1, this.size, grow),
+      after ? Math.floor(phase) % places : this.pose,
+      there,
+    );
+    // It comes up from behind the hills, and takes off.
+    u.breed.value.set(this.kind, this.young, -1.2 * (1 - grow) + 0.5 * Math.sin(Math.min(Math.PI, 1.4 * run)), 0);
+    const want = busy ? 0 : Math.max(cue.amp, after ? smooth(3.8, 2, cue.age) : 0) * cue.calm;
+    this.back += (want - this.back) * -Math.expm1(-dt * 2);
+    return this.back < 0.002 ? 0 : this.back;
+  }
+  // Across the drum from wherever we are, chosen when it begins to show.
+  place(side) {
+    if (this.w.uniforms.giant.value.w < 0.02) this.angle = -Math.PI / 2 - side;
+  }
+}
 
 // Where the camera may stand, round the drum, and what it looks at. sharp is how
 // far away the picture is in focus.

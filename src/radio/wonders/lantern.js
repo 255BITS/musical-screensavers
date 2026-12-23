@@ -43,6 +43,10 @@ const wallGLSL = /* glsl */ `
 uniform sampler2D shadows;
 uniform highp sampler2DArray hazes;
 uniform float wed;
+// The great shadow: where on the wall it stands, how large, which picture of
+// the gallop or the wingbeat, and how much of it there is. And which it is:
+// 0 a horse, 1 a bird, 2 both as one, and a smaller one after it.
+uniform vec4 giant,breed;
 vec3 strip(vec2 q){
   vec3 c=smoothstep(.16,.84,texture2D(shadows,q).rgb);
   if(ring.y>.03){
@@ -81,6 +85,26 @@ float shades(float a,float y){
   vec2 fly=strip(q).gb*inside(up);
   float bird=mix(fly.x,fly.y,smoothstep(.5,.92,joined));
   return 1.-(1.-horse)*(1.-bird);
+}
+// It is thrown from nearer the flame, so it is many times as large.
+float loomed(float a,float y,float g,float off){
+  float d=mod(a-giant.x-off+pi,tau)-pi;
+  float x=hand*d*${places}./tau/g;
+  float up=(y-ridge(a)-breed.z)/g;
+  float c=0.;
+  if(breed.x!=1.&&abs(x)<.5){
+    float v=(up+.02)/${shadow.high.toFixed(2)};
+    c=smoothstep(.16,.84,texture2D(shadows,vec2((giant.z+.5+x)/${places}.,v)).r)*inside(v);
+  }
+  // Its wings grow from the shoulders of the horse; or a bird comes alone,
+  // and since it is small in the drum, it is thrown from nearer still.
+  float big=breed.x>1.?1.62:1.9;
+  if(breed.x>0.&&abs(x)<.49*big){
+    float v=(breed.x>1.?up-${(0.66 * shadow.horse - 0.08).toFixed(3)}:(y-ridge(a)-breed.z-2.2)/g)/big/${shadow.high.toFixed(2)}+${(shadow.middle / shadow.high).toFixed(4)};
+    vec3 s=smoothstep(.16,.84,texture2D(shadows,vec2((giant.z+.5+x/big)/${places}.,v)).rgb);
+    c=1.-(1.-c)*(1.-(breed.x>1.?s.b:s.g)*inside(v));
+  }
+  return c;
 }
 // The wall at an angle and a height. The drum of the lamp is painted with
 // hills, and pierced with stars.
@@ -133,6 +157,14 @@ vec3 plaster(vec3 hit,float soft){
   night+=lamp*lamp*.2*field;
   night=mix(night,nightTint()*.6+lamp*lamp*.07*field,smoothstep(.03+soft,-.03-soft,y-.95-.22*sin(a*3.1-salt)-.08*sin(a*6.7+salt)-.75*grove(a*9.,5.)));
   c=mix(c,night,dark*mix(.9,.8,smoothstep(2.,6.,y))*(1.-.6*soft));
+  if(giant.w>0.&&soft==0.){
+    // The wall grows bright where it will stand.
+    float d=(mod(real-giant.x+pi,tau)-pi)*${wall.toFixed(1)};
+    float shade=loomed(real,y,giant.y,0.);
+    if(breed.y>0.)shade=max(shade,loomed(real,y,giant.y*.58,-hand*1.15));
+    c+=lamp*lamp*giant.w*.55*exp(-sq(d/5.4)-sq((y-3.6)/2.9))*(1.-dark);
+    c=mix(c,nightTint()*.55,shade*giant.w*.93*smoothstep(-.05,.1,y-ridge(real)));
+  }
   for(int i=0;i<${pairs};i++){
     vec3 q=torches[i].xyz-hit;
     c+=vec3(1.,.66,.34)*torches[i].w*.62*exp(-dot(q,q)*.09)*(1.-.75*dark);
