@@ -4,7 +4,7 @@ import { omens } from '../dream.js';
 import { clamp, mix, shuffled, smooth } from '../../random.js';
 import { color, uniform } from '../../world.js';
 import { Cartoon, cartoonMap, COLS, WOVEN } from './loom-cartoon.js';
-import { curveMap, DENSITY, HALF, onLoom, Record, weaveGLSL } from './loom-weave.js';
+import { curveMap, DENSITY, HALF, motifs, onLoom, Record, weaveGLSL } from './loom-weave.js';
 import { cloth, frame, harness, warp } from './loom-works.js';
 import { away, country, flight, heavensGLSL, journey } from './loom-flight.js';
 import { Troupe } from './loom-troupe.js';
@@ -123,6 +123,8 @@ export const loom = gradual(function* (models, seed) {
     lamp: uniform(new T.Vector3(-5, 7, 8)),
     window_: uniform(new T.Vector3(sunX, 6.3, -11)),
     touch: uniform(touch),
+    taut: uniform(0),
+    band: uniform(new T.Vector2()),
     sky_: uniform(0),
     trip: uniform(new T.Vector4()),
     carpet: uniform(new T.Vector3()),
@@ -159,7 +161,40 @@ export const loom = gradual(function* (models, seed) {
     painted = false,
     shown = 0,
     lead = null,
-    asked = 0;
+    asked = 0,
+    // Before a great moment the loom is drawn like a bow; on the stroke the
+    // shuttle flies, a figure runs through the cloth and the beast springs.
+    tense = 0,
+    tensed = 0,
+    held = null,
+    bolt = null,
+    after = 9,
+    hits = w.foresight.struck;
+  const foresee = (dt, flying) => {
+    const f = w.foresight,
+      { until } = f,
+      [ebb, still] = f.pause;
+    const struck = f.struck !== hits;
+    hits = f.struck;
+    after += dt;
+    const coming = until < 5 && !flying && (held || until > 1.8);
+    if (struck && held && !flying) {
+      // The song's largest moment is woven in gold, and longer.
+      const rows = (f.landedGrand ? 132 : 84) + 18 * Math.min(3, held.times);
+      bolt = { shape: motifs[held.pick], gilt: f.landedGrand, rows, done: 0 };
+      after = 0;
+      u.band.value.set(laid + pick + 1, laid + pick + 1);
+      troupe.spring(head);
+      for (let i = 0; i < 8; i++) troupe.touch(COLS * (0.1 + 0.115 * i), head + 90, f.landedGrand ? 3 : 2.2);
+      held = null;
+    } else held = coming ? { pick: f.pick('loom', motifs.length), times: f.times } : null;
+    const want = held ? smooth(0, 0.75, 1 - until / 5) : 0;
+    tensed = tense;
+    tense += (want - tense) * -Math.expm1(-dt * (after < 0.4 ? 22 : held ? 6 : 2));
+    if (tense < 0.001 && !held) tense = 0;
+    troupe.crouch = tense;
+    return Math.max(ebb, still);
+  };
   w.simulations.push((dt, air) => {
     const { punch, emphasis } = w.meter.response;
     const hit = 0.5 * punch[0] + 0.3 * punch[3] + 0.2 * punch[1],
@@ -173,8 +208,19 @@ export const loom = gradual(function* (models, seed) {
       troupe.asked = false;
     }
     loose = flying;
+    // The weaver holds still while the loom is drawn, and in a silence.
+    const waits = foresee(dt, flying) > 0.5 || tense > 0.15;
     const late = beatAge > (air.level > 0.03 ? 0.78 : 1.3);
-    if (!flying && ((air.justBeat && beatAge > 0.42) || late)) {
+    if (bolt) {
+      for (let i = 1; i <= 3; i++)
+        record.lay(laid + pick + i, w.meter.resonance, false, 1, bolt);
+      laid += 3;
+      u.band.value.y = laid + pick + 1;
+      bolt.done += 3;
+      way = Math.floor(bolt.done / 21) % 2 ? -1 : 1;
+      beatAge = 0.5;
+      if (bolt.done >= bolt.rows) bolt = null;
+    } else if (!flying && !waits && ((air.justBeat && beatAge > 0.42) || late)) {
       beatAge = 0;
       fresh = true;
       beats++;
@@ -201,7 +247,8 @@ export const loom = gradual(function* (models, seed) {
     const { y: age } = omen.value;
     if (age > 7 && age < 11.5 && rolled > 5 && peak > 0.12 && !still?.matches) rolled = 0;
     turned = smooth(0, 2.6, rolled) * 2 * PI;
-    if (since > 13 && (peak > 0.3 || emphasis > 0.9 || since > 19) && asked < 1) {
+    // Nobody leaves the cloth of their own accord when the loom is about to.
+    if (since > 13 && (peak > 0.3 || emphasis > 0.9 || since > 19) && asked < 1 && w.foresight.until > 12) {
       troupe.ask();
       asked = 1;
     }
@@ -259,18 +306,32 @@ export const loom = gradual(function* (models, seed) {
     // Shuttle and comb between two ticks.
     const age = beatAge + fraction / 30;
     const strike = age < 0.09 ? smooth(0, 0.09, age) : 1 - smooth(0.11, 0.34, age);
+    const drawnBack = mix(tensed, tense, fraction);
+    u.taut.value = drawnBack;
     comb = mix(2.05, 0.06, strike);
+    if (bolt) comb = 0.06 + 1.2 * Math.abs(sin((PI * bolt.done) / 21));
     const run = clamp((age - 0.15) / 0.3);
     const far = HALF + 1.05;
     // way points where the shuttle goes. Before the strike it still lies there.
     const x =
       fresh || age < 0.09 ? way * far : mix(-way * far, way * far, run + 0.08 * sin(2 * PI * run) * -1);
-    u.pass.value.set(x, way, fresh ? smooth(0, 0.09, age) : 0, comb);
+    // The shuttle is drawn to one side, grown great; then it streaks to and fro.
+    const shuttleAt = bolt
+      ? far * cos((PI * bolt.done) / 21)
+      : mix(x, way * -(4.4 + 0.5 * drawnBack), smooth(0, 0.4, drawnBack));
+    u.pass.value.set(shuttleAt, way, fresh ? smooth(0, 0.09, age) : 0, comb);
     u.loomAt.value.set(head, laid, shown, 0);
     const reed = onLoom(0, comb, 0.1);
     works.reed.position.set(...reed);
     works.reed.rotation.x = 0.7 - 0.3 * (1 - strike);
-    const at = onLoom(x, 0.52, 0.06);
+    // The comb goes up like a raised gate, hangs there, and slams home.
+    const shake = still?.matches ? 0 : 0.06 * sin(47 * t) * smooth(0.6, 1, drawnBack);
+    works.reed.position.y += 2.7 * drawnBack + shake;
+    works.reed.position.z += 0.5 * drawnBack;
+    works.reed.rotation.x = mix(works.reed.rotation.x, 0.06, drawnBack);
+    works.reed.scale.set(1, 1 + 1.7 * drawnBack, 1 + drawnBack);
+    const at = onLoom(shuttleAt, 0.52, 0.06 + 1.5 * drawnBack);
+    works.shuttle.scale.setScalar(1 + 1.6 * drawnBack);
     works.shuttle.position.set(...at);
     works.shuttle.rotation.set(0.75, 0, 0);
     const dye = 4 * (COLS * ((laid + pick) % 512) + COLS / 2 + 40),
@@ -313,7 +374,11 @@ export const loom = gradual(function* (models, seed) {
       until = t + 26;
     }
 
-    if (lead?.act === 'leap' && shot !== 'harp') go('harp', t, 1.5);
+    // The whole loom has to be seen while it is drawn and when it lets go.
+    if ((held || after < 3) && !gone) {
+      if (shot !== 'wide') go('wide', t, 2.2);
+      until = Math.max(until, t + 3);
+    } else if (lead?.act === 'leap' && shot !== 'harp') go('harp', t, 1.5);
     else if (shot === 'harp' && (lead?.act === 'home' || (lead?.act === 'down' && lead.age > 0.3))) {
       go('close', t, 2.2);
       until = t + 7;
@@ -338,7 +403,8 @@ export const loom = gradual(function* (models, seed) {
     const eye = blend(0);
     eye[0] += 0.12 * v[4];
     eye[1] += 0.08 * v[5];
-    w.view(eye, blend(1), mix(a[2], b[2], k), 1.45);
+    // It steps back to have room for the raised comb.
+    w.view(eye, blend(1), mix(a[2], b[2], k) + 6.5 * drawnBack, 1.45);
     // Close to the comb the lens is wide open.
     const near = (shot === 'thread' ? k : 0) + (before === 'thread' ? 1 - k : 0);
     w.aperture = 3.4 * near;

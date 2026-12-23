@@ -93,7 +93,8 @@ export class Record {
       this.lay(r, v, r % 16 === 0, 0.5 + 0.3 * Math.sin(bar));
     }
   }
-  lay(row, levels, beat, level) {
+  // `motif` is a figure for the whole width, woven after a great moment.
+  lay(row, levels, beat, level, motif) {
     const { data, colors } = this,
       at = 4 * COLS * (((row % PAST) + PAST) % PAST);
     const { ground, strip, gold } = colors;
@@ -122,6 +123,12 @@ export class Record {
         const v = heard * (0.72 + 0.4 * level) + flame + (beat ? 0.12 : 0);
         c = ground[v > 0.76 ? 3 : v > 0.52 ? 2 : v > 0.27 ? 1 : 0];
       }
+      if (motif) {
+        // Gold on the deep ground; the greatest moment lays it twice as thick.
+        const k = motif.shape(i, row) % 4,
+          gild = k === 0 || (motif.gilt && k === 2);
+        [c, metal] = [gild ? gold : strip[[4, 3, motif.gilt ? 0 : 5, 0][k]], gild ? 255 : 0];
+      }
       for (const x of [half + i, half - 1 - i]) {
         data[at + 4 * x] = c[0];
         data[at + 4 * x + 1] = c[1];
@@ -133,10 +140,18 @@ export class Record {
   }
 }
 
+// Chevrons, diamonds and waves: each passage keeps its own.
+export const motifs = [
+  (i, row) => Math.floor((row + Math.abs((i % 80) - 40)) / 14),
+  (i, row) => Math.floor((Math.abs((i % 64) - 32) + Math.abs((((row % 64) + 64) % 64) - 32)) / 11),
+  (i, row) => Math.floor((row + 14 * Math.sin(i / 17) + 4096) / 13),
+];
+
 export const weaveGLSL = /* glsl */ `
 uniform highp sampler2D cartoon,dyes,side;
 uniform vec4 loomAt;      // head, last row laid, first row of the cartoon, sheet
 uniform vec4 pass;        // shuttle x, its direction, opening of the shed, reed
+uniform vec2 band;        // the rows of the last figure
 uniform vec3 silk,goldInk,dawn;
 uniform vec3 lamp,window_;
 uniform float sky_;       // 1 while the cloth flies
@@ -166,6 +181,8 @@ Crossing plan(vec4 ink,vec4 dye,vec2 cell){
   float ogee=abs(k.x-.25-.2*cos(6.2832*k.y));
   float bud=length(vec2(k.x*1.5,abs(k.y)))-.17+.05*cos(5.*atan(k.y,k.x));
   float figure=max(smoothstep(.035,.02,ogee),smoothstep(.02,-.01,abs(bud+.02)-.035));
+  // The figure of a great moment crosses the picture too.
+  if(cell.y>=band.x&&cell.y<band.y)ink.a=0.;
   // A second warp, dyed like the ground, binds it. Ivory stays for the picture.
   Crossing o=Crossing(ground,ground*1.25+.012,.14+.4*figure,dye.a);
   if(ink.a<.02)return o;

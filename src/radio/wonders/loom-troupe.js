@@ -16,6 +16,7 @@ export class Troupe {
     this.asked = false;
     this.touches = [];
     this.last = 0;
+    this.crouch = 0; // Gathered for a spring, 0 to 1
   }
   beast(n) {
     let o = this.beasts.get(n);
@@ -79,6 +80,12 @@ export class Troupe {
     }
     return lead;
   }
+  // Out of the cloth at once.
+  spring(head) {
+    const lead = this.lead(head);
+    if (lead.act !== 'home') return;
+    [lead.act, lead.age, lead.from] = ['leap', 0.25, [lead.x, lead.y]];
+  }
   touch(x, y, strength) {
     this.touches.unshift([x, 0, strength, y]);
     this.touches.length = min(8, this.touches.length);
@@ -86,6 +93,10 @@ export class Troupe {
   move(o, dt, energy, head) {
     const home = this.ground(o.n);
     o.age += dt;
+    const crouch = o.act === 'home' ? this.crouch : 0;
+    // It comes in from the edge, to be seen while it gathers itself.
+    if (crouch) o.x += (clamp(o.x, mid - 120, mid + 120) - o.x) * -Math.expm1(-3 * dt * crouch);
+    dt *= 1 - 0.85 * crouch;
     o.clock += dt * (0.8 + 0.5 * energy);
     const up = head + (o.kind === 'meadow' ? 84 : 78);
     if (o.act === 'leap' && o.age > (o.kind === 'meadow' ? 1.5 : 1.7)) [o.act, o.age] = ['strings', 0];
@@ -115,7 +126,9 @@ export class Troupe {
       o.y = mix(home, up, high) + 24 * arc + 7 * abs(sin(TAU * o.phase));
       o.leap = smooth(0, 0.7, arc) * 0.9;
       const slope = o.act === 'leap' ? 0.55 * arc : o.act === 'down' ? -0.4 * arc : 0;
-      o.angle = o.way * (slope + 0.05 * sin(TAU * o.phase + 0.6));
+      // It sits back on its haunches, nose up.
+      o.y -= 6 * crouch;
+      o.angle = o.way * (slope + 0.05 * sin(TAU * o.phase + 0.6) + 0.3 * crouch);
     } else {
       const a = 0.42 * o.clock;
       const before = o.x;

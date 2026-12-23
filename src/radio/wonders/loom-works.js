@@ -29,7 +29,7 @@ const measured = (w, mesh) => {
 
 // Warp threads in the light of the window, sounding when they are touched.
 const stringsGLSL = /* glsl */ `
-uniform float pixel;
+uniform float pixel,taut;
 uniform vec4 touch[8];     // x, seconds since, strength, where along the thread
 // How far a string swings, from the note of its place and from every touch.
 float swing(float x,float s){
@@ -61,7 +61,8 @@ export function warp(w) {
       // The shed: every thread is up or down as the next row asks.
       float up=mix(warpOn(ivec2(i,row))?1.:0.,warpOn(ivec2(i,row+1))?1.:0.,pass.z);
       float open=s<heddle?s/heddle:1.-sat((s-heddle)/(far_-heddle));
-      float rise=mix(-.14,.34,up)*open*(.55+.45*sin(pi*pass.z+.7));
+      // Before a great moment the shed opens wide, like a drawn bow.
+      float rise=mix(-.14,.34,up)*open*(.55+.45*sin(pi*pass.z+.7))*(1.+2.2*taut);
       vec4 ink=drawnAt(ivec2(i,int(floor(loomAt.x+s*density))));
       // A creature on the strings holds them still under it and thickens them.
       float swung=swing(x,s)*(1.-.9*ink.a);
@@ -79,6 +80,7 @@ export function warp(w) {
     ${stageGLSL}
     ${weaveGLSL}
     varying vec3 at;
+    uniform float taut;
     varying vec4 mine;
     varying vec3 tie;
     void main(){
@@ -115,6 +117,7 @@ export function warp(w) {
       c+=dawn*blurred*(.15+3.*tie.z);
       // Shade under the comb and where the threads run into their beam.
       c*=mix(.35,1.,smoothstep(far_,far_-1.,mine.w/density));
+      c*=1.+.5*taut*tie.y;
       gl_FragColor=vec4(c,cover);
     }
   `;
@@ -151,7 +154,7 @@ export function harness(w) {
   const vertex = (eye) => /* glsl */ `
     ${stageGLSL}
     ${weaveGLSL}
-    uniform float pixel;
+    uniform float pixel,taut;
     varying vec3 at;
     varying vec3 mine;
     void main(){
@@ -160,7 +163,7 @@ export function harness(w) {
       int row=int(loomAt.y)+1;
       float up=mix(warpOn(ivec2(i,row))?1.:0.,warpOn(ivec2(i,row+1))?1.:0.,pass.z);
       float s=heddle+.1*(float(i%8)-3.5)*.6;
-      vec3 p=onLoom(x,s,mix(-.14,.34,up)*(.55+.45*sin(pi*pass.z+.7)));
+      vec3 p=onLoom(x,s,mix(-.14,.34,up)*(.55+.45*sin(pi*pass.z+.7))*(1.+2.2*taut));
       float dist=max(.1,-(viewMatrix*vec4(p,1.)).z),px=pixel*dist;
       ${
         eye
