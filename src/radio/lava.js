@@ -462,6 +462,7 @@ export function lava(models, seed) {
   const seat = seats.lamp(0, side, 0),
     speed = seat.map(() => 0),
     before = seat.slice();
+  const back = [0.1 * side, -0.25, 8.6, 0.25 * side, -0.12];
   w.simulations.push((dt) => {
     tick(dt);
     // It walks from one place to the next, and is never in a hurry.
@@ -469,7 +470,7 @@ export function lava(models, seed) {
     // For a big moment it steps back and looks the lamp straight in the face.
     const goal =
       wax.charge > 0 || wax.burst
-        ? [0.1 * side, -0.25, 8.6, 0.25 * side, -0.12]
+        ? back
         : (seats[wax.melt < 0 ? wax.act : 'lamp'] ?? seats.lamp)(wax.age, wax.shown % 2 ? side : -side);
     const k = still.matches ? 0.5 : 1.25;
     for (let i = 0; i < 5; i++) {

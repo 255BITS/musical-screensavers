@@ -23,6 +23,16 @@ const ease = (x) => {
 // From 0 to 1 while x goes from a to b.
 const ramp = (x, a, b) => ease((x - a) / (b - a));
 const between = (a, b, t) => a.map((v, k) => mix(v, b[k], t));
+function put(out, ax, ay, az, ar, bx, by, bz, br) {
+  out[0] = ax;
+  out[1] = ay;
+  out[2] = az;
+  out[3] = ar;
+  out[4] = bx;
+  out[5] = by;
+  out[6] = bz;
+  out[7] = br;
+}
 // A smooth way through a list of [time, value].
 function track(t, ...keys) {
   let i = 0;
@@ -84,8 +94,12 @@ export class Wax {
     this.toss = 0;
     this.point = [];
     // How far the wax is drawn into one mound, and what broke out of it.
-    this.charge = this.squat = 0;
+    this.charge = this.squat = this.strain = 0;
     this.burst = null;
+    // One piece at a time: two ends and a radius at each, as they are laid.
+    this.shape = new Float64Array(8);
+    this.from = new Float64Array(8);
+    this.to = new Float64Array(8);
     this.struck = null;
   }
   begin(act) {
@@ -162,37 +176,54 @@ export class Wax {
     if (f.struck !== this.struck) {
       this.struck = f.struck;
       const hold = min(1, 1.5 * this.charge);
-      if (hold > 0.1 && rare < 0)
+      // A weak one right after another leaves the open picture alone, and the
+      // half-made mound sinks back by itself.
+      if (hold > 0.1 && rare < 0 && (!this.burst || hold > 0.9)) {
         this.burst = {
           age: 0,
           hold,
+          strain: this.strain,
           kind: f.pick('lava', 3),
           big: f.landedGrand,
           wide: 1 + 0.12 * min(2, f.times) + 0.1 * f.landedGrand,
         };
-      this.charge = 0;
+        this.charge = this.strain = 0;
+      }
     }
     const goal = rare >= 0 ? 0 : f.until < horizon ? ease((horizon - f.until) / 3.9) * min(1, f.force) : 0;
     this.charge += max(-0.9 * dt, min(0.5 * dt, goal - this.charge));
+    // Up to the moment it strains upward and shakes, so it is never at rest.
+    const near = f.until < 2.8 ? ease(1 - f.until / 2.8) * this.charge : 0;
+    this.strain += max(-1.2 * dt, min(1.2 * dt, near - this.strain));
     // It ducks just before it goes.
-    this.squat = f.until < 0.7 ? this.charge * ease(1 - max(0, f.until) / 0.7) : this.squat * Math.exp(-9 * dt);
+    this.squat = f.until < 0.4 ? this.charge * ease(1 - max(0, f.until) / 0.4) : this.squat * Math.exp(-9 * dt);
   }
-  // Where the i-th blob belongs in the mound: [end, radius, end, radius].
-  mound(i, swell) {
+  // Where the i-th blob belongs in the mound.
+  mound(i, swell, strain, out) {
     const ring = i < 1 ? 0 : i < 8 ? 1 : 2;
     const t = TAU * (ring === 1 ? (i - 1) / 7 : (i - 8) / 6) + 0.15 * sin(this.time + i);
     const low = 1 - 0.45 * this.squat,
-      far = [0, 0.62, 1.1][ring] * (0.7 + 0.3 * swell) * (1 + 0.14 * this.squat),
-      r = [0.86, 0.5, 0.3][ring] * (0.6 + 0.4 * swell),
-      y = floor + [0.62, 0.22, 0.05][ring] * swell * low + 0.025 * swell * sin(23 * this.time + 2 * i);
-    const at = [far * cos(t), y, far * 0.7 * sin(t)];
-    return [at, r, [at[0] * 0.8, floor - 0.3, at[2] * 0.8], r];
+      far =
+        (ring === 0 ? 0 : ring === 1 ? 0.62 : 1.1) *
+        (0.7 + 0.3 * swell) *
+        (1 + 0.14 * this.squat) *
+        (1 - 0.24 * strain),
+      r = (ring === 0 ? 0.86 : ring === 1 ? 0.5 : 0.3) * (0.6 + 0.4 * swell) * (ring ? 1 : 1 - 0.08 * strain),
+      y =
+        floor +
+        ((ring === 0 ? 0.62 : ring === 1 ? 0.22 : 0.05) * swell +
+          (ring === 0 ? 0.95 : ring === 1 ? 0.34 : 0) * strain) *
+          low +
+        (0.025 * swell + 0.06 * strain) * sin(23 * this.time + 2 * i);
+    const x = far * cos(t),
+      z = far * 0.7 * sin(t);
+    put(out, x, y, z, r, x * 0.8, floor - 0.3, z * 0.8, r);
   }
   // And in the picture that opens.
-  bloom(i, { age, kind, big, wide }) {
+  bloom(i, { age, kind, big, wide }, out) {
     const turn = 0.55 * age,
       mid = 0.05;
-    const dot = (x, y, z, r) => [[x, y, z], r, [x, y - 0.02, z], r];
+    const dot = (x, y, z, r) => put(out, x, y, z, r, x, y - 0.02, z, r);
     if (kind === 0) {
       // A wreath; for the greatest moment a second one turns inside it.
       const inner = big && i % 2,
@@ -201,14 +232,24 @@ export class Wax {
       return dot(far * cos(t), mid + far * sin(t), 0.12 * sin(3 * t), inner ? 0.14 : 0.17 + 0.07 * (i % 2));
     }
     if (kind === 1) {
-      // Two strands that wind about each other, drop linked to drop.
-      const s = i % 2,
-        j = floor_(i / 2);
-      const at = (k) => {
-        const t = 0.9 * k + PI * s + turn * 2;
-        return [0.68 * wide * cos(t), mid + 0.4 * (k - 3), 0.68 * sin(t)];
-      };
-      return [at(j), 0.18 * wide, at(min(6, j + 1)), 0.065];
+      // Two strands of soft wax that wind about each other, with slow swellings
+      // that travel along them as if they were being drawn out.
+      const j = floor_(i / 2),
+        k = min(6, j + 1);
+      const a = 0.9 * j + PI * (i % 2) + turn * 2,
+        b = 0.9 * k + PI * (i % 2) + turn * 2;
+      const thick = (n) => 0.13 * wide * (1 + 0.22 * sin(2.6 * age - 1.4 * n));
+      return put(
+        out,
+        0.68 * wide * cos(a),
+        mid + 0.4 * (j - 3),
+        0.68 * sin(a),
+        thick(j),
+        0.68 * wide * cos(b),
+        mid + 0.4 * (k - 3),
+        0.68 * sin(b),
+        thick(k),
+      );
     }
     if (i === 0) return dot(0, mid, 0.1, 0.34 * wide);
     const petal = i < 7,
@@ -216,8 +257,8 @@ export class Wax {
     const x = cos(t),
       y = sin(t);
     if (petal)
-      return [[0.34 * x, mid + 0.34 * y, 0], 0.09, [0.8 * x * wide, mid + 0.8 * y * wide, 0], 0.23 * wide];
-    return dot(1.2 * x, mid + 1.2 * y, -0.1, big ? 0.16 : 0.11);
+      put(out, 0.34 * x, mid + 0.34 * y, 0, 0.09, 0.8 * x * wide, mid + 0.8 * y * wide, 0, 0.23 * wide);
+    else dot(1.2 * x, mid + 1.2 * y, -0.1, big ? 0.16 : 0.11);
   }
   // Nothing reaches through the glass.
   contain(k) {
@@ -309,31 +350,31 @@ export class Wax {
         y = mix(y, this.home[i], clear * clear * (3 - 2 * clear));
         tail *= 1 - clear;
       }
-      let shape = [[x, y, z], r, [x * 0.94, y - tail, z * 0.94], r * (up ? 0.62 : 0.85)],
-        soft = 0.36,
+      const { shape, from, to, burst, charge } = this;
+      put(shape, x, y, z, r, x * 0.94, y - tail, z * 0.94, r * (up ? 0.62 : 0.85));
+      let soft = 0.36,
         dye = i % 5 === 2 ? 1 : 0;
-      const toward = (to, k) =>
-        shape.map((v, n) => (n % 2 ? mix(v, to[n], k) : between(v, to[n], k)));
-      const { burst, charge } = this;
       if (burst) {
         // It leaps out of the mound at once, hangs there, and comes home.
         const fly = 1 - (1 - clamp(burst.age / 0.55)) ** 3,
           open = burst.hold * (1 - ramp(burst.age, 2.7, 4.2));
-        const from = this.mound(i, 1),
-          to = this.bloom(i, burst);
-        shape = toward(
-          from.map((v, n) => (n % 2 ? mix(v, to[n], fly) : between(v, to[n], fly))),
-          open,
-        );
-        soft = mix(soft, 0.1 + 0.26 * (1 - fly), open);
+        this.mound(i, 1, burst.strain, from);
+        this.bloom(i, burst, to);
+        for (let n = 0; n < 8; n++) shape[n] = mix(shape[n], mix(from[n], to[n], fly), open);
+        // Strands stay joined along their length.
+        soft = mix(soft, (burst.kind === 1 ? 0.17 : 0.1) + 0.2 * (1 - fly), open);
         if (burst.big) dye = open > 0.5 && i % 2 ? 1 : dye;
       }
       if (charge > 0) {
         const k = ease(charge);
-        shape = toward(this.mound(i, charge), k);
+        this.mound(i, charge, this.strain, to);
+        for (let n = 0; n < 8; n++) shape[n] = mix(shape[n], to[n], k);
         soft = mix(soft, 0.36, k);
       }
-      this.lay(cast + i, ...shape, dye, soft);
+      const at = stride * (cast + i);
+      this.now.set(shape, at);
+      this.now[at + 8] = dye;
+      this.now[at + 9] = soft;
     }
   }
   // How far a figure has come out, with its end in mind.
