@@ -56,7 +56,7 @@ export class Play {
     this.glance = [0, 0];
     this.gaze = [0, 0];
     this.look = [0, 0];
-    this.wink = 0;
+    this.wink = this.awe = 0;
     this.shut = 0;
     this.nextWink = 3;
     this.burst = { age: 9, power: 0 };
@@ -487,7 +487,9 @@ export class Play {
     wire.sag[1] += (heavy - wire.sag[1]) * -Math.expm1(-9 * dt);
     wire.step(dt, this.hit);
     // The eyes find what the cat is thinking about, and shut now and then.
-    for (let i = 0; i < 2; i++) this.gaze[i] += (this.look[i] - this.gaze[i]) * -Math.expm1(-7 * dt);
+    // While charge gathers overhead, both cats look up at it.
+    for (let i = 0; i < 2; i++)
+      this.gaze[i] += (mix(this.look[i], i, this.awe) - this.gaze[i]) * -Math.expm1(-7 * dt);
     // The great one looks at the paw, or else at the small cat.
     const [sx, sy] = this.watch ?? [this.x, this.y];
     const wish = [sx, clamp((sy - 0.9) / 1.6, -1, 1)];
