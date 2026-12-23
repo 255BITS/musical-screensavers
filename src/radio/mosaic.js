@@ -579,34 +579,48 @@ export const mosaic = gradual(function* (models, seed) {
   const dressed = coats.map((c) => c.map((x) => color(x))),
     first = coats.indexOf(wear);
   let turned = 0,
+    spark = 0,
     back = -1,
     struck = 0,
-    plan = null;
+    planned = false,
+    coat = 0,
+    on = false;
   const overturn = (dt) => {
     const f = w.foresight,
-      calm = f.calm ? 0.3 : 1;
-    if (f.until < horizon) plan = { coat: (first + 1 + f.pick('mosaic', 3)) % 4, on: f.times > 0 || f.grand };
-    // In a silence the edge turns too, and everything waits.
-    let want = 0.55 * Math.max(f.pause[0], f.pause[1]);
-    if (f.until < horizon)
-      want = Math.max(want, smooth(0, 0.94, 1 - f.until / horizon) * Math.min(1, f.force));
+      calm = f.calm ? 0.3 : 1,
+      coming = f.until < horizon;
+    // Before the plan is renewed: the next moment may already be on the list.
     const hit = f.struck !== struck;
     struck = f.struck;
-    if (hit && plan && turned > 0.25 * calm && back < 0) {
+    if (hit && planned && turned > 0.25 * calm && back < 0) {
       back = 0;
-      dressed[plan.coat].forEach((c, i) => u.stone.value[stones.length + i].copy(c));
+      turned += spark;
+      spark = 0;
+      for (let i = 0; i < 4; i++) u.stone.value[stones.length + i].copy(dressed[coat][i]);
       for (let i = 0; i < 4; i++) tale.wave(spots[i].at);
-      if (plan.on && !still) tale.round();
-      plan = null;
+      if (on && !still) tale.round();
     }
+    if (coming) {
+      coat = (first + 1 + f.pick('mosaic', 3)) % 4;
+      on = f.times > 0 || f.grand;
+    }
+    planned = coming;
+    // In a silence the edge turns too, and everything waits.
+    let want = 0.55 * Math.max(f.pause[0], f.pause[1]);
+    if (coming) want = Math.max(want, smooth(0, 0.94, 1 - f.until / horizon) * Math.min(1, f.force));
     if (back >= 0) {
       back += dt * 3.6;
       if (back > 2.8) {
         back = -1;
         turned = 0;
       }
-    } else turned += clamp(want * calm - turned, -1.2 * dt, 0.55 * dt);
-    u.turned.value.set(turned, back, 0, 0);
+    } else {
+      turned += clamp(want * calm - turned, -1.2 * dt, 0.55 * dt);
+      // Just before the hit the last bright stones in the middle go out too.
+      const last = coming && !f.calm ? 0.27 * smooth(0.55, 0.15, f.until) : 0;
+      spark += (last - spark) * Math.min(1, dt * 14);
+    }
+    u.turned.value.set(turned + spark, back, 0, 0);
   };
   w.simulations.push((dt) => {
     overturn(dt);
