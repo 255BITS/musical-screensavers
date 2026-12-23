@@ -8,6 +8,8 @@ uniform float arms[9];
 // how many spokes; and whether a second front follows.
 uniform vec4 cue;
 uniform float again;
+// How far the arms stand up before a moment, and how dark it is round them.
+uniform float raise,dusk;
 float front(float r){float a=r-cue.x,b=a+2.6;return exp(-1.6*a*a)+again*exp(-2.4*b*b);}
 const float HIGH=2.1;
 float hash31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
@@ -68,7 +70,10 @@ vec3 haze(vec3 c,vec3 at){
   vec3 to=normalize(levels[0].xyz-cameraPosition);
   float near=pow(sat(.5+.5*dot(d,to)/length(d)),3.);
   vec3 air=mix(vec3(.012,.015,.045),mix(vec3(.03,.035,.075),dye[1]*.09,.4),near);
-  return mix(c,air,thick);
+  c=mix(c,air,thick);
+  // Night falls on all but the ring, the sun and the planets over it.
+  if(dusk>0.)c*=1.-.82*dusk*max(smoothstep(6.6,10.,length(at-vec3(0.,3.,0.))),.75*smoothstep(1.,-.6,at.y));
+  return c;
 }
 `;
 

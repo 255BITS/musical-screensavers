@@ -13,9 +13,12 @@ const starts = [0.5, 5.1, 0, 2.6, 3.7, 4.75, 1.95, 5.2];
 const rates = [0.5, 0.27, 0.055, 0.03, -0.024, 0.02, -0.016, 0.012];
 const away = 31;
 // How long the line of planets stands after the moment, and what a passage draws:
-// one spoke, a line right through the sun, or a cross.
+// one spoke, or a line right through the sun.
 const stands = 2.4,
-  spokes = [1, 2, 4];
+  spokes = [1, 2];
+// Before a moment the arms stand up this far on hinges at this radius.
+const steep = 1.4,
+  hinge = 0.3;
 
 // The camera falls towards the one point that is in the same place in every machine:
 // on the third planet of the third planet of the third planet. All of them turn alike,
@@ -43,6 +46,8 @@ export class Voyage {
     this.cocked = null; // The moment the machine is wound for
     this.swell = 0;
     this.met = 0;
+    this.lift = 0; // How far the arms stand up
+    this.rise = 0; // How far the eye looks up after them
     w.simulations.push((dt) => {
       const { drive, response } = w.meter;
       // In a silence the clock stops dead.
@@ -91,8 +96,13 @@ export class Voyage {
     this.align();
     for (let i = 0; i < 8; i++) {
       const a = (u.arms.value[i] = hand * angles[i]),
-        wide = sizes[i] * (i === 2 ? 1 : 1 + 0.55 * this.swell);
-      u.globes.value[i].set(orbits[i] * cos(a), high, -orbits[i] * sin(a), wide);
+        wide = sizes[i] * (i === 2 ? 1 : 1 + 0.55 * this.swell),
+        up = i === 2 ? 0 : this.lift,
+        level = 1.62 - 0.074 * i,
+        out = orbits[i] - hinge,
+        r = hinge + out * cos(up) - (high - level) * sin(up),
+        y = level + out * sin(up) + (high - level) * cos(up);
+      u.globes.value[i].set(r * cos(a), y, -r * sin(a), wide);
     }
     const home = u.globes.value[2];
     const m = hand * (1.9 + 0.32 * turned);
@@ -121,20 +131,21 @@ export class Voyage {
       .multiplyScalar(far)
       .add(goal);
     aim.copy(goal);
-    aim.y -= 0.115 * far;
+    aim.y += (3.2 * this.rise - 0.115 * away) * scale;
     u.scope.value.set(1.55 * scale, omen.value.x, this.pulse, 1);
     const { camera } = w;
     camera.near = Math.max(0.012, 0.1 * scale);
     camera.far = 260;
     w.view(eye.toArray(), aim.toArray(), 37, 1.5);
   }
-  // Before a great moment the arms go the wrong way, a click at a time, into a
-  // coiled spiral. On the stroke the spring lets go and they stand in line, and
-  // light runs out along it. Afterwards they go on from wherever they are.
+  // Before a great moment the arms stand up on their hinges, a click at a time,
+  // until the planets are one tall tower over the sun and night has fallen round
+  // it. On the stroke they all slam down into line and light runs out along them.
+  // Afterwards they go on from wherever they are.
   wind() {
     const { w, angles, extra, turns } = this;
     const f = w.foresight,
-      cue = w.uniforms.cue.value,
+      u = w.uniforms,
       dt = clamp(w.time - (this.wound ?? w.time), 0, 0.2);
     this.wound = w.time;
     let c = this.cocked;
@@ -143,48 +154,58 @@ export class Voyage {
     if (!c && !struck && f.until < horizon && f.until > 1.8 && this.omen.value.x <= 0) {
       const kind = f.pick('orrery', spokes.length);
       c = this.cocked = { kind, age: 0, pull: 0, swing: 0, began: f.until };
-      const view = Math.floor(this.trip + 0.15) + 0.3;
-      c.view = view;
+      c.view = Math.floor(this.trip + 0.15) + 0.3;
       for (let i = 0; i < 8; i++)
         turns[i] = Math.floor((angles[i] - angles[2] - this.spoke(i, kind) + this.back(i)) / TAU);
     }
     if (!c) {
       this.swell = ease(this.swell, 0, 2, dt);
-      return void (cue.y = 0);
+      this.rise = ease(this.rise, 0, 2, dt);
+      this.lift = u.raise.value = u.dusk.value = 0;
+      return void (u.cue.value.y = 0);
     }
-    if (struck && !c.age && c.swing > 0) c.age = 1e-3;
-    // A promise taken back leaves the arms where they are, to go on from there.
+    if (struck && !c.age && c.pull > 0.2) c.age = 1e-3;
+    const size = f.calm ? 0.3 : 1;
+    // A promise taken back lets everything down again in about a second.
     const lost = !c.age && !(f.until < horizon + 0.5);
     if (c.age) c.age += dt;
-    else if (!lost) {
-      const p = clamp((c.began - f.until) / (c.began - 0.35)),
-        clicks = 8 * p ** 1.3;
+    else {
+      const p = lost ? 0 : clamp((c.began - f.until) / (c.began - 0.6)),
+        clicks = 7 * p ** 0.75;
       // A ratchet: it moves, catches, and moves on.
-      c.pull = w.foresight.calm ? smooth(0, 1, p) : (Math.floor(clicks) + smooth(0.35, 0.95, clicks % 1)) / 8;
-      c.swing = smooth(0.36, 0.01, f.until);
-      c.grand = f.grand;
-      c.again = f.times > 0;
+      const want = f.calm ? smooth(0, 1, p) : (Math.floor(clicks) + smooth(0.3, 0.9, clicks % 1)) / 7;
+      c.pull = ease(c.pull, want, lost ? 3.5 : 14, dt);
+      const swing = lost ? 0 : smooth(0.36, 0.01, f.until);
+      c.swing = Math.max(swing, ease(c.swing, swing, 4, dt));
+      if (!lost) {
+        c.grand = f.grand;
+        c.again = f.times > 0;
+      }
     }
-    const size = f.calm ? 0.3 : 1,
-      a = c.age,
-      bounce = a ? 0.07 * Math.exp(-5 * a) * sin(19 * a) * size : 0,
-      free = lost || a > stands + (c.grand ? 1 : 0);
+    const a = c.age,
+      fallen = a ? smooth(0, 0.13, a) : 0,
+      bounce = a ? Math.exp(-5 * a) * sin(19 * a) * size : 0,
+      after = smooth(stands + 1.4, stands - 0.4, a),
+      free = a > stands + (c.grand ? 1 : 0) || (lost && c.pull < 1e-3);
     for (let i = 0; i < 8; i++) {
       if (i === 2) continue;
       const line = angles[2] + this.spoke(i, c.kind) + TAU * turns[i],
         coiled = mix(angles[i], line - this.back(i) * size, c.pull),
-        now = a ? line + bounce : mix(coiled, line, c.swing);
+        now = a ? line + 0.07 * bounce : mix(coiled, line, c.swing);
       if (free) extra[i] += now - angles[i];
       angles[i] = now;
     }
     // The planets swell while they are held, so that their figure can be read.
-    this.swell = ease(this.swell, f.calm || lost ? 0 : a ? smooth(stands + 1.4, stands - 0.2, a) : c.pull, 4, dt);
-    // A front of light leaves the sun on the stroke; a passage that returns sends two.
-    // While it winds the arms begin to glow; on the stroke a front of light
-    // leaves the sun.
-    const lit = a ? mix(0.6, smooth(stands + 1.4, stands - 0.4, a), smooth(0, 0.35, a)) * (c.grand ? 1.5 : 1) : lost ? 0 : 0.6 * c.pull;
-    cue.set(a ? 7.5 * a : -9, lit, -this.hand * angles[2], spokes[c.kind]);
-    w.uniforms.again.value = +c.again;
+    this.swell = ease(this.swell, f.calm ? 0 : a ? smooth(stands + 1.4, stands - 0.2, a) : c.pull, 4, dt);
+    this.lift = u.raise.value = free ? 0 : size * (steep * c.pull * (1 - fallen) - 0.09 * bounce);
+    this.rise = ease(this.rise, a ? 0 : size * c.pull, a ? 3 : 5, dt);
+    // The dark lifts in half a second, though not all of it while the line stands.
+    u.dusk.value = free ? 0 : c.pull * (a ? mix(1, 0.9 * after, smooth(0, 0.6, a)) : 1);
+    // While it winds the arms glow; on the stroke a front of light leaves the
+    // sun, and a passage that returns sends two.
+    const lit = a ? mix(0.6, after, smooth(0, 0.35, a)) * (c.grand ? 1.5 : 1) : 0.6 * c.pull;
+    u.cue.value.set(a ? 7.5 * a : -9, free ? 0 : lit, -this.hand * angles[2], spokes[c.kind]);
+    u.again.value = +c.again;
     if (free) this.cocked = null;
   }
   // Where arm i stands on the line, and how far behind it the spring holds it.
