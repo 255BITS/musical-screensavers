@@ -706,7 +706,9 @@ export const mosaic = gradual(function* (models, seed) {
       .multiply(shift.makeTranslation(0, -3, -0.4));
     bear(1, -1, open);
     bear(2, 1, open);
-    flap += dt * 17;
+    // A slow, heavy beat: the bright wings pass each spot twice in one beat,
+    // and more than three passes a second would flicker.
+    flap += dt * 6.5;
     u.flutter.value = flap;
     u.unfold.value = smooth(0.35, 1, open);
     wings.visible = open > 0.3;
