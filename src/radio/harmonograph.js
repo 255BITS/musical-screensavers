@@ -525,7 +525,7 @@ class Drawings {
     this.swing = 1;
     // How far everything is wound into the middle, how long the great rose
     // has stood, and the rose itself, with up to three rings.
-    this.charge = this.hole = 0;
+    this.charge = this.hole = this.strain = 0;
     this.since = Infinity;
     this.strands = [0, 0, 0];
     this.spot = [0, 0];
@@ -594,13 +594,21 @@ class Drawings {
           ring.shape[2] = [0.62, 0.5, 0.72][i];
         });
         this.since = 0;
-        this.hole = mix(8, 0.9, this.charge);
-        this.charge = 0;
+        this.hole = this.pool;
+        this.charge = this.strain = 0;
       }
       // Too weak for a rose: the knot comes undone and the light returns.
     }
     const soon = !coach && f.until < horizon ? smooth(horizon, 0.7, f.until) * Math.min(1, f.force) : 0;
     this.charge += clamp(soon - this.charge, -0.8 * dt, 0.55 * dt);
+    // The knot never rests: it is drawn harder, ever faster, up to the hit.
+    const push = soon > 0 ? clamp((2 - f.until) / 1.95) ** 1.6 * Math.min(1, f.force) : 0;
+    this.strain +=
+      (push * (f.calm ? 0.3 : 1) - this.strain) * Math.min(1, dt * (push > this.strain ? 14 : 6));
+  }
+  // How far the lamplight still reaches from the knot.
+  get pool() {
+    return mix(8, 0.9, this.charge) * (1 - 0.55 * this.strain);
   }
   // Draws the knot, or the rose that sweeps out of it.
   moment(bloom) {
@@ -621,8 +629,10 @@ class Drawings {
       const c = this.charge,
         ring = rings[0],
         full = ring.size;
-      ring.size = 0.16 + 0.34 * c;
-      bloom(ring, this.strands.fill(c), smooth(0, 0.5, c), 0, 9 * c * c, 0, 0.8);
+      const q = this.strain,
+        quiver = this.w.foresight.calm ? 0 : 0.05 * q * q * Math.sin(47 * this.w.time);
+      ring.size = (0.16 + 0.34 * c) * (1 - 0.42 * q + quiver);
+      bloom(ring, this.strands.fill(c), smooth(0, 0.5, c), 0, 9 * (c * c + q * q), 0, 0.8 + 0.9 * q);
       ring.size = full;
     }
   }
@@ -643,7 +653,7 @@ class Drawings {
         z = mix(spot[1], -3, rest);
         y = 1.1 * rest;
       } else {
-        const a = this.w.time * (2.4 + 2 * c) + 7 * c * c + (TAU * j) / 3,
+        const a = this.w.time * (2.4 + 2 * c) + 7 * c * c + 9 * this.strain ** 2 + (TAU * j) / 3,
           r = 3.2 * (1 - c) ** 1.3 + 0.1;
         x = heart[0] + r * Math.cos(a);
         z = heart[1] + 0.75 * r * Math.sin(a);
@@ -964,7 +974,7 @@ class Drawings {
     const dusk = smooth(0, 0.3, this.charge),
       after = this.since < 5.6 ? smooth(5.6, 3.8, this.since) : 0;
     const shut = mix(this.hole, -1.2, smooth(0, 0.25, this.since));
-    u.night.value.set(mix(mix(8, 0.9, this.charge), shut, after * (1 - dusk)), Math.max(dusk, after));
+    u.night.value.set(mix(this.pool, shut, after * (1 - dusk)), Math.max(dusk, after));
     this.stamps.forEach((stamp, i) => u.prints.value[i].set(...stamp));
   }
   // The point of a drawing on the paper that the pen has reached.
