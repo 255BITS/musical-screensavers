@@ -61,6 +61,9 @@ export class Climb {
     this.struck = 0;
     this.seen = this.awe = this.float = this.leap = this.tick = 0;
     this.plan = null;
+    // A turn that was called for a stroke: the age it began at.
+    this.slam = null;
+    this.tock = 0;
     this.kinds = new Map();
     this.leapt = 9;
     w.simulations.push((dt) => this.step(dt));
@@ -71,6 +74,11 @@ export class Climb {
   foresee(dt) {
     const f = this.w.foresight;
     if (!f) return;
+    // A new stream numbers its themes anew.
+    if (f.epoch !== this.epoch) {
+      this.epoch = f.epoch;
+      this.kinds.clear();
+    }
     const wind = clamp(max(f.signal[0] / max(0.6, f.force), 0.8 * f.pause[0], f.pause[1]));
     this.leapt += dt;
     if (f.struck !== this.struck) {
@@ -92,6 +100,10 @@ export class Climb {
       this.plan.kind = this.calm ? 1 : (before ?? (f.grand ? 2 : f.pick('stairs', 2)));
       if (f.theme && !this.calm) this.kinds.set(f.theme, this.plan.kind);
       this.seen = max(this.seen, wind);
+    } else {
+      // Withdrawn: nothing of it is kept for the next.
+      this.plan = null;
+      this.seen = 0;
     }
     const ease = (v, goal, up, down) => v + (goal - v) * -Math.expm1(-dt * (goal > v ? up : down));
     this.awe = ease(this.awe, smooth(0.02, 0.35, wind), 6, 3);
@@ -115,11 +127,15 @@ export class Climb {
       this.mode = 'roll';
       this.to = (this.from + 1) % 3;
       this.age = long - f.until;
-      this.called = true;
+      this.slam = { from: this.age, struck: f.struck, off: false };
       this.down = false;
     }
-    if (this.called && this.mode === 'roll' && f.until < long) this.age = long - f.until;
-    else if (this.mode !== 'roll' || this.age >= long) this.called = false;
+    this.tock = dt;
+    const slam = this.slam;
+    if (!slam || this.mode !== 'roll' || f.struck !== slam.struck) return;
+    if (f.until < long) this.age = long - f.until;
+    // The promise is gone: it finishes the turn quietly.
+    else if (this.age < long - 0.05) slam.off = true;
   }
   get idle() {
     return this.mode === 'wide';
@@ -138,6 +154,7 @@ export class Climb {
     this.mode = program[this.line][0];
     this.rest = program[this.line][1] ?? 0;
     this.age = 0;
+    this.slam = null;
     this.hops = 0;
     if (this.mode === 'roll') this.to = (this.from + 1) % 3;
     if (this.mode === 'follow' && this.calm) this.next();
@@ -260,14 +277,25 @@ export class Climb {
     now.roll = clamp(age / long);
     // It leans back, goes over, and comes down with its whole weight.
     now.turned = k < 1 ? clamp(smooth(0, 1, k) ** 1.15 * (1 + 0.02 * sin(PI * k))) : 1;
-    const t = age - long;
-    if (t > 0 && this.last.jolt === 0 && !this.down) {
+    const t = age - long,
+      { slam } = this;
+    // Called for a stroke, it hangs a little short of level and is slammed home.
+    // It begins from where it stands, however late it was called.
+    if (slam?.off) now.turned = min(1, this.last.turned + 0.45 * this.tock);
+    else if (slam) {
+      const rise = smooth(slam.from, long - 0.55, age),
+        drop = clamp((age - long + 0.13) / 0.13);
+      now.turned = 0.83 * rise - 0.02 * rise * bell((age - long + 0.22) / 0.12) + 0.17 * drop * drop;
+    }
+    if (t > 0 && this.last.jolt === 0 && !this.down && !slam?.off) {
       this.down = true;
       u.splash.value = u.flash.value = 1;
     }
-    now.jolt = t > 0 ? (this.calm ? 0 : 0.3 * abs(sin(t * 8)) * exp(-5 * t)) : 0;
-    const s = age - 0.62 * long;
-    now.spread = s < 0 ? -4 : 30 * clamp(s / 2.6) ** 1.4;
+    const weight = slam ? (slam.off ? 0 : 0.65) : 0.3;
+    now.jolt = t > 0 ? (this.calm ? 0 : weight * abs(sin(t * 8)) * exp(-5 * t)) : 0;
+    // The new ground waits for the blow and then runs out from it.
+    const s = slam ? t : age - 0.62 * long;
+    now.spread = s < 0 ? -4 : 30 * clamp(s / (slam ? 1.2 : 2.6)) ** (slam ? 0.9 : 1.4);
     if (t > 1.3) {
       this.from = this.to;
       this.down = false;
