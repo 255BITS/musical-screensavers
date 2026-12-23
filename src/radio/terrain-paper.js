@@ -1,24 +1,22 @@
 import { clamp, mix, smooth, wrap } from '../random.js';
 
-// The paper version: somebody asleep under a quilt that is a country, with a
-// small car on the road across him.
+// The paper version: a quilt that is a country, with a small car on the road
+// across its hills.
 const quilts = [
   ['#2f7d6b', '#8a3f73', '#d9636f', '#4d9a62', '#474a9c', '#e6d2b8'],
   ['#2c7a55', '#9c2f4b', '#e38a62', '#5c9447', '#2d5a88', '#ead9bd'],
   ['#6a60c4', '#b95aa0', '#ef9a94', '#3d7fae', '#553f8c', '#ecd8d2'],
 ];
-// The outline of him under the quilt, from the feet to the chin.
+// The outline of the hills, from the left to the hem.
 const outline = [
   [-1.7, 40],
-  [-0.96, 44],
-  [-0.86, 128],
-  [-0.77, 78],
-  [-0.62, 96],
-  [-0.43, 226],
-  [-0.24, 122],
-  [-0.05, 128],
-  [0.13, 186],
-  [0.3, 158],
+  [-1.1, 96],
+  [-0.84, 60],
+  [-0.6, 150],
+  [-0.38, 104],
+  [-0.16, 196],
+  [0.04, 120],
+  [0.2, 142],
   [0.42, 60],
   [2, 40],
 ];
@@ -73,65 +71,15 @@ export function terrain({
       ground - y - breath * Math.exp(-(((u - 0.12) / 0.17) ** 2)) - 7 * touch.part(1, 0.5 + 0.5 * u, 0.3)
     );
   };
-  // Now and then he opens an eye and looks for the car.
-  const turn = clock % 34,
-    wide = smooth(20, 20.6, turn) * smooth(30, 29, turn);
   const cx = mix(-0.8, 0.31, wrap(clock / 17, 1)) * span;
-  const hx = 0.58 * span,
-    hy = ground - 150;
-  // Pillow, cap, head.
-  oval(hx + 30, ground - 34, 0.36 * span, 62, gradient(0, ground - 90, 0, ground + 30, '#dcdcf2', '#8d8fc0'));
-  c.save();
-  c.translate(hx, hy);
-  c.fillStyle = cloth[1];
-  c.beginPath();
-  c.moveTo(10, -108);
-  c.bezierCurveTo(130, -150, 190, -60, 232, 34);
-  c.bezierCurveTo(150, 60, 110, 90, 40, 106);
-  c.fill();
-  c.save();
-  c.clip();
-  for (let i = 0; i < 6; i++) oval(-60, 0, 128 + 48 * i, 150 + 30 * i, cloth[5], 17);
-  c.restore();
-  oval(236, 42, 27, 27, '#f2ead8');
-  const skin = gradient(-60, -100, 40, 100, '#ffd9ba', '#c98a78');
-  oval(-20, 0, 98, 104, skin);
-  oval(-58, -98, 19, 17, skin);
-  oval(-52, 8 - 78, 30, 24, '#ef8f8840');
-  // The lips, the eye that is turned to us, an ear.
-  oval(-92, -74 + 5 * m[5], 11, 7, '#c2596a');
-  oval(28, 34, 19, 25, '#e6a48f');
-  oval(30, 34, 10, 15, '#b8705f');
-  c.strokeStyle = '#3a1d22';
-  c.lineWidth = 5;
-  c.beginPath();
-  c.ellipse(-32, -46, 21, 13, -0.5, 0.2, Math.PI - 0.2);
-  c.stroke();
-  if (wide > 0.02) {
-    oval(-32, -46, 21, 21 * wide, '#fff8ee');
-    const look = Math.atan2(top(cx) - hy + 46, cx - hx + 32);
-    oval(-32 + 8 * Math.cos(look), -46 + 7 * Math.sin(look) * wide, 11, 11 * wide, '#2f78b0');
-    oval(-32 + 9 * Math.cos(look), -46 + 8 * Math.sin(look) * wide, 5, 5 * wide, '#101020');
-    oval(-32, -46, 21, 21 * wide, '#3a1d22', 4);
-  }
-  c.lineCap = 'round';
-  c.strokeStyle = '#f2ead8';
-  c.lineWidth = 34;
-  c.beginPath();
-  c.moveTo(4, -104);
-  c.quadraticCurveTo(76, -12, 34, 100);
-  c.stroke();
-  c.restore();
-  if (wide < 0.3)
-    for (let i = 0; i < 3; i++) {
-      const age = wrap(0.15 * clock + i / 3, 1);
-      c.globalAlpha = smooth(0, 0.15, age) * smooth(1, 0.7, age);
-      c.fillStyle = cloth[i % 2 ? 2 : 5];
-      c.font = `bold ${26 + 44 * age}px sans-serif`;
-      c.fillText('Z', hx - 110 - 60 * age + 12 * Math.sin(5 * age), hy - 110 - 170 * age);
-      c.globalAlpha = 1;
-    }
-
+  // An empty pillow.
+  oval(
+    0.58 * span + 30,
+    ground - 34,
+    0.36 * span,
+    62,
+    gradient(0, ground - 90, 0, ground + 30, '#dcdcf2', '#8d8fc0'),
+  );
   // The quilt.
   c.save();
   c.beginPath();
@@ -156,7 +104,7 @@ export function terrain({
       c.strokeRect(x + 5, y + 5, size - 10, size - 10);
     }
   c.setLineDash([]);
-  // The sheet is folded over at his chin.
+  // The sheet is folded over at the end.
   rect(0.35 * span, -h, 2 * w, 3 * h, '#c3c5e4');
   c.setLineDash([12, 9]);
   c.strokeStyle = cloth[1];
@@ -167,7 +115,7 @@ export function terrain({
   c.stroke();
   c.setLineDash([]);
   c.restore();
-  // The road along his outline, and the car on it.
+  // The road along the outline, and the car on it.
   const ribbon = (width, color, dash) => {
     c.strokeStyle = color;
     c.lineWidth = width;
