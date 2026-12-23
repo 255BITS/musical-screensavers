@@ -51,20 +51,19 @@ export const manta = gradual(function* (models, seed) {
     sunDir: uniform(new T.Vector3(0.34 * hand, 0.66, 0.62).normalize()),
     reachOfView: uniform(40),
     eyeSide: uniform(hand),
-    leaper: uniform(0), // the slot of the swimmer
-    leap_: uniform(new T.Vector4()), // up, forward, pitch, roll
-    fish_: uniform(new T.Vector4()), // the ring, its scattering, its turning, the wings
+    leaper: uniform(-1), // the swimmer's slot, while it is night for a great moment
+    lit_: uniform(new T.Vector4()), // how far the light has run, its strength, the second wave
+    lamp_: uniform(new T.Vector3()), // its colour
+    fish_: uniform(new T.Vector4()), // the ring, its scattering, its turning
   });
   omens(w, { rest: 40, first: 16, rise: 3.6, hold: 9, fall: 4 });
   // The ladder of animals. Whole numbers of zoom: one of them fills the view.
   const kindOf = (j) => (((j * group.above) % 3) + 3) % 3;
-  const leap = new Leap();
+  const hush = new Hush();
   const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9, bare: 0 };
   const pace = still ? 0.6 : 1;
   w.simulations.push((dt, air) => {
-    leap.step(dt, w.foresight, u.omen.value.x > 0);
-    // After the greatest moment of a song the view draws back to show what it rode on.
-    if (leap.reveal && !play.pull) play.rest = 10.6;
+    hush.step(dt, w.foresight, u.omen.value.x > 0);
     play.last = play.zoom;
     play.before = play.rest;
     play.prior = play.beat;
@@ -72,7 +71,7 @@ export const manta = gradual(function* (models, seed) {
     if (play.beat === 0) play.prior = 0;
     const { x: tower, y: age } = u.omen.value;
     if (play.pull > 0) {
-      // The view must have come to rest before the swimmer gets ready.
+      // The view comes to rest before the night, so that the light has ground to run over.
       const soon = (1 - play.pull) / Math.max(0.3, w.foresight.until - 3.5);
       play.pull = Math.min(1, play.pull + dt * Math.max(pace / (tower > 0.5 ? 2.8 : 5.6), Math.min(0.7, soon)));
       const x = play.pull;
@@ -97,10 +96,10 @@ export const manta = gradual(function* (models, seed) {
       }
       return;
     }
-    play.rest += dt * pace;
+    play.rest += dt * pace * (1 + 2 * hush.lit);
     // The view draws back on a beat, once the eye has been seen, and never
-    // while the swimmer is getting ready or showing off.
-    if (w.foresight.until < 9 || (leap.busy && !leap.reveal)) return;
+    // just before or during a great moment.
+    if (w.foresight.until < 9 || hush.busy) return;
     if (play.rest > 10.5 || (play.rest > 8.6 && air.justBeat)) {
       play.level = play.zoom;
       play.pull = 0.001;
@@ -122,7 +121,8 @@ export const manta = gradual(function* (models, seed) {
       f = zoom - here;
     const omen = u.omen.value,
       tower = omen.x;
-    const { coil, aloft, engage } = leap.read(u.leap_.value, u.fish_.value);
+    hush.read(u.lit_.value, u.lamp_.value, u.fish_.value);
+    const { night, lit, wide } = hush;
     const step = mix(Math.log(wider), Math.log(2.1), tower);
     const scaleOf = (j) => size[kindOf(j)] * Math.exp((j - zoom) * step);
     // Everybody's place follows from the one above.
@@ -150,14 +150,14 @@ export const manta = gradual(function* (models, seed) {
     // While the eye opens it shares the picture with the swimmer.
     const kin = kindOf(here + 1),
       met = play.bare === here + 1 ? 1 : smooth(3.3, 6, rest);
-    const share = (f > 0 ? 1 - smooth(0.12, 0.6, f) : met) * (1 - tower) * 0.56 * (1 - engage);
+    const share = (f > 0 ? 1 - smooth(0.12, 0.6, f) : met) * (1 - tower) * 0.56;
     dir.set(hand * eyes[kin][0], eyes[kin][1], eyes[kin][2]).multiplyScalar(scaleOf(here + 1)).add(at[3]);
     const apart = dir.distanceTo(at[2]) * Math.exp(-f * step);
     focus.x = mix(focus.x, dir.x, share);
     focus.y = mix(focus.y, dir.y, share);
     focus.z = mix(focus.z, dir.z, share);
     const lowered = 0.95 * (1 - tower) * (1 - share) * (1 - 0.6 * Math.sin(Math.PI * f));
-    focus.y += 1.4 * aloft + 0.3 * coil - lowered;
+    focus.y -= lowered;
     for (let i = 0; i < levels; i++) {
       const j = first + i,
         kind = kindOf(j),
@@ -182,14 +182,15 @@ export const manta = gradual(function* (models, seed) {
             : tower > 0 && omen.y < 5
               ? 0.03 * Math.expm1(1.7 * omen.y)
               : 0;
-      if (i === 2) u.leaper.value = slot;
       u.state.value[slot].set(
         sand,
-        Math.max(awake, tower) * wink,
+        // The one below shuts its eye for the night, and opens it on the stroke.
+        j === here + 1 ? mix(Math.max(awake, tower) * wink * (1 - smooth(0.15, 0.7, night)), 1, lit) : Math.max(awake, tower) * wink,
         own,
         mix(small ** (kind === RAY ? 1.5 : 0.8) * (0.86 + 0.24 * u.mass.value[0]), 1, 0.6 * tower),
       );
       const above = i ? at[i - 1] : null;
+      if (i === 2) u.leaper.value = night > 0 ? slot : -1;
       if (above)
 {
         // Its shadow falls away from the sun.
@@ -215,7 +216,7 @@ export const manta = gradual(function* (models, seed) {
     }
     u.swimmer.value.set(at[2].x - focus.x, at[2].y - focus.y, at[2].z - focus.z, f);
     const beat = play.prior > play.beat ? play.beat : mix(play.prior, play.beat, fraction);
-    u.swell.value.set(zoom, 0.16 * tower, tower, beat);
+    u.swell.value.set(zoom, Math.max(0.16 * tower, 0.86 * night), tower, beat);
     u.reachOfView.value = mix(mix(25 + 22 * share, 31, Math.sin(Math.PI * f)), 74, tower);
 
     const slow = still ? 0.4 : 1;
@@ -225,13 +226,13 @@ export const manta = gradual(function* (models, seed) {
       tower,
     );
     const el = mix(
-      0.36 + slow * (0.07 * Math.sin(0.16 * w.time) + 0.05 * pose[5]) - 0.12 * Math.sin(Math.PI * f) - 0.2 * share,
+      0.36 + slow * (0.07 * Math.sin(0.16 * w.time) + 0.05 * pose[5]) - 0.12 * Math.sin(Math.PI * f) - 0.2 * share + 0.2 * wide,
       0.1,
       tower,
     );
     const far = mix(mix(10.6 + 0.5 * pose[6], clamp(6 + 1.05 * apart, 12.5, 17.5), share / 0.56), 22, tower);
     dir.set(hand * Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
-    const back = far + 5 * aloft + 3 * coil * (1 - aloft);
+    const back = far + 6 * wide;
     w.view([back * dir.x, back * dir.y, back * dir.z], [0, 0, 0], 41, 1.45);
   });
   w.hero = () => {
@@ -240,79 +241,69 @@ export const manta = gradual(function* (models, seed) {
   };
   return w;
 });
-// The swimmer gets ready: it sinks into a ring of fish with its wings raised.
-// On the stroke it loops, rolls or breaches, and twice for a returning passage.
-class Leap {
+// Before a great moment night falls on the sea and the fish close into a ring of
+// lamps round the swimmer. On the stroke light runs out from under it over the
+// ground, and shows that all of it is one living thing.
+const lamps = [new T.Vector3(0.1, 0.85, 1), new T.Vector3(1, 0.62, 0.08), new T.Vector3(0.85, 0.25, 1)];
+class Hush {
   constructor() {
-    this.coil = this.weight = this.power = this.spin = 0;
+    this.night = this.weight = this.power = this.spin = this.lit = this.wide = 0;
     this.age = 9;
     this.struck = 0;
-    this.seen = this.reveal = false;
-    this.next = this.way = [0, 0, false];
+    this.seen = false;
+    this.calm = false;
+    // Colour, returning and grand: of the moment that comes, and of the one paid.
+    this.next = { colour: 0, twice: false, grand: false };
+    this.paid = { colour: 0, twice: false, grand: false };
   }
   get busy() {
-    return this.coil > 0.05 || this.age < 5;
+    return this.night > 0.02 || this.age < 4.5;
   }
-  step(dt, f, busy) {
+  step(dt, f, tower) {
     this.age += dt;
-    this.reveal = false;
+    this.calm = f.calm;
     if (f.struck !== this.struck) {
       this.struck = f.struck;
-      if (this.coil > 0.2) {
+      if (this.night > 0.2) {
         this.age = 0;
-        this.power = Math.min(1, 1.15 * this.coil) * (f.calm ? 0.3 : 1);
-        this.way = this.next;
+        this.power = Math.min(1, 1.2 * this.night);
+        Object.assign(this.paid, this.next);
       }
       this.seen = false;
     }
     let want = 0;
     if (f.until < 5) {
-      // Seen too late, it only stirs.
+      // Seen too late, only dusk.
       if (!this.seen) this.weight = smooth(0.8, 2.4, f.until);
       this.seen = true;
-      this.next = [f.pick('manta', 3), f.times, f.grand];
-      want = this.weight * smooth(5, 1.4, f.until);
+      this.next.colour = f.pick('manta', 3);
+      this.next.twice = f.times > 0;
+      this.next.grand = f.grand;
+      want = this.weight * smooth(5, 1.8, f.until);
     } else this.seen = false;
-    // It hangs in a silence with its wings half raised.
-    want = busy ? 0 : Math.max(want, 0.5 * f.pause[0], 0.65 * f.pause[1], 0.15 * f.pause[3]);
-    this.coil += clamp(want - this.coil, -(this.age < 0.5 ? 7 : 0.9) * dt, 1.3 * dt);
-    this.spin += 1.7 * dt * this.coil * (1 - f.pause[1]);
-    if (this.way[2] && this.age >= 2.6 && this.age - dt < 2.6 && !busy) this.reveal = true;
+    // A silence is dark too. The night stays while the light runs.
+    want = tower
+      ? 0
+      : Math.max(want, 0.75 * f.pause[0], 0.75 * f.pause[1], this.power * (1 - smooth(2.2, 4.2, this.age)));
+    this.night += clamp(want - this.night, -0.8 * dt, 1.1 * dt);
+    this.spin += 1.7 * dt * this.night * (1 - f.pause[1]);
+    this.lit = this.age < 6 ? this.power * smooth(0, 0.12, this.age) * (1 - smooth(2.4, 4.8, this.age)) : 0;
   }
-  read(pose, fish) {
-    const [kind, times] = this.way,
-      { age, power, coil } = this;
-    const twice = times > 0 ? 2 : 1,
-      p = clamp(age / (1.9 + 0.9 * twice)),
-      // A whole turn or none, so that it always ends up level again.
-      turned = power > 0.7 ? 2 * Math.PI * twice * (1 - (1 - p) ** 1.6) : 0,
-      arc = Math.sin(Math.PI * p);
-    let up, on, pitch, roll;
-    if (kind === 1) [up, on, pitch, roll] = [3.4 * arc, 0, 0.35 * arc, turned];
-    else if (kind === 2) [up, on, pitch, roll] = [4.2 * arc ** 0.7, 1.5 * arc, 1.25 * Math.sin(2 * Math.PI * p) + 0.3 * arc, 0];
-    else [up, on, pitch, roll] = [2.3 * (1 - Math.cos(turned)), 2.3 * Math.sin(turned), turned, 0];
-    pose.set(power * up - 0.6 * coil, power * on, (kind === 2 ? power * pitch : pitch) + 0.35 * coil, roll);
+  read(light, lamp, fish) {
+    const { night, lit, age, power } = this;
+    const shown = lit > 0 ? this.paid : this.next;
+    const run = this.calm ? 25 : 90;
+    // A returning passage and the greatest moment send a second wave after it.
+    const second = (shown.twice || shown.grand) && age > 1 && age < 6 ? 3 + 40 * (age - 1) : -100;
+    light.set(3 + run * Math.min(age, 9), (this.calm ? 0.5 : 1) * lit, second, 0.86 * night);
+    lamp.lerp(lamps[shown.colour] ?? lamps[0], 0.08);
     const burst = power * smooth(0, 0.14, age) * (1 - smooth(1.4, 4.2, age));
-    const wings = coil - 0.55 * power * Math.sin(Math.PI * clamp(age / 0.7));
-    fish.set(coil, burst, this.spin, wings);
-    const aloft = power * smooth(0, 0.6, age) * (1 - smooth(2.2 + twice, 3.8 + twice, age));
-    return { coil, aloft, engage: Math.max(coil, aloft) };
+    fish.set(night, burst * (this.calm ? 0.3 : 1), this.spin, 0);
+    // How far the view rises and draws back: further for the greatest.
+    this.wide = night * (shown.grand ? 1.8 : 0.7) * (this.calm ? 0.3 : 1);
   }
 }
 const focusStep = new T.Vector4();
-// The turn of the swimmer about its own middle.
-const leapGLSL = /* glsl */ `
-  uniform int leaper;
-  uniform vec4 leap_,fish_;
-  vec3 leapTurn(vec3 p){
-    float c=cos(leap_.w),s=sin(leap_.w);
-    p.xy=vec2(c*p.x-s*p.y,s*p.x+c*p.y);
-    c=cos(leap_.z);s=sin(leap_.z);
-    p.yz=vec2(c*p.y+s*p.z,c*p.z-s*p.y);
-    return p;
-  }
-  void leapt(inout vec3 p){p=leapTurn(p);}
-`;
 const skinVaryings = /* glsl */ `
   varying vec3 nrm;
   varying vec3 hide;
@@ -329,7 +320,6 @@ function animals(w, turtle) {
     slot=${slot};
     limb=${limb};
     species=slot/2;
-    coil_=slot==leaper?fish_.w:0.;
     how=state[slot];
     vec4 seat=place[slot];
     big=seat.w;
@@ -343,11 +333,10 @@ function animals(w, turtle) {
       vec3 b=${body}(${limb === '-1' ? '' : 'limb,'}g+vec2(0.,e.y),how,other)-p;
       nrm=cross(a,b)*sign(e.y)*1e6;
       hide=q;
-      if(slot==leaper){leapt(p);nrm=leapTurn(nrm);p+=vec3(0.,leap_.x,leap_.y)/big;}
       p=seat.xyz+p*big;
     }
   `;
-  const code = skinVaryings + bodiesGLSL + leapGLSL;
+  const code = skinVaryings + bodiesGLSL;
   const hides = (fragment) => ({ code, fragmentCode: hideCode, fragment, order: 0 });
   sheet(w, 2, 48, 200, skinned('rayBody', `${2 * RAY}+idx%2`), hides(rayHide));
   sheet(w, 8, 20, 40, skinned('rayLimb', `${2 * RAY}+idx%2`, 'idx/2'), hides(rayHide));
@@ -375,9 +364,7 @@ function animals(w, turtle) {
       p=turtleBend(limb,position,how);
       vec3 da=turtleBend(limb,position+.004*a,how)-p,db=turtleBend(limb,position+.004*b,how)-p;
       nrm=cross(da,db)*1e5*vec3(side,1.,1.);
-      p*=vec3(side,1.,1.);
-      if(slot==leaper){leapt(p);nrm=leapTurn(nrm);p+=vec3(0.,leap_.x,leap_.y)/big;}
-      p=seat.xyz+p*big;
+      p=seat.xyz+p*vec3(side,1.,1.)*big;
     }
   `,
       { ...hides(turtleHide), code: code + turtleGLSL },
@@ -501,16 +488,16 @@ function company(w) {
     vec4 seat=shoals[who];
     float n=float(idx/2);
     float flock=floor(3.*fract(n*.61803));
-    float dirn=flock==1.&&who==1?-1.:1.;
+    float dirn=flock==1.?-1.:1.;
     float t=.16*swift*(1.+.2*flock)+2.1*flock+.9*fract(n*.7548)+.1*a.x+fish_.z;
     float r=4.1+1.3*flock+.7*b.x+.5*punch.z*sin(n);
     // Before a great moment they close into one even ring, and then fly apart.
     float tight=who==1?0.:fish_.x;
     t=mix(t,floor(t/tau)*tau+tau*fract(n*.0047619)+fish_.z,tight*tight);
-    r=mix(r,4.3+.3*b.x+.2*d.x,tight)*(1.+.9*fish_.y);
+    r=mix(r,3.9+.2*b.x+.15*d.x,tight)*(1.+1.2*fish_.y);
     vec3 way=vec3(cos(dirn*t),0.,sin(dirn*t));
     vec3 at0=way*r*vec3(.8,1.,1.15);
-    at0.y=mix(.9*sin(1.7*t+flock)+.9*flock-1.+.6*c.y+.3*d.y,.22*(flock-1.)+.12*c.y-.5,tight)+3.*fish_.y*(c.y+.4);
+    at0.y=mix(.9*sin(1.7*t+flock)+.9*flock-1.+.6*c.y+.3*d.y,.2*(flock-1.)+.1*c.y-.3,tight)+3.*fish_.y*(c.y+.4);
     vec3 fore=normalize(vec3(-sin(dirn*t)*dirn,.22*cos(1.7*t+flock),cos(dirn*t)*dirn));
     vec3 side=normalize(cross(vec3(0.,1.,0.),fore)),top=cross(fore,side);
     float k=st.x,w0=st.y*tau;
@@ -518,20 +505,22 @@ function company(w) {
     float thin=k<.8?.45:.05;
     float wag=.12*sin(9.*swift+n-5.*k)*k*k;
     vec3 q=fore*(.5-k)+side*(body*thin*cos(w0)+wag)+top*body*sin(w0);
-    float len=.16*(.8+.4*fract(n*.33))*(1.-.45*swell.z)*(1.+.9*tight+.5*fish_.y);
+    float len=.16*(.8+.4*fract(n*.33))*(1.-.45*swell.z)*(1.+.9*fish_.x+.4*fish_.y);
     len*=smoothstep(3.,6.5,distance(seat.xyz+seat.w*at0,cameraPosition));
     p=seat.xyz+seat.w*(at0+q*len);
     if(seat.w<.03||seat.w>12.)p=vec3(0.,0.,1e5);
     paint=mix(mix(dye[2],vec3(1.),.4),vec3(1.,.55,.14),step(1.5,flock)*.85)*(.35+.65*(.5+.5*sin(w0)));
     paint*=.55+.45*step(.12,abs(fract(k*3.)-.5))+.6*lightBand(idx/2)*bell(6.*(k-.4));
-    alpha=1.;
+    // At night they are lamps.
+    paint=mix(paint,lamp_*(1.6+.6*step(1.5,flock)),sat(1.4*fish_.x));
+    alpha=fish_.x;
   `,
     {
-      code: 'uniform vec4 shoals[2],swell,fish_;',
+      code: 'uniform vec4 shoals[2],swell,fish_;uniform vec3 lamp_;',
       fragmentCode: seaGLSL,
       fragment: `
       vec3 v=at-cameraPosition;float far=length(v);
-      gl_FragColor=vec4(mix(sea(v/far),paint*(1.-.7*swell.y),exp(-pow(far/reachOfView,1.7))),1.);`,
+      gl_FragColor=vec4(mix(sea(v/far),paint*(1.-.7*swell.y*(1.-sat(1.4*alpha))),exp(-pow(far/reachOfView,1.7))),1.);`,
     },
   );
   // Specks in the water stream together as the view draws back.
