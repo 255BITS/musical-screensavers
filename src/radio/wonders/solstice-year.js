@@ -84,7 +84,8 @@ float share(int season,int side,float m){
 }
 // From the coordinates of a side to the picture plane of the camera.
 vec3 onScreen(vec2 q,int side){
-  q=inBall(q-vec2(stage.x,0.))+vec2(stage.x,0.);
+  // Only in the ball, so that the picture without it is exactly as it was.
+  if(globe.x>0.) q=inBall(q-vec2(stage.x,0.))+vec2(stage.x,0.);
   q.y*=side==0?1.:-1.;
   return vec3(turn(stage.z)*(q*stage.y),0.);
 }
