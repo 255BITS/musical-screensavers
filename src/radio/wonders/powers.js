@@ -183,7 +183,11 @@ export function powers(models, seed) {
         if (burst.age <= dt) before = height;
       }
       drawn = burst.held * (1 - clamp(burst.age / 0.34)) ** 2;
-      if (burst.age >= 2.4) burst = null;
+      // Arrived. The ordinary fall takes over from a standstill.
+      if (burst.age >= (f.calm ? 2.4 : 1.4)) {
+        burst = null;
+        speed = 0;
+      }
     } else {
       const soon = f.until < horizon && omen.value.x <= 0 && (drawn > 0.01 || f.until > 1.8);
       const want = soon ? clamp(1 - f.until / horizon) ** 0.8 : 0;
@@ -216,7 +220,7 @@ export function powers(models, seed) {
     speed += (aim - speed) * -Math.expm1(-dt * 5);
     before = height;
     // It slows as the marble closes, and stands still in a silence.
-    if (!burst || burst.age > 1.4) height += speed * dt * (1 - drawn) * (1 - w.foresight.pause[1]);
+    if (!burst) height += speed * dt * (1 - drawn) * (1 - w.foresight.pause[1]);
     gather(dt);
     if (!rare)
       for (const one of worlds) {
