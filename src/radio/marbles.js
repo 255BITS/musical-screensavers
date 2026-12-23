@@ -28,7 +28,7 @@ const coats = [
 const roomGLSL = /* glsl */ `
 uniform vec4 stand[${hung}],bent[${hung}]; // place and size; which wire, how bent, how far turned, how dim
 uniform vec4 lamp;     // the light of either lamp, how large the shadows are on either wall
-uniform vec4 mood;     // sway, a beat, the mobile
+uniform vec4 mood;     // sway, a beat, the mobile, how far the light has drawn in
 uniform vec3 paints[2],shines[2],pane;
 const float WALL=12.2,FOOT=${f(stage)};
 // A point of a wall in the shadow of a point in the room: along the wall, up.
@@ -38,8 +38,8 @@ vec2 thrown(vec3 p,int side){
 }
 vec3 onWall(vec2 q,int side,float off){return side==0?vec3(q.x,q.y,-WALL+off):vec3(-WALL+off,q.y,q.x);}
 float pool(vec2 q){
-  q-=vec2(.8*mood.z,mix(5.7,10.6,mood.z));
-  float r=length(q*mix(vec2(1.),vec2(.56,.58),mood.z));
+  q-=vec2(.8*mood.z,mix(5.7,10.6,mood.z)-1.6*mood.w);
+  float r=length(q*mix(vec2(1.),vec2(.56,.58),mood.z))*(1.+.6*mood.w);
   return .1+.9*smoothstep(8.4,5.4,r)*(1.-.0055*r*r);
 }
 `;
@@ -89,7 +89,7 @@ const wireGLSL = /* glsl */ `
 uniform highp sampler2D wire;
 uniform float tail[${2 * pairs.length}];
 uniform vec2 leans; // of either animal toward the other
-uniform vec2 coil; // how low they crouch before a moment, and how high they leap
+uniform vec2 coil; // how hard the spring is pressed before a moment, and how high they leap
 vec4 cell(int slot,int i,int k){return texelFetch(wire,ivec2(i&${across - 1},(2*slot+k)*${rows}+(i>>10)),0);}
 // Both animals dance, each to its own step. A push along x is seen on the one
 // wall only, a push along z on the other.
@@ -107,8 +107,7 @@ vec3 dance(vec3 p,vec2 s,int slot){
   p.x+=g*.3*w.x*sin(1.7*t+3.*s.x/max(far.x,.01));
   p.z+=g*.3*w.y*sin(1.45*t+1.+3.*s.y/max(far.y,.01));
   p.y+=.05*mood.y*(h*2.-1.)*g*.5;
-  p.y=(p.y+g)*(1.-.24*coil.x+.08*coil.y)-g+1.5*coil.y;
-  p.xz*=1.+.13*coil.x;
+  p.y+=1.5*coil.y;
   return p;
 }
 vec3 bend(int k,int i){
@@ -124,6 +123,9 @@ vec3 bend(int k,int i){
   if(w>0.){
     float a=tau*14.*u+bent[k].z+.5*mood.x,r=1.3+.12*sin(4.*u*tau-mood.x);
     vec3 c=vec3(r*cos(a),${f(half)}*(1.9*u-1.)+.07*mood.y*sin(20.*u-3.*mood.x),r*sin(a));
+    // Pressed down it grows broad.
+    c.y=mix(c.y,(c.y+${f(half)})*.36-${f(half)},coil.x);
+    c.xz*=1.+.45*coil.x;
     // On the way from the one to the other it swings out.
     p=mix(p,c,w)*(1.+.1*sin(pi*w));
   }
@@ -176,9 +178,6 @@ export const marbles = gradual(function* (models, seed) {
     noses: uniform(noses),
     leans: uniform(new T.Vector2()),
     coil: uniform(new T.Vector2()),
-    // Marbles gathered for a moment: how many of eight, seconds since it, how
-    // hard it was, and how they stand.
-    queue: uniform(new T.Vector4()),
     ball: uniform(new T.Vector4()),
     thrower: uniform(1),
     stand: list(hung),
@@ -195,10 +194,13 @@ export const marbles = gradual(function* (models, seed) {
     map.dispose();
     dispose?.call(w);
   };
-  const cue = new Cocked(),
-    great = new Set(); // Passages that once built two towers
-  let pattern = 0,
-    epoch;
+  // Before a moment both animals wind up into springs, the light draws in round
+  // them and they are pressed flat. On the stroke they spring open as other
+  // animals, larger than before. A passage brings back its own.
+  const cue = new Cocked();
+  let coiled = 0, // how much of a spring
+    dark = 0,
+    next = 0; // which animals come of it
   w.simulations.push((dt, air) => {
     const { foresight: f } = w;
     show.step(dt, {
@@ -272,23 +274,33 @@ export const marbles = gradual(function* (models, seed) {
   dust(w);
   w.updates.push((_, k) => {
     const f = w.foresight;
-    cue.step(f);
-    if (cue.waits) {
-      if (f.epoch !== epoch) {
-        epoch = f.epoch;
-        great.clear();
-      }
-      if (cue.grand && f.theme) great.add(f.theme);
-      pattern = cue.grand || great.has(f.theme) ? 2 : f.pick('marbles', 2);
-    }
+    const struck = cue.step(f);
+    // All springs look alike, so the animals change unseen.
+    if (struck && coiled > 0.9) show.become(next);
     const now = show.read(k);
-    // One after another they arrive; on the stroke they all go.
-    const flung = cue.age < 2.8 ? cue.calm * cue.power : 0,
-      gathered = (1 - now.mobile) * Math.min(1, cue.amp * 2) * smooth(0.02, 0.85, cue.p);
-    u.queue.value.set(flung ? 1 : cue.calm * gathered, flung ? cue.age : 0, flung, pattern);
-    const hop = clamp(cue.age / 0.8);
-    u.coil.value.set(cue.amp * cue.calm * smooth(0.1, 0.9, cue.p), 4 * hop * (1 - hop) * Math.min(1.3, flung));
-    const poses = show.poses(now);
+    const { dt, age } = cue;
+    if (cue.waits) {
+      next = f.pick('marbles', pairs.length);
+      if (next === show.slot()) next = (next + 1) % pairs.length;
+    }
+    const loose = cue.power > 0 && age < 1.5;
+    const want = loose ? 0 : (1 - now.mobile) * Math.min(1, 1.4 * cue.amp) * smooth(0.02, 0.4, cue.p);
+    // It opens at once; a withdrawn promise only lets the want sink, and so it.
+    coiled =
+      want < coiled
+        ? Math.max(want, coiled - dt / (f.calm ? 0.8 : 0.14))
+        : coiled + (want - coiled) * -Math.expm1(-dt * 6);
+    dark += (coiled - dark) * -Math.expm1(-dt * 6);
+    if (coiled < 0.001) coiled = 0;
+    if (dark < 0.001) dark = 0;
+    const flung = loose ? cue.calm * cue.power : 0;
+    const hop = clamp(age / 0.8);
+    const pop =
+      cue.power > 0 && age < 4.5
+        ? cue.calm * Math.min(1.4, cue.power) * smooth(0, 0.16, age) * smooth(4.5, 2.6, age)
+        : 0;
+    u.coil.value.set(coiled * cue.calm * smooth(0.45, 0.97, cue.p), 4 * hop * (1 - hop) * Math.min(1.3, flung));
+    const poses = show.poses(now, coiled);
     poses.forEach(({ at, size, slot, bend, turn, dim }, i) => {
       u.stand.value[i].set(...at, size);
       u.bent.value[i].set(slot, bend, turn, dim);
@@ -306,7 +318,7 @@ export const marbles = gradual(function* (models, seed) {
       c.copy(old[i]).lerp(coat_[i], dry),
     );
     u.leans.value.set(now.lean, now.lean2);
-    u.ball.value.set(now.toss, now.high, now.ball * (1 - Show.aligned(1.8 * now.walk)), 0);
+    u.ball.value.set(now.toss, now.high, now.ball * (1 - Show.aligned(1.8 * now.walk)) * (1 - coiled), 0);
     u.thrower.value = show.holder ? 1 : -1;
     const lines = show.lines(poses, now.mobile);
     lines.forEach((line, i) => line.forEach((p, j) => u.knots.value[2 * i + j].set(...p)));
@@ -324,10 +336,10 @@ export const marbles = gradual(function* (models, seed) {
     u.lamp.value.set(
       down * (1 + 0.09 * now.bob),
       down * (1 + 0.09 * now.bob),
-      now.walk < 0 ? close : large,
-      now.walk > 0 ? close : large,
+      (now.walk < 0 ? close : large) * (1 + 0.1 * pop),
+      (now.walk > 0 ? close : large) * (1 + 0.1 * pop),
     );
-    u.mood.value.set(now.sway, now.bob, now.mobile, 0);
+    u.mood.value.set(now.sway, now.bob, now.mobile, dark);
   });
   return w;
 });
@@ -727,8 +739,6 @@ const over = {
 // The ball the two shadows play with. It lies on a nose, flies to the corner,
 // and comes out of the corner on the other wall. Behind it, where it was.
 function ball(w) {
-  // While a moment gathers, the eight that trail it are marbles of their own:
-  // a tower on its nose, a string of them over the corner, or a tower on either.
   const trail = 9;
   sheet(
     w,
@@ -753,52 +763,22 @@ function ball(w) {
     float away=mix(sign(s0),sign(s1),step(.5,t));
     // On the nose, not in the face.
     s-=.3*away*(1.-h);
-    float r=.74*ball.z*(late>0.?flying*(1.-.085*late):1.+.1*mood.y);
-    float kind=late;
-    if(late>0.&&queue.x>0.){
-      float i=float(idx),held=step(.5,ball.x);
-      float born=sat(queue.x*8.5-i);
-      float g=queue.w;
-      float up=held,n=i;
-      if(g>1.5){up=abs(held-mod(i,2.));n=floor(i*.5);}
-      // Its nose, and the other one's.
-      float at_=mix(s0,s1,up),foot=mix(q0.y,q1.y,up)+.62;
-      at_-=.3*sign(at_);
-      float shake=sin(9.*clock+i*1.7)*queue.x*queue.x;
-      s=at_+.045*(n+1.)*shake+.3*sin(1.6*clock)*sq((n+1.)/8.)*queue.x;
-      y=foot+1.32*(n+1.);
-      if(g>.5&&g<1.5){
-        float along=(i+1.)/9.;
-        along=held>.5?1.-along:along;
-        s=mix(s0,s1,along)+.1*shake;
-        y=mix(q0.y,q1.y,along)+.62+4.6*4.*along*(1.-along)+.14*shake;
-      }
-      r=.76*sqrt(born)*(1.+.12*sin(12.*born));
-      // Flung: a fan along both walls, then down them in bounces.
-      float t_=max(0.,queue.y-.012*i);
-      s+=(fract(i*.618+.2)-.5)*14.*queue.z*t_/(1.+.3*t_);
-      y+=(.5+3.5*fract(i*.381+.5))*queue.z*t_*(g>.5&&g<1.5?.2:1.)-7.5*t_*t_*sat(queue.z*3.);
-      y=y<1.3?1.3+.6*abs(y-1.3)*exp(-.8*t_):y;
-      r*=(1.+.25*sat(t_*6.))*(1.-smoothstep(1.9,2.7,queue.y));
-      kind=-1.-mod(i,3.);
-    }
     int side=s>0.?0:1;
+    float r=.74*ball.z*(late>0.?flying*(1.-.085*late):1.+.1*mood.y);
     vec2 c=vec2(abs(s)-WALL,y);
     p=onWall(c+(st*2.-1.)*r*1.25,side,.05+.002*id);
     if(r<.01)p=vec3(0.,-99.,0.);
-    paint=vec3(s,kind,side);
-    alpha=kind>0.?.3*(1.-late/${trail}.):1.;
+    paint=vec3(s,late,side);
+    alpha=late>0.?.3*(1.-late/${trail}.):1.;
   `,
     {
       order: 2,
-      code: roomGLSL + wireGLSL + `uniform vec4 noses[${pairs.length}],ball,queue;uniform float thrower;`,
+      code: roomGLSL + wireGLSL + `uniform vec4 noses[${pairs.length}],ball;uniform float thrower;`,
       material: over,
       fragment: /* glsl */ `
     vec2 q=(st*2.-1.)*1.25;
     float r=length(q);
-    // Each of the gathered has a ribbon of its own.
-    int hue=paint.y<0.?int(-paint.y-.5):2;
-    vec3 warm=mix(dye[hue],vec3(1.,.95,.75),paint.y<0.?.08:.35),ribbon_=dye[(hue+1)%3];
+    vec3 warm=mix(dye[2],vec3(1.,.95,.75),.35);
     if(paint.y>.5){
       float a=alpha*smoothstep(1.,.3,r);
       gl_FragColor=vec4(warm*a*1.2,a*.35);
@@ -807,7 +787,7 @@ function ball(w) {
       // that rolls, a bright heart.
       vec2 e=turn(-1.6*paint.x)*q;
       float ribbon=bell((e.x+.35*sin(3.2*e.y))*3.2),inside=smoothstep(1.,.9,r);
-      vec3 c=mix(warm*1.05,(paint.y<0.?ribbon_:dye[0])*1.1,ribbon*.9)*(.72+.5*(1.-r*r));
+      vec3 c=mix(warm*1.05,dye[0]*1.1,ribbon*.9)*(.72+.5*(1.-r*r));
       c+=vec3(1.,.96,.85)*.9*bell(length(q-vec2(-.3,.34))*4.2);
       c*=1.-.8*smoothstep(.76,.95,r);
       float halo=.3*exp(-2.6*max(0.,r-.9)*4.)*smoothstep(1.25,1.,r);

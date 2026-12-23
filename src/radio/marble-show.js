@@ -62,6 +62,14 @@ export class Show {
   slot(i = 0) {
     return this.order[(this.index + i) % this.order.length];
   }
+  // Trade places with the pair that should stand here now.
+  become(slot) {
+    const { order } = this,
+      a = this.index % order.length,
+      b = order.indexOf(slot);
+    order[b] = order[a];
+    order[a] = slot;
+  }
   enter(act) {
     this.act = act;
     this.since = 0;
@@ -176,7 +184,7 @@ export class Show {
   // Up to three sculptures: place, size, which wire, how it is bent (0 finished, 1
   // a spring, 2 finished again), how far turned and how dim its shadow is: in
   // between two drawings there is nothing to read, so there it is only a breath.
-  poses({ bend, turn, mobile, hang }) {
+  poses({ bend, turn, mobile, hang }, coiled = 0) {
     const list = [];
     for (let i = 0; i < hung; i++) {
       if (i && mobile <= 0) break;
@@ -184,7 +192,7 @@ export class Show {
         late = clamp(1.3 * mobile - 0.14 * i),
         up = i ? 14 * (1 - ease(late)) : 0;
       const at = i ? [spot[0], spot[1] + up, spot[2]] : seat.map((x, j) => mix(x, spot[j], mobile));
-      const bent = i ? 1 + ease(1.6 * late - 0.6) : bend > 2 ? bend - 2 : bend;
+      const bent = i ? 1 + ease(1.6 * late - 0.6) : mix(bend > 2 ? bend - 2 : bend, 1, coiled);
       // One after the other they turn a quarter.
       const quarters = (i ? 0 : turn) + ease((hang - 7.6 - 0.7 * i) / 1.7);
       const off = abs(quarters - Math.round(quarters)),
