@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { gradual } from '../gradual.js';
-import { smooth } from '../random.js';
+import { clamp, smooth } from '../random.js';
 import { uniform } from '../world.js';
 import { studio } from './stage.js';
 import { visitors } from './encounters.js';
@@ -18,7 +18,10 @@ const seats = [4, 3, 5, 2, 6, 1, 7, 0];
 // Integrate *directions*, not displacements. Each segment retains its
 // length as a wave travels from the muscular crown into a coiled tip.
 // Arms, cups and the interbrachial web read a single spine texture.
-export function poseArms(coords, arms, time, pose, meter, visitor, stroke) {
+// surge: how far the arms are gathered in, and how far they are flung out.
+export function poseArms(coords, arms, time, pose, meter, visitor, stroke, surge) {
+  const gather = surge?.[0] ?? 0,
+    burst = surge?.[1] ?? 0;
   const { mass: punch, wash, lean: inflect, tideOut, tideIn } = meter.response;
   const stride = 4 * knots;
   for (let i = 0; i < 8; i++) {
@@ -77,6 +80,14 @@ export function poseArms(coords, arms, time, pose, meter, visitor, stroke) {
       }
       // Unroll the outer arm toward the swimmer. Bend from the shoulder
       // and retain a small curl at the tip. Segment lengths stay fixed.
+      if (gather > 0) {
+        theta += (0.42 + 0.16 * j + curve * roll * 7.5 - theta) * 0.9 * gather * swell;
+        forward += (0.5 - 0.15 * j - forward) * 0.8 * gather * swell;
+      }
+      if (burst > 0) {
+        theta += (0.55 + 0.7 * j + 0.12 * wave + curve * roll * 1.6 - theta) * 0.92 * burst * swell;
+        forward += (0.12 - forward) * 0.8 * burst * swell;
+      }
       if (reach > 0) {
         const weight = reach * smooth(0, 0.23, u);
         theta += (visitor.angle + 0.14 * wave + 0.87 * curve * roll - theta) * 0.95 * weight;
@@ -86,9 +97,10 @@ export function poseArms(coords, arms, time, pose, meter, visitor, stroke) {
       const dy = -Math.cos(theta) * Math.cos(forward);
       const dz = Math.sin(forward);
       if (k) {
-        x += length * dx;
-        y += length * dy;
-        z += length * dz;
+        const long = length * (1 - 0.42 * gather + 0.2 * burst);
+        x += long * dx;
+        y += long * dy;
+        z += long * dz;
       }
       const r = (0.336 + 0.049 * v[6]) * (1 + 0.12 * punch[0] * (1 - u)) * Math.pow(1 - u, 1.19) + 0.012;
       const rollAngle = side * (0.69 + 0.54 * Math.cos(phase * 0.75 + u * 3.76) + twist + roll * 1.58);
@@ -133,6 +145,7 @@ export const octopus = gradual(function* (models, seed) {
     ready: () => tale.act === 'live' && tale.age > 6.2,
   });
   const tale = new Tale(rng, order, still);
+  const surge = new Surge();
   const { casters, crowd } = hold(w);
   yield;
   const animal = beast(w, crowd);
@@ -152,6 +165,8 @@ export const octopus = gradual(function* (models, seed) {
       { beat: air.justBeat, hit: 0.6 * response.punch[0] + 0.4 * response.punch[3], low: w.meter.low },
       omen.value.x > 0 && omen.value.y < 2,
     );
+    // A painting that had hidden itself comes off the clay all at once.
+    if (surge.step(dt, w.foresight) && tale.act === 'paint') tale.burst();
   });
   const turn = new T.Matrix4(),
     angles = new T.Euler(),
@@ -180,14 +195,21 @@ export const octopus = gradual(function* (models, seed) {
     const coat = coats[(dressed + tale.turn) % coats.length];
     u.coatDye.value.forEach((c, i) => c.set(coat[i]));
     u.coat.value = (guest.rings + tale.turn) % 3;
-    u.bodyAt.value.set(s.x, s.y, s.z, s.size);
+    const { coil, fling, spread, way } = surge;
+    // Each passage flings out a pattern of its own, which it keeps until the pot is changed.
+    if (way && surge.turn === tale.turn) {
+      u.coat.value = way[0];
+      u.coatDye.value.forEach((c, i) => c.set(coats[way[1]][i]));
+    } else surge.turn = tale.turn;
+    u.hidden.value = coil * (1 - fling);
+    u.bodyAt.value.set(s.x, s.y, s.z, s.size * (1 - 0.2 * coil + 0.16 * fling));
     angles.set(s.pitch, s.yaw, s.roll);
     turn.makeRotationFromEuler(angles);
     u.bodyTurn.value.setFromMatrix4(turn);
     u.mood.value.set(smooth(0, 1, s.q), s.tuck, s.squeeze, tale.dry);
     u.look.value.set(s.gx, s.gy, s.lid, s.wide);
-    u.flood.value = s.flood;
-    u.puff.value = s.puff;
+    u.flood.value = Math.max(s.flood, fling);
+    u.puff.value = Math.max(s.puff, fling);
     u.dusk.value = s.dusk;
     u.spot.value.set(s.tx, 0.075 - 0.05 * s.wideLight);
     u.shark.value.set(
@@ -196,7 +218,14 @@ export const octopus = gradual(function* (models, seed) {
       -3.6,
       1.12,
     );
-    u.copies.value.set(s.copies, 0.9 * s.ghost * smooth(0.5, 1, s.q), s.fade, s.chorus);
+    // A returning passage, or the greatest, throws the picture onto every pot.
+    u.copies.value.set(
+      Math.max(s.copies, spread),
+      0.9 * s.ghost * smooth(0.5, 1, s.q),
+      spread > 0 ? Math.max(s.copies > 0 ? s.fade : 0, Math.min(1, 3 * spread)) : s.fade,
+      Math.max(s.chorus, spread),
+    );
+    u.look.value.w = Math.max(s.wide, fling);
     u.wetInk.value.set(tale.ink < 0 ? -1 : tale.ink + (fraction - 1) / 30, +tale.inkAll, 1, tale.inkOn);
     if (tale.from) u.inkFrom.value.fromArray(tale.from);
 
@@ -205,8 +234,9 @@ export const octopus = gradual(function* (models, seed) {
     ahead.negate();
     for (let i = 0; i < 8; i++) {
       pose.k[i] = s['k' + i];
-      pose.grown[i] = smooth(0, 1, s['g' + i]);
-      u.bloomK.value[i] = s['b' + i];
+      // As a bunch of flowers it sinks to buds, then shoots up in full bloom.
+      pose.grown[i] = smooth(0, 1, s['g' + i]) * (1 - 0.6 * coil * (1 - fling) + 0.22 * fling);
+      u.bloomK.value[i] = s['b' + i] * (1 - 0.9 * coil * (1 - fling));
     }
     Object.assign(pose, {
       way: tale.way,
@@ -229,6 +259,7 @@ export const octopus = gradual(function* (models, seed) {
       reach: s.reach,
       stir: s.stir,
       chorus: s.chorus,
+      surge: [coil * (1 - fling), fling],
     });
     arms.write(pose, w.time, w.movement.pose, w.movement, w.stroke);
     animal.texture.needsUpdate = true;
@@ -237,6 +268,48 @@ export const octopus = gradual(function* (models, seed) {
   w.hero = () => ({ at: [tale.out.potX, 1.2 + tale.out.lift, 0], radius: 1.12, turn: 0 });
   return w;
 });
+
+// It draws itself in and pales before a great moment, and on the stroke throws
+// every arm out in full color.
+class Surge {
+  constructor() {
+    this.coil = this.weight = this.fling = this.spread = this.power = this.struck = this.turn = 0;
+    this.age = 9;
+    this.seen = false;
+  }
+  step(dt, f) {
+    this.age += dt;
+    let hit = false;
+    if (f.struck !== this.struck) {
+      this.struck = f.struck;
+      if (this.coil > 0.2) {
+        hit = this.coil > 0.5;
+        this.age = 0;
+        this.power = Math.min(1, 1.15 * this.coil) * (f.calm ? 0.3 : 1);
+        this.way = this.next;
+        this.turn = -1;
+        this.big = this.more;
+      }
+      this.seen = false;
+    }
+    let want = 0;
+    if (f.until < 5) {
+      // Seen too late, it only stirs.
+      if (!this.seen) this.weight = smooth(0.8, 2.4, f.until);
+      this.seen = true;
+      this.next = [f.pick('octopus', 3), f.pick('octopus:dye', coats.length)];
+      this.more = f.grand || f.times > 0;
+      want = this.weight * smooth(5, 1.5, f.until);
+    } else this.seen = false;
+    // It holds its breath through a silence.
+    want = Math.max(want, 0.6 * f.pause[0], 0.75 * f.pause[1], 0.15 * f.pause[3]);
+    this.coil += clamp(want - this.coil, -(this.age < 0.4 ? 9 : 0.9) * dt, 1.3 * dt);
+    const a = this.age;
+    this.fling = this.power * smooth(0, 0.14, a) * (1 - smooth(1.6, 4, a));
+    this.spread = this.big ? this.power * smooth(0, 1.6, a) * (1 - smooth(3.5, 5.5, a)) : 0;
+    return hit;
+  }
+}
 
 // The shadows of the pots and of the animal, seen from the sun.
 function shadows(w, casters) {

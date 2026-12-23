@@ -313,6 +313,16 @@ export class Tale {
       now[key] += dt * v[key];
     });
   }
+  // Every arm off the clay at once, in full color.
+  burst() {
+    for (let i = 0; i < 8; i++) this.send(i, 'free', 0.45);
+    this.enter('peel');
+    this.count = 8;
+    this.age = 2.6;
+    this.now.flood = 1;
+    this.now.q = Math.max(this.now.q, 0.35);
+    this.now.wide = 1;
+  }
   squirt(all) {
     this.ink = 0;
     this.inkAll = all;
