@@ -23,7 +23,19 @@ export function heavens(rng, moonAt) {
   return out;
 }
 
+// Before a big moment the picture is turned over stone by stone, from its edge
+// in. s: a place on the screen, one unit to half its height.
+export const turnedGLSL = /* glsl */ `
+uniform vec4 turned; // how far it is turned, and the radius of the wave back
+float darkAt(vec2 s,float jitter){
+  if(turned.x<=0.)return 0.;
+  float r=length(s)+jitter,edge=mix(2.3,.2,turned.x);
+  return smoothstep(edge-.14,edge+.14,r)*smoothstep(turned.y-.16,turned.y+.16,r);
+}
+`;
+
 export const nightGLSL = /* glsl */ `
+${turnedGLSL}
 uniform vec4 heavens[${lights}];
 uniform vec4 garden; // how far we flew, how high we are, light of the moon, age of the beat
 float dice(vec3 p){return hash21(p.xy+p.z*17.31);}
@@ -102,7 +114,7 @@ float ridge(int i,float a){
   float f=float(i);
   return .085-.05*f+(.05-.008*f)*sin(a*(2.+f)+salt+f*2.1)+.018*sin(a*(5.+2.*f)+3.*f+salt*2.)-.07*garden.y*(1.+.35*f);
 }
-vec3 sky(vec3 ray,vec2 xy){
+vec3 night_(vec3 ray,vec2 xy){
   ray=normalize(ray);
   vec2 s=vec2(atan(ray.x,-ray.y),asin(clamp(ray.z,-1.,1.)));
   float px=length(vec2(dFdx(s.y),dFdy(s.y)))+1e-5;
@@ -128,6 +140,7 @@ vec3 sky(vec3 ray,vec2 xy){
   p.y+=garden.x;
   return bedAt(p*.105,px*high/deep/deep*.105,smoothstep(.34,.12,deep));
 }
+vec3 sky(vec3 ray,vec2 xy){return night_(ray,xy)*(1.-.75*darkAt(xy,0.));}
 `;
 
 // One flower in stones: layers of petals, a heart, a stem with two leaves. Each stone:

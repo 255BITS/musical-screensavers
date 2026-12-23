@@ -9,6 +9,7 @@ import { omens } from './dream.js';
 import { mirror } from './mirror.js';
 import { Flock, birds, snow } from './keys-birds.js';
 import { orca } from './keys-orca.js';
+import { Cocked } from './cocked.js';
 
 // A piano that plays itself. Its black keys sit up, turn round and are
 // penguins, who dance on the white keys and play them with their feet. Then
@@ -74,6 +75,10 @@ export const keys = gradual(function* (models, seed) {
     frost: uniform(0),
     sea: uniform(water),
     pressed: uniform(new Float32Array(60)),
+    // How far each hammer is cocked, and the chord they struck: seconds since,
+    // how hard, and the note it spreads from.
+    raised: uniform(new Float32Array(60)),
+    chordHit: uniform(new T.Vector3()),
   });
   heaven(w);
   const b = new Parts(w);
@@ -152,6 +157,9 @@ export const keys = gradual(function* (models, seed) {
       if (!jumps[i]) speed[i] = Math.max(0, speed[i]);
     }
   });
+  const hammers = new Hammers(w, u);
+  let lag = 0,
+    then;
   w.updates.push((_, fraction) => {
     const now = mix(last, age, fraction),
       t = w.time,
@@ -160,9 +168,14 @@ export const keys = gradual(function* (models, seed) {
     u.frost.value = frost;
     for (let i = 0; i < 3; i++) shown[i] = mix(before[i], jumps[i], fraction) * (still ? 0.3 : 1);
     const leap = whale(omen.value, t);
+    const poise = hammers.step(w.foresight);
+    // While they wait for the note, or for the sound to come back, nobody walks on.
+    lag += clamp(t - (then ?? t), 0, 0.1) * clamp(Math.max(poise.wait, w.foresight.pause[1] * poise.cue.calm));
+    then = t;
     flock.place({
+      poise,
       age: now,
-      t,
+      t: t - lag,
       frost,
       jumps: shown,
       orca: leap,
@@ -174,7 +187,7 @@ export const keys = gradual(function* (models, seed) {
     // First the keyboard from above, then the dancers at their height.
     const low = smooth(1.2, 5.4, now) * (1 - smooth(home + 1.5, home + 6, now));
     const sway = (still ? 0.3 : 1) * 2.1 * sin(0.107 * t + 2 * v[4]);
-    const back = Math.max(0.55 * frost, leap ? leap.show : 0);
+    const back = Math.max(0.55 * frost, leap ? leap.show : 0, 0.8 * poise.wait);
     w.view(
       [
         sway + 0.9 * v[4],
@@ -198,10 +211,81 @@ export const keys = gradual(function* (models, seed) {
   return w;
 });
 
+// The hammers cock one by one towards a note: from both ends to a peak over
+// it, or in a run up or down the keyboard. The note belongs to the passage and
+// a return cocks them higher. The largest moment takes both hands: two peaks.
+class Hammers {
+  constructor(w, u) {
+    this.cue = new Cocked();
+    this.raised = u.raised.value;
+    this.chordHit = u.chordHit.value;
+    this.up = new Float32Array(60);
+    this.way = this.tall = this.wait = this.power = this.age = 0;
+    this.note = 29.5; // where they are cocked towards
+    this.look = 29.5; // the same, as the birds turn to it
+    this.from = 29.5; // where the last chord fell
+    this.both = false;
+    this.w = w;
+    this.great = new Set(); // Passages that once took both hands
+  }
+  // How late in the run a hammer comes, and how high it stands.
+  order(k) {
+    const { way, note } = this;
+    if (this.both) return clamp(1 - Math.min(Math.abs(k - 13), Math.abs(k - 46)) / 17);
+    if (way) return way > 0 ? k / 59 : 1 - k / 59;
+    return 1 - Math.abs(k - note) / Math.max(note, 59 - note);
+  }
+  high(order) {
+    return 0.12 + 0.88 * order ** (this.both ? 1.4 : this.way ? 1.5 : 2);
+  }
+  step(f) {
+    const { cue } = this;
+    // The chord falls where they stood, whatever is promised next.
+    if (cue.step(f)) this.from = this.note;
+    const d = cue.calm;
+    if (cue.waits) {
+      // What took both hands once takes both hands when it returns.
+      if (f.epoch !== this.epoch) {
+        this.epoch = f.epoch;
+        this.great.clear();
+      }
+      if (cue.grand && f.theme) this.great.add(f.theme);
+      this.both = cue.grand || this.great.has(f.theme);
+      const way = this.both ? 0 : ways[f.pick('keys', 3)];
+      this.way = way;
+      this.note = way ? (way > 0 ? 59 : 0) : this.both ? 29.5 : notes[f.pick('keys:note', 3)];
+      this.tall = Math.min(1.3, (0.62 + 0.24 * cue.force) * (1 + 0.12 * Math.min(2, cue.times)) * (cue.grand ? 1.12 : 1));
+    }
+    const { p, age, amp, dt } = cue;
+    // The run is full a second before the note, and then they tremble.
+    const front = 1.15 * smooth(0.04, 0.8, p);
+    // A promise that changes its mind moves them over, they do not jump.
+    const ease = -Math.expm1(-dt * 16);
+    this.look += (this.note - this.look) * ease;
+    for (let k = 0; k < 60; k++) {
+      const order = this.order(k);
+      const want = amp * smooth(order, order + 0.15, front) * this.high(order) * this.tall;
+      const up = (this.up[k] += (want - this.up[k]) * ease);
+      const tremble = 0.018 * smooth(0.75, 0.95, p) * Math.sin(47 * f.time + k) * (up > 0.01);
+      this.raised[k] = up < 0.001 ? 0 : d * Math.max(0, up + tremble);
+    }
+    const power = age < 4 ? Math.min(1.3, cue.power) : 0;
+    this.chordHit.set(age < 4 ? age : 0, d * power, this.from);
+    this.wait = amp;
+    this.power = d * power;
+    this.age = age;
+    return this;
+  }
+}
+// Both from the middle outwards, or a run up or down; and the notes aimed at.
+const ways = [0, 1, -1],
+  notes = [29.5, 17, 42];
+
 // A spectrum is not a pitch detector. Use a chromatic layout as 12
 // frequency meters. The score and the impact field voice the octaves.
 const action = /* glsl */ `
-  uniform float pressed[60],frost;
+  uniform float pressed[60],raised[60],frost;
+  uniform vec3 chordHit;
   const float offset[12]=float[12](0.,.5,1.,1.5,2.,3.,3.5,4.,4.5,5.,5.5,6.);
   float keyX,black,stroke,stringX,tension,reflection;
   vec3 tint;
@@ -226,7 +310,11 @@ const action = /* glsl */ `
     stroke=mix(stroke,1.,.93*touch*touch*(.39+.61*touch));
     // And whoever stands on it.
     stroke=max(stroke*.8,pressed[k]);
-    reflection=stroke;
+    // The chord lands under the cocked hammers and runs outwards from the note.
+    float late=chordHit.x-.004*abs(float(k)-chordHit.z);
+    float chord=chordHit.y*smoothstep(0.,.06,late)*exp(-1.5*max(0.,late));
+    stroke=max(stroke,max(chord,raised[k]));
+    reflection=stroke+.4*chord;
     tension=stroke*(.66+.26*B.w+.17*C.z);
     tint=ramp(sat(float(band)/11.+.2*B.z+.13*movement.z+.143*wash.x));
   }
@@ -246,7 +334,8 @@ function instrument(w) {
     p.yz=turn(.047+stroke*.056)*p.yz;
     // Ice floes ride on the sea, each a little crooked.
     p.xy=turn(frost*.05*sin(1.3*swift+keyX*3.))*p.xy;
-    p+=vec3(keyX,.118+frost*swell(keyX),.391+frost*.16*(hash21(vec2(id,salt))-.3));
+    // One after the other the keys go down towards the note that comes.
+    p+=vec3(keyX,.118+frost*swell(keyX)-.2*sat(raised[idx]*1.6),.391+frost*.16*(hash21(vec2(id,salt))-.3));
     if(black>.5)p=vec3(0.,-9.,0.);
     facing=normal;
     paint=tint;
@@ -283,9 +372,12 @@ function instrument(w) {
     60,
     `
     note(idx);
-    p*=vec3(.155,.39,.34);
-    p+=vec3(stringX*1.046,.47+.52*stroke,-.71);
-    paint=litMetal(mix(vec3(.14,.076,.026),tint,.12+.75*reflection),normal,p,.52);
+    float up=raised[idx],held=sat(up*3.);
+    p*=vec3(.155,.39,.34)*vec3(1.+.06*held,1.-.2*held,1.+.1*held);
+    p.yz=turn(-.5*held)*p.yz;
+    p+=vec3(stringX*1.046,.47+.52*stroke*(1.-held)+1.95*up,-.71);
+    vec3 felt=mix(vec3(.95,.82,.62),tint,.45+.35*sat(1.-up));
+    paint=litMetal(mix(mix(vec3(.14,.076,.026),tint,.12+.75*reflection),felt,held),normal,p,.52)+held*tint*.16;
   `,
     { code: action + studioLight },
   );
@@ -299,11 +391,15 @@ function instrument(w) {
     note(idx/2);
     float a=st.y;
     float vibrate=sin(swift*27.+a*19.23+id)*.052*tension;
-    p=vec3(stringX*(1.054-.054*a)+delta*.049+vibrate*sin(pi*a)+.023*(st.x-.5),
-      .52+.61*a+.21*stroke*(1.-a)+.11*tension*sin(pi*a),-.61-4.21*a);
+    // The note travels away along the strings.
+    float run=chordHit.x*1.3-.3*abs(float(idx/2)-chordHit.z)/59.;
+    float wave=.8*chordHit.y*exp(-sq((a-run)*6.))*exp(-.7*chordHit.x);
+    p=vec3(stringX*(1.054-.054*a)+delta*.049+vibrate*sin(pi*a)+.023*(1.+2.5*wave)*(st.x-.5),
+      .52+.61*a+.21*stroke*(1.-a)+.11*tension*sin(pi*a)+.32*wave,-.61-4.21*a);
     float sustain=bell((a-.49-.36*wash.z-.15*C.z)*4.7);
     paint=mix(vec3(.549,.317,.107),tint*2.,sat(reflection+.093*B.x+.24*sustain));
     paint=mix(paint,mix(dye[0],tint,.5)*(1.+a+1.4*reflection),frost*.85);
+    paint+=wave*mix(tint,vec3(1.,.9,.7),.4)*.4;
   `,
     { code: action },
   );
@@ -314,9 +410,16 @@ function instrument(w) {
     5,
     `
     note(idx);
+    float up=raised[idx],held=sat(up*8.);
     p=vec3(keyX+.116*(st.x-.5),.318+black*.24+.23*st.y+.56*stroke*st.y,.529);
     paint=tint;
     alpha=reflection*1.19*(1.-st.y);
+    // Or the shank of light on which a cocked hammer stands.
+    if(held>0.){
+      p=mix(p,vec3(stringX*1.046+.06*(st.x-.5),.4+st.y*1.95*up,-.71),held);
+      paint=mix(tint,vec3(1.,.8,.5),.4);
+      alpha=mix(alpha,.16+.55*st.y*st.y,held);
+    }
   `,
     { code: action, material: additive },
   );

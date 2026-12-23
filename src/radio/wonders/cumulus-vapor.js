@@ -112,6 +112,7 @@ const shade = /* glsl */ `
   uniform vec4 nostrils[2]; // place on the picture, size, how much
   uniform vec3 zenithTint,middleTint;
   uniform float night;
+  uniform vec4 gale;        // x: the storm that is coming
   uniform float clock,haze,aspect;
   varying vec2 st;
   void main(){
@@ -161,7 +162,8 @@ const shade = /* glsl */ `
     c+=sunTint*exp(-.3*body)*(.22+.5*glow)*(.4+.6*open);
     c*=1.+.5*bump;
     vec3 storm=c*vec3(.2,.225,.3)*(.55+1.1*lit+.9*bump)+sunTint*thin*.8*(.4+glow);
-    dark=min(1.,dark);
+    // Every cloud and every fleece turns with the weather.
+    dark=min(1.,dark+.95*gale.x);
     c=mix(c,storm,dark);
     // Lightning stays inside.
     float bolt=flash.w*exp(-5.*length(q-flash.xy-.5*wisp))*(.2+far.r)*smoothstep(.2,1.,dark);

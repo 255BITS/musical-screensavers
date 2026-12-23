@@ -60,6 +60,9 @@ export const garden = gradual(function* (models, seed) {
     dressB: uniform(dress(0)),
   });
   const flight = new Flight(tale, rng, w.sample, u.moonAt.value);
+  // How far shut, how far flung open, the ring on the water: how far out, how bright.
+  u.bud_ = uniform(new T.Vector4());
+  u.rings_ = uniform(1);
   u.troupe = uniform(flight.map);
   yield;
   evening(w);
@@ -115,6 +118,7 @@ export const garden = gradual(function* (models, seed) {
       u.dressA.value = dress(dressed - 1);
       u.dressB.value = dress(dressed);
     }
+    flight.bud.step(dt, w.foresight, rare);
     flight.step(dt, tale.now, w.camera, { side, rare, beat: air.justBeat, hit: u.punch.value[0] });
     was = az;
     az += (aim - az) * -Math.expm1(-dt * 0.5);
@@ -144,10 +148,20 @@ export const garden = gradual(function* (models, seed) {
       const gone = smooth(0.34, 0.85, mix(tale.before.t[j], tale.t[j], f));
       u.gaps.value[j] = j === tale.hero ? gone * smooth(0.2, 0.8, guest) : gone;
     }
+    const { bud } = flight,
+      shut = mix(bud.was, bud.shut, f),
+      flung = bud.flung(0, 1),
+      times = bud.way[1],
+      grand = bud.way[2];
+    u.bud_.value.set(shut, flung, 1.2 + 4.6 * bud.age, bud.power * smooth(0, 0.1, bud.age) * Math.exp(-0.55 * bud.age));
+    // The greatest moment sends a shaft of light out between every two petals.
+    if (grand) for (let j = 0; j < each; j++) u.gaps.value[j] = Math.max(u.gaps.value[j], 0.9 * flung);
+    // A returning passage sends more rings.
+    u.rings_.value = 1 + Math.min(2, times + 2 * grand);
     falls.forEach((d, i) => (d.z = ages[i] < 0 ? -1 : mix(earlier[i], ages[i], f)));
     const { mass } = w.movement.response;
     u.heart.value.set(
-      0.92 + 0.28 * clamp(mass[0]) + 0.1 * Math.sin(1.1 * t) + 0.25 * omen.value.x,
+      (0.92 + 0.28 * clamp(mass[0]) + 0.1 * Math.sin(1.1 * t) + 0.25 * omen.value.x) * (1 - 0.3 * shut + 0.22 * flung),
       now[SPREAD],
       now[HATCH],
       mean(tale.coat, flock),

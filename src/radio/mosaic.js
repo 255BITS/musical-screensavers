@@ -1,14 +1,15 @@
 import * as T from 'three';
 import { uniform, color, shader, noCull } from '../world.js';
-import { TAU, mix, smooth } from '../random.js';
+import { TAU, clamp, mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
 import { studio, backdrop, stageGLSL } from './stage.js';
 import { omens } from './dream.js';
 import { lay, stride } from './mosaic-lay.js';
 import { beasts, stones } from './mosaic-beasts.js';
-import { bodies, carapace, front, inner, limbs, pane, shell, sticks, width } from './mosaic-bug.js';
+import { bodies, carapace, front, inner, limbs, pane, shell, spots, sticks, width } from './mosaic-bug.js';
 import { Tale, legs } from './mosaic-tale.js';
-import { bloom, flowerGLSL, flowers, heavens, nightGLSL, plant } from './mosaic-garden.js';
+import { bloom, flowerGLSL, flowers, heavens, nightGLSL, plant, turnedGLSL } from './mosaic-garden.js';
+import { horizon } from './foresight.js';
 import { keepsake } from './mosaic-keepsake.js';
 
 // What the coat is laid in: three stones and the hem of the spots.
@@ -40,6 +41,28 @@ varying vec3 paint,at,flatly,upward;
 varying vec4 cut;   // corners of the stone, and how large it is
 varying vec2 gleam; // how metallic, and light of its own
 float chance(float x){return fract(sin(x*91.17)*4375.85);}
+${turnedGLSL}
+// How far the stone at p shows its back.
+float backAt(vec3 p,float key){
+  if(turned.x<=0.)return 0.;
+  vec4 c=projectionMatrix*viewMatrix*vec4(p,1.);
+  return darkAt(c.xy/c.w*vec2(projectionMatrix[1][1]/projectionMatrix[0][0],1.),.12*(chance(key+.9)-.5));
+}
+void slate(float back,float key){
+  if(back<=0.)return;
+  paint=mix(paint,vec3(.035,.03,.07)*(.6+.9*chance(key+.29)),smoothstep(.3,.7,back));
+  gleam*=1.-back;
+  if(turned.z<=0.)return;
+  // Before the hit the light under the slate breaks through, stone by stone from
+  // the heart outward, and the hot stones work loose.
+  vec4 c=projectionMatrix*viewMatrix*vec4(at,1.);
+  float r=length(c.xy/c.w*vec2(projectionMatrix[1][1]/projectionMatrix[0][0],1.));
+  float hot=back*smoothstep(.2,-.2,r-1.7*turned.z+.8*(chance(key+.53)-.5))
+    *step(1.-.36*turned.z,chance(key+.81));
+  paint=mix(paint,mix(vec3(.55,.07,.02),vec3(1.,.45,.07),chance(key+.19)),hot);
+  gleam.y+=hot*(.1+.9*turned.z*turned.z);
+  at+=upward*hot*turned.z*turned.z*(.05+.09*chance(key+.61))*(1.+.3*sin(turned.w+40.*key));
+}
 // Each stone is cut and set by hand: no two alike, none quite level.
 void stoneAt(vec3 p,vec3 along,vec3 n,vec2 size,float key){
   vec3 over=cross(n,along);
@@ -52,6 +75,14 @@ void stoneAt(vec3 p,vec3 along,vec3 n,vec2 size,float key){
   at=p+along*q.x*size.x*.5+over*q.y*size.y*.5;
   upward=n;
   flatly=normalize(n+.2*(a-.5)*along+.2*(b-.5)*over);
+  float back=backAt(p,key);
+  if(back>0.){
+    // It tips over on its long edge, standing clear of the mortar on the way.
+    float turn_=3.14159*back;
+    p+=n*sin(turn_)*size.y*.6;
+    over=over*cos(turn_)+n*sin(turn_);
+    slate(back,key);
+  }
   gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
 }
 void dyeIt(float tone,float light,float key){
@@ -200,6 +231,7 @@ export const mosaic = gradual(function* (models, seed) {
     stars = heavens(rng, moonAt);
   u.heavens = uniform(stars.map((s) => new T.Vector4(...s, 0.5)));
   u.garden = uniform(new T.Vector4());
+  u.turned = uniform(new T.Vector4(0, -1, 0, 0));
   backdrop(w, nightGLSL);
   const tiles = (
     geometry,
@@ -537,6 +569,7 @@ export const mosaic = gradual(function* (models, seed) {
       if(abs(normal.z)<.5)paint*=.55;
       flatly=normalize(mat3(m)*(face_+.1*(chance(rest.y)-.5)*along));
       upward=normalize(mat3(m)*face_);
+      slate(backAt(at,rest.y),rest.y);
       gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
     }`,
   );
@@ -549,7 +582,65 @@ export const mosaic = gradual(function* (models, seed) {
     flap = 0,
     wheel = 0;
   const opened = Array.from({ length: flowers }, () => 0.6);
+  // Stone by stone from the edge in, the picture turns to its dark backs. On the
+  // hit they come back from the middle, and the ladybird wears another coat:
+  // the same one for the same passage. A passage that returns, or a grand one,
+  // sends everybody on to the next picture.
+  const dressed = coats.map((c) => c.map((x) => color(x))),
+    first = coats.indexOf(wear);
+  let turned = 0,
+    spark = 0,
+    back = -1,
+    strain = 0,
+    shake = 0,
+    struck = 0,
+    planned = false,
+    coat = 0,
+    on = false;
+  const overturn = (dt) => {
+    const f = w.foresight,
+      calm = f.calm ? 0.3 : 1,
+      coming = f.until < horizon;
+    // Before the plan is renewed: the next moment may already be on the list.
+    const hit = f.struck !== struck;
+    struck = f.struck;
+    if (hit && planned && turned > 0.25 * calm && back < 0) {
+      back = 0;
+      turned += spark;
+      spark = 0;
+      for (let i = 0; i < 4; i++) u.stone.value[stones.length + i].copy(dressed[coat][i]);
+      for (let i = 0; i < 4; i++) tale.wave(spots[i].at);
+      if (on && !still) tale.round();
+    }
+    if (coming) {
+      coat = (first + 1 + f.pick('mosaic', 3)) % 4;
+      on = f.times > 0 || f.grand;
+    }
+    planned = coming;
+    // In a silence the edge turns too, and everything waits.
+    let want = 0.55 * Math.max(f.pause[0], f.pause[1]);
+    if (coming) want = Math.max(want, smooth(0, 0.94, 1 - f.until / horizon) * Math.min(1, f.force));
+    if (back >= 0) {
+      back += dt * 3.6;
+      if (back > 2.8) {
+        back = -1;
+        turned = 0;
+      }
+    } else {
+      turned += clamp(want * calm - turned, -1.2 * dt, 0.55 * dt);
+      // Just before the hit the last bright stones in the middle go out too.
+      const last = coming && !f.calm ? 0.27 * smooth(0.55, 0.15, f.until) : 0;
+      spark += (last - spark) * Math.min(1, dt * 14);
+    }
+    // The last two seconds, strongest on the final frame.
+    const near = coming && back < 0 ? clamp(1 - f.until / 2, 0, 1) ** 1.4 * Math.min(1, f.force) : 0;
+    if (back >= 0) strain = Math.max(0, strain - 2.5 * dt);
+    else strain += clamp(near * calm - strain, -1.5 * dt, 3 * dt);
+    if (!f.calm) shake += dt * (6 + 20 * strain);
+    u.turned.value.set(turned + spark, back, strain, f.calm ? 0 : shake);
+  };
   w.simulations.push((dt) => {
+    overturn(dt);
     const { punch } = w.meter.response,
       hit = Math.max(0, punch[0] - bed);
     bed += (punch[0] - bed) * -Math.expm1(-dt * 3.4);
@@ -646,7 +737,9 @@ export const mosaic = gradual(function* (models, seed) {
       .multiply(shift.makeTranslation(0, -3, -0.4));
     bear(1, -1, open);
     bear(2, 1, open);
-    flap += dt * 17;
+    // A slow, heavy beat: the bright wings pass each spot twice in one beat,
+    // and more than three passes a second would flicker.
+    flap += dt * 6.5;
     u.flutter.value = flap;
     u.unfold.value = smooth(0.35, 1, open);
     wings.visible = open > 0.3;

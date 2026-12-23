@@ -4,7 +4,7 @@ import { clamp, mix, smooth } from '../random.js';
 import { studio, backdrop, batch, sheet, additive } from './stage.js';
 import { omens } from './dream.js';
 import { dove, mote, flight, plumage } from './prism-bird.js';
-import { FLOOR, Play, bow, cast, exit, gate, split, wire } from './prism-play.js';
+import { FLOOR, Play, bow, cast, exit, gate, lane, split, wire } from './prism-play.js';
 
 // Newton's experiment with birds. A white dove flies along a ray of light into a
 // glass prism, and seven come out, each in one color. They sit on their seven
@@ -35,6 +35,11 @@ export function prism(models, seed) {
     trail: uniform(trail),
     trailOn: uniform(0),
     turnOf: uniform(0),
+    // Before a great moment the colors close into one white thread, and on the
+    // stroke they fan open: how far each, which fan, and how large.
+    surge: uniform(new T.Vector4()),
+    // The thread drawn like a bowstring: how far, and how much it may quiver.
+    pull: uniform(new T.Vector2()),
   });
   w.dispose = () => trail.dispose();
   room(w);
@@ -42,7 +47,7 @@ export function prism(models, seed) {
   rays(w);
   ribbons(w);
   birds(w);
-  flock(w);
+  const drove = flock(w);
 
   const now = new Float32Array(6),
     then = new Float32Array(6),
@@ -50,25 +55,117 @@ export function prism(models, seed) {
     face = Array.from({ length: cast }, () => [1, 0, 0]);
   let last = 0;
   const go = new T.Vector3();
+  // See src/radio/foresight.js.
+  let tense = 0,
+    strain = 0,
+    held = null,
+    paid = null,
+    after = 99,
+    near = 0,
+    huddle = 0,
+    burst = 0,
+    // The old flock, drawn back into the glass, stays there.
+    eaten = 0,
+    hits = w.foresight.struck;
+  // The passages that once let the flock out.
+  const hoard = new Set();
+  const foresee = (dt) => {
+    const f = w.foresight,
+      { until } = f,
+      [ebb, still_] = f.pause;
+    const struck = f.struck !== hits;
+    hits = f.struck;
+    after += dt;
+    if (struck && held) {
+      if (f.landedGrand && held.theme) hoard.add(held.theme);
+      paid = { ...held, grand: f.landedGrand || hoard.has(held.theme) };
+      eaten = 1;
+      after = 0;
+      held = null;
+    } else if (until < 5 && (held || until > 1.8)) {
+      // A new stream numbers its passages anew.
+      if (!f.times) hoard.delete(f.theme);
+      held ||= {};
+      held.shape = f.pick('prism', 3);
+      held.times = f.times;
+      held.theme = f.theme;
+    } else held = null;
+    const want = held ? smooth(0, 0.7, 1 - until / 5) : 0;
+    tense += (want - tense) * -Math.expm1(-dt * (after < 0.5 ? 26 : held ? 7 : 2.5));
+    if (tense < 0.001 && !held) tense = 0;
+    // The last two seconds draw the thread down, right up to the stroke, where it snaps.
+    const late = held ? clamp(1 - until / 2) ** 1.5 : 0;
+    strain += (late - strain) * -Math.expm1(-dt * (after < 0.5 ? 26 : held ? 14 : 4));
+    if (strain < 0.001 && !held) strain = 0;
+    u.pull.value.set(strain, still ? 0 : 1);
+    huddle += (Math.max(ebb, still_) - huddle) * -Math.expm1(-4 * dt);
+    burst = smooth(0, 0.12, after) * smooth(5.4, 3, after);
+    near += (Math.max(tense, after < 3.6 ? 1 : 0) - near) * -Math.expm1(-(held ? 3 : 1.6) * dt);
+    u.surge.value.set(
+      tense * (still ? 0.6 : 1),
+      burst * (still ? 0.5 : 1),
+      paid?.grand ? 1 : (paid?.shape ?? 0),
+      paid ? 0.2 * Math.min(3, paid.times) + (paid.grand ? 0.45 : 0) : 0,
+    );
+  };
+  // Where bird k waits on the thread, and where the fan throws it.
+  const thread = (k, out) => {
+    let x = mix(1.9 + 0.7 * k, 4.2 + 0.36 * (k - 3), huddle);
+    // They crowd together where it sags.
+    x = mix(x, 4.2 + 0.5 * (k - 3), strain);
+    out[0] = x;
+    out[1] = exit[1] + 0.07 * (x - exit[0]) + 0.19 - 0.7 * strain * Math.sin((Math.PI * clamp((x - 0.8) / 6.8)));
+  };
+  const roost = [0, 0],
+    thrown = [0, 0];
+  const stage = (k, now) => {
+    thread(k, roost);
+    if (tense > 0) {
+      now[0] = mix(now[0], roost[0], tense);
+      now[1] = mix(now[1], roost[1], tense);
+      now[2] = mix(now[2], 0, tense);
+      now[3] = mix(now[3], 1, tense);
+      now[4] = mix(now[4], 1.2, tense);
+      now[5] = mix(now[5], 1, smooth(0.6, 0.95, tense));
+    }
+    if (!paid || after > 5) return 0;
+    const back = smooth(2.6, 5, after),
+      e = 1 - Math.exp(-3.2 * after);
+    const x = k < 7 ? 3.1 + 0.62 * k : 6.4;
+    thrown[0] = x;
+    thrown[1] = k < 7 ? exit[1] + 0.3 + (lane(k, 7) - exit[1]) * 1.3 : 3;
+    const free = 1 - back;
+    now[0] = mix(now[0], mix(roost[0], thrown[0], e) + 0.25 * after, free);
+    now[1] = mix(now[1], mix(roost[1], thrown[1], e) + 0.14 * Math.sin(3 * after + k), free);
+    now[2] = mix(now[2], 0.7 * Math.sin(1.9 * k), free);
+    now[3] = mix(now[3], k < 7 ? 0 : 1, free);
+    now[4] = mix(now[4], 1.45, free);
+    now[5] = mix(now[5], 0, free);
+    return free;
+  };
   w.updates.push((clock) => {
     const dt = clamp(clock - last, 0, 0.1),
       t = play.age;
     last = clock;
+    foresee(dt);
     for (let k = 0; k < cast; k++) {
       play.at(k, t, now);
       play.at(k, t + 0.04, then);
       go.set(then[0] - now[0], then[1] - now[1], then[2] - now[2]);
       const pace = go.length() / 0.04,
+        flung = stage(k, now),
         sits = now[5];
-      // Sitting birds look along their wire, this way or that.
-      const side = k < 7 && play.look[k] ? -1 : 1;
+      // Sitting birds look along their wire, this way or that. On the one thread
+      // they all watch the glass.
+      const side = tense > 0.5 ? -1 : k < 7 && play.look[k] ? -1 : 1;
       const hop = k < 7 ? Math.max(0, Math.sin(Math.PI * clamp(play.hopped[k] / 0.34))) * sits : 0;
       if (k < 7 && t > play.lift + 5.6)
         go.lerp(new T.Vector3(-1, 0.05, 0.25), smooth(5.6, 7.2, t - play.lift));
       if (k === 7 && t > split + 1) go.set(-1, 0.05, 0.25 - 0.2 * smooth(2.4, 5, t - play.merge));
+      if (flung > 0.5) go.set(thrown[0] - roost[0], 0.6 * (thrown[1] - roost[1]), 0.5);
       if (go.lengthSq() < 1e-9) go.set(1, 0, 0);
       go.normalize();
-      go.lerp(new T.Vector3(side * 0.8, 0.36, 0.36), smooth(0.5, 1, sits)).normalize();
+      go.lerp(new T.Vector3(side * 0.8, 0.36 - 0.75 * strain, 0.36), smooth(0.5, 1, sits)).normalize();
       const f = face[k],
         ease = -Math.expm1(-dt * (sits > 0.5 ? 9 : 14));
       const swing = f[0] * go.z - f[2] * go.x;
@@ -84,10 +181,13 @@ export function prism(models, seed) {
       const near = k === 7 || t > play.lift + 5.6;
       // All in step when they are one.
       const step = near ? play.flap[7] * 0.82 : play.flap[k] + play.phase[k];
+      // Sitting, they lift their wings more and more, ready to be loosed.
+      const ready = flung > 0 ? 0 : strain;
+      const shake = still ? 0 : 0.3 * ready * Math.sin(38 * clock + 2 * k);
       u.beatOf.value[k].set(
-        step,
-        mix(clamp(0.45 + 0.14 * pace, 0, 1) * mix(0.75, 1, glide), 1, hop),
-        sits * (1 - 0.75 * hop),
+        ready > 0 ? Math.PI / 2 - 0.5 + shake : step,
+        mix(mix(clamp(0.45 + 0.14 * pace, 0, 1) * mix(0.75, 1, glide), 1, hop), 1, ready),
+        sits * (1 - 0.75 * hop) * (1 - 0.75 * ready),
         now[3],
       );
     }
@@ -102,7 +202,7 @@ export function prism(models, seed) {
         }
       trail.needsUpdate = true;
     }
-    u.trailOn.value = drawn;
+    u.trailOn.value = drawn * (1 - smooth(0, 0.35, tense)) * (1 - burst);
     const dark = play.many ? smooth(split + 15, split + 18, t) : smooth(play.lift + 1, play.lift + 3.5, t);
     u.light.value.set(
       smooth(-0.6, 1.4, t) * (1 - dark),
@@ -110,7 +210,14 @@ export function prism(models, seed) {
       Math.max(0, t - split + 0.12) * 5.2,
       smooth(split + 3, split + 6, t),
     );
-    u.flockAge.value = play.many ? t - split - 0.9 : -1;
+    // The greatest moment lets the whole flock out of the glass at once.
+    const freed = paid?.grand && after < 13;
+    if (freed || !play.many) eaten = 0;
+    // Shrunk about the middle of the glass, they go back into it.
+    const swallowed = Math.max(eaten, smooth(0, 0.7, tense));
+    drove.scale.setScalar(1 - swallowed);
+    drove.visible = swallowed < 0.999;
+    u.flockAge.value = freed ? after + 3.6 : play.many ? t - split - 0.9 : -1;
     u.turnOf.value = 0.16 * Math.sin(0.21 * w.time + 2 * w.design[3]) + 0.05 * w.design[6];
     look(t);
   });
@@ -134,9 +241,16 @@ export function prism(models, seed) {
     const x = mix(mix(0.35, -1.35, early), 8.1, out);
     const y = mix(mix(-0.05, 0.85, out), 1.45, wide);
     const sway = k * (0.7 * Math.sin(0.13 * t + 1) + 0.25 * v[4]) * (1 - 0.6 * wide);
+    // The whole fan has to be seen, from the glass to its far end.
+    const cx = mix(x, 2.9, near),
+      cy = mix(y, 1.0, near);
     w.view(
-      [x + sway, y + 0.35 + 0.12 * k * v[5], mix(mix(7.6, 7.3, out), 11.6, wide) - 1.5 * close + 0.25 * v[6]],
-      [x, y, 0],
+      [
+        cx + sway * (1 - 0.6 * near),
+        cy + 0.35 + 0.12 * k * v[5],
+        mix(mix(mix(7.6, 7.3, out), 11.6, wide) - 1.5 * close + 0.25 * v[6], 10.6, near),
+      ],
+      [cx, cy, 0],
       40,
       1.45,
     );
@@ -146,7 +260,8 @@ export function prism(models, seed) {
 }
 
 const light = /* glsl */ `
-uniform vec4 light;
+uniform vec4 light,surge;
+uniform vec2 pull;
 uniform float flockAge,trailOn,turnOf;
 const float floor_=${FLOOR.toFixed(2)};
 // Seven colors that make white together.
@@ -296,6 +411,8 @@ function glass(w) {
       // The edges are cut, and catch the light.
       float cut=smoothstep(.985,.93,max(max(abs(nl.z),dot(nl.xy,sides[0])),max(dot(nl.xy,sides[1]),dot(nl.xy,sides[2]))));
       c+=mix(vec3(1.),dye[2],.3)*cut*(.14+.3*light.x);
+      // Drawn shut, all the light there is gathers inside it.
+      if(surge.x>0.)c+=vec3(1.,.97,.9)*surge.x*(1.+.9*pull.x)*(.55*exp(-2.4*length(inner.xy))+.5*cut);
       // It fills with white where the ray goes in, and glows when a bird does.
       float in_=length((inner.xy-vec2(-.75,.26))*vec2(1.,1.)),out_=length(inner.xy-vec2(.75,.3));
       float pass=bell(1.6*(light.z*.19-.15))*step(.01,light.z);
@@ -321,15 +438,15 @@ function rays(w) {
     float down=idx<8?1.:-1.,x=st.y*2.-1.,s=st.x;
     vec2 q,on;
     vec3 c;
-    float wide=.075;
+    float wide=.075,charged=max(surge.x,surge.y),lit=max(light.x,charged);
     if(n==7){
       // From the left edge, through the first face.
       float X=mix(-15.,${gate[0].toFixed(2)},s);
       q=vec2(X,${gate[1].toFixed(2)}+.085*(X-(${gate[0].toFixed(2)})));
       on=vec2(1.,.085);
-      c=vec3(1.,.97,.9)*(.55+.8*spectrum[0])*light.x;
-      alpha=smoothstep(0.,.05,light.x*1.05-s);
-      wide=.1;
+      c=vec3(1.,.97,.9)*(.55+.8*spectrum[0]+.6*surge.x)*lit;
+      alpha=smoothstep(0.,.05,lit*1.05-s);
+      wide=.1+.07*surge.x;
     }else{
       float X=mix(${gate[0].toFixed(2)},24.,s*s*.6+.4*s),k=float(n);
       float f=sat((X-${exit[0].toFixed(2)})/${(wire - exit[0]).toFixed(2)});
@@ -342,9 +459,34 @@ function rays(w) {
       y+=light.w*f*(.045*exp(-3.2*age)*sin(38.*age)*(.6+.4*sin(X*1.7+k))+.01*sin(1.3*clock+k));
       q=vec2(X,y);on=vec2(1.,f<1.?.1*(2.3-.5*k):0.);
       c=seventh(n)*(.6+1.5*spectrum[voice(n)]*spectrum[voice(n)]);
-      c=mix(vec3(.9),c,smoothstep(.1,.7,in_))*light.y;
-      alpha=smoothstep(0.,1.,light.z-(X-(${gate[0].toFixed(2)})))*mix(.35,1.,in_);
-      wide=mix(.075,.055,f);
+      float past=max(0.,X-${exit[0].toFixed(2)}),ends=1.;
+      if(surge.y>0.){
+        float g=surge.y*(1.+surge.w),open_=sat(past/4.);
+        // A wide fan, a bow of rainbows, or seven rippling streamers.
+        if(surge.z<.5)q.y+=(q.y-(${exit[1].toFixed(2)}))*.75*g;
+        else if(surge.z<1.5){
+          float R=4.4-.34*k;
+          q.y=mix(q.y,${exit[1].toFixed(2)}+R*sin(min(past*1.3/R,3.34)),sat(g)*step(0.,X-${exit[0].toFixed(2)}));
+          // Each bow fades out where it comes down.
+          ends=mix(1.,smoothstep(3.3,2.7,past*1.3/R),sat(4.*g));
+        }else{
+          q.y+=(q.y-(${exit[1].toFixed(2)}))*.3*g+g*.42*open_*sin(X*1.6-clock*7.+k*.45);
+          on.y+=g*.6*open_*cos(X*1.6-clock*7.+k*.45);
+        }
+        wide+=.09*g;
+        c*=1.+.7*surge.y;
+      }
+      if(surge.x>0.){
+        float taut=surge.x*in_,mid=${exit[1].toFixed(2)}+.07*past+(.02+.015*pull.x)*pull.y*surge.x*(1.-pause.y)*sin(X*7.+47.*clock)
+          -.7*pull.x*sin(3.14159*sat((X-.8)/6.8));
+        q.y=mix(q.y,mid,taut);
+        on=mix(on,vec2(1.,.07),taut);
+        // Seven laid on one another are white enough.
+        c=mix(c,vec3(.3,.29,.27),surge.x);
+      }
+      c=mix(vec3(.9)*(1.-.7*surge.x),c,smoothstep(.1,.7,in_))*max(light.y,charged);
+      alpha=max(smoothstep(0.,1.,light.z-(X-(${gate[0].toFixed(2)}))),smoothstep(0.,.3,charged))*mix(.35,1.,in_)*ends;
+      wide=mix(wide,.055,f*(1.-surge.y));
     }
     on=normalize(on);
     q+=vec2(-on.y,on.x)*x*wide;
@@ -425,7 +567,7 @@ function birds(w) {
 }
 
 function flock(w) {
-  batch(
+  return batch(
     w,
     mote(),
     FLOCK,

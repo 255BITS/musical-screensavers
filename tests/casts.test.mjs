@@ -107,11 +107,37 @@ test('the browser weighs the patterns exactly as training did', () => {
   }
 });
 
+test('a crisp graft tells close lights apart and refuses damage', () => {
+  installGrafts(grafts);
+  for (const [name, columns] of [
+    ['silks', 16],
+    ['eclipse', 8],
+    ['polar', 8],
+    ['domino', 8],
+  ]) {
+    const body = graftBody(name).slice(),
+      net = new Graft(body);
+    assert.deepEqual([net.fields, net.columns, net.rows, net.tiles.length], [55, columns, 3 * columns, 660 * columns ** 2]);
+    // The guess that picks readable strands follows the light of the strand.
+    const out = new Float32Array(net.m);
+    const lights = Array.from({ length: 64 }, (_, i) => net.run(i, i, 0, context(new Uint8Array(1728).fill(40 + 3 * i)), out, 0));
+    assert.ok(lights.every((v) => v > -0.2 && v < 1.2), name);
+    assert.ok(Math.max(...lights) - Math.min(...lights) > 0.1, name);
+    assert.throws(() => new Graft(body.subarray(0, body.length - 4)), /length/);
+    const view = new DataView(body.buffer);
+    view.setUint16(18, 2, true);
+    assert.throws(() => new Graft(body), /Invalid PGN7 graft/);
+    view.setUint16(18, net.fine, true);
+    view.setFloat32(24, NaN, true);
+    assert.throws(() => new Graft(body), /weights/);
+  }
+});
+
 test('living strands repeat for a seed, keep moving and follow the light', () => {
   installGrafts(grafts);
   const rgb = Uint8Array.from({ length: 1728 }, (_, i) => [30, 90, 140][i % 3] + (i % 40));
   const warm = Uint8Array.from({ length: 1728 }, (_, i) => [220, 120, 40][i % 3] - (i % 40));
-  for (const name of ['koi', 'metropolis', 'vitrail']) {
+  for (const name of ['koi', 'metropolis', 'vitrail', 'silks', 'eclipse', 'polar', 'domino']) {
     const net = graft(name);
     const one = weave(net, 5),
       two = weave(net, 5);

@@ -6,9 +6,10 @@ import { TAU, clamp, mix, shuffled, smooth } from '../../random.js';
 import { Beats, WIDE, extra, fall, fallen, plan } from './domino-fall.js';
 import { COLS, ROWS, painting, titles } from './domino-pictures.js';
 import { dominoStage, solid, stone } from './domino-stage.js';
-import { buildProps, layRun, props, slam, solveRun } from './domino-run.js';
+import { buildProps, layRun, props, runUp, slam, solveRun } from './domino-run.js';
 import { Hunt } from './domino-tiger.js';
 import { shots } from './domino-camera.js';
+import { horizon } from '../foresight.js';
 import { finish, gradual } from '../../gradual.js';
 
 // Eight thousand dominoes on a rosewood table. Standing, they show the viewer
@@ -49,7 +50,10 @@ export const domino = gradual(function* (models, seed) {
   const hand = v[8] + 0.4 * v[6] < 0 ? -1 : 1;
   w.camera.near = 0.5;
   w.camera.far = 420;
-  const omen = omens(w, { rest: 46, first: 26, rise: 1.3, hold: 13, fall: 2.2 });
+  // The tiger waits while the tower does, and until its picture was seen.
+  let game;
+  const ready = () => !game?.wait && !game?.now?.burst;
+  const omen = omens(w, { rest: 46, first: 26, rise: 1.3, hold: 13, fall: 2.2, ready });
   const trait = Array.from(w.sample(2)),
     brush = Array.from(w.sample(1));
 
@@ -102,6 +106,7 @@ export const domino = gradual(function* (models, seed) {
     ebony: uniform(w.rng() < 0.55 + 0.3 * v[9] ? 1 : 0),
     keys: uniform(new Float32Array(8)),
     swing: uniform(0),
+    veil: uniform(0),
     pivot: uniform(new T.Vector4(hand * props.metronome[0], 5, 0, 0)),
   });
   const { dispose } = w;
@@ -145,7 +150,8 @@ export const domino = gradual(function* (models, seed) {
     return album.get(name);
   };
   yield;
-  const game = new Game({ w, run, hand, trait, paint, picture, poses, front, rear, omen, still, seed });
+  const maps = { poses, kinds, front, rear };
+  game = new Game({ w, run, hand, trait, paint, picture, ...maps, omen, still, seed });
   for (const [n, name] of ['unroll', 'home'].entries()) {
     yield* paint(n);
     game.dress(game.planned(name), picture(n));
@@ -185,6 +191,10 @@ class Game {
     this.slammed = 99;
     this.hunt = null;
     this.plans = new Map();
+    this.wait = null; // How the field gets ready for a great moment
+    this.hits = this.w.foresight.struck;
+    this.themes = new Map();
+    this.bold = 1; // How far the tower rocks
     this.look = { act: 'hold', shot: 'carpet', u: 0, b: 0 };
   }
   planned(name) {
@@ -211,6 +221,7 @@ class Game {
     const b = beats.now;
     this.slammed += dt;
     if (omen.value.x > 0 && !this.hunt) this.hunt = new Hunt(this, b);
+    this.foresee(dt, b);
     if (this.hunt) {
       if (omen.value.x <= 0 && this.hunt.over()) {
         this.hunt = null;
@@ -220,11 +231,16 @@ class Game {
         this.dress(this.planned(script[(this.index + 1) % script.length].plan), this.picture(++this.shown));
       } else this.hunt.step(dt, b, omen.value.y);
     } else {
-      if (b >= this.next) this.advance(b);
-      this.wave(b);
+      if (b >= this.next && !this.wait) this.advance(b);
+      if (this.wait) this.stand(dt);
+      else this.wave(b);
     }
+    // While the field waits, its rows are drawn softly: the camera sweeps
+    // over them, and bright tops between black gaps would flicker.
+    const { veil } = this.w.uniforms;
+    veil.value += clamp((this.wait ? 1 : 0) - veil.value, -1.2 * dt, 2.5 * dt);
     this.pulse(dt, air);
-    this.rest(b);
+    this.rest(dt, b);
     this.write();
   }
   advance() {
@@ -246,6 +262,56 @@ class Game {
     if (now.act === 'run') this.dress(this.planned('impact'), this.picture(++this.shown));
     this.coming = coming;
   }
+  // A great moment is coming. The field gets up and waits for the tower to
+  // fall on it. That takes a while, so what is seen too late is left alone.
+  foresee(dt, b) {
+    const { until, struck, theme, times } = this.w.foresight;
+    const hit = struck !== this.hits;
+    this.hits = struck;
+    if (this.hunt) this.wait = null;
+    else if (hit && this.wait) this.release(b);
+    else if (!this.wait && until < horizon && until > 2.2) this.brace(until, theme, times);
+    if (!this.wait) return;
+    // A promise that is taken back runs the same way back.
+    const { wait } = this;
+    wait.left = clamp(until, wait.left - 3 * dt, wait.left + 4 * dt);
+    if (wait.left < wait.start || until < horizon || !wait.ready) return;
+    // Go on with a falling wave; everything stands.
+    this.index = 12;
+    this.next = b;
+    this.wait = null;
+  }
+  brace(until, theme, times) {
+    const { themes } = this;
+    // The same passage shows the same picture.
+    const n = themes.get(theme) ?? ++this.shown;
+    if (theme) themes.set(theme, n);
+    const grown = 1 + 0.4 * Math.min(2, times);
+    this.wait = { start: until, left: until, n, age: 0, from: this.runBeat, grown };
+  }
+  release(b) {
+    this.index = 6;
+    this.next = b;
+    this.wait = null;
+    this.advance();
+    this.now = { ...this.now, burst: true };
+    this.beatsOf = this.still ? 9 : 6.4;
+    this.next = b + this.beatsOf;
+  }
+  // Everybody up, from the tower outward.
+  stand(dt) {
+    const { angle, struck, wait } = this;
+    wait.age += dt;
+    let ready = true;
+    for (let i = 0; i < fall.field; i++) {
+      if (wait.age * 95 > Math.hypot((i % COLS) - 67, Math.floor(i / COLS))) angle[i] *= Math.exp(-dt * 11);
+      if (Math.abs(angle[i]) < 0.02) angle[i] = 0;
+      else ready = false;
+      struck[i] *= 0.8;
+    }
+    if (ready && !wait.ready) this.dress(this.planned('impact'), this.picture(wait.n));
+    wait.ready ||= ready;
+  }
   wave(b) {
     const { now, plan, angle, struck } = this;
     if (!now || now.act === 'run' || !plan) {
@@ -258,7 +324,8 @@ class Game {
     else {
       // The wave surges on every beat.
       const x = u * this.beatsOf;
-      const run = clamp((x + 0.085 * Math.sin(TAU * x)) / this.beatsOf);
+      let run = clamp((x + 0.085 * Math.sin(TAU * x)) / this.beatsOf);
+      if (now.burst) run = 1 - (1 - run) ** 2.6;
       front = plan.length * (now.act === 'fall' ? run : 1 - smooth(-0.15, 1, run));
     }
     if (now.act === 'rise' && u >= 1 && !now.done) front = -1;
@@ -290,24 +357,38 @@ class Game {
     }
   }
   // The line behind the field.
-  rest(b) {
-    const { run } = this;
-    const before = this.runBeat;
-    if (this.now?.act === 'run' && !this.hunt) this.runBeat = b - this.from;
+  rest(dt, b) {
+    const { run, bold } = this;
+    const before = this.runBeat,
+      { wait } = this;
+    this.bold += clamp((wait ? 1.7 : 1) - bold, -1.2 * dt, 1.2 * dt);
+    if (wait) {
+      this.runBeat = runUp((wait.left * horizon) / wait.start, wait.from);
+      this.grow(wait.grown);
+    } else if (this.now?.act === 'run' && !this.hunt) this.runBeat = b - this.from;
     else if (this.runBeat > 0) {
       const since = b - this.from;
       // The tower comes to rest; much later the line gets up again unseen.
       if (this.now?.plan === 'impact' && since < 7) this.runBeat = slam + 0.01;
       else this.runBeat = Math.max(-1, Math.min(slam, this.runBeat) - 0.24);
     }
-    if (before !== this.runBeat) solveRun(run, this.runBeat);
+    if (before !== this.runBeat || bold !== this.bold) solveRun(run, this.runBeat, this.bold);
     const keys = this.w.uniforms.keys.value;
     keys.fill(0);
+    const running = this.now?.act === 'run' || wait;
     for (const d of run) {
       const t = this.runBeat - d.when;
-      d.struck = t > 0 && this.now?.act === 'run' ? Math.exp(-1.7 * t) / (d.size * d.tall) : 0;
+      d.struck = t > 0 && running ? Math.exp(-1.7 * t) / (d.size * d.tall) : 0;
       if (d.key && t > 0) keys[d.key - 1] = Math.max(keys[d.key - 1], Math.exp(-0.55 * t));
     }
+  }
+  // Every time a passage comes back its tower is broader.
+  grow(wide) {
+    const k = 4 * (fall.field + this.run.findIndex((d) => d.tower)) + 3,
+      { data } = this.kinds.image;
+    if (Math.abs(data[k] - wide) < 0.002) return;
+    data[k] = mix(data[k], wide, 0.08);
+    this.kinds.needsUpdate = true;
   }
   write() {
     const { data } = this.poses.image;

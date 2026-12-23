@@ -40,7 +40,7 @@ export function shots({ run, hand: h, still, trait, pose }) {
     carpet: ({ u, game }) => {
       const z = ROWS / 2 - 0.86 * clamp(u / 0.62) * ROWS;
       if (u > 0.5) return above();
-      return goal([-17 * h, 4.6 + 16 * u, z + 13 - 4 * u], [6 * h, 0.6, z - 9], {
+      return goal([-17 * h, 22 + 6 * u, z + 23 - 8 * u], [6 * h, 0.6, z - 9], {
         fov: 38,
         focus: [-4 * h, 1, z - 1],
         open: 0.022,
@@ -81,7 +81,26 @@ export function shots({ run, hand: h, still, trait, pose }) {
       }),
     high: ({ u }) =>
       u > 0.55 ? above() : goal([30 * h, 34, 74], [0, 0, 6], { fov: 34, half: 70, weight: 2.1 }),
-    slam: ({ since }) => {
+    // Along the edge of the waiting field, before a great moment: the tower
+    // leans across the picture, not towards the lens.
+    brink: ({ left }) => {
+      const u = smooth(4, 0.3, left);
+      return goal([mix(41, 36, u) * h, mix(13, 7.5, u), mix(-22, -31, u)], [tower.x + 1 * h, mix(4, 6, u), -45.5], {
+        fov: 41,
+        focus: [tower.x + 6 * h, 4, -44],
+        open: 0.006,
+        half: 46,
+        center: [4 * h, -36],
+        weight: mix(1.9, 2.8, u),
+      });
+    },
+    slam: ({ since, burst }) => {
+      // Up at once, for the picture runs out from under the tower.
+      if (burst && since > 0.08)
+        // Then drift up: a quick pull back runs the picture's pattern past.
+        return since > 0.8
+          ? { ...above(), weight: 1.45 }
+          : goal([31 * h, 27, -8], [3 * h, 0, -29], { fov: 41, half: 60, center: [0, -20], weight: 4.4 });
       if (since > 1.6) return above();
       const kick = Math.exp(-5 * since) * sin(38 * since) * (still ? 0 : 1);
       return goal([27 * h, 6.4, -23], [tower.x + 1 * h, 4 + 1.4 * kick, -46], {
@@ -160,12 +179,15 @@ export function shots({ run, hand: h, still, trait, pose }) {
       const b = game.beats.now - game.from;
       const u = game.now ? clamp(b / game.beatsOf) : 0;
       let name = game.now?.shot ?? 'carpet';
-      if (game.hunt) name = 'above';
+      if (game.wait) name = 'brink';
+      if (game.hunt || (still && game.now?.burst && !game.wait)) name = 'above';
       const calm = still && name !== 'above';
       const { v, weight } = (calm ? list.high : list[name])({
-        u,
+        u: game.wait ? 0 : u,
         b: game.runBeat,
         since: game.slammed,
+        burst: game.now?.burst,
+        left: game.wait?.left,
         spot: game.where(),
       });
       last.set(now);

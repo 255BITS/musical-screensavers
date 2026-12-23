@@ -12,6 +12,14 @@ export function landscape(w) {
     uniform float aspect;
     uniform vec3 zenithTint,middleTint,lowTint,sunTint,landTint,hazeTint;
     uniform float night;
+    // A great moment is coming: storm so far, how much of the bow is drawn, how
+    // bright it is, and a second one. And the time of the rain.
+    uniform vec4 gale;
+    uniform float rain;
+    // The colors of a rainbow, red outside (k=0) to violet inside (k=1).
+    vec3 spectrumOf(float k){
+      return clamp(1.25-abs(vec3(k)-vec3(.16,.47,.8))*3.1,0.,1.)+vec3(.35,0.,.0)*smoothstep(.82,1.,k);
+    }
     // Rolling hills: height of the crest of layer k at x.
     float crest(float x,int k){
       float s=salt+float(k)*7.3;
@@ -64,6 +72,24 @@ export function landscape(w) {
       float beam=exp(-1.15*d)*(1.-night);
       c*=1.-.2*beam*(1.-open);
       c+=mix(sunTint,lowTint,.4)*beam*open*open*(.24+.12*mass.x);
+      if(gale.x>0.){
+        // The lid comes down, billow by billow, and it rains from under it.
+        float way=q.x*sign(sun.x)+rain*.02;
+        float bulge=abs(noise(vec2(way*2.6,salt))-.5)*.34+abs(noise(vec2(way*7.,salt+4.))-.5)*.13;
+        float lip=1.04-.93*gale.x-bulge-.14*way*gale.x;
+        float over=q.y-lip;
+        // Bent out of its grid, or the billows would be bricks.
+        vec2 roll=q*vec2(2.3,3.6)+1.7*vec2(noise(q*4.1+salt),noise(q*4.1+7.))+vec2(rain*.05,salt);
+        float billow=noise(roll)*.62+noise(roll*2.4+noise(q*9.))*.38;
+        vec3 slate=vec3(.022,.03,.055)+vec3(.11,.125,.17)*billow*billow;
+        // A pale rim, where the last light catches it.
+        slate+=vec3(.42,.4,.33)*exp(-abs(over)*26.)*(.4+.6*billow);
+        c=mix(c,slate,smoothstep(-px*2.,.035,over)*min(1.,gale.x*1.6));
+        float slant=(q.x+.24*q.y)*62.;
+        float drop=noise(vec2(slant,(q.y+2.*rain)*5.5+noise(vec2(slant*.3,1.))*4.));
+        float curtain=smoothstep(.3,.75,noise(vec2(way*1.7+3.,.5)));
+        c+=vec3(.13,.16,.21)*smoothstep(.64,.95,drop)*curtain*smoothstep(.02,-.06,over)*smoothstep(.55,1.,gale.x);
+      }
       if(q.y<-.2){
         for(int k=0;k<3;k++){
           float top=crest(q.x,k);
@@ -89,6 +115,22 @@ export function landscape(w) {
           float mist=exp(-float(k)*1.1)*.62*(1.-.5*smoothstep(0.,.09,deep));
           lit=mix(lit,hazeTint,mist);
           c=mix(c,lit,smoothstep(-px,px,edge));
+        }
+      }
+      if(gale.z>0.){
+        // The bow springs from one foot to the other.
+        vec2 b=q-vec2(0.,-1.02);
+        float r=length(b),turned=1.-atan(b.y,b.x)/3.14159;
+        if(sun.x>0.)turned=1.-turned;
+        float drawn=smoothstep(turned-.08,turned,gale.y*1.08)*gale.z*(1.-.45*night);
+        float k=(1.79-r)/.25;
+        float band=smoothstep(-.02,.3,k)*smoothstep(1.02,.68,k)*smoothstep(-.42,-.2,q.y);
+        c=mix(c,spectrumOf(clamp(k,0.,1.))*.92+.08,band*drawn*.66);
+        // Bright within it.
+        c+=(sunTint*.5+.2)*.16*drawn*smoothstep(1.56,1.5,r)*smoothstep(.7,1.5,r)*step(-.33,q.y);
+        if(gale.w>0.){
+          float k2=(r-1.93)/.17;
+          c=mix(c,spectrumOf(k2),smoothstep(0.,.2,k2)*smoothstep(1.,.8,k2)*drawn*gale.w*.5*smoothstep(-.42,-.2,q.y));
         }
       }
       return c;

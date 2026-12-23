@@ -9,6 +9,7 @@ import { omens } from './dream.js';
 import { mirror } from './mirror.js';
 import { steed, steedGLSL } from './steed.js';
 import { landscape } from './turntable-land.js';
+import { Cocked } from './cocked.js';
 
 // A record player. The needle plays the grooves up out of the vinyl: horses
 // rise from them, the label climbs the spindle and opens as the roof of a
@@ -27,6 +28,9 @@ export const discGLSL = /* glsl */ `
   uniform float needle,strides,lamps;
   uniform vec3 moon;
   uniform highp sampler2D relief;
+  // How far the record is bent back before a moment, and what came of it:
+  // cocked, seconds since the stroke, how hard, and which leap.
+  uniform vec4 spring;
   const vec3 hub=vec3(-1.84,.614,0.);
   const float roofY=3.02,roofR=3.42;
   // Whatever comes up starts under the needle and follows the turn.
@@ -38,8 +42,14 @@ export const discGLSL = /* glsl */ `
     float r=length(v);
     return texture2D(relief,vec2((atan(v.y,v.x+.00001)-platter.x)/tau,r/3.84)).r;
   }
+  // The rim curls up like a bow, and lets a ring run out when it is let go.
+  float bent(vec2 v){
+    float r=length(v)/3.81;
+    float ring=spring.z*exp(-sq((r*3.81-spring.y*4.5)*2.2))*exp(-1.3*spring.y);
+    return .95*spring.x*r*r*r+.3*ring*smoothstep(.1,.35,r);
+  }
   float ground(vec2 v){
-    return platter.z<=0.?0.:height(v)*played(atan(v.y,v.x+.00001),platter.z);
+    return bent(v)+(platter.z<=0.?0.:height(v)*played(atan(v.y,v.x+.00001),platter.z));
   }
   // The room as the lacquer sees it: two soft boxes and the bulbs.
   vec3 studioAt(vec3 r,float soft){
@@ -88,6 +98,7 @@ export const turntable = gradual(function* (models, seed) {
   const rng = random(seed ^ 0x1a5e);
   Object.assign(u, {
     platter: uniform(new T.Vector4()),
+    spring: uniform(new T.Vector4()),
     needle: uniform(0),
     strides: uniform(0),
     lamps: uniform(0),
@@ -171,6 +182,9 @@ class Ride {
     this.w = w;
     this.omen = omen;
     this.arm = arm;
+    this.cue = new Cocked();
+    this.size = 0;
+    this.way = this.leap = 0; // which pattern is promised, and which is under way
     this.age = this.lastAge = 0;
     this.spin = this.lastSpin = 9 * w.design[9];
     this.run = this.lastRun = 0;
@@ -199,7 +213,14 @@ class Ride {
     const [round, land] = this.stage(this.age);
     // The real speed of a record, 33 turns a minute, is too fast for a ride.
     const pace = mix(3.49, 0.62 + 0.3 * mass[0], Math.max(round, land) ** 0.5);
-    this.spin += dt * (this.still ? 0.5 : 1) * pace;
+    // Before a moment a finger holds the record and draws it back; in a
+    // silence it stops dead; let go, it spins off.
+    const { cue } = this,
+      { pause, calm } = w.foresight;
+    const held = cue.calm * cue.amp * smooth(0.05, 0.45, cue.p),
+      quiet = calm ? 0 : pause[1];
+    const off = cue.age < 3 ? 3.5 * cue.calm * cue.power * Math.exp(-1.8 * cue.age) : 0;
+    this.spin += dt * (this.still ? 0.5 : 1) * ((pace * (1 - held) - 0.55 * held) * (1 - quiet) + off);
     this.run += dt * (1.15 + 0.5 * mass[0] + 0.25 * punch[0]);
   }
   show(fraction) {
@@ -210,6 +231,23 @@ class Ride {
     const [round, land] = this.stage(age);
     const t = w.time;
     const swan = omen.value.x;
+    const { cue } = this,
+      f = w.foresight;
+    // Horses in the air keep their pattern, whatever is promised next.
+    if (cue.step(f)) this.leap = this.way;
+    if (cue.waits) {
+      const size = Math.min(1.3, (0.6 + 0.28 * cue.force) * (1 + 0.15 * Math.min(2, cue.times)) * (cue.grand ? 1.15 : 1));
+      // A changed promise bends it further or less, without a jump.
+      this.size = cue.amp > 0.01 ? this.size + (size - this.size) * -Math.expm1(-cue.dt * 5) : size;
+      this.way = f.pick('turntable', 3);
+    }
+    const cocked = cue.calm * cue.amp * smooth(0, 0.75, cue.p) * this.size;
+    u.spring.value.set(
+      cocked,
+      cue.age < 4 ? cue.age : 0,
+      cue.age < 4 ? cue.calm * cue.power : 0,
+      this.leap,
+    );
     u.platter.value.set(mix(this.lastSpin, this.spin, fraction), round, land, swan);
     u.strides.value = mix(this.lastRun, this.run, fraction);
     u.lamps.value = round * (0.75 + 0.3 * u.punch.value[1]);
@@ -218,7 +256,9 @@ class Ride {
     const low = Math.max(round, land);
     const a = (this.still ? 0.06 : 0.3) * sin(0.13 * t + v[4]) + 0.14 * v[4] - 0.16 * land;
     const h = mix(0.93 + 0.16 * v[5], mix(0.4, 0.3, land) + 0.06 * v[5] + 0.05 * sin(0.11 * t), ease(low));
-    const r = mix(13 + 0.7 * v[6], mix(11.4, 9.4, land) + 0.5 * v[6] + 1.2 * swan, ease(low));
+    // It steps back for what is about to jump out.
+    const back = Math.max(cue.amp * cue.calm, cue.age < 2.5 ? cue.calm * cue.power * smooth(2.5, 1.5, cue.age) : 0);
+    const r = mix(13 + 0.7 * v[6], mix(11.4, 9.4, land) + 0.5 * v[6] + 1.2 * swan, ease(low)) + 2.2 * back;
     const eye = [r * sin(a) * cos(h) - 0.9 * low, r * sin(h), r * cos(a) * cos(h)];
     w.view(
       eye,
@@ -237,7 +277,8 @@ class Ride {
     u.moon.value.copy(u.cardAt.value).add({ x: 0, y: 0.4, z: 0 });
     u.cardX.value.set(cos(toEye), 0, -sin(toEye));
     u.cardY.value.set(-sin(toEye) * (1 - rise), -rise, -cos(toEye) * (1 - rise)).normalize();
-    arm(age, t, swan, omen.value.y, eye);
+    const lift = cocked * (1 + 0.025 * Math.sin(31 * f.time) * smooth(0.6, 0.9, cue.p));
+    arm(age, t, swan, omen.value.y, eye, lift);
   }
 }
 
@@ -390,9 +431,9 @@ function record(w) {
     // Hills. The grooves run round them like ploughed fields.
     vec3 up=vec3(0.,1.,0.);
     float hill=0.;
-    if(platter.z>0.){
+    if(platter.z>0.||spring.x+spring.z>0.){
       vec2 e=vec2(.03,0.);
-      float h=ground(local);
+      float h=ground(local)-bent(local);
       hill=smoothstep(.0,.12,h);
       up=normalize(vec3(ground(local-e.xy)-ground(local+e.xy),2.*e.x,ground(local-e.yx)-ground(local+e.yx)));
       float furrow=sin(74.*radius+3.*die.x)*smoothstep(.09,.02,fwidth(radius)*9.);
@@ -403,10 +444,21 @@ function record(w) {
       soil+=iridescence*.05*sat(furrow)*(.4+voice);
       base=mix(base,soil,platter.z*smoothstep(.0,.06,h));
     }
+    if(spring.x+spring.z>0.){
+      // Light slides over the bent vinyl, and gathers where the needle will fall.
+      float turned=dot(up.xz,vec2(.55,-.83));
+      // Its underside is dark, and only the edge of it is bright.
+      float under=step(dot(up,view),0.)*(1.-platter.z);
+      base=mix(base,vec3(.016,.018,.03)+vec3(.05,.06,.1)*groove*fine,under);
+      base+=vec3(.2,.27,.42)*sat(turned*1.6)*(1.-platter.z)*(1.-under)*.6+dye[2]*spring.x*.55*bell((radius-3.76)*14.);
+      vec2 aim=vec2(cos(needle),sin(needle))*opened.z;
+      float far=length(local-aim),ring=mix(1.3,.16,sat(spring.x));
+      base+=mix(dye[2],vec3(1.),.4)*sat(spring.x*1.5)*(bell((far-ring)*11.)+.6*bell(far*7.));
+    }
     // What stands on the record stands in it twice.
     vec2 uv=gl_FragCoord.xy*frame+vec2(.0016,.003)*groove*fine+up.xz*.02*hill;
     vec3 image=texture2D(mirrorImage,uv).rgb;
-    base+=image*low*mix(.62,.1,hill)*mix(1.,.72+.4*groove,.6);
+    base+=image*low*mix(.62,.1,hill)*mix(1.,.72+.4*groove,.6)*(1.-.8*sat(spring.x));
     // The pool of light below the bulbs.
     base+=vec3(1.,.66,.36)*lamps*.045*bell(.42*(radius-1.9))*(1.+.8*groove)*gap;
     vec2 arm=turn(armAngle)*(at.xz+vec2(-4.29,2.38));
@@ -441,6 +493,12 @@ const herdGLSL = /* glsl */ `
     float lane=out_?2.95-.13*mod(j,2.):2.25+.2*mod(j,2.);
     return vec4(mix(r,lane,free),free>.5?wild:a,out_?1.42:1.16,max(round_*step(platter.y,.9999),step(.9999,platter.y)));
   }
+  // Out of the grooves on the stroke: round from the needle, every other one,
+  // or the inner ring and then the outer. 0 before, 1 when down again.
+  float leapt(float j,float a){
+    float late=spring.w<.5?.45*fract((a-needle)/tau):spring.w<1.5?.35*mod(j,2.):(j<${outer}.?.35:0.);
+    return sat((spring.y-late)/1.15);
+  }
   float bob(float j){return .16*sin(1.7*swift+j*2.4)+.1*punch[int(mod(j,3.))];}
 `;
 function* herd(w, rng) {
@@ -455,12 +513,18 @@ function* herd(w, rng) {
     vec4 seat=place(id);
     bool loose=platter.z>.5;
     vec3 n=normal;
-    float phase=loose?strides+id*.37:.42+.25*mod(id*3.,4.);
+    float a=seat.y,r=seat.x,size=seat.z;
+    float go=spring.z>0.?leapt(id,a):0.;
+    float arc=4.*go*(1.-go)*spring.z;
+    float phase=loose?strides+id*.37:.42+.25*mod(id*3.,4.)+2.*go;
     stride(phase,p,n);
     body=position;
-    float a=seat.y,r=seat.x,size=seat.z;
     // Below the grooves nobody sees them change.
     float hidden=loose?(id<${outer}.?1.-smoothstep(.55,.95,platter.z):1.):1.-seat.w;
+    // Their ears show while the record is bent back; then they are out.
+    hidden*=(1.-.36*sat(spring.x))*(1.-smoothstep(0.,.25,arc));
+    // Out past the hem of the roof before they are as high as it.
+    r=mix(r,loose?r+.8:4.6,sat(arc*(loose?1.:1.8)));
     float way=loose?-1.:1.;
     vec3 fore=vec3(-sin(a),0.,cos(a))*way,out_=vec3(cos(a),0.,sin(a));
     vec2 v=r*out_.xz;
@@ -468,10 +532,11 @@ function* herd(w, rng) {
     if(loose){
       foot=ground(v+fore.xz*.3)*.5+ground(v-fore.xz*.3)*.5;
       slope=(ground(v+fore.xz*.4)-ground(v-fore.xz*.4))/.8;
-    }else foot=.34+bob(id);
+    }else foot=.34+bob(id)+bent(v);
     p*=size;
-    p.xy=turn(atan(slope))*p.xy;n.xy=turn(atan(slope))*n.xy;
-    p=hub+out_*(r+p.z)+fore*p.x+vec3(0.,p.y+foot-2.3*hidden,0.);
+    float pitch=atan(slope)+sat(arc*3.)*(1.-2.*go)*.75;
+    p.xy=turn(pitch)*p.xy;n.xy=turn(pitch)*n.xy;
+    p=hub+out_*(r+p.z)+fore*p.x+vec3(0.,p.y+foot+2.25*arc-2.3*hidden,0.);
     facing=out_*n.z+fore*n.x+vec3(0.,n.y,0.);
     shine=coat;
     serial=id;
@@ -482,7 +547,8 @@ function* herd(w, rng) {
         varying vec3 facing,body;varying vec2 shine;varying float serial;`,
       fragmentCode: `${discGLSL}varying vec3 facing,body;varying vec2 shine;varying float serial;`,
       fragment: /* glsl */ `
-    if(at.y<hub.y-.05)discard;
+    // Nothing shows under the record, however it is bent.
+    if(at.y<hub.y-.05+bent(at.xz-hub.xz))discard;
     vec3 n=normalize(facing),v=normalize(cameraPosition-at);
     if(dot(n,v)<0.)n=-n;
     bool black_=mod(floor(serial+.5),2.)<.5;
@@ -520,7 +586,8 @@ function* herd(w, rng) {
     float high=2.62*played(seat.y,platter.y);
     vec3 n=normal;
     p=vec3(p.x*.034,(p.y+.5)*high,p.z*.034);
-    p+=hub+vec3(cos(seat.y)*seat.x,0.,sin(seat.y)*seat.x);
+    vec2 v=seat.x*vec2(cos(seat.y),sin(seat.y));
+    p+=hub+vec3(v.x,bent(v),v.y);
     if(platter.y<=0.)p=vec3(0.,-9.,0.);
     float twist=.5+.5*sin(p.y*26.+4.*atan(position.z,position.x));
     paint=vec3(1.,.64,.24)*(.16+.7*twist*sat(.5+.5*normal.x-.2*normal.z)+.5*lamps*twist);
@@ -692,6 +759,8 @@ function roof(w) {
 }
 
 // The arm. Its tube is a curve with four handles, and so it can be a neck.
+// How high each joint of the arm is lifted.
+const raise = [0, 0.25, 1.3, 2.1];
 function tonearm(w) {
   const u = w.uniforms;
   const satin = metal(0x6c7791, 0.64),
@@ -815,9 +884,11 @@ function tonearm(w) {
     away = new T.Matrix4(),
     seen = new T.Vector3(),
     from = new T.Vector3();
-  const flat = new T.Quaternion();
+  const flat = new T.Quaternion(),
+    tilt = new T.Quaternion(),
+    side = new T.Vector3();
   const base = new T.Vector3(4.29, 0, -2.38);
-  return (age, t, swan, since, eye) => {
+  return (age, t, swan, since, eye, lift) => {
     const s = ease(clamp(swan));
     // It plays its way in, and starts over with every new picture.
     const plays = -0.535 - 0.035 * (0.5 - 0.5 * cos(age * 0.16));
@@ -829,6 +900,8 @@ function tonearm(w) {
       p.lerpVectors(lay[i], stand[i], s);
       if (i > 1) p.y += s * (0.16 * sin(1.3 * since + i) + 0.12 * beat);
       if (i > 1) p.x += s * 0.35 * sin(0.8 * since);
+      // Lifted off the groove, the head held high over it.
+      p.y += lift * raise[i] * (1 - s);
       p.applyQuaternion(yaw).add(base);
     });
     u.neckSide.value.set(1, 0, 0).applyQuaternion(yaw);
@@ -836,6 +909,7 @@ function tonearm(w) {
     // At work it looks down the groove. Then it looks at us.
     head.position.copy(p3);
     flat.setFromAxisAngle(up, angle - 0.34);
+    flat.multiply(tilt.setFromAxisAngle(side.set(1, 0, 0), -0.38 * lift));
     seen
       .set(...eye)
       .lerp(from.set(center[0], 2, 0), 0.55 * smooth(4.2, 5, since) * (1 - smooth(6.6, 7.4, since)));

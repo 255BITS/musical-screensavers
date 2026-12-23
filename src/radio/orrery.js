@@ -30,7 +30,7 @@ function* brassworks(w) {
   const varyings = /* glsl */ `
     varying vec3 at,own,nor;
     varying vec2 kind;
-    varying float grain;
+    varying float grain,up_;
   `;
   w.scene.add(
     noCull(
@@ -44,6 +44,7 @@ function* brassworks(w) {
         ${varyings}
         void main(){
           vec3 p=position,n=normal;
+          float folded=0.;
           grain=dot(position,vec3(1.7,9.1,2.3));
           int arm=int(spin.w+.5);
           float a=arms[arm];
@@ -51,9 +52,18 @@ function* brassworks(w) {
             // A wheel on a side arbor: it does not go round with the arm.
             p=spun(p-vec3(spin.x,0.,spin.y),spin.z*a)+vec3(spin.x,0.,spin.y);
             n=spun(n,spin.z*a);
-          }else if(arm<8){p=spun(p,a);n=spun(n,a);}
+          }else if(arm<8){
+            // Each arm is hinged at its collar and can stand up. The third stays.
+            if(raise!=0.&&arm!=2&&p.y>1.&&p.x>.3){
+              vec2 hinge=vec2(.3,1.62-.074*float(arm));
+              p.xy=hinge+turn(raise)*(p.xy-hinge);
+              n.xy=turn(raise)*n.xy;
+              folded=1.;
+            }
+            p=spun(p,a);n=spun(n,a);
+          }
           vec4 shell=levels[gl_InstanceID];
-          own=p;nor=n;kind=look;
+          own=p;nor=n;kind=look;up_=folded;
           at=shell.xyz+p*shell.w;
           gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
         }
@@ -120,6 +130,18 @@ function* brassworks(w) {
             // Small lamps, one for each voice.
             float note=lightBand(int(kind.y*12.+.5))+.8*beat(int(kind.y*12.+.5));
             c=mix(vec3(.5,.1,.02),vec3(1.,.72,.36),.4+.6*nv)*(.28+1.5*note);
+          }
+          if(cue.y>0.){
+            float far=length(own.xz);
+            if(m==6){
+              // The ring of the year marks the date: where the line points to,
+              // and for a grand moment all the way round.
+              float step_=tau/cue.w,off=abs(mod(atan(own.z,own.x)-cue.z+.5*step_,step_)-.5*step_);
+              float open_=clamp((cue.x-5.6)*(cue.y>1.2?.9:again>.5?.4:.07),0.,3.2);
+              c+=vec3(1.,.6,.2)*min(1.,cue.y)*.7*smoothstep(open_+.04,open_-.04,off)*step(5.6,cue.x);
+            }else if(m<=1&&own.y>1.05&&(up_>0.||own.y<2.1&&far>.3&&far<5.82)){
+              c+=vec3(1.,.66,.28)*min(1.2,cue.y)*(.28+.5*front(far));
+            }
           }
           gl_FragColor=vec4(haze(c,at),1.);
         }
@@ -197,6 +219,12 @@ function planets(w) {
           // Its own note goes round it as a ring of light.
           float note=beat(kind+2);
           c+=base*note*.25;
+          // Held up in the dark they glow like lanterns.
+          if(dusk>0.&&shell_==1)c+=(base*.35+vec3(1.,.66,.3)*pow(1.-nv,2.))*dusk*.8;
+          // And each catches the light as it passes.
+          // A planet that fills much of the view keeps its own light.
+          if(cue.y>0.&&kind!=8)c+=vec3(1.,.72,.34)*.7*min(1.2,cue.y)*front(length(globes[kind].xz))*(.2+.8*pow(1.-nv,1.5))
+            *smoothstep(.15,.07,globes[kind].w*levels[shell_].w/distance(cameraPosition,at));
           gl_FragColor=vec4(haze(c,at),1.);
         }
       `.replace('void main(){', 'float day_(float x){return sat(x*1.6+.1);}\n        void main(){'),
@@ -293,6 +321,7 @@ function suns(w) {
           c=mix(c,vec3(1.,.93,.7),smoothstep(.55,.95,hot)*.8);
           c*=(.8+.75*pow(nv,.7))*(1.1+.2*mass.x+.9*bell(1.3*(scope.z-float(shell_))));
           c+=vec3(1.,.42,.1)*pow(1.-nv,2.)*.8;
+          c*=1.-.5*pause.y; // It burns low while the clock stands.
           gl_FragColor=vec4(mix(c,haze(c,at),.55),1.);
         }
       `,
@@ -317,7 +346,7 @@ function suns(w) {
           st=position.xy;
           vec4 eye=viewMatrix*vec4(s.xyz+vec3(0.,HIGH,0.)*s.w,1.);
           float far=length(eye.xyz)/scope.x;
-          gain=(.62+.2*mass.x+1.1*bell(1.3*(scope.z-float(gl_InstanceID))))*exp(-pow(far/70.,2.))*smoothstep(1.2*s.w,3.4*s.w,length(eye.xyz));
+          gain=(1.-.6*pause.y)*(.62+.2*mass.x+1.1*bell(1.3*(scope.z-float(gl_InstanceID))))*exp(-pow(far/70.,2.))*smoothstep(1.2*s.w,3.4*s.w,length(eye.xyz));
           eye.xyz*=1.-.52*s.w/max(length(eye.xyz),s.w);
           eye.xy+=st*2.3*s.w;
           gl_Position=projectionMatrix*eye;
@@ -568,6 +597,10 @@ export const orrery = gradual(function* (models, seed) {
     dawn: uniform(new T.Vector4()),
     scope: uniform(new T.Vector4(1, 0, 0, 0)),
     arms: uniform(new Float32Array(9)),
+    cue: uniform(new T.Vector4()),
+    again: uniform(0),
+    raise: uniform(0),
+    dusk: uniform(0),
   });
   const omen = omens(w, { rest: 40, first: 24, rise: 2.4, hold: 10.4, fall: 2.6, ready: () => w.time > 3 });
   const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -594,6 +627,7 @@ export const orrery = gradual(function* (models, seed) {
       vec3 to=normalize(levels[0].xyz+vec3(0.,HIGH,0.)*levels[0].w-cameraPosition);
       float near=sat(.5+.5*dot(ray,to));
       c+=vec3(1.,.5,.2)*.05*pow(near,26.)+dye[1]*.014*pow(near,5.);
+      if(dusk>0.)c*=1.-.6*dusk;
       return c;
     }`,
   );

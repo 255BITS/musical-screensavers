@@ -1,8 +1,9 @@
 import * as T from 'three';
 import { scatter, sheet, additive } from './stage.js';
 import { uniform } from '../world.js';
-import { mix, smooth } from '../random.js';
+import { clamp, mix, smooth } from '../random.js';
 import { omens } from './dream.js';
+import { horizon } from './foresight.js';
 import { dragon, headSeats, out, wyrm, wyrmGLSL } from './medusa-dragon.js';
 
 // Hundreds of small jellies drift with the large ones. They gather into one
@@ -16,7 +17,7 @@ const DRIFT = 0,
 
 const placesGLSL = /* glsl */ `
 uniform vec4 act; // from, to, how far, seconds since the last beat
-uniform vec4 beast; // -, the pulse of the great bell, turn
+uniform vec4 beast; // drawn in, the pulse of the great bell, turn, growth
 ${wyrmGLSL}
 // flow: where its tentacles are carried. shade: less on the far side.
 struct Seat{vec3 at;vec3 up;float size;float glow;vec3 tint;vec3 flow;float shade;};
@@ -26,7 +27,44 @@ vec3 drifting(float n,vec4 a,vec4 b){
   float r=3.2+9.*sqrt(fract(n*.75488));
   float t=n*golden+.05*swift+.5*sin(.11*swift+n);
   // A loose, slow whirl, so that everybody is already on the way somewhere.
-  return vec3(r*cos(t)+.9*a.x,14.*k-7.+.5*b.y,-5.5+r*.62*sin(t)+.8*a.z);
+  vec3 home=vec3(r*cos(t)+.9*a.x,14.*k-7.+.5*b.y,-5.5+r*.62*sin(t)+.8*a.z);
+  return home;
+}
+// Before a moment they all swim into one great flower behind the large one,
+// every jelly a seed of it, and wind it tighter. The bell of the great jelly
+// has the same spiral, so on the stroke the flower can close into it.
+const vec3 heart=vec3(0.,.55,-3.6);
+Seat flower(float n,Seat s){
+  float u=(n+.5)/${count}.,luck=fract(n*.8191725);
+  float near=smoothstep(0.,1.,sat(3.*beast.x-.86*fract(n*.5698)));
+  if(near<=0.)return s;
+  float wound=sat(2.*beast.x-1.),burst=foretold.y;
+  float ph=golden*n+beast.z+1.1*wound*(1.-u);
+  float r=(1.05+4.35*sqrt(u))*(1.08-.2*wound*wound)*(1.+.62*burst*(.35+u));
+  vec3 ahead=normalize(cameraPosition-heart),side=normalize(cross(vec3(0.,1.,0.),ahead)),top=cross(ahead,side);
+  vec3 out_=side*cos(ph)+top*sin(ph);
+  // A shallow bowl that opens towards us.
+  vec3 at_=heart+out_*r+ahead*(.075*r*r*(1.-.5*wound)+1.7*burst*u);
+  // Rings of light run inwards, faster and faster.
+  float beatIn=fract(3.*wound*wound),ring=bell(6.5*(sqrt(u)-1.+beatIn))*falloff(beatIn)*(1.-step(1.,wound));
+  float petal=mod(n,13.)/13.;
+  Seat f;
+  f.at=at_;
+  f.up=normalize(ahead+.55*out_*(1.-wound)+.25*out_);
+  f.size=mix(.1,.185,sqrt(u))*(1.+.16*ring);
+  f.glow=(.34+.3*lightBand(int(n)))*(1.-.45*manner.y)+.6*ring+.3*burst;
+  f.tint=mix(mix(dye[1],dye[0]+.05,smoothstep(.1,.8,u)),dye[2]*1.2,sat(.85*step(petal,.2)+.35*ring));
+  f.flow=out_*(.3+.8*wound);
+  f.shade=1.;
+  s.at=mix(s.at,f.at,near);
+  // They swim in on a curve and turn to face us only when they are there.
+  s.at.xy+=.9*sin(pi*near)*(luck-.5)*vec2(-out_.y,out_.x);
+  s.up=normalize(mix(s.up,f.up,near));
+  s.size=mix(s.size,f.size,near);
+  s.glow=mix(s.glow,f.glow,near);
+  s.tint=mix(s.tint,f.tint,near);
+  s.flow=f.flow*near;
+  return s;
 }
 // One sees through the near ones to those behind, which are dim.
 float farSide(vec3 at_,vec3 out_){return mix(.2,1.,smoothstep(-.45,.3,dot(out_,normalize(cameraPosition-at_))));}
@@ -147,7 +185,8 @@ Seat lamps(float n){
     s.glow=.9+1.3*lightBand(int(k*12.));
     s.tint=mix(flame,crystal,k);
   }
-  s.at=swung(s.at);
+  s.at=swung(s.at*(1.+beast.w));
+  s.size*=1.+beast.w;
   // The far side hangs deeper in the water.
   float deep=dot(s.at-vec3(0.,.3,0.),normalize(vec3(-cameraPosition.x,0.,-cameraPosition.z)));
   s.shade=mix(1.,.3,smoothstep(-2.2,3.6,deep));
@@ -199,7 +238,12 @@ Seat dragon(float n){
   return s;
 }
 Seat seatOf(int which,float n,Seat home){
-  if(which==${GREAT})return great(n);
+  if(which==${GREAT}){
+    Seat s=great(n);
+    s.at*=1.+beast.w;
+    s.size*=1.+beast.w;
+    return s;
+  }
   if(which==${LAMPS}&&n<580.)return lamps(n);
   if(which==${DRAGON})return dragon(n);
   return home;
@@ -217,20 +261,24 @@ Seat small(int i){
   home.size*=smoothstep(7.,5.6,abs(home.at.y));
   home.flow=vec3(0.);
   home.shade=1.;
+  if(beast.x>0.)home=flower(n,home);
   int from=int(act.x),to=int(act.y);
   if(act.z<=0.&&from==0)return home;
   Seat a=seatOf(from,n,home);
   if(act.z<=0.)return a;
   Seat b=seatOf(to,n,home);
-  float k=smoothstep(0.,1.,sat(act.z*1.7-.7*fract(n*.5698+.1*B.x)));
+  // Out of the flower they fill the next picture seed by seed, from the crown.
+  float seeds=to==0?0.:step(.5,beast.x),order=mix(fract(n*.5698+.1*B.x),n/${count}.,seeds);
+  float k=smoothstep(0.,1.,sat(act.z*1.7-.7*order));
   Seat s;
   s.at=mix(a.at,b.at,k);
   // They come in on a curve, as swimmers do.
-  s.at.xz=turn(1.3*sin(pi*k)*(1.-.5*luck))*s.at.xz;
+  s.at.xz=turn(mix(1.3*(1.-.5*luck),.55,seeds)*sin(pi*k))*s.at.xz;
   s.at.y+=.6*sin(pi*k)*(luck-.5);
   s.up=normalize(mix(mix(a.up,b.up,k),normalize(b.at-a.at+.001),.75*sin(pi*k)));
   s.size=mix(a.size,b.size,k);
   s.glow=mix(a.glow,b.glow,k)+.1*sin(pi*k);
+  s.glow*=1.-.62*seeds*(1.-smoothstep(.75,1.,act.z))*smoothstep(0.,.3,k);
   s.tint=mix(a.tint,b.tint,k);
   s.flow=mix(a.flow,b.flow,k);
   s.shade=mix(a.shade,b.shade,k);
@@ -266,6 +314,8 @@ export function* swarm(w) {
     from: DRIFT,
     to: DRIFT,
     k: 0,
+    span: 4.6,
+    left: 18,
     last: 0,
     age: 0,
     turn: 0,
@@ -273,8 +323,19 @@ export function* swarm(w) {
     prior: 9,
     hunt: 0,
     called: 0,
+    struck: w.foresight.struck,
+    near: 0,
+    prior_: 0,
+    grown: 0,
+    growth: 0,
+    spin: 0,
+    spun: 0,
+    whirl: 0,
   };
-  const go = (to) => Object.assign(play, { to, k: 0.0001, last: 0, age: 0 });
+  // left: how old the last picture was. Cut short, the camera leaves from there.
+  const go = (to, span = 4.6, left = 18) => Object.assign(play, { to, span, left, k: 0.0001, last: 0, age: 0 });
+  // Which picture came out of which moment, so that it can come back.
+  const drawn = new Map();
   w.simulations.push((dt, air) => {
     play.last = play.k;
     play.prior = play.beat;
@@ -282,8 +343,44 @@ export function* swarm(w) {
     if (!play.beat) play.prior = 0;
     play.age += dt;
     play.hunt += dt;
+    const f = w.foresight;
+    // The player knows the music half a minute ahead. Leave the last picture
+    // in time, and begin no new one that could not stand for a while.
+    const soon = !still && f.until < horizon + 2.4,
+      busy = !still && f.until < horizon + 8;
+    play.prior_ = play.near;
+    // They are all in their places two seconds before the moment. After it
+    // the flower keeps its shape for an instant while it flies apart.
+    const wait = clamp(1 - f.until / 6.2),
+      pull = soon ? 0.6 * smooth(0, 0.5, wait) + 0.4 * smooth(0.45, 1, wait) : 0;
+    // While they swim from it into a picture it stays where it was.
+    if (soon || !(play.k > 0 && play.to !== DRIFT))
+      play.near = mix(play.near, pull, -Math.expm1(-dt * (pull > play.near ? 12 : 1.7)));
+    // It turns ever faster, and what it becomes still has that swing.
+    play.spun = play.spin;
+    play.whirl = mix(play.whirl, soon ? 2.1 * play.near ** 3 : 0, -Math.expm1(-dt * (soon ? 6 : 0.9)));
+    play.spin += play.whirl * dt;
+    play.growth = mix(play.growth, play.grown, -Math.expm1(-dt * 1.4));
+    // All of them burst out of the flower and into a picture. A passage that
+    // comes back brings its own picture back, a size larger.
+    if (f.struck !== play.struck) {
+      play.struck = f.struck;
+      if (!still && play.from === DRIFT && !play.k) {
+        let next = f.theme && drawn.get(f.theme);
+        if (next) next.times++;
+        else {
+          while (plan[++play.turn % plan.length] === DRIFT);
+          next = { to: plan[play.turn % plan.length], times: 0 };
+          if (drawn.size > 200) drawn.clear();
+          if (f.theme) drawn.set(f.theme, next);
+        }
+        play.grown = Math.min(0.26, 0.13 * next.times);
+        go(next.to, 1.9 / clamp(f.force, 0.8, 1.2));
+        return;
+      }
+    }
     if (play.k > 0) {
-      play.k += dt / (still ? 7 : 4.6);
+      play.k += dt / (still ? 7 : play.span);
       if (play.k >= 1) Object.assign(play, { from: play.to, k: 0, last: 0, age: 0 });
       return;
     }
@@ -294,6 +391,11 @@ export function* swarm(w) {
       go(DRAGON);
     } else if (play.from === DRAGON) {
       if (play.hunt > out + 1.4) go(DRIFT);
+    } else if (soon) {
+      // They let go of the last picture in time to gather for the next.
+      if (play.from !== DRIFT) go(DRIFT, clamp(f.until - 2.4, 1.3, 3), play.age);
+    } else if (busy) {
+      // Wait for it.
     } else if (play.age > stay[play.from] + 3 || (play.age > stay[play.from] && air.justBeat)) {
       go(plan[++play.turn % plan.length]);
     }
@@ -308,7 +410,8 @@ export function* swarm(w) {
     next = new T.Vector3(),
     aim = new T.Vector3();
   const hero = { at: [0, 0.6, 0], radius: 3, turn: 0 };
-  let head = [0, 0, 0];
+  let head = [0, 0, 0],
+    formed = 0;
   // Where to stand for each picture.
   const stand = (which, age, drift, e, a) => {
     const t = w.time,
@@ -340,14 +443,15 @@ export function* swarm(w) {
     const k = mix(play.last, play.k, fraction),
       beat = play.prior > play.beat ? play.beat : mix(play.prior, play.beat, fraction);
     u.act.value.set(play.from, play.to, k, beat);
-    u.beast.value.set(0, 1.9 * w.time, 0.06 * w.time, 0);
+    u.beast.value.set(mix(play.prior_, play.near, fraction), 1.9 * w.time, 0.06 * w.time + mix(play.spun, play.spin, fraction), play.growth);
     const part = (which) =>
       k > 0 ? mix(+(play.from === which), +(play.to === which), smooth(0, 1, k)) : +(play.from === which);
     const great = part(GREAT),
       lit = part(LAMPS),
       hunted = part(DRAGON);
-    u.shown_.value.set(1 - part(DRIFT), great, lit, hunted);
-    u.core.value.set(great, 1.1, 1.05, Math.max(lit, hunted));
+    formed = 1 - part(DRIFT);
+    u.shown_.value.set(Math.max(formed, smooth(0.1, 0.7, u.beast.value.x)), great, lit, hunted);
+    u.core.value.set(great, 1.1, 1.05 * (1 + play.growth), Math.max(lit, hunted));
     // When they part, what they held on to is gone at once.
     const there = play.from === DRAGON && k > 0 ? Math.max(0, 3.2 * hunted - 2.2) : hunted;
     const now = beastly.pose(play.hunt + fraction / 30, there, still);
@@ -355,13 +459,17 @@ export function* swarm(w) {
   });
   return {
     hero,
+    // How much of the scene is a picture made of small ones.
+    get formed() {
+      return formed;
+    },
     // Nothing is a round subject while a dragon swims.
     get round() {
       return play.from !== DRAGON && play.to !== DRAGON;
     },
     view(drift) {
       const k = play.k;
-      stand(play.from, play.age + (k > 0 ? 18 : 0), drift, seen.eye, seen.at);
+      stand(play.from, play.age + (k > 0 ? play.left : 0), drift, seen.eye, seen.at);
       eye.copy(seen.eye);
       at.copy(seen.at);
       if (k > 0) {
@@ -410,7 +518,7 @@ function arms(w) {
       nrm=across*cos(a)+normalize(up+out_*.3)*sin(a);
       q=out_*(along+.12)+up*y+nrm*r;
     }
-    p=swung(q);
+    p=swung(q*(1.+beast.w));
     paint=gold;
     float deep=dot(p,normalize(vec3(-cameraPosition.x,0.,-cameraPosition.z)));
     alpha=mix(1.,.3,smoothstep(-2.2,3.6,deep));

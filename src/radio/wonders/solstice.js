@@ -2,6 +2,7 @@ import * as T from 'three';
 import { mix, random, smooth, TAU } from '../../random.js';
 import { uniform } from '../../world.js';
 import { studio, backdrop, scatter } from '../stage.js';
+import { horizon as warning } from '../foresight.js';
 import { omens } from '../dream.js';
 import { portrait } from './solstice-tree.js';
 import { flights } from './solstice-guests.js';
@@ -193,6 +194,8 @@ export const solstice = gradual(function* (models, seed) {
     disc: uniform(new T.Vector2(x - hand * (0.6 + 0.07 * design[5]), 0.52 + 0.05 * design[6])),
     shore: uniform(new T.Vector2(x - hand * 0.45, 0)),
     land: uniform(map),
+    globe: uniform(new T.Vector3(0, 3, 0)),
+    taut: uniform(new T.Vector3()),
     rings: uniform(Array.from({ length: ripples }, () => new T.Vector4(0, 1, 99, 0))),
     flock: uniform(new T.Vector4(99, 0, 0, 0)),
     cross: uniform(Array.from({ length: guests }, () => new T.Vector4(0, 1, -9, 0))),
@@ -211,9 +214,21 @@ export const solstice = gradual(function* (models, seed) {
     ${world}
     vec3 sky(vec3 ray,vec2 xy){
       vec2 q=xy*turn(stage.z)/stage.y;
+      float px=.75*fwidth(xy.y)/stage.y;
+      // In the ball the world bulges: more of it the nearer the glass.
+      vec2 ball=q-vec2(stage.x,0.);
+      float far=0.,pixel=px;
+      if(globe.x>0.){
+        far=length(ball);
+        // Outside the glass the world keeps its own shape, to show dimly.
+        if(far<globe.y+pixel){
+          float a=globe.x/sq(globe.y),den=max(.25,1.-a*far*far);
+          q=ball/den+vec2(stage.x,0.);
+          px*=min(5.,(1.+a*far*far)/sq(den));
+        }
+      }
       int side=q.y>=0.?0:1;
       q.y=abs(q.y);
-      float px=.75*fwidth(xy.y)/stage.y;
       float wet=wetness(side);
       vec2 at=q;
       float shine=0.,path=0.;
@@ -236,6 +251,10 @@ export const solstice = gradual(function* (models, seed) {
           push+=v/max(d,.001)*vec2(.02,-.04)*wave*(.16+near);
           shine+=1.6*wave;
         }
+        // In a silence the lake is glass.
+        float hush=1.-min(1.,2.5*max(pause.x,pause.y));
+        push*=hush;
+        shine*=hush;
         at+=push*wet;
         at.y=max(at.y,.0005);
         shine+=.35*chop.x*near*tone.z;
@@ -256,6 +275,31 @@ export const solstice = gradual(function* (models, seed) {
       // The shore line itself: a hair of light.
       vec3 rim=.5*(of(LOW,0,arrived(q,0))+of(LOW,1,arrived(q,1)));
       c=mix(c,rim,.5*bell(q.y/(px*1.4+.0012)));
+      vec3 scene=c;
+      // After the burst the light comes back over half a second, not at once.
+      if(taut.z>0.) c*=1.-.82*taut.z*smoothstep(.6,.9,length(ball));
+      if(globe.x>0.){
+        // All that is left outside the glass is one deep night.
+        float seen=smoothstep(0.,.2,globe.x),r=far/globe.y;
+        float out_=smoothstep(-pixel,pixel,far-globe.y);
+        vec2 g=ball*23.,cell=floor(g),o=g-cell-.2-.6*vec2(hash21(cell+3.),hash21(cell+11.));
+        float star=step(.86,hash21(cell+7.))*exp(-dot(o,o)*110.);
+        vec3 glow=mix(of(DISC,0,0.),vec3(.7,.85,1.3),.6);
+        vec3 night=vec3(.0025,.005,.017)+star*vec3(.45,.55,.85);
+        night+=scene*.13+glow*(.11+.1*taut.x)*exp(-(13.-8.*taut.x)*max(0.,far-globe.y));
+        // Rings of light draw in on the glass as it strains.
+        night+=glow*taut.x*(.5*bell((far-globe.y*(1.9-.75*taut.x))/.014)+.25*bell((far-globe.y*(2.6-1.3*taut.x))/.024));
+        // Thick glass: bright at its edge, with one window of light on the shoulder.
+        c*=1.-.42*seen*smoothstep(.62,1.,r);
+        c+=seen*glow*.22*smoothstep(.82,1.,r);
+        float shoulder=smoothstep(.55,.98,dot(ball/max(far,.001),vec2(-.6,.8)));
+        c+=seen*shoulder*bell((r-.9)/.028)*.6;
+        c=mix(c,night,out_*seen);
+        float lip=bell((far-globe.y)/.007);
+        // A grand solstice rings the ball twice more.
+        if(globe.z>0.) lip+=globe.z*(.7*bell((far-globe.y*1.13)/.011)+.4*bell((far-globe.y*1.27)/.02));
+        c+=seen*lip*glow*.85*(1.+1.6*taut.x);
+      }
       return c;
     }
   `,
@@ -302,7 +346,9 @@ export const solstice = gradual(function* (models, seed) {
       paint=season<2.?mix(vec3(1.05,.5,.6),vec3(1.1,.86,.88),k):mix(vec3(1.2,.42,.05),vec3(.8,.09,.02),k);
       alpha=step(k,.8)*smoothstep(0.,.04,q.y)*smoothstep(1.,.93,drop);
     }
-    alpha*=hide;
+    // The snow in the straining glass whirls wider and faster.
+    q+=.085*taut.x*vec2(cos(taut.y+id*2.4),sin(taut.y+id*2.4));
+    alpha*=hide*glass(q);
     p=onScreen(q,side);
     p.z+=.001;
     angle+=stage.z;
@@ -330,7 +376,16 @@ export const solstice = gradual(function* (models, seed) {
     const s = Math.sin(roll),
       c = Math.cos(roll),
       up = c >= 0 ? b : -b;
-    return { at: [zoom * (c * a - s * up), zoom * (s * a + c * up), 0], radius: 0.132 * zoom, turn: roll };
+    // Seen through the ball, it is drawn toward the middle.
+    const g = u.globe.value,
+      r2 = (a - x) ** 2 + b * b,
+      m = 2 / (1 + Math.sqrt(1 + (4 * g.x * r2) / g.y ** 2)),
+      sx = x + (a - x) * m;
+    return {
+      at: [zoom * (c * sx - s * up * m), zoom * (s * sx + c * up * m), 0],
+      radius: 0.132 * m * zoom,
+      turn: roll,
+    };
   };
   // A title stands on the shore line, on the wider side of the tree.
   const foot = new T.Vector3(),
@@ -371,6 +426,78 @@ function timeline(w, { rng, hand, x, omen }) {
     from = 0,
     turned = 0;
   const ring = (a, z, force) => rings[next++ % ripples].set(a, z, 0, force);
+  // Before a big moment the whole year, both halves of it, is drawn into one
+  // glass ball, and the night closes round it. On the hit the ball bursts and a
+  // new season runs out from there. The same passage brings the same one.
+  const years = new Map(),
+    plan = { season: 0, theme: 0, grand: false, times: 0 };
+  const home = u.disc.value.clone();
+  let sink = 0,
+    planned = false,
+    burst = false,
+    squeeze = 0,
+    strain = 0,
+    spin = 0,
+    struck = 0;
+  const solstice = (dt) => {
+    const f = w.foresight;
+    // Before the plan is renewed: the next moment may already be on the list.
+    const hit = f.struck !== struck;
+    struck = f.struck;
+    if (hit && planned && sink > 0.3 * (f.calm ? 0.3 : 1)) {
+      // The season already standing would be no change: go one further.
+      const season = plan.season === sides[0].y ? (plan.season + 1) % 4 : plan.season;
+      years.set(plan.theme, season);
+      for (let i = 0; i < 2; i++) sides[i].set(sides[i].y, (season + 2 * i) % 4, 0, 0);
+      // Already well under way, so that the hit itself is seen.
+      changed = age - 2;
+      u.shore.value.set(x, 0);
+      ring((x * eye) / 0.3, eye / 0.3, 2.2);
+      ring((x * eye) / 0.13, eye / 0.13, 1.8);
+      flown = age;
+      u.flock.value.set(0, 1 + ((u.flock.value.y + 1) % 97), rng(), 0);
+      burst = true;
+      planned = false;
+    }
+    const coming = f.until < warning && flat();
+    let want = 0;
+    if (coming && !burst) {
+      let season = f.times ? years.get(f.theme) : undefined;
+      plan.season = season === undefined ? f.pick('solstice', 4) : season;
+      plan.theme = f.theme;
+      plan.grand = f.grand;
+      plan.times = f.times;
+      planned = true;
+      want = smooth(0, 0.78, 1 - f.until / warning) * Math.min(1, f.force);
+      if (f.calm) want *= 0.3;
+    } else if (!coming) planned = false;
+    // It bursts in a fifth of a second; a promise taken back lets it grow gently.
+    if (burst) sink = Math.max(0, sink - 5 * dt);
+    else sink += Math.max(-0.9 * dt, Math.min(0.6 * dt, want - sink));
+    if (sink <= 0) burst = false;
+    // A last held breath, just before.
+    const breath = coming && !f.calm ? smooth(0.9, 0.05, f.until) : 0;
+    squeeze += (breath - squeeze) * Math.min(1, dt * 9);
+    const still_ = Math.max(f.pause[0], f.pause[1]) * (f.calm ? 0.3 : 1);
+    // The last two seconds strain harder and harder, and most on the final frame.
+    const near = coming && !burst ? Math.max(0, 1 - f.until / 2) ** 1.6 * Math.min(1, f.force) : 0;
+    if (burst) strain = Math.max(0, strain - 6 * dt);
+    else strain += Math.max(-1.2 * dt, Math.min(3 * dt, near * (f.calm ? 0.3 : 1) - strain));
+    spin += dt * (2 + 11 * strain);
+    const k = sink * sink * (3 - 2 * sink),
+      g = u.globe.value,
+      taut = u.taut.value;
+    // The dark outside outlasts the glass.
+    taut.set(strain * k, spin, burst ? Math.max(0, taut.z - 1.8 * dt) : 0);
+    if (hit && burst) taut.z = 1;
+    const shiver = f.calm ? 0 : 0.011 * strain * strain * Math.sin(3 * spin);
+    const final = plan.grand ? 0.6 : 0.7;
+    g.x = 0.65 * k * (1 + 0.4 * taut.x);
+    g.y = 2.6 * (final / 2.6) ** k * (1 - k * (0.09 * squeeze + 0.06 * still_ + 0.17 * strain + shiver));
+    g.z += ((plan.grand && (planned || burst) ? 1 : 0) - g.z) * Math.min(1, dt * 3);
+    u.disc.value.y = home.y - 0.09 * f.pause[3] * (f.calm ? 0.3 : 1);
+  };
+  const flat = () => Math.abs(Math.sin(roll)) < 0.05;
   let passed = 0;
   const cross = u.cross.value;
   const invite = (i, late) => {
@@ -395,7 +522,7 @@ function timeline(w, { rng, hand, x, omen }) {
     age += dt;
     calm += dt;
     for (const r of rings) r.z += dt;
-    const flat = Math.abs(Math.sin(roll)) < 0.05;
+    solstice(dt);
     // At first the water is honest. The first ring opens the summer in it.
     if (age > 3.9 && age - dt <= 3.9) {
       ring(u.shore.value.x * 1.2, 1.2, 1.5);
@@ -416,7 +543,7 @@ function timeline(w, { rng, hand, x, omen }) {
       if (c.z < 0) c.z = Math.min(0, c.z + dt * 0.34);
       else if (c.z > 0) c.z += dt;
       if (c.z > 8.5) invite(i, 0.9 * rng());
-      if (c.z === 0 && flat && ready < 0) ready = i;
+      if (c.z === 0 && flat() && ready < 0) ready = i;
     }
     if (ready >= 0 && age - passed > 0.7 && (air.justBeat || age - passed > 3)) {
       const c = cross[ready];
@@ -428,7 +555,7 @@ function timeline(w, { rng, hand, x, omen }) {
     // Birds leave the crown on a real accent.
     const heard = w.meter.response.accents;
     const quiet = age - flown;
-    if (flat && ((heard > accents && quiet > 11) || (air.justBeat && quiet > 17) || quiet > 21)) {
+    if (flat() && ((heard > accents && quiet > 11) || (air.justBeat && quiet > 17) || quiet > 21)) {
       flown = age;
       u.flock.value.set(0, 1 + ((u.flock.value.y + 1) % 97), rng(), 0);
     }
@@ -437,8 +564,8 @@ function timeline(w, { rng, hand, x, omen }) {
     // The child swings higher when the music is loud.
     push += (0.2 + 0.3 * air.level - push) * dt * 0.5;
     sway += dt * 2.5;
-    u.swing.value.w = push * Math.sin(sway);
-    if (flat && calm > 0.42 && (air.justBeat || calm > 2.4)) {
+    u.swing.value.w = push * Math.sin(sway) * (1 - w.foresight.pause[1]);
+    if (flat() && calm > 0.42 && (air.justBeat || calm > 2.4)) {
       const y = 0.1 + 0.55 * rng() ** 1.4,
         z = eye / y;
       ring((3 * rng() - 1.5) * z, z, 0.45 + 0.5 * w.meter.response.punch[0]);
@@ -453,7 +580,8 @@ function timeline(w, { rng, hand, x, omen }) {
     if (still) roll = 0;
     else if (omen.value.y >= 0) roll = from + Math.PI * smooth(0.2, 10.2, omen.value.y);
     else if (turned) roll = Math.PI * turned;
-    if (age - changed > 26 && flat && omen.value.x <= 0 && (air.justBeat || age - changed > 30)) change(1);
+    const quietYear = omen.value.x <= 0 && !(w.foresight.until < warning + 4);
+    if (age - changed > 26 && flat() && quietYear && (air.justBeat || age - changed > 30)) change(1);
   });
   w.updates.push(() => {
     const v = w.movement.pose,

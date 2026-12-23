@@ -243,3 +243,85 @@ export const beast = {
     });
   },
 };
+
+// Before a great moment both shadows curl into one dark shape that cannot be
+// named. It draws tighter, and late two eyes open in it.
+const rim = Array.from({ length: 24 }, () => [0, 0]),
+  ring = [...rim, rim[0]];
+export const curled = {
+  cues: {},
+  draw(pen, side, s) {
+    const { gather = 0, open = 0, breath = 0, tremble = 0, strain = 0, hush = 0 } = s.coil;
+    // The whole of it swells and sinks as it breathes.
+    const r =
+      mix(0.98, 0.6, gather) * (1 - 0.14 * hush) * (1 - 0.22 * strain) * (1 + 0.05 * sin(1.3 * breath));
+    // Under strain its knots stand out and every hair rises on end.
+    const knot = 1 + 1.4 * strain;
+    facing(pen, side, 1, 0, () =>
+      pen.at(tremble * sin(37 * s.t), -0.02, 0, 1, () => {
+        const edge = (grow) => {
+          for (let i = 0; i < 24; i++) {
+            const a = (2 * PI * i) / 24,
+              k = grow * r * (1 + knot * (0.09 * sin(3 * a + breath) + 0.06 * sin(5 * a - 1.4 * breath + 2 * side)));
+            rim[i][0] = 1.08 * k * cos(a);
+            rim[i][1] = 0.9 * k * sin(a);
+          }
+        };
+        // A soft edge: a gauze of long fine down round a solid heart.
+        edge(1.04);
+        pen.with(0.5, () => pen.fur(ring, 83, 0.15 * (1 - 0.5 * hush) * (1 + 0.5 * strain), 0.7));
+        edge(1);
+        pen.shape(rim);
+        pen.fur(ring, 97, 0.045 + 0.17 * strain, 0.9);
+        if (open < 0.02) return;
+        for (const x of [-0.04, 0.3]) {
+          // The eyes stretch wide and their pupils close to slits.
+          pen.hole(() => pen.disc(x, 0.12, 0.12 + 0.02 * strain, 0.085 * open * (1 + 0.7 * strain), 12));
+          pen.disc(x + 0.045, 0.12, 0.03 * (1 - 0.6 * strain), 0.06 * open * (1 + 0.7 * strain));
+        }
+      }),
+    );
+  },
+};
+// What was in there. A passage that returns brings the same creature, larger.
+const size = (s) => 1 + 0.07 * Math.min(3, s.coil.times);
+export const reveals = [
+  {
+    cues: {},
+    draw(pen, side, s) {
+      const k = 2.15 * size(s);
+      facing(pen, side, 1, 0, () =>
+        pen.at(-0.05, -0.2, 0, k, () => {
+          // It lands on a bough, so nothing hangs under it.
+          pen.limb(
+            [
+              [-0.72, -0.2],
+              [-0.25, -0.13],
+              [0.2, -0.14],
+              [0.72, -0.08],
+            ],
+            [0.02, 0.085, 0.08, 0.015],
+          );
+          owl(pen, { spread: smooth(0, 0.25, s.age), flap: 0.9 + 4.5 * s.age, look: 0.6 });
+        }),
+      );
+    },
+  },
+  {
+    cues: {},
+    draw(pen, side, s) {
+      const howl = smooth(0.1, 0.9, s.age);
+      facing(pen, side, 1.22 * size(s), 0.02, () =>
+        wolf(pen, { t: s.t, howl, call: howl * (0.7 + 0.3 * sin(7 * s.t)) }),
+      );
+    },
+  },
+  {
+    cues: {},
+    draw(pen, side, s) {
+      facing(pen, side, 1.14 * size(s), 0.08, () =>
+        stag(pen, { t: s.t, alert: 1, paw: during(0.3, 0.9, 2.2, 3, s.age), bow: during(3, 4, 5.4, 6.4, s.age) }),
+      );
+    },
+  },
+];

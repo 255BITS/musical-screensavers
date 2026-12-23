@@ -94,6 +94,7 @@ export function castPen(canvas) {
   if (dbg && /swiftshader|llvmpipe|softpipe/i.test(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))) return null;
   const parallel = gl.getExtension('KHR_parallel_shader_compile');
   const painter = start(gl, glsl.quad, glsl.sheet);
+  const crisp = start(gl, glsl.quad, glsl.crispSheet);
   const plates = new Map(); // letters, by font and character
   const voices = new Map(); // scene -> programs and its living strands
   const pages = new Map(); // scene + words -> uploaded page
@@ -164,7 +165,8 @@ export function castPen(canvas) {
   function dress(v, light) {
     if (v.net) return;
     v.net = graft(v.name);
-    if (!v.net) {
+    if (!v.net || (v.net.fields && !crisp.ok)) {
+      v.net = null;
       if (!v.bare) bare(v, light);
       return;
     }
@@ -172,15 +174,19 @@ export function castPen(canvas) {
     v.weave = weave(net, v.name.length * 7919 + v.name.charCodeAt(0));
     v.patterns = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, v.patterns);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    // Crisp fields may be stored at half size: the sampler enlarges them.
+    const filter = net.fields ? gl.LINEAR : gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage3D(
       gl.TEXTURE_2D_ARRAY,
       0,
       gl.RGBA8_SNORM,
-      across,
-      along,
-      net.m + 1,
+      net.columns ?? across,
+      net.rows ?? along,
+      net.fields ?? net.m + 1,
       0,
       gl.RGBA,
       gl.BYTE,
@@ -209,16 +215,17 @@ export function castPen(canvas) {
 
   function weaveStrands(v, dt, all) {
     const { net } = v;
+    const brush = net.fields ? crisp : painter;
     v.weave.step(dt, colours, all);
-    gl.useProgram(painter.id);
+    gl.useProgram(brush.id);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, v.patterns);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, v.codes);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, net.m / 4, strands, gl.RGBA, gl.FLOAT, v.weave.codes);
-    gl.uniform1i(painter.at('uPatterns'), 0);
-    gl.uniform1i(painter.at('uCodes'), 1);
-    gl.uniform1fv(painter.at('uScale[0]'), net.scale);
+    gl.uniform1i(brush.at('uPatterns'), 0);
+    gl.uniform1i(brush.at('uCodes'), 1);
+    gl.uniform1fv(brush.at('uScale[0]'), net.scale);
     gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, v.sheet, 0);
     gl.viewport(0, 0, strands * across, along);
@@ -267,7 +274,7 @@ export function castPen(canvas) {
     if (failed || gl.isContextLost()) return null;
     const v = voice(name);
     const page = layout(name, rows);
-    if (!page || linked(painter) === undefined) return null;
+    if (!page || linked(painter) === undefined || linked(crisp) === undefined) return null;
     if (!compose(page, plates, deadline)) return null;
     const states = [v.letters, v.motes].filter(Boolean).map(linked);
     if (states.includes(undefined)) return null;

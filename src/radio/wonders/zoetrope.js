@@ -11,6 +11,7 @@ import { cast } from './figures.js';
 import { tower } from './tower.js';
 import { pairs } from './posture.js';
 import { gradual } from '../../gradual.js';
+import { Cocked } from '../cocked.js';
 
 // A zoetrope with a lamp in the middle. Thirteen painted horses stand on it,
 // and thirteen birds above them, and none of them ever moves. The drum turns,
@@ -52,6 +53,8 @@ export const zoetrope = gradual(function* (models, seed) {
     hand: uniform(hand),
     dusk: uniform(0),
     wed: uniform(0),
+    wheel: uniform(new T.Vector4()),
+    lay: uniform(new T.Vector2()),
   });
   room(w);
   tower(w);
@@ -68,7 +71,12 @@ export const zoetrope = gradual(function* (models, seed) {
     first = 0,
     screen = 0;
   const aside = hand * (0.4 + 0.1 * v[11]);
-  w.simulations.push((dt, air) => drive.step(dt, air, omen.value.x > 0));
+  const shade = new Wheel(w, drive, hand);
+  w.simulations.push((dt, air) => {
+    const busy = omen.value.x > 0;
+    shade.hold(busy);
+    drive.step(dt, air, busy);
+  });
   w.updates.push((t, fraction) => {
     drive.read(fraction, now);
     const [there, age, calls] = omen.value;
@@ -95,7 +103,9 @@ export const zoetrope = gradual(function* (models, seed) {
       light = Math.max(light, lit);
       if (on && k === 0) hero.copy(here).y += 1.12;
     }
-    u.dusk.value = light;
+    const { cue } = shade;
+    cue.step(w.foresight);
+    u.dusk.value = Math.max(light, shade.dim);
     w.bloom = 0.1 + 0.05 * light;
     const over = there > 0 ? 1 - smooth(whole - 3.6, whole - 0.8, age) : 0;
     u.wed.value = over * smooth(1.9, 6.4, age);
@@ -125,18 +135,92 @@ export const zoetrope = gradual(function* (models, seed) {
       for (const [from_, to_, next] of cues)
         if (age > from_) shot = blend(shot, next, smooth(from_, to_, age));
     }
+    // It rises to see over the drum what the shadows do.
+    const back = shade.step(there > 0);
+    if (back > 0) shot = blend(shot, { ...shots.wide, high: 6, look: 3.7, far: 12.6, side: shot.side * 0.3 }, back);
     const { far, side, near } = shot;
     aim.set(shot.x + near * Math.sin(side), shot.look, near * Math.cos(side));
     // It follows the one that flies, until that is above us.
     const heed = there > 0 ? looked(age - leap) : 0;
     aim.lerp(hero, heed);
     w.view([far * Math.sin(side), shot.high, far * Math.cos(side)], aim.toArray(), 31, 1.5);
+    shade.place(side);
     w.focus = mix(shot.sharp, w.camera.position.distanceTo(hero), smooth(0, 0.3, heed));
     w.aperture = mix(shot.blur, 0.9, smooth(0, 0.3, heed));
   });
   w.hero = () => ({ at: [0, 1.4, 0], radius: 2.7, turn: u.ring.value.x });
   return w;
 });
+
+// Before a moment a finger drags the drum until every figure stands still by
+// itself, and the shadows on the wall bend round into a wheel about the moon,
+// which draws tighter and turns faster. On the stroke the drum is let go and the
+// wheel bursts out past us; then the frieze comes up from behind the hills again. A passage
+// has its horses or its birds, the largest moment both, and one that returns
+// finds them already turning.
+class Wheel {
+  constructor(w, drive, hand) {
+    Object.assign(this, { w, drive, hand });
+    this.cue = new Cocked();
+    this.dim = this.back = this.bent = this.kind = this.spin = this.turning = this.struck = 0;
+    this.rim = 2.3;
+    this.seen = 0; // how far the moon has come over for it
+    this.flung = false;
+  }
+  hold(busy) {
+    const { drive, cue, w } = this;
+    const still = w.foresight.calm ? 0 : w.foresight.pause[1];
+    // Running ahead, it takes no finger until it has slowed.
+    drive.held = busy || drive.burst > 0.2 ? 0 : Math.max(cue.amp * cue.calm * smooth(0.05, 0.45, cue.p), still);
+    // Let go: it runs ahead of itself.
+    if (w.foresight.struck !== this.struck) {
+      this.struck = w.foresight.struck;
+      // The cue has not stepped yet: what it held ready is what goes off.
+      if (!busy) drive.burst = 1.1 * cue.calm * cue.lead * cue.force;
+    }
+  }
+  step(busy) {
+    const { cue } = this,
+      f = this.w.foresight,
+      u = this.w.uniforms;
+    const { dt, age } = cue;
+    this.dim += (0.35 * cue.amp * cue.calm - this.dim) * -Math.expm1(-dt * 2.5);
+    // Whoever is seen in the wheel stays in it until it is gone.
+    if (cue.waits && this.bent < 0.02) {
+      this.kind = cue.grand ? 2 : f.pick('zoetrope', 2);
+      this.turning = +(cue.times > 0);
+    }
+    if (age === 0) this.flung = !busy && !f.calm && this.bent > 0.85;
+    if (age > 2.1) this.flung = false;
+    const burst = this.flung && age < 1;
+    if (this.flung) this.bent = +burst;
+    else {
+      const want = busy ? 0 : cue.amp * smooth(0.02, 0.42, cue.p);
+      this.bent += clamp(want - this.bent, -dt * 1.5, dt * 2.5);
+      this.rim = 2.3 - 0.55 * smooth(0.45, 1, cue.p);
+    }
+    // It winds up, and flies round as it bursts.
+    const turn = burst ? 2.2 : 0.9 * smooth(0.45, 1, cue.p) ** 2 + 0.2 * this.turning;
+    this.spin = (this.spin - this.hand * turn * dt * this.bent * cue.calm) % TAU;
+    const out = burst ? 1 - clamp(1 - age) ** 2 : 0;
+    u.wheel.value.set(this.bent, this.rim * (1 + 4.5 * out), u.wheel.value.z, this.spin);
+    u.lay.value.set(this.flung && !burst ? 1 - smooth(1.05, 1.9, age) : 0, this.kind);
+    const want = busy ? 0 : Math.max(this.bent, this.flung ? smooth(2.1, 1.2, age) : 0);
+    this.back += (want - this.back) * -Math.expm1(-dt * 3);
+    this.seen = busy ? 0 : Math.max(this.bent, this.back < 0.002 ? 0 : this.back);
+    return this.back < 0.002 ? 0 : this.back;
+  }
+  // The wheel and the moon stand across the drum from wherever we are.
+  place(side) {
+    const { wheel, moon } = this.w.uniforms,
+      g = this.seen;
+    wheel.value.z = -Math.PI / 2 - side;
+    if (g <= 0) return;
+    moon.value.x = mix(moon.value.x, -side, g);
+    moon.value.y = mix(moon.value.y, 4.1, g);
+    moon.value.z += 0.12 * g;
+  }
+}
 
 // Where the camera may stand, round the drum, and what it looks at. sharp is how
 // far away the picture is in focus.

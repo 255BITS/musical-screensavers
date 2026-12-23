@@ -35,6 +35,7 @@ export function shoal(models, seed) {
     how: uniform(vectors(slots)),
     spine: uniform(vectors(girths.length)),
     acts: uniform(new T.Vector4()),
+    ball: uniform(new T.Vector4()),
     turnOf: uniform(new T.Vector4(-1, 0, 9, 0)),
     spout_: uniform(new T.Vector4()),
     fall_: uniform(new T.Vector4()),
@@ -50,7 +51,7 @@ export function shoal(models, seed) {
     state: uniform(vectors(6)),
   });
   omens(w, { rest: 60, first: 24, rise: 3, hold: 12.4, fall: 3, ready: () => tale.idle });
-  w.simulations.push((dt, air) => tale.step(dt, air, u.omen.value.y));
+  w.simulations.push((dt, air) => tale.step(dt, air, u.omen.value.y, w.foresight));
   water(w);
   school(w);
   beasts(w);
@@ -87,7 +88,10 @@ export function shoal(models, seed) {
     u.turnOf.value.set(s.rain, s.meet, s.beat, s.rush);
     u.fall_.value.set(hand * 1.3, 0.4, 0, 0);
     u.stream.value = hand * s.drift;
-    u.swash.value.forEach((v, i) => v.set(hand * tale.swash[i].x, tale.swash[i].y, tale.swash[i].z, 0));
+    u.swash.value.forEach((v, i) =>
+      v.set(hand * tale.swash[i].x, tale.swash[i].y, tale.swash[i].z, i ? 0 : s.heave),
+    );
+    u.ball.value.set(s.ball, s.wound, hand * s.spun, s.burst);
     // Foam where a fin cuts the surface.
     const cuts = (a, there) => there * smooth(SEA - 1.75, SEA - 1.2, a.y);
     u.fins.value.set(
@@ -144,6 +148,28 @@ export function shoal(models, seed) {
         if (man.worm > 0.5) spot.x -= hand * (0.16 + 0.1 * sin(2.2 * t));
         hold(spot, near, hand > 0 ? 0 : PI, pull + wild, 0.5);
         gape = near * (man.worm > 0.5 ? 0.3 + 0.3 * sin(5 * t) : 0.35);
+      }
+      if (s.ball > 0 && !still) {
+        // They race round the ball, one on each side. The tighter it winds, the
+        // more their ring faces us, and the middle of the whirl stays clear.
+        const q = s.spun + (side * PI) / 2,
+          r = mix(3.2, 2.3, s.wound),
+          face = smooth(0.2, 0.6, s.wound),
+          high = r * mix(0.45, 0.8, face),
+          lag = 1 - face,
+          deep = r * mix(0.9, 0.2, face);
+        spot.set(hand * r * cos(q), -0.4 + high * sin(q - lag), -1.1 + 1.3 * face + deep * sin(q));
+        // They look along their way, without a jump from one turn to the next.
+        const round = hand > 0 ? q + PI / 2 : PI / 2 - q,
+          along = Math.atan2(deep * cos(q), -hand * r * sin(q)),
+          climb = Math.atan2(high * cos(q - lag), Math.hypot(r * sin(q), deep * cos(q)));
+        hold(
+          spot,
+          ease(s.ball),
+          mix(round, along + 2 * PI * Math.round((round - along) / (2 * PI)), face),
+          mix(0.4 * cos(q - 1), climb, face),
+          0.42,
+        );
       }
       const eye = ease(s.eye);
       if (side > 0 && eye > 0) {

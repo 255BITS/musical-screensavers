@@ -123,13 +123,35 @@ export const townGLSL = /* glsl */ `
   uniform float inTown;
   uniform vec3 aim,night;
   const float street=${street};
+  // The blackout before a big moment. x: how far it has closed in, y: how far
+  // the returning light has run, z: how strong it is, w: which way it goes out.
+  uniform vec4 power;
+  uniform vec3 hub; // Where the last light gathers: x, z, and its height
+  uniform float echo; // 1: a second ring follows the first
+  // 0 where the light gathers, 1 far from it.
+  float reach(vec3 q){
+    if(power.w>1.5)return sat(q.y/44.);
+    return sat(length((q.xz-hub.xy)*vec2(1.,mix(.35,1.,inTown)))/mix(70.,85.,inTown));
+  }
+  // x: 1 in the dark, y: the crest of the returning light.
+  vec2 current(vec3 q){
+    if(power.x<=0.&&power.y<0.)return vec2(0.);
+    float r=reach(q)*80.;
+    float off=power.x>0.?smoothstep(0.,4.,r-(84.-90.*power.x)):0.;
+    if(power.y<0.)return vec2(off,0.);
+    float lit_=smoothstep(-3.-22.*inTown,1.,power.y-r);
+    float crest=bell((r-power.y+3.)/5.)+.75*echo*bell((r-power.y+30.)/5.);
+    return vec2(off*(1.-lit_),crest*power.z*(1.-.75*inTown));
+  }
+  // How much of the town's glow is gone.
+  float gloom(){return sat(power.x)*(power.y<0.?1.:sat(1.-power.y/90.));}
+  vec3 haze(float y){return mix(dye[1],dye[2],.24)*mix(.13,.075,sat(y*.022))*(1.-.5*gloom())+night;}
   // How far a mist of town light has swallowed something.
   float veil(vec3 p){
     float d=distance(p,cameraPosition);
     float far=mix(1.-exp(-max(0.,d-104.)*.0088),1.-exp(-max(0.,d-14.)*.0105),inTown);
     return sat(far)*(1.-.45*smoothstep(8.,60.,p.y));
   }
-  vec3 haze(float y){return mix(dye[1],dye[2],.24)*mix(.13,.075,sat(y*.022))+night;}
   // The bird. Feathers are towers that lean outwards from an arm.
   float hover(){return flight.y+.9*flight.x*sin(1.25*swift);}
   vec3 perched(vec3 p,vec4 seat,vec4 role){
@@ -180,7 +202,8 @@ const facade = /* glsl */ `
     if(style>2.5){
       float line=bell((rest.y-lot.y-.8*bulkOf.y)*6.);
       float beacon=step(bulkOf.x,.5)*smoothstep(.93,.97,(rest.y-lot.y)/bulkOf.y);
-      color=body*1.3+cool*.16*line*step(1.,bulkOf.x);
+      vec2 now=current(vec3(lot.x,rest.y,lot.z));
+      color=body*1.3+cool*.16*line*step(1.,bulkOf.x)*(1.-.85*now.x)+dye[2]*now.y*line*1.4;
       color+=vec3(1.,.05,.03)*beacon*2.4*smoothstep(.2,.9,sin(1.6*swift+id));
       color=mix(color,fog,mistiness);
       return;
@@ -283,10 +306,33 @@ const facade = /* glsl */ `
       light*=.56*(1.-flight.x*step(.5,roleOf.x));
       opening=1.;
     }
+    float dim=0.;
+    if(power.x>0.||power.y>=0.){
+      // Whole houses go out, one block after another, or floor by floor.
+      vec2 now=current(vec3(lot.x+5.*(hash21(vec2(id,2.))-.5),floor(rest.y/3.36)*3.36,lot.z));
+      dim=now.x;
+      light*=1.-(.97-.09*inTown)*dim;
+      body*=1.-.35*dim;
+      // The last house fills with light from the street up.
+      if(power.w<1.5&&abs(lot.x-hub.x)<5.6&&abs(lot.z-hub.y)<5.){
+        float held=sat(power.x*1.7)*(power.y<0.?1.:sat(1.-power.y/40.));
+        float climbed=smoothstep(.5,-.5,rest.y-hub.z);
+        vec3 gold=mix(vec3(1.,.72,.36),dye[2],.25)*(.75+.5*mood);
+        float brim=bell((rest.y-hub.z)*.55);
+        light=mix(light,gold*(1.05*climbed)+vec3(1.,.93,.8)*1.5*brim*climbed,held);
+        body*=1.+.8*held*climbed;
+      }
+      // The new light runs out through the town.
+      vec3 fresh_=mix(dye[2],vec3(1.,.74,.36),.6)*(.45+.8*mood);
+      light+=fresh_*now.y*.75;
+      body+=fresh_*now.y*.035;
+    }
+    // And for a while everybody is up.
+    light*=1.+.3*min(1.,foretold.w);
     // The wet air takes the hard edge off the far windows.
     color=body+light*opening;
     // A thread of neon down some corners.
-    color+=mix(cool,dye[2],step(.5,fract(id*.37)))*bell((edge-.05)*24.)*step(.74,fract(id*.61))*.5*(.5+beat(int(id)))*(1.-.8*gaze.w*(1.-inTown));
+    color+=mix(cool,dye[2],step(.5,fract(id*.37)))*bell((edge-.05)*24.)*step(.74,fract(id*.61))*.5*(.5+beat(int(id)))*(1.-.8*gaze.w*(1.-inTown))*(1.-.9*dim);
     color=mix(color,fog,mistiness);
   }
 `;
@@ -368,6 +414,7 @@ export function signs(w) {
       float on=.55+.6*beat(int(serial))+.4*step(.08,hash21(vec2(serial,floor(swift*5.))));
       c+=paint*(.09+tube*.8*on)+mix(paint,vec3(1.),.45)*mark*1.35*on;
     }
+    c*=1.-.85*current(at).x;
     gl_FragColor=vec4(mix(c,haze(at.y),veil(at)),1.);
   `,
     },
@@ -390,7 +437,7 @@ export function lamps(w) {
     eye.xy+=(position.xy*2.)*r*(1.+.004*d);
     p=(inverse(viewMatrix)*eye).xyz;
     paint=mix(vec3(1.,.66,.3),dye[2],.2);
-    alpha=(1.-veil(at_))*smoothstep(1.5,6.,d);
+    alpha=(1.-veil(at_))*smoothstep(1.5,6.,d)*(1.-.9*current(at_).x);
   `,
     {
       code: townGLSL,

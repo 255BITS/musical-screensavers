@@ -62,7 +62,7 @@ export function flights(w, guests) {
     v.y*=mix(1.,.36,flat_);
     p=onScreen(q,dry)+vec3(turn(stage.z)*(v*size*stage.y*(dry==1?-1.:1.)),.02);
     float alive=up>.5?1.-smoothstep(4.6,6.2,t):1.-step(.5,t);
-    alpha=alive*born*smoothstep(.75,1.,stage.w);
+    alpha=alive*born*smoothstep(.75,1.,stage.w)*glass(q);
     paint=vec3(id,.6*bell((t-.25)*5.)*step(0.,t)+.25*glintHit.z,0.);
   `,
     {
@@ -111,7 +111,7 @@ export function flights(w, guests) {
     vec2 v=vec2(position.x*2.,position.y+.36);
     v.x+=.05*sin(1.4*swift+id)*v.y;
     p=onScreen(vec2(c.x,c.y)+v*size,wet)+vec3(0.,0.,.015);
-    alpha=smoothstep(0.,.12,open)*smoothstep(.75,1.,stage.w);
+    alpha=smoothstep(0.,.12,open)*smoothstep(.75,1.,stage.w)*glass(c.xy);
   `,
     {
       order: 6,
@@ -190,7 +190,7 @@ export function flights(w, guests) {
     vec2 flat2=v.x*vec2(.55*dir.x,.78)+v.z*vec2(1.,-.42*dir.x)+vec2(0.,v.y);
     q+=flat2*size;
     p=onScreen(q,side)+vec3(0.,0.,.03+.001*k+(part==2?.0005:0.));
-    alpha=smoothstep(0.,.3,t)*step(t,7.);
+    alpha=smoothstep(0.,.3,t)*step(t,7.)*glass(q);
     paint=vec3(float(part),k,sin(beatWing));
   `,
     {

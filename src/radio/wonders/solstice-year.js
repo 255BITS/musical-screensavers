@@ -58,6 +58,19 @@ ${Object.keys(tones)
   .join('')}
 uniform vec3 hues[${4 * list.length}];
 uniform vec2 disc,shore; // the sun or moon; where a change starts
+uniform vec3 globe; // the glass ball: how much it bulges, its radius, its rings
+uniform vec3 taut; // its last seconds: strain, the snow's whirl, the dark that lingers
+// Where a point of the world is seen, from the foot of the tree, in the ball.
+vec2 inBall(vec2 p){
+  if(globe.x<=0.) return p;
+  return p*2./(1.+sqrt(1.+4.*globe.x*dot(p,p)/(globe.y*globe.y)));
+}
+// 0 for whatever would be drawn outside the glass.
+float glass(vec2 q){
+  if(globe.x<=0.) return 1.;
+  float r=length(inBall(vec2(q.x-stage.x,q.y)));
+  return 1.-smoothstep(.93,1.,r/globe.y)*smoothstep(0.,.2,globe.x);
+}
 // 1 where the next season has arrived at q.
 float arrived(vec2 q,int side){
   vec4 v=turning[side];
@@ -72,6 +85,8 @@ float share(int season,int side,float m){
 }
 // From the coordinates of a side to the picture plane of the camera.
 vec3 onScreen(vec2 q,int side){
+  // Only in the ball, so that the picture without it is exactly as it was.
+  if(globe.x>0.) q=inBall(q-vec2(stage.x,0.))+vec2(stage.x,0.);
   q.y*=side==0?1.:-1.;
   return vec3(turn(stage.z)*(q*stage.y),0.);
 }

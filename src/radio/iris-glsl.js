@@ -5,7 +5,7 @@ ${stageGLSL}
 uniform int kind;
 uniform mat4 place;
 uniform vec4 port,eye,gust;
-uniform float layer,dim,slit,fire;
+uniform float layer,dim,slit,fire,close;
 uniform vec3 irisInk[3],sea[3],skin[2];
 varying vec3 at,vN,local;
 varying vec2 glass;
@@ -60,6 +60,8 @@ void main(){
   vec4 A1=texelFetch(neuralA,fieldCell(field1,gl_InstanceID&2047),0);
   float lifted=(kind==1?.55:.2)*bell((reach-7.5*gust.w)*.9)*exp(-.9*gust.w)+.035*A1.x*(1.+2.*lightLevel.x);
   if(coat.w>1.5)lifted=0.;
+  // Seen close, a ruffled coat would make the whole picture seethe.
+  lifted*=1.-.8*close;
   vec3 e=d;d=e*cos(lifted)+n*sin(lifted);n=n*cos(lifted)-e*sin(lifted);
   float a=form.x*k;
   vec2 arc=abs(form.x)<.01?vec2(k,0.):vec2(sin(a),1.-cos(a))/form.x;
@@ -131,9 +133,10 @@ void main(){
 `;
 export const sheetVertex = (many, still) => /* glsl */ `
 ${project}
-${many ? 'attribute vec3 foot;' : ''}
+${many ? 'attribute vec3 foot;varying float beside;' : ''}
 void main(){
   local=position;
+  ${many ? 'beside=step(1.,foot.x);' : ''}
   vec3 p=position${many ? '+foot' : ''};
   ${still ? '' : 'p=nod(p,position.y,neck);'}
   p=(place*vec4(p,1.)).xyz;
@@ -156,11 +159,14 @@ void main(){
 `;
 export const eyeFragment = /* glsl */ `
 ${common}
+uniform vec3 flare;
+varying float beside;
 void main(){
   if(hole()>1.)discard;
   vec3 v=normalize(cameraPosition-at),n=normalize(vN);
   vec2 p=local.xy-eye.xy;
-  float r=length(p),a=atan(p.y,p.x),P=eye.z;
+  // Only one eye of a pair opens all the way, so the other has its own width.
+  float r=length(p),a=atan(p.y,p.x),P=beside>.5?flare.z:eye.z;
   // The pupil: round, or the slit of a dragon that can open round.
   vec2 half_=vec2(P*mix(.4,1.,slit),P*mix(1.6,1.,slit));
   float d=length(p/half_),rim=(d-1.)*mix(half_.x,P,.6);
@@ -183,6 +189,8 @@ void main(){
   vec3 note=max(chordAt(x,a/tau),0.);
   c+=c*dot(note,vec3(1.1));
   c+=irisInk[0]*(.35*lightLevel.x)*bell(rim*13.);
+  // A ring of its own color runs through the iris on the stroke.
+  if(flare.y>0.)c+=mix(irisInk[1],irisInk[2],.5)*flare.y*(1.6*bell((x-flare.x)*5.)+.3)*(.4+thick)*step(0.,rim);
   c*=smoothstep(1.09,.9,r);
   c*=.45+.8*sat(dot(normalize(vec3(-p*.8,1.)),key)*.8+.2);
   c*=mix(.35,1.,smoothstep(1.05,.45,local.y));

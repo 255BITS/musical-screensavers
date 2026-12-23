@@ -62,23 +62,34 @@ export class Show {
   slot(i = 0) {
     return this.order[(this.index + i) % this.order.length];
   }
+  // Trade places with the pair that should stand here now.
+  become(slot) {
+    const { order } = this,
+      a = this.index % order.length,
+      b = order.indexOf(slot);
+    order[b] = order[a];
+    order[a] = slot;
+  }
   enter(act) {
     this.act = act;
     this.since = 0;
   }
-  step(dt, { punch, beat, level, rare }) {
+  // hold: a moment is coming, so keep both animals there for it. still: the
+  // music has stopped, and the ball hangs where it is.
+  step(dt, { punch, beat, level, rare, hold = false, still = 0 }) {
     const { now, last } = this;
     Object.assign(last, now);
     this.since += dt;
-    now.sway = last.sway + dt * (1.5 + 1.6 * level) * (this.still ? 0.4 : 1);
+    now.sway = last.sway + dt * (1.5 + 1.6 * level) * (this.still ? 0.4 : 1) * (1 - still);
     now.bob += (clamp(punch[0]) - now.bob) * -Math.expm1(-dt * (punch[0] > now.bob ? 20 : 4));
     now.paint = min(1, now.paint + dt / 1.9);
-    this.perform(dt, rare);
-    this.play(dt, beat);
+    this.perform(dt, rare, hold);
+    // Whoever has it when a moment comes keeps it, and builds on it.
+    this.play(dt * (1 - still), beat && !hold, hold);
   }
   // Whoever has the ball waits for the beat and throws it over the corner of
   // the room to the other wall. The other one reaches for it and is pushed back.
-  play(dt, beat) {
+  play(dt, beat, hold) {
     const { now, last, push } = this;
     const on = (this.act === 'live' && this.since > 0.7) || this.act === 'after';
     now.ball = clamp(now.ball + (on && now.bend >= 2 ? dt : -dt) / 0.35);
@@ -94,7 +105,7 @@ export class Show {
       }
     } else {
       this.held += dt;
-      if (now.ball >= 1 && ((beat && this.held > 0.35) || this.held > 1.5)) {
+      if (now.ball >= 1 && !hold && ((beat && this.held > 0.35) || this.held > 1.5)) {
         push[holder] += 7;
         this.holder = 1 - holder;
         this.flight = 0;
@@ -113,7 +124,7 @@ export class Show {
       now[key] += dt * push[i] * (this.still ? 0.5 : 1);
     }
   }
-  perform(dt, rare) {
+  perform(dt, rare, hold) {
     const { now, since } = this,
       slow = this.still ? 1.4 : 1;
     const calls = rare >= 0;
@@ -125,13 +136,13 @@ export class Show {
       now.bend = min(2, now.bend + dt * (now.bend < 1.12 ? 0.12 : 0.52 / slow));
       if (now.bend >= 2) this.enter('live');
     } else if (this.act === 'live') {
-      if (since > 6.8) this.enter(this.walks++ % 2 ? 'walk' : 'spin');
+      if (since > 6.8 && !hold) this.enter(this.walks++ % 2 ? 'walk' : 'spin');
     } else if (this.act === 'spin') {
       // The table makes a quarter turn, and the animals have changed walls.
       now.turn = this.quarters + ease(since / (1.9 * slow));
       if (since > 1.9 * slow) this.enter('after');
     } else if (this.act === 'after') {
-      if (since > 6) this.enter('wind');
+      if (since > 6 && !hold) this.enter('wind');
     } else if (this.act === 'walk') {
       // -1 is where the one lamp stands, 1 where the other does.
       const t = since / slow;
@@ -173,7 +184,7 @@ export class Show {
   // Up to three sculptures: place, size, which wire, how it is bent (0 finished, 1
   // a spring, 2 finished again), how far turned and how dim its shadow is: in
   // between two drawings there is nothing to read, so there it is only a breath.
-  poses({ bend, turn, mobile, hang }) {
+  poses({ bend, turn, mobile, hang }, coiled = 0) {
     const list = [];
     for (let i = 0; i < hung; i++) {
       if (i && mobile <= 0) break;
@@ -181,7 +192,7 @@ export class Show {
         late = clamp(1.3 * mobile - 0.14 * i),
         up = i ? 14 * (1 - ease(late)) : 0;
       const at = i ? [spot[0], spot[1] + up, spot[2]] : seat.map((x, j) => mix(x, spot[j], mobile));
-      const bent = i ? 1 + ease(1.6 * late - 0.6) : bend > 2 ? bend - 2 : bend;
+      const bent = i ? 1 + ease(1.6 * late - 0.6) : mix(bend > 2 ? bend - 2 : bend, 1, coiled);
       // One after the other they turn a quarter.
       const quarters = (i ? 0 : turn) + ease((hang - 7.6 - 0.7 * i) / 1.7);
       const off = abs(quarters - Math.round(quarters)),

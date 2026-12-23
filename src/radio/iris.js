@@ -51,6 +51,8 @@ export const iris = gradual(function* (models, seed) {
       fire: uniform(0),
       roll: uniform(0),
       irisInk: uniform(kind.iris),
+      flare: uniform(new T.Vector3()),
+      close: uniform(0),
       sea: uniform(kind.sea),
       skin: uniform(kind.skin),
     };
@@ -108,12 +110,68 @@ export const iris = gradual(function* (models, seed) {
     roll = 0,
     rolled = 0,
     tilt = 0,
-    cheer = 0;
+    cheer = 0,
+    // Before a great moment the view closes on the eye, which narrows to a
+    // pinhole; on the stroke it opens, with someone in it.
+    zoom = 0,
+    zoomed = 0,
+    pinch = 0,
+    lid = 0,
+    strain = 0,
+    open = 0,
+    after = Infinity,
+    seen = null,
+    paid = false,
+    hits = w.foresight.struck;
+  // The passages that once found the people.
+  const found = new Set();
+  const toward = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
+  // See src/radio/foresight.js.
+  const foresee = (dt) => {
+    const f = w.foresight,
+      { until } = f,
+      [ebb, still] = f.pause;
+    const struck = f.struck !== hits;
+    hits = f.struck;
+    after += dt;
+    // Seen too late, or in the middle of a fall, it is left alone.
+    const coming = until < 5 && !dive && stay < 0 && (zoom > 0 || until > 1.8);
+    if (struck && seen) {
+      // A passage keeps its animal; the song's largest moment finds the people.
+      if (f.landedGrand && seen.theme) found.add(seen.theme);
+      seen.grand = f.landedGrand || found.has(seen.theme);
+      paid = seen;
+      seen = null;
+      after = 0;
+    } else if (coming) {
+      // A new stream numbers its passages anew.
+      if (!f.times) found.delete(f.theme);
+      seen ||= {};
+      seen.who = 1 + f.pick('iris', 2);
+      seen.times = f.times;
+      seen.theme = f.theme;
+    }
+    else seen = null;
+    const p = seen ? clamp(1 - until / 5) : 0,
+      hush = Math.max(ebb, still),
+      shown = after < 5.8;
+    zoomed = zoom;
+    zoom = toward(zoom, shown ? smooth(5.8, 2.8, after) : smooth(0, 0.6, p), shown ? 9 : seen ? 5 : 2.5, dt);
+    if (zoom < 0.001 && !seen) zoom = 0;
+    pinch = toward(pinch, smooth(0.15, 0.8, p), struck ? 40 : 4, dt);
+    // The last two seconds go on squeezing right up to the stroke.
+    strain = toward(strain, seen ? clamp(1 - until / 2) ** 1.3 : 0, seen ? 14 : 9, dt);
+    // It narrows its eye, and lowers the lid while the song holds its breath.
+    lid = after < 0.3 ? 0 : toward(lid, seen ? Math.max(0.3 * smooth(0.4, 0.95, p), 0.4 * hush) + 0.14 * strain : 0, 7, dt);
+    open = shown ? smooth(0, 0.14, after) * smooth(3.4, 2.4, after) : toward(open, 0, 6, dt);
+  };
   const next = () => heads[(count + way) % 3];
   const paint = () => w.palette(now.iris.map((c) => c.getHex()));
   paint();
   w.simulations.push((dt) => {
+    foresee(dt);
     const { response, drive } = w.meter;
+    const { until } = w.foresight;
     const hit = response.punch[0] > 0.45 && since > 0.9;
     since += dt;
     age += dt;
@@ -146,7 +204,7 @@ export const iris = gradual(function* (models, seed) {
     roll += ((now.i === 1 && !dive && !visit && age > 9 ? tilt * live : 0) - roll) * -Math.expm1(-2.6 * dt);
     // The rare event: the animal looks at who is looking.
     const { x: shown, y: began } = omen.value;
-    if (stay < 0 && shown > 0 && began < 0.4 && age > 8.5 && !dive) stay = 0;
+    if (stay < 0 && shown > 0 && began < 0.4 && age > 8.5 && !dive && until > 14) stay = 0;
     if (stay >= 0) {
       stay += dt;
       visit = smooth(0, still ? 6 : 3.6, stay) * smooth(still ? 16 : 13, 9.2, stay);
@@ -157,7 +215,7 @@ export const iris = gradual(function* (models, seed) {
       }
     }
     cheer += (clamp(1.4 * response.punch[0]) * smooth(4, 6, stay) - cheer) * -Math.expm1(-9 * dt);
-    if (!dive && stay < 0 && age > (still ? 26 : 16.5) && (hit || age > 21)) dive = 1e-4;
+    if (!dive && stay < 0 && !zoom && until > 12 && age > (still ? 26 : 16.5) && (hit || age > 21)) dive = 1e-4;
     if (dive) {
       dive += dt / (still ? 11 : 6.6);
       if (dive >= 1) {
@@ -206,39 +264,81 @@ export const iris = gradual(function* (models, seed) {
     let half = Math.exp(mix(near, Math.log(whole), out));
     half = Math.exp(mix(Math.log(half), Math.log(0.6 * Math.min(1, 0.6 + 0.4 * room)), ease(see)));
     half = Math.exp(mix(Math.log(half), Math.log(floor), k * k * (3 - 2 * k)));
+    // Reduced motion comes less close.
+    const near_ = ease(mix(zoomed, zoom, fraction)) * (still ? 0.7 : 1);
+    half = Math.exp(mix(Math.log(half), Math.log(Math.min(half, 1.75 * room)), near_));
+    // And the view never stops creeping in on the eye.
+    half *= 1 - 0.2 * strain * (still ? 0.5 : 1);
     const q = clamp((half - floor) / (whole - floor)),
       sway = smooth(0.1, 0.6, q);
-    const other = dive ? next() : null;
+    const inside = !dive && open > 0.01 && paid;
+    const other = dive ? next() : inside && !paid.grand ? heads[(count + paid.who * way) % 3] : null;
     for (const one of heads) {
       one.group.visible = one === now || one === other;
       const wink = one.blink < 0.34 ? Math.sin((Math.PI * one.blink) / 0.34) ** 0.7 : 0;
-      const round = one === now ? Math.max(smooth(0, 0.35, k), smooth(0.1, 0.7, see)) : 0;
-      one.own.eye.value.set(one.look[0], one.look[1], one.wide, wink);
+      const mine = one === now;
+      const round = mine ? Math.max(smooth(0, 0.35, k), smooth(0.1, 0.7, see), open) : 0;
+      // The pinhole quivers; then the pupil takes nearly the whole eye.
+      const tense = mine ? pinch : 0;
+      const squeeze = mine ? strain : 0;
+      let pupil = mix(mix(one.wide, 0.13, tense), 0.035, squeeze);
+      // The quiver gets finer as the hole closes.
+      if (!still)
+        pupil +=
+          0.022 * (1 - 0.65 * squeeze) * smooth(0.6, 1, tense) * (1 - w.foresight.pause[1]) * Math.sin(43 * w.time);
+      let twin = pupil;
+      if (mine && open > 0) {
+        twin = mix(pupil, Math.min(pupil, 0.44), open);
+        pupil = mix(pupil, 0.8 + 0.05 * Math.min(3, paid.times), open);
+      }
+      if (mine) now.pupil = pupil;
+      const at = mine ? 1 - near_ : 1;
+      one.own.eye.value.set(at * one.look[0], at * one.look[1], pupil, Math.max(wink * (mine ? 1 - near_ : 1), mine ? lid : 0));
+      const ring = mine && after < 1.4 ? (1.4 - after) * smooth(0, 0.05, after) * live : 0;
+      one.own.flare.value.set(after * 1.7, ring, twin);
       one.own.slit.value = one.i === 2 ? round : 1;
       one.own.fire.value = fire;
+      one.own.close.value = near_;
     }
-    put(now.own, fx * q, fy * q, now.top, half, sway);
-    const nod = (heads[1].own.roll.value = now.i === 1 ? mix(rolled, roll, fraction) : 0);
+    // Close up, the swaying head would make the whole picture swim.
+    put(now.own, fx * q, fy * q, now.top, half, sway * (1 - 0.85 * near_));
+    const nod = (heads[1].own.roll.value = now.i === 1 ? mix(rolled, roll, fraction) * (1 - near_) : 0);
     now.own.port.value.set(0, 0, 9, 9);
     now.own.layer.value = 0;
     now.own.dim.value = 1;
     // The pupil on the glass.
     spot
-      .set(now.look[0] - neck[0], now.look[1] - neck[1], now.top)
+      .set((1 - near_) * now.look[0] - neck[0], (1 - near_) * now.look[1] - neck[1], now.top)
       .applyAxisAngle(ahead, -nod)
       .add(shift)
       .applyMatrix4(now.own.place.value);
-    const wide = (now.wide * 0.985) / half;
+    const wide = (now.pupil * 0.985) / half;
     const port = (own, slit) =>
       own.port.value.set(spot.x / H, spot.y / H, wide * mix(0.4, 1, slit), wide * mix(1.6, 1, slit));
-    if (other) {
+    if (other && !inside) {
       port(other.own, now.own.slit.value);
       other.own.layer.value = -0.5;
       other.own.dim.value = smooth(0.06, 0.4, k);
       const [x, y, size] = other.frame;
       put(other.own, x, y, other.top, (size * room * half) / floor, 1, [spot.x, spot.y]);
+    } else if (other) {
+      // Whole, in the pupil, and looking out of it.
+      port(other.own, 1);
+      other.own.layer.value = -0.5;
+      other.own.dim.value = open;
+      const [x, y, size] = other.frame;
+      put(other.own, x, y, other.top, (size * 0.72 * half) / now.pupil, 0, [spot.x, spot.y]);
     }
     sofa.group.visible = see > 0.2;
+    if (inside && paid.grand) {
+      // Who it has been looking at all along.
+      sofa.group.visible = true;
+      port(sofa.own, 1);
+      sofa.own.dim.value = open;
+      sofa.own.cheer.value = smooth(0.1, 0.4, after) * (0.75 + 0.25 * Math.sin(9 * after));
+      sofa.own.glow.value.copy(now.iris[0]);
+      put(sofa.own, 0, 0, 0, (4.3 * half) / now.pupil, 0, [spot.x, spot.y]);
+    }
     if (see > 0.2) {
       port(sofa.own, now.own.slit.value);
       sofa.own.dim.value = smooth(0.25, 0.75, see);
@@ -248,7 +348,7 @@ export const iris = gradual(function* (models, seed) {
     }
   });
   w.hero = () => {
-    if (dive || visit || age < 8) return null;
+    if (dive || visit || zoom || age < 8) return null;
     const [x, y, far] = now.frame;
     return onGlass(w, -x / far, -y / far, 1.05 / far, 0);
   };

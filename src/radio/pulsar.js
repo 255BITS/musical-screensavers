@@ -4,7 +4,7 @@
 // in its mouth, turns faster and faster, and scale by scale it is light again.
 import * as T from 'three';
 import { gradual } from '../gradual.js';
-import { mix, smooth, wrap } from '../random.js';
+import { clamp, mix, smooth, wrap } from '../random.js';
 import { color, noCull, shader, uniform } from '../world.js';
 import { omens } from './dream.js';
 import { along, cross, dot, unit } from './hide.js';
@@ -21,6 +21,7 @@ import {
   stations,
 } from './pulsar-glsl.js';
 import { big, chase, inner, pitch, ring, small, wake, wide } from './pulsar-way.js';
+import { horizon } from './foresight.js';
 import { heavens } from './sky.js';
 import { backdrop, scatter, studio } from './stage.js';
 
@@ -155,6 +156,9 @@ export const pulsar = gradual(function* (models, seed) {
   u.rest = uniform(new T.Vector4(10, ring, -0.6, 0));
   u.coil = uniform(new T.Vector4(0, 0, inner + 3 * pitch, 0));
   u.lamp = uniform(1);
+  // Getting ready: how far the jets reach, how bright they are, their pattern,
+  // and how far the hole has drawn its light in.
+  u.beam = uniform(new T.Vector4());
   u.slope = uniform(0);
   let quiet = false;
   const omen = omens(w, { rest: 40, first: 14, rise: 1, hold: 17, fall: 1, ready: () => quiet });
@@ -165,6 +169,7 @@ export const pulsar = gradual(function* (models, seed) {
     ${leftGLSL}
     ${coilGLSL}
     uniform float lamp;
+    uniform vec4 beam;
     vec4 disc(float r, vec3 p, float shift){
       if(r>9.6 || r<1.84)return vec4(0.);
       float u=log(r), omega=2.72*swift/pow(r,.91);
@@ -207,7 +212,7 @@ export const pulsar = gradual(function* (models, seed) {
       vec3 e=transverse/max(1.e-7,length(transverse));
       float phi=atan(max(.018,dot(z,y)),-dot(e,y));
       float delta=asin(min(.999,b/length(cameraPosition)));
-      float shadow=1.37+.032*movement.x+.041*punch.y;
+      float shadow=1.37+.032*movement.x+.041*punch.y+.3*beam.w;
       float chord=smoothstep(shadow-.018,shadow+.026,b);
       float angle=1.12/max(.31,b-.56)+.33*exp(-3.6*abs(b-shadow));
       vec3 light=heavens(normalize(ray*cos(angle)-e*sin(angle)));
@@ -221,7 +226,7 @@ export const pulsar = gradual(function* (models, seed) {
       light=mix(light,underside.rgb,.62*underside.a)*chord;
       vec4 flux=fieldAt(neuralA,field3,8,vec2(dot(y,e),doppler)*4.+.73*swift);
       vec3 shine=mix(dye[1],dye[2],smoothstep(.16,.98,doppler));
-      float photon=exp(-abs(edge)*51.)*2.1+bell(edge*7.)*.21;
+      float photon=exp(-abs(edge)*(51.+45.*beam.w))*2.1*(1.+.5*beam.w)+bell(edge*7.)*.21;
       float aura=exp(-abs(edge)*1.82)*.093+bell(dot(y,e)*b*1.72)*.098*lamp;
       light+=shine*((photon*(1.+.27*flux.z)+aura*(1.+.41*flux.y))*
         (.66+.38*doppler)*smoothstep(-.46,-.035,edge));
@@ -230,7 +235,22 @@ export const pulsar = gradual(function* (models, seed) {
       float direct=sin(phi+delta)+.71*(1.-cos(phi))/b;
       vec4 band=disc(b/max(.013,direct),radial,doppler);
       float nearSide=smoothstep(0.,.16,cos(phi));
-      return mix(light,band.rgb,band.a*mix(chord,1.,nearSide));
+      light=mix(light,band.rgb,band.a*mix(chord,1.,nearSide));
+      if(beam.w>0.){
+        // One ring of light closes on the hole, and is there on the stroke.
+        float off=b-shadow-.06-4.2*(1.-beam.w);
+        light+=mix(shine,vec3(1.,.9,.75),.5)*.8*smoothstep(0.,.35,beam.w)*(exp(-160.*off*off)+.18*exp(-9.*off*off))
+          *(1.-smoothstep(.75,1.,beam.y));
+      }
+      if(beam.y>0.){
+        // The hot core of the two jets: where this ray passes closest to the axis.
+        float along_=dot(ray,y),h=(dot(cameraPosition,y)-along_*dot(cameraPosition,ray))/max(.05,1.-along_*along_);
+        float far=length(cameraPosition+ray*max(0.,h*along_-dot(cameraPosition,ray))-y*h),up=abs(h);
+        float wide=.035+.03*up,flow=.75+.25*sin(2.6*up-11.*clock);
+        light+=mix(dye[2],vec3(1.,.93,.82),exp(-.5*up))*.7*beam.y*flow*exp(-far*far/(wide*wide))
+          *smoothstep(1.3,1.7,up)*smoothstep(beam.x,.55*beam.x,up);
+      }
+      return light;
     }`,
   );
   scatter(
@@ -239,6 +259,9 @@ export const pulsar = gradual(function* (models, seed) {
     `
     float r=2.35+6.23*fract(id*.08151)+.35*A.w;
     float a=tau*fract(id*.618)+2.7*swift/r+.43*C.y+B.x;
+    // Before the moment they all wind inward.
+    r=mix(r,2.05+.5*fract(id*.3719),beam.w);
+    a+=5.*beam.w/r;
     vec3 jet=chordAt((9.-r)*.14,a/tau);
     a+=.059*jet.y;
     r-=.19*jet.x;
@@ -255,8 +278,32 @@ export const pulsar = gradual(function* (models, seed) {
     float visible=mix(smoothstep(shadow+.05,shadow+.34,impact),.74,front);
     alpha=visible*(.22+.28*B.w+.21*pluck[idx%12])
       *(1.-smoothstep(6.,9.,r))*left(length(p));
+    // On the stroke a third of them leave along the axis, up and down: as two
+    // straight plumes, as a twisted pair, or as rings climbing away.
+    if(beam.y>0.&&idx%3==0){
+      float t=fract(id*.7548+clock*.55),up=1.45+t*max(0.,beam.x-1.45),side=idx%2==0?1.:-1.;
+      float round=tau*fract(id*.5698),wide=(.1+.15*up)*sqrt(fract(id*.4301));
+      if(beam.z>1.5){
+        // Six rings climb, none spaced or sized quite like the next.
+        float ring_=floor(fract(id*.8191)*6.);
+        t=fract((ring_+.32*sin(ring_*2.4))/6.+clock*.55);
+        up=1.45+(t+.016*fract(id*.91))*max(0.,beam.x-1.45);
+        wide=(.3+.2*up)*(1.+.3*sin(ring_*2.7))*(.93+.14*fract(id*.4301));
+      }else if(beam.z>.5){
+        round=2.1*up-5.*clock+pi*float(idx%2==0)+.5*fract(id*.33);
+        side=idx%4<2?1.:-1.;
+        wide=.14+.17*up+.05*fract(id*.4301);
+      }
+      vec3 across=vec3(normalD.y,-normalD.x,0.);
+      p=normalD*side*up+(across*cos(round)+vec3(0.,0.,1.)*sin(round))*wide;
+      size=.09+.07*fract(id*.77);
+      paint=mix(dye[2],vec3(1.,.9,.72),exp(-.4*up));
+      // A ring comes in at the foot, not out of nothing.
+      alpha=min(1.,beam.y)*.75*smoothstep(1.,.6,t)*smoothstep(0.,.06,t);
+      shape=vec2(1.,1.);
+    }
   `,
-    { code: poleGLSL + leftGLSL },
+    { code: poleGLSL + leftGLSL + 'uniform vec4 beam;' },
   );
   const parts = yield* dragon.steps();
   yield;
@@ -281,20 +328,62 @@ export const pulsar = gradual(function* (models, seed) {
     raise = 0;
   const seen = { room: 0, raise: 0, two: 0, done: 0, slid: 0 },
     was = { ...seen };
+  // Before a great moment the hole draws its light in: the disc drains to the
+  // rim of a swelling shadow. On the stroke two jets leave the poles and a ring
+  // of light runs out, with the gas pouring back behind it.
+  let drawn = 0,
+    ran = -1,
+    met = 0,
+    blow = 0,
+    reach = 0;
+  const beam = u.beam.value;
+  const gather = (dt) => {
+    const f = w.foresight;
+    const struck = f.struck !== met;
+    met = f.struck;
+    if (struck && drawn > 0.3) {
+      ran = 0;
+      pair.forEach((one) => one.way && one.swallow());
+    }
+    if (ran >= 0) ran += dt;
+    // Too late to draw it in calmly: then not at all.
+    const soon = f.until < horizon && omen.value.y < 0 && (drawn > 0.01 || f.until > 1.8);
+    const want = soon && (ran < 0 || ran > 1.2) ? smooth(0, 0.92, 1 - f.until / horizon) ** 0.65 : 0;
+    drawn += (want - drawn) * -Math.expm1(-dt * (ran >= 0 && ran < 0.6 ? 9 : want > drawn ? 7 : 2.5));
+    // Not while jets are out: the next promise may not change the ones in flight.
+    if (soon && ran < 0) {
+      blow = Math.min(1.5, f.force * (f.grand ? 1.3 : 1));
+      beam.z = f.pick('pulsar', 3);
+      // A passage that returns throws them farther.
+      reach = (f.grand ? 13 : 8.5) + 2.5 * Math.min(2, f.times);
+    }
+    beam.x = ran < 0 ? 0 : 1.4 + reach * (1 - Math.exp(-3.2 * ran));
+    beam.y = ran < 0 ? 0 : blow * smooth(0, 0.08, ran) * smooth(3, 1.1, ran);
+    beam.w = drawn;
+    if (ran > 3) ran = -1;
+  };
   w.simulations.push((dt) => {
+    gather(dt);
     const { response, drive } = w.meter,
       hit = 0.6 * response.punch[0] + 0.4 * response.punch[3],
       struck = hit - bed > 0.22 && since > 0.42;
     bed += (hit - bed) * -Math.expm1(-3 * dt);
     since = struck ? 0 : since + dt;
-    const quick = (0.9 + 0.22 * drive + 0.3 * hit) * (still ? 0.75 : 1);
+    // The dragon holds its breath with the hole, and lunges when it lets go.
+    const lunge = ran < 0 ? 0 : 2.2 * Math.exp(-2.5 * ran);
+    const quick =
+      (0.9 + 0.22 * drive + 0.3 * hit) *
+      (still ? 0.75 : 1) *
+      (1 - 0.7 * beam.w) *
+      (1 - 0.9 * w.foresight.pause[1]) *
+      (1 + lunge);
     Object.assign(was, seen);
     slid += dt * quick * 1.5;
     let open = 0.04,
       far = 0,
       high = 0;
     if (!first.way) {
-      asleep += dt * (0.8 + 0.4 * drive);
+      asleep += dt * (0.8 + 0.4 * drive) * (beam.w < 0.1 ? 1 : 0);
       quiet = asleep < 1.5;
       done = Math.min(1, done + dt / 3);
       high = 1;
@@ -361,7 +450,8 @@ export const pulsar = gradual(function* (models, seed) {
     w.view(
       [-Math.sin(tilt) * h + 0.82 * v[4], Math.cos(tilt) * h, 24],
       [0.72 * v[4], 0.26 * v[7], 0],
-      mix(18.7 + 2.41 * v[6] + 1.6 * now('raise'), both ? 24.6 : 23.8, now('room')),
+      mix(18.7 + 2.41 * v[6] + 1.6 * now('raise'), both ? 24.6 : 23.8, now('room')) +
+        5 * Math.min(1, beam.y),
       1.53,
     );
     const over = now('done'),
@@ -382,11 +472,20 @@ export const pulsar = gradual(function* (models, seed) {
       edge = mix(10, 0.6, smooth(marks.out - 1, marks.near + 9, s));
       coiled = 1;
     }
+    // Drawn in to the rim, and poured back behind the running ring.
+    let front = 0;
+    if (!both && !(first.way && edge < 9)) {
+      edge = Math.min(edge, mix(10, 2.9, beam.w));
+      if (ran >= 0 && ran < 1.4) {
+        front = 2.3 + 8 * ran;
+        edge = Math.max(edge, Math.min(10, front));
+      }
+    }
     u.rest.value.set(
       edge,
-      both ? wide : ring,
-      first.way ? mix(-0.6, 7.5, smooth(0.27, 1, over)) : -0.6,
-      1.6 * smooth(1, 0.7, over),
+      front || (both ? wide : ring),
+      front ? 0.15 : first.way ? mix(-0.6, 7.5, smooth(0.27, 1, over)) : -0.6,
+      front ? 2.2 * smooth(1.4, 0.3, ran) : 1.6 * smooth(1, 0.7, over),
     );
     u.coil.value.x = first.way && edge < 1 ? 0 : coiled;
     u.coil.value.y = now('slid');
@@ -425,7 +524,8 @@ export const pulsar = gradual(function* (models, seed) {
           ? (f) => Math.max(1 - smooth(1.2 + 2.4 * f, 3 + 2.6 * f, both), melt(f))
           : (f, s) => Math.max(smooth(out + 0.4, out - 5.4, s), melt(f)),
       );
-    u.lamp.value = Math.max(smooth(1, 9, edge), smooth(0.45, 1, over));
+    u.lamp.value =
+      Math.max(smooth(1, 9, edge), smooth(0.45, 1, over)) * (1 - 0.45 * beam.w) * (1 - 0.6 * w.foresight.pause[1]);
   });
   w.hero = () => ({ at: [0, 0, 0], radius: 1.37 + 0.032 * u.movement.value.x });
   // The bones are textures, which nobody else gives back.

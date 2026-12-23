@@ -5,6 +5,7 @@ import { random } from './random.js';
 import { Take } from './score.js';
 import { Currents } from './weather-code.js';
 import { Strokes } from './radio/stroke.js';
+import { resting as foresight } from './radio/foresight.js';
 import { silence } from './audio.js';
 import { vec } from './craft.js';
 import { glowVertex, glowFragment, solidVertex, solidFragment } from './shaders.js';
@@ -169,6 +170,7 @@ export const world = gradual(function* (models, options = {}) {
     material,
     glowMesh,
     stroke: resting,
+    foresight,
     point,
     models,
     look,

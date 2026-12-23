@@ -69,7 +69,7 @@ export function desk(w) {
   backdrop(w, inkGLSL + hash + roomGLSL + 'vec3 sky(vec3 d,vec2 xy){return room(d,1.);}');
   sheet(w, 1, 1, 1, 'p=vec3((st.x-.5)*44.,0.,mix(-6.6,11.,st.y));st=p.xz;', {
     order: 0,
-    fragmentCode: inkGLSL + hash + roomGLSL,
+    fragmentCode: inkGLSL + hash + roomGLSL + 'uniform vec2 night;',
     material: { depthWrite: false },
     fragment: /* glsl */ `
       vec2 q=st,s=vec2(${size.join()});
@@ -94,7 +94,13 @@ export function desk(w) {
       float inner=max(max(e.x,e.y)+.38,.62-length(abs(q)-s+.38));
       float ruled=smoothstep(px,0.,abs(inner)-.028)+.8*smoothstep(px,0.,abs(inner+.11)-.009);
       ruled+=smoothstep(px,0.,abs(length(abs(q)-s+.56)-.11)-.012)+smoothstep(px,0.,length(abs(q)-s+.56)-.045);
-      paper=mix(paper,inks[0],.62*sat(ruled)*(.8+.3*fiber));
+      vec3 ink=inks[0];
+      if(night.y>0.){
+        float dark=night.y*smoothstep(night.x-.45,night.x+.45,length((q-vec2(0.,.15))*vec2(.8,1.)));
+        paper=mix(paper,vec3(.04,.035,.11)*(.8+.4*fiber),dark);
+        ink=mix(ink,vec3(.85,.6,.22),dark);
+      }
+      paper=mix(paper,ink,.62*sat(ruled)*(.8+.3*fiber));
       c=mix(c,lamplit(paper,at),smoothstep(px,-px,edge));
       gl_FragColor=vec4(c,1.);
     `,

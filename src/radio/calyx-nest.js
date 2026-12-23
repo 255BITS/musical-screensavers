@@ -4,9 +4,10 @@ import { light } from './calyx-light.js';
 
 // It is small and low as long as the petals close over it.
 const laid = /* glsl */ `
-  uniform vec4 look_;
+  uniform vec4 look_,bud_;
   ${light}
-  vec3 laid(vec3 q){return q*mix(.3,1.,heart.y)-vec3(0.,.2,0.);}
+  // Small too while a bud shuts over it.
+  vec3 laid(vec3 q){return q*mix(.3,1.,heart.y*(1.-bud_.x))-vec3(0.,.2,0.);}
 `;
 
 // Its section: up the outside, over the rim and down into the bowl.

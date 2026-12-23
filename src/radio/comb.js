@@ -3,6 +3,7 @@ import { uniform, color } from '../world.js';
 import { clamp, mix, smooth, wrap } from '../random.js';
 import { studio, sheet, batch, scatter, backdrop, additive } from './stage.js';
 import { omens } from './dream.js';
+import { horizon } from './foresight.js';
 import { shared, seen, animal, fleet, cloth, air, strands } from './comb-glsl.js';
 import { gondola } from './comb-gondola.js';
 
@@ -57,6 +58,8 @@ export function comb(models, seed) {
     fan: four(),
     // The line of the water on the glass, the horizon, 1 in the air, daylight in the sea.
     surf: four(),
+    wind: four(),
+    boom: four(),
     dusk: uniform(skies[hour]),
     style: uniform(Math.floor(3 * wrap(0.35 * d[2] + w.rng(), 1))),
     lee: uniform(1),
@@ -134,7 +137,32 @@ export function comb(models, seed) {
       beam*=smoothstep(-.2,.9,along)*smoothstep(0.,1.5,along-10.+34.*ray.z)*(.5+.9*hit)*exp(-.03*along);
       // It lights the water where it goes in.
       beam+=.9*bell(1.3*r)*exp(-3.*max(0.,ray.z-.25))*step(.25,ray.z);
-      gl_FragColor=vec4((c+vec3(1.,.96,.88)*beam*ray.y)*(1.-.6*ray.w)*smoothstep(.002,-.002,q.y-lineAt(q.x)),1.);
+      vec3 bloom=vec3(0.);
+      if(boom.w>0.){
+        // Rings of color run in to the animal, faster and faster; the last one
+        // gets there on the stroke.
+        for(int k=0;k<2;k++){
+          float q=fract(.5*float(k)+1.5*(1.-wind.w*wind.w)),o=(r-1.2-7.5*q)/.3;
+          bloom+=spectral(.5-.5*o)*bell(1.4*o)*smoothstep(1.,.75,q)*boom.w*.2*(1.-sat(3.*foretold.y));
+        }
+      }
+      if(boom.x>0.){
+        float wide=tau/boom.y,b=mod(a+.5*lee+.012*wind.z,wide)-.5*wide;
+        float x=.5+b/(.66*wide);
+        // The arms leap out with the blow and then creep on.
+        float front=wind.z+6.*(1.-exp(-3.*(wind.z-1.)));
+        float out_=smoothstep(front,front-1.8,r)*smoothstep(.7,1.9,r);
+        bloom+=spectral(x)*smoothstep(-.02,.14,x)*smoothstep(1.02,.86,x)*out_*exp(-.1*r)*boom.x*.66
+          *(.82+.18*noise(vec2(a*40.,r-4.*swift)));
+        // Every return of the passage sends one more ring after them.
+        for(int k=0;k<3;k++){
+          float o=(r-(wind.z-2.4-1.6*float(k))*.62)/.22;
+          if(float(k)<boom.z)bloom+=spectral(.5-.4*o)*bell(1.3*o)*boom.x*smoothstep(1.,2.,r)*exp(-.1*r)*.42;
+        }
+      }
+      // The first fan goes in while they are out.
+      if(boom.x>0.)c*=1.-.8*boom.x;
+      gl_FragColor=vec4((bloom+c+vec3(1.,.96,.88)*beam*ray.y*(wind.x>0.?1.+.5*wind.x:1.))*(1.-.6*ray.w)*smoothstep(.002,-.002,q.y-lineAt(q.x)),1.);
     `,
     },
   );
@@ -252,6 +280,18 @@ export function comb(models, seed) {
     paint=spectral(fract(.9*k-.21*swift+.35*dot(along,v0+sun)+.06*float(row)+.1*wash.x));
     paint=mix(paint,vec3(1.,.97,.93),.25*note*wave);
     alpha=(.16+1.15*wave*(.35+.65*day())+.8*note*note)*dim;
+    if(wind.x>0.){
+      float edge=1.-.9*wind.x;
+      alpha*=1.-.85*wind.x*smoothstep(edge-.02,edge+.06,k);
+      float crest=bell((k-edge)*11.)*wind.x;
+      paint=mix(paint,spectral(fract(float(row)/8.+.6*wind.x)),crest);
+      alpha+=1.6*crest*dim;
+    }
+    if(wind.y>0.){
+      float crest=bell((k-wind.z*.13)*6.)*wind.y;
+      paint=mix(paint,spectral(fract(float(row)/8.+k)),crest);
+      alpha+=1.3*crest*dim;
+    }
     normal_=vec3(x,y,note);
     see(p);
   `,
@@ -282,6 +322,8 @@ export function comb(models, seed) {
       float a=fan.x+fan.y*(fract(id*.61803)-.5)*.96,age=fract(id*.7549+.13*swift);
       p=vec3(heroAt.xy+(1.+9.*age)*vec2(cos(a),sin(a))+.2*A.xy,heroAt.z+1.6*(fract(id*.4142)-.5)*age);
     }
+    // The whole sea is drawn towards it and thrown out again.
+    if(wind.x>0.||foretold.y>0.)p.xy+=(p.xy-heroAt.xy)*(.28*foretold.y-.55*wind.x*(.5+.5*fract(id*.2917)));
     see(p);
     float x;
     vec3 lit=splitAt(p.xy-heroAt.xy,x)*smoothstep(1.,2.,length(p.xy-heroAt.xy));
@@ -346,8 +388,17 @@ export function comb(models, seed) {
     // White first; then the colors part.
     const open = struck < 0.3 ? 0 : 0.05 + 0.95 * smooth(0.5, 2.4, struck);
     const aim = 0.42 + 0.3 * k * Math.sin(0.24 * Math.max(0, struck)) + 0.06 * v[9];
-    u.fan.value.set(hand > 0 ? -Math.PI + aim : -aim, (1.02 + 0.08 * v[10]) * open, 0.95 * lit, 4.4);
+    // It folds its rainbow into one white thread while it waits.
+    // On the stroke it stays folded until the star is out, or it would blink back.
+    const held = play.tide.power * (1 - smooth(0.3, 1.2, play.tide.age));
+    const spread = (1.02 + 0.08 * v[10]) * open * (1 - 0.97 * Math.max(play.tide.fold, smooth(0, 0.6, play.tide.wind), held));
+    u.fan.value.set(hand > 0 ? -Math.PI + aim : -aim, spread, 0.95 * lit, 4.4);
     u.surf.value.set(line, horizon, sky, lit * smooth(0.2, 3, struck));
+    const { wind, size, arms, rings, age } = play.tide;
+    // A silence on its heels must not take the payoff back.
+    const boom = age < 6 ? smooth(0, 0.14, age) * (1 - smooth(2.8, 5, age)) * play.tide.power * (1 - play.tide.coming) : 0;
+    u.wind.value.set(wind * size, boom, 11 * age + 1, play.tide.near);
+    u.boom.value.set(boom * size, arms, rings, play.tide.coming * size);
     for (const o of [silk, cars]) o.visible = line < 1.25;
     for (const o of [body, inside, oars, light, dust]) o.visible = line > -1.25;
     skin.visible = Math.abs(line) < 1.25;
@@ -390,9 +441,53 @@ class Play {
       fall: 4,
       ready: () => this.struck > 6 && this.near < 0.02,
     });
+    // What the sea makes of the coming moment.
+    this.tide = { wind: 0, fold: 0, coming: 0, near: 0, size: 1, arms: 3, rings: 0, age: 9, power: 0 };
+    this.plan = { arms: 3, rings: 0, seen: 0 };
+    this.struckBefore = 0;
+    this.stars = new Map();
+    this.w = w;
     w.simulations.push((dt) => this.step(dt));
   }
+  draw(dt) {
+    const f = this.w.foresight,
+      { tide, plan } = this;
+    // A new stream numbers its themes anew.
+    if (f.epoch !== this.epoch) {
+      this.epoch = f.epoch;
+      this.stars.clear();
+    }
+    tide.size = f.calm ? 0.3 : 1;
+    tide.age += dt;
+    tide.coming = clamp(f.signal[0] / Math.max(0.6, f.force), 0, 1);
+    tide.wind = Math.max(tide.coming, clamp(0.8 * f.pause[0], 0, 1), f.pause[1]);
+    if (f.until < horizon) tide.near = 1 - f.until / horizon;
+    // The rainbow folds by the clock, so that the thread is there well ahead.
+    const fold = f.until < horizon ? smooth(0, 0.5, 1 - f.until / horizon) : 0;
+    tide.fold += (fold - tide.fold) * Math.min(1, dt * (fold > tide.fold ? 8 : 2));
+    if (tide.fold < 0.001) tide.fold = 0;
+    if (f.struck !== this.struckBefore) {
+      this.struckBefore = f.struck;
+      // A promise that came too late only gets a little of it.
+      tide.power = 0.25 + 0.75 * smooth(0.25, 0.7, plan.seen);
+      tide.arms = plan.arms;
+      tide.rings = plan.rings;
+      tide.age = 0;
+      plan.seen = 0;
+    } else if (f.until < horizon) {
+      // Each passage has its own star, and the great moment one arm for every comb.
+      // A passage that comes back opens the same star again, even the great one.
+      const before = f.times > 0 ? this.stars.get(f.theme) : 0;
+      plan.arms = before || (f.grand ? 8 : [2, 3, 5][f.pick('comb', 3)]);
+      if (f.theme) this.stars.set(f.theme, plan.arms);
+      plan.rings = Math.min(3, f.times + (f.grand ? 1 : 0));
+      plan.seen = Math.max(plan.seen, tide.wind);
+      // The light has to be there to be drawn in.
+      if (this.struck < 0) this.struck = 0;
+    } else plan.seen = 0; // withdrawn: nothing is owed to it
+  }
   step(dt) {
+    this.draw(dt);
     const beat = this.air.beats !== this.beats;
     this.beats = this.air.beats;
     if (this.struck >= 0) this.struck += dt;
@@ -401,8 +496,10 @@ class Play {
       if (this.wait < 0 && (beat || this.wait < -1.6)) this.struck = 0;
     }
     const age = (this.age = this.omen.value.y);
+    // The star needs room: no close look while it is coming or out.
+    const busy = this.w.foresight.until < 9 || (this.tide.age < 4.5 && this.tide.power > 0);
     const goal =
-      age < 0 && !this.still ? smooth(12.5, 16, this.struck) * (1 - smooth(20.5, 24, this.struck)) : 0;
+      age < 0 && !this.still && !busy ? smooth(12.5, 16, this.struck) * (1 - smooth(20.5, 24, this.struck)) : 0;
     this.near += clamp(goal - this.near, -dt * 0.5, dt * 0.5);
     if (age < 0) {
       this.line = this.horizon = 1.5;
@@ -450,6 +547,7 @@ function shoal(w) {
     vec3 off=(dice.yzw-.5)*vec3(.9,1.15,1.5)+.22*own.yzw;
     off+=.12*sin(vec3(1.1,1.4,.9)*swift+id);
     p=c0+off*(1.+.7*surf.z);
+    if(wind.x>0.||foretold.y>0.)p+=(heroAt.xyz-p)*(.5*wind.x-.25*foretold.y)*(1.-surf.z);
     vec3 way=c1-c0;
     float long_=length(way);
     vec2 ahead=normalize(way.xy+vec2(1e-3,.04*sin(2.*swift+id)));

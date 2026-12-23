@@ -114,6 +114,7 @@ export const popup = gradual(function* (models, seed) {
     moonTint: uniform(color(0x7fa2ff, 0.62)),
     lampView: uniform(lampView),
     stir: uniform(new T.Vector4()),
+    leak: uniform(0),
   });
   // Two worlds: the one we are in, and the one on its page.
   const layers = [0, 1].map((n) => {
@@ -166,12 +167,12 @@ export const popup = gradual(function* (models, seed) {
   const omen = omens(w, { rest: 50, first: 27, rise: 1, hold: 9, fall: 2 });
   const book = new Book(order, rng, still);
   w.simulations.push((dt, air, t) =>
-    book.step(dt, t, air, w.movement.pose, w.meter.response.emphasis, omen.value.z),
+    book.step(dt, t, air, w.movement.pose, w.meter.response.emphasis, omen.value.z, w.foresight),
   );
   const glowColors = new Map();
   // right, left: angles of the two halves of this desk. visible: spreads and the
   // angles of their pages while the desk lies flat.
-  const place = (layer, n, right, left, visible) => {
+  const place = (layer, n, right, left, visible, flare = 0) => {
     const m = (left + right) / 2,
       k = (left - right) / PI;
     openPages(deskHinge, right, left);
@@ -214,13 +215,18 @@ export const popup = gradual(function* (models, seed) {
       at.set(...p, g.reach);
       if (!glowColors.has(g)) glowColors.set(g, color(g.tint));
       const c = glowColors.get(g),
-        power = g.power(act) * open;
+        power = g.power(act) * open * (1 + flare);
       ink.set(c.r * power, c.g * power, c.b * power);
+    }
+    // Light forces its way out of the shut book. Its own lamps are dark by then.
+    if (!n && book.strain > 0.001) {
+      layer.own.glowAt.value[3].set(0, 0.75, 0.9, 1.7);
+      layer.own.glowTint.value[3].set(1, 0.48, 0.12).multiplyScalar(2.2 * book.strain);
     }
   };
   // Through the hole in the forest something can be seen that lies below.
-  const resting = (name, breath) => [
-    [name, breath, PI],
+  const resting = (name, breath, left = PI) => [
+    [name, breath, left],
     ...(name === 'forest' ? [['dragon', 0, breath]] : []),
   ];
   const seat = [0, small * drop + above, forward],
@@ -235,11 +241,15 @@ export const popup = gradual(function* (models, seed) {
     act.bass = clamp(response.mass[0] + 0.5 * response.punch[0], 0, 1.4);
     act.notch = book.beats - 1 + smooth(0, 0.24, t - book.beatAt);
     u.stir.value.set(act.hit, act.bass, 0, 0);
+    u.leak.value = book.strain;
     const view = book.view(t),
       { angle, turning, closing, opening, inner } = view;
     // Each beat lifts the open page a little, and all that stands on it nods.
     const quiet = turning && inner === null ? 1 - smooth(0, 0.15, view.p) : smooth(0, 0.6, t - book.landed);
     const breath = 0.035 + (0.055 * act.hit + 0.02 * act.bass) * quiet;
+    // The covers stand up from both sides. The animals stay on the flat page
+    // below and watch.
+    const up = turning ? 0 : book.angle;
     perform(act, book, view, t, breath);
     const visible = [];
     // Angles of the page that carries the little desk.
@@ -251,8 +261,8 @@ export const popup = gradual(function* (models, seed) {
       if (opening) visible.push([opening, 0, lift]);
       if (closing) left = lift;
       else right = lift;
-    } else if (closing) visible.push(...resting(closing, breath));
-    place(layers[0], 0, 0, PI, visible);
+    } else if (closing) visible.push(...resting(closing, max(breath, up), PI - up));
+    place(layers[0], 0, 0, PI, visible, book.flare(t));
     const face = visible.length === 1 || !turning ? spreads[closing]?.hero : null;
     sight = null;
     if (face) {

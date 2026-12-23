@@ -5,6 +5,7 @@ import { resonators } from './encounters.js';
 import { omens } from './dream.js';
 import { uniform } from '../world.js';
 import { mix, smooth } from '../random.js';
+import { horizon } from './foresight.js';
 import { Cat, catGLSL, BONES } from './tesla-cat.js';
 import { Wire, N } from './tesla-line.js';
 import { great, brightest, glow, glowing, stroke } from './tesla-great.js';
@@ -25,6 +26,8 @@ const hall = /* glsl */ `
   uniform vec3 lampColor[${lamps}];
   uniform vec4 stage_; // coil at x, breath of the giant, pull of the wire, break
   uniform vec3 dusk; // what is left when the lightning is out
+  uniform vec4 bolt; // charge on the coils, the great bolt, its way, its age
+  uniform vec4 mark; // grand, times performed before, where the cat is
   vec3 lit(vec3 p,vec3 n){
     vec3 c=dusk*(.7+.3*n.y);
     for(int i=0;i<${lamps};i++){
@@ -90,6 +93,8 @@ export const tesla = gradual(function* (models, seed) {
     dusk: uniform(new T.Color()),
     moon: uniform(new T.Vector4(0, 0, 0, 1)),
     cheer: uniform(0),
+    bolt: uniform(new T.Vector4(0, 0, 0, 9)),
+    mark: uniform(new T.Vector4()),
   });
 
   room(w);
@@ -160,7 +165,34 @@ export const tesla = gradual(function* (models, seed) {
   store();
   yield;
   const row = new Float32Array(8 * BONES + 48);
+  // Before a big moment the lightning draws back into the coils, which charge
+  // until the whole of it leaps out at once. A passage that returns throws it
+  // the same way again, with more branches.
+  const storm = { charge: 0, age: 9, blow: 0, struck: null };
+  function gather(dt) {
+    const f = w.foresight,
+      v = u.bolt.value;
+    storm.struck ??= f.struck;
+    storm.age += dt;
+    if (f.struck !== storm.struck) {
+      storm.struck = f.struck;
+      storm.age = 0;
+      storm.blow = Math.min(1.3, f.force) * (0.45 + 0.55 * Math.min(1, 1.6 * storm.charge)) * (1 - smooth(0, 0.3, play.giant));
+      v.z = f.pick('tesla', 3);
+      u.mark.value.set(+f.landedGrand, Math.min(2, f.times), play.x, play.y);
+      if (storm.blow > 0.3) play.burst = { age: 0, power: 0.8, fresh: true };
+    }
+    const soon = f.until < horizon ? smooth(horizon, 0.6, f.until) * Math.min(1, f.force) : 0;
+    const goal = (1 - smooth(0, 0.3, play.giant)) * Math.max(soon, 0.35 * Math.max(f.pause[0], f.pause[1]));
+    const down = storm.age < 0.3 ? 5 : 0.9;
+    storm.charge += Math.max(-down * dt, Math.min(0.6 * dt, goal - storm.charge));
+    play.awe = Math.max(storm.charge, storm.age < 2 ? 1 - smooth(1.2, 2, storm.age) : 0);
+    v.x = storm.charge;
+    v.y = storm.blow * smooth(-0.01, 0.05, storm.age) * (1 - smooth(1.3, 2.6, storm.age));
+    v.w = storm.age;
+  }
   w.simulations.push((dt, air) => {
+    gather(dt);
     play.step(dt, air, w.meter.response.punch);
     store();
     if (play.burst.fresh) {
@@ -176,6 +208,10 @@ export const tesla = gradual(function* (models, seed) {
     for (let i = 0; i < BONES; i++) {
       u.bone.value[i].fromArray(row, 4 * i);
       u.girth.value[i].fromArray(row, 4 * (BONES + i));
+      // Its fur stands on end.
+      const puff = 1 + 0.28 * u.bolt.value.x * (u.catAt.value.z > 0 ? 1 : 0);
+      u.girth.value[i].x *= puff;
+      u.girth.value[i].y *= puff;
     }
     const at = 8 * BONES;
     u.catAt.value.fromArray(row, at);
@@ -215,7 +251,9 @@ export const tesla = gradual(function* (models, seed) {
   function light(x, y, seen, power, surge, big) {
     const { lamp, lampColor, dye, mass, dusk, moon, jaw, cheer, ember } = u;
     const d = live.image.data,
-      strong = power * (0.8 + 0.3 * mass.value[0] + 1.5 * surge) * (1 - 0.3 * big);
+      charge = u.bolt.value.x,
+      zap = u.bolt.value.y,
+      strong = power * (0.8 + 0.3 * mass.value[0] + 1.5 * surge) * (1 - 0.3 * big) * (1 - 0.6 * charge);
     for (let i = 0; i < 5; i++) {
       const k = 4 * Math.floor(((i + 0.5) / 5) * N);
       lamp.value[i].set(d[k], d[k + 1], 0.1, 1.65 * strong);
@@ -232,11 +270,13 @@ export const tesla = gradual(function* (models, seed) {
     const eye = moon.value.x,
       fed = jaw.value.z;
     beam.copy(pale).lerp(warm, Math.max(eye, fed));
+    if (zap > 0.01) beam.lerp(dye.value[2], Math.min(1, zap));
     if (fed > 0.01 || jaw.value.x > 0.01)
       lamp.value[8].set(0, -1.6, 1.4, 1.6 * Math.max(fed, jaw.value.x) * (1 - eye));
+    else if (zap > 0.01) lamp.value[8].set(0, 2.1, -0.6, 0.8 + 3.2 * Math.min(1, zap));
     else lamp.value[8].set(0.3, 2.2, back + 1.8, 0.8 + 1.9 * eye);
     lampColor.value[8].copy(beam);
-    dusk.value.copy(pale).multiplyScalar(0.05 * (1 - 0.4 * big));
+    dusk.value.copy(pale).multiplyScalar(0.05 * (1 - 0.4 * big) * (1 - 0.5 * charge));
     dusk.value.r += 0.85 * cheer.value;
     dusk.value.g += 0.5 * cheer.value;
     dusk.value.b += 0.22 * cheer.value;
@@ -536,6 +576,15 @@ function coils(w) {
     // Charge climbs the winding on every bass note.
     if(part==2)c+=mix(dye[1],ember,.8)*(.5+.5*fine)*(.55*beat(at.x<0.?0:1)*bell(5.*(y-.5-1.9*fract(.42*swift+.5*st.x)))+.03)*stage_.z;
     c*=mix(.35,1.,smoothstep(0.,.5,y))*(1.-.8*giant.x*smoothstep(2.75,2.5,y));
+    if(bolt.x>0.){
+      // The charge climbs the winding, ring on ring, up to the polished ball.
+      float level=.45+2.75*smoothstep(0.,.92,bolt.x);
+      float under_=smoothstep(.06,-.06,y-level);
+      float ring=.5+.5*sin(y*30.-9.*swift);
+      vec3 glow_=mix(dye[1],dye[2],.3+.4*ring);
+      if(part==2)c+=glow_*under_*(.12+.45*ring*ring)*(.4+.6*bolt.x)+dye[2]*1.4*bell((y-level)*12.);
+      if(part>=3)c+=mix(dye[1],dye[2],.5)*under_*sq(bolt.x)*.3;
+    }
     gl_FragColor=vec4(c,1.);
   `,
     },
@@ -560,7 +609,7 @@ function bulbs(w) {
     p=at_+vec3(position.x*s*2.+sway*(1.-uv.y),0.,0.);
     p.y+=mix(-s,6.,uv.y);
     st=vec2(position.x*2.,mix(-1.,6./s,uv.y));
-    alpha=(.03+1.15*sq(beat(idx)))*stage_.z+1.5*cheer;
+    alpha=(.03+1.15*sq(beat(idx)))*stage_.z*(1.-.9*bolt.x)+1.5*cheer+1.3*min(1.,bolt.y);
     paint=at_;
   `,
     {
@@ -617,6 +666,8 @@ function lightning(w) {
     1,
     /* glsl */ `
     bool one=idx<${parts};
+    // The wire sinks to a hum while the coils charge.
+    float hum=1.-.82*bolt.x-.45*min(1.,bolt.y);
     vec3 a,b;float wide=.3,power;
     core_=.017;warm_=0.;
     if(one){
@@ -625,8 +676,8 @@ function lightning(w) {
       power=u0.w*(1.+.3*punch.y+.4*stage_.w);
       // Notes run along the wire as brighter places.
       vec3 run=chordAt(float(idx)/${parts}.,.2);
-      power*=.9+.55*run.z+.3*run.x;
-      core_*=(1.+.5*run.x)*(1.-.4*spot.w);
+      power*=(.9+.55*run.z+.3*run.x)*max(.12,hum);
+      core_*=(1.+.5*run.x)*(1.-.4*spot.w)*(1.-.5*bolt.x);
     }else if(idx<${parts + 3 * stray}){
       // Thinner wires that leave the thick one and come back to it.
       int k=(idx-${parts})/${stray},j=(idx-${parts})%${stray};
@@ -641,14 +692,20 @@ function lightning(w) {
       a=u0.xyz+vec3(.4*o0.x,2.*o0.y,o0.x)*tall*e0;
       b=u1.xyz+vec3(.4*o1.x,2.*o1.y,o1.x)*tall*e1;
       core_=.006;wide=.09;
-      power=u0.w*(.34+.5*lightBand(3+3*k));
+      power=u0.w*(.34+.5*lightBand(3+3*k))*max(0.,hum);
     }else if(idx>=${parts + 3 * stray + forks * links}){
       // Hot metal lets go in brushes of its own color.
       int n=idx-${parts + 3 * stray + forks * links},k=n/${links},j=n%${links};
       float f=float(k),side=mod(f,2.)*2.-1.,no=floor(clock*(3.+2.*hash21(vec2(f,5.)))+f*.61);
       float way=mix(-.5,3.64,hash21(vec2(no,f*3.)));
       vec3 from=vec3(side*stage_.x+.6*cos(way),-.14+.18*sin(way),.35);
-      float len=(.25+1.1*beat((k*5)%12)*hash21(vec2(f*7.,no)))*(1.-.7*giant.x);
+      float len=(.25+1.1*beat((k*5)%12)*hash21(vec2(f*7.,no)))*(1.-.7*giant.x)*(1.-.65*bolt.x);
+      // Charging, they crowd into a crown on top of the two balls.
+      if(bolt.x>0.){
+        way=mix(way,mix(.35,2.8,hash21(vec2(no,f*3.))),bolt.x);
+        from=mix(from,vec3(side*stage_.x+.22*cos(way),.12+.12*sin(way),.35),bolt.x);
+        len=mix(len,.3+.22*hash21(vec2(f*7.,no)),bolt.x);
+      }
       a=from;b=from;
       float angle=way;
       for(int i=0;i<=j;i++){
@@ -659,6 +716,20 @@ function lightning(w) {
       float t=float(j)/${links}.;
       core_=.011*(1.-.6*t);wide=.14;warm_=1.;
       power=stage_.z*(1.-t)*(.35+beat((k*5)%12))*step(.3,hash21(vec2(no,f*11.)));
+      power=mix(power,1.-t,bolt.x);
+      if(bolt.y>0.){
+        warm_=0.;
+        if(mark.x>.5){
+          // For the greatest moment a second arch closes the ring below.
+          if(k<4){
+            float i=float(k*${links}+j);
+            a=trunk(i/36.);b=trunk((i+1.)/36.);
+            a.y=.45-(a.y-.25)*.82;b.y=.45-(b.y-.25)*.82;
+            core_=.026;wide=.34;
+            power=bolt.y*1.2*step(min(i,35.-i)/36.,bolt.w*5.);
+          }else{bough(float(k)+10.,j,a,b,power);wide=.18;}
+        }else{bough(float(k)+10.,j,a,b,power);wide=.18;}
+      }
     }else{
       // Forks that find nothing to strike and go out.
       int n=idx-${parts + 3 * stray},k=n/${links},j=n%${links};
@@ -676,14 +747,26 @@ function lightning(w) {
       }
       float t=float(j)/${links}.;
       core_=.0085*(1.-.6*t);wide=.1;
-      power=root.w*(1.-t)*(.3+.9*beat(k%12))*step(.25,hash21(vec2(beatNo,f*5.)));
+      power=root.w*(1.-t)*(.3+.9*beat(k%12))*step(.25,hash21(vec2(beatNo,f*5.)))*max(0.,hum);
+      if(bolt.y>0.){
+        warm_=0.;
+        if(k<4){
+          // The great bolt, which grows in from its ends.
+          float i=float(k*${links}+j);
+          // The two trees do not touch.
+          a=trunk(i/36.);b=trunk((i+1.-step(abs(i-17.),.5)*.04)/36.);
+          float from=bolt.z<1.5?min(i,35.-i)/36.:i/72.;
+          core_=.03*(1.+.35*mark.x);wide=.46;
+          power=bolt.y*1.25*step(from,bolt.w*5.);
+        }else{bough(f-4.,j,a,b,power);wide=.22;}
+      }
     }
     warm_=max(warm_,smoothstep(1.5,.25,stage_.x-abs(a.x))*.9);
     alpha=power;
     lay(a,b,wide,uv,p);
   `,
     {
-      code: stroke + 'uniform highp sampler2D wireAt;uniform vec4 spot,giant,stage_;',
+      code: stroke + 'uniform highp sampler2D wireAt;uniform vec4 spot,giant,stage_,bolt,mark;' + great_,
       fragmentCode: glowing,
       order: 4,
       material: brightest,
@@ -698,6 +781,44 @@ function lightning(w) {
     { code: 'uniform vec4 spot;', order: 5 },
   );
 }
+
+// The one great bolt: an arch from coil to coil, two trunks that climb to meet
+// under the roof, or a stroke that comes down on the cat's back.
+const great_ = /* glsl */ `
+  vec3 trunk(float t){
+    float S=stage_.x,H=2.05+.45*mark.x+.12*mark.y;
+    vec3 p;
+    if(bolt.z<.5)p=vec3(mix(-S,S,t),.25+H*pow(sin(pi*t),.7),.3);
+    else if(bolt.z<1.5){
+      float up_=2.*min(t,1.-t);
+      // Two trees of light, each from its own ball, that lean in under the roof.
+      p=vec3((t<.5?-1.:1.)*mix(S,S*.4,up_*up_),.25+(H+.95)*up_,.3);
+    }else p=mix(vec3(mark.z*.3-.4,4.3,.3),vec3(mark.z,mark.w+.55,.3),t);
+    vec2 rough_=vec2(noise(vec2(t*13.,5.*clock)),noise(vec2(t*15.+9.,4.*clock)))-.5;
+    vec2 fine=vec2(noise(vec2(t*41.,8.*clock)),noise(vec2(t*47.+3.,7.*clock)))-.5;
+    p.xy+=(rough_*.42+fine*.16)*sin(pi*t);
+    return p;
+  }
+  // A branch of it, k of twenty: it forks away and crackles.
+  void bough(float k,int j,out vec3 a,out vec3 b,out float power){
+    float t0=fract(k*.618+.08)*.84+.08,way;
+    vec3 root=trunk(t0);
+    if(bolt.z<.5)way=atan(root.y+.3,root.x*.7)+1.1*(hash21(vec2(k,5.))-.5);
+    else if(bolt.z<1.5)way=1.571+(mod(k,2.)<1.?1.:-1.)*(.6+.8*hash21(vec2(k,5.)));
+    else way=-1.571+(mod(k,2.)<1.?1.:-1.)*(.5+.9*hash21(vec2(k,5.)));
+    float len=(.35+.8*hash21(vec2(k,11.)))*(1.+.4*mark.x+.2*mark.y)*smoothstep(.04,.45,bolt.w);
+    a=root;b=root;
+    float angle=way;
+    for(int i=0;i<=j;i++){
+      angle+=1.35*(hash21(vec2(float(i)*3.1+floor(clock*7.+k*.37),k*7.))-.5);
+      a=b;
+      b+=vec3(cos(angle),sin(angle),0.)*len/9.;
+    }
+    float t=float(j)/9.;
+    core_=.015*(1.-.6*t);
+    power=bolt.y*(1.-.75*t)*step(k,11.+4.*mark.y+8.*mark.x);
+  }
+`;
 
 function sparks(w) {
   scatter(
