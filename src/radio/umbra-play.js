@@ -60,7 +60,7 @@ export function shadowPlay(w, far, omen, calm) {
     hits = w.foresight.struck;
   // The passages that once brought the dragon out.
   const lairs = new Set();
-  const coil = { gather: 0, open: 0, breath: 0, tremble: 0, hush: 0, times: 0 };
+  const coil = { gather: 0, open: 0, breath: 0, tremble: 0, strain: 0, hush: 0, times: 0 };
 
   const begin = (tale) => ({ tale, began: clock, came: {} });
   const stage = (o, t) => ({
@@ -135,7 +135,7 @@ export function shadowPlay(w, far, omen, calm) {
     if (f.times === 0 && f.until < Infinity) lairs.delete(f.theme);
     const hush = Math.max(ebb, still);
     coil.hush = hush;
-    coil.breath += dt * (1 - hush) * (1.5 + 5 * coil.gather);
+    coil.breath += dt * (1 - hush) * (1.5 + 5 * coil.gather + 9 * coil.strain);
     if (held) {
       if (struck) {
         coil.times = held.times;
@@ -154,11 +154,14 @@ export function shadowPlay(w, far, omen, calm) {
         // The eyes open late, or at once to stare when the song holds its breath.
         const stare = Math.max(smooth(0.6, 0.78, p), smooth(0.3, 0.8, hush) * smooth(0.2, 0.4, p));
         coil.open += (stare - coil.open) * near;
-        coil.tremble = calm ? 0 : 0.022 * smooth(0.65, 1, p) * (1 - hush);
+        // The last two seconds build all the way to the stroke, so nothing holds still.
+        const late = clamp(1 - until / 2) ** 1.5;
+        coil.strain += (late - coil.strain) * -Math.expm1(-14 * dt);
+        coil.tremble = calm ? 0 : (0.022 * smooth(0.65, 1, p) + 0.022 * coil.strain) * (1 - hush);
       }
     } else if (until < horizon && until > 1.8 && !change) {
       held = { back: act.tale, theme: f.theme, times: f.times, pick: f.pick('umbra', reveals.length) };
-      coil.gather = coil.open = coil.tremble = 0;
+      coil.gather = coil.open = coil.tremble = coil.strain = 0;
       turnTo(curled, 'gather', Math.min(2.6, until - 0.7));
     }
   };
