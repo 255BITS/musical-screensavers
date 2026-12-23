@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { world, uniform, color, shader, billboards, additive, noCull } from '../world.js';
-import { random, clamp, TAU } from '../random.js';
+import { random, clamp, mix, TAU } from '../random.js';
 import { Movement } from '../holidays/direction.js';
 import { noiseGLSL, accents } from '../shaders.js';
 import { fieldsGLSL } from '../neural.js';
@@ -37,6 +37,10 @@ export function studio(models, seed, name, options = {}) {
   w.exposure = options.exposure ?? 0.97;
   for (const key of controls) u[key] = uniform(motion.response[key]);
   u.glintHit = uniform(new T.Vector4());
+  u.foretold = uniform(new T.Vector4());
+  u.manner = uniform(new T.Vector4());
+  let warp = 0,
+    warped = 0;
   Object.assign(u, {
     field1: u[a + 'Row'],
     field2: u[b + 'Row'],
@@ -71,6 +75,10 @@ export function studio(models, seed, name, options = {}) {
     motion.capture();
     meter.step(dt, air);
     action.step(dt, air);
+    // Held breath: the whole set slows down, and catches up on the stroke.
+    const [gather, release] = w.foresight.signal;
+    warped = warp;
+    if (!w.foresight.calm) warp += motion.rate * dt * (0.75 * release - 0.6 * Math.min(1, gather));
   });
   w.updates.push((_, fraction) => {
     motion.read(fraction);
@@ -81,7 +89,7 @@ export function studio(models, seed, name, options = {}) {
     // palette each time, so a sustained chord cannot accumulate exposure.
     if (pigment)
       for (let i = 0; i < 3; i++) {
-        const wash = 0.092 * tideIn[i] + 0.117 * tideOut[(i + 1) % 3];
+        const wash = 0.092 * tideIn[i] + 0.117 * tideOut[(i + 1) % 3] + w.foresight.manner[3];
         const neighbor = (i + (wash > 0 ? 1 : 2)) % 3;
         u.dye.value[i].copy(pigment[i]).lerp(pigment[neighbor], Math.abs(wash));
       }
@@ -93,14 +101,19 @@ export function studio(models, seed, name, options = {}) {
     u.lens.value.fromArray(v, 4);
     u.tone.value.set(motion.low, motion.mid, motion.high, motion.drive);
     u.lift.value = motion.lift;
-    u.swift.value = w.time = motion.time;
+    // Reduced motion keeps the timing and a third of the size.
+    const { signal, manner, calm } = w.foresight;
+    u.foretold.value.fromArray(signal).multiplyScalar(calm ? 0.3 : 1);
+    u.manner.value.fromArray(manner).multiplyScalar(calm ? 0.3 : 1);
+    u.swift.value = w.time = motion.time + mix(warped, warp, fraction);
     u.travel.value = motion.travel;
     u.pitch.value = motion.centroid;
   });
   w.view = (eye, at, fov = 41, fit = 1.27) => {
     const expand = Math.max(1, fit / w.camera.aspect);
     const angle = (720 / TAU) * Math.atan(expand * Math.tan((fov * TAU) / 720));
-    w.look(eye, at, clamp(angle, 16, 97));
+    const { x: gather, w: glow } = u.foretold.value;
+    w.look(eye, at, clamp(angle * (1 - 0.055 * gather + 0.05 * glow), 16, 97));
     w.focus = w.camera.position.distanceTo(new T.Vector3(...at));
     w.aperture = 0;
   };
@@ -148,13 +161,15 @@ uniform float lightBands[12];
 // Legato follows the moving weight of a phrase. Spark keeps the initial
 // attack for small highlights even as a larger surface catches up.
 uniform vec4 mass,lean,glintHit,tideIn,tideOut;
+// See foresight.js. gather, release, familiar, afterglow / coil, hush, reach, tinge
+uniform vec4 foretold,manner;
 uniform vec3 dye[3];
 const float pi=3.14159265359,tau=6.28318530718;
 mat2 turn(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
 // Tension in a resonating body. The strongest voice drives its own
 // axis and puts a smaller load on the others, even between strokes.
 // Motion has already blended the short attack with the slower mass.
-vec3 strain(){return .44*punch.xyz+.18*(punch.yzx+punch.zxy)+.2*punch.www;}
+vec3 strain(){return .44*punch.xyz+.18*(punch.yzx+punch.zxy)+.2*punch.www+vec3(.3*foretold.y-.12*foretold.x);}
 float beat(int n){return spectrum[n%12];}
 float lightBand(int n){return lightBands[n%12];}
 vec3 ramp(float x,float weight){

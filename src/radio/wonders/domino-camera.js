@@ -81,7 +81,25 @@ export function shots({ run, hand: h, still, trait, pose }) {
       }),
     high: ({ u }) =>
       u > 0.55 ? above() : goal([30 * h, 34, 74], [0, 0, 6], { fov: 34, half: 70, weight: 2.1 }),
-    slam: ({ since }) => {
+    // Along the edge of the waiting field, before a great moment: the tower
+    // leans across the picture, not towards the lens.
+    brink: ({ left }) => {
+      const u = smooth(4, 0.3, left);
+      return goal([mix(41, 36, u) * h, mix(13, 7.5, u), mix(-22, -31, u)], [tower.x + 1 * h, mix(4, 6, u), -45.5], {
+        fov: 41,
+        focus: [tower.x + 6 * h, 4, -44],
+        open: 0.006,
+        half: 46,
+        center: [4 * h, -36],
+        weight: mix(1.9, 2.8, u),
+      });
+    },
+    slam: ({ since, burst }) => {
+      // Up at once, for the picture runs out from under the tower.
+      if (burst && since > 0.08)
+        return since > 0.8
+          ? above()
+          : goal([31 * h, 27, -8], [3 * h, 0, -29], { fov: 41, half: 60, center: [0, -20], weight: 4.4 });
       if (since > 1.6) return above();
       const kick = Math.exp(-5 * since) * sin(38 * since) * (still ? 0 : 1);
       return goal([27 * h, 6.4, -23], [tower.x + 1 * h, 4 + 1.4 * kick, -46], {
@@ -160,12 +178,15 @@ export function shots({ run, hand: h, still, trait, pose }) {
       const b = game.beats.now - game.from;
       const u = game.now ? clamp(b / game.beatsOf) : 0;
       let name = game.now?.shot ?? 'carpet';
-      if (game.hunt) name = 'above';
+      if (game.wait) name = 'brink';
+      if (game.hunt || (still && game.now?.burst && !game.wait)) name = 'above';
       const calm = still && name !== 'above';
       const { v, weight } = (calm ? list.high : list[name])({
-        u,
+        u: game.wait ? 0 : u,
         b: game.runBeat,
         since: game.slammed,
+        burst: game.now?.burst,
+        left: game.wait?.left,
         spot: game.where(),
       });
       last.set(now);

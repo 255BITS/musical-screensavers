@@ -1,3 +1,4 @@
+import { horizon, resting } from './foresight.js';
 import * as T from 'three';
 import { uniform } from '../world.js';
 import { clamp } from '../random.js';
@@ -139,7 +140,11 @@ export function omens(w, { rest = 26, first = 9, rise = 1.6, hold = 6.5, fall = 
       // The longer the wait, the smaller the peak it takes.
       const gate = 0.34 * clamp(1.6 - (quiet - rest) / 14);
       if (forced === false || !ready()) return;
-      if (forced ? quiet > 0 : quiet > rest && hit - bed > gate) {
+      // Known in time: begin so that it is complete as the moment comes.
+      const { until, force: size } = w.foresight ?? resting,
+        seen = !forced && until < horizon && size > 0.7;
+      if (seen && until > rise) return;
+      if ((seen && quiet > rest - 6) || (forced ? quiet > 0 : quiet > rest && hit - bed > gate)) {
         age = 0;
         count++;
         force = clamp(0.4 + hit);

@@ -25,6 +25,12 @@ const evenings = [
     ['part', 4],
   ],
 ];
+// What the ball of all fish can burst into: evening, act, second of the act.
+const pictures = [
+  [0, 4, 3.7],
+  [1, 2, 3.1],
+  [0, 7, 3.4],
+];
 const { sin, cos, exp, PI, max, min } = Math;
 export const GIANT = 0,
   SHARK = 1,
@@ -86,6 +92,12 @@ export class Tale {
         flown: 0,
         climb: 0,
         beat: 9,
+        ball: 0,
+        wound: 0,
+        spun: 0,
+        burst: 0,
+        heave: 0,
+        grown: 0,
       },
       man: { scare: 0, haul: 0, hat: 0, wave: 0, bent: 0, worm: 1, hook: 0.6, ...rest, pop: 0 },
     };
@@ -99,6 +111,10 @@ export class Tale {
     this.jolt = 9;
     this.gaze = 'hook';
     this.splashes = 0;
+    this.struck = null;
+    this.grown = this.force = 0;
+    this.turn = Math.floor(this.phase / 2);
+    this.drawn = new Map(); // Which picture came out of which moment
     // Place, age and strength of the last three splashes.
     this.swash = [0, 1, 2].map(() => ({ x: 0, y: 9, z: 0 }));
   }
@@ -108,7 +124,7 @@ export class Tale {
   // When the rare event may begin.
   get idle() {
     const { name, age } = this;
-    return name === 'calm' || name === 'part' || (name === 'carry' && age > 11);
+    return !this.now.state.ball && (name === 'calm' || name === 'part' || (name === 'carry' && age > 11));
   }
   splash(x, strong) {
     Object.assign(this.swash[this.splashes++ % 3], { x, y: 0, z: strong });
@@ -130,7 +146,7 @@ export class Tale {
   at(second, dt) {
     return this.passed(this.age, second, dt);
   }
-  step(dt, air, since) {
+  step(dt, air, since, foresight) {
     const { now, last } = this;
     for (const name of Object.keys(now)) Object.assign(last[name], now[name]);
     dt *= this.still ? 0.7 : 1;
@@ -145,8 +161,10 @@ export class Tale {
     this.jolt += dt;
     now.man.pop = exp(-5 * this.jolt) * sin(15 * this.jolt);
     this.gaze = 'hook';
+    const soon = this.foresee(foresight, dt, since >= 0);
     const long = evenings[this.evening][this.act][1];
     if (since >= 0) this.breach(since * (this.still ? 0.7 : 1), dt);
+    else if (soon) this.gather(foresight.until, dt);
     else {
       if (this.age > long + 0.8 || (this.age > long && air.justBeat)) {
         this.age = 0;
@@ -162,11 +180,97 @@ export class Tale {
       }
       s.climb = max(0, s.climb - dt / 3);
       this[this.name](this.age, dt);
+      // The burst lifts his hat.
+      if (s.burst && s.burst < 0.9) now.man.hat = 0.6 * this.force * sin((PI * s.burst) / 0.9);
     }
     now.giant.stroke += dt * (2.4 + 5 * s.rush);
     now.shark.stroke += dt * (2.4 + 5 * s.rush);
     now.whale.stroke += dt * 1.5;
     s.drift += dt * (0.12 + s.rush);
+  }
+  // The ball itself: it fills, winds up and bursts into the next picture.
+  foresee(f, dt, busy) {
+    const s = this.now.state;
+    this.struck ??= f.struck;
+    const hit = f.struck !== this.struck && !busy && !this.still && s.ball > 0.6;
+    this.struck = f.struck;
+    if (hit) this.strike(f);
+    else if (s.burst) s.burst += dt;
+    const near = !busy && !s.burst && f.until < 5.4,
+      loose = ['calm', 'bite', 'part'].includes(this.name) && !s.gold && !s.worm && !s.whale;
+    // Calm viewers only see the shoal draw together a little.
+    const want = !near || (this.still && !loose) ? 0 : this.still ? 0.3 : 1;
+    if (!s.burst) this.slide('ball', want, want ? dt / 2.2 : dt);
+    else if (s.burst > 0.22) this.slide('ball', 0, dt / 1.1);
+    const wound = near ? s.ball * (this.still ? 0.3 : 1) * smooth(4, 0.1, f.until) : 0;
+    if (!s.burst) s.wound += (wound - s.wound) * (1 - exp(-(near ? 14 : 3) * dt));
+    s.spun += dt * s.ball * (0.5 + 2.9 * s.wound ** 2) * (s.burst ? exp(-3 * s.burst) : 1);
+    // It draws the sea down, and throws it up.
+    const b = s.burst;
+    s.heave = b
+      ? mix(
+          -0.5 * s.wound,
+          0.75 * this.force * exp(-2.6 * b) * cos(3.4 * b) * smooth(1.6, 1.1, b),
+          smooth(0, 0.12, b),
+        )
+      : -0.5 * s.wound;
+    // Its size is for this one visit.
+    if (busy || this.name === 'calm') this.grown = 0;
+    s.grown += (this.grown - s.grown) * (1 - exp(-1.5 * dt));
+    // Nobody is in the ball any more, so it unwinds unseen.
+    if (!s.ball && b > 1.6)
+      s.burst = this.last.state.burst = s.heave = s.wound = this.last.state.wound = 0;
+    if (!s.ball) s.spun = this.last.state.spun = 0;
+    return near && !this.still;
+  }
+  // Everybody lets go of the last picture. He looks over the rail at them, and
+  // then at us.
+  gather(until, dt) {
+    const s = this.now.state;
+    this.act = this.age = 0;
+    for (const key of ['gold', 'worm', 'whale', 'meet', 'eye', 'nose', 'spout', 'nod', 'lift'])
+      this.slide(key, 0, dt);
+    this.slide('apart', 2, dt * 1.2);
+    // Unseen by now. From here they would go off to make the gray shark.
+    if (s.apart > 1.95) this.now.shark.x = this.last.shark.x = -17;
+    s.rush += (0.05 - s.rush) * dt * 2;
+    const over = smooth(3.4, 2.6, until) * smooth(0.7, 1.1, until);
+    this.gaze = until < 0.9 ? 'us' : 'meet';
+    this.mood(
+      { scare: 0, haul: 0, wave: 0, bent: 0, hook: 0.3, peer: over, jaw: 0.4 * over, lids: until < 0.9 ? 0 : 0.2 },
+      dt,
+      6,
+    );
+    this.now.man.hat = 0;
+    this.slide('worm', 1, dt, 'man');
+    this.view(mix(12, 11.6, smooth(3, 0.3, until)), 0, 1.55, dt, 2.2);
+  }
+  // A passage that comes back brings its own picture back, a size larger.
+  strike({ theme, force }) {
+    const { now, last } = this,
+      s = now.state;
+    let next = theme && this.drawn.get(theme);
+    if (next) next.times++;
+    else {
+      next = { picture: pictures[this.turn++ % pictures.length], times: 0 };
+      if (this.drawn.size > 200) this.drawn.clear();
+      if (theme) this.drawn.set(theme, next);
+    }
+    [this.evening, this.act, this.age] = next.picture;
+    this.grown = min(0.3, 0.15 * next.times);
+    this.force = force;
+    s.burst = 1e-3;
+    const place = (name, to) => {
+      Object.assign(now[name], { pitch: 0, roll: 0, gape: 0, bend: 0, z: -1.1, ...to });
+      Object.assign(last[name], now[name]);
+      for (const key in this.rate[name]) this.rate[name][key] = 0;
+    };
+    if (this.name === 'rival') {
+      place('shark', { x: -4.3, y: 0.2, yaw: 0 });
+      place('giant', { x: 4.3, y: 0.2, yaw: PI });
+    } else place('whale', { x: -0.35, y: -0.6, z: -0.1, yaw: 0 });
+    this.splash(0, 0.9 * force);
+    this.jump();
   }
   // How far off we are, what we look at, how far below or above it we stand,
   // and how far round to the side of his face.
@@ -280,7 +384,9 @@ export class Tale {
   }
   rival(age, dt) {
     const s = this.now.state;
-    s.apart = 0;
+    this.slide('apart', 0, dt * 1.8);
+    this.slide('gold', 1.6, dt * 1.5);
+    this.slide('eye', 1, dt * 1.5);
     const open = smooth(3.7, 4.3, age) * (0.45 + 0.6 * exp(-3 * this.snap));
     if (age < dt * 1.5) {
       Object.assign(this.now.shark, { x: -16, yaw: 0, y: prowling, gape: 0, bend: 0 });
@@ -377,7 +483,7 @@ export class Tale {
       Object.assign(whale, { x: -0.6, y: -0.6, z: -0.1, yaw: 0, pitch: 0, roll: 0 });
       Object.assign(this.last.whale, whale);
     }
-    this.slide('whale', age < 11.6 ? 1.5 : 0, dt / 2.3);
+    this.slide('whale', age < 11.6 ? 1.5 : 0, s.burst ? dt * 1.4 : dt / 2.3);
     if (age > 1) this.slide('meet', 0, dt / 1.8);
     // Up under the keel, a ride, and gently down again.
     const up = smooth(2.6, 5.2, age) * (1 - smooth(10, 12, age));
@@ -417,7 +523,7 @@ export class Tale {
     );
     this.now.man.hat = 0.5 * merry * max(0, sin(4 * age));
     // It comes up at us from the deep, and then we sail beside it.
-    if (age < 3.7) this.view(8, 0, 2, dt, 1.8, -6.2);
+    if (age < 3.7 && !s.burst) this.view(8, 0, 2, dt, 1.8, -6.2);
     else this.view(mix(13.4, 11.8, smooth(6, 9, age)), 0.2, 2.7, dt, 1.5, mix(1.6, 2.7, up), 0.3);
   }
   part(age, dt) {
@@ -432,8 +538,8 @@ export class Tale {
   }
   monster(age, dt) {
     const s = this.now.state;
-    this.slide('worm', age < 12.6 ? 1.5 : 0, dt / 2.4);
-    this.slide('lift', age > 1.6 && age < 11.6 ? 1 : 0, dt / 3);
+    this.slide('worm', age < 12.6 ? 1.5 : 0, s.burst ? dt * 1.4 : dt / 2.4);
+    this.slide('lift', age > 1.6 && age < 11.6 ? 1 : 0, s.burst ? dt : dt / 3);
     if (age > 1.2) {
       this.slide('nose', 0, dt / 0.8);
       this.slide('eye', age < 12 ? 1 : 0, dt / 1.6);
@@ -563,6 +669,7 @@ export class Tale {
     const { now, last, out } = this;
     for (const name of Object.keys(now))
       for (const key in now[name]) out[name][key] = mix(last[name][key], now[name][key], fraction);
+    for (const name of ['giant', 'shark', 'whale']) out[name].size *= 1 + out.state.grown;
     out.state.beat = last.state.beat > now.state.beat ? now.state.beat : out.state.beat;
     return out;
   }
@@ -583,20 +690,20 @@ const bones = [
   [4.6, -4.35],
   [2.6, -3.6],
 ];
-export function spineOf(out, girths, hand, t, { lift, nod }) {
+export function spineOf(out, girths, hand, t, { lift, nod, grown }) {
   const up = lift * lift * (3 - 2 * lift);
   bones.forEach(([x, y], i) => {
     const neck = clamp((6 - i) / 4),
       front = i < 3 ? 1 : 0;
     out[i].set(
-      hand * (x + 0.1 * sin(0.9 * t - 0.6 * i) + 0.35 * nod * neck * -1),
+      hand * (x * (1 + 0.5 * grown) + 0.1 * sin(0.9 * t - 0.6 * i) + 0.35 * nod * neck * -1),
       SEA +
-        y * mix(1, 0.45, (1 - up) * neck) -
+        y * (1 + grown) * mix(1, 0.45, (1 - up) * neck) -
         (1 - up) * (0.9 + 2.9 * neck) +
         0.09 * sin(1.1 * t - 0.8 * i) -
         0.55 * nod * front * (1 - 0.3 * i),
       -0.35,
-      girths[i] * 1.12,
+      girths[i] * 1.12 * (1 + grown),
     );
   });
 }
