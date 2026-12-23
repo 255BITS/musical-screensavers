@@ -67,7 +67,8 @@ export function water(w, flat) {
     fragmentCode: `${light}${air}
       uniform sampler2D mirrorImage;
       uniform vec2 frame;
-      uniform vec4 drops_[${drops}];`,
+      uniform vec4 drops_[${drops}],bud_;
+      uniform float rings_;`,
     fragment: /* glsl */ `
       vec3 to=at-cameraPosition;
       float far=length(to);
@@ -110,6 +111,12 @@ export function water(w, flat) {
       c+=vec3(.7,.8,1.)*.5*pow(sat(dot(reflect(ray,n),moonAt)),160.);
       c+=lamp*.25*pow(sat(dot(reflect(ray,normalize(vec3(-slope.x*2.,1.,-slope.y*2.))),normalize(flame-at))),24.);
       c+=(lamp*.2+vec3(.05,.07,.1))*max(0.,crest_)*1.6;
+      // The flower flies open and its light runs out over the water.
+      if(bud_.w>0.){
+        float ring_=0.;
+        for(int i=0;i<3;i++)if(float(i)<rings_)ring_+=exp(-sq((d-bud_.z+1.7*float(i))*2.6));
+        c+=warm*ring_*bud_.w*(.3+.5*net);
+      }
       gl_FragColor=vec4(mist(max(c,0.),at),1.);
     `,
   });
@@ -252,9 +259,9 @@ function whites(w) {
     alpha=ring;
   `,
     {
-      code: `uniform vec4 white_[${others}];
+      code: `uniform vec4 white_[${others}],bud_;
       vec3 white(vec4 l,float ring,float a,float s,float h){
-        float open=l.w,bend=mix(-.55,.7-.7*ring,open),from=mix(1.5,.2+1.*ring,open);
+        float open=mix(l.w*(1.-bud_.x),1.3,min(1.,bud_.y)),bend=mix(-.55,.7-.7*ring,open),from=mix(1.5,.2+1.*ring,open);
         float w_=.46*(1.-.25*ring)*pow(max(0.,sin(pi*pow(s,1.1))),.8),x=(h-.5)*2.*w_;
         vec2 c=1.9*(1.-.3*ring)*vec2(sin(from+bend*s+.001)-sin(from),cos(from)-cos(from+bend*s+.001))/(bend+.001);
         float t=from+bend*s;

@@ -47,10 +47,59 @@ const frame = new T.Matrix4(),
   goal = new T.Quaternion(),
   euler = new T.Euler();
 
+// Before a great moment the lily shuts into a bud and leans; on the stroke it
+// flies open flat, from the middle, or round and round, or every other petal.
+export class Bud {
+  constructor() {
+    this.shut = this.weight = this.power = this.was = 0;
+    this.age = 9;
+    this.times = this.kind = this.struck = 0;
+    this.grand = this.seen = false;
+  }
+  step(dt, f, rare) {
+    this.was = this.shut;
+    this.age += dt;
+    if (f.struck !== this.struck) {
+      this.struck = f.struck;
+      // Only what had begun to shut can fly open.
+      if (this.shut > 0.2) {
+        this.age = 0;
+        this.power = Math.min(1, 1.15 * this.shut);
+        this.way = this.next;
+      }
+      this.seen = false;
+    }
+    let want = 0;
+    if (f.until < 5) {
+      // Seen too late, it only stirs.
+      if (!this.seen) this.weight = smooth(0.8, 2.4, f.until);
+      this.seen = true;
+      this.next = [f.pick('garden', 3), f.times, f.grand];
+      want = this.weight * smooth(5, 1.5, f.until);
+    } else this.seen = false;
+    // In a silence it holds its breath, half shut.
+    want = Math.max(want, 0.55 * f.pause[0], 0.7 * f.pause[1], 0.08 * f.pause[3]);
+    if (rare) want = 0;
+    const down = this.age < 0.4 ? 9 : 0.9;
+    this.shut += clamp(want - this.shut, -down * dt, 1.3 * dt);
+  }
+  // How far the petal at this seat and ring is flung open.
+  flung(stay, ring) {
+    if (this.age > 7 || !this.way) return 0;
+    const [kind, times] = this.way;
+    const late = kind === 1 ? 0.06 * stay : kind === 2 ? 0.3 * (stay % 2) : 0;
+    const a = this.age - late - 0.16 * (1 - ring);
+    if (a <= 0) return 0;
+    const hold = 2.2 + 0.7 * Math.min(2, times);
+    return this.power * smooth(0, 0.14, a) * (1 - smooth(hold, hold + 2.4, a)) * (1 + 0.22 * Math.exp(-2.2 * a) * Math.sin(10 * a));
+  }
+}
+
 export class Flight {
   constructor(tale, rng, sample, moon) {
     this.tale = tale;
     this.moon = moon;
+    this.bud = new Bud();
     this.young = Array.from({ length: 2 * brood }, () => new T.Vector4());
     this.fed = this.dip = this.swell = 0;
     this.birds = Array.from({ length: flock + 1 }, (_, i) => {
@@ -277,6 +326,19 @@ export class Flight {
         continue;
       }
       const want = this.plan(b, now, camera, side);
+      // Those who are out gather round the bud, and are blown back when it opens.
+      const { shut } = this.bud,
+        blown = this.bud.flung(0, 1);
+      if (!want.home && !want.tip && !rare && shut + blown > 0) {
+        const [x, y, z] = want.at,
+          a = atan2(z, x),
+          near = 0.7 * shut;
+        want.at = [
+          mix(x, 2.8 * cos(a), near) * (1 + 0.45 * blown),
+          mix(y, 3.1 + 0.4 * sin(b.i), near) + 0.5 * blown,
+          mix(z, 2.8 * sin(a), near) * (1 + 0.45 * blown),
+        ];
+      }
       if (want.tip) {
         // Bring the end of the beak there, not the middle of the bird.
         const l = 1.03 * b.size,
@@ -343,7 +405,7 @@ export class Flight {
         nod = mix(was.nod, b.nod, f);
       // A petal: an arc, steeper toward the heart.
       const stay = i % each;
-      const fold =
+      let fold =
         mix(
           mix(0.1, 1.32, ring ** 0.85) + (1 - open) * (1.05 - 0.75 * ring),
           mix(-0.04, 0.4, ring) + 0.06 * (stay % 2),
@@ -352,9 +414,20 @@ export class Flight {
         0.025 * sin(0.6 * clock - 2 * ring + stay) +
         0.045 * beats[(stay + 2) % 12] +
         0.32 * lift;
-      const bend =
+      let bend =
         mix(mix(0.95, -0.3, ring), 0.5 - 0.2 * ring, spread) + 0.45 * (1 - open) + 0.25 * lift * (1 - k);
-      const long = 2.35 * b.big * mix(1.12, 0.6, ring);
+      let long = 2.35 * b.big * mix(1.12, 0.6, ring);
+      if (!guest) {
+        const shut = mix(this.bud.was, this.bud.shut, f),
+          open_ = this.bud.flung(stay, ring);
+        fold = mix(fold, mix(0.5, 1.45, ring), shut);
+        bend = mix(bend, mix(1.45, 0.35, ring), shut);
+        // The whole bud tips to one side of the picture.
+        fold -= 0.4 * shut * cos(seat - az - PI / 2);
+        fold = mix(fold, mix(-0.12, 0.62, ring), open_);
+        bend = mix(bend, mix(0.12, -0.25, ring), open_);
+        long *= 1 + 0.3 * shut + 0.16 * open_;
+      }
       const show = mix(was.show, b.show, f),
         size = mix(b.size, b.aloft, show);
       const length = mix(long, 1.9 * size, k),
@@ -377,7 +450,8 @@ export class Flight {
       }
       const yaw = seat + wrap(was.yaw + wrap(b.yaw - was.yaw) * f - seat) * smooth(0.1, 0.5, t);
       // It slips out of its row before it lets go.
-      const slip = 0.12 + (i < each || guest ? 1.25 : 0.3) * smooth(0.2, 0.62, t);
+      const slip =
+        0.12 + (i < each || guest ? 1.25 : 0.3) * smooth(0.2, 0.62, t) + 0.25 * spread * mix(this.bud.was, this.bud.shut, f);
       const root = [
         slip * cos(seat),
         -0.78 + 0.3 * ring * (1 - 0.6 * spread) + 0.3 * smooth(0.2, 0.62, t),
