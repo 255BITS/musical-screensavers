@@ -115,6 +115,7 @@ const fragment = (stage, body) => /* glsl */ `
   uniform vec4 whirl;
   uniform vec3 hole;
   uniform vec2 whole,coil,slide,rim;
+  uniform vec3 tense;
   uniform float pixel,whirling;
   varying vec2 xy;
   ${kitGLSL}
@@ -141,6 +142,12 @@ const fragment = (stage, body) => /* glsl */ `
     if(length(p)>rim.x||length(p-hole.xy)<hole.z-2.*f)discard;
     if(rim.y>0.?ray>rim.y:ray<-rim.y)discard;
     vec4 c=level(p,v,f,f/pixel);
+    if(tense.x>0.){
+      // Rings run inwards to the vanishing point while the edges close in.
+      float d=fract(1.4*log(max(length(z),.02))+1.3*tense.y)-.5;
+      c.rgb=(c.rgb+vec3(.13,.14,.2)*tense.x*exp(-140.*d*d)*c.a*smoothstep(1.,.35,length(z)))*(1.-.5*tense.x*smoothstep(.3,1.5,length(z)));
+    }
+    if(tense.z>0.)c.rgb*=1.-.72*tense.z;
     gl_FragColor=vec4(max(c.rgb,vec3(0.)),sat(c.a));
   }
 `;

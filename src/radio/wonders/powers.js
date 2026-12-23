@@ -2,6 +2,7 @@ import * as T from 'three';
 import { studio } from '../stage.js';
 import { omens } from '../dream.js';
 import { uniform } from '../../world.js';
+import { horizon } from '../foresight.js';
 import { clamp, mix, smooth, wrap, TAU } from '../../random.js';
 import { pane } from './powers-kit.js';
 import { galaxy, star, planet, atom } from './powers-heavens.js';
@@ -103,6 +104,8 @@ export function powers(models, seed) {
     pixel: uniform(1 / 540),
     whirling: uniform(0),
     wide: uniform(new T.Vector2()),
+    // Before a moment: how far the fall holds back, and the rings it draws in.
+    tense: uniform(new T.Vector3()),
   };
   let depth = 0,
     lap = 0;
@@ -147,6 +150,52 @@ export function powers(models, seed) {
       near = Math.min(near, Math.abs(wrap(z - one.from - 0.35 + depth / 2, depth) - depth / 2));
     return 1 - 0.55 * Math.exp(-near * near * 2.4);
   };
+  // Before a great moment the fall stops at the edge of a world and is drawn
+  // back, turning the other way. On the stroke it lets go and drops through
+  // several worlds at once. A passage that returns goes one world farther.
+  let drawn = 0,
+    drawnBefore = 0,
+    fall = null,
+    met = 0,
+    worlds_ = 2,
+    twisted = 0,
+    rush = 0;
+  const gather = (dt) => {
+    const f = w.foresight;
+    if (f.struck !== met) {
+      met = f.struck;
+      if (drawn > 0.3) {
+        // The spots where a world fills the screen, the nearest first.
+        const ahead = worlds
+          .map((one) => wrap(one.from + 0.35 - height, depth))
+          .filter((d) => d > 1.5)
+          .sort((a, b) => a - b);
+        const k = Math.min(ahead.length, worlds_) - 1;
+        fall = { from: height, to: height + ahead[k], age: 0, took: 1.8 + 0.6 * worlds_, held: drawn };
+      }
+    }
+    const was_ = drawn;
+    if (fall) {
+      fall.age += dt;
+      // It leaves at once and takes its time to land.
+      const e = 1 - (1 - clamp(fall.age / fall.took)) ** 2.4;
+      height = mix(fall.from, fall.to, e);
+      drawn = fall.held * (1 - e);
+      if (fall.age >= fall.took) fall = null;
+    } else {
+      const soon = f.until < horizon && omen.value.x <= 0 && (drawn > 0.01 || f.until > 1.8);
+      // It draws back faster and faster, to the very end.
+      const want = soon ? clamp((1 - f.until / horizon) / 0.95) ** 1.35 : 0;
+      if (soon) worlds_ = f.calm ? 1 : (f.grand ? 4 : 2 + f.pick('powers', 2)) + Math.min(1, f.times);
+      drawn += (want - drawn) * -Math.expm1(-dt * (want > drawn ? 7 : 2.5));
+      height -= (f.calm ? 0.6 : 1.9) * (drawn - was_);
+    }
+    // While it drops the light is low, or every world would flash by.
+    const x = fall ? fall.age / fall.took : 1;
+    rush = fall ? smooth(0, 0.08, x) * smooth(1, 0.45, x) : 0;
+    drawnBefore = was_;
+    twisted += dt * drawn;
+  };
   w.simulations.push((dt) => {
     const rare = still.matches ? 0 : omen.value.x;
     const { meter } = w;
@@ -167,7 +216,9 @@ export function powers(models, seed) {
     const aim = (0.27 + 0.3 * meter.drive + (still.matches ? 0 : 0.8 * push)) * pace;
     speed += (aim - speed) * -Math.expm1(-dt * 5);
     before = height;
-    height += speed * dt;
+    gather(dt);
+    // It comes to a stop as it is drawn back, and stands still in a silence.
+    if (!fall) height += speed * dt * (1 - drawn) * (1 - w.foresight.pause[1]);
     if (!rare)
       for (const one of worlds) {
         const log = distance(one, height);
@@ -211,7 +262,9 @@ export function powers(models, seed) {
     const aspect = w.camera.aspect;
     fit = Math.max(1, 1.25 / aspect);
     shared.wide.value.set(aspect * fit, fit);
-    layout(z, 0.35 * v[4] + 0.03 * hand * w.time + 0.16 * pose[4]);
+    const held = mix(drawnBefore, drawn, fraction) * (w.foresight.calm ? 0.3 : 1);
+    shared.tense.value.set(held, twisted, rush);
+    layout(z, 0.35 * v[4] + 0.03 * hand * w.time + 0.16 * pose[4] - 1.2 * hand * held);
     const drift = still.matches ? 0 : 0.05;
     const whirling = rare > 0;
     aim[0] = (aim[0] + drift * Math.sin(0.31 * w.time) + 0.05 * pose[5]) * (1 - rare);
