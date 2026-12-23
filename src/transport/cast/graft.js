@@ -7,10 +7,14 @@ export const strands = 32,
   along = 48,
   across = 16;
 const cues = 8;
+// PGN7: numbers 0-54 weigh fields, the last nine are three colours.
+const inks = 9;
+const unit = (x) => 1 / (1 + Math.exp(-x));
 
 export class Graft {
   constructor(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (view.getUint32(0) === 0x50474e37) return this.crisp(bytes, view);
     const [h, n, z, c, m, a, b] = Array.from({ length: 7 }, (_, i) => view.getUint16(4 + 2 * i, true));
     const tiles = (m + 1) * a * b * 1.5;
     const floats = m + 1 + n * z + h * (z + c + 1) + h * (h + 1) + m * (h + 1);
@@ -43,11 +47,61 @@ export class Graft {
       this.light[k] = ((sum / (a * b)) * this.scale[k]) / 127;
     }
   }
+  // PGN7 (training/strands.py) can paint an edge. Its patterns blend into four
+  // smooth fields: three choose between three colours, the fourth is shading.
+  crisp(bytes, view) {
+    const [h, n, z, c, m, a, b, fine] = Array.from({ length: 8 }, (_, i) => view.getUint16(4 + 2 * i, true));
+    const wide = z + (fine ? 5 * c : c),
+      tiles = (m - inks) * a * b * 4,
+      floats = m - inks + n * z + h * (wide + 1) + h * (h + 1) + m * (h + 1);
+    const whole = (a === along && b === across) || (2 * a === along && 2 * b === across);
+    if (c !== cues || !whole || fine > 1 || m % 4 || m <= inks || m > 128 || h > 128) throw Error('Invalid PGN7 graft');
+    if (bytes.length !== 20 + 4 * floats + tiles) throw Error('Invalid PGN7 length');
+    const v = new Float32Array(bytes.slice(20, 20 + 4 * floats).buffer);
+    if (!v.every(Number.isFinite)) throw Error('Invalid PGN7 weights');
+    const fields = m - inks;
+    Object.assign(this, { h, n, z, m, fields, fine, rows: a, columns: b });
+    this.scale = v.subarray(0, fields);
+    this.prior = v.subarray(fields, fields + n * z);
+    this.net = v.subarray(fields + n * z);
+    this.input = new Float32Array(wide);
+    this.a = new Float32Array(h);
+    this.b = new Float32Array(h);
+    this.tiles = new Int8Array(bytes.slice(20 + 4 * floats).buffer);
+    this.light = new Float32Array(4 * fields);
+    for (let i = 0; i < tiles; i++) {
+      const k = Math.floor(i / (4 * a * b));
+      this.light[4 * k + (i % 4)] += (this.tiles[i] * this.scale[k]) / (127 * a * b);
+    }
+  }
+  // About how bright a strand is: its colours, shared out by the mean fields.
+  glow(out, at) {
+    const f = [0, 0, 0, 0];
+    for (let k = 0; k < this.fields; k++) for (let j = 0; j < 4; j++) f[j] += this.light[4 * k + j] * out[at + k];
+    let sum = 0,
+      light = 0;
+    for (let j = 0; j < 3; j++) {
+      const share = Math.exp(4 * (f[j] - Math.max(f[0], f[1], f[2])));
+      const ink = at + this.fields + 3 * j;
+      sum += share;
+      light += share * (0.25 * unit(out[ink]) + 0.59 * unit(out[ink + 1]) + 0.16 * unit(out[ink + 2]));
+    }
+    return light / sum + 0.5 * f[3];
+  }
   // One strand between two rows of the prior, under the light of the scene.
   run(i, j, q, cue, out, at) {
     const { h, z, m, net: v, input, a, b, prior } = this;
     for (let k = 0; k < z; k++) input[k] = (1 - q) * prior[i * z + k] + q * prior[j * z + k];
-    for (let k = 0; k < cues; k++) input[z + k] = cue[k] * 0.7;
+    for (let k = 0; k < cues; k++) {
+      const x = (input[z + k] = cue[k] * 0.7);
+      // Waves of the light let a small network tell close lights apart.
+      if (this.fine) {
+        input[z + 8 + k] = Math.sin(3 * x);
+        input[z + 16 + k] = Math.cos(3 * x);
+        input[z + 24 + k] = Math.sin(7 * x);
+        input[z + 32 + k] = Math.cos(7 * x);
+      }
+    }
     let p = 0;
     const layer = (from, wide, to, tall, last) => {
       let bias = p + wide * tall;
@@ -58,9 +112,10 @@ export class Graft {
       }
       p = bias;
     };
-    layer(input, z + cues, a, h);
+    layer(input, input.length, a, h);
     layer(a, h, b, h);
     layer(b, h, out, m, true);
+    if (this.fields) return this.glow(out, at);
     let light = this.light[0];
     for (let k = 0; k < m; k++) light += this.light[k + 1] * out[at + k];
     return light;

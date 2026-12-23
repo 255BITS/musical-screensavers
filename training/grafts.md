@@ -26,6 +26,24 @@ The browser runs the network on the processor for eight strands a frame and
 paints 32 of them on the graphics chip. Tests compare it with the reference
 values that training stored, to within 0.0002.
 
+## Strands with an edge
+
+Blended patterns are soft: they keep about half of a strand's strongest edges
+(37 to 55% in the four scenes below), however long they train.
+[strands.py](strands.py) changes two things. A strand is now 55 weights and
+three colours, and its patterns blend into fields that choose between those
+colours, so a border stays sharp. The critic no longer compares weights. It
+looks at four painted strands together with the light of their picture.
+
+Silks, eclipse, polar and domino use it. On eight sealed arrangements their
+distance to real strands fell from .084 to .066, .037 to .027, .059 to .053 and
+.077 to .072. A second random start gave .067, .029, .054 and .072. A Gaussian
+that looks up 12,000 stored strands by their light still matches the colours
+better in all four. It matches small shapes worse in three and as well in polar.
+
+On the screen the difference is small. Letters are narrow and every cast colours
+its strands again, so the other scenes keep their first format.
+
 ## What did not work
 
 The first version generated single points: a position across the stroke and a
@@ -53,6 +71,10 @@ samples of real strands, which is the best score one could expect.
 node tools/build.mjs --qa && node tools/graft/capture.mjs
 python -B training/graft.py --jobs 6 --out build/graft/fitted
 node tools/graft/pack.mjs build/graft/fitted
+# the four crisp scenes
+python -B training/strands.py silks --full
+for s in eclipse polar domino; do python -B training/strands.py $s; done
+node tools/graft/pack.mjs --add build/graft/fitted
 ```
 
 Each fit runs 6,000 steps on one processor core. Use the pinned versions of

@@ -274,3 +274,34 @@ void main() {
   float r = v.x + v.y, b = v.x + v.z;
   outColor = clamp(vec4(r, (v.x - .25 * r - .16 * b) / .59, b, v.x), 0., 1.);
 }`;
+
+// The same for PGN7: fields that choose between three colours of the strand,
+// so a border stays sharp however softly the patterns blend.
+export const crispSheet = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+precision highp sampler2DArray;
+uniform sampler2DArray uPatterns;
+uniform sampler2D uCodes;
+uniform float uScale[128];
+out vec4 outColor;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  int row = at.x / 16;
+  vec2 spot = vec2(float(at.x % 16) + .5, gl_FragCoord.y) / vec2(16., 48.);
+  int fields = textureSize(uPatterns, 0).z, texel = -1;
+  vec4 v = vec4(0), w = vec4(0);
+  for (int k = 0; k < fields; k++) {
+    if (k % 4 == 0) w = texelFetch(uCodes, ivec2(++texel, row), 0);
+    v += textureLod(uPatterns, vec3(spot, float(k)), 0.) * uScale[k] * w[k % 4];
+  }
+  vec3 share = exp(4. * (v.xyz - max(v.x, max(v.y, v.z))));
+  share /= share.x + share.y + share.z;
+  vec3 color = vec3(.5 * v.w);
+  for (int k = 0; k < 9; k++) {
+    int i = fields + k;
+    color[k % 3] += share[k / 3] / (1. + exp(-texelFetch(uCodes, ivec2(i / 4, row), 0)[i % 4]));
+  }
+  color = clamp(color, 0., 1.);
+  outColor = vec4(color, dot(color, vec3(.25, .59, .16)));
+}`;
