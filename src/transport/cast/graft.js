@@ -102,15 +102,19 @@ export class Graft {
         input[z + 32 + k] = Math.cos(7 * x);
       }
     }
-    let p = 0;
+    let start = 0;
     const layer = (from, wide, to, tall, last) => {
-      let bias = p + wide * tall;
+      // Locals only: a number shared with the outer function is slow to update.
+      const w = v,
+        shift = last ? at : 0;
+      let p = start,
+        bias = p + wide * tall;
       for (let r = 0; r < tall; r++) {
-        let y = v[bias++];
-        for (let k = 0; k < wide; k++) y += v[p++] * from[k];
-        to[(last ? at : 0) + r] = last || y > 0 ? y : 0.2 * y;
+        let y = w[bias++];
+        for (let k = 0; k < wide; k++) y += w[p++] * from[k];
+        to[shift + r] = last || y > 0 ? y : 0.2 * y;
       }
-      p = bias;
+      start = bias;
     };
     layer(input, input.length, a, h);
     layer(a, h, b, h);
