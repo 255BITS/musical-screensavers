@@ -36,6 +36,7 @@ uniform mat3 bodyTurn;
 uniform float flood,bloomK[8],puff;
 uniform vec3 coatDye[3];
 uniform float hidden; // how far it has taken the color of its pot
+uniform vec3 charge; // the color it is about to burst into
 `;
 const flesh = /* glsl */ `
 ${globe}
@@ -189,6 +190,7 @@ export function beast(w, crowd) {
   u.inkFrom = uniform(new T.Vector3());
   u.copies = uniform(new T.Vector4());
   u.hidden = uniform(0);
+  u.charge = uniform(new T.Color());
   const { dispose } = w;
   w.dispose = () => {
     texture.dispose();
@@ -211,7 +213,9 @@ export function beast(w, crowd) {
     if(f>0.){vec3 m=n;vec3 c=living(paint.xy,paint.z,m);b=wet(c,m,at);}
     // Before a great moment it is all but gone: only the eyes stay.
     if(hidden>0.){
-      vec3 bare=lit(clayTone(kind),n,at,kind==0?.06:.4,40.,.12);
+      // Holding its breath: a pale shade of what is coming, lit round the edge.
+      vec3 bare=lit(mix(clayTone(kind),charge,.4),n,at,kind==0?.06:.4,40.,.12);
+      bare+=charge*1.1*pow(1.-sat(dot(n,normalize(cameraPosition-at))),2.);
       a=mix(a,bare,hidden*.93);b=mix(b,bare,hidden*.9);
     }
     // The colors arrive with a bright seam.
@@ -422,8 +426,13 @@ export function beast(w, crowd) {
         vec3 a=mix(clayTone(kind),glaze(kind,0.,at.xy),edge);
         vec3 b=mix(vec3(.12,.03,.045),mix(vec3(1.,.8,.68),coatDye[1],.25),smoothstep(.2,.75,paint.x));
         b+=coatDye[2]*.5*bell((paint.x-.72)*8.)*bell(8.*(fract(paint.y-.52*swift)-.5));
-        if(hidden>0.){a=mix(a,clayTone(kind),hidden*.93);b=mix(b,clayTone(kind)*.85,hidden*.9);}
-        gl_FragColor=vec4(veil(mix(lit(a,n,at,.06,20.,.12),wet(b,n,at),f),at),1.);
+        vec3 c=mix(lit(a,n,at,.06,20.,.12),wet(b,n,at),f);
+        if(hidden>0.){
+          vec3 bare=lit(mix(clayTone(kind),charge,.4),n,at,.06,20.,.12);
+          bare+=charge*1.1*pow(1.-sat(abs(dot(n,normalize(cameraPosition-at)))),2.);
+          c=mix(c,bare,hidden*.92);
+        }
+        gl_FragColor=vec4(veil(c,at),1.);
       }
     `,
     },

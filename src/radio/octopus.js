@@ -196,12 +196,15 @@ export const octopus = gradual(function* (models, seed) {
     u.coatDye.value.forEach((c, i) => c.set(coat[i]));
     u.coat.value = (guest.rings + tale.turn) % 3;
     const { coil, fling, spread, way } = surge;
+    surge.arms[0] = coil * (1 - fling);
+    surge.arms[1] = fling;
     // Each passage flings out a pattern of its own, which it keeps until the pot is changed.
-    if (way && surge.turn === tale.turn) {
+    if (surge.paid && surge.turn === tale.turn) {
       u.coat.value = way[0];
       u.coatDye.value.forEach((c, i) => c.set(coats[way[1]][i]));
     } else surge.turn = tale.turn;
     u.hidden.value = coil * (1 - fling);
+    u.charge.value.set(coats[surge.next[1]][1]);
     u.bodyAt.value.set(s.x, s.y, s.z, s.size * (1 - 0.2 * coil + 0.16 * fling));
     angles.set(s.pitch, s.yaw, s.roll);
     turn.makeRotationFromEuler(angles);
@@ -259,7 +262,7 @@ export const octopus = gradual(function* (models, seed) {
       reach: s.reach,
       stir: s.stir,
       chorus: s.chorus,
-      surge: [coil * (1 - fling), fling],
+      surge: surge.arms,
     });
     arms.write(pose, w.time, w.movement.pose, w.movement, w.stroke);
     animal.texture.needsUpdate = true;
@@ -275,7 +278,11 @@ class Surge {
   constructor() {
     this.coil = this.weight = this.fling = this.spread = this.power = this.struck = this.turn = 0;
     this.age = 9;
-    this.seen = false;
+    this.seen = this.paid = this.big = this.more = false;
+    // Pattern and dye: of the coming moment, and of the one paid.
+    this.next = [0, 0];
+    this.way = [0, 0];
+    this.arms = [0, 0];
   }
   step(dt, f) {
     this.age += dt;
@@ -286,7 +293,9 @@ class Surge {
         hit = this.coil > 0.5;
         this.age = 0;
         this.power = Math.min(1, 1.15 * this.coil) * (f.calm ? 0.3 : 1);
-        this.way = this.next;
+        this.way[0] = this.next[0];
+        this.way[1] = this.next[1];
+        this.paid = true;
         this.turn = -1;
         this.big = this.more;
       }
@@ -297,7 +306,8 @@ class Surge {
       // Seen too late, it only stirs.
       if (!this.seen) this.weight = smooth(0.8, 2.4, f.until);
       this.seen = true;
-      this.next = [f.pick('octopus', 3), f.pick('octopus:dye', coats.length)];
+      this.next[0] = f.pick('octopus', 3);
+      this.next[1] = f.pick('octopus:dye', coats.length);
       this.more = f.grand || f.times > 0;
       want = this.weight * smooth(5, 1.5, f.until);
     } else this.seen = false;
