@@ -53,8 +53,8 @@ export const zoetrope = gradual(function* (models, seed) {
     hand: uniform(hand),
     dusk: uniform(0),
     wed: uniform(0),
-    giant: uniform(new T.Vector4()),
-    breed: uniform(new T.Vector4()),
+    wheel: uniform(new T.Vector4()),
+    lay: uniform(new T.Vector2()),
   });
   room(w);
   tower(w);
@@ -71,7 +71,7 @@ export const zoetrope = gradual(function* (models, seed) {
     first = 0,
     screen = 0;
   const aside = hand * (0.4 + 0.1 * v[11]);
-  const shade = new Shade(w, drive, hand);
+  const shade = new Wheel(w, drive, hand);
   w.simulations.push((dt, air) => {
     const busy = omen.value.x > 0;
     shade.hold(busy);
@@ -135,9 +135,9 @@ export const zoetrope = gradual(function* (models, seed) {
       for (const [from_, to_, next] of cues)
         if (age > from_) shot = blend(shot, next, smooth(from_, to_, age));
     }
-    // It steps back to see the wall, and what grows there.
-    const back = shade.step(now.phase, there > 0);
-    if (back > 0) shot = blend(shot, { ...shots.wide, high: 3, look: 2.75, far: 11.2, side: shot.side * 0.3 }, back);
+    // It rises to see over the drum what the shadows do.
+    const back = shade.step(there > 0);
+    if (back > 0) shot = blend(shot, { ...shots.wide, high: 6, look: 3.7, far: 12.6, side: shot.side * 0.3 }, back);
     const { far, side, near } = shot;
     aim.set(shot.x + near * Math.sin(side), shot.look, near * Math.cos(side));
     // It follows the one that flies, until that is above us.
@@ -153,17 +153,19 @@ export const zoetrope = gradual(function* (models, seed) {
 });
 
 // Before a moment a finger drags the drum until every figure stands still by
-// itself, the flame sinks, and a great shadow rises on the far wall: a horse or
-// a bird, as the passage has it, and for the largest moment both as one. On the
-// stroke the drum is let go and the shadow gallops away round the room. A
-// passage that returns brings a young one behind it.
-class Shade {
+// itself, and the shadows on the wall bend round into a wheel about the moon,
+// which draws tighter and turns faster. On the stroke the drum is let go and the
+// wheel bursts out past us; then the frieze comes up from behind the hills again. A passage
+// has its horses or its birds, the largest moment both, and one that returns
+// finds them already turning.
+class Wheel {
   constructor(w, drive, hand) {
     Object.assign(this, { w, drive, hand });
     this.cue = new Cocked();
-    this.dim = this.back = this.angle = this.kind = this.young = this.size = this.pose = 0;
-    this.struck = 0;
-    this.great = new Set(); // Passages that once drew the two as one
+    this.dim = this.back = this.bent = this.kind = this.spin = this.turning = this.struck = 0;
+    this.rim = 2.3;
+    this.seen = 0; // how far the moon has come over for it
+    this.flung = false;
   }
   hold(busy) {
     const { drive, cue, w } = this;
@@ -177,43 +179,46 @@ class Shade {
       if (!busy) drive.burst = 1.1 * cue.calm * cue.lead * cue.force;
     }
   }
-  step(phase, busy) {
+  step(busy) {
     const { cue } = this,
       f = this.w.foresight,
       u = this.w.uniforms;
-    const { dt } = cue;
-    this.dim += (0.5 * cue.amp * cue.calm - this.dim) * -Math.expm1(-dt * 2.5);
-    if (cue.waits) {
-      if (f.epoch !== this.epoch) {
-        this.epoch = f.epoch;
-        this.great.clear();
-      }
-      if (cue.grand && f.theme) this.great.add(f.theme);
-      this.kind = cue.grand || this.great.has(f.theme) ? 2 : f.pick('zoetrope', 2);
-      this.young = +(cue.times > 0);
-      this.size = Math.min(2.5, (1.45 + 0.4 * cue.force) * (1 + 0.08 * Math.min(2, cue.times)));
-      this.pose = f.pick('zoetrope:pose', places);
+    const { dt, age } = cue;
+    this.dim += (0.35 * cue.amp * cue.calm - this.dim) * -Math.expm1(-dt * 2.5);
+    // Whoever is seen in the wheel stays in it until it is gone.
+    if (cue.waits && this.bent < 0.02) {
+      this.kind = cue.grand ? 2 : f.pick('zoetrope', 2);
+      this.turning = +(cue.times > 0);
     }
-    const after = cue.age < 4.2 && cue.power > 0;
-    const gone = after ? smooth(4.2, 2.6, cue.age) * Math.min(1, cue.power * 1.4) : 0;
-    const there = busy ? 0 : cue.calm * Math.max(cue.amp * smooth(0.05, 0.5, cue.p), gone);
-    const grow = after ? 1 : smooth(0.05, 0.95, cue.p);
-    const run = after ? Math.max(0, cue.age - 0.15) : 0;
-    u.giant.value.set(
-      this.angle + this.hand * 0.42 * run * run / (0.6 + run),
-      mix(1, this.size, grow),
-      after ? Math.floor(phase) % places : this.pose,
-      there,
-    );
-    // It comes up from behind the hills, and takes off.
-    u.breed.value.set(this.kind, this.young, -1.2 * (1 - grow) + 0.5 * Math.sin(Math.min(Math.PI, 1.4 * run)), 0);
-    const want = busy ? 0 : Math.max(cue.amp, after ? smooth(3.8, 2, cue.age) : 0) * cue.calm;
-    this.back += (want - this.back) * -Math.expm1(-dt * 2);
+    if (age === 0) this.flung = !busy && !f.calm && this.bent > 0.85;
+    if (age > 2.1) this.flung = false;
+    const burst = this.flung && age < 1;
+    if (this.flung) this.bent = +burst;
+    else {
+      const want = busy ? 0 : cue.amp * smooth(0.02, 0.42, cue.p);
+      this.bent += clamp(want - this.bent, -dt * 1.5, dt * 2.5);
+      this.rim = 2.3 - 0.55 * smooth(0.45, 1, cue.p);
+    }
+    // It winds up, and flies round as it bursts.
+    const turn = burst ? 2.2 : 0.9 * smooth(0.45, 1, cue.p) ** 2 + 0.2 * this.turning;
+    this.spin = (this.spin - this.hand * turn * dt * this.bent * cue.calm) % TAU;
+    const out = burst ? 1 - clamp(1 - age) ** 2 : 0;
+    u.wheel.value.set(this.bent, this.rim * (1 + 4.5 * out), u.wheel.value.z, this.spin);
+    u.lay.value.set(this.flung && !burst ? 1 - smooth(1.05, 1.9, age) : 0, this.kind);
+    const want = busy ? 0 : Math.max(this.bent, this.flung ? smooth(2.1, 1.2, age) : 0);
+    this.back += (want - this.back) * -Math.expm1(-dt * 3);
+    this.seen = busy ? 0 : Math.max(this.bent, this.back < 0.002 ? 0 : this.back);
     return this.back < 0.002 ? 0 : this.back;
   }
-  // Across the drum from wherever we are, chosen when it begins to show.
+  // The wheel and the moon stand across the drum from wherever we are.
   place(side) {
-    if (this.w.uniforms.giant.value.w < 0.02) this.angle = -Math.PI / 2 - side;
+    const { wheel, moon } = this.w.uniforms,
+      g = this.seen;
+    wheel.value.z = -Math.PI / 2 - side;
+    if (g <= 0) return;
+    moon.value.x = mix(moon.value.x, -side, g);
+    moon.value.y = mix(moon.value.y, 4.1, g);
+    moon.value.z += 0.12 * g;
   }
 }
 

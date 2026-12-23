@@ -43,10 +43,12 @@ const wallGLSL = /* glsl */ `
 uniform sampler2D shadows;
 uniform highp sampler2DArray hazes;
 uniform float wed;
-// The great shadow: where on the wall it stands, how large, which picture of
-// the gallop or the wingbeat, and how much of it there is. And which it is:
-// 0 a horse, 1 a bird, 2 both as one, and a smaller one after it.
-uniform vec4 giant,breed;
+// Before a moment the frieze bends into a wheel round the moon. wheel: how far
+// it has bent, the radius the feet run on, the angle of its middle, and its turn.
+// lay: how far the figures have sunk behind the hills, and who is in the wheel:
+// 0 the horses, 1 the birds, 2 both.
+uniform vec4 wheel;
+uniform vec2 lay;
 vec3 strip(vec2 q){
   vec3 c=smoothstep(.16,.84,texture2D(shadows,q).rgb);
   if(ring.y>.03){
@@ -57,6 +59,7 @@ vec3 strip(vec2 q){
   return c;
 }
 float inside(float y){return step(0.,y)*step(y,1.);}
+float aloft=1.,afoot=1.,bulk=1.; // how much of the birds and horses, and the birds' size
 // The hills along which the shadows run.
 float ridge(float a){return 1.8+.22*sin(a*3.+salt)+.07*sin(a*6.-salt);}
 // Poplars in small groups, as a height to add to a hill.
@@ -76,7 +79,7 @@ float shades(float a,float y){
   float off=abs(mod((ring.x+hand*i*tau/${places}.)-moon.x+pi*.5+pi,tau)-pi)*${places}./tau;
   float joined=sat(wed*3.6-.42*max(0.,off-.5));
   joined=joined*joined*(3.-2.*joined);
-  float size=mix(1.,1.62,joined);
+  float size=mix(1.,1.62,joined)*bulk;
   float middle=mix(4.6+.1*sin(a*3.+swift*.4),ridge(a)+${(0.66 * shadow.horse - 0.08).toFixed(3)},joined);
   float up=(y-middle)/size/${shadow.high.toFixed(2)}+${(shadow.middle / shadow.high).toFixed(4)};
   float fore=(s-i-.02*joined)/size;
@@ -84,27 +87,26 @@ float shades(float a,float y){
   vec2 q=vec2((i+.5+fore)/${places}.,up);
   vec2 fly=strip(q).gb*inside(up);
   float bird=mix(fly.x,fly.y,smoothstep(.5,.92,joined));
-  return 1.-(1.-horse)*(1.-bird);
+  return 1.-(1.-horse*afoot)*(1.-bird*aloft);
 }
-// It is thrown from nearer the flame, so it is many times as large.
-float loomed(float a,float y,float g,float off){
-  float d=mod(a-giant.x-off+pi,tau)-pi;
-  float x=hand*d*${places}./tau/g;
-  float up=(y-ridge(a)-breed.z)/g;
-  float c=0.;
-  if(breed.x!=1.&&abs(x)<.5){
-    float v=(up+.02)/${shadow.high.toFixed(2)};
-    c=smoothstep(.16,.84,texture2D(shadows,vec2((giant.z+.5+x)/${places}.,v)).r)*inside(v);
+// The place on the straight frieze that is seen at this place on the wall. Only
+// the coordinates are bent, so it costs no further look into the strip.
+vec2 curled(float a,float y){
+  float g=wheel.x,ground=y-ridge(a),at=a;
+  if(g>0.){
+    float R=wheel.y/max(g,.002),m=mix(1.,wheel.y*tau/${(5 * shadow.span).toFixed(3)},g);
+    vec2 p=vec2((mod(a-wheel.z+pi,tau)-pi)*${wall.toFixed(1)},y-mix(ridge(a),moon.y+wheel.y,g)+R);
+    ground=(length(p)-R)/m;
+    at=wheel.z+atan(p.x,p.y)*R/m/${wall.toFixed(1)}+wheel.w*g;
+    if(lay.y<.5)aloft=1.-smoothstep(0.,.5,g);
+    else if(lay.y<1.5){
+      // The flock comes down to the rim and grows, and the horses give way.
+      ground+=2.3*g;
+      afoot=1.-smoothstep(0.,.5,g);
+      bulk=1.+1.*g;
+    }
   }
-  // Its wings grow from the shoulders of the horse; or a bird comes alone,
-  // and since it is small in the drum, it is thrown from nearer still.
-  float big=breed.x>1.?1.62:1.9;
-  if(breed.x>0.&&abs(x)<.49*big){
-    float v=(breed.x>1.?up-${(0.66 * shadow.horse - 0.08).toFixed(3)}:(y-ridge(a)-breed.z-2.2)/g)/big/${shadow.high.toFixed(2)}+${(shadow.middle / shadow.high).toFixed(4)};
-    vec3 s=smoothstep(.16,.84,texture2D(shadows,vec2((giant.z+.5+x/big)/${places}.,v)).rgb);
-    c=1.-(1.-c)*(1.-(breed.x>1.?s.b:s.g)*inside(v));
-  }
-  return c;
+  return vec2(at,ridge(at)+ground+4.5*lay.x);
 }
 // The wall at an angle and a height. The drum of the lamp is painted with
 // hills, and pierced with stars.
@@ -150,21 +152,15 @@ vec3 plaster(vec3 hit,float soft){
     c=mix(c,c*(.8-.05*k)+nightTint()*.2,smoothstep(.03+soft,-.03-soft,y-h));
   }
   float real=atan(hit.z,hit.x),d=y-ridge(real);
-  float dark=max(soft>0.?0.:shades(real,y),smoothstep(.02+soft*.3,-.02-soft*.3,d));
+  vec2 seen=vec2(real,y);
+  if(soft==0.&&(wheel.x>0.||lay.x>0.))seen=curled(real,y);
+  float dark=max(soft>0.?0.:shades(seen.x,seen.y),smoothstep(.02+soft*.3,-.02-soft*.3,d+1.2*wheel.x));
   // Below the ridge the lamp shines on the fields, and on a nearer hill.
   vec3 night=nightTint()*.8+lamp*lamp*.03;
   float field=smoothstep(.1,-1.5,d)*(.4+.6*bell(a*.8));
   night+=lamp*lamp*.2*field;
   night=mix(night,nightTint()*.6+lamp*lamp*.07*field,smoothstep(.03+soft,-.03-soft,y-.95-.22*sin(a*3.1-salt)-.08*sin(a*6.7+salt)-.75*grove(a*9.,5.)));
   c=mix(c,night,dark*mix(.9,.8,smoothstep(2.,6.,y))*(1.-.6*soft));
-  if(giant.w>0.&&soft==0.){
-    // The wall grows bright where it will stand.
-    float d=(mod(real-giant.x+pi,tau)-pi)*${wall.toFixed(1)};
-    float shade=loomed(real,y,giant.y,0.);
-    if(breed.y>0.)shade=max(shade,loomed(real,y,giant.y*.58,-hand*1.15));
-    c+=lamp*lamp*giant.w*.55*exp(-sq(d/5.4)-sq((y-3.6)/2.9))*(1.-dark);
-    c=mix(c,nightTint()*.55,shade*giant.w*.93*smoothstep(-.05,.1,y-ridge(real)));
-  }
   for(int i=0;i<${pairs};i++){
     vec3 q=torches[i].xyz-hit;
     c+=vec3(1.,.66,.34)*torches[i].w*.62*exp(-dot(q,q)*.09)*(1.-.75*dark);
