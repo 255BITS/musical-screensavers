@@ -38,6 +38,8 @@ export function prism(models, seed) {
     // Before a great moment the colors close into one white thread, and on the
     // stroke they fan open: how far each, which fan, and how large.
     surge: uniform(new T.Vector4()),
+    // The thread drawn like a bowstring: how far, and how much it may quiver.
+    pull: uniform(new T.Vector2()),
   });
   w.dispose = () => trail.dispose();
   room(w);
@@ -55,6 +57,7 @@ export function prism(models, seed) {
   const go = new T.Vector3();
   // See src/radio/foresight.js.
   let tense = 0,
+    strain = 0,
     held = null,
     paid = null,
     after = 99,
@@ -90,6 +93,11 @@ export function prism(models, seed) {
     const want = held ? smooth(0, 0.7, 1 - until / 5) : 0;
     tense += (want - tense) * -Math.expm1(-dt * (after < 0.5 ? 26 : held ? 7 : 2.5));
     if (tense < 0.001 && !held) tense = 0;
+    // The last two seconds draw the thread down, right up to the stroke, where it snaps.
+    const late = held ? clamp(1 - until / 2) ** 1.5 : 0;
+    strain += (late - strain) * -Math.expm1(-dt * (after < 0.5 ? 26 : held ? 14 : 4));
+    if (strain < 0.001 && !held) strain = 0;
+    u.pull.value.set(strain, still ? 0 : 1);
     huddle += (Math.max(ebb, still_) - huddle) * -Math.expm1(-4 * dt);
     burst = smooth(0, 0.12, after) * smooth(5.4, 3, after);
     near += (Math.max(tense, after < 3.6 ? 1 : 0) - near) * -Math.expm1(-(held ? 3 : 1.6) * dt);
@@ -102,9 +110,11 @@ export function prism(models, seed) {
   };
   // Where bird k waits on the thread, and where the fan throws it.
   const thread = (k, out) => {
-    const x = mix(1.9 + 0.7 * k, 4.2 + 0.36 * (k - 3), huddle);
+    let x = mix(1.9 + 0.7 * k, 4.2 + 0.36 * (k - 3), huddle);
+    // They crowd together where it sags.
+    x = mix(x, 4.2 + 0.5 * (k - 3), strain);
     out[0] = x;
-    out[1] = exit[1] + 0.07 * (x - exit[0]) + 0.19;
+    out[1] = exit[1] + 0.07 * (x - exit[0]) + 0.19 - 0.7 * strain * Math.sin((Math.PI * clamp((x - 0.8) / 6.8)));
   };
   const roost = [0, 0],
     thrown = [0, 0];
@@ -155,7 +165,7 @@ export function prism(models, seed) {
       if (flung > 0.5) go.set(thrown[0] - roost[0], 0.6 * (thrown[1] - roost[1]), 0.5);
       if (go.lengthSq() < 1e-9) go.set(1, 0, 0);
       go.normalize();
-      go.lerp(new T.Vector3(side * 0.8, 0.36, 0.36), smooth(0.5, 1, sits)).normalize();
+      go.lerp(new T.Vector3(side * 0.8, 0.36 - 0.75 * strain, 0.36), smooth(0.5, 1, sits)).normalize();
       const f = face[k],
         ease = -Math.expm1(-dt * (sits > 0.5 ? 9 : 14));
       const swing = f[0] * go.z - f[2] * go.x;
@@ -171,10 +181,13 @@ export function prism(models, seed) {
       const near = k === 7 || t > play.lift + 5.6;
       // All in step when they are one.
       const step = near ? play.flap[7] * 0.82 : play.flap[k] + play.phase[k];
+      // Sitting, they lift their wings more and more, ready to be loosed.
+      const ready = flung > 0 ? 0 : strain;
+      const shake = still ? 0 : 0.3 * ready * Math.sin(38 * clock + 2 * k);
       u.beatOf.value[k].set(
-        step,
-        mix(clamp(0.45 + 0.14 * pace, 0, 1) * mix(0.75, 1, glide), 1, hop),
-        sits * (1 - 0.75 * hop),
+        ready > 0 ? Math.PI / 2 - 0.5 + shake : step,
+        mix(mix(clamp(0.45 + 0.14 * pace, 0, 1) * mix(0.75, 1, glide), 1, hop), 1, ready),
+        sits * (1 - 0.75 * hop) * (1 - 0.75 * ready),
         now[3],
       );
     }
@@ -248,6 +261,7 @@ export function prism(models, seed) {
 
 const light = /* glsl */ `
 uniform vec4 light,surge;
+uniform vec2 pull;
 uniform float flockAge,trailOn,turnOf;
 const float floor_=${FLOOR.toFixed(2)};
 // Seven colors that make white together.
@@ -398,7 +412,7 @@ function glass(w) {
       float cut=smoothstep(.985,.93,max(max(abs(nl.z),dot(nl.xy,sides[0])),max(dot(nl.xy,sides[1]),dot(nl.xy,sides[2]))));
       c+=mix(vec3(1.),dye[2],.3)*cut*(.14+.3*light.x);
       // Drawn shut, all the light there is gathers inside it.
-      if(surge.x>0.)c+=vec3(1.,.97,.9)*surge.x*(.55*exp(-2.4*length(inner.xy))+.5*cut);
+      if(surge.x>0.)c+=vec3(1.,.97,.9)*surge.x*(1.+.9*pull.x)*(.55*exp(-2.4*length(inner.xy))+.5*cut);
       // It fills with white where the ray goes in, and glows when a bird does.
       float in_=length((inner.xy-vec2(-.75,.26))*vec2(1.,1.)),out_=length(inner.xy-vec2(.75,.3));
       float pass=bell(1.6*(light.z*.19-.15))*step(.01,light.z);
@@ -463,7 +477,8 @@ function rays(w) {
         c*=1.+.7*surge.y;
       }
       if(surge.x>0.){
-        float taut=surge.x*in_,mid=${exit[1].toFixed(2)}+.07*past+.02*surge.x*(1.-pause.y)*sin(X*7.+47.*clock);
+        float taut=surge.x*in_,mid=${exit[1].toFixed(2)}+.07*past+(.02+.015*pull.x)*pull.y*surge.x*(1.-pause.y)*sin(X*7.+47.*clock)
+          -.7*pull.x*sin(3.14159*sat((X-.8)/6.8));
         q.y=mix(q.y,mid,taut);
         on=mix(on,vec2(1.,.07),taut);
         // Seven laid on one another are white enough.

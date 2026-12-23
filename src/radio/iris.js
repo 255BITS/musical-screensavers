@@ -117,6 +117,7 @@ export const iris = gradual(function* (models, seed) {
     zoomed = 0,
     pinch = 0,
     lid = 0,
+    strain = 0,
     open = 0,
     after = Infinity,
     seen = null,
@@ -158,8 +159,10 @@ export const iris = gradual(function* (models, seed) {
     zoom = toward(zoom, shown ? smooth(5.8, 2.8, after) : smooth(0, 0.6, p), shown ? 9 : seen ? 5 : 2.5, dt);
     if (zoom < 0.001 && !seen) zoom = 0;
     pinch = toward(pinch, smooth(0.15, 0.8, p), struck ? 40 : 4, dt);
+    // The last two seconds go on squeezing right up to the stroke.
+    strain = toward(strain, seen ? clamp(1 - until / 2) ** 1.3 : 0, seen ? 14 : 9, dt);
     // It narrows its eye, and lowers the lid while the song holds its breath.
-    lid = after < 0.3 ? 0 : toward(lid, seen ? Math.max(0.3 * smooth(0.4, 0.95, p), 0.4 * hush) : 0, 7, dt);
+    lid = after < 0.3 ? 0 : toward(lid, seen ? Math.max(0.3 * smooth(0.4, 0.95, p), 0.4 * hush) + 0.14 * strain : 0, 7, dt);
     open = shown ? smooth(0, 0.14, after) * smooth(3.4, 2.4, after) : toward(open, 0, 6, dt);
   };
   const next = () => heads[(count + way) % 3];
@@ -264,6 +267,8 @@ export const iris = gradual(function* (models, seed) {
     // Reduced motion comes less close.
     const near_ = ease(mix(zoomed, zoom, fraction)) * (still ? 0.7 : 1);
     half = Math.exp(mix(Math.log(half), Math.log(Math.min(half, 1.75 * room)), near_));
+    // And the view never stops creeping in on the eye.
+    half *= 1 - 0.2 * strain * (still ? 0.5 : 1);
     const q = clamp((half - floor) / (whole - floor)),
       sway = smooth(0.1, 0.6, q);
     const inside = !dive && open > 0.01 && paid;
@@ -275,8 +280,12 @@ export const iris = gradual(function* (models, seed) {
       const round = mine ? Math.max(smooth(0, 0.35, k), smooth(0.1, 0.7, see), open) : 0;
       // The pinhole quivers; then the pupil takes nearly the whole eye.
       const tense = mine ? pinch : 0;
-      let pupil = mix(one.wide, 0.09, tense);
-      pupil += 0.022 * live * smooth(0.6, 1, tense) * (1 - w.foresight.pause[1]) * Math.sin(43 * w.time);
+      const squeeze = mine ? strain : 0;
+      let pupil = mix(mix(one.wide, 0.13, tense), 0.035, squeeze);
+      // The quiver gets finer as the hole closes.
+      if (!still)
+        pupil +=
+          0.022 * (1 - 0.65 * squeeze) * smooth(0.6, 1, tense) * (1 - w.foresight.pause[1]) * Math.sin(43 * w.time);
       let twin = pupil;
       if (mine && open > 0) {
         twin = mix(pupil, Math.min(pupil, 0.44), open);
