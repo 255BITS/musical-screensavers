@@ -620,7 +620,7 @@ export function kindred(w, airGLSL) {
       }
       hot += (hit - hot) * -Math.expm1(-dt * 8);
     },
-    place(camera, fraction, across, keys) {
+    place(camera, fraction, across, keys, gone = 0) {
       if (!visit) {
         u.guest.value.set(0, 0, 0, 0);
         return;
@@ -630,7 +630,7 @@ export function kindred(w, airGLSL) {
       const { weight, change: turn } = formAt(visit, t);
       const [, beast, bird, ape] = weight;
       u.creature.value.set(weight[0], beast, bird, go);
-      u.guest.value.set(this.here, ape, turn, hot);
+      u.guest.value.set(this.here * (1 - gone), ape, turn, hot);
       for (let i = 0; i < 9; i++)
         u.stations.value[i].set(...[0, 1, 2, 3].map((j) => blend(weight, (k) => bodies[k][i][j])));
       const joints = weight.map((f, k) => (f > 0 ? limbs(names[k], go, strike) : null));

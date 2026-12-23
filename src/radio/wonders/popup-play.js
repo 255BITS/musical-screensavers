@@ -1,4 +1,5 @@
 import { clamp, mix, smooth } from '../../random.js';
+import { horizon } from '../foresight.js';
 
 const { sin, cos, abs, exp, PI, floor, max, min, hypot } = Math;
 
@@ -32,6 +33,14 @@ export class Book {
     this.armed = false;
     this.home = [this.spot(), this.spot()];
     this.flew = -99;
+    // The windup: how far the covers stand up, and what will spring out of them.
+    this.shut = this.angle = this.popFrom = this.struck = this.shiver = 0;
+    this.popAt = -99;
+    this.plan = { to: 0, grand: false, times: 0, theme: 0 };
+    this.planned = false;
+    // How much more the lamps blaze for the world that sprang open.
+    this.blaze = 0;
+    this.seen = new Map();
     this.settle(-9, 0);
     this.was = this.look(0);
   }
@@ -62,7 +71,75 @@ export class Book {
     this.landed = t - away;
     this.age = 0;
   }
-  step(dt, t, air, pose, emphasis, wanted) {
+  // Before a big moment the book draws shut and the paper world folds down in
+  // it. It holds its breath through a silence, and springs open on the next
+  // world: the same passage opens on the same one, a grand one on the dragon.
+  brace(dt, t, f) {
+    const { order, plan } = this,
+      free = !this.trip && this.next === null && !this.still;
+    const coming = free && f.until < horizon;
+    const calm = f.calm ? 0.3 : 1,
+      hold = max(f.pause[0], f.pause[1]);
+    let want = 0;
+    if (coming)
+      want = smooth(0, 0.92, 1 - f.until / horizon) * min(1, f.force) * (f.grand ? 1.16 : 1);
+    // A world just opened stays in view: more than a hair and its tall pieces fold.
+    if (free) want = calm * max(want, (t - this.popAt < 6 ? 0.06 : 0.7) * hold);
+    // A small arrival may end a silence while the great one is still to come.
+    const hit = f.struck !== this.struck,
+      wake = f.pause[2] > 0.3 && !coming;
+    this.struck = f.struck;
+    if (free && (hit || wake) && this.shut > 0.3 * calm) {
+      this.popFrom = this.angle;
+      this.popAt = t;
+      this.blaze = 0;
+      // Before the plan is renewed: the next moment may already be on the list.
+      if (hit && this.planned) {
+        const { to, theme, grand, times } = plan;
+        this.now = to;
+        this.seen.set(theme, to);
+        this.blaze = 0.5 + 0.55 * min(2, times) + (grand ? 0.9 : 0);
+        if (grand || (times && order[to] === 'dragon')) this.fireAt = t + 0.15;
+      }
+      this.shut = 0;
+      this.planned = false;
+      this.hit = 1.4;
+      this.age = 0;
+      this.landed = t;
+    } else this.shut += clamp(want - this.shut, (coming ? -0.15 : -1.1) * dt, (hold > 0 ? 1 : 0.45) * dt);
+    if (coming) {
+      let to = f.times ? this.seen.get(f.theme) : undefined;
+      if (to === undefined) {
+        to = f.pick('popup', order.length);
+        if (to === this.now) to = (to + 1) % order.length;
+        if (f.grand) to = order.indexOf('dragon');
+      }
+      plan.to = to;
+      plan.grand = f.grand;
+      plan.times = f.times;
+      plan.theme = f.theme;
+    }
+    this.planned = coming;
+    if (this.shut > 0.3 && t - this.flew > 7.5) this.flew = t;
+    // The covers shiver near the end, but not while everything holds still.
+    this.shiver += dt * 34 * (1 - f.pause[1]);
+    const s = t - this.popAt,
+      bounce = 0.13 * abs(sin(17 * max(0, s - 0.15))) * exp(-6 * s),
+      pop = s < 1.2 ? this.popFrom * (1 - smooth(0, 0.15, s)) + bounce : 0;
+    const tremble = 0.035 * calm * sin(this.shiver) * smooth(0.45, 0.95, this.shut) * (1 - f.pause[1]);
+    // In the last second the covers squeeze tighter. One way only: a big page
+    // shaking fast would flicker.
+    const squeeze = coming ? 0.09 * calm * smooth(1.3, 0.05, f.until) * this.shut : 0;
+    this.angle = max(pop, 1.14 * this.shut + squeeze + tremble);
+  }
+  // The lamps of the world that sprang open blaze, more each time it returns.
+  flare(t) {
+    const s = t - this.popAt;
+    if (s < 0 || s > 6) return 0;
+    return this.blaze * smooth(0, 0.12, s) * exp(-0.8 * s);
+  }
+  step(dt, t, air, pose, emphasis, wanted, foresight) {
+    this.brace(dt, t, foresight);
     this.hitWas = this.hit;
     this.hit *= exp(-dt * 6.5);
     const { beat = 0, level = 0 } = air.spectrum;
@@ -102,6 +179,8 @@ export class Book {
       return;
     }
     const wait = 9 - 1.4 * pose[8] - 1.6 * clamp(emphasis - 0.5);
+    // No page turns into a moment that is about to come.
+    if (foresight.until < horizon + long || this.shut > 0.05) return;
     if (wanted > this.trips && !this.still && this.age > 2.5 && (struck || this.age > 4)) {
       this.trips = wanted;
       const way = this.trips % 2 ? 1 : -1;
@@ -243,7 +322,7 @@ export function perform(act, book, view, t, breath) {
     view.closing === 'forest'
       ? 0.45 * smooth(0.45, 0.7, p)
       : 0.45 + 0.5 * smooth(0, 0.02, wink) * (1 - smooth(0.05, 0.075, wink));
-  act.alarm = turning ? smooth(0, 0.1, p) : peek;
+  act.alarm = turning ? smooth(0, 0.1, p) : max(peek, min(1, 1.5 * book.shut));
   act.moon = view.closing === 'forest' ? 1 - smooth(0.3, 0.42, p) : 0;
   const burn = t - book.fireAt;
   act.fire =
