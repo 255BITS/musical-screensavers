@@ -45,7 +45,7 @@ export function prism(models, seed) {
   rays(w);
   ribbons(w);
   birds(w);
-  flock(w);
+  const drove = flock(w);
 
   const now = new Float32Array(6),
     then = new Float32Array(6),
@@ -61,6 +61,8 @@ export function prism(models, seed) {
     near = 0,
     huddle = 0,
     burst = 0,
+    // The old flock, drawn back into the glass, stays there.
+    eaten = 0,
     hits = w.foresight.struck;
   // The passages that once let the flock out.
   const hoard = new Set();
@@ -74,6 +76,7 @@ export function prism(models, seed) {
     if (struck && held) {
       if (f.landedGrand && held.theme) hoard.add(held.theme);
       paid = { ...held, grand: f.landedGrand || hoard.has(held.theme) };
+      eaten = 1;
       after = 0;
       held = null;
     } else if (until < 5 && (held || until > 1.8)) {
@@ -195,7 +198,13 @@ export function prism(models, seed) {
       smooth(split + 3, split + 6, t),
     );
     // The greatest moment lets the whole flock out of the glass at once.
-    u.flockAge.value = play.many ? t - split - 0.9 : paid?.grand && after < 13 ? after + 3.6 : -1;
+    const freed = paid?.grand && after < 13;
+    if (freed || !play.many) eaten = 0;
+    // Shrunk about the middle of the glass, they go back into it.
+    const swallowed = Math.max(eaten, smooth(0, 0.7, tense));
+    drove.scale.setScalar(1 - swallowed);
+    drove.visible = swallowed < 0.999;
+    u.flockAge.value = freed ? after + 3.6 : play.many ? t - split - 0.9 : -1;
     u.turnOf.value = 0.16 * Math.sin(0.21 * w.time + 2 * w.design[3]) + 0.05 * w.design[6];
     look(t);
   });
@@ -543,7 +552,7 @@ function birds(w) {
 }
 
 function flock(w) {
-  batch(
+  return batch(
     w,
     mote(),
     FLOCK,
