@@ -19,6 +19,8 @@ export const koi = gradual(function* (models, seed) {
   const omen = omens(w, { rest: 75, first: 48, rise: 1, hold: 38, fall: 1 });
   u.mark = { value: new T.Vector4() };
   u.scene = { value: new T.Vector4() };
+  u.glass = { value: 0 };
+  u.thin = { value: new T.Vector2() };
   u.drops = { value: tale.drops.map(() => new T.Vector4()) };
   u.crash = { value: tale.splash.map(() => new T.Vector4()) };
   const spine = skeleton(w);
@@ -43,7 +45,8 @@ export const koi = gradual(function* (models, seed) {
   let called = 0;
   w.simulations.push((dt, air) => {
     const { x, y, z } = omen.value;
-    tale.step(dt, { air, pose: w.movement.action.pose, rare: x > 0 && y >= 0 && z !== called });
+    const rare = x > 0 && y >= 0 && z !== called;
+    tale.step(dt, { air, pose: w.movement.action.pose, rare, foresight: w.foresight });
     if (tale.rare) called = z;
   });
   w.updates.push((_, fraction) => {
@@ -54,7 +57,12 @@ export const koi = gradual(function* (models, seed) {
     tale.splash.forEach((d, i) => u.crash.value[i].fromArray(d));
     const sign = at(misc.sign);
     u.mark.value.set(at(misc.wheel), sign, tale.hand, tale.clock);
-    u.scene.value.set(at(misc.hour), at(misc.moon), tale.level, sign);
+    // Dusk falls and the moon comes out in the middle of the ring.
+    const ringed = at(misc.ringed),
+      hour = at(misc.hour);
+    u.scene.value.set(hour + (0.8 - hour) * 0.75 * ringed, Math.max(at(misc.moon), ringed), tale.level, sign);
+    u.glass.value = at(misc.glass);
+    u.thin.value.fromArray(tale.thin);
     u.girths.value.set(at(misc.fish), at(misc.fish + 1), at(misc.grow), at(misc.grow + 1));
     const x = at(misc.x),
       y = at(misc.y),

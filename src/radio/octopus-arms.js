@@ -33,7 +33,7 @@ export class Arms {
     this.line = new Float32Array(knots);
   }
   // The picture: arms that wave to both sides and curl at the ends.
-  draw(t, stroke, stir) {
+  draw(t, stroke, stir, [gather, burst] = [0, 0]) {
     const { flat, shapes } = this;
     for (let i = 0; i < 8; i++) {
       const j = i >> 1,
@@ -42,19 +42,19 @@ export class Arms {
         start = 0.29 + j * 0.498,
         aim = [0.36, 0.92, 1.5, 2.02][j] + 0.07 * v[1],
         long = [1.36, 1.7, 1.78, 1.72][j],
-        curl = [1, 1, 1, -1][j];
+        curl = [1, 1, 1, -1][j] * (1 + 0.5 * gather - 0.75 * burst);
       let x = side * (0.057 + 0.402 * sin(start)) * print.size,
         y = print.y + (0.09 - 0.365 * cos(start)) * print.size;
       for (let k = 0; k < knots; k++) {
         const u = k / (knots - 1);
         const beat = stir * (0.5 * stroke.part(0, u, i / 8) + 0.4 * stroke.part(2, u, i / 8));
         const a =
-          mix(start, aim, smooth(0, 0.2, u)) +
+          mix(start, mix(aim, 0.6 + 0.7 * j, burst), smooth(0, 0.2, u)) +
           curl * (-0.62 * sin(2 * PI * min(u, 0.62) * 0.92) + 6.6 * max(0, u - 0.46) ** 1.45 * 2.1) +
           (0.1 + 0.25 * stir) * sin(7 * u - 1.6 * t + 1.7 * i) * u * stir +
           0.5 * beat * sin(9 * u - 5 * t);
         if (k) {
-          const step = long / (knots - 1);
+          const step = (long / (knots - 1)) * (1 - 0.55 * gather + 0.15 * burst);
           x += side * sin(a) * step;
           y -= cos(a) * step;
         }
@@ -265,8 +265,8 @@ export class Arms {
   }
   write(s, time, pose, meter, stroke) {
     const { cords, place, cup, wide, place2, cup2, wide2 } = this;
-    this.draw(time, stroke, s.stir);
-    this.poseArms(this.model, this.shapes, time, pose, meter, null, stroke);
+    this.draw(time, stroke, s.stir, s.surge);
+    this.poseArms(this.model, this.shapes, time, pose, meter, null, stroke, s.surge);
     cords.set(this.flat, 24 * knots * 4);
     for (let i = 0; i < 8; i++) {
       const [from, to] = s.way[i],

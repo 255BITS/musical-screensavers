@@ -51,13 +51,19 @@ export const manta = gradual(function* (models, seed) {
     sunDir: uniform(new T.Vector3(0.34 * hand, 0.66, 0.62).normalize()),
     reachOfView: uniform(40),
     eyeSide: uniform(hand),
+    leaper: uniform(-1), // the swimmer's slot, while it is night for a great moment
+    lit_: uniform(new T.Vector4()), // how far the light has run, its strength, the second wave
+    lamp_: uniform(new T.Vector3()), // its colour
+    fish_: uniform(new T.Vector4()), // the ring, its scattering, its turning
   });
   omens(w, { rest: 40, first: 16, rise: 3.6, hold: 9, fall: 4 });
   // The ladder of animals. Whole numbers of zoom: one of them fills the view.
   const kindOf = (j) => (((j * group.above) % 3) + 3) % 3;
+  const hush = new Hush();
   const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9, bare: 0 };
   const pace = still ? 0.6 : 1;
   w.simulations.push((dt, air) => {
+    hush.step(dt, w.foresight, u.omen.value.x > 0);
     play.last = play.zoom;
     play.before = play.rest;
     play.prior = play.beat;
@@ -65,7 +71,9 @@ export const manta = gradual(function* (models, seed) {
     if (play.beat === 0) play.prior = 0;
     const { x: tower, y: age } = u.omen.value;
     if (play.pull > 0) {
-      play.pull = Math.min(1, play.pull + (dt * pace) / (tower > 0.5 ? 2.8 : 5.6));
+      // The view comes to rest before the night, so that the light has ground to run over.
+      const soon = (1 - play.pull) / Math.max(0.3, w.foresight.until - 3.5);
+      play.pull = Math.min(1, play.pull + dt * Math.max(pace / (tower > 0.5 ? 2.8 : 5.6), Math.min(0.7, soon)));
       const x = play.pull;
       play.zoom = play.level + x * x * x * (x * (6 * x - 15) + 10);
       if (x === 1) {
@@ -88,8 +96,10 @@ export const manta = gradual(function* (models, seed) {
       }
       return;
     }
-    play.rest += dt * pace;
-    // The view draws back on a beat, once the eye has been seen.
+    play.rest += dt * pace * (1 + 2 * hush.lit);
+    // The view draws back on a beat, once the eye has been seen, and never
+    // just before or during a great moment.
+    if (w.foresight.until < 9 || hush.busy) return;
     if (play.rest > 10.5 || (play.rest > 8.6 && air.justBeat)) {
       play.level = play.zoom;
       play.pull = 0.001;
@@ -111,6 +121,8 @@ export const manta = gradual(function* (models, seed) {
       f = zoom - here;
     const omen = u.omen.value,
       tower = omen.x;
+    hush.read(u.lit_.value, u.lamp_.value, u.fish_.value);
+    const { night, lit, wide } = hush;
     const step = mix(Math.log(wider), Math.log(2.1), tower);
     const scaleOf = (j) => size[kindOf(j)] * Math.exp((j - zoom) * step);
     // Everybody's place follows from the one above.
@@ -172,11 +184,13 @@ export const manta = gradual(function* (models, seed) {
               : 0;
       u.state.value[slot].set(
         sand,
-        Math.max(awake, tower) * wink,
+        // The one below shuts its eye for the night, and opens it on the stroke.
+        j === here + 1 ? mix(Math.max(awake, tower) * wink * (1 - smooth(0.15, 0.7, night)), 1, lit) : Math.max(awake, tower) * wink,
         own,
         mix(small ** (kind === RAY ? 1.5 : 0.8) * (0.86 + 0.24 * u.mass.value[0]), 1, 0.6 * tower),
       );
       const above = i ? at[i - 1] : null;
+      if (i === 2) u.leaper.value = night > 0 ? slot : -1;
       if (above)
 {
         // Its shadow falls away from the sun.
@@ -202,7 +216,7 @@ export const manta = gradual(function* (models, seed) {
     }
     u.swimmer.value.set(at[2].x - focus.x, at[2].y - focus.y, at[2].z - focus.z, f);
     const beat = play.prior > play.beat ? play.beat : mix(play.prior, play.beat, fraction);
-    u.swell.value.set(zoom, 0.16 * tower, tower, beat);
+    u.swell.value.set(zoom, Math.max(0.16 * tower, 0.86 * night), tower, beat);
     u.reachOfView.value = mix(mix(25 + 22 * share, 31, Math.sin(Math.PI * f)), 74, tower);
 
     const slow = still ? 0.4 : 1;
@@ -212,13 +226,14 @@ export const manta = gradual(function* (models, seed) {
       tower,
     );
     const el = mix(
-      0.36 + slow * (0.07 * Math.sin(0.16 * w.time) + 0.05 * pose[5]) - 0.12 * Math.sin(Math.PI * f) - 0.2 * share,
+      0.36 + slow * (0.07 * Math.sin(0.16 * w.time) + 0.05 * pose[5]) - 0.12 * Math.sin(Math.PI * f) - 0.2 * share + 0.2 * wide,
       0.1,
       tower,
     );
     const far = mix(mix(10.6 + 0.5 * pose[6], clamp(6 + 1.05 * apart, 12.5, 17.5), share / 0.56), 22, tower);
     dir.set(hand * Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
-    w.view([far * dir.x, far * dir.y, far * dir.z], [0, 0, 0], 41, 1.45);
+    const back = far + 6 * wide;
+    w.view([back * dir.x, back * dir.y, back * dir.z], [0, 0, 0], 41, 1.45);
   });
   w.hero = () => {
     const { x, y, z } = u.swimmer.value;
@@ -226,6 +241,68 @@ export const manta = gradual(function* (models, seed) {
   };
   return w;
 });
+// Before a great moment night falls on the sea and the fish close into a ring of
+// lamps round the swimmer. On the stroke light runs out from under it over the
+// ground, and shows that all of it is one living thing.
+const lamps = [new T.Vector3(0.1, 0.85, 1), new T.Vector3(1, 0.62, 0.08), new T.Vector3(0.85, 0.25, 1)];
+class Hush {
+  constructor() {
+    this.night = this.weight = this.power = this.spin = this.lit = this.wide = 0;
+    this.age = 9;
+    this.struck = 0;
+    this.seen = false;
+    this.calm = false;
+    // Colour, returning and grand: of the moment that comes, and of the one paid.
+    this.next = { colour: 0, twice: false, grand: false };
+    this.paid = { colour: 0, twice: false, grand: false };
+  }
+  get busy() {
+    return this.night > 0.02 || this.age < 4.5;
+  }
+  step(dt, f, tower) {
+    this.age += dt;
+    this.calm = f.calm;
+    if (f.struck !== this.struck) {
+      this.struck = f.struck;
+      if (this.night > 0.2) {
+        this.age = 0;
+        this.power = Math.min(1, 1.2 * this.night);
+        Object.assign(this.paid, this.next);
+      }
+      this.seen = false;
+    }
+    let want = 0;
+    if (f.until < 5) {
+      // Seen too late, only dusk.
+      if (!this.seen) this.weight = smooth(0.8, 2.4, f.until);
+      this.seen = true;
+      this.next.colour = f.pick('manta', 3);
+      this.next.twice = f.times > 0;
+      this.next.grand = f.grand;
+      want = this.weight * smooth(5, 1.8, f.until);
+    } else this.seen = false;
+    // A silence is dark too. The night stays while the light runs.
+    want = tower
+      ? 0
+      : Math.max(want, 0.75 * f.pause[0], 0.75 * f.pause[1], this.power * (1 - smooth(2.2, 4.2, this.age)));
+    this.night += clamp(want - this.night, -0.8 * dt, 1.1 * dt);
+    this.spin += 1.7 * dt * this.night * (1 - f.pause[1]);
+    this.lit = this.age < 6 ? this.power * smooth(0, 0.12, this.age) * (1 - smooth(2.4, 4.8, this.age)) : 0;
+  }
+  read(light, lamp, fish) {
+    const { night, lit, age, power } = this;
+    const shown = lit > 0 ? this.paid : this.next;
+    const run = this.calm ? 25 : 90;
+    // A returning passage and the greatest moment send a second wave after it.
+    const second = (shown.twice || shown.grand) && age > 1 && age < 6 ? 3 + 40 * (age - 1) : -100;
+    light.set(3 + run * Math.min(age, 9), (this.calm ? 0.5 : 1) * lit, second, 0.86 * night);
+    lamp.lerp(lamps[shown.colour] ?? lamps[0], 0.08);
+    const burst = power * smooth(0, 0.14, age) * (1 - smooth(1.4, 4.2, age));
+    fish.set(night, burst * (this.calm ? 0.3 : 1), this.spin, 0);
+    // How far the view rises and draws back: further for the greatest.
+    this.wide = night * (shown.grand ? 1.8 : 0.7) * (this.calm ? 0.3 : 1);
+  }
+}
 const focusStep = new T.Vector4();
 const skinVaryings = /* glsl */ `
   varying vec3 nrm;
@@ -412,11 +489,15 @@ function company(w) {
     float n=float(idx/2);
     float flock=floor(3.*fract(n*.61803));
     float dirn=flock==1.?-1.:1.;
-    float t=.16*swift*(1.+.2*flock)+2.1*flock+.9*fract(n*.7548)+.1*a.x;
+    float t=.16*swift*(1.+.2*flock)+2.1*flock+.9*fract(n*.7548)+.1*a.x+fish_.z;
     float r=4.1+1.3*flock+.7*b.x+.5*punch.z*sin(n);
+    // Before a great moment they close into one even ring, and then fly apart.
+    float tight=who==1?0.:fish_.x;
+    t=mix(t,floor(t/tau)*tau+tau*fract(n*.0047619)+fish_.z,tight*tight);
+    r=mix(r,3.9+.2*b.x+.15*d.x,tight)*(1.+1.2*fish_.y);
     vec3 way=vec3(cos(dirn*t),0.,sin(dirn*t));
     vec3 at0=way*r*vec3(.8,1.,1.15);
-    at0.y=.9*sin(1.7*t+flock)+.9*flock-1.+.6*c.y+.3*d.y;
+    at0.y=mix(.9*sin(1.7*t+flock)+.9*flock-1.+.6*c.y+.3*d.y,.2*(flock-1.)+.1*c.y-.3,tight)+3.*fish_.y*(c.y+.4);
     vec3 fore=normalize(vec3(-sin(dirn*t)*dirn,.22*cos(1.7*t+flock),cos(dirn*t)*dirn));
     vec3 side=normalize(cross(vec3(0.,1.,0.),fore)),top=cross(fore,side);
     float k=st.x,w0=st.y*tau;
@@ -424,20 +505,22 @@ function company(w) {
     float thin=k<.8?.45:.05;
     float wag=.12*sin(9.*swift+n-5.*k)*k*k;
     vec3 q=fore*(.5-k)+side*(body*thin*cos(w0)+wag)+top*body*sin(w0);
-    float len=.16*(.8+.4*fract(n*.33))*(1.-.45*swell.z);
+    float len=.16*(.8+.4*fract(n*.33))*(1.-.45*swell.z)*(1.+.9*fish_.x+.4*fish_.y);
     len*=smoothstep(3.,6.5,distance(seat.xyz+seat.w*at0,cameraPosition));
     p=seat.xyz+seat.w*(at0+q*len);
     if(seat.w<.03||seat.w>12.)p=vec3(0.,0.,1e5);
     paint=mix(mix(dye[2],vec3(1.),.4),vec3(1.,.55,.14),step(1.5,flock)*.85)*(.35+.65*(.5+.5*sin(w0)));
     paint*=.55+.45*step(.12,abs(fract(k*3.)-.5))+.6*lightBand(idx/2)*bell(6.*(k-.4));
-    alpha=1.;
+    // At night they are lamps.
+    paint=mix(paint,lamp_*(1.6+.6*step(1.5,flock)),sat(1.4*fish_.x));
+    alpha=fish_.x;
   `,
     {
-      code: 'uniform vec4 shoals[2],swell;',
+      code: 'uniform vec4 shoals[2],swell,fish_;uniform vec3 lamp_;',
       fragmentCode: seaGLSL,
       fragment: `
       vec3 v=at-cameraPosition;float far=length(v);
-      gl_FragColor=vec4(mix(sea(v/far),paint*(1.-.7*swell.y),exp(-pow(far/reachOfView,1.7))),1.);`,
+      gl_FragColor=vec4(mix(sea(v/far),paint*(1.-.7*swell.y*(1.-sat(1.4*alpha))),exp(-pow(far/reachOfView,1.7))),1.);`,
     },
   );
   // Specks in the water stream together as the view draws back.

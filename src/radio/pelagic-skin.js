@@ -43,6 +43,19 @@ vec3 facingUs(vec3 n){
   n=normalize(n);
   return dot(n,cameraPosition-at)<0.?-n:n;
 }
+// Night before a great moment, and the light that then runs out from under the
+// swimmer. lit_: how far, strength, the second wave, the night's share of swell.y.
+uniform vec4 lit_;
+uniform vec3 lamp_;
+uniform int leaper;
+// What glows of itself in the night of the tower stays dark before a great
+// moment, so that the stroke is what shows it. The swimmer keeps its glow.
+float ownNight(){return slot==leaper?swell.y:max(0.,swell.y-lit_.w);}
+float kindled(){
+  if(lit_.y<=0.)return 0.;
+  float r=distance(at.xz,swimmer.xz);
+  return lit_.y*(.55*smoothstep(lit_.x,lit_.x-4.,r)+1.6*bell((r-lit_.x)*.4)+1.2*bell((r-lit_.z)*.4));
+}
 vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   vec3 v=cameraPosition-at;
   float d=length(v);
@@ -54,12 +67,14 @@ vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   net=mix(.32,net,smoothstep(60.,18.,d))*smoothstep(.05,.7,n.y);
   vec3 sun=mix(dye[2],vec3(1.,.86,.62),.6)*(2.35+.6*mass.x);
   vec3 sky=mix(dye[0]*.17+dye[1]*.02,dye[1]*.4+dye[2]*.06,up*up);
-  float nightfall=1.-.86*swell.y;
+  // The swimmer keeps its light.
+  float nightfall=1.-.86*swell.y*(slot==leaper?.4:1.);
   vec3 c=skin*(sky+sun*day*(.5+1.45*net))*nightfall;
   float rim=pow(1.-sat(dot(n,v)),3.6);
   vec3 h=normalize(v+sunDir);
   c+=wetness*(pow(sat(dot(n,h)),46.)*.5*sun*(.5+net)+rim*sea(reflect(-v,n))*.8)*nightfall;
   c+=rim*dye[1]*.3*swell.y+own;
+  if(slot==leaper)c+=rim*lamp_*swell.y*1.2;
   return mix(sea(-v),c,exp(-pow(d/reachOfView,1.7)));
 }
 // The fine creases of a hide, for a view from very near.
@@ -260,10 +275,12 @@ export const rayHide = /* glsl */ `
   vec3 n=bump(n0,h);
   skin=mix(skin*(1.-.35*lid),sandColor(bed,px,vec3(.56,.42,.265)),dune);
   float glow=ringOfBeat(at)*step(8.,big);
-  vec3 own=dye[2]*star*smoothstep(1.,.3,u)*top*(.05+.5*lightBand(int(lucky*97.))+2.4*swell.y)*(.3+.7*swell.y+glow*2.);
-  own+=mix(dye[1],vec3(.6,.95,1.),.5)*glow*.06*top+swell.y*dye[1]*(shoulder+hook)*.5*top;
+  vec3 own=dye[2]*star*smoothstep(1.,.3,u)*top*(.05+.5*lightBand(int(lucky*97.))+2.4*ownNight())*(.3+.7*ownNight()+glow*2.);
+  own+=mix(dye[1],vec3(.6,.95,1.),.5)*glow*.06*top+ownNight()*dye[1]*(shoulder+hook)*.5*top;
+  float fire=kindled();
+  if(fire>0.&&slot!=leaper)own+=fire*lamp_*(2.2*star+1.1*sat(shoulder+hook)*top+.9*bell((in_-.03)*40.)+.7*bell((u-.14)*30.)*top+.06);
   vec3 c=inWater(skin*shadeOf(q,slot),n,.6*(1.-.8*dune)*(1.-mouth),own*(1.-mouth));
-  c=mix(c,eye.rgb*(1.-.5*swell.y),eye.a);
+  c=mix(c,eye.rgb*(1.-.5*swell.y+1.5*lit_.y),eye.a);
   gl_FragColor=vec4(silted(c),1.);
 `;
 
@@ -324,10 +341,13 @@ export const whaleHide = /* glsl */ `
   float spark=bell((9.+16.*hash21(site+8.))*length(fract(lamp)-.5-.6*(vec2(lucky,hash21(site+9.))-.5)))*step(.35,lucky);
   float run=bell(3.*(fract(.5*q.z+.14*swift)-.5));
   vec3 own=mix(dye[1],vec3(.6,.95,1.),.5)*glow*.045;
-  own+=mix(dye[1],dye[2],lucky)*spark*(swell.y*(1.2+2.6*run)+.4*glow*(1.-dune));
-  own+=swell.y*dye[1]*pleat*.35;
+  own+=mix(dye[1],dye[2],lucky)*spark*(ownNight()*(1.2+2.6*run)+.4*glow*(1.-dune));
+  own+=ownNight()*dye[1]*pleat*.35;
+  float fire=kindled();
+  // Its grooves, its flippers' edges and the long lines of its flank.
+  if(fire>0.&&slot!=leaper)own+=fire*lamp_*(1.3*pleat+2.*spark+.9*ringed+.8*bell(26.*(fract(around*4.+.6*noise(p*7.))-.5))+.06);
   vec3 c=inWater(skin*shadeOf(q,slot),n,.5*(1.-.85*dune),own);
-  c=mix(c,eye.rgb*(1.-.4*swell.y),eye.a);
+  c=mix(c,eye.rgb*(1.-.4*swell.y+1.5*lit_.y),eye.a);
   gl_FragColor=vec4(silted(c),1.);
 `;
 
@@ -444,9 +464,12 @@ export const turtleHide = /* glsl */ `
   skin=mix(skin*(1.-.35*lid),bed,dune);
   float glow=ringOfBeat(at)*step(8.,big);
   vec3 own=mix(dye[1],vec3(.6,.95,1.),.5)*glow*.045;
-  own+=mix(dye[1],dye[2],lucky)*(1.-seam)*(swell.y*(.55+1.3*lightBand(int(lucky*50.)))+.25*glow);
+  own+=mix(dye[1],dye[2],lucky)*(1.-seam)*(ownNight()*(.55+1.3*lightBand(int(lucky*50.)))+.25*glow);
+  float fire=kindled();
+  // The plates are drawn in light.
+  if(fire>0.&&slot!=leaper)own+=fire*lamp_*(2.*(1.-seam)+.05);
   vec3 c=inWater(skin*shadeOf(q,slot),n,.45*(1.-.8*dune),own);
-  c=mix(c,eye.rgb*(1.-.4*swell.y),eye.a);
+  c=mix(c,eye.rgb*(1.-.4*swell.y+1.5*lit_.y),eye.a);
   gl_FragColor=vec4(silted(c),1.);
 `;
 
