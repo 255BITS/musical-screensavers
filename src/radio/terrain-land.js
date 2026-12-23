@@ -3,31 +3,30 @@ import { uniform } from '../world.js';
 import { clamp, mix, smooth, TAU } from '../random.js';
 import { batch, sheet } from './stage.js';
 
-// The country is a quilt, and somebody sleeps under it. Its hills are limbs:
-// [x, z] of both ends, the height there, and how wide the cloth falls. The
-// camera looks along -z, the feet are to the left. He lies on his back, or on
-// his side with the knees drawn up.
-const back = [
-  [-27, 1.5, -16, 1.5, 3.4, 3.8, 5, 5],
-  [-29, 1.5, -28, 1.5, 5.6, 5.6, 4.8, 4.8],
-  [-6, -1.5, -14, -1.5, 4.8, 8.8, 6, 6.2],
-  [-14, -1.5, -21, -1.5, 8.8, 3, 6, 4.4],
-  [-16, 1.5, -5, 1.5, 3.8, 4.8, 5, 5.5],
-  [-5, 0, 1, 0, 5, 5.6, 7, 7.5],
-  [1, 0, 7, 0, 5.8, 6.4, 7.5, 7],
-  [8, 5, -1, 5.5, 4.2, 3.2, 3.4, 3],
+// The country is a quilt over hills. Each is a ridge: [x, z] of both ends, the
+// height there, and how wide the cloth falls. The camera looks along -z. The
+// hills lie in one of two ways, and the cloth passes from one to the other.
+const early = [
+  [-27, 3, -18, -5, 4, 6, 6, 6.5],
+  [-33, -9, -24, -13, 5, 6.4, 7, 7.5],
+  [-7, -7, -15, -2, 5.6, 8.2, 7, 7],
+  [-21, 6, -13, 8, 2.6, 3, 5, 5],
+  [-5, 3, 1, -3, 3.4, 5.6, 6, 7],
+  [1, -4, 6, -9, 5.8, 5, 7, 7],
+  [6, -1, 2, 3, 3.8, 3, 5, 5],
+  [7, 8, -1, 9, 2, 2.6, 4, 4],
 ];
-const side = [
-  [-15, 9, -26, 6, 5, 3.4, 4.6, 4],
-  [-27, 6, -28.5, 8, 3.6, 3.6, 3.2, 3.2],
-  [-5, -0.5, -15, 9, 9.6, 5.4, 6.5, 5],
-  [-17, 4, -27, 2, 3.4, 3, 4, 4],
-  [-6, 0, -17, 3, 6, 3.6, 5.5, 4.5],
-  [-5, -0.5, 1, -0.5, 9.8, 6.2, 6.8, 6.4],
-  [1, -0.5, 7.5, 0, 6.2, 9.4, 6.4, 6.6],
-  [7, 1, 2, 7.5, 8, 3.4, 4.4, 3.2],
+const late = [
+  [-15, 8, -25, 4, 4.4, 3.4, 5.5, 5],
+  [-34, -6, -27, -12, 6.4, 5, 7.5, 7],
+  [-3, -8, -12, -10, 6.2, 5, 7, 7],
+  [-19, -4, -27, 0, 6.8, 4, 6.5, 5.5],
+  [-6, 1, -13, -3, 4, 5, 6, 6],
+  [-2, 0, 3, -5, 5, 7.6, 6.5, 7],
+  [3, -5, 7, -2, 7.4, 4.4, 7, 5.5],
+  [6, 5, 0, 8, 3, 2.6, 4.4, 4],
 ];
-// The road is a ribbon that is sewn on. It is laid anew when he turns over.
+// The road is a ribbon that is sewn on. It is laid anew when the hills move.
 const roads = [
   [
     -5, 47, 1, 39, -6, 31, 3, 23, 13.5, 13.5, 8.6, 6, 3, 0, -4, 1, -10, 3.5, -19, 1, -27.5, 8, -29, 19, -19,
@@ -82,8 +81,8 @@ export class Land {
     const q = this.rolled;
     for (let i = 0; i < 8; i++)
       for (let j = 0; j < 4; j++) {
-        this.a[4 * i + j] = mix(back[i][j], side[i][j], q);
-        this.h[4 * i + j] = mix(back[i][4 + j], side[i][4 + j], q);
+        this.a[4 * i + j] = mix(early[i][j], late[i][j], q);
+        this.h[4 * i + j] = mix(early[i][4 + j], late[i][4 + j], q);
       }
     this.h[20] += 0.5 * this.breath;
     this.h[21] += this.breath;
@@ -119,7 +118,7 @@ export class Land {
     }
     return y;
   }
-  // A knock from his heart that runs out through the cloth.
+  // A knock that runs out through the cloth.
   knock() {
     this.ripples[this.next++ % 4] = 0.12;
   }
@@ -148,7 +147,7 @@ uniform vec4 folds,ripples,drive;   // drive: car x, z and where it points
 uniform vec2 heave;
 uniform float rolled,hand,night,lift1;
 uniform highp sampler2D roads;
-uniform vec3 patches[6],skyHigh,mist,moonlight,moonAt,headAt;
+uniform vec3 patches[6],skyHigh,mist,moonlight,moonAt;
 const vec3 KEY=vec3(-.52,.72,.46);
 float hill(vec2 p){
   float sum=0.;
@@ -173,12 +172,6 @@ vec3 slope(vec2 p,float y){
 }
 // Where the quilt ends and the sheet begins.
 float hem(vec2 p){return p.x-9.2-.0125*p.y*p.y-.3*sin(.6*p.y);}
-// How much of the light his head takes away.
-float under(vec3 p,vec3 n){
-  vec3 d=headAt-p;
-  float r2=dot(d,d);
-  return 1.-.8*sat(.35+dot(n,d)/sqrt(r2))*min(1.,38./r2);
-}
 vec3 lamp(vec3 p){
   // The headlights: a warm fan on the ground before the car.
   vec2 q=p.xz-drive.xy;
@@ -194,7 +187,7 @@ vec3 lit(vec3 base,vec3 p,vec3 n,float open,float sun){
   vec3 v=normalize(cameraPosition*vec3(hand,1.,1.)-p);
   vec3 l=moonlight*key*.8*(.03+.97*day);
   l+=mix(skyHigh*2.+mist*.2,mist*.42,.5+.5*n.z)*open*(.35+.65*n.y)*(.2+.8*day);
-  // The moon stands behind him and draws a rim round everything.
+  // The moon stands behind the hills and draws a rim round everything.
   float rim=pow(1.-sat(dot(n,v)),3.)*sat(.4-n.z+.4*n.y);
   l+=moonlight*rim*.7*open*(.12+.88*day);
   return base*l+base*lamp(p);
@@ -240,7 +233,6 @@ export function landUniforms(w, land) {
     night: uniform(0),
     roads: uniform(map),
     moonAt: uniform(new T.Vector3()),
-    headAt: uniform(new T.Vector3()),
   });
   return map;
 }
@@ -307,7 +299,7 @@ export function quilt(w) {
     330,
     270,
     /* glsl */ `
-    // Close together where he lies.
+    // Close together where the hills are.
     vec2 g=2.*st-1.;
     vec2 q=vec2(34.*g.x+52.*g.x*g.x*g.x,8.+31.*g.y-47.*(1.-st.y)*sq(1.-st.y)+9.*st.y*st.y*st.y);
     float y=hill(q);
@@ -323,7 +315,7 @@ export function quilt(w) {
       code: landGLSL + 'varying vec3 own,facing;varying vec2 shade;',
       fragmentCode: landGLSL + patchwork + 'varying vec3 own,facing;varying vec2 shade;',
       fragment: /* glsl */ `
-    // He takes the quilt with him when he turns.
+    // The quilt goes along when the hills move.
     vec2 q=own.xz+vec2(0.,2.4*rolled*exp(-.05*abs(own.z)));
     vec2 f=fwidth(q);
     float px=max(f.x,f.y)*.7;
@@ -363,8 +355,7 @@ export function quilt(w) {
         c*=1.-.3*line(h+1.9,.04,px);
       }else c*=.7+.3*smoothstep(0.,1.6,h);
     }
-    float open=shade.x*under(own,n);
-    c=lit(c,own,n,open,shade.y*mix(.35,1.,under(own,normalize(KEY))));
+    c=lit(c,own,n,shade.x,shade.y);
     // In the dark the threads are what is left, one color for every note.
     c+=glow*night*ramp(hash21(floor(q/2.6)))*1.3;
     gl_FragColor=vec4(hazy(c,own),1.);
@@ -425,7 +416,7 @@ export function ribbon(w) {
     float mid=smoothstep(px,-px,abs(x)-.07)*dash;
     vec3 c=mix(base,thread,max(side_,mid));
     vec3 half_=normalize(v+normalize(vec3(-.3,.5,-.8)));
-    c=lit(c,own,n,shade.x*under(own,n),shade.y);
+    c=lit(c,own,n,shade.x,shade.y);
     c+=moonlight*(.1*pow(sat(dot(n,half_)),18.)+.05*pow(sat(dot(n,half_)),4.))*(1.-.9*night);
     c+=thread*max(side_,mid)*(.1+.5*night*(.5+punch.y));
     c*=1.-.35*smoothstep(1.12,1.25,abs(x));
@@ -435,7 +426,7 @@ export function ribbon(w) {
   );
 }
 
-// Free places for houses and trees, away from both roads and off his chest.
+// Free places for houses and trees, away from both roads and off the sheet.
 function clear(land, x, z, room) {
   if (x > 6.5 + 0.0125 * z * z) return false;
   return land.roads.every((road) => {
@@ -590,7 +581,7 @@ function house() {
 export function villages(w, land) {
   const { rng } = w,
     spots = [];
-  // Two lie in front, one at the feet, one on the way to them.
+  // Two lie in front, two to the left, one below the hills.
   for (const [cx, cz, many] of [
     [-13, 21, 9],
     [6.5, 32, 7],
@@ -668,7 +659,7 @@ export function villages(w, land) {
 }
 
 // Sheep to count. They trot along the sheet, hop over a hurdle on the beat and
-// slip under the quilt. When he looks up they stand still.
+// slip under the quilt.
 function sheepMesh() {
   const position = [],
     normal = [],
