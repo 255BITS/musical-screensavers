@@ -106,19 +106,23 @@ const spineSize = 2 * knots * 8,
 // Before a great moment the two close into one tight ring round the moon, and
 // on the stroke they leap: apart, across each other, or twisting up together.
 const ring = 1.9; // its radius: two koi head to tail close it
+const atHome = (o) => o.mode === 'orbit' && o.grow === 0;
 class Leap {
   constructor() {
     this.coil = this.weight = this.power = this.struck = this.angle = this.x = this.y = 0;
     this.wish = 0; // the same, also while they are away on the falls or as dragons
     this.age = this.flung = 9;
     this.seen = false;
-    this.way = this.next = [0, 0, false];
+    // The kind of leap, the returns and grand: of the coming and the paid.
+    this.way = [0, 0, false];
+    this.next = [0, 0, false];
+    this.at = [0, 0, 0];
   }
   step(dt, f, fish, hand) {
     this.age += dt;
     this.flung += dt;
     // Only two koi at home can make a ring.
-    const home = fish.every((o) => o.mode === 'orbit' && o.grow === 0);
+    const home = atHome(fish[0]) && atHome(fish[1]);
     let hit = false;
     if (f.struck !== this.struck) {
       this.struck = f.struck;
@@ -127,7 +131,7 @@ class Leap {
         hit = true;
         this.age = 0;
         this.power = Math.min(1, 1.15 * this.coil) * (f.calm ? 0.3 : 1);
-        this.way = this.next;
+        for (let i = 0; i < 3; i++) this.way[i] = this.next[i];
       }
       this.seen = false;
     }
@@ -136,15 +140,18 @@ class Leap {
       // Seen too late, they only stir.
       if (!this.seen) this.weight = smooth(0.8, 2.4, f.until);
       this.seen = true;
-      this.next = [f.pick('koi', 3), f.times, f.grand];
+      this.next[0] = f.pick('koi', 3);
+      this.next[1] = f.times;
+      this.next[2] = f.grand;
       want = this.weight * smooth(5, 1.4, f.until);
     } else this.seen = false;
     // In a silence they hang there.
     want = Math.max(want, 0.6 * f.pause[0], 0.75 * f.pause[1], 0.12 * f.pause[3]);
     const before = this.coil,
-      ease = (v, to) => v + clamp(to - v, -(this.flung < 0.3 ? 9 : 0.8) * dt, 1.2 * dt);
-    this.wish = ease(this.wish, want);
-    this.coil = ease(this.coil, home ? want : 0);
+      down = (this.flung < 0.3 ? 9 : 0.8) * dt,
+      up = 1.2 * dt;
+    this.wish += clamp(want - this.wish, -down, up);
+    this.coil += clamp((home ? want : 0) - this.coil, -down, up);
     if (this.hold() === 0 && this.age > 3) this.power = 0;
     // The ring is closed where the two are when it begins.
     const [a, b] = fish,
@@ -201,7 +208,11 @@ class Leap {
     }
     // The body trails the head by its own length, however wide the way is.
     a -= (hand * s * long) / r;
-    return [this.x + r * Math.cos(a), this.y + r * Math.sin(a), z];
+    const out = this.at;
+    out[0] = this.x + r * Math.cos(a);
+    out[1] = this.y + r * Math.sin(a);
+    out[2] = z;
+    return out;
   }
   // The greatest moment makes dragons of them while they are in the air.
   dragon(s) {
@@ -227,6 +238,7 @@ export class Tale {
       [0, 0, 0, -99],
     ];
     this.leap = new Leap();
+    this.thin = [0, 0];
     this.level = 0;
     this.time = 0;
     this.drop = 0;
@@ -292,7 +304,9 @@ export class Tale {
   ripple(x, y, force) {
     this.drops[this.drop++ % this.drops.length] = [x, y, this.time, force];
   }
-  crash(k, x, y) {
+  // thin: a leap throws spray, not a boil of foam.
+  crash(k, x, y, thin = 0) {
+    this.thin[k] = thin;
     this.splash[k] = [x, y, surface(y), this.time];
     this.ripple(x, y, 2.2);
   }
@@ -356,13 +370,15 @@ export class Tale {
         }
         for (let k = 0; k < 2; k++) {
           const [x, y] = leap.place(k, 0, 4.9, this.hand);
-          this.crash(k, x, y);
+          this.crash(k, x, y, 1);
         }
         leap.splashes = leap.jumps;
       }
       if (leap.flung === 0 && !(leap.age < dt)) {
         // They are away: a ring of rings on the upper pond, or where they are.
-        const [x, y] = this.act === 'fly' || this.act === 'dive' ? [0, step] : [leap.x, this.fish[this.hero].y];
+        const upper = this.act === 'fly' || this.act === 'dive',
+          x = upper ? 0 : leap.x,
+          y = upper ? step : this.fish[this.hero].y;
         for (let i = 0; i < 8; i++) this.ripple(x + 3 * Math.cos((i * TAU) / 8), y + 3 * Math.sin((i * TAU) / 8), 2);
       }
       // And rings again where they come down.

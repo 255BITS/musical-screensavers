@@ -20,6 +20,7 @@ export const koi = gradual(function* (models, seed) {
   u.mark = { value: new T.Vector4() };
   u.scene = { value: new T.Vector4() };
   u.glass = { value: 0 };
+  u.thin = { value: new T.Vector2() };
   u.drops = { value: tale.drops.map(() => new T.Vector4()) };
   u.crash = { value: tale.splash.map(() => new T.Vector4()) };
   const spine = skeleton(w);
@@ -61,6 +62,7 @@ export const koi = gradual(function* (models, seed) {
       hour = at(misc.hour);
     u.scene.value.set(hour + (0.8 - hour) * 0.75 * ringed, Math.max(at(misc.moon), ringed), tale.level, sign);
     u.glass.value = at(misc.glass);
+    u.thin.value.fromArray(tale.thin);
     u.girths.value.set(at(misc.fish), at(misc.fish + 1), at(misc.grow), at(misc.grow + 1));
     const x = at(misc.x),
       y = at(misc.y),

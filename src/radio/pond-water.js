@@ -63,6 +63,7 @@ const strip = () => {
 const waves = /* glsl */ `
 ${placeGLSL}
 uniform float glass; // how still the water lies, before a great moment
+uniform vec2 thin; // which splashes are only spray
 // How fast the water goes here: still in the ponds, quick in the stream.
 float haste(float y){return smoothstep(3.6,8.6,abs(y));}
 float shoreAt(vec2 h,vec2 q){return bank(h.y)-abs(h.x)+1.5*(noise(q*.62)-.5)+.5*(noise(q*2.1+9.)-.5);}
@@ -236,6 +237,8 @@ export function water(w) {
       float ragged=fbm(q*3.4+vec2(a,-a))-.5;
       float k=bell((r-edge+ragged)*2.4)+.8*smoothstep(edge+.1,.0,r+ragged)*exp(-1.1*a);
       k=sat(k*1.4)*exp(-.95*a)*smoothstep(.2,.55,ragged+.5+.5*exp(-a));
+      // A thin crown with holes in it.
+      if(thin[i]>0.)k=mix(k,.8*bell((r-edge+ragged)*6.)*exp(-1.3*a)*smoothstep(-.1,.25,noise(q*9.)-.4),thin[i]);
       c=mix(c,sun*vec3(.8,.92,.95),k);
       cover=max(cover,k);
     }
