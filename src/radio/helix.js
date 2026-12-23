@@ -7,6 +7,7 @@ import { uniform } from '../world.js';
 import { TAU, clamp, mix, wrap } from '../random.js';
 import { kindred } from './kin.js';
 import { keyboard, behind, long, octave, table } from './keyboard.js';
+import { horizon } from './foresight.js';
 
 // A strand of DNA whose base pairs are the keys of a piano: one keyboard
 // wound into a double helix. The melody lights it from the middle outwards. At
@@ -92,6 +93,7 @@ export function helix(models, seed) {
     axisMap: uniform(map),
     course: uniform(new T.Vector4()),
     fork: uniform(new T.Vector4(99, 0, 0, 0)),
+    twine: uniform(new T.Vector4()),
     hand: uniform(form.turns > 0 ? 1 : -1),
     sun: uniform(new T.Vector3(0.3, 0.16, -1).normalize()),
   });
@@ -155,11 +157,13 @@ export function helix(models, seed) {
     ready: () => conductor.idle,
   });
   conductor = conduct(w, kin, omen.value, form.turns > 0 ? 1 : -1, still);
+  const coil = coiled(w, form.knot);
   w.updates.push((t, fraction) => {
     const k = conductor.read(fraction);
     const v = w.movement.pose;
     const time = still ? 0.3 * w.time : w.time;
-    lay(data, form, time, w.movement.response);
+    lay(data, form, time, w.movement.response, coil);
+    u.twine.value.set(coil.tight, coil.twist, coil.age, coil.light);
     map.needsUpdate = true;
     // Whole octaves count too, for the winding takes four of them to come round.
     const rest = wrap(k.along, octave);
@@ -242,26 +246,37 @@ const tangent = new T.Vector3(),
 // direction across the picture and the one towards us.
 // Where in the table the strand passes the middle of the picture.
 const middle = 4 * Math.round((behind / long) * (table - 1));
-function lay(data, form, time, { tideIn }) {
-  const line = courses[form.knot],
-    n = line.length - 1;
-  const at = (i, j) => line[Math.max(0, Math.min(n, i))][j];
+// A point of one course, p from 0 at the near end to 1.
+function along_(line, p, j) {
+  const n = line.length - 1,
+    q = p * n,
+    k = Math.min(n - 1, Math.floor(q)),
+    f = q - k;
+  const at = (i) => line[Math.max(0, Math.min(n, i))][j];
+  const a = at(k - 1),
+    b = at(k),
+    c = at(k + 1),
+    d = at(k + 2);
+  return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+}
+function lay(data, form, time, { tideIn }, { from, to, morph, tight }) {
+  const old = courses[from],
+    next = courses[to],
+    n = next.length - 1;
   const fine = knots.length - 1;
   let home = 0;
   const along = lay.along;
+  // Wound tight, it is pulled straight as a wire.
+  const slack = 1 - 0.85 * clamp(tight);
   for (let i = 0; i <= fine; i++) {
-    const q = (i / fine) * n,
-      k = Math.min(n - 1, Math.floor(q)),
-      f = q - k;
-    const curve = (j) => {
-      const [a, b, c, d] = [at(k - 1, j), at(k, j), at(k + 1, j), at(k + 2, j)];
-      return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
-    };
+    const p = i / fine,
+      q = p * n;
+    const curve = (j) => mix(along_(old, p, j), along_(next, p, j), morph);
     const slow = 0.5 * Math.sin(1.1 * q - 0.21 * time) + 0.25 * tideIn[1] * Math.sin(1.7 * q);
     knots[i].set(
       curve(0),
-      curve(1) * (1 + 0.5 * form.tilt) + slow,
-      curve(2) + 0.6 * Math.sin(0.9 * q + 0.13 * time),
+      (curve(1) * (1 + 0.5 * form.tilt) + slow) * slack,
+      (curve(2) + 0.6 * Math.sin(0.9 * q + 0.13 * time)) * (0.4 + 0.6 * slack),
     );
     along[i] = i ? along[i - 1] + knots[i].distanceTo(knots[i - 1]) : 0;
     if (q <= 3) home = along[i];
@@ -283,6 +298,61 @@ function lay(data, form, time, { tideIn }) {
 lay.along = new Float32Array(knots.length);
 
 const pitch = TAU / (4 * octave);
+// How it can be wound, as extra radians of turn for each unit of length: a
+// helix, a slow road of keys, a close coil.
+const windings = [0, -0.62, 0.8];
+// Before a big moment the strand winds itself tight and thin, to a wire. On the
+// hit it springs open into another form, on another course, and light runs out
+// along the rails. The same passage opens into the same form.
+function coiled(w, knot) {
+  const kept = new Map(),
+    out = { from: knot, to: knot, morph: 1, tight: 0, twist: 0, age: 9, light: 0 };
+  let wound = 0,
+    form = 0,
+    struck = 0,
+    popped = 0,
+    reach = 0,
+    plan = null;
+  w.simulations.push((dt) => {
+    const f = w.foresight,
+      calm = f.calm ? 0.3 : 1;
+    if (f.until < horizon) {
+      let next = f.times ? kept.get(f.theme) : undefined;
+      if (next === undefined) {
+        next = f.pick('helix', windings.length);
+        if (next === form) next = (next + 1) % windings.length;
+      }
+      plan = { next, theme: f.theme, grand: f.grand, times: f.times };
+    }
+    // A silence draws it in a little, and there it holds its breath.
+    let want = 0.45 * Math.max(f.pause[0], f.pause[1]);
+    if (f.until < horizon)
+      want = Math.max(want, smooth(0.95 * clamp(1 - f.until / horizon) ** 0.75) * Math.min(1, f.force));
+    out.age += dt;
+    out.morph += (1 - out.morph) * -Math.expm1(-dt * 9);
+    const hit = f.struck !== struck;
+    struck = f.struck;
+    if (hit && plan && wound > 0.3 * calm) {
+      form = plan.next;
+      kept.set(plan.theme, form);
+      out.from = out.to;
+      out.to = (knot + form) % courses.length;
+      out.morph = 0;
+      out.age = 0;
+      popped = wound;
+      wound = 0;
+      reach = (plan.grand ? 2 : 1) + 0.3 * Math.min(2, plan.times);
+      plan = null;
+    } else wound += clamp(want * calm - wound, -1.1 * dt, 0.5 * dt);
+    // It springs past open, wider than it was, and settles.
+    const spring = out.age < 3 ? popped * Math.exp(-4.5 * out.age) * Math.cos(12 * out.age) : 0;
+    out.tight = wound + (spring > 0 ? spring : f.calm ? 0 : spring * 0.8 * reach);
+    out.twist += (windings[form] + 2.3 * wound - out.twist) * -Math.expm1(-dt * 7);
+    out.light = out.age < 2.5 ? 1.1 * reach * calm : 0;
+  });
+  return out;
+}
+
 function conduct(w, kin, omen, hand, still) {
   const pace = still ? 0.45 : 1;
   // First comes a fish, for nobody should wait for long. Then the strand is
@@ -296,12 +366,14 @@ function conduct(w, kin, omen, hand, still) {
   const last = { ...now },
     out = { ...now };
   w.simulations.push((dt) => {
+    // In a silence it stops where it is.
+    const going = 1 - 0.9 * w.foresight.pause[1];
     Object.assign(last, now);
     const { punch } = w.meter.response;
     const goal = 0.35 + 0.5 * w.meter.drive + 0.5 * punch[0];
     speed += (goal - speed) * -Math.expm1(-dt * 3);
-    now.along += dt * speed * pace;
-    now.spin += dt * (0.16 * (1 - now.play) - speed * pitch * now.play) * pace;
+    now.along += dt * speed * pace * going;
+    now.spin += dt * (0.16 * (1 - now.play) - speed * pitch * now.play) * pace * going;
     age += dt;
     kin.step(dt, punch, pace);
     now.play += (Number(kin.ape > 0.4) - now.play) * -Math.expm1(-dt * 1.3);

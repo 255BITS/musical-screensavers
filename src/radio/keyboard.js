@@ -18,6 +18,9 @@ export const strandGLSL = /* glsl */ `
   // fork: from where it is open, how far the second has gone, how many there
   // are, and how far the middle is laid out flat for somebody to play on.
   uniform vec4 course,fork;
+  // How tightly it is wound, the extra turn for each unit of length, and the
+  // age and strength of the light that runs out when it springs open.
+  uniform vec4 twine;
   uniform float hand;
   const float WHITE=${white},OCT=${octave.toFixed(3)},LONG=${long.toFixed(3)},BEHIND=${behind.toFixed(2)},RAIL=1.92;
   void axis(float s,out vec3 c,out vec3 n,out vec3 b){
@@ -45,7 +48,7 @@ export const strandGLSL = /* glsl */ `
     if(side>0.)c-=b*side*9.*fork.y*fork.y;
     float flat_=s-fork.w*3.6*tanh(s/3.6);
     float a=hand*((flat_+course.x)*tau/(4.*OCT)+course.y)+.1*fork.w*bell(s/5.)+.35*open*side*(1.-fork.y);
-    a+=.1*inflect.y*sin(.4*s-swift);
+    a+=hand*s*twine.y*(1.-fork.w)+.1*inflect.y*sin(.4*s-swift);
     return a+(low(k)?0.:pi);
   }
   // The point r from the axis and h above the ribbon.
@@ -53,7 +56,7 @@ export const strandGLSL = /* glsl */ `
     vec3 c,n,b;
     float a=place(s,k,c,n,b);
     vec3 out_=cos(a)*n+sin(a)*b,lid=cos(a)*b-sin(a)*n;
-    return c+out_*r+lid*h;
+    return c+out_*r*(1.-.87*twine.x)+lid*h*(1.-.7*max(0.,twine.x));
   }
   // What sounds now lights the keys in the middle of the picture, and runs
   // from there along the strand both ways.
@@ -181,6 +184,9 @@ export function keyboard(w, airGLSL) {
     vec3 c=hue.rgb*(.22+.1*swirl.x+.5*pow(nv,2.)*(.35+2.2*run));
     c+=mix(hue.rgb,vec3(1.),.5)*pow(nv,6.)*(.1+1.3*run);
     c+=gloss(reflect(-v,n))*(.1+.8*pow(1.-nv,3.));
+    // The tighter it is wound, the more the wire glows.
+    if(twine.x>0.)c+=mix(hue.rgb,vec3(1.,.95,.85),.4)*.55*twine.x*twine.x;
+    if(twine.w>0.)c+=mix(hue.rgb,vec3(1.),.55)*twine.w*bell((abs(lie.z)-20.*twine.z)/1.3)*exp(-1.6*twine.z);
     c+=mix(hue.rgb,vec3(1.),.6)*1.6*(1.-hue.w);
     gl_FragColor=vec4(fogged(c,at),1.);
   `,
