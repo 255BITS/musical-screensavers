@@ -112,7 +112,7 @@ export function recording(w, still) {
       cue.z = 7 * ran * (1 - 0.12 * ran);
       cue.w = blow * smooth(2.4, 0.5, ran);
       // The wave has put every ring back. Only the audience is still drawn in.
-      if (ran > 1.6) drawn *= Math.exp(-1.2 * dt);
+      if (ran > 1.6) drawn *= Math.exp(-2.6 * dt);
       if (ran > 2.4 && drawn < 0.02) {
         ran = -1;
         drawn = 0;

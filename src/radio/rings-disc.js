@@ -134,7 +134,7 @@ export function record(w, count, code) {
       float side=who==0?abs(disc.x-1.+top):mod(float(who),2.);
       float at_=length(face),held=gathered(at_);
       // The ringlet that now lies here came from farther out or in.
-      float r=cue.y+(at_-cue.y)/(1.-.97*held),wide=min(fwidth(r),.03);
+      float r=cue.y+(at_-cue.y)/(1.-.97*held),wide=held>0.?min(fwidth(r),.03):fwidth(r);
       float pol=atan(top>.5?face.y:-face.y,face.x);
       float spun=tau*needle.w*(who==0?1.:.7+.1*float(who))+float(who);
       float mat_=pol-spun;
