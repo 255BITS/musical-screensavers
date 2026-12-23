@@ -344,15 +344,15 @@ export function curtains(w, code) {
       float d=length(r*vec2(cos(a),sin(a))-waves[i].xy)-4.6*waves[i].z;
       lift_+=.2*waves[i].w*exp(-1.5*waves[i].z)*bell(3.*d)*hash21(vec2(salt,id));
     }
-    float held=gathered(r);
-    r=cue.y+(r-cue.y)*(1.-.97*held)+.05*held*(hash21(vec2(id,2.))-.5);
-    lift_=lift_*(1.-held)+wavecrest(r)*.5*hash21(vec2(id,salt));
     vec2 flat_=r*vec2(cos(a),sin(a));
     p=vec3(flat_.x,lift_*cos(f)-flat_.y*sin(f),flat_.y*cos(f)+lift_*sin(f));
     float dark=step(dot(p,star),0.)*(1.-smoothstep(${R - 0.1},${R + 0.1},length(cross(p,star))));
     size=(.02+.011*B.x+.01*F.x)*(.5+.8*hash21(vec2(salt,id)));
     paint=mix(dyeOf(0,disc.x,1),dyeOf(0,disc.x,2),sat(.42+.58*D.x+.31*E.y));
     alpha=(.3+.14*lightBand(idx)+.1*B.y)*(1.-.85*dark);
+    // The dust goes out as the rings are drawn in. Moving it would change where
+    // every grain lies even at rest.
+    if(cue.x>0.)alpha*=1.-sat(5.*gathered(r)); // soon, or it stays behind as a ring of its own
   `,
     { code },
   );
