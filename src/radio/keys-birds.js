@@ -239,10 +239,11 @@ export class Flock {
       const heading = (speed > 0 ? 1 : -1) * 1.32 * smooth(0.15, 0.6, abs(speed)) * out;
       const yaw = mix(PI, 0, turned) * (i % 3 ? 1 : -1) + heading;
       // The chord throws them up, those at the note first.
-      const note_ = keyX(Math.round(poise.note));
-      const k_ = clamp((poise.age - 0.035 * abs(x - note_)) / 1.05);
+      const note_ = keyX(Math.round(poise.look));
+      const hit = keyX(Math.round(poise.from));
+      const k_ = clamp((poise.age - 0.035 * abs(x - hit)) / 1.05);
       const flight = 4 * k_ * (1 - k_) * poise.power * (still ? 0.3 : 1) * morph;
-      const lift = hop * out * (1 - poise.wait) + 0.05 * walking * abs(stepping) * (1 - poise.wait) + 0.7 * flight;
+      const lift = hop * out * (1 - poise.wait) + 0.05 * walking * abs(stepping) * (1 - poise.wait) + 1.6 * flight;
       const y = mix(0.27, 0.262 + frost * swell(x, t) - 0.05 * out, up) + lift;
       seat.value[i].set(x, y, z, yaw);
       const flap =

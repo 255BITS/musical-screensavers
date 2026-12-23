@@ -219,29 +219,29 @@ class Hammers {
     this.cue = new Cocked();
     this.raised = u.raised.value;
     this.chordHit = u.chordHit.value;
-    this.way = 0;
-    this.note = 29.5;
-    this.tall = 0;
-    this.wait = 0;
+    this.up = new Float32Array(60);
+    this.way = this.tall = this.wait = this.power = this.age = 0;
+    this.note = 29.5; // where they are cocked towards
+    this.look = 29.5; // the same, as the birds turn to it
+    this.from = 29.5; // where the last chord fell
+    this.both = false;
     this.w = w;
     this.great = new Set(); // Passages that once took both hands
   }
-  shape(k) {
+  // How late in the run a hammer comes, and how high it stands.
+  order(k) {
     const { way, note } = this;
-    if (this.both) {
-      const x = 1 - Math.min(Math.abs(k - 13), Math.abs(k - 46)) / 17;
-      return [clamp(x), 0.12 + 0.88 * clamp(x) ** 1.4];
-    }
-    if (way) {
-      const x = way > 0 ? k / 59 : 1 - k / 59;
-      return [x, 0.12 + 0.88 * x ** 1.5];
-    }
-    const x = 1 - Math.abs(k - note) / Math.max(note, 59 - note);
-    return [x, 0.12 + 0.88 * x ** 2];
+    if (this.both) return clamp(1 - Math.min(Math.abs(k - 13), Math.abs(k - 46)) / 17);
+    if (way) return way > 0 ? k / 59 : 1 - k / 59;
+    return 1 - Math.abs(k - note) / Math.max(note, 59 - note);
+  }
+  high(order) {
+    return 0.12 + 0.88 * order ** (this.both ? 1.4 : this.way ? 1.5 : 2);
   }
   step(f) {
     const { cue } = this;
-    cue.step(f);
+    // The chord falls where they stood, whatever is promised next.
+    if (cue.step(f)) this.from = this.note;
     const d = cue.calm;
     if (cue.waits) {
       // What took both hands once takes both hands when it returns.
@@ -251,24 +251,35 @@ class Hammers {
       }
       if (cue.grand && f.theme) this.great.add(f.theme);
       this.both = cue.grand || this.great.has(f.theme);
-      const way = this.both ? 0 : [0, 1, -1][f.pick('keys', 3)];
+      const way = this.both ? 0 : ways[f.pick('keys', 3)];
       this.way = way;
-      this.note = way ? (way > 0 ? 59 : 0) : this.both ? 29.5 : [29.5, 17, 42][f.pick('keys:note', 3)];
+      this.note = way ? (way > 0 ? 59 : 0) : this.both ? 29.5 : notes[f.pick('keys:note', 3)];
       this.tall = Math.min(1.3, (0.62 + 0.24 * cue.force) * (1 + 0.12 * Math.min(2, cue.times)) * (cue.grand ? 1.12 : 1));
     }
-    const { p, age, amp } = cue;
+    const { p, age, amp, dt } = cue;
     // The run is full a second before the note, and then they tremble.
     const front = 1.15 * smooth(0.04, 0.8, p);
+    // A promise that changes its mind moves them over, they do not jump.
+    const ease = -Math.expm1(-dt * 16);
+    this.look += (this.note - this.look) * ease;
     for (let k = 0; k < 60; k++) {
-      const [order, high] = this.shape(k);
-      const up = amp * smooth(order, order + 0.15, front) * high * this.tall;
-      this.raised[k] = d * Math.max(0, up + 0.018 * smooth(0.75, 0.95, p) * Math.sin(47 * f.time + k) * (up > 0.01));
+      const order = this.order(k);
+      const want = amp * smooth(order, order + 0.15, front) * this.high(order) * this.tall;
+      const up = (this.up[k] += (want - this.up[k]) * ease);
+      const tremble = 0.018 * smooth(0.75, 0.95, p) * Math.sin(47 * f.time + k) * (up > 0.01);
+      this.raised[k] = up < 0.001 ? 0 : d * Math.max(0, up + tremble);
     }
     const power = age < 4 ? Math.min(1.3, cue.power) : 0;
-    this.chordHit.set(age < 4 ? age : 0, d * power, this.note);
-    return { cue, wait: amp, note: this.note, power: d * power, age };
+    this.chordHit.set(age < 4 ? age : 0, d * power, this.from);
+    this.wait = amp;
+    this.power = d * power;
+    this.age = age;
+    return this;
   }
 }
+// Both from the middle outwards, or a run up or down; and the notes aimed at.
+const ways = [0, 1, -1],
+  notes = [29.5, 17, 42];
 
 // A spectrum is not a pitch detector. Use a chromatic layout as 12
 // frequency meters. The score and the impact field voice the octaves.
