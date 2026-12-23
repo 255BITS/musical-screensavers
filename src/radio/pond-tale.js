@@ -96,10 +96,120 @@ export const misc = {
   fish: 9,
   grow: 11,
   ring: 13,
+  glass: 14,
+  ringed: 15,
 };
 const spineSize = 2 * knots * 8,
   frySize = fry * 8,
   size = spineSize + frySize + 16;
+
+// Before a great moment the two close into one tight ring round the moon, and
+// on the stroke they leap: apart, across each other, or twisting up together.
+const ring = 1.9; // its radius: two koi head to tail close it
+class Leap {
+  constructor() {
+    this.coil = this.weight = this.power = this.struck = this.angle = this.x = this.y = 0;
+    this.wish = 0; // the same, also while they are away on the falls or as dragons
+    this.age = this.flung = 9;
+    this.seen = false;
+    this.way = this.next = [0, 0, false];
+  }
+  step(dt, f, fish, hand) {
+    this.age += dt;
+    this.flung += dt;
+    // Only two koi at home can make a ring.
+    const home = fish.every((o) => o.mode === 'orbit' && o.grow === 0);
+    let hit = false;
+    if (f.struck !== this.struck) {
+      this.struck = f.struck;
+      if (this.wish > 0.2) this.flung = 0;
+      if (this.coil > 0.2) {
+        hit = true;
+        this.age = 0;
+        this.power = Math.min(1, 1.15 * this.coil) * (f.calm ? 0.3 : 1);
+        this.way = this.next;
+      }
+      this.seen = false;
+    }
+    let want = 0;
+    if (f.until < 5) {
+      // Seen too late, they only stir.
+      if (!this.seen) this.weight = smooth(0.8, 2.4, f.until);
+      this.seen = true;
+      this.next = [f.pick('koi', 3), f.times, f.grand];
+      want = this.weight * smooth(5, 1.4, f.until);
+    } else this.seen = false;
+    // In a silence they hang there.
+    want = Math.max(want, 0.6 * f.pause[0], 0.75 * f.pause[1], 0.12 * f.pause[3]);
+    const before = this.coil,
+      ease = (v, to) => v + clamp(to - v, -(this.flung < 0.3 ? 9 : 0.8) * dt, 1.2 * dt);
+    this.wish = ease(this.wish, want);
+    this.coil = ease(this.coil, home ? want : 0);
+    if (this.hold() === 0 && this.age > 3) this.power = 0;
+    // The ring is closed where the two are when it begins.
+    const [a, b] = fish,
+      x = 0.5 * (a.x + b.x),
+      y = a.mode === 'orbit' && b.mode === 'orbit' ? 0.5 * (a.home + b.home) : 0.5 * (a.y + b.y);
+    if (before < 0.01 && this.hold() < 0.01) {
+      this.x = a.mode === 'orbit' ? 0 : x;
+      this.y = y;
+      this.angle = Math.atan2(a.y - y, a.x - this.x);
+    }
+    this.angle += hand * dt * (0.6 + 1.9 * this.coil) * (1 - 0.85 * f.pause[1]);
+    return hit;
+  }
+  get jumps() {
+    return this.way[1] > 0 ? 2 : 1;
+  }
+  // As a dragon it draws in round the moon, and then swings wide.
+  swing() {
+    const a = this.flung;
+    return 1 - 0.45 * this.wish + 0.4 * smooth(0, 0.2, a) * (1 - smooth(1.2, 3, a));
+  }
+  // They stay in the leap until it is over.
+  hold() {
+    const long = 0.5 + 1.7 * this.jumps;
+    return this.power * (1 - smooth(long, long + 1.5, this.age));
+  }
+  weightNow() {
+    return Math.max(smooth(0, 1, this.coil), this.hold());
+  }
+  // Where the part of fish k that is s of its length from the nose is.
+  place(k, s, long, hand) {
+    let r = ring,
+      a = this.angle + k * Math.PI,
+      z = -0.12;
+    const t = this.power && this.hold() > 0 ? (this.age - 0.28 * s) / 1.6 : 0;
+    if (t > 0) {
+      const p = Math.min(this.jumps, t),
+        arc = p < this.jumps ? Math.abs(Math.sin(Math.PI * p)) : 0,
+        go = smooth(0, this.jumps, p),
+        // Two dragons need room: they always part.
+        kind = this.way[2] ? 0 : this.way[0];
+      if (kind === 1) {
+        // Each vaults to the other's side.
+        a += hand * Math.PI * go * (this.power > 0.7);
+        z += 3.2 * this.power * arc;
+      } else if (kind === 2) {
+        a += hand * TAU * go * (this.power > 0.7);
+        r *= 1 - 0.3 * this.power * arc;
+        z += 4 * this.power * arc;
+      } else {
+        r += (this.way[2] ? 1.7 : 1.9) * this.power * go;
+        z += 3.2 * this.power * arc;
+      }
+    }
+    // The body trails the head by its own length, however wide the way is.
+    a -= (hand * s * long) / r;
+    return [this.x + r * Math.cos(a), this.y + r * Math.sin(a), z];
+  }
+  // The greatest moment makes dragons of them while they are in the air.
+  dragon(s) {
+    if (!this.way[2]) return 0;
+    const a = this.age - 0.28 * s;
+    return this.power * smooth(0, 0.5, a) * (1 - smooth(1.6 * this.jumps, 1.6 * this.jumps + 0.9, a));
+  }
+}
 
 export class Tale {
   constructor(rng, design, group, still) {
@@ -116,6 +226,7 @@ export class Tale {
       [0, 0, 0, -99],
       [0, 0, 0, -99],
     ];
+    this.leap = new Leap();
     this.level = 0;
     this.time = 0;
     this.drop = 0;
@@ -190,7 +301,8 @@ export class Tale {
     this.age = 0;
     this.long = long;
   }
-  step(dt, { air, pose, rare }) {
+  step(dt, { air, pose, rare, foresight }) {
+    const { leap } = this;
     if (this.still) dt *= 0.7;
     this.last.set(this.now);
     this.time += dt;
@@ -203,13 +315,14 @@ export class Tale {
     switch (this.act) {
       case 'meet':
         this.hour += (0.14 - this.hour) * -Math.expm1(-dt * 0.5);
-        if (age > (this.rare ? 0.45 : 1) * long || (peak && age > 0.7 * long))
+        // They stay while a great moment is coming.
+        if (leap.weightNow() < 0.05 && (age > (this.rare ? 0.45 : 1) * long || (peak && age > 0.7 * long)))
           this.enter('wheel', this.rare ? 8 : 14.5);
         break;
       case 'wheel':
         this.sign = smooth(0, 2.9, age) * (1 - smooth(long - 1.7, long, age));
         this.hour += (0.3 - this.hour) * dt * 0.4;
-        if (age > long) {
+        if (age > long && leap.weightNow() < 0.05) {
           this.sign = 0;
           const up = (f) => Math.sin(f.h);
           this.hero = up(this.fish[0]) > up(this.fish[1]) ? 0 : 1;
@@ -234,6 +347,33 @@ export class Tale {
     }
     this.wheel += this.hand * dt * (0.44 + 0.75 * this.kick * (0.35 + 0.65 * this.sign));
     this.ring -= this.hand * dt * (0.07 + 0.2 * this.kick);
+    if (foresight) {
+      // A ring of rings where they sat, and two columns of water.
+      if (leap.step(dt, foresight, this.fish, this.hand)) {
+        for (let i = 0; i < 8; i++) {
+          const a = leap.angle + (i * TAU) / 8;
+          this.ripple(leap.x + ring * Math.cos(a), leap.y + ring * Math.sin(a), 1.7);
+        }
+        for (let k = 0; k < 2; k++) {
+          const [x, y] = leap.place(k, 0, 4.9, this.hand);
+          this.crash(k, x, y);
+        }
+        leap.splashes = leap.jumps;
+      }
+      if (leap.flung === 0 && !(leap.age < dt)) {
+        // They are away: a ring of rings on the upper pond, or where they are.
+        const [x, y] = this.act === 'fly' || this.act === 'dive' ? [0, step] : [leap.x, this.fish[this.hero].y];
+        for (let i = 0; i < 8; i++) this.ripple(x + 3 * Math.cos((i * TAU) / 8), y + 3 * Math.sin((i * TAU) / 8), 2);
+      }
+      // And rings again where they come down.
+      if (leap.splashes && leap.age > 1.6 * (1 + leap.jumps - leap.splashes)) {
+        leap.splashes--;
+        for (let k = 0; k < 2; k++) {
+          const [x, y] = leap.place(k, 0, 4.9, this.hand);
+          this.ripple(x, y, 2.4);
+        }
+      }
+    }
     for (const f of this.fish) this.swim(f, dt, beat, pose);
     this.shoal(dt, beat);
     this.film(dt, pose);
@@ -246,6 +386,7 @@ export class Tale {
       f.y -= step;
       f.z -= rise;
     };
+    this.leap.y -= step;
     for (const f of this.fish) {
       down(f);
       f.home = 0;
@@ -357,7 +498,8 @@ export class Tale {
       const long = this.rare ? 11.5 : 15;
       f.size += (long - f.size) * -Math.expm1(-dt * 0.75);
       const aim = () => {
-        const r = (this.rare ? 3.05 : 3.0) + (this.rare ? 0.55 : 0.95) * Math.sin((this.rare ? 4 : 3) * f.a);
+        const r =
+          this.leap.swing() * ((this.rare ? 3.05 : 3.0) + (this.rare ? 0.55 : 0.95) * Math.sin((this.rare ? 4 : 3) * f.a));
         return [1.42 * r * Math.cos(f.a), step + r * Math.sin(f.a)];
       };
       // Two of them keep the moon between them.
@@ -402,7 +544,7 @@ export class Tale {
         break;
       }
     }
-    if (beat && Math.abs(f.z - low) < 0.2 && this.sign < 0.5) this.ripple(f.x, f.y, 0.8 * beat);
+    if (beat && Math.abs(f.z - low) < 0.2 && this.sign < 0.5 && this.leap.coil < 0.2) this.ripple(f.x, f.y, 0.8 * beat);
   }
   heights(f) {
     const at = f.k * knots * 8;
@@ -453,6 +595,15 @@ export class Tale {
         x = wide * (5.1 * Math.cos(loop) + 2.1 * s.dx);
         y = cy + wide * (3.0 * Math.sin(loop) + 1.7 * s.dy);
       }
+      // The fry make room, in a wide ring of their own.
+      const out = this.leap.weightNow();
+      if (out > 0) {
+        const q = (i * TAU) / fry - this.leap.angle * 0.5;
+        x = mix(x, this.leap.x + 4.3 * Math.cos(q), out);
+        y = mix(y, this.leap.y + 3.7 * Math.sin(q), out);
+        pull = mix(pull, 6, out);
+        if (this.leap.age < dt && s.hop < 0) s.hop = 0;
+      }
       s.u += (pull * (x - s.x) - 2.6 * s.u) * dt;
       s.v += (pull * (y - s.y) - 2.6 * s.v) * dt;
       const fast = Math.hypot(s.u, s.v),
@@ -497,6 +648,7 @@ export class Tale {
       high = 11.3 + 0.3 * pose[6],
       tilt = 0.1,
       rate = 1.3;
+    const ringed = this.leap.weightNow();
     if (act === 'wheel') high = 9.55;
     else if (act === 'stream') {
       const k = smooth(4, 10, lead.y);
@@ -515,6 +667,15 @@ export class Tale {
       high = mix(11.2, act === 'dive' ? 12.2 : 13.6, over);
       rate = mix(2.6, 1.3, over);
     }
+    // Look at the ring, from a little to the side so that a leap has height.
+    x = mix(x, this.leap.x, ringed);
+    y = mix(y, this.leap.y, ringed);
+    tilt = mix(tilt, 0.62, ringed);
+    // Back a little, and after them, while they are in the air.
+    const air = smooth(0, 0.8, this.leap.age) * this.leap.hold();
+    high = mix(high, 10.6 + 2.4 * air, ringed);
+    y += 1.7 * air * ringed;
+    rate = mix(rate, 2.2, ringed);
     if (still) tilt *= 0.45;
     const want = { x, y, z, high, tilt };
     for (const key in want) {
@@ -523,7 +684,9 @@ export class Tale {
     }
   }
   write() {
-    const { now, sign, hand } = this;
+    const { now, hand, leap } = this;
+    const ringed = leap.weightNow(),
+      sign = this.sign * (1 - ringed);
     const turn = Math.cos(this.wheel),
       lean = Math.sin(this.wheel);
     for (const f of this.fish) {
@@ -577,11 +740,19 @@ export class Tale {
           z = mix(z, -0.12, sign);
           w = mix(w, c[4], sign);
         }
+        if (ringed > 0) {
+          const [rx, ry, rz] = leap.place(f.k, s, Math.min(long, 5), hand);
+          const free = ringed * (1 - f.grow);
+          x = mix(x, rx, free);
+          y = mix(y, ry, free);
+          z = mix(z, rz, free);
+        }
+        const dragon = leap.dragon(s);
         now[o] = x;
         now[o + 1] = y;
         now[o + 2] = z;
-        now[o + 3] = w;
-        now[o + 7] = g;
+        now[o + 3] = mix(w, coil(s), dragon);
+        now[o + 7] = Math.max(g, dragon);
       }
       for (let n = 0; n < knots; n++) {
         const a = at + 8 * Math.max(0, n - 1),
@@ -632,9 +803,11 @@ export class Tale {
     now[o + misc.moon] = smooth(0.62, 0.93, this.hour);
     for (const f of this.fish) {
       now[o + misc.fish + f.k] = mix(f.size, comma.length, sign);
-      now[o + misc.grow + f.k] = f.grow;
+      now[o + misc.grow + f.k] = Math.max(f.grow, leap.dragon(0.5));
     }
     now[o + misc.ring] = this.ring;
+    now[o + misc.glass] = smooth(0, 1, leap.coil);
+    now[o + misc.ringed] = ringed;
   }
   // The state between the last two steps.
   read(fraction, spine, small) {
