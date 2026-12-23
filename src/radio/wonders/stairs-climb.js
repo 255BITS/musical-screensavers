@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { clamp, mix, smooth, wrap } from '../../random.js';
 import { edge, ground, way } from './stairs-works.js';
+import { horizon } from '../foresight.js';
 
 // Who climbs, who comes down, what the palace does and where one looks from.
 // Steps wait for the beat, then all go up together.
@@ -56,7 +57,69 @@ export class Climb {
     this.half = this.halfWas = 7.9;
     this.spread = 0;
     this.v = vec();
+    // What the palace makes of a great moment that is coming.
+    this.struck = 0;
+    this.seen = this.awe = this.float = this.leap = this.tick = 0;
+    this.plan = null;
+    this.kinds = new Map();
+    this.leapt = 9;
     w.simulations.push((dt) => this.step(dt));
+  }
+  // The walkers stop and look up, and the steps count down. One passage turns
+  // the palace over so that it lands on the stroke, another lifts everybody off
+  // the stair and drops them on it. The great one does both.
+  foresee(dt) {
+    const f = this.w.foresight;
+    if (!f) return;
+    const wind = clamp(max(f.signal[0] / max(0.6, f.force), 0.8 * f.pause[0], f.pause[1]));
+    this.leapt += dt;
+    if (f.struck !== this.struck) {
+      this.struck = f.struck;
+      if (this.plan && this.seen > 0.25) {
+        this.leap = this.plan.big * smooth(0.25, 0.7, this.seen) * (this.calm ? 0.4 : 1);
+        this.leapt = 0;
+        this.w.uniforms.splash.value = 1;
+        this.glow.fill(1.3 * this.leap);
+      }
+      this.plan = null;
+      this.seen = 0;
+    } else if (f.until < horizon) {
+      this.plan ??= {};
+      // Coming back, it goes further: higher off the stair, a harder landing.
+      this.plan.big = min(1.5, 1 + 0.25 * f.times) * (f.grand ? 1.3 : 1);
+      // A passage that comes back gets what it got before.
+      const before = f.times > 0 ? this.kinds.get(f.theme) : undefined;
+      this.plan.kind = this.calm ? 1 : (before ?? (f.grand ? 2 : f.pick('stairs', 2)));
+      if (f.theme && !this.calm) this.kinds.set(f.theme, this.plan.kind);
+      this.seen = max(this.seen, wind);
+    }
+    const ease = (v, goal, up, down) => v + (goal - v) * -Math.expm1(-dt * (goal > v ? up : down));
+    this.awe = ease(this.awe, smooth(0.02, 0.35, wind), 6, 3);
+    const lifts =
+      this.plan && this.plan.kind > 0 ? this.plan.big * smooth(0.05, 0.75, wind) * (this.calm ? 0.4 : 1) : 0;
+    this.float = ease(this.float, lifts, 2.5, this.leapt < 0.3 ? 30 : 2);
+    // Step after step lights up, faster and faster.
+    if (this.plan && wind > 0.05 && f.until < horizon) {
+      this.tick -= dt;
+      if (this.tick <= 0) {
+        this.tick = mix(0.34, 0.08, wind);
+        this.count = (this.count ?? 0) + 1;
+        for (let realm = 0; realm < 3; realm++)
+          this.glow[12 * realm + this.route.keys[wrap(this.count, 11)]] = 0.5 + 0.8 * wind;
+      }
+    }
+    // The turn is started so that it comes down exactly on the stroke.
+    const long = 3.7;
+    const free = this.mode === 'wide' || this.mode === 'follow';
+    if (this.plan && this.plan.kind !== 1 && !this.calm && free && f.until < long && f.until > 2.2) {
+      this.mode = 'roll';
+      this.to = (this.from + 1) % 3;
+      this.age = long - f.until;
+      this.called = true;
+      this.down = false;
+    }
+    if (this.called && this.mode === 'roll' && f.until < long) this.age = long - f.until;
+    else if (this.mode !== 'roll' || this.age >= long) this.called = false;
   }
   get idle() {
     return this.mode === 'wide';
@@ -94,6 +157,7 @@ export class Climb {
     this.prior = this.foot + this.stride;
     this.eyeWas.copy(this.eye);
     this.halfWas = this.half;
+    this.foresee(dt);
     const { now, age } = this;
 
     if (this.omen.value.y >= 0 && this.mode === 'wide' && this.omen.value.y < 3) {
@@ -106,7 +170,10 @@ export class Climb {
     const at = wrap(this.foot + 1, 11);
     if (this.mode === 'wide') {
       const long = this.rest + (this.dwell ? 3 : 2);
-      if ((age > this.rest && peak) || age > long) this.next();
+      // Nothing else is begun while something is coming.
+      // and the fall is watched to its end.
+      const busy = this.w.foresight?.until < horizon + 3 || (this.leapt < 3 && this.leap > 0);
+      if (((age > this.rest && peak) || age > long) && !busy) this.next();
     } else if (this.mode === 'follow') {
       if (this.hops > 12 && age > 7.5) this.next();
     } else if (this.mode === 'roll') this.roll(age, now);
@@ -151,7 +218,7 @@ export class Climb {
       }
     }
     if (this.mode === 'roll') shut = now.turned > 0.05 && now.turned < 0.94;
-    this.shut = shut;
+    this.shut = shut ||= this.awe > 0.3 && this.leapt > 0.5;
 
     // The climb.
     const landing = this.stride < 0.86;
@@ -322,9 +389,12 @@ export class Climb {
           const gap = wrap(s - fall.s + 5.5, 11) - 5.5;
           high += (fall.r * 2 + 0.35) * bell(gap / 0.75) * fall.near;
         }
-        on.y += high;
+        // Off the stair they drift, each in its own time, and come down together.
+        const drift_ = this.float * (0.8 + 0.3 * sin(2.3 * i + realm) + 0.14 * sin(1.6 * time + 1.7 * i));
+        const hop = this.leapt < 0.55 ? 0.75 * this.leap * sin((PI * this.leapt) / 0.55) : 0;
+        on.y += high + 2.6 * drift_ + hop;
         const size = i ? 1 + 0.07 * sin(5 * i + realm) : 1.5;
-        const air = clamp(high / 0.5);
+        const air = clamp(high / 0.5 + 2 * drift_ + hop);
         const idle = 1 - smooth(0, 0.1, st) + smooth(0.95, 1, st);
         const land_ = bell((st - 0.97) / 0.06) + bell(st / 0.05);
         const stretch =
@@ -336,8 +406,8 @@ export class Climb {
         const flutter = 0.5 + 0.5 * sin(time * (i ? 34 : 19) + 2 * i);
         mood.value[n].set(
           0.1 + (0.5 + 0.9 * flutter) * max(air, 0.85 * tumble) * (i ? 1.15 : 0.9),
-          0.12 * sin(1.7 * time + 2 * i) + 0.55 * brink - 0.18 * air - 0.1 * this.kick * idle,
-          (0.28 + 0.5 * waiting) * sin(0.8 * time + 2.3 * i + realm) * idle,
+          (0.12 * sin(1.7 * time + 2 * i) + 0.55 * brink) * (1 - this.awe) - 0.18 * air - 0.1 * this.kick * idle - 0.62 * this.awe,
+          (0.28 + 0.5 * waiting) * sin(0.8 * time + 2.3 * i + realm) * idle * (1 - this.awe) + 0.5 * this.awe,
           (whole - i) % 2 ? 0.07 * sin(PI * st) : -0.07 * sin(PI * st),
         );
         const head = v.copy(on);
