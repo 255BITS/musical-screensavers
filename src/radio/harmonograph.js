@@ -127,6 +127,7 @@ export const harmonograph = gradual(function* (models, seed) {
     slack: uniform(0),
     sea: uniform(new T.Vector4()),
     wet: uniform(0),
+    night: uniform(new T.Vector2()),
   });
   const omen = omens(w, { rest: 55, first: 34, rise: 1, hold: 16, fall: 1, ready: () => stageHand.idle });
   const stageHand = new Drawings(w, still);
@@ -235,7 +236,7 @@ function flowers(w) {
       ${shade ? 'if(p.y<.02)p.y=-9.;p=thrown(p);q=thrown(q);' : ''}
       ribbon(p,q,2.*st.y-1.,swell${shade ? '*1.6' : ''});
       if(to<=0.||roseD[f].y<=0.)p=vec3(0.,-99.,0.);
-      lie=vec4(k,(to-v)*5.,roseD[f].y,st.y*2.-1.);
+      lie=vec4(k+3.*roseD[f].w,(to-v)*5.,roseD[f].y,st.y*2.-1.);
     `,
       {
         order: shade ? 2 : 3,
@@ -245,7 +246,8 @@ function flowers(w) {
         fragment: shade
           ? 'gl_FragColor=vec4(vec3(.08,.05,.09),.3*lie.z*(1.-sq(lie.w)));'
           : /* glsl */ `
-      vec3 c=inks[int(lie.x+.5)];
+      int k=int(lie.x+.5);
+      vec3 c=k<3?inks[k]:k==3?vec3(1.,.66,.16):k==4?vec3(1.,.8,.36):vec3(1.,.46,.24);
       float fresh=wet*exp(-lie.y*7.),edge=1.-abs(lie.w);
       c=mix(c,c*.55,fresh);
       c+=.4*fresh*smoothstep(.55,.9,edge);
@@ -523,8 +525,10 @@ class Drawings {
     this.swing = 1;
     // How far everything is wound into the middle, how long the great rose
     // has stood, and the rose itself, with up to three rings.
-    this.charge = 0;
+    this.charge = this.hole = 0;
     this.since = Infinity;
+    this.strands = [0, 0, 0];
+    this.spot = [0, 0];
     this.struck = null;
     this.rings = [0, 1, 2].map((i) => ({ shape: [3, 2, 0.6, 1.9], at: heart, size: [3.5, 2.1, 3.75][i] }));
     this.layers = 1;
@@ -590,8 +594,10 @@ class Drawings {
           ring.shape[2] = [0.62, 0.5, 0.72][i];
         });
         this.since = 0;
+        this.hole = mix(8, 0.9, this.charge);
+        this.charge = 0;
       }
-      this.charge = 0;
+      // Too weak for a rose: the knot comes undone and the light returns.
     }
     const soon = !coach && f.until < horizon ? smooth(horizon, 0.7, f.until) * Math.min(1, f.force) : 0;
     this.charge += clamp(soon - this.charge, -0.8 * dt, 0.55 * dt);
@@ -607,7 +613,8 @@ class Drawings {
         const ring = rings[i],
           full = ring.size;
         ring.size = mix(0.3, full, open);
-        bloom(ring, [sweep, sweep, sweep], fade, 0, (i === 1 ? -1 : 1) * (0.22 * since + 3 * (1 - open)), 0, 1.1);
+        const turn = (i === 1 ? -1 : 1) * (0.22 * since + 3 * (1 - open));
+        bloom(ring, this.strands.fill(sweep), fade, 0, turn, 0, 1.1, 1);
         ring.size = full;
       }
     } else if (this.charge > 0) {
@@ -615,7 +622,7 @@ class Drawings {
         ring = rings[0],
         full = ring.size;
       ring.size = 0.16 + 0.34 * c;
-      bloom(ring, [c, c, c], smooth(0, 0.5, c), 0, 9 * c * c, 0, 0.8);
+      bloom(ring, this.strands.fill(c), smooth(0, 0.5, c), 0, 9 * c * c, 0, 0.8);
       ring.size = full;
     }
   }
@@ -623,7 +630,7 @@ class Drawings {
   gather(tips) {
     const v = this.veil,
       c = this.charge,
-      spot = [0, 0];
+      spot = this.spot;
     if (v <= 0) return;
     const swept = this.since < 6.4;
     for (let j = 0; j < 3; j++) {
@@ -830,12 +837,12 @@ class Drawings {
       u.whoD.value[actor].set(phase, wash, p.light, p.far ? 1 : 0);
       actor++;
     };
-    const bloom = (f, strands, light, stand = 0, spin = 0, y = 0, bold = 0) => {
+    const bloom = (f, strands, light, stand = 0, spin = 0, y = 0, bold = 0, gilt = 0) => {
       if (rose >= wheels || light <= 0) return;
       u.roseA.value[rose].set(...f.shape);
       u.roseB.value[rose].set(f.at[0], y, f.at[1], f.size);
       u.roseC.value[rose].set(...strands, stand);
-      u.roseD.value[rose].set(spin, light, bold, 0);
+      u.roseD.value[rose].set(spin, light, bold, gilt);
       rose++;
     };
     this.moment(bloom);
@@ -952,6 +959,12 @@ class Drawings {
     for (; rose < wheels; rose++) u.roseD.value[rose].y = 0;
     u.sea.value.set(seaX, 1.6, 0, sea);
     u.wet.value = wet;
+    // Night closes over the sheet, down to a last pool of lamplight round the
+    // knot. On the moment that goes out too, and day returns after the rose.
+    const dusk = smooth(0, 0.3, this.charge),
+      after = this.since < 5.6 ? smooth(5.6, 3.8, this.since) : 0;
+    const shut = mix(this.hole, -1.2, smooth(0, 0.25, this.since));
+    u.night.value.set(mix(mix(8, 0.9, this.charge), shut, after * (1 - dusk)), Math.max(dusk, after));
     this.stamps.forEach((stamp, i) => u.prints.value[i].set(...stamp));
   }
   // The point of a drawing on the paper that the pen has reached.
