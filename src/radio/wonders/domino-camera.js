@@ -97,8 +97,9 @@ export function shots({ run, hand: h, still, trait, pose }) {
     slam: ({ since, burst }) => {
       // Up at once, for the picture runs out from under the tower.
       if (burst && since > 0.08)
+        // Then drift up: a quick pull back runs the picture's pattern past.
         return since > 0.8
-          ? above()
+          ? { ...above(), weight: 1.45 }
           : goal([31 * h, 27, -8], [3 * h, 0, -29], { fov: 41, half: 60, center: [0, -20], weight: 4.4 });
       if (since > 1.6) return above();
       const kick = Math.exp(-5 * since) * sin(38 * since) * (still ? 0 : 1);

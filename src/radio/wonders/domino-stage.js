@@ -119,7 +119,7 @@ const dominoVertex = (kind) => /* glsl */ `
 const litGLSL = /* glsl */ `
 ${roomGLSL}
 ${shadeGLSL}
-uniform float ebony;
+uniform float ebony,veil;
 vec3 linear(vec3 c){return c*c*(.305306*c+.682171)+.012523*c;}
 vec3 lit(vec3 base,vec3 at,vec3 n,vec3 v,float gloss,float coat,float open,float lamp){
   float nv=sat(dot(n,v)),key=sat(dot(n,keyTo));
@@ -210,6 +210,10 @@ const dominoFragment = (kind) => /* glsl */ `
     float open=low*low*(3.-2.*low);
     float lamp=lampAt(at,n,${kind === 'mirror' ? '1.' : '4.'});
     c=lit(c,at,n,v,gloss,coat,mix(.2,1.,open),lamp);
+    // Standing rows under the veil: tops dimmer, gaps lighter, about as
+    // bright together as before.
+    float soft=veil*(1.-lying.x)*step(trait.x,${fall.field - 1}.5);
+    c=mix(c,lampColor*mix(vec3(.25,.19,.11),vec3(.06,.04,.025),ebony),.5*soft);
     // A struck domino rings with light for a moment.
     c+=mix(tint,ivory,.25)*trait.y*(.1+.9*trait.z)*.5;
     gl_FragColor=vec4(c,1.);
