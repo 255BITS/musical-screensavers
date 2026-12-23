@@ -4,6 +4,11 @@
 export const lightGLSL = /* glsl */ `
 uniform vec4 levels[4],globes[9],dawn,scope;   // scope: size of the view, stars, how deep a pulse of light has come, 0
 uniform float arms[9];
+// The light along the line of planets: how far out, how bright, its bearing and
+// how many spokes; and whether a second front follows.
+uniform vec4 cue;
+uniform float again;
+float front(float r){float a=r-cue.x,b=a+2.6;return exp(-1.6*a*a)+again*exp(-2.4*b*b);}
 const float HIGH=2.1;
 float hash31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 float noise3(vec3 p){
