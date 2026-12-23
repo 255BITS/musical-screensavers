@@ -18,6 +18,7 @@ import { smooth } from './random.js';
 import { almanac, calendar } from './holidays/calendar.js';
 import { holidays } from './holidays/index.js';
 import { shows } from './radio/index.js';
+import { Suspense } from './radio/foresight.js';
 import { tricks, trickNames } from './transitions/tricks/index.js';
 import { heroOf } from './transitions/tricks/heroes.js';
 import { Resolution, CrossingResolution } from './radio/resolution.js';
@@ -124,6 +125,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
   let closed = false;
   const timers = [],
     links = new Set();
+  const suspense = new Suspense();
   let origin = 0,
     crossover = -Infinity,
     dissolve = 1.37;
@@ -671,7 +673,9 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
               !future.linking &&
               // Nobody waits for an automatic change. Let it be complete.
               (future.uploaded || program.requested));
-      const holding = scene.uniforms?.omen?.value.x > 0;
+      // Nor does a scene leave between getting ready for a moment and its end.
+      const awaited = suspense.holds(t, music.ahead);
+      const holding = awaited || scene.uniforms?.omen?.value.x > 0;
       const changed = program.advance(t - origin, music, ready, holding);
       // One pass of a trick in a frame, and only while a single scene plays.
       if (rehearsals.length && !busy && !program.outgoing && !program.upcoming) {

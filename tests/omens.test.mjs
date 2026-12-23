@@ -44,3 +44,38 @@ test('the release build ignores the switch of the QA films', async () => {
     delete globalThis.midwinterOmen;
   }
 });
+
+// When does the first set piece after `from` seconds begin, if a grand moment
+// lands at `hit` and the player sees 30 s ahead?
+function begins(omens, hit, grand = true) {
+  const punch = [0, 0, 0, 0];
+  const w = { uniforms: {}, simulations: [], meter: { response: { punch } } };
+  const omen = omens(w, { rest: 20, first: 20 });
+  for (let i = 0; i < 90 * 30; i++) {
+    const t = i / 30,
+      until = hit - t,
+      known = until > 0 && until < 30;
+    // A peak every half second, so the piece starts as soon as it may.
+    punch.fill(i % 15 ? 0 : 1);
+    w.foresight = {
+      until: known ? until : Infinity,
+      grandUntil: known && grand ? until : Infinity,
+      grand: known && grand,
+      force: 1.3,
+      times: 0,
+    };
+    for (const step of w.simulations) step(1 / 30);
+    if (omen.value.z) return t;
+  }
+}
+
+test('a set piece that is due waits for a grand moment, but not for long', async () => {
+  const { omens } = await load(false);
+  const free = begins(omens, 1000);
+  assert.ok(free >= 20 && free < 22, `${free}`);
+  // Begins so that it is complete as the moment comes.
+  assert.ok(Math.abs(begins(omens, 35) - (35 - 1.6)) < 0.1);
+  // Too far off to be worth it, or nothing special.
+  assert.ok(Math.abs(begins(omens, 60) - free) < 0.1);
+  assert.ok(begins(omens, 35, false) < 22);
+});

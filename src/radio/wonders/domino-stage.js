@@ -82,7 +82,8 @@ float leaning(vec4 pose,vec4 seat,vec4 kind,out float struck){
     nod+=ripples[i].w*bell(front*.2)*exp(-.012*r-1.1*ripples[i].z);
   }
   float fallen=min(1.,abs(a));
-  struck+=nod;
+  // The great knock moves the giants, but does not make them glow.
+  struck+=kind.x>1.5?nod/(1.+20.*foretold.y):nod;
   return a-sign(a+.0001)*nod*mix(.09,.3,fallen)/max(1.,.6*kind.x);
 }
 `;

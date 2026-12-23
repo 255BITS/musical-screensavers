@@ -1,4 +1,5 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
+import { horizon, resting } from './foresight.js';
 
 const { sin, cos, exp, hypot, sqrt, max, min, PI } = Math;
 
@@ -134,9 +135,25 @@ const pagoda = through([
   [0.14, 2.62],
   [0.02, 2.72],
 ]);
+// Before a great moment all of the liquid draws up into one smooth drop, which
+// hangs on to the pool by a thread.
+const orb = 1.05,
+  drop = through([
+    [rim, 0],
+    [1.5, 0.01],
+    [0.8, 0.05],
+    [0.36, 0.17],
+    [0.17, 0.34],
+    [0.13, 0.46],
+    // A true circle, for one sees every dent in a mirror.
+    ...Array.from({ length: 28 }, (_, i) => {
+      const a = mix(-1.33, PI / 2 - 0.02, i / 27);
+      return [orb * cos(a), 1.6 + orb * sin(a)];
+    }),
+  ]);
 // Shapes that end in small cells, but not in small spikes.
-const poles = { ball: true, pagoda: true };
-const shapes = { pool, tower, ball, crown, pagoda };
+const poles = { ball: true, pagoda: true, drop: true };
+const shapes = { pool, tower, ball, crown, pagoda, drop };
 // A vase, and the two people it is made of. Height, how far the profile stands
 // out from the bridge of the nose, and how much of that belongs to the lower jaw.
 export const face = { foot: 0.24, high: 3.55, gap: 0.52 };
@@ -209,6 +226,8 @@ export function vase(open, near, tilt = 0) {
   return through(points);
 }
 
+const sunk = 0.75; // Seconds until the old shape is gone
+
 const ease = (x) => smooth(0, 1, x);
 
 export class Liquid {
@@ -238,15 +257,41 @@ export class Liquid {
     this.rare = -1;
     this.table = new Float32Array(samples * 2 * 4);
     this.last = this.table.slice();
-    this.view = { tower: 0, ball: 0, crown: 0, pagoda: 0, vase: 0 };
+    this.view = { tower: 0, ball: 0, crown: 0, pagoda: 0, vase: 0, drop: 0 };
+    this.span = 3.4;
+    this.wait = 0; // From 0 to 1 while a moment comes nearer
+    this.ripe = 0; // Whether there was a drop to burst
+    this.blown = Infinity; // Seconds since the last one
+    this.burst = 0; // How hard the last one struck
+    this.struck = -1;
+    this.splash = 0; // How far the burst drop spreads on its way to the next shape
+    this.growth = 0; // A passage that comes back stands larger
+    this.fine = 0; // Whether spikes on small cells are drawn out
+    this.loose = 0; // How far the rows at the top are stretched
+    this.drawn = new Map(); // Which shape came out of which moment
   }
-  begin(act) {
+  begin(act, span = 3.4, late = 0) {
     if (act === this.act) return;
     this.from.set(this.line);
     this.act = act;
-    this.since = 0;
+    this.since = -late;
+    this.span = span;
+    this.splash = 0;
   }
-  step(dt, { punch, bands, voice, rare, calm }) {
+  // The drop bursts into the next shape. The same music brings the same one.
+  strike({ theme, force, calm }) {
+    let act = theme && this.drawn.get(theme);
+    if (!act) {
+      act = this.order[this.shown++ % 4];
+      if (theme) this.drawn.set(theme, act);
+    }
+    this.burst = force * (calm ? 0.3 : 1);
+    this.blown = 0;
+    this.ripe = Number(this.act === 'drop');
+    this.begin(act, 1.15, 0.22);
+    this.splash = this.ripe * (calm ? 0.4 : 1);
+  }
+  step(dt, { punch, bands, voice, rare, calm, foresight = resting }) {
     this.last.set(this.table);
     this.rare = rare;
     this.time += dt;
@@ -263,7 +308,24 @@ export class Liquid {
     for (const wave of this.waves) wave.at += dt * (calm ? 0.45 : 0.78);
     this.waves = this.waves.filter((wave) => wave.at < 1.5);
     const strong = down && hit > 0.13;
+    const { until, struck, times } = foresight,
+      soon = until < horizon,
+      now = this.struck >= 0 && struck !== this.struck;
+    this.struck = struck;
+    this.blown += dt;
+    this.wait = soon ? 1 - max(0, until) / horizon : 0;
+    if (soon) this.growth += (0.08 * min(3, times) - this.growth) * -Math.expm1(-dt * 1.5);
     if (rare >= 0) this.begin('vase');
+    else if (now) this.strike(foresight);
+    // It needs that long to become round.
+    else if (soon && (until > 1.8 || this.act === 'drop')) this.begin('drop', 2.7);
+    else if (this.act === 'drop') {
+      // The promise was taken back.
+      this.begin(this.order[this.shown++ % 4]);
+      this.splash = calm ? 0.4 : 0.7;
+    }
+    // No new shape that could not stand for a while.
+    else if (until < horizon + 4 && this.act !== 'vase');
     else if (this.act === 'vase') this.begin(this.order[this.shown++ % 4]);
     else if ((this.since > 10.5 && strong) || this.since > 13)
       this.begin(this.act !== 'pool' && this.shown % 4 === 0 ? 'pool' : this.order[this.shown++ % 4]);
@@ -278,22 +340,91 @@ export class Liquid {
     this.tilt = 0.42 * kiss;
     this.close = 0.335 * kiss + 0.012 * punch[0] * (1 - kiss);
     const goal = shapes[this.act] ?? vase(this.open * (1 - kiss), this.close, this.tilt);
-    const q = this.since / 3.4;
-    for (let k = 0; k < steps; k++) {
-      // The magnet pulls the middle first and the rest comes after it.
-      const u = ease(clamp(q * 1.6 - 0.6 * (1 - k / steps)));
-      for (let m = 0; m < 2; m++) {
-        const i = 2 * k + m;
-        this.line[i] = mix(this.from[i], goal[i], u);
-        if (this.act === 'vase') this.line[i] = mix(this.line[i], cup[i], (4 * u * (1 - u)) ** 0.7);
+    const q = this.since / this.span,
+      tall = this.act === 'vase' || this.act === 'drop' ? 1 : 1 + this.growth;
+    const late = 0.85 * this.splash * smooth(0.3, 0.75, this.blown) * smooth(1.75, 1.05, this.blown);
+    if (this.act === 'drop') this.gulp();
+    else
+      for (let k = 0; k < steps; k++) {
+        // The magnet pulls the middle first and the rest comes after it.
+        const u = ease(clamp(q * 1.6 - 0.6 * (1 - k / steps)));
+        for (let m = 0; m < 2; m++) {
+          const i = 2 * k + m;
+          this.line[i] = mix(this.from[i], goal[i] * (m ? tall : 1), u);
+          if (this.act === 'vase') this.line[i] = mix(this.line[i], cup[i], (4 * u * (1 - u)) ** 0.7);
+        }
+        if (this.splash && this.act !== 'vase') {
+          // A burst drop does not sag. It splashes wide, and the next shape rises out of that.
+          const i = 2 * k,
+            h = 4 * u * (1 - u) * this.splash * smooth(0.1, 0.7, this.line[i + 1]);
+          this.line[i] *= 1 + 0.4 * h;
+          // The wall of the crown opens first, and only then its fountain shoots up.
+          const held =
+            this.act === 'crown' ? late * smooth(1.1, 0.7, goal[i]) * smooth(0.1, 0.7, this.line[i + 1]) : 0;
+          this.line[i + 1] *= 1 - max(0.45 * h, held);
+        }
       }
+    if (this.act === 'drop') this.tense(calm ? 0.3 : 1);
+    // The spikes at the pole are too fine to be seen, so the top itself is one.
+    else if (this.blown < 4 && this.act !== 'vase') {
+      const needle = 0.8 * this.ripe * this.burst * this.stab(0, 3);
+      for (let i = 0; i < 2 * steps; i += 2)
+        this.line[i + 1] += needle * max(0, 1 - this.line[i] / 0.24) ** 2 * smooth(0.5, 1.5, this.line[i + 1]);
     }
     this.lattice(bands, q);
+  }
+  // The magnet lets go: what stood there sinks into the pool, the middle first.
+  // Out of the level mirror the drop then grows, round and on its thread from
+  // the start.
+  gulp() {
+    const { line, from, since } = this,
+      grown = smooth(0, 1, (since - sunk) / 1.7) ** 0.7;
+    for (let k = 0; k < steps; k++) {
+      const i = 2 * k;
+      if (since < sunk) {
+        const u = ease(clamp((1.35 * since) / sunk - 0.35 * (1 - k / steps)));
+        line[i] = mix(from[i], pool[i], u);
+        line[i + 1] = from[i + 1] * (1 - u);
+      } else {
+        line[i] = drop[i] * mix(grown, 1, smooth(0.13, rim, drop[i]) * smooth(0.5, 0.3, drop[i + 1]));
+        line[i + 1] = drop[i + 1] * grown;
+      }
+    }
+  }
+  // One blow of the last moment, a little later here than there.
+  stab(after, fall) {
+    const age = this.blown - after;
+    return smooth(0, 0.09, age) * exp(-fall * max(0, age - 0.12));
+  }
+  // Rings run in over the pool, faster and faster. Each feeds the drop, and the
+  // last arrives with the moment. The drop swells and strains at its thread more and
+  // more, trembles, and crouches at the end.
+  tense(much) {
+    const { line, wait, time } = this;
+    const laps = 3 * wait * wait,
+      lap = laps % 1,
+      fed = min(3, Math.floor(laps) + smooth(0.8, 1, lap)) / 3;
+    const ring = mix(rim, 0.3, lap),
+      high = 0.075 * much * smooth(0, 0.15, lap) * smooth(1, 0.85, lap);
+    const strain = smooth(0.55, 0.95, wait),
+      shake = 0.02 * much * strain * strain * sin(34 * time),
+      crouch = smooth(0.95, 1, wait),
+      whole = 1 + this.growth + much * (mix(-0.28, 0.1, fed) + 0.14 * strain - 0.27 * crouch),
+      size = mix(1, whole, smooth(sunk, 2.4, this.since)),
+      pull = 0.14 * much * strain * (1 - crouch);
+    for (let i = 0; i < 2 * steps; i += 2) {
+      const on = smooth(0.1, 0.7, line[i + 1]);
+      line[i + 1] += high * exp(-(((line[i] - ring) / 0.2) ** 2)) * (1 - on);
+      line[i] *= mix(1, size - shake, on);
+      line[i + 1] = line[i + 1] * mix(1, size + shake, on) + pull * on;
+    }
   }
   // Lay the rows along the line, and give each its height.
   lattice(bands, q) {
     const { line, table, act } = this;
     const step = TAU / around;
+    // Fewer rows on the way to the drop and out of it, or they would run out.
+    this.loose = mix(this.loose, Number(act === 'drop' || this.blown < 1.2), 0.12);
     let i = 0,
       along = 0,
       r = line[0],
@@ -305,7 +436,7 @@ export class Liquid {
       table[k] = r;
       table[k + 1] = y;
       // On the thread that holds the ball nothing grows, so the rows may stretch.
-      const least = i > steps - 30 ? 0.05 : 0.3;
+      const least = i > steps - 30 ? mix(0.05, 0.2, this.loose) : 0.3;
       let left = max(r, least) * step * sqrt(0.75) * 0.5;
       if (n === 0) left = 0;
       while (i < steps - 1 && left > 0) {
@@ -331,6 +462,11 @@ export class Liquid {
     }
     this.used = min(rows, Math.ceil(end / 2) + 1);
     const settled = ease(q);
+    // Out of the drop the spikes break all at once, from the top down, and then
+    // in one wave over the pool. For that long they keep the size they had there.
+    this.fine =
+      act === 'drop' ? mix(this.fine, 1, 0.1) : poles[act] ? 1 : smooth(1.6, 0.9, this.blown);
+    const sink = act === 'drop' ? 0.15 * smooth(-0.1, 0.5, this.since) : 0.34;
     for (let n = 0; n < samples; n++) {
       const k = 4 * n,
         a = 4 * max(0, n - 1),
@@ -380,14 +516,24 @@ export class Liquid {
         up = wall * (1.5 + 1 * wave + 1.1 * bands[1]) + (1 - wall) * 0.55 * wave * smooth(0.9, 0.5, height);
       }
       if (act === 'vase') up = 0.9 * wave * smooth(1.45, 1.8, radius) * smooth(0.6, 0.3, height);
+      if (act === 'drop') up = 0;
       up *= mix(0.45, 1, settled) * quiet * smooth(rim, rim - 0.25, radius);
       // Follow quickly up, slowly down: iron remembers.
       const was = this.last[out];
-      table[out] = up > was ? mix(was, up, 0.5) : mix(was, up, 0.34);
+      table[out] = up > was ? mix(was, up, 0.5) : mix(was, up, sink);
+      if (this.blown < 4) {
+        const on = smooth(0.1, 0.5, height),
+          flat = 2.6 * this.stab(0.08 + (0.55 * radius) / rim, 3.2) * smooth(rim, rim - 0.25, radius),
+          round = 2.5 * this.stab(0.09 * (1 - height / tip), 1.3) * smooth(0.1, 0.24, radius);
+        table[out] = max(table[out], this.burst * quiet * mix(flat, round, on));
+      }
       table[out + 1] = max(radius, 0.05) * step;
-      table[out + 2] = act === 'tower' ? smooth(0.1, 0.5, height) * settled : 0;
+      // After a windup the thread ends below the tip, or it would leave the top open.
+      const thin = this.blown < Infinity ? smooth(0.03, 0.3, radius) : 1,
+        thread = act === 'tower' ? smooth(0.1, 0.5, height) * thin * settled : 0;
+      table[out + 2] = act === 'drop' ? 0.85 * this.last[out + 2] : thread;
       // The poles of the ball have small cells, but no small spikes.
-      table[out + 3] = poles[act] ? mix(1, max(1, 0.8 / max(radius, 0.05)), smooth(0.6, 0.85, height)) : 1;
+      table[out + 3] = mix(1, max(1, 0.8 / max(radius, 0.05)), this.fine * smooth(0.6, 0.85, height));
     }
   }
 }

@@ -4,6 +4,7 @@ import { clamp, mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
 import { studio, stageGLSL, backdrop } from './stage.js';
 import { omens } from './dream.js';
+import { horizon } from './foresight.js';
 import { Liquid, around, rows, samples, rim } from './ferro-shape.js';
 import { relief, peopleGLSL } from './ferro-heads.js';
 
@@ -68,7 +69,7 @@ vec3 mirrored(vec3 r){
   if(r.y>0.){
     c=nightSky(r);
     // Bright in the sky and dark in front of the moon.
-    float ink=visitor(r);
+    float ink=visitor(r)*smoothstep(.3,0.,foretold.x);
     c=mix(c+vec3(.75,.9,1.)*ink*(1.+.8*lightLevel.y),c*(1.-.8*ink),smoothstep(.9945,.996,dot(r,moonAt)));
   }
   else c=nightSky(normalize(vec3(r.x,-r.y+.02,r.z)))*vec3(.12,.13,.17);
@@ -211,6 +212,9 @@ function skin(w, liquid) {
         c+=edge*deep*mix(dye[0],dye[2],smoothstep(-.6,.6,n.x))*(.5+.45*lightLevel.y);
         // A note lights the tips that belong to it.
         c+=mix(dye[2],vec3(1.),.4)*smoothstep(.55,.95,spike.w)*lot.x*(.1+.5*glintHit.x);
+        // On the great moment all of them flare.
+        float flare=smoothstep(.2,.9,spike.w)*min(lot.x,2.5)*foretold.y;
+        c+=.17*flare*mix(dye[0],dye[2],smoothstep(-.5,.5,n.x));
         // Either the vase has the light or the two beside it.
         c*=1.-.97*scene_.w*smoothstep(.02,.3,at.y);
         gl_FragColor=vec4(c,1.);
@@ -312,7 +316,15 @@ export const ferro = gradual(function* (models, seed) {
     [0x6fd0ff, 0x7a24c4, 0xff5a36],
   );
   const u = w.uniforms;
-  const omen = omens(w, { rest: 38, first: 16, rise: 2.4, hold: 13.6, fall: 1.8 });
+  const omen = omens(w, {
+    rest: 38,
+    first: 16,
+    rise: 2.4,
+    hold: 13.6,
+    fall: 1.8,
+    // The vase never takes the place of the drop, nor of what bursts out of it.
+    ready: () => !(w.foresight?.until < horizon) && !(liquid.blown < 4),
+  });
   const liquid = new Liquid(w.design);
   const lathe = new T.DataTexture(new Float32Array(samples * 8), samples, 2, T.RGBAFormat, T.FloatType);
   u.lathe = uniform(lathe);
@@ -345,6 +357,7 @@ export const ferro = gradual(function* (models, seed) {
       voice: 0.75 * mid + 0.55 * response.punch[1] - 0.2 * low,
       rare: omen.value.y,
       calm: still.matches,
+      foresight: w.foresight,
     });
   };
   for (let i = 0; i < 12; i++) tick(1 / 30);
@@ -374,7 +387,7 @@ export const ferro = gradual(function* (models, seed) {
     for (let i = 0; i < image.data.length; i++)
       image.data[i] = mix(liquid.last[i], liquid.table[i], fraction);
     lathe.needsUpdate = true;
-    const { tower, ball, crown, pagoda, vase } = liquid.view,
+    const { tower, ball, crown, pagoda, vase, drop } = liquid.view,
       v = w.movement.pose,
       t = w.time;
     // First a vase. The light goes behind it, and there are two profiles, thin
@@ -397,13 +410,21 @@ export const ferro = gradual(function* (models, seed) {
     u.scene_.value.set(tower, ball, vase, vase * faces);
     u.winding.value.y = 0.05 * t * liquid.hand;
     u.winding.value.w = liquid.climb;
-    tall = Math.max(tower, ball, crown * 0.75, pagoda, vase);
+    tall = Math.max(tower, ball, crown * 0.75, pagoda, vase, drop);
     const sway = (still.matches ? 0.3 : 1) * (1 - 0.95 * vase);
     const turn = sway * (0.3 * Math.sin(0.13 * t) + 0.16 * v[4]);
-    const rise = 0.56 + 0.07 * v[5] * sway - 0.27 * Math.max(tower, ball, pagoda) - 0.1 * crown - 0.53 * vase;
+    const rise =
+      0.56 + 0.07 * v[5] * sway - 0.27 * Math.max(tower, ball, pagoda, drop) - 0.1 * crown - 0.53 * vase;
     // From farther away with a longer lens an outline is a true outline.
     const far =
-      6.5 + 0.4 * v[6] * (1 - vase) + 1.2 * tower + 1 * ball + 0.9 * pagoda + 0.6 * crown + 6.6 * vase;
+      6.5 +
+      0.4 * v[6] * (1 - vase) +
+      1.2 * tower +
+      1 * ball +
+      0.9 * (pagoda + drop) +
+      0.6 * crown +
+      6.6 * vase +
+      3.6 * liquid.growth * tall;
     const y = mix(-0.1, 1.42, tall) + 0.72 * vase;
     w.view(
       [

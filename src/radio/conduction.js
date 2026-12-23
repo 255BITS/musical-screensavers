@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { Foresight } from './foresight.js';
 import { width, height, depth, taps, makeBoard, Overtones } from './overtones.js';
 
 // One small response strip is shared by every material in both worlds.
@@ -15,16 +16,19 @@ export class Conduction {
   constructor(nets, seed) {
     this.sound = new Overtones(nets, seed);
     this.strip = sample(new T.DataTexture(this.sound.stroke.pixels, taps, 3));
+    this.foresight = new Foresight(seed);
     this.reduce = matchMedia('(prefers-reduced-motion: reduce)');
   }
   attach(world, name, seed) {
     const { packed } = makeBoard(this.sound.mold, name, seed);
     world.board = sample(new T.Data3DTexture(packed, width, height, depth * 2));
     world.stroke = this.sound.stroke;
+    world.foresight = this.foresight;
     if (world.uniforms?.voices) world.uniforms.voices.value = this.strip;
   }
   play(t, music) {
     const was = this.sound.active;
+    this.foresight.step(t, music, this.reduce.matches);
     const muted = this.reduce.matches || (MIDWINTER_QA && window.testMute?.includes?.('overtones'));
     const active = this.sound.step(t, music, muted);
     if (was || active) this.strip.needsUpdate = true;

@@ -132,6 +132,13 @@ try {
       const { bass, mid, high, beat: hit, level, edge } = beat((Date.now() - start) / 1000);
       return route.fulfill({ json: [Date.now(), bass, mid, high, hit, level, edge] });
     }
+    // The player announces a large moment every nine seconds.
+    if (url.startsWith(path + 'ahead.json?')) {
+      const now = Date.now(),
+        k = Math.floor((now - start) / 9000) + 1;
+      const moments = [k, k + 1].map((n) => [start + 9000 * n, 80, 1, n % 3, Math.floor(n / 3)]);
+      return route.fulfill({ json: process.env.SILENT ? [now, 1] : [now, 1, ...moments] });
+    }
     errors.push('Unexpected request ' + url);
     return route.abort();
   });

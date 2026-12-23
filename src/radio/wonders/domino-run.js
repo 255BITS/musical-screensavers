@@ -210,7 +210,7 @@ export function layRun(hand) {
 
 // The angle of every domino at a beat of the run. The front falls freely; all
 // behind it are found from the one they lean on.
-export function solveRun(run, beat) {
+export function solveRun(run, beat, bold = 1) {
   for (let i = run.length - 1; i >= 0; i--) {
     const d = run[i],
       t = beat - d.when;
@@ -219,7 +219,7 @@ export function solveRun(run, beat) {
       continue;
     }
     const q = run[d.next];
-    if (d.tower) d.angle = teeter(t / (slam - d.when));
+    if (d.tower) d.angle = teeter(t / (slam - d.when), bold);
     else if (d.column)
       d.angle = 1.47 * (0.1 * smooth(0, 0.3, t / 2) + 0.9 * clamp(t / 2 - 0.12) ** 2.6 * 1.39);
     else if (t < q.when - d.when) d.angle = d.touch * tip(t / (q.when - d.when));
@@ -227,13 +227,24 @@ export function solveRun(run, beat) {
   }
 }
 // It rocks, it hangs on its edge, it thinks about it. Then it goes.
-function teeter(u) {
+function teeter(u, bold) {
   if (u >= 1) return PI / 2;
   const edge = Math.atan(fall.deep / fall.tall);
-  const rock = edge * (1.15 * sin(PI * clamp(u / 0.26)) - 0.75 * sin(PI * clamp((u - 0.26) / 0.2)));
-  const hang = edge * 0.97 * smooth(0.46, 0.66, u) * (1 + 0.05 * sin(60 * u));
+  const rock = edge * bold * (1.15 * sin(PI * clamp(u / 0.26)) - 0.75 * sin(PI * clamp((u - 0.26) / 0.2)));
+  const hang = edge * bold * 0.97 * smooth(0.46, 0.66, u) * (1 + 0.05 * sin(60 * u));
   const go = clamp((u - 0.78) / 0.22);
-  return rock + hang + (PI / 2 - 0.97 * edge) * go ** 2.7;
+  return rock + hang + (PI / 2 - 0.97 * bold * edge) * go ** 2.7;
+}
+
+// The beat of the run when a great moment is so many seconds away. All the line
+// is run through at once, the large ones fall in time, and the tower has the
+// last seconds to itself.
+const teeters = 2.6,
+  grows = 1.2;
+export function runUp(left, from) {
+  if (left < teeters) return slam - ((slam - 32) * left) / teeters;
+  const late = clamp((left - teeters) / grows);
+  return mix(from, 32 - 4 * late, smooth(5, teeters + grows, left));
 }
 
 export const props = {
