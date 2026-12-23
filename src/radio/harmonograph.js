@@ -4,6 +4,7 @@ import { omens } from './dream.js';
 import { uniform, color } from '../world.js';
 import { clamp, mix, smooth, TAU } from '../random.js';
 import { gradual } from '../gradual.js';
+import { horizon } from './foresight.js';
 import { axles, frames, names, samples, sketchbook } from './harmonograph-figures.js';
 import { desk, hill, inkGLSL, machine, windowGLSL } from './harmonograph-desk.js';
 
@@ -229,7 +230,7 @@ function flowers(w) {
       float to=roseC[f][int(k)],v=st.x*to;
       p=flower(f,k,v);
       vec3 q=flower(f,k,v+.0004);
-      float thin=max(.017*min(1.,.35+.3*roseB[f].w),.0009*length(cameraPosition-p));
+      float thin=max(.017*min(1.,.35+.3*roseB[f].w),.0009*length(cameraPosition-p))*(1.+roseD[f].z);
       float swell=thin*(1.+.55*sin(v*31.*tau+k)+.5*lightBand(int(mod(v*24.+4.*k,12.))));
       ${shade ? 'if(p.y<.02)p.y=-9.;p=thrown(p);q=thrown(q);' : ''}
       ribbon(p,q,2.*st.y-1.,swell${shade ? '*1.6' : ''});
@@ -490,6 +491,7 @@ const rises = { horse: 0.13, crane: 0.26 };
 const leaves = { horse: 11.4, whale: 12, crane: 12, ship: 12.3 };
 const paces = { horse: 0.21, whale: 0.13, crane: 0.17, ship: 0.13, coach: 0.19 };
 const speeds = { horse: 5.2, whale: 2.5, crane: 2.3, ship: 2.1 };
+const heart = [0, 0.15]; // Where the pens gather, the middle of the sheet
 
 class Drawings {
   constructor(w, still) {
@@ -519,6 +521,13 @@ class Drawings {
     this.ratio = [3, 2];
     this.turned = 0;
     this.swing = 1;
+    // How far everything is wound into the middle, how long the great rose
+    // has stood, and the rose itself, with up to three rings.
+    this.charge = 0;
+    this.since = Infinity;
+    this.struck = null;
+    this.rings = [0, 1, 2].map((i) => ({ shape: [3, 2, 0.6, 1.9], at: heart, size: [3.5, 2.1, 3.75][i] }));
+    this.layers = 1;
     this.begin(1.5);
   }
   get idle() {
@@ -554,6 +563,88 @@ class Drawings {
     } else item.flowers = [flower(-3.05 * s, 0.15, 2.35)];
     this.items.push(item);
   }
+  // How much of the paper belongs to the moment, 0 to 1.
+  get veil() {
+    return this.since < 5.4 ? smooth(5.4, 4, this.since) : this.charge;
+  }
+  // Before a big moment every line winds into the middle and the pens circle
+  // ever tighter, down to a knot of ink. On the moment one sweep draws a great
+  // rose out of it: the same interval for the same passage, a ring more each
+  // time it returns.
+  brace(dt) {
+    const f = this.w.foresight,
+      coach = this.items.at(-1).name === 'coach';
+    this.struck ??= f.struck;
+    this.since += dt;
+    if (f.struck !== this.struck) {
+      this.struck = f.struck;
+      if (this.charge > 0.2 && !coach) {
+        const [a, b] = intervals[f.pick('harmonograph', intervals.length)];
+        this.layers = Math.min(3, 1 + f.times + +(f.landedGrand || f.times > 0));
+        // Each ring turns the other way, on the neighboring interval.
+        this.rings.forEach((ring, i) => {
+          ring.shape[0] = i === 1 ? b : a;
+          ring.shape[1] = i === 1 ? a : b;
+          ring.shape[3] = [1.9, -1.4, 0.5][i];
+          ring.shape[2] = [0.62, 0.5, 0.72][i];
+        });
+        this.since = 0;
+      }
+      this.charge = 0;
+    }
+    const soon = !coach && f.until < horizon ? smooth(horizon, 0.7, f.until) * Math.min(1, f.force) : 0;
+    this.charge += clamp(soon - this.charge, -0.8 * dt, 0.55 * dt);
+  }
+  // Draws the knot, or the rose that sweeps out of it.
+  moment(bloom) {
+    const { since, rings } = this;
+    if (since < 5.4) {
+      const fade = smooth(5.4, 4, since);
+      for (let i = 0; i < this.layers; i++) {
+        const sweep = smooth(0, 1, (since - 0.09 * i) / 0.55),
+          open = 1 - (1 - clamp((since - 0.05 * i) / 0.6)) ** 3;
+        const ring = rings[i],
+          full = ring.size;
+        ring.size = mix(0.3, full, open);
+        bloom(ring, [sweep, sweep, sweep], fade, 0, (i === 1 ? -1 : 1) * (0.22 * since + 3 * (1 - open)), 0, 1.1);
+        ring.size = full;
+      }
+    } else if (this.charge > 0) {
+      const c = this.charge,
+        ring = rings[0],
+        full = ring.size;
+      ring.size = 0.16 + 0.34 * c;
+      bloom(ring, [c, c, c], smooth(0, 0.5, c), 0, 9 * c * c, 0, 0.8);
+      ring.size = full;
+    }
+  }
+  // The pens circle in on the knot, then run at the heads of the new lines.
+  gather(tips) {
+    const v = this.veil,
+      c = this.charge,
+      spot = [0, 0];
+    if (v <= 0) return;
+    const swept = this.since < 5.4;
+    for (let j = 0; j < 3; j++) {
+      let x, z, y;
+      if (swept) {
+        const sweep = smooth(0, 1, this.since / 0.55);
+        petal(this.rings[0], j, Math.min(0.999, sweep), spot);
+        const rest = smooth(0.6, 1.4, this.since);
+        x = mix(spot[0], (j - 1) * 0.9 + 5.2, rest);
+        z = mix(spot[1], -3, rest);
+        y = 1.1 * rest;
+      } else {
+        const a = this.w.time * (2.4 + 2 * c) + 7 * c * c + (TAU * j) / 3,
+          r = 3.2 * (1 - c) ** 1.3 + 0.1;
+        x = heart[0] + r * Math.cos(a);
+        z = heart[1] + 0.75 * r * Math.sin(a);
+        y = 0.12 + 0.3 * (1 - c);
+      }
+      const k = swept ? v : smooth(0, 0.6, c);
+      tips[j].set(mix(tips[j].x, x, k), mix(tips[j].y, y, k), mix(tips[j].z, z, k));
+    }
+  }
   stamp(x, z, kind, way = 0) {
     this.stamps[this.next++ % prints] = [x, z, 0, kind + ((way / TAU + 2) % 1) * 0.999];
   }
@@ -561,13 +652,17 @@ class Drawings {
     const { w, items } = this,
       { values, response } = w.meter;
     dt *= this.pace;
+    this.brace(dt);
+    // In a silence the pens stop, and while the rose stands the page waits:
+    // what was being drawn comes back after it, the horse as far as it was.
+    const drawing = (1 - 0.92 * w.foresight.pause[1]) * (this.since < 4.2 ? 0 : 1) * (1 - this.charge);
     for (let i = 0; i < 12; i++) this.heard[i] += (values[i] - this.heard[i]) * -Math.expm1(-dt * 0.9);
     const peak = response.accents !== this.accents;
     this.accents = response.accents;
     for (const item of items) {
       item.seen = item.age;
       // The music sets the pace of the pen.
-      item.age += dt * (item.age < drawn ? 0.9 + 0.35 * response.mass[3] : 1);
+      item.age += dt * drawing * (item.age < drawn ? 0.9 + 0.35 * response.mass[3] : 1);
     }
     for (const s of this.stamps) if (s[2] >= 0) s[2] += dt;
     const last = items.at(-1);
@@ -611,7 +706,9 @@ class Drawings {
     // The coach is worth a look after it.
     const near = items.some(({ age, name }) => name === 'coach' && age > 14.3 && age < 18.2);
     // With reduced motion the camera stays where it can see both.
-    const goal = this.still ? [0.6, 0, 0] : [show ? 1 : 0, side, near ? 1 : 0],
+    // Everything that winds up is seen from above.
+    const above = this.charge > 0.05 || this.since < 4.5;
+    const goal = this.still ? [0.6, 0, 0] : above ? [0, 0, 0] : [show ? 1 : 0, side, near ? 1 : 0],
       pull = [3.4, 7, 3],
       drag = [3.7, 5.2, 3.4];
     for (let i = 0; i < 3; i++) {
@@ -706,7 +803,15 @@ class Drawings {
       u = w.uniforms;
     let actor = 0,
       rose = 0;
+    // What is not part of the moment unwinds and fades while it gathers.
+    const veil = this.veil,
+      stays = 1 - smooth(0, 0.85, veil);
     const put = (figure, p, shown, wash, s) => {
+      if (!p.far) {
+        shown *= stays;
+        wash *= stays;
+        p.light *= stays;
+      }
       if (actor >= actors || p.light <= 0 || shown <= 0) return;
       const a = 0.5 * Math.PI * p.up,
         c = Math.cos(p.tilt),
@@ -724,14 +829,16 @@ class Drawings {
       u.whoD.value[actor].set(phase, wash, p.light, p.far ? 1 : 0);
       actor++;
     };
-    const bloom = (f, strands, light, stand = 0, spin = 0, y = 0) => {
+    const bloom = (f, strands, light, stand = 0, spin = 0, y = 0, bold = 0) => {
       if (rose >= wheels || light <= 0) return;
       u.roseA.value[rose].set(...f.shape);
       u.roseB.value[rose].set(f.at[0], y, f.at[1], f.size);
       u.roseC.value[rose].set(...strands, stand);
-      u.roseD.value[rose].set(spin, light, 0, 0);
+      u.roseD.value[rose].set(spin, light, bold, 0);
       rose++;
     };
+    this.moment(bloom);
+    const own = rose;
     const tips = u.nibs.value,
       thread = u.thread.value,
       spot = [0, 0];
@@ -828,6 +935,18 @@ class Drawings {
       wet = 1;
       this.tip = tips[0];
     }
+    // Their flowers wind into the middle of the sheet.
+    for (let i = own; i < rose && veil > 0; i++) {
+      const at = u.roseB.value[i];
+      at.x = mix(at.x, heart[0], veil);
+      at.z = mix(at.z, heart[1], veil);
+      at.w *= 1 - 0.95 * veil;
+      u.roseD.value[i].x += 8 * veil * veil;
+      u.roseD.value[i].y *= stays;
+    }
+    this.gather(tips);
+    u.slack.value *= stays;
+    sea *= stays;
     for (; actor < actors; actor++) u.whoD.value[actor].z = 0;
     for (; rose < wheels; rose++) u.roseD.value[rose].y = 0;
     u.sea.value.set(seaX, 1.6, 0, sea);
