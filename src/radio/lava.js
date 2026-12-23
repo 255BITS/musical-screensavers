@@ -294,7 +294,8 @@ function vessel(w) {
           vec3 seen=wallAt((q+away*(WALL-q.z)/away.z).xy);
           c=oil+seen*mix(vec3(.3),dye[1]*1.6,.8)*.8;
         }
-        c+=halo*mix(vec3(1.),dye[1]*1.4,.45)*(hit?.05:.19)*(.8+.5*lightLevel.y);
+        // Scattered drops would fog the oil they hang in.
+        c+=halo*mix(vec3(1.),dye[1]*1.4,.45)*(hit?.05:.19)*(.8+.5*lightLevel.y)*(1.-.8*knead.z);
         // The glass itself: a dark edge, a bright one, and the window.
         float edge=pow(1.-facing,3.6);
         c*=1.-.62*smoothstep(.62,.95,1.-facing);
@@ -453,6 +454,7 @@ export function lava(models, seed) {
       stroke: w.stroke,
       rare: omen.value.y,
       calm: still.matches,
+      foresight: w.foresight,
     });
   tick(1 / 30);
   tick(1 / 30);
@@ -464,10 +466,11 @@ export function lava(models, seed) {
     tick(dt);
     // It walks from one place to the next, and is never in a hurry.
     before.splice(0, 5, ...seat);
-    const goal = (seats[wax.melt < 0 ? wax.act : 'lamp'] ?? seats.lamp)(
-      wax.age,
-      wax.shown % 2 ? side : -side,
-    );
+    // For a big moment it steps back and looks the lamp straight in the face.
+    const goal =
+      wax.charge > 0 || wax.burst
+        ? [0.1 * side, -0.25, 8.6, 0.25 * side, -0.12]
+        : (seats[wax.melt < 0 ? wax.act : 'lamp'] ?? seats.lamp)(wax.age, wax.shown % 2 ? side : -side);
     const k = still.matches ? 0.5 : 1.25;
     for (let i = 0; i < 5; i++) {
       speed[i] += dt * (k * k * (goal[i] - seat[i]) - 2 * k * speed[i]);
@@ -522,7 +525,10 @@ export function lava(models, seed) {
   const lump = Array.from({ length: lamps }, () => new T.Color());
   w.updates.push((_, fraction) => {
     const n = (u.count.value = wax.read(u.ends.value, u.tails.value, u.looks.value, u.gowns.value, fraction));
-    u.knead.value.set(0, wax.kick, 0, 0);
+    // The mound trembles with what it holds.
+    const b = wax.burst;
+    const opened = b ? b.hold * Math.min(1, b.age / 0.5) * Math.max(0, Math.min(1, (4.2 - b.age) / 1.5)) : 0;
+    u.knead.value.set(0, wax.kick + 0.9 * wax.charge * wax.charge, opened, 0);
     // Wax of about one height is one lamp.
     const dyes = u.dye.value;
     for (let j = 0; j < lamps; j++) {

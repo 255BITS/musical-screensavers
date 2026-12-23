@@ -1,7 +1,8 @@
 import { TAU, clamp, mix } from '../random.js';
 import { circulation, waxDrop } from './wax.js';
+import { horizon } from './foresight.js';
 
-const { sin, cos, abs, hypot, PI, max, min } = Math;
+const { sin, cos, abs, hypot, PI, max, min, floor: floor_ } = Math;
 
 // All the wax in the lamp is a list of round cones: two ends, a radius at each,
 // a color, and how softly the piece runs into its neighbors. The first ones
@@ -82,6 +83,10 @@ export class Wax {
     this.lifted = 0;
     this.toss = 0;
     this.point = [];
+    // How far the wax is drawn into one mound, and what broke out of it.
+    this.charge = this.squat = 0;
+    this.burst = null;
+    this.struck = null;
   }
   begin(act) {
     this.act = act;
@@ -91,16 +96,20 @@ export class Wax {
     this.lifted = 0;
   }
   // One tick. rare is the age of the set piece in seconds, or -1.
-  step(dt, { punch, bands, view, response, stroke, rare, calm }) {
+  step(dt, { punch, bands, view, response, stroke, rare, calm, foresight }) {
     this.last.set(this.now);
     this.lastGowns.set(this.gowns);
-    this.time += dt;
+    const still = foresight ? foresight.pause[1] : 0;
+    if (foresight) this.brace(dt, foresight, rare);
+    // In a silence everything hangs where it is.
+    this.time += dt * (1 - 0.92 * still);
     this.age += dt;
-    this.quiet += dt;
+    this.quiet += this.charge > 0 || this.burst ? -this.quiet * dt : dt;
     this.waited += dt;
     const hit = max(0, punch[0] - this.bed);
     this.bed += (punch[0] - this.bed) * -Math.expm1(-dt * 3.4);
     this.kick += (hit - this.kick) * -Math.expm1(-dt * (hit > this.kick ? 22 : 5));
+    const busy = this.charge > 0.05 || !!this.burst;
     const down = (hit > 0.13 && this.waited > 0.34) || this.waited > (calm ? 1.6 : 0.96);
     if (down) {
       this.waited = 0;
@@ -115,9 +124,11 @@ export class Wax {
     const over = this.act === 'genie' ? rare < 0 : this.age > (long[this.act] ?? 1e9);
     if (this.act === 'lamp') {
       if (rare >= 0) this.begin('genie');
-      else if (this.quiet > 5.6 || (this.quiet > 4.2 && down && hit > 0.13))
+      else if (!busy && !(foresight?.until < 11) && (this.quiet > 5.6 || (this.quiet > 4.2 && down && hit > 0.13)))
         this.begin(this.order[this.shown++ % 2]);
-    } else if (this.melt < 0 && (over || (rare >= 0 && this.act !== 'genie'))) this.melt = 0;
+    } else if (this.melt < 0 && (over || (rare >= 0 && this.act !== 'genie') || (busy && this.act !== 'genie')))
+      // A figure gives its wax back when the lamp has something else to do.
+      this.melt = 0;
     if (this.melt >= 0) {
       this.melt += dt / 1.7;
       if (this.melt >= 1) {
@@ -125,7 +136,8 @@ export class Wax {
         this.quiet = rare >= 0 ? 9 : 0;
       }
     }
-    this.heat += dt * (0.055 + 0.16 * this.kick + 0.02 * punch[1]) * (calm ? 0.5 : 1);
+    this.heat +=
+      dt * (0.055 + 0.16 * this.kick + 0.02 * punch[1]) * (calm ? 0.5 : 1) * (1 - 0.92 * still) * (1 - this.charge);
     this.clear += (Number(this.act !== 'lamp') - this.clear) * -Math.expm1(-dt * 0.9);
     this.now.fill(0);
     for (let i = 0; i < pieces; i++) this.now[stride * i + 3] = this.now[stride * i + 7] = -1;
@@ -139,6 +151,73 @@ export class Wax {
       this.contain(stride * i);
       this.contain(stride * i + 4);
     }
+  }
+  // Before a big moment the wax sinks and swells into one broad mound, which
+  // holds its breath. On the moment it lets go and opens into a picture: a
+  // wreath of beads, a twisted ladder or a flower, the same for the same passage.
+  brace(dt, f, rare) {
+    this.struck ??= f.struck;
+    if (this.burst) this.burst.age += dt;
+    if (this.burst?.age > 4.2) this.burst = null;
+    if (f.struck !== this.struck) {
+      this.struck = f.struck;
+      const hold = min(1, 1.5 * this.charge);
+      if (hold > 0.1 && rare < 0)
+        this.burst = {
+          age: 0,
+          hold,
+          kind: f.pick('lava', 3),
+          big: f.landedGrand,
+          wide: 1 + 0.12 * min(2, f.times) + 0.1 * f.landedGrand,
+        };
+      this.charge = 0;
+    }
+    const goal = rare >= 0 ? 0 : f.until < horizon ? ease((horizon - f.until) / 3.9) * min(1, f.force) : 0;
+    this.charge += max(-0.9 * dt, min(0.5 * dt, goal - this.charge));
+    // It ducks just before it goes.
+    this.squat = f.until < 0.7 ? this.charge * ease(1 - max(0, f.until) / 0.7) : this.squat * Math.exp(-9 * dt);
+  }
+  // Where the i-th blob belongs in the mound: [end, radius, end, radius].
+  mound(i, swell) {
+    const ring = i < 1 ? 0 : i < 8 ? 1 : 2;
+    const t = TAU * (ring === 1 ? (i - 1) / 7 : (i - 8) / 6) + 0.15 * sin(this.time + i);
+    const low = 1 - 0.45 * this.squat,
+      far = [0, 0.62, 1.1][ring] * (0.7 + 0.3 * swell) * (1 + 0.14 * this.squat),
+      r = [0.86, 0.5, 0.3][ring] * (0.6 + 0.4 * swell),
+      y = floor + [0.62, 0.22, 0.05][ring] * swell * low + 0.025 * swell * sin(23 * this.time + 2 * i);
+    const at = [far * cos(t), y, far * 0.7 * sin(t)];
+    return [at, r, [at[0] * 0.8, floor - 0.3, at[2] * 0.8], r];
+  }
+  // And in the picture that opens.
+  bloom(i, { age, kind, big, wide }) {
+    const turn = 0.55 * age,
+      mid = 0.05;
+    const dot = (x, y, z, r) => [[x, y, z], r, [x, y - 0.02, z], r];
+    if (kind === 0) {
+      // A wreath; for the greatest moment a second one turns inside it.
+      const inner = big && i % 2,
+        t = TAU * (big ? floor_(i / 2) / 7 : i / loose) + (inner ? -turn : turn) * 1.3;
+      const far = (inner ? 0.48 : 0.98) * min(wide, 1.15);
+      return dot(far * cos(t), mid + far * sin(t), 0.12 * sin(3 * t), inner ? 0.14 : 0.17 + 0.07 * (i % 2));
+    }
+    if (kind === 1) {
+      // Two strands that wind about each other, drop linked to drop.
+      const s = i % 2,
+        j = floor_(i / 2);
+      const at = (k) => {
+        const t = 0.9 * k + PI * s + turn * 2;
+        return [0.68 * wide * cos(t), mid + 0.4 * (k - 3), 0.68 * sin(t)];
+      };
+      return [at(j), 0.18 * wide, at(min(6, j + 1)), 0.065];
+    }
+    if (i === 0) return dot(0, mid, 0.1, 0.34 * wide);
+    const petal = i < 7,
+      t = TAU * (petal ? (i - 1) / 6 : (i - 7) / 7) + (petal ? turn : -turn) * 0.6;
+    const x = cos(t),
+      y = sin(t);
+    if (petal)
+      return [[0.34 * x, mid + 0.34 * y, 0], 0.09, [0.8 * x * wide, mid + 0.8 * y * wide, 0], 0.23 * wide];
+    return dot(1.2 * x, mid + 1.2 * y, -0.1, big ? 0.16 : 0.11);
   }
   // Nothing reaches through the glass.
   contain(k) {
@@ -230,15 +309,31 @@ export class Wax {
         y = mix(y, this.home[i], clear * clear * (3 - 2 * clear));
         tail *= 1 - clear;
       }
-      this.lay(
-        cast + i,
-        [x, y, z],
-        r,
-        [x * 0.94, y - tail, z * 0.94],
-        r * (up ? 0.62 : 0.85),
-        i % 5 === 2 ? 1 : 0,
-        0.36,
-      );
+      let shape = [[x, y, z], r, [x * 0.94, y - tail, z * 0.94], r * (up ? 0.62 : 0.85)],
+        soft = 0.36,
+        dye = i % 5 === 2 ? 1 : 0;
+      const toward = (to, k) =>
+        shape.map((v, n) => (n % 2 ? mix(v, to[n], k) : between(v, to[n], k)));
+      const { burst, charge } = this;
+      if (burst) {
+        // It leaps out of the mound at once, hangs there, and comes home.
+        const fly = 1 - (1 - clamp(burst.age / 0.55)) ** 3,
+          open = burst.hold * (1 - ramp(burst.age, 2.7, 4.2));
+        const from = this.mound(i, 1),
+          to = this.bloom(i, burst);
+        shape = toward(
+          from.map((v, n) => (n % 2 ? mix(v, to[n], fly) : between(v, to[n], fly))),
+          open,
+        );
+        soft = mix(soft, 0.1 + 0.26 * (1 - fly), open);
+        if (burst.big) dye = open > 0.5 && i % 2 ? 1 : dye;
+      }
+      if (charge > 0) {
+        const k = ease(charge);
+        shape = toward(this.mound(i, charge), k);
+        soft = mix(soft, 0.36, k);
+      }
+      this.lay(cast + i, ...shape, dye, soft);
     }
   }
   // How far a figure has come out, with its end in mind.
