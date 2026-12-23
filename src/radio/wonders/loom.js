@@ -121,7 +121,7 @@ export const loom = gradual(function* (models, seed) {
     goldInk: uniform(linear(inks.gold)),
     dawn: uniform(color(set.dawn)),
     lamp: uniform(new T.Vector3(-5, 7, 8)),
-    undone: uniform(new T.Vector2()),
+    undone: uniform(new T.Vector4()),
     window_: uniform(new T.Vector3(sunX, 6.3, -11)),
     touch: uniform(touch),
     sky_: uniform(0),
@@ -167,6 +167,9 @@ export const loom = gradual(function* (models, seed) {
     undid = 0,
     tight = 0,
     tightened = 0,
+    // The last two seconds: the strings are pulled to the edge of breaking.
+    strain = 0,
+    strained = 0,
     // How far the eye has turned to the face of the cloth.
     face = 0,
     faced = 0,
@@ -204,6 +207,12 @@ export const loom = gradual(function* (models, seed) {
     // Then the bare strings are drawn tight; a silence stops them where they are.
     tightened = tight;
     if (!(held && still > 0.5)) tight = toward(tight, held ? smooth(0.55, 1, 1 - until / 5) : 0, held ? 8 : 3, dt);
+    strained = strain;
+    if (!(held && still > 0.5)) {
+      const push = held ? clamp((2 - until) / 1.95) ** 1.6 : 0;
+      strain = toward(strain, push, push > strain ? 14 : 6, dt);
+      if (strain < 0.001) strain = 0;
+    }
     // The picture is changed while nobody can see the cloth.
     if (held && undone > 0.86 && cartoon.feast?.of !== held) {
       const { kind, grand, more } = held,
@@ -331,7 +340,9 @@ export const loom = gradual(function* (models, seed) {
       fresh || age < 0.09 ? way * far : mix(-way * far, way * far, run + 0.08 * sin(2 * PI * run) * -1);
     u.pass.value.set(x, way, fresh ? smooth(0, 0.09, age) : 0, comb);
     u.loomAt.value.set(head, laid, shown, 0);
-    u.undone.value.set(mix(undid, undone, fraction), mix(tightened, tight, fraction));
+    const pull = mix(strained, strain, fraction),
+      hum = w.foresight.calm ? 0 : 1.7 * pull * pull * sin(47 * w.time);
+    u.undone.value.set(mix(undid, undone, fraction), mix(tightened, tight, fraction), pull, hum);
     const reed = onLoom(0, comb, 0.1);
     works.reed.position.set(...reed);
     works.reed.rotation.x = 0.7 - 0.3 * (1 - strike);

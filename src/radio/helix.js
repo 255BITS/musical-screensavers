@@ -170,7 +170,7 @@ export function helix(models, seed) {
     const v = w.movement.pose;
     const time = still ? 0.3 * w.time : w.time;
     lay(data, form, time, w.movement.response, coil);
-    u.twine.value.set(coil.tight, coil.twist, coil.age, coil.light);
+    u.twine.value.set(coil.tight, coil.twist, coil.front, coil.light);
     u.drawn.value = coil.shape;
     map.needsUpdate = true;
     // Whole octaves count too, for the winding takes four of them to come round.
@@ -268,7 +268,7 @@ function along_(line, p, j) {
     d = at(k + 2);
   return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
 }
-function lay(data, form, time, { tideIn }, { from, to, morph, tight, shape, figure, size }) {
+function lay(data, form, time, { tideIn }, { from, to, morph, tight, shape, figure, size, squash }) {
   const old = courses[from],
     next = courses[to],
     n = next.length - 1;
@@ -302,14 +302,16 @@ function lay(data, form, time, { tideIn }, { from, to, morph, tight, shape, figu
     across.crossVectors(toward, tangent).toArray(data, 4 * (table + i));
     toward.toArray(data, 4 * (2 * table + i));
   }
-  if (shape > 0) draw(data, drawings[figure], shape, size);
+  if (shape > 0) draw(data, drawings[figure], shape, size, squash);
 }
 lay.along = new Float32Array(knots.length);
 
 // Carries the strand over into a drawing, and turns its ribbon to match.
-function draw(data, line, k, size) {
+function draw(data, line, k, size, squash) {
+  // The sign is pressed down like a spring about to go.
+  const by = [size * (1 + 0.4 * squash), size * (1 - squash), size];
   for (let i = 0; i < table; i++)
-    for (let j = 0; j < 3; j++) data[4 * i + j] = mix(data[4 * i + j], line[3 * i + j] * size, k);
+    for (let j = 0; j < 3; j++) data[4 * i + j] = mix(data[4 * i + j], line[3 * i + j] * by[j], k);
   for (let i = 0; i < table; i++) {
     const a = 4 * Math.max(0, i - 1),
       b = 4 * Math.min(table - 1, i + 1);
@@ -428,6 +430,8 @@ function coiled(w, knot) {
       shape: 0,
       figure: 0,
       size: 1,
+      squash: 0,
+      front: 9,
       gone: 0,
     },
     plan = { next: 0, figure: 0, theme: 0, grand: false, times: 0 };
@@ -437,6 +441,7 @@ function coiled(w, knot) {
     popped = 0,
     reach = 0,
     breath = 0,
+    strain = 0,
     planned = false;
   w.simulations.push((dt) => {
     const f = w.foresight,
@@ -485,12 +490,20 @@ function coiled(w, knot) {
     // A last held breath, just before.
     breath += ((coming && !f.calm ? smooth((0.7 - f.until) / 0.65) : 0) - breath) * Math.min(1, dt * 9);
     out.size = (planned && plan.grand ? 1.06 : 1) * (1 - 0.1 * breath);
+    // The sign never holds still: it is pressed harder, ever faster, up to the hit.
+    const push = coming ? clamp((2 - f.until) / 1.95) ** 1.6 * Math.min(1, f.force) * calm : 0;
+    strain += (push - strain) * Math.min(1, dt * (push > strain ? 14 : 6));
+    const quiver = f.calm ? 0 : 0.012 * strain * strain * Math.sin(46 * w.time);
+    out.squash = 0.26 * strain + quiver;
     // It springs past open, wider than it was, and settles.
     const spring = out.age < 3 ? popped * Math.exp(-4.5 * out.age) * Math.cos(12 * out.age) : 0;
     out.tight = wound + (spring > 0 ? spring : f.calm ? 0 : spring * 0.8 * reach);
     // In the sign the rails run side by side, so that its line reads clean.
     out.twist += (mix(windings[form] + 2.3 * wound, -pitch, drawn) - out.twist) * -Math.expm1(-dt * 7);
-    out.light = out.age < 2.5 ? 1.1 * reach * calm : 0;
+    // Light runs in along the wire from both ends, and on the hit runs out again.
+    const fired = out.age < 2.5 && popped > 0;
+    out.front = fired || strain < 1e-3 ? out.age : 0.65 * (1 - strain);
+    out.light = fired ? 1.1 * reach * calm : 1.8 * strain;
   });
   return out;
 }

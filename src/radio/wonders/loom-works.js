@@ -237,7 +237,7 @@ export function cloth(w, flight) {
     ${weaveGLSL}
     ${clothGLSL}
     ${flight}
-    uniform vec2 undone;      // how much of the cloth is unpicked, how tight the strings
+    uniform vec4 undone;      // cloth unpicked, how tight the strings, their last strain and hum
     varying vec3 at,normal_,slope,across;
     varying vec2 place;
     void main(){
@@ -265,12 +265,19 @@ export function cloth(w, flight) {
         if(x<q*1.06){
           // Bare strings are left, and the loose end of the thread being drawn.
           // They draw together in sheaves, tighter as the moment comes.
-          float tie_=place.x+11.*undone.y*sin(pi*sat(down*1.2))*sin(6.2832*place.x/80.);
+          float belly_=sin(pi*sat(down*1.2));
+          // Stretched to the limit, the whole warp necks in at the middle.
+          float off_=(place.x-half_*density)*(1.+.09*undone.z*belly_);
+          if(abs(off_)>half_*density)discard;
+          float tie_=half_*density+off_+(11.*undone.y+1.5*undone.z)*belly_*sin(6.2832*place.x/80.);
+          // Neighbors swing against each other: they hum, but do not flash.
+          tie_+=undone.w*belly_*(mod(floor(tie_/9.),2.)*2.-1.);
           float warp_=abs(fract(tie_/9.)-.5);
           float wave=fract(cell.y/8.)-.5-.3*sin(90.*x+2.*j+4.*swift);
           bool end_=x>q*1.06-.12&&abs(wave)<.19;
-          if(warp_>.13&&!end_)discard;
-          vec3 thread=end_?mix(goldInk,silk,hash21(vec2(j,2.)))*1.3:mix(goldInk,silk,.35)*(.3+.75*undone.x+.7*undone.y)*(1.-4.*warp_);
+          // Stretched thinner, and hotter.
+          if(warp_>.13-.06*undone.z&&!end_)discard;
+          vec3 thread=end_?mix(goldInk,silk,hash21(vec2(j,2.)))*1.3:mix(goldInk,silk,.35)*(.3+.75*undone.x+.7*undone.y+.95*undone.z)*(1.-4.*warp_);
           gl_FragColor=vec4(thread*(.5+.6*dawn),1.);
           return;
         }
