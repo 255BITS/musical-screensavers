@@ -237,6 +237,7 @@ export function cloth(w, flight) {
     ${weaveGLSL}
     ${clothGLSL}
     ${flight}
+    uniform vec2 undone;      // how much of the cloth is unpicked, how tight the strings
     varying vec3 at,normal_,slope,across;
     varying vec2 place;
     void main(){
@@ -254,6 +255,26 @@ export function cloth(w, flight) {
       // The row on the loom ends where the shuttle has come to.
       if(row>loomAt.y+1.)discard;
       if(row>loomAt.y && (trip.x>0. || (at.x-pass.x)*pass.y>0.))discard;
+      if(undone.x>0.){
+        // Unpicked newest first, every thread pulled out to its own side.
+        float down=(loomAt.x-cell.y)/(7.*density);
+        float j=floor(cell.y/8.),q=sat((undone.x*1.3-down)*3.3);
+        float x=place.x/(2.*half_*density);
+        if(mod(j,2.)>.5)x=1.-x;
+        x+=.05*hash21(vec2(j,1.));
+        if(x<q*1.06){
+          // Bare strings are left, and the loose end of the thread being drawn.
+          // They draw together in sheaves, tighter as the moment comes.
+          float tie_=place.x+11.*undone.y*sin(pi*sat(down*1.2))*sin(6.2832*place.x/80.);
+          float warp_=abs(fract(tie_/9.)-.5);
+          float wave=fract(cell.y/8.)-.5-.3*sin(90.*x+2.*j+4.*swift);
+          bool end_=x>q*1.06-.12&&abs(wave)<.19;
+          if(warp_>.13&&!end_)discard;
+          vec3 thread=end_?mix(goldInk,silk,hash21(vec2(j,2.)))*1.3:mix(goldInk,silk,.35)*(.3+.75*undone.x+.7*undone.y)*(1.-4.*warp_);
+          gl_FragColor=vec4(thread*(.5+.6*dawn),1.);
+          return;
+        }
+      }
       vec2 size=vec2(length(vec2(dFdx(place.x),dFdy(place.x))),length(vec2(dFdx(place.y),dFdy(place.y))));
       vec3 n=normalize(normal_),v=normalize(cameraPosition-at);
       if(!gl_FrontFacing)n=-n;
