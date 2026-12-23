@@ -86,8 +86,10 @@ vec3 whaleLimb(int n,vec2 uv,vec4 how,out vec3 q){
 
 float rayLead(float u){return .55-.8*pow(u,2.05)-.05*smoothstep(.15,.21,u);}
 float rayTrail(float u){return -.27-.47*pow(1.-u,2.3);}
+// Wings raised high before a great moment, and thrown down on it.
+float coil_=0.;
 float flap(float u,float v,vec4 how){
-  return how.w*(.62*pow(u,1.7)*sin(how.z-1.9*u-.7*v)+.13*u*u);
+  return how.w*(1.-.8*abs(coil_))*(.62*pow(u,1.7)*sin(how.z-1.9*u-.7*v)+.13*u*u)+1.25*coil_*pow(u,1.5);
 }
 vec3 rayBody(vec2 uv,vec4 how,out vec3 q){
   float a=tau*fract(uv.x),x=2.*uv.y-1.,u=abs(x),c=cos(a),s=sin(a);
