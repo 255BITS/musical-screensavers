@@ -159,14 +159,14 @@ void main(){
 `;
 export const eyeFragment = /* glsl */ `
 ${common}
-uniform vec2 flare;
+uniform vec3 flare;
 varying float beside;
 void main(){
   if(hole()>1.)discard;
   vec3 v=normalize(cameraPosition-at),n=normalize(vN);
   vec2 p=local.xy-eye.xy;
-  // Only one eye of a pair opens all the way.
-  float r=length(p),a=atan(p.y,p.x),P=beside>.5?min(eye.z,.44):eye.z;
+  // Only one eye of a pair opens all the way, so the other has its own width.
+  float r=length(p),a=atan(p.y,p.x),P=beside>.5?flare.z:eye.z;
   // The pupil: round, or the slit of a dragon that can open round.
   vec2 half_=vec2(P*mix(.4,1.,slit),P*mix(1.6,1.,slit));
   float d=length(p/half_),rim=(d-1.)*mix(half_.x,P,.6);

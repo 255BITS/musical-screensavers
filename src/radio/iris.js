@@ -51,7 +51,7 @@ export const iris = gradual(function* (models, seed) {
       fire: uniform(0),
       roll: uniform(0),
       irisInk: uniform(kind.iris),
-      flare: uniform(new T.Vector2()),
+      flare: uniform(new T.Vector3()),
       close: uniform(0),
       sea: uniform(kind.sea),
       skin: uniform(kind.skin),
@@ -277,11 +277,16 @@ export const iris = gradual(function* (models, seed) {
       const tense = mine ? pinch : 0;
       let pupil = mix(one.wide, 0.09, tense);
       pupil += 0.022 * live * smooth(0.6, 1, tense) * (1 - w.foresight.pause[1]) * Math.sin(43 * w.time);
-      if (mine && open > 0) pupil = mix(pupil, 0.8 + 0.05 * Math.min(3, paid.times), open);
+      let twin = pupil;
+      if (mine && open > 0) {
+        twin = mix(pupil, Math.min(pupil, 0.44), open);
+        pupil = mix(pupil, 0.8 + 0.05 * Math.min(3, paid.times), open);
+      }
       if (mine) now.pupil = pupil;
       const at = mine ? 1 - near_ : 1;
       one.own.eye.value.set(at * one.look[0], at * one.look[1], pupil, Math.max(wink * (mine ? 1 - near_ : 1), mine ? lid : 0));
-      one.own.flare.value.set(after * 1.7, mine && after < 1.4 ? (1.4 - after) * smooth(0, 0.05, after) * live : 0);
+      const ring = mine && after < 1.4 ? (1.4 - after) * smooth(0, 0.05, after) * live : 0;
+      one.own.flare.value.set(after * 1.7, ring, twin);
       one.own.slit.value = one.i === 2 ? round : 1;
       one.own.fire.value = fire;
       one.own.close.value = near_;
