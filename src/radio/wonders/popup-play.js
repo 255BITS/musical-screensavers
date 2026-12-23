@@ -126,11 +126,11 @@ export class Book {
     const s = t - this.popAt,
       bounce = 0.13 * abs(sin(17 * max(0, s - 0.15))) * exp(-6 * s),
       pop = s < 1.2 ? this.popFrom * (1 - smooth(0, 0.15, s)) + bounce : 0;
-    // In the last second whatever is inside strains to get out.
-    const late = coming ? smooth(1.3, 0.1, f.until) : 0,
-      tremble =
-        (0.035 + 0.055 * late) * calm * sin(this.shiver) * smooth(0.45, 0.95, this.shut) * (1 - f.pause[1]);
-    this.angle = max(pop, 1.14 * this.shut + tremble);
+    const tremble = 0.035 * calm * sin(this.shiver) * smooth(0.45, 0.95, this.shut) * (1 - f.pause[1]);
+    // In the last second the covers squeeze tighter. One way only: a big page
+    // shaking fast would flicker.
+    const squeeze = coming ? 0.09 * calm * smooth(1.3, 0.05, f.until) * this.shut : 0;
+    this.angle = max(pop, 1.14 * this.shut + squeeze + tremble);
   }
   // The lamps of the world that sprang open blaze, more each time it returns.
   flare(t) {
