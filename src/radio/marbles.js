@@ -1,9 +1,10 @@
 import * as T from 'three';
 import { additive, noCull, shader, uniform } from '../world.js';
-import { mix, smooth } from '../random.js';
+import { clamp, mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
 import { backdrop, batch, scatter, sheet, stageGLSL, studio } from './stage.js';
 import { omens } from './dream.js';
+import { Cocked } from './cocked.js';
 import { pairs, tails } from './marble-lines.js';
 import { Show, hung, large, plinth, stage } from './marble-show.js';
 import { Sculpture, half, most } from './marble-wire.js';
@@ -27,7 +28,7 @@ const coats = [
 const roomGLSL = /* glsl */ `
 uniform vec4 stand[${hung}],bent[${hung}]; // place and size; which wire, how bent, how far turned, how dim
 uniform vec4 lamp;     // the light of either lamp, how large the shadows are on either wall
-uniform vec4 mood;     // sway, a beat, the mobile
+uniform vec4 mood;     // sway, a beat, the mobile, how far the light has drawn in
 uniform vec3 paints[2],shines[2],pane;
 const float WALL=12.2,FOOT=${f(stage)};
 // A point of a wall in the shadow of a point in the room: along the wall, up.
@@ -37,8 +38,8 @@ vec2 thrown(vec3 p,int side){
 }
 vec3 onWall(vec2 q,int side,float off){return side==0?vec3(q.x,q.y,-WALL+off):vec3(-WALL+off,q.y,q.x);}
 float pool(vec2 q){
-  q-=vec2(.8*mood.z,mix(5.7,10.6,mood.z));
-  float r=length(q*mix(vec2(1.),vec2(.56,.58),mood.z));
+  q-=vec2(.8*mood.z,mix(5.7,10.6,mood.z)-1.6*mood.w);
+  float r=length(q*mix(vec2(1.),vec2(.56,.58),mood.z))*(1.+.6*mood.w);
   return .1+.9*smoothstep(8.4,5.4,r)*(1.-.0055*r*r);
 }
 `;
@@ -88,6 +89,7 @@ const wireGLSL = /* glsl */ `
 uniform highp sampler2D wire;
 uniform float tail[${2 * pairs.length}];
 uniform vec2 leans; // of either animal toward the other
+uniform vec2 coil; // how hard the spring is pressed before a moment, and how high they leap
 vec4 cell(int slot,int i,int k){return texelFetch(wire,ivec2(i&${across - 1},(2*slot+k)*${rows}+(i>>10)),0);}
 // Both animals dance, each to its own step. A push along x is seen on the one
 // wall only, a push along z on the other.
@@ -105,6 +107,7 @@ vec3 dance(vec3 p,vec2 s,int slot){
   p.x+=g*.3*w.x*sin(1.7*t+3.*s.x/max(far.x,.01));
   p.z+=g*.3*w.y*sin(1.45*t+1.+3.*s.y/max(far.y,.01));
   p.y+=.05*mood.y*(h*2.-1.)*g*.5;
+  p.y+=1.5*coil.y;
   return p;
 }
 vec3 bend(int k,int i){
@@ -120,6 +123,9 @@ vec3 bend(int k,int i){
   if(w>0.){
     float a=tau*14.*u+bent[k].z+.5*mood.x,r=1.3+.12*sin(4.*u*tau-mood.x);
     vec3 c=vec3(r*cos(a),${f(half)}*(1.9*u-1.)+.07*mood.y*sin(20.*u-3.*mood.x),r*sin(a));
+    // Pressed down it grows broad.
+    c.y=mix(c.y,(c.y+${f(half)})*.36-${f(half)},coil.x);
+    c.xz*=1.+.45*coil.x;
     // On the way from the one to the other it swings out.
     p=mix(p,c,w)*(1.+.1*sin(pi*w));
   }
@@ -171,6 +177,7 @@ export const marbles = gradual(function* (models, seed) {
     looks: uniform(looks),
     noses: uniform(noses),
     leans: uniform(new T.Vector2()),
+    coil: uniform(new T.Vector2()),
     ball: uniform(new T.Vector4()),
     thrower: uniform(1),
     stand: list(hung),
@@ -187,8 +194,19 @@ export const marbles = gradual(function* (models, seed) {
     map.dispose();
     dispose?.call(w);
   };
+  // Before a moment both animals wind up into springs, the light draws in round
+  // them and they are pressed flat. On the stroke they spring open as other
+  // animals, larger than before. A passage brings back its own.
+  const cue = new Cocked();
+  let coiled = 0, // how much of a spring
+    dark = 0,
+    next = 0; // which animals come of it
   w.simulations.push((dt, air) => {
+    const { foresight: f } = w;
     show.step(dt, {
+      // And while they enjoy what came of it.
+      hold: cue.waits || (cue.power > 0 && cue.age < 3),
+      still: f.calm ? 0 : f.pause[1],
       beat: air.justBeat,
       punch: w.meter.response.punch,
       level: air.level,
@@ -255,8 +273,34 @@ export const marbles = gradual(function* (models, seed) {
   ball(w);
   dust(w);
   w.updates.push((_, k) => {
+    const f = w.foresight;
+    const struck = cue.step(f);
+    // All springs look alike, so the animals change unseen.
+    if (struck && coiled > 0.9) show.become(next);
     const now = show.read(k);
-    const poses = show.poses(now);
+    const { dt, age } = cue;
+    if (cue.waits) {
+      next = f.pick('marbles', pairs.length);
+      if (next === show.slot()) next = (next + 1) % pairs.length;
+    }
+    const loose = cue.power > 0 && age < 1.5;
+    const want = loose ? 0 : (1 - now.mobile) * Math.min(1, 1.4 * cue.amp) * smooth(0.02, 0.4, cue.p);
+    // It opens at once; a withdrawn promise only lets the want sink, and so it.
+    coiled =
+      want < coiled
+        ? Math.max(want, coiled - dt / (f.calm ? 0.8 : 0.14))
+        : coiled + (want - coiled) * -Math.expm1(-dt * 6);
+    dark += (coiled - dark) * -Math.expm1(-dt * 6);
+    if (coiled < 0.001) coiled = 0;
+    if (dark < 0.001) dark = 0;
+    const flung = loose ? cue.calm * cue.power : 0;
+    const hop = clamp(age / 0.8);
+    const pop =
+      cue.power > 0 && age < 4.5
+        ? cue.calm * Math.min(1.4, cue.power) * smooth(0, 0.16, age) * smooth(4.5, 2.6, age)
+        : 0;
+    u.coil.value.set(coiled * cue.calm * smooth(0.45, 0.97, cue.p), 4 * hop * (1 - hop) * Math.min(1.3, flung));
+    const poses = show.poses(now, coiled);
     poses.forEach(({ at, size, slot, bend, turn, dim }, i) => {
       u.stand.value[i].set(...at, size);
       u.bent.value[i].set(slot, bend, turn, dim);
@@ -274,7 +318,7 @@ export const marbles = gradual(function* (models, seed) {
       c.copy(old[i]).lerp(coat_[i], dry),
     );
     u.leans.value.set(now.lean, now.lean2);
-    u.ball.value.set(now.toss, now.high, now.ball * (1 - Show.aligned(1.8 * now.walk)), 0);
+    u.ball.value.set(now.toss, now.high, now.ball * (1 - Show.aligned(1.8 * now.walk)) * (1 - coiled), 0);
     u.thrower.value = show.holder ? 1 : -1;
     const lines = show.lines(poses, now.mobile);
     lines.forEach((line, i) => line.forEach((p, j) => u.knots.value[2 * i + j].set(...p)));
@@ -292,10 +336,10 @@ export const marbles = gradual(function* (models, seed) {
     u.lamp.value.set(
       down * (1 + 0.09 * now.bob),
       down * (1 + 0.09 * now.bob),
-      now.walk < 0 ? close : large,
-      now.walk > 0 ? close : large,
+      (now.walk < 0 ? close : large) * (1 + 0.1 * pop),
+      (now.walk > 0 ? close : large) * (1 + 0.1 * pop),
     );
-    u.mood.value.set(now.sway, now.bob, now.mobile, 0);
+    u.mood.value.set(now.sway, now.bob, now.mobile, dark);
   });
   return w;
 });
