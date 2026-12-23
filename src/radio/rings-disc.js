@@ -132,7 +132,9 @@ export function record(w, count, code) {
       float top=step(0.,dot(n,v)),toSun=dot(n,sun)*(2.*top-1.);
       if(top<.5)n=-n;
       float side=who==0?abs(disc.x-1.+top):mod(float(who),2.);
-      float r=length(face),wide=fwidth(r);
+      float at_=length(face),held=gathered(at_);
+      // The ringlet that now lies here came from farther out or in.
+      float r=cue.y+(at_-cue.y)/(1.-.97*held),wide=min(fwidth(r),.03);
       float pol=atan(top>.5?face.y:-face.y,face.x);
       float spun=tau*needle.w*(who==0?1.:.7+.1*float(who))+float(who);
       float mat_=pol-spun;
@@ -242,6 +244,15 @@ export function record(w, count, code) {
       }
       float open=solid(r)*(1.-smoothstep(5.47,5.5,r));
       gl_FragColor=vec4(color,mix(1.,open,step(3.,r))*smoothstep(${hole - 0.01},${hole},r));
+      if(held>0.||cue.z>=0.){
+        // The line all of it becomes, and the wave that tears out of it.
+        float on=cue.z<0.?bell((at_-cue.y)*17.)*cue.x*cue.x:0.;
+        float wave_=wavecrest(at_)*smoothstep(${hole},${hole + 0.1},at_)*(1.-smoothstep(${rim + 0.4},${rim + 1},at_));
+        vec3 glow=mix(aurora[1],vec3(1.,.9,.68),.6);
+        // Warm on the line, and the colour of the song on the wave.
+        gl_FragColor.rgb+=glow*1.05*on+mix(aurora[0],glow,.45)*.52*wave_;
+        gl_FragColor.a=max(gl_FragColor.a,sat(1.3*on+.6*wave_));
+      }
       if(gl_FragColor.a<.02)discard;
     `,
     },
@@ -272,14 +283,21 @@ export function curtains(w, code) {
     float h=(layer==0?2.3:layer==1?1.7:1.1)*pow(level,1.3)*exp(-.95*ago);
     h=max(h+.05*exp(-ago),all*(layer==0?1.7:layer==1?1.15:.7));
     h*=disc.z*smoothstep(0.,.03,ago)*(1.-smoothstep(${turns - 1}.,${turns}.,ago));
+    // It sinks as the sound leaves, and is drawn in with the rest.
+    h*=(1.-.85*max(pause.x,pause.y))*(1.-cue.x*step(cue.z,0.));
     float fold=st.y*h*(.1*sin(19.*mat_+1.7*float(layer)+.5*swift)+.06*sin(47.*mat_-.8*swift)+.1);
     // Then the turns move in from the edge and fill the whole disc.
     float r=mix(needle.y+${pitch.toFixed(4)}*ago,5.12-.47*ago,disc.w)+.035*(float(layer)-1.)+fold;
+    r=cue.y+(r-cue.y)*(1.-.97*gathered(r));
+    // Where the wave runs, the ice stands up as a wall.
+    float wall=wavecrest(r)*(layer==0?.85:layer==1?.6:.38)*(.75+.25*sin(23.*a+float(idx)));
+    h+=wall;
     p=vec3(r*cos(a),.012+h*st.y,r*sin(a));
     paint=mix(aurora[0],aurora[1],sat(.5*float(layer)+.12*float(idx/3)+.25*disc.w*(ago-1.5)));
     paint=mix(paint,aurora[2],st.y*(.5+.25*float(layer)));
     alpha=smoothstep(0.,.12,h)*(layer==0?.8:1.)*mix(exp(-.5*ago),.5,disc.w)*(.75+.5*level);
     if(r>${(rim - 0.06).toFixed(2)})alpha=0.;
+    alpha=max(alpha,sat(wall*2.)*.8);
   `,
     {
       code,
@@ -326,6 +344,9 @@ export function curtains(w, code) {
       float d=length(r*vec2(cos(a),sin(a))-waves[i].xy)-4.6*waves[i].z;
       lift_+=.2*waves[i].w*exp(-1.5*waves[i].z)*bell(3.*d)*hash21(vec2(salt,id));
     }
+    float held=gathered(r);
+    r=cue.y+(r-cue.y)*(1.-.97*held)+.05*held*(hash21(vec2(id,2.))-.5);
+    lift_=lift_*(1.-held)+wavecrest(r)*.5*hash21(vec2(id,salt));
     vec2 flat_=r*vec2(cos(a),sin(a));
     p=vec3(flat_.x,lift_*cos(f)-flat_.y*sin(f),flat_.y*cos(f)+lift_*sin(f));
     float dark=step(dot(p,star),0.)*(1.-smoothstep(${R - 0.1},${R + 0.1},length(cross(p,star))));
