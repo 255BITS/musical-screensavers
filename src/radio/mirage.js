@@ -3,6 +3,7 @@ import { uniform } from '../world.js';
 import { clamp, mix, smooth, TAU } from '../random.js';
 import { studio, backdrop, batch, scatter } from './stage.js';
 import { omens } from './dream.js';
+import { horizon } from './foresight.js';
 import { Voyage, aboard, cycle, inner, layout, outer, spot, touchdown } from './mirage-voyage.js';
 import { flag, lamp, ship, spar, stern } from './mirage-ship.js';
 
@@ -237,15 +238,21 @@ vec3 things(vec3 c,vec3 o,vec3 d,float end,float moon){
   }
   return c;
 }
-vec3 sky(vec3 ray,vec2 xy){
+// Before a great moment the sky turns out to be a lake as well. The picture is
+// folded on a line that comes down from the top, and above it everything hangs
+// upside down. Where the two worlds meet, a ring runs out.
+uniform vec4 fold;             // normal of the folding plane, how much it shows
+uniform vec4 kiss,burst;       // where they met, seconds since; strength, grand
+vec3 world(vec3 ray,bool upper){
   vec3 o=cameraPosition;
-  pixel=length(fwidth(ray))*.75;
   if(ray.y>=-.0004)return things(heaven(ray),o,ray,1e5,0.);
   float t=o.y/-ray.y;
   vec2 at=o.xz+t*ray.xz;
   // The lake. The learned waves run in it, and flatten to a mirror far away.
   float far=1./(1.+.035*t);
-  vec4 wave=fieldAt(neuralB,field3,8,at*vec2(.13,.21)+vec2(.02*swift,.05*swift)+salt);
+  // The water overhead does without the learned waves: they cost a look-up.
+  vec4 wave=vec4(0.);
+  if(!upper)wave=fieldAt(neuralB,field3,8,at*vec2(.13,.21)+vec2(.02*swift,.05*swift)+salt);
   vec2 q=at*vec2(.9,1.7)+vec2(.3,.9)*.35*clock;
   float e=.06+.004*t;
   float px=t*pixel/max(.02,-ray.y);
@@ -253,7 +260,8 @@ vec3 sky(vec3 ray,vec2 xy){
   #define SWELL(p) (noise((p)+wave.xy)+.45*noise((p)*2.7-.4*clock+wave.zw)*fine+.16*noise((p)*7.3+.9*clock)*fine)
   float h=SWELL(q);
   vec2 g=vec2(SWELL(q+vec2(e,0.))-h,SWELL(q+vec2(0.,e))-h)/e;
-  g*=(.055+.02*strain().x+.02*lens.w)*mix(.25,1.,far);
+  // The lake holds its breath with the song.
+  g*=(.055+.02*strain().x+.02*lens.w)*mix(.25,1.,far)*(1.-.9*pause.y);
   if(splash.w>0.){
     vec2 r=at-splash.xy;
     float l=length(r),ripple=(l-3.1*splash.z)*1.5;
@@ -274,6 +282,27 @@ vec3 sky(vec3 ray,vec2 xy){
   // Mist where the far shore meets it.
   c=mix(c,mix(dye[2],dye[0],.38)*.3,.4*smoothstep(60.,500.,t));
   return things(c,o,ray,t,0.);
+}
+vec3 sky(vec3 ray,vec2 xy){
+  pixel=length(fwidth(ray))*.75;
+  vec3 seen=ray;
+  float k=-1.;
+  if(fold.w>0.){
+    k=dot(ray,fold.xyz);
+    if(k>0.)ray-=2.*k*fold.xyz;
+  }
+  vec3 c=world(ray,k>0.);
+  if(fold.w>0.){
+    // The line where the two waters are one.
+    vec3 pale=mix(dye[2],vec3(1.,.95,.88),.6);
+    c+=pale*(bell(k*240.)*(.2+.4*noise(vec2(ray.x*46.+.7*clock,3.)))+bell(k*28.)*.07)*fold.w;
+    if(burst.x>0.){
+      float r=length(seen-kiss.xyz),age=kiss.w;
+      float rings=bell((r-.75*age)*38.)+.6*bell((r-.48*age)*46.)+burst.y*bell((r-1.05*age)*30.);
+      c+=pale*(rings*exp(-1.7*age)*smoothstep(.04,.3,age)+.7*exp(-r*r*700.-7.*age))*burst.x;
+    }
+  }
+  return c;
 }
 `;
 
@@ -370,6 +399,9 @@ export function mirage(models, seed) {
     sun: uniform(new T.Vector3(0.85 * plan.side, 0.36, 0.36).normalize()),
     stand: uniform(0),
     splash: uniform(new T.Vector4()),
+    fold: uniform(new T.Vector4()),
+    kiss: uniform(new T.Vector4()),
+    burst: uniform(new T.Vector4()),
     ships: uniform(matrices()),
     mirrors: uniform(matrices()),
     shipLook: uniform(Array.from({ length: fleet }, () => new T.Vector4())),
@@ -387,8 +419,26 @@ export function mirage(models, seed) {
   const start = 0.9;
   let time = start,
     before = start;
+  // What the song is about to bring: how far the second lake has come down,
+  // and what is left of it after the stroke.
+  const show = { down: 0, age: 9, struck: 0, power: 0, grand: 0, times: 0, open: 0 };
   w.simulations.push((dt) => {
     before = time;
+    const f = w.foresight;
+    show.age += dt;
+    if (f.struck !== show.struck) {
+      show.struck = f.struck;
+      show.power = smooth(0.15, 0.6, show.down);
+      show.grand = f.landedGrand ? 1 : 0;
+      show.age = 0;
+      show.times = f.times;
+    }
+    const want = f.until < horizon ? (1 - Math.max(0, f.until) / horizon) ** 0.45 : 0;
+    show.down += (want - show.down) * Math.min(1, dt * (want > show.down ? 8 : 2.2));
+    if (show.down < 0.001) show.down = 0;
+    // It stays for a while and then lifts away.
+    const held = show.power * (1 - smooth(1.9, 4.2, show.age));
+    show.open = Math.max(show.down, held);
     time += dt * (0.93 + 0.2 * Math.min(1, w.meter.drive ?? 0));
   });
   const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -494,6 +544,11 @@ export function mirage(models, seed) {
     );
     let fov = 45 + 2.5 * v[6];
     if (quiet) fov = mix(fov, 30, lead.high);
+    // The lens opens to take in both worlds.
+    const calm = w.foresight.calm;
+    if (!calm) fov += 13 * smooth(0, 1, show.open);
+    // And we look up, so that there is room overhead for the second one.
+    const tip = calm ? 0 : smooth(0, 1, show.open);
     up.set(0, 1, 0);
     if (lakeside > 0) {
       const s = lead;
@@ -524,8 +579,10 @@ export function mirage(models, seed) {
       up.lerp(s.up, k * 0.9).normalize();
       fov = mix(fov, 54, k);
     }
+    aim.y += 2.1 * tip * (1 - lakeside) * eye.distanceTo(aim) * 0.1;
     w.camera.up.copy(up);
     w.view(eye.toArray(), aim.toArray(), fov, 1.2);
+    hang(calm);
     // Where that is on the ring, without a jump after a full turn.
     const { center, down: low, across } = plan;
     look.copy(w.camera.position).sub(center);
@@ -534,6 +591,60 @@ export function mirage(models, seed) {
     shown = lakeside;
   });
   let shown = 0;
+  const forward = new T.Vector3(),
+    right = new T.Vector3(),
+    above = new T.Vector3(),
+    normal = new T.Vector3(),
+    overhead = new T.Matrix4();
+  // Lay the fold into the picture as the camera now sees it.
+  const hang = (calm) => {
+    const { camera } = w;
+    u.fold.value.w = 0;
+    u.burst.value.x = 0;
+    if (show.open <= 0) return;
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(forward);
+    right.setFromMatrixColumn(camera.matrixWorld, 0);
+    above.setFromMatrixColumn(camera.matrixWorld, 1);
+    // Heights on the picture, as slopes: the top edge, and the planet.
+    const top = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom + 0.02;
+    normal.copy(plan.center).sub(camera.position);
+    const deep = Math.max(20, normal.dot(forward)),
+      across = clamp(normal.dot(right) / deep, -0.5, 0.5),
+      middle = normal.dot(above) / deep,
+      size = plan.radius / deep;
+    // Coming down, the two planets close in until they all but touch. On the
+    // stroke they run into one another.
+    // Aboard we look down on the ring and the planet fills the side: there the
+    // line comes down to meet our own masts instead.
+    const board = shown,
+      deeper = 0.05 * show.grand + 0.015 * Math.min(2, show.times);
+    const meet = mix(clamp(middle + size + 0.015, 0.16, top - 0.08), 0.28 * top, board),
+      merged = mix(clamp(middle + 0.35 * size - deeper, 0.08, top - 0.1), 0.08 * top - deeper, board);
+    const snap = smooth(0, 0.14, show.age);
+    const after = show.power * (1 - smooth(1.9, 4.2, show.age));
+    const coming = mix(top, meet, show.down * (calm ? 0.6 : 1)),
+      stayed = mix(top, mix(meet, merged, calm ? 0 : snap), after * (calm ? 0.6 : 1));
+    const line = Math.min(coming, stayed),
+      lift = Math.atan(line);
+    normal.copy(above).multiplyScalar(Math.cos(lift)).addScaledVector(forward, -Math.sin(lift));
+    const there = smooth(0, 0.05, top - line);
+    u.fold.value.set(normal.x, normal.y, normal.z, there);
+    if (there <= 0) return;
+    if (!calm && show.power > 0 && show.age < 2.6) {
+      right.multiplyScalar(across * (1 - board)).add(forward).addScaledVector(above, merged).normalize();
+      u.kiss.value.set(right.x, right.y, right.z, show.age);
+      u.burst.value.set(show.power, show.grand, 0, 0);
+    }
+    // A ship that has not joined yet sails the water overhead.
+    if (u.shipLook.value[fleet - 1].x <= 0) {
+      flip(overhead, normal, normal.dot(camera.position));
+      u.ships.value[fleet - 1].multiplyMatrices(overhead, u.ships.value[0]);
+      u.mirrors.value[fleet - 1].makeScale(0, 0, 0);
+      u.shipLook.value[fleet - 1].copy(u.shipLook.value[0]).setX(there);
+      u.shipLook.value[fleet - 1].y = 0;
+    }
+  };
   // The water line is as high as the eye, however the camera bobs.
   const foot = new T.Vector3(),
     head = new T.Vector3();
