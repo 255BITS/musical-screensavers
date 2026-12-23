@@ -184,7 +184,7 @@ class Ride {
     this.arm = arm;
     this.cue = new Cocked();
     this.size = 0;
-    this.way = 0;
+    this.way = this.leap = 0; // which pattern is promised, and which is under way
     this.age = this.lastAge = 0;
     this.spin = this.lastSpin = 9 * w.design[9];
     this.run = this.lastRun = 0;
@@ -233,9 +233,12 @@ class Ride {
     const swan = omen.value.x;
     const { cue } = this,
       f = w.foresight;
-    cue.step(f);
+    // Horses in the air keep their pattern, whatever is promised next.
+    if (cue.step(f)) this.leap = this.way;
     if (cue.waits) {
-      this.size = Math.min(1.3, (0.6 + 0.28 * cue.force) * (1 + 0.15 * Math.min(2, cue.times)) * (cue.grand ? 1.15 : 1));
+      const size = Math.min(1.3, (0.6 + 0.28 * cue.force) * (1 + 0.15 * Math.min(2, cue.times)) * (cue.grand ? 1.15 : 1));
+      // A changed promise bends it further or less, without a jump.
+      this.size = cue.amp > 0.01 ? this.size + (size - this.size) * -Math.expm1(-cue.dt * 5) : size;
       this.way = f.pick('turntable', 3);
     }
     const cocked = cue.calm * cue.amp * smooth(0, 0.75, cue.p) * this.size;
@@ -243,7 +246,7 @@ class Ride {
       cocked,
       cue.age < 4 ? cue.age : 0,
       cue.age < 4 ? cue.calm * cue.power : 0,
-      this.way,
+      this.leap,
     );
     u.platter.value.set(mix(this.lastSpin, this.spin, fraction), round, land, swan);
     u.strides.value = mix(this.lastRun, this.run, fraction);
@@ -255,7 +258,7 @@ class Ride {
     const h = mix(0.93 + 0.16 * v[5], mix(0.4, 0.3, land) + 0.06 * v[5] + 0.05 * sin(0.11 * t), ease(low));
     // It steps back for what is about to jump out.
     const back = Math.max(cue.amp * cue.calm, cue.age < 2.5 ? cue.calm * cue.power * smooth(2.5, 1.5, cue.age) : 0);
-    const r = mix(13 + 0.7 * v[6], mix(11.4, 9.4, land) + 0.5 * v[6] + 1.2 * swan, ease(low)) + 1.3 * back;
+    const r = mix(13 + 0.7 * v[6], mix(11.4, 9.4, land) + 0.5 * v[6] + 1.2 * swan, ease(low)) + 2.2 * back;
     const eye = [r * sin(a) * cos(h) - 0.9 * low, r * sin(h), r * cos(a) * cos(h)];
     w.view(
       eye,
@@ -521,7 +524,7 @@ function* herd(w, rng) {
     // Their ears show while the record is bent back; then they are out.
     hidden*=(1.-.36*sat(spring.x))*(1.-smoothstep(0.,.25,arc));
     // Out past the hem of the roof before they are as high as it.
-    r=mix(r,loose?r+.5:4.15,sat(arc*(loose?1.:1.8)));
+    r=mix(r,loose?r+.8:4.6,sat(arc*(loose?1.:1.8)));
     float way=loose?-1.:1.;
     vec3 fore=vec3(-sin(a),0.,cos(a))*way,out_=vec3(cos(a),0.,sin(a));
     vec2 v=r*out_.xz;
@@ -756,6 +759,8 @@ function roof(w) {
 }
 
 // The arm. Its tube is a curve with four handles, and so it can be a neck.
+// How high each joint of the arm is lifted.
+const raise = [0, 0.25, 1.3, 2.1];
 function tonearm(w) {
   const u = w.uniforms;
   const satin = metal(0x6c7791, 0.64),
@@ -896,7 +901,7 @@ function tonearm(w) {
       if (i > 1) p.y += s * (0.16 * sin(1.3 * since + i) + 0.12 * beat);
       if (i > 1) p.x += s * 0.35 * sin(0.8 * since);
       // Lifted off the groove, the head held high over it.
-      p.y += lift * [0, 0.25, 1.3, 2.1][i] * (1 - s);
+      p.y += lift * raise[i] * (1 - s);
       p.applyQuaternion(yaw).add(base);
     });
     u.neckSide.value.set(1, 0, 0).applyQuaternion(yaw);
