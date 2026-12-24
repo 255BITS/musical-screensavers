@@ -9,6 +9,10 @@ import { COLS, ROWS, blob, grain, line, oval, sheet, wash, wedge } from './domin
 const { sin, cos, PI, hypot, atan2 } = Math;
 const fine = 4;
 const ink = '#1b0a12';
+// The tiger canters on a horse's recorded canter (w.gaits), this many cells to a
+// height of the withers. The grass goes by as fast as its planted paws go back.
+const tall = 16,
+  pictures = 8;
 
 // Two bones from a to b, bent to one side.
 function knee(a, b, l, m, side) {
@@ -20,7 +24,8 @@ function knee(a, b, l, m, side) {
   return [a[0] + l * cos(t), a[1] + l * sin(t)];
 }
 
-function tigerFrame(stride, way, place, lift) {
+// pose: the stride at this moment; late: its trunk a little earlier.
+function tigerFrame(pose, late, way, place, lift, crouch) {
   const c = sheet(fine);
   c.fillStyle = wash(c, ['#0a1550', '#1c2f8c', '#4a3fa0', '#a8508c'], 0, 0, 0, 56);
   c.fillRect(0, 0, COLS, ROWS);
@@ -54,21 +59,23 @@ function tigerFrame(stride, way, place, lift) {
     );
   }
 
-  const a = TAU * stride,
-    pull = cos(a);
+  const { legs, rise, front, rear } = pose;
+  const a = TAU * pose.phase;
   // The back arches when the feet come together and stretches in the leap.
+  const pull = clamp((legs[1].x + legs[3].x - legs[0].x - legs[2].x) / 1.2, -1, 1);
   const x = place,
-    y = 36 - lift - 1.9 * sin(2 * a + 0.6);
+    y = 36 - lift + crouch - 1.6 * tall * rise;
   const reach = 17 + 2.6 * pull;
-  const hip = [x - reach, y + 1.2 - 1.6 * sin(a)],
-    chest = [x + reach - 2, y + 1.6 * sin(a)],
+  const hip = [x - reach, y + 1.2 - 1.6 * tall * (rear - rise)],
+    chest = [x + reach - 2, y - 1.6 * tall * (front - rise)],
     spine = [x - 1, y - 4.4 + 2.6 * pull];
   const ground = 61.5 - 0.92 * lift;
-  const leg = (root, off, back, near) => {
-    const t = a + off;
+  const leg = (root, which, back, near) => {
+    // Under where the shoulder or hip is on average, so a planted paw stays.
+    const step = legs[which];
     const foot = [
-      root[0] + (back ? -2 : 3) + 13.5 * cos(t),
-      ground - 8.5 * Math.max(0, -sin(t)) - (lift > 1 ? 3 : 0),
+      x + (back ? -19 : 18) + tall * step.x + (near ? 0 : back ? 1.5 : -1.5),
+      ground - 1.4 * tall * step.y - (lift > 1 ? 3 : 0),
     ];
     const l = back ? 11.5 : 10.5,
       m = back ? 13 : 12.5;
@@ -94,8 +101,8 @@ function tigerFrame(stride, way, place, lift) {
   ]);
   line(c, '#f27a18', 3.4, tail);
   for (let k = 2; k < 6; k++) oval(c, ink, tail[k][0], tail[k][1], k === 5 ? 2.2 : 1.1, 2);
-  leg(chest, 0.55, false, false);
-  leg(hip, PI + 0.5, true, false);
+  leg(chest, 3, false, false);
+  leg(hip, 2, true, false);
 
   const fur = wash(c, ['#ffb02e', '#ff8a1c', '#f0640f'], 0, y - 11, 0, y + 10);
   const body = [
@@ -117,8 +124,8 @@ function tigerFrame(stride, way, place, lift) {
     [spine[0] + 2, spine[1] + 9.6 - pull],
     [hip[0] + 5, hip[1] + 5.4],
   ]);
-  leg(hip, PI, true, true);
-  leg(chest, 0, false, true);
+  leg(hip, 0, true, true);
+  leg(chest, 1, false, true);
   for (let i = 0; i < 8; i++) {
     const k = i / 7;
     const px = mix(hip[0] - 3, chest[0] + 3, k),
@@ -136,7 +143,8 @@ function tigerFrame(stride, way, place, lift) {
     );
   }
   // The head keeps level, as the head of a hunter does.
-  const h = [chest[0] + 13.5, mix(chest[1], 33 - lift, 0.6) - 7.5];
+  // It is heavy, and follows the shoulders a little late.
+  const h = [chest[0] + 13.5, mix(chest[1], 33 - lift + crouch - 1.6 * tall * late.front, 0.6) - 7.5];
   oval(c, '#e2660f', h[0] - 4.4, h[1] - 6, 2.7);
   oval(c, ink, h[0] - 4.2, h[1] - 5.8, 1.4);
   oval(c, fur, h[0], h[1], 8, 7.2, 0.12);
@@ -181,7 +189,7 @@ export class Hunt {
     return this.quiet;
   }
   picture(t, beat) {
-    // One stride for two beats, in eight pictures.
+    // A picture every quarter beat: two beats to a stride on the spot.
     const k = Math.floor(4 * beat);
     if (k === this.frame && this.now) return;
     this.frame = k;
@@ -189,11 +197,20 @@ export class Hunt {
       gone = smooth(11, 13, t);
     const jump = Math.max(0, sin(PI * clamp((t - 7.4) / 1.5)));
     const place = this.game.still ? 60 : mix(-46, 57, run) + 112 * gone ** 1.5;
+    const stride = this.game.w.gaits.stride('canter'),
+      long = stride.length * tall,
+      way = this.game.still ? 0 : (long / pictures) * (k - Math.floor(4 * this.from));
+    // The legs go by the ground covered: the grass gone by and its own way.
+    const phase = this.game.still ? k / pictures : (way + place + 46) / long;
+    // It gathers before the leap and gives at the knees on landing.
+    const sink = (at) => Math.max(0, 1 - ((t - at) / 0.3) ** 2);
     this.now = tigerFrame(
-      k / 8,
-      this.game.still ? 0 : 2.4 * (k - Math.floor(4 * this.from)),
+      stride.pose(phase),
+      stride.trunk(phase - 0.12),
+      way,
       place,
       10 * jump,
+      3 * (sink(7.25) + sink(9.15)),
     );
   }
   step(dt, beat, age) {

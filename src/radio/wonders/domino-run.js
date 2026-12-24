@@ -116,7 +116,19 @@ export function layRun(hand) {
   const last = Math.floor(length) - 8;
   add(set(coil, (i) => 1.22 ** clamp(i - last, 0, 5)).slice(1), 4.1, 10);
   add(
-    [{ x: hub[0], z: hub[1], y: 0, turn: PI / 2, size: 1, tall: 8.4, deep: 6, wide: 2.6, column: true }],
+    [
+      {
+        x: hub[0],
+        z: hub[1],
+        y: 0,
+        turn: PI / 2,
+        size: 1,
+        tall: 8.4,
+        deep: 6,
+        wide: 2.6,
+        column: true,
+      },
+    ],
     10,
     12,
   );
@@ -208,6 +220,16 @@ export function layRun(hand) {
   return run;
 }
 
+// Where a domino comes to lie against the next one, which has fallen by phi. The
+// great tower goes right over, so what leaned on it comes to rest on the edge
+// of its foot instead of staying tilted against nothing.
+export function restOn(d, q) {
+  const phi = q.column ? 0 : q.tower ? Math.max(0, q.angle) : q.angle;
+  const face = lean(phi, d.h, d.s, d.d, d.e);
+  const at = q.tower ? Math.min(face, atan2(d.s - d.d * cos(phi), d.d * sin(phi))) : face;
+  return clamp(at, d.touch, 1.5);
+}
+
 // The angle of every domino at a beat of the run. The front falls freely; all
 // behind it are found from the one they lean on.
 export function solveRun(run, beat, bold = 1) {
@@ -223,7 +245,7 @@ export function solveRun(run, beat, bold = 1) {
     else if (d.column)
       d.angle = 1.47 * (0.1 * smooth(0, 0.3, t / 2) + 0.9 * clamp(t / 2 - 0.12) ** 2.6 * 1.39);
     else if (t < q.when - d.when) d.angle = d.touch * tip(t / (q.when - d.when));
-    else d.angle = clamp(lean(q.column || q.tower ? 0 : q.angle, d.h, d.s, d.d, d.e), d.touch, 1.5);
+    else d.angle = restOn(d, q);
   }
 }
 // It rocks, it hangs on its edge, it thinks about it. Then it goes.
@@ -257,7 +279,16 @@ export const props = {
   cup: [bridge.x + bridge.long / 2, back],
   metronome: [-8, -101],
 };
-const stuff = { wood: 0, cloth: 1, paper: 2, china: 3, tea: 4, white: 5, black: 6, brass: 7 };
+const stuff = {
+  wood: 0,
+  cloth: 1,
+  paper: 2,
+  china: 3,
+  tea: 4,
+  white: 5,
+  black: 6,
+  brass: 7,
+};
 
 class Works {
   constructor(hand) {
@@ -294,7 +325,7 @@ class Works {
     }
     for (const i of index) this.index.push(first + i);
   }
-  lathe([x, y, z], line, material, { sides = 64, tint = 0, low = 0, high = 1 } = {}) {
+  lathe([x, y, z], line, material, { sides = 64, tint = 0, low = 0, high = 1, mover = 0 } = {}) {
     for (let j = 0; j + 1 < line.length; j++) {
       const [r, h] = line[j],
         [q, k] = line[j + 1];
@@ -304,12 +335,12 @@ class Works {
         const a = (TAU * i) / sides,
           n = [((k - h) / l) * cos(a), (r - q) / l, ((k - h) / l) * sin(a)];
         for (const [s, t] of [line[j], line[j + 1]])
-          this.put([x + s * cos(a), y + t, z + s * sin(a)], n, [
-            material,
-            tint,
-            i / sides,
-            (t - low) / (high - low),
-          ]);
+          this.put(
+            [x + s * cos(a), y + t, z + s * sin(a)],
+            n,
+            [material, tint, i / sides, (t - low) / (high - low)],
+            mover,
+          );
       }
       for (let i = 0; i < sides; i++) {
         const o = first + 2 * i;
@@ -317,7 +348,7 @@ class Works {
       }
     }
   }
-  tube(points, radius, material, sides = 12) {
+  tube(points, radius, material, sides = 12, mover = 0) {
     const first = this.position.length / 3;
     points.forEach((p, i) => {
       const a = points[Math.max(0, i - 1)],
@@ -329,7 +360,8 @@ class Works {
         const c = cos((TAU * j) / sides),
           s = sin((TAU * j) / sides);
         const n = [u.x * c + v.x * s, u.y * c + v.y * s, u.z * c + v.z * s];
-        this.put([p[0] + radius * n[0], p[1] + radius * n[1], p[2] + radius * n[2]], n, [material, 0, 0, -1]);
+        const at = [p[0] + radius * n[0], p[1] + radius * n[1], p[2] + radius * n[2]];
+        this.put(at, n, [material, 0, 0, -1], mover);
       }
     });
     for (let i = 0; i + 1 < points.length; i++)
@@ -354,10 +386,17 @@ class Works {
 
 function book(m, x, y, z, long, thick, wide, tint) {
   m.box([x, y, z], [long, 0.14, wide], stuff.cloth, { tint, bevel: 0.05 });
-  m.box([x, y + thick - 0.14, z], [long, 0.14, wide], stuff.cloth, { tint, bevel: 0.05 });
+  m.box([x, y + thick - 0.14, z], [long, 0.14, wide], stuff.cloth, {
+    tint,
+    bevel: 0.05,
+  });
   m.box([x, y + 0.13, z - 0.2], [long - 0.4, thick - 0.26, wide - 0.5], stuff.paper, { bevel: 0.01 });
   // The spine faces the viewer.
-  m.box([x, y, z + wide / 2], [long, thick, 0.3], stuff.cloth, { tint, bevel: 0.12, end: 1 });
+  m.box([x, y, z + wide / 2], [long, thick, 0.3], stuff.cloth, {
+    tint,
+    bevel: 0.12,
+    end: 1,
+  });
 }
 
 export function buildProps(hand, trait) {
@@ -411,7 +450,9 @@ export function buildProps(hand, trait) {
         bevel: 0.04,
       });
       if (i % 3 === 1) {
-        m.box([x, y + 0.1, back + s * 2.05], [0.16, 1.5, 0.16], stuff.brass, { bevel: 0.03 });
+        m.box([x, y + 0.1, back + s * 2.05], [0.16, 1.5, 0.16], stuff.brass, {
+          bevel: 0.03,
+        });
         m.lathe(
           [x, y + 1.55, back + s * 2.05],
           [
@@ -442,7 +483,7 @@ export function buildProps(hand, trait) {
       [3.4, 0.5],
     ],
     stuff.china,
-    { low: -3, high: 1.6 },
+    { low: -3, high: 1.6, mover: 12 },
   );
   m.lathe(
     [cx, 0.45, cz],
@@ -461,7 +502,7 @@ export function buildProps(hand, trait) {
       [4.2, 2.1],
     ],
     stuff.china,
-    { low: 0, high: 5 },
+    { low: 0, high: 5, mover: 12 },
   );
   m.lathe(
     [cx, 0.45, cz],
@@ -470,6 +511,7 @@ export function buildProps(hand, trait) {
       [0, 4.25],
     ],
     stuff.tea,
+    { mover: 12 },
   );
   const ear = Array.from({ length: 18 }, (_, i) => {
     const a = PI * (0.62 - (1.24 * i) / 17);
@@ -479,6 +521,8 @@ export function buildProps(hand, trait) {
     ear.map(([x, y, z]) => [x - 1.7 - 0.55 * clamp(3.4 - y, 0, 2), y, z - 0.5 * clamp(3.4 - y, 0, 2)]),
     0.3,
     stuff.china,
+    12,
+    12,
   );
   // Two octaves less one of a piano: eight white keys and the black ones.
   const end = piano.x + piano.key * 8;
@@ -499,7 +543,7 @@ export function buildProps(hand, trait) {
   const tier = (r) => r * Math.SQRT2;
   const turned = (x, y, z, line, material, tint) => {
     const from = m.position.length / 3;
-    m.lathe([0, 0, 0], line, material, { sides: 4, tint });
+    m.lathe([0, 0, 0], line, material, { sides: 4, tint, mover: 13 });
     for (let i = from; i < m.position.length / 3; i++) {
       const [a, b] = [m.position[3 * i], m.position[3 * i + 2]],
         [k, l] = [m.normal[3 * i], m.normal[3 * i + 2]];
@@ -527,8 +571,17 @@ export function buildProps(hand, trait) {
     stuff.wood,
     2.2,
   );
-  m.box([mx, 4, mz + 5.4], [4, 20, 0.3], stuff.black, { bevel: 0.05 });
-  m.box([mx, 5, mz + 6.4], [0.3, 25, 0.16], stuff.brass, { bevel: 0.04, mover: 9 });
-  m.box([mx, 20, mz + 6.4], [2, 2.6, 0.6], stuff.brass, { bevel: 0.3, mover: 9 });
+  m.box([mx, 4, mz + 5.4], [4, 20, 0.3], stuff.black, {
+    bevel: 0.05,
+    mover: 13,
+  });
+  m.box([mx, 5, mz + 6.4], [0.3, 25, 0.16], stuff.brass, {
+    bevel: 0.04,
+    mover: 9,
+  });
+  m.box([mx, 20, mz + 6.4], [2, 2.6, 0.6], stuff.brass, {
+    bevel: 0.3,
+    mover: 9,
+  });
   return m.geometry();
 }

@@ -6,6 +6,7 @@ import { omens } from './dream.js';
 import { horizon } from './foresight.js';
 import { Voyage, aboard, cycle, inner, layout, outer, spot, touchdown } from './mirage-voyage.js';
 import { flag, lamp, ship, spar, stern } from './mirage-ship.js';
+import { harbor, moonWake, ringsGLSL } from './mirage-touch.js';
 
 // A picture postcard: a lake, mountains, a planet with a ring. But the ring
 // comes down into the lake, and it is water too. The tall ship sails up it,
@@ -50,6 +51,7 @@ bool behind(vec3 at){
 
 const picture = /* glsl */ `
 ${spheres}
+${ringsGLSL}
 float pixel;                   // the angle of one, taken before any branch
 float grit(vec2 p,float chance){
   vec2 id=floor(p),q=fract(p)-.5;
@@ -281,6 +283,7 @@ vec3 world(vec3 ray,bool upper){
   c+=dye[0]*.06*lightLevel.y*glint*fine;
   // Mist where the far shore meets it.
   c=mix(c,mix(dye[2],dye[0],.38)*.3,.4*smoothstep(60.,500.,t));
+  if(!upper)c=rings(c,vec3(at.x,0.,at.y),mix(dye[2],vec3(1.,.95,.88),.6),fine);
   return things(c,o,ray,t,0.);
 }
 vec3 sky(vec3 ray,vec2 xy){
@@ -409,11 +412,24 @@ export function mirage(models, seed) {
     wakeSide: uniform(Array.from({ length: wakes }, () => new T.Vector4())),
     line: uniform([new T.Vector3(), new T.Vector3(), new T.Vector3()]),
   });
+  const port = harbor(w, models, seed, fleet);
+  // While the moon is down the ships behind stand out into deep water, clear of it and of
+  // one another. How far they have gone, and how fast they are going.
+  let gave = 0,
+    give = 0,
+    going = 0;
+  w.simulations.push((dt) => {
+    gave = give;
+    give = smooth(0, 1, omen.value.x);
+    going += ((give - gave) / dt - going) * -Math.expm1(-dt / 0.4);
+  });
+  let away = 0;
   backdrop(w, picture);
   const shape = ship();
   sail(w, shape);
   water(w);
   moon(w);
+  moonWake(w, spheres);
 
   // Music fills the sails.
   const start = 0.9;
@@ -467,34 +483,69 @@ export function mirage(models, seed) {
   flip(mirror[0], new T.Vector3(0, 1, 0), 0);
   flip(mirror[1], plan.normal, plan.normal.dot(plan.center));
 
+  const lake = { normal: new T.Vector3(0, 1, 0), d: 0 },
+    onRing = { normal: plan.normal, d: plan.normal.dot(plan.center) };
+  // Where a ship means to be; who is in its way is settled after.
   const launch = (i, now) => {
-    const own = now - 2.1 * i - (i ? 0.35 * Math.sin(i * 2.4) : 0);
-    const s = voyage.at(own, here);
-    // One ship sets out. Two more join it behind the planet, and then three.
-    const joins = i === 0 ? -1e9 : i < 3 ? 17 : cycle + 17;
-    const there = smooth(joins, joins + 2.5, own);
+    const own = now - 3.1 * i - (i ? 0.35 * Math.sin(i * 2.4) : 0);
+    const s = voyage.at(own, here),
+      b = port.ships[i];
     beam.crossVectors(s.way, s.up).normalize();
     const drift = i ? (i % 2 ? 1 : -1) * 0.8 : 0;
     // On the lake they keep clear of the moon on its line.
-    s.at.addScaledVector(beam, drift * mix(2, 1, s.high));
+    // And on the lake each has a lane of its own, wider out the later it comes.
+    s.at.addScaledVector(beam, drift * mix(2.4 + 1.1 * ((i - 1) >> 1), 1, s.high));
+    if (i) {
+      // Not where they are far out already, or on the ring.
+      const room = (1 - s.high) * smooth(-36, -20, s.at.z),
+        x = (i % 2 ? 1 : -1) * plan.side * (5 + i),
+        z = -(i % 2 ? 11 : 19) - 1.5 * i;
+      s.at.x += x * away * room;
+      s.at.z += z * away * room;
+      // They turn and heel as they go.
+      s.way.x += 0.33 * x * going * room;
+      s.way.z += 0.33 * z * going * room;
+      s.way.addScaledVector(s.up, -s.way.dot(s.up)).normalize();
+      beam.crossVectors(s.way, s.up).normalize();
+    }
     // It pitches with the climb, heels in the turns and rides the swell.
     mast.crossVectors(beam, s.way);
-    mast.applyAxisAngle(s.way, 0.05 * Math.sin(1.1 * w.time + i) + 0.09 * plan.side * s.high);
+    mast.applyAxisAngle(
+      s.way,
+      0.05 * Math.sin(1.1 * w.time + i) + 0.09 * plan.side * s.high + (i ? (i % 2 ? 0.55 : -0.55) * going : 0),
+    );
     beam.crossVectors(s.way, mast).normalize();
-    const scale = size * (i ? 0.72 + 0.07 * (i % 3) : 1) * Math.max(0.001, there);
-    pose.makeBasis(eye.copy(s.way).applyAxisAngle(beam, 0.035 * Math.sin(1.7 * w.time + 2 * i)), mast, beam);
-    pose
-      .scale(chase.setScalar(scale))
-      .setPosition(s.at.addScaledVector(mast, 0.03 + 0.03 * Math.sin(1.7 * w.time + i)));
+    b.scale = size * (i ? 0.72 + 0.07 * (i % 3) : 1);
+    b.at.copy(s.at).addScaledVector(mast, 0.03 + 0.03 * Math.sin(1.7 * w.time + i));
+    b.way.copy(s.way);
+    b.up.copy(s.up);
+    b.mast.copy(mast);
+    b.beam.copy(beam);
+    b.high = s.high;
+    b.own = own;
+    // One ship sets out. Two more join it behind the planet, and then three.
+    const joins = i < 3 ? 17 : cycle + 17;
+    if (i) port.joins(i, w.camera, s.high > 0.5 ? onRing : lake, own > joins - 3);
+  };
+  const rig = (i) => {
+    const b = port.ships[i],
+      there = b.here ? 1 : 0;
+    pose.makeBasis(
+      eye.copy(b.way).applyAxisAngle(b.beam, 0.035 * Math.sin(1.7 * w.time + 2 * i)),
+      b.mast,
+      b.beam,
+    );
+    pose.scale(chase.setScalar(b.scale)).setPosition(b.at);
     u.ships.value[i].copy(pose);
-    u.mirrors.value[i].multiplyMatrices(mirror[s.high > 0.5 ? 1 : 0], pose);
-    const image = Math.abs(2 * s.high - 1) ** 6;
-    u.shipLook.value[i].set(there, image, (i * 0.38) % 1, own);
+    u.mirrors.value[i].multiplyMatrices(mirror[b.high > 0.5 ? 1 : 0], pose);
+    const image = Math.abs(2 * b.high - 1) ** 6;
+    u.shipLook.value[i].set(there, image, (i * 0.38) % 1, b.own);
   };
 
   w.updates.push((t, fraction) => {
     const v = w.movement.pose,
       now = before + (time - before) * fraction;
+    away = mix(gave, give, fraction);
     for (let i = 0; i < fleet; i++) launch(i, now);
     voyage.at(now, lead);
     voyage.at(now + 1.1, ahead);
@@ -514,11 +565,14 @@ export function mirage(models, seed) {
 
     // The moon comes down on a line and swims behind the ship.
     const [towed] = omen.value.toArray();
-    const tug = voyage.at(now - 2.9 / Math.max(1.2, lead.speed), next);
+    // On the lake it rides a long line and out to one side, well clear of the ship's stern.
+    const tug = voyage.at(now - mix(4.4, 2.9, lead.high) / Math.max(1.2, lead.speed), next);
     const pull = smooth(0, 1, towed);
     look.copy(tug.at).addScaledVector(tug.up, 0.55 + 3.1 * tug.high);
     beam.copy(tug.at).sub(plan.center).normalize();
     look.addScaledVector(beam, 1.7 * tug.high);
+    beam.crossVectors(tug.way, tug.up).normalize();
+    look.addScaledVector(beam, -1.8 * plan.side * (1 - tug.high));
     const drop = u.moonAt.value;
     drop.set(
       mix(home.x + 2.5 * Math.sin(0.05 * w.time), look.x, pull),
@@ -526,6 +580,11 @@ export function mirage(models, seed) {
       mix(home.z, look.z, pull),
       mix(3.4, 0.68, pull ** 0.8),
     );
+    // Heavy, it lies deep in the lake.
+    drop.y -= 0.24 * smooth(0.6, 0.95, pull) * (1 - tug.high);
+    const ploughs = smooth(0.6, 0.9, pull) * smooth(0.45, 0.05, drop.y - drop.w) * (1 - tug.high);
+    port.keepClear(t, drop, ploughs);
+    for (let i = 0; i < fleet; i++) rig(i);
     const [from, to, slack] = u.line.value;
     from.set(-1.3, 0.72, 0).applyMatrix4(u.ships.value[0]);
     to.set(drop.x, drop.y, drop.z);
@@ -766,7 +825,8 @@ function moon(w) {
     fragmentCode: spheres,
     material: { side: T.FrontSide },
     fragment: /* glsl */ `
-      if(behind(at))discard;
+      // What is under the water is not seen.
+      if(behind(at)||(at.y<0.&&moonAt.w<1.&&moonAt.y<moonAt.w))discard;
       vec3 n=normalize(paint),v=normalize(cameraPosition-at);
       float land=.4*fbm(n.xy*2.6+salt)+.35*fbm(n.yz*3.1+salt)+.3*fbm(n.zx*4.7-salt);
       // Craters, each a dark bowl with a bright lip.
@@ -779,8 +839,13 @@ function moon(w) {
       }
       float day=smoothstep(-.12,.5,dot(n,sun))*(1.-.9*shadeOf(at));
       vec3 skin=mix(mix(dye[1],dye[0],.75),vec3(1.,.88,.9),.32)*(.55+.75*land);
-      vec3 c=skin*(1.-.5*pits+.7*lip)*(day*1.25+.1)+dye[0]*.045;
-      c+=dye[0]*pow(1.-sat(dot(n,v)),3.)*(.35+.4*lightLevel.y);
+      // Down on the water the sun stands behind it: a dark face and a bright limb.
+      float low=smoothstep(2.6,1.,moonAt.w);
+      day=mix(day,smoothstep(-.08,.35,dot(n,normalize(sun+vec3(0.,.1,-.75))))*(1.-.9*shadeOf(at)),low);
+      vec3 c=skin*(1.-(.5+.25*low)*pits+.7*lip*(1.-.6*low))*(day*(1.25-.15*low)+.1+.02*low)+dye[0]*.045*(1.-.5*low);
+      c+=dye[0]*pow(1.-sat(dot(n,v)),3.)*(.35+.4*lightLevel.y)*(1.-.55*low);
+      // Wet and dark where the lake laps it.
+      c*=1.-.5*low*smoothstep(.3,.02,at.y);
       gl_FragColor=vec4(c,1.);`,
   });
   // The line. It hangs in a bow.

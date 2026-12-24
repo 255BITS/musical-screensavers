@@ -361,7 +361,10 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
     board(t, 30, true);
     passes++;
     seam = t;
+    // The animal runs the way the old train went: let it thin away.
+    if (heading !== sign && visit.value.y < 0) steam.leave(t, false);
   });
+  let driven = null;
   w.updates.push((t) => {
     // Use one continuous axle position for the train, lamps and reflection.
     // A train that has to arrive needs longer to cross.
@@ -470,7 +473,10 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
       heading,
       0.95 * smokes,
       house ? 0.2 : 0.17,
+      // An animal headed against the new train only drifts until it has gone.
+      driven === null || heading !== sign ? 0 : Math.min(0.5, dist - driven),
     );
+    driven = dist;
     w.focus = Math.hypot(depth, w.camera.position.x - focusX);
     w.focus = mix(w.focus, 31, peek);
     w.aperture = 0.82 + 1.5 * peek;

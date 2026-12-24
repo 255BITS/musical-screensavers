@@ -8,7 +8,7 @@ import { omens } from './dream.js';
 import { onGlass } from './subject.js';
 import { figures, glaze } from './vitrail-art.js';
 import { beasts } from './vitrail-beasts.js';
-import { bones, visit } from './vitrail-cat.js';
+import { bones, visit, walkSize } from './vitrail-cat.js';
 import { glassGLSL } from './vitrail-glass.js';
 
 const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -81,6 +81,8 @@ export const vitrail = gradual(function* (models, seed) {
     window_: uniform(new T.Vector4()),
     pulse: uniform(pulse),
     flight: uniform(new T.Vector4()),
+    // How far the motes hang in the church rather than fly down a tunnel.
+    aloft: uniform(0),
     nod: uniform(new T.Vector4()),
     prey: uniform(new T.Vector4()),
     sunIn: uniform(new T.Vector3(0.3, 0.4, 1.15)),
@@ -200,7 +202,6 @@ export const vitrail = gradual(function* (models, seed) {
         order.push(...order.splice(order.indexOf(now), 1));
         next = order[0];
         put('tunnel');
-        w.melt(1);
         long = asked ? 2 : 2.8;
         side = -side;
       }
@@ -210,6 +211,7 @@ export const vitrail = gradual(function* (models, seed) {
     u.haste.value += (speed - u.haste.value) * -Math.expm1(-dt * 3);
   });
 
+  const stride = w.gaits.stride('walk', undefined, seed, 'gait', 'cat');
   // The cat, on the glass: where it stands and how large, before and after we come down to it.
   const seen = { eye: [0, 0, 0.03] };
   // The way out: into the eye of the owl, or of the cat.
@@ -226,8 +228,8 @@ export const vitrail = gradual(function* (models, seed) {
     }
     const { frame, window } = figures[now],
       down = smooth(6.2, 9, there),
-      { x, back, pose } = visit(there, side, owl ? 7.5 : round, mix(lastTwitch, twitch, fraction));
-    const size = mix(0.62, owl ? 0.95 : 2.2, down),
+      { x, back, pose } = visit(there, side, owl ? 7.5 : round, mix(lastTwitch, twitch, fraction), stride);
+    const size = mix(walkSize, owl ? 0.95 : 2.2, down),
       foot = mix(-1.42, owl ? -1.62 : 0.03 - 0.79 * 2.2, down);
     // Its head stays before the middle of the window, however it sits.
     u.stand_.value.set(x * (1 - down) - pose.head[0] * size * down, foot, size, 1);
@@ -303,6 +305,8 @@ export const vitrail = gradual(function* (models, seed) {
     u.sunIn.value.set(0.62 * sin(day), 0.3 + 0.12 * cos(0.7 * day), 1.15);
     u.born.value.set(grown, stage === 'tunnel' ? 0 : 1, blink, open);
     u.flight.value.set(stage === 'dive' ? 1 : far, stage === 'dive' ? later : -1, later, special ? 1 : 0);
+    // They take to the air again on the way through the eye.
+    u.aloft.value = stage === 'dive' ? 1 - smooth(0.45, 1, later / (dive * slow)) : far;
     const sheet = cartoons[now];
     if (u.cartoon.value !== sheet) u.cartoon.value = sheet;
     u.sheet_.value.set(at[0], at[1], 0.5 / reach, size);
@@ -323,12 +327,12 @@ export const vitrail = gradual(function* (models, seed) {
     // In the tunnel they fly past us, in the church they hang in the light.
     vec2 fly=vec2(cos(a),sin(a))*(.12+2.9*k*k);
     vec2 hang_=vec2((fract(id*.7548)-.5)*7.4+.3*sin(.2*swift+id),mix(-2.2,2.2,fract(id*.5698+.006*swift)));
-    p=vec3(mix(fly,hang_,flight.x),.4+1.2*D.x);
-    size=(.008+.014*sq(fract(id*.317)))*mix(.5+1.4*k,1.,flight.x);
+    p=vec3(mix(fly,hang_,aloft),.4+1.2*D.x);
+    size=(.008+.014*sq(fract(id*.317)))*mix(.5+1.4*k,1.,aloft);
     paint=mix(vec3(1.,.86,.62),ramp(.5+.5*E.x),.5);
-    alpha=(.12+.55*glintHit.z)*mix(sin(pi*k),1.,flight.x)*(.5+.5*sin(id+swift));
+    alpha=(.12+.55*glintHit.z)*mix(sin(pi*k),1.,aloft)*(.5+.5*sin(id+swift));
   `,
-    { points: true, order: 9, code: 'uniform vec4 flight;' }
+    { points: true, order: 9, code: 'uniform float aloft;' }
   );
   const { dispose } = w;
   w.dispose = () => {

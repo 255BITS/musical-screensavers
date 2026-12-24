@@ -1,3 +1,4 @@
+import { BeatShape, wingbeats } from './fliers.js';
 import * as T from 'three';
 import { mix, smooth } from '../random.js';
 import { studio } from './stage.js';
@@ -6,6 +7,7 @@ import { roost } from './encounters.js';
 import { flock } from './starling-flock.js';
 import { lake } from './starling-lake.js';
 import { DEEP, HIGH, LENGTH, Tale } from './starling-tale.js';
+import { starlingTouch } from './starling-touch.js';
 
 const { sin, cos, abs, sign, max } = Math;
 
@@ -39,6 +41,7 @@ export function murmuration(models, seed) {
     whale_: four(),
     // Middle of the wings, and their beat.
     wing_: four(),
+    stroke_: { value: new T.Vector2() },
     // The cat: where it sits, its paw, its head, its tail.
     cat_: four(side * (offset - 7), 0, 0, 0),
     // The light under way: how far, how much, from where, and whether the lamp has it.
@@ -60,9 +63,15 @@ export function murmuration(models, seed) {
     splash_: four(),
     rising_: four(),
   });
+  // Before the lake and the flock, which read what it keeps.
+  const touched = starlingTouch(w, models, seed);
   lake(w, cove, flock(w));
+  const shape = new BeatShape(wingbeats(w), 'butterfly', seed);
 
-  w.simulations.push((dt, air) => tale.step(dt, air.justBeat, omen.value.x > 0));
+  w.simulations.push((dt, air, t) => {
+    tale.step(dt, air.justBeat, omen.value.x > 0);
+    touched.step(t, tale);
+  });
   const top = new T.Vector2();
   w.updates.push((_, fraction) => {
     const v = w.movement.pose,
@@ -72,10 +81,14 @@ export function murmuration(models, seed) {
       fly = u.fly_.value;
     const around = still ? 0.3 : 1;
     const first = tale.read(fraction, 0, 0);
+    // One beat of a recorded butterfly, much slowed: its stroke for the wings,
+    // and its rise and fall for all that hangs from them.
+    const beats = wingbeat(t, first) / (2 * Math.PI);
+    u.stroke_.value.set(shape.stroke(beats), shape.stroke(beats - 0.11));
     // In the dark we row across to the lighthouse, and look after it.
     fly.set(
       side * 7.4 * (1 - cos(first.round)),
-      7.2 * first.lift + 0.35 * sin(2.6 * t) * first.lift + 0.05 * first.strain * sin(23 * t),
+      7.2 * first.lift + 0.45 * shape.rise(beats) * first.lift + 0.05 * first.strain * sin(23 * t),
       -5 * sin(first.round),
       -side * 0.2 * sin(first.round) * first.lift + 0.016 * first.strain * sin(29 * t),
     );
@@ -107,6 +120,8 @@ export function murmuration(models, seed) {
     sun.y = s.height;
     // Low over the water it looks larger, as it does.
     sun.w = 2.35 + 1.05 * smooth(8, 0.5, s.height);
+    touched.pat(s, sun, side, offset);
+    touched.whale(s, level + 0.35 * sin(0.9 * (s.t ?? 0)), goal, side);
     u.day_.value.set(s.day, s.sun, s.dawn, s.calm);
     u.core_.value.set(side * s.belly[0], s.belly[1], -35, s.lit);
     // It blows once it has eaten, on the beat.
@@ -131,7 +146,7 @@ export function murmuration(models, seed) {
       );
     }
     u.wing_.value.set(home[0] + fly.x + top.x, 1.3 + fly.y + top.y, home[1] + fly.z, 0);
-    u.wing_.value.w = wingbeat(t, s);
+    u.wing_.value.w = 2 * Math.PI * beats;
     u.glow_.value = s.wings;
     u.moon_.value.set(side * 20, 30, -76, 7.6);
     const about = 0.5 * sin(0.7 * t);

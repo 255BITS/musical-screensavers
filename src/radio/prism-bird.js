@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { mix } from '../random.js';
+import { WINGBEAT_GLSL } from './wingbeat.js';
 
 // A white dove, feather by feather. It looks along +x with its wings spread flat;
 // the shader beats them. part: 0 the body, 1 a wing, 2 the tail. plume: across a
@@ -181,16 +182,23 @@ attribute vec3 plume;
 varying vec3 face,feather;
 varying vec4 tint;
 varying float piece,eyeOn;
-// The wings beat from the shoulder and the hands follow. fold: 1 sits.
-vec3 limb(float phase,float power,float fold,out vec3 n){
+uniform highp sampler2D doveBeats;
+${WINGBEAT_GLSL}
+// The stroke, the folding wrist and the rise of the body with each beat are one
+// recorded dove's, painted by the network (training/wings.md). phase is in
+// radians, one turn a beat from the top of the stroke. power 0 glides. fold: 1 sits.
+vec3 limb(int bird,float phase,float power,float fold,out vec3 n){
+  float beats=phase/6.2831853;
+  Wing now=wingbeat(doveBeats,bird,beats,1.-power),late=wingbeat(doveBeats,bird,beats-.11,1.-power);
+  float stroke=atan(now.span.z,now.span.y),lag=atan(late.span.z,late.span.y);
   vec3 q=position;
   n=normal;
   float sg=q.z<0.?-1.:1.,d=abs(q.z);
   if(part>.5&&part<1.5){
-    float a1=.22+power*(.62*sin(phase)+.1),a2=a1-.18+power*.75*sin(phase-1.15);
-    float up_=power*max(0.,cos(phase));
+    float a1=.12+.95*stroke,a2=a1-.12+.9*(lag-stroke);
+    float up_=sat((1.-now.fold)*3.5);
     float in_=min(d,.42),out_=max(d-.42,0.);
-    vec3 w=vec3(q.x-.5*up_*d*d,q.y+in_*sin(a1)+out_*sin(a2),(in_*cos(a1)+out_*cos(a2))*(1.-.14*up_));
+    vec3 w=vec3(q.x-.45*up_*d*d+.22*d*now.span.x,q.y+in_*sin(a1)+out_*sin(a2),(in_*cos(a1)+out_*cos(a2))*(1.-.14*up_));
     float a=d<.42?a1:a2;
     n=vec3(0.,cos(a),-sg*sin(a));
     // Closed, it lies along the back.
@@ -202,11 +210,13 @@ vec3 limb(float phase,float power,float fold,out vec3 n){
   }else if(part>2.5){
     q.y=mix(-.05,q.y,smoothstep(.6,1.,fold));
   }else if(part>1.5){
-    q.z*=mix(1.,.45,fold)*(1.+.25*power*sin(phase));
-    q.y+=(q.x+.29)*(.18*power*sin(phase-.6)-.12*fold);
-  }else{
-    q.y-=.02*power*sin(phase)*step(q.x,.3);
+    q.z*=mix(1.,.45,fold)*(1.+.3*power*max(0.,-stroke));
+    q.y+=(q.x+.29)*(.2*power*lag-.12*fold);
   }
+  // Lifted and driven on by the stroke; the head rides steadier than the body.
+  float free=1.-fold;
+  q.y+=1.8*now.rise*free*mix(1.,.3,smoothstep(.2,.45,q.x));
+  q.x+=1.4*now.surge*free;
   return q;
 }
 // Set it in the world: where it looks, how it leans.

@@ -1,4 +1,5 @@
 import { TAU, clamp, mix, smooth, wrap } from '../../random.js';
+import { horseAct } from './epicycle-horse.js';
 import { lines } from './epicycle-lines.js';
 
 // The honest part of the drawing machine. A picture is one closed line of 1024
@@ -62,7 +63,8 @@ const acts = {
         [2.7, 0.3, 0, 0.7],
         [3.3, 0.05, 0.1, 0.65],
       ][i - 7];
-      const lift = max(0, sin(p + lag));
+      // Folded while it swings forward.
+      const lift = max(0, -sin(p + lag));
       return [rest + 0.46 * cos(p + lag), 0, knee + fold * lift, 0.5 * fold * lift];
     },
     move: (x, y, p) => [x + 0.03 * sin(p), y + 0.055 * sin(p + 1) + x * 0.07 * cos(p + 0.6)],
@@ -128,7 +130,9 @@ const acts = {
 export const pictures = Object.keys(acts);
 
 export class Picture {
-  constructor(name, size) {
+  // A stride of the gait network moves the horse; without one (the paper
+  // version) it has the drawn gallop above.
+  constructor(name, size, stride) {
     const { ink, limbs } = lines[name];
     const bytes = Uint8Array.from(atob(ink), (c) => c.charCodeAt(0));
     const xy = new Int16Array(bytes.buffer, 0, 2 * POINTS);
@@ -140,6 +144,7 @@ export class Picture {
     this.along = Float32Array.from({ length: POINTS }, (_, i) => bytes[4 * POINTS + 2 * i + 1] / 255);
     this.limbs = limbs;
     this.size = size;
+    if (name === 'horse' && stride) this.act = horseAct(stride, limbs, this.tips());
     this.re = new Float64Array(POINTS);
     this.im = new Float64Array(POINTS);
     this.pose(0, 0, 0);
@@ -148,6 +153,15 @@ export class Picture {
     this.order = Array.from({ length: POINTS - 1 }, (_, i) => i + 1)
       .sort((a, b) => long(b) - long(a))
       .slice(0, CIRCLES);
+  }
+  // The far end of each limb.
+  tips() {
+    return this.limbs.map((_, l) => {
+      let far = 0;
+      for (let i = 0; i < POINTS; i++)
+        if (this.limb[i] === l + 1 && (this.limb[far] !== l + 1 || this.along[i] > this.along[far])) far = i;
+      return [this.x[far], this.y[far]];
+    });
   }
   // Move the drawing, then take it apart again: the circles breathe with it.
   pose(life, p, t) {

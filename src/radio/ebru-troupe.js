@@ -4,6 +4,7 @@ import { TAU, clamp, mix, smooth } from '../random.js';
 import { stageGLSL } from './stage.js';
 import { pond } from './ebru.js';
 import { Skeleton, leap, rigs, skinGLSL } from './ebru-puppets.js';
+import { pitch, rise, strides } from './ebru-stride.js';
 
 const { sin, cos, abs, min, max, PI } = Math;
 
@@ -75,6 +76,9 @@ class Animal {
     this.state = 'hung';
     this.since = 0;
     this.phase = slot * 1.7;
+    // Strides gone, how much the recorded stride has the legs, and the speed.
+    this.cycles = slot * 0.3;
+    this.legs = this.speed = 0;
     this.much = 0;
     this.skeleton = new Skeleton();
     this.body = new T.Matrix4();
@@ -179,6 +183,7 @@ export class Troupe {
   constructor(w, marbler) {
     this.w = w;
     this.marbler = marbler;
+    this.trots = strides(w.gaits);
     this.line = [0, 1, 2].map((slot) => new Animal(w, slot));
     this.line.forEach((a, i) => a.take(marbler.past[i]));
     this.great = new Animal(w, 1);
@@ -208,7 +213,7 @@ export class Troupe {
     if (stage === 'lift') return 9;
     if (stage !== 'pour' && stage !== 'rake') return 0;
     const each = combs[0]?.kind === 'whirl' ? 0.5 : 1.3;
-    return ground.length * 0.13 + combs.length * each + (1 - last.t) * last.long;
+    return (ground.length + this.marbler.flights.length) * 0.13 + combs.length * each + (1 - last.t) * last.long;
   }
   dip(x) {
     const { x: at, y: deep, z: hum, w: way } = this.load.value;
@@ -268,6 +273,8 @@ export class Troupe {
     who.hold = hold;
     who.after = after;
     who.enter('run');
+    who.speed = who.legs = 0;
+    who.was = null;
     who.x = seat(who.slot);
     who.leaving = null;
   }
@@ -289,6 +296,8 @@ export class Troupe {
     const { marbler: m, great } = this;
     great.take({ name: m.name, hand: m.hand, set: 4 });
     great.trod = 0;
+    great.was = null;
+    great.legs = 0;
     great.enter('rise');
   }
   // The sheet is taken off the water: remember who is on it.
@@ -307,9 +316,14 @@ export class Troupe {
     if (!a.mesh.visible) return;
     const t = a.since,
       s = line.scale,
-      foot = rig.foot * s;
+      foot = rig.foot * s,
+      trot = this.trots[a.name];
     let much = 0.1 + 0.22 * this.beat,
-      speed = 1.6 + 3 * this.beat;
+      speed = 1.6 + 3 * this.beat,
+      // How big it is now, whether it walks, and what it covers on the spot.
+      big = 0,
+      walking = false,
+      marking = 0;
     const top = (x) => line.z - this.dip(x);
     if (a.state === 'hung') {
       stand.value.y = 0;
@@ -323,9 +337,9 @@ export class Troupe {
         off = clamp(wx - 0.72 * dir, -2.7, 2.7);
       much = smooth(0, 0.7, t);
       speed = (TAU * rig.pace * 1.5) / rig.long;
-      const step = smooth(0.25, 0.95, t),
-        // It grows a little with its freedom.
-        big = s * mix(1, 1.16, step);
+      const step = smooth(0.25, 0.95, t);
+      // It grows a little with its freedom.
+      big = s * mix(1, 1.16, step);
       stand.value.y = smooth(0.2, 0.6, t);
       if (a.leaving === null) {
         // Not so fast that the tray is not ready, and never waiting for long.
@@ -334,9 +348,12 @@ export class Troupe {
         const turn = !a.after || a.after.landed;
         if (turn && t > 0.6 && t > a.hold - 0.9 * abs(left)) {
           const v = clamp(left / max(0.05, wait), 0.5, a.after ? 2.1 : rig.pace) * go * smooth(0.5, 1, t);
-          a.x += dir * min(max(0, left), v * dt);
+          // It gets going and pulls up; it does not start or stop at once.
+          a.speed += clamp(min(v, 3 * left + 0.15) - a.speed, -5 * dt, 2.5 * dt);
+          a.x += dir * min(max(0, left), a.speed * dt);
         }
-        const hop = abs(sin(a.phase * 0.5)) * rig.hop * s * much;
+        walking = !!trot && !fly;
+        const hop = trot && !fly ? rise(trot, a.cycles) * big * step : abs(sin(a.phase * 0.5)) * rig.hop * s * much;
         const y = mix(line.y - 0.1, line.y, step),
           low = line.z - half[1] * s;
         a.place(
@@ -347,7 +364,7 @@ export class Troupe {
           ],
           big,
           dir,
-          { pitch: 0.05 * sin(a.phase - 0.6) * much },
+          { pitch: trot && !fly ? pitch(trot, a.cycles) * a.legs : 0.05 * sin(a.phase - 0.6) * much },
         );
         a.walks = fly ? 0.25 * step : step * (0.6 + 0.4 * sin(a.phase));
         const free = m.stage === 'wait' || (m.stage === 'sink' && m.wells.length < m.count);
@@ -359,6 +376,8 @@ export class Troupe {
         const q = ((t - a.leaving) / 1.05) * go,
           { at, climb } = leap(a.home, [wx, wy, -0.62], 0.55, min(q, 1.4));
         const lean = smooth(-0.6, 3.4, -climb);
+        // Down to gather itself, and off.
+        at[2] -= 0.12 * sin(PI * clamp(q / 0.22)) * (q < 0.22 ? 1 : 0);
         a.place(at, big * mix(1, 0.86, q), dir, { pitch: mix(0.32 * smooth(0, 0.2, q), -1.25, lean) });
         much = mix(1, 0.5, q);
         if (q > 0.76 && !a.landed) {
@@ -379,12 +398,18 @@ export class Troupe {
       speed = 6.6;
       const over = clamp((t - 4.3) / 1.15);
       const flat = [0, mix(0, y0, up), 0.012 + rig.foot * sin((PI / 2) * up)];
+      // It trots on the spot in the tray until it goes.
+      walking = !!trot && !rig.flies && !over && up === 1;
+      if (walking) marking = trot.pace * dt;
+      big = 1;
       if (this.beat > 0.55 && t - (a.trod ?? 0) > 0.3 && up === 1 && !over) {
         a.trod = t;
         m.ripple(0.9 * dir * sin(5 * t), y0, 1.2);
       }
       if (!over) {
-        flat[2] += 0.09 * much * abs(sin(a.phase * 0.5));
+        flat[2] += trot && !rig.flies ? rise(trot, a.cycles) * a.legs : 0.09 * much * abs(sin(a.phase * 0.5));
+        // It crouches before the leap.
+        flat[2] -= 0.09 * sin(PI * clamp((t - 3.85) / 0.45) / 2) ** 2;
         a.place(flat, 1, dir, { up: (PI / 2) * up, pitch: 0.3 * sin(PI * clamp((t - 1.4) / 1.3)) });
         a.home = a.at;
       } else {
@@ -419,7 +444,8 @@ export class Troupe {
         if (a.turning === 1) Object.assign(a, { turning: 0, dir: -a.dir });
       } else if (!a.landing) {
         const left = (goal - a.x) * a.dir;
-        a.x += a.dir * min(max(0, left), 1.7 * dt);
+        a.speed += clamp(min(1.7, 2.5 * left + 0.15) - a.speed, -5 * dt, 2.5 * dt);
+        a.x += a.dir * min(max(0, left), a.speed * dt);
         if (left < 0.02) {
           if (goal) a.turning = 1e-6;
           else a.landing = 1e-6;
@@ -427,7 +453,11 @@ export class Troupe {
       }
       if (a.landing) a.landing = min(1, a.landing + dt / 0.8);
       const k = smooth(0, 1, a.landing),
-        hop = abs(sin(a.phase * 0.5)) * rig.hop * s * (1 - k);
+        hop = (trot && !rig.flies ? rise(trot, a.cycles) * s : abs(sin(a.phase * 0.5)) * rig.hop * s) * (1 - k);
+      big = s;
+      walking = !!trot && !rig.flies && k < 0.5;
+      // Turning round takes a few steps too.
+      if (walking && a.turning) marking = 0.6 * trot.pace * dt;
       much = 1 - 0.9 * k;
       stand.value.x = 0;
       stand.value.y = 1 - smooth(0.5, 1, a.landing);
@@ -453,9 +483,27 @@ export class Troupe {
         this.queue = [{ who: mate, at: 1.6 }];
       }
     }
-    a.phase += dt * speed * (this.calm ? 0.7 : 1);
     a.much += (much - a.much) * -Math.expm1(-dt * 9);
-    a.skeleton.pose(a.phase, a.much);
+    // Feet go by the ground covered, from where it really is.
+    let covered = 0;
+    if (walking) {
+      if (a.was) covered = Math.abs(a.at[0] - a.was) / big;
+      if (covered > 4 * trot.pace * dt) covered = 0;
+      covered = max(covered, marking);
+    }
+    a.was = walking ? a.at[0] : null;
+    if (trot) a.cycles += covered / trot.long;
+    // Standing still, it stands as it was drawn.
+    const goes = walking && dt > 0 ? smooth(0, 0.3, covered / dt / trot.pace) : 0;
+    a.legs += (goes - a.legs) * -Math.expm1(-dt * 8);
+    if (walking) a.phase = TAU * a.cycles;
+    else a.phase += dt * speed * (this.calm ? 0.7 : 1);
+    a.skeleton.pose(a.phase, a.much, trot && {
+      trot,
+      cycles: a.cycles,
+      legs: walking ? a.legs : 0,
+      rise: rise(trot, a.cycles) * a.legs,
+    });
     stand.value.w = rig.flap ? rig.flap(a.phase, a.much) : 0;
   }
   splash(a, [x, y]) {

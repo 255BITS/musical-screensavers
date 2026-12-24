@@ -1,6 +1,8 @@
 import * as T from 'three';
 import { studio, backdrop, scatter, batch } from './stage.js';
 import { modes } from './encounters.js';
+import { wingbeats } from './fliers.js';
+import { Travel } from './locomotion.js';
 import { omens } from './dream.js';
 import { mirror } from './mirror.js';
 import { uniform } from '../world.js';
@@ -86,7 +88,16 @@ export const cymatics = gradual(function* (models, seed) {
     zoo.push(yield* load(yield* sand.deal(name, notes[i][0])));
   const violin = yield* load(yield* sand.violin());
 
-  const show = new Show({ notes: notes.map((n) => n[1]), zoo, violin, omen, air: w.air, still });
+  const show = new Show({
+    notes: notes.map((n) => n[1]),
+    zoo,
+    violin,
+    omen,
+    air: w.air,
+    still,
+    wings: wingbeats(w),
+    seed,
+  });
   const plate = plateMap();
   yield;
   const four = () => uniform(new T.Vector4());
@@ -101,6 +112,8 @@ export const cymatics = gradual(function* (models, seed) {
     fromAct: four(),
     toPose: four(),
     toAct: four(),
+    fromFly: uniform(new T.Vector2()),
+    toFly: uniform(new T.Vector2()),
     go: four(),
     bow: four(),
     ring: four(),
@@ -136,6 +149,8 @@ export const cymatics = gradual(function* (models, seed) {
     u.fromAct.value.fromArray(from.act);
     u.toPose.value.fromArray(to.pose);
     u.toAct.value.fromArray(to.act);
+    u.fromFly.value.fromArray(from.fly);
+    u.toFly.value.fromArray(to.fly);
     u.go.value.set(show.go, show.high, show.shake, show.time);
     u.bow.value.set(show.stroke, show.lean, show.bowed, show.played);
     u.ring.value.set(plan.harmonic, plan.overtone, show.ring, show.played);
@@ -209,9 +224,9 @@ function lift(u, show, t) {
 
 // What is on the plate and for how long. Beats change it.
 export class Show {
-  constructor({ notes, zoo, violin, omen, air, still }) {
-    Object.assign(this, { notes, zoo, violin, omen, air, still });
-    const seat = (s) => ({ sand: s, pose: [0, 0, 0, 0], act: [0, 0, 0, 1], age: 0, beat: 0 });
+  constructor({ notes, zoo, violin, omen, air, still, wings, seed = 0 }) {
+    Object.assign(this, { notes, zoo, violin, omen, air, still, wings, seed });
+    const seat = (s) => ({ sand: s, pose: [0, 0, 0, 0], act: [0, 0, 0, 1], fly: [0, 0], age: 0, beat: 0 });
     this.seat = seat;
     this.from = seat(notes[0]);
     this.to = seat(notes[1]);
@@ -324,27 +339,9 @@ export class Show {
     s.beat *= Math.exp(-4 * dt);
     const t = s.age,
       up = smooth(1.5, 4.2, t);
-    if (sand.kind === kinds.butterfly) {
-      // act: angle of the wings, bend, bank, size.
-      act[1] += dt * (3.6 + 5.5 * s.beat) * calm;
-      act[0] = mix(0.02, 0.42 + 0.62 * Math.sin(act[1]), smooth(1.3, 2.8, t));
-      pose[0] = up * 0.62 * Math.sin(0.62 * (t - 0.9));
-      pose[1] = up * 0.3 * Math.sin(1.1 * (t - 0.9));
-      pose[2] = up * 0.75 * Math.sin(0.5 * (t - 0.9) + 0.4);
-      pose[3] = 0.06 + up * (0.5 + 0.07 * Math.sin(act[1] - 1.2) + 0.12 * Math.sin(0.7 * t));
-      act[2] = -0.35 * up * Math.cos(0.62 * (t - 0.9));
-      act[3] = 0.86 + 0.06 * up;
-    } else if (sand.kind === kinds.turtle) {
-      act[1] += dt * (1.7 + 2.2 * s.beat) * calm;
-      act[0] = Math.sin(act[1]) * smooth(0.7, 2, t);
-      const a = 0.42 * (t - 0.9) * up;
-      pose[0] = 0.5 * Math.sin(a) * up;
-      pose[1] = 0.32 * (Math.cos(a) - 1) * up + 0.16 * up;
-      pose[2] = -0.55 * Math.sin(a) * up;
-      pose[3] = 0.1 + up * (0.28 + 0.05 * Math.sin(act[1] + 0.6));
-      act[2] = 0.2 * Math.cos(a) * up;
-      act[3] = 0.84;
-    } else if (sand.kind === kinds.tree) {
+    if (sand.kind === kinds.butterfly) this.flutter(s, dt, up, calm);
+    else if (sand.kind === kinds.turtle) this.row(s, dt, up, calm);
+    else if (sand.kind === kinds.tree) {
       act[0] = 0.4 + 0.5 * punch[0] + 0.8 * s.beat;
       act[1] = t;
       act[2] = smooth(0.5, 3, t);
@@ -353,6 +350,79 @@ export class Show {
       act[0] = t;
       act[3] = 1;
     }
+  }
+  // Round a ring, nose first: the heading is taken from the way it moved, and it
+  // leans into its turn. Returns the lean.
+  head(s, x, z, dt) {
+    s.trail ??= new Travel({ size: 1, heading: 0 });
+    const last = s.trail.heading;
+    s.trail.move([x, 0, z], dt);
+    s.pose[0] = x;
+    s.pose[1] = z;
+    s.pose[2] = -s.trail.heading;
+    const turned = Math.atan2(Math.sin(s.trail.heading - last), Math.cos(s.trail.heading - last));
+    s.lean = (s.lean ?? 0) + (clamp(dt > 0 ? (0.55 * turned) / dt : 0, -0.4, 0.4) - (s.lean ?? 0)) * clamp(3 * dt);
+    return s.lean;
+  }
+  // act: angle of the wings, their bend, bank, size. The beat is one painted by
+  // the network from a recorded butterfly: the stroke lifts the body, pitches
+  // it and drives it on. It is slowed to a pace that suits something this big.
+  flutter(s, dt, up, calm) {
+    const { pose, act, fly } = s,
+      go = smooth(1.3, 2.8, s.age);
+    s.bird ??= this.wings?.flier({ kind: 'butterfly', seed: this.seed, wing: 0.9, most: 0.95, phase: 0.9 });
+    let angle, bend, rise, surge, sweep, pitch;
+    if (s.bird) {
+      s.bird.tempo = calm * (0.95 + 0.7 * s.beat);
+      s.bird.advance(dt * go);
+      const now = s.bird.pose(),
+        { phase } = now;
+      // the tips and the hind wings follow a little behind
+      s.bird.phase = phase - 0.09;
+      const before = s.bird.pose().stroke;
+      s.bird.phase = phase;
+      angle = 0.78 * now.stroke;
+      bend = 0.45 * (before - now.stroke);
+      ({ rise, surge } = now);
+      sweep = 0.3 * (now.sweep - 0.55);
+      pitch = 0.8 * (now.pitch - s.bird.beat.pitch) + 0.1;
+    } else {
+      // on paper, where the networks are not at hand
+      s.turned = (s.turned ?? 0) + dt * go * (3.6 + 5.5 * s.beat) * calm;
+      angle = 0.42 + 0.62 * Math.sin(s.turned);
+      bend = -0.18 * Math.cos(s.turned);
+      rise = -0.1 * Math.sin(s.turned);
+      surge = sweep = pitch = 0;
+    }
+    act[0] = mix(0.02, angle, go);
+    act[1] = bend * go;
+    fly[0] = sweep * go;
+    fly[1] = pitch * go;
+    s.way = (s.way ?? 0) + dt * 0.62 * up * calm;
+    const a = s.way,
+      nose = pose[2];
+    act[2] = this.head(s, 0.62 * Math.sin(a), 0.3 * (Math.cos(a) - 1), dt);
+    pose[0] += 0.25 * surge * go * Math.cos(nose);
+    pose[1] += 0.25 * surge * go * Math.sin(nose);
+    pose[3] = 0.06 + up * (0.5 + 1.5 * rise * go + 0.08 * Math.sin(0.7 * s.age));
+    act[3] = 0.86 + 0.06 * up;
+  }
+  // No recording of a turtle's stroke was found, so this one is written by hand:
+  // the flippers pull back faster than they return, and each pull drives it on
+  // and lifts it.
+  row(s, dt, up, calm) {
+    const { pose, act, fly } = s,
+      pull = Math.cos(s.turned ?? 0);
+    s.turned = (s.turned ?? 0) + dt * (1.7 + 2.2 * s.beat) * calm * (pull > 0 ? 1.25 : 0.85);
+    act[0] = Math.sin(s.turned) * smooth(0.7, 2, s.age);
+    act[1] = s.turned;
+    s.way = (s.way ?? 0) + dt * 0.42 * up * calm * (0.6 + 1.2 * Math.max(0, Math.cos(s.turned - 0.5)));
+    const a = s.way;
+    act[2] = this.head(s, 0.56 * Math.sin(a), 0.3 * (Math.cos(a) - 1), dt);
+    pose[3] = 0.1 + up * (0.29 - 0.055 * Math.cos(s.turned));
+    fly[0] = 0;
+    fly[1] = 0.09 * up * Math.sin(s.turned - 0.6);
+    act[3] = 0.84;
   }
 }
 
@@ -569,6 +639,7 @@ const alive = /* glsl */ `
   uniform highp sampler2D fromAt,fromLie,toAt,toLie;
   uniform int fromKind,toKind;
   uniform vec4 fromPose,fromAct,toPose,toAct,go,bow,ring;
+  uniform vec2 fromFly,toFly;
   uniform vec3 keyWay,keyEye;
   uniform mat4 hold,unhold;
   uniform float aloft;
@@ -577,7 +648,7 @@ const alive = /* glsl */ `
     mat2 m=turn(a);p=pivot+m*(p-pivot);n=m*n;
   }
   // One grain in one picture, and what that picture is doing at the moment.
-  vec3 place(vec4 at,vec4 lie,int kind,vec4 pose,vec4 act,float dice,out vec3 n){
+  vec3 place(vec4 at,vec4 lie,int kind,vec4 pose,vec4 act,vec2 fly,float dice,out vec3 n){
     vec3 p=vec3(at.x,at.z,at.y);
     n=normalize(vec3(lie.x,1.,lie.y));
     if(at.w<.5){
@@ -593,13 +664,13 @@ const alive = /* glsl */ `
     float s=p.z<0.?-1.:1.,side=abs(p.z);
     if(kind==1){
       float body=smoothstep(.05,.1,side);
-      float a=act.x-.24*sin(act.y-.9)*smoothstep(.0,-.5,p.x);
-      a+=.22*side*cos(act.y);
+      float a=act.x+act.y*(side+.6*smoothstep(.0,-.5,p.x));
       a*=body;
       float hinge=side-.05*body;
       p.y+=hinge*sin(a);p.z=s*(.05*body+hinge*cos(a));
+      p.x+=hinge*sin(fly.x);
       n.yz=vec2(cos(a),-s*sin(a));
-      if(body<.5){p.y+=.03;p.y-=.12*sin(act.y)*max(0.,-p.x);}
+      if(body<.5){p.y+=.03;p.y-=.2*(act.x-.35)*max(0.,-p.x);}
     }else if(kind==2){
       bool out_=sq((p.x+.1)/.91)+sq(side/.665)>1.;
       if(out_&&p.x>-.15&&side>.3){
@@ -638,14 +709,17 @@ const alive = /* glsl */ `
       p.y+=.03*loud*sin(2.*pi*f)*cos((39.+7.*k)*clock);
       return p;
     }
-    if(kind==1||kind==2){p.yz=turn(-act.z)*p.yz;n.yz=turn(-act.z)*n.yz;}
+    if(kind==1||kind==2){
+      p.xy=turn(fly.y)*p.xy;n.xy=turn(fly.y)*n.xy;
+      p.yz=turn(-act.z)*p.yz;n.yz=turn(-act.z)*n.yz;
+    }
     p*=act.w;
     p.xz=turn(pose.z)*p.xz;n.xz=turn(pose.z)*n.xz;
     p+=vec3(pose.x,pose.w,pose.y);
     return p;
   }
-  vec3 seat(vec4 at,vec4 lie,int kind,vec4 pose,vec4 act,float dice,out vec3 n){
-    vec3 p=place(at,lie,kind,pose,act,dice,n);
+  vec3 seat(vec4 at,vec4 lie,int kind,vec4 pose,vec4 act,vec2 fly,float dice,out vec3 n){
+    vec3 p=place(at,lie,kind,pose,act,fly,dice,n);
     if(kind!=5)return p;
     p=(hold*vec4(p,1.)).xyz;n=mat3(hold)*n;
     // While it is up, some of the sand trickles down through the light.
@@ -666,8 +740,8 @@ const alive = /* glsl */ `
     float e=smoothstep(0.,1.,go.x*(1.+spread)-spread*late);
     vec3 a=vec3(0.),b=vec3(0.),na=vec3(0.,1.,0.),nb=na;
     vec4 la=vec4(0.),lb=la;
-    if(e<1.){la=texelFetch(fromLie,cell,0);a=seat(texelFetch(fromAt,cell,0),la,fromKind,fromPose,fromAct,dice,na);}
-    if(e>0.){lb=texelFetch(toLie,cell,0);b=seat(goal,lb,toKind,toPose,toAct,dice,nb);}
+    if(e<1.){la=texelFetch(fromLie,cell,0);a=seat(texelFetch(fromAt,cell,0),la,fromKind,fromPose,fromAct,fromFly,dice,na);}
+    if(e>0.){lb=texelFetch(toLie,cell,0);b=seat(goal,lb,toKind,toPose,toAct,toFly,dice,nb);}
     vec3 p=mix(a,b,e);
     lie=mix(la,lb,e);n=normalize(mix(na,nb,e));
     float fly=4.*e*(1.-e);

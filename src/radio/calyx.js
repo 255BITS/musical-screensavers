@@ -8,8 +8,11 @@ import { ABOVE, CLOSE, RARE, SPREAD, Tale, each, flock, visitor } from './calyx-
 import { Flight } from './calyx-flight.js';
 import { light } from './calyx-light.js';
 import { birds } from './calyx-birds.js';
+import { wingbeats } from './fliers.js';
 import { nest } from './calyx-nest.js';
-import { beams, drops, evening, pads, water } from './calyx-water.js';
+import { beams, evening, pads, water } from './calyx-water.js';
+import { dew } from './calyx-drops.js';
+import { Contact } from './contact.js';
 
 // Root, middle and lip of the flower. It never comes back in the same colors.
 const dresses = [
@@ -59,10 +62,18 @@ export const garden = gradual(function* (models, seed) {
     dressB: uniform(dress(0)),
   });
   const flight = new Flight(tale, rng, w.sample, u.moonAt.value);
+  // Recorded knocks: how a petal gives when a bird settles or a drop leaves it.
+  const touch = (w.touch = new Contact(models, seed));
+  touch.calm = still;
+  flight.touch = touch;
   // How far shut, how far flung open, the ring on the water: how far out, how bright.
   u.bud_ = uniform(new T.Vector4());
   u.rings_ = uniform(1);
   u.troupe = uniform(flight.map);
+  const painted = wingbeats(w).table('hummingbird', 8, { seed });
+  const hummers = new T.DataTexture(painted.data, painted.width, painted.height, T.RGBAFormat, T.FloatType);
+  hummers.needsUpdate = true;
+  u.hummers = uniform(hummers);
   yield;
   evening(w);
   const flat = pads(w);
@@ -73,9 +84,12 @@ export const garden = gradual(function* (models, seed) {
   nest(w);
   yield;
   birds(w);
+  const rain = dew(w, flight);
   const { dispose } = w;
   w.dispose = () => {
     flight.map.dispose();
+    touch.dispose();
+    hummers.dispose();
     dispose?.call(w);
   };
   // Pollen drifts up out of the light, and out through the gaps.
@@ -102,11 +116,7 @@ export const garden = gradual(function* (models, seed) {
     aim = az + Math.atan2(Math.sin(goal - az), Math.cos(goal - az));
   };
   let aim = az,
-    next = 0,
     dressed = 0;
-  const falls = u.drops_.value;
-  const ages = falls.map(() => -1),
-    earlier = [...ages];
   w.simulations.push((dt, air) => {
     const rare = omen.value.x > 0;
     if (rare) shown = tale.rounds;
@@ -120,18 +130,9 @@ export const garden = gradual(function* (models, seed) {
     flight.step(dt, tale.now, w.camera, { side, rare, beat: air.justBeat, hit: u.punch.value[0] });
     was = az;
     az += (aim - az) * -Math.expm1(-dt * 0.5);
-    ages.forEach((v, i) => {
-      earlier[i] = v;
-      if (v >= 0) ages[i] = v + dt > 6 ? -1 : v + dt;
-    });
-    // On a beat a drop falls off the tip of a petal.
-    if (air.justBeat) {
-      const seat = ((next * 3) % each) * step + 0.4,
-        r = 2.1 + 1.5 * rng();
-      falls[next % drops].set(r * Math.cos(seat), r * Math.sin(seat), 0, 0.5 + 0.7 * air.pulse);
-      ages[next % drops] = earlier[next % drops] = 0;
-      next++;
-    }
+    rain.step(dt);
+    // On a beat a drop lets go of the tip of a petal.
+    if (air.justBeat) rain.beat(air.pulse, w.camera);
   });
   const mean = (list, n) => list.reduce((sum, v, i) => sum + (i < n ? v : 0), 0) / n;
   w.updates.push((_, f) => {
@@ -156,7 +157,7 @@ export const garden = gradual(function* (models, seed) {
     if (grand) for (let j = 0; j < each; j++) u.gaps.value[j] = Math.max(u.gaps.value[j], 0.9 * flung);
     // A returning passage sends more rings.
     u.rings_.value = 1 + Math.min(2, times + 2 * grand);
-    falls.forEach((d, i) => (d.z = ages[i] < 0 ? -1 : mix(earlier[i], ages[i], f)));
+    rain.read(f);
     const { mass } = w.movement.response;
     u.heart.value.set(
       (0.92 + 0.28 * clamp(mass[0]) + 0.1 * Math.sin(1.1 * t) + 0.25 * omen.value.x) * (1 - 0.3 * shut + 0.22 * flung),

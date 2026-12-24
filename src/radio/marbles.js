@@ -8,6 +8,8 @@ import { Cocked } from './cocked.js';
 import { pairs, tails } from './marble-lines.js';
 import { Show, hung, large, plinth, stage } from './marble-show.js';
 import { Sculpture, half, most } from './marble-wire.js';
+import { Contact } from './contact.js';
+import { flight as airtime, hung as leapt, landing } from './marble-presence.js';
 
 const across = 1024,
   rows = most / across;
@@ -30,6 +32,7 @@ uniform vec4 stand[${hung}],bent[${hung}]; // place and size; which wire, how be
 uniform vec4 lamp;     // the light of either lamp, how large the shadows are on either wall
 uniform vec4 mood;     // sway, a beat, the mobile, how far the light has drawn in
 uniform vec3 paints[2],shines[2],pane;
+uniform vec4 jolt;     // after a landing: the give of the wire, the dip and rock of the table, the lamps
 const float WALL=12.2,FOOT=${f(stage)};
 // A point of a wall in the shadow of a point in the room: along the wall, up.
 vec2 thrown(vec3 p,int side){
@@ -107,7 +110,9 @@ vec3 dance(vec3 p,vec2 s,int slot){
   p.x+=g*.3*w.x*sin(1.7*t+3.*s.x/max(far.x,.01));
   p.z+=g*.3*w.y*sin(1.45*t+1.+3.*s.y/max(far.y,.01));
   p.y+=.05*mood.y*(h*2.-1.)*g*.5;
-  p.y+=1.5*coil.y;
+  p.y+=${f(leapt / 1.5)}*1.5*coil.y;
+  p.y=(p.y+g)*(1.+jolt.x)-g;
+  p.xz*=1.-.35*jolt.x;
   return p;
 }
 vec3 bend(int k,int i){
@@ -180,6 +185,8 @@ export const marbles = gradual(function* (models, seed) {
     coil: uniform(new T.Vector2()),
     ball: uniform(new T.Vector4()),
     thrower: uniform(1),
+    jolt: uniform(new T.Vector4()),
+    perch: uniform(new T.Vector2()),
     stand: list(hung),
     bent: list(hung),
     lamp: uniform(new T.Vector4(1, 1, large, large)),
@@ -192,12 +199,14 @@ export const marbles = gradual(function* (models, seed) {
   const { dispose } = w;
   w.dispose = () => {
     map.dispose();
+    w.touch.dispose();
     dispose?.call(w);
   };
   // Before a moment both animals wind up into springs, the light draws in round
   // them and they are pressed flat. On the stroke they spring open as other
   // animals, larger than before. A passage brings back its own.
   const cue = new Cocked();
+  const touch = (w.touch = new Contact(models, seed, w.uniforms));
   let coiled = 0, // how much of a spring
     dark = 0,
     next = 0; // which animals come of it
@@ -211,8 +220,11 @@ export const marbles = gradual(function* (models, seed) {
       punch: w.meter.response.punch,
       level: air.level,
       rare: omen.value.y,
+      coiled,
+      sprung: cue.power > 0 && cue.age < 0.3,
     });
   });
+  w.simulations.push((dt, air, t) => touch.step(t, w.foresight.calm));
   yield;
   backdrop(
     w,
@@ -272,6 +284,7 @@ export const marbles = gradual(function* (models, seed) {
   eyes(w);
   ball(w);
   dust(w);
+  const land = landing(w, touch);
   w.updates.push((_, k) => {
     const f = w.foresight;
     const struck = cue.step(f);
@@ -294,15 +307,16 @@ export const marbles = gradual(function* (models, seed) {
     if (coiled < 0.001) coiled = 0;
     if (dark < 0.001) dark = 0;
     const flung = loose ? cue.calm * cue.power : 0;
-    const hop = smooth(0, 1.2, age);
+    const hop = Math.min(1, age / airtime);
     const pop =
       cue.power > 0 && age < 4.5
         ? cue.calm * Math.min(1.4, cue.power) * smooth(0, 0.8, age) * smooth(4.5, 2.6, age)
         : 0;
-    u.coil.value.set(coiled * cue.calm * smooth(0.45, 0.97, cue.p), 4 * hop * (1 - hop) * Math.min(1.3, flung));
+    const high = Math.min(1.3, flung);
+    u.coil.value.set(coiled * cue.calm * smooth(0.45, 0.97, cue.p), 4 * hop * (1 - hop) * high);
     const poses = show.poses(now, coiled);
     poses.forEach(({ at, size, slot, bend, turn, dim }, i) => {
-      u.stand.value[i].set(...at, size);
+      u.stand.value[i].set(at[0], at[1] + u.jolt.value.y * (1 - now.mobile), at[2], size);
       u.bent.value[i].set(slot, bend, turn, dim);
     });
     for (let i = poses.length; i < hung; i++) u.stand.value[i].set(0, -90, 0, 0);
@@ -318,7 +332,11 @@ export const marbles = gradual(function* (models, seed) {
       c.copy(old[i]).lerp(coat_[i], dry),
     );
     u.leans.value.set(now.lean, now.lean2);
-    u.ball.value.set(now.toss, now.high, now.ball * (1 - Show.aligned(1.8 * now.walk)) * (1 - coiled), 0);
+    u.ball.value.set(now.toss, now.high, now.shown > 0 ? 1 : 0, now.lift);
+    u.perch.value.set(now.perch, now.squash);
+    land(age, flung);
+    u.jolt.value.x += now.jar;
+    u.jolt.value.y += 1.5 * now.jar;
     u.thrower.value = show.holder ? 1 : -1;
     const lines = show.lines(poses, now.mobile);
     lines.forEach((line, i) => line.forEach((p, j) => u.knots.value[2 * i + j].set(...p)));
@@ -566,10 +584,11 @@ function table(w) {
     1,
     /* glsl */ `
     nn=normal;own=position;
+    p.y+=(jolt.y+jolt.z*p.x)*position.y/FOOT;
   `,
     {
       order: 0,
-      code: 'varying vec3 nn,own;',
+      code: roomGLSL + 'varying vec3 nn,own;',
       fragmentCode: roomGLSL + 'varying vec3 nn,own;',
       fragment: /* glsl */ `
     vec3 n=normalize(cross(dFdx(at),dFdy(at))),v=normalize(cameraPosition-at);
@@ -615,8 +634,11 @@ function footlights(w) {
   const place = /* glsl */ `
     float to=idx==0?0.:1.;
     vec3 seat=mix(vec3(-1.,.8,9.3),vec3(9.3,.8,-1.),to);
-    // Out of the way of whoever goes to stand there.
-    seat.y-=4.*smoothstep(${large},1.,to<.5?lamp.z:lamp.w);
+    // Out of the way of whoever goes to stand there, it slides off along the
+    // boards. A landing makes it hop.
+    float aside=sat((${large}-(to<.5?lamp.z:lamp.w))/${f(large - 1)});
+    seat-=mix(vec3(10.6,0.,0.),vec3(0.,0.,10.6),to)*aside*aside*(3.-2.*aside);
+    seat.y+=jolt.w;
     // From along the axis of the can to across the room and a little up.
     vec3 ahead=normalize(mix(vec3(.06,.34,-1.),vec3(-1.,.34,.06),to)),x=normalize(cross(ahead,vec3(0.,1.,0.))),up=cross(x,ahead);
   `;
@@ -761,17 +783,24 @@ function ball(w) {
     float away=mix(sign(s0),sign(s1),step(.5,t));
     // On the nose, not in the face.
     s-=.3*away*(1.-h);
+    // While the wire is a spring the ball lies on top of it, and goes down with it.
+    float sprung=smoothstep(0.,.7,perch.x);
+    s=mix(s,sign(thrower>0.?s1:s0)*WALL,sprung);
+    float top=stand[0].y+stand[0].w*${f(half)}*mix(.9,-.32,coil.x);
+    y=mix(y,thrown(vec3(0.,top,0.),s>0.?0:1).y+.62,sprung);
     int side=s>0.?0:1;
     float r=.74*ball.z*(late>0.?flying*(1.-.085*late):1.+.1*mood.y);
-    vec2 c=vec2(abs(s)-WALL,y);
-    p=onWall(c+(st*2.-1.)*r*1.25,side,.05+.002*id);
+    vec2 c=vec2(abs(s)-WALL,y+ball.w);
+    // Pressed flat where it strikes, and broad.
+    float flat_=late>0.?0.:perch.y;
+    p=onWall(c+(st*2.-1.)*r*1.25*vec2(1.+flat_,1.-flat_)-vec2(0.,r*flat_),side,.05+.002*id);
     if(r<.01)p=vec3(0.,-99.,0.);
     paint=vec3(s,late,side);
     alpha=late>0.?.3*(1.-late/${trail}.):1.;
   `,
     {
       order: 2,
-      code: roomGLSL + wireGLSL + `uniform vec4 noses[${pairs.length}],ball;uniform float thrower;`,
+      code: roomGLSL + wireGLSL + `uniform vec4 noses[${pairs.length}],ball;uniform float thrower;uniform vec2 perch;`,
       material: over,
       fragment: /* glsl */ `
     vec2 q=(st*2.-1.)*1.25;

@@ -6,6 +6,8 @@ import { horizon as warning } from '../foresight.js';
 import { omens } from '../dream.js';
 import { portrait } from './solstice-tree.js';
 import { flights } from './solstice-guests.js';
+import { boughs, solsticeLife } from './solstice-life.js';
+import { beatRows } from '../fliers-gl.js';
 import { hues, yearGLSL } from './solstice-year.js';
 import { gradual } from '../../gradual.js';
 
@@ -200,11 +202,12 @@ export const solstice = gradual(function* (models, seed) {
     flock: uniform(new T.Vector4(99, 0, 0, 0)),
     cross: uniform(Array.from({ length: guests }, () => new T.Vector4(0, 1, -9, 0))),
   });
-  yield* portrait(
+  const tree = yield* portrait(
     w,
     rng,
     Array.from({ length: 16 }, () => w.sample(0)),
   );
+  const life = solsticeLife(w, tree, models, seed);
   yield;
 
   backdrop(
@@ -321,11 +324,19 @@ export const solstice = gradual(function* (models, seed) {
     float wind=.05*sin(.4*swift+9.*b)+.03*strain().y;
     if(season<.5){
       float fall=(.045+.05*k+.1*close)*(swift+.9*travel);
-      q.y=1.25*(1.-fract(b+fall));
+      q.y=1.25-1.33*fract(b+fall);
       q.x+=.05*sin(3.*fall+id)+wind+.12*D.x;
       size=.0026+.0026*k+.012*close;
       paint=vec3(.86,.94,1.15)*(1.+1.6*lightBand(idx)*step(.7,k));
-      alpha=(.8-.55*smoothstep(.05,.3,close))*smoothstep(0.,.06,q.y);
+      alpha=.8-.55*smoothstep(.05,.3,close);
+      // It comes down to the water and melts there into a ring that widens.
+      if(q.y<0.){
+        float melt=-q.y/.08;
+        q.y=.002+.02*k*k;
+        size=min(size,.0048)*(1.6+3.4*melt);
+        shape=vec2(1.,.34);
+        alpha=2.+(.9-.5*smoothstep(.05,.3,close))*(1.-melt*melt);
+      }
     }else if(season>1.5&&season<2.5){
       // Fireflies keep to the grass and the lower branches.
       q=vec2(stage.x+1.35*(a-.5)*(1.+.4*A.y),.03+.42*b*b);
@@ -335,16 +346,24 @@ export const solstice = gradual(function* (models, seed) {
       paint=vec3(1.5,1.15,.28)*(1.+1.3*glintHit.x);
       alpha=step(k,.5)*(.1+.9*blink)*smoothstep(0.,.03,q.y);
     }else{
-      // Petals and autumn leaves come from the crown and tumble.
+      // Petals and autumn leaves let go of the twigs, come down on the water,
+      // lie there and are drawn under.
       float fall=(.035+.04*k)*(swift+1.1*travel);
-      float drop=fract(b+fall);
-      q=vec2(stage.x+1.7*(a-.5)+.34*drop,.95*(1.-drop)*(.6+.4*B.w*B.w+.3*k));
-      q.x+=.07*sin(17.*drop+id)+wind;
-      size=(season<2.?.0072:.0092)*(.7+.6*k)+.01*close;
+      float drop=fract(b+fall),air=min(1.,drop/.88),lain=max(0.,drop-.88)/.12;
+      vec2 tip=bough[(idx/2)%BOUGHS]+vec2(stage.x,0.)+.03*vec2(A.x,A.y);
+      q=vec2(tip.x+.55*(a-.5)*air+.07*sin(17.*air+id)*air+wind*air+.04*lain,
+        mix(tip.y,.004+.03*k*k,pow(air,1.3)));
+      size=(season<2.?.0072:.0092)*(.7+.6*k)+.01*close*air;
       shape=vec2(1.,.2+.8*abs(sin(5.*swift*(.4+k)+id)));
-      angle=2.*sin(9.*drop+id);
+      angle=2.*sin(9.*air+id);
       paint=season<2.?mix(vec3(.75,.06,.6),vec3(.5,.2,1.),k):mix(vec3(1.2,.42,.05),vec3(.8,.09,.02),k);
-      alpha=step(k,.8)*smoothstep(0.,.04,q.y)*smoothstep(1.,.93,drop);
+      alpha=step(k,.8);
+      if(lain>0.){
+        float under=smoothstep(.45,1.,lain);
+        shape=vec2(1.25,.3*(1.-under));
+        angle=0.;
+        size*=1.-.3*under;
+      }
     }
     // The snow in the straining glass whirls wider and faster.
     q+=.085*taut.x*vec2(cos(taut.y+id*2.4),sin(taut.y+id*2.4));
@@ -358,17 +377,22 @@ export const solstice = gradual(function* (models, seed) {
   `,
     {
       glow: false,
-      code: yearGLSL,
+      code: yearGLSL + `uniform vec2 bough[${boughs}];\n#define BOUGHS ${boughs}\n`,
       fragment: /* glsl */ `
       float r=dot(st,st);
       float body=1.-smoothstep(.25,1.,r);
+      // Above two: the ring a flake leaves as it melts.
+      float ringed=step(1.5,alpha);
+      if(ringed>0.){float e=(sqrt(r)-.74)*6.;body=exp(-e*e);}
       if(alpha<0.)body=exp(-r*26.)+.2*exp(-r*5.)*(1.-r);
-      gl_FragColor=vec4(paint,min(1.,body*abs(alpha)));
+      gl_FragColor=vec4(paint,min(1.,body*abs(alpha-2.*ringed)));
     `,
     },
   );
+  // here, after the tree has set w.dispose, so that the table is freed too
+  beatRows(w, ['butterfly', 'songbird', 'dove'], seed);
   flights(w, guests);
-  timeline(w, { rng, hand, x, omen });
+  timeline(w, { rng, hand, x, omen, life });
   // The sun or moon that stands in the sky now, never the one in the water.
   w.hero = () => {
     const { y: zoom, z: roll } = u.stage.value,
@@ -409,7 +433,7 @@ export const solstice = gradual(function* (models, seed) {
   return w;
 });
 
-function timeline(w, { rng, hand, x, omen }) {
+function timeline(w, { rng, hand, x, omen, life }) {
   const u = w.uniforms;
   const sides = u.turning.value,
     rings = u.rings.value;
@@ -455,8 +479,7 @@ function timeline(w, { rng, hand, x, omen }) {
       u.shore.value.set(x, 0);
       ring((x * eye) / 0.3, eye / 0.3, 2.2);
       ring((x * eye) / 0.13, eye / 0.13, 1.8);
-      flown = age;
-      u.flock.value.set(0, 1 + ((u.flock.value.y + 1) % 97), rng(), 0);
+      lift();
       burst = true;
       planned = false;
     }
@@ -499,6 +522,14 @@ function timeline(w, { rng, hand, x, omen }) {
     u.disc.value.y = home.y - 0.09 * f.pause[3] * (f.calm ? 0.3 : 1);
   };
   const flat = () => Math.abs(Math.sin(roll)) < 0.05;
+  // The birds in the crown take off, if they have all sat down.
+  const lift = () => {
+    if (u.flock.value.x < 11.5) return;
+    flown = age;
+    u.flock.value.set(0, 1 + ((u.flock.value.y + 1) % 97), rng(), 0);
+  };
+  // The upper of the two worlds as they stand now.
+  const dry = () => (Math.cos(roll) > 0 ? 0 : 1);
   let passed = 0;
   const cross = u.cross.value;
   const invite = (i, late) => {
@@ -508,7 +539,7 @@ function timeline(w, { rng, hand, x, omen }) {
     let at = slot % 2 ? -away : away;
     // Nothing opens in front of the child.
     if (Math.abs(at - u.swing.value.x) < 0.15) at += at < u.swing.value.x ? -0.15 : 0.15;
-    cross[i].set(x + at, 0.08 + 0.2 * rng(), -1 - late, i % 3 ? -1 : 1);
+    cross[i].set(x + at, 0.08 + 0.2 * rng(), -1 - late, (i % 3 ? -1 : 1) * (1 + dry()));
   };
   for (let i = 0; i < guests; i++) invite(i, 0.35 * i);
   const change = (step) => {
@@ -524,11 +555,10 @@ function timeline(w, { rng, hand, x, omen }) {
     calm += dt;
     for (const r of rings) r.z += dt;
     solstice(dt);
-    // At first the water is honest. The first ring opens the summer in it.
-    if (age > 3.9 && age - dt <= 3.9) {
-      ring(u.shore.value.x * 1.2, 1.2, 1.5);
-      changed = age;
-    }
+    // At first the water is honest. The first thing to fall into it opens the
+    // summer there.
+    if (age > 2.4 && age - dt <= 2.4) life.let(u.shore.value.x, eye / 1.2, 3.2, dry(), true);
+    if (life.rain(dt, ring)) changed = age;
     const since = age - changed;
     if (since >= 0 && since < 12)
       for (const v of sides) {
@@ -539,14 +569,19 @@ function timeline(w, { rng, hand, x, omen }) {
     // Things on their way through the surface. They drift near it, wait there
     // and go through on a beat.
     let ready = -1;
+    // Before the two years turn over, what is near the water goes through and
+    // the rest stays out of the picture until they stand level again.
+    const turning = !still && omen.value.y >= 0 && omen.value.y < 10.2;
     for (let i = 0; i < guests; i++) {
       const c = cross[i];
-      if (c.z < 0) c.z = Math.min(0, c.z + dt * 0.34);
+      if (turning && c.z < -1.12) c.z = -3;
+      else if (!turning && c.z === -3) invite(i, 0.9 * rng());
+      if (c.z < 0 && c.z > -3) c.z = Math.min(0, c.z + dt * (turning ? 1.1 : 0.34));
       else if (c.z > 0) c.z += dt;
-      if (c.z > 8.5) invite(i, 0.9 * rng());
-      if (c.z === 0 && flat() && ready < 0) ready = i;
+      if (c.z > 8.5 && !turning) invite(i, 0.9 * rng());
+      if (c.z === 0 && (flat() || turning) && ready < 0) ready = i;
     }
-    if (ready >= 0 && age - passed > 0.7 && (air.justBeat || age - passed > 3)) {
+    if (ready >= 0 && (turning ? age - passed > 0.45 : age - passed > 0.7 && (air.justBeat || age - passed > 3))) {
       const c = cross[ready];
       c.z = 1e-4;
       passed = age;
@@ -556,10 +591,8 @@ function timeline(w, { rng, hand, x, omen }) {
     // Birds leave the crown on a real accent.
     const heard = w.meter.response.accents;
     const quiet = age - flown;
-    if (flat() && ((heard > accents && quiet > 11) || (air.justBeat && quiet > 17) || quiet > 21)) {
-      flown = age;
-      u.flock.value.set(0, 1 + ((u.flock.value.y + 1) % 97), rng(), 0);
-    }
+    if (flat() && ((heard > accents && quiet > 11.5) || (air.justBeat && quiet > 17) || quiet > 21))
+      lift();
     accents = heard;
     u.flock.value.x += dt;
     // The child swings higher when the music is loud.
@@ -567,9 +600,8 @@ function timeline(w, { rng, hand, x, omen }) {
     sway += dt * 2.5;
     u.swing.value.w = push * Math.sin(sway) * (1 - w.foresight.pause[1]);
     if (flat() && calm > 0.42 && (air.justBeat || calm > 2.4)) {
-      const y = 0.1 + 0.55 * rng() ** 1.4,
-        z = eye / y;
-      ring((3 * rng() - 1.5) * z, z, 0.45 + 0.5 * w.meter.response.punch[0]);
+      const y = 0.1 + 0.55 * rng() ** 1.4;
+      life.let(3 * rng() - 1.5, y, 0.45 + 0.5 * w.meter.response.punch[0], dry());
       calm = 0;
     }
     if (omen.value.z > turned) {
@@ -581,6 +613,7 @@ function timeline(w, { rng, hand, x, omen }) {
     if (still) roll = 0;
     else if (omen.value.y >= 0) roll = from + Math.PI * smooth(0.2, 10.2, omen.value.y);
     else if (turned) roll = Math.PI * turned;
+    life.child(dt, air, age, changed, flat());
     const quietYear = omen.value.x <= 0 && !(w.foresight.until < warning + 4);
     if (age - changed > 26 && flat() && quietYear && (air.justBeat || age - changed > 30)) change(1);
   });

@@ -207,7 +207,7 @@ export function polar(s) {
   };
   if (p.there > 0.01) {
     tale.big.write(skin.subarray(row), 0);
-    c.globalAlpha = clamp(p.there);
+    c.globalAlpha = clamp(p.there * p.left);
     fox(row, true);
     c.globalAlpha = 1;
   }

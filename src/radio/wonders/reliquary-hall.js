@@ -34,10 +34,10 @@ function hoop() {
     const c = HOOP * cos((PI / 3) * i),
       s = HOOP * sin((PI / 3) * i);
     rod(m, [c, 0.1, s], [0.5 * c, 0.8, 0.5 * s], 0.018);
-    rod(m, [0.5 * c, 0.84, 0.5 * s], [0, 1.9, 0], 0.014);
+    rod(m, [0.5 * c, 0.84, 0.5 * s], [0, 1.9, 0], 0.024);
     rod(m, [c, 0.05, s], [0, 0.05, 0], 0.024);
   }
-  rod(m, [0, 1.85, 0], [0, 12, 0], 0.03);
+  rod(m, [0, 1.85, 0], [0, 12, 0], 0.055);
   rod(m, [0, -0.35, 0], [0, 0.4, 0], 0.05);
   return m.build();
 }
@@ -76,6 +76,7 @@ export class Hall {
       shake: uniform(Array.from({ length: 4 }, () => new T.Vector4(-99, 0, 0, 0))),
       flight: four(0, 0, 0, 0),
       hoist: four(0, 0, 0, 0),
+      gust: four(99, 0, 99, 0),
       tone_: uniform(new T.Color(1, 1, 1)),
       wheel: four(0, 0, 0, 1),
       oculus: uniform(new T.Vector2()),
@@ -127,6 +128,11 @@ export class Hall {
     hall.shine = 1;
     return hall;
   }
+  // The storm of grains that just began: how hard, the sign for the way it whirls.
+  blow(hard) {
+    const g = this.u.gust.value;
+    g.set(0, hard, g.x, g.y);
+  }
   // night: whose colors the church is turning to. pace: meters in a second.
   step(dt, night, pace, bass) {
     const now = nights[night];
@@ -138,6 +144,8 @@ export class Hall {
     this.colors.forEach((c, i) => c.lerp(this.goal.set(now.airs[i]), -expm1(-0.55 * dt)));
     this.open += (now.open - this.open) * -expm1(-0.35 * dt);
     this.glass.step(dt, 1.2);
+    this.u.gust.value.x += dt;
+    this.u.gust.value.z += dt;
   }
   // Which of the high windows shines on the figure, 0 between two of them, 1 in the middle of one.
   window(k) {

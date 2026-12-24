@@ -55,11 +55,26 @@ export class Ink {
       let sum = 0;
       for (let c = 0; c < COLS; c++) {
         const at = r * COLS + c;
-        // The rim of a figure needs more pieces than its middle.
-        if (bits[at]) sum += (c && bits[at - 1] ? 1 : 5) + (c < COLS - 1 && bits[at + 1] ? 0 : 4);
+        // The rim of a figure needs more pieces than its middle, above and below
+        // too, or a thin limb that lies flat comes apart.
+        if (bits[at])
+          sum +=
+            (c && bits[at - 1] ? 1 : 5) +
+            (c < COLS - 1 && bits[at + 1] ? 0 : 4) +
+            (r && bits[at - COLS] ? 0 : 3) +
+            (r < ROWS - 1 && bits[at + COLS] ? 0 : 3);
         sums[r * (COLS + 1) + c + 1] = sum;
       }
     }
+  }
+  // This height if there is ink there, else the nearest height that has some.
+  inked(y) {
+    if (this.amount(y) > 0) return y;
+    const r = this.row(y) / (COLS + 1);
+    for (let d = 1; d < ROWS; d++)
+      for (let k = r - d; k <= r + d; k += 2 * d)
+        if (this.sums[k * (COLS + 1) + COLS] > 0) return (k + 0.5) * PITCH - HIGH;
+    return y;
   }
   row(y) {
     return clamp(floor((y + HIGH) / PITCH), 0, ROWS - 1) * (COLS + 1);
@@ -118,8 +133,9 @@ export function hang(shards, A, B, far, out) {
   const reach = A.wide > 2 ? 1.05 : 9;
   for (let i = 0; i < shards.length; i++) {
     const s = shards[i],
-      { y, size } = s,
+      { size } = s,
       o = 6 * i;
+    let { y } = s;
     let x = 0,
       z = 0,
       a = 0,
@@ -153,6 +169,11 @@ export function hang(shards, A, B, far, out) {
     }
     const near = 5.5 + 0.6 * s.rank,
       k = only ? 1 - near / far : 1;
+    // A piece with no place at its height moves up or down to where one picture
+    // has some, rather than hang by itself in the middle of the room.
+    if (only === 3) only = A.amount(A.inked(y)) > 0 && (s.rank < 0.5 || !(B.amount(B.inked(y)) > 0)) ? 1 : 2;
+    if (only === 1) y = A.inked(y);
+    else if (only === 2) y = B.inked(y);
     if (only === 1) {
       a = A.amount(y);
       x = A.place(y, s.a) * k;
@@ -162,14 +183,16 @@ export function hang(shards, A, B, far, out) {
       z = -B.place(y, s.b) * k;
       x = near;
     }
-    const some = only === 3 ? 0 : k;
-    // A shard never reaches much further than the limb it belongs to.
-    const room = (ink) => some * (only ? 1.3 : 1) * min(size, 0.04 + 0.55 * size + 0.0018 * ink);
+    const some = (only === 1 ? A : B).amount(y) > 0 || !only ? k : 0;
+    // A shard never reaches much further than the limb it belongs to. The ones
+    // that make the beast's far ends alone overlap more, so no gap opens there.
+    const lone = A.wide > 2 ? 2.2 : 1.3;
+    const room = (ink) => some * (only ? lone : 1) * min(size, 0.04 + 0.55 * size + 0.0018 * ink);
     out[o] = x;
     out[o + 1] = y * k;
     out[o + 2] = z;
     out[o + 3] = room(only === 2 ? 400 : a);
-    out[o + 4] = some * size * (only ? 1.3 : s.flat);
+    out[o + 4] = some * size * (only ? lone : s.flat);
     out[o + 5] = room(only === 1 ? 400 : b);
   }
   return out;

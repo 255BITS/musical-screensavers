@@ -1,5 +1,6 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { horizon, resting } from './foresight.js';
+import { room, bulk, Splash } from './ferro-room.js';
 
 const { sin, cos, exp, hypot, sqrt, max, min, PI } = Math;
 
@@ -205,7 +206,7 @@ export function front(y) {
 }
 // Where the lips meet.
 export const lips = 0.4325 * face.high;
-export function vase(open, near, tilt = 0) {
+export function vase(open, near, tilt = 0, swell = 0, time = 0) {
   const points = [
     [rim, 0],
     [2.2, 0.01],
@@ -216,8 +217,12 @@ export function vase(open, near, tilt = 0) {
     const drop = 0.036 * open * jaw;
     // The corner of the mouth goes back as the lips part.
     const part = 1 - smooth(0, 0.015, Math.abs(y - 0.4325));
+    // A column of liquid flares into what it hangs from, and beads run down it.
+    const neck =
+      0.02 +
+      swell * (1 + 14 * (y - 0.45) ** 2) * (1 + 0.3 * sin(34 * y + 5 * time) + 0.15 * sin(19 * y + 3 * time));
     points.push([
-      max(0.02, face.gap - near - reach - tilt * (lips - face.high * y) + open * (0.2 * part + 0.05 * jaw)),
+      max(neck, face.gap - near - reach - tilt * (lips - face.high * y) + open * (0.2 * part + 0.05 * jaw)),
       face.foot + face.high * (y - drop),
     ]);
   }
@@ -231,7 +236,10 @@ const sunk = 0.75; // Seconds until the old shape is gone
 const ease = (x) => smooth(0, 1, x);
 
 export class Liquid {
-  constructor(design) {
+  constructor(design, touch) {
+    this.splashes = new Splash(touch);
+    this.fell = 0; // How much of a shape is about to strike the pool
+    this.cap = new Float32Array(samples).fill(9); // How long each row's spikes may be
     // The director chooses what the magnet draws first, and how it winds.
     const [a, b] = design[6] + 0.5 * design[9] > 0 ? ['tower', 'ball'] : ['ball', 'tower'];
     const [c, d] = design[7] - 0.4 * design[4] > 0 ? ['crown', 'pagoda'] : ['pagoda', 'crown'];
@@ -272,6 +280,7 @@ export class Liquid {
   }
   begin(act, span = 3.4, late = 0) {
     if (act === this.act) return;
+    if (act === 'drop') this.fell = bulk(this.line);
     this.from.set(this.line);
     this.act = act;
     this.since = -late;
@@ -339,7 +348,9 @@ export class Liquid {
     const kiss = ease((rare - 11) / 2.6);
     this.tilt = 0.42 * kiss;
     this.close = 0.335 * kiss + 0.012 * punch[0] * (1 - kiss);
-    const goal = shapes[this.act] ?? vase(this.open * (1 - kiss), this.close, this.tilt);
+    // Once the light has left the faces, the thread between them swells to a column.
+    const swell = 0.12 * smooth(16.4, 17.4, rare);
+    const goal = shapes[this.act] ?? vase(this.open * (1 - kiss), this.close, this.tilt, swell, this.time);
     const q = this.since / this.span,
       tall = this.act === 'vase' || this.act === 'drop' ? 1 : 1 + this.growth;
     const late = 0.85 * this.splash * smooth(0.3, 0.75, this.blown) * smooth(1.75, 1.05, this.blown);
@@ -371,6 +382,12 @@ export class Liquid {
       for (let i = 0; i < 2 * steps; i += 2)
         this.line[i + 1] += needle * max(0, 1 - this.line[i] / 0.24) ** 2 * smooth(0.5, 1.5, this.line[i + 1]);
     }
+    // What sank strikes the pool.
+    if (this.fell && this.act === 'drop' && this.since > 0.3) {
+      this.splashes.strike(this.fell, this.time, calm);
+      this.fell = 0;
+    }
+    this.splashes.raise(this.line, this.time, rim, calm);
     this.lattice(bands, q);
   }
   // The magnet lets go: what stood there sinks into the pool, the middle first.
@@ -478,6 +495,7 @@ export class Liquid {
       table[k + 3] = ny / size;
     }
     const tip = table[4 * (samples - 1) + 1];
+    const smoothed = 1 - 0.9 * this.splashes.hush(this.time);
     for (let n = 0; n < samples; n++) {
       const k = 4 * n,
         out = k + 4 * samples;
@@ -519,14 +537,16 @@ export class Liquid {
       if (act === 'drop') up = 0;
       up *= mix(0.45, 1, settled) * quiet * smooth(rim, rim - 0.25, radius);
       // Follow quickly up, slowly down: iron remembers.
-      const was = this.last[out];
+      // A shape that sank flat must not leave a number that is none behind it.
+      const was = Number.isFinite(this.last[out]) ? this.last[out] : 0;
       table[out] = up > was ? mix(was, up, 0.5) : mix(was, up, sink);
       if (this.blown < 4) {
         const on = smooth(0.1, 0.5, height),
           flat = 2.6 * this.stab(0.08 + (0.55 * radius) / rim, 3.2) * smooth(rim, rim - 0.25, radius),
-          round = 2.5 * this.stab(0.09 * (1 - height / tip), 1.3) * smooth(0.1, 0.24, radius);
+          round = 2.5 * this.stab(0.09 * (1 - height / max(tip, 0.3)), 1.3) * smooth(0.1, 0.24, radius);
         table[out] = max(table[out], this.burst * quiet * mix(flat, round, on));
       }
+      table[out] *= smoothed;
       table[out + 1] = max(radius, 0.05) * step;
       // After a windup the thread ends below the tip, or it would leave the top open.
       const thin = this.blown < Infinity ? smooth(0.03, 0.3, radius) : 1,
@@ -534,6 +554,14 @@ export class Liquid {
       table[out + 2] = act === 'drop' ? 0.85 * this.last[out + 2] : thread;
       // The poles of the ball have small cells, but no small spikes.
       table[out + 3] = mix(1, max(1, 0.8 / max(radius, 0.05)), this.fine * smooth(0.6, 0.85, height));
+      // No spike reaches further than there is room for (the shader makes each
+      // longer by the screw of the thread, its grain and the voices).
+      const long =
+        2.2 * table[out + 1] * min(9, table[out + 3]) * (1.2 + 0.4 * table[out + 2]);
+      const space = room(line, radius, height, table[k + 2], table[k + 3], rim) / long;
+      const cap = min(9, space);
+      this.cap[n] += (cap - this.cap[n]) * (cap < this.cap[n] ? 0.6 : 0.2);
+      table[out] = min(table[out], this.cap[n]);
     }
   }
 }

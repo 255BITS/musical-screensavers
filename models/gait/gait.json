@@ -1,0 +1,971 @@
+{
+ "name": "gait",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "count": 1024,
+ "z_dim": 16,
+ "hidden": 160,
+ "critic_hidden": 256,
+ "condition_dim": 10,
+ "out_dim": 32,
+ "pack": 4,
+ "power": 0.5,
+ "blend": 0.16,
+ "patterns_kept": 0.99681,
+ "steps": 11000,
+ "batch": 64,
+ "selected": 9900,
+ "block": [
+  32,
+  1,
+  33
+ ],
+ "torch": "2.15.0+cpu",
+ "numpy": "2.5.5",
+ "history": [
+  [
+   275,
+   0.37885
+  ],
+  [
+   550,
+   0.27436
+  ],
+  [
+   825,
+   0.27314
+  ],
+  [
+   1100,
+   0.26929
+  ],
+  [
+   1375,
+   0.24765
+  ],
+  [
+   1650,
+   0.23125
+  ],
+  [
+   1925,
+   0.23648
+  ],
+  [
+   2200,
+   0.24336
+  ],
+  [
+   2475,
+   0.24395
+  ],
+  [
+   2750,
+   0.25601
+  ],
+  [
+   3025,
+   0.23023
+  ],
+  [
+   3300,
+   0.2495
+  ],
+  [
+   3575,
+   0.24825
+  ],
+  [
+   3850,
+   0.23406
+  ],
+  [
+   4125,
+   0.23491
+  ],
+  [
+   4400,
+   0.22112
+  ],
+  [
+   4675,
+   0.22148
+  ],
+  [
+   4950,
+   0.22717
+  ],
+  [
+   5225,
+   0.22879
+  ],
+  [
+   5500,
+   0.25025
+  ],
+  [
+   5775,
+   0.22453
+  ],
+  [
+   6050,
+   0.22879
+  ],
+  [
+   6325,
+   0.23821
+  ],
+  [
+   6600,
+   0.21888
+  ],
+  [
+   6875,
+   0.22254
+  ],
+  [
+   7150,
+   0.22227
+  ],
+  [
+   7425,
+   0.22074
+  ],
+  [
+   7700,
+   0.22738
+  ],
+  [
+   7975,
+   0.22141
+  ],
+  [
+   8250,
+   0.22354
+  ],
+  [
+   8525,
+   0.21602
+  ],
+  [
+   8800,
+   0.22008
+  ],
+  [
+   9075,
+   0.21472
+  ],
+  [
+   9350,
+   0.21905
+  ],
+  [
+   9625,
+   0.22165
+  ],
+  [
+   9900,
+   0.21047
+  ],
+  [
+   10175,
+   0.25084
+  ],
+  [
+   10450,
+   0.21592
+  ],
+  [
+   10725,
+   0.21118
+  ],
+  [
+   11000,
+   0.21331
+  ]
+ ],
+ "split": 0,
+ "without": "",
+ "channels": [
+  "LH x",
+  "LH y",
+  "LH cannon",
+  "LH hoof",
+  "LF x",
+  "LF y",
+  "LF cannon",
+  "LF hoof",
+  "RH x",
+  "RH y",
+  "RH cannon",
+  "RH hoof",
+  "RF x",
+  "RF y",
+  "RF cannon",
+  "RF hoof",
+  "front rise",
+  "rear rise",
+  "front pitch",
+  "rear pitch",
+  "length",
+  "LF touchdown cos",
+  "LF touchdown sin",
+  "RH touchdown cos",
+  "RH touchdown sin",
+  "RF touchdown cos",
+  "RF touchdown sin",
+  "LH duty",
+  "LF duty",
+  "RH duty",
+  "RF duty",
+  "head x",
+  "head y"
+ ],
+ "cues": [
+  "walk",
+  "trot",
+  "tolt",
+  "canter",
+  "gallop",
+  "camel",
+  "cat",
+  "deer",
+  "dog",
+  "speed v/sqrt(g*withers height)"
+ ],
+ "gaits": [
+  "walk",
+  "trot",
+  "tolt",
+  "canter",
+  "gallop"
+ ],
+ "speeds": {
+  "walk": [
+   0.329,
+   0.457,
+   0.544
+  ],
+  "trot": [
+   0.786,
+   1.018,
+   1.231
+  ],
+  "tolt": [
+   0.753,
+   0.969,
+   1.285
+  ],
+  "canter": [
+   2.212,
+   2.212,
+   2.212
+  ],
+  "gallop": [
+   3.185,
+   3.573,
+   3.961
+  ]
+ },
+ "strides": {
+  "walk": 473,
+  "trot": 291,
+  "tolt": 174,
+  "canter": 1,
+  "gallop": 2
+ },
+ "horses": {
+  "held out": [
+   "F",
+   "K"
+  ],
+  "validation": [
+   "I",
+   "L"
+  ],
+  "train": [
+   "A",
+   "Annie G",
+   "B",
+   "Bouquet",
+   "C",
+   "E",
+   "G",
+   "H",
+   "J"
+  ]
+ },
+ "bones": {
+  "hind": {
+   "cannon": 0.285,
+   "pastern": 0.105,
+   "flat": 1.014
+  },
+  "fore": {
+   "cannon": 0.214,
+   "pastern": 0.116,
+   "flat": 0.775
+  }
+ },
+ "sources": [
+  {
+   "name": "Kinematic data of the Icelandic horse with induced lameness at walk, trot and tolt (Smit, Hernlund, Persson-Sjodin, Bjornsdottir, Gunnarsdottir, Gunnarsson, Holar University College, Serra Braganca; DataverseNL), sound horses led in hand",
+   "url": "https://doi.org/10.34894/PEWAK6",
+   "licence": "CC BY 4.0",
+   "changes": "Only the baseline, hand-led hind limb trials with segment timings. Inertial signals cut into whole strides, integrated to hoof paths and angles, scaled by an assumed 1.36 m withers height, resampled to 32 steps; accelerometers shifted 6 ms against the gyroscopes."
+  },
+  {
+   "name": "Eadweard Muybridge, Animal Locomotion (1887), plates 621, 626 and 631, scans of Wellcome Collection",
+   "url": "https://wellcomecollection.org/works/uwc8xuuu",
+   "more": [
+    "https://wellcomecollection.org/works/epbr3g53",
+    "https://wellcomecollection.org/works/uxzhbxup"
+   ],
+   "licence": "Public Domain Mark",
+   "changes": "Points marked by eye on each frame (training/gait/marks_*.py), turned into strides of the same form; canter and gallop only. The time of a stride is assumed, not on record."
+  },
+  {
+   "name": "Eadweard Muybridge, Animal Locomotion (1887), plates 683, 692, 709, 717, 718, 719, 736 and 737 (deer, elk, hound, cats, camels), scans of Wellcome Collection",
+   "url": "https://wellcomecollection.org/works/x2d3rmxc",
+   "more": [
+    "https://wellcomecollection.org/works/thtms2d8",
+    "https://wellcomecollection.org/works/kskuxjd5",
+    "https://wellcomecollection.org/works/an4bpesp",
+    "https://wellcomecollection.org/works/ku7faefm",
+    "https://wellcomecollection.org/works/m8hngk5j",
+    "https://wellcomecollection.org/works/e8396pf9",
+    "https://wellcomecollection.org/works/hzn6s3f4"
+   ],
+   "licence": "Public Domain Mark",
+   "changes": "Points marked by eye on each frame (training/gait/animal_marks.py), one smooth stride per plate (animals.py); left and right taken alike in walk and trot; planted paws made to move with the ground. Times of strides and withers heights are assumed, not on record."
+  }
+ ],
+ "holdout": {
+  "held out": {
+   "network": {
+    "score": 0.165199207125408,
+    "hoof x cm": 5.826354533433915,
+    "hoof y cm": 1.9501476958394053,
+    "cannon deg": 5.406107534669786,
+    "body rise cm": 0.9599231742322446,
+    "touchdown % stride": 1.8682990223579963,
+    "duty % stride": 1.9448531866073608,
+    "length %": 3.7187094688415527,
+    "variety": 0.4695339500904083,
+    "slip median %": 3.541352652781299,
+    "slip within 10 %": 90.60846560846561,
+    "backwards %": 0.0,
+    "walk score": 0.140720142383649,
+    "trot score": 0.21511639777357836
+   },
+   "gaussian": {
+    "score": 0.17354773796967168,
+    "hoof x cm": 5.778888493776322,
+    "hoof y cm": 1.8734395653009415,
+    "cannon deg": 5.5740136481493865,
+    "body rise cm": 1.0193337462842467,
+    "touchdown % stride": 2.006075618668694,
+    "duty % stride": 2.054385185241699,
+    "length %": 5.770141124725342,
+    "variety": 0.580959677696228,
+    "slip median %": 3.390663223162227,
+    "slip within 10 %": 88.75661375661376,
+    "backwards %": 0.0,
+    "walk score": 0.14833829278848965,
+    "trot score": 0.22111483387157643
+   },
+   "equation": {
+    "score": 0.2974044778144884,
+    "hoof x cm": 6.4563936591148385,
+    "hoof y cm": 2.1319402009248734,
+    "cannon deg": 8.928143245284698,
+    "body rise cm": 0.9993340261280537,
+    "touchdown % stride": 1.8634807174315766,
+    "duty % stride": 2.0230820178985596,
+    "length %": 5.616941452026367,
+    "variety": 2.884624450416595e-07,
+    "slip median %": 2.2165130286744272e-06,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0,
+    "walk score": 0.27656635926276574,
+    "trot score": 0.3381039281108218
+   },
+   "replay": {
+    "score": 0.2254148015137019,
+    "hoof x cm": 6.825075715780258,
+    "hoof y cm": 2.252790182828903,
+    "cannon deg": 6.585496789223398,
+    "body rise cm": 1.0758783221244814,
+    "touchdown % stride": 2.318631610564142,
+    "duty % stride": 2.4685583114624023,
+    "length %": 6.26460075378418,
+    "variety": 0.3569057285785675,
+    "slip median %": 1.8025752789109672,
+    "slip within 10 %": 94.04761904761905,
+    "backwards %": 0.0,
+    "walk score": 0.2003930857164883,
+    "trot score": 0.2811566445401933
+   }
+  },
+  "validation": {
+   "network": {
+    "score": 0.1918464888987367,
+    "hoof x cm": 6.786417096853256,
+    "hoof y cm": 2.5311728715896606,
+    "cannon deg": 6.226535770506555,
+    "body rise cm": 1.003885168582201,
+    "touchdown % stride": 2.2316175553622464,
+    "duty % stride": 2.3410110473632812,
+    "length %": 8.266709327697754,
+    "variety": 0.434055358171463,
+    "slip median %": 3.313566846531085,
+    "slip within 10 %": 90.47619047619048,
+    "backwards %": 0.0
+   },
+   "gaussian": {
+    "score": 0.19904428892616358,
+    "hoof x cm": 6.9302712976932535,
+    "hoof y cm": 2.5297915190458298,
+    "cannon deg": 6.45851119283499,
+    "body rise cm": 1.0401323102414608,
+    "touchdown % stride": 2.4771614045781827,
+    "duty % stride": 2.532444953918457,
+    "length %": 7.192129611968994,
+    "variety": 0.551541268825531,
+    "slip median %": 3.2236877191377578,
+    "slip within 10 %": 87.3015873015873,
+    "backwards %": 0.0
+   },
+   "equation": {
+    "score": 0.32300744550888244,
+    "hoof x cm": 7.911372065544128,
+    "hoof y cm": 2.647055000066757,
+    "cannon deg": 8.998110849368661,
+    "body rise cm": 0.9916816167533399,
+    "touchdown % stride": 2.6040591177574934,
+    "duty % stride": 3.1315863132476807,
+    "length %": 7.160397529602051,
+    "variety": 2.7375759259484767e-07,
+    "slip median %": 2.310791019644043e-06,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0
+   },
+   "replay": {
+    "score": 0.2685769997802523,
+    "hoof x cm": 8.124482363462448,
+    "hoof y cm": 2.749434679746628,
+    "cannon deg": 7.52334067264774,
+    "body rise cm": 1.1765660792589188,
+    "touchdown % stride": 3.1414006220347637,
+    "duty % stride": 3.1611695289611816,
+    "length %": 8.0026273727417,
+    "variety": 0.3267347812652588,
+    "slip median %": 2.055912097342855,
+    "slip within 10 %": 90.87301587301587,
+    "backwards %": 0.0
+   }
+  },
+  "canter and gallop fit": {
+   "network": {
+    "score": 0.01852154696730307,
+    "hoof x cm": 1.196255658287555,
+    "hoof y cm": 0.317394599551335,
+    "cannon deg": 0.7842724693827473,
+    "body rise cm": 0.0947428384097293,
+    "touchdown % stride": 0.14325827360153198,
+    "duty % stride": 0.09879259020090103,
+    "length %": 0.12742480635643005,
+    "variety": 0.02206975407898426,
+    "slip median %": 4.95705918124777,
+    "slip within 10 %": 58.333333333333336,
+    "backwards %": 0.0
+   },
+   "gaussian": {
+    "score": 0.23333501217421093,
+    "hoof x cm": 15.520949028432371,
+    "hoof y cm": 4.911897107958794,
+    "cannon deg": 10.891159249540227,
+    "body rise cm": 1.7023209063336253,
+    "touchdown % stride": 1.6088003085719214,
+    "duty % stride": 2.8631174564361572,
+    "length %": 7.379039287567139,
+    "variety": 0.6974742412567139,
+    "slip median %": 3.1913329470935836,
+    "slip within 10 %": 75.0,
+    "backwards %": 0.0
+   },
+   "equation": {
+    "score": 0.5081739357421147,
+    "hoof x cm": 32.21039056777954,
+    "hoof y cm": 12.345807701349258,
+    "cannon deg": 13.488657139007627,
+    "body rise cm": 2.7225552033632994,
+    "touchdown % stride": 1.4814815587467618,
+    "duty % stride": 2.6388893127441406,
+    "length %": 6.8673014640808105,
+    "variety": 4.922973744214687e-07,
+    "slip median %": 7.008114977224977e-07,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0
+   },
+   "replay": {
+    "score": 0.11099879596839846,
+    "hoof x cm": 13.108834736049177,
+    "hoof y cm": 4.149309201166034,
+    "cannon deg": 9.198525675089762,
+    "body rise cm": 1.4377173269167542,
+    "touchdown % stride": 1.3568878173828125,
+    "duty % stride": 2.4189815521240234,
+    "length %": 6.295029163360596,
+    "variety": 0.5400738716125488,
+    "slip median %": 3.735643256890908,
+    "slip within 10 %": 58.333333333333336,
+    "backwards %": 0.0
+   }
+  },
+  "animals fit": {
+   "camel walk 736": {
+    "score": 0.1584841190391267,
+    "hoof x cm": 19.947083219885826,
+    "hoof y cm": 2.8561445698142047,
+    "cannon deg": 10.562943900485372,
+    "body rise cm": 1.7050063610076902,
+    "touchdown % stride": 2.050282557805379,
+    "duty % stride": 3.838984727859497,
+    "length %": 10.130130767822266,
+    "slip median %": 2.791414455519309,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0,
+    "closest draw paw cm": 1.6308278497308493,
+    "closest draw head cm": 2.891772296279669
+   },
+   "camel walk 737": {
+    "score": 0.19509718373934531,
+    "hoof x cm": 24.336903542280197,
+    "hoof y cm": 3.455998115241527,
+    "cannon deg": 13.0163709022424,
+    "body rise cm": 2.0678985957056284,
+    "touchdown % stride": 2.992681662241618,
+    "duty % stride": 4.795503616333008,
+    "length %": 14.62552547454834,
+    "slip median %": 2.9237771454282804,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0,
+    "closest draw paw cm": 2.12019513361156,
+    "closest draw head cm": 2.895162682980299
+   },
+   "cat walk 717": {
+    "score": 0.019499472736971862,
+    "hoof x cm": 0.19776951521635056,
+    "hoof y cm": 0.05492421332746744,
+    "cannon deg": 0.7480091274492985,
+    "body rise cm": 0.02522495051380247,
+    "touchdown % stride": 0.1927586893240611,
+    "duty % stride": 0.14811605215072632,
+    "length %": 1.4634132385253906,
+    "slip median %": 5.896118310816973,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0,
+    "closest draw paw cm": 0.12727052671834826,
+    "closest draw head cm": 0.17010846640914679
+   },
+   "cat trot 718": {
+    "score": 0.02166941300449149,
+    "hoof x cm": 0.24183273781090975,
+    "hoof y cm": 0.05693711573258042,
+    "cannon deg": 1.0549222904216462,
+    "body rise cm": 0.014045716670807451,
+    "touchdown % stride": 0.13094010452429455,
+    "duty % stride": 0.12771040201187134,
+    "length %": 0.4684031009674072,
+    "slip median %": 1.6086585575545376,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0,
+    "closest draw paw cm": 0.08304868824779987,
+    "closest draw head cm": 0.1435504062101245
+   },
+   "deer trot 692": {
+    "score": 0.040714262142069566,
+    "hoof x cm": 2.0016252202913165,
+    "hoof y cm": 0.8621870307251811,
+    "cannon deg": 1.590746041775798,
+    "body rise cm": 0.17848905001301318,
+    "touchdown % stride": 0.28461928789814317,
+    "duty % stride": 0.4726678133010864,
+    "length %": 3.5678207874298096,
+    "slip median %": 8.100160555705639,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0,
+    "closest draw paw cm": 0.8459215867333114,
+    "closest draw head cm": 0.6165038445033133
+   },
+   "cat gallop 719": {
+    "score": 0.030259190887656995,
+    "hoof x cm": 0.3363568102940917,
+    "hoof y cm": 0.08114053052850068,
+    "cannon deg": 1.267652694268219,
+    "body rise cm": 0.02537579566705972,
+    "touchdown % stride": 0.16554271181424457,
+    "duty % stride": 0.26141107082366943,
+    "length %": 0.2876758575439453,
+    "slip median %": 1.1763246222474377,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0,
+    "closest draw paw cm": 0.20380073692649603,
+    "closest draw head cm": 0.21134056150913239
+   },
+   "deer gallop 683": {
+    "score": 0.02974552383329989,
+    "hoof x cm": 0.7866302970796824,
+    "hoof y cm": 0.29783464735373855,
+    "cannon deg": 1.0111287182891113,
+    "body rise cm": 0.15321531216613948,
+    "touchdown % stride": 0.10805924733479817,
+    "duty % stride": 0.2230823040008545,
+    "length %": 0.4181802272796631,
+    "slip median %": 2.1211943881246587,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0,
+    "closest draw paw cm": 0.41326969396322966,
+    "closest draw head cm": 0.7320521213114262
+   },
+   "dog gallop 709": {
+    "score": 0.065768983063473,
+    "hoof x cm": 1.4459074065089226,
+    "hoof y cm": 0.5914854444563389,
+    "cannon deg": 2.1017162288441544,
+    "body rise cm": 0.16757122986018658,
+    "touchdown % stride": 0.16390432914098102,
+    "duty % stride": 0.7938705682754517,
+    "length %": 0.3337442874908447,
+    "slip median %": 4.069400919140476,
+    "slip within 10 %": 100.0,
+    "backwards %": 0.0,
+    "closest draw paw cm": 0.9797136522829533,
+    "closest draw head cm": 0.26436938904225826
+   }
+  },
+  "recording slip": {
+   "slip median %": 1.9618969990702617,
+   "slip within 10 %": 94.17989417989418
+  }
+ },
+ "animals": {
+  "camel": {
+   "reach": 0.8973,
+   "gaits": {
+    "walk": {
+     "speeds": [
+      0.406,
+      0.312
+     ],
+     "height m": 1.9,
+     "plates": [
+      "736",
+      "737"
+     ],
+     "bones": {
+      "hind": {
+       "cannon": 0.264,
+       "pastern": 0.094,
+       "flat": 0.464
+      },
+      "fore": {
+       "cannon": 0.263,
+       "pastern": 0.103,
+       "flat": 0.37
+      }
+     },
+     "shape": {
+      "trunk": 1.089,
+      "croup": 1.001,
+      "back x": 0.531,
+      "back y": 1.204,
+      "hock": 0.182,
+      "knee": 0.159
+     }
+    }
+   }
+  },
+  "cat": {
+   "reach": 1.4814,
+   "gaits": {
+    "walk": {
+     "speeds": [
+      0.448
+     ],
+     "height m": 0.25,
+     "plates": [
+      "717"
+     ],
+     "bones": {
+      "hind": {
+       "cannon": 0.264,
+       "pastern": 0.119,
+       "flat": 1.207
+      },
+      "fore": {
+       "cannon": 0.274,
+       "pastern": 0.116,
+       "flat": 1.298
+      }
+     },
+     "shape": {
+      "trunk": 1.264,
+      "croup": 0.874,
+      "back x": 0.578,
+      "back y": 1.054,
+      "hock": 0.245,
+      "knee": 0.216
+     }
+    },
+    "trot": {
+     "speeds": [
+      1.126
+     ],
+     "height m": 0.25,
+     "plates": [
+      "718"
+     ],
+     "bones": {
+      "hind": {
+       "cannon": 0.28,
+       "pastern": 0.128,
+       "flat": 1.321
+      },
+      "fore": {
+       "cannon": 0.205,
+       "pastern": 0.088,
+       "flat": 1.171
+      }
+     },
+     "shape": {
+      "trunk": 1.492,
+      "croup": 0.814,
+      "back x": 0.712,
+      "back y": 1.014,
+      "hock": 0.237,
+      "knee": 0.229
+     }
+    },
+    "gallop": {
+     "speeds": [
+      1.64
+     ],
+     "height m": 0.25,
+     "plates": [
+      "719"
+     ],
+     "bones": {
+      "hind": {
+       "cannon": 0.329,
+       "pastern": 0.139,
+       "flat": 1.271
+      },
+      "fore": {
+       "cannon": 0.188,
+       "pastern": 0.14,
+       "flat": 1.395
+      }
+     },
+     "shape": {
+      "trunk": 1.136,
+      "croup": 1.102,
+      "back x": 0.568,
+      "back y": 1.061,
+      "hock": 0.28,
+      "knee": 0.159
+     }
+    }
+   }
+  },
+  "deer": {
+   "reach": 1.1344,
+   "gaits": {
+    "trot": {
+     "speeds": [
+      0.503
+     ],
+     "height m": 1.45,
+     "plates": [
+      "692"
+     ],
+     "bones": {
+      "hind": {
+       "cannon": 0.235,
+       "pastern": 0.12,
+       "flat": 0.245
+      },
+      "fore": {
+       "cannon": 0.259,
+       "pastern": 0.134,
+       "flat": 0.449
+      }
+     },
+     "shape": {
+      "trunk": 0.895,
+      "croup": 0.87,
+      "back x": 0.448,
+      "back y": 0.94,
+      "hock": 0.281,
+      "knee": 0.29
+     }
+    },
+    "gallop": {
+     "speeds": [
+      1.822
+     ],
+     "height m": 0.9,
+     "plates": [
+      "683"
+     ],
+     "bones": {
+      "hind": {
+       "cannon": 0.336,
+       "pastern": 0.09,
+       "flat": 0.47
+      },
+      "fore": {
+       "cannon": 0.353,
+       "pastern": 0.091,
+       "flat": 0.78
+      }
+     },
+     "shape": {
+      "trunk": 0.869,
+      "croup": 1.103,
+      "back x": 0.455,
+      "back y": 1.07,
+      "hock": 0.443,
+      "knee": 0.407
+     }
+    }
+   }
+  },
+  "dog": {
+   "reach": 3.6987,
+   "gaits": {
+    "gallop": {
+     "speeds": [
+      5.41
+     ],
+     "height m": 0.68,
+     "plates": [
+      "709"
+     ],
+     "bones": {
+      "hind": {
+       "cannon": 0.273,
+       "pastern": 0.099,
+       "flat": 0.814
+      },
+      "fore": {
+       "cannon": 0.283,
+       "pastern": 0.098,
+       "flat": 1.404
+      }
+     },
+     "shape": {
+      "trunk": 0.981,
+      "croup": 1.032,
+      "back x": 0.427,
+      "back y": 1.044,
+      "hock": 0.356,
+      "knee": 0.424
+     }
+    }
+   }
+  }
+ },
+ "kinds": [
+  "camel",
+  "cat",
+  "deer",
+  "dog"
+ ],
+ "standins": {
+  "fox": {
+   "walk": [
+    "cat",
+    "walk"
+   ],
+   "trot": [
+    "cat",
+    "trot"
+   ],
+   "gallop": [
+    "cat",
+    "gallop"
+   ]
+  },
+  "deer": {
+   "walk": [
+    "horse",
+    "walk"
+   ]
+  },
+  "dog": {
+   "walk": [
+    "cat",
+    "walk"
+   ],
+   "trot": [
+    "cat",
+    "trot"
+   ]
+  }
+ },
+ "reference": {
+  "row": 3,
+  "cue": [
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.4432716965675354
+  ],
+  "codes": [
+   1.0747089385986328,
+   0.5407454967498779,
+   0.05636356770992279,
+   0.2645982801914215,
+   0.45719021558761597,
+   -0.47770023345947266,
+   0.17873592674732208,
+   -0.1522233933210373,
+   0.4332255721092224,
+   -0.15512050688266754,
+   0.1977635622024536,
+   -0.5677040815353394,
+   0.3377564251422882,
+   0.0209210105240345,
+   0.457414835691452,
+   0.16414232552051544,
+   -0.6855443716049194,
+   0.3401942849159241,
+   -0.032466109842061996,
+   -0.006724502891302109,
+   -0.040888622403144836,
+   0.08810929954051971,
+   0.037535253912210464,
+   -0.04204743728041649,
+   -0.16490530967712402,
+   0.08469198644161224,
+   0.29725366830825806,
+   -0.511995255947113,
+   -0.19300374388694763,
+   -0.1454957276582718,
+   0.1842435747385025,
+   0.04339328408241272
+  ]
+ },
+ "sha256": "9833a3629af864cd28ea4966aadb4d3a2aaef51736fa6c6f0ea660a0a8dc2469"
+}

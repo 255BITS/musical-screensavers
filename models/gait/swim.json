@@ -1,0 +1,393 @@
+{
+ "name": "swim",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "count": 512,
+ "z_dim": 16,
+ "hidden": 64,
+ "critic_hidden": 256,
+ "condition_dim": 5,
+ "out_dim": 8,
+ "pack": 4,
+ "power": 0.5,
+ "blend": 0.16,
+ "patterns_kept": 0.95766,
+ "steps": 6000,
+ "batch": 64,
+ "selected": 2400,
+ "block": [
+  16,
+  1,
+  26
+ ],
+ "torch": "2.15.0+cpu",
+ "numpy": "2.5.5",
+ "history": [
+  [
+   150,
+   0.56897
+  ],
+  [
+   300,
+   0.41125
+  ],
+  [
+   450,
+   0.48905
+  ],
+  [
+   600,
+   0.55604
+  ],
+  [
+   750,
+   0.4973
+  ],
+  [
+   900,
+   0.48405
+  ],
+  [
+   1050,
+   0.43085
+  ],
+  [
+   1200,
+   0.42178
+  ],
+  [
+   1350,
+   0.41436
+  ],
+  [
+   1500,
+   0.4189
+  ],
+  [
+   1650,
+   0.44196
+  ],
+  [
+   1800,
+   0.40727
+  ],
+  [
+   1950,
+   0.43631
+  ],
+  [
+   2100,
+   0.41991
+  ],
+  [
+   2250,
+   0.40091
+  ],
+  [
+   2400,
+   0.38101
+  ],
+  [
+   2550,
+   0.43541
+  ],
+  [
+   2700,
+   0.40942
+  ],
+  [
+   2850,
+   0.39522
+  ],
+  [
+   3000,
+   0.42224
+  ],
+  [
+   3150,
+   0.38786
+  ],
+  [
+   3300,
+   0.40452
+  ],
+  [
+   3450,
+   0.43145
+  ],
+  [
+   3600,
+   0.39346
+  ],
+  [
+   3750,
+   0.40872
+  ],
+  [
+   3900,
+   0.39659
+  ],
+  [
+   4050,
+   0.40549
+  ],
+  [
+   4200,
+   0.38373
+  ],
+  [
+   4350,
+   0.40368
+  ],
+  [
+   4500,
+   0.41378
+  ],
+  [
+   4650,
+   0.42894
+  ],
+  [
+   4800,
+   0.38967
+  ],
+  [
+   4950,
+   0.40129
+  ],
+  [
+   5100,
+   0.40284
+  ],
+  [
+   5250,
+   0.43049
+  ],
+  [
+   5400,
+   0.40515
+  ],
+  [
+   5550,
+   0.39616
+  ],
+  [
+   5700,
+   0.39927
+  ],
+  [
+   5850,
+   0.40454
+  ],
+  [
+   6000,
+   0.40218
+  ]
+ ],
+ "split": 0,
+ "channels": [
+  "y at 0.000 of the body",
+  "y at 0.042 of the body",
+  "y at 0.083 of the body",
+  "y at 0.125 of the body",
+  "y at 0.167 of the body",
+  "y at 0.208 of the body",
+  "y at 0.250 of the body",
+  "y at 0.292 of the body",
+  "y at 0.333 of the body",
+  "y at 0.375 of the body",
+  "y at 0.417 of the body",
+  "y at 0.458 of the body",
+  "y at 0.500 of the body",
+  "y at 0.542 of the body",
+  "y at 0.583 of the body",
+  "y at 0.625 of the body",
+  "y at 0.667 of the body",
+  "y at 0.708 of the body",
+  "y at 0.750 of the body",
+  "y at 0.792 of the body",
+  "y at 0.833 of the body",
+  "y at 0.875 of the body",
+  "y at 0.917 of the body",
+  "y at 0.958 of the body",
+  "y at 1.000 of the body",
+  "length per beat"
+ ],
+ "cues": [
+  "Anguilliform",
+  "Sub-carangiform",
+  "Carangiform",
+  "Thunniform",
+  "speed body lengths/s"
+ ],
+ "modes": [
+  "Anguilliform",
+  "Sub-carangiform",
+  "Carangiform",
+  "Thunniform"
+ ],
+ "speeds": {
+  "Anguilliform": [
+   0.284,
+   2.635,
+   12.586
+  ],
+  "Sub-carangiform": [
+   0.638,
+   2.414,
+   14.589
+  ],
+  "Carangiform": [
+   1.168,
+   2.194,
+   4.998
+  ],
+  "Thunniform": [
+   1.265,
+   1.589,
+   1.971
+  ]
+ },
+ "strides": {
+  "Anguilliform": 25,
+  "Sub-carangiform": 54,
+  "Carangiform": 9,
+  "Thunniform": 10
+ },
+ "species": {
+  "held out": [
+   "Chaetodipterus_faber",
+   "Decapterus_macarellus",
+   "Esox_lucius",
+   "Leiostomus_xanthurus",
+   "Lepisosteus_platyrhincus",
+   "Lepomis_macrochirus",
+   "Noturus_insignis",
+   "Protopterus_annectens"
+  ],
+  "validation": [
+   "Catostomus_commersonii",
+   "Chitala_ornata",
+   "Danio_rerio",
+   "Devario_aequipinnatus",
+   "Haemulon_aurolineatum",
+   "Salmo_trutta",
+   "Scomber_scombrus",
+   "Scyliorhinus_retifer"
+  ],
+  "train": 30
+ },
+ "sources": [
+  {
+   "name": "Di Santo, Goerig, Wainwright, Akanyeti, Liao, Castro-Santos & Lauder, fish midline kinematics",
+   "url": "https://doi.org/10.5061/dryad.bg79cnp9x",
+   "licence": "CC0 1.0",
+   "changes": "One beat per clip resampled to 16 phases and 25 points, the mean posture taken out, phase 0 at the tail tip's furthest reach to one side."
+  }
+ ],
+ "holdout": {
+  "held out": {
+   "network": {
+    "score": 0.3163923968833813,
+    "midline % of body": 1.1787781715393066,
+    "tail amplitude %": 11.833592128305447,
+    "wave lag beats": 0.09768918312551081,
+    "length %": 20.680009841918945,
+    "variety": 0.7543847560882568,
+    "wave head to tail %": 100.0
+   },
+   "gaussian": {
+    "score": 0.342042641193933,
+    "midline % of body": 1.3508143424987793,
+    "tail amplitude %": 18.639992790720495,
+    "wave lag beats": 0.10558366175823394,
+    "length %": 26.19739532470703,
+    "variety": 1.1058199405670166,
+    "wave head to tail %": 100.0
+   },
+   "equation": {
+    "score": 0.5189121308392457,
+    "midline % of body": 1.3861675262451172,
+    "tail amplitude %": 16.91979938969604,
+    "wave lag beats": 0.09868993424486819,
+    "length %": 20.882347106933594,
+    "variety": 2.783398258543457e-07,
+    "wave head to tail %": 100.0
+   },
+   "replay": {
+    "score": 0.3485176728453284,
+    "midline % of body": 1.2954552173614502,
+    "tail amplitude %": 13.08303473866731,
+    "wave lag beats": 0.10087227814452301,
+    "length %": 23.429492950439453,
+    "variety": 0.7494012713432312,
+    "wave head to tail %": 100.0
+   }
+  },
+  "validation": {
+   "network": {
+    "score": 0.3863680846362837,
+    "midline % of body": 1.4588757753372192,
+    "tail amplitude %": 17.7123010896846,
+    "wave lag beats": 0.10413421695978721,
+    "length %": 15.413803100585938,
+    "variety": 0.45691654086112976,
+    "wave head to tail %": 100.0
+   },
+   "gaussian": {
+    "score": 0.4131037063532851,
+    "midline % of body": 1.639455795288086,
+    "tail amplitude %": 16.47381689560234,
+    "wave lag beats": 0.11526935462899662,
+    "length %": 19.02734375,
+    "variety": 0.6828781962394714,
+    "wave head to tail %": 100.0
+   },
+   "equation": {
+    "score": 0.5658444064463216,
+    "midline % of body": 1.6377284526824951,
+    "tail amplitude %": 15.226488887426132,
+    "wave lag beats": 0.10723251534802007,
+    "length %": 21.12082290649414,
+    "variety": 1.8987874739195831e-07,
+    "wave head to tail %": 100.0
+   },
+   "replay": {
+    "score": 0.45017003570809877,
+    "midline % of body": 1.5723916292190552,
+    "tail amplitude %": 18.99402960023725,
+    "wave lag beats": 0.11093387110452013,
+    "length %": 15.871387481689453,
+    "variety": 0.4915921688079834,
+    "wave head to tail %": 100.0
+   }
+  },
+  "recording": {
+   "wave head to tail %": 99.33333333333333
+  }
+ },
+ "reference": {
+  "row": 3,
+  "cue": [
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   1.3283019065856934
+  ],
+  "codes": [
+   0.6995954513549805,
+   -1.9764275550842285,
+   0.1692945957183838,
+   -0.11141420155763626,
+   -0.33189380168914795,
+   -0.4459631145000458,
+   -0.4292958080768585,
+   0.2771492600440979
+  ]
+ },
+ "sha256": "1cde0e03d209f6b5ac17c46d57a2b6d50813c1bb36ad9581d06f06ba9d2dd491"
+}

@@ -599,17 +599,12 @@ uniform vec4 swing;
 varying vec2 st;
 varying float rope,season,changing;
 uniform int side;
-float limb(vec2 p,vec2 a,vec2 b,float r,float s){
-  vec2 d=b-a;
-  float t=sat(dot(p-a,d)/dot(d,d));
-  return length(p-a-d*t)-mix(r,s,t);
-}
 void main(){
   // One unit is an eighth of the height of the tree, the seat is at the origin.
   vec2 p=st+vec2(0.,rope);
   float px=fwidth(p.x)*.8;
   float cold=share(0,side,changing);
-  vec3 low=of(LOW,side,changing),glow=of(DISC,side,changing);
+  vec3 low=of(LOW,side,changing);
   vec3 c=mix(vec3(.05,.03,.02),vec3(.03,.035,.06),cold)+low*.05;
   float a=0.;
   float line=min(abs(p.x-.2),abs(p.x+.2));
@@ -620,19 +615,56 @@ void main(){
   float s=cold*(1.-smoothstep(0.,px,snow));
   c=mix(c,vec3(.75,.86,1.1),s);
   a=max(a,s);
-  float child=(season>.5&&season<2.5)?1.-bell((changing-.5)*4.)*step(.0001,changing*(1.-changing)):0.;
-  if(child>0.){
+  gl_FragColor=store(c,a);
+}
+`;
+// The child has a plate of her own, so that she can leave the swing. p is as
+// there: eighths of the tree, the seat at the origin.
+const childVertex = `
+${head}${place}
+uniform vec4 kid; // x from the trunk, height, turn, mirrored
+varying vec2 st;
+void main(){
+  when(kid.xy);
+  st=vec2(position.x*1.7,position.y*2.4+.6);
+  vec2 v=turn(kid.z)*(st*vec2(kid.w,1.))*.125+kid.xy;
+  if(side==1)v.y=-v.y;
+  gl_Position=inFrame(vec3(v,.56));
+}
+`;
+const childFragment = `
+${head}${store}
+uniform vec4 swing;
+uniform float diving; // 0 sitting, 1 stretched out head first
+varying vec2 st;
+varying float season,changing;
+uniform int side;
+float limb(vec2 p,vec2 a,vec2 b,float r,float s){
+  vec2 d=b-a;
+  float t=sat(dot(p-a,d)/dot(d,d));
+  return length(p-a-d*t)-mix(r,s,t);
+}
+void main(){
+  vec2 p=st;
+  float px=fwidth(p.x)*.8;
+  vec3 low=of(LOW,side,changing),glow=of(DISC,side,changing);
+  vec3 c=vec3(0.);
+  float a=0.;
+  {
     float kick=.5+.5*sin(swing.w*5.);
     p.x*=.96;
-    float skin=min(length((p-vec2(-.04,1.02))*vec2(1.06,1.))-.155,limb(p,vec2(-.05,.72),vec2(.19,.62),.045,.035));
-    vec2 knee=vec2(.36,.1+.1*kick);
-    vec2 foot=knee+mix(vec2(-.1,-.36),vec2(.36,-.06),kick);
-    skin=min(skin,min(limb(p,vec2(.1,.09),knee,.075,.055),limb(p,knee,foot,.052,.036)));
+    // In the air she is one long line: arms past her head, legs together behind.
+    float skin=min(length((p-vec2(-.04,1.02))*vec2(1.06,1.))-.155,
+      limb(p,mix(vec2(-.05,.72),vec2(-.09,.8),diving),mix(vec2(.19,.62),vec2(-.04,1.52),diving),.045,.035));
+    skin=min(skin,mix(9.,limb(p,vec2(.05,.8),vec2(.01,1.5),.045,.035),step(.01,diving)));
+    vec2 knee=mix(vec2(.36,.1+.1*kick),vec2(.01,-.12),diving);
+    vec2 foot=knee+mix(mix(vec2(-.1,-.36),vec2(.36,-.06),kick),vec2(-.03,-.42),diving);
+    skin=min(skin,min(limb(p,mix(vec2(.1,.09),vec2(0.,.3),diving),knee,.075,.055),limb(p,knee,foot,.052,.036)));
     float shoe=limb(p,foot,foot+vec2(.09,.03+.06*kick),.05,.035);
-    float hair=min(length(p-vec2(-.08,1.07))-.165,limb(p,vec2(-.18,1.02),vec2(-.42+.5*swing.w,.78+.1*kick),.085,.03));
+    float hair=min(length(p-vec2(-.08,1.07))-.165,limb(p,vec2(-.18,1.02),mix(vec2(-.42+.5*swing.w,.78+.1*kick),vec2(-.22,.56),diving),.085,.03));
     hair=max(hair,-(length(p-vec2(.06,.98))-.13));
     float dress=limb(p,vec2(-.03,.76),vec2(-.02,.42),.085,.13);
-    dress=min(dress,max(limb(p,vec2(-.02,.3),vec2(.14,.12),.16,.15),-.02-p.y));
+    dress=min(dress,max(limb(p,vec2(-.02,.3),mix(vec2(.14,.12),vec2(-.01,.1),diving),mix(.16,.11,diving),.15),-.02-p.y));
     float warm=share(2,side,changing)+share(3,side,changing);
     vec3 cloth=mix(vec3(.04,.12,.6),vec3(.85,.03,.03),warm);
     vec3 who=vec3(.5,.27,.17);
@@ -642,8 +674,8 @@ void main(){
     t=1.-smoothstep(0.,px,shoe);who=mix(who,vec3(.5,.04,.05),t);near=max(near,t);
     float rim=max(bell(60.*(dress+.02))*step(dress,0.),bell(70.*(skin+.012))*step(skin,0.));
     who+=glow*.17*rim;
-    c=mix(c,who*(.55+.25*low),near*child);
-    a=max(a,near*child);
+    c=who*(.55+.25*low);
+    a=near;
   }
   gl_FragColor=store(c,a);
 }
@@ -680,6 +712,9 @@ export function* portrait(w, rng, shape) {
   const grass = blades(rng);
   const seat = hangSwing(tree);
   u.swing = uniform(new T.Vector4(seat.x, seat.y, seat.z, 0));
+  // Where the child is: across, height, turn, mirrored. solstice-life moves her.
+  u.diving = uniform(0);
+  u.kid = uniform(new T.Vector4(seat.x, 0.105, 0, 1));
   const plate = new T.PlaneGeometry(1, 1);
   scenes.forEach((scene, i) => {
     const own = { ...u, side: uniform(i) };
@@ -687,6 +722,7 @@ export function* portrait(w, rng, shape) {
     scene.add(noCull(quads, shader(own, leafVertex, leafFragment, { ...blend, side: T.DoubleSide }), 2));
     scene.add(noCull(grass, shader(own, grassVertex, grassFragment, { side: T.DoubleSide }), 1));
     scene.add(noCull(plate, shader(own, swingVertex, swingFragment, blend), 3));
+    scene.add(noCull(plate, shader(own, childVertex, childFragment, { ...blend, side: T.DoubleSide }), 4));
   });
   w.offstage = scenes;
   const clear = new T.Color();

@@ -1,3 +1,5 @@
+import { heavens } from './sky.js';
+
 // The light of the orrery. The same machine is drawn at several sizes, each one
 // standing on a planet of the next larger. Everything is lit where it stands:
 // by the lamp in the middle of its own machine, and by the sun of the larger one.
@@ -10,8 +12,12 @@ uniform vec4 cue;
 uniform float again;
 // How far the arms stand up before a moment, and how dark it is round them.
 uniform float raise,dusk;
-// The size of the planets of the great machine that ours stands on.
-uniform float outer;
+// The great machine that ours stands on keeps its own pose, and how far and which way
+// it has slid out of the picture.
+uniform float armsFar[9],raiseFar;
+uniform vec3 drop;
+uniform vec4 globesFar[9];
+uniform float posts[8],postsFar[8],reach[8],reachFar[8];
 float front(float r){float a=r-cue.x,b=a+2.6;return .8*(exp(-.6*a*a)+again*exp(-.9*b*b));}
 const float HIGH=2.1;
 float hash31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
@@ -69,7 +75,7 @@ vec3 haze(vec3 c,vec3 at){
   vec3 d=at-cameraPosition;
   float far=length(d)/scope.x;
   float thick=1.-exp(-pow(far/52.,1.9));
-  vec3 to=normalize(levels[0].xyz-cameraPosition);
+  vec3 to=normalize(levels[0].xyz-drop-cameraPosition);
   float near=pow(sat(.5+.5*dot(d,to)/length(d)),3.);
   vec3 air=mix(vec3(.012,.015,.045),mix(vec3(.03,.035,.075),dye[1]*.09,.4),near);
   c=mix(c,air,thick);
@@ -80,6 +86,31 @@ vec3 haze(vec3 c,vec3 at){
 `;
 
 export const heavensGLSL = /* glsl */ `
+`;
+
+// The sky of the orrery.
+export const nightGLSL = /* glsl */ `
+${heavens}
+vec3 night(vec3 ray){
+  vec4 veil=fieldAt(neuralA,field1,16,ray.xz*2.6/(1.2+abs(ray.y))+salt);
+  // Stars, and a long bright cloud behind them. It is made in space, not on a map,
+  // so it has no seam.
+  vec2 uv=vec2(atan(ray.x,-ray.z),asin(ray.y));
+  float stars=pinpoints(uv*64.,.12)+pinpoints(uv*137.,.094)*.61;
+  float across=dot(ray,normalize(vec3(.42,.8,-.43)))-.24;
+  float cloud=fbm3(ray*2.7+salt),knot=fbm3(ray*vec3(6.,8.,6.)-salt+cloud*3.);
+  float band=bell(across*2.6)*smoothstep(.3,.62,cloud);
+  vec3 c=mix(vec3(.5,.74,1.),vec3(1.,.79,.51),knot)*stars*(1.15+.4*scope.y);
+  vec3 glow=mix(mix(vec3(.05,.1,.3),dye[0]*.35,.4),mix(dye[1],vec3(1.,.5,.62),.5)*.42,smoothstep(.38,.62,knot));
+  c+=glow*(band*(.08+.72*knot*knot)+.13*cloud*cloud);
+  c+=mix(vec3(.002,.007,.024),vec3(.011,.007,.026),.5+.3*veil.x)*(.5+.8*bell(1.6*ray.y));
+  // The light of the larger sun in the dust between the worlds.
+  vec3 to=normalize(levels[0].xyz-drop+vec3(0.,HIGH,0.)*levels[0].w-cameraPosition);
+  float near=sat(.5+.5*dot(ray,to));
+  c+=vec3(1.,.5,.2)*.05*pow(near,26.)+dye[1]*.014*pow(near,5.);
+  if(dusk>0.)c*=1.-.6*dusk;
+  return c;
+}
 `;
 
 // The planets: 0 Mercury to 7 Neptune, 8 the moon. The third one is a world with

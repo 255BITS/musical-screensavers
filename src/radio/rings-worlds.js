@@ -38,6 +38,14 @@ export function planets(w, count, code) {
     float pigment=.62*noise(vec2(salt,curl*23.+.8*cloud))+.22*cloud+.18*noise(vec2(curl*71.,salt))+.14*(1.-h*h);
     pigment+=.07*own*mass.x*sin(19.*h);
     vec3 c0=dyeOf(who,side,0),c1=dyeOf(who,side,1),c2=dyeOf(who,side,2);
+    // As the record goes over, its rim sweeps the globe and repaints what it has passed.
+    float met=0.;
+    if(who==0&&disc.y>0.){
+      float past=dot(n,vec3(0.,cos(disc.y),sin(disc.y)));
+      float over=smoothstep(-.012,.012,n.y>0.?-past:past);
+      c0=mix(c0,dyeOf(0,1.-side,0),over);c1=mix(c1,dyeOf(0,1.-side,1),over);c2=mix(c2,dyeOf(0,1.-side,2),over);
+      met=exp(-past*past*3000.)*smoothstep(0.,.25,disc.y)*smoothstep(3.14159,2.89,disc.y);
+    }
     vec3 color=mix(mix(c0,c1,smoothstep(0.,.5,pigment)),c2,smoothstep(.44,.92,pigment));
     float far=length(storm);
     if(far<1.8){
@@ -60,6 +68,7 @@ export function planets(w, count, code) {
     color*=.035+(.5+.5*sat(dot(n,v)))*light;
     float edge=pow(1.-sat(dot(n,v)),3.2);
     color+=mix(c2,vec3(1.),.2)*edge*(.03+.55*smoothstep(-.35,.6,day));
+    color+=mix(c2,vec3(1.),.5)*met*(.18+.5*sat(day+.2));
     // The curtains light the clouds that face them.
     if(own>.5){
       vec3 glow=vec3(0.);
@@ -110,7 +119,7 @@ export function moons(w, count, code) {
       float day=dot(n,sun)+.35*a.z+.25*b.z+.3*(dust-.45);
       vec3 color=rock*(.02+.95*sat(day));
       float edge=pow(1.-sat(dot(n,v)),3.);
-      color+=dyeOf(who,who==0?disc.x:0.,1)*edge*(.03+.3*sat(day+.3));
+      color+=mix(dyeOf(who,0.,1),dyeOf(who,1.,1),who==0?faced():0.)*edge*(.03+.3*sat(day+.3));
       gl_FragColor=vec4(color,1.);
     `,
     },

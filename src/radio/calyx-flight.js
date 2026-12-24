@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { TAU, clamp, mix, smooth } from '../random.js';
+import { Homecoming } from './calyx-home.js';
 import { OPEN, RARE, SPREAD, each, flock, rings, visitor } from './calyx-tale.js';
 
 // Where every petal, bird and chick is and how it is bent. One row of a small
@@ -98,6 +99,7 @@ export class Flight {
     this.tale = tale;
     this.moon = moon;
     this.bud = new Bud();
+    this.home = new Homecoming();
     this.swell = this.push = 0;
     this.birds = Array.from({ length: flock + 1 }, (_, i) => {
       const v = sample(i % 2);
@@ -129,6 +131,8 @@ export class Flight {
         show: 0,
         aloft: rows[i < 20 ? 0 : i < 35 ? 1 : 2][4],
         face: new T.Quaternion(),
+        // The middle of what is drawn.
+        mid: new T.Vector3(),
       };
     });
     for (const b of this.birds) this.sit(b);
@@ -139,6 +143,26 @@ export class Flight {
     this.map = new T.DataTexture(this.data, cells + knots, cast, T.RGBAFormat, T.FloatType);
     this.spine = new Float32Array(3 * knots);
     this.time = 0;
+    this.gap = [0, 0, 0];
+    // Where the tip of each petal is, as last drawn.
+    this.tips = this.birds.map(() => new T.Vector3());
+  }
+  // A petal gives (amount above 0) or springs up (below): the time course of a
+  // recorded knock.
+  dip(i, amount) {
+    const b = this.birds[i];
+    if (!this.touch) return;
+    b.gave = this.touch.knock(i, { vn: 0.8, size: 1, g: 9, slow: 1.3 }, b.gave);
+    b.gaveAt = this.time;
+    b.give = amount * (this.touch.calm ? 0.4 : 1);
+  }
+  gives(b) {
+    if (!b.gave) return 0;
+    const k = (this.time - b.gaveAt) / b.gave.duration;
+    if (k >= 1 || k <= 0) return 0;
+    const x = k * 47,
+      j = Math.min(46, floor(x));
+    return b.give * mix(b.gave.course[4 * j], b.gave.course[4 * j + 4], x - j);
   }
   sit(b) {
     b.at = [1.1 * cos(b.seat), -0.35 + 0.5 * b.ring, 1.1 * sin(b.seat)];
@@ -271,9 +295,11 @@ export class Flight {
       const at = this.station(camera, [-0.06 * side, 0.6 + 0.04 * sin(time), 1.15], reach);
       return { at, yaw: atan2(-at[2], -at[0]) + 1.05 * side, pitch: 0.6, stiff: 2 };
     }
-    const sip = act === 'bloom' ? clamp(0.5 + 0.9 * sin(1.1 * time - 0.6)) : 0;
+    const shut = smooth(0, 0.3, this.bud.shut);
+    const sip = act === 'bloom' ? clamp(0.5 + 0.9 * sin(1.1 * time - 0.6)) * (1 - shut) : 0;
     const a = az + (act === 'bloom' ? 1.2 : 1.9) * side;
-    const r = mix(act === 'bloom' ? 1.25 : 2.4, 0.55, sip);
+    // It stays out past the petals while they are shut.
+    const r = mix(mix(act === 'bloom' ? 1.25 : 2.4, 0.55, sip), 3, shut);
     return {
       tip: [r * cos(a), mix(act === 'bloom' ? 1.6 : 1.2, 1.3, sip), r * sin(a)],
       yaw: a + PI,
@@ -284,6 +310,7 @@ export class Flight {
   }
   step(dt, now, camera, { side, rare, beat, hit }) {
     this.time += dt;
+    const over = this.rare && !rare;
     this.rare = rare;
     this.push = beat && rare ? 1 : this.push * Math.exp(-dt * 2.4);
     this.swell += (this.push - this.swell) * -Math.expm1(-7 * dt);
@@ -295,10 +322,13 @@ export class Flight {
       const t = tale.t[b.i];
       if (t === 0) {
         if (b.i !== visitor) this.sit(b);
+        this.home.stop(b.i);
         b.ready = 0;
         continue;
       }
       const want = this.plan(b, now, camera, side);
+      if (rare) this.home.stop(b.i);
+      else if (over) this.home.leave(b);
       // Those who are out gather round the bud, and are blown back when it opens.
       const { shut } = this.bud,
         blown = this.bud.flung(0, 1);
@@ -329,28 +359,62 @@ export class Flight {
       }
       const { stiff } = want;
       const push = want.at.map((p, k) => stiff * stiff * (p - b.at[k]) - 2 * stiff * b.go[k]);
-      // Keep apart, and do not fly through the flower.
+      // Keep apart, and do not fly through the flower. One that is up backs off
+      // from a newcomer while that is still half a petal.
       for (const o of birds) {
-        if (o === b || tale.t[o.i] < 0.6 || want.home || want.tip) continue;
-        const d = b.at.map((p, k) => p - o.at[k]);
+        const u = tale.t[o.i];
+        // Until it is wholly out of its petal it is drawn elsewhere than it flies.
+        const coming = u < 0.97 && tale.awake[o.i];
+        // The one that drinks keeps drinking, except to let a newcomer by.
+        if (o === b || want.home || (want.tip && !coming)) continue;
+        if (coming ? !(t >= 0.97 && u > 0.02) : u < 0.6) continue;
+        const d = this.gap;
+        for (let k = 0; k < 3; k++) d[k] = b.at[k] - (coming ? o.mid.getComponent(k) : o.at[k]);
+        if (coming) {
+          // Out of its way as we see it: across the picture more than in depth.
+          const e = camera.matrixWorld.elements,
+            across = d[0] * e[0] + d[1] * e[1] + d[2] * e[2],
+            up = d[0] * e[4] + d[1] * e[5] + d[2] * e[6],
+            deep = d[0] * e[8] + d[1] * e[9] + d[2] * e[10];
+          const l = hypot(across, up, 0.35 * deep) + 1e-3;
+          if (l < 3.6)
+            for (let k = 0; k < 3; k++) push[k] += ((across * e[k] + up * e[4 + k]) / l) * (3.6 - l) * 17;
+          continue;
+        }
         const l = hypot(...d) + 1e-3,
           room = this.rare ? 0.9 : 2;
         if (l < room) for (let k = 0; k < 3; k++) push[k] += ((d[k] / l) * (room - l) * 9) / (1 + l);
       }
+      // None flies into our faces.
+      const eye = camera.position,
+        close = hypot(b.at[0] - eye.x, b.at[1] - eye.y, b.at[2] - eye.z) + 1e-3;
+      if (close < 3.6)
+        for (let k = 0; k < 3; k++)
+          push[k] += ((b.at[k] - eye.getComponent(k)) / close) * (3.6 - close) * 22;
       const r = hypot(b.at[0], b.at[2]);
       if (!want.home && !want.tip && r < 2 && b.at[1] < 1.5) push[1] += 9 * (1.5 - b.at[1]);
-      if (b.at[1] < 0) push[1] += 8 * -b.at[1];
-      const limit = min(1, 34 / (hypot(...push) + 1e-3));
-      for (let k = 0; k < 3; k++) {
-        b.go[k] += push[k] * limit * dt;
-        b.at[k] += b.go[k] * dt;
+      // Coming down, it has settled when its petal forms.
+      if (want.home && t < 0.3 && tale.before.t[b.i] >= 0.3) {
+        this.dip(b.i, 0.24);
+        const row = floor(b.i / each) * each;
+        if (b.i < flock) for (const n of [1, each - 1]) this.dip(row + ((b.i + n) % each), 0.09);
       }
+      if (b.at[1] < 0) push[1] += 8 * -b.at[1];
+      const along = want.home ? this.home.move(b, dt, push) : -1;
+      const limit = min(1, 34 / (hypot(...push) + 1e-3));
+      if (along < 0)
+        for (let k = 0; k < 3; k++) {
+          b.go[k] += push[k] * limit * dt;
+          b.at[k] += b.go[k] * dt;
+        }
       const speed = hypot(b.go[0], b.go[2]);
       // At speed it looks where it goes. It backs into its seat.
-      const swift = want.home || want.tip || b.show > 0.5 ? 0 : smooth(1.1, 2.6, speed);
+      // Even on the way home, until it is nearly there.
+      const near = want.home ? hypot(want.at[0] - b.at[0], want.at[1] - b.at[1], want.at[2] - b.at[2]) : 9;
+      const swift = want.tip || b.show > 0.5 ? 0 : smooth(1.1, 2.6, speed) * smooth(0.35, 1.3, near);
       const ahead = wrap(atan2(b.go[2], b.go[0]) - want.yaw) * swift;
       const turned = wrap(want.yaw + ahead - b.yaw);
-      b.yaw += turned * -Math.expm1(-dt * 4);
+      b.yaw += turned * -Math.expm1(-dt * (4 + 8 * swift));
       const lateral = -sin(b.yaw) * push[0] + cos(b.yaw) * push[2];
       const ease = (key, goal, rate) => (b[key] += (goal - b[key]) * -Math.expm1(-dt * rate));
       ease('roll', clamp(-0.05 * lateral * limit, -0.6, 0.6), 4);
@@ -363,6 +427,8 @@ export class Flight {
       // In the great flower they beat their wings as one.
       if (want.beat) b.phase += wrap(want.beat - b.phase) * -Math.expm1(-dt * 5) * b.show;
       b.ready = want.home && (b.ready || (gone < 0.42 && abs(turned) < 0.35)) ? b.ready + dt : 0;
+      // Nearly at the end of its spoke, it does not wait to fold.
+      if (along > 0.82) b.ready = max(b.ready, 0.3);
     }
   }
   read(f, now, { az, clock, beats }) {
@@ -406,6 +472,7 @@ export class Flight {
         bend = mix(bend, mix(0.12, -0.25, ring), open_);
         long *= 1 + 0.3 * shut + 0.16 * open_;
       }
+      fold += this.gives(b);
       const show = mix(was.show, b.show, f),
         size = mix(b.size, b.aloft, show);
       const length = mix(long, 1.9 * size, k),
@@ -445,6 +512,10 @@ export class Flight {
       const from = [0, 1, 2].map((n) => at[n] - axisF.getComponent(n) * cx - axisU.getComponent(n) * cy);
       const o = root.map((p, n) => mix(p, from[n], free));
       o[1] += 0.25 * sin(PI * free);
+      const endX = spine[3 * knots - 3],
+        endY = spine[3 * knots - 2];
+      this.tips[i].set(o[0], o[1], o[2]).addScaledVector(axisF, endX).addScaledVector(axisU, endY);
+      b.mid.set(o[0], o[1], o[2]).addScaledVector(axisF, cx).addScaledVector(axisU, cy);
       this.write(i, spine, d, [
         [...o, size],
         pose.toArray(),

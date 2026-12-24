@@ -346,15 +346,20 @@ export function curtains(w, code) {
       float d=length(r*vec2(cos(a),sin(a))-waves[i].xy)-4.6*waves[i].z;
       lift_+=.2*waves[i].w*exp(-1.5*waves[i].z)*bell(3.*d)*hash21(vec2(salt,id));
     }
-    vec2 flat_=r*vec2(cos(a),sin(a));
+    // Drawn into the line with the grooves, and thrown out again by the returning wave.
+    float held=gathered(r),lie=cue.y+(r-cue.y)*(1.-.97*held);
+    lift_*=1.-held;
+    vec2 flat_=lie*vec2(cos(a),sin(a));
     p=vec3(flat_.x,lift_*cos(f)-flat_.y*sin(f),flat_.y*cos(f)+lift_*sin(f));
     float dark=step(dot(p,star),0.)*(1.-smoothstep(${R - 0.1},${R + 0.1},length(cross(p,star))));
     size=(.02+.011*B.x+.01*F.x)*(.5+.8*hash21(vec2(salt,id)));
-    paint=mix(dyeOf(0,disc.x,1),dyeOf(0,disc.x,2),sat(.42+.58*D.x+.31*E.y));
+    // Each grain turns its other color to us as its part of the disc comes over.
+    float tone=sat(.42+.58*D.x+.31*E.y),mine=smoothstep(0.,.18,disc.y/pi-.41*(1.+sin(a)));
+    paint=mix(mix(dyeOf(0,disc.x,1),dyeOf(0,disc.x,2),tone),mix(dyeOf(0,1.-disc.x,1),dyeOf(0,1.-disc.x,2),tone),mine);
     alpha=(.3+.14*lightBand(idx)+.1*B.y)*(1.-.85*dark);
-    // The dust goes out as the rings are drawn in. Moving it would change where
-    // every grain lies even at rest.
-    if(cue.x>0.)alpha*=1.-sat(5.*gathered(r)); // soon, or it stays behind as a ring of its own
+    // On the line its light becomes the line's own.
+    alpha*=1.-.85*held*held;
+    size*=1.-.4*held;
   `,
     { code },
   );

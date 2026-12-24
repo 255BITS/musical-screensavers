@@ -110,7 +110,7 @@ export class Tale {
       const goal = outer ? awake[i] : rare && now[RARE] > 0.04 * ((i * 5) % 17);
       const slow = act === 'first' && i === this.hero ? 0.21 : outer ? 0.5 : 0.62;
       if (goal) t[i] = clamp(t[i] + dt * slow * pace);
-      else if (t[i] < 1 || there(i)) t[i] = clamp(t[i] - dt * (outer ? 0.55 : 0.7) * pace);
+      else if (t[i] < 1 || there(i)) t[i] = clamp(t[i] - dt * (outer ? 0.55 : 1.15) * pace);
       if (coat[i] < 1 && this.dress) {
         const late = i < each ? 0.12 * order.indexOf(i) : 0.2 * Math.floor(i / each) + 0.05 * (i % each);
         if (act !== 'turn' || age > 0.4 + 2.2 * late) coat[i] = clamp(coat[i] + dt * 0.75);

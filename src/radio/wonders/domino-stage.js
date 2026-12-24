@@ -84,6 +84,9 @@ float leaning(vec4 pose,vec4 seat,vec4 kind,out float struck){
   float fallen=min(1.,abs(a));
   // The great knock moves the giants, but does not make them glow.
   struck+=kind.x>1.5?nod/(1.+20.*foretold.y):nod;
+  // The ripple of the great blow must not heave the giants off the wood again:
+  // they have their own answer (domino-contact.js).
+  if(kind.x>1.5)nod*=.2*(1.-smoothstep(1.2,1.5,fallen));
   return a-sign(a+.0001)*nod*mix(.09,.3,fallen)/max(1.,.6*kind.x);
 }
 `;
@@ -227,19 +230,33 @@ const propVertex = /* glsl */ `
   uniform float keys[8];
   uniform float swing;
   uniform vec4 pivot;
+  uniform vec4 jolt,feet;
+  // Tip about one edge or the other of a foot so wide.
+  void rock(inout vec3 p,inout vec3 n,float a,float x,float wide,float y){
+    float c=cos(a),s=sin(a);
+    mat2 turn=mat2(c,s,-s,c);
+    vec2 foot=vec2(x-sign(a)*wide,y);
+    p.xy=foot+turn*(p.xy-foot);
+    n.xy=turn*n.xy;
+  }
   varying vec3 at,norm;
   varying vec4 made;
   varying float glowing;
   void main(){
     vec3 p=position,n=normal;
     glowing=0.;
-    if(mover>8.5){
+    if(mover>12.5){
+      rock(p,n,jolt.y,feet.y,7.6,0.);
+    }else if(mover>11.5){
+      rock(p,n,jolt.x,feet.x,4.2,.25);
+    }else if(mover>8.5){
       float c=cos(swing),s=sin(swing);
       p.xy=pivot.xy+mat2(c,-s,s,c)*(p.xy-pivot.xy);
       n.xy=mat2(c,-s,s,c)*n.xy;
+      rock(p,n,jolt.y,feet.y,7.6,0.);
     }else if(mover>.5){
       float k=keys[int(mover+.5)-1];
-      p.y-=.34*smoothstep(0.,.35,k);
+      p.y-=.34*smoothstep(0.,.35,k)+.45*jolt.z;
       glowing=k;
     }
     at=p; norm=n; made=finish;
@@ -253,6 +270,7 @@ const propFragment = (kind) => /* glsl */ `
   varying vec3 at,norm;
   varying vec4 made;
   varying float glowing;
+  uniform vec4 jolt,feet;
   void main(){
     vec3 v=normalize(cameraPosition-at),n=normalize(norm);
     // A whole number may arrive a hair too small on some cards.
@@ -288,6 +306,12 @@ const propFragment = (kind) => /* glsl */ `
       c=vec3(.34,.075,.012)*(.6+.4*sat(made.w+.4));
       gloss=300.;coat=.7;
       n=normalize(n+.03*vec3(sin(5.*at.x+3.*clock),0.,cos(6.*at.z+2.4*clock)));
+      // The blow rings it: rounds run in from the wall of the cup.
+      vec2 o=at.xz-vec2(feet.x,feet.w);
+      float r=length(o),t=jolt.w-.3;
+      float ring=sin(4.2*r+17.*t)*smoothstep(0.,.25,t)*exp(-1.3*max(0.,t));
+      n=normalize(n+vec3(o.x,0.,o.y)/max(r,.3)*.28*ring);
+      c*=1.+.7*max(0.,ring);
     }else if(m==5){
       c=vec3(.56,.53,.47);gloss=160.;coat=.8;
       c+=mix(dye[int(made.y+.001)%3],vec3(1.,.8,.5),.3)*glowing*.9;
@@ -408,7 +432,11 @@ float circle(float z){return clamp(lensInfo.y*(z-lensInfo.x)/z,-lensInfo.z,lensI
 export function dominoStage(w, { stones, instances, props, table }) {
   const u = w.uniforms;
   const wide = 2048;
-  const hdr = { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter };
+  const hdr = {
+    type: T.HalfFloatType,
+    minFilter: T.LinearFilter,
+    magFilter: T.LinearFilter,
+  };
   const shadow = new T.WebGLRenderTarget(wide, wide, { format: T.RedFormat });
   shadow.depthTexture = new T.DepthTexture(wide, wide, T.UnsignedIntType);
   shadow.depthTexture.compareFunction = T.LessEqualCompare;
@@ -454,19 +482,37 @@ export function dominoStage(w, { stones, instances, props, table }) {
     field(stones.fine, shader(u, dominoVertex('front'), dominoFragment('front'))),
     noCull(
       props,
-      shader(u, propVertex, propFragment('front'), { side: T.DoubleSide, forceSinglePass: true }),
+      shader(u, propVertex, propFragment('front'), {
+        side: T.DoubleSide,
+        forceSinglePass: true,
+      }),
     ),
   );
   under.add(
-    field(stones.plain, shader(u, dominoVertex('mirror'), dominoFragment('mirror'), { side: T.BackSide })),
+    field(
+      stones.plain,
+      shader(u, dominoVertex('mirror'), dominoFragment('mirror'), {
+        side: T.BackSide,
+      }),
+    ),
     noCull(
       props,
-      shader(u, propVertex, propFragment('mirror'), { side: T.DoubleSide, forceSinglePass: true }),
+      shader(u, propVertex, propFragment('mirror'), {
+        side: T.DoubleSide,
+        forceSinglePass: true,
+      }),
     ),
   );
   caster.add(
     field(stones.plain, shader(u, dominoVertex('shadow'), dark, plain)),
-    noCull(props, shader(u, propVertex, dark, { ...plain, side: T.DoubleSide, forceSinglePass: true })),
+    noCull(
+      props,
+      shader(u, propVertex, dark, {
+        ...plain,
+        side: T.DoubleSide,
+        forceSinglePass: true,
+      }),
+    ),
   );
   const top = new T.PlaneGeometry(table, table).rotateX(-Math.PI / 2).translate(0, 0, -20);
   front.add(
@@ -615,7 +661,12 @@ export function dominoStage(w, { stones, instances, props, table }) {
       renderer.setRenderTarget(saved);
     }
   };
-  Object.assign(u, { picture: own.picture, bokeh: own.bokeh, depthImage: own.depthImage, clip: own.clip });
+  Object.assign(u, {
+    picture: own.picture,
+    bokeh: own.bokeh,
+    depthImage: own.depthImage,
+    clip: own.clip,
+  });
   backdrop(
     w,
     /* glsl */ `

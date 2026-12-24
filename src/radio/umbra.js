@@ -4,6 +4,7 @@ import { omens } from './dream.js';
 import { uniform, color, shader, noCull } from '../world.js';
 import { mix, wrap } from '../random.js';
 import { shadowPlay } from './umbra-play.js';
+import { BEATS_GLSL, beatRows } from './fliers-gl.js';
 import { HIGH } from './umbra-shards.js';
 import { FAR, optics, lighting, room, haze, dust } from './umbra-room.js';
 
@@ -58,6 +59,7 @@ export function umbra(models, seed) {
     for (const pass of passes) pass.dispose();
     heap.dispose();
   };
+  beatRows(w, ['songbird'], seed);
 
   w.updates.push((t) => {
     play.read(t);
@@ -134,13 +136,17 @@ function shardGeometry(w, play) {
 }
 
 const hanging = /* glsl */ `
+${BEATS_GLSL}
 uniform vec2 turned;
 attribute vec3 wing;
 attribute vec4 place,reach,make,tilt;
+// Where on a shard, seen as a bird: the body stays dark while the wings fold into stone.
+varying vec2 core;
 vec3 homeward(vec3 p){return vec3(p.x*turned.x-p.z*turned.y,p.y,p.x*turned.y+p.z*turned.x);}
 vec3 outward(vec3 p){return vec3(p.x*turned.x+p.z*turned.y,p.y,p.z*turned.x-p.x*turned.y);}
 vec3 rolled(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 vec3 hung(){
+  core=wing.xz;
   vec3 p=rolled(tilt,position);
   // The slightest swing keeps the light moving over the facets.
   float a=.2*sin(clock*(.5+.5*make.y)+make.w*40.);
@@ -151,12 +157,15 @@ vec3 hung(){
     // Smaller where the lamp would make a giant of it.
     float size=(.055+.05*make.y)*clamp(1.-max(place.x,place.z)/FAR,.24,1.);
     vec3 b=wing;
-    float beat_=sin(clock*(11.+6.*make.y)+make.w*44.);
-    b.y+=abs(b.x)*(.15+.75*beat_);
-    b.x*=1.-.2*abs(beat_);
+    // the stroke of a recorded small bird, at about half its pace
+    vec3 beat_=beatOf(0,clock*(2.6+1.2*make.y)+make.w*7.);
+    float a_=mix(beat_.x,beat_.y,abs(b.x))*.75;
+    b.y+=abs(b.x)*sin(a_)+.12*beat_.z;
+    b.x*=cos(a_);
     b.yz=turn(.35*sin(make.w*31.+clock))*b.yz;
+    // +z, its nose, goes to (sin w, cos w)
     b.xz=turn(-reach.w)*b.xz;
-    p=mix(p,b*size,smoothstep(0.,.7,loose));
+    p=mix(p,b*size,smoothstep(0.,.45,loose));
   }
   return p+place.xyz;
 }
@@ -270,11 +279,14 @@ function casting(w, geometry) {
           ${sawing}
           varying vec4 at;
           varying float deep;
+          varying vec2 core;
           void main(){
             vec2 mine=inked(${i},beamAt(${i},at.xyz).xy),other=inked(${1 - i},beamAt(${1 - i},at.xyz).xy);
             // Gauze lets light through its broad side and none edge on.
-            float ink=mine.x*smoothstep(.18,.3,other.x),free=smoothstep(.02,.3,at.w);
-            ink=mix(ink,1.,free);
+            float ink=mine.x*smoothstep(.18,.3,other.x),free=smoothstep(.04,.45,at.w);
+            // From a bird to a cut stone by what it covers, never by how dark it is.
+            float r=length(core);
+            if(free>0.)ink=max(ink,smoothstep(.04,-.04,r-1.25*free));
             if(ink<.02)discard;
             vec3 past=mix(vec3(0.),vec3(1.,.13,.05),mine.y*(1.-free));
             gl_FragColor=vec4(mix(vec3(1.),past,ink),deep);
@@ -338,6 +350,7 @@ function sculpture(w, geometry) {
     ${sawing}
     varying vec3 at;
     varying vec4 home,made;
+    varying vec2 core;
     // The bright niches as a polished face shows them.
     vec3 mirrored(vec3 p,vec3 r,float lod){
       float tx=r.x<0.?(-WALL-p.x)/r.x:99.,tz=r.z<0.?(-WALL-p.z)/r.z:99.;
@@ -348,8 +361,8 @@ function sculpture(w, geometry) {
     }
     void main(){
       vec2 a=inked(0,beamAt(0,home.xyz).xy),b=inked(1,beamAt(1,home.xyz).xy);
-      float free=smoothstep(.02,.3,home.w);
-      if(max(min(a.x,b.x),free)<.35)discard;
+      float free=smoothstep(.04,.45,home.w);
+      if(min(a.x,b.x)<.35&&(free<=0.||length(core)>1.25*free))discard;
       vec3 v=normalize(cameraPosition-at),n=normalize(cross(dFdx(at),dFdy(at)));
       if(dot(n,v)<0.)n=-n;
       vec3 r=reflect(-v,n);

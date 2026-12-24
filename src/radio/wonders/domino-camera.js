@@ -34,8 +34,18 @@ export function shots({ run, hand: h, still, trait, pose }) {
       weight: 1.9,
     });
   };
+  // Nearly straight down, a little to the near side: the picture, with the
+  // whole line behind it out of sight.
+  const over = () => {
+    const sway = still ? 0 : 6 * sin(0.13 * time + trait[0]);
+    return goal([sway, 104, 46], [0.12 * sway, 0, 17], {
+      fov: 35,
+      weight: 2.4,
+    });
+  };
   const list = {
     above,
+    over,
     // Behind the first wave: a carpet unrolls in front of the lens.
     carpet: ({ u, game }) => {
       const z = ROWS / 2 - 0.86 * clamp(u / 0.62) * ROWS;
@@ -85,14 +95,18 @@ export function shots({ run, hand: h, still, trait, pose }) {
     // leans across the picture, not towards the lens.
     brink: ({ left }) => {
       const u = smooth(4, 0.3, left);
-      return goal([mix(41, 36, u) * h, mix(13, 7.5, u), mix(-22, -31, u)], [tower.x + 1 * h, mix(4, 6, u), -45.5], {
-        fov: 41,
-        focus: [tower.x + 6 * h, 4, -44],
-        open: 0.006,
-        half: 46,
-        center: [4 * h, -36],
-        weight: mix(1.9, 2.8, u),
-      });
+      return goal(
+        [mix(41, 36, u) * h, mix(13, 7.5, u), mix(-22, -31, u)],
+        [tower.x + 1 * h, mix(4, 6, u), -45.5],
+        {
+          fov: 41,
+          focus: [tower.x + 6 * h, 4, -44],
+          open: 0.006,
+          half: 46,
+          center: [4 * h, -36],
+          weight: mix(1.9, 2.8, u),
+        },
+      );
     },
     slam: ({ since, burst }) => {
       // Up at once, for the picture runs out from under the tower.
@@ -100,7 +114,12 @@ export function shots({ run, hand: h, still, trait, pose }) {
         // Then drift up: a quick pull back runs the picture's pattern past.
         return since > 0.8
           ? { ...above(), weight: 1.45 }
-          : goal([31 * h, 27, -8], [3 * h, 0, -29], { fov: 41, half: 60, center: [0, -20], weight: 3 });
+          : goal([31 * h, 27, -8], [3 * h, 0, -29], {
+              fov: 41,
+              half: 60,
+              center: [0, -20],
+              weight: 3,
+            });
       if (since > 1.6) return above();
       const kick = Math.exp(-5 * since) * sin(38 * since) * (still ? 0 : 1);
       return goal([27 * h, 6.4, -23], [tower.x + 1 * h, 4 + 1.4 * kick, -46], {
@@ -140,9 +159,19 @@ export function shots({ run, hand: h, still, trait, pose }) {
           center: [-38 * h, -82],
           weight: 2.4,
         });
-      if (b < 15) return o([X + 1, y + 6.4, -63], [X + 3, y + 0.4, -82], { center: [X * h + 5 * h, -80] });
-      if (b < 17.6) return o([X - 5, y + 1.2, -62.5], [X + 2.5, y - 2, -82], { fov: 40, center: [x, -80] });
-      if (b < 21.4) return o([X + 5, y + 6.5, -65], [X + 2, y - 0.6, -82], { center: [x, -80] });
+      if (b < 15)
+        return o([X + 1, y + 6.4, -63], [X + 3, y + 0.4, -82], {
+          center: [X * h + 5 * h, -80],
+        });
+      if (b < 17.6)
+        return o([X - 5, y + 1.2, -62.5], [X + 2.5, y - 2, -82], {
+          fov: 40,
+          center: [x, -80],
+        });
+      if (b < 21.4)
+        return o([X + 5, y + 6.5, -65], [X + 2, y - 0.6, -82], {
+          center: [x, -80],
+        });
       if (b < 24)
         return o([mix(X, 46, 0.6), 11, -52], [mix(X, 46, 0.5), 1.6, -74], {
           half: 30,
@@ -181,7 +210,8 @@ export function shots({ run, hand: h, still, trait, pose }) {
       let name = game.now?.shot ?? 'carpet';
       if (game.wait) name = 'brink';
       if (game.hunt || (still && game.now?.burst && !game.wait)) name = 'above';
-      const calm = still && name !== 'above';
+      if (game.strike.away(game)) name = 'over';
+      const calm = still && name !== 'above' && name !== 'over';
       const { v, weight } = (calm ? list.high : list[name])({
         u: game.wait ? 0 : u,
         b: game.runBeat,

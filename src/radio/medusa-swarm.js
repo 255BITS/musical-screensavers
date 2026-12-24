@@ -4,6 +4,7 @@ import { uniform } from '../world.js';
 import { clamp, mix, smooth } from '../random.js';
 import { omens } from './dream.js';
 import { horizon } from './foresight.js';
+import { large } from './medusa-bigs.js';
 import { dragon, headSeats, kindledGLSL, out, wyrm, wyrmGLSL } from './medusa-dragon.js';
 
 // Hundreds of small jellies drift with the large ones. They gather into one
@@ -18,6 +19,22 @@ const DRIFT = 0,
 const placesGLSL = /* glsl */ `
 uniform vec4 act; // from, to, how far, seconds since the last beat
 ${kindledGLSL}
+uniform vec4 bigs[${large}]; // the large bells: middle and size
+// Small ones are carried round a large bell and the arms under it, never through.
+vec3 rounded(vec3 at){
+  for(int i=0;i<${large};i++){
+    vec4 b=bigs[i];
+    if(b.w<=.01)continue;
+    float below=clamp(at.y-b.y,-1.9*b.w,.25*b.w);
+    vec3 d=at-b.xyz-vec3(0.,below,0.);
+    float room=(1.2*b.w+.25)*(1.+.3*min(0.,below/b.w+.2)),far=length(d);
+    if(far<2.*room){
+      vec3 way=normalize(d+vec3(0.,0.,.12*room));
+      at+=way*(room+far*far/(4.*room)-far);
+    }
+  }
+  return at;
+}
 uniform vec4 beast; // drawn in, the pulse of the great bell, turn, growth
 ${wyrmGLSL}
 // flow: where its tentacles are carried. shade: less on the far side.
@@ -28,8 +45,17 @@ vec3 drifting(float n,vec4 a,vec4 b){
   float r=3.2+9.*sqrt(fract(n*.75488));
   float t=n*golden+.05*swift+.5*sin(.11*swift+n);
   // A loose, slow whirl, so that everybody is already on the way somewhere.
-  vec3 home=vec3(r*cos(t)+.9*a.x,14.*k-7.+.5*b.y,-5.5+r*.62*sin(t)+.8*a.z);
+  float z=-5.5+r*.62*sin(t)+.8*a.z;
+  // The whirl is taller the further off it is, so that none turns up or goes
+  // within the picture.
+  vec3 home=vec3(r*cos(t)+.9*a.x,(2.*k-1.)*((9.4-z)*.375+1.3)+.5*b.y,z);
   return home;
+}
+// How fast drifting() carries it, for it to point its bell that way.
+vec3 bound(float n){
+  float r=3.2+9.*sqrt(fract(n*.75488));
+  float t=n*golden+.05*swift+.5*sin(.11*swift+n);
+  return vec3(-r*sin(t),0.,.62*r*cos(t))*(.05+.055*cos(.11*swift+n))+vec3(0.,.119,0.);
 }
 // Before a moment they all swim into one great flower behind the large one,
 // every jelly a seed of it, and wind it tighter. The bell of the great jelly
@@ -250,17 +276,20 @@ Seat seatOf(int which,float n,Seat home){
   return home;
 }
 // The place of one small jelly now, on its way between two pictures.
-Seat small(int i){
+Seat seated(int i){
   readFields(i*3+5);
   float n=float(i),luck=fract(n*.8191725);
   Seat home;
   home.at=drifting(n,A,B);
-  home.up=normalize(vec3(.45*sin(.4*swift+n)+.3*C.x,1.,.35*cos(.33*swift+2.*n)));
+  // Bell first the way it is going, a push with each stroke and a glide after.
+  vec3 going=bound(n);
+  home.up=normalize(going+vec3(.12*sin(.4*swift+n)+.08*C.x,.3,.1*cos(.33*swift+2.*n)));
+  home.at+=home.up*.11*sin(3.1*swift+n*2.4-.45);
   home.size=mix(.11,.3,luck*luck);
   home.glow=.35+.75*lightBand(i);
   home.tint=mix(mix(dye[0]*1.2+.08,dye[1],luck),dye[2],step(.82,fract(n*.37)));
-  home.size*=smoothstep(7.,5.6,abs(home.at.y));
-  home.flow=vec3(0.);
+  // What it trails hangs back.
+  home.flow=-.7*vec3(going.x,0.,going.z);
   home.shade=1.;
   if(beast.x>0.)home=flower(n,home);
   int from=int(act.x),to=int(act.y);
@@ -285,6 +314,11 @@ Seat small(int i){
   s.shade=mix(a.shade,b.shade,k);
   return s;
 }
+Seat small(int i){
+  Seat s=seated(i);
+  s.at=rounded(s.at);
+  return s;
+}
 mat3 around(vec3 up){
   vec3 side=normalize(cross(up,abs(up.z)<.9?vec3(0.,0.,1.):vec3(1.,0.,0.)));
   return mat3(side,up,cross(side,up));
@@ -298,6 +332,7 @@ export function* swarm(w) {
     beast: uniform(new T.Vector4()),
     // The large ones: in the middle of the great bell or not, height, size, gone.
     core: uniform(new T.Vector4(0, 1.1, 1.05, 0)),
+    bigs: uniform(Array.from({ length: large }, () => new T.Vector4(0, -99, 0, 0))),
     // How much there is of each picture.
     shown_: uniform(new T.Vector4()),
   });
@@ -520,6 +555,9 @@ function arms(w) {
       q=out_*(along+.12)+up*y+nrm*r;
     }
     p=swung(q*(1.+beast.w));
+    // Let down on its chain from above the picture, and hauled up again.
+    p.y+=13.*sq(1.-smoothstep(0.,.75,shown_.z));
+    if(shown_.z<=0.)p=vec3(0.,0.,1e5);
     paint=gold;
     float deep=dot(p,normalize(vec3(-cameraPosition.x,0.,-cameraPosition.z)));
     alpha=mix(1.,.3,smoothstep(-2.2,3.6,deep));
@@ -529,7 +567,6 @@ function arms(w) {
       fragmentCode: `uniform vec4 act,shown_;varying vec3 nrm;${kindledGLSL}`,
       order: 0,
       fragment: /* glsl */ `
-      if(noise(vec2(9.*at.y,9.*at.x+5.*at.z))>1.15*smoothstep(.3,.9,shown_.z)-.08)discard;
       vec3 v=normalize(cameraPosition-at),n=normalize(nrm);
       if(dot(n,v)<0.)n=-n;
       float f=1.-dot(n,v);

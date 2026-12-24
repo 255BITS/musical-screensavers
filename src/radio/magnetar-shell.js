@@ -103,6 +103,7 @@ varying vec4 bit;   // to the border, how deep, a number of its own, how far it 
 vec3 spun(vec3 p,vec3 axis,float a){return p*cos(a)+cross(axis,p)*sin(a)+axis*dot(axis,p)*(1.-cos(a));}
 `;
 const seen = 'varying vec3 rest;varying vec4 bit;';
+const burning = 'varying vec2 eaten;';
 
 // The star comes apart, and what was its surface stands around the bird like a halo.
 // burst: how far the cracks are, how far the pieces have gone.
@@ -191,22 +192,26 @@ export function eggShell(w, geometry, star) {
     /* glsl */ `
     float t=shell.w,own=fract(cell.w*.618),lag=fract(cell.w*.7548);
     rest=position;bit=vec4(lay,own,exp(-t*(.35+.4*lag)));
+    // How far the fire that takes it has eaten in from the broken edge, and its first glow.
+    eaten=vec2(.85*smoothstep(3.6+1.6*lag,8.8,t),exp(-1.7*t));
     if(shell.z<=0.||t>9.)p=vec3(0.,0.,99.);
     else{
       vec3 c=cell.xyz,axis=normalize(vec3(own-.5,lag-.5,.35));
       vec3 local=spun((position-c*.96)*egg.w,axis,t*(.7+1.9*own));
       float gone=(1.-exp(-1.5*t))*(.75+1.*own)+.12*t;
-      p=local*(1.-smoothstep(5.,9.,t))+egg.xyz+c*(egg.w*.96+gone)-vec3(0.,.02*t*t,0.);
+      p=local+egg.xyz+c*(egg.w*.96+gone)-vec3(0.,.02*t*t,0.);
     }
   `,
     {
-      code: star + eggGLSL + pieces,
-      fragmentCode: star + eggGLSL + 'uniform vec4 torch;' + seen,
+      code: star + eggGLSL + pieces + burning,
+      fragmentCode: star + eggGLSL + 'uniform vec4 torch;' + seen + burning,
       fragment: /* glsl */ `
       vec3 n=normalize(cross(dFdx(at),dFdy(at))),v=normalize(cameraPosition-at);
       if(dot(n,v)<0.)n=-n;
       float day=sat(dot(n,normalize(primary()-at))*.8+.2),heat=bit.w;
       float grain=fbm(rest.xy*7.+rest.z*5.);
+      float left=bit.x+.34*(grain-.5)-eaten.x;
+      if(eaten.x>0.&&left<0.)discard;
       vec3 stone=mix(vec3(.04,.035,.06),vec3(.36,.29,.31),grain);
       vec3 q=torch.xyz-at;
       vec3 c=stone*(.1+mix(dye[1],dye[2],.5)*day+ember[1]*sat(dot(n,normalize(q)))*torch.w*2.6/(.5+dot(q,q)));
@@ -214,6 +219,10 @@ export function eggShell(w, geometry, star) {
       // The inside is stone too, with the last fire in its hollows.
       if(bit.y>.995)c=c*.8+mix(ember[2]*.5,mix(ember[1],ember[0],grain)*1.3,smoothstep(.35,.7,grain))*(.12+.7*heat)*smoothstep(.3,.7,grain+.2*heat);
       else if(bit.y>.01)c=mix(ember[2]*.6,mix(ember[1],ember[0],.7)*1.6,bell(2.4*(bit.y-.5)+.8*(grain-.5)))*(.35+.8*heat);
+      // It leaves the egg as gold as the egg was, and in the end burns to nothing.
+      c=mix(c,mix(ember[1],ember[0],.3+.6*grain)*(.75+.5*grain),eaten.y*(.08+.8*exp(-11.*bit.x)));
+      float rim=eaten.x>0.?exp(-22.*left)*smoothstep(0.,.05,eaten.x):0.;
+      c=mix(c,mix(ember[1],ember[0],exp(-70.*left))*2.,rim);
       gl_FragColor=vec4(c,1.);
     `,
     },

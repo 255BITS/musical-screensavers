@@ -37,8 +37,9 @@ vec4 station(float t){
   vec4 a=stations[max(i-1,0)],b=stations[i],c=stations[i+1],d=stations[min(i+2,12)];
   return b+.5*f*(c-a+f*(2.*a-5.*b+4.*c-d+f*(3.*(b-c)+d-a)));
 }
+// The tail beats, and the whole animal gives a little against it.
 float heave(float z,vec4 how){
-  return how.w*.13*sin(how.z-2.4*(1.-z))*sq(sat((.35-z)/1.2));
+  return how.w*(.13*sin(how.z-2.4*(1.-z))*sq(sat((.35-z)/1.2))-.024*sin(how.z-4.42));
 }
 vec3 whaleBody(vec2 uv,vec4 how,out vec3 q){
   vec4 r=station(uv.y);
@@ -75,7 +76,7 @@ vec3 whaleLimb(int n,vec2 uv,vec4 how,out vec3 q){
     q=vec3(.4*x,.005,lead-.5*chord*(1.-cos(a)));
     q.y+=(.02*(1.-u)+.0015)*sin(a)*(1.+.4*cos(a))*smoothstep(1.,.8,u)-.03*u*u;
     vec3 p=q;
-    float tilt=how.w*.5*cos(how.z-4.4);
+    float tilt=-how.w*.5*cos(how.z-4.4);
     p.yz=turn(tilt)*(p.yz-vec2(0.,-.82))+vec2(0.,-.82);
     return p+vec3(0.,heave(-.84,how),0.);
   }
@@ -89,6 +90,8 @@ float rayTrail(float u){return -.27-.47*pow(1.-u,2.3);}
 float flap(float u,float v,vec4 how){
   return how.w*(.62*pow(u,1.7)*sin(how.z-1.9*u-.7*v)+.13*u*u);
 }
+// A ray is carried up as its wings go down.
+float borne(vec4 how){return -how.w*.045*sin(how.z-2.3);}
 vec3 rayBody(vec2 uv,vec4 how,out vec3 q){
   float a=tau*fract(uv.x),x=2.*uv.y-1.,u=abs(x),c=cos(a),s=sin(a);
   float lead=rayLead(u),trail=min(rayTrail(u),lead-.003);
@@ -100,7 +103,7 @@ vec3 rayBody(vec2 uv,vec4 how,out vec3 q){
   y+=.018*head*step(0.,s)*smoothstep(.1,.45,z);
   q=vec3(1.32*x,y,z);
   float f=flap(u,.6-z,how);
-  return vec3(1.32*x*(1.-.24*f*f),y+f,z);
+  return vec3(1.32*x*(1.-.24*f*f),y+f+borne(how),z);
 }
 // Two horns, the whip and a small fin.
 vec3 rayLimb(int n,vec2 uv,vec4 how,out vec3 q){
@@ -120,7 +123,7 @@ vec3 rayLimb(int n,vec2 uv,vec4 how,out vec3 q){
     float chord=.09*(1.-k)+.002;
     q=vec3(.008*sin(a)*(1.-k),.035+.06*k,-.61-.5*chord*(1.-cos(a))-.05*k);
   }
-  return q;
+  return q+vec3(0.,borne(how),0.);
 }
 
 vec3 turtleBody(vec2 uv,vec4 how,out vec3 q){

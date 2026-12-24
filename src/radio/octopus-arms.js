@@ -181,8 +181,11 @@ export class Arms {
       sa = sin(a);
     const foot = s.gait + i * 2.36,
       go = s.stride,
-      swing = 0.34 * cos(foot) * go,
-      step = 0.24 * max(0, -sin(foot)) * go;
+      // Half the round on the floor, going back evenly; half in the air.
+      round = foot / (2 * PI) - Math.floor(foot / (2 * PI)),
+      over = max(0, 2 * round - 1),
+      swing = 0.34 * (round < 0.5 ? 1 - 4 * round : 2 * smooth(0, 1, over) - 1),
+      step = 0.24 * sin(PI * over) * go;
     const lip = radiusAt(s.kind, tall);
     for (let k = 0; k < knots; k++) {
       const u = k / (knots - 1);

@@ -1,4 +1,5 @@
 import { clamp, mix, smooth } from '../random.js';
+import { CatGait } from './tesla-walk.js';
 
 // A cat with bones. It is drawn from the side, in cat lengths, with a face that
 // is turned to us. Every bone is a tapered tube for the shader; yaw turns the
@@ -152,7 +153,10 @@ function joint(a, b, l1, l2, bend) {
 }
 
 export class Cat {
-  constructor() {
+  // gaits is w.gaits; without it (paper) the legs are drawn by rule.
+  constructor(gaits) {
+    this.net = gaits ? new CatGait(gaits) : null;
+    this.was = 0;
     this.now = { ...stand };
     this.speed = Object.fromEntries(keys.map((k) => [k, 0]));
     this.goal = poses.sit;
@@ -187,15 +191,20 @@ export class Cat {
     }
     const walking = Math.min(1, Math.abs(moved) / dt / 0.35);
     this.gait += (walking - this.gait) * -Math.expm1(-dt * 7);
-    this.stride += Math.abs(moved) / 0.84;
     const want = this.face > 0 ? 0 : Math.PI;
     const turn = want - this.yaw;
     this.yaw += clamp(turn, -5.2 * dt, 5.2 * dt);
+    // Turning on the spot, the paws still have to go round.
+    const covered = Math.max(Math.abs(moved), 0.15 * Math.abs(this.yaw - this.was));
+    this.was = this.yaw;
+    this.stride += covered / 0.84;
     this.steps.length = 0;
+    if (this.net) this.steps.push(...this.net.move(dt, covered));
     this.pose(ground);
   }
   pose(ground) {
-    const { now: p, bones, girth, time: t, gait } = this;
+    const { now: p, bones, girth, time: t, gait, net } = this;
+    const walked = net?.pose ? net : null;
     const c = Math.cos(this.yaw),
       s = Math.sin(this.yaw);
     const cp = Math.cos(this.pitch),
@@ -215,11 +224,16 @@ export class Cat {
     };
     const bob = 0.012 * Math.cos(4 * Math.PI * this.stride) * gait,
       breath = 0.006 * Math.sin(2.2 * t);
-    const hip = [p.hipX, p.hipY + bob + 0.018 * Math.sin(2 * Math.PI * this.stride) * gait],
-      chest = [p.chestX, p.chestY - bob + breath];
+    const sink = walked ? walked.rear * gait : bob + 0.018 * Math.sin(2 * Math.PI * this.stride) * gait,
+      lift = walked ? walked.front * gait : -bob;
+    const hip = [p.hipX, p.hipY + sink],
+      chest = [p.chestX, p.chestY + lift + breath];
     const mid = lerp(hip, chest, 0.52);
     mid[1] += p.arch;
-    const head = [p.headX + 0.012 * Math.sin(4 * Math.PI * this.stride) * gait, p.headY + 0.6 * bob + breath];
+    const head = [
+      p.headX + 0.012 * Math.sin(4 * Math.PI * this.stride) * gait,
+      p.headY + (walked ? walked.lag * gait : 0.6 * bob) + breath,
+    ];
     tube(hip, mid, p.hip, 0.165 + breath, 0);
     tube(mid, chest, 0.165 + breath, 0.185, 0.3);
     tube([chest[0] + 0.02, chest[1] + 0.06], [head[0] - 0.03, head[1] - 0.05], 0.15, 0.12, 0.6);
@@ -230,7 +244,8 @@ export class Cat {
       [p.pawCX, p.pawCY],
       [p.pawDX, p.pawDY],
     ];
-    const offset = [0, 0.5, 0.25, 0.75];
+    // Left hind, left fore, right hind, right fore.
+    const offset = [0, 0.5, 0.75, 0.25];
     for (let i = 0; i < limbs; i++) {
       const hind = i < 2,
         side = i % 2 ? -1 : 1,
@@ -239,10 +254,15 @@ export class Cat {
         duty = 0.62;
       const swing = phase < duty ? 0 : (phase - duty) / (1 - duty);
       const go = phase < duty ? 0.5 - phase / duty : -0.5 + smooth(0, 1, swing);
-      const foot = [paws[i][0] + 0.52 * go * gait, paws[i][1] + 0.13 * Math.sin(Math.PI * swing) * gait];
-      const down = swing > 0 && gait > 0.3 ? 0 : 1;
-      if (down && !this.down[i] && gait > 0.3) this.steps.push(i);
-      this.down[i] = down;
+      const stepped = walked?.leg(i);
+      const foot = stepped
+        ? [paws[i][0] + stepped.paw[0] * gait, paws[i][1] + stepped.paw[1] * gait]
+        : [paws[i][0] + 0.52 * go * gait, paws[i][1] + 0.13 * Math.sin(Math.PI * swing) * gait];
+      if (!net) {
+        const down = swing > 0 && gait > 0.3 ? 0 : 1;
+        if (down && !this.down[i] && gait > 0.3) this.steps.push(i);
+        this.down[i] = down;
+      }
       if (i === 3 - (near > 0 ? 1 : 0) && this.paw) {
         const [px, py, w] = this.paw;
         foot[0] = mix(foot[0], px, w);
@@ -253,9 +273,10 @@ export class Cat {
       const r = hind ? 0.125 : 0.1;
       const top = hind ? [hip[0] - 0.02, hip[1] - 0.06] : [chest[0] + 0.02, chest[1] - 0.07];
       const lift = clamp(foot[1] * 3);
-      const wrist = hind
+      let wrist = hind
         ? [foot[0] - 0.1 - 0.05 * lift, foot[1] + 0.2]
         : [foot[0] - 0.02 - 0.05 * lift * (1 - gait), foot[1] + 0.13 - 0.04 * lift];
+      if (stepped) wrist = lerp(wrist, [foot[0] + stepped.joint[0], foot[1] + stepped.joint[1]], gait);
       const knee = joint(top, wrist, 0.235, hind ? 0.215 : 0.21, hind ? 1 : -1);
       tube(top, knee, r, hind ? 0.075 : 0.062, 0, 0.6 * z, z);
       tube(knee, wrist, hind ? 0.07 : 0.06, 0.04, 0.34, z);

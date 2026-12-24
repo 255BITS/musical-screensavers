@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { stageGLSL } from './stage.js';
 import { gallop, points, strides } from './horse.js';
+import { rig } from './horse-rig.js';
 import { noCull, shader, uniform } from '../world.js';
 
 // What the lit windows of the town show. The pictures are painted here, small
@@ -10,20 +11,40 @@ import { noCull, shader, uniform } from '../world.js';
 // width, height.
 export const plane = [-80, -4, 160, 80];
 
-// Sixteen strides of a horse, solid, side by side.
-function* stable() {
+// Where the silhouette of horse.js has its ground, shoulders and hips.
+const form = {
+  ground: -0.72,
+  roots: [
+    [0.4, -0.02],
+    [0.4, -0.02],
+    [-0.42, 0.02],
+    [-0.42, 0.02],
+  ],
+  bones: [
+    [0.27, 0.25],
+    [0.27, 0.25],
+    [0.28, 0.27],
+    [0.28, 0.27],
+  ],
+};
+// How far the horses run in one crossing, and how often they cross in a visit.
+const crossing = 231,
+  crossings = 4;
+
+// Sixteen steps of one recorded trot, solid, side by side.
+function* stable(stride) {
   const card = document.createElement('canvas');
   card.width = 1024;
-  card.height = 512;
+  card.height = 768;
   const c = card.getContext('2d');
   c.fillStyle = '#fff';
   for (let i = 0; i < strides; i++) {
-    const line = gallop(i / strides);
+    const line = gallop(i / strides, rig(stride, i / strides, form));
     c.beginPath();
     for (let k = 0; k < points; k++)
       c.lineTo(
         ((i % 4) + 0.52 + 0.4 * line[3 * k]) * 256,
-        (Math.floor(i / 4) + 0.55 - 0.8 * line[3 * k + 1]) * 128,
+        Math.floor(i / 4) * 192 + (0.95 - line[3 * k + 1]) * 102.4,
       );
     c.fill();
     if (i % 4 === 3) yield;
@@ -34,6 +55,7 @@ function* stable() {
 }
 
 const faceGLSL = /* glsl */ `
+  const float crossing=${crossing}.,crossings=${crossings}.;
   varying vec2 st;
   // mien: which face, how far each lid is down, the tilt of the head.
   // gaze: where the eyes look, how wide the pupils are, how awake it is.
@@ -177,17 +199,30 @@ const faceGLSL = /* glsl */ `
   }
 
   uniform sampler2D stable;
+  uniform float pace;
   float frame(vec2 q,float n){
     n=mod(n,16.);
     vec2 cell=vec2(mod(n,4.),floor(n/4.));
     vec2 uv=(cell+clamp(vec2(q.x,1.-q.y),.01,.99))/4.;
     return texture2D(stable,uv).a;
   }
+  // One filmed tail beat of an eel (w.gaits), 25 places along the body and 16
+  // moments, read by the distance swum: the wave runs from the head to the tail.
+  uniform sampler2D swim;
+  uniform float stroke;
+  float spine(float x,float beats){
+    float s=clamp((38.-x)/38.,0.,1.)*24.,t=fract(beats)*16.;
+    int i=int(min(floor(s),23.)),k=int(floor(t));
+    float f=s-float(i),g=fract(t),y0,y1;
+    y0=mix(texelFetch(swim,ivec2(i,k%16),0).r,texelFetch(swim,ivec2(i+1,k%16),0).r,f);
+    y1=mix(texelFetch(swim,ivec2(i,(k+1)%16),0).r,texelFetch(swim,ivec2(i+1,(k+1)%16),0).r,f);
+    return 11.5+38.*1.25*mix(y0,y1,g);
+  }
   // A long dragon: a spine that swims, scales, a mane, a head with a lamp.
-  vec4 dragon(vec2 p){
-    float spine=11.5+3.4*sin(.33*p.x-3.1*(.72*swift))*smoothstep(44.,34.,p.x);
-    float slope=1.12*cos(.33*p.x-3.1*(.72*swift))*smoothstep(44.,34.,p.x);
-    float d=(p.y-spine)/sqrt(1.+slope*slope);
+  vec4 dragon(vec2 p,float beats){
+    float here=spine(p.x,beats);
+    float slope=spine(p.x+.5,beats)-spine(p.x-.5,beats);
+    float d=(p.y-here)/sqrt(1.+slope*slope);
     float girth=2.5*smoothstep(0.,16.,p.x)*smoothstep(39.,36.,p.x);
     float body=step(abs(d),girth);
     vec2 s=vec2(p.x*.62+.5*mod(floor(d*.9),2.),d*.9);
@@ -196,7 +231,7 @@ const faceGLSL = /* glsl */ `
     c=mix(c,vec3(1.,.78,.4)*1.1,step(d,-.45*girth));
     float mane=step(girth,d)*step(d,girth+1.9*(.4+fract(.42*p.x)))*step(3.,p.x)*step(p.x,37.);
     c=mix(c,vec3(1.,.62,.2)*1.3,mane);
-    vec2 h=p-vec2(38.2,11.5);
+    vec2 h=p-vec2(38.2,spine(37.,beats));
     float skull=step(length(h*vec2(.75,1.)-vec2(.0,.3)),2.9);
     float snout=step(abs(h.y+.2),1.7-.12*h.x)*step(0.,h.x)*step(h.x,6.2);
     float jaw=step(abs(h.y+2.7+.9*sin(4.*(.72*swift))-.1*h.x),.62)*step(-.5,h.x)*step(h.x,5.2);
@@ -210,8 +245,8 @@ const faceGLSL = /* glsl */ `
     float legs=0.;
     for(int i=0;i<2;i++){
       float x=12.+15.*float(i);
-      float y=11.5+3.4*sin(.33*x-3.1*(.72*swift));
-      vec2 knee=vec2(x+2.4*sin(5.*(.72*swift)+2.*float(i)),y-5.2);
+      float y=spine(x,beats);
+      vec2 knee=vec2(x+2.4*sin(6.2832*beats+2.*float(i)),y-5.2);
       vec2 a=p-vec2(x,y-1.),b=knee-vec2(x,y-1.);
       legs=max(legs,step(length(a-b*sat(dot(a,b)/dot(b,b))),.95));
     }
@@ -220,28 +255,31 @@ const faceGLSL = /* glsl */ `
   }
 
   // It runs through one house after the other, there and back.
+  // The legs are stepped by the ground covered, so planted hooves stay put.
   vec4 horses(vec2 p){
-    float way=gaze.x<.5?1.:-1.,run=fract(gaze.x*2.);
-    vec2 q=vec2(p.x*way-mix(-135.,96.,run),p.y-1.);
-    float n=16.*fract(1.17*swift);
-    vec2 a=q/vec2(62.,31.),b=(q-vec2(-34.,3.))/vec2(56.,28.);
+    float way=mod(floor(gaze.x*crossings),2.)<.5?1.:-1.,run=fract(gaze.x*crossings);
+    vec2 q=vec2(p.x*way-mix(-135.,96.,run),p.y+5.);
+    float ground=gaze.x*crossings*crossing;
+    float n=16.*fract(ground/pace);
+    vec2 a=q/vec2(62.,46.5),b=(q-vec2(-34.,3.))/vec2(56.,42.);
     float lead=step(max(abs(a.x-.5),abs(a.y-.5)),.5)*frame(a,floor(n));
-    float back=step(max(abs(b.x-.5),abs(b.y-.5)),.5)*frame(b,floor(n)+6.);
+    float back=step(max(abs(b.x-.5),abs(b.y-.5)),.5)*frame(b,floor(16.*fract(ground/(.9*pace)+.4)));
     vec3 coat=mix(dye[2],vec3(1.,.76,.36),.5);
     vec3 far=mix(dye[0],vec3(1.),.2)*(.5+.3*sin(8.*b.x-5.*b.y));
+    float high=1.5*a.y-.29;
     vec4 c=vec4(far,back);
     c=mix(c,vec4(coat*(1.+.55*sin(9.*a.x-6.*a.y+1.5*swift)),1.),lead);
-    float mane=lead*smoothstep(.62,.7,a.y+.5*abs(a.x-.66))*step(a.x,.76);
-    c.rgb=mix(c.rgb,vec3(1.,.93,.8)*1.5,mane*step(.4,fract(9.*a.x+7.*a.y)));
-    c.rgb*=smoothstep(.01,.02,length((a-vec2(.845,.8))*vec2(2.,1.)));
+    float mane=lead*smoothstep(.62,.7,high+.5*abs(a.x-.66))*step(a.x,.76);
+    c.rgb=mix(c.rgb,vec3(1.,.93,.8)*1.5,mane*step(.4,fract(9.*a.x+7.*high)));
+    c.rgb*=smoothstep(.01,.02,length((vec2(a.x,high)-vec2(.845,.8))*vec2(2.,1.)));
     // Dust behind the hooves.
-    float puff=noise(vec2(q.x*.35+6.*swift,q.y*.5))*smoothstep(12.,0.,q.y)*smoothstep(-52.,0.,q.x)*step(q.x,8.);
+    float puff=noise(vec2(q.x*.35+6.*swift,q.y*.5))*smoothstep(16.,4.,q.y)*smoothstep(-52.,0.,q.x)*step(q.x,8.);
     return c+(1.-c.a)*vec4(vec3(1.,.8,.5)*.7,.8)*step(.5,puff);
   }
   vec4 serpent(vec2 p){
     float way=gaze.x<.5?1.:-1.,run=fract(gaze.x*2.);
     vec2 q=vec2(p.x*way-mix(-155.,90.,run),p.y+1.5);
-    return dragon(q/1.75);
+    return dragon(q/1.75,gaze.x*2.*245./stroke);
   }
 
   void main(){
@@ -253,7 +291,17 @@ const faceGLSL = /* glsl */ `
 `;
 
 export function* pictures(w) {
-  const map = yield* stable();
+  const stride = w.gaits.stride('trot', 0.8);
+  const beat = w.gaits.beat('Anguilliform', 0.4);
+  const midline = new T.DataTexture(
+    Float32Array.from({ length: 25 * 16 }, (_, i) => beat.block[26 * Math.floor(i / 25) + (i % 25)]),
+    25,
+    16,
+    T.RedFormat,
+    T.FloatType,
+  );
+  midline.needsUpdate = true;
+  const map = yield* stable(stride);
   const faces = new T.WebGLRenderTarget(768, 384, { type: T.HalfFloatType, depthBuffer: false });
   Object.assign(w.uniforms, {
     mien: uniform(new T.Vector4()),
@@ -261,6 +309,11 @@ export function* pictures(w) {
     speak: uniform(0),
     stage: uniform(new T.Vector4(...plane)),
     stable: uniform(map),
+    // A stride of the near horse on the plane, which a horse unit covers 24.8 of.
+    pace: uniform(stride.length * 24.8),
+    swim: uniform(midline),
+    // One beat of the dragon on the plane: 38 units long, drawn 1.75 times.
+    stroke: uniform(beat.length * 38 * 1.75),
     squint: uniform(0),
   });
   const vertex = 'varying vec2 st;void main(){st=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
@@ -277,6 +330,7 @@ export function* pictures(w) {
     },
     dispose() {
       map.dispose();
+      midline.dispose();
       faces.dispose();
     },
   };

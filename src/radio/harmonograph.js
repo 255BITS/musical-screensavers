@@ -6,6 +6,7 @@ import { clamp, mix, smooth, TAU } from '../random.js';
 import { gradual } from '../gradual.js';
 import { horizon } from './foresight.js';
 import { axles, frames, names, samples, sketchbook } from './harmonograph-figures.js';
+import { Pens } from './harmonograph-touch.js';
 import { desk, hill, inkGLSL, machine, windowGLSL } from './harmonograph-desk.js';
 
 // Two pendulums push the pens over a sheet of paper and draw the interval that
@@ -61,12 +62,12 @@ const flowerGLSL = /* glsl */ `
     return roseB[f].xyz+vec3(q.x,.004+q.y*sin(s*pi*.5),-q.y*cos(s*pi*.5));
   }
 `;
-const petal = (f, k, u, out) => {
+const petal = (f, k, u, out, spin = 0) => {
   const [a, b, share, drift] = f.shape,
     along = (k + u) / 3,
     t = TAU * 5 * u;
-  const p = a * t + drift * along,
-    q = -b * t + drift * along * 1.7,
+  const p = a * t + drift * along + spin,
+    q = -b * t + drift * along * 1.7 + spin,
     size = ((1 - 0.8 * along) / (1 + share)) * f.size;
   out[0] = f.at[0] + size * (Math.cos(p) + share * Math.cos(q));
   out[1] = f.at[1] - size * (Math.sin(p) + share * Math.sin(q));
@@ -106,7 +107,8 @@ export const harmonograph = gradual(function* (models, seed) {
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const paint = colors[Math.floor((4 * (0.35 * design[9] + rng() + 2)) % 4)].map((c) => color(c));
   yield;
-  const book = yield* drawBook();
+  const moves = { horse: w.gaits.stride('trot', 1), whale: w.gaits.beat('Sub-carangiform', 0.64) };
+  const book = yield* drawBook(moves);
   yield;
   const four = (n) => uniform(Array.from({ length: n }, () => new T.Vector4()));
   Object.assign(u, {
@@ -127,10 +129,12 @@ export const harmonograph = gradual(function* (models, seed) {
     slack: uniform(0),
     sea: uniform(new T.Vector4()),
     wet: uniform(0),
+    soak: uniform(0),
     night: uniform(new T.Vector2()),
   });
   const omen = omens(w, { rest: 55, first: 34, rise: 1, hold: 16, fall: 1, ready: () => stageHand.idle });
-  const stageHand = new Drawings(w, still);
+  const stageHand = new Drawings(w, still, moves);
+  stageHand.pens = new Pens(models, seed, u.nibs.value);
   w.simulations.push((dt) => stageHand.step(dt, omen.value.y));
 
   desk(w);
@@ -144,7 +148,7 @@ export const harmonograph = gradual(function* (models, seed) {
     at = new T.Vector3();
   w.updates.push((_, k) => {
     stageHand.read(k);
-    follow(stageHand.ratio, stageHand.turned, stageHand.swing);
+    follow(stageHand.ratio, stageHand.turned, stageHand.swing, stageHand.pens.lean, w.time);
     cards.forEach((meshes, i) => {
       const on = u.whoD.value[i].z > 0;
       meshes.forEach((m) => (m.visible = on));
@@ -165,6 +169,7 @@ export const harmonograph = gradual(function* (models, seed) {
     return { at: [x, y, z], radius: size, turn: 0, normal: [0, 1, 0] };
   };
   w.dispose = () => {
+    stageHand.pens.dispose();
     book.lines.dispose();
     book.fills.dispose();
   };
@@ -172,7 +177,7 @@ export const harmonograph = gradual(function* (models, seed) {
 });
 
 // The lines as a table of points, and what they enclose as small pictures.
-function* drawBook() {
+function* drawBook(moves) {
   const pad = document.createElement('canvas');
   pad.width = cell[0] * frames;
   pad.height = cell[1] * names.length;
@@ -200,7 +205,7 @@ function* drawBook() {
       c.lineTo((k + 0.5 + points[i] / 2.8) * cell[0], (f + 0.857 - points[i + 1] / 2.1) * cell[1]);
     c.fill();
     c.restore();
-  });
+  }, moves);
   const lines = new T.DataTexture(yield* pages, samples, frames * names.length, T.RGBAFormat, T.FloatType);
   lines.needsUpdate = true;
   const fills = new T.CanvasTexture(pad);
@@ -435,14 +440,16 @@ function stamps(w) {
     // x, z, age, and what it is: a whole number, and the way it points.
     float kind=floor(s.w),way=fract(s.w)*tau;
     st=st*2.-1.;
-    float size=kind<.5?.15:kind<1.5?.2+1.25*(1.-exp(-1.3*s.z)):.05+.1*fract(id*.618);
+    // A blot spreads from the point where the ink left the nib.
+    float size=kind<.5?.15:kind<1.5?.2+1.25*(1.-exp(-1.3*s.z)):(.07+.12*fract(id*.618))*sqrt(1.-exp(-5.*s.z));
+    if(kind>1.5)size*=1.-soak;
     p=vec3(s.x,.002,s.y)+vec3(turn(way)*st,0.).xzy*size;
     lie=vec3(kind,s.z,id);
     if(s.z<0.)p=vec3(0.,-99.,0.);
   `,
     {
       order: 1,
-      code: 'uniform vec4 prints[' + prints + '];varying vec3 lie;',
+      code: 'uniform vec4 prints[' + prints + '];uniform float soak;varying vec3 lie;',
       fragmentCode: inkGLSL + 'varying vec3 lie;',
       material: { transparent: true, depthWrite: false },
       fragment: /* glsl */ `
@@ -465,21 +472,26 @@ function waves(w) {
     1,
     /* glsl */ `
     float row=id-3.,x=(st.x-.5)*2.;
-    #define SWELL(x) (sea.w*(.09*sin(3.1*(x)*3.+2.6*clock+row*1.9)+.05*sin(5.3*(x)*3.-1.7*clock+row)))
-    float wide=3.3*(1.-.07*abs(row))*sea.w;
-    p=vec3(sea.x+x*wide+.3*sin(row*2.3),.04+.13*sea.w+SWELL(x),sea.y+row*.33);
+    #define SWELL(x) (.09*sin(3.1*(x)*3.+2.6*clock+row*1.9)+.05*sin(5.3*(x)*3.-1.7*clock+row))
+    float wide=3.3*(1.-.07*abs(row));
+    p=vec3(sea.x+x*wide+.3*sin(row*2.3),.17+SWELL(x),sea.y+row*.33);
     vec3 q=p+vec3(wide*.01,SWELL(x+.01)-SWELL(x),0.);
     float gaps=smoothstep(-.35,-.1,sin(x*9.+row*2.7+.5*clock));
-    alpha=gaps*smoothstep(1.,.6,abs(x))*sea.w;
+    // Each line is a stroke, run out from one end, a little after its neighbor,
+    // and taken back the same way.
+    float reach=sea.w*1.6-.6*fract(row*.37+.5);
+    alpha=gaps*smoothstep(1.,.6,abs(x));
+    lie=(x+1.)*.5-reach;
     ribbon(p,q,2.*st.y-1.,.022);
     if(sea.w<=0.)p=vec3(0.,-99.,0.);
   `,
     {
       order: 24,
-      code: pull + 'uniform vec4 sea;',
-      fragmentCode: inkGLSL,
+      code: pull + 'uniform vec4 sea;varying float lie;',
+      fragmentCode: inkGLSL + 'varying float lie;',
       material: { transparent: true, depthWrite: false },
-      fragment: 'gl_FragColor=vec4(lamplit(mix(inks[0],inks[2],.45),at),alpha*(1.-sq(2.*st.y-1.)));',
+      fragment:
+        'if(lie>0.)discard;gl_FragColor=vec4(lamplit(mix(inks[0],inks[2],.45),at),alpha*(1.-sq(2.*st.y-1.)));',
     },
   );
 }
@@ -489,15 +501,19 @@ const flowered = 3.2,
   drawn = 7.5,
   risen = 8.7;
 // So that no hoof goes through the paper.
-const rises = { horse: 0.13, crane: 0.26 };
+const rises = { horse: 0.02, crane: 0.26 };
 const leaves = { horse: 11.4, whale: 12, crane: 12, ship: 12.3 };
 const paces = { horse: 0.21, whale: 0.13, crane: 0.17, ship: 0.13, coach: 0.19 };
 const speeds = { horse: 5.2, whale: 2.5, crane: 2.3, ship: 2.1 };
 const heart = [0, 0.15]; // Where the pens gather, the middle of the sheet
 
 class Drawings {
-  constructor(w, still) {
+  constructor(w, still, moves) {
     Object.assign(this, { w, still });
+    // Scene units (figures are about a unit high at the withers) a stride or a
+    // beat carries a figure of size 1: legs and tails step by distance.
+    this.stride = moves.horse.length;
+    this.beat = 2.3 * moves.whale.length;
     this.pace = still ? 0.7 : 1;
     this.count = 0;
     this.side = w.rng() < 0.5 ? 1 : -1;
@@ -569,7 +585,7 @@ class Drawings {
   }
   // How much of the paper belongs to the moment, 0 to 1.
   get veil() {
-    // The rose is gone by 5.4; what it covered comes back a second after that.
+    // The rose is wound in by 5; what it covered comes back after that.
     return this.since < 6.4 ? smooth(6.4, 5, this.since) : this.charge;
   }
   // Before a big moment every line winds into the middle and the pens circle
@@ -614,15 +630,18 @@ class Drawings {
   moment(bloom) {
     const { since, rings } = this;
     if (since < 5.4) {
-      const fade = smooth(5.4, 4, since);
+      // It does not fade: while the card is still dark it winds back into the
+      // knot it swept out of, and the pens, closing round it, take it up.
+      const wound = smooth(3.6, 5, since),
+        taken = 1 - smooth(0.8, 1, wound);
       for (let i = 0; i < this.layers; i++) {
         const sweep = smooth(0, 1, (since - 0.09 * i) / 0.55),
           open = 1 - (1 - clamp((since - 0.05 * i) / 0.6)) ** 3;
         const ring = rings[i],
           full = ring.size;
-        ring.size = mix(0.3, full, open);
-        const turn = (i === 1 ? -1 : 1) * (0.22 * since + 3 * (1 - open));
-        bloom(ring, this.strands.fill(sweep), fade, 0, turn, 0, 1.1, 1);
+        ring.size = mix(mix(0.3, full, open), 0.07, wound);
+        const turn = (i === 1 ? -1 : 1) * (0.22 * since + 3 * (1 - open) + 6 * wound * wound);
+        bloom(ring, this.strands.fill(sweep * taken), taken > 0 ? 1 : 0, 0, turn, 0, 1.1, 1);
         ring.size = full;
       }
     } else if (this.charge > 0) {
@@ -646,15 +665,21 @@ class Drawings {
     for (let j = 0; j < 3; j++) {
       let x, z, y;
       if (swept) {
+        // Out along the sweep, aside while it stands, then round it from three
+        // sides, closing in as it winds up.
         const sweep = smooth(0, 1, this.since / 0.55);
         petal(this.rings[0], j, Math.min(0.999, sweep), spot);
-        const rest = smooth(0.6, 1.4, this.since);
-        x = mix(spot[0], (j - 1) * 0.9 + 5.2, rest);
-        z = mix(spot[1], -3, rest);
-        y = 1.1 * rest;
+        const rest = smooth(0.6, 1.4, this.since),
+          back = smooth(2.8, 3.8, this.since),
+          a = (TAU * j) / 3 + 2.6 * this.since,
+          r = mix(3.4, 0.24, smooth(3.6, 5, this.since));
+        x = mix(mix(spot[0], (j - 1) * 0.9 + 5.2, rest), heart[0] + r * Math.cos(a), back);
+        z = mix(mix(spot[1], -3, rest), heart[1] + 0.75 * r * Math.sin(a), back);
+        y = mix(1.1 * rest, 0.1, back);
       } else {
         const a = this.w.time * (2.4 + 2 * c) + 7 * c * c + 9 * this.strain ** 2 + (TAU * j) / 3,
-          r = 3.2 * (1 - c) ** 1.3 + 0.1;
+          // No closer than a held bundle: the barrels may touch, not merge.
+          r = 3.2 * (1 - c) ** 1.3 + 0.17;
         x = heart[0] + r * Math.cos(a);
         z = heart[1] + 0.75 * r * Math.sin(a);
         y = 0.12 + 0.3 * (1 - c);
@@ -688,11 +713,10 @@ class Drawings {
     if (omen >= 0 && omen < 1 && last.name !== 'coach') this.begin(0, 'coach');
     else if (last.age > long || (peak && last.name !== 'coach' && last.age > long - 0.8)) this.begin();
     while (items.length > 3 || (items[0].age > 19 && items.length > 1)) items.shift();
-    // On the beat a drop falls from the pen.
-    if (w.air.justBeat && last.age < drawn && response.mass[0] > 0.5 && this.tip) {
-      const a = TAU * w.rng(),
-        r = 0.25 + 0.6 * w.rng();
-      this.stamp(this.tip.x + r * Math.cos(a), this.tip.z + r * Math.sin(a), 2, a);
+    // On the beat the nib, where it rests on the paper, lets a blot go.
+    if (w.air.justBeat && last.age < drawn && response.mass[0] > 0.5 && this.tip && this.tip.y < 0.12) {
+      const a = TAU * w.rng();
+      this.stamp(this.tip.x, this.tip.z, 2, a);
     }
     for (const item of items) this.trace(item);
     // Low for the show, high above the paper while the pen is at work.
@@ -784,10 +808,12 @@ class Drawings {
       const way = speeds.horse * start;
       out.x -= s * way;
       out.z += 0.5 * smooth(0, 7, way);
-      out.phase += (way * 0.46) / 1.05;
+      out.phase += way / (this.stride * scale);
       // Over the edge of the paper in one leap.
       const far = -s * out.x;
-      out.y += 1.1 * Math.max(0, 1 - ((far - 6.1) / 1.9) ** 2);
+      // It sinks to gather itself, leaps, and gives at the knees where it lands.
+      const give = (at) => Math.max(0, 1 - ((far - at) / 0.55) ** 2);
+      out.y += 1.1 * Math.max(0, 1 - ((far - 6.1) / 1.9) ** 2) - 0.1 * (give(3.8) + give(8.3));
       out.tilt = 0.3 * clamp((6.1 - far) / 1.9, -1, 1) * smooth(4.2, 4.6, far);
       out.light = far > 11 ? 0 : 1;
     } else if (name === 'whale') {
@@ -796,7 +822,7 @@ class Drawings {
       const t = q / 1.75;
       out.y += up * (1.65 * Math.sin(Math.PI * t + 0.35) - 0.56) * smooth(0, 0.5, q);
       out.tilt = 0.6 * Math.cos(Math.PI * t + 0.35) * smooth(0, 0.6, q);
-      out.phase += 0.55 * age;
+      out.phase += way / (this.beat * scale);
       out.light = q > 5.6 ? 0 : 1;
     } else if (name === 'crane') {
       const lag = 0.95 * copy,
@@ -821,14 +847,19 @@ class Drawings {
       u = w.uniforms;
     let actor = 0,
       rose = 0;
-    // What is not part of the moment unwinds and fades while it gathers.
+    // What is not part of the moment is taken back while it gathers, the way it
+    // was made: the card lies down, the color runs out, the pen's line unwinds.
     const veil = this.veil,
-      stays = 1 - smooth(0, 0.85, veil);
+      fold = smooth(0, 0.35, veil),
+      drain = smooth(0.2, 0.6, veil),
+      unwound = 1 - smooth(0.4, 0.7, veil);
     const put = (figure, p, shown, wash, s) => {
       if (!p.far) {
-        shown *= stays;
-        wash *= stays;
-        p.light *= stays;
+        shown *= unwound;
+        wash *= 1 - drain;
+        p.up *= 1 - fold;
+        p.tilt *= 1 - fold;
+        p.y = mix(p.y, 0.012, fold);
       }
       if (actor >= actors || p.light <= 0 || shown <= 0) return;
       const a = 0.5 * Math.PI * p.up,
@@ -960,11 +991,20 @@ class Drawings {
       at.z = mix(at.z, heart[1], veil);
       at.w *= 1 - 0.95 * veil;
       u.roseD.value[i].x += 8 * veil * veil;
-      u.roseD.value[i].y *= stays;
+      // Wound right in, the thread is all taken up.
+      const strands = u.roseC.value[i],
+        taken = 1 - smooth(0.55, 1, veil);
+      strands.set(strands.x * taken, strands.y * taken, strands.z * taken, strands.w);
     }
     this.gather(tips);
-    u.slack.value *= stays;
-    sea *= stays;
+    this.pens.keep(tips, this.w.time, wet > 0 && veil <= 0, this.w.foresight.calm, veil);
+    // Drops soak into the paper as the drawings are taken back.
+    u.soak.value = drain;
+    // The thread to the pen is drawn up into its nib.
+    thread[0].lerp(thread[2], smooth(0, 0.8, veil));
+    thread[1].lerp(thread[2], smooth(0, 0.8, veil));
+    if (veil > 0.8) u.slack.value = 0;
+    sea *= unwound;
     for (; actor < actors; actor++) u.whoD.value[actor].z = 0;
     for (; rose < wheels; rose++) u.roseD.value[rose].y = 0;
     u.sea.value.set(seaX, 1.6, 0, sea);
@@ -1013,10 +1053,10 @@ class Drawings {
     const coach = { x, y, z: item.z, up, scale, phase: 0.6 * way, tilt: 0, light };
     const horse = {
       ...coach,
-      y: y + 0.13 * 1.6 * up,
+      y: y + 0.02 * 1.6 * up,
       x: x - s * 4.05,
       scale: 1.6,
-      phase: 0.125 + (way * 0.46) / 0.86,
+      phase: 0.125 + way / (this.stride * 1.6),
       tilt: 0,
     };
     // The far side of the harness lies behind the horse.

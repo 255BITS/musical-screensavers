@@ -115,6 +115,14 @@ function toLine(points, x, y) {
   }
   return [best, side];
 }
+// Where a spine drawn from (x, y) along d takes root: back along itself until it is well inside the
+// flesh. Gives the root and how much longer the spine is for it, so its point stays where it was drawn.
+function root(height, x, y, [dx, dy]) {
+  const l = hypot(dx, dy);
+  for (let k = 0; k < 4; k += 0.08)
+    if (height(x - (k * dx) / l, y - (k * dy) / l) > 0.95) return [x - (k * dx) / l, y - (k * dy) / l, k];
+  return [x, y, 0];
+}
 // Walk along a bent line in equal steps.
 function walk(points, step, visit) {
   let left = 0,
@@ -251,14 +259,28 @@ function* chameleon() {
   ];
   walk(comb, 0.3, (x, y, [dx, dy], n) => {
     const out = [-dy, dx];
-    coat.put(
-      [x - 0.2 * out[0], y - 0.2 * out[1], 0.35],
-      0.62 + 0.16 * sin(n * 1.7),
-      [out[0] + 0.55 * dx, out[1] + 0.55 * dy, 0.15],
-      0.13,
-      [0.2, 0.2, 1],
-      { cup: -0.5, sharp: 0.75, gloss: 0.6, tint: blend(coral, sun, (n % 3) / 2) },
-    );
+    // The line is where the crest was drawn. A casque of small round scales, like the neck's, one
+    // over the next, rises out of the body to it, so that the spikes grow from hide and not from air.
+    const d = unit([out[0] + 0.55 * dx, out[1] + 0.55 * dy, 0.15]);
+    const [sx, sy] = [x - 0.2 * out[0], y - 0.2 * out[1]];
+    const [, , more] = root(ground.height, sx, sy, d);
+    for (let k = more, j = 0; k > 0.04; k -= 0.15, j++) {
+      const aside = 0.08 * ((j % 2) * 2 - 1);
+      const at = [sx - k * d[0] + aside * d[1], sy - k * d[1] - aside * d[0], 0.16 + 0.014 * j];
+      coat.put(at, 0.36, d, 0.2, [0.5 * aside * 8 * d[1], -0.5 * aside * 8 * d[0], 1], {
+        cup: -0.75,
+        curl: -0.7,
+        sharp: 0.08,
+        gloss: 0.3,
+        tint: blend(teal, lime, smooth(-1, 1, sin(1.7 * n + 2.3 * j))).map((v) => v * (0.3 + 0.2 * (j % 3))),
+      });
+    }
+    coat.put([sx, sy, 0.35], 0.62 + 0.16 * sin(n * 1.7), d, 0.13, [0.2, 0.2, 1], {
+      cup: -0.5,
+      sharp: 0.75,
+      gloss: 0.6,
+      tint: blend(coral, sun, (n % 3) / 2),
+    });
   });
   coat.lay(-4.1, -0.55, [1, 0.3], 0.3, 0.1, {
     up: 0.04,
@@ -580,13 +602,22 @@ function* dragon() {
       [-10, 0.3],
     ],
     0.5,
-    (x, y, _, n) =>
-      coat.put([x, y - 0.4, 0.2], 1.25 + 0.2 * (n % 2), [-0.7, 1, 0.05], 0.3, [0, 0, 1], {
-        cup: -0.5,
-        sharp: 0.75,
-        gloss: 0.7,
-        tint: blend(fire, gold, n % 2),
-      }),
+    (x, y, _, n) => {
+      const [rx, ry, more] = root(ground.height, x, y - 0.4, [-0.7, 1]);
+      coat.put(
+        [rx, ry, 0.12],
+        1.25 + 0.2 * (n % 2) + more,
+        [-0.7, 1, 0.05],
+        0.3,
+        [0, 0, 1],
+        {
+          cup: -0.5,
+          sharp: 0.75,
+          gloss: 0.7,
+          tint: blend(fire, gold, n % 2),
+        },
+      );
+    },
   );
   for (let k = 0; k < 9; k++)
     coat.lay(1.7 + 0.42 * k, 0.72 - 0.085 * k, [-1, 0.9], 0.55, 0.2, {

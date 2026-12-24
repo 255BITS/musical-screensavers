@@ -98,30 +98,37 @@ export function shadowPlay(w, far, omen, calm) {
     next.began = clock + 0.62 * long;
     change = { how, at: clock, long, way: acts++ % 2 ? -1 : 1 };
     if (quick) catchAll();
-    else left.set(seats);
+    else {
+      left.set(seats);
+      aloft.fill(0);
+    }
     cut(next, clock);
     hang(shards, inks[0], inks[1], far, goal);
   };
 
   // Everything leaves from wherever it is now.
+  // A piece already on the wing stays on it.
+  const aloft = new Float32Array(COUNT);
   const catchAll = () => {
-    for (let i = 0; i < COUNT; i++)
+    for (let i = 0; i < COUNT; i++) {
       for (let j = 0; j < 3; j++) {
         left[6 * i + j] = place.array[4 * i + j];
         left[6 * i + 3 + j] = reach.array[4 * i + j];
       }
+      aloft[i] = place.array[4 * i + 3];
+    }
   };
   // The creature is out on the stroke: a flock of pieces flies from the lump.
   const burst = (tale) => {
     catchAll();
-    act = next = begin(tale);
-    w.melt(0.9);
+    // The old picture stays on the pieces until they are all on the wing.
+    next = begin(tale);
     change = { how: 'burst', at: clock, long: 1.4, way: acts++ % 2 ? -1 : 1 };
     if (tale === beast) {
-      act.began = clock - 4.8;
-      act.came.fire = clock;
+      next.began = clock - 4.8;
+      next.came.fire = clock;
     }
-    cut(act, clock);
+    cut(next, clock);
     hang(shards, inks[0], inks[1], far, goal);
     seats.set(goal);
   };
@@ -219,20 +226,22 @@ export function shadowPlay(w, far, omen, calm) {
     let q = 1;
     if (change) {
       q = clamp((t - change.at) / change.long);
-      if (q >= 0.5 && act !== next) {
-        act = next;
-        w.melt(0.9);
-      }
+      // The next picture is taken up only while every piece is loose, so the
+      // flock makes the shadows all the way and closes into the new figure.
+      if (q >= (change.how === 'burst' ? 0.25 : 0.5) && act !== next) act = next;
     }
     const open = act.tale === beast && (q > 0.45 || change?.how === 'burst');
     play.broad += (+open - play.broad) * -Math.expm1(-dt * (open && change?.how === 'burst' ? 3 : 1.7));
     // The outlines move with every frame. The shards may follow at half the rate.
-    const aim = (q >= 0.5 || !change) && (t < aimed || t - aimed > 0.024);
-    cut(act, t, aim);
+    // Where the pieces are bound keeps up with the picture to come, or the flock
+    // would jump when that picture is taken up.
+    const aim = t < aimed || t - aimed > 0.024;
     if (aim) {
       aimed = t;
+      cut(next, t);
       hang(shards, inks[0], inks[1], far, goal);
     }
+    if (!aim || act !== next) cut(act, t, false);
     const turning = change?.how === 'turn',
       flying = change?.how === 'fly',
       gathering = change?.how === 'gather',
@@ -250,7 +259,8 @@ export function shadowPlay(w, far, omen, calm) {
       sb = sin(after);
     // A limb that moves takes its shards along, not quite at once.
     const follow = -Math.expm1(-dt * 16);
-    const lag = turning || bursting ? 0.3 : 0.95;
+    // Few enough stragglers that half way round all of them are in the air.
+    const lag = turning || bursting ? 0.3 : 0.45;
     for (let i = 0; i < COUNT; i++) {
       const o = 6 * i,
         p = 4 * i,
@@ -258,13 +268,18 @@ export function shadowPlay(w, far, omen, calm) {
       let e = 1,
         loose = 0;
       if (change) {
-        const late = turning ? s.rank : clamp(0.62 * (0.5 - 0.42 * s.y) + 0.38 * s.rank);
+        // A flock's figure grows outward from where the flock flies, so no part of it
+        // stands alone on the bare wall.
+        const late = turning
+          ? s.rank
+          : clamp((flying ? 0.55 * Math.abs(s.y - 0.25) : 0.62 * (0.5 - 0.42 * s.y)) + 0.38 * s.rank);
         const k = clamp((turning ? (q - 0.36) / 0.28 : q) * (1 + lag) - lag * late);
-        e = bursting ? smooth(0, 1, k) : smooth(0, 1, k);
+        e = smooth(0, 1, k);
         // On the stroke they are wings at once, and stones only when they land.
         loose = bursting
-          ? 1 - smooth(0.55, 1, k)
+          ? smooth(0, 0.4, q) * (1 - smooth(0.55, 1, k))
           : smooth(0, 0.16, k) * (1 - smooth(0.8, 1, k)) * (turning ? 0.8 : 1);
+        loose = Math.max(loose, aloft[i] * (1 - smooth(0.55, 1, k)));
       }
       if (!change || q >= 0.5) {
         // Nobody should see a shard cross from the middle to a lamp.
@@ -302,13 +317,20 @@ export function shadowPlay(w, far, omen, calm) {
       // The pieces close to a lamp must not sweep through the room.
       const near = Math.max(Math.abs(x), Math.abs(z)) > 3.6;
       const tuck = near ? (1 - smooth(0.04, 0.2, Math.abs(play.angle))) * (1 - smooth(0, 0.2, loose)) : 1;
+      // A loose shard flies nose first: its heading is the way it has just moved.
+      const vx = x - place.array[p],
+        vz = z - place.array[p + 2],
+        going = vx * vx + vz * vz > 1e-8 ? Math.atan2(vx, vz) : null;
       place.array[p] = x;
       place.array[p + 1] = y;
       place.array[p + 2] = z;
       place.array[p + 3] = loose;
       for (let j = 0; j < 3; j++) reach.array[p + j] = tuck * mix(left[o + 3 + j], to[o + 3 + j], e);
-      // Which way a loose shard flies.
-      reach.array[p + 3] = Math.atan2(x, z) * way;
+      // Which way a loose shard flies, turning no faster than a small bird.
+      if (going !== null && dt > 0) {
+        const off = Math.atan2(sin(going - reach.array[p + 3]), cos(going - reach.array[p + 3]));
+        reach.array[p + 3] += loose > 0.05 ? off * -Math.expm1(-dt * 14) : off;
+      }
     }
     place.needsUpdate = reach.needsUpdate = card.needsUpdate = true;
     card.clearUpdateRanges();

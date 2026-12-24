@@ -4,6 +4,7 @@ import { rowsOf } from './subject.js';
 import { water } from './ocean.js';
 import { procession } from './encounters.js';
 import { swarm } from './medusa-swarm.js';
+import { bigs } from './medusa-bigs.js';
 import { gradual } from '../gradual.js';
 import { mix } from '../random.js';
 
@@ -34,6 +35,7 @@ export const medusa = gradual(function* (models, seed) {
     }
     vec3 hue;
     void animal(int n){
+      // medusa-bigs.js repeats the placing below on the CPU. Change them together.
       readFields(n*57+12);
       float i=float(n);
       seat=.382*i;
@@ -44,26 +46,34 @@ export const medusa = gradual(function* (models, seed) {
         phase=(2.02+.18*cos(salt))*swift+.97*listing+.41*tideIn.x-offset;
       }
       vital=.71*beat(n)+.28*mass.x+.15*punch.x;
-      flex=.5+.5*sin(phase+.31*sin(.74*phase)+.16*inflect.x);
+      float stroke=phase+.31*sin(.74*phase)+.16*inflect.x;
+      // A quick squeeze and a slow refill.
+      stroke+=.5*sin(stroke);
+      flex=.5+.5*sin(stroke);
+      // Thrown up by the squeeze, it coasts, and sinks as the bell fills.
+      float rise=sin(stroke-.45);
       // Before a moment the bell draws in: low, round, its rim rolled under.
       // On the moment it stands up tall in a single stroke.
       tuck=min(1.,foretold.x);
       flex=mix(mix(flex,.35,tuck),1.,min(1.,foretold.y));
       radius=1.12+.087*C.z-.253*flex-.109*vital-.071*punch.w-.05*tuck+.06*foretold.w;
       center=vec3(.53*sin(.41*swift+i*3.)+.38*A.x+.23*movement.x,
-        .91+.37*sin(.57*swift+i)+.21*A.y+.166*cos(phase)+.14*lift+.095*wash.z,
+        .91+.37*sin(.57*swift+i)+.21*A.y+.27*rise+.14*lift+.095*wash.z,
         .39*sin(.26*swift)+.56*A.z);
       scale=1.218+.071*D.y;
       if(partner) {
         center=vec3(duet.x*(duet.z-.83)+.47*sin(.41*swift-duet.w)+.23*movement.x,
-          .48+duet.y+.33*sin(.57*swift-duet.w)+.15*cos(phase)+.18*lift,
+          .48+duet.y+.33*sin(.57*swift-duet.w)+.22*rise+.18*lift,
           -.92+.34*sin(.26*swift-duet.w)+.35*C.w);
         scale=.94+.08*B.z;
       }else if(n>0){
-        float age=fract(.618*i+.019*swift);
+        // Each rises from under the picture and leaves over the top of it, the
+        // far ones by a longer way, for more of them is in view.
+        float far=-2.5-.91*i,half_=(9.4-far)*.375,low=-half_-2.4,high=half_+3.5;
+        float age=fract(.618*i+.266*swift/(high-low));
         center+=vec3((n%2==1?1.:-1.)*(3.82+4.1*fract(.117*i)+.88*B.w),
-          -7.8+14.*age,-2.5-.91*i+1.13*E.y);
-        scale=(.56+.34*fract(i*.715)+.21*B.z)*falloff(age)+.0001;
+          low+(high-low)*age,far+1.13*E.y);
+        scale=.56+.34*fract(i*.715)+.21*B.z;
       }
       if(n==0)center.x-=duet.x*1.01;
       center.y+=scale*(1.15*foretold.w-.6*tuck);
@@ -78,7 +88,10 @@ export const medusa = gradual(function* (models, seed) {
       center=mix(center,vec3(0.,core.y+.35,0.),near);
       upright=near;
       // While the small ones are busy the large ones keep away, far behind.
-      center+=n==0?core.w*vec3(0.,3.4,-13.):max(core.w,core.x)*vec3(0.,1.2,-6.5);
+      float aside=max(core.w,core.x);
+      // The partner goes out round the side of what forms, never back through it.
+      if(partner)center+=vec3(3.2*duet.x*smoothstep(0.,.5,aside),1.6*aside,-6.5*smoothstep(.2,1.,aside));
+      else center+=n==0?core.w*vec3(0.,3.4,-13.):aside*vec3(0.,1.2,-6.5);
       scale=mix(scale,core.z,near);
       float leanAngle=partner?-.29*duet.x:.09*listing;
       tilt=turn(leanAngle+.32*sin(.41*swift+1.37*i)+.24*movement.y+.13*E.w+.134*wash.y);
@@ -235,6 +248,7 @@ export const medusa = gradual(function* (models, seed) {
   `,
     { points: true, code: pose },
   );
+  w.updates.push(bigs(w, parade));
   w.updates.push(() => {
     const t = w.time,
       v = w.movement.pose;
@@ -257,14 +271,16 @@ export const medusa = gradual(function* (models, seed) {
     const phase = (2.02 + beat) * s + 0.97 * swing + 0.41 * tideIn.value[0];
     const { x: gather, y: release, w: glow } = w.uniforms.foretold.value,
       tuck = Math.min(1, gather);
-    const swim = 0.5 + 0.5 * Math.sin(phase + 0.31 * Math.sin(0.74 * phase) + 0.16 * inflect.value[0]);
+    let stroke = phase + 0.31 * Math.sin(0.74 * phase) + 0.16 * inflect.value[0];
+    stroke += 0.5 * Math.sin(stroke);
+    const swim = 0.5 + 0.5 * Math.sin(stroke);
     const flex = mix(mix(swim, 0.35, tuck), 1, Math.min(1, release));
     const at = [
         0.53 * Math.sin(0.41 * s) + 0.38 * row[0] + 0.23 * movement.value.x - (duet ? 1.01 * side : 0),
         1.04 +
           0.37 * Math.sin(0.57 * s) +
           0.21 * row[1] +
-          0.166 * Math.cos(phase) +
+          0.27 * Math.sin(stroke - 0.45) +
           0.14 * lift.value +
           0.095 * wash.value[2] +
           1.22 * (1.15 * glow - 0.6 * tuck),

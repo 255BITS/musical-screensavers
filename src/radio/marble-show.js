@@ -1,6 +1,7 @@
 import { clamp, mix, smooth } from '../random.js';
 import { pairs } from './marble-lines.js';
 import { half } from './marble-wire.js';
+import { carry, strike } from './marble-presence.js';
 
 const { sin, cos, abs, PI, max, min, exp } = Math;
 export const stage = 1.45; // height of the turntable
@@ -49,7 +50,12 @@ export class Show {
       lampA: 0, // how closely the light of either lamp is drawn in
       lampB: 0,
       paint: 1, // from the last coat of paint and light to this one
-      ball: 0, // how much of it is there
+      ball: 0, // whether it lies on a nose or flies between them
+      shown: 0, // whether it is in the room at all
+      lift: 0, // how far above its place, on its way in or out
+      perch: 0, // how much of a spring it is that the ball lies on
+      squash: 0, // how flat the ball is pressed
+      jar: 0, // the give of the wire and the table under its blows
       toss: 0, // where it is: 0 with the first animal, 1 with the second
       high: 0,
       lean: 0, // how far either one leans toward the other
@@ -60,6 +66,9 @@ export class Show {
     this.held = 0;
     this.flight = 1;
     this.push = [0, 0];
+    this.state = this.fell = this.from = this.liftFrom = this.top = 0;
+    this.jarring = this.blow = this.up = this.hopped = 0;
+    this.struck = 9;
   }
   slot(i = 0) {
     return this.order[(this.index + i) % this.order.length];
@@ -78,7 +87,8 @@ export class Show {
   }
   // hold: a moment is coming, so keep both animals there for it. still: the
   // music has stopped, and the ball hangs where it is.
-  step(dt, { punch, beat, level, rare, hold = false, still = 0 }) {
+  // coiled: how much of a spring the wire is; sprung: it has just let go.
+  step(dt, { punch, beat, level, rare, hold = false, still = 0, coiled = 0, sprung = false }) {
     const { now, last } = this;
     Object.assign(last, now);
     this.since += dt;
@@ -91,14 +101,16 @@ export class Show {
     now.lampA += ((now.walk < 0 ? near : 0) - now.lampA) * -Math.expm1(-1.6 * dt);
     now.lampB += ((now.walk > 0 ? near : 0) - now.lampB) * -Math.expm1(-1.6 * dt);
     // Whoever has it when a moment comes keeps it, and builds on it.
-    this.play(dt * (1 - still), beat && !hold, hold);
+    this.play(dt * (1 - still), beat && !hold, hold, sprung, coiled);
   }
   // Whoever has the ball waits for the beat and throws it over the corner of
   // the room to the other wall. The other one reaches for it and is pushed back.
-  play(dt, beat, hold) {
-    const { now, last, push } = this;
-    const on = (this.act === 'live' && this.since > 0.7) || this.act === 'after';
-    now.ball = clamp(now.ball + (on && now.bend >= 2 ? dt : -dt) / 0.35);
+  play(dt, beat, hold, sprung, coiled) {
+    const { now, last, push, since, act } = this;
+    // It never holds up an act: as the table starts to turn or anyone to walk it is tossed out
+    // of the picture, and comes back in a later one if there is time to play.
+    const there = act === 'live' || act === 'after' || (act === 'open' && now.bend > 1.45);
+    carry(this, dt, there && (this.state > 0 || act === 'open' || since < 3), sprung, coiled);
     const lead = (i) => (i ? 'lean2' : 'lean');
     const { holder } = this;
     if (this.flight < 1) {
@@ -107,7 +119,7 @@ export class Show {
       now.high = 4 * this.flight * (1 - this.flight);
       if (this.flight >= 1) {
         this.held = 0;
-        push[holder] -= 6;
+        strike(this, 0.6);
       }
     } else {
       this.held += dt;
@@ -117,7 +129,7 @@ export class Show {
         this.flight = 0;
       }
     }
-    if (!now.ball) {
+    if (!now.shown) {
       this.flight = 1;
       this.held = now.high = last.high = 0;
       now.toss = last.toss = this.holder;

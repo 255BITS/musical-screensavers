@@ -4,7 +4,7 @@ import { studio, backdrop, scatter, sheet, batch } from './stage.js';
 import { resonators } from './encounters.js';
 import { omens } from './dream.js';
 import { uniform } from '../world.js';
-import { mix, smooth } from '../random.js';
+import { clamp, mix, smooth } from '../random.js';
 import { horizon } from './foresight.js';
 import { Cat, catGLSL, BONES } from './tesla-cat.js';
 import { Wire, N } from './tesla-line.js';
@@ -63,7 +63,7 @@ export const tesla = gradual(function* (models, seed) {
     ready: () => play.rest > 7,
   });
   const wire = new Wire(span, high),
-    cat = new Cat();
+    cat = new Cat(w.gaits);
   const play = new Play({ wire, cat, omen, rng: w.rng, still, crown: high - 0.33 });
 
   const table = (data, width, height) => {
@@ -95,6 +95,9 @@ export const tesla = gradual(function* (models, seed) {
     cheer: uniform(0),
     bolt: uniform(new T.Vector4(0, 0, 0, 9)),
     mark: uniform(new T.Vector4()),
+    // The great arc itself: its power, how much of it still stands out from
+    // each end, and the power its embers were born with.
+    snap: uniform(new T.Vector4()),
   });
 
   room(w);
@@ -169,6 +172,9 @@ export const tesla = gradual(function* (models, seed) {
   // until the whole of it leaps out at once. A passage that returns throws it
   // the same way again, with more branches.
   const storm = { charge: 0, age: 9, blow: 0, struck: null };
+  // When the great arc breaks, seconds after it struck, and how long it takes.
+  const breaks = 1.25,
+    whip = 0.8;
   function gather(dt) {
     const f = w.foresight,
       v = u.bolt.value;
@@ -190,6 +196,15 @@ export const tesla = gradual(function* (models, seed) {
     v.x = storm.charge;
     v.y = storm.blow * smooth(0, 0.45, storm.age) * (1 - smooth(1.3, 2.6, storm.age));
     v.w = storm.age;
+    // It does not dim where it hangs: it breaks at the top and both halves
+    // whip back into the balls, faster as they go.
+    const gone = clamp((storm.age - breaks) / whip);
+    u.snap.value.set(
+      gone < 1 ? storm.blow * smooth(0, 0.45, storm.age) : 0,
+      0.52 * (1 - gone * gone) - 0.02,
+      storm.blow,
+      0,
+    );
   }
   w.simulations.push((dt, air) => {
     gather(dt);
@@ -659,9 +674,12 @@ function lightning(w) {
     forks = 14,
     links = 9,
     leaps = 10;
+  // Slivers of the great arc that drop as it breaks.
+  const embers = 46,
+    last = parts + 3 * stray + (forks + leaps) * links;
   sheet(
     w,
-    parts + 3 * stray + (forks + leaps) * links,
+    last + embers,
     1,
     1,
     /* glsl */ `
@@ -670,7 +688,28 @@ function lightning(w) {
     float hum=1.-.82*bolt.x-.45*min(1.,bolt.y);
     vec3 a,b;float wide=.3,power;
     core_=.017;warm_=0.;
-    if(one){
+    if(idx>=${last}){
+      float id=float(idx-${last}),t=hash21(vec2(id,13.));
+      float from=bolt.z<1.5?min(t,1.-t):.5*t;
+      // It lets go as the broken end passes where it sits.
+      float age=bolt.w-1.25-.8*sqrt(max(0.,1.-(from+.02)/.52));
+      float h=hash21(vec2(id,3.)),g=hash21(vec2(9.,id)),life=.35+.75*g*g;
+      power=0.;a=vec3(0.,0.,99.);b=a;
+      float thin=1.;
+      if(age>0.&&age<life){
+        vec3 root=trunkBase(t);
+        vec2 v=vec2((h-.5)*3.+(t<.5?.5:-.5),-.4+2.6*g*hash21(vec2(id,7.)));
+        // A streak along the way it flies, long when fast, thin toward the tail.
+        float was=max(0.,age-.05-.07*hash21(vec2(id,17.)));
+        a=root+vec3(v*age-vec2(0.,3.4*age*age),0.);
+        b=root+vec3(v*was-vec2(0.,3.4*was*was),0.);
+        power=snap.z*1.3*(1.-age/life);
+        thin=mix(1.,.12,uv.x);
+      }
+      core_=(.004+.014*h*h*h)*thin;wide=.06;
+      // White as it breaks off, then orange.
+      warm_=1.+max(0.,1.-3.*age/life);
+    }else if(one){
       vec4 u0=texelFetch(wireAt,ivec2(idx,0),0),u1=texelFetch(wireAt,ivec2(idx+1,0),0);
       a=u0.xyz;b=u1.xyz;
       power=u0.w*(1.+.3*punch.y+.4*stage_.w);
@@ -726,7 +765,7 @@ function lightning(w) {
             a=trunk(i/36.);b=trunk((i+1.)/36.);
             a.y=.45-(a.y-.25)*.82;b.y=.45-(b.y-.25)*.82;
             core_=.026;wide=.34;
-            power=bolt.y*1.2*step(min(i,35.-i)/36.,bolt.w*5.);
+            power=snap.x*1.2*step(min(i,35.-i)/36.,min(bolt.w*5.,snap.y));
           }else{bough(float(k)+10.,j,a,b,power);wide=.18;}
         }else{bough(float(k)+10.,j,a,b,power);wide=.18;}
       }
@@ -757,7 +796,8 @@ function lightning(w) {
           a=trunk(i/36.);b=trunk((i+1.-step(abs(i-17.),.5)*.04)/36.);
           float from=bolt.z<1.5?min(i,35.-i)/36.:i/72.;
           core_=.03*(1.+.35*mark.x);wide=.46;
-          power=bolt.y*1.25*step(from,bolt.w*5.);
+          // The broken ends burn hottest.
+          power=snap.x*1.25*step(from,min(bolt.w*5.,snap.y))*(1.+.8*step(snap.y-.06,from)*step(snap.y,.49));
         }else{bough(f-4.,j,a,b,power);wide=.22;}
       }
     }
@@ -766,7 +806,7 @@ function lightning(w) {
     lay(a,b,wide,uv,p);
   `,
     {
-      code: stroke + 'uniform highp sampler2D wireAt;uniform vec4 spot,giant,stage_,bolt,mark;' + great_,
+      code: stroke + 'uniform highp sampler2D wireAt;uniform vec4 spot,giant,stage_,bolt,mark,snap;' + great_,
       fragmentCode: glowing,
       order: 4,
       material: brightest,
@@ -785,7 +825,7 @@ function lightning(w) {
 // The one great bolt: an arch from coil to coil, two trunks that climb to meet
 // under the roof, or a stroke that comes down on the cat's back.
 const great_ = /* glsl */ `
-  vec3 trunk(float t){
+  vec3 trunkBase(float t){
     float S=stage_.x,H=2.05+.45*mark.x+.12*mark.y;
     vec3 p;
     if(bolt.z<.5)p=vec3(mix(-S,S,t),.25+H*pow(sin(pi*t),.7),.3);
@@ -794,6 +834,10 @@ const great_ = /* glsl */ `
       // Two trees of light, each from its own ball, that lean in under the roof.
       p=vec3((t<.5?-1.:1.)*mix(S,S*.4,up_*up_),.25+(H+.95)*up_,.3);
     }else p=mix(vec3(mark.z*.3-.4,4.3,.3),vec3(mark.z,mark.w+.55,.3),t);
+    return p;
+  }
+  vec3 trunk(float t){
+    vec3 p=trunkBase(t);
     vec2 rough_=vec2(noise(vec2(t*13.,5.*clock)),noise(vec2(t*15.+9.,4.*clock)))-.5;
     vec2 fine=vec2(noise(vec2(t*41.,8.*clock)),noise(vec2(t*47.+3.,7.*clock)))-.5;
     p.xy+=(rough_*.42+fine*.16)*sin(pi*t);
@@ -806,7 +850,9 @@ const great_ = /* glsl */ `
     if(bolt.z<.5)way=atan(root.y+.3,root.x*.7)+1.1*(hash21(vec2(k,5.))-.5);
     else if(bolt.z<1.5)way=1.571+(mod(k,2.)<1.?1.:-1.)*(.6+.8*hash21(vec2(k,5.)));
     else way=-1.571+(mod(k,2.)<1.?1.:-1.)*(.5+.9*hash21(vec2(k,5.)));
-    float len=(.35+.8*hash21(vec2(k,11.)))*(1.+.4*mark.x+.2*mark.y)*smoothstep(.04,.45,bolt.w);
+    // A branch draws in as the broken end comes to its root.
+    float stands=clamp((snap.y-(bolt.z<1.5?min(t0,1.-t0):.5*t0))*9.,0.,1.);
+    float len=(.35+.8*hash21(vec2(k,11.)))*(1.+.4*mark.x+.2*mark.y)*smoothstep(.04,.45,bolt.w)*stands;
     a=root;b=root;
     float angle=way;
     for(int i=0;i<=j;i++){
@@ -816,7 +862,7 @@ const great_ = /* glsl */ `
     }
     float t=float(j)/9.;
     core_=.015*(1.-.6*t);
-    power=bolt.y*(1.-.75*t)*step(k,11.+4.*mark.y+8.*mark.x);
+    power=snap.x*(1.-.75*t)*step(k,11.+4.*mark.y+8.*mark.x)*step(.001,stands);
   }
 `;
 

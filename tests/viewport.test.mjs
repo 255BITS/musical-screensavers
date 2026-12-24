@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { viewport } from '../src/viewport.js';
-import { Resolution, CrossingResolution } from '../src/radio/resolution.js';
+import { crisp, rotation } from '../src/radio/catalog.js';
+import { Resolution, CrossingResolution, Sharpness } from '../src/radio/resolution.js';
 
 test('Steam BrowserView can start almost invisible', () => {
   for (const [w, h] of [
@@ -105,4 +106,37 @@ test('the overlap ignores first uploads, a sleep and one missed frame, even on a
   for (let i = 1; i < 12; i++) assert.equal(budget.sample(110 + i / 12, 2, 1920), 1920);
   assert.equal(budget.sample(112, 3, 1920), 1920);
   assert.equal(budget.sample(113, 3, 640), 640);
+});
+
+function visit(sharp, name, rate, seconds = 12) {
+  const start = (visit.time = (visit.time ?? 0) + 100);
+  let dropped = 0;
+  for (let i = 0; i <= rate * seconds; i++)
+    dropped += Number(sharp.sample(name, start + i / rate, sharp.limit(name)));
+  return dropped;
+}
+test('listed scenes are drawn at 4K under the 30 fps cap, from the first visit', () => {
+  const sharp = new Sharpness(crisp);
+  for (const name of crisp) {
+    assert.ok(rotation.includes(name), name);
+    assert.equal(sharp.limit(name), 3840);
+    assert.equal(visit(sharp, name, 30), 0);
+    assert.equal(sharp.limit(name), 3840);
+  }
+  for (const name of ['rings', 'mycelium', 'agate', 'prism', 'garden']) {
+    assert.equal(sharp.limit(name), 2560);
+    assert.equal(visit(sharp, name, 20), 0);
+  }
+});
+test('a scene that falls behind at 4K steps down once and stays there', () => {
+  const sharp = new Sharpness(['iris', 'nave']);
+  assert.equal(visit(sharp, 'iris', 21), 1);
+  assert.equal(sharp.limit('iris'), 2560);
+  assert.equal(visit(sharp, 'iris', 30), 0);
+  assert.equal(sharp.limit('iris'), 2560);
+  assert.equal(sharp.limit('nave'), 3840);
+});
+test('one stall does not take the detail away', () => {
+  const sharp = new Sharpness(['nave']);
+  for (let i = 0; i < 300; i++) assert.ok(!sharp.sample('nave', 5000 + i / 30 + (i > 100 ? 0.2 : 0), 3840));
 });

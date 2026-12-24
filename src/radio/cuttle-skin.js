@@ -25,7 +25,7 @@ float shadeOf(int i,vec2 q){
 `;
 
 const swim = /* glsl */ `
-uniform vec4 places[${cast}],wasAt[${cast}],moods[${cast}],airs[${cast}],poses[${cast}];
+uniform vec4 places[${cast}],wasAt[${cast}],moods[${cast}],airs[${cast}],poses[${cast}],stroke[${cast}];
 uniform mat4 wasView;
 varying vec4 seen,under,worn,wornUnder,mood,air;
 varying float firm;
@@ -68,7 +68,8 @@ vec3 cruise(vec3 q){
 }
 float finWave(float x){
   float wide=1.-.72*mood.z;
-  return wide*sin(17.*x-4.6*swift+float(who)+.5*sin(5.*x)+.4*inflect.z);
+  // Head to tail, as for swimming head first, and faster the faster it goes.
+  return wide*sin(17.*x+4.6*swift+3.*stroke[who].x+float(who)+.5*sin(5.*x)+.4*inflect.z);
 }
 // Broad and low, blunt at the shoulders.
 vec3 mantle(float x,float a){
@@ -333,6 +334,8 @@ export function dress(w) {
     }
     // At rest they lie on the ground.
     float bottom=(${ground.toFixed(2)}-places[who].y)/max(places[who].w,.01);
+    // A sleeper under the sand takes its arms down with it.
+    if(who>1&&who<${giant})bottom=min(bottom,-.36-.1/max(places[who].w,.01));
     q.y=mix(q.y,max(q.y,bottom+.14),mood.z);
     float r=(j==3?.17:.135)*pow(1.-x,.75)+.012;
     q.y+=r*sin(a);
@@ -375,6 +378,7 @@ export function dress(w) {
       fragmentCode: coat + 'varying vec3 look;',
       fragment: `
       if(paint.z<0.)discard;
+      if(kin.x>1.5&&kin.x<${giant - 0.5}&&mood.z>.5&&at.y<GROUND)discard;
       vec2 q=paint.xy;
       float r=length(q),big=step(1.6,kin.z);
       float own=2.399*kin.x;

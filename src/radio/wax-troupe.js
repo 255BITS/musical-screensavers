@@ -2,7 +2,7 @@ import { TAU, clamp, mix } from '../random.js';
 import { circulation, waxDrop } from './wax.js';
 import { horizon } from './foresight.js';
 
-const { sin, cos, abs, hypot, PI, max, min, floor: floor_ } = Math;
+const { sin, cos, abs, hypot, PI, max, min, ceil, floor: floor_ } = Math;
 
 // All the wax in the lamp is a list of round cones: two ends, a radius at each,
 // a color, and how softly the piece runs into its neighbors. The first ones
@@ -92,6 +92,9 @@ export class Wax {
     this.spin = 0;
     this.lifted = 0;
     this.toss = 0;
+    this.held = [0, 0, 0];
+    this.born = [0, 0, 0];
+    this.kept = [0, 0, 0];
     this.point = [];
     // How far the wax is drawn into one mound, and what broke out of it.
     this.charge = this.squat = this.strain = 0;
@@ -381,19 +384,25 @@ export class Wax {
   out(t, seconds) {
     return clamp(t / seconds) * (this.melt >= 0 ? 1 - this.melt : 1);
   }
-  heart(size, y, tilt = 0, dye = 'wax', x = 0, soft = 0.1) {
+  // With `from`, each half starts as a drop hanging there, and k is how far it has
+  // come to its place.
+  heart(size, y, tilt = 0, dye = 'wax', x = 0, soft = 0.1, from, k = 1) {
     if (size <= 0.01) return;
     const beat = 1 + 0.16 * this.lifted;
-    for (const s of [-1, 1])
-      this.lay(
-        cast - (s < 0 ? 2 : 1),
-        [x + s * 0.47 * size * beat, y + 0.42 * size, tilt * s * 0.4 * size],
-        0.52 * size * beat,
-        [x + s * 0.03 * size, y - 0.92 * size, 0],
-        0.06 * size,
-        colors[dye] ?? dye,
-        soft,
-      );
+    for (const s of [-1, 1]) {
+      let a = [x + s * 0.47 * size * beat, y + 0.42 * size, tilt * s * 0.4 * size],
+        b = [x + s * 0.03 * size, y - 0.92 * size, 0],
+        ra = 0.52 * size * beat,
+        rb = 0.06 * size;
+      const drop = from?.[s < 0 ? 0 : 1];
+      if (drop) {
+        a = between(drop, a, k);
+        b = between([drop[0], drop[1] - 0.03, drop[2]], b, k);
+        ra = mix(0.02, ra, k);
+        rb = mix(0.012, rb, k);
+      }
+      this.lay(cast - (s < 0 ? 2 : 1), a, ra, b, rb, colors[dye] ?? dye, soft);
+    }
   }
 
   // The neck that every blob has is the neck of a swan. A second one comes, they
@@ -404,12 +413,14 @@ export class Wax {
       gone = ramp(t, 15, 18.6);
     const flap = this.lifted;
     const { hand } = this.plan;
+    const beaks = [];
     for (const s of [-1, 1]) {
       const first = s === -hand;
       const own = first ? t : t - 4.4;
       const e = this.out(own, 3.6);
       if (e <= 0) continue;
-      const far = track(t, [0, first ? 0.5 : 0.9], [4.2, first ? 0.72 : 0.9], [9, 0.88], [11.6, 0.755]);
+      // Both start apart and only ever close in: a swan does not swim backwards.
+      const far = track(t, [0, 0.9], [9, 0.88], [11.6, 0.755]);
       // From the swan's own space, where x points at the partner.
       const roll = 0.03 * this.sway,
         bob = 0.025 * sin(1.7 * this.time + s) - 0.05 * flap;
@@ -459,6 +470,7 @@ export class Wax {
         );
       put(neck[5], 0.09, head, 0.112, 'wax', 0.03, true);
       put(bill, 0.055, beak, 0.026, 'gold', 0.025);
+      beaks[s < 0 ? 0 : 1] = place(beak);
       put([bill[0] - 0.02, bill[1] + 0.045, bill[2]], 0.034, bill, 0.036, 'dark', 0.02);
       const eye = [mix(head[0], beak[0], 0.12), head[1] + 0.03, head[2]];
       put([eye[0], eye[1], eye[2] - 0.098], 0.025, [eye[0], eye[1], eye[2] + 0.098], 0.025, 'dark', 0.004);
@@ -485,8 +497,13 @@ export class Wax {
         );
       }
     }
-    const size = 0.36 * filled * (1 - 0.15 * gone);
-    this.heart(this.melt >= 0 ? size * (1 - this.melt) : size, floor + 0.83 + 1.3 * gone, 0, 'gold', 0, 0.09);
+    // A drop from each beak, and the two run together. When the wax is called
+    // back it falls into the pool.
+    if (filled > 0 && beaks.length === 2) {
+      const fall = max(0, this.melt) ** 2;
+      const y = mix(floor + 0.83 + 1.3 * gone, floor - 0.6, fall);
+      this.heart(0.36 * (1 - 0.15 * gone), y, 0, 'gold', 0, 0.09, beaks, filled);
+    }
   }
 
   // Arms, a chest and a head on a gown that is still part of the pool.
@@ -652,10 +669,11 @@ export class Wax {
     }
     if (one > 0) {
       const up = ramp(t, 24.5, 28.5);
-      const size = 0.95 * ramp(t, 21.2, 23.8) * (this.melt >= 0 ? 1 - this.melt : 1);
+      // It sinks into the pool whole.
+      const size = 0.95 * ramp(t, 21.2, 23.8);
       this.heart(
         size,
-        0.1 + 0.1 * sin(0.9 * t) + 0.25 * up,
+        mix(0.1 + 0.1 * sin(0.9 * t) + 0.25 * up, floor - 1.05, max(0, this.melt) ** 2),
         0.35 * sin(0.8 * (t - 24)),
         mix(0.15, 0, one),
         0,
@@ -758,17 +776,57 @@ export class Wax {
       put(side, 0.05, [side[0] - k * 0.1, side[1] + 0.13, side[2] + 0.03], 0.034, 'wax', 0.04);
       palms.push(palm);
     }
+    const was = this.toss;
     this.toss += this.u.dt * (this.u.calm ? 0.2 : 0.34 + 0.5 * this.lifted);
-    for (let i = 0; i < 3 && greet > 0; i++) {
-      // Over his head from hand to hand, then back past his chest.
-      const u = (this.toss + i / 3) % 1,
-        over = u < 0.64,
-        q = over ? u / 0.64 : 1 - (u - 0.64) / 0.36;
-      const p = between(palms[0], palms[1], 0.5 - 0.5 * cos(PI * q));
-      p[1] += 0.17 + (over ? 1.16 : -0.1) * sin(PI * q);
-      p[2] += over ? -0.3 * sin(PI * q) : 0.22 * sin(PI * q);
-      const r = 0.105 * ramp(greet, 0.6 + 0.1 * i, 0.9);
-      this.lay(this.count++, p, r, [p[0], p[1] - 0.05, p[2]], r * 0.9, 1, 0.05);
+    const melt = max(0, this.melt);
+    if (greet <= 0) this.held.fill(0);
+    for (let i = 0; i < 3; i++) {
+      const x = this.toss + i / 3,
+        x0 = was + i / 3;
+      // Each leg of the round ends in a hand. A bead swells in that palm before it
+      // leaves, and sinks back into the one that keeps it.
+      // held: 0 none, 1 swelling, 2 in the round, 3 on its last way, 4 sinking in.
+      const home = t > (this.u.calm ? 10.8 : 12.2),
+        over_ = ceil(x) - x,
+        under = ceil(x - 0.64) - (x - 0.64),
+        left = min(over_, under);
+      if (floor_(x) !== floor_(x0) || floor_(x - 0.64) !== floor_(x0 - 0.64)) {
+        const state = this.held[i];
+        if (state === 1) this.held[i] = 2;
+        else if (state === 2 && home) this.held[i] = 3;
+        else if (state === 3) {
+          this.held[i] = 4;
+          this.born[i] = this.toss;
+          this.kept[i] = floor_(x) !== floor_(x0) ? 0 : 1;
+        }
+      }
+      if (this.held[i] === 0 && left < 0.2 && greet > 0.6 && !home && !melt) this.held[i] = 1;
+      const slot = this.count++,
+        state = this.held[i];
+      if (!state) continue;
+      let p,
+        k = 1;
+      if (state === 1 || state === 4) {
+        const hand = state === 4 ? this.kept[i] : over_ < under ? 0 : 1;
+        p = [...palms[hand]];
+        k = state === 1 ? 1 - left / 0.2 : 1 - (this.toss - this.born[i]) / 0.2;
+        if (state === 4 && k <= 0) this.held[i] = 0;
+      } else {
+        // Over his head from hand to hand, then back past his chest.
+        const u = x % 1,
+          over = u < 0.64,
+          q = over ? u / 0.64 : 1 - (u - 0.64) / 0.36;
+        p = between(palms[0], palms[1], 0.5 - 0.5 * cos(PI * q));
+        p[1] += 0.17 * min(1, 4 * min(q, 1 - q)) + (over ? 1.16 : -0.1) * sin(PI * q);
+        p[2] += over ? -0.3 * sin(PI * q) : 0.22 * sin(PI * q);
+      }
+      // It is the wax of his palm and takes on its gold as it swells. If he melts it
+      // goes to the pool.
+      k = ease(clamp(min(k, greet / 0.25)));
+      if (k < 0.02) continue;
+      p[1] = mix(p[1], floor - 0.45, ease(melt));
+      const r = 0.105 * k;
+      this.lay(slot, p, r, [p[0], p[1] - 0.05 * k, p[2]], r * 0.9, k, 0.05);
     }
   }
   // For the shader: only what can be seen, between two ticks.

@@ -9,6 +9,7 @@ import { hold, slot, sun } from './octopus-hold.js';
 import { beast, knots } from './octopus-body.js';
 import { Arms } from './octopus-arms.js';
 import { Tale } from './octopus-tale.js';
+import { sandContact } from './octopus-sand.js';
 
 // The model stores the arms in mirrored pairs. Play in the order
 // around the web, from right to left as in the Canvas drawing. A
@@ -146,6 +147,7 @@ export const octopus = gradual(function* (models, seed) {
   });
   const tale = new Tale(rng, order, still);
   const surge = new Surge();
+  const sand = sandContact(w, models, seed);
   const { casters, crowd } = hold(w);
   yield;
   const animal = beast(w, crowd);
@@ -158,7 +160,7 @@ export const octopus = gradual(function* (models, seed) {
   const show = shadows(w, casters);
   yield;
 
-  w.simulations.push((dt, air) => {
+  w.simulations.push((dt, air, t) => {
     const { response } = w.meter;
     tale.step(
       dt,
@@ -167,6 +169,9 @@ export const octopus = gradual(function* (models, seed) {
     );
     // A painting that had hidden itself comes off the clay all at once.
     if (surge.step(dt, w.foresight) && tale.act === 'paint') tale.burst();
+    // For the greatest passages it spits ink at every pot.
+    if (surge.age === 0 && surge.big && surge.power > 0.4) tale.shower();
+    sand.step(t, tale);
   });
   const turn = new T.Matrix4(),
     angles = new T.Euler(),
@@ -185,13 +190,14 @@ export const octopus = gradual(function* (models, seed) {
     const [before, here, next] = tale.pots;
     const place = (i, pot, x, y, tilt) => {
       u.potAt.value[i].set(pot ? x : 0, pot ? y : -50, 0, 1);
-      u.potIs.value[i].set(tilt, pot?.kind ?? 0, 0, 10 * i);
+      u.potIs.value[i].set(tilt, pot?.kind ?? 0, 0, pot?.seed ?? 0);
     };
     place(0, before, before?.x, -0.03, 0);
-    place(1, here, s.potX, s.lift - 0.03, s.tilt);
+    const bounce = sand.carried(fraction);
+    place(1, here, s.potX, s.lift - 0.03 + bounce, s.tilt);
     place(2, next, next.x, -0.03, 0);
     u.stage0.value = Math.round(here.x / slot);
-    u.hop.value = tale.hops.map((h) => 4 * h * (1 - h));
+    for (let k = 0; k < tale.hops.length; k++) u.hop.value[k] = sand.hop(k, tale.hops[k]);
     const coat = coats[(dressed + tale.turn) % coats.length];
     u.coatDye.value.forEach((c, i) => c.set(coat[i]));
     u.coat.value = (guest.rings + tale.turn) % 3;
@@ -224,12 +230,8 @@ export const octopus = gradual(function* (models, seed) {
       1.12,
     );
     // A returning passage, or the greatest, throws the picture onto every pot.
-    u.copies.value.set(
-      Math.max(s.copies, spread),
-      0.9 * s.ghost * smooth(0.5, 1, s.q),
-      spread > 0 ? Math.max(s.copies > 0 ? s.fade : 0, Math.min(1, 3 * spread)) : s.fade,
-      Math.max(s.chorus, spread),
-    );
+    u.copies.value.set(s.copies, 0.9 * s.ghost * smooth(0.5, 1, s.q), s.run, Math.max(s.chorus, spread));
+    u.stain.value.set(tale.stain.at, tale.stain.amount, tale.stain.wet);
     u.look.value.w = Math.max(s.wide, fling);
     u.wetInk.value.set(tale.ink < 0 ? -1 : tale.ink + (fraction - 1) / 30, +tale.inkAll, 1, tale.inkOn);
     if (tale.from) u.inkFrom.value.fromArray(tale.from);
@@ -247,7 +249,7 @@ export const octopus = gradual(function* (models, seed) {
       way: tale.way,
       kind: here.kind,
       at: [s.x, s.y, s.z],
-      pot: [s.potX, s.lift - 0.03, 0],
+      pot: [s.potX, s.lift - 0.03 + bounce, 0],
       eye: [s.ex, s.ey, s.ez],
       right: right.toArray(),
       above: above.toArray(),

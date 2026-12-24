@@ -7,6 +7,7 @@ import { Currents } from './weather-code.js';
 import { Strokes } from './radio/stroke.js';
 import { resting as foresight } from './radio/foresight.js';
 import { silence } from './audio.js';
+import { Gaits } from './radio/gaits.js';
 import { vec } from './craft.js';
 import { glowVertex, glowFragment, solidVertex, solidFragment } from './shaders.js';
 
@@ -156,6 +157,11 @@ export const world = gradual(function* (models, options = {}) {
   return {
     air,
     take,
+    // A scene with contacts (src/radio/contact.js) puts them here.
+    touch: null,
+    dispose() {
+      this.touch?.dispose();
+    },
     atlas,
     layout,
     director,
@@ -175,6 +181,7 @@ export const world = gradual(function* (models, options = {}) {
     foresight,
     point,
     models,
+    gaits: new Gaits(models.gaits, seed),
     look,
     // The scene has just moved to another shot (src/melt.js).
     melt(seconds = 1.1) {

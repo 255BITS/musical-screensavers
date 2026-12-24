@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { Parts, RIGHT, PI, gold, velvet, lit, knit, vec } from '../craft.js';
 import { color, uniform, noCull, shader, billboards } from '../world.js';
-import { mix, smooth } from '../random.js';
+import { clamp, mix, smooth } from '../random.js';
+import { BeatShape, wingbeats } from '../radio/fliers.js';
 import { particleInputs } from './atmosphere.js';
 
 const { sin } = Math;
@@ -257,6 +258,7 @@ export function cardinal(w, rng, cue, perches) {
     wing.position.set(-0.042, 0.221, s * 0.118);
     wings.push(wing);
   }
+  const shape = new BeatShape(wingbeats(w), 'songbird', 7);
   let index = 0,
     from = perches[0],
     to = perches[1];
@@ -269,23 +271,36 @@ export function cardinal(w, rng, cue, perches) {
       const [x, y, z] = perches[index % perches.length];
       to = [x + 0.12 * c[2], y, z + 0.12 * c[4]];
     }
-    const u = smooth(0.081, 0.301, m.phase),
+    const u = smooth(0.081, 0.171, m.phase),
       flight = sin(u * PI);
     const hop = 0.132 * Math.max(0, sin(m.tempo * 4.13) - 0.691) + 0.088 * w.movement.lift;
+    // Straight from perch to perch: a bulge to the side would carry it tail
+    // first for half of every hop.
     bird.position.set(
-      mix(from[0], to[0], u) + 0.637 * flight,
+      mix(from[0], to[0], u),
       mix(from[1], to[1], u) + flight * (0.913 + 0.414 * m.pose[9]) + hop,
       mix(from[2], to[2], u),
     );
+    // It turns to where it is going and crouches, flies bill first, gives at the
+    // knees as it lands and only then looks our way again.
+    const turn = smooth(0, 0.075, m.phase) * (1 - smooth(0.24, 0.52, m.phase)),
+      give = sin(PI * clamp(m.phase / 0.09)) + 1.3 * sin(PI * clamp((m.phase - 0.165) / 0.09));
+    bird.position.y -= 0.05 * give;
+    bird.scale.set(1 + 0.09 * give, 1 - 0.14 * give, 1 + 0.09 * give);
     const perched = 1 - flight;
     bill.rotation.z = 0.57 * cue.call * perched;
+    const idle = 0.36 + 0.24 * sin(m.tempo * 2.27),
+      // the bill is at -x
+      ahead = Math.atan2(to[2] - from[2], from[0] - to[0]) - idle;
     bird.rotation.set(
       0,
-      0.36 + 0.24 * sin(m.tempo * 2.27) + flight * 1.32,
+      idle + turn * Math.atan2(sin(ahead), Math.cos(ahead)),
       -0.15 + 0.18 * sin(m.tempo * 4.61) - 0.2 * cue.call * perched,
     );
     for (const [i, s] of sides.entries()) {
-      wings[i].rotation.x = -s * (flight * (1.414 + 1.367 * sin(m.tempo * 32.25)) + 0.57 * cue.fan * perched);
+      // recorded small-bird beats, about five a second, carry it across
+      const beat = shape.stroke(Math.max(3, Math.round(0.45 * m.duration)) * u);
+      wings[i].rotation.x = -s * (flight * (1.414 + 1.367 * beat) + 0.57 * cue.fan * perched);
     }
   });
   return bird.position;

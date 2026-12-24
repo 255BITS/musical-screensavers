@@ -10,6 +10,7 @@ uniform vec4 wind,boom;
 uniform mat3 heroFrame;
 uniform vec3 dusk[3];
 uniform int style;
+uniform float littles;
 // Band k, that many seconds ago.
 float heard(int k,float ago){
   float x=rollAt-clamp(ago,0.,4.1)*30.;
@@ -139,6 +140,19 @@ void see(vec3 p){
   scr=vec3(c.xy/c.w*vec2(projectionMatrix[1][1]/projectionMatrix[0][0],1.),c.w);
 }
 float flare(float n){return smoothstep(.25,.85,heard(int(mod(n*5.,12.)),.03+.05*mod(n,4.)));}
+// What falls on a little one, taken over its whole width: a thread of light
+// narrower than it lights only so much of it, and comes on as it crosses.
+vec3 caughtBy(vec2 d,float wide){
+  float r=max(length(d),1e-3),a=mod(atan(d.y,d.x)-fan.x+pi,tau)-pi;
+  float half_=.5*abs(fan.y),own=wide/r,x;
+  float to=fan.x+clamp(a,-.9*half_,.9*half_);
+  float share=smoothstep(half_+own,max(0.,half_-own),abs(a))*min(1.,.25+half_/max(own,1e-3));
+  vec3 c=splitAt(r*vec2(cos(to),sin(to)),x)*share;
+  // The thread is white and follows every note: a little one takes only a
+  // gleam of it, or it would flash.
+  float most=mix(.14,.8,smoothstep(.08,.5,abs(fan.y)));
+  return c*min(1.,most/max(max(c.r,c.g),max(c.b,1e-3)));
+}
 void creature(int n){
   hero=n==0;
   readFields(n*95+89);
@@ -151,12 +165,15 @@ void creature(int n){
   bool drawn=wind.x>0.||foretold.y>0.;
   if(drawn)kind.y=kind.y*(1.-.8*wind.x)+foretold.y;
   if(hero){origin=heroAt.xyz;size=heroAt.w;if(drawn)size*=1.-.17*wind.x+.09*foretold.y;return;}
-  float age=fract(.147*i+.009*swift+.21);
+  // Each rises from under the picture and leaves over the top of it, the far
+  // ones by a longer way, for more of them is in view.
+  float far=-1.9-.55*i,half_=(8.45-far)*.39,low=-half_-1.,high=half_+2.6;
+  float age=fract(.147*i+.21+.108*littles/(high-low));
   tilt=turn((.4*sin(drift*.44)+.35*E.x)*(1.-surf.z)*smoothstep(0.,.8,abs(surf.x)));
   rolls=turn(.121*drift+.56*C.y);
-  size=(.3+.32*fract(i*.616)+.07*F.y)*falloff(age)+.0001;
+  size=.3+.32*fract(i*.616)+.07*F.y;
   float side=n%2==0?-1.:1.;
-  origin=vec3(side*(2.9+5.6*fract(i*.353)+.31*C.x),12.*age-5.6,-1.9-.55*i+.7*E.y);
+  origin=vec3(side*(2.9+5.6*fract(i*.353)+.31*C.x),low+(high-low)*age,far+.7*E.y);
   origin.x+=.7*sin(.61*drift+.82*age);
   // In the air they hang where there is room.
   vec3 up=vec3(side*(3.+5.4*fract(i*.353+.2))+.4*sin(.2*drift),-1.2+7.*fract(i*.618+.1)+.25*sin(.5*drift),-2.-.75*i);
@@ -166,7 +183,7 @@ void creature(int n){
   if(drawn)origin.xy+=(heroAt.xy-origin.xy)*(.24*wind.x-.1*foretold.y);
   float lane;
   vec2 seen=origin.xy*8.45/(8.45-origin.z)-heroAt.xy;
-  caught=splitAt(seen,lane)*smoothstep(1.5,3.,length(seen));
+  caught=caughtBy(seen,.9*size*8.45/(8.45-origin.z))*smoothstep(1.5,3.,length(seen));
 }
 vec3 turned(vec3 p){
   if(hero)return heroFrame*p;

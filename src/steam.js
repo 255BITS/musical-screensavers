@@ -3,7 +3,10 @@ import { fieldsGLSL } from './neural.js';
 import { noiseGLSL } from './shaders.js';
 import { shader, uniform } from './world.js';
 import { mix, random, smooth } from './random.js';
+
+const { max } = Math;
 import { herd, limbs } from './steam-bones.js';
+import { strides } from './steam-stride.js';
 
 const vertex = /* glsl */ `
 uniform vec4 place; // where it is, and its size
@@ -139,7 +142,10 @@ void main(){
 
 // `stack` is the chimney in the world, `course` where the animal runs.
 export function steamAnimals(w) {
-  const animal = herd(random(w.seed ^ 0x571e4));
+  const animal = herd(random(w.seed ^ 0x571e4), strides({ stride: (gait) => w.gaits.stride(gait) }));
+  // How far the animal has gone, in units of its drawing.
+  let ground = 0,
+    size_ = 1;
   const line = Array.from({ length: limbs }, () => new T.Vector4()),
     girth = Array.from({ length: limbs }, () => new T.Vector4());
   const controls = {
@@ -175,9 +181,12 @@ export function steamAnimals(w) {
     hold: animal.hold,
     over: animal.over,
     strike: animal.strike,
-    // `flow` is how much the chimney smokes, `mouth` the width of it in the world.
-    pose(t, stack, course, size, way, flow, mouth) {
-      const s = animal.pose(t);
+    // `flow` is how much the chimney smokes, `mouth` the width of it in the world,
+    // `gone` the ground gone by since the last picture: the engine's, which the
+    // animals keep up with.
+    pose(t, stack, course, size, way, flow, mouth, gone = 0) {
+      ground += max(0, gone) / size_;
+      const s = animal.pose(t, ground);
       mesh.visible = s.fade > 0 || flow > 0;
       if (!mesh.visible) return;
       for (let i = 0; i < limbs; i++) {
@@ -192,6 +201,8 @@ export function steamAnimals(w) {
       // It leaves the chimney small and grows on the way up.
       const rise = smooth(0, 2.3, s.age);
       const big = size * s.scale * mix(0.14, 1, rise);
+      // Full grown, for the next step: a small one would whirl its legs.
+      size_ = size * s.scale;
       controls.place.value.set(
         mix(stack.x, course.x, rise),
         mix(stack.y + 0.3, course.y, rise),

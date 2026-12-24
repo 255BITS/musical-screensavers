@@ -1,3 +1,4 @@
+import { BeatShape, wingbeats } from '../radio/fliers.js';
 import * as T from 'three';
 import { velvet } from '../craft.js';
 import { color, noCull, shader, uniform } from '../world.js';
@@ -60,6 +61,8 @@ function insect() {
 // The petals of the shadow flower fly along the snow as shadows. Where the snow
 // ends there is nothing to carry a shadow, and they go on as butterflies.
 export function butterflies(w, rng, crest) {
+  // the stroke of a recorded butterfly, and the lift it gives
+  const shape = new BeatShape(wingbeats(w), 'butterfly', 3);
   const four = () => Array.from({ length: count }, () => new T.Vector4());
   const spot = four(),
     turn = four(),
@@ -190,10 +193,12 @@ export function butterflies(w, rng, crest) {
         5 * leave * (o.side > 0 ? 1 : -0.4);
       y = mix(y, 3.35 + o.high + 0.35 * sin(1.7 * u + o.a), round) + 7 * leave;
       z = mix(z, 0.4 + 0.62 * o.far * sin(q), round);
+      const phase = (o.beat * age + o.a) / TAU,
+        stroke = shape.middle + shape.half * shape.stroke(phase);
       let yaw = round * (o.yaw + 0.5 * sin(0.9 * u + o.a)),
         pitch = round * (-0.62 + 0.25 * sin(1.3 * u + o.a)),
         roll = -0.6 * cos(o.a) * out * (1 - round) + 0.35 * sin(1.7 * t + o.a),
-        fold = 0.32 + 0.86 * sin(o.beat * age + o.a) * (0.5 + 0.5 * out),
+        fold = mix(0.32, stroke, 0.5 + 0.5 * out),
         size = 0.36 * o.wide * smooth(0, 0.25, age - 0.3 * o.late);
       if (i === 0) {
         const down = smooth(rest - 3, rest, age) * (1 - smooth(off, off + 1.4, age)),
@@ -207,7 +212,7 @@ export function butterflies(w, rng, crest) {
         roll *= 1 - down;
         fold = mix(fold, 0.62 + 0.5 * sin(2.1 * age), sit);
       }
-      spot[i].set(x, y, z, size);
+      spot[i].set(x, y + 0.2 * shape.rise(phase) * size * out, z, size);
       turn[i].set(yaw, pitch, roll, fold);
       edge[i].set(here - slope * x, slope, round > 0.02 ? Math.min(1, 0.51 + round * 2) : 0);
     });

@@ -137,7 +137,7 @@ export function garden(w) {
       c*=1.-.72*stage.y*bell(.62*length((s-vec2(0.,.35))*vec2(1.,1.35)));
       float along_=s.y+.2;
       c*=1.-.5*stage.y*bell((s.x+.4*evening.x*along_)/(.8+.45*along_))*smoothstep(-.2,.8,along_)*exp(-.16*max(0.,along_));
-      c*=1.-.5*bell(2.6*length(vec2(g.x-stage.z,g.z-.45)))*stage.w;
+      c*=1.-.5*bell(2.6*length(vec2(g.x-stage.z,g.z-.95)))*stage.w;
       // Haze over the far lawn.
       return mix(c,mix(vec3(.3,.2,.24),sunset,.35),.1*smoothstep(-1.,-9.,g.z));
     }
@@ -217,8 +217,8 @@ function border(w) {
     p=vec3(cx+lean*tall*s*s+(uv.x-.5)*(.02+.085*spike*(.75+.25*sin(s*46.+id))),${ground.toFixed(2)}+tall*s,-8.1+.75*k);
     paint=mix(vec3(.05,.12,.05)*(.4+.8*s),mix(vec3(.26,.16,.5),mix(dye[1],vec3(.5,.3,.65),.5),q)*(.55+.5*sin(s*46.+id)*.5+.4*s),step(.44,s));
     paint*=.55+.5*bell(.2*(cx-7.*evening.x));
-    alpha=1.-smoothstep(17.,18.3,abs(cx));`,
-    { order: -2, code, fragment: 'gl_FragColor=vec4(paint*alpha,1.);' },
+    `,
+    { order: -2, code, fragment: 'gl_FragColor=vec4(paint,1.);' },
   );
   batch(
     w,
@@ -234,7 +234,7 @@ function border(w) {
     p=vec3(cx+tall*bend*s*s+(uv.x-.5)*.017*(1.-.8*s),${ground.toFixed(2)}-.01+tall*s,z);
     float light=sunlit(vec3(x,p.y,z));
     paint=mix(vec3(.022,.09,.03),vec3(.07,.17,.04),q)*(.7+.6*s)*(vec3(.5,.62,.8)+light*vec3(2.2,1.6,.7)*(.6+.6*s));
-    if(abs(cx)>13.)p=vec3(0.,0.,99.);`,
+    if(abs(cx)>17.8)p=vec3(0.,0.,99.);`,
     { order: -2, code, fragment: 'gl_FragColor=vec4(paint,1.);' },
   );
 }
@@ -285,7 +285,7 @@ export function stalk(w, extras) {
   );
 }
 
-// The feather that falls, stands in the ground and takes root.
+// The feather that falls and stands in the ground until the wind takes it.
 export function dropped(w, extras, silk) {
   batch(
     w,

@@ -1,5 +1,6 @@
 import { sheet } from './stage.js';
 import * as T from 'three';
+import { WINGBEAT_GLSL } from './wingbeat.js';
 import { cast, cells, knots } from './calyx-flight.js';
 import { light } from './calyx-light.js';
 
@@ -7,6 +8,11 @@ import { light } from './calyx-light.js';
 // the beak, its root the tail; its two halves swing out and are the wings.
 export const troupe = /* glsl */ `
   uniform highp sampler2D troupe;
+  // Eight hummingbirds' wing beats, painted by the network from recorded ones
+  // (training/wings.md). A bird's phase runs one turn a beat.
+  uniform highp sampler2D hummers;
+  ${WINGBEAT_GLSL}
+  Wing beatOfBird(int i,float phase){return wingbeat(hummers,i-8*(i/8),phase/tau,0.);}
   vec4 cell(int i,int k){return texelFetch(troupe,ivec2(k,i),0);}
   struct Bird{int i;vec3 o,f,u,z;float size,k,open,phase,amp,free_,eye,wide,cup,seat,ring,coat,kind,show;};
   Bird birdAt(int i){
@@ -20,6 +26,8 @@ export const troupe = /* glsl */ `
     q.f=vec3(1.-2.*(b.y*b.y+b.z*b.z),2.*(b.x*b.y+b.w*b.z),2.*(b.x*b.z-b.w*b.y));
     q.u=vec3(2.*(b.x*b.y-b.w*b.z),1.-2.*(b.x*b.x+b.z*b.z),2.*(b.y*b.z+b.w*b.x));
     q.z=cross(q.f,q.u);
+    // The stroke lifts it: it sinks and climbs once a beat.
+    q.o+=q.u*(2.2*beatOfBird(i,q.phase).rise*q.amp*q.size*q.k);
     return q;
   }
   vec3 inWorld(Bird b,vec3 p){return b.o+b.f*p.x+b.u*p.y+b.z*p.z;}
@@ -46,12 +54,12 @@ export const troupe = /* glsl */ `
       c=spineAt(b.i,.555);
       vec3 d=vec3(cos(c.z),sin(c.z),0.),n=vec3(-d.y,d.x,0.),z=vec3(0.,0.,hand);
       // The hand lags behind the shoulder.
-      float ph=b.phase-1.15*t;
-      float rise=b.amp*(.26+.74*sin(ph))+.12*(1.-b.amp)*b.open;
-      float sweep=mix(.1,1.4,smoothstep(.42,1.,b.open))+.34*b.amp*cos(ph);
+      Wing w_=beatOfBird(b.i,b.phase-.8*t);
+      float rise=b.amp*.85*atan(w_.span.z,w_.span.y)+.12*(1.-b.amp)*b.open;
+      float sweep=mix(.1,1.4,smoothstep(.42,1.,b.open))+.55*b.amp*asin(clamp(w_.span.x,-1.,1.));
       vec3 out_=z*sin(sweep)-d*cos(sweep),lead=d*sin(sweep)+z*cos(sweep);
       vec3 span=out_*cos(rise)+n*sin(rise),up=n*cos(rise)-out_*sin(rise);
-      float twist=-.5*b.amp*cos(ph)*(.3+.7*t);
+      float twist=.6*b.amp*w_.chord.z*(.3+.7*t);
       lead=lead*cos(twist)+up*sin(twist);
       float chord=.46*pow(max(0.,1.-pow(t,2.6)),.62)*(1.-.34*t)*smoothstep(-.3,.2,t);
       float front=.07+.12*sin(2.4*t)-.4*t*t*t;

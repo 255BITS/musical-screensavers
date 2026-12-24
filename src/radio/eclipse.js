@@ -7,6 +7,8 @@ import { gradual } from '../gradual.js';
 import { clamp, mix, smooth } from '../random.js';
 import { horizon, resting } from './foresight.js';
 import { POINTS, R, THREADS, eye, lidGLSL, lion, phoenix, raven } from './eclipse-figures.js';
+import { wingbeats } from './fliers.js';
+import { Raven } from './eclipse-raven.js';
 
 // Words stand on the edge of the moon like mountains on its limb, so the
 // corona shines behind them. The edge is where rays from the camera graze
@@ -59,7 +61,7 @@ export const eclipse = gradual(function* (models, seed) {
     yield;
   }
   w.dispose = () => maps.forEach((t) => t.dispose());
-  const play = new Play({ air: w.air, omen, rng: w.rng, still });
+  const play = new Play({ air: w.air, omen, rng: w.rng, still, raven: new Raven(wingbeats(w), seed, still) });
   const four = () => uniform(new T.Vector4());
   Object.assign(u, {
     fromMap: uniform(maps[0]),
@@ -68,6 +70,7 @@ export const eclipse = gradual(function* (models, seed) {
     fromLife: four(),
     toLife: four(),
     flown: four(),
+    flying: four(),
     look: four(),
     sight: four(),
     spring: uniform(new T.Vector3()),
@@ -92,6 +95,7 @@ export const eclipse = gradual(function* (models, seed) {
     u.fromLife.value.fromArray(from.life);
     u.toLife.value.fromArray(to.life);
     u.flown.value.set(play.unfold, play.flap, play.away, play.cover);
+    if (play.raven) u.flying.value.fromArray(play.raven.wing);
     u.spring.value.set(play.near, play.wound, play.arc);
     u.burst.value.set(play.hit, play.power, play.go < 1 ? play.sprung : 0);
     const e = smooth(0, 1, play.go);
@@ -140,8 +144,8 @@ const breaks = 3;
 const unwinds = 2.2;
 const ease = (now, goal, rate, dt) => now + (goal - now) * -Math.expm1(-rate * dt);
 export class Play {
-  constructor({ air, omen, rng, still }) {
-    Object.assign(this, { air, omen, still, foresight: resting });
+  constructor({ air, omen, rng, still, raven = null }) {
+    Object.assign(this, { air, omen, still, raven, foresight: resting });
     const seat = (kind) => ({ kind, life: [0, 0, 0, 0], age: 0, beat: 0, shut: 0, wait: 2.4, aim: [0, 0] });
     this.seat = seat;
     this.from = seat(0);
@@ -233,7 +237,13 @@ export class Play {
       yield;
     }
     yield* this.wait(5);
+    // It gathers itself, sinking with its wings high, and throws itself at the sun.
+    for (let t = 0; t < 0.8; t += this.dt) {
+      this.raven?.gather(t / 0.8);
+      yield;
+    }
     for (let t = 0; t < 3; t += this.dt) {
+      this.raven?.leave(t);
       this.away = (t / 3) ** 1.6;
       yield;
     }
@@ -262,6 +272,8 @@ export class Play {
     this.brace(dt);
     this.flap += dt * (this.still ? 2 : 4.4) * (1 + 0.5 * punch[0]);
     this.script.next();
+    if (this.flying) this.raven?.advance(dt, punch[0]);
+    else this.raven?.rest();
     this.go = Math.min(1, this.go + dt * this.pace);
     for (const s of [this.from, this.to]) this.live(s, dt, punch, mass);
   }
@@ -672,7 +684,7 @@ function bird(w) {
   body.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   body.setIndex(index);
   const stand = /* glsl */ `
-    uniform vec4 flown,look;
+    uniform vec4 flown,look,flying;
     varying vec2 flat_;
     // On the circle where the moon's limb is seen, facing the camera.
     vec3 stand(vec2 q,float near){
@@ -683,8 +695,9 @@ function bird(w) {
       // It grows as it comes towards us, turns, and gets small in the sun.
       float s=mix(1.,.86,smoothstep(.2,1.,flown.x))*mix(1.,.0,flown.z);
       q=turn(.75*flown.z*sin(2.*flown.z)+.1*sin(.3*flown.y)*flown.x)*q*s;
-      q.y+=flown.x*(.13*sin(flown.y-1.)*(1.-flown.z)+.5*sin(pi*flown.z));
-      q.x-=2.6*flown.w;
+      q.y+=flown.x*(flying.w*(1.-flown.z)+.5*sin(pi*flown.z));
+      // It comes from outside the picture, however wide that is.
+      q.x-=(far/(projectionMatrix[0][0]*edge)+1.4)*flown.w;
       flat_=q;
       return out_*(${(R * R).toFixed(4)}/far+near)+(side*q.x+up*q.y)*edge;
     }
@@ -716,7 +729,6 @@ function bird(w) {
     float k=own<10?float(own)/9.:own<21?float(own-10)/10.:float(own-21)/12.;
     float along=st.x,across=st.y*2.-1.;
     float open=smoothstep(.0,1.,flown.x*1.35-.35*(own<10?1.-k:.5));
-    float up=sin(flown.y),late=sin(flown.y-.9);
     vec2 shoulder=vec2(.24,.42),wrist=mix(vec2(.4,.35),vec2(1.42,.86),open),elbow=mix(vec2(.36,.2),vec2(.82,.52),open);
     vec2 root,way;float a,l,wide;
     if(own<10){
@@ -730,14 +742,18 @@ function bird(w) {
       root=k<.5?mix(wrist+vec2(.12,.03),elbow,2.*k):mix(elbow,shoulder,2.*k-1.);
       root.y+=.03;a=mix(-1.7,mix(-.5,-1.45,k),open);l=.42;wide=.16;
     }
-    a+=.09*late*(own<10?1.:.3)+.16*along*(own<10?1.:-.3);
+    // the fingers close and trail as the wrist folds, and bend behind the stroke
+    a+=(flying.x-flying.y)*.5*(own<10?along:0.)-(1.-flying.z)*(own<10?1.4:.4)+.16*along*(own<10?1.:-.3);
     way=vec2(cos(a),sin(a));
     float shape_=sqrt(sat(along*9.))*sqrt(sat((1.-along)*(own<10?5.:9.)))*(own<10?mix(1.,.7,smoothstep(.3,.6,along)):1.);
     vec2 q=root+way*along*l+vec2(-way.y,way.x)*across*wide*shape_;
-    // The stroke of the wing, seen from behind.
-    float far=max(0.,q.x-.24);
-    q.y+=.25*up*far*open-.05*far*far*late*open;
-    q.x=.24+far*(1.-.13*open*up*up)*sign(q.x-.24);
+    // The stroke of the wing, seen from behind: it swings about the shoulder,
+    // the outer part a little later.
+    vec2 from_=q-vec2(.24,.42);
+    float far=max(0.,from_.x);
+    from_.x*=mix(1.,.45+.55*flying.z,smoothstep(.5,1.4,far)*open);
+    from_=turn(mix(flying.x,flying.y,smoothstep(.6,1.7,far))*smoothstep(0.,.5,far)*open)*from_;
+    q=from_+vec2(.24,.42);
     q.x*=s;
     p=stand(q*step(.001,flown.x),.004+.0001*float(own));
     alpha=.35*smoothstep(.55,1.,abs(across))+.12*(1.-along);
@@ -757,7 +773,7 @@ function bird(w) {
     /* glsl */ `
     float open=smoothstep(0.,.8,flown.x);
     vec2 q=mix(position.xy,normal.xy,open);
-    q.x*=1.+.05*open*sin(flown.y);
+    q.x*=1.+.06*open*flying.x;
     p=stand(q*step(.0005,max(flown.x,look.w)),.01);
     alpha=.5*smoothstep(.86,1.,st.y)*open;
   `,

@@ -5,6 +5,7 @@ import { uniform } from '../../world.js';
 import { horizon } from '../foresight.js';
 import { clamp, mix, smooth, wrap, TAU } from '../../random.js';
 import { pane } from './powers-kit.js';
+import { glass } from './powers-glass.js';
 import { galaxy, star, planet, atom } from './powers-heavens.js';
 import { city, garden, flower, seeds } from './powers-earth.js';
 import { pollen, cell, nucleus } from './powers-within.js';
@@ -117,7 +118,8 @@ export function powers(models, seed) {
   shared.whole.value.set(depth, -lap);
   let fit = 1;
   const measure = (renderer) => {
-    shared.pixel.value = (2 * fit) / (renderer.getRenderTarget() || renderer.domElement).height;
+    const to = renderer.getRenderTarget() || renderer.domElement;
+    shared.pixel.value = (2 * fit) / (to.screen ?? to.height);
   };
   // In the set piece the galaxy is both outermost and innermost. Its middle is
   // drawn first and its surroundings last.
@@ -127,6 +129,8 @@ export function powers(models, seed) {
     if (one.copy) milky.again = { mesh, own };
     else Object.assign(one, { mesh, own });
   }
+
+  const breaking = glass(w, models, seed, shared);
 
   // The fall. It lingers where a world fills the screen, bars push it, and now
   // and then it stops and goes back out for a while.
@@ -149,47 +153,56 @@ export function powers(models, seed) {
       near = Math.min(near, Math.abs(wrap(z - one.from - 0.35 + depth / 2, depth) - depth / 2));
     return 1 - 0.55 * Math.exp(-near * near * 2.4);
   };
+  // The spots where a world fills the screen lie ahead; which one the glass opens on.
+  const far = () => {
+    const ahead = worlds
+      .map((one) => wrap(one.from + 0.35 - height, depth))
+      .filter((d) => d > 1.5)
+      .sort((a, b) => a - b);
+    return height + ahead[Math.min(ahead.length, down) - 1];
+  };
   // Before a great moment the whole world draws up into a marble of glass, alone
-  // in the dark. On the stroke the marble bursts open on a world far below: two
-  // or three down, one more for a passage that returns, four for a grand one.
+  // in the dark. On the stroke the glass breaks and flies apart, and behind it
+  // is a world far below: two or three down, one more for a passage that returns, four for a grand one.
+  const drop = 1.1; // how far below the opened world lies at the stroke: small enough to be hidden by the glass
   let drawn = 0,
     drawnBefore = 0,
     burst = null,
     met = 0,
     down = 2,
-    small = 0.5;
+    small = 0.5,
+    dest = null; // the world the marble will open on, chosen as it begins to close
   const gather = (dt) => {
     const f = w.foresight;
     if (f.struck !== met) {
       met = f.struck;
       if (drawn > 0.3) {
-        // The spots where a world fills the screen, the nearest first.
-        const ahead = worlds
-          .map((one) => wrap(one.from + 0.35 - height, depth))
-          .filter((d) => d > 1.5)
-          .sort((a, b) => a - b);
-        const to = height + ahead[Math.min(ahead.length, down) - 1];
-        burst = { from: height, to, age: 0, held: drawn };
-        if (!f.calm) w.melt(1.5);
+        const to = dest !== null && dest - height > 0.5 ? dest : far();
+        burst = { from: height, to, age: 0, held: drawn, shot: f.calm };
       }
     }
     drawnBefore = drawn;
-    if (burst) {
+    // Nothing moves until the marble's picture has been taken.
+    if (burst?.shot) {
+      const first = !burst.age;
       burst.age += dt;
       // It opens at once, and the eye is still arriving as it does. Under
-      // reduced motion there is no cut: it sinks there instead.
+      // reduced motion nothing breaks: it sinks there instead.
       if (f.calm) height = mix(burst.from, burst.to, smooth(0, 2.4, burst.age));
       else {
-        height = burst.to - 0.6 * (1 - clamp(burst.age / 2.8)) ** 2;
-        if (burst.age <= dt) before = height;
+        if (first) breaking.strike();
+        height = burst.to - drop * (1 - clamp(burst.age / 2.8)) ** 2;
+        // The pieces hide the leap from one height to the other.
+        if (first) before = height;
       }
       drawn = burst.held * smooth(3.4, 0, burst.age);
       // Arrived. The ordinary fall takes over from a standstill.
       if (burst.age >= (f.calm ? 2.4 : 3.4)) {
         burst = null;
+        dest = null;
         speed = 0;
       }
-    } else {
+    } else if (!burst) {
       const soon = f.until < horizon && omen.value.x <= 0 && (drawn > 0.01 || f.until > 1.8);
       const want = soon ? clamp(1 - f.until / horizon) ** 0.8 : 0;
       if (soon) {
@@ -198,6 +211,8 @@ export function powers(models, seed) {
       }
       drawn += (want - drawn) * -Math.expm1(-dt * (want > drawn ? 7 : 2.5));
       if (drawn < 1e-3 && !want) drawn = 0;
+      if (soon && want > 0) dest ??= far();
+      else if (!drawn) dest = null;
     }
   };
   w.simulations.push((dt) => {
@@ -223,6 +238,7 @@ export function powers(models, seed) {
     // It slows as the marble closes, and stands still in a silence.
     if (!burst) height += speed * dt * (1 - drawn) * (1 - w.foresight.pause[1]);
     gather(dt);
+    breaking.step(w.time + dt, w.foresight.calm);
     if (!rare)
       for (const one of worlds) {
         const log = distance(one, height);
@@ -259,25 +275,27 @@ export function powers(models, seed) {
     }
   };
 
-  w.updates.push((_, fraction) => {
-    const { pose } = w.movement;
-    const rare = still.matches ? 0 : omen.value.x;
-    const z = mix(before, height, fraction);
-    const aspect = w.camera.aspect;
-    fit = Math.max(1, 1.25 / aspect);
-    shared.wide.value.set(aspect * fit, fit);
-    const held = mix(drawnBefore, drawn, fraction) * (w.foresight.calm ? 0.3 : 1);
-    const radius = mix(2.3 * fit, small, held),
-      glass = held > 0 ? smooth(2.2 * fit, 1.1, radius) : 0;
-    shared.marble.value.set(radius, glass);
+  // Everything on the screen at one height: the marble (or none) and every world.
+  const compose = ({ z, held, radius, sphere, aimed, rare, onto, centred }) => {
+    const { pose } = w.movement,
+      { aspect } = w.camera;
+    shared.marble.value.set(radius, sphere);
     layout(z, 0.35 * v[4] + 0.03 * hand * w.time + 0.16 * pose[4] - 0.6 * hand * held);
     const drift = still.matches ? 0 : 0.05;
     const whirling = rare > 0;
     aim[0] = (aim[0] + drift * Math.sin(0.31 * w.time) + 0.05 * pose[5]) * (1 - rare);
     aim[1] = (aim[1] + drift * Math.cos(0.23 * w.time) + 0.04 * pose[6]) * (1 - rare);
     // The marble hangs in the middle.
-    aim[0] *= 1 - glass;
-    aim[1] *= 1 - glass;
+    aim[0] *= aimed;
+    aim[1] *= aimed;
+    // And the world it opens on waits straight behind it, not off to one side.
+    if (centred > 0) {
+      const one = opened(onto),
+        scale = Math.exp(one.log),
+        [x, y] = spin([-one.eye[0] / scale, -one.eye[1] / scale], -one.angle);
+      aim[0] -= x * centred;
+      aim[1] -= y * centred;
+    }
     shared.aim.value.set(...aim);
     shared.whirling.value = whirling ? 1 : 0;
     if (whirling) {
@@ -339,7 +357,7 @@ export function powers(models, seed) {
       const next = worlds[(i + 1) % count];
       own.hole.value.set(...one.child, one.size * next.solid);
       if (whirling) own.frame.value.set(-1, -1, 1, 1);
-      else if (glass > 0) {
+      else if (sphere > 0) {
         // Only the marble is drawn.
         const a = aspect * fit,
           far = radius + 0.01;
@@ -369,6 +387,53 @@ export function powers(models, seed) {
       milky.own.rim.value.set(milky.rim, 0.1);
       shell.own.hole.value.set(...shell.eye, 0.12 * shell.size);
     }
+  };
+  // The world that fills the screen at a height the marble opens on.
+  const opened = (to) => {
+    let best = worlds[0],
+      near = Infinity;
+    for (const one of worlds) {
+      const off = Math.abs(wrap(to - one.from - 0.35 + depth / 2, depth) - depth / 2);
+      if (off < near) {
+        near = off;
+        best = one;
+      }
+    }
+    return best;
+  };
+  const here = {},
+    there = { sphere: 0, aimed: 0, rare: 0 };
+  breaking.round(
+    () => compose(there),
+    () => compose(here),
+  );
+  w.updates.push((_, fraction) => {
+    const rare = still.matches ? 0 : omen.value.x;
+    // The pieces cover the marble while it is still the old one.
+    const broken = burst && !w.foresight.calm,
+      age = broken && burst.shot ? burst.age : null,
+      z = mix(before, height, fraction) + (age === null ? 0 : breaking.give(w.time) * smooth(0, 0.2, age));
+    const { aspect } = w.camera;
+    fit = Math.max(1, 1.25 / aspect);
+    shared.wide.value.set(aspect * fit, fit);
+    const held = mix(drawnBefore, drawn, fraction) * (w.foresight.calm ? 0.3 : 1);
+    let radius = mix(2.3 * fit, small, held),
+      sphere = held > 0 ? smooth(2.2 * fit, 1.1, radius) : 0,
+      aimed = 1 - sphere;
+    if (age !== null) {
+      // Broken: no ball any more, only the world behind.
+      sphere = 0;
+      aimed = smooth(1.2, 2.8, age);
+    }
+    // Round the closed marble lies the world it will open on, as it will be at the stroke.
+    const to = burst ? burst.to : dest,
+      seen = !w.foresight.calm && age === null && sphere > 0 && to !== null;
+    if (seen) Object.assign(there, { z: to - drop, held, radius: 2.3 * fit, onto: to, centred: 1 });
+    breaking.behind(seen);
+    const centred = age === null ? 0 : 1 - aimed;
+    compose(Object.assign(here, { z, held, radius, sphere, aimed, rare, onto: to, centred }));
+    if (broken && !burst.shot) breaking.take(burst, shared.aim.value, radius);
+    breaking.show(age);
     w.view([0, 0, 6], [0, 0, 0], 41, 1.25);
   });
   w.hero = () => {

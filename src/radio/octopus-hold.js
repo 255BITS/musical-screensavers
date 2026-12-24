@@ -2,6 +2,7 @@ import * as T from 'three';
 import { uniform } from '../world.js';
 import { backdrop, sheet, scatter } from './stage.js';
 import { claysGLSL, tall } from './octopus-pots.js';
+import { sandGLSL } from './octopus-sand.js';
 
 // The hold of a ship that sank with a cargo of painted pots: its ribs, the
 // sand, the light that comes down, and what else lives here.
@@ -19,6 +20,8 @@ export const cargo = [
   [3.9, -6.9, -0.3, 1.22],
 ];
 export const actors = 3;
+// Where on the clay the picture of the octopus sits, and how big.
+export const print = { y: 1.13, size: 0.4 };
 
 export const lightGLSL = /* glsl */ `
 uniform highp sampler2DShadow shade;
@@ -88,6 +91,7 @@ export function hold(w) {
     w,
     /* glsl */ `
     ${lightGLSL}
+    ${sandGLSL}
     vec3 sky(vec3 ray,vec2 xy){
       vec3 o=cameraPosition,c=deep(ray);
       if(ray.y<-.005){
@@ -108,6 +112,15 @@ export function hold(w) {
         float h=hash21(cell+salt);
         float bit=smoothstep(.2,.13,length(in_+.4*vec2(h-.5,fract(h*31.)-.5)))*step(.86,h)*soft;
         sand=mix(sand,mix(vec3(.86,.8,.72),vec3(.2,.15,.14),step(.95,h)),bit);
+        // Where something came down, the sand is pushed aside.
+        vec2 dent=pressed(p);
+        vec3 dx=dFdx(p),dy=dFdy(p);
+        float area=dx.x*dy.z-dx.z*dy.x;
+        if(abs(area)>1e-9){
+          vec2 slope_=vec2(dFdx(dent.x)*dy.z-dFdy(dent.x)*dx.z,dFdy(dent.x)*dx.x-dFdx(dent.x)*dy.x)/area;
+          n=normalize(n-vec3(slope_.x,0.,slope_.y));
+        }
+        sand*=1.-min(.6,dent.y);
         vec3 here=lit(sand,n,p,.05,24.,.1);
         c=mix(veil(here,p),deep(vec3(ray.x,0.,ray.z)),smoothstep(24.,60.,t));
       }
@@ -119,7 +132,7 @@ export function hold(w) {
   );
   const casters = [];
   // The pots. The first ones act, the others are cargo of three slots.
-  const cast = actors + 3 * cargo.length;
+  const cast = actors + 4 * cargo.length;
   const crowd = /* glsl */ `
     ${claysGLSL}
     uniform vec4 potAt[${actors}],potIs[${actors}];

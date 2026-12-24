@@ -1,4 +1,5 @@
 import { ARMS, AXIS, BAY, CROWN, HALF, HOOP, kinds, RING, RISE, SPRING, STAND } from './nave-stone.js';
+import { floorGLSL, splashGLSL } from './nave-contact.js';
 import { stageGLSL } from './stage.js';
 
 const f = (x) => x.toFixed(3);
@@ -89,6 +90,7 @@ vec3 lowWindow(vec2 at,float bay,float wing,float soft,float lod,out float hole)
 
 // Light and air.
 export const lightGLSL = /* glsl */ `
+${floorGLSL}
 uniform vec3 airs[4];   // haze, moon, flame, fire below
 uniform vec3 roseTint;
 uniform vec4 beat_;     // slow swells of bass, body, detail, all
@@ -124,16 +126,27 @@ vec3 lit(vec3 p,vec3 n,vec3 v,vec3 base,float gloss,float ao){
   }
   // The heaps of candles at the foot of the nearest pier.
   float b=floor(u+.5),side=p.x<0.?-1.:1.,on=candleOn(b+way.y,side);
-  vec3 l=vec3(side*3.95,.75,way.x-b*BAY+.2)-p;
+  vec3 heap=vec3(side*3.95,.75,way.x-b*BAY+.2);
+  float home=heap.z;
+  heap=ride(slab(slabOf(heap.xz)),heap);
+  // Gone under with its slab, the fire it fell into lights the foot of the pier from where it stood.
+  float lost=1.-smoothstep(DEEP+.8,DEEP+4.,heap.y);
+  vec3 warm=mix(flame,mix(flame,airs[3]*1.6,.25),lost);
+  vec3 l=mix(heap,vec3(side*3.95,.3,home),lost)-p;
   float r2=dot(l,l);
   float flick=.88+.12*sin(clock*2.3+b*5.+side)*sin(clock*1.7+b*2.);
-  sum+=flame*on*flick*(3.6/(.35+r2*(1.+.05*r2)))*sat(.3+.7*dot(l/sqrt(r2),n))*mix(ao,1.,.3);
+  sum+=warm*on*flick*(3.6/(.35+r2*(1.+.05*r2)))*sat(.3+.7*dot(l/sqrt(r2),n))*mix(ao,1.,.3);
   shine+=on*pow(sat(dot(normalize(l/sqrt(r2)+v),n)),gloss)*3./(.5+r2);
   // The candelabrum between the piers.
-  on=standOn(bay+way.y,side)*(1.-smoothstep(.1,.6,gives(STAND.x,.5)));
-  l=vec3(side*STAND.x,STAND.y,way.x-(bay+.5)*BAY)-p;
+  vec3 stand=vec3(side*STAND.x,STAND.y,way.x-(bay+.5)*BAY);
+  home=stand.z;
+  stand=ride(slab(slabOf(stand.xz)),stand);
+  lost=1.-smoothstep(DEEP+.8,DEEP+4.,stand.y);
+  warm=mix(flame,mix(flame,airs[3]*1.6,.25),lost);
+  on=standOn(bay+way.y,side);
+  l=mix(stand,vec3(side*STAND.x,1.2,home),lost)-p;
   r2=dot(l,l);
-  sum+=flame*on*(1.75-flick)*(5./(.6+r2*(1.+.05*r2)))*sat(.25+.75*dot(l/sqrt(r2),n))*mix(ao,1.,.3);
+  sum+=warm*on*(1.75-flick)*(5./(.6+r2*(1.+.05*r2)))*sat(.25+.75*dot(l/sqrt(r2),n))*mix(ao,1.,.3);
   shine+=on*pow(sat(dot(normalize(l/sqrt(r2)+v),n)),gloss)*5./(.8+r2);
   // What burns below the floor.
   sum+=airs[3]*bow.w*(.12+sat(.45-.55*n.y))*(exp(-max(p.y,0.)*.42)*.75+2.4*exp(-max(p.y-DEEP,0.)*.5))*mix(1.,ao,.6);
@@ -348,6 +361,7 @@ void main(){
 export const standVertex = /* glsl */ `
 ${stageGLSL}
 ${spaceGLSL}
+${floorGLSL}
 attribute vec4 mark;
 uniform float bays;
 ${varyings}
@@ -355,9 +369,13 @@ void main(){
   float n=float(gl_InstanceID/2);
   wing=(gl_InstanceID&1)==0?1.:-1.;
   bay=n+floor(way.y+.5);
-  float open=gives(STAND.x,.5);
-  own=position+vec3(wing*STAND.x,-open*open*17.,way.x-(n+.5)*BAY);
-  face=normal;kind=6.;twin=0.;stone=mark.xyz;tall=own.y;
+  vec3 foot=vec3(wing*STAND.x,0.,way.x-(n+.5)*BAY),p=position;
+  Slab s=slab(slabOf(foot.xz));
+  vec4 j=jolt(foot,s.key);
+  // It rides its slab. It is heavy: a swell under it only rocks it.
+  p.xz+=j.yz*.07*p.y;
+  own=ride(s,p+foot);
+  face=carried(s,normal);kind=6.;twin=0.;stone=mark.xyz;tall=own.y;
   vec3 q=bend(own,0.,face,eyeward);
   far=length(q-cameraPosition);
   gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
@@ -374,23 +392,29 @@ void main(){
   if(-own.z>way.z)discard;
   vec3 n=normalize(face),v=normalize(eyeward);
   vec4 g=texture2D(grit,stone.xy*1.3);
-  vec3 c=lit(own,n,v,vec3(.045,.04,.04)+vec3(.05,.022,.01)*g.b,18.,1.);
+  // The chains are worn bright, and take the candles under them.
+  float chain=step(1.5,stone.z);
+  vec3 c=lit(own,n,v,mix(vec3(.045,.04,.04),vec3(.2,.14,.09),chain)+vec3(.05,.022,.01)*g.b,mix(18.,6.,chain),1.);
+  c+=chain*airs[2]*(.035+.22*pow(1.-sat(abs(dot(n,v))),2.));
   gl_FragColor=vec4(haze(c,far,tall),1.);
 }
 `;
 
 // Where candle number i of a bay stands, how tall and how thick. The first twelve ride on the hoop.
 const candleGLSL = /* glsl */ `
+${floorGLSL}
 uniform float bays;
 uniform vec4 flight;   // the flames leave their candles: on, how far, turn, how near
 const int RING=${RING},HUNG=${RING + CROWN},HEAP=${HEAP},FLOOR=${RING + CROWN + 2 * HEAP},ARMS=${ARMS},EACH=${CANDLES};
 float candleOn_(float b,float s){return step(.16,hash1(b*1.7+s*31.7));}
-bool candle(int id,out vec3 p,out vec2 size,out float key,out float k){
+// p, size: the candle before it is moved; foot: what it stands on, if anything.
+bool candle(int id,out vec3 p,out vec2 size,out float key,out float k,out vec3 foot){
   int m=int(bays),j=id%EACH,i=(id/EACH)%m;
   float n=float(i),b=n+floor(way.y+.5);
   key=hash1(float(j)*7.31+b*3.77);
   k=petalOf(id/(EACH*m));
   float z=way.x-n*BAY,s=1.;
+  foot=vec3(0.,-1.,0.);  // hung
   // The copies have only what hangs from their vaults.
   bool gone=abs(k)>.5;
   if(j<HUNG){
@@ -406,15 +430,15 @@ bool candle(int id,out vec3 p,out vec2 size,out float key,out float k){
     s=j<HUNG+HEAP?1.:-1.;
     float a=float(q)*2.399+b*1.7,r=.12+.2*sqrt(float(q));
     p=vec3(s*(3.98-.42*r*cos(a)-.12),0.,z+.1+1.05*r*sin(a));
-    float open=gives(4.4,.5);
-    p.y-=open*open*17.;
+    foot=p;
     size=vec2(.045+.04*hash1(key*91.),.1+.42*key*key*(1.3-r));
     return candleOn_(b,s)>.5&&!gone;
   }
   int q=(j-FLOOR)%(ARMS+1);
   s=j<FLOOR+ARMS+1?1.:-1.;
-  float a=(float(q)+.5)/${f(ARMS)}*tau,r=q==ARMS?0.:${f(STAND)},open=gives(STAND.x,.5);
-  p=vec3(s*STAND.x+r*cos(a),(q==ARMS?2.69:2.25)-open*open*17.,z-.5*BAY+r*sin(a));
+  float a=(float(q)+.5)/${f(ARMS)}*tau,r=q==ARMS?0.:${f(STAND)};
+  p=vec3(s*STAND.x+r*cos(a),q==ARMS?2.69:2.25,z-.5*BAY+r*sin(a));
+  foot=vec3(s*STAND.x,0.,z-.5*BAY);
   size=vec2(.038,.16+.16*key);
   return standOn(b,s)>.5&&!gone;
 }
@@ -425,12 +449,22 @@ ${spaceGLSL}
 ${candleGLSL}
 varying vec3 own,face,eyeward;varying float far,up;
 void main(){
-  vec3 p;vec2 size;float key,k;
-  bool on=candle(gl_InstanceID,p,size,key,k);
+  vec3 p,foot;vec2 size;float key,k;
+  bool on=candle(gl_InstanceID,p,size,key,k,foot);
   up=position.y;
   face=vec3(normal.x,normal.y,normal.z);
   float lump=1.+.2*sin(position.y*9.+key*40.+atan(position.x,position.z)*3.);
   p+=vec3(position.x*size.x*lump,position.y*size.y,position.z*size.x*lump);
+  if(foot.y>-.5){
+    Slab s=slab(slabOf(foot.xz));
+    vec4 j=jolt(foot,s.key);
+    // On a stand they go with the stand; on the floor each hops and rocks for itself.
+    bool heap=abs(foot.x)>3.5;
+    p.xz+=j.yz*(heap?2.4:.07)*(p.y-foot.y);
+    p.y+=heap?j.x*.8:0.;
+    p=ride(s,p);
+    face=carried(s,face);
+  }
   own=p;
   vec3 q=bend(p,k,face,eyeward);
   far=length(q-cameraPosition);
@@ -459,11 +493,27 @@ ${candleGLSL}
 varying vec2 st;varying float far,key_,near;varying vec3 tint;
 uniform vec3 airs[4];
 void main(){
-  vec3 p,eye,n=vec3(0.);vec2 size;float key,k;
-  bool on=candle(gl_InstanceID,p,size,key,k);
+  vec3 p,foot,eye,n=vec3(0.),axis=vec3(0.,.15,0.);vec2 size;float key,k,burn=1.,gutter=0.;
+  bool on=candle(gl_InstanceID,p,size,key,k,foot);
   st=position.xy;key_=key;
   p.y+=size.y+.05;
-  vec3 q=bend(p,k,n,eye),n1=n,tip=bend(p+vec3(0.,.15,0.),k,n1,eye)-q;
+  if(foot.y>-.5){
+    Slab s=slab(slabOf(foot.xz));
+    vec4 j=jolt(foot,s.key);
+    bool heap=abs(foot.x)>3.5;
+    vec2 lean=j.yz*(heap?2.4:.07);
+    p.xz+=lean*(p.y-.05-foot.y);
+    p.y+=heap?j.x*.8:0.;
+    p=ride(s,p);
+    // In the draught of a swell the flame lies over, wavers and nearly goes out. Falling, it streams
+    // upward; near the fire it flares and is gone.
+    gutter=sat(j.w*1.1);
+    float blow=gutter*sign(foot.x)*(.14+.03*sin(clock*19.+key*40.));
+    axis=vec3(blow-lean.x*.2,.15,-lean.y*.2)+vec3(0.,.12*sat(s.open*3.),0.);
+    float high=p.y-DEEP;
+    burn=smoothstep(.5,2.2,high)*(1.+1.2*exp(-sq((high-2.4)*.9))*sat(s.open*4.))*(1.-.15*gutter);
+  }
+  vec3 q=bend(p,k,n,eye),n1=n,tip=bend(p+axis,k,n1,eye)-q;
   far=length(q-cameraPosition);
   float d=-p.z;
   float go=flight.x*smoothstep(0.,1.,flight.y*1.4-.4*key-.2*d/60.);
@@ -479,10 +529,12 @@ void main(){
   tint=airs[2];
   vec4 e=viewMatrix*vec4(q,1.);
   near=smoothstep(.5,2.,-e.z);
-  float grow=.34*(1.+.6*go)*(size.x>.05?1.15:1.);
+  float grow=.34*(1.+.6*go)*(size.x>.05?1.15:1.)*mix(burn,1.,go);
   vec2 up_=mix((viewMatrix*vec4(tip,0.)).xy,vec2(0.,.15),go);
   up_=length(up_)>.01?normalize(up_):vec2(0.,1.);
-  e.xy+=(vec2(up_.y,-up_.x)*st.x+up_*st.y)*grow;
+  // The drop's round end lies a tenth below the middle of its card: that end stays on the wick.
+  float draw=1.+.3*gutter*(1.-go);
+  e.xy+=(vec2(up_.y,-up_.x)*st.x*(1.-.2*gutter)+up_*st.y*draw+(up_*draw-vec2(0.,1.))*.1*(draw>1.?1.:0.))*grow;
   gl_Position=projectionMatrix*e;
   if(!on||d>way.z||d<-1.)gl_Position=vec4(2.,2.,2.,1.);
 }
@@ -511,33 +563,17 @@ void main(){
 export const slabVertex = /* glsl */ `
 ${stageGLSL}
 ${spaceGLSL}
+${floorGLSL}
 uniform float bays;
-uniform vec4 shake[4];  // swells that run away from us: distance, strength
 varying vec3 own,face,eyeward;varying float far;varying vec3 loc;
 flat varying float key;
-const float SX=1.25,SZ=1.2;
 void main(){
-  int i=gl_InstanceID,cx=i%${COLUMNS},cz=i/${COLUMNS};
-  float x=(float(cx)-${COLUMNS / 2 - 0.5})*SX,row=float(cz);
-  float z=way.x-(row+.5)*SZ,b=row+floor(way.y+.5)*5.;
-  key=hash1(b*8.3+float(cx)*1.37);
-  float d=max(-z,0.),k2=hash1(key*77.),k3=hash1(key*131.);
+  int i=gl_InstanceID;
+  Slab s=slab(vec2(float(i%${COLUMNS}),float(i/${COLUMNS})));
+  key=s.key;
   loc=position*vec3(SX-.035,.5,SZ-.035);
-  vec3 l=loc;
-  // How far this one has given way. The middle goes first.
-  float open=gives(abs(x),key);
-  float wave=0.;
-  for(int j=0;j<4;j++){float w=(d-shake[j].x)*.34;wave+=shake[j].y*exp(-w*w);}
-  float lift=wave*(.16+.3*key*key);
-  float sink=open*open*(9.+16.*k2);
-  vec3 tip=vec3(k2-.5,0.,k3-.5);
-  float a=(lift*.5+open*2.4)*(tip.x*1.6),c=(lift*.5+open*2.4)*(tip.z*1.6);
-  l.yz=turn(a)*l.yz;l.xy=turn(c)*l.xy;
-  vec3 m=normal;m.yz=turn(a)*m.yz;m.xy=turn(c)*m.xy;
-  float hang=sin(clock*.5+key*30.)*.3*open;
-  vec3 p=l+vec3(x+sign(x)*open*1.6*k3,-.25+lift-sink+hang,z);
-  p.y+=.035*(key-.5);
-  own=p;face=m;
+  vec3 p=carried(s,loc)+s.to;
+  own=p;face=carried(s,normal);
   vec3 q=bend(p,0.,face,eyeward);
   far=length(q-cameraPosition);
   gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
@@ -592,6 +628,11 @@ void main(){
   float edge=max(abs(loc.x)/.61,abs(loc.z)/.585);
   float hot=bow.w*(n.y>.6&&loc.y>.2?.4*smoothstep(.95,1.,edge):(.03+.3*pow(g2.r,4.))*sq(smoothstep(.2,-.27,loc.y)))*(1.-.7*smoothstep(0.,-6.,own.y));
   c+=airs[3]*hot;
+  // It goes into the fire: the heat climbs over it from below.
+  float near=sq(sat(1.-(own.y-DEEP)/4.5));
+  c+=(airs[3]*(1.3+2.5*pow(g2.r,3.))+vec3(.35,.1,0.))*near*bow.w;
+  // Its edges catch first, and it goes in ringed with fire.
+  c+=vec3(2.4,1.1,.25)*near*smoothstep(.72,.98,edge)*bow.w;
   gl_FragColor=vec4(haze(c,far,own.y),1.);
 }
 `;
@@ -615,6 +656,7 @@ ${spaceGLSL}
 ${glassGLSL}
 ${lightGLSL}
 uniform float trekked;
+${splashGLSL}
 varying vec3 own;varying float far;
 void main(){
   // It drifts slower than we walk, and quicker in the middle.
@@ -628,6 +670,12 @@ void main(){
   float hot=clamp(crack*1.1+thin*.5+pool*(.55+.5*e.r),0.,1.6)*(.8+.6*beat_.x);
   vec3 fire=airs[3];
   vec3 c=fire*.035*(.4+e.b)+fire*hot*.95+vec3(1.,.5,.12)*hot*hot*hot*.8;
+  // Slabs go in: the cracks under each one quicken; a few strike hard, with a burst and a ring.
+  vec4 hit=splashes(own);
+  c*=1.+.5*hit.w;
+  // The ring is the fire's own stuff: a dark red swell behind a lip of crust, torn where it is cold.
+  c=mix(c,vec3(.07,.004,.001),.85*hit.z);
+  c+=vec3(1.,.6,.22)*min(hit.x,1.)*1.8+vec3(1.,.42,.05)*hit.y*(.35+sat(2.6*b.r*e.r+crack))*1.7;
   c*=bow.w;
   gl_FragColor=vec4(mix(c,(airs[0]*.5+fire*.12)*bow.w,1.-exp(-far*.014)),1.);
 }

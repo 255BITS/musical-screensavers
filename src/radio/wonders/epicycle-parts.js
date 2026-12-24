@@ -277,7 +277,7 @@ export const trailGLSL = /* glsl */ `
   uniform vec4 inked;   // share that is drawn, a second pen at the far end, gilding, closed
   vec2 spot(int i,int lane){return texelFetch(trail,ivec2(clamp(i,0,${POINTS}),lane),0).xy;}
 `;
-export function ribbon(w, { order, place, fade, strands = false }) {
+export function ribbon(w, { order, place, fade, clip, thick = { value: 1 }, strands = false }) {
   const n = POINTS;
   const position = [],
     index = [];
@@ -292,7 +292,8 @@ export function ribbon(w, { order, place, fade, strands = false }) {
   const vert = /* glsl */ `
     ${stageGLSL}
     ${trailGLSL}
-    uniform vec4 place;
+    uniform vec4 place,clip;
+    uniform float thick;
     varying vec3 at;
     varying float age,side;
     varying vec2 way;
@@ -306,6 +307,8 @@ export function ribbon(w, { order, place, fade, strands = false }) {
       // Slow in the curves, so the ink runs broader there. A beat travels along it.
       float swell=partAt(0.,age,.2);
       float wide=${strands ? '.0042' : '(.0105+.007*smoothstep(.03,.004,speed)+.016*swell*inked.w)*mix(1.,.8,inked.z)*mix(1.6,1.,inked.w)'};
+      // The last short length before the edge of where it may be seen thins to a point.
+      wide*=thick*smoothstep(0.,clip.w,clip.z-length(place.xy+spot(i,k)*place.z-clip.xy));
       vec2 p=spot(i,k)+vec2(-way.y,way.x)*side*wide*${strands ? '1.' : '1.9'};
       at=vec3(place.xy+p*place.z,place.w+.003*place.z);
       gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
@@ -315,14 +318,14 @@ export function ribbon(w, { order, place, fade, strands = false }) {
     ${metalGLSL}
     ${trailGLSL}
     uniform float fade;
-    uniform vec4 place;
+    uniform vec4 place,clip;
     varying vec3 at;
     varying float age,side;
     varying vec2 way;
     flat varying float lane;
     void main(){
       float end=smoothstep(inked.x+.0005,inked.x-.0015,age);
-      if(end<=0.)discard;
+      if(end<=0.||length(at.xy-clip.xy)>clip.z)discard;
       vec3 hue=ramp(.5+.5*sin(${strands ? 'lane*1.3+3.*age' : '4.5*age+.3*swift'}),0.);
       ${
         strands
@@ -346,7 +349,7 @@ export function ribbon(w, { order, place, fade, strands = false }) {
       gl_FragColor=vec4(c*end*fade,core*end*fade*mix(.8,1.,inked.z));`
       }
     }`;
-  const u = { ...w.uniforms, place, fade };
+  const u = { ...w.uniforms, place, fade, clip, thick };
   const mesh = noCull(g, shader(u, vert, frag, strands ? { ...additive, depthTest: false } : layered), order);
   w.scene.add(mesh);
   return mesh;

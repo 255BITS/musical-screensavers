@@ -2,14 +2,21 @@ import * as T from 'three';
 import { batch, sheet, scatter, additive } from './stage.js';
 import { coupe, kinds } from './coupe.js';
 import { townGLSL } from './metropolis-town.js';
+import { garageGLSL } from './metropolis-fittings.js';
 
 const bridge = 14,
-  road = 16;
+  road = 24,
+  // An avenue lane's loop: from inside a house, where nobody sees it turn
+  // over, to far beyond what the mist leaves of a lamp.
+  loop = 255;
 export const deck = { z: 76, y: 2.3 };
 
 // Cars on the causeway in front, and cars in the avenue. place() gives the
 // spot and the heading of a car: 1 is to the right, or into the town.
 const trafficGLSL = /* glsl */ `
+  ${garageGLSL}
+  // Which way an avenue car's nose points, set by place().
+  vec2 heading;
   uniform float drive;
   uniform float rush; // Seconds the cars are ahead since the light came back
   const float bridge=${bridge}.;
@@ -23,14 +30,22 @@ const trafficGLSL = /* glsl */ `
     float k=car-bridge,lane=mod(k,2.),dir=1.-2.*lane;
     float row=floor(k/2.);
     // Those who go our way are a little slower, the others come towards us.
-    float z=dir>0.?-mod(row*19.+7.*(swift+rush),152.)-14.:mod(row*19.+5.4*(swift+rush),152.)-166.;
-    float width=lane<.5?1.72:-1.78;
-    return vec4(width,.02,z,dir);
+    float step_=${(loop / (road / 2)).toFixed(4)};
+    float s=dir>0.?mod(row*step_+7.*(swift+rush),${loop}.):${loop}.-mod(row*step_+5.4*(swift+rush),${loop}.);
+    vec4 way=doorway(s,dir,lane<.5?1.72:1.78);
+    heading=way.zw*dir;
+    return vec4(way.x,.02,way.y,dir);
+  }
+  // How far the wheels of this car have turned: the road covered over their radius.
+  float wheel(float car){
+    float lane=mod(car<bridge?car:car-bridge,2.);
+    float pace=car<bridge?(lane<.5?7.4:6.2):(lane<.5?7.:5.4);
+    return mod(pace*(swift+rush)/(car<bridge?.375:.335),6.2831853);
   }
   // From the coupe, which looks towards -z, into the world.
   vec3 settle(vec3 v,vec4 spot,float car){
     if(car<bridge)v=vec3(-v.z*spot.w,v.y,v.x*spot.w);
-    else v.xz*=spot.w;
+    else v.xz=v.x*vec2(-heading.y,heading.x)-v.z*heading;
     return v+spot.xyz;
   }
 `;
@@ -43,6 +58,7 @@ export function traffic(w) {
     /* glsl */ `
     vec4 spot=place(id);
     kindOf=kind;shell=position;
+    rolled=wheel(id);
     vec3 n=normal;
     // Wheels turn, bodies lean a little over the bumps of the road.
     if(kind!=${kinds.rubber}.)p.y+=.012*sin(7.*swift+id*2.);
@@ -53,8 +69,8 @@ export function traffic(w) {
     if(distance(spot.xyz,cameraPosition)<2.6)p=vec3(0.,-50.,0.);
   `,
     {
-      code: `${townGLSL}${trafficGLSL}attribute float kind;varying float kindOf;varying vec3 shell,facing;`,
-      fragmentCode: `${townGLSL}varying float kindOf;varying vec3 shell,facing;`,
+      code: `${townGLSL}${trafficGLSL}attribute float kind;varying float kindOf,rolled;varying vec3 shell,facing;`,
+      fragmentCode: `${townGLSL}varying float kindOf,rolled;varying vec3 shell,facing;`,
       fragment: /* glsl */ `
     int k=int(kindOf+.5);
     vec3 n=normalize(facing),v=normalize(cameraPosition-at);
@@ -88,10 +104,11 @@ export function traffic(w) {
       float lamp=smoothstep(.34,.37,abs(shell.x))*(1.-smoothstep(.68,.71,abs(shell.x)))*smoothstep(.33,.35,shell.y)*(1.-smoothstep(.43,.45,shell.y));
       c=vec3(.006,.007,.01)+image*.04;
       c+=nose*lamp*vec3(1.,.93,.78)*3.2;
-      vec2 hub=vec2(abs(shell.z)-1.42,shell.y-.335);
-      float r_=length(hub),turning=atan(hub.y,hub.x+.0001)-6.*swift;
+      // One hub at each end, and as many turns as the road takes.
+      vec2 hub=vec2(shell.z-sign(shell.z)*1.42,shell.y-.335);
+      float r_=length(hub),turning=atan(hub.y,hub.x+.0001)-rolled;
       float rim=step(r_,.25)*step(.97,abs(shell.x));
-      c+=rim*vec3(.26,.28,.32)*(.3+.7*step(.0,cos(5.*turning)))*step(.06,r_)+rim*vec3(.5)*step(abs(r_-.23),.02);
+      c+=rim*vec3(.26,.28,.32)*(.3+.7*step(.0,cos(3.*turning)))*step(.06,r_)+rim*vec3(.5)*step(abs(r_-.23),.02);
     }
     gl_FragColor=vec4(mix(c,haze(at.y),veil(at)),1.);
   `,
@@ -155,7 +172,7 @@ export function causeway(w) {
     else{
       int kind=(idx-93)%3;
       float x=(floor((id-93.)/3.)-6.)*13.+4.;
-      if(kind==0)p=p*vec3(.13,4.6,.13)+vec3(x,y+2.3,z-4.2);
+      if(kind==0){p=p*vec3(.2,4.6,.2)+vec3(x,y+2.3,z-4.2);lampAt=-1.;}
       else if(kind==1)p=p*vec3(.1,.1,1.5)+vec3(x,y+4.6,z-3.6);
       else{p=p*vec3(.3,.1,.9)+vec3(x,y+4.52,z-3.1);lampAt=1.;}
     }
@@ -174,7 +191,14 @@ export function causeway(w) {
       c+=mix(dye[1],dye[0],.4)*.05*smoothstep(.45,.75,wet);
       c+=vec3(.6,.55,.45)*.3*(bell((z-.1)*14.)*step(.45,fract(at.x*.22))+bell((abs(z)-3.5)*16.));
     }
-    c+=lampAt*vec3(1.,.72,.38)*2.6*step(facing.y,-.5)+lampAt*vec3(1.,.72,.38)*.3;
+    vec3 warm=vec3(1.,.72,.38);
+    // A dark head that shines downwards only.
+    c+=max(0.,lampAt)*warm*(2.6*step(facing.y,-.5)+.08);
+    // Dark posts that catch their own lamp just under the head, and a foot.
+    if(lampAt<-.5){
+      float up=sat((at.y-${deck.y.toFixed(1)})/4.6);
+      c=vec3(.012,.013,.022)+warm*(.004+.075*pow(up,14.)+.02*bell(up*16.))*(.6+.4*sat(facing.z+abs(facing.x)*.4));
+    }
     gl_FragColor=vec4(c,1.);
   `,
     },

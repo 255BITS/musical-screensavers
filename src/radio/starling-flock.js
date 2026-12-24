@@ -7,6 +7,7 @@ import { DEEP, LENGTH } from './starling-tale.js';
 // wings and hind wings, the hind ones with a tail.
 export const wingGLSL = /* glsl */ `
   uniform vec4 wing_,fly_;
+  uniform vec2 stroke_; // the recorded stroke at the root and, later, at the tip
   vec2 wingAt(bool hind,float a,float r){
     float th,R;
     if(hind){
@@ -23,7 +24,7 @@ export const wingGLSL = /* glsl */ `
   }
   // On the tower, folded as far as the beat has it.
   vec3 spreadOut(vec2 q,float side){
-    float beat_=sin(wing_.w-.7*q.x),fold=.3+.5*beat_;
+    float beat_=mix(stroke_.x,stroke_.y,sat(q.x)),fold=.3+.5*beat_;
     vec3 g=vec3(side*(.075+q.x)*cos(fold),q.y+.1*q.x*beat_,-q.x*sin(fold)*.8);
     g=g*8.8+vec3(0.,.1,-.5);
     g.xy=turn(fly_.w)*g.xy;
@@ -50,6 +51,8 @@ const flight = /* glsl */ `
   uniform vec4 forms;     // whale, wings, cat, eye
   uniform vec4 whale_;    // nose, height, mouth, start of the dive
   uniform vec4 cat_,eye_,sunAt;
+  uniform vec4 startle_;
+  uniform vec3 pawAt;
   uniform vec2 migration; // speed, how low they fly
   vec4 A,B,C,D,E;
   float id;
@@ -226,7 +229,8 @@ const flight = /* glsl */ `
     else if(k<.58)q=limb(vec2(.135,.036),vec2(.185,.034),.036,.034);
     else if(k<.68){
       // The arm with the paw: on the ground, up, and on the ball.
-      vec2 paw=cat_.y<1.?mix(vec2(.21,.045),vec2(.35,.68),cat_.y):mix(vec2(.35,.68),vec2(.47,.47),cat_.y-1.);
+      // It comes down on the rim of the sun, wherever that is.
+      vec2 paw=cat_.y<1.?mix(vec2(.21,.045),vec2(.35,.68),cat_.y):mix(vec2(.35,.68),pawAt.xy,cat_.y-1.);
       vec2 top=vec2(.13,.55),elbow=mix(top,paw,.5)+vec2(.01,-.05)*min(cat_.y,1.);
       float one=rnd(.4931);
       q=one<.4?limb(top,elbow,.07,.05):one<.72?limb(elbow,paw,.05,.036):limb(paw,paw+vec2(.028,-.004),.044,.04);
@@ -286,6 +290,14 @@ const flight = /* glsl */ `
       vec3 to=emberAt(clamp(far,0.,1.))+(.45+5.*late)*sqrt(rnd(.3819))*vec3(cos(g),sin(g),.6*sin(2.*g));
       to.y=max(to.y,.3);
       JOIN(to,smoothstep(.5*lot,.5*lot+.7,abs(ember_.y)))
+    }
+    // The pat throws off the loose birds that are by it. Those that make up the
+    // cat hold together, or there would be no paw to see.
+    if(startle_.z>0.){
+      vec2 from=at.xy-startle_.xy;
+      float d=length(from);
+      at.xy+=from/max(d,.1)*startle_.z*(1.-in_)*exp(-d*d/4.)*(.4+1.2*rnd(.2217));
+      at.y=max(at.y,.06);
     }
     gl_FragColor=vec4(at,in_);
   }

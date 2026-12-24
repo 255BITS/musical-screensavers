@@ -24,6 +24,12 @@ const figures = (await readdir('models/figures').catch(() => []))
   .filter((f) => f.endsWith('.pgn'))
   .map((f) => f.slice(0, -4))
   .sort();
+// Recorded answers to contact (src/radio/contact.js): models/contact/knock.pgn
+// is nets['contact-knock'].
+const contact = (await readdir('models/contact').catch(() => []))
+  .filter((f) => f.endsWith('.pgn'))
+  .map((f) => 'contact-' + f.slice(0, -4))
+  .sort();
 for (const name of [
   'crystal',
   'star',
@@ -70,17 +76,26 @@ for (const name of [
   'calligraphy',
   ...pens,
   ...figures,
+  ...contact,
 ]) {
   if (Object.hasOwn(files, name) || Object.hasOwn(quillFiles, name))
     throw Error('More than one generator uses the name ' + name);
-  const path = (figures.includes(name) ? 'models/figures/' : 'models/') + name;
+  const short = contact.includes(name) ? name.slice('contact-'.length) : name;
+  const path = (contact.includes(name) ? 'models/contact/' : figures.includes(name) ? 'models/figures/' : 'models/') + short;
   const bytes = await readFile(path + '.pgn').catch((e) => {
     if (process.argv.includes('--working') && e.code === 'ENOENT') return null;
     throw e;
   });
   if (!bytes) continue;
   const info = JSON.parse(await readFile(path + '.json', 'utf8'));
-  if (
+  // The contact networks have records of their own: trained with a released
+  // ParticleGAN, and saying where their recordings came from.
+  if (contact.includes(name)) {
+    const said = info.name === name || info.name === short,
+      released = info.recipe === 'unified_v20' && /^0\.19\.0\b/.test(info.particlegan),
+      sourced = info.sources?.length && info.sources.every((s) => s.url && s.licence);
+    if (!said || !released || !sourced) throw Error('Expected a source and licence record for ' + name);
+  } else if (
     info.name !== name ||
     !(
       (info.recipe === 'unified_v20' && info.particlegan === '03ab6ad137bbc519f9ebe3217d55690718a15888') ||
@@ -129,6 +144,17 @@ for (const file of await readdir('models/skins')) {
   if (info.recipe !== 'unified_v21' || createHash('sha256').update(bytes).digest('hex') !== info.sha256)
     throw Error('Invalid digest for ' + file);
   skins[name] = bytes.toString('base64');
+}
+// Gaits of animals (training/gait.md, src/radio/gaits.js): every pair in the folder.
+const gait = {};
+for (const file of (await readdir('models/gait')).filter((f) => /\.(pgn|bin)$/.test(f)).sort()) {
+  const name = file.slice(0, -4),
+    bytes = await readFile('models/gait/' + file),
+    { history, holdout, ...record } = JSON.parse(await readFile(`models/gait/${name}.json`, 'utf8'));
+  if (gait[name]) throw Error('More than one gait model is called ' + name);
+  if (createHash('sha256').update(bytes).digest('hex') !== record.sha256)
+    throw Error('Invalid digest for ' + name);
+  gait[name] = { data: encodePairs(bytes), record };
 }
 const qa = process.argv.includes('--qa');
 const debug = qa || process.argv.includes('--working') || process.argv.includes('--meter');
@@ -212,7 +238,8 @@ const result = await build({
         builder.onLoad({ filter: /\.js$/ }, async ({ path }) => {
           if (!path.startsWith(source)) return;
           const code = await readFile(path, 'utf8');
-          return { contents: code.replace(/^[ \t]*\/\/[ \t]+[^\r\n]*|^[ \t]+/gm, '') };
+          // And comments that trail a statement, which in a shader reach the player.
+          return { contents: code.replace(/^[ \t]*\/\/[ \t]+[^\r\n]*|^[ \t]+|(?<=;)[ \t]+\/\/ [^\r\n`$'"]*$/gm, '') };
         });
       },
     },
@@ -231,6 +258,7 @@ const result = await build({
     MIDWINTER_QUILLS: qa ? JSON.stringify(quillTables) : 'tables.quills',
     MIDWINTER_MARKS: qa ? JSON.stringify(markTables) : 'tables.marks',
     MIDWINTER_DARK: qa ? JSON.stringify(dark) : 'tables.dark',
+    MIDWINTER_GAIT: qa ? JSON.stringify(gait) : 'tables.gait',
     MIDWINTER_QA: String(qa),
     MIDWINTER_ALPHABET: await sidecar('models/letterpress/alphabets.bin'),
     MIDWINTER_FACES: await sidecar('models/faces/faces.bin'),
@@ -244,7 +272,7 @@ if (!debug && (script.includes('window.preview') || script.includes('Midwinter p
   throw Error('Debug code in release viewer');
 // One compiled viewer serves two editions. The installed one reads its
 // tables from a sibling file, the standalone one carries them.
-const tables = JSON.stringify({ models, skins, marks: markTables, quills: quillTables, dark });
+const tables = JSON.stringify({ models, skins, marks: markTables, quills: quillTables, dark, gait });
 const weights = 'weights-' + createHash('sha256').update(tables).digest('hex').slice(0, 16) + '.json';
 let installed = { script, permissions: [digest(script)] },
   standalone;
@@ -281,9 +309,17 @@ if (!qa) {
 }
 const licenses = (
   await Promise.all(
-    ['three-MIT', 'fflate-MIT', 'ParticleGAN-MIT', 'lettering', 'mycelium', 'dark-scenes'].map((f) =>
-      readFile('notices/' + f + '.txt', 'utf8')
-    )
+    [
+      'three-MIT',
+      'fflate-MIT',
+      'ParticleGAN-MIT',
+      'lettering',
+      'mycelium',
+      'dark-scenes',
+      'gaits',
+      // The licences of the contact recordings, where their data asks for one.
+      ...(await readdir('notices')).filter((f) => f.startsWith('contact')).map((f) => f.slice(0, -4)).sort(),
+    ].map((f) => readFile('notices/' + f + '.txt', 'utf8'))
   )
 ).join('\n');
 const page = ({ script, permissions }) => `<!doctype html>

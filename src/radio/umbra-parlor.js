@@ -611,9 +611,12 @@ export function cat(pen, { t = 0, look = 0, swipe = 0, blink = 0, swish = 1, cro
   });
 }
 
-// Runs to the right. step goes round with the paws.
-export function mouse(pen, { step = 0, sit = 0, t = 0 } = {}) {
-  const wave = (k) => 0.03 * sin(step * 0.7 + 3 * t - k);
+// Runs to the right. step counts strides, by the ground covered. A paw is down for `down` of a
+// stride and goes back just as far as the mouse goes on; bound (0 to 1) brings the two hind paws
+// and then the two fore paws together. reach is how far a paw swings either way.
+export const reach = 0.065;
+export function mouse(pen, { step = 0, sit = 0, t = 0, down = 0.55, bound = 0, moving = 0 } = {}) {
+  const wave = (k) => 0.03 * sin(step * 4.4 + 3 * t - k);
   pen.limb(
     [
       [-0.12, 0.05],
@@ -625,20 +628,26 @@ export function mouse(pen, { step = 0, sit = 0, t = 0 } = {}) {
     7,
   );
   if (sit < 0.5)
-    for (const [x, k] of [
-      [-0.09, 0],
-      [-0.06, 2.6],
-      [0.07, 1.3],
-      [0.1, 4],
-    ])
+    for (const [x, trot, leap] of [
+      [-0.09, 0, 0],
+      [-0.06, 0.5, 0.07],
+      [0.07, 0.5, 0.5],
+      [0.1, 0, 0.57],
+    ]) {
+      const u = (step + (bound > 0.5 ? leap : trot)) % 1,
+        s = clamp((u - down) / (1 - down)),
+        swing = u < down ? 1 - (2 * u) / down : -1 + 2 * s * s * (3 - 2 * s);
       pen.limb(
         [
-          [x, 0.03],
-          [x + 0.035 * sin(step + k), -0.002 + 0.014 * clamp(cos(step + k))],
+          [x, 0.035],
+          [x + reach * swing * moving, -0.002 + 0.03 * sin(PI * s) * moving],
         ],
         [0.032, 0.02],
       );
-  pen.at(-0.09, 0.01, 34 * sit, 1, () => {
+    }
+  // The body is thrown up between its hind paws and its fore paws, nose first.
+  const hop = bound * moving * sin(2 * PI * (step - 0.1));
+  pen.at(-0.09, 0.01 + 0.035 * Math.max(0, hop) + 0.006 * moving, 34 * sit + 9 * hop, 1, () => {
     pen.shape([
       [-0.06, 0.0],
       [-0.055, 0.06],

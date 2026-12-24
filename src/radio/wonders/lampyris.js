@@ -8,12 +8,13 @@ import { Figure, away, bow, eyrie, flight, flown, wake } from './lampyris-heaven
 import * as valley from './lampyris-valley.js';
 import { Guest, Herald } from './lampyris-guests.js';
 import { Owl } from './lampyris-owl.js';
+import { Dippers } from './lampyris-dippers.js';
 import { raise } from './lampyris-beasts.js';
 import { gradual } from '../../gradual.js';
 
 // A meadow at dusk. The lanterns of the fireflies are coupled oscillators
 // (lampyris-swarm.js); the song draws them together. Their waves are the only
-// lamp in the valley, and each one finds an animal that was not there before.
+// lamp in the valley, and each one finds an animal that stood unseen in the dark.
 // The pond knew it already: it shows every animal drawn in light. And whoever
 // has been found is drawn once more above, in stars. Only the stag has no such
 // place until its light gets up, walks out over the water with the living stag
@@ -26,7 +27,7 @@ const skies = [
 ];
 
 export const lampyris = gradual(function* (models, seed) {
-  for (const kind of ['stag', 'fox', 'owl', 'doe', 'hare', 'heron']) yield* raise(kind);
+  for (const kind of ['stag', 'fox', 'owl', 'hare', 'heron']) yield* raise(kind);
   const w = studio(models, seed, 'lampyris', { bloom: 0.24, exposure: 1.02 });
   const u = w.uniforms,
     { rng, design } = w;
@@ -57,7 +58,7 @@ export const lampyris = gradual(function* (models, seed) {
   yield* valley.floor(w, land);
   const { perch } = yield* valley.trees(w, rng, land, hand);
   const lairs = haunts(land, hand);
-  const mow = yield* valley.grasses(w, rng, land, 30000, lairs.slice(0, 18));
+  const mow = yield* valley.grasses(w, rng, land, 30000, lairs);
   const spires = [];
   for (let i = 0; i < 17; i++) {
     // Two stands frame the water, a few more wait on the far bank.
@@ -127,43 +128,17 @@ export const lampyris = gradual(function* (models, seed) {
   return w;
 });
 
-// Three places for each animal, and one beside the owl of light: across, behind the far shore, and which way it
-// looks; 0 is right.
+// Where each animal stands all evening: across, behind the far shore, and which
+// way it looks; 0 is right. Three, with clear air around each even with its head
+// down, on one side of the meadow, so that neither creature of light forms or
+// walks where one of them is.
 function haunts({ shore }, hand) {
   const right = hand > 0 ? 0 : Math.PI,
     left = Math.PI - right;
   return [
-    // Stag
-    [0.9, 0.35, left + 0.35 * hand],
-    [-0.4, 0.3, right + 0.25 * hand],
-    [1.7, 0.4, left - 0.2 * hand],
-    // Fox
-    [-3.9, 0.1, right - 0.3 * hand],
-    [-3.2, 0.1, right + 0.15 * hand],
-    [-4.5, 0.15, right],
-    // Doe
-    [-3.3, 3.4, right + 0.2 * hand],
-    [-5.2, 2.6, right - 0.4 * hand],
-    [-2.6, 3.6, left],
-    // Hare
-    [3.3, 0.05, left - 0.3 * hand],
-    [2.8, 0.05, left + 0.3 * hand],
-    [3.7, 0.05, right + 0.2 * hand],
-    // Heron, in the water
-    [5, -1.4, left + 0.2 * hand],
-    [4.4, -1.2, left - 0.3 * hand],
-    [5.3, -1.1, left - 0.2 * hand],
-    // Fawn
-    [-4.9, 2.6, right - 0.3 * hand],
-    [-3.7, 2.2, right],
-    [-4.2, 2.9, right + 0.5 * hand],
-    // Beside the owl of light: stag, hare, fox, doe, fawn, heron
-    [1.9, 0.4, left - 0.2 * hand],
-    [3.7, 0.05, left - 0.3 * hand],
-    [-4.7, 0.1, right - 0.3 * hand],
-    [-5.4, 2.6, right - 0.4 * hand],
-    [-6.6, 2.2, right - 0.2 * hand],
-    [5, -1.4, left + 0.2 * hand],
+    [3.5, 0.7, left + 0.35 * hand], // Stag
+    [5.3, 0.05, left - 0.3 * hand], // Hare
+    [6.0, -1.3, left + 0.2 * hand], // Heron, in the water
   ].map(([x, back, heading]) => {
     let z = -11;
     while (shore(x * hand, z) < 0.45 && z > -24) z -= 0.1;
@@ -177,34 +152,30 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
   const foot = (x, z) => Math.max(-0.12, ground(x, z)) - 0.02;
   // In the order in which the light finds them; together is with the one before.
   const cast = [
-    { kind: 'stag', size: 1.45, glow: 1.8, at: lairs.slice(0, 3) },
-    { kind: 'hare', size: 1.75, glow: 1.7, at: lairs.slice(9, 12), together: true },
-    { kind: 'fox', size: 1.9, glow: 1.7, at: lairs.slice(3, 6) },
-    { kind: 'doe', size: 1.3, glow: 1.6, at: lairs.slice(6, 9), together: true },
-    { kind: 'doe', size: 0.8, glow: 1.6, at: lairs.slice(15, 18), together: true },
+    { kind: 'stag', size: 1.45, glow: 2.2, at: lairs[0] },
+    { kind: 'hare', size: 1.75, glow: 2.1, at: lairs[1], together: true },
     { kind: 'owl', size: 1.8, glow: 7, perch: true },
-    { kind: 'heron', size: 1.6, glow: 1.7, at: lairs.slice(12, 15) },
+    { kind: 'heron', size: 1.6, glow: 2, at: lairs[2] },
   ];
   for (const c of cast) c.guest = new Guest(w, c.kind, c);
-  cast.filter((c) => c.at).forEach((c, i) => (c.aside = lairs[18 + i]));
   for (const c of cast)
-    Object.assign(c, { stop: 0, here: 0, eyes: 0, wet: 0, down: 0, look: 0, until: 0, found: -1, risen: -1 });
+    Object.assign(c, { eyes: 0, wet: 0, down: 0, look: 0, until: 0, found: -1, risen: -1 });
   const herald = new Herald(w);
-  const settle = (c, place = c.at?.[c.stop]) => {
+  const dippers = new Dippers(w);
+  // Each is there from the first frame, dark until the light finds it.
+  for (const c of cast) {
     if (c.perch) {
       const [x, y, z] = perch[2];
       // It faces the viewer; only its head will turn.
       c.heading = -Math.atan2(-z, -x);
       c.guest.put(x, z + 0.34, -c.heading, y + 0.3);
-      return;
+    } else {
+      const [x, z, heading] = c.at;
+      Object.assign(c, { x, z, heading });
+      c.guest.put(x, z, -heading, c.guest.kind === 'heron' ? -0.1 : foot(x, z));
     }
-    const [x, z, heading] = place;
-    c.x = x;
-    c.z = z;
-    c.heading = heading;
-    c.guest.put(x, z, -heading, c.guest.kind === 'heron' ? -0.1 : foot(x, z));
-  };
-  for (const c of cast) settle(c);
+    c.guest.show(1, 0, 0);
+  }
   // Seconds of the stag's own act: when it bows, and when it leaps.
   let bends = 8.6,
     leaps = 14.2;
@@ -216,7 +187,8 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
     trod = 0,
     sky = -1,
     splashed = false,
-    sipped = false;
+    sipped = false,
+    foxRisen = -1;
 
   // The song as an oscillator that locks onto its beats. The swarm answers
   // every second one, about once a second.
@@ -303,7 +275,7 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       front.slice(),
     );
 
-    // Finding the animals. They come and go only in the dark between waves.
+    // Finding the animals, in the dark between waves or in their light.
     for (const c of cast) {
       const x = c.perch ? 3 * hand : c.x,
         z = c.perch ? -13 : c.z;
@@ -326,7 +298,7 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       foundAt = age;
       next++;
     }
-    // Whoever is still unknown stands there when the owl's light has passed.
+    // The owl's light finds whoever is still unknown.
     if (owl.since > 0.45 && owl.since < 1 && first && age - foundAt > 1) {
       do Object.assign(cast[next], { found: age, until: age + 14 + 8 * rng() });
       while (cast[++next]?.together);
@@ -336,35 +308,22 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       const seen = c.found >= 0;
       const old = age - c.found;
       if (atlas[c.kind] && c.kind !== 'stag') atlas[c.kind].show(Math.max(seen ? old - 1.4 : -1, c.risen));
-      // They leave the water to the stag of light. Only the owl looks on.
-      const hides = !c.perch && owl.hides(c.x, c.z);
-      const apart = (magic && !c.perch) || hides;
-      // Nobody stands inside the owl when they come back.
-      if (hides && c.here < 0.02 && c.x !== c.aside[0]) settle(c, c.aside);
-      if (hides) c.until = Math.max(c.until, age + 7);
-      // In the dark it has moved. Nobody saw it go.
-      if (seen && !c.leaving && age > c.until && !magic && !hides && c.dark) c.leaving = age;
-      if (c.leaving && age - c.leaving > 0.24 && !c.moved) {
-        c.moved = true;
-        c.down = c.perch || magic ? 0 : (rng() < 0.45) * 1;
+      // In the dark it may lower its head to the grass, or look about.
+      if (seen && !magic && age > c.until && c.dark) {
+        c.down = c.perch ? 0 : (rng() < 0.45) * 1;
         c.look = 1.5 * (rng() - 0.5);
-        if (!c.perch) c.stop = (c.stop + 1) % c.at.length;
-        settle(c);
-      }
-      if (c.moved && age - c.leaving > 0.3) {
-        c.leaving = 0;
-        c.moved = false;
         c.until = age + 9 + 7 * rng();
       }
       if (c.risen >= 0) c.risen += dt;
-      c.here += ((seen && !c.leaving && !apart ? 1 : 0) - c.here) * -Math.expm1(-dt * (apart ? 2.5 : 14));
-      const known = seen || (shot.seeks <= i && shot.last >= i);
-      c.wet += ((known && !c.leaving && !apart ? 1 : 0) - c.wet) * -Math.expm1(-dt * 3);
-      const want = seen && !apart ? (old < 0.5 ? 0 : c.lit ? 1 : 0.75) * (old < 5 || magic ? 1 : 0.5) : 0;
+      // The pond is left to the stag of light.
+      const known = (seen || (shot.seeks <= i && shot.last >= i)) && !magic;
+      c.wet = clamp(c.wet + (known ? dt : -dt) / 1.8);
+      const want = seen ? (old < 0.5 ? 0 : c.lit ? 1 : 0.75) * (old < 5 || magic ? 1 : 0.5) : 0;
       c.eyes += (want - c.eyes) * -Math.expm1(-dt * 4);
       c.sway = i;
     }
 
+    if (foxRisen >= 0) atlas.fox.show((foxRisen += dt));
     const t = omen.value.y,
       { until } = w.foresight;
     // It leaps with the song, if that is known.
@@ -392,20 +351,21 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       v.y += ((small ? 0.05 : 0.6) * pitch - v.y) * e;
       v.z += ((small ? 0.1 : -0.25) * pitch - v.z) * e;
       v.w += (yaw - v.w) * e;
-      c.guest.show(c.here, c.eyes, c.wet);
+      c.guest.show(1, c.eyes, c.wet);
     }
     for (const d of drops) d.z += dt;
     if (t < 0 && age - dropped > 0.9 && (air.justBeat || age - dropped > 3.4)) {
       dropped = age;
       const a = rng() * 6.28,
         r = Math.sqrt(rng());
-      drops[drop++ % drops.length].set(
+      dippers.dip(
         1.1 * hand + 5 * r * Math.cos(a),
         -10.8 + 2.8 * r * Math.sin(a),
-        0,
-        0.5 + 0.7 * w.meter.response.punch[0],
+        0.7 + 0.7 * w.meter.response.punch[0],
+        rng() < 0.5 ? -1 : 1,
       );
     }
+    dippers.step(dt, splash);
   });
 
   // The camera looks for the next animal over the water, lifts its eyes to the
@@ -487,12 +447,11 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
     if (shot.name === 'near') {
       if (c.perch)
         return set(2.6 * hand, 3.4, -4.6, perch[2][0] - 0.5 * hand, perch[2][1] - 0.1, perch[2][2], 30);
-      const x = shot.focus === 2 ? c.x + 0.3 * hand : c.x;
       return set(
-        0.4 * x,
+        0.4 * c.x,
         2.35,
         -3.4,
-        0.9 * x,
+        0.9 * c.x,
         c.guest.top * c.size * 0.3 - 0.2,
         c.z,
         c.kind === 'stag' ? 36 : 30,
@@ -549,7 +508,8 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
     if (t < bends + 0.3) went = Math.max(went, t < 1.2 ? 0 : (Math.min(t, bends) - 1.2) * 0.54);
     const bowed = smooth(bends, bends + 1.3, t) * smooth(bends + 3.2, bends + 2.2, t);
     const run = clamp((t - (leaps - 1.5)) / 1.5);
-    const x0 = lake - 7.2 * hand;
+    // Far enough to the left that its antlers clear the animals when it bows.
+    const x0 = lake - 9.5 * hand;
     const heading = hand > 0 ? 0 : Math.PI;
     const legs = still ? 0.7 : 1;
     let stride = walked > 0 ? smooth(1.2, 2, t) * smooth(bends + 0.2, bends - 0.6, t) : 0;
@@ -561,6 +521,8 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       stride = 2 * smooth(0, 0.3, run);
       gait += 2.2 * run * run;
       rear = 0.22 * smooth(0.75, 1, run);
+      // Down on its haunches just before it goes.
+      place[1] -= 0.28 * size * Math.sin((Math.PI / 2) * smooth(leaps - 0.4, leaps - 0.08, t)) * smooth(leaps, leaps - 0.08, t);
     }
     if (t >= leaps) {
       const q = flown(t - leaps);
@@ -569,13 +531,18 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       stride = 2 + smooth(0, 0.12, q);
       gait += 2.2;
       size = mix(herald.size, atlas.stag.size, q ** 1.35);
-      rear = mix(0.42, 0.12, smooth(0.1, 0.9, q));
+      // Nose along the way it flies, level again among the stars.
+      const [a, b] = [bow(path, Math.max(0, q - 0.02)), bow(path, Math.min(1, q + 0.02))];
+      const slope = Math.atan2(b[1] - a[1], Math.hypot(b[0] - a[0], b[2] - a[2]));
+      rear = mix(0.22, clamp(slope, -0.3, 0.75), smooth(0, 0.08, q)) * smooth(1, 0.7, q) + 0.12 * smooth(0.7, 1, q);
     } else {
       const from = [x0 + hand * (2.4 + went), 0, -13],
         to = [atlas.stag.own.place.value.x, atlas.stag.own.foot.value, atlas.stag.own.place.value.y];
-      path = [from, [from[0] - 2 * hand, 14, -26], to];
+      // It springs forward, the way it faces, before it climbs.
+      path = [from, [from[0] + 5 * hand, 7, -19], to];
       path.forEach((p, i) => u.path.value[i].set(...p));
-      if (sky >= 0) atlas.stag.show(sky + t, 1 - smooth(0, 1.5, t));
+      // Its stars are unwritten, lines first, as the light gathers below.
+      if (sky >= 0) atlas.stag.show(3.5 - 2.6 * t);
     }
     home = place;
     u.leapt.value = t >= leaps ? t - leaps : -1;
@@ -589,7 +556,9 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       size,
       rear,
     );
-    herald.show(true, smooth(0.6, 2.4, landed), smooth(1, 2.6, t) * (t < leaps + 0.7));
+    // The living one comes up out of the water under it, and leaps with it.
+    herald.surface((1 - smooth(0.3, 2.6, t)) * 3.4 * size);
+    herald.show(true, smooth(0.6, 2.4, landed), 1);
     if (landed >= 0) {
       const { own } = atlas.stag;
       for (const k of ['nod', 'gait', 'fold']) own[k].value.copy(herald.own[k].value);
@@ -597,6 +566,8 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       sky = landed;
       // It is not alone up there: the others come out one after another.
       cast.forEach((c, i) => (c.risen = Math.max(c.risen, landed - 1.2 - 0.55 * i)));
+      // The fox is only ever seen up there.
+      foxRisen = Math.max(foxRisen, landed - 1.2 - 0.55 * cast.length);
       atlas.stag.show(sky);
     }
     if (t < 0.1) went = 0;

@@ -56,7 +56,7 @@ function seat({ sand, pose, act }, k, clock, played) {
       z = pz - sin(a) * dx + cos(a) * dz;
     };
     if (kind === kinds.butterfly && side > 0.07) {
-      const a = act[0] - 0.24 * sin(act[1] - 0.9) * smooth(0, -0.5, x);
+      const a = act[0] + act[1] * (side + 0.6 * smooth(0, -0.5, x));
       y += side * sin(a);
       z = s * side * cos(a);
     } else if (kind === kinds.turtle && ((x + 0.1) / 0.91) ** 2 + (side / 0.665) ** 2 > 1) {

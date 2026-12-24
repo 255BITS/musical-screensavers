@@ -7,7 +7,9 @@ import { studio, backdrop, scatter, sheet, batch, linePerch } from './stage.js';
 import { omens } from './dream.js';
 import { caravan, altitude } from './encounters.js';
 import { camel } from './camel.js';
+import { camelTable, camelWalkGLSL, WITHERS } from './camel-walk.js';
 import { city, cityGLSL } from './dunes-city.js';
+import { footPlants, sandSteps, lanterns } from './dunes-steps.js';
 
 // The path of the camels, and the lake of hot air behind it.
 const lane = -8,
@@ -93,10 +95,6 @@ vec3 sandColor(vec3 at,vec3 n,float open){
   float dust=hash21(floor(x*70.));
   c*=.95+.1*mix(dust,.5,smoothstep(.01,.03,px));
   c+=bright*step(.988,dust)*(.35+1.6*punch.z)*day*(1.-smoothstep(.008,.022,px));
-  // Prints of the caravan.
-  float side=abs(x.y-LANE);
-  float print1=smoothstep(.09,.05,length(vec2(fract(x.x*1.6+.5*step(x.y,LANE))-.5,(side-.2)*1.6)*vec2(.62,1.)));
-  c*=1.-.35*print1*(1.-smoothstep(.02,.07,px));
   return c;
 }
 vec3 misted(vec3 c,vec3 at){
@@ -124,8 +122,12 @@ export const dunes = gradual(function* (models, seed) {
     scene: uniform(new T.Vector4()),
     town: uniform(town),
   });
+  const steps = camelTable(w.gaits, seed);
+  u.camelSteps = uniform(steps.texture);
+  u.camelStride = uniform(steps.lengths);
   const { dispose } = w;
   w.dispose = () => {
+    steps.texture.dispose();
     u.town.value.dispose();
     dispose?.call(w);
   };
@@ -162,7 +164,7 @@ export const dunes = gradual(function* (models, seed) {
   yield;
   const fleet = balloons(w, plan);
   yield;
-  train(w, plan);
+  train(w, plan, steps);
 
   w.updates.push(() => {
     const v = w.movement.pose,
@@ -243,12 +245,12 @@ export const dunes = gradual(function* (models, seed) {
   return w;
 });
 
-// Where a camel of the caravan is, as in seat() below.
+// Where a camel of the caravan is, as in road() below.
 const camels = 11,
   gap = 4.1;
 function place(id, plan, w) {
   const row = gap * camels,
-    x = id * gap + 0.5 * Math.sin(5 * id) - 0.52 * w.time + 20 * w.design[5] + row / 2;
+    x = id * gap + 0.5 * Math.sin(5 * id) - 0.7 * w.time + 20 * w.design[5] + row / 2;
   return plan.side * (x - row * Math.floor(x / row) - row / 2);
 }
 // The one that is about to cross the middle. The two giants are too tall to ride by.
@@ -315,6 +317,9 @@ const beyond = /* glsl */ `
 vec3 tomb(int j){
   return j==0?vec3(-9.*flight.y,29.,-73.):j==1?vec3(-38.*flight.y,17.,-80.):vec3(20.*flight.y,13.,-86.);
 }
+// How far each has gone down into the heat. One after the other, the great one
+// last, and back the same way. Its reflection shortens with it.
+float sunk(int j){return smoothstep(0.,1.,clamp(scene.y*2.1-(j==0?.42:j==1?0.:.2),0.,1.));}
 vec3 masonry(vec2 q,float side){
   float row=fract(q.y*4.72);
   float light=(.86+.16*noise(q*vec2(2.,4.51))+.1*smoothstep(.33,.66,row))*(side>0.?1.:.42);
@@ -335,6 +340,10 @@ function far(w) {
     float a=(float(idx%4)+.5)*pi*.5+.27;
     vec2 base=turn(a)*vec2(2.*st.x-1.,1.)*where.y*(1.-st.y)*.891;
     p=vec3(base.x+where.x,st.y*where.y-1.2,base.y+where.z);
+    float down=sunk(j);
+    p.y-=down*(where.y+.6);
+    // The hot air shakes what is going.
+    p.x+=.45*sin(p.y*1.7+5.*clock+id)*4.*down*(1.-down)*(1.-smoothstep(0.,7.,p.y));
     paint=vec3(-sin(a)*flight.y,where.y,0.);
   `,
     {
@@ -344,7 +353,7 @@ function far(w) {
       vec3 c=masonry(at.xy,paint.x);
       float fog=.06+.7*(1.-smoothstep(-.5,7.,at.y));
       vec3 ray=at-cameraPosition;
-      gl_FragColor=vec4(mix(mix(c,mistColor(),fog),airAt(ray.xy/-ray.z),smoothstep(.1,.8,scene.y)),1.);
+      gl_FragColor=vec4(mix(c,mistColor(),fog),1.);
     `,
     },
   );
@@ -381,17 +390,22 @@ function land(w) {
         vec3 t=tomb(j);
         // Each hangs under its own foot. Hot air presses it flat, so that its
         // tip is still in the water.
+        t.y-=sunk(j)*(t.y+.6);
         vec2 k=vec2(at.x+v.x/max(.05,-v.z)*(at.z-t.z)-t.x+shiver*(.12+.05*run*up),t.y-1.-max(0.,run)*up*2.7);
         float inside=smoothstep(-.1,.12,k.y*1.213-abs(k.x))*step(0.,run);
         float face=k.x>.337*k.y?-flight.y:flight.y;
-        mirror=mix(mirror,mix(masonry(vec2(k.x,-k.y),face),mistColor(),.42+.3*smoothstep(-34.,-24.,at.z)),inside*(1.-scene.y));
+        mirror=mix(mirror,mix(masonry(vec2(k.x,-k.y),face),mistColor(),.42+.3*smoothstep(-34.,-24.,at.z)),inside);
       }
       if(scene.y>0.){
         // It is only in the water.
-        vec4 seen=cityAt(q,flight.y);
-        // From the palace outward, tower after tower.
-        float come=smoothstep(0.,.3,scene.y*1.5-.045*abs(q.x-3.5*flight.y)-.25*noise(vec2(q.x*.7,1.)));
-        mirror=mix(mirror,seen.rgb,seen.a*come);
+        // It rises whole out of the far shore, the palace first, each tower
+        // shaking as it comes, and goes back the same way.
+        float rise=smoothstep(0.,1.,clamp(scene.y*1.75-.45-.012*abs(q.x-3.5*flight.y),0.,1.));
+        // Calm again when little is left, or the thin shafts break apart.
+        vec2 q1=q+vec2(1.6*sin(q.y*1.9-6.*clock)*rise*rise*(1.-rise),(1.-rise)*16.7);
+        vec4 seen=cityAt(q1,flight.y);
+        // The last tips alone would hang in the air: they are behind the shore.
+        mirror=mix(mirror,seen.rgb,seen.a*step(.34,rise));
       }
       mirror=mix(mirror,mistColor()*1.12,(.08+.1*smoothstep(-6.,-28.,edge))*(1.-.7*scene.y));
       float glint=smoothstep(.72,.95,noise(vec2(at.x*2.,at.z*7.-2.6*clock)))*(.25+punch.z)*(1.-.6*scene.y);
@@ -421,46 +435,49 @@ function land(w) {
 
 // They walk one behind the other. Every point of a shadow is a point of the
 // camel, carried along the light until it meets the sand.
-function train(w, plan) {
+function train(w, plan, steps) {
   const count = camels;
   const walk = /* glsl */ `
     attribute float bone,cloth;
     const float GAP=${gap.toFixed(1)},ROW=${count.toFixed(1)};
     #define TEMPO (2.7*clock)
     float hand(){return -flight.y;}
-    float big,rides,step1,rear;
+    float big,rides,rear;
+    // The road of the line: it wraps far off the picture.
+    float road(){
+      float row=GAP*ROW;
+      return mod(id*GAP+.5*sin(id*5.)-.7*clock+${(20 * w.design[5]).toFixed(2)}+row*.5,row)-row*.5;
+    }
+    vec3 seat(){
+      vec2 g=vec2(road()*-hand(),LANE+.22*sin(id*3.));
+      return vec3(g.x,elevation(g),g.y);
+    }
+    float along(){return hand()*seat().x;}
+    ${camelWalkGLSL}
     vec3 pose(vec3 q,inout vec3 n){
       float r=hash21(vec2(id,2.));
       big=id==3.||id==8.?1.34:.93+.16*r;
       rides=big<1.2&&mod(id,3.)<1.5?1.:0.;
-      // A step is a beat of the walk, not of the drum, but it leans on it.
-      step1=3.1*clock/sqrt(big)+id*2.1;
+      float phase=stepPhase(big);
+      // Withers and croup sink and rise as the feet take the weight.
+      vec4 body=stepRow(4,phase);
+      float fore=${(WITHERS * 2).toFixed(2)}*body.x,aft=${(WITHERS * 2).toFixed(2)}*body.y;
       if(bone>1.5&&bone<5.5){
-        // Camels pace: both legs of one side swing together.
-        float leg=mod(bone,2.)*pi+(bone>3.5?.55:0.);
-        float a=.36*sin(step1+leg),lift=max(0.,cos(step1+leg));
-        // On its hind legs it paws the air with the others.
-        if(bone<3.5){a=mix(a,-.95-.5*sin(2.*TEMPO+leg),rear);lift=mix(lift,.8,rear);}
-        else a*=1.-.6*rear;
-        float hip=bone>3.5?-.62:.55;
-        float knee=smoothstep(.86,.6,q.y);
-        vec2 low=vec2(q.x-hip,q.y-.74);
-        low=mix(low,turn(.75*lift)*low,knee);
-        q.xy=low+vec2(hip,.74);
-        float reach=smoothstep(1.5,1.2,q.y);
-        vec2 all=q.xy-vec2(hip,1.42);
-        q.xy=mix(all,turn(-a)*all,reach)+vec2(hip,1.42);
+        float lifted=bone<3.5?fore:aft;
+        q.xy=camelLeg(q.xy,bone,phase,lifted,rear,sin(2.*TEMPO+mod(bone,2.)*pi));
       }else{
-        q.y+=.035*sin(2.*step1);
-        q.x+=.03*cos(2.*step1);
+        q.y+=mix(aft,fore,smoothstep(-.62,.55,q.x));
         if(bone>.5&&bone<1.5){
           float far1=smoothstep(.7,1.5,q.x);
-          q.y+=far1*(.05*sin(2.*step1+1.)+.05*punch.y);
-          q.x+=far1*.07*sin(2.*step1);
+          q.xy+=far1*body.zw*${(WITHERS * 2).toFixed(2)};
+          q.y+=far1*.05*punch.y;
         }
-        if(bone>5.5){q=mix(vec3(0.,1.7,0.),q,rides);q.x+=.05*(q.y-2.)*sin(2.*step1+.6);}
+        // The rider is rocked a little after each step.
+        if(bone>5.5){q=mix(vec3(0.,1.7,0.),q,rides);q.x+=.08*(q.y-2.)*sin(2.*tau*phase-.9);}
         if(cloth>.5&&cloth<1.5)q.z*=1.+.05*sin(9.*q.x+4.*clock);
       }
+      // It rolls over onto the side whose feet are down.
+      q.z-=.035*q.y*sin(tau*phase)*(1.-rear);
       if(rear>0.){
         const vec2 hip=vec2(-.62,1.4),neck=vec2(.75,1.45),saddle=vec2(-.1,1.9);
         if(bone>.5&&bone<1.5)q.xy=turn(-(.75+.12*sin(2.*TEMPO))*rear)*(q.xy-neck)+neck;
@@ -470,13 +487,6 @@ function train(w, plan) {
       }
       q.x*=hand();n.x*=hand();
       return q*big;
-    }
-    vec3 seat(){
-      float row=GAP*ROW;
-      float x=mod(id*GAP+.5*sin(id*5.)-.52*clock+${(20 * w.design[5]).toFixed(2)}+row*.5,row)-row*.5;
-      x*=-hand();
-      vec2 g=vec2(x,LANE+.22*sin(id*3.));
-      return vec3(g.x,elevation(g),g.y);
     }
     // How far the light carries a point before it lands.
     vec3 landed(vec3 q){
@@ -647,28 +657,11 @@ function train(w, plan) {
   `,
     },
   );
+  sandSteps(w, { count, sky, sand, ground, walk, plants: footPlants(steps) });
   if (plan.hour !== 1) return;
-  // At night each has a lantern at its breast.
-  scatter(
-    w,
-    count * 2,
-    /* glsl */ `
-    float pool=step(${count}.,id);
-    id=mod(id,${count}.);
-    float r=hash21(vec2(id,2.)),s=id==3.||id==8.?1.34:.93+.16*r;
-    vec3 home=seat();
-    float swingy=.06*sin(6.2*clock/sqrt(s)+id*4.2);
-    p=home+vec3(hand()*(1.02+swingy),1.02,.2)*s;
-    size=.34;
-    if(pool>.5){p.y=home.y+.25;size=1.5+.9*scene.x;}
-    paint=vec3(1.7,.5,.1)*(.6+.9*beat(int(id)));
-    alpha=pool>.5?.11+.07*scene.x:.8;
-  `,
-    {
-      code: sky + sand + walk.replace('attribute float bone,cloth;', 'const float bone=0.,cloth=0.;'),
-      order: 6,
-    },
-  );
+  // At night each has a lantern hung from its neck.
+  const { glow, code } = lanterns(w, { count, sky, sand, walk });
+  scatter(w, count * 2, glow, { points: true, code, order: 6 });
 }
 
 const envelope = /* glsl */ `

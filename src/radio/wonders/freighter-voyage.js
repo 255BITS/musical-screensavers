@@ -80,8 +80,10 @@ export function stage(time, out = {}) {
   });
   out.t = t;
   out.far = Math.exp(out.far);
-  // The gas takes the shape of the ship, some time after the ship has come.
-  out.ghost = smooth(27, 34, t) * smooth(48, 43, t);
+  // The gas takes the shape of the ship, some time after the ship has come. It does not
+  // thin away: it comes apart from the stern, while there is still gas to stream into.
+  out.ghost = t < 56 ? smooth(27, 34, t) : 0;
+  out.unravel = smooth(37.5, 46, t) + smooth(44.5, 54, t);
   // Stones only where the ring is.
   out.stones = clamp(1.25 - Math.abs(out.ring) / 22) * smooth(0.5, 0.1, out.gas);
   return out;

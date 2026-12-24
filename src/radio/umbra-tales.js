@@ -1,6 +1,6 @@
 import { clamp, mix, smooth } from '../random.js';
 import { stag, archer, arrowOf, swallow, wolf, night, owl } from './umbra-forest.js';
-import { he, she, cat, clock, mouse, flower, gentleman, ballerina } from './umbra-parlor.js';
+import { he, she, cat, clock, mouse, reach, flower, gentleman, ballerina } from './umbra-parlor.js';
 import { dragon } from './umbra-dragon.js';
 
 const { sin, cos, PI, floor, abs, max } = Math;
@@ -187,13 +187,19 @@ export const tales = {
         y = -1,
         angle = 0,
         sit = 0,
-        ahead = -1;
+        ahead = -1,
+        climbed = 0;
+      // Ground covered at each pace: peeping out, the dash, the climb.
+      const peep = 0.16 * smooth(0.6, 1.2, s.age) + 0.12 * smooth(1.9, 2.1, s.age),
+        dash = run >= 0 ? (2 * CORNER - 0.57) * smooth(0, 1.9, run) : 0;
       if (run >= 0) x = mix(CORNER + 0.38, 0.95 - CORNER, smooth(0, 1.9, run));
       if (climb >= 0) {
         const p = clamp(climb / 2.3) * (way.length - 1),
           k = Math.min(way.length - 2, floor(p)),
           a = way[k],
           b = way[k + 1];
+        for (let i = 0; i <= k; i++)
+          climbed += (i < k ? 1 : p - k) * Math.hypot(way[i + 1][0] - way[i][0], way[i + 1][1] - way[i][1]);
         x = mix(a[0], b[0], p - k) - CORNER;
         y = mix(a[1], b[1], p - k);
         ahead = k < 2 ? -1 : 1;
@@ -201,7 +207,17 @@ export const tales = {
         sit = smooth(2.3, 2.7, climb);
         if (sit) angle = 6;
       }
-      const still = (run > 1.9 && climb < 0) || sit > 0;
+      // A stride is short at a walk and long in the dash, where it bounds.
+      const bounding = run >= 0 && climb < 0,
+        long = bounding ? 0.75 : 0.3,
+        strides = peep / 0.3 + dash / 0.75 + climbed / 0.3,
+        down = (2 * reach * 1.25) / long,
+        moving =
+          climb >= 0
+            ? smooth(0, 0.2, climb) * (1 - smooth(2.1, 2.3, climb))
+            : run >= 0
+              ? smooth(0, 0.15, run) * (1 - smooth(1.7, 1.9, run))
+              : during(0.6, 0.75, 1.1, 1.2, s.age) + during(1.9, 1.95, 2.05, 2.1, s.age);
       if (side) {
         const seen = smooth(0.8, 1.4, run);
         facing(pen, side, 1, -0.02, () =>
@@ -222,7 +238,7 @@ export const tales = {
           clock(pen, { swing: sin(PI * s.beats), time: 0.93 + s.age / 200, chime: s.hit }),
         );
       passing(pen, side, x, y, angle, [ahead * 1.25, 1.25], () =>
-        mouse(pen, { t: s.t, step: still ? 0 : 26 * s.t, sit }),
+        mouse(pen, { t: s.t, step: strides, sit, down, bound: bounding ? 1 : 0, moving }),
       );
     },
   },

@@ -3,13 +3,14 @@ import { uniform } from '../world.js';
 import { sheet, scatter } from './stage.js';
 import { globe } from './ocean.js';
 import { tall } from './octopus-pots.js';
-import { actors, cargo, lightGLSL } from './octopus-hold.js';
+import { actors, cargo, lightGLSL, print } from './octopus-hold.js';
+import { drops, landedGLSL, splashGLSL } from './octopus-drops.js';
 
 export const knots = 97;
 // Three rows for each arm: where it is and how thick, its way and the way its
 // cups look, how far it is off the clay. Then the picture of it, unrolled.
 export const rows = 32;
-export const print = { y: 1.13, size: 0.4 };
+export { print };
 const cups = 24;
 
 const spine = /* glsl */ `
@@ -189,6 +190,7 @@ export function beast(w, crowd) {
   u.wetInk = uniform(new T.Vector4(-1, 0, 0, 0));
   u.inkFrom = uniform(new T.Vector3());
   u.copies = uniform(new T.Vector4());
+  u.stain = uniform(new T.Vector3());
   u.hidden = uniform(0);
   u.charge = uniform(new T.Color());
   const { dispose } = w;
@@ -438,6 +440,7 @@ export function beast(w, crowd) {
     },
   );
   copies(w, code, fragmentCode);
+  drops(w, code, fragmentCode);
   ink(w, code);
   return { cords, texture, casters };
 }
@@ -451,17 +454,23 @@ function copies(w, code, fragmentCode) {
     stand(j==0?1:${actors + cargo.length - 1}+j);
     float flip=j%2==0?1.:-1.,fj=float(j);
     // The first few have a moment to be seen before the rest.
-    float wet_=j==0?copies.y:sat(copies.x*2.2-.13*fj)*copies.z;
+    float wet_=j==0?copies.y:step(1e-4,copies.x);
+    // Wet paint slides down the clay in drips, each column at its own speed.
+    float ran=j==0?0.:copies.z*copies.z;
     vec3 way;
     kin=vec4(wet_,j==0?1.:0.,float(potKind),fj);
+    mkA=vec4(aim(0,flip),aim(1,flip));mkB=vec4(aim(2,flip),aim(3,flip));mkC=aim(4,flip);
   `;
   const options = {
-    code: `${code} uniform vec4 copies;`,
-    fragmentCode: `${fragmentCode} uniform vec4 copies;`,
+    code: `${code} ${splashGLSL}
+      float drip(float x,float j){return 2.3+.8*noise(vec2(x*3.5+3.*j,j));}`,
+    fragmentCode: `${fragmentCode} ${landedGLSL}`,
     material: { transparent: true, depthWrite: false },
   };
   const finish = /* glsl */ `
-    float dry=smoothstep(0.,.12,kin.x*1.12-fbm(paint.xy*4.+kin.w)*.8-.2*noise(paint.xy*29.));
+    float dry=kin.y>.5?smoothstep(0.,.12,kin.x*1.12-fbm(paint.xy*4.+kin.w)*.8-.2*noise(paint.xy*29.)):kin.x*landed(on_,kin.w);
+    // The foot of a run thins away into the sand.
+    dry*=smoothstep(.22,.7,low);
     vec3 n=normalize(out_);
     if(kin.y>.5)gl_FragColor=vec4(veil(lit(kind==0?bright(kind):kind==1?vec3(.36,.5,.74):vec3(.62,.56,.5),n,at,.0,20.,.12),at),.42*dry*cover);
     else gl_FragColor=vec4(veil(lit(c,n,at,kind==0?.05:.35,40.,.12),at),dry*cover);
@@ -479,6 +488,7 @@ function copies(w, code, fragmentCode) {
     vec2 t=normalize(b.xy-c.xy+vec2(1e-6));
     vec2 q=a.xy+vec2(-t.y,t.x)*(st.x-.5)*2.*a.z;
     q.x=flip*q.x+${live};q.y+=${live};
+    on_=q;q.y-=ran*drip(q.x,fj);low=q.y;
     // In the great chorus they all throw up their arms.
     float free_=j==0||potPlace.z<-4.6?0.:(n<2?.3:.9)*copies.w*x*x*(.55+.45*sin(5.*x-6.*swift+fj+float(n)));
     p=seat(onClay(potKind,vec3(q,j==0?.004:.012+free_),way));
@@ -502,6 +512,7 @@ function copies(w, code, fragmentCode) {
     float half_=max(length(torso(vec2(.75,st.y)).x),.0);
     float high=max(0.,q.y-.9);
     vec2 s=vec2((st.x-.5)*2.*half_,q.y-.42*high)*${print.size}+vec2(0.,${print.y});
+    on_=s;s.y-=ran*drip(s.x,fj);low=s.y;
     p=seat(onClay(potKind,vec3(s,j==0?.005:.014),way));
     out_=facing(way);
     paint=vec3(s,abs(st.x-.5)*2.);
@@ -526,6 +537,7 @@ function copies(w, code, fragmentCode) {
     vec2 q=a.xy+vec2(-t.y,t.x)*hand*a.z*1.1;
     q.x=flip*q.x+${live};q.y+=${live};
     q+=(st-.5)*2.*(.46*a.z+.002);
+    on_=q;q.y-=ran*drip(q.x,fj);low=q.y;
     float free_=potPlace.z<-4.6?0.:(arm<2?.3:.9)*copies.w*x*x*(.55+.45*sin(5.*x-6.*swift+fj+float(arm)));
     p=seat(onClay(potKind,vec3(q,.016+free_),way));
     if(j==0)p=vec3(0.,-60.,0.);
@@ -550,6 +562,7 @@ function copies(w, code, fragmentCode) {
     vec2 d=(st-.5)*2.;
     d*=max(abs(d.x),abs(d.y))/max(length(d),1e-4);
     vec2 q=vec2(.56*s,.95)*${print.size}+vec2(0.,${print.y})+d*.3*${print.size};
+    on_=q;q.y-=ran*drip(q.x,fj);low=q.y;
     p=seat(onClay(potKind,vec3(q,j==0?-.05:.02),way));
     out_=facing(way);
     paint=vec3(d,fj);

@@ -21,6 +21,7 @@ import {
   stations,
 } from './pulsar-glsl.js';
 import { big, chase, inner, pitch, ring, small, wake, wide } from './pulsar-way.js';
+import { bites } from './pulsar-touch.js';
 import { horizon } from './foresight.js';
 import { heavens } from './sky.js';
 import { backdrop, scatter, studio } from './stage.js';
@@ -55,6 +56,7 @@ class Dragon {
       fire: uniform(new T.Vector4()),
       gulp: uniform(new T.Vector4(-1, -1, -1, -1)),
       wink: uniform(0),
+      tuck: uniform(0),
     });
     this.group = new T.Group();
     this.echo = new T.Group();
@@ -108,7 +110,7 @@ class Dragon {
     this.blink = wrap(this.blink + dt, 4.7);
   }
   // gas(f, s) is how much of the body, f of the way to the tail, is light.
-  pose(fraction, frame, time, gas) {
+  pose(fraction, frame, time, gas, moment) {
     if (!this.way) return;
     const s = mix(this.last, this.s, fraction),
       { spine, own, way, length } = this;
@@ -127,6 +129,7 @@ class Dragon {
         if (frame.depth(p) < -1) behind = true;
       }
     }
+    this.felt?.shake(this.index, spine, moment);
     this.texture.needsUpdate = true;
     const size = own.size.value;
     const at = (d) => frame(way.at(s + d * size, scratch), s + d * size, time)[0];
@@ -137,8 +140,10 @@ class Dragon {
     const { near } = way.marks;
     const look = near ? smooth(near - 5, near - 1, s) * smooth(near + 6, near + 1, s) : 0;
     ahead = unit(along(ahead, frame.toUs(nape), 0.5 * look));
-    own.bearing.value.set(...ahead, mix(this.jawWas, this.jaw, fraction));
+    const jaw = mix(this.jawWas, this.jaw, fraction);
+    own.bearing.value.set(...ahead, jaw + (this.felt?.gape(this.index, moment, jaw) ?? 0));
     own.crown.value.set(...frame(way.at(s, scratch), s, time)[1], 0);
+    this.felt?.head(this.index, nose, spine, own.bearing.value, own.crown.value, size);
     own.fire.value.set(1.1, this.glow, this.glow, 0);
     own.gulp.value.fromArray(this.gulps);
     own.wink.value = this.blink < 0.24 ? Math.sin((Math.PI * this.blink) / 0.24) : 0;
@@ -160,6 +165,8 @@ export const pulsar = gradual(function* (models, seed) {
   // and how far the hole has drawn its light in.
   u.beam = uniform(new T.Vector4(0, 0, 0, 0));
   u.slope = uniform(0);
+  // Where the jets end below: they are not put out, they let go of the hole and leave.
+  u.tail = uniform(0);
   let quiet = false;
   const omen = omens(w, { rest: 40, first: 14, rise: 1, hold: 17, fall: 1, ready: () => quiet });
   backdrop(
@@ -170,6 +177,7 @@ export const pulsar = gradual(function* (models, seed) {
     ${coilGLSL}
     uniform float lamp;
     uniform vec4 beam;
+    uniform float tail;
     vec4 disc(float r, vec3 p, float shift){
       if(r>9.6 || r<1.84)return vec4(0.);
       float u=log(r), omega=2.72*swift/pow(r,.91);
@@ -248,7 +256,7 @@ export const pulsar = gradual(function* (models, seed) {
         float far=length(cameraPosition+ray*max(0.,h*along_-dot(cameraPosition,ray))-y*h),up=abs(h);
         float wide=.035+.03*up,flow=.75+.25*sin(2.6*up-11.*clock);
         light+=mix(dye[2],vec3(1.,.93,.82),exp(-.5*up))*.7*beam.y*flow*exp(-far*far/(wide*wide))
-          *smoothstep(1.3,1.7,up)*smoothstep(beam.x,.55*beam.x,up);
+          *smoothstep(1.3,1.7,up)*smoothstep(beam.x,.55*beam.x,up)*smoothstep(tail-.2,tail+1.8,up);
       }
       return light;
     }`,
@@ -282,11 +290,12 @@ export const pulsar = gradual(function* (models, seed) {
     // straight plumes, as a twisted pair, or as rings climbing away.
     if(beam.y>0.&&idx%3==0){
       float t=fract(id*.7548+clock*.55),up=1.45+t*max(0.,beam.x-1.45),side=idx%2==0?1.:-1.;
-      float round=tau*fract(id*.5698),wide=(.1+.15*up)*sqrt(fract(id*.4301));
+      float round=tau*fract(id*.5698),wide=(.1+.15*up)*sqrt(fract(id*.4301)),whole=up;
       if(beam.z>1.5){
         // Six rings climb, none spaced or sized quite like the next.
         float ring_=floor(fract(id*.8191)*6.);
         t=fract((ring_+.32*sin(ring_*2.4))/6.+clock*.55);
+        whole=1.45+t*max(0.,beam.x-1.45);
         up=1.45+(t+.016*fract(id*.91))*max(0.,beam.x-1.45);
         wide=(.3+.2*up)*(1.+.3*sin(ring_*2.7))*(.93+.14*fract(id*.4301));
       }else if(beam.z>.5){
@@ -299,17 +308,28 @@ export const pulsar = gradual(function* (models, seed) {
       size=.09+.07*fract(id*.77);
       paint=mix(dye[2],vec3(1.,.9,.72),exp(-.4*up));
       // A ring comes in at the foot, not out of nothing.
-      alpha=min(1.,beam.y)*.75*smoothstep(1.,.6,t)*smoothstep(0.,.06,t);
+      alpha=min(1.,beam.y)*.75*smoothstep(1.,.6,t)*smoothstep(0.,.06,t)
+        // A ring is let go all at once, not spark by spark.
+        *smoothstep(tail-.25,tail+1.4,beam.z>1.5?whole:up);
       shape=vec2(1.,1.);
+      // The last ring of sparks leaves the poles as the jets let go, and ends them.
+      if(tail>0.&&fract(id*.3317)<.06){
+        float round_=tau*fract(id*.5698),end_=tail+.1*fract(id*.77);
+        p=normalD*side*end_+(across*cos(round_)+vec3(0.,0.,1.)*sin(round_))*(.22+.11*tail);
+        size=.035+.05*fract(id*.91);
+        alpha=min(1.,beam.y)*.55;
+      }
     }
   `,
-    { code: poleGLSL + leftGLSL + 'uniform vec4 beam;' },
+    { code: poleGLSL + leftGLSL + 'uniform vec4 beam;uniform float tail;' },
   );
   const parts = yield* dragon.steps();
   yield;
   const pair = [new Dragon(w, parts, 2), new Dragon(w, parts, 4)],
     [first] = pair;
   pair.forEach((one, i) => shed(w, one, i));
+  const felt = bites(w, models, seed, pair);
+  pair.forEach((one, i) => Object.assign(one, { felt, index: i }));
   yield;
   const kind = Math.floor(3 * wrap(0.35 * v[2] + rng(), 1));
   const once = wake(),
@@ -335,7 +355,8 @@ export const pulsar = gradual(function* (models, seed) {
     ran = -1,
     met = 0,
     blow = 0,
-    reach = 0;
+    reach = 0,
+    wide_ = 0;
   const beam = u.beam.value;
   const gather = (dt) => {
     const f = w.foresight;
@@ -358,9 +379,12 @@ export const pulsar = gradual(function* (models, seed) {
       reach = (f.grand ? 13 : 8.5) + 2.5 * Math.min(2, f.times);
     }
     beam.x = ran < 0 ? 0 : 1.4 + reach * (1 - Math.exp(-2.4 * ran * smooth(-0.1, 0.6, ran)));
-    beam.y = ran < 0 ? 0 : blow * smooth(0, 0.55, ran) * smooth(3, 1.1, ran);
+    beam.y = ran < 0 ? 0 : blow * smooth(0, 0.55, ran);
+    // The lens opens to take them in and closes as they go.
+    wide_ = beam.y * smooth(3, 1.1, ran);
+    u.tail.value = ran < 1.5 ? 0 : 1.45 + 2.6 * (ran - 1.5) + 1.8 * (ran - 1.5) ** 2;
     beam.w = drawn;
-    if (ran > 3) ran = -1;
+    if (ran > 3.6) ran = -1;
   };
   w.simulations.push((dt) => {
     gather(dt);
@@ -427,6 +451,7 @@ export const pulsar = gradual(function* (models, seed) {
       if (!one.way) continue;
       one.glow = 0.12 + 0.3 * response.mass[0] + 1.2 * smooth(0, 0.5, done);
       if (struck) one.swallow();
+      if (struck) felt.snap();
       one.jaw += (open - one.jaw) * -Math.expm1(-9 * dt);
       one.step(dt, quick * (1 + 2.2 * smooth(0, 0.55, done)));
     }
@@ -451,7 +476,7 @@ export const pulsar = gradual(function* (models, seed) {
       [-Math.sin(tilt) * h + 0.82 * v[4], Math.cos(tilt) * h, 24],
       [0.72 * v[4], 0.26 * v[7], 0],
       mix(18.7 + 2.41 * v[6] + 1.6 * now('raise'), both ? 24.6 : 23.8, now('room')) +
-        5 * Math.min(1, beam.y),
+        5 * Math.min(1, wide_),
       1.53,
     );
     const over = now('done'),
@@ -523,7 +548,9 @@ export const pulsar = gradual(function* (models, seed) {
         both
           ? (f) => Math.max(1 - smooth(1.2 + 2.4 * f, 3 + 2.6 * f, both), melt(f))
           : (f, s) => Math.max(smooth(out + 0.4, out - 5.4, s), melt(f)),
+        t,
       );
+    felt.step(t);
     u.lamp.value =
       Math.max(smooth(1, 9, edge), smooth(0.45, 1, over)) * (1 - 0.45 * beam.w) * (1 - 0.6 * w.foresight.pause[1]);
   });

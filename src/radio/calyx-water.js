@@ -263,7 +263,10 @@ function whites(w) {
       vec3 white(vec4 l,float ring,float a,float s,float h){
         float open=mix(l.w*(1.-bud_.x),1.3,min(1.,bud_.y)),bend=mix(-.55,.7-.7*ring,open),from=mix(1.5,.2+1.*ring,open);
         float w_=.46*(1.-.25*ring)*pow(max(0.,sin(pi*pow(s,1.1))),.8),x=(h-.5)*2.*w_;
-        vec2 c=1.9*(1.-.3*ring)*vec2(sin(from+bend*s+.001)-sin(from),cos(from)-cos(from+bend*s+.001))/(bend+.001);
+        // A petal that is just passing straight must not be divided by nothing:
+        // it shot a bar across the picture for a frame.
+        float k=abs(bend)<.004?.004:bend;
+        vec2 c=1.9*(1.-.3*ring)*vec2(sin(from+k*s)-sin(from),cos(from)-cos(from+k*s))/k;
         float t=from+bend*s;
         c+=vec2(-sin(t),cos(t))*x*x*.8;
         vec3 q=vec3(cos(a),0.,sin(a))*(c.x+.06)+vec3(0.,c.y,0.)+vec3(-sin(a),0.,cos(a))*x;

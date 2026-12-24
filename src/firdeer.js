@@ -6,6 +6,7 @@ import { fieldsGLSL } from './neural.js';
 import { strikesGLSL } from './radio/conduction.js';
 import { reindeer, troupe } from './reindeer.js';
 import { skinned } from './lightdeer.js';
+import { strideTable } from './deer-stride.js';
 
 // A fir that is the crown of a reindeer. Planted, the animal stands under the
 // ice and only the tree is seen. When he rises the trunk parts into the two
@@ -645,17 +646,15 @@ export function pools(w, control) {
 // Legs, neck and head of the herd. He walks on four beats and gallops when
 // \`go\` is near 1. poise lifts the head, yaw turns it, kneel bends the knees.
 const paceGLSL = /* glsl */ `
+${strideTable}
 void pace(inout vec3 p,inout vec3 n,vec2 rig,vec4 gait,vec2 head){
   float limb=rig.x,reach=rig.y,go=gait.y;
   if(limb>.5&&limb<4.5){
     bool fore=limb<2.5;
-    float run=smoothstep(.6,.95,go);
-    float walk=limb<1.5?0.:limb<2.5?.5:limb<3.5?.75:.25;
-    float leap=limb<1.5?0.:limb<2.5?.13:limb<3.5?.52:.66;
-    float at=6.2831853*(gait.x+mix(walk,leap,run));
-    float fold=smoothstep(-.35,1.,cos(at));
-    float hip=go*(fore?.66*sin(at)+.16*run:.62*sin(at)-.1*run);
-    vec4 bend=go*fold*(fore?vec4(0.,.18,-1.45,-.75):vec4(0.,-.72,.92,-.85));
+    int leg=int(limb+.5)-1;
+    // Walk or gallop as recorded; standing still, the legs are as modelled.
+    vec4 bend=mix(stepping(leg,gait.x),stepping(leg+4,gait.x),smoothstep(.6,.95,go))*smoothstep(0.,.35,go);
+    float hip=bend.x;
     if(fore){hip+=(limb<1.5?.95:.42)*gait.w;bend.z-=(limb<1.5?1.9:.75)*gait.w;}
     vec2 a=fore?vec2(.25,-.24):vec2(-.27,-.23);
     vec2 b=fore?vec2(.285,-.47):vec2(-.46,-.45);
@@ -831,6 +830,7 @@ export function controls() {
     gait: list(() => new T.Vector4()),
     head: list(() => new T.Vector2()),
     pool: list(() => new T.Vector4()), // place, radius, strength
+    striding: uniform(null), // deerStrides(w.gaits).table
   };
 }
 
@@ -841,7 +841,7 @@ export const bodies = function* (w, control, seed) {
     uniform vec2 heads[${herd}];
     ${paceGLSL}`;
   const mesh = troupe(w, hornless(), herd, {
-    extra: { gaits: control.gait, heads: control.head },
+    extra: { gaits: control.gait, heads: control.head, striding: control.striding },
     place: /* glsl */ `
       body=position;n=normal;
       if(rig.x>6.5)body+=normal*.012;

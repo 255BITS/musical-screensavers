@@ -8,7 +8,7 @@ import { beast, handwriting, rigGLSL } from './lampyris-beasts.js';
 const head = `
 ${stageGLSL}
 ${valleyGLSL}
-uniform float mirror,shown,wet,foot,flesh;
+uniform float mirror,shown,wet,foot,flesh,tall;
 uniform vec4 gleam;
 ${rigGLSL}
 `;
@@ -32,12 +32,11 @@ void main(){
 `;
 const furFragment = /* glsl */ `
 ${head}
+uniform vec4 stir;
 varying vec3 at,n,loc;
 varying vec4 coat;
 void main(){
   if(mirror>.5&&at.y<0.)discard;
-  float here=mirror>.5?max(shown,wet):shown;
-  if(here<.995&&hash21(gl_FragCoord.xy)>here)discard;
   vec3 nn=normalize(n),v=normalize(cameraPosition-at);
   // Short hair lies along the body and breaks the light a little.
   float k=gleam.w;
@@ -46,14 +45,18 @@ void main(){
   nn=normalize(nn+vec3(.2,.5,.2)*(hair-.5)*.42);
   vec3 l=glowFrom(at),q,s=heraldAt(at,q);
   float nl=dot(nn,l),nv=sat(dot(nn,v));
-  // The water shows each of them drawn in light, before the light finds it.
-  if(mirror>.5&&flesh<.5){
+  // The water shows each of them drawn in light, before the light finds it. The
+  // drawing is written from the hoofs up, and taken back the same way.
+  float pen=wet*1.3-.15-loc.y/tall+.14*(noise(loc.xy*9.+gleam.z)-.5);
+  if(mirror>.5&&flesh<.5&&pen>0.){
     float edge=pow(1.-sat(dot(normalize(n),v)),2.2);
     float run=flash(loc.x*.7+loc.y*.5-.45*clock+gleam.z);
     float dust=smoothstep(.70,.86,noise(loc.xy*61.*k+loc.z*40.));
     vec3 ink=mix(mix(dye[0],dye[1],.65),dye[2],run*.7);
     vec3 c=airs[0]*.25+ink*(5.*edge*(.75+run)+dust*(.12+1.4*run)+.01);
-    gl_FragColor=vec4(c*(1.+.5*punch.x),1.);
+    c+=ink*.9*bell(pen*14.)*step(wet,.999);
+    // Quieter while the owl of light stands there.
+    gl_FragColor=vec4(mix(airs[0]*.25,c,.68)*(1.+.5*punch.x)*(1.-.5*stir.w),1.);
     return;
   }
   vec3 base=coat.rgb*(.68+.45*hair+.25*lock);
@@ -68,7 +71,8 @@ void main(){
   // Under the stag of light: as if by day.
   if(flesh>.5){
     c=base*(vec3(1.,.90,.72)*(.55+1.5*sat(.45+.6*nn.y+.3*nn.z))+airs[2]*.3)+coat.rgb*rim*.6;
-    c*=.45+.55*smoothstep(0.,.3,loc.y);
+    // The antlers catch it first: they are what comes up first.
+    c*=(.45+.55*smoothstep(0.,.3,loc.y))*(1.+1.8*coat.a);
     gl_FragColor=vec4(c,1.);
     return;
   }
@@ -103,7 +107,8 @@ void main(){
   float blink=step(.035,fract(clock*.21+gleam.z));
   float k=exp(-r*r*1.7)*1.9+.16*exp(-r*1.5)*smoothstep(4.2,2.5,r);
   vec3 c=mix(vec3(.75,1.25,.6),vec3(1.5,.95,.35),fract(gleam.z*7.3));
-  gl_FragColor=vec4(c*k*open*blink*shown*gl_eye(),1.);
+  float lid=smoothstep(-.035,.035,.3*min(1.,2.*gl_eye())-abs(st.y));
+  gl_FragColor=vec4(c*k*open*blink*shown*lid*gl_eye(),1.);
 }
 `;
 
@@ -128,6 +133,7 @@ export class Guest {
       foot: uniform(0),
       rear: uniform(0),
       flesh: uniform(twin ? 1 : 0),
+      tall: uniform(this.top),
       shown: uniform(0),
       wet: uniform(0),
       eyes: uniform(0),
@@ -179,7 +185,7 @@ export class Guest {
       uv: [Float32Array.from(quad.uv), 2],
     });
     const seen = eyeFragment
-      .replace('gl_eye()', 'eyes')
+      .replaceAll('gl_eye()', 'eyes')
       .replace('uniform float mirror', 'uniform float eyes,mirror');
     this.eyes = noCull(eyes, shader(uniforms, eyeVertex, seen, { ...additive, side: T.DoubleSide }), 9);
     for (const m of [this.body, this.eyes]) {
@@ -197,7 +203,7 @@ export class Guest {
     this.own.shown.value = body;
     this.own.wet.value = wet;
     this.own.eyes.value = eyes;
-    this.body.visible = Math.max(body, wet) > 0.004;
+    this.body.visible = body > 0.004;
     this.eyes.visible = body * eyes > 0.004;
   }
 }
@@ -356,8 +362,12 @@ export class Herald {
       m.visible = false;
       w.scene.add(m);
     }
-    const { nod, gait, fold, place, foot, rear } = this.own;
-    this.twin = new Guest(w, 'stag', { glow: 2.4, own: { nod, gait, fold, place, foot, rear }, twin: true });
+    const { nod, gait, fold, place, rear } = this.own;
+    this.twin = new Guest(w, 'stag', { glow: 2.4, own: { nod, gait, fold, place, rear }, twin: true });
+  }
+  // How far under its own footing the one in the water still is.
+  surface(under) {
+    this.twin.own.foot.value = this.own.foot.value - under;
   }
   // gait: turns of the legs. stride: 0 stands, 1 walks, 2 gallops, 3 leaps.
   // bow: 0..1, the mouth is at the water.
@@ -391,6 +401,6 @@ export class Herald {
   show(on, gone, wet) {
     this.dust.visible = this.strokes.visible = on && gone < 1;
     this.own.gone.value = gone;
-    this.twin.show(wet, 0.8 * wet);
+    this.twin.show(on ? wet : 0, on ? 0.8 * wet : 0);
   }
 }

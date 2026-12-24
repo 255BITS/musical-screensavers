@@ -3,10 +3,9 @@ import { noCull, shader, uniform } from '../world.js';
 import { TAU, mix, random } from '../random.js';
 import { gradual } from '../gradual.js';
 import { additive, backdrop, stageGLSL, studio } from './stage.js';
-import { heavens } from './sky.js';
 import { omens } from './dream.js';
-import { rim, works } from './orrery-works.js';
-import { heavensGLSL, lightGLSL, planetGLSL } from './orrery-light.js';
+import { high, orbits, rim, sizes, works } from './orrery-works.js';
+import { heavensGLSL, lightGLSL, nightGLSL, planetGLSL } from './orrery-light.js';
 import { lands, landsGLSL, soilGLSL, village } from './orrery-lands.js';
 import { Voyage } from './orrery-voyage.js';
 
@@ -31,6 +30,7 @@ function* brassworks(w) {
     varying vec3 at,own,nor;
     varying vec2 kind;
     varying float grain,up_;
+    varying vec3 sunk;
   `;
   w.scene.add(
     noCull(
@@ -39,25 +39,36 @@ function* brassworks(w) {
         w.uniforms,
         /* glsl */ `
         ${code}
+        const float ORBIT[8]=float[8](${orbits.map((r) => r.toFixed(3))});
+        const float CUP[8]=float[8](${sizes.slice(0, 8).map((r) => (high - r * 0.93).toFixed(3))});
         attribute vec4 spin;
         attribute vec2 look;
         ${varyings}
         void main(){
           vec3 p=position,n=normal;
-          float folded=0.;
+          float folded=0.,along=position.x;
           grain=dot(position,vec3(1.7,9.1,2.3));
           int arm=int(spin.w+.5);
-          float a=arms[arm];
+          bool great=gl_InstanceID==0;
+          float a=great?armsFar[arm]:arms[arm];
+          sunk=great?drop:vec3(0.);
           if(abs(spin.x)+abs(spin.y)>0.){
             // A wheel on a side arbor: it does not go round with the arm.
             p=spun(p-vec3(spin.x,0.,spin.y),spin.z*a)+vec3(spin.x,0.,spin.y);
             n=spun(n,spin.z*a);
           }else if(arm<8){
             // Each arm is hinged at its collar and can stand up. The third stays.
-            if(raise!=0.&&gl_InstanceID>0&&arm!=2&&p.y>1.&&p.x>.3){
-              vec2 hinge=vec2(.3,1.62-.074*float(arm));
-              p.xy=hinge+turn(raise)*(p.xy-hinge);
-              n.xy=turn(raise)*n.xy;
+            float level=1.62-.074*float(arm),up=great?raiseFar:raise;
+            // The stem under the planet draws out, and takes its cup with it.
+            if(p.x>ORBIT[arm]-.12&&p.y>level+.03)
+              p.y+=(great?postsFar[arm]:posts[arm])*sat((p.y-level-.03)/(CUP[arm]-level-.08));
+            // Stood up, the arm itself draws out.
+            if(arm!=2) p.x+=(great?reachFar[arm]:reach[arm])*sat((p.x-.35)/(ORBIT[arm]-.47));
+            along=p.x;
+            if(up!=0.&&arm!=2&&p.y>1.&&p.x>.3){
+              vec2 hinge=vec2(.3,level);
+              p.xy=hinge+turn(up)*(p.xy-hinge);
+              n.xy=turn(up)*n.xy;
               folded=1.;
             }
             p=spun(p,a);n=spun(n,a);
@@ -66,10 +77,10 @@ function* brassworks(w) {
           if(arm<8&&position.x>1.2){
             // An arm that sweeps past the eye is drawn out as thin as a hair,
             // or its shadow would cross the whole picture like a shutter.
-            vec3 line=vec3(position.x,1.62-.074*float(arm),0.);
-            if(folded>0.)line.xy=vec2(.3,line.y)+turn(raise)*(line.xy-vec2(.3,line.y));
+            vec3 line=vec3(along,1.62-.074*float(arm),0.);
+            if(folded>0.)line.xy=vec2(.3,line.y)+turn(great?raiseFar:raise)*(line.xy-vec2(.3,line.y));
             line=spun(line,a);
-            float close_=distance(cameraPosition,shell.xyz+line*shell.w)/shell.w;
+            float close_=distance(cameraPosition,shell.xyz-sunk+line*shell.w)/shell.w;
             p=mix(line,p,smoothstep(1.,5.,close_));
           }
           own=p;nor=n;kind=look;up_=folded;
@@ -152,7 +163,7 @@ function* brassworks(w) {
               c+=vec3(1.,.66,.28)*min(1.2,cue.y)*(.28+.5*front(far));
             }
           }
-          gl_FragColor=vec4(haze(c,at),1.);
+          gl_FragColor=vec4(haze(c,at-sunk),1.);
         }
       `,
         { side: T.DoubleSide, forceSinglePass: true },
@@ -181,8 +192,7 @@ function planets(w) {
           if(kind==2)kind=8;
           int s=gl_InstanceID/8;
           shell_=s;
-          vec4 ball=globes[kind];
-          if(s==0&&kind!=8)ball.w*=outer;
+          vec4 ball=s==0?globesFar[kind]:globes[kind];
           q=position;
           own=ball.xyz+position*ball.w;
           at=levels[s].xyz+own*levels[s].w;
@@ -235,7 +245,7 @@ function planets(w) {
           // A planet that fills much of the view keeps its own light.
           if(cue.y>0.&&kind!=8)c+=vec3(1.,.72,.34)*.7*min(1.2,cue.y)*front(length(globes[kind].xz))*(.2+.8*pow(1.-nv,1.5))
             *smoothstep(.15,.07,globes[kind].w*levels[shell_].w/distance(cameraPosition,at));
-          gl_FragColor=vec4(haze(c,at),1.);
+          gl_FragColor=vec4(haze(c,shell_==0?at-drop:at),1.);
         }
       `.replace('void main(){', 'float day_(float x){return sat(x*1.6+.1);}\n        void main(){'),
       ),
@@ -251,12 +261,13 @@ function planets(w) {
         ${code}
         varying vec3 at,own,pole;
         varying float r;
+        varying vec3 sunk;
         flat varying int which;
         void main(){
           which=gl_InstanceID%2;
           int s=gl_InstanceID/2;
-          vec4 ball=globes[which==0?5:6];
-          if(s==0)ball.w*=outer;
+          vec4 ball=s==0?globesFar[which==0?5:6]:globes[which==0?5:6];
+          sunk=s==0?drop:vec3(0.);
           float tip=.1+.42*sin((which==0?5.:6.)*2.3);
           vec3 p=position*ball.w*(which==0?2.24:1.9);
           p.xy=turn(-tip)*p.xy;
@@ -271,6 +282,7 @@ function planets(w) {
         ${code}
         varying vec3 at,own,pole;
         varying float r;
+        varying vec3 sunk;
         flat varying int which;
         void main(){
           float power;
@@ -290,7 +302,7 @@ function planets(w) {
           if(which==1)base=vec3(.7,.9,.95);
           vec3 c=base*(vec3(1.,.83,.62)*power*1.15*open*through+vec3(.03,.05,.09));
           c+=base*pow(sat(dot(-v,l)),8.)*power*open*.8;
-          gl_FragColor=vec4(haze(c,at),sat(a));
+          gl_FragColor=vec4(haze(c,at-sunk),sat(a));
         }
       `,
         { transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true },
@@ -330,10 +342,10 @@ function suns(w) {
           float nv=sat(dot(n,v)),hot=smoothstep(.28,.7,.65*cell+.35*fine);
           vec3 c=mix(vec3(.95,.24,.03),vec3(1.,.66,.2),hot);
           c=mix(c,vec3(1.,.93,.7),smoothstep(.55,.95,hot)*.8);
-          c*=(.8+.75*pow(nv,.7))*(1.1+.2*mass.x+.9*bell(1.3*(scope.z-float(shell_))));
+          c*=(.8+.75*pow(nv,.7))*(1.1+.2*mass.x+.9*bell(1.3*(scope.z-float(shell_)+scope.w)));
           c+=vec3(1.,.42,.1)*pow(1.-nv,2.)*.8;
           c*=1.-.5*pause.y; // It burns low while the clock stands.
-          gl_FragColor=vec4(mix(c,haze(c,at),.55),1.);
+          gl_FragColor=vec4(mix(c,haze(c,shell_==0?at-drop:at),.55),1.);
         }
       `,
       ),
@@ -356,8 +368,8 @@ function suns(w) {
           vec4 s=levels[gl_InstanceID];
           st=position.xy;
           vec4 eye=viewMatrix*vec4(s.xyz+vec3(0.,HIGH,0.)*s.w,1.);
-          float far=length(eye.xyz)/scope.x;
-          gain=(1.-.6*pause.y)*(.62+.2*mass.x+1.1*bell(1.3*(scope.z-float(gl_InstanceID))))*exp(-pow(far/70.,2.))*smoothstep(1.2*s.w,3.4*s.w,length(eye.xyz));
+          float far=length((viewMatrix*vec4(s.xyz+vec3(0.,HIGH,0.)*s.w+(gl_InstanceID==0?-drop:vec3(0.)),1.)).xyz)/scope.x;
+          gain=(1.-.6*pause.y)*(.62+.2*mass.x+1.1*bell(1.3*(scope.z-float(gl_InstanceID)+scope.w)))*exp(-pow(far/70.,2.))*smoothstep(1.2*s.w,3.4*s.w,length(eye.xyz));
           eye.xyz*=1.-.52*s.w/max(length(eye.xyz),s.w);
           eye.xy+=st*2.3*s.w;
           gl_Position=projectionMatrix*eye;
@@ -388,6 +400,7 @@ function suns(w) {
         /* glsl */ `
         ${code}
         varying vec3 at,own,nor;
+        varying vec3 sunk;
         vec3 tilt(vec3 p,int k){
           float f=float(k);
           p.z*=2.6;
@@ -397,6 +410,7 @@ function suns(w) {
         void main(){
           int k=gl_InstanceID%3;
           vec4 s=levels[gl_InstanceID/3];
+          sunk=gl_InstanceID<3?drop:vec3(0.);
           own=tilt(position,k)*(.56+.055*float(k))+vec3(0.,HIGH,0.);
           nor=tilt(normal*vec3(1.,1.,.15),k);
           at=s.xyz+own*s.w;
@@ -405,12 +419,12 @@ function suns(w) {
       `,
         /* glsl */ `
         ${code}
-        varying vec3 at,own,nor;
+        varying vec3 at,own,nor,sunk;
         void main(){
           vec3 n=normalize(nor),v=normalize(cameraPosition-at),l=normalize(vec3(0.,HIGH,0.)-own);
           vec3 ref=reflect(-v,n);
           vec3 c=vec3(1.,.68,.3)*(around(ref,normalize(dawn.xyz-own))+lampTint*(1.4*sat(dot(n,l))+2.*pow(sat(dot(ref,l)),8.))+.05);
-          gl_FragColor=vec4(haze(c,at),1.);
+          gl_FragColor=vec4(haze(c,at-sunk),1.);
         }
       `,
       ),
@@ -447,11 +461,12 @@ function* worlds(w, offsets) {
         ${code}
         ${landsGLSL}
         uniform int themes[4];
-        varying vec3 at,own,q,nor;
+        varying vec3 at,own,q,nor,sunk;
         varying float h;
         flat varying int land;
         void main(){
           vec4 s=levels[gl_InstanceID];
+          sunk=gl_InstanceID==0?drop:vec3(0.);
           land=themes[gl_InstanceID];
           q=normalize(position);
           vec3 a=normalize(cross(q,vec3(.31,.2,.93))),b=cross(q,a);
@@ -470,7 +485,7 @@ function* worlds(w, offsets) {
         ${code}
         ${lamplight}
         ${soilGLSL}
-        varying vec3 at,own,q,nor;
+        varying vec3 at,own,q,nor,sunk;
         varying float h;
         flat varying int land;
         void main(){
@@ -498,7 +513,7 @@ function* worlds(w, offsets) {
           // Air: a thin bright skin, warm on the side of the sun.
           float rimAir=pow(1.-sat(dot(up,v)),3.);
           c+=mix(vec3(.16,.36,.85),vec3(1.,.55,.28),smoothstep(-.1,.7,dot(up,l2)))*rimAir*(.35+.9*smoothstep(-.4,.6,dot(up,l2)));
-          gl_FragColor=vec4(haze(c,at),1.);
+          gl_FragColor=vec4(haze(c,at-sunk),1.);
         }
       `,
       ),
@@ -532,6 +547,7 @@ function* worlds(w, offsets) {
         /* glsl */ `
         ${code}
         ${lamplight}
+        uniform vec4 shell;
         varying vec3 at,own,q,nor,hue;
         varying float glow;
         void main(){
@@ -541,7 +557,7 @@ function* worlds(w, offsets) {
           vec3 c=hue*daylight(own,n,up,open,power)*(.86+.3*noise3(own*40.));
           c+=hue*pow(1.-sat(dot(n,v)),3.)*vec3(.25,.3,.45)*.5;
           if(glow>-.5)c=hue*(.7+1.5*lightBand(int(glow+.5))+.6*beat(int(glow+.5)));
-          gl_FragColor=vec4(haze(c,at),1.);
+          gl_FragColor=vec4(haze(c,shell.w>5.?at-drop:at),1.);
         }
       `,
         { side: T.DoubleSide, forceSinglePass: true },
@@ -559,8 +575,9 @@ function* worlds(w, offsets) {
         w.uniforms,
         /* glsl */ `
         ${code}
-        varying vec3 at,own,q,nor;
+        varying vec3 at,own,q,nor,sunk;
         void main(){
+          sunk=gl_InstanceID<60?drop:vec3(0.);
           int i=gl_InstanceID%60,bank=i/6,puff=i%6;
           vec4 s=levels[gl_InstanceID/60];
           float b=float(bank),k=float(puff);
@@ -580,14 +597,14 @@ function* worlds(w, offsets) {
         /* glsl */ `
         ${code}
         ${lamplight}
-        varying vec3 at,own,q,nor;
+        varying vec3 at,own,q,nor,sunk;
         void main(){
           vec3 n=normalize(nor),v=normalize(cameraPosition-at);
           float open,power;
           vec3 c=vec3(1.,.96,.92)*daylight(own,n,normalize(q),open,power)*.95;
           vec3 l2=normalize(dawn.xyz-own);
           c+=vec3(1.,.6,.3)*pow(1.-sat(dot(n,v)),2.5)*sat(.3+dot(n,l2))*.8;
-          gl_FragColor=vec4(haze(c,at),1.);
+          gl_FragColor=vec4(haze(c,at-sunk),1.);
         }
       `,
       ),
@@ -611,7 +628,14 @@ export const orrery = gradual(function* (models, seed) {
     cue: uniform(new T.Vector4()),
     again: uniform(0),
     raise: uniform(0),
-    outer: uniform(1),
+    raiseFar: uniform(0),
+    armsFar: uniform(new Float32Array(9)),
+    globesFar: list(9),
+    posts: uniform(new Float32Array(8)),
+    postsFar: uniform(new Float32Array(8)),
+    reach: uniform(new Float32Array(8)),
+    reachFar: uniform(new Float32Array(8)),
+    drop: uniform(new T.Vector3()),
     dusk: uniform(0),
   });
   const omen = omens(w, { rest: 40, first: 24, rise: 2.4, hold: 10.4, fall: 2.6, ready: () => w.time > 3 });
@@ -620,28 +644,9 @@ export const orrery = gradual(function* (models, seed) {
   backdrop(
     w,
     /* glsl */ `
-    ${heavens}
     ${lightGLSL}
-    vec3 sky(vec3 ray,vec2 xy){
-      vec4 veil=fieldAt(neuralA,field1,16,ray.xz*2.6/(1.2+abs(ray.y))+salt);
-      // Stars, and a long bright cloud behind them. It is made in space, not on a map,
-      // so it has no seam.
-      vec2 uv=vec2(atan(ray.x,-ray.z),asin(ray.y));
-      float stars=pinpoints(uv*64.,.12)+pinpoints(uv*137.,.094)*.61;
-      float across=dot(ray,normalize(vec3(.42,.8,-.43)))-.24;
-      float cloud=fbm3(ray*2.7+salt),knot=fbm3(ray*vec3(6.,8.,6.)-salt+cloud*3.);
-      float band=bell(across*2.6)*smoothstep(.3,.62,cloud);
-      vec3 c=mix(vec3(.5,.74,1.),vec3(1.,.79,.51),knot)*stars*(1.15+.4*scope.y);
-      vec3 glow=mix(mix(vec3(.05,.1,.3),dye[0]*.35,.4),mix(dye[1],vec3(1.,.5,.62),.5)*.42,smoothstep(.38,.62,knot));
-      c+=glow*(band*(.08+.72*knot*knot)+.13*cloud*cloud);
-      c+=mix(vec3(.002,.007,.024),vec3(.011,.007,.026),.5+.3*veil.x)*(.5+.8*bell(1.6*ray.y));
-      // The light of the larger sun in the dust between the worlds.
-      vec3 to=normalize(levels[0].xyz+vec3(0.,HIGH,0.)*levels[0].w-cameraPosition);
-      float near=sat(.5+.5*dot(ray,to));
-      c+=vec3(1.,.5,.2)*.05*pow(near,26.)+dye[1]*.014*pow(near,5.);
-      if(dusk>0.)c*=1.-.6*dusk;
-      return c;
-    }`,
+    ${nightGLSL}
+    vec3 sky(vec3 ray,vec2 xy){return night(ray);}`,
   );
   yield;
   yield* brassworks(w);

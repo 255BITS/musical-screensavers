@@ -7,6 +7,10 @@ export const gate = [-0.8, -0.3],
   exit = [0.78, -0.26];
 export const split = 6.6,
   wire = 6.2;
+// Deep in the glass, behind its front face: where a bird is when it is nowhere else.
+export const heart = [-0.1, -0.45];
+// How far inside the glass the seven set out, before the face they leave by.
+const deep = exit[0] - heart[0];
 // Line k of the seven: they part at the glass and run side by side further on.
 export function lane(k, x) {
   const f = clamp((x - exit[0]) / (wire - exit[0]));
@@ -27,8 +31,9 @@ const orders = [
 ];
 
 export class Play {
-  constructor(w, omen, still) {
-    Object.assign(this, { air: w.air, omen, still });
+  // rates: each bird's wing beats a second
+  constructor(w, omen, still, rates = null) {
+    Object.assign(this, { air: w.air, omen, still, rates });
     const { rng } = w;
     this.order = orders[Math.floor(orders.length * rng())];
     this.phase = Array.from({ length: cast }, () => TAU * rng());
@@ -57,8 +62,7 @@ export class Play {
     const { age } = this;
     if (this.omen.value.y >= 0 && age < split) this.many = true;
     if (!this.many && this.lift === never && age > split + 15 && (beat || age > split + 17)) this.lift = age;
-    const end = this.many ? split + 19.5 : this.lift + 14.2;
-    if (age > end) {
+    if (age > this.end) {
       this.age = -0.6;
       this.many = false;
       this.lift = never;
@@ -78,8 +82,13 @@ export class Play {
     }
     for (let k = 0; k < cast; k++) {
       const loud = meter.values[Math.floor(1.7 * min(k, 6))];
-      this.flap[k] += dt * (this.still ? 4 : 6.2 + 2.6 * loud);
+      const rate = this.rates?.[k] ?? 3.2;
+      this.flap[k] += dt * TAU * rate * (this.still ? 0.3 : 0.92 + 0.3 * loud);
     }
+  }
+  // Long enough for every bird to be out of the picture or back in the glass.
+  get end() {
+    return this.many ? split + 19.5 : this.lift + 15.2;
   }
   // Seconds since bird k left the glass.
   since(k, t) {
@@ -95,14 +104,17 @@ export class Play {
       if (t < split + 0.2) {
         // In along the ray, over it and under it.
         const u = clamp((t - 0.3) / (split - 0.3)),
-          x = mix(-7.6, gate[0] + 0.55, u ** 1.2),
-          loose = smooth(1, 0.75, u);
+          x = mix(-7.6, gate[0] + 1.8, 0.6 * u + 0.4 * u ** 6),
+          loose = smooth(0.82, 0.55, u);
         out[0] = x;
         out[1] = ray(x) + loose * (0.62 + 0.3 * sin(1.5 * t));
         out[2] = 0.9 * loose;
-        out[4] = 1.6 * smooth(1, 0.93, u) + 0.001;
+        out[4] = 1.6;
       } else {
         out[4] = 0;
+        out[0] = heart[0];
+        out[1] = heart[1];
+        out[2] = 0;
         if (t > merge - 0.02) {
           this.together(t, out);
           const go = max(0, t - merge - 2.4);
@@ -118,26 +130,33 @@ export class Play {
     const s = this.since(k, t);
     out[3] = smooth(0.5, 0, s);
     out[5] = 0;
-    out[4] = s < 0 ? 0 : smooth(0, 0.7, s);
+    // Full size from the start: it is inside the glass, and comes out through the face.
+    out[4] = s < 0 ? 0 : 1;
     if (s < 0) {
-      out[0] = exit[0];
-      out[1] = exit[1];
+      out[0] = heart[0];
+      out[1] = heart[1];
       out[2] = 0;
       return out;
     }
     if (this.many) {
-      const [x, y] = arch(k, speed * s);
-      if (speed * s > 1.25 * bow(k) + 1.6 * bow(k)) out[4] = 0;
+      const d = speed * s,
+        far = d - deep;
+      if (far < 0) {
+        out[0] = heart[0] + d;
+        out[1] = mix(heart[1], exit[1], d / deep);
+        out[2] = 0;
+        return out;
+      }
+      const [x, y] = arch(k, far);
       out[0] = x;
       out[1] = y;
       out[2] = 0.5 * smooth(0, 3, s);
-      out[4] *= smooth(-0.6 * bow(k), 0.1 * bow(k), x);
       return out;
     }
     const [px, py] = this.perch(k),
       u = clamp(s / (4.6 + 0.22 * this.order[k])),
       e = u * (1.62 - 0.62 * u * u);
-    const x = mix(exit[0], px, min(1, e));
+    const x = mix(heart[0], px, min(1, e));
     const free = sin(PI * u) ** 1.2;
     out[0] = x;
     out[1] = lane(k, x) + free * (0.24 + 0.16 * sin(2.2 * t + k));
@@ -169,7 +188,12 @@ export class Play {
         out[4] = mix(1.25, 1.75, near);
         out[3] = smooth(7.5, 8.15, t - lift);
       }
-      if (t >= merge) out[4] = 0;
+      if (t >= merge) {
+        out[4] = 0;
+        out[0] = heart[0];
+        out[1] = heart[1];
+        out[2] = 0;
+      }
     }
     return out;
   }
@@ -183,7 +207,10 @@ export class Play {
 }
 // The white ray comes a little from below.
 export const ray = (x) => gate[1] + 0.085 * (x - gate[0]);
-// The way of a flock: out of the glass, up in a bow over it, and down behind.
+// How far bird k has flown from the glass when it is at the top of its bow.
+const climb = (k) => (1.25 + Math.PI / 2 - 0.87) * bow(k);
+// The way of a flock: out of the glass, up in a bow over it, and from the top of
+// the bow on and up, out of the top left of the picture.
 export function arch(k, s) {
   const R = bow(k),
     first = 1.25 * R;
@@ -197,6 +224,13 @@ export function arch(k, s) {
       a * exit[1] + b * -0.95 + c * (FLOOR + R * sin(0.87)),
     ];
   }
-  const q = 0.87 + (s - first) / R;
-  return [R * cos(q), FLOOR + R * sin(q)];
+  if (s < climb(k)) {
+    const q = 0.87 + (s - first) / R;
+    return [R * cos(q), FLOOR + R * sin(q)];
+  }
+  // Every row is at the same height, far above the picture, seven further on.
+  // Nine on it waits there, full size and unseen, and can fly home from there.
+  const d = min(9, s - climb(k)),
+    top = FLOOR + R;
+  return [-d, top + ((7 - top) / 49) * d * d];
 }

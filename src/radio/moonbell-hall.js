@@ -15,6 +15,7 @@ export function floor(w) {
     guest(${great});
     float a=tau*st.x,r=10.1*st.y;
     p=abroad(vec3(r*cos(a),0.,r*sin(a)));
+    p.y-=drop;
     paint=vec3(cos(a),sin(a),1.)*vec3(st.y,st.y,1.);
     alpha=mood.w;
   `,
@@ -22,7 +23,7 @@ export function floor(w) {
       code: shapeGLSL,
       order: -8,
       material: veil,
-      fragmentCode: ringsGLSL + 'uniform vec4 hall[2],acts,glow;uniform float struck;',
+      fragmentCode: ringsGLSL + 'uniform vec4 hall[2],acts,glow;uniform float struck,laid;',
       fragment: /* glsl */ `
     float h=length(paint.xy),a=atan(paint.y,paint.x);
     vec3 v=normalize(cameraPosition-at);
@@ -45,7 +46,9 @@ export function floor(w) {
     c+=vec3(1.,.5,.18)*glow.w*(.34*gloss+.1/(1.+.05*dot(to,to)));
     float edge=1.-smoothstep(.93,1.,h);
     float facing=abs(dot(v,up));
-    gl_FragColor=vec4(c+vec3(.004,.01,.03),mix(.74,.5,facing)*edge*(1.-.8*acts.x))*alpha;
+    float run=1.-smoothstep(laid-.12,laid,h);
+    c+=mix(dye[0],vec3(.8,1.,1.),.5)*bell((h-laid+.06)*22.)*(.35+.65*line)*(1.-smoothstep(1.,1.2,laid));
+    gl_FragColor=vec4(c+vec3(.004,.01,.03),mix(.74,.5,facing)*edge*(1.-.8*acts.x))*alpha*run;
     gl_FragColor.rgb*=edge;
   `,
     },
@@ -60,7 +63,7 @@ export function floor(w) {
     vec2 e=position.xy*1.75;
     p=abroad(vec3(seat_.x+e.x,.012,seat_.z+e.y));
     paint=tint(.6)*(kind>.5?.35:1.);
-    alpha=mood.w*gown*sway.w*smoothstep(1.2,0.,seat_.y);
+    alpha=mood.w*gown*sway.w*smoothstep(1.2,0.,seat_.y)*within(seat_.xz);
     st=position.xy*1.75;
   `,
     {

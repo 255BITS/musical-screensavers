@@ -7,6 +7,7 @@ import { omens } from './dream.js';
 import { gradual } from '../gradual.js';
 import { turtleGLSL, turtleParts } from './pelagic-turtle.js';
 import { stations, bodiesGLSL, RAY, WHALE, TURTLE } from './pelagic-bodies.js';
+import { before, backOf, findCrown } from './pelagic-front.js';
 import { seaGLSL, hideCode, rayHide, whaleHide, turtleHide } from './pelagic-skin.js';
 
 // A manta ray flies over the sand of the sea floor. The sand opens an eye: it
@@ -55,7 +56,18 @@ export const manta = gradual(function* (models, seed) {
     lit_: uniform(new T.Vector4()), // how far the light has run, its strength, the second wave
     lamp_: uniform(new T.Vector3()), // its colour
     fish_: uniform(new T.Vector4()), // the ring, its scattering, its turning
+    // How near the eye each is drawn, so that no back below cuts it: the
+    // animals by slot; the two schools, and the height of the back under them.
+    ahead: uniform(new Float32Array(levels).fill(1)),
+    fore_: uniform(new T.Vector4(1, 1, -1e5, -1e5)),
   });
+  findCrown();
+  yield;
+  const near = new Float64Array(levels),
+    stroke = new Float64Array(levels),
+    move = new Float64Array(levels),
+    slotOf = new Int32Array(levels),
+    eye = new T.Vector3();
   omens(w, { rest: 40, first: 16, rise: 3.6, hold: 9, fall: 4 });
   // The ladder of animals. Whole numbers of zoom: one of them fills the view.
   const kindOf = (j) => (((j * group.above) % 3) + 3) % 3;
@@ -184,12 +196,14 @@ export const manta = gradual(function* (models, seed) {
             : tower > 0 && omen.y < 5
               ? 0.03 * Math.expm1(1.7 * omen.y)
               : 0;
+      stroke[i] = own;
+      slotOf[i] = slot;
       u.state.value[slot].set(
         sand,
         // The one below shuts its eye for the night, and opens it on the stroke.
         j === here + 1 ? mix(Math.max(awake, tower) * wink * (1 - smooth(0.15, 0.7, night)), 1, lit) : Math.max(awake, tower) * wink,
         own,
-        mix(small ** (kind === RAY ? 1.5 : 0.8) * (0.86 + 0.24 * u.mass.value[0]), 1, 0.6 * tower),
+        (move[i] = mix(small ** (kind === RAY ? 1.5 : 0.8) * (0.86 + 0.24 * u.mass.value[0]), 1, 0.6 * tower)),
       );
       const above = i ? at[i - 1] : null;
       if (i === 2) u.leaper.value = night > 0 ? slot : -1;
@@ -236,6 +250,49 @@ export const manta = gradual(function* (models, seed) {
     dir.set(hand * Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
     const back = far + 6 * wide;
     w.view([back * dir.x, back * dir.y, back * dir.z], [0, 0, 0], 41, 1.45);
+    // From the bottom up: what rides on an animal comes forward with it.
+    // The two largest ride on nothing that can be seen.
+    near[levels - 1] = near[levels - 2] = 1;
+    for (let i = levels - 3; i >= 0; i--) {
+      const below = at[i + 1],
+        j = first + i,
+        big = scaleOf(j + 1),
+        rel = scaleOf(j) / big;
+      let s = 1;
+      if (i > 0 && scaleOf(j) > 0.3 && scaleOf(j) < 200) {
+        eye.copy(w.camera.position).add(focus).sub(below).divideScalar(big);
+        s = before(
+          kindOf(j),
+          stroke[i],
+          move[i],
+          rel,
+          (at[i].x - below.x) / big,
+          (at[i].y - below.y) / big,
+          (at[i].z - below.z) / big,
+          kindOf(j + 1),
+          stroke[i + 1],
+          move[i + 1],
+          eye,
+        );
+      }
+      near[i] = Math.max(0.45, s * near[i + 1]);
+    }
+    for (let i = 0; i < levels; i++) u.ahead.value[slotOf[i]] = near[i];
+    // The schools go with their animals, and skim the back under those.
+    for (let who = 0; who < 2; who++) {
+      const i = 2 + who,
+        below = at[i + 1],
+        big = scaleOf(first + i + 1);
+      const under = backOf(
+        kindOf(first + i + 1),
+        (at[i].x - below.x) / big,
+        (at[i].z - below.z) / big,
+        stroke[i + 1],
+        move[i + 1],
+      );
+      u.fore_.value.setComponent(who, near[i]);
+      u.fore_.value.setComponent(2 + who, under > -1 ? below.y - focus.y + under * big : -1e5);
+    }
   });
   w.hero = () => {
     const { x, y, z } = u.swimmer.value;
@@ -306,6 +363,14 @@ class Hush {
   }
 }
 const focusStep = new T.Vector4();
+// Only the depth changes: nearer along the line of sight, the same in the picture.
+const nearerGLSL = /* glsl */ `
+void nearer(vec3 p,float s){
+  if(s>=1.)return;
+  vec4 q=projectionMatrix*viewMatrix*vec4(cameraPosition+(p-cameraPosition)*s,1.);
+  gl_Position.z=q.z/q.w*gl_Position.w;
+}
+`;
 const skinVaryings = /* glsl */ `
   varying vec3 nrm;
   varying vec3 hide;
@@ -338,8 +403,8 @@ function animals(w, turtle) {
       p=seat.xyz+p*big;
     }
   `;
-  const code = skinVaryings + bodiesGLSL;
-  const hides = (fragment) => ({ code, fragmentCode: hideCode, fragment, order: 0 });
+  const code = skinVaryings + bodiesGLSL + 'uniform float ahead[6];' + nearerGLSL;
+  const hides = (fragment) => ({ code, fragmentCode: hideCode, fragment, order: 0, after: 'nearer(p,ahead[slot]);' });
   sheet(w, 2, 48, 200, skinned('rayBody', `${2 * RAY}+idx%2`), hides(rayHide));
   sheet(w, 8, 20, 40, skinned('rayLimb', `${2 * RAY}+idx%2`, 'idx/2'), hides(rayHide));
   sheet(w, 2, 128, 200, skinned('whaleBody', `${2 * WHALE}+idx%2`), hides(whaleHide));
@@ -438,7 +503,8 @@ function garden(w) {
     alpha=.6*lightBand(n)+.4*glintHit.y;
   `,
     {
-      code: `uniform int grown[2];\nuniform vec4 swimmer;\n${skinVaryings}\n${bodiesGLSL}`,
+      code: `uniform int grown[2];\nuniform vec4 swimmer;\nuniform float ahead[6];\n${skinVaryings}\n${bodiesGLSL}${nearerGLSL}`,
+      after: 'nearer(p,ahead[slot]);',
       fragmentCode: hideCode,
       fragment: /* glsl */ `
       vec3 n=normalize(nrm);
@@ -518,7 +584,14 @@ function company(w) {
     alpha=fish_.x;
   `,
     {
-      code: 'uniform vec4 shoals[2],swell,fish_;uniform vec3 lamp_;',
+      code: 'uniform vec4 shoals[2],swell,fish_,fore_;uniform vec3 lamp_;' + nearerGLSL,
+      // A fish lower than the back would be lost in it: it is drawn over it.
+      after: `{
+        int w_=idx%2;
+        float s=fore_[w_],low=fore_[2+w_];
+        if(p.y<low&&cameraPosition.y>low)s=min(s,.98*(cameraPosition.y-low)/(cameraPosition.y-p.y));
+        nearer(p,s);
+      }`,
       fragmentCode: seaGLSL,
       fragment: `
       vec3 v=at-cameraPosition;float far=length(v);

@@ -1,3 +1,4 @@
+import { BEATS_GLSL } from '../fliers-gl.js';
 import { sheet } from '../stage.js';
 import { yearGLSL } from './solstice-year.js';
 
@@ -27,54 +28,14 @@ const shapes = /* glsl */ `
   }
 `;
 
-export function flights(w, guests) {
-  const code = yearGLSL + `uniform vec4 cross[${guests}];`;
-  const material = { transparent: true, depthWrite: false };
-  // The travelers. A leaf rises out of the reflection, touches the surface and
-  // goes on as a snowflake. A flake comes down and is gone in a ring.
-  sheet(
-    w,
-    guests,
-    1,
-    1,
-    /* glsl */ `
-    vec4 c=cross[idx];
-    int wet=cos(stage.z)>0.?1:0,dry=1-wet;
-    float t=c.z,up=c.w<0.?1.:0.;
-    float e,size=.036+.006*D.x,born=smoothstep(-1.,-.86,t);
-    float wave=sin(2.1*swift+id*2.4);
-    float far=max(0.,-t);
-    if(t<=0.)e=(up>.5?-(.62-c.y):1.05)*far*(1.15-.15*far)+.004*wave*(1.-far);
-    else e=up>.5?.1*t+.035*t*t:0.;
-    float through=smoothstep(0.,.5,t);
-    vec2 q=vec2(c.x,-c.y+e);
-    q.x+=.05*sin(7.*far+id)*far*(1.+.4*A.x)+up*step(0.,t)*.07*(sin(1.3*t+id)-sin(id));
-    int home=up>.5?(t<=0.?wet:dry):dry;
-    float m=arrived(vec2(q.x,abs(q.y)),home);
-    kind=m<.5?turning[home].x:turning[home].y;
-    size*=born*(up>.5?1.-.75*bell((t-.12)*9.)*step(0.,t):1.-through);
-    size*=1.+.6*bell((t-.5)*3.)*up;
-    // Close to the surface it lies flat.
-    float flat_=1.-smoothstep(0.,.16,far);
-    if(t>0.)flat_=(1.-through)*step(0.,t);
-    float a=(1.-flat_)*(2.6*far+(up>.5?1.4*max(0.,t):0.)+.5*wave)+id;
-    vec2 v=turn(a)*(position.xy*2.);
-    v.y*=mix(1.,.36,flat_);
-    p=onScreen(q,dry)+vec3(turn(stage.z)*(v*size*stage.y*(dry==1?-1.:1.)),.02);
-    float alive=up>.5?1.-smoothstep(4.6,6.2,t):1.-step(.5,t);
-    alpha=alive*born*smoothstep(.75,1.,stage.w)*glass(q);
-    paint=vec3(id,.6*bell((t-.25)*5.)*step(0.,t)+.25*glintHit.z,0.);
-  `,
-    {
-      order: 7,
-      code: code + 'varying float kind;',
-      material,
-      fragmentCode: shapes + 'varying float kind;',
-      fragment: /* glsl */ `
+const travelerFragment = /* glsl */ `
       vec2 p=st*2.-1.;
       float px=1.5*fwidth(p.x)+.01,d;
       vec3 c;
-      if(kind<.5){
+      if(kind<-.5){
+        d=abs(length(p)-.9)-.035-.5*px;
+        c=vec3(.8,.9,1.2);
+      }else if(kind<.5){
         d=crystal(p,fract(paint.x*.618));
         c=vec3(.86,.96,1.2);
       }else if(kind<1.5){
@@ -89,9 +50,101 @@ export function flights(w, guests) {
         c=mix(vec3(1.2,.5,.05),vec3(.95,.12,.02),length(p));
         c+=vec3(.4,.2,.03)*bell(9.*abs(fract(atan(p.y,p.x)*5./tau+.5)-.5));
       }
+      // The one that opens the summer is a dry, dark red leaf.
+      c=mix(c,vec3(.42,.06,.02)*(1.2-.4*length(p)),paint.z);
       c*=1.+2.*paint.y;
       gl_FragColor=vec4(c,alpha*(1.-smoothstep(-px,0.,d)));
-    `,
+  `;
+
+export function flights(w, guests) {
+  const code = yearGLSL + `uniform vec4 cross[${guests}];`;
+  const material = { transparent: true, depthWrite: false };
+  // The travelers. A leaf rises out of the reflection, touches the surface and
+  // goes on as a snowflake. A flake comes down and is gone in a ring.
+  sheet(
+    w,
+    guests,
+    1,
+    1,
+    /* glsl */ `
+    vec4 c=cross[idx];
+    // Which world it came in above is kept: it rides round with that one.
+    int dry=int(abs(c.w))-1,wet=1-dry;
+    float t=c.z,up=c.w<0.?1.:0.;
+    float e,size=.036+.006*D.x;
+    float wave=sin(2.1*swift+id*2.4);
+    float far=max(0.,-t);
+    // From beyond the top or the bottom edge of the picture.
+    float reach=far<1.?far*(1.15-.15*far):1.+.85*(far-1.);
+    if(t<=0.)e=(up>.5?-(1.22-c.y):1.22+c.y)*reach+.004*wave*max(0.,1.-far);
+    else e=up>.5?.1*t+.035*t*t:0.;
+    float through=smoothstep(0.,.5,t);
+    vec2 q=vec2(c.x,-c.y+e);
+    q.x+=.05*sin(7.*far+id)*far*(1.+.4*A.x)+up*step(0.,t)*.07*(sin(1.3*t+id)-sin(id));
+    int home=up>.5?(t<=0.?wet:dry):dry;
+    float m=arrived(vec2(q.x,abs(q.y)),home);
+    kind=m<.5?turning[home].x:turning[home].y;
+    size*=up>.5?1.-.75*bell((t-.12)*9.)*step(0.,t):1.-through;
+    size*=1.+.6*bell((t-.5)*3.)*up;
+    // Close to the surface it lies flat.
+    float flat_=1.-smoothstep(0.,.16,far);
+    if(t>0.)flat_=(1.-through)*step(0.,t);
+    float a=(1.-flat_)*(2.6*far+(up>.5?1.4*max(0.,t):0.)+.5*wave)+id;
+    vec2 v=turn(a)*(position.xy*2.);
+    v.y*=mix(1.,.36,flat_);
+    p=onScreen(q,dry)+vec3(turn(stage.z)*(v*size*stage.y*(dry==1?-1.:1.)),.02);
+    float alive=up>.5?1.:1.-step(.5,t);
+    alpha=alive*glass(q);
+    paint=vec3(id,.6*bell((t-.25)*5.)*step(0.,t)+.25*glintHit.z,0.);
+  `,
+    {
+      order: 7,
+      code: code + 'varying float kind;',
+      material,
+      fragmentCode: shapes + 'varying float kind;',
+      fragment: travelerFragment,
+    },
+  );
+  // What rings the lake: it falls from above the picture, strikes, lies flat
+  // and is drawn under.
+  sheet(
+    w,
+    16,
+    1,
+    1,
+    /* glsl */ `
+    vec4 c=drop[idx%8];
+    int dry=int(mod(floor(c.w/10.+.01),10.));
+    float big=step(99.5,c.w);
+    float kind_=mod(c.w,10.),p_=min(c.z,1.),lain=max(0.,c.z-1.);
+    float loose=1.-p_;
+    vec2 q=vec2(c.x+.05*sin(5.*loose+id)*loose,mix(-c.y,1.2,1.-pow(p_,1.35)));
+    float under=smoothstep(.12,.45,lain);
+    float flat_=smoothstep(.86,1.,p_);
+    float size=(.033+.007*D.x)*(1.+.25*c.y)*(1.+.3*big)*(1.-.35*under)*step(c.z,1.45);
+    float a=id+mix(5.*loose+.6*sin(9.*p_),0.,flat_);
+    vec2 v=turn(a)*(position.xy*2.);
+    v.y*=mix(1.,.34*(1.-under),flat_);
+    p=onScreen(q,dry)+vec3(turn(stage.z)*(v*size*stage.y*(dry==1?-1.:1.)),.021);
+    alpha=glass(q);
+    kind=kind_;
+    paint=vec3(id,.3*bell(lain*7.),big);
+    // The leaf that opens the summer spreads a ring of its own where it lands.
+    if(idx>=8){
+      float age=lain;
+      vec2 r=(position.xy*2.)*(.05+.2*sat(age))*vec2(1.,.28);
+      p=onScreen(vec2(c.x,-c.y),dry)+vec3(turn(stage.z)*(r*stage.y*(dry==1?-1.:1.)),.02);
+      alpha*=.75*big*step(1e-4,age)*(1.-smoothstep(.25,1.,age));
+      kind=-1.;
+      paint=vec3(0.);
+    }
+  `,
+    {
+      order: 7,
+      code: yearGLSL + 'uniform vec4 drop[8];varying float kind;',
+      material,
+      fragmentCode: shapes + 'varying float kind;',
+      fragment: travelerFragment,
     },
   );
   // Where a flake went in, a flower opens on the other side of the surface.
@@ -102,16 +155,17 @@ export function flights(w, guests) {
     1,
     /* glsl */ `
     vec4 c=cross[idx];
-    int wet=cos(stage.z)>0.?1:0;
+    int wet=2-int(abs(c.w));
     float t=c.w>0.?c.z:0.;
-    float open=smoothstep(.15,2.4,t)*(1.-smoothstep(6.4,8.2,t));
+    // It shuts before the two years turn over.
+    float open=smoothstep(.15,2.4,t)*(1.-smoothstep(6.4,8.2,t))*smoothstep(.55,1.,stage.w);
     float m=arrived(vec2(c.x,c.y),wet);
     paint=vec3(open,m<.5?turning[wet].x:turning[wet].y,id);
-    float size=.13*(.35+.65*open)*(1.+.12*D.y)*step(.0001,open);
+    float size=.13*sqrt(open)*(1.+.12*D.y);
     vec2 v=vec2(position.x*2.,position.y+.36);
     v.x+=.05*sin(1.4*swift+id)*v.y;
     p=onScreen(vec2(c.x,c.y)+v*size,wet)+vec3(0.,0.,.015);
-    alpha=smoothstep(0.,.12,open)*smoothstep(.75,1.,stage.w)*glass(c.xy);
+    alpha=step(.002,open)*glass(c.xy);
   `,
     {
       order: 6,
@@ -163,20 +217,28 @@ export function flights(w, guests) {
     readFields(bird*97+int(flock.y)*31);
     float k=float(bird);
     vec4 X=A,Y=B;
-    float hand=sign(X.x+.001),wait=.09*k+.25*abs(X.w);
-    float t=flock.x-wait;
-    vec2 from=vec2(stage.x+.62*X.y,.5+.2*Y.x);
-    vec2 way=normalize(vec2(sign(from.x-stage.x)*(.6+.35*abs(X.z)),.32+.3*Y.y));
-    float s=.2*t+.035*t*t;
-    vec2 q=from+way*s+vec2(0.,.09*sin(1.7*t+k))*smoothstep(0.,1.5,t);
-    q.x+=.05*sin(2.3*t+2.*k);
+    float wait=.09*k+.25*abs(X.w);
+    float t=max(0.,flock.x-wait);
+    // They come from beyond one edge of the picture, rise through the crown and
+    // leave by the other: none sits, and none is made or unmade in view.
+    float go_=mod(flock.y,2.)<.5?-1.:1.;
+    float run=-2.25-.3*abs(X.z)+.66*t;
+    float over=sat((run+1.2)/2.4);
+    vec2 q=vec2(stage.x+go_*run,.3+.34*Y.x+.22*sin(pi*over)+.06*(X.y)+.05*sin(1.7*t+k));
+    vec2 way=normalize(vec2(go_,.22*pi*cos(pi*over)*step(.001,over)*step(over,.999)/2.4+.085*cos(1.7*t+k)/.66));
     float m=arrived(q,side);
     kind=m<.5?turning[side].x:turning[side].y;
     bool butterfly=kind>1.5&&kind<2.5,owl=kind>2.5;
     float size=butterfly?.034+.012*Y.w:owl?.06:.043+.008*Y.w;
     if(owl&&bird%4!=0)size=0.;
-    size*=smoothstep(-.05,.35,t)*step(t,7.);
-    float beatWing=butterfly?1.15*sin(9.*t+k)+.35:owl?.5*sin(4.6*t+k)+.15:.85*sin(13.*t+2.*k)*(.55+.45*sin(1.3*t+k))+.2;
+    // Strokes painted from recorded fliers: a butterfly, a small bird for the
+    // crows and swallows, a dove for the owls. The body rises and falls with them.
+    int row=butterfly?0:owl?2:1;
+    float rate=butterfly?1.43:owl?.73:2.07;
+    vec3 beat_=beatOf(row,rate*t+fract(.618*k));
+    // now and then the birds hold their wings out and glide
+    float go=butterfly?1.:owl?.8:.55+.45*sin(1.3*t+k);
+    vec2 stroke=mix(vec2(.15),beat_.xy*(butterfly?1.:owl?.65:.6),go);
     float span=part==0?1.:-1.;
     vec2 dir=normalize(way+vec2(.11*cos(2.3*t+2.*k),.15*cos(1.7*t+k)));
     // Local frame: x along the body, y up, z to the side.
@@ -184,18 +246,21 @@ export function flights(w, guests) {
     float along=st.x,chord=st.y*2.-1.;
     if(part<2){
       float reach=along*(butterfly?1.15:1.35);
-      v=vec3(chord*(butterfly?1.:.62)-(butterfly?0.:.38*along*along),reach*sin(beatWing*(1.-.3*along)),reach*cos(beatWing)*span);
-    }else v=vec3((along-.5)*(butterfly?1.1:1.5),chord*(butterfly?.09:owl?.3:.17),0.);
-    // The wings lie across the picture, so that both are always seen.
-    vec2 flat2=v.x*vec2(.55*dir.x,.78)+v.z*vec2(1.,-.42*dir.x)+vec2(0.,v.y);
+      float a=mix(stroke.x,stroke.y,along);
+      v=vec3(chord*(butterfly?1.:.62)-(butterfly?0.:.38*along*along),reach*sin(a),reach*cos(a)*span);
+    }else v=vec3((along-.5)*(butterfly?1.1:2.1),0.,chord*(butterfly?.09:owl?.36:.44));
+    // Seen from above, so that both wings are always there and the head leads:
+    // a raised wing shows shorter and a little swept back.
+    vec2 flat2=(v.x-.3*abs(v.y))*dir+v.z*vec2(-dir.y,dir.x);
+    q.y+=.55*size*beat_.z*go;
     q+=flat2*size;
     p=onScreen(q,side)+vec3(0.,0.,.03+.001*k+(part==2?.0005:0.));
-    alpha=smoothstep(0.,.3,t)*step(t,7.)*glass(q);
-    paint=vec3(float(part),k,sin(beatWing));
+    alpha=glass(q);
+    paint=vec3(float(part),k,sin(stroke.x));
   `,
     {
       order: 8,
-      code: yearGLSL + 'uniform vec4 flock;varying float kind;',
+      code: yearGLSL + BEATS_GLSL + 'uniform vec4 flock;varying float kind;',
       material,
       fragmentCode: 'varying float kind;',
       fragment: /* glsl */ `

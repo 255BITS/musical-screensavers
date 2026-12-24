@@ -1,5 +1,6 @@
 import { clamp, mix } from '../../random.js';
 import { CIRCLES } from './epicycle-math.js';
+import { Unfolding } from './epicycle-room.js';
 
 // What the machine does next. Beats add circles, wind the movement of a picture
 // and end an act early; without music it all goes on at a walking pace.
@@ -46,6 +47,7 @@ export class Show {
     this.lap = 0.15;
     this.weight.fill(1, 0, ladder[1]);
     this.tip = [0, 0];
+    this.twin = new Unfolding();
     this.plan = this.run();
   }
   leafFor(turn, t = 0) {
@@ -111,7 +113,7 @@ export class Show {
       this.toward('threads', 0, 1);
       this.toward('life', 1, 2.5);
       // The machine gives a free view of the picture while the color runs.
-      if (!this.parting) this.toward('beam', 1.78, 0.9);
+      if (!this.parting) this.toward('beam', 1.62, 0.9);
       yield;
     }
   }
@@ -120,7 +122,7 @@ export class Show {
     this.lap = 0.1;
     for (let t = 0; t < seconds; t += this.dt) {
       // The machine steps aside to show what it has done.
-      if (!this.parting) this.toward('beam', 1.78, 0.9);
+      if (!this.parting) this.toward('beam', 1.62, 0.9);
       this.toward('life', 1, 1.6);
       if (t > 3.5 && this.peak) break;
       // Time for the set piece: it needs a finished picture.
@@ -206,8 +208,8 @@ export class Show {
     this.jump('q', 0);
     this.jump('open', 0);
     this.lap = 0;
-    while (!this.toward('beam', 1.78, 0.8)) {
-      this.toward('pair', 1, 0.5);
+    this.paired = true;
+    while (!this.toward('beam', 1.62, 0.8)) {
       yield;
     }
     this.origin = this.now.pen;
@@ -220,6 +222,7 @@ export class Show {
       this.now.laid = clamp(2 * (this.now.pen - this.origin));
     }
     this.now.laid = 1;
+    this.paired = false;
     this.leaving = true;
   }
   // Back and back, until the machine is one bead of a long string, and the string
@@ -262,10 +265,9 @@ export class Show {
     now.phase += dt * (2.2 + 1.6 * meter.drive + 5.5 * this.kick);
     now.ripple += dt * 0.8;
     if (this.parting && this.toward('beam', 0, 0.7)) this.parting = false;
-    if (this.leaving) {
-      this.toward('pair', 0, 1);
-      if (this.toward('meet', 0, 0.8)) this.leaving = now.pair > 0;
-    }
+    this.toward('pair', this.paired ? 1 : 0, 1.1);
+    this.twin.step(dt, now.pair);
+    if (this.leaving && this.toward('meet', 0, 0.8)) this.leaving = false;
     if (this.from !== this.tones && this.to !== this.tones) now.open = 0;
     this.ease('ride', this.aim, 0.9);
 

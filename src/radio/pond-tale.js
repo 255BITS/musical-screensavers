@@ -1,4 +1,5 @@
 import { clamp, mix, smooth, TAU } from '../random.js';
+import { follow, giveWay, overtake, round, vaulting } from './pond-presence.js';
 
 // What the two koi do. They circle, and close into yin and yang: the middle
 // line of either half of that sign is exactly half an ellipse, and a fish can
@@ -199,11 +200,17 @@ class Leap {
         z += 3.2 * this.power * arc;
       } else if (kind === 2) {
         a += hand * TAU * go * (this.power > 0.7);
-        r *= 1 - 0.3 * this.power * arc;
         z += 4 * this.power * arc;
       } else {
         r += (this.way[2] ? 1.7 : 1.9) * this.power * go;
         z += 3.2 * this.power * arc;
+      }
+      // Where they change places one goes over, the other under and inside: each
+      // is longer than half the ring. Neither goes wide, out of the picture.
+      if (kind) {
+        const aside = this.power * smooth(0, 0.2, p) * (1 - smooth(this.jumps - 0.2, this.jumps, p));
+        r += (k ? -0.85 : 0.15) * aside;
+        z += (k ? -0.75 : -0.1) * aside;
       }
     }
     // The body trails the head by its own length, however wide the way is.
@@ -239,6 +246,7 @@ export class Tale {
     ];
     this.leap = new Leap();
     this.thin = [0, 0];
+    this.swung = new Float32Array(2 * knots).fill(NaN);
     this.level = 0;
     this.time = 0;
     this.drop = 0;
@@ -390,6 +398,9 @@ export class Tale {
         }
       }
     }
+    // While the ring holds them, where they swim is where the ring has them, so
+    // that they leave it from there and not from across the pond.
+    if (leap.weightNow() > 0.97 && this.fish.every(atHome)) follow(this);
     for (const f of this.fish) this.swim(f, dt, beat, pose);
     this.shoal(dt, beat);
     this.film(dt, pose);
@@ -413,6 +424,10 @@ export class Tale {
       f.grow = 0;
     }
     this.small.forEach(down);
+    for (const s of this.small) {
+      s.y0 -= step;
+      s.y1 -= step;
+    }
     for (const d of this.drops) d[1] -= step;
     for (const s of this.splash) {
       s[1] -= step;
@@ -467,13 +482,14 @@ export class Tale {
       if (f.grow > 0 && f.size <= 5 && z < surface(f.y)) f.grow = 0;
     } else if (f.mode === 'swim') {
       const lead = f.k === this.hero;
-      const x = this.side * (lead ? 0.7 : -0.9),
+      // When both will go up they keep further apart: they leap side by side.
+      const x = this.side * (lead ? 0.7 : -0.9) * (this.rare ? 1.7 : 1),
         goal = lip - 2.7;
       const pool = f.y > goal - 1.6;
       const y = Math.min(goal, f.y + 2.4);
       this.chase(
         f,
-        x + 0.5 * Math.sin(1.1 * this.time + 3 * f.k),
+        x + (this.rare ? 0.2 : 0.5) * Math.sin(1.1 * this.time + 3 * f.k),
         pool ? goal + 0.6 : y,
         low,
         pool ? 0.8 : lead ? 3 : 2.7,
@@ -494,7 +510,9 @@ export class Tale {
       f.u = Math.min(1, f.u + dt / 2.1);
       const u = f.u,
         q = 1 - u,
-        x = f.from[0] * (1 - 0.6 * u);
+        x = this.rare
+          ? mix(f.from[0], this.side * (f.k === this.hero ? 1.1 : -1.3), smooth(0, 0.35, u))
+          : f.from[0] * (1 - 0.6 * u);
       const curve = (a, b, c, d) => q * q * q * a + 3 * q * q * u * b + 3 * q * u * u * c + u * u * u * d;
       f.y = curve(f.from[1], lip - 1.1, lip + 0.4, lip + 4.6);
       f.z = curve(-deep, 4.2, rise + 5, magic ? rise + 1.7 : rise - deep);
@@ -535,6 +553,8 @@ export class Tale {
         3,
         dt,
       );
+      // The second dragon crosses the first one by going over it.
+      if (pair) overtake(this, f, this.fish[this.hero], dt);
     } else if (f.mode === 'dive') {
       const far = Math.hypot(f.x, f.y - step);
       const other = this.fish[1 - f.k];
@@ -570,19 +590,10 @@ export class Tale {
     const { act, age, time, rng } = this;
     const sign = act === 'wheel' && age > 1.6 && age < this.long - 2;
     const upper = act === 'fly' || act === 'dive';
-    if (act === 'fly' && age > 3.4 && this.small[0].y < lip)
-      for (const s of this.small) {
-        const a = TAU * rng();
-        s.x = 9 * Math.cos(a);
-        s.y = step + 6.4 * Math.sin(a);
-        s.z = rise - 0.6;
-        s.u = s.v = 0;
-        s.jump = true;
-      }
     const calls = beat ? 3 : 0;
     for (let i = 0; i < calls; i++) {
       const s = this.small[Math.floor(rng() * fry)];
-      if (!sign && s.hop < 0) {
+      if (!sign && s.hop < 0 && !(s.fly >= 0)) {
         s.hop = 0;
         this.ripple(s.x, s.y, 0.45);
       }
@@ -611,6 +622,8 @@ export class Tale {
         x = wide * (5.1 * Math.cos(loop) + 2.1 * s.dx);
         y = cy + wide * (3.0 * Math.sin(loop) + 1.7 * s.dy);
       }
+      // They go up after the koi, one behind another, over the falls.
+      if (vaulting(this, s, i, dt)) return;
       // The fry make room, in a wide ring of their own.
       const out = this.leap.weightNow();
       if (out > 0) {
@@ -622,6 +635,7 @@ export class Tale {
       }
       s.u += (pull * (x - s.x) - 2.6 * s.u) * dt;
       s.v += (pull * (y - s.y) - 2.6 * s.v) * dt;
+      if (!sign) giveWay(this, s, i < 12 ? 0.3 : 0.16, dt);
       const fast = Math.hypot(s.u, s.v),
         most = 4.2;
       if (fast > most) {
@@ -689,8 +703,10 @@ export class Tale {
     tilt = mix(tilt, 0.62, ringed);
     // Back a little, and after them, while they are in the air.
     const air = smooth(0, 0.8, this.leap.age) * this.leap.hold();
-    high = mix(high, 10.6 + 2.4 * air, ringed);
-    y += 1.7 * air * ringed;
+    // Further back when one passes over the other, so both stay in it.
+    const room = this.leap.way[0] && !this.leap.way[2] ? 1 : 0;
+    high = mix(high, 10.6 + (2.4 + 0.8 * room) * air, ringed);
+    y += (1.7 + 0.5 * room) * air * ringed;
     rate = mix(rate, 2.2, ringed);
     if (still) tilt *= 0.45;
     const want = { x, y, z, high, tilt };
@@ -757,12 +773,11 @@ export class Tale {
           w = mix(w, c[4], sign);
         }
         if (ringed > 0) {
-          const [rx, ry, rz] = leap.place(f.k, s, Math.min(long, 5), hand);
+          const to = leap.place(f.k, s, Math.min(long, 5), hand);
           const free = ringed * (1 - f.grow);
-          x = mix(x, rx, free);
-          y = mix(y, ry, free);
-          z = mix(z, rz, free);
-        }
+          [x, y] = round(this, f.k * knots + n, n, x, y, to, free);
+          z = mix(z, to[2], free);
+        } else this.swung[f.k * knots + n] = NaN;
         const dragon = leap.dragon(s);
         now[o] = x;
         now[o + 1] = y;
@@ -801,10 +816,6 @@ export class Tale {
       now[o + 2] = s.z;
       now[o + 3] = s.h;
       now[o + 4] = s.stroke;
-      if (s.jump) {
-        s.jump = false;
-        for (let k = 0; k < 8; k++) this.last[o + k] = now[o + k];
-      }
     });
     const o = spineSize + frySize,
       c = this.camera;

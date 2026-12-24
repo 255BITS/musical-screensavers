@@ -2,7 +2,7 @@ import { clamp, mix, smooth } from '../random.js';
 
 // The petals of a dahlia turn to feathers, one by one, and it was a peacock. The bird
 // shows itself, folds the flower into a train and walks on. It drops one feather;
-// the feather takes root and is the next dahlia.
+// it stands where the next dahlia comes up, until the wind takes it.
 const { sin, cos, PI, min, max, hypot } = Math;
 const lengths = {
   flower: 4,
@@ -17,6 +17,8 @@ const lengths = {
 };
 const order = Object.keys(lengths);
 export const ground = -2.9;
+// From the hips to the feet.
+export const legLength = -1.62 - (ground + 0.07);
 
 const unit = (v) => {
   const l = hypot(...v) || 1;
@@ -76,6 +78,9 @@ export class Tale {
     this.drop = 0;
     this.shift = 0;
     this.long = lengths.flower;
+    // Recorded strides for the legs (src/radio/gaits.js); none on paper.
+    this.walker = null;
+    this.bob = 0;
   }
   step(dt, { hit = 0, beat = false, rare = 0 } = {}) {
     dt *= this.pace;
@@ -87,7 +92,8 @@ export class Tale {
     // It goes on showing itself while the whole hedge does.
     if (!(act === 'show' && rare > 0 && this.age > 4)) this.age += dt;
     const { age } = this;
-    if (age > long * 0.9 && (beat || age > long)) {
+    // The flower does not start to grow until the whole train has left the picture.
+    if (age > long * 0.9 && (beat || age > long) && !(act === 'plant' && Math.abs(this.leave) < 8.8)) {
       const next = order[(at + 1) % order.length];
       this.act = next;
       this.age = 0;
@@ -115,6 +121,12 @@ export class Tale {
     if (at === 6) this.travel += 1.6 * this.speed * this.hand * dt;
     // It walks out of the picture while we stay with the feather.
     this.leave = at === 7 ? this.leave + 2.6 * this.speed * this.hand * dt : 0;
+    if (this.walker) {
+      // Its feet go by the ground it has covered, nothing else.
+      this.walker.advance(((at === 6 ? 1.6 : at === 7 ? 2.6 : 0) * this.speed * dt) / this.size);
+      // It sinks onto each foot and rises over it.
+      this.bob = 2.5 * this.walker.pose().rise * legLength * min(1, this.speed);
+    }
     this.drop = at === 6 ? up(4.9, 7.6) : at === 7 ? 1 : at === 8 ? 1 : 0;
     // The next flower: a bud where the eye of the feather was.
     this.open = at === 8 ? up(0.8, 5.2) : 1;
@@ -143,7 +155,7 @@ export class Tale {
   // Points of the back and neck, and the head on top.
   spine(out) {
     const { t, look, rise, bow, speed, way } = this,
-      nod = 0.13 * sin(2 * PI * way * 0.9) * min(1, speed),
+      nod = this.walker ? this.thrust() : 0.13 * sin(2 * PI * way * 0.9) * min(1, speed),
       s = 0.07 * sin(0.9 * t);
     const line = bird.map(([x, y, z, r], i) => {
       const k = smooth(2.4, 7, i);
@@ -152,7 +164,7 @@ export class Tale {
         y -
           0.16 * bow * k +
           0.03 * sin(1.7 * t) * (i > 1) +
-          0.04 * Math.abs(sin(2 * PI * way * 0.9)) * min(1, speed),
+          (this.walker ? 0 : 0.04 * Math.abs(sin(2 * PI * way * 0.9)) * min(1, speed)),
         z + (nod + 0.22 * bow) * k + 0.05 * sin(1.1 * t + i),
         r * (1 + 0.03 * sin(1.7 * t + 0.5) * (i < 4)),
       ];
@@ -172,6 +184,14 @@ export class Tale {
       ]);
     return { at: [mix(a.x, b.x, 0.25), mix(a.y, b.y, 0.25) + 0.03, mix(a.z, b.z, 0.25)], dir };
   }
+  // A walking peacock holds its head still over the ground while the body goes
+  // on under it, then throws it forward: once for every step.
+  thrust() {
+    const q = (2 * this.walker.phase + 0.3) % 1,
+      held = 0.65;
+    const wave = q < held ? 0.5 - q / held : smooth(0, 1, (q - held) / (1 - held)) - 0.5;
+    return 0.34 * wave * min(1, this.speed);
+  }
   // Two legs with three toes: pairs of points and widths.
   legs(out) {
     const { way, speed, rise } = this,
@@ -181,17 +201,25 @@ export class Tale {
       out[n++].set(a[0], a[1], a[2], r * show);
       out[n++].set(b[0], b[1], b[2], s * show);
     };
+    const stride = this.walker?.pose().legs,
+      // the way it goes, seen from the turned bird
+      dx = this.walker ? cos(this.yaw) * this.hand : 0,
+      dz = this.walker ? sin(this.yaw) * this.hand : 1,
+      sunk = this.bob / this.size;
     for (const side of [-1, 1]) {
+      // the hind legs of the recorded walk, half a stride apart
+      const leg = stride?.[side < 0 ? 0 : 2];
       const f = way * 0.9 + (side > 0 ? 0.5 : 0),
         q = f - Math.floor(f),
         stand = q < 0.6,
         k = stand ? q / 0.6 : (q - 0.6) / 0.4,
         step = min(1, speed) * 0.55,
-        z = 0.02 + step * (stand ? 0.5 - k : -0.5 + smooth(0, 1, k)),
-        lift = stand ? 0 : min(1, speed) * 0.4 * sin(PI * k);
+        z = 0.02 + (leg ? leg.x * legLength : step * (stand ? 0.5 - k : -0.5 + smooth(0, 1, k))),
+        // a bird picks its feet up higher than a horse does
+        lift = leg ? 3.5 * leg.y * legLength : stand ? 0 : min(1, speed) * 0.4 * sin(PI * k);
       const hip = [0.34 * side, -1.62, -0.12],
-        foot = [0.33 * side, ground + 0.07 + lift, z],
-        knee = [0.36 * side, -2.16 + 0.4 * lift, -0.36 + 0.5 * z];
+        foot = [0.33 * side + dx * z, ground + 0.07 + lift - sunk, 0.02 + dz * (z - 0.02)],
+        knee = [0.36 * side + 0.5 * dx * z, -2.16 + 0.4 * lift - 0.5 * sunk, -0.36 + 0.5 * foot[2]];
       put(hip, knee, 0.27, 0.075);
       put(knee, foot, 0.05);
       for (const a of [-0.55, 0, 0.55])

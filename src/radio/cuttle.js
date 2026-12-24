@@ -5,10 +5,12 @@ import { clamp, mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
 import { studio, scatter } from './stage.js';
 import { livery } from './encounters.js';
+import { unseen } from './contact.js';
 import { omens } from './dream.js';
 import { cast, dress, giant, ground } from './cuttle-skin.js';
 import { Shoal, crabAt, fright, guests } from './cuttle-guests.js';
 import { span, seabed } from './cuttle-reef.js';
+import { helm, scuttle } from './cuttle-gait.js';
 
 const ease = (x) => smooth(0, 1, clamp(x));
 // The wave keeps nearly the same pace all the way.
@@ -16,21 +18,22 @@ const even = (x) => mix(clamp(x), ease(x), 0.35);
 
 // Where the sleepers lie, around the place where the camera stops: x, z, the
 // way they look, size, how high they swim, nose up, over on the side, arms.
+// The left front is kept free of them, for there the crab walks in.
 const beds = [
-  [-3.2, 1.9, 0.75, 0.46, 0.1, 0.1, 0.1, 0.2],
-  [3.5, 2, 2.2, 0.36, 0.3, -0.25, -0.2, 0.9],
-  [-4.9, -1, -0.5, 0.66, 0.2, 0.05, 0, 0],
-  [4.6, -0.6, 3.7, 0.7, 0.5, 0.2, -0.15, 1],
-  [-2.2, -3.6, 2.6, 0.62, 0.7, 0.35, 0.2, 0.7],
-  [2.5, -3.6, -0.9, 0.8, 0.1, 0, 0.1, 0],
-  [-5.5, -4.8, 0.35, 0.92, 0.7, -0.12, 0, 0.3],
+  [-2.3, 2.35, 0.75, 0.46, 0.1, 0.1, 0.1, 0.2],
+  [3.47, 2.01, 2.2, 0.36, 0.3, -0.25, -0.2, 0.9],
+  [-5.9, -2.3, 0.2, 0.66, 0.2, 0.05, 0, 0],
+  [4.59, -0.34, 3.46, 0.7, 0.5, 0.2, -0.15, 1],
+  [-2.33, -3.48, 2.62, 0.62, 0.7, 0.35, 0.2, 0.7],
+  [2.62, -3.55, -0.93, 0.8, 0.1, 0, 0.1, 0],
+  [-5.75, -4.97, 0.59, 0.92, 0.7, -0.12, 0, 0.3],
   [5.8, -4.9, 2.75, 0.9, 0.8, 0.28, 0.1, 0.5],
-  [0.2, -5.4, 4.2, 0.68, 1.1, 0.1, -0.3, 0.1],
+  [0.07, -5.86, 4.28, 0.68, 1.1, 0.1, -0.3, 0.1],
   // A mother's three small ones.
   [1.35, 2.7, 2.7, 0.2, 0.35, 0.3, 0, 1],
-  [0.75, 3.1, 2.35, 0.17, 0.1, -0.1, 0.2, 0.4],
-  [0.1, 2.75, 2.95, 0.185, 0.5, 0.15, -0.2, 0.7],
-  [-0.7, -1.7, 0.95, 0.44, 0.05, -0.05, 0.1, 0.2],
+  [0.95, 3.06, 2.22, 0.17, 0.1, -0.1, 0.2, 0.4],
+  [0.03, 2.75, 2.96, 0.185, 0.5, 0.15, -0.2, 0.7],
+  [-0.61, -1.51, 0.9, 0.44, 0.05, -0.05, 0.1, 0.2],
 ];
 // What the rare event consists of, in seconds from its start.
 const wake = 2.6,
@@ -93,6 +96,8 @@ class Troupe {
     const at = (k) => this.hand * span * (this.stop - 1 + k);
     out.x = this.stop ? at(ease(go * 1.12)) : 0;
     out.eye = this.stop ? at(ease(go * 1.1 - 0.1)) : 0;
+    // The one that has to turn round first sets off after the other.
+    out.late = this.stop ? at(ease(go * 1.45 - 0.3)) : 0;
     out.home = this.hand * span * this.stop;
     const { act } = this;
     out.near =
@@ -193,7 +198,7 @@ export const cuttle = gradual(function* (models, seed) {
   const bed = new T.Scene();
   const u = w.uniforms;
   const list = () => uniform(Array.from({ length: cast }, () => new T.Vector4()));
-  for (const key of ['places', 'wasAt', 'moods', 'airs', 'poses']) u[key] = list();
+  for (const key of ['places', 'wasAt', 'moods', 'airs', 'poses', 'stroke']) u[key] = list();
   // Where the great one lay, how bare the sand is there, and which way it lies.
   u.dent = uniform(new T.Vector4());
   yield* seabed(w, bed, seed);
@@ -202,7 +207,7 @@ export const cuttle = gradual(function* (models, seed) {
   dress(w);
   yield;
   guests(w);
-  const school = new Shoal(w.rng());
+  const school = new Shoal(w.rng(), w.gaits);
   // Each sleeper opens an eye, then its colors. Then all of them hide, for a
   // much larger eye opens in the ground they were lying on.
   const omen = omens(w, {
@@ -211,7 +216,8 @@ export const cuttle = gradual(function* (models, seed) {
     rise: 2.4,
     hold: 13.8,
     fall: 1.8,
-    ready: () => troupe.act !== 'travel',
+    // And not while a crab of an ordinary day is still about.
+    ready: () => troupe.act !== 'travel' && !crabOut,
   });
   scatter(
     w,
@@ -232,6 +238,14 @@ export const cuttle = gradual(function* (models, seed) {
   // Two of the crowd are there all along, for those who look closely.
   const first = Math.floor(2 * w.rng()),
     early = [4 + first, 7 + 5 * first];
+  const helms = [helm(w.gaits, 2), helm(w.gaits, 2)],
+    steps = scuttle(),
+    ahead = ensemble.direction < 0 ? Math.PI : 0;
+  // An ordinary crab has its own time: once out, it stays in the world until
+  // the view has left it behind, whatever its sitter does.
+  let crabOut = false,
+    footing;
+  const crabSpot = new T.Vector3();
   const pose = {},
     ghosts = new Float32Array(cast * 4);
   // Where the great one sleeps.
@@ -274,26 +288,32 @@ export const cuttle = gradual(function* (models, seed) {
         air = u.airs.value[i];
       if (!seat) return place.set(0, -50, 0, 0);
       const [x, z, turn, size] = seat;
-      const lag = i * 0.16;
       const bob = (1 - lie) * (0.1 * Math.sin(0.9 * t + 2 * i) + 0.09 * v[5]);
-      const yaw =
+      const rest =
         turn +
         (side < 0 ? Math.PI : 0) -
         side * (turn ? -1 : 1) * (0.22 + 0.13 * Math.sin(0.23 * t + i) + 0.08 * v[7]);
       place.set(
-        pose.x + side * x - side * lag * pose.go * 3,
+        (turn ? pose.late : pose.x) + side * x,
         0.05 - 0.6 * lie + bob + 0.55 * pose.go,
         z + 0.1 * Math.sin(0.31 * t + 3 * i) * (1 - lie),
         shy > 0.99 ? 0 : size,
       );
+      const leaving = troupe.act === 'travel' && pose.age < 3 ? ahead : null;
+      const clock = troupe.now + (fraction - 1) / 30;
+      const way = helms[i](place.x, place.y, place.z, rest, leaving, clock);
+      const fast = clamp(way.speed / 4);
+      u.stroke.value[i].x = way.swum;
       if (shy > 0.99) place.y = -50;
+      // Nose down as it gathers speed, up as it brakes; banked into the turn,
+      // the arms drawn together behind the way it goes.
       u.poses.value[i].set(
-        0.06 * Math.sin(0.4 * t + 2 * i) * (1 - lie),
-        0,
-        0,
+        0.06 * Math.sin(0.4 * t + 2 * i) * (1 - lie) + 0.035 * clamp(way.gain, -6, 6),
+        -0.09 * way.rate,
+        -0.55 * fast,
         -0.4 + 1.1 * troupe.glimpse - 0.1 * i,
       );
-      u.moods.value[i].set(pose.cloak, pose.fresh, pose.flat, yaw);
+      u.moods.value[i].set(pose.cloak, pose.fresh, pose.flat, way.yaw);
       // One speaks, the other answers with the same words.
       const talk = b ? 0.5 + 0.5 * Math.sin(1.25 * t + Math.PI * i) : 1;
       const show = (ensemble.pattern + troupe.stop) % 4;
@@ -301,6 +321,7 @@ export const cuttle = gradual(function* (models, seed) {
     });
     // The crab comes to the first animal, and climbs what it takes for a rock.
     school.read(fraction, pose.eye, { school: u.school.value, course: u.course.value });
+    school.swim(u, troupe.now + (fraction - 1) / 30);
     // While the others cross over, those who watched them stay behind.
     const crossing = troupe.act === 'travel',
       parting = crossing && pose.age < 1.2;
@@ -313,19 +334,25 @@ export const cuttle = gradual(function* (models, seed) {
     beds.forEach(([x, z, yaw, size, high, nose, roll, arms], k) => {
       const i = k + 2;
       const wait = 0.17 * ((k * 5) % beds.length);
-      const up = ease((hush + 0.9 - 0.04 * k - age) / 0.5);
+      const up = ease((hush + 1.3 - 0.04 * k - age) / 0.9);
       const seen = early.includes(i) ? watch * (rare > 0 ? up : 1) : 0;
       const awake = Math.max(seen, rare > 0 ? ease((age - wait) / 0.7) * up : 0);
       const bare = rare > 0 ? ease((age - wake - wait) / 1.4) * ease((hush + 0.03 * k - age) / 0.8) : 0;
       const swim = 0.5 * bare * Math.sin(0.4 * t + 1.7 * k);
+      // First it comes up out of the sand, matched to it, and only then opens
+      // its eyes; it goes back down the same way.
+      const risen = ease(awake / 0.7),
+        open = ease((awake - 0.45) / 0.55);
       u.places.value[i].set(
         here + side * (x + 0.4 * swim),
-        awake > 0 ? ground + 0.36 * size + 0.1 + (0.5 + high) * bare + 0.12 * swim : -50,
+        awake > 0
+          ? ground + 0.36 * size + 0.1 + (0.5 + high) * bare + 0.12 * swim - (size + 0.15) * (1 - risen)
+          : -50,
         z,
         size,
       );
       u.moods.value[i].set(1 - bare, 1, 1 - bare, (side < 0 ? Math.PI - yaw : yaw) + 0.3 * swim);
-      u.airs.value[i].set((ensemble.pattern + troupe.stop + 1 + (k % 3 === 1)) % 4, 1, awake, 0.3 * bare);
+      u.airs.value[i].set((ensemble.pattern + troupe.stop + 1 + (k % 3 === 1)) % 4, 1, open, 0.3 * bare);
       u.poses.value[i].set(nose * bare, roll * bare * side, arms * bare, -1);
     });
     // It was under them all the time.
@@ -360,10 +387,26 @@ export const cuttle = gradual(function* (models, seed) {
       rock.x = nest + side * (-0.1 + 19 * lifted ** 1.6);
       rock.z = -2.9 + 1.2 * lifted;
     } else [rock.x, , rock.z] = rock.place;
-    let since = -1;
-    if (riding) since = age < gone ? age - bloom - 1.1 + fright : -1;
-    else if (busy() && !away()) since = troupe.hiding + (fraction - 1) / 30;
-    crabAt(since, rock, { crab: u.crab.value, gait: u.gait.value, tilt: u.tilt.value });
+    let since = -9,
+      under = rock;
+    if (riding) {
+      crabOut = false;
+      if (age < gone) since = age - bloom - 1.1 + fright;
+    } else {
+      const sitting = busy() && !away();
+      if (sitting && troupe.hiding < 1.5) crabOut = true;
+      if (crabOut) {
+        if (sitting) footing = rock;
+        else if (unseen(w.camera, crabSpot, 1)) crabOut = false;
+      }
+      if (crabOut) {
+        since = troupe.hiding + (fraction - 1) / 30;
+        under = footing;
+      }
+    }
+    crabAt(since, under, { crab: u.crab.value, gait: u.gait.value, tilt: u.tilt.value });
+    if (crabOut) crabSpot.set(u.crab.value.x, u.crab.value.y, u.crab.value.z);
+    steps(u.crab.value, u.gait.value, u.tilt.value, u.sweep.value, under);
     u.places.value.forEach((p, i) => p.toArray(ghosts, i * 4));
     const sway = still ? 0.3 : 1;
     const wide = 1 + 0.24 * rare;

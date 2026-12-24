@@ -103,7 +103,7 @@ const posed = /* glsl */ `
 ${common}
 uniform highp sampler2D spine;
 uniform vec4 bearing,crown;  // where the skull points, how wide the jaw; its up, roll of the legs
-uniform float size,second;
+uniform float size,second,tuck;   // tuck: the tail is held, and its end folded away
 float vertebra(float x,out vec3 c,out mat3 m){
   float k=clamp(-x/${long}.,0.,1.)*${stations - 1}.;
   int i=min(int(k),${stations - 2});
@@ -147,6 +147,7 @@ float hang(vec4 joint,vec3 local,vec3 n,out vec3 p,out vec3 N){
   float f=-joint.x/${long}.,swell=0.;
   if(part==0)for(int i=0;i<4;i++)swell+=.24*bell((f-gulp[i])*30.)*step(0.,gulp[i]);
   o.yz*=1.+swell+.03*mass.x;
+  if(joint.x<${(0.7 - long).toFixed(2)})o*=1.-.85*tuck;
   p=c+m*o*size;
   N=m*n;
   return light;

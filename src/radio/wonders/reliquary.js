@@ -90,8 +90,12 @@ export const reliquary = gradual(function* (models, seed) {
   }));
   yield;
 
+  let stirred = false;
   w.simulations.push((dt) => {
     walk.step(dt, omen.value);
+    // Each time the stone breaks up and streams away, the church feels it: hardest at the great moment.
+    if (walk.moving && !stirred) hall.blow(walk.turnWay * (walk.to === 2 ? 1 : 0.7) * (calm ? 0.4 : 1));
+    stirred = walk.moving;
     const { mass, punch } = w.meter.response;
     hall.step(
       dt,

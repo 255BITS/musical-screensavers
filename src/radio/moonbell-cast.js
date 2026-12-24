@@ -10,7 +10,7 @@ export const great = guests,
   moon = guests + 2,
   cast = guests + 3;
 // What is known about each: see `guest` in moonbell-gown.js.
-export const facts = 8;
+export const facts = 9;
 // The ballroom, in units of about a yard. Its floor is at height 0.
 export const wide = 11,
   high = 3.3;

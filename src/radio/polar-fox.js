@@ -1,10 +1,11 @@
 import { clamp, mix, smooth } from '../random.js';
+import { withers } from './polar-gait.js';
 
 // A fox is a line from its rump to its nose, a tail that follows, and four
 // legs that find the ground. The big one in the sky is the same animal.
 export const links = 48;
 export const chains = 6;
-const { sin, cos, max, min, hypot, atan2, acos, sqrt, PI } = Math;
+const { sin, cos, max, min, hypot, atan2, acos, sqrt, exp, PI } = Math;
 
 // Half height and half width from the rump to the nose.
 const trunk = [
@@ -79,6 +80,36 @@ export class Fox {
     this.hop = 0;
     this.breath = 0;
     this.fresh = true;
+    // Set where there is a network to walk it (polar-gait.js); paper has none.
+    this.gait = null;
+    this.crouch = this.roll = this.round = 0;
+    this.pins = Array.from({ length: 4 }, () => ({ at: null, x: 0, z: 0 }));
+    this.spot = [0, 0, 0];
+  }
+  // On a circle a planted paw cannot run straight back under the fox: it is
+  // held on the spot of ground where it came down. Returns how far that is
+  // from where the stride has it.
+  pin(i, down, x, y, z, dt) {
+    const pin = this.pins[i],
+      { size, spot } = this;
+    if (!down || this.round < 0.05) {
+      pin.at = null;
+      const k = exp(-14 * dt);
+      pin.x *= k;
+      pin.z *= k;
+    } else if (!pin.at) {
+      this.put([x + pin.x, y, z + pin.z], spot, 0);
+      pin.at = [spot[0], spot[2]];
+    } else {
+      const c = cos(this.yaw),
+        s = sin(this.yaw),
+        dx = (pin.at[0] - this.x) / size,
+        dz = (pin.at[1] - this.z) / size,
+        px = dx * c - dz * s;
+      pin.x = clamp(px - x, -0.4, 0.4);
+      pin.z = clamp(dx * s + dz * c + 0.5 * this.round * px * px + y * sin(this.roll) - z, -0.3, 0.3);
+    }
+    return pin;
   }
   put([x, y, z], out, at) {
     const { size } = this,
@@ -88,12 +119,18 @@ export class Fox {
       s = sin(this.yaw);
     const px = x * cp - (y - 0.4) * sp,
       py = x * sp + (y - 0.4) * cp + 0.4;
-    out[at] = this.x + size * (px * c + z * s);
-    out[at + 1] = this.y + size * py;
-    out[at + 2] = this.z + size * (z * c - px * s);
+    // On a circle nose and tail bend toward its middle, and the top leans in.
+    const q = z - 0.5 * this.round * px * px - py * sin(this.roll);
+    out[at] = this.x + size * (px * c + q * s);
+    out[at + 1] = this.y + size * py * cos(this.roll);
+    out[at + 2] = this.z + size * (q * c - px * s);
   }
   move(dt) {
-    const { pose: p, phase: f, points, size } = this;
+    const { pose: p, points, size, gait } = this;
+    gait?.move(this, this.airy, dt);
+    if (gait) this.phase = gait.phase;
+    const f = this.phase,
+      net = gait ? gait.weight : 0;
     const run = p.run,
       walk = min(1, 3 * run),
       fast = smooth(0.45, 1, run);
@@ -101,11 +138,16 @@ export class Fox {
       late = sin(f - 1.1);
     // Hip and shoulder rock against each other, and the back folds and opens.
     const breath = 0.006 * sin(this.breath);
-    let hipX = -0.29 - 0.05 * fast * sin(f + 0.4),
-      hipY = 0.5 + 0.045 * fast * sin(f + 2.2) + 0.012 * (walk - fast) * sin(2 * f),
-      topX = 0.27 + 0.05 * fast * sin(f + 0.4),
-      topY = 0.52 + 0.045 * fast * beat - 0.012 * (walk - fast) * sin(2 * f) + breath;
-    let arch = 0.05 * fast * -sin(f + 0.4) + 0.026;
+    let hipX = gait ? -0.29 : -0.29 - 0.05 * fast * sin(f + 0.4),
+      hipY = gait ? 0.5 + gait.rear : 0.5 + 0.045 * fast * sin(f + 2.2) + 0.012 * (walk - fast) * sin(2 * f),
+      topX = gait ? 0.27 : 0.27 + 0.05 * fast * sin(f + 0.4),
+      topY =
+        (gait ? 0.52 + gait.front : 0.52 + 0.045 * fast * beat - 0.012 * (walk - fast) * sin(2 * f)) + breath;
+    let arch = (gait ? gait.arch : 0.05 * fast * -sin(f + 0.4)) + 0.026;
+    // Gathered for a leap, or taking the weight of a landing.
+    hipY -= 0.13 * this.crouch;
+    topY -= 0.11 * this.crouch;
+    arch += 0.03 * this.crouch;
     hipX = mix(hipX, -0.16, p.sit);
     hipY = mix(hipY, 0.17, p.sit);
     topX = mix(topX, 0.1, p.sit);
@@ -117,7 +159,7 @@ export class Fox {
     arch = mix(arch, -0.05, p.bow);
     const lean = atan2(topY - hipY, topX - hipX);
     const neck = p.neck + 0.3 * lean * (1 - p.sit),
-      head = p.head + 0.05 * fast * late;
+      head = p.head + (gait ? gait.nod : 0.05 * fast * late);
     const nx = topX + 0.075,
       ny = topY + 0.045;
     const sx = nx + 0.15 * cos(neck),
@@ -167,10 +209,20 @@ export class Fox {
       const q = f + mix(step[i], swing[i], fast);
       const from = front ? [topX + 0.0, topY - 0.03, 0.05 * side] : [hipX + 0.01, hipY - 0.02, 0.052 * side];
       const wide = mix(0.13, 0.36, fast) * walk;
-      let fx = from[0] + (front ? 0.03 : -0.02) + wide * cos(q),
+      // Back while it is down, forward while it is lifted.
+      let fx = from[0] + (front ? 0.03 : -0.02) - wide * cos(q),
         fy = 0.022 + mix(0.075, 0.2, fast) * walk * max(0, sin(q));
       if (front && !walk) fx += 0.05 * side - 0.01;
       if (!front && !walk) fx -= 0.06 * side + 0.03;
+      let paw = null;
+      if (gait) {
+        paw = gait.leg(i);
+        const rest = from[0] + (front ? 0.03 + 0.05 * side : -0.05 - 0.06 * side);
+        fx = mix(rest, from[0] + (front ? 0.03 : -0.02) + paw.x * withers, net);
+        fy = 0.022 + paw.y * withers * net;
+        // The shoulder and hip swing with the paw, as far as a blade can.
+        from[0] += clamp(0.22 * paw.x * withers, -0.07, 0.07) * net;
+      }
       if (front) {
         fx = mix(fx, topX + 0.075, p.sit);
         fy = mix(fy, 0.022, p.sit);
@@ -184,12 +236,32 @@ export class Fox {
       // In the air they reach out.
       fx = mix(fx, from[0] + (front ? 0.36 : -0.36), p.tuck);
       fy = mix(fy, from[1] - (front ? 0.17 : 0.2) + 0.03 * side, p.tuck);
-      const out = 0.045 * side;
+      let out = 0.045 * side;
+      if (gait) {
+        const held = this.pin(i, paw.down, fx, fy, out, dt);
+        fx += held.x;
+        out += held.z;
+      }
       let row;
+      // How far the network's carpus and hock are from standing over the paw.
+      const still = net * (1 - p.sit) * (1 - p.bow) * (1 - p.tuck) * (1 - p.curl);
+      // (kept within what reads as a fox's foot, not a flipper)
+      const over = paw
+        ? [
+            clamp((paw.knee[0] - paw.x) * withers, front ? -0.06 : -0.12, front ? 0.03 : 0.04),
+            max(front ? 0.075 : 0.1, (paw.knee[1] - paw.y) * withers),
+          ]
+        : null;
       if (front) {
-        const wx = fx - 0.015 - 0.045 * p.bow,
+        let wx = fx - 0.015 - 0.045 * p.bow,
           wy = fy + 0.05 - 0.02 * p.bow;
-        const [ex, ey] = bend(from[0], from[1], wx, wy, 0.225, 0.235, -1);
+        if (over) {
+          wx = mix(wx, fx + over[0], still);
+          wy = mix(wy, fy + over[1], still);
+        }
+        // A gallop reaches further than the standing leg: the bones give.
+        const long = max(1, hypot(wx - from[0], wy - from[1]) / 0.45);
+        const [ex, ey] = bend(from[0], from[1], wx, wy, 0.225 * long, 0.235 * long, -1);
         row = [
           [from[0] + 0.01, from[1] + 0.05, 0.035 * side],
           [from[0], from[1] - 0.03, out],
@@ -202,9 +274,14 @@ export class Fox {
         ];
       } else {
         const back = mix(mix(0.05, 0.1, walk * max(0, sin(q))), 0.13, max(p.sit, p.tuck));
-        const kx = fx - back,
+        let kx = fx - back,
           ky = fy + sqrt(max(0.0009, 0.0225 - back * back));
-        const [ex, ey] = bend(from[0], from[1], kx, ky, 0.2, 0.215, 1);
+        if (over) {
+          kx = mix(kx, fx + over[0], still);
+          ky = mix(ky, fy + over[1], still);
+        }
+        const long = max(1, hypot(kx - from[0], ky - from[1]) / 0.41);
+        const [ex, ey] = bend(from[0], from[1], kx, ky, 0.2 * long, 0.215 * long, 1);
         row = [
           [from[0] - 0.02, from[1] + 0.05, 0.03 * side],
           [mix(from[0], ex, 0.35), mix(from[1], ey, 0.35), out],

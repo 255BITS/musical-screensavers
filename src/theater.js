@@ -18,10 +18,11 @@ import { smooth } from './random.js';
 import { almanac, calendar } from './holidays/calendar.js';
 import { holidays } from './holidays/index.js';
 import { shows } from './radio/index.js';
+import { crisp } from './radio/catalog.js';
 import { Suspense } from './radio/foresight.js';
 import { tricks, trickNames } from './transitions/tricks/index.js';
 import { heroOf } from './transitions/tricks/heroes.js';
-import { Resolution, CrossingResolution } from './radio/resolution.js';
+import { Resolution, CrossingResolution, Sharpness } from './radio/resolution.js';
 
 const sets = { wishes, railway, hearth, illumination, ...holidays, ...shows };
 
@@ -62,6 +63,7 @@ function retire(renderer, program, release) {
     world.board?.dispose();
     world.atlas?.dispose();
     world.reflection?.dispose();
+    world.touch?.dispose();
     world.dispose?.();
     const free = (o) => {
       if (o.isInstancedMesh) resources.add(o);
@@ -185,7 +187,9 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
     transitionFrames = 0;
   let resolution = new Resolution(),
     overlap = new CrossingResolution(),
+    settled = null,
     displayStart;
+  const sharpness = new Sharpness(crisp);
   function discard(held) {
     try {
       retire(renderer, held, forget);
@@ -222,7 +226,10 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
     throw error;
   }
   const fit = () => {
-    const [w, h] = viewport(resolution.limit);
+    // Two pictures share the frame during a change, so extra detail waits
+    // until one scene has the screen to itself.
+    const extra = resolution.limit === resolution.maximum && settled ? sharpness.limit(settled) : 0;
+    const [w, h] = viewport((MIDWINTER_QA && window.testLimit) || Math.max(resolution.limit, extra));
     if (
       canvas.width === w &&
       canvas.height === h &&
@@ -276,6 +283,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
   // shaders, then draw it once out of sight. True when nothing is left to do.
   function advance(row, active = program, event = edition) {
     if (!row.world) prepare(row, active, event, true);
+    else if (row.world.gaits?.pending) blame(row.name, () => row.world.gaits.paint(spare));
     else if (!primed.has(row.world)) prime(row.world, row);
     else if (!row.linking && !(program.time < row.settled)) {
       row.loading ??= pipeline.uploads(row.world, true);
@@ -696,7 +704,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
         if (departing && departing !== program.outgoing) {
           retire(renderer, { entries: [departing] }, forget);
           if (MIDWINTER_QA) rendered.clear();
-          else if (resolution.next()) fit();
+          else resolution.next();
         }
         // Spread construction, shader compilation and the first upload
         // across separate frames of the lookahead window.
@@ -708,6 +716,8 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
             // A cold Y press starts the link now. Automatic selection
             // has several seconds to spread the work across more ticks.
             if (program.requested) prime(queued.world, queued);
+          } else if (queued.world.gaits?.pending) {
+            blame(queued.name, () => queued.world.gaits.paint(spare));
           } else if (!primed.has(queued.world)) prime(queued.world, queued);
           else if (!queued.linking && (program.requested || !(program.time < queued.settled))) {
             queued.loading ??= pipeline.uploads(queued.world);
@@ -718,10 +728,13 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
           !MIDWINTER_QA &&
           !program.outgoing &&
           !program.upcoming &&
-          displayTime - displayStart > 2.6 &&
-          resolution.sample(displayTime, Math.max(canvas.width, canvas.height))
-        )
-          fit();
+          displayTime - displayStart > 2.6
+        ) {
+          const pixels = Math.max(canvas.width, canvas.height);
+          // The usual controller only ever sees the usual size.
+          if (!sharpness.sample(program.current.name, displayTime, pixels) && pixels <= resolution.maximum)
+            resolution.sample(displayTime, pixels);
+        }
       }
       if (changed) {
         if (edition.name === 'music') crossover = -Infinity;
@@ -745,6 +758,12 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
       const blend = Math.max(program.blend, 1 - smooth(0, dissolve, t - crossover));
       const crossing = blend > 0 ? crossings.sample() : null;
       const outgoing = program.outgoing || bridge;
+      if (MIDWINTER_QA && window.testLimit) fit();
+      if (!MIDWINTER_QA) {
+        // Resize and repaint in the same frame: nothing blank is ever shown.
+        settled = edition.name === 'music' && !outgoing && blend === 0 ? program.current.name : null;
+        fit();
+      }
       if (!MIDWINTER_QA && edition.name === 'music') {
         // Keep the screen, controls and final edge at display resolution.
         // A slow handoff can reduce just the two moving backgrounds.

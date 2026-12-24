@@ -1,6 +1,6 @@
 import { clamp, mix, smooth } from '../random.js';
 
-const { sin, cos, PI, atan2, hypot } = Math;
+const { sin, cos, min, PI, atan2, hypot } = Math;
 const deg = 180 / PI;
 
 // One long dragon for both walls. x runs along the left wall, round the
@@ -73,7 +73,8 @@ function flame(pen, t, k) {
       for (let i = 0; i < 9; i++) {
         const age = (0.8 * t + i / 9) % 1,
           out = (0.16 + 1.15 * age) * k,
-          size = (0.08 + 0.2 * age) * k * (1 - 0.65 * age * age),
+          // Each burns away before it starts again at the mouth.
+          size = (0.08 + 0.2 * age) * k * (1 - 0.65 * age * age) * min(1, (1 - age) * 3.5),
           up = 0.17 * age * sin(i * 2.4) + 0.1 * age * sin(5 * t + 7 * age);
         pen.at(out, up, 30 * sin(i * 4.1 + 4 * t), size, () =>
           pen.shape(

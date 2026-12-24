@@ -7,6 +7,8 @@ import { eggGLSL, harp, planet } from './magnetar-egg.js';
 import { life } from './magnetar-life.js';
 import { dust, flames, worlds } from './magnetar-mother.js';
 import { crumbs, eggShell, shell, starShell } from './magnetar-shell.js';
+import { brushGLSL, moonGLSL } from './magnetar-touch.js';
+import { Contact, contactGLSL } from './contact.js';
 
 // Look almost along the surface. Field lines start below the crust so
 // foreground loops re-enter the star and those on the far side disappear
@@ -39,6 +41,7 @@ export const magnetar = gradual(function* (models, seed) {
   const system = orbit(w.design);
   w.uniforms.stellar = { value: new T.Vector4(system.side, system.x, system.y, system.tilt) };
   w.uniforms.burst = { value: new T.Vector4() };
+  w.touch = new Contact(models, seed, w.uniforms);
   const { trail, bird, giant, broken } = yield* life(w, system);
   yield;
   backdrop(
@@ -154,16 +157,25 @@ export const magnetar = gradual(function* (models, seed) {
   );
   const loops =
     star +
+    contactGLSL +
+    brushGLSL +
     /* glsl */ `
-  uniform vec4 burst;
+  uniform vec4 burst,grip;
+  uniform float touchNow;
   vec3 coronaPoint(float t,float lane,float f,float reed,float strand,vec3 distortion,float root,float pitchAngle,float amplitude){
+    // Lying down they sink into the fire; they rise from it again.
+    float lie=smoothstep(0.,1.,sat(grip.w*1.4-.4*fract(lane*.618+.31*f)));
     float lit=sin(pi*t);
     vec3 tug=chordAt(t,lane/12.);
-    float r=radius-.12+lit*(.21*strain().x+.29*tug.x+.088*tug.z*sin(4.*pi*t))+lit*(.81+.37*f+.21*reed)*amplitude;
+    float r=radius-.12+lie*(lit*(.21*strain().x+.29*tug.x+.088*tug.z*sin(4.*pi*t))+lit*(.81+.37*f+.21*reed)*amplitude);
     float phi=root+(.079+.172*f+.083*A.y)*cos(pi*t)+.116*lit*sin(7.4*t+lane+.38*swift)
         +lit*(.029*strand+.013*distortion.x+.037*sin(14.1*t+1.16*swift+f*2.7));
     float latitude=pitchAngle+.138*tug.y*lit+.31*cos(pi*t+1.81*f+lane)+.035*distortion.y;
-    return primary()+magnetic(phi,latitude)*r;
+    vec3 at_=primary()+magnetic(phi,latitude)*r;
+    // The bird shoves them aside, and they ring where it has been.
+    vec3 h=touched(at_,touchNow);
+    at_+=magnetic(phi,latitude)*(h.x+h.y)*.8*lit*lie;
+    return parted(at_,lit*lie);
   }
   `;
   sheet(
@@ -191,10 +203,15 @@ export const magnetar = gradual(function* (models, seed) {
     float crest=bell(10.*(t+.21-1.42*fract(.239*swift+.69*lane+.19*f)));
     float charge=.5+.5*cos(11.3*t-1.71*swift+lane+.69*strand);
     paint=ramp(.24+.37*pulse+.21*D.y+.14*charge+.35*crest+.11*inflect.z);
-    alpha=(.068+.252*charge+.28*crest+.17*lightLevel.z)*(.53+.52*pulse+.33*lightBand(band))*(1.-smoothstep(0.,.4,burst.y));
+    alpha=(.068+.252*charge+.28*crest+.17*lightLevel.z)*(.53+.52*pulse+.33*lightBand(band))*smoothstep(0.,.07,grip.w);
+    // What the bird touches takes fire.
+    float near=brushed(path),hot=sat(near*1.4-.1+.2*touched(path,touchNow).z);
+    paint=mix(paint,mix(ember[2],ember[1],hot)*1.25,sat(1.8*hot));
+    // The bird stays in front of the fire that it raises.
+    alpha*=(1.+.15*hot)*(1.-.55*near)*(1.-.95*through_);
   `,
     {
-      code: loops,
+      code: loops + 'uniform vec3 ember[3];',
       order: 1,
       material: additive,
       fragment: 'gl_FragColor=vec4(paint,alpha*bell(3.82*(st.y-.5)));',
@@ -221,15 +238,15 @@ export const magnetar = gradual(function* (models, seed) {
     Math.max(1, system.satellites - 1),
     /* glsl */ `
     float r=idx==0?.124:.071;
-    id+=1.;
-    float a=.12*swift+id*2.41+salt;
-    vec3 body=vec3(stellar.x*(2.53+.73*id+.61*cos(a)+.3*A.w),
-      .07-.9*id+.36*sin(a)+.16*movement.y+.45*stellar.w,.26+.15*B.z);
+    vec3 body=moonAt(id+1.,A.w,B.z);
     p=body+p*r; paint=body;
+    // How near it is to the lines, which light it where they go round it.
+    vec3 from=primary(),span=egg.xyz-from,off=body-from-span*clamp(dot(body-from,span)/dot(span,span),0.,1.);
+    alpha=(1.-smoothstep(.35,1.1,length(off.xy)))*smoothstep(.6,1.,grip.x);
   `,
     {
       material: { side: T.FrontSide },
-      code: star,
+      code: star + moonGLSL + 'uniform vec3 ember[3];uniform vec4 egg,grip;',
       fragmentCode: star,
       fragment: /* glsl */ `
       vec3 v=normalize(cameraPosition-at),n=normalize(at-paint);
@@ -237,12 +254,12 @@ export const magnetar = gradual(function* (models, seed) {
       float sun=sat(dot(n,normalize(primary()-at)));
       float limb=pow(sat(1.-dot(v,n)),3.);
       vec3 c=vec3(.003,.004,.011)*(.54+1.15*h)+dye[1]*sun*sun*(.1+.25*h);
-      c+=dye[2]*limb*sun*(.81+.14*lightLevel.x);
+      c+=dye[2]*limb*sun*(.81+.14*lightLevel.x)+mix(dye[1],dye[2],.4)*limb*alpha*.75;
       gl_FragColor=vec4(c,1.);
     `,
     },
   );
-  harp(w, star);
+  harp(w, star, Math.max(1, system.satellites - 1));
   planet(w, star);
   yield;
   eggShell(w, shell(26, 5, { across: 28, rings: 3, thick: 0.13, wild: 1.3 }), star);

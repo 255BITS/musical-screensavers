@@ -1,4 +1,4 @@
-import { clamp, mix, smooth } from '../random.js';
+import { TAU, clamp, mix, smooth } from '../random.js';
 import { slot, cargo } from './octopus-hold.js';
 
 const { sin, max, min, exp, abs } = Math;
@@ -7,6 +7,10 @@ const ease = (k) => smooth(0, 1, k);
 // What happens, in order. A painted octopus looks at you, leaves its pot, pours
 // itself into it, is a bunch of flowers while the shark goes by, walks off with
 // the pot, and turns into the picture on the next one.
+
+// Ground covered in one round of an arm.
+const PACE = 1.36;
+
 export class Tale {
   constructor(rng, order, still) {
     this.rng = rng;
@@ -26,7 +30,11 @@ export class Tale {
     this.dry = 1;
     this.way = Array.from({ length: 8 }, () => ['free', 'print']);
     this.arm = Array.from({ length: 8 }, () => ({ wait: 0, long: 1 }));
-    this.pots = [null, { x: 0, kind: order[0] }, { x: slot, kind: order[1] }];
+    // Each pot keeps its own wear as it moves down the line.
+    this.pots = [null, { x: 0, kind: order[0], seed: 10 }, { x: slot, kind: order[1], seed: 20 }];
+    this.owed = 0;
+    this.stain = { at: 0, amount: 0, wet: 0 };
+    this.sets = 0;
     this.hops = new Float32Array(cargo.length);
     const start = this.shot();
     this.now = {
@@ -59,7 +67,7 @@ export class Tale {
       stride: 0,
       reach: 0,
       copies: 0,
-      fade: 1,
+      run: 0,
       pulse: 0,
       ex: start[0],
       ey: start[1],
@@ -187,7 +195,7 @@ export class Tale {
       }
       if (age > 0.9) Object.assign(want, { q: 0, flood: 0 });
       want.wide = age < 1 ? 1 : 0;
-      now.copies = clamp((age - 2.4) / 3.4);
+      if (!now.run && !now.copies && age > 1.6) now.copies = 1e-3;
       if (age > 5) {
         want.gx = 0.24 * Math.sign(sin(1.1 * age));
         lid = 1 - (sin(2.3 * age) > 0.985 ? 1 : 0);
@@ -226,6 +234,8 @@ export class Tale {
       const go = smooth(0.7, 1.5, age) * smooth(9.3, 8.5, age);
       at[1] = 2.5 + 0.05 * abs(sin(now.gait));
       at[2] = 0;
+      // It is not lowered: it is dropped.
+      const falling = clamp((age - 9) / 0.34);
       Object.assign(want, {
         squeeze: 1,
         tuck: 0.4,
@@ -235,14 +245,23 @@ export class Tale {
       });
       want.wide = 0.35 + 0.3 * now.pulse;
       now.stride += (go - now.stride) * -Math.expm1(-5 * dt);
-      const rate = still ? 0.7 : 1;
-      now.gait += dt * go * (4.6 + 2.2 * low) * rate;
       this.trip = min(1, (this.trip ?? 0) + (dt * go) / 7.4);
+      // The arms go round by the ground the pot covers, so that they do not slide.
+      const was = now.potX;
       now.potX = home + (slot - 2.95) * this.trip;
+      now.gait += ((now.potX - was) * TAU) / PACE;
       now.tilt = 0.055 * sin(now.gait) * now.stride;
       yaw = 0.35 * smooth(0.5, 2, age);
+      if (falling > 0 && !this.count) this.high ??= now.lift;
+      if (falling === 1 && !this.count) {
+        this.count = 1;
+        this.sets++;
+      }
       // It may only stop where it meant to go.
-      if (age > 9.6) this.enter('ink');
+      if (age > 9.6) {
+        this.high = undefined;
+        this.enter('ink');
+      }
     } else if (act === 'ink') {
       Object.assign(want, { squeeze: 1, tuck: 0.5, gx: 0.28, gy: -0.03, ghost: 0 });
       at[2] = 0;
@@ -259,10 +278,29 @@ export class Tale {
       }
       if (age > 3.3) return this.move(dt);
     }
-    if (act !== 'grand' && now.copies > 0) {
-      now.fade = max(0, now.fade - dt / 1.8);
-      if (!now.fade) now.copies = 0;
-    } else now.fade = 1;
+    // Paint arrives on thrown drops, and leaves by running down the clay.
+    // now.copies counts the seconds since the throw.
+    this.owed = max(0, this.owed - dt);
+    const hid = this.act === 'bloom';
+    if (this.owed && !now.copies && (hid || this.act === 'live' || (this.act === 'peel' && this.age > 3))) {
+      this.owed = 0;
+      this.from = hid ? [now.potX, 2.72, 0.1] : [this.pots[1].x + now.x + 0.1, now.y + 0.1, now.z];
+      now.copies = 1e-3;
+    }
+    if (now.copies > 0) {
+      now.copies = min(30, now.copies + dt);
+      if (now.run > 0 || (this.act !== 'grand' && now.copies > 8)) {
+        // A pool that has not yet soaked away is run into again.
+        const pool = this.stain;
+        if (!now.run && (pool.at !== this.turn || !pool.wet)) Object.assign(pool, { at: this.turn, amount: 0 });
+        now.run = min(1, now.run + dt / 2.8);
+        pool.amount = max(pool.amount, now.run);
+        pool.wet = min(1, pool.wet + dt);
+        if (now.run === 1) now.copies = now.run = last.run = last.copies = 0;
+      }
+    }
+    // It soaks away in a few seconds.
+    if (!now.run) this.stain.wet = max(0, this.stain.wet - dt / 6);
     for (let i = 0; i < cargo.length; i++) this.hops[i] = max(0, this.hops[i] - dt * 2.6);
     // Every arm follows its own clock.
     for (let i = 0; i < 8; i++) {
@@ -284,6 +322,10 @@ export class Tale {
       dusk: 1.5,
     }))
       near(key, want[key], rate);
+    if (this.act === 'carry' && this.high !== undefined) {
+      const k = clamp((this.age - 9) / 0.34);
+      now.lift = this.high * (1 - k * k);
+    }
     // The body leaves and lands at an even pace.
     const pace = (key, long) => (now[key] = clamp(now[key] + (Math.sign(want[key] - now[key]) * dt) / long));
     pace('q', want.q ? 1.15 : 0.7);
@@ -322,6 +364,12 @@ export class Tale {
     this.now.flood = 1;
     this.now.q = Math.max(this.now.q, 0.35);
     this.now.wide = 1;
+  }
+  // Drops of paint thrown at all the other pots, as soon as it is out in the
+  // water, or out of the mouth of the pot it is hiding in. Not for long: a throw
+  // that late would answer nothing.
+  shower() {
+    this.owed = 5;
   }
   squirt(all) {
     this.ink = 0;
@@ -362,7 +410,11 @@ export class Tale {
     this.pots = [
       { x: now.potX, kind: pots[1].kind },
       pots[2],
-      { x: (this.turn + 1) * slot, kind: order[(this.turn + 1) % order.length] },
+      {
+        x: (this.turn + 1) * slot,
+        kind: order[(this.turn + 1) % order.length],
+        seed: 10 * ((this.turn + 2) % 9),
+      },
     ];
     this.trip = 0;
     this.first = false;

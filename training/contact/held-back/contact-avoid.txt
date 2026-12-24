@@ -1,0 +1,4 @@
+models/contact/avoid was trained on pedestrian trajectories published by
+Shao Bo Liu, https://zenodo.org/records/6374768, dedicated to the public
+domain under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+The author asks that users cite the data set.
