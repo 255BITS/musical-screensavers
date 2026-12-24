@@ -102,7 +102,9 @@ class Troupe {
           ? 1 - ease(age / 1.6)
           : +(act === 'hidden');
     out.go = Math.sin(Math.PI * clamp(go * 1.06));
-    out.fresh = act === 'travel' || (act === 'show' && age < 2.6 && this.stop > 0) ? 0 : 1;
+    // One look melts into the other, for the two are not equally bright.
+    out.fresh =
+      act === 'travel' ? 1 - ease(age / 1.1) : act === 'show' && this.stop > 0 ? ease((age - 1.6) / 1) : 1;
     out.cloak =
       act === 'show'
         ? 1 - even((age - (this.stop ? 0.4 : -4)) / turning)

@@ -384,26 +384,35 @@ function comb(c, s, t, a, b, v, f) {
   }
 }
 function flock(c, s, t, a, b, v, f) {
-  const fish = s.name === 'shoal';
   dot(c, 0, 0, 33, '#081327', 0.86);
   ring(c, 0, 0, 33, 33, 0, 0, tau, a, 1.5, 0.42 + 0.4 * f);
   for (let j = 0; j < 15; j++) {
-    const u = j * 2.4 + t * (fish ? 0.43 : 0.25);
+    const u = j * 2.4 + t * 0.25;
     const r = 38 + 6 * (0.5 + 0.5 * cos(j + u)) + 3 * v;
     c.save();
     c.translate(r * cos(u), r * sin(u));
     c.rotate(u);
-    const tint = j % 3 ? a : b;
-    if (fish) {
-      c.beginPath();
-      c.ellipse(0, 0, 2.1, 5, 0, 0, tau);
-      fill(c, tint, 0.74);
-      line(c, [-2.5, -7, 0, -4, 2.5, -7], tint, 1.35, 0.74);
-    } else {
-      const flap = 4 * sin(j + t * 4.6);
-      line(c, [-5, flap, 0, 0, 5, flap], tint, 1.36, 0.72);
-    }
+    const flap = 4 * sin(j + t * 4.6);
+    line(c, [-5, flap, 0, 0, 5, flap], j % 3 ? a : b, 1.36, 0.72);
     c.restore();
+  }
+}
+// Black stone, and veins that grow out over its edge.
+function mycelium(c, s, t, a, b, v, f) {
+  dot(c, 0, 0, 34, '#07070d', 0.92);
+  ring(c, 0, 0, 34, 34, 0, 0, tau, b, 1.3, 0.35 + 0.3 * f);
+  for (let j = 0; j < 7; j++) {
+    const u = (j * tau) / 7 + 0.05 * t,
+      reach = 43 + 5 * sin(j * 2.4 + 0.6 * t) + 5 * v;
+    const at = (r, side) => {
+      const w = u + side + 0.17 * sin(r * 0.11 + j * 1.9);
+      return [r * cos(w), r * sin(w)];
+    };
+    line(c, [...at(4, 0), ...at(13, 0), ...at(22, 0), ...at(31, 0), ...at(reach, 0)], a, 2.6, 0.75);
+    for (const d of [-1, 1]) line(c, [...at(22, 0), ...at(30, 0.16 * d), ...at(reach - 3, 0.3 * d)], b, 1.4, 0.62);
+    // Light on its way out.
+    const k = (0.35 * t + j * 0.37) % 1;
+    dot(c, ...at(6 + (reach - 8) * k, 0), 2.2 + 1.6 * v, '#ffffff', 0.75 * sin(PI * k));
   }
 }
 function pendulum(c, s, t, a, b, v, f, i) {
@@ -465,25 +474,26 @@ function metropolis(c, s, t, a, b, v, f, i) {
   line(c, [12, roof, 12, roof - 14], b, 1.3, 0.58);
   glint(c, 12, roof - 14, 3 + 2 * v, b);
 }
-function terrain(c, s, t, a, b, v, f) {
-  const sun = c.createLinearGradient(0, -43, 0, 38);
-  sun.addColorStop(0, b);
-  sun.addColorStop(0.23, '#441844');
-  sun.addColorStop(0.58, '#1c1032');
-  sun.addColorStop(1, a);
-  dot(c, 0, 0, 37, sun, 0.94);
-  ring(c, 0, 0, 40, 40, 0, -PI - 0.18, 0.18, b, 1.23, 0.69);
-  for (let j = 0; j < 7; j++) {
-    const u = (j + 0.5) / 7;
-    const y = 21 + 24 * u;
+// A wheel of glass in black stone, and the fire below it.
+function nave(c, s, t, a, b, v, f) {
+  dot(c, 0, 0, 43, '#07060c', 0.92);
+  c.save();
+  c.rotate(0.16 * t);
+  for (let i = 0; i < 12; i++) {
+    c.rotate(PI / 6);
     c.beginPath();
-    for (let k = -45; k <= 45; k += 3) {
-      const z = k / 45;
-      const up = (14 + 9 * v) * z * z * (1.1 + 0.44 * sin(0.21 * k + t - u * 2));
-      c.lineTo(k, y - up);
-    }
-    stroke(c, j % 3 ? b : a, 1.63, 0.42 + 0.36 * u + 0.16 * f);
+    c.moveTo(0, 11);
+    c.quadraticCurveTo(7.4, 20, 5.2, 26);
+    c.quadraticCurveTo(3, 32, 0, 35 + 1.6 * v);
+    c.quadraticCurveTo(-3, 32, -5.2, 26);
+    c.quadraticCurveTo(-7.4, 20, 0, 11);
+    fill(c, i % 2 ? a : b, 0.3 + 0.26 * f + 0.12 * cos(t + i * 2.4));
+    stroke(c, i % 2 ? b : a, 1.5, 0.74);
+    dot(c, 0, 39, 1.5 + 0.7 * v, i % 3 ? a : b, 0.8);
   }
+  c.restore();
+  ring(c, 0, 0, 43, 43, 0, 0, 2 * PI, b, 1.7, 0.66);
+  dot(c, 0, 0, 4.6 + 1.8 * v, a, 0.95);
 }
 function stardust(c, s, t, a, b, v, f) {
   dot(c, 0, 0, 30, '#0c0a23', 0.89);
@@ -1162,13 +1172,13 @@ const forms = {
   jewel: bloom,
   pendulum,
   metropolis,
-  terrain,
+  nave,
   woodchuck,
   stardust,
   redshift,
   manta,
   comb,
-  shoal: flock,
+  mycelium,
   murmuration: flock,
   orrery,
   eclipse: shadow,

@@ -34,7 +34,7 @@ async function download(attempt) {
     if (MIDWINTER_FILE !== 'weights-' + hex + '.json') throw Error('Wrong digest');
   }
   const tables = JSON.parse(new TextDecoder().decode(bytes));
-  for (const name of ['models', 'marks', 'quills']) {
+  for (const name of ['models', 'skins', 'marks', 'quills', 'dark']) {
     const group = tables?.[name];
     if (!group || typeof group !== 'object' || !Object.keys(group).length) throw Error('Wrong shape');
   }

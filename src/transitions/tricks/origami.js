@@ -41,6 +41,7 @@ export const origami = {
   name: 'origami',
   proxy: 'folds',
   seconds: 7.8,
+  linger: [[0.86, 0.07, 0.6]],
   calm: true,
   // Two sides of different color, and not so busy that the creases are lost.
   suits: (a, b) => 0.6 - 0.08 * (a[5] + b[5]) + 0.12 * Math.abs(a[4] - b[4]),

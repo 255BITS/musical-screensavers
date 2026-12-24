@@ -83,7 +83,7 @@ export const dyed = /* glsl */ `
   ${light}
   struct Dress{vec3 root,middle_,lip;};
   Dress dressAt(float kind,float coat,float s){
-    if(kind>.5)return Dress(vec3(.012,.05,.36),vec3(.02,.5,.92),vec3(.55,.95,1.));
+    if(kind>.5)return Dress(vec3(.02,.006,.06),vec3(.07,.05,.42),vec3(.5,.4,1.));
     float worn=smoothstep(-.1,.1,coat*1.3-.12-s);
     return Dress(mix(dressA[0],dressB[0],worn),mix(dressA[1],dressB[1],worn),mix(dressA[2],dressB[2],worn));
   }
@@ -146,7 +146,7 @@ export function birds(w) {
       float down=smoothstep(.05,-.55,top);
       vec3 coat=mix(mix(d.root,d.middle_,.88)*1.15,d.lip,.25*smoothstep(.3,.95,turned));
       coat=mix(coat,d.middle_,smoothstep(.6,.7,s)*.6);
-      vec3 breast=mix(d.lip,vec3(.95,.9,.84),guest?.75:.45);
+      vec3 breast=mix(d.lip,vec3(.12,.05,.14),guest?.5:.6);
       vec3 bird=mix(coat,breast,down*smoothstep(.12,.3,s)*smoothstep(.6,.54,s))*mix(seam,1.,.45*down);
       // The throat is a scale of mirrors: dark from here and a blaze from there.
       float throat=smoothstep(.555,.6,s+.02*cos(5.*v))*smoothstep(.735,.72,s)*smoothstep(.1,-.25,top);
@@ -214,13 +214,13 @@ export function birds(w) {
       float gap=smoothstep(.5,.4,abs(x)),shaft=exp(-sq(x*16.));
       if(open>.5&&h<.13*(4.*x*x)*(1.-t*.6))discard;
       vec3 plume=mix(petalColor(d,s*.9+.05,1.-h),d.root,.35*smoothstep(.55,1.,t));
-      if(guest)plume=mix(vec3(.05,.12,.5),vec3(.5,.45,.95),smoothstep(.8,.0,h));
+      if(guest)plume=mix(vec3(.03,.02,.2),vec3(.3,.16,.8),smoothstep(.8,.0,h));
       plume*=(.66+.34*gap)*(1.+.2*shaft)*(.92+.08*sin(one*2.7));
       vec2 r=vec2(t*34.,(1.-h)*13.);
       r.x+=.5*mod(floor(r.y),2.);
       vec2 f=vec2(fract(r.x)-.5,fract(r.y));
       float small=smoothstep(.44,.5,h+.12*sin(r.x*6.28)*.2-.25*t+.1);
-      vec3 tile=(guest?vec3(.03,.3,.62):mix(d.root,d.middle_,.8))*(.82+.26*smoothstep(1.,.55,f.y+2.*f.x*f.x));
+      vec3 tile=(guest?vec3(.03,.05,.3):mix(d.root,d.middle_,.8))*(.82+.26*smoothstep(1.,.55,f.y+2.*f.x*f.x));
       plume=mix(plume,tile,small*.85);
       vec3 base=mix(petal,plume,open);
       vec3 lamp=within(at,who.y,who.z)+aloft(more.w);
@@ -268,7 +268,7 @@ function eyes(w) {
       vec3 right=normalize(cross(vec3(0.,1.,0.),eye)),up=cross(eye,right);
       vec2 o=vec2(dot(n,right),dot(n,up));
       vec3 c=vec3(.006,.005,.008)+vec3(.2,.11,.05)*smoothstep(.55,1.,1.-sat(dot(n,eye)));
-      c+=vec3(1.1)*smoothstep(.3,.2,length(o-vec2(-.3,.42)));
+      c+=warm*.8*smoothstep(.62,.5,length(o))*smoothstep(.3,.42,length(o));
       c+=warm*.5*smoothstep(.2,.1,length(o-vec2(.34,-.34)));
       gl_FragColor=vec4(c,1.);
     `,

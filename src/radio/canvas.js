@@ -34,6 +34,7 @@ function sheet(models, row, stroke) {
   const colors = hues[Math.floor(clamp(0.5 + 0.37 * driver.pose[9] + 0.21 * driver.pose[6], 0, 0.9999) * 4)];
   const data = {
     cache: {},
+    nets: models.nets,
     stroke,
     design: driver.pose.slice(),
     a: fields[0],

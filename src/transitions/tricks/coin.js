@@ -1,7 +1,8 @@
-// Heads or tails. The old picture turns out to be one side of a coin on a table.
+// Heads or tails, in a black room. The old picture turns out to be one side of a
+// worn iron coin on wet stone, among small ones that nobody took back.
 // It is flicked into the air, and what comes down is improbable: it lands on its
 // edge and spins there, so fast that both worlds are seen at once in a globe of
-// glass and gold. Then it tires, wobbles faster and faster like every coin, and
+// glass and iron. Then it tires, wobbles faster and faster like every coin, and
 // snaps flat with the other side up. That is the next world.
 //
 // One unit is the radius of the coin. In its own frame it lies in x and z. The
@@ -14,7 +15,7 @@ import { haze, stage } from './studio.js';
 const half = 0.07, // of its thickness
   field = 0.86, // the radius of the picture on it
   lens = 0.42; // half the height of the view at a distance of one
-const seconds = 8.2;
+const seconds = 10.4;
 const shutter = 10; // how many moments one long exposure holds
 const land = 0.47,
   tire = 0.635,
@@ -168,7 +169,7 @@ function relief(kit, pages) {
   };
 }
 
-// Small change on the table: x, z and how many lie there.
+// Small change on the stone: x, z and how many lie there.
 const piles = [
   [-2.75, -1.25, 5],
   [-3.7, 0.35, 2],
@@ -193,56 +194,25 @@ const placeGLSL = `
   uniform float upside;
   vec3 soft(vec2 uv){return textureLod(haze,clamp(uv,0.,1.),0.).rgb;}
   float box(vec2 p,vec2 b,float w){vec2 d=abs(p)-b;return 1.-smoothstep(-w,w,length(max(d,0.))+min(max(d.x,d.y),0.));}
-  // The room by its directions, always a little out of focus: a tall window with
-  // the blue hour behind it, and a fire. Gold and polish see the same room.
+  // The room by its directions, always out of focus. It is black. Three slits in
+  // a far wall let in the moon, and the iron and the wet stone see the same.
   vec3 room(vec3 d,float w){
     float el=d.y/length(d.xz+1e-4),az=atan(d.x*hand,-d.z);
-    vec3 c=mix(vec3(.05,.021,.016),vec3(.085,.04,.03),ramp(-.02,.02,el))*(1.-.5*ramp(.1,.7,el));
-    c*=1.-.4*box(vec2(az,el+.015),vec2(3.,.006),.008);
-    c+=soft(vec2(.5+.3*sin(az),.6))*.22*ramp(-.3,.4,el);
-    vec2 p=vec2(az+.46,el-.17);
-    float arch=box(p,vec2(.21,.2),.012+w);
-    // Dusk over hills, with a few lit houses, and snow that drifts past.
-    vec3 glow=mix(vec3(.66,.37,.36),vec3(.09,.19,.48),ramp(-.12,.12,p.y)),dusk=glow;
-    for(int i=0;i<2;i++){
-      float k=float(i),hill=-.075-.035*k+.022*sin(az*(9.+7.*k)+1.+2.*k)+.01*sin(az*31.+k);
-      dusk=mix(dusk,mix(vec3(.2,.17,.3),vec3(.05,.06,.13),k),ramp(hill+.012,hill-.008,p.y));
+    vec3 c=vec3(.004,.005,.01)+soft(vec2(.5+.3*sin(az),.6))*.05*ramp(-.3,.4,el);
+    vec3 moon=vec3(.20,.29,.62);
+    for(int i=0;i<3;i++){
+      // Lancets: straight sides and a pointed head.
+      vec2 p=vec2(az+.62-.17*float(i),el-.02);
+      float top=(i==1?.34:.27),x=abs(p.x);
+      float slit=max(x-.032*sqrt(clamp((top-p.y)/.1,0.,1.)),-p.y);
+      c+=moon*(.75*(1.-smoothstep(-.012-w,.012+w,slit))*(.55+.45*ramp(0.,.4,p.y))+.07*exp(-9.*max(slit,0.)));
     }
-    vec2 h=vec2(az*34.,floor((el-.03)*70.)),cell=floor(h);
-    dusk+=vec3(1.3,.75,.25)*step(.8,hash21(cell+3.))*exp(-30.*pow(fract(h.x)-.5,2.))*ramp(.028,.0,abs(p.y+.128));
-    vec2 fl=vec2(az*26.+.5*sin(age*.6+el*9.),el*26.+age*1.1),fc=floor(fl);
-    vec2 fo=fract(fl)-.3-.4*vec2(hash21(fc),hash21(fc+7.));
-    dusk+=vec3(.5,.52,.62)*step(.66,hash21(fc+11.))*(1.-smoothstep(.03,.05+.13*hash21(fc+5.),length(fo)));
-    vec2 bar=abs(fract(vec2(p.x/.14+.5,p.y/.1333+.5))-.5)*vec2(.14,.1333);
-    dusk*=mix(1.,.1,1.-smoothstep(0.,.008+w*.5,min(bar.x,bar.y)-.003));
-    c=mix(c,vec3(.12,.065,.045),box(p,vec2(.232,.222),.008+w));
-    c=mix(c,dusk*1.45,arch);
-    c+=glow*.22*exp(-9.*dot(p,p));
-    // The hearth: an arch of stone, far out of focus, and a fire that is only light.
-    vec2 f=vec2(az-.5,el+.005);
-    float lick=.9+.1*sin(age*5.3)*sin(age*3.1)+.2*pulse.x;
-    float stone=box(f-vec2(0.,.02),vec2(.2,.15),.02+w);
-    c=mix(c,vec3(.10,.06,.045)*(1.+2.2*exp(-34.*dot(f,f))),stone);
-    c=mix(c,vec3(.13,.066,.04),box(f-vec2(0.,.178),vec2(.235,.013),.012+w));
-    float top=.075+.055*sqrt(max(0.,1.-f.x*f.x/.0156));
-    float hole=(1.-smoothstep(-.014-w,.014+w,abs(f.x)-.12))*(1.-smoothstep(-.014-w,.014+w,f.y-top))*ramp(-.1,-.06,f.y);
-    float over=f.y+.055,lift=max(over,0.),rise=noise(vec2(f.x*17.,over*15.-age*1.9));
-    float x=f.x+(rise-.5)*.7*lift;
-    float heat=0.;
-    for(int i=0;i<4;i++){
-      float k=float(i),lean_=x+.066-.044*k+.012*sin(age*(1.7+.4*k)+2.*k);
-      float tall=(.062+.034*sin(k*2.1+.9)+.02*sin(age*(2.9+.7*k)+k*2.))*lick,u=lift/tall;
-      heat+=exp(-lean_*lean_/(.00075*(1.2-.7*min(u,1.))))*exp(-1.1*u*u);
-    }
-    float coals=exp(-f.x*f.x*130.-(over-.004)*(over-.004)*1600.);
-    heat=(1.-exp(-1.2*heat))*ramp(-.05,.035,over)*exp(-9000.*f.x*f.x*f.x*f.x);
-    vec3 fire=vec3(.10,.028,.012)+vec3(1.05,.30,.035)*heat+vec3(.75,.62,.24)*heat*heat*(.35+.65*exp(-lift*14.))+vec3(1.,.42,.09)*coals;
-    c=mix(c,fire*lick,hole);
-    c+=vec3(.85,.27,.06)*lick*(.34*exp(-9.*dot(f,f))+.3*exp(-70.*dot(f,f)));
-    // The lamp overhead, and a paler one behind us.
+    // Smoke, low over the stone, and the glow of something red behind us.
+    c+=moon*.05*noise(vec2(az*3.+age*.1,el*9.-age*.16))*exp(-7.*abs(el-.05));
+    c+=vec3(.42,.035,.02)*.6*smoothstep(.72,.97,dot(d,normalize(vec3(.75*hand,.3,.62))));
+    // The one cold light overhead.
     float l=dot(d,key);
-    c+=vec3(1.,.86,.64)*(1.7*smoothstep(.90,.955,l)+.22*max(l,0.)*max(l,0.));
-    c+=vec3(.5,.55,.7)*.7*smoothstep(.75,.95,dot(d,normalize(vec3(.75*hand,.42,.62))));
+    c+=vec3(.72,.82,1.)*(1.25*smoothstep(.91,.965,l)+.16*max(l,0.)*max(l,0.));
     return c;
   }`;
 
@@ -300,17 +270,15 @@ export const coin = {
         float w=.025+.13*t;
         return (1.-smoothstep(1.-w,1.+w,length(P+d*t-C)))/(1.+.12*t*t);
       }
-      vec3 veneer(vec2 s,float r,float px){
-        // Twenty wedges of walnut, each the mirror image of the next.
-        float a=atan(s.y,s.x)/tau*20.,k=floor(a),f=fract(a);
-        float m=mod(k,2.)<.5?f:1.-f;
-        vec2 g=vec2(r*.9+k,(m-.5)*r*.314);
-        float vein=fbm(vec2(g.x*1.1+3.,g.y*13.+2.*noise(g*vec2(1.3,2.)))),fine=noise(vec2(g.x*5.,g.y*95.));
-        vec3 c=mix(vec3(.095,.045,.026),vec3(.37,.2,.105),ramp(.2,.85,vein))*(.82+.3*fine);
-        c*=.86+.28*ramp(-.3,.3,sin(k*2.4)*.3+.12*cos(k*pi));
-        float seam=abs(f-.5);
-        c*=1.-.5*ramp(.5-(.006+px)/max(r,.1)*2.,.5,seam);
-        return c;
+      // Black stone, cracked, worn and wet in its hollows. w is how wet.
+      vec4 slab(vec2 s,float r,float px){
+        float broad=fbm(s*.9+3.),fine=noise(s*21.)*ramp(.05,.01,px);
+        vec2 bent=s+.5*vec2(noise(s*1.7),noise(s*1.7+9.));
+        float vein=abs(noise(bent*.85+4.)-.5),hair=abs(noise(bent*2.3+17.)-.5);
+        float crack=max(1.-smoothstep(.004,.014+px,vein),.6*(1.-smoothstep(.004,.02+px,hair))*step(.5,broad));
+        vec3 c=mix(vec3(.021,.022,.028),vec3(.075,.074,.082),ramp(.25,.8,broad))*(.7+.5*fine);
+        c=mix(c,vec3(.07,.032,.022),.6*ramp(.62,.8,fbm(s*2.1+40.)));
+        return vec4(c*(1.-.85*crack),ramp(.62,.34,broad)*(1.-crack));
       }
       void main(){
         vec2 p=plane(st);
@@ -319,31 +287,28 @@ export const coin = {
         float t=-eye.y/min(d.y,-1e-4);
         vec3 P=eye+d*t;
         float r=length(P.xz),px=t/(height*max(-d.y,.05))*1.2;
-        const float edge=5.6;
+        const float edge=7.;
         float on=d.y<-1e-4?1.-smoothstep(-px,px,r-edge):0.;
         vec3 away=room(d,.012);
         c=away;
         if(on>0.){
-          vec3 wood=veneer(P.xz,r,px);
-          // A band of ebony with diamonds of pearl between two lines of brass.
+          vec4 stone=slab(P.xz,r,px);
+          vec3 wood=stone.rgb;
+          // Somebody has cut two circles into it, with strokes between their lines.
           float ang=atan(P.z,P.x)/tau;
           for(int i=0;i<2;i++){
-            float R=i==0?1.62:4.9;
-            float band=1.-smoothstep(.1-px,.1+px,abs(r-R));
-            if(band>0.){
-              wood=mix(wood,vec3(.028,.02,.02),band);
-              float n=i==0?40.:112.;
-              vec2 q2=vec2((fract(ang*n)-.5)*tau*R/n,r-R);
-              float dia=abs(q2.x)/.075+abs(q2.y)/.052;
-              float ps=px/.05;
-              wood=mix(wood,mix(vec3(.6,.62,.58),vec3(.7,.5,.6),noise(P.xz*9.)),(1.-smoothstep(1.-ps,1.+ps,dia))*.85);
-            }
-            float brass=1.-smoothstep(.014,.014+px,abs(abs(r-R)-.112));
-            wood=mix(wood,vec3(.78,.52,.2),brass*min(1.,.02/px));
+            float R=i==0?1.62:4.6,n=i==0?36.:96.,wear=ramp(.2,.45,noise(P.xz*2.3+7.));
+            float groove=1.-smoothstep(.012,.02+px,abs(abs(r-R)-.12));
+            float along_=(fract(ang*n)-.5)*tau*R/n,long_=hash21(vec2(floor(ang*n),float(i)))*.13-.04;
+            groove=max(groove,(1.-smoothstep(.009,.016+px,abs(along_)))*step(abs(r-R),.03+long_));
+            wood*=1.-.9*groove*wear;
+            // The far lip of a cut catches the light.
+            float lip_=1.-smoothstep(.006,.012+px,abs(abs(r-R)-.145));
+            wood+=vec3(.05,.06,.085)*lip_*wear;
           }
           float lit=.16+1.15*exp(-.085*dot(P.xz-vec2(-.4*hand,-.3),P.xz-vec2(-.4*hand,-.3)));
           vec3 mood=soft(vec2(.5+.1*P.x,.5));
-          vec3 lampc=vec3(1.,.83,.62),sum=lampc*lit;
+          vec3 lampc=vec3(.74,.84,1.),sum=lampc*lit*1.5;
           vec3 C=seats[${shutter - 1}].xyz,N=turns[${shutter - 1}]*vec3(0.,1.,0.);
           float sh=disc(P+vec3(0.,.001,0.),key,C,N);
           vec3 to=C-P;
@@ -355,7 +320,7 @@ export const coin = {
           float touch=mix(length((P.xz-foot)*vec2(1.,1.)),abs(length(P.xz-C.xz)-1.)*step(1.,length(P.xz-C.xz)),smoothstep(.93,1.,abs(N.y)));
           float ao=.8*exp(-touch*mix(9.,7.,abs(N.y)))*exp(-3.5*max(low,0.));
           sum*=1.-.9*sh;
-          sum+=vec3(.12,.075,.06)+mood*.5;
+          sum+=vec3(.03,.035,.06)+mood*.7;
           for(int i=0;i<4;i++){
             vec3 o=i==0?vec3(${piles[0]}.):i==1?vec3(${piles[1]}.):i==2?vec3(${piles[2]}.):vec3(${piles[3]}.);
             vec2 at=o.xy*vec2(hand,1.);
@@ -368,23 +333,22 @@ export const coin = {
             sum*=1.-.5*exp(-max(l-1.,0.)*7.);
           }
           c=wood*sum*(1.-ao);
-          // The lamp sends a gleam of gold from the coin that runs round the table.
+          // The light sends a pale gleam from the coin that runs round the stone.
           vec3 g=reflect(-key,N);
-          if(g.y<0.)c+=(wood+.05)*vec3(1.5,.98,.42)*disc(P,-g,C,N)*1.5*(1.-fuse);
+          if(g.y<0.)c+=(wood+.03)*vec3(.8,.95,1.3)*disc(P,-g,C,N)*1.5*(1.-fuse);
           // As a globe it gathers a ring of light instead.
           float ring=length(P.xz-C.xz);
-          c+=(wood+.03)*vec3(1.5,1.,.45)*fuse*(.55*exp(-pow((ring-1.12)*5.,2.))+.3*exp(-pow((ring-.42)*6.,2.)))*(.75+.6*pulse.w);
-          // The knock of the coin runs outward through the polish.
+          c+=(wood+.03)*vec3(.7,.85,1.25)*fuse*(.55*exp(-pow((ring-1.12)*5.,2.))+.3*exp(-pow((ring-.42)*6.,2.)))*(.75+.6*pulse.w);
+          // The knock of the coin runs outward through the wet.
           for(int i=0;i<2;i++){
             float s=i==0?jolt.x:jolt.y;
-            c+=(wood+.04)*vec3(1.2,.85,.5)*gauss((ring-1.-3.6*s)*5.)*exp(-3.4*s)*.9;
+            c+=(wood+.03)*vec3(.6,.75,1.1)*gauss((ring-1.-3.6*s)*5.)*exp(-3.4*s)*.9;
           }
-          float F=.045+.75*pow(1.-max(-d.y,0.),5.);
+          float F=(.03+.75*pow(1.-max(-d.y,0.),5.))*mix(.35,1.6,stone.a);
           vec3 m=reflect(d,vec3(0.,1.,0.));
-          c+=room(normalize(m+vec3(0.,.012*(noise(P.xz*3.)-.5),0.)),.035)*F*(1.-.75*ao);
-          // The brass lip.
-          float lip=1.-smoothstep(.03,.03+px,abs(r-edge+.03));
-          c=mix(c,vec3(.6,.4,.16)*(.35+.6*lit),lip*.8);
+          c+=room(normalize(m+vec3(0.,.03*(noise(P.xz*3.)-.5)*(1.-stone.a),0.)),.035)*F*(1.-.75*ao);
+          // The light does not reach the edge.
+          c*=1.-ramp(3.4,edge,r);
           c=mix(away,c,on);
         }
         c/=1.+.35*luma(c);
@@ -418,16 +382,21 @@ export const coin = {
       vec2 tone(vec2 uv,float side){vec4 h=textureLod(relief,uv,0.);return side>0.?h.zw:h.xy;}
       // What lies round the coin, with the table below.
       vec3 all_round(vec3 d,float w){
-        vec3 low=vec3(.2,.095,.045)*(.55+.5*exp(-2.*abs(d.y)))+soft(vec2(.5+.4*d.x,.4))*.3;
+        vec3 low=vec3(.03,.034,.05)*(.55+.5*exp(-2.*abs(d.y)))+soft(vec2(.5+.4*d.x,.4))*.3;
         return mix(low,room(vec3(d.x,max(d.y,.0),d.z),w),ramp(-.08,.03,d.y));
       }
       vec3 metal(vec3 n,vec3 v){
         vec3 r=reflect(-v,n);
         float f=pow(1.-clamp(dot(n,v),0.,1.),5.),day=max(dot(n,key),0.);
-        vec3 g=mix(vec3(1.,.70,.31),vec3(1.,.9,.7),f);
-        return g*(all_round(r,.07)*1.5+.05+.42*day*day+luma(soft(.5+.4*r.xy))*.3);
+        // Old iron, black in its pits, with rust in the hollows and bright where
+        // thumbs have worn it. The small change has lain there longer.
+        vec2 w=vec2(atan(mine.z,mine.x)*3.,length(mine.xz)*7.+mine.y*9.);
+        float pit=noise(w*vec2(3.1,2.3)+5.)*.6+noise(w*7.3)*.4,rust=ramp(.5-.12*plain,.72-.12*plain,fbm(w*.8+salt+3.*plain));
+        vec3 g=mix(vec3(.30,.31,.34),vec3(.8,.85,.95),f)*(.45+.8*ramp(.25,.65,pit));
+        g=mix(g,vec3(.30,.105,.04),.75*rust*(1.-f));
+        return g*(all_round(r,.07+.1*rust)*1.7*(1.-.6*rust)+.05+.75*day*day+luma(soft(.5+.4*r.xy))*.35);
       }
-      // The small change has a flake of six rays on it.
+      // The small change is scratched with a star of six rays.
       float flake(vec2 p){
         float r=length(p),a=abs(mod(atan(p.y,p.x),tau/6.)-tau/12.);
         float x=r*cos(tau/12.-a),y=r*sin(tau/12.-a);
@@ -446,14 +415,14 @@ export const coin = {
         vec3 c;
         if(plain>.5){
           float e=.02,h=flake(f),hx=flake(f+vec2(e,0.)),hy=flake(f+vec2(0.,e));
-          if(inside)n=normalize(fz-(fx*(hx-h)+fy*(hy-h))*.8);
-          c=metal(n,v)*(inside?.62+.3*h:1.);
+          if(inside)n=normalize(fz-(fx*(hx-h)+fy*(hy-h))*.5);
+          c=metal(n,v)*(inside?.7+.12*h:1.);
         }else if(inside){
           vec2 pic=(side>0.?crop.zw:crop.xy)+f/scale;
           vec2 uv=frame(pic);
           float lod=log2(max(${albumSize}.*max(length(dFdx(uv)),length(dFdy(uv))),1e-4));
           vec2 to=fold(uv);
-          // Bright things stand up from the ground, softly, and a wire of gold
+          // Bright things stand up from the ground, softly, and a wire of iron
           // runs where one tone meets another, as thick as that edge is strong.
           vec3 ink=side>0.?willAt(to,lod):wasAt(to,lod);
           vec2 o=.01*.5/aspect;
@@ -461,7 +430,7 @@ export const coin = {
           vec2 g=vec2(x1.x-x0.x,y1.x-y0.x)/.02,wide=vec2(x1.y-x0.y,y1.y-y0.y)/.02,across=g-wide;
           vec2 mid=(x1+x0+y1+y0)*.25;
           float bank=(mid.x-mid.y)/max(length(across),.3);
-          float thick=.0125*ramp(1.4,4.,length(wide)+.16*length(g)),soften=px/scale;
+          float thick=.007*ramp(1.4,4.,length(wide)+.16*length(g)),soften=px/scale;
           float wire=gilt*(1.-smoothstep(thick-soften,thick+soften,abs(bank)))*ramp(.0,.004,thick);
           n=normalize(fz-(fx*g.x+fy*g.y)*.11);
           float day=max(dot(n,key),0.);
@@ -476,7 +445,7 @@ export const coin = {
           }
           // When it has fallen flat, one clean sweep of light crosses it.
           float sweep=gauss((f.x*.8-f.y*.6+1.3-2.4*click)*4.)*gilt;
-          c+=(1.-min(c,1.))*vec3(1.,.86,.6)*sweep*(.1+.75*wire);
+          c+=(1.-min(c,1.))*vec3(.7,.82,1.)*sweep*(.1+.75*wire);
           // It lies a little deeper than the rim.
           c*=1.-.55*gilt*exp(-(${field}-r)*26.);
         }else{
@@ -494,8 +463,8 @@ export const coin = {
           c=metal(n,v);
           if(abs(flat_.y)>.8)c*=.72+.28*ramp(.028,.036,abs(r-.932));
         }
-        // Falling flat, it rings, and the rim lights up.
-        c+=(1.-min(c,1.))*vec3(1.,.8,.45)*exp(-abs(r-.93)*24.)*exp(-click*4.)*.8;
+        // Falling flat, it rings, and the rim glows as struck iron does.
+        c+=(1.-min(c,1.))*vec3(1.,.22,.05)*exp(-abs(r-.93)*24.)*exp(-click*4.)*.8;
         c/=1.+.22*luma(c)*(inside?gilt:1.);
         // The long exposure is bright where the coin stays longest.
         c*=1.+fuse*(1.-plain)*(inside?.22:1.);
@@ -583,11 +552,11 @@ export const coin = {
       const [cx, cy] = middle.slice(2 * late);
       const near = field / (Math.hypot(ax + Math.abs(cx), ay + Math.abs(cy)) + 0.08);
       const log = (v) => Math.log(v / near);
-      let zoom = near * Math.exp(late ? log(1.6) * (1 - glide(0.805, 0.96)) : log(1.75) * glide(-0.03, 0.2));
+      let zoom = near * Math.exp(late ? log(1.6) * (1 - glide(0.79, 0.985)) : log(1.75) * glide(-0.02, 0.3));
       zoom *= 1 + (late ? 0 : 0.16 * glide(0.25, 0.39));
       zoom *= late ? 1 + 0.03 * (1 - glide(0.635, 0.78)) : 1;
-      let high = Math.PI / 2 - 0.62 * glide(0.036, 0.2) - 0.52 * glide(0.24, 0.41) - 0.24 * glide(0.41, 0.52);
-      if (late) high = 0.19 + 0.5 * glide(0.62, 0.75) + (Math.PI / 2 - 0.69) * glide(0.765, 0.94);
+      let high = Math.PI / 2 - 0.62 * glide(0.03, 0.26) - 0.52 * glide(0.24, 0.41) - 0.24 * glide(0.41, 0.52);
+      if (late) high = 0.19 + 0.5 * glide(0.62, 0.75) + (Math.PI / 2 - 0.69) * glide(0.76, 0.96);
       let side = hand * (0.34 * glide(0.04, 0.33) - 0.62 * glide(0.4, 0.76) + 0.28 * glide(0.74, 0.91));
       if (calm) {
         zoom = 1.7;
@@ -617,7 +586,7 @@ export const coin = {
       own.crop.value.set(...middle);
       own.gilt.value = smooth(0.3, 0.85, log(zoom));
       own.gleam.value = calm ? 0 : glide(land - 0.21, land - 0.16) * (1 - glide(land - 0.05, land));
-      own.open.value = calm ? 1 : smooth(0.004, 0.036, q) * (1 - smooth(0.945, 0.99, q));
+      own.open.value = calm ? 1 : smooth(0.004, 0.036, q) * (1 - smooth(0.97, 1, q));
 
       // The long exposure: this moment last, and those before it, further back.
       for (let i = 0; i < shutter; i++) {

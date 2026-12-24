@@ -92,13 +92,13 @@ Follow one note across the cut. In a spiral it moves from blade to blade. In a w
 
 ### Tricks
 
-Every other change of scene in the live show does something to the picture as a whole. Both scenes keep playing to the music until the trick lands on a beat.
+Every other change of scene in the live show does something to the picture as a whole. Coin, Knit, Mosaic and Tablecloth rest for now (`shelved` in the [list](src/transitions/tricks/index.js)); the other eight take turns. Both scenes keep playing to the music until the trick lands on a beat.
 
 | Trick | What happens |
 | --- | --- |
 | Alchemy | The old picture runs through an hourglass as sand. The next one piles up at the bottom. |
 | Anamorph | The picture lies on a table. A silver drum rises out of its middle and pulls it into a smear, and in the curved mirror the smear is the next scene. |
-| Coin | Heads or tails. The picture is one side of a coin, flicked into the air. It spins on its edge until both worlds show at once, then falls with the next one up. |
+| Coin | Heads or tails. The picture is one side of an old iron coin, flicked into the air of a dark room. It spins on its edge until both worlds show at once, then falls with the next one up. |
 | Droste | The old picture holds a copy of itself, which holds the next one, without end. The nest twists into a spiral and you fall in. |
 | Knit | Somebody pulls the loose end. The picture comes undone row by row, and the same yarn knits the next one. |
 | Marble | The picture is the skin of a pond. A glass marble with the next world inside falls in, and the splash spreads that world over the water. |
@@ -145,20 +145,20 @@ The films use a [directed running order](tools/cut.mjs). The live show chooses a
 
 | Collection | Pieces |
 | --- | --- |
-| Ocean | Moon jelly, comb jellies, octopus, cuttlefish, manta ray, drifting jellyfish, seahorses, a shoal of fish and a chambered nautilus |
+| Ocean | Moon jelly, comb jellies, octopus, cuttlefish, manta ray, drifting jellyfish, seahorses and a chambered nautilus |
 | Space and night skies | Solar eclipse, a ship on a planet’s ring, a spiral galaxy, a brass orrery, a planet with grooves in its rings, a black hole, a cinema full of film strips, polar lights and a magnetar |
-| Living landscapes | Hummingbirds at a water lily, a flock at sunset, balloons over the dunes and koi under lily pads |
+| Living landscapes | Hummingbirds at a water lily, a flock at sunset, balloons over the dunes, koi under lily pads and a mycelium that grows over old bones |
 | Instruments and machines | Piano, turntable, swinging pendulums, a wire that throws two shadows, a city across the harbor, Tesla coils and a violin covered in sand |
 | Optical effects | Marbled ink, an eye, a jeweled floor, a glass prism, a stained-glass window, one long silk ribbon, liquid metal, a double helix and a flower that looks back |
-| Moving sculptures | A trefoil knot, a drawing machine, an unfolding dahlia, a lava lamp, a night drive through the hills and soap bubbles with a world in each |
+| Moving sculptures | A trefoil knot, a drawing machine, an unfolding dahlia, a lava lamp, a gothic nave at night and soap bubbles with a world in each |
 
 Twelve newer pieces each hide a surprise:
 
 | Piece | What to watch for |
 | --- | --- |
 | Powers | Eleven worlds, each inside a detail of the one before. The first is inside the last. |
-| Stairs | An impossible stone staircase that always leads up. |
-| Cumulus | Count the sheep. Some of them are clouds. |
+| Freighter | A rusty cargo ship passes a ringed giant and flies into a nebula that a network learned from Hubble pictures. |
+| Fractal | A cathedral folded out of mirrors, its walls painted live by a network that has seen beetles and butterflies. |
 | Solstice | A tree in winter whose reflection stands in summer. |
 | Tessera | Tiles that are animals, in a wall that is an animal. |
 | Lampyris | Fireflies that fall into step with the song, and light up who is hiding in the meadow. |
@@ -166,7 +166,7 @@ Twelve newer pieces each hide a surprise:
 | Zoetrope | Still figures on a spinning drum. A strobe makes them gallop. |
 | Domino | Eight thousand dominoes that paint a picture as they fall. |
 | Umbra | One floating heap of cut stones that throws two different shadows. |
-| Popup | A paper book that unfolds a castle, the sea and the night. |
+| Reliquary | One storm of particles that sets into a skull, a dragon, a hand with a heart. |
 | Loom | A loom that weaves the song, until the cloth comes alive. |
 
 Many of the older pieces have one too. Give these half a minute:
@@ -195,10 +195,10 @@ Many of the older pieces have one too. Give these half a minute:
 | Comb jelly | Watch the waterline. |
 | Octopus | There was no octopus on that pot. |
 | Northern lights | See who paints them. |
-| Night drive | The hills are breathing. |
+| Nave | The floor falls away, and there are more naves behind the glass. |
 | Trefoil | Run with the cats, all the way round. |
 
-Every rotation visits all 56 pieces before any repeats. The [playlist](src/radio/playlist.js) alternates four groups and remembers the last six picks across rotations. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. Use **Y** to move ahead at any time.
+Of the 56 pieces, 41 take turns and fifteen rest (`shelved` in the [catalog](src/radio/catalog.js)). Scenes under the sea come half as often, the five newest a little more often. The [playlist](src/radio/playlist.js) alternates four groups and remembers the last six picks across rotations. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. Use **Y** to move ahead at any time.
 
 ![The near edge of the glowing accretion disk passes in front of the shadow. The lensed far side arcs above it.](previews/accretion.jpg)
 
@@ -444,7 +444,7 @@ The [transition director](src/transitions/direction.js) uses 15 networks. Segue 
 
 ### How a scene is set up
 
-The CPU also evaluates generators. The music collection adds one `setlist` model for the rotation, 56 directors, 22 shared movement fields and four conditional generators. The [spectrum](src/radio/meter.js) tracks peaks and attacks independently in twelve bands. The helix, terrain and harmonograph carry a rolling history of about four seconds. The marbles follow collision physics at 120 Hz with musical impulses from the bumpers.
+The CPU also evaluates generators. The music collection adds one `setlist` model for the rotation, 56 directors, 22 shared movement fields and four conditional generators. The [spectrum](src/radio/meter.js) tracks peaks and attacks independently in twelve bands. The helix and harmonograph carry a rolling history of about four seconds. The marbles follow collision physics at 120 Hz with musical impulses from the bumpers.
 
 For Christmas, [Program](src/program.js) uses `overture` with recent history and music to choose a scene and duration. It avoids immediately repeating an entire sequence of up to 32 scenes when another eligible choice is available. Scene builders take samples for the skyline, terrain, houses, trees, chimneys and camera. On each [crossing](src/railway.js), `express` supplies a shared set of values for paint, cargo, car order, direction, viewpoint and speed. The [train](src/engine.js) reuses the same meshes and integrates wheel travel continuously. The camera and rail hardware share a clock.
 

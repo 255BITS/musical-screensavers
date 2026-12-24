@@ -139,9 +139,9 @@ export const townGLSL = /* glsl */ `
     float r=reach(q)*80.;
     float off=power.x>0.?smoothstep(0.,4.,r-(84.-90.*power.x)):0.;
     if(power.y<0.)return vec2(off,0.);
-    float lit_=smoothstep(-3.-22.*inTown,1.,power.y-r);
+    float lit_=smoothstep(-14.-11.*inTown,1.,power.y-r)*smoothstep(0.,10.,power.y);
     float crest=bell((r-power.y+3.)/5.)+.75*echo*bell((r-power.y+30.)/5.);
-    return vec2(off*(1.-lit_),crest*power.z*(1.-.75*inTown));
+    return vec2(off*(1.-lit_),crest*smoothstep(0.,16.,power.y)*power.z*(1.-.75*inTown));
   }
   // How much of the town's glow is gone.
   float gloom(){return sat(power.x)*(power.y<0.?1.:sat(1.-power.y/90.));}
@@ -269,7 +269,7 @@ const facade = /* glsl */ `
       float k=mid.y/30.;
       vec3 bar=mix(mix(dye[0],dye[2],smoothstep(.1,.62,k)),vec3(1.,.95,.85),.12+.5*smoothstep(.6,1.,k));
       float cap=bell((mid.y-high-1.2)*1.3);
-      float ahead=smoothstep(4.,16.,cameraPosition.z-mid.z)*inTown;
+      float ahead=smoothstep(10.,34.,cameraPosition.z-mid.z)*inTown;
       light=mix(light,light*.35+bar*(on*(1.+.9*k)*(.6+.55*mood)+cap*2.2),ahead);
     }
     // Close by there are rooms behind the glass.
@@ -286,6 +286,8 @@ const facade = /* glsl */ `
       float bar=1.-.8*bell((uv.x-.5)*36.)*step(.4,fract(chance*3.1));
       light*=mix(1.,wallpaper*shade*blind*cill*bar*1.15,close);
     }
+    // What rushes past the car is dark, and the light is always ahead.
+    float past=mix(1.,.12+.88*smoothstep(6.,30.,cameraPosition.z-at.z),inTown);
     // Shops at street level.
     if(rest.y<2.5&&lot.y<1.){
       float bay=floor(s/2.6),k=person(vec2(bay,id*3.7));
@@ -306,6 +308,7 @@ const facade = /* glsl */ `
       light*=.56*(1.-flight.x*step(.5,roleOf.x));
       opening=1.;
     }
+    light*=past;
     float dim=0.;
     if(power.x>0.||power.y>=0.){
       // Whole houses go out, one block after another, or floor by floor.
@@ -317,13 +320,13 @@ const facade = /* glsl */ `
       if(power.w<1.5&&abs(lot.x-hub.x)<5.6&&abs(lot.z-hub.y)<5.){
         float held=sat(power.x*1.7)*(power.y<0.?1.:sat(1.-power.y/40.));
         float climbed=smoothstep(.5,-.5,rest.y-hub.z);
-        vec3 gold=mix(vec3(1.,.72,.36),dye[2],.25)*(.75+.5*mood);
+        vec3 gold=mix(vec3(1.,.16,.03),dye[2],.15)*(.45+.6*mood);
         float brim=bell((rest.y-hub.z)*.55);
-        light=mix(light,gold*(1.05*climbed)+vec3(1.,.93,.8)*1.5*brim*climbed,held);
+        light=mix(light,gold*(1.05*climbed)+vec3(1.,.5,.2)*1.2*brim*climbed,held);
         body*=1.+.8*held*climbed;
       }
       // The new light runs out through the town.
-      vec3 fresh_=mix(dye[2],vec3(1.,.74,.36),.6)*(.45+.8*mood);
+      vec3 fresh_=mix(dye[2],vec3(1.,.3,.08),.6)*(.35+.6*mood);
       light+=fresh_*now.y*.75;
       body+=fresh_*now.y*.035;
     }

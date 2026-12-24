@@ -29,9 +29,9 @@ uniform float hand,dusk;
 // Where on the wall the moon stands, as an angle and a height; how bright it
 // is; and how far a ring of light has run from it.
 uniform vec4 moon;
-vec3 lampTint(){return mix(vec3(1.,.72,.42),dye[1],.45)*(.94+.16*punch.x+.1*mass.x)*(1.-.6*dusk);}
+vec3 lampTint(){return mix(vec3(1.,.42,.16),dye[1],.45)*(.94+.16*punch.x+.1*mass.x)*(1.-.6*dusk);}
 // Unlit plaster, and what a shadow is made of.
-vec3 nightTint(){return mix(vec3(.012,.022,.05),dye[0],.16);}
+vec3 nightTint(){return mix(vec3(.012,.022,.05),dye[0],.11);}
 // The room as something shiny sees it.
 vec3 around(vec3 d){
   vec3 lamp=lampTint();
@@ -49,6 +49,7 @@ uniform float wed;
 // 0 the horses, 1 the birds, 2 both.
 uniform vec4 wheel;
 uniform vec2 lay;
+uniform float hills; // how far the near hills have sunk
 vec3 strip(vec2 q){
   vec3 c=smoothstep(.16,.84,texture2D(shadows,q).rgb);
   if(ring.y>.03){
@@ -116,11 +117,11 @@ vec3 plaster(vec3 hit,float soft){
   vec4 wash_=fieldAt(neuralA,field1,16,vec2(a*2.2,y*.5)+salt);
   float glow=exp(-sq((y-1.9)/2.9))*(.86+.16*wash_.x)*(.3+.7*bell(a*.62));
   vec3 lamp=lampTint();
-  vec3 c=nightTint()*(1.1-.35*high)+lamp*lamp*glow*.74+dye[0]*.15*high*(.8+.3*wash_.y);
+  vec3 c=nightTint()*(1.1-.35*high)+lamp*lamp*glow*.42+dye[0]*.12*high*(.8+.3*wash_.y);
   // The moon is a round hole in the lamp, painted thin.
   vec2 m=vec2(mod(a-moon.x+pi,tau)-pi,0.)*${wall.toFixed(1)}+vec2(0.,y-moon.y);
   float far_=length(m),disc=smoothstep(1.72+soft,1.69-soft,far_);
-  vec3 pale=mix(mix(vec3(1.,.93,.8),lamp,.22),vec3(.93,.96,1.),.7*dusk);
+  vec3 pale=mix(mix(vec3(1.,.4,.2),lamp,.3),vec3(.75,.5,1.),.7*dusk);
   c+=pale*moon.z*(.26*exp(-1.9*max(0.,far_-1.7))+.07*exp(-.45*far_));
   if(disc>0.){
     // Round seas, and a few bright craters with rays.
@@ -133,7 +134,7 @@ vec3 plaster(vec3 hit,float soft){
       q=vec2(cos(k*1.3+1.),sin(k*1.3+1.))*(1.4-.2*float(i));
       pits+=bell(length(m-q)*14.)*.8+.22*bell(length(m-q)*4.);
     }
-    vec3 rock=mix(vec3(1.,.97,.9),vec3(.66,.63,.66),seas*.75)*(.93+.14*rough)+.12*pits;
+    vec3 rock=mix(vec3(1.,.9,.8),vec3(.4,.3,.36),seas*.8)*(.93+.14*rough)+.12*pits;
     c=mix(c,pale*moon.z*rock*(1.04-.2*smoothstep(1.05,1.7,far_)),disc);
   }
   c+=pale*.55*moon.w*(1.-moon.w)*4.*bell((far_-1.7-7.*moon.w)*1.6);
@@ -154,13 +155,14 @@ vec3 plaster(vec3 hit,float soft){
   float real=atan(hit.z,hit.x),d=y-ridge(real);
   vec2 seen=vec2(real,y);
   if(soft==0.&&(wheel.x>0.||lay.x>0.))seen=curled(real,y);
-  float dark=max(soft>0.?0.:shades(seen.x,seen.y),smoothstep(.02+soft*.3,-.02-soft*.3,d+1.2*wheel.x));
+  float dark=max(soft>0.?0.:shades(seen.x,seen.y),smoothstep(.02+soft*.3,-.02-soft*.3,d+1.2*hills));
   // Below the ridge the lamp shines on the fields, and on a nearer hill.
   vec3 night=nightTint()*.8+lamp*lamp*.03;
   float field=smoothstep(.1,-1.5,d)*(.4+.6*bell(a*.8));
   night+=lamp*lamp*.2*field;
   night=mix(night,nightTint()*.6+lamp*lamp*.07*field,smoothstep(.03+soft,-.03-soft,y-.95-.22*sin(a*3.1-salt)-.08*sin(a*6.7+salt)-.75*grove(a*9.,5.)));
-  c=mix(c,night,dark*mix(.9,.8,smoothstep(2.,6.,y))*(1.-.6*soft));
+  // Before the moon the shadows are thinner, or it would flicker as they pass.
+  c=mix(c,night,dark*(1.-.5*disc)*mix(.9,.8,smoothstep(2.,6.,y))*(1.-.6*soft));
   for(int i=0;i<${pairs};i++){
     vec3 q=torches[i].xyz-hit;
     c+=vec3(1.,.66,.34)*torches[i].w*.62*exp(-dot(q,q)*.09)*(1.-.75*dark);

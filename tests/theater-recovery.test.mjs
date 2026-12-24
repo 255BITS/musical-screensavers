@@ -27,13 +27,14 @@ const stubs = {
     export class Pipeline {
       constructor() {
         Object.assign(this, { source: held(), last: held(), front: held(), mips: [], cut: held(),
-          filter: held(), end: held(), pass: { geometry: held() },
+          none: held(), melts: held(), filter: held(), end: held(), pass: { geometry: held() },
           crossing: { map: held(), scene: { traverse() {} } },
           tricks: { ready: () => false, prime: async () => {}, dispose() {} } });
       }
       resize() {}
       prime() {}
       hold() {}
+      forget() {}
       upload(world) { world.use('upload'); }
       *uploads(world) { world.use('upload'); }
       *rehearse() {}

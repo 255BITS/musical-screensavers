@@ -115,7 +115,8 @@ export function shadowPlay(w, far, omen, calm) {
   const burst = (tale) => {
     catchAll();
     act = next = begin(tale);
-    change = { how: 'burst', at: clock, long: calm ? 1.1 : 0.7, way: acts++ % 2 ? -1 : 1 };
+    w.melt(0.9);
+    change = { how: 'burst', at: clock, long: 1.4, way: acts++ % 2 ? -1 : 1 };
     if (tale === beast) {
       act.began = clock - 4.8;
       act.came.fire = clock;
@@ -218,10 +219,13 @@ export function shadowPlay(w, far, omen, calm) {
     let q = 1;
     if (change) {
       q = clamp((t - change.at) / change.long);
-      if (q >= 0.5) act = next;
+      if (q >= 0.5 && act !== next) {
+        act = next;
+        w.melt(0.9);
+      }
     }
     const open = act.tale === beast && (q > 0.45 || change?.how === 'burst');
-    play.broad += (+open - play.broad) * -Math.expm1(-dt * (open && change?.how === 'burst' ? 8 : 1.7));
+    play.broad += (+open - play.broad) * -Math.expm1(-dt * (open && change?.how === 'burst' ? 3 : 1.7));
     // The outlines move with every frame. The shards may follow at half the rate.
     const aim = (q >= 0.5 || !change) && (t < aimed || t - aimed > 0.024);
     cut(act, t, aim);
@@ -256,7 +260,7 @@ export function shadowPlay(w, far, omen, calm) {
       if (change) {
         const late = turning ? s.rank : clamp(0.62 * (0.5 - 0.42 * s.y) + 0.38 * s.rank);
         const k = clamp((turning ? (q - 0.36) / 0.28 : q) * (1 + lag) - lag * late);
-        e = bursting ? 1 - (1 - k) ** 3 : smooth(0, 1, k);
+        e = bursting ? smooth(0, 1, k) : smooth(0, 1, k);
         // On the stroke they are wings at once, and stones only when they land.
         loose = bursting
           ? 1 - smooth(0.55, 1, k)

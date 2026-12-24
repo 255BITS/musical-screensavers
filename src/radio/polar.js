@@ -11,14 +11,14 @@ import { curtain, foxes } from './polar-light.js';
 import { FoxFires } from './polar-tale.js';
 
 const nights = [
-  [0x2059cb, 0x0ae39b, 0xc167f7],
-  [0x2c28ad, 0x22edce, 0xfb60ac],
-  [0x490fa4, 0x4bdd8d, 0x6089ff],
-  [0x4c3897, 0x18d8ee, 0xf54ad5],
+  [0x2059cb, 0x0ae39b, 0xb3123c],
+  [0x2c28ad, 0x22edce, 0xd01440],
+  [0x490fa4, 0x4bdd8d, 0x8a1b52],
+  [0x4c3897, 0x18d8ee, 0xa8143f],
 ];
 
 export const polar = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'polar', { bloom: 0.15, exposure: 1.04 });
+  const w = studio(models, seed, 'polar', { bloom: 0.15, exposure: 0.86 });
   const { uniforms: u, rng } = w;
   w.palette(...nights);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -57,7 +57,7 @@ export const polar = gradual(function* (models, seed) {
   const pose = () => {
     older.set(newer);
     tale.small.write(newer, 0);
-    if (tale.now.there > 0) tale.big.write(newer.subarray(row), 0);
+    if (tale.now.weave > 0) tale.big.write(newer.subarray(row), 0);
   };
   pose();
   pose();
@@ -94,6 +94,10 @@ export const polar = gradual(function* (models, seed) {
     u.sheen.value.set(mean.r, mean.g, mean.b, s.sheen * (0.8 + 0.3 * w.meter.lightLevel[0]));
     u.home.value = s.home;
     u.foxAt.value.set(small.x, small.hop, small.z);
+    if (tale.recast) {
+      tale.recast = false;
+      w.melt(1.4);
+    }
     u.weave.value.set(s.weave, s.left, sky.spread, tale.held * 30);
     u.lids.value = s.lids;
     const near = 4 * (links - 1);

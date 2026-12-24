@@ -339,7 +339,7 @@ export function seal(c, score, t, bass, high, a, b, points, script, weight = 1) 
 }
 
 // The stamps share a 64-unit drawing area. Ring, jellyfish, octopus,
-// manta, shoal, record, dahlia, keys and silks use their family drawing
+// manta, mycelium, record, dahlia, keys and silks use their family drawing
 // above. These scenes have a signature silhouette of their own.
 function ellipse(c, x, y, w, h, ink, r = 1.7, alpha = 1, turn = 0) {
   c.beginPath();
@@ -673,17 +673,19 @@ const stamps = {
       for (let j = -3; j <= 3; j++) dot(c, side * 13 * cos(1.1 * j + t), j * 10, 1.85, a);
     }
   },
-  terrain(c, t, p, h, a, b) {
-    for (let i = 0; i < 6; i++) {
+  nave(c, t, p, h, a, b) {
+    c.rotate(t * 0.12);
+    for (let i = 0; i < 8; i++) {
+      c.rotate(tau / 8);
       c.beginPath();
-      for (let j = -8; j <= 8; j++) {
-        const x = j / 8;
-        const ridge = 17 + 8 * cos(t + x * 6 + i * 0.56);
-        const y = i * 4.5 - 2 - ridge * (1 - Math.abs(x));
-        c.lineTo(x * (21 + i * 1.95), y);
-      }
+      c.moveTo(-5.5, 11);
+      c.quadraticCurveTo(-5.5, 20, 0, 25 + h);
+      c.quadraticCurveTo(5.5, 20, 5.5, 11);
+      c.closePath();
       stroke(c, i % 2 ? b : a, 1.6);
     }
+    ellipse(c, 0, 0, 27.5, 27.5, b);
+    dot(c, 0, 0, 5 * p, a);
   },
   agate(c, t, p, h, a, b) {
     c.rotate(t * 0.2);

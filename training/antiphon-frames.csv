@@ -44,7 +44,7 @@ WebGL,overtones,rings,17.571706,0.699993
 WebGL,overtones,shoal,18.819138,0.955383
 WebGL,overtones,silks,22.209038,1.774139
 WebGL,overtones,stardust,17.684402,2.261345
-WebGL,overtones,terrain,20.885957,2.551500
+WebGL,overtones,nave,20.885957,2.551500
 WebGL,overtones,tesla,17.578608,2.069917
 WebGL,overtones,trefoil,14.471118,1.322683
 WebGL,overtones,turntable,13.024060,0.510385
@@ -97,7 +97,7 @@ WebGL,gravity,rings,12.816717,0.991991
 WebGL,gravity,shoal,18.252464,1.705979
 WebGL,gravity,silks,17.176044,1.654722
 WebGL,gravity,stardust,16.370960,0.832154
-WebGL,gravity,terrain,19.887418,3.220644
+WebGL,gravity,nave,19.887418,3.220644
 WebGL,gravity,tesla,15.787098,1.882566
 WebGL,gravity,trefoil,14.283849,1.301966
 WebGL,gravity,turntable,13.416968,0.544522
@@ -150,7 +150,7 @@ WebGL,lightwriting,rings,13.913984,2.010861
 WebGL,lightwriting,shoal,17.948916,0.758226
 WebGL,lightwriting,silks,12.295742,0.659254
 WebGL,lightwriting,stardust,20.236013,2.509100
-WebGL,lightwriting,terrain,22.997053,2.566452
+WebGL,lightwriting,nave,22.997053,2.566452
 WebGL,lightwriting,tesla,16.796284,2.067990
 WebGL,lightwriting,trefoil,13.906780,1.404917
 WebGL,lightwriting,turntable,13.782766,0.678229
@@ -203,7 +203,7 @@ WebGL,afterimages,rings,18.124502,1.367395
 WebGL,afterimages,shoal,20.687840,1.158819
 WebGL,afterimages,silks,32.230252,3.648928
 WebGL,afterimages,stardust,21.213752,2.614560
-WebGL,afterimages,terrain,23.526639,3.074787
+WebGL,afterimages,nave,23.526639,3.074787
 WebGL,afterimages,tesla,18.836806,1.402853
 WebGL,afterimages,trefoil,13.760304,1.272379
 WebGL,afterimages,turntable,12.502123,0.659305
@@ -256,7 +256,7 @@ WebGL,electric-reef,rings,15.276866,0.663412
 WebGL,electric-reef,shoal,24.076718,0.956965
 WebGL,electric-reef,silks,24.744163,1.508293
 WebGL,electric-reef,stardust,20.009160,3.433765
-WebGL,electric-reef,terrain,25.329885,2.438025
+WebGL,electric-reef,nave,25.329885,2.438025
 WebGL,electric-reef,tesla,21.003490,1.292716
 WebGL,electric-reef,trefoil,12.250843,1.819549
 WebGL,electric-reef,turntable,12.919929,0.575021
@@ -309,7 +309,7 @@ WebGL,crossings,rings,18.044694,1.076342
 WebGL,crossings,shoal,20.205171,0.765001
 WebGL,crossings,silks,30.564011,2.550706
 WebGL,crossings,stardust,21.034575,3.119650
-WebGL,crossings,terrain,23.334525,3.229020
+WebGL,crossings,nave,23.334525,3.229020
 WebGL,crossings,tesla,19.793911,2.264025
 WebGL,crossings,trefoil,17.059122,1.703576
 WebGL,crossings,turntable,13.144341,0.506168
@@ -362,7 +362,7 @@ WebGL,night-drive,rings,17.828100,0.673803
 WebGL,night-drive,shoal,20.652322,0.998204
 WebGL,night-drive,silks,30.915141,3.448524
 WebGL,night-drive,stardust,18.167421,3.044520
-WebGL,night-drive,terrain,22.998184,1.546279
+WebGL,night-drive,nave,22.998184,1.546279
 WebGL,night-drive,tesla,17.889412,1.948642
 WebGL,night-drive,trefoil,12.703197,0.929966
 WebGL,night-drive,turntable,13.467558,0.599616
@@ -415,7 +415,7 @@ Canvas,overtones,rings,5.451853,0.343683
 Canvas,overtones,shoal,6.073210,0.517801
 Canvas,overtones,silks,4.611004,1.056612
 Canvas,overtones,stardust,3.156006,0.538574
-Canvas,overtones,terrain,5.172225,0.907469
+Canvas,overtones,nave,5.172225,0.907469
 Canvas,overtones,tesla,5.797019,1.363859
 Canvas,overtones,trefoil,4.282557,1.153071
 Canvas,overtones,turntable,5.424165,0.368805
@@ -468,7 +468,7 @@ Canvas,gravity,rings,6.225136,0.519919
 Canvas,gravity,shoal,6.539152,0.318148
 Canvas,gravity,silks,4.521410,0.882886
 Canvas,gravity,stardust,3.927600,0.462184
-Canvas,gravity,terrain,5.375454,0.693315
+Canvas,gravity,nave,5.375454,0.693315
 Canvas,gravity,tesla,6.828674,0.847829
 Canvas,gravity,trefoil,4.852076,1.409946
 Canvas,gravity,turntable,6.206162,0.395540
@@ -521,7 +521,7 @@ Canvas,lightwriting,rings,6.581958,0.380616
 Canvas,lightwriting,shoal,6.999688,0.370185
 Canvas,lightwriting,silks,7.476538,0.865026
 Canvas,lightwriting,stardust,4.038534,0.398320
-Canvas,lightwriting,terrain,6.403291,0.867488
+Canvas,lightwriting,nave,6.403291,0.867488
 Canvas,lightwriting,tesla,9.193707,1.391098
 Canvas,lightwriting,trefoil,5.466731,0.914831
 Canvas,lightwriting,turntable,6.854445,0.437358
@@ -574,7 +574,7 @@ Canvas,afterimages,rings,5.445921,0.530391
 Canvas,afterimages,shoal,6.160565,0.349069
 Canvas,afterimages,silks,9.242639,2.142757
 Canvas,afterimages,stardust,3.320605,0.350356
-Canvas,afterimages,terrain,6.322508,0.920941
+Canvas,afterimages,nave,6.322508,0.920941
 Canvas,afterimages,tesla,6.085630,0.988157
 Canvas,afterimages,trefoil,4.251433,1.125377
 Canvas,afterimages,turntable,5.807623,0.326496
@@ -627,7 +627,7 @@ Canvas,electric-reef,rings,5.455489,0.433498
 Canvas,electric-reef,shoal,7.910986,0.437875
 Canvas,electric-reef,silks,5.178893,1.177400
 Canvas,electric-reef,stardust,3.810902,0.559858
-Canvas,electric-reef,terrain,6.980553,0.859531
+Canvas,electric-reef,nave,6.980553,0.859531
 Canvas,electric-reef,tesla,6.438691,1.258849
 Canvas,electric-reef,trefoil,4.853208,0.892085
 Canvas,electric-reef,turntable,6.664301,0.330273
@@ -680,7 +680,7 @@ Canvas,crossings,rings,6.447227,0.533573
 Canvas,crossings,shoal,6.456272,0.326256
 Canvas,crossings,silks,11.310979,2.782395
 Canvas,crossings,stardust,3.951506,0.455531
-Canvas,crossings,terrain,5.954538,1.170496
+Canvas,crossings,nave,5.954538,1.170496
 Canvas,crossings,tesla,7.516693,1.184107
 Canvas,crossings,trefoil,4.932196,0.913418
 Canvas,crossings,turntable,6.056978,0.523929
@@ -733,7 +733,7 @@ Canvas,night-drive,rings,7.151623,0.433667
 Canvas,night-drive,shoal,6.518932,0.389157
 Canvas,night-drive,silks,9.963039,3.559319
 Canvas,night-drive,stardust,4.239144,0.580235
-Canvas,night-drive,terrain,6.030548,1.410931
+Canvas,night-drive,nave,6.030548,1.410931
 Canvas,night-drive,tesla,7.352433,1.208603
 Canvas,night-drive,trefoil,5.439608,1.002244
 Canvas,night-drive,turntable,6.573547,0.633731

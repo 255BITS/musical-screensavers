@@ -6,12 +6,12 @@ import { models } from './load.mjs';
 import { Wave, armOf, reach, strands } from '../src/radio/pendulum-wave.js';
 import { random } from '../src/random.js';
 import { silence } from '../src/audio.js';
-import { patience, stay } from '../src/radio/playlist.js';
+import { Playlist, patience, stay } from '../src/radio/playlist.js';
 import { infer } from '../src/particle.js';
 import { programFor } from '../src/program.js';
 import { music } from '../src/holidays/calendar.js';
 import { Movement, musicalPose } from '../src/holidays/direction.js';
-import { pieces, names, families, fields, radioModels } from '../src/radio/catalog.js';
+import { pieces, names, families, fields, newest, radioModels, rotation, share, shelved, undersea } from '../src/radio/catalog.js';
 import { shows } from '../src/radio/index.js';
 import { sketches, coilEcho } from '../src/radio/sketches.js';
 import { Spectrum } from '../src/radio/meter.js';
@@ -35,12 +35,10 @@ import {
   visitors,
   pursuit,
   procession,
-  valley,
   tracery,
   concourse,
   roost,
   squadron,
-  shoaling,
   livery,
   winding,
   loom,
@@ -90,20 +88,23 @@ test('deferred networks decode once on first access, and keep their full context
   assert.throws(() => infer({ unloaded: '' }).nets.unloaded);
 });
 
-test('brief launches also give every piece a chance to open', () => {
+test('brief launches also give every piece that is not shelved a chance to open', () => {
   const count = 4096;
-  const hits = new Map(names.map((n) => [n, 0]));
+  const hits = new Map(rotation.map((n) => [n, 0]));
   for (let seed = 1; seed <= count; seed++) {
     const name = list(Math.imul(4201333, seed)).current.name;
     hits.set(name, hits.get(name) + 1);
   }
   for (const [name, total] of hits) {
-    const share = total / count;
-    assert.ok(share > 0.4 / names.length && share < 1.7 / names.length, name + ' opening share ' + share);
+    // A scene that comes half as often also opens half as often. Families take
+    // turns, so a scene of a small one opens a little more than its share.
+    const fair = share(name) / rotation.reduce((sum, n) => sum + share(n), 0),
+      got = total / count;
+    assert.ok(got > 0.4 * fair && got < 1.9 * fair, name + ' opening share ' + got);
   }
 });
 
-test('five complete shuffled cycles never repeat a family or replay a recent visual', () => {
+test('long shuffled shows never repeat a family or replay a recent visual, and space out the sea', () => {
   const openings = new Set(),
     sequences = new Set();
   for (let i = 0; i < 64; i++) {
@@ -111,17 +112,20 @@ test('five complete shuffled cycles never repeat a family or replay a recent vis
     let t = 0;
     const order = [];
     const seeds = new Set();
-    for (let cycle = 0; cycle < 5; cycle++) {
-      const bag = new Set();
-      for (let k = 0; k < names.length; k++) {
+    const plays = new Map(names.map((name) => [name, 0]));
+    const pass = rotation.reduce((sum, name) => sum + share(name), 0);
+    for (let cycle = 0; cycle < 6; cycle++) {
+      for (let k = 0; k < pass; k++) {
         const row = playlist.current;
+        if (undersea.includes(row.name))
+          assert.ok(!order.slice(-3).some((name) => undersea.includes(name)), 'the sea came back too soon');
         assert.ok(!order.slice(-6).includes(row.name), row.name + ' repeated too soon');
         assert.notEqual(pieces[row.name][0], pieces[order.at(-1)]?.[0]);
         assert.ok(row.length >= stay[0] && row.length <= stay[1]);
         assert.ok(row.fade >= 2.28 && row.fade <= 3.16);
         assert.ok(!seeds.has(row.seed));
         seeds.add(row.seed);
-        bag.add(row.name);
+        plays.set(row.name, plays.get(row.name) + 1);
         order.push(row.name);
         assert.equal(playlist.entries.length, 1);
         t += row.length - row.elapsed - 4;
@@ -142,13 +146,52 @@ test('five complete shuffled cycles never repeat a family or replay a recent vis
         assert.equal(playlist.outgoing, null);
         assert.equal(playlist.blend, 0);
       }
-      assert.equal(bag.size, names.length);
+    }
+    // Six passes: everybody is in every one of them, the sea in every other.
+    // A turn at either end may fall into the neighboring pass, and a share that
+    // is not whole after six passes may round either way.
+    for (const [name, count] of plays) {
+      if (shelved.includes(name)) assert.equal(count, 0, name + ' is shelved');
+      else assert.ok(Math.abs(count - 6 * share(name)) <= ((6 * share(name)) % 1 ? 2 : 1), name + ' came ' + count + ' times');
     }
     openings.add(order[0]);
     sequences.add(order.join(','));
   }
   assert.ok(openings.size >= 23);
   assert.equal(sequences.size, 64);
+});
+
+test('a shelved scene can still be asked for by name, and new names need no scene yet', () => {
+  assert.equal(shelved.length + rotation.length, names.length);
+  for (const name of [...shelved, ...undersea]) assert.ok(names.includes(name), name);
+  for (const name of shelved) {
+    const p = new Playlist(7, name, nets.setlist);
+    p.skip();
+    p.advance(80);
+    assert.deepEqual([p.current.name, p.current.length > 0], [name, true]);
+  }
+  for (const name of newest) {
+    assert.equal(share(name), 1.4);
+    if (!names.includes(name)) assert.ok(!rotation.includes(name));
+  }
+});
+
+test('the network, not the shuffle, chooses among the scenes that may come', () => {
+  // The same seed with a network that has learned something else.
+  const follow = (net) => {
+    const p = new Playlist(5150, null, net);
+    const order = [];
+    for (let t = 4; order.length < 30; t += 4) {
+      order.push(p.current.name);
+      p.skip();
+      p.advance(t);
+    }
+    return order;
+  };
+  const order = follow(nets.setlist),
+    other = follow(nets.koi);
+  assert.deepEqual(order, follow(nets.setlist));
+  assert.ok(order.filter((name, i) => name !== other[i]).length > 20);
 });
 
 test('preparation happens once, skips coalesce, and at most two pieces are held', () => {
@@ -218,7 +261,7 @@ test('equally loud music steers the order and all individual performances', () =
     const p = list(9111);
     let t = 0;
     const result = [];
-    for (let i = 0; i < names.length; i++) {
+    for (let i = 0; i < rotation.length; i++) {
       result.push(p.current.name);
       for (let j = 0; j < 8; j++) p.advance(++t, music);
       p.skip();
@@ -229,7 +272,7 @@ test('equally loud music steers the order and all individual performances', () =
   const order1 = order(bass),
     order2 = order(high);
   assert.deepEqual(order1, order(bass));
-  assert.ok(order1.filter((n, i) => n !== order2[i]).length >= names.length / 2);
+  assert.ok(order1.filter((n, i) => n !== order2[i]).length >= rotation.length / 2);
   for (const name of ['setlist', ...names]) {
     const net = nets[name];
     const average = (tone) => {
@@ -457,7 +500,6 @@ test('discrete art direction varies across visits and remains bounded for a full
     tesla: [resonators, ({ order, depth }) => [order, Math.sign(depth)], 4],
     octopus: [visitors, ({ count, side, rings }) => [count, side, rings], 12],
     vitrail: [tracery, ({ petals, twist, tips }) => [petals, twist, tips], 10],
-    terrain: [valley, ({ city, moon, side }) => [city, moon ? side : 0], 5],
     medusa: [procession, ({ duet, side }) => [duet, side], 4],
     helix: [winding, ({ knot, turns }) => [knot, knot ? turns : 0], 13],
     dunes: [caravan, ({ hour, side, two, weave }) => [hour, side, two, weave], 24],
@@ -465,7 +507,6 @@ test('discrete art direction varies across visits and remains bounded for a full
     silks: [loom, ({ fold, wind }) => [fold, fold === 2 ? wind : 0], 4],
     redshift: [concourse, ({ hall, side }) => [hall, side], 6],
     murmuration: [roost, ({ light, flock }) => [light, flock], 9],
-    shoal: [shoaling, ({ course, hand, below }) => [course, hand, course === 1 && below], 8],
     manta: [squadron, ({ formation, above }) => [formation, above], 6],
     cuttle: [livery, ({ partner, pattern, direction }) => [partner, pattern, direction], 12],
   };

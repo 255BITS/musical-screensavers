@@ -1,0 +1,170 @@
+{
+ "name": "mycelium-veins",
+ "recipe": "unified_v21",
+ "format": "PGN9",
+ "count": 1152,
+ "z_dim": 16,
+ "condition_dim": 4,
+ "hidden": 224,
+ "out_dim": 97,
+ "sources": [
+  {
+   "title": "Fungal Network Analysis - Dataset, basidiomycota.zip",
+   "by": "Aguilar-Trigueros, Boddy, Rillig, Fricker",
+   "licence": "CC BY 4.0",
+   "url": "https://doi.org/10.5281/zenodo.5725751",
+   "changes": "veins traced, measured and learned by a network"
+  }
+ ],
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "steps": 6000,
+ "tie": 12.0,
+ "selected": 2500,
+ "validation": [
+  [
+   500,
+   0.6612
+  ],
+  [
+   1000,
+   0.4325
+  ],
+  [
+   1500,
+   0.3932
+  ],
+  [
+   2000,
+   0.3852
+  ],
+  [
+   2500,
+   0.3747
+  ]
+ ],
+ "sealed": {
+  "veins": 1128,
+  "network": [
+   0.2517,
+   0.1548
+  ],
+  "random_walk": [
+   0.4142,
+   0.2512
+  ],
+  "new_shapes": 0.832,
+  "other_photographs": [
+   0.0966,
+   0.0637
+  ],
+  "network_each": {
+   "sets_out": 0.144,
+   "turns_by": 0.188,
+   "straightness": 0.197,
+   "bend": 0.27,
+   "sharpest_bend": 0.362,
+   "wiggle": 0.41,
+   "end_width": 0.136,
+   "middle_width": 0.234,
+   "width_noise": 0.314,
+   "forks": 0.275,
+   "side": 0.215,
+   "widest_fork": 0.389,
+   "early": 0.236,
+   "length": 0.155
+  },
+  "random_walk_each": {
+   "sets_out": 0.13,
+   "turns_by": 0.318,
+   "straightness": 0.399,
+   "bend": 0.9,
+   "sharpest_bend": 0.537,
+   "wiggle": 0.757,
+   "end_width": 0.168,
+   "middle_width": 0.309,
+   "width_noise": 1.123,
+   "forks": 0.275,
+   "side": 0.251,
+   "widest_fork": 0.317,
+   "early": 0.089,
+   "length": 0.227
+  }
+ },
+ "reference": [
+  {
+   "row": 3,
+   "cue": [
+    1,
+    0,
+    0,
+    0.2
+   ],
+   "values": [
+    1.07049,
+    0.73029,
+    0.82072,
+    0.969,
+    0.24184,
+    0.21976,
+    -0.05455,
+    0.47176,
+    0.00718,
+    0.04823,
+    0.03603,
+    0.01257,
+    -0.05147
+   ]
+  },
+  {
+   "row": 700,
+   "cue": [
+    0,
+    1,
+    0,
+    -0.6
+   ],
+   "values": [
+    0.4904,
+    0.3115,
+    0.41428,
+    0.55212,
+    0.9535,
+    0.09582,
+    0.39285,
+    0.96863,
+    -0.00092,
+    -0.01971,
+    0.03166,
+    0.01005,
+    0.43466
+   ]
+  },
+  {
+   "row": 51,
+   "cue": [
+    0,
+    0,
+    1,
+    1.0
+   ],
+   "values": [
+    0.79165,
+    0.68854,
+    0.63116,
+    0.34021,
+    -0.61183,
+    -0.55301,
+    -0.79195,
+    -1.02229,
+    -0.02097,
+    -0.05971,
+    0.00738,
+    0.00974,
+    -0.55522
+   ]
+  }
+ ],
+ "bytes": 151224,
+ "sha256": "c84ab9c46d70b75407f40f97014307c5f4f64020684f9cffd5662995c1692617"
+}

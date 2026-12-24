@@ -152,12 +152,12 @@ function* chameleon() {
     (x, y) => -0.32 * exp(-((toLine(mouth, x, y)[0] / 0.13) ** 2)),
   );
   const coat = new Coat(ground, 5);
-  const teal = ink(0x0f9f8a),
-    lime = ink(0x9ad62c),
-    sun = ink(0xffb51e),
-    coral = ink(0xf2542d),
-    sky = ink(0x27b8e0),
-    cream = ink(0xf3efb4);
+  const teal = ink(0x0a464e),
+    lime = ink(0x2b4210),
+    sun = ink(0x8f430a),
+    coral = ink(0x8a1420),
+    sky = ink(0x2a1468),
+    cream = ink(0x9a916c);
   const tintAt = (x, y) => {
     // Bands that run from the eye, and saddles over the neck.
     const a = Math.atan2(y, x),
@@ -295,11 +295,11 @@ function* owl() {
     },
   );
   const coat = new Coat(ground, 9);
-  const cream = ink(0xf6e3bd),
-    tawny = ink(0xb8682a),
-    bark = ink(0x4a2610),
-    snow = ink(0xfff6e2),
-    ash = ink(0x8c7560);
+  const cream = ink(0x43306a),
+    tawny = ink(0x86172a),
+    bark = ink(0x1a0a18),
+    snow = ink(0x6a6c98),
+    ash = ink(0x352a4a);
   yield* coat.cover([mid - 7, -8.5, mid + 7, 4.3], 14000, (x, y) => {
     const ex = eyes(x),
       dx = x - ex,
@@ -371,7 +371,7 @@ function* owl() {
         { cup: -0.5, curl: -0.5, sharp: 0.2, gloss: 0.4, tint: ink(0x170d08) },
       );
     }
-    // White brows that part above the beak, and the horns.
+    // Pale brows that part above the beak, and the horns.
     for (let k = 0; k < 15; k++) {
       const f = k / 14,
         x = mid + s * (0.22 + 1.9 * f),
@@ -615,7 +615,7 @@ function* dragon() {
 
 // Chameleon, owl and dragon: the iris from the pupil out, and the light around the animal.
 export const eyes = [
-  { iris: [0xffd23d, 0xf0601a, 0x5a1206], sea: [0x0c3a22, 0x3f8f2c, 0xd8ec7a] },
+  { iris: [0xffb02a, 0xc02c0a, 0x340603], sea: [0x010504, 0x06201a, 0x2f5a3a] },
   { iris: [0xffd95a, 0xf28a0c, 0x6a2404], sea: [0x050b22, 0x18305e, 0xf6ead0] },
   { iris: [0xfff06a, 0xff7a12, 0x7a1204], sea: [0x12060c, 0x5a1812, 0xff8a2e] },
 ].map(({ iris, sea }) => ({ iris: iris.map((c) => new T.Color(c)), sea: sea.map((c) => new T.Color(c)) }));

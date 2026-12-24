@@ -7,6 +7,10 @@ import re
 import zipfile
 from pathlib import Path
 
+# The player's folder is served whole.
+ROOT = Path(__file__).resolve().parents[1]
+PLAYER = tuple(sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "src/transport").rglob("*.js")))
+
 FILES = (
     "INSTALL.md",
     "audio/meter.py",
@@ -24,56 +28,15 @@ FILES = (
     "models/faces/faces.bin",
     "models/grafts/grafts.bin",
     "src/refraction.js",
-    "src/transport/press.js",
-    "src/transport/network.js",
-    "src/transport/stamps.js",
-    "src/transport/art.js",
-    "src/transport/ink.js",
-    "src/transport/phrase.js",
-    "src/transport/exposure.js",
-    "src/transport/flight.js",
-    "src/transport/flourishes.js",
-    "src/transport/glass.js",
-    "src/transport/inlay.js",
-    "src/transport/light.js",
-    "src/transport/lightwriting.js",
-    "src/transport/materials.js",
-    "src/transport/nibs.js",
-    "src/transport/inertia.js",
-    "src/transport/links.js",
-    "src/transport/release.js",
-    "src/transport/wake.js",
-    "src/transport/groove.js",
-    "src/transport/pressure.js",
-    "src/transport/quills.js",
-    "src/transport/setting.js",
-    "src/transport/contour.js",
-    "src/transport/vessels.js",
-    "src/transport/seals.js",
-    "src/transport/controls.js",
-    "src/transport/cast/archive.js",
-    "src/transport/cast/casts.js",
-    "src/transport/cast/engine.js",
-    "src/transport/cast/field.js",
-    "src/transport/cast/glsl.js",
-    "src/transport/cast/graft.js",
-    "src/transport/cast/hearths.js",
-    "src/transport/cast/kinetic.js",
-    "src/transport/cast/living.js",
-    "src/transport/cast/nights.js",
-    "src/transport/cast/optics.js",
-    "src/transport/cast/reef.js",
-    "src/transport/cast/sculpture.js",
-    "src/transport/cast/seasons.js",
-    "src/transport/cast/space.js",
-    "src/transport/cast/writing.js",
     "tools/audio-install.py",
     "notices/ParticleGAN-MIT.txt",
+    "notices/dark-scenes.txt",
+    "notices/mycelium.txt",
     "notices/three-MIT.txt",
     "notices/fflate-MIT.txt",
     "notices/lettering.txt",
     "notices/faces.txt",
-)
+) + PLAYER
 
 
 def check_viewer(html):

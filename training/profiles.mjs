@@ -15,15 +15,15 @@ const circular =
     ' '
   );
 const broad =
-  'mirage shoal murmuration dunes keys pendulum metropolis terrain silks railway wishes woodchuck equinox manta polar tesla cumulus solstice lampyris domino loom redshift'.split(
+  'mirage mycelium murmuration dunes keys pendulum metropolis nave silks railway wishes woodchuck equinox manta polar tesla fractal solstice lampyris domino loom redshift'.split(
     ' '
   );
 const flowing =
-  'comb mirage medusa shoal garden murmuration dunes octopus moonbell manta cuttle lava agate silks wishes hearth equinox polar magnetar koi nautilus opal cumulus solstice lampyris vault iris julia bloom terrain stardust pulsar redshift'.split(
+  'comb mirage medusa mycelium garden murmuration dunes octopus moonbell manta cuttle lava agate silks wishes hearth equinox polar magnetar koi nautilus opal fractal solstice lampyris vault iris julia bloom nave stardust pulsar redshift'.split(
     ' '
   );
 const rigid =
-  'orrery rings vitrail keys turntable metropolis marbles harmonograph mosaic helix railway musicbox midnight tesla cymatics powers stairs tessera epicycle zoetrope domino umbra popup loom'.split(
+  'orrery rings vitrail keys turntable metropolis marbles harmonograph mosaic helix railway musicbox midnight tesla cymatics powers freighter tessera epicycle zoetrope domino umbra reliquary loom'.split(
     ' '
   );
 const cards = {};

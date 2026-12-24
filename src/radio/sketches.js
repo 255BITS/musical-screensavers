@@ -20,11 +20,11 @@ import { stardust } from './stardust-paper.js';
 import * as reef from './reef-sketches.js';
 import { octopus } from './octopus-paper.js';
 import { medusa } from './medusa-paper.js';
-import { shoal } from './shoal-paper.js';
+import { mycelium } from './mycelium-paper.js';
 import { train } from './dunes-paper.js';
 import { winding, caravan } from './encounters.js';
 import { silks } from './silks-sketch.js';
-import { terrain } from './terrain-paper.js';
+import { nave } from './nave-paper.js';
 import { TAU, smooth, clamp, mix } from '../random.js';
 
 const { sin, cos, abs, PI } = Math;
@@ -629,7 +629,7 @@ export const sketches = {
   stardust,
   redshift,
   medusa,
-  shoal,
+  mycelium,
   garden,
   murmuration,
   dunes,
@@ -647,5 +647,5 @@ export const sketches = {
     frame.c.restore();
     guest(frame);
   },
-  terrain,
+  nave,
 };

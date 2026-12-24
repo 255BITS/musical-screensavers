@@ -53,7 +53,7 @@ export function studio(models, seed, name, options = {}) {
     spectrum: uniform(motion.resonance),
     lightLevel: uniform(meter.lightLevel),
     lightBands: uniform(meter.lightBands),
-    pluck: uniform(meter.attacks),
+    pluck: uniform(meter.plucks.values),
     swift: uniform(0),
     travel: uniform(0),
     lift: uniform(0),
@@ -86,7 +86,7 @@ export function studio(models, seed, name, options = {}) {
   });
   w.updates.push((_, fraction) => {
     motion.read(fraction);
-    u.glintHit.value.fromArray(meter.response.punch).multiplyScalar(0.058 + 0.21 * w.stroke.spark);
+    u.glintHit.value.fromArray(meter.glints.values).multiplyScalar(0.058 + 0.21 * w.stroke.spark);
     const v = motion.pose;
     const { tideIn, tideOut } = motion.response;
     // A phrase advances through the material. Work from the original

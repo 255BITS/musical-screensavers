@@ -3,7 +3,7 @@ import cards from './scenes.json' with { type: 'json' };
 import { clamp, mix, random, smooth } from '../random.js';
 import { relay } from './relay.js';
 import { Phrase } from '../score.js';
-import { tricks, suits } from './tricks/index.js';
+import { tricks, trickNames, suits } from './tricks/index.js';
 
 export const instruments = [
   'wave',
@@ -248,7 +248,7 @@ export class Crossings {
   // Every other crossing may be a trick. Among those whose shaders are linked,
   // the pair of scenes and the segue model choose one not seen lately.
   trick(source, destination, ready, heroes) {
-    const able = Object.keys(tricks).filter(ready);
+    const able = trickNames.filter(ready);
     if (this.rest < 1 || !able.length) {
       this.rest++;
       return null;
@@ -367,7 +367,8 @@ export class Crossings {
     const phaseTime = mapClock(pass.knots, ease(clamp(elapsed / pass.duration)));
     samplePath(pass, phaseTime, pass.controls);
     pass.age = Math.max(0, elapsed);
-    pass.q = clamp((elapsed - curtain) / (pass.duration - 2 * curtain));
+    // Off gently, and to rest gently: no trick begins or lands with a step.
+    pass.q = ease(clamp((elapsed - curtain) / (pass.duration - 2 * curtain)));
     pass.sound.set([this.level, this.mid, this.treble, this.hit]);
     if (elapsed > 0) {
       // Replay the same particle at the current phase with fresh music.

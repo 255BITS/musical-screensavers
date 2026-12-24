@@ -49,8 +49,7 @@ export function traffic(w) {
     if(id<bridge)p*=1.12;
     p=settle(p,spot,id);
     facing=settle(n,vec4(0.,0.,0.,spot.w),id);
-    paint=mix(dye[int(mod(id,3.))],vec3(hash21(vec2(id,2.))),.5)*mix(.35,.9,hash21(vec2(id,5.)));
-    if(hash21(vec2(id,8.))>.7)paint=vec3(.62,.64,.7);
+    paint=mix(dye[int(mod(id,3.))],vec3(hash21(vec2(id,2.))),.5)*mix(.04,.16,hash21(vec2(id,5.)));
     if(distance(spot.xyz,cameraPosition)<2.6)p=vec3(0.,-50.,0.);
   `,
     {

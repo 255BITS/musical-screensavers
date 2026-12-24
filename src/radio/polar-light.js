@@ -10,7 +10,8 @@ const hairs = { small: 11000, big: 20000 };
 const coat = /* glsl */ `
 // c: 1 on the back, -1 under the belly.
 vec3 fur(int chain,float u,float c,float h){
-  vec3 red=mix(vec3(.5,.115,.02),vec3(.86,.29,.055),h),snow=vec3(.86,.8,.72)*(.8+.3*h),soot=vec3(.022,.017,.02);
+  // Black, with ash in the long hairs.
+  vec3 red=mix(vec3(.012,.012,.018),vec3(.085,.085,.105),h*h),snow=vec3(.13,.125,.13)*(.5+.7*h),soot=vec3(.008,.007,.01);
   if(chain==1){
     vec3 o=mix(red,red*.42,.5*bell((u-.45)*3.)*(.4+h));
     return mix(o,snow*1.1,smoothstep(.7,.79,u+.05*(h-.5)));
@@ -23,7 +24,7 @@ vec3 fur(int chain,float u,float c,float h){
   return mix(o,red*.6,.5*smoothstep(.55,1.,c)*smoothstep(.7,.3,u));
 }
 // Pale where a fox is pale, dark where it is dark.
-float mark(vec3 c){return .3+1.75*dot(c,vec3(.2,.5,.3));}
+float mark(vec3 c){return .3+7.*dot(c,vec3(.2,.5,.3));}
 vec3 shine(vec3 c,vec3 n,vec3 p){
   vec3 v=normalize(cameraPosition-p);
   float rim=pow(1.-sat(dot(n,v)),2.6);
@@ -170,7 +171,7 @@ export function foxes(w) {
         vec3 v=cameraPosition-at,n=normalize(out_);
         bool back=dot(n,v)>0.;
         float streak=noise(vec2(kin.y*13.,kin.x*5.));
-        vec3 c=back?mix(vec3(.62,.17,.035),vec3(.03,.022,.025),smoothstep(.3,.62,kin.x+.2*streak)):mix(vec3(.9,.78,.68),vec3(.32,.13,.1),smoothstep(.75,.1,abs(kin.y))*.75)*(.6+.5*streak);
+        vec3 c=back?mix(vec3(.05,.05,.06),vec3(.012,.011,.015),smoothstep(.3,.62,kin.x+.2*streak)):mix(vec3(.12,.11,.11),vec3(.05,.02,.02),smoothstep(.75,.1,abs(kin.y))*.75)*(.6+.5*streak);
         gl_FragColor=vec4(shine(c,back?n:-n,at),1.);
       `,
       },
@@ -195,14 +196,14 @@ export function foxes(w) {
         code: `${vertex} vec3 orbit(vec2 uv){float a=tau*uv.x,b=pi*(uv.y-.5);return vec3(cos(a)*cos(b),sin(a)*cos(b),sin(b));}`,
         fragmentCode: `${pixel} uniform float lids;`,
         fragment: big
-          ? `${thin} float r=length(kin.xy*vec2(1.7,1.));vec3 c=mix(vec3(1.5,1.15,.5),vec3(.02,.06,.1),smoothstep(.62,.45,r)*(1.-foxInfo[1].z));c=mix(c,vec3(.01,.05,.09),foxInfo[1].z);gl_FragColor=vec4(mix(c,vec3(.02,.07,.12),smoothstep(.66,.8,length(kin.xy)))+vec3(1.4)*smoothstep(.2,.1,length(kin.xy-vec2(.15,.35)))*(1.-foxInfo[1].z),1.);`
+          ? `${thin} float r=length(kin.xy*vec2(3.2,.75));vec3 c=mix(vec3(1.9,.6,.08),vec3(.02,.06,.1),smoothstep(.62,.45,r)*(1.-foxInfo[1].z));c=mix(c,vec3(.01,.05,.09),foxInfo[1].z);gl_FragColor=vec4(mix(c,vec3(.02,.07,.12),smoothstep(.66,.8,length(kin.xy))),1.);`
           : /* glsl */ `
         float r=length(kin.xy*vec2(1.,1.));
-        vec3 iris=mix(vec3(1.1,.55,.08),vec3(.4,.13,.01),smoothstep(.3,.75,r));
-        vec3 c=mix(vec3(.004),iris,smoothstep(.3,.38,length(kin.xy*vec2(1.7,.85))));
+        vec3 iris=mix(vec3(3.2,1.1,.12),vec3(1.5,.22,.01),smoothstep(.2,.75,r));
+        vec3 c=mix(vec3(.004),iris,smoothstep(.26,.34,length(kin.xy*vec2(2.4,.7))));
         c=mix(c,vec3(.012,.008,.01),smoothstep(.62,.74,r));
-        c=mix(c,vec3(.3,.09,.02),step(lids,abs(kin.y)));
-        c+=vec3(1.6)*smoothstep(.24,.14,length(kin.xy-vec2(.2,.4)))*step(.5,lids)+sheen.rgb*sheen.w*.5*smoothstep(.5,.2,length(kin.xy+vec2(.2,.2)));
+        c=mix(c,vec3(.012,.01,.014),step(lids,abs(kin.y)));
+        c+=sheen.rgb*sheen.w*.5*smoothstep(.5,.2,length(kin.xy+vec2(.2,.2)));
         gl_FragColor=vec4(c,1.);
       `,
       },

@@ -143,13 +143,15 @@ export function planet(w, star) {
     /* glsl */ `
     float hot=fract(id*.618),lag=fract(id*.7548);
     bool halo=id<2.;
-    float force=shell.y*(1.-shell.z)+exp(-2.2*shell.w)*step(.001,shell.z);
+    // It breaks open, and the light wells up out of it.
+    float broken=step(.001,shell.z),well=broken*smoothstep(0.,.45,shell.w);
+    float force=mix(shell.y,exp(-2.2*shell.w),well);
     if(force<=.001&&!halo){p=vec3(0.,0.,99.);size=0.;alpha=0.;}
     else if(halo){
       p=egg.xyz;
-      size=egg.w*(id<1.?1.75:3.4)*(1.+.9*exp(-1.8*shell.w)*step(.001,shell.z));
+      size=egg.w*(id<1.?1.75:3.4)*(1.+.9*exp(-1.8*shell.w)*well);
       paint=ember[1];
-      alpha=(id<1.?.34:.12)*(shell.x*shell.x*(.5+.5*mass.x)*(1.-shell.z)+2.2*exp(-1.6*shell.w)*step(.001,shell.z));
+      alpha=(id<1.?.34:.12)*mix(mix(shell.x*shell.x,1.,broken)*(.5+.5*mass.x),2.2*exp(-1.6*shell.w),well);
     }else{
       float a=tau*hot+.25*sin(clock*.7+id);
       vec3 out_=vec3(cos(a),sin(a),.2);

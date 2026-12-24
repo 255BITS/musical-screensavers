@@ -13,7 +13,7 @@ export const pond = { x: 1.7778, y: 1 };
 const rows = 2;
 export const kinds = { drop: 0, comb: 1, needle: 2, whirl: 3 };
 export const styles = { figure: 8, eye: 9 };
-export const paper = { start: 0.5, down: 1.7, soak: 2.7, peel: 4.4, show: 6.3, hung: 7.3 };
+export const paper = { start: 0.1, down: 3.9, soak: 4.4, peel: 6.9, show: 8.8, hung: 10 };
 
 const settle = (t) => (t >= 1 ? 1 : 1 - exp(-5.2 * t) * (1 - t) * (cos(5 * t) + 0.6 * sin(5 * t)));
 
@@ -355,7 +355,7 @@ export class Marbler {
     if (k >= 1) this.enter('draw');
   }
   lift() {
-    if (this.since > paper.peel - 1.7 && !this.lifted) {
+    if (this.since > paper.soak && !this.lifted) {
       // The tray is made ready under the paper, where nobody sees it.
       this.lifted = true;
       this.sheet++;

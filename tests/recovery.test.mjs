@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { backoff, graphics, strikes } from '../src/recovery.js';
 import { Program, menu, programFor } from '../src/program.js';
 import { Playlist } from '../src/radio/playlist.js';
-import { names } from '../src/radio/catalog.js';
+import { rotation } from '../src/radio/catalog.js';
 import { models } from './load.mjs';
 
 test('three failures within a minute, not three in a day', () => {
@@ -282,13 +282,13 @@ test('the gallery drops a current or upcoming piece and plays the rest', () => {
   assert.deepEqual(list.entries, [list.current]);
   const seen = new Set();
   let time = 1;
-  for (let i = 0; i < 3 * names.length; i++) {
+  for (let i = 0; i < 3 * rotation.length; i++) {
     list.skip();
     list.advance((time += 4));
     list.advance((time += 4));
     seen.add(list.current.name);
   }
-  assert.equal(seen.size, names.length - 2);
+  assert.equal(seen.size, rotation.length - 2);
   assert.ok(!seen.has(first) && !seen.has(next));
 });
 

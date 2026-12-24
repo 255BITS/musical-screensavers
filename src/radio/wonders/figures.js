@@ -25,7 +25,7 @@ const paint = /* glsl */ `
 // Ivory, dapple, chestnut, ebony and palomino, each with its own mane (and how
 // much of that is gilt), and saddle cloths in four colors.
 const coats = /* glsl */ `
-  const vec3 hides[5]=vec3[5](vec3(.84,.77,.64),vec3(.36,.4,.47),vec3(.36,.1,.032),vec3(.03,.03,.045),vec3(.74,.42,.15));
+  const vec3 hides[5]=vec3[5](vec3(.34,.3,.3),vec3(.05,.055,.11),vec3(.26,.014,.02),vec3(.018,.016,.03),vec3(.11,.03,.17));
   const vec4 manes[5]=vec4[5](vec4(1.,.64,.24,1.),vec4(.86,.84,.8,0.),vec4(.9,.62,.28,.25),vec4(1.,.64,.24,1.),vec4(.9,.86,.76,0.));
   const int order[${places}]=int[${places}](0,2,1,4,3,0,2,4,1,0,3,2,4);
   flat varying vec3 hide,cloth_;
@@ -136,7 +136,7 @@ const carved_ = /* glsl */ `
       base=mix(base,vec3(.02,.012,.01),smoothstep(.02,.014,eye)*side);
       skin*=1.-smoothstep(.024,.02,eye)*side;
       if(kind==3||lit>.5)base=mix(base,vec3(.5,.36,.2),smoothstep(.027,.023,eye)*smoothstep(.019,.022,eye)*side);
-      base+=vec3(1.4)*smoothstep(.006,.003,length(sight-vec2(.005,.006)))*side;
+      base+=vec3(1.8,.4,.06)*smoothstep(.013,.005,length(sight))*side;
       gilt*=1.-smoothstep(.022,.018,eye)*side;
     #endif
     if(made.w>.5&&body){gilt=own.x>.28?hair:0.;if(own.x<=.28)base=mix(base,dye[2]*.75,hair);
@@ -144,7 +144,7 @@ const carved_ = /* glsl */ `
     if(leaf){
       // White at the shoulder, dyed towards the tip, with a pale shaft.
       float dyed=smoothstep(.15,.95,made.w*.55+made.y*.6);
-      base=mix(vec3(.9,.88,.84),mix(dye[2],vec3(1.),.08)*.85,dyed*(1.-.75*lit));
+      base=mix(vec3(.05,.035,.075),mix(dye[2],vec3(.1,.05,.3),.4)*.4,dyed*(1.-.75*lit));
       base*=1.-.35*smoothstep(.55,1.,abs(made.z))+.2*bell(made.z*9.);
       base*=.94+.1*sin(made.y*70.+abs(made.z)*8.);
       base*=mix(1.,.72+.4*made.y,lit);

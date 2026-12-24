@@ -9,10 +9,10 @@
 import { clamp, mix, smooth, TAU } from '../../random.js';
 import { haze, stage } from './studio.js';
 
-const seconds = 7.4,
+const seconds = 8.8,
   far = 4.6; // from the camera to the pond
 const size = 0.25; // of the marble
-const hit = 0.295;
+const hit = 0.33;
 const points = 19, // of the crown
   spray = 24, // fine drops that fly before the crown stands
   crownLife = 1.62; // seconds that it stands
@@ -461,7 +461,7 @@ export const marble = {
         const k = clamp((q - a) / (b - a));
         return k * k * k * (k * (6 * k - 15) + 10);
       };
-      const down = glide(0.01, 0.24) * (1 - glide(0.7, 0.94));
+      const down = glide(0, 0.31) * (1 - glide(0.68, 0.97));
       const high = Math.PI / 2 - 0.7 * down,
         near = 1 - 0.4 * down;
       const [ch, sh] = [Math.cos(high), Math.sin(high)];

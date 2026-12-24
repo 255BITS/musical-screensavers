@@ -11,7 +11,7 @@ import { stamps } from '../src/transport/stamps.js';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile, rename, unlink } from 'node:fs/promises';
 
-import { emblems, radioModels, responseModels } from '../src/radio/catalog.js';
+import { emblems, painters, radioModels, responseModels } from '../src/radio/catalog.js';
 import { tuning } from '../src/radio/overtones.js';
 import { passageModels } from '../src/transitions/direction.js';
 import { seasonalModels } from '../src/holidays/catalog.js';
@@ -103,6 +103,13 @@ for (const name of [
     scales[name] = info.condition_scale;
   } else files[name] = bytes;
 }
+for (const name of painters) {
+  const bytes = await readFile(`models/${name}.bin`),
+    info = JSON.parse(await readFile(`models/${name}.json`, 'utf8'));
+  if (info.recipe !== 'unified_v21' || createHash('sha256').update(bytes).digest('hex') !== info.sha256)
+    throw Error('Invalid digest for ' + name);
+  files[name] = bytes;
+}
 function checkedGroup(table) {
   const packed = packGroup(table);
   const decode = groupDecoder(packed);
@@ -112,6 +119,17 @@ function checkedGroup(table) {
   return packed;
 }
 const models = checkedGroup(files);
+// Networks that paint pictures in fragment shaders (training/dark).
+const skins = {};
+for (const file of await readdir('models/skins')) {
+  if (!file.endsWith('.skn')) continue;
+  const name = file.slice(0, -4),
+    bytes = await readFile('models/skins/' + file),
+    info = JSON.parse(await readFile('models/skins/' + name + '.json', 'utf8'));
+  if (info.recipe !== 'unified_v21' || createHash('sha256').update(bytes).digest('hex') !== info.sha256)
+    throw Error('Invalid digest for ' + file);
+  skins[name] = bytes.toString('base64');
+}
 const qa = process.argv.includes('--qa');
 const debug = qa || process.argv.includes('--working') || process.argv.includes('--meter');
 // The paired host can load its own self-contained mark module without
@@ -135,12 +153,23 @@ if (!qa)
     delete quillFiles[name];
   }
 const quillTables = checkedGroup(quillFiles);
+// Networks of a single scene in formats of their own, see src/dark.js.
+const dark = {};
+for (const file of (await readdir('models/dark').catch(() => [])).filter((f) => f.endsWith('.bin')).sort()) {
+  const name = file.slice(0, -4),
+    bytes = await readFile('models/dark/' + file),
+    info = JSON.parse(await readFile(`models/dark/${name}.json`, 'utf8'));
+  if (createHash('sha256').update(bytes).digest('hex') !== info.sha256) throw Error('Invalid digest for ' + name);
+  dark[name] = encodePairs(bytes);
+}
 // The player's host installs these in a release. QA carries them inside.
 async function sidecar(path) {
   return JSON.stringify(qa ? (await readFile(path)).toString('base64') : '');
 }
 const result = await build({
   entryPoints: ['src/main.js'],
+  // A shader that another file no longer exports would only show up as a broken picture.
+  logOverride: { 'import-is-undefined': 'error' },
   plugins: [
     {
       name: 'player-marks',
@@ -198,8 +227,10 @@ const result = await build({
   define: {
     MIDWINTER_METER: String(process.argv.includes('--meter')),
     MIDWINTER_WEIGHTS: qa ? JSON.stringify(models) : 'tables.models',
+    MIDWINTER_SKINS: qa ? JSON.stringify(skins) : 'tables.skins',
     MIDWINTER_QUILLS: qa ? JSON.stringify(quillTables) : 'tables.quills',
     MIDWINTER_MARKS: qa ? JSON.stringify(markTables) : 'tables.marks',
+    MIDWINTER_DARK: qa ? JSON.stringify(dark) : 'tables.dark',
     MIDWINTER_QA: String(qa),
     MIDWINTER_ALPHABET: await sidecar('models/letterpress/alphabets.bin'),
     MIDWINTER_FACES: await sidecar('models/faces/faces.bin'),
@@ -213,7 +244,7 @@ if (!debug && (script.includes('window.preview') || script.includes('Midwinter p
   throw Error('Debug code in release viewer');
 // One compiled viewer serves two editions. The installed one reads its
 // tables from a sibling file, the standalone one carries them.
-const tables = JSON.stringify({ models, marks: markTables, quills: quillTables });
+const tables = JSON.stringify({ models, skins, marks: markTables, quills: quillTables, dark });
 const weights = 'weights-' + createHash('sha256').update(tables).digest('hex').slice(0, 16) + '.json';
 let installed = { script, permissions: [digest(script)] },
   standalone;
@@ -250,7 +281,7 @@ if (!qa) {
 }
 const licenses = (
   await Promise.all(
-    ['three-MIT', 'fflate-MIT', 'ParticleGAN-MIT', 'lettering'].map((f) =>
+    ['three-MIT', 'fflate-MIT', 'ParticleGAN-MIT', 'lettering', 'mycelium', 'dark-scenes'].map((f) =>
       readFile('notices/' + f + '.txt', 'utf8')
     )
   )

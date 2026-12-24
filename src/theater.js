@@ -46,18 +46,19 @@ function blame(name, work) {
 
 // Discard the old cast on an edition change, even if the viewer is
 // never closed. Instanced meshes own additional buffers beyond geometry.
-function retire(renderer, program) {
+function retire(renderer, program, release) {
   const resources = new Set();
   for (const row of program.entries) {
     // A calendar rollover may interrupt the next scene's lookahead.
     // Three must keep its material records until shader polling ends.
     if (row.linking) {
-      const release = () => retire(renderer, { entries: [{ world: row.world }] });
-      row.linking.then(release, release);
+      const later = () => retire(renderer, { entries: [{ world: row.world }] }, release);
+      row.linking.then(later, later);
       continue;
     }
     const { world } = row;
     if (!world) continue;
+    release?.(world);
     world.board?.dispose();
     world.atlas?.dispose();
     world.reflection?.dispose();
@@ -84,6 +85,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
   // screen and the targets, a program that serves both is linked only once.
   renderer.outputColorSpace = T.LinearSRGBColorSpace;
   const pipeline = new Pipeline(renderer, mode.lens);
+  const forget = (world) => pipeline.forget(world);
   const conductor = (pipeline.music = new Conduction(models.nets, seed));
   const crossings = new Crossings(models.nets, seed);
   let request = false,
@@ -186,7 +188,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
     displayStart;
   function discard(held) {
     try {
-      retire(renderer, held);
+      retire(renderer, held, forget);
     } catch (error) {
       console.error(error);
     }
@@ -201,6 +203,8 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
     const { source, last, front, field, mips, pass, cut, filter, end, crossing } = pipeline;
     const owned = [source.depthTexture, source, last, front, field, ...mips.flat(), pass.geometry];
     pipeline.tricks.dispose();
+    pipeline.melts.dispose();
+    pipeline.none.dispose();
     owned.push(cut, filter, end, crossing.map, conductor.strip);
     crossing.scene.traverse((o) => owned.push(o.geometry, o.material));
     for (const resource of owned) resource?.dispose();
@@ -357,7 +361,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
   function prepareJanuary(date, entry, blend) {
     if (entry.name !== 'midnight' || entry.days !== 1 || date.getHours() !== 23 || date.getMinutes() < 58) {
       if (january) {
-        retire(renderer, january.program);
+        retire(renderer, january.program, forget);
         january = null;
       }
       januaryFailed = false;
@@ -603,7 +607,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
       crossings.listen(t, music);
       const busy = crossings.sample();
       if (bridge && !busy) {
-        retire(renderer, bridge.program);
+        retire(renderer, bridge.program, forget);
         bridge = null;
       }
       let manual = false;
@@ -635,7 +639,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
             if (MIDWINTER_QA) throw error;
             console.error(error);
           }
-          retire(renderer, program);
+          retire(renderer, program, forget);
         }
         if (MIDWINTER_QA) rendered.clear();
         origin = crossover = t;
@@ -648,7 +652,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
           january = null;
         } else {
           if (january) {
-            retire(renderer, january.program);
+            retire(renderer, january.program, forget);
             january = null;
           }
           program = schedule(edition, seed, only, models.nets, banned);
@@ -690,7 +694,7 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
         // while animation time is deliberately running behind.
         displayStart ??= displayTime;
         if (departing && departing !== program.outgoing) {
-          retire(renderer, { entries: [departing] });
+          retire(renderer, { entries: [departing] }, forget);
           if (MIDWINTER_QA) rendered.clear();
           else if (resolution.next()) fit();
         }

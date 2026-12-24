@@ -15,7 +15,7 @@ import { Cocked } from './cocked.js';
 // rise from them, the label climbs the spindle and opens as the roof of a
 // merry-go-round. Later the horses leave their poles and gallop over hills of
 // vinyl, before the label, which now is the moon. At a peak the tonearm lifts
-// its head and turns out to be a swan.
+// its head and turns out to be a black swan.
 const center = [-1.84, 0.614, 0];
 const act = 19.5;
 const { sin, cos, exp } = Math;
@@ -89,10 +89,10 @@ export const turntable = gradual(function* (models, seed) {
     bloom: 0.115,
   });
   w.palette(
-    [0x1c5fa8, 0xe5422b, 0xffbd44],
-    [0x5a2bb0, 0x08a6bb, 0xfabe44],
-    [0x1f7f86, 0xe0326e, 0xffa552],
-    [0x2c7a4f, 0xe86a2c, 0xffd06a],
+    [0x101a78, 0xc01022, 0xff8a2a],
+    [0x3a0c98, 0x8a0cb8, 0xff7a2a],
+    [0x04484e, 0xb00a44, 0xff7a34],
+    [0x0a4a30, 0xb8300c, 0xffa83a],
   );
   const u = w.uniforms;
   const rng = random(seed ^ 0x1a5e);
@@ -553,7 +553,7 @@ function* herd(w, rng) {
     if(dot(n,v)<0.)n=-n;
     bool black_=mod(floor(serial+.5),2.)<.5;
     // Black vinyl and dyed vinyl by turns, grooves and all.
-    vec3 base=black_?vec3(.03,.032,.045):mix(paint,vec3(1.),.06)*.62;
+    vec3 base=black_?vec3(.03,.032,.045):paint*.5;
     float line=sin(270.*length(body.xy-vec2(-.03,.56)));
     base*=1.+.16*line*smoothstep(.02,.004,fwidth(length(body.xy-vec2(-.03,.56))));
     vec3 gold_=vec3(1.,.62,.2)*.75;
@@ -562,7 +562,7 @@ function* herd(w, rng) {
     // A saddle cloth with a hem, a girth and a bridle.
     float across=1.-abs(body.x+.03)/.15,down=(body.y-.52)/.07;
     float cloth=min(across,down);
-    vec3 silk=black_?paint*.85:vec3(.9,.82,.66)*.7;
+    vec3 silk=black_?paint*.85:vec3(.12,.02,.04);
     base=mix(base,silk,smoothstep(0.,.03,cloth));
     base=mix(base,gold_,smoothstep(.0,.03,cloth)*smoothstep(.2,.17,cloth));
     float strap=max(bell((body.x-.17-.3*(body.y-.6))*70.)*step(.42,body.y),bell((dot(body.xy-vec2(.6,.775),normalize(vec2(.75,-.62))))*75.)*step(.5,body.x));
@@ -571,7 +571,7 @@ function* herd(w, rng) {
     c*=.35+.65*shine.x;
     c+=mix(dye[2],vec3(1.,.8,.5),.5)*pow(1.-sat(dot(n,v)),3.)*(.25*lamps+.5*platter.z);
     // An eye.
-    c=mix(c,vec3(.01),smoothstep(.021,.014,length(body.xy-vec2(.595,.79)))*step(.02,abs(body.z)));
+    c=mix(c,dye[2]*1.6,smoothstep(.016,.006,length(body.xy-vec2(.595,.79)))*step(.02,abs(body.z)));
     gl_FragColor=vec4(c,1.);
   `,
     },
@@ -651,12 +651,12 @@ function roof(w) {
     vec3 c;
     if(flatness>0.){
       float segment=a/tau*16.;
-      vec3 cream=vec3(.95,.82,.6);
-      vec3 cloth=mod(floor(segment),2.)<.5?dye[1]*.9:cream;
+      vec3 cream=vec3(.028,.014,.03);
+      vec3 cloth=mod(floor(segment),2.)<.5?dye[1]*.55:cream;
       float seam=bell((fract(segment+.5)-.5)*26.);
       cloth=mix(cloth,vec3(1.,.62,.2),seam*.8);
       float hem=smoothstep(.9,.91,q);
-      cloth=mix(cloth,mod(floor(segment),2.)<.5?cream:dye[1]*.9,hem);
+      cloth=mix(cloth,mod(floor(segment),2.)<.5?cream:dye[1]*.55,hem);
       cloth=mix(cloth,vec3(1.,.64,.22),max(bell((q-.905)*70.),bell((q-.99)*60.)));
       card=mix(cloth,card,smoothstep(1.27,1.23,radius));
       bool under=v.y<0.&&at.y>1.||dot(vec3(0.,1.,0.),n)<0.&&hem<.5;
@@ -671,7 +671,7 @@ function roof(w) {
       c=card*(.7+.11*hash21(floor(disk*317.)))+vec3(.06)*spec;
       // The moon is the same paper with a lamp behind it.
       float seas=fbm(disk*1.9+salt);
-      vec3 pale=mix(vec3(1.,.9,.68),dye[2],.25)*(1.12-.62*smoothstep(.4,.62,seas))+.16*card;
+      vec3 pale=mix(vec3(1.,.42,.24),dye[2],.25)*(1.12-.62*smoothstep(.4,.62,seas))+.16*card;
       pale*=1.-.38*smoothstep(.5,1.26,radius);
       c=mix(c,pale*.86,smoothstep(.1,.8,night_));
     }
@@ -694,7 +694,7 @@ function roof(w) {
       fragment: `
     float r=length(st-.5)*7.4/1.42;
     if(platter.z<=0.)discard;
-    gl_FragColor=vec4(mix(vec3(1.,.8,.5),dye[1],.35),platter.z*(.22*exp(-1.6*max(0.,r-1.))+.06*exp(-.7*r))*smoothstep(2.6,1.6,r)*step(.99,r));`,
+    gl_FragColor=vec4(mix(vec3(1.,.34,.16),dye[1],.35),platter.z*(.22*exp(-1.6*max(0.,r-1.))+.06*exp(-.7*r))*smoothstep(2.6,1.6,r)*step(.99,r));`,
     },
   );
   // Bulbs: along the hem, up the ribs, round the column.
@@ -707,7 +707,7 @@ function roof(w) {
     if(open<=0.){size=0.;alpha=0.;p=vec3(0.,0.,99.);}
     else{
       float k=id<64.?id/64.:fract((id-64.)/8.),a;
-      float on=.45+.55*step(.5,fract(.5*id+1.7*swift));
+      float on=.72+.28*sin(pi*id+1.9*swift);
       if(id<64.){
         a=k*tau+platter.x;
         p=hub+vec3(spread*roofR*1.015*cos(a),roofY-.02,spread*roofR*1.015*sin(a));
@@ -780,7 +780,7 @@ function tonearm(w) {
   const head = b.bake();
   // A swan has a bill. The cartridge opens into it.
   b.lathe(
-    0xf0702a,
+    0x9a1410,
     0,
     0,
     0,
@@ -796,12 +796,11 @@ function tonearm(w) {
     [RIGHT],
   );
   b.ball(0x15161f, 0, 0.09, 0.06, 0.09, 0.07, 0.09);
-  b.ball(0xf4f0e8, 0, 0.07, -0.27, 0.225, 0.205, 0.35, null, 24);
+  b.ball(0x14121c, 0, 0.07, -0.27, 0.225, 0.205, 0.35, null, 24);
   const bill = b.bake();
   const eyes = [-1, 1].map((s) => {
-    b.ball(0xfff4e0, 0, 0, 0, 0.105, 0.105, 0.105, null, 20);
-    b.ball(0x090a10, 0, 0, 0.05, 0.068, 0.068, 0.068, null, 16);
-    b.ball(lit(0xffffff, 1.6), 0.03, 0.04, 0.105, 0.017, 0.017, 0.017, null, 8);
+    b.ball(0x0c0810, 0, 0, 0, 0.09, 0.09, 0.09, null, 20);
+    b.ball(lit(0xff5a1e, 1.5), 0, 0, 0.055, 0.045, 0.045, 0.045, null, 16);
     const eye = b.bake();
     eye.name = String(s);
     return eye;
@@ -826,13 +825,13 @@ function tonearm(w) {
       fragment: /* glsl */ `
     vec3 n=normalize(facing),v=normalize(cameraPosition-at);
     vec3 r=reflect(-v,n);
-    // Polished steel, or white enamel feathers.
+    // Polished steel, or black enamel feathers.
     vec3 steel=vec3(.5,.53,.6)*(.12+.45*sat(n.y))+studioAt(r,.05)*.85+vec3(1.,.63,.28)*lamps*.12;
     vec2 f=vec2(st.x*12.+.5*mod(floor(along*34.),2.),fract(along*34.));
     float scale=smoothstep(.62,.5,length(vec2(fract(f.x)-.5,f.y*.6)));
-    vec3 white_=vec3(.95,.93,.9)*(.24+.66*sat(dot(n,normalize(vec3(-.5,.85,.42))))+.14*sat(-n.y))*(.72+.28*scale);
-    white_+=mix(dye[1],dye[2],.5)*.25*pow(1.-sat(dot(n,v)),3.);
-    gl_FragColor=vec4(mix(steel,white_,smoothstep(.1,.7,girth)),1.);
+    vec3 black_=vec3(.055,.045,.075)*(.24+.66*sat(dot(n,normalize(vec3(-.5,.85,.42))))+.14*sat(-n.y))*(.72+.28*scale);
+    black_+=mix(dye[1],dye[2],.5)*.7*pow(1.-sat(dot(n,v)),3.);
+    gl_FragColor=vec4(mix(steel,black_,smoothstep(.1,.7,girth)),1.);
   `,
     },
   );
@@ -855,7 +854,7 @@ function tonearm(w) {
     float c=cos(armAngle),s=sin(armAngle);
     p=vec3(4.29+c*v.x+s*v.z,v.y,-2.38-s*v.x+c*v.z);
     if(open<=0.)p=vec3(0.,-9.,0.);
-    paint=mix(vec3(.93,.92,.9),dye[1],.5*smoothstep(.72,1.,q));
+    paint=mix(vec3(.05,.04,.07),dye[1],.7*smoothstep(.6,1.,q));
   `,
     {
       code: discGLSL + 'uniform float armAngle;',
@@ -925,7 +924,7 @@ function tonearm(w) {
     bill.scale.setScalar(Math.max(0.02, s) * 1.15);
     {
       const wink = Math.max(0.08, 1 - exp(-((((since * 0.42) % 1) - 0.5) ** 2) * 900));
-      const size = smooth(0.35, 0.75, swan) * 1.05;
+      const size = smooth(0.35, 0.75, swan) * 0.7;
       eyes.forEach((e, i) => {
         e.visible = size > 0.01;
         e.position.copy(from.set((i ? 1 : -1) * 0.15, 0.13, 0.37).applyQuaternion(head.quaternion)).add(p3);

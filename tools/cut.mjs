@@ -14,14 +14,14 @@ export const galleryClips = [
   ['orrery', 28, 2067704634],
   ['garden', 32, 2067704634],
   ['medusa', 36, 2191386903],
-  ['shoal', 40, 2067704634],
+  ['mycelium', 40, 2067704634],
   ['murmuration', 42, 2717766324],
   ['dunes', 44, 2067704634],
   ['ferro', 48, 2067704634],
   ['helix', 50, 2067704634],
   ['prism', 52, 1086820326],
   ['silks', 54, 2067704634],
-  ['terrain', 58, 2067704634],
+  ['nave', 58, 2067704634],
 ].map(([name, time, seed]) => {
   const fade = [4, 16, 24, 28, 32, 36, 40, 48, 54, 58].includes(time) ? 0.8 : 0.5;
   return { name, seed, in: Math.max(0, time - 0.6 * fade), fade };

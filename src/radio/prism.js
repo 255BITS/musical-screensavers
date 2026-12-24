@@ -91,15 +91,15 @@ export function prism(models, seed) {
       held.theme = f.theme;
     } else held = null;
     const want = held ? smooth(0, 0.7, 1 - until / 5) : 0;
-    tense += (want - tense) * -Math.expm1(-dt * (after < 0.5 ? 26 : held ? 7 : 2.5));
+    tense += (want - tense) * -Math.expm1(-dt * (after < 0.9 ? 1 + 8 * smooth(0, 0.4, after) : held ? 7 : 2.5));
     if (tense < 0.001 && !held) tense = 0;
     // The last two seconds draw the thread down, right up to the stroke, where it snaps.
     const late = held ? clamp(1 - until / 2) ** 1.5 : 0;
-    strain += (late - strain) * -Math.expm1(-dt * (after < 0.5 ? 26 : held ? 14 : 4));
+    strain += (late - strain) * -Math.expm1(-dt * (after < 0.9 ? 1 + 8 * smooth(0, 0.4, after) : held ? 14 : 4));
     if (strain < 0.001 && !held) strain = 0;
     u.pull.value.set(strain, still ? 0 : 1);
     huddle += (Math.max(ebb, still_) - huddle) * -Math.expm1(-4 * dt);
-    burst = smooth(0, 0.12, after) * smooth(5.4, 3, after);
+    burst = smooth(0, 0.7, after) * smooth(5.4, 3, after);
     near += (Math.max(tense, after < 3.6 ? 1 : 0) - near) * -Math.expm1(-(held ? 3 : 1.6) * dt);
     u.surge.value.set(
       tense * (still ? 0.6 : 1),
@@ -130,11 +130,11 @@ export function prism(models, seed) {
     }
     if (!paid || after > 5) return 0;
     const back = smooth(2.6, 5, after),
-      e = 1 - Math.exp(-3.2 * after);
+      e = smooth(0, 1.5, after);
     const x = k < 7 ? 3.1 + 0.62 * k : 6.4;
     thrown[0] = x;
     thrown[1] = k < 7 ? exit[1] + 0.3 + (lane(k, 7) - exit[1]) * 1.3 : 3;
-    const free = 1 - back;
+    const free = smooth(0, 0.35, after) * (1 - back);
     now[0] = mix(now[0], mix(roost[0], thrown[0], e) + 0.25 * after, free);
     now[1] = mix(now[1], mix(roost[1], thrown[1], e) + 0.14 * Math.sin(3 * after + k), free);
     now[2] = mix(now[2], 0.7 * Math.sin(1.9 * k), free);
@@ -167,7 +167,7 @@ export function prism(models, seed) {
       go.normalize();
       go.lerp(new T.Vector3(side * 0.8, 0.36 - 0.75 * strain, 0.36), smooth(0.5, 1, sits)).normalize();
       const f = face[k],
-        ease = -Math.expm1(-dt * (sits > 0.5 ? 9 : 14));
+        ease = -Math.expm1(-dt * (sits > 0.5 || after < 1 ? 6 : 14));
       const swing = f[0] * go.z - f[2] * go.x;
       for (const [i, v] of [go.x, go.y, go.z].entries()) f[i] = mix(f[i], v, ease || (dt ? 0 : 1));
       const n = Math.hypot(...f) || 1;
@@ -182,7 +182,7 @@ export function prism(models, seed) {
       // All in step when they are one.
       const step = near ? play.flap[7] * 0.82 : play.flap[k] + play.phase[k];
       // Sitting, they lift their wings more and more, ready to be loosed.
-      const ready = flung > 0 ? 0 : strain;
+      const ready = strain * (1 - flung);
       const shake = still ? 0 : 0.3 * ready * Math.sin(38 * clock + 2 * k);
       u.beatOf.value[k].set(
         ready > 0 ? Math.PI / 2 - 0.5 + shake : step,

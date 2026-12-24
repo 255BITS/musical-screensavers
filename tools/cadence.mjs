@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { launch } from './browser.mjs';
-import { names } from '../src/radio/catalog.js';
+import { rotation } from '../src/radio/catalog.js';
 import { Playlist } from '../src/radio/playlist.js';
 import { lanes } from '../src/transitions/direction.js';
 import { models } from '../tests/load.mjs';
 
 const width = Number(process.env.WIDTH || 2560);
-const count = Number(process.env.SKIPS || names.length);
+const count = Number(process.env.SKIPS || rotation.length);
 const seed = Number(process.env.SEED || 4106);
 const interval = 2100;
 const holiday = Boolean(process.env.HOLIDAY);

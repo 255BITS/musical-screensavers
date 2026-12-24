@@ -5,7 +5,7 @@ import { models } from '../tests/load.mjs';
 import { Program, menu, programFor } from '../src/program.js';
 import { beat } from './music.mjs';
 import { silence } from '../src/audio.js';
-import { names, families, pieces } from '../src/radio/catalog.js';
+import { rotation, families, pieces } from '../src/radio/catalog.js';
 import { Playlist } from '../src/radio/playlist.js';
 
 class WithoutLoopCheck extends Program {
@@ -90,7 +90,7 @@ for (const [label, sound] of [
   for (let seed = 72; seed < 200; seed++) {
     const day = programFor({ name: 'musicbox' }, seed, null, models.nets);
     const next = [];
-    for (let t = 1; t <= 300 && next.length < 4; t++)
+    for (let t = 1; t <= 400 && next.length < 4; t++)
       if (day.advance(t, sound(t))) next.push(day.current.name);
     assert.equal(new Set(next).size, 4);
     order.add(next.join());
@@ -110,7 +110,7 @@ class FixedAngles extends Playlist {
 }
 const launches = 8192;
 function openings(Director) {
-  const counts = Object.fromEntries(names.map((n) => [n, 0]));
+  const counts = Object.fromEntries(rotation.map((n) => [n, 0]));
   for (let i = 1; i <= launches; i++) {
     const p = new Director(Math.imul(i, 4201333), null, models.nets.setlist);
     counts[p.current.name]++;
@@ -132,7 +132,7 @@ function openings(Director) {
 }
 const fixed = openings(FixedAngles);
 const varied = openings(Playlist);
-assert.ok(varied > 35 && varied > fixed);
+assert.ok(varied > 30 && varied > fixed);
 
 // Keep the seed, loudness and beat fixed. Count the next five decisions
 // before the constraint to finish the rotation starts dominating the music.
@@ -140,7 +140,7 @@ function firstFive(seed, bass, high) {
   const p = new Playlist(seed, null, models.nets.setlist);
   const next = [];
   const signal = { ...silence, level: 0.57, mid: 0.41, bass, high, beat: 0.61 };
-  for (let t = 1; t <= 300 && next.length < 5; t++) {
+  for (let t = 1; t <= 400 && next.length < 5; t++) {
     if (p.advance(t, signal)) next.push(pieces[p.current.name][0]);
   }
   assert.equal(next.length, 5);

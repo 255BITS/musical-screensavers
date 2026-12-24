@@ -158,7 +158,7 @@ export const pulsar = gradual(function* (models, seed) {
   u.lamp = uniform(1);
   // Getting ready: how far the jets reach, how bright they are, their pattern,
   // and how far the hole has drawn its light in.
-  u.beam = uniform(new T.Vector4());
+  u.beam = uniform(new T.Vector4(0, 0, 0, 0));
   u.slope = uniform(0);
   let quiet = false;
   const omen = omens(w, { rest: 40, first: 14, rise: 1, hold: 17, fall: 1, ready: () => quiet });
@@ -349,7 +349,7 @@ export const pulsar = gradual(function* (models, seed) {
     // Too late to draw it in calmly: then not at all.
     const soon = f.until < horizon && omen.value.y < 0 && (drawn > 0.01 || f.until > 1.8);
     const want = soon && (ran < 0 || ran > 1.2) ? smooth(0, 0.92, 1 - f.until / horizon) ** 0.65 : 0;
-    drawn += (want - drawn) * -Math.expm1(-dt * (ran >= 0 && ran < 0.6 ? 9 : want > drawn ? 7 : 2.5));
+    drawn += (want - drawn) * -Math.expm1(-dt * (ran >= 0 && ran < 0.9 ? 1 + 6 * smooth(0, 0.5, ran) : want > drawn ? 7 : 2.5));
     // Not while jets are out: the next promise may not change the ones in flight.
     if (soon && ran < 0) {
       blow = Math.min(1.5, f.force * (f.grand ? 1.3 : 1));
@@ -357,8 +357,8 @@ export const pulsar = gradual(function* (models, seed) {
       // A passage that returns throws them farther.
       reach = (f.grand ? 13 : 8.5) + 2.5 * Math.min(2, f.times);
     }
-    beam.x = ran < 0 ? 0 : 1.4 + reach * (1 - Math.exp(-3.2 * ran));
-    beam.y = ran < 0 ? 0 : blow * smooth(0, 0.08, ran) * smooth(3, 1.1, ran);
+    beam.x = ran < 0 ? 0 : 1.4 + reach * (1 - Math.exp(-2.4 * ran * smooth(-0.1, 0.6, ran)));
+    beam.y = ran < 0 ? 0 : blow * smooth(0, 0.55, ran) * smooth(3, 1.1, ran);
     beam.w = drawn;
     if (ran > 3) ran = -1;
   };
@@ -370,7 +370,7 @@ export const pulsar = gradual(function* (models, seed) {
     bed += (hit - bed) * -Math.expm1(-3 * dt);
     since = struck ? 0 : since + dt;
     // The dragon holds its breath with the hole, and lunges when it lets go.
-    const lunge = ran < 0 ? 0 : 2.2 * Math.exp(-2.5 * ran);
+    const lunge = ran < 0 ? 0 : 2.2 * smooth(0, 0.35, ran) * Math.exp(-2.5 * ran);
     const quick =
       (0.9 + 0.22 * drive + 0.3 * hit) *
       (still ? 0.75 : 1) *
@@ -477,7 +477,7 @@ export const pulsar = gradual(function* (models, seed) {
     if (!both && !(first.way && edge < 9)) {
       edge = Math.min(edge, mix(10, 2.9, beam.w));
       if (ran >= 0 && ran < 1.4) {
-        front = 2.3 + 8 * ran;
+        front = 2.3 + 8 * ran * smooth(-0.2, 0.5, ran);
         edge = Math.max(edge, Math.min(10, front));
       }
     }
@@ -485,7 +485,7 @@ export const pulsar = gradual(function* (models, seed) {
       edge,
       front || (both ? wide : ring),
       front ? 0.15 : first.way ? mix(-0.6, 7.5, smooth(0.27, 1, over)) : -0.6,
-      front ? 2.2 * smooth(1.4, 0.3, ran) : 1.6 * smooth(1, 0.7, over),
+      front ? 2.2 * smooth(0, 0.45, ran) * smooth(1.5, 0.5, ran) : 1.6 * smooth(1, 0.7, over),
     );
     u.coil.value.x = first.way && edge < 1 ? 0 : coiled;
     u.coil.value.y = now('slid');

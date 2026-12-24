@@ -135,7 +135,9 @@ export const eclipse = gradual(function* (models, seed) {
 });
 
 // How fast the light runs round the rim when the diamond breaks.
-const breaks = 5.5;
+const breaks = 3;
+// How many seconds the wound blades take to fly open.
+const unwinds = 2.2;
 const ease = (now, goal, rate, dt) => now + (goal - now) * -Math.expm1(-rate * dt);
 export class Play {
   constructor({ air, omen, rng, still }) {
@@ -151,7 +153,7 @@ export class Play {
     this.turn = Math.floor(3 * rng());
     // How far the threads are laid into blades, how tight these are wound
     // (signed), and how much of the sun's rim is covered.
-    this.near = this.wound = this.arc = 0;
+    this.near = this.wound = this.arc = this.coiled = 0;
     // Which picture came out of which moment, so that it can come back.
     this.drawn = new Map();
     this.growth = 0;
@@ -209,7 +211,7 @@ export class Play {
     if (this.drawn.size > 200) this.drawn.clear();
     if (f.theme) this.drawn.set(f.theme, next);
     this.growth = Math.min(1.4, next.times);
-    this.become(next.kind, 1.7 / clamp(f.force, 0.8, 1.2));
+    this.become(next.kind, 3 / clamp(f.force, 0.8, 1.2));
     this.sprung = 1;
     // The eye is open and the lion roars as soon as they are there.
     this.to.age = [0, 2.6, 3.9, 0.8][next.kind];
@@ -272,15 +274,19 @@ export class Play {
     this.hit = this.foresight.struck === (this.struck ?? this.foresight.struck) ? this.hit + dt : 0;
     this.struck = this.foresight.struck;
     if (!this.hit) this.blow = this.still ? 0 : this.near * clamp(this.foresight.force, 0.8, 1.2);
-    this.power = this.hit < 2 ? this.blow * smooth(-0.02, 0.05, this.hit) * smooth(2, 0.2, this.hit) ** 1.4 : 0;
+    this.power = this.hit < 2 ? this.blow * smooth(0, 0.4, this.hit) * smooth(2, 0.2, this.hit) ** 1.4 : 0;
     const waits = until < horizon,
       k = this.still ? 0 : 1,
       // One promise may follow another; then nothing is undone in a hurry.
       keen = mix(14, 3, smooth(0.7, 0.95, left));
     this.way = waits && !this.wound ? (manner[0] < 0 ? -1 : 1) : this.way;
     // The blades hold for an instant after the stroke while they fly open.
-    this.near = ease(this.near, waits ? k * smooth(1, 0.68, left) : 0, waits ? 0.86 * keen : this.hit < 0.9 ? 0 : 2, dt);
-    this.wound = ease(this.wound, waits ? k * this.way * smooth(0.82, 0, left) ** 1.2 : 0, waits ? keen : this.hit < 1 ? 16 : 2, dt);
+    this.near = ease(this.near, waits ? k * smooth(1, 0.68, left) : 0, waits ? 0.86 * keen : this.hit < 1.1 ? 0 : 1.6, dt);
+    if (!this.hit) this.coiled = this.wound;
+    // Unwinding is one long turn with a soft start, or the whole corona would whip round.
+    if (this.hit < unwinds && !waits) this.wound = this.coiled * (1 - smooth(0, unwinds, this.hit));
+    else
+      this.wound = ease(this.wound, waits ? k * this.way * smooth(0.82, 0, left) ** 1.2 : 0, waits ? keen : 2, dt);
     this.arc = ease(this.arc, waits ? (k || 0.3) * Math.min(1, 1.05 * (1 - left)) : 0, waits ? keen : this.hit < 1 ? breaks : 2, dt);
     if (!waits && this.near < 0.001 && this.arc < 0.001) this.near = this.wound = this.arc = 0;
   }
@@ -293,9 +299,9 @@ export class Play {
       // life: how far shut, gaze x, gaze y, how wide the iris opens.
       s.wait -= dt;
       if (s.wait < 0 && this.beat) {
-        s.wait = 1.9;
+        s.wait = 3.8;
         // It looks somewhere else, and blinks every other time.
-        const k = (s.looks = (s.looks ?? 0) + 1) % 5;
+        const k = (s.looks = (s.looks ?? 1) + 1) % 5;
         if (k % 2) s.shut = 0.0001;
         s.aim = [
           [-0.75, 0.05],
@@ -305,11 +311,11 @@ export class Play {
           [-0.4, 0.15],
         ][k];
       }
-      if (s.shut > 0) s.shut += dt / 0.42;
+      if (s.shut > 0) s.shut += dt / 2.3;
       if (s.shut > 1) s.shut = 0;
-      life[0] = Math.max(1 - smooth(1.6, 2.6, s.age), Math.sin(Math.PI * clamp(s.shut)) ** 0.7);
-      life[1] = ease(life[1], s.aim[0], 9, dt);
-      life[2] = ease(life[2], s.aim[1], 9, dt);
+      life[0] = Math.max(1 - smooth(1.4, 3.2, s.age), Math.sin(Math.PI * clamp(s.shut)) ** 2);
+      life[1] = ease(life[1], s.aim[0], 2.5, dt);
+      life[2] = ease(life[2], s.aim[1], 2.5, dt);
       life[3] = ease(life[3], 0.5 * punch[0] + 0.5 * mass[0], 5, dt);
     } else if (s.kind === 2) {
       // The jaw, the wind in the mane, how angry.

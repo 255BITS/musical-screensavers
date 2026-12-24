@@ -14,7 +14,7 @@ const most = 2600,
 export const knit = {
   name: 'knit',
   proxy: 'weave',
-  seconds: 6.8,
+  seconds: 8,
   calm: true,
   // Broad shapes survive being knitted. Fine lines get lost between stitches.
   suits: (a, b) => 0.66 + 0.1 * a[3] + 0.1 * b[3] - 0.12 * Math.max(0, a[5]) - 0.12 * Math.max(0, b[5]),
@@ -41,7 +41,7 @@ export const knit = {
       float heading(float lane){return mod(lane,2.)<.5?hand:-hand;}
       float ripple(vec2 p){
         float w=0.;
-        for(int i=0;i<4;i++){float b=beats[i];w+=exp(-2.*b)*gauss((length(p)-3.2*b)*2.6);}
+        for(int i=0;i<4;i++){float b=beats[i];w+=ramp(0.,.25,b)*exp(-2.*b)*gauss((length(p)-3.2*b)*2.6);}
         return w;
       }
       // Wool has to show its color, even wool out of a night sky.
@@ -307,7 +307,8 @@ export const knit = {
       const columns = Math.ceil((2 * x) / wide) + 2;
       const rows = Math.min(Math.ceil((2 * y) / (wide * 0.8)) + 1, Math.floor(most / columns));
       own.cloth.value.set(columns, rows, wide, (2 * y) / (rows - 1));
-      const count = Math.round(3 * y),
+      // Two broad lanes: with more of them the ball has to race to and fro.
+      const count = Math.max(2, Math.round(2 * y)),
         length = 2 * (x + spare);
       // The way of the ball: slow at first, so that the first rows are seen to go.
       const u = clamp((q - 0.07) / 0.86);
@@ -333,13 +334,13 @@ export const knit = {
       const undone = at + radius + 0.2,
         made = at - radius - 0.34;
       const relief = smooth(0, 0.08, q) * (1 - smooth(0.94, 1, q));
-      const zoom = 1 + (pass.calm ? 0 : 0.2) * smooth(0, 0.2, q) * (1 - smooth(0.6, 0.95, q));
+      const zoom = 1 + (pass.calm ? 0 : 0.12) * smooth(0, 0.25, q) * (1 - smooth(0.6, 0.95, q));
       own.fronts.value.set(q > 0.04 ? undone : -9, q > 0.04 ? made : -9, relief, zoom);
       own.lanes.value.set(count, length, smooth(0.25, 0.85, u));
       // The view leans after the ball, never past the edge of the cloth.
-      own.focus.value.set(ballX * 0.8, by * 0.8);
+      own.focus.value.set(ballX * 0.4, by * 0.4);
       const [nx, ny] = where(Math.max(made, 0));
-      const tick = pass.age * (pass.calm ? 7 : 13);
+      const tick = pass.age * (pass.calm ? 4 : 7);
       own.needle.value.set(
         made < 0 ? -hand * 9 : nx,
         ny,

@@ -20,6 +20,7 @@ export const match = {
   name: 'match',
   proxy: 'wormhole',
   seconds: 6.4,
+  linger: [[0.75, 0.08, 0.8]],
   heroes: true,
   // The moon must have something to cover, and the ring something to frame.
   suits(a, b, heroes) {
@@ -126,7 +127,7 @@ export const match = {
         float reach=.22+1.05*broad*broad+.18*pulse.x;
         float glow=exp(-d/(.42*reach+.03))*(.4+.6*fine)*(.7+.5*hair);
         glow+=.55*exp(-d*30.);
-        for(int j=0;j<4;j++)glow*=1.+.8*exp(-2.*beats[j])*gauss((d-.9*beats[j])*5.);
+        for(int j=0;j<4;j++)glow*=1.+.8*ramp(0.,.25,beats[j])*exp(-2.*beats[j])*gauss((d-.9*beats[j])*5.);
         // Flames stand on the rim where the sun boils.
         float flame=ramp(.62,.8,noise(e*7.+salt*2.))*exp(-pow(d/(.035+.05*hair),2.));
         return pearl*glow+vec3(1.,.22,.3)*flame*.8;
@@ -232,7 +233,7 @@ export const match = {
         float f=pow(1.-max(dot(n,v),0.),5.);
         vec3 gold=mix(vec3(1.,.66,.27),vec3(1.,.93,.78),f);
         vec3 c=gold*(seen*1.15*(.35+.65*dark)+.05+.16*dark+1.5*lamp);
-        for(int i=0;i<4;i++)c+=gold*.7*exp(-3.*beats[i])*gauss((abs(atan(mine.x,mine.y))-4.5*beats[i])*2.4);
+        for(int i=0;i<4;i++)c+=gold*.7*ramp(0.,.2,beats[i])*exp(-3.*beats[i])*gauss((abs(atan(mine.x,mine.y))-4.5*beats[i])*2.4);
         c/=1.+.3*luma(c);
         c=mix(c,mix(vec3(1.,.42,.1),vec3(1.,.95,.84),pow(abs(dot(n,v)),1.5)),heat);
         gl_FragColor=vec4(c,1.);
@@ -307,16 +308,18 @@ export const match = {
     const m = new T.Matrix4(),
       step = new T.Matrix4(),
       top = new T.Vector3();
-    let a, b, last;
+    let a, b, last, lit;
     return ({ prev, next, pass, target, first }) => {
       const { heroes, q, hand, age } = pass;
       if (first) {
         a = [...(heroes?.[0] ?? home)];
         b = [...(heroes?.[1] ?? home)];
         last = age;
+        lit = 0;
       }
       // Subjects breathe and jump about: follow them gently.
-      const k = 1 - Math.exp(-7 * clamp(age - last, 0, 0.1));
+      const dt = clamp(age - last, 0, 0.1),
+        k = 1 - Math.exp(-7 * dt);
       last = age;
       heroes?.[0]?.forEach((v, i) => (a[i] += k * (v - a[i])));
       heroes?.[1]?.forEach((v, i) => (b[i] += k * (v - b[i])));
@@ -368,7 +371,9 @@ export const match = {
       const covered = 1 - smooth(0.05, 1, off / (a[2] + still));
       // A small sun is covered in no time, but the dusk takes its time all the same.
       own.dusk.value = 0.45 * covered ** 2.2 + 0.55 * smooth(0.03, 0.2, q);
-      own.total.value = smooth(0.93, 1, covered) * (1 - smooth(0.4, 0.56, q));
+      // The last sliver goes within a few frames. The corona takes half a second to come out.
+      lit = Math.min(smooth(0.93, 1, covered), lit + 2 * dt);
+      own.total.value = smooth(0, 1, lit) * (1 - smooth(0.4, 0.56, q));
       own.soft.value = smooth(0.3, 0.46, q);
       own.spin.value = turn;
       own.form.value = smooth(0.285, 0.375, q);

@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { launch } from './browser.mjs';
 import { beat } from './music.mjs';
 import { concert } from './rotation.mjs';
-import { names } from '../src/radio/catalog.js';
+import { rotation as gallery } from '../src/radio/catalog.js';
 
 const parent = 'http://127.0.0.1:18757';
 const child = 'http://127.0.0.2:18757';
@@ -216,7 +216,7 @@ async function manual(page, host) {
   const order = [],
     intervals = [],
     latencies = [];
-  for (let i = 0; i < (tour ? names.length - 1 : 2); i++) {
+  for (let i = 0; i < (tour ? gallery.length - 1 : 2); i++) {
     const [first, start] = await page.evaluate(() => [window.events.length, performance.now()]);
     await page.keyboard.press('y');
     await page.waitForFunction(
@@ -285,7 +285,8 @@ async function manual(page, host) {
     assert.deepEqual(await page.evaluate(() => window.actions), ['heart', 'pause', 'play']);
   }
   if (tour) {
-    assert.deepEqual(order.toSorted(), names.toSorted());
+    // The sea comes half as often, so one pass need not hold every scene.
+    assert.ok(order.every((name) => gallery.includes(name)) && new Set(order).size > 0.8 * gallery.length);
     const stats = (numbers) => {
       const ranked = numbers.toSorted((a, b) => a - b);
       return [0.5, 0.95, 0.99, 1].map((q) => Math.round(ranked[Math.ceil(q * ranked.length) - 1]));

@@ -19,7 +19,7 @@ float hole(){return length((glass-port.xy)/port.zw);}
 const vec3 key=normalize(vec3(-.55,.62,.62));
 vec3 lit(vec3 n,vec3 v,vec3 base,float gloss,float open){
   float kd=dot(n,key);
-  vec3 c=base*(vec3(1.36,1.22,1.04)*1.5*sat(kd*.9+.1)+mix(sea[0]+.05,mix(sea[1],vec3(.5),.4),.5+.5*n.y)*.62)*mix(.2,1.,open);
+  vec3 c=base*(vec3(1.36,1.12,.94)*1.05*sat(kd*.9+.1)+mix(sea[0]+.05,mix(sea[1],vec3(.32,.26,.5),.4),.5+.5*n.y)*.5)*mix(.2,1.,open);
   float edge=pow(1.-sat(dot(n,v)),3.);
   c+=mix(base,sea[2],.6)*edge*(.12+1.1*sat(dot(n,normalize(vec3(.85,.2,-.3)))))*open;
   vec3 h=normalize(key+v);
@@ -198,8 +198,10 @@ void main(){
   // The wet surface.
   vec3 h=reflect(-v,n);
   vec2 g=mat2(.94,.34,-.34,.94)*(local.xy-vec2(-.5,.52));
-  float pane=smoothstep(.03,0.,max(abs(g.x)-.15,abs(g.y)-.19))*smoothstep(.006,.02,min(abs(g.x),abs(g.y+.03)));
-  c+=vec3(1.,.98,.94)*1.7*pane;
+  // A lancet window, far away.
+  float lancet=max(length(vec2(abs(g.x)+.13,max(g.y,0.)))-.25,-g.y-.24);
+  float pane=smoothstep(.02,0.,lancet)*smoothstep(.004,.018,min(abs(g.x),abs(g.y+.02)));
+  c+=mix(sea[2],irisInk[0],.4)*.95*pane;
   c+=sea[2]*.32*smoothstep(.13,.0,length((local.xy-vec2(.45,-.6))*vec2(.8,1.6))-.1);
   c+=mix(sea[1],sea[2],.4)*.22*smoothstep(.75,1.15,r)*sat(.4+n.y);
   // The lid: a ring that closes, a lid from above, or a sheet from the side.
@@ -213,7 +215,7 @@ void main(){
   gl_FragColor=vec4(max(c*dim,vec3(0.)),1.);
 }
 `;
-// Where each animal lives, out of focus, and the room of the viewers.
+// Where each animal lives, out of focus, and the hall of those who watch.
 export const worldFragment = /* glsl */ `
 ${common}
 uniform float cheer;
@@ -269,66 +271,47 @@ vec3 embers(vec2 q,vec4 slow){
   }
   return c;
 }
-vec3 parlour(vec2 q){
+// Who looks back: three hooded watchers under the windows of a dark hall.
+vec3 hall(vec2 q){
   q*=1.+.012*dot(q,q);
-  float beam=.72+.6*lightLevel.x;
-  vec3 c=mix(vec3(.05,.022,.03),vec3(.15,.065,.05),bell(length(q-vec2(-4.4,1.8))*.3));
-  // A window with snow, a lamp and a tree.
-  float win=box(q-vec2(.1,2.9),vec2(1.25,1.15),.05);
-  vec3 pane=vec3(.05,.09,.2);
-  for(int i=0;i<10;i++){float k=float(i);pane+=.6*disc(q-vec2(-1.05+2.3*fract(k*.618),4.-2.3*fract(.05*swift+k*.37)),.035,.03);}
-  c=mix(c,vec3(.3,.17,.1),on(win-.14));
-  c=mix(c,pane,on(win)*step(.05,abs(q.x-.1))*step(.05,abs(q.y-2.9)));
-  float shade=abs(q.x+4.3)-(.62-.32*(q.y-1.6));
-  c+=vec3(1.,.55,.2)*.35*bell(length(q-vec2(-4.3,1.7))*.55);
-  c=mix(c,vec3(1.5,.85,.36),on(max(shade,abs(q.y-1.75)-.55)));
-  c=mix(c,vec3(.08,.04,.03),on(box(q-vec2(-4.3,-.6),vec2(.06,1.8),.02)));
-  float y=q.y+1.,tier=fract(y*.8),tree=abs(q.x-4.2)-max(0.,.16*(4.2-y)+.28*(1.-tier)-.1);
-  float fir=on(max(tree,max(y-4.2,-y-1.)));
-  c=mix(c,vec3(.02,.12,.06)*(.6+tier),fir);
-  for(int i=0;i<16;i++){
-    float k=float(i),h=fract(k*.618)*3.9-.7;
-    vec2 o=vec2(4.2+(.16*(4.2-h)+.05)*sin(k*2.6),h-1.);
-    c+=mix(vec3(1.6,.5,.12),mix(vec3(1.4,.1,.1),vec3(.2,.7,1.6),fract(k*.37)),fract(k*.71))*disc(q-o,.075,.05)*(.45+2.*lightBand(i));
-  }
-  c+=vec3(1.8,1.3,.4)*disc(q-vec2(4.2,3.3),.17,.07);
-  // The sofa, and those who sit on it.
-  vec3 light=mix(vec3(1.),glow,.45)*beam;
-  float back=box(q-vec2(0.,-1.35),vec2(3.5,1.35),.5);
-  c=mix(c,vec3(.36,.07,.07)*light*(.45+.25*smoothstep(-2.6,0.,q.y)),on(back));
-  vec2 cat=q-vec2(2.6,.55+.03*sin(swift));
-  float fur=min(length(cat*vec2(1.,1.15))-.42,min(length(cat-vec2(0.,.5))-.27,max(abs(abs(cat.x)-.16)+.55*(cat.y-.9),.6-cat.y)));
-  fur=min(fur,abs(length(cat-vec2(.55,-.5))-.3-.03*sin(swift*2.))-.06+step(cat.y,-.55));
-  c=mix(c,vec3(.13,.09,.1)*light,on(fur));
-  c+=glow*2.*disc(vec2(abs(cat.x)-.1,cat.y-.53),.045,.02);
+  vec3 c=mix(vec3(.004,.003,.009),vec3(.03,.012,.045),bell(q.y*.3-.6));
   for(int i=0;i<3;i++){
-    float k=float(i),small=i==1?.74:1.,hop=cheer*(.16+.1*sin(k*2.+9.*swift));
-    vec2 b=(q-vec2(-2.05+1.95*k,-.38-(i==1?.35:0.)+hop))/small;
-    vec3 wool=i==0?vec3(.1,.34,.5):i==1?vec3(.85,.5,.1):vec3(.2,.42,.2);
-    vec3 face=i==2?vec3(.5,.27,.16):vec3(.85,.52,.36),hair=i==0?vec3(.28,.1,.04):i==1?vec3(.5,.24,.07):vec3(.05,.03,.03);
-    // Arms fly up when they cheer.
-    vec2 arm=vec2(abs(b.x)-.62,b.y+1.05);
-    vec2 to=mix(vec2(-.1,-.75),vec2(.36,1.5),cheer);
-    float u1=sat(dot(arm,to)/dot(to,to)),limb=length(arm-to*u1)-.17;
-    c=mix(c,wool*light*.62,on(limb));
-    c=mix(c,face*light*.85,on(length(arm-to)-.17));
-    float locks=i==0?min(length(b-vec2(0.,.12))-.66,box(b-vec2(0.,-.32),vec2(.6,.55),.25)):length(b-vec2(0.,.14))-.6;
-    c=mix(c,hair*light,on(locks));
-    c=mix(c,wool*light*(.75+.2*b.y),on(box(b-vec2(0.,-1.75),vec2(.72,1.),.42)));
-    float head=length((b-vec2(0.,-.03))*vec2(1.08,1.))-.5;
-    c=mix(c,face*light*(.8+.35*sat(-b.y+.4)),on(max(head,b.y-.32-.12*sin(6.*b.x+k))));
-    vec2 e=vec2(abs(b.x)-.19,b.y-.02);
-    c=mix(c,vec3(1.)*light,on(length(e)-.115));
-    c=mix(c,vec3(.02),on(length(e)-.07));
-    c+=glow*1.6*disc(e-vec2(-.02,.03),.028,.015);
-    c=mix(c,vec3(.12,.01,.02),on(length((b-vec2(0.,-.27))*vec2(1.,1./(.45+cheer)))-.1));
+    float k=float(i)-1.,tall=i==1?1.35:1.;
+    vec2 g=(q-vec2(4.*k,1.1))/tall;
+    float arch=max(length(vec2(abs(g.x)+.8,max(g.y,0.)))-1.75,-g.y-2.);
+    // Leaded glass. Its colors walk with the phrase.
+    vec2 cell=vec2(g.x*2.4,g.y*1.5+.5*floor(g.x*2.4+.5));
+    float lead=smoothstep(.02,.09,.5-max(abs(fract(cell.x+.5)-.5),abs(fract(cell.y)-.5)))*smoothstep(0.,.07,-arch);
+    float pick=.5+.5*sin(2.1*floor(cell.x+.5)+3.7*floor(cell.y)+k+.25*swift);
+    vec3 dyed=mix(mix(vec3(.05,.12,.9),vec3(.75,.02,.08),pick),glow*1.2,smoothstep(.6,1.,pick));
+    c+=dyed*(.45+.9*lightBand(i*3+1)+.5*cheer)*lead*(.5+.5*smoothstep(-2.,1.2,g.y));
+    // It falls through the incense in long shafts.
+    vec2 f=g+vec2(.32*(1.2-g.y)*(1.+.2*sin(.2*swift+k)),0.);
+    c+=mix(vec3(.1,.08,.5),glow,.35+.3*sin(k*2.+.17*swift))*.13*(1.+lightLevel.x+cheer)*smoothstep(1.15,.2,abs(f.x))*smoothstep(1.4,-1.6,g.y);
   }
-  // Popcorn for the smallest.
-  vec2 bowl=q-vec2(-.1,-1.95);
-  for(int i=0;i<9;i++){float k=float(i);c=mix(c,vec3(1.,.9,.6)*light,disc(bowl-vec2(-.4+.1*k,.3+.1*sin(k*4.)+cheer*(.3+.7*fract(k*.618))),.11,.03));}
-  c=mix(c,(sin(bowl.x*14.)>0.?vec3(.9,.12,.1):vec3(.95))*light,on(max(abs(bowl.x)-.5-.2*bowl.y,abs(bowl.y)-.28)));
-  c=mix(c,vec3(.24,.045,.05)*light,on(box(q-vec2(0.,-3.55),vec2(3.3,.85),.3)));
-  c=mix(c,vec3(.3,.055,.06)*light,on(min(box(q-vec2(-3.6,-2.6),vec2(.55,1.4),.45),box(q-vec2(3.6,-2.6),vec2(.55,1.4),.45))));
+  for(int i=0;i<4;i++){
+    float x=q.x-(-6.+4.*float(i)),w=.42+.16*smoothstep(2.6,4.6,q.y)+.12*smoothstep(-2.4,-3.6,q.y);
+    float d=abs(x)-w;
+    c=mix(c,vec3(.012,.007,.02)+glow*.05*smoothstep(-.16,0.,d),on(d));
+  }
+  for(int i=0;i<3;i++){
+    float k=float(i),size=i==1?1.12:.94;
+    vec2 b=(q-vec2(-2.05+2.05*k,-.75+(i==1?.35:0.)+.05*sin(.5*swift+2.*k)))/size;
+    float hood=length(vec2(b.x*1.15,b.y*.82-.1))-.72;
+    float cloak=max(abs(b.x)-(.42+.36*sqrt(max(0.,.35-b.y))),b.y-.35);
+    float d=min(hood,cloak);
+    c=mix(c,vec3(.006,.004,.012)+glow*(.35+.5*cheer)*smoothstep(-.13,-.02,d),on(d));
+    c=mix(c,vec3(.001),on(length(vec2(b.x*1.4,b.y*.95-.05))-.52));
+  }
+  // Candles at their feet lean and swell.
+  for(int i=0;i<9;i++){
+    float k=float(i);
+    vec2 o=vec2(-5.4+1.35*k,-3.1+.35*sin(k*2.4));
+    vec2 f=q-o-vec2(.08*sin(.9*swift+k*2.),0.);
+    c=mix(c,vec3(.12,.07,.035),on(max(abs(q.x-o.x)-.09,q.y-o.y)));
+    float heat=.55+.9*lightBand(i)+.6*cheer;
+    c+=vec3(1.7,.62,.12)*heat*bell(length((f-vec2(0.,.2))*vec2(9.,3.6)))+vec3(.55,.15,.03)*.35*heat*bell(length(f)*1.1);
+  }
   return c;
 }
 void main(){
@@ -336,7 +319,7 @@ void main(){
   if(far>1.)discard;
   vec2 q=local.xy;
   vec4 slow=fieldAt(neuralA,field3,8,.09*q+.02*swift);
-  vec3 c=kind==0?jungle(q,slow):kind==1?night(q,slow):kind==2?embers(q,slow):parlour(q);
+  vec3 c=kind==0?jungle(q,slow):kind==1?night(q,slow):kind==2?embers(q,slow):hall(q);
   if(kind<3)c*=.85*smoothstep(15.,4.,length(q));
   if(layer<-.1)c*=smoothstep(1.,.72,far);
   gl_FragColor=vec4(max(c*dim,vec3(0.)),1.);

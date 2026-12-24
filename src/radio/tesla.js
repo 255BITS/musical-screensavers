@@ -184,11 +184,11 @@ export const tesla = gradual(function* (models, seed) {
     }
     const soon = f.until < horizon ? smooth(horizon, 0.6, f.until) * Math.min(1, f.force) : 0;
     const goal = (1 - smooth(0, 0.3, play.giant)) * Math.max(soon, 0.35 * Math.max(f.pause[0], f.pause[1]));
-    const down = storm.age < 0.3 ? 5 : 0.9;
+    const down = storm.age < 1 ? 0.3 + 1.9 * smooth(0, 0.4, storm.age) : 0.9;
     storm.charge += Math.max(-down * dt, Math.min(0.6 * dt, goal - storm.charge));
     play.awe = Math.max(storm.charge, storm.age < 2 ? 1 - smooth(1.2, 2, storm.age) : 0);
     v.x = storm.charge;
-    v.y = storm.blow * smooth(-0.01, 0.05, storm.age) * (1 - smooth(1.3, 2.6, storm.age));
+    v.y = storm.blow * smooth(0, 0.45, storm.age) * (1 - smooth(1.3, 2.6, storm.age));
     v.w = storm.age;
   }
   w.simulations.push((dt, air) => {

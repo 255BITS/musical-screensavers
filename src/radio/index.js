@@ -32,7 +32,7 @@ import { magnetar } from './magnetar.js';
 import { redshift } from './redshift.js';
 import { rings } from './rings.js';
 import * as living from './living.js';
-import { shoal } from './shoal.js';
+import { mycelium } from './mycelium.js';
 import { medusa } from './medusa.js';
 import { dunes } from './dunes.js';
 import { keys } from './keys.js';
@@ -40,7 +40,7 @@ import { metropolis } from './metropolis.js';
 import { turntable } from './turntable.js';
 import { pendulum } from './pendulum.js';
 import { silks } from './silks.js';
-import { terrain } from './terrain.js';
+import { nave } from './nave.js';
 import * as wonders from './wonders/index.js';
 export const shows = {
   ...wonders,
@@ -74,7 +74,7 @@ export const shows = {
   redshift,
   rings,
   ...living,
-  shoal,
+  mycelium,
   medusa,
   dunes,
   keys,
@@ -86,5 +86,5 @@ export const shows = {
   helix,
   ferro,
   pendulum,
-  terrain,
+  nave,
 };

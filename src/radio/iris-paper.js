@@ -52,7 +52,7 @@ function eye(c, { iris, sea }, i, wide, blink, t, touch, round) {
     c.fillStyle = tint;
     c.fill();
   }
-  const slit = i === 2 ? mix(0.35, 1, round) : 1;
+  const slit = mix(i === 2 ? 0.35 : 0.6, 1, round);
   c.beginPath();
   c.ellipse(0, 0, wide * slit, wide * (2 - slit), 0, 0, TAU);
   c.fillStyle = '#050305';
@@ -107,10 +107,10 @@ export function iris({ stroke: touch, c, t, a, m, design, w, h }) {
   const time = t / 20,
     lap = Math.floor(time),
     k = time - lap;
-  const way = design[7] > 0 ? 1 : 2,
-    first = Math.floor(3 * clamp(0.5 + 0.35 * design[2], 0, 0.999));
-  const i = (first + way * lap) % 3,
-    other = (i + way) % 3;
+  // The chameleon and the dragon take turns; the owl between them rests.
+  const first = Math.floor(2 * clamp(0.5 + 0.35 * design[2], 0, 0.999));
+  const i = 2 * ((first + lap) % 2),
+    other = 2 - i;
   const back = lap ? 1 : smooth(0.14, 0.34, k),
     dive = smooth(0.72, 1, k);
   const now = ready(i, back > 0 || lap > 0),

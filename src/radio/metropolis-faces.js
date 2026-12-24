@@ -45,7 +45,6 @@ const faceGLSL = /* glsl */ `
     return length(p-a-d*sat(dot(p-a,d)/dot(d,d)));
   }
   float ink(float d,float wide){return 1.-smoothstep(wide-.45,wide+.45,d);}
-  const vec3 amber=vec3(1.,.58,.12);
 
   vec4 owl(vec2 p){
     vec2 q=turn(mien.w)*(p-vec2(0.,29.));
@@ -54,44 +53,44 @@ const faceGLSL = /* glsl */ `
     vec2 e=m-vec2(10.6,0.);
     float r=length(e),a=atan(e.y,e.x+.0001);
     float lid=side<0.?mien.y:mien.z;
-    vec3 cool=mix(dye[0],vec3(1.),.12),warm=mix(dye[2],amber,.35);
+    vec3 cool=mix(dye[0],vec3(1.),.12);
     // The breast: rows of feathers, each lit along its lower edge.
     float row=p.y/3.3,odd=mod(floor(row),2.);
     vec2 f=vec2(fract(p.x/5.2+.5*odd)-.5,fract(row));
     float scale=bell((length(f*vec2(1.5,.9)-vec2(0.,.75))-.6)*7.);
     float sway=.6+.4*sin(.5*p.y-2.4*swift);
     vec3 c=mix(dye[1],cool,.25+.4*odd)*(.09+.62*scale*sway)*smoothstep(27.,19.,abs(p.x));
-    // The head: darker crown, two dishes of fine barbs round the eyes.
+    // The head: darker crown, two black dishes round the eyes.
     float head=smoothstep(27.5,26.,length(q*vec2(1.,1.25)-vec2(0.,1.)))+smoothstep(9.5,8.5,abs(m.x-20.))*step(6.,q.y);
     head=sat(head);
     float crown=bell(9.*(fract((q.y+.35*m.x)/4.2)-.5));
     vec3 h=mix(dye[1],cool,.35)*(.1+.42*crown);
     float barbs=.5+.5*sin(26.*a+1.3*sin(.8*r));
     float dish=smoothstep(14.,13.,r);
-    h=mix(h,cool*(.12+.62*barbs*smoothstep(8.5,12.,r)),dish);
-    h+=mix(cool,vec3(1.),.35)*1.35*ink(abs(r-13.4),.55)*step(-.9,e.x+.25*e.y+6.);
+    h=mix(h,cool*(.012+.3*barbs*smoothstep(9.5,13.5,r)),dish);
     // Brows run from the beak up into the tufts.
     float brow=near(m,vec2(1.2,1.5),vec2(9.,11.));
     brow=min(brow,near(m,vec2(9.,11.),vec2(21.5,22.)));
-    h=mix(h,mix(vec3(1.,.9,.78),cool,.25)*1.25,ink(brow,1.5-.25*bell(.2*(m.x-1.))));
+    h=mix(h,cool*.8,ink(brow,1.3-.25*bell(.2*(m.x-1.))));
     // The beak opens a little on a loud note.
     float down=1.5-q.y,jaw=.6*speak*step(6.,down);
     float broad=down<5.?3.7*sqrt(sat(down/5.)):3.7*(1.-pow(sat((down-5.)/(9.5+jaw)),1.4));
-    h=mix(h,warm*(1.75-.07*down)*(.75+.25*step(abs(m.x),2.2)),ink((m.x-broad)*1.2,.3)*step(0.,down));
+    h=mix(h,cool*(.75-.045*down)*(.6+.4*step(abs(m.x),1.)),ink((m.x-broad)*1.2,.3)*step(0.,down));
     h*=1.-.95*ink(length(m-vec2(1.35,-2.6)),.35);
     c=mix(c,h,head);
     // The eyes.
-    vec3 iris=warm*(1.25+.55*sin(34.*a)*smoothstep(3.,7.,r))*mix(1.25,.75,smoothstep(3.5,7.6,r));
+    // They burn small and deep in the head, under brows that never lift.
+    vec3 iris=mix(vec3(1.,.42,.05),vec3(1.,.05,.01),smoothstep(1.5,6.,r))*(1.5+.4*sin(34.*a)*smoothstep(3.,6.,r));
     vec2 look=e*vec2(side,1.)-vec2(gaze.x-side*squint,gaze.y);
     float pupil=length(look);
-    iris=mix(iris,vec3(.004),1.-smoothstep(gaze.z-.4,gaze.z+.4,pupil));
-    iris+=vec3(1.6)*(1.-smoothstep(.75,1.35,length(e*vec2(side,1.)-vec2(-2.3,2.7))));
-    vec3 eye=mix(iris,vec3(.006),smoothstep(7.3,7.9,r));
+    iris=mix(iris,vec3(.004),1.-smoothstep(.42*gaze.z-.4,.42*gaze.z+.4,pupil));
+    vec3 eye=mix(iris,vec3(.006),smoothstep(5.4,6.4,r));
     // Lids are feathers too. A shut eye is one bright curved line.
     float edge=mix(9.6,-4.4,lid)-.055*e.x*e.x*mix(-1.,1.,sat(1.6*lid));
     vec3 cover=mix(dye[1],cool,.4)*(.2+.25*bell(8.*(fract(.45*(e.y-edge))-.5)));
     cover+=mix(vec3(1.),cool,.4)*1.5*bell(1.1*(e.y-edge-.4))*smoothstep(0.,.15,lid);
     eye=mix(eye,cover,smoothstep(-.4,.4,e.y-edge));
+    eye*=smoothstep(.7,-.4,e.y-1.6-.5*e.x);
     c=mix(c,eye,1.-smoothstep(8.5,9.1,r));
     float whole=max(head,smoothstep(28.,26.5,abs(p.x))*step(p.y,30.));
     return vec4(c,whole);
@@ -102,54 +101,45 @@ const faceGLSL = /* glsl */ `
     float side=q.x<0.?-1.:1.;
     vec2 m=vec2(abs(q.x),q.y);
     float lid=side<0.?mien.y:mien.z;
-    vec3 cool=mix(dye[0],vec3(1.),.12),warm=mix(dye[2],vec3(1.,.5,.42),.4);
+    vec3 cool=mix(dye[0],vec3(1.),.12),warm=vec3(.6,.03,.02);
     vec3 fur=mix(dye[1],cool,.3);
-    // A dark face. Tabby lines on the brow and the cheeks, light in the ears.
+    // A black panther. Scars of light on the brow and the cheeks.
     float head=smoothstep(26.8,26.,length(vec2(m.x,(q.y+1.)*1.28)));
     head=max(head,smoothstep(9.8,9.,abs(m.x-18.5))*step(4.,q.y));
-    vec3 c=fur*(.1+.07*noise(vec2(m.x*.4,q.y*1.7)));
+    vec3 c=fur*(.05+.05*noise(vec2(m.x*.4,q.y*1.7)));
     float brow=min(near(m,vec2(0.,10.),vec2(0.,20.)),near(m,vec2(3.6,10.5),vec2(5.6,19.)));
     brow=min(brow,near(m,vec2(7.8,11.),vec2(11.,17.)));
     c+=cool*.95*ink(brow,.85);
     float cheek=min(near(m,vec2(19.5,-1.),vec2(26.,1.)),near(m,vec2(19.,-5.),vec2(25.5,-5.)));
     c+=cool*.7*ink(cheek,.75);
     vec2 ear=m-vec2(19.2,14.);
-    c=mix(c,warm*.85,ink(abs(ear.x)*1.75+.62*ear.y,4.6)*step(1.,ear.y));
-    // Below the chin, a bib.
-    float bib=smoothstep(12.,10.,abs(p.x))*step(p.y,7.5);
-    c=mix(c,mix(vec3(1.),cool,.5)*(.35+.25*sin(1.4*p.x+.9*p.y)),bib);
+    c=mix(c,warm*.3,ink(abs(ear.x)*1.75+.62*ear.y,4.6)*step(1.,ear.y));
     // Eyes: almonds that burn, with a slit that opens.
-    vec2 e=turn(-.2)*(m-vec2(10.8,2.));
-    float open=mix(6.2,.7,lid);
+    vec2 e=turn(-.42)*(m-vec2(10.8,2.));
+    float open=mix(3.,.5,lid);
     float almond=abs(e.y)-open*(1.-sq(e.x/8.4));
     float rim=ink(almond,1.1);
-    vec3 iris=mix(warm,vec3(.75,1.,.28),.72)*(1.1+.75*bell(.3*(e.y+2.5)));
+    vec3 iris=mix(vec3(1.,.3,.02),vec3(1.,.75,.1),bell(.5*e.y))*(1.1+.75*bell(.3*(e.y+2.5)));
     vec2 look=vec2(e.x*side-(gaze.x-side*squint)*.8,e.y-.6*gaze.y);
     iris=mix(iris,vec3(.004),ink(length(look*vec2(1.,.2+.25*bell(gaze.z*.35))),.35+.42*gaze.z));
-    iris+=vec3(1.7)*(1.-smoothstep(.7,1.3,length(vec2(e.x*side+2.2,e.y-2.4))));
     c=mix(c,cool*.02,rim);
     c=mix(c,iris,ink(almond,-.35)*smoothstep(.96,.7,lid));
     c+=cool*1.3*bell(1.5*(e.y+.06*e.x*e.x+.5))*smoothstep(8.4,7.,abs(e.x))*smoothstep(.7,1.,lid);
-    // Nose and mouth.
-    vec2 n=q-vec2(0.,-7.2);
-    c=mix(c,warm*1.7,ink(max(abs(n.x)*1.1-n.y-1.6,n.y-1.4),.55));
-    float grin=length(vec2(m.x-3.1,q.y+9.6-.5*speak))-3.1;
-    c+=mix(vec3(1.),cool,.3)*ink(abs(grin),.42)*step(q.y,-9.4);
-    c+=mix(vec3(1.),cool,.3)*ink(max(abs(q.x)-.1,abs(q.y+9.8)-.9),.3);
+    // The muzzle: a broad nose, and jaws that part when it is loud. Four long teeth.
+    vec2 n=q-vec2(0.,-6.8);
+    c=mix(c,cool*.34,ink(max(abs(n.x)*.8-n.y-2.2,n.y-1.),.55));
+    float jaws=-10.6-.02*m.x*m.x,gape=(1.2+3.4*speak)*sqrt(max(0.,1.-sq(m.x/9.)));
+    float maw=ink(abs(q.y-jaws+gape*.5)-gape*.5,.3)*step(m.x,9.);
+    c=mix(c,vec3(.5,.02,.01)*(.5+speak),maw);
+    c+=cool*.6*ink(abs(q.y-jaws),.4)*step(m.x,9.);
+    float fang=min(abs(m.x-5.2)+.33*max(0.,jaws-q.y),9.),low_=abs(m.x-4.)+.4*max(0.,q.y-jaws+gape);
+    c=mix(c,vec3(1.,.93,.8)*1.2,max(ink(fang,.9)*step(q.y,jaws),ink(low_,.7)*step(jaws-gape,q.y)*step(q.y,jaws)));
     float mask=max(head,smoothstep(19.,17.5,abs(p.x))*step(p.y,22.));
     c*=mask;
-    // Whiskers reach far over the neighbours, and twitch.
-    float far=m.x-6.5,sum=0.;
-    for(int i=0;i<3;i++){
-      float k=float(i)-1.;
-      float line=-8.6-1.4*k+far*(.05-.12*k)-.0032*far*far+.05*far*sin(1.7*swift+k+2.*side)*(.4+speak);
-      sum+=ink(abs(q.y-line),.5)*smoothstep(0.,2.,far)*smoothstep(47.,40.-4.*abs(k),far);
-    }
-    c=mix(c,mix(vec3(1.),cool,.35)*1.15,sat(sum));
-    return vec4(c,max(mask,sat(sum)));
+    return vec4(c,mask);
   }
 
-  // An old friend swims through the town: it takes no notice of the houses.
+  // The bones of a whale swim through the town and take no notice of the houses.
   vec4 whale(vec2 p){
     float x=mix(-118.,118.,gaze.x);
     vec2 q=(p-vec2(x,17.+2.5*sin(.8*swift)))/1.32;
@@ -160,30 +150,30 @@ const faceGLSL = /* glsl */ `
     float along=step(0.,t)*step(t,1.);
     float inside=along*step(q.y,back-3.)*step(-belly,q.y);
     vec3 cool=mix(dye[0],vec3(1.),.15);
-    vec3 c=mix(cool*.75,dye[1]*.75,sat(.5+.07*q.y))*(.65+.35*sin(.9*q.x+.7*q.y+2.*swift));
-    float under=smoothstep(-.8,-1.8,q.y+.12*(25.-q.x)*.5);
-    float pleats=.55+.6*step(.5,fract(.62*q.y+.02*q.x));
-    c=mix(c,mix(vec3(1.),cool,.35)*.95*pleats,under*step(-4.,q.x));
-    // Eye, mouth, fin.
+    vec3 bone_=vec3(.95,.86,.68)*(.7+.3*sin(.4*q.x+swift));
+    vec3 c=mix(cool,dye[1],.6)*.05;
+    // Dead a long time: a chain of vertebrae, ribs that open and close, a long skull.
+    float cage=smoothstep(-15.,-11.,q.x)*smoothstep(11.,8.,q.x);
+    float rib=abs(fract(.36*(q.x+.09*q.y*q.y*(1.+.25*sin(1.4*swift))))-.5);
+    c=mix(c,bone_,smoothstep(.2,.1,rib)*cage*step(q.y,back-4.6));
+    float chain=abs(q.y-back+4.2)-1.1*(.65+.35*step(.3,fract(.62*q.x)));
+    c=mix(c,bone_,ink(chain,.2)*step(q.x,11.));
+    c=mix(c,bone_,smoothstep(10.,11.5,q.x)*step(.0,q.y+4.2-.12*(q.x-11.)));
+    c=mix(c,bone_*.8,ink(near(q,vec2(9.,-5.4),vec2(23.,-4.4)),.8));
+    // A socket with something red in it.
     vec2 e=q-vec2(14.2,-.4);
-    c=mix(c,vec3(.01),ink(length(e),1.5));
-    c+=vec3(1.7)*ink(length(e-vec2(.4,.4)),.3);
-    c=mix(c,vec3(.02),ink(near(q,vec2(15.,-3.6),vec2(24.,-1.6)),.35)*along);
+    c=mix(c,vec3(.01),ink(length(e*vec2(.8,1.)),2.1));
+    c+=vec3(1.6,.12,.03)*ink(length(e),.55);
     vec2 fin=turn(.55+.45*sin(1.4*swift+1.))*(q-vec2(4.,-4.));
     float f=ink(length(vec2(fin.x*.34,fin.y+4.5)*vec2(1.6,.5)),1.7);
-    c=mix(c,mix(dye[1],cool,.6)*.8,f);
+    c=mix(c,bone_*(.35+.65*step(.4,fract(1.1*fin.x))),f);
     // The flukes beat up and down, seen from the side.
     float beat_=5.5*sin(1.4*swift+2.2);
     vec2 tail=q-vec2(-25.,.4);
     float fluke=min(near(tail,vec2(2.,0.),vec2(-8.,5.+.6*beat_)),near(tail,vec2(2.,0.),vec2(-8.,-3.+.6*beat_)));
     f=max(f,ink(fluke,1.9-.12*abs(tail.x)));
-    c=mix(c,cool*.85,ink(fluke,1.9-.12*abs(tail.x))*(1.-inside));
-    // And it blows.
-    vec2 jet=q-vec2(9.,8.8);
-    float puff=sq(sin(.9*swift))*step(0.,jet.y);
-    float spray=bell((abs(jet.x)-.16*sq(jet.y))*.9)*smoothstep(11.,3.,jet.y)*puff;
-    c=mix(c,vec3(1.)*1.4,sat(spray)*(1.-inside));
-    return vec4(c,max(max(inside,f),sat(spray)));
+    c=mix(c,bone_*.8,ink(fluke,1.9-.12*abs(tail.x))*(1.-inside));
+    return vec4(c,max(inside,f));
   }
 
   uniform sampler2D stable;
@@ -215,8 +205,7 @@ const faceGLSL = /* glsl */ `
     float head=max(max(skull,snout),jaw);
     c=mix(c,mix(dye[2],vec3(1.,.7,.3),.5)*1.05,head);
     c=mix(c,vec3(1.,.9,.7)*1.4,max(horn,whisk)*(1.-head));
-    c=mix(c,vec3(.01),step(length(h-vec2(1.6,1.4)),1.15));
-    c=mix(c,vec3(1.8),step(length(h-vec2(1.9,1.5)),.6));
+    c=mix(c,vec3(1.8,.1,.02),step(abs(h.y-1.4-.25*(h.x-1.6)),.45)*step(abs(h.x-1.6),1.5));
     // Four short legs paddle.
     float legs=0.;
     for(int i=0;i<2;i++){

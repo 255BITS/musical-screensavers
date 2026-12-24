@@ -100,12 +100,13 @@ vec2 spotOn(vec4 p){
 vec3 groundOn(float open){
   float swell=air.z*(.23+.1*sin(1.1*swift+1.7*kin.x));
   float drape=mix(1.,swell*firm*smoothstep(0.,.75,open),mood.z);
-  if(mood.y<.5)return warp(1.6*texture2D(reefWas,spotOn(mix(worn,wornUnder,drape))).rgb);
+  vec3 old=warp(1.6*texture2D(reefWas,spotOn(mix(worn,wornUnder,drape))).rgb);
+  if(mood.y<.004)return old;
   // Its own shadow is not part of the pattern, except where it thins out.
   vec3 ray=vec3(spot.x,mix(spot.y,GROUND,drape),spot.z)-cameraPosition;
   vec2 q=cameraPosition.xz+ray.xz*(GROUND-cameraPosition.y)/min(ray.y,-.01);
   float dark=mix(shadeOf(int(kin.x+.5),q),1.,mood.z*(1.-.7*firm));
-  return warp(texture2D(reefNow,spotOn(mix(seen,under,drape))).rgb/max(.3,dark));
+  return mix(old,warp(texture2D(reefNow,spotOn(mix(seen,under,drape))).rgb/max(.3,dark)),mood.y);
 }
 float zebra(vec2 b,float sharp){
   float v=sin(8.5*b.x+1.1*sin(2.6*b.y)+3.4*noise(b*vec2(1.3,2.1)+salt));

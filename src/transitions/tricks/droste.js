@@ -11,7 +11,8 @@ import { album, albumGLSL, albumSize, beats, beatsGLSL, glideGLSL } from './part
 export const droste = {
   name: 'droste',
   proxy: 'spiral',
-  seconds: 6.8,
+  seconds: 9.6,
+  linger: [[0.55, 0.12, 1.1]],
   // A subject near the middle of both frames gives the arms something to carry.
   suits: (a, b, heroes) =>
     0.6 + 0.1 * (a[6] > 0) + 0.1 * (b[6] > 0) + 0.1 * Boolean(heroes?.[0]) + 0.1 * a[5],
@@ -23,7 +24,7 @@ export const droste = {
     const draw = kit.pass(
       `${albumGLSL}${beatsGLSL}${glideGLSL}
       uniform vec2 heartA,heartB;      // where the old picture opens, and what the new one turns about
-      const float deep=1.28;           // log of the size of a picture over that of the next
+      const float deep=1.12;           // log of the size of a picture over that of the next
       const float lean=2.*deep/tau;    // two pictures in one turn
       const float melt=.46;            // the share of that in which one becomes the other
       const vec2 oval=vec2(1.3,1.);
@@ -44,11 +45,15 @@ export const droste = {
         if(lod+log2(height*aspect.x/${albumSize}.)<-.6)return near4(fresh,uv);
         return fresh?willAt(uv,lod):wasAt(uv,lod);
       }
+      #define pixel_ (2./height)
       // One picture of the nest. own is 1 at its rim, px the size of a pixel in it.
       vec3 leaf(bool fresh,vec2 own,float px){
         vec2 heart=fresh?heartB:heartA;
         float s=room(heart);
-        return look(fresh,heart+own*s,log2(${albumSize}.*px*s*.5/aspect.x));
+        // What is blown up far beyond its size passes us in the dark, or its own
+        // small stirrings would flicker over the whole view.
+        float blown=pixel_/(px*s);
+        return look(fresh,heart+own*s,log2(${albumSize}.*px*s*.5/aspect.x))*mix(1.,.1,ramp(1.25,3.,blown));
       }
       // Bright shapes reach further over the seam than the dark around them.
       float over(float t,vec3 under,vec3 upper){
@@ -61,7 +66,7 @@ export const droste = {
         float e=glide(q,.22);
         // Log sizes of the opening and of the last picture. They sail past the
         // screen one after the other at one speed.
-        float gone=log(1.8*round_(aspect)),mouth=mix(-1.75,4.*deep+gone,e),last=mouth-4.*deep;
+        float gone=log(1.8*round_(aspect)),mouth=mix(-1.45,2.*deep+gone,e),last=mouth-2.*deep;
         float l=log(max(length(p),1e-5)),a=atan(p.y,p.x)*hand;
         float turnIn=ramp(.0,.3,q);
         float pixel=2./height;
@@ -76,7 +81,7 @@ export const droste = {
         float inside=mouth-log(max(round_(m),1e-6));
         // Every beat falls down the well.
         float wave=0.;
-        for(int i=0;i<4;i++){float b=beats[i];wave+=exp(-1.8*b)*gauss((l-.6+5.*b)*1.3);}
+        for(int i=0;i<4;i++){float b=beats[i];wave+=ramp(0.,.3,b)*exp(-1.8*b)*gauss((l-.6+5.*b)*1.3);}
         wave*=ramp(.1,.3,q)*(1.-ramp(.8,.95,q));
         if(inside>0.&&q>0.){
           // log z times (1 + i lean): the wallpaper on its slant.

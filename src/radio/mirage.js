@@ -299,7 +299,7 @@ vec3 sky(vec3 ray,vec2 xy){
     if(burst.x>0.){
       float r=length(seen-kiss.xyz),age=kiss.w;
       float rings=bell((r-.75*age)*38.)+.6*bell((r-.48*age)*46.)+burst.y*bell((r-1.05*age)*30.);
-      c+=pale*(rings*exp(-1.7*age)*smoothstep(.04,.3,age)+.7*exp(-r*r*700.-7.*age))*burst.x;
+      c+=pale*(rings*.32*exp(-1.3*age)*smoothstep(0.,.7,age)+.5*smoothstep(0.,.3,age)*exp(-r*r*700.-4.*age))*burst.x;
     }
   }
   return c;
@@ -437,7 +437,7 @@ export function mirage(models, seed) {
     show.down += (want - show.down) * Math.min(1, dt * (want > show.down ? 8 : 2.2));
     if (show.down < 0.001) show.down = 0;
     // It stays for a while and then lifts away.
-    const held = show.power * (1 - smooth(1.9, 4.2, show.age));
+    const held = show.power * (1 - smooth(1.9, 5.4, show.age));
     show.open = Math.max(show.down, held);
     time += dt * (0.93 + 0.2 * Math.min(1, w.meter.drive ?? 0));
   });
@@ -621,8 +621,8 @@ export function mirage(models, seed) {
       deeper = 0.05 * show.grand + 0.015 * Math.min(2, show.times);
     const meet = mix(clamp(middle + size + 0.015, 0.16, top - 0.08), 0.28 * top, board),
       merged = mix(clamp(middle + 0.35 * size - deeper, 0.08, top - 0.1), 0.08 * top - deeper, board);
-    const snap = smooth(0, 0.14, show.age);
-    const after = show.power * (1 - smooth(1.9, 4.2, show.age));
+    const snap = smooth(0, 1.1, show.age);
+    const after = show.power * (1 - smooth(1.9, 5.4, show.age));
     const coming = mix(top, meet, show.down * (calm ? 0.6 : 1)),
       stayed = mix(top, mix(meet, merged, calm ? 0 : snap), after * (calm ? 0.6 : 1));
     const line = Math.min(coming, stayed),

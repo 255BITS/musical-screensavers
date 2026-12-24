@@ -1,6 +1,6 @@
 // Every arrangement of a scene is drawn from a seed, and some branches only
 // few seeds take. Draw each scene with many of them and report what fails.
-//   PIECES=terrain,koi SEEDS=24 node tools/seeds.mjs    (CANVAS=1 for the paper versions)
+//   PIECES=nave,koi SEEDS=24 node tools/seeds.mjs    (CANVAS=1 for the paper versions)
 import { rm } from 'node:fs/promises';
 import { launch, open } from './browser.mjs';
 import { slot } from './slots.mjs';

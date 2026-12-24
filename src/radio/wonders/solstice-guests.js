@@ -79,10 +79,10 @@ export function flights(w, guests) {
         c=vec3(.86,.96,1.2);
       }else if(kind<1.5){
         d=petalEdge(p);
-        c=mix(vec3(1.1,.42,.55),vec3(1.15,.86,.88),length(p));
+        c=mix(vec3(.6,.04,.55),vec3(.8,.4,1.1),length(p));
       }else if(kind<2.5){
         d=leafEdge(p);
-        c=mix(vec3(.2,.4,.03),vec3(1.05,.86,.12),.5+.5*p.x)*(.8+.3*smoothstep(0.,.05,p.y));
+        c=mix(vec3(.06,.1,.03),vec3(1.05,.4,.08),.5+.5*p.x)*(.8+.3*smoothstep(0.,.05,p.y));
         c+=vec3(.5,.45,.1)*bell(22.*p.y);
       }else{
         d=mapleEdge(p);
@@ -122,13 +122,13 @@ export function flights(w, guests) {
       float open=paint.x;
       vec3 root=vec3(1.1,.7,.2),tip=vec3(1.1,.2,.3);
       if(paint.y<.5){root=vec3(.5,.75,1.2);tip=vec3(.95,1.05,1.2);}
-      else if(paint.y<1.5){root=vec3(1.1,.9,.55);tip=vec3(1.15,.62,.75);}
+      else if(paint.y<1.5){root=vec3(1.,.7,1.);tip=vec3(.8,.1,.75);}
       else if(paint.y>2.5){root=vec3(1.2,.62,.1);tip=vec3(.95,.09,.04);}
       vec4 sum=vec4(0.);
       float px=1.2*fwidth(q.y);
       // The leaf it floats on, then petals from the outside in.
       float pad=length(q*vec2(1.,7.))-.72*open;
-      sum=mix(sum,vec4(mix(vec3(.05,.16,.05),vec3(.2,.32,.1),st.x),1.),1.-smoothstep(-px*5.,0.,pad));
+      sum=mix(sum,vec4(mix(vec3(.01,.04,.04),vec3(.05,.12,.09),st.x),1.),1.-smoothstep(-px*5.,0.,pad));
       for(int i=0;i<13;i++){
         float k=float(i);
         float row=i<6?0.:i<10?1.:2.;

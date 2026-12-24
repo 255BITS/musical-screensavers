@@ -8,6 +8,7 @@ import { Projection } from './transitions/gl.js';
 import { Tricks } from './transitions/tricks/engine.js';
 import { uniform, shader, noCull } from './world.js';
 import { meter } from './transport/light.js';
+import { Melts, meltGLSL, meltTime, progress } from './melt.js';
 // A glow band is positive radiance. Round once before storing in the
 // 11/11/10-bit buffers. Some drivers truncate on every write, losing
 // brightness (especially blue) over the fifteen downsample and blur passes.
@@ -61,6 +62,7 @@ uniform vec2 texel, clip;
 uniform vec4 inscription, lens, response, bodyLens, drag;
 vec2 sceneUV;
 ${conductionGLSL}
+${meltGLSL}
 // Refract the entire local light field, including bloom and depth. The
 // offscreen exposure meter bypasses this, avoiding a feedback loop.
 vec2 refractAt(vec2 uv,vec4 lens,vec4 response){
@@ -101,6 +103,7 @@ float occlusion(vec2 dir,float z){
 void main(){
   vec2 center=st-.5;
   sceneUV=refractAt(refractAt(st,lens,response),bodyLens,drag);
+  sceneUV=meltInto(sceneUV);
   float z=linearZ(sceneUV);
   vec3 c=texture2D(src,sceneUV).rgb;
   vec2 px=texel*clamp(36./z,2.,7.);
@@ -141,6 +144,7 @@ void main(){
   c=mix(vec3(dot(c,vec3(.23,.67,.10))),c,1.095);
   if(sounding>.5)c=conduct(c,bloom);
   c+=vec3(.004,.009,.024)*(1.-min(c.r,1.));
+  c=meltFrom(c,st);
   c+=(hash21(gl_FragCoord.xy)-.5)*.0045;
   gl_FragColor=vec4(c,1.);
 }
@@ -192,14 +196,21 @@ export class Pipeline {
       bodyLens: uniform(new T.Vector4(0, 0, 0, 0)),
       drag: uniform(new T.Vector4(1, 0, 0, 1)),
       inscription: uniform(new T.Vector4(0, 0, 0, 0)),
+      held: uniform(null),
+      melt: uniform(new T.Vector4(0, 0, 0, 1)),
       ...Object.fromEntries(this.mips.map(([a], i) => ['b' + i, uniform(a.texture)])),
     });
+    this.melts = new Melts();
+    // One texel, for as long as nothing melts.
+    this.none = buffer(1, 1, false);
+    this.end.uniforms.held.value = this.none.texture;
     this.last = buffer(1, 1, false);
     this.front = buffer(1, 1, false);
     this.crossing = new Projection();
     this.tricks = new Tricks(renderer, this.camera);
   }
   resize(w, h) {
+    this.shown = null;
     this.source.setSize(w, h);
     // The old picture can be a frozen calendar frame. Keep it alive across
     // a resize and change its dimensions only before writing it again.
@@ -391,11 +402,81 @@ export class Pipeline {
     this.draw(world, time, crossing, frame);
     this.last.dispose();
     this.last = frame;
+    this.shown = null;
+  }
+  // Begin or continue the melt between two shots of this world. The last
+  // picture is still there: in the target it was painted to, or, if that was
+  // the screen, in the linear light that it was made from.
+  melting(world, time) {
+    const { melts, source, end } = this,
+      state = melts.of(world),
+      u = end.uniforms;
+    const dt = Math.max(0, time - (state.time ?? time));
+    state.time = time;
+    state.age += dt;
+    const leapt = state.leap.see(world.camera, world.focus, dt);
+    const asked = world.melting ?? (leapt ? meltTime : 0);
+    world.melting = null;
+    if (asked) {
+      if (MIDWINTER_QA) (window.melts ??= []).push(time.toFixed(2) + (leapt ? '*' : ''));
+      const { shown } = this;
+      const make = () => buffer(1, 1, false);
+      let from = null;
+      if (shown?.last === world) {
+        from = this.last;
+        this.last = melts.take(source.width, source.height, make);
+        melts.live.delete(this.last);
+        melts.live.add(from);
+      } else if (shown?.front === world) {
+        from = this.front;
+        this.front = melts.take(source.width, source.height, make);
+        melts.live.delete(this.front);
+        melts.live.add(from);
+      } else if (shown?.source === world) {
+        from = melts.take(source.width, source.height, make);
+        u.melt.value.copy(shown.melt);
+        u.held.value = (shown.melt.x ? state.from : this.none).texture;
+        [u.sounding.value, u.lens.value.w, u.bodyLens.value.w] = shown.extra;
+        this.renderPass(end, from);
+        u.sounding.value = u.lens.value.w = u.bodyLens.value.w = 0;
+      }
+      if (from) {
+        melts.give(state.from);
+        Object.assign(state, { from, age: 0, length: asked, salt: (++state.count * 2.4) % 6.28 });
+      }
+    }
+    state.now = state.from ? progress(state.age, state.length) : 0;
+    if (state.from && state.age >= state.length) {
+      melts.give(state.from);
+      state.from = null;
+      state.now = 0;
+    } else if (state.from) state.now = Math.max(1e-4, state.now);
+    return state;
+  }
+  forget(world) {
+    this.melts.forget(world);
+    const { shown } = this;
+    for (const key of ['source', 'last', 'front']) if (shown?.[key] === world) shown[key] = null;
+  }
+  remember(world, target) {
+    const shown = (this.shown ??= { melt: new T.Vector4() });
+    shown.source = world;
+    const { melt, sounding, lens, bodyLens } = this.end.uniforms;
+    shown.melt.copy(melt.value);
+    shown.extra = [sounding.value, lens.value.w, bodyLens.value.w];
+    for (const key of ['last', 'front']) {
+      if (target === this[key]) shown[key] = world;
+      else if (shown[key] === world) shown[key] = null;
+    }
   }
   draw(world, time, crossing = null, target = null) {
     const { renderer, source, end, cut, filter } = this;
     const u = end.uniforms;
     world.animate(time, source.width / source.height);
+    const toLast = target && target === this.last;
+    const melt = this.melting(world, time);
+    // The old one may have been put aside.
+    if (toLast) target = this.last;
     if (target === this.last) this.last.setSize(source.width, source.height);
     if (world.generate) world.generate(renderer);
     if (world.prepass) world.prepass(renderer, source.width, source.height);
@@ -426,7 +507,11 @@ export class Pipeline {
     if (this.warming && !target && !crossing) this.primeDraw();
     this.lens?.read(u.lens.value, u.response.value, u.bodyLens.value, u.drag.value);
     this.music?.bind(world, u);
+    u.melt.value.set(melt.now, melt.salt ?? 0, world.foresight?.calm ? 1 : 0, source.width / source.height);
+    u.held.value = (melt.now ? melt.from : this.none).texture;
     this.renderPass(end, crossing ? this.front : target);
+    u.held.value = this.none.texture;
+    this.remember(world, crossing ? this.front : target);
     u.sounding.value = 0;
     u.lens.value.w = u.bodyLens.value.w = 0;
     if (crossing?.trick) this.tricks.paint(this.last, this.front, crossing, target);

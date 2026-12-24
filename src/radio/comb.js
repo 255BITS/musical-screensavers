@@ -134,9 +134,9 @@ export function comb(models, seed) {
       for(int k=0;k<4;k++)hit+=.25*heard(k,max(0.,.3-along*.03));
       float beam=.5*bell(off*5.)+.22*bell(off*1.7)*(.6+.8*noise(vec2(off*9.,along*.7+2.*swift)));
       beam+=1.3*bell(off*15.);
-      beam*=smoothstep(-.2,.9,along)*smoothstep(0.,1.5,along-10.+34.*ray.z)*(.5+.9*hit)*exp(-.03*along);
+      beam*=smoothstep(-.2,.9,along)*smoothstep(0.,4.,along-10.+15.*ray.z)*(.5+.9*hit)*exp(-.03*along);
       // It lights the water where it goes in.
-      beam+=.9*bell(1.3*r)*exp(-3.*max(0.,ray.z-.25))*step(.25,ray.z);
+      beam+=.9*bell(1.3*r)*exp(-1.8*max(0.,ray.z-.9))*smoothstep(.6,1.1,ray.z);
       vec3 bloom=vec3(0.);
       if(boom.w>0.){
         // Rings of color run in to the animal, faster and faster; the last one
@@ -234,7 +234,7 @@ export function comb(models, seed) {
         vec2 d=normalize(at.xy-heroAt.xy+1e-4);
         float x;
         float in2=sat(dot(d,to.xy)),out2=sat(dot(d,vec2(cos(fan.x),sin(fan.x))));
-        c+=ray.y*step(.2,ray.z)*(vec3(1.,.96,.9)*(1.6*pow(sun,90.)+.16*pow(sun,8.)+.25*pow(in2,5.)*(.3+edge)));
+        c+=ray.y*smoothstep(.5,1.2,ray.z)*(vec3(1.,.96,.9)*(1.6*pow(sun,90.)+.16*pow(sun,8.)+.25*pow(in2,5.)*(.3+edge)));
         c+=splitAt(d*2.2,x)*pow(out2,2.)*(.25+edge)*.9;
       }else{
         float band=bell(s*11.)*smoothstep(.04,.16,y)*smoothstep(.82,.7,y);
@@ -390,14 +390,14 @@ export function comb(models, seed) {
     const aim = 0.42 + 0.3 * k * Math.sin(0.24 * Math.max(0, struck)) + 0.06 * v[9];
     // It folds its rainbow into one white thread while it waits.
     // On the stroke it stays folded until the star is out, or it would blink back.
-    const held = play.tide.power * (1 - smooth(0.3, 1.2, play.tide.age));
+    const held = play.tide.power * (1 - smooth(0.5, 1.8, play.tide.age));
     const spread = (1.02 + 0.08 * v[10]) * open * (1 - 0.97 * Math.max(play.tide.fold, smooth(0, 0.6, play.tide.wind), held));
     u.fan.value.set(hand > 0 ? -Math.PI + aim : -aim, spread, 0.95 * lit, 4.4);
     u.surf.value.set(line, horizon, sky, lit * smooth(0.2, 3, struck));
     const { wind, size, arms, rings, age } = play.tide;
     // A silence on its heels must not take the payoff back.
-    const boom = age < 6 ? smooth(0, 0.14, age) * (1 - smooth(2.8, 5, age)) * play.tide.power * (1 - play.tide.coming) : 0;
-    u.wind.value.set(wind * size, boom, 11 * age + 1, play.tide.near);
+    const boom = age < 6 ? smooth(0, 0.8, age) * (1 - smooth(2.8, 5, age)) * play.tide.power * (1 - play.tide.coming) : 0;
+    u.wind.value.set(wind * size, boom, 8 * age + 0.5, play.tide.near);
     u.boom.value.set(boom * size, arms, rings, play.tide.coming * size);
     for (const o of [silk, cars]) o.visible = line < 1.25;
     for (const o of [body, inside, oars, light, dust]) o.visible = line > -1.25;

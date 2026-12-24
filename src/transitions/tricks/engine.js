@@ -215,7 +215,9 @@ export class Tricks {
   }
   paint(prev, next, pass, target) {
     const { u, renderer } = this;
-    const entry = this.build(pass.trick);
+    const entry = this.build(pass.trick),
+      { pace } = tricks[pass.trick];
+    if (pace) pass = { ...pass, q: pace(pass.q) };
     const short = Math.min(next.width, next.height);
     u.oldImage.value = prev.texture;
     u.newImage.value = next.texture;

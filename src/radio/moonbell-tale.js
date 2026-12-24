@@ -230,7 +230,8 @@ export class Tale {
     this.back = since >= 0 ? smooth(21, 23.4, since) : 1;
     const hurry = since >= 0 ? 1.7 : 1;
     for (const p of all) {
-      const pace = p.i ? 0.42 : name === 'lady' && age < 0.3 ? 0.2 : 0.4;
+      // The guests take their time: some of them come in right past the lens.
+      const pace = p.i ? 0.23 : name === 'lady' && age < 0.3 ? 0.2 : 0.4;
       if (p.i || since >= 0) p.k = clamp(p.k + (p.called ? 1 : 0) * dt * pace * hurry);
       else p.k = clamp(p.k + (p.called ? dt * 0.36 : 0));
     }
@@ -574,7 +575,7 @@ export class Tale {
       if (name === 'above' && still) to[1] = 0.75;
       if (name === 'above') to[0] += 0.03 * age;
       this.speeds ??= [0, 0, 0, 0, 0, 0];
-      const pull = still ? 0.7 : 1.7;
+      const pull = still ? 0.7 : 1.1;
       to.forEach((q, i) => {
         const goal = i === 2 ? log(q) : q,
           here = i === 2 ? log(view[i]) : view[i];

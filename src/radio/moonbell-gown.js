@@ -259,7 +259,7 @@ const shape = /* glsl */ `
   // Whoever is not there, or has no legs to show, takes no place.
   if(mood.w<=0.||(part>=${sleeve}&&gown<.5)||(part>=${leg}&&kind<.5))p=vec3(0.,-999.,0.);
   paint=tint(sat(.5+.2*C.x+.43*st.y+.2*wash.x));
-  alpha=mood.w*(who>1&&who<${guests}?smoothstep(.6,1.8,length(cameraPosition-p)):1.)*(mirrored?.42*smoothstep(1.6,0.,o.y+1.6):1.);
+  alpha=mood.w*(who>1&&who<${guests}?smoothstep(2.4,5.4,length(cameraPosition-p)):1.)*(mirrored?.42*smoothstep(1.6,0.,o.y+1.6):1.);
   silk=vec3(part==${body}?clad(st.y):smoothstep(.55,.95,gown),kind,mood.x);
   who_=who;part_=part;
 `;
@@ -544,7 +544,7 @@ export function threads(w) {
       alpha*=mix(.35,1.,lit)*smoothstep(1.5,7.,length(cameraPosition-p)/hall[0].w);
     }
     if(n==${great})alpha*=mix(smoothstep(-.4,.2,q.y),1.,acts.x);
-    if(n>1&&n<${guests})alpha*=smoothstep(.6,1.8,length(cameraPosition-p));
+    if(n>1&&n<${guests})alpha*=smoothstep(2.4,5.4,length(cameraPosition-p));
     alpha=mix(alpha,shown*(role==1?.93*(1.-smoothstep(.8,1.,k)):1.),thick);
   `;
   for (const [segments, group, n] of [

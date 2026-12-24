@@ -19,26 +19,28 @@ import { shader, uniform, noCull } from '../world.js';
 import { clamp, mix, smooth, TAU } from '../random.js';
 
 const H = 6 * Math.tan((41 * TAU) / 720);
-const ROOM = 3;
+const HALL = 3;
+// Who is in the cast: 0 the chameleon, 1 the owl, 2 the dragon. The owl rests.
+const cast = [0, 2];
 const ease = (k) => k * k * k * (k * (6 * k - 15) + 10);
 
 export const iris = gradual(function* (models, seed) {
   const w = studio(models, seed, 'iris', { bloom: 0.09, exposure: 0.98 });
   const { design: v, rng, uniforms: u } = w;
-  const first = Math.floor(3 * ((((0.35 * v[2] + rng()) % 1) + 1) % 1)),
-    way = v[7] > 0 ? 1 : 2;
+  const first = Math.floor(cast.length * ((((0.35 * v[2] + rng()) % 1) + 1) % 1));
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches,
     live = still ? 0.3 : 1;
   const omen = omens(w, { rest: 34, first: 12, rise: 1, hold: 9, fall: 1 });
 
   const kinds = [];
-  for (let i = 0; i < 3; i++) kinds.push(yield* beast(i));
+  for (const i of cast) kinds.push(yield* beast(i));
   const piece = new T.PlaneGeometry(2, 1, 6, 12).translate(0, 0.5, 0),
     ball = domeMesh(),
     wall = new T.PlaneGeometry(60, 40);
   yield;
   const both = { side: T.DoubleSide, forceSinglePass: true };
-  const heads = kinds.map((kind, i) => {
+  const heads = kinds.map((kind, k) => {
+    const i = cast[k];
     const own = {
       kind: uniform(i),
       place: uniform(new T.Matrix4()),
@@ -79,13 +81,13 @@ export const iris = gradual(function* (models, seed) {
       noCull(wall, shader(uniforms, sheetVertex(false, true), worldFragment), 4),
     );
     w.scene.add(group);
-    return { ...kind, own, group, blink: 9, wait: 3 + 2 * rng(), look: [0, 0], aim: [0, 0], wide: 0.4, i };
+    return { ...kind, own, group, blink: 1.2, wait: 3 + 2 * rng(), look: [0, 0], aim: [0, 0], wide: 0.4, i };
   });
-  // What the animal sees when it is watched: the people on the sofa.
-  const sofa = {
+  // What the animal sees when it is watched: three who stand in a dark hall.
+  const hall = {
     own: {
       ...heads[0].own,
-      kind: uniform(ROOM),
+      kind: uniform(HALL),
       place: uniform(new T.Matrix4()),
       port: uniform(new T.Vector4()),
       layer: uniform(-0.5),
@@ -94,9 +96,11 @@ export const iris = gradual(function* (models, seed) {
       glow: uniform(new T.Color()),
     },
   };
-  sofa.group = noCull(wall, shader({ ...u, ...sofa.own }, sheetVertex(false, true), worldFragment), 9);
-  w.scene.add(sofa.group);
+  hall.group = noCull(wall, shader({ ...u, ...hall.own }, sheetVertex(false, true), worldFragment), 9);
+  w.scene.add(hall.group);
 
+  // Only the chameleon changes color.
+  const { gust } = heads.find((one) => one.i === 0).own;
   let count = first,
     now = heads[first],
     age = 0,
@@ -123,7 +127,7 @@ export const iris = gradual(function* (models, seed) {
     seen = null,
     paid = false,
     hits = w.foresight.struck;
-  // The passages that once found the people.
+  // The passages that once found the watchers.
   const found = new Set();
   const toward = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
   // See src/radio/foresight.js.
@@ -137,7 +141,7 @@ export const iris = gradual(function* (models, seed) {
     // Seen too late, or in the middle of a fall, it is left alone.
     const coming = until < 5 && !dive && stay < 0 && (zoom > 0 || until > 1.8);
     if (struck && seen) {
-      // A passage keeps its animal; the song's largest moment finds the people.
+      // A passage keeps its animal; the song's largest moment finds the watchers.
       if (f.landedGrand && seen.theme) found.add(seen.theme);
       seen.grand = f.landedGrand || found.has(seen.theme);
       paid = seen;
@@ -147,7 +151,6 @@ export const iris = gradual(function* (models, seed) {
       // A new stream numbers its passages anew.
       if (!f.times) found.delete(f.theme);
       seen ||= {};
-      seen.who = 1 + f.pick('iris', 2);
       seen.times = f.times;
       seen.theme = f.theme;
     }
@@ -156,16 +159,16 @@ export const iris = gradual(function* (models, seed) {
       hush = Math.max(ebb, still),
       shown = after < 5.8;
     zoomed = zoom;
-    zoom = toward(zoom, shown ? smooth(5.8, 2.8, after) : smooth(0, 0.6, p), shown ? 9 : seen ? 5 : 2.5, dt);
+    zoom = toward(zoom, shown ? smooth(5.8, 2.8, after) : smooth(0, 0.6, p), shown ? 4 : seen ? 5 : 2.5, dt);
     if (zoom < 0.001 && !seen) zoom = 0;
-    pinch = toward(pinch, smooth(0.15, 0.8, p), struck ? 40 : 4, dt);
+    pinch = toward(pinch, smooth(0.15, 0.8, p), after < 1 ? 5 : 4, dt);
     // The last two seconds go on squeezing right up to the stroke.
-    strain = toward(strain, seen ? clamp(1 - until / 2) ** 1.3 : 0, seen ? 14 : 9, dt);
+    strain = toward(strain, seen ? clamp(1 - until / 2) ** 1.3 : 0, seen ? 14 : after < 1 ? 0.3 + 3 * smooth(0, 0.6, after) : 9, dt);
     // It narrows its eye, and lowers the lid while the song holds its breath.
-    lid = after < 0.3 ? 0 : toward(lid, seen ? Math.max(0.3 * smooth(0.4, 0.95, p), 0.4 * hush) + 0.14 * strain : 0, 7, dt);
-    open = shown ? smooth(0, 0.14, after) * smooth(3.4, 2.4, after) : toward(open, 0, 6, dt);
+    lid = toward(lid, seen ? Math.max(0.3 * smooth(0.4, 0.95, p), 0.4 * hush) + 0.14 * strain : 0, after < 1 ? 0.5 + 3 * smooth(0, 0.5, after) : 7, dt);
+    open = shown ? smooth(0, 1.5, after) * smooth(3.4, 2.4, after) : toward(open, 0, 6, dt);
   };
-  const next = () => heads[(count + way) % 3];
+  const next = () => heads[(count + 1) % heads.length];
   const paint = () => w.palette(now.iris.map((c) => c.getHex()));
   paint();
   w.simulations.push((dt) => {
@@ -180,12 +183,12 @@ export const iris = gradual(function* (models, seed) {
     rolled = roll;
     if (hit) {
       since = 0;
-      tilt = [0, 0.55, -0.45, 0.3, 0, -0.6][Math.floor(6 * rng())];
+      tilt = [0, 0.3, -0.25, 0.18, 0, -0.32][Math.floor(6 * rng())];
       // The chameleon takes another color, from the eye outward.
-      const { value } = heads[0].own.gust;
+      const { value } = gust;
       if (value.x > 3.4) value.set(0, value.z, [0, 0.75, -0.9, 2.3, 3.6, -1.9][Math.floor(6 * rng())], 0);
     }
-    heads[0].own.gust.value.x += dt;
+    gust.value.x += dt;
     for (const one of heads) {
       one.own.gust.value.w = since;
       one.blink += dt;
@@ -201,7 +204,7 @@ export const iris = gradual(function* (models, seed) {
       one.wide += (open - one.wide) * -Math.expm1(-(dive || visit ? 1.6 : 5) * dt);
     }
     fire += dt * (0.25 + 0.5 * drive);
-    roll += ((now.i === 1 && !dive && !visit && age > 9 ? tilt * live : 0) - roll) * -Math.expm1(-2.6 * dt);
+    roll += ((now.i === 1 && !dive && !visit && age > 9 ? tilt * live : 0) - roll) * -Math.expm1(-0.7 * dt);
     // The rare event: the animal looks at who is looking.
     const { x: shown, y: began } = omen.value;
     if (stay < 0 && shown > 0 && began < 0.4 && age > 8.5 && !dive && until > 14) stay = 0;
@@ -215,14 +218,15 @@ export const iris = gradual(function* (models, seed) {
       }
     }
     cheer += (clamp(1.4 * response.punch[0]) * smooth(4, 6, stay) - cheer) * -Math.expm1(-9 * dt);
-    if (!dive && stay < 0 && !zoom && until > 12 && age > (still ? 26 : 16.5) && (hit || age > 21)) dive = 1e-4;
+    if (!dive && stay < 0 && !zoom && until > 12 && age > (still ? 28.6 : 19.1) && (hit || age > 23.6)) dive = 1e-4;
     if (dive) {
-      dive += dt / (still ? 11 : 6.6);
+      dive += dt / (still ? 12 : 9.5);
       if (dive >= 1) {
-        count += way;
-        now = heads[count % 3];
+        count += 1;
+        now = heads[count % heads.length];
         paint();
-        age = 8;
+        // The one in the pupil was whole already, so the way out is behind us.
+        age = 10.6;
         dive = dived = 0;
         roll = rolled = 0;
       }
@@ -240,9 +244,9 @@ export const iris = gradual(function* (models, seed) {
       { pose } = w.movement,
       s = H / half;
     angles.set(
-      sway * live * (0.05 * Math.sin(0.41 * t) + 0.04 * pose[5]),
-      sway * live * (0.13 * Math.sin(0.29 * t + v[4]) + 0.05 * pose[4]),
-      sway * live * 0.03 * Math.sin(0.23 * t),
+      sway * live * (0.045 * Math.sin(0.23 * t) + 0.03 * pose[5]),
+      sway * live * (0.12 * Math.sin(0.15 * t + v[4]) + 0.035 * pose[4]),
+      sway * live * 0.03 * Math.sin(0.13 * t),
     );
     own.place.value
       .makeTranslation(at[0], at[1], 0)
@@ -260,7 +264,7 @@ export const iris = gradual(function* (models, seed) {
       whole = far * room,
       floor = (0.97 * 0.62) / Math.hypot(1, aspect);
     const near = Math.log(1.02);
-    const out = ease(clamp((age + (dive ? 0 : fraction / 30) - 3.4) / 4.6));
+    const out = ease(clamp((age + (dive ? 0 : fraction / 30) - 1.6) / 9));
     let half = Math.exp(mix(near, Math.log(whole), out));
     half = Math.exp(mix(Math.log(half), Math.log(0.6 * Math.min(1, 0.6 + 0.4 * room)), ease(see)));
     half = Math.exp(mix(Math.log(half), Math.log(floor), k * k * (3 - 2 * k)));
@@ -272,10 +276,10 @@ export const iris = gradual(function* (models, seed) {
     const q = clamp((half - floor) / (whole - floor)),
       sway = smooth(0.1, 0.6, q);
     const inside = !dive && open > 0.01 && paid;
-    const other = dive ? next() : inside && !paid.grand ? heads[(count + paid.who * way) % 3] : null;
+    const other = dive ? next() : inside && !paid.grand ? next() : null;
     for (const one of heads) {
       one.group.visible = one === now || one === other;
-      const wink = one.blink < 0.34 ? Math.sin((Math.PI * one.blink) / 0.34) ** 0.7 : 0;
+      const wink = one.blink < 1.2 ? Math.sin((Math.PI * one.blink) / 1.2) ** 2 : 0;
       const mine = one === now;
       const round = mine ? Math.max(smooth(0, 0.35, k), smooth(0.1, 0.7, see), open) : 0;
       // The pinhole quivers; then the pupil takes nearly the whole eye.
@@ -294,15 +298,15 @@ export const iris = gradual(function* (models, seed) {
       if (mine) now.pupil = pupil;
       const at = mine ? 1 - near_ : 1;
       one.own.eye.value.set(at * one.look[0], at * one.look[1], pupil, Math.max(wink * (mine ? 1 - near_ : 1), mine ? lid : 0));
-      const ring = mine && after < 1.4 ? (1.4 - after) * smooth(0, 0.05, after) * live : 0;
+      const ring = mine && after < 1.4 ? (1.4 - after) * smooth(0, 0.4, after) * live : 0;
       one.own.flare.value.set(after * 1.7, ring, twin);
-      one.own.slit.value = one.i === 2 ? round : 1;
+      one.own.slit.value = one.i === 2 ? round : 0.4 + 0.6 * round;
       one.own.fire.value = fire;
       one.own.close.value = near_;
     }
     // Close up, the swaying head would make the whole picture swim.
     put(now.own, fx * q, fy * q, now.top, half, sway * (1 - 0.85 * near_));
-    const nod = (heads[1].own.roll.value = now.i === 1 ? mix(rolled, roll, fraction) * (1 - near_) : 0);
+    const nod = (now.own.roll.value = now.i === 1 ? mix(rolled, roll, fraction) * (1 - near_) : 0);
     now.own.port.value.set(0, 0, 9, 9);
     now.own.layer.value = 0;
     now.own.dim.value = 1;
@@ -329,22 +333,22 @@ export const iris = gradual(function* (models, seed) {
       const [x, y, size] = other.frame;
       put(other.own, x, y, other.top, (size * 0.72 * half) / now.pupil, 0, [spot.x, spot.y]);
     }
-    sofa.group.visible = see > 0.2;
+    hall.group.visible = see > 0.2;
     if (inside && paid.grand) {
       // Who it has been looking at all along.
-      sofa.group.visible = true;
-      port(sofa.own, 1);
-      sofa.own.dim.value = open;
-      sofa.own.cheer.value = smooth(0.1, 0.4, after) * (0.75 + 0.25 * Math.sin(9 * after));
-      sofa.own.glow.value.copy(now.iris[0]);
-      put(sofa.own, 0, 0, 0, (4.3 * half) / now.pupil, 0, [spot.x, spot.y]);
+      hall.group.visible = true;
+      port(hall.own, 1);
+      hall.own.dim.value = open;
+      hall.own.cheer.value = smooth(0.2, 1, after);
+      hall.own.glow.value.copy(now.iris[0]);
+      put(hall.own, 0, 0, 0, (4.3 * half) / now.pupil, 0, [spot.x, spot.y]);
     }
     if (see > 0.2) {
-      port(sofa.own, now.own.slit.value);
-      sofa.own.dim.value = smooth(0.25, 0.75, see);
-      sofa.own.cheer.value = cheer;
-      sofa.own.glow.value.copy(now.iris[0]);
-      put(sofa.own, 0, 0, 0, (5 * half) / 0.62, 0, [spot.x, spot.y]);
+      port(hall.own, now.own.slit.value);
+      hall.own.dim.value = smooth(0.25, 0.75, see);
+      hall.own.cheer.value = cheer;
+      hall.own.glow.value.copy(now.iris[0]);
+      put(hall.own, 0, 0, 0, (5 * half) / 0.62, 0, [spot.x, spot.y]);
     }
   });
   w.hero = () => {

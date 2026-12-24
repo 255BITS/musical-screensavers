@@ -13,11 +13,11 @@ export const pieces = {
   polar: ['sky', 'interference', 'quartz', 'tide'],
   magnetar: ['sky', 'plasma', 'corona', 'viscous'],
   powers: ['sky', 'drift', 'orbit', 'facet'],
-  stairs: ['sky', 'machined', 'quartz', 'orbit'],
-  cumulus: ['sky', 'tide', 'strata', 'drift'],
+  freighter: ['sky', 'machined', 'quartz', 'orbit'],
+  fractal: ['sky', 'tide', 'strata', 'drift'],
 
   medusa: ['living', 'tide', 'braid', 'caustic'],
-  shoal: ['living', 'pinion', 'tide', 'caustic'],
+  mycelium: ['living', 'tendril', 'strata', 'braid'],
   garden: ['living', 'calyx', 'pinion', 'tide'],
   murmuration: ['living', 'pinion', 'strata', 'braid'],
   dunes: ['living', 'strata', 'tide', 'caustic'],
@@ -50,7 +50,7 @@ export const pieces = {
   prism: ['light', 'caustic', 'calyx', 'overtone'],
   ferro: ['light', 'caustic', 'impact', 'tide'],
   helix: ['light', 'braid', 'overtone', 'pinion'],
-  terrain: ['light', 'overtone', 'strata', 'circuit'],
+  nave: ['light', 'facet', 'plasma', 'strata'],
   agate: ['light', 'viscous', 'caustic', 'strata'],
   iris: ['light', 'corona', 'calyx', 'overtone'],
   mosaic: ['light', 'facet', 'caustic', 'pinion'],
@@ -58,14 +58,31 @@ export const pieces = {
   opal: ['light', 'interference', 'viscous', 'caustic'],
   vault: ['light', 'quartz', 'facet', 'interference'],
   umbra: ['light', 'corona', 'facet', 'drift'],
-  popup: ['light', 'strata', 'calyx', 'circuit'],
+  reliquary: ['light', 'strata', 'calyx', 'circuit'],
   loom: ['light', 'braid', 'overtone', 'strata'],
 };
 export const families = [...new Set(Object.values(pieces).map(([group]) => group))];
 export const names = Object.keys(pieces);
+// Scenes that rest. Their code, models and tests stay, and ?scene= still plays
+// them, but the playlist never chooses one. Take a name off the list to bring
+// its scene back.
+export const shelved = [
+  ...['redshift', 'silks', 'keys', 'mosaic', 'trefoil', 'nautilus', 'vault', 'helix', 'loom', 'opal', 'pendulum'],
+  // The most childish of the old ones: a cat with a bowl, two carousels and a cartoon cat.
+  ...['stardust', 'zoetrope', 'tessera', 'turntable'],
+];
+// Under the sea: well liked, but there are many of them. They come half as
+// often as the others, with at least three other visits in between.
+export const undersea = ['comb', 'medusa', 'octopus', 'moonbell', 'manta', 'cuttle', 'koi', 'julia'];
+// The newest scenes come a little more often. A name without a scene waits
+// here for it and does nothing.
+export const newest = ['nave', 'freighter', 'reliquary', 'fractal', 'mycelium'];
+export const rotation = names.filter((name) => !shelved.includes(name));
+// How many turns a scene gets in one pass through the gallery.
+export const share = (name) => (undersea.includes(name) ? 0.5 : newest.includes(name) ? 1.4 : 1);
 export const fields = [...new Set(Object.values(pieces).flatMap(([, ...local]) => local))];
 // Scenes built on an illusion (src/radio/wonders).
-export const wonders = ['powers', 'stairs', 'cumulus', 'solstice', 'tessera', 'lampyris', 'epicycle', 'zoetrope', 'domino', 'umbra', 'popup', 'loom'];
+export const wonders = ['powers', 'freighter', 'fractal', 'solstice', 'tessera', 'lampyris', 'epicycle', 'zoetrope', 'domino', 'umbra', 'reliquary', 'loom'];
 // A separate point generator for each Afterimages title emblem.
 export const emblems = {
   polar: 'summit',
@@ -79,3 +96,5 @@ export const emblems = {
 };
 export const responseModels = ['downbeat', 'afterglow', 'legato', 'undertow'];
 export const radioModels = ['setlist', ...names, ...fields];
+// Networks that paint pictures, with a format of their own.
+export const painters = ['nave-glass'];

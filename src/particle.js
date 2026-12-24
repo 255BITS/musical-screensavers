@@ -1,4 +1,5 @@
-import { groupDecoder } from './weights.js';
+import { groupDecoder, unpackModel } from './weights.js';
+import { painters } from './radio/catalog.js';
 import { ParticleGAN } from './transport/network.js';
 
 export { ParticleGAN };
@@ -21,13 +22,20 @@ function defer(object, name, load) {
   });
 }
 
-export function infer(models) {
+// `skins` are networks that paint pictures (training/dark), each in a format of its own.
+export function infer(models, skins = {}) {
   const nets = {};
-  const result = { nets };
+  const result = { nets, skins: {} };
+  for (const key of Object.keys(skins)) defer(result.skins, key, () => unpackModel(skins[key]));
   const decode = groupDecoder(models);
   for (const key of Object.keys(models)) {
     defer(nets, key, () => {
-      const net = new ParticleGAN(decode(key));
+      const bytes = decode(key);
+      // A painter runs on the graphics card and unpacks itself, and so does
+      // PGNA, see radio/wonders/reliquary-net.js.
+      if (painters.includes(key)) return bytes;
+      if (bytes[3] === 65) return { bytes };
+      const net = new ParticleGAN(bytes);
       // Directors match incoming sound to rows of a learned joint law.
       if (!net.conditions && net.outputs === 12 && key !== 'flight' && key !== 'cadence')
         net.context = net.table();

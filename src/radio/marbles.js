@@ -16,11 +16,11 @@ const f = (x) => x.toFixed(3);
 // Paint of the right and of the left wall, light of either lamp, and what comes
 // in through the window.
 const coats = [
-  [0xd69c60, 0xb5604a, 0xffeec8, 0xffe2c4, 0xff8a40],
-  [0x4b93ad, 0xc0587c, 0xe4f6ff, 0xffdccf, 0xff6a78],
-  [0x9fae6a, 0x8a5aa0, 0xfff0cc, 0xffdcf0, 0xc070ff],
-  [0xe2a44c, 0x5566b8, 0xffe8bc, 0xdfe8ff, 0x5a86ff],
-  [0xdc7a62, 0x3a9a96, 0xffe6cc, 0xe0fff4, 0x4fb0ff],
+  [0x9a3c1e, 0x5a1640, 0xffd9a0, 0xffc2a4, 0xff6a20],
+  [0x1f5c86, 0x7c1848, 0xc8ecff, 0xffc0b4, 0xff4a68],
+  [0x3f6a34, 0x54248a, 0xffe6a8, 0xf0c4ff, 0xb050ff],
+  [0xa8601a, 0x28348e, 0xffdc98, 0xc8d6ff, 0x3f6cff],
+  [0x9c2a30, 0x125e6a, 0xffd2ac, 0xc0fff0, 0x2f9cff],
 ].map((set) => set.map((c) => new T.Color(c)));
 
 // The corner of a room in the evening. Two lamps stand to the left and to the
@@ -288,16 +288,16 @@ export const marbles = gradual(function* (models, seed) {
     // It opens at once; a withdrawn promise only lets the want sink, and so it.
     coiled =
       want < coiled
-        ? Math.max(want, coiled - dt / (f.calm ? 0.8 : 0.14))
+        ? Math.max(want, coiled - dt / (f.calm ? 1.2 : 0.75))
         : coiled + (want - coiled) * -Math.expm1(-dt * 6);
     dark += (coiled - dark) * -Math.expm1(-dt * 6);
     if (coiled < 0.001) coiled = 0;
     if (dark < 0.001) dark = 0;
     const flung = loose ? cue.calm * cue.power : 0;
-    const hop = clamp(age / 0.8);
+    const hop = smooth(0, 1.2, age);
     const pop =
       cue.power > 0 && age < 4.5
-        ? cue.calm * Math.min(1.4, cue.power) * smooth(0, 0.16, age) * smooth(4.5, 2.6, age)
+        ? cue.calm * Math.min(1.4, cue.power) * smooth(0, 0.8, age) * smooth(4.5, 2.6, age)
         : 0;
     u.coil.value.set(coiled * cue.calm * smooth(0.45, 0.97, cue.p), 4 * hop * (1 - hop) * Math.min(1.3, flung));
     const poses = show.poses(now, coiled);
@@ -331,13 +331,11 @@ export const marbles = gradual(function* (models, seed) {
     w.focus = far;
     w.aperture = 0;
     // Who stands at a lamp sees no shadow: the wire is in front of all of it.
-    const alone = Show.aligned(now.walk),
-      close = mix(large, 1, alone);
     u.lamp.value.set(
       down * (1 + 0.09 * now.bob),
       down * (1 + 0.09 * now.bob),
-      (now.walk < 0 ? close : large) * (1 + 0.1 * pop),
-      (now.walk > 0 ? close : large) * (1 + 0.1 * pop),
+      mix(large, 1, now.lampA) * (1 + 0.1 * pop),
+      mix(large, 1, now.lampB) * (1 + 0.1 * pop),
     );
     u.mood.value.set(now.sway, now.bob, now.mobile, dark);
   });
