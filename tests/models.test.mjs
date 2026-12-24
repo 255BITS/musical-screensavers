@@ -31,7 +31,7 @@ test('painters that run on the graphics card come with their record', () => {
     const bytes = readFileSync('models/' + name + '.bin'),
       info = JSON.parse(readFileSync('models/' + name + '.json'));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), info.sha256);
-    assert.equal(info.recipe, 'unified_v21');
+    assert.equal(info.recipe, name === 'nave-glass' ? 'unified_v21' : 'unified_v22');
     assert.ok(bytes.length < 1.5e6);
   }
   const net = unpackGlass(new Uint8Array(readFileSync('models/nave-glass.bin')));

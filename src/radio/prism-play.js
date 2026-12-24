@@ -61,7 +61,8 @@ export class Play {
     this.age += dt;
     const { age } = this;
     if (this.omen.value.y >= 0 && age < split) this.many = true;
-    if (!this.many && this.lift === never && age > split + 15 && (beat || age > split + 17)) this.lift = age;
+    // Not while something is being read on the rays.
+    if (!this.many && this.lift === never && !this.reading && age > split + 15 && (beat || age > split + 17)) this.lift = age;
     if (age > this.end) {
       this.age = -0.6;
       this.many = false;

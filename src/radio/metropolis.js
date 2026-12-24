@@ -9,6 +9,7 @@ import { uniform, color } from '../world.js';
 import { pictures } from './metropolis-faces.js';
 import { lamps, signs, street, town, townGLSL } from './metropolis-town.js';
 import { causeway, traffic } from './metropolis-traffic.js';
+import { writing } from './metropolis-words.js';
 import { brackets, garages } from './metropolis-fittings.js';
 import { BeatShape, wingbeats } from './fliers.js';
 import { horizon } from './foresight.js';
@@ -53,6 +54,7 @@ export const metropolis = gradual(function* (models, seed) {
   });
   const show = yield* pictures(w);
   yield;
+  writing(w, () => stage);
   sky(w);
   town(w, show, seed);
   yield;
@@ -65,7 +67,9 @@ export const metropolis = gradual(function* (models, seed) {
   ground(w);
   cloud(w);
   yield;
-  const omen = omens(w, { rest: 34, first: 14, rise: 2.4, hold: 8.2, fall: 3, ready: () => stage.act.town });
+  // The owl stays seated while the town is spelling.
+  const ready = () => stage.act.town && u.wordsTake.value.z <= 0;
+  const omen = omens(w, { rest: 34, first: 14, rise: 2.4, hold: 8.2, fall: 3, ready });
   const stage = new Stage(w, rng, omen);
   mirror(w, [w.scene.getObjectByName('ground')], 0, (renderer) => u.gaze.value.w > 0 && show.draw(renderer));
   const { dispose } = w;
@@ -168,9 +172,14 @@ class Stage {
     // clouds with a moment about to land or just landed.
     const f = w.foresight,
       end = this.act.town ? harbor - 4 : ride - 7,
-      stay = (f.until < horizon || this.wave < 3) && this.age > end && this.age < end + 3;
+      stay =
+        ((f.until < horizon || this.wave < 3) && this.age > end && this.age < end + 3) ||
+        // The town stays up until what its windows spell has been read.
+        (this.act.town && w.uniforms.wordsTake.value.z > 0 && this.age > harbor - 3);
     this.linger += clamp(+stay - this.linger, -1.5 * dt, 1.5 * dt);
-    this.age += dt * (flying ? 0.05 : (0.94 + 0.3 * w.meter.drive + 0.3 * mass[3]) * (1 - 0.92 * this.linger));
+    // A title that waits for the town brings the ride home sooner.
+    const haste = !this.act.town && w.inscription.due ? 2.3 : 1;
+    this.age += dt * (flying ? 0.05 : (0.94 + 0.3 * w.meter.drive + 0.3 * mass[3]) * (1 - 0.92 * this.linger) * haste);
     if (this.age > (this.act.town ? harbor : ride)) {
       this.part = (this.part + 1) % this.program.length;
       this.age = this.lastAge = 0;

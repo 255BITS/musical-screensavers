@@ -301,7 +301,7 @@ function trod(t, rides) {
 }
 const land = [1.6, 1],
   exit = [6.4, 1.1];
-export function crabAt(c, { place, yaw, pitch, x: x0, z: z0, side, rides = false }, out) {
+export function crabAt(c, { place, yaw, pitch, x: x0, z: z0, side, rides = false, aside = 0 }, out) {
   const high = (x, z) => backAt(place, yaw, pitch, x, z);
   const at = (t) => {
     let q = walk[0].slice(1);
@@ -318,8 +318,9 @@ export function crabAt(c, { place, yaw, pitch, x: x0, z: z0, side, rides = false
       ];
       hop = 4 * 0.95 * k * (1 - k);
     }
-    // Always on the near side, whichever way the animal lies.
-    const x = x0 + side * q[0] * 0.95,
+    // Always on the near side, whichever way the animal lies. It keeps to the
+    // head when there is writing on the back.
+    const x = x0 + side * (q[0] * 0.95 + aside * smooth(2.7, 4.6, t)),
       z = z0 + q[1] * 0.95;
     return [x, high(x, z), z, hop];
   };

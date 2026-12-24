@@ -8,6 +8,7 @@ import { Cocked } from './cocked.js';
 import { pairs, tails } from './marble-lines.js';
 import { Show, hung, large, plinth, stage } from './marble-show.js';
 import { Sculpture, half, most } from './marble-wire.js';
+import { writing } from './marbles-words.js';
 import { Contact } from './contact.js';
 import { flight as airtime, hung as leapt, landing } from './marble-presence.js';
 
@@ -32,6 +33,7 @@ uniform vec4 stand[${hung}],bent[${hung}]; // place and size; which wire, how be
 uniform vec4 lamp;     // the light of either lamp, how large the shadows are on either wall
 uniform vec4 mood;     // sway, a beat, the mobile, how far the light has drawn in
 uniform vec3 paints[2],shines[2],pane;
+uniform vec4 titleLight;
 uniform vec4 jolt;     // after a landing: the give of the wire, the dip and rock of the table, the lamps
 const float WALL=12.2,FOOT=${f(stage)};
 // A point of a wall in the shadow of a point in the room: along the wall, up.
@@ -53,7 +55,9 @@ vec3 wall(vec2 q,int side,float stands){
   float strokes=fbm(q*vec2(.8,1.1)+(side==0?3.:41.)),fine=noise(q*vec2(17.,23.)+4.*strokes);
   float ridge=noise(vec2(q.x*2.3+3.*strokes,q.y*5.1-2.*strokes));
   vec3 paint=paints[side]*(.76+.36*strokes+.08*fine+.1*ridge);
-  float bright=pool(q),light=bright*(side==0?lamp.x:lamp.y);
+  vec2 near_=(q-titleLight.xy)/vec2(titleLight.z+4.5,5.);
+  float lifted=side==0?titleLight.w*exp(-dot(near_,near_)*dot(near_,near_)):0.;
+  float bright=max(pool(q),.92*lifted),light=bright*(side==0?lamp.x:lamp.y);
   // Paper with a pattern, which the light of the lamp drowns.
   vec2 g=q*vec2(.62,.5);
   g.x+=.5*mod(floor(g.y),2.);
@@ -154,13 +158,15 @@ export const marbles = gradual(function* (models, seed) {
   const coat = Math.floor(coats.length * w.rng());
   yield;
   const show = new Show(w.design, w.rng, still);
+  const u = w.uniforms;
   const omen = omens(w, {
     rest: 46,
     first: 19,
     rise: 3.2,
     hold: 11.4,
     fall: 3.4,
-    ready: () => ['live', 'spin', 'after'].includes(show.act),
+    // The mobile waits while the wall is written on.
+    ready: () => ['live', 'spin', 'after'].includes(show.act) && u.wordsTake.value.z <= 0,
   });
   const data = new Float32Array(4 * across * rows * 2 * pairs.length),
     looks = [],
@@ -176,7 +182,7 @@ export const marbles = gradual(function* (models, seed) {
   const map = new T.DataTexture(data, across, rows * 2 * pairs.length, T.RGBAFormat, T.FloatType);
   map.needsUpdate = true;
   const list = (n, C = T.Vector4) => uniform(Array.from({ length: n }, () => new C()));
-  const u = Object.assign(w.uniforms, {
+  Object.assign(u, {
     wire: uniform(map),
     tail: uniform(Float32Array.from(pairs.flat(), (name) => tails[name] ?? 0)),
     looks: uniform(looks),
@@ -216,6 +222,7 @@ export const marbles = gradual(function* (models, seed) {
       // And while they enjoy what came of it.
       hold: cue.waits || (cue.power > 0 && cue.age < 3),
       still: f.calm ? 0 : f.pause[1],
+      titled: w.inscription.live || w.inscription.due,
       beat: air.justBeat,
       punch: w.meter.response.punch,
       level: air.level,
@@ -285,6 +292,7 @@ export const marbles = gradual(function* (models, seed) {
   ball(w);
   dust(w);
   const land = landing(w, touch);
+  writing(w, show);
   w.updates.push((_, k) => {
     const f = w.foresight;
     const struck = cue.step(f);

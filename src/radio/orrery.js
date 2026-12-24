@@ -8,6 +8,7 @@ import { high, orbits, rim, sizes, works } from './orrery-works.js';
 import { heavensGLSL, lightGLSL, nightGLSL, planetGLSL } from './orrery-light.js';
 import { lands, landsGLSL, soilGLSL, village } from './orrery-lands.js';
 import { Voyage } from './orrery-voyage.js';
+import { signature } from './orrery-words.js';
 
 // A brass model of the planets stands on a small green world. That world is
 // itself one of the planets of a larger machine, whose wheels fill the sky, and
@@ -638,7 +639,7 @@ export const orrery = gradual(function* (models, seed) {
     drop: uniform(new T.Vector3()),
     dusk: uniform(0),
   });
-  const omen = omens(w, { rest: 40, first: 24, rise: 2.4, hold: 10.4, fall: 2.6, ready: () => w.time > 3 });
+  const omen = omens(w, { rest: 40, first: 24, rise: 2.4, hold: 10.4, fall: 2.6, ready: () => w.time > 3 && !w.inscription?.live && !w.inscription?.due });
   const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const voyage = new Voyage(w, omen, quiet);
   backdrop(
@@ -669,7 +670,7 @@ export const orrery = gradual(function* (models, seed) {
       if (mesh.visible) place.copy(u.levels.value[i]);
     });
   });
-  w.perch = voyage.perch();
+  signature(w);
   w.hero = () => {
     const [x, y, z, radius] = u.globes.value[2].toArray();
     return { at: [x, y, z], radius };

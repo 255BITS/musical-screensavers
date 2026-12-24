@@ -9,6 +9,7 @@ import { hold, slot, sun } from './octopus-hold.js';
 import { beast, knots } from './octopus-body.js';
 import { Arms } from './octopus-arms.js';
 import { Tale } from './octopus-tale.js';
+import { frieze } from './octopus-words.js';
 import { sandContact } from './octopus-sand.js';
 
 // The model stores the arms in mirrored pairs. Play in the order
@@ -143,11 +144,12 @@ export const octopus = gradual(function* (models, seed) {
     rise: 0.5,
     hold: 14,
     fall: 1,
-    ready: () => tale.act === 'live' && tale.age > 6.2,
+    ready: () => tale.act === 'live' && tale.age > 6.2 && !tale.titled,
   });
   const tale = new Tale(rng, order, still);
   const surge = new Surge();
   const sand = sandContact(w, models, seed);
+  frieze(w, tale);
   const { casters, crowd } = hold(w);
   yield;
   const animal = beast(w, crowd);

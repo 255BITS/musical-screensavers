@@ -1,0 +1,16 @@
+The network that writes song titles by hand (src/transport/cast/hand-data.js)
+was trained on recorded pen handwriting. Both sets are used under the Creative
+Commons Attribution 4.0 International license
+(https://creativecommons.org/licenses/by/4.0/). The strokes it draws are new:
+they are the network's, not the writers' recordings.
+
+PluColl, the Plucoll online handwriting collection, doi:10.5281/zenodo.7894283.
+L. Schomaker, NICI and HP, 1994.
+
+UJI Pen Characters (Version 2). D. Llorens, F. Prat, A. Marzal, J. M. Vilar
+and others, 2008. UCI Machine Learning Repository, dataset 177.
+
+The spaces between words are as writers left them in NIST Special Database 19
+(Handprinted Forms and Characters, U.S. National Institute of Standards and
+Technology); only the distribution of those spaces is kept.
+https://www.nist.gov/srd/nist-special-database-19

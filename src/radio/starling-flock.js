@@ -2,6 +2,7 @@ import * as T from 'three';
 import { noCull, shader, uniform } from '../world.js';
 import { sheet, stageGLSL } from './stage.js';
 import { DEEP, LENGTH } from './starling-tale.js';
+import { writersGLSL } from './starling-words.js';
 
 // A wing from its root: a goes over the fan of veins, r out along them. Fore
 // wings and hind wings, the hind ones with a tail.
@@ -47,6 +48,7 @@ const flight = /* glsl */ `
   ${stageGLSL}
   ${wingGLSL}
   ${emberGLSL}
+  ${writersGLSL}
   uniform vec4 cove;      // light, flock, side of the sun, height of the sun
   uniform vec4 forms;     // whale, wings, cat, eye
   uniform vec4 whale_;    // nose, height, mouth, start of the dive
@@ -299,7 +301,13 @@ const flight = /* glsl */ `
       at.xy+=from/max(d,.1)*startle_.z*(1.-in_)*exp(-d*d/4.)*(.4+1.2*rnd(.2217));
       at.y=max(at.y,.06);
     }
-    gl_FragColor=vec4(at,in_);
+    vec3 pen=writer(int(id));
+    if(pen.z<1.)at=giveRoom(at,int(id));
+    if(pen.z>0.){
+      vec3 to=perchOf(pen.xy,int(id)),curl=vec3(-(to-at).y,(to-at).x,.5);
+      at=mix(at,to,pen.z)+.3*cove.z*curl*pen.z*(1.-pen.z);
+    }
+    gl_FragColor=vec4(at,in_*(1.-pen.z));
   }
 `;
 
@@ -343,6 +351,14 @@ export function flock(w) {
     bird.xz=turn(.9*sin(id*1.7+.3*clock))*bird.xz;
     float size=(.21+.1*(.5+.5*A.x))*mix(1.,.88,here.w)*(1.-.3*forms.y*here.w);
     p=here.xyz+bird*size*mix(1.,.62+.3*forms.z,here.w*max(max(forms.y,forms.z),forms.w));
+    // A writer draws in its wings to the width of a stroke.
+    float pen=writer(idx).z;
+    if(pen>0.){
+      // Upright enough to be seen for a bird: two wings and the sky between them.
+      vec3 small_=vec3(s,.7*flap*bend+.55*sin(bend*pi)+.46*st.y*(1.-.7*bend),0.);
+      small_.xy=turn(.4*sin(id*2.39+.6*clock))*small_.xy;
+      p=here.xyz+mix(p-here.xyz,small_*wordsAt.w*(.084+.034*fract(id*.618)),pen);
+    }
     // They are only shapes against the sky, until a light falls on them.
     paint=mix(vec3(.004,.003,.012),dye[0]*.05,.5);
     vec3 far=here.xyz-lamp_.xyz;
@@ -361,9 +377,11 @@ export function flock(w) {
     // Whoever is near the sun is edged with it.
     vec3 toSun=here.xyz-sunAt.xyz;
     paint+=vec3(1.,.45,.12)*(.35+forms.z*.4+forms.w*.15)*day_.y*exp(-.07*dot(toSun,toSun))*(.1+.3*fract(id*.77));
+    // Against the sunset they are black; at night their backs take the moon.
+    paint=mix(paint,mix(vec3(.004,.002,.008),vec3(.55,.68,.95)*(.7+.6*fract(id*.37)+.3*flap),night),pen);
   `,
     {
-      code: 'uniform highp sampler2D seats;uniform vec4 lamp_,day_,core_,sunAt,forms;',
+      code: writersGLSL + 'uniform highp sampler2D seats;uniform vec4 lamp_,day_,core_,sunAt,forms;',
       material: { side: T.DoubleSide },
       order: 2,
     },

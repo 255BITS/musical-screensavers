@@ -87,15 +87,16 @@ export class Show {
   }
   // hold: a moment is coming, so keep both animals there for it. still: the
   // music has stopped, and the ball hangs where it is.
+  // titled: the wall is written on, so nobody walks off with the camera.
   // coiled: how much of a spring the wire is; sprung: it has just let go.
-  step(dt, { punch, beat, level, rare, hold = false, still = 0, coiled = 0, sprung = false }) {
+  step(dt, { punch, beat, level, rare, hold = false, still = 0, titled = false, coiled = 0, sprung = false }) {
     const { now, last } = this;
     Object.assign(last, now);
     this.since += dt;
     now.sway = last.sway + dt * (1.5 + 1.6 * level) * (this.still ? 0.4 : 1) * (1 - still);
     now.bob += (clamp(punch[0]) - now.bob) * -Math.expm1(-dt * (punch[0] > now.bob ? 9 : 3));
     now.paint = min(1, now.paint + dt / 3.4);
-    this.perform(dt, rare, hold);
+    this.perform(dt, rare, hold, titled);
     // The lamps follow whoever walks up to one, without haste.
     const near = Show.aligned(now.walk);
     now.lampA += ((now.walk < 0 ? near : 0) - now.lampA) * -Math.expm1(-1.6 * dt);
@@ -142,7 +143,7 @@ export class Show {
       now[key] += dt * push[i] * (this.still ? 0.5 : 1);
     }
   }
-  perform(dt, rare, hold) {
+  perform(dt, rare, hold, titled) {
     const { now, since } = this,
       slow = this.still ? 1.4 : 1;
     const calls = rare >= 0;
@@ -154,13 +155,13 @@ export class Show {
       now.bend = min(2, now.bend + dt * (now.bend < 1.12 ? 0.12 : 0.52 / slow));
       if (now.bend >= 2) this.enter('live');
     } else if (this.act === 'live') {
-      if (since > 6.8 && !hold) this.enter(this.walks++ % 2 ? 'walk' : 'spin');
+      if (since > 6.8 && !hold && !titled) this.enter(this.walks++ % 2 ? 'walk' : 'spin');
     } else if (this.act === 'spin') {
       // The table makes a quarter turn, and the animals have changed walls.
       now.turn = this.quarters + ease(since / (4 * slow));
       if (since > 4 * slow) this.enter('after');
     } else if (this.act === 'after') {
-      if (since > 6 && !hold) this.enter('wind');
+      if (since > 6 && !hold && !titled) this.enter('wind');
     } else if (this.act === 'walk') {
       // -1 is where the one lamp stands, 1 where the other does.
       const t = since / slow;

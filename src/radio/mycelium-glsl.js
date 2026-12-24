@@ -1,6 +1,7 @@
 import { screenVertex } from '../shaders.js';
 import { side } from './mycelium-bones.js';
 import { stageGLSL } from './stage.js';
+import { scriptGLSL } from './mycelium-words.js';
 
 // All lengths here are shares of the distance to the middle: the ground is the
 // same at every scale. A place is (logarithm of the radius, angle), its height
@@ -282,6 +283,7 @@ uniform vec2 bend; // twist, and how much shorter the bones have to be
 uniform highp sampler2D light2,strands2,shift;
 uniform sampler2D ground;
 uniform vec4 old; // how far it is dead, whether it is there, its light
+${scriptGLSL}
 vec4 cubic(sampler2D map,vec2 uv,vec2 size){
   vec2 p=uv*size-.5,f=fract(p),i=p-f;
   vec2 a=f*f,b=a*f;
@@ -450,6 +452,11 @@ void main(){
     vec3 husk=vec3(.03,.026,.024)*(moon*lit*2.+.02)+moon*shine*.05;
     jelly=mix(jelly,husk,l.y);
     col=mix(ground,jelly,vein);
+    // The title grows over stone, crack and bone alike. It takes half their height,
+    // or a skull would tear a letter from its word.
+    vec3 flat_=ro+rd*max(0.,(.012*r-ro.y)/min(rd.y,-1e-4));
+    vec3 laid=mix(flat_,p,rd.y<-.05?.25:1.);
+    col=written(col,log(length(laid.xz))+tile.z,atan(laid.z,laid.x),foot,max(0.,dot(n,moonAt))*shade,open);
     col=mix(haze,col,exp(-fog*t*t));
     far=t;
   }

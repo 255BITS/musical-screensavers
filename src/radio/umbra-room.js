@@ -2,6 +2,7 @@ import * as T from 'three';
 import { backdrop, scatter, stageGLSL, additive } from './stage.js';
 import { uniform, shader, noCull } from '../world.js';
 import { HIGH } from './umbra-shards.js';
+import { cardGLSL } from './umbra-words.js';
 
 // A lamp stands FAR from the middle of the sculpture and the walls WALL behind
 // it, so a shadow is about one and a half times what throws it.
@@ -87,6 +88,7 @@ export function room(w) {
     w,
     optics +
       lighting +
+      cardGLSL +
       /* glsl */ `
     uniform vec3 paper,cloth;
     const float FOOT=-1.2,WIDE=.6;
@@ -156,7 +158,7 @@ export function room(w) {
         albedo=mix(albedo*(.62+.38*smoothstep(.17,.3,up)),vec3(.16,.085,.055)*(.8+.5*noise(vec2(q.x*2.,up*60.)))*(1.+3.*ridge),board);
         m=normalize(m+vec3(0.,.8*ridge,0.));
       }
-      vec3 c=albedo*(lit(p,m,lod)+bounced(p,m)*(1.+.25*outside));
+      vec3 c=albedo*(lit(p,m,lod)*cardShade(step(.5,n.x),q)+bounced(p,m)*(1.+.25*outside));
       // A heavy curtain hides the corner, drawn in at the waist.
       float waist=.95+.42*pow(abs(p.y+.45)*.5,1.3)+.05*sin(2.*p.y+3.*a.z);
       if(near<waist+.25){

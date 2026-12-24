@@ -300,7 +300,7 @@ export class Liquid {
     this.begin(act, 1.15, 0.22);
     this.splash = this.ripe * (calm ? 0.4 : 1);
   }
-  step(dt, { punch, bands, voice, rare, calm, foresight = resting }) {
+  step(dt, { punch, bands, voice, rare, calm, hold, foresight = resting }) {
     this.last.set(this.table);
     this.rare = rare;
     this.time += dt;
@@ -325,6 +325,8 @@ export class Liquid {
     this.wait = soon ? 1 - max(0, until) / horizon : 0;
     if (soon) this.growth += (0.08 * min(3, times) - this.growth) * -Math.expm1(-dt * 1.5);
     if (rare >= 0) this.begin('vase');
+    // While the liquid is away writing, none is left to stand up in the dish.
+    else if (hold) this.begin('pool');
     else if (now) this.strike(foresight);
     // It needs that long to become round.
     else if (soon && (until > 1.8 || this.act === 'drop')) this.begin('drop', 2.7);

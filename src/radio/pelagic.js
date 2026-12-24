@@ -6,6 +6,7 @@ import { squadron } from './encounters.js';
 import { omens } from './dream.js';
 import { gradual } from '../gradual.js';
 import { turtleGLSL, turtleParts } from './pelagic-turtle.js';
+import { sunwrite } from './pelagic-words.js';
 import { stations, bodiesGLSL, RAY, WHALE, TURTLE } from './pelagic-bodies.js';
 import { before, backOf, findCrown } from './pelagic-front.js';
 import { seaGLSL, hideCode, rayHide, whaleHide, turtleHide } from './pelagic-skin.js';
@@ -68,11 +69,11 @@ export const manta = gradual(function* (models, seed) {
     move = new Float64Array(levels),
     slotOf = new Int32Array(levels),
     eye = new T.Vector3();
-  omens(w, { rest: 40, first: 16, rise: 3.6, hold: 9, fall: 4 });
+  omens(w, { rest: 40, first: 16, rise: 3.6, hold: 9, fall: 4, ready: () => !play.titled });
   // The ladder of animals. Whole numbers of zoom: one of them fills the view.
   const kindOf = (j) => (((j * group.above) % 3) + 3) % 3;
   const hush = new Hush();
-  const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9, bare: 0 };
+  const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9, bare: 0, eye: new T.Vector3(), kin: 0 };
   const pace = still ? 0.6 : 1;
   w.simulations.push((dt, air) => {
     hush.step(dt, w.foresight, u.omen.value.x > 0);
@@ -108,15 +109,18 @@ export const manta = gradual(function* (models, seed) {
       }
       return;
     }
-    play.rest += dt * pace * (1 + 2 * hush.lit);
+    // With a title waiting, the view settles on the eye twice as fast.
+    play.rest += dt * pace * (1 + 2 * hush.lit + (play.titled && play.rest < 6.2 ? 1 : 0));
     // The view draws back on a beat, once the eye has been seen, and never
     // just before or during a great moment.
-    if (w.foresight.until < 9 || hush.busy) return;
+    if (w.foresight.until < 9 || hush.busy || play.titled) return;
     if (play.rest > 10.5 || (play.rest > 8.6 && air.justBeat)) {
       play.level = play.zoom;
       play.pull = 0.001;
     }
   });
+  // Before a great moment, and in the tower, the sun has other business.
+  sunwrite(w, play, () => u.omen.value.x <= 0 && u.swell.value.y < 0.2);
   animals(w, yield* turtleParts());
   yield;
   garden(w);
@@ -172,6 +176,8 @@ export const manta = gradual(function* (models, seed) {
     focus.z = mix(focus.z, dir.z, share);
     const lowered = 0.95 * (1 - tower) * (1 - share) * (1 - 0.6 * Math.sin(Math.PI * f));
     focus.y -= lowered;
+    play.eye.copy(dir).sub(focus);
+    play.kin = kin;
     for (let i = 0; i < levels; i++) {
       const j = first + i,
         kind = kindOf(j),

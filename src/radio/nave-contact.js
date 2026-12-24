@@ -6,6 +6,7 @@
 // sparks and the flames going out.
 import * as T from 'three';
 import { Contact, steps } from './contact.js';
+import { stillGLSL } from './nave-words.js';
 
 const ROWS = 3,
   LEVELS = 25,
@@ -13,6 +14,7 @@ const ROWS = 3,
 
 // Which slab lies under a place, and how it moves. Needs way, bow, fold, clock, gives(), hash1(), turn().
 export const floorGLSL = /* glsl */ `
+${stillGLSL}
 uniform vec4 shake[4];  // swells that run away from us: distance, strength, speed
 uniform highp sampler2D jolts;
 const float SX=1.25,SZ=1.2;
@@ -26,7 +28,7 @@ Slab slab(vec2 cell){
   // How far this one has given way. The middle goes first.
   float open=gives(abs(x),key),wave=0.;
   for(int j=0;j<4;j++){float w=(d-shake[j].x)*.34;wave+=shake[j].y*exp(-w*w);}
-  float lift=wave*(.16+.3*key*key),sink=open*open*(9.+16.*k2),hang=sin(clock*.5+key*30.)*.3*open;
+  float lift=wave*(.16+.3*key*key)*resting(x,d),sink=open*open*(9.+16.*k2),hang=sin(clock*.5+key*30.)*.3*open;
   s.a=(lift*.5+open*2.4)*((k2-.5)*1.6);s.c=(lift*.5+open*2.4)*((k3-.5)*1.6);
   s.mid=vec3(x,-.25,z);
   s.to=vec3(x+sign(x)*open*1.6*k3,-.25+lift-sink+hang+.035*(key-.5),z);

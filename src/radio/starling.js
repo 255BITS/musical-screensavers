@@ -7,6 +7,7 @@ import { roost } from './encounters.js';
 import { flock } from './starling-flock.js';
 import { lake } from './starling-lake.js';
 import { DEEP, HIGH, LENGTH, Tale } from './starling-tale.js';
+import { starlingWords } from './starling-words.js';
 import { starlingTouch } from './starling-touch.js';
 
 const { sin, cos, abs, sign, max } = Math;
@@ -30,7 +31,7 @@ export function murmuration(models, seed) {
     rise: 3,
     hold: 14,
     fall: 3,
-    ready: () => tale.whale < 0 && tale.t < 1.6,
+    ready: () => tale.whale < 0 && tale.t < 1.6 && !w.inscription?.live,
   });
   const four = (...v) => ({ value: new T.Vector4(...v) });
   const home = [-side * 8.6, -21];
@@ -65,11 +66,14 @@ export function murmuration(models, seed) {
   });
   // Before the lake and the flock, which read what it keeps.
   const touched = starlingTouch(w, models, seed);
+  // Not if the whale or the great wings are due before it has been read.
+  starlingWords(w, () => tale.whale < 0 && (tale.t < 16 || tale.t > 45));
   lake(w, cove, flock(w));
   const shape = new BeatShape(wingbeats(w), 'butterfly', seed);
 
+  // While a title hangs the evening goes slowly, so that nothing takes its birds.
   w.simulations.push((dt, air, t) => {
-    tale.step(dt, air.justBeat, omen.value.x > 0);
+    tale.step(w.inscription.live ? 0.35 * dt : dt, air.justBeat, omen.value.x > 0);
     touched.step(t, tale);
   });
   const top = new T.Vector2();

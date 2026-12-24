@@ -1,4 +1,5 @@
 import { sheet } from './stage.js';
+import { asideGLSL } from './comb-words.js';
 
 export const shared = /* glsl */ `
 uniform highp sampler2D roll;
@@ -139,6 +140,7 @@ void see(vec3 p){
   vec4 c=projectionMatrix*viewMatrix*vec4(p,1.);
   scr=vec3(c.xy/c.w*vec2(projectionMatrix[1][1]/projectionMatrix[0][0],1.),c.w);
 }
+${asideGLSL}
 float flare(float n){return smoothstep(.25,.85,heard(int(mod(n*5.,12.)),.03+.05*mod(n,4.)));}
 // What falls on a little one, taken over its whole width: a thread of light
 // narrower than it lights only so much of it, and comes on as it crosses.
@@ -174,6 +176,7 @@ void creature(int n){
   size=.3+.32*fract(i*.616)+.07*F.y;
   float side=n%2==0?-1.:1.;
   origin=vec3(side*(2.9+5.6*fract(i*.353)+.31*C.x),low+(high-low)*age,far+.7*E.y);
+  origin=aside(origin,1.5*size);
   origin.x+=.7*sin(.61*drift+.82*age);
   // In the air they hang where there is room.
   vec3 up=vec3(side*(3.+5.4*fract(i*.353+.2))+.4*sin(.2*drift),-1.2+7.*fract(i*.618+.1)+.25*sin(.5*drift),-2.-.75*i);

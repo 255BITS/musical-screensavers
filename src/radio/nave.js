@@ -14,6 +14,8 @@ import { Floor, PATCHES, sparkFragment, SPARKS, sparkVertex } from './nave-conta
 import { Glass, unpackGlass } from './nave-glass.js';
 import * as G from './nave-glsl.js';
 import { AXIS, BAY, bay, candelabrum, hoop } from './nave-stone.js';
+import { cast } from './nave-words.js';
+import { painter } from './matter.js';
 import { additive, backdrop, scatter, stageGLSL, studio } from './stage.js';
 
 const { abs, expm1, floor, max, min, sin } = Math;
@@ -226,9 +228,15 @@ export const nave = gradual(function* (models, seed) {
     ready: () => act.t < 12 && !act.now.cover,
   });
   const act = new Walk(still, w, seed);
+  // The title can fall on the floor while there is a floor, and the great window has not opened.
+  const floor_ = () => act.now.open < 0.04 && !act.now.cover && !(act.acts.sunk && act.t < 12);
+  const title = cast(w, floor_, () => ({ trek: act.shown?.trek ?? 0, speed: act.speed }));
   // The night outside and the light in the folded picture: that of the nave it was made of.
   let before = night;
   w.simulations.push((dt) => {
+    // The acts wait for a title which is up, or about to be.
+    // We stand to read, and walk on as the letters wear away.
+    act.reading = (u.wordsTake.value.z > 0 && u.wordsTake.value.y < 0.35) || (title.due && floor_());
     const news = act.step(dt, w);
     if (news === 'covered') {
       before = night;
@@ -390,6 +398,8 @@ export const nave = gradual(function* (models, seed) {
     ground.dispose();
     dispose?.call(w);
   };
+  // The title, carved. It wraps the prepass and dispose above.
+  painter(w, models.nets['matter-nave'], undefined, 0);
   return w;
 });
 
@@ -489,7 +499,9 @@ class Walk {
       live = still ? 0.5 : 1;
     this.last = { ...s };
     this.clock += dt;
-    this.t += dt * this.rate(w.foresight);
+    // While the title lies on the floor the acts wait, and we do not look away from it.
+    const reading = this.reading && s.open < 0.04 && !s.cover;
+    if (!reading) this.t += dt * this.rate(w.foresight);
     const { t } = this,
       // Once the fold is all there is, the nave below it is the next one, not yet begun.
       changed = s.cover >= 1,
@@ -536,7 +548,7 @@ class Walk {
     // The wheel keeps its distance until its time has come.
     const catching = changed ? smooth(lets, lets + 6, t) : 0;
     this.speed +=
-      (live * (2.5 + 1.1 * s.swell + 1.4 * inside + 2.6 * catching) - this.speed) * -expm1(-1.2 * dt);
+      (live * (reading ? 0 : 2.5 + 1.1 * s.swell + 1.4 * inside + 2.6 * catching) - this.speed) * -expm1(-1.2 * dt);
     // Time grows long at the threshold.
     const pace = this.speed * mix(0.5, 1, smooth(1, 14, s.wall));
     s.trek += dt * pace;
@@ -551,7 +563,7 @@ class Walk {
     // Now and then we look up into the vault, and to the moon while there is one.
     const ahead = s.ruin - s.trek,
       moon = smooth(46, 34, ahead) * smooth(4, 16, ahead);
-    go('gaze', (1 - into) * max(4.5 * smooth(0.35, 0.95, sin(0.36 * this.clock - 1.2)), 7.5 * moon), 0.6);
+    go('gaze', (1 - into) * (reading ? -2.6 : max(4.5 * smooth(0.35, 0.95, sin(0.36 * this.clock - 1.2)), 7.5 * moon)), reading ? 1.1 : 0.6);
     s.roll += dt * live * 0.09 * this.side * inside * (1 + 0.6 * s.swell);
     if (into === 0) go('roll', TAU * Math.round(s.roll / TAU), 0.5);
     go('fov', 58 + 14 * max(inside, 0.4 * into), 0.8);

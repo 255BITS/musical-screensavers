@@ -2,6 +2,7 @@ import * as T from 'three';
 import { uniform } from '../world.js';
 import { backdrop, sheet, scatter } from './stage.js';
 import { claysGLSL, tall } from './octopus-pots.js';
+import { friezeGLSL } from './octopus-words.js';
 import { sandGLSL } from './octopus-sand.js';
 
 // The hold of a ship that sank with a cargo of painted pots: its ribs, the
@@ -137,6 +138,7 @@ export function hold(w) {
     ${claysGLSL}
     uniform vec4 potAt[${actors}],potIs[${actors}];
     uniform float stage0,hop[${cargo.length}];
+    uniform vec2 friezePot;
     uniform vec3 potKinds;
     const vec4 cargo[${cargo.length}]=vec4[${cargo.length}](${cargo.map((c) => `vec4(${c.map((v) => v.toFixed(3))})`)});
     int potKind;
@@ -278,16 +280,21 @@ export function hold(w) {
       n.xz=vec2(cos(potTurn)*n.x+sin(potTurn)*n.z,cos(potTurn)*n.z-sin(potTurn)*n.x);
       out_=facing(n);
       pot=vec4(a,y,potSeed,inner);
-      paint=vec3(float(potKind),r,0.);
+      paint=vec3(float(potKind),r,step(distance(potPlace.xz,friezePot),.5));
     `,
       {
         ...potted,
+        fragmentCode: clay + friezeGLSL,
         fragment: /* glsl */ `
       vec3 ground,slip,n=normalize(out_);
       float gloss,a=pot.x,y=pot.y;
       vec3 v=normalize(cameraPosition-at);
       if(pot.w>.5||dot(n,v)<-.35){gl_FragColor=vec4(veil(vec3(.012,.012,.016)*(1.+6.*smoothstep(2.1,2.5,y)),at),1.);return;}
-      float ink=ornament(int(paint.x+.5),a,y,pot.z,ground,slip,gloss).x;
+      float ink=ornament(int(paint.x+.5),a,y,pot.z,ground,slip,gloss).x,wet=0.;
+      if(paint.z>.5&&wordsTake.z>0.){
+        vec2 written=inscribed(int(paint.x+.5),a,y,ink);
+        ink=written.x;wet=written.y;
+      }
       vec3 c=mix(ground,slip,ink);
       // The wheel left its rings, the sea its crust.
       vec2 q=vec2(a*1.12,y);
@@ -299,7 +306,10 @@ export function hold(w) {
       gloss*=1.-.9*crust;
       // It stands in its own shade.
       c*=.35+.65*smoothstep(-.05,.6,y);
-      gl_FragColor=vec4(veil(lit(c,n,at,.5*gloss,mix(18.,90.,gloss),.12),at),1.);
+      // The light that finds the one that matters spills onto the writing.
+      float found=paint.z>.5?sat(wordsTake.z*1.5)*(1.-wordsTake.y):0.;
+      vec3 shine=lit(c,n,at,.5*gloss+wet,mix(18.,90.,max(gloss,wet)),.12);
+      gl_FragColor=vec4(veil(shine+found*c*vec3(.5,.42,.3),at),1.);
     `,
       },
     ),

@@ -377,7 +377,8 @@ export function* swarm(w) {
     play.prior = play.beat;
     play.beat = air.justBeat && play.beat > 1.7 ? 0 : play.beat + dt;
     if (!play.beat) play.prior = 0;
-    play.age += dt;
+    // While a title hangs beside it a picture and the camera stay as they are.
+    if (!w.inscription?.live) play.age += dt;
     play.hunt += dt;
     const f = w.foresight;
     // The player knows the music half a minute ahead. Leave the last picture
@@ -421,7 +422,7 @@ export function* swarm(w) {
       return;
     }
     const { y: omen, z: number } = u.omen.value;
-    if (omen >= 0 && number !== play.called) {
+    if (omen >= 0 && number !== play.called && !w.inscription?.live) {
       play.called = number;
       play.hunt = 0;
       go(DRAGON);
@@ -495,6 +496,11 @@ export function* swarm(w) {
   });
   return {
     hero,
+    // Which pictures stand or are forming.
+    get pictures() {
+      const now = [play.from, ...(play.k > 0 ? [play.to] : [])];
+      return { great: now.includes(GREAT), lamps: now.includes(LAMPS) };
+    },
     // How much of the scene is a picture made of small ones.
     get formed() {
       return formed;

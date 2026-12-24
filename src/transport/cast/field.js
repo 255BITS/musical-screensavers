@@ -362,36 +362,3 @@ export function compose(page, cache, deadline = Infinity) {
   delete page.job;
   return true;
 }
-
-// Grains spread over the ink with a low-discrepancy sequence, so any prefix
-// covers the whole page. Eight numbers each, see moteVertex in glsl.js.
-export function grains(page, count) {
-  const { plates } = page.field;
-  const ends = [];
-  let all = 0;
-  for (const plate of plates) ends.push((all += plate.inside.length));
-  const out = new Float32Array(count * 8);
-  if (!all) return out;
-  for (let k = 0; k < count; k++) {
-    const r = (k * 0.6180339887) % 1,
-      q = (k * 0.7548776662) % 1,
-      p = (k * 0.5698402909) % 1;
-    const j = Math.floor(r * all);
-    let i = 0;
-    while (ends[i] <= j) i++;
-    const plate = plates[i],
-      mark = page.marks[i],
-      at = plate.inside[j - (i ? ends[i - 1] : 0)];
-    const x = ((at % plate.w) + q - pad) / em + mark.x - mark.width / em / 2,
-      y = (plate.base - Math.floor(at / plate.w) - p) / em + mark.y;
-    const to = 8 * k;
-    out[to] = x;
-    out[to + 1] = y;
-    out[to + 2] = plate.data[4 * at + 1];
-    out[to + 3] = plate.data[4 * at + 2];
-    out[to + 4] = i;
-    out[to + 6] = q;
-    out[to + 7] = (k * 0.8191725134) % 1;
-  }
-  return out;
-}

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { TAU, clamp, mix, smooth } from '../random.js';
-import { globe, high, orbits, ratio, rim, sizes } from './orrery-works.js';
+import { globe, high, orbits, ratio, sizes } from './orrery-works.js';
 import { lands } from './orrery-lands.js';
 import { horizon } from './foresight.js';
 
@@ -80,7 +80,11 @@ export class Voyage {
       this.speed += (pace - this.speed) * -Math.expm1(-1.6 * dt);
       // It lingers where a whole world is in view.
       const linger = 1 - 0.42 * cos(TAU * (this.trip - 0.04)) * (1 - out);
-      this.trip += (dt * this.speed * linger * calm * run * (1 - hold)) / seconds;
+      // While the maker signs, the dive all but stops; before he does, it hurries
+      // on to where the next whole machine is in view.
+      const c = this.trip - Math.floor(this.trip),
+        sign = w.inscription?.live ? 0.08 : w.inscription?.due && !hold ? (c < 0.22 ? 0.1 : 2.8) : 1;
+      this.trip += (dt * this.speed * linger * calm * run * sign * (1 - hold)) / seconds;
       this.turned += dt * calm * (0.8 + 0.4 * drive) * run;
       // Wound up, it draws back until the whole machine is in view.
       if (hold) this.trip += (this.cocked.view - this.trip) * -Math.expm1(-1.1 * dt) * hold;
@@ -319,22 +323,5 @@ export class Voyage {
     const third = this.angles[2];
     for (let i = 0; i < 8; i++)
       line[i] = i === 2 ? third : third + TAU * Math.round((list[i] - third) / TAU) + 0.05 * (i - 2);
-  }
-  // The title stands on the ring of the year, on the far side of it, as long as
-  // the whole machine is in view.
-  perch() {
-    const { w } = this;
-    const foot = new T.Vector3(),
-      head = new T.Vector3();
-    const y = high - 0.55;
-    return (k) => {
-      const { x, z } = w.camera.position;
-      if (Math.hypot(x, z) < 11) return null;
-      const a = Math.atan2(-z, -x) + 2.2 * (k - 0.5);
-      foot.set((rim - 0.1) * cos(a), y, (rim - 0.1) * sin(a));
-      head.copy(foot);
-      head.y += 1.35;
-      return [foot, head];
-    };
   }
 }

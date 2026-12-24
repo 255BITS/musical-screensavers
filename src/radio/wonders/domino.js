@@ -10,6 +10,7 @@ import { buildProps, layRun, props, runUp, slam, solveRun } from './domino-run.j
 import { dustUp } from './domino-dust.js';
 import { Hunt } from './domino-tiger.js';
 import { shots } from './domino-camera.js';
+import { LETTERS, writing } from './domino-words.js';
 import { Strike } from './domino-contact.js';
 import { horizon } from '../foresight.js';
 import { finish, gradual } from '../../gradual.js';
@@ -54,7 +55,7 @@ export const domino = gradual(function* (models, seed) {
   w.camera.far = 420;
   // The tiger waits while the tower does, and until its picture was seen.
   let game;
-  const ready = () => !game?.wait && !game?.now?.burst;
+  const ready = () => !game?.wait && !game?.now?.burst && !game?.titled;
   const omen = omens(w, {
     rest: 46,
     first: 26,
@@ -69,7 +70,7 @@ export const domino = gradual(function* (models, seed) {
   yield;
   const run = layRun(hand);
   const count = fall.field + run.length;
-  const high = Math.ceil(count / WIDE);
+  const high = Math.ceil((count + LETTERS) / WIDE);
   const table = (type, format = T.RGBAFormat) => {
     const data = new (type === T.FloatType ? Float32Array : Uint8Array)(WIDE * high * 4);
     const t = new T.DataTexture(data, WIDE, high, format, type);
@@ -133,7 +134,11 @@ export const domino = gradual(function* (models, seed) {
   yield;
   const goods = buildProps(hand, trait);
   yield;
-  const { front: stage, shot } = dominoStage(w, {
+  const {
+    front: stage,
+    shot,
+    fields,
+  } = dominoStage(w, {
     stones: { fine: solid(stone(size, 0.045)), plain: solid(stone(size, 0)) },
     instances: count,
     props: goods,
@@ -185,7 +190,11 @@ export const domino = gradual(function* (models, seed) {
     game.dress(game.planned(name), picture(n));
     yield;
   }
-  w.simulations.push((dt, air) => game.step(dt, air));
+  writing(w, { game, run, from: count, seats, kinds, poses, front, rear, fields });
+  w.simulations.push((dt, air) => {
+    game.titled = w.inscription.live || w.inscription.due;
+    game.step(dt, air);
+  });
 
   const cam = shots({ run, hand, still, trait, pose: () => w.movement.pose });
   w.simulations.push((dt) => cam.step(dt, game));
@@ -277,6 +286,9 @@ class Game {
         this.dress(this.planned(script[(this.index + 1) % script.length].plan), this.picture(++this.shown));
       } else this.hunt.step(dt, b, omen.value.y);
     } else {
+      // The picture stays while the title behind it is read, and the line waits to run.
+      if (this.titled && (this.now?.act === 'hold' || this.coming?.act === 'run'))
+        this.next = Math.max(this.next, Math.ceil(b + 1));
       if (b >= this.next && !this.wait) this.advance(b);
       if (this.wait) this.stand(dt);
       else this.wave(b);
@@ -319,7 +331,7 @@ class Game {
     this.hits = struck;
     if (this.hunt) this.wait = null;
     else if (hit && this.wait) this.release(b);
-    else if (!this.wait && until < horizon && until > 2.2) this.brace(until, theme);
+    else if (!this.wait && !this.titled && until < horizon && until > 2.2) this.brace(until, theme);
     if (!this.wait) return;
     // A promise that is taken back runs the same way back.
     const { wait } = this;

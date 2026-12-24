@@ -6,6 +6,7 @@ import { backdrop, scatter, sheet } from './stage.js';
 import { each } from './calyx-tale.js';
 import { pond } from './calyx-flight.js';
 import { light } from './calyx-light.js';
+import { glitterGLSL } from './calyx-words.js';
 
 export const drops = 6;
 const leaves = 58,
@@ -68,7 +69,7 @@ export function water(w, flat) {
       uniform sampler2D mirrorImage;
       uniform vec2 frame;
       uniform vec4 drops_[${drops}],bud_;
-      uniform float rings_;`,
+      uniform float rings_;${glitterGLSL}`,
     fragment: /* glsl */ `
       vec3 to=at-cameraPosition;
       float far=length(to);
@@ -117,6 +118,7 @@ export function water(w, flat) {
         for(int i=0;i<3;i++)if(float(i)<rings_)ring_+=exp(-sq((d-bud_.z+1.7*float(i))*2.6));
         c+=warm*ring_*bud_.w*(.3+.5*net);
       }
+      if(wordsTake.z>0.)c=glitter(c,uv,slope,crest_);
       gl_FragColor=vec4(mist(max(c,0.),at),1.);
     `,
   });

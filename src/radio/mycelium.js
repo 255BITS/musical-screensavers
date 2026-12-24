@@ -10,6 +10,7 @@ import { grow } from './mycelium-grow.js';
 import { sporesIn } from './mycelium-spores.js';
 import { Veins } from './mycelium-veins.js';
 import * as G from './mycelium-glsl.js';
+import { script } from './mycelium-words.js';
 
 const { abs, cos, exp, log, PI, sin } = Math;
 const ease = (k) => k * k * k * (k * (6 * k - 15) + 10);
@@ -263,6 +264,8 @@ export const mycelium = gradual(function* (models, seed) {
     grave = 0, // From how far out they rise
     age = 0,
     lift = 0,
+    stoop = 0,
+    settled = 9, // Seconds down there: the camera lags behind what it is asked
     beat = 0,
     bed = 0, // The low notes of the last seconds, that a beat stands out from
     calm = 0,
@@ -272,6 +275,8 @@ export const mycelium = gradual(function* (models, seed) {
     next = null,
     old = null; // The network before this one
   const rings = Array.from({ length: G.ringsMost }, () => ({ at: -99, age: 99, force: 0 }));
+  let title;
+  const writing = () => u.wordsTake.value.z > 0 || title.due;
   const step = (dt) => {
     const { foresight } = w,
       { low, drive } = w.movement;
@@ -281,8 +286,11 @@ export const mycelium = gradual(function* (models, seed) {
     const hit = clamp(0.8 * low + 0.5 * drive, 0, 1.6);
     beat += (hit - beat) * -Math.expm1(-dt * (hit > beat ? 7 : 1.3));
     flow += dt * slow * (0.55 + 0.9 * beat);
-    away += dt * slow * mix(0.022, 0.05, lift) * (1 + 0.6 * beat);
-    turn += dt * slow * hand * (act === 'creep' ? 0.022 : 0.035);
+    // The pull and the turn all but rest while the title is there, or it would
+    // shrink and slide out of reading.
+    const moving = slow * (1 - 0.88 * u.wordsTake.value.z);
+    away += dt * moving * mix(0.022, 0.05, lift) * (1 + 0.6 * beat);
+    turn += dt * moving * hand * (act === 'creep' ? 0.022 : 0.035);
     bed += (hit - bed) * -Math.expm1(-dt * 0.9);
     calm += dt;
     if (hit > bed + 0.12 && calm > 0.45) {
@@ -311,7 +319,8 @@ export const mycelium = gradual(function* (models, seed) {
     if (act === 'creep') {
       reach += dt * (0.06 + 0.05 * beat);
       const call = foresight.until < 5 && age > 9;
-      if (age > 19 || call) [act, age] = ['rise', 0];
+      // We stay low while the title grows.
+      if (!writing() && (age > 19 || call)) [act, age] = ['rise', 0];
     } else if (act === 'rise') {
       reach += dt * (0.12 + 0.3 * smooth(1, 6, age) + 0.2 * beat);
       if (age > 11) [act, age] = ['reign', 0];
@@ -356,7 +365,10 @@ export const mycelium = gradual(function* (models, seed) {
           : act === 'fade'
             ? 1 - ease(clamp((age - 1) / 10))
             : 0;
-    lift = up;
+    // A title brings us back down to the ground to read it, and then we rise again.
+    stoop = clamp(stoop + dt * (writing() ? 1 / 4.5 : -1 / 7));
+    lift = up * (1 - ease(stoop));
+    settled = lift < 0.02 ? settled + dt : 0;
   };
   w.updates.push((t) => {
     const dt = clamp(t - before, 0, 0.1);
@@ -417,6 +429,8 @@ export const mycelium = gradual(function* (models, seed) {
     );
     w.aperture = 8 * (1 - k);
   });
+  // Only while we are down over flat ground can writing on it be read.
+  title = script(w, () => settled > 3.5);
   // The threads take thirty steps a second, whatever the screen does.
   let due = 0;
   w.simulations.push(() => (due = Math.min(due + 1, 3)));

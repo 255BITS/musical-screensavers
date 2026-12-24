@@ -4,6 +4,7 @@ import { rowsOf } from './subject.js';
 import { water } from './ocean.js';
 import { procession } from './encounters.js';
 import { swarm } from './medusa-swarm.js';
+import { wake } from './medusa-words.js';
 import { bigs } from './medusa-bigs.js';
 import { gradual } from '../gradual.js';
 import { mix } from '../random.js';
@@ -295,5 +296,7 @@ export const medusa = gradual(function* (models, seed) {
       turn: 0.09 * swing + 0.32 * Math.sin(0.41 * s),
     };
   };
+  // Last, so that it sees where the camera stands and what has been made.
+  wake(w, troupe);
   return w;
 });

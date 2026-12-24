@@ -6,36 +6,10 @@ import { uniform } from '../world.js';
 import { gradual } from '../gradual.js';
 import { clamp, mix, smooth } from '../random.js';
 import { horizon, resting } from './foresight.js';
+import { beadGLSL, beads } from './eclipse-words.js';
 import { POINTS, R, THREADS, eye, lidGLSL, lion, phoenix, raven } from './eclipse-figures.js';
 import { wingbeats } from './fliers.js';
 import { Raven } from './eclipse-raven.js';
-
-// Words stand on the edge of the moon like mountains on its limb, so the
-// corona shines behind them. The edge is where rays from the camera graze
-// the sphere: a circle a little nearer and smaller than the equator.
-function limbPerch(w, radius, high, span) {
-  const foot = new T.Vector3(),
-    head = new T.Vector3(),
-    out = new T.Vector3(),
-    up = new T.Vector3(),
-    side = new T.Vector3();
-  return (k) => {
-    const { position, matrixWorld } = w.camera;
-    const far = position.length();
-    out.copy(position).divideScalar(far);
-    up.setFromMatrixColumn(matrixWorld, 1).addScaledVector(out, -up.dot(out)).normalize();
-    side.crossVectors(up, out);
-    const a = span * (k - 0.5);
-    head.set(0, 0, 0).addScaledVector(side, Math.sin(a)).addScaledVector(up, Math.cos(a));
-    const edge = radius * Math.sqrt(1 - (radius / far) ** 2);
-    foot
-      .copy(out)
-      .multiplyScalar(radius ** 2 / far)
-      .addScaledVector(head, edge);
-    head.multiplyScalar(high).add(foot);
-    return [foot, head];
-  };
-}
 
 // During an eclipse the corona hangs around the black disc in loops and long
 // threads. Here the threads are kept and only change their course: around the
@@ -52,7 +26,7 @@ export const eclipse = gradual(function* (models, seed) {
     [0xcd104a, 0xff602c, 0xffe699],
   );
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const omen = omens(w, { rest: 52, first: 12, rise: 1.5, hold: 13, fall: 1 });
+  const omen = omens(w, { rest: 52, first: 12, rise: 1.5, hold: 13, fall: 1, ready: () => !w.inscription?.live && !w.inscription?.due });
   const maps = [];
   for (const figure of [eye, lion, phoenix]) {
     const t = new T.DataTexture(yield* figure(w.rng), POINTS, THREADS, T.RGBAFormat, T.FloatType);
@@ -124,16 +98,7 @@ export const eclipse = gradual(function* (models, seed) {
       1,
     );
   });
-  // The pupil takes the letters along when the eye looks aside.
-  const limb = limbPerch(w, R, 0.55, 2.5);
-  w.perch = (k) => {
-    const ends = limb(k);
-    for (const end of ends) {
-      end.x += 0.45 * u.look.value.x * u.sight.value.y;
-      end.y += 0.45 * u.look.value.x * u.sight.value.z;
-    }
-    return ends;
-  };
+  beads(w, play);
   w.hero = () => ({ at: [0, 0, 0], radius: 1.55, turn: -0.091 * w.time });
   return w;
 });
@@ -186,11 +151,17 @@ export class Play {
       if (!kind) {
         // Begin no picture that could not stand for a while.
         while (!this.still && this.foresight.until < horizon + 8) yield;
+        // The eye leaves the moon clear; the lion and the wings would cross a name on it.
+        while (this.named && this.turn % 3) yield;
         this.growth = 0;
         this.become(1 + (this.turn++ % 3), 2.4);
       }
       kind = 0;
-      yield* this.wait(12, 13.5);
+      // A song waiting for the dark moon sends the lion and the wings away early.
+      for (let t = 0; t < 13.5; t += this.dt) {
+        yield;
+        if ((t > 12 && this.beat) || (this.wanted && t > 1 && this.to.kind > 1)) break;
+      }
       this.become(0, 1.8);
       yield* this.wait(3.6, 5);
     }
@@ -377,7 +348,7 @@ function sun(w) {
   batch(w, new T.SphereGeometry(R, 96, 56), 1, 'p=position;if(look.x>0.)p.xy+=.45*gaze();', {
     material: { side: T.FrontSide },
     code: shared,
-    fragmentCode: shared,
+    fragmentCode: shared + beadGLSL,
     fragment: `
       vec3 n=normalize(at),v=normalize(cameraPosition-at);
       vec2 lat=turn(clock*.023)*n.xy;
@@ -393,7 +364,7 @@ function sun(w) {
         float shadow=smoothstep(.1,.9,sea)*(.14+.73*limb);
         vec3 earth=mix(vec3(.0013,.0007,.0042),vec3(.017,.023,.052),shadow);
         earth+=mix(dye[0],dye[2],.12)*(.09*edge+.32*pow(limb,23.))*(1.-.8*look.y);
-        gl_FragColor=vec4(earth*(1.-.8*max(look.x,look.y)),1.);
+        gl_FragColor=vec4(earth*(1.-.8*max(look.x,look.y))+baily(at,vec3(.45*gaze(),0.)),1.);
       }
     `,
   });

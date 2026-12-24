@@ -1,5 +1,6 @@
 import { sheet } from './stage.js';
 import { globe, normals } from './ocean.js';
+import { sayGLSL } from './cuttle-words.js';
 
 // Two performers, thirteen that nobody has seen yet, and the one that they
 // all took for the ground.
@@ -245,8 +246,13 @@ export function dress(w) {
     float e=.01,slope=(girth(min(x+e,.995))-girth(max(x-e,.005)))/(3.3*2.*e);
     facing=posed(normalize(vec3(-clamp(slope,-3.,3.)*.75,cos(a)/.55,sin(a)/1.08)));
     paint=vec3(q.x,q.z,1.08*girth(x));
+    alpha=a;
   `,
-    { ...look, fragment: 'gl_FragColor=vec4(skin(paint.xy,paint.z,0.,0.),1.);' },
+    {
+      ...look,
+      fragmentCode: coat + sayGLSL,
+      fragment: 'gl_FragColor=vec4(spoken(skin(paint.xy,paint.z,0.,0.),paint.xy,alpha),1.);',
+    },
   );
   // One long fin on either side, thin enough to see through.
   sheet(

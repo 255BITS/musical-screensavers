@@ -3,6 +3,7 @@ import { uniform } from '../world.js';
 import { sheet, additive } from './stage.js';
 import { landGLSL } from './polar-land.js';
 import { chains, furGLSL, links } from './polar-fox.js';
+import { curtainWords } from './polar-words.js';
 
 export const strokes = 640;
 const hairs = { small: 11000, big: 20000 };
@@ -284,7 +285,7 @@ export function curtain(w) {
       order: 3,
       material: { ...additive },
       code: `${landGLSL}${furGLSL} uniform highp sampler2D strip;uniform vec4 weave;uniform float now,home;varying vec4 kin;`,
-      fragmentCode: `${landGLSL} varying vec4 kin;`,
+      fragmentCode: `${landGLSL} ${curtainWords} varying vec4 kin;`,
       fragment: /* glsl */ `
       if(alpha<=.001)discard;
       // Its reflection goes when it goes.
@@ -301,7 +302,12 @@ export function curtain(w) {
       vec3 young=(aurora(.03)*1.5+.35)*exp(-sq((s-.4)*3.4));
       o=mix(young*exp(-.35*age)*1.4,o*.62,open);
       o=mix(o,c*(.35+ray)*exp(-s*2.4)*.85,kin.z);
-      gl_FragColor=vec4(o*alpha,1.);
+      // It gathers into the writing, and leaves the sky round it dark.
+      vec3 way=at-cameraPosition;
+      vec2 q=way.xy/max(.3,-way.z);
+      q.x+=.0075*cameraPosition.x;
+      if(q.y<0.)q.y*=-.37;
+      gl_FragColor=vec4(o*alpha*(1.-.82*wordsNear(q)),1.);
     `,
     },
   );

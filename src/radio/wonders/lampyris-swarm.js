@@ -4,6 +4,7 @@ import { billboards, noCull, shader, uniform } from '../../world.js';
 import { screenVertex } from '../../shaders.js';
 import { scatter, additive, stageGLSL } from '../stage.js';
 import { owlGLSL } from './lampyris-owl.js';
+import { hushGLSL } from './lampyris-words.js';
 
 // The valley is measured from the eye. u runs across the view and v into the
 // distance, in even steps of perspective, so one oscillator has the same room
@@ -246,12 +247,13 @@ export function lanterns(w, trails) {
     float wet=smoothstep(.4,-1.,texture(land,toMap(p)).g);
     alpha*=1.-wet*step(.14,r)*(1.-there);
     p.y+=.02;
+    alpha*=mix(wordsHush(p),1.,there);
     veil=.5*solid;
     size=mix(size,roost.w*(part>3.5?mix(.15,.25,owl.y):.14),solid);
   `,
     {
       order: 12,
-      code: flight + 'varying float veil;',
+      code: flight + hushGLSL + 'varying float veil;',
       fragment: /* glsl */ `
       float r2=dot(st,st);
       float k=exp(-r2*60.)*1.6+.2*exp(-r2*9.)+.045*exp(-r2*3.)-.0022;

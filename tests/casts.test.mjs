@@ -7,8 +7,10 @@ import cards from '../src/transitions/scenes.json' with { type: 'json' };
 import { readScene } from '../src/transport/art.js';
 import { casts } from '../src/transport/cast/casts.js';
 import { face, graftBody, installFaces, installGrafts, openArchive } from '../src/transport/cast/archive.js';
-import { castFor, freePath, paginate, perchPath } from '../src/transport/cast/engine.js';
-import { compose, em, grains, strokes, units } from '../src/transport/cast/field.js';
+import { castFor, freePath, paginate } from '../src/transport/cast/engine.js';
+import { compose, em, strokes, units } from '../src/transport/cast/field.js';
+import { plate } from '../src/transport/cast/plate.js';
+import { acceptWords } from '../src/radio/words.js';
 import { Graft, context, graft, strands, weave } from '../src/transport/cast/graft.js';
 
 const scenes = Object.keys(cards);
@@ -16,23 +18,9 @@ const faces = new Uint8Array(readFileSync('models/faces/faces.bin'));
 const grafts = new Uint8Array(readFileSync('models/grafts/grafts.bin'));
 globalThis.document ??= { createElement: () => createCanvas(8, 8) };
 
-test('all 65 scenes write titles in their own hand', () => {
+test('all 65 scenes have lettering of their own', () => {
   const archive = openArchive(faces, 'FAC1');
-  const seen = new Map();
-  for (const name of scenes) {
-    const cast = castFor(name);
-    assert.ok(casts[name]?.body, name + ' has no material of its own');
-    assert.ok(archive.has(cast.face), name + ' names a missing typeface');
-    for (const hook of ['pose', 'body']) {
-      const code = (cast[hook] ?? '').replace(/\s+/g, '');
-      if (!code) continue;
-      const digest = createHash('sha256').update(code).digest('hex');
-      assert.equal(seen.get(hook + digest), undefined, name + ' copies the ' + hook + ' of ' + seen.get(hook + digest));
-      seen.set(hook + digest, name);
-    }
-    for (const key of ['rise', 'hold', 'fall']) assert.ok(cast[key] > 0.4 && cast[key] < 2.5, name + ' ' + key);
-    assert.ok(cast.motes >= 0 && cast.motes <= 9000, name + ' motes');
-  }
+  for (const name of scenes) assert.ok(archive.has(castFor(name).face), name + ' names a missing typeface');
   assert.deepEqual(Object.keys(casts).sort(), scenes.slice().sort());
 });
 
@@ -195,7 +183,7 @@ test('a letter knows its edge, its middle and the way the pen went', () => {
   assert.equal(strokes(' ', em + 'px sans-serif', 20).total, 0);
 });
 
-test('a page keeps every letter apart and spreads its grains over the ink', () => {
+test('a page keeps every letter apart', () => {
   const page = { rows: ['Night', 'Drive'], font: em + 'px sans-serif', tracking: 0, align: 0.5 };
   const cache = new Map();
   let turns = 0;
@@ -211,9 +199,6 @@ test('a page keeps every letter apart and spreads its grains over the ink', () =
       assert.ok(a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] !== b[1], 'letters share texels');
   }
   assert.ok(table[2] > table[4 * 5 + 2], 'the first row is above the second');
-  const motes = grains(page, 1200);
-  assert.equal(motes.length, 9600);
-  assert.ok(motes.every(Number.isFinite));
 });
 
 test('long titles break into balanced pages and keep all of their words', () => {
@@ -233,40 +218,45 @@ test('long titles break into balanced pages and keep all of their words', () => 
   assert.deepEqual(units('ab शहर'), ['a', 'b', ' ', 'शहर']);
 });
 
-test('titles lie on a perch without stretching, and fit inside it', () => {
-  const stage = { width: 1280, height: 720 };
-  const perch = new Float32Array(68);
-  for (let i = 0; i < 17; i++) {
-    const u = i / 16;
-    // An edge that recedes: letters shrink towards the right.
-    perch.set([0.1 + 0.8 * u, 0.6 - 0.1 * u, 0, -0.16 * (1 - 0.5 * u)], 4 * i);
-  }
-  for (const width of [2, 9]) {
-    const path = new Float32Array(132);
-    const scale = perchPath(perch, width, 0.95, stage, 0.5, path);
-    assert.ok(scale > 0 && scale <= 0.95);
-    let last = -Infinity;
-    for (let i = 0; i <= 32; i++) {
-      const [x, y] = path.subarray(4 * i);
-      assert.ok(x > last && x >= 0.09 * 1280 && x <= 0.91 * 1280 && y > 0.45 * 720 && y < 0.65 * 720);
-      last = x;
-    }
-    // A step along the line has the same length in local letter heights.
-    const pace = Array.from({ length: 32 }, (_, i) => {
-      const [x, y, lean, rise] = path.subarray(4 * i);
-      return Math.hypot(path[4 * i + 4] - x, path[4 * i + 5] - y) / Math.hypot(lean, rise);
-    });
-    assert.ok(Math.max(...pace) / Math.min(...pace) < 1.2, 'stretched by ' + Math.max(...pace) / Math.min(...pace));
-  }
+test('the strip lies straight between the icon and the buttons', () => {
   const free = freePath({ em: 100, cx: 640, cy: 300, tilt: 0, arc: 0 }, 6, new Float32Array(132));
   assert.ok(Math.abs(free[0] - 340) < 0.01 && Math.abs(free[128] - 940) < 0.01);
 });
 
-test('the player accepts a perch only in its exact shape', () => {
+test('the player accepts room for words only in its exact shape', () => {
   const message = { type: 'midwinter-scene', from: 'keys', to: 'koi', phase: 0.4 };
-  assert.ok(readScene({ ...message, perch: new Int16Array(68) }).perch);
-  for (const bad of [new Int16Array(67), new Float32Array(68), Array(68).fill(0), 'x', { length: 68 }, null]) {
-    assert.equal(readScene({ ...message, perch: bad }).perch, null);
-    assert.equal(readScene({ ...message, perchBefore: bad }).perchBefore, null);
+  assert.deepEqual(readScene({ ...message, words: Uint8Array.of(2, 255, 1, 7, 18, 1, 0) }).words, {
+    rows: 2,
+    seen: 1,
+    live: true,
+    page: 7,
+    longest: 18,
+    soon: true,
+    strokes: false,
+  });
+  for (const bad of [Uint8Array.of(3, 1, 1, 1, 9, 0, 0), Uint8Array.of(1, 1, 1, 1, 9, 0), [1, 1, 1], 'x', null])
+    assert.equal(readScene({ ...message, words: bad }).words, null);
+});
+
+test('a plate carries the shape of the words and never the words', () => {
+  const page = { rows: ['Night Drive'], font: em + 'px sans-serif', tracking: 0, align: 0, key: 'x' };
+  compose(page, new Map());
+  const m = plate(page, 3, 'koi');
+  assert.equal(m.data.length, 4 * m.w * m.h);
+  assert.ok(!JSON.stringify({ ...m, data: 0, homes: 0 }).includes('Night'));
+  let ink = 0;
+  for (let i = 0; i < m.data.length; i += 4) ink += m.data[i] > 128;
+  assert.ok(ink > 0.03 * m.w * m.h && ink < 0.5 * m.w * m.h, 'ink ' + ink);
+  // Points lie on the line, in the order in which a pen gets there.
+  for (let i = 0; i < 2048; i++) {
+    const [x, y, s] = m.homes.subarray(4 * i);
+    assert.ok(x >= -0.05 && x <= m.width + 0.05 && y > -0.4 && y < 1.1, x + ' ' + y);
+    assert.ok(!i || s >= m.homes[4 * i - 2], 'out of order');
   }
+  globalThis.MIDWINTER_QA = false;
+  assert.equal(acceptWords(m), true);
+  assert.equal(acceptWords({ ...m, data: m.data.subarray(4) }), false);
+  assert.equal(acceptWords({ ...m, rows: 9 }), false);
+  assert.equal(acceptWords({ type: m.type, name: 'koi', serial: 3, take: new Float32Array(8) }), true);
+  assert.equal(acceptWords({ type: m.type, name: 'koi', serial: 3, take: new Float32Array(8).fill(NaN) }), false);
 });

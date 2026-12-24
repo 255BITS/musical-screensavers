@@ -20,6 +20,7 @@ import {
   outline,
   stringAt,
 } from './cymatics-figures.js';
+import { strewn } from './cymatics-words.js';
 
 // Ernst Chladni strewed sand on a plate and made it sound: the sand leaves the
 // places that shake and draws the ones that do not. Violin makers do the same
@@ -40,7 +41,16 @@ export const cymatics = gradual(function* (models, seed) {
     [0x2c2470, 0x7f78c8, 0xffbc66],
   );
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const omen = omens(w, { rest: 46, first: 14, rise: 2, hold: 17, fall: 3 });
+  const writing = () => !!(w.inscription?.due || w.inscription?.live);
+  // The solo takes the whole stage, so it does not begin while sand is writing.
+  const omen = omens(w, {
+    rest: 46,
+    first: 14,
+    rise: 2,
+    hold: 17,
+    fall: 3,
+    ready: () => !writing(),
+  });
   const sand = new Sand();
   yield* sand.build(w.rng);
 
@@ -131,6 +141,8 @@ export const cymatics = gradual(function* (models, seed) {
   bow(w);
   yield;
   grains(w);
+  strewn(w, show, table);
+  show.writing = writing;
   mirror(w, [floor], table);
 
   let last = 0;
@@ -225,7 +237,7 @@ function lift(u, show, t) {
 // What is on the plate and for how long. Beats change it.
 export class Show {
   constructor({ notes, zoo, violin, omen, air, still, wings, seed = 0 }) {
-    Object.assign(this, { notes, zoo, violin, omen, air, still, wings, seed });
+    Object.assign(this, { notes, zoo, violin, omen, air, still, wings, seed, writing: () => false });
     const seat = (s) => ({ sand: s, pose: [0, 0, 0, 0], act: [0, 0, 0, 1], fly: [0, 0], age: 0, beat: 0 });
     this.seat = seat;
     this.from = seat(notes[0]);
@@ -269,6 +281,9 @@ export class Show {
     yield* this.wait(1.2, 2);
     for (;;) {
       yield* this.figures(2);
+      // While sand is writing beside the plate there is no beast and no coming
+      // closer: one would cover the words, the other the room for them.
+      if (this.writing()) continue;
       // The lines bend towards it, once with each beat, before it stirs.
       const beast = this.zoo[this.next++ % this.zoo.length];
       this.nearly = 1;
@@ -277,10 +292,11 @@ export class Show {
         yield* this.wait(0.9, 1.3);
       }
       this.throw(beast, 0.05, 0.9);
-      yield* this.wait(8.5, 10);
+      // It makes room early if there is something to write.
+      for (let t = 0; t < 9.2 && !this.writing(); t += this.dt) yield;
       this.nearly = 0;
-      this.closely = 1;
-      yield* this.figures(4);
+      this.closely = this.writing() ? 0 : 1;
+      yield* this.figures(this.closely ? 4 : 1);
       this.closely = 0;
     }
   }

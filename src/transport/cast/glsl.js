@@ -14,6 +14,7 @@ uniform vec3 uTone;    // two identity colours of the scene
 uniform vec3 uFlare;
 uniform vec3 uLight;   // colour of the brightest thing near the title
 uniform vec3 uBed;     // colour of the darkness behind it
+uniform float uPaper;   // 1 where the picture behind the words is bright
 uniform vec2 uLamp;    // where that light is, in ems from the middle of the title
 uniform vec4 uVoice[2];// eight slow learned phrasing signals, -1..1
 uniform vec4 uPath[33];// baseline and up vector in css pixels
@@ -190,60 +191,6 @@ void main() {
   // Let nothing end in a straight line at the border of the letter's plate.
   vec2 far = min(vec2(1.05), max(vec2(0), .4 + vec2(i.d)) / .1);
   outColor = clamp(c, 0., 4.) * min(1., far.x) * vAlpha * gate();
-}`;
-
-export const moteVertex = (cast) => `${common}
-layout(location = 0) in vec4 a0;
-layout(location = 1) in vec4 a1;
-out vec4 vColor;
-flat out float vKind;
-flat out vec2 vSpin;
-struct Mote {
-  vec2 home;   // its place in a letter, ems on the line
-  vec2 p;      // set this: ems on the line
-  float n, s;  // across and along the stroke at home
-  float i;     // letter number
-  float at;    // 0..1 along the line
-  float id;    // 0..1, evenly spread
-  vec2 rnd;    // two more, 0..1
-  float size;  // css pixels at 1280 x 720
-  vec4 color;  // straight colour and opacity
-  float kind;  // passed to sprite()
-  float angle; // of the sprite
-  float far;   // 0 = on the line, 1 = p is in stage units (-1..1, y up) instead
-};
-${cast.mote}
-void main() {
-  float id = (float(gl_VertexID) + .5) / float(${cast.motes ?? 0});
-  vec4 mark = letter(a1.x);
-  Mote m = Mote(a0.xy, a0.xy, a0.z, a0.w, a1.x, a0.x / max(uLine.x, .001), id, a1.zw, 1.6, vec4(1), 0., 0., 0.);
-  mote(m);
-  vec2 css = mix(place(m.p), (vec2(m.p.x, -m.p.y) * .5 + .5) * uStage.xy, m.far);
-  gl_Position = screen(css);
-  float size = m.size * max(.7, uStage.y / 720.) * uStage.z;
-  // A grain smaller than a pixel dims instead of flickering.
-  float px = max(size, 1.5);
-  vColor = vec4(m.color.rgb, m.color.a * min(1., size / px));
-  vKind = m.kind;
-  vSpin = vec2(cos(m.angle), sin(m.angle));
-  gl_PointSize = vColor.a < .003 ? 0. : px;
-  if (vColor.a < .003) gl_Position = vec4(9);
-}`;
-
-export const moteFragment = (cast) => `${common}
-in vec4 vColor;
-flat in float vKind;
-flat in vec2 vSpin;
-out vec4 outColor;
-${gate}
-// uv is -1..1. Return coverage in .a and tint in .rgb.
-${cast.sprite ?? 'vec4 sprite(vec2 uv, float kind) { return vec4(1, 1, 1, exp(-3.4 * dot(uv, uv)) * step(dot(uv, uv), 1.)); }'}
-void main() {
-  vec2 uv = vec2(gl_PointCoord.x, 1. - gl_PointCoord.y) * 2. - 1.;
-  uv = vec2(uv.x * vSpin.x + uv.y * vSpin.y, uv.y * vSpin.x - uv.x * vSpin.y);
-  vec4 c = sprite(uv, vKind);
-  float a = c.a * vColor.a * gate();
-  outColor = vec4(c.rgb * vColor.rgb * a, a * ${cast.solidMotes ? '1.' : '0.'});
 }`;
 
 export const quad = `#version 300 es

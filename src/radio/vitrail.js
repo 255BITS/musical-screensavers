@@ -10,6 +10,7 @@ import { figures, glaze } from './vitrail-art.js';
 import { beasts } from './vitrail-beasts.js';
 import { bones, visit, walkSize } from './vitrail-cat.js';
 import { glassGLSL } from './vitrail-glass.js';
+import { scroll } from './vitrail-words.js';
 
 const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const { exp, log, sin, cos, min, max, PI } = Math;
@@ -94,6 +95,8 @@ export const vitrail = gradual(function* (models, seed) {
     // How fast the rings come: the logarithm of the zoom, per second.
     haste: uniform(0),
   });
+  // The glass can be written in while the window stands whole before us.
+  scroll(w, () => stage === 'show' || (stage === 'back' && age > 0.6 * homeward * calmly()));
 
   let stage = 'tunnel',
     age = 0,
@@ -186,7 +189,8 @@ export const vitrail = gradual(function* (models, seed) {
       const down = now === 'owl' ? 0.5 : 1;
       close = down * (low(now) - wide(now)) * smooth(6.2, 9, age) + 0.03 * smooth(0, 6, age);
       zoom = wide(now) + close;
-      if (age > long || (age > long - 1.2 && peak > 0.26)) put('dive');
+      // The cat waits while the title is in the glass.
+      if (u.wordsTake.value.z <= 0 && (age > long || (age > long - 1.2 && peak > 0.26))) put('dive');
     } else {
       const last = log(2.3 / door()[2]),
         e = clamp(age / (dive * slow));

@@ -9,6 +9,7 @@ import { chains, links } from './polar-fox.js';
 import { land, landGLSL, prints } from './polar-land.js';
 import { curtain, foxes } from './polar-light.js';
 import { FoxFires } from './polar-tale.js';
+import { polarWords } from './polar-words.js';
 import { greatWeight } from './polar-great.js';
 
 const nights = [
@@ -24,8 +25,18 @@ export const polar = gradual(function* (models, seed) {
   w.palette(...nights);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Its first round is a full visit. Every third visit opens with the set piece.
-  const omen = omens(w, { rest: 96, first: seed % 3 ? 90 : -24, rise: 1, hold: 60, fall: 1 });
+  // While a title is asked for, the chase and the sitting go on a little longer.
+  const wanted = () => !!(w.inscription?.live || w.inscription?.due);
+  const omen = omens(w, {
+    rest: 96,
+    first: seed % 3 ? 90 : -24,
+    rise: 1,
+    hold: 60,
+    fall: 1,
+    ready: () => !wanted(),
+  });
   const sky = watch(w.design);
+  polarWords(w, () => ['wake', 'run', 'whirl'].includes(tale.act));
   land(w);
   yield;
   const pack = foxes(w);
@@ -71,7 +82,12 @@ export const polar = gradual(function* (models, seed) {
     const { response, low } = w.meter;
     tale.step(
       dt,
-      { beat: air.justBeat, hit: 0.6 * response.punch[0] + 0.4 * response.punch[3], low },
+      {
+        beat: air.justBeat,
+        hit: 0.6 * response.punch[0] + 0.4 * response.punch[3],
+        low,
+        linger: wanted(),
+      },
       calling(),
     );
     pose();

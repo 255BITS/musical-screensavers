@@ -13,6 +13,7 @@ import { nest } from './calyx-nest.js';
 import { beams, evening, pads, water } from './calyx-water.js';
 import { dew } from './calyx-drops.js';
 import { Contact } from './contact.js';
+import { moonlight } from './calyx-words.js';
 
 // Root, middle and lip of the flower. It never comes back in the same colors.
 const dresses = [
@@ -78,6 +79,7 @@ export const garden = gradual(function* (models, seed) {
   evening(w);
   const flat = pads(w);
   yield;
+  moonlight(w);
   water(w, flat);
   beams(w);
   yield;

@@ -12,6 +12,7 @@ import { Cloud } from './reliquary-cloud.js';
 import { Hall } from './reliquary-hall.js';
 import { Light } from './reliquary-light.js';
 import { figures, FOV, names, Walk } from './reliquary-walk.js';
+import { inscription } from './reliquary-words.js';
 
 const { sin, cos, min } = Math;
 
@@ -70,7 +71,7 @@ export const reliquary = gradual(function* (models, seed) {
   yield;
   const order = Math.floor(4 * ((0.35 * w.design[3] + rng() + 4) % 1));
   const walk = new Walk(w, cloud, { rng, calm, order, materials: materials.length });
-  const omen = omens(w, { rest: 30, first: 12, rise: 1.6, hold: 9, fall: 1, ready: () => walk.free });
+  const omen = omens(w, { rest: 30, first: 12, rise: 1.6, hold: 9, fall: 1, ready: () => walk.free && !walk.writing });
   const hall = yield* Hall.build(w, models.nets['nave-glass'], rng, order);
   yield;
   const tints = Object.fromEntries(
@@ -90,8 +91,17 @@ export const reliquary = gradual(function* (models, seed) {
   }));
   yield;
 
+  const title = inscription(w, {
+    tints,
+    sizeAt: light.cam.sizeAt,
+    ready: () => walk.room,
+    swarm: models.nets['reliquary-swarm'],
+  });
   let stirred = false;
   w.simulations.push((dt) => {
+    // The figure holds for a title, and is raised to leave it room.
+    walk.writing = title.due || w.uniforms.wordsTake.value.z > 0;
+    walk.rows = title.box.z;
     walk.step(dt, omen.value);
     // Each time the stone breaks up and streams away, the church feels it: hardest at the great moment.
     if (walk.moving && !stirred) hall.blow(walk.turnWay * (walk.to === 2 ? 1 : 0.7) * (calm ? 0.4 : 1));
@@ -163,13 +173,17 @@ export const reliquary = gradual(function* (models, seed) {
     cloud.step(renderer, [walk.from, walk.to]);
     hall.paint(renderer);
   };
-  w.prepass = (renderer, width, height) => light.draw(renderer, width, height);
+  w.prepass = (renderer, width, height) => {
+    title.fly(renderer);
+    light.draw(renderer, width, height);
+  };
   w.hero = () => ({ at: [0, 0, 0], radius: 1.5, turn: 0 });
   const { dispose } = w;
   w.dispose = () => {
     cloud.dispose();
     light.dispose();
     hall.dispose();
+    title.dispose();
     dispose?.call(w);
   };
   return w;

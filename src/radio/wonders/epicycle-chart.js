@@ -2,6 +2,8 @@ import * as T from 'three';
 import { stageGLSL, scatter, sheet } from '../stage.js';
 import { noCull, shader } from '../../world.js';
 import { metalGLSL, sheetHalf } from './epicycle-parts.js';
+import { uniform } from '../../world.js';
+import { dialGLSL, cartoucheGLSL } from './epicycle-words.js';
 
 // The plate the machine stands on: midnight lacquer with gold dust in it, an
 // engraved chart of the sky, a graduated brass ring with a window for each of the
@@ -141,9 +143,10 @@ const chart = /* glsl */ `
       gold+=.3*inlay(t.x*r*tau,.0014,aa)*step(2.47,r)*step(r,2.56+.08*step(mod(t.y,4.),.5));
       c*=1.-.6*bell((r-${(rim + 0.2).toFixed(2)})*9.);
     }
+    float free=named<=0.||wordsTake.z<=0.?1.:sat((plated(p,runOut())-.012)/aa+.5);
     vec4 leafTone=fieldAt(neuralB,field2,8,p*3.+salt);
     float lit=.2+.5*sat(dot(reflect(-v,vec3(0.,0.,1.)),vec3(-.4,.7,.5)))+.35*leafTone.x*.5;
-    c=mix(c,brass*(lit+.9*far.g),sat(gold)*(.5+.3*light(r)));
+    c=mix(c,brass*(lit+.9*far.g),sat(gold)*(.5+.3*light(r))*free);
     // The wet line lights up the lacquer around it.
     vec3 hue=mix(ramp(.45+.4*sin(.3*swift+2.*a),0.),vec3(1.,.7,.35),.25);
     c+=hue*(.10*soft.g+.16*far.g)*(1.-.45*inked.z)*(.7+.6*punch.x);
@@ -182,6 +185,7 @@ const chart = /* glsl */ `
         c=mix(c,paint,cover);
       }
     }
+    engrave(c,gold,p,aa,v,at);
     if(r>1.9&&r<2.3){
       float cover;
       vec3 b=bezel(p,r,a,v,aa,cover);
@@ -204,11 +208,11 @@ export function plate(w, { order, place, fade, loose, ...own }) {
       at=vec3(place.xy+p*place.z,place.w);
       gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
     }`;
-  const u = { ...w.uniforms, place, fade, loose, ...own };
+  const u = { ...w.uniforms, place, fade, loose, named: uniform(0), ...own };
   const m = shader(
     u,
     vert,
-    stageGLSL + metalGLSL + 'float light(float r){return lightLevel.y*exp(-r*.4);}' + chart,
+    stageGLSL + metalGLSL + dialGLSL + 'float light(float r){return lightLevel.y*exp(-r*.4);}' + chart,
     {
       transparent: true,
       depthFunc: T.AlwaysDepth,
@@ -224,11 +228,14 @@ export function plate(w, { order, place, fade, loose, ...own }) {
 // from the scene's generators, so every visit has a sky of its own.
 export function heavens(w, { order, place, fade }) {
   const spot = /* glsl */ `
-    uniform vec4 place,inked;
+    uniform vec4 place,inked,wordsTake;
+    ${cartoucheGLSL}
     uniform float fade;
     uniform sampler2D poured;
     // The picture covers the stars it lies on.
     float bare(vec2 p){
+      float shown=smoothstep(0.,.3,wordsTake.x)*(1.-smoothstep(.55,1.,wordsTake.y))*step(.001,wordsTake.z);
+      if(plated(p,shown)<.03)return 0.;
       vec2 uv=p/vec2(${(2 * sheetHalf[0]).toFixed(3)},${(2 * sheetHalf[1]).toFixed(3)})+.5;
       if(max(abs(uv.x-.5),abs(uv.y-.5))>.5)return 1.;
       return 1.-inked.z*smoothstep(.3,.7,abs(textureLod(poured,uv,0.).r));
@@ -268,7 +275,7 @@ export function heavens(w, { order, place, fade }) {
     vec2 a=star(idx);
     float bright=sq(fract(id*.61803));
     p=vec3(place.xy+a*place.z,place.w+.002*place.z);
-    if(abs(length(a)-${rim}-.1)<.14)p.x=1e3;
+    if(abs(length(a)-${rim}-.1)<.14||bare(a)<=0.&&plated(a,1.)<.05)p.x=1e3;
     size=(.018+.036*bright)*place.z*(1.+.9*max(0.,pluck[idx%12]));
     paint=mix(vec3(1.,.74,.4),vec3(.7,.85,1.),step(.6,fract(id*.377)))*(.35+.6*bright+1.*lightBand(idx));
     alpha=.8*fade*bare(a);

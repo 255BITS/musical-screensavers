@@ -2,6 +2,7 @@ import * as T from 'three';
 import { batch, scatter, sheet } from './stage.js';
 import { normals } from './ocean.js';
 import { land } from './pond-tale.js';
+import { writtenGLSL } from './pond-words.js';
 
 const { half, lip, rise, step } = land;
 const f = (x) => x.toFixed(3);
@@ -88,7 +89,7 @@ export function water(w) {
   // The bed, the depth and the banks. The fish are drawn over it.
   batch(w, geometry, 1, '', {
     order: -50,
-    fragmentCode: waves,
+    fragmentCode: waves + writtenGLSL,
     material: { depthWrite: false },
     fragment: /* glsl */ `
     vec2 p=at.xy,h=home(p),q=track(p);
@@ -119,11 +120,18 @@ export function water(w) {
         vec4 drift=fieldAt(neuralA,field3,8,q*.42+.06*swift);
         float t=.14*swift;
         // Caustics lie still in the pond and are drawn out by the stream.
-        float net=0.;
+        float net=0.,drawn=0.;
+        vec4 say=wordsTake.z>0.?writing(p):vec4(0.,0.,1.,0.);
         if(fast<1.){
           vec2 a=q*.95+.22*drift.xy;
           float g1=fbm(a+vec2(t,-.6*t)),g2=fbm(a.yx*1.17-vec2(.7*t,t)+.2*drift.zw);
-          net=(bell((19.+5.*punch.z)*(g1-.49))*.62+bell(24.*(g2-.49+.03*inflect.x))*.5)*(1.-fast);
+          // Near a title the threads of both nets are drawn in: they run along a
+          // letter, leave it, and come back to the next.
+          g1=mix(g1,.49+.55*(g1-.49)-.34*say.z,say.y);
+          g2=mix(g2,.49-.03*inflect.x+.55*(g2-.49)+.3*(say.z-.03),say.y);
+          float fine=1.+2.2*say.y;
+          net=(bell((19.+5.*punch.z)*fine*(g1-.49))*.62+bell(24.*fine*(g2-.49+.03*inflect.x))*.5)*(1.-fast);
+          drawn=net*say.y;
         }
         if(fast>0.){
           float go=1.9*clock;
@@ -145,6 +153,7 @@ export function water(w) {
         // The sign shines into the water around it.
         float r=length(h);
         c+=mark.y*(1.-hour*.7)*vec3(.5,.62,.42)*.3*exp(-2.2*max(0.,r-R))*step(p.y,LIP);
+        if(wordsTake.z>0.)c=written(c,say,drawn,q,sun,hour);
       }
       if(s<.06){
         // Moss, worn to gravel at the water.

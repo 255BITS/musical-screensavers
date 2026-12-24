@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { random } from '../../random.js';
+import { fittings } from '../freighter-words.js';
 
 // The ship, about ten units from the bow to the nozzles, which is +x to -x. Nothing on
 // it matches: the cabin sits to port, one engine came off another ship, a radiator is
@@ -14,6 +15,9 @@ export const stuff = {
   lamp: 6,
   fin: 7,
   bare: 8,
+  board: 9,
+  rig: 10,
+  glow: 11,
 };
 
 const place = new T.Matrix4(),
@@ -354,9 +358,9 @@ export function* hull(seed) {
     for (const h of [-0.32, 0.26])
       y.tube([x, h, -0.92], [x, h + 0.05, -0.92], 0.325, 0.325, works, { sides: 18 });
   }
-  y.tube([-2.95, -0.55, -1.5], [-1.9, -0.55, -1.5], 0.27, 0.27, bare, { sides: 16 });
-  y.ball([-2.95, -0.55, -1.5], 0.27, bare);
-  y.ball([-1.9, -0.55, -1.5], 0.27, bare);
+  y.tube([-2.95, -1.4, -1.34], [-1.9, -1.4, -1.34], 0.27, 0.27, bare, { sides: 16 });
+  y.ball([-2.95, -1.4, -1.34], 0.27, bare);
+  y.ball([-1.9, -1.4, -1.34], 0.27, bare);
   y.pipe(
     [
       [-2.4, -0.3, -1.4],
@@ -474,6 +478,9 @@ export function* hull(seed) {
       { turn: [q, 0, 0], edge: 0.006 },
     );
   }
+
+  yield;
+  fittings(y, stuff);
 
   yield;
   // Masts and a dish.

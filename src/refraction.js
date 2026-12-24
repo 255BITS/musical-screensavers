@@ -1,6 +1,7 @@
 // Two compact lenses over the artwork. Deliberately accept only this
 // shape from a paired host. A missed closing packet cannot leave the
-// picture bent. The view never receives a player state or a song name.
+// picture bent. The view never receives a player state or a song name; the
+// drawn shape of a title comes separately (radio/words.js).
 export function refraction() {
   const sample = new Float32Array(16);
   let received = -Infinity,

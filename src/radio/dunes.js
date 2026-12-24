@@ -3,7 +3,7 @@ import { Parts, brass, lit, RIGHT } from '../craft.js';
 import { gradual } from '../gradual.js';
 import { uniform } from '../world.js';
 import { mix, smooth, TAU } from '../random.js';
-import { studio, backdrop, scatter, sheet, batch, linePerch } from './stage.js';
+import { studio, backdrop, scatter, sheet, batch } from './stage.js';
 import { omens } from './dream.js';
 import { caravan, altitude } from './encounters.js';
 import { camel } from './camel.js';
@@ -234,9 +234,6 @@ export const dunes = gradual(function* (models, seed) {
       w.camera.updateMatrixWorld();
     }
   });
-  // The title lies back on the slope of the nearest dune.
-  const slope = linePerch([-6.4, 2.5, -3.6], [6.4, 2.85, -3.8], [0, 1.4, -4.9]);
-  w.perch = (k) => (u.scene.value.x + loft.on + ride.on > 0.02 ? null : slope(k));
   // The nearest balloon.
   w.hero = () => ({
     at: [fleet[0].elements[12], fleet[0].elements[13] + 0.1, fleet[0].elements[14]],

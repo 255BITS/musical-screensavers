@@ -1,9 +1,8 @@
-// Draw a song title out of the scene it appears in. A cast (casts/*.js)
-// names a typeface and two small shaders: what the strokes are made of, and
-// what the loose particles do. The strokes take their colour and texture
-// from that scene's own ParticleGAN (graft.js), painted live on the GPU.
+// Draw a song title beside the icon, in the typeface of the scene and in ink
+// that takes its colours and grain from that scene's own ParticleGAN (graft.js),
+// painted live on the GPU.
 import { face } from './archive.js';
-import { compose, em as texels, grains, spell } from './field.js';
+import { compose, em as texels, spell } from './field.js';
 import { across, along, context, graft, strands, weave } from './graft.js';
 import * as glsl from './glsl.js';
 import { casts, defaults } from './casts.js';
@@ -14,7 +13,13 @@ const smooth = (x) => unit(x) ** 2 * (3 - 2 * unit(x));
 const cells = 8,
   tall = 5;
 
-export const castFor = (name) => ({ ...defaults, ...casts[name] });
+// The strip borrows only the lettering of a scene: its typeface and spacing. The
+// ink is the same quiet strand everywhere, in the colours of that scene.
+// A set can ask for a plainer face than the strip (`set`).
+export function castFor(name, inSet = false) {
+  const { face, set, upper, tracking, size } = { ...defaults, ...casts[name] };
+  return { ...defaults, face: (inSet && set) || face, upper, tracking, size };
+}
 
 function start(gl, vertex, fragment) {
   const id = gl.createProgram();
@@ -145,15 +150,12 @@ export function castPen(canvas) {
     }
     const cast = castFor(name);
     const letters = start(gl, glsl.letterVertex(cast), glsl.letterFragment(cast));
-    const motes = cast.motes ? start(gl, glsl.moteVertex(cast), glsl.moteFragment(cast)) : null;
     letters.name = name + ' letters';
-    if (motes) motes.name = name + ' motes';
     const sheet = texture(gl, gl.LINEAR);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, strands * across, along);
-    v = { name, cast, letters, motes, sheet };
+    v = { name, cast, letters, sheet };
     v.destroy = () => {
       letters.destroy();
-      motes?.destroy();
       gl.deleteTexture(sheet);
       for (const id of [v.patterns, v.codes]) if (id) gl.deleteTexture(id);
     };
@@ -237,22 +239,18 @@ export function castPen(canvas) {
   }
 
   // The words of one page in the typeface of one scene.
-  function layout(name, rows) {
+  function layout(name, rows, inSet = false) {
     // Some display faces have no ellipsis of their own.
     rows = rows.map((row) => row.replaceAll('…', '...'));
-    const key = name + '\n' + rows.join('\n');
+    const key = name + (inSet ? '+\n' : '\n') + rows.join('\n');
     let page = pages.get(key);
     if (!page) {
-      const cast = castFor(name);
+      const cast = castFor(name, inSet);
       page = { cast, rows: cast.upper ? rows.map((r) => r.toUpperCase()) : rows, align: cast.align, key };
       pages.set(key, page);
-      if (pages.size > 6) {
+      if (pages.size > 8) {
         const [old, gone] = pages.entries().next().value;
         for (const id of [gone.ink, gone.marksTexture]) if (id) gl.deleteTexture(id);
-        if (gone.vao) {
-          gl.deleteVertexArray(gone.vao);
-          gl.deleteBuffer(gone.grains);
-        }
         pages.delete(old);
       }
     }
@@ -276,13 +274,13 @@ export function castPen(canvas) {
     const page = layout(name, rows);
     if (!page || linked(painter) === undefined || linked(crisp) === undefined) return null;
     if (!compose(page, plates, deadline)) return null;
-    const states = [v.letters, v.motes].filter(Boolean).map(linked);
+    const states = [linked(v.letters)];
     if (states.includes(undefined)) return null;
     if (states.includes(false)) {
-      // A driver that rejects one cast still gets a title.
-      if (v.cast.plain) failed = true;
+      // The older pen on a 2D canvas takes over.
       v.destroy();
-      casts[name] = { face: v.cast.face, plain: true };
+      casts[name] = { face: v.cast.face };
+      failed = true;
       voices.delete(name);
       return null;
     }
@@ -305,18 +303,6 @@ export function castPen(canvas) {
     if (!page.marksTexture) {
       page.marksTexture = texture(gl, gl.NEAREST);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, page.marks.length, 3, 0, gl.RGBA, gl.FLOAT, table);
-      if (v.cast.motes) {
-        page.vao = gl.createVertexArray();
-        page.grains = gl.createBuffer();
-        gl.bindVertexArray(page.vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, page.grains);
-        gl.bufferData(gl.ARRAY_BUFFER, grains(page, v.cast.motes), gl.STATIC_DRAW);
-        for (let i = 0; i < 2; i++) {
-          gl.enableVertexAttribArray(i);
-          gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, 16 * i);
-        }
-        gl.bindVertexArray(null);
-      }
     }
     return page;
   }
@@ -335,6 +321,7 @@ export function castPen(canvas) {
     gl.uniform3f(u('uLight'), ...[0, 1, 2].map((i) => 0.5 + 0.5 * colours[i]));
     gl.uniform3f(u('uBed'), ...[3, 4, 5].map((i) => 0.5 + 0.5 * colours[i]));
     gl.uniform2fv(u('uLamp'), spot.lamp);
+    gl.uniform1f(u('uPaper'), spot.paper ?? 0);
     gl.uniform4fv(u('uVoice[0]'), music.voice);
     gl.uniform4fv(u('uPath[0]'), spot.path);
     gl.uniform4fv(u('uGate'), side);
@@ -364,17 +351,14 @@ export function castPen(canvas) {
       gl.uniform1f(v.letters.at('uPass'), pass);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6 * cells * tall, page.marks.length);
     }
-    if (v.motes && !take.reduced) {
-      uniforms(v.motes, v, page, spot, take, music, side);
-      gl.bindVertexArray(page.vao);
-      gl.drawArrays(gl.POINTS, 0, v.cast.motes);
-    }
     gl.bindVertexArray(null);
     visible = true;
   }
 
   return {
     prepare,
+    layout,
+    compose: (page, deadline) => compose(page, plates, deadline),
     castFor,
     resize(size) {
       stage = size;
@@ -425,8 +409,7 @@ export function castPen(canvas) {
   };
 }
 
-// The title lies on a straight, slightly arched line unless the scene offers
-// a perch: 17 points of a real edge in the picture with their up vectors.
+// The line that the letters stand on: 33 points with their up vectors.
 export function freePath(spot, width, out) {
   for (let i = 0; i <= 32; i++) {
     const u = i / 16 - 1,
@@ -439,34 +422,4 @@ export function freePath(spot, width, out) {
   return out;
 }
 
-// Lay `width` ems along the perch without distorting the letters. Lengths
-// are counted in local letter heights, so perspective is respected.
-export function perchPath(perch, width, size, stage, align, out) {
-  const n = perch.length / 4;
-  const at = [0];
-  const point = (i) => [
-    perch[4 * i] * stage.width,
-    perch[4 * i + 1] * stage.height,
-    perch[4 * i + 2] * stage.width,
-    perch[4 * i + 3] * stage.height,
-  ];
-  for (let i = 1; i < n; i++) {
-    const a = point(i - 1),
-      b = point(i);
-    const height = Math.max(1, (Math.hypot(a[2], a[3]) + Math.hypot(b[2], b[3])) / 2);
-    at.push(at[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]) / height);
-  }
-  const room = at[n - 1];
-  const scale = Math.min(size, (0.96 * room) / width);
-  const from = (room - width * scale) * align;
-  for (let k = 0, i = 0; k <= 32; k++) {
-    const t = from + (width * scale * k) / 32;
-    while (i < n - 2 && at[i + 1] < t) i++;
-    const q = unit((t - at[i]) / Math.max(1e-5, at[i + 1] - at[i]));
-    const a = point(i),
-      b = point(i + 1);
-    for (let j = 0; j < 4; j++) out[4 * k + j] = mix(a[j], b[j], q) * (j > 1 ? scale : 1);
-  }
-  return scale;
-}
 export { smooth };

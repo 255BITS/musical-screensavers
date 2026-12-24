@@ -8,6 +8,7 @@ import { Tale, land, misc } from './pond-tale.js';
 import { water, stones, lilies, petals, spray } from './pond-water.js';
 import { skeleton, koiAndDragon, regalia, small } from './pond-skin.js';
 import { carveHead } from './pond-head.js';
+import { bed } from './pond-words.js';
 
 // Two koi, one white and one black. See pond-tale.js for what becomes of them.
 export const koi = gradual(function* (models, seed) {
@@ -30,6 +31,7 @@ export const koi = gradual(function* (models, seed) {
   const spine = skeleton(w);
   yield;
   carveHead(w);
+  const writing = bed(w, tale);
   water(w);
   yield;
   stones(w);
@@ -84,6 +86,7 @@ export const koi = gradual(function* (models, seed) {
       high = at(misc.high),
       tilt = at(misc.tilt);
     w.view([x, y - high * Math.sin(tilt), z + high * Math.cos(tilt)], [x, y, z], 42, 1.62);
+    writing();
   });
   w.hero = () =>
     tale.sign > 0.5 && tale.act === 'wheel'

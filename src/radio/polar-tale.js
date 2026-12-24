@@ -70,11 +70,16 @@ export class FoxFires {
     const k = -Math.expm1(-rate * dt);
     for (const key in want) fox.pose[key] += (want[key] - fox.pose[key]) * k;
   }
-  step(dt, { beat, hit, low }, calling) {
+  step(dt, { beat, hit, low, linger }, calling) {
     const { now, last, small, big, still } = this;
     Object.assign(last, now);
     this.time += dt;
     this.age += dt;
+    // Someone is reading the sky: stay at what comes before the great one.
+    const chase = calling && this.round === 0 ? 5 : 11;
+    const running = this.act === 'run' && this.age > chase,
+      sitting = this.act === 'sit' && !calling && this.age > 3;
+    if (linger && (running || sitting)) this.age -= dt;
     this.leaped += dt;
     const { act, age } = this;
     this.struck = max(this.struck * Math.exp(-4 * dt), beat ? 1 : 0, 0.7 * hit);

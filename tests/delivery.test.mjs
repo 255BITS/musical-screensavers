@@ -18,7 +18,7 @@ test('the same arrangement cannot cross a split with a different clock or meter'
       ['train', 240],
       ['valid', 48],
       ['holdout', 48],
-    ]
+    ],
   );
   assert.equal(new Set(plan.flatMap(([, , pieces]) => pieces)).size, 336);
   for (const [, , pieces] of plan) {
@@ -35,7 +35,7 @@ test('the same arrangement cannot cross a split with a different clock or meter'
         ['train', 73000, 240],
         ['valid', 74000, 48],
       ]),
-    /Repeated piece 74018 in valid/
+    /Repeated piece 74018 in valid/,
   );
 });
 
@@ -94,7 +94,15 @@ test('one release build writes a small installed edition and a standalone one', 
   assert.deepEqual(names, ['index.html', 'standalone.html', weights]);
   assert.equal(weights, 'weights-' + sha(text[weights]).toString('hex').slice(0, 16) + '.json');
   assert.ok(Buffer.byteLength(text[weights]) <= 32 * 1024 * 1024);
-  assert.deepEqual(Object.keys(JSON.parse(text[weights])), ['models', 'skins', 'marks', 'quills', 'dark', 'gait']);
+  assert.deepEqual(Object.keys(JSON.parse(text[weights])), [
+    'models',
+    'skins',
+    'marks',
+    'quills',
+    'dark',
+    'gait',
+    'hand',
+  ]);
   const index = text['index.html'],
     standalone = text['standalone.html'];
   // The program alone. Weights that slip into it are caught by the payload check below.
@@ -102,7 +110,10 @@ test('one release build writes a small installed edition and a standalone one', 
   assert.ok(index.includes(weights) && !standalone.includes(weights));
   assert.ok(standalone.includes(text[weights]) && !index.includes('"models":'));
   // The program, and not a table of weights that one string holds.
-  const payload = (html) => boot(html).match(/"[^"\\]{100000,}"/g).filter((s) => !text[weights].includes(s));
+  const payload = (html) =>
+    boot(html)
+      .match(/"[^"\\]{100000,}"/g)
+      .filter((s) => !text[weights].includes(s));
   assert.equal(payload(index).length, 1);
   assert.deepEqual(payload(index), payload(standalone));
   for (const html of [index, standalone]) {

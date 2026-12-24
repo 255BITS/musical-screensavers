@@ -10,6 +10,7 @@ import { boughs, solsticeLife } from './solstice-life.js';
 import { beatRows } from '../fliers-gl.js';
 import { hues, yearGLSL } from './solstice-year.js';
 import { gradual } from '../../gradual.js';
+import { solsticeTitle, solsticeWords } from './solstice-words.js';
 
 // One tree, two years. Above the shore of a lake it is winter. The reflection
 // has every branch in the same place, half a year away. What falls into the
@@ -188,7 +189,9 @@ export const solstice = gradual(function* (models, seed) {
     rng,
     Array.from({ length: 9 }, () => w.sample(2)),
   );
-  const omen = omens(w, { rest: 40, first: 20, rise: 1, hold: 11, fall: 1.5 });
+  // The world does not turn over under a title.
+  const unwritten = () => !(w.inscription?.live || w.inscription?.due);
+  const omen = omens(w, { rest: 40, first: 20, rise: 1, hold: 11, fall: 1.5, ready: unwritten });
   Object.assign(u, {
     hues: uniform(hues()),
     turning: uniform([new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 2, 0, 0)]),
@@ -207,6 +210,7 @@ export const solstice = gradual(function* (models, seed) {
     rng,
     Array.from({ length: 16 }, () => w.sample(0)),
   );
+  solsticeTitle(w, x);
   const life = solsticeLife(w, tree, models, seed);
   yield;
 
@@ -215,6 +219,7 @@ export const solstice = gradual(function* (models, seed) {
     /* glsl */ `
     vec3 sq3(vec3 v){return v*v;}
     ${world}
+    ${solsticeWords}
     vec3 sky(vec3 ray,vec2 xy){
       vec2 q=xy*turn(stage.z)/stage.y;
       float px=.75*fwidth(xy.y)/stage.y;
@@ -275,6 +280,7 @@ export const solstice = gradual(function* (models, seed) {
         c+=wet*of(LOW,side,m)*max(0.,shine)*(.2+.2*glintHit.x);
         c+=wet*path*of(DISC,side,m)*(.3+.4*lightLevel.z)*(1.-.75*oneTree(at,side).a);
       }
+      c=wordsOn(c,at,side,arrived(at,side),px);
       // The shore line itself: a hair of light.
       vec3 rim=.5*(of(LOW,0,arrived(q,0))+of(LOW,1,arrived(q,1)));
       c=mix(c,rim,.5*bell(q.y/(px*1.4+.0012)));
@@ -410,20 +416,6 @@ export const solstice = gradual(function* (models, seed) {
       radius: 0.132 * m * zoom,
       turn: roll,
     };
-  };
-  // A title stands on the shore line, on the wider side of the tree.
-  const foot = new T.Vector3(),
-    head = new T.Vector3();
-  w.perch = (k) => {
-    const { y: zoom, z: roll } = u.stage.value;
-    const sign = Math.cos(roll) >= 0 ? 1 : -1;
-    const c = sign * Math.cos(roll),
-      s = sign * Math.sin(roll);
-    const trunk = sign * x * zoom,
-      edge = w.camera.aspect - 0.1;
-    const along = trunk > 0 ? mix(-edge, trunk - 0.17, k) : mix(trunk + 0.17, edge, k);
-    foot.set(along * c, along * s, 0);
-    return [foot, head.set(foot.x - 0.27 * s, foot.y + 0.27 * c, 0)];
   };
   const { dispose } = w;
   w.dispose = () => {
