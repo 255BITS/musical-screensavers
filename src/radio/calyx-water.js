@@ -14,9 +14,9 @@ const leaves = 58,
 const air = /* glsl */ `
   vec3 dusk(vec3 ray){
     float up=max(ray.y,0.);
-    vec3 low=mix(vec3(.13,.11,.2),dye[1]*.36,.5);
-    vec3 c=mix(low,mix(vec3(.05,.065,.16),dye[0]*.22,.4),smoothstep(0.,.24,up));
-    return mix(c,vec3(.012,.018,.06),smoothstep(.16,.8,up));
+    vec3 low=mix(vec3(.05,.03,.1),dye[1]*.3,.5);
+    vec3 c=mix(low,mix(vec3(.016,.012,.07),dye[0]*.2,.4),smoothstep(0.,.24,up));
+    return mix(c,vec3(.004,.005,.024),smoothstep(.16,.8,up));
   }
   vec3 mist(vec3 c,vec3 p){
     float far=length(p-cameraPosition);
@@ -41,8 +41,8 @@ export function evening(w) {
       c+=vec3(.8,.88,1.)*smoothstep(.84,1.,h)*exp(-dot(f,f)*170.)*(.8+.3*sin(clock*1.3+60.*h))*smoothstep(.1,.3,up);
       float d=length(ray-moonAt);
       float marks=fbm((ray-moonAt).xy*46.+(ray-moonAt).zy*20.);
-      c+=vec3(.5,.55,.8)*(.34*exp(-d*7.)+.1*exp(-d*2.2));
-      c=mix(c,vec3(1.02,.98,.88)*(.45+.95*marks),smoothstep(.062,.058,d));
+      c+=vec3(.8,.2,.16)*(.34*exp(-d*7.)+.1*exp(-d*2.2));
+      c=mix(c,vec3(1.05,.5,.3)*(.3+.95*marks),smoothstep(.062,.058,d));
       // Cloud in thin bars.
       vec4 warp=fieldAt(neuralB,field3,8,vec2(az*2.,up*7.));
       float bar=fbm(vec2(az*3.+.01*clock,up*17.)+.35*warp.xy);
@@ -177,11 +177,11 @@ export function pads(w) {
       float vein=smoothstep(.5-.03/max(.12,t),.5,one)*(1.-.55*t);
       vein=max(vein,smoothstep(.47,.5,two)*smoothstep(.42,.55,t)*.75);
       float net=noise(vec2(a*21.,t*17.));
-      vec3 c=mix(vec3(.02,.09,.06),vec3(.1,.24,.07),paint.y);
-      c=mix(c,vec3(.24,.07,.09),smoothstep(.72,1.,paint.y)*(.35+.65*t));
+      vec3 c=mix(vec3(.01,.03,.035),vec3(.03,.09,.06),paint.y);
+      c=mix(c,vec3(.2,.02,.07),smoothstep(.72,1.,paint.y)*(.35+.65*t));
       c*=.62+.6*fbm(vec2(a*2.,t*3.)+paint.z*9.)+.25*net;
-      c=mix(c,vec3(.36,.42,.16),.5*vein);
-      c=mix(c,mix(vec3(.4,.2,.12),vec3(.4,.42,.18),paint.y),smoothstep(.94,.985,t)*.75);
+      c=mix(c,vec3(.12,.2,.16),.5*vein);
+      c=mix(c,mix(vec3(.3,.08,.1),vec3(.14,.26,.2),paint.y),smoothstep(.94,.985,t)*.75);
       // Bitten here and there.
       vec2 bite=vec2(cos(a),sin(a))*t*4.+paint.yz*20.;
       if(noise(bite*1.6)>.93&&t>.4)discard;

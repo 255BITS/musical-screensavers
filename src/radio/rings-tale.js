@@ -44,11 +44,16 @@ export function film(w, omen, arm, still) {
   let k = 0,
     from = 'wide',
     since = 0,
-    bed = 0;
+    bed = 0,
+    back = 0,
+    pull = 0;
   w.simulations.push((dt) => {
     const { punch } = w.meter.response;
     const hit = 0.6 * punch[0] + 0.4 * punch[3];
     since += dt;
+    // It steps back for a great moment, and comes near again in its own time.
+    pull += (w.uniforms.cue.value.x - pull) * -Math.expm1(-dt * 2.6);
+    back += (pull - back) * -Math.expm1(-dt * (pull > back ? 2.6 : 0.9));
     const stay = lengths[order[k]] * (still ? 1.6 : 1);
     if (omen.value.y < 0 && (since > stay + 3 || (since > stay && hit - bed > 0.12))) {
       from = order[k];
@@ -81,7 +86,7 @@ export function film(w, omen, arm, still) {
     a.map((v, i) => (i === 2 ? Math.exp(mix(Math.log(v), Math.log(b[i]), q)) : mix(v, b[i], q)));
   return () => {
     const t = w.time;
-    const go = ease(clamp(since / (still ? 6 : 4.2)));
+    const go = ease(clamp(since / (still ? 7 : 6)));
     let s = blend(shots[from](), shots[order[k]](), go);
     const T = omen.value.y;
     if (T >= 0) {
@@ -91,7 +96,7 @@ export function film(w, omen, arm, still) {
       s = blend(s, shots[order[k]](), ease(clamp((T - 20.6) / 4.4)));
     }
     // To see the disc draw together it stands back and looks down on it.
-    s = blend(s, seen, ease(clamp(w.uniforms.cue.value.x * 1.1)));
+    s = blend(s, seen, ease(clamp(back * 1.15)));
     const calm = still ? 0.3 : 1;
     const az = s[0] + calm * (0.09 * Math.sin(0.13 * t + design[4]) + 0.05 * design[5]);
     const el = s[1] + calm * 0.03 * Math.sin(0.17 * t + 2 * design[6]);

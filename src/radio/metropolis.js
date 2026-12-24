@@ -21,7 +21,7 @@ const owl = 0,
   horses = 3,
   serpent = 4;
 const harbor = 21.5,
-  ride = 14;
+  ride = 15.5;
 const { sin, exp, PI } = Math;
 const ease = (x) => x * x * x * (x * (6 * x - 15) + 10);
 
@@ -142,7 +142,7 @@ class Stage {
     // The dark stays until the returning light has covered it.
     if (this.wave > 1.7 && this.wave - dt <= 1.7) this.dark = 0;
     else if (this.wave > 1.7) this.dark += clamp(goal - this.dark, -0.9 * dt, 0.6 * dt);
-    this.rush += dt * (this.wave < 8 ? 3.5 * this.blow * Math.exp(-0.7 * this.wave) * (f.calm ? 0.3 : 1) : 0);
+    this.rush += dt * (this.wave < 8 ? 3.5 * smooth(0, 0.5, this.wave) * this.blow * Math.exp(-0.7 * this.wave) * (f.calm ? 0.3 : 1) : 0);
   }
   release(blow, again, grand) {
     this.wave = 0;
@@ -180,7 +180,7 @@ class Stage {
       this.look[3] = wide * (rng() - 0.62) * 3;
     }
     this.wink = Math.max(0, this.wink - dt * 3.4);
-    const swift = -Math.expm1(-dt * 11);
+    const swift = -Math.expm1(-dt * 5);
     this.look[0] += (this.look[2] - this.look[0]) * swift;
     this.look[1] += (this.look[3] - this.look[1]) * swift;
     this.pupil += (2.4 + 2.5 * punch[0] - this.pupil) * -Math.expm1(-dt * 9);
@@ -203,7 +203,7 @@ class Stage {
       awake *= Math.abs(2 * clamp(since / 1.4) - 1);
       if (since > 0.7 && since < 13) kind = owl;
     }
-    const nod = 0.05 * sin(0.7 * t) + 0.42 * this.side * bump((age - 9.2) / 3.2) * (kind < whale);
+    const nod = 0.05 * sin(0.7 * t) + 0.14 * this.side * bump((age - 9.2) / 3.2) * (kind < whale);
     u.mien.value.set(kind, lid, lid, nod * (1 - bird));
     u.gaze.value.set(
       mix(this.last[0], this.look[0], fraction),
@@ -214,7 +214,7 @@ class Stage {
     if (kind >= whale) u.gaze.value.x = clamp((age - 1.5) / (harbor - 2), 0, 0.999);
     u.speak.value = w.movement.response.punch[1];
     u.squint.value = act.town ? 0 : 3.2 * smooth(0.8, 3, age);
-    u.inTown.value = act.town ? 0 : smooth(2, 6.5, age);
+    u.inTown.value = act.town ? 0 : smooth(2.5, 8, age);
 
     u.flight.value.set(bird, bird * (9 + 3.5 * bump((since - 2) / 9)), 2.5 * Math.max(0, since), 0);
     const eye = [0, 0, 0],
@@ -242,24 +242,24 @@ class Stage {
       murk = this.first || this.still ? 0 : 1 - smooth(0.2, 2.6, age);
       u.aim.value.set(wander * (1 - bird), 9, 100);
     } else {
-      const go = ease(clamp(age / 6.4));
-      const far = 104 * go + 7.4 * (age - 1 + exp(-age));
-      const up = Math.max(0, age - 9.8);
+      const go = smooth(0, 10, age);
+      const far = 104 * go + 4.6 * (age - 1 + exp(-age));
+      const up = Math.max(0, age - 10.6);
       const z = 104 - far;
       const weave = 0.9 * sin(0.31 * t) * go;
       eye[0] = 6 * sin(0.13 * t + 2 * v[4]) * (1 - go) + weave;
-      eye[1] = mix(9, 3.3 + 0.4 * v[5], smooth(0.35, 0.95, go)) + 4.4 * up * up;
+      eye[1] = mix(9, 3.3 + 0.4 * v[5], smooth(0.35, 0.95, go)) + 3 * up * up;
       eye[2] = z;
       at[0] = 0.3 * eye[0] + 0.6 * sin(0.23 * t + 1) * go;
-      at[1] = mix(13.6, eye[1] + 1.9, go) + 5.5 * up;
+      at[1] = mix(13.6, eye[1] + 1.9, go) + 4 * up;
       at[2] = z - mix(100, 16, go);
       fov = mix(41.5, 60 + 3 * v[7], go);
-      murk = smooth(11.9, ride - 0.2, age);
+      murk = smooth(12.6, ride - 0.2, age);
       u.aim.value.set(6 * sin(0.13 * t + 2 * v[4]), 9, 100);
     }
     u.murk.value = murk;
     const run = this.wave < 1.8 && this.wave >= 0;
-    u.power.value.set(this.dark, run ? 4 + (100 - 35 * u.inTown.value) * this.wave : -1, run ? Math.min(1.3, this.blow) : 0, this.mode);
+    u.power.value.set(this.dark, run ? 62 * this.wave : -1, run ? Math.min(1.3, this.blow) : 0, this.mode);
     u.echo.value = this.echo;
     u.rush.value = this.rush;
     // The central house, one of the two ears, or in the avenue a house ahead.
@@ -291,14 +291,14 @@ function sky(w) {
     ${townGLSL}
     vec3 sky(vec3 ray,vec2 xy){
       float up=ray.y;
-      vec3 low=mix(dye[1],dye[2],.34)*.32*(1.-.45*gloom()),high=mix(dye[1],dye[0],.15)*.026+night;
+      vec3 low=mix(dye[1]*.5,dye[2],.6)*.14*(1.-.45*gloom()),high=mix(dye[1],dye[0],.15)*.008+night*.5;
       vec3 c=mix(low,high,pow(sat(up*1.7+.02),.62));
       vec2 q=ray.xy/max(.12,-ray.z);
       // Long banks of cloud, lit by the town from below.
       float bank=fbm(vec2(q.x*2.2+.012*swift+salt,q.y*8.5));
       float wisp=fbm(vec2(q.x*5.+.02*swift,q.y*22.+salt));
       float cover=smoothstep(.3,.62,bank+.3*wisp-.12);
-      vec3 lit_=mix(dye[2],dye[1],sat(.2+2.2*up))*(.36-.42*sat(up))*(1.-.6*gloom());
+      vec3 lit_=mix(dye[2],dye[1],sat(.2+2.2*up))*(.15-.2*sat(up))*(1.-.6*gloom());
       c=mix(c,max(lit_,vec3(0.))+high,cover*.72*smoothstep(-.02,.1,up));
       vec2 s=q*190.;
       vec2 cell=floor(s);
@@ -311,7 +311,7 @@ function sky(w) {
       float r=length(m);
       if(ray.z<0.){
         float seas=fbm(m*1.7+4.)*.7+.3*fbm(m*5.+9.);
-        vec3 disc=vec3(1.,.93,.8)*(1.05-.62*smoothstep(.42,.66,seas))*(1.-.35*r*r);
+        vec3 disc=vec3(.85,.66,.45)*(1.05-.62*smoothstep(.42,.66,seas))*(1.-.35*r*r);
         c=mix(c,disc*mix(1.,.42,cover),smoothstep(1.02,.985,r));
         c+=mix(vec3(1.,.86,.66),dye[1],.4)*(.2*exp(-1.3*max(0.,r-1.))+.05*exp(-.35*r));
       }
@@ -390,7 +390,7 @@ function cloud(w) {
     vec2 q=st*vec2(1.7,1.);
     float far=fbm(q*1.3+vec2(.1*swift,-2.6*murk)+salt),near=fbm(q*2.9+vec2(-.16*swift,-5.*murk)+far);
     float thick=sat(murk*2.1-1.1+1.15*(far*.6+near*.4)*step(.001,murk));
-    vec3 c=mix(mix(dye[1],dye[2],.3)*.13,mix(dye[2],vec3(1.,.8,.6),.25)*.32,sat(near*1.3-.35*st.y-.2));
+    vec3 c=mix(mix(dye[1],dye[2],.3)*.03,mix(dye[1],dye[2],.8)*.12,sat(near*1.3-.35*st.y-.2));
     gl_FragColor=vec4(c,smoothstep(.0,.8,thick));
   `,
   });

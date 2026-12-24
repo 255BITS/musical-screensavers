@@ -161,9 +161,9 @@ export function polar(s) {
     c.fill();
   };
   const fox = (from, big) => {
-    const coat = big ? light[0] : '#e8762a',
-      far = big ? light[1] : '#a94a16',
-      pale = big ? '#eafff6' : '#fff1df',
+    const coat = big ? light[0] : '#1b1c26',
+      far = big ? light[1] : '#101119',
+      pale = big ? '#eafff6' : '#3a3c49',
       sock = big ? light[1] : '#20141a';
     for (const leg of [2, 4, 3, 5]) {
       outline(from, leg, leg % 2 ? coat : far);
@@ -201,7 +201,7 @@ export function polar(s) {
     const [ex, ey, unit] = spotAt(0.8, 0.022 * size),
       r = unit * size;
     const shut = big ? p.shut > 0.5 : p.lids < 0.5;
-    oval(ex, ey, 0.016 * r, (shut ? 0.003 : 0.014) * r, '#160c12');
+    oval(ex, ey, 0.016 * r, (shut ? 0.003 : 0.014) * r, big ? '#160c12' : '#ff8a1e');
     const [nx, ny] = spotAt(0.975, 0);
     oval(nx, ny, 0.015 * r, 0.013 * r, '#160c12');
   };

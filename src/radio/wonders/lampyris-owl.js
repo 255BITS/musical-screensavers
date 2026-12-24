@@ -201,12 +201,12 @@ export class Owl {
     const slow = still ? 0.25 : 1;
     to(0, since < 1.5 ? 1 : smooth(0, 0.68, wait), wait || since < 1.5 ? 9 : 1.1);
     if (now[0] < 0.001) now[0] = 0;
-    to(1, awake ? (still ? 0.6 : 1) : 0, awake ? 13 * slow : 2.5);
-    to(2, still ? 0 : smooth(0.6, 1, wait), since < 1 ? 16 : 9);
-    to(3, +awake, awake ? 18 * slow : 3);
+    to(1, awake ? (still ? 0.6 : 1) : 0, awake ? 4.5 * slow * smooth(-0.1, 0.4, since) : 2.5);
+    to(2, still ? 0 : smooth(0.6, 1, wait), since < 1 ? 5 : 9);
+    to(3, +awake, awake ? 5 * slow : 3);
     to(4, awake && !still ? 0.9 * smooth(0.5, 2.4, since) : 0, 4);
     now[6] = Math.min(60, 17 * since);
-    now[7] = still ? 0 : Math.exp(-1.3 * since) * smooth(0, 0.08, since) * now[0];
+    now[7] = still ? 0 : Math.exp(-1.3 * since) * smooth(0, 0.45, since) * now[0];
     // One deep beat of the wings carries it up.
     now[8] = still || since > 1.56 || since < 0.35 ? 0 : -0.45 * Math.sin(2.6 * (since - 0.35)) ** 2;
     // The meadow never blinks at full strength around the owl.

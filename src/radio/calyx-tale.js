@@ -3,7 +3,7 @@ import { clamp, mix } from '../random.js';
 // The petals of the lily are hummingbirds asleep, and a light burns in its
 // heart. One petal opens an eye, spreads its two halves for wings and backs out
 // of the flower; the light falls out through the gap. Then the others go. What
-// they were hiding is a nest. They come home in another color, tail first, but
+// they were hiding is a small fierce star. They come home in another color, tail first, but
 // the visitor has taken the seat of the one that is late.
 export const each = 8;
 export const rings = 5;
@@ -12,11 +12,9 @@ export const visitor = flock;
 const order = [0, 3, 6, 1, 4, 7, 2, 5];
 export const OPEN = 0,
   SPREAD = 1,
-  HATCH = 2,
-  ABOVE = 3,
-  SEEN = 4,
-  CLOSE = 5,
-  RARE = 6;
+  ABOVE = 2,
+  CLOSE = 3,
+  RARE = 4;
 
 export class Tale {
   // hero is the seat of the first one to wake.
@@ -33,7 +31,7 @@ export class Tale {
     this.t = Float32Array.from({ length: flock + 1 }, (_, i) => +(i === visitor));
     this.coat = new Float32Array(flock + 1).fill(1);
     this.awake = Array.from(this.t, Boolean);
-    this.now = [0.45, 0, 0, 0, 0, 0, 0];
+    this.now = [0.45, 0, 0, 0, 0];
     this.last = [...this.now];
     this.before = { t: this.t.slice(), coat: this.coat.slice() };
   }
@@ -70,9 +68,7 @@ export class Tale {
         else this.enter('fly');
       }
     } else if (act === 'fly') {
-      if (age > 7 && !rare && now[RARE] < 0.02) this.enter('nest');
-    } else if (act === 'nest') {
-      if (age > 17 && call) {
+      if (age > 7 && !rare && now[RARE] < 0.02) {
         this.enter('turn');
         this.dress++;
         coat.fill(0, 0, flock);
@@ -121,22 +117,15 @@ export class Tale {
       }
     }
     const ease = (i, goal, rate) => (now[i] += (goal - now[i]) * -Math.expm1(-dt * rate * pace));
-    // The birds clear the stage before we go in.
-    const nest = act === 'nest' && age > 2;
     ease(OPEN, 1, 0.8);
-    ease(SPREAD, (act === 'wake' && this.up > 5) || ['fly', 'nest', 'turn'].includes(act) ? 1 : 0, 0.85);
+    ease(SPREAD, (act === 'wake' && this.up > 5) || ['fly', 'turn'].includes(act) ? 1 : 0, 0.85);
     ease(
       ABOVE,
-      ['wake', 'fly', 'turn'].includes(act) || (act === 'nest' && age < 6) || (act === 'home' && this.up > 3)
-        ? 1
-        : 0,
+      ['wake', 'fly', 'turn'].includes(act) || (act === 'home' && this.up > 3) ? 1 : 0,
       0.75,
     );
-    ease(SEEN, nest ? 1 : 0, 0.95);
     ease(CLOSE, act === 'first' || act === 'odd' ? 1 : 0, act === 'first' ? 1 : 0.8);
     now[RARE] = clamp(now[RARE] + (rare ? dt : -dt) / 1.6);
-    if (act === 'nest' && age > 4.4) now[HATCH] = clamp(now[HATCH] + (dt * pace) / 5.2);
-    else if (act === 'bloom') now[HATCH] = this.last[HATCH] = 0;
   }
   read(f) {
     return this.now.map((v, i) => mix(this.last[i], v, f));

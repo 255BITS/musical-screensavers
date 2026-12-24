@@ -54,7 +54,7 @@ function* brassworks(w) {
             n=spun(n,spin.z*a);
           }else if(arm<8){
             // Each arm is hinged at its collar and can stand up. The third stays.
-            if(raise!=0.&&arm!=2&&p.y>1.&&p.x>.3){
+            if(raise!=0.&&gl_InstanceID>0&&arm!=2&&p.y>1.&&p.x>.3){
               vec2 hinge=vec2(.3,1.62-.074*float(arm));
               p.xy=hinge+turn(raise)*(p.xy-hinge);
               n.xy=turn(raise)*n.xy;
@@ -63,6 +63,15 @@ function* brassworks(w) {
             p=spun(p,a);n=spun(n,a);
           }
           vec4 shell=levels[gl_InstanceID];
+          if(arm<8&&position.x>1.2){
+            // An arm that sweeps past the eye is drawn out as thin as a hair,
+            // or its shadow would cross the whole picture like a shutter.
+            vec3 line=vec3(position.x,1.62-.074*float(arm),0.);
+            if(folded>0.)line.xy=vec2(.3,line.y)+turn(raise)*(line.xy-vec2(.3,line.y));
+            line=spun(line,a);
+            float close_=distance(cameraPosition,shell.xyz+line*shell.w)/shell.w;
+            p=mix(line,p,smoothstep(1.,5.,close_));
+          }
           own=p;nor=n;kind=look;up_=folded;
           at=shell.xyz+p*shell.w;
           gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
@@ -173,6 +182,7 @@ function planets(w) {
           int s=gl_InstanceID/8;
           shell_=s;
           vec4 ball=globes[kind];
+          if(s==0&&kind!=8)ball.w*=outer;
           q=position;
           own=ball.xyz+position*ball.w;
           at=levels[s].xyz+own*levels[s].w;
@@ -246,6 +256,7 @@ function planets(w) {
           which=gl_InstanceID%2;
           int s=gl_InstanceID/2;
           vec4 ball=globes[which==0?5:6];
+          if(s==0)ball.w*=outer;
           float tip=.1+.42*sin((which==0?5.:6.)*2.3);
           vec3 p=position*ball.w*(which==0?2.24:1.9);
           p.xy=turn(-tip)*p.xy;
@@ -600,6 +611,7 @@ export const orrery = gradual(function* (models, seed) {
     cue: uniform(new T.Vector4()),
     again: uniform(0),
     raise: uniform(0),
+    outer: uniform(1),
     dusk: uniform(0),
   });
   const omen = omens(w, { rest: 40, first: 24, rise: 2.4, hold: 10.4, fall: 2.6, ready: () => w.time > 3 });

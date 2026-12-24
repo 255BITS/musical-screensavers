@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { catalog, seasonalModels } from '../src/holidays/catalog.js';
-import { emblems, radioModels, fields, responseModels, wonders } from '../src/radio/catalog.js';
+import { emblems, painters, radioModels, fields, responseModels, wonders } from '../src/radio/catalog.js';
 import {
   pens,
   trails,
@@ -19,11 +19,26 @@ import { passageModels } from '../src/transitions/direction.js';
 import { generate } from '../src/particle.js';
 import { packModel } from '../tools/weights.mjs';
 import { unpackModel } from '../src/weights.js';
+import { unpackGlass } from '../src/radio/nave-glass.js';
 
 const ledger = JSON.parse(readFileSync('training/renewal.json'));
 const names = readdirSync('models')
   .filter((f) => f.endsWith('.json'))
-  .map((n) => n.slice(0, -5));
+  .map((n) => n.slice(0, -5))
+  .filter((n) => !painters.includes(n));
+test('painters that run on the graphics card come with their record', () => {
+  for (const name of painters) {
+    const bytes = readFileSync('models/' + name + '.bin'),
+      info = JSON.parse(readFileSync('models/' + name + '.json'));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), info.sha256);
+    assert.equal(info.recipe, 'unified_v21');
+    assert.ok(bytes.length < 1.5e6);
+  }
+  const net = unpackGlass(new Uint8Array(readFileSync('models/nave-glass.bin')));
+  assert.equal(net.count, 1024);
+  assert.equal(net.convs.at(-1).rows, 4);
+  assert.ok(net.kin.every((k) => k < net.count));
+});
 test('all screen generators have matching weights and training records', () => {
   const files = readdirSync('models')
     .filter((f) => f.endsWith('.pgn'))

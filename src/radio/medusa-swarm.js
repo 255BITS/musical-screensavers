@@ -4,7 +4,7 @@ import { uniform } from '../world.js';
 import { clamp, mix, smooth } from '../random.js';
 import { omens } from './dream.js';
 import { horizon } from './foresight.js';
-import { dragon, headSeats, out, wyrm, wyrmGLSL } from './medusa-dragon.js';
+import { dragon, headSeats, kindledGLSL, out, wyrm, wyrmGLSL } from './medusa-dragon.js';
 
 // Hundreds of small jellies drift with the large ones. They gather into one
 // great jellyfish made of jellyfish; from below its bell is a rose window. Then
@@ -17,6 +17,7 @@ const DRIFT = 0,
 
 const placesGLSL = /* glsl */ `
 uniform vec4 act; // from, to, how far, seconds since the last beat
+${kindledGLSL}
 uniform vec4 beast; // drawn in, the pulse of the great bell, turn, growth
 ${wyrmGLSL}
 // flow: where its tentacles are carried. shade: less on the far side.
@@ -46,7 +47,7 @@ Seat flower(float n,Seat s){
   // A shallow bowl that opens towards us.
   vec3 at_=heart+out_*r+ahead*(.075*r*r*(1.-.5*wound)+1.7*burst*u);
   // Rings of light run inwards, faster and faster.
-  float beatIn=fract(3.*wound*wound),ring=bell(6.5*(sqrt(u)-1.+beatIn))*falloff(beatIn)*(1.-step(1.,wound));
+  float beatIn=fract(3.*wound*wound),ring=bell(6.5*(sqrt(u)-1.+beatIn))*smoothstep(0.,.2,beatIn)*falloff(beatIn)*(1.-step(1.,wound))*(1.-burst);
   float petal=mod(n,13.)/13.;
   Seat f;
   f.at=at_;
@@ -84,7 +85,7 @@ Seat great(float n){
     s.up=normalize(out_+vec3(0.,.45,0.));
     s.size=mix(.22,.29,u);
     s.shade=farSide(s.at,out_)*(.45+.75*sq(sat(.5+.5*dot(out_,normalize(vec3(-.42,.82,.4))))));
-    s.glow=.55+1.5*bell(5.*(u-1.25*fract(act.w*.9)))*exp(-1.1*act.w)+.9*lightBand(int(u*12.))*u;
+    s.glow=.55+1.5*bell(5.*(u-1.25*fract(act.w*.9)))*kindled(-1.1)+.9*lightBand(int(u*12.))*u;
     s.tint=mix(dye[0]+.05,dye[1],smoothstep(.0,.75,u));
     s.tint=mix(s.tint,dye[2]*1.3,smoothstep(.86,1.,u));
     return s;
@@ -99,7 +100,7 @@ Seat great(float n){
     s.up=normalize(vec3(.4*sin(lag)*cos(ph),1.,.4*sin(lag)*sin(ph)));
     s.size=mix(.24,.11,k);
     s.shade=farSide(s.at,vec3(cos(ph),0.,sin(ph)));
-    s.glow=.45+1.6*bell(7.*(k-1.3*act.w+.25))+.4*lightBand(int(strand));
+    s.glow=.45+1.6*kindled(-.5)*bell(5.*(k-1.3*act.w+.25))+.4*lightBand(int(strand));
     s.tint=mix(dye[2]*1.25,dye[1],k);
     return s;
   }
@@ -139,7 +140,7 @@ Seat lamps(float n){
     vec2 t=mix(tiers.xy,tiers.zw,hoop);
     s.at=vec3(t.x*cos(ph),t.y+.3,t.x*sin(ph));
     s.size=mix(.52,.42,hoop);
-    s.glow=.85+.7*lightBands[int(mod(i+4.*hoop,12.))]+.4*exp(-3.*act.w);
+    s.glow=.85+.7*lightBands[int(mod(i+4.*hoop,12.))]+.4*kindled(-3.);
     s.tint=flame;
   }else if(n<174.){
     float m=n-18.,hoop=step(107.5,m);
@@ -157,7 +158,7 @@ Seat lamps(float n){
     float ph=tau*(strand+.0)/12.+spin,r=mix(.3,tiers.x-.1,pow(k,1.5));
     s.at=vec3(r*cos(ph),mix(3.75,tiers.y+.1,1.-pow(1.-k,1.75)),r*sin(ph));
     s.size=.075+.035*k;
-    s.glow=.6+1.4*bell(5.*(k-1.4*act.w))+.8*pow(.5+.5*sin(2.*swift+n*1.7),8.);
+    s.glow=.6+1.4*kindled(-.5)*bell(5.*(k-1.4*act.w))+.8*pow(.5+.5*sin(2.*swift+n*1.7),8.);
   }else if(n<384.){
     // A pendant below each lamp.
     float m=n-330.,lamp=floor(m/3.),j=mod(m,3.),hoop=step(11.5,lamp);
@@ -174,7 +175,7 @@ Seat lamps(float n){
     s.up=normalize(vec3(cos(ph),.9,sin(ph)));
     s.size=.15;
     s.tint=gold;
-    s.glow=.8+.9*bell(1.4*(y+2.-7.*act.w));
+    s.glow=.8+.9*kindled(-.5)*bell(1.4*(y+2.-7.*act.w));
   }else{
     // The basket: ring below ring, down to the last drop.
     float k=(n-503.5)/76.,ph=2.39996*n-spin;
@@ -222,7 +223,7 @@ Seat dragon(float n){
     s.tint=mix(vec3(1.,.14,.05),gold,belly);
     s.tint=mix(s.tint,vec3(1.,.34,.1),.7*spine_);
     float d=back+hunt.z;
-    s.glow=.55+1.1*bell(1.7*(back-9.*act.w))*exp(-1.4*act.w)+.4*lightBand(int(ring))+1.8*hunter.y*exp(-1.6*d*d);
+    s.glow=.55+1.1*bell(1.7*(back-9.*act.w))*kindled(-1.4)+.4*lightBand(int(ring))+1.8*hunter.y*exp(-1.6*d*d);
   }else{
     // The rest follow in its wake.
     float i=n-500.,luck=fract(i*.7548),back=1.5+(bodyLong+3.)*fract(i*.56984);
@@ -339,7 +340,7 @@ export function* swarm(w) {
   w.simulations.push((dt, air) => {
     play.last = play.k;
     play.prior = play.beat;
-    play.beat = air.justBeat && play.beat > 0.5 ? 0 : play.beat + dt;
+    play.beat = air.justBeat && play.beat > 1.7 ? 0 : play.beat + dt;
     if (!play.beat) play.prior = 0;
     play.age += dt;
     play.hunt += dt;
@@ -525,14 +526,14 @@ function arms(w) {
   `,
     {
       code: placesGLSL + 'varying vec3 nrm;uniform vec4 shown_;',
-      fragmentCode: 'uniform vec4 act,shown_;varying vec3 nrm;',
+      fragmentCode: `uniform vec4 act,shown_;varying vec3 nrm;${kindledGLSL}`,
       order: 0,
       fragment: /* glsl */ `
       if(noise(vec2(9.*at.y,9.*at.x+5.*at.z))>1.15*smoothstep(.3,.9,shown_.z)-.08)discard;
       vec3 v=normalize(cameraPosition-at),n=normalize(nrm);
       if(dot(n,v)<0.)n=-n;
       float f=1.-dot(n,v);
-      float run=bell(2.2*(length(at.xz)-7.*act.w))*exp(-1.2*act.w);
+      float run=bell(2.2*(length(at.xz)-7.*act.w))*kindled(-1.2);
       vec3 c=paint*(.16+.5*sq(1.-f)+.3*sat(n.y)+.9*run)+vec3(1.,.85,.6)*(.5*pow(f,3.)+.7*pow(sat(dot(n,normalize(v+vec3(-.4,1.,.4)))),40.));
       gl_FragColor=vec4(c*alpha,1.);
     `,

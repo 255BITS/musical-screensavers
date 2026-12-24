@@ -1,15 +1,15 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
-import { ABOVE, HATCH, OPEN, SEEN, SPREAD, Tale, each, rings, visitor } from './calyx-tale.js';
+import { ABOVE, OPEN, SPREAD, Tale, each, rings, visitor } from './calyx-tale.js';
 
 const { sin, cos, PI, abs } = Math;
 const dresses = [
-  ['#b01550', '#ff5d9e', '#ffd9e6'],
-  ['#d98a1c', '#ffe9a0', '#fffdf2'],
-  ['#3b1c94', '#8d6bff', '#e7d9ff'],
-  ['#a81a12', '#ff6a3c', '#ffd486'],
+  ['#3a0018', '#c8063e', '#ff7a4e'],
+  ['#140450', '#6a14e0', '#e06aff'],
+  ['#3a0604', '#d83c06', '#ffb23c'],
+  ['#021e24', '#067a72', '#8cffb8'],
 ];
-const guest = ['#2a7fd0', '#7a3ad8', '#ff7a1c', '#4a4260', '#2c2740'];
-const white = ['#8fb59a', '#f4f7ea', '#ffffff'];
+const guest = ['#120a2c', '#3a1a80', '#ff7a1c', '#2a1c58', '#7a5cff'];
+const white = ['#1a1030', '#4a3a78', '#a08ad0'];
 
 // Where the birds hang in the air: how far out, how far round, how large.
 const places = [
@@ -46,9 +46,7 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
   const loose = Array.from(tale.t, (v, i) => mix(tale.before.t[i], v, f));
   const sits = 1 - loose[visitor];
   const open = now[OPEN],
-    above = now[ABOVE],
-    seen = now[SEEN];
-  const hatched = now[HATCH] > 0.4;
+    above = now[ABOVE];
   const shape = (draw, color) => {
     c.beginPath();
     draw();
@@ -64,8 +62,8 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
     c.restore();
   };
 
-  rect(-1.2 * w, -1.2 * h, 2.4 * w, 2.4 * h, gradient(0, -h, 0, h, '#2b3a5c', '#0b4a56', '#06303c'));
-  const zoom = (h / 3.5) * mix(mix(1, 0.8, above), 2.3, seen);
+  rect(-1.2 * w, -1.2 * h, 2.4 * w, 2.4 * h, gradient(0, -h, 0, h, '#12082c', '#0a0c26', '#04040e'));
+  const zoom = (h / 3.5) * mix(1, 0.8, above);
   c.save();
   c.scale(zoom, zoom);
   for (let i = 0; i < 9; i++) {
@@ -73,7 +71,7 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
     c.beginPath();
     c.arc(0, 0, r + 0.6, 0, TAU);
     c.lineWidth = 0.05;
-    c.strokeStyle = `rgba(110,205,205,${0.24 * (1 - r / 6.3)})`;
+    c.strokeStyle = `rgba(150,70,170,${0.24 * (1 - r / 6.3)})`;
     c.stroke();
   }
   for (let i = 0; i < 34; i++) {
@@ -85,10 +83,10 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
           c.moveTo(0, 0);
           c.arc(0, 0, 1, 0.2, TAU - 0.2);
         },
-        i % 5 ? '#2f7d3f' : '#6d6a35',
+        i % 5 ? '#0e2a2a' : '#3a0e24',
       );
       c.lineWidth = 0.03;
-      c.strokeStyle = '#7fb85c';
+      c.strokeStyle = '#2f5a50';
       c.stroke();
       c.beginPath();
       for (let j = 1; j < 9; j++) {
@@ -199,69 +197,14 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
         c.stroke();
         oval(r * cos(q), r * sin(q), 0.05, 0.05, '#ffd65a');
       }
-      oval(0, 0, 0.66, 0.66, '#7d5628');
-      c.lineWidth = 0.025;
-      for (let i = 0; i < 50; i++) {
-        c.beginPath();
-        c.arc(0, 0, 0.46 + 0.19 * ((i * 0.618) % 1), i * 2.4, i * 2.4 + 0.9);
-        c.strokeStyle = i % 3 ? '#c79a58' : '#8fa860';
-        c.stroke();
-      }
-      oval(0, 0, 0.45, 0.45, '#5a3a1a');
-      for (let i = 0; i < 26; i++) {
-        c.beginPath();
-        c.arc(0, 0, 0.1 + 0.33 * ((i * 0.618) % 1), i * 2.4, i * 2.4 + 1.3);
-        c.strokeStyle = i % 2 ? '#a87a3e' : '#c79a58';
-        c.stroke();
-      }
-      for (let n = 0; n < 3; n++) {
-        const x = 0.2 * (n - 1),
-          y = n === 1 ? -0.12 : 0.08;
-        if (!hatched) {
-          at(0.8 * x, y, 0.9 * (n - 1) + 0.4, 1, () => {
-            oval(0, 0, 0.11, 0.15, '#8fd6d2');
-            oval(-0.02, -0.03, 0.07, 0.1, '#b4ebe4');
-            for (let i = 0; i < 16; i++) {
-              const r = 0.09 * Math.sqrt((i + 0.5) / 16);
-              oval(
-                r * cos(2.4 * i + n),
-                1.35 * r * sin(2.4 * i + n),
-                0.006 + 0.004 * (i % 3),
-                0.009,
-                '#5a3322',
-              );
-            }
-          });
-          continue;
-        }
-        // Three small blue heads, beaks up over the rim.
-        at(x, y, 0.35 * (n - 1) + 0.12 * sin(1.3 * t + n), 1, () => {
-          const gape = 0.02 + 0.025 * (1 + sin(2.1 * t + 2 * n));
-          oval(0, 0.05, 0.12, 0.13, '#2f86c8');
-          oval(0, -0.04, 0.105, 0.105, '#1f66b4');
-          shape(() => {
-            c.moveTo(-0.05, -0.11);
-            c.lineTo(-gape, -0.23);
-            c.lineTo(gape, -0.23);
-            c.lineTo(0.05, -0.11);
-          }, '#e0482c');
-          for (const e of [-1, 1]) {
-            shape(() => {
-              c.moveTo(0.055 * e, -0.11);
-              c.lineTo(gape * e, -0.25);
-              c.lineTo(0.2 * gape * e, -0.12);
-            }, '#ffc233');
-            oval(0.075 * e, -0.06, 0.032, 0.034, '#f4ead0');
-            oval(0.08 * e, -0.065, 0.021, 0.023, '#120c08');
-          }
-        });
-      }
+      oval(0, 0, 0.5, 0.5, '#1a0610');
+      for (let i = 0; i < 6; i++) oval(0, 0, 0.42 - 0.06 * i, 0.42 - 0.06 * i, ['#5a0a10', '#a01c0c', '#e04a10', '#ff8a2a', '#ffc070', '#fff0d0'][i]);
       c.restore();
     }
   };
   const was = dresses[(cache.first + Math.max(0, tale.dress - 1)) % dresses.length],
     is = dresses[(cache.first + tale.dress) % dresses.length];
-  // From the outside in: petals, then the nest, then the birds above both.
+  // From the outside in: petals, then the fire, then the birds above both.
   const dress = (i) => (tale.coat[i] > 0.5 ? is : was);
   const place = (ring, j) => ((j + 0.5 * (ring % 2)) * TAU) / each + 0.05 * t;
   // The light of the heart falls out through every gap.
@@ -269,7 +212,7 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
     const gone = smooth(0.3, 0.7, loose[j]) * (j === tale.hero ? 1 - sits : 1);
     if (!gone) continue;
     at(0, 0, place(0, j), 1, () => {
-      c.globalAlpha = 0.2 * gone * (1 - seen);
+      c.globalAlpha = 0.2 * gone;
       // One tongue inside the other, so that the edge is soft.
       const glow = gradient(0, 0, 5.4, 0, '#ffe2a0', '#ffb84a88', '#ffb84a00');
       for (let n = 1; n < 5; n++)
@@ -287,7 +230,7 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
       if (!ring && loose[j] > 0.35 && !blue) continue;
       const long = mix(2.35 - 0.36 * ring, 2.2 - 0.16 * ring, out) * mix(0.72, 1, open);
       at(0, 0, place(ring, j), 1 + 0.03 * sin(0.8 * t + ring), () =>
-        petal(long, 0.56 - 0.05 * ring, blue ? ['#173f9a', '#3f9be8', '#c6efff'] : dress(ring * each + j)),
+        petal(long, 0.56 - 0.05 * ring, blue ? ['#120a2c', '#3a1a80', '#a08aff'] : dress(ring * each + j)),
       );
     }
   heart();
@@ -297,7 +240,7 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
       up = smooth(0.2, 1, loose[j]);
     const [out_, round, size] = places[j];
     const angle = place(0, j) + up * (round + 0.12 * sin(0.4 * clock + 2 * j));
-    const r = up * (out_ * mix(0.78, 1, above) + 0.2 * sin(0.8 * clock + j) + 3 * seen);
+    const r = up * (out_ * mix(0.78, 1, above) + 0.2 * sin(0.8 * clock + j));
     const [root, mid, lip] = dress(j);
     at(r * cos(angle), r * sin(angle), angle + up * 0.6 * sin(j * 2.3), mix(1.15, size, up), () =>
       bird([mid, root, root, mid, lip], smooth(0.3, 1, k), 13 * clock + 2 * j),
@@ -309,5 +252,5 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
   const side = 0.25 * sin(0.23 * t) + 0.35;
   if (sits < 0.65) at(off * cos(side), off * sin(side), side, 1.25, () => bird(guest, 1 - sits, 14 * clock));
   c.restore();
-  if (seen < 0.5) spot(0, 0, 0.5 * h, '#ffe9a81c');
+  spot(0, 0, 0.5 * h, '#ffe9a81c');
 }

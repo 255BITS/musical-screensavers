@@ -73,7 +73,7 @@ export function setting(ax, ay) {
 export const anamorph = {
   name: 'anamorph',
   proxy: 'folds',
-  seconds: 7.8,
+  seconds: 11.4,
   suits: (a, b) => 0.62 + 0.12 * (a[5] + b[5]) + 0.1 * Math.abs(a[3] - b[3]),
   make(kit) {
     const { T, renderer } = kit;
@@ -83,6 +83,7 @@ export const anamorph = {
       minFilter: T.LinearMipmapLinearFilter,
       magFilter: T.LinearFilter,
     });
+    const dull = { value: 0 };
     const fan = new T.PlaneGeometry(1, 1, 120, 90);
     const plan = Float32Array.from(fan.attributes.uv.array);
     fan.setAttribute('plan', new T.BufferAttribute(plan, 2));
@@ -92,16 +93,19 @@ export const anamorph = {
       varying vec2 on;
       void main(){on=uv;gl_Position=vec4(plan,0.,1.);}`,
       `${albumGLSL}
+      uniform float dull;
       varying vec2 on;
       void main(){
         // A gold frame, bent like the picture, so that it is straight in the mirror.
         vec2 off=max(max(-on,on-1.),0.)*aspect;
         float past=max(off.x,off.y),soft=fwidth(past)+1e-4;
         vec3 gold=vec3(.95,.66,.3)*(.55+.75*pow(.5+.5*sin(past*95.-1.2),2.));
+        // It dulls as we come close, or four bright bars would sweep out of the view.
+        gold=mix(gold,gold*vec3(.09,.08,.10),dull);
         vec3 c=mix(will(clamp(on,0.,1.)),gold,ramp(0.,soft,past-.004));
         gl_FragColor=vec4(c,1.-ramp(-soft,soft,past-.05));
       }`,
-      pages.uniforms,
+      { ...pages.uniforms, dull },
       { transparent: true },
     );
     // Under the paint the disc is blue lacquer. The rays and circles by which
@@ -113,7 +117,7 @@ export const anamorph = {
         float ring=abs(fract(r/.22+.5)-.5)*.22,ray=abs(fract(by*36./tau+.5)-.5)*tau/36.*r;
         float line=max(1.-ramp(w*.5,w*1.8,ring),(1.-ramp(w*.5,w*1.8,ray))*ramp(.62,.7,r));
         float star=1.-ramp(.008,.013,length(vec2(ring,ray)));
-        vec3 c=mix(vec3(.02,.06,.17),vec3(.04,.13,.29),noise(X*1.7)*.6+.4*noise(X*5.));
+        vec3 c=mix(vec3(.008,.014,.05),vec3(.018,.04,.12),noise(X*1.7)*.6+.4*noise(X*5.));
         c*=1.15-.16*r;
         gl_FragColor=vec4(c+vec3(.8,.55,.25)*max(line*.62,star*.8*ramp(.62,.7,r)),1.);
       }`,
@@ -182,9 +186,8 @@ export const anamorph = {
           vec2 g=vec2(X.x*.9+.03*sin(X.y*3.),X.y*7.);
           float grain=noise(g)*.6+noise(g*vec2(4.,3.1))*.4;
           float seam=ramp(.0,.03,abs(fract(X.y*.62)-.5)-.0);
-          vec3 wood=mix(vec3(.1,.05,.03),vec3(.34,.18,.1),grain)*(.45+.55*seam);
+          vec3 wood=mix(vec3(.012,.012,.018),vec3(.06,.058,.07),grain)*(.45+.55*seam);
           wood*=.5+1.1*lamp;
-          wood+=lamp*.05*pow(grain,3.);
           wood*=1.-.75*exp(-max(r-edge-.07,0.)*7.);
           wood*=exp(-.16*max(r-edge,0.)*max(r-edge,0.));
           float curve=clamp(t,0.,1.)*pi;
@@ -196,19 +199,21 @@ export const anamorph = {
         }
         return c;
       }
-      // The room, as polished silver shows it: a pale ceiling, a tall window with
-      // its bars, a lamp, and the dark of the walls.
+      // The room, as polished silver shows it: night, a vault that is a little
+      // paler, two narrow windows with the moon in them, and the dark of the walls.
       vec3 room(vec3 d){
         float y=d.y+.05*d.x*hand;
         // Dark and light in broad bands: that is how the eye knows polished metal.
-        float bright=.1+.72*gauss((y-.83)*8.)+.6*gauss((y-.42)*5.)+.2*ramp(.97,1.,y);
-        vec3 c=mix(vec3(.9,.95,1.05),lamp,.35+.3*d.x*hand)*bright;
+        float bright=.02+.34*gauss((y-.83)*8.)+.3*gauss((y-.42)*5.)+.12*ramp(.97,1.,y);
+        vec3 c=mix(vec3(.62,.72,1.05),lamp,.35+.3*d.x*hand)*bright;
         vec2 w=(d.xz-vec2(.5*hand,-.3))/vec2(.19,.27);
-        float pane=(1.-ramp(.93,1.,max(abs(w.x),abs(w.y))))*ramp(.05,.1,min(abs(w.x),abs(w.y)));
+        w.x*=2.6;
+        float pane=1.-ramp(.8,1.,max(abs(w.x)/sqrt(clamp((1.-w.y)*1.1,.01,1.)),abs(w.y)));
         // And another in the far wall, which we see from the side.
         vec2 f=(d.xz-vec2(.27*hand,-.86))/vec2(.13,.085);
-        pane=max(pane,(1.-ramp(.9,1.,max(abs(f.x),abs(f.y))))*ramp(.05,.12,min(abs(f.x),abs(f.y))));
-        c=mix(c,vec3(1.,.98,.94),pane*.95);
+        f.x*=2.2;
+        pane=max(pane,1.-ramp(.8,1.,max(abs(f.x),abs(f.y))));
+        c=mix(c,vec3(.45,.6,1.),pane*.8);
         c+=lamp*.5*gauss(length(d.xz-vec2(-.36*hand,.26))*11.);
         return c;
       }
@@ -266,8 +271,8 @@ export const anamorph = {
               float shine=(gauss((side*hand+.9)*17.)*.9+gauss((side*hand+.8)*44.)*.5)*(.55+.45*bars)+gauss((side*hand-.94)*24.)*.6;
               vec3 m=k*mix(vec3(1.),mix(vec3(.5,.55,.64),vec3(.98,.99,1.),ramp(.0,.5,facing)),plain);
               m+=(1.-luma(m))*lamp*shine*plain*(.8+.3*pulse.x);
-              // The pale room behind us lies over it as a sheen.
-              m+=lamp*vec3(.8,.92,1.)*plain*(1.-luma(m))*(.05+.3*gauss((side*hand+.62)*3.4)+.16*gauss((side*hand-.7)*5.))*(1.-sure*ramp(.03,-.01,max(off.x,off.y)));
+              // The room behind us lies over it as a faint sheen.
+              m+=lamp*vec3(.6,.75,1.)*plain*(1.-luma(m))*(.02+.14*gauss((side*hand+.62)*3.4)+.08*gauss((side*hand-.7)*5.))*(1.-sure*ramp(.03,-.01,max(off.x,off.y)));
               // Its rim and its foot.
               float rim=ramp(H-.05*R-px,H-.05*R+px,hit.y),foot=1.-ramp(.03*R-px,.03*R+px,hit.y);
               float lit=.35+.65*pow(clamp(.5+.5*sin(side*5.+1.2*hand),0.,1.),2.)+shine;
@@ -333,6 +338,7 @@ export const anamorph = {
       const { x: ax, y: ay } = kit.u.aspect.value;
       if (shape !== (shape = `${ax},${ay}`)) lay(ax, ay);
       pages.update(prev, next);
+      dull.value = smooth(0.56, 0.74, q);
       if (q > 0.26) {
         renderer.autoClear = false;
         lacquer(smear);
@@ -358,7 +364,10 @@ export const anamorph = {
       mine.wet.value = smooth(0.12, 0.24, q) * (1 - smooth(0.44, 0.6, q));
       mine.away.value = smooth(0.02, 0.2, q);
       mine.sure.value = smooth(0.62, 0.66, q);
-      mine.dive.value = smooth(0.77, 0.985, q);
+      // The last approach goes in by the same share of the way in every instant.
+      const [, , size] = place.window,
+        t = clamp((q - 0.56) / 0.44);
+      mine.dive.value = (1 - size ** (t * t * t * (t * (6 * t - 15) + 10) * 0.35 + 0.65 * smooth(0, 1, t))) / (1 - size);
       draw(target);
     };
   },

@@ -54,7 +54,7 @@ float ownNight(){return slot==leaper?swell.y:max(0.,swell.y-lit_.w);}
 float kindled(){
   if(lit_.y<=0.)return 0.;
   float r=distance(at.xz,swimmer.xz);
-  return lit_.y*(.55*smoothstep(lit_.x,lit_.x-4.,r)+1.6*bell((r-lit_.x)*.4)+1.2*bell((r-lit_.z)*.4));
+  return lit_.y*(.55*smoothstep(lit_.x,lit_.x-4.,r)+bell((r-lit_.x)*.4)+.8*bell((r-lit_.z)*.4));
 }
 vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   vec3 v=cameraPosition-at;
@@ -142,7 +142,7 @@ vec4 eyeIn(vec2 e,float open,vec3 iris,out float lid){
 float ringOfBeat(vec3 p){
   float r=length(p.xz-swimmer.xz);
   float t=swell.w;
-  return (bell(3.6*(r-1.5-8.5*t))+.5*bell(3.6*(r-.7-8.5*t)))*exp(-1.6*t);
+  return (bell(3.6*(r-1.5-8.5*t))+.5*bell(3.6*(r-.7-8.5*t)))*exp(-1.6*t)*smoothstep(0.,.25,t);
 }
 // The shadow of the animal above, in units of this one.
 uniform vec4 cast_[6];

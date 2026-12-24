@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeAhead } from '../src/audio.js';
-import { Foresight, Suspense, horizon, staged, windup } from '../src/radio/foresight.js';
+import { Foresight, Suspense, horizon, staged, windup, early, swell } from '../src/radio/foresight.js';
 import { names } from '../src/radio/catalog.js';
 import { random } from '../src/random.js';
 import { silence } from '../src/audio.js';
@@ -55,29 +55,53 @@ test('without a preview every signal is exactly zero', () => {
   assert.equal(f.struck, 0);
 });
 
-test('it gets ready, strikes once on the moment and rests', () => {
+test('it gets ready, swells once into the moment and rests', () => {
   for (let seed = 1; seed < 60; seed++) {
     const f = new Foresight(seed),
       hits = [];
     let struck = 0,
       steepest = 0,
       was = 0,
-      early = 0;
+      before = 0,
+      blow = 0,
+      top = [0, 0],
+      rise = 0;
     run(f, 0, 25, () => [moment(12000)], (t) => {
       if (f.struck > struck) hits.push(t);
       struck = f.struck;
-      if (t < 12 - horizon) assert.equal(f.signal[0], 0);
-      if (t < 11.95) early = Math.max(early, f.signal[1]);
+      if (t < 12 - early - horizon) assert.equal(f.signal[0], 0);
+      if (t < 12 - early - 0.02) before = Math.max(before, f.signal[1]);
+      if (f.signal[1] > top[1]) top = [t, f.signal[1]];
+      rise = Math.max(rise, Math.abs(f.signal[1] - blow));
+      blow = f.signal[1];
       if (t < 12) steepest = Math.max(steepest, Math.abs(f.signal[0] - was));
       was = f.signal[0];
       if (Math.abs(t - 11.8) < 0.009) assert.ok(f.signal[0] > 0.7, `seed ${seed}: ${f.signal[0]}`);
     });
     assert.equal(hits.length, 1);
-    assert.ok(Math.abs(hits[0] - 12) < 0.02);
-    assert.equal(early, 0);
+    // It begins a little before the beat and is largest a little after it.
+    assert.ok(Math.abs(hits[0] - (12 - early)) < 0.02);
+    assert.equal(before, 0);
+    assert.ok(top[0] > 12.2 && top[0] < 12.4, `seed ${seed}: ${top}`);
+    assert.ok(Math.abs(top[1] - f.force) < 0.05 * f.force);
+    // No frame of it is a step: a tenth of the whole at most.
+    assert.ok(rise < 0.1 * top[1], `seed ${seed}: ${rise}`);
     assert.ok(steepest < 0.06, `seed ${seed}: ${steepest}`);
     assert.ok([0, 1, 3].every((i) => f.signal[i] < 0.01));
   }
+});
+
+test('a blow swells for a quarter to half a second, and nowhere jumps', () => {
+  let top = 0,
+    at = 0;
+  for (let i = 0; i <= 300; i++) {
+    const age = i / 100;
+    if (swell(age) > top) [top, at] = [swell(age), age];
+    assert.ok(Math.abs(swell(age + 0.01) - swell(age)) < 0.05);
+  }
+  assert.equal(swell(0), 0);
+  assert.ok(at >= 0.25 && at <= 0.5 && Math.abs(top - 1) < 0.01);
+  assert.ok(swell(3) < 0.01);
 });
 
 test('a skip withdraws the promise without a stroke', () => {
@@ -269,13 +293,13 @@ test('a silence is heard coming, stands still and wakes into the drop', () => {
     else assert.equal(f.quiet, Infinity);
     if (Math.abs(t - 9.5) < 0.009) assert.ok(ebb > 0.6 && ebb < 1, `${ebb}`);
     if (Math.abs(t - 10.25) < 0.009) assert.ok(still > 0.99 && ebb > 0.9);
-    if (t > 11.2 && t < 12.49) assert.ok(still === 1 && ebb < 0.01);
-    if (t < 12.49) assert.equal(wake, 0);
+    if (t > 11.2 && t < 12.49 - early) assert.ok(still === 1 && ebb < 0.01);
+    if (t < 12.49 - early) assert.equal(wake, 0);
     if (wake > woke) [woke, stroke] = [wake, t];
     if (t > 13.6) assert.equal(still, 0);
     assert.equal(nod, 0);
   });
-  assert.ok(woke > 0.8 && Math.abs(stroke - 12.6) < 0.1, `${woke} ${stroke}`);
+  assert.ok(woke > 0.8 && Math.abs(stroke - 12.78) < 0.1, `${woke} ${stroke}`);
   assert.equal(f.held, true);
   assert.ok(f.pause[2] < 0.001);
   assert.ok(w.worst.value < 0.09, `${w.worst.value}`);

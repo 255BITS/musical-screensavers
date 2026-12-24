@@ -24,10 +24,10 @@ export const zoetrope = gradual(function* (models, seed) {
   const w = studio(models, seed, 'zoetrope', { bloom: 0.12, exposure: 0.98 });
   const u = w.uniforms;
   w.palette(
-    [0x123f78, 0xff9a4a, 0x1fb5b0],
-    [0x43206f, 0xff7f5e, 0x2f9fd8],
-    [0x0b5350, 0xffb252, 0xf0526a],
-    [0x20338c, 0xff8a58, 0x4fb0f4],
+    [0x12207e, 0xff5a1e, 0x0a8a8c],
+    [0x4a0c7a, 0xff3a2a, 0x2a4fd8],
+    [0x06504e, 0xff8a1e, 0xb8123a],
+    [0x2a128c, 0xff4a3a, 0x7a3af4],
   );
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const v = w.design;
@@ -55,6 +55,7 @@ export const zoetrope = gradual(function* (models, seed) {
     wed: uniform(0),
     wheel: uniform(new T.Vector4()),
     lay: uniform(new T.Vector2()),
+    hills: uniform(0),
   });
   room(w);
   tower(w);
@@ -162,7 +163,7 @@ class Wheel {
   constructor(w, drive, hand) {
     Object.assign(this, { w, drive, hand });
     this.cue = new Cocked();
-    this.dim = this.back = this.bent = this.kind = this.spin = this.turning = this.struck = 0;
+    this.dim = this.back = this.bent = this.kind = this.spin = this.turning = this.struck = this.sunk = 0;
     this.rim = 2.3;
     this.seen = 0; // how far the moon has come over for it
     this.flung = false;
@@ -205,6 +206,10 @@ class Wheel {
     const out = burst ? 1 - clamp(1 - age) ** 2 : 0;
     u.wheel.value.set(this.bent, this.rim * (1 + 4.5 * out), u.wheel.value.z, this.spin);
     u.lay.value.set(this.flung && !burst ? 1 - smooth(1.05, 1.9, age) : 0, this.kind);
+    // The hills go down with the wheel, and come up again after it has burst.
+    const low = this.flung ? smooth(2.8, 0.8, age) : this.bent;
+    this.sunk += clamp(low - this.sunk, -dt * 0.7, dt * 1.2);
+    u.hills.value = this.sunk;
     const want = busy ? 0 : Math.max(this.bent, this.flung ? smooth(2.1, 1.2, age) : 0);
     this.back += (want - this.back) * -Math.expm1(-dt * 3);
     this.seen = busy ? 0 : Math.max(this.bent, this.back < 0.002 ? 0 : this.back);

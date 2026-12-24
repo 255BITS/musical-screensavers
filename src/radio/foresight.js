@@ -10,11 +10,19 @@ import { clamp, mix, random, smooth } from '../random.js';
 // theme, times }, and as ahead.epoch the number of the stream they belong to.
 // Without it everything here stays at exactly zero.
 export const horizon = 5;
+// Nothing snaps. The moment is known ahead, so the stroke begins this much
+// before it: what swells from there for half a second is felt as on the beat.
+export const early = 0.12;
+const crest = 0.4; // Seconds from the beginning of a blow to its peak
+export const swell = (age) => smooth(0, crest, age) * Math.exp(-2.1 * Math.max(0, age - crest));
 const rest = 3.2; // Seconds between one stroke and the next windup, at least
 const large = 28, // The smallest arrival to get ready for,
   small = 10, // the smallest one to look up for,
   gone = 12, // and the smallest drop-out that leaves a silence.
   huge = 60; // Below this nothing is grand.
+
+// How large a small arrival is played that ends a silence.
+const answer = ({ size }) => Math.min(1.2, 1.15 * (0.62 + 0.005 * size));
 
 // The next arrival that is large enough to get ready for.
 export const arrival = (ahead, after = -Infinity) =>
@@ -143,17 +151,17 @@ export class Foresight {
       this.times = this.perform.times;
     }
     // Judged anew until the windup begins, then left alone.
-    if (next && (fresh || next.until > horizon)) {
+    if (next && (fresh || next.until - early > horizon)) {
       this.grand = this.isGrand(next);
       this.held = this.isHeld(next, ahead);
       const size = (0.62 + 0.005 * next.size) * (1 + 0.16 * Math.min(3, this.times));
       this.force = Math.min(this.grand ? 1.5 : 1.2, size * (this.grand ? 1.15 : 1) * (this.held ? 1.15 : 1));
     }
     this.next = next ?? null;
-    this.until = next ? next.until : Infinity;
+    this.until = next ? next.until - early : Infinity; // to the stroke, not to the beat
     let want = [0, 0, 0, 0],
       hit = false;
-    if (next && next.until <= 0.008) {
+    if (next && this.until <= 0.008) {
       // Now. A skip or a pause would have taken the promise back before this.
       this.last = next.at;
       this.perform.times++;
@@ -168,15 +176,16 @@ export class Foresight {
       this.landedHeld = this.held;
       this.next = null;
       this.until = Infinity;
-    } else if (next && next.until < horizon) {
-      want = windup(1 - Math.max(0, next.until) / horizon, this.perform.shape, this.force);
+    } else if (this.until < horizon) {
+      want = windup(1 - Math.max(0, this.until) / horizon, this.perform.shape, this.force);
     }
     const ease = (rate) => -Math.expm1(-dt * rate);
-    const go = ease(this.age < 1 ? 15 : this.until < horizon ? 9 : 1.6);
+    // Letting go begins gently too, and is over in about half a second.
+    const go = ease(this.age < 1 ? 2.5 + 7.5 * smooth(0, 0.35, this.age) : this.until < horizon ? 9 : 1.6);
     s[0] = mix(s[0], want[0], go);
     for (let i = 0; i < 3; i++) m[i] = mix(m[i], want[i + 1], go);
     const { age, blow } = this;
-    s[1] = blow * smooth(-0.02, 0.09, age) * Math.exp(-2.4 * Math.max(0, age - 0.09));
+    s[1] = Math.max(blow * swell(age), s[1] - 4 * dt);
     s[3] = blow * smooth(0, 0.7, age) * Math.exp(-0.75 * Math.max(0, age - 0.7));
     const known = this.times > 0 && (this.until < horizon || age < 9);
     s[2] = mix(s[2], +known, ease(0.9));
@@ -190,7 +199,7 @@ export class Foresight {
     }
     this.grandUntil = Infinity;
     for (const x of ahead ?? [])
-      if (x.turn > 0 && x.until > 0.008 && x.at > this.last + 1000 * rest && this.isGrand(x)) {
+      if (x.turn > 0 && x.until > early + 0.008 && x.at > this.last + 1000 * rest && this.isGrand(x)) {
         this.grandUntil = x.until;
         break;
       }
@@ -209,7 +218,7 @@ export class Foresight {
         if (!drop && x.until > -0.25 && x.at > this.dropAt + 400) drop = x;
         if (x.until > 0.008) this.quiet = Math.min(this.quiet, x.until);
       } else if (x.turn > 0 && x.size >= small) {
-        if (x.until > 0.008) {
+        if (x.until > early + 0.008) {
           if (!minor && x.size < large) minor = x;
         } else if (x.until > -0.25 && x.at > this.dropAt) landed = x;
       }
@@ -224,8 +233,7 @@ export class Foresight {
     if (this.stilled && landed && landed.at > this.dropAt) {
       this.stilled = false;
       this.wakeAge = 0;
-      this.wakeBlow =
-        hit && Math.abs(landed.at - this.last) < 400 ? this.blow : Math.min(1.2, 1.15 * (0.62 + 0.005 * landed.size));
+      this.wakeBlow = hit && Math.abs(landed.at - this.last) < 400 ? this.blow : answer(landed);
     }
     // Five seconds at most. Without a preview there is nothing to wait for.
     if (this.stillAge > 5 || !ahead) this.stilled = false;
@@ -235,9 +243,8 @@ export class Foresight {
     let ebb = drop && drop.until < 1.6 ? smooth(0, 1, 1 - Math.max(0, drop.until) / 1.6) : 0;
     if (this.stilled && this.stillAge < 0.25) ebb = 1;
     move(0, ebb, 4, 1.2);
-    move(1, +this.stilled, 5, 1);
-    const age = this.wakeAge;
-    p[2] = this.wakeBlow * smooth(-0.02, 0.09, age) * Math.exp(-2.4 * Math.max(0, age - 0.09));
+    move(1, +this.stilled, 4.2, 1);
+    p[2] = Math.max(this.wakeBlow * swell(this.wakeAge), p[2] - 4 * dt);
     this.nodUntil -= dt;
     let nod = 0;
     if (minor && minor.until < 1.2) {
@@ -269,9 +276,9 @@ export class Suspense {
 // transition leaves that moment to them.
 export const staged = new Set(
   `
-  medusa ferro shoal lampyris domino eclipse orrery rings pulsar powers comb mirage cumulus
-  stairs garden manta octopus koi keys turntable marbles zoetrope metropolis tesla lava
-  harmonograph popup solstice mosaic helix umbra iris loom prism
+  medusa ferro mycelium lampyris domino eclipse orrery rings pulsar powers comb mirage fractal
+  freighter garden manta octopus koi keys turntable marbles zoetrope metropolis tesla lava
+  harmonograph reliquary solstice mosaic helix umbra iris loom prism
   `
     .trim()
     .split(/\s+/)

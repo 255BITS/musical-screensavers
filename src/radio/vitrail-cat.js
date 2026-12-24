@@ -31,8 +31,8 @@ export function cat({ step = 0, sit = 0, yaw = 0, look = 0, tail = 0, ears = 0, 
     head = at([0.5, 0, 0.7 + 0.015 * sin(2 * step + 1)], [0.1, 0, 0.77 + 0.02 * bob], k);
   put(hip, mid, mix(0.135, 0.21, k), mix(0.125, 0.18, k));
   put(mid, chest, mix(0.125, 0.18, k), mix(0.135, 0.135, k));
-  put(chest, neck, mix(0.12, 0.105, k), 0.085);
-  put(neck, head, 0.085, 0.1);
+  put(chest, neck, mix(0.14, 0.15, k), mix(0.1, 0.13, k));
+  put(neck, head, mix(0.1, 0.13, k), 0.115);
   for (const s of [-1, 1]) {
     const swing = (phase) => step + phase + (s > 0 ? PI : 0);
     // Front leg: shoulder, elbow, paw.
@@ -70,8 +70,8 @@ export function cat({ step = 0, sit = 0, yaw = 0, look = 0, tail = 0, ears = 0, 
   part(skull(0.04, 0.058, -0.04), skull(0.04, -0.058, -0.04), 0.1, 0.1);
   part(skull(0.09, 0, -0.045), skull(0.155, 0, -0.055), 0.07, 0.045);
   for (const s of [-1, 1]) {
-    const flick = 0.035 * ears;
-    part(skull(-0.01, 0.07 * s, 0.085), skull(0.0, (0.108 + flick) * s, 0.24 - 0.4 * flick), 0.054, 0.003);
+    const flick = 0.02 * ears;
+    part(skull(-0.01, 0.07 * s, 0.085), skull(-0.01, (0.115 + flick) * s, 0.165 - 0.4 * flick), 0.058, 0.022);
   }
   // Where the eyes are, and how squarely they face us.
   const eyes = [1, -1].map((s) => {
@@ -139,22 +139,22 @@ vec3 pussy(vec3 col,vec2 c,float px,vec3 glow){
   float rim=smoothstep(-.02,.001,d)*(.3+.9*hair)*smoothstep(-.05,.45,q.y);
   vec3 body=vec3(.006,.005,.009)+glow*(.85*rim*rim+.03*smoothstep(-.12,-.0,d));
   for(int i=0;i<2;i++){
-    float open=gleam[i].z*lids_;
+    // Slits, until one of them opens for us.
+    float wide_=smoothstep(.36,.66,gleam[i].w),open=gleam[i].z*lids_*mix(.4,1.,wide_);
     if(open<=.01)continue;
     vec2 e=(q-gleam[i].xy)/vec2(.04*max(.25,gleam[i].z),.04);
     float side=i==0?-1.:1.;
-    e=turn(.2*side)*e;
+    e=turn(mix(.42,.2,wide_)*side)*e;
     float r=length(e),lid=open*(1.14-.35*e.x*e.x);
     float gap=min(1.-r,lid-abs(e.y)-.02);
     float f=p/.04;
     float a=atan(e.y,e.x),ray=.6*noise(vec2(a*21.,r*3.))+.4*noise(vec2(a*47.,r*5.+4.));
-    vec3 iris=mix(vec3(1.,.74,.1),vec3(.16,.66,.2),smoothstep(.45,.86,r+.16*(ray-.5)))*(.55+.95*ray);
+    vec3 iris=mix(vec3(1.5,.75,.08),vec3(.9,.16,.01),smoothstep(.3,.9,r+.16*(ray-.5)))*(.55+.95*ray);
     iris*=1.3-.75*smoothstep(.72,1.,r);
     float slit=length(vec2(e.x/max(gleam[i].w,.02),e.y/mix(.82,.62,gleam[i].w*1.6)));
-    iris=mix(vec3(.002),iris,smoothstep(1.-f,1.1+f,slit*mix(1.,1.,r)));
+    iris=mix(vec3(.002),iris,smoothstep(1.-f,1.1+f,slit*1.));
     // The lid throws a little shade.
     iris*=.45+.55*smoothstep(0.,.4,lid-e.y);
-    iris+=1.6*smoothstep(.17+f,.1,length(e-vec2(-.34,.36)));
     body=mix(body,iris,smoothstep(-f,f+.03,gap));
   }
   return mix(col,body,in_);

@@ -374,7 +374,8 @@ function sheet(w) {
         // page: how far it is down, how far it is off, how far it has come to
         // the eye, how far it is up on the line.
         vec3 down=rolled(p,mix(-1.9,1.95,page.x),mix(1.3,.7,page.x),1.25);
-        down.z+=.012+.7*sq(1.-page.x);
+        // It comes in from outside of the picture.
+        down.xz+=vec2(-3.4,1.2)*pow(1.-page.x,3.);down.z+=.012;
         vec3 off=rolled(p,mix(1.9,-1.85,page.y),.34,3.14159);
         off.z+=.012;
         vec3 c=page.y>0.?off:down;
@@ -409,7 +410,7 @@ function sheet(w) {
         bool dry=dot(n,v)<0.;
         vec2 uv=.5+(st-.5)*${f(0.985 / spare)};
         float fibre=fbm(st*vec2(240.,160.));
-        vec3 white=vec3(.9,.84,.72)*(.93+.12*fibre);
+        vec3 white=vec3(.4,.33,.27)*(.88+.24*fibre);
         vec4 kept=page.y>0.?texture2D(print,uv):texture2D(settled,uv);
         vec3 ink=kept.rgb*kept.rgb;
         vec2 on=(st*2.-1.)*half_;
@@ -547,7 +548,7 @@ export function agate(models, seed) {
     marbler.step(dt, { attacks: w.meter.attacks, punch: w.meter.response.punch, calm });
     troupe.step(dt, { rare: omen.value.y, kick: marbler.kick, beat: marbler.beat, calm, far });
     const away = Number(troupe.away);
-    far += (away - far) * -Math.expm1(-dt * (calm ? 0.6 : 1.5));
+    far += (away - far) * -Math.expm1(-dt * (calm ? 0.6 : 0.8));
     if (Math.abs(away - far) < 0.004) far = away;
     // The eye goes a little way along with whoever runs.
     const { at, state } = troupe.line.find((a) => a.state === 'run') ?? troupe.great;
@@ -596,7 +597,7 @@ export function agate(models, seed) {
     if (on) {
       const down = smooth(paper.start, paper.down, since),
         off = smooth(paper.soak + 0.3, paper.peel + 0.2, since),
-        near = smooth(paper.peel - 1.2, paper.peel + 0.5, since),
+        near = smooth(paper.peel - 1.6, paper.peel + 0.8, since),
         up = smooth(paper.show - 0.1, paper.hung - 0.05, since);
       u.page.value.set(down, off, near, up);
       u.soak.value = smooth(paper.down - 0.5, paper.soak + 0.2, since);

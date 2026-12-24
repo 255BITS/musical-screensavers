@@ -183,7 +183,7 @@ const fragment = /* glsl */ `
       // Striped enamel with gilt ribs.
       float s=a/tau*${places}.,edge=abs(fract(s)-.5);
       float odd=mod(floor(s)+13.,2.);
-      tint=mix(dye[2]*.62,vec3(.86,.8,.68),odd);
+      tint=mix(dye[2]*.2,vec3(.09,.05,.07),odd);
       leaf=smoothstep(.41,.46,edge);
       leaf=max(leaf,smoothstep(.014,.008,abs(at.y-2.115)));
       tint=mix(tint,gold,leaf);

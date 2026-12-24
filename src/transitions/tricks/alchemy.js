@@ -50,7 +50,8 @@ float heap(float r){
 export const alchemy = {
   name: 'alchemy',
   proxy: 'fireflies',
-  seconds: 6,
+  seconds: 7.4,
+  linger: [[0.765, 0.08, 0.9]],
   calm: true,
   suits: (a, b) => 0.6 + 0.2 * Math.abs(a[3] - b[3]),
   make(kit) {

@@ -26,9 +26,9 @@ const large = 2.6; // the size of the large animal when we see it whole
 // open: how far the wall has gone. seen: how far from the seat the large animal has come out.
 export function wallAt(phase) {
   if (phase < swap)
-    return { size: large * (1 + 0.02 * phase), middle: 0, open: smooth(0.5, 3.6, phase), seen: 1 };
+    return { size: large * (1 + 0.02 * phase), middle: 0, open: smooth(0.4, 4.7, phase), seen: 1 };
   return {
-    size: Math.exp(mix(Math.log(nest * 0.72), Math.log(large), smooth(11.4, 14.4, phase))),
+    size: Math.exp(mix(Math.log(nest * 0.72), Math.log(large), smooth(10.6, 14.6, phase))),
     middle: 1 - smooth(11.6, 14.4, phase),
     open: 1 - smooth(6.6, 9, phase),
     seen: smooth(12.3, 15.4, phase),
@@ -36,4 +36,4 @@ export function wallAt(phase) {
 }
 // How free the one we follow is: 0 in its place, 1 in the air.
 export const freedAt = (phase) =>
-  phase >= landed ? 0 : Math.min(smooth(0, 2.6, phase), smooth(landed, dive, phase));
+  phase >= landed ? 0 : Math.min(smooth(0, 3.4, phase), smooth(landed, dive, phase));

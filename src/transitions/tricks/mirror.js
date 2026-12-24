@@ -55,7 +55,8 @@ const tide = `
 export const mirror = {
   name: 'mirror',
   proxy: 'wave',
-  seconds: 7.2,
+  seconds: 8.4,
+  linger: [[0.72, 0.09, 0.5]],
   // Calm pictures leave the water clear, and warm over cold tells them apart.
   suits: (a, b) => 0.6 - 0.1 * (a[5] + b[5]) + 0.1 * Math.abs(a[4] - b[4]),
   make(kit) {
@@ -246,7 +247,7 @@ export const mirror = {
           vec2 s=.6*slope(plain.xz*.16+vec2(.012,.03)*age)+.45*slope(plain.xz*.43+vec2(-.03,.05)*age);
           for(int i=0;i<4;i++){
             float b=beats[i],r=length(plain.xz-vec2(0.,.6))-2.6*b;
-            s+=.5*sin(r*9.)*gauss(r*1.3)*exp(-1.5*b)*normalize(plain.xz-vec2(0.,.6)+1e-3);
+            s+=.5*sin(r*9.)*gauss(r*1.3)*ramp(0.,.25,b)*exp(-1.5*b)*normalize(plain.xz-vec2(0.,.6)+1e-3);
           }
           float line=mix(horizon,min(foot,horizon),up);
           float t=max(line-p.y,0.),far=ramp(0.,.35,t);
@@ -501,7 +502,7 @@ export const mirror = {
       pulse.listen(pass, first);
       const { y: ay } = kit.u.aspect.value;
       const flood = smooth(0, 0.21, q),
-        dive = smooth(0.7, 0.86, q);
+        dive = smooth(0.7, 0.92, q);
       sea.ahead.value = mix(-1.12 * ay, -0.04, flood) + 0.12 * smooth(0.4, 0.6, q);
       sea.lifted.value = 0.34 * ay * flood;
       sea.rise.value = smooth(0.29, 0.48, q);
@@ -509,7 +510,7 @@ export const mirror = {
       sea.eye.value.set(
         -0.75 * pass.hand * smooth(0.36, 0.52, q) * (1 - smooth(0.62, 0.82, q)),
         mix(0.8, 1.15, smooth(0.5, 0.8, q)),
-        focal + 1.5 * smooth(0.22, 0.48, q) - 2.4 * smooth(0.6, 0.85, q),
+        focal + 1.5 * smooth(0.22, 0.48, q) - 2.4 * smooth(0.54, 0.92, q),
       );
       sea.dive.value = dive;
       if (dive < 1) {

@@ -11,6 +11,7 @@ export const example = {
                           // lettering mask it borrows
   seconds: 4.2,           // its length. Y shortens it to 76%
   calm: true,             // it has a quiet version for people who ask for less motion
+  linger: [[0.7, 0.06, 0.5]], // optional: half as slow again around q = 0.7 (pace.js)
   heroes: false,          // true: only between two scenes that both offer a subject
   suits: (a, b, heroes) => 0.5,  // 0..1 for a pair of cards from ../scenes.json
   make(kit) {             // called once, may allocate
@@ -20,7 +21,8 @@ export const example = {
 };
 ```
 
-Add it to the list in `index.js`. The uniforms and helpers that every trick
+Add it to the list in `index.js`. A name in `shelved` there rests: it plays only
+when asked for by name. The uniforms and helpers that every trick
 shares are at the top of `engine.js`. `kit.pass` is a pass over the whole frame,
 `kit.mesh` draws your own geometry, `kit.buffer` makes a target.
 `parts.js` has small mipmapped copies of both pictures, the last four beats as

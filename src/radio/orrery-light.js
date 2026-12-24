@@ -10,7 +10,9 @@ uniform vec4 cue;
 uniform float again;
 // How far the arms stand up before a moment, and how dark it is round them.
 uniform float raise,dusk;
-float front(float r){float a=r-cue.x,b=a+2.6;return exp(-1.6*a*a)+again*exp(-2.4*b*b);}
+// The size of the planets of the great machine that ours stands on.
+uniform float outer;
+float front(float r){float a=r-cue.x,b=a+2.6;return .8*(exp(-.6*a*a)+again*exp(-.9*b*b));}
 const float HIGH=2.1;
 float hash31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 float noise3(vec3 p){

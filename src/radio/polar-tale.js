@@ -29,7 +29,7 @@ export class FoxFires {
     this.stepAt = 0;
     this.landed = [0, 0, 0, 0];
     this.held = 0;
-    this.pulse = 0;
+    this.pulse = this.struck = 0;
     this.now = {
       wet: 0,
       sheen: 0,
@@ -69,7 +69,8 @@ export class FoxFires {
     this.age += dt;
     this.leaped += dt;
     const { act, age } = this;
-    this.pulse = max(this.pulse * Math.exp(-4 * dt), beat ? 1 : 0, 0.7 * hit);
+    this.struck = max(this.struck * Math.exp(-4 * dt), beat ? 1 : 0, 0.7 * hit);
+    this.pulse += (this.struck - this.pulse) * -Math.expm1(-8 * dt);
     const cue = (from, to) => age > to || (age > from && (beat || hit > 0.5));
     let speed = 0,
       paint = 0;
@@ -92,7 +93,7 @@ export class FoxFires {
     } else if (act === 'run') {
       const long = calling && this.round === 0 ? 7 : 13.5;
       const k = smooth(0, 1.4, age) * smooth(long + 1.6, long, age);
-      speed = (still ? 2 : 3.5) * k * (1 + 0.16 * low);
+      speed = (still ? 2 : 2.3) * k * (1 + 0.16 * low);
       want.run = k;
       want.neck = 0.42;
       want.head = -0.1;
@@ -138,6 +139,8 @@ export class FoxFires {
         this.reach = 0;
         Object.assign(big.pose, stand, { lift: 0.5, neck: 1.1, curl: calling ? 1 : 0 });
         big.sweep = 0;
+        // The band of light turns into threads that weave the great one.
+        this.recast = true;
       }
     } else if (act === 'meet') {
       big.size = 7;
@@ -184,13 +187,13 @@ export class FoxFires {
       if (age > 12) {
         // Over the head of the little one, and up.
         const go = age - 12,
-          f = go / 5.6;
+          f = go / 6.6;
         big.x += 13 * f + 9 * f * f;
         big.y += 7.4 * sin(min(1.5, 2.1 * f)) - 0.9 * f;
         big.z -= 17 * f * f;
         big.pitch = 0.42 * cos(min(PI, 2.4 * f)) * smooth(0, 0.6, go);
         big.size = 7 - 1.6 * smooth(0.2, 1, f);
-        big.phase += dt * 6.4;
+        big.phase += dt * 4.8;
         Object.assign(tall, { run: 1, bow: 0, neck: 0.45, head: 0, lift: 0.2, turn: 0 });
         want.head = 0.45;
         want.neck = 1.1;
@@ -236,7 +239,7 @@ export class FoxFires {
     this.speed += (speed - this.speed) * -Math.expm1(-4 * dt);
     small.x += this.speed * dt;
     if (this.leap >= 0) {
-      this.leap += dt / 0.78;
+      this.leap += dt / 1.3;
       if (this.leap >= 1) {
         this.leap = -1;
         this.leaped = 0;
@@ -244,20 +247,21 @@ export class FoxFires {
       }
     }
     const l = this.leap;
-    small.hop = l < 0 ? 0 : 0.78 * 4 * l * (1 - l);
+    small.hop = l < 0 ? 0 : 0.5 * 4 * l * (1 - l);
     small.y = small.hop;
-    small.pitch = l < 0 ? small.pitch * Math.exp(-9 * dt) : 0.42 * cos(PI * l);
+    small.pitch = l < 0 ? small.pitch * Math.exp(-9 * dt) : 0.32 * cos(PI * l);
     want.tuck = l < 0 ? 0 : sin(PI * l) ** 0.5;
     if (l >= 0) want.lift = 0.55;
     const before = small.phase;
     small.phase +=
       dt *
-      (act === 'whirl' ? 11 * want.run : l < 0 ? 2.1 + 3.1 * this.speed : 1.5) *
+      (act === 'whirl' ? 11 * want.run : l < 0 ? 2.1 + 3.7 * this.speed : 1.5) *
       min(1, 4 * small.pose.run);
     small.yaw = this.spin;
     this.aim(small, want, act === 'wake' ? 5 : 6, dt);
     small.move(dt);
-    if (now.there > 0) {
+    // It stands there from the first thread on, for they need to know where to go.
+    if (now.weave > 0) {
       this.aim(big, tall, 3.4, dt);
       big.move(dt);
     }
@@ -276,7 +280,7 @@ export class FoxFires {
     this.lay(now.wet);
     const sky = clamp(this.held / 9);
     now.sheen += (sky * now.left * (act === 'moon' ? 0.62 : 1) - now.sheen) * -Math.expm1(-0.9 * dt);
-    const slow = still ? 0.9 : act === 'run' ? 3.4 : act === 'meet' ? 1.9 : 1.6;
+    const slow = still ? 0.9 : act === 'run' ? 2.3 : act === 'meet' ? 1.9 : 1.6;
     ['ex', 'ey', 'ez', 'tx', 'ty', 'tz'].forEach((key, i) => {
       const v = this.drift,
         follow = i % 3 ? 0 : this.speed;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { tricks, trickNames } from '../src/transitions/tricks/index.js';
+import { shelved, tricks, trickNames } from '../src/transitions/tricks/index.js';
 import { Landing } from '../src/transitions/tricks/landing.js';
 import { bounce, edge, eyeAt, setting } from '../src/transitions/tricks/anamorph.js';
 import { pose as toss } from '../src/transitions/tricks/coin.js';
@@ -136,12 +136,14 @@ test('the coin never cuts into the table, jumps nowhere, and ends upright with t
   }
 });
 
-test('the show has twelve tricks, and some for people who want less motion', () => {
-  assert.equal(trickNames.length, 12);
-  for (const name of trickNames) assert.equal(tricks[name].name, name);
+test('the show has eight tricks, some for people who want less motion, and four that rest', () => {
+  assert.equal(trickNames.length, 8);
+  assert.deepEqual(shelved, ['coin', 'knit', 'mosaic', 'tablecloth']);
+  for (const name of shelved) assert.ok(!trickNames.includes(name) && tricks[name].make, name);
+  for (const name of Object.keys(tricks)) assert.equal(tricks[name].name, name);
   assert.deepEqual(
     trickNames.filter((name) => tricks[name].calm),
-    ['alchemy', 'coin', 'knit', 'origami', 'tablecloth', 'zip'],
+    ['alchemy', 'origami', 'zip'],
   );
 });
 

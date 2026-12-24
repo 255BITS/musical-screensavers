@@ -31,10 +31,10 @@ const spin = ([x, y], a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) 
 export function powers(models, seed) {
   const w = studio(models, seed, 'powers', { bloom: 0.15, exposure: 1.02 });
   w.palette(
-    [0x2f7bff, 0xff3f86, 0xffb52e],
-    [0x18c6d8, 0xff5a3c, 0xffd45a],
-    [0x7a5cff, 0xff7a2a, 0xffe07a],
-    [0x2fd0a0, 0xd94bff, 0xffa640],
+    [0x1c4cff, 0xe81e6a, 0xff9a1e],
+    [0x0a8ab8, 0xf03418, 0xffb83a],
+    [0x5a2cff, 0xff5a14, 0xffc050],
+    [0x0aa07a, 0xb81eff, 0xff8a24],
   );
   w.scene.background = new T.Color(0.001, 0.002, 0.006);
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -170,6 +170,7 @@ export function powers(models, seed) {
           .sort((a, b) => a - b);
         const to = height + ahead[Math.min(ahead.length, down) - 1];
         burst = { from: height, to, age: 0, held: drawn };
+        if (!f.calm) w.melt(1.5);
       }
     }
     drawnBefore = drawn;
@@ -179,12 +180,12 @@ export function powers(models, seed) {
       // reduced motion there is no cut: it sinks there instead.
       if (f.calm) height = mix(burst.from, burst.to, smooth(0, 2.4, burst.age));
       else {
-        height = burst.to - 0.6 * (1 - clamp(burst.age / 1.4)) ** 2;
+        height = burst.to - 0.6 * (1 - clamp(burst.age / 2.8)) ** 2;
         if (burst.age <= dt) before = height;
       }
-      drawn = burst.held * (1 - clamp(burst.age / 0.34)) ** 2;
+      drawn = burst.held * smooth(3.4, 0, burst.age);
       // Arrived. The ordinary fall takes over from a standstill.
-      if (burst.age >= (f.calm ? 2.4 : 1.4)) {
+      if (burst.age >= (f.calm ? 2.4 : 3.4)) {
         burst = null;
         speed = 0;
       }
@@ -216,8 +217,8 @@ export function powers(models, seed) {
     const calm = still.matches ? 0.35 : 1;
     if (rare > 0) since = Math.min(since, 14);
     const pace = mix(linger(height), 1.05, rare) * heading * calm;
-    const aim = (0.27 + 0.3 * meter.drive + (still.matches ? 0 : 0.8 * push)) * pace;
-    speed += (aim - speed) * -Math.expm1(-dt * 5);
+    const aim = (0.27 + 0.3 * meter.drive + (still.matches ? 0 : 0.55 * push)) * pace;
+    speed += (aim - speed) * -Math.expm1(-dt * 3);
     before = height;
     // It slows as the marble closes, and stands still in a silence.
     if (!burst) height += speed * dt * (1 - drawn) * (1 - w.foresight.pause[1]);
@@ -269,7 +270,7 @@ export function powers(models, seed) {
     const radius = mix(2.3 * fit, small, held),
       glass = held > 0 ? smooth(2.2 * fit, 1.1, radius) : 0;
     shared.marble.value.set(radius, glass);
-    layout(z, 0.35 * v[4] + 0.03 * hand * w.time + 0.16 * pose[4] - 1.2 * hand * held);
+    layout(z, 0.35 * v[4] + 0.03 * hand * w.time + 0.16 * pose[4] - 0.6 * hand * held);
     const drift = still.matches ? 0 : 0.05;
     const whirling = rare > 0;
     aim[0] = (aim[0] + drift * Math.sin(0.31 * w.time) + 0.05 * pose[5]) * (1 - rare);

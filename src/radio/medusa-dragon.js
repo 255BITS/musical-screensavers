@@ -11,6 +11,11 @@ import { assemble, ball, cut, egg, join, rod, sculpt } from './sculpt.js';
 const { max, min, abs, hypot, sin, cos } = Math;
 const samples = 256;
 export const headSeats = 104;
+// What a beat lights. act.w is the time since it fell: the light swells for a
+// third of a second, then fades at this rate.
+export const kindledGLSL = /* glsl */ `
+float kindled(float rate){return smoothstep(0.,.35,act.w)*exp(rate*act.w);}
+`;
 export const long = 11.4;
 // Seconds since the call: the snap, and when the pearl is out at the tail.
 export const caught = 13,
@@ -320,6 +325,7 @@ varying vec3 local;
 // Lantern skin: a light within, a wet rim, and small lamps of its own.
 const skin = /* glsl */ `
 uniform vec4 hunt,hunter,act;
+${kindledGLSL}
 ${skinCode}
 vec3 wetSkin(vec3 c,vec3 n,vec3 v,float within,float wet){
   float f=1.-sat(dot(n,v));
@@ -381,7 +387,7 @@ export function dragon(w, beast, order = 0) {
       vec3 v=normalize(cameraPosition-at),n=normalize(facing_);
       if(dot(n,v)<0.)n=-n;
       vec3 red=vec3(.78,.035,.03),gold=vec3(1.,.5,.1);
-      float beat_=exp(-2.2*act.w);
+      float beat_=kindled(-2.2);
       if(abs(made.w)>1.5){
         // A golden eye with a slit, turned a little forward.
         vec3 e=normalize(local-vec3(.29,.21,sign(made.w)*.275));
@@ -482,7 +488,7 @@ export function dragon(w, beast, order = 0) {
       vec3 c=mix(vec3(.62,.02,.03),vec3(1.,.48,.1)*(.45+.55*plates),belly);
       float d=made.x+hunt.z;
       float swallowed=hunter.y*exp(-2.6*d*d);
-      float run=bell(2.2*(made.x-9.*act.w))*exp(-1.4*act.w);
+      float run=bell(2.2*(made.x-9.*act.w))*kindled(-1.4);
       vec3 o=min(wetSkin(c,n,v,.22+.5*run,0.),vec3(1.,.55,.4));
       o+=vec3(1.,.74,.42)*swallowed*(.45+1.3*pow(sat(dot(n,v)),2.));
       gl_FragColor=vec4(o,1.);
@@ -625,7 +631,7 @@ export function dragon(w, beast, order = 0) {
       vec3 v=normalize(cameraPosition-at),n=normalize(facing_);
       if(made.x>.5){
         float r=made.y;
-        gl_FragColor=vec4(vec3(1.,.9,.7)*(.42*exp(-5.*r)+.012*bell(9.*(r-.52)))*(1.-r)*(1.+.8*exp(-2.*act.w)),0.);
+        gl_FragColor=vec4(vec3(1.,.9,.7)*(.42*exp(-5.*r)+.012*bell(9.*(r-.52)))*(1.-r)*(1.+.8*kindled(-2.)),0.);
         return;
       }
       if(dot(n,v)<0.)discard;

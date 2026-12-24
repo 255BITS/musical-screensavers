@@ -177,149 +177,71 @@ export const living = {
       m.size = (veil ? 8. - 4. * age : 2.8 - .9 * age) + 1.2 * hot;
     }`,
   },
-  // A school that writes. The fish pour in as one stream and close up nose
-  // to tail until each stroke is a shining ball of them, still swimming along
-  // it. Then something larger comes through.
-  shoal: {
+  // The title grows. Cords of living jelly feel their way along each stroke, light
+  // streams inside them, and threads creep out over the picture. It goes as spores.
+  mycelium: {
     face: 'wave',
     size: 1.85,
     tracking: 0.05,
     rise: 1.35,
     hold: 1.7,
     fall: 1.2,
-    press: 0.6,
-    twist: 0.2,
-    motes: 4000,
-    solidMotes: true,
+    press: 0.35,
+    twist: 0,
+    motes: 1100,
     pose: `void pose(inout Pose o) {
-      o.move.y = .045 * sin(uTime * .9 + o.mark.x * .8) + .06 * crest(o.mark.x, 1.);
+      // A slow swelling goes along the word, as along a vein.
+      o.size += .022 * sin(uTime * 1.1 - o.mark.x * 1.3) + .04 * crest(o.mark.x, .9);
       ${still}
     }`,
     lib: `
-    // The hunter passes at the same moment for the water and for the fish.
-    float dense(Ink i) {
-      float here = ramp(.85, 1.25, uEnter * 1.8 - .5 * i.at);
-      return here * (1. - ramp(-.02, .1, uExit * 1.3 - (i.p.x + 1.) / (uLine.x + 4.)));
-    }
-    // Two or three lanes of fish in a stroke. x: 0 at the tail, 1 at the nose.
-    // Returns how deep inside a fish this pixel is, who it is, and its place in it.
-    vec4 fish(Ink i) {
-      float lanes = 1.25 * i.n + 1.5, lane = floor(lanes), y = fract(lanes) - .5;
-      float swim = i.s / .2 - uTime * (.5 + .12 * lane) + .41 * lane + .3 * i.i;
-      float x = fract(swim), who = hash(mod(floor(swim), 97.) + 7. * lane + 31. * i.i);
-      y += .07 * sin(6. * x - uTime * 9. + who * 40.) * (1. - x);
-      float body = .47 * pow(max(0., sin(PI * sat((x - .13) / .87))), .62) * (1.12 - .3 * x);
-      float tail = .44 * sat((.23 - x) / .2);
-      return vec4(max(body, tail) - abs(y), who, x, y);
+    // How far the living has come here, and how far the rot.
+    float alive(Ink i) {
+      float lag = .5 * i.at + .16 * noise(i.p * 5.);
+      float grown = written(i, sat(uEnter * 1.06), .85);
+      return max(grown, step(1., uEnter)) * (1. - ramp(0., .22, uExit * 1.05 - .75 * lag - .05 * noise(i.p * 21.)));
     }`,
     under: `vec4 under(Ink i) {
-      float a = max(.94 * halo(i, .075), .5 * halo(i, .2)) * dense(i);
-      return vec4(uBed * .16 * a, a);
+      float here = alive(i);
+      float dark = max(.9 * halo(i, .09), .55 * halo(i, .22)) * here;
+      // Threads between the grains of the ground, finer the further out.
+      vec2 q = i.p * 6.5 + 1.4 * vec2(noise(i.p * 3.), noise(i.p * 3. + 9.));
+      float ridge = 1. - abs(2. * noise(q) - 1.), fine = 1. - abs(2. * noise(q * 2.3 + 5.) - 1.);
+      float out_ = max(0., -i.d);
+      float reach = .22 * ramp(.35, 1., uEnter);
+      float threads = max(smoothstep(.87, .97, ridge), .6 * smoothstep(.88, .98, fine)) * (1. - ramp(.3 * reach, reach + .001, out_)) * here;
+      vec3 own = mix(uTone, uFlare, noise(i.p * 1.7 + 4.));
+      vec3 light = own * (.75 * threads * (.6 + .6 * uBass) + .16 * halo(i, .1) * here);
+      return vec4(light, max(dark, .5 * threads));
     }`,
     body: `vec4 body(Ink i) {
-      vec4 f = fish(i);
-      vec3 own = vivid(strand(2. + 5. * mod(i.i, 4.), i.s * .4 - uTime * .1, i.n * .8), 1.);
-      // Silver flanks, a darker back, and now and then a gold one.
-      vec3 coat = mix(own, vec3(.93, 1., 1.), .62);
-      if (f.y > .87) coat = mix(uFlare, vec3(1., .9, .62), .35);
-      float on = smoothstep(-.05, .07, f.x);
-      vec3 col = mix(own * .5 + vec3(.0, .05, .08), coat * mix(1.06, .82, smoothstep(-.25, .4, f.w)), on);
-      col *= 1. - .75 * smoothstep(.1, .05, length((f.zw - vec2(.86, .06)) * vec2(1., .55))) * on;
-      // They roll together, so one light runs through the whole word.
-      float roll = pow(.5 + .5 * sin(i.p.x * 2.1 + i.p.y * 1.3 - uTime * 2.3), 8.);
-      col += vec3(.75, 1., 1.) * (.3 * roll + .55 * crest(i.p.x, .5)) * (.35 + .65 * on);
-      // The outside of the ball is the brightest.
-      col = mix(col, mix(coat, vec3(.95, 1., 1.), .6), .7 * (1. - ramp(.0, .026, i.d)));
-      float a = solid(i, .008 + .022 * sat(f.x * 3.)) * dense(i);
+      float here = alive(i);
+      vec3 normal = relief(i, 1.), l = lamp(i);
+      // Cords twist round one another inside a stroke.
+      float cord = i.n * 1.5 + .9 * sin(i.s * 7. + i.i) + .35 * noise(vec2(i.s * 5., i.i));
+      float skin = pow(abs(cos(PI * cord * .5)), .6);
+      vec4 lace = strand(2. + 5. * mod(i.i, 4.), i.s * .35 - uTime * .08, i.n * .8);
+      vec3 ink = mix(uTone, uFlare, .75 * ramp(.35, .75, noise(vec2(i.p.x * 1.3 - uTime * .12, i.p.y * 2.))));
+      vec3 own = ink * (.55 + .6 * lum(vivid(lace, 1.))), hot = mix(own, vec3(1., 1., .9), .6);
+      float grains = noise(vec2(i.s * 26. - uTime * 3.4, cord * 4. + 7. * i.i));
+      float pulse = pow(.5 + .5 * sin(i.s * 2.2 + i.i * .8 - uTime * 1.6), 5.);
+      float heart = skin * (.55 + .6 * grains) + .5 * pulse;
+      vec3 col = mix(own * .5, hot, sat(heart * .95)) * (.72 + .38 * uLevel);
+      col += hot * (.5 * crest(i.p.x, .6) + .3 * uFlash * skin);
+      col += vec3(.9, .95, 1.) * (.75 * shine(normal, l, 60.));
+      // Where it dies, a last ember runs ahead of the rot.
+      col = mix(col, uFlare * 1.2, .8 * step(.001, uExit) * (1. - here) * step(.02, here));
+      float a = solid(i, .012) * here;
       return vec4(col * a, a);
     }`,
-    mote: `${nib}
-    void mote(inout Mote m) {
-      float idx = floor(m.id * 4000.);
-      float unit = uStage.w / max(.7, uStage.y / 720.);
-      float side = hash(uWave.z + 2.) < .5 ? -1. : 1.;
-      float hunter = uExit * 1.3;
-      if (idx > 3998.5) {
-        // One long shadow with a pale belly crosses the word.
-        m.p = vec2(hunter * (uLine.x + 4.) - 1.4, .3 + .16 * sin(uExit * 5.));
-        m.color = vec4(vec3(1), step(.0001, uExit) * ramp(1., .9, uExit) * ramp(0., .06, uExit));
-        m.size = 2.5 * unit;
-        m.kind = 5.;
-        m.angle = .1 * cos(uExit * 5.);
-        return;
-      }
-      // Swim with the pen, a third of an em at a time.
-      float u = fract(uTime * (.3 + .26 * m.rnd.y) + m.id * 731.7);
-      vec2 dir = pen(m.i, m.home);
-      vec2 half_ = pen(m.i, m.home + dir * (u - .5) * .16);
-      if (dot(half_, dir) < .2) half_ = dir;
-      vec2 p = m.home + (dir + half_) * .5 * (u - .5) * .3;
-      // A short title needs fewer fish, or they would hide one another.
-      float called = step(hash(idx), uLine.y * 260. / 4000.);
-      float show = smoothstep(-.03, .02, ink(m.i, p).x) * pow(max(0., sin(PI * u)), .4) * called;
-      // They close up into the stroke, see fish(). The hunter opens it again.
-      show *= 1. - ramp(.9, 1.3, uEnter * 1.8 - .5 * m.at);
-      vec2 head = half_;
-      // The whole school comes round in one long turn.
-      float come = sat(uEnter * 1.7 - .45 * m.at - .22 * m.rnd.x);
-      float q = ease(come);
-      vec2 from = vec2(uLine.x * .5 + side * (uLine.x * .5 + 3.5 + 6. * m.rnd.x), .3 + 1.7 * side + 2.6 * (m.rnd.y - .5));
-      vec2 bend = vec2(mix(from.x, p.x, .45), p.y - 1.9 * side + 1.4 * (m.rnd.x - .5));
-      vec2 path = mix(mix(from, bend, q), mix(bend, p, q), q);
-      vec2 way = mix(bend - from, p - bend, q);
-      if (come < 1.) {
-        head = normalize(mix(normalize(way + vec2(.001, 0)), head, ramp(.82, 1., q)));
-        p = path;
-        show = mix(called, show, ramp(.7, 1., q)) * ramp(0., .14, come);
-      }
-      // Scatter: away from the jaws, fast at first.
-      float e = sat((hunter - (m.home.x + 1.2 + .5 * m.rnd.x) / (uLine.x + 4.)) * 3.4);
-      if (e > 0.) {
-        vec2 away = normalize(vec2(.35 + 1.1 * m.rnd.x, (m.home.y - .3) * 3.2 + 2.2 * (m.rnd.y - .5)));
-        float dash = 1. - pow(1. - e, 3.);
-        p += away * dash * (1.3 + 2.3 * m.rnd.y);
-        head = normalize(mix(head, away, ramp(0., .15, e)));
-        show = max(show, ramp(0., .06, e) * called) * (1. - ramp(.45, 1., e));
-      }
-      m.p = p;
-      vec4 c = strand(m.i * 5. + 2. + floor(m.rnd.x * 5.), m.rnd.y * 1.7 + uTime * .02, .5);
-      vec3 col = mix(vivid(c, 1.), vec3(.93, 1., 1.), .45);
-      if (m.rnd.x > .87) col = mix(uFlare, vec3(1., .9, .62), .35);
-      // Bodies roll together and the light runs through the school.
-      float roll = pow(.5 + .5 * sin(m.p.x * 2.1 + m.p.y * 1.3 - uTime * 2.3), 10.);
-      col = mix(col, vec3(.86, 1., 1.), .4 * roll + .5 * crest(m.p.x, .5));
-      m.color = vec4(col * (.9 + .5 * uFlash), show);
-      m.size = unit * (.17 + .07 * m.rnd.y) * (.55 + .45 * show);
-      m.angle = atan(head.y, head.x);
-      m.kind = (head.x < 0. ? -1. : 1.) * (1. + m.rnd.y);
-    }`,
-    sprite: `${square}
-    vec4 sprite(vec2 uv, float kind) {
-      if (kind > 4.) {
-        // A barracuda: long, dark, forked tail, light below.
-        uv.y += .04 * sin(uv.x * 4. + uTime * 9.) * (1. - uv.x);
-        float h = .155 * pow(max(0., (1. - uv.x) * (uv.x + .74)), .55) * (uv.x > .55 ? 1. - .5 * (uv.x - .55) : 1.);
-        float t = sat((-.62 - uv.x) / .34);
-        h = max(h, t > 0. && uv.x > -.96 + .2 * (1. - abs(uv.y) / .26) ? .02 + .25 * t : 0.);
-        h = max(h, (uv.y > 0. ? .14 : .11) * exp(-sq((uv.x + .28) / .09)));
-        float a = smoothstep(.012, -.012, abs(uv.y) - h);
-        vec3 c = mix(vec3(.62, .8, .85), vec3(.015, .05, .09), smoothstep(-.07, .02, uv.y));
-        c *= 1. - .9 * smoothstep(.024, .012, length(uv - vec2(.74, .025)));
-        return vec4(c, .94 * a);
-      }
-      uv.y *= sign(kind);
-      float k = fract(abs(kind)) * TAU;
-      uv.y += .16 * sin(uv.x * 2.6 + uTime * 13. + k) * (.75 - uv.x) * .7;
-      float h = .37 * pow(max(0., (1. - uv.x) * (uv.x + .62)), .6);
-      float t = sat((-.42 - uv.x) / .5);
-      h = max(h, t > 0. && uv.x > -.98 + .3 * (1. - abs(uv.y) / .5) ? .04 + .44 * t : 0.);
-      float a = smoothstep(.09, .02, abs(uv.y) - h);
-      float light = mix(1.35, .5, smoothstep(-.24, .26, uv.y));
-      light += .55 * exp(-sq((uv.y - .02) / .07)) * step(-.5, uv.x);
-      light *= 1. - .85 * smoothstep(.15, .07, length(uv - vec2(.6, .07)));
-      // A dark outline keeps one fish apart from the next.
-      light *= .3 + .7 * smoothstep(-.02, .06, h - abs(uv.y));
-      return vec4(vec3(light), a);
+    mote: `void mote(inout Mote m) {
+      float gone = sat((uExit * 1.05 - .38 * m.at - .08 * m.rnd.x) * 1.7);
+      float t = gone > 0. ? gone : fract(uTime * (.05 + .05 * m.rnd.y) + m.id * 57.);
+      float few = gone > 0. ? 1. : step(.86, m.rnd.x) * step(1., uEnter);
+      vec2 curl = vec2(noise(m.home * 2.4 + t * 1.7) - .5, noise(m.home * 2.4 + 17. - t) - .28);
+      m.p = m.home + curl * t * (1.1 + 1.2 * m.rnd.y) + vec2(.12 * sin(t * 7. + m.id * 40.), .25 * t) * t;
+      m.color = vec4(mix(mix(uTone, vec3(1., 1., .9), .3), uFlare, step(.7, m.rnd.y)), few * ramp(0., .12, t) * pow(1. - t, 1.4) * .85);
+      m.size = 1.7 + 2.4 * m.rnd.y * m.rnd.x;
     }`,
   },
   // A stem writes the word, then petals of the lotus open along it. Whole

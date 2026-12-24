@@ -14,6 +14,7 @@ import { mosaic } from './mosaic.js';
 import { origami } from './origami.js';
 import { tablecloth } from './tablecloth.js';
 import { zip } from './zip.js';
+import { paced } from './pace.js';
 
 const all = [
   alchemy,
@@ -29,8 +30,13 @@ const all = [
   tablecloth,
   zip,
 ];
-export const tricks = Object.fromEntries(all.map((trick) => [trick.name, trick]));
-export const trickNames = Object.keys(tricks);
+export const tricks = Object.fromEntries(all.map((trick) => [trick.name, paced(trick)]));
+// Tricks that rest: cozy props that break the spell between two dark scenes.
+// Their code stays and they still play when asked for by name, but the director
+// never chooses one. Take a name off the list to bring its trick back.
+// The coin rests for another reason: it ran at 17 frames a second on the TV.
+export const shelved = ['coin', 'knit', 'mosaic', 'tablecloth'];
+export const trickNames = Object.keys(tricks).filter((name) => !shelved.includes(name));
 
 // How well a trick suits this pair, 0 to about 1. A trick that needs a round
 // subject on both sides asks for it with `heroes`.

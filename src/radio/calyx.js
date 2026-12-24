@@ -4,28 +4,27 @@ import { gradual } from '../gradual.js';
 import { uniform } from '../world.js';
 import { scatter, studio } from './stage.js';
 import { omens } from './dream.js';
-import { ABOVE, CLOSE, HATCH, RARE, SEEN, SPREAD, Tale, each, flock, visitor } from './calyx-tale.js';
+import { ABOVE, CLOSE, RARE, SPREAD, Tale, each, flock, visitor } from './calyx-tale.js';
 import { Flight } from './calyx-flight.js';
 import { light } from './calyx-light.js';
 import { birds } from './calyx-birds.js';
-import { young } from './calyx-chicks.js';
 import { nest } from './calyx-nest.js';
 import { beams, drops, evening, pads, water } from './calyx-water.js';
 
 // Root, middle and lip of the flower. It never comes back in the same colors.
 const dresses = [
-  [0x9c0a4c, 0xff4f98, 0xffd3e4],
-  [0xc8560c, 0xffb93e, 0xfff0c4],
-  [0x5c1c9e, 0xb56bff, 0xf1dcff],
-  [0x9a1210, 0xff5a34, 0xffcf8c],
+  [0x3a0018, 0xc8063e, 0xff7a4e],
+  [0x140450, 0x6a14e0, 0xe06aff],
+  [0x3a0604, 0xd83c06, 0xffb23c],
+  [0x021e24, 0x067a72, 0x8cffb8],
 ].map((set) => set.map((hex) => new T.Color(hex)));
 
 // A lily whose petals are asleep. See calyx-tale.js.
 export const garden = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'garden', { bloom: 0.17, exposure: 1.02 });
+  const w = studio(models, seed, 'garden', { bloom: 0.2, exposure: 0.94 });
   const u = w.uniforms;
   const { rng } = w;
-  w.palette([0x3a2a86, 0xe0608f, 0xffd6ab], [0x173f7c, 0xe8845c, 0xffe0a0], [0x2d266b, 0x9a6af0, 0xffdce4]);
+  w.palette([0x200a66, 0xb01450, 0xff9a5a], [0x06205c, 0xb03a18, 0xffb050], [0x1c0c5c, 0x6a24d0, 0xff7ab8]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const step = TAU / each;
   let side = rng() < 0.5 ? -1 : 1;
@@ -50,7 +49,7 @@ export const garden = gradual(function* (models, seed) {
     high = 0.3 + 0.03 * w.design[3];
   Object.assign(u, {
     gaps: uniform(new Float32Array(each)),
-    // How bright, how far the petals lie down, how far the eggs are, the color.
+    // How bright, how far the petals lie down, nothing, the color.
     heart: uniform(new T.Vector4(1, 0, 0, 1)),
     look_: uniform(new T.Vector4()),
     moonAt: uniform(
@@ -74,7 +73,6 @@ export const garden = gradual(function* (models, seed) {
   nest(w);
   yield;
   birds(w);
-  young(w, flight.young);
   const { dispose } = w;
   w.dispose = () => {
     flight.map.dispose();
@@ -153,7 +151,7 @@ export const garden = gradual(function* (models, seed) {
       flung = bud.flung(0, 1),
       times = bud.way[1],
       grand = bud.way[2];
-    u.bud_.value.set(shut, flung, 1.2 + 4.6 * bud.age, bud.power * smooth(0, 0.1, bud.age) * Math.exp(-0.55 * bud.age));
+    u.bud_.value.set(shut, flung, 1.2 + 4.6 * bud.age, bud.power * smooth(0, 0.5, bud.age) * Math.exp(-0.55 * bud.age));
     // The greatest moment sends a shaft of light out between every two petals.
     if (grand) for (let j = 0; j < each; j++) u.gaps.value[j] = Math.max(u.gaps.value[j], 0.9 * flung);
     // A returning passage sends more rings.
@@ -163,31 +161,27 @@ export const garden = gradual(function* (models, seed) {
     u.heart.value.set(
       (0.92 + 0.28 * clamp(mass[0]) + 0.1 * Math.sin(1.1 * t) + 0.25 * omen.value.x) * (1 - 0.3 * shut + 0.22 * flung),
       now[SPREAD],
-      now[HATCH],
+      0,
       mean(tale.coat, flock),
     );
     u.look_.value.set(turn_, smooth(0, 1, now[RARE]), 0, 0);
-    // Near for the first one, far for all of them, very near for the nest.
+    // Near for the first one, far for all of them.
     const rare = smooth(0, 1, now[RARE]),
-      seen = now[SEEN],
-      close = now[CLOSE] * (1 - seen);
-    const blend = (a, close_, above, nest_, omen_) =>
-      mix(mix(mix(mix(a, above, now[ABOVE]), close_, close), nest_, seen), omen_, rare);
-    const hatched = smooth(0.45, 0.85, now[HATCH]);
-    const far = blend(7.4, 5.9, 9.4, mix(2.2, 2.95, hatched), 18) + 0.18 * v[6],
-      up = blend(0.24, 0.42, 0.4, 0.66, 0.05) + 0.025 * v[5];
-    const hero = tale.hero * step,
-      across = turn_ - (TAU / 4) * side;
+      close = now[CLOSE];
+    const blend = (a, close_, above, omen_) => mix(mix(mix(a, above, now[ABOVE]), close_, close), omen_, rare);
+    const far = blend(7.4, 5.9, 9.4, 18) + 0.18 * v[6],
+      up = blend(0.24, 0.42, 0.4, 0.05) + 0.025 * v[5];
+    const hero = tale.hero * step;
     // To the side, to leave room for whoever comes.
-    const x = 0.9 * close * Math.cos(hero) + 0.32 * seen * hatched * Math.cos(across),
-      z = 0.9 * close * Math.sin(hero) + 0.32 * seen * hatched * Math.sin(across);
+    const x = 0.9 * close * Math.cos(hero),
+      z = 0.9 * close * Math.sin(hero);
     const eye = [
       far * Math.cos(up) * Math.cos(turn_) + x,
       far * Math.sin(up),
       far * Math.cos(up) * Math.sin(turn_) + z,
     ];
-    const at = [x, blend(0.34, 0.3, 0.45, mix(-0.12, 0.1, hatched), 0), z];
-    // For the flower in the sky we look up at the moon, with the nest below.
+    const at = [x, blend(0.34, 0.3, 0.45, 0), z];
+    // For the flower in the sky we look up at the moon, with the fire below.
     const beside = Math.atan2(Math.sin(moon - turn_ - Math.PI), Math.cos(moon - turn_ - Math.PI)),
       toward = moon - clamp(beside, -0.13, 0.13);
     const sight = [Math.cos(toward), Math.tan(0.65 * high + 0.045), Math.sin(toward)];

@@ -14,8 +14,8 @@ export function water(w, deep, violet = false) {
       // Refraction follows the long tail of a chord. Only the ceiling
       // and the moving shafts shear. The animal's pose stays independent.
       vec2 drift=.29*vec2(reverb.x+.38*wash.x,reverb.z-.57*wash.w);
-      float lens=noise(vec2(q.x*14.+clock*.25,clock*.58)+drift);
-      float shafts=.16+.96*lens*lens+.51*noise(vec2(91.*q.x,clock*.49)+drift.yx);
+      float lens=noise(vec2(q.x*8.+clock*.15,clock*.32)+drift);
+      float shafts=.2+.8*lens*lens+.36*noise(vec2(37.*q.x,clock*.31)+drift.yx);
       float occlusion=exp(-2.63*length(uv-vec2(.41,.65)));
       float caustic=fbm((q+vec2(.034*clock,0.))*vec2(5.,14.)+.3*ripple.xy);
       vec3 color=vec3(.002,.005,.023)+vec3(.004,.061,.138)*depth*depth;

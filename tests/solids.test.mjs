@@ -98,7 +98,7 @@ test('the wire unwinds, turns, is walked round, hangs in a mobile, and nothing j
       }
       before = { place, slot, turn, bend };
     };
-    const acts = play(it, 100, seed, (t) => (t > 50 && t < 68 ? t - 50 : -1));
+    const acts = play(it, 125, seed, (t) => (t > 50 && t < 68 ? t - 50 : -1));
     assert.deepEqual([...acts].sort(), ['after', 'live', 'mobile', 'open', 'spin', 'walk', 'wind']);
     assert(it.index >= 2);
   }

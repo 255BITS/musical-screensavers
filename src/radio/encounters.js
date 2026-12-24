@@ -172,19 +172,6 @@ export function procession(p) {
   };
 }
 
-// A skyline or an empty valley, and a transit on some nights. The
-// oscillators that move the sun and moon never decide what is present.
-export function valley(p) {
-  return {
-    city: p[7] + 0.38 * p[5] > 0.02,
-    moon: p[11] + 0.35 * p[6] > 0.12,
-    side: p[10] + 0.13 * p[4] < 0 ? -1 : 1,
-    altitude: 0.032 * p[9] - 0.017 * p[6],
-    longitude: 0.181 * p[8] + 0.089 * p[4],
-    radius: 0.025 * p[5] - 0.016 * p[7],
-  };
-}
-
 // Structural choices for a continuous pane remain integers and persist
 // through each revolution. Motion bends the lead and moves the light.
 export function tracery(p) {
@@ -378,17 +365,4 @@ export function altitude(flight, index, scale, z, air) {
   if (!index) return floor + 0.34 + flight.rise * 0.62;
   if (index === 1 && flight.two) return floor + 0.18 - 0.33 * flight.rise;
   return Math.max(floor, 5.06 + (9 - z) * (0.166 + 0.085 * air));
-}
-
-// Choose the current as the school arrives. The networks keep steering
-// the individual fish while the route and the side of each shoal hold.
-export function shoaling(p) {
-  const pull = p[9] + 0.39 * p[4] - 0.27 * p[7];
-  return {
-    course: pull < -0.291 ? 2 : pull > 0.313 ? 1 : 0,
-    hand: p[10] - 0.31 * p[8] < 0 ? -1 : 1,
-    below: p[6] > 0.13,
-    tilt: 0.21 * p[7] + 0.14 * p[8],
-    space: 0.43 * p[5] + 0.19 * p[11],
-  };
 }

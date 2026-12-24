@@ -130,7 +130,9 @@ export const manta = gradual(function* (models, seed) {
     at[2].set(0, 0, 0, 0);
     const down = (j, out) => {
       const [x0, z0, x1, z1, y0, y1] = ways[kindOf(j + 1)];
-      const go = j < here || f > 0 ? 1 : smooth(0, 7.4, j === here ? rest : 0);
+      // The next one down has not begun its way yet: or it would leap back to
+      // the beginning of it on the frame that it becomes the swimmer.
+      const go = j < here || (j === here && f > 0) ? 1 : smooth(0, 7.4, j === here ? rest : 0);
       const big = scaleOf(j + 1);
       out.set(
         -hand * mix(mix(x0, x1, go), 0, tower) * big,
@@ -287,17 +289,17 @@ class Hush {
       : Math.max(want, 0.75 * f.pause[0], 0.75 * f.pause[1], this.power * (1 - smooth(2.2, 4.2, this.age)));
     this.night += clamp(want - this.night, -0.8 * dt, 1.1 * dt);
     this.spin += 1.7 * dt * this.night * (1 - f.pause[1]);
-    this.lit = this.age < 6 ? this.power * smooth(0, 0.12, this.age) * (1 - smooth(2.4, 4.8, this.age)) : 0;
+    this.lit = this.age < 6 ? this.power * smooth(0, 1.4, this.age) * (1 - smooth(2.4, 4.8, this.age)) : 0;
   }
   read(light, lamp, fish) {
     const { night, lit, age, power } = this;
     const shown = lit > 0 ? this.paid : this.next;
-    const run = this.calm ? 25 : 90;
+    const run = this.calm ? 25 : 38;
     // A returning passage and the greatest moment send a second wave after it.
-    const second = (shown.twice || shown.grand) && age > 1 && age < 6 ? 3 + 40 * (age - 1) : -100;
+    const second = (shown.twice || shown.grand) && age > 1 && age < 6 ? -14 + 34 * (age - 1) : -100;
     light.set(3 + run * Math.min(age, 9), (this.calm ? 0.5 : 1) * lit, second, 0.86 * night);
     lamp.lerp(lamps[shown.colour] ?? lamps[0], 0.08);
-    const burst = power * smooth(0, 0.14, age) * (1 - smooth(1.4, 4.2, age));
+    const burst = power * smooth(0, 0.7, age) * (1 - smooth(1.4, 4.2, age));
     fish.set(night, burst * (this.calm ? 0.3 : 1), this.spin, 0);
     // How far the view rises and draws back: further for the greatest.
     this.wide = night * (shown.grand ? 1.8 : 0.7) * (this.calm ? 0.3 : 1);

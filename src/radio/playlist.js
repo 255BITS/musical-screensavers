@@ -1,15 +1,18 @@
 import { clamp, mix, random, smooth, TAU } from '../random.js';
 import { listen, Phrase } from '../score.js';
 import { silence } from '../audio.js';
-import { names, families, pieces } from './catalog.js';
+import { names, rotation, share, undersea, families, pieces } from './catalog.js';
 
 // How long a visit lasts, in seconds: time for a story and its set piece. A
 // set piece that began late may keep the scene for this much longer.
 export const stay = [45, 75];
 export const patience = 65;
 
-const groups = families.map((f) => names.filter((n) => pieces[n][0] === f));
-const affinity = names.map((name) => {
+// Other visits between two scenes under the sea.
+export const ashore = 3;
+
+const groups = families.map((f) => rotation.filter((n) => pieces[n][0] === f));
+const affinity = rotation.map((name) => {
   const group = groups.findIndex((g) => g.includes(name));
   const siblings = groups[group];
   return { name, group, angle: (TAU * siblings.indexOf(name)) / siblings.length };
@@ -25,8 +28,9 @@ function orientation(net, rng) {
   return Math.atan2(a[10] + b[11], a[11] - b[10]);
 }
 
-// Each pass visits the whole gallery. Between passes avoid the most recent
-// six pieces. Reserve enough slots to interleave even the last few families.
+// Each pass visits the whole gallery, except that half of the sea waits for the
+// next one. Between passes avoid the most recent six pieces. Reserve enough
+// slots to interleave even the last few families, and to space out the sea.
 export class Playlist {
   constructor(seed, only, net, banned = new Set()) {
     this.rng = random(seed ^ 0x387b32e1);
@@ -35,7 +39,9 @@ export class Playlist {
     this.phrase = new Phrase();
     this.time = 0;
     this.history = [];
-    this.played = new Set();
+    // The turns that each scene still has in this pass. A share that is not whole
+    // adds up from pass to pass, from a random start so that anyone can open.
+    this.turns = new Map(rotation.map((name) => [name, share(name) % 1 ? this.rotation() : 0]));
     this.banned = banned;
     this.still = names.includes(only) && !banned.has(only) ? only : null;
     this.visits = 1;
@@ -48,8 +54,7 @@ export class Playlist {
     return groups.map(() => orientation(this.net, this.rotation));
   }
   select() {
-    const { rng, history, played, net, banned } = this;
-    const heard = (n) => played.has(n) || banned.has(n);
+    const { rng, history, net } = this;
     // The audience is still hearing this phrase as we assemble the
     // next set. Freeze it for both renderers, including a delayed link.
     // Silence and cold starts keep access to the entire learned prior.
@@ -57,21 +62,29 @@ export class Playlist {
     const arrival = history.length && this.phrase.energy > 0.018 ? sound : undefined;
     const score = history.length ? listen(net, rng, sound, undefined, 0.225) : net.sample(rng, 0.192);
     const variation = net.sample(rng, 0.29);
-    if (names.every(heard)) played.clear();
-    if (!played.size) this.offset = this.orientations();
-    const left = affinity.filter((row) => !heard(row.name));
-    const largest = groups.findIndex((group) => group.filter((n) => !heard(n)).length > left.length / 2);
-    const recent = history.slice(0, 6);
-    const eligible = left.filter(
-      ({ name, group }) =>
-        (largest === -1 || group === largest) &&
-        families[group] !== pieces[history[0]]?.[0] &&
-        !recent.includes(name)
-    );
+    let { left, fits } = this.remaining();
+    // Two passes are enough for anything that can play. With almost everything
+    // banned, let the rules go.
+    for (let i = 0; i < 2 && !fits.length; i++) {
+      for (const name of rotation) this.turns.set(name, this.turns.get(name) + share(name));
+      this.offset = this.orientations();
+      ({ left, fits } = this.remaining());
+    }
+    const count = (test) => left.reduce((sum, row) => sum + (test(row) ? row.turns : 0), 0);
+    const total = count(() => true);
+    const due = (ashore + 1) * count(({ name }) => undersea.includes(name)) - ashore >= total;
+    const largest = groups.findIndex((_, i) => count(({ group }) => group === i) > total / 2);
+    // What will not fit any more unless it comes now goes first.
+    const eligible = [
+      fits.filter(({ name }) => due && undersea.includes(name)),
+      fits.filter(({ group }) => group === largest),
+      fits,
+      affinity.filter(({ name }) => !this.banned.has(name)),
+    ].find((rows) => rows.length);
     const turn = Math.atan2(score[10] + 0.69 * variation[6], score[11] + 0.83 * variation[4]);
     let best = -Infinity,
       chosen;
-    for (const row of eligible.length ? eligible : left) {
+    for (const row of eligible ?? affinity) {
       const { group, angle } = row;
       const vote =
         0.81 * score[group + 4] +
@@ -83,7 +96,7 @@ export class Playlist {
       }
     }
     const name = this.still || chosen;
-    played.add(name);
+    if (!this.still) this.turns.set(name, this.turns.get(name) - 1);
     history.unshift(name);
     history.length = Math.min(history.length, names.length);
     return {
@@ -99,12 +112,27 @@ export class Playlist {
       fade: mix(2.28, 3.16, clamp(0.5 + 0.48 * score[9])),
     };
   }
+  // The turns still to come in this pass, and which of them can follow what has
+  // just played. If none can, the next pass begins and takes them along.
+  remaining() {
+    const { turns, banned, history } = this;
+    const recent = history.slice(0, 6);
+    const wet = history.slice(0, ashore).some((name) => undersea.includes(name));
+    const left = affinity
+      .map((row) => ({ ...row, turns: Math.floor(turns.get(row.name)) }))
+      .filter((row) => row.turns > 0 && !banned.has(row.name));
+    const fits = left.filter(
+      ({ name, group }) =>
+        families[group] !== pieces[history[0]]?.[0] && !recent.includes(name) && !(wet && undersea.includes(name))
+    );
+    return { left, fits };
+  }
   skip() {
     if (!this.still) this.requested = true;
   }
   // Take a failed scene out of the gallery. False if none remain.
   reject(name) {
-    if (names.every((n) => n === name || this.banned.has(n))) return false;
+    if (rotation.every((n) => n === name || this.banned.has(n))) return false;
     this.banned.add(name);
     if (this.still === name) this.still = null;
     if (this.upcoming?.name === name) this.upcoming = null;

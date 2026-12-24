@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { TAU, clamp, mix, smooth } from '../random.js';
-import { HATCH, OPEN, RARE, SPREAD, each, flock, rings, visitor } from './calyx-tale.js';
+import { OPEN, RARE, SPREAD, each, flock, rings, visitor } from './calyx-tale.js';
 
 // Where every petal, bird and chick is and how it is bent. One row of a small
 // texture for each: six cells about the whole, then its spine from the root
@@ -8,13 +8,6 @@ import { HATCH, OPEN, RARE, SPREAD, each, flock, rings, visitor } from './calyx-
 export const knots = 24;
 export const cells = 6;
 export const cast = flock + 1;
-export const brood = 3;
-// Where the young sit: across, toward us, and which way they face.
-const places = [
-  [-0.265, 0.07, -0.42],
-  [0.01, -0.1, 0.1],
-  [0.27, 0.09, 0.5],
-];
 export const pond = -0.97;
 const { sin, cos, PI, atan2, hypot, floor, abs, min, max } = Math;
 const wrap = (a) => atan2(sin(a), cos(a));
@@ -48,7 +41,7 @@ const frame = new T.Matrix4(),
   euler = new T.Euler();
 
 // Before a great moment the lily shuts into a bud and leans; on the stroke it
-// flies open flat, from the middle, or round and round, or every other petal.
+// opens flat, from the middle, or round and round, or every other petal.
 export class Bud {
   constructor() {
     this.shut = this.weight = this.power = this.was = 0;
@@ -64,7 +57,7 @@ export class Bud {
     this.age += dt;
     if (f.struck !== this.struck) {
       this.struck = f.struck;
-      // Only what had begun to shut can fly open.
+      // Only what had begun to shut can open.
       if (this.shut > 0.2) {
         this.age = 0;
         this.power = Math.min(1, 1.15 * this.shut);
@@ -85,18 +78,18 @@ export class Bud {
     // In a silence it holds its breath, half shut.
     want = Math.max(want, 0.55 * f.pause[0], 0.7 * f.pause[1], 0.08 * f.pause[3]);
     if (rare) want = 0;
-    const down = this.age < 0.4 ? 9 : 0.9;
+    const down = this.age < 3.2 ? 0.12 + 0.3 * smooth(0, 1, this.age) : 0.6;
     this.shut += clamp(want - this.shut, -down * dt, 1.3 * dt);
   }
   // How far the petal at this seat and ring is flung open.
   flung(stay, ring) {
-    if (this.age > 7) return 0;
+    if (this.age > 9) return 0;
     const [kind, times] = this.way;
     const late = kind === 1 ? 0.06 * stay : kind === 2 ? 0.3 * (stay % 2) : 0;
     const a = this.age - late - 0.16 * (1 - ring);
     if (a <= 0) return 0;
-    const hold = 2.2 + 0.7 * Math.min(2, times);
-    return this.power * smooth(0, 0.14, a) * (1 - smooth(hold, hold + 2.4, a)) * (1 + 0.22 * Math.exp(-2.2 * a) * Math.sin(10 * a));
+    const hold = 3.4 + 0.7 * Math.min(2, times);
+    return this.power * smooth(0, 3.2, a) * (1 - smooth(hold, hold + 3.2, a));
   }
 }
 
@@ -105,8 +98,7 @@ export class Flight {
     this.tale = tale;
     this.moon = moon;
     this.bud = new Bud();
-    this.young = Array.from({ length: 2 * brood }, () => new T.Vector4());
-    this.fed = this.dip = this.swell = 0;
+    this.swell = this.push = 0;
     this.birds = Array.from({ length: flock + 1 }, (_, i) => {
       const v = sample(i % 2);
       const ring = i === visitor ? 0 : floor(i / each) / (rings - 1);
@@ -256,13 +248,6 @@ export class Flight {
       return { at, yaw: atan2(to[1], to[0]) - 0.35 * side, pitch: 0.55, nod: 0.25, stiff: 2.3 };
     }
     const s = stations[b.spot];
-    if (tale.act === 'nest') {
-      // Out of the way of the nest, and not past our nose.
-      const az = atan2(camera.position.z, camera.position.x),
-        off = wrap(b.seat - az);
-      const a = az + (off < 0 ? -1 : 1) * max(1.6, abs(off));
-      return { at: [13 * cos(a), 3 + v[0], 13 * sin(a)], yaw: a, pitch: 0.3, stiff: 1.5 };
-    }
     const at = this.station(
       camera,
       [s[0] + 0.05 * sin(t + v[1]), s[1] + 0.045 * sin(1.3 * t + v[2]), s[2] * (1 + 0.05 * v[3])],
@@ -272,31 +257,13 @@ export class Flight {
     const across = abs(s[0]) < 0.5 ? 0.95 * -Math.sign(s[0]) : 0.3 * b.side;
     return { at, yaw: inward + across + 0.25 * sin(0.7 * t), pitch: 0.62 + 0.12 * v[4], stiff: 1.9 };
   }
-  // The one that is always up. It drinks, backs off to see what goes on, and
-  // brings the chicks their supper.
+  // The one that is always up. It drinks and backs off to see what goes on.
   guest(b, now, camera, side, reach) {
     const { tale, time } = this;
     const { act } = tale;
     const az = atan2(camera.position.z, camera.position.x);
-    if (act === 'nest' && tale.age > 1.2) {
-      const turn_ = 0.5 * time,
-        which = floor(turn_) % brood,
-        dip = now[HATCH] > 0.85 ? smooth(0.12, 0.42, turn_ % 1) * (1 - smooth(0.72, 0.95, turn_ % 1)) : 0;
-      const a = az - 1.5 * side;
-      const mouth = this.mouths?.[which] ?? [0, 0.1, 0];
-      this.fed = which;
-      this.dip = dip;
-      const beak = [
-        mix(0.62 * cos(a), mouth[0], dip),
-        mix(0.55, mouth[1] - 0.02, dip),
-        mix(0.62 * sin(a), mouth[2], dip),
-      ];
-      // It is away for food until they are out.
-      if (now[HATCH] < 0.7) return { at: [8 * cos(a), 3, 8 * sin(a)], yaw: a, pitch: 0.3, stiff: 1.2 };
-      return { tip: beak, yaw: a + PI, pitch: 0.2, nod: 0.3, amp: 0.72, stiff: 4.6 };
-    }
     if (this.rare) {
-      // It stays behind and minds the nest.
+      // It stays behind and minds the fire.
       const a = az + 1.15 * side;
       return { at: [1.7 * cos(a), 0.85 + 0.1 * sin(time), 1.7 * sin(a)], yaw: a + PI, pitch: 0.5, stiff: 2 };
     }
@@ -318,7 +285,8 @@ export class Flight {
   step(dt, now, camera, { side, rare, beat, hit }) {
     this.time += dt;
     this.rare = rare;
-    this.swell = beat && rare ? 1 : this.swell * Math.exp(-dt * 2.4);
+    this.push = beat && rare ? 1 : this.push * Math.exp(-dt * 2.4);
+    this.swell += (this.push - this.swell) * -Math.expm1(-7 * dt);
     this.rareAge = rare ? (this.rareAge ?? 0) + dt : 0;
     const { birds, tale } = this;
     if (beat && ['fly', 'turn'].includes(tale.act)) this.swap((this.swaps = (this.swaps ?? 0) + 1));
@@ -491,34 +459,7 @@ export class Flight {
         [show, 0, 0, 0],
       ]);
     }
-    this.nestlings(now[HATCH], az, clock);
     this.map.needsUpdate = true;
-  }
-  // Three young side by side, who stretch and gape when supper comes.
-  nestlings(hatch, g, clock) {
-    const { sin: s, cos: c } = Math;
-    this.mouths = Array.from({ length: brood }, (_, n) => {
-      const [a, near, turn_] = places[n];
-      const out = smooth(0.5 + 0.04 * n, 0.88 + 0.04 * n, hatch);
-      // Up out of its shell, then to its own side of the nest.
-      const across = mix(0.57, 1, out) * a;
-      const fed = this.fed === n ? this.dip : 0;
-      const begs = max(fed, smooth(0.1, 0.8, sin(0.9 * clock + 2.1 * n)));
-      const yaw = g + turn_ + 0.22 * sin(0.7 * clock + 2 * n) * (1 - fed);
-      const tilt = mix(0.22, 0.72, begs) + 0.06 * sin(5 * clock + n) * begs;
-      const size = mix(0.4, 1.12, out);
-      const at = [
-        -s(g) * across + c(g) * near,
-        mix(-0.35, -0.195, out) + 0.03 * begs + 0.012 * sin(2.3 * clock + n),
-        c(g) * across + s(g) * near,
-      ];
-      const shut = smooth(0.97, 0.985, (0.21 * clock + 0.37 * n) % 1);
-      this.young[2 * n].set(...at, yaw);
-      this.young[2 * n + 1].set(tilt, begs * smooth(0.85, 1, out), out > 0 ? size : 0, shut);
-      // Where the food goes, in the world.
-      const reach = 0.13 + 0.15 * c(tilt);
-      return [at[0] + reach * c(yaw), at[1] + 0.03 + 0.15 * s(tilt), at[2] + reach * s(yaw)];
-    });
   }
   write(row, spine, d, head) {
     const { data } = this,

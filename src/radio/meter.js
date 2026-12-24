@@ -1,6 +1,27 @@
 import { Response } from './response.js';
 import { clamp, mix } from '../random.js';
 
+// What a picture sees of a hit. Light that jumps on every note is a flash, so it
+// swells for about a sixth of a second and then fades over a whole one. The
+// decisions of a scene keep reading the hit itself.
+export class Swells {
+  constructor(count) {
+    this.held = new Float32Array(count);
+    this.rising = new Float32Array(count);
+    this.values = new Float32Array(count);
+  }
+  step(dt, hits) {
+    const { held, rising, values } = this;
+    const k = -Math.expm1(-15 * dt),
+      fade = Math.exp(-2.4 * dt);
+    for (let i = 0; i < values.length; i++) {
+      held[i] = Math.max(hits[i], held[i] * fade);
+      rising[i] = mix(rising[i], held[i], k);
+      values[i] = mix(values[i], rising[i], k);
+    }
+  }
+}
+
 // Envelope followers per band keep a low kick out of the treble. Two
 // rates catch fast attacks and let the shape settle over several frames.
 // The rolling strip carries only levels. Its oldest row is 4.27 s old.
@@ -15,6 +36,8 @@ export class Spectrum {
     this.resonance = new Float32Array(12);
     this.peaks = new Float32Array(12);
     this.attacks = new Float32Array(12);
+    this.plucks = new Swells(12);
+    this.glints = new Swells(4);
     this.history = new Float32Array(128 * 12);
     this.head = 127;
     this.drive = 0;
@@ -62,6 +85,8 @@ export class Spectrum {
       sum += v;
       moment += v * i;
     }
+    this.plucks.step(dt, this.attacks);
+    if (this.response) this.glints.step(dt, this.response.punch);
     this.centroid = mix(this.centroid, (moment + 0.48) / (sum * 11 + 0.96), -Math.expm1(-dt * 3.13));
     this.low = (values[0] + values[1] + values[2]) / 3;
     this.mid = (values[3] + values[4] + values[5] + values[6] + values[7]) / 5;

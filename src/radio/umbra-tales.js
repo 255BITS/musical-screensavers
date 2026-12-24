@@ -245,7 +245,7 @@ export const beast = {
 };
 
 // Before a great moment both shadows curl into one dark shape that cannot be
-// named. It draws tighter, and late two eyes open in it.
+// named. It draws tighter, and late two slits open in it.
 const rim = Array.from({ length: 24 }, () => [0, 0]),
   ring = [...rim, rim[0]];
 export const curled = {
@@ -274,11 +274,8 @@ export const curled = {
         pen.shape(rim);
         pen.fur(ring, 97, 0.045 + 0.17 * strain, 0.9);
         if (open < 0.02) return;
-        for (const x of [-0.04, 0.3]) {
-          // The eyes stretch wide and their pupils close to slits.
-          pen.hole(() => pen.disc(x, 0.12, 0.12 + 0.02 * strain, 0.085 * open * (1 + 0.7 * strain), 12));
-          pen.disc(x + 0.045, 0.12, 0.03 * (1 - 0.6 * strain), 0.06 * open * (1 + 0.7 * strain));
-        }
+        // Two slits of light, no more.
+        for (const x of [-0.06, 0.32]) pen.hole(() => pen.disc(x, 0.12, 0.1 + 0.05 * strain, 0.018 * open * (1 + strain), 12));
       }),
     );
   },

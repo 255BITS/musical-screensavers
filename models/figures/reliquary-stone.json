@@ -1,0 +1,137 @@
+{
+  "name": "reliquary-stone",
+  "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+  "recipe": "unified_v21",
+  "format": "PGNA",
+  "count": 204800,
+  "z_dim": 6,
+  "particles": 131072,
+  "selected": 6000,
+  "steps": 6000,
+  "warm": 24000,
+  "holdout_w1": [
+    0.360724,
+    0.001643
+  ],
+  "names": [
+    "alexander",
+    "deathhead",
+    "dragon_1",
+    "galaxy",
+    "hermanubis-restored",
+    "medusa",
+    "sphinx_2",
+    "striding-eagle"
+  ],
+  "check": {
+    "network": {
+      "off_the_stone": 0.00288,
+      "stone_missed": 0.00608,
+      "normal_degrees": 13.06608,
+      "thickness": 0.19517,
+      "normals_disagree": 0.18951,
+      "normals_lie": 0.13164,
+      "crowding": 0.25288
+    },
+    "trusted": 0.99,
+    "plain_grid": {
+      "off_the_stone": 0.00415,
+      "stone_missed": 0.00561,
+      "normal_degrees": 15.18832,
+      "thickness": 0.18761,
+      "normals_disagree": 0.17802,
+      "normals_lie": 0.12678,
+      "crowding": 0.26714
+    },
+    "scan": {
+      "off_the_stone": 0.0,
+      "stone_missed": 1e-05,
+      "normal_degrees": 0.11311,
+      "thickness": 0.17237,
+      "normals_disagree": 0.18943,
+      "normals_lie": 0.12666,
+      "crowding": 0.24685
+    }
+  },
+  "reference": [
+    {
+      "particle": 0,
+      "figure": 0,
+      "values": [
+        -0.08948,
+        0.67617,
+        -0.1211,
+        0.16994,
+        0.91191,
+        0.37356,
+        2.23565
+      ]
+    },
+    {
+      "particle": 70001,
+      "figure": 2,
+      "values": [
+        -0.06751,
+        -0.13073,
+        0.01898,
+        -0.72245,
+        0.26895,
+        0.63697,
+        1.90183
+      ]
+    },
+    {
+      "particle": 101010,
+      "figure": 5,
+      "values": [
+        -0.74536,
+        -0.35008,
+        -0.20334,
+        -0.03169,
+        -0.83577,
+        0.54816,
+        2.30751
+      ]
+    },
+    {
+      "particle": 131071,
+      "figure": 7,
+      "values": [
+        0.09559,
+        -0.71789,
+        0.24303,
+        -0.04859,
+        -0.96928,
+        0.24109,
+        0.04005
+      ]
+    }
+  ],
+  "sha256": "1fd2dce59d302fdfae9cf470e97bd6828a120313093522af207d3116f7f340cb",
+  "validation": [
+    [
+      -3000,
+      0.01465
+    ],
+    [
+      0,
+      0.01034
+    ],
+    [
+      100,
+      0.01049
+    ],
+    [
+      2000,
+      0.01054
+    ],
+    [
+      4000,
+      0.01069
+    ],
+    [
+      6000,
+      0.01071
+    ]
+  ]
+}

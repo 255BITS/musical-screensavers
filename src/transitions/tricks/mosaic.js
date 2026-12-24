@@ -199,7 +199,7 @@ export const mosaic = {
       }
       float beating(float r){
         float hop=0.;
-        for(int i=0;i<3;i++)hop+=.1*exp(-2.6*beats[i])*gauss((r-2.6*beats[i])*3.2);
+        for(int i=0;i<3;i++)hop+=.1*ramp(0.,.2,beats[i])*exp(-2.6*beats[i])*gauss((r-2.6*beats[i])*3.2);
         // They cheer when the last card has turned.
         float cheer=now-${late.toFixed(2)}-.45-.16*r;
         return hop+.2*step(0.,cheer)*exp(-2.2*cheer)*abs(sin(9.*cheer));

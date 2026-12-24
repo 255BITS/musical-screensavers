@@ -36,9 +36,9 @@ class ReproductionTests(unittest.TestCase):
         bolt = command("bolt")
         self.assertEqual(bolt[bolt.index("--tau") + 1], "0.00525")
         self.assertEqual(bolt[bolt.index("--stream-seed") + 1], "391")
-        shoal = command("shoal")
+        mycelium = command("mycelium")
         for option in ("--stratified", "--features", "--bounded"):
-            self.assertIn(option, shoal)
+            self.assertIn(option, mycelium)
         self.assertIn("--name", command("downbeat"))
         for name in ["hammer", "felt", "keel", "antiphon"]:
             modern = command(name)

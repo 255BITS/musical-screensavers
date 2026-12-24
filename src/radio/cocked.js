@@ -43,8 +43,9 @@ export class Cocked {
     }
     this.waits = waits;
     const want = waits ? this.lead * smooth(0, 0.3, this.p) : 0;
-    // It lets go at once on the stroke, and gently if the promise is withdrawn.
-    if (this.age < 0.3 && !waits) this.amp = Math.max(0, this.amp - dt / 0.12);
+    // It lets go on the stroke, within half a second and without a jerk, and
+    // slowly if the promise is withdrawn.
+    if (this.age < 0.6 && !waits) this.amp *= Math.exp(-dt * (2 + 12 * smooth(0, 0.3, this.age)));
     else this.amp += (want - this.amp) * -Math.expm1(-dt * (waits ? 7 : 2.6));
     if (this.amp < 0.002 && !waits) this.amp = 0;
     this.calm = f.calm ? 0.3 : 1;

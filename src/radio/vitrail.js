@@ -29,7 +29,8 @@ export const wide = (name) => log(0.63 / figures[name].frame);
 const low = (name) => log(0.87 / figures[name].frame);
 const shown = 13.6, // seconds in the church
   round = 9.6, // when the cat looks round
-  dive = 5.4;
+  dive = 8.5,
+  homeward = 9; // back out of a tunnel
 
 // We fly down a tunnel of colored glass. Drawing back, the tunnel turns out to
 // be the wheel of a peacock, the mane of a lion or the feathers round the eye
@@ -47,7 +48,8 @@ export const vitrail = gradual(function* (models, seed) {
     [0xf02bb0, 0x2b3dff, 0xffc23a]
   );
   const { twist } = tracery(design);
-  const names = Object.keys(beasts);
+  // The owl rests: too round and too friendly for this church.
+  const names = ['peacock', 'lion'];
   const cartoons = {};
   yield;
   for (const name of names) {
@@ -167,10 +169,11 @@ export const vitrail = gradual(function* (models, seed) {
       }
       if (age > long || (age > long - 2 && peak > 0.26)) put('back');
     } else if (stage === 'back') {
-      const e = clamp(age / (5.4 * slow));
+      const e = clamp(age / (homeward * slow));
       zoom = mix(from, wide(now), glide(e, 0.28, 0.28));
       if (e === 1) {
         put('show');
+        close = 0;
         special = asked && now === 'peacock';
         long = shown;
         lidAge = 0;
@@ -197,6 +200,7 @@ export const vitrail = gradual(function* (models, seed) {
         order.push(...order.splice(order.indexOf(now), 1));
         next = order[0];
         put('tunnel');
+        w.melt(1);
         long = asked ? 2 : 2.8;
         side = -side;
       }
@@ -235,7 +239,9 @@ export const vitrail = gradual(function* (models, seed) {
     u.lids_.value = back * (1 - 0.95 * wink) * 0.96;
     const wideOpen = stage === 'dive' ? smooth(0, 0.9, later) : 0;
     pose.eyes.forEach(([ex, ey, facing], i) => {
-      u.gleam.value[i].set(ex, ey, facing, mix(0.2 + 0.1 * twitch, 0.72, wideOpen));
+      // Only the one we go through opens; the other stays a slit.
+      const opens = i === (side < 0 ? 0 : 1) ? wideOpen : 0;
+      u.gleam.value[i].set(ex, ey, facing, mix(0.2 + 0.1 * twitch, 0.72, opens));
     });
     const [ex, ey] = pose.eyes[side < 0 ? 0 : 1];
     seen.eye = [
@@ -289,7 +295,7 @@ export const vitrail = gradual(function* (models, seed) {
     u.after.value.set(other.kind, other.around, other.step, twist);
     u.door.value.set(eye[0], eye[1], eye[2], exp(-start) / eye[2]);
     if (stage !== 'dive') u.door.value.z = 0;
-    const grown = stage === 'tunnel' ? 0 : stage === 'back' ? smooth(0.38, 0.93, later / (5.4 * slow)) : 1;
+    const grown = stage === 'tunnel' ? 0 : stage === 'back' ? smooth(0.38, 0.93, later / (homeward * slow)) : 1;
     const blink = exp(-(((lidAge + fraction / 30 - 0.16) * 11) ** 2));
     const open = !special ? 0 : stage === 'dive' ? 1 : stage === 'show' ? smooth(0.6, 3, later) : 0;
     // It is late in the day, and the sun goes by behind the glass.

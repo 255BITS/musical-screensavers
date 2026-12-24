@@ -144,7 +144,7 @@ export function record(w, count, code) {
       float ripple=0.,swell=0.;
       if(who==0)for(int i=0;i<4;i++){
         float far=length(loc.xz-waves[i].xy)-4.6*waves[i].z;
-        float k=waves[i].w*exp(-1.5*waves[i].z);
+        float k=waves[i].w*smoothstep(0.,.35,waves[i].z)*exp(-1.5*waves[i].z);
         ripple+=k*bell(5.*far)*sin(26.*far);
         swell+=k*bell(3.6*far);
       }
@@ -246,7 +246,7 @@ export function record(w, count, code) {
       gl_FragColor=vec4(color,mix(1.,open,step(3.,r))*smoothstep(${hole - 0.01},${hole},r));
       if(held>0.||cue.z>=0.){
         // The line all of it becomes, and the wave that tears out of it.
-        float on=cue.z<0.?bell((at_-cue.y)*17.)*cue.x*cue.x:0.;
+        float on=bell((at_-cue.y)*17.)*cue.x*cue.x*smoothstep(1.2,0.,cue.z);
         float wave_=wavecrest(at_)*smoothstep(${hole},${hole + 0.1},at_)*(1.-smoothstep(${rim + 0.4},${rim + 1},at_));
         vec3 glow=mix(aurora[1],vec3(1.,.9,.68),.6);
         // Warm on the line, and the colour of the song on the wave.
@@ -284,7 +284,7 @@ export function curtains(w, code) {
     h=max(h+.05*exp(-ago),all*(layer==0?1.7:layer==1?1.15:.7));
     h*=disc.z*smoothstep(0.,.03,ago)*(1.-smoothstep(${turns - 1}.,${turns}.,ago));
     // It sinks as the sound leaves, and is drawn in with the rest.
-    h*=(1.-.85*max(pause.x,pause.y))*(1.-cue.x*step(cue.z,0.));
+    h*=(1.-.85*max(pause.x,pause.y))*(1.-cue.x*smoothstep(3.,0.,cue.z));
     float fold=st.y*h*(.1*sin(19.*mat_+1.7*float(layer)+.5*swift)+.06*sin(47.*mat_-.8*swift)+.1);
     // Then the turns move in from the edge and fill the whole disc.
     float r=mix(needle.y+${pitch.toFixed(4)}*ago,5.12-.47*ago,disc.w)+.035*(float(layer)-1.)+fold;
@@ -307,11 +307,13 @@ export function curtains(w, code) {
       fragment: /* glsl */ `
       float m=atan(at.z,at.x)-tau*needle.w;
       vec2 on=vec2(cos(m),sin(m));
-      float rays=noise(on*38.+salt)*.55+noise(on*115.+salt+.6*swift)*.45;
+      float rays=noise(on*30.+salt)*.65+noise(on*70.+salt+.3*swift)*.35;
       float up=st.y;
-      float veil=(.12+1.1*smoothstep(.25,.85,rays))*pow(1.-up,1.25)*smoothstep(0.,.05,up);
+      float veil=(.24+.8*smoothstep(.2,.9,rays))*pow(1.-up,1.25)*smoothstep(0.,.05,up);
       float lower=bell((up-.07)*13.);
-      gl_FragColor=vec4(paint,alpha*(.62*veil+.5*lower*(.4+rays)*(1.-.65*disc.w)));
+      // Right before the lens a curtain would hide everything else.
+      float off=.15+.85*smoothstep(1.2,4.5,distance(at,cameraPosition));
+      gl_FragColor=vec4(paint,off*alpha*(.62*veil+.5*lower*(.4+rays)*(1.-.65*disc.w)));
     `,
     },
   );

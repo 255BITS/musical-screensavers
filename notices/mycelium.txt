@@ -1,0 +1,11 @@
+Mycelium: learned and modeled from works under the Creative Commons Attribution 4.0
+International license (https://creativecommons.org/licenses/by/4.0/).
+
+Veins: "Fungal Network Analysis - Dataset" by M. Fricker, C. Aguilar-Trigueros, L. Boddy and
+M. Rillig, https://doi.org/10.5281/zenodo.5725751. Changes: nine photographs were traced and
+measured; a network learned from the measurements and draws new veins.
+
+Bones of animals: 3D scans, seen from one side, partly sunk in earth and reduced to small
+height maps, from https://zenodo.org/records/ 10309125 (jtredden), 10330172 (MUVHN),
+10262260 (DLT-Lethbridge-College), 10239664 (virtual3Dugr), 10302350 (matousekfoto),
+10286714 (msorrel), 10322255 (gomeasure3d), and, under CC0, 10269252 (uod_museums).

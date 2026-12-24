@@ -94,13 +94,14 @@ test('one release build writes a small installed edition and a standalone one', 
   assert.deepEqual(names, ['index.html', 'standalone.html', weights]);
   assert.equal(weights, 'weights-' + sha(text[weights]).toString('hex').slice(0, 16) + '.json');
   assert.ok(Buffer.byteLength(text[weights]) <= 32 * 1024 * 1024);
-  assert.deepEqual(Object.keys(JSON.parse(text[weights])), ['models', 'marks', 'quills']);
+  assert.deepEqual(Object.keys(JSON.parse(text[weights])), ['models', 'skins', 'marks', 'quills', 'dark']);
   const index = text['index.html'],
     standalone = text['standalone.html'];
   assert.ok(Buffer.byteLength(index) < 2.5 * 1024 * 1024);
   assert.ok(index.includes(weights) && !standalone.includes(weights));
   assert.ok(standalone.includes(text[weights]) && !index.includes('"models":'));
-  const payload = (html) => boot(html).match(/"[^"\\]{100000,}"/g);
+  // The program, and not a table of weights that one string holds.
+  const payload = (html) => boot(html).match(/"[^"\\]{100000,}"/g).filter((s) => !text[weights].includes(s));
   assert.equal(payload(index).length, 1);
   assert.deepEqual(payload(index), payload(standalone));
   for (const html of [index, standalone]) {

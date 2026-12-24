@@ -109,7 +109,9 @@ export const world = gradual(function* (models, options = {}) {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
-  let tick = 0,
+  // One step is done before the first picture, so that this already shows what
+  // the simulations set up. Without it a disc or a camera leaps in frame two.
+  let tick = -1,
     previousTravel = -0.17 / 30,
     previousFall = -0.93 / 30;
   function animate(t, aspect) {
@@ -174,6 +176,10 @@ export const world = gradual(function* (models, options = {}) {
     point,
     models,
     look,
+    // The scene has just moved to another shot (src/melt.js).
+    melt(seconds = 1.1) {
+      this.melting = seconds;
+    },
     animate,
     updates,
     exposure: 1,

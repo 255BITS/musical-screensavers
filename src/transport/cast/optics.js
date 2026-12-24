@@ -467,84 +467,62 @@ export const optics = {
       m.size = (1.7 + 1.5 * m.rnd.y) * (1. - .3 * away * (1. - cos(a)) * .5);
     }`,
   },
-  // The striped sun and the land below it: solid light at the top of a
-  // letter, ruled into ridge lines at its foot. The word heaves up out of
-  // the horizon like a range of hills.
-  terrain: {
-    face: 'orbit',
-    upper: true,
-    tracking: 0.04,
-    size: 1.35,
-    perch: 0.96,
+  // Cast in fire. A crack opens for every letter and what burns below rises into
+  // it; a black crust drifts on it and splits when the bass comes. It leaves
+  // as embers, on the draft.
+  nave: {
+    face: 'blackletter',
+    size: 1.6,
+    perch: 0,
     hold: 1.7,
-    press: 0.3,
-    motes: 2100,
+    press: 0.35,
+    motes: 1900,
     pose: `void pose(inout Pose o) {
-      // A swell runs along the range and lifts it.
-      float t = uEnter * 1.7 - .8 * o.at, u = uExit * 1.6 - .7 * o.at;
-      float up = back(sat(t / .8)) * (1. - ease(u / .75));
-      o.pivot = vec2(0);
-      o.size.y = max(.0, up) * (1. + .1 * crest(o.mark.x, .7) + .035 * uBass * sin(o.i * 2.1 + uTime * 2.));
-      o.move.y = .5 * (uLine.w - 1.);
-      o.alpha = step(.001, up);
+      o.pivot = vec2(0, .3);
+      o.move.y = -.1 * (1. - ease(uEnter * 1.6 - .6 * o.at)) + .03 * crest(o.mark.x, .8);
+      o.size += .025 * uBass * sin(o.i * 2.1 + uTime * 1.3);
     }`,
     lib: `${rich}
-    float grown(Ink i) { return ramp(.05, .75, uEnter * 1.7 - .8 * i.at) * (1. - ramp(.1, .8, uExit * 1.6 - .7 * i.at)); }`,
+    // It fills from the foot, and burns away from a ragged edge.
+    float filled(Ink i) { return ramp(0., .16, uEnter * 2.05 - .8 * i.at - .8 * (i.q.y + .2) - .16 * noise(i.p * 7.)); }
+    float left(Ink i) { return ramp(-.02, .05, .06 + .9 * noise(i.p * 5.) + .25 * noise(i.p * 17.) + .35 * i.at - 1.62 * uExit); }`,
     under: `vec4 under(Ink i) {
-      float a = .86 * halo(i, .05) * grown(i);
-      return vec4(uBed * .12 * a, a);
+      float on = filled(i) * (1. - ramp(.2, .85, uExit)), a = .9 * halo(i, .07) * on, far = halo(i, .22) * on;
+      return vec4(uBed * .08 * a + vec3(1., .22, .03) * far * (.16 + .16 * uBass) * (1. - a), max(a, .4 * far));
     }`,
     body: `vec4 body(Ink i) {
-      float y = i.q.y / .72, low = 1. - ramp(.05, .8, y);
-      // Slices of light, like those of the sun. Near the foot they become
-      // the lines of the land, and the music rolls through them.
-      float hill = .05 * low * (noise(vec2(i.p.x * 3.1 - uTime * .9, 3.)) - .5) * (1. + 2.4 * uBass) + .11 * crest(i.p.x, .45);
-      hill += .02 * low * ramp(0., .05, i.d);
-      float lines = (i.q.y - hill) * 12.5, px = i.aa * 12.5;
-      float f = abs(fract(lines) - .5) * 2., gap = mix(.66, .0, ramp(.0, .82, y - hill * 1.4));
-      float ink = 1. - smoothstep(1. - gap - px, 1. - gap + px, f) * step(.02, gap);
-      vec3 sky = rich(vivid(strand(i.i * 2. + 3., i.p.x * .25 + uTime * .03, i.n * .5), .95));
-      vec3 land = rich(vivid(strand(11., i.p.x * .12 + y * .4 - uTime * .04, 0.), .95));
-      // The gradient of the sun: pale above, the colour of the haze below.
-      vec3 sun = mix(vec3(1., .95, .84), uLight, .35);
-      vec3 light = mix(mix(land, sky, .4), sun, ramp(.12, .9, y));
-      float post = 1. - ramp(.06, .16, abs(fract(i.p.x * 8.) - .5));
-      vec3 night = uBed * .2 + land * .12;
-      vec3 col = mix(night + land * post * .3 * low, light * (1. + .4 * uFlash), ink);
-      col += mix(sun, vec3(1), .5) * crest(i.p.x, .4) * ink * .5;
-      float rim = 1. - ramp(.006, .02, i.d);
-      col = mix(col, mix(light, vec3(1), .25), rim);
-      float a = solid(i, 0.) * ramp(0., .2, grown(i));
+      float on = filled(i), stay = left(i);
+      vec3 glass = rich(vivid(strand(i.i * 3. + 2., i.p.x * .2 + uTime * .03, i.n), .95));
+      // Hottest along the middle of the stroke.
+      float flow = fbm(i.p * vec2(3.2, 2.2) - vec2(.05, .24) * uTime), deep = sat(i.d / .07);
+      float heat = .52 + .5 * deep * flow + .22 * uBass + .5 * crest(i.p.x, .5) + .6 * (1. - ramp(.0, .8, uEnter * 1.7 - .8 * i.at));
+      vec3 col = mix(vec3(.95, .2, .02), vec3(1., .62, .16), ramp(.4, .75, heat));
+      col = mix(col, vec3(1., .93, .7), ramp(.68, 1.05, heat));
+      col = mix(col, col * (.35 + glass), .3);
+      // The crust: plates near the feet, with fire in the joints between them.
+      vec2 c = i.p * 6.5 + vec2(.07 * uTime, 0.);
+      float plate = noise(c) - .5 * abs(noise(c * 2.1 + 7.) - .5), foot = ramp(.62, -.1, i.q.y);
+      float crust = ramp(.0, .05, plate - .98 + .5 * foot - .2 * uBass);
+      col = mix(col, vec3(.05, .022, .02) + col * .1, .86 * crust);
+      float rim = 1. - ramp(.004, .02, i.d);
+      col = mix(col, vec3(1., .8, .45) * 1.05, .8 * rim);
+      // The edge that burns away is white hot.
+      col += vec3(1., .5, .12) * 1.3 * (1. - stay) * step(.01, uExit);
+      float a = solid(i, 0.) * on * stay;
       return vec4(col * a, a);
     }`,
-    mote: `${rich}
-    void mote(inout Mote m) {
-      // Seven ridge lines run through the feet of the word and past it.
-      float k = floor(m.id * 2100.), lane = mod(k, 7.), at = floor(k / 7.), wide = uLine.x + 4., gap = wide / 300.;
-      float x = -2. + (at + .5) * gap;
-      float t = uEnter * 1.7, u = uExit * 1.6;
-      float edge = ramp(0., 1.8, min(x + 2., uLine.x + 2. - x));
-      float lift = 0., next = 0.;
-      for (int j = 0; j < 2; j++) {
-        float z = x + float(j) * gap;
-        float h = .1 * noise(vec2(z * 1.4 + lane * .3, lane * .45 - uTime * .7)) * (1. + 1.6 * uBass);
-        // The swell that raises the letters travels in these lines first.
-        float d = (z / max(uLine.x, .1) - mix(-.25, 1.25, sat(t / 1.5))) * uLine.x / .55;
-        h += .42 * exp(-d * d) * step(uEnter, .999) + .2 * crest(z, .5) * exp(-lane * .3);
-        if (j == 0) lift = h; else next = h;
-      }
-      float y = -.03 - lane * (.035 + .012 * lane);
-      m.p = vec2(x, y + lift * edge);
-      m.angle = atan((next - lift) * edge, gap);
-      vec4 c = strand(lane * 2. + 3., x * .2 + uTime * .04, 0.);
-      float on = ramp(0., .35, uEnter) * (1. - ramp(.55, 1., uExit));
-      m.color = vec4(rich(vivid(c, .95)), on * edge * (.62 - .07 * lane) * (.8 + .8 * crest(x, .6)));
-      m.size = 2. * gap * uStage.w / max(.7, uStage.y / 720.);
-      m.kind = .8 / max(1., m.size * .5);
-    }`,
-    sprite: `vec4 sprite(vec2 uv, float kind) {
-      float y = uv.y / max(kind, .03);
-      return vec4(1, 1, 1, exp(-y * y) * max(0., 1. - abs(uv.x)));
+    mote: `void mote(inout Mote m) {
+      float k = hash(m.id * 1900.), j = hash(m.id * 1900. + 31.), at = m.home.x / max(uLine.x, .1);
+      // Sparks fly while it is poured, few while it stands, all as it goes.
+      float pace = .16 + .2 * k, t = fract(uTime * pace + j);
+      float pour = ramp(0., .3, uEnter * 1.5 - .5 * at) * (1. - ramp(.8, 1., uEnter)), burn = ramp(.0, .4, uExit * 1.7 - .7 * at) * (1. - ramp(.75, 1., uExit));
+      float few = ramp(.6, 1., uEnter) * (1. - ramp(0., .3, uExit)) * step(.8, j);
+      m.p = m.home + vec2(.2 * sin(t * 5. + k * 40.) * t + .25 * t * (k - .4), t * (.5 + .8 * k + .6 * uExit));
+      float on = max(max(pour * .8, burn), few);
+      float cool = 1. - t;
+      m.color = vec4(mix(vec3(1., .16, .02), vec3(1., .72, .3), cool * cool), on * cool * ramp(0., .06, t) * (.7 + .3 * sin(uTime * 5. + k * 50.)));
+      m.size = (.014 + .03 * j * j) * (.5 + .5 * cool) * uStage.w / max(.7, uStage.y / 720.);
+      m.kind = 1.;
     }`,
   },
   // Every letter is a pupil: black, with a pale ring round it, and the fibres

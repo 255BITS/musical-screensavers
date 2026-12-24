@@ -317,7 +317,7 @@ We ran both widths of each pair on the same CPU. We used an AMD Ryzen AI Max+ fo
 Use the Python environment described below. These commands train both candidates for every role.
 
 ```bash
-directors=(setlist orrery pulsar rings stardust redshift medusa shoal garden murmuration dunes keys pendulum turntable metropolis marbles silks prism ferro helix terrain)
+directors=(setlist orrery pulsar rings stardust redshift medusa mycelium garden murmuration dunes keys pendulum turntable metropolis marbles silks prism ferro helix nave)
 fields=(drift orbit tide pinion calyx strata machined impact circuit braid caustic overtone)
 for z in 6 8; do
   python3 training/dynamics.py --names "${directors[@]}" --latent "$z" --steps 3800 --stratified --out "build/music-$z"
@@ -501,7 +501,7 @@ Step **8,100 of 8,200** won. On the unseen *Electric Reef* track, alignment with
 
 The [1.10 replay](afterimages.md#keeping-the-beat-without-a-jump) covers three music excerpts with all 53 scenes. It includes the failed attempt to slow the fins in Shoal and the separate check for missed beats.
 
-The short attack from `downbeat` still reaches local highlights on the current analysis tick. Larger shapes follow a second envelope. It compares the current attack with about 150 ms of recent sound, then eases the change into the slower movement from `legato`. The player can send a fresh accent between two regular updates. Light on the manta's wings, the sun's reflection under the flock and the lit edges of the dunes answer the beat locally. In the fastest moving scenes we also changed the near-camera geometry, filtered distant details and separated lights on the newest spectrum row from motion of the terrain.
+The short attack from `downbeat` still reaches local highlights on the current analysis tick. Larger shapes follow a second envelope. It compares the current attack with about 150 ms of recent sound, then eases the change into the slower movement from `legato`. The player can send a fresh accent between two regular updates. Light on the manta's wings, the sun's reflection under the flock and the lit edges of the dunes answer the beat locally. In the fastest moving scenes we also changed the near-camera geometry, filtered distant details and separated lights on the newest spectrum row from motion of the nave.
 
 In [the score replay](../tools/gestures.mjs), with the monitor filter and 16 seeds, all **56 scored bass hits per seed** raised the short envelope. The weakest run raised the large-form response on 55 of 56. Mean lift in the body channel increased from 0.1021 to 0.1131 over 1.7. The largest ratio of peak body change to peak light change fell from 0.318 to 0.254. These measure the envelopes. They exclude audio-device latency.
 
@@ -523,7 +523,7 @@ node tools/motion.mjs build/qa/index.html build/current.json
 node tools/motion-report.mjs build/previous.json build/current.json
 ```
 
-For the four-scene comparison, set `PIECES=redshift,vitrail,metropolis,terrain` and repeat both replays for each combination of `SEED`, `OFFSET` in seconds and `SCORE` below. Generate the other scores with `python3 -m tools.night_drive` and `python3 -m tools.crossings_score`.
+For the four-scene comparison, set `PIECES=redshift,vitrail,metropolis,nave` and repeat both replays for each combination of `SEED`, `OFFSET` in seconds and `SCORE` below. Generate the other scores with `python3 -m tools.night_drive` and `python3 -m tools.crossings_score`.
 
 | Seed | Offset | Score |
 | ---: | ---: | --- |
@@ -592,7 +592,7 @@ The [player's meter recordings](gravity.md#replaying-the-experiments) can replac
 
 ```sh
 node training/antiphon.mjs
-python3 training/reproduce.py --v20-source "$PG18" --v21-source "$PG19" --names bolt shoal hammer fluke antiphon
+python3 training/reproduce.py --v20-source "$PG18" --v21-source "$PG19" --names bolt mycelium hammer fluke antiphon
 python3 training/reproduce.py --v20-source "$PG18" --v21-source "$PG19" --run
 python3 training/outline.py --models build/retrained
 python3 training/audition.py --models build/retrained --reef

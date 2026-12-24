@@ -46,6 +46,8 @@ export class Show {
       hang: 0,
       sway: 0,
       bob: 0,
+      lampA: 0, // how closely the light of either lamp is drawn in
+      lampB: 0,
       paint: 1, // from the last coat of paint and light to this one
       ball: 0, // how much of it is there
       toss: 0, // where it is: 0 with the first animal, 1 with the second
@@ -81,9 +83,13 @@ export class Show {
     Object.assign(last, now);
     this.since += dt;
     now.sway = last.sway + dt * (1.5 + 1.6 * level) * (this.still ? 0.4 : 1) * (1 - still);
-    now.bob += (clamp(punch[0]) - now.bob) * -Math.expm1(-dt * (punch[0] > now.bob ? 20 : 4));
-    now.paint = min(1, now.paint + dt / 1.9);
+    now.bob += (clamp(punch[0]) - now.bob) * -Math.expm1(-dt * (punch[0] > now.bob ? 9 : 3));
+    now.paint = min(1, now.paint + dt / 3.4);
     this.perform(dt, rare, hold);
+    // The lamps follow whoever walks up to one, without haste.
+    const near = Show.aligned(now.walk);
+    now.lampA += ((now.walk < 0 ? near : 0) - now.lampA) * -Math.expm1(-1.6 * dt);
+    now.lampB += ((now.walk > 0 ? near : 0) - now.lampB) * -Math.expm1(-1.6 * dt);
     // Whoever has it when a moment comes keeps it, and builds on it.
     this.play(dt * (1 - still), beat && !hold, hold);
   }
@@ -139,18 +145,18 @@ export class Show {
       if (since > 6.8 && !hold) this.enter(this.walks++ % 2 ? 'walk' : 'spin');
     } else if (this.act === 'spin') {
       // The table makes a quarter turn, and the animals have changed walls.
-      now.turn = this.quarters + ease(since / (1.9 * slow));
-      if (since > 1.9 * slow) this.enter('after');
+      now.turn = this.quarters + ease(since / (4 * slow));
+      if (since > 4 * slow) this.enter('after');
     } else if (this.act === 'after') {
       if (since > 6 && !hold) this.enter('wind');
     } else if (this.act === 'walk') {
       // -1 is where the one lamp stands, 1 where the other does.
       const t = since / slow;
-      now.walk = -ease(t / 3) + 2 * ease((t - 5) / 4.4) - ease((t - 11.4) / 2.6);
-      if (t > 14) this.enter('wind');
+      now.walk = -ease(t / 7) + 2 * ease((t - 8) / 13) - ease((t - 22) / 7);
+      if (t > 29.2) this.enter('wind');
     } else if (this.act === 'wind') {
-      if (since > 0.4) now.bend = min(3, now.bend + dt / (1.5 * slow));
-      now.near = ease(since / 1.8);
+      if (since > 0.4) now.bend = min(3, now.bend + dt / (2.6 * slow));
+      now.near = ease(since / 3);
       if (now.bend >= 3) {
         this.index++;
         now.bend = this.last.bend = 1;
@@ -173,7 +179,7 @@ export class Show {
         this.walks = 1;
       }
     }
-    if (this.act !== 'wind') now.near = max(0, now.near - dt / 1.6);
+    if (this.act !== 'wind') now.near = max(0, now.near - dt / 2.8);
   }
   read(k) {
     const { now, last } = this;
@@ -233,7 +239,7 @@ export class Show {
   }
   // How exactly one stands at a lamp: there the wire hides its own shadow.
   static aligned(walk) {
-    return smooth(0.55, 0.985, Math.abs(walk));
+    return smooth(0.4, 0.985, Math.abs(walk));
   }
   camera({ walk, near, mobile, hang }, wide, drift) {
     const a =

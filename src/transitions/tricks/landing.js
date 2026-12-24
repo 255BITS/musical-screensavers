@@ -1,3 +1,5 @@
+import { smooth } from '../../random.js';
+
 // Every trick lands on a beat. The new picture is whole from about q = .86.
 // The first beat after that is the one, or, in quiet music, the moment itself.
 export class Landing {
@@ -18,7 +20,7 @@ export class Landing {
     const [x, y] = pass.heroes?.[1] ?? [0, 0];
     const since = age - this.at,
       left = (1 - q) * duration;
-    const strength = Math.min(1, since * 14) * Math.exp(-1.6 * since) * Math.min(1, left / 0.22);
+    const strength = smooth(0, 0.35, since) * Math.exp(-1.6 * since) * Math.min(1, left / 0.22);
     return chime.set(x, y, since, this.force * strength * (pass.calm ? 0.5 : 1));
   }
 }

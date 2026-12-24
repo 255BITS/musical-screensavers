@@ -109,8 +109,8 @@ export function recording(w, still) {
     }
     if (ran >= 0) {
       ran += dt;
-      cue.z = 7 * ran * (1 - 0.12 * ran);
-      cue.w = blow * smooth(2.4, 0.5, ran);
+      cue.z = 4.4 * ran * (1 - 0.08 * ran) * smooth(-0.1, 0.5, ran);
+      cue.w = blow * smooth(0, 0.45, ran) * smooth(2.6, 0.7, ran);
       // The wave has put every ring back. Only the audience is still drawn in.
       if (ran > 1.6) drawn *= Math.exp(-2.6 * dt);
       if (ran > 2.4 && drawn < 0.02) {
@@ -172,7 +172,7 @@ export function recording(w, still) {
       }
     }
     // The needle rises off the narrowing disc, and drops back on the stroke.
-    lift = Math.max(lift, ran < 0 ? smooth(0.08, 0.6, drawn) : smooth(0.2, 0, ran));
+    lift = Math.max(lift, ran < 0 ? smooth(0.08, 0.6, drawn) : smooth(0.7, 0, ran));
     now.lift = lift;
     now.swing = swing;
     now.song += ((lift > 0.3 ? 0 : 1) - now.song) * -Math.expm1(-dt * (lift > 0.3 ? 1.4 : 3));
@@ -220,12 +220,12 @@ uniform vec4 needle,disc,waves[4],cue;
 uniform float echo;
 // How much of the drawing together still holds at a radius: none behind the wave.
 float gathered(float r){
-  return cue.z<0.?cue.x:cue.x*smoothstep(cue.z-.35,cue.z+.05,abs(r-cue.y));
+  return cue.z<0.?cue.x:cue.x*smoothstep(cue.z-1.5,cue.z,abs(r-cue.y));
 }
 float wavecrest(float r){
   if(cue.z<0.)return 0.;
   float a=abs(r-cue.y)-cue.z,b=a+1.3;
-  return cue.w*(exp(-32.*a*a)+echo*.8*exp(-36.*b*b));
+  return cue.w*(exp(-32.*a*a)+echo*.8*smoothstep(1.1,2.8,cue.z)*exp(-36.*b*b));
 }
 // How loud the lows, middles and highs were when this part was played.
 vec3 played(float ago){

@@ -442,14 +442,14 @@ void main(){
     back=glow*.3*exp(-3.*d);
   }else if(s==1){
     size=.0076+.0036*b;
-    paint=mix(vec3(.86,.2,.33),vec3(1.05,.72,.76),sat(light*1.05-.12+.5*(hue-.5)))*(.5+.62*light)*top;
-    if(a>.86){paint=vec3(.24,.42,.07)*(.5+.6*light);kind=2.;size*=.9;}
+    paint=mix(vec3(.2,.012,.24),vec3(1.05,.16,.78),sat(light*1.05-.12+.5*(hue-.5)))*(.5+.62*light)*top;
+    if(a>.86){paint=vec3(.03,.3,.24)*(.5+.6*light);kind=2.;size*=.9;}
     back=glow*.22*exp(-2.4*d);
   }else if(s==2){
     size=.0098+.0045*b;
-    vec3 green=mix(vec3(.018,.11,.028),vec3(.13,.27,.022),hue);
-    paint=mix(green*.3,mix(green,vec3(.9,.66,.07),.16+.4*sat(light*light+.3*tint.y)),light)*(.35+1.2*light*light)*top;
-    back=vec3(1.4,.95,.1)*(.8*exp(-5.*d)+.17*light*exp(-1.3*d))*(.3+.7*a);
+    vec3 green=mix(vec3(.01,.03,.035),vec3(.05,.09,.05),hue);
+    paint=mix(green*.3,mix(green,vec3(1.,.24,.04),.16+.4*sat(light*light+.3*tint.y)),light)*(.35+1.2*light*light)*top;
+    back=vec3(1.5,.4,.06)*(.8*exp(-5.*d)+.17*light*exp(-1.3*d))*(.3+.7*a);
   }else{
     size=a<.66?.0094+.0052*b:0.;
     vec3 fire=mix(vec3(.62,.03,.012),mix(vec3(1.05,.2,.015),vec3(1.25,.62,.05),smoothstep(.5,1.,hue)),smoothstep(.1,.6,hue));
@@ -543,10 +543,10 @@ void main(){
   float bend=trait.y+.35*(noise(vec2(x*5.-.8*swift,1.))-.5)+.3*partAt(0.,.3+.4*x,.5);
   vec2 v=vec2(x+bend*tall*u*u,base+tall*u*(1.-.2*bend*bend*u));
   v.x+=position.z*.0021*(1.-u*u)*(1.+.4*fresh);
-  vec3 c=mix(vec3(.05,.12,.025),vec3(.2,.3,.05),u);
-  c=mix(c,mix(vec3(.12,.13,.01),vec3(.85,.62,.1),u*u),fresh);
+  vec3 c=mix(vec3(.01,.035,.03),vec3(.05,.14,.1),u);
+  c=mix(c,mix(vec3(.05,.02,.01),vec3(.6,.18,.04),u*u),fresh);
   c=mix(c,mix(vec3(.12,.025,.012),vec3(.62,.2,.05),u),dry);
-  c=mix(c,mix(vec3(.2,.27,.5),vec3(.72,.84,1.1),u),cold);
+  c=mix(c,mix(vec3(.09,.11,.3),vec3(.4,.46,.9),u),cold);
   float d=abs(disc.x-stage.x-x);
   paint=c*(.55+.6*trait.w)+of(DISC,side,changing)*.16*u*u*exp(-2.5*d);
   gl_Position=inFrame(vec3(v,.5+.02*trait.w));
