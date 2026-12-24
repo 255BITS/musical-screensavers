@@ -108,9 +108,11 @@ export function shore(name, camera) {
 // A scene that can hold the title in its own set says for how many rows, how
 // well the place can be read now, whether words are up, which page it holds and
 // after how many letters it wants a second row, and whether it wants pen strokes.
-export function bench(world) {
+// null, too, while a scene which is alone on the picture has refused the title
+// (radio/words.js): the player then takes its strip without waiting.
+export function bench(world, alone = false) {
   const place = world?.inscription;
-  return place
+  return place && !(alone && place.shut?.())
     ? Uint8Array.of(
         place.rows,
         Math.round(255 * place.seen()),
@@ -118,7 +120,7 @@ export function bench(world) {
         place.serial % 251,
         place.longest ?? 30,
         place.soon() < 24 ? 1 : 0,
-        +!!place.strokes,
+        +place.strokes, // 1: any hand; 2 and up: the hand of that number, less 2
       )
     : null;
 }
@@ -197,7 +199,7 @@ export function sceneCues(send, nets, seed) {
       notes: perform(ticks, name, pass, sound.memory.data),
       script: write(ticks, name, pass, sound.memory.data),
       strings: strings?.readout() ?? null,
-      words: bench(world),
+      words: bench(world, !pass || phase > 0.985),
       wordsBefore: pass ? bench(before) : null,
       strike: sound.punch[3],
       sparkle: sound.punch[2],

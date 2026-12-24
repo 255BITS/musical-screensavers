@@ -31,7 +31,7 @@ export const koi = gradual(function* (models, seed) {
   const spine = skeleton(w);
   yield;
   carveHead(w);
-  const writing = bed(w, tale);
+  const writing = bed(w, tale, models);
   water(w);
   yield;
   stones(w);
@@ -86,7 +86,7 @@ export const koi = gradual(function* (models, seed) {
       high = at(misc.high),
       tilt = at(misc.tilt);
     w.view([x, y - high * Math.sin(tilt), z + high * Math.cos(tilt)], [x, y, z], 42, 1.62);
-    writing();
+    writing(minnows);
   });
   w.hero = () =>
     tale.sign > 0.5 && tale.act === 'wheel'

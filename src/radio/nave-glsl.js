@@ -598,16 +598,27 @@ void main(){
   float h=.55*g.r+.45*g2.r;
   vec3 base=mix(vec3(.085,.08,.085),vec3(.2,.175,.155),g.b)*(.5+.8*h)*(.75+.5*key)*(n.y>.6?1.:mix(.25,1.5,g2.g*g2.r*2.));
   vec3 m=rough(n,own,h,.03*detail);
+  // The title is cut into it: a dark floor to the groove and one thin lit lip of
+  // stone, the same from the first letter to the last. The stones about it lie
+  // in calmer light while it is read.
+  float lip,calm_=hushed(vec2(own.x,-own.z));
+  float cutIn=carved(vec2(own.x,-own.z),step(.6,n.y)*step(.2,loc.y),lip);
   vec3 c=lit(own,m,v,base,70.,1.)+(base*2.+.1)*beams(own,m,1.);
+  if(calm_>0.){
+    float l=dot(c,vec3(.3,.6,.1));
+    c=mix(c,mix(c,vec3(l),.5)*clamp(.125/max(l,.001),.35,3.4),.9*calm_);
+  }
+  c=mix(c,vec3(.0022,.0016,.003),cutIn);
+  c=mix(c,vec3(.62,.5,.46),lip);
   // It is damp: the window and the candles lie in it as long streaks.
   if(n.y>.6){
-    float wet=smoothstep(.62,.3,g.r+.25*(g2.g-.5));
+    float wet=smoothstep(.62,.3,g.r+.25*(g2.g-.5))*(1.-.9*cutIn)*(1.-.7*calm_);
     vec3 r=reflect(-v,normalize(mix(vec3(0.,1.,0.),m,.35+.3*(1.-wet))));
     float fres=.05+.95*pow(1.-sat(dot(v,n)),5.);
     float t=(way.z-d)/max(.02,-r.z);
     vec2 hit=own.xy+r.xy*t;
     vec2 q=(hit-vec2(0.,AXIS))/vec2(7.5,9.);
-    c+=roseTint*exp(-dot(q,q)*1.3)*fres*mix(.5,1.7,wet);
+    c+=roseTint*exp(-dot(q,q)*1.3)*fres*mix(.5,1.7,wet)*(1.-.8*calm_)*(1.-cutIn);
     // The windows of the aisles, upside down.
     float side=r.x<0.?-1.:1.,hole;
     t=(side*10.4-own.x)/(abs(r.x)<.02?side*.02:r.x);
@@ -630,7 +641,6 @@ void main(){
   float edge=max(abs(loc.x)/.61,abs(loc.z)/.585);
   float hot=bow.w*(n.y>.6&&loc.y>.2?.4*smoothstep(.95,1.,edge):(.03+.3*pow(g2.r,4.))*sq(smoothstep(.2,-.27,loc.y)))*(1.-.7*smoothstep(0.,-6.,own.y));
   c+=airs[3]*hot;
-  c=carved(c,vec2(own.x,-own.z),base,roseTint,step(.6,n.y)*step(.2,loc.y));
   // It goes into the fire: the heat climbs over it from below.
   float near=sq(sat(1.-(own.y-DEEP)/4.5));
   c+=(airs[3]*(1.3+2.5*pow(g2.r,3.))+vec3(.35,.1,0.))*near*bow.w;

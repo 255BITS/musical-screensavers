@@ -15,7 +15,7 @@ import { Glass, unpackGlass } from './nave-glass.js';
 import * as G from './nave-glsl.js';
 import { AXIS, BAY, bay, candelabrum, hoop } from './nave-stone.js';
 import { cast } from './nave-words.js';
-import { painter } from './matter.js';
+import { grower } from './grown.js';
 import { additive, backdrop, scatter, stageGLSL, studio } from './stage.js';
 
 const { abs, expm1, floor, max, min, sin } = Math;
@@ -236,7 +236,7 @@ export const nave = gradual(function* (models, seed) {
   w.simulations.push((dt) => {
     // The acts wait for a title which is up, or about to be.
     // We stand to read, and walk on as the letters wear away.
-    act.reading = (u.wordsTake.value.z > 0 && u.wordsTake.value.y < 0.35) || (title.due && floor_());
+    act.reading = (u.wordsTake.value.z > 0 && u.wordsTake.value.y < 0.35) || ((title.due || title.live) && title.seen() > 0.5);
     const news = act.step(dt, w);
     if (news === 'covered') {
       before = night;
@@ -398,8 +398,15 @@ export const nave = gradual(function* (models, seed) {
     ground.dispose();
     dispose?.call(w);
   };
-  // The title, carved. It wraps the prepass and dispose above.
-  painter(w, models.nets['matter-nave'], undefined, 0);
+  // The title, carved. It wraps the dispose above. A long name is cut wider in
+  // its own measure, or its grooves would be hairs on the screen.
+  grower(w, models.nets['growth-nave'], {
+    // A short one is cut large, and would close up its own letters.
+    widen: (page) => mix(mix(1.1, 1.5, smooth(2.5, 7, page.width)), 1.9, smooth(7, 13, page.width)),
+    least: 0.055,
+    wander: 0.4,
+    spread: 0.6,
+  });
   return w;
 });
 
@@ -563,7 +570,7 @@ class Walk {
     // Now and then we look up into the vault, and to the moon while there is one.
     const ahead = s.ruin - s.trek,
       moon = smooth(46, 34, ahead) * smooth(4, 16, ahead);
-    go('gaze', (1 - into) * (reading ? -2.6 : max(4.5 * smooth(0.35, 0.95, sin(0.36 * this.clock - 1.2)), 7.5 * moon)), reading ? 1.1 : 0.6);
+    go('gaze', (1 - into) * (reading ? -4.4 : max(4.5 * smooth(0.35, 0.95, sin(0.36 * this.clock - 1.2)), 7.5 * moon)), reading ? 2.2 : 0.6);
     s.roll += dt * live * 0.09 * this.side * inside * (1 + 0.6 * s.swell);
     if (into === 0) go('roll', TAU * Math.round(s.roll / TAU), 0.5);
     go('fov', 58 + 14 * max(inside, 0.4 * into), 0.8);

@@ -1,0 +1,10 @@
+# Stirred and drawn-vein marbled papers, one family, full-resolution scans. The
+# box cuts spine, leather corners and rulers. Sources: lists/veins-sources.tsv.
+18ba30eebd2c.jpg 0.25 0.08 0.86 0.84
+663ff063a961.jpg 0.21 0.10 0.82 0.84
+8d2368345eb9.jpg 0.17 0.08 0.87 0.92
+9ca39bcf82e2.jpg 0.17 0.08 0.86 0.91
+a0c8c4647b9e.jpg 0.26 0.14 0.82 0.86
+a75eb66d486d.jpg 0.13 0.06 0.87 0.94
+c2b53fb9ce14.jpg 0.23 0.08 0.88 0.86
+c6ba9324ab6f.jpg 0.30 0.12 0.84 0.88

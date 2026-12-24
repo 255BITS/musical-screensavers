@@ -80,6 +80,8 @@ export function water(w, flat) {
       float a=noise(k*1.3+.7*flow.xy+vec2(.16*clock,.1*clock)),b=noise(k*3.7-.5*flow.zw+vec2(-.2*clock,.27*clock)+3.);
       vec2 slope=.5*vec2(a-.5,noise(k*1.4+8.+.6*flow.yz-.14*clock)-.5)+.22*calm_*vec2(b-.5,noise(k*4.1+31.+.3*clock)-.5);
       slope*=.8+.5*mass.x;
+      float still_=stilled(k);
+      slope*=1.-.6*still_;
       // Round waves from where a drop fell.
       float crest_=0.;
       for(int i=0;i<${drops};i++){
@@ -88,8 +90,8 @@ export function water(w, flat) {
         vec2 v=k-d.xy;
         float r=length(v),front=d.z*1.25;
         float wave=sin((r-front)*13.)*exp(-sq((r-front+.42)*2.1))*d.w*exp(-.75*d.z)/(1.+.4*r);
-        slope+=v/(r+.01)*wave*.9;
-        crest_+=wave;
+        slope+=v/(r+.01)*wave*.9*(1.-.75*still_);
+        crest_+=wave*(1.-.75*still_);
       }
       vec2 off=slope*vec2(.05,.1)*(.3+.7*smoothstep(3.,20.,far));
       vec2 uv=gl_FragCoord.xy*frame;
@@ -104,7 +106,8 @@ export function water(w, flat) {
       float net=1.-abs(2.*noise(k*2.3+1.4*slope+vec2(.2*clock,-.13*clock))-1.);
       net=pow(net,7.)*(.35+.65*b);
       vec3 pool=lamp*vec3(.02,.034,.034)*smoothstep(.7,2.,d);
-      pool+=beam*heart.x*mix(vec3(.62,.2,.012)*(.35+.65*beam),vec3(1.5,.74,.17),.12*a+.8*net);
+      pool*=1.-.4*still_;
+      pool+=(1.-.7*still_)*beam*heart.x*mix(vec3(.62,.2,.012)*(.35+.65*beam),vec3(1.5,.74,.17),.12*a+.8*net);
       // Gold does not mix with blue: where it is bright the water gives way.
       vec3 c=pool+(deep+seen*(.34+.62*graze)*mix(vec3(.8,.95,1.),vec3(1.),graze))*mix(vec3(1.),vec3(.9,.6,.3),beam);
       // Each wave has a lit side.
@@ -118,7 +121,8 @@ export function water(w, flat) {
         for(int i=0;i<3;i++)if(float(i)<rings_)ring_+=exp(-sq((d-bud_.z+1.7*float(i))*2.6));
         c+=warm*ring_*bud_.w*(.3+.5*net);
       }
-      if(wordsTake.z>0.)c=glitter(c,uv,slope,crest_);
+      c*=1.-.25*still_;
+      if(wordsTake.z>0.)c=glitter(c,at.xz,slope,crest_);
       gl_FragColor=vec4(mist(max(c,0.),at),1.);
     `,
   });

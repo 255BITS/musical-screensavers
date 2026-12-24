@@ -155,7 +155,7 @@ export const harmonograph = gradual(function* (models, seed) {
     for (const p of u.nibs.value) p.z -= u.aside.value;
     for (const p of u.thread.value) p.z -= u.aside.value;
     title.pen(u.nibs.value);
-    follow(stageHand.ratio, stageHand.turned, stageHand.swing, stageHand.pens.lean, w.time);
+    follow(stageHand.ratio, stageHand.turned, stageHand.swing, stageHand.pens.lean, w.time, title.away);
     cards.forEach((meshes, i) => {
       const on = u.whoD.value[i].z > 0;
       meshes.forEach((m) => (m.visible = on));
@@ -569,6 +569,13 @@ class Drawings {
     this.layers = 1;
     this.begin(1.5);
   }
+  // Seconds until whatever is up and about has left the sheet.
+  about() {
+    let most = 0;
+    for (const { name, age } of this.items)
+      if (age > drawn && name !== 'coach') most = Math.max(most, (leaves[name] - 0.4 - age) / this.pace);
+    return Math.max(0, most);
+  }
   get idle() {
     return this.items.length > 0 && this.items.at(-1).age > 10.3 && this.items.at(-1).name !== 'coach';
   }
@@ -724,6 +731,7 @@ class Drawings {
     for (const item of items) {
       item.seen = item.age;
       // The music sets the pace of the pen.
+      if (this.wait && item.age >= drawn - 0.1 && item.age < drawn) continue;
       item.age += dt * drawing * (item.age < drawn ? 0.9 + 0.35 * response.mass[3] : 1);
     }
     for (const s of this.stamps) if (s[2] >= 0) s[2] += dt;

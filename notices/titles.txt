@@ -1,0 +1,54 @@
+Titles in the scenes: small networks learned how real things run, from the works below. The
+works were cropped, traced and measured; the networks learned from the measurements, and no
+picture is part of this program. Licenses: CC BY 2.0, 2.5, 3.0 and 4.0, at
+https://creativecommons.org/licenses/by/VERSION/ .
+
+Cords (mycelium): "Fungal Network Grazer Analysis - Dataset", M. Fricker, C. A. Aguilar-Trigueros
+and L. Boddy, https://zenodo.org/records/14931953 , CC BY 4.0.
+Light in water (koi): R-CAUSTIC, Panagiotis Agrafiotis, https://zenodo.org/records/10728861 , CC BY 4.0.
+Twigs (solstice): Grafik Mekanik, https://commons.wikimedia.org/wiki/File:2920488586_-_Flickr_-_Grafik_Mekanik.jpg ,
+CC BY 2.0; and works in the public domain.
+Scars (manta), iNaturalist observations, CC BY 4.0: Jacobus Retief 141597940; Charlotte Kirchner
+325235438, 325235440, 325235442, 325235443, 325235449; Cricket Raspet 415210580; Morgan Caygill
+136267556 (https://www.inaturalist.org/observations/NUMBER).
+Poured flour (reliquary), CC BY 2.0: McKay Savage, "India - Kolam" 06, 07 and 09, "Intricate kolam
+outside the Mylapore Temple", "Women drawing an intricate kolam outside the Mylapore Temple";
+Jean-Pierre Dalbéra, "Kolam devant un temple rural dédié à Ganesh" (all on commons.wikimedia.org).
+Lightning and sparks (tesla):
+  Rollingskyphoto, CC BY 4.0, https://commons.wikimedia.org/wiki/File:3_Near-Simultaneous_Lightning_Strikes_on_One_Exposure.jpg
+  A H, CC BY 3.0, https://commons.wikimedia.org/wiki/File:500px_photo_(43609982).jpeg
+  Thomas Bresson, CC BY 3.0, https://commons.wikimedia.org/wiki/File:2015-08-07_23-13-18_orage.jpg
+  Michael PIERROT, CC BY 3.0, https://commons.wikimedia.org/wiki/File:2004-07-21_lightning.jpg
+  Dirk Vorderstraße, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Blitz_und_Donner_(10567334116).jpg
+  Thomas Bresson, CC BY 3.0, https://commons.wikimedia.org/wiki/File:2013-08-07_04-23-26-foudre-belfort.jpg
+  Thomas Bresson, CC BY 4.0, https://commons.wikimedia.org/wiki/File:2019-07-07_04-05-11_orage-Belfort.jpg
+  Thomas Bresson, CC BY 4.0, https://commons.wikimedia.org/wiki/File:2019-07-26_21-23-12_orage-Belfort.jpg
+  Thomas Bresson, CC BY 3.0, https://commons.wikimedia.org/wiki/File:2015-06-06_00-20-26_orage.jpg
+  Thomas Bresson, CC BY 4.0, https://commons.wikimedia.org/wiki/File:2019-07-26_21-46-13_orage-Belfort.jpg
+  Thomas Bresson, CC BY 4.0, https://commons.wikimedia.org/wiki/File:2017-05-14_22-59-40_orage.jpg
+  zoutedrop, CC BY 2.0, https://www.flickr.com/photos/zoutedrop/2817780103
+  Richard Hurd, CC BY 2.0, https://www.flickr.com/photos/rahimageworks/7604855308
+  Rob and Stephanie Levy, CC BY 2.0, https://www.flickr.com/photos/robandstephanielevy/5274170172
+  Tom Newby, CC BY 2.0, https://www.flickr.com/photos/noodle93/4046329148/
+  Andrew Nourse, CC BY 2.0, https://www.flickr.com/photos/standupp/5821244972
+  User Iantresman on en.wikipedia, CC BY 2.5, https://commons.wikimedia.org/wiki/File:Tesla-coil-discharge.jpg
+  kkiks_, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Tesla_coil_with_a_long-exposure.jpg
+  Peterscache12, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Spark_Gap_Tesla_Coil_Arcs.jpg
+  Dmitry Eliuseev, CC BY 2.0, https://commons.wikimedia.org/wiki/File:High_Voltage-_tesla_coil,_home_experiment_(33402263496).jpg
+  Rollingskyphoto, CC BY 4.0, https://commons.wikimedia.org/wiki/File:High_Quality_Lightning_Strike.jpg
+  Dmitry Kalinin from Moscow, Russia, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Cloud-to-ground_lightning_(9563316277).jpg
+  brettneilson, CC BY 2.0, https://commons.wikimedia.org/wiki/File:DC16_Lightning.jpg
+  Andrew Kuznetsov from Moscow, Russia, CC BY 2.0, https://commons.wikimedia.org/wiki/File:C%D0%B0vin_-_Evening_lightning_(by).jpg
+  Thomas Bresson, CC BY 2.0, https://commons.wikimedia.org/wiki/File:ComputerHotline_-_Orage_(by).jpg
+Glitter on water (garden):
+  Flocci Nivis, CC BY 4.0, https://commons.wikimedia.org/wiki/File:20200325_B%C3%BCrgerpark_Saarbr%C3%BCcken_02.jpg
+  Flocci Nivis, CC BY 4.0, https://commons.wikimedia.org/wiki/File:20211008_Landschaftsschutzgebiet_Saarschleife_und_Leukbachtal_01.jpg
+  Flocci Nivis, CC BY 4.0, https://commons.wikimedia.org/wiki/File:20220102_Lakefront_Inning_am_Ammersee_03.jpg
+  Flocci Nivis, CC BY 4.0, https://commons.wikimedia.org/wiki/File:20220102_Lakefront_Inning_am_Ammersee_04.jpg
+  Flocci Nivis, CC BY 4.0, https://commons.wikimedia.org/wiki/File:20220102_Lakefront_Inning_am_Ammersee_11.jpg
+  Flocci Nivis, CC BY 4.0, https://commons.wikimedia.org/wiki/File:20220806_Reichstag_building_01.jpg
+  Flocci Nivis, CC BY 4.0, https://commons.wikimedia.org/wiki/File:20220806_Sun_Glitter_Spree.jpg
+  Tony Webster from Portland, Oregon, United States, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Lake_Minnetonka_(2624006260).jpg
+  Adam Raoof, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Reflexo_do_sol_no_mar_visto_da_praia_do_Porto_Santo_(6305173697).jpg
+  W.carter, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Sunset_over_the_old_harbor_in_Ljugarn.jpg
+  Vyacheslav Argenberg, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Andaman_Sea_at_night,_Moonset,_Moonlight.jpg

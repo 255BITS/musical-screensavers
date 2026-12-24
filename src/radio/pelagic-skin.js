@@ -1,4 +1,4 @@
-import { sunwrittenGLSL } from './pelagic-words.js';
+import { scarGLSL } from './pelagic-words.js';
 // Water, light and hides for the animals in pelagic-bodies.js.
 export const seaGLSL = /* glsl */ `
 uniform vec3 sunDir;
@@ -57,7 +57,7 @@ float kindled(){
   float r=distance(at.xz,swimmer.xz);
   return lit_.y*(.55*smoothstep(lit_.x,lit_.x-4.,r)+bell((r-lit_.x)*.4)+.8*bell((r-lit_.z)*.4));
 }
-${sunwrittenGLSL}
+${scarGLSL}
 vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   vec3 v=cameraPosition-at;
   float d=length(v);
@@ -71,13 +71,7 @@ vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   vec3 sky=mix(dye[0]*.17+dye[1]*.02,dye[1]*.4+dye[2]*.06,up*up);
   // The swimmer keeps its light.
   float nightfall=1.-.86*swell.y*(slot==leaper?.4:1.);
-  // The light of a title is taken from round about it.
-  vec3 say=sunwritten(n);
-  // Inside a stroke the light moves as it does everywhere else, only far more of it.
-  net=mix(net*(1.-.75*say.y)+1.5*say.z,.75+2.2*net+.9*noise(at.xz*5.+vec2(.6,-.4)*clock),say.x);
-  day=mix(day,max(day,.65),say.x);
-  vec3 c=skin*(sky+sun*day*(.5+1.45*net))*nightfall*(1.-(.42+.3*smoothstep(.12,.4,dot(skin,vec3(.3,.6,.1))))*say.y*(1.-say.x)*(1.-say.z));
-  c+=sun*.07*say.x*nightfall;
+  vec3 c=skin*(sky+sun*day*(.5+1.45*net))*nightfall;
   float rim=pow(1.-sat(dot(n,v)),3.6);
   vec3 h=normalize(v+sunDir);
   c+=wetness*(pow(sat(dot(n,h)),46.)*.5*sun*(.5+net)+rim*sea(reflect(-v,n))*.8)*nightfall;
@@ -235,6 +229,8 @@ vec3 sandColor(vec2 p,float px,vec3 tint){
 `;
 
 export const rayHide = /* glsl */ `
+  // Skin which overhangs takes no writing: the scars are cut off there.
+  if(scarProbe>.5){gl_FragColor=vec4(hide,-1000.-float(slot*8+limb+2)-(facingUs(nrm).y<-.1?256.:0.));return;}
   vec3 q=hide,n0=facingUs(nrm);
   float u=abs(q.x)/1.32;
   float px=fwidth(q.x)+fwidth(q.z);
@@ -287,12 +283,15 @@ export const rayHide = /* glsl */ `
   own+=mix(dye[1],vec3(.6,.95,1.),.5)*glow*.06*top+ownNight()*dye[1]*(shoulder+hook)*.5*top;
   float fire=kindled();
   if(fire>0.&&slot!=leaper)own+=fire*lamp_*(2.2*star+1.1*sat(shoulder+hook)*top+.9*bell((in_-.03)*40.)+.7*bell((u-.14)*30.)*top+.06);
+  scarred(q,vec3(.46,.55,.57),n0,skin,n);
   vec3 c=inWater(skin*shadeOf(q,slot),n,.6*(1.-.8*dune)*(1.-mouth),own*(1.-mouth));
   c=mix(c,eye.rgb*(1.-.5*swell.y+1.5*lit_.y),eye.a);
   gl_FragColor=vec4(silted(c),1.);
 `;
 
 export const whaleHide = /* glsl */ `
+  // Skin which overhangs takes no writing: the scars are cut off there.
+  if(scarProbe>.5){gl_FragColor=vec4(hide,-1000.-float(slot*8+limb+2)-(facingUs(nrm).y<-.1?256.:0.));return;}
   vec3 q=hide,n0=facingUs(nrm);
   float ax=abs(q.x);
   float px=fwidth(q.z)+max(fwidth(q.y),fwidth(q.x));
@@ -354,6 +353,7 @@ export const whaleHide = /* glsl */ `
   float fire=kindled();
   // Its grooves, its flippers' edges and the long lines of its flank.
   if(fire>0.&&slot!=leaper)own+=fire*lamp_*(1.3*pleat+2.*spark+.9*ringed+.8*bell(26.*(fract(around*4.+.6*noise(p*7.))-.5))+.06);
+  scarred(q,vec3(.5,.57,.58),n0,skin,n);
   vec3 c=inWater(skin*shadeOf(q,slot),n,.5*(1.-.85*dune),own);
   c=mix(c,eye.rgb*(1.-.4*swell.y+1.5*lit_.y),eye.a);
   gl_FragColor=vec4(silted(c),1.);
@@ -476,6 +476,9 @@ export const turtleHide = /* glsl */ `
   float fire=kindled();
   // The plates are drawn in light.
   if(fire>0.&&slot!=leaper)own+=fire*lamp_*(2.*(1.-seam)+.05);
+  // Where the writing may go we also tell where the seams run.
+  if(scarProbe>.5){gl_FragColor=vec4(hide,-1000.-float(slot*8+limb+2)-(seam<.75||n.y<-.1?256.:0.));return;}
+  scarred(q,vec3(.6,.45,.22),n0,skin,n);
   vec3 c=inWater(skin*shadeOf(q,slot),n,.45*(1.-.8*dune),own);
   c=mix(c,eye.rgb*(1.-.4*swell.y+1.5*lit_.y),eye.a);
   gl_FragColor=vec4(silted(c),1.);

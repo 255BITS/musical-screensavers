@@ -1,0 +1,15 @@
+{
+ "name": "growth-agate",
+ "recipe": "unified_v22",
+ "particlegan": "0.20.0",
+ "format": "PGVN",
+ "data": "eight CC0 scans of stirred vein marbled papers, training/growth/agate-sources.tsv",
+ "steps": 12000,
+ "held": {
+  "grown": 0.072,
+  "real": 0.051,
+  "dull": 0.1392,
+  "spread": 0.883
+ },
+ "sha256": "d988096923b57583bc905065abbc88d52525c201f8a7ce8704161943e21cb8c1"
+}

@@ -43,6 +43,9 @@ class Data:
             setattr(self, k, torch.from_numpy(d[k]).to(DEV))
         held = torch.tensor([n in HELD for n in self.names], device=DEV)
         self.train = ~held[self.writer]
+        # hand_clean.py marks the letters worth learning.
+        if "keep" in d.files:
+            self.train &= torch.from_numpy(d["keep"]).to(DEV)
         x = self.x[self.train]
         m = M.known(x, self.follows[self.train], self.uji[self.train])
         self.mean = (x * m).sum(0) / m.sum(0)
@@ -53,7 +56,8 @@ class Data:
         self.unseen = unseen[self.prev * (SPACE + 1) + self.cur]
         # Pairs as they stand in a training word.
         i = torch.arange(len(self.x) - 1, device=DEV)
-        ok = (self.word[i] == self.word[i + 1]) & self.follows[i + 1] & self.train[i] & ~self.unseen[i + 1]
+        ok = (self.word[i] == self.word[i + 1]) & self.follows[i + 1] & self.train[i] & self.train[i + 1]
+        ok &= ~self.unseen[i + 1]
         self.first = i[ok]
         # Fixed tables so that drawing a batch stays on the card.
         n = len(self.names)
@@ -278,13 +282,30 @@ def features(v, follows):
     return torch.cat(out, 1)
 
 
+# The letters a stranger mistook, and how much more their names weigh.
+MISTAKEN = "eiIYrGkvlct"
+
+
 def legible(eye, made, cur, count):
     """The share of the pen's letters a reader cannot name. The auxiliary which
     keeps letters while the critic teaches the hand."""
     v = M.tidy(made, count)
     jitter = 0.05 * torch.randn(len(v), 2 * M.BODY, device=v.device)
     v = torch.cat((v[:, :2 * M.BODY] + jitter, v[:, 2 * M.BODY:]), 1)
-    return F.cross_entropy(eye(raster(v)), same(cur), label_smoothing=0.05)
+    weigh = torch.ones(SPACE + 1, device=v.device)
+    weigh[[CHARS.index(c) for c in MISTAKEN]] = 2.5
+    lost = F.cross_entropy(eye(raster(v)), same(cur), label_smoothing=0.05, reduction="none")
+    return (lost * weigh[cur]).sum() / weigh[cur].sum()
+
+
+def shaped(made, cur, count, sizes):
+    """How far the pen's mistaken letters are from the plain form of their signs
+    (hand_draws.form), so that what a reader alone would pass is not enough."""
+    from hand_draws import form
+
+    v = M.tidy(made, count)
+    lost = [form(c, v[cur == CHARS.index(c)], sizes[CHARS.index(c)]) for c in MISTAKEN if (cur == CHARS.index(c)).any()]
+    return torch.cat(lost).clamp_max(2.0).mean() if lost else v.sum() * 0
 
 
 def realism(data, pen, rows, eye):
@@ -359,6 +380,9 @@ def gan(data, out, steps, total=8000, aux=0.3, critic_rate=0.6):
         opt_g.load_state_dict(s["opt_g"])
         opt_d.load_state_dict(s["opt_d"])
     eye = load_reader(out)
+    from hand_draws import usual_sizes
+
+    sizes = usual_sizes(data)
     # Fixed short names for the letters, for conditional transport.
     names = torch.randn(SPACE + 1, 16, generator=torch.Generator().manual_seed(9)).to(DEV) / 2
     # A third of the batch is the signs, where capitals come from.
@@ -419,6 +443,7 @@ def gan(data, out, steps, total=8000, aux=0.3, critic_rate=0.6):
                                      transport_inputs=(seen(fake), seen(real), context, data.cur[b]))
                 plain = (fake * data.scale + data.mean).flatten(0, 1)
                 read = legible(eye, plain, data.cur[ids].flatten(), data.count[ids].flatten())
+                read = read + shaped(plain, data.cur[ids].flatten(), data.count[ids].flatten(), sizes)
                 if hasattr(opt_g, "set_sampled_rows"):
                     opt_g.set_sampled_rows(prior.z, index)
                 constraint_geometry_backward(g_loss + spread(prior.z[index.unique()]) + aux * read, opt_g, (g_loss, read))

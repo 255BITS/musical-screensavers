@@ -4,13 +4,13 @@ import { uniform } from '../../world.js';
 import { studio, backdrop, scatter } from '../stage.js';
 import { horizon as warning } from '../foresight.js';
 import { omens } from '../dream.js';
-import { portrait } from './solstice-tree.js';
+import { portrait, scrawl } from './solstice-tree.js';
 import { flights } from './solstice-guests.js';
 import { boughs, solsticeLife } from './solstice-life.js';
 import { beatRows } from '../fliers-gl.js';
 import { hues, yearGLSL } from './solstice-year.js';
 import { gradual } from '../../gradual.js';
-import { solsticeTitle, solsticeWords } from './solstice-words.js';
+import { solsticeTitle } from './solstice-words.js';
 
 // One tree, two years. Above the shore of a lake it is winter. The reflection
 // has every branch in the same place, half a year away. What falls into the
@@ -73,12 +73,28 @@ const world = /* glsl */ `
 ${yearGLSL}
 uniform sampler2D land,treeA,treeB;
 uniform vec4 rings[${ripples}];
-uniform vec4 frameBox;
-vec4 oneTree(vec2 q,int side){
-  vec2 uv=(q-vec2(stage.x,0.)-frameBox.xy)/frameBox.zw;
-  if(uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.)return vec4(0.);
-  vec4 t=side==0?texture(treeA,uv):texture(treeB,uv);
+uniform vec4 frameBox,titleBox;
+uniform sampler2D titleA,titleB;
+// Which side lies in the water, where its bough leaves the crown, which way.
+uniform vec3 titleLow;
+vec4 opened(vec4 t){
   t.rgb=2.*sq3(t.rgb/max(t.a,.004));
+  return t;
+}
+vec4 oneTree(vec2 q,int side){
+  vec2 p=q-vec2(stage.x,0.),uv=(p-frameBox.xy)/frameBox.zw;
+  vec4 t=vec4(0.);
+  if(uv.x>=0.&&uv.y>=0.&&uv.x<=1.&&uv.y<=1.)t=opened(side==0?texture(treeA,uv):texture(treeB,uv));
+  if(titleBox.z>0.){
+    // The writing is more wood of the same tree, in front of it.
+    uv=(p-titleBox.xy)/titleBox.zw;
+    if(uv.x>=0.&&uv.y>=0.&&uv.x<=1.&&uv.y<=1.){
+      vec4 s=opened(side==0?textureLod(titleA,uv,0.):textureLod(titleB,uv,0.));
+      if(float(side)==titleLow.x)s.a*=1.-smoothstep(0.,.14,titleLow.z*(p.x-titleLow.y));
+      float a=s.a+t.a*(1.-s.a);
+      t=vec4((s.rgb*s.a+t.rgb*t.a*(1.-s.a))/max(a,.004),a);
+    }
+  }
   return t;
 }
 float mound(float x){
@@ -203,6 +219,7 @@ export const solstice = gradual(function* (models, seed) {
     taut: uniform(new T.Vector3()),
     rings: uniform(Array.from({ length: ripples }, () => new T.Vector4(0, 1, 99, 0))),
     flock: uniform(new T.Vector4(99, 0, 0, 0)),
+    roost: uniform(new T.Vector2(0, 1)),
     cross: uniform(Array.from({ length: guests }, () => new T.Vector4(0, 1, -9, 0))),
   });
   const tree = yield* portrait(
@@ -210,7 +227,7 @@ export const solstice = gradual(function* (models, seed) {
     rng,
     Array.from({ length: 16 }, () => w.sample(0)),
   );
-  solsticeTitle(w, x);
+  solsticeTitle(w, x, tree, scrawl(w), models.nets['growth-solstice']);
   const life = solsticeLife(w, tree, models, seed);
   yield;
 
@@ -219,7 +236,6 @@ export const solstice = gradual(function* (models, seed) {
     /* glsl */ `
     vec3 sq3(vec3 v){return v*v;}
     ${world}
-    ${solsticeWords}
     vec3 sky(vec3 ray,vec2 xy){
       vec2 q=xy*turn(stage.z)/stage.y;
       float px=.75*fwidth(xy.y)/stage.y;
@@ -280,7 +296,6 @@ export const solstice = gradual(function* (models, seed) {
         c+=wet*of(LOW,side,m)*max(0.,shine)*(.2+.2*glintHit.x);
         c+=wet*path*of(DISC,side,m)*(.3+.4*lightLevel.z)*(1.-.75*oneTree(at,side).a);
       }
-      c=wordsOn(c,at,side,arrived(at,side),px);
       // The shore line itself: a hair of light.
       vec3 rim=.5*(of(LOW,0,arrived(q,0))+of(LOW,1,arrived(q,1)));
       c=mix(c,rim,.5*bell(q.y/(px*1.4+.0012)));

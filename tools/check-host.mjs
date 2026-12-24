@@ -40,7 +40,9 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text().slice(0, 160));
+    if (m.type() !== 'error') return;
+    errors.push(m.text().slice(0, 160));
+    console.log('Error in the page:', m.text().slice(0, 6000));
   });
   const start = Date.now();
   await page.route('**/*', (route) => {

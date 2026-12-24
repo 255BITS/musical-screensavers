@@ -1,0 +1,14 @@
+{
+ "name": "glint-garden",
+ "recipe": "unified_v22",
+ "particlegan": "0.20.0",
+ "format": "PGGL",
+ "steps": 4000,
+ "selected": 4000,
+ "distance": {
+  "grown": 0.125,
+  "other_real": 0.432,
+  "flat": 0.742
+ },
+ "sha256": "c1844f3457f3ad7bf9fa55c2fc8e25c47244ee29778170363f7bbd1bb049392d"
+}

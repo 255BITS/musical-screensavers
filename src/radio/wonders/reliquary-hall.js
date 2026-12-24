@@ -138,11 +138,13 @@ export class Hall {
     const now = nights[night];
     this.wish = now.glass;
     this.last = this.trek;
-    this.trek += pace * dt;
+    this.held_ = (this.held_ ?? 0) + ((this.hush ? 1 : 0) - (this.held_ ?? 0)) * -expm1(-3 * dt);
+    this.trek += pace * dt * (1 - this.held_);
     this.was = this.swell;
     this.swell += (bass - this.swell) * -expm1(-(bass > this.swell ? 5 : 1.4) * dt);
     this.colors.forEach((c, i) => c.lerp(this.goal.set(now.airs[i]), -expm1(-0.55 * dt)));
-    this.open += (now.open - this.open) * -expm1(-0.35 * dt);
+    // Nothing is written on a floor that is giving way, nor on one that slides past.
+    this.open += ((this.hush ? 0 : now.open) - this.open) * -expm1((this.hush ? -2 : -0.35) * dt);
     this.glass.step(dt, 1.2);
     this.u.gust.value.x += dt;
     this.u.gust.value.z += dt;
@@ -197,7 +199,7 @@ export class Hall {
     this.painted = t;
   }
   draw(renderer, width, height) {
-    const scale = Math.min(0.75, 810 / height),
+    const scale = this.sharp ? Math.min(1, 1080 / height) : Math.min(0.75, 810 / height),
       w = max(2, Math.round(width * scale)),
       h = max(2, Math.round(height * scale));
     if (this.rt.width !== w || this.rt.height !== h) this.rt.setSize(w, h);

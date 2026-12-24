@@ -146,6 +146,9 @@ vec3 lit(vec3 p,vec3 n,vec3 v,vec3 base,float gloss,float ao){
   sum+=air(1,d)*3.6*hole*mull*sat(dot(n,m));
   return base*sum+flame*shine*.05*ao;
 }
+`;
+// For fragment shaders alone: it needs the pixel's neighbors.
+export const roughGLSL = /* glsl */ `
 // Bumps without a tangent: the light moves as the height does.
 vec3 rough(vec3 n,vec3 p,float h,float k){
   vec3 dx=dFdx(p),dy=dFdy(p);
@@ -210,6 +213,7 @@ export const bayFragment = /* glsl */ `
 ${stageGLSL}
 ${spaceGLSL}
 ${lightGLSL}
+${roughGLSL}
 ${glassGLSL}
 ${varyings}
 uniform vec4 bloomed;  // how far the glass has grown over the vault
@@ -508,6 +512,7 @@ export const slabFragment = /* glsl */ `
 ${stageGLSL}
 ${spaceGLSL}
 ${lightGLSL}
+${roughGLSL}
 ${glassGLSL}
 varying vec3 own,face,eyeward;varying float far;varying vec3 loc;
 flat varying float key;
@@ -660,6 +665,7 @@ export const wallFragment = /* glsl */ `
 ${stageGLSL}
 ${spaceGLSL}
 ${lightGLSL}
+${roughGLSL}
 ${glassGLSL}
 ${roseGLSL}
 uniform vec2 oculus;   // how far the middle has opened

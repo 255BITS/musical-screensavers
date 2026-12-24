@@ -7,6 +7,7 @@ import { omens } from './dream.js';
 import { gradual } from '../gradual.js';
 import { turtleGLSL, turtleParts } from './pelagic-turtle.js';
 import { sunwrite } from './pelagic-words.js';
+import { grower } from './grown.js';
 import { stations, bodiesGLSL, RAY, WHALE, TURTLE } from './pelagic-bodies.js';
 import { before, backOf, findCrown } from './pelagic-front.js';
 import { seaGLSL, hideCode, rayHide, whaleHide, turtleHide } from './pelagic-skin.js';
@@ -73,7 +74,7 @@ export const manta = gradual(function* (models, seed) {
   // The ladder of animals. Whole numbers of zoom: one of them fills the view.
   const kindOf = (j) => (((j * group.above) % 3) + 3) % 3;
   const hush = new Hush();
-  const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9, bare: 0, eye: new T.Vector3(), kin: 0 };
+  const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9, bare: 0, close: 0, eye: new T.Vector3(), kin: 0 };
   const pace = still ? 0.6 : 1;
   w.simulations.push((dt, air) => {
     hush.step(dt, w.foresight, u.omen.value.x > 0);
@@ -111,6 +112,8 @@ export const manta = gradual(function* (models, seed) {
     }
     // With a title waiting, the view settles on the eye twice as fast.
     play.rest += dt * pace * (1 + 2 * hush.lit + (play.titled && play.rest < 6.2 ? 1 : 0));
+    // And comes nearer, so that one plate of the hide is wide enough to hold it.
+    play.close += clamp((play.titled ? 1 : 0) - play.close, -0.3 * dt, 0.45 * dt);
     // The view draws back on a beat, once the eye has been seen, and never
     // just before or during a great moment.
     if (w.foresight.until < 9 || hush.busy || play.titled) return;
@@ -254,7 +257,7 @@ export const manta = gradual(function* (models, seed) {
     );
     const far = mix(mix(10.6 + 0.5 * pose[6], clamp(6 + 1.05 * apart, 12.5, 17.5), share / 0.56), 22, tower);
     dir.set(hand * Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
-    const back = far + 6 * wide;
+    const back = (far + 6 * wide) * (1 - 0.27 * smooth(0, 1, play.close) * (1 - tower));
     w.view([back * dir.x, back * dir.y, back * dir.z], [0, 0, 0], 41, 1.45);
     // From the bottom up: what rides on an animal comes forward with it.
     // The two largest ride on nothing that can be seen.
@@ -300,6 +303,8 @@ export const manta = gradual(function* (models, seed) {
       u.fore_.value.setComponent(2 + who, under > -1 ? below.y - focus.y + under * big : -1e5);
     }
   });
+  // It wraps the dispose above.
+  grower(w, models.nets['growth-manta']);
   w.hero = () => {
     const { x, y, z } = u.swimmer.value;
     return { at: [x, y, z], radius: 2.2, turn: 0 };
@@ -590,9 +595,17 @@ function company(w) {
     alpha=fish_.x;
   `,
     {
-      code: 'uniform vec4 shoals[2],swell,fish_,fore_;uniform vec3 lamp_;' + nearerGLSL,
+      code: 'uniform vec4 shoals[2],swell,fish_,fore_,scarSea;uniform vec3 lamp_;' + nearerGLSL,
       // A fish lower than the back would be lost in it: it is drawn over it.
       after: `{
+        // They part round writing in the hide below.
+        if(scarSea.w>0.){
+          vec4 c_=projectionMatrix*viewMatrix*vec4(seat.xyz+seat.w*at0,1.);
+          vec2 d_=c_.xy/c_.w-scarSea.xy;
+          float high_=scarSea.w+.05,near_=smoothstep(1.5,1.,abs(d_.x)/scarSea.z);
+          float aside_=(d_.y<0.?-1.:1.)*sqrt(d_.y*d_.y+high_*high_)-d_.y;
+          if(c_.w>0.)p+=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1])*aside_*near_*c_.w/projectionMatrix[1][1];
+        }
         int w_=idx%2;
         float s=fore_[w_],low=fore_[2+w_];
         if(p.y<low&&cameraPosition.y>low)s=min(s,.98*(cameraPosition.y-low)/(cameraPosition.y-p.y));

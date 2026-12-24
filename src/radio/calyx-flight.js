@@ -36,6 +36,7 @@ const rows = [
 ];
 const aloft = 19.5;
 const [axisF, axisU, axisZ, out, up, right] = Array.from({ length: 6 }, () => new T.Vector3());
+const seenAt = new T.Vector3();
 const frame = new T.Matrix4(),
   pose = new T.Quaternion(),
   goal = new T.Quaternion(),
@@ -101,6 +102,7 @@ export class Flight {
     this.bud = new Bud();
     this.home = new Homecoming();
     this.swell = this.push = 0;
+    this.box = null;
     this.birds = Array.from({ length: flock + 1 }, (_, i) => {
       const v = sample(i % 2);
       const ring = i === visitor ? 0 : floor(i / each) / (rings - 1);
@@ -233,6 +235,37 @@ export class Flight {
     const b = this.birds[i];
     return b.ready > 0.25;
   };
+  // No bird flies across writing. box: left, foot, right, top in the picture.
+  // Returns how far a bird at this place reaches into it (in half heights of the
+  // picture) and the shortest way out, in the world.
+  intrudes(at, size, camera, spare) {
+    const p = seenAt.fromArray(at).applyMatrix4(camera.matrixWorldInverse);
+    const deep = -p.z;
+    if (deep < 0.5) return null;
+    const half = deep * Math.tan((camera.fov * PI) / 360),
+      wide = camera.aspect,
+      r = (0.75 * size) / half + spare,
+      x = p.x / half,
+      y = p.y / half;
+    const [x0, y0, x1, y1] = this.box;
+    const ways = [
+      [y1 + r - y, 0, 1],
+      // Under the writing are the controls: round it or over it, sooner.
+      [(y - (y0 - r)) * 1.6, 0, -1],
+      [x - (x0 * wide - r), -1, 0],
+      [x1 * wide + r - x, 1, 0],
+    ];
+    let least = ways[0];
+    for (const way of ways) if (way[0] < least[0]) least = way;
+    if (least[0] <= 0) return null;
+    const e = camera.matrixWorld.elements,
+      [deepest, i, j] = least;
+    return {
+      by: j < 0 ? deepest / 1.6 : deepest,
+      out: [i * e[0] + j * e[4], i * e[1] + j * e[5], i * e[2] + j * e[6]],
+      half,
+    };
+  }
   // Where it wants to be, which way it looks, how upright it hangs.
   plan(b, now, camera, side) {
     const want = this.aim(b, now, camera, side);
@@ -357,6 +390,9 @@ export class Flight {
           want.tip[2] - l * sin(want.yaw) * cos(e),
         ];
       }
+      // Its goal is never in the writing, and it steers round well before it.
+      const near_ = this.box && !want.home && this.intrudes(want.at, b.size, camera, 0.06);
+      if (near_) want.at = want.at.map((p, k) => p + near_.out[k] * near_.by * near_.half);
       const { stiff } = want;
       const push = want.at.map((p, k) => stiff * stiff * (p - b.at[k]) - 2 * stiff * b.go[k]);
       // Keep apart, and do not fly through the flower. One that is up backs off
@@ -400,6 +436,8 @@ export class Flight {
         if (b.i < flock) for (const n of [1, each - 1]) this.dip(row + ((b.i + n) % each), 0.09);
       }
       if (b.at[1] < 0) push[1] += 8 * -b.at[1];
+      const close_ = this.box && t > 0.6 && this.intrudes(b.at, b.size, camera, 0.14);
+      if (close_) for (let k = 0; k < 3; k++) push[k] += close_.out[k] * close_.by * close_.half * 14;
       const along = want.home ? this.home.move(b, dt, push) : -1;
       const limit = min(1, 34 / (hypot(...push) + 1e-3));
       if (along < 0)
@@ -407,6 +445,17 @@ export class Flight {
           b.go[k] += push[k] * limit * dt;
           b.at[k] += b.go[k] * dt;
         }
+      // Whatever else moves it, it does not go in: it is turned along the edge.
+      const inside = this.box && t > 0.6 && this.intrudes(b.at, b.size, camera, 0);
+      if (inside) {
+        const { out, by, half } = inside;
+        const step = min(by * half, 1.3 * half * dt),
+          into = min(0, b.go[0] * out[0] + b.go[1] * out[1] + b.go[2] * out[2]);
+        for (let k = 0; k < 3; k++) {
+          b.at[k] += out[k] * step;
+          b.go[k] -= out[k] * into;
+        }
+      }
       const speed = hypot(b.go[0], b.go[2]);
       // At speed it looks where it goes. It backs into its seat.
       // Even on the way home, until it is nearly there.

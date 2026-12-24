@@ -1,11 +1,11 @@
 // Does the graphics card paint what the reference network computes, and what
 // does it cost? Paints a small plate with models/matter-NAME.bin in a browser.
-//   node training/matter/card.mjs matter-marbled  (FIREFOX=... for the TV's browser)
+//   node training/matter/card.mjs matter-nave  (FIREFOX=... for the TV's browser)
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { launch } from '../../tools/browser.mjs';
 
-const name = process.argv[2] ?? 'matter-marbled';
+const name = process.argv[2] ?? 'matter-nave';
 const code = `
 import * as T from 'three';
 import { Matter, unpackMatter, forward, drifted, EM } from './src/radio/matter.js';

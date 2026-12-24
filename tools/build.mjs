@@ -333,6 +333,7 @@ const licenses = (
       'mycelium',
       'dark-scenes',
       'gaits',
+      'titles',
       // The licences of the contact recordings, where their data asks for one.
       ...(await readdir('notices')).filter((f) => f.startsWith('contact')).map((f) => f.slice(0, -4)).sort(),
     ].map((f) => readFile('notices/' + f + '.txt', 'utf8'))

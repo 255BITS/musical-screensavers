@@ -1,0 +1,93 @@
+[
+ {
+  "file": "Дръжкоцветен_дъб_силует_1_png.jpg",
+  "box": [
+   0,
+   0,
+   1,
+   0.93
+  ],
+  "dark": 0.35,
+  "license": "CC0",
+  "artist": "Utar Sigmal",
+  "page": "https://commons.wikimedia.org/wiki/File:%D0%94%D1%80%D1%8A%D0%B6%D0%BA%D0%BE%D1%86%D0%B2%D0%B5%D1%82%D0%B5%D0%BD_%D0%B4%D1%8A%D0%B1_%E2%80%93_%D1%81%D0%B8%D0%BB%D1%83%D0%B5%D1%82_1.png"
+ },
+ {
+  "file": "Полски_ясен_силует_1_png.jpg",
+  "box": [
+   0,
+   0,
+   1,
+   0.93
+  ],
+  "dark": 0.35,
+  "license": "CC0",
+  "artist": "Utar Sigmal",
+  "page": "https://commons.wikimedia.org/wiki/File:%D0%9F%D0%BE%D0%BB%D1%81%D0%BA%D0%B8_%D1%8F%D1%81%D0%B5%D0%BD_%E2%80%93_%D1%81%D0%B8%D0%BB%D1%83%D0%B5%D1%82_1.png"
+ },
+ {
+  "file": "Wzwz_breakfast_c_winter_jpg.jpg",
+  "box": [
+   0.34,
+   0,
+   0.82,
+   0.82
+  ],
+  "dark": 0.25,
+  "license": "CC0",
+  "artist": "Wzwz",
+  "page": "https://commons.wikimedia.org/wiki/File:Wzwz_breakfast_c_-_winter.jpg"
+ },
+ {
+  "file": "Bare_Oak_Tree_jpg.jpg",
+  "box": [
+   0,
+   0,
+   1,
+   0.62
+  ],
+  "dark": 0.4,
+  "license": "Public domain",
+  "artist": "CopyrightFreePhotos CopyrightFreePhotos.HQ101.com",
+  "page": "https://commons.wikimedia.org/wiki/File:Bare_Oak_Tree.jpg"
+ },
+ {
+  "file": "2920488586_Flickr_Grafik_Mekanik_jpg.jpg",
+  "box": [
+   0.1,
+   0.06,
+   0.9,
+   0.62
+  ],
+  "dark": 0.4,
+  "license": "CC BY 2.0",
+  "artist": "Grafik Mekanik",
+  "page": "https://commons.wikimedia.org/wiki/File:2920488586_-_Flickr_-_Grafik_Mekanik.jpg"
+ },
+ {
+  "file": "Arbre_sans_feuilles_Fontainebleau_avril_1899_btv1b.jpg",
+  "box": [
+   0.08,
+   0.06,
+   0.92,
+   0.66
+  ],
+  "dark": 0.3,
+  "license": "Public domain",
+  "artist": "\nTrutat, Eugène (1840-1910). Photographe",
+  "page": "https://commons.wikimedia.org/wiki/File:Arbre_sans_feuilles,_Fontainebleau,_avril_1899_-_btv1b105788218.jpg"
+ },
+ {
+  "file": "Leafless_tree_at_Morialta_jpg.jpg",
+  "box": [
+   0,
+   0,
+   1,
+   0.66
+  ],
+  "dark": 0.35,
+  "license": "Public domain",
+  "artist": "Hallo3800",
+  "page": "https://commons.wikimedia.org/wiki/File:Leafless_tree_at_Morialta.jpg"
+ }
+]

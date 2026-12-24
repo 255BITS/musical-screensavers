@@ -120,23 +120,24 @@ export function water(w) {
         vec4 drift=fieldAt(neuralA,field3,8,q*.42+.06*swift);
         float t=.14*swift;
         // Caustics lie still in the pond and are drawn out by the stream.
-        float net=0.,drawn=0.;
-        vec4 say=wordsTake.z>0.?writing(p):vec4(0.,0.,1.,0.);
+        float net=0.;
         if(fast<1.){
           vec2 a=q*.95+.22*drift.xy;
           float g1=fbm(a+vec2(t,-.6*t)),g2=fbm(a.yx*1.17-vec2(.7*t,t)+.2*drift.zw);
-          // Near a title the threads of both nets are drawn in: they run along a
-          // letter, leave it, and come back to the next.
-          g1=mix(g1,.49+.55*(g1-.49)-.34*say.z,say.y);
-          g2=mix(g2,.49-.03*inflect.x+.55*(g2-.49)+.3*(say.z-.03),say.y);
-          float fine=1.+2.2*say.y;
-          net=(bell((19.+5.*punch.z)*fine*(g1-.49))*.62+bell(24.*fine*(g2-.49+.03*inflect.x))*.5)*(1.-fast);
-          drawn=net*say.y;
+          net=(bell((19.+5.*punch.z)*(g1-.49))*.62+bell(24.*(g2-.49+.03*inflect.x))*.5)*(1.-fast);
         }
         if(fast>0.){
           float go=1.9*clock;
           float g=fbm(vec2(q.x*1.9+.3*drift.x,q.y*.42+go*.6));
           net+=bell(13.*(g-.49))*.55*fast;
+        }
+        // Round a title the net is the one with the writing in it.
+        float hush=0.,word=0.;
+        if(wordsTake.z>0.){
+          vec3 g=gathered(p);
+          net=mix(net,1.75*g.x,g.y);
+          hush=g.z;
+          word=g.y;
         }
         float deepness=smoothstep(.1,2.4,s);
         vec3 bed=mix(vec3(.3,.27,.17),vec3(.12,.2,.15),noise(q*1.7));
@@ -145,7 +146,11 @@ export function water(w) {
         bed*=.45+1.1*smoothstep(.25,.75,stone)*(.6+.8*noise(cell*5.));
         float mottled=.72+.56*fbm(q*.45+.11*drift.xy);
         c=mix(bed*(.4*sun+.4*airy(hour)),deepAt(hour)*mottled,.45+.5*deepness);
-        c+=sun*mix(vec3(.1,.46,.38),vec3(.08,.2,.26),hour)*net*(.3+.3*mass.z+.3*lightLevel.y)*(.45+.55*deepness);
+        // Round a title the water lies deep and still, by day as by night, and
+        // the word has one light from its first letter to its last.
+        c=mix(c,vec3(.004,.036,.05)*mottled,.72*hush);
+        vec3 shine=mix(sun*mix(vec3(.1,.46,.38),vec3(.08,.2,.26),hour)*(.45+.55*deepness),vec3(.15,.52,.45),word);
+        c+=shine*net*(.3+.3*mass.z+.3*lightLevel.y);
         c*=mix(1.,.62,smoothstep(5.,9.,length(h*vec2(.8,1.1)))*(1.-fast));
         // Contact with the bank.
         c*=.55+.45*smoothstep(0.,.5,s);
@@ -153,7 +158,6 @@ export function water(w) {
         // The sign shines into the water around it.
         float r=length(h);
         c+=mark.y*(1.-hour*.7)*vec3(.5,.62,.42)*.3*exp(-2.2*max(0.,r-R))*step(p.y,LIP);
-        if(wordsTake.z>0.)c=written(c,say,drawn,q,sun,hour);
       }
       if(s<.06){
         // Moss, worn to gravel at the water.
@@ -183,7 +187,7 @@ export function water(w) {
   // The skin of the water, over the fish: light, rings, foam and the moon.
   batch(w, geometry, 1, '', {
     order: 3,
-    fragmentCode: waves,
+    fragmentCode: waves + writtenGLSL,
     material: { transparent: true, depthWrite: false, premultipliedAlpha: true },
     fragment: /* glsl */ `
     vec2 p=at.xy,h=home(p),q=track(p);
@@ -202,7 +206,15 @@ export function water(w) {
     cover+=.32*sat(-face)*(1.-.5*inside);
     vec2 lean=(.05*sway.xy+.09*ring)*(1.-.9*glass);
     float ripple=fbm(q*vec2(1.5,2.6)+vec2(.17,-.21)*swift+lean*3.);
-    c+=sun*vec3(.4,.66,.62)*bell(26.*(ripple-.53))*(.16+.2*mass.z)*(1.-.85*inside)*(1.-.6*fast)*(1.-.85*glass);
+    float skin=bell(26.*(ripple-.53));
+    // Round a title they are the threads with the writing in them.
+    vec3 lamp_=sun;
+    if(wordsTake.z>0.){
+      vec3 g=gathered(p);
+      skin=mix(skin,2.1*g.x,g.y);
+      lamp_=mix(sun,vec3(.9,.95,1.),g.y);
+    }
+    c+=lamp_*vec3(.4,.66,.62)*skin*(.16+.2*mass.z)*(1.-.85*inside)*(1.-.6*fast)*(1.-.85*glass);
     if(scene.y>0.||moon.x>0.){
       // The moon lies on the water. The dragon takes it for a pearl.
       vec2 m=h+.7*lean+.05*(vec2(noise(h*4.+clock),noise(h*4.+9.-clock))-.5);

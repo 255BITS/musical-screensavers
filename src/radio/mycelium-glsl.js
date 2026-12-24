@@ -1,7 +1,6 @@
 import { screenVertex } from '../shaders.js';
 import { side } from './mycelium-bones.js';
 import { stageGLSL } from './stage.js';
-import { scriptGLSL } from './mycelium-words.js';
 
 // All lengths here are shares of the distance to the middle: the ground is the
 // same at every scale. A place is (logarithm of the radius, angle), its height
@@ -160,21 +159,29 @@ uniform vec4 tile,surge,old;
 uniform vec3 inks[3];
 uniform float flow;
 float tall(vec4 s){return log(1.+max(0.,s.x))/${thick}.;}
+// The light of a cord: a is how far along it, heft how old and thick it is.
+vec3 shine(vec3 ink,float heft,float a,float kin,float there){
+  // Light runs along the veins, outwards, a whole number of beats to a tile.
+  float run=pow(.5+.5*cos(tau*(a*2.-flow*.23+.37*kin)),6.);
+  float slow=.5+.5*cos(tau*(a-flow*.11+.21*kin));
+  int lane=int(mod(floor(kin+.5),12.));
+  float beat_=surge.x*(.35+.9*lightBand(lane))*run;
+  // The old cords carry the light. The young threads only smoulder.
+  return ink*there*(mix(.07,.22,heft)+mix(.2,.36,heft)*slow*slow+mix(.3,1.25,heft)*beat_);
+}
 // The light of a network, and to which trunk each vein belongs.
 vec4 shining(vec4 s,float web){
   float e=max(s.x,1e-4),delay=s.y/e,kin=s.z/e,size=s.w/e;
   float there=smoothstep(.0,.0016,tall(s));
   float along=st.x*tile.x+delay;
-  // Light runs along the veins, outwards, a whole number of beats to a tile.
   float a=along/tile.x;
   float heft=smoothstep(.1,.42,size);
   float run=pow(.5+.5*cos(tau*(a*2.-flow*.23+.37*kin)),6.);
   float slow=.5+.5*cos(tau*(a-flow*.11+.21*kin));
   int lane=int(mod(floor(kin+.5),12.));
   float beat_=surge.x*(.35+.9*lightBand(lane))*run;
-  // The old cords carry the light. The young threads only smoulder.
   vec3 ink=mix(mix(inks[1],inks[2],.7*smoothstep(.25,.8,delay)),inks[0],heft);
-  vec3 glow=ink*there*(mix(.07,.22,heft)+mix(.2,.36,heft)*slow*slow+mix(.3,1.25,heft)*beat_);
+  vec3 glow=shine(ink,heft,a,kin,there);
   glow+=inks[1]*web*(.015+.05*slow+.16*beat_);
   return vec4(glow,floor(kin+.5));
 }
@@ -201,6 +208,77 @@ void main(){vec4 s=texture2D(strands2,st);gl_FragColor=shining(s,threads(s));}
 
 // Tens of thousands of blind agents, each a thread's tip. They smell what others left
 // and what the veins sweat out, turn towards it and leave a trail of their own.
+// The strands of the title (mycelium-words.js), drawn from above like the veins,
+// in their own frame: x-heights of the writing. own: side, radius, birth, heft.
+const writtenGLSL = /* glsl */ `
+uniform vec4 mineRect,spore;
+uniform vec2 mineMiddle;
+uniform float spread;
+// How far out on the ground a place of the writing lies.
+float outward(vec2 p){
+  vec2 v=(p-mineMiddle)*spore.w*vec2(1.,spread);
+  return spore.x+v.x*sin(spore.z)+v.y*cos(spore.z);
+}
+`;
+export const titleVertex = /* glsl */ `
+${writtenGLSL}
+uniform vec4 tile,surge;
+uniform vec3 mineAt,mineCord;
+uniform float flow;
+attribute vec2 way;
+attribute vec4 self; // side, half width, birth, heft
+attribute float letter;
+varying vec4 own;
+varying float mine;
+void main(){
+  float born=self.z,g=mineAt.x;
+  float grown=smoothstep(born-.005,born+.05,g);
+  // The tip which is growing just now is swollen.
+  float bulb=grown*(1.-smoothstep(born+.01,born+.07,g));
+  float dead=smoothstep(born*.8,born*.8+.3,mineAt.y*1.1);
+  float along=outward(position.xy)+mineCord.y;
+  // It pumps as the cords round it do.
+  float pump=1.+.16*surge.x+.16*sin(6.2831853*(along/tile.x*3.)-flow*1.7+mineCord.z);
+  float r=self.y*grown*(1.-dead)*(1.+.7*bulb)*pump;
+  own=vec4(self.x*1.75,r*spore.w,born,self.w);
+  mine=letter;
+  vec2 p=position.xy+way*self.x*1.75*r;
+  gl_Position=vec4((p-mineRect.xy)/mineRect.zw*2.-1.,0.,1.);
+}
+`;
+export const titleFragment = /* glsl */ `
+varying vec4 own;
+varying float mine;
+void main(){
+  float t=abs(own.x);
+  float h=own.y*(sqrt(max(0.,1.-t*t))+.2*(1.-smoothstep(.75,1.75,t)));
+  float e=exp(${thick}.*h)-1.;
+  gl_FragColor=e*vec4(1.,own.z,own.w,mine);
+}
+`;
+export const titleMixFragment = /* glsl */ `
+layout(location=0) out highp vec4 heights;
+layout(location=1) out highp vec4 glows;
+${living}
+${writtenGLSL}
+uniform highp sampler2D mineRaw;
+uniform vec3 mineCord; // weight, delay and family of the cords round the word
+void main(){
+  vec4 s=texture2D(mineRaw,st);
+  float e=max(s.x,1e-4),born=s.y/e,hue=s.z/e,letter=s.w/e,h=tall(s);
+  float kin=mineCord.z,delay=mineCord.y;
+  // Color and light by the very rule of the veins.
+  vec3 ink=mix(mix(inks[1],inks[2],.7*smoothstep(.25,.8,delay)),inks[0],hue);
+  float a=(outward(mineRect.xy+st*mineRect.zw)+delay)/tile.x;
+  float there=smoothstep(.0,.05,h/spore.w);
+  heights=vec4(h,born,kin,1.);
+  // The word glows between two beats as well, or it would be lost in the dark.
+  vec3 glow=shine(ink,mineCord.x,a,kin,there);
+  if(letter>.5)glow=max(glow,ink*there*.8);
+  glows=vec4(glow,there*step(.5,letter));
+}
+`;
+
 export const walkFragment = /* glsl */ `
 precision highp float;
 ${stageGLSL}
@@ -283,7 +361,20 @@ uniform vec2 bend; // twist, and how much shorter the bones have to be
 uniform highp sampler2D light2,strands2,shift;
 uniform sampler2D ground;
 uniform vec4 old; // how far it is dead, whether it is there, its light
-${scriptGLSL}
+// The title, in a frame of its own on the ground: see mycelium-words.js.
+uniform highp sampler2D mine,mineLight;
+uniform vec4 spore,mineRect;
+uniform vec2 mineMiddle;
+uniform vec3 mineAt,mineCord;
+uniform float spread;
+vec2 writing(vec2 q){
+  vec2 v=vec2(mod(q.y-spore.y+pi,tau)-pi,q.x-spore.x);
+  float c=cos(spore.z),s=sin(spore.z);
+  return mineMiddle+vec2(dot(v,vec2(c,s)),dot(v,vec2(-s,c))/spread)/spore.w;
+}
+vec2 writingAt(vec2 q){return (writing(q)-mineRect.xy)/mineRect.zw;}
+// How coarse a level of its pictures suits a step of this much ground.
+float writingLod(float step_){return log2(max(1.,step_/(mineRect.z*spore.w/2048.)));}
 vec4 cubic(sampler2D map,vec2 uv,vec2 size){
   vec2 p=uv*size-.5,f=fract(p),i=p-f;
   vec2 a=f*f,b=a*f;
@@ -301,16 +392,58 @@ float grown(vec4 c,float u){return c.y*life(u+c.z,front.xy).x;}
 // The dead first shrivel, then sink into the stone.
 float left(vec4 c,float u){return c.w*(1.-.8*smoothstep(0.,.45,old.x-u)-.2*smoothstep(.5,1.5,old.x-u));}
 float raised(vec4 c,float u){return c.x+max(grown(c,u),left(c,u));}
+// Other cords keep a margin round the letters: there they thin and go dark. The
+// stone stays as it is.
+float hushed(vec2 q){
+  if(mineAt.z<=0.)return 0.;
+  vec2 uv=writingAt(q);
+  if(any(greaterThan(abs(uv-.5),vec2(.5))))return 0.;
+  // The letters' own cover, seen blurred by about an x-height.
+  float wide=log2(1.*2048./mineRect.z);
+  float cover=textureLod(mineLight,uv,wide).a+textureLod(mineLight,uv,wide+1.).a;
+  return mineAt.z*smoothstep(.006,.05,cover)*smoothstep(0.,.3,mineAt.x)*(1.-smoothstep(.6,1.,mineAt.y));
+}
+// A bone which lies right under the word sinks into the earth there, and only
+// there, or no letter could be told from it.
+// The stones, which are lower, stay as they are.
+float settled(float h,float hush){return h>.018?mix(h,.018+.22*(h-.018),hush):h;}
+float spent=0.;
+float lowered(vec4 c,float u){
+  float cord=max(grown(c,u),left(c,u));
+  return c.x+cord*(1.-.88*spent);
+}
+// The word's cords bridge cracks and hollows, and are not bent into them.
+float bed(vec2 q,float own){
+  float near=textureLod(relief,onTile(q),4.5).x,wide=textureLod(relief,onTile(q),6.).x;
+  return max(own,settled(max(near,wide),spent));
+}
+float wfoot_=0.; // the ground under one pixel, where the ray is now
+float written(vec2 q){
+  return mineAt.z>0.?textureLod(mine,writingAt(q),writingLod(wfoot_)).x:0.;
+}
 vec2 place(vec3 p){
   float u=log(length(p.xz));
   vec2 q=vec2(u+tile.z,atan(p.z,p.x)+bend.x*u);
   return q+vec2(-bend.y,bend.x)*textureLod(shift,onTile(q),0.).x;
 }
-float height(vec2 q,float lod){return raised(textureLod(relief,onTile(q),lod),q.x);}
-float solid(vec2 q,vec2 size){return raised(cubic(relief,onTile(q),size),q.x);}
+float height(vec2 q,float lod){
+  vec4 c=textureLod(relief,onTile(q),lod);
+  spent=max(c.y,c.w)>.0004||c.x>.018?hushed(q):0.;
+  c.x=settled(c.x,spent);
+  float m=written(q);
+  return m>.0001?max(lowered(c,q.x),bed(q,c.x)+m):lowered(c,q.x);
+}
+float solid(vec2 q,vec2 size){
+  vec4 c=cubic(relief,onTile(q),size);
+  spent=hushed(q);
+  c.x=settled(c.x,spent);
+  float m=mineAt.z>0.?cubic(mine,writingAt(q),vec2(textureSize(mine,0))).x:0.;
+  return m>.0001?max(lowered(c,q.x),bed(q,c.x)+m):lowered(c,q.x);
+}
 float glare(vec2 q,float lod){
   float g=dot(textureLod(light,onTile(q),lod).rgb,vec3(.5));
   if(old.y>0.)g=mix(g,dot(textureLod(light2,onTile(q),lod).rgb,vec3(.5)),smoothstep(-.4,.2,q.x-front.x));
+  if(mineAt.z>0.)g+=dot(textureLod(mineLight,writingAt(q),writingLod(exp2(lod)*tile.x/2048.)).rgb,vec3(.5));
   return g;
 }
 void main(){
@@ -346,6 +479,7 @@ void main(){
       float r=length(p.xz);
       q=place(p);
       float lod=clamp(log2(pixel*t/(r*texel)),0.,7.);
+      wfoot_=pixel*t/r;
       gap=p.y/r-slope-height(q,lod);
       if(gap<.0004)break;
       before=t;
@@ -375,7 +509,21 @@ void main(){
       tall=other;dim=old.z;c0.z=s.y/max(s.x,1e-4)*step(.01,s.x);l=vec2(1.,smoothstep(0.,.45,old.x-q.x));
     }
     float alive=l.x*(1.-l.y)*dim;
-    float vein=smoothstep(.0004,.0016,tall);
+    // A cord of the title, where it stands higher than what grew here before.
+    bool word=false;
+    float hush=0.,wfoot=writingLod(foot),along_=q.x+c0.z;
+    vec2 wuv=writingAt(q);
+    if(mineAt.z>0.){
+      // What feeds the word goes dim round it, and gives up its bulk.
+      hush=hushed(q);
+      tall*=1.-.88*hush;
+      vec4 m=cubic(mine,wuv,vec2(textureSize(mine,0)));
+      if(m.x>max(tall,.015*spore.w)){
+        word=true;tall=m.x;alive=1.;l=vec2(1.,0.);
+        along_=q.x+mineCord.y;
+      }
+    }
+    float vein=word?smoothstep(.004,.03,tall/spore.w):smoothstep(.0004,.0016,tall);
     vec2 cell=onTile(q);
     ivec2 texel_=ivec2(vec2(fract(cell.x),1.-abs(mod(cell.y,2.)-1.))*(size-1.)+.5);
     float kin=floor((before_?texelFetch(light2,texel_,0).a:texelFetch(light,texel_,0).a)+.5);
@@ -410,7 +558,8 @@ void main(){
       shade=min(shade,1.-smoothstep(0.,.35*k+.001,over));
     }
     float open=exp(-16.*max(0.,height(q,lod+3.5)-h)-9.*max(0.,height(q,lod+5.5)-h));
-    float a_=q.x+c0.z;
+    float a_=along_;
+    if(word)kin=floor(mineCord.z+.5);
     // A stroke sends one ring of light outwards. When the pit turns, they never stop.
     float wave=front.w*bell((a_-front.z)*3.)+surge.y*1.6*pow(.5+.5*cos(tau*(a_*1.3-flow*.2)),9.);
     for(int i=0;i<${ringsMost};i++)wave+=rings[i].y*bell((a_-rings[i].x)*(a_>rings[i].x?9.:3.4));
@@ -423,6 +572,8 @@ void main(){
       float then=(1.-smoothstep(-.1,.6,old.x-q.x-.1))*old.z;
       cast_=max(cast_,(textureLod(light2,uv,lod+3.).rgb*.9+textureLod(light2,uv,lod+5.).rgb*1.3)*then);
     }
+    cast_*=1.-.3*hush;
+    if(mineAt.z>0.)cast_+=(textureLod(mineLight,wuv,wfoot+4.).rgb*.3+textureLod(mineLight,wuv,wfoot+6.).rgb*.45)*(1.-mineAt.y);
     vec2 to=vec2(glare(q+e.xy,lod+4.)-glare(q-e.xy,lod+4.),glare(q+e.yx,lod+4.)-glare(q-e.yx,lod+4.))*way;
     vec3 from=normalize(er*to.x+et*to.y+vec3(0.,.02,0.));
     vec3 thrown=cast_*(1.+1.6*wave)*(.25+.75*max(0.,dot(n,from)))*1.5;
@@ -431,32 +582,31 @@ void main(){
     float wet=.6+.4*noise(gp*.21);
     float shine=pow(max(0.,dot(n,half_)),mix(30.,160.,wet)*(1.-.7*lifted))*shade*(.4+1.8*wet)*(1.-.8*lifted);
     float rim=pow(1.-nv,5.);
-    float bone=smoothstep(.2,.8,made);
+    float bone=smoothstep(.2,.8,made)*(1.-.9*hush);
     vec3 stone=mix(vec3(.026,.028,.034),vec3(.17,.145,.1)*open*open*mix(1.,smoothstep(-.1,.9,nv),.6*lifted)*(.25+.75*smoothstep(.25,.6,noise(gp*.13+3.)+.3*noise(gp*.6))),bone)*(.55+.9*noise(gp*.5));
     vec3 ground=stone*(moon*lit*2.2+vec3(.02,.018,.03)*open)+moon*shine*mix(.2,.07,bone)*(1.-.85*smoothstep(-.2,-.8,made))+stone*thrown*6.
       +thrown*pow(max(0.,dot(n,normalize(from+view))),24.)*.5+rim*haze*3.;
     // A height map has nothing to show on its steepest sides: let them be dark.
     ground*=mix(.35,1.,open)*mix(1.,.2,smoothstep(.9,3.,steep));
     // Wet living jelly with light inside.
-    vec3 ink=before_?textureLod(light2,uv,lod).rgb:textureLod(light,uv,lod).rgb;
+    vec3 ink=word?textureLod(mineLight,wuv,wfoot).rgb:(before_?textureLod(light2,uv,lod).rgb:textureLod(light,uv,lod).rgb)*(1.-.8*hush);
     float level=max(ink.r,max(ink.g,ink.b));
     int which=int(mod(kin,12.));
     // Grains stream inside, faster in the middle; the skin over them stays dark.
     float grains=noise(vec2(a_*210.-flow*11.,kin*7.+fold*300.)),clots=noise(vec2(a_*46.-flow*2.4,kin*3.+fold*70.));
     vec3 tint=ink/max(level,1e-3),hot=mix(tint,vec3(1.,.93,.8),.45);
-    float core=nv*nv,heart=core*core*(.25+1.5*grains*clots);
+    // The word's cords are thin, and nearly all flank: they keep the light of a heart.
+    float core=word?.5+.5*nv*nv:nv*nv,heart=core*core*(.25+1.5*grains*clots);
     vec3 jelly=tint*tint*(.015+.06*lit)*open
       +(tint*level*(.1+.5*core*(.4+clots))+hot*level*1.5*heart+tint*wave*smoothstep(.0012,.0045,tall)*(.12+1.7*core))*alive;
     float sharp=pow(max(0.,dot(n,half_)),220.)*shade;
-    jelly+=moon*(sharp*1.6+rim*.2);
+    // The word is a long run of one cord: broken up by its clots, and not as
+    // glassy as a single short vein may be.
+    if(word)jelly*=.9+.7*clots;
+    jelly+=moon*(sharp*(word?.3:1.6)+rim*.2);
     vec3 husk=vec3(.03,.026,.024)*(moon*lit*2.+.02)+moon*shine*.05;
     jelly=mix(jelly,husk,l.y);
     col=mix(ground,jelly,vein);
-    // The title grows over stone, crack and bone alike. It takes half their height,
-    // or a skull would tear a letter from its word.
-    vec3 flat_=ro+rd*max(0.,(.012*r-ro.y)/min(rd.y,-1e-4));
-    vec3 laid=mix(flat_,p,rd.y<-.05?.25:1.);
-    col=written(col,log(length(laid.xz))+tile.z,atan(laid.z,laid.x),foot,max(0.,dot(n,moonAt))*shade,open);
     col=mix(haze,col,exp(-fog*t*t));
     far=t;
   }

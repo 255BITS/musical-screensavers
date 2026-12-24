@@ -276,6 +276,7 @@ def prepare(argv):
     ap.add_argument("--crops", type=int, default=24000)
     ap.add_argument("--stroke", type=float, default=0, help="prefer crops whose shapes are about this wide, px")
     ap.add_argument("--contrast", type=float, default=1.6, help="least contrast between line and surround")
+    ap.add_argument("--least", type=float, default=0.04, help="least share of a crop that the shape covers")
     args = ap.parse_args(argv)
     from PIL import Image
 
@@ -316,7 +317,7 @@ def prepare(argv):
                 image, mask = readings[rng.integers(len(readings))]
                 cut, cond, shape = crop_of(image, mask, rng, not args.upright)
                 part = shape.mean()
-                if not 0.04 < part < 0.6 or contrast(cut[:3].transpose(1, 2, 0), shape) < args.contrast:
+                if not args.least <= part < 0.6 or contrast(cut[:3].transpose(1, 2, 0), shape) < args.contrast:
                     continue
                 if args.stroke:
                     w = width(shape)

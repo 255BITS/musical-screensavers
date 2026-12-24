@@ -211,7 +211,7 @@ export function grow(rng, shape) {
 
 // Every chain of wood is one ribbon that turns to the viewer. A ribbon follows
 // the heaviest child, the others start their own from inside the parent.
-export function ribbons({ x, y, z, parent, load }) {
+export function ribbons({ x, y, z, parent, load, born }) {
   const n = x.length;
   const heir = new Int32Array(n).fill(-1);
   for (let i = 1; i < n; i++) if (heir[parent[i]] < 0 || load[i] > load[heir[parent[i]]]) heir[parent[i]] = i;
@@ -229,7 +229,8 @@ export function ribbons({ x, y, z, parent, load }) {
   const at = [],
     way = [],
     girth = [],
-    index = [];
+    index = [],
+    when = [];
   const put = (i, from, to, r, along) => {
     const d = [x[to] - x[from], y[to] - y[from], z[to] - z[from]];
     const l = 1 / (Math.hypot(...d) || 1);
@@ -237,6 +238,7 @@ export function ribbons({ x, y, z, parent, load }) {
       at.push(x[i], y[i], z[i]);
       way.push(d[0] * l, d[1] * l, d[2] * l);
       girth.push(side, r, along);
+      if (born) when.push(born[i]);
     }
   };
   for (let i = 0; i < n; i++) {
@@ -264,15 +266,16 @@ export function ribbons({ x, y, z, parent, load }) {
   g.setAttribute('position', new T.Float32BufferAttribute(at, 3));
   g.setAttribute('way', new T.Float32BufferAttribute(way, 3));
   g.setAttribute('girth', new T.Float32BufferAttribute(girth, 3));
+  if (born) g.setAttribute('born', new T.Float32BufferAttribute(when, 1));
   g.setIndex(index);
   return g;
 }
 
 // Places for leaves, from the back of the crown to the front so that they can
 // be blended. Light falls from above and is lost in the leaves on its way.
-export function foliage(rng, { x, y, z, parent, load }, most) {
+export function foliage(rng, { x, y, z, parent, load, born }, most, from = 21, thin = 9) {
   const seats = [];
-  for (let i = 21; i < x.length; i++) if (load[i] < 9) seats.push(i);
+  for (let i = from; i < x.length; i++) if (load[i] < thin) seats.push(i);
   const keep = most / seats.length;
   const leaves = [];
   const cells = 26,
@@ -289,6 +292,7 @@ export function foliage(rng, { x, y, z, parent, load }, most) {
         z: z[i] + 0.022 * (rng() - 0.5),
         turn: Math.atan2(y[i] - y[b], x[i] - x[b]) + 2.2 * (rng() - 0.5),
         load: load[i],
+        born: born?.[i],
         a: rng(),
         b: rng(),
       };
@@ -310,7 +314,7 @@ export function foliage(rng, { x, y, z, parent, load }, most) {
     seat.set([l.x, l.y, l.z, l.turn], 4 * i);
     trait.set([l.a, l.b, thick[spot(l)], l.load], 4 * i);
   });
-  return { seat, trait, count: leaves.length };
+  return { seat, trait, born: born && Float32Array.from(leaves, (l) => l.born), count: leaves.length };
 }
 
 const frame = [-1.2, -0.02, 2.4, 1.07];
@@ -318,6 +322,13 @@ const place = /* glsl */ `
 uniform vec4 yaw;
 uniform int side;
 varying float season,changing;
+uniform vec4 frameBox;
+#ifdef WRITTEN
+attribute float born;
+uniform vec2 written; // how far the writing has grown, and how far it has gone again
+// It goes back the way it came: the last twig first, the bough last.
+float there(){return smoothstep(born,born+.07,written.x)*(1.-smoothstep(1.-born,1.07-born,written.y));}
+#endif
 // Wind bends thin wood more than thick, and a beat runs up from the roots.
 vec3 stand(vec3 v,float thin){
   float gust=noise(vec2(v.x*1.7-.55*swift,v.z*2.+.2*swift))-.5;
@@ -329,7 +340,7 @@ vec3 stand(vec3 v,float thin){
   return vec3(v.xy*vec2(deep,mix(1.,deep,.6))+vec2(0.,.034),v.z);
 }
 vec4 inFrame(vec3 v){
-  vec2 uv=(v.xy-vec2(${frame[0]},${frame[1]}))/vec2(${frame[2]},${frame[3]});
+  vec2 uv=(v.xy-frameBox.xy)/frameBox.zw;
   return vec4(uv*2.-1.,-.5*v.z,1.);
 }
 void when(vec2 q){
@@ -362,9 +373,16 @@ void main(){
   // Snow thickens the upper side of a branch, most on a level one.
   float cold=share(0,side,changing);
   float lies=cold*abs(across.y);
+#ifdef WRITTEN
+  // Less of it on the thin young wood, or the letters would close.
+  lies*=girth.y<.012?.45:1.;
+#endif
   float up=girth.x*sign(across.y);
   float r=max(girth.y,.00062);
   float reach=r+step(0.,up)*lies*min(.0052,.0011+.42*r);
+#ifdef WRITTEN
+  reach*=there();
+#endif
   v.xy+=across*girth.x*reach;
   at=v;
   tilt=vec3(across,sign(across.y));
@@ -397,10 +415,23 @@ void main(){
   c+=glow*pow(sat(1.-normal.z),2.)*lit*.2*exp(-1.4*d);
   // Snow on the upper side, blue in its own shade.
   float up=n*tilt.z;
+#ifdef WRITTEN
+  // Young wood out in the air takes rime all round, so upright twigs whiten too.
+  float cap=cold*smoothstep(.18,.5,up+.4+1.1*(rough-.5));
+#else
   float cap=cold*smoothstep(.18,.5,up+.5*(rough-.5)*step(up,.98))*smoothstep(.12,.5,abs(tilt.y));
+#endif
   vec3 snow=mix(vec3(.17,.28,.62),vec3(.78,.88,1.08),sat(.25+.6*lit+.45*(up-.4)));
   snow+=glow*.35*exp(-3.*d)+.5*glintHit.z*step(.93,rough);
   c=mix(c,snow,cap);
+#ifdef WRITTEN
+  // Out in the open a dark sky's low light catches all of a young twig. Against
+  // a bright one it stays a dark shape, as the crown does.
+  float bright=smoothstep(.08,.3,dot(of(MID,side,changing),vec3(.3,.55,.15)));
+  // So it does all summer.
+  bright=max(bright,share(2,side,changing));
+  c=mix(c+(1.-cold)*(glow*.2+low*.16)*(.4+rough)*(.45+.55*lit),c*.3,bright*(1.-cold));
+#endif
   c*=.62+.38*smoothstep(-.5,.45,at.z);
   gl_FragColor=store(c,1.);
 }
@@ -419,6 +450,10 @@ void main(){
   when(v.xy);
   int s=int(season);
   float a=trait.x,b=trait.y,light=trait.z;
+#ifdef WRITTEN
+  // Nothing shades them. Under a summer sun they stand dark against it.
+  light=s==2?.3:.93;
+#endif
   st=position.xy;
   own=b;
   kind=season;
@@ -460,6 +495,10 @@ void main(){
   float run=partAt(1.,.1+.8*length(v.xy-vec2(0.,.3)),.5+.3*tone4.x);
   paint*=1.+.34*run;
   size*=1.-bell((changing-.5)*4.6)*step(.0001,changing*(1.-changing));
+#ifdef WRITTEN
+  // Small leaves and frost on the young wood, or they would close the letters.
+  size*=.62*smoothstep(.6,1.,there());
+#endif
   float w=seat.w+flutter;
   v.xy+=turn(w)*(position.xy*vec2(1.,s==2||kind==2.?.92:1.)*size);
   gl_Position=inFrame(v);
@@ -681,6 +720,94 @@ void main(){
 }
 `;
 
+const blend = {
+  transparent: true,
+  blending: T.CustomBlending,
+  blendSrc: T.OneFactor,
+  blendDst: T.OneMinusSrcAlphaFactor,
+  depthWrite: false,
+};
+
+// Wood which is written beside the tree: the tree's own ribbons and leaves,
+// with their snow, light and seasons, in two pictures with a frame of their own.
+export function scrawl(w) {
+  const u = w.uniforms;
+  u.titleBox = uniform(new T.Vector4(0, 0, 0, 0));
+  u.written = uniform(new T.Vector2());
+  const camera = new T.Camera(),
+    clear = new T.Color(),
+    scenes = [0, 1].map(() => new T.Scene()),
+    frameBox = uniform(new T.Vector4(0, 0, 1, 1)),
+    targets = ['titleA', 'titleB'].map((name) => {
+      const target = new T.WebGLRenderTarget(1, 1, { samples: 4, stencilBuffer: false });
+      u[name] = uniform(target.texture);
+      return target;
+    });
+  const meshes = scenes.flatMap((scene, i) => {
+    const own = { ...u, side: uniform(i), yaw: uniform(new T.Vector4()), frameBox };
+    const wood = noCull(
+        new T.BufferGeometry(),
+        shader(own, '#define WRITTEN\n' + woodVertex, '#define WRITTEN\n' + woodFragment, { side: T.DoubleSide }),
+        0,
+      ),
+      leaves = noCull(
+        new T.BufferGeometry(),
+        shader(own, '#define WRITTEN\n' + leafVertex, leafFragment, { ...blend, side: T.DoubleSide }),
+        2,
+      );
+    scene.add(wood, leaves);
+    return [wood, leaves];
+  });
+  w.offstage.push(...scenes);
+  const free = () => {
+    meshes[0].geometry.dispose();
+    meshes[1].geometry.dispose();
+  };
+  const { prepass, dispose } = w;
+  w.prepass = (renderer, width, height) => {
+    prepass(renderer, width, height);
+    const { z: wide, w: high } = u.titleBox.value;
+    if (!wide) return;
+    // As many pixels to a unit as the tree has.
+    const per = Math.min(960, Math.ceil(height * 0.5 * frame[3] * 1.2)) / frame[3];
+    const alpha = renderer.getClearAlpha();
+    renderer.getClearColor(clear);
+    renderer.setClearColor(0, 0);
+    targets.forEach((target, i) => {
+      target.setSize(Math.ceil(wide * per), Math.ceil(high * per));
+      renderer.setRenderTarget(target);
+      renderer.render(scenes[i], camera);
+    });
+    renderer.setClearColor(clear, alpha);
+  };
+  w.dispose = () => {
+    free();
+    for (const target of targets) target.dispose();
+    for (const mesh of meshes) mesh.material.dispose();
+    dispose?.();
+  };
+  return {
+    // wood: nodes as the tree's, each with the time it is born. box: where they are.
+    set(wood, rng, box) {
+      free();
+      const g = ribbons(wood);
+      const leaves = foliage(rng, wood, wood.x.length, 0, 90);
+      const quads = billboards(leaves.count, {
+        seat: [leaves.seat, 4],
+        trait: [leaves.trait, 4],
+        born: [leaves.born, 1],
+      });
+      meshes.forEach((mesh, i) => (mesh.geometry = i % 2 ? quads : g));
+      frameBox.value.set(...box);
+    },
+    // grown, gone: 0..1. there: whether it is up at all.
+    show(grown, gone, there) {
+      u.written.value.set(1.12 * grown, 1.12 * gone);
+      u.titleBox.value.copy(frameBox.value).multiplyScalar(there ? 1 : 0);
+    },
+  };
+}
+
 // Draw the tree twice into its own pictures, once for each season. Both use
 // the same wood, so the reflection cannot differ by a single twig.
 export function* portrait(w, rng, shape) {
@@ -700,13 +827,6 @@ export function* portrait(w, rng, shape) {
     u[name] = uniform(target.texture);
     return target;
   });
-  const blend = {
-    transparent: true,
-    blending: T.CustomBlending,
-    blendSrc: T.OneFactor,
-    blendDst: T.OneMinusSrcAlphaFactor,
-    depthWrite: false,
-  };
   const quads = billboards(leaves.count, { seat: [leaves.seat, 4], trait: [leaves.trait, 4] });
   yield;
   const grass = blades(rng);

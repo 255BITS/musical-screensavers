@@ -1,0 +1,16 @@
+# Glitter on water: file, box of water only (x0 y0 x1 y1 as shares).
+024.jpg 0.08 0.57 0.92 0.92
+025.jpg 0.2 0.66 0.8 0.99
+034.jpg 0.0 0.55 1.0 0.97
+20200325_B_rgerpark_Saarbr_cken_02.jpg 0.0 0.45 1.0 0.99
+20211008_Landschaftsschutzgebiet_Saarschleife_und_Leukbachta.jpg 0.12 0.35 0.62 0.75
+20220102_Lakefront_Inning_am_Ammersee_03.jpg 0.34 0.54 0.75 0.98
+20220102_Lakefront_Inning_am_Ammersee_04.jpg 0.22 0.54 0.82 0.9
+20220102_Lakefront_Inning_am_Ammersee_11.jpg 0.15 0.53 0.85 0.98
+20220806_Reichstag_building_01.jpg 0.3 0.62 0.78 0.98
+20220806_Sun_Glitter_Spree.jpg 0.35 0.68 0.9 0.98
+El_Guamache_Bay_Margarita_island.jpg 0.6 0.6 0.85 0.98
+Lake_Minnetonka_2624006260_.jpg 0.0 0.68 1.0 0.99
+Sun_on_the_Arctic_Circle_NARA_298040.jpg 0.02 0.5 0.98 0.97
+Sunset_over_the_old_harbor_in_Ljugarn.jpg 0.35 0.62 0.68 0.98
+Reflexo_do_sol_no_mar_visto_da_praia_do_Porto_Santo_63051736.jpg 0.6 0.5 1.0 0.7

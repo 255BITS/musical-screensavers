@@ -11,7 +11,7 @@ import { Wire, N } from './tesla-line.js';
 import { great, brightest, glow, glowing, stroke } from './tesla-great.js';
 import { workshop } from './tesla-shop.js';
 import { Play, LENGTH } from './tesla-play.js';
-import { writing, charGLSL } from './tesla-words.js';
+import { writing } from './tesla-words.js';
 
 // As a boy Tesla stroked his cat in the dark, saw its back become a sheet of
 // light, and asked whether nature was a giant cat, and who strokes its back.
@@ -102,7 +102,7 @@ export const tesla = gradual(function* (models, seed) {
     snap: uniform(new T.Vector4()),
   });
 
-  writing(w, () => play.giant > 0.05);
+  writing(w, models.nets['growth-tesla'], () => play.giant > 0.05);
   room(w);
   yield;
   yield* workshop(w, hall, lamps, w.rng);
@@ -306,10 +306,13 @@ export const tesla = gradual(function* (models, seed) {
       t = w.time,
       k = still ? 0.3 : 1;
     const e = smooth(0, 1, big);
-    const shift = (1 - e) * (0.16 + 0.24 * close) * x;
+    // While there is writing on the wall it neither goes close nor follows far.
+    const hush = u.wordsTake.value.z;
+    close *= 1 - hush;
+    const shift = (1 - e) * (1 - 0.7 * hush) * (0.16 + 0.24 * close) * x;
     w.view(
       [
-        shift + k * (layout.order * 0.55 * Math.sin(0.12 * t) + 0.2 * v[4]) * (1 - 0.8 * e),
+        shift + k * (layout.order * 0.55 * Math.sin(0.12 * t) + 0.2 * v[4]) * (1 - 0.8 * e) * (1 - 0.7 * hush),
         mix(0.95 + 0.2 * v[5] + 0.16 * Math.cos(0.21 * t), 1.5, e),
         mix(7.9 - 1.5 * close - 0.2 * v[6], 15.9 - (still ? 0 : 0.9 * eaten), e),
       ],
@@ -325,7 +328,6 @@ function room(w) {
   backdrop(
     w,
     hall +
-      charGLSL +
       /* glsl */ `
     uniform vec4 moon; // how near it has come, where it looks, how far its lids are open
     float block(vec2 p,vec2 h){vec2 d=abs(p)-h;return length(max(d,0.))+min(0.,max(d.x,d.y));}
@@ -338,11 +340,12 @@ function room(w) {
       vec2 cell=abs(fract(vec2(q.x/1.15+.5,(q.y+.7)/1.15))-.5)*1.15;
       return .575-max(cell.x,cell.y);
     }
-    uniform vec4 giant;
+    uniform vec4 giant,wordsTake;
     // There is a full moon in the window. It is not a moon.
     vec3 visitor(vec2 q,vec3 sky,float murk){
       float e=moon.x;
-      vec2 at_=mix(vec2(.85,3.35),vec2(0.,2.25),e),v=q-at_;
+      // While there is writing above it, it sinks a little to be out of the way.
+      vec2 at_=mix(vec2(.85,3.35-.45*wordsTake.z),vec2(0.,2.25),e),v=q-at_;
       float big=mix(.72,1.72,e),r=length(v)/big;
       vec3 gold=mix(vec3(1.25,.8,.42),vec3(1.,.62,.13),e);
       sky+=gold*.16*exp(-1.6*max(0.,r-1.)*big)*(1.-e)*(.5+murk);
@@ -389,7 +392,7 @@ function room(w) {
         wood=mix(wood,vec3(.3,.2,.15)*(.6+.7*fbm(post>.5?q.yx*vec2(.7,7.):q*vec2(.7,7.))),beam);
       }
       vec3 glow=lit(p,n);
-      vec3 c=burnt_(wood,q,glow);
+      vec3 c=wood*glow*1.5;
       // The window: night outside, a moon, and glass that gives back a little of the arc.
       float arch=opening(q);
       // The furniture keeps the light of the arc from the boards behind it.
@@ -626,7 +629,7 @@ function bulbs(w) {
     float side=mod(k,2.)*2.-1.,n=floor(k*.5);
     vec3 at_=vec3(side*(1.15+n*1.02+.3*A.x),3.05+.75*B.y-.22*n,-2.2-1.5*fract(k*.618)-.4*n);
     // Those that hang before the writing are hauled up out of its way.
-    at_.y+=3.2*step(0.,side)*smoothstep(0.,.45,wordsTake.x)*(1.-smoothstep(.55,1.,wordsTake.y))*wordsTake.z;
+    at_.y+=(3.4+.5*n)*step(0.,side)*smoothstep(0.,.45,wordsTake.x)*(1.-smoothstep(.55,1.,wordsTake.y))*wordsTake.z;
     float sway=.05*sin(.8*clock+k)+.05*punch.x*sin(2.*k);
     float s=.34;
     // One quad holds the cord as well.
