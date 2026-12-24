@@ -1,35 +1,58 @@
-// The title performance in the hands of the current scene. Timing still
-// comes from phrase.js, and the free landing spots from setting.js.
+// Where a title appears. A scene with a place for words builds them into its
+// own set (src/radio/words.js); otherwise, or while that place is out of sight,
+// they stand small beside the icon. Nothing is written over the picture.
+// Timing comes from phrase.js.
 import { hasFaces } from './archive.js';
-import { castPen, freePath, paginate, perchPath, smooth } from './engine.js';
+import { castPen, freePath, paginate, smooth } from './engine.js';
 import { localLight } from '../light.js';
 import { ringType } from '../contour.js';
-import { setting } from '../setting.js';
-import { displacement } from '../materials.js';
-import { generator, hasGenerator } from '../nibs.js';
-import { pressure } from '../wake.js';
+import { plate } from './plate.js';
+import { handwrite, hashText } from './hand.js';
+import { hands } from './hand-data.js';
 
 const unit = (x) => Math.min(1, Math.max(0, x));
 const mix = (a, b, k) => a + (b - a) * k;
 const quiet = new Float32Array(8);
 const channels = (value) => [16, 8, 0].map((i) => ((value >> i) & 255) / 255);
 
-export function castwriting(canvas) {
+// post(message) reaches the picture. Without it every title is written in the
+// strip beside the icon.
+export function castwriting(canvas, post) {
   const pen = castPen(canvas);
   if (!pen) return null;
+  const sent = new Map(),
+    serials = new Map();
+  // Each song another hand.
+  let last = { text: null, hand: -1 };
+  function handFor(text) {
+    if (text !== last.text) {
+      let hand = hashText(text) % hands.length;
+      if (hand === last.hand) hand = (hand + 1) % hands.length;
+      last = { text, hand };
+    }
+    return last.hand;
+  }
   let stage,
     now,
     clock = 0,
     waited = 0,
-    previous,
-    punch = 0;
+    serial = 0;
 
   const dominant = (frame) => (frame.mix < 0.5 ? frame.a : frame.b);
-  // CSS pixels per em: as large as the cast likes, never wider than the stage.
-  function size(cast, width, rows) {
-    const base = (stage.compact ? 38 : 58) * stage.scale * Math.min(1.5, Math.max(0.8, stage.height / 720));
-    const room = stage.width * (stage.compact ? 0.86 : 0.74);
-    return Math.min(base * cast.size * (rows > 1 ? 0.86 : 1), room / Math.max(0.1, width));
+  // Beside the icon: one quiet row, or two smaller ones for a long name.
+  const calm = (cast) => Math.min(1.3, Math.max(0.95, cast.size));
+  function fit(cast, width, rows) {
+    const { room } = stage;
+    return Math.min((rows > 1 ? 0.24 : 0.3) * room.h * calm(cast), room.w / Math.max(0.1, width));
+  }
+  // A page for the strip: joined into one row while that stays readable.
+  function strip(name, rows, light, deadline) {
+    if (rows.length > 1) {
+      const one = pen.layout(name, [rows.join(' ')]);
+      if (!one) return null;
+      if (fit(one.cast, one.width, 1) > 0.24 * stage.room.h) rows = [rows.join(' ')];
+    }
+    return pen.prepare(name, rows, light, deadline);
   }
   function paint(score) {
     pen.tint(score.name, channels(score.tone), channels(score.flare));
@@ -37,52 +60,77 @@ export function castwriting(canvas) {
 
   // Timing hooks for performanceForTitle().
   const press = {
-    lines: (title) => paginate(title).map((rows) => ({ rows })),
-    ready(line, deadline) {
+    lines: (title) => paginate(title, 30).map((rows) => ({ rows })),
+    ready(line, deadline, asked) {
       if (!now || !stage || (!hasFaces() && waited < 0.7)) return false;
       const { name } = dominant(now);
       paint(dominant(now));
-      const page = pen.prepare(name, line.rows, now.light, deadline);
-      if (!page) return false;
+      // Have both ready: a place in the set can go out of sight at any time.
+      const room = now.mix < 0.5 ? now.wordsBefore : now.words;
+      const page = room && post && carve(name, room, line.rows, deadline);
+      if (room && post && !page) return false;
+      if (!strip(name, line.rows, now.light, deadline)) return false;
+      // The set answers for these very words once it holds them. Give it a
+      // moment to turn a good side to us, but not to somebody who asked.
+      if (page && !asked && now.mix > 0.985) {
+        if (line.asking !== name) Object.assign(line, { asking: name, since: waited });
+        const patience = waited - line.since;
+        const answered = room.page === page.serial % 251;
+        if (answered ? room.seen < 0.55 && patience < (room.soon ? 30 : 10) : patience < 0.6) return false;
+      }
+      line.asking = null;
       line.scene = name;
-      line.em = size(page.cast, page.width, line.rows.length) / stage.scale;
-      line.width = line.em * page.width;
+      line.inscribed = !!room;
       return true;
     },
     // A new scene introduces itself with the name of the song.
     get scene() {
       return now && now.mix > 0.985 ? now.b.name : undefined;
     },
-    timing: (line) => pen.castFor(line.scene),
+    // Words that belong to the picture are in nobody's way and may stay.
+    timing(line) {
+      const { rise, hold, fall } = pen.castFor(line.scene);
+      return line.inscribed ? { rise: 1.25 * rise, hold: 2.3 * hold, fall } : { rise: 0.7 * rise, hold: 1.3 * hold, fall: 0.7 * fall };
+    },
   };
 
-  // Where one scene wants its title. A perch is a real edge in the picture.
-  function site(take, frame, score, perch, page, shared) {
-    const { cast } = page;
-    const em = size(cast, page.width, page.rows.length);
-    const spot = { em, seed: shared.seed, path: new Float32Array(132), tilt: cast.tilt, arc: cast.arc };
-    spot.cx = shared.x * stage.width;
-    spot.cy = shared.y * stage.height + 0.3 * em;
-    // Two rows need more room: keep both above the buttons and on the screen.
-    const spread = ((page.rows.length - 1) / 2) * 1.06;
-    spot.cy = Math.min(spot.cy, (stage.compact ? 0.7 : 0.77) * stage.height - (spread + 0.3) * em);
-    spot.cy = Math.max(spot.cy, 0.035 * stage.height + (spread + 0.8) * em);
-    if (perch) spot.perch = Float32Array.from(perch, (v) => v / 8192);
-    return spot;
+  // The shape of the words for the set of one scene, sent once per page.
+  function carve(name, place, rows, deadline) {
+    const text = rows.join(' ');
+    // Break where the place wants it, as long as two rows are enough.
+    const broken = place.rows > 1 ? paginate(text, place.longest) : [];
+    const lines = place.rows < 2 ? [text] : broken.length === 1 ? broken[0] : rows;
+    const page = pen.layout(name, lines, true);
+    if (!page || !pen.compose(page, deadline)) return null;
+    if (sent.get(name) !== page.key) {
+      page.serial = ++serial;
+      const message = plate(page, serial, name);
+      // A scene which holds the pen gets the strokes too, if a hand can write them.
+      const written = place.strokes && handwrite(lines, handFor(text));
+      if (written) message.pen = written;
+      post(message);
+      sent.delete(name);
+      sent.set(name, page.key);
+      if (sent.size > 3) sent.delete(sent.keys().next().value);
+      serials.set(name, serial);
+    }
+    return page;
   }
-  function follow(spot, page, perch, frame, dt) {
-    if (spot.perch) {
-      if (perch) {
-        const k = -Math.expm1(-dt * 16);
-        for (let i = 0; i < spot.perch.length; i++) spot.perch[i] = mix(spot.perch[i], perch[i] / 8192, k);
-      }
-      const scale = perchPath(spot.perch, page.width, page.cast.perch, stage, page.cast.align, spot.path);
-      const m = 4 * 16;
-      spot.cx = spot.path[m];
-      spot.cy = spot.path[m + 1];
-      spot.em = Math.hypot(spot.path[m + 2], spot.path[m + 3]);
-      spot.scale = scale;
-    } else freePath(spot, page.width, spot.path);
+  // The strip between the icon and the buttons.
+  function site(page) {
+    const { room } = stage;
+    const em = fit(page.cast, page.width, page.rows.length);
+    return {
+      em,
+      path: new Float32Array(132),
+      tilt: 0,
+      arc: 0,
+      cx: room.x + (page.width * em) / 2,
+      cy: room.y + 0.32 * em,
+    };
+  }
+  function follow(spot, page, frame, dt) {
+    freePath(spot, page.width, spot.path);
     const x = unit(spot.cx / stage.width),
       y = unit(spot.cy / stage.height);
     const light = frame.light ? localLight(frame.light, x, y) : { x: 0.3, y: 0.2 };
@@ -90,12 +138,24 @@ export function castwriting(canvas) {
       ((light.x - x) * stage.width) / spot.em + 0.001,
       -((light.y - y) * stage.height) / spot.em + 1.4,
     ];
+    // How bright the 32 x 18 picture is behind the words. Settle on one ink.
+    if (frame.light) {
+      let sum = 0,
+        count = 0;
+      const row = Math.min(17, Math.floor(18 * y)),
+        last = Math.min(31, Math.floor((32 * (spot.cx + (page.width * spot.em) / 2)) / stage.width));
+      for (let i = Math.max(0, Math.floor((32 * (spot.cx - (page.width * spot.em) / 2)) / stage.width)); i <= last; i++, count++)
+        for (let k = 0; k < 3; k++) sum += frame.light.rgb[3 * (32 * row + i) + k] * [0.25, 0.59, 0.16][k];
+      const bright = sum / Math.max(1, count) / 255;
+      spot.dark = bright > (spot.dark ? 0.5 : 0.62);
+      spot.paper = spot.paper === undefined ? +spot.dark : mix(spot.paper, +spot.dark, -Math.expm1(-dt * 3));
+    }
     spot.lamp = spot.lamp ? spot.lamp.map((v, i) => mix(v, goal[i], -Math.expm1(-dt * 2.4))) : goal;
   }
 
   // Notes travel along the line: bass from one end, the middle voice from the
   // other, treble out from the centre. They lift the path the letters stand on,
-  // so every cast answers in the same way. A real edge gives way only a little.
+  // so every cast answers in the same way.
   function ring(spot, strings, seed, dt) {
     const state = (spot.ringing ??= {
       input: new Float32Array(16),
@@ -104,7 +164,7 @@ export function castwriting(canvas) {
     });
     const { samples } = state;
     samples.fill(0);
-    ringType(state, { hand: seed % 2 ? 1 : -1, seed }, strings, 0, spot.perch ? 0.9 : 1.8, dt);
+    ringType(state, { hand: seed % 2 ? 1 : -1, seed }, strings, 0, 0.9, dt);
     if (!state.vibration) return;
     for (let i = 0; i <= 32; i++) {
       const j = Math.min(7, i >> 2),
@@ -116,27 +176,6 @@ export function castwriting(canvas) {
       spot.path[4 * i] += lift * x - slide * y;
       spot.path[4 * i + 1] += lift * y + slide * x;
     }
-  }
-
-  // The words push on the picture as they land, leave, and on hard beats.
-  function contact(take, spot, page, sound) {
-    const { cast } = page;
-    punch = Math.max(punch * Math.exp(-sound.dt * 5), sound.flash);
-    const landing = Math.sin(Math.PI * unit(take.enter * 1.25)) * (take.enter < 1),
-      leaving = Math.sin(Math.PI * unit(take.exit)) * (take.exit > 0);
-    const power = unit(cast.press * (0.55 * landing + 0.7 * leaving + 0.5 * punch * take.amount));
-    if (power < 0.02) return;
-    const x = unit(spot.cx / stage.width),
-      y = unit(spot.cy / stage.height);
-    const lens = new Uint8Array(16);
-    const radius = ((0.6 + 0.5 * page.width) * spot.em) / stage.height;
-    lens.set(pressure(x, y, Math.min(0.46, radius), power, 0.42, 0, cast.twist, 0.66), 8);
-    take.lens = lens;
-    if (!hasGenerator('resonance') || !hasGenerator(displacement[cast.wake])) return;
-    const cue = (spot.cue ??= new Float32Array(16));
-    cue.set([landing, 2 * punch - 1, 2 * take.enter - 1, 2 * take.exit - 1, sound.bass, sound.level, sound.air]);
-    const signal = generator('resonance').run(cue, spot.row, (spot.signal ??= new Float32Array(8)));
-    take.pluck = { row: spot.row, x, signal: signal.map((v) => v * power) };
   }
 
   // Screen rectangle of the words, for tools and tests.
@@ -178,17 +217,39 @@ export function castwriting(canvas) {
       const { rows } = take.line;
       const crossing = a !== b;
       const cast = pen.castFor(dominant(frame).name);
-      take.lens = take.pluck = null;
-      if (!take.shared || take.shared.stage !== stage) {
-        const spot = setting(frame, stage, take, sound.script, previous);
-        previous = take.shared = {
-          x: spot.x,
-          y: Math.min(spot.y, 0.74),
-          seed: spot.seed % 997,
-          row: spot.seed % 384,
-          stage,
-        };
+      if (take.seed === undefined) {
+        take.seed = Math.imul(1 + Math.round(take.start * 12), 997) >>> 0;
         take.spots = {};
+        const place = q < 0.5 ? frame.wordsBefore : frame.words;
+        // Whoever presses a button wants an answer beside the button.
+        take.inSet = !!post && !!place && !take.asked && place.seen > 0.5 && take.line.inscribed ? take.line.scene : null;
+        take.there = take.inSet ? 1 : 0;
+        take.lost = 0;
+      }
+      if (take.inSet) {
+        const here = crossing && a.name === take.inSet ? frame.wordsBefore : b.name === take.inSet ? frame.words : null;
+        // The set can turn away or a host can keep the words to itself.
+        const good = here && (take.age < 0.7 || here.live) && here.seen > 0.35;
+        take.lost = good ? 0 : take.lost + dt;
+        // Once it has been read it only fades; it never turns up twice.
+        if (take.lost > 0.6 && take.moved === undefined && !take.fades) {
+          if (take.held < 3.5 && take.exit === 0) take.moved = take.age;
+          else take.fades = true;
+        }
+        const leaves = crossing && a.name === take.inSet ? smooth(1.8 * q) : 0;
+        if (take.moved !== undefined || take.fades) take.there = Math.max(0, take.there - dt / 0.5);
+        const exit = Math.max(take.exit, leaves);
+        const amount = take.there * smooth(take.enter * 4) * smooth((1 - exit) * 4);
+        post({
+          type: 'midwinter-words',
+          name: take.inSet,
+          serial: serials.get(take.inSet),
+          take: take.reduced
+            ? Float32Array.of(1, 0, take.there * smooth(take.enter) * smooth(1 - exit), take.held, 0, 0, (take.seed % 997) / 997, take.age)
+            : Float32Array.of(take.enter, exit, amount, take.held, take.wave, take.wave > 0 ? take.force : 0, (take.seed % 997) / 997, take.age),
+        });
+        this.box = null;
+        if (take.moved === undefined) return cast;
       }
       const music = {
         dt,
@@ -199,29 +260,28 @@ export function castwriting(canvas) {
         flash: sound.flash,
         voice: sound.voice ?? quiet,
       };
-      const view = { ...take, age: take.age, held: take.held };
-      if (take.reduced) Object.assign(view, { enter: 1, exit: 0, wave: 0, amount: smooth(take.enter) * smooth(1 - take.exit) });
-      for (const [score, perch, side] of crossing
+      const enter = take.moved === undefined ? take.enter : Math.min(take.enter, (take.age - take.moved) / 1.4);
+      const view = { ...take, enter };
+      if (take.reduced) Object.assign(view, { enter: 1, exit: 0, wave: 0, amount: smooth(enter) * smooth(1 - take.exit) });
+      for (const [score, side] of crossing
         ? [
-            [a, frame.perchBefore, -1],
-            [b, frame.perch, 1],
+            [a, -1],
+            [b, 1],
           ]
-        : [[b, frame.perch, 0]]) {
+        : [[b, 0]]) {
         paint(score);
-        const page = pen.prepare(score.name, rows, frame.light, performance.now() + 3);
+        const page = strip(score.name, rows, frame.light, performance.now() + 3);
         if (!page) continue;
         let spot = take.spots[score.name];
-        if (!spot) {
-          // Changing worlds after the landing keeps the place on the screen.
-          spot = take.spots[score.name] = site(take, frame, score, page.cast.perch ? perch : null, page, take.shared);
-          spot.row = take.shared.row;
+        if (!spot || spot.stage !== stage) {
+          spot = take.spots[score.name] = Object.assign(site(page), { stage, seed: take.seed % 997 });
+          spot.row = take.seed % 384;
         }
-        follow(spot, page, perch, frame, dt);
-        if (!take.reduced) ring(spot, frame.strings, take.shared.seed, dt);
+        follow(spot, page, frame, dt);
+        if (!take.reduced) ring(spot, frame.strings, take.seed % 997, dt);
         const gate = side ? [side, smooth(q), frame.veil ? 0.82 : 0, 0] : [0, 1, 0, 0];
         pen.show(score.name, page, spot, view, music, gate);
         this.box = bounds(spot, page);
-        if (score === dominant(frame)) contact(take, spot, page, { ...music, dt });
       }
       return cast;
     },

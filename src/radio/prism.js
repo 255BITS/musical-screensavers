@@ -7,6 +7,7 @@ import { dove, mote, flight, plumage } from './prism-bird.js';
 import { wingbeats } from './fliers.js';
 import { FLOOR, Play, bow, cast, exit, gate, heart, lane, split, wire } from './prism-play.js';
 import { facing, knocks } from './prism-glass.js';
+import { staved } from './prism-words.js';
 
 // Newton's experiment with birds. A white dove flies along a ray of light into a
 // glass prism, and seven come out, each in one color. They sit on their seven
@@ -65,6 +66,7 @@ export function prism(models, seed) {
   ribbons(w);
   birds(w);
   const drove = flock(w);
+  staved(w, play, () => tense);
 
   const stood = Array.from({ length: cast }, () => [heart[0], heart[1], 0]);
   const now = new Float32Array(6),

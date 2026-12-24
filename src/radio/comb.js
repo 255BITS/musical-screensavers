@@ -7,6 +7,7 @@ import { omens } from './dream.js';
 import { horizon } from './foresight.js';
 import { shared, seen, animal, fleet, cloth, air, strands } from './comb-glsl.js';
 import { gondola } from './comb-gondola.js';
+import { cutout, cutGLSL } from './comb-words.js';
 
 // A comb jelly is a living prism: a ray of white light goes in and a rainbow
 // comes out. Fish of glass can only be seen where the rainbow falls on them. When
@@ -70,6 +71,8 @@ export function comb(models, seed) {
   });
   const play = new Play(w, still);
 
+  // Before anything that gives the words room is built.
+  const writing = cutout(w);
   backdrop(w, shared + air);
   const silk = sheet(w, others + 1, 96, 56, fleet, {
     order: -3,
@@ -124,7 +127,7 @@ export function comb(models, seed) {
       order: -1,
       code: animal,
       material: additive,
-      fragmentCode: shared + 'varying vec3 scr;',
+      fragmentCode: shared + 'varying vec3 scr;' + cutGLSL,
       fragment: /* glsl */ `
       vec2 q=scr.xy/scr.z,d=paint.xy;
       float r=length(d),x;
@@ -174,7 +177,7 @@ export function comb(models, seed) {
       }
       // The first fan goes in while they are out.
       if(boom.x>0.)c*=1.-.8*boom.x*(1.-gone);
-      gl_FragColor=vec4((bloom+c+vec3(1.,.96,.88)*beam*ray.y*(wind.x>0.?1.+.5*wind.x:1.))*(1.-.6*ray.w)*smoothstep(.002,-.002,q.y-lineAt(q.x)),1.);
+      gl_FragColor=vec4((bloom+c+vec3(1.,.96,.88)*beam*ray.y*(wind.x>0.?1.+.5*wind.x:1.))*cutout(d)*(1.-.6*ray.w)*smoothstep(.002,-.002,q.y-lineAt(q.x)),1.);
     `,
     },
   );
@@ -405,7 +408,10 @@ export function comb(models, seed) {
     // On the stroke it stays folded until the star is out, or it would blink back.
     const held = play.tide.power * (1 - smooth(0.5, 1.8, play.tide.age));
     const spread = (1.02 + 0.08 * v[10]) * open * (1 - 0.97 * Math.max(play.tide.fold, smooth(0, 0.6, play.tide.wind), held));
-    u.fan.value.set(hand > 0 ? -Math.PI + aim : -aim, spread, 0.95 * lit, 4.4);
+    // While something is cut into it the fan swings up until its edge is level.
+    const room = u.wordsTake.value,
+      swung = mix(aim, Math.min(aim, 0.38 * spread), smooth(0, 1, room.z * room.x * (1 - room.y)));
+    u.fan.value.set(hand > 0 ? -Math.PI + swung : -swung, spread, 0.95 * lit, 4.4);
     u.surf.value.set(line, horizon, sky, lit * smooth(0.2, 3, struck));
     const { wind, size, arms, rings, age } = play.tide;
     // A silence on its heels must not take the payoff back.
@@ -430,6 +436,7 @@ export function comb(models, seed) {
       42,
       1.3,
     );
+    writing();
   });
   w.hero = () => {
     const { x, y, z, w: s } = u.heroAt.value;
@@ -449,6 +456,8 @@ class Play {
     this.still = still;
     this.littles = 0;
     this.omen = omens(w, {
+      // Not while a title is cut into the rainbow.
+      ready: () => !w.inscription?.live && !w.inscription?.due,
       rest: 34,
       first: 27,
       rise: 4,
@@ -515,7 +524,7 @@ class Play {
     // The star needs room: no close look while it is coming or out.
     const busy = this.w.foresight.until < 9 || (this.tide.age < 4.5 && this.tide.power > 0);
     const goal =
-      age < 0 && !this.still && !busy ? smooth(12.5, 16, this.struck) * (1 - smooth(20.5, 24, this.struck)) : 0;
+      age < 0 && !this.still && !busy && !this.w.inscription?.live && !this.w.inscription?.due ? smooth(12.5, 16, this.struck) * (1 - smooth(20.5, 24, this.struck)) : 0;
     this.near += clamp(goal - this.near, -dt * 0.5, dt * 0.5);
     if (age < 0) {
       this.line = this.horizon = 1.5;
@@ -577,6 +586,8 @@ function shoal(w) {
       float cap=lineAt(scr.x)-.07-.3*dice.z,low=.5*(scr.y+cap-sqrt(sq(scr.y-cap)+.006));
       p.y+=(low-scr.y)*scr.z/projectionMatrix[1][1];
     }
+    // The middle of the fish gives way, so that it is never pulled out of shape.
+    p=aside(p,.2);
     vec3 way=c1-c0;
     float long_=length(way);
     vec2 ahead=normalize(way.xy+vec2(1e-3,.04*sin(2.*swift+id)));
@@ -610,7 +621,7 @@ function shoal(w) {
       order: 0,
       code: animal + road + BEATS_GLSL + 'varying float lag;',
       material: glass,
-      fragmentCode: seen + 'varying float lag;',
+      fragmentCode: seen + cutGLSL + 'varying float lag;',
       fragment: /* glsl */ `
       vec2 q=paint.xy;
       float px=1.5*fwidth(q.x);
@@ -632,7 +643,10 @@ function shoal(w) {
         c=mix(c,vec3(0.),smoothstep(.1+px,.1,eye)*body);
         c+=(caught*1.5+.03)*smoothstep(.045+px,.045,length((q-vec2(.69,.17))*vec2(1.,.55)))*body;
         c*=smoothstep(.0,.12,abs(x-.38+.25*q.y*q.y)+.4*step(x,-.5));
-        gl_FragColor=vec4(c*in_,.8*in_*sat(.25+2.*dot(caught,vec3(.4))))*alpha*wet();
+        // A fish in the way of the letters is in their shadow too.
+        vec3 ray_=at-cameraPosition;
+        float cut=min(1.,cutout(cameraPosition.xy+ray_.xy*(heroAt.z-.3-cameraPosition.z)/ray_.z-heroAt.xy));
+        gl_FragColor=vec4(c*in_,.8*in_*sat(.25+2.*dot(caught,vec3(.4))))*alpha*wet()*cut;
       }else{
         // A gull: a slim body and two long bent wings.
         float flap=kind.y,x=q.x;

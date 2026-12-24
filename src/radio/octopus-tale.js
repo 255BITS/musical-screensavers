@@ -103,7 +103,8 @@ export class Tale {
     if (act === 'peel') return [x + 1.0, 1.75, 6.1, x + 0.02, 1.45, 0.4];
     if (act === 'live') {
       const near = age > 1.5 && age < 6.6 && !this.still;
-      return near ? [x + 0.5, 2.1, 4.3, x + 0.28, 1.93, 1.4] : [x + 0.9, 1.9, 6.9, x + 0.15, 1.75, 1];
+      // It does not crowd out a title which is being read.
+      return near && !this.titled ? [x + 0.5, 2.1, 4.3, x + 0.28, 1.93, 1.4] : [x + 0.9, 1.9, 6.9, x + 0.15, 1.75, 1];
     }
     if (act === 'grand') return [x + 0.9 * s, 2.45, 8.0, x, 1.42, -1.6];
     if (act === 'pour') return [x + 0.7, 2.75, 7.7, x, 2.15, 0.2];

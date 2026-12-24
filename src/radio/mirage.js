@@ -5,6 +5,7 @@ import { studio, backdrop, batch, scatter } from './stage.js';
 import { omens } from './dream.js';
 import { horizon } from './foresight.js';
 import { Voyage, aboard, cycle, inner, layout, outer, spot, touchdown } from './mirage-voyage.js';
+import { sortGLSL, sortWords } from './mirage-words.js';
 import { flag, lamp, ship, spar, stern } from './mirage-ship.js';
 import { harbor, moonWake, ringsGLSL } from './mirage-touch.js';
 
@@ -51,6 +52,7 @@ bool behind(vec3 at){
 
 const picture = /* glsl */ `
 ${spheres}
+${sortGLSL}
 ${ringsGLSL}
 float pixel;                   // the angle of one, taken before any branch
 float grit(vec2 p,float chance){
@@ -206,6 +208,7 @@ vec4 ring(vec3 o,vec3 d,float t){
     c=mix(c,water,close*.85);
     cover=mix(cover,.97*smoothstep(INNER,INNER+.02,r)*(1.-smoothstep(OUTER-.01,OUTER,r)),close);
   }
+  sorted(c,cover,r,a,px,lit,body,dim);
   // Foam where it goes down into the lake.
   float surf=noise(vec2(at.x*2.6,at.y*3.+1.6*clock))+.5*noise(vec2(at.x*7.,at.y*9.+2.6*clock));
   c+=vec3(1.,.96,.9)*.75*bell(at.y*2.2)*smoothstep(.5,1.1,surf);
@@ -433,6 +436,7 @@ export function mirage(models, seed) {
 
   // Music fills the sails.
   const start = 0.9;
+  let pace = () => 1;
   let time = start,
     before = start;
   // What the song is about to bring: how far the second lake has come down,
@@ -455,7 +459,7 @@ export function mirage(models, seed) {
     // It stays for a while and then lifts away.
     const held = show.power * (1 - smooth(1.9, 5.4, show.age));
     show.open = Math.max(show.down, held);
-    time += dt * (0.93 + 0.2 * Math.min(1, w.meter.drive ?? 0));
+    time += dt * (0.93 + 0.2 * Math.min(1, w.meter.drive ?? 0)) * pace();
   });
   const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const here = spot(),
@@ -704,14 +708,7 @@ export function mirage(models, seed) {
       u.shipLook.value[fleet - 1].y = 0;
     }
   };
-  // The water line is as high as the eye, however the camera bobs.
-  const foot = new T.Vector3(),
-    head = new T.Vector3();
-  w.perch = (k) => {
-    if (shown > 0.03) return null;
-    foot.set(7.4 * (k - 0.5), 0, -6.1).add(w.camera.position);
-    return [foot, head.copy(foot).setY(foot.y + 0.62)];
-  };
+  pace = sortWords(w, plan, voyage, () => time);
   w.hero = () => ({ at: plan.center.toArray(), radius: plan.radius });
   return w;
 }

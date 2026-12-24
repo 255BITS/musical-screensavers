@@ -180,7 +180,7 @@ export function performanceForTitle(press) {
     // On long and mixed-script names, start the music gesture only after
     // the local pressure field is ready for the entire line.
     const deadline = end ?? performance.now() + 2.9;
-    if (!(press ?? { ready: precache }).ready(lines[index], deadline) || time < due) return null;
+    if (!(press ?? { ready: precache }).ready(lines[index], deadline, requested) || time < due) return null;
     const continuation = index > 0 && index % 2 === 1;
     const repeat = played && !requested && !continuation;
     if (repeat && !s.playing) return null;
@@ -225,6 +225,7 @@ export function performanceForTitle(press) {
       next: 0,
       wave: 0,
       force: 0,
+      asked: requested,
     };
     played = true;
     requested = false;

@@ -79,6 +79,9 @@ export class Walk {
       space: new Follow(0, 0.9),
       lamp: new Follow(0, 0.4),
     };
+    this.lift = new Follow(0, 1.1);
+    this.writing = false;
+    this.rows = 1;
   }
   // Bounds of a figure as it stands before us, and the size that suits the picture.
   bounds(i) {
@@ -146,6 +149,10 @@ export class Walk {
   get moving() {
     return this.from !== this.to;
   }
+  // The figure, whole or on its way there, with the air below it clear.
+  get room() {
+    return !this.bursting && this.to !== 2 && this.lift.x > 0.85;
+  }
   get free() {
     return !this.bursting && !this.moving && this.held > 2;
   }
@@ -181,7 +188,7 @@ export class Walk {
       // A smaller arrival starts the next change; without one it comes by itself.
       const soon = !calm && f.until < 0.6 && this.held > 3.5;
       const waits = f.until < 6 && this.held < this.stay + 5;
-      if (soon || (this.held > this.stay && !waits)) this.go(this.other, calm ? 10 : 8);
+      if (!this.writing && (soon || (this.held > this.stay && !waits))) this.go(this.other, calm ? 10 : 8);
     }
     this.dyeWas = this.dye;
     this.dye = min(1, this.dye + dt / 5);
@@ -200,10 +207,18 @@ export class Walk {
     // We begin to follow only when the next figure takes shape.
     if (!this.moving || this.u > 0.3 || !this.seen) this.seen = this.frame(this.shape, this.close);
     if (dusty) this.seen = this.frame(this.space);
-    const { far, x, y } = this.seen;
+    // Room for a title: farther off, and higher in the picture.
+    this.lift.step(dt, this.writing && !dusty ? 1 : 0);
+    const room = this.lift.x,
+      more = this.rows > 1 ? 0.14 : 0,
+      { x } = this.seen,
+      whole = room > 0.01 ? this.frame(this.shape, false) : this.seen,
+      near = mix(this.seen.far, whole.far, room),
+      far = near * (1 + (0.42 + more) * room),
+      y = mix(this.seen.y, whole.y, room) - room * (0.19 + more / 3) * far * high;
     eye.space.step(dt, dusty && (this.u > 0.2 || !this.moving) ? 1 : 0);
     eye.far.step(dt, far * (1.04 + 0.04 * sin(0.21 * t + this.luck[2])));
-    eye.x.step(dt, x);
+    eye.x.step(dt, x * (1 - room));
     eye.y.step(dt, y);
     eye.yaw.step(dt, (calm ? 0.5 : 1) * (0.2 * this.side + 0.06 * sin(0.17 * t + this.luck[0])));
     eye.pitch.step(dt, dusty ? 0.42 : 0.03 + 0.05 * sin(0.19 * t + this.luck[1]));

@@ -19,6 +19,7 @@ import { heavens, plate, rim } from './epicycle-chart.js';
 import { Necklace, far, swarm } from './epicycle-watches.js';
 import { GivingWay, makeRoom } from './epicycle-room.js';
 import { Show } from './epicycle-show.js';
+import { engraving } from './epicycle-words.js';
 import { gradual } from '../../gradual.js';
 
 // The drawing machine of Fourier. Circles ride on circles, each turning at its own
@@ -109,6 +110,7 @@ export const epicycle = gradual(function* (models, seed) {
     dispose?.call(w);
   };
   bath(w);
+  engraving(w, main, () => show.dive >= 0);
   yield;
 
   backdrop(w, 'vec3 sky(vec3 ray,vec2 xy){return dye[0]*.004+vec3(.0008,.0015,.005);}');
@@ -120,7 +122,7 @@ export const epicycle = gradual(function* (models, seed) {
   const bigChain = chain(w, { row: 0, count: 90, order: -55, place: giant, fade: fades.wheels });
   const necklace = new Necklace();
   swarm(w, { order: -60, small: main, large: giant, seats: necklace.seats });
-  plate(w, { order: -50, place: main, fade: fades.main, loose: fades.loose });
+  plate(w, { order: -50, place: main, fade: fades.main, loose: fades.loose, named: uniform(1) });
   heavens(w, { order: -40 });
   const train = chain(w, { row: 2, count: 12, order: -30, place: around, fade: fades.cogs });
   const strands = ribbon(w, { order: -20, place: main, fade: fades.strands, strands: true, clip: under_ });
@@ -254,6 +256,7 @@ export const epicycle = gradual(function* (models, seed) {
   const eye = new T.Vector3(),
     at = new T.Vector3();
   w.simulations.push((dt, air) => {
+    show.held = w.inscription.live || w.inscription.due;
     show.step(dt, air, w.meter, u.omen.value, tones);
     way.step(dt);
     tones.step(w.meter.resonance, show.now.pen);

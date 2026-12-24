@@ -8,6 +8,7 @@ import { dirname, resolve, sep } from 'node:path';
 import { quillSource } from './quills.mjs';
 import { pens, extraPens } from '../src/transport/materials.js';
 import { stamps } from '../src/transport/stamps.js';
+import * as handData from '../src/transport/cast/hand-data.js';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile, rename, unlink } from 'node:fs/promises';
 
@@ -121,7 +122,8 @@ for (const name of [
 for (const name of painters) {
   const bytes = await readFile(`models/${name}.bin`),
     info = JSON.parse(await readFile(`models/${name}.json`, 'utf8'));
-  if (info.recipe !== 'unified_v21' || createHash('sha256').update(bytes).digest('hex') !== info.sha256)
+  const recipe = name === 'nave-glass' ? 'unified_v21' : 'unified_v22';
+  if (info.recipe !== recipe || createHash('sha256').update(bytes).digest('hex') !== info.sha256)
     throw Error('Invalid digest for ' + name);
   files[name] = bytes;
 }
@@ -185,9 +187,12 @@ for (const file of (await readdir('models/dark').catch(() => [])).filter((f) => 
   const name = file.slice(0, -4),
     bytes = await readFile('models/dark/' + file),
     info = JSON.parse(await readFile(`models/dark/${name}.json`, 'utf8'));
-  if (createHash('sha256').update(bytes).digest('hex') !== info.sha256) throw Error('Invalid digest for ' + name);
+  if (createHash('sha256').update(bytes).digest('hex') !== info.sha256)
+    throw Error('Invalid digest for ' + name);
   dark[name] = encodePairs(bytes);
 }
+// The network that writes titles by hand (training/hand.md).
+const hand = { ...handData };
 // The player's host installs these in a release. QA carries them inside.
 async function sidecar(path) {
   return JSON.stringify(qa ? (await readFile(path)).toString('base64') : '');
@@ -227,6 +232,15 @@ const result = await build({
       },
     },
     {
+      name: 'player-hand',
+      setup(builder) {
+        builder.onLoad({ filter: /[/\\]transport[/\\]cast[/\\]hand-data\.js$/ }, ({ path }) => ({
+          resolveDir: dirname(path),
+          contents: `export const { ${Object.keys(hand)} } = MIDWINTER_HAND;`,
+        }));
+      },
+    },
+    {
       name: 'compact-shaders',
       setup(builder) {
         // esbuild minifies JS but treats our embedded GLSL as opaque text.
@@ -258,6 +272,7 @@ const result = await build({
     MIDWINTER_QUILLS: qa ? JSON.stringify(quillTables) : 'tables.quills',
     MIDWINTER_MARKS: qa ? JSON.stringify(markTables) : 'tables.marks',
     MIDWINTER_DARK: qa ? JSON.stringify(dark) : 'tables.dark',
+    MIDWINTER_HAND: qa ? JSON.stringify(hand) : 'tables.hand',
     MIDWINTER_GAIT: qa ? JSON.stringify(gait) : 'tables.gait',
     MIDWINTER_QA: String(qa),
     MIDWINTER_ALPHABET: await sidecar('models/letterpress/alphabets.bin'),
@@ -272,7 +287,7 @@ if (!debug && (script.includes('window.preview') || script.includes('Midwinter p
   throw Error('Debug code in release viewer');
 // One compiled viewer serves two editions. The installed one reads its
 // tables from a sibling file, the standalone one carries them.
-const tables = JSON.stringify({ models, skins, marks: markTables, quills: quillTables, dark, gait });
+const tables = JSON.stringify({ models, skins, marks: markTables, quills: quillTables, dark, gait, hand });
 const weights = 'weights-' + createHash('sha256').update(tables).digest('hex').slice(0, 16) + '.json';
 let installed = { script, permissions: [digest(script)] },
   standalone;
@@ -299,7 +314,7 @@ if (!qa) {
     });
     // Substitute outside the minifier to preserve the literal alphabet.
     const code = boot.outputFiles[0].text.replace(/MIDWINTER_(?:TABLES|SOURCE)/g, (name) =>
-      name === 'MIDWINTER_TABLES' ? tables : JSON.stringify(compressed)
+      name === 'MIDWINTER_TABLES' ? tables : JSON.stringify(compressed),
     );
     if (/<\/script/i.test(code)) throw Error('Invalid packed viewer');
     return { script: code, permissions: [digest(code), digest(viewer)] };
@@ -314,6 +329,7 @@ const licenses = (
       'fflate-MIT',
       'ParticleGAN-MIT',
       'lettering',
+      'handwriting',
       'mycelium',
       'dark-scenes',
       'gaits',
@@ -370,5 +386,13 @@ if (!qa) {
     console.log(name, size, 'bytes,', max - size, 'bytes of headroom under', max);
   // No host limits the standalone file. Report it against the old one.
   const size = Buffer.byteLength(page(standalone));
-  console.log('standalone.html', size, 'bytes,', limit - size, 'bytes of headroom under', limit, '(not enforced)');
+  console.log(
+    'standalone.html',
+    size,
+    'bytes,',
+    limit - size,
+    'bytes of headroom under',
+    limit,
+    '(not enforced)',
+  );
 }

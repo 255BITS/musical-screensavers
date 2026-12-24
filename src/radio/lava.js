@@ -4,6 +4,7 @@ import { clamp } from '../random.js';
 import { studio, stageGLSL, backdrop } from './stage.js';
 import { omens } from './dream.js';
 import { Wax, pieces, loose, glassRadius } from './wax-troupe.js';
+import { throwing, thrownWordsGLSL } from './lava-words.js';
 
 const top = 1.9,
   foot = -1.75,
@@ -71,6 +72,7 @@ float caustic(vec2 p){
   float b=1.-abs(sin(p.y*2.1+1.6*sin(p.x*1.4-.27*swift)+1.));
   return pow(a,7.)+pow(b,7.)+3.*pow(a*b,3.);
 }
+${thrownWordsGLSL}
 vec3 wallAt(vec2 p){
   vec2 q=p-vec2(.3,.4);
   vec2 tile=paper(p);
@@ -88,7 +90,7 @@ vec3 wallAt(vec2 p){
   // A beat runs outward along the arches.
   float ring=bell((k-6.*fract(.5*travel))*.9)*step(k,5.5);
   light+=.035*mix(dye[1],dye[2],.4);
-  return ink*nap*light*(1.3+.8*ring*mass.x);
+  return cast_(p,ink*nap*light*(1.3+.8*ring*mass.x),ink*nap,net);
 }
 `;
 
@@ -442,7 +444,8 @@ export function lava(models, seed) {
     rise: 1.6,
     hold: 15.6,
     fall: 1.2,
-    ready: () => wax.act === 'lamp',
+    // The genie brings the camera close; he lets a title finish first.
+    ready: () => wax.act === 'lamp' && !w.inscription?.live && !w.inscription?.due,
   });
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const tick = (dt) =>
@@ -567,5 +570,7 @@ export function lava(models, seed) {
     );
     w.aperture = 7;
   });
+  // The wall beside the bottle, its neck and its foot.
+  throwing(w, wall, (y) => (y < foot ? 2.1 : glassRadius(y) + 0.1));
   return w;
 }

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { batch, sheet, additive } from './stage.js';
 import { clamp, random } from '../random.js';
+import { writtenGLSL } from './metropolis-words.js';
 
 // The town. Every tower is a stack of boxes. The front rows stand so that
 // their roofs draw a head with two pointed ears, and eleven towers on each
@@ -330,6 +331,7 @@ const facade = /* glsl */ `
       light+=fresh_*now.y*.75;
       body+=fresh_*now.y*.035;
     }
+    if(rest.y>=2.5)written_(light,opening,rest,lot.xz,along,q,pitch,blur,edge,frame);
     // And for a while everybody is up.
     light*=1.+.3*min(1.,foretold.w);
     // The wet air takes the hard edge off the far windows.
@@ -361,7 +363,7 @@ export function town(w, pictures, seed) {
         attribute vec4 seat,bulk,role;
         varying vec3 rest,facing;
         flat varying vec4 lot,bulkOf,roleOf;`,
-      fragmentCode: 'uniform vec4 stage,gaze;' + townGLSL + facade,
+      fragmentCode: 'uniform vec4 stage,gaze;' + townGLSL + writtenGLSL + facade,
       fragment: 'vec3 color;house(color);gl_FragColor=vec4(color,1.);',
       material: { side: T.FrontSide },
     },

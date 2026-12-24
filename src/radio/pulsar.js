@@ -20,6 +20,7 @@ import {
   skinVertex,
   stations,
 } from './pulsar-glsl.js';
+import { starry, starsGLSL } from './pulsar-words.js';
 import { big, chase, inner, pitch, ring, small, wake, wide } from './pulsar-way.js';
 import { bites } from './pulsar-touch.js';
 import { horizon } from './foresight.js';
@@ -177,6 +178,7 @@ export const pulsar = gradual(function* (models, seed) {
     ${coilGLSL}
     uniform float lamp;
     uniform vec4 beam;
+    ${starsGLSL}
     uniform float tail;
     vec4 disc(float r, vec3 p, float shift){
       if(r>9.6 || r<1.84)return vec4(0.);
@@ -258,6 +260,9 @@ export const pulsar = gradual(function* (models, seed) {
         light+=mix(dye[2],vec3(1.,.93,.82),exp(-.5*up))*.7*beam.y*flow*exp(-far*far/(wide*wide))
           *smoothstep(1.3,1.7,up)*smoothstep(beam.x,.55*beam.x,up)*smoothstep(tail-.2,tail+1.8,up);
       }
+      // The bent stars stand behind all the gas.
+      vec3 aside=transverse*length(cameraPosition);
+      light+=starWords(vec3(dot(aside,vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0])),dot(aside,vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1])),0.))*chord*(1.-.85*max(band.a,.5*underside.a));
       return light;
     }`,
   );
@@ -394,20 +399,25 @@ export const pulsar = gradual(function* (models, seed) {
     bed += (hit - bed) * -Math.expm1(-3 * dt);
     since = struck ? 0 : since + dt;
     // The dragon holds its breath with the hole, and lunges when it lets go.
+    // While a song waits to be named she wakes and goes to her ring the sooner,
+    // and while it is named in stars she holds it.
+    const named = w.inscription?.live,
+      wanted = w.inscription?.due && first.s - once.marks.close < 0;
     const lunge = ran < 0 ? 0 : 2.2 * smooth(0, 0.35, ran) * Math.exp(-2.5 * ran);
     const quick =
       (0.9 + 0.22 * drive + 0.3 * hit) *
       (still ? 0.75 : 1) *
       (1 - 0.7 * beam.w) *
       (1 - 0.9 * w.foresight.pause[1]) *
-      (1 + lunge);
+      (1 + lunge) *
+      (wanted && first.way ? 2.2 : 1);
     Object.assign(was, seen);
     slid += dt * quick * 1.5;
     let open = 0.04,
       far = 0,
       high = 0;
     if (!first.way) {
-      asleep += dt * (0.8 + 0.4 * drive) * (beam.w < 0.1 ? 1 : 0);
+      asleep += dt * (0.8 + 0.4 * drive) * (beam.w < 0.1 ? 1 : 0) * (w.inscription?.due ? 4 : 1);
       quiet = asleep < 1.5;
       done = Math.min(1, done + dt / 3);
       high = 1;
@@ -427,7 +437,7 @@ export const pulsar = gradual(function* (models, seed) {
         quiet = false;
       }
     } else if (two) {
-      two += dt * (0.85 + 0.3 * drive);
+      if (!named || two < 8 || two > 12) two += dt * (0.85 + 0.3 * drive);
       done = Math.max(0, (two - 12.5) / 4.5);
       far = 1;
       high = 1;
@@ -443,7 +453,7 @@ export const pulsar = gradual(function* (models, seed) {
       open = 0.05 + 0.62 * smooth(-3, -0.6, k) * smooth(4.5, 1.6, k);
       if (held > 0) open = 0.04 + 0.16 * smooth(0, 3, held);
       if (held > 26) high = 1;
-      if (held > 31) {
+      if (held > 31 && !named) {
         done += dt / 7;
       }
     }
@@ -553,6 +563,12 @@ export const pulsar = gradual(function* (models, seed) {
     felt.step(t);
     u.lamp.value =
       Math.max(smooth(1, 9, edge), smooth(0.45, 1, over)) * (1 - 0.45 * beam.w) * (1 - 0.6 * w.foresight.pause[1]);
+  });
+  // Room for the name: the gas drained, or not yet poured back.
+  starry(w, (starting) => {
+    if (u.rest.value.x > (starting ? 2 : 3.5) || u.beam.value.y > 0) return false;
+    if (!starting) return true;
+    return seen.done < 0.02 && (seen.two ? seen.two < 9 : first.way && first.s - once.marks.close < 16);
   });
   w.hero = () => ({ at: [0, 0, 0], radius: 1.37 + 0.032 * u.movement.value.x });
   // The bones are textures, which nobody else gives back.

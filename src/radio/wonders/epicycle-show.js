@@ -126,7 +126,7 @@ export class Show {
       this.toward('life', 1, 1.6);
       if (t > 3.5 && this.peak) break;
       // Time for the set piece: it needs a finished picture.
-      if (this.called) {
+      if (this.called && !this.held) {
         this.called = false;
         yield* this.away();
       }
@@ -269,7 +269,8 @@ export class Show {
     this.twin.step(dt, now.pair);
     if (this.leaving && this.toward('meet', 0, 0.8)) this.leaving = false;
     if (this.from !== this.tones && this.to !== this.tones) now.open = 0;
-    this.ease('ride', this.aim, 0.9);
+    // While the title is on the dial, the camera does not ride off with the pen.
+    this.ease('ride', this.held ? 0 : this.aim, 0.9);
 
     // Circles fall into place like a spring.
     const n = this.count;

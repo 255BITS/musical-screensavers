@@ -1,6 +1,7 @@
 import { ARMS, AXIS, BAY, CROWN, HALF, HOOP, kinds, RING, RISE, SPRING, STAND } from './nave-stone.js';
 import { floorGLSL, splashGLSL } from './nave-contact.js';
 import { stageGLSL } from './stage.js';
+import { castGLSL } from './nave-words.js';
 
 const f = (x) => x.toFixed(3);
 export const TILES = 6,
@@ -584,6 +585,7 @@ ${stageGLSL}
 ${spaceGLSL}
 ${glassGLSL}
 ${lightGLSL}
+${castGLSL}
 varying vec3 own,face,eyeward;varying float far;varying vec3 loc;
 flat varying float key;
 void main(){
@@ -628,6 +630,7 @@ void main(){
   float edge=max(abs(loc.x)/.61,abs(loc.z)/.585);
   float hot=bow.w*(n.y>.6&&loc.y>.2?.4*smoothstep(.95,1.,edge):(.03+.3*pow(g2.r,4.))*sq(smoothstep(.2,-.27,loc.y)))*(1.-.7*smoothstep(0.,-6.,own.y));
   c+=airs[3]*hot;
+  c=carved(c,vec2(own.x,-own.z),base,roseTint,step(.6,n.y)*step(.2,loc.y));
   // It goes into the fire: the heat climbs over it from below.
   float near=sq(sat(1.-(own.y-DEEP)/4.5));
   c+=(airs[3]*(1.3+2.5*pow(g2.r,3.))+vec3(.35,.1,0.))*near*bow.w;

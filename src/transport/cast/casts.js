@@ -1,55 +1,95 @@
-// Which hand writes the title of each scene. Every family file exports casts
-// by scene name; see README.md in this folder for what a cast can use.
-import { space } from './space.js';
-import { nights } from './nights.js';
-import { living } from './living.js';
-import { reef } from './reef.js';
-import { kinetic } from './kinetic.js';
-import { sculpture } from './sculpture.js';
-import { optics } from './optics.js';
-import { hearths } from './hearths.js';
-import { seasons } from './seasons.js';
-import { wonders } from './wonders/index.js';
-
+// The lettering of each scene: a typeface from models/faces, and its spacing. The
+// scene builds these letters into its set (src/radio/words.js); beside the icon
+// they are written small, in one quiet ink with the colours of the scene.
 export const casts = {
-  ...space,
-  ...nights,
-  ...living,
-  ...reef,
-  ...kinetic,
-  ...sculpture,
-  ...optics,
-  ...hearths,
-  ...seasons,
-  ...wonders,
+  orrery: { face: 'engraved', upper: true, tracking: 0.03, size: 1.12 },
+  pulsar: { face: 'round', tracking: 0.1, size: 1.55 },
+  rings: { face: 'wide', size: 1.3 },
+  stardust: { face: 'italic', tracking: 0.01, size: 1.5 },
+  redshift: { face: 'orbit', tracking: 0.03, size: 1.3 },
+  magnetar: { face: 'stone', tracking: 0.04, size: 1.35 },
+  eclipse: { face: 'deco', size: 1.45 },
+  vitrail: { face: 'ornate', tracking: 0.05, size: 1.65 },
+  mirage: { face: 'stone', tracking: 0.03, size: 1.3 },
+  polar: { face: 'hairline', tracking: 0.05, size: 1.75, set: 'script' },
+  tesla: { face: 'machine', tracking: 0.05, size: 1.7 },
+  cymatics: { face: 'round', set: 'stone', tracking: 0.07, size: 1.75 },
+  medusa: { face: 'round', tracking: 0.06, size: 1.5, set: 'script' },
+  mycelium: { face: 'wave', tracking: 0.05, size: 1.85 },
+  garden: { face: 'script', size: 2.05 },
+  murmuration: { face: 'display', size: 1.8, set: 'stone' },
+  dunes: { face: 'stone', size: 1.6 },
+  koi: { face: 'brush', size: 1.95 },
+  octopus: { face: 'swash', tracking: 0.02, size: 1.55 },
+  moonbell: { face: 'round', tracking: 0.13, size: 1.38 },
+  comb: { face: 'script', tracking: 0.04, size: 1.6, set: 'stone' },
+  manta: { face: 'italic', set: 'round', size: 1.65 },
+  cuttle: { face: 'display', tracking: 0.05, size: 1.45 },
+  nautilus: { face: 'ornate', tracking: 0.02, size: 1.55 },
+  keys: { face: 'deco', tracking: 0.02, size: 1.58 },
+  pendulum: { face: 'inline', tracking: 0.07, size: 1.2 },
+  turntable: { face: 'groove', size: 1.3 },
+  metropolis: { face: 'tube', tracking: 0.03, size: 1.8 },
+  marbles: { face: 'groove', tracking: 0.07, size: 1.72 },
+  vault: { face: 'blackletter', tracking: 0.05, size: 1.85 },
+  trefoil: { face: 'wave', size: 1.72 },
+  harmonograph: { face: 'ribbon', size: 2.15 },
+  bloom: { face: 'swash', tracking: 0.12, size: 1.75 },
+  lava: { face: 'display', size: 1.6 },
+  opal: { face: 'round', tracking: 0.1, size: 1.62 },
+  agate: { face: 'stone', set: 'display', tracking: 0.09, size: 1.75 },
+  silks: { face: 'wave', size: 1.65 },
+  prism: { face: 'deco', set: 'round', tracking: 0.03, size: 1.55 },
+  ferro: { face: 'display', set: 'stone', tracking: 0.06, size: 1.65 },
+  helix: { face: 'round', tracking: 0.05, size: 1.7 },
+  nave: { face: 'stone', set: 'nouveau', upper: true, tracking: 0.1, size: 1.6 },
+  iris: { face: 'groove', tracking: 0.12, size: 1.7 },
+  wishes: { face: 'storybook', tracking: 0.03, size: 1.95 },
+  railway: { face: 'inline', upper: true, tracking: 0.07, size: 1.25 },
+  hearth: { face: 'swash', size: 1.45 },
+  illumination: { face: 'wave', size: 1.5 },
+  musicbox: { face: 'western', tracking: 0.02, size: 1.4 },
+  midnight: { face: 'deco', tracking: 0.03, size: 1.4 },
+  woodchuck: { face: 'stone', tracking: 0.02, size: 1.5 },
+  courtship: { face: 'swash', size: 1.5 },
+  equinox: { face: 'display', tracking: 0.03, size: 1.6 },
+  mosaic: { face: 'engraved', tracking: 0.06, size: 1.72 },
+  julia: { face: 'ornate', tracking: 0.03, size: 1.6 },
+  powers: { face: 'display', size: 1.5 },
+  freighter: { face: 'machine', tracking: 0.07, size: 1.5 },
+  fractal: { face: 'nouveau', tracking: 0.05, size: 1.5 },
+  solstice: { face: 'nouveau', upper: true, tracking: 0.05, size: 1.55, set: 'round' },
+  tessera: { face: 'engraved', tracking: 0.05, size: 1.5 },
+  lampyris: { face: 'script', tracking: 0.02, size: 1.5, set: 'stone' },
+  epicycle: { face: 'display', tracking: 0.04, size: 1.45 },
+  zoetrope: { face: 'stone', tracking: 0.05, size: 1.25 },
+  domino: { face: 'display', tracking: 0.07, size: 1.5 },
+  umbra: { face: 'deco', tracking: 0.05, size: 1.32 },
+  reliquary: { face: 'stone', tracking: 0.07, size: 1.42 },
+  loom: { face: 'storybook', tracking: 0.035, size: 1.5 },
 };
 
 export const defaults = {
   face: 'groove',
   upper: false, // set the whole title in capitals
   tracking: 0, // ems added between letters
-  size: 1, // 1 = 58 css px per em at 720p
-  align: 0.5, // rows and perch: 0 start, 0.5 centre, 1 end
-  tilt: 0, // radians, counter-clockwise
-  arc: 0, // radians each end turns away from the middle, + is a hill
-  perch: 0, // letter height as a share of the scene's perch, 0 = never sit on it
+  size: 1, // how large its letters are for their em
+  align: 0, // rows: 0 start, 0.5 centre, 1 end
   rise: 1, // pace of the entrance, the pause and the exit
   hold: 1.5,
   fall: 1,
-  press: 0.5, // how hard the words push on the picture
-  twist: 0, // -1..1, swirl in that push
-  wake: 'chronos',
-  motes: 0,
-  // Without its own shader a title is a clean strand of its scene.
+  // Calm and small: a flat stroke of the scene's own strand, pale enough to read,
+  // on a breath of shade. A pen writes it, and it fades as one.
   body: `vec4 body(Ink i) {
-    vec3 normal = relief(i, .8);
-    vec4 c = strand(i.i * 5., i.s * .5 + i.i * .3, i.n);
-    vec3 col = vivid(c, .7) * (.7 + .5 * normal.y) + shine(normal, lamp(i), 30.) * .5;
-    float a = solid(i, 0.) * written(i, uEnter, 3.) * (1. - ramp(0., .8, uExit));
+    vec4 c = strand(i.i * 5., i.s * .5 + i.i * .3, i.n * .7);
+    vec3 pale = mix(vec3(.94, .93, .9), vivid(c, 1.), .3) * (.9 + .25 * crest(i.p.x, 1.2));
+    // Dark ink where the picture behind it is as bright as paper.
+    vec3 col = mix(pale, c.rgb * .16, uPaper);
+    float a = solid(i, .004) * written(i, uEnter, 5.) * (1. - ramp(0., .9, uExit)) * .94;
     return vec4(col * a, a);
   }`,
   under: `vec4 under(Ink i) {
-    float a = .6 * halo(i, .1) * written(i, uEnter, 3.) * (1. - ramp(0., .8, uExit));
-    return vec4(uBed * .2 * a, a);
+    float a = .5 * halo(i, .14) * written(i, uEnter, 5.) * (1. - ramp(0., .9, uExit));
+    return vec4(mix(uBed * .08, vec3(.9), uPaper) * a * (1. - .4 * uPaper), a * (1. - .4 * uPaper));
   }`,
 };

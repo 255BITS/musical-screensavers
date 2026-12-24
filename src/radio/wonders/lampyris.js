@@ -10,6 +10,7 @@ import { Guest, Herald } from './lampyris-guests.js';
 import { Owl } from './lampyris-owl.js';
 import { Dippers } from './lampyris-dippers.js';
 import { raise } from './lampyris-beasts.js';
+import { lampyrisWords } from './lampyris-words.js';
 import { gradual } from '../../gradual.js';
 
 // A meadow at dusk. The lanterns of the fireflies are coupled oscillators
@@ -38,7 +39,8 @@ export const lampyris = gradual(function* (models, seed) {
   const land = valley.terrain(rng, hand);
   // The stag needs the stage to itself, and time for its walk before the next
   // great moment, when it leaps.
-  const ready = () => owl.here === 0 && w.foresight.until > 10;
+  // Nor while a title is being read: the camera would be called away.
+  const ready = () => owl.here === 0 && w.foresight.until > 10 && !(u.wordsTake?.value.z > 0);
   const omen = omens(w, { rest: 40, first: 19, rise: 1.5, hold: 22.5, fall: 3, ready });
   const owl = new Owl(w, hand, still);
   const map = yield* valley.landMap(land);
@@ -91,7 +93,8 @@ export const lampyris = gradual(function* (models, seed) {
     yield;
   }
   yield;
-  timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still, atlas, owl });
+  const sight = timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still, atlas, owl });
+  lampyrisWords(w, sight);
 
   // The pond is a second picture of the valley from under the water.
   const target = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType });
@@ -122,8 +125,10 @@ export const lampyris = gradual(function* (models, seed) {
     u.mirror.value = 0;
     mow(false);
   };
+  const { dispose } = w;
   w.dispose = () => {
     for (const thing of [target, map, swarm, forest]) thing.dispose();
+    dispose?.call(w);
   };
   return w;
 });
@@ -373,12 +378,17 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
   const shot = { name: 'wide', since: 0, seeks: -1, last: -1, focus: 0, stars: -1 };
   const figure = (i) => cast[i].kind !== 'stag' && atlas[cast[i].kind];
   const goal = { eye: [0, 2.3, 0.35], at: [0.3 * hand, 3, -18], fov: 41 };
-  let turns = 0;
+  let turns = 0,
+    // Where the present shot will come to rest, whatever way it goes there.
+    stand = [...goal.eye];
   function cut(name) {
     shot.name = name;
     shot.since = age;
   }
   function direct(dt, magic) {
+    // It lingers where a title stands, until the title has been read.
+    const reading = w.inscription?.live && u.wordsTake.value.z > 0;
+    if (reading) shot.since += dt;
     const old = age - shot.since;
     const along = cast[shot.focus];
     if (magic) {
@@ -388,6 +398,7 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       shot.seeks = shot.last = shot.stars = -1;
     } else if (shot.name === 'owl') cut('wide');
     else if (shot.name === 'stag') cut('wide');
+    else if (reading);
     else if (shot.name === 'wide' && old > (turns ? 2.6 : 1.2) && held > 0.3) {
       // Someone new, or one that we have not looked at for a while.
       let who = next;
@@ -415,6 +426,7 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
       cut('wide');
     }
     frame(omen.value.y);
+    stand = [...goal.eye];
     // Past the boughs of the oak, not through them.
     if ((eye[2] + 10) * (goal.eye[2] + 10) < 0) goal.eye[0] = -5.5 * hand;
     const pace = -Math.expm1(-dt / (shot.name === 'stag' ? 0.62 : 0.85));
@@ -492,6 +504,31 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
     }
     return set(0, 2.4, 0.2, 0.3 * hand, 3.2, -18, 42);
   }
+
+  // Where a title could stand in the present shot: a place on the screen and
+  // how far away. Not while the camera follows the owl or the stag of light.
+  const sight = () => {
+    if (shot.name === 'owl' || shot.name === 'stag') return null;
+    // Nor close under the oak, where the boughs would stand in front of it.
+    if (shot.name === 'near' && cast[shot.focus].perch) return null;
+    const near = shot.name === 'near',
+      up = shot.name === 'sky' || shot.name === 'lift';
+    const [ex, ey, ez] = stand,
+      [ax, ay, az] = goal.at;
+    // Not while it is still a long way off: what is seen from here is not what will be.
+    const at = w.camera.position;
+    if (Math.hypot(ex - at.x, ey - at.y, ez - at.z) > 6) return null;
+    const to = Math.hypot(ax - ex, ay - ey, az - ez);
+    return {
+      eye: stand,
+      at: goal.at,
+      fov: goal.fov,
+      x: near ? -0.34 * hand : 0,
+      // Over the heads of those who stand there; under the stars, over the trees.
+      y: near ? 0.64 : up ? -0.38 : 0.3,
+      far: near ? to + 2 : up ? 9 : 13,
+    };
+  };
 
   // What the stag of light does: it gathers out of the grass, walks out over the
   // water, bows to the living stag in the mirror, turns, runs and leaps.
@@ -618,4 +655,5 @@ function timeline(w, { rng, hand, lairs, land, omen, perch, drops, swarm, still,
     const c = cast[0];
     return { at: [c.x, foot(c.x, c.z) + 1.9, c.z], radius: 1.9, turn: 0 };
   };
+  return sight;
 }

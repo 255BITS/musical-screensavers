@@ -1,4 +1,5 @@
 import { refraction } from './refraction.js';
+import { acceptWords } from './radio/words.js';
 import { sceneCues, localSpectrum } from './transport/cue.js';
 import { mountPlayer, warmPlayer } from './transport/controls.js';
 import { installAlphabet } from './transport/press.js';
@@ -60,6 +61,7 @@ function startViewer() {
       if (event.source !== window.parent || event.origin !== homeOrigin) return;
       if (event.data === 'midwinter-music') view.music();
       else if (event.data?.type === 'midwinter-wake') mode.lens.accept(event.data.lens);
+      else if (event.data?.type === 'midwinter-words') acceptWords(event.data);
     });
   if (canConnect) attachPlayer();
   function attachPlayer() {
@@ -81,7 +83,9 @@ function startViewer() {
     window.Midwinter = {
       connect(provider) {
         const meter = provider?.spectrum?.bind(provider);
-        const current = mountPlayer(document.body, provider, mode.lens.accept);
+        const current = mountPlayer(document.body, provider, (m) =>
+          m.type === 'midwinter-words' ? acceptWords(m) : mode.lens.accept(m)
+        );
         controls?.destroy();
         controls = current;
         mode.cue = sceneCues(current.scene, models.nets, seed);

@@ -5,6 +5,7 @@ import { heavens } from './sky.js';
 import { gradual } from '../gradual.js';
 import { eggGLSL, harp, planet } from './magnetar-egg.js';
 import { life } from './magnetar-life.js';
+import { spotsGLSL, starspots } from './magnetar-words.js';
 import { dust, flames, worlds } from './magnetar-mother.js';
 import { crumbs, eggShell, shell, starShell } from './magnetar-shell.js';
 import { brushGLSL, moonGLSL } from './magnetar-touch.js';
@@ -42,7 +43,7 @@ export const magnetar = gradual(function* (models, seed) {
   w.uniforms.stellar = { value: new T.Vector4(system.side, system.x, system.y, system.tilt) };
   w.uniforms.burst = { value: new T.Vector4() };
   w.touch = new Contact(models, seed, w.uniforms);
-  const { trail, bird, giant, broken } = yield* life(w, system);
+  const { trail, bird, giant, broken, ahead, vision } = yield* life(w, system);
   yield;
   backdrop(
     w,
@@ -118,7 +119,7 @@ export const magnetar = gradual(function* (models, seed) {
   const ball = batch(w, new T.SphereGeometry(1, 128, 72), 1, 'p=primary()+radius*p;', {
     code: star,
     material: { side: T.FrontSide },
-    fragmentCode: surface + 'uniform vec4 torch;',
+    fragmentCode: surface + spotsGLSL + 'uniform vec4 torch;',
     fragment: /* glsl */ `
       vec3 n=normalize(at-primary()),v=normalize(cameraPosition-at);
       float limb=pow(sat(1.-dot(n,v)),3.);
@@ -134,6 +135,7 @@ export const magnetar = gradual(function* (models, seed) {
       vec3 near=torch.xyz-at;
       float close_=torch.w/(1.+.16*sq(dot(near,near)));
       fire=fire*(1.-.6*sat(close_))+ember[1]*sat(close_)*(.25+.9*fire.g);
+      fire=spots(fire,n);
       gl_FragColor=vec4(fire,1.);
     `,
   });
@@ -279,6 +281,11 @@ export const magnetar = gradual(function* (models, seed) {
   });
   yield;
   embers(w, trail);
+  starspots(
+    w,
+    () => broken() || w.uniforms.burst.value.w > 0 || (w.uniforms.wordsTake.value.z <= 0 && vision()),
+    ahead,
+  );
   w.hero = () => ({ at: [-system.side * system.x, system.y, 0], radius: 2.87, turn: 0.03 * w.time });
   return w;
 });

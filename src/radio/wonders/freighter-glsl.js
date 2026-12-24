@@ -1,3 +1,4 @@
+import { paintGLSL, plate } from '../freighter-words.js';
 import { lamps, stuff } from './freighter-hull.js';
 import { volumeGLSL } from './freighter-nebula.js';
 
@@ -428,6 +429,7 @@ void main(){
 export const hullVertex = /* glsl */ `
 vec3 q=position;
 kind=trait.x;seed_=trait.y;worn=trait.z;
+if(abs(kind-${stuff.rig}.)<.5||abs(kind-${stuff.glow}.)<.5)q.x+=rig;
 home=q;
 p=(ship*vec4(q,1.)).xyz;
 nn=mat3(ship)*normal;
@@ -436,6 +438,7 @@ nl=normal;
 export const hullCode = /* glsl */ `
 attribute vec3 trait;
 uniform mat4 ship;
+uniform float rig;
 varying vec3 nn,nl,home;
 varying float kind,seed_,worn;
 `;
@@ -447,6 +450,7 @@ uniform mat4 shadeHome;
 uniform float lampOn[${lamps.length}];
 varying vec3 nn,nl,home;
 varying float kind,seed_,worn;
+${paintGLSL}
 float sunlit(vec3 at,vec3 n){
   vec3 q=(shadeHome*vec4(at+n*.035,1.)).xyz*.5+.5;
   float sum=0.;
@@ -536,6 +540,13 @@ vec3 hullAt(){
     float lit=step(.38,hash21(vec2(id,floor(seed_*97.))));
     shine=mix(vec3(1.,.62,.27),vec3(.75,.9,1.),step(.82,hash21(vec2(id,3.))))*lit*(1.-smoothstep(.36,.42,pane))*(.9+.5*mass.z);
     c=vec3(.02,.025,.03);rough=.1;seam=0.;
+  }else if(k==${stuff.board}){
+    c=bone*.16;seam=0.;rough=.75;
+    if(abs(l.z)>.9)c=boardPaint(home.xy,blot,grain);
+  }else if(k==${stuff.rig}){
+    c=vec3(.42,.2,.04)*(.6+.6*blot);rough=.45;metal=.3;
+  }else if(k==${stuff.glow}){
+    return vec3(1.,.72,.4)*(.3+2.2*wordsTake.z);
   }else if(k==${stuff.lamp}){
     int i=int(seed_*${lamps.length}.);
     return lampTint(i)*(.25+5.*lampOn[i]);
@@ -549,6 +560,12 @@ vec3 hullAt(){
     c*=.74+.5*grain;
     c*=1.-.7*seam;
     rough+=.22*(blot-.4);
+  }
+  float flood=0.;
+  if(k==${stuff.board}){
+    float wet;
+    c=shipName(c,home,l,px,blot,grain,seam,flood,wet);
+    rough=mix(rough,.25,wet);
   }
   // Light: the sun with hard shadows, the giant, the gas around, lamps, and the fire.
   float nv=sat(dot(n,v)),front=dot(n,sun);
@@ -586,6 +603,12 @@ vec3 hullAt(){
     +sat(dot(l,-normalize(a2))*.9+.1)*smoothstep(.4,.95,dot(normalize(a2),normalize(vec3(-.75,-.75,-.3))))/(.3+.42*dot(a2,a2)))*3.;
   vec3 aft=vec3(-6.4,.05,.12)-home;
   sum+=c*fire*burn.y*sat(dot(l,normalize(aft))*.7+.3)*5./(1.+.55*dot(aft,aft));
+  // Work lamps on the name while it is there, and the rig's own over its spray.
+  sum+=c*vec3(1.,.78,.52)*flood*.85;
+  if(wordsTake.z>0.&&nameSide>0.&&(k==${stuff.board}||k==${stuff.rig})){
+    vec2 d=home.xy-vec2(boardAt.w,${(plate.y + 0.1).toFixed(2)});
+    sum+=c*vec3(1.,.76,.5)*wordsTake.z*1.3*exp(-3.*d.x*d.x-7.*d.y*d.y)*sat(l.z);
+  }
   return sum+shine;
 }
 `;

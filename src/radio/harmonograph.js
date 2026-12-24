@@ -8,6 +8,7 @@ import { horizon } from './foresight.js';
 import { axles, frames, names, samples, sketchbook } from './harmonograph-figures.js';
 import { Pens } from './harmonograph-touch.js';
 import { desk, hill, inkGLSL, machine, windowGLSL } from './harmonograph-desk.js';
+import { writing } from './harmonograph-words.js';
 
 // Two pendulums push the pens over a sheet of paper and draw the interval that
 // sounds: a fifth, three swings against two, is a flower of five petals. Then the
@@ -50,6 +51,7 @@ const cell = [192, 144];
 // strands, how upright / turn, light, 0, 0
 const flowerGLSL = /* glsl */ `
   uniform vec4 roseA[${wheels}],roseB[${wheels}],roseC[${wheels}],roseD[${wheels}];
+  uniform float aside; // drawn back from a title
   vec2 petal(int f,float k,float u){
     vec4 A=roseA[f];
     float along=(k+u)/3.,t=tau*5.*u;
@@ -59,7 +61,7 @@ const flowerGLSL = /* glsl */ `
   vec3 flower(int f,float k,float u){
     vec2 q=petal(f,k,u)*roseB[f].w;
     float s=roseC[f].w;
-    return roseB[f].xyz+vec3(q.x,.004+q.y*sin(s*pi*.5),-q.y*cos(s*pi*.5));
+    return roseB[f].xyz+vec3(q.x,.004+q.y*sin(s*pi*.5),-q.y*cos(s*pi*.5)-aside);
   }
 `;
 const petal = (f, k, u, out, spin = 0) => {
@@ -80,6 +82,7 @@ const figureGLSL = /* glsl */ `
   uniform highp sampler2D book;
   uniform vec4 whoA[${actors}],whoB[${actors}],whoC[${actors}],whoD[${actors}];
   uniform int who;
+  uniform float aside;
   vec4 mark(int i,float phase,int f){
     float x=fract(phase)*${frames}.;int k=int(x);
     vec4 a=texelFetch(book,ivec2(i,f*${frames}+k),0),b=texelFetch(book,ivec2(i,f*${frames}+(k+1)%${frames}),0);
@@ -88,7 +91,7 @@ const figureGLSL = /* glsl */ `
   // The small ones are outside the window, as far as the hills.
   vec3 stand(vec2 q){
     if(whoD[who].w>.5)return cameraPosition+30.*vec3(whoA[who].xy+whoA[who].w*vec2(whoB[who].x*q.x,q.y),-1.);
-    return whoA[who].xyz+(whoB[who].xyz*q.x+whoC[who].xyz*q.y)*whoA[who].w;}
+    return whoA[who].xyz+(whoB[who].xyz*q.x+whoC[who].xyz*q.y)*whoA[who].w-vec3(0.,0.,aside);}
   float outside(vec3 p){
     vec3 d=p-cameraPosition;
     return whoD[who].w<.5?1.:pane(d.xy/max(.1,-d.z));
@@ -137,6 +140,7 @@ export const harmonograph = gradual(function* (models, seed) {
   stageHand.pens = new Pens(models, seed, u.nibs.value);
   w.simulations.push((dt) => stageHand.step(dt, omen.value.y));
 
+  const title = writing(w, stageHand, still);
   desk(w);
   stamps(w);
   flowers(w);
@@ -148,6 +152,9 @@ export const harmonograph = gradual(function* (models, seed) {
     at = new T.Vector3();
   w.updates.push((_, k) => {
     stageHand.read(k);
+    for (const p of u.nibs.value) p.z -= u.aside.value;
+    for (const p of u.thread.value) p.z -= u.aside.value;
+    title.pen(u.nibs.value);
     follow(stageHand.ratio, stageHand.turned, stageHand.swing, stageHand.pens.lean, w.time);
     cards.forEach((meshes, i) => {
       const on = u.whoD.value[i].z > 0;
@@ -158,20 +165,32 @@ export const harmonograph = gradual(function* (models, seed) {
       x = stageHand.pan(k),
       near = stageHand.near(k);
     eye.set(x * 0.9 + 0.5 * v[4], mix(9.3, 3.5, o) + 0.25 * v[5], mix(6.3, 9.7, o));
-    at.set(x + 0.15 * v[6], mix(0, 1.35, o) + 1.45 * near, mix(-0.35, -0.2, o));
+    // While there is writing the view leans toward the near edge of the sheet
+    // and stops following the pens to either side.
+    const reads = title.here;
+    eye.x *= 1 - 0.85 * reads;
+    at.set(
+      (x + 0.15 * v[6]) * (1 - 0.85 * reads),
+      mix(0, 1.35, o) + 1.45 * near - 0.35 * o * reads,
+      mix(-0.35, -0.2, o) + 1.3 * reads,
+    );
+    eye.z += 0.8 * reads;
     w.view([eye.x, eye.y, eye.z], [at.x, at.y, at.z], 42 - 13 * near, 1.45 - 0.45 * near);
     w.camera.updateMatrixWorld();
-    w.focus = eye.distanceTo(at) * 0.97;
-    w.aperture = 1.6 * o;
+    w.focus = mix(eye.distanceTo(at) * 0.97, eye.distanceTo(title.middle), reads);
+    // Sharp where one is reading.
+    w.aperture = 1.6 * o * (1 - 0.8 * reads);
   });
   w.hero = () => {
     const { x, y, z, w: size } = u.roseB.value[0];
     return { at: [x, y, z], radius: size, turn: 0, normal: [0, 1, 0] };
   };
+  const { dispose } = w;
   w.dispose = () => {
     stageHand.pens.dispose();
     book.lines.dispose();
     book.fills.dispose();
+    dispose?.call(w);
   };
   return w;
 });
@@ -249,14 +268,14 @@ function flowers(w) {
         fragmentCode: inkGLSL + 'uniform float wet;' + vary,
         material: { transparent: true, depthWrite: false },
         fragment: shade
-          ? 'gl_FragColor=vec4(vec3(.08,.05,.09),.3*lie.z*(1.-sq(lie.w)));'
+          ? 'gl_FragColor=vec4(vec3(.08,.05,.09),.3*lie.z*(1.-sq(lie.w))*written(at));'
           : /* glsl */ `
       int k=int(lie.x+.5);
       vec3 c=k<3?inks[k]:k==3?vec3(1.,.66,.16):k==4?vec3(1.,.8,.36):vec3(1.,.46,.24);
       float fresh=wet*exp(-lie.y*7.),edge=1.-abs(lie.w);
       c=mix(c,c*.55,fresh);
       c+=.4*fresh*smoothstep(.55,.9,edge);
-      gl_FragColor=vec4(lamplit(c,at),lie.z*.93*smoothstep(0.,.45,edge));
+      gl_FragColor=vec4(lamplit(c,at),lie.z*.93*smoothstep(0.,.45,edge)*written(at));
     `,
       },
     );
@@ -379,7 +398,7 @@ function puppets(w) {
           vec3 sheet_=vec3(.86,.8,.7);
           c=mix(sheet_,c,wash*.94);
           c*=1.+.12*up;
-          gl_FragColor=vec4(D.w>.5?moonlit(c):lamplit(c,at),in_*max(wash*.9,up)*D.z);
+          gl_FragColor=vec4(D.w>.5?moonlit(c):lamplit(c,at),in_*max(wash*.9,up)*D.z*written(at));
         `,
           },
         ),
@@ -418,7 +437,7 @@ function puppets(w) {
           if(on.x<.98||lie.z<.98||lie.y<-.001)discard;
           float fresh=wet*exp(-max(lie.x,0.)*.05)*step(whoC[who].y,.1),edge=1.-abs(on.y);
           vec3 c=inks[0]*mix(1.,.5,fresh)+.55*fresh*smoothstep(.55,.9,edge);
-          gl_FragColor=vec4(whoD[who].w>.5?moonlit(c):lamplit(c,at),smoothstep(0.,.4,edge)*whoD[who].z*.96*outside(at));
+          gl_FragColor=vec4(whoD[who].w>.5?moonlit(c):lamplit(c,at),smoothstep(0.,.4,edge)*whoD[who].z*.96*outside(at)*written(at));
         `,
           },
         ),
@@ -443,13 +462,13 @@ function stamps(w) {
     // A blot spreads from the point where the ink left the nib.
     float size=kind<.5?.15:kind<1.5?.2+1.25*(1.-exp(-1.3*s.z)):(.07+.12*fract(id*.618))*sqrt(1.-exp(-5.*s.z));
     if(kind>1.5)size*=1.-soak;
-    p=vec3(s.x,.002,s.y)+vec3(turn(way)*st,0.).xzy*size;
+    p=vec3(s.x,.002,s.y-aside)+vec3(turn(way)*st,0.).xzy*size;
     lie=vec3(kind,s.z,id);
     if(s.z<0.)p=vec3(0.,-99.,0.);
   `,
     {
       order: 1,
-      code: 'uniform vec4 prints[' + prints + '];uniform float soak;varying vec3 lie;',
+      code: 'uniform float aside;uniform vec4 prints[' + prints + '];uniform float soak;varying vec3 lie;',
       fragmentCode: inkGLSL + 'varying vec3 lie;',
       material: { transparent: true, depthWrite: false },
       fragment: /* glsl */ `
@@ -457,7 +476,7 @@ function stamps(w) {
     if(lie.x<.5)a=smoothstep(px,-px,abs(length(st*vec2(1.,.86))-.62)-.2)*(1.-smoothstep(-.3,-.5,st.y)*step(abs(st.x),.5))*exp(-.13*lie.y)*.75;
     else if(lie.x<1.5){float n=.06*(noise(vec2(atan(st.y,st.x)*3.,lie.z))-.5);a=(smoothstep(.035+px,.0,abs(r-.9+n))+.6*smoothstep(.03+px,0.,abs(r-.62+n)))*exp(-1.1*lie.y);}
     else a=smoothstep(px,-px,r-.7+.12*sin(2.*atan(st.y,st.x)+lie.z)+.08*sin(3.*atan(st.y,st.x)+lie.z*3.))*exp(-.2*lie.y)*.9;
-    gl_FragColor=vec4(lamplit(inks[0],at),a);
+    gl_FragColor=vec4(lamplit(inks[0],at),a*written(at));
   `,
     },
   );
@@ -474,7 +493,7 @@ function waves(w) {
     float row=id-3.,x=(st.x-.5)*2.;
     #define SWELL(x) (.09*sin(3.1*(x)*3.+2.6*clock+row*1.9)+.05*sin(5.3*(x)*3.-1.7*clock+row))
     float wide=3.3*(1.-.07*abs(row));
-    p=vec3(sea.x+x*wide+.3*sin(row*2.3),.17+SWELL(x),sea.y+row*.33);
+    p=vec3(sea.x+x*wide+.3*sin(row*2.3),.17+SWELL(x),sea.y+row*.33-aside);
     vec3 q=p+vec3(wide*.01,SWELL(x+.01)-SWELL(x),0.);
     float gaps=smoothstep(-.35,-.1,sin(x*9.+row*2.7+.5*clock));
     // Each line is a stroke, run out from one end, a little after its neighbor,
@@ -487,7 +506,7 @@ function waves(w) {
   `,
     {
       order: 24,
-      code: pull + 'uniform vec4 sea;varying float lie;',
+      code: pull + 'uniform vec4 sea;uniform float aside;varying float lie;',
       fragmentCode: inkGLSL + 'varying float lie;',
       material: { transparent: true, depthWrite: false },
       fragment:

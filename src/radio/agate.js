@@ -9,6 +9,7 @@ import { Marbler, most, paper, pond } from './ebru.js';
 import { grounds, sets } from './ebru-inks.js';
 import { roomGLSL, workshop } from './ebru-room.js';
 import { Troupe, line, lineGLSL, spare } from './ebru-troupe.js';
+import { marbled, marbledGLSL } from './agate-words.js';
 import { hands } from './ebru-hands.js';
 
 const f = (x) => x.toFixed(4);
@@ -294,6 +295,7 @@ function water(w) {
       ${stageGLSL}
       ${traceGLSL}
       ${roomGLSL}
+      ${marbledGLSL}
       uniform vec4 ripples[6],tool,alive;
       uniform float cover,hole;
       varying vec3 at;
@@ -313,15 +315,21 @@ function water(w) {
         float near=exp(-1.1*dot(q,q))*alive.z;
         vec2 seen=p+.012*slope;
         seen-=near*vec2(.03*sin(2.1*q.y-1.7*clock)+.02*q.y*sin(1.1*clock),.026*sin(2.4*q.x-2.2*clock)+alive.w*.05*(1.-.4*q.x*q.x));
+        Drop title=dropped(seen);
         // Four looks for every dot, and what they differ by is the edge of the ink.
         vec2 dx=dFdx(seen)*.25,dy=dFdy(seen)*.25;
         vec4 a=trace(seen+dx+.5*dy),b=trace(seen-dx-.5*dy),d=trace(seen-.5*dx+dy),e=trace(seen+.5*dx-dy);
         vec4 ink=.25*(a+b+d+e);
         // Clear water, where the animal stood up and left.
         vec3 c=mix(ink.rgb,pigments[4]*(1.2+.8*noise(p*6.+swift)),hole*ink.a);
+        // The title: a drop crowds the pigment before it into a dark rim.
+        c*=1.-.45*title.push;
+        c=mix(c,c*.1+vec3(.003,.004,.012),.94*title.rim);
+        // The bands of the bath still show a little through what lies on it.
+        c=mix(c,title.paint*(.82+.5*sqrt(max(c,0.))),title.ink);
         const vec3 grey=vec3(.3,.6,.1);
         vec2 lip=vec2(dot((a-b).rgb,grey),dot((d-e).rgb,grey))*(1.-hole*ink.a);
-        vec3 n=normalize(vec3(-.16*slope-.1*clamp(lip,-.6,.6),1.));
+        vec3 n=normalize(vec3(-.16*slope-.1*clamp(lip,-.6,.6)+.3*title.lip,1.));
         vec3 v=normalize(at-cameraPosition),r=reflect(v,n);
         float nv=sat(-dot(v,n)),shine=.03+.6*pow(1.-nv,4.);
         float lamp=.8+.34*exp(-.5*dot(p-vec2(-.5,.35),p-vec2(-.5,.35)))+.1*lightLevel.x;
@@ -532,6 +540,7 @@ export function agate(models, seed) {
   const troupe = new Troupe(w, marbler),
     bath = new Sheet(w, marbler, troupe);
   const still = matchMedia('(prefers-reduced-motion: reduce)');
+  marbled(w, marbler);
   water(w);
   const page = sheet(w),
     hung = washing(w, bath),

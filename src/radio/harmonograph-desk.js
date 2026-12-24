@@ -2,11 +2,18 @@ import * as T from 'three';
 import { backdrop, batch, sheet } from './stage.js';
 import { uniform } from '../world.js';
 import { mix, TAU } from '../random.js';
+import { writingGLSL } from './harmonograph-words.js';
 
 // A desk at night with one lamp on it, and the instrument: an arm with three
 // pens that two pendulums swing about.
 export const inkGLSL = /* glsl */ `
   uniform vec3 inks[7];
+  uniform vec4 penRoom; // where the title is written: from, to, far edge, how much
+  // Old ink pales where the title is being written, and comes back after.
+  float written(vec3 p){
+    return 1.-.93*penRoom.w*smoothstep(penRoom.z-.35,penRoom.z+.15,p.z)*smoothstep(.5,0.,max(penRoom.x-p.x,p.x-penRoom.y))
+      *(1.-smoothstep(.03,.3,p.y));
+  }
   // The lamp stands to the left in front, the window behind.
   float lampAt(vec3 p){vec2 q=(p.xz-vec2(-.6,.2))*vec2(.105,.15);return 1.3/(1.+2.6*dot(q,q)*dot(q,q)+1.1*dot(q,q));}
   vec3 lamplit(vec3 c,vec3 p){
@@ -69,7 +76,7 @@ export function desk(w) {
   backdrop(w, inkGLSL + hash + roomGLSL + 'vec3 sky(vec3 d,vec2 xy){return room(d,1.);}');
   sheet(w, 1, 1, 1, 'p=vec3((st.x-.5)*44.,0.,mix(-6.6,11.,st.y));st=p.xz;', {
     order: 0,
-    fragmentCode: inkGLSL + hash + roomGLSL + 'uniform vec2 night;',
+    fragmentCode: inkGLSL + hash + roomGLSL + writingGLSL + 'uniform vec2 night;',
     material: { depthWrite: false },
     fragment: /* glsl */ `
       vec2 q=st,s=vec2(${size.join()});
@@ -101,6 +108,7 @@ export function desk(w) {
         ink=mix(ink,vec3(.85,.6,.22),dark);
       }
       paper=mix(paper,ink,.62*sat(ruled)*(.8+.3*fiber));
+      paper=written_(paper,q,ink,night.y);
       c=mix(c,lamplit(paper,at),smoothstep(px,-px,edge));
       gl_FragColor=vec4(c,1.);
     `,

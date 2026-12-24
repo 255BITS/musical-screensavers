@@ -3,6 +3,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gradual } from '../../gradual.js';
 import { clamp, mix, random, smooth } from '../../random.js';
 import { noCull, uniform } from '../../world.js';
+import { registry } from '../freighter-words.js';
 import { backdrop, batch, scatter, stageGLSL, studio } from '../stage.js';
 import { omens } from '../dream.js';
 import { bells, hull, lamps } from './freighter-hull.js';
@@ -189,9 +190,9 @@ export const freighter = gradual(function* (models, seed) {
     noCull(
       body.geometry,
       new T.ShaderMaterial({
-        uniforms: { ship: u.ship },
+        uniforms: { ship: u.ship, rig: (u.rig = uniform(0)) },
         vertexShader:
-          'uniform mat4 ship;void main(){gl_Position=projectionMatrix*viewMatrix*ship*vec4(position,1.);}',
+          'uniform mat4 ship;uniform float rig;attribute vec3 trait;void main(){vec3 q=position;if(trait.x>9.5)q.x+=rig;gl_Position=projectionMatrix*viewMatrix*ship*vec4(q,1.);}',
         fragmentShader: 'void main(){gl_FragColor=vec4(gl_FragCoord.z);}',
         side: T.DoubleSide,
       }),
@@ -288,7 +289,8 @@ export const freighter = gradual(function* (models, seed) {
     push = 0,
     drawn = 0,
     struck = 0,
-    since = 5;
+    since = 5,
+    pace;
   const wave = { age: 9, power: 0, at: new T.Vector3(), late: 0 };
   const think = (power) => {
     wave.age = 0;
@@ -301,7 +303,7 @@ export const freighter = gradual(function* (models, seed) {
     last = time;
     const f = w.foresight,
       drive = Math.min(1, w.meter.drive ?? 0);
-    time += dt * (quiet ? 0.6 : 0.9 + 0.22 * drive);
+    time += dt * (quiet ? 0.6 : 0.9 + 0.22 * drive) * (pace?.() ?? 1);
     stage(time, now);
     // While the song holds its breath the engines idle down. Then they open up, slowly
     // enough that the light swells instead of flashing.
@@ -346,6 +348,7 @@ export const freighter = gradual(function* (models, seed) {
   const ghostAt = new T.Matrix4(),
     course = new T.Matrix4();
   w.simulations.push((dt, air, t) => blows.step(t + dt, time, w.foresight.calm));
+  pace = registry(w, () => time);
 
   w.updates.push((t, fraction) => {
     const v = w.movement.pose;

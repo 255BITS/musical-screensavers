@@ -7,6 +7,7 @@ import { shadowPlay } from './umbra-play.js';
 import { BEATS_GLSL, beatRows } from './fliers-gl.js';
 import { HIGH } from './umbra-shards.js';
 import { FAR, optics, lighting, room, haze, dust } from './umbra-room.js';
+import { card } from './umbra-words.js';
 
 // The colors of the two lamps, of the painted wall and of the curtain. The
 // lamps are nearly white: one leans to candlelight, the other to dusk.
@@ -59,6 +60,7 @@ export function umbra(models, seed) {
     for (const pass of passes) pass.dispose();
     heap.dispose();
   };
+  card(w);
   beatRows(w, ['songbird'], seed);
 
   w.updates.push((t) => {

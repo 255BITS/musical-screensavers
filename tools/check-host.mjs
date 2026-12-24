@@ -53,7 +53,6 @@ try {
        import {mountPlayer,warmPlayer} from './controls.js';
        warmPlayer();
        import {installAlphabet,letter} from './press.js';
-       import {generator} from './nibs.js';
        import {installFaces,installGrafts} from './cast/archive.js';
        const book=async name=>new Uint8Array(await (await fetch('./'+name+'.bin')).arrayBuffer());
        installAlphabet(await book('alphabets'));
@@ -69,10 +68,9 @@ try {
        let controls, last;
        window.events=[];
        window.actions=actions;
-       const voice=generator('tremolo').net;
-       const initialCalls=voice.evaluations;
+       window.track=track;
        window.meter={frames:0,readings:0,peaks:new Set(),memory:0,packets:0,
-                     first:null,changed:false,played:()=>voice.evaluations-initialCalls};
+                     first:null,changed:false,plates:new Set(),takes:new Set(),live:new Set()};
        addEventListener('keydown',e=>{
          if(e.key==='y') viewer.contentWindow.postMessage('midwinter-music','${child}');
          else if(controls?.key(e.key,e.repeat)) e.preventDefault();
@@ -87,13 +85,25 @@ try {
              favorite:(_,wanted)=>{track.favorite=wanted;actions.push('heart')},
              trash:()=>actions.push('trash'),
            },lens=>{
+             if(lens?.type==='midwinter-words'){
+               // As the TV does: only to a viewer that builds titles into its scenes, and never the text.
+               if(JSON.stringify(Object.keys(lens)).match(/title|text|id"/))throw Error('A title must not cross as text');
+               if(!window.lettering)return;
+               if(lens.take){if(lens.take[2]>.5)window.meter.takes.add(lens.name)}
+               else window.meter.plates.add(lens.name);
+               viewer.contentWindow.postMessage(lens,'${child}');
+               return;
+             }
              if(!(lens instanceof Uint8Array) || lens.length!==16) throw Error('Invalid scene pressure');
              if(lens[3])window.meter.wakes=(window.meter.wakes||0)+1;
              if(lens[11])window.meter.bends=(window.meter.bends||0)+1;
              viewer.contentWindow.postMessage({type:'midwinter-wake',lens},'${child}');
            });
          } else if(e.data?.type==='midwinter-scene' && controls){
+           window.lettering=e.data.lettering===1;
            controls.scene(e.data);
+           // What the scene itself says: it is showing the title now.
+           if(e.data.from===e.data.to && e.data.words?.[2])window.meter.live.add(e.data.to);
            const {from,to,phase,reveal,veil,notes,script,direction,light,memory}=e.data;
            const meter=window.meter;
            meter.frames++;
@@ -172,6 +182,7 @@ try {
   assert.equal(gpu === 'Canvas', fallback);
   if (rotation) await rotation.observe(page, host, fallback);
   else await manual(page, host);
+  if (!fallback) await titled(page);
   const observed = await page.evaluate(() => ({
     frames: window.meter.frames,
     memory: window.meter.memory,
@@ -181,22 +192,39 @@ try {
     movement: window.meter.bends,
     packets: window.meter.packets,
     changed: window.meter.changed,
-    tremolo: window.meter.played(),
+    plates: [...window.meter.plates],
+    takes: [...window.meter.takes],
+    live: [...window.meter.live],
   }));
   console.log('Picture and music readings', observed);
   assert.equal(observed.frames, observed.memory);
   if (tour && process.env.SILENT) assert.equal(observed.packets, 0);
   else if (!process.env.VIEWER) {
     assert.ok(observed.changed && observed.packets > 1, 'No change in the nine pickups');
-    assert.ok(observed.tremolo > 0, 'No title response to the strings');
   }
-  // Cast titles push with the whole word. The older pen adds a second lens
-  // where its line touches the picture.
-  assert.ok((observed.contact > 0 || !fallback) && observed.movement > 0, 'No response from the moving ink');
+  // The title is drawn into the scene. Without WebGL the older pen writes it over
+  // the picture, and pushes on the picture where its line touches.
+  if (fallback) assert.ok(observed.movement > 0, 'No response from the moving ink');
+  else {
+    assert.ok(observed.plates.length > 0, 'No title was handed to a scene');
+    assert.ok(observed.takes.length > 0, 'No title was performed');
+    assert.ok(observed.takes.some((name) => observed.live.includes(name)), 'No scene showed the title it got');
+  }
   assert.ok(observed.different >= 2 && observed.readings < observed.frames * 0.5);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
+}
+
+// A new song starts. Its title has to come up inside a scene, by that scene's own word.
+// Some scenes have no place for it, so a few are tried.
+async function titled(page) {
+  for (let i = 0; i < 6; i++) {
+    if (i) await page.keyboard.press('y');
+    await page.evaluate((i) => Object.assign(window.track, { id: 'song' + i, title: 'Night Drive ' + (i + 1) }), i);
+    const shown = () => [...window.meter.takes].some((name) => window.meter.live.has(name));
+    if (await page.waitForFunction(shown, null, { timeout: 14000 }).catch(() => null)) return;
+  }
 }
 
 async function manual(page, host) {

@@ -171,10 +171,16 @@ const dominoFragment = (kind) => /* glsl */ `
     vec3 c=body;
     float gloss=90.,coat=.8;
     // Ebony is gilded where a finger would touch it first.
-    float gilt=ebony*(1.-trait.z)*smoothstep(.3,.8,face.y)*step(0.,loc.y-1.)*(1.-.8*lying.x);
+    float gilt=ebony*(1.-step(.2,trait.z))*smoothstep(.3,.8,face.y)*step(0.,loc.y-1.)*(1.-.8*lying.x);
     c=mix(c,vec3(.95,.6,.23)*(.75+.35*grain),gilt);
     float w=max(fwidth(q.x),fwidth(q.y));
-    if(broad>.01){
+    // The little ones of the title are plain ivory all over.
+    bool letter=trait.z>.2&&trait.z<.3;
+    if(letter){
+      c=tint*(.92+.12*grain);
+      coat=.35;
+    }
+    if(broad>.01&&!letter){
       vec2 h=q.y>-1.?q:q+vec2(0.,2.);
       bool top=q.y>-1.;
       float inset=smoothstep(.985+w,.935-w,max(abs(h.x),abs(h.y)));
@@ -209,7 +215,7 @@ const dominoFragment = (kind) => /* glsl */ `
       }
     }
     // Between standing dominoes it is dark near the table.
-    float low=trait.x<${fall.field}.?sat(.16+.62*at.y):sat(.45+.4*at.y);
+    float low=letter?1.:trait.x<${fall.field}.?sat(.16+.62*at.y):sat(.45+.4*at.y);
     float open=low*low*(3.-2.*low);
     float lamp=lampAt(at,n,${kind === 'mirror' ? '1.' : '4.'});
     c=lit(c,at,n,v,gloss,coat,mix(.2,1.,open),lamp);
@@ -218,7 +224,7 @@ const dominoFragment = (kind) => /* glsl */ `
     float soft=veil*(1.-lying.x)*step(trait.x,${fall.field - 1}.5);
     c=mix(c,lampColor*mix(vec3(.25,.19,.11),vec3(.06,.04,.025),ebony),.5*soft);
     // A struck domino rings with light for a moment.
-    c+=mix(tint,ivory,.25)*trait.y*(.1+.9*trait.z)*.5;
+    c+=mix(tint,ivory,.25)*trait.y*(.1+.9*trait.z)*(letter?1.:.5);
     gl_FragColor=vec4(c,1.);
   }
 `;
@@ -466,6 +472,7 @@ export function dominoStage(w, { stones, instances, props, table }) {
     texel: uniform(new T.Vector4()),
   };
 
+  const fields = [];
   const front = new T.Scene(),
     under = new T.Scene(),
     caster = new T.Scene();
@@ -474,6 +481,7 @@ export function dominoStage(w, { stones, instances, props, table }) {
     g.index = geometry.index;
     for (const [key, value] of Object.entries(geometry.attributes)) g.setAttribute(key, value);
     g.instanceCount = instances;
+    fields.push(g);
     return noCull(g, material);
   };
   const plain = { colorWrite: false };
@@ -693,7 +701,7 @@ export function dominoStage(w, { stones, instances, props, table }) {
     for (const target of [shadow, mirror, picture, small, bokeh]) target.dispose();
     dispose?.call(w);
   };
-  return { front, shot };
+  return { front, shot, fields };
 }
 
 // One domino with its edges taken off, and a simple one for shadows.

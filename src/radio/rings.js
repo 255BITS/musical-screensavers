@@ -5,6 +5,7 @@ import { studio, backdrop } from './stage.js';
 import { satellites } from './encounters.js';
 import { heavens } from './sky.js';
 import { omens } from './dream.js';
+import { inscribe, lettering, readable } from './words.js';
 import { recording, acts, pivot, reach } from './rings-record.js';
 import { arms } from './rings-arm.js';
 import { R, curtains, players, record } from './rings-disc.js';
@@ -138,100 +139,45 @@ export function rings(models, seed) {
     );
     shoot();
   });
-  lines(w);
+  print(w);
   w.hero = () => ({ at: [0, 0, 0], radius: R, turn: -3.456 * needle.value.w });
   return w;
 }
 
-// The title stands on the near side of the rings. The camera drifts, so look
-// for the longest piece of a ringlet that is in the frame and nearly level, and
-// follow it slowly. The letters rise out of the ice and face the audience: flat
-// in the plane they would be foreshortened beyond reading.
-function lines(w) {
-  const radii = [5.3, 4.8, 4.2, 3.6, 3.1, 2.8];
-  const steps = 48,
-    reach = 1.5,
-    tall = 0.12;
-  const foot = new T.Vector3(),
-    head = new T.Vector3(),
-    next = new T.Vector3(),
+// The title is printed on the record: pale ink pressed into the near side of the
+// disc, on one of its own grooves, always turned to whoever is watching.
+function print(w) {
+  const r = 4.35,
+    em = 0.62;
+  const u = w.uniforms;
+  u.printAt = uniform(new T.Vector4(0, r, em, 0));
+  const from = new T.Vector3(),
+    to = new T.Vector3(),
     up = new T.Vector3();
-  const on = (out, r, a) => out.set(r * Math.cos(a), 0, r * Math.sin(a));
-  // One em is the same part of the picture everywhere along the ringlet.
-  const lift = (out, base, lean) => {
-    const { matrixWorld, matrixWorldInverse, projectionMatrix } = w.camera;
-    const deep = -out.copy(base).applyMatrix4(matrixWorldInverse).z;
-    const size = (2 * tall * deep) / projectionMatrix.elements[5];
-    return out
-      .copy(base)
-      .addScaledVector(up.setFromMatrixColumn(matrixWorld, 1), size * Math.cos(lean))
-      .addScaledVector(up.setFromMatrixColumn(matrixWorld, 0), -size * Math.sin(lean));
-  };
-  const seat = { ring: 0, from: 0, to: 0, size: 0 };
-  function search(r) {
-    const { camera } = w;
-    let best = { size: 0 },
-      from = null,
-      run = 0,
-      x0 = 0,
-      y0 = 0;
-    for (let i = 0; i <= steps + 1; i++) {
-      const a = Math.PI / 2 + reach * (1 - (2 * i) / steps);
-      on(foot, r, a).project(camera);
-      on(next, r, a - 0.03).project(camera);
-      const steep = Math.abs(next.y - foot.y) / Math.max(1e-4, (next.x - foot.x) * camera.aspect);
-      const good =
-        i <= steps &&
-        next.x > foot.x &&
-        steep < 0.42 &&
-        Math.abs(foot.x) < 0.9 &&
-        foot.y > -0.72 + 0.25 * clamp((foot.x - 0.12) / 0.3, 0, 1) &&
-        foot.y < 0.72 &&
-        foot.y + 2 * tall < 0.96;
-      if (good) {
-        if (from === null) from = a;
-        else run += Math.hypot((foot.x - x0) * camera.aspect, foot.y - y0);
-        x0 = foot.x;
-        y0 = foot.y;
-      } else if (from !== null) {
-        if (run > best.size) best = { size: run, from, to: a + (2 * reach) / steps };
-        from = null;
-        run = 0;
-      }
-    }
-    return best;
-  }
-  const near = (a, b) => (seat.size ? a + (b - a) * 0.03 : b);
-  w.perch = (k) => {
-    if (!k) {
-      let found = search(radii[seat.ring]);
-      if (found.size < 1.5 || !seat.size) {
-        const all = radii.map(search);
-        const top = all.reduce(
-          (i, v, j) => (v.size > all[i].size * (seat.size ? 1.25 : 1) ? j : i),
-          seat.ring,
-        );
-        if (top !== seat.ring) seat.size = 0;
-        seat.ring = top;
-        found = all[top];
-      }
-      // A short stretch would make small letters. Then they float instead.
-      if (found.size < (seat.size ? 1.05 : 1.3)) seat.size = 0;
-      else {
-        seat.from = near(seat.from, found.from);
-        seat.to = near(seat.to, found.to);
-        seat.size = found.size;
-      }
-    }
-    if (!seat.size) return null;
-    const a = seat.from + (seat.to - seat.from) * k,
-      r = radii[seat.ring];
-    on(foot, r, a);
-    // A letter stands square on its piece of the line, whatever its slope.
-    next.copy(foot).project(w.camera);
-    on(head, r, a - 0.03)
-      .project(w.camera)
-      .sub(next);
-    return [foot, lift(head, foot, Math.atan2(head.y, head.x * w.camera.aspect))];
-  };
+  const words = inscribe(w, 'rings', {
+    seen() {
+      const { x: a, z } = u.printAt.value;
+      const half = (0.5 * words.box.x * z) / r;
+      from.set(r * Math.cos(a + half), 0, r * Math.sin(a + half));
+      to.set(r * Math.cos(a - half), 0, r * Math.sin(a - half));
+      up.set(-Math.cos(a), 0, -Math.sin(a)).multiplyScalar(z);
+      return readable(w.camera, from, to, up);
+    },
+  });
+  w.updates.push(() => {
+    const { position } = w.camera;
+    u.printAt.value.x = Math.atan2(position.z, position.x);
+    u.printAt.value.z = Math.min(em, (1.5 * r) / Math.max(1, words.box.x));
+  });
+  lettering(w, {
+    head: 'uniform vec4 printAt;',
+    place: `vec3 place(vec2 p){
+      float a=printAt.x-(p.x-.5*wordsBox.x)*printAt.z/printAt.y,r=printAt.y-(p.y-.3)*printAt.z;
+      return vec3(r*cos(a),.012,r*sin(a));
+    }`,
+    body: `vec4 body(Words k,vec2 p,vec3 at,float aa){
+      float ink=inked(k,aa)*penned(k,.12);
+      return vec4(vec3(.95,.86,.7)*(1.+.8*wordsCrest(p.x,1.)),ink*.92);
+    }`,
+  });
 }

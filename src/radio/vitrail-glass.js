@@ -2,6 +2,7 @@
 // p the space of the creature, whose feathers are rings that shrink for ever
 // toward 0, 0. That is why flying into them looks like a tunnel.
 import { catGLSL } from './vitrail-cat.js';
+import { scrollGLSL } from './vitrail-words.js';
 import { eye } from './vitrail-lion.js';
 
 export const glassGLSL = /* glsl */ `
@@ -259,6 +260,7 @@ vec4 creature(vec2 p,float pix){
   t.a*=smoothstep(0.,.12,born.x);
   return t;
 }
+${scrollGLSL}
 vec3 stained(vec2 c,vec2 p,float pix){
   if(nod.y<.5){
     // The owl lays its head to one side, ring, eyes and all.
@@ -304,6 +306,7 @@ vec3 stained(vec2 c,vec2 p,float pix){
   }
   vec4 figure=creature(p,pix);
   col=mix(col,figure.rgb,figure.a);
+  col=inscribed(col,c,px);
   if(px>.02)return col;
   float lit=smoothstep(.03,.09,max(col.r,max(col.g,col.b)))*smoothstep(0.,.7,flight.x);
   // Uneven, seeded, and brightest where the sun stands behind it.

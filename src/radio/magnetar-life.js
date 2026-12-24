@@ -60,6 +60,9 @@ export function* life(w, system) {
   const star = [-side * system.x, system.y, 0],
     lamp = new T.Vector3(...star);
   let age = -1;
+  // While the song is being named on the star, the camera stands back from it and
+  // the great egg of the star holds.
+  const naming = () => Boolean(w.inscription?.live || w.inscription?.due);
   let warm = 0.36 + 0.1 * w.rng();
   const omen = omens(w, {
     rest: 60,
@@ -68,7 +71,7 @@ export function* life(w, system) {
     hold: 18,
     fall: 2.5,
     // Or when the young bird has just burnt before her.
-    ready: () => (age < 0 && warm < 0.8) || age > broken + flown + 0.8,
+    ready: () => !naming() && ((age < 0 && warm < 0.8) || age > broken + flown + 0.8),
   });
   const parts = yield* hatchery();
   yield;
@@ -127,6 +130,7 @@ export function* life(w, system) {
       0,
     ];
     const close = [x - 0.2 * side, y + 0.3, z + 3.5, x - 0.85 * side, y - 0.04, z];
+    if (naming() && (age < broken + 1.6 || age > broken + flown + 1)) return wide;
     if (age < 0) {
       // Near the egg while the first light comes; then all that feeds it.
       const k = smooth(0.4, 0.62, warm) * smooth(0.97, 0.86, warm);
@@ -363,5 +367,24 @@ export function* life(w, system) {
     const eye = view.map((q, i) => mix(viewWas[i], q, fraction));
     w.view(eye.slice(0, 3), eye.slice(3), 43 + 2 * w.movement.pose[6], 1.45);
   });
-  return { trail, bird, giant, broken: () => u.burst.value.x > 0 };
+  // Where the bird will be, `later` seconds from now.
+  const there = { at: new T.Vector3(), size: 0 };
+  const ahead = (later) => {
+    const t = (age < 0 ? age - Math.max(0, 0.93 - warm) / 0.055 + 1 : age) + later - broken;
+    if (t < 0 || t > flown) return null;
+    const home = nest(w.time + later),
+      a = Math.min(route.length - 1.001, t / step),
+      i = Math.floor(a),
+      from = i < 2 ? home : star,
+      next = i + 1 < 2 ? home : star;
+    const [x, y, z] = [0, 1, 2].map((n) =>
+      mix((n ? 1 : side) * route[i][n] + from[n], (n ? 1 : side) * route[i + 1][n] + next[n], a - i),
+    );
+    there.at.set(x, y, z);
+    there.size = mix(route[i][9], route[i + 1][9], a - i) * mix(0.4, 1, route[i][10]);
+    return there;
+  };
+  // While her vision is up she crosses the whole star.
+  const vision = () => omen.value.x > 0;
+  return { trail, bird, giant, ahead, vision, broken: () => u.burst.value.x > 0 };
 }

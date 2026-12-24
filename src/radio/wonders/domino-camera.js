@@ -210,6 +210,8 @@ export function shots({ run, hand: h, still, trait, pose }) {
       let name = game.now?.shot ?? 'carpet';
       if (game.wait) name = 'brink';
       if (game.hunt || (still && game.now?.burst && !game.wait)) name = 'above';
+      // Stay over the table while there is, or is to be, writing on it.
+      if (game.titled && !game.wait && game.now && game.now.act !== 'run' && !game.now.burst) name = 'above';
       if (game.strike.away(game)) name = 'over';
       const calm = still && name !== 'above' && name !== 'over';
       const { v, weight } = (calm ? list.high : list[name])({

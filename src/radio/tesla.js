@@ -11,6 +11,7 @@ import { Wire, N } from './tesla-line.js';
 import { great, brightest, glow, glowing, stroke } from './tesla-great.js';
 import { workshop } from './tesla-shop.js';
 import { Play, LENGTH } from './tesla-play.js';
+import { writing, charGLSL } from './tesla-words.js';
 
 // As a boy Tesla stroked his cat in the dark, saw its back become a sheet of
 // light, and asked whether nature was a giant cat, and who strokes its back.
@@ -60,7 +61,8 @@ export const tesla = gradual(function* (models, seed) {
     rise: 1.6,
     hold: 11.4,
     fall: 1.6,
-    ready: () => play.rest > 7,
+    // The great cat waits while there is writing on its wall.
+    ready: () => play.rest > 7 && u.wordsTake.value.z <= 0,
   });
   const wire = new Wire(span, high),
     cat = new Cat(w.gaits);
@@ -100,6 +102,7 @@ export const tesla = gradual(function* (models, seed) {
     snap: uniform(new T.Vector4()),
   });
 
+  writing(w, () => play.giant > 0.05);
   room(w);
   yield;
   yield* workshop(w, hall, lamps, w.rng);
@@ -109,9 +112,11 @@ export const tesla = gradual(function* (models, seed) {
   bulbs(w);
   yield;
   const release = yield* great(w, span, w.rng, table);
+  const { dispose } = w;
   w.dispose = () => {
     live.dispose();
     release();
+    dispose?.call(w);
   };
   yield;
   lightning(w);
@@ -320,6 +325,7 @@ function room(w) {
   backdrop(
     w,
     hall +
+      charGLSL +
       /* glsl */ `
     uniform vec4 moon; // how near it has come, where it looks, how far its lids are open
     float block(vec2 p,vec2 h){vec2 d=abs(p)-h;return length(max(d,0.))+min(0.,max(d.x,d.y));}
@@ -382,7 +388,8 @@ function room(w) {
         n=normalize(vec3(post>.5?edge*sign(q.x)*.7:0.,post>.5?0.:edge*.7,1.));
         wood=mix(wood,vec3(.3,.2,.15)*(.6+.7*fbm(post>.5?q.yx*vec2(.7,7.):q*vec2(.7,7.))),beam);
       }
-      vec3 c=wood*lit(p,n)*1.5;
+      vec3 glow=lit(p,n);
+      vec3 c=burnt_(wood,q,glow);
       // The window: night outside, a moon, and glass that gives back a little of the arc.
       float arch=opening(q);
       // The furniture keeps the light of the arc from the boards behind it.
@@ -618,6 +625,8 @@ function bulbs(w) {
     float k=float(idx);
     float side=mod(k,2.)*2.-1.,n=floor(k*.5);
     vec3 at_=vec3(side*(1.15+n*1.02+.3*A.x),3.05+.75*B.y-.22*n,-2.2-1.5*fract(k*.618)-.4*n);
+    // Those that hang before the writing are hauled up out of its way.
+    at_.y+=3.2*step(0.,side)*smoothstep(0.,.45,wordsTake.x)*(1.-smoothstep(.55,1.,wordsTake.y))*wordsTake.z;
     float sway=.05*sin(.8*clock+k)+.05*punch.x*sin(2.*k);
     float s=.34;
     // One quad holds the cord as well.
@@ -628,7 +637,7 @@ function bulbs(w) {
     paint=at_;
   `,
     {
-      code: hall + 'uniform float cheer;',
+      code: hall + 'uniform float cheer;uniform vec4 wordsTake;',
       fragmentCode: hall,
       order: 1,
       material: {

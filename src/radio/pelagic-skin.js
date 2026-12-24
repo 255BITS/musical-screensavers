@@ -1,3 +1,4 @@
+import { sunwrittenGLSL } from './pelagic-words.js';
 // Water, light and hides for the animals in pelagic-bodies.js.
 export const seaGLSL = /* glsl */ `
 uniform vec3 sunDir;
@@ -56,6 +57,7 @@ float kindled(){
   float r=distance(at.xz,swimmer.xz);
   return lit_.y*(.55*smoothstep(lit_.x,lit_.x-4.,r)+bell((r-lit_.x)*.4)+.8*bell((r-lit_.z)*.4));
 }
+${sunwrittenGLSL}
 vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   vec3 v=cameraPosition-at;
   float d=length(v);
@@ -69,7 +71,13 @@ vec3 inWater(vec3 skin,vec3 n,float wetness,vec3 own){
   vec3 sky=mix(dye[0]*.17+dye[1]*.02,dye[1]*.4+dye[2]*.06,up*up);
   // The swimmer keeps its light.
   float nightfall=1.-.86*swell.y*(slot==leaper?.4:1.);
-  vec3 c=skin*(sky+sun*day*(.5+1.45*net))*nightfall;
+  // The light of a title is taken from round about it.
+  vec3 say=sunwritten(n);
+  // Inside a stroke the light moves as it does everywhere else, only far more of it.
+  net=mix(net*(1.-.75*say.y)+1.5*say.z,.75+2.2*net+.9*noise(at.xz*5.+vec2(.6,-.4)*clock),say.x);
+  day=mix(day,max(day,.65),say.x);
+  vec3 c=skin*(sky+sun*day*(.5+1.45*net))*nightfall*(1.-(.42+.3*smoothstep(.12,.4,dot(skin,vec3(.3,.6,.1))))*say.y*(1.-say.x)*(1.-say.z));
+  c+=sun*.07*say.x*nightfall;
   float rim=pow(1.-sat(dot(n,v)),3.6);
   vec3 h=normalize(v+sunDir);
   c+=wetness*(pow(sat(dot(n,h)),46.)*.5*sun*(.5+net)+rim*sea(reflect(-v,n))*.8)*nightfall;

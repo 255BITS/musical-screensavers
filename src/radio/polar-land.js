@@ -2,6 +2,7 @@ import * as T from 'three';
 import { uniform } from '../world.js';
 import { backdrop, sheet, scatter } from './stage.js';
 import { heavens } from './sky.js';
+import { skyWords } from './polar-words.js';
 import { contactGLSL } from './contact.js';
 
 // A valley in the far north with nothing in the sky but stars. Whatever light
@@ -51,6 +52,7 @@ export function land(w) {
     /* glsl */ `
     ${heavens}
     ${landGLSL}
+    ${skyWords}
     uniform vec4 moonAt,great;
     uniform vec2 sunk;
     float spruce(float x){
@@ -81,6 +83,12 @@ export function land(w) {
         vec3 rock_=mix(vec3(1.05,.98,.84),vec3(.6,.6,.62),.65*dark)*(.86+.2*noise(m*23.+up))*(.55+.5*up);
         c=mix(c+vec3(.16,.2,.25)*exp(-.6*max(0.,r-1.)),rock_,1.-smoothstep(.97,1.02,sqrt(r)));
       }
+      // The writing in the sky, and lower down its image in the water.
+      vec2 mir=vec2(line+sea*.006*stir,mix(abs(q.y),3.8*d+.012*stir,sea));
+      float aa=fwidth(line)/wordsSky.z;
+      vec3 script=skyWords(mir,aa*(1.+2.*sea))*mix(1.,.5+.25*ripple,sea);
+      // In the water it also lies over the image of the far shore.
+      c=c*(1.-.4*wordsNear(mir))+script*(1.-sea);
       c+=vec3(.002,.005,.015)+vec3(.007,.017,.04)*dusk+sheen.rgb*lit_*(.05+.09*dusk);
       float far=skyline(x);
       // What went down behind the range still lights the air over it.
@@ -105,7 +113,7 @@ export function land(w) {
       // The great fox in the water, broken by the ripples.
       float over=(great.x-cameraPosition.x)/max(1.,cameraPosition.z-great.z);
       deep_+=aurora(.1)*great.w*.16*exp(-sq((q.x-over+.05*stir)*9.))*smoothstep(-.01,-.06,q.y)*(.5+ripple)*smoothstep(-22.,-4.,great.z);
-      return mix(c,deep_,sea)+.0014*(hash21(xy*659.4)-.5);
+      return mix(c,deep_,sea)+sea*script*.8+.0014*(hash21(xy*659.4)-.5);
     }
   `,
   );

@@ -338,7 +338,8 @@ export class Marbler {
   }
   alive() {
     // On every second sheet the first drawing is only a try.
-    if (this.since < 2.6) return;
+    // No print is taken while something still has to be read on the bath.
+    if (this.since < 2.6 || this.reading) return;
     if (this.grand) return this.enter('rise');
     const again = this.sheet % 2 === 0 && !this.again;
     this.again = again;

@@ -8,6 +8,7 @@ import { horizon } from './foresight.js';
 import { Contact } from './contact.js';
 import { Liquid, around, rows, samples, rim } from './ferro-shape.js';
 import { relief, peopleGLSL } from './ferro-heads.js';
+import { bristling, bristlingGLSL, spikes } from './ferro-words.js';
 
 const f = (x) => x.toFixed(4);
 
@@ -286,6 +287,7 @@ function dish(w) {
         /* glsl */ `
         ${stageGLSL}
         ${worldGLSL}
+        ${bristlingGLSL}
         varying vec3 at,nor;
         void main(){
           vec3 v=normalize(at-cameraPosition),r=reflect(v,vec3(0.,1.,0.));
@@ -298,7 +300,7 @@ function dish(w) {
           c+=side*.05*exp(-1.3*max(0.,d-${f(rim)}))*shade;
           // The two who talk light the table too.
           c+=side*.3*scene_.z*back*shade;
-          gl_FragColor=vec4(c,smoothstep(mix(11.,5.5,scene_.z),mix(4.5,2.8,scene_.z),d));
+          gl_FragColor=bristle(at,vec4(c,smoothstep(mix(11.,5.5,scene_.z),mix(4.5,2.8,scene_.z),d)));
         }
       `,
         { transparent: true, depthWrite: false },
@@ -327,10 +329,12 @@ export const ferro = gradual(function* (models, seed) {
     hold: 13.6,
     fall: 1.8,
     // The vase never takes the place of the drop, nor of what bursts out of it.
-    ready: () => !(w.foresight?.until < horizon) && !(liquid.blown < 4),
+    ready: () => !(w.foresight?.until < horizon) && !(liquid.blown < 4) && !writing(),
   });
   const touch = new Contact(models, seed);
   const liquid = new Liquid(w.design, touch);
+  // A title is waiting for the table, or lies on it.
+  const writing = () => !!(w.inscription?.due || w.inscription?.live);
   const lathe = new T.DataTexture(new Float32Array(samples * 8), samples, 2, T.RGBAFormat, T.FloatType);
   u.lathe = uniform(lathe);
   u.scene_ = uniform(new T.Vector4());
@@ -366,6 +370,7 @@ export const ferro = gradual(function* (models, seed) {
       voice: 0.75 * mid + 0.55 * response.punch[1] - 0.2 * low,
       rare: omen.value.y,
       calm: still.matches,
+      hold: writing(),
       foresight: w.foresight,
     });
   };
@@ -388,9 +393,11 @@ export const ferro = gradual(function* (models, seed) {
     }
   `,
   );
+  let tall = 0;
+  bristling(w, () => ({ tall, vase: liquid.view.vase }));
   dish(w);
   skin(w, liquid);
-  let tall = 0;
+  spikes(w, worldGLSL);
   w.updates.push((_, fraction) => {
     const { image } = lathe;
     for (let i = 0; i < image.data.length; i++)

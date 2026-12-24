@@ -10,6 +10,7 @@ import { omens } from './dream.js';
 import { cast, dress, giant, ground } from './cuttle-skin.js';
 import { Shoal, crabAt, fright, guests } from './cuttle-guests.js';
 import { span, seabed } from './cuttle-reef.js';
+import { voice } from './cuttle-words.js';
 import { helm, scuttle } from './cuttle-gait.js';
 
 const ease = (x) => smooth(0, 1, clamp(x));
@@ -207,6 +208,7 @@ export const cuttle = gradual(function* (models, seed) {
   dress(w);
   yield;
   guests(w);
+  voice(w);
   const school = new Shoal(w.rng(), w.gaits);
   // Each sleeper opens an eye, then its colors. Then all of them hide, for a
   // much larger eye opens in the ground they were lying on.
@@ -387,6 +389,8 @@ export const cuttle = gradual(function* (models, seed) {
       rock.x = nest + side * (-0.1 + 19 * lifted ** 1.6);
       rock.z = -2.9 + 1.2 * lifted;
     } else [rock.x, , rock.z] = rock.place;
+    const written = u.wordsTake.value;
+    if (!riding && u.sayWho.value === 0) rock.aside = 1.15 * written.x * (1 - written.y) * +(written.z > 0);
     let since = -9,
       under = rock;
     if (riding) {

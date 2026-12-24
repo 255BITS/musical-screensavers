@@ -93,10 +93,19 @@ const ease = (n) => n * n * (3 - 2 * n);
 const color = (a, b, w) =>
   'rgb(' + [16, 8, 0].map((i) => Math.round(mix((a >> i) & 255, (b >> i) & 255, w))).join(' ') + ')';
 
-// An edge of the picture that a title can sit on: 17 points along it, each
-// with the vector that is "up" there. Fractions of the screen times 8192.
-export const perchLength = 68;
-const seat = (value) => (value instanceof Int16Array && value.length === perchLength ? value : null);
+// Room for words in the set: how many rows, how readable now, and arrived.
+const bench = (value) =>
+  value instanceof Uint8Array && value.length === 7 && (value[0] === 1 || value[0] === 2)
+    ? {
+        rows: value[0],
+        seen: value[1] / 255,
+        live: value[2] > 0,
+        page: value[3],
+        longest: Math.max(6, value[4]),
+        soon: value[5] > 0,
+        strokes: value[6] > 0,
+      }
+    : null;
 
 export function readScene(data) {
   if (data?.type !== 'midwinter-scene' || !Number.isFinite(data.phase)) return null;
@@ -120,8 +129,8 @@ export function readScene(data) {
     light: data.light instanceof Uint8Array && data.light.length === cells ? daylight(data.light) : null,
     memory: data.memory instanceof Int8Array && data.memory.length === 16 ? data.memory : null,
     strings: data.strings instanceof Uint8Array && data.strings.length === 108 ? data.strings : null,
-    perch: seat(data.perch),
-    perchBefore: seat(data.perchBefore),
+    words: bench(data.words),
+    wordsBefore: bench(data.wordsBefore) ?? bench(data.words),
     strike: unit(data.strike),
     sparkle: unit(data.sparkle),
     before: data.before instanceof Int8Array && data.before.length === 1536 ? data.before : null,
@@ -455,7 +464,7 @@ export function instrument(canvas, score, glass, refract) {
   const direction = new Float32Array(12);
   // Titles are cast in the material of their scene. Without a capable GPU
   // the older grain pen draws them on a 2D canvas.
-  let cast = castwriting(glass);
+  let cast = castwriting(glass, refract);
   let title = performanceForTitle(cast?.press);
   let writing = cast ?? lightwriting(score, glass);
   function fallback() {
@@ -498,10 +507,18 @@ export function instrument(canvas, score, glass, refract) {
       stage.width !== view.width ||
       stage.height !== view.height ||
       stage.density !== scale ||
-      stage.compact !== next.compact
+      stage.compact !== next.compact ||
+      stage.room.w !== next.song.w
     ) {
       stage = stageSize(view.width, view.height, next.compact);
       stage.density = scale;
+      // The strip between the icon and the first button, in stage units.
+      stage.room = {
+        x: (view.width - width) / 2 + next.song.x,
+        y: view.height - height + next.song.y,
+        w: next.song.w,
+        h: next.compact ? 70 : 85,
+      };
       writing.resize(stage);
     }
     const w = Math.round(width * scale),
@@ -687,7 +704,14 @@ export function instrument(canvas, score, glass, refract) {
     // Preview tools read the timing of a take. Release builds drop this.
     if (typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA)
       window.midwinterTake = () =>
-        take && { enter: take.enter, exit: take.exit, held: take.held, box: cast?.box ?? null };
+        take && {
+          enter: take.enter,
+          exit: take.exit,
+          held: take.held,
+          box: cast?.box ?? null,
+          inSet: !!take.inSet && take.moved === undefined && !take.fades && take.there > 0.5,
+          seen: frame.words?.seen ?? null,
+        };
     contact(take?.lens);
     const wire =
       progress == null ? string.reset() : string(clock, dt, frame, memory, reduced, playing, take?.pluck);
