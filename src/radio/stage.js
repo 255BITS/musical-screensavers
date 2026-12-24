@@ -320,6 +320,7 @@ export function batch(w, base, n, body, options = {}) {
     fragment = 'gl_FragColor=vec4(paint,alpha);',
     material = {},
     parent = w.scene,
+    after = '', // runs once gl_Position is set
   } = options;
   const geometry = new T.InstancedBufferGeometry();
   geometry.index = base.index;
@@ -342,6 +343,7 @@ export function batch(w, base, n, body, options = {}) {
       ${body}
       at=${parent === w.scene ? 'p' : '(modelMatrix * vec4(p,1.)).xyz'};
       gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+      ${after}
     }
   `;
   const frag = /* glsl */ `

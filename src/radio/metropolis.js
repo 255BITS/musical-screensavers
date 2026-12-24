@@ -9,6 +9,8 @@ import { uniform, color } from '../world.js';
 import { pictures } from './metropolis-faces.js';
 import { lamps, signs, street, town, townGLSL } from './metropolis-town.js';
 import { causeway, traffic } from './metropolis-traffic.js';
+import { brackets, garages } from './metropolis-fittings.js';
+import { BeatShape, wingbeats } from './fliers.js';
 import { horizon } from './foresight.js';
 
 // A town at night, seen across the harbor. Its lit windows are the dots of a
@@ -38,6 +40,7 @@ export const metropolis = gradual(function* (models, seed) {
   Object.assign(u, {
     aim: uniform(new T.Vector3(0, 9, 100)),
     flight: uniform(new T.Vector4()),
+    owlWing: uniform(new T.Vector4()),
     inTown: uniform(0),
     night: uniform(color(0x04060f)),
     moonAt: uniform(new T.Vector3()),
@@ -54,7 +57,9 @@ export const metropolis = gradual(function* (models, seed) {
   town(w, show, seed);
   yield;
   signs(w);
+  brackets(w);
   traffic(w);
+  garages(w);
   causeway(w);
   lamps(w);
   ground(w);
@@ -82,6 +87,8 @@ class Stage {
   constructor(w, rng, omen) {
     this.w = w;
     this.omen = omen;
+    // No owl was recorded: its wings go the doves' way, very slowly.
+    this.owlBeat = new BeatShape(wingbeats(w), 'dove', Math.floor(1e4 * (1 + w.design[2])));
     const v = w.design;
     const guests = shuffled(v[9] > 0 ? [cat, whale, horses] : [cat, serpent, horses], rng);
     this.program = [owl, ...guests].flatMap((face) => [
@@ -216,7 +223,11 @@ class Stage {
     u.squint.value = act.town ? 0 : 3.2 * smooth(0.8, 3, age);
     u.inTown.value = act.town ? 0 : smooth(2.5, 8, age);
 
-    u.flight.value.set(bird, bird * (9 + 3.5 * bump((since - 2) / 9)), 2.5 * Math.max(0, since), 0);
+    u.flight.value.set(bird, bird * (9 + 3.5 * bump((since - 2) / 9)), 0, 0);
+    const beat = 0.4 * Math.max(0, since),
+      owl_ = this.owlBeat;
+    // root, middle and tip of the wing, each a little later, then the body
+    u.owlWing.value.set(owl_.stroke(beat), owl_.stroke(beat - 0.055), owl_.stroke(beat - 0.11), owl_.rise(beat));
     const eye = [0, 0, 0],
       at = [0, 0, 0];
     let fov,

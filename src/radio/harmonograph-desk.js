@@ -229,15 +229,17 @@ export function machine(w) {
     B[i++].set(b.x, b.y, b.z, kind);
   };
   const long = 4.75;
+  // Which side the elbow keeps to, as an angle it swings through over the top.
+  const swung = { to: 0, at: 0, speed: 0, time: null };
   // [a, b]: the interval, turned: how far the pen has got.
-  return ([a, b], turned, live) => {
+  return ([a, b], turned, live, lean, time) => {
     i = 0;
     const pens = u.nibs.value;
     // Pens first, so that each has its own ink.
-    for (const p of pens) {
-      to.set(p.x + 0.16, p.y + 1.5, p.z - 0.42);
+    pens.forEach((p, j) => {
+      to.set(p.x + 0.16, p.y + 1.5, p.z - 0.42).add(lean[j]);
       bar(p, to, 0.105, 1);
-    }
+    });
     hub.set(0, 0, 0);
     for (const p of pens) hub.addScaledVector(p, 1 / 3);
     hub.x += 0.1;
@@ -248,12 +250,30 @@ export function machine(w) {
       l = Math.min(2 * long - 0.02, Math.hypot(dx, dz)),
       out = Math.sqrt(long * long - (l * l) / 4);
     // The elbow keeps to the back, away from the picture.
-    const bend = hub.x > 0 ? 1 : -1;
-    elbow.set(foot.x + dx / 2 - (dz / l) * out * bend, hub.y + 0.25, foot.z + dz / 2 + (dx / l) * out * bend);
-    for (const p of pens) {
-      from.set(p.x + 0.09, p.y + 0.95, p.z - 0.25);
-      bar(hub, from, 0.022);
+    // As the pens cross the middle it swings over to the other side.
+    if (Math.abs(hub.x) > 0.8) swung.to = hub.x > 0 ? 0 : Math.PI;
+    if (swung.time === null) {
+      swung.at = swung.to = hub.x > 0 ? 0 : Math.PI;
+      swung.time = time;
     }
+    for (let left = Math.min(0.25, time - swung.time); left > 0; left -= 1 / 60) {
+      const dt = Math.min(1 / 60, left);
+      swung.speed += (38 * (swung.to - swung.at) - 9 * swung.speed) * dt;
+      swung.at += swung.speed * dt;
+    }
+    swung.time = time;
+    const bend = Math.cos(swung.at),
+      over = 0.3 * Math.sin(swung.at);
+    elbow.set(
+      foot.x + dx / 2 - (dz / l) * out * bend,
+      hub.y + 0.25 + out * Math.max(0, over),
+      foot.z + dz / 2 + (dx / l) * out * bend,
+    );
+    pens.forEach((p, j) => {
+      // The spoke holds the barrel where it has leant to.
+      from.set(p.x + 0.09, p.y + 0.95, p.z - 0.25).addScaledVector(lean[j], 0.62);
+      bar(hub, from, 0.022);
+    });
     bar(elbow, hub, 0.045);
     bar(foot, elbow, 0.06);
     from.set(foot.x, 0, foot.z);

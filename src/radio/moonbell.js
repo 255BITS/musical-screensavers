@@ -15,7 +15,7 @@ export const moonbell = gradual(function* (models, seed) {
   const w = studio(models, seed, 'moonbell', { bloom: 0.13, exposure: 0.95 });
   w.palette([0x3067ef, 0x36f7e7, 0xff8f7a], [0x6043f8, 0x4fe8ff, 0xff7fa8], [0x1d8ff7, 0xa9b8ff, 0xff6f9c]);
   yield;
-  const tale = new Tale(w);
+  const tale = new Tale(w, models, seed);
   yield;
   sea(w);
   const mirror = wear(w);

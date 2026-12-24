@@ -1,4 +1,5 @@
 import { clamp, mix, shuffled, smooth } from './random.js';
+import { gaitAt, stepLeg } from './steam-stride.js';
 
 // Animals of steam. Each is a skeleton of soft bones, and all of them run on
 // the breath of the same engine. They face
@@ -46,19 +47,28 @@ function stride(p, hind, reach = 0.78) {
     : [swing, -0.1 - 1.35 * fold, 0.25 - 0.5 * fold];
 }
 
-function horse(s, t) {
-  const p = 7.2 * t,
-    rock = 0.055 * sin(p + 0.7);
-  const at = (x, y) => [x * cos(rock) - y * sin(rock), y * cos(rock) + x * sin(rock)];
+// With a stride the animals walk by the ground covered (ground, in their own
+// units); without one (the paper version) they gallop in place.
+function horse(s, t, recorded, ground) {
+  const g = recorded && gaitAt(recorded, ground, 0.95);
+  const p = g ? 4 * Math.PI * g.pose.phase : 7.2 * t,
+    rock = g ? 2 * g.pose.pitch : 0.055 * sin(p + 0.7),
+    bob = g ? 2 * g.tall * g.pose.rise : 0;
+  const at = (x, y) => [x * cos(rock) - y * sin(rock), y * cos(rock) + x * sin(rock) + bob];
   const long = [0.4, 0.36, 0.13];
-  leg(s, at(-0.62, 0.02), stride(p + 0.7, true), long, [0.2, 0.085, 0.05, 0.06], 1);
-  leg(s, at(0.42, -0.04), stride(p + 3.5, false), long, [0.15, 0.075, 0.045, 0.06], 1);
+  const step = (name, mid, hip, back, radii, q, hind) =>
+    g
+      ? stepLeg(s, g, name, at(...hip), mid, -0.8, long, radii, back)
+      : leg(s, at(...hip), stride(q, hind), long, radii, back);
+  step('RH', -0.6, [-0.62, 0.02], 1, [0.2, 0.085, 0.05, 0.06], p + 0.7, true);
+  step('RF', 0.45, [0.42, -0.04], 1, [0.15, 0.075, 0.045, 0.06], p + 3.5, false);
   s.bone(at(-0.5, 0.12), at(0.36, 0.08), 0.29, 0.31);
   s.bone(at(-0.62, 0.17), at(-0.5, 0.05), 0.27, 0.27);
   s.bone(at(0.38, 0.14), at(0.46, 0.06), 0.27, 0.24);
-  leg(s, at(-0.6, 0.02), stride(p, true), long, [0.23, 0.09, 0.052, 0.066], 0);
-  leg(s, at(0.44, -0.04), stride(p + 2.8, false), long, [0.17, 0.08, 0.05, 0.066], 0);
-  const nod = 0.05 * sin(p + 1.6);
+  step('LH', -0.58, [-0.6, 0.02], 0, [0.23, 0.09, 0.052, 0.066], p, true);
+  step('LF', 0.47, [0.44, -0.04], 0, [0.17, 0.08, 0.05, 0.066], p + 2.8, false);
+  // The head arrives after the shoulders.
+  const nod = g ? 6 * g.tall * (g.late.rise - g.pose.rise) : 0.05 * sin(p + 1.6);
   const poll = at(0.86, 0.74 + nod);
   s.bone(at(0.44, 0.2), poll, 0.27, 0.14);
   s.bone(poll, [poll[0] + 0.33, poll[1] - 0.24], 0.13, 0.07);
@@ -78,19 +88,25 @@ function horse(s, t) {
   s.finish(...at(0, 0.1));
 }
 
-function stag(s, t) {
-  const p = 5.4 * t,
-    rock = 0.075 * sin(p + 0.7);
-  const at = (x, y) => [x * cos(rock) - y * sin(rock), y * cos(rock) + x * sin(rock)];
+function stag(s, t, recorded, ground) {
+  const g = recorded && gaitAt(recorded, ground, 0.9);
+  const p = g ? 4 * Math.PI * g.pose.phase : 5.4 * t,
+    rock = g ? 2 * g.pose.pitch : 0.075 * sin(p + 0.7),
+    bob = g ? 2 * g.tall * g.pose.rise : 0;
+  const at = (x, y) => [x * cos(rock) - y * sin(rock), y * cos(rock) + x * sin(rock) + bob];
   const long = [0.38, 0.38, 0.1];
   const thin = [0.14, 0.064, 0.042, 0.05];
-  leg(s, at(-0.56, 0), stride(p + 0.5, true, 0.95), long, [0.17, 0.07, 0.042, 0.05], 1);
-  leg(s, at(0.36, -0.02), stride(p + 2.9, false, 0.95), long, thin, 1);
+  const step = (name, mid, hip, back, radii, q, hind) =>
+    g
+      ? stepLeg(s, g, name, at(...hip), mid, -0.8, long, radii, back)
+      : leg(s, at(...hip), stride(q, hind, 0.95), long, radii, back);
+  step('RH', -0.54, [-0.56, 0], 1, [0.17, 0.07, 0.042, 0.05], p + 0.5, true);
+  step('RF', 0.39, [0.36, -0.02], 1, thin, p + 2.9, false);
   s.bone(at(-0.46, 0.12), at(0.34, 0.12), 0.2, 0.25);
   s.bone(at(-0.56, 0.12), at(-0.46, 0.06), 0.22, 0.2);
-  leg(s, at(-0.54, 0), stride(p, true, 0.95), long, [0.19, 0.075, 0.045, 0.054], 0);
-  leg(s, at(0.38, -0.02), stride(p + 2.4, false, 0.95), long, thin, 0);
-  const poll = at(0.74, 0.7 + 0.03 * sin(p + 1.4));
+  step('LH', -0.52, [-0.54, 0], 0, [0.19, 0.075, 0.045, 0.054], p, true);
+  step('LF', 0.41, [0.38, -0.02], 0, thin, p + 2.4, false);
+  const poll = at(0.74, 0.7 + (g ? 6 * g.tall * (g.late.rise - g.pose.rise) : 0.03 * sin(p + 1.4)));
   s.bone(at(0.38, 0.2), poll, 0.22, 0.1);
   s.bone(at(0.5, 0.2), [poll[0] - 0.02, poll[1] - 0.18], 0.12, 0.07, 0, 0.2);
   s.bone(poll, [poll[0] + 0.3, poll[1] - 0.13], 0.112, 0.056);
@@ -163,9 +179,10 @@ function whale(s, t) {
   s.finish(0.2, y(0.2));
 }
 
-function elephant(s, t) {
-  const p = 3 * t,
-    bob = 0.02 * sin(2 * p);
+function elephant(s, t, recorded, ground) {
+  const g = recorded && gaitAt(recorded, ground, 0.75);
+  const p = g ? 2 * Math.PI * g.pose.phase : 3 * t,
+    bob = g ? 2 * g.tall * g.pose.rise : 0.02 * sin(2 * p);
   // Legs like columns: only the one that swings forward bends.
   const column = (hip, q, back) => {
     const a = 0.34 * sin(q),
@@ -173,13 +190,19 @@ function elephant(s, t) {
     const knee = s.bone(hip, out(hip, a, 0.4), 0.21 * r, 0.16 * r, back);
     s.bone(knee, out(knee, a - 0.6 * max(0, cos(q)), 0.42), 0.155 * r, 0.165 * r, back);
   };
-  column([-0.44, -0.14 + bob], p + 3.4, 1);
-  column([0.3, -0.14 + bob], p + 5, 1);
+  const step = (name, hip, q, back) => {
+    if (!g) return column(hip, q, back);
+    const r = 0.93 + 0.07 * !back;
+    // Columns: the foot is the end of the second bone.
+    stepLeg(s, g, name, hip, hip[0], -0.93, [0.4, 0.36, 0.07], [0.21 * r, 0.16 * r, 0.155 * r, 0.165 * r], back, -0.8);
+  };
+  step('RH', [-0.44, -0.14 + bob], p + 3.4, 1);
+  step('RF', [0.3, -0.14 + bob], p + 5, 1);
   // The back slopes down from high shoulders.
   s.bone([-0.52, 0 + bob], [-0.14, 0.09 + bob], 0.36, 0.41);
   s.bone([-0.14, 0.09 + bob], [0.26, 0.14 + bob], 0.41, 0.37);
-  column([-0.56, -0.14 + bob], p, 0);
-  column([0.24, -0.14 + bob], p + 1.6, 0);
+  step('LH', [-0.56, -0.14 + bob], p, 0);
+  step('LF', [0.24, -0.14 + bob], p + 1.6, 0);
   // A high dome, a brow, and a chin well above the knees.
   const h = [0.74, 0.5 + 2 * bob];
   s.bone([0.4, 0.26 + bob], h, 0.3, 0.25);
@@ -207,25 +230,34 @@ function elephant(s, t) {
   s.finish(-0.1, 0.1);
 }
 
-function hare(s, t) {
-  const p = 6 * t,
-    gather = 0.5 + 0.5 * sin(p),
-    air = 0.12 * sin(p + 1.1);
+function hare(s, t, recorded, ground) {
+  const g = recorded && gaitAt(recorded, ground, 0.62);
+  // How far the hind feet have come up past the fore feet, 0 to 1.
+  const near_ = g && g.pose.legs,
+    p = g ? 2 * Math.PI * g.pose.phase : 6 * t,
+    gather = g
+      ? clamp(0.5 - 0.7 * (near_[1].x + near_[3].x - near_[0].x - near_[2].x))
+      : 0.5 + 0.5 * sin(p),
+    air = g ? 2.5 * g.tall * g.pose.rise : 0.12 * sin(p + 1.1);
   // Stretched out in the leap, bent like a bow when the hind feet pass the fore feet.
   const hip = [mix(-0.56, -0.4, gather), air - 0.02],
     chest = [mix(0.42, 0.34, gather), air + 0.04 - 0.1 * gather],
     bow = [-0.05, air + mix(0.07, 0.19, gather)];
-  // Three parts of a leg, each by its own slope: stretched, and gathered.
-  const limb = (from, far, near, lengths, r, back) => {
+  // Three parts of a leg, each by its own slope: stretched, and gathered. The
+  // fore paws are lifted while they come forward again.
+  const limb = (from, far, near, lengths, r, back, name, mid, foot) => {
+    if (g) return stepLeg(s, g, name, from, mid, -0.62, lengths, r, back, foot);
     const lag = 0.16 * back;
-    const [a, b, c] = far.map((v, i) => mix(v, near[i], gather) + lag);
+    const swing = lengths === short ? max(0, -cos(p + 0.16 * back)) : 0;
+    const [a, b, c] = far.map((v, i) => mix(v, near[i], gather) + lag + [0.3, -0.7, -1.1][i] * swing);
     leg(s, from, [a, b - a, c - b], lengths, r, back);
   };
   const long = [0.32, 0.38, 0.27],
     short = [0.25, 0.27, 0.09];
   for (const back of [1, 0]) {
     const r = back ? [0.19, 0.09, 0.05, 0.045] : [0.23, 0.105, 0.058, 0.05];
-    limb([hip[0], hip[1] - 0.06], [-0.5, -1.35, -0.6], [0.95, -0.4, 1.3], long, r, back);
+    const side = back ? 'R' : 'L';
+    limb([hip[0], hip[1] - 0.06], [-0.5, -1.35, -0.6], [0.95, -0.4, 1.3], long, r, back, side + 'H', -0.45, 0.5);
     limb(
       [chest[0] + 0.04, chest[1] - 0.08],
       [1.0, 1.25, 1.35],
@@ -233,6 +265,9 @@ function hare(s, t) {
       short,
       [0.12, 0.062, 0.045, 0.05],
       back,
+      side + 'F',
+      0.45,
+      0,
     );
   }
   s.bone(hip, bow, 0.27, 0.235);
@@ -255,16 +290,21 @@ function hare(s, t) {
   s.finish(...bow);
 }
 
-function mouse(s, t) {
-  const p = 11 * t,
-    bob = 0.03 * sin(2 * p);
+function mouse(s, t, recorded, ground) {
+  const g = recorded && gaitAt(recorded, ground, 0.38);
+  const p = g ? 2 * Math.PI * g.pose.phase : 11 * t,
+    bob = g ? 3 * g.tall * g.pose.rise : 0.03 * sin(2 * p);
   const long = [0.13, 0.13, 0.09];
-  leg(s, [-0.42, -0.22 + bob], stride(p + 0.6, true, 0.9), long, [0.14, 0.055, 0.04, 0.045], 1);
-  leg(s, [0.24, -0.2 + bob], stride(p + 3.3, false, 0.9), long, [0.1, 0.05, 0.036, 0.04], 1);
+  const step = (name, mid, hip, back, radii, q, hind) =>
+    g
+      ? stepLeg(s, g, name, hip, mid, -0.5, long, radii, back)
+      : leg(s, hip, stride(q, hind, 0.9), long, radii, back);
+  step('RH', -0.4, [-0.42, -0.22 + bob], 1, [0.14, 0.055, 0.04, 0.045], p + 0.6, true);
+  step('RF', 0.27, [0.24, -0.2 + bob], 1, [0.1, 0.05, 0.036, 0.04], p + 3.3, false);
   s.bone([-0.42, 0.02 + bob], [-0.02, 0.0 + bob], 0.36, 0.33);
   s.bone([-0.02, 0.0 + bob], [0.38, 0.06 + bob], 0.33, 0.22);
-  leg(s, [-0.4, -0.22 + bob], stride(p, true, 0.9), long, [0.16, 0.06, 0.042, 0.05], 0);
-  leg(s, [0.26, -0.2 + bob], stride(p + 2.8, false, 0.9), long, [0.11, 0.052, 0.038, 0.045], 0);
+  step('LH', -0.38, [-0.4, -0.22 + bob], 0, [0.16, 0.06, 0.042, 0.05], p, true);
+  step('LF', 0.29, [0.26, -0.2 + bob], 0, [0.11, 0.052, 0.038, 0.045], p + 2.8, false);
   const h = [0.6, 0.15 + 1.6 * bob];
   s.bone([0.36, 0.08 + bob], h, 0.23, 0.2);
   s.bone(h, [h[0] + 0.36, h[1] - 0.13], 0.19, 0.045);
@@ -318,7 +358,8 @@ const apart = 0.75,
   gathered = 1.9;
 // Which animal the steam is now. Each one pours out of the chimney, runs, and
 // thins away. `line` and `girth` hold four numbers for every bone.
-export function herd(rng) {
+// recorded: a stride for each animal that walks (steam-stride.js), or nothing.
+export function herd(rng, recorded = {}) {
   const now = new Skeleton(),
     next = new Skeleton();
   const line = new Float32Array(limbs * 4),
@@ -385,13 +426,14 @@ export function herd(rng) {
       const age = t - born;
       if (!held && struck === Infinity && (age > 10 || (age > 7.4 && hit))) gone = t;
     },
-    pose(t) {
+    // ground: how far it has gone, in units of its drawing.
+    pose(t, ground = 0) {
       const age = (state.age = t - born);
       const thin = smooth(0, 1.3, t - gone);
       state.fade = kind ? smooth(0, 0.7, age) * (1 - thin) : 0;
       if (state.fade <= 0) return state;
       now.start();
-      animals[kind](now, t);
+      animals[kind](now, t, recorded[kind], ground);
       let [dy, scale] = fit[kind];
       let form = smooth(0.5, 2, age) * (1 - smooth(-0.2, 1.1, t - gone));
       let [rootX, rootY] = roots[kind];
@@ -399,7 +441,7 @@ export function herd(rng) {
       const since = t - struck;
       if (since > 0 && since < Infinity) {
         next.start();
-        animals.mouse(next, t);
+        animals.mouse(next, t, recorded.mouse, ground);
         const [up, size] = fit.mouse,
           q = smooth(apart, gathered, since),
           far = 1 - Math.exp(-4.5 * since);

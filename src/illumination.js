@@ -14,6 +14,7 @@ import { fir } from './greens.js';
 import { lightdeer, Winding, lane } from './lightdeer.js';
 import { bodies, controls as herdControls, evergreen, pools, powder, sparkFragment } from './firdeer.js';
 import { Procession } from './procession.js';
+import { deerStrides } from './deer-stride.js';
 
 // Something rare in a winter scene: at a peak in the music its own snow,
 // steam or sparks gather into a figure that learned generators draw.
@@ -331,7 +332,8 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
   const winding = new Winding(runner);
   controls.front.value = winding.front;
   controls.moods.value = winding.moods;
-  const procession = new Procession(own, edition?.days ?? 3, seed);
+  const strides = deerStrides(w.gaits);
+  const procession = new Procession(own, edition?.days ?? 3, seed, strides);
   const great = procession.deer[0];
   yield* evergreen(w, controls, seed);
   yield;
@@ -398,7 +400,6 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
   w.simulations.push((dt, air, t) => {
     was = { h: winding.h, age: winding.age, spin, phase: winding.phase };
     wait -= dt;
-    runner.step(dt, air);
     winding.step(dt, air);
     wave.value = winding.stands ? wave.value + dt : 0;
     const age = t - start;
@@ -571,5 +572,10 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     );
     controls.shine.value = w.air.sparkle;
   });
+  const { dispose } = w;
+  w.dispose = () => {
+    strides.table.dispose();
+    dispose?.call(w);
+  };
   return w;
 });

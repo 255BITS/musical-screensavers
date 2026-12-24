@@ -218,6 +218,8 @@ export const recordGLSL = /* glsl */ `
 uniform sampler2D groove;
 uniform vec4 needle,disc,waves[4],cue;
 uniform float echo;
+// Which side faces the audience, passing smoothly from one to the other as the disc goes over.
+float faced(){return mix(disc.x,1.-disc.x,disc.y/3.14159265);}
 // How much of the drawing together still holds at a radius: none behind the wave.
 float gathered(float r){
   return cue.z<0.?cue.x:cue.x*smoothstep(cue.z-1.5,cue.z,abs(r-cue.y));

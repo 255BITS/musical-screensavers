@@ -13,9 +13,11 @@ const body = 0,
 export const shapeGLSL = /* glsl */ `
 uniform highp sampler2D ball;
 uniform vec4 hall[2],acts,glow; // center, size / pitch, roll, spin, sweep
-uniform float struck;
+uniform float struck,laid,drop;
+// The room is there as far as the light has run over its floor.
+float within(vec2 q){return 1.-smoothstep(laid-.12,laid,length(q-hall[0].xz)/(10.1*hall[0].w));}
 int who;
-vec4 seat_,tilt_,mood,hatAt,hatTilt,rightHand,leftHand,sway;
+vec4 seat_,tilt_,mood,hatAt,hatTilt,rightHand,leftHand,sway,soles;
 mat3 stand,cap,room_;
 float gown,flex,breath,share,kind;
 vec4 fact(int n,int k){return texelFetch(ball,ivec2(n,k),0);}
@@ -36,7 +38,8 @@ void guest(int n){
   hatTilt=fact(n,4);   // pitch, roll, spin, tint
   rightHand=fact(n,5); // where, bow
   leftHand=fact(n,6);  // where, curtsy
-  sway=fact(n,7);      // of the hem, step, in the hall
+  sway=fact(n,7);      // of the hem, the lifted foot, in the hall
+  soles=fact(n,8);     // where his two feet are: x and z of each
   gown=tilt_.w;
   kind=n<${guests}?float(n&1):0.;
   share=.381*float(n);
@@ -48,8 +51,13 @@ void guest(int n){
 }
 float breadth(){return mix(1.,hall[0].w,sway.w);}
 // From the hall to the sea around it.
-vec3 abroad(vec3 p){return mix(p,hall[0].xyz+hall[0].w*(room_*(p-vec3(0.,${high.toFixed(1)},0.))),sway.w);}
-vec3 abroadTurn(vec3 n){return sway.w>.5?room_*n:n;}
+// Only the great bell itself is let down from above, not those under it.
+vec3 abroad(vec3 p){
+  vec3 q=hall[0].xyz+hall[0].w*(room_*(p-vec3(0.,${high.toFixed(1)},0.)));
+  if(who!=${great}) q.y-=drop;
+  return mix(p,q,sway.w);
+}
+vec3 abroadTurn(vec3 n){return normalize(mix(n,room_*n,sway.w)+1e-6);}
 const vec3 heart=vec3(0.,.8,0.);
 vec3 place(vec3 p){return seat_.xyz+seat_.w*(stand*(p-heart)+heart);}
 
@@ -163,10 +171,11 @@ vec3 sleeved(float side,float a,float u){
   return p+r*(n*cos(a)+b*sin(a));
 }
 vec3 trouser(float side,float a,float u){
-  float k=grown(),step_=sin(sway.z+(side>0.?pi:0.));
+  float k=grown(),lift=max(0.,side<0.?sway.z:-sway.z);
+  vec2 foot=side<0.?soles.xy:soles.zw;
   float r=.078-.026*smoothstep(0.,.7,u)+.02*smoothstep(.85,1.,u);
-  vec3 p=vec3(side*mix(.062,.085,u),mix(1.,.03+.07*max(0.,step_)*u*u,u*k)-.3*leftHand.w*(1.-u),0.);
-  p.z+=.15*step_*u*u+.05*bell(3.*(u-.5))*(max(0.,step_)+2.*leftHand.w);
+  vec3 p=vec3(mix(side*.062,foot.x,u),mix(1.,.03+lift*u*u,u*k)-.3*leftHand.w*(1.-u),foot.y*u);
+  p.z+=bell(3.*(u-.5))*(.9*lift+.1*leftHand.w);
   return p+r*k*vec3(cos(a),0.,sin(a));
 }
 const vec2 topper[8]=vec2[8](vec2(0.,1.2),vec2(.57,1.22),vec2(.62,1.17),vec2(.54,.62),vec2(.55,.12),vec2(.62,.02),vec2(.9,.0),vec2(1.0,.09));
@@ -259,7 +268,7 @@ const shape = /* glsl */ `
   // Whoever is not there, or has no legs to show, takes no place.
   if(mood.w<=0.||(part>=${sleeve}&&gown<.5)||(part>=${leg}&&kind<.5))p=vec3(0.,-999.,0.);
   paint=tint(sat(.5+.2*C.x+.43*st.y+.2*wash.x));
-  alpha=mood.w*(who>1&&who<${guests}?smoothstep(2.4,5.4,length(cameraPosition-p)):1.)*(mirrored?.42*smoothstep(1.6,0.,o.y+1.6):1.);
+  alpha=mood.w*(who>1&&who<${guests}?smoothstep(2.4,5.4,length(cameraPosition-p)):1.)*(mirrored?.42*smoothstep(1.6,0.,o.y+1.6)*within(p.xz):1.);
   silk=vec3(part==${body}?clad(st.y):smoothstep(.55,.95,gown),kind,mood.x);
   who_=who;part_=part;
 `;

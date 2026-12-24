@@ -10,10 +10,11 @@ import { gradual } from '../gradual.js';
 import { clamp, mix, smooth, TAU } from '../random.js';
 import { noCull, shader, uniform } from '../world.js';
 import { omens } from './dream.js';
+import { Floor, PATCHES, sparkFragment, SPARKS, sparkVertex } from './nave-contact.js';
 import { Glass, unpackGlass } from './nave-glass.js';
 import * as G from './nave-glsl.js';
 import { AXIS, BAY, bay, candelabrum, hoop } from './nave-stone.js';
-import { additive, backdrop, scatter, studio } from './stage.js';
+import { additive, backdrop, scatter, stageGLSL, studio } from './stage.js';
 
 const { abs, expm1, floor, max, min, sin } = Math;
 const ease = (k) => k * k * k * (k * (6 * k - 15) + 10);
@@ -92,6 +93,8 @@ export const nave = gradual(function* (models, seed) {
   };
   const glass = new Glass(net, rng, taste);
   yield;
+  const ground = new Floor(models, seed);
+  yield;
 
   const own = {
     fold: uniform(new T.Vector4(0, 8, 0.2, 0)),
@@ -118,6 +121,8 @@ export const nave = gradual(function* (models, seed) {
     fringe: uniform(new T.Vector4()),
     wide: uniform(1),
     trekked: uniform(0),
+    jolts: uniform(ground.jolts),
+    crossed: uniform(ground.crossed),
   };
   Object.assign(u, own);
   yield;
@@ -160,6 +165,13 @@ export const nave = gradual(function* (models, seed) {
   const quad = new T.PlaneGeometry(2, 2),
     flames = add(many(quad, 1), G.flameVertex, G.flameFragment, 8, { ...both, ...additive });
   add(quad, G.haloVertex, G.haloFragment, 6, { ...additive, depthTest: false });
+  const sparks = add(
+    many(quad, PATCHES * SPARKS),
+    sparkVertex(stageGLSL, G.spaceGLSL),
+    sparkFragment,
+    6.5,
+    { ...both, ...additive },
+  );
   const lace = add(many(quad, 3 * BAYS), G.laceVertex, G.laceFragment, 5, { ...both, transparent: true });
   const shafts = add(
     many(new T.PlaneGeometry(1, 1, 1, 1), G.SHEETS * BAYS),
@@ -271,7 +283,7 @@ export const nave = gradual(function* (models, seed) {
     own.ray_.value.copy(glare).multiplyScalar(shine);
     // The petals are drawn only while there are any.
     const wheels = folded ? petals : 1;
-    lava.visible = !folded && s.open > 0.002;
+    lava.visible = sparks.visible = !folded && s.open > 0.002;
     lace.visible = shafts.visible = stands.visible = !folded;
     stone.geometry.instanceCount = 2 * BAYS;
     twins.geometry.instanceCount = 2 * BAYS * (wheels - 1);
@@ -293,8 +305,14 @@ export const nave = gradual(function* (models, seed) {
     );
     wheel.value.set(s.zoom, s.turn, s.swell, 0.85 + 0.3 * s.swell);
     act.waves.forEach((v, i) =>
-      own.shake.value[i].set(v[0] + k * act.pace, v[1] * smooth(-3, 3, v[0]), 0, 0),
+      own.shake.value[i].set(
+        v[0] + k * act.pace,
+        v[1] * smooth(-3, 3, v[0]),
+        30 * act.pace,
+        still ? 1 / 3 : 1,
+      ),
     );
+    ground.step(s.open, u.clock.value);
     own.slant.value.set(s.fall, s.sweep);
     shine = 5.2 * (0.8 + 0.5 * s.swell);
     const ahead = s.ruin - s.trek;
@@ -369,6 +387,7 @@ export const nave = gradual(function* (models, seed) {
     own.grit.value.dispose();
     glass.dispose();
     aside.dispose();
+    ground.dispose();
     dispose?.call(w);
   };
   return w;

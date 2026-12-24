@@ -5,7 +5,7 @@ import { assemble, cut, egg, join, rod, sculpt } from './sculpt.js';
 const { abs, max, min, hypot } = Math;
 
 export const EYE = [0.957, 0.062]; // z, y
-const head = (x, y, z) => {
+export const head = (x, y, z) => {
   x = abs(x);
   // Neck, skull, cheeks, and a snout that ends in a beak.
   let d = rod(x * 0.86, y, z, [0, -0.045, 0.42], [0, 0.0, 0.84], 0.135, 0.098);

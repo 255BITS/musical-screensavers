@@ -36,10 +36,12 @@ const around = (joints, half, first = 0) => {
   return [...down, toe, heel, ...up];
 };
 
-export function gallop(phase) {
+// A rig moves the legs and the trunk in place of the drawn gallop: {legs: two
+// fore and two hind, each four joints down from the root; pitch; bob}.
+export function gallop(phase, rig) {
   const p = TAU * phase;
-  const pitch = 0.075 * Math.sin(p + 0.5),
-    bob = 0.05 * Math.sin(p - 0.9);
+  const pitch = rig ? rig.pitch : 0.075 * Math.sin(p + 0.5),
+    bob = rig ? rig.bob : 0.05 * Math.sin(p - 0.9);
   const fore = (q) => {
     const swing = 0.12 + 0.78 * Math.sin(q),
       fold = Math.max(0, Math.sin(q + 1.25)) ** 1.3;
@@ -56,10 +58,11 @@ export function gallop(phase) {
   };
   const nod = 0.1 * Math.sin(p - 0.5),
     wave = (k) => 0.05 * Math.sin(p - k);
-  const f1 = around(fore(p), [0.12, 0.05, 0.03, 0.026]),
-    f2 = around(fore(p - 0.75), [0.1, 0.05, 0.03, 0.026], 1);
-  const h1 = around(hind(p + 2.75), [0.16, 0.07, 0.034, 0.028]),
-    h2 = around(hind(p + 2.05), [0.14, 0.07, 0.034, 0.028], 1);
+  const legs = rig ? rig.legs : [fore(p), fore(p - 0.75), hind(p + 2.75), hind(p + 2.05)];
+  const f1 = around(legs[0], [0.12, 0.05, 0.03, 0.026]),
+    f2 = around(legs[1], [0.1, 0.05, 0.03, 0.026], 1);
+  const h1 = around(legs[2], [0.16, 0.07, 0.034, 0.028]),
+    h2 = around(legs[3], [0.14, 0.07, 0.034, 0.028], 1);
   const head = [
     [0.31, 0.33],
     [0.4, 0.48],

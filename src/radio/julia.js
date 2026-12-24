@@ -187,6 +187,9 @@ export const julia = gradual(function* (models, seed) {
     drift = 0,
     before = 0,
     birth = 0,
+    bearer = null,
+    borne = 0, // how long since the first of the brood
+    last = 1e9, // and when the pouch closed
     since = 2;
   const lean = () => 0.16 * (rng() - 0.5);
   const shut = (generation) => {
@@ -235,7 +238,7 @@ export const julia = gradual(function* (models, seed) {
     quiet += dt;
     drift += dt;
     const { x: shown, y: age } = omen.value;
-    const rare = shown > 0 && (birth || (since > 2 && age < 0.3));
+    const rare = shown > 0 && (birth === 1 || (since > 2 && age < 0.3));
     // The one it falls towards wakes as it fills the picture.
     if (to.one && going > 0.5) goal[to.one.row] = 1;
     // A few unroll with every beat, once the coil is in sight.
@@ -258,15 +261,22 @@ export const julia = gradual(function* (models, seed) {
       speed[r] += dt * (pull * (goal[r] * (1 - nudge[r]) - open[r]) - 4.6 * speed[r]);
       open[r] = clamp(open[r] + dt * speed[r], 0, 1.03);
     }
-    if (rare || birth > 0) {
+    if (birth) borne += dt;
+    // Those already out swim until the last is past the edge of the picture.
+    if (birth === 2 && 0.52 * (still ? 0.8 : 1) * (borne - last) > Math.log(60)) birth = 0;
+    if (rare || birth === 1) {
       if (!birth && to.view !== 'birth') {
         go(to.one, 'birth', 2.4);
         front[0] = front[1] = 99;
         birth = 1;
+        bearer = to.one;
+        borne = age;
+        last = 1e9;
         since = 0;
       }
       if (birth === 1 && !rare) {
-        birth = 0;
+        birth = 2;
+        last = borne;
         go(to.one, 'whole', 3);
         held = 2;
       }
@@ -350,14 +360,13 @@ export const julia = gradual(function* (models, seed) {
   const files = 420,
     twist = TAU / Math.log(1 / shrink);
   const brood = (one, eye) => {
-    const age = omen.value.y;
-    if (age < 0) return;
+    const age = borne;
     const at = compose(eye, one.place);
     const i = (one.row * cols + 42) * 4;
     const [px, py] = apply(at, data[i] - 0.05, data[i + 1]);
     for (let j = 0; j < files; j++) {
       const t = age - 1.1 - 0.031 * j;
-      if (t <= 0) break;
+      if (t <= 0 || 1.1 + 0.031 * j > last) break;
       const r = 0.05 * Math.exp(0.52 * t * (still ? 0.8 : 1));
       if (r > 3) continue;
       const out = smooth(0.05, 0.5, r),
@@ -411,9 +420,11 @@ export const julia = gradual(function* (models, seed) {
       eye,
     );
     for (const level of levels) level.clear();
-    const age = omen.value.y;
     const swell = birth
-      ? smooth(0, 1, age / 1.2) * (1 - 0.8 * smooth(4, 9, age)) * (1 + 0.12 * Math.sin(9 * t))
+      ? smooth(0, 1, borne / 1.2) *
+        (1 - 0.8 * smooth(4, 9, borne)) *
+        (1 - smooth(last, last + 2, borne)) *
+        (1 + 0.12 * Math.sin(9 * t))
       : 0;
     // The one in the picture sits on this side of the branch that it holds.
     let z = 0;
@@ -433,11 +444,11 @@ export const julia = gradual(function* (models, seed) {
         0,
         line[i + 1]?.k ?? -1,
         lit,
-        one === to.one ? 0.85 * swell : 0,
+        one === bearer ? 0.85 * swell : 0,
         one.z - level,
       );
     });
-    if (birth) brood(to.one, eye);
+    if (birth) brood(bearer, eye);
     for (const level of levels) level.send();
     // Let go of ancestors that are out of reach.
     if (line.length > soloists) {

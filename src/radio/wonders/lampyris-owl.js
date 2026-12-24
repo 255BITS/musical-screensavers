@@ -171,11 +171,6 @@ export class Owl {
   get near() {
     return this.since < 2.8 || (this.free && this.w.foresight.until < 7.5);
   }
-  // The others give it the stage, until its light has run as far as they are.
-  hides(x, z) {
-    const { since, waits } = this;
-    return waits || since < Math.hypot(x - this.x, z - this.z) / 17;
-  }
   // free: nobody else is on the stage. True on the stroke.
   step(dt, free) {
     const { now, still } = this,
@@ -194,7 +189,6 @@ export class Owl {
     const { since } = this,
       wait = free && since > 2.6 ? clamp(1 - f.until / 6) : 0,
       awake = since < 2.6;
-    this.waits = wait > 0;
     // Known before: the same owl, and it has grown.
     if (now[0] < 0.02 && wait) now[5] = 1 + 0.13 * Math.min(3, f.times);
     const to = (i, goal, rate) => (now[i] = mix(now[i], goal, -Math.expm1(-dt * rate)));

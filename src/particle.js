@@ -1,6 +1,8 @@
 import { groupDecoder, unpackModel } from './weights.js';
 import { painters } from './radio/catalog.js';
+import { Patterns } from './patterns.js';
 import { ParticleGAN } from './transport/network.js';
+import { gaitModels } from './radio/gaits.js';
 
 export { ParticleGAN };
 
@@ -23,9 +25,9 @@ function defer(object, name, load) {
 }
 
 // `skins` are networks that paint pictures (training/dark), each in a format of its own.
-export function infer(models, skins = {}) {
+export function infer(models, skins = {}, gaits = {}) {
   const nets = {};
-  const result = { nets, skins: {} };
+  const result = { nets, skins: {}, gaits: gaitModels(gaits) };
   for (const key of Object.keys(skins)) defer(result.skins, key, () => unpackModel(skins[key]));
   const decode = groupDecoder(models);
   for (const key of Object.keys(models)) {
@@ -35,6 +37,8 @@ export function infer(models, skins = {}) {
       // PGNA, see radio/wonders/reliquary-net.js.
       if (painters.includes(key)) return bytes;
       if (bytes[3] === 65) return { bytes };
+      // PGN6: patterns measured on real data, weighed by the network.
+      if (bytes[3] === 54) return new Patterns(bytes);
       const net = new ParticleGAN(bytes);
       // Directors match incoming sound to rows of a learned joint law.
       if (!net.conditions && net.outputs === 12 && key !== 'flight' && key !== 'cadence')

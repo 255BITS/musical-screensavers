@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gradual } from '../../gradual.js';
-import { clamp, mix, smooth } from '../../random.js';
+import { clamp, mix, random, smooth } from '../../random.js';
 import { noCull, uniform } from '../../world.js';
 import { backdrop, batch, scatter, stageGLSL, studio } from '../stage.js';
 import { omens } from '../dream.js';
@@ -20,6 +20,7 @@ import {
   settle,
 } from './freighter-glsl.js';
 import { stage } from './freighter-voyage.js';
+import { strikes } from './freighter-strikes.js';
 
 // A worn cargo ship on a long haul: past a giant against the sun, through the stones of
 // its ring, low over a moon of dust, and into a nebula that begins to look back.
@@ -69,6 +70,7 @@ export const freighter = gradual(function* (models, seed) {
   const shape = yield* hull(seed & 1023);
   yield;
   const net = dreams(w);
+  yield* net.ready();
   yield;
   // The ship from the side, once: how much of it is in a place, and how the light falls on it.
   // Its small copies are the same ship out of focus.
@@ -118,6 +120,7 @@ export const freighter = gradual(function* (models, seed) {
     lampOn: uniform(new Float32Array(lamps.length)),
     ghost: uniform(likeness.texture),
     ghostHome: uniform(new T.Matrix4()),
+    unravel: uniform(0),
     thought: uniform(new T.Vector4(0, 0, 0, -99)),
     thoughtLook: uniform(new T.Vector4(0, 9, 5, 45)),
     thoughtLit: uniform(0),
@@ -135,6 +138,37 @@ export const freighter = gradual(function* (models, seed) {
     order: 1,
   });
   yield* stones(w);
+  // Where a place of the ship will stand on the screen at a voyage second still to come.
+  const later = {},
+    spare = w.camera.clone(),
+    mark = new T.Vector3(),
+    lean = new T.Euler(),
+    held = new T.Matrix4();
+  const seenAt = (voyage, place, out) => {
+    const then = stage(voyage, later),
+      a = (then.turn * PI) / 180,
+      e = (then.high * PI) / 180,
+      half = then.far * Math.tan((then.lens * PI) / 360);
+    held.makeRotationFromEuler(lean.set((then.roll * PI) / 180, 0, (then.nose * PI) / 180));
+    spare.position.set(cos(e) * cos(a), sin(e), cos(e) * sin(a)).multiplyScalar(then.far);
+    mark.set(then.along, 0, 0).applyMatrix4(held);
+    spare.position.add(mark);
+    spare.position.y = Math.max(spare.position.y, 2.8 - then.moon);
+    // To the right of the picture, and up it.
+    const rx = sin(a),
+      rz = -cos(a);
+    out.set(cos(a) * sin(e), -cos(e), sin(a) * sin(e));
+    mark.addScaledVector(out, then.up * half);
+    mark.x -= rx * then.left * half * 1.78;
+    mark.z -= rz * then.left * half * 1.78;
+    spare.fov = then.lens;
+    spare.aspect = w.camera.aspect;
+    spare.updateProjectionMatrix();
+    spare.lookAt(mark);
+    spare.updateMatrixWorld();
+    return out.copy(place).applyMatrix4(held).project(spare);
+  };
+  const blows = yield* strikes(w, models, seed, shape, yield* rock(random(seed ^ 0x570e), 5), seenAt);
   ground(w);
   flames(w);
   sparks(w);
@@ -242,6 +276,7 @@ export const freighter = gradual(function* (models, seed) {
   };
   w.dispose = () => {
     net.dispose();
+    blows.dispose();
     shades.dispose();
     for (const f of fogs) f.dispose();
     likeness.dispose();
@@ -308,7 +343,10 @@ export const freighter = gradual(function* (models, seed) {
     angles = new T.Euler(),
     one = new T.Vector3(1, 1, 1),
     spot = new T.Vector3();
-  const ghostAt = new T.Matrix4();
+  const ghostAt = new T.Matrix4(),
+    course = new T.Matrix4();
+  w.simulations.push((dt, air, t) => blows.step(t + dt, time, w.foresight.calm));
+
   w.updates.push((t, fraction) => {
     const v = w.movement.pose;
     stage(last + (time - last) * fraction, at);
@@ -319,11 +357,17 @@ export const freighter = gradual(function* (models, seed) {
       0.03 * sin(0.17 * t),
       (at.nose * PI) / 180 + 0.012 * sin(0.43 * t),
     );
-    u.ship.value.compose(spot.set(0, 0, 0), turn.setFromEuler(angles), one);
+    // The camera holds its course: a blow moves the ship in the picture, not the picture.
+    course.makeRotationFromEuler(angles);
+    blows.shake(t, spot, angles);
+    u.ship.value.compose(spot, turn.setFromEuler(angles), one);
     u.course.value.set(gas, at.stones, at.moon, at.ring);
     u.trip.value.w = Math.max(at.ghost, 0) * smooth(0.5, 0.9, gas);
-    u.burn.value.set(drawn, drawn * drawn * 0.6 + drawn * 0.5, 0.5 * drawn, t);
-    lit.forEach((x, i) => (u.lampOn.value[i] = x));
+    u.unravel.value = at.unravel;
+    const hurt = blows.falter(t),
+      fired = drawn * (1 - 0.7 * hurt);
+    u.burn.value.set(fired, fired * fired * 0.6 + fired * 0.5, 0.5 * fired, t);
+    lit.forEach((x, i) => (u.lampOn.value[i] = x * (1 - hurt * (0.55 + 0.4 * sin(19 * t + 2.3 * i)))));
     u.early.value = Math.max(smooth(14, 7, at.t), 0.65 * smooth(58, 67, at.t), smooth(80, 88, at.t));
     u.whirl.value = 3.4 * omen.value.x;
     u.fleet.value = omen.value.x;
@@ -361,7 +405,7 @@ export const freighter = gradual(function* (models, seed) {
       e = (at.high * PI) / 180 + 0.02 * v[5],
       far = at.far * (1 + 0.05 * v[6]);
     eye.set(cos(e) * cos(a), sin(e), cos(e) * sin(a)).multiplyScalar(far);
-    aim.set(at.along, 0, 0).applyMatrix4(u.ship.value);
+    aim.set(at.along, 0, 0).applyMatrix4(course);
     right.set(-sin(a), 0, cos(a)).negate();
     up.crossVectors(right, spot.copy(eye).normalize()).negate();
     eye.add(aim);
@@ -371,6 +415,7 @@ export const freighter = gradual(function* (models, seed) {
     aim.addScaledVector(right, -at.left * half * 1.78).addScaledVector(up, -at.up * half);
     w.camera.up.set(0.05 * sin(0.07 * t), 1, 0).normalize();
     w.view(eye.toArray(), aim.toArray(), at.lens, 1.4);
+    blows.show(t);
   });
 
   w.hero = () => ({ at: [0, 0, 0], radius: 3.2 });
@@ -400,21 +445,28 @@ function* stones(w) {
       vec3 c=vec3(k,k2-.5,fract(k*77.7+k3))*span;
       c.x=mod(c.x-trip.y*(.86+.28*k2),span.x)-span.x*.5;
       c.z-=span.z*.62;
-      c.y=c.y*(.3+big)-course.w;
+      // The whole stream lies far off, on the side where the ring is, until the ship
+      // comes near it, and draws off again as she leaves: no stone swells or shrinks.
+      c.y=c.y*(.3+big)-course.w-130.*pow(1.-course.y,9.)*(course.w<0.?-1.:1.);
       // The ring is a plane of its own and lies askew.
       c.y-=(c.x*axis.x+c.z*axis.z)/axis.y;
-      // Nothing hits the ship: it is thrown aside in time.
-      float near=length(c.yz),want=2.7+1.6*big;
-      float along=smoothstep(13.,5.,abs(c.x));
-      if(near<want)c.yz*=mix(1.,want/max(.1,near),along);
+      // The big ones are turned aside, gently and from far off; see freighter-strikes
+      // for the small ones that are not.
+      float near=length(c.yz),want=(2.7+1.6*big)*smoothstep(30.,5.,abs(c.x));
+      float wide_=sqrt(sqrt(near*near*near*near+want*want*want*want));
+      c.yz*=wide_/max(.1,near);
+      // One that would run into the lens goes by it. Only those next to it give way:
+      // the rest of the field takes no notice of where we look from.
+      vec3 off=c-cameraPosition;
+      float clear_=length(off),room=1.+1.8*big;
+      c=cameraPosition+off*sqrt(sqrt(clear_*clear_*clear_*clear_+room*room*room*room))/max(.1,clear_);
       vec3 q=position;
       float a=(.05+.16*(1.-min(1.,big)))*(k-.5)*4.*swift+tau*k2;
       mat2 r1=turn(a),r2=turn(a*.7+k3*6.);
       q.xy=r1*q.xy;q.yz=r2*q.yz;
       nn=normal;nn.xy=r1*nn.xy;nn.yz=r2*nn.yz;
-      // They come out of the distance as they get larger, and none hides the ship for long.
-      float grown=big*smoothstep(span.x*.5,span.x*.36,abs(c.x))*smoothstep(2.,13.,length(c-cameraPosition)-big)*smoothstep(0.,.4,course.y);
-      grown*=mix(1.,.3,smoothstep(1.,6.,dot(c,normalize(cameraPosition)))*smoothstep(9.,3.,length(c-cameraPosition*dot(c,cameraPosition)/dot(cameraPosition,cameraPosition))));
+      // They come out of the far distance as they get larger.
+      float grown=big*smoothstep(span.x*.5,span.x*.36,abs(c.x));
       p=c+q*grown;
       skin=position*(1.+big*.4)+k*50.;
       paint=vec3(k,k2,big);
@@ -436,7 +488,8 @@ function* stones(w) {
         float front=dot(n,sun),edge=pow(1.-sat(dot(n,v)),4.);
         vec3 sum=c*sunLight*2.*smoothstep(0.,.7,front);
         // Ice lets the light in at the edges when the sun is behind it.
-        sum+=mix(dye[0],vec3(1.,.8,.6),.5)*sunLight*edge*edge*pow(sat(dot(-v,sun)),6.)*(.05+1.2*pale);
+        // Only here and there, or a rock against the light looks like a bubble.
+        sum+=mix(dye[0],vec3(1.,.8,.6),.5)*sunLight*edge*edge*pow(sat(dot(-v,sun)),6.)*(.02+.55*pale)*smoothstep(.45,.75,noise(skin.xy*3.7+skin.z));
         sum+=c*(giantLight*(.5+.5*dot(n,giantWay))+floorLight*.6*sq(.5-.5*n.y));
         float r2=dot(at,at);
         vec3 home=-at/sqrt(r2),aft=vec3(-7.,0.,0.)-at;

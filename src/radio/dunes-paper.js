@@ -26,13 +26,13 @@ function silhouette(c, step, rear, rider) {
   };
   c.lineCap = c.lineJoin = 'round';
   for (const side of [0, PI])
-    leg(-25, 0.36 * sin(step + side) * (1 - 0.6 * rear), 0.3 * Math.max(0, cos(step + side)));
+    leg(-25, -0.36 * sin(step + side) * (1 - 0.6 * rear), -0.3 * Math.max(0, cos(step + side)));
   c.save();
   c.translate(-25, -58);
   c.rotate(-1.02 * rear);
   c.translate(25, 58);
   for (const side of [0.5, PI + 0.5]) {
-    const swing = 0.36 * sin(step + side) * (1 - rear) - rear * (0.95 + 0.5 * sin(2 * step + side));
+    const swing = -0.36 * sin(step + side) * (1 - rear) - rear * (0.95 + 0.5 * sin(2 * step + side));
     leg(23, swing, 0.35 * Math.max(0, cos(step + side)) + 0.6 * rear);
   }
   c.beginPath();
@@ -126,7 +126,8 @@ export function train(c, { w, h, t, clock, side, night, dusk, punch }) {
       alive = smooth(4, 5.2, now) * (1 - smooth(24, 25.2, now)),
       fly = smooth(13, 17, now) * (1 - smooth(21, 24, now)),
       dance = alive * (1 - fly),
-      step = 3.1 * t + 2.1 * i;
+      // By the ground covered, so that a planted foot stays where it is.
+      step = far / (13 * size) + 2.1 * i;
     // Its shadow lies toward us, and stands upright once we are above.
     c.save();
     c.translate(x, foot);

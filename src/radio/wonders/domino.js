@@ -7,8 +7,10 @@ import { Beats, WIDE, extra, fall, fallen, plan } from './domino-fall.js';
 import { COLS, ROWS, painting, titles } from './domino-pictures.js';
 import { dominoStage, solid, stone } from './domino-stage.js';
 import { buildProps, layRun, props, runUp, slam, solveRun } from './domino-run.js';
+import { dustUp } from './domino-dust.js';
 import { Hunt } from './domino-tiger.js';
 import { shots } from './domino-camera.js';
+import { Strike } from './domino-contact.js';
 import { horizon } from '../foresight.js';
 import { finish, gradual } from '../../gradual.js';
 
@@ -53,7 +55,14 @@ export const domino = gradual(function* (models, seed) {
   // The tiger waits while the tower does, and until its picture was seen.
   let game;
   const ready = () => !game?.wait && !game?.now?.burst;
-  const omen = omens(w, { rest: 46, first: 26, rise: 1.3, hold: 13, fall: 2.2, ready });
+  const omen = omens(w, {
+    rest: 46,
+    first: 26,
+    rise: 1.3,
+    hold: 13,
+    fall: 2.2,
+    ready,
+  });
   const trait = Array.from(w.sample(2)),
     brush = Array.from(w.sample(1));
 
@@ -79,7 +88,9 @@ export const domino = gradual(function* (models, seed) {
   run.forEach((d, i) => {
     const k = 4 * (fall.field + i);
     seats.image.data.set([d.x, d.y, d.z, d.turn], k);
-    kinds.image.data.set([d.size, d.tall, d.deep, d.wide], k);
+    // The great tower is broad from the start: it is never out of the picture,
+    // so it cannot change its width unseen.
+    kinds.image.data.set([d.size, d.tall, d.deep, d.tower ? 1.8 : d.wide], k);
     poses.image.data[k + 3] = 1;
     // The colors of the visit run along the line, the two giants are ebony.
     const p = 5 * d.u + 0.4 * brush[3],
@@ -108,10 +119,14 @@ export const domino = gradual(function* (models, seed) {
     swing: uniform(0),
     veil: uniform(0),
     pivot: uniform(new T.Vector4(hand * props.metronome[0], 5, 0, 0)),
+    // How the things on the table answer the blow: cup, metronome, keys, age.
+    jolt: uniform(new T.Vector4(0, 0, 0, 99)),
+    feet: uniform(new T.Vector4(hand * props.cup[0], hand * props.metronome[0], 0, props.cup[1])),
   });
   const { dispose } = w;
   w.dispose = () => {
     for (const map of [seats, kinds, poses, front, rear]) map.dispose();
+    strike.touch.dispose();
     dispose?.call(w);
   };
   const size = [fall.wide, fall.tall, fall.deep];
@@ -151,7 +166,20 @@ export const domino = gradual(function* (models, seed) {
   };
   yield;
   const maps = { poses, kinds, front, rear };
-  game = new Game({ w, run, hand, trait, paint, picture, ...maps, omen, still, seed });
+  const strike = new Strike({ models, seed, run, still });
+  game = new Game({
+    w,
+    run,
+    hand,
+    trait,
+    paint,
+    picture,
+    ...maps,
+    omen,
+    still,
+    seed,
+    strike,
+  });
   for (const [n, name] of ['unroll', 'home'].entries()) {
     yield* paint(n);
     game.dress(game.planned(name), picture(n));
@@ -173,6 +201,18 @@ export const domino = gradual(function* (models, seed) {
     shot.half = half;
   });
   air(w, stage, hand);
+  dustUp(
+    w,
+    stage,
+    run.find((d) => d.tower),
+  );
+  // The blow shakes the lamp too, and every shadow on the table trembles.
+  const lamp = keyTo.clone();
+  w.updates.push(() => {
+    const age = u.jolt.value.w;
+    const shake = age < 1 && !still ? 0.014 * Math.exp(-5 * age) * Math.sin(34 * age) : 0;
+    keyTo.set(lamp.x + 0.6 * shake, lamp.y, lamp.z + shake).normalize();
+  });
   return w;
 });
 
@@ -189,6 +229,7 @@ class Game {
     this.runBeat = -1;
     this.ripple = 0;
     this.slammed = 99;
+    this.hit = 99; // Seconds since the tower really struck.
     this.hunt = null;
     this.plans = new Map();
     this.wait = null; // How the field gets ready for a great moment
@@ -201,7 +242,11 @@ class Game {
     if (!this.plans.has(name))
       this.plans.set(
         name,
-        plan(name, { hand: this.hand, phase: 3 * this.trait[3], at: [7.5 * this.hand, -ROWS / 2] }),
+        plan(name, {
+          hand: this.hand,
+          phase: 3 * this.trait[3],
+          at: [7.5 * this.hand, -ROWS / 2],
+        }),
       );
     return this.plans.get(name);
   }
@@ -220,6 +265,7 @@ class Game {
     this.paint(this.shown + 1).next();
     const b = beats.now;
     this.slammed += dt;
+    this.hit += dt;
     if (omen.value.x > 0 && !this.hunt) this.hunt = new Hunt(this, b);
     this.foresee(dt, b);
     if (this.hunt) {
@@ -241,6 +287,7 @@ class Game {
     veil.value += clamp((this.wait ? 1 : 0) - veil.value, -1.2 * dt, 2.5 * dt);
     this.pulse(dt, air);
     this.rest(dt, b);
+    this.strike.shake(this.hit, this.w.uniforms.jolt.value);
     this.write();
   }
   advance() {
@@ -252,9 +299,11 @@ class Game {
     this.next = Math.ceil(this.from + now.beats * length - 0.01);
     this.beatsOf = now.beats * length;
     if (now.act === 'fall') this.plan = this.planned(now.plan);
+    // The blow lands when the line has reached the tower (rest). A line that is
+    // still lying cannot strike.
     if (now.plan === 'impact') {
       this.slammed = 0;
-      this.knock(7.5 * this.hand, -ROWS / 2, 2.4);
+      this.blow = !this.fallen;
     }
     // The field stands: choose what its hidden side will show next.
     const coming = script[(this.index + 1) % script.length];
@@ -265,12 +314,12 @@ class Game {
   // A great moment is coming. The field gets up and waits for the tower to
   // fall on it. That takes a while, so what is seen too late is left alone.
   foresee(dt, b) {
-    const { until, struck, theme, times } = this.w.foresight;
+    const { until, struck, theme } = this.w.foresight;
     const hit = struck !== this.hits;
     this.hits = struck;
     if (this.hunt) this.wait = null;
     else if (hit && this.wait) this.release(b);
-    else if (!this.wait && until < horizon && until > 2.2) this.brace(until, theme, times);
+    else if (!this.wait && until < horizon && until > 2.2) this.brace(until, theme);
     if (!this.wait) return;
     // A promise that is taken back runs the same way back.
     const { wait } = this;
@@ -281,13 +330,12 @@ class Game {
     this.next = b;
     this.wait = null;
   }
-  brace(until, theme, times) {
+  brace(until, theme) {
     const { themes } = this;
     // The same passage shows the same picture.
     const n = themes.get(theme) ?? ++this.shown;
     if (theme) themes.set(theme, n);
-    const grown = 1 + 0.4 * Math.min(2, times);
-    this.wait = { start: until, left: until, n, age: 0, from: this.runBeat, grown };
+    this.wait = { start: until, left: until, n, age: 0, from: this.runBeat };
   }
   release(b) {
     this.index = 6;
@@ -362,33 +410,49 @@ class Game {
     const before = this.runBeat,
       { wait } = this;
     this.bold += clamp((wait ? 1.7 : 1) - bold, -1.2 * dt, 1.2 * dt);
-    if (wait) {
-      this.runBeat = runUp((wait.left * horizon) / wait.start, wait.from);
-      this.grow(wait.grown);
-    } else if (this.now?.act === 'run' && !this.hunt) this.runBeat = b - this.from;
-    else if (this.runBeat > 0) {
-      const since = b - this.from;
-      // The tower comes to rest; much later the line gets up again unseen.
-      if (this.now?.plan === 'impact' && since < 7) this.runBeat = slam + 0.01;
-      else this.runBeat = Math.max(-1, Math.min(slam, this.runBeat) - 0.24);
-    }
-    if (before !== this.runBeat || bold !== this.bold) solveRun(run, this.runBeat, this.bold);
+    if (wait) this.blow = false;
+    if (this.fallen) {
+      // It lies where it fell. It is stood up again only while the camera is
+      // on the picture and none of it is in sight (domino-camera.js, 'over').
+      if (this.strike.away(this) && this.strike.hidden(this.w.camera)) {
+        this.fallen = false;
+        this.runBeat = -1;
+        solveRun(run, -1);
+        if (wait) wait.from = -1;
+        else if (this.now?.act === 'run') this.from = b;
+      }
+    } else if (this.blow) {
+      this.runBeat = this.chase(slam, dt);
+      if (this.runBeat >= slam) this.fell();
+    } else if (wait) this.runBeat = this.chase(runUp((wait.left * horizon) / wait.start, wait.from), dt);
+    else if (this.now?.act === 'run' && !this.hunt) this.runBeat = b - this.from;
+    // A run that was broken off goes back as it came.
+    else if (this.runBeat > 0) this.runBeat = Math.max(-1, Math.min(slam, this.runBeat) - 0.24);
+    if (!this.fallen && (before !== this.runBeat || bold !== this.bold))
+      solveRun(run, this.runBeat, this.bold);
     const keys = this.w.uniforms.keys.value;
     keys.fill(0);
-    const running = this.now?.act === 'run' || wait;
+    const running = !this.fallen && (this.now?.act === 'run' || wait);
     for (const d of run) {
       const t = this.runBeat - d.when;
       d.struck = t > 0 && running ? Math.exp(-1.7 * t) / (d.size * d.tall) : 0;
       if (d.key && t > 0) keys[d.key - 1] = Math.max(keys[d.key - 1], Math.exp(-0.55 * t));
     }
   }
-  // Every time a passage comes back its tower is broader.
-  grow(wide) {
-    const k = 4 * (fall.field + this.run.findIndex((d) => d.tower)) + 3,
-      { data } = this.kinds.image;
-    if (Math.abs(data[k] - wide) < 0.002) return;
-    data[k] = mix(data[k], wide, 0.08);
-    this.kinds.needsUpdate = true;
+  // The fall travels down the line, however late it was set off: quickly while
+  // it is far off, so that each can be seen going near the tower, whose own
+  // last beats take their time.
+  chase(goal, dt) {
+    const t = this.runBeat;
+    return Math.min(goal, t + dt * (t < 22 ? 30 : t < 32 ? 9 : 6));
+  }
+  fell() {
+    this.blow = false;
+    this.fallen = true;
+    this.slammed = 0;
+    this.hit = 0;
+    this.knock(7.5 * this.hand, -ROWS / 2, 2.4);
+    solveRun(this.run, slam, this.bold);
   }
   write() {
     const { data } = this.poses.image;
@@ -400,7 +464,7 @@ class Game {
     this.run.forEach((d, i) => {
       const k = 4 * (fall.field + i);
       data[k] = data[k + 1];
-      data[k + 1] = d.angle;
+      data[k + 1] = d.angle - this.strike.rattle(d, this.hit);
       data[k + 2] = d.struck;
     });
     this.poses.needsUpdate = true;
@@ -412,7 +476,11 @@ class Game {
     for (const d of run) if (d.when <= this.runBeat && d.when >= from.when) from = d;
     const to = run[from.next] ?? from;
     const u = clamp((this.runBeat - from.when) / Math.max(0.01, to.when - from.when));
-    return { x: mix(from.x, to.x, u), y: mix(from.y, to.y, u), z: mix(from.z, to.z, u) };
+    return {
+      x: mix(from.x, to.x, u),
+      y: mix(from.y, to.y, u),
+      z: mix(from.z, to.z, u),
+    };
   }
 }
 

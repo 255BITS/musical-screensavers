@@ -1,3 +1,4 @@
+import { BEATS_GLSL, beatRows } from './fliers-gl.js';
 import * as T from 'three';
 import { uniform, color } from '../world.js';
 import { clamp, mix, smooth, wrap } from '../random.js';
@@ -46,6 +47,7 @@ export function comb(models, seed) {
   const u = w.uniforms,
     d = w.design;
   recording(w);
+  beatRows(w, ['dove'], seed);
   const four = () => uniform(new T.Vector4());
   const hour = Math.floor(3 * wrap(0.35 * d[6] + w.rng(), 1)),
     skies = hours.map((set) => set.map((c) => color(c)));
@@ -63,6 +65,8 @@ export function comb(models, seed) {
     dusk: uniform(skies[hour]),
     style: uniform(Math.floor(3 * wrap(0.35 * d[2] + w.rng(), 1))),
     lee: uniform(1),
+    // The clock of the little ones' rise: it stands while the sea does not.
+    littles: uniform(0),
   });
   const play = new Play(w, still);
 
@@ -146,12 +150,20 @@ export function comb(models, seed) {
           bloom+=spectral(.5-.5*o)*bell(1.4*o)*smoothstep(1.,.75,q)*boom.w*.2*(1.-sat(3.*foretold.y));
         }
       }
+      // Seconds since the arms began to leave.
+      float leaving=max(0.,(wind.z-.5)/8.-2.7),gone=smoothstep(0.,2.3,leaving);
       if(boom.x>0.){
         float wide=tau/boom.y,b=mod(a+.5*lee+.012*wind.z,wide)-.5*wide;
         float x=.5+b/(.66*wide);
         // The arms leap out with the blow and then creep on.
         float front=wind.z+6.*(1.-exp(-3.*(wind.z-1.)));
-        float out_=smoothstep(front,front-1.8,r)*smoothstep(.7,1.9,r);
+        // Then each arm's tail runs out after its front, every one at its own
+        // pace, long and soft and drawn into streaks that go with it.
+        float own=floor((a+.5*lee+.012*wind.z)/wide);
+        float tail=leaving*(1.3+1.05*leaving)*(.8+.4*fract(own*.618+.3));
+        float streak=noise(vec2(a*34.,(r-2.6*tail)*.5))+.5*noise(vec2(a*90.,(r-3.4*tail)*.8));
+        float long_=1.2+3.4*sat(leaving);
+        float out_=smoothstep(front,front-1.8,r)*smoothstep(.7+tail,.7+tail+long_,r+long_*.55*(streak-.75)*sat(2.*leaving));
         bloom+=spectral(x)*smoothstep(-.02,.14,x)*smoothstep(1.02,.86,x)*out_*exp(-.1*r)*boom.x*.66
           *(.82+.18*noise(vec2(a*40.,r-4.*swift)));
         // Every return of the passage sends one more ring after them.
@@ -161,7 +173,7 @@ export function comb(models, seed) {
         }
       }
       // The first fan goes in while they are out.
-      if(boom.x>0.)c*=1.-.8*boom.x;
+      if(boom.x>0.)c*=1.-.8*boom.x*(1.-gone);
       gl_FragColor=vec4((bloom+c+vec3(1.,.96,.88)*beam*ray.y*(wind.x>0.?1.+.5*wind.x:1.))*(1.-.6*ray.w)*smoothstep(.002,-.002,q.y-lineAt(q.x)),1.);
     `,
     },
@@ -363,6 +375,7 @@ export function comb(models, seed) {
       v = w.movement.pose,
       k = still ? 0.3 : 1;
     const { struck, near, line, horizon, sky, out } = play;
+    u.littles.value = play.littles;
     // Another evening every time.
     u.dusk.value = skies[(hour + play.omen.value.z) % 3];
     const calm = 1 - sky;
@@ -396,7 +409,8 @@ export function comb(models, seed) {
     u.surf.value.set(line, horizon, sky, lit * smooth(0.2, 3, struck));
     const { wind, size, arms, rings, age } = play.tide;
     // A silence on its heels must not take the payoff back.
-    const boom = age < 6 ? smooth(0, 0.8, age) * (1 - smooth(2.8, 5, age)) * play.tide.power * (1 - play.tide.coming) : 0;
+    // The arms go out of the picture, their trailing end last; only then off.
+    const boom = age < 6 ? smooth(0, 0.8, age) * (1 - smooth(5, 5.6, age)) * play.tide.power * (1 - play.tide.coming) : 0;
     u.wind.value.set(wind * size, boom, 8 * age + 0.5, play.tide.near);
     u.boom.value.set(boom * size, arms, rings, play.tide.coming * size);
     for (const o of [silk, cars]) o.visible = line < 1.25;
@@ -433,6 +447,7 @@ class Play {
     this.near = this.sky = this.out = 0;
     this.line = this.horizon = 1.5;
     this.still = still;
+    this.littles = 0;
     this.omen = omens(w, {
       rest: 34,
       first: 27,
@@ -487,6 +502,7 @@ class Play {
     } else plan.seen = 0; // withdrawn: nothing is owed to it
   }
   step(dt) {
+    if (this.line >= 1.5) this.littles += dt;
     this.draw(dt);
     const beat = this.air.beats !== this.beats;
     this.beats = this.air.beats;
@@ -548,33 +564,53 @@ function shoal(w) {
     off+=.12*sin(vec3(1.1,1.4,.9)*swift+id);
     p=c0+off*(1.+.7*surf.z);
     if(wind.x>0.||foretold.y>0.)p+=(heroAt.xyz-p)*(.5*wind.x-.25*foretold.y)*(1.-surf.z);
+    // The school parts round the great one, as jelly and as balloon.
+    // Room is made as we see it, so that those in front flow round its outline.
+    float deep=(8.45-p.z)/(8.45-heroAt.z),room=1.45*heroAt.w;
+    vec3 from_=vec3(p.xy/deep-heroAt.xy-vec2(0.,.4*heroAt.w),(p.z-heroAt.z)*(p.z>heroAt.z?.12:1.));
+    float near_=length(from_);
+    if(near_<2.*room)p+=normalize(from_+vec3(0.,0.,.12*room))*(room+near_*near_/(4.*room)-near_)*vec3(deep,deep,1.);
+    // Only those that will be gulls leave the water. The others stay under the
+    // line, and go down with it.
+    if(dice.y<=.72){
+      see(p);
+      float cap=lineAt(scr.x)-.07-.3*dice.z,low=.5*(scr.y+cap-sqrt(sq(scr.y-cap)+.006));
+      p.y+=(low-scr.y)*scr.z/projectionMatrix[1][1];
+    }
     vec3 way=c1-c0;
     float long_=length(way);
     vec2 ahead=normalize(way.xy+vec2(1e-3,.04*sin(2.*swift+id)));
     see(p);
     float bird=smoothstep(-.03,.05,scr.y-lineAt(scr.x));
-    float big=(.17+.1*dice.w)*mix(1.,1.45,bird)*mix(1.,step(.72,dice.y),bird);
+    // A gull beats as a recorded dove does, slower, and sets its wings between
+    // whiles. The body rises and sinks with the stroke.
+    float glide=smoothstep(.45,.8,sin(.9*swift+id*1.7));
+    vec3 beat_=beatOf(0,(.95+.45*dice.z)*swift+fract(id*.618));
+    vec2 stroke=mix(beat_.xy,vec2(.12),glide);
+    float big=(.17+.1*dice.w)*mix(1.,1.45,bird);
     // Seen end on it is short.
     float narrow=mix(.45,1.,length(way.xy)/long_);
     vec2 q=vec2(st.x*2.-1.,st.y*2.-1.);
     float wag=(1.-bird)*.16*sq(st.x-1.)*sin(9.*swift+id*3.);
     paint=vec3(q,.0);
     q=vec2(q.x*narrow,q.y*mix(.42,.8,bird)+wag);
+    q.y+=bird*.14*beat_.z*(1.-glide);
     vec2 up_=vec2(-ahead.y,ahead.x)*(ahead.x<0.?-1.:1.);
     p.xy+=big*(q.x*ahead+q.y*up_);
     vec2 seen=p.xy*8.45/(8.45-p.z)-heroAt.xy;
     float lane;
     caught=splitAt(seen,lane)*smoothstep(1.4,2.2,length(seen))*exp(-.05*length(seen));
     paint.z=bird;
-    kind=vec2(id,sin((6.+3.*dice.z)*swift+id*2.4));
+    kind=vec2(id,stroke.x);
+    lag=stroke.y;
     // They keep out of our face.
     alpha=smoothstep(2.4,3.4,p.z>0.?8.45-p.z:9.)*smoothstep(3.,6.5,ray.z);
   `,
     {
       order: 0,
-      code: animal + road,
+      code: animal + road + BEATS_GLSL + 'varying float lag;',
       material: glass,
-      fragmentCode: seen,
+      fragmentCode: seen + 'varying float lag;',
       fragment: /* glsl */ `
       vec2 q=paint.xy;
       float px=1.5*fwidth(q.x);
@@ -603,8 +639,8 @@ function shoal(w) {
         float body=smoothstep(px,-px,abs(q.y+.05+.05*x)-.1*sqrt(sat((x+.6)*(.8-x)*1.9)))*smoothstep(-.62,-.5,x)*step(x,.8);
         float span=0.,shade=0.;
         for(int k=0;k<2;k++){
-          float far=float(k),lift=.8*flap+.2-.12*far;
-          vec2 a=vec2(.16-.1*far,.0),b=a+vec2(.1-.05*far,.36*lift),e=b+vec2(-.52-.08*far,.34*lift-.1*(1.-flap));
+          float far=float(k),lift=.7*flap+.2-.12*far,tip=.7*lag+.2-.12*far;
+          vec2 a=vec2(.16-.1*far,.0),b=a+vec2(.1-.05*far,.36*lift),e=b+vec2(-.52-.08*far,.34*tip-.06*(1.-tip));
           vec2 pa=q-a,ba=b-a;
           float h=sat(dot(pa,ba)/dot(ba,ba)),l=length(pa-ba*h)-mix(.13,.085,h);
           pa=q-b;ba=e-b;

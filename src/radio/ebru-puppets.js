@@ -1,4 +1,5 @@
 import { mix } from '../random.js';
+import { stepLegs } from './ebru-stride.js';
 
 const { sin, cos, max, PI } = Math;
 
@@ -332,10 +333,21 @@ export class Skeleton {
     this.rig.bones.forEach(({ a, b }, i) => this.rest.set([...a, ...b], 4 * i));
     this.pose(0, 0);
   }
-  pose(phase, much) {
-    const { rig, turn, move } = this;
+  // gait: {trot: the recorded stride, cycles, legs: 0 to 1 how much it has the
+  // legs, rise} while the animal goes; without it the legs swing as drawn.
+  pose(phase, much, gait) {
+    const { rig, turn } = this;
     turn.fill(0);
     rig.gait(turn, phase, much);
+    this.join();
+    if (gait?.legs > 0) {
+      stepLegs(this, gait.trot, gait.cycles, gait.legs, gait.rise);
+      this.join();
+    }
+  }
+  // Each bone hangs on its parent.
+  join() {
+    const { rig, turn, move } = this;
     move.fill(0);
     rig.bones.forEach(({ parent, a, thick }, i) => {
       let [x, y] = a,

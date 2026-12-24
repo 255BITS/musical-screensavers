@@ -9,6 +9,7 @@ import { chains, links } from './polar-fox.js';
 import { land, landGLSL, prints } from './polar-land.js';
 import { curtain, foxes } from './polar-light.js';
 import { FoxFires } from './polar-tale.js';
+import { greatWeight } from './polar-great.js';
 
 const nights = [
   [0x2059cb, 0x0ae39b, 0xb3123c],
@@ -50,7 +51,11 @@ export const polar = gradual(function* (models, seed) {
   );
   u.home = uniform(0);
   u.touch = uniform(new T.Vector4());
-  const tale = new FoxFires(rng, cloth.cells, still);
+  // Where the great fox is and how much light it has; where it went down.
+  u.great = uniform(new T.Vector4());
+  u.sunk = uniform(new T.Vector2());
+  const tale = new FoxFires(rng, cloth.cells, still, w.gaits);
+  greatWeight(w, tale, models);
   const row = 2 * chains * links * 4;
   const older = new Float32Array(pack.cells.length),
     newer = new Float32Array(pack.cells.length);
@@ -98,13 +103,20 @@ export const polar = gradual(function* (models, seed) {
       tale.recast = false;
       w.melt(1.4);
     }
-    u.weave.value.set(s.weave, s.left, sky.spread, tale.held * 30);
+    // What has gone over into the great fox stays with it, wherever it goes.
+    u.weave.value.set(s.weave, tale.act === 'meet' || tale.act === 'moon' ? 1 : s.left, sky.spread, tale.held * 30);
+    u.great.value.set(big.x, big.y + 0.5 * big.size, big.z, s.there);
+    // Across the picture, as the sky is painted.
+    const cam = w.camera.position;
+    if (tale.act === 'meet' && tale.age < 18.5)
+      u.sunk.value.x = (big.x - cam.x) / (cam.z - big.z) + 0.0075 * cam.x;
+    u.sunk.value.y = tale.sunk;
     u.lids.value = s.lids;
     const near = 4 * (links - 1);
     u.touch.value.set(pack.cells[near] - 0.05, pack.cells[near + 1], 0, s.touch);
     u.moonAt.value.set(
       big.x,
-      s.moon > 0 ? mix(1.2, big.y + 0.43 * big.size, smooth(0, 1, s.moon)) : -50,
+      s.moon > 0 ? mix(-1.5, 1.75 + 0.43 * big.size, smooth(0, 1, s.moon)) : -50,
       big.z - 0.4,
       0.2 * big.size,
     );

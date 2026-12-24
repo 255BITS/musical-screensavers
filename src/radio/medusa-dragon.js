@@ -242,7 +242,7 @@ export function* wyrm(hand) {
       const s = first + (length - first - 3.2) * min(1, h / 24);
       const open = smooth(caught - 2.4, caught - 0.5, h) * (1 - smooth(caught - 0.1, caught + 0.12, h));
       const chew = h > caught ? 0.12 * max(0, sin(9 * (h - caught))) * (1 - smooth(1, 1.6, h - caught)) : 0;
-      const gone = smooth(out, out + 1.6, h);
+      const sunk = max(0, h - out - 0.3);
       const lead = mix(2.5, 1.02, smooth(caught - 3, caught - 0.05, h)),
         fallen = ((h - caught) / (out - caught)) * (long + 0.9);
       const pearl = h < caught ? lead : 0.75 - fallen;
@@ -251,7 +251,8 @@ export function* wyrm(hand) {
         s,
         gape: 0.1 + 0.62 * open + chew + (calm ? 0 : 0.05 * sin(1.7 * h)),
         pearl: max(-long - 2, pearl),
-        size: mix(1, 0.72, inside) * (1 - gone),
+        size: mix(1, 0.72, inside),
+        drop: -10 * (1 - smooth(0.2, 4.2, h)) - 1.1 * sunk * sunk - 0.8 * sunk,
         inside,
         middle: spot(points, s, length),
       };
@@ -357,7 +358,7 @@ export function dragon(w, beast, order = 0) {
   };
   const code = `attribute vec4 coat;\n${skinCode}\n${wyrmGLSL}`;
   const all = [];
-  const add = (mesh) => all.push(mesh);
+  const add = (mesh) => (all.push(mesh), mesh);
   add(
     batch(
       w,
@@ -593,7 +594,7 @@ export function dragon(w, beast, order = 0) {
     ),
   );
   // The pearl: a small moon with a halo. Inside the dragon only its light is seen.
-  add(
+  const moon = add(
     sheet(
       w,
       2,
@@ -603,7 +604,10 @@ export function dragon(w, beast, order = 0) {
     float halo=float(idx);
     vec3 c=hunt.z>.4?mix(boneAt(-hunt.z).at,fromBone(skullBone(),vec3(1.,-.16,0.)),smoothstep(1.35,1.,hunt.z)):boneAt(min(-hunt.z,bodyLong+2.)).at;
     float shut=1.-hunter.y;
-    float r=.23*hunt.w*(1.+.06*sin(3.*clock))*max(shut,.001)*smoothstep(.4,1.,hunter.x);
+    float r=.23*hunt.w*(1.+.06*sin(3.*clock))*max(shut,.001);
+    // It rises from the deep to meet the head, so that it never crosses the body,
+    // and at the end sinks away again.
+    c.y+=hunter.w;
     float a=tau*st.x,b=pi*st.y;
     vec3 n=vec3(sin(b)*cos(a),cos(b),sin(b)*sin(a));
     made=vec4(halo,0.,0.,0.);
@@ -649,8 +653,8 @@ export function dragon(w, beast, order = 0) {
     pose(h, there, calm) {
       const now = beast.at(h, calm);
       w.uniforms.hunt.value.set(now.s, now.gape, now.pearl, now.size);
-      w.uniforms.hunter.value.set(there, now.inside, beast.length, 0);
-      for (const mesh of all) mesh.visible = there > 0.4;
+      w.uniforms.hunter.value.set(there, now.inside, beast.length, now.drop);
+      for (const mesh of all) mesh.visible = there > (mesh === moon ? 0 : 0.4);
       return now;
     },
   };

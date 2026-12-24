@@ -1,11 +1,9 @@
 import { TAU, clamp, mix, random, smooth } from './random.js';
-import { Firdeer, YOUNG } from './firdeer.js';
+import { Firdeer, YOUNG, girth } from './firdeer.js';
 
 const { sin, cos, PI, atan2, hypot, max, min } = Math;
 // A bump with a flat top.
 const during = (a, b, c, d, x) => smooth(a, b, x) * (1 - smooth(c, d, x));
-// Length of a full stride against the size of the animal, as the legs reach.
-const stride = 4.4;
 
 // When everything happens after he wakes, in seconds.
 const acts = {
@@ -34,7 +32,10 @@ const round = 11.5; // seconds of the dance about the tree
 // What the great fir and the young ones do, as a function of time. One young
 // one for each day that is left; on the day itself all eight are there.
 export class Procession {
-  constructor(control, days, seed) {
+  // strides: deerStrides(w.gaits).
+  constructor(control, days, seed, strides) {
+    this.strides = strides;
+    control.striding.value = strides.table;
     this.deer = Array.from({ length: YOUNG + 1 }, (_, i) => new Firdeer(i, control));
     this.many = days > 0 ? min(YOUNG, days) : YOUNG;
     this.rng = random(seed ^ 0x3c1f);
@@ -192,11 +193,23 @@ export class Procession {
     const dx = x1 - x0,
       dz = z1 - z0,
       speed = (s1 - s0) / (2 * dt);
-    d.beat = s / (stride * d.size * d.bulk * (this.flies ? 2.1 : 1));
+    // A stride for each stretch of ground that its legs can cover.
+    d.run = this.flies ? 1 : 0;
+    d.beat = s / (this.strides.long[d.run] * girth * d.size * d.bulk);
     if (hypot(dx, dz) > 1e-5) {
       d.pitch = 0.8 * atan2(y1 - y0, hypot(dx, dz));
     }
     return speed;
+  }
+  // The body goes up and down with its own footfall, and the head follows late.
+  weigh(d) {
+    if (!(d.go > 0) || this.flies) return;
+    const k = min(1, d.go / 0.35),
+      now = this.strides.trunk(d.run, d.beat),
+      late = this.strides.trunk(d.run, d.beat - 0.12);
+    d.y += k * now.rise * girth * d.size * d.bulk;
+    d.pitch += k * now.pitch;
+    d.poise += k * 1.5 * (late.rise - now.rise);
   }
   update(t) {
     const { deer, many, homes, whims } = this;
@@ -260,7 +273,10 @@ export class Procession {
       for (let i = 1; i <= YOUNG; i++) homes[i] = [deer[i].x, deer[i].z];
       this.danced = Infinity;
     }
-    for (const d of deer) d.pose(d.who <= many);
+    for (const d of deer) {
+      this.weigh(d);
+      d.pose(d.who <= many);
+    }
   }
   // Up out of the ice, the shake, the bow, and down again.
   carry(d, e, plan, late) {
@@ -311,6 +327,9 @@ export class Procession {
       return [r * cos(a), r * sin(a), 0, radius * TAU * 1.5 * run];
     };
     const speed = this.follow(d, path, e, [this.x, this.z]);
+    // Round the tree they gallop.
+    d.run = 1;
+    d.beat = path(e)[3] / (this.strides.long[1] * girth * d.size * d.bulk);
     const [x0, z0] = path(e - 0.04),
       [x1, z1] = path(e + 0.04);
     const moving = smooth(0, 1.4, speed);
@@ -328,8 +347,7 @@ export class Procession {
         : d.bearing + pace * (((((ahead - d.bearing + PI) % TAU) + TAU) % TAU) - PI);
     d.yaw = d.bearing;
     d.go = 0.95 * moving;
-    d.y = 0.16 * moving * max(0, sin(TAU * d.beat + 1));
-    d.pitch = 0.07 * moving * sin(TAU * d.beat);
+    d.y = d.pitch = 0;
     const end = round + 1.8 + 0.4 * late;
     d.rise = smooth(late * 0.5, late * 0.5 + 1.3, e) * (1 - smooth(end + 0.2, end + 1.3, e));
     d.open = smooth(late * 0.5 + 0.2, late * 0.5 + 1.6, e) * (1 - smooth(end, end + 1.1, e));

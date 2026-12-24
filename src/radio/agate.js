@@ -9,6 +9,7 @@ import { Marbler, most, paper, pond } from './ebru.js';
 import { grounds, sets } from './ebru-inks.js';
 import { roomGLSL, workshop } from './ebru-room.js';
 import { Troupe, line, lineGLSL, spare } from './ebru-troupe.js';
+import { hands } from './ebru-hands.js';
 
 const f = (x) => x.toFixed(4);
 
@@ -534,7 +535,8 @@ export function agate(models, seed) {
   water(w);
   const page = sheet(w),
     hung = washing(w, bath),
-    { needle, comb, board, pins, pegs, spray } = workshop(w);
+    { needle, comb, board, pins, pegs, spray, brushes } = workshop(w),
+    hand = hands(w, marbler, { needle, comb, board, pins, brushes });
   const { dispose } = w;
   w.dispose = () => {
     bath.dispose();
@@ -555,42 +557,18 @@ export function agate(models, seed) {
     aim += ((away && at && state !== 'none' ? at[0] : 0) - aim) * -Math.expm1(-dt * 1.1);
     open += (Number(marbler.stage === 'alive' || marbler.stage === 'open') - open) * -Math.expm1(-dt * 2.6);
   });
-  let pitch = 0;
   w.updates.push((_, fraction) => {
-    const { tool, stage } = marbler,
+    const { stage } = marbler,
       late = 1 - fraction,
       since = marbler.since - late / 30;
     marbler.write(late);
     bath.ops.needsUpdate = true;
     marbler.ripples.forEach((r, i) => u.ripples.value[i].set(...r));
-    const kind = { none: 0, needle: 1, comb: 2 }[tool.kind];
-    u.tool.value.set(tool.x, tool.y, tool.high, kind);
+    hand(fraction, u.tool.value);
     u.alive.value.set(marbler.well[0], marbler.well[1], open, marbler.kick);
     const { great } = troupe;
     u.hole.value = marbler.grand && !marbler.lifted && great.state !== 'none' ? 1 : 0;
     u.blank.value = Number(great.state !== 'none');
-    needle.visible = kind === 1;
-    needle.position.set(tool.x, tool.y, tool.high);
-    comb.visible = kind === 2;
-    if (comb.visible) {
-      const c = Math.cos(tool.angle),
-        s = Math.sin(tool.angle);
-      comb.position.set(tool.x * c, tool.x * s, tool.high);
-      comb.rotation.z = tool.angle;
-      // As long as the tray is wide there.
-      const long = Math.abs(s) * 3.72 + Math.abs(c) * 2.16;
-      board.scale.y = long;
-      if (pitch !== tool.pitch + tool.phase) {
-        pitch = tool.pitch + tool.phase;
-        const m = new T.Matrix4();
-        for (let i = 0; i < 40; i++) {
-          // A tooth stands where the ink is pulled furthest: across = -phase.
-          const y = tool.pitch * (i - 20) + tool.phase;
-          pins.setMatrixAt(i, m.makeTranslation(0, Math.abs(y) < long / 2 - 0.05 ? y : 99, 0.13));
-        }
-        pins.instanceMatrix.needsUpdate = true;
-      }
-    }
     // The paper.
     const on = stage === 'lift';
     page.visible = on && since > paper.start;

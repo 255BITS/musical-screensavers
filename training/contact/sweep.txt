@@ -1,0 +1,58 @@
+Validation people of split 0 only (--sweep never reads the held-out ones). NAME-x<flags>, base: 6000 steps,
+width 96, z 8, 512 particles, batch 64, pack 4, power 0.2, critic 128, residual 1, patterns 16, near 8.
+Score: energy score plus cloud distances, smaller is better.
+
+land-xbatch128 validation land network 0.3737 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.434, 'depth of the pelvis': 0.305} selected 5700
+land-xcritic256 validation land network 0.3807 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.04, 'depth of the pelvis': 0.155} selected 1650
+land-xcritic64 validation land network 0.3462 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.498, 'depth of the pelvis': 0.301} selected 3600
+land-x validation land network 0.3627 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.423, 'depth of the pelvis': 0.27} selected 5550
+land-xnear16 validation land network 0.3698 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.273, 'depth of the pelvis': 0.285} selected 3600
+land-xnear32 validation land network 0.3484 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.117, 'depth of the pelvis': 0.088} selected 5250
+land-xpack2 validation land network 0.3614 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.431, 'depth of the pelvis': 0.194} selected 3600
+land-xpack8 validation land network 0.3361 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.385, 'depth of the pelvis': 0.205} selected 2700
+land-xparticles2048 validation land network 0.3427 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.472, 'depth of the pelvis': 0.245} selected 3600
+land-xpatterns12 validation land network 0.3386 gaussian 0.3583 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.419, 'depth of the pelvis': 0.217} selected 4950
+land-xpatterns12particles2048pack8critic64 validation land network 0.3750 gaussian 0.3583 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.547, 'depth of the pelvis': 0.297} selected 5100
+land-xpatterns24 validation land network 0.3482 gaussian 0.3511 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.617, 'depth of the pelvis': 0.277} selected 1800
+land-xpatterns24particles2048critic64 validation land network 0.3330 gaussian 0.3511 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.63, 'depth of the pelvis': 0.327} selected 4650
+land-xpatterns24particles2048critic64near16 validation land network 0.3440 gaussian 0.3511 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.552, 'depth of the pelvis': 0.316} selected 2100
+land-xpatterns24particles2048 validation land network 0.3336 gaussian 0.3511 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.642, 'depth of the pelvis': 0.32} selected 2550
+land-xpatterns24particles2048pack8critic64 validation land network 0.3422 gaussian 0.3511 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.575, 'depth of the pelvis': 0.351} selected 3000
+land-xpatterns24z4critic64 validation land network 0.3408 gaussian 0.3511 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.597, 'depth of the pelvis': 0.226} selected 4950
+land-xpatterns8 validation land network 0.3706 gaussian 0.3583 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.416, 'depth of the pelvis': 0.275} selected 1500
+land-xpower0.5 validation land network 0.3723 gaussian 0.3614 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.573, 'depth of the pelvis': 0.324} selected 5550
+land-xpower0 validation land network 0.3619 gaussian 0.3453 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.441, 'depth of the pelvis': 0.232} selected 1200
+land-xpower1 validation land network 0.4229 gaussian 0.3626 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.08, 'depth of the pelvis': 0.041} selected 3150
+land-xresidual0 validation land network 0.3738 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.315, 'depth of the pelvis': 0.32} selected 5850
+land-xsteps12000 validation land network 0.3549 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.435, 'depth of the pelvis': 0.33} selected 7800
+land-xwidth160 validation land network 0.3604 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.455, 'depth of the pelvis': 0.243} selected 6000
+land-xwidth64 validation land network 0.4215 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.06, 'depth of the pelvis': 0.167} selected 4950
+land-xz16 validation land network 0.4137 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': -0.002, 'depth of the pelvis': 0.15} selected 1200
+land-xz4 validation land network 0.3609 gaussian 0.3612 equation 0.5432 replay 0.4657 follows {'pelvis speed over the first 68 ms': 0.521, 'depth of the pelvis': 0.295} selected 3750
+launch-xbatch128 validation launch network 0.2958 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.772, 'depth of the crouch': 0.225} selected 1500
+launch-xcritic256 validation launch network 0.3128 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.76, 'depth of the crouch': 0.332} selected 3300
+launch-xcritic64 validation launch network 0.3011 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.703, 'depth of the crouch': 0.135} selected 1800
+launch-x validation launch network 0.3203 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.861, 'depth of the crouch': 0.341} selected 1800
+launch-xnear16 validation launch network 0.2986 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.799, 'depth of the crouch': 0.021} selected 4500
+launch-xnear16patterns24 validation launch network 0.3091 gaussian 0.3282 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.91, 'depth of the crouch': 0.235} selected 3150
+launch-xnear32 validation launch network 0.2793 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.839, 'depth of the crouch': 0.282} selected 5850
+launch-xnear32patterns24 validation launch network 0.2989 gaussian 0.3282 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.923, 'depth of the crouch': 0.152} selected 2850
+launch-xnear32patterns24particles2048 validation launch network 0.3197 gaussian 0.3282 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.903, 'depth of the crouch': 0.206} selected 1200
+launch-xnear32patterns24power0 validation launch network 0.2901 gaussian 0.3299 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.841, 'depth of the crouch': 0.197} selected 1200
+launch-xnear32patterns24residual0 validation launch network 0.3295 gaussian 0.3282 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.874, 'depth of the crouch': 0.344} selected 2100
+launch-xnear32patterns24z16 validation launch network 0.3175 gaussian 0.3282 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.893, 'depth of the crouch': 0.24} selected 5700
+launch-xpack2 validation launch network 0.2907 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.694, 'depth of the crouch': -0.043} selected 3450
+launch-xpack8 validation launch network 0.3161 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.329, 'depth of the crouch': 0.188} selected 3750
+launch-xparticles2048 validation launch network 0.3216 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.737, 'depth of the crouch': 0.176} selected 5850
+launch-xpatterns12 validation launch network 0.3181 gaussian 0.3115 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.767, 'depth of the crouch': 0.295} selected 5700
+launch-xpatterns24 validation launch network 0.3060 gaussian 0.3282 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.904, 'depth of the crouch': 0.266} selected 3300
+launch-xpatterns8 validation launch network 0.3119 gaussian 0.3162 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.799, 'depth of the crouch': 0.198} selected 1950
+launch-xpower0.5 validation launch network 0.3364 gaussian 0.3159 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': -0.7, 'depth of the crouch': -0.214} selected 5550
+launch-xpower0 validation launch network 0.3005 gaussian 0.3119 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.812, 'depth of the crouch': 0.277} selected 3450
+launch-xpower1 validation launch network 0.3844 gaussian 0.3206 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': -0.071, 'depth of the crouch': 0.094} selected 2100
+launch-xresidual0 validation launch network 0.2979 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.726, 'depth of the crouch': 0.211} selected 3000
+launch-xsteps12000 validation launch network 0.3165 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.874, 'depth of the crouch': 0.301} selected 6300
+launch-xwidth160 validation launch network 0.3131 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.765, 'depth of the crouch': 0.275} selected 1800
+launch-xwidth64 validation launch network 0.3098 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.711, 'depth of the crouch': 0.254} selected 1200
+launch-xz16 validation launch network 0.2928 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.722, 'depth of the crouch': 0.333} selected 3900
+launch-xz4 validation launch network 0.3254 gaussian 0.3127 equation 0.6567 replay 0.4493 follows {'pelvis speed at take-off': 0.636, 'depth of the crouch': -0.014} selected 2850

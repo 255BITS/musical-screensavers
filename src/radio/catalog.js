@@ -78,6 +78,15 @@ export const undersea = ['comb', 'medusa', 'octopus', 'moonbell', 'manta', 'cutt
 // here for it and does nothing.
 export const newest = ['nave', 'freighter', 'reliquary', 'fractal', 'mycelium'];
 export const rotation = names.filter((name) => !shelved.includes(name));
+// Scenes drawn at 3840 pixels when they play alone. Each held 30 frames a second
+// at that size on the TV with power to spare for music, and its light changes by
+// less than 1% between 2560 and 3840 (tools/check-sharpness.mjs). The others keep
+// one size, so nothing blinks. Too heavy at 3840: fractal, octopus, lava,
+// reliquary, freighter, marbles, mycelium. Not measured: cuttle, koi, manta.
+export const crisp = [
+  ...['murmuration', 'nave', 'moonbell', 'vitrail', 'solstice', 'orrery', 'ferro', 'mirage', 'iris'],
+  ...['epicycle', 'comb', 'umbra', 'metropolis', 'medusa', 'harmonograph'],
+];
 // How many turns a scene gets in one pass through the gallery.
 export const share = (name) => (undersea.includes(name) ? 0.5 : newest.includes(name) ? 1.4 : 1);
 export const fields = [...new Set(Object.values(pieces).flatMap(([, ...local]) => local))];

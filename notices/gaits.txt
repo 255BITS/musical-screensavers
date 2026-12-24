@@ -1,0 +1,8 @@
+Gaits of horses and fishes: networks learned from recorded animals. CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/): "Kinematic data of the Icelandic horse with induced
+lameness at walk, trot and tolt", Smit, Hernlund, Persson-Sjodin, Bjornsdottir, Gunnarsdottir,
+Gunnarsson, Holar University College, Serra Braganca (https://doi.org/10.34894/PEWAK6). CC0: fish
+midlines of Di Santo et al. (https://doi.org/10.5061/dryad.bg79cnp9x). Public domain: Eadweard
+Muybridge, Animal Locomotion (1887), scans of Wellcome Collection.
+Changes: the recordings were cut into strides, turned into hoof paths, angles and midlines, and
+resampled; networks learned from them and draw new movements. Nobody named here endorses this work.

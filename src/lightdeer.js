@@ -6,7 +6,11 @@ import { reindeer, strideGLSL, troupe } from './reindeer.js';
 import { fieldsGLSL } from './neural.js';
 import { accents } from './shaders.js';
 
-const { sin, cos, hypot, atan2 } = Math;
+const { sin, cos, hypot, atan2, max, min } = Math;
+const sq = (x) => x * x;
+// How far one beat of the drawn gallop carries the deer, for a size of 1: what
+// its hoofs sweep back while they are low.
+const reach = 2.8;
 
 // Points spread evenly over the skin of the reindeer, more where `weight`
 // (limb, reach, height) asks for them.
@@ -183,15 +187,20 @@ class Lightdeer {
     w.scene.add(this.body, this.points);
     this.beat = 0;
     this.at = new T.Vector3();
-  }
-  step(dt, air) {
-    this.beat += dt * (1.75 + 0.5 * air.level + 0.35 * air.pulse);
+    this.stood = null; // where it was when last shown
   }
   // Head along `ahead`, hoofs on `at`.
   show(at, ahead, size, lean, go, presence, poise = 0) {
     const seen = presence > 0.004;
     this.points.visible = this.body.visible = seen;
-    if (!seen) return;
+    if (!seen) {
+      this.stood = null;
+      return;
+    }
+    // The legs go by the way gone, not by the clock.
+    const gone = this.stood ? this.stood.distanceTo(at) : 0;
+    if (gone < 2 * size) this.beat += gone / (reach * size);
+    this.stood = (this.stood ?? new T.Vector3()).copy(at);
     const yaw = atan2(-ahead.z, ahead.x),
       pitch = atan2(ahead.y, hypot(ahead.x, ahead.z));
     const turn = new T.Quaternion().setFromEuler(new T.Euler(lean, yaw, pitch, 'YZX'));
@@ -293,6 +302,20 @@ export class Winding {
     this.front.y -= tree.turn + tree.yaw;
     Object.assign(this, { h, age });
   }
+  // Where a leap or a spring has got to, u of the way from the lane to the star.
+  leaping(spin, u, out) {
+    const { point, next, way } = this;
+    this.onLane(this.h, spin, point);
+    this.onLane(this.h + way * 0.006, spin, next)
+      .sub(point)
+      .normalize();
+    const over = way * 1.1 * sin(Math.PI * u);
+    return out.set(
+      point.x * (1 - u) + next.x * over,
+      mix(point.y, 8.15 - 0.3, u) + 0.75 * sin(Math.PI * u),
+      point.z * (1 - u) + next.z * over,
+    );
+  }
   place(spin) {
     const { deer, front, point, next, way } = this;
     let presence = 1,
@@ -303,13 +326,21 @@ export class Winding {
       .sub(point)
       .normalize();
     if (this.phase === 'leap' || this.phase === 'spring') {
-      const u = this.phase === 'leap' ? smooth(0, 1.1, this.age) : 1 - smooth(0, 0.95, this.age);
-      const crown = 8.15;
-      const x = point.x * (1 - u) + next.x * way * 1.1 * sin(Math.PI * u),
-        z = point.z * (1 - u) + next.z * way * 1.1 * sin(Math.PI * u),
-        y = mix(point.y, crown - 0.3, u) + 0.75 * sin(Math.PI * u);
-      point.set(x, y, z);
-      next.y += way * 0.7 * cos(Math.PI * u);
+      const leaping = this.phase === 'leap';
+      const along = (age) => (leaping ? smooth(0, 1.1, age) : 1 - smooth(0, 0.95, age));
+      const u = along(this.age);
+      // Nose and chest follow the way it really goes, a moment before and after.
+      const before = this.leaping(spin, along(max(0.02, this.age - 0.03)), new T.Vector3()),
+        after = this.leaping(spin, along(min(leaping ? 1.08 : 0.93, this.age + 0.03)), new T.Vector3()),
+        at = this.leaping(spin, u, new T.Vector3());
+      after.sub(before).normalize();
+      // It crouches before it leaps, and gives where it lands.
+      const give = max(0, 1 - sq((this.age - (leaping ? 0.14 : 0.83)) / 0.14));
+      at.y -= 0.16 * give * size;
+      // At the ends of the leap the way it goes is the lane's.
+      const air = smooth(0, 0.12, u) * smooth(1, 0.85, u);
+      next.lerp(after, air).normalize();
+      point.copy(at);
       size *= 1 - 0.72 * u * u;
       presence = 1 - smooth(0.82, 1, u);
     } else if (this.phase === 'off') {

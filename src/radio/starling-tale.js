@@ -66,7 +66,7 @@ export class Tale {
     const t = mix(this.last, this.t, fraction);
     const flight = clamp((t - 29.5) / 14);
     const blink = (at) => 1 - smooth(at - 0.24, at, t) * (1 - smooth(at + 0.05, at + 0.42, t));
-    const [first, second, third] = pats.map((at) => t - at);
+    const [, second, third] = pats.map((at) => t - at);
     const after = (x, f) => (x > 0 ? f(x) : 0);
     // Up it flies, a little too far, and comes to rest.
     const fly = clamp(third / 2.7) - 1,
@@ -79,8 +79,7 @@ export class Tale {
           ? mix(mix(HIGH, 0, smooth(0.6, 7, t)), -4.6, smooth(15, 18.4, t))
           : mix(
               mix(-3.6, 1.7, smooth(48.6, 52, t)) +
-                0.8 * smooth(53, 54.6, t) -
-                after(first, (x) => 1.5 * exp(-2.6 * x) * sin(8 * x)),
+                0.8 * smooth(53, 54.6, t),
               HIGH,
               tossed,
             ),

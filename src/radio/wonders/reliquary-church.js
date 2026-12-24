@@ -41,11 +41,46 @@ vec3 bend(vec3 p,float k,inout vec3 n,out vec3 eye){
   return at;
 }
 uniform vec4 hoist;     // how high the hoops still hang, here
+uniform vec4 gust;      // the last two storms of grains: how long ago, how hard (the sign: which way it whirled)
+// The storm blows through the church from where the figure stands, 13 m in. x: how hard it bends the
+// flames now; y: how far it has set a hung thing swinging; zw: the way both are pushed, along the floor.
+vec4 blown(vec3 p){
+  vec2 from=vec2(p.x,p.z+13.);
+  float far=length(from),flame=0.,swing=0.,turned=1.;
+  for(int i=0;i<2;i++){
+    vec2 g=i==0?gust.xy:gust.zw;
+    float age=g.x-far/14.;
+    if(age<=0.||g.y==0.) continue;
+    float hard=abs(g.y)/(1.+far*.025);
+    turned=sign(g.y);
+    // It holds while the grains stream past, and lets go as they settle.
+    flame+=hard*smoothstep(0.,.35,age)*smoothstep(5.,1.8,age);
+    // A hoop on its long chain goes out, comes back and settles.
+    swing+=hard*sin(age*1.7)*exp(-age*.3)*smoothstep(0.,.5,age);
+  }
+  vec2 out_=from/max(far,1.);
+  return vec4(flame,swing,normalize(out_*.6+turned*vec2(-out_.y,out_.x)+vec2(1e-4,0.)));
+}
+// The candles' light sinks as the draught lays them down.
+float draught(vec3 p){return 1.-.55*sat(blown(p).x*2.2);}
+// A hoop swung sideways on its chain from 16.6 m up, outward first: the angle of the chain.
+float swingOf(float swing){return clamp(swing*.28,-.2,.2);}
+// The hoops hang to one side and the other, clear of what floats in the middle.
+float hoopX(float bay){return mod(bay,2.)<1.?3.1:-3.1;}
 float hoopOn(float bay){return step(.3,hash1(bay*3.1+9.));}
 float hoopLow(float bay,float d){
   return mix(6.6+1.7*hash1(bay*5.3+2.),13.,d>way.z?1.:max(hoist.x,foldAt(d)));
 }
 float heatAt(float d){return d>way.z?.1:bow.w;}
+// Where a point of that hoop goes: the chain swings, and the ring below tips as much again.
+vec3 swung(vec3 p,float x,float low,float a){
+  vec2 knot=vec2(x,low+1.9),top=vec2(x,16.6);
+  float c=cos(a),s=sin(a);
+  mat2 r=mat2(c,s,-s,c);
+  if(p.y<knot.y+.05)p.xy=knot+r*(p.xy-knot);
+  p.xy=top+r*(p.xy-top);
+  return p;
+}
 `;
 
 // Light and air.
@@ -78,7 +113,11 @@ vec3 lit(vec3 p,vec3 n,vec3 v,vec3 base,float gloss,float ao){
   for(int i=0;i<2;i++){
     float b=bay+(i==0?0.:(fract(u)<.5?-1.:1.));
     float on=hoopOn(b+way.y);
-    vec3 l=vec3(0.,hoopLow(b+way.y,d),way.x-(b+.5)*BAY)-p;
+    vec3 hung=vec3(hoopX(b+way.y),hoopLow(b+way.y,d),way.x-(b+.5)*BAY);
+    // Its light goes where it swings.
+    vec4 g=blown(hung);
+    on*=1.-.55*sat(g.x*2.2);
+    vec3 l=swung(hung,hung.x,hung.y,sign(hung.x)*swingOf(g.y))-p;
     float r2=dot(l,l),w=dot(l/sqrt(r2),n);
     // A ring of lights is a soft one.
     sum+=flame*on*(8./(2.+r2*(1.+.03*r2)))*sat(.1+.9*w)*ao;
@@ -86,7 +125,8 @@ vec3 lit(vec3 p,vec3 n,vec3 v,vec3 base,float gloss,float ao){
   }
   // The heaps of candles at the foot of the nearest pier.
   float b=floor(u+.5),side=p.x<0.?-1.:1.,on=candleOn(b+way.y,side);
-  vec3 l=vec3(side*3.95,.75,way.x-b*BAY+.2)-p;
+  vec3 heap=vec3(side*3.95,.75,way.x-b*BAY+.2),l=heap-p;
+  on*=draught(heap);
   float r2=dot(l,l);
   float flick=.88+.12*sin(clock*7.3+b*5.+side)*sin(clock*3.1+b*2.);
   sum+=flame*on*flick*(3.6/(.35+r2*(1.+.05*r2)))*sat(.3+.7*dot(l/sqrt(r2),n))*mix(ao,1.,.3);
@@ -280,8 +320,10 @@ void main(){
   float z=way.x-(n+.5)*BAY,f=foldAt(max(-z,0.));
   float swing=.05*sin(clock*.7+bay*2.)*(1.+2.*mass.x),low=hoopLow(bay,max(-z,0.));
   p.y=min(p.y,16.6-low);
-  p.x+=swing*(p.y-(16.6-low))*.5;
+  p.x+=swing*(p.y-(16.6-low))*.5+hoopX(bay);
   p.y+=low;p.z+=z;
+  vec4 b=blown(vec3(hoopX(bay),low,z));
+  p=swung(p,hoopX(bay),low,sign(hoopX(bay))*swingOf(b.y));
   petal=f;own=p;face=normal;kind=6.;wing=1.;twin=0.;stone=mark.xyz;
   vec3 q=bend(p,k,face,eyeward);
   far=length(q-cameraPosition);tall=p.y;
@@ -321,7 +363,9 @@ bool candle(int id,out vec3 p,out vec2 size,out float key,out float k){
     float a=(float(j)+.5)/12.*tau;
     float zz=z-.5*BAY,low=hoopLow(b,max(-zz,0.));
     float swing=.05*sin(clock*.7+b*2.)*(1.+2.*mass.x);
-    p=vec3(${f(1.275)}*cos(a)+swing*(low-16.6)*.5,low+.15,zz+${f(1.275)}*sin(a));
+    p=vec3(hoopX(b)+${f(1.275)}*cos(a)+swing*(low-16.6)*.5,low+.15,zz+${f(1.275)}*sin(a));
+    vec4 g=blown(vec3(hoopX(b),low,zz));
+    p=swung(p,hoopX(b),low,sign(hoopX(b))*swingOf(g.y));
     size=vec2(.036,.1+.12*key);
     return hoopOn(b)>.5&&!gone;
   }
@@ -379,7 +423,11 @@ void main(){
   bool on=candle(gl_InstanceID,p,size,key,k);
   st=position.xy;key_=key;
   p.y+=size.y+.05;
-  vec3 q=bend(p,k,n,eye),n1=n,tip=bend(p+vec3(0.,.15,0.),k,n1,eye)-q;
+  vec4 b=blown(p);
+  // Leant over away from the middle, fluttering, its foot still on the wick.
+  float bent=sat(b.x*2.2),aside=sign(p.x+.01)*(.16+.02*sin(clock*17.+key*40.));
+  vec3 lean=vec3(aside*bent,.15,b.w*.04*bent);
+  vec3 q=bend(p,k,n,eye),n1=n,tip=bend(p+lean,k,n1,eye)-q;
   far=length(q-cameraPosition);
   float d=-p.z;
   float go=flight.x*smoothstep(0.,1.,flight.y*1.4-.4*key-.2*d/60.);
@@ -388,13 +436,14 @@ void main(){
   vec3 wheel=vec3(r*cos(a),r*sin(a)+AXIS,-min(way.z-3.,34.)-2.*sin(a*2.+key*9.));
   float up=go*(1.-go);
   q=mix(q,wheel,go)+vec3(sin(key*40.+clock)*2.,3.,0.)*up;
-  tint=d>way.z?airs[6]:airs[2];
+  tint=(d>way.z?airs[6]:airs[2])*(1.-.2*bent*(1.-go));
   vec4 e=viewMatrix*vec4(q,1.);
   near=smoothstep(.5,2.,-e.z);
-  float grow=.34*(1.+.6*go)*(size.x>.05?1.15:1.);
+  float grow=.34*(1.+.6*go)*(size.x>.05?1.15:1.),draw=1.+.45*bent*(1.-go);
   vec2 up_=mix((viewMatrix*vec4(tip,0.)).xy,vec2(0.,.15),go);
   up_=length(up_)>.01?normalize(up_):vec2(0.,1.);
-  e.xy+=(vec2(up_.y,-up_.x)*st.x+up_*st.y)*grow;
+  // The drop's round end lies a tenth below the middle of its card: that end stays put.
+  e.xy+=(vec2(up_.y,-up_.x)*st.x*(2.-draw)+up_*st.y*draw+(up_*draw-vec2(0.,1.))*.1*(1.-go))*grow;
   gl_Position=projectionMatrix*e;
   if(!on||d>way.w||d<-1.)gl_Position=vec4(2.,2.,2.,1.);
 }
@@ -486,7 +535,7 @@ void main(){
     float bay=floor((way.x-own.z)/BAY+.6);
     for(int i=0;i<2;i++){
       float b=bay+float(i);
-      vec3 s=vec3(0.,hoopLow(b+way.y,d),way.x-(b+.5)*BAY)-own;
+      vec3 s=vec3(hoopX(b+way.y),hoopLow(b+way.y,d),way.x-(b+.5)*BAY)-own;
       float w=max(0.,dot(normalize(s),r));
       c+=air(2,d)*hoopOn(b+way.y)*(pow(w,90.)*2.4+pow(w,12.)*.12)*mix(.12,1.,wet)*(.25+fres*2.);
     }

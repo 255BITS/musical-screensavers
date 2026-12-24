@@ -9,8 +9,10 @@ uniform sampler2D cartoon;
 uniform float haste;
 uniform vec4 sheet_,gaze,beast,after,door,born,window_,flight,nod;
 uniform vec2 bend_,pulse[4];
-uniform vec4 prey;     // what the creatures look at, how much of them does, and how wide
-uniform vec3 sunIn;    // where the sun stands behind the window, how steeply it falls
+// what the creatures look at, how much of them does, and how wide
+uniform vec4 prey;
+// where the sun stands behind the window, how steeply it falls
+uniform vec3 sunIn;
 const vec3 leadInk=vec3(.012,.011,.016);
 
 ${catGLSL}
@@ -60,9 +62,11 @@ vec3 plume(float kind,float n,float cell,vec2 q,float turn_,out float lead_,floa
       float late=sat(born.w*1.9-.9*fract(cell*.618+n*.31));
       vec2 u=mat2(cos(turn_),-sin(turn_),sin(turn_),cos(turn_))*e/.345;
       float shut=bell((fract(.21*clock+.37*cell+.11*n)-.5)*34.);
-      float gape=late*(1.-shut)*(1.-.75*born.z);
+      float gape=smoothstep(.55,1.,late)*(1.-shut)*(1.-.75*born.z);
       float lid=.68*(1.-u.x*u.x)*gape;
-      float ball=smoothstep(soft_*4.,-soft_*4.,abs(u.y)-lid);
+      // Two lids come out from under the lead ring and meet over the eyespot, then part on an eye.
+      float rim=max(1.05*sqrt(max(0.,1.-u.x*u.x))*(1.-smoothstep(0.,.45,late)),lid);
+      float bare=smoothstep(soft_*4.,-soft_*4.,abs(u.y)-rim);
       vec2 to=prey.xy-eyeAt_;
       vec2 at_=u-mix(vec2(.3*sin(.9*floor(clock*.8)+.4*sin(clock)),.1*cos(1.7*floor(clock*.8))),to/(length(to)+.12)*vec2(.44,.3),prey.z);
       float i=length(at_);
@@ -70,8 +74,10 @@ vec3 plume(float kind,float n,float cell,vec2 q,float turn_,out float lead_,floa
       eye=mix(eye,vec3(.01),smoothstep(.22,.19,i)+.8*bell((i-.45)*24.));
       eye+=3.*smoothstep(.09,.05,length(at_-vec2(-.13,.15)));
       vec3 skin=mix(vec3(.02,.05,.42),vec3(0.,.36,.62),sat(.5+u.y));
-      c=mix(c,mix(skin,eye,ball),late);
-      lead_=mix(lead_,min(abs(abs(u.y)-lid)*.24+9.*step(1.,abs(u.x)),abs(o-.36)),late);
+      if(late>0.){
+        c=mix(skin,late<.5?c:eye,bare);
+        lead_=min(bare>.5&&late<.5?lead_:9.,min(abs(abs(u.y)-rim)*.24+9.*step(1.,abs(u.x)),abs(o-.36)));
+      }
     }
   }else if(kind<1.5){
     // A lock of the mane: a flame with a hot spine.
@@ -448,13 +454,21 @@ vec3 sky(vec3 ray,vec2 xy){
   }
   if(door.z>0.){
     // The next tunnel is already in the eye we fly to.
+    // The pupil widens from a slit to the round of the eye, in a rim of lead.
     vec2 d=p-door.xy;
+    float wide_=smoothstep(.2,2.4,flight.y),a=max(wide_,.001);
     float k=length(d)/door.z,edge=pix/door.z;
-    if(k<1.02){
+    // Narrow, it is short too, and it is not there until it is wider than a pixel:
+    // a soft edge divided by the width ran out above and below the eye.
+    float slit=length(vec2(d.x/a,d.y/mix(.6,1.,sat(wide_*2.))))/door.z,soft=edge;
+    float shown=smoothstep(edge,3.*edge,a);
+    if(shown>0.&&k<1.02&&slit<1.+soft){
       vec2 q=d*door.w;
       vec3 in_=depth_(wheel(q,pix*door.w,after,1.,0.).rgb,k*2.3);
       in_=in_*in_/(.35+in_)*.9;
-      col=mix(col,in_,smoothstep(1.,1.-edge-.02,k)*smoothstep(.2,1.6,flight.y));
+      float rim=1.-.08*sat(wide_*4.);
+      in_=mix(in_,leadInk,smoothstep(rim-soft,rim+soft,slit));
+      col=mix(col,in_,shown*smoothstep(1.+soft,1.-soft,slit)*smoothstep(1.,1.-edge-.02,k));
     }
   }
   return col;

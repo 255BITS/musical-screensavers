@@ -119,7 +119,7 @@ export function layout(w, seed) {
 }
 
 export const townGLSL = /* glsl */ `
-  uniform vec4 flight;
+  uniform vec4 flight,owlWing;
   uniform float inTown;
   uniform vec3 aim,night;
   const float street=${street};
@@ -153,17 +153,17 @@ export const townGLSL = /* glsl */ `
     return sat(far)*(1.-.45*smoothstep(8.,60.,p.y));
   }
   // The bird. Feathers are towers that lean outwards from an arm.
-  float hover(){return flight.y+.9*flight.x*sin(1.25*swift);}
+  float hover(){return flight.y+1.5*flight.x*owlWing.w;}
   vec3 perched(vec3 p,vec4 seat,vec4 role){
     if(role.x<.5||flight.x<=0.)return p;
     if(role.x<1.5){p.y+=hover();return p;}
     float u=role.z,side=role.y;
     float open=smoothstep(.36*u,.62+.38*u,flight.x);
-    float flap=flight.z-.32*u;
-    float beat_=sin(flap)*flight.x;
+    // the stroke runs out along the wing, each part a little later
+    float beat_=(u<.5?mix(owlWing.x,owlWing.y,2.*u):mix(owlWing.y,owlWing.z,2.*u-1.))*flight.x;
     float arm=.5+.42*beat_;
     vec2 root=vec2(21.+26.*u*cos(arm),17.+hover()+25.*u*sin(arm)-5.*u*u);
-    float lean=mix(-.06,1.52,pow(u,.85))-.4*sin(flap-.7)*flight.x*(.35+.65*u)+.12;
+    float lean=mix(-.06,1.52,pow(u,.85))-.4*owlWing.z*flight.x*(.35+.65*u)+.12;
     vec2 q=vec2((p.x-seat.x)*side,p.y);
     q.y*=1.16+.16*sin(pi*u);
     float a=lean*open;

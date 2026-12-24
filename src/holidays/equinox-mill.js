@@ -1,3 +1,4 @@
+import { BEATS_GLSL, beatRows } from '../radio/fliers-gl.js';
 import * as T from 'three';
 import { Parts, RIGHT, brass, gold, lit, metal, stone, wood } from '../craft.js';
 import { TAU } from '../random.js';
@@ -122,6 +123,7 @@ export function mill(w, b, rng) {
 // Wings fold in three dimensions around the body. Each insect has its
 // own flower, lift and wingbeat. A high note can start a new flight.
 export function butterflies(w, rng, perches) {
+  beatRows(w, ['butterfly'], 5);
   const place = [],
     flap = [];
   const count = w.special ? 42 : 20;
@@ -138,6 +140,7 @@ export function butterflies(w, rng, perches) {
     /* glsl */ `
     ${particleInputs}
     ${yearGLSL}
+    ${BEATS_GLSL}
     uniform int monarchRow;
     attribute vec4 home,flight;
     varying vec2 uvWing;
@@ -158,7 +161,10 @@ export function butterflies(w, rng, perches) {
       Season s=seasonOf(home.xyz);
       size*=mix(float(s.was==1||s.was==2),float(s.now==1||s.now==2),clamp(sprout(s.age,.3),0.,1.));
       float wing=tempo*(23.283+3.977*flight.y)+home.w*4.+.514*a.y;
-      float bend=.677+.49*wingbeat.z+(.297+.447*f)*sin(wing);
+      float bend=.3+.3*wingbeat.z+(.55+.45*f)*beatOf(0,wing/tau).x;
+      // the stroke of a recorded butterfly, and the lift it gives
+      vec3 beat_=beatOf(0,wing/tau);
+      p.y+=.3*beat_.z*size;
       vec3 local=vec3(position.xy,0.)*size;
       local.x=position.x*size*cos(bend);
       local.z=abs(position.x)*size*sin(bend);

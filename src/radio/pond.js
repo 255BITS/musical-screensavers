@@ -1,5 +1,6 @@
 import { gradual } from '../gradual.js';
 import * as T from 'three';
+import { clamp, smooth } from '../random.js';
 import { studio } from './stage.js';
 import { omens } from './dream.js';
 import { school } from './encounters.js';
@@ -20,6 +21,9 @@ export const koi = gradual(function* (models, seed) {
   u.mark = { value: new T.Vector4() };
   u.scene = { value: new T.Vector4() };
   u.glass = { value: 0 };
+  u.moon = { value: new T.Vector2(0, 1) };
+  let gathered = 0,
+    due = false;
   u.thin = { value: new T.Vector2() };
   u.drops = { value: tale.drops.map(() => new T.Vector4()) };
   u.crash = { value: tale.splash.map(() => new T.Vector4()) };
@@ -48,6 +52,15 @@ export const koi = gradual(function* (models, seed) {
     const rare = x > 0 && y >= 0 && z !== called;
     tale.step(dt, { air, pose: w.movement.action.pose, rare, foresight: w.foresight });
     if (tale.rare) called = z;
+    // The moon on the water takes a while to drift into place.
+    const light = Math.max(smooth(0.62, 0.93, tale.hour), tale.leap.weightNow());
+    due = light > (due ? 0.2 : 0.4);
+    if (due && gathered === 0) u.moon.value.y = 1;
+    if (!due && gathered === 1) u.moon.value.y = -1;
+    const before = gathered;
+    gathered = clamp(gathered + (due ? dt : -dt) / 2.6);
+    // It comes to rest with one soft ring.
+    if (gathered === 1 && before < 1) tale.ripple(0, tale.camera.y > 12 ? 24 : 0, 1.1);
   });
   w.updates.push((_, fraction) => {
     const at = tale.read(fraction, spine.data, swarm);
@@ -62,6 +75,7 @@ export const koi = gradual(function* (models, seed) {
       hour = at(misc.hour);
     u.scene.value.set(hour + (0.8 - hour) * 0.75 * ringed, Math.max(at(misc.moon), ringed), tale.level, sign);
     u.glass.value = at(misc.glass);
+    u.moon.value.x = gathered;
     u.thin.value.fromArray(tale.thin);
     u.girths.value.set(at(misc.fish), at(misc.fish + 1), at(misc.grow), at(misc.grow + 1));
     const x = at(misc.x),

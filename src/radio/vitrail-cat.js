@@ -2,15 +2,19 @@
 // before the window. y is up from the floor, f the way it looks, s to its left; sitting, it is
 // one unit tall.
 import { clamp, mix, smooth, TAU } from '../random.js';
+import { walkPose } from './vitrail-walk.js';
 
 const { abs, cos, max, sin, PI } = Math;
 export const bones = 22;
+// How large it is drawn while it walks, on the glass.
+export const walkSize = 0.62;
 
 const at = (a, b, k) => a.map((x, i) => mix(x, b[i], k));
 
 // step: how far it has walked; sit from 0 to 1; yaw 0 looks to the right, a quarter turn looks
-// away from us; look is the turn of the head on its own.
-export function cat({ step = 0, sit = 0, yaw = 0, look = 0, tail = 0, ears = 0, bob = 0 }) {
+// away from us; look is the turn of the head on its own. walk is the legs and trunk from the gait
+// network (vitrail-walk.js); without it, as on paper, they are drawn by rule from step.
+export function cat({ step = 0, walk, sit = 0, yaw = 0, look = 0, tail = 0, ears = 0, bob = 0 }) {
   const list = [];
   const turned = ([f, s, y], a, o = [0, 0]) => [
     o[0] + f * cos(a) - s * sin(a),
@@ -23,30 +27,63 @@ export function cat({ step = 0, sit = 0, yaw = 0, look = 0, tail = 0, ears = 0, 
     list.push([p[0], p[1], q[0], q[1], ra, rb]);
   };
   const k = sit,
-    sway = 0.012 * sin(2 * step) * (1 - k);
-  const hip = at([-0.3, 0, 0.45 + sway], [-0.05, 0, 0.2], k),
-    mid = at([-0.02, 0, 0.42], [0.03, 0, 0.36], k),
-    chest = at([0.27, 0, 0.46 - sway], [0.08, 0, 0.53], k),
-    neck = at([0.4, 0, 0.6], [0.09, 0, 0.66], k),
-    head = at([0.5, 0, 0.7 + 0.015 * sin(2 * step + 1)], [0.1, 0, 0.77 + 0.02 * bob], k);
+    sway = 0.012 * sin(2 * step) * (1 - k),
+    front = walk ? walk.front : -sway,
+    rear = walk ? walk.rear : sway,
+    nod = walk ? walk.head : 0.015 * sin(2 * step + 1);
+  const hip = at([-0.3, 0, 0.45 + rear], [-0.05, 0, 0.2], k),
+    mid = at([-0.02, 0, 0.42 + (front + rear) / 2], [0.03, 0, 0.36], k),
+    chest = at([0.27, 0, 0.46 + front], [0.08, 0, 0.53], k),
+    neck = at([0.4, 0, 0.6 + (front + nod) / 2], [0.09, 0, 0.66], k),
+    head = at([0.5, 0, 0.7 + nod], [0.1, 0, 0.77 + 0.02 * bob], k);
   put(hip, mid, mix(0.135, 0.21, k), mix(0.125, 0.18, k));
   put(mid, chest, mix(0.125, 0.18, k), mix(0.135, 0.135, k));
   put(chest, neck, mix(0.14, 0.15, k), mix(0.1, 0.13, k));
   put(neck, head, mix(0.1, 0.13, k), 0.115);
   for (const s of [-1, 1]) {
     const swing = (phase) => step + phase + (s > 0 ? PI : 0);
-    // Front leg: shoulder, elbow, paw.
+    // Front leg: shoulder, elbow or wrist, paw. Sitting down, the paws are lifted into place.
     const a = swing(0.4),
-      paw = at([0.29 + 0.17 * cos(a), 0.055 * s, 0.03 + 0.07 * max(0, sin(a))], [0.2, 0.05 * s, 0.03], k),
-      top = at([0.27, 0.06 * s, 0.42], [0.12, 0.08 * s, 0.45], k),
-      elbow = at([0.24 + 0.06 * cos(a), 0.06 * s, 0.24], [0.15, 0.07 * s, 0.24], k);
+      settle = 0.04 * sin(PI * k),
+      near = walk?.legs[s > 0 ? 1 : 3],
+      // Back while it is down, forward while it is lifted.
+      paw = at(
+        near
+          ? [0.29 + near.paw[0], 0.055 * s, 0.03 + near.paw[1]]
+          : [0.29 - 0.27 * cos(a), 0.055 * s, 0.03 + 0.07 * max(0, sin(a))],
+        [0.2, 0.05 * s, 0.03],
+        k
+      ),
+      top = at([0.27, 0.06 * s, 0.42 + front], [0.12, 0.08 * s, 0.45], k),
+      elbow = at(
+        near ? [0.29 + near.knee[0], 0.06 * s, 0.03 + near.knee[1]] : [0.24 - 0.09 * cos(a), 0.06 * s, 0.24],
+        [0.15, 0.07 * s, 0.24],
+        k
+      );
+    paw[2] += s > 0 ? settle : 0;
     put(top, elbow, 0.07, 0.042);
     put(elbow, paw, 0.042, 0.032);
     // Hind leg. Sitting, it is a haunch.
     const b = swing(PI + 0.9),
-      foot = at([-0.32 + 0.17 * cos(b), 0.06 * s, 0.03 + 0.06 * max(0, sin(b))], [0.12, 0.17 * s, 0.04], k),
-      hock = at([-0.42 + 0.13 * cos(b), 0.065 * s, 0.2], [-0.02, 0.17 * s, 0.14], k);
-    put(at([-0.3, 0.06 * s, 0.4], [-0.04, 0.11 * s, 0.17], k), hock, mix(0.1, 0.15, k), mix(0.045, 0.12, k));
+      far = walk?.legs[s > 0 ? 0 : 2],
+      foot = at(
+        far
+          ? [-0.32 + far.paw[0], 0.06 * s, 0.03 + far.paw[1]]
+          : [-0.32 - 0.27 * cos(b), 0.06 * s, 0.03 + 0.06 * max(0, sin(b))],
+        [0.12, 0.17 * s, 0.04],
+        k
+      ),
+      hock = at(
+        far ? [-0.32 + far.knee[0], 0.065 * s, 0.03 + far.knee[1]] : [-0.42 - 0.2 * cos(b), 0.065 * s, 0.2],
+        [-0.02, 0.17 * s, 0.14],
+        k
+      );
+    put(
+      at([-0.3, 0.06 * s, 0.4 + rear], [-0.04, 0.11 * s, 0.17], k),
+      hock,
+      mix(0.1, 0.15, k),
+      mix(0.045, 0.12, k)
+    );
     put(hock, foot, mix(0.043, 0.09, k), mix(0.032, 0.045, k));
   }
   // The tail is up when it walks, and lies round it when it sits. Its tip keeps time.
@@ -84,8 +121,13 @@ export function cat({ step = 0, sit = 0, yaw = 0, look = 0, tail = 0, ears = 0, 
 
 // What it does while the window is shown: comes in, sits down with its back to us, listens,
 // and then looks round. t in seconds from the start of the show.
-export function visit(t, from, turn_, beat) {
-  const walk = smooth(0, 1, clamp((t - 0.6) / 4.6)) * 0.35 + 0.65 * clamp((t - 0.6) / 4.6),
+export function visit(t, from, turn_, beat, stride) {
+  // It sets off gently and slows before it sits.
+  const u = clamp((t - 0.6) / 4.6),
+    [a, b] = [0.12, 0.3],
+    walk =
+      (u < a ? (u * u) / (2 * a) : u - a / 2 - (u > 1 - b ? (u - 1 + b) ** 2 / (2 * b) : 0)) /
+      (1 - (a + b) / 2),
     sit = smooth(5.0, 6.1, t),
     away = smooth(5.3, 6.6, t),
     back = smooth(turn_, turn_ + 1.1, t);
@@ -99,6 +141,8 @@ export function visit(t, from, turn_, beat) {
     back,
     pose: cat({
       step: (from < 0 ? 1 : -1) * x * 5.4 * 1.6,
+      // By the ground covered from where it came in; a lifted paw comes down as it stops.
+      walk: stride && walkPose(stride, (3.6 - abs(x)) / walkSize, 1 - smooth(4.5, 5.2, t)),
       sit,
       yaw,
       // Over its shoulder, until it looks straight at us.
@@ -113,8 +157,10 @@ export function visit(t, from, turn_, beat) {
 export const catGLSL = /* glsl */ `
 uniform vec4 fur_[${bones}];
 uniform vec2 girth[${bones}];
-uniform vec4 stand_;   // where it stands on the glass, its size, how much of it is there
-uniform vec4 gleam[2]; // its eyes: place, how squarely, how wide the pupil
+// where it stands on the glass, its size, how much of it is there
+uniform vec4 stand_;
+// its eyes: place, how squarely, how wide the pupil
+uniform vec4 gleam[2];
 uniform float lids_;
 float catAt(vec2 q){
   float d=9.;

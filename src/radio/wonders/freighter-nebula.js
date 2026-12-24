@@ -17,7 +17,7 @@ const bands = 4; // the volume is renewed in as many frames
 
 export const volumeGLSL = /* glsl */ `
 uniform sampler2D volume;
-uniform vec4 dream;            // what is usual in this dream: thickness, how much it varies, light; is it there
+uniform vec4 dream;            // what is usual in this dream: thickness, how much it varies, light
 vec4 slice_(vec2 p,float k){
   vec2 home=vec2(mod(k,${across}.),floor(k/${across}.+.001));
   return texture2D(volume,(home*${cell}.+1.+p*${slices}.)/vec2(${wide}.,${tall}.));
@@ -32,7 +32,7 @@ vec4 gasAt(vec3 p){
 }
 // How much there is, compared with the rest of the dream: half of it is above .5.
 float rich(float a){
-  return sat(.5+.36*(a/(3.+a)-dream.x)/dream.y)*dream.w;
+  return sat(.5+.36*(a/(3.+a)-dream.x)/dream.y);
 }
 // A dream in one color would be a fog. Where the gas is thin at large, it shines cold
 // instead of warm, or warm instead of cold.
@@ -176,6 +176,32 @@ export function dreams(w) {
     ends[k].image.data = bytes;
     ends[k].needsUpdate = true;
     usual[k].fromArray(measured);
+    known = 1;
+  };
+  // Half way between two dreams the gas is often much thinner than half way between
+  // what is usual in each, and the whole cloud would go black and come back. So the
+  // blends in between are measured too, one in a frame.
+  const knots = [0, 1, 2, 3, 4].map(() => new T.Vector4()),
+    blend = new Uint8Array(size),
+    there = new T.Vector4();
+  let known = 1;
+  const measure = () => {
+    if (known > 3) return;
+    const from = ends[0].image.data,
+      to = ends[1].image.data,
+      a = known / 4;
+    for (let i = 0; i < size; i++) blend[i] = from[i] + (to[i] - from[i]) * a + 0.5;
+    knots[known++].fromArray(net.usual(blend));
+  };
+  // What is usual at this place of the walk, from the places measured so far.
+  const read = (q) => {
+    knots[0].copy(usual[0]);
+    knots[4].copy(usual[1]);
+    let low = Math.min(3, Math.floor(q * 4)),
+      high = low + 1;
+    while (low >= known) low--;
+    if (high >= known) high = 4;
+    return there.lerpVectors(knots[low], knots[high], (q * 4 - low) / (high - low));
   };
   let began = false,
     lone = true,
@@ -185,6 +211,17 @@ export function dreams(w) {
   const calm = typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA;
   return {
     scene,
+    // The first cloud is painted before the scene is shown, so that it is there from
+    // the first picture on.
+    *ready() {
+      while (net && !painted.length) {
+        paint(hurry);
+        yield;
+      }
+      // Twice: to hang it up, and to take its measure.
+      this.step(0, 0);
+      this.step(0, 0);
+    },
     // How far from one dream to the next; `pace` in dreams a second.
     step(dt, pace) {
       // A film has no time to wait for: it paints what it needs.
@@ -218,11 +255,12 @@ export function dreams(w) {
       }
       // It never stands still at a dream and never starts with a jerk.
       u.q.value = walk;
-      for (const k of ['x', 'y', 'z']) dream[k] = usual[0][k] + (usual[1][k] - usual[0][k]) * walk;
-      const colors = usual[0].w + (usual[1].w - usual[0].w) * walk;
-      plain.value = smooth(0.24, 0.11, colors);
-      // The first one comes up like a slide that is brought into the light.
-      dream.w = Math.min(1, dream.w + dt / 1.5);
+      if (!lone) measure();
+      const now = read(walk);
+      dream.x = now.x;
+      dream.y = now.y;
+      dream.z = now.z;
+      plain.value = smooth(0.24, 0.11, now.w);
     },
     bake(renderer) {
       const saved = renderer.getRenderTarget();

@@ -63,6 +63,7 @@ const strip = () => {
 const waves = /* glsl */ `
 ${placeGLSL}
 uniform float glass; // how still the water lies, before a great moment
+uniform vec2 moon; // how far its reflection has drifted into place, and from which way
 uniform vec2 thin; // which splashes are only spray
 // How fast the water goes here: still in the ponds, quick in the stream.
 float haste(float y){return smoothstep(3.6,8.6,abs(y));}
@@ -193,22 +194,32 @@ export function water(w) {
     vec2 lean=(.05*sway.xy+.09*ring)*(1.-.9*glass);
     float ripple=fbm(q*vec2(1.5,2.6)+vec2(.17,-.21)*swift+lean*3.);
     c+=sun*vec3(.4,.66,.62)*bell(26.*(ripple-.53))*(.16+.2*mass.z)*(1.-.85*inside)*(1.-.6*fast)*(1.-.85*glass);
-    if(scene.y>0.){
+    if(scene.y>0.||moon.x>0.){
       // The moon lies on the water. The dragon takes it for a pearl.
       vec2 m=h+.7*lean+.05*(vec2(noise(h*4.+clock),noise(h*4.+9.-clock))-.5);
       float r=length(m),hit=0.;
       for(int i=0;i<2;i++){float a=mark.w-crash[i].w;hit=max(hit,step(0.,a)*exp(-.9*a)*step(length(home(crash[i].xy)),2.));}
       m+=hit*.5*vec2(sin(7.*m.y+5.*clock),cos(6.*m.x-4.*clock));
       r=mix(r,length(m),step(.01,hit));
-      float disc=smoothstep(1.05,.97,r);
-      float seas=fbm(m*1.5+3.);
+      // It rides down the current from out of the picture, round and whole, its rim
+      // trembling in the running water until it comes to rest, and goes on the same way.
+      float go=1.-moon.x;
+      vec2 piece=m;
+      piece.y-=12.*moon.y*go*go;
+      piece+=go*vec2(.06*sin(5.3*m.y+3.*clock)+.03*sin(11.*m.y-5.*clock),.04*sin(5.1*m.x+2.3*clock));
+      piece.y/=1.+.08*go;
+      float disc=smoothstep(1.05+.03*go,.97-.03*go,length(piece))*step(.001,moon.x);
+      disc*=1.-.2*go*smoothstep(.5,.8,noise(vec2(m.x*1.6,m.y*5.5+2.*clock)));
+      r=mix(length(piece),r,smoothstep(.85,1.,moon.x));
+      float seas=fbm(piece*1.5+3.);
       vec3 pearl=mix(vec3(.42,.54,.74),vec3(1.12,1.08,.98),smoothstep(.33,.56,seas))*(1.-.35*r*r);
-      c=mix(c,pearl*(.62+.25*lightLevel.x),disc*scene.y);
-      cover=max(cover,disc*scene.y);
-      c+=vec3(.32,.5,.8)*scene.y*(.34*exp(-1.1*max(0.,r-1.))+.2*bell((r-1.02)*7.))*(1.-disc);
+      disc*=mix(.75,1.,moon.x);
+      c=mix(c,pearl*(.62+.25*lightLevel.x),disc);
+      cover=max(cover,disc);
+      c+=vec3(.32,.5,.8)*sq(moon.x)*(.34*exp(-1.1*max(0.,r-1.))+.2*bell((r-1.02)*7.))*(1.-disc);
       // Its light breaks up on the ripples further out.
       float shard=bell(9.*(ripple-.5))*exp(-.24*r*r);
-      c+=vec3(.6,.78,1.)*shard*.3*scene.y*(1.-disc);
+      c+=vec3(.6,.78,1.)*shard*.3*moon.x*(1.-disc);
       // Stars, held by the still water.
       vec2 cell=floor(q*2.4),d=fract(q*2.4+lean*.7)-.5-.7*(vec2(hash21(cell),hash21(cell+19.))-.5);
       float star=step(.72,hash21(cell+5.))*bell(length(d)*22.)*(.4+.6*sin(1.7*clock+40.*hash21(cell+3.)));
@@ -256,6 +267,7 @@ export function stones(w) {
     128,
     /* glsl */ `
     float upper=floor(id/64.),k=mod(id,64.);
+    readFields(int(k));
     float side=mod(k,2.)*2.-1.,g=fract(k*.6180339+.31*A.x),y,x,size_;
     if(k<30.){
       y=-10.4+23.*(floor(k*.5)+.5+.5*B.y)/15.;
@@ -278,7 +290,7 @@ export function stones(w) {
       size_=.62+.4*g;
     }
     vec3 q=normalize(position),e=normalize(cross(q,vec3(.31,.2,.93)));
-    float a=id*2.4+salt;
+    float a=k*2.4+salt;
     vec3 form=size_*vec3(1.12+.2*A.w,.86,.62);
     vec3 q1=normalize(q+.06*e),q2=normalize(q+.06*cross(q,e));
     q*=lump(q,a)*form;q1*=lump(q1,a)*form;q2*=lump(q2,a)*form;
@@ -297,7 +309,7 @@ export function stones(w) {
       fragmentCode: 'varying vec3 nor;' + placeGLSL,
       fragment: /* glsl */ `
       vec3 n=normalize(nor);
-      vec2 q=at.xy*2.1+paint.x;
+      vec2 q=home(at.xy)*2.1+paint.x;
       float grain=fbm(q*3.+at.z*2.),fine=noise(q*17.);
       float hour=hourAt(at.xy),up=at.z-surf(at.y);
       n=normalize(n+.55*vec3(grain-.5,fbm(q*3.+7.)-.5,0.));
@@ -327,7 +339,7 @@ vec3 mooring(float i,float upper){
   if(i==0.||i==2.)pivot*=vec2(.93,.92);
   else {
     if(k==1.||k==3.)pivot*=vec2(1.16,1.1);
-    pivot+=turn(f*2.49+2.9*k+.12*salt+upper)*vec2(.78+.15*f,0.);
+    pivot+=turn(f*2.49+2.9*k+.12*salt)*vec2(.78+.15*f,0.);
   }
   pivot+=.16*A.xy+.062*vec2(sin(.56*swift+i),cos(.37*swift+i));
   // They make room for the sign.
@@ -344,6 +356,7 @@ export function lilies(w) {
       dark ? 1 : 12,
       /* glsl */ `
       float upper=floor(id/21.),n=mod(id,21.);
+      readFields(int(n));
       float theta=tau*(.02+.94*st.x);
       float r=st.y*(.68+.2*B.w+.13*A.z+.13*sin(n*11.27));
       r*=1.+.045*sin(6.*theta+B.x)+.024*cos(13.*theta);
@@ -364,9 +377,9 @@ export function lilies(w) {
       float streak=abs(sin(a*7.+.53*sin(3.*r)));
       float vein=bell(12.*streak*r);
       float hairs=bell(12.*sin(a*24.+2.3*r));
-      float speckle=noise(at.xy*76.);
+      float speckle=noise(home(at.xy)*76.);
       vec3 c=mix(vec3(.02,.1,.035),mix(vec3(.13,.32,.06),dye[1]*.5,.3),sat(.16+.3*paint.x+.09*speckle+.24*vein+.07*hairs+.25*r));
-      c*=.5+.6*sq(r)+.36*noise(at.xy*2.3+salt)+.17*mass.z;
+      c*=.5+.6*sq(r)+.36*noise(home(at.xy)*2.3+salt)+.17*mass.z;
       c=mix(c,vec3(.3,.12,.03),.5*smoothstep(.86,1.,r)*smoothstep(.4,.8,noise(vec2(a*2.,paint.x*9.))));
       c+=vec3(.14,.17,.05)*bell(35.*(r-.985));
       gl_FragColor=vec4(c*(lamp(hour)*1.15+airy(hour)),1.);
@@ -380,10 +393,11 @@ export function lilies(w) {
     9,
     /* glsl */ `
     float upper=floor(id/56.),n=mod(id,56.);
+    readFields(int(n));
     float flower=2.*floor(n/28.);
     float petal=mod(n,28.),layer=floor(petal/10.);
     float theta=petal*2.4+salt;
-    float grant=beat(idx);
+    float grant=beat(int(n));
     float length=.66-.13*layer+.048*E.x;
     float halfWidth=.134+.021*F.w;
     readFields(int(flower));
@@ -421,13 +435,14 @@ export function petals(w) {
     4,
     4,
     /* glsl */ `
-    float upper=mod(id,2.);
-    float lane=fract(id*.61803),t=fract(id*.7548+.0131*travel+.012*clock*(1.+.4*B.z));
+    float upper=mod(id,2.),pair=floor(id/2.);
+    readFields(int(pair));
+    float lane=fract(pair*.61803),t=fract(pair*.7548+.0131*travel+.012*clock*(1.+.4*B.z));
     float y=11.6-22.*t;
-    float x=(lane*2.-1.)*(bank(y)-.7)+.35*A.x+.3*sin(.4*swift+id);
+    float x=(lane*2.-1.)*(bank(y)-.7)+.35*A.x+.3*sin(.4*swift+pair);
     vec2 q=(st-.5)*vec2(.2,.13);
     q.y*=1.-.5*st.x;
-    float a=id*2.4+.5*sin(.3*clock+id)+2.*C.x;
+    float a=pair*2.4+.5*sin(.3*clock+pair)+2.*C.x;
     p=vec3(x,y+upper*STEP,upper*RISE+.035+.5*dot(q,q)*8.);
     p.xy+=turn(a)*q;
     // The sign keeps its water clear.
@@ -435,7 +450,7 @@ export function petals(w) {
     float r=length(h),k=mark.y*(1.-upper)*step(r,4.)*(1.-smoothstep(3.,4.,r));
     p.xy+=h/max(r,.1)*k*2.4;
     alpha=smoothstep(0.,.05,t)*smoothstep(1.,.95,t)*(1.-.9*k);
-    paint=vec3(C.y,lightBand(idx),fract(id*.37));
+    paint=vec3(C.y,lightBand(int(pair)),fract(pair*.37));
   `,
     {
       code: placeGLSL,

@@ -5,6 +5,7 @@ import { gradual } from '../gradual.js';
 import { studio, stageGLSL, backdrop } from './stage.js';
 import { omens } from './dream.js';
 import { horizon } from './foresight.js';
+import { Contact } from './contact.js';
 import { Liquid, around, rows, samples, rim } from './ferro-shape.js';
 import { relief, peopleGLSL } from './ferro-heads.js';
 
@@ -52,6 +53,7 @@ vec3 nightSky(vec3 r){
   return c;
 }
 // Somebody made of stars swims across it, who is only in the mirror.
+uniform float spine[9]; // The midline of a filmed fish, head to tail.
 float visitor(vec3 r){
   vec3 side=normalize(vec3(-moonAt.z,0.,moonAt.x)),top_=cross(side,moonAt);
   float t=fract(.034*clock+.2+.25*fract(salt))*2.-1.;
@@ -60,7 +62,9 @@ float visitor(vec3 r){
   // Upright for whoever looks into the dish, so upside down in its sky.
   q=turn(-.3*cos(5.*t))*(q-seat)/.17;
   q.y=-q.y;
-  q.y-=.09*sin(3.*q.x-2.2*clock)*(1.-q.x);
+  float s=clamp(1.-q.x,0.,2.)*4.;
+  int k=int(min(s,7.));
+  q.y-=2.*mix(spine[k],spine[k+1],s-float(k));
   if(any(greaterThan(abs(q),vec2(1.)))||dot(r,moonAt)<.2)return 0.;
   return texture2D(guest,q*.5+.5).r;
 }
@@ -69,7 +73,7 @@ vec3 mirrored(vec3 r){
   if(r.y>0.){
     c=nightSky(r);
     // Bright in the sky and dark in front of the moon.
-    float ink=visitor(r)*smoothstep(.3,0.,foretold.x);
+    float ink=visitor(r);
     c=mix(c+vec3(.75,.9,1.)*ink*(1.+.8*lightLevel.y),c*(1.-.8*ink),smoothstep(.9945,.996,dot(r,moonAt)));
   }
   else c=nightSky(normalize(vec3(r.x,-r.y+.02,r.z)))*vec3(.12,.13,.17);
@@ -325,7 +329,8 @@ export const ferro = gradual(function* (models, seed) {
     // The vase never takes the place of the drop, nor of what bursts out of it.
     ready: () => !(w.foresight?.until < horizon) && !(liquid.blown < 4),
   });
-  const liquid = new Liquid(w.design);
+  const touch = new Contact(models, seed);
+  const liquid = new Liquid(w.design, touch);
   const lathe = new T.DataTexture(new Float32Array(samples * 8), samples, 2, T.RGBAFormat, T.FloatType);
   u.lathe = uniform(lathe);
   u.scene_ = uniform(new T.Vector4());
@@ -333,6 +338,9 @@ export const ferro = gradual(function* (models, seed) {
   u.moonAt = uniform(new T.Vector3());
   const guests = ['whale', 'dragon', 'greatfish', 'mermaid'];
   u.guest = uniform(starMap(models.nets[guests[Math.floor(4 * w.rng())]]));
+  const fish = w.gaits.swimmer({ mode: 'Carangiform', speed: 0.8, length: 1 });
+  u.spine = uniform(new Float32Array(9));
+  let swum = 0;
   yield;
   const { data, size } = yield* relief();
   const people = new T.DataTexture(data, ...size, T.RGBAFormat);
@@ -344,6 +352,7 @@ export const ferro = gradual(function* (models, seed) {
   const { dispose } = w;
   w.dispose = () => {
     lathe.dispose();
+    touch.dispose();
     people.dispose();
     u.guest.value.dispose();
     dispose?.call(w);
@@ -387,6 +396,10 @@ export const ferro = gradual(function* (models, seed) {
     for (let i = 0; i < image.data.length; i++)
       image.data[i] = mix(liquid.last[i], liquid.table[i], fraction);
     lathe.needsUpdate = true;
+    // It beats as it goes, a third of its length a second.
+    fish.advance(0.32 * (w.time - swum));
+    swum = w.time;
+    for (let i = 0; i < 9; i++) u.spine.value[i] = fish.y(i / 8);
     const { tower, ball, crown, pagoda, vase, drop } = liquid.view,
       v = w.movement.pose,
       t = w.time;

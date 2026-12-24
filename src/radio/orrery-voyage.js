@@ -19,6 +19,14 @@ const stands = 7.8,
 // Before a moment the arms stand up this far on hinges at this radius.
 const steep = 1.4,
   hinge = 0.3;
+// Lined up, each planet stands on its own brass stem, long enough that no two can meet;
+// as they swell the stems draw out further. Stood up in a tower the stems draw in and
+// the arms draw out instead, so that the tower stays one spine.
+const posts = [0, 0.15, 0, 0, 0.4, 0.85, -0.15, 0.2],
+  further = [0, 0, 0, 0, 0.3, 0.75, -0.1, 0.15],
+  grows = 0.35,
+  tele = [0, 0.12, 0, 0, 0.4, 0.9, 1.2, 1.5];
+const near = (d) => d - TAU * Math.round(d / TAU);
 
 // The camera falls towards the one point that is in the same place in every machine:
 // on the third planet of the third planet of the third planet. All of them turn alike,
@@ -41,12 +49,20 @@ export class Voyage {
     this.small = new T.Vector3();
     this.goal = new T.Vector3();
     this.lined = 0;
+    this.line = new Float64Array(8);
+    this.lineFar = new Float64Array(8);
     this.extra = new Float64Array(8); // How far each arm was moved off its own course
     this.turns = new Int32Array(8);
+    // The great machine is not wound with ours; it keeps its own pose, and at each
+    // wrap takes up exactly the one of the machine that has grown into its place.
+    this.course = new Float64Array(8);
+    this.far = new Float64Array(8);
+    this.farExtra = new Float64Array(8);
+    this.farLift = this.farSwell = 0;
+    this.lap = null;
     this.cocked = null; // The moment the machine is wound for
     this.swell = 0;
     this.met = 0;
-    this.gone = 0; // How far the planets of the great machine have shrunk away
     this.high = 0; // How far the eye climbs, clear of the outer planets
     this.lift = 0; // How far the arms stand up
     this.rise = 0; // How far the eye looks up after them
@@ -69,8 +85,6 @@ export class Voyage {
       // Wound up, it draws back until the whole machine is in view.
       if (hold) this.trip += (this.cocked.view - this.trip) * -Math.expm1(-1.1 * dt) * hold;
       const hit = 0.7 * response.punch[0] + 0.3 * response.punch[3];
-      // They would sweep past the lens like shutters while the arms wind up.
-      this.gone += clamp((this.cocked ? 1 : 0) - this.gone, -0.16 * dt, 0.85 * dt);
       this.high += ((this.cocked ? 1 : 0) - this.high) * -Math.expm1(-0.9 * dt);
       this.pulse += dt * 3.4;
       if (hit - this.bed > 0.24 && this.pulse > 5) this.pulse = -0.4;
@@ -89,29 +103,55 @@ export class Voyage {
     this.now = mix(this.last, this.trip, fraction);
     const c = quiet ? 0.06 : this.now - Math.floor(this.now),
       turned = this.base + mix(this.turnedLast, this.turned, fraction);
-    const beat = w.meter.response.punch;
-    for (let i = 0; i < 8; i++)
-      angles[i] =
-        starts[i] +
-        this.base +
-        rates[i] * (turned - this.base) +
-        this.extra[i] +
-        0.012 * beat[i % 4] * (i > 3 ? 0.5 : 1);
-    this.wind();
-    this.align();
+    const beat = w.meter.response.punch,
+      { course, far: great, farExtra, extra } = this;
     for (let i = 0; i < 8; i++) {
-      const a = (u.arms.value[i] = hand * angles[i]),
-        wide = sizes[i] * (i === 2 ? 1 : 1 + 0.55 * this.swell),
-        up = i === 2 ? 0 : this.lift,
-        level = 1.62 - 0.074 * i,
-        out = orbits[i] - hinge,
-        r = hinge + out * cos(up) - (high - level) * sin(up),
-        y = level + out * sin(up) + (high - level) * cos(up);
-      u.globes.value[i].set(r * cos(a), y, -r * sin(a), wide);
+      course[i] =
+        starts[i] + this.base + rates[i] * (turned - this.base) + 0.012 * beat[i % 4] * (i > 3 ? 0.5 : 1);
+      angles[i] = course[i] + extra[i];
     }
+    this.wind();
+    const dt = clamp(t - (this.shownAt ?? t), 0, 0.2),
+      lap = Math.floor(this.now),
+      wrapped = this.lap !== null && lap !== this.lap;
+    this.shownAt = t;
+    this.lap = lap;
+    for (let i = 0; i < 8; i++) {
+      if (wrapped) farExtra[i] = angles[i] - course[i];
+      else if (!this.cocked) {
+        const rate = (omen.value.x > 0 ? 0.5 : 0.1) * dt;
+        farExtra[i] += clamp(near(extra[i] - farExtra[i]), -rate, rate);
+      }
+      great[i] = course[i] + farExtra[i];
+    }
+    this.farLift = wrapped ? u.raise.value : ease(this.farLift, 0, 0.35, dt);
+    this.farSwell = wrapped ? this.swell : ease(this.farSwell, 0, 0.35, dt);
+    this.align();
+    this.pose(angles, u.raise.value, this.swell, u.arms.value, u.globes.value, u.posts.value, u.reach.value);
+    const { armsFar, globesFar, postsFar, reachFar } = u;
+    this.pose(
+      great,
+      this.farLift,
+      this.farSwell,
+      armsFar.value,
+      globesFar.value,
+      postsFar.value,
+      reachFar.value,
+    );
+    u.raiseFar.value = this.farLift;
+    // The same pictures on both sides of the wrap: nothing to melt over.
+    if (wrapped) w.melting = 0;
     const home = u.globes.value[2];
-    const m = hand * (1.9 + 0.32 * turned);
-    u.globes.value[8].set(home.x + 0.82 * cos(m), high + 0.2 + 0.06 * sin(m), home.z - 0.82 * sin(m), 0.095);
+    // The third one's moon rides above its neighbors and inside the reach of Jupiter.
+    const m = hand * (1.9 + 0.32 * turned),
+      reach = 0.74 - 0.1 * this.swell;
+    u.globes.value[8].set(
+      home.x + reach * cos(m),
+      high + 0.5 + 0.04 * sin(m),
+      home.z - reach * sin(m),
+      0.095,
+    );
+    u.globesFar.value[8].copy(u.globes.value[8]);
 
     // Each machine stands on the third planet of the one before.
     small.set(home.x, high + sizes[2], home.z);
@@ -137,12 +177,46 @@ export class Voyage {
       .add(goal);
     aim.copy(goal);
     aim.y += (3.2 * this.rise - 0.115 * away) * scale;
-    u.outer.value = 1 - smooth(0, 1, this.gone);
-    u.scope.value.set(1.55 * scale, omen.value.x, this.pulse, 1);
+    u.scope.value.set(1.55 * scale, omen.value.x, this.pulse, c);
+    // Once the small world has grown large, the greatest machine slides down out of
+    // the picture, and is left out only when it is gone. Flying out, it rises again.
+    const { drop } = u,
+      ahead = small.copy(aim).sub(eye).normalize();
+    drop.value
+      .set(ahead.x * ahead.y, ahead.y * ahead.y - 1, ahead.z * ahead.y)
+      .normalize()
+      // Flying out it comes up the other way about: most of the distance early, while
+      // still out of sight, then slowly into the picture, settling.
+      .multiplyScalar(
+        mix(
+          100 * smooth(0.4, 0.98, c) ** 2,
+          100 * smooth(0.62, 0.98, c) ** 2 + 22 * smooth(0.18, 0.74, c),
+          smooth(0.1, 1, omen.value.x),
+        ),
+      );
+    levels[0].x += drop.value.x;
+    levels[0].y += drop.value.y;
+    levels[0].z += drop.value.z;
     const { camera } = w;
     camera.near = Math.max(0.012, 0.1 * scale);
     camera.far = 260;
     w.view(eye.toArray(), aim.toArray(), 37, 1.5);
+  }
+  // The arms and planets of a machine: bearing, hinge, swell, stem and length.
+  pose(angles, lift, swell, arms, globes, stems, reaches) {
+    for (let i = 0; i < 8; i++) {
+      const a = (arms[i] = this.hand * angles[i]),
+        wide = sizes[i] * (i === 2 ? 1 : 1 + grows * swell),
+        up = i === 2 ? 0 : lift,
+        stood = up / steep,
+        stem = (stems[i] = (posts[i] + further[i] * swell) * (1 - stood * stood)),
+        level = 1.62 - 0.074 * i,
+        out = orbits[i] - hinge + (reaches[i] = tele[i] * stood),
+        tall = high + stem - level,
+        r = hinge + out * cos(up) - tall * sin(up),
+        y = level + out * sin(up) + tall * cos(up);
+      globes[i].set(r * cos(a), y, -r * sin(a), wide);
+    }
   }
   // Before a great moment the arms stand up on their hinges, a click at a time,
   // until the planets are one tall tower over the sun and night has fallen round
@@ -219,26 +293,32 @@ export class Voyage {
   }
   // Where arm i stands on the line, and how far behind it the spring holds it.
   spoke(i, kind) {
-    return (TAU * (i < 2 ? i + 2 : i - 2)) / spokes[kind] % TAU;
+    return ((TAU * (i < 2 ? i + 2 : i - 2)) / spokes[kind]) % TAU;
   }
   back(i) {
     return 0.34 * (i < 2 ? i + 1 : i);
   }
   // Meanwhile the planets of all the machines come to stand in one line.
   align() {
-    const { omen, angles } = this;
+    const { omen, angles, far } = this;
     const { x: presence, y: age, z: count } = omen.value;
     if (presence <= 0) return;
     if (this.lined !== count) {
       this.lined = count;
-      this.line = angles.map((a) => angles[2] + TAU * Math.round((a - angles[2]) / TAU));
-      this.line = this.line.map((a, i) => (i === 2 ? angles[2] : a + 0.05 * (i - 2)));
+      this.lineUp(angles, this.line);
+      this.lineUp(far, this.lineFar);
     }
     for (let i = 0; i < 8; i++) {
       if (i === 2) continue;
       const q = smooth(0.1 * i, 2.6 + 0.2 * i, age) * smooth(15.4 - 0.05 * i, 12.2, age);
       angles[i] = mix(angles[i], this.line[i], q);
+      far[i] = mix(far[i], this.lineFar[i], q);
     }
+  }
+  lineUp(list, line) {
+    const third = this.angles[2];
+    for (let i = 0; i < 8; i++)
+      line[i] = i === 2 ? third : third + TAU * Math.round((list[i] - third) / TAU) + 0.05 * (i - 2);
   }
   // The title stands on the ring of the year, on the far side of it, as long as
   // the whole machine is in view.

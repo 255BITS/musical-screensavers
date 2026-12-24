@@ -89,7 +89,7 @@ export function rings(models, seed) {
       float near=dot(ray,-cameraPosition);
       vec3 closest=cameraPosition+ray*near;
       float halo=length(closest)-${R.toFixed(2)};
-      vec3 air=mix(side0[2],side1[2],disc.x);
+      vec3 air=mix(side0[2],side1[2],mix(disc.x,1.-disc.x,disc.y/3.14159265));
       if(near>0.)space+=air*exp(-max(0.,halo)*11.)*(.08+.24*sat(.4+dot(star,normalize(closest))));
       float glare=sat(dot(ray,star));
       space+=vec3(1.,.86,.66)*(.35*pow(glare,60.)+4.*smoothstep(.9992,.9996,glare));

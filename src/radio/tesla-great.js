@@ -38,8 +38,10 @@ export const glow = /* glsl */ `
   float d=length(vec2(ends.x-clamp(ends.x,0.,ends.z),ends.y));
   float edge=1.-smoothstep(.6,1.,d/ends.w);
   float core=1.-smoothstep(core_*.5,core_*1.2,d);
-  vec3 near=mix(dye[1],ember,warm_),far=mix(mix(dye[0],dye[1],.55),ember*vec3(1.,.55,.4),warm_);
-  vec3 c=mix(near,dye[2],.62-.25*warm_)*2.1*core+mix(near,dye[2],.25)*.9*exp(-d/(core_*2.4))+far*.24*exp(-d*13.);
+  // Above 1, warm_ is white heat on top of the warmest: a fresh ember.
+  float white_=max(0.,warm_-1.),warm=min(warm_,1.);
+  vec3 near=mix(dye[1],ember,warm),far=mix(mix(dye[0],dye[1],.55),ember*vec3(1.,.55,.4),warm);
+  vec3 c=mix(mix(near,dye[2],.62-.25*warm),vec3(1.15),white_)*2.1*core+mix(near,dye[2],.25)*.9*exp(-d/(core_*2.4))+far*.24*exp(-d*13.);
   gl_FragColor=vec4(c*alpha*edge,1.);
 `;
 

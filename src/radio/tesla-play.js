@@ -1,6 +1,7 @@
 import { clamp, mix, shuffled, smooth } from '../random.js';
 import { poses } from './tesla-cat.js';
 import { prey } from './tesla-line.js';
+import { yarn } from './tesla-yarn.js';
 
 export const LENGTH = 1.55;
 const sign = (x) => (x < 0 ? -1 : 1);
@@ -63,7 +64,7 @@ export class Play {
     this.nextWink = 3;
     this.burst = { age: 9, power: 0 };
     this.paws = Array.from({ length: 6 }, () => [0, 0, 9]);
-    this.moved = 0;
+    this.last = this.x;
     this.eager = 0;
     this.cast = shuffled(prey, rng);
     this.scene = this.script();
@@ -104,7 +105,6 @@ export class Play {
       v += (want - v) * 0.14;
       const step = way * Math.min(v * this.dt, Math.abs(x - this.x));
       this.x += step;
-      this.moved += step;
       yield;
     }
     cat.goal = poses.stand;
@@ -175,7 +175,6 @@ export class Play {
     // Creep, then stop with the hips going from side to side.
     for (let t = 0; t < 1.3; t += this.dt) {
       this.x += way * 0.22 * this.dt;
-      this.moved += way * 0.1 * this.dt;
       yield;
     }
     for (let t = 0; t < 2.2; t += this.dt) {
@@ -197,89 +196,6 @@ export class Play {
     yield* this.wait(0.8);
     this.look = [1, 0.3];
     yield* this.wait(0.7);
-    this.look = [0, 0];
-  }
-  *yarn(seconds) {
-    const { cat, wire } = this,
-      { ball } = wire;
-    let way = this.x > 0 ? -1 : 1;
-    yield* this.walk(way * -1.3);
-    cat.face = way;
-    ball.x = this.x + way * 1.55;
-    ball.r = 0.56;
-    let v = 0,
-      up = 0;
-    ball.y = 0;
-    this.rate.wound = 0.7;
-    this.goal.wound = 1;
-    this.goal.close = 0.7;
-    this.look = [way, -0.1];
-    yield* this.wait(1.5);
-    cat.goal = poses.sit;
-    let lift = 0,
-      swat = 9,
-      idle = 0;
-    const reach = 1.32,
-      wall = wire.span - 0.85;
-    for (let t = 0; t < seconds; t += this.dt) {
-      const gap = ball.x - this.x;
-      way = sign(gap);
-      idle += this.dt;
-      swat += this.dt;
-      const to = clamp(ball.x - way * reach, -wire.span + 0.5, wire.span - 0.5) - this.x;
-      up -= 6.6 * this.dt;
-      ball.y = Math.max(0, ball.y + up * this.dt);
-      if (ball.y === 0 && up < -1) {
-        up *= -0.35;
-        wire.ring = 0.5;
-        this.spark(ball.x, this.ground(ball.x));
-      }
-      if (ball.y > 0.25) {
-        this.look = [clamp(gap), clamp(ball.y)];
-        cat.goal = poses.stand;
-        lift *= 0.8;
-      } else if (Math.abs(gap) > reach + 0.12 && Math.abs(to) > 0.05) {
-        cat.goal = poses.walk;
-        cat.stiff = 10;
-        cat.face = way;
-        const step = clamp(to, -1.5 * this.dt, 1.5 * this.dt);
-        this.x += step;
-        this.moved += step;
-        lift *= 0.8;
-      } else {
-        cat.goal = poses.sit;
-        cat.face = way;
-        lift += (1 - lift) * 0.2;
-        if (idle > 0.45 && (this.beat || idle > 1.3)) {
-          v = way * (1.5 + 0.9 * this.hit);
-          // At the end of the wire it goes up and over the cat's own head.
-          if (ball.x * way > 1.2) {
-            v = -way * 1.9;
-            up = 3.9;
-          }
-          swat = idle = 0;
-          this.spark(ball.x - way * ball.r, this.y + 0.6);
-        }
-      }
-      // It rolls down into the sag of the wire and back.
-      v *= Math.exp(-0.55 * this.dt);
-      v -= 0.5 * ball.x * this.dt;
-      if (Math.abs(ball.x) > wall && v * ball.x > 0) v *= -0.7;
-      ball.x += v * this.dt;
-      ball.roll += (v * this.dt) / ball.r;
-      const s = Math.exp(-7 * swat);
-      cat.paw = [mix(0.44, 0.72, s), mix(0.52 + 0.08 * Math.sin(5 * t), 0.5, s), lift];
-      if (ball.y <= 0.25) this.look = [0.9 * way, -0.15];
-      yield;
-    }
-    // Enough: it jumps right into the middle of it.
-    cat.paw = null;
-    cat.goal = poses.crouch;
-    yield* this.wait(0.5);
-    yield* this.leap(clamp(ball.x, -1.9, 1.9), 0.8, 0.55);
-    this.explode();
-    this.goal.close = 0;
-    yield* this.wait(0.6);
     this.look = [0, 0];
   }
   // It sits on a coil. The wire breaks, and something looks in at the window.
@@ -439,7 +355,7 @@ export class Play {
     for (;;) {
       const act = this.act++;
       if (act % 4 === 0) yield* this.dark();
-      else if (act % 4 === 2) yield* this.yarn(9.5);
+      else if (act % 4 === 2) yield* yarn(this, 9.5);
       else yield* this.tease(this.cast[(act >> 1) % this.cast.length]);
     }
   }
@@ -472,7 +388,6 @@ export class Play {
       if (Math.cos(cat.yaw) * cat.face > 0.5) {
         const step = clamp(d, -2 * dt, 2 * dt);
         this.x += step;
-        this.moved += step;
       }
     } else if (want) {
       cat.goal = poses.sit;
@@ -494,7 +409,6 @@ export class Play {
     this.hit = clamp(2.4 * (raw - this.calm));
     this.calm += (raw - this.calm) * -Math.expm1(-1.3 * dt);
     this.eager += (air.level - this.eager) * -Math.expm1(-2 * dt);
-    this.moved = 0;
     // The rare event may interrupt anything but a jump and the arrival.
     if (omen.value.y >= 0 && omen.value.z > this.met && !this.air && this.seen > 0.9) {
       this.met = omen.value.z;
@@ -544,7 +458,9 @@ export class Play {
     cat.blink = Math.sin(Math.PI * this.wink) ** 2;
     const under = (dx) =>
       this.air || this.perch ? 0 : (this.ground(this.x + LENGTH * dx) - this.y) / LENGTH;
-    cat.step(dt, this.moved / LENGTH, under);
+    // The legs go by where the cat really got to; a leap is not walked.
+    cat.step(dt, this.air ? 0 : (this.x - this.last) / LENGTH, under);
+    this.last = this.x;
     for (const i of cat.steps) {
       const b = 4 * (3 + 4 * i + 3);
       this.spark(this.x + LENGTH * cat.bones[b + 2], this.y + LENGTH * cat.bones[b + 3] - 0.05);

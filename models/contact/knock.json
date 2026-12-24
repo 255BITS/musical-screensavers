@@ -1,0 +1,1551 @@
+{
+ "name": "contact-knock",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "particlegan": "0.19.0, sources sha256 38d2e8023659e9bacab27b27c7821b2e8fa32ff14bd0f5238f2f878ebd09ecc1",
+ "commit": "",
+ "torch": "2.13.0+cu126",
+ "numpy": "2.5.2",
+ "sources": [
+  {
+   "name": "DAIR Lab ContactNets, tracked tosses of a cube onto a table",
+   "url": "https://github.com/DAIRLab/contact-nets",
+   "licence": "BSD-3-Clause, Copyright (c) 2020 DAIR Lab (the repository's licence, https://github.com/DAIRLab/contact-nets/blob/main/LICENSE, text in notices/contact-nets-BSD-3.txt; no separate data licence is stated)"
+  }
+ ],
+ "size": "edge of the cube, 0.1048 m; speeds v / sqrt(g size), spin w sqrt(size / g), g 9.81",
+ "cues": [
+  "vn",
+  "vt",
+  "tilt",
+  "spin"
+ ],
+ "cue_range": [
+  [
+   0.08577072620391846,
+   0.3179696798324585,
+   2.6732739570434205e-05,
+   0.1419774442911148
+  ],
+  [
+   1.2283637523651123,
+   1.2727503776550293,
+   0.35020682215690613,
+   1.2683054208755493
+  ]
+ ],
+ "cue_quantiles": [
+  [
+   0.11118273437023163,
+   0.4759830906987191,
+   0.00011850299706566148,
+   0.20911297500133516
+  ],
+  [
+   0.19824837148189545,
+   0.685637354850769,
+   0.0008017176296561956,
+   0.3448214828968048
+  ],
+  [
+   0.3622565269470215,
+   0.8754226565361023,
+   0.032791923731565475,
+   0.4859248697757721
+  ],
+  [
+   0.9188486933708191,
+   1.071643590927124,
+   0.2008569985628128,
+   0.69110506772995
+  ],
+  [
+   1.1187230110168453,
+   1.2148342013359068,
+   0.3004390120506286,
+   1.022553378343581
+  ]
+ ],
+ "block": [
+  48,
+  1,
+  6
+ ],
+ "channels": [
+  "along (sizes)",
+  "aside (sizes)",
+  "up above rest (sizes)",
+  "axis along",
+  "axis aside",
+  "axis up"
+ ],
+ "seconds": 0.7833333333333333,
+ "step": 0.016666666666666666,
+ "zero": "the last state before the impact",
+ "settings": {
+  "steps": 8000,
+  "width": 160,
+  "z": 16,
+  "particles": 1024,
+  "batch": 64,
+  "pack": 4,
+  "power": 0.2,
+  "critic": 192,
+  "residual": 1,
+  "patterns": 32,
+  "jitter": 0.0,
+  "critic_hidden": 192,
+  "near": 46,
+  "blend": 0.16
+ },
+ "seed": 0,
+ "split": 0,
+ "selected_step": 7200,
+ "patterns_kept": 0.999,
+ "multiplies": 33920,
+ "rows": {
+  "train": {
+   "tosses": 322,
+   "rows with mirrors": 1868,
+   "later impacts": 1224
+  },
+  "validation": {
+   "tosses": 108,
+   "rows with mirrors": 642,
+   "later impacts": 426
+  },
+  "held out": {
+   "tosses": 107,
+   "rows with mirrors": 580,
+   "later impacts": 366
+  }
+ },
+ "gaussian": {
+  "squared": true,
+  "scaled": true
+ },
+ "equation": {
+  "scatter": 0.3,
+  "height from tilt": 0.9693,
+  "settling time of height": 1.1842,
+  "restitution": 0.0,
+  "slide: share of vt kept": 0.9417,
+  "slide: loss per vn": 0.0506,
+  "sliding friction": 0.1894,
+  "rocking decay": 1.3841,
+  "rocking frequency": 0.02,
+  "roll time": 2.4856,
+  "roll travel": 0.2257
+ },
+ "settle": {
+  "steps": [
+   0,
+   8
+  ],
+  "rule": "training/contact/knock.py settle(); apply after decoding"
+ },
+ "settle_validation": {
+  "0-8": 0.47973,
+  "0-16": 0.48297,
+  "0-24": 0.48504,
+  "6-30": 0.4857,
+  "12-36": 0.48653
+ },
+ "validation": {
+  "network": 0.48904,
+  "gaussian": 0.48266,
+  "equation": 0.67662,
+  "replay": 0.55832,
+  "network settled": 0.47973,
+  "gaussian settled": 0.47102
+ },
+ "validation_lean": {
+  "network": {
+   "median degrees off a face at the end": 3.39,
+   "share over 5 degrees": 0.4415,
+   "share over 15 degrees": 0.2605
+  },
+  "gaussian": {
+   "median degrees off a face at the end": 5.37,
+   "share over 5 degrees": 0.511,
+   "share over 15 degrees": 0.257
+  },
+  "equation": {
+   "median degrees off a face at the end": 0.0,
+   "share over 5 degrees": 0.0,
+   "share over 15 degrees": 0.0
+  },
+  "replay": {
+   "median degrees off a face at the end": 0.56,
+   "share over 5 degrees": 0.0,
+   "share over 15 degrees": 0.0
+  },
+  "network settled": {
+   "median degrees off a face at the end": 0.0,
+   "share over 5 degrees": 0.0,
+   "share over 15 degrees": 0.0
+  },
+  "gaussian settled": {
+   "median degrees off a face at the end": 0.0,
+   "share over 5 degrees": 0.0,
+   "share over 15 degrees": 0.0
+  }
+ },
+ "validation_history": [
+  [
+   200,
+   0.501423
+  ],
+  [
+   400,
+   0.491472
+  ],
+  [
+   600,
+   0.489796
+  ],
+  [
+   800,
+   0.489722
+  ],
+  [
+   1000,
+   0.491911
+  ],
+  [
+   1200,
+   0.494548
+  ],
+  [
+   1400,
+   0.494007
+  ],
+  [
+   1600,
+   0.491739
+  ],
+  [
+   1800,
+   0.492567
+  ],
+  [
+   2000,
+   0.492553
+  ],
+  [
+   2200,
+   0.492539
+  ],
+  [
+   2400,
+   0.492483
+  ],
+  [
+   2600,
+   0.492469
+  ],
+  [
+   2800,
+   0.492456
+  ],
+  [
+   3000,
+   0.490038
+  ],
+  [
+   3200,
+   0.490038
+  ],
+  [
+   3400,
+   0.490037
+  ],
+  [
+   3600,
+   0.490036
+  ],
+  [
+   3800,
+   0.490038
+  ],
+  [
+   4000,
+   0.490037
+  ],
+  [
+   4200,
+   0.490034
+  ],
+  [
+   4400,
+   0.490067
+  ],
+  [
+   4600,
+   0.490065
+  ],
+  [
+   4800,
+   0.490065
+  ],
+  [
+   5000,
+   0.490142
+  ],
+  [
+   5200,
+   0.490142
+  ],
+  [
+   5400,
+   0.490159
+  ],
+  [
+   5600,
+   0.49016
+  ],
+  [
+   5800,
+   0.49016
+  ],
+  [
+   6000,
+   0.490161
+  ],
+  [
+   6200,
+   0.490162
+  ],
+  [
+   6400,
+   0.490165
+  ],
+  [
+   6600,
+   0.490166
+  ],
+  [
+   6800,
+   0.48905
+  ],
+  [
+   7000,
+   0.489042
+  ],
+  [
+   7200,
+   0.489036
+  ],
+  [
+   7400,
+   0.490031
+  ],
+  [
+   7600,
+   0.489941
+  ],
+  [
+   7800,
+   0.489937
+  ],
+  [
+   8000,
+   0.489934
+  ]
+ ],
+ "holdout": {
+  "network": {
+   "w1 path": 0.0070236886835723265,
+   "energy path": 0.004042096436023712,
+   "w1 velocity": 0.007913598698445547,
+   "energy velocity": 0.006652273237705231,
+   "w1 joint": 0.011548149674175839,
+   "w1 events": 0.15128207543854388,
+   "score": 0.45248734951019287,
+   "score with shuffled cues": 0.796607494354248,
+   "follows": {
+    "vn": {
+     "read": "hop height, 0.07-0.4 s",
+     "r": 0.7306057165093357,
+     "r shuffled": -0.00991412500246943,
+     "r of the recordings": 0.7257852291143251
+    },
+    "vt": {
+     "read": "distance along at the end",
+     "r": 0.9418431958925998,
+     "r shuffled": -0.007404740431740235,
+     "r of the recordings": 0.961465609816992
+    },
+    "tilt": {
+     "read": "tip at step 0",
+     "r": 0.9755304268805655,
+     "r shuffled": 0.0012084753024797325,
+     "r of the recordings": 0.9999999999999883
+    },
+    "spin": {
+     "read": "turn of the axis in 0.1 s",
+     "r": -0.01615896952418957,
+     "r shuffled": -0.018795795327876796,
+     "r of the recordings": -0.06776509973974848
+    }
+   },
+   "lean": {
+    "median degrees off a face at the end": 4.01,
+    "share over 5 degrees": 0.4707,
+    "share over 15 degrees": 0.2802
+   },
+   "nearest training block": 0.22024720907211304,
+   "near copies": 0.0,
+   "steps below rest": 0.002442528735632184,
+   "length of the axis": [
+    0.5678574746847153,
+    0.9957028031349182,
+    1.6256282472610475
+   ],
+   "steps with an edge 0.05 inside the table": 0.35007183908045975
+  },
+  "gaussian": {
+   "w1 path": 0.007933878922273221,
+   "energy path": 0.006253257393836975,
+   "w1 velocity": 0.010976649966012702,
+   "energy velocity": 0.0076170265674591064,
+   "w1 joint": 0.013217604851811197,
+   "w1 events": 0.1671473763099678,
+   "score": 0.44347959756851196,
+   "score with shuffled cues": 0.7741942405700684,
+   "follows": {
+    "vn": {
+     "read": "hop height, 0.07-0.4 s",
+     "r": 0.6643646618307903,
+     "r shuffled": -0.01018101256727521,
+     "r of the recordings": 0.7257852291143251
+    },
+    "vt": {
+     "read": "distance along at the end",
+     "r": 0.9011011220660632,
+     "r shuffled": -0.0171348410417188,
+     "r of the recordings": 0.961465609816992
+    },
+    "tilt": {
+     "read": "tip at step 0",
+     "r": 0.9518612463250468,
+     "r shuffled": 0.004982904217259058,
+     "r of the recordings": 0.9999999999999883
+    },
+    "spin": {
+     "read": "turn of the axis in 0.1 s",
+     "r": -0.052020393223216395,
+     "r shuffled": -0.017541829897925652,
+     "r of the recordings": -0.06776509973974848
+    }
+   },
+   "lean": {
+    "median degrees off a face at the end": 5.5,
+    "share over 5 degrees": 0.5259,
+    "share over 15 degrees": 0.2914
+   },
+   "nearest training block": 0.25943711400032043,
+   "near copies": 0.0,
+   "steps below rest": 0.004274425287356322,
+   "length of the axis": [
+    0.5559131997823715,
+    0.985858678817749,
+    1.5615926361083985
+   ],
+   "steps with an edge 0.05 inside the table": 0.3809985632183908
+  },
+  "equation": {
+   "w1 path": 0.013625636671343372,
+   "energy path": 0.03618025779724121,
+   "w1 velocity": 0.01840270670753245,
+   "energy velocity": 0.07984721660614014,
+   "w1 joint": 0.023076215447540877,
+   "w1 events": 0.18087689108577876,
+   "score": 0.493633508682251,
+   "score with shuffled cues": 0.763176679611206,
+   "follows": {
+    "vn": {
+     "read": "hop height, 0.07-0.4 s",
+     "r": 0.6687987658657604,
+     "r shuffled": -0.000726611906679847,
+     "r of the recordings": 0.7257852291143251
+    },
+    "vt": {
+     "read": "distance along at the end",
+     "r": 0.5763318762504948,
+     "r shuffled": -0.005188186806260811,
+     "r of the recordings": 0.961465609816992
+    },
+    "tilt": {
+     "read": "tip at step 0",
+     "r": 0.999999999999988,
+     "r shuffled": -0.0009949048576309437,
+     "r of the recordings": 0.9999999999999883
+    },
+    "spin": {
+     "read": "turn of the axis in 0.1 s",
+     "r": -0.1131862594994012,
+     "r shuffled": -0.013667846470820704,
+     "r of the recordings": -0.06776509973974848
+    }
+   },
+   "lean": {
+    "median degrees off a face at the end": 0.0,
+    "share over 5 degrees": 0.0,
+    "share over 15 degrees": 0.0
+   },
+   "nearest training block": 0.2263326644897461,
+   "near copies": 0.0,
+   "steps below rest": 0.0,
+   "length of the axis": [
+    0.9999999403953552,
+    1.0,
+    1.0
+   ],
+   "steps with an edge 0.05 inside the table": 0.017169540229885056
+  },
+  "replay": {
+   "w1 path": 0.005347426295747999,
+   "energy path": -0.0004222393035888672,
+   "w1 velocity": 0.006654874400556315,
+   "energy velocity": 0.0017087683081626892,
+   "w1 joint": 0.008268435914420303,
+   "w1 events": 0.10042376861959465,
+   "score": 0.5458701848983765,
+   "score with shuffled cues": 0.9028719663619995,
+   "follows": {
+    "vn": {
+     "read": "hop height, 0.07-0.4 s",
+     "r": 0.7059265107070916,
+     "r shuffled": -0.008821721573802531,
+     "r of the recordings": 0.7257852291143251
+    },
+    "vt": {
+     "read": "distance along at the end",
+     "r": 0.9470793556011591,
+     "r shuffled": -0.017331800519342175,
+     "r of the recordings": 0.961465609816992
+    },
+    "tilt": {
+     "read": "tip at step 0",
+     "r": 0.991312102801777,
+     "r shuffled": -0.001354772762954827,
+     "r of the recordings": 0.9999999999999883
+    },
+    "spin": {
+     "read": "turn of the axis in 0.1 s",
+     "r": -0.07517097091334697,
+     "r shuffled": -0.025587550416683372,
+     "r of the recordings": -0.06776509973974848
+    }
+   },
+   "lean": {
+    "median degrees off a face at the end": 0.56,
+    "share over 5 degrees": 0.0,
+    "share over 15 degrees": 0.0
+   },
+   "nearest training block": 0.0,
+   "near copies": 1.0,
+   "steps below rest": 0.0,
+   "length of the axis": [
+    0.9999999403953552,
+    1.0,
+    1.0
+   ],
+   "steps with an edge 0.05 inside the table": 0.0
+  },
+  "network settled": {
+   "w1 path": 0.0059250558359124714,
+   "energy path": 0.0011696144938468933,
+   "w1 velocity": 0.008135151682359327,
+   "energy velocity": 0.00735754519701004,
+   "w1 joint": 0.009424050359177124,
+   "w1 events": 0.09496168596075732,
+   "score": 0.445706307888031,
+   "score with shuffled cues": 0.792151927947998,
+   "follows": {
+    "vn": {
+     "read": "hop height, 0.07-0.4 s",
+     "r": 0.7306057165093357,
+     "r shuffled": -0.00991412500246943,
+     "r of the recordings": 0.7257852291143251
+    },
+    "vt": {
+     "read": "distance along at the end",
+     "r": 0.9418431958925998,
+     "r shuffled": -0.007404740431740235,
+     "r of the recordings": 0.961465609816992
+    },
+    "tilt": {
+     "read": "tip at step 0",
+     "r": 0.7652701742108492,
+     "r shuffled": -0.007613053389523734,
+     "r of the recordings": 0.9999999999999883
+    },
+    "spin": {
+     "read": "turn of the axis in 0.1 s",
+     "r": -0.04713881089100776,
+     "r shuffled": -0.026948910304931135,
+     "r of the recordings": -0.06776509973974848
+    }
+   },
+   "lean": {
+    "median degrees off a face at the end": 0.0,
+    "share over 5 degrees": 0.0,
+    "share over 15 degrees": 0.0
+   },
+   "nearest training block": 0.1558806598186493,
+   "near copies": 0.0,
+   "steps below rest": 0.002442528735632184,
+   "length of the axis": [
+    0.9999999403953552,
+    1.0,
+    1.0
+   ],
+   "steps with an edge 0.05 inside the table": 0.03933189655172414
+  },
+  "gaussian settled": {
+   "w1 path": 0.006720771415034411,
+   "energy path": 0.0017094314098358154,
+   "w1 velocity": 0.011596376699909594,
+   "energy velocity": 0.008830234408378601,
+   "w1 joint": 0.01076648879581926,
+   "w1 events": 0.09881513222077024,
+   "score": 0.43709835410118103,
+   "score with shuffled cues": 0.7747423648834229,
+   "follows": {
+    "vn": {
+     "read": "hop height, 0.07-0.4 s",
+     "r": 0.6643646618307903,
+     "r shuffled": -0.01018101256727521,
+     "r of the recordings": 0.7257852291143251
+    },
+    "vt": {
+     "read": "distance along at the end",
+     "r": 0.9011011220660632,
+     "r shuffled": -0.0171348410417188,
+     "r of the recordings": 0.961465609816992
+    },
+    "tilt": {
+     "read": "tip at step 0",
+     "r": 0.7361955768022834,
+     "r shuffled": 0.001689816997834117,
+     "r of the recordings": 0.9999999999999883
+    },
+    "spin": {
+     "read": "turn of the axis in 0.1 s",
+     "r": -0.06168141652177449,
+     "r shuffled": -0.01713170714248964,
+     "r of the recordings": -0.06776509973974848
+    }
+   },
+   "lean": {
+    "median degrees off a face at the end": 0.0,
+    "share over 5 degrees": 0.0,
+    "share over 15 degrees": 0.0
+   },
+   "nearest training block": 0.1600712686777115,
+   "near copies": 0.0,
+   "steps below rest": 0.004274425287356322,
+   "length of the axis": [
+    0.9999999403953552,
+    1.0,
+    1.0
+   ],
+   "steps with an edge 0.05 inside the table": 0.048886494252873565
+  },
+  "real": {
+   "w1 path": 0.005044420169963797,
+   "energy path": -0.0006667375564575195,
+   "w1 velocity": 0.005803246416573339,
+   "energy velocity": -0.00028918683528900146,
+   "w1 joint": 0.008101199137849478,
+   "w1 events": 0.09848810702488525,
+   "nearest training block": 0.11534339189529419,
+   "near copies": 0.04827586206896552,
+   "steps below rest": 0.0,
+   "lean": {
+    "median degrees off a face at the end": 0.53,
+    "share over 5 degrees": 0.0,
+    "share over 15 degrees": 0.0
+   },
+   "steps with an edge 0.05 inside the table": 0.0
+  }
+ },
+ "cue_sweep": {
+  "vn": {
+   "read": "hop height, 0.07-0.4 s",
+   "cue, mean read": [
+    [
+     0.0858,
+     0.0213
+    ],
+    [
+     0.3714,
+     0.0181
+    ],
+    [
+     0.6571,
+     0.0242
+    ],
+    [
+     0.9427,
+     0.0391
+    ],
+    [
+     1.2284,
+     0.0601
+    ]
+   ]
+  },
+  "vt": {
+   "read": "distance along at the end",
+   "cue, mean read": [
+    [
+     0.318,
+     0.2535
+    ],
+    [
+     0.5567,
+     0.6976
+    ],
+    [
+     0.7954,
+     1.32
+    ],
+    [
+     1.0341,
+     2.3908
+    ],
+    [
+     1.2728,
+     3.8049
+    ]
+   ]
+  },
+  "tilt": {
+   "read": "tip at step 0",
+   "cue, mean read": [
+    [
+     0.0,
+     0.0039
+    ],
+    [
+     0.0876,
+     0.0458
+    ],
+    [
+     0.1751,
+     0.0969
+    ],
+    [
+     0.2627,
+     0.2047
+    ],
+    [
+     0.3502,
+     0.373
+    ]
+   ]
+  },
+  "spin": {
+   "read": "turn of the axis in 0.1 s",
+   "cue, mean read": [
+    [
+     0.142,
+     0.1065
+    ],
+    [
+     0.4236,
+     0.0917
+    ],
+    [
+     0.7051,
+     0.0971
+    ],
+    [
+     0.9867,
+     0.1072
+    ],
+    [
+     1.2683,
+     0.1222
+    ]
+   ]
+  }
+ },
+ "reference": {
+  "row": 3,
+  "cue": [
+   0.6968319416046143,
+   0.9896292686462402,
+   0.1549554318189621,
+   0.6718794703483582
+  ],
+  "codes": [
+   1.522374153137207,
+   -1.3973381519317627,
+   0.6838210821151733,
+   -0.46642830967903137,
+   -0.41674530506134033,
+   0.2865164875984192,
+   -0.23947279155254364,
+   -0.11671959608793259,
+   -0.07705864310264587,
+   0.1301647424697876,
+   0.018682539463043213,
+   0.16069912910461426,
+   -0.304836630821228,
+   0.19523487985134125,
+   0.1406755894422531,
+   -0.017956461757421494,
+   0.026242170482873917,
+   -0.07966667413711548,
+   0.08125143498182297,
+   0.09276534616947174,
+   0.08051163703203201,
+   -0.04115214943885803,
+   -0.0026154890656471252,
+   0.03686417639255524,
+   -0.045315228402614594,
+   -0.007168842479586601,
+   0.035918328911066055,
+   -0.04839910566806793,
+   0.06676573306322098,
+   0.0634920746088028,
+   -0.04526546597480774,
+   -0.09218599647283554
+  ]
+ },
+ "bytes": 221792,
+ "sha256": "aaa0992ebabe4f00aeb1bc3e29b62afc1556903ef1ef55f4918f0b2d8ec32e7c",
+ "exported": "split 0, fixed before any result",
+ "held_out_by_split": {
+  "1": {
+   "selected_step": 1800,
+   "settle": {
+    "steps": [
+     0,
+     8
+    ],
+    "rule": "training/contact/knock.py settle(); apply after decoding"
+   },
+   "settle_validation": {
+    "0-8": 0.51136,
+    "0-16": 0.51171,
+    "0-24": 0.51428,
+    "6-30": 0.51552,
+    "12-36": 0.51619
+   },
+   "rows": {
+    "train": {
+     "tosses": 322,
+     "rows with mirrors": 1856,
+     "later impacts": 1212
+    },
+    "validation": {
+     "tosses": 108,
+     "rows with mirrors": 622,
+     "later impacts": 406
+    },
+    "held out": {
+     "tosses": 107,
+     "rows with mirrors": 612,
+     "later impacts": 398
+    }
+   },
+   "validation": {
+    "network": 0.52509,
+    "gaussian": 0.48396,
+    "equation": 0.66696,
+    "replay": 0.52707,
+    "network settled": 0.51136,
+    "gaussian settled": 0.47017
+   },
+   "holdout": {
+    "network": {
+     "w1 path": 0.007537786825920281,
+     "energy path": 0.00656648725271225,
+     "w1 velocity": 0.009211817760259545,
+     "energy velocity": 0.01537485420703888,
+     "w1 joint": 0.011861929638468414,
+     "w1 events": 0.157634082054875,
+     "score": 0.4852384328842163,
+     "score with shuffled cues": 0.8239224553108215,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.7238681439253343,
+       "r shuffled": 0.009205415097456792,
+       "r of the recordings": 0.7341850477631433
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.9586000458858465,
+       "r shuffled": 0.026550015009252657,
+       "r of the recordings": 0.9598426315114171
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.9774514936534261,
+       "r shuffled": 0.019150413863024907,
+       "r of the recordings": 0.9999999999999881
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": 0.012597949099730178,
+       "r shuffled": -0.004179592773763481,
+       "r of the recordings": 0.013617763167499507
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 3.87,
+      "share over 5 degrees": 0.4636,
+      "share over 15 degrees": 0.2516
+     },
+     "nearest training block": 0.20924760401248932,
+     "near copies": 0.0,
+     "steps below rest": 0.00030637254901960784,
+     "length of the axis": [
+      0.5944535881280899,
+      0.9946604371070862,
+      1.5498519241809845
+     ],
+     "steps with an edge 0.05 inside the table": 0.32999727668845313
+    },
+    "gaussian": {
+     "w1 path": 0.00873435624532816,
+     "energy path": 0.008317194879055023,
+     "w1 velocity": 0.012025546189392033,
+     "energy velocity": 0.009369589388370514,
+     "w1 joint": 0.014915903250908004,
+     "w1 events": 0.17842692228725363,
+     "score": 0.44586533308029175,
+     "score with shuffled cues": 0.7426279783248901,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.6653412901842171,
+       "r shuffled": 0.008903359299983588,
+       "r of the recordings": 0.7341850477631433
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.8961769220837639,
+       "r shuffled": 0.02904233748746672,
+       "r of the recordings": 0.9598426315114171
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.9529842410486254,
+       "r shuffled": 0.01874597328682576,
+       "r of the recordings": 0.9999999999999881
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": 0.032670695176683084,
+       "r shuffled": -0.0052937414683221435,
+       "r of the recordings": 0.013617763167499507
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 6.23,
+      "share over 5 degrees": 0.5429,
+      "share over 15 degrees": 0.315
+     },
+     "nearest training block": 0.3394137918949127,
+     "near copies": 0.0,
+     "steps below rest": 0.005650871459694989,
+     "length of the axis": [
+      0.5259301662445068,
+      0.9873280227184296,
+      1.6880143284797668
+     ],
+     "steps with an edge 0.05 inside the table": 0.39106753812636164
+    },
+    "equation": {
+     "w1 path": 0.014005221412929642,
+     "energy path": 0.03759803622961044,
+     "w1 velocity": 0.01810515748236914,
+     "energy velocity": 0.07957708835601807,
+     "w1 joint": 0.0231576584605569,
+     "w1 events": 0.18348953169127358,
+     "score": 0.4956490695476532,
+     "score with shuffled cues": 0.7361167073249817,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.6660735798148539,
+       "r shuffled": 0.017064731949417523,
+       "r of the recordings": 0.7341850477631433
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.5694827974622501,
+       "r shuffled": 0.023701094217563053,
+       "r of the recordings": 0.9598426315114171
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.9999999999999882,
+       "r shuffled": 0.020229357264829006,
+       "r of the recordings": 0.9999999999999881
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": -0.055278790045437357,
+       "r shuffled": 0.010415112895596301,
+       "r of the recordings": 0.013617763167499507
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 0.0,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "nearest training block": 0.24642249941825867,
+     "near copies": 0.0016339869281045752,
+     "steps below rest": 0.0,
+     "length of the axis": [
+      0.9999999403953552,
+      1.0,
+      1.0
+     ],
+     "steps with an edge 0.05 inside the table": 0.01678240740740741
+    },
+    "replay": {
+     "w1 path": 0.005462200377957285,
+     "energy path": 0.00011452287435531616,
+     "w1 velocity": 0.006077408915968856,
+     "energy velocity": 0.0009695291519165039,
+     "w1 joint": 0.008601515185969313,
+     "w1 events": 0.09349243246648438,
+     "score": 0.5294093489646912,
+     "score with shuffled cues": 0.8579361438751221,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.7253674457256875,
+       "r shuffled": 0.00953197591023006,
+       "r of the recordings": 0.7341850477631433
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.9514027267623554,
+       "r shuffled": 0.024076157600348064,
+       "r of the recordings": 0.9598426315114171
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.9906548067427299,
+       "r shuffled": 0.022199760259886528,
+       "r of the recordings": 0.9999999999999881
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": 0.021553482541582958,
+       "r shuffled": -0.00036531241600367683,
+       "r of the recordings": 0.013617763167499507
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 0.58,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "nearest training block": 0.0,
+     "near copies": 1.0,
+     "steps below rest": 0.0,
+     "length of the axis": [
+      0.9999999403953552,
+      1.0,
+      1.0
+     ],
+     "steps with an edge 0.05 inside the table": 0.0
+    },
+    "network settled": {
+     "w1 path": 0.006868864342850332,
+     "energy path": 0.0049065276980400085,
+     "w1 velocity": 0.008847158139421473,
+     "energy velocity": 0.014176517724990845,
+     "w1 joint": 0.010700542446046124,
+     "w1 events": 0.1031026657636703,
+     "score": 0.4720766842365265,
+     "score with shuffled cues": 0.8121658563613892,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.7238681439253343,
+       "r shuffled": 0.009205415097456792,
+       "r of the recordings": 0.7341850477631433
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.9586000458858465,
+       "r shuffled": 0.026550015009252657,
+       "r of the recordings": 0.9598426315114171
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.7680109083489649,
+       "r shuffled": 0.013554396898424418,
+       "r of the recordings": 0.9999999999999881
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": -0.016783047458288028,
+       "r shuffled": -0.0032833626258385595,
+       "r of the recordings": 0.013617763167499507
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 0.0,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "nearest training block": 0.15356531739234924,
+     "near copies": 0.0,
+     "steps below rest": 0.00030637254901960784,
+     "length of the axis": [
+      0.9999999403953552,
+      1.0,
+      1.0
+     ],
+     "steps with an edge 0.05 inside the table": 0.03087554466230937
+    },
+    "gaussian settled": {
+     "w1 path": 0.007298352177568652,
+     "energy path": 0.0032418593764305115,
+     "w1 velocity": 0.012562037712452002,
+     "energy velocity": 0.01102776825428009,
+     "w1 joint": 0.011854514697790397,
+     "w1 events": 0.10745601229429641,
+     "score": 0.43891477584838867,
+     "score with shuffled cues": 0.7424094676971436,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.6653412901842171,
+       "r shuffled": 0.008903359299983588,
+       "r of the recordings": 0.7341850477631433
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.8961769220837639,
+       "r shuffled": 0.02904233748746672,
+       "r of the recordings": 0.9598426315114171
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.7210740594966875,
+       "r shuffled": 0.005001576480971845,
+       "r of the recordings": 0.9999999999999881
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": 0.010008655482754529,
+       "r shuffled": 0.0005005171000540627,
+       "r of the recordings": 0.013617763167499507
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 0.0,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "nearest training block": 0.18489012122154236,
+     "near copies": 0.0,
+     "steps below rest": 0.005650871459694989,
+     "length of the axis": [
+      0.9999999403953552,
+      1.0,
+      1.0
+     ],
+     "steps with an edge 0.05 inside the table": 0.055249183006535946
+    },
+    "real": {
+     "w1 path": 0.0054076936849953286,
+     "energy path": 0.0008376166224479675,
+     "w1 velocity": 0.005870887018049879,
+     "energy velocity": 0.0008113160729408264,
+     "w1 joint": 0.008559472987930734,
+     "w1 events": 0.11304719160253308,
+     "nearest training block": 0.12379515171051025,
+     "near copies": 0.049019607843137254,
+     "steps below rest": 0.0,
+     "lean": {
+      "median degrees off a face at the end": 0.58,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "steps with an edge 0.05 inside the table": 0.0
+    }
+   }
+  },
+  "2": {
+   "selected_step": 6600,
+   "settle": {
+    "steps": [
+     0,
+     8
+    ],
+    "rule": "training/contact/knock.py settle(); apply after decoding"
+   },
+   "settle_validation": {
+    "0-8": 0.44193,
+    "0-16": 0.44293,
+    "0-24": 0.44472,
+    "6-30": 0.44583,
+    "12-36": 0.44704
+   },
+   "rows": {
+    "train": {
+     "tosses": 322,
+     "rows with mirrors": 1848,
+     "later impacts": 1204
+    },
+    "validation": {
+     "tosses": 108,
+     "rows with mirrors": 634,
+     "later impacts": 418
+    },
+    "held out": {
+     "tosses": 107,
+     "rows with mirrors": 608,
+     "later impacts": 394
+    }
+   },
+   "validation": {
+    "network": 0.45857,
+    "gaussian": 0.46746,
+    "equation": 0.62708,
+    "replay": 0.51673,
+    "network settled": 0.44193,
+    "gaussian settled": 0.45613
+   },
+   "holdout": {
+    "network": {
+     "w1 path": 0.008178537864343203,
+     "energy path": 0.008810348808765411,
+     "w1 velocity": 0.008610643708377521,
+     "energy velocity": 0.009886220097541809,
+     "w1 joint": 0.013950767538717603,
+     "w1 events": 0.1649525851071871,
+     "score": 0.46047013998031616,
+     "score with shuffled cues": 0.7849082946777344,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.6966471986902164,
+       "r shuffled": 0.01712182082833634,
+       "r of the recordings": 0.706351759641696
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.9526546765551731,
+       "r shuffled": 0.015685944447819844,
+       "r of the recordings": 0.9597906327693564
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.9803898596877607,
+       "r shuffled": 0.023415497280501157,
+       "r of the recordings": 0.9999999999999863
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": -0.00277686261449857,
+       "r shuffled": -0.00486133725734686,
+       "r of the recordings": 0.03648991346586956
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 3.54,
+      "share over 5 degrees": 0.4539,
+      "share over 15 degrees": 0.2636
+     },
+     "nearest training block": 0.17347171902656555,
+     "near copies": 0.0,
+     "steps below rest": 0.001850328947368421,
+     "length of the axis": [
+      0.5749018073081971,
+      0.9969130158424377,
+      1.6700988793372904
+     ],
+     "steps with an edge 0.05 inside the table": 0.3334018640350877
+    },
+    "gaussian": {
+     "w1 path": 0.008748038293484181,
+     "energy path": 0.008997641503810883,
+     "w1 velocity": 0.012623299949225954,
+     "energy velocity": 0.011493012309074402,
+     "w1 joint": 0.015373382886488682,
+     "w1 events": 0.1949510739928578,
+     "score": 0.44677406549453735,
+     "score with shuffled cues": 0.749671459197998,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.6477483771675412,
+       "r shuffled": 0.0036156635929667303,
+       "r of the recordings": 0.706351759641696
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.8895461210074674,
+       "r shuffled": 0.016066244276793276,
+       "r of the recordings": 0.9597906327693564
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.9471633395077433,
+       "r shuffled": 0.024888749740948773,
+       "r of the recordings": 0.9999999999999863
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": -0.010818475537487347,
+       "r shuffled": -0.012425598316750818,
+       "r of the recordings": 0.03648991346586956
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 5.33,
+      "share over 5 degrees": 0.5144,
+      "share over 15 degrees": 0.3018
+     },
+     "nearest training block": 0.2757797837257385,
+     "near copies": 0.0,
+     "steps below rest": 0.0050370065789473685,
+     "length of the axis": [
+      0.4807541200518608,
+      0.9867590963840485,
+      1.4627343928813925
+     ],
+     "steps with an edge 0.05 inside the table": 0.3885348135964912
+    },
+    "equation": {
+     "w1 path": 0.012902170495438493,
+     "energy path": 0.03240650147199631,
+     "w1 velocity": 0.018684816587719165,
+     "energy velocity": 0.08060913532972336,
+     "w1 joint": 0.021702683588097765,
+     "w1 events": 0.18449853380986267,
+     "score": 0.4979672133922577,
+     "score with shuffled cues": 0.7432445287704468,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.6581257537154498,
+       "r shuffled": 0.010404696367831595,
+       "r of the recordings": 0.706351759641696
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.5817460067881964,
+       "r shuffled": -0.01614722468544965,
+       "r of the recordings": 0.9597906327693564
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.9999999999999887,
+       "r shuffled": 0.022274404520630744,
+       "r of the recordings": 0.9999999999999863
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": -0.031505881323299026,
+       "r shuffled": -0.019754913719833633,
+       "r of the recordings": 0.03648991346586956
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 0.0,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "nearest training block": 0.21132062375545502,
+     "near copies": 0.0,
+     "steps below rest": 0.0,
+     "length of the axis": [
+      0.9999999403953552,
+      1.0,
+      1.0
+     ],
+     "steps with an edge 0.05 inside the table": 0.015248081140350877
+    },
+    "replay": {
+     "w1 path": 0.007743437557226351,
+     "energy path": 0.010343439877033234,
+     "w1 velocity": 0.006601084934883208,
+     "energy velocity": 0.0029129385948181152,
+     "w1 joint": 0.013184499499273998,
+     "w1 events": 0.1366833730977808,
+     "score": 0.535220205783844,
+     "score with shuffled cues": 0.8581147193908691,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.7194116160515436,
+       "r shuffled": 0.015995893153960914,
+       "r of the recordings": 0.706351759641696
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.9480452541088332,
+       "r shuffled": 0.015327088246729424,
+       "r of the recordings": 0.9597906327693564
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.9904121824711366,
+       "r shuffled": 0.02452931392911648,
+       "r of the recordings": 0.9999999999999863
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": 0.009979107108675613,
+       "r shuffled": -0.008166001296865542,
+       "r of the recordings": 0.03648991346586956
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 0.56,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "nearest training block": 0.0,
+     "near copies": 1.0,
+     "steps below rest": 0.0,
+     "length of the axis": [
+      0.9999999403953552,
+      1.0,
+      1.0
+     ],
+     "steps with an edge 0.05 inside the table": 0.0
+    },
+    "network settled": {
+     "w1 path": 0.007119266932758577,
+     "energy path": 0.006945960223674774,
+     "w1 velocity": 0.00840890041760774,
+     "energy velocity": 0.00946895033121109,
+     "w1 joint": 0.01198180433604935,
+     "w1 events": 0.12134710177350384,
+     "score": 0.45170626044273376,
+     "score with shuffled cues": 0.7778449654579163,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.6966471986902164,
+       "r shuffled": 0.01712182082833634,
+       "r of the recordings": 0.706351759641696
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.9526546765551731,
+       "r shuffled": 0.015685944447819844,
+       "r of the recordings": 0.9597906327693564
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.7924325458911802,
+       "r shuffled": 0.013530452942356106,
+       "r of the recordings": 0.9999999999999863
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": -0.030529623116678575,
+       "r shuffled": -0.01203320513670354,
+       "r of the recordings": 0.03648991346586956
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 0.0,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "nearest training block": 0.13675707578659058,
+     "near copies": 0.0,
+     "steps below rest": 0.001850328947368421,
+     "length of the axis": [
+      0.9999999403953552,
+      1.0,
+      1.0
+     ],
+     "steps with an edge 0.05 inside the table": 0.04194078947368421
+    },
+    "gaussian settled": {
+     "w1 path": 0.00791058986744371,
+     "energy path": 0.006928078830242157,
+     "w1 velocity": 0.013090500347395184,
+     "energy velocity": 0.012833088636398315,
+     "w1 joint": 0.013759104267316117,
+     "w1 events": 0.1460977782692118,
+     "score": 0.44455453753471375,
+     "score with shuffled cues": 0.7508919835090637,
+     "follows": {
+      "vn": {
+       "read": "hop height, 0.07-0.4 s",
+       "r": 0.6477483771675412,
+       "r shuffled": 0.0036156635929667303,
+       "r of the recordings": 0.706351759641696
+      },
+      "vt": {
+       "read": "distance along at the end",
+       "r": 0.8895461210074674,
+       "r shuffled": 0.016066244276793276,
+       "r of the recordings": 0.9597906327693564
+      },
+      "tilt": {
+       "read": "tip at step 0",
+       "r": 0.7325260073634104,
+       "r shuffled": 0.019563685774375193,
+       "r of the recordings": 0.9999999999999863
+      },
+      "spin": {
+       "read": "turn of the axis in 0.1 s",
+       "r": -0.01124858997530263,
+       "r shuffled": -0.014447112020901081,
+       "r of the recordings": 0.03648991346586956
+      }
+     },
+     "lean": {
+      "median degrees off a face at the end": 0.0,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "nearest training block": 0.16461238265037537,
+     "near copies": 0.001644736842105263,
+     "steps below rest": 0.0050370065789473685,
+     "length of the axis": [
+      0.9999999403953552,
+      1.0,
+      1.0
+     ],
+     "steps with an edge 0.05 inside the table": 0.05725740131578947
+    },
+    "real": {
+     "w1 path": 0.0058942826320013235,
+     "energy path": 0.0031010955572128296,
+     "w1 velocity": 0.006035256011865811,
+     "energy velocity": 0.0011162608861923218,
+     "w1 joint": 0.009506313996914198,
+     "w1 events": 0.11281205116553394,
+     "nearest training block": 0.12055376172065735,
+     "near copies": 0.049342105263157895,
+     "steps below rest": 0.0,
+     "lean": {
+      "median degrees off a face at the end": 0.57,
+      "share over 5 degrees": 0.0,
+      "share over 15 degrees": 0.0
+     },
+     "steps with an edge 0.05 inside the table": 0.0
+    }
+   }
+  }
+ },
+ "history": [
+  "The held-out tosses were read more than once. A first run had 33 duplicated tosses on both sides of its splits and was discarded.",
+  "settle() was added after looking at held-out blocks of the second run; its window was chosen on validation. The network weights are those of the second run."
+ ]
+}

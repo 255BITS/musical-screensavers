@@ -606,7 +606,7 @@ export function hoop() {
       0.02,
     );
   }
-  rod(m, [0, 1.85, 0], [0, 12, 0], 0.03);
+  chain(m, 1.8, 12);
   stem(m, 0, 0, [
     [0.005, -0.8],
     [0.05, -0.62],
@@ -620,6 +620,29 @@ export function hoop() {
     [0.03, 1.9],
   ]);
   return m.build();
+}
+
+// Forged links, each turned across the one before, heavy enough to read from the floor.
+function chain(m, from, to) {
+  const tall = 0.2,
+    wide = 0.105,
+    thick = 0.034;
+  for (let i = 0, y = from + tall; y < to; i++, y += 2 * (tall - thick)) {
+    const at = (u, v) => {
+      const a = 2 * PI * u,
+        b = 2 * PI * v,
+        out = thick * cos(b),
+        x = cos(a) * (wide + out),
+        h = y + sin(a) * (tall + out),
+        z = thick * sin(b);
+      return i % 2 ? [z, h, x, u, h, 2] : [x, h, z, u, h, 2];
+    };
+    m.grid(10, 3, kinds.iron, at, (p, u) => {
+      const a = 2 * PI * u,
+        x = p[i % 2 ? 2 : 0] - wide * cos(a);
+      return i % 2 ? [p[0], p[1] - y - tall * sin(a), x] : [x, p[1] - y - tall * sin(a), p[2]];
+    });
+  }
 }
 
 // A standing candelabrum: eight arms around a tall stem.

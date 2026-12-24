@@ -33,7 +33,7 @@ if (steamViewer(location) && calendar().name !== 'music') {
 function startViewer() {
   const listen = monitor(mode);
   const seed = MIDWINTER_QA ? (window.testSeed ?? 713) : seedForRun();
-  const models = infer(MIDWINTER_WEIGHTS, MIDWINTER_SKINS);
+  const models = infer(MIDWINTER_WEIGHTS, MIDWINTER_SKINS, MIDWINTER_GAIT);
   if (paired) mode.cue = sceneCues((cue) => window.parent.postMessage(cue, homeOrigin), models.nets, seed);
   const canvas = document.querySelector('canvas');
   const gl = canvas.getContext('webgl2', {

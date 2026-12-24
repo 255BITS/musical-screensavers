@@ -3,7 +3,8 @@ import { uniform } from '../world.js';
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { sheet } from './stage.js';
 import { globe, normals } from './ocean.js';
-import { ground } from './cuttle-skin.js';
+import { cast, ground } from './cuttle-skin.js';
+import { beats, beatGLSL, stride } from './cuttle-gait.js';
 
 const { sin, cos, exp, hypot, PI } = Math;
 const shoal = 22;
@@ -20,9 +21,11 @@ float shine(vec3 n,vec3 v,float power){return pow(sat(dot(n,normalize(v+normaliz
 const crabGLSL = /* glsl */ `
   // Where it is and which way it looks; how it walks, how high it hops, how far
   // its claws are up.
-  uniform vec4 crab,gait;
+  uniform vec4 crab,gait,sweep;
   varying vec3 norm;
   uniform vec4 tilt;
+  // Low as a set of legs takes its weight, twice in each stride.
+  float ride(){return -.06*cos(2.*tau*(gait.x-.25))*gait.w*smoothstep(0.,.3,tilt.z)-.24*tilt.w;}
   vec3 onCrab(vec3 q){
     q*=.42*min(1.,gait.w);
     q.yz=turn(tilt.x)*q.yz;
@@ -32,11 +35,29 @@ const crabGLSL = /* glsl */ `
   }
   vec3 leanOn(vec3 n){n.yz=turn(tilt.x)*n.yz;n.xy=turn(tilt.y)*n.xy;n.xz=turn(crab.w)*n.xz;return normalize(n);}
 `;
+// The same backs, roughly and roundly, for each fish of the shoal to stay above.
+const backsGLSL = `
+  uniform vec4 places[${cast}],moods[${cast}];
+  float backs(vec2 q){
+    float top=${ground.toFixed(2)};
+    for(int i=0;i<${cast};i++){
+      vec4 a=places[i];
+      if(a.y<-9.||a.w<=0.)continue;
+      float yaw=moods[i].w;
+      vec2 d=q-a.xz;
+      d=vec2(cos(yaw)*d.x-sin(yaw)*d.y,sin(yaw)*d.x+cos(yaw)*d.y)/a.w;
+      float r=min(length((d-vec2(-.75,0.))/vec2(2.2,1.2)),length((d-vec2(1.6,0.))/vec2(1.7,1.)));
+      top=max(top,mix(${ground.toFixed(2)},a.y+.62*a.w,smoothstep(1.4,.7,r)));
+    }
+    return top;
+  }
+`;
 export function guests(w) {
   const u = w.uniforms;
   u.crab = uniform(new T.Vector4(0, -50, 0, 0));
   u.gait = uniform(new T.Vector4());
   u.tilt = uniform(new T.Vector4());
+  u.sweep = uniform(new T.Vector4(1, 0, 0, 0));
   u.school = uniform(new T.Vector4(0, 1, -5, 0));
   u.course = uniform(new T.Vector4(1, 0, 0, 0));
   const look = { code: globe + crabGLSL, fragmentCode: normals + sun + 'varying vec3 norm;' };
@@ -78,7 +99,7 @@ export function guests(w) {
       paint=vec3(2.,2.,2.);
     }
     norm=leanOn(n);
-    p=onCrab(q);
+    p=onCrab(q+vec3(0.,ride(),0.));
     alpha=n.z;st=n.xy;
   `,
     {
@@ -108,16 +129,19 @@ export function guests(w) {
     vec3 foot,knee,hip;
     if(j<4.){
       float z=.45-.33*j;
-      // Two and two are lifted, in turn.
-      float step0=gait.x*7.+pi*mod(j,2.)+(s>0.?0.:1.2);
-      float lift=max(0.,cos(step0))*gait.w*smoothstep(0.,.1,abs(tilt.z));
-      hip=vec3(s*.7,.42,z*.9);
-      knee=vec3(s*(1.32+.05*j),.92+.22*lift+.5*air0,z*1.5);
-      foot=vec3(s*(1.85+.22*sin(step0)*smoothstep(0.,.1,abs(tilt.z))-.1*abs(j-1.5)),.02+.4*lift+.55*air0*sin(18.*swift+j*2.+s),z*2.1);
+      // Two sets of four, in turn. A planted foot goes back under the body by
+      // just what the body goes on; a lifted one is carried forward again.
+      float u0=fract(gait.x+.5*mod(j+(s>0.?0.:1.),2.)),over=sat(2.*u0-1.);
+      float slide=(u0<.5?.25-u0:smoothstep(0.,1.,over)*.5-.25)*${(stride/.42).toFixed(3)};
+      float lift=sin(pi*over)*gait.w*smoothstep(0.,.3,tilt.z)+.001;
+      hip=vec3(s*.7,.42+ride(),z*.9);
+      vec3 way=slide*vec3(sweep.x,0.,sweep.y);
+      knee=vec3(s*(1.32+.05*j),.92+.22*lift+.5*air0+.5*ride(),z*1.5)+.45*way;
+      foot=vec3(s*(1.85-.1*abs(j-1.5)),.02+.4*lift+.55*air0*sin(18.*swift+j*2.+s),z*2.1)+way;
     }else{
-      hip=vec3(s*.72,.45,.5);
-      knee=vec3(s*1.3,.5+.4*gait.z,.6);
-      foot=vec3(s*(1.2+.12*gait.z),.45+.95*gait.z,1.-.35*gait.z);
+      hip=vec3(s*.72,.45+ride(),.5);
+      knee=vec3(s*1.3,.5+.4*gait.z+ride(),.6);
+      foot=vec3(s*(1.2+.12*gait.z),.45+.95*gait.z+ride(),1.-.35*gait.z);
     }
     vec3 q=mix(mix(hip,knee,x),mix(knee,foot,x),x);
     vec3 d=normalize(mix(knee-hip,foot-knee,x)),e=normalize(cross(d,vec3(0.,0.,1.))),f=cross(d,e);
@@ -158,6 +182,9 @@ export function guests(w) {
     },
   );
   // Deep blue with a yellow tail and a black palette on the side.
+  const fish = beats(w, 'Carangiform', 2.5);
+  u.beats = fish.map;
+  u.swum = uniform(new T.Vector4(fish.length, 0, 0, 0));
   sheet(
     w,
     shoal,
@@ -171,12 +198,14 @@ export function guests(w) {
     float tail=smoothstep(-.52,-1.,s);
     float high=max(.5*body,.055+.62*tail)*step(-.999,s),thick=max(.17*body,.02);
     vec3 q=vec3(s-.16*tail*(1.-abs(sin(a)))+.22*tail,high*sin(a),thick*cos(a));
-    q.z+=.11*sin(9.*swift+7.*h-3.*s)*(.35-s)*(.6+scatter1());
-    // Each has its place in the shoal, and goes its own way when it bolts.
+        // Each has its place in the shoal, and goes its own way when it bolts.
     float b=tau*h,far=.35+.65*g;
     vec3 seat=vec3(cos(b)*far*1.9,.75*(fract(id*.3247)-.5),sin(b)*far*1.1);
     seat+=.12*vec3(sin(.9*swift+id),sin(1.3*swift+2.*id),cos(.8*swift+id));
     float away=scatter1();
+    // The beat of a filmed fish, one length of tail for so much water covered.
+    float covered=(swum.y+2.7*away)/(2.*size*swum.x);
+    q.z+=2.*midline(idx%4,(1.-s)*.5,covered+.9*swift+7.*h);
     vec3 out1=normalize(vec3(cos(b),.35+.3*g,.7*sin(b)));
     vec3 way=normalize(course.xyz+vec3(.18*sin(swift+id),.12*sin(.7*swift+2.*id),.001));
     // Grazing, each turns as it likes, its nose down.
@@ -185,11 +214,18 @@ export function guests(w) {
     vec3 right=normalize(cross(way,vec3(0.,1.,0.))),rise=cross(right,way);
     norm=normalize(vec3(-.1*s,high>0.?sin(a)/.62*.3:0.,cos(a)));
     norm=norm.x*way+norm.y*rise+norm.z*right;
-    p=school.xyz+seat*mix(1.,.55,school.w)+out1*2.7*away+size*(q.x*way+q.y*rise+q.z*right);
+    // Over whoever lies there, never through: each keeps its own height above the back.
+    vec3 c=school.xyz+seat*mix(1.,.55,school.w)+out1*2.7*away;
+    float back=max(backs(c.xz),max(backs(c.xz+way.xz*size),backs(c.xz-way.xz*size)));
+    float floor0=back+.5*size+.1+.3*fract(id*.5698);
+    c.y=.5*(c.y+floor0+sqrt(sq(c.y-floor0)+.03));
+    p=c+size*(q.x*way+q.y*rise+q.z*right);
     paint=vec3(s,sin(a)*high,id);
   `,
     {
-      code: `uniform vec4 school,course;varying vec3 norm;
+      code: `uniform vec4 school,course,swum;varying vec3 norm;
+        ${beatGLSL}
+        ${backsGLSL}
         float scatter1(){return (1.-exp(-6.*course.w))*exp(-.75*course.w);}`,
       fragmentCode: normals + sun + 'varying vec3 norm;',
       fragment: `
@@ -231,6 +267,9 @@ function backAt([ax, ay, az, size], yaw, pitch, x, z) {
 // The walk of the crab as seen from a place on the back of the one it takes for
 // a rock: seconds, along, across. After the fright it runs, or it stays where it
 // is and is carried off.
+// On the rare day it sets out earlier, from below the picture, so that it is
+// seen to walk in and nobody finds it already there.
+const approach = [-3.8, -4.6, 8.8];
 const walk = [
   [0.8, -4.6, 2.4],
   [2.7, -2.1, 1.45],
@@ -239,7 +278,27 @@ const walk = [
   [5.1, -0.5, 0],
   [6, -0.2, 0.05],
 ];
+// On the rare day the first two still lie where the crab would cut across, so
+// it goes round behind them.
+const round = walk.map((step, i) => (i === 1 ? [2.7, -2.95, 0.7] : i === 2 ? [3.1, -2.55, 0.55] : step));
 export const fright = 6.1;
+function trod(t, rides) {
+  const path = rides ? round : walk;
+  if (rides && t < walk[0][0]) {
+    const k = clamp((t - approach[0]) / (walk[0][0] - approach[0]));
+    return [mix(approach[1], walk[0][1], k), mix(approach[2], walk[0][2], k)];
+  }
+  let q = path[0].slice(1);
+  for (let i = 1; i < path.length; i++) {
+    const [a, ...from] = path[i - 1],
+      [b, ...to] = path[i];
+    if (t >= a) {
+      const k = clamp((t - a) / (b - a));
+      q = from.map((v, j) => mix(v, to[j], k));
+    }
+  }
+  return q;
+}
 const land = [1.6, 1],
   exit = [6.4, 1.1];
 export function crabAt(c, { place, yaw, pitch, x: x0, z: z0, side, rides = false }, out) {
@@ -247,16 +306,9 @@ export function crabAt(c, { place, yaw, pitch, x: x0, z: z0, side, rides = false
   const at = (t) => {
     let q = walk[0].slice(1);
     let hop = 0;
-    if (t < fright) {
-      for (let i = 1; i < walk.length; i++) {
-        const [a, ...from] = walk[i - 1],
-          [b, ...to] = walk[i];
-        if (t >= a) {
-          const k = clamp((t - a) / (b - a));
-          q = from.map((v, j) => mix(v, to[j], k));
-        }
-      }
-    } else if (rides) q = walk.at(-1).slice(1);
+    // Averaged over a moment, so that it speeds up and slows down.
+    if (t < fright) q = [-0.25, 0, 0.25].map((d) => trod(t + d, rides)).reduce((a, b) => [a[0] + b[0] / 3, a[1] + b[1] / 3], [0, 0]);
+    else if (rides) q = walk.at(-1).slice(1);
     else {
       const k = clamp((t - fright) / 0.75),
         run = clamp((t - fright - 1.25) / 1.3) ** 1.4;
@@ -286,22 +338,28 @@ export function crabAt(c, { place, yaw, pitch, x: x0, z: z0, side, rides = false
     k = cos(turn);
   const steep = Math.atan2(up(k, s) - up(-k, -s), 2 * wide),
     nose = Math.atan2(up(-s, k) - up(s, -k), 2 * wide);
-  const there = c > walk[0][0] && c < fright + (rides ? 12 : 2.7) ? 1 : 0;
-  out.crab.set(x, there ? y + hop : -50, z, turn);
-  // The way it has walked sets its legs, so that they do not slide.
-  const paces = c < fright ? 1.6 * c : 3.4 * c;
+  // Once it has run, it stays where it got to; the scene takes it away unseen.
+  const there = rides ? +(c > approach[0] && c < fright + 12) : +(c > walk[0][0]);
+  // It goes crabwise, most of its face toward us.
+  out.crab.set(x, there ? y + hop : -50, z, 0.2 * turn);
+  // It sinks as it lands, and gathers itself before it runs.
+  const squat = rides ? 0 : sin(PI * clamp((c - fright - 0.7) / 0.55));
+  // The first of these, the way walked, is filled in by scuttle().
   out.gait.set(
-    paces,
+    0,
     hop,
     smooth(fright - 0.05, fright + 0.15, c) * (rides ? 1 : 1 - smooth(fright + 1.3, fright + 1.8, c)),
     there,
   );
-  out.tilt.set(clamp(-nose, -0.7, 0.7) * +(hop === 0), clamp(steep, -0.7, 0.7) * +(hop === 0), speed, 0);
+  out.tilt.set(clamp(-nose, -0.7, 0.7) * +(hop === 0), clamp(steep, -0.7, 0.7) * +(hop === 0), speed, squat);
 }
 
 // The shoal circles behind the scene. Now and then it comes down to graze.
 export class Shoal {
-  constructor(seat) {
+  constructor(seat, gaits) {
+    this.trail = gaits.travel({ size: 0.45, plane: 'xyz', turn: 2.6, limit: 25 });
+    this.clock = null;
+    this.covered = 0;
     this.at = [2, 1.2, -4.5];
     this.was = [2, 1.2, -4.5];
     this.pace = [1, 0, 0];
@@ -320,6 +378,20 @@ export class Shoal {
       this.at[i] += step0;
       this.pace[i] += (step0 / dt - this.pace[i]) * (1 - exp(-3 * dt));
     });
+  }
+  // Each fish points where the shoal is really going, the camera's own travel
+  // included, and beats its tail by the water covered.
+  swim(u, clock) {
+    const { x, y, z } = u.school.value,
+      trail = this.trail;
+    trail.move([x, y, z], clock - this.clock);
+    this.clock = clock;
+    this.covered += trail.distance;
+    u.swum.value.y = this.covered;
+    if (trail.free) return;
+    const level = cos(trail.pitch);
+    const course = u.course.value;
+    course.set(level * cos(trail.heading), sin(trail.pitch), -level * sin(trail.heading), course.w);
   }
   read(fraction, eye, out) {
     const p = this.at.map((v, i) => mix(this.was[i], v, fraction));

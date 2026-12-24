@@ -326,8 +326,8 @@ export const iris = gradual(function* (models, seed) {
       const [x, y, size] = other.frame;
       put(other.own, x, y, other.top, (size * room * half) / floor, 1, [spot.x, spot.y]);
     } else if (other) {
-      // Whole, in the pupil, and looking out of it.
-      port(other.own, 1);
+      // Whole, in the pupil, and looking out of it: seen only through the pupil, which it pushes open.
+      port(other.own, now.own.slit.value);
       other.own.layer.value = -0.5;
       other.own.dim.value = open;
       const [x, y, size] = other.frame;
@@ -337,7 +337,7 @@ export const iris = gradual(function* (models, seed) {
     if (inside && paid.grand) {
       // Who it has been looking at all along.
       hall.group.visible = true;
-      port(hall.own, 1);
+      port(hall.own, now.own.slit.value);
       hall.own.dim.value = open;
       hall.own.cheer.value = smooth(0.2, 1, after);
       hall.own.glow.value.copy(now.iris[0]);

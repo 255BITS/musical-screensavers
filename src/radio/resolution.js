@@ -79,3 +79,40 @@ export class CrossingResolution {
     return pass ? Math.min(pixels, this.size) : pixels;
   }
 }
+
+// Extra detail for a scene that plays alone. The names are measured on the TV
+// (see `crisp` in catalog.js), as a capped frame rate cannot show spare power.
+// The size changes only where a scene change begins or ends. The exception is
+// a scene that falls behind: it steps down once and keeps the usual size.
+export class Sharpness {
+  constructor(names, base = 2560, ceiling = 3840) {
+    Object.assign(this, { names: new Set(names), base, ceiling });
+    this.enter(null);
+  }
+  enter(name) {
+    this.name = name;
+    this.start = this.last = null;
+    this.frames = 0;
+  }
+  limit(name) {
+    return this.names.has(name) ? this.ceiling : this.base;
+  }
+  // True when the scene has just given its extra pixels back.
+  sample(name, seconds, pixels) {
+    if (name !== this.name) this.enter(name);
+    if (this.last !== null && seconds - this.last > 1) this.start = null;
+    this.last = seconds;
+    if (this.start === null) {
+      this.start = seconds;
+      this.frames = 0;
+      return false;
+    }
+    this.frames++;
+    const span = seconds - this.start;
+    if (span < 2.4) return false;
+    const rate = this.frames / span;
+    this.start = seconds;
+    this.frames = 0;
+    return pixels > this.base && rate < 27 && this.names.delete(name);
+  }
+}

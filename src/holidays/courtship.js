@@ -263,7 +263,10 @@ export const courtship = gradual(function* (models, seed, showTitle, edition) {
         // out, turns round and waits face to face.
         const q = Math.min(1, Math.max(0, across));
         place(pair.above, x, y + depth(up), 0, yaw, up > 0.002 ? 1 : 0);
-        place(pair.below, mix(home * apart, x, q), y, -1.1 * sin(PI * q), yaw + PI * (1 - q) * home, 1);
+        // It crosses head first and only then turns round.
+        const gone = smooth(0, 0.65, q),
+          round = smooth(0.65, 1, q);
+        place(pair.below, mix(home * apart, x, gone), y, -1.1 * sin(PI * q), yaw + PI * (1 - round) * home, 1);
       } else {
         place(pair.above, x, y, 0, yaw, 1);
         place(pair.below, x, y + depth(own), 0, yaw, own > 0.002 ? 1 : 0);

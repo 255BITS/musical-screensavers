@@ -4,9 +4,11 @@ import { mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
 import { studio, batch, scatter } from './stage.js';
 import { omens } from './dream.js';
-import { Tale, ground, spot } from './dahlia-tale.js';
+import { Contact } from './contact.js';
+import { Tale, ground, spot, legLength } from './dahlia-tale.js';
 import { around, dropped, garden, leafLight, stalk } from './dahlia-garden.js';
 import { company, Court, guestGLSL, guests, stalks } from './dahlia-guests.js';
+import { gust } from './dahlia-gust.js';
 import { bead, headFragment, headShape, socket } from './dahlia-head.js';
 
 const sticks = 24;
@@ -162,6 +164,7 @@ export const bloom = gradual(function* (models, seed) {
   );
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const tale = new Tale(w.rng, w.design, still);
+  tale.walker = w.gaits.walker({ seed, withers: legLength, gait: 'walk', speed: 0.45 });
   const omen = omens(w, {
     rest: 60,
     // In half the visits it takes the first show, at 17 s. The next is a minute in.
@@ -306,7 +309,13 @@ export const bloom = gradual(function* (models, seed) {
       const top = 1.55 + 0.2 * Math.sin(3 * a + salt) + 0.1 * Math.sin(8 * a + 2 * salt);
       return [x, top + 1.44 + 0.12 * Math.sin(2.6 * k + salt)];
     };
+  const touch = new Contact(models, seed);
   const court = new Court(w, ballTop);
+  const { dispose } = w;
+  w.dispose = () => {
+    touch.dispose();
+    dispose?.call(w);
+  };
   stalks(w, leafLight);
   company(w, { extras, petals: petalGLSL, seen });
   yield;
@@ -318,7 +327,6 @@ export const bloom = gradual(function* (models, seed) {
     vec3 worn(int k,vec3 p){
       near_=1.;pale=0.;
       if(k==0)return (stand*skull*vec4(p,1.)).xyz;
-      near_=farAway(plots[k-1].x);
       pale=mod(float(k-1),5.)==2.?1.:0.;
       if(poses[k-1].x<.35)return vec3(0.,0.,-90.);
       return headOf(p,k-1);
@@ -523,7 +531,12 @@ export const bloom = gradual(function* (models, seed) {
       ];
     },
   };
-  let set = false;
+  const wind = { x: 0, y: 0, z: 0, spin: 0, roll: 0, held: 1 };
+  let set = false,
+    brushed = -1,
+    brush = null;
+  const origin = [0, 0, 0],
+    answer = [0, 0, 0];
   w.updates.push(() => {
     const t = w.time,
       dt = Math.max(0, Math.min(0.1, t - last)),
@@ -539,25 +552,43 @@ export const bloom = gradual(function* (models, seed) {
     const away = Math.abs(tale.leave) > 13;
     u.stage.value.set(tale.leave, away ? 0 : tale.size, act === 'grow' ? 0 : -spot * hand, tale.drop ** 3);
     u.stand.value
-      .makeTranslation(tale.leave, tale.up, 0)
+      .makeTranslation(tale.leave, tale.up + tale.bob, 0)
       .multiply(move.makeRotationY(tale.yaw))
       .multiply(move.makeScale(tale.size, tale.size, tale.size));
 
     // The feather floats out of the train, turns over and stands.
     const d = tale.drop,
       float_ = sin(PI * Math.min(1, d * 1.05)),
-      foot = act === 'grow' ? 0 : -spot * hand,
-      gone = act === 'grow' ? 1 - smooth(0.6, 2.2, tale.age) : 1;
+      foot = act === 'grow' ? 0 : -spot * hand;
+    gust(act === 'grow' ? tale.age : 0, hand, wind);
+    u.stage.value.w *= wind.held;
+    // The end of the train flicks past it, and it sways: the course of that is
+    // the recorded knock's.
+    if (act === 'plant' && tale.leave * hand > 1.9 && brushed !== tale.lap) {
+      brushed = tale.lap;
+      touch.step(t, still);
+      brush = touch.knock('brush' + tale.lap, { vn: 0.6, vt: 0.8, size: 1, slow: 1.7 }, brush);
+      touch.mark(origin, 0.7, 1, brush, 5, t);
+    }
+    touch.step(t, still);
+    const bent = touch.touched(0, 0, 0, t, answer)[0];
     const lean = mix(hand > 0 ? PI - 0.25 : 0.25, PI / 2, smooth(0.1, 0.95, d)) + 0.5 * hand * sin(7 * d) * float_;
-    const big = Math.max(1e-3, gone * smooth(0, 0.12, d));
+    // It is one of the train's own: it lifts from behind it, and comes forward.
+    const big = mix(0.72, 1, smooth(0, 0.35, d));
     u.plume.value
       .makeTranslation(
-        foot + hand * (1 - d) * -0.7 + 0.5 * hand * sin(5 * d) * float_,
-        ground - 0.12 + 1.5 * float_ + 0.8 * (1 - d) * smooth(0, 0.2, 1 - d),
-        0.45,
+        foot + hand * (1 - d) * -0.7 + 0.5 * hand * sin(5 * d) * float_ + wind.x,
+        ground - 0.12 + 1.5 * float_ + wind.y,
+        mix(-0.75, 0.95, smooth(0.22, 0.55, d)) + wind.z,
       )
+      // In the wind it turns about its middle, not about its quill.
+      .multiply(move.makeTranslation(0, big, 0))
+      .multiply(move.makeRotationZ(wind.spin))
+      .multiply(move.makeTranslation(0, -big, 0))
+      .multiply(move.makeRotationX(-bent))
+      .multiply(move.makeRotationZ(0.8 * hand * bent))
       .multiply(move.makeRotationZ(lean))
-      .multiply(move.makeRotationX(2.2 * float_ + 0.12 * sin(0.9 * t)))
+      .multiply(move.makeRotationX(2.2 * float_ + 0.12 * sin(0.9 * t) + wind.roll))
       .multiply(move.makeScale(big, big, big));
 
     const { at, dir } = tale.spine(u.spine.value);

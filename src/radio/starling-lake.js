@@ -2,6 +2,7 @@ import * as T from 'three';
 import { mirror } from './mirror.js';
 import { backdrop, batch, scatter, sheet } from './stage.js';
 import { emberGLSL, wingGLSL } from './starling-flock.js';
+import { contactGLSL } from './contact.js';
 
 // One evening light for the sky and for all that stands under it.
 const light = /* glsl */ `
@@ -76,10 +77,13 @@ export function lake(w, cove, before) {
     /* glsl */ `
     vec3 to=normalize(cameraPosition-sunAt.xyz),side=normalize(cross(vec3(0.,1.,0.),to)),up=cross(to,side);
     st=st*2.-1.;
-    p=sunAt.xyz+(side*st.x+up*st.y)*sunAt.w*1.03*(day_.y>.01?1.:0.);
+    // Patted, it gives: flatter toward the paw, wider across.
+    vec2 n_=squash_.xy,m_=vec2(-n_.y,n_.x);
+    vec2 v_=st-squash_.z*dot(st,n_)*n_+.6*squash_.z*dot(st,m_)*m_;
+    p=sunAt.xyz+(side*v_.x+up*v_.y)*sunAt.w*1.03*(day_.y>.01?1.:0.);
   `,
     {
-      code: 'uniform vec4 sunAt,day_;',
+      code: 'uniform vec4 sunAt,day_;uniform vec3 squash_;',
       order: -40,
       material: { transparent: true, depthWrite: false },
       fragmentCode: light + 'uniform vec4 eye_;',
@@ -137,7 +141,9 @@ export function lake(w, cove, before) {
       uniform sampler2D mirrorImage;
       uniform vec2 frame;
       uniform vec4 splash_,rising_;
-      uniform float dip_;
+      uniform float dip_,lakeNow;
+      uniform vec4 wake_[2];
+      ${contactGLSL}
       // Rings that run out from where something went in or came up.
       float rings(vec2 p,vec4 s){
         if(s.w<=0.)return 0.;
@@ -157,6 +163,27 @@ export function lake(w, cove, before) {
       vec2 slope=vec2(a-.5+.6*(b-.5),(a-.5)*.7+(b-.5)+.7*(c-.5)*near)*(1.+.8*mass.x+.5*punch.x)*(1.-.88*day_.w);
       float ring=rings(k,splash_)+rings(k,rising_);
       slope+=.55*ring*vec2(.5,1.);
+      // The swell from the whale and from under the sun tips the reflections.
+      vec3 hit=touched(at,lakeNow);
+      float lump=hit.x+hit.y,foam=0.;
+      vec3 dx=dFdx(at),dy=dFdy(at);
+      float area=dx.x*dy.z-dx.z*dy.x;
+      if(abs(area)>1e-7){
+        vec2 tip_=vec2(dFdx(lump)*dy.z-dFdy(lump)*dx.z,dFdy(lump)*dx.x-dFdx(lump)*dy.x)/area;
+        slope+=clamp(tip_*1.6,-2.,2.);
+      }
+      // Where its bulk goes through, the lake boils round it: a broken ring of
+      // froth at its waterline, with the lake heaving inside and out.
+      for(int i=0;i<2;i++){
+        vec4 s=wake_[i];
+        if(s.w<=0.)continue;
+        vec2 e=(k-s.xy)*vec2(.72,.8);
+        float d=length(e)/s.z,churn=noise(k*vec2(1.6,2.2)+vec2(3.*clock,-2.*clock))+.5*noise(k*5.+7.*clock);
+        float lace=noise(k*vec2(.9,1.5)+vec2(-.6*clock,.9*clock)+float(i)*7.);
+        float edge=d+.7*(lace-.5)+.3*(churn-.75);
+        foam=max(foam,.75*s.w*bell((edge-1.15)*2.2)*smoothstep(.45,1.05,churn*(.5+lace)));
+        slope+=s.w*(churn-.75)*2.5*exp(-d*d*.5);
+      }
       vec2 uv=gl_FragCoord.xy*frame;
       vec2 off=slope*vec2(.012,.05)*(.35+.65*smoothstep(4.,40.,far));
       off.y-=.006*smoothstep(60.,10.,far);
@@ -186,6 +213,8 @@ export function lake(w, cove, before) {
         col+=vec3(1.,.62,.24)*exp(-.05*dot(e,e))*(.45+.7*a+glint)*smoothstep(.03,.2,dip_)*ember_.w;
       }
       col+=ring*ring*.12*mix(vec3(.4,.6,.7),vec3(1.,.6,.3),max(core_.w,day_.y));
+      col*=1.+clamp(lump*.45,-.3,.5);
+      col=mix(col,mix(vec3(.45,.55,.75),vec3(1.5,1.08,.75),day_.x),min(.92,foam));
       col=haze(col,at,smoothstep(26.,80.,far)*.45);
       gl_FragColor=vec4(max(col,0.),1.);
     `,

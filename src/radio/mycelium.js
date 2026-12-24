@@ -4,9 +4,10 @@ import { clamp, mix, smooth } from '../random.js';
 import { color, noCull, shader, uniform } from '../world.js';
 import { inflateSync } from 'three/addons/libs/fflate.module.js';
 import { omens } from './dream.js';
-import { scatter, studio } from './stage.js';
+import { studio } from './stage.js';
 import { bones, depths, side } from './mycelium-bones.js';
 import { grow } from './mycelium-grow.js';
+import { sporesIn } from './mycelium-spores.js';
 import { Veins } from './mycelium-veins.js';
 import * as G from './mycelium-glsl.js';
 
@@ -231,22 +232,10 @@ export const mycelium = gradual(function* (models, seed) {
   yield;
 
   // Spores: a little dust always, and clouds of it where the network dies.
-  scatter(
-    w,
-    2200,
-    `
-    float a=tau*fract(u*61.8),r=exp(1.9*(fract(u*377.)-.6)+wither.y*step(.2,fract(u*29.))),rise=fract(u*913.+swift*(.006+.008*fract(u*51.)));
-    a+=.25*sin(swift*.05+u*40.)/r;
-    p=vec3(r*cos(a),r*(ground_+.02+.42*rise),r*sin(a))*${unit}.;
-    p.xz+=.8*r*vec2(B.x,B.y);
-    size=(.003+.0035*wither.x)*r*(.5+fract(u*77.))*${unit}.;
-    paint=mix(inks[idx%7==0?2:0],vec3(.8,.75,.6),.35)*(.4+.6*lightBand(idx%12));
-    alpha=falloff(rise)*(fract(u*29.)<.2?.1+.9*wither.x:wither.x);
-  `,
-    { code: 'uniform vec3 inks[3];uniform vec2 wither;uniform float ground_;' },
-  );
+  sporesIn(w, unit);
   u.ground_ = uniform(0);
-  u.wither = uniform(new T.Vector2());
+  u.wither = uniform(new T.Vector4(0, 0, -1, 0));
+  u.settling = uniform(0);
 
   const omen = omens(w, {
     rest: 40,
@@ -268,8 +257,10 @@ export const mycelium = gradual(function* (models, seed) {
     waveSize = 0,
     waveAge = 0,
     act = 'creep',
-    loose = 0, // Spores in the air, and from how far out they rise
-    grave = 0,
+    born = 0, // Seconds since the spores began to leave the dying threads, 0 while there are none
+    fell = -1, // Seconds since they began to settle again
+    swiftThen = 0,
+    grave = 0, // From how far out they rise
     age = 0,
     lift = 0,
     beat = 0,
@@ -378,18 +369,27 @@ export const mycelium = gradual(function* (models, seed) {
     own.surge.value.set(0.5 + 0.9 * beat + 0.45 * lift, omen.value.x, lift, 0);
     own.front.value.set(reach, away - 99, wave, 0.8 * waveSize * smooth(0, 0.4, waveAge));
     own.old.value.set(old ? reach - 0.9 : -99, old ? 1 : 0, old?.light ?? 0, 0);
-    // They rise where the network is dying just now.
+    // They rise where the network is dying just now, and when that is over, settle.
+    const swift = u.swift.value;
     if (act === 'fade') {
-      loose = smooth(0.5, 4, age);
+      born += dt;
+      fell = -1;
       grave = clamp((old ? reach : -9) - away, -1.2, 0.5);
-    } else loose *= exp(-dt / 5);
+    } else if (born > 0) {
+      if (fell < 0) [fell, swiftThen] = [0, swift];
+      born += dt;
+      fell += dt;
+      // The last has gone out long before this.
+      if (fell > 16) [born, fell] = [0, -1];
+    }
     rings.forEach(({ at, age, force }, i) =>
       own.rings.value[i].set(
         at,
         force * smooth(0, 0.3, age) * (1 - smooth(1.6, 3.4, age)) * (still ? 0.5 : 1),
       ),
     );
-    u.wither.value.set(loose, grave);
+    u.wither.value.set(born, grave, fell, swiftThen);
+    u.settling.value = fell > 0.1 ? (swift - swiftThen) / fell : 0;
     // Low among the stones at first, looking to where the light comes from. Then up,
     // over a pit that has no bottom, and once in a while the pit turns inside out.
     const k = lift,

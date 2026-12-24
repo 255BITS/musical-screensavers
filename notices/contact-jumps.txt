@@ -1,0 +1,10 @@
+models/contact/land and models/contact/launch were trained on:
+
+A. Calisti, M. Mohr and P. Federolf, "Motion capture data of six jump-landing, fatigued and non-fatigued,
+after anterior cruciate ligament injury" (43 participants: people with a previous anterior cruciate ligament
+injury and healthy controls). Only the two-legged countermovement jumps are used.
+https://figshare.com/articles/dataset/28890545  (DOI 10.6084/m9.figshare.28890545.v1)
+Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+
+Changes made: marker heights averaged into pelvis, head, wrist and toe; made relative to each person's standing and
+divided by that person's standing head-marker height; cut at take-off and touchdown and resampled to 48 steps.

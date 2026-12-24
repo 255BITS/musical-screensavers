@@ -61,7 +61,7 @@ export function foxes(w) {
   const pixel = `${landGLSL} uniform vec4 foxInfo[2];varying vec3 out_;varying vec4 kin;${coat}`;
   // It condenses out of the light, cloud by cloud.
   const thin =
-    'float mist=.62*noise(at.xy*vec2(4.7,.5)+7.)+.38*noise(at.xy*vec2(17.,1.1)),edge=foxInfo[1].w*1.05-mist;if(edge<0.)discard;';
+    'if(beyond(at))discard;float mist=.62*noise(at.xy*vec2(4.7,.5)+7.)+.38*noise(at.xy*vec2(17.,1.1)),edge=foxInfo[1].w*1.05-mist;if(edge<0.)discard;';
   for (const big of [0, 1]) {
     const gone = big ? 'if(foxInfo[1].w<=0.)p=vec3(0.,-90.,0.);' : '';
     sheet(
@@ -132,7 +132,7 @@ export function foxes(w) {
         fragmentCode: pixel,
         ...(big ? { order: 4, material: { ...additive } } : {}),
         fragment: big
-          ? 'vec3 n=normalize(out_);gl_FragColor=vec4(spirit(at,n,kin.w)*(1.-paint.x)*.6*foxInfo[1].w*mark(fur(int(kin.x+.5),kin.y,kin.z,kin.w)),1.);'
+          ? 'if(beyond(at))discard;vec3 n=normalize(out_);gl_FragColor=vec4(spirit(at,n,kin.w)*(1.-paint.x)*.6*foxInfo[1].w*mark(fur(int(kin.x+.5),kin.y,kin.z,kin.w)),1.);'
           : /* glsl */ `
         int chain=int(kin.x+.5);
         vec3 c=fur(chain,kin.y,kin.z,kin.w)*(.62+.62*paint.x);
@@ -267,12 +267,14 @@ export function curtain(w) {
     }
     p.x+=.16*t*high*(sin(.5*place_+layer)*.5+.2)*(1.-g)-.25*g*t*high;
     p.y+=high*t;
-    if(under){p.y=-1.1-p.y*.86;p.x+=.13*sin(9.*p.y+2.*swift);}
+    // What has sunk out of sight has no image in the lake.
+    float seen_=under?smoothstep(-.5,.8,p.y):1.;
+    if(under){p.y=-1.1-max(p.y,0.)*.86;p.x+=.13*sin(9.*p.y+2.*swift);}
     float ends=smoothstep(0.,.03,q)*smoothstep(1.,.93,q);
     float here=step(-900.,a.w)*b.x*mix(smoothstep(${(strokes / 30).toFixed(1)},${(strokes / 30 - 5).toFixed(1)},age),ends,max(g,min(1.,weave.x*4.)))*weave.y*smoothstep(0.,40.,weave.w-k);
     if(layer>.5)here*=smoothstep(.8,2.8,age)*mix(.62,.5,g);
     paint=vec3(place_,t,age);
-    alpha=here*(under?.3:1.);
+    alpha=here*(under?.3*seen_:1.);
     kin=vec4(b.y,layer,g,high);
     // A jump in the line is not a curtain.
     vec4 next=texelFetch(strip,ivec2(min(col+1,${strokes - 1}),0),0);
@@ -285,6 +287,8 @@ export function curtain(w) {
       fragmentCode: `${landGLSL} varying vec4 kin;`,
       fragment: /* glsl */ `
       if(alpha<=.001)discard;
+      // Its reflection goes when it goes.
+      if(kin.z>.5&&beyond(vec3(at.x,at.y<-1.1?(-1.1-at.y)/.86:at.y,at.z)))discard;
       float s=paint.y,x=paint.x,age=paint.z,open=smoothstep(.3,3.6,age)*(1.-kin.z);
       float r1=noise(vec2(x*5.1+.5*sin(.4*swift+x),.55*swift+kin.y*7.)),r2=noise(vec2(x*17.+.2*s,.9*swift+kin.y*3.)),r3=noise(vec2(x*47.,1.3*swift));
       float ray=.22+.95*r1*r1+.42*r2*r2+.22*r3*s;

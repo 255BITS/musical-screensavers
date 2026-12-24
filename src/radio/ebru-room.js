@@ -164,16 +164,24 @@ export function workshop(w) {
     b.cyl(tint, u, v, z + tall / 2, wide, tall, [RIGHT], 24);
     b.cyl(metal(0xd8d4cc, 0.5), u, v, z + tall + 0.012, wide * 1.06, 0.03, [RIGHT], 24);
   };
-  // Jars of ink with their brushes on the bench behind the tray.
+  // Jars of ink with their brushes on the bench behind the tray. The brushes
+  // are their own meshes: ink is flicked from them (ebru-hands.js).
+  const brushes = [],
+    hair = new Parts(w, 4);
   const inks = [...sets.flatMap((s) => s.slice(1)), ...grounds.map((g) => g.inks[1])];
   for (let i = 0; i < 9; i++) {
     const u = -2.24 + 0.56 * i + 0.07 * Math.sin(i * 5),
       tall = 0.2 + 0.05 * (i % 3);
     jar(inks[(i * 7) % inks.length], u, 1.95, -0.1, 0.105, tall);
     if (i % 2) continue;
-    const tip = [u + 0.11, 2.0, tall + 0.2];
-    b.rod(wood(0xb98a56), [u, 1.95, tall - 0.12], tip, 0.012, 8);
-    b.ball(0x2a1a10, tip[0], tip[1], tip[2] + 0.03, 0.022, 0.022, 0.055);
+    const group = new T.Group(),
+      tip = new T.Vector3(0.11, 0.05, 0.32);
+    group.position.set(u, 1.95, tall - 0.12);
+    hair.rod(wood(0xb98a56), [0, 0, 0], tip.toArray(), 0.012, 8);
+    hair.ball(0x2a1a10, tip.x, tip.y, tip.z + 0.03, 0.022, 0.022, 0.055);
+    hair.bake(group);
+    w.scene.add(group);
+    brushes.push({ group, tip, ink: new T.Color(inks[(i * 7) % inks.length]) });
   }
   // Shelves with more of them, and paper in rolls.
   for (let i = 0; i < 3; i++) {
@@ -315,5 +323,5 @@ export function workshop(w) {
     });
     drops.instanceMatrix.needsUpdate = drops.instanceColor.needsUpdate = true;
   };
-  return { needle, comb, board: wood_, pins, pegs, spray };
+  return { needle, comb, board: wood_, pins, pegs, spray, brushes };
 }

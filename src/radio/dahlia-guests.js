@@ -13,18 +13,22 @@ const each = 96,
   rods = 12;
 const { sin, PI, min, max, abs, exp } = Math;
 // Where they come down: across, away, size, which way they look, whether they fold
-// their train. The ones marked high sit on a ball of the hedge.
+// their train. The ones marked high sit on a ball of the hedge. A null stays a
+// flower: seen from the front, a bird there would stand inside its neighbor.
+// Three a side: a walker near us, a fan well behind it and toward the middle,
+// and a white one on the hedge. A walker keeps its train folded while it sits:
+// opened, its fan would take in the bird behind.
 const court = [
-  [-11.4, -5.2, 0.56, 0.45, 0],
-  [-9.6, -3.2, 0.6, 1.15, 1],
+  null,
+  null,
   [-7, -9.3, 0.42, 0.3, 0, true],
   [-6.2, 1.5, 0.46, 1.3, 1],
-  [-4.9, -5.8, 0.52, 0.2, 0],
-  [5.1, -5.6, 0.54, -0.25, 0],
+  [-6.9, -5.8, 0.52, 0.2, 0],
+  [7, -5.6, 0.54, -0.25, 0],
   [6.3, 1.2, 0.48, -1.25, 1],
   [7, -9.3, 0.42, -0.3, 0, true],
-  [9.7, -3.3, 0.62, -1.2, 1],
-  [11.6, -5, 0.58, -0.5, 0],
+  null,
+  null,
 ];
 
 export class Court {
@@ -68,14 +72,16 @@ export class Court {
       const order = [...list].sort((a, b) => wrap(a.home[0]) - wrap(b.home[0]));
       order.forEach((g, i) => {
         g.seat = court[i];
-        if (g.seat[5]) {
+        if (g.seat?.[5]) {
           const near = (b) => abs(wrap(b[0]) - court[i][0]),
             ball = this.balls.reduce((a, b) => (near(b) < near(a) ? b : a));
           g.seat = [wrap(ball[0]), ...court[i].slice(1, 5), ball[1]];
         }
-        g.folds = court[i][4];
+        g.folds = court[i]?.[4] ?? 0;
       });
-      this.queue = [...list].sort((a, b) => abs(wrap(a.home[0])) - abs(wrap(b.home[0])));
+      const seated = order.filter((g) => g.seat);
+      this.fans = seated.filter((g) => !g.folds);
+      this.queue = seated.sort((a, b) => abs(wrap(a.home[0])) - abs(wrap(b.home[0])));
       this.turn = 0;
     }
     this.live = on;
@@ -86,11 +92,11 @@ export class Court {
         this.waited = 0;
       } else if (next && beat && age > 8 && age < over - 5) {
         // Now one, now another shuts its fan or opens it.
-        const g = list[(3 * this.turn++) % guests];
+        const g = this.fans[(3 * this.turn++) % this.fans.length];
         g.folds = 1 - g.folds;
         this.waited = 0;
       }
-      if (age > over - 4.5) for (const g of list) g.folds = 0;
+      if (age > over - 4.5) for (const g of this.fans) g.folds = 0;
       if (beat && age > 5)
         for (const g of list)
           if (g.seat) g.due = (age > over - 4.5 ? 0.09 : 0.03 + 0.5 * this.rng()) * abs(g.seat[0]);
@@ -148,7 +154,6 @@ uniform vec4 poses[${guests}];   // awake, fold, turn, bow
 uniform vec4 roots[${guests}];   // the top of the stalk, and the size of the flower
 const vec4 rest[8]=vec4[8](${bird.map((p) => `vec4(${p.map((x) => x.toFixed(3)).join()})`).join()});
 float gazeOf(int k){return .8*sin(.7*clock+float(k)*2.1)*(1.-.5*poses[k].w);}
-float farAway(float x){return 1.-smoothstep(17.,18.3,abs(x));}
 // The line of rump, breast, neck and head of guest k.
 vec4 kin(float s,int k,out vec3 way){
   float q=clamp(s,0.,.9999)*5.;
@@ -209,7 +214,7 @@ export function company(w, { extras, petals, seen }) {
       who=own;shown=awake;
       eyespot.y=awake;
       p=settled(p,k);
-      near_=farAway(o.x);
+      near_=1.;
     }else{
       float a=float(j)*2.4+own,x=st.x,y=st.y*2.-1.;
       p=vec3(turn(a)*vec2(3.1*x,y*mix(1.05,.75*sin(pi*min(.97,2.2*x-1.2+.06)),smoothstep(.5,.62,x))),-.9-.5*x*x+.2*y*y);
@@ -218,7 +223,7 @@ export function company(w, { extras, petals, seen }) {
       p.z+=1.5*x*awake;
       paint=mix(vec3(.05,.12,.05),vec3(.03,.15,.07),x);wave=0.;edgeLight=-.2;eyespot=vec2(0.);
       p=p*roots[k].w+roots[k].xyz;
-      near_=farAway(roots[k].x);
+      near_=1.;
     }
     alpha=leaf;`,
     {
@@ -245,7 +250,7 @@ export function company(w, { extras, petals, seen }) {
     paint=mix(vec3(0.,.3,.34),vec3(.015,.17,.62),smoothstep(.35,.75,s));
     st=vec2(atan(position.z,position.x)*2.6,s*34.);
     who=float(k);shown=poses[k].x;
-    alpha=farAway(plots[k].x);
+    alpha=1.;
     if(poses[k].x<.3)p=vec3(0.,0.,-90.);`,
     {
       order: 1,
@@ -307,7 +312,7 @@ export function company(w, { extras, petals, seen }) {
     vec3 neck=mix(vec3(.012,.17,.66)*(.85+.5*r),mix(vec3(0.,.3,.27),vec3(.3,.2,.03),.35*r),smoothstep(.6,.2,s));
     paint=wing>.5?mix(dye[2]*.42,dye[0]*.3,mod(scale.z+abs(scale.w),2.)):neck;
     who=float(k);shown=poses[k].x;
-    alpha=farAway(plots[k].x);
+    alpha=1.;
     if(poses[k].x<.4)p=vec3(0.,0.,-90.);`,
     {
       order: 1,
@@ -346,7 +351,7 @@ export function company(w, { extras, petals, seen }) {
     p=mix(a,b,q)+(position.x*e+position.z*f)*r;
     p=settled(grownUp(p,k),k);
     paint=part_==0?vec3(.01,.07,.2):vec3(.5,.36,.24);
-    alpha=farAway(plots[k].x);
+    alpha=1.;
     if(poses[k].x<.5)p=vec3(0.,0.,-90.);`,
     {
       order: 1,
@@ -377,9 +382,8 @@ export function stalks(w, light) {
     float s=position.y+.5;
     p=stemAt(gl_InstanceID,s);
     p.xz+=position.xz*mix(.075,.05,s);
-    paint=mix(vec3(.03,.1,.035),vec3(.13,.25,.08),s);
-    alpha=1.-smoothstep(17.,18.3,abs(roots[gl_InstanceID].x));`,
-    { order: -1, code, fragment: `${light}gl_FragColor=vec4(c*alpha,1.);` },
+    paint=mix(vec3(.03,.1,.035),vec3(.13,.25,.08),s);`,
+    { order: -1, code, fragment: `${light}gl_FragColor=vec4(c,1.);` },
   );
   const many = 9;
   batch(
@@ -394,7 +398,6 @@ export function stalks(w, light) {
     float wide=pow(max(0.,sin(pi*pow(x,.72))),.85)*(.25+.012*sin(x*50.));
     p=stemAt(k,s)+out_*size*x+vec3(0.,size*(.6*x-.85*x*x+.04*sin(1.2*swift+id)*x+.3*y*y*wide),0.)+side*size*wide*y;
     paint=mix(vec3(.025,.1,.04),vec3(.1,.23,.07),.6*x+.4*fract(id*.37));
-    alpha=1.-smoothstep(17.,18.3,abs(roots[k].x));
     edge=y;`,
     {
       order: -1,
@@ -402,7 +405,7 @@ export function stalks(w, light) {
       fragmentCode: 'varying float edge;',
       fragment: `${light}
         float rib=bell(edge*14.)+.4*bell((abs(fract(st.x*6.-abs(edge)*2.)-.5)-.5)*8.);
-        gl_FragColor=vec4(c*(.9+.45*rib)*alpha,1.);`,
+        gl_FragColor=vec4(c*(.9+.45*rib),1.);`,
     },
   );
 }

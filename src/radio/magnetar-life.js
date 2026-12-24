@@ -8,6 +8,7 @@ import { uniform } from '../world.js';
 import { omens } from './dream.js';
 import { along, curve } from './hide.js';
 import { Bird, hatchery } from './magnetar-bird.js';
+import { grip, wingbeats } from './magnetar-touch.js';
 
 const broken = 2.4, // seconds of trembling
   flown = 29, // from the shell to the end of the fire
@@ -187,6 +188,30 @@ export function* life(w, system) {
     lag = lag.map((q, i) => q + (goal[i] - q) * soft);
     view = view.map((q, i) => q + (lag[i] - q) * soft);
   });
+  grip(w, () => {
+    const t = age - broken,
+      torn = grand > 0.3 && grand < closed - 0.9;
+    // No shell to hold: broken and not yet cooled into the next egg, or the star in pieces.
+    const bare = age >= broken && !(t > flown - 0.5 && (t - flown + 0.5) / cooled > 0.75);
+    return { lines: bare || torn, loops: torn };
+  });
+  // The corona is stirred wherever the bird comes near the star.
+  wingbeats(w, (out) => {
+    const t = age - broken;
+    if (t < 0 || t > flown - 1) return 0;
+    const a = Math.min(route.length - 1.001, t / step),
+      i = Math.floor(a);
+    if (i < 2) return 0;
+    const k = a - i,
+      x = side * mix(route[i][0], route[i + 1][0], k),
+      y = mix(route[i][1], route[i + 1][1], k),
+      z = mix(route[i][2], route[i + 1][2], k);
+    if (x * x + y * y + 0.3 * z * z > 30) return 0;
+    out.set(star[0] + x, star[1] + y, z);
+    return mix(route[i][9], route[i + 1][9], k);
+  });
+  const brush = (u.brush = uniform(new T.Vector4())),
+    wash = (u.wash_ = uniform(new T.Vector3()));
   const world = (row, from) => {
     const place = [side * row[0] + from[0], row[1] + from[1], row[2] + from[2]];
     return { place, way: [side * row[3], row[4], row[5]], up: [side * row[6], row[7], row[8]] };
@@ -247,7 +272,15 @@ export function* life(w, system) {
       heat.value.set(burn, 1.3 + 0.3 * w.meter.response.mass[0], mix(0.45, 1, smooth(1, 6, t)), heat.value.w);
       wake.value.forEach((q, i) => q.set(...at(list, Math.max(0, t - 0.075 * i)).slice(0, 3), big));
     }
-    if (!bird.group.visible) torch.value.w = 0;
+    // What it does to the light and the loops goes with it, and does not stop dead.
+    const gone = smooth(flown, flown + 1.1, t);
+    if (bird.group.visible) {
+      wash.value.fromArray(at(list, Math.max(0, t - 0.6)));
+      brush.value.set(0, 0, smooth(0, 1, t), 1.05 * wake.value[0].w);
+    } else if (now >= broken && gone < 1) {
+      torch.value.w = 2 * (1 + 0.5 * w.meter.response.mass[0]) * (1 - gone);
+      brush.value.z = 1 - gone;
+    } else torch.value.w = brush.value.z = 0;
     // The giant: all light and folded wings while the shell is closed, then the whole sky.
     const old = mix(grandWas, grand, fraction),
       open_ = smooth(bursts, bursts + 2.4, old) * smooth(closed - 0.9, folds + 0.2, old);
@@ -316,7 +349,8 @@ export function* life(w, system) {
       wide = mix(0.05, size, smooth(0.1, 1, cool)) * smooth(0, 0.06, cool);
     }
     egg.value.set(...place, Math.max(0.001, wide));
-    const tremble = now < 0 ? 0.22 * smooth(0.55, 0.93, warm) : now < broken ? smooth(0, 1.2, now) : 0;
+    const tremble =
+      now < 0 ? 0.22 * smooth(0.55, 0.93, warm) : now < broken ? smooth(0, 1.2, now) : t > flown - 0.5 ? 0 : 1;
     const open = now < broken || t > flown - 0.5 ? 0 : clamp(t / 0.5);
     shell.value.set(warm, tremble, open, Math.max(0, t));
     flight.value.set(

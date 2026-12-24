@@ -248,6 +248,7 @@ ${ghostGLSL}
 uniform vec4 thought;          // where a wave of light began, how far it has come
 uniform vec4 thoughtLook;      // how bright, how wide, size of the ghost, how far it is off
 uniform mat4 ghostHome;
+uniform float unravel;         // to 1 the ghost comes apart from the stern, to 2 what is left drifts off
 uniform float early;           // the voyage begins, or nears its end
 uniform float whirl;           // now and then all of it turns round the ship,
 uniform float fleet;           // and the ghost does not come alone
@@ -361,21 +362,40 @@ void main(){
         e+=place_>1.5?vec3(13.,-6.,10.):place_*vec3(-10.5,-3.8,5.);
         float here_=trip.w*(place_>.5?fleet:1.);
         float astern=smoothstep(1.,-8.,e.x);
+        // What the front has passed is drawn out aft into filaments, and is gas again.
+        float edge_=mix(-17.,13.,min(unravel,1.)),past=edge_-e.x,drift=max(0.,unravel-1.);
+        float loose=sat(past/2.);
+        vec2 was=e.xy;
         e.xy+=(h.rg-.5)*(.34+1.5*astern)+(f.rg-.5)*(.1+.6*astern);
         vec3 fine=likeness(e.xy,.6);
         float soft=likeness(e.xy,4.2).r;
         // Every edge trails smoke, aft and upward.
         float smoke=likeness(e.xy+vec2(2.2,-.7)*thread,3.4).r*(1.-fine.r);
-        float form=smoothstep(.15,.7,fine.r+(.5+.9*astern)*(thread-.6)+.55*smoke*thread)*exp(-sq(e.z/.6))*here_;
+        float form=smoothstep(.15,.7,fine.r+(.5+.9*astern)*(thread-.6)+.55*smoke*thread)*exp(-sq(e.z/.6))*here_*(1.-loose);
+        // The freed matter streams aft in long strands, each drawn out of what the front
+        // is passing now, and then thins into the gas.
+        float strand=0.;
+        if(loose>0.){
+          float away=past+14.*drift,y=was.y+(h.g-.5)*(.2+.11*away)+(f.r-.5)*.35;
+          // They curl as they trail, each its own way, and break at different places.
+          float bend=min(1.,.22*away),lane=floor(y*1.7);
+          y+=bend*(.6*sin(was.x*(.9+.5*sin(lane*2.3))+lane*4.1+.35*away+2.5*h.b)
+            +.28*sin(was.x*2.6+was.y*2.2+3.*f.b-.6*away));
+          float thin=pow(.5+.5*sin(y*9.+9.*h.r+1.7*sin(y*3.1+.4*away)+2.*e.z),4.);
+          thin*=mix(1.,smoothstep(-.55,.25,sin(was.x*(1.7+sin(lane*5.1))+lane*7.3+.55*away+3.*f.g)),bend);
+          strand=1.3*likeness(vec2(edge_-.2*past+(f.g-.5),was.y+.4*(y-was.y)),.8).r*thin*exp(-.085*away)*(1.-drift)*loose;
+          form=max(form,sat(1.6*strand)*exp(-sq(e.z/.8))*here_);
+        }
         float rim=fine.r*sat(1.25-soft);
         // The gas it is made of is missing around it.
         vec3 room=(e-vec3(-1.,0.,0.))/vec3(10.,4.6,5.);
-        dense*=1.-.96*here_*smoothstep(1.3,.5,length(room));
+        dense*=1.-.96*here_*(1.-loose)*smoothstep(1.3,.5,length(room));
         dense=mix(dense,.5+1.1*thread+5.*rim+1.6*fine.g,form);
         vec3 pale=mix(vec3(.42,.8,1.),dye[1],.25),ember=mix(dye[2],vec3(1.,.5,.2),.4);
         vec3 shine=pale*(.01+.45*fine.g*fine.g*fine.g+2.1*rim*rim+.14*smoke)*(.1+1.5*thread);
         shine=mix(shine,ember*(.05+1.8*rim+.3*fine.g)*(.3+thread),smoothstep(-3.6,-6.5,e.x));
-        shine+=vec3(1.,.8,.5)*likeness(e.xy,0.).b*2.4;
+        shine+=vec3(1.,.8,.5)*likeness(e.xy,0.).b*2.4*(1.-loose);
+        shine+=pale*strand*1.5;
         light=mix(light,(hue+shine)*(.8+.5*mass.x),form);
       }
     }
