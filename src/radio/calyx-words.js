@@ -1,162 +1,380 @@
 import * as T from 'three';
 import { uniform } from '../world.js';
 import { inscribe, wordsGLSL } from './words.js';
-import { folder, foldGLSL } from './fold-words.js';
+import { glintMap, penRuns, unpackGlints, EM } from './glint.js';
 import { pond } from './calyx-flight.js';
 
-// The moon's road on the dark water gathers into writing. It is reflected light,
-// so it stands level to whoever looks, moves over with the moon, comes to pieces
-// into dashes on every wave, and a ring from a falling drop breaks it in passing.
+// The moon's road on the dark water gathers into writing. The pen's lines lie on
+// the lake itself, stretched away from the eye as letters painted on a road are,
+// and are built of the road's own level glints, laid by a ParticleGAN that
+// learned real glitter (see glint.js). The same wave slopes light them, and the
+// road's strays run on through and past the words.
+const margin = [4.5, 2];
 export const glitterGLSL = /* glsl */ `
-  ${wordsGLSL}${foldGLSL}
-  uniform vec4 gleam; // middle and one em, in heights of the picture; its width in heights
-  vec3 glitter(vec3 c,vec2 uv,vec2 slope,float crest_){
-    vec2 q=(uv*vec2(gleam.w,1.)-gleam.xy)/gleam.z;
-    float half_=.5*(fold.x>0.?max(fold.x,wordsBox.x-fold.x):wordsBox.x);
-    if(abs(q.x)>half_+2.2||abs(q.y)>2.4)return c;
+  ${wordsGLSL}
+  uniform sampler2D glintMap;
+  uniform vec4 lie;    // middle of the block on the water; one x height across and away
+  uniform vec4 reach;  // the way the writing lies from the eye; half the block's width and depth in x heights
+  // How still the water lies here: round the words the ripples sink, with a soft
+  // edge, so that they are read.
+  float stilled(vec2 k){
+    if(wordsTake.z<=0.)return 0.;
+    vec2 d=k-lie.xy,q=vec2(dot(d,vec2(-reach.y,reach.x))/lie.z,dot(d,reach.xy)/lie.w);
+    float away=length(q/(reach.zw-vec2(${margin[0] - 1.2},${margin[1] - 0.6})));
+    return (1.-smoothstep(.7,1.6,away+.3*(noise(q*.5+2.)-.5)))*sat(wordsTake.x*1.6)*(1.-wordsTake.y)*sat(wordsTake.z*1.5);
+  }
+  vec3 glitter(vec3 c,vec2 k,vec2 slope,float crest_){
+    vec2 d=k-lie.xy,q=vec2(dot(d,vec2(-reach.y,reach.x))/lie.z,dot(d,reach.xy)/lie.w);
     float t=clock;
-    // Each dash rides its own wave, and they never quite line up.
-    float lane=q.y*5.5+.5*sin(1.7*q.x+1.3*t)+.7*noise(vec2(q.x*2.2,q.y*3.-t))+slope.y*1.6,row=floor(lane),h=hash21(vec2(row,7.));
-    vec2 moved=q+slope*.035;
-    moved.x+=(noise(vec2(row*3.7,t*.9+q.x*.6))-.5)*.07;
-    float run=sat((q.x+half_)/(2.*half_+.01));
+    // The waves carry each glint a little, row by row.
+    vec2 moved=q+slope*vec2(.1,.1)+vec2((noise(vec2(q.y*5.,t*1.1+q.x*.35))-.5)*.14,(noise(vec2(q.x*1.5,t*.9))-.5)*.04);
+    vec2 at_=vec2(.5+moved.x/(2.*reach.z),.5-moved.y/(2.*reach.w));
+    // Read everywhere, so that no edge of the block can show.
+    vec4 m=texture2D(glintMap,at_)*step(abs(q.x),reach.z)*step(abs(q.y),reach.w);
+    float run=sat(at_.x),h=noise(q*3.5);
     float on=smoothstep(0.,.4,wordsTake.x*1.6-run-.2*h),off=smoothstep(0.,.4,wordsTake.y*1.6-run-.2*h);
-    moved.x+=((1.-on)*(1.-on)-off*off)*(h-.5)*7.;
-    on*=1.-off;
-    vec3 page=folded(moved.x,moved.y),aside=folded(moved.x+.1*(h-.5),moved.y);
-    Words w_=words(page.xy);
-    float aa=max(fwidth(q.y),.02);
-    float core=smoothstep(-aa,aa,w_.d+.02)*page.z;
-    // A reflection smears sideways: here and there a dash runs past its letter.
-    float smear=smoothstep(-aa,aa,words(aside.xy).d-.03)*aside.z;
-    float run_=noise(vec2(q.x*2.6+row*5.3,t*.8));
-    core=max(core,smear*smoothstep(.45,.62,run_));
-    float f=fract(lane),gap=smoothstep(0.,.16,f)*smoothstep(1.,.8,f);
-    float spark=noise(vec2(q.x*4.+row*11.+t*.7,t*1.3))*.65+noise(vec2(q.x*11.-t*1.9,row*3.1))*.35;
-    float whole=1.-.75*sat(abs(crest_)*2.4);
-    float there=sat(wordsTake.z*1.5);
-    // The troughs round it are darker than the rest of the road.
-    float near=smoothstep(-.25,.05,mix(-.25,w_.d,page.z));
-    c*=1.-.34*near*there*on;
-    vec3 silver=mix(vec3(1.,.62,.46),vec3(1.14,1.02,.9),smoothstep(.25,.68,spark));
-    float light=core*(.68+.32*gap)*(.72+.45*smoothstep(.25,.75,spark))*(.8+.3*h)*whole;
-    c=mix(c,silver,sat(light*on*there));
-    // Loose dashes of the same road above, below and beside.
-    vec2 from_=q/vec2(half_+1.4,1.5+.6*step(.5,foldedTwo()-.5));
-    float stray=smoothstep(.7,.86,noise(vec2(q.x*1.7+row*9.+t*.3,row*.7)))*gap*(1.-smoothstep(.45,1.05,length(from_)));
-    return c+silver*stray*(.3+.25*(1.-on))*there*(1.-core)*min(1.,wordsTake.x*2.)*(1.-off);
+    float there=sat(wordsTake.z*1.5)*on*(1.-off);
+    // Between the glints the water is a little darker.
+    float bright=smoothstep(.1,.5,dot(c,vec3(.33)));
+    c*=1.-(.18+.4*bright)*m.b*there;
+    // Two growths take turns in patches, as a wave face turns to the light and away.
+    float turn_=smoothstep(.3,.7,noise(vec2(q.x*1.5+.3*t,q.y*2.5-.8*t)));
+    float lit_=max(m.r*mix(1.,.6,turn_),m.a*mix(.6,1.,turn_));
+    float twinkle=(.88+.24*sin((2.2+3.*m.g)*t+40.*m.g))*(.7+.3*smoothstep(-.92,-.6,sin((.5+m.g)*t+91.*m.g)));
+    // The slope of the water here: faces that lean to the moon are bright.
+    float face=.72+.4*smoothstep(-.1,.08,slope.x*reach.x+slope.y*reach.y);
+    float whole=(1.-.35*sat(abs(crest_)*2.4))*face;
+    // Level breaks run through the strokes as the ripples cross them, as they
+    // do through the moon's own light.
+    whole*=.68+.32*smoothstep(.2,.46,noise(vec2(q.x*1.3+.25*t,q.y*7.-1.3*t+slope.y*4.)));
+    vec3 silver=mix(vec3(.62,.48,.62),vec3(1.05,.93,.96),smoothstep(.3,.9,lit_*twinkle));
+    return mix(c,silver*.92,sat(lit_*twinkle*whole*there*1.2));
   }
 `;
 
-export function moonlight(w) {
+// A small letter in lines of a picture of 1080, as the eye has it, before the
+// glints' own width makes it some six more: what is wanted and the least a sofa
+// reads. The words are never wider or taller than these, tails and all.
+const wanted = 32,
+  least = 27,
+  widest = 675,
+  highest = 170,
+  // Tall letters and tails beyond the rows' own distance, in x heights.
+  ink = 3.8,
+  // How much of a letter's height the slant of the water leaves to the eye, at
+  // least and at most: as flat as the width allows, like the lily leaves.
+  flat = 0.62,
+  steep = 0.82,
+  apart = 2.3, // rows, in x heights
+  // The long tails of the hand would hang into the controls.
+  tails = 0.55,
+  // How far the eye dips to read.
+  tilt = 0.14,
+  // And how far it draws back, as a share of its distance.
+  back = 0.24;
+
+export function moonlight(w, bytes) {
   const u = w.uniforms;
-  u.gleam = uniform(new T.Vector4(0, 0, 0.05, 1));
-  const fold = folder(u);
+  const net = unpackGlints(bytes);
+  const blank = () => {
+    const t = new T.DataTexture(new Uint8Array(4), 1, 1, T.RGBAFormat);
+    t.needsUpdate = true;
+    return t;
+  };
+  u.glintMap = uniform(blank());
+  u.lie = uniform(new T.Vector4(0, 0, 1, 1));
+  u.reach = uniform(new T.Vector4(0, -1, 1, 1));
   const point = new T.Vector3(),
-    ahead = new T.Vector3(),
-    edge = new T.Vector3(),
     flower = new T.Vector3(0, 0.3, 0);
-  // Where the far shore and the foot of the moon's road are, on the screen.
-  const sights = () => {
-    const eye = w.camera.position;
-    w.camera.getWorldDirection(ahead);
-    const horizon = point.set(ahead.x, 0, ahead.z).setLength(80).add(eye).setY(pond).project(w.camera).y;
-    const m = u.moonAt.value;
-    point.set(m.x, 0, m.z).setLength(80).add(eye).setY(pond).project(w.camera);
-    return { horizon: Math.min(1, horizon), moon: point.z < 1 && Math.abs(point.x) < 1.2 ? point.x : null };
+  // The eye dips a little while there is writing, to open the water before it.
+  const eye = new T.PerspectiveCamera();
+  let dip = 0;
+  const look = () => {
+    eye.copy(w.camera);
+    // As it will be once it has drawn back and dipped.
+    eye.translateZ((back * eye.position.length() * (1 - dip)) / (1 + back * dip));
+    eye.rotateX(-tilt * (1 - dip));
+    eye.updateMatrixWorld();
   };
-  // Round things on the water and the flower, as the eye has them: x, y, two radii.
-  const round = (at, r, flat) => {
-    point.copy(at).project(w.camera);
-    if (point.z > 1) return null;
-    const span = r / (w.camera.position.distanceTo(at) * Math.tan((w.camera.fov * Math.PI) / 360));
-    return [point.x, point.y, span / w.camera.aspect, span * flat];
-  };
-  const inTheWay = () => {
-    const eye = w.camera.position;
-    const slope = Math.max(0.12, (eye.y - pond) / Math.hypot(eye.x, eye.z));
-    const leaves = u.leaf_.value
-      .map((l) => round(edge.set(l.x, pond, l.y), l.z, slope))
-      .filter((x) => x && Math.abs(x[0]) < 1.3);
-    return { leaves, bloom: round(flower, 2.4, 0.46) };
-  };
-  // The block of writing about (x, y) of the screen.
-  const measure = (x, y, words, sight, things) => {
-    const long = Math.max(1, fold(words.box)),
-      two = words.box.z > 1.5 || u.fold.value.x > 0;
-    const em = Math.min(long < 4 ? 0.075 : 0.052, (0.38 * w.camera.aspect) / long);
-    const hx = (long * em) / w.camera.aspect,
-      hy = (two ? 2.1 : 1.05) * em;
-    // It gives way to the flower as the eye comes down to it.
-    const b_ = things.bloom;
-    if (b_ && Math.abs(x) > 0.2) {
-      const nearly = Math.max(0, Math.min(1, 1 - (y - 0.7 * hy - b_[1] - b_[3]) / 0.12));
-      x += Math.sign(x) * Math.max(0, b_[2] + 0.85 * hx - Math.abs(x)) * nearly;
+  // Is this place on the water under the flower, or behind it from where we look?
+  const flowered = (at) => {
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 14,
+        x = at.x + (eye.position.x - at.x) * t,
+        y = at.y + (eye.position.y - at.y) * t,
+        z = at.z + (eye.position.z - at.z) * t;
+      if (y < 0.7 && x * x + z * z < 1.95 * 1.95) return true;
     }
-    // The road may swing out to the edge; a long line stops short of it.
-    x = Math.max(hx - 0.955, Math.min(0.955 - hx, x));
-    const inside = Math.min(0.96 - Math.abs(x) - hx, sight.horizon - 0.02 - y - hy, y - hy + 0.66);
-    let seen = inside > -0.001 ? 1 : 0,
-      under = 0,
+    return false;
+  };
+  // The pen's writing in x heights: how wide, and from its top to its foot.
+  const block = (words) => {
+    const pen = words.pen;
+    return { wide: pen.width, tall: 2.6 + (pen.rows - 1) * apart };
+  };
+  // How wide one x height is drawn, or 0 when the name cannot be both small and
+  // read here.
+  const size = ({ wide, tall }) => {
+    const squash = Math.max(flat, Math.min(steep, (least * wide) / widest)),
+      xh = Math.min(wide < 6 ? 42 : wide < 12 ? wanted + 4 : wanted, highest / (tall - 2.6 + ink), (widest * squash) / wide);
+    // A hair under, from rounding, is not too small.
+    return xh < least - 0.1 ? null : { px: xh / squash, squash };
+  };
+  // A place on the water under the point (x, y) of the picture, with the size
+  // the letters need to have there.
+  const lay_ = (x, y, words) => {
+    const from = eye.position;
+    point.set(x, y, 0.5).unproject(eye).sub(from);
+    if (point.y > -1e-3) return null;
+    point.multiplyScalar((pond - from.y) / point.y).add(from);
+    const cx = point.x,
+      cz = point.z,
+      far = Math.hypot(cx - from.x, cz - from.z),
+      slant = Math.hypot(far, from.y - pond),
+      lines = 540 / Math.tan((eye.fov * Math.PI) / 360),
+      fit = size(block(words));
+    if (!fit) return null;
+    const { px, squash } = fit,
+      across = (px * slant) / lines;
+    const f = eye.getWorldDirection(point),
+      long = Math.hypot(f.x, f.z);
+    return {
+      x: cx,
+      z: cz,
+      across,
+      away: (across * slant * squash) / (from.y - pond),
+      dx: f.x / long,
+      dz: f.z / long,
+    };
+  };
+  const corner = new T.Vector3();
+  // Where a point of the writing is in the picture: a across, b away, x heights.
+  const at = new T.Vector3();
+  const see = (place, a, b, camera = eye) =>
+    corner
+      .copy(
+        at.set(
+          place.x - a * place.across * place.dz + b * place.away * place.dx,
+          pond,
+          place.z + a * place.across * place.dx + b * place.away * place.dz,
+        ),
+      )
+      .project(camera);
+  // slack: writing which is there may stay a little closer to the edges.
+  const measure = (place, words, slack = 0) => {
+    const { wide, tall } = block(words);
+    let inside = 1,
       hidden = 0;
-    for (let a = -4; a <= 4; a++)
-      for (let b = -1; b <= 1; b++) {
-        const px = x + (a / 4) * hx,
-          py = y + b * hy * 0.7;
-        const covers = ([cx, cy, rx, ry]) => ((px - cx) / rx) ** 2 + ((py - cy) / ry) ** 2 < 1;
-        if (things.leaves.some(covers)) under++;
-        const f = things.bloom;
-        if (f && ((px - f[0]) / f[2]) ** 4 + ((py - f[1]) / f[3]) ** 4 < 1) hidden++;
+    for (let i = 0; i <= 14; i++)
+      for (let j = 0; j <= 4; j++) {
+        // The tails of the lower row hang a little under the block.
+        const p = see(place, (i / 14 - 0.5) * (wide + 1), (j / 4 - 0.5) * tall - (j ? 0 : 0.6));
+        if (p.z > 1) return { seen: 0, xh: 0 };
+        // The lowest sixth belongs to the controls.
+        inside = Math.min(inside, 0.95 - Math.abs(p.x), p.y + 0.59, 0.95 - p.y);
+        if (flowered(at)) hidden++;
       }
-    seen *= Math.max(0, 1 - hidden / 3) * Math.max(0, 1 - under / 14);
-    return { seen, under, em, x, y };
+    // The smallest letters: a small letter of the far row.
+    const low = see(place, 0, tall / 2 - 1.8).y;
+    const xh = (see(place, 0, tall / 2 - 0.8).y - low) * 540;
+    let seen = inside > -slack && xh >= least - 2 - 40 * slack ? 1 : 0;
+    // Words which are there already may reach a little further under the petals.
+    seen *= Math.max(0, 1 - hidden / (slack ? 22 : 14));
+    return { seen, xh };
   };
-  // A spot is a place across, from the road or from the middle, and how far
-  // below the far shore.
-  const place = ([dx, road, drop], sight) => {
-    const x = road && sight.moon !== null ? sight.moon + dx : dx;
-    return [Math.max(-0.7, Math.min(0.7, x)), sight.horizon - drop];
+  // The writing's box in the picture: left, foot, right, top.
+  const box = (place, words, camera) => {
+    const { wide, tall } = block(words),
+      out = [9, 9, -9, -9];
+    for (const i of [-0.5, 0, 0.5])
+      for (const j of [-0.5, 0.5]) {
+        const p = see(place, i * (wide + 0.8), j * tall - (j < 0 ? 0.5 : 0), camera);
+        out[0] = Math.min(out[0], p.x);
+        out[1] = Math.min(out[1], p.y);
+        out[2] = Math.max(out[2], p.x);
+        out[3] = Math.max(out[3], p.y);
+      }
+    return out;
   };
-  const spots = [-0.18, 0, 0.18]
-    .map((x) => [x, true])
-    .concat([-0.62, -0.45, -0.25, 0, 0.25, 0.45, 0.62].map((x) => [x, false]))
-    .flatMap(([x, road]) => [0.18, 0.27, 0.38, 0.52, 0.7, 0.95, 1.2].map((drop) => [x, road, drop]));
-  // On the road if it can be, high and far, and with the fewest leaves.
+  const moonX = () => {
+    const m = u.moonAt.value;
+    point.set(m.x, 0, m.z).setLength(80).add(eye.position).setY(pond).project(eye);
+    return point.z < 1 && Math.abs(point.x) < 1.2 ? point.x : null;
+  };
+  // On the road if it can be, and with the fewest leaves.
   const best = (words) => {
-    const sight = sights(),
-      things = inTheWay();
-    let spot = spots[0],
+    look();
+    const road = moonX();
+    let place = null,
+      spot = null,
       most = -9,
       seen = 0;
-    for (const s of spots) {
-      const [x, y] = place(s, sight);
-      const m = measure(x, y, words, sight, things);
-      const off = sight.moon === null ? 0 : Math.min(0.8, Math.abs(x - sight.moon));
-      const value = m.seen - 0.5 * off - 0.012 * m.under - 0.12 * Math.abs(y - 0.55);
-      if (value > most) [spot, most, seen] = [s, value, m.seen];
+    for (let x = -0.6; x <= 0.61; x += 0.15)
+      for (let y = -0.56; y <= 0.62; y += 0.03) {
+        const p = lay_(x, y, words);
+        if (!p) continue;
+        const m = measure(p, words);
+        const off = road === null ? 0 : Math.min(0.8, Math.abs(x - road));
+        // A clear place comes before a near one.
+        const value = m.seen - (m.seen < 0.8 ? 2 : 0) - 0.6 * off - 0.2 * Math.abs(y + 0.3);
+        if (value > most) [place, spot, most, seen] = [p, [x, y], value, m.seen];
+      }
+    return { place, spot, seen };
+  };
+  // The leaves drift out of the way of the writing, and back after it.
+  // The leaves, and the white lilies, which stand up and need more water round them.
+  const floats = [
+    ...u.leaf_.value.map((at) => ({ at, was: at.clone(), r: at.z + 0.1 })),
+    ...u.white_.value.map((at) => ({ at, was: at.clone(), r: 2 * at.z + 0.4 })),
+  ];
+  const room = (place, words, much) => {
+    const { wide, tall } = block(words),
+      a = place.across * (wide / 2 + 0.5),
+      b = place.away * (tall / 2 + 0.2);
+    floats.forEach(({ at, was, r }) => {
+      const x = was.x - place.x,
+        z = was.y - place.z,
+        along = -x * place.dz + z * place.dx,
+        deep = x * place.dx + z * place.dz;
+      // The shortest way out: to a side, or away from the eye and toward it.
+      const side = a + r - Math.abs(along),
+        out = b + r - Math.abs(deep);
+      let da = 0,
+        db = 0;
+      if (side > 0 && out > 0) {
+        if (side < out) da = (along < 0 ? -side : side) * much;
+        else db = (deep < 0 ? -out : out) * much;
+      }
+      at.x = was.x - da * place.dz + db * place.dx;
+      at.y = was.y + da * place.dx + db * place.dz;
+    });
+  };
+  // It holds its place in the view: the eye moves slowly, and the light on the
+  // water moves with it.
+  let held = null,
+    spot = null,
+    lately = null,
+    serial = -1,
+    work = null,
+    tipping = 0,
+    far = null,
+    then = 0;
+  const ahead = new T.Vector3();
+  w.updates.push(() => {
+    const at = w.camera.getWorldDirection(ahead).y,
+      dt = w.time - then;
+    if (dt > 0.01) {
+      if (far !== null) tipping += (Math.abs(at - far) / dt - tipping) * Math.min(1, dt * 3);
+      far = at;
+      then = w.time;
     }
-    return { spot, seen };
-  };
-  let held = null;
-  const now = (words) => {
-    const sight = sights();
-    return measure(...place(held, sight), words, sight, inTheWay());
-  };
+  });
   const words = inscribe(w, 'garden', {
     rows: 2,
+    longest: 14,
+    strokes: true,
     seen(state) {
-      if (held && u.wordsTake.value.z > 0) return now(state).seen;
-      return best(state).seen;
+      if (!state.pen) return 0;
+      if (held && u.wordsTake.value.z > 0) {
+        look();
+        const now = measure(held, state, 0.06).seen;
+        return now < 0.7 ? Math.max(now, best(state).seen) : now;
+      }
+      // Not while the eye is tipping up or down: what is open water now will not be.
+      return tipping > 0.02 ? 0 : best(state).seen;
     },
   });
+  // The title's glints are grown once, when it comes, a little in each frame.
+  const lay = function* (words) {
+    const { wide, tall } = block(words),
+      unit = EM / 2,
+      width = wide + 2 * margin[0],
+      high = tall + 2 * margin[1],
+      W = Math.ceil(width * unit),
+      H = Math.ceil(high * unit);
+    const lines = penRuns(words.pen, unit, margin[0], margin[1] + 1.8, apart, tails);
+    const map = yield* glintMap(
+      net,
+      lines,
+      W,
+      H,
+      [margin[0] * unit, margin[1] * unit],
+      Math.floor((w.design[0] + 2) * 1e8) + 997 * words.serial,
+    );
+    u.glintMap.value.dispose();
+    const t = new T.DataTexture(map.data, map.w, map.h, T.RGBAFormat);
+    t.magFilter = T.LinearFilter;
+    t.minFilter = T.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = 8;
+    t.needsUpdate = true;
+    u.glintMap.value = t;
+    u.reach.value.z = W / unit / 2;
+    u.reach.value.w = H / unit / 2;
+  };
+  const { dispose } = w;
+  w.dispose = function () {
+    u.glintMap.value.dispose();
+    dispose?.call(this);
+  };
+  // Where it will probably be, chosen while it waits, so that the air over it
+  // is clear when it comes.
+  let coming = null,
+    chosen = -9;
   w.updates.push(() => {
+    // It cannot be both small enough and read.
+    if (words.pen && !size(block(words))) words.refuse();
+    if ((u.wordsTake.value.z <= 0 && !words.due) || !words.pen) {
+      held = coming = null;
+      return;
+    }
+    if (!words.live && w.time - chosen > 0.5) {
+      chosen = w.time;
+      const next = best(words);
+      coming = next.seen > 0.5 ? next.place : null;
+    }
+    if (serial !== words.serial) {
+      serial = words.serial;
+      held = null;
+      u.glintMap.value.dispose();
+      u.glintMap.value = blank();
+      work = lay(words);
+    }
+    const until = performance.now() + 5;
+    while (work && performance.now() < until) if (work.next().done) work = null;
     if (u.wordsTake.value.z <= 0) {
       held = null;
       return;
     }
-    held ??= best(words).spot;
-    const m = now(words);
-    const aspect = w.camera.aspect;
-    u.gleam.value.set(((m.x + 1) / 2) * aspect, (m.y + 1) / 2, m.em, aspect);
+    if (!held) ({ place: held, spot } = best(words));
+    else {
+      look();
+      const now = lay_(...spot, words);
+      // Where the flower would take the writing, it glides to open water.
+      if (!now || measure(now, words, 0.06).seen < 0.7) {
+        const other = best(words);
+        if (other.seen > (now ? measure(now, words, 0.06).seen : 0) + 0.2) {
+          spot = spot.map((v, i) => v + 0.04 * (other.spot[i] - v));
+        }
+      }
+      if (now) for (const k of Object.keys(held)) held[k] += 0.2 * (now[k] - held[k]);
+    }
+    if (!held) return;
+    u.lie.value.set(held.x, held.z, held.across, held.away);
+    u.reach.value.x = held.dx;
+    u.reach.value.y = held.dz;
   });
+  const dipped = (camera, dt) => {
+    lately = held ?? lately;
+    if (lately) room(lately, words, Math.min(1, 1.3 * dip));
+    dip += ((words.live ? 1 : 0) - dip) * -Math.expm1(-dt * 1.1);
+    if (dip > 1e-4) {
+      camera.translateZ(back * dip * camera.position.length());
+      camera.rotateX(-tilt * dip);
+      camera.updateMatrixWorld();
+    }
+    const place = words.live ? held : words.due ? coming : null;
+    dipped.box = place && words.pen ? box(place, words, camera) : null;
+  };
+  return dipped;
 }

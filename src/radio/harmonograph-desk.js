@@ -2,7 +2,6 @@ import * as T from 'three';
 import { backdrop, batch, sheet } from './stage.js';
 import { uniform } from '../world.js';
 import { mix, TAU } from '../random.js';
-import { writingGLSL } from './harmonograph-words.js';
 
 // A desk at night with one lamp on it, and the instrument: an arm with three
 // pens that two pendulums swing about.
@@ -76,7 +75,7 @@ export function desk(w) {
   backdrop(w, inkGLSL + hash + roomGLSL + 'vec3 sky(vec3 d,vec2 xy){return room(d,1.);}');
   sheet(w, 1, 1, 1, 'p=vec3((st.x-.5)*44.,0.,mix(-6.6,11.,st.y));st=p.xz;', {
     order: 0,
-    fragmentCode: inkGLSL + hash + roomGLSL + writingGLSL + 'uniform vec2 night;',
+    fragmentCode: inkGLSL + hash + roomGLSL + 'uniform vec2 night;',
     material: { depthWrite: false },
     fragment: /* glsl */ `
       vec2 q=st,s=vec2(${size.join()});
@@ -108,7 +107,6 @@ export function desk(w) {
         ink=mix(ink,vec3(.85,.6,.22),dark);
       }
       paper=mix(paper,ink,.62*sat(ruled)*(.8+.3*fiber));
-      paper=written_(paper,q,ink,night.y);
       c=mix(c,lamplit(paper,at),smoothstep(px,-px,edge));
       gl_FragColor=vec4(c,1.);
     `,
@@ -240,7 +238,9 @@ export function machine(w) {
   // Which side the elbow keeps to, as an angle it swings through over the top.
   const swung = { to: 0, at: 0, speed: 0, time: null };
   // [a, b]: the interval, turned: how far the pen has got.
-  return ([a, b], turned, live, lean, time) => {
+  // away: how far the third pen has gone off to write, out on a fine wire so as
+  // not to lie across what it has written.
+  return ([a, b], turned, live, lean, time, away = 0) => {
     i = 0;
     const pens = u.nibs.value;
     // Pens first, so that each has its own ink.
@@ -249,7 +249,7 @@ export function machine(w) {
       bar(p, to, 0.105, 1);
     });
     hub.set(0, 0, 0);
-    for (const p of pens) hub.addScaledVector(p, 1 / 3);
+    pens.forEach((p, j) => hub.addScaledVector(p, (j < 2 ? 1 + away / 2 : 1 - away) / 3));
     hub.x += 0.1;
     hub.y += 1.15;
     hub.z -= 0.62;
@@ -280,7 +280,7 @@ export function machine(w) {
     pens.forEach((p, j) => {
       // The spoke holds the barrel where it has leant to.
       from.set(p.x + 0.09, p.y + 0.95, p.z - 0.25).addScaledVector(lean[j], 0.62);
-      bar(hub, from, 0.022);
+      bar(hub, from, j < 2 ? 0.022 : mix(0.022, 0.0016, away));
     });
     bar(elbow, hub, 0.045);
     bar(foot, elbow, 0.06);

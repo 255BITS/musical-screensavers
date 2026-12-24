@@ -226,6 +226,8 @@ export function flights(w, guests) {
     float over=sat((run+1.2)/2.4);
     vec2 q=vec2(stage.x+go_*run,.3+.34*Y.x+.22*sin(pi*over)+.06*(X.y)+.05*sin(1.7*t+k));
     vec2 way=normalize(vec2(go_,.22*pi*cos(pi*over)*step(.001,over)*step(over,.999)/2.4+.085*cos(1.7*t+k)/.66));
+    // While a title is up they fly low, under its letters.
+    if(q.y>.3)q.y=mix(q.y,.3+(q.y-.3)*sat((roost.y-.3)/.65),roost.x);
     float m=arrived(q,side);
     kind=m<.5?turning[side].x:turning[side].y;
     bool butterfly=kind>1.5&&kind<2.5,owl=kind>2.5;
@@ -260,7 +262,7 @@ export function flights(w, guests) {
   `,
     {
       order: 8,
-      code: yearGLSL + BEATS_GLSL + 'uniform vec4 flock;varying float kind;',
+      code: yearGLSL + BEATS_GLSL + 'uniform vec4 flock;uniform vec2 roost;varying float kind;',
       material,
       fragmentCode: 'varying float kind;',
       fragment: /* glsl */ `

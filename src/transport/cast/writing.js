@@ -106,7 +106,8 @@ export function castwriting(canvas, post) {
       page.serial = ++serial;
       const message = plate(page, serial, name);
       // A scene which holds the pen gets the strokes too, if a hand can write them.
-      const written = place.strokes && handwrite(lines, handFor(text));
+      // A scene may ask for one hand by its number.
+      const written = place.strokes && handwrite(lines, place.strokes > 1 ? place.strokes - 2 : handFor(text));
       if (written) message.pen = written;
       post(message);
       sent.delete(name);

@@ -44,8 +44,8 @@ export const garden = gradual(function* (models, seed) {
     rise: 0.8,
     hold: 12,
     fall: 0.8,
-    // Once in a round at most.
-    ready: () => tale.act === 'fly' && tale.age > 2 && shown !== tale.rounds,
+    // Once in a round at most, and not while the eye is wanted on the writing.
+    ready: () => tale.act === 'fly' && tale.age > 2 && shown !== tale.rounds && !(u.wordsTake?.value.z > 0),
   });
   const first = Math.floor(rng() * dresses.length);
   const dress = (n) => dresses[(first + n) % dresses.length];
@@ -79,7 +79,7 @@ export const garden = gradual(function* (models, seed) {
   evening(w);
   const flat = pads(w);
   yield;
-  moonlight(w);
+  const dip = moonlight(w, models.nets['glint-garden']);
   water(w, flat);
   beams(w);
   yield;
@@ -136,6 +136,7 @@ export const garden = gradual(function* (models, seed) {
     // On a beat a drop lets go of the tip of a petal.
     if (air.justBeat) rain.beat(air.pulse, w.camera);
   });
+  let then = 0;
   const mean = (list, n) => list.reduce((sum, v, i) => sum + (i < n ? v : 0), 0) / n;
   w.updates.push((_, f) => {
     const now = tale.read(f);
@@ -194,6 +195,9 @@ export const garden = gradual(function* (models, seed) {
       41.8,
       1.3,
     );
+    dip(w.camera, clamp(w.time - then, 0, 0.1));
+    flight.box = dip.box;
+    then = w.time;
   });
   w.hero = () =>
     tale.act === 'bloom' ? { at: [0, 0.3, 0], radius: 2.3, normal: [0, 1, 0], turn: -0.05 * w.time } : null;

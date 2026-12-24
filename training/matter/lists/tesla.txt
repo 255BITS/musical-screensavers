@@ -1,0 +1,23 @@
+# The discharge alone, cut from photographs of lightning and Tesla coil streamers
+# (data/tesla/raw and data/tesla/spark). Prepare with tesla-set.py, then matter.py prepare.
+wm_c4339dede5.png
+wm_254f546c47.png
+wm_f1694b1451.png
+wm_e43ff1a6c6.png
+wm_40de628e01.png
+wm_012b4e5f7b.png
+wm_9b330978bb.png
+wm_50215891c4.png
+wm_b3879fe287.png
+wm_1daccd441d.png
+wm_4946284905.png
+wm_f4af37adbc.png
+oi_2debae83fc6544cb.png
+oi_95f4db51cf1c8058.png
+oi_05b3130e553c6084.png
+oi_231c9829b6681b69.png
+oi_e674841ecccb5a3c.png
+Tesla-coil-discharge.png
+Tesla_coil_with_a_long-exposure.png
+Spark_Gap_Tesla_Coil_Arcs.png
+High_Voltage-_tesla_coil_home_experiment_33402263496_.png

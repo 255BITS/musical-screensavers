@@ -106,4 +106,4 @@ export const emblems = {
 export const responseModels = ['downbeat', 'afterglow', 'legato', 'undertow'];
 export const radioModels = ['setlist', ...names, ...fields];
 // Networks that paint pictures, with a format of their own.
-export const painters = ['nave-glass', 'matter-marbled', 'matter-nave', 'reliquary-swarm'];
+export const painters = ['nave-glass', 'growth-mycelium', 'growth-tesla', 'growth-solstice', 'comb-beat', 'reliquary-pour', 'growth-agate', 'growth-nave', 'growth-manta', 'growth-koi', 'glint-garden'];

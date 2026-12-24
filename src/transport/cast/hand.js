@@ -6,6 +6,7 @@
 // spaces real writers left (training/hand_space.py, hand_words.py). The player
 // knows the words; the picture receives nothing but this drawing of them.
 import {
+  draws,
   fine,
   hands,
   heights,
@@ -18,7 +19,6 @@ import {
   spaces,
   spread,
   steps,
-  strokes as usual,
   weights,
 } from './hand-data.js';
 
@@ -52,6 +52,11 @@ const space = signs.length,
   calm = 0.6;
 
 const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+// The careful draws (training/hand_draws.py): two for each hand and sign.
+const careful = new Int8Array(bytes(draws).buffer),
+  // A draw is its chance numbers, its number of strokes, and whose hand makes it.
+  WIDE = noises + 2,
+  drawStep = 1 / 48;
 let net;
 function load() {
   if (net) return net;
@@ -102,11 +107,11 @@ function load() {
   });
 }
 
-// One letter's numbers, in x heights.
-function letter(hand, noise, c, before, after, exit) {
+// One letter's numbers, in x heights. made: in how many strokes.
+function letter(hand, noise, count, c, before, after, exit) {
   const { cur, prev, next, layers, middle, spread } = load();
   const row = (t, i) => t.data.subarray(i * t.shape[1], (i + 1) * t.shape[1]);
-  const many = Array.from({ length: counts }, (_, i) => +(i === +usual[c] - 1));
+  const many = Array.from({ length: counts }, (_, i) => +(i === count - 1));
   const given = [
     ...row(cur, c),
     ...row(prev, before),
@@ -120,11 +125,12 @@ function letter(hand, noise, c, before, after, exit) {
   const v = out.map((q, i) => q * spread[i] + middle[i]);
   // What the pen draws is smooth: each stroke by itself, then dot and join.
   let at = 0;
-  for (const n of shares(+usual[c])) {
+  for (const n of shares(count)) {
     for (const from of [0, BODY]) tidy(v, from + at, n);
     at += n;
   }
   for (const from of [AT_MARK, AT_MARK + MARK, AT_JOIN, AT_JOIN + JOIN]) tidy(v, from, MARK);
+  v.count = count;
   return v;
 }
 
@@ -216,16 +222,21 @@ const small = (c) => c >= 'a' && c <= 'z';
 const beside = (c, other) => (other && small(c) && small(other) ? signs.indexOf(other) : space);
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 
-// The letters of one row, each told where the last one ended.
-function letters(text, hand, chance) {
+// The letters of one row, each told where the last one ended. which: the hand's
+// place among the sixteen.
+function letters(text, which, chance, uniform) {
   const made = [];
   for (const word of text.split(' ')) {
     let exit = [0, 0];
     [...word].forEach((c, i) => {
+      const sign = signs.indexOf(c),
+        at = WIDE * (2 * (which * signs.length + sign) + (uniform() < 0.5 ? 0 : 1));
+      // A hand which cannot make this letter has another's for it.
       const v = letter(
-        hand,
-        Array.from({ length: noises }, chance),
-        signs.indexOf(c),
+        hands[careful[at + noises + 1]],
+        Array.from({ length: noises }, (_, k) => careful[at + k] * drawStep + 0.1 * chance()),
+        careful[at + noises],
+        sign,
         beside(c, word[i - 1]),
         beside(c, word[i + 1]),
         i ? exit : [0, 0],
@@ -249,6 +260,27 @@ function lifts(count) {
   return starts;
 }
 
+// The dot of an i or j, or the bar of a t or f, set on the stem (xs, ys). Its
+// shape stays the pen's; its size and place are kept to what a reader needs.
+function seated(c, own, xs, ys) {
+  const dot = c === 'i' || c === 'j';
+  const top = Math.max(...ys);
+  const mean = (of) => of.reduce((a, q) => a + q, 0) / of.length;
+  // The stem where the dot stands over it, or where the bar crosses it.
+  const level = dot ? top : clamp(mean(own.map((p) => p[1])), 0.85, 1.1);
+  const near = xs.filter((_, j) => Math.abs(ys[j] - level) < (dot ? 0.25 : 0.2));
+  const stem = near.length ? mean(near) : mean(xs);
+  const span = (k) => Math.max(...own.map((p) => p[k])) - Math.min(...own.map((p) => p[k]));
+  const cx = mean(own.map((p) => p[0])),
+    cy = mean(own.map((p) => p[1]));
+  const wide = Math.max(1e-3, span(0));
+  const sx = dot ? Math.min(1, 0.12 / Math.max(wide, span(1))) : clamp(wide, 0.5, 0.7) / wide;
+  const sy = dot ? sx : Math.min(1, 0.15 / Math.max(1e-3, span(1)));
+  const x = stem + (dot ? clamp(cx - stem, -0.04, 0.12) : clamp(cx - stem, -0.08, 0.12));
+  const y = dot ? clamp(cy, top + 0.24, top + 0.34) : level;
+  return own.map((p) => [x + (p[0] - cx) * sx, y + (p[1] - cy) * sy]);
+}
+
 // Strokes of one row, as lists of [x, y, seconds]: the letters along the line,
 // joined where the hand joins them, the dots and crosses after each word.
 function compose(text, made, clock, hand, chance, uniform, quantiles) {
@@ -269,15 +301,20 @@ function compose(text, made, clock, hand, chance, uniform, quantiles) {
       behind = null;
     [...word].forEach((c, i) => {
       const v = made[k++];
-      const starts = lifts(+usual[signs.indexOf(c)]);
-      const count = +usual[signs.indexOf(c)];
+      const { count } = v,
+        starts = lifts(count);
       const x = v.slice(0, BODY),
         y = v.slice(BODY, 2 * BODY);
       const low = i > 0 && small(c) && small(word[i - 1]);
       // A space between words, as some real writer left it.
       let gap = cursor;
       if (i) {
-        const step = clamp(gapBetween(behind, side(v, count, false), hand, chance, uniform), -0.25, 0.9);
+        // An i has so little of its own that its neighbors must stand off it,
+        // and most of all the letter before: "ai" closed up reads as an r.
+        // Nor may an l close on a round letter: together they are a d.
+        const round = c === 'l' && 'aco'.includes(word[i - 1]);
+        const room = c === 'i' ? 0.3 : round ? 0.22 : word[i - 1] === 'i' ? 0.18 : 0.1;
+        const step = clamp(gapBetween(behind, side(v, count, false), hand, chance, uniform), room, 0.55);
         gap = right + step;
         letterGaps.push(step);
       } else if (cursor) {
@@ -285,17 +322,20 @@ function compose(text, made, clock, hand, chance, uniform, quantiles) {
           q = Math.floor(at);
         // A hand which sets its letters apart sets its words farther apart still.
         const apart = letterGaps.length ? letterGaps.reduce((a, g) => a + g, 0) / letterGaps.length : 0.25;
-        gap = cursor + Math.max(quantiles[q] + (at - q) * (quantiles[q + 1] - quantiles[q]), 2.2 * apart + 0.7);
+        const left = quantiles[q] + (at - q) * (quantiles[q + 1] - quantiles[q]);
+        gap = cursor + Math.max(0.85 * left, 1.6 * Math.max(0, apart) + 0.85);
       }
       behind = side(v, count, true);
       const least = Math.min(...x),
         left = gap - least;
       for (let j = 0; j < BODY; j++) x[j] += left;
       let joined = false;
-      if (low && v[HAS_JOIN] > 0) {
+      // The pen lifts before an i, or its stem is lost in the join.
+      if (low && c !== 'i' && v[HAS_JOIN] > 0) {
         const dx = x[0] - last[0],
           dy = y[0] - last[1];
-        if (dx > -0.35 && Math.hypot(dx, dy) < 1.5) {
+        // Nor does it come down from the top of a tall letter.
+        if (dx > -0.35 && Math.hypot(dx, dy) < 0.7 && last[1] < 1.3) {
           // How the join bows off a straight line from where the pen is.
           const path = Array.from({ length: JOIN }, (_, j) => {
             const t = j / (JOIN - 1),
@@ -308,11 +348,15 @@ function compose(text, made, clock, hand, chance, uniform, quantiles) {
           let reach = 0;
           for (let j = 1; j < JOIN; j++)
             reach += Math.hypot(path[j][0] - path[j - 1][0], path[j][1] - path[j - 1][1]);
-          for (let j = 1; j < JOIN; j++) {
-            clock.now += reach / 6 / (JOIN - 1);
-            put(path[j][0], path[j][1], false);
+          // A join which climbs over both its ends draws a loop there, and an e
+          // with a loop on it is an l. The pen is lifted instead.
+          if (path.every((p) => p[1] <= Math.max(last[1], y[0], 1) + 0.2)) {
+            for (let j = 1; j < JOIN; j++) {
+              clock.now += reach / 6 / (JOIN - 1);
+              put(path[j][0], path[j][1], false);
+            }
+            joined = true;
           }
-          joined = true;
         }
       }
       const share = Array.from({ length: BODY }, (_, j) => (j ? clamp(v[3 * BODY + j], 0.05, 6) : 0));
@@ -333,12 +377,15 @@ function compose(text, made, clock, hand, chance, uniform, quantiles) {
         marks.push({ points, seconds: (rest / all) * seconds });
       }
       right = Math.max(...x);
-      // An i, j or t is never left bare; where the dot or bar goes is the hand's.
-      if (c === 'i' || c === 'j' || c === 't' || (c === 'f' && v[HAS_MARK] > 0 && end === BODY))
-        marks.push({
-          points: Array.from({ length: MARK }, (_, j) => [v[AT_MARK + j] - least + left, v[AT_MARK + MARK + j]]),
-          seconds: 0.16,
-        });
+      // An i, j or t is never left bare. The dot or bar is the hand's own, then
+      // seated where it reads: close over its stem, or across it.
+      if (c === 'i' || c === 'j' || c === 't' || (c === 'f' && v[HAS_MARK] > 0 && end === BODY)) {
+        const own = Array.from({ length: MARK }, (_, j) => [
+          v[AT_MARK + j] - least + left,
+          v[AT_MARK + MARK + j],
+        ]);
+        marks.push({ points: seated(c, own, x.slice(0, end), y.slice(0, end)), seconds: 0.16 });
+      }
     });
     for (const { points, seconds } of marks) {
       clock.now += 0.16;
@@ -368,7 +415,7 @@ export function handwrite(rows, which = 0, seed = hashText(rows.join(' '))) {
     return (state >>> 0) / 4294967296;
   };
   const chance = () => calm * Math.sqrt(-2 * Math.log(random() || 1e-9)) * Math.cos(2 * Math.PI * random());
-  const made = rows.map((text) => letters(text, hand, chance));
+  const made = rows.map((text) => letters(text, which % hands.length, chance, random));
   // The lean belongs to the hand, not to a letter.
   const every = made.flat();
   // Held nearly upright: a steep slant smears when the sheet is seen from low.

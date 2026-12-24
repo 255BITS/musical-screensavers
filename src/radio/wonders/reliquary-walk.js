@@ -151,7 +151,7 @@ export class Walk {
   }
   // The figure, whole or on its way there, with the air below it clear.
   get room() {
-    return !this.bursting && this.to !== 2 && this.lift.x > 0.85;
+    return !this.bursting && this.to !== 2 && this.lift.x > 0.9;
   }
   get free() {
     return !this.bursting && !this.moving && this.held > 2;
@@ -214,14 +214,15 @@ export class Walk {
       { x } = this.seen,
       whole = room > 0.01 ? this.frame(this.shape, false) : this.seen,
       near = mix(this.seen.far, whole.far, room),
-      far = near * (1 + (0.42 + more) * room),
-      y = mix(this.seen.y, whole.y, room) - room * (0.19 + more / 3) * far * high;
+      far = near * (1 + (0.66 + more) * room),
+      y = mix(this.seen.y, whole.y, room) - room * (0.3 + more / 4) * far * high;
     eye.space.step(dt, dusty && (this.u > 0.2 || !this.moving) ? 1 : 0);
     eye.far.step(dt, far * (1.04 + 0.04 * sin(0.21 * t + this.luck[2])));
     eye.x.step(dt, x * (1 - room));
     eye.y.step(dt, y);
     eye.yaw.step(dt, (calm ? 0.5 : 1) * (0.2 * this.side + 0.06 * sin(0.17 * t + this.luck[0])));
-    eye.pitch.step(dt, dusty ? 0.42 : 0.03 + 0.05 * sin(0.19 * t + this.luck[1]));
+    // For a title we rise a little, to see more of the floor it is poured on.
+    eye.pitch.step(dt, dusty ? 0.42 : 0.03 + 0.05 * sin(0.19 * t + this.luck[1]) + 0.24 * room);
     eye.lamp.step(dt, 0.35 * sin(0.13 * t + this.luck[3]));
   }
   // A slow turn to and fro on the spot; the galaxy goes round and round.

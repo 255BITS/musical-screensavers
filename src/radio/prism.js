@@ -7,7 +7,7 @@ import { dove, mote, flight, plumage } from './prism-bird.js';
 import { wingbeats } from './fliers.js';
 import { FLOOR, Play, bow, cast, exit, gate, heart, lane, split, wire } from './prism-play.js';
 import { facing, knocks } from './prism-glass.js';
-import { staved } from './prism-words.js';
+import { lift, staved, writer } from './prism-words.js';
 
 // Newton's experiment with birds. A white dove flies along a ray of light into a
 // glass prism, and seven come out, each in one color. They sit on their seven
@@ -66,7 +66,10 @@ export function prism(models, seed) {
   ribbons(w);
   birds(w);
   const drove = flock(w);
-  staved(w, play, () => tense);
+  const words = staved(w, play, () => tense);
+  // The view lifts a little while the string writes.
+  let reading = 0,
+    seenAt = 0;
 
   const stood = Array.from({ length: cast }, () => [heart[0], heart[1], 0]);
   const now = new Float32Array(6),
@@ -370,17 +373,19 @@ export function prism(models, seed) {
     const x = mix(mix(0.35, -1.35, early), 8.1, out);
     const y = mix(mix(-0.05, 0.85, out), 1.45, wide);
     // By the visit's clock, not the round's: it must not leap when a round begins.
-    const sway = k * (0.7 * Math.sin(0.13 * w.time + 1) + 0.25 * v[4]) * (1 - 0.6 * wide);
+    const sway = k * (0.7 * Math.sin(0.13 * w.time + 1) + 0.25 * v[4]) * (1 - 0.6 * wide) * (1 - 0.85 * reading);
     // The whole fan has to be seen, from the glass to its far end.
     const cx = mix(x, 2.9, near),
       cy = mix(y, 1.0, near);
+    reading += ((words.live || words.due ? 1 : 0) - reading) * -Math.expm1(-1.6 * clamp(w.time - seenAt, 0, 0.1));
+    seenAt = w.time;
     w.view(
       [
         cx + sway * (1 - 0.6 * near),
-        cy + 0.35 + 0.12 * k * v[5],
+        cy + 0.35 + 0.12 * k * v[5] + lift * reading,
         mix(mix(mix(7.6, 7.3, out), 11.6, wide) - 1.5 * close + 0.25 * v[6], 10.6, near),
       ],
-      [cx, cy, 0],
+      [cx, cy + lift * reading, 0],
       40,
       1.45,
     );
@@ -633,14 +638,18 @@ function rays(w) {
     p=vec3(q,-.12);
     p.y=floor_+down*(p.y-floor_);
     paint=c*(down<0.?.16:1.);
+    gone=vec2(n==${writer}&&down>0.?1.:0.,q.x);
   `,
     {
       order: 3,
       material: additive,
-      code: light + 'uniform float struck[7];',
+      code: light + 'uniform float struck[7];varying vec2 gone;',
+      fragmentCode: 'uniform vec3 stave;varying vec2 gone;',
       fragment: /* glsl */ `
       float x=st.y*2.-1.;
-      gl_FragColor=vec4(paint*(bell(x*9.)*1.3+.2*bell(x*2.6)),alpha*smoothstep(1.,.8,abs(x)));
+      // What has left to write is not also on the line.
+      float here=1.-stave.z*step(.5,gone.x)*step(stave.x,gone.y)*step(gone.y,stave.y);
+      gl_FragColor=vec4(paint*(bell(x*9.)*1.3+.2*bell(x*2.6)),alpha*here*smoothstep(1.,.8,abs(x)));
     `,
     },
   );

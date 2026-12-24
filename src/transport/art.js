@@ -103,7 +103,7 @@ const bench = (value) =>
         page: value[3],
         longest: Math.max(6, value[4]),
         soon: value[5] > 0,
-        strokes: value[6] > 0,
+        strokes: value[6] > 1 ? value[6] : value[6] > 0,
       }
     : null;
 

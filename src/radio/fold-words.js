@@ -17,7 +17,8 @@ export const foldGLSL = /* glsl */ `
 
 // The player keeps a short title on one row, which no pot is wide enough for.
 // Find the space nearest the middle from where the ink lies, to fold it there.
-export function folder(u) {
+// gap: the least space between words, in ems; wider for widely tracked letters.
+export function folder(u, gap = 0.14) {
   u.fold = uniform(new T.Vector2());
   let page;
   return (box) => {
@@ -28,7 +29,7 @@ export function folder(u) {
       let cut = 0;
       for (let i = 1; i < xs.length; i++) {
         const mid_ = (xs[i] + xs[i - 1]) / 2;
-        if (xs[i] - xs[i - 1] > 0.14 && Math.abs(mid_ - box.x / 2) < Math.abs(cut - box.x / 2)) cut = mid_;
+        if (xs[i] - xs[i - 1] > gap && Math.abs(mid_ - box.x / 2) < Math.abs(cut - box.x / 2)) cut = mid_;
       }
       // A very short name stays whole.
       u.fold.value.set(box.z < 1.5 && box.x > 6 && cut > 0.2 * box.x && cut < 0.8 * box.x ? cut : 0);

@@ -29,8 +29,14 @@ function strokes(pen) {
   return true;
 }
 
+// After a scene has refused a page, the player is given no room for so long, then
+// for a moment the room again, so that a new title can reach the scene.
+export const HOLD = 25000,
+  OPEN = 1500;
+
 // The latest page for each of the last few scenes. A page is only a picture.
-const pages = new Map();
+const pages = new Map(),
+  arrived = new WeakMap();
 let performed = null;
 export function acceptWords(m) {
   if (m?.type !== 'midwinter-words' || typeof m.name !== 'string' || m.name.length > 24) return false;
@@ -44,6 +50,7 @@ export function acceptWords(m) {
   if (!(homes instanceof Float32Array) || homes.length !== 8192) return false;
   if (!whole(m.rows, 1, 2) || !whole(m.letters, 0, 256) || !real(m.width, 0, 80) || !real(m.high, 1, 4)) return false;
   if (m.pen !== undefined && !strokes(m.pen)) return false;
+  arrived.set(m, performance.now());
   pages.delete(m.name);
   pages.set(m.name, m);
   if (pages.size > 3) pages.delete(pages.keys().next().value);
@@ -57,6 +64,10 @@ export function acceptWords(m) {
 // make room. If a scene knows that its place opens later, soon() gives the seconds
 // until then, and the player waits up to half a minute. state.stay is how long the
 // words want to remain, in seconds.
+// refuse(): this scene can never hold the present title, whatever the camera or the
+// act does: by its size, its rows or a sign. seen() is then 0 and due false until
+// another page arrives, and the player takes the strip at once. Never call it for
+// what a later moment could mend.
 // strokes: also send the title as a hand writes it; state.pen then holds it, or
 // null when the pen has not learned one of the signs.
 export function inscribe(w, name, { rows = 1, longest, strokes: handwritten = false, seen }) {
@@ -68,7 +79,13 @@ export function inscribe(w, name, { rows = 1, longest, strokes: handwritten = fa
     wordsTake: uniform(quiet()),
     wordsWave: uniform(new T.Vector4()),
   });
-  let page;
+  // The page the scene has refused, whether it was old when we met it, and from
+  // when the turns of withholding and offering the room are counted.
+  let page,
+    refused,
+    stale = false,
+    since = 0,
+    counted = null;
   const state = (w.inscription = {
     name,
     rows,
@@ -82,8 +99,24 @@ export function inscribe(w, name, { rows = 1, longest, strokes: handwritten = fa
     stay: 17,
     serial: 0,
     box: u.wordsBox.value,
+    refuse() {
+      if (!page || refused === page) return;
+      refused = page;
+      counted = null;
+      state.due = false;
+    },
+    // Asked by the viewer while this scene alone is on: true when the player
+    // should be told of no room at all. It was told of none for HOLD, then of
+    // the room for OPEN, and so on: it posts a page only while it sees room, and
+    // that is the one way a new title gets here. A scene which met an old page
+    // offers the room first, as the title may have changed since.
+    shut() {
+      if (!page || refused !== page) return false;
+      const now = performance.now();
+      counted ??= stale ? now - HOLD : now;
+      return (now - counted) % (HOLD + OPEN) < HOLD;
+    },
   });
-  let since = 0;
   w.updates.push(() => {
     const next = pages.get(name);
     if (next && next !== page) {
@@ -101,6 +134,9 @@ export function inscribe(w, name, { rows = 1, longest, strokes: handwritten = fa
       state.serial = page.serial;
       state.pen = page.pen ?? null;
       since = w.time ?? 0;
+      stale = performance.now() - (arrived.get(page) ?? 0) > 1000;
+      // The pen has not learned one of the signs.
+      if (handwritten && !page.pen) state.refuse();
     }
     const now = performed;
     // A player that has gone silent must not leave words behind.
@@ -111,9 +147,13 @@ export function inscribe(w, name, { rows = 1, longest, strokes: handwritten = fa
       u.wordsWave.value.fromArray(now.take, 4);
     } else u.wordsTake.value.copy(quiet());
     if (state.live) since = -Infinity;
-    state.due = !!page && !state.live && (w.time ?? 0) - since < 32;
+    state.due = !!page && refused !== page && !state.live && (w.time ?? 0) - since < 32;
   });
-  state.seen = () => Math.max(0, Math.min(1, seen?.(state) ?? 1));
+  state.seen = () => {
+    const value = page && refused === page ? 0 : (seen?.(state) ?? 1);
+    // The scene may find out only as it looks.
+    return page && refused === page ? 0 : Math.max(0, Math.min(1, value));
+  };
   const { dispose } = w;
   w.dispose = function () {
     dispose?.call(this);

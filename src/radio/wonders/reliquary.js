@@ -92,10 +92,11 @@ export const reliquary = gradual(function* (models, seed) {
   yield;
 
   const title = inscription(w, {
+    hall,
     tints,
-    sizeAt: light.cam.sizeAt,
     ready: () => walk.room,
-    swarm: models.nets['reliquary-swarm'],
+    tall: () => walk.bounds(walk.shape).tall,
+    bytes: models.nets['reliquary-pour'],
   });
   let stirred = false;
   w.simulations.push((dt) => {
@@ -174,7 +175,6 @@ export const reliquary = gradual(function* (models, seed) {
     hall.paint(renderer);
   };
   w.prepass = (renderer, width, height) => {
-    title.fly(renderer);
     light.draw(renderer, width, height);
   };
   w.hero = () => ({ at: [0, 0, 0], radius: 1.5, turn: 0 });

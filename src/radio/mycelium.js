@@ -276,7 +276,7 @@ export const mycelium = gradual(function* (models, seed) {
     old = null; // The network before this one
   const rings = Array.from({ length: G.ringsMost }, () => ({ at: -99, age: 99, force: 0 }));
   let title;
-  const writing = () => u.wordsTake.value.z > 0 || title.due;
+  const writing = () => u.wordsTake.value.z > 0 || title.words.due;
   const step = (dt) => {
     const { foresight } = w,
       { low, drive } = w.movement;
@@ -430,7 +430,7 @@ export const mycelium = gradual(function* (models, seed) {
     w.aperture = 8 * (1 - k);
   });
   // Only while we are down over flat ground can writing on it be read.
-  title = script(w, () => settled > 3.5);
+  title = script(w, () => settled > 3.5, models.nets['growth-mycelium'], () => veins.geometry.attributes.position.data.array);
   // The threads take thirty steps a second, whatever the screen does.
   let due = 0;
   w.simulations.push(() => (due = Math.min(due + 1, 3)));
@@ -467,6 +467,7 @@ export const mycelium = gradual(function* (models, seed) {
       draw(renderer, ember, last);
     }
     draw(renderer, blend, mixed);
+    title.prepass(renderer, flatCamera);
     for (; due; due--) {
       own.round_.value = (own.round_.value + 1) % 4096;
       swap(renderer, agents, 'agents', walk);
@@ -481,6 +482,7 @@ export const mycelium = gradual(function* (models, seed) {
   const { dispose } = w;
   w.dispose = () => {
     old?.geometry.dispose();
+    title.dispose();
     for (const t of [...strands, ground, shift, skulls, mixed, last, ...laces, ...agents]) t.dispose();
     dispose?.call(w);
   };

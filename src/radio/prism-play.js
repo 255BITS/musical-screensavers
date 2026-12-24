@@ -22,12 +22,13 @@ const speed = 2.7;
 export const bow = (k) => 5.5 - 0.43 * k;
 export const cast = 8;
 const never = 1e6;
-// Who sits where. Nobody is right above a neighbor.
+// Who sits where. Nobody is right above a neighbor, and the first bird, whose
+// string writes the titles, sits at an end of it, leaving the rest to write on.
 const orders = [
-  [3, 0, 5, 2, 6, 1, 4],
-  [2, 5, 1, 4, 0, 6, 3],
   [0, 3, 6, 2, 5, 1, 4],
-  [4, 1, 6, 3, 0, 5, 2],
+  [6, 3, 0, 4, 1, 5, 2],
+  [0, 4, 1, 5, 2, 6, 3],
+  [6, 2, 5, 1, 4, 0, 3],
 ];
 
 export class Play {
@@ -68,7 +69,7 @@ export class Play {
       this.many = false;
       this.lift = never;
       this.round++;
-      this.order = this.order.map((_, i) => this.order[(i + 3) % 7]);
+      this.order = this.order.map((place) => 6 - place);
       this.sense = -this.sense;
     }
     // Each hops on its own note.
