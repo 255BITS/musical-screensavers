@@ -167,6 +167,10 @@ function* town(c, rng, brush) {
   frame(c);
 }
 
+// Every picture of the beast, in its order. It is the same animal on every visit,
+// so they are painted once, a little at a time over the first visits, and kept.
+const films = new Map();
+
 // The canvas, the texture and the backdrop. They live as long as the scene.
 export class Den {
   constructor({ w, seed, brush, still }) {
@@ -216,26 +220,32 @@ export class Den {
     }
     cut.putImageData(lines, 0, 0);
     this.lines = cut;
-    yield* this.story();
+    if (!films.has(this.still)) films.set(this.still, { shots: [], sprites: [], work: null });
+    const film = films.get(this.still);
+    film.work ??= this.story(film);
+    while (!film.done) {
+      film.done = film.work.next().done;
+      yield;
+    }
+    film.work = true;
+    this.shots = film.shots;
   }
   // Every picture of the visit in its order, one to a step of the simulation:
   // how far the beast has come, how wide its jaws are, for how many steps it is
   // shown. The walker goes exactly as far as the beast does from one to the next.
-  *story() {
+  *story(film) {
     const walker = this.walker(),
       parts = 72,
       stride = (walker.real.now.length * tall) / parts,
       beat = TAU / 1.35 / parts;
     let place = this.still ? 58 : -45,
       time = 0;
-    this.shots = [];
-    this.sprites = [];
     const show = function* (go, ticks = 1, more = {}, same) {
       place += go;
       walker.advance(go);
       let sprite = same;
-      if (!sprite) this.sprites.push((sprite = yield* this.carve(walker.pose(), { ...more, time })));
-      this.shots.push({ place, jaw: more.jaw ?? 0, ticks, sprite });
+      if (!sprite) film.sprites.push((sprite = yield* this.carve(walker.pose(), { ...more, time })));
+      film.shots.push({ place, jaw: more.jaw ?? 0, ticks, sprite });
       return sprite;
     }.bind(this);
     if (this.still) {
@@ -244,7 +254,7 @@ export class Den {
     }
     // One stride of the network is cut into as many pictures as it needs, and
     // the next stride uses them again.
-    const paces = this.sprites;
+    const paces = film.sprites;
     for (let i = 0; i < 100; i++, time += beat) yield* show(stride, 1, {}, paces[i - parts]);
     for (const go of [3.1, 2.5, 1.8, 1.2, 0.7, 0.4].flatMap(shares(4, 4 * stride, 0))) {
       yield* show(go);
@@ -335,7 +345,7 @@ export class Den {
     return { canvas, left, top, heart, mouth, tilt };
   }
   prepare() {
-    for (let i = 0; i < 4 && this.work; i++) if (this.work.next().done) this.work = null;
+    for (let i = 0; i < 2 && this.work; i++) if (this.work.next().done) this.work = null;
   }
   ready() {
     if (this.work) finish(this.work);
@@ -343,7 +353,7 @@ export class Den {
   }
   dispose() {
     this.map.dispose();
-    for (const { canvas } of [this.picture, this.coat, this.far, this.lines, ...(this.sprites ?? [])].filter(Boolean))
+    for (const { canvas } of [this.picture, this.coat, this.far, this.lines].filter(Boolean))
       canvas.width = canvas.height = 0;
   }
   // The town with the beast in it, or without: the bytes of that part of the

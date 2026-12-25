@@ -255,6 +255,8 @@ export const domino = gradual(function* (models, seed) {
     u.swing.value = 0.36 * Math.sin(Math.PI * beat);
     const { eye, at, fov, focus, aperture, half, center } = cam.read(fraction);
     w.view(eye, at, fov, 1.5);
+    // Once to a picture, and only while they come in time: the beast can wait.
+    if (game.painted && t - last.t < 0.045) den.prepare();
     shutter(t);
     u.lensInfo.value.set(focus, aperture, 0.021, 0);
     shot.at.set(...center);
@@ -328,7 +330,7 @@ class Game {
     beats.step(dt, air);
     // A step at every frame, and a few more where frames are slow, to be ready in time.
     this.strokes = (this.strokes ?? 0) + Math.min(3, Math.max(1, 38 * dt));
-    for (; this.strokes >= 1; this.strokes--) if (this.paint(this.shown + 1).next().done) this.den.prepare();
+    for (; this.strokes >= 1; this.strokes--) this.painted = this.paint(this.shown + 1).next().done;
     const b = beats.now;
     this.slammed += dt;
     this.hit += dt;
