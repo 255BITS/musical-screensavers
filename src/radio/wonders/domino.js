@@ -4,11 +4,12 @@ import { omens } from '../dream.js';
 import { uniform } from '../../world.js';
 import { TAU, clamp, mix, shuffled, smooth } from '../../random.js';
 import { Beats, WIDE, extra, fall, fallen, plan } from './domino-fall.js';
-import { COLS, ROWS, painting, titles } from './domino-pictures.js';
+import { COLS, FINE, ROWS, painting, sealOf, titles } from './domino-pictures.js';
 import { dominoStage, solid, stone } from './domino-stage.js';
 import { buildProps, layRun, props, runUp, slam, solveRun } from './domino-run.js';
 import { dustUp } from './domino-dust.js';
-import { Hunt } from './domino-tiger.js';
+import { Bar } from './domino-bar.js';
+import { Den, Prowl } from './domino-prowl.js';
 import { shots } from './domino-camera.js';
 import { LETTERS, writing } from './domino-words.js';
 import { Strike } from './domino-contact.js';
@@ -43,19 +44,21 @@ export const domino = gradual(function* (models, seed) {
   const w = studio(models, seed, 'domino', { bloom: 0.1, exposure: 1.02 });
   const u = w.uniforms;
   const dyes = w.palette(
-    [0x2b4fd8, 0xe23d6d, 0xffb43c],
-    [0x0f8f86, 0xf0612e, 0xffd166],
-    [0x6a35c9, 0x1fa9c9, 0xff9a4d],
-    [0xb3262f, 0x1c6fb8, 0xf2c14e],
+    // Oxblood, verdigris, candle; ink violet, rust, brass; absinthe, garnet, amber.
+    [0x8c1420, 0x1f5a55, 0xe08a32],
+    [0x4a1f78, 0xa23a16, 0xd09a3c],
+    [0x2c6a4a, 0x7a1236, 0xe07a24],
+    [0x24407a, 0x93221c, 0xd8a24a],
   );
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const v = w.design;
   const hand = v[8] + 0.4 * v[6] < 0 ? -1 : 1;
   w.camera.near = 0.5;
   w.camera.far = 420;
-  // The tiger waits while the tower does, and until its picture was seen.
+  // The beast waits while the tower does, until its picture was seen, and until
+  // it is painted: that is done a little at a time, between the other pictures.
   let game;
-  const ready = () => !game?.wait && !game?.now?.burst && !game?.titled;
+  const ready = () => !game?.wait && !game?.now?.burst && !game?.titled && !game?.den.work;
   const omen = omens(w, {
     rest: 46,
     first: 26,
@@ -93,12 +96,12 @@ export const domino = gradual(function* (models, seed) {
     // so it cannot change its width unseen.
     kinds.image.data.set([d.size, d.tall, d.deep, d.tower ? 1.8 : d.wide], k);
     poses.image.data[k + 3] = 1;
-    // The colors of the visit run along the line, the two giants are ebony.
-    const p = 5 * d.u + 0.4 * brush[3],
-      j = Math.floor(p);
-    const c = new T.Color(dyes[((j % 3) + 3) % 3]).lerp(
-      new T.Color(dyes[(((j + 1) % 3) + 3) % 3]),
-      smooth(0.3, 0.7, p - j),
+    // Ebony and old bone by turns, a brass one now and then, and in long
+    // passages a stain in the darkest color of the visit. The giants are ebony.
+    const stain = smooth(0.35, 0.75, Math.sin(9 * d.u + 2 * brush[3]));
+    const c = new T.Color(i % 9 === 4 ? 0xa8742e : i % 2 ? 0xb39c74 : 0x1c1418).lerp(
+      new T.Color(0x5c0f16),
+      i % 9 === 4 ? 0 : (i % 2 ? 0.62 : 0.25) * stain,
     );
     if (d.tower || d.column) c.set(0x1a1218);
     const bytes = c.getRGB({ r: 0, g: 0, b: 0 }, T.SRGBColorSpace);
@@ -118,7 +121,13 @@ export const domino = gradual(function* (models, seed) {
     ebony: uniform(w.rng() < 0.55 + 0.3 * v[9] ? 1 : 0),
     keys: uniform(new Float32Array(8)),
     swing: uniform(0),
-    veil: uniform(0),
+    raising: uniform(0),
+    // The bar that stands them up: where it is, how high, whether it is out, how hot.
+    bar: uniform(new T.Vector4()),
+    wasEye: uniform(new T.Vector3()),
+    wasTurn: uniform(new T.Matrix3()),
+    artFront: uniform(null),
+    artBack: uniform(null),
     pivot: uniform(new T.Vector4(hand * props.metronome[0], 5, 0, 0)),
     // How the things on the table answer the blow: cup, metronome, keys, age.
     jolt: uniform(new T.Vector4(0, 0, 0, 99)),
@@ -126,10 +135,27 @@ export const domino = gradual(function* (models, seed) {
   });
   const { dispose } = w;
   w.dispose = () => {
-    for (const map of [seats, kinds, poses, front, rear]) map.dispose();
+    for (const map of [seats, kinds, poses, front, rear, ...prints.values()]) map.dispose();
     strike.touch.dispose();
+    den.dispose();
     dispose?.call(w);
   };
+  // A painting goes to the card once. Its smaller copies are what the board shows from afar.
+  const prints = new Map();
+  const print = (bytes, picture = bytes.art, fine = FINE) => {
+    if (!prints.has(bytes)) {
+      const t = new T.DataTexture(picture, COLS * fine, ROWS * fine);
+      t.minFilter = T.LinearMipmapLinearFilter;
+      t.magFilter = T.LinearFilter;
+      t.generateMipmaps = true;
+      t.anisotropy = 8;
+      t.needsUpdate = true;
+      prints.set(bytes, t);
+    }
+    return prints.get(bytes);
+  };
+  const gilding = sealOf(brush[0]);
+  u.seal = uniform(print(gilding, gilding, 1));
   const size = [fall.wide, fall.tall, fall.deep];
   yield;
   const goods = buildProps(hand, trait);
@@ -172,6 +198,10 @@ export const domino = gradual(function* (models, seed) {
   yield;
   const maps = { poses, kinds, front, rear };
   const strike = new Strike({ models, seed, run, still });
+  const den = new Den({ w, seed, brush, still });
+  // Called at once for a trial, it has to be there from the start.
+  if (typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA && globalThis.midwinterOmen) yield* den.work;
+  yield;
   game = new Game({
     w,
     run,
@@ -179,11 +209,13 @@ export const domino = gradual(function* (models, seed) {
     trait,
     paint,
     picture,
+    print,
     ...maps,
     omen,
     still,
     seed,
     strike,
+    den,
   });
   for (const [n, name] of ['unroll', 'home'].entries()) {
     yield* paint(n);
@@ -198,13 +230,32 @@ export const domino = gradual(function* (models, seed) {
 
   const cam = shots({ run, hand, still, trait, pose: () => w.movement.pose });
   w.simulations.push((dt) => cam.step(dt, game));
+  // Where the camera was when the shutter opened, for the rows it glides over.
+  const last = { at: new T.Vector3(), turn: new T.Quaternion(), t: -9 };
+  const was = new T.Quaternion(),
+    frame = new T.Matrix4();
+  const shutter = (t) => {
+    const { position, quaternion } = w.camera,
+      gone = t - last.t;
+    const open = gone > 0 && gone < 0.2 ? (0.8 * Math.min(gone, 1 / 30)) / gone : 0;
+    u.wasEye.value.lerpVectors(position, last.at, open);
+    was.slerpQuaternions(quaternion, last.turn, open);
+    u.wasTurn.value.setFromMatrix4(frame.makeRotationFromQuaternion(was));
+    last.at.copy(position);
+    last.turn.copy(quaternion);
+    last.t = t;
+  };
+  // The notes stain every picture in passing (radio/conduction.js). On the pure
+  // reds of the enamel that was a sweep of magenta, gone in less than half a
+  // second: here they stain a fifth as much.
+  w.stain = 0.2;
   w.updates.push((t, fraction) => {
     u.between.value = fraction;
     const beat = mix(game.beats.last, game.beats.now, fraction);
     u.swing.value = 0.36 * Math.sin(Math.PI * beat);
     const { eye, at, fov, focus, aperture, half, center } = cam.read(fraction);
     w.view(eye, at, fov, 1.5);
-    w.focus = 0;
+    shutter(t);
     u.lensInfo.value.set(focus, aperture, 0.021, 0);
     shot.at.set(...center);
     shot.half = half;
@@ -240,6 +291,9 @@ class Game {
     this.slammed = 99;
     this.hit = 99; // Seconds since the tower really struck.
     this.hunt = null;
+    this.bar = new Bar(this.w.uniforms.bar.value);
+    this.stood = true; // Whether all of the field is up, and stays up
+    this.lifting = false; // Whether the bar is on its way over what lies now
     this.plans = new Map();
     this.wait = null; // How the field gets ready for a great moment
     this.hits = this.w.foresight.struck;
@@ -262,6 +316,7 @@ class Game {
   // Put a picture on the faces that this wave will turn up. Only done while
   // the field stands and those faces cannot be seen from above.
   dress({ side }, bytes) {
+    this.w.uniforms[side[0] < 0 ? 'artFront' : 'artBack'].value = this.print(bytes);
     for (let i = 0; i < fall.field; i++) {
       const to = (side[i] < 0 ? this.front : this.rear).image.data;
       for (let j = 0; j < 4; j++) to[4 * i + j] = bytes[4 * i + j];
@@ -271,12 +326,15 @@ class Game {
   step(dt, air) {
     const { beats, omen } = this;
     beats.step(dt, air);
-    this.paint(this.shown + 1).next();
+    // A step at every frame, and a few more where frames are slow, to be ready in time.
+    this.strokes = (this.strokes ?? 0) + Math.min(3, Math.max(1, 38 * dt));
+    for (; this.strokes >= 1; this.strokes--) if (this.paint(this.shown + 1).next().done) this.den.prepare();
     const b = beats.now;
     this.slammed += dt;
     this.hit += dt;
-    if (omen.value.x > 0 && !this.hunt) this.hunt = new Hunt(this, b);
+    if (omen.value.x > 0 && !this.hunt) this.hunt = new Prowl(this, b);
     this.foresee(dt, b);
+    this.bar.step(dt, this.fallen);
     if (this.hunt) {
       if (omen.value.x <= 0 && this.hunt.over()) {
         this.hunt = null;
@@ -284,19 +342,21 @@ class Game {
         this.index = this.index < 6 ? 9 : 15;
         this.next = Math.ceil(b);
         this.dress(this.planned(script[(this.index + 1) % script.length].plan), this.picture(++this.shown));
-      } else this.hunt.step(dt, b, omen.value.y);
+      } else this.hunt.step(dt, b);
     } else {
       // The picture stays while the title behind it is read, and the line waits to run.
       if (this.titled && (this.now?.act === 'hold' || this.coming?.act === 'run'))
         this.next = Math.max(this.next, Math.ceil(b + 1));
+      // Nothing falls before the bar has been over all that lies.
+      if (this.now?.act === 'rise' && !this.stood && b >= this.next) this.next++;
       if (b >= this.next && !this.wait) this.advance(b);
-      if (this.wait) this.stand(dt);
-      else this.wave(b);
+      this.wave(b);
+      const { wait } = this;
+      if (!this.stood && (wait || this.now.act === 'rise'))
+        this.raise(this.plan.side[0], wait ? clamp(wait.start - 0.7, 1.4, 2.3) : this.beatsOf * beats.length);
+      if (this.stood) this.turn();
     }
-    // While the field waits, its rows are drawn softly: the camera sweeps
-    // over them, and bright tops between black gaps would flicker.
-    const { veil } = this.w.uniforms;
-    veil.value += clamp((this.wait ? 1 : 0) - veil.value, -1.2 * dt, 2.5 * dt);
+    this.w.uniforms.raising.value = this.bar.heat;
     this.pulse(dt, air);
     this.rest(dt, b);
     this.strike.shake(this.hit, this.w.uniforms.jolt.value);
@@ -310,7 +370,10 @@ class Game {
     const length = this.still ? 1.6 : 1;
     this.next = Math.ceil(this.from + now.beats * length - 0.01);
     this.beatsOf = now.beats * length;
-    if (now.act === 'fall') this.plan = this.planned(now.plan);
+    if (now.act === 'fall') {
+      this.plan = this.planned(now.plan);
+      this.stood = false;
+    }
     // The blow lands when the line has reached the tower (rest). A line that is
     // still lying cannot strike.
     if (now.plan === 'impact') {
@@ -347,7 +410,7 @@ class Game {
     // The same passage shows the same picture.
     const n = themes.get(theme) ?? ++this.shown;
     if (theme) themes.set(theme, n);
-    this.wait = { start: until, left: until, n, age: 0, from: this.runBeat };
+    this.wait = { start: until, left: until, n, from: this.runBeat };
   }
   release(b) {
     this.index = 6;
@@ -358,49 +421,54 @@ class Game {
     this.beatsOf = this.still ? 9 : 6.4;
     this.next = b + this.beatsOf;
   }
-  // Everybody up, from the tower outward.
-  stand(dt) {
-    const { angle, struck, wait } = this;
-    wait.age += dt;
-    let ready = true;
-    for (let i = 0; i < fall.field; i++) {
-      if (wait.age * 95 > Math.hypot((i % COLS) - 67, Math.floor(i / COLS))) angle[i] *= Math.exp(-dt * 11);
-      if (Math.abs(angle[i]) < 0.02) angle[i] = 0;
-      else ready = false;
-      struck[i] *= 0.8;
+  // Everybody up: the bar goes over them.
+  raise(side, seconds) {
+    const { bar } = this;
+    if (!this.lifting) {
+      if (bar.active) return;
+      bar.begin(side, seconds);
+      this.lifting = true;
     }
-    if (ready && !wait.ready) this.dress(this.planned('impact'), this.picture(wait.n));
-    wait.ready ||= ready;
+    bar.lift(this.angle, this.struck);
+    if (bar.row < ROWS - 0.8) return;
+    this.stood = true;
+    this.lifting = false;
+  }
+  // Everything stands: turn the page.
+  turn() {
+    const { wait } = this;
+    if (wait) {
+      if (!wait.ready) this.dress(this.planned('impact'), this.picture(wait.n));
+      wait.ready = true;
+    } else if (this.now?.act === 'rise' && this.prepare) {
+      this.prepare = false;
+      if (this.coming.act === 'fall') this.dress(this.planned(this.coming.plan), this.picture(++this.shown));
+    }
   }
   wave(b) {
     const { now, plan, angle, struck } = this;
-    if (!now || now.act === 'run' || !plan) {
-      if (now) struck.fill(0);
+    if (!now || !plan || this.stood) {
+      angle.fill(0);
+      struck.fill(0);
       return;
     }
-    const u = clamp((b - this.from) / this.beatsOf);
-    let front;
-    if (now.act === 'hold') front = plan.length;
-    else {
-      // The wave surges on every beat.
-      const x = u * this.beatsOf;
+    // The wave surges on every beat. Afterwards all lie, until the bar comes.
+    let front = plan.length;
+    if (now.act === 'fall') {
+      const u = clamp((b - this.from) / this.beatsOf),
+        x = u * this.beatsOf;
       let run = clamp((x + 0.085 * Math.sin(TAU * x)) / this.beatsOf);
       if (now.burst) run = 1 - (1 - run) ** 2.6;
-      front = plan.length * (now.act === 'fall' ? run : 1 - smooth(-0.15, 1, run));
+      front *= run;
     }
-    if (now.act === 'rise' && u >= 1 && !now.done) front = -1;
     for (let i = 0; i < fall.field; i++) {
       const p = front - plan.touch[i],
         s = plan.side[i];
       const row = Math.floor(i / COLS);
       const fromEnd = s < 0 ? row : ROWS - 1 - row;
       angle[i] = p <= 0 ? 0 : s * (fallen(p) + extra(fromEnd, p));
-      struck[i] = now.act !== 'hold' && p > 0 && p < 5 ? 0.2 * Math.exp(-0.9 * p) : 0;
-    }
-    // Late in the rise everything stands: turn the page.
-    if (now.act === 'rise' && front < 0.5 && this.prepare) {
-      this.prepare = false;
-      if (this.coming.act === 'fall') this.dress(this.planned(this.coming.plan), this.picture(++this.shown));
+      // Falling, it rings for a moment.
+      struck[i] = now.act === 'fall' && p > 0 && p < 5 ? 0.2 * Math.exp(-0.9 * p) : 0;
     }
   }
   // A knock on the table. It runs out in a ring.
@@ -447,7 +515,8 @@ class Game {
     const running = !this.fallen && (this.now?.act === 'run' || wait);
     for (const d of run) {
       const t = this.runBeat - d.when;
-      d.struck = t > 0 && running ? Math.exp(-1.7 * t) / (d.size * d.tall) : 0;
+      // The giants are too heavy to ring: they stay black.
+      d.struck = t > 0 && running && d.size < 5 ? (smooth(0, 0.3, t) * Math.exp(-1.7 * t)) / (d.size * d.tall) : 0;
       if (d.key && t > 0) keys[d.key - 1] = Math.max(keys[d.key - 1], Math.exp(-0.55 * t));
     }
   }
@@ -517,6 +586,39 @@ function air(w, stage, hand) {
       fragment: 'float r=dot(st,st);gl_FragColor=vec4(paint,exp(-r*3.4)*smoothstep(1.,.6,r)*alpha);',
     },
   );
+  // Flames: each leans and breathes on its own slow draught.
+  const flames = scatter(
+    w,
+    2 * props.candles.length,
+    /* glsl */ `
+    const vec4 wicks[${props.candles.length}]=vec4[](${props.candles.map(([a, b, r, h]) => `vec4(${(a * hand).toFixed(2)},${(h + 0.5).toFixed(2)},${b.toFixed(2)},${r.toFixed(2)})`).join(',')});
+    int n=idx/2;
+    bool aura=(idx&1)==1;
+    vec4 at=wicks[n];
+    float k=float(n)*2.1;
+    float breath=.5*sin(1.7*clock+k)+.3*sin(2.9*clock+2.*k)+.2*A.x;
+    shape=aura?vec2(1.):vec2(.36,1.);
+    size=aura?5.6+.35*breath+.8*tone.x:1.35*at.w*(1.+.07*breath+.12*tone.x);
+    p=at.xyz+vec3(0.,aura?1.4:.55+.62*size,0.);
+    angle=aura?0.:.07*sin(1.1*clock+k)+.04*breath;
+    paint=aura?vec3(1.,.36,.09):vec3(1.);
+    alpha=aura?.17:1.;
+  `,
+    {
+      glow: true,
+      fragment: `
+      if(paint.g<.9){float r=dot(st,st);gl_FragColor=vec4(paint,exp(-r*4.2)*smoothstep(1.,.5,r)*alpha);}
+      else{
+        // A drop, round below and drawn to a point: blue at the foot, white, amber.
+        float y=st.y*.5+.5,wide=sqrt(max(0.,y))*pow(max(0.,1.-y),.85)*1.75;
+        float d=abs(st.x)/max(.03,wide);
+        float body=smoothstep(1.,.35,d)*smoothstep(0.,.12,y);
+        vec3 c=mix(vec3(1.9,.62,.1),vec3(2.2,1.5,.62),smoothstep(.75,.1,d+.6*y*y));
+        c=mix(vec3(.12,.2,.8),c,smoothstep(.02,.24,y));
+        gl_FragColor=vec4(c,body);
+      }`,
+    },
+  );
   const dust = scatter(
     w,
     900,
@@ -529,5 +631,5 @@ function air(w, stage, hand) {
   `,
     { points: true },
   );
-  stage.add(steam, dust);
+  stage.add(steam, flames, dust);
 }

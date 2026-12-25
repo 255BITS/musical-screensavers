@@ -7,21 +7,42 @@ const lit = [226, 232, 248],
   dim = [150, 158, 204];
 
 // The paper engine breathes out the same animals, cut from soft tissue.
-export function paperSteam(seed) {
-  const animal = herd(random(seed ^ 0x571e4));
+export function paperSteam(seed, gaits) {
+  const animal = herd(random(seed ^ 0x571e4), gaits);
   const order = Array.from({ length: limbs }, (_, i) => i);
+  // Where it runs, in pixels from the middle of the sheet, and how far it is on
+  // its way to the edge. It moves by its steps, never the other way about.
+  let place = null,
+    along = -1,
+    speed = 0,
+    then = 0;
+  const begin = (t) => {
+    place = null;
+    along = -1;
+    animal.begin(t);
+  };
   return {
-    begin: animal.begin,
+    begin,
     leave: animal.leave,
     strike: animal.strike,
-    step(t, air) {
-      animal.step(t, air.accent.fresh && air.accent.strength > 0.55);
-      if (animal.over(t)) animal.begin(t);
+    // still: somebody is looking at it. One that has set off runs on; the next
+    // one stays.
+    step(t, air, dt, still) {
+      animal.hold(still && along < -0.7);
+      speed = animal.step(t, air.accent.fresh && air.accent.strength > 0.55, dt, along);
+      if (along > 1.25) animal.leave(t, false);
+      if (animal.over(t)) begin(t);
     },
-    // `from` is the chimney.
-    draw(d, t, from, x, y, size, way) {
-      const s = animal.pose(t);
+    // `from` is the chimney. It sets out `x` from the middle, for the edge.
+    draw(d, t, from, x, y, size, way, edge) {
+      const ground = place === null ? 0 : speed * clamp(t - then, 0, 0.1);
+      then = t;
+      place = (place ?? x) + ground * size * animal.state.scale;
+      along = (2 * (place - x)) / (edge - x) - 1;
+      const s = animal.pose(t, ground);
+      s.struck.length = 0;
       if (s.fade <= 0) return;
+      x = way * place;
       const { c, oval } = d;
       const { line, girth } = s;
       const far = (i) => girth[4 * i + 2];

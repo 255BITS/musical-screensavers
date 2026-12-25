@@ -66,6 +66,7 @@ export function greatWeight(w, tale, models) {
     v: new T.Vector3(),
     r: 0,
     size: 0,
+    floor: 0,
     spin: rng() * 6,
   }));
   const m = new T.Matrix4(),
@@ -87,12 +88,13 @@ export function greatWeight(w, tale, models) {
   let next = 0,
     printed = 0;
   // Snow blown off from under one paw; way leans the throw along x.
-  function burst(x, z, many, power, way) {
+  function burst(x, z, many, power, way, floor = 0) {
     for (let k = 0; k < many; k++) {
       const b = bits[next++ % chunks],
         a = rng() * 6.283,
         out = (0.5 + 1.8 * rng()) * power;
-      b.p.set(x + 0.25 * Math.cos(a), 0.05, z + 0.2 * Math.sin(a));
+      b.p.set(x + 0.25 * Math.cos(a), floor + 0.05, z + 0.2 * Math.sin(a));
+      b.floor = floor;
       // Toward the viewer: the water behind would not catch them.
       b.v.set(out * Math.cos(a) + way, (0.8 + 2.4 * rng()) * power, 0.6 * out * Math.abs(Math.sin(a)));
       b.size = 0.02 + 0.09 * rng() ** 3;
@@ -129,7 +131,7 @@ export function greatWeight(w, tale, models) {
       touch.touched(leg[18], 0, leg[20], t, h3);
       sink += (h3[0] + h3[1]) / 4;
     }
-    tale.sink = act === 'meet' && age > drop.at && age < 12 ? Math.min(0, sink) : 0;
+    tale.sink = act === 'meet' && age > drop.at && !tale.route ? Math.min(0, sink) : 0;
     if (act === 'meet') {
       const past = (s) => was < s && age >= s;
       if (past(drop.at)) paws(t, 4, 1, 0, 0.5);
@@ -140,22 +142,35 @@ export function greatWeight(w, tale, models) {
           print((leg[9] + leg[18]) / 2, leg[20], 1.15, t);
           burst(leg[18], leg[20], 4, 0.45, 0.5);
         }
-      if (past(12)) paws(t, 6, 1.25, -1.4, 0.62, 2);
+      if (!tale.big.gait && past(12)) paws(t, 6, 1.25, -1.4, 0.62, 2);
     }
+    // Its bounds throw snow and spray from whatever it stands on. Only the
+    // first push is on the snow by the shore, where a print stays.
+    for (const { kind, bound } of tale.events) {
+      const hind = kind === 'off';
+      if (hind && !bound) paws(t, 6, 1.25, -1.4, 0.62, 2);
+      else
+        for (let i = hind ? 2 : 0; i < (hind ? 4 : 2); i++) {
+          const leg = tale.big.legs[i];
+          // (not behind the range, where nobody can see it)
+          if (leg[19] > -2) burst(leg[18], leg[20], 9, hind ? 0.9 : 1.2, hind ? -1 : 0.8, leg[19]);
+        }
+    }
+    tale.events.length = 0;
     was = age;
     const slow = w.foresight.calm ? 0.5 : 1;
     for (let i = 0; i < chunks; i++) {
       const b = bits[i];
       if (!b.size) continue;
       const h = dt * slow;
-      if (b.p.y > b.size * 0.3 || b.v.y > 0) {
+      if (b.p.y > b.floor + b.size * 0.3 || b.v.y > 0) {
         b.v.y -= fall * h;
         b.p.addScaledVector(b.v, h);
         b.spin += 3 * h;
       } else {
         // It lies where it fell and the snow takes it back.
         b.r += h;
-        b.p.y = b.size * (0.2 - 1.1 * clamp((b.r - 0.6) / 3.4));
+        b.p.y = b.floor + b.size * (0.2 - 1.1 * clamp((b.r - 0.6) / 3.4));
         b.v.y = 0;
         if (b.r > 4) b.size = 0;
       }

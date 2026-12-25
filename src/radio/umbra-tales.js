@@ -1,5 +1,7 @@
 import { clamp, mix, smooth } from '../random.js';
-import { stag, archer, arrowOf, swallow, wolf, night, owl } from './umbra-forest.js';
+import { stag, archer, arrowOf, swallow, wolf } from './umbra-forest.js';
+import { raven, ruin } from './umbra-crypt.js';
+import { serpent, fiend } from './umbra-idols.js';
 import { he, she, cat, clock, mouse, reach, flower, gentleman, ballerina } from './umbra-parlor.js';
 import { dragon } from './umbra-dragon.js';
 
@@ -92,23 +94,25 @@ export const tales = {
           wolf(pen, { t: s.t, howl: cry, call: cry * (0.7 + 0.3 * sin(7 * s.t)) }),
         );
       else
-        night(pen, {
-          t: s.t,
-          rise: clamp(0.15 + s.age / 5),
-          wink: during(0.7, 0.9, 1.3, 1.5, s.since('first')) + during(1, 1.2, 1.7, 1.9, s.since('third')),
-          bird: off < 0,
-          look: sin(0.8 * s.t) - 1.2 * cry,
-        });
-      // The owl leaves its fir and crosses to the other wall.
+        facing(pen, side, 1, 0, () =>
+          ruin(pen, {
+            t: s.t,
+            rise: clamp(0.15 + s.age / 5),
+            bird: off < 0,
+            look: sin(0.8 * s.t) - 1.2 * cry,
+            call: during(0.7, 0.9, 1.3, 1.5, s.since('first')),
+          }),
+        );
+      // The raven leaves its tree and crosses to the other wall.
       if (off >= 0 && fly < 1)
         passing(
           pen,
           side,
-          mix(CORNER - 0.5, -CORNER - 2.4, fly),
+          mix(CORNER + 0.5, -CORNER - 2.4, fly),
           0.2 + 0.75 * smooth(0, 0.5, fly) - 0.25 * smooth(0.6, 1, fly) + 0.05 * sin(8 * s.t + 2),
           0,
-          1.05,
-          () => owl(pen, { spread: smooth(0, 0.07, fly), flap: 8 * s.t, look: -1 }),
+          [-1.05, 1.05],
+          () => raven(pen, { spread: smooth(0, 0.07, fly), flap: 6.5 * s.t, call: during(0.3, 0.33, 0.4, 0.43, fly) }),
         );
     },
   },
@@ -248,91 +252,84 @@ export const tales = {
 export const beast = {
   long: 15,
   cues: { fire: 6.4, again: 11 },
-  draw(pen, side, s) {
+  pose(s) {
     const blaze = during(0, 0.5, 2, 2.6, s.since('fire')) + during(0, 0.5, 2, 2.6, s.since('again'));
-    dragon(pen, {
+    return {
       t: s.t,
       at: mix(-0.6, 2.25, smooth(0, 4.8, s.age)) + 0.25 * sin(0.7 * s.age),
-      shift: side ? -CORNER : CORNER,
       roar: max(0.5 * s.hit, blaze),
       fire: blaze,
-    });
+    };
+  },
+  draw(pen, side, s) {
+    dragon(pen, { ...beast.pose(s), shift: side ? -CORNER : CORNER });
   },
 };
 
-// Before a great moment both shadows curl into one dark shape that cannot be
-// named. It draws tighter, and late two slits open in it.
-const rim = Array.from({ length: 24 }, () => [0, 0]),
-  ring = [...rim, rim[0]];
+// Before a great moment the heap ties itself into a serpent that slides through
+// its own knot. It draws tighter, and its head never lets the room out of sight.
 export const curled = {
   cues: {},
-  draw(pen, side, s) {
-    const { gather = 0, open = 0, breath = 0, tremble = 0, strain = 0, hush = 0 } = s.coil;
-    // The whole of it swells and sinks as it breathes.
-    const r =
-      mix(0.98, 0.6, gather) * (1 - 0.14 * hush) * (1 - 0.22 * strain) * (1 + 0.05 * sin(1.3 * breath));
-    // Under strain its knots stand out and every hair rises on end.
-    const knot = 1 + 1.4 * strain;
-    facing(pen, side, 1, 0, () =>
-      pen.at(tremble * sin(37 * s.t), -0.02, 0, 1, () => {
-        const edge = (grow) => {
-          for (let i = 0; i < 24; i++) {
-            const a = (2 * PI * i) / 24,
-              k = grow * r * (1 + knot * (0.09 * sin(3 * a + breath) + 0.06 * sin(5 * a - 1.4 * breath + 2 * side)));
-            rim[i][0] = 1.08 * k * cos(a);
-            rim[i][1] = 0.9 * k * sin(a);
-          }
-        };
-        // A soft edge: a gauze of long fine down round a solid heart.
-        edge(1.04);
-        pen.with(0.5, () => pen.fur(ring, 83, 0.15 * (1 - 0.5 * hush) * (1 + 0.5 * strain), 0.7));
-        edge(1);
-        pen.shape(rim);
-        pen.fur(ring, 97, 0.045 + 0.17 * strain, 0.9);
-        if (open < 0.02) return;
-        // Two slits of light, no more.
-        for (const x of [-0.06, 0.32]) pen.hole(() => pen.disc(x, 0.12, 0.1 + 0.05 * strain, 0.018 * open * (1 + strain), 12));
-      }),
-    );
+  model: serpent,
+  // It grows from its tail to its head, and goes the same way: its eyes go last.
+  spine: 162,
+  pose(s) {
+    const { gather, open, breath, tremble, strain, hush } = s.coil;
+    return {
+      slide: 1.3 * breath,
+      turn: 0.8 * breath,
+      tight: gather,
+      bristle: strain,
+      open,
+      // From one wall to the other, and at the end straight ahead.
+      look: 0.95 * sin(0.9 * s.age - 0.6) * (1 - smooth(0.2, 0.9, strain)),
+      sway: sin(1.3 * s.age) * (1 - 0.7 * strain),
+      gape: clamp(0.28 + 0.08 * sin(1.7 * s.age) + 0.3 * open + 0.45 * strain),
+      tremble: 0.4 * tremble * sin(19 * s.t),
+      size: mix(1.06, 0.9, gather) * (1 - 0.05 * hush) * (1 - 0.05 * strain) * (1 + 0.012 * sin(1.3 * breath)),
+    };
   },
 };
 // What was in there. A passage that returns brings the same creature, larger.
-const size = (s) => 1 + 0.07 * Math.min(3, s.coil.times);
+const size = (s) => 1 + 0.05 * Math.min(3, s.coil.times);
+// A lone figure stands before both lamps at once, so both walls show it alike.
+const lone = (pen, scale, draw) => pen.at(0, scale - 1, 0, [0.86 * scale, scale], draw);
 export const reveals = [
   {
     cues: {},
-    draw(pen, side, s) {
-      const k = 2.15 * size(s);
-      facing(pen, side, 1, 0, () =>
-        pen.at(-0.05, -0.2, 0, k, () => {
-          // It lands on a bough, so nothing hangs under it.
-          pen.limb(
-            [
-              [-0.72, -0.2],
-              [-0.25, -0.13],
-              [0.2, -0.14],
-              [0.72, -0.08],
-            ],
-            [0.02, 0.085, 0.08, 0.015],
-          );
-          owl(pen, { spread: smooth(0, 0.25, s.age), flap: 0.9 + 4.5 * s.age, look: 0.6 });
-        }),
-      );
+    model: fiend,
+    pose(s) {
+      // It is there wrapped in its wings, and opens them; it wraps itself up
+      // again before it goes.
+      const shut = s.leaving < 0 ? 0 : smooth(0, 0.9, s.leaving);
+      const wide = smooth(1.7, 3.1, s.age) * (1 - shut),
+        cry = during(2.5, 3.2, 4.6, 5.4, s.age) + 0.2 * s.hit;
+      return {
+        t: s.t,
+        open: wide * (1 - 0.1 * during(5, 5.6, 6.2, 7, s.age)),
+        roar: clamp(cry) * (1 - shut),
+        look: mix(0.2, 0.75 * sin(0.8 * (s.age - 4)), smooth(4.2, 5.4, s.age)),
+        turn: 0.34 * sin(0.42 * s.age - 0.9),
+        beat: (0.8 * sin(PI * smooth(2.8, 4.1, s.age)) + 0.16 * sin(1.5 * s.t)) * wide,
+        size: size(s),
+      };
     },
   },
   {
     cues: {},
+    twin: true,
     draw(pen, side, s) {
       const howl = smooth(0.1, 0.9, s.age);
-      facing(pen, side, 1.22 * size(s), 0.02, () =>
+      lone(pen, 1.16 * size(s), () =>
         wolf(pen, { t: s.t, howl, call: howl * (0.7 + 0.3 * sin(7 * s.t)) }),
       );
     },
   },
   {
     cues: {},
+    twin: true,
     draw(pen, side, s) {
-      facing(pen, side, 1.14 * size(s), 0.08, () =>
+      lone(pen, 1.12 * size(s), () =>
         stag(pen, { t: s.t, alert: 1, paw: during(0.3, 0.9, 2.2, 3, s.age), bow: during(3, 4, 5.4, 6.4, s.age) }),
       );
     },

@@ -2,12 +2,13 @@ import * as T from 'three';
 import { uniform } from '../world.js';
 import { mix, smooth } from '../random.js';
 import { batch, sheet } from './stage.js';
-import { assemble, ball, cut, egg, join, rod, sculpt } from './sculpt.js';
+import { assemble, cut, egg, join, rod, sculpt } from './sculpt.js';
 
-// The lantern dragon. Its scales, its mane and its whiskers are jellyfish. What
-// they hold on to is modeled here: a head with a jaw that opens, a body that
-// follows the head along one long loop, and four legs. It hunts a pearl, and
-// one can see the pearl go down inside it.
+// The stinging dragon. The small jellies hang themselves on it as its skin; what
+// they hold on to is one animal of the same clear tissue: a skull of glass with
+// needle teeth and empty sockets, a lit nerve that runs through a body as long as
+// the picture, a frill that swims, veils for wings, and threads that sting. It
+// hunts a light, and one can see the light go down inside it.
 const { max, min, abs, hypot, sin, cos } = Math;
 const samples = 256;
 export const headSeats = 104;
@@ -23,93 +24,73 @@ export const caught = 13,
 
 // x ahead, y up, z to a side. Both sides are alike.
 const skull = (x, y, z) => {
-  let d = egg(x, y, z, -0.18, 0.1, 0, 0.52, 0.4, 0.4);
-  d = join(d, egg(x, y, z, 0.02, -0.03, 0.27, 0.34, 0.24, 0.18), 0.16);
-  d = join(d, rod(x, y, z, [0.2, 0.06, 0], [1.02, 0.02, 0], 0.27, 0.17), 0.16);
-  d = join(d, egg(x, y, z, 1.08, 0.08, 0, 0.19, 0.17, 0.2), 0.08);
-  d = join(d, rod(x, y, z, [-0.3, 0.02, 0], [-1.15, -0.02, 0], 0.37, 0.38), 0.2);
+  let d = egg(x, y, z, -0.36, 0.13, 0, 0.6, 0.34, 0.35);
+  d = join(d, rod(x, y, z, [0.05, 0.1, 0], [1.3, -0.02, 0], 0.27, 0.105), 0.18);
+  d = join(d, rod(x, y, z, [0.35, -0.04, 0.2], [-0.5, -0.12, 0.36], 0.1, 0.12), 0.14);
+  return join(d, rod(x, y, z, [-0.4, 0.02, 0], [-1.2, -0.02, 0], 0.36, 0.17), 0.2);
+};
+// Ridges, and the long spines that they run out into behind.
+const trim = (x, y, z) => {
+  let d = horn(x, y, z, [1.18, 0.05, 0.07], [0.62, 0.22, 0.1], [0.05, 0.37, 0.31], 0.03, 0.06);
+  d = join(d, horn(x, y, z, [0.05, 0.37, 0.31], [-0.7, 0.78, 0.5], [-1.75, 0.74, 0.72], 0.06, 0.008), 0.1);
+  const e = horn(x, y, z, [0.0, -0.1, 0.34], [-0.7, -0.26, 0.66], [-1.5, -0.02, 0.98], 0.055, 0.008);
+  const g = horn(x, y, z, [-0.2, 0.24, 0.3], [-0.9, 0.36, 0.62], [-1.6, 0.3, 1.0], 0.05, 0.008);
+  const c = horn(x, y, z, [0.45, 0.24, 0], [-0.5, 0.6, 0], [-1.45, 1.02, 0.06], 0.045, 0.008);
+  return min(d, e, g, c);
+};
+// A bow from a over b to c, tapered, without a joint.
+const horn = (x, y, z, a, b, c, r, s) => {
+  let d = 9,
+    p = a;
+  for (let i = 1; i <= 7; i++) {
+    const t = i / 7,
+      q = a.map((v, m) => (1 - t) * (1 - t) * v + 2 * t * (1 - t) * b[m] + t * t * c[m]);
+    d = min(d, rod(x, y, z, p, q, mix(r, s, t - 1 / 7), mix(r, s, t)));
+    p = q;
+  }
   return d;
 };
-const trim = (x, y, z) => {
-  // Brow, ridge on the nose, nostrils, lip.
-  let d = rod(x, y, z, [0.5, 0.25, 0.17], [0.16, 0.38, 0.35], 0.06, 0.1);
-  d = join(d, rod(x, y, z, [0.16, 0.38, 0.35], [-0.3, 0.54, 0.5], 0.1, 0.02), 0.06);
-  d = join(d, rod(x, y, z, [1.02, 0.2, 0], [0.4, 0.3, 0], 0.05, 0.06), 0.06);
-  d = join(d, egg(x, y, z, 1.14, 0.15, 0.135, 0.105, 0.09, 0.09), 0.06);
-  d = join(d, rod(x, y, z, [1.2, -0.05, 0.08], [0.95, -0.09, 0.19], 0.05, 0.05), 0.04);
-  d = join(d, rod(x, y, z, [0.95, -0.09, 0.19], [0.5, -0.05, 0.27], 0.05, 0.055), 0.05);
-  d = join(d, rod(x, y, z, [0.5, -0.05, 0.27], [0.12, -0.17, 0.38], 0.055, 0.045), 0.05);
-  d = join(d, rod(x, y, z, [0.12, -0.17, 0.38], [-0.12, -0.02, 0.47], 0.045, 0.02), 0.05);
-  // Antlers with two tines each, and ears behind them.
-  let a = rod(x, y, z, [-0.1, 0.42, 0.17], [-0.42, 0.78, 0.31], 0.085, 0.066);
-  a = join(a, rod(x, y, z, [-0.42, 0.78, 0.31], [-0.92, 1.02, 0.46], 0.066, 0.046), 0.05);
-  a = join(a, rod(x, y, z, [-0.92, 1.02, 0.46], [-1.22, 1.4, 0.52], 0.046, 0.022), 0.05);
-  a = join(a, rod(x, y, z, [-0.4, 0.76, 0.3], [-0.3, 1.2, 0.46], 0.052, 0.022), 0.05);
-  a = join(a, rod(x, y, z, [-0.9, 1.01, 0.45], [-1.42, 1.04, 0.72], 0.042, 0.02), 0.05);
-  const ear = rod(x, y - 0.35 * (z - 0.4), z * 1, [-0.28, 0.24, 0.36], [-0.72, 0.36, 0.72], 0.1, 0.02);
-  return min(d, a, ear);
+// Needles: where along the jaw, how long, how far they lean.
+const needle = (x, y, z, [at, side, long_, lean], root, down) => {
+  const d = horn(x, y, z, [at, root, side], [at + 0.09, root + 0.5 * down * long_, side + 0.07], [at + 0.05 - lean, root + down * long_, side + 0.02], 0.026 + 0.03 * long_, 0.004);
+  return d;
 };
-const cone = (x, y, z, at, tip, r) => rod(x, y, z, at, tip, r, 0.004);
-const fangs = (x, y, z) =>
-  min(
-    cone(x, y, z, [1.1, -0.09, 0.13], [1.13, -0.36, 0.14], 0.048),
-    cone(x, y, z, [0.94, -0.1, 0.18], [0.94, -0.24, 0.18], 0.034),
-    cone(x, y, z, [0.8, -0.09, 0.21], [0.79, -0.21, 0.21], 0.032),
-    cone(x, y, z, [0.66, -0.08, 0.235], [0.64, -0.2, 0.235], 0.032),
-    cone(x, y, z, [0.52, -0.08, 0.26], [0.49, -0.2, 0.26], 0.032),
-    cone(x, y, z, [1.2, -0.08, 0.045], [1.22, -0.19, 0.045], 0.026),
-  );
+const above = [
+  [1.24, 0.06, 0.24, 0.04],
+  [1.08, 0.11, 0.6, 0.12],
+  [0.84, 0.17, 0.22, 0.04],
+  [0.68, 0.2, 0.4, 0.1],
+  [0.46, 0.24, 0.16, 0.04],
+];
+const below = [
+  [1.2, 0.08, 0.5, 0.14],
+  [0.96, 0.16, 0.2, 0.04],
+  [0.8, 0.19, 0.36, 0.1],
+  [0.56, 0.25, 0.18, 0.05],
+];
+const fangs = (x, y, z) => min(...above.map((t) => needle(x, y, z, t, -0.05 - 0.05 * (1.27 - t[0]), -1)));
+const jawTeeth = (x, y, z) => min(...below.map((t) => needle(x, y, z, t, -0.23, 1)));
+// The sockets are empty, long, and slant down toward the snout.
+const socket = (x, y, z) => egg(x, y + 0.34 * (x - 0.26), z, 0.26, 0.19, 0.34, 0.25, 0.085, 0.2);
 const head = (x, y, z) => {
   z = abs(z);
-  let d = skull(x, y, z);
-  // The roof of the mouth, the eye sockets and the nostrils.
-  d = cut(d, egg(x, y, z, 0.62, -0.32, 0, 0.72, 0.27, 0.27), 0.05);
-  d = cut(d, egg(x, y, z, 0.3, 0.2, 0.36, 0.17, 0.12, 0.14), 0.05);
-  let t = trim(x, y, z);
-  t = cut(t, egg(x, y, z, 1.23, 0.17, 0.155, 0.07, 0.042, 0.045), 0.03);
-  return min(join(d, t, 0.04), fangs(x, y, z));
+  let d = join(skull(x, y, z), trim(x, y, z), 0.05);
+  // The roof of the mouth, the sockets, pits along the snout.
+  d = cut(d, egg(x, y, z, 0.66, -0.3, 0, 0.78, 0.25, 0.25), 0.05);
+  d = cut(d, socket(x, y, z), 0.05);
+  d = cut(d, egg(x, y, z, 1.17, 0.08, 0.09, 0.07, 0.03, 0.04), 0.03);
+  d = cut(d, egg(x, y, z, 0.86, 0.1, 0.17, 0.06, 0.028, 0.05), 0.03);
+  return min(d, fangs(x, y, z));
 };
-const jawTeeth = (x, y, z) =>
-  min(
-    cone(x, y, z, [1.02, -0.2, 0.09], [1.07, 0.0, 0.11], 0.04),
-    cone(x, y, z, [0.86, -0.2, 0.13], [0.87, -0.09, 0.14], 0.028),
-    cone(x, y, z, [0.72, -0.2, 0.16], [0.72, -0.1, 0.17], 0.028),
-    cone(x, y, z, [0.58, -0.21, 0.19], [0.57, -0.11, 0.2], 0.028),
-  );
-const tongue = (x, y, z) =>
-  join(
-    rod(x, 1.5 * (y + 0.2) - 0.2, z, [0.1, -0.2, 0], [0.7, -0.2, 0], 0.1, 0.085),
-    rod(x, 1.5 * (y + 0.2) - 0.2, z, [0.7, -0.2, 0], [1.0, -0.06, 0], 0.085, 0.02),
-    0.05,
-  );
 const lip = (x, y, z) => {
-  let d = rod(x, y, z, [0.0, -0.24, 0.33], [0.55, -0.26, 0.21], 0.085, 0.07);
-  d = join(d, rod(x, y, z, [0.55, -0.26, 0.21], [1.02, -0.25, 0.09], 0.07, 0.065), 0.05);
-  return join(d, egg(x, y, z, 1.05, -0.28, 0, 0.13, 0.08, 0.13), 0.06);
+  let d = rod(x, y, z, [-0.05, -0.22, 0.34], [0.55, -0.27, 0.24], 0.075, 0.055);
+  d = join(d, rod(x, y, z, [0.55, -0.27, 0.24], [1.2, -0.25, 0.09], 0.055, 0.05), 0.05);
+  return join(d, egg(x, y, z, 1.2, -0.28, 0, 0.12, 0.07, 0.11), 0.06);
 };
 const jaw = (x, y, z) => {
   z = abs(z);
-  const d = join(lip(x, y, z), egg(x, y, z, 0.45, -0.33, 0, 0.56, 0.085, 0.24), 0.08);
-  return min(d, tongue(x, y, z), jawTeeth(x, y, z));
-};
-const claws = (x, y, z) =>
-  min(
-    cone(x, y, z, [0.43, -0.9, 0.1], [0.62, -1.06, 0.1], 0.042),
-    cone(x, y, z, [0.37, -0.9, 0.29], [0.52, -1.06, 0.36], 0.04),
-    cone(x, y, z, [0.37, -0.9, -0.09], [0.52, -1.06, -0.16], 0.04),
-    cone(x, y, z, [-0.07, -0.92, 0.1], [-0.22, -1.04, 0.1], 0.038),
-  );
-const leg = (x, y, z) => {
-  let d = rod(x, y, z, [0.02, 0.02, 0], [-0.16, -0.42, 0.13], 0.2, 0.12);
-  d = join(d, rod(x, y, z, [-0.16, -0.42, 0.13], [0.1, -0.8, 0.1], 0.1, 0.07), 0.07);
-  for (const [a, b] of [
-    [0.43, 0.1],
-    [0.37, 0.29],
-    [0.37, -0.09],
-    [-0.07, 0.1],
-  ])
-    d = join(d, rod(x, y, z, [0.12, -0.84, 0.1], [a, -0.9, b], 0.075, 0.05), 0.05);
-  return min(d, claws(x, y, z));
+  const d = join(lip(x, y, z), egg(x, y, z, 0.5, -0.33, 0, 0.66, 0.06, 0.24), 0.08);
+  return min(d, jawTeeth(x, y, z));
 };
 const near = (d) => 1 - smooth(0.004, 0.03, d);
 
@@ -168,26 +149,17 @@ export function* wyrm(hand) {
     points.push(fine[j].map((x, m) => mix(x, fine[j + 1][m], u)));
   }
   yield;
-  const upper = yield* sculpt(head, [-1.2, -0.45, -0.85], [1.35, 1.5, 0.85], 0.034);
-  const lower = yield* sculpt(jaw, [-0.12, -0.46, -0.45], [1.25, 0.08, 0.45], 0.034);
+  const upper = yield* sculpt(head, [-1.8, -0.7, -1.05], [1.45, 1.1, 1.05], 0.03);
+  const lower = yield* sculpt(jaw, [-0.16, -0.46, -0.45], [1.42, 0.36, 0.45], 0.03);
   yield;
-  const eyes = [1, -1].map((side) => ball([0.29, 0.21, 0.275 * side], 0.12));
-  const face = assemble([upper, lower, ...eyes], (x, y, z, a, b, c, part) => {
+  // Ridge, tooth, the inside of the mouth, which part.
+  const face = assemble([upper, lower], (x, y, z, a, b, c, part) => {
     const w = abs(z);
-    if (part > 1) return [0, 0, 0, part === 2 ? 2 : -2];
-    if (part)
-      return [near(lip(x, y, w)), near(jawTeeth(x, y, w)), near(tongue(x, y, w)) + smooth(0.1, 0.6, b), 1];
-    const roof =
-      smooth(0.2, -0.2, b) * smooth(0.05, 0.2, x) * (1 - near(fangs(x, y, w))) * smooth(0.24, 0.2, w);
-    return [near(trim(x, y, w)), near(fangs(x, y, w)), roof, 0];
+    if (part) return [near(lip(x, y, w)), near(jawTeeth(x, y, w)), smooth(0.1, 0.6, b), 1];
+    const tooth = near(fangs(x, y, w));
+    const roof = smooth(0.2, -0.2, b) * smooth(0.0, 0.15, x) * (1 - tooth) * smooth(0.24, 0.2, w);
+    return [near(trim(x, y, w)), tooth, roof, 0];
   });
-  yield;
-  const paw = assemble([yield* sculpt(leg, [-0.32, -1.16, -0.32], [0.72, 0.28, 0.52], 0.036)], (x, y, z) => [
-    smooth(-0.35, -0.75, y),
-    near(claws(x, y, z)),
-    0,
-    0,
-  ]);
   yield;
   // Where the jellies sit on the head: spread evenly, off the eyes and mouth.
   const seats = [],
@@ -195,7 +167,7 @@ export function* wyrm(hand) {
   for (let i = 0; i < 34; i++) {
     const a = (i / 33 - 0.5) * 4.3,
       row = i % 2;
-    seats.push([-0.5 - 0.22 * row, 0.02 + 0.42 * cos(a), 0.44 * sin(a), 0.2, 0.5, cos(a), sin(a), 1]);
+    seats.push([-0.62 - 0.24 * row, 0.02 + 0.38 * cos(a), 0.4 * sin(a), 0.16, 0.5, cos(a), sin(a), 1]);
   }
   const tried = Array.from({ length: 900 }, (_, i) => 3 * Math.floor(((i * 0.61803) % 1) * (p.length / 3)));
   for (let gap = 0.3; seats.length < headSeats; gap *= 0.86)
@@ -203,10 +175,11 @@ export function* wyrm(hand) {
       const [x, y, z] = [p[o], p[o + 1], p[o + 2]];
       const w = abs(z);
       if (seats.length >= headSeats) break;
-      if (trim(x, y, w) < 0.05 || n[o + 1] < -0.35 || x > 1.02 || x < -0.55) continue;
-      if (hypot(x - 0.3, y - 0.2, w - 0.3) < 0.24) continue;
+      // The face stays bare: glass, with nothing to hide what is in it.
+      if (trim(x, y, w) < 0.03 || n[o + 1] < -0.6 || x > -0.3 || x < -1.1) continue;
+      if (socket(x, y, w) < 0.06) continue;
       if (seats.some((s) => hypot(s[0] - x, s[1] - y, s[2] - z) < gap)) continue;
-      seats.push([x, y, z, min(0.135, 0.42 * gap + 0.035), n[o], n[o + 1], n[o + 2], 0]);
+      seats.push([x, y, z, min(0.115, 0.42 * gap + 0.03), n[o], n[o + 1], n[o + 2], 0]);
     }
   const data = new Float32Array(samples * 4 * 4);
   let up = [0, 1, 0];
@@ -234,7 +207,6 @@ export function* wyrm(hand) {
   const first = 14.6;
   return {
     face,
-    paw,
     map,
     length,
     // What it does so many seconds after it was called.
@@ -249,7 +221,7 @@ export function* wyrm(hand) {
       const inside = h < caught ? 0 : 1 - smooth(long, long + 0.6, fallen);
       return {
         s,
-        gape: 0.1 + 0.62 * open + chew + (calm ? 0 : 0.05 * sin(1.7 * h)),
+        gape: 0.17 + 0.62 * open + chew + (calm ? 0 : 0.06 * sin(1.1 * h)),
         pearl: max(-long - 2, pearl),
         size: mix(1, 0.72, inside),
         drop: -10 * (1 - smooth(0.2, 4.2, h)) - 1.1 * sunk * sunk - 0.8 * sunk,
@@ -299,7 +271,7 @@ Bone skullBone(){
   b.top=cross(b.across,b.ahead);
   // A dragon is mostly head.
   b.at-=b.ahead*.2;
-  b.ahead*=1.16;b.top*=1.16;b.across*=1.16;
+  b.ahead*=1.24;b.top*=1.24;b.across*=1.24;
   return b;
 }
 vec3 fromBone(Bone b,vec3 q){return b.at+b.ahead*q.x+b.top*q.y+b.across*q.z;}
@@ -323,27 +295,41 @@ varying vec3 facing_;
 varying vec4 made;
 varying vec3 local;
 `;
-// Lantern skin: a light within, a wet rim, and small lamps of its own.
-const skin = /* glsl */ `
-uniform vec4 hunt,hunter,act;
-${kindledGLSL}
-${skinCode}
-vec3 wetSkin(vec3 c,vec3 n,vec3 v,float within,float wet){
-  float f=1.-sat(dot(n,v));
-  float day=sat(.5+.5*dot(n,normalize(vec3(-.42,.82,.4))));
-  vec3 lit=c*(.1+.42*day*day);
-  lit+=c*within*(.2+.6*pow(1.-f,1.5));
-  lit+=mix(c,vec3(1.,.8,.45),.55)*.42*pow(f,3.);
-  lit+=vec3(.2,.75,.85)*.22*pow(f,2.)*smoothstep(.2,1.,n.y);
-  vec3 h=normalize(v+normalize(vec3(-.42,.82,.4)));
-  return lit+vec3(1.,.92,.8)*wet*pow(sat(dot(n,h)),60.);
-}
-void arrive(float salt_){
-  // It comes to light in spots, where the jellies have sat down.
-  float there=smoothstep(.45,.98,hunter.x)*1.15-.08;
-  if(noise(vec2(23.*local.x+salt_,23.*local.y+17.*local.z))>there)discard;
+// The dragon's own tissue. It is dark and nearly clear when one looks straight
+// into it, and lights at its edges; what shines is inside.
+const tissueGLSL = /* glsl */ `
+vec3 coldLight(){return mix(dye[0],vec3(.12,.62,1.),.5);}
+// It is there as far as the small ones have taken their places, from the head on.
+float arrived(float back){
+  float front=pow(sat((hunter.x-.5)/.47),1.8)*(bodyLong+5.)-2.;
+  return smoothstep(0.,.8,front-back);
 }
 `;
+const skin = /* glsl */ `
+uniform vec4 hunt,hunter,act;
+const float bodyLong=${long.toFixed(2)};
+${kindledGLSL}
+${skinCode}
+${tissueGLSL}
+vec3 tissue(vec3 n,vec3 v,float along){
+  float m=sat(dot(n,v)),f=1.-m;
+  // Thin films of it take on colours, as the combs of a comb jelly do.
+  vec3 film=.5+.5*cos(tau*(vec3(0.,.3,.62)+.8*f+.09*along-.03*clock));
+  vec3 c=mix(dye[1]*vec3(.5,.35,.8),dye[0],.4)*(.012+.03*sat(.5+.5*n.y));
+  c+=mix(coldLight(),film,.3)*(.66*pow(f,3.2)+.1*f*sat(.3+.7*n.y));
+  c+=vec3(.9,.09,.05)*(.05+.2*pow(f,1.6));
+  return c+vec3(.75,.9,1.)*.14*pow(sat(dot(n,normalize(v+normalize(vec3(-.42,.82,.4))))),80.);
+}
+`;
+const clear = {
+  transparent: true,
+  depthWrite: false,
+  blending: T.CustomBlending,
+  blendSrc: T.OneFactor,
+  blendDst: T.OneMinusSrcAlphaFactor,
+};
+// It hides what swims behind it.
+const flesh = { ...clear, depthWrite: true, side: T.FrontSide };
 
 export function dragon(w, beast, order = 0) {
   Object.assign(w.uniforms, {
@@ -382,268 +368,278 @@ export function dragon(w, beast, order = 0) {
       {
         code,
         fragmentCode: skin,
+        material: flesh,
         order,
         fragment: /* glsl */ `
-      arrive(3.);
+      // Out of the first bells at the nape, and from there to the snout.
+      float there=arrived(.8*abs(local.x+.8));
+      if(there<.01)discard;
       vec3 v=normalize(cameraPosition-at),n=normalize(facing_);
-      if(dot(n,v)<0.)n=-n;
-      vec3 red=vec3(.78,.035,.03),gold=vec3(1.,.5,.1);
-      float beat_=kindled(-2.2);
-      if(abs(made.w)>1.5){
-        // A golden eye with a slit, turned a little forward.
-        vec3 e=normalize(local-vec3(.29,.21,sign(made.w)*.275));
-        vec3 axis=normalize(vec3(.5,.06,sign(made.w)));
-        vec3 side=normalize(cross(vec3(0.,1.,0.),axis)),up=cross(axis,side);
-        vec2 u=vec2(dot(e,side),dot(e,up));
-        float r=length(u)*step(0.,dot(e,axis))+2.*step(dot(e,axis),0.);
-        float fiber=.6+.4*noise(vec2(9.*atan(u.y,u.x),3.*r));
-        vec3 c=mix(vec3(1.,.72,.12),vec3(.9,.16,.02),smoothstep(.2,.75,r))*fiber*1.5;
-        c=mix(vec3(.05,.01,.01),c,smoothstep(.08,.12,length(u*vec2(1.,.24))));
-        c=mix(c,vec3(.1,.02,.02),smoothstep(.72,.84,r));
-        c+=2.*bell(9.*length(u-vec2(-.18,.24)));
-        c+=vec3(1.,.6,.1)*.35*beat_;
-        gl_FragColor=vec4(c,1.);
-        return;
-      }
-      vec3 c=mix(red,gold,sat(made.x));
-      // Fine scales on the skin between the jellies.
-      vec2 s=local.xy*vec2(17.,21.)+vec2(0.,8.*abs(local.z));
-      s.x+=.5*mod(floor(s.y),2.);
-      vec2 f=fract(s)-.5;
-      float scale_=smoothstep(.52,.28,length(f+vec2(-.1,0.)));
-      c*=mix(1.,.62+.6*scale_,(1.-sat(made.x))*(1.-sat(made.z)));
-      c*=mix(.12,1.,smoothstep(.125,.2,length(vec3(local.xy,abs(local.z))-vec3(.29,.21,.275))));
-      c=mix(c,vec3(.6,.02,.05),sat(made.z));
-      c=mix(c,vec3(1.,.9,.72),sat(made.y));
-      float fire=exp(-3.*length(local-vec3(.35,-.15,0.)));
-      vec3 o=wetSkin(c,n,v,.3+.35*beat_+.2*mass.x,.55);
-      o+=vec3(1.,.36,.06)*fire*(.5+1.6*hunt.y)*sat(made.z);
-      gl_FragColor=vec4(o,1.);
+      float m=sat(dot(n,v)),beat_=kindled(-2.2),jaw_=made.w;
+      vec3 q=vec3(local.xy,abs(local.z));
+      vec3 c=tissue(n,v,local.x);
+      // What thinks in there: a small dim coal behind the sockets, with nerves
+      // that run from it to every tooth.
+      float mind=exp(-9.*dot(q-vec3(-.22,.14,.05),q-vec3(-.22,.14,.05)));
+      vec3 ember=mix(dye[2],vec3(1.,.2,.05),.55);
+      c+=ember*(1.-jaw_)*(.42*mind*mind+.015)*(.1+.9*m*m)*(.6+.3*beat_+.15*mass.x);
+      vec2 way=q.xy*vec2(3.2,9.)+vec2(0.,5.*q.z);
+      float vein=1.-abs(2.*noise(way+1.7*noise(q.xy*7.))-1.);
+      float px=fwidth(way.y);
+      vein=mix(pow(vein,9.),.1,smoothstep(.15,.6,px));
+      float web=1.-abs(2.*noise(way*vec2(1.6,.8)+7.+1.3*noise(q.xy*5.))-1.);
+      vein=.8*vein+.7*mix(pow(web,14.),.07,smoothstep(.15,.6,px));
+      c+=vec3(1.,.3,.05)*vein*(.5+.4*beat_)*(.3+.7*m);
+      // Ridges and spines carry a line of light out to their tips.
+      float ridge=sat(made.x);
+      c+=mix(vec3(1.,.42,.1),mix(coldLight(),vec3(.8,.9,1.),.4),smoothstep(.5,-1.2,local.x))*ridge*(.02+.08*pow(m,9.)+.75*pow(1.-m,2.6));
+      // Char between the cracks.
+      c*=.4+.75*smoothstep(.25,.75,noise(q.xy*4.+vec2(3.*q.z,2.)));
+      // The sockets hold nothing but the dark, and far in it one ember.
+      vec3 e=q-vec3(.26,.19-.34*(q.x-.26),.34);
+      float pit=smoothstep(1.35,.75,length(e/vec3(.25,.095,.21)))*(1.-jaw_);
+      c*=1.-.97*pit;
+      vec2 g=vec2(e.x-.03,e.y)/vec2(.085,.022);
+      c+=ember*pit*(1.1*exp(-1.6*dot(g,g))+.3*exp(-.35*dot(g,g)))*(.75+.5*beat_);
+      // The throat is lit from below, by what it has eaten.
+      float fire=exp(-3.2*length(local-vec3(.05,-.2,0.)));
+      c=mix(c,vec3(.02,.004,.02)+mix(ember,dye[1],.4)*fire*fire*(.35+1.3*hunt.y),sat(made.z)*.9);
+      // Needles of glass, bright along the edge and at the tip.
+      vec3 tooth=mix(coldLight(),vec3(.85,.95,1.),.6)*(.05+.7*pow(1.-m,2.2)+.3*pow(m,30.));
+      float bite=sat(made.y);
+      c=mix(c,tooth,bite);
+      float cover=mix(.95,.8,bite);
+      cover=mix(cover,.96,max(pit,sat(made.z)));
+      gl_FragColor=vec4(c,cover)*there;
     `,
       },
     ),
   );
-  add(
-    batch(
-      w,
-      beast.paw,
-      4,
-      /* glsl */ `
-    float hind=step(1.5,id),sideOf=mod(id,2.)*2.-1.;
-    float back=mix(2.2,6.1,hind);
-    float scale_=mix(1.02,.86,hind);
-    vec3 q=position*scale_,n=normal;
-    q.z*=sideOf;n.z*=sideOf;
-    mat2 r=turn(.5+.34*sin(2.1*clock-1.05*back+1.5*sideOf)-.5*hind);
-    q.xy=r*q.xy;n.xy=r*n.xy;
-    mat2 o=turn(-.5*sideOf);
-    q.yz=o*q.yz;n.yz=o*n.yz;
-    made=coat;
-    local=position+3.*id;
-    Bone b=boneAt(back);
-    float g=girthAt(back);
-    p=fromBone(b,q+vec3(0.,-.45*g,.72*g*sideOf));
-    facing_=b.ahead*n.x+b.top*n.y+b.across*n.z;
-  `,
-      {
-        code,
-        fragmentCode: skin,
-        order,
-        fragment: /* glsl */ `
-      arrive(9.);
-      vec3 v=normalize(cameraPosition-at),n=normalize(facing_);
-      if(dot(n,v)<0.)n=-n;
-      vec3 c=mix(vec3(.78,.035,.03),vec3(1.,.5,.1),sat(made.x));
-      c*=.75+.35*sin(30.*local.y);
-      c=mix(c,vec3(1.,.9,.72),sat(made.y));
-      gl_FragColor=vec4(wetSkin(c,n,v,.3,.4),1.);
-    `,
-      },
-    ),
-  );
-  // The body under the scales. It is thin enough to see a light through it.
+  // The body under the bells: a clear tube, with the nerve and the gut in it.
   add(
     sheet(
       w,
       1,
-      20,
+      24,
       220,
       /* glsl */ `
-    float back=.25+(bodyLong-.25)*st.y,a=tau*st.x;
+    float back=.45+(bodyLong-.45)*st.y,a=tau*st.x;
     float g=girthAt(back)*.93;
     Bone b=boneAt(back);
     facing_=b.top*sin(a)+b.across*cos(a);
     p=b.at+facing_*g;
     local=vec3(back,sin(a),cos(a));
-    made=vec4(back,sin(a),0.,0.);
+    made=vec4(back,sin(a),g,0.);
   `,
       {
         code: `${skinCode}\n${wyrmGLSL}`,
         fragmentCode: skin,
+        material: { ...flesh, side: T.DoubleSide },
         order,
         fragment: /* glsl */ `
-      arrive(1.);
+      // It begins within the skull, without a rim.
+      float there=arrived(made.x)*smoothstep(.45,1.05,made.x);
+      if(there<.01)discard;
       vec3 v=normalize(cameraPosition-at),n=normalize(facing_);
-      float belly=smoothstep(-.25,-.6,made.y);
-      float plates=smoothstep(.0,.18,abs(fract(made.x*5.)-.5));
-      vec3 c=mix(vec3(.62,.02,.03),vec3(1.,.48,.1)*(.45+.55*plates),belly);
-      float d=made.x+hunt.z;
+      if(dot(n,v)<0.)n=-n;
+      float m=sat(dot(n,v)),off=sqrt(1.-m*m),back=made.x;
+      vec3 c=tissue(n,v,back);
+      // Rings of muscle.
+      float px=fwidth(back)*2.6;
+      float ring=mix(pow(.5+.5*cos(tau*2.6*back+.8*made.y),7.),.21,smoothstep(.12,.45,px));
+      c+=vec3(1.,.12,.02)*ring*(.05+.45*off*off);
+      // The gut: a dim, warm, folded cord, and the nerve that lies along it.
+      vec3 ember=mix(dye[2],vec3(1.,.2,.05),.55);
+      float fold=.55+.45*sin(5.2*back+1.1*sin(2.3*back)-1.1*clock);
+      float run=bell(1.5*(back-9.*act.w))*kindled(-1.4);
+      c+=mix(ember,vec3(.9,.05,.05),.5*fold)*bell(2.6*off)*(.3+.5*fold+.7*run);
+      float knots=mix(bell(4.*(fract(1.3*back)-.5)),.44,smoothstep(.2,.6,px));
+      c+=vec3(1.,.72,.6)*bell(8.*off)*(.25+.45*knots+.5*run);
+      float d=back+hunt.z;
       float swallowed=hunter.y*exp(-2.6*d*d);
-      float run=bell(2.2*(made.x-9.*act.w))*kindled(-1.4);
-      vec3 o=min(wetSkin(c,n,v,.22+.5*run,0.),vec3(1.,.55,.4));
-      o+=vec3(1.,.74,.42)*swallowed*(.45+1.3*pow(sat(dot(n,v)),2.));
-      gl_FragColor=vec4(o,1.);
+      // The light it has eaten, seen through two walls and the folds between.
+      c+=mix(coldLight(),dye[1],.35)*swallowed*(.1+.5*m*m)*(.6+.4*fold);
+      c+=vec3(.8,.95,1.)*hunter.y*exp(-9.*d*d)*bell(2.6*off)*.75;
+      gl_FragColor=vec4(c,.95)*there;
     `,
       },
     ),
   );
-  // Mane, beard, whiskers, tufts and the plume of the tail: long tentacles.
+  // Veils: one along the back, one below, and two pairs of wings. They are one
+  // cell thick. A wave runs down them, and that is how it swims.
+  add(
+    sheet(
+      w,
+      6,
+      10,
+      120,
+      /* glsl */ `
+    float t=2.1*clock,h=st.x,root,high,side,g;
+    vec3 c;Bone b;
+    if(id<1.5){
+      float under=id;
+      float k=mix(.02,1.,st.y),back=.75+(bodyLong+.5)*k;
+      root=back;
+      g=girthAt(min(back,bodyLong));
+      float tall=(under<.5?.72:.5)*smoothstep(0.,.12,k)*(1.-.62*k)*(1.+.16*sin(4.3*back)+.1*sin(9.7*back+1.));
+      float wave=sin(2.7*back-1.6*t+2.*under)+.35*sin(6.1*back-2.3*t);
+      b=boneAt(back+.55*h*h*tall);
+      high=(under<.5?1.:-1.)*(g*.86+tall*h);
+      side=.26*wave*h*h*(1.-.4*k);
+      c=b.at+b.top*high+b.across*side;
+    }else{
+      float hind=step(3.5,id),s=mod(id,2.)*2.-1.,k=st.y;
+      float reach=mix(2.5,1.6,hind)*pow(sin(pi*pow(k,.42)),1.25)*(.8+.2*pow(.5+.5*cos(tau*7.*k),.6));
+      float back=mix(1.35,5.4,hind)+mix(1.9,1.5,hind)*k;
+      root=back;
+      b=boneAt(back+1.05*h*h*reach*.6);
+      g=girthAt(back);
+      float beatOf=.62*t-1.05*hind-1.1*h-.9*k;
+      float lifted=.95+.4*sin(beatOf);
+      // Held up like the fins of a flying gurnard, and beating slowly.
+      float up_=lifted*(.35+.65*h);
+      c=b.at+b.across*s*(g*.7+reach*h*cos(up_))+b.top*(g*.35+reach*h*sin(up_)+.07*h*sin(9.*k-1.7*t));
+    }
+    p=c;
+    made=vec4(h,st.y,step(1.5,id),root);
+    local=vec3(root,h,id);
+    facing_=b.top;
+  `,
+      {
+        code: `${skinCode}\n${wyrmGLSL}`,
+        fragmentCode: skin,
+        order: 2,
+        material: clear,
+        fragment: /* glsl */ `
+      float h=made.x,wing=made.z;
+      vec3 v=normalize(cameraPosition-at),n=normalize(cross(dFdx(at),dFdy(at)));
+      float f=1.-abs(dot(n,v));
+      float ray_=mix(made.w*7.,made.y*7.,wing),px=fwidth(ray_);
+      float rays=mix(pow(.5+.5*cos(tau*ray_),12.),.16,smoothstep(.12,.5,px));
+      float wide=fwidth(h),w_=max(.014,.8*wide),edge=bell((h-.975)/w_)*min(1.,.02/w_);
+      // Along the edge sit the stings, a bead each. The light goes from bead to bead.
+      float beads=mix(.35+.65*bell(3.*(fract(ray_*1.)-.5)),.7,smoothstep(.15,.5,px));
+      float going=.4+.6*pow(.5+.5*sin(1.3*made.w-2.6*clock+3.*made.y*wing),3.);
+      vec3 film=.5+.5*cos(tau*(vec3(0.,.3,.62)+.5*f+.5*h+.13*made.w-.05*clock));
+      vec3 c=mix(dye[1],mix(coldLight(),film,.35),.3+.6*h)*(.04+.13*f*f+.2*rays*(1.-.6*h));
+      c+=mix(coldLight(),vec3(.85,.95,1.),.35)*edge*beads*(.2+.45*going);
+      float run=bell(1.4*(made.w-9.*act.w))*kindled(-1.4);
+      c+=dye[1]*run*.25*h;
+      float a=(.42+.14*f+.16*rays+.2*edge)*smoothstep(0.,.05,made.y)*(1.-smoothstep(.94,1.,made.y));
+      gl_FragColor=vec4(c*smoothstep(0.,.05,made.y)*(1.-smoothstep(.9,1.,made.y)),a)*arrived(made.w+.5*h);
+    `,
+      },
+    ),
+  );
+  // What stings: long threads from the back of the skull, from the jaw, from
+  // under the body and from the end of the tail. Beads of venom travel out.
   add(
     sheet(
       w,
       118,
       2,
-      34,
+      40,
       /* glsl */ `
-    float k=st.y,edge=st.x-.5,luck=fract(id*.61803);
-    float back,high,side,wide_=.05,reach;
+    float k=st.y,edge=st.x-.5,luck=fract(id*.61803),other=fract(id*.75488);
+    float back,high,side,wide_=.016,reach,root;
     float t=2.1*clock;
-    paint=vec3(1.,.5,.12);
-    alpha=.8;
-    if(id<52.){
-      float a=(id/51.-.5)*4.5;
-      reach=.7+1.1*luck;
-      // Flames that lick out from behind the head.
-      back=.3+.3*luck+reach*k;
-      float open=.4+(.2+.22*fract(id*.381))*sin(pi*pow(k,.6))+.24*k*k;
-      open+=.14*k*sin(1.3*t-5.*k+9.*luck);
-      a+=.35*k*sin(t+7.*luck-3.*k);
-      high=open*cos(a);side=open*sin(a)*1.05;
-      wide_=.07;
-      paint=mix(vec3(1.,.5,.12),vec3(1.,.09,.04),k*1.1);
-    }else if(id<54.){
-      float h=id*2.-105.;
-      back=-1.12-.62*sin(pi*k)+2.9*k*k*k;
-      side=h*(.17+.5*k+.62*sin(2.4*k)+.16*k*sin(1.3*t-6.*k));
-      high=.1-.75*sin(2.5*k)+.5*k*k+.2*k*sin(t-6.*k+h);
-      wide_=.05;
-      paint=vec3(1.,.72,.3);
-    }else if(id<62.){
-      // The beard hangs from the jaw and swings with it.
-      float i=id-54.;
-      vec2 at_=turn(-hunt.y)*vec2(.62-.05*abs(i-3.5)+.3,-.12);
-      reach=.55+.4*luck;
-      back=-at_.x+.1+reach*k*k*1.1;
-      high=-.2+at_.y-reach*.8*k+.06*sin(t-5.*k+i);
-      side=(i-3.5)*.045*(1.+2.*k);
-      wide_=.05;
-    }else if(id<78.){
-      // Tufts at the elbows.
-      float i=id-62.,legNo=floor(i/4.),hind=step(1.5,legNo),h=mod(legNo,2.)*2.-1.;
-      back=mix(2.2,6.1,hind)+.12+.85*k*(.7+.6*luck);
-      float g=girthAt(back);
-      high=-.6*g-.22*sin(pi*k)-.1*(mod(i,4.)-1.5)*k+.1*k*sin(t-4.*k+i);
-      side=h*(g+.22*sin(2.2*k));
-      paint=mix(vec3(1.,.6,.18),vec3(1.,.2,.06),k);
-    }else if(id<92.){
-      float i=id-78.,a=tau*i/14.;
-      reach=1.3+.9*luck;
-      back=bodyLong-.12+reach*k;
-      float open=.05+.34*sin(pi*pow(k,.7))*(.7+.6*luck);
-      high=open*sin(a)+.2*k*sin(t-1.05*back);
-      side=open*cos(a);
-      wide_=.08;
-      paint=mix(vec3(1.,.55,.15),vec3(1.,.1,.05),k);
-    }else{
-      // Flames along the spine.
-      float i=id-92.,root=1.3+i*.37;
-      reach=.62*(1.-.045*i)+.2;
+    if(id<36.){
+      // Frilled arms, that stream from behind the head.
+      float a=(id/35.-.5)*5.2;
+      reach=1.5+1.9*luck;
+      root=.5+.3*other;
       back=root+reach*k;
-      high=girthAt(root)*.95+.34*(1.-.03*i)*sin(pi*pow(k,.6))-.05*k;
-      side=.06*k*sin(t-3.*k+i);
-      wide_=.13*(1.-.025*i);
-      paint=mix(vec3(1.,.62,.18),vec3(1.,.22,.06),k);
+      float open=.36+(.24+.3*other)*sin(pi*pow(k,.55))+.12*k*sin(.8*t-4.*k+9.*luck);
+      a+=.4*k*sin(.7*t+7.*luck-3.*k);
+      high=open*cos(a);side=open*sin(a);
+      wide_=id-3.*floor(id/3.)<.5?.075:.02;
+    }else if(id<50.){
+      float i=id-36.,s=mod(i,2.)*2.-1.,n=floor(i/2.);
+      vec2 at_=turn(-hunt.y)*vec2(1.14-.17*n,-.12);
+      reach=(.55+.75*luck);
+      root=-at_.x+.05;
+      back=root+reach*1.1*k*k;
+      high=-.2+at_.y-reach*k*(1.-.25*k)+.07*k*sin(.9*t-5.*k+i);
+      side=s*(.09+.03*n)*(1.+1.2*k)+.05*k*sin(t-4.*k+2.*i);
+      wide_=.012;
+    }else if(id<94.){
+      float i=id-50.;
+      root=1.+.21*i;
+      reach=(1.1+1.5*luck)*(1.-.35*i/44.);
+      back=root+reach*(.35*k+.75*k*k);
+      high=-girthAt(root)*.8-reach*.72*k*(1.-.35*k)+.1*k*sin(.9*t-5.*k+1.7*i);
+      side=(other-.5)*girthAt(root)*1.2+(other-.5)*1.1*k+.12*k*sin(.8*t-4.*k+i);
+    }else{
+      float i=id-94.,a=tau*i/24.;
+      reach=1.6+2.2*luck;
+      root=bodyLong-.35;
+      back=root+reach*k;
+      float open=.02+.26*sin(pi*pow(k,.6))*(.5+luck);
+      high=open*sin(a)+.16*k*sin(t-1.05*back+luck);
+      side=open*cos(a)+.12*k*sin(.8*t-1.3*back+3.*luck);
+      wide_=mod(i,4.)<.5?.06:.017;
     }
+    float veil=step(.05,wide_);
     vec3 c=onBody(back,high,side);
-    // Turned to us, tapering, with a frill.
-    vec3 c1=c+vec3(0.,.001,0.);
     Bone b=boneAt(max(back,.4));
-    vec3 across_=normalize(cross(b.ahead+.4*b.top*cos(3.*k+id),cameraPosition-c1));
-    p=c+across_*edge*2.*wide_*(1.-.85*k)*smoothstep(-.12,.08,k)*(1.+.25*sin(20.*k+id-3.*clock));
-    alpha*=(1.-smoothstep(.72,1.,k))*(.7+.5*lightBand(idx));
-    alpha*=smoothstep(.5,1.,hunter.x);
+    vec3 across_=normalize(cross(b.ahead+.4*b.top*cos(3.*k+id),cameraPosition-c));
+    // Never finer than a pixel: fainter instead.
+    float d=distance(c,cameraPosition),want=wide_*(1.-.8*k)*(1.+.3*veil*sin(16.*k+id-1.5*t)),least=max(want,.00085*d);
+    p=c+across_*edge*2.*least;
+    paint=mix(mix(dye[1],mix(dye[0],vec3(.12,.62,1.),.5),luck),vec3(.8,.9,1.),.12);
+    alpha=(1.-smoothstep(.55,1.,k))*smoothstep(0.,.04,k)*(.55+.5*lightBand(idx))*arrived(root<.45?1.-.8*root:root)*want/least;
+    made=vec4(veil,luck,reach,0.);
   `,
       {
-        code: wyrmGLSL,
+        code: `varying vec4 made;uniform vec4 shown_;${wyrmGLSL}${tissueGLSL}`,
+        fragmentCode: 'varying vec4 made;',
         order: 2,
-        material: {
-          transparent: true,
-          depthWrite: false,
-          blending: T.CustomBlending,
-          blendSrc: T.OneFactor,
-          blendDst: T.OneMinusSrcAlphaFactor,
-        },
+        material: clear,
         fragment: /* glsl */ `
-      float e=abs(st.x-.5)*2.;
-      float rim=smoothstep(.45,.92,e)*(1.-smoothstep(.94,1.,e)*.5);
-      float fold=.5+.5*sin(50.*st.y+4.*st.x);
-      vec3 c=paint*(.3+.22*fold+.9*rim)+vec3(1.,.8,.5)*.2*rim;
-      gl_FragColor=vec4(c*alpha*.62,alpha*(.34+.3*rim));
+      float veil=made.x,e=abs(st.x-.5)*2.;
+      float rim=mix(1.,.2+.8*smoothstep(.4,.95,e),veil);
+      float s=st.y*made.z,px=fwidth(s)*7.;
+      float bead=mix(bell(4.5*(fract(7.*s-.35*clock+made.y)-.5)),.39,smoothstep(.2,.6,px));
+      float going=pow(.5+.5*sin(2.4*s-2.2*clock+9.*made.y),4.);
+      vec3 c=paint*rim*mix(.3+.2*going,.2+.12*going,veil)+mix(paint,vec3(.9,.97,1.),.6)*bead*(1.-veil)*(.16+.6*going);
+      gl_FragColor=vec4(c*alpha,alpha*mix(.3,.14+.2*rim,veil));
     `,
       },
     ),
   );
-  // The pearl: a small moon with a halo. Inside the dragon only its light is seen.
+  // What it hunts: a small cold light with no surface. Inside the dragon only
+  // what it lights is seen.
   const moon = add(
     sheet(
       w,
-      2,
+      1,
       28,
-      18,
+      10,
       /* glsl */ `
-    float halo=float(idx);
     vec3 c=hunt.z>.4?mix(boneAt(-hunt.z).at,fromBone(skullBone(),vec3(1.,-.16,0.)),smoothstep(1.35,1.,hunt.z)):boneAt(min(-hunt.z,bodyLong+2.)).at;
     float shut=1.-hunter.y;
-    float r=.23*hunt.w*(1.+.06*sin(3.*clock))*max(shut,.001);
+    float r=.2*hunt.w*(1.+.06*sin(3.*clock))*max(shut,.001);
     // It rises from the deep to meet the head, so that it never crosses the body,
     // and at the end sinks away again.
     c.y+=hunter.w;
-    float a=tau*st.x,b=pi*st.y;
-    vec3 n=vec3(sin(b)*cos(a),cos(b),sin(b)*sin(a));
-    made=vec4(halo,0.,0.,0.);
-    facing_=n;local=n;
-    if(halo<.5)p=c+n*r;
-    else{
-      vec3 v=normalize(cameraPosition-c),sideways=normalize(cross(v,vec3(0.,1.,0.)));
-      vec2 q=vec2(cos(a),sin(a))*st.y;
-      p=c+v*.05+(sideways*q.x+cross(sideways,v)*q.y)*r*6.5;
-      made.y=st.y;
-    }
+    float a=tau*st.x;
+    vec3 v=normalize(cameraPosition-c),sideways=normalize(cross(v,vec3(0.,1.,0.)));
+    vec2 q=vec2(cos(a),sin(a))*st.y;
+    p=c+v*.05+(sideways*q.x+cross(sideways,v)*q.y)*r*9.;
   `,
       {
-        code: `${skinCode}\n${wyrmGLSL}`,
-        fragmentCode: skin,
+        code: wyrmGLSL,
+        fragmentCode: `uniform vec4 act;${kindledGLSL}`,
         order: 3,
-        material: {
-          transparent: true,
-          depthWrite: false,
-          blending: T.CustomBlending,
-          blendSrc: T.OneFactor,
-          blendDst: T.OneMinusSrcAlphaFactor,
-        },
+        material: clear,
         fragment: /* glsl */ `
-      vec3 v=normalize(cameraPosition-at),n=normalize(facing_);
-      if(made.x>.5){
-        float r=made.y;
-        gl_FragColor=vec4(vec3(1.,.9,.7)*(.42*exp(-5.*r)+.012*bell(9.*(r-.52)))*(1.-r)*(1.+.8*kindled(-2.)),0.);
-        return;
-      }
-      if(dot(n,v)<0.)discard;
-      float f=1.-dot(n,v);
-      vec3 sheen=.6+.4*cos(tau*(f*1.1+.3*n.y+.05*clock+vec3(0.,.33,.67)));
-      vec3 c=mix(vec3(1.,.95,.86),sheen,.4)*(.75+.5*n.y)+.9*pow(f,3.);
-      c+=1.4*pow(sat(dot(n,normalize(v+vec3(-.5,1.,.4)))),40.);
-      gl_FragColor=vec4(c*1.15,1.);
+      float r=st.y*9.,a=tau*st.x;
+      // Threads of light curl slowly out of it.
+      float curl=.5+.5*sin(3.*a+1.6*r-.7*clock)*sin(2.*a-.9*r+.4*clock);
+      vec3 cold=mix(vec3(.25,.75,1.),dye[0],.25);
+      vec3 c=vec3(.8,.95,1.)*.62*exp(-2.6*r*r)+cold*(.6*exp(-1.3*r)+.06*curl*exp(-.45*r));
+      c*=(1.-smoothstep(.6,1.,st.y))*(1.+.5*kindled(-2.));
+      gl_FragColor=vec4(c,.4*exp(-2.6*r*r));
     `,
       },
     ),
@@ -654,7 +650,7 @@ export function dragon(w, beast, order = 0) {
       const now = beast.at(h, calm);
       w.uniforms.hunt.value.set(now.s, now.gape, now.pearl, now.size);
       w.uniforms.hunter.value.set(there, now.inside, beast.length, now.drop);
-      for (const mesh of all) mesh.visible = there > (mesh === moon ? 0 : 0.4);
+      for (const mesh of all) mesh.visible = there > (mesh === moon ? 0 : 0.5);
       return now;
     },
   };

@@ -5,7 +5,7 @@ import { withers } from './polar-gait.js';
 // legs that find the ground. The big one in the sky is the same animal.
 export const links = 48;
 export const chains = 6;
-const { sin, cos, max, min, hypot, atan2, acos, sqrt, exp, PI } = Math;
+const { sin, cos, abs, max, min, hypot, atan2, acos, sqrt, exp, PI } = Math;
 
 // Half height and half width from the rump to the nose.
 const trunk = [
@@ -22,8 +22,39 @@ const trunk = [
   [0.017, 0.018],
 ];
 const tail = [0.026, 0.034, 0.05, 0.068, 0.078, 0.076, 0.058, 0.03, 0.004];
-const fore = [0.062, 0.05, 0.032, 0.023, 0.019, 0.018, 0.024, 0.014];
-const hind = [0.088, 0.084, 0.055, 0.032, 0.021, 0.018, 0.024, 0.014];
+// Shoulder, arm, elbow, forearm, wrist and a flat paw; the toes are their own.
+const fore = [
+  [0.056, 0.04],
+  [0.05, 0.036],
+  [0.032, 0.026],
+  [0.024, 0.018],
+  [0.0185, 0.014],
+  [0.0125, 0.012],
+  [0.02, 0.022],
+  [0.01, 0.016],
+];
+// A foreleg that lies on the snow: a heavy elbow, a forearm that runs out fast
+// into a thin wrist, and a broad paw.
+const lain = [
+  [0.075, 0.05],
+  [0.07, 0.05],
+  [0.05, 0.038],
+  [0.036, 0.03],
+  [0.0225, 0.02],
+  [0.0105, 0.012],
+  [0.021, 0.028],
+  [0.01, 0.018],
+];
+const hind = [
+  [0.088, 0.06],
+  [0.084, 0.06],
+  [0.05, 0.04],
+  [0.028, 0.023],
+  [0.021, 0.016],
+  [0.016, 0.015],
+  [0.02, 0.022],
+  [0.01, 0.016],
+];
 
 const spline = (points, dims, t, out, at) => {
   const n = points.length / dims,
@@ -56,17 +87,56 @@ export const stand = {
 };
 
 const chin = [
-  [-0.1, 0.7, 0.02],
-  [-0.01, 0.722, 0.04],
-  [0.078, 0.69, 0.055],
-  [0.146, 0.665, 0.06],
+  [-0.125, 0.69, 0.03],
+  [-0.02, 0.728, 0.05],
+  [0.085, 0.7, 0.07],
+  [0.165, 0.655, 0.08],
 ];
+// And it holds the moon: its forepaws crossed under its chin on the upper rim,
+// a hind foot drawn up on the lower one.
+const hug = [
+  [
+    [-0.265, 0.53, 0.0],
+    [-0.245, 0.5, 0.03],
+    [-0.22, 0.48, 0.05],
+    [-0.18, 0.475, 0.07],
+    [-0.13, 0.515, 0.085],
+    [-0.045, 0.556, 0.095],
+    [0.0, 0.547, 0.095],
+    [0.04, 0.522, 0.09],
+  ],
+  [
+    [-0.24, 0.6, 0.0],
+    [-0.215, 0.585, 0.02],
+    [-0.185, 0.57, 0.03],
+    [-0.15, 0.562, 0.04],
+    [-0.085, 0.585, 0.045],
+    [0.0, 0.612, 0.05],
+    [0.045, 0.605, 0.05],
+    [0.085, 0.588, 0.05],
+  ],
+  [
+    [-0.16, 0.18, 0.04],
+    [-0.15, 0.225, 0.07],
+    [-0.11, 0.25, 0.08],
+    [-0.055, 0.205, 0.085],
+    [0.0, 0.175, 0.085],
+    [0.05, 0.18, 0.085],
+    [0.09, 0.2, 0.085],
+    [0.125, 0.225, 0.08],
+  ],
+];
+// Between two sets of radii.
+const between = (a, b, k) =>
+  k < 0.001 ? a : a.map((p, i) => [mix(p[0], b[i][0], k), mix(p[1], b[i][1], k)]);
+// Round the moon the head is nearer than the rest of it, and larger.
+const near = trunk.map(([h, w], k) => (k > 5 ? [h * [1.12, 1.24, 1.3, 1.35, 1.4][k - 6], w * 1.25] : [h, w]));
 
 export class Fox {
   constructor(size) {
     this.size = size;
     this.x = this.y = this.z = 0;
-    this.yaw = 0;
+    this.yaw = this.yawed = this.up = 0;
     this.pitch = 0;
     this.phase = 0;
     this.sweep = 0;
@@ -79,35 +149,78 @@ export class Fox {
     this.world = new Float32Array(3);
     this.hop = 0;
     this.breath = 0;
+    // The tail hangs back against a rise or a fall.
+    this.trail = 0;
     this.fresh = true;
     // Set where there is a network to walk it (polar-gait.js); paper has none.
     this.gait = null;
     this.crouch = this.roll = this.round = 0;
-    this.pins = Array.from({ length: 4 }, () => ({ at: null, x: 0, z: 0 }));
+    this.pins = Array.from({ length: 4 }, () => ({ at: null, next: null, from: null, x: 0, z: 0 }));
     this.spot = [0, 0, 0];
+    // How fast it is turning (radians a second) and going (its own units).
+    this.wheel = 0;
+    this.going = 0;
   }
-  // On a circle a planted paw cannot run straight back under the fox: it is
-  // held on the spot of ground where it came down. Returns how far that is
-  // from where the stride has it.
-  pin(i, down, x, y, z, dt) {
+  // Where a point of the ground is in the fox's own frame.
+  own(wx, wz, y) {
+    const c = cos(this.yaw),
+      s = sin(this.yaw),
+      dx = (wx - this.x) / this.size,
+      dz = (wz - this.z) / this.size,
+      px = dx * c - dz * s;
+    return [px, dx * s + dz * c + 0.5 * this.round * px * px + y * sin(this.roll)];
+  }
+  // Where a point of the fox will be on the ground when it has gone on for t.
+  ahead([x, y, z], t) {
+    const turn = this.wheel * t,
+      way = this.yaw + turn / 2,
+      far = this.going * t * this.size,
+      { yaw } = this,
+      [wasX, wasZ] = [this.x, this.z];
+    this.x += far * cos(way);
+    this.z -= far * sin(way);
+    this.yaw += turn;
+    this.put([x, y, z], this.spot, 0);
+    [this.x, this.z, this.yaw] = [wasX, wasZ, yaw];
+    return [this.spot[0], this.spot[2]];
+  }
+  // A planted paw is held on the spot of ground where it came down, also while
+  // the body turns over it. On a turn the paw in the air goes over the ground
+  // from that spot to where the hip will be half way through the next stance.
+  // Returns how far the paw is from where the stride alone would have it.
+  pin(i, paw, x, y, z, hold, dt) {
     const pin = this.pins[i],
-      { size, spot } = this;
-    if (!down || this.round < 0.05) {
+      gait = this.gait;
+    const turning = hold && !gait.leap && (this.round > 0.01 || abs(this.wheel) > 0.3);
+    const here = () => {
+      this.put([x + pin.x, y, z + pin.z], this.spot, 0);
+      return [this.spot[0], this.spot[2]];
+    };
+    const keep = (at) => {
+      const [px, pz] = this.own(at[0], at[1], y);
+      pin.x = clamp(px - x, -0.6, 0.6);
+      pin.z = clamp(pz - z, -0.4, 0.4);
+    };
+    if (hold && paw.down) {
+      if (!pin.at) pin.at = pin.next ?? here();
+      pin.next = pin.from = null;
+      keep(pin.at);
+    } else if (turning) {
+      pin.from ??= pin.at ?? here();
       pin.at = null;
+      const s = gait.swing(i) || 0,
+        { half, air } = gait;
+      // the rest of this swing, and half the stance after it
+      const late = this.going > 0.05 ? min(0.5, ((1 - s) * air + half) / this.going) : 0;
+      const to = this.ahead([x - paw.x * withers * gait.short * gait.weight, y, z], late);
+      const w = smooth(0, 1, s);
+      pin.next = [mix(pin.from[0], to[0], w), mix(pin.from[1], to[1], w)];
+      keep(pin.next);
+    } else {
+      pin.at = pin.next = pin.from = null;
       const k = exp(-14 * dt);
       pin.x *= k;
       pin.z *= k;
-    } else if (!pin.at) {
-      this.put([x + pin.x, y, z + pin.z], spot, 0);
-      pin.at = [spot[0], spot[2]];
-    } else {
-      const c = cos(this.yaw),
-        s = sin(this.yaw),
-        dx = (pin.at[0] - this.x) / size,
-        dz = (pin.at[1] - this.z) / size,
-        px = dx * c - dz * s;
-      pin.x = clamp(px - x, -0.4, 0.4);
-      pin.z = clamp(dx * s + dz * c + 0.5 * this.round * px * px + y * sin(this.roll) - z, -0.3, 0.3);
     }
     return pin;
   }
@@ -155,13 +268,13 @@ export class Fox {
     arch = mix(arch, 0.03, p.sit);
     hipY = mix(hipY, 0.56, p.bow);
     topX = mix(topX, 0.3, p.bow);
-    topY = mix(topY, 0.23, p.bow);
+    topY = mix(topY, 0.205, p.bow);
     arch = mix(arch, -0.05, p.bow);
     const lean = atan2(topY - hipY, topX - hipX);
     const neck = p.neck + 0.3 * lean * (1 - p.sit),
       head = p.head + (gait ? gait.nod : 0.05 * fast * late);
     const nx = topX + 0.075,
-      ny = topY + 0.045;
+      ny = topY + 0.045 + 0.025 * p.bow;
     const sx = nx + 0.15 * cos(neck),
       sy = ny + 0.15 * sin(neck);
     const hx = cos(head),
@@ -218,7 +331,7 @@ export class Fox {
       if (gait) {
         paw = gait.leg(i);
         const rest = from[0] + (front ? 0.03 + 0.05 * side : -0.05 - 0.06 * side);
-        fx = mix(rest, from[0] + (front ? 0.03 : -0.02) + paw.x * withers, net);
+        fx = mix(rest, from[0] + (front ? 0.03 : -0.02) + paw.x * withers * gait.short, net);
         fy = 0.022 + paw.y * withers * net;
         // The shoulder and hip swing with the paw, as far as a blade can.
         from[0] += clamp(0.22 * paw.x * withers, -0.07, 0.07) * net;
@@ -226,7 +339,8 @@ export class Fox {
       if (front) {
         fx = mix(fx, topX + 0.075, p.sit);
         fy = mix(fy, 0.022, p.sit);
-        fx = mix(fx, topX + 0.3 + 0.03 * side, p.bow);
+        // (the near one lies further out than the other)
+        fx = mix(fx, topX + (this.flat ? 0.245 : 0.225) + 0.04 * side, p.bow);
         fy = mix(fy, 0.022, p.bow);
       } else {
         fx = mix(fx, hipX + 0.24, p.sit);
@@ -238,7 +352,10 @@ export class Fox {
       fy = mix(fy, from[1] - (front ? 0.17 : 0.2) + 0.03 * side, p.tuck);
       let out = 0.045 * side;
       if (gait) {
-        const held = this.pin(i, paw.down, fx, fy, out, dt);
+        // Paws that stand on the ground, not tucked, sat on or lain over.
+        const hold =
+          !!gait.leap || (p.sit < 0.05 && p.bow < 0.05 && p.tuck < 0.05 && p.curl < 0.05 && net > 0.3);
+        const held = this.pin(i, paw, fx, fy, out, hold, dt);
         fx += held.x;
         out += held.z;
       }
@@ -246,28 +363,41 @@ export class Fox {
       // How far the network's carpus and hock are from standing over the paw.
       const still = net * (1 - p.sit) * (1 - p.bow) * (1 - p.tuck) * (1 - p.curl);
       // (kept within what reads as a fox's foot, not a flipper)
+      // (in a leap the foot may trail or reach as far as it was recorded)
+      const free = gait?.leap && !paw.down;
       const over = paw
         ? [
-            clamp((paw.knee[0] - paw.x) * withers, front ? -0.06 : -0.12, front ? 0.03 : 0.04),
-            max(front ? 0.075 : 0.1, (paw.knee[1] - paw.y) * withers),
+            clamp((paw.knee[0] - paw.x) * withers, front || free ? -0.1 : -0.12, front && !free ? 0.03 : 0.1),
+            max(free ? 0.02 : front ? 0.075 : 0.1, (paw.knee[1] - paw.y) * withers),
           ]
         : null;
       if (front) {
         let wx = fx - 0.015 - 0.045 * p.bow,
-          wy = fy + 0.05 - 0.02 * p.bow;
+          wy = fy + 0.05 - 0.017 * p.bow;
         if (over) {
           wx = mix(wx, fx + over[0], still);
           wy = mix(wy, fy + over[1], still);
         }
         // A gallop reaches further than the standing leg: the bones give.
         const long = max(1, hypot(wx - from[0], wy - from[1]) / 0.45);
-        const [ex, ey] = bend(from[0], from[1], wx, wy, 0.225 * long, 0.235 * long, -1);
+        let [ex, ey] = bend(from[0], from[1], wx, wy, 0.225 * long, 0.235 * long, -1);
+        // Bowing, it rests on its elbows: they lie on the snow beside the chest,
+        // not under it, and the forearm runs on from there to the paw.
+        ex = mix(ex, wx - (this.flat ? 0.225 : 0.185), p.bow);
+        ey = mix(ey, fy + 0.016, p.bow);
+        const elbow = out + 0.028 * side * p.bow,
+          top = from[1] + 0.05 * p.bow;
         row = [
-          [from[0] + 0.01, from[1] + 0.05, 0.035 * side],
-          [from[0], from[1] - 0.03, out],
-          [mix(from[0], ex, 0.7), mix(from[1], ey, 0.7), out],
-          [ex, ey, out],
-          [mix(ex, wx, 0.5), mix(ey, wy, 0.5), out],
+          // (bowing, the upper arm is inside the coat, and only the elbow is not)
+          [from[0] + 0.01, top + 0.05, 0.022 * side * (1 - p.bow)],
+          [from[0], top - 0.03, mix(0.038, 0.012, p.bow) * side],
+          [mix(from[0], ex, mix(0.65, 0.78, p.bow)), mix(top, ey, mix(0.65, 0.78, p.bow)), mix(0.038 * side, elbow, mix(0.75, 0.55, p.bow))],
+          [ex, ey, elbow],
+          [
+            mix(ex, wx, mix(0.5, 0.3, p.bow)),
+            mix(ey, wy, mix(0.5, 0.3, p.bow)) - 0.001 * p.bow,
+            mix(elbow, out, 0.4),
+          ],
           [wx, wy, out],
           [fx + 0.012, fy + 0.012, out],
           [fx + 0.052, fy, out],
@@ -283,8 +413,8 @@ export class Fox {
         const long = max(1, hypot(kx - from[0], ky - from[1]) / 0.41);
         const [ex, ey] = bend(from[0], from[1], kx, ky, 0.2 * long, 0.215 * long, 1);
         row = [
-          [from[0] - 0.02, from[1] + 0.05, 0.03 * side],
-          [mix(from[0], ex, 0.35), mix(from[1], ey, 0.35), out],
+          [from[0] - 0.02, from[1] + 0.05, 0.022 * side],
+          [mix(from[0], ex, 0.35), mix(from[1], ey, 0.35), 0.042 * side],
           [ex, ey, out * 1.1],
           [mix(ex, kx, 0.55), mix(ey, ky, 0.55), out],
           [kx, ky, out],
@@ -295,8 +425,11 @@ export class Fox {
       }
       if (p.curl > 0)
         row.forEach((at, k) => {
-          const a = front ? 2.45 - 0.12 * i : 4.4 - 0.1 * i,
-            to = ring(a - 0.075 * k * (front ? 1 : 1.6), 0.21, 0.02 * side);
+          const a = front ? 2.45 - 0.12 * i : 4.4 - 0.1 * i;
+          let to = ring(a - 0.075 * k * (front ? 1 : 1.6), 0.21, 0.02 * side);
+          // The great one lies in one unbroken ring round the moon.
+          if (!this.flat)
+            to = i < 3 ? hug[i ? (i === 1 ? 0 : 2) : 1][k] : ring(4.2 - 0.075 * k, 0.3 - 0.002 * k, -0.06);
           for (let j = 0; j < 3; j++) at[j] = mix(at[j], to[j], p.curl);
         });
       row.forEach((at, k) => this.put(at, leg, 3 * k));
@@ -309,6 +442,7 @@ export class Fox {
       const u = k / 8;
       const up =
         p.lift +
+        this.trail * u +
         0.5 * u * p.lift +
         this.sweep * (0.3 + u) +
         0.22 * fast * sin(f - 2.2 * u - 0.6) +
@@ -324,7 +458,7 @@ export class Fox {
         to = to.map((v, j) => mix(v, s2[j], p.sit * (1 - clamp(p.lift * 1.6))));
       }
       if (p.curl > 0) {
-        const r2 = ring(4.5 + 0.265 * k, 0.285 + 0.02 * u, -0.03 * u);
+        const r2 = ring(this.flat ? 4.5 + 0.265 * k : 4.12 + 0.375 * k, 0.285 + 0.02 * u, -0.03 * u);
         to = to.map((v, j) => mix(v, r2[j], p.curl));
       }
       this.put(to, goal, 3 * k);
@@ -391,9 +525,11 @@ export class Fox {
         data[b + 4 * k + 2] = uz * ll;
       }
     };
-    put(this.points, 11, trunk, 0);
+    const { bow, curl } = this.pose;
+    put(this.points, 11, this.flat ? trunk : between(trunk, near, curl), 0);
     put(this.brush, 9, tail, 1);
-    this.legs.forEach((leg, i) => put(leg, 8, i < 2 ? fore : hind, 2 + i));
+    const arm = this.flat ? fore : between(fore, lain, max(bow, curl));
+    this.legs.forEach((leg, i) => put(leg, 8, i < 2 ? arm : hind, 2 + i));
   }
   get tip() {
     return this.brush.subarray(24, 27);

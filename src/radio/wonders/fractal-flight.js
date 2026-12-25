@@ -13,7 +13,7 @@ const rooms = [
   // Over an abyss, along a spine.
   [1, 1.15, 0.6, 0.3, 0.5, 0.5, 0, 0, 0, 0.8, 1.4, 0.4, -0.5, 0, 0.22],
   // Along a wall of coral, past round doors.
-  [1, 1.3, 0.6, 0.3, 0.5, 0, 0, 0.5, 0, 0.8, 0.8, 0.8, 0, 0, 0.2],
+  [1, 1.3, 0.6, 0.3, 0.5, 0, 0, 0.5, 0, 0.8, 0.8, 0.5, 0, 0, 0.2],
   // Up into hearts within hearts of light.
   [2, 1.35, 0.7, 0.2, 0.5, 0, 0, 0, 0, 0.8, 0.8, 0.5, 0.3, 0, 0.2],
   // Three horns meet round the light.
@@ -23,15 +23,30 @@ const rooms = [
   // Between piers in a hall that winds like a screw.
   [4, 1.15, 0.5, 0.8, 0.5, 0, 0.3, 0, 0, 0.8, 0.8, 0.3, 0, 0, 0.2],
   // Close along hoops as thick as towers.
-  [5, 1.4, 0.6, 1.2, 0.2, 0, 0, 0, 0, 0.8, 0.8, 0.9, -0.3, 0, 0.2],
+  [5, 1.4, 0.6, 1.2, 0.2, 0, 0, 0, 0, 0.8, 0.8, 0.55, -0.3, 0, 0.2],
   // A side aisle, with clover windows into the next.
-  [7, 1.24, 0.8, 0.1, 0, 0, 0.03, 0.9, 0, 0.5, 0.6, 0.6, 0, 0, 0.2],
+  [7, 1.24, 0.8, 0.1, 0, 0, 0.03, 0.9, 0, 0.6, 0.75, 0.35, 0, 0, 0.2],
   // The nave itself, straight ahead through ring after ring.
   [5, 1.15, 1, 0, 0, 0, 0, 0, 0, 0.42, 0.42, 0, 0, 0, 0.22],
   // From the side into a bay as wide as a harbor.
-  [6, 1.2, 0.6, 0.6, 0, 0, 0, 1, 0, 0.5, 0.9, -0.8, 0, 0, 0.2],
+  [6, 1.2, 0.6, 0.6, 0, 0, 0, 0.9, 0, 1.25, 1.1, -0.2, 0, 0, 0.2],
 ];
 const at = Object.fromEntries(names.map((k, i) => [k, i]));
+// From two mirrors to three all of space is folded anew, from fifteen to sixteen hardly
+// anything moves: so the order slides by its ratio, and between one and two, where a single
+// dome fills half the sky, more slowly still.
+const track = (order) => Math.log(order) - 0.5 / order ** 2;
+const orderOf = (x) => {
+  let l = Math.max(0, x);
+  for (let i = 0; i < 6; i++) l -= (l - 0.5 * Math.exp(-2 * l) - x) / (1 + Math.exp(-2 * l));
+  return Math.exp(l);
+};
+for (const room of rooms) room[at.order] = track(room[at.order]);
+// Space folds at an even pace and then is whole: a slide that only ever comes closer would
+// leave every rose with a crooked arm. The order takes the longer the further it has to go,
+// or whole domes would dissolve within a blink. The camera just drifts towards the next room.
+const even = 0.28, // how far the order slides in a second, at most
+  camera = names.map((k) => ['x', 'y', 'wide', 'high', 'yaw', 'pitch', 'tilt'].includes(k));
 export class Flight {
   constructor(rng, design, still) {
     Object.assign(this, { rng, still });
@@ -40,6 +55,8 @@ export class Flight {
     // Three followers, each after the one before: whatever happens, even in the middle of
     // a change, the last one never starts or stops abruptly.
     this.trail = [0, 1, 2].map(() => this.to.slice());
+    this.goal = this.to.slice();
+    this.pace = this.to.map(() => 0);
     this.lag = this.age = 1;
     this.rest = 6 + 3 * rng();
     this.along = 4 * rng();
@@ -67,6 +84,10 @@ export class Flight {
     this.to = this.draw().map((v, i) =>
       i === at.out || i === at.side ? v - 2 * Math.round((v - now[i]) / 2) : v,
     );
+    this.pace = this.to.map((v, i) => {
+      const way = Math.abs(v - this.goal[i]);
+      return ((way / (i === at.order ? Math.max(5, 2 + way / even) : 7.5)) * 1.7) / lag;
+    });
     this.lag = lag;
     this.age = 0;
     this.rest = 16 + 5 * this.rng();
@@ -98,9 +119,13 @@ export class Flight {
     if (this.front > -9) this.front -= dt * (4.2 + 0.25 * this.front) * (still ? 0.6 : 1);
     this.age += dt;
     if (this.age > this.rest && foresight.until > 7) this.move(still ? 3 : 1.9);
+    this.goal.forEach((v, k) => {
+      const way = this.to[k] - v;
+      this.goal[k] = camera[k] ? this.to[k] : v + Math.sign(way) * Math.min(Math.abs(way), dt * this.pace[k]);
+    });
     this.trail.forEach((v, i) => {
-      const goal = i ? this.trail[i - 1] : this.to;
-      goal.forEach((x, k) => (v[k] += (x - v[k]) * -Math.expm1(-dt / this.lag)));
+      const goal = i ? this.trail[i - 1] : this.goal;
+      goal.forEach((x, k) => (v[k] += (x - v[k]) * -Math.expm1(-dt / (camera[k] ? 1.1 * this.lag : 0.5))));
     });
     this.clock += dt * pace;
     const speed =
@@ -127,7 +152,7 @@ export class Flight {
       y = get('y');
     return {
       shape: [
-        get('order'),
+        orderOf(get('order')),
         get('tight') + 0.04 * bass + 0.05 * g + 0.02 * Math.sin(0.23 * clock),
         get('scale'),
         get('between') + 0.06 * Math.sin(0.19 * clock),

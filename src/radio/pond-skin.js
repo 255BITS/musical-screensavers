@@ -31,23 +31,29 @@ float longOf(int k){return k==0?girths.x:girths.y;}
 float growOf(int k){return k==0?girths.z:girths.w;}
 `;
 
+const fireGLSL = /* glsl */ `
+uniform vec4 ember;
+// The fire of a great leap runs down them. ember: age, strength, when it lands.
+float fireAt(float s){float a=ember.x-.28*s;return ember.y*smoothstep(0.,.7,a)*(1.-smoothstep(ember.z-.5,ember.z+.7,a));}
+`;
+
 const paintGLSL = /* glsl */ `
 ${normals}
 ${placeGLSL}
 uniform vec4 girths;
-// The colors of the two: snow with vermilion, ink with embers. On the sign
+${fireGLSL}// The colors of the two: snow with vermilion, ink with embers. On the sign
 // the patches draw back and leave one spot, and that is in the other's color.
 vec3 coat(float kind,vec2 skin,float side,float spot,float g,out float gold){
   float patches=fbm(skin*vec2(.62,.95)+salt+kind*17.);
   float rough=.05*(noise(skin*9.)-.5);
-  float bare=.95*mark.y;
+  float bare=.42*mark.y;
   float red=smoothstep(.0,.035,patches+rough-.5-.5*bare-.06*side*side);
   float second=smoothstep(.0,.03,fbm(skin*vec2(.85,1.2)+31.+salt)+rough-.6-.5*bare);
-  vec3 fire=mix(vec3(1.,.11,.012),vec3(1.,.3,.025),noise(skin*1.7));
-  vec3 snow=vec3(.8,.755,.67),ink=vec3(.007,.008,.014);
+  vec3 fire=mix(vec3(.5,.016,.006),vec3(.86,.12,.012),noise(skin*1.7));
+  vec3 snow=vec3(.72,.7,.66)*(.78+.34*noise(skin*2.6+5.)),ink=vec3(.006,.007,.011);
   vec3 c=kind<.5?mix(snow,fire,red):mix(mix(ink,fire,red),snow,second*(1.-red));
   c=kind<.5?mix(c,ink,second*(1.-red)*.9):c;
-  vec3 crown=kind<.5?mix(vec3(1.,.09,.012),ink,smoothstep(.1,.8,mark.y)):vec3(1.,.95,.86);
+  vec3 crown=kind<.5?mix(vec3(.62,.012,.006),ink,smoothstep(.1,.8,mark.y)):vec3(.74,.71,.64);
   c=mix(c,crown,spot);
   gold=(kind<.5?.45:.9)+red*.2;
   return c;
@@ -93,8 +99,8 @@ export function koiAndDragon(w) {
       float soft=${high ? '.22+.05*lift' : '.24'};
       p=b.at+b.side*u*(b.wide*(1.+.25*sin(3.*s))+soft);
       p.xy+=vec2(.3,-.36)*${high ? '(.25+lift)' : '1.1'};
-      p.z=surf(p.y)${high ? '+.02' : '-.02'};
-      alpha=${high ? '.62*smoothstep(.05,.7,lift)*step(.9,abs(p.y-LIP))' : '.6*smoothstep(.1,-.1,lift)*(1.-.6*mark.y)'};
+      p.z=surf(p.y)${high ? '+.02' : '-1.3'};
+      alpha=${high ? '.62*smoothstep(.05,.7,lift)*smoothstep(2.2,4.4,abs(p.y-LIP-.3))*smoothstep(3.6,2.4,lift)' : '.6*smoothstep(.1,-.1,lift)*smoothstep(-1.4,-.9,lift)*(1.-.3*mark.y)'};
       paint=vec3(b.wide/(b.wide+soft),0.,0.);
     `,
       {
@@ -116,16 +122,17 @@ export function koiAndDragon(w) {
     /* glsl */ `
     float s=st.x*st.x*.35+st.x*.65,a=(st.y-.5)*tau;
     Bone b=boneAt(idx,s);
-    float tall=mix(.92,.36,mark.y);
+    float tall=mix(.92,.86,mark.y);
     p=b.at+b.wide*(sin(a)*b.side+tall*cos(a)*b.up);
     nor=tall*sin(a)*b.side+cos(a)*b.up;
+    aft=-b.way;
     paint=vec3(sin(a),float(idx),b.grow);
     st.x=s;
   `,
     {
-      code: 'varying vec3 nor;' + bones,
+      code: 'varying vec3 nor,aft;' + bones,
       order: 1,
-      fragmentCode: 'varying vec3 nor;' + paintGLSL + scaleGLSL,
+      fragmentCode: 'varying vec3 nor,aft;' + paintGLSL + scaleGLSL,
       fragment: /* glsl */ `
       float kind=floor(paint.y+.5),side=paint.x,g=paint.z,s=st.x;
       float lengthOf=kind<.5?girths.x:girths.y;
@@ -140,38 +147,62 @@ export function koiAndDragon(w) {
       float fleck=hash21(cell.yz+kind*31.);
       float head=1.-smoothstep(.16,.24,s);
       float scaled=1.-head*(1.-g);
-      float girth=mix(.5,1.07,mark.y);
-      float far=length(vec2((s-.179)*lengthOf,side*girth));
-      float dot_=mix(.25,.33,mark.y);
-      float spot=smoothstep(.03,-.03,far-dot_-.03*(noise(vec2(s*60.,side*9.))-.5)*(1.-mark.y))*(1.-g);
+      float far=length(vec2((s-.179)*lengthOf,side*mix(.5,.74,mark.y)));
+      // A blaze of odd scales with a torn edge, never a disc.
+      float spot=0.;
+      if(far<.6&&g<1.){
+        float torn=.3*(fbm(vec2(along*2.6,side*2.1)+kind*7.+salt)-.5)+.09*(noise(vec2(along*9.,round_*6.))-.5);
+        spot=smoothstep(.03,-.03,far-mix(.25,.33,mark.y)-torn)*(1.-g);
+      }
       float gold;
       vec3 base=coat(kind,vec2(along*1.35,round_*1.25),side,spot,g,gold);
       vec3 sun=lamp(hour)*mix(1.,1.24,max(g,.6*mark.y));
+      // Every scale lies tilted on the next, and the skull is bone under skin.
+      float skull=head*(1.-g);
+      n+=aft*.62*(cell.x-.55)*fine*scaled;
+      if(skull>0.)n+=skull*(aft*.4*(fbm(vec2(along*5.,round_*4.))-.5)+.28*(noise(vec2(along*13.,round_*9.))-.5));
+      n=normalize(n);
       float key=sat(dot(n,normalize(above)));
       float wrap=sat((dot(n,normalize(above))+.35)/1.35);
       // Each scale catches the light on its free edge.
       float relief=(.76+.42*cell.x)*mix(1.,.86+.28*fleck,fine);
-      vec3 c=base*(sun*(.16+.86*wrap)+airy(hour))*mix(1.,relief,scaled*(1.-spot));
-      vec3 metal=mix(vec3(1.,.78,.5),vec3(1.,.6,.16),max(g,kind));
+      vec3 c=base*(sun*(.07+.98*wrap*wrap)+airy(hour))*mix(1.,relief,scaled);
+      vec3 metal=mix(vec3(.8,.78,.72),vec3(1.,.52,.14),max(g,kind));
       float run=bell(4.*(fract(.12*along-.4*swift)-.5));
-      float glint=lip*scaled*(1.-spot);
+      float glint=lip*scaled*(1.-.6*spot);
       c+=metal*sun*glint*(kind<.5?.14:.13)*(.35+.9*key)*(1.+lightLevel.x+.9*glintHit.z);
       c=mix(c,c+metal*sun*(.55*lip+.12*sq(cell.x))*(.25+key),g*gold);
       c+=metal*glint*run*(.12+.75*g)*(.5+lightLevel.x+punch.x);
+      // In a great leap the gold that is hidden in them shows, scale by scale.
+      float fire=fireAt(s);
+      if(fire>0.){
+        fire*=smoothstep(.1,.5,fire*1.3-.55*fleck);
+        // The scales go dark, and between them it burns.
+        c*=mix(vec3(1.),vec3(.42,.3,.26),fire*(1.-.6*skull));
+        float heat=.55+.45*noise(vec2(along*2.6-3.*clock,round_*3.));
+        c+=fire*heat*(vec3(1.,.3,.035)*(.95*lip+.16*(1.-cell.x))*scaled+vec3(.9,.2,.02)*.55*pow(1.-sat(dot(n,v)),2.));
+      }
       // Pale belly plates of a dragon show at the edge.
       float plates=smoothstep(.8,.92,abs(side))*g;
       c=mix(c,vec3(.95,.72,.36)*(.5+.5*sin(along*26.))*(sun*.55+.1),.7*plates);
       // Wet: a soft sky and a small hard sun.
       vec3 r=reflect(-v,n);
-      c+=sun*(kind<.5?.07:.025)*smoothstep(.55,.95,r.z)*(1.-.9*spot);
-      c+=sun*pow(sat(dot(n,normalize(v+normalize(above)))),70.)*(.5+.4*lightLevel.z)*(1.-.8*spot);
+      c+=sun*(kind<.5?.07:.025)*smoothstep(.55,.95,r.z);
+      c+=sun*pow(sat(dot(n,normalize(v+normalize(above)))),70.)*(.55+.5*lightLevel.z);
+      c+=sun*pow(sat(dot(n,normalize(v+normalize(above)))),14.)*(kind<.5?.05:.075);
       float edge=pow(1.-sat(dot(n,v)),2.2);
       c+=mix(vec3(.4,.8,.8),vec3(.45,.62,1.),hour)*edge*(kind<.5?.12:.3+.25*g);
       // Gill covers, and the crease of the mouth.
-      float gill=bell((s-.205-.03*side*side)*70.)*smoothstep(.25,.6,abs(side))*(1.-g)*(1.-mark.y);
-      c*=1.-.45*gill;
-      // The dark core of the ring between the two halves of the sign.
-      c*=1.-.55*mark.y*smoothstep(.93,1.,abs(side));
+      float gill=bell((s-.205-.03*side*side)*70.)*smoothstep(.25,.6,abs(side))*(1.-g);
+      c*=1.-.7*gill;
+      // Nostrils, the sockets of the eyes, and a seam along the skull.
+      float hollow=bell(length(vec2((s-.034)*62.,(abs(side)-.42)*7.)))+.8*bell(length(vec2((s-.092)*30.,(abs(side)-.93)*6.)));
+      hollow+=.35*bell(side*16.+.6*sin(along*7.))*smoothstep(.03,.06,s);
+      c*=1.-.85*sat(hollow)*skull;
+      // Where the back comes out of the water a thin bright line lies round it.
+      float dry=at.z-surf(at.y);
+      if(abs(dry)<.1)dry+=.05*(noise(vec2(along*5.,2.2*clock))-.5);
+      if(abs(dry)<.1)c+=sun*vec3(.11,.15,.17)*bell(dry*44.)*(1.-g)*smoothstep(.35,.7,noise(vec2(along*2.3-.7*clock,side*2.)));
       c=sunk(c,at,hour);
       gl_FragColor=vec4(c,1.);
     `,
@@ -189,7 +220,7 @@ export function koiAndDragon(w) {
     float L=min(longOf(k),5.2),seat=.5*float(k);
     Bone b;
     float across,rise_=0.,g;
-    float fold=1.-mark.y;
+    float fold=1.-.36*mark.y;
     float stroke=2.6*clock+3.*float(k);
     if(fin==0){
       // Two lobes, open just as the bend reaches the tail.
@@ -199,7 +230,7 @@ export function koiAndDragon(w) {
       float u=2.*y-1.;
       float s=.95+t*(.3-.085*crest+.012*cos(15.*y))*L/longOf(k)*(1.+.7*g);
       b=boneAt(k,s);
-      across=u*(.06+t*(.62+.24*fan+.1*sin(stroke-3.*t))*mix(1.,.72,g))*mix(1.,.03,mark.y);
+      across=u*(.06+t*(.62+.24*fan+.1*sin(stroke-3.*t))*mix(1.,.72,g))*mix(1.,.86,mark.y);
       across+=.1*sin(stroke-5.3*t)*t;
       rise_=.05+.07*sin(9.*u+stroke)*t*t;
     }else if(fin==1){
@@ -224,19 +255,18 @@ export function koiAndDragon(w) {
     p=b.at+b.side*across+b.up*rise_;
     paint=vec3(float(k)+.1*float(fin==1?1:0),g,mark.y);
     alpha=mix(1.,fold,float(fin!=0));
-    alpha*=1.-.9*mark.y;
   `,
     {
       code: bones,
       order: 2,
       material: under,
-      fragmentCode: placeGLSL,
+      fragmentCode: placeGLSL + fireGLSL,
       fragment: /* glsl */ `
       float kind=floor(paint.x+.05),back=step(.05,fract(paint.x)),g=paint.y;
       float line=mix(st.y,st.x,back),x=mix(st.x,st.y,back),hour=scene.x;
       float vein=.5+.5*cos(tau*17.*(line+.03*sin(5.*x)));
-      vec3 c=kind<.5?mix(vec3(1.,.42,.2),vec3(1.,.95,.88),smoothstep(.05,.45,x)):mix(vec3(.07,.05,.07),vec3(.85,.62,.42),smoothstep(.12,.85,x));
-      c=mix(c,mix(vec3(1.,.14,.02),vec3(1.,.72,.16),x),g);
+      vec3 c=kind<.5?mix(vec3(.5,.1,.05),vec3(.66,.68,.7),smoothstep(.05,.45,x)):mix(vec3(.02,.018,.026),vec3(.42,.2,.09),smoothstep(.12,.95,x));
+      c=mix(c,mix(vec3(.6,.03,.008),vec3(1.,.42,.07),x),max(g,.85*fireAt(.6)));
       c*=(.66+.42*vein)*(lamp(hour)*.86+airy(hour))*(1.+.35*lightLevel.z);
       c=sunk(c,at,hour);
       float a=(.78-.4*x+.3*pow(vein,3.))*smoothstep(0.,.05,line)*(1.-smoothstep(.95,1.,line))*smoothstep(1.,.93,x+.03*vein);
@@ -252,8 +282,8 @@ export function koiAndDragon(w) {
     /* glsl */ `
     float side=idx%2==0?-1.:1.;
     Bone b=boneAt(idx/2,.092);
-    float r=.085*(1.-b.grow)*(1.-.35*mark.y);
-    p=b.at+b.side*side*b.wide*.86+b.up*b.wide*mix(.42,.25,mark.y)+r*(position.x*b.way+position.y*b.side+position.z*b.up);
+    float r=.066*(1.-b.grow);
+    p=b.at+b.side*side*b.wide*.86+b.up*b.wide*.36+r*(position.x*b.way+position.y*b.side+position.z*b.up);
     paint=position;
   `,
     {
@@ -263,8 +293,9 @@ export function koiAndDragon(w) {
       material: { side: T.FrontSide },
       fragment: /* glsl */ `
       float r=length(paint.xy);
-      vec3 c=mix(vec3(.003,.005,.008),vec3(1.,.56,.08),bell(9.*(r-.8)));
-      c+=.95*bell(7.*length(paint.xy-vec2(-.21,.31)));
+      // Sunk, black and wet, with a dull bronze edge.
+      vec3 c=mix(vec3(.002,.003,.005),vec3(.16,.075,.018),bell(7.*(r-.86)));
+      c+=.5*bell(11.*length(paint.xy-vec2(-.21,.31)));
       gl_FragColor=vec4(sunk(c*lamp(scene.x),at,scene.x),1.);
     `,
     },
@@ -289,7 +320,7 @@ export function regalia(w) {
     float wave=sin(5.5*u-3.*clock+side+float(idx));
     vec2 long_=vec2(1.0+1.3*sin(1.9*u)-3.1*u*u,.2+1.35*u+.3*u*wave);
     vec2 q=mix(fish,long_,smoothstep(0.,1.,g));
-    q.x+=(st.y-.5)*mix(.03,.085,g)*(1.-.9*u);
+    q.x+=(st.y-.5)*mix(.03,.085,g)*(1.-.68*u);
     p=b.at+b.way*q.x+b.side*side*q.y+vec3(0.,0.,mix(.02,.12+.3*u,g));
     paint=vec3(g,u,mark.y);
   `,
@@ -317,7 +348,7 @@ export function regalia(w) {
     else{
       Bone b;
       vec2 from,dir;
-      float up,layer=0.;
+      float up,layer=0.,limb=1.;
       float r=fract(i*.61803+.2*A.x),sway=sin(3.1*clock+i*1.7-4.*t);
       if(i<34.){
         // Round the back of the head.
@@ -350,7 +381,9 @@ export function regalia(w) {
         float s=leg<2.?.2:.6;
         float hand=mod(leg,2.)*2.-1.;
         b=boneAt(k,s);
-        from=vec2(-.32-.05*mod(i,4.),hand*(b.wide+.42));
+        // They come out of the body with the leg, never before it.
+        limb=smoothstep(.5,1.,b.grow);
+        from=vec2((-.32-.05*mod(i,4.))*limb,hand*mix(b.wide*.55,b.wide+.42,limb));
         float turn_=hand*(.35*(mod(i,4.)-1.))+.2*sway*t;
         dir=vec2(-cos(turn_),sin(turn_));
         long_=.5+.25*r;
@@ -358,7 +391,7 @@ export function regalia(w) {
         up=-.1;
         hue=.1;
       }
-      float g=smoothstep(.35,1.,b.grow)*smoothstep(.2,1.,grown);
+      float g=smoothstep(.35,1.,b.grow)*smoothstep(.2,1.,grown)*limb;
       long_*=g;
       dir=normalize(dir);
       float body=pow(max(0.,sin(pi*min(1.,.12+.88*pow(t,.8)))),.8)*wide_;
@@ -376,10 +409,10 @@ export function regalia(w) {
       fragment: /* glsl */ `
       float y=abs(st.y*2.-1.),t=paint.y;
       float hair=.5+.5*cos(18.*(st.y-.5)+3.*sin(4.*t));
-      vec3 c=mix(vec3(.62,.02,.008),vec3(1.,.2,.02),smoothstep(0.,.5,t+paint.x*.6));
-      c=mix(c,vec3(1.,.72,.2),smoothstep(.45,1.,t+.3*paint.x));
+      vec3 c=mix(vec3(.2,.006,.006),vec3(.72,.06,.01),smoothstep(0.,.6,t+paint.x*.5));
+      c=mix(c,vec3(1.,.46,.1),smoothstep(.6,1.1,t+.3*paint.x));
       c*=(.62+.5*hair)*(lamp(scene.x)*1.1+airy(scene.x))*(1.+.4*lightLevel.x);
-      c+=vec3(1.,.62,.2)*.22*bell((y-.9)*8.);
+      c+=vec3(1.,.5,.16)*.1*bell((y-.9)*8.);
       gl_FragColor=vec4(c,alpha*(1.-smoothstep(.86,1.,y))*smoothstep(0.,.06,t)*(1.-smoothstep(.9,1.,t)));
     `,
     },
@@ -465,7 +498,7 @@ export function small(w) {
     vec2 q=turn(a.w)*vec2(x,across+bend);
     return a.xyz+vec3(q,up);
   }
-  float slim(float s){return (sqrt(sat(s/.14))*(1.-.86*smoothstep(.3,.8,s)))*mix(.105,.088,scene.w);}
+  float slim(float s){return (sqrt(sat(s/.14))*(1.-.9*smoothstep(.22,.8,s)))*mix(.078,.07,scene.w);}
   `;
   for (const shadow of [true, false])
     sheet(
@@ -480,7 +513,7 @@ export function small(w) {
         shadow
           ? `p=minnow(idx,st.x,(st.y-.5)*(2.*wide+.16),0.);
              float lift=p.z-surf(p.y);
-             p.xy+=vec2(.2,-.24)*(1.+max(0.,lift));p.z=surf(p.y)-.02;alpha=.5;`
+             p.xy+=vec2(.2,-.24)*(1.+max(0.,lift));p.z=surf(p.y)-1.3;alpha=.26;`
           : 'p=minnow(idx,s,wide*sin(a),wide*.9*cos(a));'
       }
       float hue=fract(float(idx)*.618+.13*salt);
@@ -499,10 +532,12 @@ export function small(w) {
         n.z=abs(n.z);
         float hour=hourAt(at.xy),key=sat((dot(n,normalize(above))+.3)/1.3);
         float patches=noise(vec2(st.x*7.+paint.x*50.,paint.y*1.4));
-        vec3 gold=vec3(1.,.5,.05),c;
-        c=paint.x<.4?mix(gold,vec3(1.,.72,.2),patches):paint.x<.72?mix(vec3(1.,.93,.85),vec3(1.,.16,.02),smoothstep(.5,.56,patches)):mix(vec3(1.,.2,.02),vec3(1.,.42,.06),patches);
-        c=mix(c,vec3(1.,.66,.16),.8*paint.z);
-        c*=lamp(hour)*(.2+1.05*key)+airy(hour)+.25*paint.z;
+        vec3 c;
+        // Tarnished silver, old copper and blood.
+        c=paint.x<.4?mix(vec3(.2,.23,.25),vec3(.5,.52,.5),patches):paint.x<.72?mix(vec3(.5,.48,.44),vec3(.55,.03,.01),smoothstep(.5,.56,patches)):mix(vec3(.32,.05,.012),vec3(.72,.2,.04),patches);
+        c*=.55+.6*smoothstep(1.,.2,abs(paint.y));
+        c=mix(c,vec3(.8,.34,.08)*(.6+.7*patches),.6*paint.z);
+        c*=lamp(hour)*(.16+1.1*key)+airy(hour)+.22*paint.z;
         c+=lamp(hour)*pow(sat(dot(n,normalize(vec3(-.3,.35,1.)))),60.)*.5;
         c=mix(c,vec3(.01),.9*bell(26.*(st.x-.11))*smoothstep(.55,.75,abs(paint.y)));
         c=mix(c,sunk(c,at,hour),1.-.8*paint.z);
@@ -532,7 +567,7 @@ export function small(w) {
       fragmentCode: placeGLSL,
       fragment: /* glsl */ `
       float hour=hourAt(at.xy);
-      vec3 c=mix(vec3(1.,.5,.12),vec3(1.,.88,.7),paint.y)*(lamp(hour)*.85+airy(hour));
+      vec3 c=mix(vec3(.4,.14,.04),vec3(.5,.5,.48),paint.y)*(lamp(hour)*.85+airy(hour));
       c*=.7+.4*cos(26.*st.y);
       c=mix(c,sunk(c,at,hour),1.-.8*paint.z);
       gl_FragColor=vec4(c,(.85-.5*paint.y)*smoothstep(0.,.1,st.y)*smoothstep(1.,.9,st.y));

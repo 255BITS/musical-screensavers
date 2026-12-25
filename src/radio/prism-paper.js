@@ -5,7 +5,8 @@ const { sin, cos, max } = Math;
 const hues = ['#ff3a30', '#ff8a1c', '#ffd21f', '#35cc55', '#2fc3ea', '#4468ff', '#b04cff'];
 const white = '#f4f1ea';
 
-// The same play on paper: one ray, one white bird, seven birds, and white again.
+// The same play on paper: one ray, one white raven, seven black ones with a color
+// each in their wings, and white again.
 export function prism({ c, w, h, clock, m, meter, design, punch, cache, rect, spot, gradient, colors }) {
   if (!cache.play) {
     cache.air = { beats: 0 };
@@ -118,14 +119,14 @@ export function prism({ c, w, h, clock, m, meter, design, punch, cache, rect, sp
       const [x, y] = way(s),
         [x2, y2] = way(s + 0.1);
       const pale = s < 9.4 || s > 9 + 2.3 * R;
-      dove(
+      raven(
         c,
         X(x),
         Y(y + jig),
         0.46 * k,
         Y(y2) - Y(y),
         X(x2) - X(x),
-        9 * clock + i,
+        6 * clock - 0.08 * i,
         0,
         pale ? white : hues[row],
       );
@@ -136,57 +137,73 @@ export function prism({ c, w, h, clock, m, meter, design, punch, cache, rect, sp
     if (seat[4] < 0.01) continue;
     play.at(i, t + 0.05, now);
     const sits = seat[5],
-      last = i === 7 && t > split + 1,
-      near = i < 7 && t > play.lift + 6.5;
+      last = i === 7 && t > split + 1;
     const hop = i < 7 ? max(0, sin(Math.PI * clamp(play.hopped[i] / 0.34))) * sits : 0;
     let dx = now[0] - seat[0],
       dy = seat[1] - now[1];
     if (sits > 0.5) [dx, dy] = [play.look[i] ? -1 : 1, -0.4];
-    else if (last || near) [dx, dy] = [-1, 0];
-    const beat = last || near ? play.flap[7] : play.flap[i] + play.phase[i];
+    else if (last) [dx, dy] = [-1, 0];
+    const beat = 0.5 * (play.flap[i] + play.phase[i]);
     const ink = i === 7 || seat[3] > 0.6 ? white : hues[i];
-    dove(c, X(seat[0]), Y(seat[1] + 0.17 * hop), 0.95 * seat[4] * k, dy, dx, beat, sits * (1 - hop), ink);
+    c.globalAlpha = play.grown(i, t);
+    raven(c, X(seat[0]), Y(seat[1] + 0.17 * hop), 0.95 * seat[4] * k, dy, dx, beat, sits * (1 - hop), ink);
   }
 }
 
-// Seen from the side, looking to the right: a body, a fan of a tail, two wings.
-function dove(c, x, y, size, dy, dx, beat, fold, color) {
+// Seen from the side, looking to the right: a heavy bill, a wedge of a tail, two
+// wings with their fingers. Black, but for the light in its feathers.
+function raven(c, x, y, size, dy, dx, beat, fold, color) {
   c.save();
   c.translate(x, y);
-  const side = dx < 0 ? -1 : 1;
+  const side = dx < 0 ? -1 : 1,
+    there = c.globalAlpha,
+    pale = color === white,
+    dark = pale ? '#77767c' : '#0b0b12';
   c.scale(side * size, size);
   c.rotate(Math.atan2(dy, Math.abs(dx) + 1e-6));
+  c.lineWidth = 0.014;
+  c.strokeStyle = color;
   const wing = (far) => {
-    const a = (0.15 + 0.85 * sin(beat - far * 0.3)) * (1 - fold),
-      tip = -0.72 * a;
+    const a = (0.1 + 0.8 * sin(beat - far * 0.3)) * (1 - fold),
+      tip = -0.74 * a,
+      back = -0.16 - 0.5 * fold - 0.1 * far;
     c.beginPath();
     c.moveTo(0.17, -0.05);
-    c.quadraticCurveTo(0.16 + 0.05 * a, tip * 0.6, -0.1 - 0.42 * fold - 0.1 * far, tip - 0.02);
-    c.quadraticCurveTo(-0.28 - 0.1 * fold, tip * 0.45 + 0.04, -0.2, 0.02);
+    c.quadraticCurveTo(0.18 + 0.05 * a, tip * 0.6, back + 0.08, tip - 0.02);
+    for (let i = 1; i < 5; i++) {
+      c.lineTo(back - 0.05 * i, tip * (1 - 0.15 * i) + 0.02);
+      c.lineTo(back + 0.07 - 0.04 * i, tip * (0.9 - 0.15 * i) + 0.02);
+    }
+    c.lineTo(-0.2, 0.03);
     c.closePath();
+    const light = c.createLinearGradient(0.1, 0, back, tip - 0.05);
+    light.addColorStop(0, dark);
+    light.addColorStop(1, color);
+    c.fillStyle = light;
     c.fill();
   };
-  c.fillStyle = color;
-  c.globalAlpha = 0.65;
+  c.globalAlpha = 0.6 * there;
   if (fold < 0.6) wing(1);
-  c.globalAlpha = 1;
+  c.globalAlpha = there;
+  c.fillStyle = dark;
   c.beginPath();
-  c.moveTo(0.55, -0.03);
-  c.quadraticCurveTo(0.44, -0.16, 0.32, -0.09);
+  c.moveTo(0.59, 0.0);
+  c.quadraticCurveTo(0.57, -0.08, 0.46, -0.09);
+  c.quadraticCurveTo(0.4, -0.15, 0.3, -0.1);
   c.quadraticCurveTo(0.05, -0.13, -0.3, -0.02);
-  c.lineTo(-0.68, 0.0);
-  c.lineTo(-0.66, 0.1);
-  c.lineTo(-0.3, 0.04);
-  c.quadraticCurveTo(0.1, 0.22, 0.38, 0.03);
+  c.lineTo(-0.72, 0.01);
+  c.lineTo(-0.66, 0.09);
+  c.lineTo(-0.3, 0.05);
+  c.quadraticCurveTo(0.1, 0.2, 0.4, 0.01);
   c.closePath();
   c.fill();
-  c.strokeStyle = '#05050e80';
-  c.lineWidth = 0.012;
-  wing(0);
+  c.globalAlpha = 0.6 * there;
   c.stroke();
-  c.fillStyle = '#05050e';
+  c.globalAlpha = there;
+  wing(0);
+  c.fillStyle = pale ? '#05050e' : color;
   c.beginPath();
-  c.arc(0.43, -0.07, 0.014, 0, TAU);
+  c.arc(0.43, -0.075, 0.013, 0, TAU);
   c.fill();
   c.restore();
 }

@@ -3,7 +3,7 @@ import { uniform } from '../world.js';
 import { clamp, mix, smooth, TAU } from '../random.js';
 import { omens } from './dream.js';
 import { cast, facts, great, guests, high, lamp, moon, pairs, wide } from './moonbell-cast.js';
-import { stepping } from './moonbell-steps.js';
+import { danced, lowered, turned } from './moonbell-steps.js';
 import { Floor } from './moonbell-room.js';
 
 // The evening, act by act and the least seconds each takes. A beat ends it.
@@ -26,10 +26,10 @@ const views = {
   jelly: [0.25, -0.4, 3.3, 0, 0.72, 0],
   lady: [-0.2, 0.17, 3.6, 0, 0.88, 0],
   suitor: [0.1, 0.12, 3.8, 0.1, 0.93, 0],
-  waltz: [0.35, 0.2, 3.9, 0, 0.96, 0],
+  waltz: [0.35, 0.2, 4.1, 0, 1.03, 0],
   close: [0.9, 0.3, 4.6, 0, 1, 0],
-  ball: [0.6, 0.2, 10.2, 0, 2.1, 0],
-  above: [0.8, 1.49, 19, 0, 0, 0],
+  ball: [0.6, 0.27, 10.6, 0, 1.9, 0],
+  above: [0.8, 1.2, 20.3, 0, 0.4, 0],
 };
 const { sin, cos, hypot, exp, log, PI, floor, max, min } = Math;
 const ease = (x) => smooth(0, 1, x);
@@ -87,7 +87,7 @@ export class Tale {
     Object.assign(w.uniforms, {
       ball: uniform(this.chart),
       hall: uniform([new T.Vector4(0, 0, 0, 1), new T.Vector4()]),
-      acts: uniform(new T.Vector4()), // how far we are outside, how bright its rings on the floor are, -, whether the great one has rings of its own
+      acts: uniform(new T.Vector4()), // how far we are outside, how bright its rings on the floor are, how far we look down from above, whether the great one has rings of its own
       glow: uniform(new T.Vector4(0, 5, 0, 0)), // the lamp
       lunar: uniform(new T.Vector4(0, 1, 0, 0)), // which way the moon is, how bright
       diver: uniform(new T.Vector3()),
@@ -120,6 +120,8 @@ export class Tale {
       spin: 1,
       k: 0, // how far it has come from the open sea to the floor
       called: false,
+      shown: 1,
+      melting: false, // on the way to the floor unseen
       two: this.strangers(i, rng),
     }));
     this.floor = new Floor(models, seed, this.pairs);
@@ -201,7 +203,7 @@ export class Tale {
     this.dance(dt);
     this.house(dt);
     this.look(dt);
-    this.now[this.extra + 20] = smooth(3, 6, since);
+    this.now[this.extra + 20] = smooth(2.6, 7.4, since);
     this.now[this.extra + 22] = this.beat;
     if (!this.beat) this.last[this.extra + 22] = 0;
   }
@@ -224,6 +226,24 @@ export class Tale {
         for (const i of waiting.slice(0, many)) all[i].called = true;
     }
     this.gone = smooth(leave, 20.4, since);
+    // Whoever is still far out in the sea when the four rings are called does not
+    // cross the picture: it goes out there, and comes up as a gown in its place.
+    for (const p of all) {
+      if (!p.i) continue;
+      if (since >= 0 && since < dt * 1.5) p.melting = p.k < 0.2;
+      if (!p.melting) p.shown = min(1, p.shown + 0.7 * dt);
+      else if (p.shown > 0) p.shown = max(0, p.shown - (since > 0.06 * (p.i % 12) ? 1.1 : 0) * dt);
+      else if (since > 1.6 + 0.09 * (p.i % 12)) {
+        p.melting = false;
+        p.called = true;
+        p.k = 0.6;
+        for (const one of p.two) {
+          one.was = null;
+          one.drag.fill(0);
+          one.drift.fill(0);
+        }
+      }
+    }
     if (leaving)
       for (const p of all) {
         p.called = false;
@@ -248,7 +268,7 @@ export class Tale {
     for (const p of all) {
       // The guests take their time: some of them come in right past the lens.
       const pace = p.i ? 0.23 : name === 'lady' && age < 0.3 ? 0.2 : 0.4;
-      if (p.i || since >= 0) p.k = clamp(p.k + (p.called ? 1 : 0) * dt * pace * hurry);
+      if (p.i || since >= 0) p.k = clamp(p.k + (p.called && !p.melting ? 1 : 0) * dt * pace * hurry);
       else p.k = clamp(p.k + (p.called ? dt * 0.36 : 0));
     }
     // The gentleman of the first pair is late.
@@ -285,7 +305,7 @@ export class Tale {
       p.spin += (0.95 - p.spin) * -Math.expm1(-dt * 2.2);
       const way = (i % 2 ? -1 : 1) * this.turning;
       const joined = i ? 1 : ease(p.joined);
-      p.angle += dt * way * p.spin * (still ? 0.5 : 1.15) * joined;
+      p.angle += turned(this.w.gaits, this.pairs, p, dt * way * p.spin * (still ? 0.5 : 1.15) * joined);
       if (!i && !p.joined && since < leave) p.angle = -0.5 * PI;
     }
     this.floor.keepClear(this.pairs);
@@ -302,7 +322,7 @@ export class Tale {
     const { time, name, age, since } = this,
       lead = p.i === 0;
     const over = lead && joined < 1 ? 0 : smooth(0, 0.22, turn) * smooth(1, 0.78, turn);
-    const half = mix(0.26, 0.4, over);
+    const half = mix(0.32, 0.48, over);
     const [ux, uz] = [sin(p.angle), cos(p.angle)];
     const ladies = [0, 1].map((j) => {
       const one = p.two[j],
@@ -375,30 +395,23 @@ export class Tale {
       const [s, c] = [sin(spin), cos(spin)];
       const swing = [c * one.drag[0] - s * one.drag[1], s * one.drag[0] + c * one.drag[1]];
       const lean = 1 - travel;
-      const rot = [tilt[0] * lean, tilt[1] * lean + 0.05 * sin(1.6 * time + p.i) * gown * joined, spin];
+      const rot = [tilt[0] * lean, tilt[1] * lean, spin];
       const n = 2 * p.i + j;
       // As the hall shrinks to the size of a jelly, they swim out of it again
       // to their own places in the sea.
       const loose = since >= 0 ? 1 - swimOut(since - 0.04 * (p.i % 12)) : 1;
-      return { j, one, seat, size, rot, gown, dip, bow, swing, breath, loose, n, k, spin };
+      return { shown: ease(p.shown), j, one, seat, size, rot, gown, dip, bow, swing, breath, loose, n, k, spin };
     });
     const [she, he] = ladies;
     // Once he is on the floor his feet keep it, and the two rise and fall with his steps.
-    if (he.k > 0.97) {
-      const under = (x, z) => {
-        const [px, , pz] = world(he, [x, 0, z]);
-        return [px, pz];
-      };
-      he.steps = stepping((he.one.steps ??= {}), under, dt);
-      for (const g of ladies) g.seat[1] += he.steps.rise * joined;
-    } else he.one.steps = undefined;
+    danced(this.w.gaits, p, she, he, joined, dt);
     // Where their hands meet, in the hall.
     const mid = [0, 1, 2].map((m) => 0.5 * (she.seat[m] + he.seat[m]));
     const out = [uz, -ux];
     const held = [
-      mid[0] + 0.44 * out[0] * (1 - over) + (she.seat[0] - mid[0]) * over,
+      mid[0] + 0.44 * out[0] * (1 - over) + 0.4 * (she.seat[0] - mid[0]) * over,
       mix(1.4 + 0.04 * sin(2 * time), 2.03, over),
-      mid[2] + 0.44 * out[1] * (1 - over) + (she.seat[2] - mid[2]) * over,
+      mid[2] + 0.44 * out[1] * (1 - over) + 0.4 * (she.seat[2] - mid[2]) * over,
     ];
     for (const g of ladies) {
       const { j } = g;
@@ -410,10 +423,14 @@ export class Tale {
         const rest = [-0.4 - 0.14 * g.dip, 0.98 + 0.05 * wing - 0.2 * g.dip, 0.16];
         const ask = lead ? this.reach() : 0;
         const give = [-0.42, 1.24, 0.38];
-        right = rest.map((q, m) => mix(mix(q, this.hand < 0 ? q : give[m], ask), meet[m], meets));
+        // While she turns nobody holds her: an arm across would go through her veil.
+        const wide = [-0.47, 1.5 + 0.08 * wing, 0.12];
+        right = rest.map((q, m) =>
+          mix(mix(q, this.hand < 0 ? q : give[m], ask), mix(meet[m], wide[m], over), meets),
+        );
         const other = [-rest[0], rest[1], rest[2]];
         const gift = other.map((q, m) => mix(q, this.hand > 0 ? q : m ? give[m] : -give[0], ask));
-        const his = local(g, world(he, [-0.19, 1.47, 0.04]));
+        const his = local(g, world(he, [-0.2, 1.56, 0.08]));
         const open = [0.52, 1.36 + 0.1 * wing, 0.1];
         left = gift.map((q, m) => mix(q, mix(his[m], open[m], over), meets));
       } else {
@@ -426,12 +443,12 @@ export class Tale {
         const ask = lead ? this.reach() : 0;
         const give = [0.4, 1.26, 0.42];
         left = left.map((q, m) => mix(q, give[m], ask));
-        const waist = local(g, world(she, [0.05, 1.16, -0.12]));
+        const waist = local(g, world(she, [0.17, 1.2, -0.1]));
         const open = [-0.5, 1.26, 0.06];
         right = right.map((q, m) => mix(q, mix(waist[m], open[m], over), meets));
         left = left.map((q, m) => mix(q, meet[m], meets));
       }
-      this.write(g, right, left);
+      this.write(g, lowered(right, g), lowered(left, g));
     }
   }
   write(g, right, left) {
@@ -440,10 +457,10 @@ export class Tale {
     const sit = 0.36 * dip,
       worn = smooth(0.55, 0.98, k);
     // The hat, on its own way to a head that is not there.
-    const [hx, hy] = j ? [0, 1.79] : [0, 1.735];
+    const [hx, hy] = j ? [0, 1.715] : [0, 1.7];
     const y0 = 1 - sit,
       up = hy - sit - y0;
-    const top = world(g, [hx, y0 + up * cos(bow), up * sin(bow) + (j ? 0.02 : -0.02)]);
+    const top = posed(g, [hx, y0 + up * cos(bow), up * sin(bow)]);
     const t = 0.9 * this.time + one.phase;
     const lost = n === 0 ? [-0.95 * this.lean, 1.75, -0.5] : [0, 1, 2].map((m) => seat[m] + one.hat[m]);
     const free = lost.map((q, m) => q + 0.12 * sin(t + 2 * m));
@@ -458,7 +475,7 @@ export class Tale {
     const rows = [
       [...seat, size],
       [...rot, gown],
-      [one.flare * smooth(0.6, 1, gown), one.twist, breath, 1],
+      [one.flare * smooth(0.6, 1, gown), one.twist, breath, g.shown],
       [...at, cap],
       [...lean, one.tint],
       [...right, bow],
@@ -470,9 +487,9 @@ export class Tale {
   }
   // His two feet, in his own frame.
   feet(g) {
-    return g.steps.feet.flatMap(([x, z]) => {
+    return g.steps.feet.flatMap(([x, z], i) => {
       const [a, , c] = local(g, [x, 0, z]);
-      return [a, c];
+      return [mix(i ? 0.085 : -0.085, a, g.steps.set), c * g.steps.set];
     });
   }
   // The first jelly, and at the end of the rare event the great one.
@@ -505,11 +522,11 @@ export class Tale {
     // It is always there, but the lights go on when the ball begins. From above
     // the glass is too thin to see, until its rim lights up.
     const goal = rare
-      ? mix(0.12, 1, smooth(3.6, 5.6, since))
+      ? mix(0.12, 1, smooth(3, 7.4, since))
       : act < 3
         ? 0
         : name === 'above'
-          ? 0.1
+          ? 0.7
           : name === 'waltz' || name === 'close'
             ? 0.4
             : 0.62;
@@ -519,7 +536,7 @@ export class Tale {
     if (!wanted) this.down = 0;
     else {
       if (!this.down) this.room = goal;
-      this.down = min(1, this.down + dt / 3.2);
+      this.down = min(1, this.down + dt / (rare ? 1.7 : 3.2)); // in the rare event they come down on it at once
     }
     this.front = 1.25 * ease(clamp(1.15 * this.down - 0.08)) * (rare ? 1 - smooth(18.6, 22, since) : 1);
     const drop = rare ? 0 : 22 * (1 - ease(this.down)) * (wanted ? 1 : 0);
@@ -543,7 +560,8 @@ export class Tale {
     const lowered = [at[0], at[1] + drop, at[2]];
     now.set(rare ? [...at, size, ...tilt, this.lit] : [...lowered, 1, 0, 0, 0, this.lit], extra);
     this.hall = { at, size: rare ? size : 1 };
-    now.set([this.front, drop], extra + 23);
+    this.over = (this.over ?? 0) + (+(name === 'above') - (this.over ?? 0)) * -Math.expm1(-dt * 1.6);
+    now.set([this.front, drop, ease(this.over)], extra + 23);
     const put = (n, rows) => rows.forEach((row, f) => now.set(row, 4 * (f * cast + n)));
     const none = [0, 0, 0, 0];
     const seat = (x, y, z, s) => [x, y - 0.8 * s, z, s];
@@ -559,9 +577,8 @@ export class Tale {
       none,
       [0, 0, 0, 1],
     ]);
-    const lamps = this.room * (name === 'above' ? 4 : 1);
-    const lampOn = clamp(
-      rare ? +(since < 22) : act < 3 ? 0 : Math.max(clamp(1.7 * this.room), Math.min(1, lamps)),
+        const lampOn = clamp(
+      rare ? +(since < 22) : act < 3 ? 0 : clamp(1.7 * this.room),
     );
     // When it is over the golden one swims out of the hall and away.
     const off = rare ? swimOut(since) : 0;
@@ -569,9 +586,9 @@ export class Tale {
     put(lamp, [
       seat(40 * off * this.side, lampHigh + drop + 9 * off + 0.12 * sin(0.6 * time), -6 * off, 1.15),
       [0, 0, 0.1 * time, 0],
-      [0, 0, 1.3 * time, this.lampOn * (name === 'above' ? 0.6 : 1)],
+      [0, 0, 1.3 * time, this.lampOn],
       none,
-      none,
+      [0, 0, 0, this.lampOn], // its light, also where it does not hang in the way
       none,
       none,
       [0, 0, 0, 1 - off],
@@ -604,7 +621,7 @@ export class Tale {
       v = w.movement.pose;
     let to;
     if (since >= 0) {
-      const top = views.above.slice();
+      const top = [0.8, 1.49, 19, 0, 0, 0];
       const { at, size } = this.hall;
       if (still) top[1] = 0.8;
       top[2] = mix(20.5, 34, smooth(4, 8, since));
@@ -618,7 +635,7 @@ export class Tale {
       // Between the two, a little nearer to her than to the moon.
       const middle = [mix(at[0], 1.05 * this.side, b), mix(mix(0, at[1], a), 2.75, b), at[2]];
       to = to.map((q, i) => mix(i < 3 ? q : middle[i - 3], views.jelly[i], c));
-      const early = smooth(0, 3.4, since);
+      const early = smooth(0, 4.2, since);
       if (since < dt * 1.5) this.from = view.slice();
       to = to.map((q, i) => mix(this.from?.[i] ?? q, q, early));
       to.forEach((q, i) => (view[i] = q));
@@ -631,7 +648,7 @@ export class Tale {
         to[1] += 0.5 * smooth(3.4, 1.4, age);
       }
       if (name === 'waltz' || name === 'close') to[0] += 0.09 * age * this.turning;
-      if (name === 'waltz') to[2] = mix(3.5, 4.4, smooth(0, 6, age));
+      if (name === 'waltz') to[2] = mix(3.75, 4.6, smooth(0, 6, age));
       if (name === 'above' && still) to[1] = 0.75;
       if (name === 'above') to[0] += 0.03 * age;
       this.speeds ??= [0, 0, 0, 0, 0, 0];
@@ -644,7 +661,7 @@ export class Tale {
         view[i] = i === 2 ? exp(next) : next;
       });
     }
-    const calm = view[1] > 1.2 ? 0 : 1;
+    const calm = smooth(1.2, 0.8, view[1]);
     now.set(
       [
         view[0] + (0.1 * sin(0.21 * time) + 0.08 * v[7]) * calm,
@@ -667,7 +684,7 @@ export class Tale {
     u.hall.value[0].fromArray(get(0, 4));
     u.hall.value[1].fromArray(get(4, 4));
     const [home, up, mx, my, mz] = get(8, 5);
-    u.acts.value.set(1 - smooth(0.2, 0.9, u.hall.value[0].w), at(extra + 20), 0, home);
+    u.acts.value.set(1 - smooth(0.2, 0.9, u.hall.value[0].w), at(extra + 20), at(extra + 25), home);
     const [a, e, far, x, y, z] = get(14, 6),
       d = exp(far);
     u.struck.value = at(extra + 22);
@@ -682,7 +699,7 @@ export class Tale {
     u.lunar.value.set(mx - eye[0], my - eye[1], mz - eye[2], 0);
     u.lunar.value.multiplyScalar(1 / hypot(mx - eye[0], my - eye[1], mz - eye[2])).setW(up);
     const [hx, hy, hz, size] = u.hall.value[0].toArray();
-    const lit = table[4 * (2 * cast + lamp) + 3];
+    const lit = table[4 * (4 * cast + lamp) + 3];
     u.glow.value.set(hx, hy + size * (lampHigh - high), hz, lit);
     this.inside = lit > 0.004;
   }
@@ -698,6 +715,15 @@ export class Tale {
 function world({ seat, size, spin }, [x, y, z]) {
   const [s, c] = [sin(spin), cos(spin)];
   return [seat[0] + size * (c * x + s * z), seat[1] + size * y, seat[2] + size * (c * z - s * x)];
+}
+// The same for what leans with the body.
+function posed({ seat, size, rot }, [x, y, z]) {
+  const [[sp, cp], [sr, cr], [s, c]] = rot.map((a) => [sin(a), cos(a)]);
+  y -= 0.8;
+  [x, z] = [c * x + s * z, c * z - s * x];
+  [y, z] = [cp * y - sp * z, sp * y + cp * z];
+  [x, y] = [cr * x - sr * y, sr * x + cr * y];
+  return [seat[0] + size * x, seat[1] + size * (y + 0.8), seat[2] + size * z];
 }
 function local({ seat, size, spin }, [x, y, z]) {
   const [s, c] = [sin(spin), cos(spin)];

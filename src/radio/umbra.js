@@ -3,9 +3,11 @@ import { studio, stageGLSL } from './stage.js';
 import { omens } from './dream.js';
 import { uniform, color, shader, noCull } from '../world.js';
 import { mix, wrap } from '../random.js';
-import { shadowPlay } from './umbra-play.js';
+import { shadowPlay, WINGED } from './umbra-play.js';
+import { CORNER } from './umbra-tales.js';
 import { BEATS_GLSL, beatRows } from './fliers-gl.js';
 import { HIGH } from './umbra-shards.js';
+import { rideGLSL } from './umbra-ride.js';
 import { FAR, optics, lighting, room, haze, dust } from './umbra-room.js';
 import { card } from './umbra-words.js';
 
@@ -42,6 +44,8 @@ export function umbra(models, seed) {
     shadowB: uniform(null),
     card: uniform(null),
     split: uniform(0),
+    riding: uniform(0),
+    loosened: uniform(0),
   });
 
   const heap = shardGeometry(w, play);
@@ -68,6 +72,8 @@ export function umbra(models, seed) {
     u.wide.value = play.wide;
     u.broad.value = play.broad;
     u.split.value = play.split;
+    u.riding.value = play.riding;
+    u.loosened.value = play.loosened;
     u.turned.value.set(Math.cos(play.angle), Math.sin(play.angle));
     const { punch, reverb } = w.movement.response;
     u.power.value.setScalar(0.97 + 0.1 * reverb[0] + 0.07 * punch[0]);
@@ -119,6 +125,8 @@ function shardGeometry(w, play) {
   g.setAttribute('wing', new T.Float32BufferAttribute(wing, 3));
   g.setAttribute('place', play.place);
   g.setAttribute('reach', play.reach);
+  g.setAttribute('role', play.role);
+  g.setAttribute('skin', play.skin);
   const make = [],
     tilt = [];
   for (const { style, rank } of play.shards) {
@@ -139,37 +147,69 @@ function shardGeometry(w, play) {
 
 const hanging = /* glsl */ `
 ${BEATS_GLSL}
+${rideGLSL}
 uniform vec2 turned;
 attribute vec3 wing;
 attribute vec4 place,reach,make,tilt;
+attribute vec4 role,skin;
+// How much a piece is a scale of a figure in the round, and of its eyes.
+// And whether it is the skin of a wing.
+flat varying vec3 scaled;
+varying vec3 rounded;
+float winged,thorny;
+uniform float riding;
 // Where on a shard, seen as a bird: the body stays dark while the wings fold into stone.
 varying vec2 core;
+// Its place on the path of the beast, how far it has settled there, and which wall.
+varying vec4 sheet;
+float grown(){return role.w>1.5?role.w-2.:role.w;}
 vec3 homeward(vec3 p){return vec3(p.x*turned.x-p.z*turned.y,p.y,p.x*turned.y+p.z*turned.x);}
 vec3 outward(vec3 p){return vec3(p.x*turned.x+p.z*turned.y,p.y,p.z*turned.x-p.x*turned.y);}
 vec3 rolled(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 vec3 hung(){
   core=wing.xz;
-  vec3 p=rolled(tilt,position);
+  float loose=min(1.,place.w),wound=max(0.,place.w-1.),moving=smoothstep(.05,.45,loose);
+  scaled=vec3(min(skin.w,1.),max(0.,skin.w-1.),step(1.5,role.w)*step(place.w,.5));
+  rounded=normalize(skin.xyz+1e-4);
+  vec3 stone=rolled(tilt,position);
   // The slightest swing keeps the light moving over the facets.
   float a=.2*sin(clock*(.5+.5*make.y)+make.w*40.);
-  p.xz=turn(a)*p.xz;
-  p=outward(p*reach.xyz);
-  float loose=place.w;
-  if(loose>0.){
-    // Smaller where the lamp would make a giant of it.
-    float size=(.055+.05*make.y)*clamp(1.-max(place.x,place.z)/FAR,.24,1.);
+  stone.xz=turn(a)*stone.xz;
+  vec3 p=outward(stone*reach.xyz);
+  // On a figure in the round a piece lies flat along the body, like a scale, each
+  // a little raised at one side.
+  if(scaled.x>0.){
+    vec3 n=normalize(rounded+mix(.2,.07,scaled.z)*(make.xyz-.5)),e=normalize(cross(n,abs(rounded.y)<.8?vec3(0.,1.,0.):vec3(1.,0.,0.)));
+    // At rest a scale is broad; on the way it is a splinter.
+    vec2 q=turn(reach.w)*(position.xz*mix(reach.xy,mix(vec2(1.9,.36),vec2(1.),wound),moving));
+    float wide_=mix(1.,mix(.085+.03*make.y,.055,wound)*(1.-.5*role.z),moving);
+    p=mix(p,(e*q.x+cross(n,e)*q.y+n*position.y*.2*mix(reach.y,1.,moving))*wide_,smoothstep(.6,1.,scaled.x));
+  }
+  // Thorns stand out all along the strands.
+  thorny=step(fract(make.w*11.),.09)*wound;
+  if(thorny>0.){
+    vec3 n=normalize(rounded+.5*(make.xyz-.5)),e=normalize(cross(n,vec3(.3,1.,.2)));
+    p=mix(p,(e*position.x+cross(n,e)*position.z)*.026+n*(position.y+.6)*.17,thorny);
+  }
+  winged=step(fract(make.w*7.),${WINGED.toFixed(3)});
+  if(loose>0.&&winged>.5){
+    // A raven. Smaller where the lamp would make a giant of it, and none may fill
+    // the view on its way past the audience.
+    float size=(.15+.06*make.y)*clamp(1.-max(place.x,place.z)/FAR,.24,1.)*smoothstep(1.,5.2,distance(place.xyz,vec3(5.4,.8,5.4)));
     vec3 b=wing;
-    // the stroke of a recorded small bird, at about half its pace
-    vec3 beat_=beatOf(0,clock*(2.6+1.2*make.y)+make.w*7.);
+    // the stroke of a recorded small bird, at a third of its pace
+    vec3 beat_=beatOf(0,clock*(1.5+.2*make.y)+make.w*2.6);
     float a_=mix(beat_.x,beat_.y,abs(b.x))*.75;
     b.y+=abs(b.x)*sin(a_)+.12*beat_.z;
     b.x*=cos(a_);
-    b.yz=turn(.35*sin(make.w*31.+clock))*b.yz;
+    b.yz=turn(.3*sin(make.w*5.+.7*clock))*b.yz;
     // +z, its nose, goes to (sin w, cos w)
     b.xz=turn(-reach.w)*b.xz;
-    p=mix(p,b*size,smoothstep(0.,.45,loose));
+    p=mix(p,b*size,moving);
   }
-  return p+place.xyz;
+  p*=grown();
+  sheet=vec4(ridden(role.xy,p),role.z,step(0.,role.x));
+  return p;
 }
 `;
 
@@ -177,6 +217,7 @@ vec3 hung(){
 // fit: a shard ends where the light of either lamp would show too much of it.
 const sawing = /* glsl */ `
 uniform sampler2D card;
+uniform float riding;
 // Ink and stain of a picture.
 vec2 inked(int i,vec2 q){
   vec2 st=vec2(q.x/wide,q.y/HIGH)*.5+.5;
@@ -184,6 +225,14 @@ vec2 inked(int i,vec2 q){
   if(any(greaterThan(abs(st-.5),vec2(.499))))return vec2(beside,0.);
   return textureLod(card,vec2((st.x+float(i))*.5,st.y),0.).rg;
 }
+varying vec4 sheet;
+// The one wall on which a piece of the beast is seen.
+vec2 inkedOf(){
+  int i=sheet.w>.5?0:1;
+  return inked(i,sheet.xy+vec2(i==0?-${CORNER.toFixed(3)}:${CORNER.toFixed(3)},0.));
+}
+// A piece is sawn along the outlines until it is a bird by size, and after it is one.
+float freed(float loose){return smoothstep(.4,.75,loose);}
 `;
 
 // Both pictures, side by side, drawn from the triangles of the pen.
@@ -267,7 +316,23 @@ function casting(w, geometry) {
           varying vec4 at;
           varying float deep;
           void main(){
-            vec3 p=hung(),b=beamAt(${i},p);
+            vec3 p=hung();
+            // A scale of a figure in the round darkens all of the limb it lies on. The
+            // saw takes what is too much.
+            float round_=smoothstep(.6,1.,scaled.x)*(1.-winged*step(1e-3,place.w))*(1.-thorny),moving=smoothstep(.05,.45,place.w);
+            if(round_>0.){
+              vec3 l=normalize(lampAt(${i})-place.xyz),e=normalize(cross(vec3(0.,1.,0.),l));
+              float wide_=mix(max(.05,1.5*sqrt(reach.x*reach.y)),mix(.08+.02*make.y,.06,max(0.,place.w-1.))*(1.-.5*role.z),moving);
+              vec2 q=turn(make.w*40.)*(position.xz*mix(vec2(1.),vec2(1.9,.36),moving*(2.-max(1.,place.w))));
+              p=mix(p,(e*q.x+cross(l,e)*q.y)*wide_*grown(),round_);
+            }
+            p+=place.xyz;
+            vec3 b=beamAt(${i},p);
+            // The lamp throws the small beast large, each half on its own wall.
+            // A wider reach than the pieces have leaves no chink; the saw takes the rest.
+            sheet.xy=role.xy+(sheet.xy-role.xy)*(1.+1.2*role.z*(1.-moving));
+            vec2 far_=sheet.w>.5==${i === 0}?sheet.xy+vec2(${i ? '' : '-'}${CORNER.toFixed(3)},0.):beamAt(${i},place.xyz).xy;
+            b.xy=mix(b.xy,far_,role.z);
             at=vec4(homeward(p),place.w);
             // A piece close to the lamp darkens the wall, but may not put the heap
             // itself in the dark.
@@ -282,10 +347,12 @@ function casting(w, geometry) {
           varying vec4 at;
           varying float deep;
           varying vec2 core;
+          flat varying vec3 scaled;
           void main(){
             vec2 mine=inked(${i},beamAt(${i},at.xyz).xy),other=inked(${1 - i},beamAt(${1 - i},at.xyz).xy);
+            if(riding>.5){mine=inkedOf();other=vec2(1.);}
             // Gauze lets light through its broad side and none edge on.
-            float ink=mine.x*smoothstep(.18,.3,other.x),free=smoothstep(.04,.45,at.w);
+            float ink=mine.x*mix(smoothstep(.18,.3,other.x),1.,step(.99,scaled.x)),free=freed(at.w);
             // From a bird to a cut stone by what it covers, never by how dark it is.
             float r=length(core);
             if(free>0.)ink=max(ink,smoothstep(.04,-.04,r-1.25*free));
@@ -339,7 +406,7 @@ function sculpture(w, geometry) {
     varying vec3 at;
     varying vec4 home,made;
     void main(){
-      at=hung();
+      at=hung()+place.xyz;
       home=vec4(homeward(at),place.w);
       made=make;
       gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
@@ -353,6 +420,8 @@ function sculpture(w, geometry) {
     varying vec3 at;
     varying vec4 home,made;
     varying vec2 core;
+    flat varying vec3 scaled;
+    varying vec3 rounded;
     // The bright niches as a polished face shows them.
     vec3 mirrored(vec3 p,vec3 r,float lod){
       float tx=r.x<0.?(-WALL-p.x)/r.x:99.,tz=r.z<0.?(-WALL-p.z)/r.z:99.;
@@ -363,54 +432,80 @@ function sculpture(w, geometry) {
     }
     void main(){
       vec2 a=inked(0,beamAt(0,home.xyz).xy),b=inked(1,beamAt(1,home.xyz).xy);
-      float free=smoothstep(.04,.45,home.w);
+      float free=freed(home.w);
+      if(riding>.5)a=b=inkedOf();
       if(min(a.x,b.x)<.35&&(free<=0.||length(core)>1.25*free))discard;
       vec3 v=normalize(cameraPosition-at),n=normalize(cross(dFdx(at),dFdy(at)));
       if(dot(n,v)<0.)n=-n;
+      vec3 round_=normalize(rounded);
+      // A wing has two sides.
+      if(scaled.z>.5&&dot(round_,v)<0.)round_=-round_;
+      // In the air, or too small to see, a piece does not glint for itself.
+      float calm=max(max(free,.45*sheet.z),smoothstep(.25,.8,length(fwidth(core))));
+      // A scale shows the roundness of the body under it.
+      float body=scaled.x;
+      n=normalize(mix(n,v,.55*calm*(1.-body)));
+      n=normalize(mix(n,round_,mix(.72,.95,scaled.z)*body));
       vec3 r=reflect(-v,n);
-      float stain=max(a.y,b.y)*(1.-free);
+      float stain=mix(max(a.y,b.y),0.,body)*(1.-free);
+      stain=max(stain,scaled.y*(1.-free));
       float grain=noise(home.xy*34.+made.y*50.),fine=noise(home.yz*90.+made.w*30.);
       // Gold leaf, some of it pale, some of it worn down to the red clay.
-      vec3 base=mix(vec3(1.,.55,.17),vec3(1.,.74,.38),made.y*made.y);
+      // A creature is all of gold. Only the heaps are set with stones.
+      float plain=max(scaled.x,sheet.z);
+      vec3 base=mix(vec3(1.,.55,.17),vec3(1.,.74,.38),made.y*made.y*(1.-.6*plain));
       float metal=1.,gloss=70.;
       float worn=smoothstep(.62,.8,.55*grain+.3*fine+.3*made.z);
       base=mix(base,vec3(.42,.1,.045),worn*.8);
       metal-=.75*worn;
       gloss*=1.-.6*worn;
-      if(made.x>.76&&made.x<.86){
+      if(made.x>.76&&made.x<.86-.2*plain){
         // Mother of pearl.
         float hue=dot(n,vec3(2.,3.,1.5))+2.*grain+made.y*6.;
         base=.72+.22*cos(vec3(0.,2.1,4.2)+hue);
         metal=.25;
         gloss=160.;
-      }else if(made.x>=.86){
+      }else if(made.x>=.86+.2*plain){
         // Clear stones in the colors of the lamps.
         base=mix(dye[0],dye[2],step(.5,made.y))*.8;
         metal=.12;
         gloss=220.;
       }
+      // The skin of a wing is old leather, dark, with a gleam where it is stretched.
+      base=mix(base,vec3(.3,.085,.04)*(.7+.5*grain),scaled.z);
+      metal=mix(metal,.35,scaled.z);
       base=mix(base,vec3(.95,.05,.03),stain);
+      base=mix(base,vec3(.62,.36,.13),.7*calm*(1.-.75*body)*(1.-stain));
+      // The beast is a rounded thing: its lower side and its far pieces lie in the dark.
+      float belly=mix(1.,(.3+.7*smoothstep(-.5,.75,n.y+.8*(made.w-.5)))*smoothstep(-.35,.6,made.w),sheet.z);
       vec3 c=vec3(0.);
       for(int i=0;i<2;i++){
         vec3 q=beamAt(i,at),l=lampAt(i)-at;
         float d2=dot(l,l);
         l*=inversesqrt(d2);
         // The same picture that throws the shadow tells what stands in front.
-        float front=veil(i,q.xy,0.).a*2.*FAR;
-        float open=max(.4*broad,smoothstep(.12,.02,q.z-front))*min(1.,pool(q.xy));
+        float front=veil(i,q.xy,1.5).a*2.*FAR;
+        float open=max(max(.4*broad,sheet.z),smoothstep(.2,.0,q.z-front))*min(1.,pool(q.xy));
+        // Each lamp has its own half of the beast before it.
+        open*=belly*mix(1.,(sheet.w>.5?i==0:i==1)?.85:.12,sheet.z);
         vec3 light=glow[i]*(power[i]*92./d2);
         float nl=dot(n,l);
         float spec=pow(max(0.,dot(n,normalize(l+v))),gloss);
-        c+=light*open*(base*max(nl,0.)*mix(.85,.42,metal)+mix(vec3(.3),base,metal)*spec*(.32+.008*gloss)*mix(1.,.35,free));
+        c+=light*open*(base*max(nl,0.)*mix(.85,.42,metal)+mix(vec3(.3),base,metal)*spec*(.32+.008*gloss)*mix(1.,.1,calm*(1.-.6*body)));
         c+=light*base*(.12*max(0.,-nl)*(1.-metal)*open);
       }
       float fresnel=pow(1.-max(0.,dot(n,v)),5.);
       vec3 shine=mix(vec3(.12),base,metal);
       shine+=(1.-shine)*fresnel;
-      c+=shine*mirrored(at,r,mix(3.,5.,worn))*1.25;
+      c+=shine*mirrored(at,r,mix(3.,5.,max(worn,calm)))*mix(1.25,.5,calm)*belly*(1.-.45*body);
       c+=base*bounced(at,n)*.85;
       if(made.x>=.86)c+=base*mirrored(at,-v,3.)*.42;
-      c+=stain*base*.3;
+      // The limb turns away into the dark at its sides.
+      // What lies behind has less light than what leans out toward the room.
+      c*=mix(1.,(.12+.95*pow(max(0.,dot(round_,v)),1.5))*(.4+.75*smoothstep(-.55,.4,.707*(at.x+at.z))),body);
+      // On the way from one figure to the next the pieces are dull blades.
+      c*=1.-.45*free*clamp(2.-home.w,0.,1.);
+      c+=stain*base*mix(.3,1.6,scaled.y);
       // A single shard answers a note.
       c*=1.+1.5*pluck[int(made.y*11.99)]*smoothstep(.72,1.,made.w);
       gl_FragColor=vec4(c,1.);

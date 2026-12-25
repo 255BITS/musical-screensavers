@@ -14,7 +14,7 @@ const WING = 2.2,
 
 export class Raven {
   constructor(wings, seed = 0, still = false) {
-    this.bird = wings.flier({ kind: 'dove', seed, wing: WING, meters: 0.55, most: 1.5, phase: 0.9 });
+    this.bird = wings.flier({ kind: 'dove', seed, wing: WING, meters: 0.55, most: 0.95, phase: 0.9 });
     this.pace = still ? 0.6 : 1;
     this.wing = [0, 0, 1, 0]; // inner stroke, outer stroke, wrist spread, height
     this.rest();
@@ -35,7 +35,7 @@ export class Raven {
   }
   advance(dt, punch = 0) {
     const bird = this.bird;
-    bird.tempo = this.pace * (1 + 0.25 * punch + 0.45 * this.push);
+    bird.tempo = this.pace * (1 + 0.15 * punch + 0.35 * this.push);
     // gathering, it beats no further than the top of the next stroke
     const left = (1 - bird.phase) % 1;
     if (this.coil > 0 && !this.push) bird.advance(Math.min(dt, left / bird.hz));

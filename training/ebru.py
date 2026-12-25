@@ -8,7 +8,11 @@ after another, each chosen from many and then all of them tuned together.
   node training/ebru.mjs build/ebru
   python training/ebru.py --masks build/ebru --out build/figures --names horse
 
-A graphics card does an animal in some minutes.
+A graphics card does an animal in some minutes. On processors, find the strokes
+on a coarse grid first and tune what was found on a finer one in runs of its own:
+
+  python training/ebru.py --names horse --tall 64 --tries 384 --polish 0
+  python training/ebru.py --names horse --go-on --fine 120 --polish 400
 """
 
 import argparse
@@ -83,7 +87,7 @@ def aims(masks, tall):
     return grid(tall).to(goal).reshape(-1, 2), goal, goal.reshape(len(masks), -1), weight
 
 
-def fit(masks, count, seed, rounds):
+def fit(masks, count, seed, rounds, polish, found=None, tries_=640):
     torch.manual_seed(seed)
     flat, goal, aim, weight = aims(masks, TALL)
     wells = []
@@ -117,12 +121,15 @@ def fit(masks, count, seed, rounds):
             opt.step()
         return s.detach(), q.detach(), loss.item()
 
+    if found:
+        wells, strokes = [torch.tensor(found[k], device=flat.device) for k in ("wells", "strokes")]
+        count = 0
     for n in range(count):
         with torch.no_grad():
             soft = 0.02
             got = inks(before(flat, strokes), wells, 0.01)
             error = aim - got
-            many = 640
+            many = tries_
             i = torch.randint(len(masks), (1,)).item() if len(masks) > 1 else 0
             need = (error.clamp(min=0) * weight).reshape(-1) + 1e-6
             i = torch.multinomial(need, many // 2, True)
@@ -151,8 +158,9 @@ def fit(masks, count, seed, rounds):
                     best = (l[k].item(), part[k])
         strokes = torch.cat([strokes, best[1][None]])
         strokes, wells, loss = tune(strokes, wells, rounds, 0.02, 0.006)
-    flat, goal, aim, weight = aims(masks, FINE)
-    strokes, wells, loss = tune(strokes, wells, rounds * 30, 0.008, 0.003)
+    if polish:
+        flat, goal, aim, weight = aims(masks, FINE)
+        strokes, wells, loss = tune(strokes, wells, polish, 0.008, 0.003)
     return strokes, wells, loss
 
 
@@ -189,7 +197,13 @@ if __name__ == "__main__":
     a.add_argument("--rounds", type=int, default=40)
     a.add_argument("--seeds", type=int, default=1)
     a.add_argument("--device", default="cpu")
+    a.add_argument("--tall", type=int, default=TALL)
+    a.add_argument("--fine", type=int, default=FINE)
+    a.add_argument("--tries", type=int, default=640)
+    a.add_argument("--polish", type=int, default=1200, help="steps on the fine grid")
+    a.add_argument("--go-on", action="store_true", help="tune the strokes that are in --out")
     a = a.parse_args()
+    TALL, FINE = a.tall, a.fine
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     for name in a.names:
@@ -197,7 +211,8 @@ if __name__ == "__main__":
         best = None
         for seed in range(a.seeds):
             begun = time.time()
-            found = fit(masks, a.strokes, seed, a.rounds)
+            was = json.loads((out / f"ebru-{name}.json").read_text()) if a.go_on else None
+            found = fit(masks, a.strokes, seed, a.rounds, a.polish, was, a.tries)
             print(name, seed, "%.5f" % found[2], "%.0f s" % (time.time() - begun), flush=True)
             if best is None or found[2] < best[2]:
                 best = found

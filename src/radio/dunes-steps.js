@@ -56,7 +56,7 @@ uniform vec2 footPlant[8];
 const float LEGZ[4]=float[4](${LEGS.map(([, z]) => z.toFixed(2)).join(',')});
 vec3 planted(int leg,float back,out float since,out float stride){
   float r=hash21(vec2(id,2.));
-  big=id==3.||id==8.?1.34:.93+.16*r;
+  big=id==3.||id==8.?GIANT:.93+.16*r;
   int v=int(mod(id,2.));
   vec2 f=footPlant[v*4+leg];
   stride=(v==0?camelStride.x:camelStride.y)*${(WITHERS * STEP).toFixed(4)}*big;
@@ -109,7 +109,7 @@ export function sandSteps(w, { count, sky, sand, ground, walk, plants }) {
     float fresh=1.-smoothstep(.7,2.1,age);
     float a=max(hole*.7,rim*.75)*fresh;
     if(a<.004)discard;
-    vec3 c=sandColor(at,normalize(nn),1.);
+    vec3 c=sandColor(at,normalize(nn),1.-cover(at));
     // The wall toward the light is in shade, the far one catches it.
     float wall=clamp(q.x*lee*1.4-q.y*.6,-1.,1.);
     c=hole>rim?c*(.82+.42*wall):c*(1.3-.2*wall);
@@ -150,7 +150,7 @@ export function sandSteps(w, { count, sky, sand, ground, walk, plants }) {
     vec3 n=normalize(cross(dFdx(at),dFdy(at)));
     if(dot(n,cameraPosition-at)<0.)n=-n;
     // Sand as lit as the ground it came from, shaded only by its own faces.
-    vec3 c=sandColor(at,vec3(0.,1.,0.),1.)*(.72+.28*sat(dot(n,sunward())+.2));
+    vec3 c=sandColor(at,vec3(0.,1.,0.),1.-cover(at))*(.72+.28*sat(dot(n,sunward())+.2));
     gl_FragColor=vec4(misted(c,at),1.);
   `,
     },
@@ -186,7 +186,7 @@ export function sandSteps(w, { count, sky, sand, ground, walk, plants }) {
     torn=.65*torn+.35*noise(own*7.+lee*11.);
     float a=smoothstep(1.,.2,length(own))*smoothstep(.22+.4*age,.5+.4*age,torn)*smoothstep(0.,.06,age);
     if(a<.01)discard;
-    vec3 c=sandColor(at,vec3(0.,1.,0.),1.)*1.5;
+    vec3 c=sandColor(at,vec3(0.,1.,0.),1.-cover(at))*1.5;
     gl_FragColor=vec4(misted(c,at),.75*a);
   `,
     },
@@ -219,7 +219,7 @@ function lantern() {
 
 const CORD = 0.24;
 
-export function lanterns(w, { count, sky, sand, walk }) {
+export function lanterns(w, { count, sky, sand, ground, walk }) {
   // It hangs from the underside of the neck and swings a little behind the step.
   const hang =
     walk.replace('attribute float bone,cloth;', 'float bone=1.,cloth=0.;') +
@@ -272,17 +272,80 @@ export function lanterns(w, { count, sky, sand, walk }) {
     geometry.dispose();
     dispose?.call(w);
   };
-  // Its glow, and the pool of light under it.
+  // The light it throws: on the sand itself, over every ripple and into every
+  // print, with the legs of its camel dark in it.
+  sheet(
+    w,
+    count,
+    12,
+    12,
+    /* glsl */ `
+    vec2 way;
+    vec3 a=hung(way)+vec3(way*${(CORD + 0.125).toFixed(3)},0.)*big;
+    reach=mix(2.35,3.,scene.x)*big;
+    own=(st-.5)*2.;
+    // Closer rows in the middle.
+    own*=.45+.55*abs(own);
+    p=vec3(a.x+own.x*reach,0.,a.z+own.y*reach);
+    p.y=elevation(p.xz);
+    nn=slopeAt(p.xz,p.y,.25);
+    p.y+=.03;
+    lamp=a;
+    paint=vec3(1.7,.5,.1)*(.6+.9*beat(int(id)));
+    // Where each foot stands, beside the lamp.
+    vec4 fl=stepRow(1,stepPhase(big)),fr=stepRow(3,stepPhase(big));
+    vec3 home=seat();
+    feet=vec4(home.x+hand()*(.55+fl.x*${(WITHERS * STEP).toFixed(4)})*big,home.z-.16*big,home.x+hand()*(.55+fr.x*${(WITHERS * STEP).toFixed(4)})*big,home.z+.16*big);
+    lifts=vec2(fl.y,fr.y);
+    thick=big;
+  `,
+    {
+      order: 1.5,
+      code:
+        sky + sand + 'varying vec3 nn,lamp;varying vec2 own,lifts;varying vec4 feet;varying float reach,thick;' + hang,
+      fragmentCode:
+        sky +
+        ground +
+        /* glsl */ `varying vec3 nn,lamp;varying vec2 own,lifts;varying vec4 feet;varying float reach,thick;
+      // The shade of an upright leg in a light close by.
+      float legShade(vec2 x,vec2 foot,float lift){
+        vec2 ray=foot-lamp.xz,q=x-foot;
+        float l=max(length(ray),.05);
+        ray/=l;
+        float along=dot(q,ray),off=abs(dot(q,vec2(-ray.y,ray.x)));
+        float wide=.065*thick*(1.+max(0.,along)/l);
+        float soft=.015+.12*max(0.,along)+.5*lift;
+        return smoothstep(wide+soft,wide-soft,off)*smoothstep(-.03,.06,along-.6*lift)*exp(-.7*max(0.,along));
+      }`,
+      material: {
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -6,
+      },
+      fragment: /* glsl */ `
+    vec3 way=lamp-at;
+    float d2=dot(way,way),edge=smoothstep(1.,.45,length(own));
+    if(edge<=0.)discard;
+    float px=max(length(fwidth(at.xz)),.002);
+    float relief=ripple(at.xz,px)-ripple(at.xz+normalize(way.xz+1e-4)*.09,px);
+    float turned=sat(dot(normalize(nn),way/sqrt(d2))+.07*relief);
+    float shade=max(legShade(at.xz,feet.xy,lifts.x),legShade(at.xz,feet.zw,lifts.y));
+    vec3 c=vec3(.52,.4,.3)*paint*turned/(.35+d2)*(1.-.75*shade)*edge;
+    gl_FragColor=vec4(c*(.62+.35*scene.x),1.);
+  `,
+    },
+  );
+  // And its glow.
   const glow = /* glsl */ `
-    float pool=step(${count}.,id);
-    id=mod(id,${count}.);
     vec2 way;
     vec3 a=hung(way);
     p=a+vec3(way*${(CORD + 0.125).toFixed(3)},0.)*big;
-    size=.27;
-    if(pool>.5){p.y=seat().y+.25;size=1.5+.9*scene.x;}
+    size=.3;
     paint=vec3(1.7,.5,.1)*(.6+.9*beat(int(id)));
-    alpha=pool>.5?.11+.07*scene.x:.42;
+    alpha=.42;
   `;
   return { glow, code: sky + sand + hang };
 }

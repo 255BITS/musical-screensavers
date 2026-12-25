@@ -106,6 +106,7 @@ export const cymatics = gradual(function* (models, seed) {
     air: w.air,
     still,
     wings: wingbeats(w),
+    gaits: w.gaits,
     seed,
   });
   const plate = plateMap();
@@ -236,8 +237,8 @@ function lift(u, show, t) {
 
 // What is on the plate and for how long. Beats change it.
 export class Show {
-  constructor({ notes, zoo, violin, omen, air, still, wings, seed = 0 }) {
-    Object.assign(this, { notes, zoo, violin, omen, air, still, wings, seed, writing: () => false });
+  constructor({ notes, zoo, violin, omen, air, still, wings, gaits, seed = 0 }) {
+    Object.assign(this, { notes, zoo, violin, omen, air, still, wings, gaits, seed, writing: () => false });
     const seat = (s) => ({ sand: s, pose: [0, 0, 0, 0], act: [0, 0, 0, 1], fly: [0, 0], age: 0, beat: 0 });
     this.seat = seat;
     this.from = seat(notes[0]);
@@ -423,21 +424,40 @@ export class Show {
     pose[3] = 0.06 + up * (0.5 + 1.5 * rise * go + 0.08 * Math.sin(0.7 * s.age));
     act[3] = 0.86 + 0.06 * up;
   }
-  // No recording of a turtle's stroke was found, so this one is written by hand:
-  // the flippers pull back faster than they return, and each pull drives it on
-  // and lifts it.
+  // act: elevation of the flippers, the stroke's turns, heading, size. The beat
+  // is painted by the network fitted to recorded turtle hatchlings (slowed to
+  // suit a large one): it sets when the flippers pull, how they come back and
+  // how much each pull drives the turtle on. The body rides up on the pull.
   row(s, dt, up, calm) {
-    const { pose, act, fly } = s,
-      pull = Math.cos(s.turned ?? 0);
-    s.turned = (s.turned ?? 0) + dt * (1.7 + 2.2 * s.beat) * calm * (pull > 0 ? 1.25 : 0.85);
-    act[0] = Math.sin(s.turned) * smooth(0.7, 2, s.age);
+    const { pose, act, fly } = s;
+    s.oar ??= this.gaits?.turtle({ seed: this.seed, beat: 0.38, surge: 0.6 });
+    let lift, tip, nod, drive;
+    if (s.oar) {
+      s.oar.advance(dt * smooth(0.5, 1.2, s.age), (calm * (1 + 0.7 * s.beat) * s.oar.seconds) / 2.6);
+      const { phase } = s.oar,
+        now = s.oar.pose();
+      // the tips and the head come after
+      lift = now.elevation;
+      tip = s.oar.pose(phase - 0.09).elevation;
+      nod = s.oar.pose(phase - 0.17).elevation;
+      drive = now.surge;
+      s.turned = 2 * Math.PI * s.oar.turns;
+    } else {
+      // on paper, where the networks are not at hand
+      s.turned = (s.turned ?? 0) + dt * (1.7 + 2.2 * s.beat) * calm;
+      lift = tip = Math.cos(s.turned);
+      nod = Math.cos(s.turned - 1);
+      drive = 1;
+    }
+    const begun = smooth(0.7, 2, s.age);
+    act[0] = 0.55 * lift * begun;
+    fly[0] = 0.55 * tip * begun;
     act[1] = s.turned;
-    s.way = (s.way ?? 0) + dt * 0.42 * up * calm * (0.6 + 1.2 * Math.max(0, Math.cos(s.turned - 0.5)));
+    s.way = (s.way ?? 0) + dt * 0.42 * up * calm * drive;
     const a = s.way;
     act[2] = this.head(s, 0.56 * Math.sin(a), 0.3 * (Math.cos(a) - 1), dt);
-    pose[3] = 0.1 + up * (0.29 - 0.055 * Math.cos(s.turned));
-    fly[0] = 0;
-    fly[1] = 0.09 * up * Math.sin(s.turned - 0.6);
+    pose[3] = 0.1 + up * (0.42 - 0.06 * lift);
+    fly[1] = 0.08 * up * nod;
     act[3] = 0.84;
   }
 }
@@ -690,12 +710,15 @@ const alive = /* glsl */ `
     }else if(kind==2){
       bool out_=sq((p.x+.1)/.91)+sq(side/.665)>1.;
       if(out_&&p.x>-.15&&side>.3){
-        // Flippers row.
-        float f=smoothstep(.45,1.2,side);
-        swing(p.xz,n.xz,vec2(.42,s*.42),s*(.42*act.x-.1));
-        p.y+=-.3*f*cos(act.y)*abs(act.x+.4)+.05;
+        // The fore flippers beat from the shoulder, the tips a little late, and
+        // are swept back at the bottom of the stroke.
+        float lift=mix(act.x,fly.x,smoothstep(.45,1.2,side)),hinge=max(0.,side-.42);
+        p.y+=hinge*sin(lift)+.05;
+        p.z=s*(min(side,.42)+hinge*cos(lift));
+        n.yz=turn(-s*lift*smoothstep(0.,.2,hinge))*n.yz;
+        swing(p.xz,n.xz,vec2(.42,s*.42),s*(.05-.45*act.x));
       }else if(out_&&p.x<-.4&&side>.12){
-        swing(p.xz,n.xz,vec2(-.68,s*.24),-s*.34*act.x);
+        swing(p.xz,n.xz,vec2(-.68,s*.24),-s*.5*act.x);
       }else if(p.x>.7){
         swing(p.xz,n.xz,vec2(.7,0.),.16*sin(.5*act.y));
       }

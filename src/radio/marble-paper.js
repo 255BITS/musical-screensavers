@@ -4,11 +4,12 @@ import { Sculpture, half, most } from './marble-wire.js';
 
 const { sin, cos, abs, floor, PI } = Math;
 const long = 15; // seconds with one wire
-const ink = '#2a1810';
+const ink = '#140c0c';
 
-// The wire on its table and its two shadows on two walls. It turns a quarter,
-// the shadows melt, and the animals have changed walls. Then a spring again.
-export function marbles({ c, w, h, t, clock, design, punch, colors, cache, bead, spot, gradient }) {
+// The wire on its table and its two shadows on two walls. An eye shuts, and the
+// wire of it draws two pictures at once. It turns a quarter, and they have changed
+// walls. Then it is drawn in again, and there are two eyes.
+export function marbles({ c, w, h, t, clock, design, punch, cache, spot, gradient }) {
   const n = floor(clock / long),
     since = clock - n * long;
   if (cache.n !== n) {
@@ -16,102 +17,133 @@ export function marbles({ c, w, h, t, clock, design, punch, colors, cache, bead,
     cache.n = n;
     cache.wire = new Sculpture(...pairs[(first + n) % pairs.length]);
   }
-  const { points, eyes, noses } = cache.wire;
-  const spring = 1 - smooth(0, 3, since) + smooth(long - 2.2, long, since),
+  const { points, marks } = cache.wire;
+  const wound = 1 - clamp((since - 0.6) / 2.4) + clamp((since - long + 2.2) / 2.2),
+    // How far the eye is open, and how much of the pictures is drawn.
+    open = smooth(0.74, 0.9, wound),
+    drawn = 1.05 * clamp((0.76 - wound) / 0.76),
     turn = 0.5 * PI * smooth(5.5, 9.5, since);
   const wide = Math.max(w, 1000),
     corner = -30;
-  // Two warm walls and a floor.
+  // Two dark walls, a pool of light on each, and a floor.
   const wall = (x0, x1, color, lit) => {
     c.fillStyle = color;
     c.fillRect(x0, -2 * h, x1 - x0, 4 * h);
-    spot((x0 + x1) / 2, -110, 520, lit);
+    spot(x0 < corner ? -455 : corner + 425, -90, 330, lit);
   };
-  wall(-wide, corner, '#8f4a34', '#f0a468d0');
-  wall(corner, wide, '#8a6230', '#f4cc80d0');
-  c.fillStyle = gradient(corner - 90, 0, corner + 30, 0, '#0000', '#2a120a90', '#0000');
-  c.fillRect(corner - 90, -2 * h, 180, 4 * h);
+  wall(-wide, corner, '#0b1220', '#2f7f92f0');
+  wall(corner, wide, '#170c0a', '#c8581ef0');
+  c.fillStyle = gradient(corner - 120, 0, corner + 120, 0, '#0000', '#060406c0', '#0000');
+  c.fillRect(corner - 120, -2 * h, 240, 4 * h);
   c.beginPath();
   c.moveTo(-wide, 420);
   c.lineTo(corner, 265);
   c.lineTo(wide, 420);
   c.lineTo(wide, 2 * h);
   c.lineTo(-wide, 2 * h);
-  c.fillStyle = gradient(0, 260, 0, 560, '#5a2c16', '#33170b');
+  c.fillStyle = gradient(0, 260, 0, 560, '#24120c', '#0c0605');
   c.fill();
 
-  const at = ([x, y, z], i) => {
-    const k = clamp(1.6 * spring - (0.6 * i) / most),
-      u = i / most,
-      q = y / (2 * half) + 0.5;
-    x += half * 0.09 * q * q * sin(1.6 * t);
-    z += half * 0.09 * q * q * sin(2.1 * t + 2);
-    x = mix(x, 1.3 * cos(TAU * 14 * u), k);
-    z = mix(z, 1.3 * sin(TAU * 14 * u), k);
-    y = mix(y, half * (1.9 * u - 1), k) + 0.06 * punch[0] * (q * 2 - 1);
-    return [x * cos(turn) + z * sin(turn), y, z * cos(turn) - x * sin(turn)];
+  // Wound up it is an eye: an iris, and two lids in the shape of a lens. Shut, it
+  // lies in a flat coil on the table.
+  const loop = (u, turns, tilt, over) => {
+    const a = TAU * turns * u,
+      z = sin(a) * cos(tilt);
+    return [cos(a) * cos(over) - z * sin(over), sin(a) * sin(tilt), z * cos(over) + cos(a) * sin(over)];
   };
+  const cage = (u) => {
+    if (u < 0.36) return loop(u / 0.36, 15, 1.45, (PI * u) / 0.36);
+    const v = (u - 0.36) / 0.64,
+      [x, y, z] = loop(v, 19, 1.17, TAU * v);
+    return [2.95 * x, 1.9 * y * abs(y), 2.95 * z];
+  };
+  const at = (i) => {
+    const u = i / (most - 1),
+      k = 1 - smooth(0, 0.05, drawn - u),
+      y = points[4 * i + 1],
+      q = y / (2 * half) + 0.5;
+    let p = [
+      points[4 * i] + half * 0.03 * q * q * sin(1.6 * t),
+      y + 0.04 * punch[0] * (q * 2 - 1),
+      points[4 * i + 2] + half * 0.03 * q * q * sin(2.1 * t + 2),
+    ];
+    p = [p[0] * cos(turn) + p[2] * sin(turn), p[1], p[2] * cos(turn) - p[0] * sin(turn)];
+    if (k > 0) {
+      const e = cage(u);
+      const a = TAU * 17 * u,
+        flat = 2.75 - 2.25 * u;
+      e[1] = mix(0.1 - half, e[1] - 0.8, open);
+      const wide = smooth(0, 0.3, open);
+      e[0] = mix(flat * cos(a), e[0], wide);
+      e[2] = mix(flat * sin(a), e[2], wide);
+      p = p.map((x, j) => mix(x, e[j], k));
+    }
+    return p;
+  };
+  const step = 2,
+    line = Array.from({ length: most / step }, (_, i) => at(i * step));
   // The one wall sees x, the other z, and we see both.
   const views = [
     ([, y, z]) => [-455 - 62 * z, -95 - 74 * y + 6 * z],
     ([x, y]) => [corner + 425 + 62 * x, -95 - 74 * y + 6 * x],
     ([x, y, z]) => [corner + 44 * (x - z), 95 - 57 * y + 7 * (x + z)],
   ];
-  const line = (see, width, color) => {
+  const stroke = (see, width, color) => {
     c.beginPath();
-    for (let i = 0; i < most; i += 5) {
-      const [x, y] = see(at([points[4 * i], points[4 * i + 1], points[4 * i + 2]], i));
-      if (i) c.lineTo(x, y);
-      else c.moveTo(x, y);
-    }
+    line.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...see(p)));
     c.lineWidth = width;
     c.strokeStyle = color;
     c.stroke();
   };
+  // A shadow is drawn in four breadths of pen.
+  const shadow = (see, side) => {
+    c.strokeStyle = ink;
+    for (const [low, high, width] of [
+      [0, 0.8, 1.6],
+      [0.8, 1.6, 4],
+      [1.6, 2.8, 9],
+      [2.8, 9, 16],
+    ]) {
+      c.beginPath();
+      let on = false;
+      line.forEach((p, i) => {
+        const b = marks[4 * step * i + side];
+        if (b < low || b >= high) return void (on = false);
+        c[on ? 'lineTo' : 'moveTo'](...see(p));
+        on = true;
+      });
+      c.lineWidth = width;
+      c.stroke();
+    }
+  };
   c.lineCap = c.lineJoin = 'round';
-  line(views[0], 10, ink);
-  line(views[1], 10, ink);
-  const shown = clamp(1 - 4 * spring);
-  eyes.forEach((eye, i) => {
-    const seen = turn > 0.25 * PI ? i : 1 - i;
-    const [x, y] = views[seen](at(eye, 0));
-    c.globalAlpha = shown;
-    c.fillStyle = ink;
-    c.beginPath();
-    c.arc(x, y, 9, 0, TAU);
-    c.fill();
-    c.globalAlpha = 1;
-  });
+  const over = turn > 0.25 * PI ? 1 : 0;
+  shadow(views[0], 1 - over);
+  shadow(views[1], over);
+  // The iron ball: the pupil of either eye.
+  const held = smooth(0.88, 1, wound);
+  if (held > 0.01)
+    for (const see of views) {
+      const [x, y] = see([0, -0.8 + 9 * (1 - held), 0]);
+      c.fillStyle = ink;
+      c.beginPath();
+      c.arc(x, y, see === views[2] ? 28 : 38, 0, TAU);
+      c.fill();
+    }
   // The table.
-  c.fillStyle = '#7a4220';
+  c.fillStyle = '#17110f';
   c.fillRect(corner - 190, 306, 380, 74);
   c.beginPath();
   c.ellipse(corner, 380, 190, 38, 0, 0, PI);
   c.fill();
   c.beginPath();
   c.ellipse(corner, 306, 200, 42, 0, 0, TAU);
-  c.fillStyle = '#8a4e28';
+  c.fillStyle = '#1d1614';
   c.fill();
-  c.lineWidth = 6;
-  c.strokeStyle = '#d9a04e';
+  c.lineWidth = 5;
+  c.strokeStyle = '#9a6a2c';
   c.stroke();
-  line(views[2], 11, '#6b3c12');
-  line(views[2], 8, '#e0a040');
-  line(views[2], 2.5, '#fff0c8');
-  // The two shadows play ball, over the corner.
-  const [mine, yours] = noses.map(([x, y], i) => {
-    const seen = turn > 0.25 * PI ? i : 1 - i;
-    return views[seen](at(i ? [0, y, -x] : [x, y, 0], 0));
-  });
-  const steps = 0.5 * t,
-    k = smooth(0.25, 1, steps % 1),
-    fly = floor(steps) % 2 ? 1 - k : k;
-  const still = shown * (1 - smooth(0.05, 0.2, sin(2 * turn)));
-  if (still > 0.02)
-    bead(
-      mix(mine[0], yours[0], fly),
-      mix(mine[1], yours[1], fly) - 24 - 300 * k * (1 - k),
-      24 * still,
-      colors[2],
-    );
+  stroke(views[2], 5, '#4a2a0e');
+  stroke(views[2], 3, '#c08838');
+  stroke(views[2], 1, '#ffe2a8');
 }

@@ -3,7 +3,7 @@ import { TAU } from '../../random.js';
 import { billboards, noCull, shader, uniform } from '../../world.js';
 import { screenVertex } from '../../shaders.js';
 import { scatter, additive, stageGLSL } from '../stage.js';
-import { owlGLSL } from './lampyris-owl.js';
+import { owlGLSL, settled } from './lampyris-owl.js';
 import { hushGLSL } from './lampyris-words.js';
 
 // The valley is measured from the eye. u runs across the view and v into the
@@ -108,6 +108,8 @@ const gather = /* glsl */ `
 ${stageGLSL}
 ${valleyGLSL}
 uniform vec4 stir,roost;
+uniform sampler2D ember;
+uniform vec2 keep;
 varying vec2 st;
 void main(){
   vec2 at=st*vec2(${across}.,${deep}.);
@@ -126,9 +128,17 @@ void main(){
     float ring=bell((distance(fromMap(st).xz,roost.xz)-stir.x)*.3)*stir.y;
     light=light*(1.-.8*stir.w)+7.*ring*dye[1];
   }
-  gl_FragColor=vec4(light*.062,1.);
+  light*=.08;
+  // The eye keeps it: what is lit swells up, and darkens slowly.
+  vec3 was=texture(ember,st).rgb;
+  float up=smoothstep(-.02,.02,dot(light-was,vec3(1.)));
+  gl_FragColor=vec4(mix(was,light,mix(keep.y,keep.x,up)),1.);
 }
 `;
+
+// Seconds in which the light of the meadow rises, and in which it dies away.
+const swell = 0.8,
+  linger = 3;
 
 export class Swarm {
   constructor(w, rng) {
@@ -149,12 +159,14 @@ export class Swarm {
         depthBuffer: false,
       });
     this.pair = [target(), target()];
-    this.glow = new T.WebGLRenderTarget(160, 96, { type: T.HalfFloatType, depthBuffer: false });
+    const lamp = () => new T.WebGLRenderTarget(160, 96, { type: T.HalfFloatType, depthBuffer: false });
+    this.glow = [lamp(), lamp()];
+    this.fresh = true;
     this.old = this.seed;
     this.queue = [];
     const u = w.uniforms;
     u.swarm = uniform(this.seed);
-    u.glowMap = uniform(this.glow.texture);
+    u.glowMap = uniform(this.glow[0].texture);
     this.step = shader(
       {
         old: uniform(this.seed),
@@ -166,7 +178,8 @@ export class Swarm {
       oscillate,
       { depthTest: false, depthWrite: false },
     );
-    this.light = shader(u, screenVertex, gather, { depthTest: false, depthWrite: false });
+    this.own = { ember: uniform(this.glow[1].texture), keep: uniform(new T.Vector2(1, 1)) };
+    this.light = shader({ ...u, ...this.own }, screenVertex, gather, { depthTest: false, depthWrite: false });
     this.pass = noCull(new T.PlaneGeometry(2, 2), this.step);
     this.camera = new T.Camera();
   }
@@ -178,7 +191,9 @@ export class Swarm {
     const { step, pass, camera, pair } = this,
       u = this.w.uniforms;
     pass.material = step;
+    let dt = 0;
     for (const [bond, call, front] of this.queue) {
+      dt += call[3];
       step.uniforms.bond.value.fromArray(bond);
       step.uniforms.call.value.fromArray(call);
       step.uniforms.front.value.fromArray(front);
@@ -190,12 +205,20 @@ export class Swarm {
     }
     this.queue.length = 0;
     u.swarm.value = this.old;
+    // Nothing has changed, or two steps ran since the last picture.
+    if (!dt && !this.fresh) return;
     pass.material = this.light;
-    renderer.setRenderTarget(this.glow);
+    const { ember, keep } = this.own;
+    keep.value.set(this.fresh ? 1 : -Math.expm1(-dt / swell), this.fresh ? 1 : -Math.expm1(-dt / linger));
+    this.fresh = false;
+    this.glow.reverse();
+    ember.value = this.glow[1].texture;
+    u.glowMap.value = this.glow[0].texture;
+    renderer.setRenderTarget(this.glow[0]);
     renderer.render(pass, camera);
   }
   dispose() {
-    for (const t of [...this.pair, this.glow, this.seed, this.step, this.light, this.pass.geometry])
+    for (const t of [...this.pair, ...this.glow, this.seed, this.step, this.light, this.pass.geometry])
       t.dispose();
   }
 }
@@ -226,45 +249,40 @@ export function lanterns(w, trails) {
     count,
     /* glsl */ `
     bool called=owl.x>0.;
-    int seat=${count - 1}-idx,who=called?seated(seat):idx;
+    int seat=${count - 1}-idx,who=called?seatOf(seat):idx;
     float own=float(who);
     vec4 s=lantern(who);
     float r=hash21(vec2(own,3.1)),q=hash21(vec2(own,17.7));
     p=flightPath(who,clock,r,q);
-    float b=flash(s.r),there=0.,run=0.,part=0.,solid=0.;
+    float b=flash(s.r),there=0.,run=0.;
     if(stir.w+stir.y>0.)b=hushed(b,p);
-    if(called)perch(seat,p,b,there,run,part,solid);
+    if(called&&seat<${settled})perch(seat,p,b,there,run);
     float d=-p.z;
     // Some leave the meadow to draw the creature of light.
     float away=smoothstep(5.,2.,distance(p.xz,herald.xz))*min(1.,herald.w)*(1.-step(.0001,owl.x));
     float near_=smoothstep(1.8,5.,distance(p,cameraPosition));
     paint=mix(mix(dye[0],dye[1],sat(.25+s.a+.3*(r-.5))),dye[2],.55*sq(b));
-    paint=mix(paint,part==2.?dye[1]*vec3(1.1,.8,.6):mix(dye[0],dye[1],sat(.15+.9*run)),there);
+    paint=mix(paint,mix(dye[0],dye[1],sat(.2+.9*run)),there);
     paint*=(.35+5.2*b)*(1.+.5*glintHit.x);
-    size=(.05+.0046*d)*mix(.55+.85*q*q,.9,there)*(.55+.6*b);
+    size=(.05+.0046*d)*mix(.55+.85*q*q,.42+.5*q*q*q,there)*(.55+.6*b);
     alpha=near_*(.07+b)*(1.-.8*away)*exp(-.014*d);
     // Over the water they are few, or they would hide the mirror.
     float wet=smoothstep(.4,-1.,texture(land,toMap(p)).g);
     alpha*=1.-wet*step(.14,r)*(1.-there);
     p.y+=.02;
     alpha*=mix(wordsHush(p),1.,there);
-    veil=.5*solid;
-    size=mix(size,roost.w*(part>3.5?mix(.15,.25,owl.y):.14),solid);
   `,
     {
       order: 12,
-      code: flight + hushGLSL + 'varying float veil;',
+      code: flight + hushGLSL,
       fragment: /* glsl */ `
       float r2=dot(st,st);
       float k=exp(-r2*60.)*1.6+.2*exp(-r2*9.)+.045*exp(-r2*3.)-.0022;
-      // Inside the owl they are its body too, and hide what is behind.
-      float body=veil*max(0.,1.-r2);
-      gl_FragColor=vec4(paint*(max(0.,k)*alpha*smoothstep(1.,.8,r2)+.1*body),body);
+      gl_FragColor=vec4(paint*max(0.,k)*alpha*smoothstep(1.,.8,r2),0.);
     `,
     },
   );
   layers.enable(1);
-  material.fragmentShader = 'varying float veil;' + material.fragmentShader;
   material.setValues({
     blending: T.CustomBlending,
     blendSrc: T.OneFactor,
@@ -290,7 +308,7 @@ export function lanterns(w, trails) {
       vec3 p=flightPath(i,clock-ago,r,q),o=flightPath(i,clock-ago-.05,r,q);
       vec4 a=viewMatrix*vec4(p,1.),b=viewMatrix*vec4(o,1.);
       vec2 way=normalize(a.xy/a.z-b.xy/b.z+vec2(1e-5));
-      float lit=flash(s.r-ago*max(.3,s.b));
+      float lit=flash(s.r-ago*max(.3,2.*s.b));
       a.xy+=vec2(-way.y,way.x)*(uv.y-.5)*(.011-.0014*a.z)*(.35+.65*lit);
       side=uv.y*2.-1.;
       paint=mix(dye[0],dye[1],sat(.3+s.a))*sqrt(lit)*sq(1.-uv.x)*1.05*exp(.012*a.z)*smoothstep(-4.,-6.,a.z);

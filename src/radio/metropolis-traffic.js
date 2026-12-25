@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { batch, sheet, scatter, additive } from './stage.js';
-import { coupe, kinds } from './coupe.js';
+import { carGLSL, sedan } from './metropolis-car.js';
 import { townGLSL } from './metropolis-town.js';
 import { garageGLSL } from './metropolis-fittings.js';
 
@@ -42,7 +42,7 @@ const trafficGLSL = /* glsl */ `
     float pace=car<bridge?(lane<.5?7.4:6.2):(lane<.5?7.:5.4);
     return mod(pace*(swift+rush)/(car<bridge?.375:.335),6.2831853);
   }
-  // From the coupe, which looks towards -z, into the world.
+  // From the car, which looks towards -z, into the world.
   vec3 settle(vec3 v,vec4 spot,float car){
     if(car<bridge)v=vec3(-v.z*spot.w,v.y,v.x*spot.w);
     else v.xz=v.x*vec2(-heading.y,heading.x)-v.z*heading;
@@ -53,68 +53,53 @@ const trafficGLSL = /* glsl */ `
 export function traffic(w) {
   batch(
     w,
-    coupe(),
+    sedan(),
     bridge + road,
     /* glsl */ `
     vec4 spot=place(id);
     kindOf=kind;shell=position;
     rolled=wheel(id);
     vec3 n=normal;
-    // Wheels turn, bodies lean a little over the bumps of the road.
-    if(kind!=${kinds.rubber}.)p.y+=.012*sin(7.*swift+id*2.);
+    // Heavy bodies: they sink and rise slowly, the wheels stay on the road.
+    if(kind<3.5)p.y+=.01*sin(2.1*swift+id*2.)-.004*p.z*sin(1.3*swift+id);
     if(id<bridge)p*=1.12;
     p=settle(p,spot,id);
     facing=settle(n,vec4(0.,0.,0.,spot.w),id);
-    paint=mix(dye[int(mod(id,3.))],vec3(hash21(vec2(id,2.))),.5)*mix(.04,.16,hash21(vec2(id,5.)));
-    if(distance(spot.xyz,cameraPosition)<2.6)p=vec3(0.,-50.,0.);
+    // Nearly black: oxblood, petrol, bare iron.
+    paint=mix(vec3(.05),dye[int(mod(id,3.))],.45+.3*hash21(vec2(id,2.)))*mix(.05,.16,hash21(vec2(id,5.)));
+    if(distance(spot.xyz,cameraPosition)<3.)p=vec3(0.,-50.,0.);
   `,
     {
       code: `${townGLSL}${trafficGLSL}attribute float kind;varying float kindOf,rolled;varying vec3 shell,facing;`,
-      fragmentCode: `${townGLSL}varying float kindOf,rolled;varying vec3 shell,facing;`,
+      fragmentCode: `${townGLSL}varying float kindOf,rolled;varying vec3 shell,facing;${carGLSL}`,
       fragment: /* glsl */ `
-    int k=int(kindOf+.5);
-    vec3 n=normalize(facing),v=normalize(cameraPosition-at);
-    if(dot(n,v)<0.)n=-n;
-    vec3 r=reflect(-v,n);
-    float fresnel=pow(1.-sat(dot(n,v)),4.);
-    // The town in the paint: rows of windows, a bright skyline, a pale moon.
-    float sky=smoothstep(-.05,.35,r.y);
-    float rows=step(.45,fract(r.y*13.))*step(.4,hash21(floor(vec2(r.x*17.+.35*at.x,r.y*13.)+salt)));
-    vec3 image=mix(dye[2],dye[0],sat(.5+.6*r.x))*(.2+.9*rows*bell(3.4*(r.y-.22)))+haze(20.)*.7*sky;
-    image+=vec3(1.,.72,.42)*.8*bell(9.*(fract(.11*at.x+.09*at.z)-.5))*smoothstep(.4,.9,r.y);
-    vec3 c;
-    if(k==${kinds.paint}){
-      c=paint*(.1+.24*sat(n.y)+.17*sat(n.z))+image*(.2+.75*fresnel)*mix(vec3(1.),paint*1.6,.45);
-      c*=.45+.55*smoothstep(.2,.55,shell.y);
-      float seam=bell((abs(shell.z)-.42)*60.)*step(shell.y,.86)*step(.9,abs(shell.x));
-      c*=1.-.6*seam;
-    }else if(k==${kinds.glass}){
-      c=vec3(.006,.009,.016)+image*(.32+.9*fresnel);
-      c+=vec3(1.,.6,.25)*.035*step(shell.y,.98);
-    }else if(k==${kinds.tail}){
-      vec2 q=vec2(abs(shell.x),shell.y);
-      float bar=smoothstep(.2,.24,q.x)*(1.-smoothstep(.82,.86,q.x))*smoothstep(.66,.69,q.y)*(1.-smoothstep(.79,.82,q.y));
-      float slats=.55+.45*step(.25,fract(q.x*14.));
-      c=vec3(.012)+vec3(1.,.045,.012)*bar*slats*(2.3+.9*punch.x);
-    }else if(k==${kinds.lamp})c=vec3(.3,.31,.34)*(.2+image);
-    else if(k==${kinds.plate})c=vec3(.36,.4,.46);
-    else{
-      // The nose carries the head lamps.
-      float nose=smoothstep(-2.24,-2.249,shell.z);
-      float lamp=smoothstep(.34,.37,abs(shell.x))*(1.-smoothstep(.68,.71,abs(shell.x)))*smoothstep(.33,.35,shell.y)*(1.-smoothstep(.43,.45,shell.y));
-      c=vec3(.006,.007,.01)+image*.04;
-      c+=nose*lamp*vec3(1.,.93,.78)*3.2;
-      // One hub at each end, and as many turns as the road takes.
-      vec2 hub=vec2(shell.z-sign(shell.z)*1.42,shell.y-.335);
-      float r_=length(hub),turning=atan(hub.y,hub.x+.0001)-rolled;
-      float rim=step(r_,.25)*step(.97,abs(shell.x));
-      c+=rim*vec3(.26,.28,.32)*(.3+.7*step(.0,cos(3.*turning)))*step(.06,r_)+rim*vec3(.5)*step(abs(r_-.23),.02);
-    }
+    vec3 c=bodywork(normalize(facing),normalize(cameraPosition-at),paint,rolled);
     gl_FragColor=vec4(mix(c,haze(at.y),veil(at)),1.);
   `,
     },
   );
-  // Light that lies on the road before and behind each car.
+  // The road under a car is dark, and as heavy as the car.
+  sheet(
+    w,
+    bridge + road,
+    1,
+    1,
+    /* glsl */ `
+    vec4 spot=place(id);
+    p=settle(vec3(position.x*2.9,.03,position.y*6.4)*(id<bridge?1.12:1.),spot,id);
+    st=position.xy*2.;
+    alpha=distance(spot.xyz,cameraPosition)<3.?0.:.94*(1.-veil(p));
+  `,
+    {
+      code: townGLSL + trafficGLSL,
+      material: { transparent: true, depthWrite: false },
+      order: 2,
+      fragment: `
+    vec2 q=smoothstep(vec2(1.),vec2(.55,.76),abs(st));
+    gl_FragColor=vec4(vec3(.002),alpha*q.x*q.y);`,
+    },
+  );
+  // Light on the wet road before and behind each car. The asphalt breaks it up.
   sheet(
     w,
     (bridge + road) * 2,
@@ -123,10 +108,10 @@ export function traffic(w) {
     /* glsl */ `
     float car=floor(id/2.),front=mod(id,2.);
     vec4 spot=place(car);
-    vec3 v=vec3(position.x*2.5,.05,front>.5?-2.2-3.4*(position.y+.5):2.1+1.7*(position.y+.5));
+    vec3 v=vec3(position.x*(front>.5?3.4:3.8),.05,front>.5?-2.5-6.2*(position.y+.5):2.45+4.2*(position.y+.5));
     p=settle(v*(car<bridge?1.12:1.),spot,car);
     st=vec2(position.x*2.,position.y+.5);
-    paint=front>.5?vec3(1.,.86,.62)*.34:vec3(1.,.05,.015)*.42;
+    paint=front>.5?vec3(.86,.9,1.)*.3:vec3(1.,.035,.012)*.62;
     alpha=1.-veil(p);
     if(distance(spot.xyz,cameraPosition)<4.)alpha=0.;
   `,
@@ -134,7 +119,31 @@ export function traffic(w) {
       code: townGLSL + trafficGLSL,
       material: additive,
       order: 3,
-      fragment: 'gl_FragColor=vec4(paint,alpha*bell(st.x*1.7)*sq(1.-st.y)*smoothstep(0.,.12,st.y));',
+      fragment: `
+    float wet=.25+1.5*smoothstep(.25,.75,fbm(at.xz*vec2(1.1,2.3)+salt));
+    float edge=smoothstep(1.,.35,abs(st.x)/(.55+.45*st.y));
+    gl_FragColor=vec4(paint,alpha*edge*wet*(.75*exp(-5.*st.y)+.35*sq(1.-st.y))*smoothstep(1.,.8,st.y)*smoothstep(0.,.03,st.y));`,
+    },
+  );
+  // Spray that hangs behind the wheels and takes the colour of the lamps.
+  scatter(
+    w,
+    (bridge + road) * 3,
+    /* glsl */ `
+    float car=floor(id/3.),k=mod(id,3.);
+    vec4 spot=place(car);
+    float age=fract(.55*swift+k/3.+.37*car);
+    p=settle(vec3(.5*sin(3.*id),.22+.45*age,2.5+4.2*age)*(car<bridge?1.12:1.),spot,car);
+    float d=distance(p,cameraPosition);
+    size=.5+1.1*age;
+    shape=vec2(1.35,.62);
+    paint=vec3(1.,.075,.04)*exp(-2.2*age)+vec3(.12,.1,.1);
+    alpha=.15*smoothstep(0.,.15,age)*sq(1.-age)*(1.-veil(p))*smoothstep(4.,9.,d);
+  `,
+    {
+      code: townGLSL + trafficGLSL,
+      order: 5,
+      fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*exp(-3.2*r2)*smoothstep(1.,.6,r2));',
     },
   );
   // Halos of the lamps, seen when they face us.
@@ -144,12 +153,12 @@ export function traffic(w) {
     /* glsl */ `
     float car=floor(id/4.),front=mod(id,2.),side=mod(floor(id/2.),2.)*2.-1.;
     vec4 spot=place(car);
-    vec3 v=front>.5?vec3(.53*side,.39,-2.3):vec3(.55*side,.74,2.2);
+    vec3 v=(front>.5?vec3(.55*side,.4,-2.66):vec3(.6*side,.7,2.66))*(car<bridge?1.12:1.);
     p=settle(v,spot,car);
     vec3 way=settle(vec3(0.,0.,front>.5?-1.:1.),vec4(0.,0.,0.,spot.w),car);
     float d=distance(p,cameraPosition);
     float facing=smoothstep(-.1,.9,dot(way,normalize(cameraPosition-p)));
-    size=mix(.34,.8,smoothstep(6.,60.,d))*(front>.5?1.25:1.);
+    size=mix(.3,.8,smoothstep(6.,60.,d))*(front>.5?1.25:1.);
     paint=front>.5?vec3(1.,.88,.68):vec3(1.,.05,.015);
     alpha=facing*(1.-veil(p))*smoothstep(3.,7.,d)*.85;
   `,

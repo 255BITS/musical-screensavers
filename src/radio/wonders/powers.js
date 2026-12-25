@@ -20,17 +20,35 @@ const chain = [
   { name: 'city', body: city, size: 0.085, rim: 1.24, solid: 0.72 },
   { name: 'garden', body: garden, size: 0.13, rim: 1.02, solid: 0.96 },
   { name: 'flower', body: flower, size: 0.34, rim: 1.24, solid: 0.36 },
-  { name: 'seeds', body: seeds, size: 0.05, rim: 1.08, solid: 0.9 },
+  { name: 'seeds', body: seeds, size: 0.05, rim: 1.2, solid: 0.9 },
   { name: 'pollen', body: pollen, size: 0.18, rim: 1.38, solid: 0.77 },
   { name: 'cell', body: cell, size: 0.22, rim: 1.02, solid: 0.95 },
   { name: 'nucleus', body: nucleus, size: 0.0205, rim: 1.02, solid: 0.95 },
   { name: 'atom', body: atom, size: 0.035, rim: 1.02, solid: 0.95 },
 ];
 const count = chain.length;
+// The set piece parts two whirls, which takes this many seconds, and as many to return.
+// In the middle of the way a small step sweeps many worlds across the screen, at either
+// end hardly any. The steps are shared out so that the worlds pass at an even pace.
+const parting = 8.5;
+const steps = [0];
+for (let i = 0; i < 128; i++) steps.push(steps[i] + 2 + 30 * Math.exp(-(((i + 0.5) / 128 - 0.44) ** 2) / 0.0576));
+const evenly = (x) => {
+  const at = clamp(x) * steps[128];
+  let i = 0;
+  while (i < 127 && steps[i + 1] < at) i++;
+  return (i + (at - steps[i]) / (steps[i + 1] - steps[i])) / 128;
+};
+// It sets off and arrives gently and keeps its speed between.
+const gently = (x) => (x < 0.2 ? (x * x) / 0.32 : x > 0.8 ? 1 - ((1 - x) * (1 - x)) / 0.32 : (x - 0.1) / 0.8);
+const part = (age) => evenly(gently(clamp(Math.min(age, 2 * parting + 6 - age) / parting)));
 const spin = ([x, y], a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
 
 export function powers(models, seed) {
   const w = studio(models, seed, 'powers', { bloom: 0.15, exposure: 1.02 });
+  // The notes flushed the whole sun pink and olive about every second: here they color it
+  // a third as much. The worlds answer them in their own light.
+  w.stain = 0.3;
   w.palette(
     [0x1c4cff, 0xe81e6a, 0xff9a1e],
     [0x0a8ab8, 0xf03418, 0xffb83a],
@@ -39,7 +57,9 @@ export function powers(models, seed) {
   );
   w.scene.background = new T.Color(0.001, 0.002, 0.006);
   const still = matchMedia('(prefers-reduced-motion: reduce)');
-  const omen = omens(w, { rest: 38, first: 21, rise: 4.2, hold: 8.5, fall: 4.2 });
+  const omen = omens(w, { rest: 35, first: 21, rise: parting, hold: 6, fall: parting });
+  // How far the whirls have parted, 0 to 1, at a pace the eye can follow.
+  const parted = () => (still.matches || omen.value.x <= 0 ? 0 : part(omen.value.y));
   const v = w.design,
     { rng } = w;
   const hand = v[3] > 0 ? 1 : -1;
@@ -103,6 +123,7 @@ export function powers(models, seed) {
     slide: uniform(new T.Vector2()),
     bay,
     pixel: uniform(1 / 540),
+    rush: uniform(0), // of the fall, in a sixtieth of a second
     whirling: uniform(0),
     wide: uniform(new T.Vector2()),
     marble: uniform(new T.Vector2()),
@@ -171,7 +192,10 @@ export function powers(models, seed) {
     met = 0,
     down = 2,
     small = 0.5,
-    dest = null; // the world the marble will open on, chosen as it begins to close
+    dest = null, // the world the marble will open on, chosen as it begins to close
+    due = 9, // seconds until the marble gives way
+    strained = 0, // how much of its cracks is to be seen
+    tick = 0;
   const gather = (dt) => {
     const f = w.foresight;
     if (f.struck !== met) {
@@ -216,7 +240,7 @@ export function powers(models, seed) {
     }
   };
   w.simulations.push((dt) => {
-    const rare = still.matches ? 0 : omen.value.x;
+    const rare = parted();
     const { meter } = w;
     const hit = meter.response.punch[0];
     push += 0.55 * Math.max(0, hit - beatBefore) + 0.5 * dt * meter.response.emphasis;
@@ -238,6 +262,15 @@ export function powers(models, seed) {
     // It slows as the marble closes, and stands still in a silence.
     if (!burst) height += speed * dt * (1 - drawn) * (1 - w.foresight.pause[1]);
     gather(dt);
+    // How fast things pass: by the fall, and by the marble closing.
+    const passing = Math.abs(speed) * (1 - drawn) + (1.5 * Math.abs(drawn - drawnBefore)) / dt;
+    shared.rush.value += (passing / 60 - shared.rush.value) * -Math.expm1(-dt * 2);
+    // The cracks run in the last second.
+    tick = dt;
+    if (burst) due = 0;
+    else due = w.foresight.until < 1.5 ? w.foresight.until : Math.max(0, due - dt);
+    const set = !w.foresight.calm && !burst && drawn > 0.4 && w.foresight.until < 1.5;
+    strained = burst && !burst.shot ? strained : burst ? 0 : clamp(strained + (set ? 6 : -3) * dt);
     breaking.step(w.time + dt, w.foresight.calm);
     if (!rare)
       for (const one of worlds) {
@@ -299,8 +332,9 @@ export function powers(models, seed) {
     shared.aim.value.set(...aim);
     shared.whirling.value = whirling ? 1 : 0;
     if (whirling) {
-      // Part the pair of whirls.
-      const part = smooth(0, 1, rare);
+      // Part the pair of whirls. Their distance grows by the same factor each second,
+      // slowly enough for the eye to hold on to the bands.
+      const part = rare;
       const side = hand * 0.9,
         far = 0.02 * Math.expm1(7.6 * part);
       const ax = 0.75 * side * (1 - smooth(0, 0.75, part)),
@@ -360,7 +394,7 @@ export function powers(models, seed) {
       else if (sphere > 0) {
         // Only the marble is drawn.
         const a = aspect * fit,
-          far = radius + 0.01;
+          far = radius * 1.04 + 0.01;
         own.frame.value.set(
           clamp((aim[0] - far) / a, -1, 1),
           clamp((aim[1] - far) / fit, -1, 1),
@@ -408,7 +442,7 @@ export function powers(models, seed) {
     () => compose(here),
   );
   w.updates.push((_, fraction) => {
-    const rare = still.matches ? 0 : omen.value.x;
+    const rare = parted();
     // The pieces cover the marble while it is still the old one.
     const broken = burst && !w.foresight.calm,
       age = broken && burst.shot ? burst.age : null,
@@ -433,6 +467,7 @@ export function powers(models, seed) {
     const centred = age === null ? 0 : 1 - aimed;
     compose(Object.assign(here, { z, held, radius, sphere, aimed, rare, onto: to, centred }));
     if (broken && !burst.shot) breaking.take(burst, shared.aim.value, radius);
+    if (age === null) breaking.strain(burst ? 0 : due + (1 - fraction) * tick, strained, shared.aim.value, radius);
     breaking.show(age);
     w.view([0, 0, 6], [0, 0, 0], 41, 1.25);
   });

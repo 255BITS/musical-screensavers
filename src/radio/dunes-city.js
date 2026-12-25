@@ -1,9 +1,11 @@
 import * as T from 'three';
 import { random, mix } from '../random.js';
 
-// The city in the mirage: a palace among palms, painted once. Red is how much
-// light falls on a place, green what it is made of (0 stone, 128 leaves, 255
-// tiles), blue its lamps. The lake gives it the colors of the hour.
+// The city in the mirage, painted once: towers of black basalt with slits of
+// fire, ribs of something that lay down between them, and a citadel split from
+// top to bottom. Red is how much light falls on a place, green what it is made
+// of (0 stone, 255 bone), blue the fire inside. The lake gives it the colors of
+// the hour, and its own dead sun behind.
 const wide = 44,
   high = 16.5;
 const ink = (light, kind = 0, lamp = 0) =>
@@ -11,301 +13,322 @@ const ink = (light, kind = 0, lamp = 0) =>
 
 export function* city(seed, side) {
   const canvas = document.createElement('canvas');
-  canvas.width = 2048;
-  canvas.height = 768;
+  canvas.width = 2560;
+  canvas.height = 960;
   const c = canvas.getContext('2d'),
     rng = random(seed ^ 0x7a11);
   // Light comes from the side of the sun.
-  c.setTransform((-side * 2048) / wide, 0, 0, -768 / high, 1024, 768);
-  const across = (x, r, kind, low = 0.22, bright = 0.95) => {
+  c.setTransform((-side * canvas.width) / wide, 0, 0, -canvas.height / high, canvas.width / 2, canvas.height);
+  c.lineCap = 'butt';
+  const shape = (points) => {
+    c.beginPath();
+    points.forEach(([x, y]) => c.lineTo(x, y));
+    c.closePath();
+  };
+  // Across a shaft: a black face, a gray one, and an edge that catches light.
+  const across = (x, r, low, bright) => {
     const g = c.createLinearGradient(x - r, 0, x + r, 0);
-    g.addColorStop(0, ink(low, kind));
-    g.addColorStop(0.62, ink(mix(low, bright, 0.6), kind));
-    g.addColorStop(0.86, ink(bright, kind));
-    g.addColorStop(1, ink(mix(low, bright, 0.75), kind));
+    g.addColorStop(0, ink(mix(low, bright, 0.22)));
+    g.addColorStop(0.06, ink(low));
+    g.addColorStop(0.55, ink(mix(low, bright, 0.1)));
+    g.addColorStop(0.57, ink(mix(low, bright, 0.32)));
+    g.addColorStop(0.93, ink(mix(low, bright, 0.45)));
+    g.addColorStop(1, ink(bright));
     return g;
   };
-  const box = (x, y, w, h) => c.fillRect(x - w / 2, y, w, h);
-  function arch(x, y, w, h) {
-    c.beginPath();
-    c.moveTo(x - w / 2, y);
-    c.lineTo(x - w / 2, y + h * 0.56);
-    c.bezierCurveTo(x - w * 0.56, y + h * 0.8, x - w * 0.16, y + h * 0.88, x, y + h);
-    c.bezierCurveTo(x + w * 0.16, y + h * 0.88, x + w * 0.56, y + h * 0.8, x + w / 2, y + h * 0.56);
-    c.lineTo(x + w / 2, y);
-    c.fill();
-  }
-  function lit(x, y, w, h, on = 1) {
-    c.fillStyle = ink(0.12);
-    arch(x, y - 0.03, w * 1.35, h * 1.13);
-    c.fillStyle = ink(0.4, 0, on);
-    arch(x, y, w, h);
-    // A lattice in the larger ones.
-    if (w < 0.34) return;
-    c.fillStyle = ink(0.15, 0, 0.12);
-    for (let k = -1; k < 2; k++) box(x + (k * w) / 4, y, w * 0.05, h * 0.72);
-    box(x, y + h * 0.36, w, h * 0.03);
-  }
-  function finial(x, y, r) {
-    c.fillStyle = c.strokeStyle = ink(1, 1, 0.25);
-    box(x, y - 0.1 * r, 0.07 * r + 0.015, 0.75 * r);
-    c.beginPath();
-    c.arc(x, y + 0.14 * r, 0.085 * r + 0.02, 0, 7);
-    c.fill();
-    c.lineWidth = 0.05 * r + 0.02;
-    c.beginPath();
-    c.arc(x, y + 0.82 * r, 0.16 * r + 0.02, 2.5, 6.9);
-    c.stroke();
-  }
-  function dome(x, y, r) {
-    // A drum with small windows, and an onion on it.
-    c.fillStyle = across(x, r * 0.8, 0);
-    box(x, y - 0.02, r * 1.56, r * 0.46);
-    c.fillStyle = ink(0.95);
-    box(x, y + r * 0.4, r * 1.7, r * 0.07);
-    for (let k = -2; k < 3; k++) lit(x + k * r * 0.29, y + r * 0.06, r * 0.13, r * 0.27, 0.9);
-    y += r * 0.46;
-    const line = (k) => {
-      c.moveTo(x, y);
-      c.lineTo(x + 0.76 * r * k, y);
-      c.bezierCurveTo(
-        x + 1.14 * r * k,
-        y + 0.3 * r,
-        x + 1.1 * r * k,
-        y + 0.86 * r,
-        x + 0.56 * r * k,
-        y + 1.24 * r,
-      );
-      c.bezierCurveTo(x + 0.26 * r * k, y + 1.45 * r, x + 0.08 * r * k, y + 1.55 * r, x, y + 1.86 * r);
-    };
-    const g = c.createRadialGradient(
-      x + 0.36 * r,
-      y + 0.72 * r,
-      0.05 * r,
-      x + 0.1 * r,
-      y + 0.6 * r,
-      1.25 * r,
-    );
-    g.addColorStop(0, ink(1, 1));
-    g.addColorStop(0.35, ink(0.72, 1));
-    g.addColorStop(1, ink(0.16, 1));
+  // A slit of fire: hot in the middle, and a breath of it on the stone.
+  function slit(x, y, w, h, on = 1) {
+    const g = c.createLinearGradient(x - w * 3.2, 0, x + w * 3.2, 0);
+    g.addColorStop(0, `rgba(60,0,60,0)`);
+    g.addColorStop(0.5, `rgba(90,0,${Math.round(110 * on)},.6)`);
+    g.addColorStop(1, `rgba(60,0,60,0)`);
     c.fillStyle = g;
-    for (const k of [-1, 1]) {
-      c.beginPath();
-      line(k);
-      c.fill();
-    }
-    // Ribs, closer together toward the edge.
-    c.lineWidth = 0.022 * r + 0.008;
-    c.strokeStyle = ink(0.24, 1);
-    for (let i = -3; i < 4; i++) {
-      c.beginPath();
-      const k = Math.sin(i * 0.44);
-      c.moveTo(x + 0.76 * r * k, y);
-      c.bezierCurveTo(
-        x + 1.14 * r * k,
-        y + 0.3 * r,
-        x + 1.1 * r * k,
-        y + 0.86 * r,
-        x + 0.56 * r * k,
-        y + 1.24 * r,
-      );
-      c.bezierCurveTo(x + 0.26 * r * k, y + 1.45 * r, x + 0.08 * r * k, y + 1.55 * r, x, y + 1.86 * r);
-      c.stroke();
-    }
-    c.fillStyle = ink(1, 1, 0.1);
-    box(x, y - 0.03 * r, 1.58 * r, 0.07 * r);
-    finial(x, y + 1.84 * r, r * 0.6 + 0.12);
-  }
-  function minaret(x, h, r) {
-    const tier = (y0, y1, a, b) => {
-      c.fillStyle = across(x, a, 0, 0.2, 1);
-      c.beginPath();
-      c.moveTo(x - a, y0);
-      c.lineTo(x - b, y1);
-      c.lineTo(x + b, y1);
-      c.lineTo(x + a, y0);
-      c.fill();
-    };
-    const balcony = (y, a) => {
-      tier(y - a * 0.5, y, a * 0.95, a * 1.75);
-      c.fillStyle = across(x, a * 1.8, 0, 0.4, 1);
-      box(x, y, a * 3.6, a * 0.5);
-      c.fillStyle = ink(0.3, 0, 1);
-      for (let k = -2; k < 3; k++) box(x + k * a * 0.62, y + a * 0.55, a * 0.2, a * 0.22);
-    };
-    tier(0, h * 0.5, r * 1.15, r * 0.95);
-    // A band of tiles winds round the shaft.
-    c.strokeStyle = ink(0.75, 1);
-    c.lineWidth = r * 0.2;
-    for (let y = 0.8; y < h * 0.46; y += r * 1.5) {
-      c.beginPath();
-      c.moveTo(x - r, y);
-      c.lineTo(x + r, y + r * 0.7);
-      c.stroke();
-    }
-    tier(h * 0.5, h * 0.8, r * 0.85, r * 0.72);
-    lit(x, h * 0.6, r * 0.42, r * 1.7);
-    tier(h * 0.8, h * 0.93, r * 0.6, r * 0.55);
-    lit(x, h * 0.83, r * 0.4, h * 0.075);
-    balcony(h * 0.5, r);
-    balcony(h * 0.8, r * 0.8);
-    c.fillStyle = ink(0.85, 1);
-    c.beginPath();
-    c.moveTo(x - r * 0.72, h * 0.93);
-    c.bezierCurveTo(x - r * 1.0, h * 0.96, x - r * 0.35, h * 0.985, x, h * 1.03);
-    c.bezierCurveTo(x + r * 0.35, h * 0.985, x + r * 1.0, h * 0.96, x + r * 0.72, h * 0.93);
+    c.fillRect(x - w * 3.2, y, w * 6.4, h);
+    c.fillStyle = ink(0.02);
+    c.fillRect(x - w * 0.95, y - w * 0.6, w * 1.9, h + w * 1.6);
+    const f = c.createLinearGradient(0, y, 0, y + h);
+    f.addColorStop(0, ink(0.3, 0, on));
+    f.addColorStop(1, ink(0.2, 0, 0.45 * on));
+    c.fillStyle = f;
+    shape([
+      [x - w * 0.5, y],
+      [x + w * 0.5, y],
+      [x + w * 0.42, y + h * 0.9],
+      [x, y + h],
+      [x - w * 0.42, y + h * 0.9],
+    ]);
     c.fill();
-    finial(x, h * 1.02, r * 1.3);
   }
-  function wall(x, w, h) {
-    c.fillStyle = across(x, w / 2, 0, 0.3, 0.86);
-    box(x, 0, w, h);
-    const n = Math.max(3, Math.round(w / 0.3));
-    for (let i = 0; i < n; i++) box(x - w / 2 + ((i + 0.5) * w) / n, h, (w / n) * 0.55, 0.16);
-    c.fillStyle = ink(0.98);
-    box(x, h - 0.16, w, 0.07);
-    c.fillStyle = ink(0.6, 1);
-    box(x, h - 0.38, w, 0.15);
-  }
-  function house(x, w, h) {
-    wall(x, w, h);
-    const n = Math.max(1, Math.round(w / 0.55));
-    for (let y = 0.35; y < h - 0.95; y += 1.02)
-      for (let i = 0; i < n; i++)
-        lit(x - w / 2 + ((i + 0.5) * w) / n, y, 0.2, 0.52, rng() < 0.72 ? 0.6 + 0.4 * rng() : 0.05);
-  }
-  function palm(x, h, lean) {
-    c.strokeStyle = ink(0.34, 0.5);
-    c.lineCap = 'round';
-    const tx = x + lean,
-      n = 11;
-    for (let i = 0; i < 12; i++) {
-      const at = (k) => [x + lean * k * k, h * k];
-      c.lineWidth = 0.19 - 0.007 * i;
-      c.strokeStyle = ink(i % 2 ? 0.3 : 0.46, 0.4);
+  // One stage of a tower, from half width a to half width b, with its courses
+  // and the deep flutes between its ribs.
+  function stage(x, y0, y1, a, b, low, bright) {
+    shape([
+      [x - a, y0],
+      [x - b, y1],
+      [x + b, y1],
+      [x + a, y0],
+    ]);
+    c.fillStyle = across(x, a, low, bright);
+    c.fill();
+    c.save();
+    c.clip();
+    const n = Math.max(2, Math.round(a / 0.16));
+    for (let i = 1; i < n; i++) {
+      const u = -1 + (2 * i) / n;
+      c.strokeStyle = ink(low * 0.35);
+      c.lineWidth = 0.05;
       c.beginPath();
-      c.moveTo(...at(i / 12));
-      c.lineTo(...at((i + 1) / 12));
+      c.moveTo(x + a * u, y0);
+      c.lineTo(x + b * u, y1);
+      c.stroke();
+      c.strokeStyle = ink(mix(low, bright, 0.3 + 0.3 * Math.max(0, u)));
+      c.lineWidth = 0.016;
+      c.beginPath();
+      c.moveTo(x + a * u - 0.035, y0);
+      c.lineTo(x + b * u - 0.035, y1);
       c.stroke();
     }
-    for (let i = 0; i < n; i++) {
-      const a = -0.5 + (i / (n - 1)) * (Math.PI + 1),
-        r = 1.35 + 0.35 * rng();
-      const ex = tx + r * Math.cos(a) * 1.15,
-        ey = h + r * Math.sin(a) * 0.62 - 0.55;
-      const mx = tx + r * 0.62 * Math.cos(a),
-        my = h + r * 0.75 * Math.sin(a) + 0.28;
-      c.strokeStyle = ink(0.35 + 0.5 * Math.max(0, Math.cos(a - 0.9)), 0.5);
-      c.lineWidth = 0.035;
+    for (let y = y0 + 0.2 * rng(); y < y1; y += 0.16 + 0.22 * rng()) {
+      c.strokeStyle = `rgba(0,0,0,${0.25 + 0.4 * rng()})`;
+      c.lineWidth = 0.022;
+      const u = -1 + 1.6 * rng();
       c.beginPath();
-      for (let k = 0; k <= 1.001; k += 0.045) {
-        const u = 1 - k,
-          px = u * u * tx + 2 * u * k * mx + k * k * ex,
-          py = u * u * h + 2 * u * k * my + k * k * ey;
-        const long = 0.42 * Math.sin(Math.PI * Math.min(1, k * 0.85 + 0.12));
-        c.moveTo(px, py);
-        c.lineTo(px + 0.24 * Math.cos(a), py - long);
-        c.moveTo(px, py);
-        c.lineTo(px + 0.36 * Math.cos(a), py + 0.12 * long);
+      c.moveTo(x + a * u, y);
+      c.lineTo(x + a * (u + 0.3 + 0.9 * rng()), y);
+      c.stroke();
+    }
+    c.restore();
+    // The ledge above it, lit, over a line of shade.
+    c.fillStyle = ink(low * 0.3);
+    c.fillRect(x - b * 1.03, y1 - 0.12, b * 2.06, 0.08);
+    c.fillStyle = across(x, b * 1.12, low, bright * 1.05);
+    c.fillRect(x - b * 1.12, y1 - 0.05, b * 2.24, 0.1);
+  }
+  const thorn = (x, y, w, h, lean, low, bright) => {
+    c.fillStyle = across(x, w, low, bright);
+    c.beginPath();
+    c.moveTo(x - w, y);
+    c.quadraticCurveTo(x - w * 0.5 + lean * 0.2, y + h * 0.45, x + lean, y + h);
+    c.quadraticCurveTo(x + w * 0.9 + lean * 0.2, y + h * 0.4, x + w, y);
+    c.fill();
+  };
+  // A tower: each stage narrower than the one below, thorns at every shoulder.
+  function tower(x, h, r, { low = 0.05, bright = 0.62, stages = 3, fire = 1 } = {}) {
+    let y = 0,
+      a = r;
+    for (let i = 0; i < stages; i++) {
+      const y1 = y + (h * [0.46, 0.27, 0.17, 0.1][i]) / [1, 0.73, 0.9, 1][stages - 1],
+        b = a * 0.86;
+      for (const k of [-1, 1]) if (i) thorn(x + k * a * 1.16, y, a * 0.2, (y1 - y) * 0.42, k * 0.04, low, bright);
+      stage(x, y, y1, a, b, low, bright);
+      if (fire) {
+        const tall = (y1 - y) * (0.5 + 0.2 * rng());
+        slit(x + a * 0.08, y + (y1 - y) * 0.2, 0.045 + a * 0.05, tall, fire * (0.75 + 0.25 * rng()));
+        if (a > 0.55)
+          for (const k of [-1, 1])
+            if (rng() < 0.7) slit(x + k * a * 0.52, y + (y1 - y) * 0.32, 0.04 + a * 0.02, tall * 0.55, 0.7 * fire);
       }
-      c.stroke();
+      y = y1;
+      a = b * 0.72;
     }
-    c.fillStyle = ink(0.5, 0.2, 0.5);
-    for (const k of [-0.16, 0, 0.15]) {
-      c.beginPath();
-      c.arc(tx + k, h - 0.16, 0.1, 0, 7);
-      c.fill();
+    // The crown is broken off at a slant, or runs out in a needle.
+    const last = Math.max(0.3, h - y);
+    if (rng() < 0.6) thorn(x, y, a, last + 0.4, 0, low, bright);
+    for (const k of [-1, 1]) thorn(x + k * a * 0.95, y, a * 0.34, last * (0.7 + 0.5 * rng()), k * 0.12, low, bright);
+  }
+  // A wall of buttresses with a torn top.
+  function rampart(x0, x1, h, low, bright) {
+    const n = Math.round(Math.abs(x1 - x0) / 0.62),
+      w = Math.abs(x1 - x0) / n;
+    for (let i = 0; i < n; i++) {
+      const x = Math.min(x0, x1) + (i + 0.5) * w,
+        t = h * (0.78 + 0.35 * rng());
+      stage(x, 0, t, w * 0.56, w * 0.5, low, bright);
+      if (i % 3 === 1) slit(x, 0.35 * t, 0.06, 0.36 * t, 0.65 + 0.3 * rng());
+      if (rng() < 0.5) thorn(x + w * 0.3, t, 0.07, 0.5 + 0.5 * rng(), 0, low, bright);
     }
   }
-  // Lanterns on a string from one roof to the next.
-  function lanterns(x0, y0, x1, y1, sag) {
-    const n = Math.round(Math.abs(x1 - x0) / 0.42);
-    c.strokeStyle = ink(0.2);
+  // A flying span between two towers, thin over nothing, with what hangs from it.
+  function span(x0, x1, y, sag, low, bright) {
+    c.strokeStyle = ink(mix(low, bright, 0.35));
+    c.lineWidth = 0.11;
+    c.beginPath();
+    c.moveTo(x0, y);
+    c.quadraticCurveTo((x0 + x1) / 2, y - sag, x1, y);
+    c.stroke();
+    c.strokeStyle = ink(bright);
     c.lineWidth = 0.025;
     c.beginPath();
-    for (let i = 0; i <= n; i++) {
-      const k = i / n;
-      c.lineTo(mix(x0, x1, k), mix(y0, y1, k) - 4 * sag * k * (1 - k));
-    }
+    c.moveTo(x0, y + 0.06);
+    c.quadraticCurveTo((x0 + x1) / 2, y - sag + 0.06, x1, y + 0.06);
     c.stroke();
-    for (let i = 1; i < n; i++) {
-      const k = i / n,
-        x = mix(x0, x1, k),
-        y = mix(y0, y1, k) - 4 * sag * k * (1 - k);
-      const g = c.createRadialGradient(x, y - 0.1, 0, x, y - 0.1, 0.13);
-      g.addColorStop(0, ink(1, 0, 1));
-      g.addColorStop(0.7, ink(0.8, 0, 0.9));
-      g.addColorStop(1, ink(0.4, 0, 0.4));
-      c.fillStyle = g;
+    c.strokeStyle = ink(mix(low, bright, 0.25));
+    for (let k = 0.12; k < 0.95; k += 0.09 + 0.07 * rng()) {
+      const x = mix(x0, x1, k),
+        t = y - 2 * sag * k * (1 - k),
+        long = 0.3 + 1.1 * rng();
+      c.lineWidth = 0.022;
       c.beginPath();
-      c.ellipse(x, y - 0.1, 0.09, 0.12, 0, 0, 7);
-      c.fill();
+      c.moveTo(x, t);
+      c.lineTo(x, t - long);
+      c.stroke();
+      if (rng() < 0.4) {
+        c.fillStyle = ink(0.1);
+        c.fillRect(x - 0.07, t - long - 0.24, 0.14, 0.26);
+        c.fillStyle = ink(0.2, 0, 0.9);
+        c.fillRect(x - 0.025, t - long - 0.2, 0.05, 0.16);
+      }
     }
+  }
+  // A rib as long as a tower is high, rooted in the sand, bent over the city.
+  function rib(x, h, reach, w) {
+    const line = (d) => {
+      c.moveTo(x + d, 0);
+      c.bezierCurveTo(x - reach * 0.42 + d * 0.9, h * 0.42, x - reach * 0.25 + d * 0.7, h * 0.92, x + reach, h);
+    };
+    for (const [d, m, l] of [
+      [0, 1.35, 0.1],
+      [0, 1, 0.42],
+      [w * 0.2, 0.55, 0.78],
+      [w * 0.36, 0.13, 1],
+    ]) {
+      c.strokeStyle = ink(l, 1);
+      // Thinner toward its end: drawn in ten lengths.
+      for (const [dash, t] of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => [0.36 + 0.066 * i, 1 - 0.094 * i])) {
+        c.lineWidth = w * m * t;
+        c.setLineDash([h * 1.35 * dash, 99]);
+        c.beginPath();
+        line(d * t);
+        c.stroke();
+      }
+    }
+    c.setLineDash([]);
+    // Cracks across it.
+    c.fillStyle = ink(0.12, 1);
+    for (let k = 0; k < 5; k++) c.fillRect(x - reach * 0.12 - w * 0.6, h * (0.06 + 0.07 * k + 0.04 * rng()), w * rng(), 0.03);
   }
 
   yield;
-  // The far quarters are pale. Lower toward the ends of the town.
-  c.globalAlpha = 0.5;
-  for (let i = -7; i < 8; i++) {
-    const x = i * 2.45 + 0.7 * rng(),
-      fall = 1 - Math.abs(i) / 9;
-    house(x, 2, 1.6 + 3.6 * fall * (0.6 + 0.5 * rng()));
-    if (rng() < 0.55) minaret(x + 1.1, 4 + 6.5 * fall * (0.75 + 0.35 * rng()), 0.17);
-    else dome(x, 1.6 + 2.6 * fall, 0.5 + 0.5 * rng());
+  // Three depths. What is far off is paler, and has no edges.
+  for (let i = -10; i < 11; i++) {
+    const x = i * 1.75 + 0.8 * rng(),
+      fall = 1 - Math.abs(i) / 13;
+    tower(x, 2 + 8.5 * fall * (0.55 + 0.5 * rng()), 0.36 + 0.3 * rng(), { low: 0.24, bright: 0.34, fire: 0.42 });
   }
-  c.globalAlpha = 1;
   yield;
   for (const k of [-1, 1]) {
-    let x = 7.6;
-    for (let i = 0; i < 4; i++) {
-      const w = 2.1 + 1.1 * rng(),
-        h = 3.7 - 0.55 * i + 0.9 * rng();
-      if (i === 1 || i === 3) minaret(k * (x + w + 0.1), 9.4 - 1.5 * i + rng(), 0.26);
-      house(k * (x + w / 2), w, h);
-      if (i !== 2 || rng() < 0.5) dome(k * (x + w / 2), h + 0.1, 0.62 + 0.3 * rng());
-      x += w + 0.25;
+    rib(k * 12.6, 9.8, -k * 4.2, 0.62);
+    rib(k * 16.6, 7.4, -k * 3.4, 0.54);
+    let x = 5.6;
+    for (let i = 0; i < 6; i++) {
+      const r = 0.62 + 0.34 * rng(),
+        h = (11.6 - 1.55 * i) * (0.72 + 0.4 * rng());
+      const last = x;
+      x += r + 0.5;
+      tower(k * x, h, r, { low: 0.07, bright: 0.5 });
+      if (i && i < 5) span(k * (last - 0.4), k * (x - r * 0.4), h * 0.5, 0.55, 0.07, 0.5);
+      x += r + 0.35 + 0.7 * rng();
     }
   }
   yield;
-  // The palace: four towers, three domes, a gate as high as a house.
+  // The citadel: two horns of rock leaning together, and the fire between.
   for (const k of [-1, 1]) {
-    minaret(k * 6.9, 13.4, 0.36);
-    minaret(k * 3.9, 11, 0.27);
-    wall(k * 4.6, 4.3, 4.4);
-    for (let i = 0; i < 4; i++) {
-      lit(k * (3.1 + i * 1.02), 0.25, 0.62, 1.75);
-      lit(k * (3.1 + i * 1.02), 2.5, 0.4, 0.95, 0.85);
+    tower(k * 4.6, 10.6 + 1.2 * rng(), 0.8, { bright: 0.7 });
+    span(k * 2.1, k * 4.3, 6.9, 0.7, 0.05, 0.7);
+    span(k * 5.2, k * 7.4, 5.2, 0.7, 0.05, 0.6);
+  }
+  const glow = c.createLinearGradient(0, 0, 0, 13);
+  glow.addColorStop(0, ink(0.4, 0, 1));
+  glow.addColorStop(0.75, ink(0.3, 0, 0.8));
+  glow.addColorStop(1, ink(0.1, 0, 0.1));
+  c.fillStyle = glow;
+  shape([
+    [-0.6, 0],
+    [0.6, 0],
+    [0.3, 5],
+    [0.05, 12.6],
+    [-0.05, 12.6],
+    [-0.3, 5],
+  ]);
+  c.fill();
+  for (const k of [-1, 1]) {
+    const horn = [
+      [k * 2.75, 0],
+      [k * 2.45, 3.4],
+      [k * 2.05, 3.5],
+      [k * 1.85, 7.2],
+      [k * 1.5, 7.35],
+      [k * 1.2, 10.8],
+      [k * 0.72, 15.4],
+      [k * 0.42, 11.6],
+      [k * 0.24, 9.6],
+      [k * 0.07, 8.7],
+      [k * 0.15, 6.9],
+      [k * 0.05, 6.1],
+      [k * 0.2, 4.4],
+      [k * 0.1, 3.3],
+      [k * 0.31, 1.9],
+      [k * 0.24, 0],
+    ];
+    shape(horn);
+    const g = c.createLinearGradient(k * 0.2, 0, k * 2.7, 0);
+    g.addColorStop(0, ink(0.34, 0, 0.34));
+    g.addColorStop(0.1, ink(0.06));
+    g.addColorStop(0.72, ink(k < 0 ? 0.05 : 0.2));
+    g.addColorStop(1, ink(k < 0 ? 0.2 : 0.85));
+    c.fillStyle = g;
+    c.fill();
+    c.save();
+    c.clip();
+    // Columns of basalt: broken lengths, each a little out of line.
+    for (let x = 0.3; x < 2.8; x += 0.17) {
+      let y = 0;
+      while (y < 15) {
+        const long = 0.7 + 2.2 * rng(),
+          sway = -0.075 * y * (x / 2.7);
+        c.fillStyle = `rgba(0,0,0,${0.15 + 0.5 * rng()})`;
+        c.fillRect(k * (x + sway), y, 0.06 + 0.06 * rng(), long);
+        c.fillStyle = `rgba(255,0,0,${(k < 0 ? 0.12 : 0.26) * rng()})`;
+        c.fillRect(k * (x + sway) + 0.1, y, 0.02, long * 0.9);
+        y += long + 0.05;
+      }
     }
-    dome(k * 4.9, 4.55, 1.12);
+    c.restore();
+    for (const [x, y, h] of [
+      [0.95, 1.1, 2.2],
+      [1.65, 1.5, 1.4],
+      [2.15, 0.9, 1.7],
+      [0.85, 4.6, 1.9],
+      [1.45, 4.9, 1.5],
+      [0.75, 8.1, 1.6],
+    ])
+      slit(k * x, y, 0.075, h, 0.7 + 0.3 * rng());
+    for (const [x, y, h] of [
+      [2.5, 3.4, 1.6],
+      [1.95, 7.2, 1.9],
+      [1.3, 10.6, 1.5],
+    ])
+      thorn(k * x, y, 0.15, h, k * 0.12, 0.05, 0.75);
   }
-  wall(0, 5.4, 5.6);
-  dome(0, 5.7, 2.35);
-  c.fillStyle = ink(0.75, 1);
-  arch(0, 0, 3.1, 5);
-  c.fillStyle = ink(0.2);
-  arch(0, 0, 2.6, 4.45);
-  lit(0, 0, 1.7, 3.3);
-  for (const k of [-1, 1]) for (let y = 0.4; y < 4.6; y += 1.35) lit(k * 2.05, y, 0.42, 0.9, 0.8);
+  yield;
   for (const k of [-1, 1]) {
-    lanterns(k * 7, 6.4, k * 11.4, 4.7, 1);
-    lanterns(k * 11.4, 4.7, k * 16, 3.8, 0.9);
-    lanterns(k * 2.7, 5.4, k * 6.9, 6.4, 0.9);
+    rampart(k * 2.9, k * 10.5, 2.1, 0.04, 0.42);
+    rampart(k * 10.6, k * 17, 1.35, 0.04, 0.34);
+    rib(k * 8.7, 8.4, -k * 3.0, 0.66);
   }
   yield;
-  // Gardens at the water.
-  for (let i = 0; i < 17; i++) {
-    const x = -20 + 2.5 * i + 1.3 * (rng() - 0.5);
-    if (Math.abs(x) < 2.2) continue;
-    palm(x, 2.3 + 2.6 * rng() + (Math.abs(x) > 15 ? 1.4 : 0), (rng() - 0.5) * 1.3);
-  }
-  yield;
-  for (let i = 0; i < 70; i++) {
+  // Rubble where it stands in the sand.
+  for (let i = 0; i < 190; i++) {
     const x = -21 + 42 * rng(),
-      r = 0.2 + 0.3 * rng();
-    c.fillStyle = ink(0.25 + 0.3 * rng(), 0.5);
-    c.beginPath();
-    c.ellipse(x, 0.05, r * 1.3, r, 0, 0, 7);
+      r = (0.08 + 0.3 * rng()) * (1 - Math.abs(x) / 30);
+    if (Math.abs(x) < 0.5) continue;
+    c.fillStyle = ink(0.03 + 0.2 * rng() * rng());
+    shape([
+      [x - r * 1.3, 0],
+      [x - r * 0.8, r * (0.5 + 0.5 * rng())],
+      [x + r * 0.3, r * (0.8 + 0.7 * rng())],
+      [x + r * 1.4, 0],
+    ]);
     c.fill();
   }
   const texture = new T.CanvasTexture(canvas);
@@ -315,26 +338,42 @@ export function* city(seed, side) {
   return texture;
 }
 
+// q is a place in the mirror, up from the far shore; `risen` how much of the
+// city there is. Its own sky comes with it.
 export const cityGLSL = /* glsl */ `
 uniform sampler2D town;
-vec4 cityAt(vec2 q,float side){
+vec3 cityAt(vec2 q,float side,float risen,vec3 behind){
   q.x-=3.5*side;
-  vec2 uv=vec2(.5+q.x/${wide.toFixed(1)},q.y/${high.toFixed(1)});
-  if(abs(uv.x-.5)>.5||uv.y>1.||uv.y<0.)return vec4(0.);
-  vec4 t=texture2D(town,uv);
-  vec3 lo=night()?vec3(.03,.045,.17):dusk()?vec3(.13,.018,.1):vec3(.2,.055,.1);
-  vec3 hi=night()?vec3(.34,.46,.86):dusk()?vec3(1.2,.36,.17):vec3(1.,.56,.28);
-  vec3 stone=mix(lo,hi,t.r);
-  vec3 glaze=night()?mix(dye[0],dye[1],.35):dye[1]*1.15;
-  vec3 tile=mix(glaze*.13,mix(glaze,dye[2],(night()?1.:.6)*smoothstep(.5,1.,t.r))*1.1,t.r);
-  vec3 leaf=mix(lo*vec3(.25,.5,.35),(night()?vec3(.06,.26,.3):dusk()?vec3(.5,.34,.12):vec3(.25,.5,.2)),t.r);
-  vec3 c=t.g<.5?mix(stone,leaf,t.g*2.):mix(leaf,tile,t.g*2.-1.);
-  if(t.g>.72)c=tile;
-  // Each quarter has a note, and its lamps burn with it.
-  float level=beat(int(mod(floor(q.x*.5)+36.,12.)));
-  c=mix(c,vec3(2.3,1.25,.42)*(.42+1.3*level),t.b*(night()?1.:dusk()?.95:.7));
-  // Evening mist on the ground.
-  c=mix(c,mistColor()*1.1,.15*exp(-.8*q.y));
-  return vec4(c,t.a);
+  // Hot air: slow long waves, quicker and closer near the ground.
+  float low=exp(-.3*q.y);
+  q.x+=.07*sin(q.y*1.3-1.7*clock)+.05*low*sin(q.y*2.3-2.9*clock+q.x*.6);
+  q.y+=.05*sin(q.x*.9+1.1*clock);
+  // A light with no source stands behind the towers, and in it a sun that is
+  // out: a black disc in a thin burning ring.
+  vec3 pale=night()?vec3(.05,.105,.13):dusk()?vec3(.62,.07,.02):vec3(.5,.2,.055);
+  vec2 far1=q-vec2(0.,7.9);
+  float r=length(far1);
+  vec3 c=mix(behind,pale,risen*(.2+.8*exp(-.14*max(0.,q.y)))*exp(-.0035*q.x*q.x));
+  float px=max(fwidth(r),.01);
+  float tongue=noise(vec2(3.2*atan(far1.x,far1.y+.001),.25*clock)*vec2(2.,1.))*(.5+.5*far1.y/max(r,.1));
+  vec3 fire=mix(vec3(1.5,.26,.04),vec3(1.7,.8,.3),.25+.75*punch.x);
+  float ring=smoothstep(4.5-px,4.5+px,r);
+  float corona=ring*(exp(-3.2*(r-4.5))+.35*tongue*exp(-.9*(r-4.5)));
+  c=mix(c*mix(1.,.07,risen),c,ring)+fire*corona*risen*(.6+.5*punch.x);
+  vec2 uv=vec2(.5+q.x/${wide.toFixed(1)},(q.y+(1.-risen)*16.7)/${high.toFixed(1)});
+  if(abs(uv.x-.5)<.5&&uv.y<1.&&uv.y>0.){
+    vec4 t=texture2D(town,uv);
+    vec3 lo=night()?vec3(.0035,.0055,.009):dusk()?vec3(.014,.003,.005):vec3(.012,.006,.005);
+    vec3 hi=night()?vec3(.1,.17,.21):dusk()?vec3(.55,.09,.03):vec3(.42,.19,.07);
+    vec3 bone=night()?vec3(.3,.31,.25):dusk()?vec3(.8,.3,.13):vec3(.62,.4,.2);
+    vec3 s=mix(mix(lo,hi,t.r*t.r),bone*(.02+.75*t.r*t.r*t.r)*(.55+.6*smoothstep(0.,9.,q.y)),t.g);
+    // Each quarter has a note, and its fires burn with it.
+    float level=beat(int(mod(floor(q.x*.5)+36.,12.)));
+    s+=vec3(2.1,.52,.08)*t.b*t.b*(.45+1.1*level);
+    // Its foot is lost in the glare.
+    s=mix(s,pale,.42*exp(-1.1*max(0.,q.y)));
+    c=mix(c,s,t.a*smoothstep(0.,.3,risen));
+  }
+  return c;
 }
 `;

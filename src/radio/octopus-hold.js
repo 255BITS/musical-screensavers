@@ -4,6 +4,7 @@ import { backdrop, sheet, scatter } from './stage.js';
 import { claysGLSL, tall } from './octopus-pots.js';
 import { friezeGLSL } from './octopus-words.js';
 import { sandGLSL } from './octopus-sand.js';
+import { roughGLSL, wareGLSL } from './octopus-ware.js';
 
 // The hold of a ship that sank with a cargo of painted pots: its ribs, the
 // sand, the light that comes down, and what else lives here.
@@ -32,15 +33,16 @@ uniform vec2 spot;
 const vec3 KEY=vec3(${sun.toArray().map((v) => v.toFixed(4))});
 vec3 deep(vec3 ray){
   float up=ray.y,side=dot(normalize(ray.xz+vec2(1.e-4)),vec2(-.55,-.83));
-  vec3 c=mix(vec3(.001,.012,.034),vec3(.003,.042,.082),smoothstep(-.32,.35,up));
-  c+=vec3(.045,.25,.27)*smoothstep(.05,.8,up+.3*side)*(.5+.5*side);
-  return c+dye[0]*.012;
+  vec3 c=mix(vec3(.0006,.0045,.0095),vec3(.001,.0115,.018),smoothstep(-.3,.3,up));
+  // Far overhead there is still a day.
+  c+=vec3(.01,.085,.08)*smoothstep(.1,.85,up+.3*side)*(.4+.6*side);
+  return c+dye[0]*.006;
 }
 vec3 veil(vec3 c,vec3 p){
   vec3 d=p-cameraPosition;
-  float far=max(0.,length(d)-6.5);
-  vec3 through=exp(-far*vec3(.115,.055,.05));
-  return c*through+deep(normalize(d))*(1.-exp(-.085*far));
+  float far=max(0.,length(d)-6.);
+  vec3 through=exp(-far*vec3(.15,.075,.08));
+  return c*through+deep(normalize(d))*(1.-exp(-.11*far));
 }
 float net(vec2 p){
   vec4 t=fieldAt(neuralA,field3,8,p*.35+.05*swift);
@@ -55,7 +57,9 @@ float shaded(vec3 p){
   float s=0.;
   const float o=1.3/1536.;
   for(int i=-1;i<2;i++)for(int j=-1;j<2;j++)s+=texture(shade,q.xyz+vec3(vec2(float(i),float(j))*o,0.));
-  return s/9.;
+  // Shade thins out where the map of it ends.
+  vec2 e=abs(q.xy-.5);
+  return mix(1.,s/9.,smoothstep(.495,.4,max(e.x,e.y)));
 }
 // Sun through moving water, the blue that comes from everywhere, a glint.
 vec3 lit(vec3 c,vec3 n,vec3 p,float gloss,float power,float wrapped){
@@ -65,13 +69,22 @@ vec3 lit(vec3 c,vec3 n,vec3 p,float gloss,float power,float wrapped){
   float ripple=net((p.xz-KEY.xz/KEY.y*p.y)*.95);
   // The light finds the one that matters, the rest of the hold is dim.
   vec2 off_=(p.xz-vec2(spot.x,.6))*vec2(.95,1.15);
-  float pool=.2+.95*exp(-spot.y*dot(off_,off_));
-  vec3 key=vec3(1.75,1.46,1.0)*(.7+.6*ripple)*s*(1.-.72*dusk)*pool;
-  vec3 around=mix(vec3(.03,.055,.085),vec3(.075,.19,.27),.5+.5*n.y)*(1.-.35*dusk);
+  float pool=.13+.97*exp(-1.35*spot.y*dot(off_,off_));
+  vec3 key=vec3(1.62,1.5,1.12)*(.74+.42*ripple)*s*(1.-.72*dusk)*pool;
+  vec3 around=mix(vec3(.012,.026,.034),vec3(.035,.115,.135),.5+.5*n.y)*(1.-.35*dusk);
   vec3 o=c*(around+key*d);
   o+=gloss*key*pow(sat(dot(n,normalize(v+KEY))),power);
   o+=gloss*.35*pow(1.-sat(dot(n,v)),4.)*deep(reflect(-v,n))*3.;
   return o;
+}
+`;
+
+// Her timbers stand against the open water. It comes round one side of them.
+const hullGLSL = /* glsl */ `
+vec3 hull(vec3 c,vec3 n,vec3 p,float open){
+  float day=sat(dot(n,normalize(vec3(-.62,.7,.2)))),ripple=net(p.xy*vec2(.55,.8)+p.z);
+  vec3 o=lit(c,n,p,.03,20.,.2)+c*vec3(1.5,2.3,2.9)*day*day*(.35+.65*ripple)*(1.-.5*dusk);
+  return veil(o,p)*mix(.45,1.,open)*(.72+.5*day);
 }
 `;
 
@@ -106,13 +119,13 @@ export function hold(w) {
         float grain=noise(q*46.)*soft;
         float slope=cos(f)*.34*soft*(.5+.7*noise(q*.35+4.));
         vec3 n=normalize(vec3(.09*(noise(q*5.)-.5)+.1*slope,1.,-slope));
-        vec3 sand=mix(vec3(.36,.27,.17),vec3(.62,.49,.32),.5+.33*crest+.3*(noise(q*2.1)-.5));
+        vec3 sand=mix(vec3(.13,.105,.078),vec3(.3,.25,.18),.5+.33*crest+.3*(noise(q*2.1)-.5));
         sand*=.84+.3*grain;
         // Shell grit and pebbles lie in the troughs.
         vec2 cell=floor(q*9.),in_=fract(q*9.)-.5;
         float h=hash21(cell+salt);
-        float bit=smoothstep(.2,.13,length(in_+.4*vec2(h-.5,fract(h*31.)-.5)))*step(.86,h)*soft;
-        sand=mix(sand,mix(vec3(.86,.8,.72),vec3(.2,.15,.14),step(.95,h)),bit);
+        float bit=smoothstep(.2,.13,length(in_+.4*vec2(h-.5,fract(h*31.)-.5)))*step(.94,h)*soft*(1.-smoothstep(.03,.1,fwidth(q.x)*9.*.35));
+        sand=mix(sand,mix(vec3(.3,.28,.23),vec3(.05,.04,.04),step(.97,h)),bit);
         // Where something came down, the sand is pushed aside.
         vec2 dent=pressed(p);
         vec3 dx=dFdx(p),dy=dFdy(p);
@@ -128,7 +141,8 @@ export function hold(w) {
       // Shafts lean in from the upper left.
       float a=xy.x*.8+xy.y*.5+.05*o.x;
       float s=noise(vec2(a*3.4,.16*swift))*(.35+noise(vec2(a*9.1,.23*swift+4.)));
-      return c+vec3(.12,.34,.33)*s*smoothstep(-.9,1.2,xy.y-.45*xy.x)*(.34+.3*lightLevel.y)*(1.-.5*dusk);
+      s=s*s*2.4;
+      return c+vec3(.055,.21,.19)*s*smoothstep(-.9,1.2,xy.y-.45*xy.x)*(.3+.3*lightLevel.y)*(1.-.5*dusk);
     }`,
   );
   const casters = [];
@@ -155,7 +169,9 @@ export function hold(w) {
         float h=hash21(vec2(s*7.+3.,float(n)));
         potPlace=vec4(s*${slot.toFixed(1)}+c.x+.3*(h-.5),-.05,c.y+.3*(fract(h*17.)-.5),c.w);
         // Some have settled askew.
-        potTilt=.16*(h-.5);
+        potTilt=(n<2?.12:.5)*(h-.5);
+        // The sand has been rising round them for a long time.
+        if(n>1)potPlace.y-=.34*fract(h*41.)+.2*abs(potTilt);
         if(s==stage0){potPlace.y+=.3*hop[n];potTilt+=.22*hop[n]*(n%2==0?1.:-1.);}
         potKind=int(potKinds[int(mod(float(n)+s+1.,3.))]);
         potTurn=c.z;potSeed=h*40.;
@@ -202,14 +218,13 @@ export function hold(w) {
       }
       return ink;
     }
+    ${roughGLSL}${wareGLSL}
     // What the potter painted around the octopus. x: how much of the glaze.
     vec4 ornament(int kind,float a,float y,float seed,out vec3 ground,out vec3 slip,out float gloss){
       float ink=0.,s=a/tau;
-      vec2 q=vec2(a*1.12,y);
+      ground=clayTone(kind);slip=slipTone(kind);
       if(kind==0){
-        ground=mix(vec3(.72,.47,.26),vec3(.86,.64,.4),noise(q*vec2(2.,5.)+seed));
-        slip=vec3(.055,.02,.012);
-        gloss=.12;
+        gloss=.1;
         ink=band(y,.0,.1)+band(y,.15,.19)+band(y,2.03,2.07)+band(y,2.12,2.24)+band(y,2.44,2.6);
         ink=max(ink,scroll(vec2(s*22.,(y-1.76)/.24))*band(y,1.76,2.));
         // Rocks and weed grow in from the edge of the sea.
@@ -219,33 +234,27 @@ export function hold(w) {
         vec2 g=vec2(fract(s*9.+.1*seed)-.5,0.);
         float n=floor(s*9.+.1*seed),h=hash21(vec2(n,floor(seed)));
         float stalk=.35+.35*h,x=(g.x*.78)-.05*sin(7.*y+h*9.);
-        float leaf=abs(x)-.028-.05*pow(abs(sin(17.*y+(x>0.?0.:1.2))),2.)*(1.-sat((y-.3)/stalk));
+        float leaf=abs(x)-(.028+.05*pow(abs(sin(17.*y+(x>0.?0.:1.2))),2.))*sqrt(1.-sat((y-.3)/stalk));
         ink=max(ink,(1.-cut(0.,leaf))*step(y,.32+stalk)*step(.35,h));
       }else if(kind==1){
-        ground=vec3(.74,.8,.83);
-        slip=vec3(.012,.045,.3);
-        gloss=1.;
-        float f=fans(vec2(s*20.,y*3.1));
-        ink=.82*f*(1.-cut(.42,y))+.9*(band(y,.42,.45)+band(y,.49,.505));
-        ink+=.9*(band(y,1.78,1.795)+band(y,1.83,1.86)+band(y,2.0,2.03)+band(y,2.42,2.6)+band(y,.0,.03));
-        vec2 c=vec2(fract(s*12.)-.5,(y-1.93)*3.);
-        float petal=length(vec2(c.x*2.1,c.y));
-        ink=max(ink,.75*band(petal,.13,.22)*band(y,1.86,2.));
-        // Clouds on the neck.
-        ink=max(ink,.6*scroll(vec2(s*8.,(y-2.07)/.3))*band(y,2.07,2.37));
-        ink*=.82+.36*noise(q*9.);
+        // Red clay: tongues over the foot, a meander, and a band of dead leaves.
+        gloss=.32;
+        float tongue=abs(fract(s*26.)-.5)*2.;
+        ink=band(y,.0,.07)+band(y,.12,.44)*(1.-cut(.62-.35*smoothstep(.36,.44,y),tongue));
+        ink+=band(y,.47,.5)+band(y,.53,.545)+band(y,1.62,1.635)+band(y,1.66,1.69);
+        ink+=band(y,1.72,1.94)*key(vec2(s*22.,(y-1.735)/.19));
+        ink+=band(y,1.97,1.99);
+        float leaf=length(vec2((fract(s*30.)-.5)*1.6,(y-2.09)*8.));
+        ink+=(1.-cut(.46,leaf))+band(y,2.19,2.21)+band(y,2.26,2.6);
       }else{
-        ground=vec3(.75,.24,.075);
-        slip=vec3(.012,.011,.014);
-        gloss=.7;
-        // Black ware: the ground is the glaze and the picture is left out.
-        ink=1.;
-        ink-=band(y,1.72,1.94)*(1.-key(vec2(s*22.,(y-1.735)/.19)));
-        ink-=band(y,.3,.33)+band(y,.37,.385)+band(y,1.66,1.68);
+        // Black ware with the figures laid on in bone white.
+        gloss=.55;
+        ink=band(y,1.72,1.96)*fans(vec2(s*24.,(y-1.72)*4.2));
+        ink+=band(y,.3,.33)+band(y,.37,.385)+band(y,1.66,1.68)+band(y,1.98,1.99);
         float ray=abs(fract(s*18.)-.5)*2.;
-        ink-=band(y,.07,.3)*(1.-cut(1.-(y-.07)/.23,ray));
-        float leaf=length(vec2((fract(s*16.)-.5)*1.5,(y-2.02)*7.));
-        ink-=.95*(1.-cut(.5,leaf));
+        ink+=band(y,.07,.3)*(1.-cut(1.-(y-.07)/.23,ray));
+        ink+=band(y,2.02,2.3)*scroll(vec2(s*14.,(y-2.02)/.28))+band(y,2.42,2.47);
+        ink*=.84;
       }
       ink=clamp(ink,0.,1.);
       return vec4(ink);
@@ -265,12 +274,15 @@ export function hold(w) {
       stand(idx);
       float a=(st.x-.5)*tau,k=st.y*1.2;
       // Up the outside, over the lip, and down into the dark.
-      float y=min(k,1.)*${tall.toFixed(1)},r=clayR(potKind,y);
+      // Many a lip is chipped.
+      float chip=.02+.2*smoothstep(.62,.72,noise(vec2(cos(a),sin(a))*1.5+potSeed*1.3))*(idx==1?.45:1.);
+      float top=${tall.toFixed(1)}-chip;
+      float y=min(k,1.)*top,r=clayR(potKind,y);
       float lean=(clayR(potKind,y+.03)-clayR(potKind,y-.03))/.06;
       vec3 n=normalize(vec3(sin(a),-lean,cos(a)));
       float inner=smoothstep(1.,1.02,k);
       if(k>1.){
-        y=${tall.toFixed(1)}+.02*sin(min(1.,(k-1.)/.02)*pi)-max(0.,k-1.02)*2.8;
+        y=top+.02*sin(min(1.,(k-1.)/.02)*pi)-max(0.,k-1.02)*2.8;
         r=clayR(potKind,y)-.055*inner;
         n=normalize(vec3(-sin(a),1.5-1.5*inner,-cos(a)));
       }
@@ -289,27 +301,62 @@ export function hold(w) {
       vec3 ground,slip,n=normalize(out_);
       float gloss,a=pot.x,y=pot.y;
       vec3 v=normalize(cameraPosition-at);
-      if(pot.w>.5||dot(n,v)<-.35){gl_FragColor=vec4(veil(vec3(.012,.012,.016)*(1.+6.*smoothstep(2.1,2.5,y)),at),1.);return;}
+      if(pot.w>.5||dot(n,v)<-.35){gl_FragColor=vec4(veil(vec3(.004,.004,.005)*(1.+6.*smoothstep(2.1,2.5,y)),at),1.);return;}
+      vec2 q=vec2(a*1.12,y);
+      vec3 worn=ruin(q,pot.z);
+      // What is written stands on a face the sea has left alone.
+      float clean=paint.z>.5?sat(wordsTake.z*2.)*smoothstep(.55,.85,y)*(1.-smoothstep(1.6,1.75,y)):0.;
+      worn*=1.-.85*clean;
       float ink=ornament(int(paint.x+.5),a,y,pot.z,ground,slip,gloss).x,wet=0.;
+      ink*=1.-.8*worn.z;
       if(paint.z>.5&&wordsTake.z>0.){
         vec2 written=inscribed(int(paint.x+.5),a,y,ink);
         ink=written.x;wet=written.y;
       }
       vec3 c=mix(ground,slip,ink);
-      // The wheel left its rings, the sea its crust.
-      vec2 q=vec2(a*1.12,y);
-      float crust=smoothstep(.6,.78,fbm(q*2.3+pot.z)+.3*smoothstep(.35,.0,y));
-      float wheel=sin(y*95.+3.*noise(vec2(a*2.,y*3.)));
-      n=normalize(n+(1.-gloss)*.035*wheel*vec3(0.,1.,0.)+crust*.3*(vec3(fbm(q*9.),fbm(q*9.+9.),fbm(q*9.+17.))-.5));
-      c*=.88+.22*fbm(q*vec2(3.,9.)+pot.z);
-      c=mix(c,mix(vec3(.42,.4,.32),vec3(.24,.32,.22),noise(q*6.))*(.6+.6*noise(q*31.)),.72*crust);
-      gloss*=1.-.9*crust;
+      // The wheel left its rings, time its cracks, the sea its crust.
+      float stain_=fbm(q*vec2(1.7,3.1)+pot.z);
+      c*=.62+.7*stain_;
+      float grit=noise(q*34.);
+      c=mix(c,mix(vec3(.16,.15,.115),vec3(.075,.1,.07),noise(q*5.))*(.4+.9*grit),.86*worn.y);
+      // How the surface rises: rings of the wheel, lumps of the crust.
+      float lump=noise(q*11.);
+      vec2 rise=vec2(0.,.05*(1.-gloss)*cos(y*95.)*(1.-smoothstep(.006,.02,fwidth(y))));
+      rise+=worn.y*.02*(vec2(noise(q*11.+vec2(.2,0.)),noise(q*11.+vec2(0.,.2)))-lump)*55.;
+      // Barnacles: low cones of six worn plates, grown into one another and as
+      // dirty as the crust they stand in.
+      vec2 g=q*9.5;
+      float small_=1.-smoothstep(.35,1.1,fwidth(g.x)+fwidth(g.y)),lives=0.;
+      if(worn.y>.1&&small_>0.){
+        vec2 c0=floor(g),in_=g-c0,to=vec2(1.);
+        float a1=9.,a2=9.,h=0.;
+        for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
+          vec2 o=vec2(float(i),float(j));
+          float k=hash21(c0+o+floor(pot.z));
+          vec2 d=o+vec2(fract(k*13.),fract(k*29.))-in_;
+          d*=vec2(1.,.8+.5*fract(k*71.));
+          float l=dot(d,d);
+          if(l<a1){a2=a1;a1=l;h=k;to=d;}else a2=min(a2,l);
+        }
+        a1=sqrt(a1);
+        float plate=abs(sin(atan(to.y,to.x)*3.+h*20.));
+        float edge=a1/(.34+.3*fract(h*57.))+.22*(.6-plate);
+        lives=step(.3,h)*smoothstep(.12,.4,worn.y)*(1.-smoothstep(.8,1.05,edge))*smoothstep(.0,.1,sqrt(a2)-a1)*small_;
+        vec3 shell=mix(vec3(.085,.085,.06),vec3(.2,.185,.14),fract(h*7.))*(.45+.55*plate)*(.6+.8*noise(q*70.));
+        // The mouth is closed by plates of the same bone.
+        shell*=1.-.4*smoothstep(.5,.36,edge);
+        c=mix(c,shell,lives*.85);
+        rise=mix(rise,-to/max(a1,.02)*(edge<.4?.4:-.6+.25*plate),lives*smoothstep(.02,.1,a1));
+      }
+      c*=1.-.96*min(1.,1.6*worn.x)*(1.-lives);
+      n=roughen(n,at,q,rise);
+      gloss*=(1.-.95*worn.y)*(1.-lives)*(.35+.9*stain_);
       // It stands in its own shade.
-      c*=.35+.65*smoothstep(-.05,.6,y);
+      c*=.3+.7*smoothstep(-.05,.6,y);
       // The light that finds the one that matters spills onto the writing.
       float found=paint.z>.5?sat(wordsTake.z*1.5)*(1.-wordsTake.y):0.;
       vec3 shine=lit(c,n,at,.5*gloss+wet,mix(18.,90.,max(gloss,wet)),.12);
-      gl_FragColor=vec4(veil(shine+found*c*vec3(.5,.42,.3),at),1.);
+      gl_FragColor=vec4(veil(shine+found*c*vec3(.95,.85,.66),at),1.);
     `,
       },
     ),
@@ -328,7 +375,9 @@ export function hold(w) {
       float r0=clayR(potKind,y);
       vec2 c=vec2(r0+.3*pow(sin(pi*k),.7)-.02,mix(y,y+.1,sin(pi*k)));
       vec2 way=normalize(vec2(.3*cos(pi*k)*pi+(clayR(potKind,y1)-clayR(potKind,y0)),(y1-y0)));
-      float t=potKind==1?0.:.062;
+      float t=.062;
+      // Some have lost one.
+      if(idx/2!=1&&fract(potSeed*.37+.5*hand)>.7)t=0.;
       vec3 q=vec3(c.x+way.y*cos(b)*t,c.y-way.x*cos(b)*t,1.4*sin(b)*t);
       vec3 n=vec3(way.y*cos(b),-way.x*cos(b),sin(b));
       q.x*=hand;n.x*=hand;
@@ -341,42 +390,87 @@ export function hold(w) {
       {
         ...potted,
         fragment: /* glsl */ `
-      vec3 c=paint.x<.5?mix(vec3(.055,.02,.012),vec3(.75,.52,.3),band(fract(pot.y*7.),.3,.62)*step(pot.y,.93)):vec3(.012,.011,.014);
+      vec3 c=mix(vec3(.02,.014,.012),vec3(.15,.14,.1),smoothstep(.45,.7,fbm(vec2(pot.y*5.+pot.z,pot.x*1.3)))*(.5+.6*noise(vec2(pot.y*60.,pot.x*9.))));
       gl_FragColor=vec4(veil(lit(c,normalize(out_),at,.25,40.,.12),at),1.);
     `,
       },
     ),
   );
   // Her ribs. They go on for ever, and some have given way.
-  const timber = { code: '', fragmentCode: lightGLSL };
+  const timber = { code: '', fragmentCode: lightGLSL + hullGLSL };
   sheet(
     w,
-    18,
-    8,
+    9,
+    12,
     44,
     /* glsl */ `
-    float step_=2.9,x=step_*(floor(cameraPosition.x/step_)+float(idx/2)-4.);
-    float back=float(idx%2);
-    float h=hash21(vec2(x+3.,salt+back)),long_=back>.5?1.:mix(.34,.95,h);
-    float k=st.y*long_*1.42-.1,a=(st.x-.5)*tau;
-    vec2 c=vec2(-10.4+4.6*(1.-cos(k*1.35))+.3*back,-.4+7.6*sin(k*1.35));
+    float step_=2.9,x=step_*(floor(cameraPosition.x/step_)+float(idx)-4.);
+    float h=hash21(vec2(x+3.,salt)),long_=mix(.5,1.2,h);
+    float a=(st.x-.5)*tau;
+    // Broken off, not sawn.
+    float k=st.y*(long_-.11*noise(vec2(cos(a)*1.9+x,sin(a)*1.9+h*9.))*st.y)*1.42-.1;
+    vec2 c=vec2(-10.4+4.6*(1.-cos(k*1.35)),-.4+7.6*sin(k*1.35));
     vec2 way=normalize(vec2(4.6*sin(k*1.35),7.6*cos(k*1.35)));
     vec2 box=sign(vec2(cos(a),sin(a)))*pow(abs(vec2(cos(a),sin(a))),vec2(.45));
     float worn=1.-.25*noise(vec2(st.y*13.,h*31.));
-    float fat=(.42*worn+.06)*(1.-.35*st.y)*smoothstep(1.,.985,st.y);
+    float fat=(.5*worn+.06)*(1.-.35*st.y)*(.7+.3*smoothstep(1.,.93,st.y))*step(st.y,.999);
     p=vec3(x+.5*h+box.x*fat*.8,c.y+(-way.x)*box.y*fat,c.x+way.y*box.y*fat);
-    if(back>.5)p=vec3(0.,-60.,0.);
     out_=normalize(vec3(box.x,-way.x*box.y,way.y*box.y));
     paint=vec3(st.y*long_*9.,a,h);
   `,
     {
       code: 'varying vec3 out_;',
-      fragmentCode: `${lightGLSL} varying vec3 out_;`,
+      fragmentCode: `${lightGLSL}${hullGLSL} varying vec3 out_;`,
       fragment: /* glsl */ `
       float g=noise(vec2(paint.x*.8+paint.z*9.,paint.y*7.)),k=fbm(vec2(paint.x*2.,paint.y*1.7)+paint.z*30.);
-      vec3 c=mix(vec3(.075,.045,.028),vec3(.24,.16,.1),g*.7+.3*k);
-      c=mix(c,mix(vec3(.13,.2,.11),dye[1]*.45,step(.72,noise(vec2(paint.x*.7,paint.z*9.)))),smoothstep(.5,.68,k));
-      gl_FragColor=vec4(veil(lit(c,normalize(out_+.5*(g-.5)),at,.04,20.,.2),at),1.);
+      // Where she broke, the wood stands in splinters.
+      float y=paint.y*5.+paint.z*40.,bite=1.-abs(2.*fract(y)-1.);
+      if(st.y>1.-(.03+.1*noise(vec2(floor(y),paint.z*23.)))*(1.5-bite)*(1.-.4*sin(paint.y+paint.z*9.)))discard;
+      vec3 c=mix(vec3(.022,.015,.011),vec3(.1,.07,.046),g*.7+.3*k);
+      c=mix(c,mix(vec3(.05,.075,.045),dye[1]*.16,step(.72,noise(vec2(paint.x*.7,paint.z*9.)))),smoothstep(.5,.68,k));
+      gl_FragColor=vec4(hull(c*1.5,normalize(out_+.5*(g-.5)),at,1.),1.);
+    `,
+    },
+  );
+  // What is left of her planking: the water shines in between.
+  sheet(
+    w,
+    5 * 12,
+    12,
+    3,
+    /* glsl */ `
+    float step_=5.8,cell=floor(cameraPosition.x/step_)+float(idx/12)-2.,row_=float(idx%12);
+    float h=hash21(vec2(cell+3.,salt+row_)),h2=hash21(vec2(row_*3.1,cell+salt));
+    float x=mix(-.05+.42*step(.6,h2)*h,1.05-.45*step(h2,.35)*h,st.x);
+    float k=.13+.108*(row_+.5*(h2-.5)+(st.y-.5)*(.5+.42*h)+.16*(noise(vec2(x*5.,h*20.))-.5)+(x-.5)*2.6*(h2-.5)*step(.6,h));
+    vec2 c=vec2(-10.8+4.6*(1.-cos(k*1.35)),-.4+7.6*sin(k*1.35));
+    p=vec3((cell+x)*step_,c.y,c.x-.1);
+    if(fract(h*19.)<.32+.03*row_)p=vec3(0.,-60.,0.);
+    paint=vec3((cell+x)*7.,st.y*3.,h);
+    out_=normalize(vec3(.25*(h-.5),-.45*k,1.));
+    // How long it is, for the splinters at its ends.
+    alpha=1.1-.45*step(h2,.35)*h-.42*step(.6,h2)*h;
+  `,
+    {
+      code: 'varying vec3 out_;',
+      fragmentCode: `${lightGLSL}${hullGLSL} varying vec3 out_;`,
+      fragment: /* glsl */ `
+      float g=noise(vec2(paint.x*.6,paint.y*9.+paint.z*30.)),k=fbm(vec2(paint.x*.5,paint.y*.8)+paint.z*30.);
+      if(k>.67)discard;
+      // It tore along the grain: long splinters, each of its own length.
+      float y=st.y*13.+paint.z*50.+.5*noise(vec2(paint.x*1.5,paint.z*9.));
+      vec2 tear=vec2(noise(vec2(floor(y),paint.z*31.)),noise(vec2(floor(y)+40.,paint.z*17.)));
+      float bite=1.-abs(2.*fract(y)-1.);
+      vec2 left_=(tear*tear*.2+.05*noise(vec2(st.y*3.,paint.z*77.)))*(1.6-bite);
+      float in1=st.x*alpha-left_.x,in2=(1.-st.x)*alpha-left_.y;
+      if(min(in1,in2)<0.)discard;
+      // A thick plank: light on its upper edge, dark below, seams along the grain.
+      float px=fwidth(st.y),top=smoothstep(.8-px,.92,st.y),under=smoothstep(.22,.04,st.y);
+      vec3 n=normalize(out_+vec3(0.,1.6*top-1.3*under+.5*(g-.5),0.));
+      vec3 c=mix(vec3(.03,.022,.016),vec3(.13,.095,.062),g*.7+.3*k);
+      c=mix(c,vec3(.045,.06,.04),smoothstep(.45,.6,k));
+      c*=mix(1.,.35,smoothstep(.3,.12,bite)*(1.-smoothstep(.1,.3,px*13.)));
+      gl_FragColor=vec4(hull(c,n,at,1.-.6*under),1.);
     `,
     },
   );
@@ -404,8 +498,8 @@ export function hold(w) {
     {
       ...timber,
       fragment: /* glsl */ `
-      vec3 c=mix(vec3(.05,.13,.05),vec3(.3,.24,.05),paint.x*.8+.2*paint.y);
-      c=mix(c,dye[1]*.35,step(.8,fract(paint.x*7.))*.7);
+      vec3 c=mix(vec3(.02,.05,.028),vec3(.11,.085,.03),paint.x*.8+.2*paint.y);
+      c=mix(c,dye[1]*.12,step(.8,fract(paint.x*7.))*.7);
       c*=.6+.6*paint.y+.3*sin(st.x*pi);
       gl_FragColor=vec4(veil(lit(c,normalize(vec3(.2,.5,.8)),at,.05,20.,.6),at),1.);
     `,
@@ -463,10 +557,10 @@ function shark(w) {
       vec3 n=normalize(cross(dFdx(at),dFdy(at)));
       if(dot(n,cameraPosition-at)<0.)n=-n;
       float k=paint.x,a=paint.y;
-      vec3 c=vec3(.13,.19,.235);
+      vec3 c=vec3(.3,.41,.43);
       if(paint.z<.5){
         float belly=smoothstep(-.18,-.38,a+.12*noise(vec2(k*17.,3.))+.1*smoothstep(.2,.0,k));
-        c=mix(c*(.85+.25*noise(vec2(k*60.,a*9.))),vec3(.62,.68,.7),belly);
+        c=mix(c*(.85+.25*noise(vec2(k*60.,a*9.))),vec3(1.1,1.15,1.1),belly);
         float gill=0.;
         for(int i=0;i<5;i++)gill=max(gill,bell((k-.215-.017*float(i)-.02*a)*260.));
         c*=1.-.8*gill*smoothstep(.55,.2,abs(a+.02));

@@ -3,6 +3,7 @@
 // vertex shader reads by the ground each camel has covered. Planted feet go
 // back at exactly that rate, so they stay where they were put.
 import * as T from 'three';
+import { mix, smooth } from '../random.js';
 
 // Height of the withers in the model's units, and how much of the recorded
 // step a camel takes at this slow pace.
@@ -10,6 +11,29 @@ export const WITHERS = 1.8,
   STEP = 0.72;
 const PHASES = 32,
   ROWS = 5;
+
+// The network's feet, on the bones of this camel. Its painted fore knee sinks
+// in the swing until the shank lies flat under the chest, for the legs here are
+// longer than those of the plates. The foot keeps its place along the ground
+// and its moment; it is lifted a little less, and the knee is put where a
+// forearm of .72 and a shank of .66 from the shoulder at 1.42 would have it.
+const LIFT = 1.3;
+function carried(leg, fore) {
+  const [kx, ky] = leg.knee;
+  if (!fore) return [leg.x, leg.y, kx, ky];
+  const y = leg.y * (1 - 0.38 * smooth(0, 0.12, leg.y));
+  const fx = leg.x * WITHERS * STEP,
+    fy = y * WITHERS * LIFT - 1.34;
+  const long = Math.hypot(fx, fy),
+    reach = Math.min(1.375, long);
+  const a = (0.72 ** 2 - 0.66 ** 2 + reach ** 2) / (2 * reach),
+    b = Math.sqrt(Math.max(0, 0.72 ** 2 - a ** 2));
+  // Bent forward, as a knee is.
+  const x = (fx * a - fy * b) / long,
+    h = 1.34 + (fy * a + fx * b) / long;
+  const own = smooth(0.4, 0.36, ky);
+  return [leg.x, y, mix(kx, x / (WITHERS * STEP), own), mix(ky, h / WITHERS, own)];
+}
 
 // Two individuals with a full stride (some seeds paint the short, shuffling one).
 export function camelTable(gaits, seed) {
@@ -24,7 +48,7 @@ export function camelTable(gaits, seed) {
     const mean = [0, 1].map((c) => poses.reduce((sum, p) => sum + p.head[c], 0) / PHASES);
     poses.forEach((pose, k) => {
       pose.legs.forEach((leg, i) =>
-        data.set([leg.x, leg.y, leg.knee[0], leg.knee[1]], 4 * ((ROWS * v + i) * PHASES + k)),
+        data.set(carried(leg, i % 2 === 1), 4 * ((ROWS * v + i) * PHASES + k)),
       );
       data.set(
         [pose.front, pose.rear, pose.head[0] - mean[0], pose.head[1] - mean[1]],
@@ -61,7 +85,7 @@ vec2 camelLeg(vec2 q,float bone,float phase,float lifted,float rear,float wave){
   vec4 s=stepRow(leg,phase);
   float hip=fore?.55:-.62,x=q.x-hip;
   vec2 top=vec2(hip,1.42+lifted);
-  vec2 foot=vec2(hip+s.x*${(WITHERS * STEP).toFixed(4)},.08+s.y*${(WITHERS * 1.3).toFixed(4)});
+  vec2 foot=vec2(hip+s.x*${(WITHERS * STEP).toFixed(4)},.08+s.y*${(WITHERS * LIFT).toFixed(4)});
   vec2 knee=vec2(hip+s.z*${(WITHERS * STEP).toFixed(4)},.08+s.w*${WITHERS.toFixed(4)});
   if(fore){
     float a=-.95-.5*wave;

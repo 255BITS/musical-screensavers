@@ -1,5 +1,5 @@
 import { TAU, clamp, smooth } from '../random.js';
-import { Liquid, face, front, lips, rim } from './ferro-shape.js';
+import { Liquid, bow, face, front, rim } from './ferro-shape.js';
 
 const { sin, cos, abs, max } = Math;
 const scale = 150,
@@ -8,8 +8,10 @@ const scale = 150,
 
 // The two beside the vase, cut from one sheet each. The vase does the rest.
 function head(c, side, near, tilt) {
-  const across = (x, y) => side * scale * (face.gap - near - x - tilt * (lips - y));
-  const point = (x, y) => [across(x, y), -scale * (y + face.foot)];
+  const point = (x, y) => {
+    const [ahead, up] = bow(x, y, tilt);
+    return [side * scale * (face.gap - near - ahead), -scale * (up + face.foot)];
+  };
   c.beginPath();
   for (let y = 0; y <= 3.5; y += 0.03) c.lineTo(...point(front(y / face.high), y));
   c.bezierCurveTo(...point(-0.7, 4.15), ...point(-2.1, 4.3), ...point(-2.35, 3.2));

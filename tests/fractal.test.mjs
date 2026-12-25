@@ -67,6 +67,8 @@ test('it paints what the trained network paints', () => {
 });
 
 test('no flight ever jumps, whatever the music does', () => {
+  // Domes grow and go with the order of the mirrors: no faster than the eye can follow.
+  const fold = 0.016;
   const limits = { shape: 0.4, shift: 0.09, way: 0.02, aisle: 0.06, stand: 0.06, light: 0.6 };
   for (let seed = 1; seed < 9; seed++) {
     const rng = random(seed),
@@ -94,6 +96,7 @@ test('no flight ever jumps, whatever the music does', () => {
           assert.ok(Math.abs(d) < limits[key], `${key} ${k} moved ${d}`);
         });
       assert.ok(Math.abs(now.yaw - before.yaw) < 0.03 && Math.abs(now.pitch - before.pitch) < 0.03);
+      assert.ok(Math.abs(Math.log(now.shape[0] / before.shape[0])) < fold);
       moved += Math.abs(now.shape[0] - before.shape[0]);
       // Never in a wall.
       const [x, y, wide, high] = now.aisle;
@@ -101,6 +104,20 @@ test('no flight ever jumps, whatever the music does', () => {
       before = now;
     }
     assert.ok(moved > 6, 'the order of the mirrors changes');
+  }
+});
+
+// A slide that only ever comes closer to its goal leaves a rose with one crooked arm.
+test('every room is whole in the end', () => {
+  for (let seed = 1; seed < 9; seed++) {
+    const flight = new Flight(random(seed), new Float32Array(12), false);
+    const calm = { signal: new Float32Array(4), struck: 0, until: 0 };
+    for (let room = 0; room < 6; room++) {
+      calm.struck++;
+      for (let i = 0; i < 30 * 17; i++) flight.step(1 / 30, { low: 0, mid: 0, foresight: calm });
+      const order = flight.view(1).shape[0];
+      assert.ok(Math.abs(order / Math.round(order) - 1) < 0.01, `${order} mirrors`);
+    }
   }
 });
 

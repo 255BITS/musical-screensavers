@@ -82,6 +82,16 @@ export class Ink {
   amount(y) {
     return this.sums[this.row(y) + COLS];
   }
+  // Where x lies across the limb it is in: -1 at its left edge, 1 at its right.
+  across(y, x) {
+    const at = (this.row(y) / (COLS + 1)) * COLS,
+      c = clamp(floor(((x + this.wide) * COLS) / (2 * this.wide)), 0, COLS - 1);
+    let a = c,
+      b = c;
+    while (a > 0 && this.bits[at + a - 1]) a--;
+    while (b < COLS - 1 && this.bits[at + b + 1]) b++;
+    return b > a ? (2 * (c - a)) / (b - a) - 1 : 0;
+  }
   // The place in a row with this share of its ink on the left.
   place(y, share) {
     const { sums } = this,
@@ -126,11 +136,13 @@ export function deal(count, rng, sample) {
 
 // Hang the shards where the two pictures need them: x is what lamp A sees on
 // its wall, -z what lamp B sees. Both stand `far` away. Six numbers a shard:
-// its place, and its reach along x, y and z.
-export function hang(shards, A, B, far, out) {
+// its place, and its reach along x, y and z. When both pictures are the same one,
+// a shard takes the same place in each: the heap is then that figure itself, in
+// relief, and stands with its face to the audience. `faces` gets the way each piece
+// of it is turned.
+export function hang(shards, A, B, far, out, twin = false, faces = null) {
   // A shard that only one picture needs hangs close to that lamp, beside the
-  // other beam. The heap itself stays within reach of the middle.
-  const reach = A.wide > 2 ? 1.05 : 9;
+  // other beam.
   for (let i = 0; i < shards.length; i++) {
     const s = shards[i],
       { size } = s,
@@ -148,24 +160,30 @@ export function hang(shards, A, B, far, out) {
       a = A.amount(ya);
       b = B.amount(yb);
       const p = a ? A.place(ya, s.a) : 0,
-        q = b ? B.place(yb, s.b) : 0;
-      if (!a || !b) {
+        q = twin ? p : b ? B.place(yb, s.b) : 0;
+      if (twin ? !a : !a || !b) {
         only = a ? 1 : b ? 2 : 3;
         break;
       }
       // A thin limb on one wall gives little room for a broad one on the other,
       // so that one gets help. A few pieces close every chink.
-      if (s.rank < (b < 24 ? 0.4 : 0.06)) only = 1;
-      if (s.rank > (a < 24 ? 0.6 : 0.94)) only = 2;
+      if (!twin && s.rank < (b < 24 ? 0.4 : 0.06)) only = 1;
+      if (!twin && s.rank > (a < 24 ? 0.6 : 0.94)) only = 2;
       if (only) break;
-      const wideA = Math.abs(p) > reach,
-        wideB = Math.abs(q) > reach;
-      if (wideA || wideB) {
-        only = s.rank < (wideA ? (wideB ? 0.5 : 0.7) : 0.3) ? 1 : 2;
-        break;
-      }
       x = p * (1 - z / far);
       z = -q * (1 - x / far);
+    }
+    // Not quite flat: it has the thickness of a stone or two.
+    if (twin && !only) {
+      const deep = 0.12 * (s.b - 0.5) * min(1, a / 60);
+      x += deep;
+      z += deep;
+      const t = 0.95 * A.across(y / (1 - z / far), A.place(y / (1 - z / far), s.a)),
+        up = 0.5 * (s.rank - 0.4),
+        n = Math.sqrt(1 - t * t);
+      faces[4 * i] = Math.SQRT1_2 * (n + t);
+      faces[4 * i + 1] = up;
+      faces[4 * i + 2] = Math.SQRT1_2 * (n - t);
     }
     const near = 5.5 + 0.6 * s.rank,
       k = only ? 1 - near / far : 1;
@@ -184,9 +202,8 @@ export function hang(shards, A, B, far, out) {
       x = near;
     }
     const some = (only === 1 ? A : B).amount(y) > 0 || !only ? k : 0;
-    // A shard never reaches much further than the limb it belongs to. The ones
-    // that make the beast's far ends alone overlap more, so no gap opens there.
-    const lone = A.wide > 2 ? 2.2 : 1.3;
+    // A shard never reaches much further than the limb it belongs to.
+    const lone = 1.3;
     const room = (ink) => some * (only ? lone : 1) * min(size, 0.04 + 0.55 * size + 0.0018 * ink);
     out[o] = x;
     out[o + 1] = y * k;

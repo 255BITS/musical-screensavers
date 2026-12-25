@@ -35,6 +35,7 @@ function sheet(models, row, stroke) {
   const data = {
     cache: {},
     nets: models.nets,
+    gaits: models.gaits,
     stroke,
     design: driver.pose.slice(),
     a: fields[0],

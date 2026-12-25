@@ -2,11 +2,12 @@ import { TAU, mix, random, smooth } from '../random.js';
 import { spot as place, Tale } from './dahlia-tale.js';
 
 const { sin, cos, max, min, abs, floor, sqrt, PI } = Math;
-const blue = ['#0c3f9e', '#1763c4', '#1a86c8', '#2a4fc0'];
+const coat = ['#0a1420', '#0d2430', '#0b2f3a', '#1a1636'];
 const wrap = (a) => a - TAU * Math.round(a / TAU);
 
-// The dahlia whose petals have eyes, and the peacock it belongs to, in flat color.
-export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, colors, gradient, a, b }) {
+// The black dahlia whose petals have eyes, and the bird it belongs to, in flat color.
+export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, gradient, a, b }) {
+  const colors = ['#7d1020', '#33103f', '#8a4a22'];
   if (!cache.tale) {
     cache.tale = new Tale(random(floor(1e6 * abs(design[4] + 3 * design[9]))), design, false);
     cache.from = clock;
@@ -27,19 +28,29 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
   }
   const { eyes, fan, rise, t } = tale,
     k = h / 3.5;
-  // Evening over a clipped hedge, a lawn and a path.
-  c.fillStyle = gradient(0, -h, 0, 0.25 * h, '#27306e', '#a86a86', '#ffb27a');
+  // Night over the wall of a ruined abbey, long grass and a path.
+  c.fillStyle = gradient(0, -h, 0, 0.6 * h, '#05060d', '#141a30', '#2c3a5c');
   c.fillRect(-1.2 * w, -1.2 * h, 2.4 * w, 2.4 * h);
-  spot(0.6 * w * tale.hand, -0.25 * h, 3 * k, '#ffd9a0a0');
-  c.fillStyle = '#123a24';
-  c.fillRect(-1.2 * w, -0.55 * k, 2.4 * w, 4 * k);
-  for (let i = 0; i < 90; i++) {
-    const x = ((((i * 0.31 - tale.travel * 0.5) % 9) + 9) % 9) * 1.6 - 7.2;
-    oval(x * k, (-0.55 + 0.12 * a[i % 60][1]) * k, 0.24 * k, 0.17 * k, i % 3 ? '#164a2a' : '#1f5c30');
+  spot(0.5 * w * tale.hand, -0.72 * h, 3 * k, '#8fa9d850');
+  oval(0.5 * w * tale.hand, -0.72 * h, 0.62 * k, 0.62 * k, '#c3cfe6');
+  for (let i = -1; i < 8; i++) {
+    const x = ((((i * 2.4 - tale.travel * 0.5) % 19.2) + 19.2) % 19.2) - 9.6,
+      top = -1.5 - 0.5 * a[(i + 8) % 60][1];
+    c.fillStyle = '#10131d';
+    c.beginPath();
+    // The arch is cut out of the bay.
+    c.rect(x * k, top * k, 2.44 * k, 4.2 * k);
+    c.moveTo((x + 0.72) * k, 1.1 * k);
+    c.lineTo((x + 0.72) * k, -0.1 * k);
+    c.quadraticCurveTo((x + 0.76) * k, -0.75 * k, (x + 1.2) * k, -1.1 * k);
+    c.quadraticCurveTo((x + 1.64) * k, -0.75 * k, (x + 1.68) * k, -0.1 * k);
+    c.lineTo((x + 1.68) * k, 1.1 * k);
+    c.closePath();
+    c.fill('evenodd');
   }
-  c.fillStyle = '#2f7a35';
-  c.fillRect(-1.2 * w, 2 * k, 2.4 * w, 3 * k);
-  c.fillStyle = '#8d7c86';
+  c.fillStyle = '#0b1512';
+  c.fillRect(-1.2 * w, 1.9 * k, 2.4 * w, 3 * k);
+  c.fillStyle = '#2a2f3e';
   c.fillRect(-1.2 * w, 2.55 * k, 2.4 * w, 0.62 * k);
   c.save();
   c.scale(k, k);
@@ -61,9 +72,14 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
     c.stroke();
     if (eye > 0.02) {
       const r = wide * 0.62 * eye;
-      oval(long * 0.66, 0, 1.25 * r, r, colors[0]);
-      oval(long * 0.62, 0, 0.85 * r, 0.68 * r, '#1c79c8');
-      oval(long * 0.6, 0, 0.45 * r, 0.38 * r, '#050310');
+      oval(long * 0.66, 0, 1.25 * r, r, '#4a2a14');
+      oval(long * 0.62, 0, 0.85 * r, 0.68 * r, '#0f6f86');
+      oval(long * 0.6, 0, 0.55 * r, 0.48 * r, '#030208');
+      // Then it looks at us.
+      if (tale.watch > 0.05) {
+        oval(long * 0.6, 0, 0.36 * r * tale.watch, 0.36 * r, '#d2541a');
+        oval(long * 0.6, 0, 0.34 * r * tale.watch, 0.07 * r, '#030208');
+      }
     }
     c.restore();
   };
@@ -96,7 +112,7 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
     }
   };
   const tints = (cache.tints ??= [0, 1, 2, 3].map((i) =>
-    gradient(0, 0, 1, 0, colors[1], colors[i % 3 === 2 ? 0 : i % 3], i % 2 ? colors[0] : colors[2]),
+    gradient(0, 0, 1, 0, '#050308', i % 3 === 2 ? colors[1] : '#140810', colors[i % 3]),
   ));
   const gradientOf = (i, q) => tints[floor(3.99 * (0.5 + 0.5 * sin(5.4 * q * q + 0.4 * (i % 3))))];
 
@@ -118,8 +134,8 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
           way + 0.25 * o,
           (0.16 + 0.26 * r) * from,
           (0.05 + 0.1 * r) * from,
-          blue[(i * 3 + j) % 4],
-          '#58b7e8',
+          coat[(i * 3 + j) % 4],
+          '#1f6f7c',
         );
       }
     }
@@ -131,28 +147,26 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
     for (let i = -4; i <= 4; i++) {
       const q = -PI / 2 - 0.15 + 0.17 * i;
       line(0, -0.15, 0.62 * cos(q), 0.62 * sin(q) - 0.1, colors[2], 0.012);
-      petal(0.6 * cos(q), 0.6 * sin(q) - 0.1, q, 0.17, 0.05, '#7c8cf0', '#c9d2ff');
+      petal(0.6 * cos(q), 0.6 * sin(q) - 0.1, q, 0.17, 0.05, '#0e2c3a', '#2f8a94');
     }
     c.beginPath();
     c.moveTo(0.14, -0.1);
     c.quadraticCurveTo(0.42, -0.04, 0.6, 0.16);
     c.quadraticCurveTo(0.36, 0.1, 0.12, 0.12);
-    c.fillStyle = '#e8d8b4';
+    c.fillStyle = '#2a2624';
     c.fill();
-    oval(0, 0, 0.24, 0.22, '#1b8fd0');
-    oval(0.06, -0.09, 0.12, 0.045, '#f4ecd8');
-    oval(0.06, 0.09, 0.13, 0.055, '#f4ecd8');
-    oval(0.08, -0.01, 0.06, 0.06, '#ffb52e');
-    oval(0.085, -0.01, 0.035, 0.035, '#050308');
-    oval(0.1, -0.03, 0.012, 0.012, '#ffffff');
+    oval(0, 0, 0.24, 0.21, '#12303c');
+    oval(0.07, 0, 0.13, 0.1, '#5c1510');
+    oval(0.08, -0.01, 0.055, 0.055, '#e07a24');
+    oval(0.085, -0.01, 0.028, 0.028, '#050308');
     c.restore();
   };
   const leg = (x0, y0, x1, y1) => {
     const mx = (x0 + x1) / 2 - 0.14,
       my = (y0 + y1) / 2;
-    line(x0, y0, mx, my, '#d99a3a', 0.09);
-    line(mx, my, x1, y1, '#d99a3a', 0.06);
-    for (const d of [-0.24, 0, 0.26]) line(x1, y1, x1 + d, y1 + 0.07, '#d99a3a', 0.045);
+    line(x0, y0, mx, my, '#3a3230', 0.09);
+    line(mx, my, x1, y1, '#3a3230', 0.06);
+    for (const d of [-0.24, 0, 0.26]) line(x1, y1, x1 + d, y1 + 0.07, '#3a3230', 0.045);
   };
 
   for (let i = 0; i < 5; i++) {
@@ -165,11 +179,11 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
     look = tale.look[0];
   if (profile < 0.5) {
     c.save();
-    if (tale.stalk > 0.02) {
+    if (tale.stalk > 0.02 && tale.stem > 0.02) {
       const top = -tale.up;
-      line(0.1, 2.95, 0, mix(2.95, top, tale.stalk), '#2c6b2c', 0.13);
+      line(0.1, 2.95, 0, mix(2.95, top, tale.stalk), '#1c2a1c', 0.13 * tale.stem);
       for (const side of [-1, 1])
-        petal(0.05, 2.7, side > 0 ? -0.5 : PI + 0.5, 1.3 * tale.stalk, 0.3, '#2f7a35', '#8fbf5a');
+        petal(0.05, 2.7, side > 0 ? -0.5 : PI + 0.5, 1.3 * tale.stalk * tale.stem, 0.3, '#14241a', '#2f4a34');
     }
     c.translate(0, -tale.up);
     c.scale((1 - 1.6 * profile) * tale.size, tale.size);
@@ -190,7 +204,9 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
     if (rise > 0) {
       const y = (v) => mix(0, v, rise),
         x = 0.3 * sin(look) * rise;
-      if (rise > 0.75) for (const s of [-1, 1]) leg(0.3 * s + 0.1, 1.7, 0.32 * s + 0.1, 2.85);
+      // The legs part out of the stalk, which holds until they stand.
+      const part = smooth(0, 0.8, rise);
+      for (const s of [-1, 1]) leg(0.3 * s * part + 0.1, 1.7, 0.32 * s * part + 0.1, 2.85);
       plumage(
         [
           [0, y(1.75), 0.4 * rise],
@@ -243,8 +259,8 @@ export function bloom({ c, clock, w, h, design, punch, cache, oval, spot, line, 
         PI - 0.25,
         0.75,
         0.13,
-        floor(i / 4) % 2 ? colors[0] : colors[2],
-        colors[2],
+        floor(i / 4) % 2 ? '#12181c' : '#2a221c',
+        '#1f6f7c',
       );
     }
     head(0.98 + nod, -1.62 + 0.14 * tale.bow, 1, 1);

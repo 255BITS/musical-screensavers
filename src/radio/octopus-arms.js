@@ -1,8 +1,9 @@
 import { smooth, mix } from '../random.js';
 import { knots, print } from './octopus-body.js';
+import { LENGTH, aside, grip, seat } from './octopus-walk.js';
 import { onClay, radiusAt, bore, tall } from './octopus-pots.js';
 
-const { sin, cos, hypot, min, max, PI } = Math;
+const { sin, cos, hypot, min, max, abs, sign, sqrt, floor, round, atan2, PI } = Math;
 
 // Where the flowers stand in the vase: across, height over the lip, to the front.
 const stems = [
@@ -31,6 +32,7 @@ export class Arms {
     this.cup2 = new Float32Array(3 * knots);
     this.wide2 = new Float32Array(knots);
     this.line = new Float32Array(knots);
+    this.points = new Float32Array(3 * 12);
   }
   // The picture: arms that wave to both sides and curl at the ends.
   draw(t, stroke, stir, [gather, burst] = [0, 0]) {
@@ -120,6 +122,53 @@ export class Arms {
       wide[k] = model[a + 3] * s.size * thin;
     }
   }
+  // Fired clay does not give. What would go through the pot slides round it.
+  // out: the free arms that have not been told to go in.
+  clear(place, wide, kind, much) {
+    for (let k = 0; k < knots; k++) {
+      const at = 3 * k,
+        y = place[at + 1];
+      const room = (radiusAt(kind, min(y, tall)) + 0.75 * wide[k]) * smooth(tall + 0.25, tall - 0.05, y);
+      const l = hypot(place[at], place[at + 2]),
+        o = l - room,
+        f = mix(1, (room + 0.5 * (o + Math.sqrt(o * o + 0.001))) / max(l, 0.001), much);
+      place[at] *= f;
+      place[at + 2] *= f;
+    }
+  }
+  // Over the lip the cups are always on the side of the clay.
+  hang(i, cup) {
+    const a = ((i + 0.5) * PI) / 4;
+    for (let k = 0; k < 0.3 * knots; k++) {
+      const u = k / (knots - 1),
+        b = PI * smooth(0, 0.27, u);
+      cup[3 * k] = cos(b) * cos(a);
+      cup[3 * k + 1] = -sin(b);
+      cup[3 * k + 2] = cos(b) * sin(a);
+    }
+  }
+  // Paid out of the mouth of the pot, tip first, like rope: point k of the arm
+  // follows the course that the tip has taken, and none of it stretches.
+  pour(place, cup, wide, e) {
+    const { place2, cup2, wide2 } = this;
+    const starts = smooth(0, 0.15, e);
+    for (let k = 0; k < knots; k++) {
+      const u = k / (knots - 1) - 1 + smooth(0, 1, e),
+        x = max(0, u) * (knots - 1),
+        i = min(knots - 2, Math.floor(x)),
+        f = x - i;
+      for (let j = 0; j < 3; j++) {
+        const sunk = j === 1 ? min(0, u) * 1.9 : 0;
+        place[3 * k + j] = mix(
+          place[3 * k + j],
+          mix(place2[3 * i + j], place2[3 * i + 3 + j], f) + sunk,
+          starts,
+        );
+        cup[3 * k + j] = mix(cup[3 * k + j], mix(cup2[3 * i + j], cup2[3 * i + 3 + j], f), starts);
+      }
+      wide[k] = mix(wide[k], wide2[k], starts);
+    }
+  }
   // All eight together, down through the neck of the pot.
   funnel(i, place, cup, wide, s) {
     this.free(i, place, cup, wide, s, 0.8);
@@ -169,74 +218,255 @@ export class Arms {
       place[3 * k + 2] = 0.1 * cos(2.4 * i) * smooth(0, 0.16, t) + z1 * e + 0.16 * out ** 5;
       const face = smooth(0.72, 0.97, u);
       cup[3 * k] = mix(0.35 * sin(i * 1.7 + 4 * u), 0.28 * x1 + nod, face);
-      cup[3 * k + 1] = mix(0.3, 0.34 + 0.1 * sin(2.3 * i), face);
-      cup[3 * k + 2] = 1;
+      cup[3 * k + 1] = mix(0.3, 0.95 + 0.1 * sin(2.3 * i), face);
+      cup[3 * k + 2] = mix(1, 0.6, face);
       wide[k] = mix(0.062, 0.026, u) * mix(1, 0.8, g);
     }
   }
-  // Out over the lip and down to the sand: the pot has legs now.
+  // Out over the lip and down to the sand: the pot has legs now. The free part
+  // of each arm goes through the shape of a recorded octopus' arm at that part
+  // of its step: it stands on a place short of its end, and the end curls.
   carry(i, place, cup, wide, s) {
-    const a = ((i + 0.5) * PI) / 4,
+    const { walk } = s,
+      { octopus } = walk,
+      a = seat(i),
       ca = cos(a),
-      sa = sin(a);
-    const foot = s.gait + i * 2.36,
-      go = s.stride,
-      // Half the round on the floor, going back evenly; half in the air.
-      round = foot / (2 * PI) - Math.floor(foot / (2 * PI)),
-      over = max(0, 2 * round - 1),
-      swing = 0.34 * (round < 0.5 ? 1 - 4 * round : 2 * smooth(0, 1, over) - 1),
-      step = 0.24 * sin(PI * over) * go;
-    const lip = radiusAt(s.kind, tall);
+      sa = sin(a),
+      out = this.points,
+      { stations } = octopus,
+      at = stations.length, // the foot
+      foot = walk.at(i, s.gait).slice(),
+      phase = foot[2],
+      lean = s.tilt ?? 0,
+      cl = cos(lean),
+      sl = sin(lean),
+      // The sand, as seen from the pot, which hangs and sinks over it.
+      sand = -s.lift - (s.bounce ?? 0),
+      lip = radiusAt(s.kind, tall),
+      belly = radiusAt(s.kind, grip) + 0.07,
+      // The root of the free part goes with the clay.
+      x0 = cl * belly * ca - sl * grip,
+      y0 = cl * grip + sl * belly * ca,
+      z0 = belly * sa,
+      fx = foot[0],
+      fy = sand + 0.075 + foot[1],
+      fz = aside(i, radiusAt(s.kind, grip)) + sign(sa) * foot[4];
+    // Painted from the root to the foot, bent as much as it takes to join root
+    // and foot here.
+    const root = 2 * octopus.rooted,
+      ex = fx - x0 - LENGTH * octopus.value(i, root, phase),
+      ey = fy - y0 - LENGTH * octopus.value(i, root + 1, phase),
+      reach = hypot(fx - x0, fy - y0, fz - z0),
+      // What the arm does not need to reach the foot bows out under the load.
+      slack = sqrt(max(0, 1.95 ** 2 - reach * reach)),
+      feels = walk.state(i, s.gait).feels ?? 0,
+      others = walk.others(s.gait);
+    out[0] = x0;
+    out[1] = y0;
+    out[2] = z0;
+    for (let k = 1; k <= at; k++) {
+      const x = octopus.value(i, 2 * k - 2, phase),
+        y = octopus.value(i, 2 * k - 1, phase),
+        u = 1 + stations[k - 1],
+        o = 3 * k,
+        bow = 0.68 * slack * sin(PI * u) * (1 - u); // high, like an elbow
+      out[o] = x0 + LENGTH * x + ex * u + bow * ca * 0.55;
+      out[o + 1] = y0 + LENGTH * y + ey * u + 0.12 * bow;
+      out[o + 2] = mix(z0, fz, u) + bow * sa;
+      if (feels) {
+        // An arm that feels its way has bends running down it to the tip.
+        const wave = 0.2 * feels * sin(PI * min(1, 0.85 * u));
+        out[o + 1] += wave * sin(2.9 * s.gait - 3.2 * u + i);
+        out[o + 2] += wave * sin(1.9 * s.gait - 2.8 * u);
+      }
+    }
+    const count = this.end(i, s, at, sand, others);
+    // From here on in the space of the pot, which leans.
+    for (let k = 0; k < count; k++) {
+      const x = out[3 * k],
+        y = out[3 * k + 1];
+      out[3 * k] = cl * x + sl * y;
+      out[3 * k + 1] = cl * y - sl * x;
+      // Nothing soft goes through fired clay.
+      const h = out[3 * k + 1],
+        // under the pot there is room again
+        room = (radiusAt(s.kind, max(0, h)) + 0.09) * smooth(-0.4, 0, h),
+        r = hypot(out[3 * k], out[3 * k + 2]);
+      if (r < room) {
+        out[3 * k] *= room / max(r, 0.01);
+        out[3 * k + 2] *= room / max(r, 0.01);
+      }
+    }
+    const from = 51 / 96, // where it leaves the clay
+      stand = 75 / 96, // and its foot
+      turns = count - 1,
+      // Drawn long it gets thin, pushed together it swells.
+      thick = min(1.3, max(0.78, sqrt(1.75 / max(0.6, reach)))) * (foot[3] ? 1.04 : 0.96);
     for (let k = 0; k < knots; k++) {
       const u = k / (knots - 1);
-      const w = 0.105 * (1 - u) ** 0.8 + 0.018;
-      let r, y, ox, oy;
-      if (u < 0.2) {
-        const t = u / 0.2,
-          b = PI * (1 - t);
-        r = 0.1 + (lip + 0.06 - 0.1) * (0.5 + 0.5 * cos(b)) + 0.02;
-        y = tall - 0.22 + 0.34 * sin((PI * t) / 1.55) + w * 0.6;
-        ox = mix(0.2, 0.9, t);
-        oy = mix(-1, -0.4, t);
-      } else if (u < 0.6) {
-        const t = (u - 0.2) / 0.4;
-        y = mix(tall - 0.02, 1.15, t);
-        r = max(radiusAt(s.kind, y), mix(lip, 0.75, smooth(0, 0.35, t))) + w * 0.92;
-        ox = -1;
-        oy = 0;
+      let w = 0.125 * (1 - u) ** 0.5 + 0.012;
+      if (u < from) {
+        let r, y, ox, oy;
+        if (u < 0.2) {
+          const t = u / 0.2,
+            b = PI * (1 - t);
+          r = 0.1 + (lip + 0.06 - 0.1) * (0.5 + 0.5 * cos(b)) + 0.02;
+          y = tall - 0.22 + 0.34 * sin((PI * t) / 1.55) + w * 0.6;
+          ox = mix(0.2, 0.9, t);
+          oy = mix(-1, -0.4, t);
+        } else {
+          const t = (u - 0.2) / (from - 0.2);
+          y = mix(tall - 0.02, grip, t);
+          r = max(radiusAt(s.kind, y), mix(lip, 0.75, smooth(0, 0.35, t))) + w * 0.92;
+          ox = -1;
+          oy = 0;
+        }
+        place[3 * k] = r * ca;
+        place[3 * k + 1] = y;
+        place[3 * k + 2] = r * sa;
+        cup[3 * k] = ox * ca;
+        cup[3 * k + 1] = oy;
+        cup[3 * k + 2] = ox * sa;
       } else {
-        const t = (u - 0.6) / 0.4,
-          reach = 0.24 + step * 0.4;
-        y = mix(1.15, -s.lift + w + step, smooth(0, 0.78, t)) + 0.03 * smooth(0.8, 1, t);
-        r =
-          radiusAt(s.kind, 1.15) +
-          w * 0.92 +
-          reach * sin(min(1, t * 1.15) * PI * 0.5) +
-          0.42 * max(0, t - 0.6);
-        ox = mix(-1, 0, smooth(0.3, 0.8, t));
-        oy = mix(0, -1, smooth(0.3, 0.8, t));
+        const x =
+            u < stand ? (at * (u - from)) / (stand - from) : at + ((turns - at) * (u - stand)) / (1 - stand),
+          j = min(turns - 1, floor(x)),
+          t = x - j;
+        w *= mix(1, thick, smooth(from, from + 0.12, u));
+        for (let q = 0; q < 3; q++) {
+          const p0 = out[3 * max(0, j - 1) + q],
+            p1 = out[3 * j + q],
+            p2 = out[3 * j + 3 + q],
+            p3 = out[3 * min(turns, j + 2) + q];
+          place[3 * k + q] =
+            p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+        }
+        // The cups look at the clay, then at the sand, and on the curl to the inside.
+        const down = smooth(0.3, at, x);
+        cup[3 * k] = mix(-ca, 0, down);
+        cup[3 * k + 1] = mix(0, -1, down);
+        cup[3 * k + 2] = mix(-sa, 0, down);
       }
-      const d = smooth(0.5, 0.95, u) * swing + 0.05 * sin(5 * u + 2 * s.time + i) * smooth(0.2, 0.5, u);
-      place[3 * k] = r * ca + d;
-      place[3 * k + 1] = y;
-      place[3 * k + 2] = r * sa;
-      cup[3 * k] = ox * ca;
-      cup[3 * k + 1] = oy;
-      cup[3 * k + 2] = ox * sa;
       wide[k] = w;
     }
-    // No corners in a boneless arm.
-    for (let turn = 0; turn < 4; turn++)
-      for (let j = 0; j < 3; j++) {
-        let sum = 0;
-        const line = this.line;
+    // No corners in a boneless arm, but its foot stays where it stands.
+    const line = this.line,
+      kf = round(stand * (knots - 1));
+    for (let j = 0; j < 3; j++) {
+      const held = place[3 * kf + j];
+      for (let turn = 0; turn < 4; turn++) {
         for (let k = 0; k < knots; k++) line[k] = place[3 * k + j];
-        for (let k = -3; k < 4; k++) sum += line[max(0, k)];
-        for (let k = 0; k < knots; k++) {
-          place[3 * k + j] = sum / 7;
-          sum += line[min(knots - 1, k + 4)] - line[max(0, k - 3)];
+        for (let k = 1; k < knots - 1; k++) {
+          let sum = 0;
+          const n = min(3, knots - 1 - k);
+          for (let q = -n; q <= n; q++) sum += line[max(0, k + q)];
+          place[3 * k + j] = sum / (2 * n + 1);
         }
       }
+      const off = held - place[3 * kf + j];
+      for (let k = 0; k < knots; k++) place[3 * k + j] += off * smooth(kf - 16, kf, k);
+    }
+    for (let k = floor(from * knots); k < knots; k++) {
+      const h = place[3 * k + 1],
+        room = (radiusAt(s.kind, max(0, min(tall, h))) + 0.8 * wide[k]) * smooth(-0.4, 0, h),
+        r = hypot(place[3 * k], place[3 * k + 2]),
+        f = max(1, room / max(r, 0.01));
+      place[3 * k] *= f;
+      place[3 * k + 2] *= f;
+    }
+    if (s.way?.[i][1] === 'funnel') this.haul(i, place, cup, wide, s);
+  }
+  // The arm past its foot: pieces of one length, each turned a little further, so
+  // it can roll up or lie down but never fold. What the foot does runs out along
+  // it, the tip last: it peels off the sand and trails.
+  end(i, s, at, sand, others) {
+    const { walk } = s,
+      { points: out } = this,
+      long = 0.2,
+      count = 6,
+      foot = 3 * at,
+      aside = (i > 1 && i < 6 ? 1 : -1) * (i < 4 ? 1 : -1),
+      feels = walk.state(i, s.gait).feels ?? 0;
+    // How the arm comes down to the foot, seen along the free end.
+    const [az] = walk.lies(i, s.gait);
+    // It is laid down on its foot, not stood on it like a stick.
+    out[foot - 3] = mix(out[foot - 3], out[foot] - 0.3 * cos(az), 0.4);
+    out[foot - 2] = mix(out[foot - 2], out[foot + 1] + 0.24, 0.4);
+    out[foot - 1] = mix(out[foot - 1], out[foot + 2] - 0.3 * sin(az), 0.4);
+    const tx = out[foot] - out[foot - 3],
+      ty = out[foot + 1] - out[foot - 2],
+      tz = out[foot + 2] - out[foot - 1],
+      // (always a little down, so that it has no top to tip over)
+      comes = max(-1.9, atan2(min(ty - 0.05, -0.08), tx * cos(az) + tz * sin(az))),
+      // what of its way goes across that
+      across = (tz * cos(az) - tx * sin(az)) / hypot(tx, ty, tz, 0.01);
+    let was = comes;
+    for (let j = 1; j <= count; j++) {
+      const late = s.gait - 0.05 * j,
+        [heads, first, second, speed] = walk.lies(i, late),
+        o = foot + 3 * j,
+        // The recorded bends: the first at the foot, the second a quarter of an
+        // arm on. The rest was not tracked and goes on rolling, less and less.
+        rolled = first * min(1, 0.7 * j) + second * [0, 0.35, 1, 1.4, 1.7, 1.9][j - 1],
+        wave = feels * j * 0.13,
+        most = j > 1 ? 0.52 : 0.8, // an arm bends only so much in one place
+        side = [0.6, 0.25, 0.08, 0, 0, 0][j - 1] * across;
+      let up = min(2.7, comes + rolled + wave * sin(2.9 * late - 0.8 * j + i)),
+        turn = heads + 1.2 * wave * sin(1.9 * late - 0.7 * j);
+      // The sand is in the way of an arm that lies on it: it turns aside instead.
+      const low = sand + 0.055 + 0.03 * j,
+        least = Math.asin(max(-1, min(0.9, (low - out[o - 2]) / long))),
+        over = least - up,
+        lies = max(0, 0.5 * (over + sqrt(over * over + 0.02)));
+      up = was += most * Math.tanh((up + lies - was) / most);
+      turn += aside * 0.13 * j * min(1, lies);
+      let dx = cos(up) * cos(turn) - side * sin(az) - 0.09 * speed,
+        dy = sin(up),
+        dz = cos(up) * sin(turn) + side * cos(az);
+      // Past a pot that stands there it goes along the clay.
+      for (const x of others) {
+        const px = out[o - 3] - x,
+          pz = out[o - 1],
+          far = hypot(px, pz),
+          room = radiusAt(1, max(0, min(tall, out[o - 2] - sand))) + 0.13,
+          near = smooth(room + 0.45, room, far),
+          into = -(dx * px + dz * pz) / far;
+        if (near > 0 && into > 0) {
+          dx += (near * into * px) / far;
+          dz += (near * into * pz) / far;
+        }
+      }
+      const size = long / max(0.3, hypot(dx, dy, dz));
+      out[o] = out[o - 3] + dx * size;
+      out[o + 1] = max(low - 0.02, out[o - 2] + dy * size);
+      out[o + 2] = out[o - 1] + dz * size;
+    }
+    return at + 1 + count;
+  }
+  // Pulled in over the lip, root first, along the course it lies on: fired clay
+  // lets nothing through.
+  haul(i, place, cup, wide, s) {
+    const { place2, cup2, wide2 } = this,
+      gone = 1.12 * smooth(0, 0.85, s.k[i]),
+      a = seat(i);
+    place2.set(place);
+    cup2.set(cup);
+    wide2.set(wide);
+    for (let k = 0; k < knots; k++) {
+      const u = k / (knots - 1) - gone,
+        x = max(0, u) * (knots - 1),
+        n = min(knots - 2, floor(x)),
+        f = x - n,
+        deep = max(0, -u);
+      for (let j = 0; j < 3; j++) {
+        place[3 * k + j] = mix(place2[3 * n + j], place2[3 * n + 3 + j], f);
+        cup[3 * k + j] = mix(cup2[3 * n + j], cup2[3 * n + 3 + j], f);
+      }
+      place[3 * k] += 0.12 * deep * cos(a);
+      place[3 * k + 1] = max(0.2, place[3 * k + 1] - 1.75 * deep);
+      place[3 * k + 2] += 0.12 * deep * sin(a);
+      wide[k] = min(wide2[k], mix(wide2[n], wide2[n + 1], f)) * mix(1, 0.6, smooth(0, 0.1, deep));
+    }
   }
   // One arm feels its way over the glass between us.
   press(i, place, cup, wide, s) {
@@ -254,7 +484,8 @@ export class Arms {
       if (t > 0.42) {
         const b = coil * 1.9,
           r = 0.2 * (1.12 - t);
-        x += -0.224 + r * cos(b);
+        // The curl begins where the arm has come to, without a corner.
+        x += -0.14 + r * cos(b);
         y = 0.027 + slide + 0.75 * (t - 0.42) * (1 - (t - 0.42)) + r * sin(b);
       }
       const flat = mix(1.3, 1, smooth(0.3, 1, u));
@@ -277,33 +508,48 @@ export class Arms {
       const whole = k1 >= 1;
       this[whole ? to : from](i, place, cup, wide, s);
       if (!whole && k1 > 0) this[to](i, place2, cup2, wide2, s);
+      if (to === 'carry') this.hang(i, whole ? cup : cup2);
+      else if (from === 'carry') this.hang(i, cup);
       if (s.reach > 0 && i === 7) this.press(i, place, cup, wide, s);
       const leaf = from === 'print' || to === 'print';
+      const pours = !whole && to === 'carry' && from === 'bloom';
+      if (pours) this.pour(place, cup, wide, k1);
       for (let k = 0; k < knots; k++) {
         const u = k / (knots - 1);
         // An arm comes off the clay with its tip first.
         let q = whole
           ? 1
-          : leaf
-            ? smooth(0, 1, to === 'print' ? 1 - (1 - k1) * 1.9 + 0.9 * u : k1 * 1.9 - 0.9 * (1 - u))
-            : smooth(0, 1, k1 * 1.5 - 0.5 * u);
+          : from === 'carry' && to === 'funnel'
+            ? smooth(0.85, 1, k1)
+            : leaf
+              ? smooth(0, 1, to === 'print' ? 1 - (1 - k1) * 1.9 + 0.9 * u : k1 * 1.9 - 0.9 * (1 - u))
+              : smooth(0, 1, k1 * 1.5 - 0.5 * u);
         if (leaf && !whole)
           q = to === 'print' ? max(q * smooth(0, 0.2, u), 1 - s.q) : max(q * smooth(0, 0.25, u), s.q);
-        if (!whole && q > 0)
+        if (!whole && q > 0 && !pours)
           for (let j = 3 * k; j < 3 * k + 3; j++) {
             place[j] = mix(place[j], place2[j], q);
             cup[j] = mix(cup[j], cup2[j], q);
           }
-        if (!whole && q > 0) wide[k] = mix(wide[k], wide2[k], q);
+        if (!whole && q > 0 && !pours) wide[k] = mix(wide[k], wide2[k], q);
         const off = to === 'print' ? 1 - q : from === 'print' ? q : 1;
+        const b = (3 * i + 1) * knots * 4 + 4 * k;
+        cords[b + 3] = off;
+      }
+      // Free arms go round the pot; an arm that holds it is pressed flat and wide.
+      const inside = max(s.squeeze, from === 'funnel' || to === 'funnel' ? 1 : 0);
+      if (inside < 1 && (whole ? to !== 'print' : leaf))
+        this.clear(place, wide, s.kind, leaf && !whole ? min(1, 3 * k1) * (1 - inside) : 1 - inside);
+      const grip = to === 'carry' ? (whole ? 1 : smooth(0.3, 1, k1)) : from === 'carry' ? 1 - k1 : 0;
+      for (let k = 0; k < knots; k++) {
+        const u = k / (knots - 1);
         const a = 3 * i * knots * 4 + 4 * k,
-          b = a + knots * 4,
-          c = b + knots * 4;
+          c = a + 2 * knots * 4;
+        wide[k] *= 1 + 0.42 * grip * smooth(0.93, 0.6, u);
         cords[a] = place[3 * k];
         cords[a + 1] = place[3 * k + 1];
         cords[a + 2] = place[3 * k + 2];
         cords[a + 3] = wide[k];
-        cords[b + 3] = off;
         cords[c] = cup[3 * k];
         cords[c + 1] = cup[3 * k + 1];
         cords[c + 2] = cup[3 * k + 2];

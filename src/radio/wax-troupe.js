@@ -2,16 +2,18 @@ import { TAU, clamp, mix } from '../random.js';
 import { circulation, waxDrop } from './wax.js';
 import { horizon } from './foresight.js';
 
-const { sin, cos, abs, hypot, PI, max, min, ceil, floor: floor_ } = Math;
+const { sin, cos, abs, hypot, PI, max, min, floor: floor_ } = Math;
 
 // All the wax in the lamp is a list of round cones: two ends, a radius at each,
 // a color, and how softly the piece runs into its neighbors. The first ones
 // make up a figure, the last ones are the loose blobs.
-export const cast = 46;
+export const cast = 52;
 export const loose = 14;
 export const pieces = cast + loose;
 export const stride = 10;
 export const floor = -1.47;
+// What is pressed into a figure from outside: sockets, a throat.
+export const pits = 8;
 // The glass, turned about the vertical.
 export const glassRadius = (y) => 1.62 - 0.14 * (y + 0.3) ** 2 - 0.06 * (y + 0.3);
 
@@ -60,7 +62,12 @@ function joint(a, b, upper, lower, bend) {
   return [a.map((v, k) => v + n[k] * along + (side[k] * off) / size), b];
 }
 
-const long = { swans: 21, waltz: 28.5 };
+const long = { serpents: 21, waltz: 28.5 };
+// How long an eruption stands, and when the last of it has sunk back.
+const sinks = 3.3;
+export const spent = 5.6;
+// The speed of wax, in the units of the lamp, which is 3.6 high.
+const thick = 1.5;
 
 export class Wax {
   constructor(design, drops) {
@@ -81,7 +88,7 @@ export class Wax {
     this.shown = 0;
     this.clear = 0;
     // The director decides who comes first.
-    this.order = design[7] + 0.6 * design[4] > 0 ? ['swans', 'waltz'] : ['waltz', 'swans'];
+    this.order = design[7] + 0.6 * design[4] > 0 ? ['serpents', 'waltz'] : ['waltz', 'serpents'];
     this.beat = 0;
     this.waited = 0;
     this.bed = 0;
@@ -91,10 +98,18 @@ export class Wax {
     this.whirl = 0;
     this.spin = 0;
     this.lifted = 0;
-    this.toss = 0;
-    this.held = [0, 0, 0];
-    this.born = [0, 0, 0];
-    this.kept = [0, 0, 0];
+    // Wax is thick: a blob follows where it is wanted, and never faster than this.
+    this.flesh = new Float64Array(10 * loose);
+    this.pull = new Float64Array(8 * loose);
+    this.poured = false;
+    this.hollows = new Float32Array(8 * pits);
+    this.lastHollows = new Float32Array(8 * pits);
+    this.pressed = new Uint8Array(pieces);
+    this.ember = 0;
+    // How far the cold has put a black skin on a figure, and where its face is.
+    this.crust = 0;
+    this.face = [0, 0, 0, 0];
+    this.glow = 0;
     this.point = [];
     // How far the wax is drawn into one mound, and what broke out of it.
     this.charge = this.squat = this.strain = 0;
@@ -116,6 +131,7 @@ export class Wax {
   step(dt, { punch, bands, view, response, stroke, rare, calm, foresight }) {
     this.last.set(this.now);
     this.lastGowns.set(this.gowns);
+    this.lastHollows.set(this.hollows);
     const still = foresight ? foresight.pause[1] : 0;
     if (foresight) this.brace(dt, foresight, rare);
     // In a silence everything hangs where it is.
@@ -138,12 +154,12 @@ export class Wax {
     this.sway += dt * this.swing;
     this.lifted += (this.kick - this.lifted) * -Math.expm1(-dt * 9);
 
-    const over = this.act === 'genie' ? rare < 0 : this.age > (long[this.act] ?? 1e9);
+    const over = this.act === 'demon' ? rare < 0 : this.age > (long[this.act] ?? 1e9);
     if (this.act === 'lamp') {
-      if (rare >= 0) this.begin('genie');
+      if (rare >= 0) this.begin('demon');
       else if (!busy && !(foresight?.until < 11) && (this.quiet > 5.6 || (this.quiet > 4.2 && down && hit > 0.13)))
         this.begin(this.order[this.shown++ % 2]);
-    } else if (this.melt < 0 && (over || (rare >= 0 && this.act !== 'genie') || (busy && this.act !== 'genie')))
+    } else if (this.melt < 0 && (over || (rare >= 0 && this.act !== 'demon') || (busy && this.act !== 'demon')))
       // A figure gives its wax back when the lamp has something else to do.
       this.melt = 0;
     if (this.melt >= 0) {
@@ -159,23 +175,31 @@ export class Wax {
     this.now.fill(0);
     for (let i = 0; i < pieces; i++) this.now[stride * i + 3] = this.now[stride * i + 7] = -1;
     this.gowns.fill(0);
+    this.pressed.fill(0);
+    for (let i = 0; i < pits; i++) this.hollows[8 * i + 3] = -1;
+    this.ember = 0;
+    this.crust = 0;
     this.count = 0;
+    // The light of a held breath goes out slowly.
+    this.glow += max(0.9 * this.charge ** 2 - this.glow, -1.4 * dt * this.glow);
     this.u = { dt, punch, bands, calm };
-    if (this.act !== 'lamp') this[this.act](this.act === 'genie' ? max(0, rare < 0 ? 99 : rare) : this.age);
+    if (this.act !== 'lamp') this[this.act](this.act === 'demon' ? max(0, rare < 0 ? 99 : rare) : this.age);
     this.blobs(view, response, stroke, bands);
     for (let i = 0; i < pieces; i++) {
       if (this.now[stride * i + 3] < 0) continue;
-      this.contain(stride * i);
-      this.contain(stride * i + 4);
+      const gap = this.pressed[i] ? -0.035 : 0.07;
+      this.contain(stride * i, gap);
+      this.contain(stride * i + 4, gap);
     }
   }
   // Before a big moment the wax sinks and swells into one broad mound, which
-  // holds its breath. On the moment it lets go and opens into a picture: a
-  // wreath of beads, a twisted ladder or a flower, the same for the same passage.
+  // holds its breath. On the moment it lets go, and what comes up is a vault of
+  // ribs, two cords that strangle each other or something shrouded, the same for the
+  // same passage. All of it hangs together with the pool, as warm wax must.
   brace(dt, f, rare) {
     this.struck ??= f.struck;
     if (this.burst) this.burst.age += dt;
-    if (this.burst?.age > 4.2) this.burst = null;
+    if (this.burst?.age > spent) this.burst = null;
     if (f.struck !== this.struck) {
       this.struck = f.struck;
       const hold = min(1, 1.5 * this.charge);
@@ -198,14 +222,15 @@ export class Wax {
     // Up to the moment it strains upward and shakes, so it is never at rest.
     const near = f.until < 2.8 ? ease(1 - f.until / 2.8) * this.charge : 0;
     this.strain += max(-1.2 * dt, min(1.2 * dt, near - this.strain));
-    // It ducks just before it goes.
-    this.squat = f.until < 0.4 ? this.charge * ease(1 - max(0, f.until) / 0.4) : this.squat * Math.exp(-9 * dt);
+    // It gives a little just before it goes, as slowly as something heavy does.
+    const give = f.until < 0.9 ? this.charge * ease(1 - max(0, f.until) / 0.9) : 0;
+    this.squat += (give - this.squat) * -Math.expm1(-dt * 4);
   }
   // Where the i-th blob belongs in the mound.
   mound(i, swell, strain, out) {
     const ring = i < 1 ? 0 : i < 8 ? 1 : 2;
     const t = TAU * (ring === 1 ? (i - 1) / 7 : (i - 8) / 6) + 0.15 * sin(this.time + i);
-    const low = 1 - 0.45 * this.squat,
+    const low = 1 - 0.16 * this.squat,
       far =
         (ring === 0 ? 0 : ring === 1 ? 0.62 : 1.1) *
         (0.7 + 0.3 * swell) *
@@ -222,51 +247,82 @@ export class Wax {
       z = far * 0.7 * sin(t);
     put(out, x, y, z, r, x * 0.8, floor - 0.3, z * 0.8, r);
   }
-  // And in the picture that opens.
+  // And in what comes up.
   bloom(i, { age, kind, big, wide }, out) {
-    const turn = 0.55 * age,
-      mid = 0.05;
-    const dot = (x, y, z, r) => put(out, x, y, z, r, x, y - 0.02, z, r);
+    const a = this.drops[i],
+      own = clamp(a[1], -1, 1),
+      // It starts from the height of the mound: nothing has to fall first.
+      grown = mix(0.88, 1, 1 - (1 - clamp(age / 2.6)) ** 2),
+      size = min(wide, 1.2),
+      // The top of the mound is the top of what comes of it, and thins later.
+      full = 1 - ramp(age, 0.3, 2.6);
     if (kind === 0) {
-      // A wreath; for the greatest moment a second one turns inside it.
-      const inner = big && i % 2,
-        t = TAU * (big ? floor_(i / 2) / 7 : i / loose) + (inner ? -turn : turn) * 1.3;
-      const far = (inner ? 0.48 : 0.98) * min(wide, 1.15);
-      return dot(far * cos(t), mid + far * sin(t), 0.12 * sin(3 * t), inner ? 0.14 : 0.17 + 0.07 * (i % 2));
+      // A vault: ribs that lean together out of the pool and run into one heavy
+      // boss. Its weight draws them out, so they are starved half way up.
+      const j = i % 7,
+        b = this.drops[j];
+      const t = (TAU * (j + 0.24 * clamp(b[2], -1, 1))) / 7 + 0.13 * age,
+        tall = (2.25 + 0.14 * big) * grown * size,
+        starve = ramp(age, 1, 4.2);
+      const nod = 0.13 * sin(0.8 * age + 1.3 * own);
+      const at = (far, up, r) => [
+        far * cos(t) + (nod * up) / 2.4,
+        floor - 0.28 + up,
+        0.8 * far * sin(t),
+        r,
+      ];
+      const waist = at(0.82 + 0.09 * clamp(b[0], -1, 1), 0.25 + tall * (0.47 + 0.07 * clamp(b[1], -1, 1)), mix(0.17, 0.07, starve) + 0.14 * full);
+      return i < 7
+        ? put(out, ...waist, ...at(0.2, 0.2 + tall * (0.93 + 0.07 * clamp(b[4], -1, 1)), 0.27 + 0.2 * full))
+        : put(out, ...at(0.86, 0, 0.3), ...waist);
     }
     if (kind === 1) {
-      // Two strands of soft wax that wind about each other, with slow swellings
-      // that travel along them as if they were being drawn out.
-      const j = floor_(i / 2),
-        k = min(6, j + 1);
-      const a = 0.9 * j + PI * (i % 2) + turn * 2,
-        b = 0.9 * k + PI * (i % 2) + turn * 2;
-      const thick = (n) => 0.13 * wide * (1 + 0.22 * sin(2.6 * age - 1.4 * n));
-      return put(
-        out,
-        0.68 * wide * cos(a),
-        mid + 0.4 * (j - 3),
-        0.68 * sin(a),
-        thick(j),
-        0.68 * wide * cos(b),
-        mid + 0.4 * (k - 3),
-        0.68 * sin(b),
-        thick(k),
-      );
+      // Two cords out of the pool. They lean together, wind and draw tight, thick
+      // in one place and starved in the next.
+      const j = 6 - floor_(i / 2),
+        side = i % 2;
+      const node = (n) => {
+        const h = n / 7,
+          wind = 4.6 * h * ramp(age, 0.3, 4.4) + 0.35 * age;
+        const far = mix(0.66, 0.26 + 0.1 * sin(2.1 * n + 1.7 * side + 0.8 * age), ramp(age, 0.2, 2.6) * ramp(h, 0, 0.45));
+        const x = far * cos(wind + PI * side) + 0.16 * h * sin(0.9 * age + 3 * h),
+          y = floor - 0.3 + (3.1 + 0.3 * side) * h * grown,
+          z = far * sin(wind + PI * side);
+        const thick = (0.26 - 0.13 * h) * size * (1 + 0.28 * sin(2.3 * n + 2.6 * side - 1.1 * age));
+        return [x, y, z, max(0.05, thick) + 0.3 * h * full];
+      };
+      return put(out, ...node(j), ...node(j + 1));
     }
-    if (i === 0) return dot(0, mid, 0.1, 0.34 * wide);
-    const petal = i < 7,
-      t = TAU * (petal ? (i - 1) / 6 : (i - 7) / 7) + (petal ? turn : -turn) * 0.6;
-    const x = cos(t),
-      y = sin(t);
-    if (petal)
-      put(out, 0.34 * x, mid + 0.34 * y, 0, 0.09, 0.8 * x * wide, mid + 0.8 * y * wide, 0, 0.23 * wide);
-    else dot(1.2 * x, mid + 1.2 * y, -0.1, big ? 0.16 : 0.11);
+    // The pool stands up like something under a sheet: shoulders, and a head that
+    // is bowed and has no face. It leans to the glass, and slumps.
+    const up = grown * (1.12 + 0.07 * big),
+      slump = ramp(age, 2.4, 4.6),
+      sway = 0.07 * sin(0.8 * age),
+      base = floor - 0.3;
+    const on = (x, y, z, r) => [
+      x * (1 + 0.12 * slump) + sway * y,
+      base + y * up * (1 - 0.13 * slump),
+      z + 0.12 * slump * max(0, y - 1),
+      r,
+    ];
+    const pair = (p, q) => put(out, ...p, ...q);
+    const k = i % 2 ? 1 : -1;
+    if (i === 6) return pair(on(0, 0, -0.1, 0.8), on(0, 0.75, -0.1, 0.52));
+    if (i === 1) return pair(on(0, 0.75, -0.1, 0.52), on(0, 1.3, -0.14, 0.32));
+    if (i < 4) return pair(on(0.1 * k, 1.36, -0.12, 0.24), on(0.52 * k, 1.12 + 0.05 * k, -0.04, 0.2));
+    if (i < 6) return pair(on(0.52 * k, 1.12 + 0.05 * k, -0.04, 0.2), on(0.74 * k, 0.1, 0.1, 0.27));
+    if (i === 0) return pair(on(0.02, 1.42, -0.12, 0.3 + 0.3 * full), on(0.06, 1.8, 0.12, 0.31 + 0.3 * full));
+    if (i === 7) return pair(on(0.06, 1.8, 0.12, 0.3), on(0.1, 2.04, 0.02, 0.24));
+    if (i < 10) return pair(on(0.24 * k, 1.86, 0.14, 0.14), on(0.44 * k, 1.22, 0.16, 0.16));
+    if (i === 10) return pair(on(0.08, 1.66, 0.36, 0.14), on(0.03, 1.12, 0.36, 0.1));
+    // Folds, and what has run down them.
+    const fold = [-0.34, 0.05, 0.36][i - 11];
+    return pair(on(fold * 0.8, 1.12, 0.2, 0.1), on(fold * 1.35, 0.1, 0.52, 0.16 + 0.03 * own));
   }
   // Nothing reaches through the glass.
-  contain(k) {
+  contain(k, gap) {
     const { now } = this;
-    const room = glassRadius(clamp(now[k + 1], -1.7, 1.8)) - now[k + 3] - 0.07;
+    const room = glassRadius(clamp(now[k + 1], -1.7, 1.8)) - now[k + 3] - gap;
     const r = hypot(now[k], now[k + 2]);
     if (r > room) {
       const s = max(0, room) / r;
@@ -353,20 +409,20 @@ export class Wax {
         y = mix(y, this.home[i], clear * clear * (3 - 2 * clear));
         tail *= 1 - clear;
       }
-      const { shape, from, to, burst, charge } = this;
+      const { shape, from, to, burst, charge, flesh, pull } = this;
       put(shape, x, y, z, r, x * 0.94, y - tail, z * 0.94, r * (up ? 0.62 : 0.85));
-      let soft = 0.36,
+      // Near a figure they run together with it no further than its own parts do.
+      let soft = mix(0.36, 0.14, clear),
         dye = i % 5 === 2 ? 1 : 0;
       if (burst) {
-        // It leaps out of the mound at once, hangs there, and comes home.
-        const fly = 1 - (1 - clamp(burst.age / 0.55)) ** 3,
-          open = burst.hold * (1 - ramp(burst.age, 2.7, 4.2));
+        const fly = ramp(burst.age, -0.2, 1.5),
+          open = burst.hold * (1 - ramp(burst.age, sinks, spent));
         this.mound(i, 1, burst.strain, from);
         this.bloom(i, burst, to);
         for (let n = 0; n < 8; n++) shape[n] = mix(shape[n], mix(from[n], to[n], fly), open);
-        // Strands stay joined along their length.
-        soft = mix(soft, (burst.kind === 1 ? 0.17 : 0.1) + 0.2 * (1 - fly), open);
-        if (burst.big) dye = open > 0.5 && i % 2 ? 1 : dye;
+        soft = mix(soft, (burst.kind === 2 ? 0.27 : 0.18) + 0.1 * (1 - fly), open);
+        // The shroud is all of one cloth.
+        if (burst.kind === 2) dye *= 1 - open;
       }
       if (charge > 0) {
         const k = ease(charge);
@@ -374,79 +430,75 @@ export class Wax {
         for (let n = 0; n < 8; n++) shape[n] = mix(shape[n], to[n], k);
         soft = mix(soft, 0.36, k);
       }
+      // However the plan changes, the wax itself flows from one place to the next.
+      const { dt } = this.u,
+        k = 10 * i,
+        j = 8 * i;
+      if (!this.poured) {
+        flesh.set(shape, k);
+        flesh[k + 8] = dye;
+        flesh[k + 9] = soft;
+      }
+      const quick = 8;
+      for (let n = 0; n < 8; n++)
+        pull[j + n] += dt * quick * (quick * (shape[n] - flesh[k + n]) - 2 * pull[j + n]);
+      for (const n of [0, 4]) {
+        const speed = hypot(pull[j + n], pull[j + n + 1], pull[j + n + 2]);
+        if (speed > thick) for (let m = 0; m < 3; m++) pull[j + n + m] *= thick / speed;
+      }
+      for (let n = 0; n < 8; n++) flesh[k + n] += dt * pull[j + n];
+      flesh[k + 8] += (dye - flesh[k + 8]) * -Math.expm1(-dt * 0.7);
+      flesh[k + 9] += (soft - flesh[k + 9]) * -Math.expm1(-dt * 3);
       const at = stride * (cast + i);
-      this.now.set(shape, at);
-      this.now[at + 8] = dye;
-      this.now[at + 9] = soft;
+      for (let n = 0; n < 10; n++) this.now[at + n] = flesh[k + n];
     }
+    this.poured = true;
   }
   // How far a figure has come out, with its end in mind.
   out(t, seconds) {
     return clamp(t / seconds) * (this.melt >= 0 ? 1 - this.melt : 1);
   }
-  // With `from`, each half starts as a drop hanging there, and k is how far it has
-  // come to its place.
-  heart(size, y, tilt = 0, dye = 'wax', x = 0, soft = 0.1, from, k = 1) {
-    if (size <= 0.01) return;
-    const beat = 1 + 0.16 * this.lifted;
-    for (const s of [-1, 1]) {
-      let a = [x + s * 0.47 * size * beat, y + 0.42 * size, tilt * s * 0.4 * size],
-        b = [x + s * 0.03 * size, y - 0.92 * size, 0],
-        ra = 0.52 * size * beat,
-        rb = 0.06 * size;
-      const drop = from?.[s < 0 ? 0 : 1];
-      if (drop) {
-        a = between(drop, a, k);
-        b = between([drop[0], drop[1] - 0.03, drop[2]], b, k);
-        ra = mix(0.02, ra, k);
-        rb = mix(0.012, rb, k);
-      }
-      this.lay(cast - (s < 0 ? 2 : 1), a, ra, b, rb, colors[dye] ?? dye, soft);
-    }
-  }
 
-  // The neck that every blob has is the neck of a swan. A second one comes, they
-  // bow to each other, and what is left open between the two necks is a heart.
-  swans(t) {
-    const bow = ramp(t, 9, 11.6) * (1 - ramp(t, 17.2, 18.8));
-    const filled = ramp(t, 11.6, 13.4),
-      gone = ramp(t, 15, 18.6);
+  // Two of them come up out of the pool, blind and horned. They rear, find each
+  // other, and fight over a drop of gold until it tears.
+  serpents(t) {
+    const meet = ramp(t, 8.4, 11.2) * (1 - ramp(t, 17.4, 19.6));
+    const fed = ramp(t, 11, 13.2),
+      torn = ramp(t, 15.6, 18.4);
     const flap = this.lifted;
     const { hand } = this.plan;
-    const beaks = [];
+    // They char as they stand, from nothing, and are raw again when they melt.
+    this.crust = 0.62 * ramp(t, 2.5, 8) * (1 - clamp(max(0, this.melt) * 1.3));
+    this.face = [0, floor + 1, 0, 0];
+    const jaws = [];
     for (const s of [-1, 1]) {
       const first = s === -hand;
-      const own = first ? t : t - 4.4;
-      const e = this.out(own, 3.6);
+      const own = first ? t : t - 4.2;
+      const e = this.out(own, 3.8);
       if (e <= 0) continue;
-      // Both start apart and only ever close in: a swan does not swim backwards.
-      const far = track(t, [0, 0.9], [9, 0.88], [11.6, 0.755]);
-      // From the swan's own space, where x points at the partner.
-      const roll = 0.03 * this.sway,
-        bob = 0.025 * sin(1.7 * this.time + s) - 0.05 * flap;
-      const place = ([x, y, z]) => [s * (far - x * 0.94), floor - 0.13 + bob + (y + roll * x), z * s];
-      const put = this.mold({ e, x: s * (far - 0.2), height: 1.62, girth: 0.22, place });
-      const look = first ? ramp(t, 4.6, 6) * (1 - ramp(t, 6.4, 7.4)) : 0;
-      const nod = 0.05 * this.sway * (1 - bow),
-        up = 0.1 * ramp(t, 16, 17.4);
-      const pose = (a, b) => between(a, b, bow);
+      const far = track(t, [0, 0.86], [8.4, 0.84], [11.2, 0.78]);
+      const swim = 0.9 * this.time + 2.1 * s,
+        weave = 0.09 * (1 - 0.6 * meet),
+        roll = 0.03 * this.sway;
+      const place = ([x, y, z]) => [s * (far - x * 0.94), floor - 0.13 + (y + roll * x), z * s];
+      const put = this.mold({ e, x: s * (far - 0.1), height: 2.1, girth: 0.25, place });
+      const rear = 0.08 * this.sway * (1 - 0.5 * meet) + 0.05 * sin(swim),
+        pose = (a, b) => between(a, b, meet);
+      const wring = (n) => weave * sin(swim * 1.3 - 1.1 * n);
+      // One strikes down from above, the other comes from below.
+      const low = first ? 0 : 0.5 * meet;
       const neck = [
-        pose([0.4, 0.34, 0], [0.54, 0.32, 0]),
-        pose([0.56, 0.58, 0], [0.6, 0.58, 0]),
-        pose([0.46, 0.86, 0], [0.38, 0.87, 0]),
-        pose([0.3 + nod * 0.4, 1.12, 0], [0.24, 1.18, 0]),
-        pose([0.32 + nod, 1.4 + up, 0.03 * look], [0.34, 1.45, 0]),
-        pose([0.5 + nod, 1.53 + up, 0.05 * look], [0.54, 1.5, 0]),
+        [0.16, 0.12, 0],
+        pose([0.44, 0.5, wring(1)], [0.4, 0.52, wring(1)]),
+        pose([0.34, 0.92, wring(2)], [0.14 - 0.2 * low, 0.98 - 0.3 * low, wring(2)]),
+        pose([0.06 + rear, 1.28, wring(3)], [-0.12 + rear, 1.42 - 0.52 * low, wring(3)]),
+        pose([0.06 + rear, 1.68 + 0.04 * flap, wring(4)], [-0.02 + rear, 1.86 - 0.78 * low, wring(4)]),
+        pose([0.32 + rear, 1.86 + 0.05 * flap, wring(5)], [0.23 + 0.5 * rear, 1.78 - 0.94 * low, 0]),
       ];
-      const head = pose([0.66 + nod, 1.47 + up - 0.04 * look, 0.08 * look], [0.665, 1.36, 0]);
-      const beak = pose([0.94 + nod, 1.35 + up - 0.1 * look, 0.12 * look], [0.752, 1.1, 0]);
-      const bill = between(head, beak, 0.36);
-      put([-0.24, 0.2, 0], 0.27, [0.34, 0.25, 0], 0.25, 'wax', 0.16, true);
-      put([-0.4, 0.3, 0], 0.17, [-0.66, 0.5, 0], 0.035, 'wax', 0.16);
       // One smooth line through those six, or the neck has knuckles.
-      const girths = [0.19, 0.135, 0.108, 0.093, 0.086, 0.09];
+      const girths = [0.3, 0.215, 0.175, 0.15, 0.13, 0.125];
       const along = (u) => {
-        const i = min(4, Math.floor(u)),
+        const i = min(4, floor_(u)),
           q = u - i;
         const [a, b, c, d] = [neck[max(0, i - 1)], neck[i], neck[i + 1], neck[min(5, i + 2)]];
         return b.map(
@@ -457,52 +509,61 @@ export class Wax {
               (c[k] - a[k] + q * (2 * a[k] - 5 * v + 4 * c[k] - d[k] + q * (3 * (v - c[k]) + d[k] - a[k]))),
         );
       };
-      const wide = (u) => mix(girths[min(4, Math.floor(u))], girths[min(5, Math.floor(u) + 1)], u % 1);
-      for (let i = 0; i < 8; i++)
-        put(
-          along(i * 0.625),
-          wide(i * 0.625),
-          along((i + 1) * 0.625),
-          wide((i + 1) * 0.625),
-          'wax',
-          i ? 0.025 : 0.12,
-          true,
-        );
-      put(neck[5], 0.09, head, 0.112, 'wax', 0.03, true);
-      put(bill, 0.055, beak, 0.026, 'gold', 0.025);
-      beaks[s < 0 ? 0 : 1] = place(beak);
-      put([bill[0] - 0.02, bill[1] + 0.045, bill[2]], 0.034, bill, 0.036, 'dark', 0.02);
-      const eye = [mix(head[0], beak[0], 0.12), head[1] + 0.03, head[2]];
-      put([eye[0], eye[1], eye[2] - 0.098], 0.025, [eye[0], eye[1], eye[2] + 0.098], 0.025, 'dark', 0.004);
-      // Two feathers on each side, which lift on a beat and stand like sails
-      // when the two of them have found each other.
-      const wings = 0.16 + 0.5 * flap + 0.5 * ramp(own, 3, 4.2) * (1 - ramp(own, 5.2, 6.4)) + 0.34 * bow;
-      for (const side of [-1, 1]) {
-        const out = side * (0.2 + 0.16 * wings);
-        put(
-          [0.2, 0.42, side * 0.17],
-          0.13,
-          [-0.34 + 0.08 * wings, 0.54 + 0.55 * wings, out],
-          0.075,
-          'wax',
-          0.09,
-        );
-        put(
-          [-0.02, 0.44, side * 0.15],
-          0.12,
-          [-0.54 + 0.12 * wings, 0.62 + 0.42 * wings, out * 0.9],
-          0.05,
-          'wax',
-          0.09,
-        );
+      const wide = (u) => mix(girths[min(4, floor_(u))], girths[min(5, floor_(u) + 1)], u % 1);
+      const last = 7;
+      for (let i = 0; i < last; i++) {
+        const u = (5 * i) / last,
+          v = (5 * (i + 1)) / last;
+        put(along(u), wide(u), along(v), wide(v), 'wax', i ? 0.04 : 0.2, true);
       }
+      // What of its back shows above the pool.
+      const coil = 0.05 * sin(swim * 0.8);
+      put([0.05, 0.0, -0.1], 0.24, [-0.3, 0.36 + coil, -0.16], 0.19, 'wax', 0.14, true);
+      put([-0.3, 0.36 + coil, -0.16], 0.19, [-0.62, -0.05, -0.1], 0.13, 'wax', 0.08);
+      // Thorns down the neck, black where the wax has burnt.
+      for (let i = 0; i < 4; i++) {
+        const u = 1.4 + 0.95 * i,
+          p = along(u),
+          q = along(u + 0.12),
+          l = hypot(q[0] - p[0], q[1] - p[1]) + 1e-3,
+          nx = -(q[1] - p[1]) / l,
+          ny = (q[0] - p[0]) / l,
+          w = wide(u);
+        const long_ = w + 0.13 + 0.05 * flap;
+        put([p[0] + 0.7 * w * nx, p[1] + 0.7 * w * ny, p[2]], 0.075, [p[0] + long_ * nx - 0.06, p[1] + long_ * ny - 0.05, p[2]], 0.022, 'dark', 0.05);
+      }
+      const nod = -0.05 + (first ? -0.22 : 0.2) * meet + 0.1 * sin(swim * 0.7) * (1 - meet),
+        gape = 0.1 + 0.16 * ramp(own, 4, 5.4) * (1 - fed * (1 - torn)) + 0.12 * flap,
+        h = neck[5];
+      const head = [h[0] + 0.13, h[1] - 0.01, h[2]];
+      const snout = [h[0] + 0.5, h[1] - 0.05 + 0.5 * gape + nod, h[2]],
+        chin = [h[0] + 0.4, h[1] - 0.17 - 0.8 * gape + nod, h[2]];
+      put(h, 0.125, head, 0.135, 'wax', 0.05, true);
+      put(head, 0.125, snout, 0.056, 'wax', 0.07);
+      put([h[0] + 0.08, h[1] - 0.07, h[2]], 0.095, chin, 0.042, 'wax', 0.07);
+      // What the lamp has melted off the jaw hangs from it.
+      for (const [q, l] of [[0.35, 0.2], [0.72, 0.13]]) {
+        const x = mix(h[0] + 0.08, chin[0], q),
+          y = mix(h[1] - 0.12, chin[1], q);
+        put([x, y, h[2]], 0.05, [x - 0.02, y - l * (1 + 0.25 * sin(0.6 * this.time + 9 * q)), h[2]], 0.026, 'wax', 0.07);
+      }
+      for (const z of [-1, 1])
+        put([h[0] - 0.02, h[1] + 0.12, h[2] + 0.07 * z], 0.06, [h[0] + 0.3, h[1] + 0.07 + 0.25 * gape + 0.5 * nod, h[2] + 0.06 * z], 0.035, 'wax', 0.05);
+      for (const z of [-1, 1])
+        put([h[0] + 0.06, h[1] + 0.09, h[2] + 0.06 * z], 0.07, [h[0] - 0.27, h[1] + 0.27, h[2] + 0.17 * z], 0.02, 'dark', 0.05);
+      jaws[s < 0 ? 0 : 1] = place([snout[0] - 0.05, mix(snout[1], chin[1], 0.4), h[2]]);
     }
-    // A drop from each beak, and the two run together. When the wax is called
-    // back it falls into the pool.
-    if (filled > 0 && beaks.length === 2) {
-      const fall = max(0, this.melt) ** 2;
-      const y = mix(floor + 0.83 + 1.3 * gone, floor - 0.6, fall);
-      this.heart(0.36 * (1 - 0.15 * gone), y, 0, 'gold', 0, 0.09, beaks, filled);
+    if (fed > 0 && jaws.length === 2) {
+      // It starts as a bead in each mouth, runs together, sags and tears.
+      const fall = max(0, this.melt);
+      const mid = between(jaws[0], jaws[1], 0.5);
+      mid[1] += -0.1 * fed - 2.6 * torn ** 2 - 1.5 * fall ** 2;
+      const swell = 0.17 * fed * (1 + 0.14 * flap),
+        hold = 0.055 * fed * (1 - ramp(torn, 0.25, 0.7)) * (1 - fall);
+      for (const k of [0, 1]) {
+        const end = between(jaws[k], mid, ramp(torn, 0.35, 1));
+        this.lay(cast - 1 - k, end, max(0.004, hold), between(jaws[k], mid, fed), max(0.004, swell * (1 - 0.5 * torn)), 1, 0.1);
+      }
     }
   }
 
@@ -516,23 +577,31 @@ export class Wax {
     const h = [0.13 * tip, up(2.29), 0.3 * bow + 0.02];
     const on = (x, y, z) => [h[0] + x, h[1] + y - 0.1 * bow * z, h[2] + z];
     if (man) {
-      put([0, up(1.2), 0], 0.15, [0, up(1.42), 0], 0.145, 1, 0.12, true);
-      put([0, up(1.42), 0], 0.145, chest, 0.185, 1, 0.1, true);
-      put([-0.2, up(1.88), chest[2]], 0.085, [0.2, up(1.88), chest[2]], 0.085, 1, 0.1);
+      put([0, up(1.2), 0], 0.14, [0, up(1.42), 0], 0.13, 'dark', 0.12, true);
+      put([0, up(1.42), 0], 0.13, chest, 0.18, 'dark', 0.1, true);
+      put([-0.2, up(1.88), chest[2]], 0.085, [0.2, up(1.88), chest[2]], 0.085, 'dark', 0.1);
     } else {
       put([0, up(1.2), 0], 0.125, [0, up(1.42), 0], 0.115, 0, 0.12, true);
       put([0, up(1.42), 0], 0.115, [chest[0], chest[1], chest[2] + 0.03], 0.155, 0, 0.1, true);
       put([-0.17, up(1.87), chest[2]], 0.066, [0.17, up(1.87), chest[2]], 0.066, 0, 0.1);
     }
-    const dye = man ? 1 : 0;
+    // Neither of them has a face.
+    const dye = man ? 'dark' : 0;
     put([chest[0], up(1.8), chest[2]], 0.1, neck, 0.06, dye, 0.08, true);
-    put(neck, 0.06, on(0, -0.1, -0.02), 0.065, dye, 0.05, true);
-    put(on(0, 0.03, -0.02), 0.145, on(0, 0.06, -0.05), 0.15, dye, 0.06, true);
-    put(on(0, -0.03, 0.045), 0.105, on(0, -0.13, 0.085), 0.055, dye, 0.06);
-    put(on(0, 0.02, 0.135), 0.014, on(0, -0.035, 0.175), 0.021, dye, 0.03);
-    if (man) put(on(0, 0.115, -0.045), 0.16, on(0, -0.03, -0.12), 0.125, 'dark', 0.02);
+    put(neck, 0.055, on(0, -0.1, -0.02), 0.06, dye, 0.05, true);
+    put(on(0, 0.08, -0.04), man ? 0.125 : 0.13, on(0, -0.1, 0.05), 0.068, dye, 0.06, true);
+    if (man)
+      for (const k of [-1, 1]) {
+        // The tall one wears horns.
+        const bend = on(k * 0.25, 0.27, -0.04);
+        put(on(k * 0.07, 0.13, -0.03), 0.062, bend, 0.04, dye, 0.04);
+        put(bend, 0.04, on(k * 0.19, 0.56, 0.02), 0.01, dye, 0.02);
+      }
     else {
-      put(on(0, 0.13, -0.13), 0.085, on(0, 0.2, -0.17), 0.09, 'gold', 0.02);
+      // Her veil is wax that has not stopped running.
+      const fold = 0.05 * this.sway;
+      put(on(0, 0.12, -0.08), 0.12, [h[0] + fold, up(1.86), h[2] - 0.24], 0.085, 'dark', 0.05);
+      put([h[0] + fold, up(1.86), h[2] - 0.24], 0.085, [h[0] + 1.6 * fold, up(1.15), h[2] - 0.34], 0.05, 'dark', 0.05);
     }
     for (const k of [0, 1]) {
       const side = k ? -1 : 1;
@@ -544,8 +613,8 @@ export class Wax {
       put(hand, 0.038, tips, 0.02, dye, 0.03);
     }
   }
-  // A dancer rises in a gown of wax. A partner is poured beside her, they waltz,
-  // and at the end they hold each other until the two are one heart.
+  // A dancer rises in a gown of wax. Someone black and horned is poured beside
+  // her, they waltz, and at the end he does not let go.
   waltz(t) {
     const { dt, punch, calm } = this.u;
     const together = ramp(t, 8.6, 11.6),
@@ -587,7 +656,7 @@ export class Wax {
         const q = turned(p);
         const h = clamp((p[1] - floor) / 2.6);
         const a = world([q[0] + seat + sway * h * (0.5 + pair) - side * 0.05 * close * h, q[1], q[2] + lean]);
-        // What becomes the heart is drawn into the middle of it.
+        // What becomes one mass is drawn into the middle of it.
         return [
           a[0] * mix(1, 0.3, one),
           mix(a[1], 0.15 + 0.12 * (a[1] - 0.15), one),
@@ -668,176 +737,196 @@ export class Wax {
       );
     }
     if (one > 0) {
-      const up = ramp(t, 24.5, 28.5);
-      // It sinks into the pool whole.
-      const size = 0.95 * ramp(t, 21.2, 23.8);
-      this.heart(
-        size,
-        mix(0.1 + 0.1 * sin(0.9 * t) + 0.25 * up, floor - 1.05, max(0, this.melt) ** 2),
-        0.35 * sin(0.8 * (t - 24)),
-        mix(0.15, 0, one),
-        0,
-        0.28,
-      );
+      // Her red and his black turn in one drop, which stretches and goes under.
+      const size = ramp(t, 21.2, 23.8),
+        under = max(ramp(t, 25, 28.4), max(0, this.melt)) ** 2;
+      const y = mix(0.12 + 0.08 * sin(0.9 * t), floor - 1.7, under),
+        turn = 0.55 * t,
+        pull = 0.34 + 0.5 * ramp(t, 23.6, 26.6);
+      for (const k of [0, 1]) {
+        const a = turn + PI * k;
+        this.lay(
+          cast - 1 - k,
+          [0.26 * cos(a), y + (k ? pull : -0.4 * pull), 0.26 * sin(a)],
+          (k ? 0.36 : 0.44) * size,
+          [0.1 * cos(a + 1), y + (k ? -0.2 : 0.5) * pull, 0.1 * sin(a + 1)],
+          0.24 * size,
+          k ? 3 : 0,
+          0.3,
+        );
+      }
     }
   }
 
-  // This is a lamp, after all. If the music calls hard enough, he comes.
-  genie(t) {
+  // Something else lives in the lamp. The pool heaves up a blind head, sockets
+  // sink into it and horns push out of it. It comes to the glass, lays its hands
+  // on it and opens its mouth. Then it is too warm to keep a shape.
+  demon(t) {
     const { punch } = this.u;
-    const e = this.out(t, 4.4) * (1 - ramp(t, 16.6, 18.4));
-    if (e <= 0) return;
-    const swim = this.time * 1.3,
-      sway = 0.05 * this.sway,
-      f = floor;
-    const greet = ramp(t, 8.6, 10) * (1 - ramp(t, 14.6, 16));
-    const yaw = track(t, [4.4, 0], [5.4, -0.6], [6.2, -0.55], [7, 0.55], [7.7, 0.5], [8.5, 0]) + 0.5 * sway,
-      dip = track(t, [7.6, 0], [8.6, 0.16], [10, 0], [14.6, 0], [15.6, 0.34]);
-    const breath = 0.02 * sin(1.8 * this.time) + 0.05 * this.lifted;
-    const put = this.mold({ e, height: 2.95, girth: 0.36, wide: 1 });
-    const mid = (y) => 0.16 * sin(1.1 * swim + 2.2 * y) * ramp(y, 1.3, 0.2) + sway * clamp(y / 2);
-    const at = (x, y, z) => [x + mid(y), f + y, z];
-    // A wisp that is still in the pool, then a chest like a barrel.
-    const tail = [
-      [0, -0.2, 0.2],
-      [0.24, 0.2, 0.13],
-      [0.1, 0.5, 0.105],
-      [-0.16, 0.76, 0.15],
-      [0, 1.06, 0.225],
+    const sag = max(ramp(t, 13, 18.2), max(0, this.melt));
+    this.crust = ramp(t, 2, 6.5) * (1 - ramp(sag, 0.55, 1));
+    if (sag >= 1) return;
+    const rise = ramp(t, 0, 5),
+      form = ramp(t, 3.4, 7.4),
+      // What stood out of the head goes back into it before the head goes down.
+      blur = ramp(sag, 0.05, 0.62),
+      grow = ramp(t, 5, 9) * (1 - ramp(sag, 0.01, 0.27)),
+      come = ramp(t, 6, 9.4),
+      breath = 0.5 + 0.5 * sin(1.15 * this.time);
+    const gape = ramp(t, 7.6, 12.4) * (0.86 + 0.14 * breath) + 0.12 * this.lifted * come;
+    const wry = this.drops[1],
+      odd = (n) => clamp(wry[n], -1, 1);
+    const size = mix(0.8, 1.02, rise) * (1 + 0.012 * breath);
+    const yaw =
+        track(t, [3.4, 0], [5.4, 0.42], [6.2, 0.4], [8.6, -0.1], [10.4, 0.06], [13.4, -0.12]) + 0.02 * this.sway,
+      dip = track(t, [2, 0.5], [6, 0.12], [9.4, 0.03], [13, -0.1], [17, 0.3]),
+      tilt = track(t, [8, 0], [12.6, 0.15 * (odd(0) < 0 ? -1 : 1)], [17, -0.1]) + 0.012 * this.sway;
+    const middle = [
+      0.05 * sin(0.5 * this.time) * (1 - come),
+      mix(floor - 1.6, -0.02, rise) - 1.9 * sag ** 1.7,
+      mix(-0.3, 0.97, come) - 0.25 * sag,
     ];
-    for (let i = 0; i < 4; i++) {
-      const [a, b] = [tail[i], tail[i + 1]];
-      put(at(a[0], a[1], 0.7 * a[0]), a[2], at(b[0], b[1], 0.4 * b[0]), b[2], 'wax', 0.12, true);
-    }
-    put(at(0, 1.08, 0), 0.235, at(0, 1.12, 0), 0.24, 'gold', 0.03);
-    put(at(0, 1.12, 0), 0.23, at(0, 1.5, 0), 0.3 + breath, 'wax', 0.14, true);
-    for (const s of [-1, 1])
-      put(at(s * 0.14, 1.52, 0.03), 0.26 + breath, at(s * 0.4, 1.72, -0.02), 0.17, 'wax', 0.12);
-    const n = [mid(2) + 0, f + 1.86, 0.04];
-    const c = cos(yaw),
-      s = sin(yaw);
-    const big = 1.17;
-    const head = (x, y, z) => {
-      const v = (y * cos(dip) - z * sin(dip)) * big,
-        d = (z * cos(dip) + y * sin(dip)) * big;
-      return [n[0] + x * big * c + d * s, n[1] + v, n[2] - x * big * s + d * c];
+    this.face = [...middle, yaw];
+    const turns = [cos(yaw), sin(yaw), cos(dip), sin(dip), cos(tilt), sin(tilt)];
+    const at = ([x, y, z]) => {
+      const [c, s, cd, sd, ct, st] = turns;
+      // Running wax is longer at the bottom, and one side runs before the other.
+      const run = 0.7 * sag * (1 - sag) * (y < 0.2 ? 1.5 : 0.4) * (1 + 0.35 * odd(3) * Math.sign(x) * min(1, 3 * abs(x)));
+      y = y * (1 - 0.35 * sag) - run * abs(y - 0.2);
+      const X = x * ct - y * st,
+        Y = x * st + y * ct,
+        Y2 = Y * cd - z * sd,
+        Z = z * cd + Y * sd;
+      return [middle[0] + size * (X * c + Z * s), middle[1] + size * Y2, middle[2] + size * (Z * c - X * s)];
     };
-    const face = (a, ra, b, rb, dye, soft, trunk) =>
-      put(head(...a), ra * big, head(...b), rb * big, dye, soft, trunk);
-    put(at(0, 1.7, 0), 0.17, head(0, 0.14, 0), 0.17, 'wax', 0.1, true);
-    face([0, 0.44, 0], 0.265, [0, 0.52, -0.03], 0.25, 'wax', 0.1, true);
-    face([0, 0.36, 0.1], 0.2, [0, 0.21, 0.15], 0.135, 'wax', 0.08);
-    const wink = track(t, [7.7, 0], [7.95, 1], [8.3, 1], [8.6, 0]);
-    const blink = (this.time * 0.31) % 1 > 0.965 ? 1 : 0;
-    const glance = 0.018 * sin(0.7 * this.time) + 0.03 * yaw;
-    const brow = 0.03 * punch[1] + 0.03 * greet;
+    // Bone pushes out from inside the head.
+    const bone = (p) => at(between([p[0] * 0.5, p[1] * 0.6 + 0.05, p[2] * 0.25 - 0.05], p, form * (1 - blur)));
+    let run = 1;
+    // It comes from under the pool, and is all under it again before it is gone.
+    const under = max(1.15 * (1 - ramp(t, 0, 2.4)), 0.8 * ramp(sag, 0.62, 1));
+    const put = ([ax, ay, az], ra, [bx, by, bz], rb, dye = 0, soft = 0.12, glass = true) => {
+      const a = [ax, ay - under, az],
+        b = [bx, by - under, bz];
+      if (this.count >= cast) return;
+      if (glass) this.pressed[this.count] = 1;
+      this.lay(this.count++, a, ra * size, b, rb * size, colors[dye] ?? dye, soft < 0 ? soft : mix(soft, 0.46, blur * (glass ? run : 0)));
+    };
+    // It is a hill of wax before it has a head, and one again afterwards.
+    const heavy = 1 - form * (1 - blur);
+    const nape = at([0, -0.32, -0.3]);
+    const chest = [nape[0] * 0.5, mix(floor, nape[1], 0.5) - 0.12, nape[2] * 0.4 - 0.12];
+    put([0, floor - 0.5, -0.2], 0.95, chest, mix(0.56, 0.62, heavy) - 0.25 * sag, 0, 0.3, false);
+    put(chest, mix(0.5, 0.6, heavy) - 0.25 * sag, nape, mix(0.3, 0.52, heavy) - 0.25 * sag, 0, 0.3, false);
     for (const k of [-1, 1]) {
-      const shut = max(blink, k > 0 ? wink : 0),
-        lid = 1 - 0.6 * shut;
-      face([k * 0.108, 0.47, 0.215], 0.064 * lid, [k * 0.118, 0.485, 0.212], 0.062 * lid, 'ivory', 0.006);
-      const eye = [k * 0.106 + glance, 0.478, 0.264];
-      face(eye, 0.036 * (1 - shut), [eye[0], eye[1] + 0.012, eye[2]], 0.036 * (1 - shut), 'dark', 0.004);
-      // Brows that go up in the middle: he is glad to be out.
-      face(
-        [k * 0.05, 0.61 + brow - 0.03 * shut, 0.235],
-        0.017,
-        [k * 0.19, 0.592 + brow - 0.05 * shut, 0.17],
-        0.02,
-        'dark',
-        0.012,
-      );
-      face([k * 0.015, 0.318, 0.305], 0.026, [k * 0.14, 0.3, 0.265], 0.021, 'dark', 0.015);
-      face([k * 0.14, 0.3, 0.265], 0.021, [k * 0.225, 0.365, 0.21], 0.01, 'dark', 0.015);
-      face([0, 0.222, 0.282], 0.024, [k * 0.085, 0.25, 0.262], 0.012, 'ivory', 0.01);
-      face([k * 0.265, 0.42, 0], 0.055, [k * 0.285, 0.5, -0.02], 0.045, 'wax', 0.04);
-      face([k * 0.29, 0.31, 0.01], 0.045, [k * 0.29, 0.3, 0.01], 0.045, 'gold', 0.006);
+      // Shoulders, one higher than the other, that hang down into the pool.
+      const high = chest[1] + 0.22 + 0.1 * k * odd(5) - 0.2 * sag;
+      put([chest[0] + 0.24 * k, high, chest[2]], 0.33 - 0.12 * sag, [0.92 * k, floor - 0.1, chest[2] + 0.08], 0.3 - 0.04 * sag, 0, 0.3, false);
     }
-    face([0, 0.47, 0.25], 0.026, [0, 0.39, 0.315], 0.056, 'wax', 0.05);
-    face([0, 0.12, 0.25], 0.045, [0, 0.03, 0.29], 0.018, 'dark', 0.03);
-    face([0, 0.74, -0.05], 0.075, [0, 0.77, -0.05], 0.075, 'gold', 0.015);
-    const flick = [0.08 + 0.4 * sway, 0.92, -0.12];
-    face([0, 0.81, -0.06], 0.06, flick, 0.085, 'dark', 0.05);
-    face(flick, 0.085, [0.27 + 1.2 * sway, 0.82, -0.18], 0.018, 'dark', 0.05);
-    // The arms are folded, then opened, and he juggles with drops of the wax.
-    const palms = [];
-    for (const k of [1, -1]) {
-      const shoulder = at(k * 0.47, 1.72, 0);
-      const folded = at(-k * 0.2, 1.36 + 0.07 * k, 0.44),
-        given = at(k * 0.72, 1.62 + 0.1 * this.lifted, 0.42);
-      const goal = between(folded, given, greet);
-      goal[2] += 0.25 * sin(PI * greet);
-      const [elbow, hand] = joint(shoulder, goal, 0.44, 0.5, [k, -1.1 + 0.4 * greet, 0.15]);
-      const palm = elbow.map((v, i) => hand[i] + (hand[i] - v) * 0.24);
-      if (greet > 0) palm[1] += 0.06 * greet;
-      put(shoulder, 0.15, elbow, 0.105, 'wax', 0.08);
-      put(elbow, 0.105, hand, 0.075, 'wax', 0.04);
-      put(hand, 0.082, palm, 0.06, 'wax', 0.05);
-      const side = hand.map((v, i) => mix(v, palm[i], 0.3));
-      put(side, 0.05, [side[0] - k * 0.1, side[1] + 0.13, side[2] + 0.03], 0.034, 'wax', 0.04);
-      palms.push(palm);
+    put(at([0.03 * odd(1), 0.56, -0.22]), 0.36 - 0.12 * sag, at([0, 0.12, -0.12]), 0.44 - 0.14 * sag, 0, 0.14);
+    put(bone([0, 0.68, -0.06]), 0.2 - 0.08 * sag, bone([0, 0.28, 0.22]), 0.24 - 0.06 * sag, 0, 0.14);
+    put(bone([0, -0.12, 0.3]), 0.15, bone([0, -0.3, 0.27]), 0.18, 0, 0.12);
+    put(bone([0, 0.24, 0.45]), 0.065, bone([0, -0.02, 0.5]), 0.055, 0, 0.08);
+    const drop = 0.42 * gape * (1 - blur) + 0.3 * sag * (1 - sag);
+    for (const k of [-1, 1]) {
+      // Brows that come down in the middle, cheekbones, and the long jaw.
+      put(bone([k * 0.06, 0.13, 0.47]), 0.07, bone([k * 0.35, 0.31 + 0.04 * k * odd(1), 0.24]), 0.09, 0, 0.08);
+      put(bone([k * 0.17, -0.14, 0.38]), 0.07, bone([k * 0.4, 0.0, 0.14]), 0.085, 0, 0.1);
+      put(bone([k * 0.4, -0.1, 0.0]), 0.09, bone([k * 0.27, -0.5 - 0.7 * drop, 0.12]), 0.085, 0, 0.12);
+      put(bone([k * 0.27, -0.5 - 0.7 * drop, 0.12]), 0.08, bone([k * 0.05, -0.74 - drop, 0.27]), 0.09, 0, 0.1);
+      const long_ = 1 + 0.12 * k * odd(2),
+        droop = 0.6 * ramp(sag, 0, 0.2),
+        root = 0.6 - 0.45 * sag;
+      const horn = [
+        [k * 0.19, root, 0.06],
+        [k * (0.19 + 0.3 * grow), root + 0.24 * grow - 0.12 * droop, 0.04],
+        [k * (0.19 + 0.52 * grow), root + (0.56 * long_ - 0.7 * droop) * grow, 0.02],
+        [k * (0.19 + (0.4 + 0.25 * droop) * grow), root + (1.0 * long_ - 1.7 * droop) * grow, 0.08],
+      ];
+      const thickness = [0.17, 0.125, 0.085, 0.014];
+      for (let i = 0; i < 3; i++)
+        put(at(horn[i]), thickness[i] * mix(i ? 0.12 : 0.5, 1, grow), at(horn[i + 1]), thickness[i + 1] * mix(0.12, 1, grow), i ? 3 : 0, i ? 0.05 : 0.16, false);
     }
-    const was = this.toss;
-    this.toss += this.u.dt * (this.u.calm ? 0.2 : 0.34 + 0.5 * this.lifted);
-    const melt = max(0, this.melt);
-    if (greet <= 0) this.held.fill(0);
-    for (let i = 0; i < 3; i++) {
-      const x = this.toss + i / 3,
-        x0 = was + i / 3;
-      // Each leg of the round ends in a hand. A bead swells in that palm before it
-      // leaves, and sinks back into the one that keeps it.
-      // held: 0 none, 1 swelling, 2 in the round, 3 on its last way, 4 sinking in.
-      const home = t > (this.u.calm ? 10.8 : 12.2),
-        over_ = ceil(x) - x,
-        under = ceil(x - 0.64) - (x - 0.64),
-        left = min(over_, under);
-      if (floor_(x) !== floor_(x0) || floor_(x - 0.64) !== floor_(x0 - 0.64)) {
-        const state = this.held[i];
-        if (state === 1) this.held[i] = 2;
-        else if (state === 2 && home) this.held[i] = 3;
-        else if (state === 3) {
-          this.held[i] = 4;
-          this.born[i] = this.toss;
-          this.kept[i] = floor_(x) !== floor_(x0) ? 0 : 1;
+    // Sockets, what is left of a nose, a throat, and the hollow of the cheeks.
+    const shut = 1 - ramp(sag, 0.14, 0.6);
+    const pit = (i, a, b, r, k) => {
+      // It sinks in from the front like a thumb.
+      const off = 0.42 * (1 - k);
+      const v = mix(-0.09, r, min(1, 5 * k) * shut) * size;
+      this.hollows.set([...at([a[0], a[1], a[2] + off]), v, ...at([b[0], b[1], b[2] + off]), 1], 8 * i);
+    };
+    const stare = 1 + 0.1 * this.lifted + 0.1 * gape;
+    for (const k of [-1, 1]) {
+      // Not round: they slant, and the outer ends have begun to run.
+      pit(k > 0 ? 1 : 0, [k * 0.19, 0.0, 0.46], [k * 0.3, 0.07 + 0.03 * k * odd(1), 0.36], 0.104 * stare, form);
+      pit(k > 0 ? 3 : 2, [k * 0.045, -0.1, 0.56], [k * 0.03, -0.03, 0.35], 0.04, form);
+      pit(k > 0 ? 5 : 4, [k * 0.45, -0.3 - 0.3 * drop, 0.34], [k * 0.38, -0.34 - 0.3 * drop, 0.2], 0.12, form);
+    }
+    // It is there from the start, sewn shut with its own wax.
+    const mouth = ramp(t, 4.6, 7.4);
+    pit(6, [0, -0.37 - 0.2 * drop, 0.58], [0, -0.35, 0.12], 0.085 + 0.085 * gape, mouth);
+    pit(7, [0, -0.42 - 0.85 * drop, 0.52], [0, -0.4 - 0.7 * drop, 0.12], 0.08 + 0.075 * gape, mouth);
+    this.ember = form * shut * (0.35 + 0.65 * gape + 0.4 * this.lifted + 0.15 * punch[1]);
+    // The lips do not part cleanly. Threads of wax hold on, and thin as they stretch.
+    for (let i = 0; i < 5; i++) {
+      const x = -0.13 + 0.065 * i + 0.026 * sin(5 * i + 1),
+        hang = clamp(1.25 * gape - 0.1 * ((i * 2) % 5));
+      const r = 0.036 * (0.75 + 0.5 * ((i * 0.618) % 1)) * mix(1, 0.3, hang) * max(0.05, mouth * shut);
+      const lip = at([x, -0.2, 0.44]),
+        jaw = at([0.8 * x + 0.035 * sin(9 * i + 2), -0.64 - drop, 0.38]);
+      put(lip, 1.5 * r, jaw, r, 0, -0.05);
+    }
+    // Hands on the glass, laid down finger by finger. They slide as it melts.
+    const lay = ramp(t, 5.6, 7.4);
+    run = 0.2;
+    if (lay <= 0) return;
+    for (const k of [-1, 1]) {
+      const slide = 1.75 * ramp(t, k * odd(4) > 0 ? 12.9 : 13.5, 18) ** 1.4 + sag * 0.3,
+        turn = k * (0.68 + 0.02 * sin(0.7 * this.time + k)),
+        y = mix(floor - 0.9, -0.5 + 0.3 * k * (odd(5) < 0 ? -1 : 1), ramp(t, 5.6, 8.4)) - slide;
+      // A place on the glass: across, up, and how far from it.
+      const on = (u, v, off, r) => {
+        const h = y + v,
+          far = glassRadius(clamp(h, -1.7, 1.8)) - r * size - off + 0.05,
+          a = turn + u / 1.5;
+        return [far * sin(a), h, far * cos(a)];
+      };
+      const touch = 0.42 * (1 - ramp(t, 6.6, 8.6));
+      const wrist = on(-0.02 * k, -0.32, 0.16 + touch, 0.09),
+        palm = on(0, 0.02, 0.03 + touch, 0.17);
+      put([wrist[0] * 0.72, min(floor - 0.35, wrist[1] - 0.2), wrist[2] * 0.6], 0.2, wrist, 0.085, 0, 0.2, false);
+      put(wrist, 0.08, palm, 0.15, 0, 0.08);
+      for (let f = 0; f < 5; f++) {
+        const thumb = f === 0;
+        // Fanned out; the thumbs are on the inside.
+        const lean = k * ([-0.72, -0.34, -0.08, 0.17, 0.46][f] - 0.2),
+          far = [0.56, 0.8, 0.98, 0.9, 0.68][f] * (1 + 0.1 * clamp(this.drops[f + 2][3], -1, 1)),
+          down = ramp(t, 6.9 + 0.28 * f, 7.9 + 0.28 * f),
+          off = touch + 0.2 * (1 - down) + 0.015;
+        const run = (q) => [q * far * sin(lean), q * far * cos(lean)];
+        const [a, b] = run(0.62),
+          [c, d] = run(1);
+        const base = thumb ? on(-0.05 * k, -0.1, 0.05 + touch, 0.08) : on(run(0.22)[0], run(0.22)[1], 0.03 + touch, 0.075),
+          joint_ = on(a, b, 0.13 + touch + 0.06 * (1 - down), 0.05),
+          tip = on(c, d, off, 0.024);
+        if (thumb) put(base, 0.085, tip, 0.042, 0, 0.11);
+        else {
+          put(base, 0.066, joint_, 0.05, 0, 0.09);
+          put(joint_, 0.05, tip, 0.034, 0, 0.04);
         }
       }
-      if (this.held[i] === 0 && left < 0.2 && greet > 0.6 && !home && !melt) this.held[i] = 1;
-      const slot = this.count++,
-        state = this.held[i];
-      if (!state) continue;
-      let p,
-        k = 1;
-      if (state === 1 || state === 4) {
-        const hand = state === 4 ? this.kept[i] : over_ < under ? 0 : 1;
-        p = [...palms[hand]];
-        k = state === 1 ? 1 - left / 0.2 : 1 - (this.toss - this.born[i]) / 0.2;
-        if (state === 4 && k <= 0) this.held[i] = 0;
-      } else {
-        // Over his head from hand to hand, then back past his chest.
-        const u = x % 1,
-          over = u < 0.64,
-          q = over ? u / 0.64 : 1 - (u - 0.64) / 0.36;
-        p = between(palms[0], palms[1], 0.5 - 0.5 * cos(PI * q));
-        p[1] += 0.17 * min(1, 4 * min(q, 1 - q)) + (over ? 1.16 : -0.1) * sin(PI * q);
-        p[2] += over ? -0.3 * sin(PI * q) : 0.22 * sin(PI * q);
-      }
-      // It is the wax of his palm and takes on its gold as it swells. If he melts it
-      // goes to the pool.
-      k = ease(clamp(min(k, greet / 0.25)));
-      if (k < 0.02) continue;
-      p[1] = mix(p[1], floor - 0.45, ease(melt));
-      const r = 0.105 * k;
-      this.lay(slot, p, r, [p[0], p[1] - 0.05 * k, p[2]], r * 0.9, k, 0.05);
     }
   }
   // For the shader: only what can be seen, between two ticks.
-  read(ends, tails, looks, gowns, fraction) {
+  read(ends, tails, looks, gowns, hollows, fraction) {
     const { now, last } = this;
     let n = 0;
+    this.figure = 0;
     for (let i = 0; i < pieces; i++) {
       const k = stride * i;
       if (now[k + 3] <= -0.5) continue;
-      const still = last[k + 3] <= -0.5 || abs(now[k + 1] - last[k + 1]) > 0.8;
+      const still = last[k + 3] <= -0.5 || (i < cast && abs(now[k + 1] - last[k + 1]) > 0.8);
       const v = (j) => (still ? now[k + j] : mix(last[k + j], now[k + j], fraction));
+      if (i < cast) this.figure = n + 1;
       ends[n].set(v(0), v(1), v(2), v(3));
       tails[n].set(v(4), v(5), v(6), v(7));
       looks[n].set(v(8), v(9));
@@ -849,6 +938,12 @@ export class Wax {
           ? mix(this.lastGowns[4 * i + j], this.gowns[4 * i + j], fraction)
           : this.gowns[4 * i + j];
       gowns[i].set(v(0), v(1), v(2), v(3));
+    }
+    for (let i = 0; i < 2 * pits; i++) {
+      const k = 4 * i,
+        fresh = this.lastHollows[8 * (i >> 1) + 3] <= -0.5;
+      const v = (j) => (fresh ? this.hollows[k + j] : mix(this.lastHollows[k + j], this.hollows[k + j], fraction));
+      hollows[i].set(v(0), v(1), v(2), v(3));
     }
     return n;
   }

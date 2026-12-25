@@ -1,5 +1,5 @@
 import { TAU, clamp, mix } from '../random.js';
-import { Wax, floor, glassRadius, loose, pieces, stride } from './wax-troupe.js';
+import { Wax, floor, glassRadius, loose, pieces, pits, stride } from './wax-troupe.js';
 
 const { hypot, acos, atan2, sin } = Math;
 const foot = -1.75,
@@ -49,9 +49,9 @@ export function lava(frame) {
     wax.step(1 / 30, { ...frame, bands: m, view: v, response: frame, rare: state.rare, calm: false });
   }
   // Paper of the seventies.
-  c.fillStyle = '#200a0e';
+  c.fillStyle = '#1a0a1c';
   c.fillRect(-1.4 * w, -1.4 * h, 2.8 * w, 2.8 * h);
-  const tints = ['#c96a24', '#6d1d14', '#d99a4a', '#4a1512', '#a2431a'];
+  const tints = ['#c05a24', '#5a1a34', '#b8704e', '#3c1230', '#a2431a'];
   for (let i = -7; i <= 7; i++)
     for (let j = -4; j <= 4; j++) {
       const x = i * 190,
@@ -82,13 +82,13 @@ export function lava(frame) {
     c.closePath();
   };
   bottle();
-  c.fillStyle = gradient(0, -top * scale, 0, -foot * scale, '#2a1468', '#5a24b4', '#c35ad0');
+  c.fillStyle = gradient(0, -top * scale, 0, -foot * scale, '#160a3c', '#34157c', '#7a2478');
   c.fill();
   c.save();
   c.clip();
-  const [red, gold] = ['#ff6a3c', '#ffc865'];
+  const [red, gold] = ['#b8140e', '#d9922a'];
   const paints = [
-    gradient(0, -top * scale, 0, -foot * scale, '#d8402f', red, '#ff9d52'),
+    gradient(0, -top * scale, 0, -foot * scale, '#6e0a0c', red, '#e0401a'),
     gold,
     '#fff0d4',
     '#1d0a18',
@@ -131,7 +131,7 @@ export function lava(frame) {
     c.closePath();
   };
   // One dark outline round everything, then the wax: so it is one mass.
-  mass('#7c1f3a', () => {
+  mass('#3a0610', () => {
     pools(5);
     gown(0, 5);
     gown(1, 5);
@@ -141,9 +141,18 @@ export function lava(frame) {
     pools(0);
     gown(0, 0);
   });
-  mass(gold, () => gown(1, 0));
+  mass(paints[3], () => gown(1, 0));
   for (const k of list) mass(paints[Math.round(now[k + 8])], () => draw(k, 0));
-  c.fillStyle = 'rgb(255 255 255 / .5)';
+  // Sockets, and a mouth.
+  mass('#0c0206', () => {
+    for (let i = 0; i < pits; i++) {
+      const [x, y, , r] = wax.hollows.subarray(8 * i, 8 * i + 4);
+      if (r <= 0.005) continue;
+      c.moveTo((x + r) * scale, -y * scale);
+      c.arc(x * scale, -y * scale, r * scale, 0, TAU);
+    }
+  });
+  c.fillStyle = 'rgb(255 226 200 / .3)';
   for (const k of list) {
     const r = now[k + 3] * scale;
     if (r < 28 || now[k + 8] > 1.5) continue;

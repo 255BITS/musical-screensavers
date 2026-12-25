@@ -1,7 +1,8 @@
 import { clamp, mix, shuffled, smooth } from '../random.js';
-import { poses } from './tesla-cat.js';
-import { prey } from './tesla-line.js';
+import { poses, LEGS } from './tesla-cat.js';
+import { prey } from './tesla-prey.js';
 import { yarn } from './tesla-yarn.js';
+import { CROWN, place } from './tesla-giant.js';
 
 export const LENGTH = 1.55;
 const sign = (x) => (x < 0 ? -1 : 1);
@@ -115,22 +116,26 @@ export class Play {
       y0 = this.y,
       way = sign(x - x0);
     cat.face = way;
-    cat.goal = poses.leap;
-    cat.stiff = 17;
-    this.air = 1;
+    cat.goal = poses.launch;
     this.spark(x0, y0);
+    // First it rears on its hind legs, and only then lets go.
+    const push = 0.13;
+    let lean = 0;
+    this.air = 1;
     for (let t = 0; t < seconds; t += this.dt) {
-      const q = Math.min(1, t / seconds);
+      const q = clamp((t - push) / (seconds - push));
       this.x = mix(x0, x, q);
       this.y = mix(y0, to, q) + 4 * height * q * (1 - q);
-      cat.pitch = 0.62 * (1 - 2 * q);
-      if (q > 0.72) cat.goal = poses.crouch;
+      lean = 0.42 * (1 - 2 * q) * smooth(push, push + 0.1, t);
+      cat.pitch += (lean - cat.pitch) * 0.22;
+      cat.stiff = 20;
+      cat.goal = t < push ? poses.launch : q < 0.36 ? poses.leap : q < 0.64 ? poses.gather : poses.reach;
       yield;
     }
     this.x = x;
     this.y = to;
     this.air = 0;
-    cat.pitch = 0;
+    cat.goal = poses.crouch;
     cat.stiff = 11;
     wire.ring = 1;
     this.spark(x - 0.3, this.y);
@@ -141,12 +146,12 @@ export class Play {
     this.goal.drawn = this.goal.wound = 0;
     this.rate.drawn = this.rate.wound = 5;
   }
-  // The wire humps up into the outline of a cat, and the cat steps out of it.
+  // The wire rears up into the backbone of the beast, and the beast steps out of it.
   *arrive() {
     const { wire, cat } = this;
     cat.snap(poses.sit);
     yield* this.wait(0.5);
-    wire.draw('sitter', this.x - 0.2 * LENGTH, 0.93, 1);
+    wire.draw({ line: cat.line(), eye: null }, this.x, LENGTH, 1);
     this.rate.drawn = 0.9;
     this.goal.drawn = 1;
     yield* this.wait(2.3, 1.8);
@@ -163,7 +168,7 @@ export class Play {
       px = way * 1.35;
     yield* this.walk(-way * 2.05, 1.1);
     cat.face = way;
-    wire.draw(kind, px, kind === 'mouse' ? 1.25 : 1.2, way);
+    wire.draw(kind, px, 1.2, way);
     this.rate.drawn = 0.75;
     this.goal.drawn = 1;
     this.goal.close = 0.8;
@@ -280,7 +285,8 @@ export class Play {
     cat.face = way;
     yield* this.paw([way * 4.1, 1.35, lean - 0.12 * way], 0.45);
     // It bats, and the small cat goes up on top of its head.
-    const jump = this.leap(0, 1.1, 0.95, 3.02),
+    const top = place(wire.span, 0, CROWN)[1] + 0.02;
+    const jump = this.leap(0, 0.9, 0.95, top),
       swat = this.paw([way * 1.7, -1.35, lean + 0.35 * way], 0.3);
     let done = false,
       struck = false;
@@ -294,7 +300,7 @@ export class Play {
       }
       if (!done) yield;
     }
-    this.perch = 3.02;
+    this.perch = top;
     cat.goal = poses.sit;
     cat.face = -way;
     this.look = [way, -1];
@@ -420,7 +426,7 @@ export class Play {
     if (this.hit > 0.5) this.strike();
     this.rested += dt;
     this.rest += dt;
-    this.surge = smooth(0, 0.22, this.rested) * Math.exp(-1.5 * Math.max(0, this.rested - 0.22));
+    this.surge = smooth(0, 0.5, this.rested) * Math.exp(-1.2 * Math.max(0, this.rested - 0.5));
     this.goldAge += dt;
     this.doze -= dt;
     this.lid = 1 - Math.sin(Math.PI * clamp(this.doze / 0.5));
@@ -458,11 +464,13 @@ export class Play {
     cat.blink = Math.sin(Math.PI * this.wink) ** 2;
     const under = (dx) =>
       this.air || this.perch ? 0 : (this.ground(this.x + LENGTH * dx) - this.y) / LENGTH;
+    if (!this.air) cat.pitch *= Math.exp(-14 * dt);
+    cat.look = this.gaze;
     // The legs go by where the cat really got to; a leap is not walked.
     cat.step(dt, this.air ? 0 : (this.x - this.last) / LENGTH, under);
     this.last = this.x;
     for (const i of cat.steps) {
-      const b = 4 * (3 + 4 * i + 3);
+      const b = 4 * (LEGS + 4 * i + 3);
       this.spark(this.x + LENGTH * cat.bones[b + 2], this.y + LENGTH * cat.bones[b + 3] - 0.05);
     }
   }

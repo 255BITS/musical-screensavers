@@ -87,11 +87,12 @@ vec3 whaleLimb(int n,vec2 uv,vec4 how,out vec3 q){
 
 float rayLead(float u){return .55-.8*pow(u,2.05)-.05*smoothstep(.15,.21,u);}
 float rayTrail(float u){return -.27-.47*pow(1.-u,2.3);}
+// The beat runs out along the wing: the middle leads the tip, as filmed.
 float flap(float u,float v,vec4 how){
-  return how.w*(.62*pow(u,1.7)*sin(how.z-1.9*u-.7*v)+.13*u*u);
+  return how.w*(.62*pow(u,1.7)*rayBeat(how.z-2.4*u-.7*v+.5)+.13*u*u);
 }
 // A ray is carried up as its wings go down.
-float borne(vec4 how){return -how.w*.045*sin(how.z-2.3);}
+float borne(vec4 how){return -how.w*.075*rayBeat(how.z-2.3);}
 vec3 rayBody(vec2 uv,vec4 how,out vec3 q){
   float a=tau*fract(uv.x),x=2.*uv.y-1.,u=abs(x),c=cos(a),s=sin(a);
   float lead=rayLead(u),trail=min(rayTrail(u),lead-.003);
@@ -136,11 +137,11 @@ vec3 turtleBody(vec2 uv,vec4 how,out vec3 q){
   float y=v<.5?.27*pow(cos(pi*v),1.55):-.1*pow(-cos(pi*v),.7);
   q=vec3(w*c*r,y+.07*s*step(v,.5)*(1.-r)*r,l*s*r);
   q.y+=.016*bell((r-.97)*12.)*step(v,.5);
-  return q;
+  return q+vec3(0.,turtleLift(how),0.);
 }
 vec3 turtleTail(vec2 uv,vec4 how,out vec3 q){
   float a=tau*fract(uv.x),k=uv.y,r=.04*(1.-k)+.002;
   q=vec3(r*cos(a),r*sin(a)-.03,-.68-.17*k);
-  return q;
+  return q+vec3(0.,turtleLift(how),0.);
 }
 `;

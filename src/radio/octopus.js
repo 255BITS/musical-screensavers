@@ -7,7 +7,8 @@ import { visitors } from './encounters.js';
 import { omens } from './dream.js';
 import { hold, slot, sun } from './octopus-hold.js';
 import { beast, knots } from './octopus-body.js';
-import { Arms } from './octopus-arms.js';
+import { Grip } from './octopus-grip.js';
+import { Walk } from './octopus-walk.js';
 import { Tale } from './octopus-tale.js';
 import { frieze } from './octopus-words.js';
 import { sandContact } from './octopus-sand.js';
@@ -119,12 +120,13 @@ export function poseArms(coords, arms, time, pose, meter, visitor, stroke, surge
     }
   }
 }
-// The skin it puts on when it comes to life: deep, warm, bright.
+// The skin it puts on when it comes to life: the dark of it, its color, and
+// what glows in the pigment cells.
 const coats = [
-  [0x6d1420, 0xe8562a, 0xffc87a],
-  [0x3a1870, 0xc2408c, 0x8fe6ff],
-  [0x0e3f5c, 0x2fa08f, 0xffd873],
-  [0x5a1408, 0xd9822b, 0x9df0ff],
+  [0x2b0a0c, 0xa83a20, 0xffa64a],
+  [0x170b2a, 0x68224c, 0x6fdcff],
+  [0x07222a, 0x2c7a62, 0xe8c45a],
+  [0x2a1207, 0xa05a1e, 0x7fe6e0],
 ];
 
 export const octopus = gradual(function* (models, seed) {
@@ -147,6 +149,7 @@ export const octopus = gradual(function* (models, seed) {
     ready: () => tale.act === 'live' && tale.age > 6.2 && !tale.titled,
   });
   const tale = new Tale(rng, order, still);
+  tale.walk = new Walk(w.gaits.octopus());
   const surge = new Surge();
   const sand = sandContact(w, models, seed);
   frieze(w, tale);
@@ -156,9 +159,9 @@ export const octopus = gradual(function* (models, seed) {
   casters.push(...animal.casters);
   yield;
   u.potKinds.value.set(...order);
-  u.petals = uniform([0xff5d7e, 0xffb21e, 0xf3ecff, 0xb04be8].map((c) => new T.Color(c)));
+  u.petals = uniform([0x7a1c30, 0x6b2348, 0xa89a84, 0x472a72].map((c) => new T.Color(c)));
   const shapes = Array.from({ length: 8 }, () => w.sample(0));
-  const arms = new Arms(animal.cords, shapes, poseArms);
+  const arms = new Grip(animal.cords, shapes, poseArms);
   const show = shadows(w, casters);
   yield;
 
@@ -166,11 +169,16 @@ export const octopus = gradual(function* (models, seed) {
     const { response } = w.meter;
     tale.step(
       dt,
-      { beat: air.justBeat, hit: 0.6 * response.punch[0] + 0.4 * response.punch[3], low: w.meter.low },
+      {
+        beat: air.justBeat,
+        hit: 0.6 * response.punch[0] + 0.4 * response.punch[3],
+        low: w.meter.low,
+      },
       omen.value.x > 0 && omen.value.y < 2,
     );
     // A painting that had hidden itself comes off the clay all at once.
-    if (surge.step(dt, w.foresight) && tale.act === 'paint') tale.burst();
+    if (surge.step(dt, w.foresight) && (tale.act === 'paint' || (tale.act === 'peel' && tale.age < 2.5)))
+      tale.burst();
     // For the greatest passages it spits ink at every pot.
     if (surge.age === 0 && surge.big && surge.power > 0.4) tale.shower();
     sand.step(t, tale);
@@ -195,7 +203,10 @@ export const octopus = gradual(function* (models, seed) {
       u.potIs.value[i].set(tilt, pot?.kind ?? 0, 0, pot?.seed ?? 0);
     };
     place(0, before, before?.x, -0.03, 0);
-    const bounce = sand.carried(fraction);
+    // It sinks onto each new set of arms.
+    const dip = tale.walk.sink(s.gait),
+      nod = tale.walk.sink(s.gait - 0.3),
+      bounce = sand.carried(fraction) - dip;
     place(1, here, s.potX, s.lift - 0.03 + bounce, s.tilt);
     place(2, next, next.x, -0.03, 0);
     u.stage0.value = Math.round(here.x / slot);
@@ -214,8 +225,15 @@ export const octopus = gradual(function* (models, seed) {
       u.coatDye.value.forEach((c, i) => c.set(coats[way[1]][i]));
     }
     u.hidden.value = coil * (1 - fling);
+    const folded = surge.folded(fraction);
+    let held = 0;
+    for (let i = 0; i < 8; i++) {
+      const [from, to] = tale.way[i];
+      held += (to === 'carry' ? s['k' + i] : from === 'carry' ? 1 - s['k' + i] : 0) / 8;
+    }
+    u.cling.value = smooth(0.6, 1, held);
     u.charge.value.set(coats[surge.next[1]][1]);
-    u.bodyAt.value.set(s.x, s.y, s.z, s.size * (1 - 0.2 * coil + 0.16 * fling));
+    u.bodyAt.value.set(s.x, s.y - nod, s.z, s.size * (1 - 0.2 * coil + 0.16 * fling));
     angles.set(s.pitch, s.yaw, s.roll);
     turn.makeRotationFromEuler(angles);
     u.bodyTurn.value.setFromMatrix4(turn);
@@ -224,7 +242,7 @@ export const octopus = gradual(function* (models, seed) {
     u.flood.value = Math.max(s.flood, fling);
     u.puff.value = Math.max(s.puff, fling);
     u.dusk.value = s.dusk;
-    u.spot.value.set(s.tx, 0.075 - 0.05 * s.wideLight);
+    u.spot.value.set(s.tx, 0.075 - 0.05 * Math.max(s.wideLight, 0.75 * smooth(0, 2.5, s.copies) * (1 - s.run)));
     u.shark.value.set(
       here.x + s.sharkX,
       s.sharkX < -59 ? -50 : 3.5 + 0.25 * Math.sin(0.5 * s.sharkX),
@@ -242,15 +260,20 @@ export const octopus = gradual(function* (models, seed) {
     w.camera.matrixWorld.extractBasis(right, above, ahead);
     ahead.negate();
     for (let i = 0; i < 8; i++) {
-      pose.k[i] = s['k' + i];
+      // The root of an arm that peels off stays with the painting until the body leaves it too.
+      pose.k[i] = tale.way[i][0] === 'print' && s.q < 1 ? Math.min(s['k' + i], 0.9999) : s['k' + i];
       // As a bunch of flowers it sinks to buds, then shoots up in full bloom.
-      pose.grown[i] = smooth(0, 1, s['g' + i]) * (1 - 0.6 * coil * (1 - fling) + 0.22 * fling);
-      u.bloomK.value[i] = s['b' + i] * (1 - 0.9 * coil * (1 - fling));
+      // One after another, so that the eye can follow it.
+      const bud = smooth(0, 1, 1.45 * folded - (0.45 * ((3 * i) % 8)) / 7);
+      pose.grown[i] = smooth(0, 1, s['g' + i]) * (1 - 0.6 * bud + 0.22 * fling);
+      u.stalk.value[i] = tale.way[i][1] === 'bloom' ? smooth(0.05, 0.6, s['g' + i]) : 0;
+      u.bloomK.value[i] = s['b' + i] * (1 - 0.9 * bud);
     }
     Object.assign(pose, {
       way: tale.way,
+      walk: tale.walk,
       kind: here.kind,
-      at: [s.x, s.y, s.z],
+      at: [s.x, s.y - nod, s.z],
       pot: [s.potX, s.lift - 0.03 + bounce, 0],
       eye: [s.ex, s.ey, s.ez],
       right: right.toArray(),
@@ -264,6 +287,8 @@ export const octopus = gradual(function* (models, seed) {
       q: smooth(0, 1, s.q),
       gait: s.gait,
       stride: s.stride,
+      tilt: s.tilt,
+      bounce,
       lift: s.lift,
       reach: s.reach,
       stir: s.stir,
@@ -274,7 +299,11 @@ export const octopus = gradual(function* (models, seed) {
     animal.texture.needsUpdate = true;
     show.at.set(s.tx, 1.1, 0);
   });
-  w.hero = () => ({ at: [tale.out.potX, 1.2 + tale.out.lift, 0], radius: 1.12, turn: 0 });
+  w.hero = () => ({
+    at: [tale.out.potX, 1.2 + tale.out.lift, 0],
+    radius: 1.12,
+    turn: 0,
+  });
   return w;
 });
 
@@ -283,6 +312,7 @@ export const octopus = gradual(function* (models, seed) {
 class Surge {
   constructor() {
     this.coil = this.weight = this.fling = this.spread = this.power = this.struck = this.turn = 0;
+    this.fold = this.foldWas = 0;
     this.age = 9;
     this.seen = this.paid = this.big = this.more = false;
     // Pattern and dye: of the coming moment, and of the one paid.
@@ -319,11 +349,17 @@ class Surge {
     } else this.seen = false;
     // It holds its breath through a silence.
     want = Math.max(want, 0.6 * f.pause[0], 0.75 * f.pause[1], 0.15 * f.pause[3]);
-    this.coil += clamp(want - this.coil, -(this.age < 0.4 ? 9 : 0.9) * dt, 1.3 * dt);
+    this.coil += clamp(want - this.coil, -(this.age < 0.6 ? 3.5 : 0.9) * dt, 1.3 * dt);
     const a = this.age;
-    this.fling = this.power * smooth(0, 0.14, a) * (1 - smooth(1.6, 4, a));
+    this.fling = this.power * smooth(0, 0.6, a) * (1 - smooth(1.6, 4, a));
     this.spread = this.big ? this.power * smooth(0, 1.6, a) * (1 - smooth(3.5, 5.5, a)) : 0;
+    // Flowers fold as it does, but take their time to open.
+    this.foldWas = this.fold;
+    this.fold += clamp(this.coil * (1 - this.fling) - this.fold, -1.25 * dt, 1.3 * dt);
     return hit;
+  }
+  folded(k) {
+    return this.foldWas + (this.fold - this.foldWas) * k;
   }
 }
 

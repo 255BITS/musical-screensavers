@@ -77,6 +77,7 @@ class Yard {
   }
 }
 
+const clip2 = (k, most) => Math.max(0, Math.min(most, k));
 const clip = (x) => Math.max(0, Math.min(1, x));
 const beam = (s) =>
   0.33 * clip(1 - Math.max(0, (s - 0.45) / 0.56) ** 2.6) ** 0.7 * mix(0.74, 1, smooth(0, 0.3, s));
@@ -197,17 +198,23 @@ export function ship() {
   y.rod([1.7, 0.87, 0], [0.74, 2.6, 0], 0.005, 0.005, spar, 3);
   y.rod([0.74, 2.6, 0], [0.03, 2.3, 0], 0.004, 0.004, spar, 3);
   y.rod([0.03, 2.9, 0], [-0.72, 1.9, 0], 0.004, 0.004, spar, 3);
-  // Three lanterns at the stern.
-  for (const z of [-0.2, 0, 0.2])
-    y.patch(8, 6, lamp, (u, v) => {
-      const a = TAU * u,
-        b = Math.PI * v,
-        r = 0.042;
-      return [
-        -1.4 + r * Math.sin(b) * Math.cos(a),
-        1.0 - r * 1.3 * Math.cos(b),
-        z + r * Math.sin(b) * Math.sin(a),
-      ];
-    });
+  // Three lanterns on the taffrail: an iron arm and post, six panes in a frame, a cap with a spike.
+  for (const z of [-0.2, 0, 0.2]) {
+    const x = -1.44,
+      foot = 0.9 + (z ? 0 : 0.07);
+    y.rod([-1.33, 0.72, z * 0.9], [x, foot - 0.045, z], 0.011, 0.009, spar, 5);
+    y.rod([-1.33, 0.8, z * 0.9], [x, foot - 0.045, z], 0.006, 0.006, spar, 4);
+    const turned = (kind, rings) =>
+      y.patch(6, rings.length - 1, kind, (u, v) => {
+        const k = clip2(Math.floor(v * (rings.length - 1)), rings.length - 2),
+          f = v * (rings.length - 1) - k,
+          r = mix(rings[k][0], rings[k + 1][0], f),
+          a = TAU * u;
+        return [x + r * Math.cos(a), foot + mix(rings[k][1], rings[k + 1][1], f), z + r * Math.sin(a)];
+      });
+    turned(spar, [[0.004, -0.05], [0.03, -0.02], [0.034, 0]]); // prettier-ignore
+    turned(lamp, [[0.027, 0], [0.043, 0.085]]); // prettier-ignore
+    turned(spar, [[0.052, 0.082], [0.036, 0.108], [0.011, 0.128], [0.003, 0.17]]); // prettier-ignore
+  }
   return y.geometry();
 }

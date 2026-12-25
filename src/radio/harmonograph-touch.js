@@ -5,7 +5,7 @@ import * as T from 'three';
 import { Contact } from './contact.js';
 
 // Room a barrel takes: its radius and a hair.
-const barrel = 0.125;
+const barrel = 0.075;
 
 export class Pens {
   constructor(models, seed, tips) {

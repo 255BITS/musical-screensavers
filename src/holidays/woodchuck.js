@@ -193,7 +193,7 @@ export const woodchuck = gradual(function* (models, seed, showTitle, edition) {
   yield;
   const b = new Parts(w, seed);
   const sprout = yield* woodland(w, b, rng, screen.crest);
-  const swarm = butterflies(w, rng, screen.crest);
+  const swarm = yield* butterflies(w, rng, screen.crest);
   yield;
   const cue = {};
   w.updates.push(() => whistle(w.stroke, cue));

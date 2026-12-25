@@ -7,7 +7,8 @@ import { stations, RAY, WHALE, TURTLE } from './pelagic-bodies.js';
 import { head } from './pelagic-turtle.js';
 
 const { abs, max, min, sin, cos, sqrt } = Math;
-const sat = (x) => min(1, max(0, x));
+const sat = (x) => min(1, max(0, x)),
+  smooth = (x) => x * x * (3 - 2 * x);
 
 // The turtle's head is a solid; its top is found once, from above.
 const AX = 12,
@@ -39,14 +40,20 @@ function skull(x, z) {
   return near + (off - near) * (u - i);
 }
 
+// The strokes (pelagic-stroke.js) and which of the two each animal here is.
+let beat = null;
+const rayBeat = (one, angle) => beat.at(false, one, angle),
+  turtleBeat = (one, angle) => beat.at(true, one, angle),
+  turtleLift = (one, how, w) => -w * 0.03 * turtleBeat(one, how - 0.9);
 const heave = (z, how, w) => w * (0.13 * sin(how - 2.4 * (1 - z)) * sat((0.35 - z) / 1.2) ** 2 - 0.024 * sin(how - 4.42));
-const flap = (u, v, how, w) => w * (0.62 * u ** 1.7 * sin(how - 1.9 * u - 0.7 * v) + 0.13 * u * u);
-const borne = (how, w) => -w * 0.045 * sin(how - 2.3);
+const flap = (u, v, how, w, one) => w * (0.62 * u ** 1.7 * rayBeat(one, how - 2.4 * u - 0.7 * v + 0.5) + 0.13 * u * u);
+const borne = (how, w, one) => -w * 0.075 * rayBeat(one, how - 2.3);
 const lead = (u) => 0.55 - 0.8 * u ** 2.05 - 0.05 * sat((u - 0.15) / 0.06),
   trail = (u) => -0.27 - 0.47 * (1 - u) ** 2.3;
 
 // The height of the back at (x, z), in the units of that animal; -9 beside it.
-export function backOf(kind, x, z, how, w) {
+export function backOf(kind, x, z, how, w, strokes, one = 0) {
+  beat = strokes ?? beat;
   x = abs(x);
   if (kind === RAY) {
     const u = x / 1.32;
@@ -56,7 +63,7 @@ export function backOf(kind, x, z, how, w) {
       c = (2 * z - front - rear) / (front - rear);
     if (abs(c) >= 1) return -9;
     const thick = 0.1 * Math.exp(-((u * 3.7) ** 2)) + 0.034 * (1 - u) + 0.0025;
-    return thick * (1 + 0.45 * c) * sqrt(1 - c * c) + flap(u, 0.6 - z, how, w) + borne(how, w);
+    return thick * (1 + 0.45 * c) * sqrt(1 - c * c) + flap(u, 0.6 - z, how, w, one) + borne(how, w, one);
   }
   if (kind === WHALE) {
     if (z >= 1 || z <= -0.86) return -9;
@@ -75,7 +82,7 @@ export function backOf(kind, x, z, how, w) {
     shell = r < 1 ? 0.27 * sqrt(1 - round * round) ** 1.55 : -9;
   // The head nods.
   const k = sat((z - 0.45) / 0.6);
-  return max(shell, skull(x, z) + 0.05 * w * sin(how - 0.8) * k * k);
+  return max(shell, skull(x, z) + 0.05 * w * sin(how - 0.8) * k * k) + turtleLift(one, how, w);
 }
 // Nothing on a back stands higher than this.
 const top = [0.85, 0.34, 0.3];
@@ -107,24 +114,24 @@ const paddle = [
   [0.44, -0.86, 0.1],
   [0.45, -0.97, 0.07],
 ];
-function outline(kind, how, w) {
+function outline(kind, how, w, one) {
   count = 0;
   if (kind === RAY) {
-    const lift = borne(how, w);
+    const lift = borne(how, w, one);
     for (let i = 0; i < wing.length; i++) {
       const u = wing[i],
         front = lead(u),
         rear = min(trail(u), front - 0.003);
       for (let k = 0; k < 5; k++) {
         const z = front + (rear - front) * chords[k],
-          f = flap(u, 0.6 - z, how, w),
+          f = flap(u, 0.6 - z, how, w, one),
           x = 1.32 * u * (1 - 0.24 * f * f);
         add(x, f + lift, z);
         add(-x, f + lift, z);
       }
     }
     // Under the middle of the body, from mouth to tail.
-    for (let z = 0.53; z > -0.7; z -= 0.2) add(0, flap(0, 0.6 - z, how, w) + lift - 0.072, z);
+    for (let z = 0.53; z > -0.7; z -= 0.2) add(0, flap(0, 0.6 - z, how, w, one) + lift - 0.072, z);
     add(0, lift + 0.13, 0.1);
     add(0.2, lift - 0.11, 0.81);
     add(-0.2, lift - 0.11, 0.81);
@@ -176,8 +183,8 @@ function outline(kind, how, w) {
       for (let e = -1; e <= 1; e++) {
         const z = az + e * r,
           u = max(0, ax - 0.4),
-          a = w * sin(how - 1.7 * u),
-          b = w * cos(how - 1.7 * u),
+          a = w * turtleBeat(one, how - 1.7 * u),
+          b = w * beat.speed(true, one, how - 1.7 * u),
           lift = (a * 0.56 + 0.02) * u + 0.3 * a * u * u;
         add(
           side * (ax - (0.32 * lift * lift) / (u + 0.12)),
@@ -201,23 +208,76 @@ function outline(kind, how, w) {
   add(0, -0.1, 0);
   add(0, -0.08, 1.08);
   add(0, 0.16, 0.9);
+  const lift = turtleLift(one, how, w);
+  for (let i = 1; i < count; i += 3) points[i] += lift;
+}
+
+// The lowest place of its wing on one side, at this moment of the stroke.
+const lowly = [0, 0, 0];
+export function lowest(kind, how, w, strokes, one, side) {
+  beat = strokes;
+  outline(kind, how, w, one);
+  lowly[1] = 9;
+  for (let i = 0; i < count; i += 3)
+    if (side * points[i] > 0.45 && points[i + 1] < lowly[1]) for (let k = 0; k < 3; k++) lowly[k] = points[i + k];
+  return lowly;
+}
+
+// The height at which a swimmer clears the back below through all of its stroke,
+// at STOPS places along its way over it, in the units of the one below.
+// way: from x, z to x, z.
+const STOPS = 12;
+export function over(kind, ground, rel, way, spare, strokes) {
+  const [x0, z0, x1, z1, , low] = way,
+    need = new Float64Array(STOPS + 1).fill(-9);
+  beat = strokes;
+  for (let one = 0; one < 2; one++)
+    for (let a = 0; a < 14; a++) {
+      outline(kind, (a / 14) * 4 * Math.PI, 1.08, one);
+      for (let g = 0; g <= STOPS; g++) {
+        const x = x0 + ((x1 - x0) * g) / STOPS,
+          z = z0 + ((z1 - z0) * g) / STOPS;
+        for (let i = 0; i < count; i += 3)
+          need[g] = max(need[g], backOf(ground, x + rel * points[i], z + rel * points[i + 2], 0, 0) - rel * points[i + 1]);
+      }
+    }
+  // An even way: no lower than either side of it needs.
+  const height = need.map((_, g) => {
+    const end = smooth(g / STOPS),
+      free = max(need[max(0, g - 1)], need[g], need[min(STOPS, g + 1)]);
+    return max(low * end - (1 - end), rel * spare + free);
+  });
+  for (let k = 0; k < 2; k++) {
+    const h = Float64Array.from(height);
+    for (let g = 0; g <= STOPS; g++) height[g] = 0.25 * h[max(0, g - 1)] + 0.5 * h[g] + 0.25 * h[min(STOPS, g + 1)];
+  }
+  return (go) => {
+    const u = sat(go) * STOPS,
+      g = min(STOPS - 1, u | 0),
+      f = u - g,
+      p = height[max(0, g - 1)],
+      a = height[g],
+      b = height[g + 1],
+      q = height[min(STOPS, g + 2)];
+    return a + 0.5 * f * (b - p + f * (2 * p - 5 * a + 4 * b - q + f * (3 * (a - b) + q - p)));
+  };
 }
 
 // How much of the way from the eye to a point is clear of the back: 1 if all.
-function sight(kind, how, w, cx, cy, cz, x, y, z, spare) {
+function sight(kind, how, w, one, cx, cy, cz, x, y, z, spare) {
   const high = top[kind] + spare;
   if (y >= high) return 1;
   const from = cy > high ? (cy - high) / (cy - y) : 0;
   let clear = from;
   for (let i = 1; i <= 16; i++) {
     let t = from + ((1 - from) * i) / 16;
-    if (cy + (y - cy) * t >= backOf(kind, cx + (x - cx) * t, cz + (z - cz) * t, how, w) + spare) {
+    if (cy + (y - cy) * t >= backOf(kind, cx + (x - cx) * t, cz + (z - cz) * t, how, w, beat, one) + spare) {
       clear = t;
       continue;
     }
     for (let k = 0; k < 4; k++) {
       const mid = 0.5 * (clear + t);
-      if (cy + (y - cy) * mid >= backOf(kind, cx + (x - cx) * mid, cz + (z - cz) * mid, how, w) + spare) clear = mid;
+      if (cy + (y - cy) * mid >= backOf(kind, cx + (x - cx) * mid, cz + (z - cz) * mid, how, w, beat, one) + spare) clear = mid;
       else t = mid;
     }
     return clear;
@@ -228,9 +288,10 @@ function sight(kind, how, w, cx, cy, cz, x, y, z, spare) {
 // The share of its distance from the eye at which a swimmer must be drawn to lie
 // wholly before the back below: 1 where nothing is in the way. `rel` is its size
 // and (x, y, z) its place, `eye` the eye, all in the units of the one below.
-export function before(kind, how, w, rel, x, y, z, ground, groundHow, groundW, eye) {
+export function before(kind, how, w, rel, x, y, z, ground, groundHow, groundW, eye, strokes, one = 0, groundOne = 0) {
+  beat = strokes;
   if (y - rel * 0.9 > top[ground]) return 1;
-  outline(kind, how, w);
+  outline(kind, how, w, one);
   // Come forward a little before the first part would be touched.
   const spare = 0.2 * rel;
   let s = 1;
@@ -241,6 +302,7 @@ export function before(kind, how, w, rel, x, y, z, ground, groundHow, groundW, e
         ground,
         groundHow,
         groundW,
+        groundOne,
         eye.x,
         eye.y,
         eye.z,

@@ -142,7 +142,7 @@ void main(){
   c*=exposure*(1.-.54*dot(center,center));
   c=film(c);
   c=mix(vec3(dot(c,vec3(.23,.67,.10))),c,1.095);
-  if(sounding>.5)c=conduct(c,bloom);
+  if(sounding>0.)c=conduct(c,bloom);
   c+=vec3(.004,.009,.024)*(1.-min(c.r,1.));
   c=meltFrom(c,st);
   c+=(hash21(gl_FragCoord.xy)-.5)*.0045;

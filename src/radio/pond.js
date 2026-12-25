@@ -12,7 +12,7 @@ import { bed } from './pond-words.js';
 
 // Two koi, one white and one black. See pond-tale.js for what becomes of them.
 export const koi = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'koi', { bloom: 0.1, exposure: 0.98, fog: 0x04211f });
+  const w = studio(models, seed, 'koi', { bloom: 0.1, exposure: 0.98, fog: 0x020b10 });
   const u = w.uniforms;
   w.palette([0x07665a, 0x75d877, 0xff935b], [0x006072, 0x5ad8ab, 0xf85192], [0x136456, 0xd7cb5c, 0xffb4a7]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -22,9 +22,10 @@ export const koi = gradual(function* (models, seed) {
   u.mark = { value: new T.Vector4() };
   u.scene = { value: new T.Vector4() };
   u.glass = { value: 0 };
-  u.moon = { value: new T.Vector2(0, 1) };
+  u.moon = { value: 0 };
   let gathered = 0,
     due = false;
+  u.ember = { value: new T.Vector4() };
   u.thin = { value: new T.Vector2() };
   u.drops = { value: tale.drops.map(() => new T.Vector4()) };
   u.crash = { value: tale.splash.map(() => new T.Vector4()) };
@@ -54,11 +55,9 @@ export const koi = gradual(function* (models, seed) {
     const rare = x > 0 && y >= 0 && z !== called;
     tale.step(dt, { air, pose: w.movement.action.pose, rare, foresight: w.foresight });
     if (tale.rare) called = z;
-    // The moon on the water takes a while to drift into place.
+    // The water takes a while to put the moon together out of its splinters.
     const light = Math.max(smooth(0.62, 0.93, tale.hour), tale.leap.weightNow());
     due = light > (due ? 0.2 : 0.4);
-    if (due && gathered === 0) u.moon.value.y = 1;
-    if (!due && gathered === 1) u.moon.value.y = -1;
     const before = gathered;
     gathered = clamp(gathered + (due ? dt : -dt) / 2.6);
     // It comes to rest with one soft ring.
@@ -77,7 +76,11 @@ export const koi = gradual(function* (models, seed) {
       hour = at(misc.hour);
     u.scene.value.set(hour + (0.8 - hour) * 0.75 * ringed, Math.max(at(misc.moon), ringed), tale.level, sign);
     u.glass.value = at(misc.glass);
-    u.moon.value.x = gathered;
+    u.moon.value = gathered;
+    // The greatest leap lights them, from the nose to the tail. It makes no dragons:
+    // that is for whoever clears the falls.
+    const { leap } = tale;
+    u.ember.value.set(leap.age + (fraction - 1) / 30, leap.way[2] ? leap.power : 0, 1.6 * leap.jumps, 0);
     u.thin.value.fromArray(tale.thin);
     u.girths.value.set(at(misc.fish), at(misc.fish + 1), at(misc.grow), at(misc.grow + 1));
     const x = at(misc.x),

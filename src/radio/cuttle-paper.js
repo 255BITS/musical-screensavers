@@ -20,7 +20,7 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
   const floor = (dx, dy, box) => {
     for (let j = Math.floor((box[1] - dy) / tile) - 1; j * tile + dy < box[3]; j++)
       for (let i = Math.floor((box[0] - dx) / tile) - 1; i * tile + dx < box[2]; i++)
-        rect(i * tile + dx, j * tile + dy, tile + 1, tile + 1, (i + j) & 1 ? '#17384c' : '#b9b7a4');
+        rect(i * tile + dx, j * tile + dy, tile + 1, tile + 1, (i + j) & 1 ? '#0a1218' : '#77766a');
   };
   floor(-scroll, 0, [-wide, -700, wide, 700]);
   const cast = partner
@@ -83,7 +83,7 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
     const box = [px - 300 * size, py - 130 * size, px + 300 * size, py + 130 * size];
     rect(box[0], box[1], 600 * size, 260 * size, gradient(0, py - 90, 0, py + 90, colors[1], colors[0]));
     for (let k = 0; k < 9; k++) {
-      c.fillStyle = k % 2 ? '#fff1d2' : colors[2];
+      c.fillStyle = k % 2 ? '#8f7a55' : colors[2];
       const at = px + size * (((k * 70 + 60 * clock) % 630) - 315);
       c.fillRect(at, py - 110 * size, 26 * size, 220 * size);
     }
@@ -114,10 +114,10 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
     // The eye stays, but for a blink.
     const ex = px + face * 105 * size,
       ey = py - 8 * size,
-      r = 30 * size,
+      r = 26 * size,
       open = 1 - smooth(0.985, 0.999, sin(1.1 * clock + 2 * i));
     if (open < 0.1) continue;
-    oval(ex, ey, r, r * 0.8 * open, flat > 0.5 ? '#6f7f7c' : '#f0b64a');
+    oval(ex, ey, r, r * 0.62 * open, flat > 0.5 ? '#87683c' : '#a9561c');
     c.strokeStyle = '#0a1016';
     c.lineWidth = (9 + 5 * punch[0]) * size;
     c.lineCap = c.lineJoin = 'round';
@@ -127,7 +127,7 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
       c.lineTo(ex + 0.66 * r * q, ey - open * r * 0.2 * cos(q * TAU));
     }
     c.stroke();
-    oval(ex - 0.3 * r, ey - 0.36 * r * open, 0.17 * r, 0.14 * r * open, '#ffffff');
+    oval(ex - 0.3 * r, ey - 0.26 * r * open, 0.08 * r, 0.07 * r * open, '#dfeeea');
   }
   // The crab takes the first one for a rock, until the rock looks at it.
   const steps = t - 5.6;
@@ -137,7 +137,7 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
       hop = clamp((steps - 2.1) / 0.6),
       cx = x + side * (steps < 2 ? -620 + 270 * steps : -80 + 300 * hop + 700 * smooth(3.2, 4.4, steps)),
       cy = y + 160 - 170 * smooth(0.7, 1.6, steps) + 150 * hop - 440 * hop * (1 - hop);
-    c.strokeStyle = '#e8602c';
+    c.strokeStyle = '#3a1512';
     c.lineCap = 'round';
     c.lineWidth = 6 * size;
     for (const s of [-1, 1])
@@ -153,12 +153,21 @@ export function cuttle({ c, w, clock, m, design, punch, colors, rect, oval, grad
         );
         c.stroke();
       }
-    oval(cx, cy, 36 * size, 22 * size, '#f0743a');
+    // Dark and thorny, with two beads for eyes.
+    c.lineWidth = 3 * size;
+    for (let k = 0; k < 11; k++) {
+      const a = Math.PI * (1 + (k + 0.5) / 11);
+      c.beginPath();
+      c.moveTo(cx + 30 * size * cos(a), cy + 18 * size * sin(a));
+      c.lineTo(cx + (46 + 5 * (k % 2)) * size * cos(a), cy + (32 + 6 * (k % 2)) * size * sin(a));
+      c.stroke();
+    }
+    oval(cx, cy, 36 * size, 22 * size, '#2a100f');
     for (const s of [-1, 1]) {
-      oval(cx + s * 44 * size, cy + (10 - 50 * up) * size, 13 * size, 10 * size, '#ffdcae');
-      oval(cx + s * 13 * size, cy - 28 * size, 9 * size, 9 * size, '#ffffff');
-      oval(cx + s * 13 * size, cy - 27 * size, 4 * size, 4 * size, '#10141c');
+      oval(cx + s * 44 * size, cy + (10 - 50 * up) * size, 13 * size, 9 * size, '#4a231a');
+      oval(cx + s * 11 * size, cy - 15 * size, 3 * size, 3 * size, '#050406');
+      oval(cx + s * 11 * size - 1, cy - 16 * size, size, size, '#8fb0a8');
     }
   }
-  rect(-wide, -700, 2 * wide, 1400, gradient(0, -450, 0, 450, 'rgba(6,74,120,0.75)', 'rgba(6,40,70,0.12)'));
+  rect(-wide, -700, 2 * wide, 1400, gradient(0, -450, 0, 450, 'rgba(2,30,40,0.85)', 'rgba(2,16,26,0.2)'));
 }

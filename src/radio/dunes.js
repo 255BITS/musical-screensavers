@@ -52,7 +52,14 @@ float elevation(vec2 x){
   h=mix(h,.12*slip+.25,smoothstep(-13.5,-23.,x.y));
   // From above it is wide enough for the shadows too, or they would be bent.
   float way=smoothstep(8.4+6.*scene.x,4.4+6.*scene.x,abs(x.y-LANE+.7-6.*scene.x));
+  // The brow of the first dune before the road is not a ruler.
+  h+=(1.-scene.x)*(.2*sin(.55*x.x+1.7)+.12*sin(1.27*x.x+.6*x.y))*smoothstep(-4.2,-1.5,x.y)*smoothstep(3.,.5,x.y);
   return mix(h,.55+.34*sin(.17*x.x+.6)+.12*wind.z+.05*(x.y-LANE),way);
+}
+// The same where the height h is known already, with half the work. It leans
+// toward the sun, so that a crest keeps its lit edge.
+vec3 slopeAt(vec2 x,float h,float e){
+  return normalize(vec3(h-elevation(x+vec2(e,0.)),e,elevation(x-vec2(0.,e))-h));
 }
 vec3 slope(vec2 x,float e){
   return normalize(vec3(elevation(x-vec2(e,0.))-elevation(x+vec2(e,0.)),2.*e,elevation(x-vec2(0.,e))-elevation(x+vec2(0.,e))));
@@ -97,6 +104,28 @@ vec3 sandColor(vec3 at,vec3 n,float open){
   c+=bright*step(.988,dust)*(.35+1.6*punch.z)*day*(1.-smoothstep(.008,.022,px));
   return c;
 }
+// What part of the light the balloons keep from a place: the ray to the sun is
+// followed to the plane of each. So a shadow bends over a crest as it should,
+// wherever it falls, and is softer the farther it has come.
+uniform vec4 aloft8[8]; // where each hangs, and one over its size
+float cover(vec3 at){
+  if(scene.x>.5)return 0.;
+  vec3 s=sunward();
+  float dark=0.;
+  for(int j=0;j<8;j++){
+    vec4 m=aloft8[j];
+    float t=(m.z-at.z)/s.z;
+    vec2 own=(at.xy+s.xy*t-m.xy)*m.w;
+    float px=.05+.012*t;
+    if(t<0.||abs(own.x)>1.2+px||abs(own.y+.36)>1.56+px)continue;
+    float y=clamp((own.y+1.02)/2.2,0.,1.),x=abs(own.x);
+    float r=pow(max(0.,sin(pi*y)),.544)*(.68+.49*y)+.192*(1.-y)*(1.-y);
+    float a=smoothstep(-px,px,r-x)*smoothstep(1.18+px,1.18-px,own.y)*smoothstep(-1.02-px,-1.02+px,own.y);
+    a=max(a,smoothstep(.2+px,.2-px,x)*smoothstep(.17+px,.17-px,abs(own.y+1.72)));
+    dark=max(dark,a*exp(-.03*t));
+  }
+  return .88*dark*(1.-smoothstep(0.,.5,scene.x));
+}
 vec3 misted(vec3 c,vec3 at){
   float away=length(cameraPosition-at);
   return mix(c,mistColor(),(1.-scene.x)*smoothstep(15.,78.,away)*.9);
@@ -113,6 +142,9 @@ export const dunes = gradual(function* (models, seed) {
     light: 0xffbd65,
     dir: [-0.8, 0.41, -0.46],
   });
+  // The notes turned the sun and all the sand cream, green and pink within half a
+  // second. Here they take a third as much color.
+  w.stain = 0.35;
   const plan = caravan(w.design);
   const u = w.uniforms;
   yield;
@@ -122,6 +154,8 @@ export const dunes = gradual(function* (models, seed) {
     scene: uniform(new T.Vector4()),
     town: uniform(town),
   });
+  // Baskets and ropes go into the same air as the sand.
+  u.fogColor.value.setRGB(...[[0.36, 0.15, 0.045], [0.018, 0.05, 0.075], [0.52, 0.05, 0.018]][plan.hour]);
   const steps = camelTable(w.gaits, seed);
   u.camelSteps = uniform(steps.texture);
   u.camelStride = uniform(steps.lengths);
@@ -162,9 +196,20 @@ export const dunes = gradual(function* (models, seed) {
   yield;
   land(w);
   yield;
-  const fleet = balloons(w, plan);
+  const fleet = balloons(w, plan, loft);
   yield;
-  train(w, plan, steps);
+  // The same animal twice: a shadow needs fewer points.
+  const animal = yield* camel(1.45),
+    shade = yield* camel(2.2);
+  train(w, plan, steps, animal, shade);
+  {
+    const { dispose } = w;
+    w.dispose = () => {
+      animal.dispose();
+      shade.dispose();
+      dispose?.call(w);
+    };
+  }
 
   w.updates.push(() => {
     const v = w.movement.pose,
@@ -213,9 +258,10 @@ export const dunes = gradual(function* (models, seed) {
     if (loft.on)
       go(
         loft.on * (1 - over) * (1 - near),
-        // Close to the nearest balloon, as if from the basket of another.
-        [basket[12] - side * (3.4 - 0.05 * loft.age), basket[13] + 1.3, basket[14] + 5.4],
-        [basket[12] - side * 1.7, basket[13] - 2.5, basket[14] - 8],
+        // Close to the nearest balloon, as if from the basket of another. It has
+        // climbed, so that the caravan passes below it and not behind its basket.
+        [basket[12] - side * (3.4 - 0.05 * loft.age), basket[13] - 0.4, basket[14] + 6.6],
+        [basket[12] - side * 1.7, basket[13] - 2.4, basket[14] - 8],
         44,
       );
     if (ride.on) {
@@ -244,19 +290,41 @@ export const dunes = gradual(function* (models, seed) {
 
 // Where a camel of the caravan is, as in road() below.
 const camels = 11,
-  gap = 4.1;
+  gap = 4.1,
+  giants = [3, 8],
+  giant = 1.28;
 function place(id, plan, w) {
   const row = gap * camels,
-    x = id * gap + 0.5 * Math.sin(5 * id) - 0.7 * w.time + 20 * w.design[5] + row / 2;
+    x = id * gap + 0.5 * Math.sin(5 * id) - 0.7 * w.uniforms.clock.value + 20 * w.design[5] + row / 2;
   return plan.side * (x - row * Math.floor(x / row) - row / 2);
+}
+// How much higher a balloon has to be for its basket to pass over the giants and the riders, as
+// seen from the usual place of the camera. It begins well before they meet.
+function clear(at, scale, plan, w) {
+  const v = w.movement.pose,
+    turn = -0.1 * plan.side * Math.sin(0.134 * w.time) + 0.06 * v[4],
+    eye = [0.86 * v[4] + 19.5 * Math.sin(turn), 5.3 + 0.45 * v[5], -9 + 19.5 * Math.cos(turn)];
+  const part = (eye[2] - at.z) / (eye[2] - lane);
+  let most = 0;
+  for (let i = 0; i < camels; i++) {
+    const tall = giants.includes(i) ? 3.15 * giant : i % 3 < 2 ? 3.4 : 0;
+    if (!tall) continue;
+    const x = place(i, plan, w) - 0.1 * plan.side * giant,
+      near = 1 - smooth(1, 3.1, Math.abs(mix(eye[0], x, part) - at.x));
+    if (!near) continue;
+    const top = 0.65 + 0.34 * Math.sin(0.17 * x + 0.6) + tall + 0.15,
+      lack = mix(eye[1], top, part) - (at.y - 1.93 * scale);
+    // Without a jolt where it begins to be needed.
+    most = Math.max(most, near * 0.12 * Math.log1p(Math.exp(lack / 0.12)));
+  }
+  return most;
 }
 // The one that is about to cross the middle. The two giants are too tall to ride by.
 function nearest(plan, w) {
   let best = 0;
   for (let i = 1; i < camels; i++)
     if (
-      i !== 3 &&
-      i !== 8 &&
+      !giants.includes(i) &&
       Math.abs(place(i, plan, w) - 4 * plan.side) < Math.abs(place(best, plan, w) - 4 * plan.side)
     )
       best = i;
@@ -314,13 +382,33 @@ const beyond = /* glsl */ `
 vec3 tomb(int j){
   return j==0?vec3(-9.*flight.y,29.,-73.):j==1?vec3(-38.*flight.y,17.,-80.):vec3(20.*flight.y,13.,-86.);
 }
-// How far each has gone down into the heat. One after the other, the great one
-// last, and back the same way. Its reflection shortens with it.
-float sunk(int j){return smoothstep(0.,1.,clamp(scene.y*2.1-(j==0?.42:j==1?0.:.2),0.,1.));}
+// How far the hot air has taken each. They stay where they stand and grow thin,
+// the great one last, and come back the same way.
+float gone(int j){return smoothstep(0.,1.,clamp(scene.y*(j==0?2.:2.6)-(j==0?.16:j==1?0.:.06),0.,1.));}
+// The shadow each throws over the plain, toward us.
+float tombShade(vec3 at){
+  vec3 s=sunward();
+  float dark=0.;
+  for(int j=0;j<3;j++){
+    vec3 t=tomb(j);
+    float k=(t.z-at.z)/s.z,tall=t.y;
+    vec2 q=at.xy+s.xy*k-vec2(t.x,0.);
+    float soft=.6+.05*k;
+    dark=max(dark,smoothstep(-soft,soft,(tall-1.2-q.y)*1.05-abs(q.x))*smoothstep(-5.,1.,k)*(1.-gone(j)));
+  }
+  return dark;
+}
+`;
+
+const masonry = /* glsl */ `
+// Blocks, gone at the arrises; most of the casing has slid off.
 vec3 masonry(vec2 q,float side){
-  float row=fract(q.y*4.72);
-  float light=(.86+.16*noise(q*vec2(2.,4.51))+.1*smoothstep(.33,.66,row))*(side>0.?1.:.42);
-  vec3 stone=night()?vec3(.007,.014,.02):dusk()?vec3(.05,.01,.008):vec3(.04,.02,.012);
+  float row=q.y*1.6,course=fract(row);
+  float px=fwidth(row),far1=smoothstep(.25,.9,px);
+  float worn=noise(q*vec2(.35,.5)+3.)*.6+noise(q*vec2(1.1,2.3))*.4;
+  float light=(.72+.55*worn)*(1.-.3*(1.-far1)*smoothstep(.2+px,.0,course)*smoothstep(.35,.6,worn));
+  light*=side>0.?1.:.36;
+  vec3 stone=night()?vec3(.009,.018,.026):dusk()?vec3(.06,.012,.009):vec3(.048,.024,.014);
   return stone*light;
 }
 `;
@@ -332,25 +420,40 @@ function far(w) {
     1,
     1,
     /* glsl */ `
-    int j=idx/4;
+    // From far to near, so that what is thin shows what is behind it.
+    int j=2-idx/4;
     vec3 where=tomb(j);
     float a=(float(idx%4)+.5)*pi*.5+.27;
     vec2 base=turn(a)*vec2(2.*st.x-1.,1.)*where.y*(1.-st.y)*.891;
     p=vec3(base.x+where.x,st.y*where.y-1.2,base.y+where.z);
-    float down=sunk(j);
-    p.y-=down*(where.y+.6);
-    // The hot air shakes what is going.
-    p.x+=.45*sin(p.y*1.7+5.*clock+id)*4.*down*(1.-down)*(1.-smoothstep(0.,7.,p.y));
+    alpha=1.-gone(j);
+    if(alpha<=0.)p=vec3(0.,-60.,200.);
     paint=vec3(-sin(a)*flight.y,where.y,0.);
+    out1=vec3(-sin(a),.891,cos(a));
+    footing=id;
   `,
     {
-      code: sky + beyond,
-      fragmentCode: sky + beyond,
+      order: -40,
+      material: { transparent: true },
+      code: sky + 'varying float footing;varying vec3 out1;' + beyond,
+      fragmentCode: sky + ground + 'varying float footing;varying vec3 out1;' + beyond + masonry,
       fragment: /* glsl */ `
-      vec3 c=masonry(at.xy,paint.x);
-      float fog=.06+.7*(1.-smoothstep(-.5,7.,at.y));
-      vec3 ray=at-cameraPosition;
-      gl_FragColor=vec4(mix(c,mistColor(),fog),1.);
+      if(dot(out1,cameraPosition-at)<0.)discard;
+      vec3 c=masonry(vec2(at.x+.6*at.z,at.y),paint.x);
+      // Air lies against the lower courses.
+      c=mix(c,mistColor(),.05+.36*exp(-.16*max(0.,at.y)));
+      // Sand has climbed the walls: higher here, lower there, and thin tongues
+      // of it far up along the courses.
+      float along=at.x+.7*at.z;
+      float drift=.5+2.6*sq(noise(vec2(along*.11,floor(footing+.5))))+.7*noise(vec2(along*.4,3.));
+      float bank=smoothstep(drift+1.3,drift-.7,at.y+.5*noise(vec2(along*.9,at.y*2.)));
+      vec3 lee=night()?vec3(.016,.034,.05):dusk()?vec3(.2,.028,.014):vec3(.16,.07,.028);
+      vec3 heap=mix(lee*(paint.x>0.?1.25:.8),mistColor(),.55*exp(-.4*max(0.,at.y)));
+      c=mix(c,heap,bank);
+      // Going, it is first the color of the air, and then torn like smoke.
+      float veil=.6*noise(vec2(along*.09,at.y*.16-.2*clock))+.4*noise(vec2(along*.3,at.y*.5-.4*clock));
+      c=mix(c,mistColor(),.5*(1.-alpha));
+      gl_FragColor=vec4(c,smoothstep(0.,.45,alpha*1.45-veil));
     `,
     },
   );
@@ -360,52 +463,48 @@ function land(w) {
   sheet(
     w,
     1,
-    330,
-    310,
+    304,
+    286,
     /* glsl */ `
     vec2 xz=vec2((st.x-.5)*(48.+130.*st.y),9.-19.*st.y-78.*st.y*st.y*st.y+11.*scene.x*sq(1.-st.y));
     p=vec3(xz.x,elevation(xz),xz.y);
-    nn=slope(xz,.14+.5*st.y*st.y);
+    nn=slopeAt(xz,p.y,.18+.6*st.y*st.y);
   `,
     {
       code: sky + sand + 'varying vec3 nn;',
-      fragmentCode: sky + beyond + cityGLSL + ground + 'varying vec3 nn;',
+      fragmentCode: sky + beyond + ground + cityGLSL + 'varying vec3 nn;',
       fragment: /* glsl */ `
     vec3 n=normalize(nn);
-    vec3 c=misted(sandColor(at,n,1.),at);
+    float open=1.-cover(at),stood=at.z<-26.?tombShade(at):0.;
+    // The shade lies in the hot air as well as on the sand.
+    vec3 c=misted(sandColor(at,n,open*(1.-stood)),at)*(1.-.42*stood);
+    // Sand blows off the brow before the road and holds the light there, so that
+    // one sees where it hides the ground, and any shadow that lies behind.
+    float brow=(1.-smoothstep(.03,.2,dot(n,normalize(cameraPosition-at))))*smoothstep(-4.6,-3.,at.z)*(1.-scene.x);
+    if(brow>0.)c+=brow*(night()?vec3(.05,.1,.13):dusk()?vec3(.42,.09,.03):vec3(.3,.16,.06))*(.35+.65*noise(vec2(at.x*1.3-.8*clock,at.z*3.)))*(.6+.4*open);
+    // At the end of the land it is all air.
+    c=mix(c,mistColor(),smoothstep(-58.,-86.,at.z)*(1.-scene.x));
     // Over the plain the air is a mirror. It lies in tongues that move.
     float edge=at.z+22.5+3.*noise(vec2(at.x*.12,2.))+1.2*sin(at.x*.3+.5*swift);
     float lake=smoothstep(1.4,-2.2,edge)*smoothstep(SHORE-.6,SHORE+.4,at.z+.5*noise(vec2(at.x*.6,5.)))*(1.-scene.x);
+    // Before the heat it is no more than a gloss, in broken streaks.
+    float heat=smoothstep(.0,.3,scene.y);
+    if(heat<1.)lake*=mix(.5*smoothstep(.42,.8,noise(vec2(at.x*.07,at.z*.5-.25*clock)))*(1.-stood),1.,heat);
     if(lake>0.){
       vec3 v=normalize(at-cameraPosition);
       float shiver=noise(vec2(at.x*.35,at.z*2.2-1.9*clock))+.3*noise(vec2(at.x*1.1,at.z*4.-3.*clock))-.65;
       float up=-v.y/max(.02,-v.z);
       float run=at.z-SHORE;
-      vec2 q=vec2(at.x+v.x/max(.05,-v.z)*run+shiver*(.2+.3*strain().x)*(1.-.45*scene.y),max(0.,run)*up);
+      vec2 q=vec2(at.x+v.x/max(.05,-v.z)*run+shiver*.022,max(0.,run)*up);
       vec3 mirror=airAt(vec2(v.x/max(.05,-v.z),up*1.4+.01*shiver));
-      for(int j=2;j>=0;j--){
-        vec3 t=tomb(j);
-        // Each hangs under its own foot. Hot air presses it flat, so that its
-        // tip is still in the water.
-        t.y-=sunk(j)*(t.y+.6);
-        vec2 k=vec2(at.x+v.x/max(.05,-v.z)*(at.z-t.z)-t.x+shiver*(.12+.05*run*up),t.y-1.-max(0.,run)*up*2.7);
-        float inside=smoothstep(-.1,.12,k.y*1.213-abs(k.x))*step(0.,run);
-        float face=k.x>.337*k.y?-flight.y:flight.y;
-        mirror=mix(mirror,mix(masonry(vec2(k.x,-k.y),face),mistColor(),.42+.3*smoothstep(-34.,-24.,at.z)),inside);
-      }
       if(scene.y>0.){
-        // It is only in the water.
-        // It rises whole out of the far shore, the palace first, each tower
-        // shaking as it comes, and goes back the same way.
+        // It is only in the water. It comes whole out of the far shore, the
+        // citadel first, and goes back the same way.
         float rise=smoothstep(0.,1.,clamp(scene.y*1.75-.45-.012*abs(q.x-3.5*flight.y),0.,1.));
-        // Calm again when little is left, or the thin shafts break apart.
-        vec2 q1=q+vec2(1.6*sin(q.y*1.9-6.*clock)*rise*rise*(1.-rise),(1.-rise)*16.7);
-        vec4 seen=cityAt(q1,flight.y);
-        // The last tips alone would hang in the air: they are behind the shore.
-        mirror=mix(mirror,seen.rgb,seen.a*step(.34,rise));
+        if(rise>0.)mirror=cityAt(q,flight.y,rise,mirror);
       }
-      mirror=mix(mirror,mistColor()*1.12,(.08+.1*smoothstep(-6.,-28.,edge))*(1.-.7*scene.y));
-      float glint=smoothstep(.72,.95,noise(vec2(at.x*2.,at.z*7.-2.6*clock)))*(.25+punch.z)*(1.-.6*scene.y);
+      mirror=mix(mirror,mistColor()*1.12,(.08+.1*smoothstep(-6.,-28.,edge))*(1.-.8*scene.y));
+      float glint=smoothstep(.72,.95,noise(vec2(at.x*2.,at.z*7.-2.6*clock)))*(.25+punch.z)*(1.-.8*scene.y);
       c=mix(c,mirror+glint*.16*mistColor(),lake*.94);
     }
     gl_FragColor=vec4(c,1.);
@@ -432,12 +531,13 @@ function land(w) {
 
 // They walk one behind the other. Every point of a shadow is a point of the
 // camel, carried along the light until it meets the sand.
-function train(w, plan, steps) {
+function train(w, plan, steps, animal, shade) {
   const count = camels;
   const walk = /* glsl */ `
     attribute float bone,cloth;
     const float GAP=${gap.toFixed(1)},ROW=${count.toFixed(1)};
     #define TEMPO (2.7*clock)
+    const float GIANT=${giant.toFixed(2)};
     float hand(){return -flight.y;}
     float big,rides,rear;
     // The road of the line: it wraps far off the picture.
@@ -453,7 +553,7 @@ function train(w, plan, steps) {
     ${camelWalkGLSL}
     vec3 pose(vec3 q,inout vec3 n){
       float r=hash21(vec2(id,2.));
-      big=id==3.||id==8.?1.34:.93+.16*r;
+      big=id==3.||id==8.?GIANT:.93+.16*r;
       rides=big<1.2&&mod(id,3.)<1.5?1.:0.;
       float phase=stepPhase(big);
       // Withers and croup sink and rise as the feet take the weight.
@@ -470,27 +570,44 @@ function train(w, plan, steps) {
           q.y+=far1*.05*punch.y;
         }
         // The rider is rocked a little after each step.
-        if(bone>5.5){q=mix(vec3(0.,1.7,0.),q,rides);q.x+=.08*(q.y-2.)*sin(2.*tau*phase-.9);}
-        if(cloth>.5&&cloth<1.5)q.z*=1.+.05*sin(9.*q.x+4.*clock);
+        float sways=sin(2.*tau*phase-.9);
+        if(bone>5.5&&bone<6.5){
+          // The pennant streams from the shaft.
+          if(cloth>.5&&cloth<1.5){float s1=.03-.24*(q.y-1.75)-q.x+.33;q.zy+=vec2(.16,.07)*s1*sin(5.*s1-4.6*clock+id);}
+          q=mix(vec3(0.,1.7,0.),q,rides);q.x+=.08*(q.y-2.)*sways;
+        }else if(bone>6.5){
+          // A load on those that carry no one, a closed litter on the giants.
+          // A shadow throws its load off before it dances.
+          q=mix(vec3(-.1,1.8,0.),q,(bone>7.5?step(1.2,big):step(big,1.2)*(1.-rides))*(1.-smoothstep(0.,.25,rear)));
+          q.x+=.035*(q.y-1.9)*sways;q.z+=.05*(q.y-1.9)*sin(tau*phase-.5);
+        }
       }
       // It rolls over onto the side whose feet are down.
       q.z-=.035*q.y*sin(tau*phase)*(1.-rear);
       if(rear>0.){
         const vec2 hip=vec2(-.62,1.4),neck=vec2(.75,1.45),saddle=vec2(-.1,1.9);
         if(bone>.5&&bone<1.5)q.xy=turn(-(.75+.12*sin(2.*TEMPO))*rear)*(q.xy-neck)+neck;
-        if(bone>5.5)q.xy=turn(-.85*rear)*(q.xy-saddle)+saddle+vec2(0.,.22*rear*abs(sin(TEMPO)));
+        if(bone>5.5&&bone<6.5)q.xy=turn(-.85*rear)*(q.xy-saddle)+saddle+vec2(0.,.22*rear*abs(sin(TEMPO)));
         float body=bone>3.5&&bone<5.5?smoothstep(1.1,1.6,q.y):1.;
         q.xy=turn(1.02*rear*body)*(q.xy-hip)+hip;
       }
       q.x*=hand();n.x*=hand();
       return q*big;
     }
+    // The tips of lances and litters would reach the next crest and stand on it
+    // as loose shards. So the giants are thrown shorter, all in proportion, and
+    // only what stands above every head is held back.
+    float thrown(float h){
+      float k=big>1.2?h*.74:h;
+      k=k<2.3?k:2.3+.55*(1.-exp((2.3-k)/.55));
+      return mix(k,h,scene.x);
+    }
     // How far the light carries a point before it lands.
     vec3 landed(vec3 q){
       vec3 s=sunward();
       vec2 way=-s.xz/s.y;
-      vec2 at0=q.xz+way*(q.y-elevation(q.xz));
-      at0=q.xz+way*(q.y-elevation(at0));
+      vec2 at0=q.xz+way*thrown(q.y-elevation(q.xz));
+      at0=q.xz+way*thrown(q.y-elevation(at0));
       return vec3(at0.x,elevation(at0),at0.y);
     }
   `;
@@ -520,40 +637,90 @@ function train(w, plan, steps) {
   `;
   batch(
     w,
-    camel(),
+    animal,
     count,
     /* glsl */ `
     nn=normal;
     rear=0.;
     p=pose(position,nn)+seat();
     kind=cloth;own=position;
-    paint=mix(vec3(.06,.05,.05),vec3(.19,.15,.12),hash21(vec2(id,9.)));
-    vec3 dress=ramp(fract(id*.382),.3)*vec3(.3,.12,.12);
-    if(cloth>.5&&cloth<1.5)paint=dress;
-    if(cloth>1.5)paint=cloth>2.5?mix(vec3(.45,.12,.08),dye[2],.4):vec3(.045,.04,.045)*(.7+.6*hash21(vec2(id,4.)));
-    if(bone>5.5&&cloth>2.5)paint=vec3(.03,.026,.03);
+    float who=hash21(vec2(id,9.));
+    // Hides from near black to a dirty dun.
+    paint=mix(vec3(.05,.038,.034),vec3(.21,.15,.105),who*who);
+    if(cloth>.5&&cloth<1.5)paint=ramp(fract(id*.382),.3)*vec3(.3,.09,.09);
+    if(cloth>1.5&&cloth<2.5)paint=vec3(.032,.028,.034)*(.7+.6*hash21(vec2(id,4.)));
+    if(cloth>2.5&&cloth<3.5)paint=mix(vec3(.13,.07,.045),vec3(.06,.05,.05),hash21(vec2(id,6.)));
+    if(cloth>3.5)paint=vec3(.05,.028,.018);
     alpha=beat(int(id));
+    part=bone;
   `,
     {
-      code: sky + sand + 'varying vec3 nn,own;varying float kind;' + walk,
-      fragmentCode: sky + ground + 'varying vec3 nn,own;varying float kind;',
+      code: sky + sand + 'varying vec3 nn,own;varying float kind,part;' + walk,
+      fragmentCode: sky + ground + 'varying vec3 nn,own;varying float kind,part;',
       fragment: /* glsl */ `
     vec3 n=normalize(nn),v=normalize(cameraPosition-at),s=sunward();
+    // Hair: locks that hang down, finer than a pixel from afar.
+    float px=max(length(fwidth(own)),.0005);
+    bool hide1=kind<.5;
+    float shag=0.;
+    if(hide1){
+      vec2 h=vec2(own.x+own.z*.8+.12*own.y,own.y);
+      shag=(noise(h*vec2(34.,6.)+own.z*5.)-.5)*(1.-smoothstep(.012,.04,px));
+      shag+=.8*(noise(h*vec2(11.,3.)+7.)-.5)*(1.-smoothstep(.05,.14,px));
+      shag*=part>1.5&&part<5.5?smoothstep(.6,1.,own.y):1.;
+      n=normalize(n+vec3(.7*shag*-flight.y,.25*shag,0.));
+    }
     float d=dot(n,s),rim=pow(1.-sat(dot(n,v)),3.);
     vec3 warm=night()?vec3(.34,.62,.8):dusk()?vec3(1.7,.4,.12):vec3(1.5,.8,.35);
-    vec3 fill=night()?vec3(.03,.05,.07):dusk()?vec3(.12,.03,.04):vec3(.12,.08,.06);
+    vec3 fill=night()?vec3(.07,.12,.16):dusk()?vec3(.2,.045,.045):vec3(.18,.11,.075);
     vec3 base=paint;
-    if(kind>.5&&kind<1.5){
-      // Woven bands, with a hem.
+    float shine=0.;
+    if(kind>4.5){
+      // Somebody has a lamp in there.
+      gl_FragColor=vec4(misted(vec3(1.5,.42,.07)*(.55+.9*alpha),at),1.);
+      return;
+    }
+    if(kind>3.5)shine=.5;
+    else if(kind>2.5)base*=.7+.6*noise(own.xy*vec2(7.,9.)+own.z*3.);
+    else if(kind>1.5)base*=.75+.5*noise(own.xy*vec2(16.,3.));
+    else if(kind>.5){
+      // Woven bands, faded and full of dust toward the hem.
+      float soft=min(.45,px*5.);
       float band=fract(own.x*5.);
-      base=mix(paint,dye[2]*.3,step(.72,band));
-      base=mix(base,dye[0]*.15,step(.86,band));
-      base=mix(base,dye[2]*.4,smoothstep(.03,.015,abs(own.y-1.6)));
-      base*=.8+1.*alpha;
-    }else if(kind<.5)base*=.82+.25*noise(own.xy*9.);
-    vec3 c=base*(fill*(.6+.5*n.y)+warm*sat(d));
-    c+=warm*rim*sat(.35-dot(v,s))*(.22+.2*punch.x)*sat(.6+n.y);
-    if(night())c+=base*vec3(1.4,.7,.25)*.45*exp(-2.2*length(own-vec3(.9,1.2,0.)));
+      base=mix(paint,dye[2]*.22,smoothstep(.72-soft,.72+soft,band)*(1.-smoothstep(1.-soft,1.,band)));
+      base=mix(base,dye[0]*.1,smoothstep(.86-soft,.86+soft,band)*(1.-smoothstep(1.-soft,1.,band)));
+      float cross=abs(fract(own.y*3.1)-.5);
+      base=mix(base,paint*.35,smoothstep(.1+soft,.1,cross)*.7);
+      base*=(.55+.6*noise(own.xy*vec2(5.,8.)+own.z))*(.8+.7*alpha);
+      base=mix(base,vec3(.1,.075,.055)*(.5+.5*paint.r),.5*smoothstep(1.62,1.25,own.y));
+      if(part>7.5){
+        // The hood is hide, stained dark, and shines a little where it lies on a rib.
+        base=mix(vec3(.05,.03,.027),paint*.7,.35)*(.6+.8*noise(own.xy*vec2(9.,5.)+own.z*4.));
+        float rib=abs(fract(atan(own.x+.08,max(.02,own.y-1.98))/.42+.5)-.5)*.42*length(own.xy-vec2(-.08,1.98));
+        base*=1.+1.6*smoothstep(.035,.012,rib)*smoothstep(2.0,2.5,own.y);
+      }
+    }else{
+      base*=.8+1.5*shag;
+      // Dusty to the knee, darker under the belly and on the muzzle.
+      if(part>1.5)base=mix(base,vec3(.15,.12,.1),.45*smoothstep(.8,.1,own.y));
+      else base*=mix(.45,1.,smoothstep(1.12,1.55,own.y+.35*step(.5,part)));
+      if(part>.5&&part<1.5)base*=mix(1.,.45,smoothstep(1.76,1.92,own.x));
+    }
+    // Under the load, between the legs and in the hood there is little sky.
+    float open=part>1.5&&part<5.5?mix(.35,1.,smoothstep(1.35,.7,own.y)):1.;
+    if(part>5.5&&part<6.5)open=mix(1.,.15,smoothstep(.1,.16,own.x)*smoothstep(.18,.08,length(own.yz-vec2(2.98,0.))));
+    float lit1=1.-cover(at);
+    vec3 c=base*(fill*(.55+.55*n.y)*open+warm*sat(d)*lit1);
+    c+=warm*rim*sat(.35-dot(v,s))*(.2+.2*punch.x)*sat(.6+n.y)*(hide1?.75+1.5*max(0.,shag):1.)*lit1*open;
+    c+=shine*warm*.25*pow(sat(dot(n,normalize(v+s))),24.);
+    if(night()){
+      // Its lantern, from the side where it hangs.
+      vec3 way=vec3(1.04,.86,0.)-own;
+      float far1=dot(way,way);
+      way.x*=-flight.y;
+      float turned=sat(.25+.75*dot(n,normalize(way)));
+      c+=(base+.012)*vec3(9.,3.1,.7)*turned*turned/(1.+5.*far1)*(.6+.7*alpha);
+    }
     // From above they are bright against the sand.
     c+=base*warm*.9*scene.x*sat(n.y);
     gl_FragColor=vec4(misted(c,at),1.);
@@ -562,7 +729,7 @@ function train(w, plan, steps) {
   );
   batch(
     w,
-    camel(),
+    shade,
     count,
     /* glsl */ `
     vec3 n=normal;
@@ -575,7 +742,7 @@ function train(w, plan, steps) {
       p.xz=mix(p.xz,flat1(q.xy*vec2(1.,1.4),home,t),lives);
       p.y=elevation(p.xz);
     }
-    nn=slope(p.xz,.2);
+    nn=slopeAt(p.xz,p.y,.25);
     p.y+=.035;
   `,
     {
@@ -583,48 +750,38 @@ function train(w, plan, steps) {
       code: sky + sand + 'varying vec3 nn;' + walk + life,
       fragmentCode: sky + ground + 'varying vec3 nn;',
       material: { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 },
-      fragment: 'gl_FragColor=vec4(misted(sandColor(at,normalize(nn),0.),at),1.);',
+fragment: 'gl_FragColor=vec4(misted(sandColor(at,normalize(nn),0.),at),1.);',
     },
   );
-  // The shadows of the balloons. The first eight belong to those in the sky.
+  // The shadows of balloons that no one sees in the sky, for the shadows that
+  // fly. Those of the real ones are in the light of the ground: cover().
   sheet(
     w,
-    8 + count,
+    count,
     20,
     20,
     /* glsl */ `
     own=(st-vec2(.5,.7))*vec2(2.4,4.8);
-    if(idx<8){
-      mat4 m=gondola[idx];
-      vec2 way=-sunward().xz/sunward().y;
-      vec2 e=own*length(m[0].xyz);
-      p.xz=m[3].xz+way*(m[3].y-1.+e.y)+vec2(e.x,0.);
-      p.z=min(p.z,8.9);
-      alpha=p.z<-52.?0.:.86*(1.-smoothstep(0.,.5,scene.x));
-      soft=.09;
-    }else{
-      id-=8.;
-      vec3 home=seat();
-      float t=hour(home);
-      float down=span(11.4,14.,t),off=span(22.,25.,t);
-      vec2 e=own*1.45+vec2(0.,6.3+12.*(1.-down)+13.*off*off);
-      p.xz=flat1(e,home,t);
-      alpha=span(11.2,11.8,t)*(1.-span(24.6,25.,t));
-      soft=.015;
-    }
+    vec3 home=seat();
+    float t=hour(home);
+    float down=span(11.4,14.,t),off=span(22.,25.,t);
+    vec2 e=own*1.45+vec2(0.,6.3+12.*(1.-down)+13.*off*off);
+    p.xz=flat1(e,home,t);
+    alpha=span(11.2,11.8,t)*(1.-span(24.6,25.,t));
+    if(alpha<=0.)p.y=-60.;
     paint=dye[int(mod(id,2.))];
-    p.y=elevation(p.xz)+.045;
-    nn=slope(p.xz,.25);
+    if(alpha>0.)p.y=elevation(p.xz)+.045;
+    nn=vec3(0.,1.,0.);
   `,
     {
       order: 1,
       code:
         sky +
         sand +
-        'uniform mat4 gondola[8];varying vec3 nn;varying vec2 own;varying float soft;' +
+        'varying vec3 nn;varying vec2 own;' +
         walk.replace('attribute float bone,cloth;', 'const float bone=0.,cloth=0.;') +
         life,
-      fragmentCode: sky + ground + 'varying vec3 nn;varying vec2 own;varying float soft;',
+      fragmentCode: sky + ground + 'varying vec3 nn;varying vec2 own;',
       material: {
         transparent: true,
         depthWrite: false,
@@ -633,15 +790,14 @@ function train(w, plan, steps) {
         polygonOffsetUnits: -4,
       },
       fragment: /* glsl */ `
-    float y=clamp((own.y+1.02)/2.2,0.,1.),x=abs(own.x),px=soft+max(fwidth(own.x),fwidth(own.y));
+    float y=clamp((own.y+1.02)/2.2,0.,1.),x=abs(own.x),px=.015+max(fwidth(own.x),fwidth(own.y));
     float r=pow(max(0.,sin(pi*y)),.544)*(.68+.49*y)+.192*(1.-y)*(1.-y);
     float a=smoothstep(-px,px,r-x)*smoothstep(1.18+px,1.18,own.y)*smoothstep(-1.02-px,-1.02,own.y);
     // Ropes, down to a basket or to a saddle.
     float below=-1.-own.y;
-    float wide=soft>.05?.17:mix(.17,.4,.6*below);
-    float rope=smoothstep(.03+px,.02,abs(x-wide))*step(0.,below)*step(below,soft>.05?.7:1.95);
-    float basket=soft>.05?smoothstep(.2+px,.2-px,x)*smoothstep(.17+px,.17-px,abs(own.y+1.72)):0.;
-    a=max(a,max(rope,basket))*alpha;
+    float wide=mix(.17,.4,.6*below);
+    float rope=smoothstep(.03+px,.02,abs(x-wide))*step(0.,below)*step(below,1.95);
+    a=max(a,rope)*alpha;
     if(a<.004)discard;
     vec3 c=sandColor(at,normalize(nn),0.);
     // Some light comes through the silk, and brings its color.
@@ -649,7 +805,7 @@ function train(w, plan, steps) {
     float seam=smoothstep(0.,.16+px,abs(fract(gore)-.5));
     float silk=smoothstep(-px,px,r-x-.03)*step(-1.,own.y)*seam;
     vec3 stripe=mix(paint,dye[2],step(.5,fract(.5*floor(gore+.5)+.25)));
-    c=mix(c,sandColor(at,normalize(nn),1.)*stripe*.35,silk*(soft>.05?.3:.62));
+    c=mix(c,sandColor(at,normalize(nn),1.)*stripe*.35,silk*.62);
     gl_FragColor=vec4(misted(c,at),a);
   `,
     },
@@ -657,8 +813,8 @@ function train(w, plan, steps) {
   sandSteps(w, { count, sky, sand, ground, walk, plants: footPlants(steps) });
   if (plan.hour !== 1) return;
   // At night each has a lantern hung from its neck.
-  const { glow, code } = lanterns(w, { count, sky, sand, walk });
-  scatter(w, count * 2, glow, { points: true, code, order: 6 });
+  const { glow, code } = lanterns(w, { count, sky, sand, ground, walk });
+  scatter(w, count, glow, { points: true, code, order: 6 });
 }
 
 const envelope = /* glsl */ `
@@ -676,8 +832,9 @@ vec3 cloth(vec2 st){
 }
 `;
 
-function balloons(w, plan) {
+function balloons(w, plan, loft) {
   const fleet = [];
+  const aloft = (w.uniforms.aloft8 = uniform(Array.from({ length: 8 }, () => new T.Vector4()))).value;
   w.uniforms.gondola = { value: fleet };
   sheet(
     w,
@@ -702,18 +859,32 @@ function balloons(w, plan) {
         sky +
         /* glsl */ `
       varying vec3 nn;varying float craft1;
+      // Noise on a ring of n cells: what goes round meets itself, without a mirror.
+      float ring(vec2 p,float n){
+        vec2 i=floor(p),f=fract(p);
+        f=f*f*(3.-2.*f);
+        float a=mod(i.x,n),b=mod(i.x+1.,n);
+        return mix(mix(hash21(vec2(a,i.y)),hash21(vec2(b,i.y)),f.x),
+          mix(hash21(vec2(a,i.y+1.)),hash21(vec2(b,i.y+1.)),f.x),f.y);
+      }
       `,
       fragment: /* glsl */ `
     vec3 n=normalize(nn);
     if(dot(n,cameraPosition-at)<0.)n=-n;
     float gore=st.x*16.,k=floor(gore),y=st.y;
-    int lane1=int(mod(k<8.?k:15.-k,8.));
+    // Neighbors have neighboring bands. The two turns lie at the sides of a craft
+    // and at another height of the scale for each.
+    float turned=mod(k+craft1*5.+3.,16.);
+    int lane1=int(turned<8.?turned:15.-turned);
     float level=beat(int(mod(float(lane1)+craft1*3.,12.)));
     // Hide sewn round a fire, dried out and split. The splits of each gore glow
-    // with their own band. They mirror at the back, or the first would not meet the last.
-    vec2 q=vec2(min(gore,16.-gore)*.9+craft1*11.,y*7.+3.*craft1);
-    float bent=noise(q*.8+5.),split=abs(noise(q+1.6*bent)-.5),fine=abs(noise(q*2.7+bent)-.5);
-    float px=1.5*length(fwidth(q));
+    // with their own band. They wander once round it and close without a mirror,
+    // which would draw faces.
+    float lift=y*7.+19.*craft1;
+    float bent=ring(vec2(st.x*12.,lift*.8+5.),12.);
+    float split=abs(ring(vec2(st.x*14.+1.6*bent,lift+1.6*bent),14.)-.5);
+    float fine=abs(ring(vec2(st.x*38.+bent,lift*2.7+bent+9.),38.)-.5);
+    float px=1.5*length(fwidth(vec2(st.x*14.,lift)));
     float open=(.006+.028*level)*smoothstep(.95,.2,y);
     float thin=max(1.-smoothstep(open,open+.05+px,split),.3*(1.-smoothstep(open*.5,open*.5+.06+2.*px,fine))*step(.45,bent));
     float seam=.66+.34*smoothstep(0.,.14,min(fract(gore),1.-fract(gore)));
@@ -748,6 +919,10 @@ function balloons(w, plan) {
       b.rod(0x120d0e, [s * 0.17, -1.72, c * 0.17], [s * 0.2, -1.21, c * 0.2], 0.008);
     }
     const frame = b.bake(group);
+    // Its light on the rim of the basket, which parts it from what is dark behind.
+    const rim = new Parts(w);
+    rim.ring(lit(0xc8501a, 0.5), 0, -1.688, 0, 0.17, 0.011, [RIGHT], 12);
+    rim.bake(frame);
     const firelight = new Parts(w);
     firelight.ball(lit(0xff8c21, 1.78), 0, 0, 0, 0.066, 0.109, 0.066);
     const flame = firelight.bake(frame);
@@ -783,6 +958,11 @@ function balloons(w, plan) {
         base + 0.346 * Math.sin(0.373 * t + 0.61 * j) + 0.22 * w.meter.drive,
         z + 0.91 * Math.sin(0.16 * t + v[3]),
       );
+      // One that hangs before the line would seem to stand on a hood or a head: it
+      // rises over that.
+      if (j === 0 || companion) group.position.y += clear(group.position, scale, plan, w) * (1 - above);
+      if (j === 0 || companion) group.position.y += (j ? 1.3 : 1.6) * loft.on * (1 - above);
+      aloft[j].set(...group.position.toArray(), 1 / scale);
       group.rotation.set(
         0.028 * Math.sin(0.95 * t + j),
         0.097 * t + v[6],

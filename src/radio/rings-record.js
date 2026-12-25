@@ -43,9 +43,10 @@ export function recording(w, still) {
     disc: uniform(new T.Vector4(0, 0, 1, 0)),
     // Rings of light that run out over the disc: x, z, age, strength.
     waves: uniform(Array.from({ length: 4 }, () => new T.Vector4(0, 0, 9, 0))),
-    // Getting ready: how far the rings are drawn together, onto which radius,
+    // Getting ready: how far the ice is drawn together, onto which radius,
     // how far the wave has run from there (below zero: none), how strong.
     cue: uniform(new T.Vector4(0, 3.9, -1, 0)),
+    grip: uniform(0.7), // the part of the way that the ice goes when all of it is drawn
     echo: uniform(0), // a second wave follows
   });
   const { dispose } = w;
@@ -72,6 +73,8 @@ export function recording(w, still) {
     next = 0,
     since = 0,
     bed = 0,
+    pressed = 0,
+    rung = [0, 0, 0],
     down = false,
     turnedOver = false;
   const last = { ...now };
@@ -92,11 +95,14 @@ export function recording(w, still) {
     show.lift = s.lift;
     return show;
   };
-  // Before a great moment the whole disc is drawn into one thin line and the
-  // needle leaves it. On the stroke a wave tears out of the line, and behind it
-  // the rings are whole again. A passage keeps its own place for the line.
-  const lines = [2.4, 3.9, 5.3];
+  // Before a great moment the needle rises and the ice of the rings streams
+  // together under it into one dense band; the label stays where it is. On the
+  // stroke the needle falls, a wave of light runs out, and the ice drifts back
+  // after it. How dense the band becomes belongs to the passage.
+  const grips = [0.6, 0.66, 0.72];
+  const loosen = 2.6; // seconds until every ring is back in its place
   let drawn = 0,
+    held = 0,
     ran = -1,
     met = 0,
     blow = 0;
@@ -105,15 +111,20 @@ export function recording(w, still) {
       cue = u.cue.value;
     if (f.struck !== met) {
       met = f.struck;
-      if (drawn > 0.3) ran = 0;
+      if (drawn > 0.3) {
+        ran = 0;
+        held = drawn;
+      }
     }
     if (ran >= 0) {
       ran += dt;
-      cue.z = 4.4 * ran * (1 - 0.08 * ran) * smooth(-0.1, 0.5, ran);
-      cue.w = blow * smooth(0, 0.45, ran) * smooth(2.6, 0.7, ran);
-      // The wave has put every ring back. Only the audience is still drawn in.
-      if (ran > 1.6) drawn *= Math.exp(-2.6 * dt);
-      if (ran > 2.4 && drawn < 0.02) {
+      cue.z = 2.5 * ran * smooth(-0.1, 0.5, ran);
+      // The light swells for most of a second: sooner, the whole band changes color at a blow.
+      cue.w = blow * smooth(0, 1.05, ran) * smooth(2.4, 0.6, ran);
+      // Let go, it springs: fast at first, then ever slower.
+      const x = clamp(ran / loosen);
+      drawn = held * (1 - ((1.07 * x * x) / (x + 0.07))) ** 2;
+      if (ran > loosen) {
         ran = -1;
         drawn = 0;
         cue.z = -1;
@@ -123,7 +134,7 @@ export function recording(w, still) {
       // Too late to draw it in calmly: then not at all.
       const soon = f.until < horizon && u.omen.value.y < 0 && (drawn > 0.01 || f.until > 1.8);
       const want = soon ? smooth(0, 0.93, 1 - f.until / horizon) ** 1.15 : 0;
-      if (soon && drawn < 0.01) cue.y = lines[f.pick('rings', lines.length)];
+      if (soon && drawn < 0.01) u.grip.value = grips[f.pick('rings', grips.length)];
       if (soon) {
         blow = f.force * (f.grand ? 1.3 : 1);
         u.echo.value = +(f.grand || f.times > 0);
@@ -131,6 +142,10 @@ export function recording(w, still) {
       drawn += (want - drawn) * -Math.expm1(-dt * (want > drawn ? 7 : 2.5));
     }
     cue.x = drawn;
+    // The band lies under the needle, and goes with it if it has to move.
+    const under = clamp(show.y ?? now.radius, inner, outer);
+    if (drawn < 0.01) cue.y = under;
+    else cue.y += clamp(under - cue.y, -0.5 * dt, 0.5 * dt);
   };
   w.simulations.push((dt) => {
     gather(dt);
@@ -153,6 +168,7 @@ export function recording(w, still) {
           turnedOver = true;
           now.radius = outer;
           cells.fill(0);
+          pressed = 0;
           texture.needsUpdate = true;
         }
         now.flip = 0;
@@ -184,9 +200,16 @@ export function recording(w, still) {
     if (playing) now.radius -= (pitch * step) / TAU;
     const level = Math.max(meter.low, 0.8 * meter.mid, 0.7 * meter.high);
     top = Math.max(0.12, level, top * Math.exp(-dt * 0.2));
-    const row = [meter.low, meter.mid, meter.high].map((x) =>
-      playing ? 255 * clamp((x / top) ** 1.6 * Math.min(1, top * 4)) : 0,
-    );
+    // The groove rings on for a moment under a needle that leaves it, and takes
+    // one up as gently: the song on the disc has no cut edges. That is counted
+    // in ice that has passed, for in a silence the disc stands still.
+    const cut = (perTurn * step) / TAU;
+    pressed += (+playing - pressed) * -Math.expm1(-cut * (playing ? 0.5 : 0.22));
+    rung = [meter.low, meter.mid, meter.high].map((x, i) => {
+      const heard = clamp((x / top) ** 1.6 * Math.min(1, top * 4));
+      return rung[i] + (heard - rung[i]) * -Math.expm1(-cut * (heard > rung[i] ? 1 : 0.3));
+    });
+    const row = rung.map((x) => 255 * pressed * x);
     while (at < now.turned * perTurn) {
       at++;
       cells.set(row, 4 * (at % samples));
@@ -214,20 +237,28 @@ export function recording(w, still) {
   return show;
 }
 
+export const label = 2.96;
 export const recordGLSL = /* glsl */ `
 uniform sampler2D groove;
 uniform vec4 needle,disc,waves[4],cue;
 uniform float echo;
 // Which side faces the audience, passing smoothly from one to the other as the disc goes over.
 float faced(){return mix(disc.x,1.-disc.x,disc.y/3.14159265);}
-// How much of the drawing together still holds at a radius: none behind the wave.
-float gathered(float r){
-  return cue.z<0.?cue.x:cue.x*smoothstep(cue.z-1.5,cue.z,abs(r-cue.y));
+// Where ice from one radius lies now, and which ice lies at a radius. The
+// label, inside ${label}, never moves.
+uniform float grip;
+float drawnTo(float r){return cue.y+(r-cue.y)*(1.-grip*cue.x);}
+float cameFrom(float r){return cue.y+(r-cue.y)/(1.-grip*cue.x);}
+// The wave runs inwards to the label and outwards to the rim, which is on its
+// way back itself. There it stays and sinks.
+float crestAt(float r,float ran){
+  float shore=mix(cue.y-${label + 0.08},drawnTo(5.36)-cue.y,smoothstep(-.12,.12,r-cue.y));
+  float a=abs(r-cue.y)-min(ran,shore);
+  return exp(-34.*a*a-1.5*max(0.,ran-shore));
 }
 float wavecrest(float r){
   if(cue.z<0.)return 0.;
-  float a=abs(r-cue.y)-cue.z,b=a+1.3;
-  return cue.w*(exp(-32.*a*a)+echo*.8*smoothstep(1.1,2.8,cue.z)*exp(-36.*b*b));
+  return cue.w*(crestAt(r,cue.z)+echo*.7*smoothstep(1.3,2.4,cue.z)*crestAt(r,max(0.,cue.z-1.3)));
 }
 // How loud the lows, middles and highs were when this part was played.
 vec3 played(float ago){
@@ -235,14 +266,16 @@ vec3 played(float ago){
 }
 // The groove at a point of the disc: how far it is pushed aside there, how
 // brightly the cut shines, and how long ago it was cut in turns of the disc.
-vec3 cutAt(float r,float pol,float wide){
+vec3 cutAt(float r,float pol,float wide,float round_){
   float behind=fract((pol-needle.x)/tau);
   float x=(r-needle.y)/${pitch.toFixed(4)}-behind;
   float turnOf=floor(x+.5),ago=turnOf+behind,across=x-turnOf;
   if(turnOf<0.||ago>${turns}.||r>${(outer + 0.1).toFixed(2)})return vec3(0.,0.,9.);
   vec3 v=played(ago);
   float place=(needle.w-ago)*tau;
-  float wave=.25*v.x*sin(43.*place)+.15*v.y*sin(97.*place)+.07*v.z*sin(211.*place);
+  // Waves shorter than two pixels are seen as nothing but their mean.
+  vec3 clear=1.-smoothstep(.8,2.2,vec3(43.,97.,211.)*round_);
+  float wave=dot(clear*vec3(.25,.15,.07)*v,sin(vec3(43.,97.,211.)*place));
   float w=max(.035,.8*wide/${pitch.toFixed(4)});
   float d=(across-wave)/w;
   float fade=1.-smoothstep(${turns - 1.4},${turns}.,ago);

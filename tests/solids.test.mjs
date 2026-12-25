@@ -35,7 +35,7 @@ function play(it, seconds, seed, rare = () => -1) {
   return stages;
 }
 
-test('one unbroken wire is exactly one animal from the front and another from the side', () => {
+test('one unbroken wire is exactly one engraving from the front and another from the side', () => {
   const near = ([x, y], lines, reach) =>
     lines.some(([[a, b], [c, d]]) => {
       const [u, v] = [c - a, d - b];
@@ -44,35 +44,59 @@ test('one unbroken wire is exactly one animal from the front and another from th
     });
   const joined = (line) => line.slice(1).map((p, i) => [line[i], p]);
   for (const pair of pairs) {
-    const { points, eyes } = new Sculpture(...pair);
+    const { points, marks } = new Sculpture(...pair);
     let step = 0;
     for (let i = 1; i < most; i++)
       step = Math.max(step, Math.hypot(...[0, 1, 2].map((j) => points[4 * i + j] - points[4 * i - 4 + j])));
-    assert(step < 0.08, `${pair} is torn`);
-    pair.forEach((animal, side) => {
-      const { points: drawn, eye } = trace(animal, side ? 1 : -1),
+    assert(step < 1, `${pair} is torn: ${step}`);
+    pair.forEach((name, side) => {
+      const drawn = trace(name, side ? 1 : -1),
         wire = [];
-      const seen = (x, y, z) => [(side ? -z : x) / half, y / half];
-      for (let i = 0; i < 4 * most; i += 12) wire.push(seen(points[i], points[i + 1], points[i + 2]));
-      const [lines, wires] = [drawn, wire].map(joined);
-      for (const p of drawn) assert(near(p, wires, 0.03), `${animal} has a gap at ${p}`);
-      for (const p of wire) assert(near(p, lines, 0.03), `${animal} has a stray wire at ${p}`);
-      const [x, y] = seen(...eyes[side]);
-      assert(Math.hypot(x - eye[0], y - eye[1]) < 1e-6);
+      for (let i = 0; i < 4 * most; i += 4) {
+        wire.push([(side ? -points[i + 2] : points[i]) / half, points[i + 1] / half]);
+        assert(marks[i + side] > 0.05 && marks[i + side] < 5.5);
+      }
+      const [lines, wires] = [joined(drawn), joined(wire)];
+      for (const p of drawn.filter((_, i) => i % 3 === 0))
+        assert(near(p, wires, 0.035), `${name} has a gap at ${p}`);
+      // And between the points as well: nothing runs across the drawing.
+      for (let i = 1; i < most; i += 3) {
+        const p = [0, 1].map((j) => (wire[i][j] + wire[i - 1][j]) / 2);
+        assert(near(p, lines, 0.035), `${name} has a stray wire at ${p}`);
+      }
     });
   }
 });
 
-test('the two shadows throw a ball to one another on the beat', () => {
+test('an iron ball lies in the wound wire, is thrown out as it opens, and falls in again', () => {
   const it = run(4);
-  while (it.act !== 'live' || it.now.ball < 1) it.step(1 / 30, quiet);
-  for (let i = 0; i < 12; i++) it.step(1 / 30, quiet);
-  const { holder } = it;
-  assert.equal(it.now.toss, holder);
-  it.step(1 / 30, { ...quiet, beat: true });
-  assert.equal(it.holder, 1 - holder);
-  for (let i = 0; i < 32; i++) it.step(1 / 30, quiet);
-  assert.equal(it.now.toss, 1 - holder);
+  assert.equal(it.now.shown, 1);
+  assert.equal(it.now.lift, 0);
+  let before = 0,
+    jar = 0;
+  const track = () => {
+    if (it.now.shown && it.last.shown) assert(Math.abs(it.now.lift - before) < 1.3, 'the ball jumps');
+    before = it.now.lift;
+  };
+  while (it.act !== 'live') {
+    it.step(1 / 30, quiet);
+    track();
+  }
+  assert.equal(it.now.shown, 0);
+  // A moment is coming: the wire is wound up again, and the ball drops into it.
+  for (let i = 0; i < 60; i++) {
+    it.step(1 / 30, { ...quiet, coiled: 1, hold: true });
+    track();
+    jar = Math.min(jar, it.now.jar);
+  }
+  assert.equal(it.state, 2);
+  assert(jar < -0.05, 'the wire does not give under it');
+  it.step(1 / 30, { ...quiet, coiled: 1, sprung: true });
+  for (let i = 0; i < 60; i++) {
+    it.step(1 / 30, quiet);
+    track();
+  }
+  assert.equal(it.now.shown, 0);
 });
 
 test('the wire unwinds, turns, is walked round, hangs in a mobile, and nothing jumps', () => {

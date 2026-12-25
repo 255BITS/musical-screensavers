@@ -302,8 +302,8 @@ export class Flier {
 }
 
 // Where to fly, from the ParticleGANs of models/flight: 10 s of a recorded
-// common swift (path, bank and when it flaps) or 3 s of a fly (path only; no
-// open butterfly paths were found). Metres and radians; x and y are level
+// common swift (path, bank and when it flaps) or 3 s of a fly (path only;
+// butterflies have src/radio/flutter.js). Metres and radians; x and y are level
 // ground, y to the left of x, z up.
 //
 //   const air = new Flights(bytes, record);   // models/flight/trick-flight-swift

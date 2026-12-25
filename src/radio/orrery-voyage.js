@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { TAU, clamp, mix, smooth } from '../random.js';
-import { globe, high, orbits, ratio, sizes } from './orrery-works.js';
+import { folds, globe, high, orbits, ratio, sizes } from './orrery-works.js';
 import { lands } from './orrery-lands.js';
 import { horizon } from './foresight.js';
 
@@ -13,9 +13,9 @@ const starts = [0.5, 5.1, 0, 2.6, 3.7, 4.75, 1.95, 5.2];
 const rates = [0.5, 0.27, 0.055, 0.03, -0.024, 0.02, -0.016, 0.012];
 const away = 31;
 // How long the line of planets stands after the moment, and what a passage draws:
-// one spoke, or a line right through the sun.
+// a star of three arms, or a line right through the sun.
 const stands = 7.8,
-  spokes = [1, 2];
+  spokes = [3, 2];
 // Before a moment the arms stand up this far on hinges at this radius.
 const steep = 1.4,
   hinge = 0.3;
@@ -26,6 +26,8 @@ const posts = [0, 0.15, 0, 0, 0.4, 0.85, -0.15, 0.2],
   further = [0, 0, 0, 0, 0.3, 0.75, -0.1, 0.15],
   grows = 0.35,
   tele = [0, 0.12, 0, 0, 0.4, 0.9, 1.2, 1.5];
+// The bearing of the fan from the third planet, square to the line of sight.
+const fan = 0.48;
 const near = (d) => d - TAU * Math.round(d / TAU);
 
 // The camera falls towards the one point that is in the same place in every machine:
@@ -182,25 +184,16 @@ export class Voyage {
     aim.copy(goal);
     aim.y += (3.2 * this.rise - 0.115 * away) * scale;
     u.scope.value.set(1.55 * scale, omen.value.x, this.pulse, c);
-    // Once the small world has grown large, the greatest machine slides down out of
-    // the picture, and is left out only when it is gone. Flying out, it rises again.
-    const { drop } = u,
-      ahead = small.copy(aim).sub(eye).normalize();
-    drop.value
-      .set(ahead.x * ahead.y, ahead.y * ahead.y - 1, ahead.z * ahead.y)
-      .normalize()
-      // Flying out it comes up the other way about: most of the distance early, while
-      // still out of sight, then slowly into the picture, settling.
-      .multiplyScalar(
-        mix(
-          100 * smooth(0.4, 0.98, c) ** 2,
-          100 * smooth(0.62, 0.98, c) ** 2 + 22 * smooth(0.18, 0.74, c),
-          smooth(0.1, 1, omen.value.x),
-        ),
-      );
-    levels[0].x += drop.value.x;
-    levels[0].y += drop.value.y;
-    levels[0].z += drop.value.z;
+    // Once the small world has grown large, the greatest machine opens out past the edges of
+    // the picture, whole and solid, as if we fell away inside it, and is left out only when
+    // nothing of it is left to see. Flying out, it closes in again from there. It moves away
+    // from a place in the empty sky over its far rim and its highest planet: on the way down
+    // from there is nothing that could stay behind in the picture.
+    const down = Math.asin(clamp((eye.y - aim.y) / eye.distanceTo(aim), -1, 1));
+    u.flung.value.set(
+      Math.exp(3.1 * smooth(0.22, 0.96, c)),
+      Math.tan(Math.min(1.3, down + 0.07)) / Math.tan(18.5 * (Math.PI / 180)),
+    );
     const { camera } = w;
     camera.near = Math.max(0.012, 0.1 * scale);
     camera.far = 260;
@@ -211,8 +204,8 @@ export class Voyage {
     for (let i = 0; i < 8; i++) {
       const a = (arms[i] = this.hand * angles[i]),
         wide = sizes[i] * (i === 2 ? 1 : 1 + grows * swell),
-        up = i === 2 ? 0 : lift,
-        stood = up / steep,
+        up = i === 2 ? 0 : lift * folds[i],
+        stood = i === 2 ? 0 : lift / steep,
         stem = (stems[i] = (posts[i] + further[i] * swell) * (1 - stood * stood)),
         level = 1.62 - 0.074 * i,
         out = orbits[i] - hinge + (reaches[i] = tele[i] * stood),
@@ -223,7 +216,7 @@ export class Voyage {
     }
   }
   // Before a great moment the arms stand up on their hinges, a click at a time,
-  // until the planets are one tall tower over the sun and night has fallen round
+  // until the planets are a wide crown over the sun and night has fallen round
   // it. On the stroke they all sink into line and light runs out along them.
   // Afterwards they go on from wherever they are.
   wind() {
@@ -240,7 +233,7 @@ export class Voyage {
       c = this.cocked = { kind, age: 0, pull: 0, swing: 0, room: 0, clear: 0, began: f.until };
       c.view = Math.floor(this.trip + 0.15) + 0.3;
       for (let i = 0; i < 8; i++)
-        turns[i] = Math.floor((angles[i] - angles[2] - this.spoke(i, kind) + this.back(i)) / TAU);
+        turns[i] = Math.floor((angles[i] - angles[2] - this.spoke(i, kind) + this.back(i, kind)) / TAU);
     }
     if (!c) {
       this.swell = ease(this.swell, 0, 2, dt);
@@ -274,7 +267,7 @@ export class Voyage {
     for (let i = 0; i < 8; i++) {
       if (i === 2) continue;
       const line = angles[2] + this.spoke(i, c.kind) + TAU * turns[i],
-        coiled = mix(angles[i], line - this.back(i) * size, c.pull),
+        coiled = mix(angles[i], line - this.back(i, c.kind) * size, c.pull),
         now = a ? line + 0.05 * bounce : mix(coiled, line, c.swing);
       if (free) extra[i] += now - angles[i];
       angles[i] = now;
@@ -299,8 +292,10 @@ export class Voyage {
   spoke(i, kind) {
     return ((TAU * (i < 2 ? i + 2 : i - 2)) / spokes[kind]) % TAU;
   }
-  back(i) {
-    return 0.34 * (i < 2 ? i + 1 : i);
+  // Wound up they stand in a fan across the view: every other one to either side of the sun.
+  // From there each takes the short way to its spoke.
+  back(i, kind) {
+    return near(this.spoke(i, kind) - (i % 2 ? 0.5 * TAU + fan : fan));
   }
   // Meanwhile the planets of all the machines come to stand in one line.
   align() {

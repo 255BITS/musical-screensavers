@@ -1,6 +1,7 @@
 // The fox's legs and trunk come from the gait network (training/gait.md; the
 // fox borrows the cat's strides). They are read by the ground the fox's final
-// place has covered, so a planted paw stays where it was put.
+// place has covered, so a planted paw stays where it was put. In a leap the
+// pose is the leap network's (polar-bounds.js).
 import { clamp, mix, smooth } from '../random.js';
 
 const { cos, sin, hypot, atan2, max, abs, exp, PI } = Math;
@@ -21,11 +22,18 @@ export class FoxGait {
     this.lag = 0;
     this.down = [true, true, true, true];
     this.landed = [];
+    // Round a circle the steps are a little shorter (0..1).
+    this.turning = 0;
+    this.short = 1;
+    // Set to { pose, progress, weight } while the story has it in the air.
+    this.leap = null;
   }
   // Where the fox is now, finally, and which way it faces.
   move({ x, y, z, yaw, size }, air, dt) {
     const was = this.place;
     this.place = [x, y, z, yaw];
+    if (this.leap) return this.bound(dt);
+    this.short = 1 - 0.25 * this.turning;
     let step = 0;
     if (was && dt > 0) {
       const dx = x - was[0],
@@ -43,7 +51,7 @@ export class FoxGait {
     if (gait < 2 && v > shift[gait] + 0.2) gait++;
     else if (gait > 0 && v < shift[gait - 1] - 0.2) gait--;
     if (gait !== this.gait) this.walker.go(['walk', 'trot', 'gallop'][(this.gait = gait)]);
-    this.walker.advance(step);
+    this.walker.advance(step / this.short);
     const pose = (this.pose = this.walker.pose());
     // Standing still is not a moment of a stride.
     this.weight = smooth(0.03, 0.35, this.speed);
@@ -61,6 +69,32 @@ export class FoxGait {
       if (down && !this.down[i] && this.speed > 0.3) this.landed.push(i);
       this.down[i] = down;
     });
+  }
+  bound(dt) {
+    const { pose, progress, weight } = this.leap;
+    this.pose = pose;
+    this.weight = weight;
+    this.short = 1;
+    this.front = pose.front * withers * weight;
+    this.rear = pose.rear * withers * weight;
+    this.arch = 0.3 * clamp(pose.bend, -0.2, 0.2) * weight;
+    this.lag = mix(this.front, this.lag, exp(-7 * dt));
+    this.nod = 0.7 * (this.lag - this.front);
+    this.phase = 2 * PI * progress;
+    this.landed.length = 0;
+  }
+  // How far it is through a swing (0..1), half the ground one stance covers,
+  // and the ground covered while a paw is in the air.
+  swing(i) {
+    return this.walker.real.feet[order[i]].swing;
+  }
+  get half() {
+    const { length, duty } = this.walker.real.now;
+    return 0.5 * duty[0] * length * withers * this.short;
+  }
+  get air() {
+    const { length, duty } = this.walker.real.now;
+    return (1 - duty[0]) * length * withers * this.short;
   }
   leg(i) {
     return this.pose.legs[order[i]];

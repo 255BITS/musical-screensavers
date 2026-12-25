@@ -96,11 +96,11 @@ export class Bud {
 }
 
 export class Flight {
-  constructor(tale, rng, sample, moon) {
+  constructor(tale, rng, sample, moon, approaches) {
     this.tale = tale;
     this.moon = moon;
     this.bud = new Bud();
-    this.home = new Homecoming();
+    this.home = new Homecoming(approaches);
     this.swell = this.push = 0;
     this.box = null;
     this.birds = Array.from({ length: flock + 1 }, (_, i) => {
@@ -133,8 +133,9 @@ export class Flight {
         show: 0,
         aloft: rows[i < 20 ? 0 : i < 35 ? 1 : 2][4],
         face: new T.Quaternion(),
-        // The middle of what is drawn.
+        // The middle of what is drawn, and where that was while it was a petal.
         mid: new T.Vector3(),
+        nest: null,
       };
     });
     for (const b of this.birds) this.sit(b);
@@ -351,6 +352,8 @@ export class Flight {
     const { birds, tale } = this;
     if (beat && ['fly', 'turn'].includes(tale.act)) this.swap((this.swaps = (this.swaps ?? 0) + 1));
     this.last = birds.map((b) => this.keep(b));
+    if (over) this.home.leave(birds);
+    this.home.tick(dt);
     for (const b of birds) {
       const t = tale.t[b.i];
       if (t === 0) {
@@ -361,7 +364,11 @@ export class Flight {
       }
       const want = this.plan(b, now, camera, side);
       if (rare) this.home.stop(b.i);
-      else if (over) this.home.leave(b);
+      const homing = this.home.move(b, dt);
+      if (homing) {
+        this.come(b, homing, dt, t, hit);
+        continue;
+      }
       // Those who are out gather round the bud, and are blown back when it opens.
       const { shut } = this.bud,
         blown = this.bud.flung(0, 1);
@@ -429,22 +436,15 @@ export class Flight {
           push[k] += ((b.at[k] - eye.getComponent(k)) / close) * (3.6 - close) * 22;
       const r = hypot(b.at[0], b.at[2]);
       if (!want.home && !want.tip && r < 2 && b.at[1] < 1.5) push[1] += 9 * (1.5 - b.at[1]);
-      // Coming down, it has settled when its petal forms.
-      if (want.home && t < 0.3 && tale.before.t[b.i] >= 0.3) {
-        this.dip(b.i, 0.24);
-        const row = floor(b.i / each) * each;
-        if (b.i < flock) for (const n of [1, each - 1]) this.dip(row + ((b.i + n) % each), 0.09);
-      }
+      if (want.home) this.settled(b, t);
       if (b.at[1] < 0) push[1] += 8 * -b.at[1];
       const close_ = this.box && t > 0.6 && this.intrudes(b.at, b.size, camera, 0.14);
       if (close_) for (let k = 0; k < 3; k++) push[k] += close_.out[k] * close_.by * close_.half * 14;
-      const along = want.home ? this.home.move(b, dt, push) : -1;
       const limit = min(1, 34 / (hypot(...push) + 1e-3));
-      if (along < 0)
-        for (let k = 0; k < 3; k++) {
-          b.go[k] += push[k] * limit * dt;
-          b.at[k] += b.go[k] * dt;
-        }
+      for (let k = 0; k < 3; k++) {
+        b.go[k] += push[k] * limit * dt;
+        b.at[k] += b.go[k] * dt;
+      }
       // Whatever else moves it, it does not go in: it is turned along the edge.
       const inside = this.box && t > 0.6 && this.intrudes(b.at, b.size, camera, 0);
       if (inside) {
@@ -458,9 +458,9 @@ export class Flight {
       }
       const speed = hypot(b.go[0], b.go[2]);
       // At speed it looks where it goes. It backs into its seat.
-      // Even on the way home, until it is nearly there.
-      const near = want.home ? hypot(want.at[0] - b.at[0], want.at[1] - b.at[1], want.at[2] - b.at[2]) : 9;
-      const swift = want.tip || b.show > 0.5 ? 0 : smooth(1.1, 2.6, speed) * smooth(0.35, 1.3, near);
+      // Even on the way home or to a drink, until it is nearly there.
+      const near = want.home || want.tip ? hypot(want.at[0] - b.at[0], want.at[1] - b.at[1], want.at[2] - b.at[2]) : 9;
+      const swift = b.show > 0.5 ? 0 : smooth(1.1, 2.6, speed) * smooth(0.35, 1.3, near);
       const ahead = wrap(atan2(b.go[2], b.go[0]) - want.yaw) * swift;
       const turned = wrap(want.yaw + ahead - b.yaw);
       b.yaw += turned * -Math.expm1(-dt * (4 + 8 * swift));
@@ -476,9 +476,30 @@ export class Flight {
       // In the great flower they beat their wings as one.
       if (want.beat) b.phase += wrap(want.beat - b.phase) * -Math.expm1(-dt * 5) * b.show;
       b.ready = want.home && (b.ready || (gone < 0.42 && abs(turned) < 0.35)) ? b.ready + dt : 0;
-      // Nearly at the end of its spoke, it does not wait to fold.
-      if (along > 0.82) b.ready = max(b.ready, 0.3);
     }
+  }
+  // Coming down, it has settled when its petal forms.
+  settled(b, t) {
+    if (t >= 0.3 || this.tale.before.t[b.i] < 0.3) return;
+    this.dip(b.i, 0.24);
+    const row = floor(b.i / each) * each;
+    if (b.i < flock) for (const n of [1, each - 1]) this.dip(row + ((b.i + n) % each), 0.09);
+  }
+  // A bird on its way down from the flower in the sky.
+  come(b, homing, dt, t, hit) {
+    const ease = (key, goal, rate) => (b[key] += (goal - b[key]) * -Math.expm1(-dt * rate));
+    // It keeps its place in the sky, facing us, until it is its turn.
+    ease('show', homing.wait ? 1 : 0, homing.wait ? 1 : 5);
+    if (!homing.wait) {
+      b.yaw = homing.yaw;
+      ease('pitch', homing.pitch, 6);
+      ease('roll', homing.roll, 4);
+    }
+    ease('nod', 0, 4);
+    ease('amp', 0.9, 3);
+    b.phase += dt * b.rate * (1 + 0.06 * hit);
+    b.ready = homing.ready ? max(b.ready + dt, 0.3) : 0;
+    this.settled(b, t);
   }
   read(f, now, { az, clock, beats }) {
     const { tale, birds, data, last } = this;
@@ -565,6 +586,7 @@ export class Flight {
         endY = spine[3 * knots - 2];
       this.tips[i].set(o[0], o[1], o[2]).addScaledVector(axisF, endX).addScaledVector(axisU, endY);
       b.mid.set(o[0], o[1], o[2]).addScaledVector(axisF, cx).addScaledVector(axisU, cy);
+      if (t < 0.02) b.nest = [b.mid.x, b.mid.y, b.mid.z];
       this.write(i, spine, d, [
         [...o, size],
         pose.toArray(),

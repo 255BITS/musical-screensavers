@@ -8,7 +8,7 @@ import { omens } from './dream.js';
 import { onGlass } from './subject.js';
 import { figures, glaze } from './vitrail-art.js';
 import { beasts } from './vitrail-beasts.js';
-import { bones, visit, walkSize } from './vitrail-cat.js';
+import { bones, seated, visit, walkSize } from './vitrail-cat.js';
 import { glassGLSL } from './vitrail-glass.js';
 import { scroll } from './vitrail-words.js';
 
@@ -21,7 +21,7 @@ const glide = (e, a, b) => {
   if (e < a) return (0.5 * top * e * e) / a;
   return e > 1 - b ? 1 - (0.5 * top * (1 - e) ** 2) / b : top * (e - a / 2);
 };
-const start = 3.4, // the zoom at which a tunnel hides its own edge
+const start = 2.7, // the zoom at which a tunnel hides its own edge
   lap = 6; // rings after which the pattern repeats
 const rare = { rest: 44, first: 18, rise: 0.8, hold: 28, fall: 1.5 };
 
@@ -31,7 +31,7 @@ const low = (name) => log(0.87 / figures[name].frame);
 const shown = 13.6, // seconds in the church
   round = 9.6, // when the cat looks round
   dive = 8.5,
-  homeward = 9; // back out of a tunnel
+  homeward = 9.2; // back out of a tunnel
 
 // We fly down a tunnel of colored glass. Drawing back, the tunnel turns out to
 // be the wheel of a peacock, the mane of a lion or the feathers round the eye
@@ -92,6 +92,9 @@ export const vitrail = gradual(function* (models, seed) {
     stand_: uniform(new T.Vector4(0, -1.4, 0.6, 0)),
     gleam: uniform([new T.Vector4(), new T.Vector4()]),
     lids_: uniform(0),
+    many_: uniform(bones),
+    room_: uniform(new T.Vector3(-1, 1, 1.2)),
+    lay_: uniform(new T.Vector2(0, -0.6)),
     // How fast the rings come: the logarithm of the zoom, per second.
     haste: uniform(0),
   });
@@ -118,7 +121,10 @@ export const vitrail = gradual(function* (models, seed) {
     bed = 0,
     side = rng() < 0.5 ? -1 : 1,
     twitch = 0,
-    lastTwitch = 0;
+    lastTwitch = 0,
+    // The tail is long and heavy: it follows every twitch gently.
+    wag = 0,
+    lastWag = 0;
   let now = order[0],
     next = order[1];
   let left = shown; // how old the show was when we left it
@@ -152,6 +158,8 @@ export const vitrail = gradual(function* (models, seed) {
     lean += (tilt - lean) * -Math.expm1(-dt * 4.2);
     lastTwitch = twitch;
     twitch += ((beatAge < 0.12 ? 1 : 0) - twitch) * -Math.expm1(-dt * (beatAge < 0.12 ? 16 : 5));
+    lastWag = wag;
+    wag += (twitch - wag) * -Math.expm1(-dt * 4);
     if (omen.value.y >= 0 && !special && !asked) {
       asked = true;
     }
@@ -166,7 +174,7 @@ export const vitrail = gradual(function* (models, seed) {
     const { step } = beasts[now],
       slow = calmly();
     if (stage === 'tunnel') {
-      pace += (0.3 / slow - pace) * -Math.expm1(-dt * 2.4);
+      pace += (0.21 / slow - pace) * -Math.expm1(-dt * 2.4);
       zoom += dt * pace * (1 + 0.3 * w.meter.drive + 0.3 * max(0, peak));
       if (zoom > start + lap * step) {
         zoom -= lap * step;
@@ -206,7 +214,7 @@ export const vitrail = gradual(function* (models, seed) {
         order.push(...order.splice(order.indexOf(now), 1));
         next = order[0];
         put('tunnel');
-        long = asked ? 2 : 2.8;
+        long = asked ? 2 : 2.2;
         side = -side;
       }
     }
@@ -232,7 +240,7 @@ export const vitrail = gradual(function* (models, seed) {
     }
     const { frame, window } = figures[now],
       down = smooth(6.2, 9, there),
-      { x, back, pose } = visit(there, side, owl ? 7.5 : round, mix(lastTwitch, twitch, fraction), stride);
+      { x, sit, away, back, pose } = visit(there, side, owl ? 7.5 : round, mix(lastTwitch, twitch, fraction), stride, mix(lastWag, wag, fraction));
     const size = mix(walkSize, owl ? 0.95 : 2.2, down),
       foot = mix(-1.42, owl ? -1.62 : 0.03 - 0.79 * 2.2, down);
     // Its head stays before the middle of the window, however it sits.
@@ -241,19 +249,30 @@ export const vitrail = gradual(function* (models, seed) {
       u.fur_.value[i].set(a, b, c, d);
       u.girth.value[i].set(r0, r1);
     });
+    const room = [9, -9, 0];
+    for (const [a, b, c, d, r0, r1] of pose.list) {
+      room[0] = min(room[0], a - r0, c - r1);
+      room[1] = max(room[1], a + r0, c + r1);
+      room[2] = max(room[2], b + r0, d + r1);
+    }
+    const spare = 0.07 + 0.2 * back;
+    u.room_.value.set(room[0] - spare, room[1] + spare, room[2] + 0.07);
+    u.many_.value = sit < 1 ? bones : seated;
+    // Its coat lies toward the tail, and hangs down when it sits.
+    u.lay_.value.set(0.75 * side * (1 - sit), mix(-0.3, -0.62, sit));
     const wink = stage === 'dive' ? 0 : exp(-(((lidAge + fraction / 30 - 0.16) * 11) ** 2));
-    u.lids_.value = back * (1 - 0.95 * wink) * 0.96;
-    const wideOpen = stage === 'dive' ? smooth(0, 0.9, later) : 0;
+    u.lids_.value = max(back, 1 - away) * (1 - 0.95 * wink) * 0.96;
+    const wideOpen = stage === 'dive' ? smooth(0, 3.7, later) : 0;
     pose.eyes.forEach(([ex, ey, facing], i) => {
-      // Only the one we go through opens; the other stays a slit.
-      const opens = i === (side < 0 ? 0 : 1) ? wideOpen : 0;
-      u.gleam.value[i].set(ex, ey, facing, mix(0.2 + 0.1 * twitch, 0.72, opens));
+      // Both pupils open, as they do in the dark; behind one of them is the way on.
+      const last = i === (side < 0 ? 0 : 1) ? 0.6 : 0.42;
+      u.gleam.value[i].set(ex, ey, facing, mix(0.13 + 0.05 * twitch, last, wideOpen));
     });
     const [ex, ey] = pose.eyes[side < 0 ? 0 : 1];
     seen.eye = [
       window[0] + frame * (u.stand_.value.x + size * ex),
       window[1] + frame * (foot + size * ey),
-      frame * size * 0.04 * 0.72,
+      frame * size * 0.04 * 0.6,
     ];
     // Every eye in the window follows it.
     const [hx, hy] = pose.head;

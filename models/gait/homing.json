@@ -1,0 +1,405 @@
+{
+ "name": "homing",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "count": 1024,
+ "z_dim": 16,
+ "hidden": 128,
+ "critic_hidden": 256,
+ "condition_dim": 1,
+ "out_dim": 8,
+ "pack": 4,
+ "power": 0.2,
+ "blend": 0.16,
+ "patterns_kept": 0.97551,
+ "steps": 6000,
+ "batch": 64,
+ "selected": 3450,
+ "block": [
+  48,
+  1,
+  3
+ ],
+ "torch": "2.15.0+cpu",
+ "numpy": "2.5.5",
+ "history": [
+  [
+   150,
+   0.57997
+  ],
+  [
+   300,
+   0.59585
+  ],
+  [
+   450,
+   0.5842
+  ],
+  [
+   600,
+   0.5937
+  ],
+  [
+   750,
+   0.58378
+  ],
+  [
+   900,
+   0.57599
+  ],
+  [
+   1050,
+   0.58093
+  ],
+  [
+   1200,
+   0.5839
+  ],
+  [
+   1350,
+   0.57279
+  ],
+  [
+   1500,
+   0.56705
+  ],
+  [
+   1650,
+   0.57551
+  ],
+  [
+   1800,
+   0.58042
+  ],
+  [
+   1950,
+   0.58357
+  ],
+  [
+   2100,
+   0.58203
+  ],
+  [
+   2250,
+   0.5761
+  ],
+  [
+   2400,
+   0.57171
+  ],
+  [
+   2550,
+   0.58149
+  ],
+  [
+   2700,
+   0.56333
+  ],
+  [
+   2850,
+   0.56212
+  ],
+  [
+   3000,
+   0.56189
+  ],
+  [
+   3150,
+   0.56169
+  ],
+  [
+   3300,
+   0.56201
+  ],
+  [
+   3450,
+   0.55165
+  ],
+  [
+   3600,
+   0.56081
+  ],
+  [
+   3750,
+   0.56181
+  ],
+  [
+   3900,
+   0.56282
+  ],
+  [
+   4050,
+   0.55795
+  ],
+  [
+   4200,
+   0.55692
+  ],
+  [
+   4350,
+   0.56183
+  ],
+  [
+   4500,
+   0.56835
+  ],
+  [
+   4650,
+   0.57423
+  ],
+  [
+   4800,
+   0.57359
+  ],
+  [
+   4950,
+   0.55971
+  ],
+  [
+   5100,
+   0.5698
+  ],
+  [
+   5250,
+   0.57856
+  ],
+  [
+   5400,
+   0.58683
+  ],
+  [
+   5550,
+   0.58137
+  ],
+  [
+   5700,
+   0.58164
+  ],
+  [
+   5850,
+   0.57765
+  ],
+  [
+   6000,
+   0.57955
+  ]
+ ],
+ "split": 0,
+ "channels": [
+  "along",
+  "side",
+  "up"
+ ],
+ "cues": [
+  "log10 length of the run-in, m"
+ ],
+ "length m": [
+  0.512,
+  0.542,
+  0.597
+ ],
+ "seconds": [
+  0.79,
+  1.15,
+  1.59
+ ],
+ "approaches": {
+  "train": 240,
+  "validation": 40,
+  "held out": 27
+ },
+ "sources": [
+  {
+   "name": "Data for: Visual guidance of honeybees approaching a vertical landing surface: 307 filmed approaches to touchdown",
+   "url": "https://zenodo.org/records/7349751",
+   "licence": "CC0 1.0",
+   "changes": "Each flight laid along the straight line from its first to its last position and read at 48 equal times, as shares of that line's length."
+  }
+ ],
+ "holdout": {
+  "held out": {
+   "network": {
+    "score": 0.5177982830452483,
+    "along % length": 5.081669807434082,
+    "side and up % length": 5.095917224884033,
+    "half way at 10/50/90 %": [
+     17,
+     23,
+     30
+    ],
+    "half way recorded": [
+     16,
+     21,
+     31
+    ],
+    "speed at the end / mean": 0.15335862338542938,
+    "speed at the end recorded": 0.19924654066562653,
+    "sway / recorded": 1.1431440114974976,
+    "roughness / recorded": 0.6346853257126426,
+    "variety": 1.005708932876587
+   },
+   "gaussian": {
+    "score": 0.5239140790476203,
+    "along % length": 4.9765095710754395,
+    "side and up % length": 5.036883354187012,
+    "half way at 10/50/90 %": [
+     17,
+     22,
+     30
+    ],
+    "half way recorded": [
+     16,
+     21,
+     31
+    ],
+    "speed at the end / mean": 0.14999520778656006,
+    "speed at the end recorded": 0.19924654066562653,
+    "sway / recorded": 1.0937429666519165,
+    "roughness / recorded": 0.6701381361468818,
+    "variety": 0.9708888530731201
+   },
+   "equation": {
+    "score": 0.8178374001360977,
+    "along % length": 5.965857982635498,
+    "side and up % length": 5.576623916625977,
+    "half way at 10/50/90 %": [
+     26,
+     26,
+     26
+    ],
+    "half way recorded": [
+     16,
+     21,
+     31
+    ],
+    "speed at the end / mean": 0.02141614258289337,
+    "speed at the end recorded": 0.19924654066562653,
+    "sway / recorded": 0.0,
+    "roughness / recorded": 0.23408449148339738,
+    "variety": 6.920784585418005e-07
+   },
+   "replay": {
+    "score": 0.5291860982726346,
+    "along % length": 5.075469017028809,
+    "side and up % length": 5.172492027282715,
+    "half way at 10/50/90 %": [
+     19,
+     23,
+     30
+    ],
+    "half way recorded": [
+     16,
+     21,
+     31
+    ],
+    "speed at the end / mean": 0.1639598309993744,
+    "speed at the end recorded": 0.19924654066562653,
+    "sway / recorded": 1.093040943145752,
+    "roughness / recorded": 1.1290641480365142,
+    "variety": 0.9866178631782532
+   }
+  },
+  "validation": {
+   "network": {
+    "score": 0.5559102542777234,
+    "along % length": 5.10483455657959,
+    "side and up % length": 5.3624653816223145,
+    "half way at 10/50/90 %": [
+     17,
+     23,
+     30
+    ],
+    "half way recorded": [
+     17,
+     23,
+     30
+    ],
+    "speed at the end / mean": 0.15661199390888214,
+    "speed at the end recorded": 0.19500622153282166,
+    "sway / recorded": 0.9820417761802673,
+    "roughness / recorded": 0.5538441102082379,
+    "variety": 0.9314277172088623
+   },
+   "gaussian": {
+    "score": 0.5419083809081848,
+    "along % length": 4.8907084465026855,
+    "side and up % length": 5.198767185211182,
+    "half way at 10/50/90 %": [
+     17,
+     23,
+     32
+    ],
+    "half way recorded": [
+     17,
+     23,
+     30
+    ],
+    "speed at the end / mean": 0.16051563620567322,
+    "speed at the end recorded": 0.19500622153282166,
+    "sway / recorded": 0.9686635136604309,
+    "roughness / recorded": 0.5603332430466699,
+    "variety": 0.9204913377761841
+   },
+   "equation": {
+    "score": 0.8133933629608527,
+    "along % length": 5.699583053588867,
+    "side and up % length": 5.493135452270508,
+    "half way at 10/50/90 %": [
+     26,
+     26,
+     26
+    ],
+    "half way recorded": [
+     17,
+     23,
+     30
+    ],
+    "speed at the end / mean": 0.021416138857603073,
+    "speed at the end recorded": 0.19500622153282166,
+    "sway / recorded": 0.0,
+    "roughness / recorded": 0.19860550926716186,
+    "variety": 6.498859761450149e-07
+   },
+   "replay": {
+    "score": 0.5611234499490662,
+    "along % length": 4.943915367126465,
+    "side and up % length": 5.325984954833984,
+    "half way at 10/50/90 %": [
+     19,
+     23,
+     32
+    ],
+    "half way recorded": [
+     17,
+     23,
+     30
+    ],
+    "speed at the end / mean": 0.1598535180091858,
+    "speed at the end recorded": 0.19500622153282166,
+    "sway / recorded": 0.9839286208152771,
+    "roughness / recorded": 0.994785691795673,
+    "variety": 0.9538938403129578
+   }
+  }
+ },
+ "reference": {
+  "row": 3,
+  "cue": [
+   -0.30309709906578064
+  ],
+  "codes": [
+   0.7983659505844116,
+   -1.4195247888565063,
+   -0.07104617357254028,
+   0.016711998730897903,
+   -0.6109945178031921,
+   0.025505322962999344,
+   0.5717710256576538,
+   -0.5714493989944458
+  ]
+ },
+ "sha256": "1b1d7c816e37c95ca5f504ff41e67a5adf31ebc0e18d1991ce29a8715b97d103"
+}

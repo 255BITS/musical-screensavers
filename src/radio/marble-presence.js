@@ -1,99 +1,59 @@
-// How the ball of light comes and goes, and what a landing on the turntable
-// does. From recordings (contact.js): the give of the wire and the rock of the
-// table when it lands. Staging: the fall, the bounces on a nose and the give
-// under them, the ride on the spring, the flight out of the picture, the hop of
-// the lamps and how far each gives.
-const fall = 20, // how fast the light falls, units a second each second
-  high = 12, // above the nose it falls from: out of the picture
-  away = 27, // and is flicked to, out even of the widest
-  bounces = [1.7, 0.45]; // how high it comes up again, and again
-export const hung = 1.8, // the leap off the table: highest, and how long
+// How the iron ball comes and goes, and what a landing on the turntable does.
+// From recordings (contact.js): the give of the wire and the rock of the table
+// when it lands. Staging: the ball's fall into the wound wire, how that sinks
+// under it, the throw out of the picture, the hop of the lamps and how far each
+// gives.
+const fall = 24, // how fast it falls, units a second each second
+  high = 13; // above the middle of the wound wire: out of the picture
+export const hung = 1.8, // the leap of the wire in place: how high it would be off the table, and how long
   flight = 1;
 const size = 0.86 * 6.7, // of the wire, as it stands on the table
   gravity = (8 * hung) / (flight * flight);
-const hops = bounces.map((h) => 2 * Math.sqrt((2 * h) / fall));
 
-// The ball strikes what holds it: the wire and the table give and swing back,
-// whoever has it ducks, and the light is pressed flat for an instant.
+// The ball strikes what holds it: wire and table give under solid iron, and come
+// back without bouncing.
 export function strike(show, strength) {
-  const k = show.still ? 0.4 : 1;
-  show.jarring -= 2.4 * strength * k;
-  show.push[show.holder] -= 14 * strength * k;
-  show.struck = 0;
-  show.blow = strength * k;
+  show.jarring -= 2.6 * strength * (show.still ? 0.4 : 1);
 }
 
-// away: 0, falling: 1, on a nose or the spring: 2, flicked up: 3.
-// sprung: the spring has just let go. perch: how much of a spring it is.
-export function carry(show, dt, on, sprung, perch) {
-  const { now, last } = show;
+// away: 0, falling: 1, held in the wound wire: 2, thrown up: 3.
+// wound: how far the wire is wound up; calls: whether it is winding up to stay so.
+export function carry(show, dt, wound, calls, sprung) {
+  const { now } = show;
   // What it struck swings back, whether or not the ball is still there.
-  show.jarring += (-196 * now.jar - 7 * show.jarring) * dt;
+  show.jarring += (-150 * now.jar - 17 * show.jarring) * dt;
   now.jar += show.jarring * dt;
-  show.struck += dt;
-  const x = 18 * show.struck;
-  now.squash = x < 12 ? 0.2 * show.blow * x * Math.exp(1 - x) : 0;
-  if (show.state !== 3) now.perch = perch;
-  if (show.state === 0) {
-    if (!on) return;
-    show.state = 1;
-    show.fell = 0;
-    show.top = high;
-    now.shown = last.shown = 1;
-    last.lift = high;
-    last.perch = perch;
-  }
-  show.fell += dt;
-  const t = show.fell;
-  const flick = (reach) => {
+  const fling = (strength) => {
     show.state = 3;
-    show.fell = 0;
-    show.liftFrom = now.lift;
-    show.up = Math.sqrt(2 * fall * reach);
+    show.speed = Math.sqrt(2 * fall * (high + 5));
+    strike(show, -strength);
   };
-  now.ball = 0;
+  if (show.state === 0) {
+    if (!calls || wound < 0.7) return;
+    show.state = 1;
+    show.speed = 0;
+    now.lift = show.last.lift = high;
+    now.shown = show.last.shown = 1;
+  }
+  if (show.state === 2) {
+    // It hangs in the wire and swings with it.
+    now.lift = 0.9 * now.jar;
+    if (sprung || wound < 0.8) fling(0.7);
+    return;
+  }
+  show.speed -= fall * dt;
+  now.lift += show.speed * dt;
   if (show.state === 1) {
-    now.lift = show.top - 0.5 * fall * t * t;
-    if (now.lift <= 0) {
+    // What lets go of it before it is there strikes it back up.
+    if (wound < 0.4 || sprung) fling(0.3);
+    else if (now.lift <= 0) {
       now.lift = 0;
       show.state = 2;
-      show.fell = 0;
-      show.hopped = 0;
-      show.held = 0;
-      strike(show, 1);
+      strike(show, 1.4);
     }
-  } else if (show.state === 2) {
-    // Two bounces, each lower, and it lies still.
-    let since = t,
-      i = 0;
-    while (i < hops.length && since >= hops[i]) since -= hops[i++];
-    now.lift = i < hops.length ? 0.5 * fall * since * (hops[i] - since) * (show.still ? 0.4 : 1) : 0;
-    if (i > show.hopped) {
-      show.hopped = i;
-      strike(show, 0.45 / i);
-    }
-    now.ball = i < hops.length ? 0 : 1;
-    if (!now.ball) show.held = 0;
-    // The spring lets go under it and throws it out of the top of the picture,
-    // and it comes down again on whatever the wire has become. Before the table
-    // turns or anyone walks, whoever has it tosses it out for good.
-    if (sprung && now.perch > 0.3) {
-      if (on) {
-        show.state = 1;
-        show.top = now.lift + high;
-        show.fell = -Math.sqrt((2 * high) / fall);
-      } else flick(away);
-      strike(show, 0.6);
-    } else if (!on && show.flight >= 1) {
-      flick(away);
-      strike(show, 0.5);
-    }
-  } else {
-    now.lift = show.liftFrom + show.up * t - 0.5 * fall * t * t;
-    if (t >= show.up / fall) {
-      show.state = 0;
-      now.shown = last.shown = 0;
-    }
+  } else if (now.lift > high && show.speed > 0) {
+    show.state = 0;
+    now.shown = show.last.shown = 0;
   }
 }
 
@@ -105,11 +65,12 @@ export function landing(w, touch) {
     struck = new Float64Array(6);
   let hit = 0;
   const jolt = w.uniforms.jolt.value;
-  // age: since the stroke; power: how high they were thrown.
+  // age: since the stroke; power: how hard. The wire throws out the ball and springs
+  // up, and that kicks the table at once: the wire itself never leaves it.
   return (age, power) => {
-    const since = age - flight;
-    if (since < 0) hit = power / 1.3;
-    const k = since >= 0 && since < 2.5 ? hit : 0;
+    const since = age;
+    if (since < 0.1) hit = power / 1.3;
+    const k = since < 2.5 ? hit : 0;
     jolt.set(0, 0, 0, 0);
     if (!k) return;
     wire.stand(since, body, 0.2, 0.5);
@@ -117,11 +78,11 @@ export function landing(w, touch) {
     // The wire goes down into itself, springs up past its height and settles.
     const spring = Math.exp(-4.2 * since) * Math.sin(15 * since);
     const deep = k * ((0.7 * body[0]) / (0.47 * size) - 0.26 * spring);
-    // Never so deep that the animal is lost in a heap: firm wire gives so far and no further.
+    // Never so deep that the drawing is lost in a heap: firm wire gives so far and no further.
     const give = deep < 0 ? -0.17 * Math.tanh(-deep / 0.17) : deep;
     const rest = 1 - Math.min(1, Math.max(0, (since - 0.9) / 0.5));
     // The table sinks and rocks, the rocking recorded; the lamps jump twice.
     const up = since < 0.5 ? 4.4 * since * (0.5 - since) * 4 : since < 0.8 ? 3.6 * (since - 0.5) * (0.8 - since) * 4 : 0;
-    jolt.set(give, k * (0.5 * body[0] - 0.55 * spring), k * rest * (0.16 * struck[3] + 0.11 * spring), 1.1 * k * up);
+    jolt.set(give, k * (0.5 * body[0] - 0.55 * spring), k * rest * (0.16 * struck[3] + 0.11 * spring), 0.45 * k * up);
   };
 }

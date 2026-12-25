@@ -3,7 +3,7 @@ import { shader, noCull, uniform } from '../world.js';
 import { clamp } from '../random.js';
 import { studio, stageGLSL, backdrop } from './stage.js';
 import { omens } from './dream.js';
-import { Wax, pieces, loose, glassRadius } from './wax-troupe.js';
+import { Wax, pieces, loose, pits, spent, glassRadius } from './wax-troupe.js';
 import { throwing, thrownWordsGLSL } from './lava-words.js';
 
 const top = 1.9,
@@ -17,6 +17,11 @@ const lampGLSL = /* glsl */ `
 uniform vec4 ends[${pieces}],tails[${pieces}];
 uniform vec2 looks[${pieces}];
 uniform vec4 gowns[4];
+uniform vec4 hollows[${2 * pits}];
+uniform float ember;
+uniform vec4 face;
+uniform float crust;
+uniform int figure;
 uniform vec4 lampAt[${lamps}];
 uniform vec3 lampTint[${lamps}];
 uniform int count;
@@ -62,7 +67,10 @@ vec3 thrown(vec3 p,vec3 n){
   }
   vec3 d=vec3(0.,FOOT+.3,0.)-p;
   float q=dot(d,d);
-  return c*1.1+mix(dye[0],dye[2],.35)*(1.1+.5*lightLevel.x)*max(0.,-p.z-1.)*.12*exp(-.16*dot(p.xy,p.xy))+mix(dye[2],vec3(1.,.6,.3),.5)*(1.5+.7*lightLevel.x)*max(0.,dot(d,n))*inversesqrt(q)/(q*.5+.5);
+  // The oil throws its own color, wider and dimmer than the wax does.
+  float off=dot(p.xy,p.xy);
+  c+=dye[1]*(1.+.35*lightLevel.y)*exp(-.04*off)*(1.-.92*exp(-.11*off))*max(0.,n.z);
+  return c+mix(dye[0],dye[2],.6)*(1.2+.5*lightLevel.x)*max(0.,-p.z-1.)*.12*exp(-.16*dot(p.xy,p.xy))+mix(dye[2],vec3(1.,.6,.3),.5)*(1.5+.7*lightLevel.x)*max(0.,dot(d,n))*inversesqrt(q)/(q*.5+.5);
 }
 // The bottle is a lens, and it is never still. Bright lines wander over the wall.
 float caustic(vec2 p){
@@ -78,7 +86,7 @@ vec3 wallAt(vec2 p){
   vec2 tile=paper(p);
   float k=tile.x;
   vec3 ink=k<1.?vec3(.95,.56,.2):k<2.?vec3(.55,.13,.06):k<3.?vec3(.9,.7,.42):k<4.?vec3(.32,.09,.07):k<5.?vec3(.75,.3,.1):vec3(.16,.07,.07);
-  ink=mix(ink,.45*ink+.3*dye[1]+.2*dye[0],.5);
+  ink=mix(ink,.5*ink+.2*dye[1]+.1*dye[0],.42);
   ink=mix(ink,vec3(.9,.62,.3),.35*tile.y);
   // Flock paper: the raised arches have a nap.
   float nap=.84+.3*noise(p*vec2(90.,60.))*(.4+.6*mod(k,2.));
@@ -97,6 +105,8 @@ vec3 wallAt(vec2 p){
 const waxGLSL = /* glsl */ `
 int near_[34];
 int many;
+bool carved;
+int pits_[${pits}],pitted;
 // The exact distance to a round cone, after Inigo Quilez.
 float cone(vec3 p,int i){
   vec4 a=ends[i],b=tails[i];
@@ -141,33 +151,94 @@ float bulk(vec3 p){
   if(gowns[3].w>.5)d=soft(d,gown(p,1),.2);
   return d;
 }
-float wax(vec3 p){
-  float d=bulk(p);
-  for(int n=0;n<34;n++){
-    if(n>=many)break;
-    d=soft(d,cone(p,near_[n]),looks[near_[n]].y);
+// How deep p is in what is pressed out of a figure: distance, and how far back.
+vec2 pit(vec3 p){
+  vec2 k=vec2(9.,0.);
+  for(int i=0;i<${pits};i++){
+    vec4 a=hollows[2*i];
+    if(a.w<=-.5)continue;
+    vec3 d=hollows[2*i+1].xyz-a.xyz,q=p-a.xyz;
+    float l=dot(q,d)/max(dot(d,d),1e-4);
+    float c=length(q-d*clamp(l,0.,1.))-a.w;
+    if(c<k.x)k=vec2(c,i<6?0.:sat((l-1.)*length(d)/a.w));
+  }
+  return k;
+}
+float carve(vec3 p,float d){
+  // Too short a step does no harm. Only near the surface must it be right.
+  if(!carved||d>.03)return d;
+  for(int n=0;n<${pits};n++){
+    if(n>=pitted)break;
+    int i=pits_[n];
+    vec4 a=hollows[2*i];
+    vec3 e=hollows[2*i+1].xyz-a.xyz,q=p-a.xyz;
+    d=-soft(-d,length(q-e*clamp(dot(q,e)/max(dot(e,e),1e-4),0.,1.))-a.w,.07);
   }
   return d;
 }
+// Where p is on the head, which carries its skin with it.
+vec2 turned;
+vec3 onFace(vec3 p){
+  p-=face.xyz;
+  return vec3(p.x*turned.x-p.z*turned.y,p.y,p.z*turned.x+p.x*turned.y);
+}
+// Wax that has run and set, over and over: ridges down it, and lumps.
+float rough(vec3 p){
+  vec3 q=onFace(p);
+  float s=q.x*13.+q.z*7.+1.6*sin(q.y*3.1+2.*q.x)+.7*sin(q.y*7.7);
+  return .013*(abs(sin(s))-.6)+.012*sin(q.x*9.+1.)*sin(q.y*11.+q.x*3.);
+}
+// Off where only the bulk of the wax is asked for.
+bool grained;
+float wax(vec3 p){
+  float d=bulk(p),over=9.;
+  for(int n=0;n<34;n++){
+    if(n>=many)break;
+    float c=cone(p,near_[n]),k=looks[near_[n]].y;
+    // Threads hang across what is hollow.
+    if(k<0.)over=min(over,c);
+    else d=soft(d,c,k);
+  }
+  d=carve(p,d);
+  if(grained&&abs(d)<.05)d+=crust*sat(2.5-50.*abs(d))*rough(p);
+  return over<1.?soft(d,over,.05):d;
+}
 // The same with the dye, which runs together where two pieces do. x is how
 // much of it is a plain, opaque color.
+float cold;
 vec4 waxInk(vec3 p){
+  cold=0.;
   float w=exp(-26.*max(0.,bulk(p)));
-  vec4 all=vec4(waxDye(.12),0.)*w;
+  vec4 all=vec4(waxDye(.04),0.)*w;
   float sum=w+1e-5;
   if(gowns[3].w>.5){
     w=2.*exp(-40.*max(0.,gown(p,1)));
-    all+=vec4(waxDye(1.),0.)*w;
+    all+=vec4(tint(3.),1.)*w;
     sum+=w;
   }
   for(int n=0;n<34;n++){
     if(n>=many)break;
     vec2 k=looks[near_[n]];
-    w=exp(-max(0.,cone(p,near_[n]))*min(4./k.y,150.))*(k.x>1.5?5.:1.);
+    w=exp(-max(0.,cone(p,near_[n]))*min(4./abs(k.y),150.))*(k.x>1.5?5.:1.);
     all+=vec4(tint(k.x),step(1.5,k.x))*w;
+    if(near_[n]<figure)cold+=w;
     sum+=w;
   }
+  cold=crust*cold/sum;
   return all/sum;
+}
+// Cracks in a skin that has set over something hot: how near p is to one.
+float crack(vec2 p){
+  vec2 c=floor(p);
+  float a=9.,b=9.;
+  for(int j=-1;j<2;j++)for(int i=-1;i<2;i++){
+    vec2 g=c+vec2(i,j);
+    float h=fract(sin(dot(g,vec2(127.1,311.7)))*43758.5);
+    vec2 d=g+.5+.42*(2.*fract(h*vec2(17.,71.))-1.)-p;
+    float q=dot(d,d);
+    if(q<a){b=a;a=q;}else b=min(b,q);
+  }
+  return sqrt(b)-sqrt(a);
 }
 `;
 
@@ -214,6 +285,15 @@ function vessel(w) {
         // Keep only the pieces this ray can touch, and add up their glow.
         many=0;
         float start=far;
+        pitted=0;
+        if(crust>0.)for(int i=0;i<${pits};i++){
+          vec4 a=hollows[2*i];
+          if(a.w<=-.5)continue;
+          vec3 q=.5*(a.xyz+hollows[2*i+1].xyz)-o;
+          float s=dot(q,ray);
+          if(dot(q,q)-s*s<sq(a.w+.07+.5*length(hollows[2*i+1].xyz-a.xyz)))pits_[pitted++]=i;
+        }
+        carved=pitted>0;
         vec3 halo=vec3(0.);
         for(int i=0;i<${pieces};i++){
           if(i>=count)break;
@@ -223,11 +303,28 @@ function vessel(w) {
           float size=.5*length(u.xyz-v.xyz)+girth;
           float s=dot(mid,ray);
           float off=length(mid-s*ray);
-          float k=looks[i].y;
+          float k=abs(looks[i].y);
           halo+=lampLike(looks[i].x)*girth*girth*3.2*exp(-max(0.,off-.6*size)*3.4);
           if(off<size+k+.02&&many<34&&s>-size){
+            // Long thin ones fill little of their ball: how near does the ray pass?
+            vec3 g=u.xyz-o,e=v.xyz-u.xyz;
+            float b=dot(ray,e);
+            g+=e*clamp((b*dot(ray,g)-dot(e,g))/max(dot(e,e)-b*b,1e-5),0.,1.);
+            g-=ray*dot(ray,g);
+            if(dot(g,g)>sq(girth+k+.02))continue;
             near_[many++]=i;
-            start=min(start,s-sqrt(max(0.,sq(size+k+.02)-off*off)));
+            // Where the ray enters the ball round it, or the endless tube round it,
+            // whichever is later: long ones would hold it up far too early.
+            // Many that lie together swell further than one does.
+            float room=(i<figure?1.:1.6)*k+.02,enter=s-sqrt(max(0.,sq(size+room)-off*off));
+            float ee=dot(e,e),lean=ee-b*b;
+            if(lean>.02*ee&&ee>1e-4){
+              vec3 a=u.xyz-o;
+              float ae=dot(a,e),tc=(dot(ray,a)*ee-ae*b)/lean;
+              vec3 apart=a+e*((b*tc-ae)/ee)-ray*tc;
+              enter=max(enter,tc-sqrt(max(0.,sq(girth+room)-dot(apart,apart))*ee/lean));
+            }
+            start=min(start,enter);
           }
         }
         for(int i=0;i<2;i++){
@@ -245,48 +342,109 @@ function vessel(w) {
         }
         float t=max(0.,start);
         bool hit=false;
-        for(int i=0;i<44;i++){
+        grained=crust>0.;
+        turned=vec2(cos(face.w),sin(face.w));
+        float d=1.;
+        for(int i=0;i<36;i++){
           if(t>=far)break;
-          float d=wax(o+ray*t);
+          d=wax(o+ray*t);
           if(d<.003){hit=true;break;}
-          t+=max(.006,d*.94);
+          t+=max(.01,d*.98);
         }
         // The oil: hot below, deep above.
         float y=o.y+ray.y*min(t,far)*.6;
-        vec3 deep=mix(dye[1],dye[1]*dye[1],.35);
-        vec3 oil=deep*(.05+.4*exp(-(y-FOOT)*.8)*(1.+.5*lightLevel.x));
-        oil+=mix(dye[2],dye[1],.45)*.46*exp(-(y-FOOT)*2.1);
+        vec3 deep=mix(dye[1],dye[1]*dye[1],.2);
+        // Old oil has layers that fold into each other and never mix.
+        float across=o.x+.4*ray.x*far;
+        float layer=.5+.5*sin(3.4*y+1.5*sin(1.7*across+.9*y-.07*swift)+.8*sin(3.1*across-2.3*y+.11*swift)+.12*swift);
+        vec3 oil=deep*(.06+.13*layer+.42*exp(-(y-FOOT)*.95)*(1.+.5*lightLevel.x));
+        oil+=dye[1].zxy*dye[1].z*.05*(1.-layer);
+        oil+=mix(dye[2],dye[1],.7)*.4*exp(-(y-FOOT)*2.4);
         vec3 c;
         if(hit){
           vec3 p=o+ray*t;
-          const vec2 e=vec2(1.,-1.);
+          const vec2 e=vec2(1.,0.);
           float h=.004;
+          // From here on only what is near p counts: nothing looks further than .34.
+          int few=0;
+          for(int n=0;n<34;n++){
+            if(n>=many)break;
+            int i=near_[n];
+            if(cone(p,i)<.42+abs(looks[i].y))near_[few++]=i;
+          }
+          many=few;
           vec4 ink=waxInk(p);
-          vec3 m=normalize(e.xyy*wax(p+h*e.xyy)+e.yyx*wax(p+h*e.yyx)+e.yxy*wax(p+h*e.yxy)+e.xxx*wax(p+h*e.xxx));
+          vec3 m=normalize(vec3(wax(p+h*e.xyy),wax(p+h*e.yxy),wax(p+h*e.yyx))-d);
+          grained=false;
+          // Pressed flat against the glass, with no oil between.
+          float flat_=t<.001?sat(-d*30.):0.;
+          m=normalize(mix(m,n,flat_));
           float nv=sat(-dot(m,ray));
           // The bulb is under the pool. Light comes up through the wax itself,
           // so thin parts and undersides glow and thick ones keep their color.
           vec3 bulb=normalize(vec3(0.,FOOT-.4,0.)-p);
           float through=sat(wax(p+bulb*.34)/.34);
-          float thin=sat(1.+wax(p+ray*.24)/.24);
+          // A black skin lets hardly anything through: there one look is enough.
+          float thin=.42+.45*through;
+          if(crust<.4)thin=mix(sat(1.+wax(p+ray*.24)/.24),thin,2.5*crust);
           float height=sat((p.y-FOOT)/(TOP-FOOT));
           vec4 grain=fieldAt(neuralA,field1,16,p.xy*1.9+p.zx*.8+vec2(0.,-.13)*swift);
           vec4 warm=fieldAt(neuralA,field3,8,p.xz*1.3+p.y+.07*swift);
           float heat=sat(1.08-.95*height+.12*warm.x+.24*knead.y);
           vec3 base=ink.rgb*(1.+.1*grain.x);
-          vec3 hot=mix(mix(base,mix(dye[2],vec3(1.,.72,.3),.55),.6),base*1.5,ink.a);
+          vec3 hot=mix(mix(base*1.5,mix(dye[2],vec3(1.,.5,.12),.4),.2+.45*smoothstep(.12,.5,base.g/max(base.r,.01))),base*1.5,ink.a);
           float under=.5+.5*dot(m,bulb);
           vec3 lit=base*(.2+.32*under*under)+hot*heat*(.24+.85*under*under)*(.5+.6*through);
           lit+=mix(base,hot,.5)*(.55*thin*(.45+.55*heat)+.34*pow(1.-nv,2.4));
           // Slow veins, as if the dye had never quite mixed.
           float vein=bell((fract(1.5*grain.y+.8*p.y+.35*warm.z)-.5)*4.6)*(1.-ink.a);
           lit*=.86+.3*vein;
-          lit=mix(lit,lit*lit*1.25,.25);
+          // Soot that went round with the dye, in threads.
+          float soot=bell((fract(.9*grain.z-.55*p.y+.6*warm.y)-.5)*7.)*(1.-ink.a);
+          lit*=1.-.42*soot;
+          // The skin of a figure is cold and black, and splits over what is still
+          // molten in it. The cracks go shut in the distance, not to a shimmer.
+          float open_=0.;
+          if(cold>.01){
+            vec3 q=onFace(p);
+            float n1=noise(q.xy*vec2(9.,7.)+q.z*5.),n2=noise(q.xy*vec2(23.,17.)-q.z*11.);
+            vec2 g=vec2(q.x*5.2+1.6*q.z,q.y*3.4)+.8*vec2(n1,1.-n1)+.28*vec2(n2,-n2)+.4*grain.xy;
+            // It has split only where it was pulled: here and there, and never evenly.
+            float torn=smoothstep(.02,.6,warm.y+.7*grain.z+.5*n1-.25+.5*sat(-q.y-.55));
+            float wide=.11*torn*(.35+n2)+.05*(1.-crust),px=.006*(t+1.);
+            if(torn>0.)open_=(1.-smoothstep(wide*.3,wide+px,crack(g)))*torn;
+            // Black from the horns and from below. The face is still raw.
+            float raw=exp(-5.*dot(q.xy-vec2(0.,-.1),q.xy-vec2(0.,-.1)))*step(0.,q.z);
+            float skin=cold*(.35+.6*smoothstep(-.4,.5,grain.y+.6*warm.x+.6*(n1-.5)))*(1.-.6*raw)*(1.-open_);
+            vec3 ash=mix(vec3(.02,.011,.013),base*.16,.35)*(.55+.9*n2);
+            lit=mix(lit,ash+lit*lit*.35,skin);
+            open_*=cold;
+            lit+=open_*mix(dye[0]*.8,mix(dye[2],vec3(1.,.4,.05),.5),open_*(.1+.5*heat))*(.3+.35*lightLevel.x+.3*ember);
+          }
+          // Folds are dark, and what has been near the bulb too often is burnt.
+          float ao=sat(wax(p+m*.2)/.2);
+          lit*=(.28+.72*ao)*mix(hollows[0].w>-.5?.4:.62,1.,smoothstep(-.7,.6,grain.x+.5*warm.y+.5-height*.5));
+          lit=mix(lit,lit*lit*1.3,.6);
+          lit*=1.+.35*flat_;
           // Oil and wax hardly differ, so the shine is a soft one.
           vec3 r=reflect(ray,m);
           lit*=mix(1.,.62,ink.a);
-          lit+=vec3(1.,.9,.82)*(.34*bell((r.x+.55)*3.2)*smoothstep(.0,.5,r.y)*smoothstep(-.1,.4,r.z)+.5*pow(sat(dot(r,normalize(vec3(-.45,.62,.64)))),46.));
-          c=mix(lit,oil*1.6,1.-exp(-.17*max(0.,t-.4)));
+          float dull=1.-.8*flat_;
+          if(carved){
+            vec2 k=pit(p);
+            float in_=exp(-55.*max(0.,k.x-.004));
+            dull*=1.-in_;
+            lit*=1.-.96*in_;
+            lit+=mix(dye[0],vec3(1.,.3,.05),.2)*ember*in_*pow(k.y,4.)*.6;
+          }
+          // One dull light from the side, and the oil round the edges, so that a
+          // skin without any shine still has its bones.
+          float key=sat(dot(m,normalize(vec3(-.62,.55,.56))));
+          lit+=cold*dull*ao*(vec3(.21,.045,.022)*key*key*(.4+.9*lit.r)+dye[1]*.45*pow(1.-nv,2.6));
+          // Black wax shows as an edge against the oil.
+          lit+=ink.a*pow(1.-nv,2.2)*(dye[0]*.55+dye[1]*.5);
+          lit+=dull*(1.-.55*ink.a)*vec3(1.,.86,.74)*(1.-.95*sat(cold*2.5))*(.04*bell((r.x+.55)*3.2)*smoothstep(.0,.5,r.y)*smoothstep(-.1,.4,r.z)+(.24-.12*knead.z)*pow(sat(dot(r,normalize(vec3(-.45,.62,.64)))),mix(26.,9.,cold)));
+          c=mix(lit,oil*1.1,1.-exp(-.17*max(0.,t-.4)));
         }else{
           vec3 q=o+ray*far;
           // Through the back of the bottle the wall is the wrong way round.
@@ -297,7 +455,7 @@ function vessel(w) {
           c=oil+seen*mix(vec3(.3),dye[1]*1.6,.8)*.8;
         }
         // Scattered drops would fog the oil they hang in.
-        c+=halo*mix(vec3(1.),dye[1]*1.4,.45)*(hit?.05:.19)*(.8+.5*lightLevel.y)*(1.-.8*knead.z);
+        c+=halo*mix(vec3(1.),dye[1]*1.4,.45)*(hit?.03:.13)*(.8+.5*lightLevel.y)*(1.-.8*knead.z);
         // The glass itself: a dark edge, a bright one, and the window.
         float edge=pow(1.-facing,3.6);
         c*=1.-.62*smoothstep(.62,.95,1.-facing);
@@ -391,7 +549,7 @@ function metalwork(w) {
 const seats = {
   // Now the whole of it, now up close under the cap.
   lamp: (t, s, n) => (n % 2 ? [0.42 * s, 1, 6.9, 0.95 * s, 0.42] : [0.24 * s, 0.1, 10.4, 2 * s, -0.36]),
-  swans: (t, s) =>
+  serpents: (t, s) =>
     t < 5
       ? [0.34 * s, -0.75, 4.7, 0.42 * s, -0.74]
       : t < 14.6
@@ -405,24 +563,27 @@ const seats = {
         : t < 23
           ? [0.1 * s, 0.1, 5.4, 0.12 * s, 0.18]
           : [-0.16 * s, 0.15, 9.7, -1.8 * s, -0.36],
-  genie: (t, s) =>
-    t < 4
-      ? [-0.3 * s, -0.75, 6.4, -0.6 * s, -0.06]
-      : t < 8.8
-        ? [0.14 * s, 0.45, 4.5, 0.12 * s, 0.5]
-        : [-0.2 * s, 0.1, 6, -0.3 * s, 0.05],
+  demon: (t, s) =>
+    t < 5
+      ? [-0.26 * s, -0.5, 6.7, -0.4 * s, -0.12]
+      : t < 9
+        ? [0.16 * s, 0.05, 6.1, 0.14 * s, 0.07]
+        : t < 13.4
+          ? [0.05 * s, -0.12, 5.9, 0.05 * s, 0.1]
+          : [-0.2 * s, 0.05, 6.7, -0.3 * s, -0.1],
 };
 
 // A lava lamp that keeps company. Its wax is blobs most of the time. Then one of
-// them grows a neck and is a swan, the pool rises as the gown of a dancer, and
-// now and then the one who lives in a lamp comes up himself.
+// them grows a neck and horns, the pool rises as the gown of a dancer, and now
+// and then what lives in the lamp comes up to the glass and looks out.
 export function lava(models, seed) {
   const w = studio(models, seed, 'lava', { bloom: 0.13, exposure: 0.95 });
+  // Blood and gold, in oil of the colors that hurt beside them.
   w.palette(
-    [0xff2456, 0x5a22e0, 0xffa03c],
-    [0xff4312, 0x7a1fd0, 0xffb23c],
-    [0xff3f9a, 0x1767d8, 0xffb765],
-    [0xff5630, 0x1546e6, 0xffc23e],
+    [0xc20c0c, 0x4a18a6, 0xe89a22],
+    [0xb80a10, 0x0c5f6c, 0xe0a02c],
+    [0xcc1c06, 0x54149c, 0xf0a428],
+    [0xa80618, 0x2038a8, 0xdc8c26],
   );
   const u = w.uniforms,
     vectors = (n = pieces) => uniform(Array.from({ length: n }, () => new T.Vector4()));
@@ -432,6 +593,11 @@ export function lava(models, seed) {
   u.gowns = vectors(4);
   u.lampAt = vectors(lamps);
   u.lampTint = uniform(Array.from({ length: lamps }, () => new T.Color(0)));
+  u.hollows = vectors(2 * pits);
+  u.ember = uniform(0);
+  u.face = uniform(new T.Vector4());
+  u.crust = uniform(0);
+  u.figure = uniform(0);
   u.count = uniform(0);
   u.knead = uniform(new T.Vector4());
   const wax = new Wax(
@@ -444,7 +610,7 @@ export function lava(models, seed) {
     rise: 1.6,
     hold: 15.6,
     fall: 1.2,
-    // The genie brings the camera close; he lets a title finish first.
+    // It brings the camera close; it lets a title finish first.
     ready: () => wax.act === 'lamp' && !w.inscription?.live && !w.inscription?.due,
   });
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -524,15 +690,29 @@ export function lava(models, seed) {
     }
   `,
   );
+  // A phrase tints the oil. Blood stays blood and gold gold: mixed with the oil
+  // they would be pink.
+  const own = u.dye.value.map((c) => c.clone());
+  w.updates.push(() => {
+    const [red, oil, gold] = u.dye.value,
+      { tideIn, tideOut } = w.movement.response;
+    oil.lerp(own[1], 0.6);
+    red.copy(own[0]).lerp(own[2], clamp(0.02 + 0.04 * tideIn[0] + 0.04 * tideOut[1], 0, 0.07));
+    gold.copy(own[2]).lerp(own[0], clamp(0.1 + 0.1 * tideIn[2] + 0.1 * tideOut[0], 0, 0.22));
+  });
   metalwork(w);
   vessel(w);
   const lump = Array.from({ length: lamps }, () => new T.Color());
   w.updates.push((_, fraction) => {
-    const n = (u.count.value = wax.read(u.ends.value, u.tails.value, u.looks.value, u.gowns.value, fraction));
+    const n = (u.count.value = wax.read(u.ends.value, u.tails.value, u.looks.value, u.gowns.value, u.hollows.value, fraction));
     // The mound trembles with what it holds.
     const b = wax.burst;
-    const opened = b ? b.hold * Math.min(1, b.age / 0.5) * Math.max(0, Math.min(1, (4.2 - b.age) / 1.5)) : 0;
-    u.knead.value.set(0, wax.kick + 0.9 * wax.charge * wax.charge, opened, 0);
+    const opened = b ? b.hold * Math.min(1, b.age / 0.9) * Math.max(0, Math.min(1, (spent - b.age) / 2)) : 0;
+    u.knead.value.set(0, wax.kick + wax.glow, opened, 0);
+    u.ember.value = wax.ember;
+    u.crust.value = wax.crust;
+    u.face.value.set(...wax.face);
+    u.figure.value = wax.figure;
     // Wax of about one height is one lamp.
     const dyes = u.dye.value;
     for (let j = 0; j < lamps; j++) {

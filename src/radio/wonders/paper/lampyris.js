@@ -140,8 +140,8 @@ const flash = (turn) =>
   smooth(0, 0.08, turn) * exp(-5 * Math.max(0, turn - 0.06)) * (1 - smooth(0.8, 1, turn));
 
 // The meadow again: the same oscillators, a few hundred of them, and the same
-// animals that only their light can find. In the pond they are light themselves,
-// and the stag of light has a living one for a reflection.
+// animals that only their light can find. The stag of light has a living one for
+// a reflection.
 export function lampyris({
   c,
   w,
@@ -280,17 +280,19 @@ export function lampyris({
       dark = (animal.dark ??= portrait(kind, tall, true));
     const u = x * hand,
       glow = clamp(0.32 * around(u, y - 30, 120));
-    k.seen[i] = Math.max(glow, (k.seen[i] ?? 0) - dt * 1.3);
+    k.seen[i] = Math.max(glow, (k.seen[i] ?? 0) - dt * 0.45);
     c.save();
     c.translate(u, y + 32);
     c.scale(i % 2 ? hand : -hand, 1);
     const shown = smooth(3 + 4 * i, 4 + 4 * i, clock);
     if (y > 60) {
-      const light = (animal.light ??= glowing(kind, tall, '#d9ff6a'));
-      c.globalAlpha = 0.8 * shown;
+      // The water shows what stands there, in the light that is there.
       c.save();
       c.scale(1, -0.8);
-      c.drawImage(light, -light.width / 2, -light.height);
+      c.globalAlpha = 0.5 * shown;
+      c.drawImage(dark, -dark.width / 2, -dark.height);
+      c.globalAlpha = 0.6 * k.seen[i];
+      c.drawImage(lit, -lit.width / 2, -lit.height);
       c.restore();
     }
     c.globalAlpha = 0.85 * shown;

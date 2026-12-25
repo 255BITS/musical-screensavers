@@ -1,0 +1,389 @@
+{
+ "name": "octopus",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "count": 512,
+ "z_dim": 12,
+ "hidden": 96,
+ "critic_hidden": 192,
+ "condition_dim": 3,
+ "out_dim": 24,
+ "pack": 4,
+ "power": 0.2,
+ "blend": 0.16,
+ "patterns_kept": 0.99884,
+ "steps": 8000,
+ "batch": 64,
+ "selected": 8000,
+ "block": [
+  9,
+  1,
+  8
+ ],
+ "torch": "2.15.0+cpu",
+ "numpy": "2.5.5",
+ "history": [
+  [
+   200,
+   0.44259
+  ],
+  [
+   400,
+   0.24195
+  ],
+  [
+   600,
+   0.20961
+  ],
+  [
+   800,
+   0.20779
+  ],
+  [
+   1000,
+   0.19439
+  ],
+  [
+   1200,
+   0.19268
+  ],
+  [
+   1400,
+   0.18668
+  ],
+  [
+   1600,
+   0.18471
+  ],
+  [
+   1800,
+   0.18139
+  ],
+  [
+   2000,
+   0.18082
+  ],
+  [
+   2200,
+   0.18183
+  ],
+  [
+   2400,
+   0.17801
+  ],
+  [
+   2600,
+   0.17638
+  ],
+  [
+   2800,
+   0.17653
+  ],
+  [
+   3000,
+   0.1742
+  ],
+  [
+   3200,
+   0.17597
+  ],
+  [
+   3400,
+   0.17277
+  ],
+  [
+   3600,
+   0.17376
+  ],
+  [
+   3800,
+   0.17429
+  ],
+  [
+   4000,
+   0.17415
+  ],
+  [
+   4200,
+   0.17039
+  ],
+  [
+   4400,
+   0.16479
+  ],
+  [
+   4600,
+   0.16624
+  ],
+  [
+   4800,
+   0.16329
+  ],
+  [
+   5000,
+   0.1624
+  ],
+  [
+   5200,
+   0.16759
+  ],
+  [
+   5400,
+   0.16234
+  ],
+  [
+   5600,
+   0.17089
+  ],
+  [
+   5800,
+   0.16506
+  ],
+  [
+   6000,
+   0.16089
+  ],
+  [
+   6200,
+   0.16302
+  ],
+  [
+   6400,
+   0.16407
+  ],
+  [
+   6600,
+   0.16319
+  ],
+  [
+   6800,
+   0.16194
+  ],
+  [
+   7000,
+   0.16117
+  ],
+  [
+   7200,
+   0.16153
+  ],
+  [
+   7400,
+   0.16165
+  ],
+  [
+   7600,
+   0.16163
+  ],
+  [
+   7800,
+   0.16442
+  ],
+  [
+   8000,
+   0.15886
+  ]
+ ],
+ "channels": [
+  "-0.75 ahead",
+  "-0.75 up",
+  "-0.50 ahead",
+  "-0.50 up",
+  "-0.25 ahead",
+  "-0.25 up",
+  "+0.00 ahead",
+  "+0.00 up"
+ ],
+ "cues": [
+  "cos of the phase",
+  "sin of the phase",
+  "front: 1 the first pair of arms, 0 the last"
+ ],
+ "phase": {
+  "lets go": 0,
+  "touches down": 0.35
+ },
+ "examples": 366,
+ "sources": [
+  {
+   "name": "Muusoctopus robustus crawling data from Davidson Seamount, 2022-08-26 (MBARI, Bioinspiration Lab): points tracked along the arms of three crawling octopuses",
+   "url": "https://doi.org/10.5281/zenodo.10795493",
+   "licence": "CC BY 4.0",
+   "changes": "Points put into the order of the authors' notes, the camera's movement taken out by the tracked stones, smoothed, turned so that the animal goes one way, scaled by the arm's length to its foot, cut into pieces of a step (training/gait/octopus/clips.py)."
+  }
+ ],
+ "holdout": {
+  "O14 left out": {
+   "network": {
+    "score": 0.6099,
+    "error of the mean": 0.6876,
+    "variety": 0.1539
+   },
+   "gaussian": {
+    "score": 0.9944,
+    "error of the mean": 1.2688,
+    "variety": 0.4369
+   },
+   "equation": {
+    "score": 1.1465,
+    "error of the mean": 1.1465,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.8703,
+    "error of the mean": 1.0991,
+    "variety": 0.6024
+   }
+  },
+  "O15 left out": {
+   "network": {
+    "score": 0.9293,
+    "error of the mean": 0.9591,
+    "variety": 0.0382
+   },
+   "gaussian": {
+    "score": 1.0268,
+    "error of the mean": 1.1721,
+    "variety": 0.212
+   },
+   "equation": {
+    "score": 1.1858,
+    "error of the mean": 1.1858,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.9743,
+    "error of the mean": 1.1845,
+    "variety": 0.5777
+   }
+  },
+  "clips 0 of O15 left out": {
+   "network": {
+    "score": 0.4162,
+    "error of the mean": 0.4737,
+    "variety": 0.0876
+   },
+   "gaussian": {
+    "score": 0.6078,
+    "error of the mean": 0.8581,
+    "variety": 0.4349
+   },
+   "equation": {
+    "score": 0.8274,
+    "error of the mean": 0.8274,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.4144,
+    "error of the mean": 0.624,
+    "variety": 0.6862
+   }
+  },
+  "clips 1 of O15 left out": {
+   "network": {
+    "score": 0.4982,
+    "error of the mean": 0.5578,
+    "variety": 0.1105
+   },
+   "gaussian": {
+    "score": 0.5058,
+    "error of the mean": 0.7288,
+    "variety": 0.6025
+   },
+   "equation": {
+    "score": 0.7958,
+    "error of the mean": 0.7958,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.5258,
+    "error of the mean": 0.6827,
+    "variety": 0.8592
+   }
+  },
+  "clips 2 of O15 left out": {
+   "network": {
+    "score": 0.9367,
+    "error of the mean": 1.0736,
+    "variety": 0.3627
+   },
+   "gaussian": {
+    "score": 1.3237,
+    "error of the mean": 1.5891,
+    "variety": 0.5274
+   },
+   "equation": {
+    "score": 1.4879,
+    "error of the mean": 1.4879,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 1.08,
+    "error of the mean": 1.2564,
+    "variety": 0.5043
+   }
+  },
+  "mean": {
+   "network": 0.6781,
+   "gaussian": 0.8917,
+   "equation": 1.0887,
+   "replay": 0.773
+  },
+  "fit to all": {
+   "score": 0.16079885329617133,
+   "error of the mean": 0.25041811220702753,
+   "variety": 0.149742990732193
+  }
+ },
+ "stations": [
+  -0.75,
+  -0.5,
+  -0.25,
+  0.0
+ ],
+ "step of phase": 0.02,
+ "recorded": [
+  "11111111111110000000000000000000001111111111111111",
+  "11111111111111000000001111111111101111111111111111",
+  "11111110000000000000011111111111111111111111111111",
+  "00000000000000000000000000000000000111111111111111"
+ ],
+ "reference": {
+  "row": 3,
+  "cue": [
+   -0.4817536771297455,
+   -0.8763066530227661,
+   1.0
+  ],
+  "codes": [
+   -1.3942437171936035,
+   0.4740486741065979,
+   0.0379464253783226,
+   0.08559879660606384,
+   -0.04804118722677231,
+   -0.09462708234786987,
+   -0.001234913244843483,
+   -0.007020637392997742,
+   0.0473664291203022,
+   -0.03202582895755768,
+   -0.04923412203788757,
+   -0.032794177532196045,
+   -0.011991560459136963,
+   0.03654927760362625,
+   -0.05010359734296799,
+   -0.0018903939053416252,
+   -0.056500282138586044,
+   0.032288096845149994,
+   0.07306580245494843,
+   0.011357184499502182,
+   0.07909870892763138,
+   -0.05169544368982315,
+   -0.013488613069057465,
+   -0.03515923023223877
+  ]
+ },
+ "sha256": "fcddd44220bc0d2c804c0fc70b46ec6e044672371b671e4cebe9045667bcd6c9"
+}

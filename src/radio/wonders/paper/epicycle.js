@@ -142,6 +142,35 @@ export function epicycle({ c, t, clock, a, b, m, design, colors, punch, cache, o
 
   // The picture: enamel inside a line that is brightest at the pen.
   const s = 0.13 * t;
+  // The machine: a great ring round the first arm, and along each long arm three
+  // equal wheels in mesh. It runs behind the picture and inside the rim.
+  c.save();
+  c.beginPath();
+  c.arc(0, 0, 386, 0, TAU);
+  c.clip();
+  let [x, y] = root;
+  for (let i = 0; i < 90; i++) {
+    const [u, w] = arm(i, s),
+      r = hypot(u, w);
+    if (r > 1.2) {
+      if (!i) {
+        oval(x, -y, 1.38 * r, 1.38 * r, '#9a6a2c', 0.24 * r);
+        oval(x, -y, 1.38 * r, 1.38 * r, '#1a0f06', 0.07 * r);
+      }
+      if (r > 24 && i < 3) {
+        const [u2, w2] = arm(i + 1, s),
+          way = -atan2(w, u),
+          next = -atan2(w2, u2);
+        for (let k = 0; k < 3; k++)
+          wheel(x + (k / 2) * u, -(y + (k / 2) * w), r / 4, k === 1 ? 2 * way - next : next, brass[(i + k) % 3], 5);
+      }
+      line(x, -y, x + u, -(y + w), '#f4e3bb', clamp(0.05 * r, 1, 7));
+      if (r > 14) oval(x, -y, 3 + 0.05 * r, 3 + 0.05 * r, colors[i % 3]);
+    }
+    x += u;
+    y += w;
+  }
+  c.restore();
   const shape = new Path2D();
   for (let i = 0; i < POINTS; i += 2) shape.lineTo(re[i], -im[i]);
   shape.closePath();
@@ -166,18 +195,6 @@ export function epicycle({ c, t, clock, a, b, m, design, colors, punch, cache, o
     c.stroke();
   }
   c.globalAlpha = 1;
-  let [x, y] = root;
-  for (let i = 0; i < 90; i++) {
-    const [u, w] = arm(i, s),
-      r = hypot(u, w);
-    if (r > 1.2) {
-      wheel(x, -y, r, -atan2(w, u), brass[i % 3], 0);
-      line(x, -y, x + u, -(y + w), '#f4e3bb', clamp(0.05 * r, 1, 7));
-      if (r > 14) oval(x, -y, 3 + 0.05 * r, 3 + 0.05 * r, colors[i % 3]);
-    }
-    x += u;
-    y += w;
-  }
   const n = ((head % POINTS) + POINTS) % POINTS;
   spot(re[n], -im[n], 60 + 40 * punch[0], '#ffe6a8');
   oval(re[n], -im[n], 6, 6, '#ffffff');

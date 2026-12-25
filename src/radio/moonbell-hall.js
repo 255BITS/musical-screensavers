@@ -36,12 +36,12 @@ export function floor(w) {
     float second=abs(fract(cell*4.+.5)-.5)/4.;
     line=max(line,.5*smoothstep(.02+wide_*.04,0.,second*h)*smoothstep(.6,.8,h));
     float rings=bell((h-.115)*160.)+bell((h-.6)*170.)*.5+bell((h-.965)*90.)+.5*bell((h-.94)*150.);
-    float wave=bell(7.*(h-1.1*struck))*exp(-1.2*struck);
-    vec3 c=mix(dye[1],dye[0],.4)*(line*(.16+.7*wave)+rings*(.3+.7*wave));
-    c+=mix(dye[2],vec3(1.,.75,.6),.3)*loops(a,h*.75)*(.2+.5*wave+.25*lightLevel.y+acts.y*(1.1-.6*acts.x));
+    float wave=bell(7.*(h-1.1*struck))*exp(-1.2*struck)*smoothstep(0.,.3,struck)*(1.-.5*acts.z);
+    vec3 c=mix(dye[1],dye[0],.4)*(line*(.16+.1*acts.z+.4*wave)+rings*(.3+.12*acts.z+.45*wave));
+    c+=dye[2]*dye[2]*loops(a,h*.75)*(.2+.3*wave+.25*(1.-.7*acts.z)*lightLevel.y+.12*acts.z+acts.y*(1.1-.6*acts.x));
     // The lamp in the polish.
     vec3 to=(glow.xyz-at)/max(hall[0].w,.01),half_=normalize(normalize(to)+v);
-    vec3 up=normalize(cross(dFdx(at),dFdy(at)));
+    vec3 up=normalize(cross(dFdx(at),dFdy(at))+vec3(0.,1e-12,0.));
     float gloss=pow(abs(dot(half_,up)),60.);
     c+=vec3(1.,.5,.18)*glow.w*(.34*gloss+.1/(1.+.05*dot(to,to)));
     float edge=1.-smoothstep(.93,1.,h);
@@ -62,7 +62,7 @@ export function floor(w) {
     guest(idx);
     vec2 e=position.xy*1.75;
     p=abroad(vec3(seat_.x+e.x,.012,seat_.z+e.y));
-    paint=tint(.6)*(kind>.5?.35:1.);
+    paint=mix(tint(.6)*(kind>.5?.35:1.),vec3(.45,.8,.85)*(who<2?1.1:.35),.6*acts.z)*(1.+1.2*acts.z)*(who<2?1.5:1.);
     alpha=mood.w*gown*sway.w*smoothstep(1.2,0.,seat_.y)*within(seat_.xz);
     st=position.xy*1.75;
   `,
@@ -117,7 +117,10 @@ export function lights(w) {
     p=abroad(place(robe(a,x)));
     size=(big?.055:.008+.008*seeds.y)*breadth();
     paint=mix(dye[2],mix(dye[1],vec3(1.),.4),.5+.45*seeds.w);
-    alpha=falloff(x)*(.3+.6*lightBand(idx)+.44*lightLevel.z)*mood.w;
+    alpha=falloff(x)*(.3+.6*lightBand(idx)+(big?.18:.44)*lightLevel.z)*mood.w;
+    if(!big)alpha*=1.-.55*gown;
+    // One that drifts past the lens would fill the picture for a frame.
+    if(big)alpha*=smoothstep(1.5,4.,length(cameraPosition-p)/hall[0].w);
     if(big)alpha*=smoothstep(0.,.12,hall[1].w*1.12-abs(fract(a/tau-.25)-.5)*2.);
   `,
     { code: shapeGLSL, points: true, order: 5 },

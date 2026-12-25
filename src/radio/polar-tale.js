@@ -2,10 +2,27 @@ import { clamp, mix, smooth } from '../random.js';
 import { Fox, stand } from './polar-fox.js';
 import { strokes } from './polar-light.js';
 import { prints } from './polar-land.js';
-import { FoxGait } from './polar-gait.js';
+import { FoxGait, withers } from './polar-gait.js';
 import { drop } from './polar-great.js';
+import { Bounds } from './polar-bounds.js';
 
-const { sin, cos, max, min, PI } = Math;
+const { sin, cos, atan2, hypot, max, min, PI } = Math;
+// The great one is woven far out over the lake, standing on the water, as tall
+// in the picture as it will be on the bank. From there it leaps ashore.
+const lake = { from: 3.7, eye: 12.6, near: 14.1, far: 38.6, water: -1.1, stay: 1.2 };
+// When the great one begins to gather itself to leave (meet act, seconds).
+const leaves = 11.4;
+// How much of the chase is behind it: it eases into the run and out of it.
+const chase = (age) => {
+  const t = max(0, min(4.4, age - 0.1)),
+    up = 0.9,
+    down = 1.1,
+    ramp = (u) => u * u * u * (1 - u / 2),
+    all = 4.4 - (up + down) / 2;
+  if (t < up) return (up * ramp(t / up)) / all;
+  if (t < 4.4 - down) return (t - up / 2) / all;
+  return 1 - (down * ramp((4.4 - t) / down)) / all;
+};
 
 // The Finnish word for the northern lights is revontulet, fox fires. A fox runs
 // through a dark valley and paints them with its tail. Then the light gathers
@@ -19,6 +36,11 @@ export class FoxFires {
     this.still = still;
     this.small = new Fox(1);
     this.big = new Fox(7);
+    this.gaits = gaits;
+    this.route = null;
+    // Where the great one took off and came down, this step.
+    this.events = [];
+    this.was = null;
     this.small.flat = this.small.ground = true;
     if (gaits) {
       this.small.gait = new FoxGait(gaits, 7);
@@ -33,6 +55,9 @@ export class FoxFires {
     this.leaped = 9;
     this.spin = 0;
     this.sunk = 0;
+    this.kissed = 99;
+    this.stay = 0;
+    this.far = false;
     this.steps = [];
     this.stepAt = 0;
     this.landed = [0, 0, 0, 0];
@@ -60,10 +85,13 @@ export class FoxFires {
     this.out = { ...this.now };
     this.drift = {};
     this.small.lookAt = 0;
+    // How high the ring round the moon hangs.
+    this.high = 4.1;
   }
   enter(act) {
     this.act = act;
-    this.age = 0;
+    this.age = this.stay = 0;
+    this.far = false;
     this.count = 0;
   }
   aim(fox, want, rate, dt) {
@@ -76,8 +104,8 @@ export class FoxFires {
     this.time += dt;
     this.age += dt;
     // Someone is reading the sky: stay at what comes before the great one.
-    const chase = calling && this.round === 0 ? 5 : 11;
-    const running = this.act === 'run' && this.age > chase,
+    const until = calling && this.round === 0 ? 5 : 11;
+    const running = this.act === 'run' && this.age > until,
       sitting = this.act === 'sit' && !calling && this.age > 3;
     if (linger && (running || sitting)) this.age -= dt;
     this.leaped += dt;
@@ -133,14 +161,15 @@ export class FoxFires {
       }
     } else if (act === 'whirl') {
       // Once and a half round after its own tail. That makes a ring.
-      this.spin = 3 * PI * smooth(0.1, 3.4, age);
-      want.run = 0.75 * smooth(0, 0.3, age) * smooth(3.4, 2.9, age);
+      this.spin = 3 * PI * chase(age);
+      want.run = 0.8 * smooth(0, 0.4, age) * smooth(4.5, 3.8, age);
       want.lift = 0.45;
-      want.neck = 0.5;
-      want.turn = 0.75 * smooth(3, 2.4, age);
-      paint = smooth(3.4, 2.8, age);
-      shot = [X - 0.6, 1.5, 6.4, X - 0.5, 1.35, 0];
-      if (age > 3.5) this.enter('sit');
+      want.neck = 0.4;
+      // (it looks round the inside of the circle, for the tail)
+      want.turn = -0.6 * smooth(0.2, 0.9, age) * smooth(4.3, 3.6, age);
+      paint = smooth(4.5, 3.9, age);
+      shot = [X - 0.2, 1.55, 4.4, X - 0.2, 1.1, -0.8];
+      if (age > 4.6) this.enter('sit');
     } else if (act === 'sit') {
       // Sits down and looks at what it has done.
       want.sit = 1;
@@ -155,50 +184,66 @@ export class FoxFires {
         this.reach = 0;
         Object.assign(big.pose, stand, { lift: 0.5, neck: 1.1, curl: calling ? 1 : 0 });
         big.sweep = 0;
-        // The band of light turns into threads that weave the great one.
-        this.recast = true;
       }
     } else if (act === 'meet') {
-      big.size = 7;
       big.flat = false;
-      const bow = smooth(5.2, 7.2, age) * smooth(12.2, 11, age);
+      // Whole, it stands there for a moment before it comes.
+      if (age > 3.3 && this.stay < lake.stay) {
+        this.stay += dt;
+        this.age -= dt;
+      }
+      const ashore = clamp((age - lake.from) / (drop.at - lake.from)),
+        dist = 1 / mix(1 / lake.far, 1 / lake.near, ashore),
+        grown = dist / lake.near,
+        spring = sin(PI * ashore);
+      big.size = 7 * grown;
+      this.far = age < drop.at + 0.2;
+      // (up in time to gather itself, where it goes off in bounds)
+      const bow = smooth(5.2, 7.2, age) * (big.gait ? smooth(11.4, 10.4, age) : smooth(12.2, 11, age));
       big.x = X - 6.35 + 0.6 * smooth(5, 7.2, age);
-      // Its nose finds the other nose.
+      // Its nose finds the other nose. (From a standstill: all at once, the
+      // legs would be thrown into a stride within one frame.)
       if (age > 5.6 && age < 9.4)
-        this.reach += (small.points[30] - big.points[30] - 0.01) * -Math.expm1(-5 * dt);
+        this.reach += (small.points[30] - big.points[30] - 0.01) * -Math.expm1(-5 * smooth(5.6, 6.9, age) * dt);
       big.x += this.reach;
-      // Woven in the air, and then its own weight brings it down.
-      const down = clamp((age - drop.from) / (drop.at - drop.from));
-      big.y = drop.high * (1 - down * down) - 0.05 + (this.sink || 0);
-      big.z = small.z * smooth(3, 5, age) - 1.5 * (1 - bow);
-      big.pitch = 0;
-      big.yaw = 0;
+      const eye = X - 4.1;
+      big.x = eye + (big.x - eye) * grown;
+      big.y = mix(lake.water, -0.05, ashore) + 1.5 * grown * 4 * ashore * (1 - ashore) + (this.sink || 0);
+      big.z = small.z * smooth(3, 4.7, age) - 1.5 * (1 - bow) - (dist - lake.near);
+      big.pitch = 0.1 * spring * cos(PI * ashore);
+      big.yaw = -0.3 * spring;
+      // Flying is not striding.
+      if (big.gait?.place && age < drop.at + 0.3) big.gait.place = [big.x, big.y, big.z, big.yaw];
       big.airy = false;
       // It gathers itself before it goes.
-      big.crouch = max(
+      const give = max(
         this.dip ? this.dip(age - drop.at) : 0,
-        smooth(11.1, 11.9, age) * smooth(12.7, 12.1, age),
+        0.8 * smooth(3.32, 3.62, age) * smooth(3.95, 3.7, age),
+        big.gait ? 0 : smooth(11.1, 11.9, age) * smooth(12.7, 12.1, age),
       );
+      // Its weight is not taken up all at once.
+      big.crouch += (give - big.crouch) * -Math.expm1(-16 * dt);
       Object.assign(tall, {
         neck: mix(1.15 - 0.35 * smooth(2.6, 4, age) * smooth(5.2, 4.4, age), -0.62, bow),
         head: mix(0.05 - 0.35 * smooth(3.2, 4.4, age), -0.12, bow),
-        turn: 0.35 * sin(0.9 * age) * smooth(1, 2, age) * smooth(4.4, 3.4, age),
+        turn: 0.35 * sin(0.9 * this.time) * smooth(1, 2, age) * smooth(4.4, 3.4, age),
         bow,
         lift: 0.75 + 0.25 * bow,
       });
-      big.sweep = (0.16 + 0.2 * this.pulse) * sin(2.4 * age);
-      now.weave = clamp(age / 3.6);
-      now.there = smooth(1.5, 4, age);
+      big.sweep = (0.16 + 0.2 * this.pulse) * sin(2.4 * this.time);
+      now.weave = clamp(age / 3.2);
+      // (its light is gone from the lake when it has long sunk out of sight)
+      now.there = smooth(1.2, 3.3, age) * smooth(18.9, 17.6, age);
       // Up on its feet, a step back, and then its nose.
       const up = smooth(2.2, 3.2, age);
       want.sit = 1 - up;
       want.neck = mix(1.25, mix(0.95, 0.42, smooth(6.4, 7.4, age)), up);
       want.head = mix(0.55, mix(0.42, 0.06, smooth(6.2, 7.4, age)), up);
       want.lift = 0.1 + 0.55 * up;
-      small.sweep = 0.3 * up * sin(9 * age) * smooth(5.4, 6.6, age);
+      small.sweep = 0.3 * up * sin(9 * this.time) * smooth(5.4, 6.6, age);
       if (age > 7.6 && this.count === 0) {
         this.count = 1;
-        now.touch = last.touch = 1;
+        this.kissed = 0;
       }
       if (age > 9.6 && age < 11.6) {
         want.bow = 1;
@@ -207,8 +252,25 @@ export class FoxFires {
         want.lift = 1;
       }
       const close = smooth(5.6, 6.8, age) * smooth(10.4, 9.4, age);
-      shot = close > 0.5 ? [X - 1.35, 0.95, 5.0, X - 1.35, 0.92, 0] : [X - 4.1, 1.7, 12.6, X - 4.1, 3.05, 0];
-      if (age > 12) {
+      // (from higher up while it is out there, to see it stand on its own image)
+      const high = 1.6 * smooth(4.6, 3.8, age);
+      shot =
+        close > 0.5
+          ? [X - 1.35, 0.95, 5.0, X - 1.35, 0.92, 0]
+          : [X - 4.1, 1.7 + high, lake.eye, X - 4.1, 3.05 + 0.25 * high, 0];
+      if (big.gait && age > leaves) {
+        // Over the head of the little one, over the water, and over the range.
+        this.leave(dt, X);
+        const go = age - leaves,
+          f = smooth(0.3, 5.2, go);
+        Object.assign(tall, { run: 1, bow: 0, neck: 0.6, head: -0.05, lift: 0.3, turn: 0 });
+        want.head = 0.45;
+        want.neck = 1.1;
+        // The camera goes along beside it, so that it is seen from the side.
+        const along = max(0, min(6.5, 0.8 * (big.x - X + 4)));
+        shot = [X - 1.4 + along, 1.35, 11.5 + f, X - 1.2 + 1.2 * along, 3.1 + 0.6 * f, 0];
+        if (go > 1) this.spin = PI + PI * smooth(1.1, 1.9, go);
+      } else if (!big.gait && age > 12) {
         // Over the head of the little one, and up.
         const go = age - 12,
           f = go / 6.6,
@@ -223,7 +285,7 @@ export class FoxFires {
         big.airy = true;
         big.pitch = 0.42 * cos(min(PI, 2.4 * f)) * smooth(0, 0.6, go);
         big.size = 7 - 1.6 * smooth(0.2, 1, f);
-        if (!big.gait) big.phase += dt * 4.8;
+        big.phase += dt * 4.8;
         Object.assign(tall, { run: 1, bow: 0, neck: 0.45, head: 0, lift: 0.2, turn: 0 });
         want.head = 0.45;
         want.neck = 1.1;
@@ -233,17 +295,17 @@ export class FoxFires {
       now.left = smooth(18, 15.6, age);
       if (age > 19) this.again();
     } else if (act === 'moon') {
-      big.size = 9.4;
+      big.size = 6.7;
       big.pitch = 0;
       big.x = X - 3.2;
       // It sets with its moon, behind the mountains.
-      big.y = 1.75 - 9 * smooth(15.5, 17.7, age);
+      big.y = this.high - 11 * smooth(15.5, 17.7, age);
       big.z = -11;
       big.yaw = 0;
       Object.assign(tall, { curl: 1, lift: 0 });
       now.moon = smooth(0.2, 5, age) * smooth(17.5, 15.5, age);
       now.weave = clamp((age - 1.6) / 4);
-      now.there = smooth(3.4, 6, age);
+      now.there = smooth(3.4, 6, age) * smooth(17.7, 16.6, age);
       // The little one goes to sleep in the same way.
       const down = smooth(7, 9, age) * smooth(16.4, 15.2, age);
       want.sit = (1 - down) * smooth(16.8, 15.6, age);
@@ -254,11 +316,12 @@ export class FoxFires {
       now.lids += ((down > 0.6 ? -0.1 : 1) - now.lids) * -Math.expm1(-3 * dt);
       const near = smooth(8.5, 11, age);
       shot = [
-        X - 1.7 - 0.3 * near,
-        1.35 + 0.2 * near,
-        8.6 - 1.3 * near,
-        X - 1.75 - 0.3 * near,
-        2.4 + 0.12 * near,
+        // From high on the bank, so that the lake holds the whole of it again.
+        X - 1.75 - 0.2 * near,
+        2.9 + 0.1 * near,
+        9.8 - 0.6 * near,
+        X - 1.8 - 0.2 * near,
+        2.95 + 0.1 * near,
         0,
       ];
       now.left = smooth(17.6, 15.6, age);
@@ -292,32 +355,53 @@ export class FoxFires {
     small.crouch = crouch;
     small.hop = air < 0 ? 0 : 0.52 * 4 * air * (1 - air);
     small.y = small.hop;
-    small.pitch = air < 0 ? small.pitch * Math.exp(-12 * dt) : 0.34 * cos(PI * air);
-    want.tuck = air < 0 ? 0 : sin(PI * air) ** 0.5;
+    // (its nose comes up with the push, not in one frame)
+    small.pitch += ((air < 0 ? 0 : 0.34 * cos(PI * air)) - small.pitch) * -Math.expm1(-14 * dt);
+    want.tuck = air < 0 ? 0 : max(0, sin(PI * air)) ** 0.8;
     if (air >= 0) want.lift = 0.55;
-    // Round its own tail: on a circle, nose along it, bent and leaning in.
-    let round = 0;
+    // Round its own tail: a wide loop that draws in, the nose along it, the
+    // body bent to the curve and banked into it.
+    let round = 0,
+      bend = 0,
+      heading = this.spin;
     if (act === 'whirl') {
-      const r = 0.42;
-      small.x = this.pivot + r * sin(this.spin);
-      small.z = -r * (1 - cos(this.spin));
-      round = smooth(0.1, 0.7, this.age) * smooth(3.4, 2.7, this.age);
+      const a = this.spin,
+        in_ = clamp((a - PI) / (2 * PI)),
+        r = mix(1.15, 0.6, in_ * in_ * (3 - 2 * in_)),
+        // how fast the loop draws in, for the way the nose points
+        dr = -0.55 * ((6 * in_ * (1 - in_)) / (2 * PI));
+      small.x = this.pivot + r * sin(a);
+      small.z = -r * (1 - cos(a));
+      heading = atan2(dr * (1 - cos(a)) + r * sin(a), dr * sin(a) + r * cos(a));
+      heading += 2 * PI * Math.round((a - heading) / (2 * PI));
+      round = smooth(0.2, 0.9, this.age) * smooth(4.5, 3.7, this.age);
+      bend = (1.2 / r) * round;
     }
-    small.round = 2.4 * round;
-    small.roll = 0.22 * round;
+    small.round = bend;
+    small.roll = 0.32 * round;
     const before = small.phase;
     if (!small.gait)
       small.phase +=
         dt *
         (act === 'whirl' ? 11 * want.run : air < 0 ? 2.1 + 3.7 * this.speed : 1.5) *
         min(1, 4 * small.pose.run);
-    small.yaw = this.spin;
+    small.yaw = heading;
+    // How it turns and goes, so that its paws can be put where the body will be.
+    const was = this.was ?? [small.x, small.z, small.yaw],
+      k = -Math.expm1(-25 * dt),
+      far = hypot(small.x - was[0], small.z - was[1]);
+    small.wheel += ((small.yaw - was[2]) / dt - small.wheel) * k;
+    small.going += (min(far / dt, 6) / small.size - small.going) * k;
+    this.was = [small.x, small.z, small.yaw];
+    if (small.gait) small.gait.turning = round;
     this.aim(small, want, act === 'wake' ? 5 : 6, dt);
     if (air >= 0) small.pose.tuck = want.tuck;
     small.move(dt);
     // It stands there from the first thread on, for they need to know where to go.
     if (now.weave > 0) {
       this.aim(big, tall, 3.4, dt);
+      if (act === 'meet' && age < drop.at + 0.4)
+        big.pose.tuck = 0.7 * max(0, sin(PI * clamp((age - lake.from) / (drop.at - lake.from))));
       big.move(dt);
     }
     if (small.gait && air < 0) for (const i of small.gait.landed) this.mark(i, 0.55);
@@ -328,7 +412,9 @@ export class FoxFires {
           this.mark(i, 0.55);
       }
     now.wet += (paint - now.wet) * -Math.expm1(-4 * dt);
-    now.touch *= Math.exp(-1.1 * dt);
+    // The breath between them wells up, and goes slowly.
+    this.kissed += dt;
+    now.touch = this.kissed < 8 ? smooth(0, 0.55, this.kissed) * Math.exp(-0.9 * this.kissed) : 0;
     now.home = small.x;
     // The great one shuts its eyes for the kiss, and sleeps with them shut.
     const shut = act === 'moon' ? age < 13.2 : act === 'meet' && age > 7.1 && age < 9.2;
@@ -336,7 +422,7 @@ export class FoxFires {
     this.lay(now.wet);
     const sky = clamp(this.held / 9);
     now.sheen += (sky * now.left * (act === 'moon' ? 0.62 : 1) - now.sheen) * -Math.expm1(-0.9 * dt);
-    const slow = still ? 0.9 : act === 'run' ? 2.3 : act === 'meet' ? 1.9 : 1.6;
+    const slow = still ? 0.9 : act === 'run' ? 2.3 : this.route ? 3.2 : act === 'meet' ? 1.9 : 1.6;
     ['ex', 'ey', 'ez', 'tx', 'ty', 'tz'].forEach((key, i) => {
       const v = this.drift,
         follow = i % 3 ? 0 : this.speed;
@@ -345,8 +431,53 @@ export class FoxFires {
       now[key] += dt * v[key];
     });
   }
+  // Three bounds: onto the water, up onto the range, and over it.
+  leave(dt, X) {
+    const { big } = this,
+      t = this.age - leaves;
+    this.route ??= new Bounds(this.gaits, {
+      from: [big.x, big.y, big.z],
+      withers: withers * big.size,
+      gather: 0.6,
+      seed: 11,
+      to: [
+        { to: [X + 5, -1.1, -3.8], height: 0.8, flight: 1.05 },
+        { to: [X + 13, 3.3, -9], height: 0.7, flight: 0.95 },
+        { to: [X + 22, -8, -16], height: 1.4, flight: 1.1 },
+      ],
+    });
+    const at = this.route.at(t),
+      before = big.gait.leap,
+      fall = before ? (at.y - before.y) / dt : 0;
+    this.events.length = 0;
+    if (before)
+      for (const [kind, p] of [
+        ['off', 0.25],
+        ['down', 0.75],
+      ])
+        if (before.bound === at.bound && before.progress < p && at.progress >= p)
+          this.events.push({ kind, bound: at.bound });
+    big.gait.leap = at;
+    // Its nose goes where it goes, and it leans into the turn.
+    const turn = atan2(sin(at.heading - big.yawed), cos(at.heading - big.yawed)) * -Math.expm1(-4 * dt);
+    big.yawed += turn * smooth(0.2, 0.9, t);
+    big.yaw = big.yawed;
+    big.roll = -0.12 * (turn / dt);
+    [big.x, big.y, big.z] = [at.x, at.y, at.z];
+    big.pitch = 0.4 * at.slope;
+    big.crouch = at.crouch;
+    // How high the leap carries it, for the colors that go by height.
+    big.up = ((at.pose.front + at.pose.rear) / 2) * withers * big.size * at.weight;
+    // The tail comes after: down as it rises, up as it falls.
+    big.trail += (max(-0.7, min(0.7, -0.07 * fall)) - big.trail) * -Math.expm1(-5 * dt);
+  }
   // The dark again, and a clean sky.
   again() {
+    const { big } = this;
+    this.route = null;
+    this.events.length = 0;
+    big.yawed = big.roll = big.trail = big.crouch = big.up = 0;
+    if (big.gait) big.gait.leap = null;
     const { now, last } = this;
     this.round++;
     this.held = 0;

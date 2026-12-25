@@ -6,11 +6,12 @@ import { omens } from './dream.js';
 import { uniform } from '../world.js';
 import { clamp, mix, smooth } from '../random.js';
 import { horizon } from './foresight.js';
-import { Cat, catGLSL, BONES } from './tesla-cat.js';
+import { Cat, BONES, EYES } from './tesla-cat.js';
+import { beast } from './tesla-beast.js';
 import { Wire, N } from './tesla-line.js';
 import { great, brightest, glow, glowing, stroke } from './tesla-great.js';
 import { workshop } from './tesla-shop.js';
-import { Play, LENGTH } from './tesla-play.js';
+import { Play } from './tesla-play.js';
 import { writing } from './tesla-words.js';
 
 // As a boy Tesla stroked his cat in the dark, saw its back become a sheet of
@@ -122,7 +123,7 @@ export const tesla = gradual(function* (models, seed) {
   lightning(w);
   yield;
   sparks(w);
-  pelt(w);
+  beast(w);
   yield;
 
   // The play runs at the rate of the analysis. We look between two ticks.
@@ -225,11 +226,12 @@ export const tesla = gradual(function* (models, seed) {
     for (let i = 0; i < 4 * N; i++) data[i] = mix(was.wire[i], is.wire[i], f);
     live.needsUpdate = true;
     for (let i = 0; i < row.length; i++) row[i] = mix(was.row[i], is.row[i], f);
+    // Its fur stands on end.
+    const puff = 1 + 0.16 * u.bolt.value.x * (row[8 * BONES + 2] > 0 ? 1 : 0);
     for (let i = 0; i < BONES; i++) {
       u.bone.value[i].fromArray(row, 4 * i);
       u.girth.value[i].fromArray(row, 4 * (BONES + i));
-      // Its fur stands on end.
-      const puff = 1 + 0.28 * u.bolt.value.x * (u.catAt.value.z > 0 ? 1 : 0);
+      if (i >= EYES) continue;
       u.girth.value[i].x *= puff;
       u.girth.value[i].y *= puff;
     }
@@ -273,10 +275,10 @@ export const tesla = gradual(function* (models, seed) {
     const d = live.image.data,
       charge = u.bolt.value.x,
       zap = u.bolt.value.y,
-      strong = power * (0.8 + 0.3 * mass.value[0] + 1.5 * surge) * (1 - 0.3 * big) * (1 - 0.6 * charge);
+      strong = power * (0.8 + 0.3 * mass.value[0] + 0.5 * surge) * (1 - 0.3 * big) * (1 - 0.6 * charge);
     for (let i = 0; i < 5; i++) {
       const k = 4 * Math.floor(((i + 0.5) / 5) * N);
-      lamp.value[i].set(d[k], d[k + 1], 0.1, 1.65 * strong);
+      lamp.value[i].set(d[k], d[k + 1], 0.1, 1.45 * strong);
       lampColor.value[i].copy(dye.value[1]).lerp(dye.value[2], 0.5);
     }
     lamp.value[5].set(x, y + 0.7, 0.45, seen * (1.1 + 0.35 * mass.value[1]));
@@ -297,9 +299,9 @@ export const tesla = gradual(function* (models, seed) {
     else lamp.value[8].set(0.3, 2.2, back + 1.8, 0.8 + 1.9 * eye);
     lampColor.value[8].copy(beam);
     dusk.value.copy(pale).multiplyScalar(0.05 * (1 - 0.4 * big) * (1 - 0.5 * charge));
-    dusk.value.r += 0.85 * cheer.value;
-    dusk.value.g += 0.5 * cheer.value;
-    dusk.value.b += 0.22 * cheer.value;
+    dusk.value.r += 0.4 * cheer.value;
+    dusk.value.g += 0.21 * cheer.value;
+    dusk.value.b += 0.09 * cheer.value;
   }
   function look(x, y, close, big, eaten) {
     const v = w.movement.pose,
@@ -314,7 +316,7 @@ export const tesla = gradual(function* (models, seed) {
       [
         shift + k * (layout.order * 0.55 * Math.sin(0.12 * t) + 0.2 * v[4]) * (1 - 0.8 * e) * (1 - 0.7 * hush),
         mix(0.95 + 0.2 * v[5] + 0.16 * Math.cos(0.21 * t), 1.5, e),
-        mix(7.9 - 1.5 * close - 0.2 * v[6], 15.9 - (still ? 0 : 0.9 * eaten), e),
+        mix(7.9 - 1.5 * close - 0.2 * v[6], 15.9 - (still ? 0 : 0.35 * eaten), e),
       ],
       [shift * 1.05, mix(0.62 + 0.1 * close * (y - high), 1.3, e), 0],
       mix(43 + 1.2 * v[6], 44, e),
@@ -575,40 +577,91 @@ function coils(w) {
     float y=at.y-(${floor.toFixed(1)});
     vec3 base=vec3(.3,.16,.09)*(.5+.8*fbm(vec2(st.x*9.,y*24.)));
     float shine=30.,metal=.25,fine=0.;
-    if(part==1){base=vec3(.95,.42,.19);shine=70.;metal=1.;}
-    if(part==2){
-      // Copper wire, turn upon turn. Far away the grooves melt together.
-      float turns=y*58.-st.x;
-      float seen=1.-smoothstep(.25,.9,fwidth(y*58.));
-      fine=cos(tau*turns);
-      n=normalize(n+vec3(0.,.75*sin(tau*turns)*seen,0.));
-      base=vec3(.8,.3,.13)*(1.-.45*seen*sat(-fine))*(.85+.2*noise(vec2(floor(turns)*3.1,st.x*30.)));
-      shine=46.;metal=.9;
+    if(part==1){
+      // Heavy tube, gone brown, green where the wet got at it.
+      float worn=noise(vec2(2.6*cos(st.x*tau),2.6*sin(st.x*tau))+y*4.+salt);
+      base=mix(vec3(.66,.25,.11),vec3(.17,.075,.045),smoothstep(.4,.62,worn));
+      base=mix(base,vec3(.09,.2,.16),.6*smoothstep(.6,.75,worn));
+      shine=mix(60.,14.,smoothstep(.4,.6,worn));metal=1.;
     }
-    if(part==3){base=vec3(.86,.82,.8);shine=190.;metal=1.;}
-    if(part==4){base=vec3(.72,.68,.62);shine=90.;metal=.12;}
-    vec3 c=base*lit(at,n)*(1.-.6*metal);
+    if(part==2){
+      // Thick copper wire, turn upon turn. A turn that is narrower than a few dots of the
+      // screen cannot be drawn: it goes over into the sheen of the whole winding
+      // before it would beat against the dots.
+      float across=fwidth(y*17.),turns=y*17.-st.x;
+      float seen=1.-smoothstep(.22,.5,across);
+      fine=cos(tau*turns)*seen;
+      n=normalize(n+vec3(0.,.5*sin(tau*turns)*seen,0.));
+      // Old varnish: soot in broad stains, burnt darker towards the top.
+      float stain=fbm(vec2(2.2*cos(st.x*tau)+y*.6,2.2*sin(st.x*tau)+y*1.3)+salt);
+      base=vec3(.5,.155,.065)*mix(.16,1.15,smoothstep(.34,.66,stain))*(1.-.55*sat(-fine))*mix(1.,.62,smoothstep(1.6,2.3,y));
+      shine=mix(12.,46.,seen);metal=.9;
+    }
+    float soot=0.;
+    vec2 round_=vec2(cos(st.x*tau),sin(st.x*tau));
+    if(part==3){
+      // Spun by hand and struck ten thousand times: dark steel with the marks of
+      // the lathe, riveted seams, the blue and straw of heat, and soot on top.
+      float turned=y*46.,fade=1.-smoothstep(.2,.5,fwidth(turned));
+      n=normalize(n+vec3(0.,.22*(noise(vec2(turned,3.))-.5)*fade,0.)+.12*(noise(round_*4.+y*7.)-.5)*vec3(round_.y,1.,round_.x));
+      float burn=fbm(round_*2.3+vec2(y*3.1,salt));
+      soot=smoothstep(.42,.74,burn+.3*smoothstep(2.82,3.02,y));
+      base=mix(vec3(.62,.58,.56),mix(vec3(.3,.36,.56),vec3(.62,.42,.2),smoothstep(.35,.6,noise(round_*3.+y*5.))),.45);
+      // The ball on top is kept bright.
+      soot*=step(y,2.985);
+      base*=1.-.7*soot;
+      float seam=abs(fract(st.x*10.)-.5),wide=fwidth(st.x*10.);
+      float line_=smoothstep(.022+wide,.022,.5-seam)*smoothstep(3.01,2.9,y)*step(y,2.985);
+      base*=1.-.75*line_;
+      vec2 stud=vec2((.44-seam)*.41,abs(fract(y*13.)-.5)/13.);
+      float head=length(stud);
+      base*=mix(1.,.45,smoothstep(.024,.016,head)*smoothstep(.006,.014,head)*smoothstep(.16,.07,wide));
+      shine=mix(70.,9.,soot);metal=1.;
+    }
+    if(part==4){
+      // Old brown glaze, crazed and dirty.
+      float crack=noise(round_*13.+y*21.),grime=noise(round_*3.+y*6.);
+      float hair=fwidth(crack);
+      base=mix(vec3(.2,.13,.1),vec3(.42,.34,.27),grime)*mix(1.,mix(.45,1.,smoothstep(0.,.05+hair,abs(crack-.5))),smoothstep(.12,.04,hair));
+      shine=60.;metal=.12;
+    }
+    vec3 c=base*lit(at,n)*(part==3?.42:1.-.6*metal);
     vec3 r=reflect(-v,n);
     for(int i=0;i<${lamps};i++){
       vec3 l=lamp[i].xyz-at;float q=dot(l,l);l*=inversesqrt(q);
       float hit=sat(dot(l,r));
       vec3 tone=lampColor[i]*mix(vec3(1.),base,metal);
-      c+=tone*lamp[i].w*(1.6*pow(hit,shine)+.5*metal*pow(hit,5.))/(.55+.5*q);
+      c+=tone*lamp[i].w*(1.6*pow(hit,shine)+(part==3?.3:.5)*metal*pow(hit,5.))/(.55+.5*q);
     }
     // The dark room in polished metal, and the window as a cold line.
     c+=base*metal*(vec3(.012,.012,.02)+dye[0]*.05*smoothstep(-.2,.8,r.y));
-    c+=dye[1]*.05*pow(1.-sat(dot(n,v)),3.);
-    // Charge climbs the winding on every bass note.
-    if(part==2)c+=mix(dye[1],ember,.8)*(.5+.5*fine)*(.55*beat(at.x<0.?0:1)*bell(5.*(y-.5-1.9*fract(.42*swift+.5*st.x)))+.03)*stage_.z;
-    c*=mix(.35,1.,smoothstep(0.,.5,y))*(1.-.8*giant.x*smoothstep(2.75,2.5,y));
+    c+=dye[1]*.05*pow(1.-sat(dot(n,v)),3.)*(1.-.8*soot);
+    // Heat climbs the winding on every bass note.
+    if(part==2){
+      float rise=fract((y-.5)/1.9-.26*swift-st.x)-.5;
+      c+=mix(dye[1],ember,.85)*(.3*beat(at.x<0.?0:1)*bell(5.6*rise)+.03)*stage_.z;
+    }
+    c*=mix(.35,1.,smoothstep(0.,.5,y))*(1.-giant.x*smoothstep(3.05,2.4,y));
     if(bolt.x>0.){
-      // The charge climbs the winding, ring on ring, up to the polished ball.
+      // The charge climbs the winding as creeping discharge: thin crooked threads
+      // over copper that begins to glow from within.
       float level=.45+2.75*smoothstep(0.,.92,bolt.x);
-      float under_=smoothstep(.06,-.06,y-level);
-      float ring=.5+.5*sin(y*30.-9.*swift);
-      vec3 glow_=mix(dye[1],dye[2],.3+.4*ring);
-      if(part==2)c+=glow_*under_*(.12+.45*ring*ring)*(.4+.6*bolt.x)+dye[2]*1.4*bell((y-level)*12.);
-      if(part>=3)c+=mix(dye[1],dye[2],.5)*under_*sq(bolt.x)*.3;
+      float under_=smoothstep(.1,-.25,y-level);
+      if(part==2){
+        float turn_=st.x*tau;
+        vec2 way=vec2(cos(turn_),sin(turn_));
+        float bend=fbm(vec2(way.x*1.6+way.y*.7,y*2.1-.5*clock)+vec2(way.y*1.3,0.));
+        float crook=noise(vec2(way.x*4.+way.y*2.+6.*bend,y*1.7-.8*clock));
+        float thread=pow(1.-abs(2.*crook-1.),34.);
+        // Dull red where it is hot, and dark copper between.
+        c+=under_*bolt.x*(ember*vec3(.26,.06,.03)*smoothstep(.35,.8,bend)*(1.3-.35*y)*(.62+.6*fine)+mix(dye[1],dye[2],.25)*thread*.8*smoothstep(.45,.65,bend)*bell((y-level+.35)*1.4));
+        c+=mix(dye[1],ember,.5)*.3*bell((y-level)*4.)*(.35+.65*bend)*(.6+.55*fine);
+      }
+      if(part==3){
+        // On the metal it only creeps, in hair-thin roots.
+        float creep=noise(round_*4.5+vec2(y*3.-.7*clock,1.3*y))+.35*(noise(round_*11.+vec2(0.,y*7.+clock))-.5);
+        c+=mix(dye[1],dye[2],.45)*under_*sq(bolt.x)*pow(max(0.,1.-abs(2.*creep-1.)),30.)*.7;
+      }
     }
     gl_FragColor=vec4(c,1.);
   `,
@@ -642,7 +695,8 @@ function bulbs(w) {
     {
       code: hall + 'uniform float cheer;uniform vec4 wordsTake;',
       fragmentCode: hall,
-      order: 1,
+      // The great head is nearer than they are.
+      order: -7,
       material: {
         transparent: true,
         depthWrite: false,
@@ -728,7 +782,7 @@ function lightning(w) {
       // Notes run along the wire as brighter places.
       vec3 run=chordAt(float(idx)/${parts}.,.2);
       power*=(.9+.55*run.z+.3*run.x)*max(.12,hum);
-      core_*=(1.+.5*run.x)*(1.-.4*spot.w)*(1.-.5*bolt.x);
+      core_*=(1.+.5*run.x)*(1.-.58*spot.w)*(1.-.5*bolt.x);
     }else if(idx<${parts + 3 * stray}){
       // Thinner wires that leave the thick one and come back to it.
       int k=(idx-${parts})/${stray},j=(idx-${parts})%${stray};
@@ -747,7 +801,8 @@ function lightning(w) {
     }else if(idx>=${parts + 3 * stray + forks * links}){
       // Hot metal lets go in brushes of its own color.
       int n=idx-${parts + 3 * stray + forks * links},k=n/${links},j=n%${links};
-      float f=float(k),side=mod(f,2.)*2.-1.,no=floor(clock*(3.+2.*hash21(vec2(f,5.)))+f*.61);
+      float f=float(k),side=mod(f,2.)*2.-1.,no=clock*(3.+2.*hash21(vec2(f,5.)))+f*.61;
+      float age=fract(no);no=floor(no);
       float way=mix(-.5,3.64,hash21(vec2(no,f*3.)));
       vec3 from=vec3(side*stage_.x+.6*cos(way),-.14+.18*sin(way),.35);
       float len=(.25+1.1*beat((k*5)%12)*hash21(vec2(f*7.,no)))*(1.-.7*giant.x)*(1.-.65*bolt.x);
@@ -767,7 +822,7 @@ function lightning(w) {
       float t=float(j)/${links}.;
       core_=.011*(1.-.6*t);wide=.14;warm_=1.;
       power=stage_.z*(1.-t)*(.35+beat((k*5)%12))*step(.3,hash21(vec2(no,f*11.)));
-      power=mix(power,1.-t,bolt.x);
+      power=mix(power,1.-t,bolt.x)*smoothstep(0.,.25,age)*smoothstep(1.,.65,age);
       if(bolt.y>0.){
         warm_=0.;
         if(mark.x>.5){
@@ -784,7 +839,9 @@ function lightning(w) {
     }else{
       // Forks that find nothing to strike and go out.
       int n=idx-${parts + 3 * stray},k=n/${links},j=n%${links};
-      float f=float(k),beatNo=floor(clock*(5.+2.*hash21(vec2(f,3.)))+f*.37);
+      float f=float(k),beatNo=clock*(4.+2.*hash21(vec2(f,3.)))+f*.37;
+      // Each one swells and dies before the next strikes elsewhere.
+      float age=fract(beatNo);beatNo=floor(beatNo);
       vec2 h=vec2(hash21(vec2(f,beatNo)),hash21(vec2(beatNo,f+9.)));
       vec4 root=texelFetch(wireAt,ivec2(int(h.x*${N - 1}.),0),0);
       float way=(h.y<.62?1.:-1.)*(.6+1.6*hash21(vec2(beatNo*1.7,f)))+pi*.5*0.;
@@ -798,7 +855,7 @@ function lightning(w) {
       }
       float t=float(j)/${links}.;
       core_=.0085*(1.-.6*t);wide=.1;
-      power=root.w*(1.-t)*(.3+.9*beat(k%12))*step(.25,hash21(vec2(beatNo,f*5.)))*max(0.,hum);
+      power=root.w*(1.-t)*(.3+.9*beat(k%12))*step(.25,hash21(vec2(beatNo,f*5.)))*max(0.,hum)*smoothstep(0.,.25,age)*smoothstep(1.,.6,age);
       if(bolt.y>0.){
         warm_=0.;
         if(k<4){
@@ -867,8 +924,10 @@ const great_ = /* glsl */ `
     float len=(.35+.8*hash21(vec2(k,11.)))*(1.+.4*mark.x+.2*mark.y)*smoothstep(.04,.45,bolt.w)*stands;
     a=root;b=root;
     float angle=way;
+    // It writhes from one shape to the next.
+    float turn_=clock*5.+k*.37,shape=floor(turn_),over_=smoothstep(0.,1.,turn_-shape);
     for(int i=0;i<=j;i++){
-      angle+=1.35*(hash21(vec2(float(i)*3.1+floor(clock*7.+k*.37),k*7.))-.5);
+      angle+=1.35*(mix(hash21(vec2(float(i)*3.1+shape,k*7.)),hash21(vec2(float(i)*3.1+shape+1.,k*7.)),over_)-.5);
       a=b;
       b+=vec3(cos(angle),sin(angle),0.)*len/9.;
     }
@@ -920,134 +979,3 @@ function sparks(w) {
     { points: true, order: 6, code: 'uniform highp sampler2D wireAt;uniform vec4 burst,paws[6],stage_;' },
   );
 }
-
-const TALL = 3.0,
-  WIDE = 3.1;
-function pelt(w) {
-  sheet(
-    w,
-    1,
-    1,
-    1,
-    /* glsl */ `
-    vec2 q=(uv-.5)*vec2(${WIDE},${TALL})+vec2(0.,.72);
-    st=q;
-    p=vec3(catAt.xy+q*${LENGTH},.14);
-    if(catAt.z<=0.)p=vec3(0.,0.,99.);
-  `,
-    {
-      code: 'uniform vec4 catAt;',
-      fragmentCode: catGLSL + 'uniform vec4 catAt;' + coat,
-      order: 7,
-      material: {
-        transparent: true,
-        depthWrite: false,
-        depthTest: false,
-        blending: T.CustomBlending,
-        blendSrc: T.OneFactor,
-        blendDst: T.OneMinusSrcAlphaFactor,
-      },
-      fragment: /* glsl */ `
-    vec2 q=st;
-    vec4 c=vec4(0.);
-    float d,all=9.;vec3 lie;
-    int near=catEyes.w>0.?3:7,far=catEyes.w>0.?7:3;
-    coat(q,far,far+4,30.,d,lie);all=min(all,d);
-    c=fur(d,lie,1.,.5,smoothstep(.05,.4,lie.z));
-    coat(q,far+8,far+12,30.,d,lie);all=min(all,d);
-    c=over(c,fur(d,lie,2.,.5,smoothstep(.05,.4,lie.z)));
-    coat(q,19,${BONES},34.,d,lie);all=min(all,d);
-    c=over(c,fur(d,lie,3.,.95,1.));
-    coat(q,0,3,16.,d,lie);all=min(all,d);
-    float body=d;
-    c=over(c,fur(d,lie,4.,1.,1.));
-    coat(q,near,near+4,24.,d,lie);all=min(all,d);
-    c=over(c,fur(d,lie,5.,1.,1.)*melt(lie.z,body));
-    coat(q,near+8,near+12,24.,d,lie);all=min(all,d);
-    c=over(c,fur(d,lie,6.,1.,1.)*melt(lie.z,body));
-    float s;
-    c=over(c,cathead(q,s));all=min(all,s);
-    // What stands on end glows into the room.
-    c.rgb+=mix(dye[0],dye[1],.6)*(.3*exp(-max(all,0.)*9.)+.5*exp(-max(all,0.)*40.))*(1.-c.a)*(.8+.5*mass.x)
-      *smoothstep(0.,.35,1.5-abs(q.x))*smoothstep(0.,.3,1.48-abs(q.y-.72));
-    float show=catAt.z;
-    float eaten=noise(q*9.)+.35*noise(q*31.);
-    c*=smoothstep(eaten-.12,eaten+.05,show*1.6);
-    c.rgb*=1.+2.2*(1.-show);
-    gl_FragColor=c;
-  `,
-    },
-  );
-}
-
-const coat = /* glsl */ `
-  vec4 over(vec4 a,vec4 b){return b+a*(1.-b.a);}
-  // Fur that lies along the bone, made of light: bright where it is seen edge on,
-  // dark and deep where it is thick, with current running through it.
-  vec4 fur(float d,vec3 lie,float who,float bright,float rimmed){
-    if(d>.1)return vec4(0.);
-    float side=lie.y>0.?3.:11.;
-    float tuft=noise(vec2(lie.x*46.-d*60.+who*7.,side+who))*.65+noise(vec2(lie.x*110.-d*90.,side))*.35;
-    float edge=d-(.014+.022*punch.x+.02*catMood.x)*tuft*tuft*1.8;
-    float a=smoothstep(.007,-.007,edge);
-    float deep=sat(-d/.15);
-    vec4 plasma=fieldAt(neuralA,field1,16,vec2(lie.x*5.-.7*clock+who,lie.y*7.));
-    float strand=.6*noise(vec2(lie.x*7.-.5*clock,lie.y*80.+2.4*plasma.x+who*9.))+.4*noise(vec2(lie.x*15.,lie.y*170.+4.*plasma.y));
-    float vein=pow(1.-abs(2.*noise(vec2(lie.x*4.-1.9*clock+who,lie.y*12.+1.4*plasma.z))-1.),12.);
-    float rim=exp(-abs(edge)*60.)+.24*exp(-abs(edge)*17.);
-    vec3 c=dye[0]*.035+mix(dye[0],dye[1],strand)*(.03+1.05*pow(strand,4.))*(1.-.5*deep);
-    c+=mix(dye[1],dye[2],.5)*vein*(.35+.6*punch.y)*(.4+deep);
-    c+=mix(dye[1],dye[2],.62)*rim*rimmed*.95;
-    return vec4(c*bright*a,a);
-  }
-  float melt(float down,float body){return max(smoothstep(.12,.42,down),smoothstep(-.06,.0,body));}
-  vec4 cathead(vec2 p,out float d){
-    float a=catHead.z,co=cos(a),si=sin(a);
-    vec2 q=p-catHead.xy;
-    q=vec2(co*q.x+si*q.y,-si*q.x+co*q.y);
-    d=skull(q);
-    vec2 g=catEyes.xy;
-    vec3 whisker=vec3(0.);
-    // Whiskers are the finest wires of all.
-    vec2 m=vec2(abs(q.x-.05*g.x),q.y+.07);
-    for(int i=0;i<3;i++){
-      float f=float(i)-1.;
-      float line_=m.y-f*.026-(m.x-.08)*(f*.3+.1)+.35*sq(m.x-.08)+.006*sin(m.x*60.+9.*clock+f);
-      whisker+=mix(dye[1],dye[2],.6)*exp(-abs(line_)*300.)*smoothstep(.08,.12,m.x)*smoothstep(.44,.2,m.x);
-    }
-    if(d>.1)return vec4(whisker*.8,0.);
-    float ang=atan(q.x,q.y+.05),r=length(q);
-    vec4 c=fur(d,vec3(r*1.4,ang*.24,1.),8.,1.,1.);
-    float in_=smoothstep(.01,-.02,d);
-    // Dark inside of the ears.
-    vec2 e=vec2(abs(q.x),q.y);
-    float cup=corner(e,vec2(.095,.15),mix(vec2(.19,.285),vec2(.28,.165),catMood.x),vec2(.19,.07));
-    c.rgb=mix(c.rgb,dye[0]*.08,smoothstep(.01,-.025,cup)*.8);
-    // Eyes: gold, slit, wide open in the dark.
-    vec2 eye=vec2(abs(q.x-.045*g.x)-.088,q.y-.012-.03*g.y);
-    float sx=sign(q.x-.045*g.x);
-    float open=catMood.y;
-    vec2 lid=vec2(eye.x,eye.y-.22*eye.x);
-    float almond=length(vec2(lid.x,lid.y/max(.05,open)))-.062+.9*sq(lid.x)*4.;
-    float ball=smoothstep(.006,-.006,almond);
-    vec2 pu=eye-vec2(.024*g.x*sx,.016*g.y);
-    pu.x=eye.x*sx*1.-.024*g.x;
-    float slit=length(vec2(pu.x/mix(.24,.92,catMood.z),pu.y))-.045;
-    vec3 gold=mix(vec3(1.,.62,.12),vec3(.75,1.,.3),sat(.5+7.*eye.y))*(1.1+.5*punch.y);
-    gold*=.75+.5*noise(vec2(atan(pu.y,pu.x)*9.,3.));
-    vec3 look_=mix(vec3(0.),gold,smoothstep(-.008,.008,slit));
-    look_+=vec3(1.4)*smoothstep(.014,.006,length(eye-vec2(-.018*sx,.022)));
-    c.rgb=mix(c.rgb,vec3(.0),smoothstep(.02,.0,almond)*in_*.85);
-    c.rgb=mix(c.rgb,look_*1.25,ball);
-    // Nose and mouth.
-    vec2 n=q-vec2(.06*g.x,-.062);
-    float nose=corner(n,vec2(-.022,.012),vec2(.022,.012),vec2(0.,-.014))-.006;
-    c.rgb=mix(c.rgb,mix(vec3(1.,.45,.5),dye[2],.2),smoothstep(.006,-.004,nose));
-    vec2 l=vec2(abs(n.x)-.028,n.y+.034);
-    float mouth=abs(length(l)-.028)+step(0.,l.y)*.1;
-    c.rgb+=mix(dye[1],dye[2],.6)*.9*smoothstep(.008,.002,mouth);
-    c.rgb+=whisker*.7*in_;
-    c.rgb+=(1.-c.a)*whisker*.8;
-    return c;
-  }
-`;

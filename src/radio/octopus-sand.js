@@ -1,7 +1,7 @@
 import * as T from 'three';
-import { TAU } from '../random.js';
 import { uniform } from '../world.js';
 import { Contact, contactGLSL } from './contact.js';
+import { aside, grip } from './octopus-walk.js';
 import { cargo, slot } from './octopus-hold.js';
 import { radiusAt, tall } from './octopus-pots.js';
 import { scatter } from './stage.js';
@@ -58,12 +58,12 @@ export function sandContact(w, models, seed) {
   };
   const was = new Float32Array(cargo.length),
     fell = new Float64Array(cargo.length).fill(-99),
-    round = new Float64Array(8),
     at = [0, 0, 0];
   let now = 0,
     printed = 0,
     sprayed = 0,
     sets = 0,
+    trod = 0,
     set = -99;
   const print = (x, z, radius) => u.prints.value[printed++ % prints].set(x, z, radius, now);
   const spray = (x, z, radius, power) => {
@@ -135,19 +135,14 @@ export function sandContact(w, models, seed) {
         print(tale.now.potX, 0, 1.2 * foot);
         spray(tale.now.potX, 0, 1.5 * foot, 1);
       }
-      // Each arm that walks leaves a dimple where its tip comes down.
-      for (let i = 0; i < 8; i++) {
-        const foot = (tale.now.gait + i * 2.36) / TAU,
-          r = foot - Math.floor(foot);
-        if (tale.act === 'carry' && tale.now.stride > 0.4 && r < round[i] - 0.5) {
-          const a = ((i + 0.5) * Math.PI) / 4;
-          const reach = radiusAt(tale.pots[1].kind, 1.15) + 0.017 + 0.24 + 0.42 * 0.4;
-          const x = tale.now.potX + reach * Math.cos(a) + 0.34,
-            z = reach * Math.sin(a);
-          print(x, z, 0.13);
-        }
-        round[i] = r;
+      // Each arm that walks leaves a dimple where its foot comes down.
+      const { gait, stride } = tale.now;
+      for (let i = 0; tale.act === 'carry' && tale.walk && i < 8; i++) {
+        const x = tale.walk.landed(i, trod, gait);
+        if (x !== null && stride > 0.2)
+          print(home * slot + x, aside(i, radiusAt(tale.pots[1].kind, grip)), 0.15);
       }
+      trod = gait;
     },
     // The height of each cargo pot: its hop, then the knock of coming down.
     hop(k, h) {

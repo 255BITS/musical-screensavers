@@ -3,21 +3,25 @@ import { uniform } from '../world.js';
 import { clamp, mix, smooth } from '../random.js';
 import { studio, backdrop, batch, sheet, additive } from './stage.js';
 import { omens } from './dream.js';
-import { dove, mote, flight, plumage } from './prism-bird.js';
+import { edges, flight, fringe, mote, plumage, raven, whole } from './prism-bird.js';
+import { Airs, lasting } from './prism-air.js';
+import { Wings } from './prism-wings.js';
 import { wingbeats } from './fliers.js';
 import { FLOOR, Play, bow, cast, exit, gate, heart, lane, split, wire } from './prism-play.js';
 import { facing, knocks } from './prism-glass.js';
 import { lift, staved, writer } from './prism-words.js';
 
-// Newton's experiment with birds. A white dove flies along a ray of light into a
-// glass prism, and seven come out, each in one color. They sit on their seven
+// Newton's experiment with birds. A white raven flies along a ray of light into a
+// glass prism, and seven black ones come out, each with one color in its feathers. They sit on their seven
 // rays as on wires and hop to the notes; then they fly so closely that they are
 // one white bird again. Now and then a whole flock comes, and leaves as a rainbow.
 const TRAIL = 44;
-const FLOCK = 812;
+const FLOCK = 560;
 // When the last of a poured flock is out of the picture.
 const GONE = 14.3;
 const PERCHED = 0.88;
+// How far the thread gives before a stroke: light does not hang like a rope.
+const SAG = 0.14;
 
 export function prism(models, seed) {
   const w = studio(models, seed, 'prism', { bloom: 0.13, exposure: 1 });
@@ -25,10 +29,9 @@ export function prism(models, seed) {
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const u = w.uniforms;
   const omen = omens(w, { rest: 40, first: 34, rise: 1, hold: 19, fall: 2, ready: () => play.ready() });
-  // One recorded dove's beat for each bird, at half its pace: a real one is too
-  // quick to be seen from a sofa.
+  // One recorded beat for each bird, slowed to a raven's: a large bird beats slowly.
   const painted = wingbeats(w).table('dove', cast, { seed, most: 20 });
-  const rates = Float32Array.from({ length: cast }, (_, k) => 0.45 * painted.data[4 * 32 * (3 * k + 2) + 2]);
+  const rates = Float32Array.from({ length: cast }, (_, k) => 0.17 * painted.data[4 * 32 * (3 * k + 2) + 2]);
   const beats = new T.DataTexture(painted.data, painted.width, painted.height, T.RGBAFormat, T.FloatType);
   beats.needsUpdate = true;
   const play = new Play(w, omen, still, rates);
@@ -40,6 +43,8 @@ export function prism(models, seed) {
     doveBeats: uniform(beats),
     spot: four(cast),
     ahead: four(cast),
+    // Where its back is, and how far it has turned its head.
+    above: four(cast),
     beatOf: four(cast),
     // The ray in, the seven out, how far they have come; how open they are to notes.
     light: uniform(new T.Vector4()),
@@ -49,6 +54,11 @@ export function prism(models, seed) {
     // Each bird going into the glass (1), where only what has not passed its middle
     // is drawn, or coming out of it (-1), where only what has.
     through: uniform(new Float32Array(cast)),
+    // How much of each bird there is: it comes out of light and goes back into it.
+    grown: uniform(new Float32Array(cast).fill(1)),
+    // The light of its wire on each that sits: how much.
+    beam: uniform(new Float32Array(cast)),
+    dot_: uniform(0.001),
     trail: uniform(trail),
     trailOn: uniform(0),
     turnOf: uniform(0),
@@ -64,18 +74,15 @@ export function prism(models, seed) {
   glass(w);
   rays(w);
   ribbons(w);
-  birds(w);
   const drove = flock(w);
+  birds(w);
   const words = staved(w, play, () => tense);
   // The view lifts a little while the string writes.
   let reading = 0,
     seenAt = 0;
 
-  const stood = Array.from({ length: cast }, () => [heart[0], heart[1], 0]);
-  const now = new Float32Array(6),
-    then = new Float32Array(6),
-    lean = new Float32Array(cast),
-    face = Array.from({ length: cast }, () => [1, 0, 0]);
+  const then = new Float32Array(6),
+    wings = new Wings(cast);
   let last = 0;
   const go = new T.Vector3();
   // See src/radio/foresight.js.
@@ -85,14 +92,13 @@ export function prism(models, seed) {
     paid = null,
     after = 99,
     near = 0,
-    huddle = 0,
     burst = 0,
     due = 9,
-    // Birds that have left the picture set out for home before a stroke.
-    recall = 0,
     // The round that has had its flock.
     spent = -1,
     pourer = null,
+    leaves = false,
+    gone = false,
     hits = w.foresight.struck;
   // The passages that once let the flock out.
   const hoard = new Set();
@@ -106,8 +112,7 @@ export function prism(models, seed) {
   };
   const foresee = (dt) => {
     const f = w.foresight,
-      { until } = f,
-      [ebb, still_] = f.pause;
+      { until } = f;
     const struck = f.struck !== hits;
     hits = f.struck;
     after += dt;
@@ -118,8 +123,10 @@ export function prism(models, seed) {
         // Those that had no place go out from the glass, and back into it.
         play.at(k, play.age, then);
         borne[k] = then[4] > 0 ? 0 : 1;
-        launch[k] = waiting(k);
       }
+      // Unless it was on its way in, or was the great one.
+      leaves = borne[7] ? airs.birds[7].seen : tense > 0.6 && play.age < split + 0.2 && play.age + 2.6 > split + 0.2;
+      gone = false;
       after = 0;
       held = null;
     } else if (until < 5 && (held || until > 1.8)) {
@@ -139,7 +146,6 @@ export function prism(models, seed) {
     strain += (late - strain) * -Math.expm1(-dt * (after < 0.9 ? 1 + 8 * smooth(0, 0.4, after) : held ? 14 : 4));
     if (strain < 0.001 && !held) strain = 0;
     u.pull.value.set(strain, still ? 0 : 1);
-    huddle += (Math.max(ebb, still_) - huddle) * -Math.expm1(-4 * dt);
     burst = smooth(0, 0.7, after) * smooth(5.4, 3, after);
     near += (Math.max(tense, after < 3.6 ? 1 : 0) - near) * -Math.expm1(-(held ? 3 : 1.6) * dt);
     u.surge.value.set(
@@ -150,174 +156,295 @@ export function prism(models, seed) {
     );
   };
   // Where bird k waits on the thread, and where the fan throws it.
-  // Each takes the seat that matches its perch, so none passes through another on
+  // Each takes the seat that matches where it is, so none passes through another on
   // the way, and a bird's length lies between neighbors. The white one is nearest.
-  const seat = new Uint8Array(cast);
+  const seat = Uint8Array.from({ length: cast }, (_, k) => (k + 1) % cast);
+  let seated = false;
   const seats = () => {
-    for (let k = 0; k < 7; k++) seat[k] = play.order[k] + 1;
+    const from = Array.from({ length: 7 }, (_, k) => {
+      const b = airs.birds[k];
+      if (!b.seen) return play.order[k] / 10;
+      // In the wheel they change sides before they are called. Out of the picture many
+      // wait at one x: the higher goes further.
+      play.at(k, play.age + 0.4, then);
+      return 20 + (b.to === 'tale' && then[4] > 0 ? then[0] : b.p[0]) + 0.02 * b.p[1] + 1e-4 * k;
+    });
+    for (let k = 0; k < 7; k++) seat[k] = 1 + from.filter((x) => x < from[k]).length;
+    seated = true;
   };
-  seats();
   const thread = (k, out) => {
-    let x = mix(1.2 + 0.99 * seat[k], 4.7 + 0.95 * (seat[k] - 3.5), huddle);
-    // They crowd together where it sags.
-    x = mix(x, 4.7 + 0.96 * (seat[k] - 3.5), strain);
+    const x = 4.7 + 0.96 * (seat[k] - 3.5);
     out[0] = x;
-    out[1] = exit[1] + 0.07 * (x - exit[0]) + 0.19 - 0.7 * strain * Math.sin((Math.PI * clamp((x - 0.8) / 6.8)));
+    out[1] = exit[1] + 0.07 * (x - exit[0]) + 0.19 - SAG * strain * Math.sin((Math.PI * clamp((x - 0.8) / 6.8)));
+    return out;
   };
-  const roost = [0, 0],
-    thrown = [0, 0];
-  // How far a bird that was in the glass has come out to its place on the thread.
-  const waiting = (k) => smooth(0, 1, clamp((tense - 0.18 - 0.08 * (7 - seat[k])) / 0.28));
-  const borne = new Uint8Array(cast),
-    launch = new Float32Array(cast);
-  const stage = (k, now) => {
+  const roost = [0, 0, 0, 1, PERCHED],
+    thrown = [0, 0],
+    goal = [0, 0, 0, 0, 0],
+    drift = [0, 0, 0];
+  const airs = new Airs(cast),
+    eats = new Int8Array(cast);
+  // Who had no place outside the glass when the stroke came.
+  const borne = new Uint8Array(cast);
+  // How far each has turned already to where it goes next.
+  const leaving = new Float32Array(cast);
+  const inGlass = [heart[0], heart[1], 0];
+  // Bird k's story, or what the music wants of it instead. pace: of its story.
+  const stage = (k, now, pace, dt, u) => {
+    const b = airs.birds[k],
+      had = now[4] > 0,
+      flown = paid && after <= 5 && !held;
     thread(k, roost);
-    const flown = paid && after <= 5;
-    if (tense > 0 && !(flown && borne[k])) {
-      // No bird is made out of nothing: one with no place flies out of the glass.
-      // On the stroke it holds its seat until the fan has taken it: its story may
-      // be far off, and it must not start back there.
-      const had = now[4] > 0,
-        q = !had ? waiting(k) : flown ? Math.max(tense, smooth(0.7, 0.35, after)) : tense;
-      now[3] = mix(now[3], 1, tense);
-      // A little smaller on the thread, so that wing does not lie over wing.
-      now[4] = had ? mix(now[4], PERCHED, tense) : q > 0 ? PERCHED : 0;
-      // One from inside shows nothing behind it.
-      if (!had) u.through.value[k] = -1;
-      if (k === 7 && !flown && had && now[0] < 0.1) {
-        // The white bird does not fly through the glass: it goes in, is gone
-        // inside, and comes out of the far face.
-        const inside = q < 0.5,
-          p = inside ? smooth(0, 0.5, q) : smooth(0.5, 1, q),
-          from = inside ? now : heart,
-          to = inside ? heart : roost;
-        now[0] = mix(from[0], to[0], p);
-        now[1] = mix(from[1], to[1], p);
-        now[2] = mix(inside ? now[2] : 0, 0, p);
-        now[4] = inside ? mix(1.6, 1, smooth(0.8, 1, p)) : mix(1, PERCHED, p);
-        u.through.value[k] = inside ? 1 : -1;
-      } else {
-        // They leave one after another, the farthest first, fanned apart.
-        const fan = had ? 0 : Math.sin(Math.PI * q);
-        // One far above the picture has longer to come, and starts sooner.
-        const come = now[0] < -6 && now[1] > 5 ? Math.max(q, recall) : q;
-        now[0] = mix(now[0], roost[0], come);
-        now[1] = mix(now[1], roost[1], come) + 0.3 * fan * Math.cos(2.4 * k);
-        now[2] = mix(now[2], 0, come) + 0.7 * fan * Math.sin(2.4 * k);
+    const go = (to, at, how) => airs.follow(k, to, at, dt, how);
+    // One swings out toward us, one away, the third goes between them.
+    const bow = [0, 0.4 + 0.4 * (seat[k] % 2), [-1.1, 0.1, 1.1][seat[k] % 3]];
+    if (held && after > 1.4) {
+      const thread_ = b.to === 'thread';
+      let called = thread_ || b.to === 'in';
+      if (!called) {
+        // One after another, in such an order that none passes over one that sits. One
+        // far above the picture has longer to come.
+        const at = b.seen ? b.p : inGlass,
+          right = at[0] > roost[0],
+          left = k === 7 && b.seen && at[0] < -0.4 && at[1] < 3;
+        called = due < (left || (b.seen && at[1] > 5) ? 4.95 : b.seen ? 4.35 - 0.08 * (right ? seat[k] : 7 - seat[k]) : 4.6 - 0.2 * (7 - seat[k]));
+        // Too late for some, when the stroke was not known in time.
+        if (!b.seen && due < 1.4) called = false;
+        if (called && left) {
+          // The white bird does not fly round the glass: it goes in, is gone inside,
+          // and comes out of the far face.
+          go('in', [...inGlass, 1, 1], { long: lasting(b.p, inGlass, 3.4, 0.8, Math.max(0.8, due - 2)), last: [2.6, 0.1, 0] });
+          eats[k] = 1;
+          return 0;
+        }
+        if (called && !b.seen) {
+          airs.put(k, inGlass, [2.3, 0.15, 0], PERCHED, 1);
+          eats[k] = -1;
+        }
       }
-      now[5] = mix(now[5], 1, had ? smooth(0.6, 0.95, tense) : smooth(0.85, 0.98, q));
+      if (b.to === 'in') {
+        go('in', [...inGlass, 1, 1]);
+        eats[k] = b.q < 1 ? 1 : -1;
+        if (b.q < 1) return 0;
+      }
+      if (called) {
+        // Those that come from far on the left sit down one after another, the furthest first.
+        const way = Math.sign(roost[0] - b.p[0]);
+        go('thread', roost, { seat: true, long: lasting(b.p, roost, 2.2, 1.5, Math.max(0.8, due - (b.p[1] > 5 ? (b.p[0] < -1 ? 0.7 + 0.15 * seat[k] : 1.3) : 0.6))), bow, last: [0.35 * way, -0.3, 0] });
+        return 0;
+      }
     }
-    if (!flown) return 0;
-    // Home one after another, the nearest first, not all in one heap.
-    const back = borne[k] ? smooth(2.4 + 0.14 * k, 4 + 0.14 * k, after) : smooth(2.6, 5, after),
-      e = smooth(0, 1.5, after);
-    const x = k < 7 ? 3.1 + 0.62 * k : 6.4;
-    thrown[0] = x;
-    thrown[1] = k < 7 ? exit[1] + 0.3 + (lane(k, 7) - exit[1]) * 1.3 : 3;
-    if (borne[k]) {
-      if (k < 7 || play.age > split + 0.2) u.through.value[k] = -1;
-      const q = launch[k],
-        from0 = mix(heart[0], roost[0], q),
-        from1 = mix(heart[1], roost[1], q);
-      const x0 = mix(from0, thrown[0], e) + 0.25 * after * (1 - back),
-        y0 = mix(from1, thrown[1], e) + 0.14 * Math.sin(3 * after + k) * e;
-      // Home again: to wherever its story has it by now, the glass if nowhere.
-      const there = now[4] > 0 ? now[4] : 1;
-      now[0] = mix(x0, now[0], back);
-      now[1] = mix(y0, now[1], back);
-      now[2] = mix(0.7 * Math.sin(1.9 * k) * e, now[2], back);
-      now[3] = k < 7 ? mix(1 - e, now[3], back) : 1;
-      now[4] = q > 0 ? mix(mix(PERCHED, 1.3, e), there, back) : 0;
-      now[5] = 0;
-      return q > 0 ? smooth(0, 0.35, after) * (1 - back) : 0;
+    if (flown && b.seen && k === 7 && leaves) {
+      // The white one was all their light, and is not needed now: up over the glass
+      // and away, out of the top of the picture.
+      const s = Math.max(0, after - 0.1);
+      go('away', [roost[0] - 1.1 * s - 0.5 * s * s, roost[1] + 1.5 * s + 0.75 * s * s, 1.5 * smooth(0, 1, s), 1, PERCHED], { long: 0.6 });
+      if (b.p[1] > 9) {
+        leaves = false;
+        gone = true;
+        airs.hide(k);
+      }
+      return 1;
     }
-    const free = smooth(0, 0.35, after) * (1 - back);
-    now[0] = mix(now[0], mix(roost[0], thrown[0], e) + 0.25 * after, free);
-    now[1] = mix(now[1], mix(roost[1], thrown[1], e) + 0.14 * Math.sin(3 * after + k), free);
-    now[2] = mix(now[2], 0.7 * Math.sin(1.9 * k), free);
-    now[3] = mix(now[3], k < 7 ? 0 : 1, free);
-    // One whose story has put it away keeps its size until it is inside the glass.
-    now[4] = mix(now[4] || 1, 1.45, free);
-    now[5] = mix(now[5], 0, free);
-    return free;
+    // Home one after another, the nearest first, not all in one heap. Sooner when the
+    // wheel is waiting for them.
+    const place = k < 7 ? play.order[k] : 7,
+      home = (play.age > play.lift ? 2.2 : 2.7) + 0.17 * place;
+    if (flown && b.seen && after < home && (b.to === 'thread' || b.to === 'fan' || b.to === 'in')) {
+      if (b.to === 'in') eats[k] = 1;
+      // Side by side as they sat, so that none crosses another's way.
+      const e = smooth(0, 1.5, after),
+        x = k === 7 ? 7.9 : 2.6 + 0.9 * seat[k];
+      thrown[0] = x;
+      thrown[1] = k < 7 ? exit[1] + 0.1 + (lane(k, 7) - exit[1]) * 1.45 : 3.5;
+      goal[0] = mix(roost[0], thrown[0], e) + 0.25 * after;
+      goal[1] = mix(roost[1], thrown[1], e) + 0.14 * Math.sin(3 * after + k) * e;
+      goal[2] = (0.9 + 0.7 * Math.sin(1.9 * k)) * e;
+      goal[3] = k < 7 ? 0 : 1;
+      goal[4] = 1.1;
+      go('fan', goal, { long: 1.3 });
+      leaving[k] = smooth(home - 0.55, home - 0.15, after);
+      return smooth(0, 0.35, after);
+    }
+    if (!had) {
+      if (!b.seen) return 0;
+      // Its story has put it away: back into the glass with it, if anybody sees it.
+      const inside = Math.abs(b.p[0] - heart[0]) < 1.3 && b.p[1] < 1 && Math.abs(b.p[2]) < 0.9;
+      if (inside || b.p[1] > 6 || b.p[0] < -6 || u.grown.value[k] <= 0.01) airs.hide(k);
+      else {
+        eats[k] = -1;
+        go('glass', [...inGlass, b.white > 0.5 ? 1 : 0, 1], { long: lasting(b.p, inGlass, 2.8, 1.2), bow: [0, 0.3, 0.4], last: [-2, 0, 0] });
+      }
+      return 0;
+    }
+    if (play.rests(k, play.age)) {
+      const [x, y] = play.perch(k),
+        way = Math.sign(x - b.p[0]) || 1;
+      goal[0] = x;
+      goal[1] = y + 0.2;
+      goal[2] = 0;
+      goal[3] = 0;
+      goal[4] = now[4];
+      go('perch', goal, { seat: true, long: lasting(b.p, goal, 1.9, 1.5, 3), bow: [0, 0.35 + 0.2 * (place % 3), [-1.1, 0, 0.9][k % 3]], last: [0.35 * way, -0.35, 0] });
+      return 0;
+    }
+    // Back into the story: over the glass, if it goes on beyond it.
+    // All to one point out of the picture, each goes there on a way of its own.
+    const over = b.p[0] > 0.8 && now[0] < -0.8 && now[1] < 3,
+      off = b.p[0] > 0.8 && now[0] < -5 ? [0, 0.3 * (seat[k] - 4), [-1, 0.3, 1.6][seat[k] % 3]] : [0, 0, 0];
+    go('tale', now, { pace, long: over ? 2.4 : b.to === 'perch' ? 0.9 : lasting(b.p, now, 2.6, 1.7, 3.8), bow: over ? [0, 2.2, 1.4] : off });
+    return 0;
   };
+  // Where each is this moment, and what it is doing.
+  const places = Array.from({ length: cast }, () => new Float32Array(7)),
+    ways = Array.from({ length: cast }, () => [1, 0, 0]),
+    stroke = Float32Array.from(play.phase),
+    flapped = new Float32Array(cast),
+    looked = new Float32Array(cast),
+    along = new T.Vector3(),
+    // Where each was shown last, and how it really moves, pushes and all.
+    shown = Array.from({ length: cast }, () => [0, 0, 0, 0]),
+    moves = Array.from({ length: cast }, () => new T.Vector3()),
+    flights = new Float32Array(cast);
   w.updates.push((clock) => {
     const dt = clamp(clock - last, 0, 0.1),
       t = play.age;
     last = clock;
     foresee(dt);
-    recall += ((due < 5 ? smooth(5, 3, due) : 0) - recall) * -Math.expm1(-7 * dt);
-    if (tense === 0) seats();
+    if (!held) seated = false;
+    else if (!seated && after > 1.4 && (due < 4.4 || airs.birds.some((b) => b.seen && b.p[1] > 5))) seats();
     for (let k = 0; k < cast; k++) {
+      const now = places[k],
+        b = airs.birds[k];
       play.at(k, t, now);
       play.at(k, t + 0.04, then);
-      go.set(then[0] - now[0], then[1] - now[1], then[2] - now[2]);
-      const since = play.since(k, t);
-      u.through.value[k] =
-        k < 7 ? (since >= 0 && since < 1 ? -1 : 0) : t < split + 0.2 && !(paid && after <= 5) ? 1 : 0;
-      const pace = go.length() / 0.04,
-        flung = stage(k, now),
-        sits = now[5];
-      // Sitting birds look along their wire, this way or that. On the one thread
-      // they all watch the glass.
-      const side = tense > 0.5 ? -1 : k < 7 && play.look[k] ? -1 : 1;
-      const hop = k < 7 ? Math.max(0, Math.sin(Math.PI * clamp(play.hopped[k] / 0.34))) * sits : 0;
-      if (k < 7 && t > play.lift + 5.6)
-        go.lerp(new T.Vector3(-1, 0.05, 0.25), smooth(5.6, 7.2, t - play.lift));
-      if (k === 7 && t > split + 1) go.set(-1, 0.05, 0.25 - 0.2 * smooth(2.4, 5, t - play.merge));
-      if (flung > 0.5) go.set(thrown[0] - roost[0], 0.6 * (thrown[1] - roost[1]), 0.5);
-      // One that is only staged looks where it is going.
-      const moved = stood[k];
-      const staged = then[4] <= 0 || borne[k] || (paid && after > 1.5 && after <= 5);
-      if (dt > 0 && staged && Math.hypot(now[0] - moved[0], now[1] - moved[1]) > 0.4 * dt)
-        go.set(now[0] - moved[0], now[1] - moved[1], now[2] - moved[2]);
-      moved[0] = now[0];
-      moved[1] = now[1];
-      moved[2] = now[2];
-      if (go.lengthSq() < 1e-9) go.set(1, 0, 0);
+      for (let i = 0; i < 3; i++) drift[i] = then[4] > 0 && now[4] > 0 ? (then[i] - now[i]) / 0.04 : 0;
+      const lit = u.grown.value[k],
+        was = b.seen;
+      // The last of its light is still on its way in when its story is over.
+      if (k < 7 && now[4] === 0 && !held && t > play.lift && lit > 0 && was) now[4] = 1.25;
+      eats[k] = leaving[k] = 0;
+      const flung = (flights[k] = stage(k, now, drift, dt, u)),
+        since = play.since(k, t);
+      // Whoever is wanted on the thread or in the fan is all there. The white one
+      // comes out of their light, so not before they are light.
+      let mostly = 0;
+      if (k === 7 && t > play.lift) for (let i = 0; i < 7; i++) if (airs.birds[i].seen) mostly = Math.max(mostly, u.grown.value[i]);
+      const wanted = b.to !== 'tale' ? 1 : Math.min(play.grown(k, t), smooth(0.8, 0.3, mostly));
+      u.grown.value[k] = was ? lit + clamp(wanted - lit, -0.95 * dt, 0.8 * dt) : k === 7 && t > play.lift && t < play.end && b.to === 'tale' ? 0 : wanted;
+      u.through.value[k] = eats[k] || (b.to !== 'tale' && b.to !== 'thread' ? 0 : b.p[0] < 1.6 && b.p[0] > -1.6 && (k < 7 || b.to === 'thread') && b.p[1] < 1 ? -1 : k === 7 && t < split + 0.2 && b.q >= 1 ? 1 : 0);
+      go.fromArray(b.pace);
+      if (b.to === 'tale') {
+        // The wheel is over: they all look the way the white one will go.
+        const same = k === 7 ? +(t > split + 1) : t > play.lift ? play.abreast(t) : 0;
+        if (same > 0) {
+          if (go.lengthSq() > 1e-6) go.normalize();
+          go.lerp(along.set(-1, 0.05, 0.25 - 0.2 * smooth(2.4, 5, t - play.merge)), smooth(0.1, 0.75, same));
+        }
+        // What of it is light already is drawn in to where the white one will be.
+        const drawnIn = k < 7 && t > play.lift ? smooth(0.6, 0.1, u.grown.value[k]) : 0;
+        if (drawnIn > 0) {
+          play.together(t, then);
+          for (let i = 0; i < 3; i++) b.p[i] = mix(b.p[i], then[i], drawnIn);
+        }
+      } else if (b.seat) {
+        // It comes down with its breast to the air, and then sits level.
+        const s = Math.max(1e-3, Math.hypot(go.x, go.z));
+        go.set(go.x / s, clamp(go.y / s, -0.5, 0.6), go.z / s).lerp(along.set(b.side, 0.85, 0.2), 0.9 * Math.max(b.brake, b.near));
+      } else if (flung > 0 && go.lengthSq() < 0.05) go.set(0.8, 0.5, 0.3);
+      if (leaving[k] > 0 && now[4] > 0) go.normalize().lerp(along.set(now[0] - b.p[0], now[1] - b.p[1], now[2] - b.p[2]).normalize(), leaving[k]);
+      if (go.lengthSq() < 1e-6) go.set(1, 0, 0);
       go.normalize();
-      go.lerp(new T.Vector3(side * 0.8, 0.36 - 0.75 * strain, 0.36), smooth(0.5, 1, sits)).normalize();
-      const f = face[k],
-        ease = -Math.expm1(-dt * (sits > 0.5 || after < 1 ? 6 : 14));
-      const swing = f[0] * go.z - f[2] * go.x;
-      for (const [i, v] of [go.x, go.y, go.z].entries()) f[i] = mix(f[i], v, ease || (dt ? 0 : 1));
-      const n = Math.hypot(...f) || 1;
-      lean[k] += (clamp(1.6 * swing, -0.7, 0.7) * (1 - sits) - lean[k]) * -Math.expm1(-3 * dt);
+      // Sitting birds look along their wire, this way or that.
+      if (b.folded <= 0) looked[k] = play.look[k];
+      const side = b.side * (b.to === 'thread' || play.look[k] === looked[k] ? 1 : -1);
+      go.lerp(along.set(side * 0.8, 0.3 - 0.65 * strain, 0.36), smooth(0.1, 0.9, b.folded)).normalize();
+      go.toArray(ways[k]);
+      now.set(b.p);
+      now[3] = b.white;
+      now[4] = b.seen ? b.size : 0;
+      now[6] = b.down;
+      // Side by side they keep their places.
+      now[5] = Math.max(b.firm, b.to === 'tale' && k < 7 && t > play.lift ? play.abreast(t) * smooth(0, 1, b.q) : 0);
+    }
+    wings.part(places, u.grown.value, dt);
+    for (let k = 0; k < cast; k++) {
+      const now = places[k],
+        b = airs.birds[k],
+        sits = smooth(0, 1, b.folded),
+        flung = flights[k];
+      // Whatever it means to look at, it looks where it flies until it is slow.
+      const was = shown[k],
+        real = moves[k];
+      if (!was[3] || !b.seen) real.fromArray(b.pace);
+      else if (dt > 0) real.lerp(along.set(now[0] - was[0], now[1] - was[1], now[2] - was[2]).divideScalar(dt), -Math.expm1(-16 * dt));
+      for (let i = 0; i < 3; i++) was[i] = now[i];
+      was[3] = +b.seen;
+      const speed = real.length();
+      let astray = 0,
+        behind = 0;
+      if (speed > 1e-3) {
+        along.copy(real).divideScalar(speed);
+        behind = smooth(0.5, 1.1, speed) * smooth(0.2, -0.3, go.fromArray(wings.birds[k].face).dot(along));
+        go.fromArray(ways[k]);
+        astray = smooth(0.5, 1.1, speed) * (1 - sits) * smooth(0.6, 0.1, go.dot(along));
+        go.lerp(along, astray).toArray(ways[k]);
+      }
+      const { face, back, off } = wings.steer(k, ways[k], dt, {
+        rate: Math.max(b.near > 0.5 || astray > 0.5 ? 6 : k === 7 ? 2.5 : 4.5, k < 7 ? 7 * behind : 0),
+        sits,
+        seen: b.seen,
+      });
+      if (b.seen) wings.carry(k, 1.6 * dt * off * (1 - b.firm));
+      const hop = k < 7 && b.to === 'perch' ? Math.max(0, Math.sin(Math.PI * clamp(play.hopped[k] / 0.42))) * smooth(0.9, 1, sits) : 0;
       // Wings in to pass the faces of the glass.
-      const tuck = now[1] < 1.3 ? smooth(1.9, 0.9, now[0]) * smooth(-2.4, -1.2, now[0]) : 0;
+      const tuck = now[1] < 1.3 ? smooth(1.9, 0.9, now[0]) * smooth(-2.4, -1.2, now[0]) * smooth(1.7, 1.1, now[2]) : 0;
       glassware.pass(k, now, 0.98 * now[4], clock);
-      const wire_ = k < 7 ? pluck(k, clock) * sits * 0.6 : 0;
-      u.spot.value[k].set(now[0], now[1] + 0.17 * hop + wire_, now[2], 0.98 * now[4]);
-      // Seen from the side a level wing is only a line, so it shows us its back.
-      const tip = k === 7 ? 0.42 * Math.sign(f[0]) : -0.42 * smooth(5.6, 7.6, t - play.lift);
-      u.ahead.value[k].set(f[0] / n, f[1] / n, f[2] / n, lean[k] + tip);
+      const wire_ = b.to === 'perch' ? pluck(k, clock) * sits * 0.6 : 0;
+      u.beam.value[k] = Math.max(sits, 0.6 * b.brake * b.near) * (b.to === 'thread' ? mix(0.5, 1, tense) : u.light.value.y * 0.36);
+      u.spot.value[k].set(now[0], now[1] + 0.13 * hop + wire_, now[2], 0.98 * now[4]);
+      u.ahead.value[k].set(...face, Math.max(0.25 * smooth(0.5, 0.9, hop) , b.feet) );
+      // It looks about, now here, now there.
+      const about = Math.sin(0.83 * clock + play.phase[k]) + Math.sin(0.47 * clock + 2.3 * play.phase[k]);
+      u.above.value[k].set(...back, sits * (1 - strain) * 0.62 * clamp(1.7 * about, -1, 1));
       // Now and then, going level or down, it sets its wings and glides.
-      const glide = smooth(0.6, 0.9, Math.sin(0.9 * t + play.phase[k])) * smooth(0.4, -0.2, go.y);
-      const near = k === 7 || t > play.lift + 5.6;
-      // All in step when they are one.
-      const step = near ? play.flap[7] * 0.82 : play.flap[k] + play.phase[k];
+      const glide = smooth(0.35, 0.8, Math.sin(0.8 * t + play.phase[k])) * smooth(0.45, -0.1, face[1]) * (1 - b.brake);
       // Sitting, they lift their wings more and more, ready to be loosed.
-      const ready = strain * (1 - flung);
-      const shake = still ? 0 : 0.3 * ready * Math.sin(38 * clock + 2 * k);
+      const ready = strain * (1 - flung) * sits * +(b.to === 'thread' || b.to === 'fan');
+      const shake = still ? 0 : 0.16 * ready * Math.sin(27 * clock + 2 * k);
+      // Braking it beats faster; the first beat of the flight begins with the wings up.
+      stroke[k] += (play.flap[k] - flapped[k]) * (k === 7 ? 0.82 : 1) * (1 + 0.5 * b.brake);
+      flapped[k] = play.flap[k];
+      if (sits >= 0.99) stroke[k] = -0.3;
+      const paces = Math.hypot(...b.pace);
       u.beatOf.value[k].set(
-        ready > 0 ? shake - 0.3 : step,
-        mix(mix(clamp(0.6 + 0.14 * pace, 0, 1) * (1 - glide), 1, hop), 1, ready),
-        Math.max(sits * (1 - 0.75 * hop) * (1 - 0.75 * ready), 0.85 * tuck),
+        stroke[k] + shake,
+        mix(mix(Math.max(clamp(0.6 + 0.14 * paces, 0, 1) * (1 - glide), b.brake), 1, hop), 1, ready),
+        Math.max(sits * (1 - 0.05 * hop) * (1 - 0.75 * ready), 0.62 * tuck),
         now[3],
       );
     }
     let at = 0;
     const away = t - play.lift,
-      drawn = smooth(0.5, 2, away) * (1 - smooth(6.6, 8, away));
+      drawn = smooth(0.5, 2, away) * (1 - smooth(7.4, 9.2, away));
     if (drawn > 0) {
       for (let k = 0; k < 7; k++)
         for (let i = 0; i < TRAIL; i++) {
           play.at(k, Math.max(play.lift, t - 0.035 * i), then);
-          trail.image.data.set([then[0], then[1], then[2], 1 - i / (TRAIL - 1)], 4 * at++);
+          const { off } = wings.birds[k],
+            near = 1 - play.abreast(t),
+            // Abreast they stand still in the picture, and their light streams back.
+            on = 0.035 * i;
+          trail.image.data.set(
+            [then[0] + near * off[0] + 2.4 * on * play.abreast(t), then[1] + near * off[1], then[2] + near * off[2], 1 - i / (TRAIL - 1)],
+            4 * at++,
+          );
         }
       trail.needsUpdate = true;
     }
-    u.trailOn.value = drawn * (1 - smooth(0, 0.35, tense)) * (1 - burst);
+    // Not until all are back in the wheel, and then by and by.
+    const trailing = drawn * (1 - smooth(0, 0.35, tense)) * (1 - Math.max(...flights)) * Math.min(...airs.birds.slice(0, 7).map((b) => (b.to === 'tale' ? smooth(0.7, 1, b.q) : 0)));
+    u.trailOn.value = Math.min(trailing, u.trailOn.value + 0.7 * dt);
     const dark = play.many ? smooth(split + 15, split + 18, t) : smooth(play.lift + 1, play.lift + 3.5, t);
     u.light.value.set(
       smooth(-0.6, 1.4, t) * (1 - dark),
@@ -344,7 +471,10 @@ export function prism(models, seed) {
       spent = play.round;
     const [one, two] = flocks;
     u.flocks.value.set(one.age, one.loosed, two.age, two.loosed);
-    drove.geometry.instanceCount = two.age < 0 ? FLOCK : 2 * FLOCK;
+    for (const mesh of drove) {
+      mesh.geometry.instanceCount = two.age < 0 ? FLOCK : 2 * FLOCK;
+      mesh.visible = one.age >= 0 || two.age >= 0;
+    }
     // It flares where they leave it.
     if (flocks.some((f) => f.loosed && f.age > 0.05 && f.age < 1.5)) glassware.flare(exit, 0.05);
     // On the clock the shaders read: w.time is the music's, and runs apart from it.
@@ -354,8 +484,8 @@ export function prism(models, seed) {
   });
   // A wire that a note has struck.
   const pluck = (k, clock) =>
-    0.045 * Math.exp(-3.2 * play.hopped[k]) * Math.sin(38 * play.hopped[k]) +
-    0.01 * Math.sin(1.3 * clock + k);
+    0.016 * Math.exp(-3.2 * play.hopped[k]) * Math.sin(38 * play.hopped[k]) +
+    0.004 * Math.sin(1.3 * clock + k);
   u.struck = uniform(play.hopped);
   function look(t) {
     const v = w.movement.pose,
@@ -560,7 +690,7 @@ function glass(w) {
       if(surge.x>0.)c+=vec3(1.,.97,.9)*surge.x*(1.+.9*pull.x)*(.55*exp(-2.4*length(inner.xy))+.5*cut);
       // It fills with white where the ray goes in, and glows when a bird does.
       float in_=length((inner.xy-vec2(-.75,.26))*vec2(1.,1.)),out_=length(inner.xy-vec2(.75,.3));
-      float pass=bell(1.6*(light.z*.19-.15))*step(.01,light.z);
+      float pass=bell(1.6*(light.z*.19-.15))*smoothstep(0.,2.6,light.z);
       c+=vec3(1.,.97,.9)*light.x*(.3*exp(-3.6*in_)+.55*pass*exp(-1.6*in_));
       float x=sat(.5-(inner.y-.3)*2.2);
       c+=seventh(int(min(6.,x*7.)))*light.y*min(1.,light.z)*.2*exp(-3.4*out_);
@@ -601,13 +731,13 @@ function rays(w) {
       else y-=.045*(k-3.)*(1.-f);
       // The note that struck it still runs in it.
       float age=struck[n];
-      y+=light.w*f*(.045*exp(-3.2*age)*sin(38.*age)*(.6+.4*sin(X*1.7+k))+.01*sin(1.3*clock+k));
+      y+=light.w*f*(.016*exp(-3.2*age)*sin(38.*age)+.004*sin(1.3*clock+k));
       q=vec2(X,y);on=vec2(1.,f<1.?.1*(2.3-.5*k):0.);
-      c=seventh(n)*(.6+1.5*spectrum[voice(n)]*spectrum[voice(n)]);
+      c=seventh(n)*(.6+1.5*spectrum[voice(n)]*spectrum[voice(n)])*(1.+.7*exp(-3.2*age));
       float past=max(0.,X-${exit[0].toFixed(2)}),ends=1.;
       if(surge.y>0.){
         float g=surge.y*(1.+surge.w),open_=sat(past/4.);
-        // A wide fan, a bow of rainbows, or seven rippling streamers.
+        // A wide fan, a bow of rainbows, or seven beams that sweep like lamps.
         if(surge.z<.5)q.y+=(q.y-(${exit[1].toFixed(2)}))*.75*g;
         else if(surge.z<1.5){
           float R=4.4-.34*k;
@@ -615,19 +745,19 @@ function rays(w) {
           // Each bow fades out where it comes down.
           ends=mix(1.,smoothstep(3.3,2.7,past*1.3/R),sat(4.*g));
         }else{
-          q.y+=(q.y-(${exit[1].toFixed(2)}))*.3*g+g*.42*open_*sin(X*1.6-clock*7.+k*.45);
-          on.y+=g*.6*open_*cos(X*1.6-clock*7.+k*.45);
+          q.y+=(q.y-(${exit[1].toFixed(2)}))*.45*g+g*.11*past*sin(1.1*clock+k*.5);
         }
         wide+=.09*g;
         c*=1.+.7*surge.y;
       }
       if(surge.x>0.){
-        float taut=surge.x*in_,mid=${exit[1].toFixed(2)}+.07*past+(.02+.015*pull.x)*pull.y*surge.x*(1.-pause.y)*sin(X*7.+47.*clock)
-          -.7*pull.x*sin(3.14159*sat((X-.8)/6.8));
+        float taut=surge.x*in_,mid=${exit[1].toFixed(2)}+.07*past-${SAG}*pull.x*sin(3.14159*sat((X-.8)/6.8));
         q.y=mix(q.y,mid,taut);
         on=mix(on,vec2(1.,.07),taut);
         // Seven laid on one another are white enough.
-        c=mix(c,vec3(.3,.29,.27),surge.x);
+        c=mix(c,vec3(.3,.29,.27)*(1.+.5*pull.x),surge.x);
+        // What gathers runs home along it to the glass.
+        c*=1.+.5*pull.x*pull.y*bell(3.*(fract(X*.22+.9*clock)-.5));
       }
       c=mix(vec3(.9)*(1.-.7*surge.x),c,smoothstep(.1,.7,in_))*max(light.y,charged);
       alpha=max(smoothstep(0.,1.,light.z-(X-(${gate[0].toFixed(2)}))),smoothstep(0.,.3,charged))*mix(.35,1.,in_)*ends;
@@ -682,85 +812,149 @@ function ribbons(w) {
   );
 }
 
-const lamp = light + plumage;
-const show = /* glsl */ `
-  // Past the middle of the glass, what went in is light now.
-  if(eats*(at.x-.1)>0.)discard;
-  vec3 c=bird(at);
-  if(tint.a<.5)c*=tint.a*exp(1.1*(at.y-floor_));
-  gl_FragColor=vec4(c,1.);
-`;
+const lamp = `${light}${plumage}${edges}`;
+// A raven is five thousand points: only those that are there and in the picture are
+// worked out. Which they are, in their order, is told to the shader.
+const across_ = new T.Vector2();
+function pixel(w, renderer, camera) {
+  const high = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(across_).y;
+  w.uniforms.dot_.value = 2 / (camera.projectionMatrix.elements[5] * high);
+}
+function inView(w, mesh, name, n) {
+  const list = w.uniforms[name].value,
+    { spot, grown } = w.uniforms,
+    turned = new T.Matrix4(),
+    frame = new T.Frustum(),
+    round = new T.Sphere();
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    pixel(w, renderer, camera);
+    frame.setFromProjectionMatrix(turned.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      const k = cast - 1 - (i % cast),
+        s = spot.value[k];
+      if (s.w < 0.002 || grown.value[k] <= 0) continue;
+      round.center.set(s.x, i < cast ? s.y : 2 * FLOOR - s.y, s.z);
+      round.radius = 1.5 * s.w;
+      if (frame.intersectsSphere(round)) list[count++] = i;
+    }
+    mesh.geometry.instanceCount = count;
+  };
+}
 function birds(w) {
-  batch(
-    w,
-    dove(),
-    2 * cast,
-    /* glsl */ `
-    int k=idx%${cast};
-    vec4 s=spot[k],a=ahead[k],b=beatOf[k];
-    vec3 n;
-    p=limb(k,b.x,b.y,b.z,n);
-    eyeOn=part<.5?length(position.xy-vec2(.425,.078))+.2*step(abs(position.z),.02):1.;
-    pose(p,n,a.xyz,a.w);
-    p=s.xyz+p*s.w;
-    tint=vec4(mix(k<7?seventh(k)*1.05+.035:vec3(1.),vec3(.8,.8,.79),k<7?b.w:1.),1.);
-    if(idx>=${cast}){p.y=2.*floor_-p.y;tint.a=.22;}
-    if(s.w<.002)p=vec3(0.,0.,99.);
+  w.uniforms.shown = uniform(new Array(2 * cast).fill(0));
+  w.uniforms.rimmed = uniform(new Array(cast).fill(0));
+  const shape = raven(),
+    body = (list) => /* glsl */ `
+    // The white one first: what fades is laid over it, and must not cut it out.
+    int one=${list}[gl_InstanceID],k=${cast - 1}-one%${cast};
+    vec4 s=spot[k],b=beatOf[k];
+    vec3 n,wide=vec3(0.);
+    bool here=s.w>=.002&&grown[k]>0.;
+    if(here){
+      p=limb(k,b.x,b.y,b.z,ahead[k].w,grown[k],above[k].w,n,wide);
+      vec3 none=vec3(0.);
+      pose(p,n,ahead[k].xyz,above[k].xyz);
+      pose(wide,none,ahead[k].xyz,above[k].xyz);
+      p=stout(s.xyz+p*s.w,n,wide,s.w);
+    }
+    tint=vec4(float(min(k,6)),k<7?b.w:1.,1.,0.);
+    loud=k<7?spectrum[voice(k)]:0.;
+    if(one>=${cast}){p.y=2.*floor_-p.y;tint.z=.22;}
+    there=grown[k];
+    under=beam[k];from_=s.y-.22*s.w;
+    if(!here)p=vec3(0.,0.,99.);
     eats=through[k];
     face=n;feather=plume;piece=part;
   `,
-    {
-      order: -2,
-      code: `${light}varying float eats;uniform float through[${cast}];uniform vec4 spot[${cast}],ahead[${cast}],beatOf[${cast}];${flight}`,
-      fragmentCode: `varying float eats;${lamp}`,
-      fragment: show,
-    },
-  );
+    code = `uniform int shown[${2 * cast}],rimmed[${cast}];${light}varying float eats,loud,there,under,from_;uniform float through[${cast}],grown[${cast}],beam[${cast}];uniform vec4 spot[${cast}],ahead[${cast}],above[${cast}],beatOf[${cast}];${flight}`,
+    fragmentCode = `varying float eats,loud,there,under,from_;${lamp}`,
+    fragment = /* glsl */ `
+      // Past the middle of the glass, what went in is light now.
+      if(eats*(at.x-.1)>0.)discard;
+      vec3 wire_=under>.01?mix(seventh(int(tint.x+.5)),vec3(1.,.97,.9),tint.y)*under*(.85*exp(-5.*max(0.,at.y-from_))):vec3(0.);
+      closed=sat(3.*under)*(1.-tint.y);
+      vec3 c=bird(at,loud,there,wire_);
+      if(tint.z<.5)c*=tint.z*exp(1.1*(at.y-floor_));
+      float covers=covered(at,there);
+    `;
+  const solid = batch(w, shape, 2 * cast, body('shown'), {
+    order: -2,
+    code,
+    fragmentCode,
+    fragment: whole.early + fragment + whole.fragment,
+  });
+  // Nobody sees the edges of what is in the table.
+  const rims = batch(w, shape, cast, body('rimmed'), {
+    order: 1,
+    code,
+    fragmentCode,
+    fragment: fringe.early + fragment + fringe.fragment,
+    material: fringe.material,
+  });
+  inView(w, solid, 'shown', 2 * cast);
+  inView(w, rims, 'rimmed', cast);
 }
 
 function flock(w) {
-  return batch(
-    w,
-    mote(),
-    2 * FLOCK,
-    /* glsl */ `
+  const shape = mote(),
+    body = /* glsl */ `
     vec4 own=A,more=C;
     int two=idx/${FLOCK};
     float one=mod(id,${FLOCK}.),flockAge=two>0?flocks.z:flocks.x,loosed=two>0?flocks.w:flocks.y;
     int k=(idx-two*${FLOCK})%7;
-    float K=float(k),dice=fract(one*.618034),d2=fract(one*.754878),d3=fract(one*.569840);
-    float born=7.*(one/${FLOCK}.)+.5*dice;
+    float K=float(k),dice=chance(one),d2=chance(one+.31),d3=chance(one+.67);
+    // Four abreast in each of seven streams, which are ragged and run into each other.
+    int file=(idx-two*${FLOCK})/7%4;
+    float born=7.*(one/${FLOCK}.)+.75*dice;
+    float K_=K+(1.7*(d3-.5)+.45*sin(1.3*born+2.1*K))*smoothstep(9.4,12.,2.7*(flockAge-born));
     float s=2.7*(flockAge-born);
     // Poured out, the first are already inside the glass; the rest come in along the ray.
     bool poured=loosed>.5&&born<3.6;
-    if(loosed>.5)s=poured?8.1+2.7*(flockAge-.4*born):2.7*(flockAge-born+3.6);
-    vec3 a=way(K,s),b=way(K,s+.12);
+    if(loosed>.5)s=poured?8.1+2.7*(flockAge-.7*born):2.7*(flockAge-born+3.6);
+    vec3 a=way(K_,s),b=way(K_,s+.12);
     if(poured&&s<9.){
       float u=(s-8.1)/.9;
       a=vec3(mix(vec2(${heart[0].toFixed(2)},${heart[1].toFixed(2)}),vec2(${exit[0].toFixed(2)},${exit[1].toFixed(2)}),u),0.);
       b=a+vec3(.12,.02,0.);
     }
+    // The prism is long, and they pass it side by side; only their heights draw together.
     float open=smoothstep(.0,3.,abs(s-9.3));
-    vec3 off=vec3((dice-.5)*.4,(d2-.5)*.24+.06*own.y,(d3-.5)*1.5+.2*own.x);
-    off.y+=.05*sin(2.*clock+one);
-    vec3 center=a+off*(.15+.85*open);
-    vec3 n;
-    p=limb(k,6.2831853*.45*wingbeatHz(doveBeats,k)*(.9+.2*d3)*clock+one*2.4,1.,0.,n);
-    eyeOn=1.;
-    pose(p,n,normalize(b-a+vec3(1e-4,.05*sin(3.*clock+one)*.12,.0)),.2*own.z);
+    vec3 off=vec3((dice-.5)*.12,(d2-.5)*.42+.05*own.y+.09*(float(file%2)-.5),(float(file)-1.5)*.56+(d3-.5)*.8*open+.05*own.x);
+    off.y=mix(.05*(3.-K)+.07*(float(file%2)-.5),off.y,open)+.03*sin(1.1*clock+one);
+    off.z*=mix(.72,1.,open);
+    vec3 center=a+off;
+    vec3 n=vec3(0.,1.,0.),wide=vec3(0.);
     // Eight past the top of its bow it is far outside the picture.
-    float end_=17.+(1.25+1.5708-.87)*bow_(K);
-    float size=(.36+.12*d2)*smoothstep(-.2,.6,s)*mix(.45,1.,open);
-    p=center+p*size;
-    if(flockAge<0.||size<.002||s>end_+1.||(poured&&s<8.1))p=vec3(0.,0.,99.);
+    float end_=17.+(1.25+1.5708-.87)*bow_(K_);
+    float size=mix(.27,.5,d2*d2)*smoothstep(-.2,.6,s)*mix(.55,1.,open);
+    // Those that are not there, or not in the picture, are not worked out.
+    vec4 on_=projectionMatrix*modelViewMatrix*vec4(center,1.);
+    vec2 past_=abs(on_.xy)-1.1*size*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+    if(flockAge<0.||size<.002||s>end_+1.||(poured&&s<8.1)||max(past_.x,past_.y)>on_.w){p=vec3(0.,0.,99.);thin=1.;reach=0.;}
+    else{
+      // The beat runs down the flock as a wave; most of it glides.
+      float hz=.075*wingbeatHz(doveBeats,k);
+      p=limb(k,6.2831853*(hz*clock-.55*born+.1*dice),mix(.04,.5,smoothstep(.1,.9,sin(1.7*born-.5*clock+.35*K+1.5*dice))),0.,0.,1.,0.,n,wide);
+      vec3 on=normalize(b-a+vec3(1e-4,0.,0.)),none=vec3(0.);
+      // They lean into the bow. A back that is only up would flip where they climb
+      // straight up, all of them in a moment.
+      vec3 back=vec3(-.55,.75,.5)+.22*vec3(d3-.5,0.,sin(.5*clock+6.28*dice));
+      p*=vec3(mix(.92,1.1,d3),1.,mix(.88,1.12,dice));
+      back=normalize(back-on*dot(back,on));
+      pose(p,n,on,back);
+      pose(wide,none,on,back);
+      p=stout(center+p*size,n,wide,size);
+    }
     float white=max(smoothstep(9.9,9.2,s),smoothstep(end_-6.,end_-3.,s));
-    float loud=spectrum[voice(k)];
-    tint=vec4(mix(seventh(k)*(.8+.6*loud)+.03,vec3(.95),white),1.);
-    face=n;feather=plume;piece=part<.5?0.:.7;
+    // Its color is its place in the bow, and not one of seven.
+    tint=vec4(clamp(K_,0.,6.),white,1.,own.z);
+    loud=spectrum[voice(k)];
+    face=n;feather=plume;piece=part;
   `,
-    {
-      order: -1,
-      code: `${light}${flight}
+    code = `${light}varying float loud;${flight}
+      // In no order: numbers spread evenly would set them in rows.
+      float chance(float x){return fract(sin(12.9898*x+4.1)*43758.5453);}
       float bow_(float k){return ${bow(0).toFixed(2)}-.43*k;}
       // The same way as in prism-play.js, with the ray before it.
       vec3 way(float k,float s){
@@ -773,22 +967,48 @@ function flock(w) {
         if(s<first){
           float u=s/first;
           vec2 p=sq(1.-u)*vec2(${exit[0].toFixed(2)},${exit[1].toFixed(2)})+2.*u*(1.-u)*vec2(1.02*R,-.95)+u*u*vec2(R*.645,floor_+R*.764);
-          return vec3(p,-.6*u);
+          return vec3(p,-1.6*u);
         }
         float q=.87+(s-first)/R;
-        if(q<1.5708)return vec3(R*cos(q),floor_+R*sin(q),-.6);
+        if(q<1.5708)return vec3(R*cos(q),floor_+R*sin(q),-1.6);
         // From the top of the bow on and up, out of the top left of the picture.
         float d=min(12.,(q-1.5708)*R),top=floor_+R;
-        return vec3(-d,top+(7.-top)/49.*d*d,-.6);
+        return vec3(-d,top+(7.-top)/49.*d*d,-1.6);
       }`,
-      fragmentCode: lamp,
-      fragment: /* glsl */ `
+    fragmentCode = `varying float loud;const float there=1.;${lamp}`,
+      // The same plumage, as much of it as can be seen from there.
+    fragment = /* glsl */ `
       vec3 n=normalize(face),v=normalize(cameraPosition-at);
       if(dot(n,v)<0.)n=-n;
-      float lam=sat(dot(n,normalize(vec3(-.35,.85,.5)))*.62+.38);
-      float quill=piece>.5?mix(.62,1.,smoothstep(-.4,.4,feather.x)):.95;
-      gl_FragColor=vec4(tint.rgb*quill*(.28+.75*lam),1.);
-    `,
-    },
-  );
+      const vec3 key=vec3(-.336,.816,.48);
+      float ndv=dot(n,v),lam=sat(dot(n,key)*.62+.38),shine=pow(sat(dot(n,normalize(key+v))),7.),graze=pow(1.-ndv,2.6);
+      float wing_=step(.5,piece),t=feather.y,burn=wing_*max(smoothstep(.5,1.2,reach),.4*smoothstep(.6,.85,t));
+      // The quills of a spread wing, for as long as there is room for them.
+      float quills=reach*24.,fine=wing_*smoothstep(.5,.15,fwidth(quills));
+      float shade=mix(1.,mix(.35,1.1,abs(fract(quills)*2.-1.)),fine*.8);
+      // Dark at the shoulder, with the coverts lying in rows over the quills, and light
+      // coming through the quills.
+      shade*=wing_>0.?mix(.2,1.02,smoothstep(.12,.75,reach))*mix(.5,1.,smoothstep(0.,.35,fract(t*3.+.1))):.4;
+      // The smaller it is on the screen, the evener.
+      shade=mix(shade,.72,smoothstep(.03,.1,fwidth(reach)+fwidth(feather.x)*.02));
+      vec3 hue=band(tint.x+.5*(ndv-.6)+.25*tint.w)*(1.+.7*smoothstep(4.,5.,tint.x));
+      vec3 dark=vec3(0.),pale=vec3(0.);
+      if(tint.y<.999)dark=vec3(.0085,.009,.0125)*(.35+lam)+hue*shade*(.006+.2*shine*shine+.01*lam+.3*graze*graze+.34*burn*burn*burn*(.3+.7*lam))*(.85+.4*loud);
+      if(tint.y>.001){
+        shade=mix(.55,1.,shade);
+        pale=vec3(.62,.61,.64)*shade*(.12+.75*lam)+(band(6.*sat(reach*.8))*.5+.1)*(.3*burn+.3*graze);
+      }
+      vec3 c=mix(dark,pale,tint.y);
+      float covers=covered(at,there);
+    `;
+  return [
+    batch(w, shape, 2 * FLOCK, body, { order: -1, code, fragmentCode, fragment: whole.early + fragment + whole.fragment }),
+    batch(w, shape, 2 * FLOCK, body, {
+      order: 0,
+      code,
+      fragmentCode,
+      fragment: fringe.early + fragment + fringe.fragment,
+      material: fringe.material,
+    }),
+  ];
 }

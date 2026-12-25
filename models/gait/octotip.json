@@ -1,0 +1,408 @@
+{
+ "name": "octotip",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "count": 128,
+ "z_dim": 12,
+ "hidden": 32,
+ "critic_hidden": 128,
+ "condition_dim": 3,
+ "out_dim": 5,
+ "pack": 4,
+ "power": 0.2,
+ "blend": 0.16,
+ "patterns_kept": 0.99591,
+ "steps": 3000,
+ "batch": 64,
+ "selected": 3000,
+ "block": [
+  5,
+  1,
+  2
+ ],
+ "torch": "2.15.0+cpu",
+ "numpy": "2.5.5",
+ "history": [
+  [
+   100,
+   0.52621
+  ],
+  [
+   200,
+   0.47122
+  ],
+  [
+   300,
+   0.43049
+  ],
+  [
+   400,
+   0.38246
+  ],
+  [
+   500,
+   0.24641
+  ],
+  [
+   600,
+   0.22732
+  ],
+  [
+   700,
+   0.20278
+  ],
+  [
+   800,
+   0.20455
+  ],
+  [
+   900,
+   0.19049
+  ],
+  [
+   1000,
+   0.19713
+  ],
+  [
+   1100,
+   0.18147
+  ],
+  [
+   1200,
+   0.18237
+  ],
+  [
+   1300,
+   0.17726
+  ],
+  [
+   1400,
+   0.17136
+  ],
+  [
+   1500,
+   0.16779
+  ],
+  [
+   1600,
+   0.16979
+  ],
+  [
+   1700,
+   0.17095
+  ],
+  [
+   1800,
+   0.17818
+  ],
+  [
+   1900,
+   0.15982
+  ],
+  [
+   2000,
+   0.1784
+  ],
+  [
+   2100,
+   0.17233
+  ],
+  [
+   2200,
+   0.15618
+  ],
+  [
+   2300,
+   0.16483
+  ],
+  [
+   2400,
+   0.1583
+  ],
+  [
+   2500,
+   0.16255
+  ],
+  [
+   2600,
+   0.16642
+  ],
+  [
+   2700,
+   0.16342
+  ],
+  [
+   2800,
+   0.16183
+  ],
+  [
+   2900,
+   0.17095
+  ],
+  [
+   3000,
+   0.1531
+  ]
+ ],
+ "channels": [
+  "+0.00 bend",
+  "+0.25 bend"
+ ],
+ "cues": [
+  "cos of the phase",
+  "sin of the phase",
+  "front: 1 the first pair of arms, 0 the last"
+ ],
+ "phase": {
+  "lets go": 0,
+  "touches down": 0.35
+ },
+ "examples": 208,
+ "sources": [
+  {
+   "name": "Muusoctopus robustus crawling data from Davidson Seamount, 2022-08-26 (MBARI, Bioinspiration Lab): points tracked along the arms of three crawling octopuses",
+   "url": "https://doi.org/10.5281/zenodo.10795493",
+   "licence": "CC BY 4.0",
+   "changes": "Points put into the order of the authors' notes, the camera's movement taken out by the tracked stones, smoothed, turned so that the animal goes one way, scaled by the arm's length to its foot, cut into pieces of a step (training/gait/octopus/clips.py)."
+  }
+ ],
+ "holdout": {
+  "O14 left out": {
+   "network": {
+    "score": 1.338,
+    "error of the mean": 1.404,
+    "variety": 0.7873
+   },
+   "gaussian": {
+    "score": 1.3259,
+    "error of the mean": 1.6559,
+    "variety": 4.1705
+   },
+   "equation": {
+    "score": 1.284,
+    "error of the mean": 1.284,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.4102,
+    "error of the mean": 0.3667,
+    "variety": 6.1793
+   }
+  },
+  "clips 0 of O15 left out": {
+   "network": {
+    "score": 1.7535,
+    "error of the mean": 1.8198,
+    "variety": 0.14
+   },
+   "gaussian": {
+    "score": 2.1272,
+    "error of the mean": 2.4263,
+    "variety": 0.5734
+   },
+   "equation": {
+    "score": 2.2811,
+    "error of the mean": 2.2811,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 1.6484,
+    "error of the mean": 1.8976,
+    "variety": 0.6735
+   }
+  },
+  "clips 1 of O15 left out": {
+   "network": {
+    "score": 1.1611,
+    "error of the mean": 1.2125,
+    "variety": 0.1335
+   },
+   "gaussian": {
+    "score": 0.8605,
+    "error of the mean": 1.1465,
+    "variety": 0.9926
+   },
+   "equation": {
+    "score": 1.1529,
+    "error of the mean": 1.1529,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.8821,
+    "error of the mean": 1.0368,
+    "variety": 0.4638
+   }
+  },
+  "clips 2 of O15 left out": {
+   "network": {
+    "score": 1.1913,
+    "error of the mean": 1.2826,
+    "variety": 0.1564
+   },
+   "gaussian": {
+    "score": 0.843,
+    "error of the mean": 1.1208,
+    "variety": 0.6784
+   },
+   "equation": {
+    "score": 1.0939,
+    "error of the mean": 1.0939,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 1.0074,
+    "error of the mean": 1.3782,
+    "variety": 0.9996
+   }
+  },
+  "tenths 0 and 5 left out": {
+   "network": {
+    "score": 0.4961,
+    "error of the mean": 0.5824,
+    "variety": 0.1788
+   },
+   "gaussian": {
+    "score": 0.5962,
+    "error of the mean": 0.8238,
+    "variety": 0.7123
+   },
+   "equation": {
+    "score": 0.8153,
+    "error of the mean": 0.8153,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.5514,
+    "error of the mean": 0.8119,
+    "variety": 1.0286
+   }
+  },
+  "tenths 1 and 6 left out": {
+   "network": {
+    "score": 0.5886,
+    "error of the mean": 0.6472,
+    "variety": 0.0896
+   },
+   "gaussian": {
+    "score": 0.6979,
+    "error of the mean": 0.9541,
+    "variety": 0.64
+   },
+   "equation": {
+    "score": 0.7708,
+    "error of the mean": 0.7708,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.6429,
+    "error of the mean": 1.0289,
+    "variety": 0.8691
+   }
+  },
+  "tenths 2 and 7 left out": {
+   "network": {
+    "score": 0.7032,
+    "error of the mean": 0.7734,
+    "variety": 0.1285
+   },
+   "gaussian": {
+    "score": 0.6585,
+    "error of the mean": 0.8706,
+    "variety": 0.6342
+   },
+   "equation": {
+    "score": 0.754,
+    "error of the mean": 0.754,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.6319,
+    "error of the mean": 0.9972,
+    "variety": 0.8805
+   }
+  },
+  "mean": {
+   "network": 1.361,
+   "gaussian": 1.2892,
+   "equation": 1.453,
+   "replay": 0.987
+  },
+  "fit to all": {
+   "score": 0.15733801086816046,
+   "error of the mean": 0.22372541244537517,
+   "variety": 0.18986459076404572
+  }
+ },
+ "stations": [
+  0.0,
+  0.25
+ ],
+ "step of phase": 0.02,
+ "recorded": [
+  "11111000000000000000000000000001111111111110000001",
+  "11111111111111110000000000000000111111111111111111",
+  "11111000000000000000001111111111111111111111111111",
+  "11000000000000000000000000000000000000000111111111"
+ ],
+ "seen": [
+  [
+   [
+    -1.679,
+    0.513
+   ],
+   [
+    -1.464,
+    0.622
+   ]
+  ],
+  [
+   [
+    -1.591,
+    0.047
+   ],
+   [
+    -0.652,
+    0.099
+   ]
+  ],
+  [
+   [
+    0.216,
+    2.094
+   ],
+   [
+    0.797,
+    1.395
+   ]
+  ],
+  [
+   [
+    -0.169,
+    0.704
+   ],
+   [
+    -0.234,
+    1.025
+   ]
+  ]
+ ],
+ "reference": {
+  "row": 3,
+  "cue": [
+   -0.6845471262931824,
+   -0.728968620300293,
+   1.0
+  ],
+  "codes": [
+   -0.44280633330345154,
+   0.22206741571426392,
+   -0.024856403470039368,
+   -0.01005325373262167,
+   0.028608454391360283
+  ]
+ },
+ "sha256": "48d697f66832472a53235af564b92c66f2cb72fb00dacaa7e0635b99f9b135ab"
+}

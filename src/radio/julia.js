@@ -8,7 +8,7 @@ import { omens } from './dream.js';
 import { onGlass } from './subject.js';
 import { uniform } from '../world.js';
 import { clamp, mix, smooth, TAU } from '../random.js';
-import { apply, cols, compose, perch, pose, seats, shrink } from './seahorse.js';
+import { apply, clearance, cols, compose, perch, pose, seats, shrink } from './seahorse.js';
 import { herd, measures } from './seahorse-mesh.js';
 
 // Rows of the pose texture: the few that have a part of their own, then two
@@ -17,17 +17,20 @@ const soloists = 4,
   choir = 14,
   rows = soloists + 2 * choir;
 const fall = 6;
+// Only those on the open side of the coil are visited, clear of the turn outside it.
+const first = 2,
+  beyond = 9;
 
 const waters = [
   // back, breast and gilding of one generation, then of the next, then the sea
-  [0xb8481c, 0xf5a95c, 0xffe3a0, 0x12706f, 0x6fd0b4, 0xe8fff0, 0x031420, 0x0c4a5c, 0x58c3cf],
-  [0xa8324a, 0xf08a78, 0xffdf9e, 0x2b4f9c, 0x7fb0ee, 0xf0f6ff, 0x050d24, 0x173a78, 0x6aa8e8],
-  [0xb06a12, 0xf2bd5e, 0xfff2c4, 0x5a3a96, 0xb48ce8, 0xfff0ff, 0x0c0a26, 0x3a2b74, 0x9c8ae6],
-  [0x9c3c6e, 0xf08fae, 0xffe9c0, 0x11705a, 0x84d6a4, 0xf6ffdc, 0x03161a, 0x0b4d4a, 0x63cfae],
+  [0x6e2410, 0xd9955a, 0xffd9a0, 0x0c3f44, 0x5fae9c, 0xd8fff0, 0x01070c, 0x06303c, 0x3fa0b0],
+  [0x641626, 0xd8806c, 0xffcf9a, 0x182c66, 0x6f9cdc, 0xe0ecff, 0x02050f, 0x0d2554, 0x4f8ccc],
+  [0x6a3810, 0xd8a050, 0xffe4b0, 0x321a62, 0x9f7cd4, 0xf2e2ff, 0x04030f, 0x201650, 0x7a68cc],
+  [0x5e1c40, 0xd67a98, 0xffdfb4, 0x0a4234, 0x6cb890, 0xecffd0, 0x010a0b, 0x073430, 0x46a48a],
 ];
 
 export const julia = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'julia', { bloom: 0.11, exposure: 0.98 });
+  const w = studio(models, seed, 'julia', { bloom: 0.1, exposure: 1.02 });
   const v = w.design,
     { rng } = w,
     u = w.uniforms;
@@ -40,12 +43,18 @@ export const julia = gradual(function* (models, seed) {
   const omen = omens(w, { rest: 40, first: 18, rise: 1.5, hold: 9.5, fall: 3 });
   const vivid = (hex) => new T.Color(hex);
 
-  const data = new Float32Array(cols * (rows + 2) * 4);
+  const data = new Float32Array(cols * (rows + 3) * 4);
   measures(data, rows);
   yield;
-  const texture = new T.DataTexture(data, cols, rows + 2, T.RGBAFormat, T.FloatType);
+  const texture = new T.DataTexture(data, cols, rows + 3, T.RGBAFormat, T.FloatType);
   const focus = uniform(new T.Vector4(0, 0, 1, 0));
   const own = { coat: uniform(inks.slice(0, 6).map(vivid)), sea: uniform(inks.slice(6).map(vivid)), focus };
+  // Which way the little ones have to lean, for each seat that is visited.
+  const aside = [];
+  for (let k = first - 1; k <= beyond; k++) {
+    aside[k] = Array.from({ length: choir }, (_, c) => clearance(k, c));
+    yield;
+  }
   const levels = herd(w, rows, texture, own, [24, 56, 240, 900]);
   yield;
   water(w);
@@ -56,8 +65,11 @@ export const julia = gradual(function* (models, seed) {
     speed = new Float32Array(rows),
     goal = new Float32Array(rows),
     nudge = new Float32Array(rows),
-    lag = Float32Array.from({ length: rows }, () => rng());
-  // A choir unrolls one after another round the coil. front counts them.
+    lag = Float32Array.from({ length: rows }, () => rng()),
+    lean = new Float32Array(rows),
+    bias = new Float32Array(rows);
+  // A choir unrolls one after another round the coil, the smallest first. front
+  // counts them. So no head swings through one that is still rolled up beside it.
   const front = [0, 0];
 
   const child = (row, k) => perch(data, row * cols * 4, k);
@@ -75,6 +87,8 @@ export const julia = gradual(function* (models, seed) {
       open[slot] = open[from];
       speed[slot] = 0;
       lag[slot] = lag[from];
+      lean[slot] = lean[from];
+      bias[slot] = 0;
       data.copyWithin(slot * cols * 4, from * cols * 4, (from + 1) * cols * 4);
       data.copyWithin(
         ((rows + 1) * cols + slot) * 4,
@@ -84,6 +98,11 @@ export const julia = gradual(function* (models, seed) {
     }
     goal[slot] = 1;
     line.push({ generation, k, row: slot, place: null });
+    // Their snouts point past the back of the giant below, or well across it, and
+    // do not end on its edge.
+    if (k)
+      for (let c = 0; c < choir; c++)
+        bias[row(generation + 1, c)] = aside[k][c] || aside[k - 1][c] || aside[k + 1][c];
     return line.at(-1);
   };
   const settle = (one) => {
@@ -159,7 +178,7 @@ export const julia = gradual(function* (models, seed) {
   const choose = (one) => {
     let best = 6,
       most = -9;
-    for (let k = 2; k < 10; k++) {
+    for (let k = first; k < beyond; k++) {
       const [x, y] = [child(one.row, k).mx, child(one.row, k).my];
       const upright = -x / Math.hypot(x, y);
       const score = upright - 0.05 * k + 0.9 * rng();
@@ -177,7 +196,8 @@ export const julia = gradual(function* (models, seed) {
   }
   open.fill(1, 0, soloists);
   goal.fill(1);
-  let from = { one: line[2], view: 'coil', tilt: 0.5 },
+  const steep = 0.5;
+  let from = { one: line[2], view: 'coil', tilt: steep },
     to = from,
     going = 1,
     lasts = 1,
@@ -191,7 +211,7 @@ export const julia = gradual(function* (models, seed) {
     borne = 0, // how long since the first of the brood
     last = 1e9, // and when the pouch closed
     since = 2;
-  const lean = () => 0.16 * (rng() - 0.5);
+  const slant = () => 0.16 * (rng() - 0.5);
   const shut = (generation) => {
     front[generation & 1] = 0;
   };
@@ -201,7 +221,7 @@ export const julia = gradual(function* (models, seed) {
 
   const go = (one, view, seconds) => {
     from = to;
-    to = { one, view, tilt: lean() };
+    to = { one, view, tilt: slant() };
     going = 0;
     lasts = seconds * (still ? 1.7 : 1);
     held = 0;
@@ -220,8 +240,8 @@ export const julia = gradual(function* (models, seed) {
       line.length = i + 1;
       const one = descend(choose(here));
       settle(one);
-      open[one.row] = Math.min(open[one.row], 0.96);
-      goal[one.row] = 0;
+      // It only bows: rolled up it would lie in the way of the snout beside it.
+      goal[one.row] = 0.8;
       go(one, 'coil', 6.5);
       shut(one.generation + 1);
     }
@@ -245,9 +265,12 @@ export const julia = gradual(function* (models, seed) {
     for (let g = 0; g < 2; g++) {
       const mine = ((to.one.generation + 1) & 1) === g;
       if (mine && to.view === 'coil' && going < 0.62) continue;
-      front[g] += dt * (mine ? 0.55 + 0.9 * drive : 8);
+      // His neighbours roll up while he bears, and leave the water to the young.
+      if (!mine && birth && borne - last < 2.5)
+        front[g] = Math.max(0, Math.min(front[g], choir + 1) - 9 * dt);
+      else front[g] += dt * (mine ? 0.55 + 0.9 * drive : 8);
       if (mine && beat) front[g] += 0.7;
-      for (let k = 0; k < choir; k++) goal[soloists + g * choir + k] = front[g] > k + 0.6 ? 1 : 0;
+      for (let k = 0; k < choir; k++) goal[soloists + g * choir + k] = front[g] > choir - 0.4 - k ? 1 : 0;
     }
     for (let r = 0; r < rows; r++) {
       const k = r < soloists ? 0 : (r - soloists) % choir;
@@ -259,15 +282,16 @@ export const julia = gradual(function* (models, seed) {
       nudge[r] = nudge[r] * Math.exp(-3.1 * dt) + wave * 0.17 + (beat && r < soloists ? 0.05 : 0);
       const pull = goal[r] > 0.5 ? 13 : 7;
       speed[r] += dt * (pull * (goal[r] * (1 - nudge[r]) - open[r]) - 4.6 * speed[r]);
+      lean[r] += (bias[r] - lean[r]) * -Math.expm1(-1.5 * dt);
       open[r] = clamp(open[r] + dt * speed[r], 0, 1.03);
     }
     if (birth) borne += dt;
     // Those already out swim until the last is past the edge of the picture.
-    if (birth === 2 && 0.52 * (still ? 0.8 : 1) * (borne - last) > Math.log(60)) birth = 0;
+    if (birth === 2 && pace * (borne - last) > 3.4) birth = 0;
     if (rare || birth === 1) {
       if (!birth && to.view !== 'birth') {
         go(to.one, 'birth', 2.4);
-        front[0] = front[1] = 99;
+        front[(to.one.generation + 1) & 1] = 99;
         birth = 1;
         bearer = to.one;
         borne = age;
@@ -296,7 +320,7 @@ export const julia = gradual(function* (models, seed) {
       pose(data, r * cols * 4, {
         open: clamp(open[r], 0, 1.03),
         sway:
-          live * ((solo ? 0.07 : 0.13) * Math.sin(1.1 * t + a) + 0.06 * now[4 + (r % 8)] + 0.5 * nudge[r]),
+          live * ((solo ? 0.07 : 0.13) * Math.sin(1.1 * t + a) + 0.06 * now[4 + (r % 8)] + 0.5 * nudge[r]) + lean[r],
         grip: live * 0.1 * Math.sin(0.7 * t + 2 * a),
       });
       const o = smooth(0, 1, open[r]);
@@ -311,19 +335,25 @@ export const julia = gradual(function* (models, seed) {
   const H = 6 * Math.tan((41 * TAU) / 720);
   let wide = 16 / 9,
     tall = 1080;
-  const visit = (place, generation, r, name, depth, except, glow, belly, z) => {
+  // far: 0 for the family in front, up to 1 for those deep in the water, that
+  // come out of the murk and go back into it.
+  const visit = (place, generation, r, name, depth, except, glow, belly, z, far = 0) => {
     const scale = Math.hypot(place.mx, place.my);
     const px = scale * tall * 0.5;
-    if (px < 5 || depth > 6) return;
+    if (px < 9 || depth > 6) return;
     const [cx, cy] = apply(place, 0, 0.45);
     if (Math.abs(cx) > wide + 0.95 * scale || Math.abs(cy) > 1 + 0.95 * scale) return;
     const angle = Math.atan2(place.my, place.mx);
-    const size = scale * smooth(4.5, 11, px);
-    const level = levels[px > 1300 ? 0 : px > 210 ? 1 : px > 46 ? 2 : 3];
+    const size = scale * smooth(9, 24, px);
+    const level = levels[px > 1300 ? (far ? 1 : 0) : px > (far ? 420 : 210) ? 1 : px > 46 ? 2 : 3];
+    // What stands further back is drawn as much larger as the lens makes it
+    // smaller. So all keep the places they have on the flat fractal, where no two
+    // of them touch.
+    const lens = (H * (6 - z)) / 6;
     level.add(
-      H * place.tx,
-      H * place.ty,
-      H * size,
+      lens * place.tx,
+      lens * place.ty,
+      lens * size,
       place.flip > 0 ? angle : angle + TAU / 2,
       r,
       place.flip,
@@ -333,14 +363,15 @@ export const julia = gradual(function* (models, seed) {
       belly,
       (name * 0.61803) % 1,
       Math.max(
-        0.45 * smooth(70, 8, px),
-        0.92 * smooth(700, 2200, px) * (1 - glow),
-        0.62 * smooth(150, 480, px) * (1 - glow),
+        far && 2 - (far > 0.99 ? 1.24 : 1.24 * far),
+        0.62 * smooth(80, 12, px),
+        0.84 * smooth(700, 2200, px) * (1 - glow),
+        0.72 * smooth(150, 480, px) * (1 - glow),
       ),
     );
     if (px < 26) return;
     for (let k = 0; k < seats.length; k++) {
-      if (k === except) continue;
+      if (k === except || (far && k < except)) continue;
       visit(
         compose(place, child(r, k)),
         generation + 1,
@@ -351,43 +382,92 @@ export const julia = gradual(function* (models, seed) {
         0,
         0,
         z,
+        far,
       );
     }
   };
 
-  // The father bears them. They come out of his pouch in two long files, and
-  // swim out along the very spiral that he sits on.
-  const files = 420,
-    twist = TAU / Math.log(1 / shrink);
+  // The father bears them. They leave his pouch in two files, rise behind him and
+  // swim out along the very spiral that he sits on. It lies aslant in the water:
+  // its far side runs low and small over the backs of those who hold on, its near
+  // side comes up over his head, and past us.
+  const files = 270,
+    rate = 0.043,
+    pace = 0.5 * (still ? 0.8 : 1),
+    twist = TAU / Math.log(1 / shrink),
+    aslant = 1.15,
+    near = 1.15;
   const brood = (one, eye) => {
-    const age = borne;
-    const at = compose(eye, one.place);
-    const i = (one.row * cols + 42) * 4;
-    const [px, py] = apply(at, data[i] - 0.05, data[i + 1]);
+    const at = compose(eye, one.place),
+      grown = Math.hypot(at.mx, at.my);
+    const point = (bone, back) => {
+      const i = (one.row * cols + bone) * 4;
+      return apply(at, data[i] - back, data[i + 1]);
+    };
+    const [px, py] = point(42, 0.05),
+      [mx, my] = point(22, 0);
+    const whirl = (r, a) => {
+      const y = r * Math.sin(a),
+        k = near / Math.max(0.08, near - y * Math.sin(aslant));
+      return [mx + 1.15 * grown * r * Math.cos(a) * k, my + grown * (0.21 + y * Math.cos(aslant) * k), k];
+    };
     for (let j = 0; j < files; j++) {
-      const t = age - 1.1 - 0.031 * j;
-      if (t <= 0 || 1.1 + 0.031 * j > last) break;
-      const r = 0.05 * Math.exp(0.52 * t * (still ? 0.8 : 1));
+      const t = borne - 1.1 - rate * j;
+      if (t <= 0 || 1.1 + rate * j > last) break;
+      const r = 0.17 * Math.exp(pace * t),
+        out = smooth(0, 1.3, t);
       if (r > 3) continue;
-      const out = smooth(0.05, 0.5, r),
-        a = at.flip * twist * Math.log(r) + (j & 1) * Math.PI + 0.12 * t;
-      const c = Math.cos(a),
-        s = Math.sin(a),
-        size = 0.215 * r ** 0.92 * smooth(0, 0.7, t);
+      const a = at.flip * twist * pace * t + (j & 1) * Math.PI + 0.12 * t;
+      const [x, y, k] = whirl(r, a),
+        [x2, y2] = whirl(1.04 * r, a);
+      const size = grown * (0.042 + 0.138 * r) * Math.min(k, 2.6) * mix(0.8, 1, smooth(0.4, 0.9, k)) * smooth(0, 0.35, t);
+      if (y - size > 1.1 || Math.abs(x) - size > wide + 0.1) continue;
+      // Behind him, his neighbours and the giant.
+      const z = -1.35 * H * smooth(0, 0.7, t),
+        lens = (H * (6 - z)) / 6;
       levels[size > 0.4 ? 1 : size > 0.09 ? 2 : 3].add(
-        H * (px * (1 - out) + 1.12 * r * c),
-        H * (py * (1 - 0.7 * out) + 0.92 * r * s),
-        H * size,
-        a - TAU / 4 + 0.18 * Math.sin(2.1 * t + j),
-        soloists + ((j * 5) % (2 * choir)),
+        lens * mix(px, x, out),
+        lens * mix(py, y, out),
+        lens * size,
+        Math.atan2(y2 - y, x2 - x) - TAU / 4 + 0.16 * Math.sin(2.1 * t + j),
+        soloists + ((one.generation + 1) & 1) * choir + ((j * 5) % choir),
         at.flip,
-        H * (0.3 + 0.25 * r),
+        z,
         one.generation + 1 + (j & 1),
         0.7,
         0,
         (j * 0.61803) % 1,
-        0,
+        mix(0.1, 0.66, smooth(1.1, 0.5, k)),
       );
+    }
+  };
+
+  // Another family, deep in the water on the side that he looks to. It shows when
+  // a coil fills the picture, and holds on to a giant of its own.
+  // Where the two giants have the heart of their coil, how large they are, which way
+  // up, and which of their little ones can be seen beside the one in front.
+  const kin = [
+    { x: -0.353, y: -0.373, size: 1.57, turn: 0.09, least: 4, z: -2.6, row: 1, first: true },
+    { x: -0.295, y: 0.2, size: 0.36, turn: 2.6, least: 0, z: -3.6, row: 0 },
+  ];
+  const distant = ({ one, tilt }) => {
+    const at = compose(eye, one.place),
+      far = smooth(2.9, 3.9, Math.hypot(at.mx, at.my) / fit);
+    if (far <= 0) return;
+    const [x, y] = coilOf(one);
+    for (const [i, f] of kin.entries()) {
+      // Later on, the ones next to him stand there.
+      if (!!f.first !== (tilt === steep)) continue;
+      const shown = f.first ? far * smooth(7.5, 5, held) : far;
+      if (shown <= 0) continue;
+      const r = row(one.generation + f.row, 0),
+        end = (r * cols + cols - 1) * 4;
+      const [mx, my] = [f.size * Math.cos(f.turn), f.size * Math.sin(f.turn)],
+        giant = { mx, my, tx: 0, ty: 0, flip: -1 };
+      const [hx, hy] = apply(giant, data[end], data[end + 1]);
+      giant.tx = x + f.x - hx;
+      giant.ty = y + f.y - hy;
+      visit(compose(at, giant), one.generation + f.row, r, 29 + i, 4, f.least - 0.5, 0, 0, f.z * H, shown);
     }
   };
 
@@ -430,7 +510,7 @@ export const julia = gradual(function* (models, seed) {
     let z = 0;
     for (const [i, one] of line.entries()) {
       const size = 0.5 * tall * Math.hypot(eye.mx, eye.my) * Math.hypot(one.place.mx, one.place.my);
-      if (i) z += (2.5 * H * smooth(90, 700, size) * size) / tall;
+      if (i) z += (0.75 * H * smooth(90, 700, size) * size) / tall;
       one.z = z;
     }
     const level = mix(from.one.z, to.one.z, ease);
@@ -449,6 +529,7 @@ export const julia = gradual(function* (models, seed) {
       );
     });
     if (birth) brood(bearer, eye);
+    for (const look of new Set([from, to])) if (look.view === 'coil') distant(look);
     for (const level of levels) level.send();
     // Let go of ancestors that are out of reach.
     if (line.length > soloists) {
@@ -494,16 +575,16 @@ function water(w) {
     vec3 sky(vec3 ray,vec2 xy){
       vec4 slow=first_(xy*1.3+.06*swift);
       float up=.5+.5*xy.y+.07*slow.x;
-      vec3 c=mix(sea[0]*.55,sea[1]*.62,smoothstep(-.15,1.05,up));
-      c+=sea[2]*.16*bell(length((xy-vec2(-.55,1.25))*vec2(.55,.8)))*(1.+.4*lightLevel.x);
+      vec3 c=mix(sea[0]*.4,sea[1]*.5,smoothstep(.05,1.15,up)*smoothstep(-.4,1.2,up));
       vec2 d=xy-vec2(-.7,2.1);
-      float a=atan(d.x,-d.y);
-      float rays=noise(vec2(a*9.+.13*swift,.6+.05*swift))*noise(vec2(a*23.-.09*swift,3.));
-      c+=sea[2]*.42*rays*smoothstep(-1.1,1.2,xy.y)*(.7+.5*lightLevel.y);
+      float a=atan(d.x,-d.y),deep=smoothstep(-1.,1.15,xy.y);
+      c+=sea[2]*.2*bell(length((xy-vec2(-.55,1.25))*vec2(.6,.95)))*(1.+.4*lightLevel.x);
+      float rays=noise(vec2(a*9.+.13*swift,.6+.05*swift))*noise(vec2(a*23.-.09*swift,3.))*(.6+.8*noise(vec2(a*61.+.07*swift,9.)));
+      c+=sea[2]*.62*rays*deep*deep*(.7+.5*lightLevel.y);
       // Far away in the blue there are more spirals.
       vec2 q=xy-focus.xy*.446;
       float r=max(.02,length(q)),arm=.5+.5*cos(2.*atan(q.y,q.x)+13.7*log(r)*.5+.12*swift);
-      c+=sea[1]*.16*arm*arm*smoothstep(.1,.5,r)*(.6+.4*slow.y);
+      c+=sea[1]*.3*arm*arm*smoothstep(.1,.5,r)*(.6+.4*slow.y);
       return c*(1.-.28*dot(xy*vec2(.5,.75),xy*vec2(.5,.75)))+.004*(hash21(floor(xy*1135.))-.5);
     }
   `.replace('first_(', 'fieldAt(neuralA,field1,16,'),

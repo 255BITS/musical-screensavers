@@ -9,7 +9,8 @@ import { turtleGLSL, turtleParts } from './pelagic-turtle.js';
 import { sunwrite } from './pelagic-words.js';
 import { grower } from './grown.js';
 import { stations, bodiesGLSL, RAY, WHALE, TURTLE } from './pelagic-bodies.js';
-import { before, backOf, findCrown } from './pelagic-front.js';
+import { before, backOf, findCrown, lowest, over } from './pelagic-front.js';
+import { strokes, strokeGLSL } from './pelagic-stroke.js';
 import { seaGLSL, hideCode, rayHide, whaleHide, turtleHide } from './pelagic-skin.js';
 
 // A manta ray flies over the sand of the sea floor. The sand opens an eye: it
@@ -19,12 +20,16 @@ import { seaGLSL, hideCode, rayHide, whaleHide, turtleHide } from './pelagic-ski
 const wider = 20; // how much larger the next animal is
 const size = [2.9, 4.5, 3.7];
 const clear = [1.35, 1.75, 1.25]; // water under the belly
-// The way across the back of the one below: from, to (x, z), and its height.
+// The way over the back of the one below, from (x, z) to (x, z): it ends beside
+// the head, in open water before the eye. How high it runs the shapes say
+// (pelagic-front.js). Then its height while all of them swim as a tower, and the
+// least height at its end.
 const ways = {
-  [RAY]: [0.05, 0.02, 0.1, 0.5, 0.15, 0.125],
-  [WHALE]: [0.02, 0.4, 0.13, 0.6, 0.16, 0.085],
-  [TURTLE]: [0.02, 0.3, 0.1, 0.9, 0.27, 0.122],
+  [RAY]: [0.05, 0.02, 0.13, 0.5, 0.15, 0.1],
+  [WHALE]: [0.02, 0.4, 0.245, 0.575, 0.16, 0.13],
+  [TURTLE]: [0.02, 0.3, 0.165, 0.89, 0.5, 0.16],
 };
+const spare = [0.12, 0.15, 0.32]; // of its own size, the least water under it
 // Where the eyes are.
 const eyes = [
   [0.225, 0.045, 0.43],
@@ -41,15 +46,22 @@ export const manta = gradual(function* (models, seed) {
   const hand = group.lead,
     u = w.uniforms;
   const vectors = (n) => Array.from({ length: n }, () => new T.Vector4());
+  const beats = strokes(w.gaits);
   Object.assign(u, {
     stations: uniform(stations.map((s) => new T.Vector4(...s))),
+    beats: uniform(beats.table),
     place: uniform(vectors(levels)),
     state: uniform(vectors(levels)),
     cast_: uniform(vectors(levels)),
     shoals: uniform(vectors(2)),
     grown: uniform(new Int32Array(2)),
+    thrive: uniform(new T.Vector2(1, 1)), // how far each of the two gardens is up
     swimmer: uniform(new T.Vector4()),
     swell: uniform(new T.Vector4()),
+    lull_: uniform(new T.Vector4()),
+    stir_: uniform(vectors(8)),
+    stirHigh_: uniform(new Float32Array(8)),
+    stirred_: uniform(new T.Vector2(-1, 1)),
     tone4: uniform(new T.Vector4(...w.design.slice(4, 8))),
     sunDir: uniform(new T.Vector3(0.34 * hand, 0.66, 0.62).normalize()),
     reachOfView: uniform(40),
@@ -65,6 +77,14 @@ export const manta = gradual(function* (models, seed) {
   });
   findCrown();
   yield;
+  // By the kind of the one below. Who swims over whom hangs on the design.
+  const course = [];
+  for (let j = 0; j < 3; j++) {
+    const kind = (((j * group.above) % 3) + 3) % 3,
+      ground = ((((j + 1) * group.above) % 3) + 3) % 3;
+    course[ground] = over(kind, ground, size[kind] / size[ground] / wider, ways[ground], spare[kind], beats);
+    yield;
+  }
   const near = new Float64Array(levels),
     stroke = new Float64Array(levels),
     move = new Float64Array(levels),
@@ -74,22 +94,47 @@ export const manta = gradual(function* (models, seed) {
   // The ladder of animals. Whole numbers of zoom: one of them fills the view.
   const kindOf = (j) => (((j * group.above) % 3) + 3) % 3;
   const hush = new Hush();
-  const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9, bare: 0, close: 0, eye: new T.Vector3(), kin: 0 };
+  // How far the sand has settled again on those the tower had shaken bare, by
+  // their place on the ladder: 0 bare, 1 all of it.
+  const dust = new Map();
+  // How long each has swum at the pace of a small one, now and a step before.
+  // The larger an animal the slower its stroke; as it shrinks it quickens, but
+  // never skips through its strokes.
+  const swum = new Map();
+  const play = { zoom: 0, last: 0, rest: 0, before: 0, pull: 0, beat: 9, prior: 9, bare: 0, close: 0, speed: 0, lull: 0, eye: new T.Vector3(), kin: 0 };
   const pace = still ? 0.6 : 1;
   w.simulations.push((dt, air) => {
+    play.speed = 0;
     hush.step(dt, w.foresight, u.omen.value.x > 0);
+    const calm = smooth(0, 0.35, (Math.abs(play.zoom - play.last) / dt) * 3 + hush.away);
+    play.lull += clamp(calm - play.lull, -0.4 * dt, 2.4 * dt);
     play.last = play.zoom;
     play.before = play.rest;
+    const ease = mix(Math.log(wider), Math.log(2.1), u.omen.value.x);
+    for (let j = Math.floor(play.zoom) - 2; j < play.zoom + 5; j++) {
+      const s = swum.get(j) ?? swum.set(j, [0, 0]).get(j);
+      s[0] = s[1];
+      s[1] += dt * Math.min(1, Math.exp((play.zoom - j) * ease));
+    }
+    swum.delete(Math.floor(play.zoom) - 4);
     play.prior = play.beat;
     play.beat = air.justBeat && play.beat > 0.42 ? 0 : play.beat + dt;
     if (play.beat === 0) play.prior = 0;
     const { x: tower, y: age } = u.omen.value;
+    if (tower > 0.96) for (let j = Math.floor(play.zoom) + 1; j < play.zoom + 5; j++) dust.set(j, 0);
+    for (const [j, s] of dust) {
+      // It stays off while the tower stands, and sinks as the view closes in.
+      const next = clamp(s + dt * (tower > 0 && age < 9 ? -0.7 : tower > 0.9 ? 0 : 0.15));
+      if (next >= 1 || j < play.zoom - 2) dust.delete(j);
+      else dust.set(j, next);
+    }
     if (play.pull > 0) {
       // The view comes to rest before the night, so that the light has ground to run over.
       const soon = (1 - play.pull) / Math.max(0.3, w.foresight.until - 3.5);
       play.pull = Math.min(1, play.pull + dt * Math.max(pace / (tower > 0.5 ? 2.8 : 5.6), Math.min(0.7, soon)));
       const x = play.pull;
       play.zoom = play.level + x * x * x * (x * (6 * x - 15) + 10);
+      play.speed = (play.zoom - play.last) / dt;
       if (x === 1) {
         play.pull = 0;
         play.rest = play.before = tower > 0 ? 7.5 : 0;
@@ -148,21 +193,28 @@ export const manta = gradual(function* (models, seed) {
     const first = here - 2;
     at[2].set(0, 0, 0, 0);
     const down = (j, out) => {
-      const [x0, z0, x1, z1, y0, y1] = ways[kindOf(j + 1)];
+      const [x0, z0, x1, z1, y0] = ways[kindOf(j + 1)],
+        path = course[kindOf(j + 1)];
       // The next one down has not begun its way yet: or it would leap back to
       // the beginning of it on the frame that it becomes the swimmer.
       const go = j < here || (j === here && f > 0) ? 1 : smooth(0, 7.4, j === here ? rest : 0);
       const big = scaleOf(j + 1);
       out.set(
         -hand * mix(mix(x0, x1, go), 0, tower) * big,
-        -mix(mix(y0, y1, go), y0, tower) * big -
-          (clear[kindOf(j)] * mix(1, 1.1, tower) * scaleOf(j)) / size[kindOf(j)],
-        -mix(mix(z0, z1, go), 0.02, tower) * big,
+        -mix(path(go) * big, y0 * big + (1.1 * clear[kindOf(j)] * scaleOf(j)) / size[kindOf(j)], tower),
+        -mix(mix(z0, z1, go), kindOf(j + 1) === TURTLE ? -0.2 : 0.02, tower) * big,
       );
       return out;
     };
-    for (let i = 2; i < levels - 1; i++) at[i + 1].copy(at[i]).add(down(first + i, focusStep));
-    for (let i = 1; i >= 0; i--) at[i].copy(at[i + 1]).sub(down(first + i, focusStep));
+    for (let i = 2; i < levels - 1; i++) {
+      at[i + 1].copy(at[i]).add(down(first + i, focusStep));
+    }
+    // The lowest of the tower comes up from below the picture as the next step
+    // begins, and the highest dwindles: neither is there or gone all at once.
+    at[levels - 1].y -= 1.7 * tower * (1 - smooth(0.1, 1, f)) * scaleOf(first + levels - 1);
+    for (let i = 1; i >= 0; i--) {
+      at[i].copy(at[i + 1]).sub(down(first + i, focusStep));
+    }
     // Look at the swimmer, and in the tower at those further down.
     const seen = f + 0.86 * tower ** 3,
       floor = Math.min(2, Math.floor(seen));
@@ -171,7 +223,10 @@ export const manta = gradual(function* (models, seed) {
     // While the eye opens it shares the picture with the swimmer.
     const kin = kindOf(here + 1),
       met = play.bare === here + 1 ? 1 : smooth(3.3, 6, rest);
-    const share = (f > 0 ? 1 - smooth(0.12, 0.6, f) : met) * (1 - tower) * 0.56;
+    // At night the lamps round the swimmer are what there is to see.
+    // For a title the view goes in to the brow, where there is room for it.
+    const titled = smooth(0, 1, play.close) * (1 - tower);
+    const share = (f > 0 ? 1 - smooth(0.12, 0.6, f) : met) * (1 - tower) * mix(0.52, 0.34, night) * (1 + 0.12 * titled);
     dir.set(hand * eyes[kin][0], eyes[kin][1], eyes[kin][2]).multiplyScalar(scaleOf(here + 1)).add(at[3]);
     const apart = dir.distanceTo(at[2]) * Math.exp(-f * step);
     focus.x = mix(focus.x, dir.x, share);
@@ -179,15 +234,18 @@ export const manta = gradual(function* (models, seed) {
     focus.z = mix(focus.z, dir.z, share);
     const lowered = 0.95 * (1 - tower) * (1 - share) * (1 - 0.6 * Math.sin(Math.PI * f));
     focus.y -= lowered;
+    // Room for the back of a swimmer that rides high over the eye.
+    focus.y += (kin === WHALE ? 1.5 : 0.4) * (share / 0.52) * (1 - titled);
     play.eye.copy(dir).sub(focus);
     play.kin = kin;
     for (let i = 0; i < levels; i++) {
       const j = first + i,
         kind = kindOf(j),
-        big = scaleOf(j);
+        big = scaleOf(j) * (i ? 1 : 1 - tower * smooth(0.2, 0.95, f));
       const slot = 2 * kind + (((Math.floor((j * group.above) / 3) % 2) + 2) % 2);
       const small = Math.min(1, size[kind] / big);
-      const own = time * (0.4 + 0.6 * small) * [1.9, 1.05, 1.5][kind] + 2.3 * j + 0.5 * w.movement.travel;
+      const [s0, s1] = swum.get(j) ?? still_;
+      const own = (0.4 * time + 0.6 * mix(s0, s1, fraction)) * [1.9, 1.05, 1.5][kind] + 2.3 * j + 0.5 * w.movement.travel;
       const p = at[i];
       u.place.value[slot].set(p.x - focus.x, p.y - focus.y, p.z - focus.z, big);
       const awake = j <= here ? 1 : j === here + 1 ? (f > 0 || play.bare === j ? 1 : smooth(5.5, 7, rest)) : 0;
@@ -195,10 +253,13 @@ export const manta = gradual(function* (models, seed) {
       // How far the sand is gone, from the eye outward: behind the horizon
       // before the view draws back.
       const wave = Math.max(0.022 * Math.expm1(1.32 * (rest - 3.6)), 0);
+      const settled = dust.get(j) ?? 1;
       const sand =
-        j <= here || play.bare === j || (tower > 0.96 && j > here)
+        j <= here || play.bare === j || settled <= 0
           ? 9
-          : j === here + 1
+          : settled < 1
+            ? settled - 1
+            : j === here + 1
             ? f > 0
               ? 9
               : Math.max(wave, tower > 0 ? 0.03 * Math.expm1(1.7 * omen.y) : 0)
@@ -210,27 +271,25 @@ export const manta = gradual(function* (models, seed) {
       u.state.value[slot].set(
         sand,
         // The one below shuts its eye for the night, and opens it on the stroke.
-        j === here + 1 ? mix(Math.max(awake, tower) * wink * (1 - smooth(0.15, 0.7, night)), 1, lit) : Math.max(awake, tower) * wink,
+        j === here + 1 ? mix(Math.max(awake, tower) * wink * (1 - 0.5 * smooth(0.15, 0.7, night)), 1, lit) : Math.max(awake, tower) * wink,
         own,
-        (move[i] = mix(small ** (kind === RAY ? 1.5 : 0.8) * (0.86 + 0.24 * u.mass.value[0]), 1, 0.6 * tower)),
+        (move[i] = mix(small ** (kind === RAY ? 1.5 : 0.8) * (0.86 + 0.24 * u.mass.value[0]), kind === TURTLE ? 0.6 : 1, (kind === TURTLE ? 1 : 0.6) * tower)),
       );
       const above = i ? at[i - 1] : null;
       if (i === 2) u.leaper.value = night > 0 ? slot : -1;
       if (above)
 {
-        // Its shadow falls away from the sun.
-        const { x, y, z } = u.sunDir.value,
-          drop = (0.75 * clear[kindOf(j - 1)] * scaleOf(j - 1)) / size[kindOf(j - 1)] / y;
-        u.cast_.value[slot].set(
-          (above.x - p.x - x * drop) / big,
-          0,
-          (above.z - p.z - z * drop) / big,
-          scaleOf(j - 1) / big,
-        );
+        // Who throws a shadow on it, from where.
+        u.cast_.value[slot].set((above.x - p.x) / big, (above.y - p.y) / big, (above.z - p.z) / big, scaleOf(j - 1) / big);
       }
       else u.cast_.value[slot].set(0, 0, 0, 0);
+      // The gardens of the ground (the title asks for it in the second place,
+      // pelagic-words.js) and of the one below it, which comes into view
+      // as the view draws back. On the swimmer they are too small to see. In the
+      // tower the lower one's grow while the view moves down.
+      if (j === here + 1 || j === here + 2) u.grown.value[here + 2 - j] = slot;
+      u.thrive.value.x = mix(1, smooth(0, 1, f), tower);
       if (j === here || j === here + 1) {
-        u.grown.value[j - here] = slot;
         u.shoals.value[j - here].set(
           p.x - focus.x,
           p.y - focus.y,
@@ -239,6 +298,8 @@ export const manta = gradual(function* (models, seed) {
         );
       }
     }
+    settle(here, f, tower, step);
+    stir(time, here, f, tower);
     u.swimmer.value.set(at[2].x - focus.x, at[2].y - focus.y, at[2].z - focus.z, f);
     const beat = play.prior > play.beat ? play.beat : mix(play.prior, play.beat, fraction);
     u.swell.value.set(zoom, Math.max(0.16 * tower, 0.86 * night), tower, beat);
@@ -255,7 +316,7 @@ export const manta = gradual(function* (models, seed) {
       0.1,
       tower,
     );
-    const far = mix(mix(10.6 + 0.5 * pose[6], clamp(6 + 1.05 * apart, 12.5, 17.5), share / 0.56), 22, tower);
+    const far = mix(mix(10.6 + 0.5 * pose[6], clamp(6 + 1.05 * apart, 12.5, mix(18.5, 12.8, titled)), Math.min(1, share / 0.52)), 22, tower);
     dir.set(hand * Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
     const back = (far + 6 * wide) * (1 - 0.27 * smooth(0, 1, play.close) * (1 - tower));
     w.view([back * dir.x, back * dir.y, back * dir.z], [0, 0, 0], 41, 1.45);
@@ -282,6 +343,9 @@ export const manta = gradual(function* (models, seed) {
           stroke[i + 1],
           move[i + 1],
           eye,
+          beats,
+          slotOf[i] % 2,
+          slotOf[i + 1] % 2,
         );
       }
       near[i] = Math.max(0.45, s * near[i + 1]);
@@ -298,11 +362,67 @@ export const manta = gradual(function* (models, seed) {
         (at[i].z - below.z) / big,
         stroke[i + 1],
         move[i + 1],
+        beats,
+        slotOf[i + 1] % 2,
       );
       u.fore_.value.setComponent(who, near[i]);
       u.fore_.value.setComponent(2 + who, under > -1 ? below.y - focus.y + under * big : -1e5);
     }
   });
+  // The light net lies on the ground and goes with it; while the view draws back
+  // it melts into its mean.
+  const lay = { here: null, x: 0, y: 0 };
+  function settle(here, f, tower, step) {
+    const g = u.place.value[slotOf[3]],
+      x = 1.15 * g.x + 0.41 * g.y,
+      y = 1.15 * g.z + 0.63 * g.y,
+      l = u.lull_.value;
+    if (lay.here === here && f === 0) {
+      const wrap = (v) => v - 2 * Math.PI * Math.round(v / 2 / Math.PI);
+      l.x = wrap(l.x + x - lay.x);
+      l.y = wrap(l.y + y - lay.y);
+    }
+    lay.here = f === 0 ? here : null;
+    lay.x = x;
+    lay.y = y;
+    l.z = Math.abs(play.speed) * step + hush.away;
+    l.w = 0.82 * play.lull * (1 - tower);
+  }
+  // Grains that a low wing lifts from the sand under it.
+  const puffs = Array.from({ length: 8 }, () => ({ at: -9, side: 0, power: 0, x: 0, y: 0, z: 0 }));
+  let whose = null,
+    latest = [-9, -9],
+    turnOf = 0;
+  function stir(time, here, f, tower) {
+    const i = 2,
+      big = scaleNow(3),
+      rel = scaleNow(2) / big,
+      a = at[2],
+      b = at[3];
+    if (whose !== here || time < latest[0] - 1) {
+      whose = here;
+      latest = [-9, -9];
+      for (const p of puffs) p.power = 0;
+    }
+    const sandy = u.state.value[slotOf[3]].x,
+      firm = (sandy <= 0 ? 1 + sandy : 1 - smooth(0.05, 0.3, sandy)) * (1 - tower) * (1 - smooth(0.1, 0.4, f));
+    for (let side = 0; side < 2 && firm > 0.01; side++) {
+      if (time - latest[side] < 0.22) continue;
+      const tip = lowest(kindOf(here), stroke[i], move[i], beats, slotOf[i] % 2, side ? -1 : 1),
+        x = (a.x - b.x) / big + rel * tip[0],
+        z = (a.z - b.z) / big + rel * tip[2],
+        under = backOf(kindOf(here + 1), x, z, stroke[3], move[3], beats, slotOf[3] % 2),
+        gap = ((a.y - b.y) / big + rel * tip[1] - under) / rel,
+        power = firm * (1 - smooth(0.65, 1.4, gap));
+      if (under < -1 || power < 0.03) continue;
+      latest[side] = time;
+      Object.assign(puffs[turnOf++ % 8], { at: time, power, x, z, y: under });
+    }
+    u.stirred_.value.set(slotOf[3], rel);
+    puffs.forEach((p, n) => (u.stirHigh_.value[n] = p.y));
+    puffs.forEach((p, n) => u.stir_.value[n].set(p.x, p.z, time - p.at, time - p.at < 2.4 ? p.power : 0));
+  }
+  const scaleNow = (i) => u.place.value[slotOf[i]].w;
   // It wraps the dispose above.
   grower(w, models.nets['growth-manta']);
   w.hero = () => {
@@ -318,6 +438,7 @@ const lamps = [new T.Vector3(0.1, 0.85, 1), new T.Vector3(1, 0.62, 0.08), new T.
 class Hush {
   constructor() {
     this.night = this.weight = this.power = this.spin = this.lit = this.wide = 0;
+    this.away = 0;
     this.age = 9;
     this.struck = 0;
     this.seen = false;
@@ -355,7 +476,10 @@ class Hush {
     want = tower
       ? 0
       : Math.max(want, 0.75 * f.pause[0], 0.75 * f.pause[1], this.power * (1 - smooth(2.2, 4.2, this.age)));
+    const was = this.night;
     this.night += clamp(want - this.night, -0.8 * dt, 1.1 * dt);
+    // How fast the view rises and draws back with it.
+    this.away = (Math.abs(this.night - was) / dt) * (this.next.grand ? 1.8 : 0.7) * 0.4;
     this.spin += 1.7 * dt * this.night * (1 - f.pause[1]);
     this.lit = this.age < 6 ? this.power * smooth(0, 1.4, this.age) * (1 - smooth(2.4, 4.8, this.age)) : 0;
   }
@@ -373,6 +497,7 @@ class Hush {
     this.wide = night * (shown.grand ? 1.8 : 0.7) * (this.calm ? 0.3 : 1);
   }
 }
+const still_ = [0, 0];
 const focusStep = new T.Vector4();
 // Only the depth changes: nearer along the line of sight, the same in the picture.
 const nearerGLSL = /* glsl */ `
@@ -398,6 +523,7 @@ function animals(w, turtle) {
     slot=${slot};
     limb=${limb};
     species=slot/2;
+    beatOne=slot%2;
     how=state[slot];
     vec4 seat=place[slot];
     big=seat.w;
@@ -414,7 +540,7 @@ function animals(w, turtle) {
       p=seat.xyz+p*big;
     }
   `;
-  const code = skinVaryings + bodiesGLSL + 'uniform float ahead[6];' + nearerGLSL;
+  const code = skinVaryings + strokeGLSL + bodiesGLSL + 'uniform float ahead[6];' + nearerGLSL;
   const hides = (fragment) => ({ code, fragmentCode: hideCode, fragment, order: 0, after: 'nearer(p,ahead[slot]);' });
   sheet(w, 2, 48, 200, skinned('rayBody', `${2 * RAY}+idx%2`), hides(rayHide));
   sheet(w, 8, 20, 40, skinned('rayLimb', `${2 * RAY}+idx%2`, 'idx/2'), hides(rayHide));
@@ -431,6 +557,7 @@ function animals(w, turtle) {
     slot=${2 * TURTLE}+idx%2;
     limb=${i ? 2 * i - 1 : 0}+idx/2;
     species=${TURTLE};
+    beatOne=slot%2;
     how=state[slot];
     vec4 seat=place[slot];
     big=seat.w;
@@ -460,6 +587,9 @@ function garden(w) {
     10,
     /* glsl */ `
     slot=grown[idx%2];
+    float up_=thrive[idx%2];
+    decode(idx-idx%2); // the same plant whichever half draws it
+    beatOne=slot%2;
     vec4 seat=place[slot];
     int kind=slot/2,n=idx/2;
     float a0=fract(float(n)*.75488+.03*A.x),b0=fract(float(n)*.56984+.03*C.y);
@@ -482,31 +612,34 @@ function garden(w) {
     if(sort<.4){
       // A tube: out, over the lip and down inside.
       h=k<.7?k/.7:1.-(k-.7)*1.6;
-      r=(.2+.11*h*h)*(k<.7?1.:.74)*(1.+.05*sin(6.*w0));
-      h*=1.1+1.5*luck;
+      // Old and crooked: knees and swellings, a torn lip, no two alike.
+      float old=sin(4.1*h+17.*luck)*.55+sin(9.3*h+31.*luck)*.3;
+      r=(.17+.13*h*h+.045*old)*(k<.7?1.:.7)*(1.+.13*sin(2.*w0+3.*h+9.*luck)+.07*sin(5.*w0-4.*h+20.*luck));
+      h*=(.5+1.1*luck*luck+.4*luck)*(1.+.13*h*sin(w0+9.*luck)+.07*h*sin(3.*w0+5.*luck));
     }else if(sort<.72){
-      h=cos(.5*pi*k)*.55;
-      r=.62*sin(.5*pi*k)*(1.+.05*sin(5.*w0+luck*9.));
+      // A crust that grew over itself.
+      h=cos(.5*pi*k)*(.3+.2*luck)*(1.+.22*sin(3.*w0+luck*30.)*k);
+      r=.72*sin(.5*pi*k)*(1.+.16*sin(3.*w0+luck*9.)+.09*sin(7.*w0+4.*k+luck*19.));
     }else{
       h=k<.62?.42*k/.62:.42-(k-.62)*.8;
       r=(k<.62?mix(.5,.24,k/.62):.24*(1.-.7*(k-.62)/.38))*(1.+.09*cos(9.*w0));
     }
     float grown_=(.006+.007*luck)*.8*(kind==${TURTLE}?1.15:1.);
     vec3 off=vec3(abs(q.x),q.yz)-vec3(.2,.05,kind==${RAY}?.44:.585);
-    grown_*=smoothstep(.045,.085,length(off));
+    grown_*=smoothstep(.045,.085,length(off))*up_*smoothstep(4.5,11.,seat.w)*smoothstep(420.,190.,seat.w);
     // Nothing may stand between us and the swimmer.
     vec3 stem=seat.xyz+seat.w*base,sight=cameraPosition-swimmer.xyz;
     float along=sat(dot(stem-swimmer.xyz,sight)/dot(sight,sight));
     if(seat.w>25.)grown_*=smoothstep(1.8,3.6,distance(stem,swimmer.xyz+along*sight));
-    float sway=.12*h*sin(1.1*clock+3.*luck+8.*q.z);
+    float sway=.12*h*sin(1.1*clock+3.*luck+8.*q.z)+(sort<.4?.2*h*h*sin(40.*luck):0.);
     vec3 way=side*cos(w0)+fore*sin(w0);
     p=base+grown_*(way*r+up*(h-.05)+side*sway);
     p=seat.xyz+seat.w*p;
     nrm=normalize(way*(sort<.72&&sort>=.4?sin(.5*pi*k)+.1:1.)+up*(sort<.4?.1:cos(.5*pi*k)))*(k>.72&&sort<.4?-1.:1.);
-    if(seat.w<3.||seat.w>400.)p=vec3(0.,0.,1e5);
+    if(seat.w<4.5||seat.w>420.)p=vec3(0.,0.,1e5);
     big=seat.w;
-    vec3 hueA=mix(vec3(.9,.16,.1),vec3(.95,.42,.08),step(.5,fract(clump*.27)));
-    vec3 hueB=mix(vec3(.3,.12,.34),vec3(.82,.3,.34),step(.5,fract(clump*.31)));
+    vec3 hueA=mix(vec3(.46,.07,.045),vec3(.5,.2,.05),step(.5,fract(clump*.27)));
+    vec3 hueB=mix(vec3(.17,.07,.2),vec3(.4,.13,.15),step(.5,fract(clump*.31)));
     paint=mix(hueA,hueB,step(.5,fract(clump*.73)));
     paint=sort>=.72?vec3(.66,.6,.5):paint*(.55+.5*luck);
     paint*=k>.72&&sort!=.5&&(sort<.4||sort>=.72)?.22:1.;
@@ -514,7 +647,7 @@ function garden(w) {
     alpha=.6*lightBand(n)+.4*glintHit.y;
   `,
     {
-      code: `uniform int grown[2];\nuniform vec4 swimmer;\nuniform float ahead[6];\n${skinVaryings}\n${bodiesGLSL}${nearerGLSL}`,
+      code: `uniform int grown[2];\nuniform vec2 thrive;\nuniform vec4 swimmer;\nuniform float ahead[6];\n${skinVaryings}\n${strokeGLSL}${bodiesGLSL}${nearerGLSL}`,
       after: 'nearer(p,ahead[slot]);',
       fragmentCode: hideCode,
       fragment: /* glsl */ `
@@ -527,8 +660,12 @@ function garden(w) {
       vec2 den=fract(sin(floor(pore)*mat2(12.7,31.1,26.9,18.3))*43.7);
       float hole=smoothstep(.1,.34,length(fract(pore)-.32-.36*den)+.25*den.x*den.y);
       float ribs=.62+.2*sin(60.*hide.x+2.*sin(9.*hide.y))+.26*hole;
-      vec3 skin=paint*mix(.8+.28*maze,ribs*mix(.45,1.1,smoothstep(0.,.5,hide.y)),tube);
-      skin=mix(skin,paint*.6+vec3(.34,.3,.26),tube*bell((hide.y-.7)*13.));
+      vec3 skin=paint*mix(.62+.5*maze,ribs*mix(.35,1.1,smoothstep(0.,.5,hide.y)),tube);
+      skin=mix(skin,paint*.6+vec3(.2,.175,.14),tube*bell((hide.y-.7)*13.));
+      // Silt lies on whatever faces up, and a green film round the foot.
+      float dirt=noise(vec2(hide.x*9.+hide.z*70.,hide.y*7.));
+      skin=mix(skin,vec3(.3,.235,.15),.7*smoothstep(.25,.9,n.y+.7*(dirt-.5)));
+      skin=mix(skin,vec3(.05,.07,.035),.6*smoothstep(.55,.0,hide.y+.5*(dirt-.5))*tube);
       gl_FragColor=vec4(inWater(skin,n,.25,paint*alpha*.35*smoothstep(.2,.7,hide.y)),1.);
     `,
     },
@@ -562,8 +699,9 @@ function company(w) {
     10,
     6,
     /* glsl */ `
-    vec4 a=A,b=B,c=C,d=D;
     int who=idx%2;
+    decode(idx-who);
+    vec4 a=A,b=B,c=C,d=D;
     vec4 seat=shoals[who];
     float n=float(idx/2);
     float flock=floor(3.*fract(n*.61803));
@@ -580,22 +718,26 @@ function company(w) {
     vec3 fore=normalize(vec3(-sin(dirn*t)*dirn,.22*cos(1.7*t+flock),cos(dirn*t)*dirn));
     vec3 side=normalize(cross(vec3(0.,1.,0.),fore)),top=cross(fore,side);
     float k=st.x,w0=st.y*tau;
-    float body=k<.8?pow(sin(pi*pow(k/.8,.7)),.8)*.17+.02:.02+.8*(k-.8);
+    // Slender, deepest behind the head, with a forked tail.
+    float body=k<.8?pow(sin(pi*pow(k/.8,.62)),.85)*.115+.012:.012+.62*(k-.8);
+    float fork=k<.8?0.:.75*(k-.8)*(1.-abs(sin(w0)));
     float thin=k<.8?.45:.05;
     float wag=.12*sin(9.*swift+n-5.*k)*k*k;
-    vec3 q=fore*(.5-k)+side*(body*thin*cos(w0)+wag)+top*body*sin(w0);
+    vec3 q=fore*(.5-k+fork)+side*(body*thin*cos(w0)+wag)+top*body*sin(w0);
     float len=.16*(.8+.4*fract(n*.33))*(1.-.45*swell.z)*(1.+.9*fish_.x+.4*fish_.y);
+    // Far off they would be lost over pale sand.
+    len*=1.+.5*fish_.x*smoothstep(13.,18.,distance(seat.xyz,cameraPosition));
     len*=smoothstep(3.,6.5,distance(seat.xyz+seat.w*at0,cameraPosition));
+    len*=smoothstep(12.,7.,seat.w)*smoothstep(.05,.09,seat.w);
     p=seat.xyz+seat.w*(at0+q*len);
-    if(seat.w<.03||seat.w>12.)p=vec3(0.,0.,1e5);
-    paint=mix(mix(dye[2],vec3(1.),.4),vec3(1.,.55,.14),step(1.5,flock)*.85)*(.35+.65*(.5+.5*sin(w0)));
-    paint*=.55+.45*step(.12,abs(fract(k*3.)-.5))+.6*lightBand(idx/2)*bell(6.*(k-.4));
-    // At night they are lamps.
-    paint=mix(paint,lamp_*(1.6+.6*step(1.5,flock)),sat(1.4*fish_.x));
+    if(seat.w<.05||seat.w>12.)p=vec3(0.,0.,1e5);
+    paint=mix(mix(dye[2],vec3(1.),.4),vec3(1.,.5,.16),step(1.5,flock)*.7);
     alpha=fish_.x;
+    turned=normalize(side*cos(w0)+top*sin(w0)+.15*fore);
+    lateral=vec3(k,w0,lightBand(idx/2));
   `,
     {
-      code: 'uniform vec4 shoals[2],swell,fish_,fore_,scarSea;uniform vec3 lamp_;' + nearerGLSL,
+      code: 'uniform vec4 shoals[2],swell,fish_,fore_,scarSea;uniform vec3 lamp_;varying vec3 turned,lateral;' + nearerGLSL,
       // A fish lower than the back would be lost in it: it is drawn over it.
       after: `{
         // They part round writing in the hide below.
@@ -606,15 +748,63 @@ function company(w) {
           float aside_=(d_.y<0.?-1.:1.)*sqrt(d_.y*d_.y+high_*high_)-d_.y;
           if(c_.w>0.)p+=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1])*aside_*near_*c_.w/projectionMatrix[1][1];
         }
-        int w_=idx%2;
+        int w_=who;
         float s=fore_[w_],low=fore_[2+w_];
         if(p.y<low&&cameraPosition.y>low)s=min(s,.98*(cameraPosition.y-low)/(cameraPosition.y-p.y));
         nearer(p,s);
       }`,
-      fragmentCode: seaGLSL,
+      fragmentCode: 'uniform vec3 lamp_;varying vec3 turned,lateral;' + seaGLSL,
+      // Lantern fish: a dark back, a side of tarnished silver, and in the night
+      // a row of lamps along the belly and one behind the eye.
       fragment: `
       vec3 v=at-cameraPosition;float far=length(v);
-      gl_FragColor=vec4(mix(sea(v/far),paint*(1.-.7*swell.y*(1.-sat(1.4*alpha))),exp(-pow(far/reachOfView,1.7))),1.);`,
+      vec3 n=normalize(turned);
+      float k=lateral.x,high=sin(lateral.y),night_=sat(1.4*alpha);
+      vec3 body=mix(mix(vec3(.13,.17,.18),paint*.3,.4),mix(vec3(.3),paint,.6)*.8,smoothstep(.75,.0,high));
+      body*=.35+.5*sat(n.y*.5+.5)+1.5*pow(sat(dot(n,normalize(sunDir-v/far))),9.);
+      body*=k<.8?.85+.15*sin(k*90.):.45;
+      float eye_=smoothstep(.055,.04,length(vec2(k-.1,(high-.3)*.09)));
+      body=mix(body,vec3(.004),eye_*step(abs(high),.8));
+      // Too small to tell one lamp from the next they run together.
+      float blend=smoothstep(.2,.6,fwidth(k)*11.);
+      float beads=mix(smoothstep(.36,.12,length(vec2(fract(k*11.)-.5,(high+.5)*1.1))),.3*smoothstep(.75,.2,abs(high+.5)),blend);
+      beads*=step(.12,k)*step(k,.82);
+      float cheek=smoothstep(.07,.03,length(vec2(k-.17,(high+.05)*.07)));
+      body*=1.-.8*night_;
+      body+=lamp_*night_*(4.6*beads+3.4*cheek+.07+.2*smoothstep(.85,1.,k)+.9*blend);
+      body+=paint*lateral.z*.5*beads*(1.-night_);
+      gl_FragColor=vec4(mix(sea(v/far),body*(1.-.7*swell.y*(1.-night_)),exp(-pow(far/reachOfView,1.7))),1.);`,
+    },
+  );
+  // The sand that a low wing lifts: silt in soft clouds, and single grains that
+  // fly further and fall back.
+  scatter(
+    w,
+    8 * 72,
+    /* glsl */ `
+    int n=idx/72;
+    vec4 s=stir_[n],seat=place[int(stirred_.x+.5)];
+    float unit=stirred_.y*seat.w,k=fract(id*.61803),way=id*2.39996,luck=fract(id*.7548);
+    bool grain_=idx%3==0;
+    float t=s.z;
+    if(s.w<=0.||t>2.3||stirred_.x<0.)p=vec3(0.,0.,1e5);
+    else{
+      float r=sqrt(k)*(.07+(grain_?.5:.36)*(1.-exp(-1.7*t)));
+      float up=grain_?max(0.,(.75*luck+.2)*t-.62*t*t):(.05+.3*luck)*(1.-exp(-1.9*t));
+      vec3 off=vec3(cos(way)*r,.015+up*(1.15-k),sin(way)*r-.22*(1.-exp(-1.4*t)));
+      off.xz+=.05*vec2(sin(3.*t+way),cos(2.6*t+way*1.7))*t;
+      p=seat.xyz+seat.w*vec3(s.x,stirHigh_[n],s.y)+unit*off;
+      size=unit*(grain_?.007+.007*luck:(.07+.09*luck)*(.5+.6*sqrt(t)));
+      // Lit from the sun's side, dim below.
+      paint=vec3(.74,.53,.25)*(grain_?.55+.9*luck:.75+.55*smoothstep(0.,.3,off.y)+.25*dot(normalize(off.xz+1e-4),normalize(sunDir.xz)))*(1.-.7*swell.y);
+      alpha=s.w*smoothstep(0.,.18,t)*(grain_?.85*smoothstep(2.1,1.5,t):.22*smoothstep(2.3,.5,t));
+    }
+  `,
+    {
+      points: true,
+      glow: false,
+      code: 'uniform vec4 swell,place[6],stir_[8];uniform float stirHigh_[8];uniform vec2 stirred_;uniform vec3 sunDir;',
+      fragment: 'float r2=dot(st,st);gl_FragColor=vec4(paint,alpha*exp(-r2*3.2)*smoothstep(1.,.7,r2));',
     },
   );
   // Specks in the water stream together as the view draws back.

@@ -10,12 +10,12 @@ const start = 3.4,
   names = ['peacock', 'owl', 'lion'],
   ink = '#06050a';
 const coats = [
-  ['#0b8f6a', '#1aa9a0', '#5fae22'],
-  ['#e23a12', '#ff8a14', '#b3102c'],
+  ['#0b5a40', '#0e5c78', '#3c1468'],
+  ['#b32a0c', '#d86a10', '#6e0c20'],
   ['#6d35c8', '#a873e6', '#e7a8d8'],
 ];
 const tips = [
-  (f) => 1.02 - 3.1 * f * f - 1.6 * f ** 4,
+  (f) => 1.2 - 0.85 * abs(f) - 2.3 * f * f,
   (f) => 1.55 - 2.7 * abs(f) ** 0.86,
   (f) => 1 - 2.6 * f * f - 3 * f ** 4,
 ];
@@ -53,13 +53,18 @@ function wheel(c, { kind, around, step }, size, rim, lit) {
         turned = -angle(0);
       if (kind === 0)
         for (const [s, tint] of [
-          [0.125, '#ffab21'],
-          [0.1, '#35d06a'],
-          [0.082, '#10c4ee'],
-          [0.044, '#2413a8'],
+          [0.125, '#a8641a'],
+          [0.1, '#0f5a3a'],
+          [0.082, '#1450a8'],
+          [0.044, '#1a0616'],
         ]) {
           c.beginPath();
-          c.ellipse(x, y, 1.2 * s * r * 1.2, s * r * 1.2, turned, 0, TAU);
+          // Pointed at both ends, like the panes of the window.
+          const [u, v] = [1.7 * s * r, 1.9 * s * r],
+            [ax, ay] = [Math.cos(turned), Math.sin(turned)];
+          c.moveTo(x - u * ax, y - u * ay);
+          c.quadraticCurveTo(x - v * ay, y + v * ax, x + u * ax, y + u * ay);
+          c.quadraticCurveTo(x + v * ay, y - v * ax, x - u * ax, y - u * ay);
           c.fillStyle = tint;
           c.fill();
         }
@@ -185,7 +190,7 @@ export function vitrail({ c, clock, t, w, h, design, lightBands, punch, cache, s
     for (let i = 0; i < 36; i++) {
       c.beginPath();
       c.arc(x, y, 0.95 * r, (i * TAU) / 36 + 0.02, ((i + 1) * TAU) / 36 - 0.02);
-      c.strokeStyle = i % 2 ? '#d3202c' : '#ffb629';
+      c.strokeStyle = i % 2 ? '#7c0c18' : '#96601a';
       c.stroke();
     }
     disc(c, x, y, r);

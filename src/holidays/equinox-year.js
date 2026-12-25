@@ -55,6 +55,13 @@ export function year(w, rng, { special, forced }) {
     get wheel() {
       return sweeping && v.w > 0;
     },
+    // Seconds that there will still be flowers.
+    get warm() {
+      const wheel = forced ? rounds === 0 : rounds % 2 === 1;
+      if (v.z === winter) return sweeping ? rest[spring] : 0;
+      if (v.z === spring) return sweeping ? (v.w ? 0 : rest[2]) : rest[spring] - since + (wheel ? 0 : rest[2]);
+      return v.z === 2 && !sweeping ? rest[2] - since : 0;
+    },
     step(dt, air) {
       if (sweeping) return;
       since += dt;

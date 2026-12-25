@@ -134,7 +134,7 @@ float row(vec2 p,float k){
   float open=smoothstep(2.+1.5*k,17.,abs(x0-salt*3.-k*37.-glade.x*(38.+7.*k)));
   tall*=mix(.17,1.6,open);
   float low=tall*(.27+.2*noise(vec2(x0*.4,9.)));
-  float leaf=.5*fbm(p*vec2(.75,.95))+.34*noise(p*3.1)+.2*noise(p*8.3);
+  float leaf=.5*fbm(p*vec2(.75,.95))+.3*noise(turn(.7)*p*3.1)+.17*noise(turn(1.2)*p*8.3)+.12*noise(turn(.4)*p*17.);
   float edge=max(smoothstep(tall*.62,tall*1.06,p.y),smoothstep(low*1.5,low*.7,p.y));
   cover=smoothstep(.0,.045,leaf-mix(.27,.72,edge)-.6*smoothstep(tall*1.02,tall*1.25,p.y));
   for(int i=-1;i<=1;i++){
@@ -204,7 +204,7 @@ export function forest(w, { ground }) {
       float a=seat.z<.5?v.r:seat.z<1.5?v.g:v.b;
       if(a<.02)discard;
       float h=seat.y*18.;
-      float leaf=noise(at.xy*2.7+seat.z*5.);
+      float leaf=.55*noise(turn(.6)*at.xy*2.3+seat.z*5.)+.45*noise(turn(1.3)*at.xy*5.9);
       vec3 c=mix(vec3(.004,.011,.017),vec3(.012,.03,.034),leaf)+airs[0]*.05*smoothstep(3.,12.,h);
       c+=glowOver(vec2(seat.x,.84+.03*seat.z),1.4*h)*vec3(.16,.22,.08)*(.3+1.1*leaf);
       c=haze(c,at);
@@ -286,7 +286,7 @@ export function* grasses(w, rng, { ground, shore, noise }, count, lairs) {
   while (seat.length < 4 * count) {
     if (++tries % 1000 === 0) yield;
     const d = seat.length < 4 * bank ? 13 + 9 * rng() : 3.1 * (46 / 3.1) ** (rng() ** 1.12),
-      x = (rng() * 2 - 1) * (0.74 * d + 0.8 + 2.8 * smooth(5, 8, d)),
+      x = (rng() * 2 - 1) * (0.74 * d + 0.8 + 4.6 * smooth(5, 8, d)),
       z = -d;
     const s = shore(x, z);
     if (s < -0.25) continue;
@@ -314,7 +314,7 @@ export function* grasses(w, rng, { ground, shore, noise }, count, lairs) {
   const g = billboards(count, { seat: [seat, 4], trait: [trait, 4] });
   const strip = [],
     index = [];
-  for (let k = 0; k <= 4; k++) for (const s of [-1, 1]) strip.push(s, k / 4, 0);
+  for (const u of [0, 0.34, 0.6, 0.82, 1]) for (const s of [-1, 1]) strip.push(s, u, 0);
   for (let k = 0; k < 8; k += 2) index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
   g.setAttribute('position', new T.Float32BufferAttribute(strip, 3));
   g.setIndex(index);
@@ -325,20 +325,33 @@ export function* grasses(w, rng, { ground, shore, noise }, count, lairs) {
     ${head}
     attribute vec4 seat,trait;
     varying vec3 paint;
+    varying vec3 leaf_; // across, along, and how much of a reed it is
+    varying float head_;
     void main(){
       float u=position.y,tall=trait.x;
+      leaf_=vec3(position.x,u,trait.w==1.?1.:.45);
+      head_=trait.w==1.&&seat.w>.55?1.:trait.w==2.?2.:0.;
       vec3 root=seat.xyz;
       vec4 v=fieldAt(neuralA,field1,16,root.xz*vec2(.34,.5)+vec2(.35*swift,.1*clock));
       // Gusts cross the meadow, and the bass leans on it.
       float gust=noise(vec2(root.x*.22-.55*clock,root.z*.16))-.4;
       float lean=.24+.22*seat.w+.24*gust+.13*v.x+.16*strain().x*v.y;
-      if(trait.w==1.)lean*=.42;
+      // A reed stands straight only if it carries a club. The leaves arch over,
+      // and some have been broken by the wind.
+      float limp=trait.w==1.&&seat.w<=.55?1.:0.,luck=fract(seat.w*61.7);
+      if(trait.w==1.)lean*=mix(.42,.75+.9*luck,limp);
       vec2 way=vec2(cos(trait.y),sin(trait.y)*.6)*lean+vec2(.36*gust+.1*v.z,0.);
       vec3 p=root;
       p.xz+=way*tall*u*u;
       p.y+=tall*u*(1.-.34*dot(way,way)*u);
+      float over=limp*smoothstep(mix(.3,.55,luck),1.,u);
+      p.y-=tall*over*(.25+.6*luck*luck);
+      p.xz+=way*tall*over*.55;
+      // A ripe head nods.
+      if(trait.w==2.){float nod_=smoothstep(.55,1.05,u)*(.4+luck);p.xz+=normalize(way+vec2(.01))*tall*.3*nod_;p.y-=tall*.16*nod_*nod_;}
       float girth=trait.z*(1.-.92*u*u);
-      if(trait.w==2.)girth=trait.z*(.35+1.5*smoothstep(.68,.8,u)*smoothstep(1.04,.86,u))*(1.-.35*smoothstep(8.,16.,-root.z));
+      if(limp>.5)girth=trait.z*(.45+1.15*u)*pow(1.-u,.8)*(1.1+.9*luck);
+      if(trait.w==2.)girth=trait.z*(u<.5?.3:u<.7?1.1:u<.9?2.3:.5)*(1.-.45*smoothstep(8.,16.,-root.z));
       if(trait.w==1.&&seat.w>.55)girth=trait.z*(.5+.75*smoothstep(.7,.74,u)*step(u,.8));
       vec3 light=glowAt(root+vec3(0.,.3*tall,0.)),l;
       light+=heraldAt(p,l);
@@ -346,15 +359,42 @@ export function* grasses(w, rng, { ground, shore, noise }, count, lairs) {
       vec3 c=mix(vec3(.009,.028,.022),vec3(.03,.075,.045),u*(.5+.5*seat.w));
       c+=airs[1]*.05*u*u;
       vec3 leaf=mix(vec3(.1,.3,.06),vec3(.24,.38,.1),.5+.5*v.w*seat.w);
-      if(trait.w==2.)leaf=mix(leaf,vec3(.75,.5,.26),smoothstep(.6,.8,u));
+      if(trait.w==2.)leaf=mix(leaf,vec3(.46,.4,.24)*(.55+.6*luck),smoothstep(.4,.8,u));
       if(trait.w==1.&&seat.w>.55)leaf=mix(leaf,vec3(.32,.15,.05),smoothstep(.7,.74,u));
+      leaf=mix(leaf,vec3(.13,.19,.09)*(.5+luck),limp*.7);
       paint=haze(c+leaf*light*deep*(.8+.45*smoothstep(4.,11.,-p.z)),p);
       vec4 e=viewMatrix*vec4(p,1.);
       e.x+=position.x*max(girth,-.00042*e.z);
       gl_Position=projectionMatrix*e;
     }
   `,
-    'varying vec3 paint;void main(){gl_FragColor=vec4(paint,1.);}',
+    /* glsl */ `
+    ${head}
+    varying vec3 paint,leaf_;
+    varying float head_;
+    void main(){
+      // A blade is folded along its rib, veined, and withers from the tip; a
+      // seed head is round. From far away all that is one tone.
+      float s=leaf_.x,px=fwidth(s),near_=smoothstep(.9,.2,px);
+      // Grains on fine stalks, that leave the stem in turn to both sides.
+      if(head_>1.5&&leaf_.y>.45){
+        float r=abs(s),up=leaf_.y*17.+step(0.,s)*.5-r*1.5,o=fract(up)-.5;
+        float own=hash21(vec2(floor(up),step(0.,s)*3.));
+        float grain=max(smoothstep(.32,.2,abs(o)*(1.+.8*r))*step(r,.45+.55*own)*step(.12,r),smoothstep(.16,.08,r));
+        if(px<.35&&grain<.5)discard;
+        if(px>=.35&&r>.55)discard;
+      }
+      float fold=mix(.62,1.12,smoothstep(-.25,.2,s))+.3*bell(s*7.);
+      float vein=.86+.28*smoothstep(-.3,.6,cos(s*23.))*smoothstep(.22,.08,px);
+      float rot=noise(vec2(leaf_.y*13.+paint.g*40.,s*2.));
+      vec3 c=paint*mix(.92,fold*vein,near_);
+      c=mix(c,c*vec3(.95,.6,.4)*.7,near_*leaf_.z*smoothstep(.45,.95,leaf_.y+.35*(rot-.5)));
+      float round_=sqrt(max(0.,1.-s*s))*(.6+.55*bell((s+.3)*2.));
+      float club=step(head_,1.5)*head_*smoothstep(.68,.72,leaf_.y)*smoothstep(.98,.94,leaf_.y);
+      c=mix(c,paint*round_*(.75+.5*noise(vec2(s*9.,leaf_.y*90.))),club*near_);
+      gl_FragColor=vec4(c,1.);
+    }
+  `,
     { side: T.DoubleSide },
     -5,
   );
@@ -408,7 +448,7 @@ export function* grasses(w, rng, { ground, shore, noise }, count, lairs) {
 }
 
 // Trees grow bough by bough into tubes, with a place for leaves at every twig.
-function plant(rng, out, { x, z, foot, girth, tall, levels, boughs, leaf }) {
+function plant(rng, out, { x, z, foot, girth, tall, levels, boughs, leaf, twist = 1 }) {
   const v3 = (a, b, k) => a.map((v, i) => v + b[i] * k);
   const tube = (points, r0, r1, sides, root) => {
     const first = out.position.length / 3;
@@ -435,6 +475,8 @@ function plant(rng, out, { x, z, foot, girth, tall, levels, boughs, leaf }) {
         // Roots spread like toes.
         if (root) {
           const up = p[1] - foot;
+          // Lightning took the top long ago: it ends in a splinter.
+          r *= mix(1, 0.06 + 0.1 * Math.max(0, Math.cos(3 * c + x)), smooth(0.86, 1, q));
           r *=
             1 +
             1.25 * Math.exp(-up / 0.42) * (0.55 + 0.45 * Math.cos(5 * c + x)) +
@@ -454,13 +496,14 @@ function plant(rng, out, { x, z, foot, girth, tall, levels, boughs, leaf }) {
       }
   };
   const bough = (from, way, long, r, level) => {
-    const points = [from];
+    const points = [from],
+      mark = [out.index.length, out.leaves.length];
     let d = way.slice(),
       p = from;
     const n = level > 1 ? 5 : 8,
       step = long / n;
     for (let i = 1; i <= n; i++) {
-      const loose = 0.3 + 0.12 * level;
+      const loose = (0.3 + 0.12 * level) * twist;
       d = d.map(
         (v, k) => v + loose * (rng() - 0.5) + (k === 1 ? 0.05 - 0.17 * (i / n) * (level ? 1 : 0.6) : 0),
       );
@@ -494,6 +537,7 @@ function plant(rng, out, { x, z, foot, girth, tall, levels, boughs, leaf }) {
       }
     }
     tube(points, r, r * 0.22, level ? 5 : 8);
+    out.twigs.push({ level, points, r, index: [mark[0], out.index.length], leaves: [mark[1], out.leaves.length] });
     return points;
   };
   const trunk = [];
@@ -517,12 +561,12 @@ function plant(rng, out, { x, z, foot, girth, tall, levels, boughs, leaf }) {
 }
 
 export function* trees(w, rng, land, hand) {
-  const out = { position: [], normal: [], bark: [], index: [], leaves: [] };
+  const out = { position: [], normal: [], bark: [], index: [], leaves: [], twigs: [] };
   const { ground } = land;
   const at = (x, z) => ({ x, z, foot: ground(x, z) - 0.05 });
   const inward = hand > 0 ? Math.PI : 0;
   // The old oak. Its lowest bough crosses the picture; the owl lives there.
-  const oak = at(6.75 * hand, -13);
+  const oak = at(7.7 * hand, -13);
   const paths = plant(rng, out, {
     ...oak,
     girth: 0.82,
@@ -535,17 +579,22 @@ export function* trees(w, rng, land, hand) {
       [5, inward + Math.PI + 0.3, 4.4, 0.3, 0.4],
       [7.6, inward - 0.1, 6, 0.26, 0.42],
       [7, inward + Math.PI, 4.4, 0.24, 0.4],
+      [9.8, inward + 2.2, 3.4, 0.2, 0.5],
+      [11.6, inward + Math.PI + 0.5, 2.6, 0.17, 0.7],
     ],
   });
+  prune(out, paths[0][2]);
+  const strands = out.twigs.filter(({ level }) => level < 2);
   yield;
-  // Across the pond stands another, half lost in the mist.
+  // Across the pond stands another, half lost in the mist, and nearly dead.
   const beech = at(-12.2 * hand, -19.5);
   plant(rng, out, {
     ...beech,
     girth: 0.78,
     tall: 13,
     levels: 2,
-    leaf: { each: 6, size: 0.26, spread: 4.2 },
+    leaf: { each: 1, size: 0.26, spread: 3.2 },
+    twist: 1.45,
     boughs: [
       [5.2, inward + Math.PI + 0.4 * hand, 5.4, 0.3, 0.45],
       [6.4, inward + Math.PI - 0.4, 6.4, 0.3, 0.42],
@@ -553,8 +602,11 @@ export function* trees(w, rng, land, hand) {
       [8.8, inward + 1.2, 4.4, 0.25, 0.6],
     ],
   });
+  strands.push(...out.twigs.filter(({ level }) => level < 2).slice(strands.length));
   for (let i = 0; i < 7; i++) {
     yield;
+    // Every third has been dead for a hundred years.
+    const bare = i % 3 === 1;
     const d = 25 + 2.1 * i,
       s = i % 2 ? hand : -hand;
     const x = s * d * (0.44 + 0.06 * (i % 4) + 0.09 * rng());
@@ -565,8 +617,9 @@ export function* trees(w, rng, land, hand) {
       ...at(x, -d),
       girth: 0.4 + 0.3 * rng(),
       tall: 11 + 3 * rng(),
-      levels: 1,
-      leaf: { each: 9, size: 0.46, spread: 3.6 },
+      levels: bare ? 2 : 1,
+      twist: bare ? 1.7 : 1.2,
+      leaf: { each: bare ? 0 : 7, size: 0.46, spread: 3.6 },
       boughs,
     });
   }
@@ -588,17 +641,20 @@ export function* trees(w, rng, land, hand) {
       float warp=noise(q*vec2(.9,1.1));
       float ridge=abs(2.*noise(vec2(q.x*1.4+1.3*warp,q.y*.9))-1.);
       float fine=noise(vec2(q.x*5.+3.*warp,q.y*4.));
-      float h=smoothstep(.0,.55,ridge)*.75+.25*fine;
+      float knot=noise(vec2(q.x*.5+7.,q.y*.28)),burr=smoothstep(.66,.86,knot);
+      ridge=mix(ridge,.5+.5*sin(26.*knot+3.*fine),burr);
+      float crack=noise(vec2(q.x*2.7+2.*warp,q.y*2.6+9.));
+      float h=smoothstep(.0,.62,ridge)*(.42+.4*smoothstep(.25,.6,crack))+.24*fine;
       vec3 a=dFdx(at),b=dFdy(at),nn=normalize(n);
       vec3 r1=cross(b,nn),r2=cross(nn,a);
       float det=dot(a,r1);
       vec3 grad=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);
       float big=smoothstep(.02,.12,skin.z);
-      nn=normalize(abs(det)*nn-.11*big*grad);
+      nn=normalize(abs(det)*nn-.17*big*grad);
       float moss=smoothstep(.35,.8,nn.y+.5*noise(at.xz*3.)+.6*exp(-1.1*max(0.,at.y))-.15)*big;
       vec3 base=mix(vec3(.16,.115,.085),vec3(.36,.29,.22),h);
       base=mix(base,vec3(.16,.27,.055),.75*moss);
-      base*=.12+.95*h;
+      base*=.05+.92*h*h;
       vec3 v=normalize(cameraPosition-at);
       vec3 l=glowFrom(at),k,s=heraldAt(at,k);
       vec3 light=glowAt(at)*sat(.28+.8*dot(nn,l))*1.25+s*sat(.15+dot(nn,k));
@@ -610,6 +666,8 @@ export function* trees(w, rng, land, hand) {
     { side: T.DoubleSide },
     -8,
   );
+  yield;
+  beards(w, strands);
   yield;
   // Leave the owl a window.
   const [ox, oy, oz] = paths[0][2];
@@ -652,7 +710,9 @@ export function* trees(w, rng, land, hand) {
       lit=mix(vec3(.15,.33,.05),vec3(.34,.42,.08),seat.w)*light*(.35+1.3*clump*clump)*exp(-.012*-p.z);
       vec4 e=viewMatrix*vec4(p,1.);
       st=position.xy;
-      e.xy+=turn(trait.y+.12*stir)*position.xy*trait.x;
+      // Each spray hangs its own way, some seen nearly from the edge.
+      vec2 card=position.xy*vec2(1.25,.35+.75*fract(seat.w*7.31+trait.y));
+      e.xy+=turn(trait.y+.12*stir)*card*trait.x;
       gl_Position=projectionMatrix*e;
     }
   `,
@@ -661,21 +721,124 @@ export function* trees(w, rng, land, hand) {
     varying vec3 paint,lit;
     varying float own;
     void main(){
-      // A spray of lobed oak leaves.
-      float a=atan(st.y,st.x),r=length(st);
-      float k=6.+floor(own*3.),cell=floor(a*k/6.2831853+.5),off=a-cell*6.2831853/k;
-      float long_=.72+.28*fract(sin(cell*12.9+own*78.)*437.5);
-      vec2 q=r*vec2(cos(off),sin(off))/long_;
-      float wide=.21*sin(3.14159*pow(clamp((q.x-.12)/.88,0.,1.),.75))*(1.+.2*cos(q.x*24.));
+      // A twig with lobed oak leaves left and right of it, bent, torn, some gone.
+      float bend_=(own-.5)*.5;
+      vec2 at=vec2(st.x,st.y-bend_*(st.x*st.x-.3));
+      float up=step(0.,at.y),v=abs(at.y);
+      const vec2 way=vec2(.62,.785);
+      float cell=floor((at.x-v*way.x/way.y+.95+.17*up)/.42),root=cell*.42-.74-.17*up;
+      float luck=fract(sin(cell*12.9+up*37.7+own*78.)*437.5);
+      vec2 q=vec2(at.x-root,v);
+      q=vec2(dot(q,way),q.y*way.x-q.x*way.y);
+      float l=mix(.42,.74,fract(luck*7.7))*(root>.5?.7:1.);
+      if(root<-.9||root>.62||luck<.13)l=.01;
+      // The last one goes on where the twig ends.
+      vec2 tip=at-vec2(.42,0.);
+      if(tip.x>0.&&abs(tip.y)<.16){q=tip;l=.55;}
+      q/=l;
+      float wide=.25*sin(3.14159*pow(clamp(q.x,0.,1.),.7))*(1.+.26*cos(q.x*25.+luck*3.));
+      if(q.x<0.||q.x>1.)wide=-1.;
+      if(v<.018&&abs(at.x)<.75){wide=1.;q=vec2(.2,.1);}
       if(abs(q.y)>wide)discard;
-      float vein=exp(-abs(q.y)*40.);
-      gl_FragColor=vec4(paint*(.75+.5*q.x)+lit*(.35+.75*q.x+.25*vein),1.);
+      float vein=exp(-abs(q.y)*45.)+.5*exp(-60.*abs(fract(q.x*5.-abs(q.y)*4.)-.5));
+      // Folded along the rib: one half turns away. Some have begun to rust.
+      float half_=q.y>0.?1.1:.62;
+      vec3 rust=mix(vec3(1.),vec3(1.15,.62,.4),smoothstep(.55,.95,luck)*smoothstep(.2,1.,q.x));
+      gl_FragColor=vec4((paint*(.7+.4*q.x)+lit*(.3+.6*q.x+.2*vein)*rust)*half_,1.);
     }
   `,
     {},
     -7,
   );
   return { perch: paths[0] };
+}
+
+// Nothing grows across the owl on its bough: off with every twig in front of it,
+// and whatever hangs on that.
+function prune(out, [x, y, z]) {
+  const cut = out.twigs.filter(
+    ({ level, points }) =>
+      level > 0 &&
+      points.some(([a, b, c]) => c > z - 0.6 && Math.abs(a - x) < 1 && b > y - 0.35 && b < y + 1.9),
+  );
+  const off = (key, i) => cut.some((t) => i >= t[key][0] && i < t[key][1]);
+  for (const [key, step] of [
+    ['index', 3],
+    ['leaves', 6],
+  ]) {
+    const kept = [];
+    for (let i = 0; i < out[key].length; i += step)
+      if (!off(key, i)) kept.push(...out[key].slice(i, i + step));
+    out[key] = kept;
+  }
+  out.twigs = out.twigs.filter((t) => !cut.some((c) => t.index[0] >= c.index[0] && t.index[1] <= c.index[1]));
+}
+
+// Old man's beard: lichen that hangs from the boughs in long grey rags.
+function beards(w, boughs) {
+  const rng = random(Math.floor(1e6 * Math.abs(w.design[3])) + 77),
+    seat = [],
+    trait = [];
+  for (const { points, level } of boughs)
+    for (let i = 1; i < points.length; i++)
+      for (let k = level ? 1 : 3; k > 0; k--) {
+        if (rng() < 0.35) continue;
+        const f = rng(),
+          p = points[i].map((v, j) => mix(points[i - 1][j], v, f));
+        // The way to the water stays open, and the owl is left alone.
+        if (Math.abs(p[0]) < 2.4 || p[2] > -7) continue;
+        seat.push(p[0], p[1], p[2], rng());
+        trait.push((0.35 + 1.25 * rng() ** 2) * (level ? 0.75 : 1), 0.05 + 0.08 * rng());
+      }
+  const n = trait.length / 2,
+    g = billboards(n, { seat: [seat, 4], trait: [trait, 2] }),
+    strip = [],
+    index = [];
+  for (let k = 0; k <= 4; k++) for (const s of [-1, 1]) strip.push(s, k / 4, 0);
+  for (let k = 0; k < 8; k += 2) index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+  g.setAttribute('position', new T.Float32BufferAttribute(strip, 3));
+  g.setIndex(index);
+  mesh(
+    w,
+    g,
+    /* glsl */ `
+    ${head}
+    attribute vec4 seat;
+    attribute vec2 trait;
+    varying vec4 st;
+    varying vec3 paint,lit;
+    void main(){
+      float u=position.y;
+      vec3 p=seat.xyz;
+      p.y-=u*trait.x;
+      float sway=noise(vec2(p.x*.3-.35*clock,seat.w*3.))-.45;
+      p.x+=u*u*trait.x*(.3*sway+.05*sin(.9*clock+seat.w*30.));
+      vec3 l,s=heraldAt(p,l);
+      vec3 light=glowOver(toMap(p),.5*p.y)+s;
+      st=vec4(position.x,u,seat.w,trait.x);
+      paint=haze(airs[1]*.05+vec3(.004,.008,.008),p);
+      lit=vec3(.3,.34,.2)*light;
+      vec4 e=viewMatrix*vec4(p,1.);
+      e.x+=position.x*trait.y*(1.-.55*u);
+      gl_Position=projectionMatrix*e;
+    }
+  `,
+    /* glsl */ `
+    ${stageGLSL}
+    varying vec4 st;
+    varying vec3 paint,lit;
+    void main(){
+      // Threads that part and end one after another.
+      float wander=.5*(noise(vec2(st.y*st.w*5.,st.z*50.))-.5);
+      float x=st.x+wander,thread=noise(vec2(x*5.+st.z*70.,st.y*1.2+st.z*9.));
+      float end=.35+.75*noise(vec2(x*6.+st.z*31.,3.));
+      if(thread<.36+.3*st.y||st.y>end||abs(st.x)>.95)discard;
+      gl_FragColor=vec4(paint*(.6+.9*thread)+lit*(.25+.9*thread)*(1.-.4*st.y),1.);
+    }
+  `,
+    { side: T.DoubleSide },
+    -6.5,
+  );
 }
 
 // Foxgloves: a spire of bells, each a small lampshade. A lantern that sits

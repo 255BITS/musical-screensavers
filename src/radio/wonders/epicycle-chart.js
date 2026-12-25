@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { stageGLSL, scatter, sheet } from '../stage.js';
 import { noCull, shader } from '../../world.js';
-import { metalGLSL, sheetHalf } from './epicycle-parts.js';
+import { metalGLSL, rim, sheetHalf, well } from './epicycle-parts.js';
 import { uniform } from '../../world.js';
 import { dialGLSL, cartoucheGLSL } from './epicycle-words.js';
 
@@ -9,8 +9,6 @@ import { dialGLSL, cartoucheGLSL } from './epicycle-words.js';
 // engraved chart of the sky, a graduated brass ring with a window for each of the
 // twelve bands, and in the middle the picture itself, as enamel and gold leaf
 // inside the line that was drawn.
-export const rim = 2.02;
-
 const chart = /* glsl */ `
   uniform sampler2D poured,cushion,haze;
   uniform vec4 inked,front,stuff;     // front: where the enamel was poured and how far it ran
@@ -99,28 +97,71 @@ const chart = /* glsl */ `
     c*=1.-.45*bell((w*.09)/(.006+aa));
     return c;
   }
-  // Engine turning under glass: waves on the rays of a sun.
-  vec3 guilloche(vec3 dyeing,vec2 o,vec3 v,float aa,vec4 grain){
-    float r=length(o),a=atan(o.y,o.x);
-    float wave=r*96.+1.5*sin(a*48.)+.8*sin(a*24.+r*9.);
-    float fine=smoothstep(.014,.003,aa);
-    float s=sin(wave),dx=cos(wave);
-    float glint=pow(.5+.5*cos(2.*a-.9*swift*.4+.7*dx+1.4*grain.x),2.);
-    float ray=.5+.5*cos(a*48.+1.2*sin(r*96.));
-    vec3 c=dyeing*(.16+.5*glint*mix(.6,.72+.28*s,fine)+.2*ray*fine);
-    c+=dyeing*dyeing*1.1*glint*smoothstep(.55,1.,s)*fine;
-    return c;
+  // Cathedral glass: panes in lead, each poured and tilted by itself, and dark until
+  // a light passes behind it. o is the place in the picture at rest.
+  // Each pane runs out from its middle, molten at the edge, until it meets its lead,
+  // and goes the same way: w is how much of this place it covers.
+  float ran(vec2 middle,float late){return sat((front.z-length(middle-front.xy)-.15*late)/.5);}
+  vec4 leaded(vec2 o,vec2 p,vec3 n,vec3 v,float aa,float shift,float size){
+    vec2 g=o*5.2*size+17.,cell=floor(g),f=g-cell,who=vec2(0.),to=vec2(0.);
+    float d1=9.,d2=9.;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+      vec2 c=vec2(float(x),float(y)),h=vec2(hash21(cell+c+3.7),hash21(cell+c+91.3));
+      vec2 k=c+.12+.76*h-f;
+      float d=dot(k,k);
+      if(d<d1){d2=d1;d1=d;who=cell+c;to=k;}else d2=min(d2,d);
+    }
+    d1=sqrt(d1);d2=sqrt(d2);
+    float edge=(d2-d1)*.5/5.2;
+    float run=ran(p+to/(5.2*size),hash21(who+5.3)),shore=.1*sq(1.-run)-.002;
+    if(run<=0.)return vec4(0.);
+    float h=hash21(who+shift),h2=hash21(who+47.1+shift);
+    vec3 a=h<.62?dye[0]:h<.88?dye[1]:dye[2];
+    // Deep color: what the pane swallows it swallows twice.
+    a-=.8*min(a.r,min(a.g,a.b));
+    a=a/(.02+max(a.r,max(a.g,a.b)));
+    a=mix(a*a,a,.12+.3*h2);
+    float streak=fbm(o*vec2(9.,3.)*(.7+.6*h2)+13.*h);
+    float seeds=smoothstep(.8,.95,noise(o*70.+7.*h));
+    // Light behind it: the lamp of the machine, and a slow shaft that crosses.
+    vec2 toPen=pen.xy-at.xy;
+    float near=exp(-1.6*dot(toPen,toPen)/max(.04,place.z*place.z))*min(1.,pen.w);
+    float shaft=bell((dot(p,vec2(.8,-.6))-1.3*sin(.21*swift))*1.15);
+    float thru=.018+.075*h2*h2+(.36+.2*lightLevel.x)*shaft*(.35+.65*h2)+.6*near;
+    vec3 c=a*thru*.82*(.12+1.25*streak*streak+.3*streak)*(1.+.5*seeds);
+    // Every pane lies at a slightly different angle in its lead.
+    vec3 m=normalize(n+vec3((h-.5)*.34+.1*(noise(o*13.)-.5),(h2-.5)*.34+.1*(noise(o*13.+5.)-.5),0.));
+    c+=room(reflect(-v,m))*(.022+.25*pow(1.-sat(v.z),4.));
+    c+=vec3(1.3,1.1,.8)*pow(sat(dot(m,normalize(normalize(vec3(-.55,.72,.62))+v))),240.)*.5;
+    c*=1.-.6*smoothstep(.045,.008,edge);
+    // The lead, a round came with a dull shine.
+    float came=.0105,k=edge/came;
+    vec2 way=normalize(to+1e-4);
+    vec3 ln=normalize(vec3(way*sat(k)*.9,1.));
+    vec3 lead=vec3(.006,.006,.008)+vec3(.055,.06,.075)*room(reflect(-v,ln));
+    float hot=sat(3.*(1.-run))*exp(-max(0.,edge-shore)*70.);
+    c=mix(c,vec3(1.9,.62,.12)*(.35+.65*hot),.85*hot);
+    float pane=smoothstep(-aa,aa,edge-shore),set=smoothstep(.7,1.,run);
+    return vec4(mix(lead,c,smoothstep(came-aa,came+aa,edge)),max(pane,set));
   }
-  vec3 gild(vec2 p,vec3 n,vec3 v,vec4 grain,float aa){
+  vec4 gild(vec2 p,vec3 n,vec3 v,vec4 grain,float aa){
     // Leaf comes in small squares and never lies quite flat.
     vec2 g=turn(.31)*p*3.1,cell=floor(g),f=fract(g);
     float tone=hash21(cell+salt);
     float seam=bell(min(min(f.x,1.-f.x),min(f.y,1.-f.y))/3.1/(.004+aa));
-    float wrinkle=fbm(p*17.+grain.xy);
-    vec3 m=normalize(n+vec3(.35*(wrinkle-.5)+.05*(tone-.5),.4*(noise(p*41.)-.5)+.06*grain.z,0.));
+    float age=fbm(p*6.+.4*grain.xy);
+    float run=ran(turn(-.31)*(cell+.5)/3.1,tone);
+    vec2 in_=abs(f-.5);
+    float laid=run>=1.?1.:smoothstep(aa*3.1,-aa*3.1,max(in_.x,in_.y)-.52*run);
+    // Fine lines are chased into every leaf, each square its own way.
+    vec2 cut=turn(tone*5.)*p;
+    float chased=bell((abs(fract(cut.x*46.+.6*age)-.5))*7.)*smoothstep(.012,.004,aa);
+    vec3 m=normalize(n+vec3(.3*(age-.45)+.06*(tone-.5),.3*(fbm(p*5.+9.)-.45),0.));
     vec3 c=vec3(1.,.66,.22)*(.62*room(reflect(-v,m))+.16)*(.8+.3*tone);
     c+=vec3(1.7,1.25,.65)*pow(sat(dot(m,normalize(normalize(vec3(-.55,.72,.62))+v))),26.);
-    return c*(1.-.3*seam);
+    // Worn through to the red clay in places, and cracked.
+    c=mix(c,vec3(.10,.018,.008),.5*smoothstep(.56,.74,age));
+    return vec4(c*(1.-.45*seam)*(1.-.42*chased)*(.55+.7*age),laid);
   }
   void main(){
     float r=length(p),a=atan(p.y,p.x);
@@ -129,12 +170,16 @@ const chart = /* glsl */ `
     float body=smoothstep(${(rim + 0.2).toFixed(2)}+aa,${(rim + 0.2).toFixed(2)},r);
     float alpha=max(body,loose)*fade;
     if(alpha<=0.)discard;
-    vec3 c=lacquer(v,p,r,aa);
+    // The floor of the dial lies in a well, a little below the crystal.
+    vec2 low=r<${rim.toFixed(2)}?p-v.xy/max(v.z,.2)*${well.toFixed(2)}:p;
+    vec3 c=lacquer(v,low,length(low),aa);
+    // The wall of the well keeps the light off the floor near it.
+    if(r<${rim.toFixed(2)})c*=1.-.75*smoothstep(1.72,2.06,length(low-vec2(.09,-.11)));
     vec2 uv=p/vec2(${(2 * sheetHalf[0]).toFixed(3)},${(2 * sheetHalf[1]).toFixed(3)})+.5;
     vec2 e=min(uv,1.-uv);
     float inside=smoothstep(0.,.03,min(e.x,e.y));
     vec4 soft=texture2D(cushion,uv)*inside,far=texture2D(haze,uv)*inside;
-    float gold=engraved(p,r,a,aa)*step(r,${rim.toFixed(2)});
+    float gold=engraved(low,length(low),atan(low.y,low.x),aa)*step(r,${rim.toFixed(2)});
     // Out on the table: arcs of a larger sky and a border of rays.
     if(r>${(rim + 0.18).toFixed(2)}){
       float d1=length(abs(p)-vec2(3.6,.0)),d2=length(p*vec2(1.,1.)+vec2(0.,6.2));
@@ -153,33 +198,44 @@ const chart = /* glsl */ `
 
     // The picture: pour the enamel out from the pen until it meets the wire.
     if(inked.z>.002){
-      float wind=abs(texture2D(poured,uv).r)*inside;
-      float cover=smoothstep(.3,.7,wind),second=smoothstep(1.3,1.7,wind);
+      vec4 fan=texture2D(poured,uv);
+      float wind=abs(fan.r)*inside;
+      float cover=smoothstep(.3,.7,wind),second=smoothstep(1.3,1.7,fan.r*inside),pit=smoothstep(.2,.9,-fan.r*inside);
       vec4 grain=fieldAt(neuralA,field2,8,p*2.6+salt);
-      float reach=length(p-front.xy)+.16*(fbm(p*3.+salt)-.5)+.05*grain.x;
-      float edge=front.z-reach;
-      cover*=smoothstep(0.,.02,edge);
+      cover*=step(length(p-front.xy),front.z);
       if(cover>0.){
         vec2 d=vec2(.0052,.0093)*1.2;
         vec2 slope=vec2(texture2D(cushion,uv+vec2(d.x,0.)).r-texture2D(cushion,uv-vec2(d.x,0.)).r,
                         texture2D(cushion,uv+vec2(0.,d.y)).r-texture2D(cushion,uv-vec2(0.,d.y)).r);
         slope+=.35*vec2(texture2D(haze,uv+vec2(.02,0.)).r-texture2D(haze,uv-vec2(.02,0.)).r,
                         texture2D(haze,uv+vec2(0.,.035)).r-texture2D(haze,uv-vec2(0.,.035)).r);
-        // The poured edge stands up like honey.
-        float lip=exp(-edge*16.);
-        vec3 n=normalize(vec3(-slope*1.5+normalize(p-front.xy+1e-4)*lip*.8,1.));
-        vec2 o=p-stuff.xy;
-        vec3 main_=stuff.z<.5?gild(p,n,v,grain,aa):guilloche(dye[0]*1.1+dye[1]*.12,o,v,aa,grain);
-        vec3 other=stuff.z<.5?guilloche(mix(dye[1],dye[0],.25),o,v,aa,grain):gild(p,n,v,grain,aa);
-        vec3 paint=mix(main_,other,second);
-        float glassy=stuff.z<.5?second:1.-second;
-        paint+=glassy*room(reflect(-v,n))*(.05+.5*pow(1.-sat(v.z),3.))*1.4;
-        paint+=glassy*vec3(1.5,1.3,1.)*pow(sat(dot(n,normalize(normalize(vec3(-.55,.72,.62))+v))),180.)*.8;
+        vec3 n=normalize(vec3(-slope*.55,1.));
+        // Where this place lies when the picture is at rest.
+        vec2 o=p+fan.zw/(abs(fan.r)<.4?(fan.r<0.?-.4:.4):fan.r);
+        // The horse's legs cross as it trots. Only its saddle cloth is a second layer.
+        vec2 cloth=abs(o-vec2(.125,.013))-vec2(.33,.25);
+        second*=1.-step(abs(stuff.w-1.),.5)*smoothstep(0.,.03,max(cloth.x,cloth.y));
+        vec4 main_=vec4(0.),other=vec4(0.);
+        if(second<1.&&pit<1.)main_=leaded(o,p,n,v,aa,salt,1.);
+        if(second>0.)other=stuff.z<.5?gild(o,n,v,grain,aa)*vec4(vec3(.62),1.):leaded(o+4.,p,n,v,aa,salt+5.,1.35);
+        vec4 glaze=mix(main_,other,second);
+        if(pit>0.){
+          // An opening is a pane of black glass. The windows of the church are lit.
+          float gone=smoothstep(0.,.25,front.z-length(p-front.xy));
+          vec3 night=vec3(.0008,.001,.0022)+room(reflect(-v,normalize(n+vec3(.12*grain.xy,0.))))*(.006+.2*pow(1.-sat(v.z),4.));
+          if(stuff.w>1.5){
+            vec4 pane=leaded(o+9.,p,n,v,aa,salt+2.,1.9);
+            float flame=.25+1.1*sq(fbm(o*3.+vec2(0.,-.35*swift)))*2.,deep=dot(pane.rgb,vec3(1.));
+            night=(mix(pane.rgb,vec3(1.,.27,.035)*(.03+2.2*deep),.8)*(1.2+.9*lightLevel.x)+vec3(.05,.011,.001))*flame;
+          }
+          glaze=mix(glaze,vec4(night,gone),pit);
+        }
+        vec3 paint=glaze.rgb;
+        cover*=glaze.a;
         // Light from the pen, and a pulse of the beat through the enamel.
         vec3 l=pen.xyz-at;
-        paint*=.86+.42*lightLevel.x+.3*punch.x*bell(3.*(r-2.*fract(front.w)));
-        paint+=paint*vec3(1.,.8,.5)*pen.w*.35/(.12+3.*dot(l,l));
-        paint+=mix(dye[2],vec3(1.,.7,.3),.5)*lip*.8*(1.-smoothstep(3.2,4.2,front.z));
+        paint*=.9+.3*lightLevel.x;
+        paint+=paint*vec3(1.,.8,.5)*pen.w*.2/(.12+3.*dot(l,l));
         // Dark where it meets the raised wire.
         paint*=.5+.5*smoothstep(.45,.95,soft.r);
         c=mix(c,paint,cover);

@@ -30,10 +30,10 @@ const unit = (v) => {
 export const bird = [
   [0, -1.0, -1.7, 0.02],
   [0, -1.08, -1.05, 0.32],
-  [0, -1.22, -0.35, 0.67],
-  [0, -0.92, 0.42, 0.66],
-  [0, -0.16, 0.84, 0.36],
-  [0, 0.72, 0.56, 0.185],
+  [0, -1.2, -0.35, 0.6],
+  [0, -0.92, 0.4, 0.55],
+  [0, -0.14, 0.8, 0.31],
+  [0, 0.72, 0.52, 0.17],
   [0, 1.5, 0.74, 0.13],
   [0, 1.95, 1.15, 0.13],
 ];
@@ -67,9 +67,16 @@ export class Tale {
     this.way = this.speed = this.travel = 0;
     this.lap = 0;
     this.look = [0, 0];
+    this.turning = [0, 0];
+    // The eyes in the fan: how far they are open, the age of the last blink, and the
+    // one in the feather that was lost.
+    this.watch = this.wink = 0;
+    this.blink = 9;
+    this.stem = 1;
     this.want = [0.5 * this.hand, 0];
     this.glance = 0;
     this.bow = this.shake = this.ring = 0;
+    this.push = this.pushed = 0;
     this.grow = 0;
     this.all = 0;
     this.dress = 0;
@@ -109,11 +116,17 @@ export class Tale {
     const ease = (k) => k * k * (3 - 2 * k),
       up = (from, to) => ease(clamp((age - from) / (to - from)));
     const bird = at > 2 && at < 8;
-    if (at === 1) this.eyes = min(1, max(this.eyes, clamp((age - 0.5) / 7)) + (beat ? 0.012 : 0));
-    else this.eyes = at === 0 ? 0 : at === 8 ? 1 - up(1.6, 4.4) : 1;
+    if (at === 1) {
+      // A beat pushes the change on, gently: several petals are in it at once.
+      if (beat) this.push += 0.02;
+      this.pushed += (this.push - this.pushed) * min(1, 4 * dt);
+      this.eyes = min(1, max(this.eyes, clamp((age - 0.5) / 7.2) + this.pushed));
+    }
+    else this.push = this.pushed = 0;
+    if (at !== 1) this.eyes = at === 0 ? 0 : at === 8 ? 1 - up(1.6, 4.4) : 1;
     this.rise = at === 2 ? up(0.5, 3.7) : bird ? 1 : 0;
     this.fan = at === 2 ? up(0.2, 2.8) : bird ? 1 : 0;
-    this.fold = at === 5 ? up(0, 2.3) : at === 6 || at === 7 ? 1 : 0;
+    this.fold = at === 5 ? up(0.35, 2.6) : at === 6 || at === 7 ? 1 : 0;
     this.yaw = this.hand * 1.36 * (at === 5 ? up(1, 3) : at === 6 || at === 7 ? 1 : 0);
     const go = at === 6 ? up(0, 1) * (1 - up(4.7, 6)) : at === 7 ? up(0.9, 1.8) : 0;
     this.speed += (go * (0.95 + 0.4 * hit) - this.speed) * min(1, 5 * dt);
@@ -133,24 +146,42 @@ export class Tale {
     const settle = at === 2 ? up(0.2, 3) : bird ? 1 : 0;
     this.size = at === 8 ? 0.02 + 0.88 * up(0.9, 5.2) : 0.9 + 0.1 * settle;
     this.up = at === 8 ? mix(ground + tall, lifted, up(0.9, 5.2)) : lifted * (1 - settle);
-    this.stalk = at === 2 ? 1 - up(0.2, 2.6) : bird ? 0 : at === 8 ? up(0, 1.5) : 1;
+    // The stalk stands until the legs that grow out of it carry the bird.
+    this.stalk = at === 8 ? up(0, 1.5) : 1;
+    this.stem = at === 2 ? 1 - up(1, 2.6) : bird ? 0 : 1;
+    const open = at === 3 ? up(1.2, 5) : at === 4 ? 1 : at === 5 ? 1 - 0.45 * up(0.4, 2) : at === 6 || at === 7 ? 0.55 : 0;
+    this.watch += (open - this.watch) * min(1, 4 * dt);
+    this.blink += dt;
+    if (beat && this.watch > 0.4 && this.blink > 3.4) this.blink = 0;
+    this.wink = at === 7 ? up(1.4, 2.8) : at === 8 ? 1 - up(0.1, 0.7) : 0;
     this.dress += ((this.lap % 2) - this.dress) * min(1, (at === 8 || at === 0 ? 0.9 : 0) * dt);
     this.grow += dt * (at === 0 ? 1 : at === 8 ? 1 : at === 1 ? 1 - up(0, 1.2) : 0);
     this.glance -= dt;
     if (this.glance < 0 && (beat || this.glance < -1.2)) {
-      this.glance = 1.3 + 1.6 * this.rng();
+      this.glance = 1.9 + 1.9 * this.rng();
       const side = this.want[0] > 0 ? -1 : 1;
       this.want =
         at === 6 || at === 7
           ? [this.rng() < 0.4 ? -0.95 * this.hand : 0.2 * side, 0.1]
           : [side * (0.55 + 0.75 * this.rng()), 0.35 * (this.rng() - 0.4)];
     }
-    for (const i of [0, 1]) this.look[i] += (this.want[i] - this.look[i]) * min(1, (still ? 2.5 : 5.5) * dt);
+    // It turns its head slowly, never faster than a bird that has seen you.
+    for (const i of [0, 1]) {
+      const pace = clamp((still ? 1.6 : 3.2) * (this.want[i] - this.look[i]), -1.25, 1.25);
+      this.turning[i] += (pace - this.turning[i]) * min(1, 6 * dt);
+      this.look[i] += this.turning[i] * dt;
+    }
     if (beat) this.bow = max(this.bow, 0.4 + 0.6 * hit);
     this.bow *= Math.exp(-3.2 * dt);
     this.ring = beat ? 0 : this.ring + dt;
     this.shake += ((at === 3 && age > 1 ? 1 : 0.12) - this.shake) * min(1, 3 * dt);
     this.all += (rare * (at > 2 && at < 7 ? 1 : 0) - this.all) * min(1, 1.3 * dt);
+  }
+  // The bird calls the garden.
+  call() {
+    this.bow = 1;
+    this.ring = 0;
+    this.shake = 2.6;
   }
   // Points of the back and neck, and the head on top.
   spine(out) {
@@ -192,14 +223,26 @@ export class Tale {
     const wave = q < held ? 0.5 - q / held : smooth(0, 1, (q - held) / (1 - held)) - 0.5;
     return 0.34 * wave * min(1, this.speed);
   }
-  // Two legs with three toes: pairs of points and widths.
+  // Two legs with three toes: pairs of points and widths. They begin inside the stalk
+  // and step out of it, so that the bird is never without anything to stand on.
   legs(out) {
     const { way, speed, rise } = this,
-      show = smooth(0.75, 1, rise);
+      grown = smooth(0.02, 0.8, rise),
+      toes = smooth(0.25, 0.85, rise),
+      top = this.up - 0.1,
+      base = ground - 0.1;
+    const bark = ([x, y, z]) => {
+      if (grown >= 1) return [x, y, z];
+      const high = y * this.size + this.up,
+        s = clamp((high - base) / (top - base)),
+        b = [0.25 * (1 - s) + 0.28 * sin(PI * s), high, -0.9 + 0.55 * s - 0.35 * sin(PI * s)];
+      return [mix(b[0] / this.size, x, grown), y, mix(b[2] / this.size, z, grown)];
+    };
     let n = 0;
     const put = (a, b, r, s = 0.75 * r) => {
-      out[n++].set(a[0], a[1], a[2], r * show);
-      out[n++].set(b[0], b[1], b[2], s * show);
+      if (rise <= 0) r = s = 0;
+      out[n++].set(a[0], a[1], a[2], r);
+      out[n++].set(b[0], b[1], b[2], s);
     };
     const stride = this.walker?.pose().legs,
       // the way it goes, seen from the turned bird
@@ -220,11 +263,14 @@ export class Tale {
       const hip = [0.34 * side, -1.62, -0.12],
         foot = [0.33 * side + dx * z, ground + 0.07 + lift - sunk, 0.02 + dz * (z - 0.02)],
         knee = [0.36 * side + 0.5 * dx * z, -2.16 + 0.4 * lift - 0.5 * sunk, -0.36 + 0.5 * foot[2]];
-      put(hip, knee, 0.27, 0.075);
-      put(knee, foot, 0.05);
-      for (const a of [-0.55, 0, 0.55])
-        put(foot, [foot[0] + 0.34 * sin(a), foot[1] - 0.04 - 0.3 * lift, foot[2] + 0.36 * cos(a)], 0.035);
-      put(foot, [foot[0], foot[1] - 0.04, foot[2] - 0.18], 0.03);
+      const h = bark(hip),
+        j = bark(knee),
+        f_ = bark(foot),
+        toe = (x, y, z) => [f_[0] + x * toes, f_[1] + y, f_[2] + z * toes];
+      put(h, j, mix(0.1, 0.25, grown), 0.075);
+      put(j, f_, 0.062);
+      for (const a of [-0.55, 0, 0.55]) put(f_, toe(0.38 * sin(a), -0.04 - 0.3 * lift, 0.4 * cos(a)), 0.045 * toes, 0.012);
+      put(f_, toe(0, -0.04, -0.24), 0.04 * toes, 0.01);
     }
   }
 }

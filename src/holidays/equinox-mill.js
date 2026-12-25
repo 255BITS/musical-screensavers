@@ -1,10 +1,6 @@
-import { BEATS_GLSL, beatRows } from '../radio/fliers-gl.js';
 import * as T from 'three';
 import { Parts, RIGHT, brass, gold, lit, metal, stone, wood } from '../craft.js';
 import { TAU } from '../random.js';
-import { noCull, shader } from '../world.js';
-import { instances, particleInputs } from './atmosphere.js';
-import { yearGLSL } from './equinox-year.js';
 import { height } from './meadow.js';
 
 const { sin, cos } = Math;
@@ -118,82 +114,4 @@ export function mill(w, b, rng) {
     },
     at: root.position,
   };
-}
-
-// Wings fold in three dimensions around the body. Each insect has its
-// own flower, lift and wingbeat. A high note can start a new flight.
-export function butterflies(w, rng, perches) {
-  beatRows(w, ['butterfly'], 5);
-  const place = [],
-    flap = [];
-  const count = w.special ? 42 : 20;
-  for (let j = 0; j < count; j++) {
-    const p = w.models.nets.monarch.sample(rng, 0.173);
-    const root = perches[Math.floor(rng() * perches.length)];
-    place.push(...root, rng() * TAU);
-    flap.push(p[0], p[1], p[4], p[7]);
-  }
-  const base = new T.PlaneGeometry(2, 2, 16, 4);
-  const g = instances(base, count, { home: [place, 4], flight: [flap, 4] });
-  const m = shader(
-    w.uniforms,
-    /* glsl */ `
-    ${particleInputs}
-    ${yearGLSL}
-    ${BEATS_GLSL}
-    uniform int monarchRow;
-    attribute vec4 home,flight;
-    varying vec2 uvWing;
-    varying vec3 dye;
-    void main(){
-      ivec2 cell=fieldCell(monarchRow,gl_InstanceID);
-      vec4 a=texelFetch(neuralA,cell,0),b=texelFetch(neuralB,cell,0);
-      float u=tempo*(.51+.169*flight.y)+home.w;
-      float ascent=.5+.5*sin(u+.26*a.z);
-      float f=smoothstep(.14,.684,ascent+.086*sound.z+.084*lift);
-      vec3 p=home.xyz;
-      vec3 wingbeat=chordAt(f,.057*home.x+.036*home.z);
-      p.y+=.28*wingbeat.x*f;
-      p.x+=f*(.31*wingbeat.y+sin(1.277*u+flight.w)*1.117+.731*b.x);
-      p.z+=f*(cos(1.687*u+home.w)*.793+.668*b.w);
-      p.y+=.192+f*(1.49+.971*sin(u)+.794*a.z+.263*action.y+.213*lift);
-      float size=(.106+.036*flight.x+.017*a.x)*(.71+.32*f);
-      Season s=seasonOf(home.xyz);
-      size*=mix(float(s.was==1||s.was==2),float(s.now==1||s.now==2),clamp(sprout(s.age,.3),0.,1.));
-      float wing=tempo*(23.283+3.977*flight.y)+home.w*4.+.514*a.y;
-      float bend=.3+.3*wingbeat.z+(.55+.45*f)*beatOf(0,wing/tau).x;
-      // the stroke of a recorded butterfly, and the lift it gives
-      vec3 beat_=beatOf(0,wing/tau);
-      p.y+=.3*beat_.z*size;
-      vec3 local=vec3(position.xy,0.)*size;
-      local.x=position.x*size*cos(bend);
-      local.z=abs(position.x)*size*sin(bend);
-      local.yz=rot(-.31+.571*b.y)*local.yz;
-      local.xy=rot(.397*sin(u*2.)+.638*flight.w)*local.xy;
-      local.xz=rot(.41*cos(u)+.361*b.z)*local.xz;
-      gl_Position=projectionMatrix*viewMatrix*vec4(p+local,1.);
-      uvWing=position.xy;
-      dye=flight.z<-.271?vec3(.064,.399,.977):flight.z>.42?vec3(.965,.616,.062):vec3(1.,.212,.013);
-      dye*=shimmer(crest(.5+.125*p.x));
-    }
-  `,
-    /* glsl */ `
-    varying vec2 uvWing;
-    varying vec3 dye;
-    void main(){
-      vec2 p=vec2(abs(uvWing.x),uvWing.y);
-      float a=length(vec2((p.x-.524)*1.926,(p.y-p.x*.531-.102)*2.271));
-      float b=length((p-vec2(.373,-.326))*vec2(2.656,2.483));
-      float r=min(a,b);
-      if(r>1. || abs(p.y)>.923)discard;
-      float k=atan(p.y,p.x);
-      float veins=smoothstep(.03,.168,abs(sin(10.58*k)));
-      vec3 c=mix(vec3(.013,.006,.014),dye*(.873+.33*p.y),veins*(1.-smoothstep(.678,.815,r))*smoothstep(.048,.083,p.x));
-      float dots=1.-smoothstep(.018,.088,abs(r-.841)+.058*abs(cos(32.*k)));
-      gl_FragColor=vec4(c+dots*vec3(.976,.884,.621),1.);
-    }
-  `,
-    { side: T.DoubleSide },
-  );
-  w.scene.add(noCull(g, m));
 }

@@ -11,6 +11,9 @@ import { roomGLSL, workshop } from './ebru-room.js';
 import { Troupe, line, lineGLSL, spare } from './ebru-troupe.js';
 import { marbled, marbledGLSL } from './agate-words.js';
 import { hands } from './ebru-hands.js';
+import { crowns } from './ebru-splash.js';
+import { cords } from './ebru-cords.js';
+import { TrayWalk } from './ebru-tread.js';
 
 const f = (x) => x.toFixed(4);
 
@@ -18,6 +21,10 @@ const f = (x) => x.toFixed(4);
 // whirls, which neither make nor lose any ink.
 const traceGLSL = /* glsl */ `
 uniform highp sampler2D ops,settled;
+uniform sampler2D mild;
+// How many dots of the settled picture one look covers, as a power of two. From
+// afar its thin lines are read from a smaller, softer copy, or they flicker.
+float grain=0.;
 uniform ivec2 range;
 uniform vec3 pigments[30];
 // The fourth number tells an animal from the ground.
@@ -39,7 +46,10 @@ vec4 pigment(vec2 q,float size,vec4 what){
       c=x<.55?pigments[o]:x<.95?pigments[o+1]:x<2.3?pigments[o+2]:x<2.75?pigments[o+3]:x<3.9?pigments[o+4]
         :x<4.3?pigments[o+3]:x<5.5?pigments[o+2]:x<5.85?pigments[o+1]:x<6.9?pigments[o+3]:pigments[o+4];
     else c=x<1.?pigments[o+1]:x<3.2?pigments[o]:pigments[o+3];
-    c*=.9+.2*noise(q*7.+what.y);
+    // Every ring is itself many thin ones, and the gold has grain.
+    float fine=abs(fract(3.*x+.5*noise(q*5.))-.5);
+    c*=1.-.2*smoothstep(.2,.02,fine)*smoothstep(size*.9,size*.3,length(q)+.12*noise(q*9.));
+    c*=.78+.44*noise(q*6.+what.y)*(.7+.6*noise(q*23.));
   }
   // Pigment crowds at the rim of a drop.
   return vec4(c*(1.-.3*exp(-edge*150.)),step(7.5,what.x));
@@ -77,7 +87,9 @@ vec4 trace(vec2 p){
   }
   if(range.x==0)return vec4(clear_(p),0.);
   // The root keeps dark inks smooth in eight bits.
-  vec4 c=texture2D(settled,.5+.5*p/vec2(${f(pond.x * spare)},${f(pond.y * spare)}));
+  vec2 uv=.5+.5*p/vec2(${f(pond.x * spare)},${f(pond.y * spare)});
+  vec4 c=textureLod(settled,uv,0.);
+  if(grain>0.)c=mix(c,textureLod(mild,uv,max(0.,grain-1.)),min(1.,grain));
   return vec4(c.rgb*c.rgb,c.a);
 }
 `;
@@ -105,6 +117,13 @@ class Sheet {
       });
     this.prints = [small(), small(), small()];
     const u = w.uniforms;
+    this.mild = new T.WebGLRenderTarget(16, 9, {
+      depthBuffer: false,
+      stencilBuffer: false,
+      generateMipmaps: true,
+      minFilter: T.LinearMipmapLinearFilter,
+    });
+    u.mild = uniform(this.mild.texture);
     u.ops = uniform(this.ops);
     u.settled = uniform(this.copies[0].texture);
     u.range = uniform([0, 0]);
@@ -198,25 +217,29 @@ class Sheet {
     this.copies[1] = a;
     this.settled = n;
     this.strip = -1;
+    this.fresh = true;
+  }
+  // A small picture of the sheet, soft where it is asked for softly.
+  keep(renderer, from, to) {
+    this.copy.material.uniforms.src.value = from.texture;
+    to.scissorTest = false;
+    renderer.setRenderTarget(to);
+    renderer.render(this.copy, this.camera);
   }
   prepare(renderer, height) {
     const { marbler, copies } = this,
       size = height > 1300 ? 2560 : 1920;
     if (copies[0].width !== size) {
       for (const c of copies) c.setSize(size, (size * 9) / 16);
+      this.mild.setSize(size / 2, (size * 9) / 32);
       this.version = -1;
     }
     if (this.version !== marbler.version) {
       // The old picture is on the paper now.
       if (this.version >= 0) {
-        copies.unshift(copies.pop());
-        [copies[0], copies[1]] = [copies[1], copies[0]];
+        copies.push(copies.shift());
         this.early = Math.max(this.early, strips * 3);
-        this.copy.material.uniforms.src.value = copies[2].texture;
-        const to = this.prints[this.troupe.printed];
-        to.scissorTest = false;
-        renderer.setRenderTarget(to);
-        renderer.render(this.copy, this.camera);
+        this.keep(renderer, copies[2], this.prints[this.troupe.printed]);
       }
       this.version = marbler.version;
       this.uniforms.pigments.value = this.w.uniforms.pigments.value = inks(marbler.ink);
@@ -252,17 +275,24 @@ class Sheet {
       this.old(renderer, Math.floor(this.early / strips), this.early % strips);
       this.early++;
     }
+    if (this.fresh) this.keep(renderer, copies[0], this.mild);
+    this.fresh = false;
     const u = this.w.uniforms;
     u.settled.value = copies[0].texture;
     u.print.value = copies[2].texture;
     u.range.value = [this.settled, count];
-    for (const a of this.troupe.line) a.uniforms.print.value = this.prints[a.slot].texture;
+    this.walk.prepare(renderer, this);
+    u.aged.value = this.prints[this.troupe.printed].texture;
+    for (const a of this.troupe.line) a.uniforms.print.value = a.uniforms.soft.value = this.prints[a.slot].texture;
     // The great one is still in the tray, or on the sheet that comes off it.
     const { great } = this.troupe;
+    if (great.state === 'rise' && !this.raised) this.keep(renderer, copies[0], this.prints[1]);
+    this.raised = great.state === 'rise';
+    great.uniforms.soft.value = this.prints[1].texture;
     great.uniforms.print.value = (marbler.grand && !marbler.lifted ? copies[0] : this.prints[1]).texture;
   }
   dispose() {
-    for (const c of [...this.copies, ...this.prints]) c.dispose();
+    for (const c of [...this.copies, ...this.prints, this.mild]) c.dispose();
     this.ops.dispose();
     for (const m of [this.mesh, this.copy]) {
       m.geometry.dispose();
@@ -296,10 +326,24 @@ function water(w) {
       ${traceGLSL}
       ${roomGLSL}
       ${marbledGLSL}
-      uniform vec4 ripples[6],tool,alive;
-      uniform float cover,hole;
+      uniform vec4 ripples[6],tools[2],alive;
+      uniform vec2 leans[2];
+      uniform float cover,hole,walked;
+      uniform sampler2D bare,figure;
       varying vec3 at;
       varying vec2 st;
+      // The sheet at x. While the elephant walks, the water it left is bare and
+      // the elephant lies where it has got to.
+      vec4 laid(vec2 x){
+        vec4 here=trace(x);
+        if(walked<=0.)return here;
+        vec2 uv=.5+.5*x/vec2(${f(pond.x * spare)},${f(pond.y * spare)});
+        vec3 under=texture2D(bare,uv).rgb;
+        here=mix(here,vec4(under*under,0.),here.a);
+        vec4 top=texture2D(figure,uv);
+        vec3 ink=top.rgb/max(top.a,.001);
+        return mix(here,vec4(ink*ink,1.),top.a);
+      }
       void main(){
         vec2 p=at.xy,slope=vec2(0.);
         for(int i=0;i<6;i++){
@@ -314,12 +358,14 @@ function water(w) {
         vec2 q=p-alive.xy;
         float near=exp(-1.1*dot(q,q))*alive.z;
         vec2 seen=p+.012*slope;
-        seen-=near*vec2(.03*sin(2.1*q.y-1.7*clock)+.02*q.y*sin(1.1*clock),.026*sin(2.4*q.x-2.2*clock)+alive.w*.05*(1.-.4*q.x*q.x));
+        // A foot that is down stays down: no breathing while it walks.
+        seen-=near*(1.-walked)*vec2(.03*sin(2.1*q.y-1.7*clock)+.02*q.y*sin(1.1*clock),.026*sin(2.4*q.x-2.2*clock)+alive.w*.05*(1.-.4*q.x*q.x));
         vec2 here=seen;
         seen=written(seen);
         // Four looks for every dot, and what they differ by is the edge of the ink.
         vec2 dx=dFdx(seen)*.25,dy=dFdy(seen)*.25;
-        vec4 a=trace(seen+dx+.5*dy),b=trace(seen-dx-.5*dy),d=trace(seen-.5*dx+dy),e=trace(seen+.5*dx-dy);
+        grain=max(0.,log2(1e-4+max(length(dx),length(dy))*2.*float(textureSize(settled,0).x)/${f(2 * pond.x * spare)}));
+        vec4 a=laid(seen+dx+.5*dy),b=laid(seen-dx-.5*dy),d=laid(seen-.5*dx+dy),e=laid(seen+.5*dx-dy);
         vec4 ink=.25*(a+b+d+e);
         // Clear water, where the animal stood up and left.
         vec3 c=mix(ink.rgb,pigments[4]*(1.2+.8*noise(p*6.+swift)),hole*ink.a);
@@ -331,11 +377,14 @@ function water(w) {
         float nv=sat(-dot(v,n)),shine=.03+.6*pow(1.-nv,4.);
         float lamp=.8+.34*exp(-.5*dot(p-vec2(-.5,.35),p-vec2(-.5,.35)))+.1*lightLevel.x;
         lamp*=1.+.5*dot(n.xy,vec2(-.5,.8));
-        // The tool stands over the ink and keeps the light off it.
-        vec2 t=p-tool.xy-vec2(.02,-.03)-vec2(.3,-.36)*tool.z;
-        float shade=tool.w<.5?0.:tool.w<1.5?
-          .5*exp(-pow(length(vec2(dot(t,vec2(.64,-.77)),max(0.,-dot(t,vec2(.77,.64)))))/(.022+.1*tool.z),2.))*exp(-.5*length(t))
-          :0.;
+        // The tools stand over the ink and keep the light off it.
+        float shade=0.;
+        for(int i=0;i<2;i++){
+          vec4 k=tools[i];
+          vec2 way=leans[i],t=p-k.xy-vec2(.49,-.35)*k.z;
+          float far=dot(t,way);
+          shade=max(shade,.5*k.w*exp(-pow(length(vec2(dot(t,vec2(way.y,-way.x)),max(0.,-far)))/(.014+.1*k.z),2.))*exp(-1.6*max(0.,far)));
+        }
         // Under the rim of the tray it is darker.
         vec2 wall=vec2(${f(pond.x)},${f(pond.y)})-abs(p);
         shade=max(shade,.5*exp(-9.*min(wall.x,wall.y)));
@@ -404,9 +453,9 @@ function sheet(w) {
       /* glsl */ `
       ${stageGLSL}
       ${roomGLSL}
-      uniform sampler2D settled,print;
+      uniform sampler2D settled,print,aged;
       uniform vec4 page;
-      uniform float soak,blank;
+      uniform float soak,blank,taken;
       ${lineGLSL}
       varying vec3 at,nor;
       varying vec2 st;
@@ -416,18 +465,23 @@ function sheet(w) {
         bool dry=dot(n,v)<0.;
         vec2 uv=.5+(st-.5)*${f(0.985 / spare)};
         float fibre=fbm(st*vec2(240.,160.));
-        vec3 white=vec3(.4,.33,.27)*(.88+.24*fibre);
-        vec4 kept=page.y>0.?texture2D(print,uv):texture2D(settled,uv);
+        vec3 white=vec3(.33,.265,.19)*(.7+.24*fibre+.36*fbm(st*vec2(8.,5.)));
+        // From the moment the bath under it is made new, the sheet has its own print.
+        vec4 kept=taken>.5?texture2D(print,uv):texture2D(settled,uv);
         vec3 ink=kept.rgb*kept.rgb;
         vec2 on=(st*2.-1.)*half_;
         vec3 c;
-        if(dry){
+        if(page.y<=0.&&!dry){
+          // It has not touched the ink yet.
+          n=-n;
+          c=white;
+        }else if(dry){
           // Damp shows through in spots that grow together.
           float damp=smoothstep(.0,.35,soak*1.5-fbm(st*vec2(9.,5.)+3.)-.12);
           c=white*mix(vec3(1.),.35+.65*ink/(.35+dot(ink,vec3(.33))),.62*damp)*mix(1.,.8,damp);
         }else{
           n=-n;
-          c=mix(dried(ink,on),bare(on),blank*smoothstep(.3,.62,kept.a));
+          c=mix(dried(ink,on),bare(on,ink,texture2D(aged,uv,4.).a),blank*smoothstep(.3,.62,kept.a));
         }
         float key=.42+.66*sat(dot(n,normalize(vec3(-.35,-.15,.9))));
         c*=mix(key,1.,page.w);
@@ -476,8 +530,9 @@ function washing(w, bath) {
         uniform sampler2D print;
         varying vec2 on;
         void main(){
-          vec4 k=texture2D(print,.5+.5*on/vec2(${f(pond.x * spare)},${f(pond.y * spare)}));
-          vec3 c=mix(dried(k.rgb*k.rgb,on),bare(on),smoothstep(.3,.62,k.a));
+          vec2 uv=.5+.5*on/vec2(${f(pond.x * spare)},${f(pond.y * spare)});
+          vec4 k=texture2D(print,uv);
+          vec3 ink=k.rgb*k.rgb,c=mix(dried(ink,on),bare(on,ink,texture2D(print,uv,4.).a),smoothstep(.3,.62,k.a));
           vec2 e=1.-abs(on)/half_;
           if(min(e.x*1.78,e.y)<.02*fbm(on*45.))discard;
           gl_FragColor=vec4(c,1.);
@@ -502,10 +557,10 @@ export function agate(models, seed) {
     bloom: 0.09,
     exposure: 0.98,
     dir: [-0.42, 0.3, 0.86],
-    sky: 0xb9c6d8,
-    fill: 0x3a2a22,
-    light: 0xffe2bd,
-    fog: 0x120b08,
+    sky: 0x4a5f92,
+    fill: 0x1d120d,
+    light: 0xd8b48c,
+    fog: 0x050508,
     fade: [30, 60],
   });
   // Here z is up.
@@ -513,11 +568,16 @@ export function agate(models, seed) {
   w.palette([0xffc27a, 0x9c4a2a, 0xffe6b0]);
   const u = w.uniforms;
   u.pigments = uniform(inks(0));
-  u.daylight = uniform(color(0xdfeaff));
+  u.daylight = uniform(color(0x8fb4e6));
+  // The candles on both sides of the bench.
+  w.point(0, -2.62, 1.4, 0.7, 0xff8a3a, 2.6, 4.5, 1);
+  w.point(1, 2.76, 1.4, 0.7, 0xff8a3a, 2.6, 4.5, 5);
   u.print = uniform(null);
+  u.aged = uniform(null);
   u.page = uniform(new T.Vector4());
   u.held = uniform(new T.Vector4());
-  u.tool = uniform(new T.Vector4());
+  u.tools = uniform([new T.Vector4(), new T.Vector4()]);
+  u.leans = uniform([new T.Vector2(1, 0), new T.Vector2(1, 0)]);
   u.alive = uniform(new T.Vector4());
   u.ripples = uniform(Array.from({ length: 6 }, () => new T.Vector4()));
   u.soak = uniform(0);
@@ -525,6 +585,7 @@ export function agate(models, seed) {
   u.hang = uniform(0);
   u.hole = uniform(0);
   u.blank = uniform(0);
+  u.taken = uniform(0);
   const omen = omens(w, { rest: 44, first: 34, rise: 1.2, hold: 12, fall: 2 });
   const plan = marble(w.design);
   const marbler = new Marbler(
@@ -535,17 +596,24 @@ export function agate(models, seed) {
   );
   u.pigments.value = inks(marbler.ink);
   const troupe = new Troupe(w, marbler),
-    bath = new Sheet(w, marbler, troupe);
+    bath = new Sheet(w, marbler, troupe),
+    walk = (bath.walk = new TrayWalk(w.gaits, seed, marbler, strips, { glsl: stageGLSL + traceGLSL, uniforms: u }));
+  Object.assign(u, walk.uniforms);
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   water(w);
   const page = sheet(w),
     hung = washing(w, bath),
     { needle, comb, board, pins, pegs, spray, brushes } = workshop(w),
     hand = hands(w, marbler, { needle, comb, board, pins, brushes });
+  const loft = cords(w, troupe);
+  const crown = crowns(w);
   marbled(w, marbler, models.nets['growth-agate'], needle);
+  // The pen of the title is a copy of the awl, and one of the two takes its place.
+  const stylus = w.scene.children.findLast((o) => o.isGroup && !o.visible && o.children.length === needle.children.length);
   const { dispose } = w;
   w.dispose = () => {
     bath.dispose();
+    walk.dispose();
     dispose?.call(w);
   };
   let far = 1,
@@ -554,6 +622,7 @@ export function agate(models, seed) {
   w.simulations.push((dt) => {
     const calm = still.matches;
     marbler.step(dt, { attacks: w.meter.attacks, punch: w.meter.response.punch, calm });
+    walk.step(dt, calm);
     troupe.step(dt, { rare: omen.value.y, kick: marbler.kick, beat: marbler.beat, calm, far });
     const away = Number(troupe.away);
     far += (away - far) * -Math.expm1(-dt * (calm ? 0.6 : 0.8));
@@ -570,11 +639,12 @@ export function agate(models, seed) {
     marbler.write(late);
     bath.ops.needsUpdate = true;
     marbler.ripples.forEach((r, i) => u.ripples.value[i].set(...r));
-    hand(fraction, u.tool.value);
+    hand(fraction, u.tools.value, u.leans.value, stylus);
     u.alive.value.set(marbler.well[0], marbler.well[1], open, marbler.kick);
     const { great } = troupe;
     u.hole.value = marbler.grand && !marbler.lifted && great.state !== 'none' ? 1 : 0;
     u.blank.value = Number(great.state !== 'none');
+    u.taken.value = Number(!!marbler.lifted);
     // The paper.
     const on = stage === 'lift';
     page.visible = on && since > paper.start;
@@ -590,12 +660,13 @@ export function agate(models, seed) {
       u.held.value.set(0.05 * Math.sin(0.9 * t), 0.1, 0.95 + 0.05 * Math.sin(1.2 * t), 0.66);
     } else u.cover.value = 0;
     if (on) u.hang.value = (troupe.printed - 1) * line.gap;
+    loft(page.visible, marbler.time - late / 30);
     hung.forEach((mesh, i) => (mesh.visible = troupe.line[i].state !== 'none'));
     pegs.forEach((peg, i) => {
-      peg.visible = hung[i].visible;
       peg.position.z = -troupe.dip((i - 1) * line.gap);
     });
     spray(troupe.drops);
+    crown(troupe.crown, troupe.time - late / 30);
     const v = w.movement.pose,
       t = w.time,
       sway = still.matches ? 0.25 : 1,

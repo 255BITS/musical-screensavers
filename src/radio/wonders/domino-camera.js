@@ -53,7 +53,7 @@ export function shots({ run, hand: h, still, trait, pose }) {
       return goal([-17 * h, 31 + 4 * u, z + 30 - 8 * u], [6 * h, 0.6, z - 9], {
         fov: 38,
         focus: [-4 * h, 1, z - 1],
-        open: 0.022,
+        open: 0.012,
         half: 46,
         center: [0, z - 12],
         weight: u < 0.02 && !started ? 40 : 3,
@@ -64,7 +64,7 @@ export function shots({ run, hand: h, still, trait, pose }) {
       goal([-57 * h, 9 - 3 * u, 41], [6 * h, 0, -8], {
         fov: 36,
         focus: [-34 * h, 1, 20],
-        open: 0.02,
+        open: 0.012,
         half: 66,
         weight: 2,
       }),
@@ -75,7 +75,7 @@ export function shots({ run, hand: h, still, trait, pose }) {
       return goal([13 * h, 6.5 + 9 * u, 43], [-4 * h, 0, 4], {
         fov: 36,
         focus: [0, 1, Math.min(z + 2, 34)],
-        open: 0.02,
+        open: 0.012,
         half: 66,
         weight: 2.6,
       });
@@ -84,7 +84,7 @@ export function shots({ run, hand: h, still, trait, pose }) {
       goal([-61 * h, 7, -22], [-30 * h, 1, -50], {
         fov: 38,
         focus: [-36 * h, 1, -40],
-        open: 0.018,
+        open: 0.012,
         half: 40,
         center: [-36 * h, -46],
         weight: 2.1,
@@ -138,7 +138,7 @@ export function shots({ run, hand: h, still, trait, pose }) {
         goal([eye[0] * h, eye[1], eye[2]], [at[0] * h, at[1], at[2]], {
           fov: 36,
           focus: [x, y + 1, z],
-          open: 0.02,
+          open: 0.012,
           half: 24,
           center: [x, z],
           weight: 3.1,

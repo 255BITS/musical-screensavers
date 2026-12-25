@@ -202,14 +202,13 @@ function head(pen, t, roar, fire) {
     ]);
   pen.hole(() => {
     pen.shape([
-      [0.06, 0.095],
-      [0.095, 0.13],
-      [0.15, 0.108],
-      [0.105, 0.082],
+      [0.05, 0.118],
+      [0.1, 0.116],
+      [0.165, 0.082, 1],
+      [0.105, 0.09],
     ]);
     pen.disc(0.425, 0.115, 0.016, 0.011, 30);
   });
-  pen.disc(0.107, 0.107, 0.011, 0.018);
   // Two long whiskers.
   for (const k of [1, -0.6])
     pen.limb(
@@ -227,9 +226,9 @@ function head(pen, t, roar, fire) {
 }
 
 // shift moves the picture of this wall: its middle lies `shift` away from the corner.
-export function dragon(pen, { t = 0, at = 3, shift = 0, roar = 0, fire = 0 } = {}) {
+export function dragon(pen, { t = 0, at = 3, shift = 0, roar = 0, fire = 0, whole = false } = {}) {
   const p = spine(at, t).map(([x, y]) => [x - shift, y]);
-  const seen = (i) => Math.abs(p[i][0]) < 3.6;
+  const seen = (i) => whole || Math.abs(p[i][0]) < 3.6;
   const heading = (i) => {
     const a = p[Math.min(parts, i + 1)],
       b = p[Math.max(0, i - 1)];

@@ -1,15 +1,12 @@
-import { TAU, clamp, mix, smooth } from '../random.js';
+import { clamp, mix, smooth } from '../random.js';
 import { slot, cargo } from './octopus-hold.js';
 
-const { sin, max, min, exp, abs } = Math;
+const { sin, max, min, exp } = Math;
 const ease = (k) => smooth(0, 1, k);
 
 // What happens, in order. A painted octopus looks at you, leaves its pot, pours
 // itself into it, is a bunch of flowers while the shark goes by, walks off with
 // the pot, and turns into the picture on the next one.
-
-// Ground covered in one round of an arm.
-const PACE = 1.36;
 
 export class Tale {
   constructor(rng, order, still) {
@@ -104,7 +101,9 @@ export class Tale {
     if (act === 'live') {
       const near = age > 1.5 && age < 6.6 && !this.still;
       // It does not crowd out a title which is being read.
-      return near && !this.titled ? [x + 0.5, 2.1, 4.3, x + 0.28, 1.93, 1.4] : [x + 0.9, 1.9, 6.9, x + 0.15, 1.75, 1];
+      return near && !this.titled
+        ? [x + 0.5, 2.1, 4.3, x + 0.28, 1.93, 1.4]
+        : [x + 0.9, 1.9, 6.9, x + 0.15, 1.75, 1];
     }
     if (act === 'grand') return [x + 0.9 * s, 2.45, 8.0, x, 1.42, -1.6];
     if (act === 'pour') return [x + 0.7, 2.75, 7.7, x, 2.15, 0.2];
@@ -112,7 +111,7 @@ export class Tale {
       return age > 1 && age < 11
         ? [x - 0.4 + 0.3 * s, 2.75, 7.9, x, 2.25, 0]
         : [x + 0.2, 2.9, 6.2, x, 2.2, 0];
-    if (act === 'carry') return [px + 0.9, 1.75, 7.1, px + 0.55, 1.6, 0];
+    if (act === 'carry') return [px + 0.9, 1.85, 7.9, px + 0.55, 1.8, 0];
     return [px + 1.55, 2.0, 8.2, px + 1.5, 1.5, 0];
   }
   step(dt, { beat, hit, low }, calling) {
@@ -152,7 +151,12 @@ export class Tale {
       pitch = 0;
     const roll = 0.1 * sin(0.7 * this.time);
     if (act === 'paint') {
-      Object.assign(want, { q: 0, flood: 0, ghost: 0, stir: smooth(1.4, 4, age) });
+      Object.assign(want, {
+        q: 0,
+        flood: 0,
+        ghost: 0,
+        stir: smooth(1.4, 4, age),
+      });
       now.q = 0;
       const start = this.first ? 1.1 : 3;
       // Two blinks and a look around. Did that pot just...?
@@ -173,7 +177,10 @@ export class Tale {
       if (age > 2.1) want.flood = 1;
       fast = 2.6;
       want.wide = 0.6 * smooth(1.8, 2.6, age);
-      if (cue(4.7, 5.8)) this.enter(this.short ? 'pour' : 'live');
+      if (cue(4.7, 5.8)) {
+        this.rushed = false;
+        this.enter(this.short ? 'pour' : 'live');
+      }
     } else if (act === 'live') {
       at[0] = -0.32 + 0.16 * sin(0.9 * this.time);
       at[1] = 1.62 + 0.12 * sin(1.3 * this.time) + 0.08 * now.pulse;
@@ -232,26 +239,25 @@ export class Tale {
       if (this.height > 1.9) lid = 1;
       if (age > 13) this.enter('carry');
     } else if (act === 'carry') {
-      const go = smooth(0.7, 1.5, age) * smooth(9.3, 8.5, age);
-      at[1] = 2.5 + 0.05 * abs(sin(now.gait));
+      const go = smooth(0.7, 1.5, age) * smooth(11.3, 10.5, age);
+      at[1] = 2.5;
       at[2] = 0;
       // It is not lowered: it is dropped.
-      const falling = clamp((age - 9) / 0.34);
+      const falling = clamp((age - 11) / 0.34);
       Object.assign(want, {
         squeeze: 1,
         tuck: 0.4,
-        lift: 0.52 * smooth(0, 1, age) * smooth(9.6, 9, age),
+        lift: 0.52 * smooth(0, 1, age) * smooth(11.6, 11, age),
         gx: 0.26,
         ghost: 0,
       });
       want.wide = 0.35 + 0.3 * now.pulse;
       now.stride += (go - now.stride) * -Math.expm1(-5 * dt);
-      this.trip = min(1, (this.trip ?? 0) + (dt * go) / 7.4);
-      // The arms go round by the ground the pot covers, so that they do not slide.
-      const was = now.potX;
-      now.potX = home + (slot - 2.95) * this.trip;
-      now.gait += ((now.potX - was) * TAU) / PACE;
-      now.tilt = 0.055 * sin(now.gait) * now.stride;
+      this.trip = min(1, (this.trip ?? 0) + (dt * go) / 9.4);
+      // The arms step by the ground the pot covers, so that they do not slide.
+      now.gait = (slot - 2.95) * this.trip;
+      now.potX = home + this.walk.along(now.gait);
+      now.tilt = this.walk.lean(now.gait) * now.stride;
       yaw = 0.35 * smooth(0.5, 2, age);
       if (falling > 0 && !this.count) this.high ??= now.lift;
       if (falling === 1 && !this.count) {
@@ -259,12 +265,18 @@ export class Tale {
         this.sets++;
       }
       // It may only stop where it meant to go.
-      if (age > 9.6) {
+      if (age > 11.6) {
         this.high = undefined;
         this.enter('ink');
       }
     } else if (act === 'ink') {
-      Object.assign(want, { squeeze: 1, tuck: 0.5, gx: 0.28, gy: -0.03, ghost: 0 });
+      Object.assign(want, {
+        squeeze: 1,
+        tuck: 0.5,
+        gx: 0.28,
+        gy: -0.03,
+        ghost: 0,
+      });
       at[2] = 0;
       at[1] = age < 1.15 ? 2.32 + 0.1 * smooth(0.2, 0.8, age) : 0.9;
       want.puff = age > 0.35 && age < 0.95 ? 1 : 0;
@@ -293,7 +305,8 @@ export class Tale {
       if (now.run > 0 || (this.act !== 'grand' && now.copies > 8)) {
         // A pool that has not yet soaked away is run into again.
         const pool = this.stain;
-        if (!now.run && (pool.at !== this.turn || !pool.wet)) Object.assign(pool, { at: this.turn, amount: 0 });
+        if (!now.run && (pool.at !== this.turn || !pool.wet))
+          Object.assign(pool, { at: this.turn, amount: 0 });
         now.run = min(1, now.run + dt / 2.8);
         pool.amount = max(pool.amount, now.run);
         pool.wet = min(1, pool.wet + dt);
@@ -324,13 +337,14 @@ export class Tale {
     }))
       near(key, want[key], rate);
     if (this.act === 'carry' && this.high !== undefined) {
-      const k = clamp((this.age - 9) / 0.34);
+      const k = clamp((this.age - 11) / 0.34);
       now.lift = this.high * (1 - k * k);
     }
     // The body leaves and lands at an even pace.
     const pace = (key, long) => (now[key] = clamp(now[key] + (Math.sign(want[key] - now[key]) * dt) / long));
-    pace('q', want.q ? 1.15 : 0.7);
-    pace('flood', want.flood ? 2.2 : 0.7);
+    // Startled, it is out in under a second, but it is never simply there.
+    pace('q', want.q ? (this.rushed ? 0.95 : 1.3) : 0.7);
+    pace('flood', want.flood ? (this.rushed ? 0.8 : 2.2) : 0.7);
     pace('reach', 1.3);
     near('x', at[0], fast);
     near('y', at[1], fast);
@@ -358,13 +372,12 @@ export class Tale {
   }
   // Every arm off the clay at once, in full color.
   burst() {
-    for (let i = 0; i < 8; i++) this.send(i, 'free', 0.45);
+    for (let i = 0; i < 8; i++)
+      if (this.way[i][1] === 'print') this.send(i, 'free', 0.75, 0.02 * ((5 * i) % 8));
     this.enter('peel');
+    this.rushed = true;
     this.count = 8;
     this.age = 2.6;
-    this.now.flood = 1;
-    this.now.q = Math.max(this.now.q, 0.35);
-    this.now.wide = 1;
   }
   // Drops of paint thrown at all the other pots, as soon as it is out in the
   // water, or out of the mouth of the pot it is hiding in. Not for long: a throw
@@ -386,7 +399,11 @@ export class Tale {
       peep = age > 5.6 && age < 8.8,
       over = age > 10.4;
     this.height = seen || over ? 2.3 : peep ? 2.17 : 1.25;
-    Object.assign(want, { squeeze: 1, tuck: 1, wide: seen && age > 1 ? 1 : peep ? 1 : 0.2 });
+    Object.assign(want, {
+      squeeze: 1,
+      tuck: 1,
+      wide: seen && age > 1 ? 1 : peep ? 1 : 0.2,
+    });
     now.sharkX = age > 0.9 && age < 11.8 ? -10.5 + 2.15 * (age - 0.9) : -60;
     if (now.sharkX > -59 && this.last.sharkX < -59) this.last.sharkX = now.sharkX;
     want.dusk = age > 1.6 && age < 9.4 ? 0.75 : 0;
@@ -396,12 +413,14 @@ export class Tale {
     for (let i = 0; i < 8; i++) {
       const up = this.way[i][1] === 'bloom' && now['k' + i] >= 1 && !over;
       if (up) now['g' + i] = min(1, now['g' + i] + dt / 0.9);
+      // The stalks sink back before the arms come out for another purpose.
+      else if (over) now['g' + i] = max(0, now['g' + i] - dt / 0.8);
       const open = up && now['g' + i] > 0.7;
       now['b' + i] = clamp(now['b' + i] + (open ? dt / 0.8 : over ? -dt / 0.7 : 0));
     }
     if (over && this.count === 8 && age > 11.1) {
       this.count = 9;
-      for (let i = 0; i < 8; i++) this.send(i, 'carry', 1.1, 0.07 * i);
+      for (let i = 0; i < 8; i++) this.send(i, 'carry', 1.7, 0.05 * ((3 * i) % 8));
     }
   }
   // The ink has landed. What was in the pot is on the next one.
@@ -422,6 +441,8 @@ export class Tale {
     this.dry = 0;
     this.inkOn = 1;
     now.potX = this.pots[1].x;
+    now.gait = 0;
+    this.walk.set(this.turn);
     Object.assign(now, {
       q: 0,
       flood: 0,

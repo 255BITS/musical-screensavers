@@ -13,11 +13,16 @@
 //     const { legs, rise, pitch } = horse.pose();
 //   });
 //
+// Leaps (leap.js) and the steps of people (dancer.js) are asked for the same way.
+//
 // The readers themselves are in locomotion.js. Weights are every pair of files
 // in models/gait, under the name of the file; a new one needs no change here.
 import { decodePairs } from '../digits.js';
 import { spend } from '../gradual.js';
 import { Locomotion, Swimmers, Travel, froude } from './locomotion.js';
+import { Leaps } from './leap.js';
+import { Steps } from './dancer.js';
+import { Crab, Cycles, Fin, Jelly, Octopus, Turtle, Wing } from './sea.js';
 
 // { name: { data, record } } from a build into { name: { bytes, record } },
 // each unpacked when first asked for.
@@ -123,6 +128,55 @@ export class Gaits {
   swimmer({ model = 'swim', ...options } = {}) {
     options.seed ??= this.next();
     return this.add(new LaterSwimmer(options, (o) => reader(this.model(model), Swimmers).swimmer(o)));
+  }
+
+  // A leap (leap.js) and the legs of a person (dancer.js); both cost little and
+  // are painted as they are asked.
+  leaper({ model = 'leap', ...options } = {}) {
+    options.seed ??= this.next();
+    return reader(this.model(model), Leaps).leaper(options);
+  }
+
+  dancer({ model = 'step', ...options } = {}) {
+    options.seed ??= this.next();
+    return reader(this.model(model), Steps).dancer(options);
+  }
+
+  // The sea networks (sea.js): a crab's legs, a moon jelly's bell, a turtle's
+  // front flippers, a manta's wing and one side of a cuttlefish's fin.
+  crab(options) {
+    return this.sea(Crab, 'crab', options);
+  }
+
+  jelly(options) {
+    return this.sea(Jelly, 'jelly', options);
+  }
+
+  turtle(options) {
+    return this.sea(Turtle, 'turtle', options);
+  }
+
+  cuttle(options) {
+    return this.sea(Fin, 'cuttle', options);
+  }
+
+  ray(options) {
+    return this.sea(Wing, 'ray', options);
+  }
+
+  // The cycles a sea network paints, for a creature with a mover of its own.
+  cycles(model) {
+    return reader(this.model(model), Cycles);
+  }
+
+  // The arms of a walking octopus, their free ends, and when each of them steps
+  // (octopus-walk.js).
+  octopus({ seed = this.next() } = {}) {
+    return new Octopus(this.model('octopus'), this.model('octotip'), this.model('octoround'), { seed });
+  }
+
+  sea(Kind, model, options = {}) {
+    return new Kind(reader(this.model(model), Cycles), { ...options, seed: options.seed ?? this.next() });
   }
 
   // Whole strides with no memory, for crowds drawn from a table: paint these in

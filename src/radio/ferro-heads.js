@@ -1,5 +1,5 @@
 import { clamp, mix, smooth } from '../random.js';
-import { face, front, lips } from './ferro-shape.js';
+import { face, front, lips, pivot, throat } from './ferro-shape.js';
 
 const { abs, exp, hypot, max, min, sqrt } = Math;
 
@@ -54,7 +54,7 @@ function mask(x, y, nose) {
   let z = w * dome((edge - x) / deep) ** 0.92;
   if (x < edge - deep) z = w * sqrt(max(0, 1 - ((edge - deep - x) / 1.4) ** 2));
   // Round over the top of the head, and under the line of the jaw.
-  z *= dome((4.12 - 0.3 * (x + 1.3) ** 2 - y) / 1.1);
+  z *= dome((3.98 - 0.3 * (x + 1.3) ** 2 - y) / 1.1);
   const jaw = 0.84 + 0.62 * max(0, (0.05 - x) / 1.2) ** 1.5 + 0.9 * max(0, -1.05 - x);
   z *= dome((y - jaw) / 0.45) ** 0.8;
   const lean = -1.3 - 0.12 * (y - 1);
@@ -100,9 +100,33 @@ function detail(x, y, open) {
     smooth(-0.7, -0.5, x) *
     smooth(-0.12, -0.24, x);
   // An ear, far back.
-  const ear = hypot((x + 1.36 + 0.2 * (y - 2.2)) / 0.2, (y - 2.2) / 0.36);
-  return z + 0.12 * exp(-(((ear - 0.85) / 0.22) ** 2)) - 0.05 * exp(-((ear / 0.5) ** 2));
+  const ey = y - 2.2,
+    ex = x + 1.36 + 0.2 * ey,
+    wide = 0.19 * (1 + 0.8 * ey),
+    ear = hypot(ex / wide, ey / 0.36),
+    behind = smooth(0.75, -0.35, ex / wide - 1.4 * max(0, ey));
+  // Its rolled edge, the fold inside that, the bowl, the lobe and the flap before it.
+  z += 0.085 * exp(-(((ear - 0.86) / 0.15) ** 2)) * mix(0.15, 1, behind) + 0.03 * smooth(1.05, 0.7, ear);
+  z += 0.045 * exp(-(((ear - 0.47) / 0.13) ** 2)) * behind;
+  z -= 0.075 * bump(ex, ey, 0.035, -0.03, 0.065, 0.12);
+  z += 0.045 * bump(ex, ey, 0.13, -0.05, 0.035, 0.06) + 0.05 * bump(ex, ey, 0.02, -0.28, 0.08, 0.06);
+  return z;
 }
+// How far a lock of the hair stands out. They are of all widths, run into each
+// other and come to an end, or they would lie on the head like slices.
+function lock(x, y) {
+  const flow =
+    y - 0.35 * x + 0.16 * (x + 1.2) ** 2 + 0.03 * Math.sin(4.3 * x + 2.1 * y) + 0.012 * Math.sin(11 * x - 5 * y);
+  const ends = (k, s) => 0.5 + 0.5 * Math.sin(k * flow + s * x);
+  return (
+    0.0045 * Math.sin(23 * flow + 2.2 * Math.sin(2.6 * x + 1)) * ends(7, 2.7) +
+    0.003 * Math.sin(57 * flow + 2.6 * Math.sin(3.7 * x)) * ends(13, -4.1) +
+    0.0016 * Math.sin(121 * flow + 3 * Math.sin(5.1 * x + 2)) * ends(19, 5.3)
+  );
+}
+// The head ends here; the wall behind it stays dark.
+const covered = (x, y) =>
+  smooth(0, 0.09, 3.97 - 0.3 * (x + 1.3) ** 2 - y) * mix(1, smooth(0.02, 0.35, skull(y) - x), smooth(2.9, 3.2, y));
 
 // 0.6 is skin, 1 the white of an eye, 0 a lash.
 function tone(x, y, open) {
@@ -123,11 +147,11 @@ function tone(x, y, open) {
   const lash = exp(-(((y - top) / 0.014) ** 2)) * smooth(-0.56, -0.5, x) * smooth(-0.12, -0.18, x);
   t = mix(t, 0.03, 0.92 * lash);
   t = mix(t, 0.1, 0.9 * smooth(1, 0.6, hypot((x - 0.13) / 0.06, (y - 1.8) / 0.028)));
-  return mix(t, 0.3, hairy(x, y));
+  return mix(t, 0.3 + 11 * lock(x, y), hairy(x, y));
 }
 const line = (y) => -0.5 - 0.28 * smooth(3.3, 2.7, y) + 0.36 * smooth(3.1, 3.5, y);
 function hairy(x, y) {
-  const top = smooth(0.09, -0.09, x - line(y));
+  const top = smooth(0.1, -0.16, x - line(y) + 5 * lock(x, y));
   const nape = smooth(1.75, 2.05, y + 0.5 * (x + 1.6));
   const ear = smooth(0.95, 1.2, hypot((x + 1.36 + 0.2 * (y - 2.2)) / 0.21, (y - 2.2) / 0.38));
   // In front of the ear it comes to a point.
@@ -178,15 +202,11 @@ export function* relief() {
       for (let i = left; i < right; i++) {
         const x = sheet.back + (i + 0.5) * side;
         const hair = hairy(x, y);
-        // Combed back, lock by lock.
-        const flow = y - 0.35 * x + 0.16 * (x + 1.2) ** 2;
         h[j * nx + i] =
           large[j * nx + i] +
           detail(x, y, open) * (1 - hair) +
-          hair *
-            (0.05 +
-              0.006 * Math.sin(31 * flow + 0.6 * Math.sin(5 * x)) +
-              0.0022 * Math.sin(83 * flow + 3 * x));
+          // Combed back, lock by lock.
+          hair * (0.03 + lock(x, y));
       }
       if (j % 12 === 0) yield;
     }
@@ -210,7 +230,7 @@ export function* relief() {
           y = sheet.low + (j + 0.5) * step;
         data[k] = 255 * (0.5 - 0.5 * a * n);
         data[k + 1] = 255 * (0.5 - 0.5 * b * n);
-        data[k + 2] = 255 * clamp(tone(x, y, open));
+        data[k + 2] = 255 * clamp(tone(x, y, open) * covered(x, y));
         data[k + 3] = 255 * clamp(1 - 0.9 * max(0, around));
       }
       if (j % 12 === 0) yield;
@@ -235,7 +255,12 @@ vec3 portrait(vec3 ray){
   vec3 front=normalize(vec3(to.x,0.,to.z));
   vec3 p=cameraPosition+ray*dot(to,front)/dot(ray,front);
   float q=dot(p,vec3(-front.z,0.,front.x)),y=p.y-${face.foot.toFixed(2)};
-  float r=abs(q),x=${face.gap.toFixed(2)}-pair.z-r-pair.w*(${lips.toFixed(3)}-y);
+  float r=abs(q),x=${face.gap.toFixed(2)}-pair.z-r;
+  // The head is turned back about the lips, and the throat is not.
+  float a=pair.w*smoothstep(${throat.map((v) => v.toFixed(2)).join()},y);
+  vec2 lip=vec2(${pivot.toFixed(3)},${lips.toFixed(3)}),e_=vec2(x,y)-lip;
+  x=lip.x+dot(e_,vec2(cos(a),sin(a)));
+  y=lip.y+dot(e_,vec2(-sin(a),cos(a)));
   if(x<${(sheet.back + 0.02).toFixed(2)}||y>${sheet.high.toFixed(2)})return vec3(0.);
   vec4 s=faceAt(vec2(x,y),pair.y);
   vec3 n=vec3(s.xy*2.-1.,0.);
@@ -262,6 +287,7 @@ vec3 portrait(vec3 ray){
   // A wet eye.
   vec2 e=vec2(x,y)-vec2(-.232,2.405);
   c+=vec3(1.)*exp(-dot(e,e)*4200.)*pair.y*lit*1.6;
+  c*=smoothstep(0.,.12,s.b+pair.y*step(y,2.7));
   c*=smoothstep(${(sheet.back + 0.02).toFixed(2)},-1.7,x)*smoothstep(-.2,.9,y)*smoothstep(${sheet.high.toFixed(2)},3.7,y);
   return c*pair.x;
 }

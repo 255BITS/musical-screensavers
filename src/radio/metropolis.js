@@ -13,6 +13,7 @@ import { writing } from './metropolis-words.js';
 import { brackets, garages } from './metropolis-fittings.js';
 import { BeatShape, wingbeats } from './fliers.js';
 import { horizon } from './foresight.js';
+import { freighter, freighterGLSL } from './metropolis-freighter.js';
 
 // A town at night, seen across the harbor. Its lit windows are the dots of a
 // picture: a face as wide as a district wakes up, blinks and watches the cars.
@@ -24,7 +25,7 @@ const owl = 0,
   horses = 3,
   serpent = 4;
 const harbor = 21.5,
-  ride = 15.5;
+  ride = 17;
 const { sin, exp, PI } = Math;
 const ease = (x) => x * x * x * (x * (6 * x - 15) + 10);
 
@@ -36,6 +37,9 @@ export const metropolis = gradual(function* (models, seed) {
     [0xff6fb0, 0x5a2bc8, 0xffb03a],
     [0x7fb2ff, 0x243fb0, 0xffc04a],
   );
+  // The far districts lie 420 beyond the quay. Cut off earlier, the avenue ended in bare sky.
+  w.camera.near = 0.3;
+  w.camera.far = 700;
   const u = w.uniforms;
   const rng = random(seed ^ 0x41f7);
   Object.assign(u, {
@@ -55,6 +59,7 @@ export const metropolis = gradual(function* (models, seed) {
   const show = yield* pictures(w);
   yield;
   writing(w, () => stage);
+  const sail = freighter(w);
   sky(w);
   town(w, show, seed);
   yield;
@@ -70,7 +75,7 @@ export const metropolis = gradual(function* (models, seed) {
   // The owl stays seated while the town is spelling.
   const ready = () => stage.act.town && u.wordsTake.value.z <= 0;
   const omen = omens(w, { rest: 34, first: 14, rise: 2.4, hold: 8.2, fall: 3, ready });
-  const stage = new Stage(w, rng, omen);
+  const stage = new Stage(w, rng, omen, sail);
   mirror(w, [w.scene.getObjectByName('ground')], 0, (renderer) => u.gaze.value.w > 0 && show.draw(renderer));
   const { dispose } = w;
   w.dispose = () => {
@@ -88,8 +93,9 @@ export const metropolis = gradual(function* (models, seed) {
 // The program of a visit. Faces over the harbor and rides through the avenue
 // take turns, and the music pushes the hands of the clock.
 class Stage {
-  constructor(w, rng, omen) {
+  constructor(w, rng, omen, sail) {
     this.w = w;
+    this.sail = sail;
     this.omen = omen;
     // No owl was recorded: its wings go the doves' way, very slowly.
     this.owlBeat = new BeatShape(wingbeats(w), 'dove', Math.floor(1e4 * (1 + w.design[2])));
@@ -136,13 +142,13 @@ class Stage {
     if (f.struck !== this.struck) {
       this.struck = f.struck;
       this.release(clamp(f.force, 0.6, 1.5) * (0.35 + 0.65 * Math.min(1, 1.6 * this.dark)), f.times > 0, f.landedGrand);
-    } else if (f.pause[2] > this.woke + 0.3 && this.wave > 1.8 && this.dark > 0.2)
+    } else if (f.pause[2] > this.woke + 0.3 && this.wave > 2.4 && this.dark > 0.2)
       this.release(0.7 * f.pause[2], false, false);
     this.woke = f.pause[2];
     const soon = f.until < horizon ? smooth(horizon, 0.8, f.until) * Math.min(1, f.force) : 0;
     const quiet = 0.85 * Math.max(f.pause[0], f.pause[1]);
     const goal = flying ? 0 : Math.max(soon, quiet);
-    if (this.dark < 0.02 && goal > 0 && this.wave > 1.7) {
+    if (this.dark < 0.02 && goal > 0 && this.wave > 2.3) {
       this.mode = f.pick('metropolis', 3);
       this.side2 = f.pick('metropolis:ear', 2) ? 1 : -1;
     }
@@ -151,8 +157,8 @@ class Stage {
     this.fill += this.wave < 1 ? 0 : clamp(fill - this.fill, -0.9 * dt, 0.8 * dt);
     this.wave += dt;
     // The dark stays until the returning light has covered it.
-    if (this.wave > 1.7 && this.wave - dt <= 1.7) this.dark = 0;
-    else if (this.wave > 1.7) this.dark += clamp(goal - this.dark, -0.9 * dt, 0.6 * dt);
+    if (this.wave > 2.3 && this.wave - dt <= 2.3) this.dark = 0;
+    else if (this.wave > 2.3) this.dark += clamp(goal - this.dark, -0.9 * dt, 0.6 * dt);
     this.rush += dt * (this.wave < 8 ? 3.5 * smooth(0, 0.5, this.wave) * this.blow * Math.exp(-0.7 * this.wave) * (f.calm ? 0.3 : 1) : 0);
   }
   release(blow, again, grand) {
@@ -171,7 +177,7 @@ class Stage {
     // Nobody leaves while the bird is in the air, and nobody starts for the
     // clouds with a moment about to land or just landed.
     const f = w.foresight,
-      end = this.act.town ? harbor - 4 : ride - 7,
+      end = this.act.town ? harbor - 4 : ride - 8.5,
       stay =
         ((f.until < horizon || this.wave < 3) && this.age > end && this.age < end + 3) ||
         // The town stays up until what its windows spell has been read.
@@ -180,7 +186,8 @@ class Stage {
     // A title that waits for the town brings the ride home sooner.
     const haste = !this.act.town && w.inscription.due ? 2.3 : 1;
     this.age += dt * (flying ? 0.05 : (0.94 + 0.3 * w.meter.drive + 0.3 * mass[3]) * (1 - 0.92 * this.linger) * haste);
-    if (this.age > (this.act.town ? harbor : ride)) {
+    // Nor does the bird have to be cut off in the air.
+    if (!flying && this.age > (this.act.town ? harbor : ride)) {
       this.part = (this.part + 1) % this.program.length;
       this.age = this.lastAge = 0;
       this.first = false;
@@ -237,10 +244,13 @@ class Stage {
       owl_ = this.owlBeat;
     // root, middle and tip of the wing, each a little later, then the body
     u.owlWing.value.set(owl_.stroke(beat), owl_.stroke(beat - 0.055), owl_.stroke(beat - 0.11), owl_.rise(beat));
-    const eye = [0, 0, 0],
-      at = [0, 0, 0];
-    let fov,
-      murk = 0;
+    // Where the camera stands on the quay and looks to, also as the ride begins.
+    const wander = 6 * sin(0.13 * t + 2 * v[4]);
+    const eye = [wander, 9 + 0.8 * v[5], 104 + 3 * v[6]];
+    let slope = [0, 5.4 / eye[2]],
+      fov = 41.5,
+      murk = 0,
+      up = 0;
     if (act.town) {
       // Along the quay. Once, the camera steps aside, and the face comes apart
       // into houses that stand far behind each other.
@@ -250,35 +260,41 @@ class Stage {
         bump((age - 13.4) / 5.6) *
         (1 - bird) *
         (this.still ? 0 : act.face < whale ? 1 : 0.25);
-      const wander = 6 * sin(0.13 * t + 2 * v[4]);
-      const down = this.first || this.still ? 0 : 1 - ease(clamp(age / 3.4));
+      up = this.first || this.still ? 0 : 1 - smooth(0, 3.2, age);
       eye[0] = wander * (1 - bird) + aside;
-      eye[1] = 9 + 0.8 * v[5] + 46 * down - 2.5 * bird;
-      eye[2] = 104 + 3 * v[6] + 22 * bird + 12 * down;
-      at[0] = 0.45 * eye[0] - 0.2 * aside;
-      at[1] = eye[1] + 5.4 + 9 * bird - 40 * down;
-      at[2] = 0;
-      fov = 41.5;
+      eye[1] += 62 * up - 2.5 * bird;
+      eye[2] += 22 * bird;
+      slope = [(-0.55 * eye[0] - 0.2 * aside) / eye[2], (5.4 + 15 * bird) / eye[2]];
       murk = this.first || this.still ? 0 : 1 - smooth(0.2, 2.6, age);
       u.aim.value.set(wander * (1 - bird), 9, 100);
     } else {
       const go = smooth(0, 10, age);
-      const far = 104 * go + 4.6 * (age - 1 + exp(-age));
-      const up = Math.max(0, age - 10.6);
-      const z = 104 - far;
-      const weave = 0.9 * sin(0.31 * t) * go;
-      eye[0] = 6 * sin(0.13 * t + 2 * v[4]) * (1 - go) + weave;
-      eye[1] = mix(9, 3.3 + 0.4 * v[5], smooth(0.35, 0.95, go)) + 3 * up * up;
+      const climb = ease(clamp((age - 9.2) / 7.2));
+      const z = eye[2] - eye[2] * go - 4.6 * (age - 1 + exp(-age));
+      const weave = 0.9 * sin(0.31 * t) * go * (1 - climb);
+      eye[0] = wander * (1 - go) + weave;
+      eye[1] = mix(mix(eye[1], 3.3 + 0.4 * v[5], smooth(0.35, 0.95, go)), 78, climb);
+      const near = [(-0.7 * weave + 0.6 * sin(0.23 * t + 1)) / 16, 0.12 - 0.42 * bump((age - 10.4) / 6.4)];
+      // At last it looks up at the moon, over the roofs of the town.
+      up = smooth(13.9, ride - 0.05, age);
+      slope = [mix((-0.55 * wander) / eye[2], near[0], go), mix(slope[1], near[1], go)];
       eye[2] = z;
-      at[0] = 0.3 * eye[0] + 0.6 * sin(0.23 * t + 1) * go;
-      at[1] = mix(13.6, eye[1] + 1.9, go) + 4 * up;
-      at[2] = z - mix(100, 16, go);
       fov = mix(41.5, 60 + 3 * v[7], go);
-      murk = smooth(12.6, ride - 0.2, age);
-      u.aim.value.set(6 * sin(0.13 * t + 2 * v[4]), 9, 100);
+      murk = smooth(13.3, 16, age);
+      u.aim.value.set(wander, 9, 100);
     }
+    // The ride ends and the next sight of the harbor begins with one and the
+    // same piece of sky, which is too far away to show where we stand.
+    this.sail(act.town ? (this.first || this.still || age > 9 ? null : ride + age) : age);
+    fov = mix(fov, 25, up);
+    const half = Math.atan(Math.tan((1.08 * fov * PI) / 360) * Math.max(1, 1.45 / w.camera.aspect));
+    const lift = Math.max(0.3, half + 0.06);
+    slope[0] = mix(slope[0], 0.31 * this.side, up);
+    slope[1] = mix(slope[1], Math.tan(lift), up);
+    const at = [eye[0] + 60 * slope[0], eye[1] + 60 * slope[1], eye[2] - 60];
     u.murk.value = murk;
-    const run = this.wave < 1.8 && this.wave >= 0;
+    // Until the second ring too has left the farthest houses.
+    const run = this.wave < 2.4 && this.wave >= 0;
     u.power.value.set(this.dark, run ? 62 * this.wave : -1, run ? Math.min(1.3, this.blow) : 0, this.mode);
     u.echo.value = this.echo;
     u.rush.value = this.rush;
@@ -290,14 +306,16 @@ class Stage {
       top = side ? 54 : 41;
     u.hub.value.set(side * (street + 15), ahead, foot + (top - foot) * this.fill);
     // For the greatest moment two beams of gold stand up from the house.
-    const up = side ? 57 : 41;
+    const crown = side ? 57 : 41;
     u.beam.value.set(
       (u.hub.value.x - eye[0]) / Math.max(1, eye[2] - ahead),
-      (up - eye[1]) / Math.max(1, eye[2] - ahead),
-      this.gold && this.wave < 8 ? smooth(0, 0.35, this.wave) * Math.exp(-0.45 * Math.max(0, this.wave - 3)) * smooth(8, 5, this.wave) : 0,
+      (crown - eye[1]) / Math.max(1, eye[2] - ahead),
+      this.gold && this.wave < 8 && up < 1 ? smooth(0, 0.35, this.wave) * Math.exp(-0.45 * Math.max(0, this.wave - 3)) * smooth(8, 5, this.wave) * (1 - up) : 0,
       0.3 + 0.4 * smooth(0, 3, this.wave),
     );
     w.view(eye, at, fov, 1.45);
+    // What fills the picture then is the sky, and that is far away.
+    w.focus += 6000 * up ** 8;
   }
 }
 const bump = (x) => (x <= 0 || x >= 1 ? 0 : ease(clamp(3 * x)) * ease(clamp(3 - 3 * x)));
@@ -308,12 +326,15 @@ function sky(w) {
     /* glsl */ `
     uniform vec3 moonAt;
     uniform vec4 beam;
-    ${townGLSL}
+    ${townGLSL}${freighterGLSL}
     vec3 sky(vec3 ray,vec2 xy){
       float up=ray.y;
       vec3 low=mix(dye[1]*.5,dye[2],.6)*.14*(1.-.45*gloom()),high=mix(dye[1],dye[0],.15)*.008+night*.5;
       vec3 c=mix(low,high,pow(sat(up*1.7+.02),.62));
       vec2 q=ray.xy/max(.12,-ray.z);
+      // Down between the houses the air is thick and dark.
+      c*=mix(.4,1.,smoothstep(-.02,.1,up));
+      vec3 air=c;
       // Long banks of cloud, lit by the town from below.
       float bank=fbm(vec2(q.x*2.2+.012*swift+salt,q.y*8.5));
       float wisp=fbm(vec2(q.x*5.+.02*swift,q.y*22.+salt));
@@ -327,14 +348,17 @@ function sky(w) {
       c+=mix(vec3(.75,.85,1.),vec3(1.,.8,.6),hash21(cell+5.))*smoothstep(.93,1.,star)*exp(-dot(off,off)*46.)*
         (.8+.3*sin(3.*swift+star*400.))*smoothstep(.12,.4,up)*(1.-cover);
       // The moon.
-      vec2 m=(ray.xy/max(.01,-ray.z)-moonAt.xy)/.065;
+      // Measured on the picture, so that it stays round towards the edge.
+      vec3 seen_=mat3(viewMatrix)*ray,there=mat3(viewMatrix)*normalize(moonAt);
+      vec2 m=(seen_.xy/max(.01,-seen_.z)-there.xy/max(.05,-there.z))/.065;
       float r=length(m);
-      if(ray.z<0.){
+      if(there.z<-.05){
         float seas=fbm(m*1.7+4.)*.7+.3*fbm(m*5.+9.);
         vec3 disc=vec3(.85,.66,.45)*(1.05-.62*smoothstep(.42,.66,seas))*(1.-.35*r*r);
         c=mix(c,disc*mix(1.,.42,cover),smoothstep(1.02,.985,r));
         c+=mix(vec3(1.,.86,.66),dye[1],.4)*(.2*exp(-1.3*max(0.,r-1.))+.05*exp(-.35*r));
       }
+      c=freighter(c,q,air);
       if(beam.z>0.&&ray.z<0.){
         vec2 d=q-beam.xy;
         float a=atan(d.x,max(.001,d.y));
@@ -376,6 +400,9 @@ function ground(w) {
       // The quay.
       c=vec3(.02,.019,.026)*(.8+.4*noise(at.xz*2.));
       c+=vec3(1.,.66,.32)*.11*bell(.6*(at.z-4.4));
+      // Streets between the blocks, full of lamps, seen from above the roofs.
+      vec2 block=abs(fract(at.xz/vec2(23.,17.))-.5)*vec2(23.,17.),soft_=fwidth(at.xz)+1.1;
+      c+=vec3(1.,.5,.2)*.3*inTown*(bell(block.x/soft_.x)/soft_.x+bell(block.y/soft_.y)/soft_.y)*(1.-gloom());
     }else{
       float wet=fbm(at.xz*vec2(.8,.35)+salt);
       float grit=noise(at.xz*17.);
@@ -400,18 +427,20 @@ function ground(w) {
   }).name = 'ground';
 }
 
-// We leave the avenue through the clouds and sink out of them over the harbor.
+// Torn cloud between us and the moon, as we rise from the avenue and sink to the harbor.
 function cloud(w) {
   const veil = batch(w, new T.PlaneGeometry(2, 2), 1, 'st=position.xy;', {
     order: 60,
     material: { transparent: true, depthTest: false, depthWrite: false },
     fragmentCode: townGLSL + 'uniform float murk;',
     fragment: /* glsl */ `
-    vec2 q=st*vec2(1.7,1.);
-    float far=fbm(q*1.3+vec2(.1*swift,-2.6*murk)+salt),near=fbm(q*2.9+vec2(-.16*swift,-5.*murk)+far);
-    float thick=sat(murk*2.1-1.1+1.15*(far*.6+near*.4)*step(.001,murk));
-    vec3 c=mix(mix(dye[1],dye[2],.3)*.03,mix(dye[1],dye[2],.8)*.12,sat(near*1.3-.35*st.y-.2));
-    gl_FragColor=vec4(c,smoothstep(.0,.8,thick));
+    vec2 q=st*vec2(.95,3.1);
+    float far=fbm(q+vec2(.09*swift,-1.3*murk)+salt),near=fbm(q*vec2(2.3,2.7)+vec2(-.13*swift,-2.2*murk)+1.6*far);
+    // Torn dark banks that slide over the stars and the moon, never a wall.
+    float thick=smoothstep(.42,.66,far*.7+near*.36)*murk;
+    // Their thin edges hold the light, their bodies none.
+    vec3 c=mix(dye[1],dye[2],.5)*(.018+.09*bell((thick-.35)*4.));
+    gl_FragColor=vec4(c,.86*thick);
   `,
   });
   veil.material.vertexShader = veil.material.vertexShader.replace(
