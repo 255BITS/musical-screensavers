@@ -1,9 +1,9 @@
 import { clamp, mix, smooth } from '../random.js';
 import { pairs } from './marble-lines.js';
 import { half } from './marble-wire.js';
-import { carry, strike } from './marble-presence.js';
+import { carry } from './marble-presence.js';
 
-const { sin, cos, abs, PI, max, min, exp } = Math;
+const { sin, cos, abs, PI, max, min } = Math;
 export const stage = 1.45; // height of the turntable
 const whole = 0.86,
   seat = [0, stage + whole * half + 0.07, 0];
@@ -13,7 +13,7 @@ const ease = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
 
 // In the mobile they hang above one another, on the line to the corner of the
 // room. So we see them in one column, and the walls to either side are left to
-// the animals: at every height the two that this one wire makes.
+// the shadows: at every height the two that this one wire makes.
 export const hung = 3;
 const spots = [
   [0.2, 3.55, 0.2],
@@ -22,11 +22,13 @@ const spots = [
 ];
 const small = 0.58;
 
-// The show. A spring of brass unwinds into a sculpture that nobody can read,
-// but its two shadows are two animals, and they play ball: a ball of light
-// that only the shadows have. Either one walks round it, from one lamp to the
-// other, or it turns on its table and the animals change walls. Then it winds
-// up again. The rare one: three of them in a mobile, six animals.
+// The show. A cage of brass wire stands wound up on a turntable, an iron ball in
+// the middle of it, and its two shadows are two eyes that watch the room. It
+// throws the ball out and unwinds into a tangle that nobody can read, but its
+// two shadows are two engravings: a raven and a skull, a wolf and a dead tree.
+// Either we walk round it, from one lamp to the other, or it turns on its table
+// and they change walls. Then it winds up again round the ball. The rare one:
+// three of them in a mobile, six shadows.
 export class Show {
   constructor(design, rng, still) {
     this.still = still;
@@ -50,25 +52,18 @@ export class Show {
       lampA: 0, // how closely the light of either lamp is drawn in
       lampB: 0,
       paint: 1, // from the last coat of paint and light to this one
-      ball: 0, // whether it lies on a nose or flies between them
-      shown: 0, // whether it is in the room at all
-      lift: 0, // how far above its place, on its way in or out
-      perch: 0, // how much of a spring it is that the ball lies on
-      squash: 0, // how flat the ball is pressed
+      shown: 1, // whether the ball is in the room at all
+      lift: 0, // how far above the middle of the wound wire
       jar: 0, // the give of the wire and the table under its blows
-      toss: 0, // where it is: 0 with the first animal, 1 with the second
-      high: 0,
-      lean: 0, // how far either one leans toward the other
+      lean: 0, // how far either shadow bows
       lean2: 0,
     };
     this.last = { ...this.now };
     this.holder = 0;
     this.held = 0;
-    this.flight = 1;
     this.push = [0, 0];
-    this.state = this.fell = this.from = this.liftFrom = this.top = 0;
-    this.jarring = this.blow = this.up = this.hopped = 0;
-    this.struck = 9;
+    this.state = 2;
+    this.speed = this.jarring = 0;
   }
   slot(i = 0) {
     return this.order[(this.index + i) % this.order.length];
@@ -85,10 +80,10 @@ export class Show {
     this.act = act;
     this.since = 0;
   }
-  // hold: a moment is coming, so keep both animals there for it. still: the
-  // music has stopped, and the ball hangs where it is.
-  // titled: the wall is written on, so nobody walks off with the camera.
-  // coiled: how much of a spring the wire is; sprung: it has just let go.
+  // hold: a moment is coming, so keep both shadows there for it. still: the
+  // music has stopped. titled: the wall is written on, so nobody walks off with
+  // the camera. coiled: how far the wire is wound for the moment; sprung: it has
+  // just let go.
   step(dt, { punch, beat, level, rare, hold = false, still = 0, titled = false, coiled = 0, sprung = false }) {
     const { now, last } = this;
     Object.assign(last, now);
@@ -101,45 +96,24 @@ export class Show {
     const near = Show.aligned(now.walk);
     now.lampA += ((now.walk < 0 ? near : 0) - now.lampA) * -Math.expm1(-1.6 * dt);
     now.lampB += ((now.walk > 0 ? near : 0) - now.lampB) * -Math.expm1(-1.6 * dt);
-    // Whoever has it when a moment comes keeps it, and builds on it.
-    this.play(dt * (1 - still), beat && !hold, hold, sprung, coiled);
+    const { bend } = now;
+    const wound = bend > 2 ? smooth(2.5, 2.9, bend) : smooth(1.4, 1.12, bend);
+    const calls = this.act === 'mobile' ? 0 : Math.max(coiled, wound);
+    carry(this, dt, calls, bend > 2 || hold, sprung);
+    this.bow(dt * (1 - still), beat);
   }
-  // Whoever has the ball waits for the beat and throws it over the corner of
-  // the room to the other wall. The other one reaches for it and is pushed back.
-  play(dt, beat, hold, sprung, coiled) {
-    const { now, last, push, since, act } = this;
-    // It never holds up an act: as the table starts to turn or anyone to walk it is tossed out
-    // of the picture, and comes back in a later one if there is time to play.
-    const there = act === 'live' || act === 'after' || (act === 'open' && now.bend > 1.45);
-    carry(this, dt, there && (this.state > 0 || act === 'open' || since < 3), sprung, coiled);
-    const lead = (i) => (i ? 'lean2' : 'lean');
-    const { holder } = this;
-    if (this.flight < 1) {
-      this.flight = min(1, this.flight + dt / (this.still ? 1.5 : 0.95));
-      now.toss = holder ? this.flight : 1 - this.flight;
-      now.high = 4 * this.flight * (1 - this.flight);
-      if (this.flight >= 1) {
-        this.held = 0;
-        strike(this, 0.6);
-      }
-    } else {
-      this.held += dt;
-      if (now.ball >= 1 && !hold && ((beat && this.held > 0.35) || this.held > 1.5)) {
-        push[holder] += 7;
-        this.holder = 1 - holder;
-        this.flight = 0;
-      }
-    }
-    if (!now.shown) {
-      this.flight = 1;
-      this.held = now.high = last.high = 0;
-      now.toss = last.toss = this.holder;
+  // On the beat the one shadow bows, on the next the other.
+  bow(dt, beat) {
+    const { now, push } = this;
+    this.held += dt;
+    if ((beat && this.held > 0.35) || this.held > 1.5) {
+      this.holder = 1 - this.holder;
+      push[this.holder] += 5;
+      this.held = 0;
     }
     for (const i of [0, 1]) {
-      const key = lead(i);
-      const reach = this.flight < 1 && i === this.holder ? 1.25 * this.flight : 0;
-      push[i] +=
-        dt * (52 * (reach + 0.35 * now.mobile * sin(0.9 * now.sway + PI * i) - now[key]) - 6.5 * push[i]);
+      const key = i ? 'lean2' : 'lean';
+      push[i] += dt * (52 * (0.35 * now.mobile * sin(0.9 * now.sway + PI * i) - now[key]) - 6.5 * push[i]);
       now[key] += dt * push[i] * (this.still ? 0.5 : 1);
     }
   }
@@ -152,12 +126,12 @@ export class Show {
       this.from = { walk: now.walk, turn: now.turn };
     }
     if (this.act === 'open') {
-      now.bend = min(2, now.bend + dt * (now.bend < 1.12 ? 0.12 : 0.52 / slow));
+      now.bend = min(2, now.bend + dt * (now.bend < 1.12 ? 0.06 : 0.42 / slow));
       if (now.bend >= 2) this.enter('live');
     } else if (this.act === 'live') {
       if (since > 6.8 && !hold && !titled) this.enter(this.walks++ % 2 ? 'walk' : 'spin');
     } else if (this.act === 'spin') {
-      // The table makes a quarter turn, and the animals have changed walls.
+      // The table makes a quarter turn, and the shadows have changed walls.
       now.turn = this.quarters + ease(since / (4 * slow));
       if (since > 4 * slow) this.enter('after');
     } else if (this.act === 'after') {
@@ -201,8 +175,8 @@ export class Show {
     return out;
   }
   // Up to three sculptures: place, size, which wire, how it is bent (0 finished, 1
-  // a spring, 2 finished again), how far turned and how dim its shadow is: in
-  // between two drawings there is nothing to read, so there it is only a breath.
+  // wound up, 2 finished again), how far turned and how soft its shadow is, which
+  // it is as long as the wire turns.
   poses({ bend, turn, mobile, hang }, coiled = 0) {
     const list = [];
     for (let i = 0; i < hung; i++) {
@@ -215,8 +189,7 @@ export class Show {
       // One after the other they turn a quarter.
       const quarters = (i ? 0 : turn) + ease((hang - 7.6 - 0.7 * i) / 1.7);
       const off = abs(quarters - Math.round(quarters)),
-        way = bent < 1 ? 1 - bent : bent - 1;
-      const dim = max(smooth(0.015, 0.12, off), smooth(0.02, 0.2, way) * smooth(1, 0.86, way));
+        dim = 0.42 * smooth(0.03, 0.25, off);
       list.push({
         at,
         size: i ? small : mix(whole, small, mobile),

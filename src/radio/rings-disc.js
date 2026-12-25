@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { TAU } from '../random.js';
 import { additive, batch, scatter, sheet } from './stage.js';
-import { pitch, recordGLSL, turns } from './rings-record.js';
+import { label as paper, pitch, recordGLSL, turns } from './rings-record.js';
 
 export const R = 1.68;
 const hole = 1.86,
@@ -17,18 +17,33 @@ ${recordGLSL}
 vec3 home(int i,vec3 v){return (transpose(mat3(stand[i]))*(v-stand[i][3].xyz))/dot(stand[i][0].xyz,stand[i][0].xyz);}
 vec3 facing(int i,vec3 v){return normalize(transpose(mat3(stand[i]))*v);}
 float tipped(int i){return i==0?disc.y:0.;}
+// The others are old and weathered worlds: shadow, belts and pale clouds of each.
+const vec3 worlds[27]=vec3[27](
+  vec3(.045,.05,.07),vec3(.24,.27,.33),vec3(.66,.58,.46),
+  vec3(.07,.015,.012),vec3(.36,.095,.05),vec3(.62,.43,.28),
+  vec3(.02,.05,.055),vec3(.1,.24,.22),vec3(.55,.4,.24),
+  vec3(.06,.04,.02),vec3(.38,.25,.1),vec3(.7,.6,.42),
+  vec3(.035,.025,.07),vec3(.19,.12,.27),vec3(.55,.36,.28),
+  vec3(.05,.04,.035),vec3(.25,.19,.15),vec3(.6,.55,.5),
+  vec3(.015,.03,.07),vec3(.08,.17,.32),vec3(.55,.57,.58),
+  vec3(.08,.03,.01),vec3(.42,.17,.05),vec3(.5,.42,.36),
+  vec3(.04,.045,.02),vec3(.2,.21,.1),vec3(.58,.5,.36));
 vec3 dyeOf(int i,float side,int k){
   vec3 a=side<.5?side0[k]:side1[k];
   if(i==0)return a;
-  float h=float(i)*2.4;
-  vec3 b=.5+.5*cos(h+vec3(0.,2.1,4.2));
-  b=mix(b,vec3(.75,.55,.45),.3);
-  return mix(a,k==0?b*b*.3:k==1?b*b*1.1:mix(b,vec3(1.,.95,.85),.7),.85);
+  return worlds[3*((i-1)%9)+k];
 }
 // How much of the light the record holds back at a distance from the middle.
 float solid(float r){
   float v=smoothstep(${hole - 0.02},${hole},r)*(1.-smoothstep(${rim - 0.01},${rim + 0.01},r));
   return v*(1.-.7*(bell((r-3.78)*17.)+bell((r-4.42)*21.)));
+}
+// The same while the ice of ours is drawn together.
+float solidNow(int i,float r){
+  if(i>0||cue.x<=0.||r<${paper})return solid(r);
+  float r0=cameFrom(r);
+  // Where it left, a thin sheet of it stays.
+  return r0<${paper}?solid(r)*mix(1.,.4,cue.x):solid(r0);
 }
 `;
 
@@ -132,9 +147,18 @@ export function record(w, count, code) {
       float top=step(0.,dot(n,v)),toSun=dot(n,sun)*(2.*top-1.);
       if(top<.5)n=-n;
       float side=who==0?abs(disc.x-1.+top):mod(float(who),2.);
-      float at_=length(face),held=gathered(at_);
+      float at_=length(face);
+      // Steps from pixel to pixel across the grooves and along them, on the disc
+      // as it lies, before anything on it has moved.
+      float step_=length(vec2(dFdx(at_),dFdy(at_)));
+      vec2 round2=vec2(dot(dFdx(face),vec2(-face.y,face.x)),dot(dFdy(face),vec2(-face.y,face.x)))/(at_*at_);
+      float round_=length(round2);
       // The ringlet that now lies here came from farther out or in.
-      float r=cue.y+(at_-cue.y)/(1.-.97*held),wide=held>0.?min(fwidth(r),.03):fwidth(r);
+      float packed=who==0&&at_>${paper}?cue.x:0.;
+      // Between the label and the drawn ice a thin sheet stays where it was.
+      float bare=packed>0.&&cameFrom(at_)<${paper}?1.:0.;
+      if(bare>0.)packed=0.;
+      float r=packed>0.?cameFrom(at_):at_,wide=step_*(packed>0.?1./(1.-grip*cue.x):1.);
       float pol=atan(top>.5?face.y:-face.y,face.x);
       float spun=tau*needle.w*(who==0?1.:.7+.1*float(who))+float(who);
       float mat_=pol-spun;
@@ -148,7 +172,7 @@ export function record(w, count, code) {
         ripple+=k*bell(5.*far)*sin(26.*far);
         swell+=k*bell(3.6*far);
       }
-      vec3 cut=who==0&&top>.5?cutAt(r,pol,wide):vec3(0.,0.,9.);
+      vec3 cut=who==0&&top>.5?cutAt(r,pol,wide,round_):vec3(0.,0.,9.);
       float rr=r+.012*ripple+${(0.4 * pitch).toFixed(3)}*cut.x*disc.z;
 
       // Sunlight, the shadow of the planet and that of the arm.
@@ -160,38 +184,54 @@ export function record(w, count, code) {
         d=min(d,segment(loc.xz+sun.xz*(.3+needle.z)/max(.12,sun.y),bar[2])-.17);
         shade=max(shade,.9*(1.-smoothstep(.0,.1,d)));
       }
-      float day=toSun>0.?smoothstep(0.,.16,toSun):.34*smoothstep(0.,.3,-toSun);
+      // On edge to the sun the ice still glimmers; it never goes out at once.
+      float day=toSun>0.?mix(.1,1.,smoothstep(0.,.34,toSun)):mix(.1,.34,smoothstep(0.,.3,-toSun));
       float light=day*(1.-.94*shade);
 
       // Ringlets of ice in black vinyl.
       vec4 grain=fieldAt(neuralB,field1,16,vec2(rr*21.,mat_*1.24));
-      float broad=noise(vec2(rr*9.,salt+7.*side+float(who))),lines=noise(vec2(rr*47.+.3*grain.x,salt));
-      float hair=noise(vec2(rr*171.,salt))*smoothstep(.012,.003,wide);
-      float ice_=smoothstep(.3,.95,broad*.75+.45*lines)*(.45+.55*lines)+.16*hair;
-      ice_*=1.+.3*lightBand(int(11.99*sat((r-2.9)/2.6)));
+      // Four looks across the pixel, so that ringlets finer than it are seen as
+      // their mean and do not beat against the picture's own grid.
+      float broad=noise(vec2(rr*9.,salt+7.*side+float(who))),lines=0.,ice_=0.,ice2=0.;
+      float known=1.-smoothstep(.55,1.5,wide*47.);
+      for(int i=0;i<4;i++){
+        float one=mix(.5,noise(vec2((rr+wide*(float(i)*.3-.45))*47.+.3*grain.x,salt)),known);
+        float j=smoothstep(.3,.95,broad*.75+.45*one)*(.45+.55*one);
+        lines+=.25*one;ice_+=.25*j;ice2+=.25*j*j;
+      }
+      float hair=(noise(vec2(rr*171.,salt))-.5)*smoothstep(.006,.002,wide)+.5*smoothstep(.02,.006,wide);
+      ice_+=.16*hair;
+      float loud_=1.+.3*mix(lightBand(int(11.99*sat((r-2.9)/2.6))),lightBand(min(11,int(11.99*sat((r-2.9)/2.6))+1)),smoothstep(0.,1.,fract(11.99*sat((r-2.9)/2.6))));
+      ice_*=loud_;ice2=(ice2+.05*hair*ice_)*loud_*loud_+.02*(1.-known);
+      // Drawn together the ice lies closer.
+      float dense=1.+1.5*packed*packed;
       vec3 ice=mix(c1,c2,sat(.15+.75*broad+.2*grain.w));
       vec3 color=vec3(.011,.0095,.013)*(1.+.8*lines);
       float grooves=smoothstep(3.08,3.13,r)*(1.-smoothstep(5.36,5.4,r));
       float gap=bell((r-3.78)*17.)+bell((r-4.42)*21.);
       grooves*=1.-gap;
-      color+=ice*ice_*ice_*grooves*light*.66;
+      color+=ice*ice2*grooves*light*.66*dense;
       // From behind the sun shines through the ice.
       color+=c1*mix(ice,vec3(1.),.2)*(.12+ice_)*grooves*smoothstep(0.,.4,-toSun)*(1.-shade)*.9;
 
       // The sheen of a record: two wedges of light that stand still while the
       // disc turns under them.
       vec3 tangent=normalize(cross(n,loc)),halfway=normalize(sun+v);
-      float across=dot(tangent,halfway)+.05*(lines-.5);
-      float sheen=.42*bell(6.*across)+.75*bell(21.*across);
+      // With the sun behind our back the wedges would open and flood the disc:
+      // they keep their angle there, and the light goes out of them.
+      float slant=length(halfway-n*dot(n,halfway));
+      float across=dot(tangent,halfway)*max(1.,.42/max(slant,.02))+.05*(lines-.5);
+      float sheen=(.42*bell(6.*across)+.75*bell(21.*across))*mix(.12,1.,smoothstep(.06,.42,slant));
       sheen*=light*(.5+.8*lines)*(.35+.65*grooves);
       color+=mix(c2,vec3(1.),.45)*sheen*.8;
 
       // Close by, every groove has two walls, and they are bent by the song.
-      float near=smoothstep(.011,.004,wide)*grooves*own;
+      float near=smoothstep(.009,.0035,wide)*grooves*own;
       if(near>0.){
         vec3 loud=played(fract((pol-needle.x)/tau));
         float bend=.21*sin(151.*mat_+3.*floor(rr/.03))*(.3+noise(vec2(9.*mat_,floor(rr/.03))))
-          +.12*sin(397.*mat_)*noise(vec2(floor(rr/.03)*3.1,23.*mat_));
+          +.12*sin(397.*mat_)*noise(vec2(floor(rr/.03)*3.1,23.*mat_))*(1.-smoothstep(.7,2.,397.*round_));
+        bend*=1.-smoothstep(.8,2.2,151.*round_);
         float g=fract(rr/.03+bend)-.5;
         float wall=g>0.?1.:-1.;
         vec3 slope=normalize(n+wall*.8*normalize(loc)*(1.-smoothstep(.36,.5,abs(g))));
@@ -243,15 +283,36 @@ export function record(w, count, code) {
         color+=mix(c1,vec3(1.),.25)*song*(.25+1.1*beat(int(11.99*fract(mat_/tau+.1*float(who)))));
       }
       float open=solid(r)*(1.-smoothstep(5.47,5.5,r));
-      gl_FragColor=vec4(color,mix(1.,open,step(3.,r))*smoothstep(${hole - 0.01},${hole},r));
-      if(held>0.||cue.z>=0.){
-        // The line all of it becomes, and the wave that tears out of it.
-        float on=bell((at_-cue.y)*17.)*cue.x*cue.x*smoothstep(1.2,0.,cue.z);
-        float wave_=wavecrest(at_)*smoothstep(${hole},${hole + 0.1},at_)*(1.-smoothstep(${rim + 0.4},${rim + 1},at_));
+      if(bare>0.){
+        // What stays is ice without the black: seen through where there is little.
+        // It thins out in long arms that wind towards the band.
+        float bent=pol-spun+2.2*log(at_)-.3*swift;
+        float arm_=smoothstep(.3,.72,noise(vec2(cos(bent),sin(bent))*2.6+salt)*.7+noise(vec2(cos(bent),sin(bent))*7.+vec2(at_*1.5,salt))*.3);
+        float thin=(.06+.95*smoothstep(.05,.5,ice_*grooves))*mix(1.,.22+.95*arm_,cue.x);
+        color=mix(color,color*1.15+ice*.05*light,cue.x);
+        open*=mix(1.,.8*thin,smoothstep(0.,.85,cue.x));
+      }
+      gl_FragColor=vec4(color,mix(1.,open,cue.x>0.&&who==0?1.:step(3.,r))*smoothstep(${hole - 0.01},${hole},at_));
+      if(who==0&&(cue.x>0.||cue.z>=0.)){
         vec3 glow=mix(aurora[1],vec3(1.,.9,.68),.6);
-        // Warm on the line, and the colour of the song on the wave.
-        gl_FragColor.rgb+=glow*1.05*on+mix(aurora[0],glow,.45)*.52*wave_;
-        gl_FragColor.a=max(gl_FragColor.a,sat(1.3*on+.6*wave_));
+        float flow=0.;
+        if(bare>0.||at_>5.){
+          // Ice on its way: long wisps that wind towards the band.
+          float way=at_<cue.y?1.:-1.,turned=pol-spun+way*2.6*log(at_)-.35*swift;
+          vec2 q=vec2(cos(turned),sin(turned))*(11.+3.*way)+vec2(0.,at_*3.);
+          float wisp=smoothstep(.36,1.,noise(q+salt)*.45+noise(q*3.7+salt)*.35+noise(q*9.+salt)*.2)*cue.x*(1.-cue.x*.3);
+          flow=wisp;
+          wisp*=smoothstep(${paper},${paper + 0.25},at_)*(1.-smoothstep(4.9,5.5,at_))*max(bare,smoothstep(5.44,5.6,r));
+          float under=gl_FragColor.a,cover=.55*wisp,both=under+cover*(1.-under);
+          gl_FragColor=vec4((gl_FragColor.rgb*under*(1.-cover)+mix(c1,c2,.45)*light*.46*cover)/max(both,.001),both);
+        }
+        // It smoulders under the needle, and a wave of light runs out of it.
+        float on=bell((at_-cue.y)*5.)*cue.x*cue.x*smoothstep(1.6,0.,cue.z);
+        float wave_=wavecrest(at_)*smoothstep(${hole},${hole + 0.1},at_)*(1.-smoothstep(${rim + 0.1},${rim + 0.6},at_));
+        // The wave is light on ice: it follows the ringlets and what streams.
+        wave_*=mix(.5+.9*ice_,.16+.9*ice_*grooves+1.1*flow,bare);
+        gl_FragColor.rgb+=glow*on*(.1+.5*ice_*grooves)+mix(aurora[0],glow,.35)*.6*wave_;
+        gl_FragColor.a=max(gl_FragColor.a,.6*sat(wave_));
       }
       if(gl_FragColor.a<.02)discard;
     `,
@@ -262,7 +323,7 @@ export function record(w, count, code) {
 // The song stands up out of the groove behind the needle: a curtain for the
 // lows, one for the middles, one for the highs, turn after turn.
 export function curtains(w, code) {
-  const columns = 112;
+  const columns = 128;
   sheet(
     w,
     3 * turns,
@@ -272,8 +333,9 @@ export function curtains(w, code) {
     int layer=idx%3;
     float ago=float(idx/3)+st.x;
     float a=needle.x+tau*ago,mat_=a-tau*needle.w;
-    vec3 v=.25*played(ago-.006)+.5*played(ago)+.25*played(ago+.006);
-    if(ago<.01)v=played(ago);
+    // A note that starts at once must still rise as a slope, not as a thorn.
+    vec3 v=vec3(0.);
+    for(int i=-3;i<=3;i++)v+=(4.-abs(float(i)))/16.*played(max(.001,ago+.0075*float(i)));
     float level=layer==0?v.x:layer==1?v.y:v.z;
     // At the peak every groove sounds at once, each part of the circle with a
     // register of its own.
@@ -284,19 +346,21 @@ export function curtains(w, code) {
     h=max(h+.05*exp(-ago),all*(layer==0?1.7:layer==1?1.15:.7));
     h*=disc.z*smoothstep(0.,.03,ago)*(1.-smoothstep(${turns - 1}.,${turns}.,ago));
     // It sinks as the sound leaves, and is drawn in with the rest.
-    h*=(1.-.85*max(pause.x,pause.y))*(1.-cue.x*smoothstep(3.,0.,cue.z));
-    float fold=st.y*h*(.1*sin(19.*mat_+1.7*float(layer)+.5*swift)+.06*sin(47.*mat_-.8*swift)+.1);
+    h*=(1.-.85*max(pause.x,pause.y))*(1.-cue.x);
+    float fold=st.y*h*(.1*sin(19.*mat_+1.7*float(layer)+.5*swift)+.05*sin(31.*mat_-.8*swift)+.1);
     // Then the turns move in from the edge and fill the whole disc.
     float r=mix(needle.y+${pitch.toFixed(4)}*ago,5.12-.47*ago,disc.w)+.035*(float(layer)-1.)+fold;
-    r=cue.y+(r-cue.y)*(1.-.97*gathered(r));
+    r=drawnTo(r);
     // Where the wave runs, the ice stands up as a wall.
-    float wall=wavecrest(r)*(layer==0?.85:layer==1?.6:.38)*(.75+.25*sin(23.*a+float(idx)));
+    float wall=wavecrest(r)*(layer==0?1.3:layer==1?.9:.5)*(.75+.25*sin(23.*a+float(idx)));
     h+=wall;
     p=vec3(r*cos(a),.012+h*st.y,r*sin(a));
     paint=mix(aurora[0],aurora[1],sat(.5*float(layer)+.12*float(idx/3)+.25*disc.w*(ago-1.5)));
     paint=mix(paint,aurora[2],st.y*(.5+.25*float(layer)));
     alpha=smoothstep(0.,.12,h)*(layer==0?.8:1.)*mix(exp(-.5*ago),.5,disc.w)*(.75+.5*level);
     if(r>${(rim - 0.06).toFixed(2)})alpha=0.;
+    // Seen from close by, the sheet must not begin with an edge.
+    alpha*=smoothstep(.002,.04,ago);
     alpha=max(alpha,sat(wall*2.)*.8);
   `,
     {
@@ -307,12 +371,24 @@ export function curtains(w, code) {
       fragment: /* glsl */ `
       float m=atan(at.z,at.x)-tau*needle.w;
       vec2 on=vec2(cos(m),sin(m));
-      float rays=noise(on*30.+salt)*.65+noise(on*70.+salt+.3*swift)*.35;
+      float rays=noise(on*30.+salt)*.3+noise(on.yx*19.+3.*salt)*.4+noise(on*70.+salt+.3*swift)*.3;
       float up=st.y;
-      float veil=(.24+.8*smoothstep(.2,.9,rays))*pow(1.-up,1.25)*smoothstep(0.,.05,up);
+      float veil=(.27+.95*smoothstep(.22,.86,rays))*pow(1.-up,1.25)*smoothstep(0.,.05,up);
       float lower=bell((up-.07)*13.);
       // Right before the lens a curtain would hide everything else.
       float off=.15+.85*smoothstep(1.2,4.5,distance(at,cameraPosition));
+      // Its light is lost before the bright face of the planet.
+      vec3 ray=normalize(at-cameraPosition);
+      // Close by, a sheet that turns away from us must not end in a line.
+      float aslant=abs(dot(normalize(vec3(at.x,0.,at.z)),ray));
+      off*=mix(smoothstep(.08,.42,aslant),1.,smoothstep(3.,7.,distance(at,cameraPosition)));
+      float to=-dot(cameraPosition,ray);
+      if(distance(at,cameraPosition)<to){
+        // Only the part of the planet that stands above the record is seen.
+        float down=-cameraPosition.y/ray.y;
+        float under=down>0.&&down<to?smoothstep(${hole},${paper},length(cameraPosition.xz+ray.xz*down)):0.;
+        off*=mix(.1,1.,max(under,smoothstep(${R - 0.3},${R + 0.12},length(cameraPosition+ray*to))));
+      }
       gl_FragColor=vec4(paint,off*alpha*(.62*veil+.5*lower*(.4+rays)*(1.-.65*disc.w)));
     `,
     },
@@ -346,8 +422,8 @@ export function curtains(w, code) {
       float d=length(r*vec2(cos(a),sin(a))-waves[i].xy)-4.6*waves[i].z;
       lift_+=.2*waves[i].w*exp(-1.5*waves[i].z)*bell(3.*d)*hash21(vec2(salt,id));
     }
-    // Drawn into the line with the grooves, and thrown out again by the returning wave.
-    float held=gathered(r),lie=cue.y+(r-cue.y)*(1.-.97*held);
+    // It follows the ice in, every grain a little later than the last, and out again.
+    float held=cue.x*(.55+.45*hash21(vec2(salt,id+9.))),lie=cue.y+(r-cue.y)*(1.-grip*held);
     lift_*=1.-held;
     vec2 flat_=lie*vec2(cos(a),sin(a));
     p=vec3(flat_.x,lift_*cos(f)-flat_.y*sin(f),flat_.y*cos(f)+lift_*sin(f));
@@ -357,10 +433,39 @@ export function curtains(w, code) {
     float tone=sat(.42+.58*D.x+.31*E.y),mine=smoothstep(0.,.18,disc.y/pi-.41*(1.+sin(a)));
     paint=mix(mix(dyeOf(0,disc.x,1),dyeOf(0,disc.x,2),tone),mix(dyeOf(0,1.-disc.x,1),dyeOf(0,1.-disc.x,2),tone),mine);
     alpha=(.3+.14*lightBand(idx)+.1*B.y)*(1.-.85*dark);
-    // On the line its light becomes the line's own.
-    alpha*=1.-.85*held*held;
-    size*=1.-.4*held;
   `,
     { code },
   );
+  // Ice on its way to the band, and the thread of it that the raised needle
+  // draws up. Both are there only while the ice is drawn together.
+  const stream = scatter(
+    w,
+    3200,
+    /* glsl */ `
+    float lag=hash21(vec2(id,salt+1.7)),some=hash21(vec2(salt+5.3,id)),t=fract(lag+swift*(.13+.09*some));
+    float life=smoothstep(0.,.12,t)*smoothstep(1.,.82,t);
+    paint=mix(dyeOf(0,disc.x,1),dyeOf(0,disc.x,2),some);
+    if(idx<2600){
+      float from=mod(id,2.)<1.?mix(${paper + 0.05},3.4,some):mix(5.1,6.3,some);
+      float s=t*t*(3.-2.*t),r=mix(from,drawnTo(mix(from,cue.y,.35)),s);
+      float a=tau*hash21(vec2(id,salt+11.9))+swift*.05+1.1*s;
+      p=vec3(r*cos(a),(.05+.12*(some-.5))*sin(pi*t),r*sin(a));
+      size=.012+.014*hash21(vec2(id,salt+23.1));
+      float dark=step(dot(p,star),0.)*(1.-smoothstep(${R - 0.1},${R + 0.1},length(cross(p,star))));
+      alpha=.75*life*cue.x*(1.-.85*dark);
+    }else{
+      float a=needle.x+(1.-t)*(some-.5)*1.5,s=t*t;
+      float r=mix(cue.y+(hash21(vec2(id,salt+23.1))-.5)*.5,needle.y,s);
+      float twist=6.*t+tau*some,off_=.1*(1.-s);
+      p=vec3(r*cos(a),needle.z*s+.02,r*sin(a))+off_*vec3(cos(twist),0.,sin(twist));
+      paint=mix(paint,vec3(1.,.66,.34),s)*1.4;
+      size=.011+.009*hash21(vec2(id,salt+23.1));
+      alpha=life*cue.x*smoothstep(.1,.5,needle.z);
+    }
+  `,
+    { code, order: 6 },
+  );
+  w.updates.push(() => {
+    stream.visible = w.uniforms.cue.value.x > 0.004;
+  });
 }

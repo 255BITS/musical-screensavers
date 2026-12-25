@@ -3,10 +3,11 @@ import { TAU, clamp, mix, smooth } from '../random.js';
 const { sin, cos, abs, sqrt, PI, floor } = Math;
 const rose = '#ff9c86',
   gold = '#ffc877',
-  curls = '#f0a04a';
+  bone = '#c9dcd4',
+  ink = '#04101c';
 
-// The moonbell scene on paper: a jelly is an empty gown, an empty tailcoat dances
-// with it, from above the ball makes the four rings of one great jelly, and that
+// The moonbell scene on paper: a jelly is an empty gown under a veil, a drowned
+// officer's coat dances with it, from above the ball makes the four rings of one great jelly, and that
 // one looks at the moon.
 export function moonbell(s) {
   const { c, t, w, h, clock, rect, gradient, spot, colors, punch } = s;
@@ -104,7 +105,11 @@ function limb(c, points, width, color) {
   c.strokeStyle = color;
   c.stroke();
 }
-const glove = ({ oval }, x, y) => oval(x, y, 9, 9, '#eef6ff');
+// Wisps out of an empty cuff.
+function wisps(s, x, y) {
+  for (let i = -1; i <= 1; i++)
+    limb(s.c, [x + 5 * i, y, x + 7 * i + 4 * sin(s.t + i), y + 16, x + 9 * i, y + 32], 1.6, bone + '90');
+}
 
 function lady(s, gown, swell, flare) {
   const { c, t, colors, gradient } = s;
@@ -120,31 +125,35 @@ function lady(s, gown, swell, flare) {
   c.globalAlpha *= gown;
   const wide = mix(145, 225, flare),
     low = mix(215, 165, flare);
-  // The skirt, then the bodice. The neck of it is open and dark.
+  // The skirt, torn into strips with threads below them, then the bodice of ribs.
   c.beginPath();
   c.moveTo(-22, -40);
   c.bezierCurveTo(-70, 0, -wide, 0.5 * low, -wide, low);
-  for (let i = 0; i < 6; i++)
-    c.quadraticCurveTo(
-      -wide + (wide * (2 * i + 1)) / 6,
-      low + 24 + 5 * sin(2 * t + i),
-      -wide + (wide * (i + 1)) / 3,
-      low,
-    );
+  const strips = 9;
+  for (let i = 0; i < strips; i++) {
+    const x = (k) => -wide + (2 * wide * k) / strips;
+    c.lineTo(x(i + 0.35 + 0.2 * sin(3 * i)), low + 26 + 14 * sin(5 * i));
+    if (i < strips - 1) c.lineTo(x(i + 1), low - 45 - 28 * sin(7 * i + 1));
+    else c.lineTo(wide, low);
+  }
   c.bezierCurveTo(wide, 0.5 * low, 70, 0, 22, -40);
   c.closePath();
-  c.fillStyle = gradient(0, -40, 0, low, colors[0], colors[1]);
+  c.fillStyle = gradient(0, -40, 0, low, ink, colors[0] + '90');
   c.fill();
-  c.strokeStyle = rose;
-  c.lineWidth = 4;
+  c.strokeStyle = colors[1] + 'b0';
+  c.lineWidth = 2;
   c.stroke();
-  for (let i = -2; i <= 2; i++)
-    limb(c, [i * 7, -36, i * 32, 30, i * 0.38 * wide + 5 * sin(t + i), low - 6], 3, '#d8fbff50');
+  for (let i = -4; i <= 4; i++) {
+    const x = i * 0.22 * wide;
+    limb(c, [i * 4, -36, i * 18, 30, x + 5 * sin(t + i), low - 50], 2.4, colors[1] + '70');
+    limb(c, [x, low, x + 9 * sin(1.3 * t + i), low + 30, x + 6 * sin(t + 2 * i), low + 62], 1.8, bone + '80');
+  }
   for (const side of [-1, 1]) {
     const x = side * 116,
       y = -70 + 12 * sin(1.3 * t + side);
-    limb(c, [side * 34, -120, side * 82, -108, x, y], 17, colors[0]);
-    glove(s, x + side * 8, y + 5);
+    limb(c, [side * 34, -120, side * 82, -108, x, y], 14, ink);
+    limb(c, [side * 34, -126, side * 82, -114, x, y - 6], 2, colors[1] + '90');
+    wisps(s, x, y);
   }
   c.beginPath();
   c.moveTo(-38, -138);
@@ -153,37 +162,35 @@ function lady(s, gown, swell, flare) {
   c.quadraticCurveTo(36, -82, 22, -38);
   c.lineTo(-22, -38);
   c.quadraticCurveTo(-36, -82, -38, -138);
-  c.fillStyle = gradient(0, -140, 0, -40, colors[1], colors[0]);
+  c.fillStyle = ink;
   c.fill();
   c.lineWidth = 2.5;
-  c.strokeStyle = '#d8fbff';
+  c.strokeStyle = bone;
   c.stroke();
-  limb(c, [-21, -38, 0, -32, 21, -38], 7, rose);
-  // A hat and two curls, and only the sea between them.
-  for (const side of [-1, 1])
-    for (let i = 0; i < 3; i++)
-      limb(
-        c,
-        [side * (36 - 6 * i), -208, side * (58 + 8 * sin(t + i)), -160, side * (44 + 7 * i), -88],
-        7,
-        curls,
-      );
+  for (let i = 0; i < 6; i++) {
+    const y = -122 + 14 * i,
+      x = 33 - 2.4 * i;
+    limb(c, [-x, y - 6, 0, y + 9, x, y - 6], 2.6, bone + 'b0');
+  }
+  limb(c, [-21, -38, 0, -32, 21, -38], 3, bone);
+  // A cap and its veil, and only the sea behind them.
+  for (let i = -5; i <= 5; i++)
+    limb(c, [i * 8, -204, i * 13 + 4 * sin(t + i), -150, i * 15 + 6 * sin(0.8 * t + i), -60 - 9 * abs(i)], 2.2, bone + '88');
   c.save();
   c.translate(0, -205);
-  bell({ ...s, lightBands: s.lightBands }, 46, 42, colors[1], 0);
+  bell(s, 46, 52, colors[1], 0);
   c.restore();
   c.restore();
 }
 
 function suitor(s, shown, bow, dance) {
   const { c, t } = s,
-    night = '#1c2f6e',
-    edge = '#a9d4ff';
+    night = '#070f1d',
+    edge = '#4f8296';
   c.save();
   c.globalAlpha *= shown;
   for (const side of [-1, 1]) {
     limb(c, [side * 14, 30, side * 16, 120, side * 18 + 10 * dance * sin(2.2 * t + side), 222], 22, night);
-    limb(c, [side * 18 - 6, 228, side * 18, 226, side * 18 + 6, 228], 8, '#eef6ff');
   }
   c.translate(0, 20);
   c.rotate(-0.55 * bow);
@@ -191,10 +198,17 @@ function suitor(s, shown, bow, dance) {
   c.moveTo(-46, -160);
   c.quadraticCurveTo(0, -186, 46, -160);
   c.quadraticCurveTo(46, -90, 28, -30);
-  c.lineTo(46, 90);
-  c.lineTo(16, 20);
-  c.lineTo(-16, 20);
-  c.lineTo(-46, 90);
+  for (const [x, y] of [
+    [50, 130],
+    [34, 116],
+    [24, 134],
+    [4, 40],
+    [-4, 40],
+    [-24, 134],
+    [-34, 116],
+    [-50, 130],
+  ])
+    c.lineTo(x, y);
   c.lineTo(-28, -30);
   c.quadraticCurveTo(-46, -90, -46, -160);
   c.fillStyle = night;
@@ -202,36 +216,33 @@ function suitor(s, shown, bow, dance) {
   c.strokeStyle = edge;
   c.lineWidth = 2.5;
   c.stroke();
-  c.beginPath();
-  c.moveTo(-15, -172);
-  c.lineTo(15, -172);
-  c.lineTo(0, -52);
-  c.closePath();
-  c.fillStyle = '#e8f1ff';
-  c.fill();
-  c.beginPath();
-  for (const [x, y] of [
-    [-15, -174],
-    [15, -158],
-    [15, -174],
-    [-15, -158],
-  ])
-    c.lineTo(x, y);
-  c.fillStyle = rose;
-  c.fill();
+  // Braid like ribs, held by pearls.
+  for (let i = 0; i < 6; i++) {
+    const y = -138 + 17 * i;
+    for (const side of [-1, 1]) limb(c, [side * 5, y, side * 18, y - 2, side * (34 - 2 * i), y - 9], 2.4, bone + 'a0');
+    s.oval(0, y, 2.4, 2.4, bone);
+  }
   limb(c, [-44, -148, -80, -110, mix(-66, -116, dance), mix(-50, -118, dance)], 19, night);
-  glove(s, mix(-66, -122, dance), mix(-42, -120, dance));
+  wisps(s, mix(-66, -118, dance), mix(-46, -116, dance));
   limb(c, [44, -148, 84, -110, mix(62, 20, bow), mix(-46, -96, bow)], 19, night);
-  glove(s, mix(62, 14, bow), mix(-38, -96, bow));
+  wisps(s, mix(62, 18, bow), mix(-42, -94, bow));
+  for (let i = -4; i <= 4; i++)
+    limb(c, [i * 8, -218, i * 8 + 3 * sin(t + i), -200, i * 6, -178], 1.8, edge);
+  // The hat is a crescent with drooping tips.
+  c.beginPath();
+  c.moveTo(-54, -204);
+  c.bezierCurveTo(-32, -226, -26, -262, 0, -262);
+  c.bezierCurveTo(26, -262, 32, -226, 54, -204);
+  c.quadraticCurveTo(0, -228, -54, -204);
   c.fillStyle = night;
-  c.fillRect(-30, -292, 60, 62);
-  c.strokeRect(-30, -292, 60, 62);
-  limb(c, [-50, -228, 0, -220, 50, -228], 9, night);
-  limb(c, [-29, -238, 0, -234, 29, -238], 9, rose);
+  c.fill();
+  c.strokeStyle = edge;
+  c.lineWidth = 2.5;
+  c.stroke();
   c.restore();
 }
 
-// From above every skirt is a small flower, and all of them are four rings.
+// From above every skirt is a small jelly with its four rings, and all of them are four rings.
 function ball(s, far, swell) {
   const { c, t, spot, oval, colors } = s;
   spot(0, 0, 260, '#ff9d4a40');
@@ -261,18 +272,22 @@ function ball(s, far, swell) {
   c.restore();
   const flower = (x, y, r, color, spin) => {
     c.beginPath();
-    for (let i = 0; i <= 45; i++) {
-      const a = (TAU * i) / 45,
-        q = r * (1 + 0.1 * sin(9 * a + spin));
+    for (let i = 0; i <= 54; i++) {
+      const a = (TAU * i) / 54,
+        q = r * (1 + 0.06 * sin(9 * a + spin) + 0.04 * sin(5 * a));
       c.lineTo(x + q * cos(a), y + q * sin(a));
     }
-    c.fillStyle = color;
+    c.fillStyle = ink;
     c.fill();
-    c.strokeStyle = '#fff0e0a0';
+    c.fillStyle = color + '80';
+    c.fill();
+    c.strokeStyle = color;
     c.lineWidth = 1.5;
     c.stroke();
-    oval(x, y, 0.3 * r, 0.3 * r, curls);
-    oval(x + 0.62 * r * cos(spin), y + 0.62 * r * sin(spin), 0.3 * r, 0.3 * r, '#16245a');
+    for (let i = 0; i < 4; i++)
+      oval(x + 0.5 * r * cos(1.57 * i + spin), y + 0.5 * r * sin(1.57 * i + spin), 0.2 * r, 0.2 * r, bone + '90', 1.5);
+    oval(x, y, 0.24 * r, 0.24 * r, bone + 'c0');
+    oval(x + 0.62 * r * cos(spin), y + 0.62 * r * sin(spin), 0.3 * r, 0.3 * r, ink);
   };
   for (let i = 0; i < 24; i++) {
     const a = (TAU * floor(i / 6)) / 4 + PI / 4,

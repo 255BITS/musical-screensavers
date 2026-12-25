@@ -1,6 +1,7 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { sheets } from './ebru-sheets.js';
 import { grounds } from './ebru-inks.js';
+import { Awls } from './ebru-awls.js';
 
 const { sin, cos, hypot, sqrt, exp, floor, min } = Math;
 
@@ -19,8 +20,7 @@ export const paper = { start: 0.1, down: 3.9, soak: 4.4, peel: 6.9, show: 8.8, h
 // the brush as that is flicked. A tool takes this long on its way.
 export const flight = 0.42,
   wind = 0.12,
-  carry = 0.45,
-  reachFor = 0.45;
+  carry = 0.45;
 
 const settle = (t) => (t >= 1 ? 1 : 1 - exp(-5.2 * t) * (1 - t) * (cos(5 * t) + 0.6 * sin(5 * t)));
 
@@ -44,8 +44,7 @@ export class Marbler {
     this.bed = 0;
     this.time = 0;
     this.hand = 1;
-    // The needle: held 0 it lies on the rim, 1 it is in the hand.
-    this.tool = { x: 0.3, y: -0.4, high: 0.5, held: 0 };
+    this.awls = new Awls();
     // Two combs, so that one can be carried off while the next comes. Each is
     // out of the picture until it has a stroke to make.
     this.hands = [0, 1].map(() => ({ op: null, came: 0, went: 0, wet: false }));
@@ -169,7 +168,7 @@ export class Marbler {
       v,
       wide,
       t: 0,
-      long: 0.13 + 0.3 * hypot(u, v),
+      long: .1 + .22 * hypot(u, v),
     }));
     this.eyes = eyes.map(([x, y, r]) => ({
       kind: 'drop',
@@ -237,6 +236,7 @@ export class Marbler {
   }
   step(dt, u) {
     this.dt = dt;
+    this.calm = u.calm;
     const beat = (this.beat = this.listen(dt, u)),
       pace = u.calm ? 0.6 : 1;
     dt *= pace;
@@ -273,7 +273,7 @@ export class Marbler {
     const [next] = this.combs;
     if (!next) {
       if (this.waited > 0.1) this.enter('wait');
-    } else if (next.kind === 'comb' ? this.holds(next) : this.tool.held >= 1 && this.ready(beat, 0.04, 0.16))
+    } else if (next.kind === 'comb' ? this.holds(next) : !this.signing && this.awls.ready(next, dt) && this.ready(beat, 0.04, 0.16))
       this.add(this.combs.shift());
   }
   // The comb for this stroke has arrived over the rim.
@@ -322,14 +322,18 @@ export class Marbler {
   draw(dt, beat) {
     const { last } = this,
       { strokes } = this;
+    // The elephant is to walk while the last stroke is still fresh: its eye is on the
+    // way before the drawing is done.
+    const walks = this.name === 'elephant' && !this.grand;
+    if (walks && strokes.length < 3 && this.eyes.length) this.flights.push({ op: this.eyes.shift(), age: 0 });
     // Short touches near the end run into one another.
-    const free = last.kind !== 'needle' || last.t >= (strokes.length < 30 && last.long < 0.2 ? 0.35 : 0.86);
-    if (!free) return;
+    const free = last.kind !== 'needle' || last.t >= (strokes.length < 30 && last.long < 0.2 ? 0.35 : 0.5);
+    if (!free || (this.signing && strokes.length)) return;
     if (strokes.length) {
       // The beat calls for the next stroke, or the hand goes on by itself.
-      if (this.tool.held >= 1 && this.ready(beat, 0, last.kind === 'needle' ? 0.05 : 0.3))
+      if (this.awls.ready(strokes[0], dt) && this.ready(beat, 0, last.kind === 'needle' ? 0.05 : 0.3))
         this.add(strokes.shift());
-    } else if (last.t >= 1 && this.ready(beat, 0.2, 0.45)) this.enter('open');
+    } else if (walks || (last.t >= 1 && this.ready(beat, 0.2, 0.45))) this.enter('open');
   }
   open(dt, beat) {
     if (this.eyes.length) {
@@ -368,6 +372,10 @@ export class Marbler {
   change() {
     const old = this.well,
       { wells } = this;
+    // The elephant walked before it was taken back: its rings are where it went.
+    old[0] += this.gone ?? 0;
+    for (const op of wells) op.x += this.gone ?? 0;
+    this.gone = 0;
     this.pick();
     this.wells = wells;
     const from = wells.map((op) => op.r);
@@ -425,46 +433,18 @@ export class Marbler {
     if (free) Object.assign(free, { op, came: 0, went: 0, wet: false, back: false });
   }
 
+  // The strokes an awl is wanted for next, the first of them first.
+  get soon() {
+    const { stage } = this;
+    if (stage === 'rake') return this.combs.slice(0, 4).filter((op) => op.kind === 'whirl');
+    const full = stage === 'sink' && this.wells.length === this.count;
+    return full || stage === 'draw' || stage === 'shift' ? this.strokes.slice(0, 5) : [];
+  }
   // Where the tools are that the hand holds.
   handle(dt) {
-    const { tool, last, stage } = this;
+    const { last, stage } = this;
     const working = last && last.kind !== 'drop' && last.t < 1 && stage !== 'lift';
-    let need = false,
-      x = tool.x,
-      y = tool.y,
-      high = 0.05;
-    if (working && last.kind !== 'comb') {
-      need = true;
-      high = 0;
-      if (last.kind === 'needle') {
-        x = last.x - last.u * (1 - last.t);
-        y = last.y - last.v * (1 - last.t);
-      } else {
-        const a = last.turn * last.t * 2.2;
-        x = last.x + 0.17 * last.t * cos(a);
-        y = last.y + 0.17 * last.t * sin(a);
-      }
-    } else if (stage === 'draw' && this.strokes.length) {
-      need = true;
-      const s = this.strokes[0];
-      x = s.x - s.u;
-      y = s.y - s.v;
-    } else if (stage === 'rake' && this.combs[0]?.kind === 'whirl') {
-      need = true;
-      x = this.combs[0].x;
-      y = this.combs[0].y;
-    }
-    const was = tool.held;
-    tool.held = clamp(tool.held + (need ? dt : -dt) / reachFor);
-    if (need) {
-      // Still on its way, it heads straight for the spot.
-      const quick = was <= 0 ? 1 : -Math.expm1(-dt * (high ? 16 : 60));
-      tool.x += (x - tool.x) * quick;
-      tool.y += (y - tool.y) * quick;
-      tool.high += (high - tool.high) * -Math.expm1(-dt * 16);
-    }
-    // It breaks the surface going in and coming out.
-    if (was < 1 !== tool.held < 1) this.ripple(tool.x, tool.y, 0.9);
+    this.awls.step(dt, this.soon, last, (x, y) => this.ripple(x, y, 0.9));
 
     // The combs: each comes from outside the picture for its stroke, and is
     // carried on out of it afterwards.

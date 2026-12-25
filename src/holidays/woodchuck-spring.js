@@ -1,220 +1,195 @@
-import { BeatShape, wingbeats } from '../radio/fliers.js';
 import * as T from 'three';
 import { velvet } from '../craft.js';
+import { flutter } from '../radio/flutter.js';
 import { color, noCull, shader, uniform } from '../world.js';
-import { TAU, mix, smooth } from '../random.js';
+import { TAU, clamp, smooth } from '../random.js';
 import { instances } from './atmosphere.js';
+import { Poses, Wings, bodyGLSL, insect, wingGLSL } from './butterfly.js';
 
-const { sin, cos, exp, PI, hypot } = Math;
+const { sin, cos, exp, atan2, PI, hypot } = Math;
+const wrap = (a) => atan2(sin(a), cos(a));
 const count = 15;
 const dyes = [0xff7a12, 0xffc21f, 0x3f9dff, 0xff5c8f, 0xfff1d6];
 // Beds of flowers. Each melts the snow it stands in.
 export const beds = 11;
 
-// Two wings that fold along the body, the body, and a pair of feelers.
-function insect() {
-  const at = [],
-    tri = [],
-    n = 7;
-  const add = (x, y, z, part) => at.push(x, y, z, part);
-  for (const s of [-1, 1]) {
-    const first = at.length / 4;
-    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) add((s * i) / n, (2 * j) / n - 1, 0, 0);
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) {
-        const k = first + j * (n + 1) + i;
-        tri.push(k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1);
-      }
-  }
-  const first = at.length / 4,
-    girth = [0, 0.022, 0.04, 0.046, 0.034, 0.052, 0.058, 0.04, 0.05, 0.044, 0];
-  girth.forEach((r, j) => {
-    for (let i = 0; i < 8; i++)
-      add(r * cos((TAU * i) / 8), -0.5 + 0.092 * j, r * sin((TAU * i) / 8), 1 + j / 20);
-  });
-  for (let j = 0; j < girth.length - 1; j++)
-    for (let i = 0; i < 8; i++) {
-      const a = first + 8 * j + i,
-        b = first + 8 * j + ((i + 1) % 8);
-      tri.push(a, b, a + 8, b, b + 8, a + 8);
-    }
-  for (const s of [-1, 1]) {
-    const k = at.length / 4;
-    for (let j = 0; j <= 6; j++) {
-      const u = j / 6,
-        wide = u > 0.9 ? 0.026 : 0.009;
-      const x = s * (0.02 + 0.24 * u ** 1.4),
-        y = 0.4 + 0.34 * u;
-      add(x - wide, y, 0.05 * u, 1);
-      add(x + wide, y, 0.05 * u, 1);
-      if (j < 6)
-        tri.push(k + 2 * j, k + 2 * j + 1, k + 2 * j + 2, k + 2 * j + 1, k + 2 * j + 3, k + 2 * j + 2);
-    }
-  }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array((at.length / 4) * 3), 3));
-  g.setAttribute('point', new T.Float32BufferAttribute(at, 4));
-  g.setIndex(tri);
-  return g;
-}
-
 // The petals of the shadow flower fly along the snow as shadows. Where the snow
-// ends there is nothing to carry a shadow, and they go on as butterflies.
-export function butterflies(w, rng, crest) {
-  // the stroke of a recorded butterfly, and the lift it gives
-  const shape = new BeatShape(wingbeats(w), 'butterfly', 3);
-  const four = () => Array.from({ length: count }, () => new T.Vector4());
-  const spot = four(),
-    turn = four(),
-    edge = four();
+// ends there is nothing to carry a shadow, and they go on as butterflies. The
+// whole way is that of recorded ones (src/radio/flutter.js).
+export function* butterflies(w, rng, crest) {
+  const air = flutter(w),
+    book = yield* air.book(160);
+  const poses = new Poses(count),
+    beats = Array.from({ length: 4 }, (_, i) => new Wings(w, i)),
+    edge = Array.from({ length: count }, () => new T.Vector4());
+  // The snow wall behind, the ground, the woodchuck and the lens.
+  const lens = new T.Vector3(0, 0, 20);
+  const danger = (x, y, z) =>
+    Math.max(0, 0.6 - y) +
+    (y < crest(x) + 0.5 ? Math.max(0, -2.1 - z) : 0) +
+    Math.max(0, 1.5 - hypot(x + 2.32, z)) * (y < 3.7 ? 1 : 0) +
+    Math.max(0, 2.6 - hypot(x - lens.x, y - lens.y, z - lens.z));
+  // The one that comes to the nose keeps before the hat and to the open side.
+  const inFront = (x, y, z) => danger(x, y, z) + 1.5 * Math.max(0, 1.7 - z) + 1.5 * Math.max(0, -1.3 - x);
   const own = Array.from({ length: count }, (_, i) => ({
     a: (TAU * i) / count,
-    rise: 0.75 + 0.55 * rng(),
-    wide: 0.85 + 0.35 * rng(),
-    beat: 8 + 4 * rng(),
     side: (((i * 0.618) % 1) - 0.42) * 1.5,
     late: 0.07 * i + 0.12 * rng(),
-    spin: 0.55 + 0.35 * rng(),
     far: 1.5 + 2.6 * ((i * 0.381) % 1),
     high: ((i * 0.727) % 1) * 2.6 - 0.9,
-    yaw: 1.5 * (rng() - 0.5),
-    free: -1,
-    x: 0,
-    y: 0,
+    size: i ? 0.36 * (0.85 + 0.35 * rng()) : 0.25,
+    seed: Math.floor(1e6 * rng()),
+    wings: beats[i % beats.length],
   }));
   const m = shader(
     {
       ...w.uniforms,
-      spot: uniform(spot),
-      turn: uniform(turn),
+      ...poses.uniforms,
       edge: uniform(edge),
       dyes: uniform(Array.from({ length: count }, (_, i) => color(dyes[(i + 2) % dyes.length]))),
     },
     /* glsl */ `
-    attribute vec4 point;
-    uniform vec4 spot[${count}],turn[${count}],edge[${count}];
+    ${bodyGLSL(count)}
+    uniform vec4 edge[${count}];
     uniform vec3 dyes[${count}];
     varying vec3 st,at,ink;
     varying vec3 rim;
-    mat2 rot(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
     void main(){
-      vec4 f=spot[gl_InstanceID],r=turn[gl_InstanceID];
       rim=edge[gl_InstanceID].xyz;
       ink=dyes[gl_InstanceID];
       st=vec3(point.xy,point.w);
-      vec3 p=point.xyz;
-      if(point.w<.5){
-        // A wing is a sail: it bellies against the stroke.
-        float out_=abs(p.x),fold=r.w-.35*out_*sin(r.w);
-        p=vec3(p.x*cos(fold),p.y,out_*sin(fold));
-      }
-      p.z*=mix(.04,1.,rim.z);
-      p.xy=rot(r.z)*p.xy;
-      p.yz=rot(r.y)*p.yz;
-      p.zx=rot(r.x)*p.zx;
-      at=f.xyz+p*f.w;
+      at=spot[gl_InstanceID].xyz+poised(gl_InstanceID,mix(.04,1.,rim.z));
       gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
     }`,
     /* glsl */ `
     uniform vec3 keyDir;
     varying vec3 st,at,ink;
     varying vec3 rim;
-    // How far the edge of a wing is from its root, in every direction. The
-    // veins run out from the root, and all markings follow that measure.
-    float lobe(float a,float to,float wide,float p){
-      return pow(max(0.,1.-pow(abs(a-to)/wide,p)),.55);
-    }
+    ${wingGLSL}
     void main(){
-      float a=1.;
-      vec3 c=vec3(.035,.022,.03);
-      if(st.z<.5){
-        vec2 q=vec2(abs(st.x),st.y-.06);
-        float angle=atan(q.y,q.x),r=length(q);
-        float fore=1.12*lobe(angle,.72,.80,2.4),hind=.86*lobe(angle,-.62,.86,2.2);
-        fore*=1.+.02*cos(angle*26.);
-        hind*=1.+.045*cos(angle*17.+.6);
-        bool front=fore>hind;
-        float reach=max(fore,hind),u=r/max(reach,.001);
-        a=smoothstep(0.,1.5*fwidth(u)+.001,1.-u);
-        float cell=angle*(front?8.2:6.6)+(front?.35:.1),vein=abs(fract(cell)-.5);
-        float line=smoothstep(.011,.004,(.5-vein)*r/(front?8.2:6.6));
-        vec3 wing=mix(ink*1.35,ink*vec3(1.1,.60,.50),smoothstep(.15,.85,u));
-        wing=mix(wing,vec3(1.,.93,.78),.20*smoothstep(.34,.0,abs(u-.62))*(.4+.6*smoothstep(.5,.1,vein)));
-        // A dark margin that dips between the veins, with a row of pale spots.
-        float hem=smoothstep(.70,.80,u+.09*smoothstep(.2,.5,vein));
-        if(front)hem=max(hem,smoothstep(.55,.72,u)*smoothstep(1.02,1.30,angle));
-        float dots=smoothstep(.12,.06,length(vec2((vein)*.42,(u-.885)*1.2)));
-        c=mix(wing,vec3(.045,.028,.05),max(hem,.8*line));
-        c=mix(c,vec3(1.,.95,.86),dots*step(.3,hem));
-        c=mix(c,c*.35,smoothstep(.16,.02,abs(st.x))*.8);
-      }
-      if(a<.02)discard;
+      vec4 c=wingAt(st,ink);
+      if(c.a<.02)discard;
       vec3 N=normalize(cross(dFdx(at),dFdy(at))),V=normalize(cameraPosition-at);
       if(dot(N,V)<0.)N=-N;
       vec3 L=normalize(keyDir+vec3(0.,.25,.15));
       float d=dot(N,L);
       // The sun shines on a wing, or through it.
-      vec3 lit=c*(vec3(.42,.42,.66)+vec3(1.5,1.12,.80)*max(0.,d)+vec3(.85,.52,.30)*max(0.,-d));
-      lit+=c*.5*pow(1.-abs(dot(N,V)),3.);
+      vec3 lit=c.rgb*(vec3(.42,.42,.66)+vec3(1.5,1.12,.80)*max(0.,d)+vec3(.85,.52,.30)*max(0.,-d));
+      lit+=c.rgb*.5*pow(1.-abs(dot(N,V)),3.);
       // On the snow it is still a shadow.
       float over=rim.z>.5?0.:smoothstep(.025,-.025,at.y-rim.x-rim.y*at.x);
-      gl_FragColor=mix(vec4(lit,a),vec4(.075,.105,.36,a*.88),over);
+      gl_FragColor=mix(vec4(lit,c.a),vec4(.075,.105,.36,c.a*.88),over);
     }`,
     { side: T.DoubleSide, transparent: true },
   );
   const mesh = noCull(instances(insect(), count), m, 4);
   mesh.visible = false;
   w.scene.add(mesh);
+  const seen = new T.Vector3();
+  let before = 0;
+  function start(o, x0, y0, visit) {
+    const out = cos(o.a) > 0 ? 0 : PI;
+    o.fly = air.flight({
+      book,
+      landing: air.landing,
+      seed: o.seed + 977 * visit,
+      at: [x0 + 0.4 * cos(o.a), y0 + 0.4 * sin(o.a), -2.5],
+      yaw: out,
+      wing: o.size,
+      reach: 0.75,
+      tempo: 0.62,
+      danger: o === own[0] ? inFront : danger,
+    });
+    // up over the edge of the snow first, each on a side of its own
+    const x = x0 + 2.2 * o.side + 0.5 * cos(o.a);
+    o.fly.goal = [x, crest(x) + 1.6 + 0.5 * o.high, -2.5];
+    Object.assign(o, {
+      free: -1,
+      up: atan2(-cos(o.a), sin(o.a)),
+      slip: 0,
+      act: 'shadow',
+      since: 0,
+      gone: false,
+    });
+  }
+  let visit = 0;
   // age: seconds since the first petal let go of the flower at [x, y]. One of
-  // them comes down on `nose` and stays there from `rest` to `off`.
+  // them comes down on `nose` about `rest`, and they all go from `off` on.
   return (age, [x0, y0], eye, nose, [rest, off]) => {
-    mesh.visible = age > 0 && age < off + 3;
-    if (age <= 0) for (const o of own) o.free = -1;
-    if (!mesh.visible) return;
+    mesh.visible = age > 0;
+    if (age <= 0) {
+      before = 0;
+      return;
+    }
+    if (before <= 0 || age < before) {
+      visit++;
+      for (const o of own) start(o, x0, y0, visit);
+      before = 0;
+    }
+    const all = Math.min(1, age - before);
+    before = age;
+    lens.copy(eye);
     own.forEach((o, i) => {
-      const t = Math.max(0, age - o.late),
-        out = smooth(0, 0.7, t);
-      let x = x0 + 0.62 * cos(o.a) * out + o.side * t ** 1.1 * 0.62 + 0.16 * sin(2.3 * t + o.a) * out,
-        y = y0 + 0.62 * sin(o.a) * out + o.rise * t ** 1.25 * 0.62 + 0.09 * sin(4.1 * t + 2 * o.a) * out,
-        z = -2.5;
+      const { fly } = o;
+      if (o.gone) return;
+      for (let left = Math.min(all, Math.max(0, age - o.late)); left > 1e-6; left -= 1 / 30) {
+        const dt = Math.min(left, 1 / 30);
+        o.since += dt;
+        if (
+          o.act === 'roam' &&
+          (hypot(...fly.goal.map((v, c) => v - fly.p[c])) < 0.7 * fly.unit || o.since > 3)
+        ) {
+          // round in the sun, over the hollow
+          const q = TAU * rng();
+          fly.goal = [
+            1.9 + 0.5 * x0 + 1.35 * o.far * cos(q) + 0.5 * o.side,
+            3.35 + o.high + 0.4 * (rng() - 0.5),
+            0.4 + 0.62 * o.far * sin(q),
+          ];
+          if (i === 0) fly.goal = [nose.x + 2 + 0.6 * cos(q), nose.y + 0.7, nose.z + 0.6];
+          o.since = 0;
+        }
+        if (i === 0 && o.act === 'roam' && age > rest - 2.4) {
+          // in from the open side, and nearly broadside, or the shut wings are a
+          // line. They stand between his eyes.
+          fly.sit(nose.toArray(), 2.95, 0.2);
+          fly.turnOff(rest - age);
+          o.act = 'land';
+        }
+        if (o.act === 'land') nose.toArray(fly.seat.at);
+        if (o.act !== 'go' && age > (i ? off - 2.8 + 0.11 * i : off)) {
+          fly.leave(i ? [o.side > 0 ? 9 : -7, 9, 0.5] : [-6, 7, 3.4]);
+          o.act = 'go';
+        }
+        fly.advance(dt);
+        const [vx, vy] = fly.velocity;
+        if (hypot(vx, vy) > 0.3) o.up += wrap(atan2(-vx, vy) - o.up) * clamp(6 * dt);
+      }
+      let [x, y] = fly.p;
       // The line where the snow ends, as it is seen from here.
-      const far = (eye.z + 3) / (eye.z - z);
+      const far = (eye.z + 3) / (eye.z + 2.5);
       const rim = (u) => eye.y + (crest(eye.x + (u - eye.x) * far) + 0.05 - eye.y) / far;
       const here = rim(x),
         slope = (rim(x + 0.2) - rim(x - 0.2)) / 0.4;
-      if (o.free < 0 && y > here + 0.42) o.free = age;
-      const u = o.free < 0 ? 0 : age - o.free,
-        round = smooth(0, 1, smooth(0, 2.8, u));
-      const q = o.a + o.spin * u;
-      // Out over the hollow, round in the sun, and away over the hill.
-      const leave = smooth(off - 2.6 + 0.12 * i, off + 1.4 + 0.12 * i, age);
-      x =
-        mix(x, 1.9 + 0.5 * x0 + o.far * 1.35 * cos(q) + 0.5 * o.side, round) +
-        5 * leave * (o.side > 0 ? 1 : -0.4);
-      y = mix(y, 3.35 + o.high + 0.35 * sin(1.7 * u + o.a), round) + 7 * leave;
-      z = mix(z, 0.4 + 0.62 * o.far * sin(q), round);
-      const phase = (o.beat * age + o.a) / TAU,
-        stroke = shape.middle + shape.half * shape.stroke(phase);
-      let yaw = round * (o.yaw + 0.5 * sin(0.9 * u + o.a)),
-        pitch = round * (-0.62 + 0.25 * sin(1.3 * u + o.a)),
-        roll = -0.6 * cos(o.a) * out * (1 - round) + 0.35 * sin(1.7 * t + o.a),
-        fold = mix(0.32, stroke, 0.5 + 0.5 * out),
-        size = 0.36 * o.wide * smooth(0, 0.25, age - 0.3 * o.late);
-      if (i === 0) {
-        const down = smooth(rest - 3, rest, age) * (1 - smooth(off, off + 1.4, age)),
-          sit = smooth(rest - 0.5, rest + 0.1, age) * (1 - smooth(off, off + 0.3, age));
-        x = mix(x, nose.x, down) + 0.5 * sin(PI * down);
-        y = mix(y, nose.y, down) + 0.25 * sin(PI * down);
-        z = mix(z, nose.z, down) + 0.4 * sin(PI * down);
-        yaw = mix(yaw, 0.35, down);
-        pitch = mix(pitch, -1.05, down);
-        size = mix(size, 0.23, down);
-        roll *= 1 - down;
-        fold = mix(fold, 0.62 + 0.5 * sin(2.1 * age), sit);
+      if (o.free < 0 && y > here + 0.42) {
+        o.free = age;
+        o.slip = -2.5 - fly.p[2];
+        if (o.act === 'shadow') Object.assign(o, { act: 'roam', since: 9 });
       }
-      spot[i].set(x, y + 0.2 * shape.rise(phase) * size * out, z, size);
-      turn[i].set(yaw, pitch, roll, fold);
-      edge[i].set(here - slope * x, slope, round > 0.02 ? Math.min(1, 0.51 + round * 2) : 0);
+      const round = o.free < 0 ? 0 : smooth(0, 0.9, age - o.free),
+        z = o.free < 0 ? -2.5 : fly.p[2] + o.slip * (1 - smooth(0, 1.6, age - o.free));
+      const size = o.size * smooth(0, 0.25, age - 0.3 * o.late);
+      poses.put(i, fly, o.wings, size);
+      poses.spot[i].z = z;
+      const { x: yaw, y: pitch, w: bank } = poses.turn[i];
+      poses.turn[i].set(round * wrap(yaw), round * pitch, (1 - round) * o.up, round * bank);
+      edge[i].set(here - slope * x, slope, round > 0.02 ? Math.min(1, 0.51 + round * 2) : 0, 0);
+      if (o.act === 'go' && o.free >= 0) {
+        seen.copy(poses.spot[i]).project(w.camera);
+        const out = 1 + (3 * size) / Math.max(1, eye.z - z);
+        o.gone = Math.abs(seen.x) > out || Math.abs(seen.y) > out;
+        if (o.gone) poses.hide(i);
+      }
     });
   };
 }

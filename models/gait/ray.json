@@ -1,0 +1,324 @@
+{
+ "name": "ray",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "count": 64,
+ "z_dim": 16,
+ "hidden": 48,
+ "critic_hidden": 128,
+ "condition_dim": 1,
+ "out_dim": 6,
+ "pack": 2,
+ "power": 0.2,
+ "blend": 0.16,
+ "patterns_kept": 1.0,
+ "steps": 4000,
+ "batch": 32,
+ "selected": 900,
+ "block": [
+  32,
+  1,
+  2
+ ],
+ "torch": "2.13.0+cu126",
+ "numpy": "2.5.2",
+ "history": [
+  [
+   100,
+   0.46377
+  ],
+  [
+   200,
+   0.41261
+  ],
+  [
+   300,
+   0.37496
+  ],
+  [
+   400,
+   0.36556
+  ],
+  [
+   500,
+   0.3513
+  ],
+  [
+   600,
+   0.3521
+  ],
+  [
+   700,
+   0.32364
+  ],
+  [
+   800,
+   0.4264
+  ],
+  [
+   900,
+   0.35254
+  ],
+  [
+   1000,
+   0.36965
+  ],
+  [
+   1100,
+   0.37811
+  ],
+  [
+   1200,
+   0.43266
+  ],
+  [
+   1300,
+   0.42052
+  ],
+  [
+   1400,
+   0.39967
+  ],
+  [
+   1500,
+   0.40205
+  ],
+  [
+   1600,
+   0.40658
+  ],
+  [
+   1700,
+   0.42553
+  ],
+  [
+   1800,
+   0.43044
+  ],
+  [
+   1900,
+   0.42327
+  ],
+  [
+   2000,
+   0.41067
+  ],
+  [
+   2100,
+   0.42067
+  ],
+  [
+   2200,
+   0.39079
+  ],
+  [
+   2300,
+   0.40685
+  ],
+  [
+   2400,
+   0.43295
+  ],
+  [
+   2500,
+   0.40333
+  ],
+  [
+   2600,
+   0.40908
+  ],
+  [
+   2700,
+   0.40474
+  ],
+  [
+   2800,
+   0.39389
+  ],
+  [
+   2900,
+   0.4195
+  ],
+  [
+   3000,
+   0.42933
+  ],
+  [
+   3100,
+   0.4305
+  ],
+  [
+   3200,
+   0.42934
+  ],
+  [
+   3300,
+   0.42636
+  ],
+  [
+   3400,
+   0.43647
+  ],
+  [
+   3500,
+   0.4157
+  ],
+  [
+   3600,
+   0.42951
+  ],
+  [
+   3700,
+   0.42747
+  ],
+  [
+   3800,
+   0.37349
+  ],
+  [
+   3900,
+   0.38663
+  ],
+  [
+   4000,
+   0.41736
+  ]
+ ],
+ "channels": [
+  "wing tip above rest, share of its reach",
+  "seconds"
+ ],
+ "rest": {},
+ "cues": [],
+ "animals": {
+  "far wing": 3,
+  "near wing": 4
+ },
+ "cue range": [
+  [
+   1.0
+  ],
+  [
+   1.0
+  ],
+  [
+   1.0
+  ]
+ ],
+ "sources": [
+  {
+   "name": "'Manta ray Bali.ogv' by NiTeChiLLeR, Wikimedia Commons",
+   "url": "https://commons.wikimedia.org/wiki/File:Manta_ray_Bali.ogv",
+   "licence": "CC BY 3.0",
+   "changes": "The head, the shoulder, both wing tips and the middle of the near wing marked by eye on 27 frames (raymarks.py), turned into angles about the line of the body, the camera's slow turning taken out, cut into beats, resampled to 32 steps and closed."
+  }
+ ],
+ "holdout": {
+  "each animal left out, mean": {
+   "network": {
+    "score": 1.4387,
+    "rmse in spreads": 1.6053,
+    "travel %": 5.4465,
+    "variety": 1.4563
+   },
+   "gaussian": {
+    "score": 1.4738,
+    "rmse in spreads": 1.7632,
+    "travel %": 4.8394,
+    "variety": 2.266
+   },
+   "equation": {
+    "score": 1.6706,
+    "rmse in spreads": 1.6706,
+    "travel %": 7.5276,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 1.4047,
+    "rmse in spreads": 1.6083,
+    "travel %": 4.8095,
+    "variety": 1.7669
+   }
+  },
+  "by animal": {
+   "far wing": {
+    "network": {
+     "score": 0.23110927260340058,
+     "rmse in spreads": 0.26437533852904127,
+     "travel %": 4.521340370178223,
+     "variety": 2.681196451187134
+    },
+    "gaussian": {
+     "score": 0.3183908981023308,
+     "rmse in spreads": 0.44551306584283235,
+     "travel %": 4.451465606689453,
+     "variety": 4.169757843017578
+    },
+    "equation": {
+     "score": 0.34520457535123544,
+     "rmse in spreads": 0.34520419460675816,
+     "travel %": 9.056699752807617,
+     "variety": 2.7846549528476316e-06
+    },
+    "replay": {
+     "score": 0.2472092901532722,
+     "rmse in spreads": 0.2797695174843365,
+     "travel %": 4.804980754852295,
+     "variety": 3.223191022872925
+    },
+    "cycles": 3
+   },
+   "near wing": {
+    "network": {
+     "score": 2.6462403203226867,
+     "rmse in spreads": 2.94627864208246,
+     "travel %": 6.371685981750488,
+     "variety": 0.23130972683429718
+    },
+    "gaussian": {
+     "score": 2.6291603639145906,
+     "rmse in spreads": 3.080925775982552,
+     "travel %": 5.2274017333984375,
+     "variety": 0.3622840642929077
+    },
+    "equation": {
+     "score": 2.9959701473122053,
+     "rmse in spreads": 2.9959702115771707,
+     "travel %": 5.998480319976807,
+     "variety": 1.632927364880743e-06
+    },
+    "replay": {
+     "score": 2.5621500395874293,
+     "rmse in spreads": 2.936896133544246,
+     "travel %": 4.814016819000244,
+     "variety": 0.3106236457824707
+    },
+    "cycles": 4
+   }
+  },
+  "fit to all": {
+   "score": 0.435381237882856,
+   "rmse in spreads": 0.6230104040250385,
+   "travel %": 5.486655235290527,
+   "variety": 1.0319246053695679
+  }
+ },
+ "reference": {
+  "row": 3,
+  "cue": [
+   1.0
+  ],
+  "codes": [
+   -0.38205039501190186,
+   0.054153889417648315,
+   -0.10178405791521072,
+   -0.35499781370162964,
+   0.0582270622253418,
+   -0.08447030186653137
+  ]
+ },
+ "sha256": "1762b2828c95b3e9bd1c1fc6559a57bf6d5339829e7662491fe5542c4337114d"
+}

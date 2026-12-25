@@ -8,9 +8,9 @@ const chance = (i, k) => frac(sin(i * 12.9898 + k * 78.233) * 43758.5453);
 const count = 2600,
   unit = 34;
 
-// The same evening in ink: an eye that the lake completes, a lighthouse that
-// flies off on wings of birds, and a cat that plays ball with the sun. One light
-// goes from one to the next.
+// The same evening in ink: an eye that the lake completes, a drowned belfry that
+// tears loose on six wings of birds, and a hand that lifts the sun out of the
+// lake. One light goes from one to the next.
 export function murmuration({
   stroke: touch,
   c,
@@ -68,11 +68,11 @@ export function murmuration({
     c.restore();
   };
   const dusk = [
-    ['#4d3f86', '#d7708a', '#ffc27a'],
-    ['#477eb0', '#e88db4', '#ffdca0'],
-    ['#622679', '#ec7063', '#ffc277'],
+    ['#12080f', '#7c1c1e', '#e8622a'],
+    ['#0d1022', '#572a54', '#d87c3c'],
+    ['#100b1e', '#701e40', '#e8582e'],
   ][light];
-  const night = ['#0a1240', '#182a62', '#2f6076'];
+  const night = ['#06050e', '#141a2c', '#1f3c40'];
   both((dark) => rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, horizon, ...(dark ? night : dusk))));
   if (s.day < 0.9)
     for (let i = 0; i < 130; i++)
@@ -83,17 +83,17 @@ export function murmuration({
         1.4,
         `rgba(220,230,255,${0.8 * (1 - s.day)})`,
       );
-  const sx = X(side * (away + s.roll)),
+  const sx = X(side * away),
     sy = Y(s.height),
-    size = 80 + 30 * s.eye;
+    size = 80 + 30 * s.eye + 14 * s.hand;
   if (s.sun > 0.02) {
     c.save();
     c.beginPath();
     c.rect(-2 * w, -2 * h, 4 * w, 2 * h + horizon);
     c.clip();
     c.globalAlpha = s.sun;
-    spot(sx, sy, 270, '#ffd98a9c');
-    oval(sx, sy, size, size, '#fff0c4');
+    spot(sx, sy, 270, '#ff9a4a8c');
+    oval(sx, sy, size, size, '#ffce7c');
     if (s.eye > 0.5) {
       oval(sx, sy, size * 0.94, size * 0.94, '#e8862c');
       oval(sx + side * 38 * s.look, sy, 50, 50, '#1a0d12');
@@ -113,7 +113,7 @@ export function murmuration({
           }
           c.lineTo(2 * w, horizon + 1);
         },
-        (dark ? ['#2a4a70', '#1c3557', '#10213c'] : ['#d98a86', '#a65f70', '#5b3a55'])[i],
+        (dark ? ['#1c3236', '#13262a', '#0b171b'] : ['#9a3a26', '#6a2622', '#38161a'])[i],
       ),
     );
   both((dark) =>
@@ -122,17 +122,17 @@ export function murmuration({
       horizon,
       4 * w,
       2 * h,
-      gradient(0, horizon, 0, h, dark ? '#234a5e' : dusk[2], dark ? '#0a1530' : dusk[0]),
+      gradient(0, horizon, 0, h, dark ? '#1c3438' : dusk[2], dark ? '#04070c' : dusk[0]),
     ),
   );
   if (s.calm > 0.3 && sy < horizon + size) {
-    // Still water shows it once more. As an iris or a ball it stands before the hills.
-    if (s.eye > 0.5 || s.cat > 0.5) {
+    // Still water shows it once more. As an iris or in the hand it stands before the hills.
+    if (s.eye > 0.5 || s.hand > 0.5) {
       c.save();
       c.beginPath();
       c.rect(-2 * w, -2 * h, 4 * w, 2 * h + horizon);
       c.clip();
-      oval(sx, sy, size, size, s.eye > 0.5 ? '#e8862c' : '#fff0c4');
+      oval(sx, sy, size, size, s.eye > 0.5 ? '#e8862c' : '#ffce7c');
       if (s.eye > 0.5) oval(sx + side * 38 * s.look, sy, 50, 50, '#1a0d12');
       c.restore();
     }
@@ -142,7 +142,7 @@ export function murmuration({
     c.clip();
     c.globalAlpha = 0.8 * s.sun * s.calm;
     const under = 2 * horizon - sy;
-    oval(sx, under, size, size, s.eye > 0.5 ? '#e8862c' : '#fff0c4');
+    oval(sx, under, size, size, s.eye > 0.5 ? '#e8862c' : '#ffce7c');
     if (s.eye > 0.5) oval(sx + side * 38 * s.look, under, 50, 50, '#1a0d12');
     c.restore();
   }
@@ -154,91 +154,107 @@ export function murmuration({
         horizon + 210 * y,
         sx + 40 + 60 * y + 30 * sin(t + j),
         horizon + 210 * y,
-        '#fff0c480',
+        '#ff9a5080',
         3,
       );
     }
-  // The village lights its lamps.
+  // Somebody is still there on the far shore.
   if (s.day < 0.8)
-    for (let i = 0; i < 26; i++) {
-      const x = X(-side * (1 + 0.62 * i));
-      rect(x, horizon - 8 - 5 * (i % 3), 5, 6, `rgba(255,205,110,${1 - s.day})`);
-      line(x + 2, horizon + 6, x + 2, horizon + 22 + 9 * (i % 3), `rgba(255,190,90,${0.3 * (1 - s.day)})`, 3);
+    for (let i = 0; i < 9; i++) {
+      const x = X(-side * (1 + 1.9 * i + chance(i, 8)));
+      rect(x, horizon - 8 - 5 * (i % 3), 5, 6, `rgba(255,150,60,${1 - s.day})`);
+      line(x + 2, horizon + 6, x + 2, horizon + 22 + 9 * (i % 3), `rgba(255,140,50,${0.3 * (1 - s.day)})`, 3);
     }
 
-  // The lighthouse.
+  // The abbey: a wall with the sky in its window, dead trees, and the belfry.
   const lx = X(-side * 13.5),
     foot = horizon + 34,
     top = foot - 300;
+  const stone = s.day < 0.5 ? '#0d0f14' : '#1f0f12';
   const flown = [side * 215 * (1 - cos(s.round)), -190 * s.lift + 9 * sin(2.6 * t) * s.lift],
     tilt = side * 0.2 * sin(s.round) * s.lift + 0.02 * s.strain * sin(29 * t);
+  shape(() => c.ellipse(lx, foot + 8, 190, 34, 0, PI, TAU), stone);
   c.save();
-  c.translate(lx, 0);
-  shape(() => c.ellipse(0, foot + 8, 190, 34, 0, PI, TAU), '#2b2436');
-  c.translate(flown[0], flown[1] + foot);
+  c.translate(lx + side * 118, foot + 6);
+  c.beginPath();
+  for (const [x, y] of [[-70, 0], [-70, -60], [-44, -72], [0, -150], [26, -112], [38, -118], [60, -52], [78, -40], [80, 0]])
+    c.lineTo(side * x, y);
+  c.closePath();
+  c.moveTo(-20, -26);
+  c.lineTo(-20, -78);
+  c.quadraticCurveTo(-16, -106, 0, -120);
+  c.quadraticCurveTo(16, -106, 20, -78);
+  c.lineTo(20, -26);
+  c.closePath();
+  c.fillStyle = stone;
+  c.fill('evenodd');
+  line(0, -26, 0, -118, stone, 4);
+  c.restore();
+  const limb = (x, y, a, l, n) => {
+    const x1 = x + l * sin(a),
+      y1 = y - l * cos(a);
+    line(x, y, x1, y1, stone, 1 + 2.2 * n);
+    if (n > 0)
+      for (let k = 0; k < 3; k++)
+        limb(x1, y1, a + 0.62 * (k - 1) + 0.5 * (chance(floor(x1 + 7 * k), n) - 0.5), l * (0.55 + 0.2 * chance(k, n)), n - 1);
+  };
+  for (let i = 0; i < 3; i++) limb(X(side * (19 + 3.4 * i)), horizon + 10, 0.1 * (i - 1), 54 + 14 * i, 3);
+  c.save();
+  c.translate(lx + flown[0], flown[1] + foot);
   c.rotate(tilt);
   c.translate(0, -foot);
-  for (let i = 0; i < 4; i++) {
-    const y0 = foot - 66 * i - 20,
-      wide = (k) => 40 - 5 * k;
-    shape(
-      () => {
-        c.moveTo(-wide(i), y0);
-        c.lineTo(wide(i), y0);
-        c.lineTo(wide(i + 1), y0 - 66);
-        c.lineTo(-wide(i + 1), y0 - 66);
-      },
-      i % 2 ? '#a32a2c' : '#e6d6cf',
-    );
-  }
-  rect(-30, top + 10, 60, 8, '#1b1724');
-  rect(-16, top - 24, 32, 34, s.lamp > 0.5 ? '#ffe6a8' : '#5b5166');
+  // What it tore out with it.
+  if (s.lift > 0.01)
+    shape(() => {
+      c.moveTo(-50, foot - 20);
+      [[-38, 34], [-24, 22], [-12, 72], [4, 40], [16, 60], [30, 18], [50, -20]].forEach(([x, y]) => c.lineTo(x, foot + y));
+    }, stone);
   shape(() => {
-    c.moveTo(-24, top - 24);
-    c.lineTo(0, top - 52);
-    c.lineTo(24, top - 24);
-  }, '#7e2226');
-  const beam = 0.62 * t;
+    c.moveTo(-54, foot - 20);
+    for (const [x, y] of [[-50, 96], [-40, 104], [-38, 196], [-32, 204], [-32, 330], [-24, 286], [-12, 296], [-4, 272], [8, 290], [16, 280], [30, 318], [32, 204], [38, 196], [40, 104], [50, 96], [54, 20]])
+      c.lineTo(x, foot - y);
+  }, stone);
+  for (const x of [-15, 13]) {
+    c.beginPath();
+    c.moveTo(x - 8, top + 34);
+    c.lineTo(x - 8, top + 4);
+    c.quadraticCurveTo(x - 6, top - 10, x, top - 16);
+    c.quadraticCurveTo(x + 6, top - 10, x + 8, top + 4);
+    c.lineTo(x + 8, top + 34);
+    c.fillStyle = s.lamp > 0.5 ? '#ffae52' : s.day < 0.5 ? '#141a2c' : '#7c2a22';
+    c.fill();
+  }
+  const beam = 0.3 * t;
   for (const way of s.lamp > 0.5 ? [1, -1] : []) {
     const reach = 900 * cos(beam) * way || 1;
-    c.fillStyle = gradient(0, 0, reach, 0, `rgba(255,214,140,${mix(0.6, 0.14, s.day)})`, '#ffd68c00');
+    c.fillStyle = gradient(0, 0, reach, 0, `rgba(255,140,60,${mix(0.32, 0.08, s.day)})`, '#ff8c3c00');
     c.beginPath();
     c.moveTo(0, top - 7);
     c.lineTo(reach, top - 90);
     c.lineTo(reach, top + 70);
     c.fill();
   }
-  if (s.lamp > 0.5) spot(0, top - 7, 60, '#ffd992cf');
+  if (s.lamp > 0.5) spot(0, top - 7, 60, '#ff9a48cf');
   c.restore();
   // The light on its way between the sun and the lamp.
   if (s.carry) {
     const k = s.ember;
     c.globalAlpha = abs(s.carry);
-    spot(mix(X(side * away), lx, k), mix(horizon, top - 7, k) - 600 * k * (1 - k), 110, '#ffcf7ae0');
+    spot(mix(X(side * away), lx, k), mix(horizon, top - 7, k) - 600 * k * (1 - k), 110, '#ffa04ce0');
     c.globalAlpha = 1;
   }
   const phase = t * speed * 0.32,
     beatOf = sin(3.4 * t);
-  // The cat in round limbs: from, to, how thick at both ends; how many birds.
-  const paw =
-    s.paw < 1
-      ? [mix(0.21, 0.35, s.paw), mix(0.05, 0.68, s.paw)]
-      : [mix(0.35, 0.47, s.paw - 1), mix(0.68, 0.47, s.paw - 1)];
-  const limbs = [
-    [0.24, [-0.12, 0.27], [0.07, 0.6], 0.205, 0.125],
-    [0.4, [-0.13, 0.2], [-0.09, 0.19], 0.2, 0.19],
-    [0.45, [-0.08, 0.045], [0.09, 0.04], 0.05, 0.04],
-    [0.53, [0.06, 0.36], [0.12, 0.58], 0.12, 0.1],
-    [0.59, [0.12, 0.45], [0.16, 0.045], 0.065, 0.04],
-    [0.66, [0.13, 0.55], paw, 0.07, 0.045],
-    [0.7, [0.09, 0.63], [0.17, 0.76], 0.105, 0.095],
-    [0.82, [0.175, 0.81], [0.205, 0.805], 0.134, 0.126],
-    [0.85, [0.275, 0.768], [0.315, 0.762], 0.068, 0.054],
-    [0.875, [0.24, 0.9], [0.272, 1.02], 0.055, 0.004],
-    [0.9, [0.115, 0.9], [0.078, 1.03], 0.055, 0.004],
-    [0.95, [-0.2, 0.05], [-0.49, 0.1], 0.042, 0.038],
-    [1.01, [-0.49, 0.1], [-0.45 - 0.05 * sin(1.6 * t), 0.5], 0.038, 0.03],
-  ];
+  // The hand under the sun: thumb, four fingers, and the arm down to the lake.
+  const ball = 94,
+    hx = X(side * away),
+    hy = Y(s.held);
+  const finger = (f, k) => {
+    const az = [-1.32, -0.34, 0.2, 0.74, 1.38][f],
+      phi = mix(0.62, mix(1.42, 2.72, s.grip) * [0.74, 0.97, 1.1, 1.03, 0.88][f], k),
+      far = ball * (1.14 + mix(0.42, 0.02, s.grip) * k * k);
+    return [hx + side * far * sin(phi) * sin(az), hy + far * cos(phi)];
+  };
   const place = (i) => {
     const r1 = chance(i, 1),
       r2 = chance(i, 2),
@@ -259,13 +275,21 @@ export function murmuration({
       return [sx + 400 * x, horizon - 2 - max(0, y), s.eye, true];
     }
     if (s.wings > 0) {
-      const upper = r1 < 0.62,
-        g = TAU * r2,
-        l = r3 ** 0.4,
-        hand = i % 2 ? 1 : -1;
-      const fold = 0.8 + 0.2 * beatOf;
-      const x = hand * (upper ? 128 + 95 * l * cos(g) : 88 + 55 * l * cos(g)) * fold;
-      const y = upper ? -70 + 75 * l * sin(g) - 0.35 * abs(x) : 75 + 85 * l * sin(g);
+      const pair = r1 < 0.34 ? 0 : r1 < 0.76 ? 1 : 2,
+        hand = i % 2 ? 1 : -1,
+        fold = 0.82 + 0.18 * beatOf;
+      // Along the arm, and out along one of the quills.
+      const a_ = floor(r2 * 11) / 10,
+        out = r3 ** 0.6;
+      const [ax, ay] = [
+        [mix(8, 92, a_), -mix(0, 150, a_)],
+        [mix(8, 200, a_), -mix(0, 50, sin(PI * 0.7 * a_))],
+        [mix(8, 78, a_), mix(0, 80, a_)],
+      ][pair];
+      const th = [mix(-0.75, 1.42, a_), mix(-1.5, -0.16, a_), mix(-1.95, -1.12, a_)][pair],
+        long = [mix(90, 140, a_), mix(100, 180, a_), mix(78, 130, a_)][pair];
+      const x = hand * (8 + ax + out * long * cos(th)) * fold,
+        y = -70 + ay - out * long * sin(th) + 60;
       const turn = tilt;
       return [
         lx + flown[0] + x * cos(turn) - y * sin(turn),
@@ -273,13 +297,27 @@ export function murmuration({
         s.wings,
       ];
     }
-    if (s.cat > 0) {
-      const [, from, to, thick, thin] = limbs.find(([up]) => kind < up);
-      const wide = mix(thick, thin, r1) * sqrt(r3);
+    if (s.hand > 0) {
+      let at,
+        half = 10;
+      if (kind < 0.64) {
+        const k = 3 * r1,
+          n = min(2, floor(k)),
+          f = floor((kind / 0.64) * 5),
+          [p, q] = [finger(f, n / 3), finger(f, (n + 1) / 3)];
+        at = [mix(p[0], q[0], k - n), mix(p[1], q[1], k - n)];
+        half = mix(9, 3, r1);
+      } else if (kind < 0.8) {
+        const q = finger(floor(r2 * 5), 0);
+        at = [mix(hx, q[0], r1), mix(hy + 1.7 * ball, q[1], r1)];
+      } else {
+        at = [hx, mix(hy + 1.6 * ball, max(horizon, hy + 1.6 * ball), r1)];
+        half = 17;
+      }
       return [
-        X(side * (away - 7 + 10.4 * (mix(from[0], to[0], r1) + wide * cos(TAU * r2)))),
-        min(horizon - 2, Y(10.4 * (mix(from[1], to[1], r1) + wide * sin(TAU * r2)))),
-        s.cat,
+        at[0] + half * (2 * r2 - 1),
+        min(horizon - 2, at[1] + half * (2 * r3 - 1)),
+        at[1] > horizon + 12 ? 0 : s.hand,
         true,
       ];
     }
@@ -305,7 +343,7 @@ export function murmuration({
     y = -110 * y * (1 - 0.6 * s.low) - 20 + 60 * s.low + spread * b[j][0] + 43 * d[j][3];
     y = min(y, horizon - 12);
     const to = i % 22 ? place(i) : null;
-    let ink = s.day < 0.5 ? '#46567c' : '#0b0d1c',
+    let ink = s.day < 0.5 ? '#3c4a56' : '#0a0508',
       half = 0;
     if (to) {
       half = to[3] ? smooth(0.6, 1, to[2]) * s.calm : 0;
@@ -315,7 +353,7 @@ export function murmuration({
       y = mix(y, to[1], k);
       // Lit by the lamp.
       const far = Math.hypot(x - lx - flown[0], y - top - flown[1]);
-      if (s.wings > 0.4) ink = far < 130 ? '#ffd98a' : far < 200 ? '#f2a35e' : '#e0688c';
+      if (s.wings > 0.4) ink = far < 110 ? '#ff9a48' : far < 190 ? '#a83a20' : '#5a1c22';
     }
     const flap = (3.2 + 2.4 * m[j % 12]) * sin(10 * t + i);
     line(x - 4.6, y + flap, x, y, ink, 2);

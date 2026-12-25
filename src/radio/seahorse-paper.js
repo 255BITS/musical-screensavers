@@ -6,8 +6,8 @@ import { apply, bones, cols, compose, perch, pose, seats } from './seahorse.js';
 const choir = 12;
 const poses = new Float32Array((choir + 1) * cols * 4);
 const inks = [
-  ['#c8641c', '#f6b45c', '#fff0bf'],
-  ['#3f3fa6', '#9a86ea', '#f1e6ff'],
+  ['#4a230c', '#b9803c', '#ffe0a8'],
+  ['#25164f', '#7d62b8', '#e6d8ff'],
 ];
 
 function animal(c, place, row, generation, px) {
@@ -78,21 +78,43 @@ function animal(c, place, row, generation, px) {
   for (let i = 0; i < cols; i += step) c.lineTo(...at(i, 1));
   c.lineWidth *= 1.6;
   c.stroke();
-  const [ex, ey] = head(0.042, 0.022);
+  // Fronds of skin on the nape, the back and the brow.
   c.beginPath();
-  c.arc(ex, ey, 0.024 * s * px, 0, TAU);
-  c.fillStyle = ink[2];
+  for (const i of [9, 25, 41, 80]) {
+    const k = from + 4 * i,
+      a = poses[k + 2] + 1.05,
+      r = bones[i].back * poses[k + 3],
+      l = (i & 1 ? 0.13 : 0.09) * open;
+    const x = poses[k] - r * Math.sin(poses[k + 2]),
+      y = poses[k + 1] + r * Math.cos(poses[k + 2]);
+    c.moveTo(...apply(place, x, y));
+    c.lineTo(...apply(place, x + l * Math.cos(a), y + l * Math.sin(a)));
+  }
+  for (const [u, v] of [
+    [-0.12, 0.19],
+    [0.0, 0.18],
+  ]) {
+    c.moveTo(...head(-0.03, 0.07));
+    c.lineTo(...head(u, v));
+  }
+  c.strokeStyle = ink[1];
+  c.stroke();
+  // A small dark eye with one light in it.
+  const [ex, ey] = head(0.043, 0.021);
+  c.beginPath();
+  c.arc(ex, ey, 0.018 * s * px, 0, TAU);
+  c.fillStyle = '#07060f';
   c.fill();
   c.beginPath();
-  c.arc(ex, ey, 0.012 * s * px, 0, TAU);
-  c.fillStyle = '#0b0a18';
+  c.arc(ex - 0.005 * s * px, ey - 0.006 * s * px, 0.004 * s * px, 0, TAU);
+  c.fillStyle = ink[2];
   c.fill();
 }
 
 export function julia({ stroke: touch, c, t, v, a, d, lightLevel, wash, w, h }) {
   const g = c.createLinearGradient(0, -h, 0, h);
-  g.addColorStop(0, '#4a37a0');
-  g.addColorStop(1, '#0a0826');
+  g.addColorStop(0, '#33238a');
+  g.addColorStop(1, '#04030f');
   c.fillStyle = g;
   c.fillRect(-w, -h, 2 * w, 2 * h);
   // In to the coil, whose little ones unroll, and out to the whole animal.
@@ -102,7 +124,7 @@ export function julia({ stroke: touch, c, t, v, a, d, lightLevel, wash, w, h }) 
   const out = smooth(0.4, 0.58, k) * (1 - smooth(0.9, 1, k));
   for (let i = 0; i <= choir; i++) {
     const own = i === choir;
-    const open = own ? 1 : smooth(0, 1, 26 * k - 0.6 * i - 1) * (1 - smooth(0.93, 0.99, k));
+    const open = own ? 1 : smooth(0, 1, 26 * k - 0.6 * (choir - 1 - i) - 1) * (1 - smooth(0.93, 0.99, k));
     pose(poses, i * cols * 4, {
       open: Math.max(0, open - 0.16 * touch.part(1, i / choir, i / choir)),
       sway: 0.12 * Math.sin(t + i + d[i][1]) + 0.1 * wash[1],

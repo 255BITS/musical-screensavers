@@ -1,19 +1,28 @@
 import * as T from 'three';
 import { noCull, shader, uniform } from '../../world.js';
-import { clamp, random } from '../../random.js';
+import { clamp, random, smooth } from '../../random.js';
 import { Contact } from '../contact.js';
+import { meltGLSL } from './powers-kit.js';
 
-// The glass marble breaks. While it is closed, the world it will open on lies all round
-// it, nearly dark. On the stroke cracks run from the place that was struck, the pieces of
-// its picture fly out past the edges of the screen with a spray of fine chips, and the
+// The glass marble breaks. It is drawn together as a melt (powers-kit.js), sets, and cools
+// too fast: in the last second cracks run through it from the world inside, and the light
+// of the world it will open on, which lies all round it, nearly dark, is in every crack.
+// On the stroke it bursts by its own strain, the pieces of its picture fly out past the edges of the screen with a spray of fine chips, and the
 // light of the break travels out over the world behind. The flight and the light are
 // written here. How the world behind gives way and comes back is the recorded knock
 // (contact.js), read as a zoom.
 const rays = 13,
   chips = 90,
-  dim = 0.12, // of the world behind, until the light reaches it
-  held = 0.24, // seconds from the stroke until the first piece parts
-  reach = 2.3; // how fast the light goes, in half screen heights a second
+  dim = 0.2, // of the world behind, until the light reaches it
+  held = 0.1, // seconds from the stroke until the first piece parts
+  reach = 2.3, // how fast the light goes, in half screen heights a second
+  // When the glass gives, in seconds before the stroke, and how far each crack jumps then.
+  creep = [
+    [1.15, 0.3],
+    [0.78, 0.25],
+    [0.44, 0.35],
+    [0.2, 0.5],
+  ];
 
 // Glass struck at one point breaks into long splinters: cracks run out from the blow,
 // none as wide apart as the next, and shorter ones cross between them. Each crack is a
@@ -169,7 +178,8 @@ function fracture(rng, hit) {
 
 export function glass(w, models, seed, shared) {
   const rng = random(seed ^ 0x61a55);
-  const hit = [-0.28 + 0.2 * rng(), 0.18 + 0.2 * rng()];
+  // Near the middle, where the next world lies, never quite in it.
+  const hit = [-0.12 + 0.06 * rng(), 0.05 + 0.07 * rng()];
   const taken = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthBuffer: false });
   // The world behind, seen only dimly round the marble, at half the size of the screen.
   const below = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthBuffer: false });
@@ -178,6 +188,8 @@ export function glass(w, models, seed, shared) {
     box: uniform(new T.Vector4(0, 0, 1, 1)), // of the picture: corner and size, on the screen
     shot: uniform(new T.Vector4()), // centre and radius of the marble, age
     turned: uniform(0),
+    strain: uniform(0), // how far the cracks have run before the stroke
+    seen: uniform(below.texture),
     struck: uniform(new T.Vector2(...hit)),
   };
   const material = shader(
@@ -189,7 +201,7 @@ export function glass(w, models, seed, shared) {
     attribute vec3 piece;
     attribute vec2 rim,crack;
     attribute float layer;
-    varying vec2 uv_,edge,from_,crack_,own_;
+    varying vec2 uv_,edge,from_,crack_,own_,screen_;
     varying float glint,age_,gone,chip,back,far_;
     vec2 spun(vec2 p,float a){return mat2(cos(a),sin(a),-sin(a),cos(a))*p;}
     void main(){
@@ -234,13 +246,15 @@ export function glass(w, models, seed, shared) {
       age_=age;
       gone=go;
       gl_Position=vec4(p/wide,0.,1.);
+      screen_=p/wide*.5+.5;
       // Chips are inside the glass until it opens.
       if((chip>.5||layer>.5)&&go<=0.) gl_Position=vec4(2.,2.,0.,1.);
     }`,
     /* glsl */ `
-    uniform sampler2D picture;
+    uniform sampler2D picture,seen;
     uniform vec4 box;
-    varying vec2 uv_,edge,from_,crack_,own_;
+    uniform float strain;
+    varying vec2 uv_,edge,from_,crack_,own_,screen_;
     varying float glint,age_,gone,chip,back,far_;
     void main(){
       if(chip>.5){
@@ -262,23 +276,31 @@ export function glass(w, models, seed, shared) {
       }
       vec2 uv=uv_+in_*band*open*.045/max(box.zw*4.,vec2(.3));
       vec4 c=texture(picture,clamp(uv,0.,1.));
-      if(any(lessThan(uv_,vec2(0.)))||any(greaterThan(uv_,vec2(1.)))) c=vec4(0.);
-      // Cracks run out from the blow before anything moves, the long ones first,
+      bool before=age_<0.;
+      if(before||any(lessThan(uv_,vec2(0.)))||any(greaterThan(uv_,vec2(1.)))) c=vec4(0.);
+      // Cracks run out before anything moves, the long ones first,
       // brighter in some places than in others, with a shadow beside them.
       float grain=.5+.5*sin(own_.x*31.+sin(own_.y*23.)*2.)*sin(own_.y*27.+sin(own_.x*17.)*2.);
-      float tip_=age_*7./crack_.y*(.6+.4*smoothstep(0.,.1,age_));
+      float tip_=before?strain:1.4+age_*7.;
       float cracked=1.-smoothstep(tip_-.12,tip_,far_*crack_.y);
-      float wide_=(.0011+.0034*crack_.x*grain)*(1.-.5*smoothstep(.2,1.3,far_));
-      float seen_=cracked*step(.01,crack_.x)*(1.-.6*smoothstep(.3,1.2,age_));
+      float wide_=(.0011+.0044*crack_.x*grain)*(1.-.5*smoothstep(.2,1.3,far_))*(.55+.45*min(1.4,tip_));
+      float seen_=cracked*step(.01,crack_.x)*(1.-.6*smoothstep(.2,1.,age_));
       float line=exp(-far/wide_)*seen_*crack_.x*(.55+.9*grain*grain);
       float shade_=exp(-pow((far-3.5*wide_)/(2.*wide_),2.))*seen_;
       c.rgb*=1.-.55*shade_*(1.-open*.5);
-      vec3 bright=vec3(.72,.84,1.)*line*.9;
+      // What shines in them is the world that waits behind.
+      vec3 through=texture(seen,screen_).rgb;
+      through=through*2.2+.35*through/max(max(through.r,max(through.g,through.b)),.05);
+      vec3 bright=(vec3(.4,.47,.56)+through)*line*.95;
       bright+=vec3(.5,.66,1.)*band*open*(.1+.45*max(0.,side));
       bright+=vec3(.55,.62,.85)*glint*.2*open*(1.-edge.x*.6);
-      // The blow itself: a hot point in a small crushed star.
-      float star=exp(-away*away*700.)*(.55+.45*sin(atan(from_.y,from_.x)*9.+sin(atan(from_.y,from_.x)*4.)*3.));
-      bright+=vec3(.9,.95,1.)*(exp(-away*away*2600.)+star)*smoothstep(0.,.05,age_)*exp(-3.5*age_);
+      // The place where it began: crushed, and lit from inside.
+      float star=exp(-away*away*500.)*(.4+.6*grain);
+      bright+=(vec3(.6,.62,.7)+through)*(.7*exp(-away*away*2200.)+.5*star)*min(1.,tip_)*(before?1.:exp(-5.*age_));
+      if(before){
+        gl_FragColor=vec4(bright,.55*shade_);
+        return;
+      }
       c.rgb*=1.-open*band*.45*max(0.,-side);
       gl_FragColor=vec4(c.rgb*(1.-.08*open)+bright*max(c.a,.35),c.a);
     }`,
@@ -304,6 +326,7 @@ export function glass(w, models, seed, shared) {
     plane,
     shader(
       {
+        clock: w.uniforms.clock,
         wide: shared.wide,
         aim: shared.aim,
         marble: shared.marble,
@@ -314,10 +337,12 @@ export function glass(w, models, seed, shared) {
       /* glsl */ `
       uniform sampler2D seen;
       uniform vec2 wide,aim,marble;
-      uniform float pixel;
+      uniform float pixel,clock;
       varying vec2 xy;
+      ${meltGLSL}
       void main(){
-        float out_=smoothstep(-1.5*pixel,0.,length(xy*wide-aim)-marble.x);
+        vec2 z=xy*wide-aim;
+        float out_=smoothstep(-1.5*pixel,0.,length(z)-marbleAt(marble,atan(z.y,z.x),clock));
         gl_FragColor=vec4(texture(seen,xy*.5+.5).rgb*${dim},out_);
       }`,
       { depthWrite: false, depthTest: false, transparent: true },
@@ -360,6 +385,7 @@ export function glass(w, models, seed, shared) {
     color = new T.Color();
   let answer,
     count = 0,
+    grown = 0,
     wanted = null,
     round = null;
   // Draw the scene into a target of its own, without its background.
@@ -385,8 +411,9 @@ export function glass(w, models, seed, shared) {
   const before = w.prepass;
   w.prepass = (renderer, width, height) => {
     before?.(renderer, width, height);
-    const seen = behind.visible;
-    behind.visible = false;
+    const seen = behind.visible,
+      cracked = mesh.visible;
+    behind.visible = mesh.visible = false;
     if (wanted) {
       const { x: aimX, y: aimY, z: radius } = own.shot.value;
       const { x: wideX, y: wideY } = shared.wide.value;
@@ -413,6 +440,7 @@ export function glass(w, models, seed, shared) {
       round.here();
     }
     behind.visible = seen;
+    mesh.visible = cracked;
   };
   const { dispose } = w;
   w.dispose = () => {
@@ -438,6 +466,16 @@ export function glass(w, models, seed, shared) {
       own.shot.value.set(aim.x, aim.y, radius, 0);
       wanted = burst;
     },
+    // It cooled too fast. In the last second before it gives way, until seconds from now,
+    // cracks run out from the world inside it, by fits. strength 0: there are none.
+    strain(until, strength, aim, radius) {
+      grown = strength > 0.001 ? strength * creep.reduce((sum, [from, by]) => sum + by * smooth(from, from - 0.16, until), 0) : 0;
+      if (grown > 0) {
+        own.shot.value.set(aim.x, aim.y, radius, -1);
+        own.turned.value = 2.39996 * count;
+      }
+      own.strain.value = grown;
+    },
     // The stroke: the pieces go, and what is behind gives way.
     strike() {
       answer = touch.knock(
@@ -455,7 +493,7 @@ export function glass(w, models, seed, shared) {
       return give[0];
     },
     show(age) {
-      mesh.visible = age !== null && age < 2.4;
+      mesh.visible = age === null ? grown > 0 : age < 2.4;
       shade.visible = age !== null && age < 2.2;
       if (age === null) return;
       own.shot.value.w = age;

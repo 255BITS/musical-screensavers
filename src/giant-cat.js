@@ -15,6 +15,8 @@ const size = 5.6;
 export const visit = { rise: 2.6, hold: 9.6, fall: 2.4 };
 const strikes = [4.5, 8.4];
 export const caught = strikes[0] + 0.1;
+// The mouse sits still before him, as mice do, until he has hit the bauble.
+export const bolts = strikes[1] + 0.3;
 
 // How far a paw is on its way: lifted, and struck.
 function swipe(age) {

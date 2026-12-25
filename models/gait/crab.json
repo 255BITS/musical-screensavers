@@ -1,0 +1,448 @@
+{
+ "name": "crab",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "count": 256,
+ "z_dim": 16,
+ "hidden": 64,
+ "critic_hidden": 128,
+ "condition_dim": 2,
+ "out_dim": 12,
+ "pack": 4,
+ "power": 0.2,
+ "blend": 0.16,
+ "patterns_kept": 0.78742,
+ "steps": 4000,
+ "batch": 64,
+ "selected": 1200,
+ "block": [
+  32,
+  1,
+  18
+ ],
+ "torch": "2.13.0+cu126",
+ "numpy": "2.5.2",
+ "history": [
+  [
+   100,
+   0.67407
+  ],
+  [
+   200,
+   0.68565
+  ],
+  [
+   300,
+   0.66338
+  ],
+  [
+   400,
+   0.67128
+  ],
+  [
+   500,
+   0.65891
+  ],
+  [
+   600,
+   0.67289
+  ],
+  [
+   700,
+   0.68063
+  ],
+  [
+   800,
+   0.68054
+  ],
+  [
+   900,
+   0.68431
+  ],
+  [
+   1000,
+   0.65127
+  ],
+  [
+   1100,
+   0.65244
+  ],
+  [
+   1200,
+   0.64689
+  ],
+  [
+   1300,
+   0.65721
+  ],
+  [
+   1400,
+   0.6699
+  ],
+  [
+   1500,
+   0.67235
+  ],
+  [
+   1600,
+   0.66605
+  ],
+  [
+   1700,
+   0.66767
+  ],
+  [
+   1800,
+   0.66968
+  ],
+  [
+   1900,
+   0.68197
+  ],
+  [
+   2000,
+   0.68889
+  ],
+  [
+   2100,
+   0.6952
+  ],
+  [
+   2200,
+   0.71377
+  ],
+  [
+   2300,
+   0.70798
+  ],
+  [
+   2400,
+   0.71151
+  ],
+  [
+   2500,
+   0.71009
+  ],
+  [
+   2600,
+   0.72385
+  ],
+  [
+   2700,
+   0.70593
+  ],
+  [
+   2800,
+   0.70349
+  ],
+  [
+   2900,
+   0.7122
+  ],
+  [
+   3000,
+   0.69088
+  ],
+  [
+   3100,
+   0.68952
+  ],
+  [
+   3200,
+   0.68951
+  ],
+  [
+   3300,
+   0.6818
+  ],
+  [
+   3400,
+   0.67884
+  ],
+  [
+   3500,
+   0.69168
+  ],
+  [
+   3600,
+   0.68523
+  ],
+  [
+   3700,
+   0.66908
+  ],
+  [
+   3800,
+   0.67555
+  ],
+  [
+   3900,
+   0.68687
+  ],
+  [
+   4000,
+   0.6682
+  ]
+ ],
+ "channels": [
+  "tip out leg 2",
+  "tip out leg 3",
+  "tip out leg 4",
+  "tip out leg 5",
+  "tip ahead leg 2",
+  "tip ahead leg 3",
+  "tip ahead leg 4",
+  "tip ahead leg 5",
+  "knee out leg 2",
+  "knee out leg 3",
+  "knee out leg 4",
+  "knee out leg 5",
+  "knee ahead leg 2",
+  "knee ahead leg 3",
+  "knee ahead leg 4",
+  "knee ahead leg 5",
+  "ground per stride",
+  "seconds"
+ ],
+ "rest": {
+  "trailing": [
+   1.65163,
+   2.01413,
+   2.01477,
+   1.50035,
+   0.58716,
+   0.13371,
+   -0.66712,
+   -1.29276,
+   1.43997,
+   1.56067,
+   1.63918,
+   1.41306,
+   0.31681,
+   -0.10554,
+   -0.51281,
+   -0.90989
+  ],
+  "leading": [
+   1.7419,
+   1.9537,
+   1.97467,
+   1.39296,
+   0.36533,
+   -0.16251,
+   -0.79069,
+   -1.58863,
+   1.46953,
+   1.53406,
+   1.36499,
+   1.16116,
+   0.127,
+   -0.2859,
+   -0.67137,
+   -1.16425
+  ]
+ },
+ "cues": [
+  "1 leading side, 0 trailing",
+  "planted tips' travel, half widths a second"
+ ],
+ "animals": {
+  "a": 21,
+  "c": 17,
+  "d": 8
+ },
+ "cue range": [
+  [
+   0.0,
+   0.3872
+  ],
+  [
+   1.0,
+   0.6414
+  ],
+  [
+   1.0,
+   1.0395
+  ]
+ ],
+ "sources": [
+  {
+   "name": "Movie S6 of the supplement of 'Stealth and deception: adaptive motion camouflage in hunting broadclub cuttlefish' (Science Advances 2025): crabs walking on a ball, seen from above",
+   "url": "https://doi.org/10.1126/sciadv.adr3686",
+   "licence": "CC BY 4.0",
+   "changes": "Tips and knees of four walking legs a side tracked in the film by our own tracker (crabtips.py), cut into strides, resampled to 32 steps and closed. The film shows no height, so none is recorded."
+  }
+ ],
+ "holdout": {
+  "each animal left out, mean": {
+   "network": {
+    "score": 0.9352,
+    "rmse in spreads": 1.176,
+    "travel %": 25.3835,
+    "variety": 0.6874
+   },
+   "gaussian": {
+    "score": 0.8273,
+    "rmse in spreads": 1.1222,
+    "travel %": 16.3287,
+    "variety": 0.9355
+   },
+   "equation": {
+    "score": 1.1014,
+    "rmse in spreads": 1.1014,
+    "travel %": 60.0083,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.9705,
+    "rmse in spreads": 1.1972,
+    "travel %": 15.0334,
+    "variety": 0.7659
+   }
+  },
+  "by animal": {
+   "a": {
+    "network": {
+     "score": 0.7785197540669194,
+     "rmse in spreads": 0.9890520797712644,
+     "travel %": 30.168676376342773,
+     "variety": 0.6002235412597656
+    },
+    "gaussian": {
+     "score": 0.6952557806239867,
+     "rmse in spreads": 0.959117089061044,
+     "travel %": 19.980548858642578,
+     "variety": 0.8601732850074768
+    },
+    "equation": {
+     "score": 0.9185356932272627,
+     "rmse in spreads": 0.9185356836516996,
+     "travel %": 56.36210632324219,
+     "variety": 1.5105347017652093e-07
+    },
+    "replay": {
+     "score": 0.822939812097229,
+     "rmse in spreads": 1.0214976385203682,
+     "travel %": 18.5183162689209,
+     "variety": 0.7286878228187561
+    },
+    "cycles": 21
+   },
+   "c": {
+    "network": {
+     "score": 1.0423893647389268,
+     "rmse in spreads": 1.2063106953179406,
+     "travel %": 28.800947189331055,
+     "variety": 0.32954153418540955
+    },
+    "gaussian": {
+     "score": 0.8404700352284994,
+     "rmse in spreads": 1.1302179739161167,
+     "travel %": 14.641141891479492,
+     "variety": 0.8164247870445251
+    },
+    "equation": {
+     "score": 1.1330980758702534,
+     "rmse in spreads": 1.1330980704533231,
+     "travel %": 52.48988723754883,
+     "variety": 2.131319121190245e-07
+    },
+    "replay": {
+     "score": 0.9881181603982596,
+     "rmse in spreads": 1.232395457003884,
+     "travel %": 12.123954772949219,
+     "variety": 0.6918589472770691
+    },
+    "cycles": 17
+   },
+   "d": {
+    "network": {
+     "score": 0.984629880430436,
+     "rmse in spreads": 1.3326811942719574,
+     "travel %": 17.180994033813477,
+     "variety": 1.1324987411499023
+    },
+    "gaussian": {
+     "score": 0.9460900886553741,
+     "rmse in spreads": 1.2771708783388924,
+     "travel %": 14.364266395568848,
+     "variety": 1.1298081874847412
+    },
+    "equation": {
+     "score": 1.2526171387287655,
+     "rmse in spreads": 1.2526170761214823,
+     "travel %": 71.17277526855469,
+     "variety": 2.0350624652110127e-07
+    },
+    "replay": {
+     "score": 1.100330575095557,
+     "rmse in spreads": 1.3377010723248977,
+     "travel %": 14.458057403564453,
+     "variety": 0.8772698044776917
+    },
+    "cycles": 8
+   }
+  },
+  "fit to all": {
+   "score": 0.6391880567786242,
+   "rmse in spreads": 0.8796202403300561,
+   "travel %": 25.285207748413086,
+   "variety": 0.6578448414802551
+  }
+ },
+ "cue range by group": {
+  "0": [
+   [
+    0.0,
+    0.4892
+   ],
+   [
+    0.0,
+    0.7981
+   ],
+   [
+    0.0,
+    1.1404
+   ]
+  ],
+  "1": [
+   [
+    1.0,
+    0.3489
+   ],
+   [
+    1.0,
+    0.617
+   ],
+   [
+    1.0,
+    0.874
+   ]
+  ]
+ },
+ "reference": {
+  "row": 3,
+  "cue": [
+   1.0,
+   0.3784967362880707
+  ],
+  "codes": [
+   -1.3355063199996948,
+   1.251765489578247,
+   -0.5816549062728882,
+   -0.640781819820404,
+   -0.387153685092926,
+   -0.19630810618400574,
+   -0.2122698873281479,
+   0.03378218412399292,
+   0.047280777245759964,
+   -0.42964786291122437,
+   0.5273885726928711,
+   -0.01629839651286602
+  ]
+ },
+ "sha256": "f95d5b2de8ad6c1356df46ece234c2177bc112cc825e4ca0408d5faf96164990"
+}

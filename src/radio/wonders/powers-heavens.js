@@ -157,7 +157,7 @@ vec4 level(vec2 p,vec2 v,float f,float s){
   float moon=.3+.7*pow(sat(dot(normalize(vec3(p,up)),normalize(vec3(-.35,.5,.8)))),2.);
   vec3 c=mix(vec3(.003,.017,.05)+vec3(.0,.055,.075)*shelf,vec3(.013,.021,.025)*(1.+1.5*noise(q*40.)),dry)*moon*.95;
   // Glitter of the moon on the water.
-  c+=vec3(.12,.2,.34)*(1.-dry)*pow(moon,7.)*(.35+.9*noise(q*160.));
+  c+=vec3(.12,.2,.34)*(1.-dry)*pow(moon,7.)*(.35+.9*mix(.5,noise(q*160.),shown(.0063,f)));
   // Cities at the knots of a net of roads.
   float people=smoothstep(.36,.62,fbm(q*4.+20.)+.35*exp(-9.*abs(land)));
   float lights=0.,roads=0.;
@@ -169,7 +169,7 @@ vec4 level(vec2 p,vec2 v,float f,float s){
     lights+=pop*exp(-town.x*town.x*(26.+60.*big))*(j==0?1.3*smoothstep(.12,.5,s):.8*smoothstep(.02,.2,s));
     roads+=people*cover((town.y-town.x)/g,min(.0011,.0032*s),f)*(.5-.13*float(j));
   }
-  float sparkle=.3+1.1*pow(noise(q*190.),2.)+.5*noise(q*70.);
+  float sparkle=.3+1.1*mix(.3,pow(noise(q*190.),2.),shown(.0053,f))+.5*noise(q*70.);
   float lamps=grains(v,s)*(.5+lights)+dot(falling(v,s,.8),vec3(.5));
   vec3 amber=mix(vec3(1.,.5,.13),vec3(1.,.8,.5),sat(lights));
   float glow=dry*(lights*sparkle*1.3+.3*roads+1.7*people*lamps);
@@ -204,8 +204,12 @@ vec4 level(vec2 p,vec2 v,float f,float s){
   vec3 n=globe(p,1.);
   // From afar it is a bead like the others. Close by it turns out to be empty.
   float solid=smoothstep(1.7,4.4,s);
-  vec3 bead=dye[0]*(.18+1.1*sq(sat(dot(n,normalize(sun)))))+.7*pow(sat(dot(n,normalize(sun+vec3(0.,0.,.7)))),40.);
-  bead+=.6*dye[1]*pow(1.-n.z,3.);
+  // A dark drop with a light shut up in it.
+  float murk=fbm(p*3.4+n.z*1.7+plan.y+.05*swift);
+  vec3 bead=mix(vec3(.004,.006,.02),dye[0]*.16,murk*murk*1.5)*(.5+.9*sat(dot(n,normalize(sun))));
+  bead+=mix(vec3(1.,.72,.42),dye[2],.2)*(.5*exp(-9.*r*r)+.13*exp(-2.2*r))*(.55+.9*murk)*(1.+1.1*punch.x);
+  bead+=dye[0]*.5*pow(sat((1.-n.z)*1.1),3.)*(.35+.65*sat(.4+n.y));
+  bead+=vec3(.9,.95,1.)*.8*pow(sat(dot(n,normalize(sun+vec3(0.,0.,.9)))),110.);
   vec3 c=mix(vec3(.002,.004,.016),dye[0]*.022,sat(1.-r));
   c+=falling(v,s,.55)*.55;
   // Nested orbitals. The sign of the wave is its hue, and each next shell
@@ -231,12 +235,15 @@ vec4 level(vec2 p,vec2 v,float f,float s){
     float l=length(e),u=atan(e.y,e.x)/tau;
     float dir=(j&1)==0?1.:-1.;
     float t=fract(dir*u-(.42+.05*float(j))*swift*.7);
-    float trail=exp(-5.5*(1.-t));
+    // Close by, an electron crosses the picture in a wink. There it is not a lamp that
+    // jumps from frame to frame but a faint long streak on a steady thread.
+    float near_=smoothstep(.6,3.,g/s);
+    float trail=mix(exp(-5.5*(1.-t)),.18,.85*near_);
     float d=abs(l-g)*(.55+.45*abs(cos(tau*u)));
     float w=.002*g+.3*f;
     c+=mix(vec3(.7,.86,1.),dye[1],.4)*(cover(d,w,f)*(.07+1.7*trail)*mix(.2,1.,open_)+.28*open_*trail*exp(-d/(g*.03)));
-    float head=length(vec2((min(t,1.-t))*tau*g,d))/(.014*g+.002*s);
-    c+=vec3(1.,.96,.9)*(2.6*exp(-head*head)+.22/(1.+head*head))*(1.+punch.z);
+    float big=.014*g+.002*s,head=length(vec2(min(t,1.-t)*tau*g/(1.+22.*near_),d))/big;
+    c+=vec3(1.,.96,.9)*(2.6*exp(-head*head)+.22/(1.+head*head))*(1.+punch.z)*mix(1.,.05,near_);
   }
   // The nucleus: at first only a light.
   float b=length(p-child.xy)/child.z;

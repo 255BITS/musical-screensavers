@@ -69,29 +69,28 @@ const acts = {
     },
     move: (x, y, p) => [x + 0.03 * sin(p), y + 0.055 * sin(p + 1) + x * 0.07 * cos(p + 0.6)],
   },
-  clef: {
+  skull: {
+    // It nods, and the jaw hangs open on the off beat.
     move(x, y, p) {
-      const lean = 0.11 * sin(p) * (y + 0.9);
-      return [x + lean + 0.05 * sin(2.4 * y + 2 * p), y * (1 + 0.035 * cos(2 * p))];
+      const wide = smooth(0.36, 0.44, Math.abs(x));
+      const jaw = smooth(mix(-0.592, -0.38, wide), mix(-0.625, -0.62, wide), y);
+      const a = 0.035 * sin(0.5 * p) * (y + 0.95),
+        v = y - 0.055 * jaw * (0.5 - 0.5 * cos(p));
+      return [x + a, v + 0.012 * sin(p)];
     },
   },
   lady: {
-    bend: (i, p) => (i < 3 ? sway(0.17, p + 1.3 * i, 0.9) : sway(0.2, 1.4 * p, 0.7)),
+    bend: (i, p) => sway(0.17, p + 1.3 * i, 0.9),
     move(x, y, p) {
       const a = 0.05 * sin(0.5 * p) * smooth(-0.75, -0.1, y);
-      const [u, v] = [x * cos(a) - (y + 0.5) * sin(a), (y + 0.5) * cos(a) + x * sin(a) - 0.5];
-      // She sings: the jaw drops a little on every other step.
-      const jaw = smooth(-0.02, 0.1, u - 0.2) * smooth(-0.15, -0.24, v) * smooth(-0.62, -0.46, v);
-      return [u - 0.02 * jaw, v - 0.035 * jaw * (1 - cos(p))];
+      return [x * cos(a) - (y + 0.5) * sin(a), (y + 0.5) * cos(a) + x * sin(a) - 0.5];
     },
   },
-  cat: {
-    bend: (i, p) =>
-      i === 2 ? sway(0.24, p, 0.9) : i === 0 ? [0, 0.13 * max(0, sin(2 * p)) ** 6, 0, 0] : null,
+  stag: {
+    bend: (i, p) => sway(0.03 * (i ? -1 : 1), p, 0.5),
     move(x, y, p) {
-      const up = smooth(0.05, 0.4, y),
-        a = 0.09 * sin(0.5 * p) * up;
-      return [x * cos(a) - (y - 0.1) * sin(a), 0.1 + (y - 0.1) * cos(a) + x * sin(a) + 0.02 * up * sin(p)];
+      const a = 0.05 * sin(0.5 * p);
+      return [x * cos(a) - (y + 0.8) * sin(a), (y + 0.8) * cos(a) + x * sin(a) - 0.8];
     },
   },
   galleon: {
@@ -102,30 +101,24 @@ const acts = {
       return [x * cos(a) - y * sin(a) + full, y * cos(a) + x * sin(a) + 0.035 * cos(p * 0.5)];
     },
   },
-  butterfly: {
+  moth: {
     move(x, y, p) {
       const shut = 0.5 - 0.5 * cos(p),
         far = Math.abs(x);
-      const k = 1 - 0.62 * shut * smooth(0.02, 0.3, far);
-      return [x * k, y + 0.16 * shut * far + 0.05 * sin(p)];
+      const k = 1 - 0.24 * shut * smooth(0.08, 0.5, far);
+      return [x * k, y + 0.13 * shut * far * far + 0.02 * sin(p)];
     },
   },
-  swan: {
-    bend: (i, p) =>
-      i === 0
-        ? sway(0.11, p, 0.7)
-        : [0.13 * sin(p - 0.22 * i) - 0.04 * i * (0.5 - 0.5 * cos(p)), 0, 0.09 * sin(p - 0.3 * i - 0.8), 0],
-    move: (x, y, p) => [x, y < -0.86 ? y + 0.03 * sin(p + 5 * x) : y + 0.025 * sin(p) + 0.03 * x * cos(p)],
-  },
-  elephant: {
-    bend(i, p) {
-      if (i === 0) return sway(0.26, p, 0.8);
-      if (i === 1) return sway(0.25, p, 0.6);
-      const lag = [0, PI, PI * 1.1, PI * 0.1][i - 2];
-      return [0.2 * sin(p + lag), 0, (i % 2 ? -0.3 : 0.25) * max(0, cos(p + lag)), 0];
+  raven: {
+    // Both wings beat together, and the beat runs out along the fingers.
+    bend: (i, p) => {
+      const right = i > 6;
+      return [0, 0.11, 0.1, 0.08].map((n, j) => (right ? -n : n) * sin(p - 0.1 * (i % 7) - 0.7 * j));
     },
-    move: (x, y, p) => [x + 0.02 * sin(p), y + 0.022 * sin(2 * p) + 0.02 * x * cos(p)],
+    move: (x, y, p) => [x, y - 0.03 * sin(p - 0.5) + 0.02 * x * cos(p)],
   },
+  // Stone does not dance.
+  cathedral: { move: (x, y) => [x, y] },
 };
 export const pictures = Object.keys(acts);
 
@@ -133,7 +126,7 @@ export class Picture {
   // A stride of the gait network moves the horse; without one (the paper
   // version) it has the drawn gallop above.
   constructor(name, size, stride) {
-    const { ink, limbs } = lines[name];
+    const { ink, limbs, holes } = lines[name];
     const bytes = Uint8Array.from(atob(ink), (c) => c.charCodeAt(0));
     const xy = new Int16Array(bytes.buffer, 0, 2 * POINTS);
     this.name = name;
@@ -143,6 +136,7 @@ export class Picture {
     this.limb = Uint8Array.from({ length: POINTS }, (_, i) => bytes[4 * POINTS + 2 * i]);
     this.along = Float32Array.from({ length: POINTS }, (_, i) => bytes[4 * POINTS + 2 * i + 1] / 255);
     this.limbs = limbs;
+    this.holes = holes;
     this.size = size;
     if (name === 'horse' && stride) this.act = horseAct(stride, limbs, this.tips());
     this.re = new Float64Array(POINTS);

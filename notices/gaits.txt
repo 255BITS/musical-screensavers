@@ -1,8 +1,68 @@
-Gaits of horses and fishes: networks learned from recorded animals. CC BY 4.0
+Gaits of horses and fishes, leaps of animals and steps of people: networks learned from recordings. CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/): "Kinematic data of the Icelandic horse with induced
 lameness at walk, trot and tolt", Smit, Hernlund, Persson-Sjodin, Bjornsdottir, Gunnarsdottir,
 Gunnarsson, Holar University College, Serra Braganca (https://doi.org/10.34894/PEWAK6). CC0: fish
-midlines of Di Santo et al. (https://doi.org/10.5061/dryad.bg79cnp9x). Public domain: Eadweard
+midlines of Di Santo et al. (https://doi.org/10.5061/dryad.bg79cnp9x), and filmed honeybee
+approaches to a landing (https://zenodo.org/records/7349751). Public domain: Eadweard
 Muybridge, Animal Locomotion (1887), scans of Wellcome Collection.
+Leaps: Muybridge's jumping plates (639, 640, 642, 691, 720) from the same scans, marked by eye.
+The elephants' walk: his plates 732 (https://wellcomecollection.org/works/draq3x3v) and 733
+(https://wellcomecollection.org/works/xzvh9v8j), Public Domain Mark; and two films, CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/): "Supplementary Data 1. Raw experimental gait data
+for all African elephants" from "Foot pressure distributions during walking in African elephants",
+Panagiotopoulou, Pataky, Day, Hensman, Hensman, Hutchinson and Clemente, 2016
+(https://doi.org/10.6084/m9.figshare.3860625.v1), and "A herd of elephant of Hoollongapar Gibbon
+Sanctuary, Jorhat - Assam", Kumud Ghosh (কুমুদ ঘোষ), Wikimedia Commons
+(https://commons.wikimedia.org/wiki/File:A_herd_of_elephant_of_Hoollongapar_Gibbon_Sanctuary,_Jorhat_-_Assam.webm).
+Points were marked by eye on single frames, mirrored and made into one smooth stride each.
+Steps of people, CC BY 4.0: "100STYLE Dataset", Ian Mason, Sebastian Starke, Taku Komura
+(https://doi.org/10.5281/zenodo.8127870); single steps were cut out, turned, mirrored, resampled
+over the ground covered, and only the feet and hips kept.
+A waltzing couple: "An American Ballroom Companion: Dance Instruction Manuals, ca. 1490-1920",
+video clips 47, 58, 62 and 76, danced by Cheryl Stafford and Thomas Baird, reconstructed by
+Elizabeth Aldrich. Library of Congress, Music Division, 1998
+(https://www.loc.gov/collections/dance-instruction-manuals-from-1490-to-1920/); no known
+restrictions on use or reproduction. Joints were read off the films, then heading, rise and lean
+of both dancers over each bar; no picture is kept.
 Changes: the recordings were cut into strides, turned into hoof paths, angles and midlines, and
 resampled; networks learned from them and draw new movements. Nobody named here endorses this work.
+
+Sea animals: networks learned from recorded animals. CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/): crabs walking, movie S6 of the supplement of
+"Stealth and deception: adaptive motion camouflage in hunting broadclub cuttlefish", Science
+Advances 2025 (https://doi.org/10.1126/sciadv.adr3686); Neil and Askew, "Jet-paddling jellies:
+swimming performance in the Rhizostomeae jellyfish Catostylus mosaicus - videos", University of
+Leeds 2018 (https://doi.org/10.5518/460); Bordehore, Manchado-Perez and Fonfria, tracks of swimming
+Carybdea marsupialis, Zenodo (https://doi.org/10.5281/zenodo.11203207). CC BY 3.0
+(https://creativecommons.org/licenses/by/3.0/): David T. Booth, "Kinematics of swimming and thrust
+production during powerstroking bouts of the swim frenzy in green turtle hatchlings", Biology Open
+2014 (https://doi.org/10.1242/bio.20149480); "Manta ray Bali.ogv" by NiTeChiLLeR, Wikimedia
+Commons (https://commons.wikimedia.org/wiki/File:Manta_ray_Bali.ogv). CC BY 2.0
+(https://creativecommons.org/licenses/by/2.0/): "Giant cuttlefish (Sepia apama).webm" by southoz,
+Wikimedia Commons. CC0: moon jellyfish films of Gemmell, Du Clos, Colin, Sutherland and Costello
+(https://doi.org/10.5061/dryad.djh9w0vzf).
+Changes: points and outlines were tracked in the films and traces read back from the figures, cut
+into cycles and resampled; networks learned from them and draw new movements. Nobody named here
+endorses this work.
+
+Butterflies: a network learned from recorded flights, CC0 1.0: Le Roy, Amadori, Charberet, Windt,
+Muijres, Llaurens and Debat, "Adaptive evolution of flight in Morpho butterflies"
+(https://zenodo.org/records/5715377, https://doi.org/10.5061/dryad.cz8w9gj44).
+Changes: the tracks were cut into windows of six wing beats, smoothed, turned and mirrored; a network
+learned from them and draws new flights. Nobody named here endorses this work.
+
+Steam animals: networks learned from recorded animals. CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/): "BIJ2025-eNeuro-MoCap-Trajectories", mice on a
+treadmill, Ignatowska-Jankowska, Swaminathan, Gurkan Ozer, Kuck, Turkki and Uusisaari, 2025
+(https://doi.org/10.5281/zenodo.15493339). CC0: tags on two Rice's whales, Kok, Hildebrand, MacArdle,
+Martinez, Garrison, Soldevilla and Hildebrand (https://doi.org/10.6076/D1388N).
+Changes: strides and fluke strokes were cut out, scaled and resampled; networks learned from them and
+draw new movements. Nobody named here endorses this work.
+
+The walking octopus: networks learned from recordings of Muusoctopus robustus by the Monterey Bay
+Aquarium Research Institute, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/): the tracked
+points of https://doi.org/10.5281/zenodo.10795493, and figure 3b of "In situ light-field imaging of
+octopus locomotion reveals simplified control", Nature 2025
+(https://doi.org/10.1038/s41586-025-09379-z).
+Changes: points smoothed, turned, scaled and cut into pieces of a step; the order of the arms read
+back from the figure, cut into windows and mirrored. Nobody named here endorses this work.

@@ -14,24 +14,27 @@ import {
   start,
   transform,
 } from './epicycle-math.js';
-import { ROW, STRANDS, bath, chain, ribbon } from './epicycle-parts.js';
-import { heavens, plate, rim } from './epicycle-chart.js';
+import { ROW, STRANDS, bath, chain, ribbon, rim } from './epicycle-parts.js';
+import { heavens, plate } from './epicycle-chart.js';
 import { Necklace, far, swarm } from './epicycle-watches.js';
-import { GivingWay, makeRoom } from './epicycle-room.js';
 import { Show } from './epicycle-show.js';
 import { engraving } from './epicycle-words.js';
 import { gradual } from '../../gradual.js';
 
 // The drawing machine of Fourier. Circles ride on circles, each turning at its own
-// steady speed, and the point of light at the end of the last draws a horse, a
-// clef, a face, a ship in one closed line. Nothing is faked: the arms are the
+// steady speed, and the point of light at the end of the last draws a skull, a
+// raven, a horse, a ship in one closed line. Nothing is faked: the arms are the
 // transform of the outline, taken again in every frame while the picture moves
 // (epicycle-math.js). Epicycle-show.js decides what happens when.
 const partial = [0, 1, 2, 3, 5, 8, 13];
-const foot = -2.05;
+// Where the machine stands while it writes the song, and where the wave begins.
+const foot = -1.3,
+  shore = -0.42;
 
 export const epicycle = gradual(function* (models, seed) {
   const w = studio(models, seed, 'epicycle', { bloom: 0.15, exposure: 1.0 });
+  // Brass stays brass: the notes may turn its color only a little.
+  w.stain = 0.12;
   const u = w.uniforms;
   w.palette(
     [0x1246c8, 0x15b8c9, 0xff8a3c],
@@ -85,6 +88,7 @@ export const epicycle = gradual(function* (models, seed) {
       uniform(k === 'main' || k === 'twin' || k === 'cogs' ? 1 : 0),
     ]),
   );
+  const hoop = uniform(1);
   // Where a line may be seen: the drawing goes in under the rim of its dial. The
   // road of watches has no end in view: it swells from a wire, whole.
   const under_ = uniform(new T.Vector4(0, 0, rim, 0.3)),
@@ -119,28 +123,30 @@ export const epicycle = gradual(function* (models, seed) {
     front = uniform(new T.Vector4());
   const under = plate(w, { order: -90, place: giant, fade: fades.floor, loose: uniform(1), inked, front });
   const bigRoad = ribbon(w, { order: -80, place: giant, fade: fades.giant, clip: open_, thick: swelling });
-  const bigChain = chain(w, { row: 0, count: 90, order: -55, place: giant, fade: fades.wheels });
+  const bigChain = chain(w, { row: 0, count: 90, order: -55, place: giant, fade: fades.wheels, inked, front });
   const necklace = new Necklace();
   swarm(w, { order: -60, small: main, large: giant, seats: necklace.seats });
   plate(w, { order: -50, place: main, fade: fades.main, loose: fades.loose, named: uniform(1) });
   heavens(w, { order: -40 });
-  const train = chain(w, { row: 2, count: 12, order: -30, place: around, fade: fades.cogs });
+  const train = chain(w, { row: 2, count: 12, order: -30, place: around, fade: fades.cogs, cased: 0 });
+  // The machine runs below the crystal; what it draws lies on top.
+  const twin = chain(w, { row: 1, count: CIRCLES + 1, order: -28, place: main, fade: fades.twin });
+  const arms = chain(w, { row: 0, count: CIRCLES + 1, order: -24, place: main, fade: fades.main, hoop });
   const strands = ribbon(w, { order: -20, place: main, fade: fades.strands, strands: true, clip: under_ });
   ribbon(w, { order: -10, place: main, fade: fades.main, clip: under_ });
-  const twin = chain(w, { row: 1, count: CIRCLES + 1, order: 0, place: main, fade: fades.twin });
-  chain(w, { row: 0, count: CIRCLES + 1, order: 4, place: main, fade: fades.main });
   light(w);
   sparks(w);
 
   yield;
   const gears = clockwork(v, taste);
-  const spots = new Float64Array(3 * gears.length),
-    way = new GivingWay();
   const re = new Float64Array(POINTS),
     im = new Float64Array(POINTS),
     height = new Float32Array(POINTS + 1);
-  const reach = (i) => 0.05 + 0.3 * (1 - Math.exp(-i / 9));
-  const link = (row, i, x, y, a, b, seen, name = i, glow = 0) => {
+  // The string of watches starts at a fixed place of the line, not at the pen.
+  const string = new Float32Array(4 * (POINTS + 1));
+  // Height below the crystal: each arm runs above the last, and the pen touches.
+  const reach = (i) => -0.3 * Math.exp(-i / 9);
+  const link = (row, i, x, y, a, b, seen, name = i, glow = 0, height = i === CIRCLES ? 0 : reach(i)) => {
     const k = 4 * (2 * row * ROW + i),
       m = k + 4 * ROW,
       d = links.image.data;
@@ -148,24 +154,22 @@ export const epicycle = gradual(function* (models, seed) {
     d[k + 1] = y;
     d[k + 2] = Math.hypot(a, b);
     d[k + 3] = Math.atan2(b, a);
-    d[m] = i === CIRCLES ? 0.36 : reach(i);
+    d[m] = height;
     d[m + 1] = seen;
     d[m + 2] = name;
     d[m + 3] = glow;
   };
 
   // Lay the arms of a machine end to end and return where the tip is.
-  function assemble(row, s, side) {
+  function assemble(row, s) {
     const { from, to } = show,
-      { e, beam } = now;
+      { e } = now;
     const root = (p) => (p === tones ? [foot, 0] : [p.re[0], p.im[0]]);
     const [ax, ay] = root(from),
       [bx, by] = root(to);
-    const off = beam - Math.min(beam, way.give[row]);
-    let x = mix(ax, bx, e) - side * off,
-      y = mix(ay, by, e) - 0.16 * off * (side ? 1 : 0);
-    const unfold = show.twin.weight,
-      out = row ? Math.min(1, unfold[0]) : 1;
+    let x = mix(ax, bx, e),
+      y = mix(ay, by, e);
+    const unfold = show.twin.weight;
     const arm = (p, i) => {
       if (p === tones) {
         if (i >= VOICES) return [0, 0, 0];
@@ -184,21 +188,15 @@ export const epicycle = gradual(function* (models, seed) {
       const grown = row ? unfold[i] : 1;
       const p = mix(a, c, e) * grown,
         q = mix(b, d, e) * grown;
-      // Large wheels are like glass while they stand before the finished picture.
-      // Judged at full size, so that a wheel folding away keeps its glass.
-      const wide = Math.hypot(mix(a, c, e), mix(b, d, e));
-      const veil = now.set * mix(smooth(0.16, 0.4, wide), 0.65 * smooth(0.45, 0.7, wide), beam / 1.62);
       const solid = clamp(mix(m, n, e)) * clamp(12 * grown);
-      link(row, i, x, y, p, q, solid * (1 - 0.72 * veil), i, row ? clamp(1 - grown) : show.fresh[i]);
+      link(row, i, x, y, p, q, solid, i, row ? clamp(1 - grown) : show.fresh[i]);
       x += p;
       y += q;
     }
-    // A rod that never turns carries the tip across to the picture, or to the
-    // place where the wave begins.
-    const bx2 = side * off * out + now.open * (-0.95 - x) * (side ? 0 : 1),
-      by2 = 0.16 * off * out * (side ? 1 : 0);
-    link(row, CIRCLES, x, y, bx2, by2, smooth(0.02, 0.2, Math.max(beam, now.open)) * clamp(8 * out), 400);
-    return [x + bx2, y + by2];
+    // A rod that never turns carries the tip across to where the wave begins.
+    const rod = row ? 0 : now.open * (shore - x);
+    link(row, CIRCLES, x, y, rod, 0, smooth(0.02, 0.2, now.open), 400);
+    return [x + rod, y];
   }
 
   // The whole line for the first `count` circles, newest point first.
@@ -233,12 +231,22 @@ export const epicycle = gradual(function* (models, seed) {
       let x = between(re, pen - g),
         y = between(im, pen - g);
       if (open > 0) {
-        x = mix(x, -0.95 + 3.2 * g, open);
+        x = mix(x, shore + 3.2 * g, open);
         y = mix(y, height[i], open);
       }
       d[k] = x;
       d[k + 1] = y;
+      if (lane) continue;
+      const still_ = to === tones || now.q < 0.5 ? from : to;
+      if (still_ === tones) continue;
+      d[k + 2] = still_.size * between(still_.x, pen - g);
+      d[k + 3] = still_.size * between(still_.y, pen - g);
     }
+    if (!lane && show.dive >= 0)
+      for (let i = 0; i <= POINTS; i++) {
+        string[4 * i] = between(re, show.anchor - i / POINTS);
+        string[4 * i + 1] = between(im, show.anchor - i / POINTS);
+      }
   }
   // What the tip has drawn of the song so far, as a wave.
   const span = 1.55;
@@ -258,7 +266,6 @@ export const epicycle = gradual(function* (models, seed) {
   w.simulations.push((dt, air) => {
     show.held = w.inscription.live || w.inscription.due;
     show.step(dt, air, w.meter, u.omen.value, tones);
-    way.step(dt);
     tones.step(w.meter.resonance, show.now.pen);
   });
   w.updates.push((t, fraction) => {
@@ -276,11 +283,11 @@ export const epicycle = gradual(function* (models, seed) {
       if (singing) sing(lane ? partial[lane] : VOICES);
       trace(lane, lane ? partial[lane] : CIRCLES);
     }
-    const tip = assemble(0, now.pen, now.beam > 0.001 ? 1 : 0);
+    const tip = assemble(0, now.pen);
     // The second machine works its way round from the other end, all its wheels
     // turning the other way.
     const twinned = now.pair > 0 || show.twin.weight[0] > 0;
-    const other = twinned ? assemble(1, show.origin * 2 - now.pen, -1) : tip;
+    const other = twinned ? assemble(1, show.origin * 2 - now.pen) : tip;
     twin.forEach((m) => (m.visible = twinned));
 
     // Pull back until the whole string of beads can be seen.
@@ -291,28 +298,28 @@ export const epicycle = gradual(function* (models, seed) {
       big = far / zoom,
       melt = dive > 0 ? now.melt : 0;
     // In units of the picture on the screen, from the point the camera follows.
-    const [gx, gy] = trail.image.data;
+    // That point is fixed: at fifty times the size the pen itself would race.
+    const gx = dive > 0 ? string[0] : 0,
+      gy = dive > 0 ? string[1] : 0;
     main.value.set(gx * big * share, gy * big * share, small, 0);
     // The other watches begin past the edge of the frame, and draw in.
-    const wide = big * (dive > 0 && dive < 0.5 ? 1 + 1.1 * (1 - smooth(0.0, 0.045, dive)) : 1);
+    const wide = big * (dive > 0 && dive < 0.5 ? 1 + 1.1 * (1 - smooth(0.0, 0.09, dive)) : 1);
     giant.value.set(gx * big * share - gx * wide, gy * big * share - gy * wide, wide, 0);
     if (dive <= 0) main.value.set(0, 0, 1, 0);
     const past = dive > 0.5;
     around.value.copy(past ? giant.value : main.value);
     hand.value.copy(around.value);
     under_.value.set(main.value.x, main.value.y, rim * main.value.z, 0.3);
-    swelling.value = smooth(0.008, 0.14, dive);
+    swelling.value = smooth(0.008, 0.14, dive) * mix(0.5, 1, smooth(0.6, 0.97, dive));
     // The clockwork leaves by the sides as the camera pulls back, and slides
     // back to its seat as the beads melt. It gives way to any great wheel.
     const gone = dive <= 0 ? 0 : past ? 1 - smooth(0, 0.8, melt) : smooth(0.02, 0.42, Math.cbrt(dive));
-    for (let i = 0; i < gears.length; i++) spots.set(gears[i].turn(now.pen * TAU), 3 * i);
-    makeRoom(gears, spots, links.image.data, ROW, twinned ? 2 : 1, way.need);
     for (let i = 0; i < gears.length; i++) {
       const g = gears[i],
         side = 2 * i < gears.length ? -1 : 1;
-      const x = spots[3 * i] + side * (way.shift[side < 0 ? 0 : 1] + (2.8 * gone) / around.value.z),
-        a = spots[3 * i + 2];
-      link(2, i, x, spots[3 * i + 1], g.r * Math.cos(a), g.r * Math.sin(a), 1, 501 + i, 0);
+      const [seat, y, a] = g.turn(now.pen * TAU);
+      const x = seat + (side * 2.8 * gone) / around.value.z;
+      link(2, i, x, y, g.r * Math.cos(a), g.r * Math.sin(a), 1, 501 + i, 0, 0.05 + 0.02 * i);
     }
     links.needsUpdate = trail.needsUpdate = true;
     fades.gears.value = dive <= 0 ? 1 : smooth(0.12, 0, dive) + melt;
@@ -325,8 +332,10 @@ export const epicycle = gradual(function* (models, seed) {
     strands.visible = fades.strands.value > 0.01;
     const seen = dive > 0;
     under.visible = bigRoad.visible = seen;
+    // A few pixels wide and behind its glass, the machine need not be drawn.
+    for (const m of arms) m.visible = small > 0.1;
     for (const m of bigChain) m.visible = fades.wheels.value > 0;
-    if (seen) necklace.thread(trail.image.data);
+    if (seen) necklace.thread(string);
     else necklace.count = 0;
     train.forEach((m) => (m.visible = gone < 0.999));
     u.ride.value.set(
@@ -345,21 +354,25 @@ export const epicycle = gradual(function* (models, seed) {
       coefs.needsUpdate = true;
     }
 
+    hoop.value = now.hoop * now.hoop * (3 - 2 * now.hoop);
+    u.fire.value = now.fire;
+    const figure = now.q < 0.5 ? show.from : show.to;
+    w.open(figure === tones ? [] : figure.holes, now.pen);
     u.inked.value.set(now.laid, now.meet, now.set, 1 - now.open);
     u.front.value.set(show.source[0], show.source[1], now.gilt, now.ripple);
     inked.value.copy(u.inked.value);
     if (melt < 0.1) inked.value.z = 0;
-    front.value.set(gx, gy, 4.4 * melt * melt, now.ripple);
-    u.stuff.value.set(0.1 * v[6], 0.1 * v[7], show.leaf, 0);
+    front.value.set(trail.image.data[0], trail.image.data[1], 4.4 * melt * melt, now.ripple);
+    u.stuff.value.set(0.1 * v[6], 0.1 * v[7], show.leaf, { horse: 1, cathedral: 2 }[figure.name] ?? 0);
     const p = hand.value;
     u.pen.value.set(
       p.x + tip[0] * p.z,
       p.y + tip[1] * p.z,
-      p.w + 0.09 * p.z,
-      (0.5 + 0.8 * u.punch.value[0]) * (smooth(0.45, 0.2, dive) + melt),
+      p.w + 0.06 * p.z,
+      now.down * (0.55 + 0.35 * u.punch.value[0]) * (smooth(0.45, 0.2, dive) + melt),
     );
-    u.pens.value[0].set(tip[0], tip[1], 1, 0.36);
-    u.pens.value[1].set(other[0], other[1], twinned ? clamp(show.twin.weight[0]) : 0, 0.36);
+    u.pens.value[0].set(tip[0], tip[1], 1, 0);
+    u.pens.value[1].set(other[0], other[1], twinned ? clamp(show.twin.weight[0]) : 0, 0);
 
     // The camera leans over the table, breathes, and at times rides on the arm.
     const m = w.movement.pose;
@@ -432,28 +445,18 @@ function clockwork(v, taste) {
   return all;
 }
 
-// The point of light, and the needle that lets it down from the last wheel.
+// The point of light at the end of the last arm.
 function light(w) {
   scatter(
     w,
-    4,
+    2,
     /* glsl */ `
-    vec4 k=pens[idx/2];
-    bool needle=idx%2==0;
-    vec4 o=mainPlace;
-    p=vec3(o.xy+k.xy*o.z,o.w+(needle?.5*k.w:.01)*o.z);
+    vec4 k=pens[idx],o=mainPlace;
+    p=vec3(o.xy+k.xy*o.z,o.w+.01*o.z);
     float kick=punch.x+.6*glintHit.x;
-    size=(needle?.5*k.w:.2+.07*kick)*o.z;
-    shape=vec2(1.);
-    if(needle){
-      // It hangs straight down, so the view shortens it.
-      vec2 down=(viewMatrix*vec4(0.,0.,1.,0.)).xy;
-      float l=length(down);
-      shape=vec2(.06,max(l,.05));
-      angle=atan(down.y,down.x)-pi*.5;
-    }
-    paint=mix(vec3(1.,.8,.5),dye[2],.25)*(needle?2.:2.3+1.6*kick);
-    alpha=k.z*(needle?-min(1.,2.*pen.w):pen.w);
+    size=(.2+.04*kick)*o.z;
+    paint=mix(vec3(1.,.8,.5),dye[2],.25)*(2.3+.8*kick);
+    alpha=k.z*pen.w;
   `,
     {
       order: 12,
@@ -462,11 +465,6 @@ function light(w) {
       float r=length(st);
       vec2 q=abs(st);
       float star=exp(-q.x*30.)*exp(-q.y*3.6)+exp(-q.y*30.)*exp(-q.x*3.6);
-      if(alpha<0.){
-        // A bright wire, so that one sees what holds the light.
-        gl_FragColor=vec4(paint,.55*exp(-9.*q.x*q.x)*smoothstep(1.,.96,q.y)*-alpha);
-        return;
-      }
       float k=exp(-r*r*90.)*2.+.5*star+.16*exp(-r*r*9.);
       gl_FragColor=vec4(paint,k*smoothstep(1.,.6,r)*alpha);
     `,

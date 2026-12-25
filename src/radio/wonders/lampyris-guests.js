@@ -4,6 +4,7 @@ import { billboards, noCull, shader, uniform } from '../../world.js';
 import { additive, stageGLSL } from '../stage.js';
 import { valleyGLSL } from './lampyris-swarm.js';
 import { beast, handwriting, rigGLSL } from './lampyris-beasts.js';
+import { plumage, vaneGLSL, vaneVertex } from './lampyris-plumage.js';
 
 const head = `
 ${stageGLSL}
@@ -33,6 +34,7 @@ void main(){
 const furFragment = /* glsl */ `
 ${head}
 uniform vec4 stir;
+uniform float stare;
 varying vec3 at,n,loc;
 varying vec4 coat;
 void main(){
@@ -45,29 +47,27 @@ void main(){
   nn=normalize(nn+vec3(.2,.5,.2)*(hair-.5)*.42);
   vec3 l=glowFrom(at),q,s=heraldAt(at,q);
   float nl=dot(nn,l),nv=sat(dot(nn,v));
-  // The water shows each of them drawn in light, before the light finds it. The
-  // drawing is written from the hoofs up, and taken back the same way.
-  float pen=wet*1.3-.15-loc.y/tall+.14*(noise(loc.xy*9.+gleam.z)-.5);
-  if(mirror>.5&&flesh<.5&&pen>0.){
-    float edge=pow(1.-sat(dot(normalize(n),v)),2.2);
-    float run=flash(loc.x*.7+loc.y*.5-.45*clock+gleam.z);
-    float dust=smoothstep(.70,.86,noise(loc.xy*61.*k+loc.z*40.));
-    vec3 ink=mix(mix(dye[0],dye[1],.65),dye[2],run*.7);
-    vec3 c=airs[0]*.25+ink*(5.*edge*(.75+run)+dust*(.12+1.4*run)+.01);
-    c+=ink*.9*bell(pen*14.)*step(wet,.999);
-    // Quieter while the owl of light stands there.
-    gl_FragColor=vec4(mix(airs[0]*.25,c,.68)*(1.+.5*punch.x)*(1.-.5*stir.w),1.);
-    return;
-  }
   vec3 base=coat.rgb*(.68+.45*hair+.25*lock);
+  // By night, and under a green lamp, little is left of a red coat.
+  if(flesh<.5&&stare>.5)base=mix(base,dot(base,vec3(.35,.5,.15))*vec3(.88,1.,.86),.55);
   // The bigger the animal, the more light it takes from the swarm around it.
   // A warm light on a warm coat: keep some of its own color.
   vec3 glow=glowAt(at)*gleam.y;
-  glow=mix(glow,vec3(1.,.93,.78)*dot(glow,vec3(.5)),.6);
+  glow=mix(glow,vec3(1.,.93,.78)*dot(glow,vec3(.5)),.3);
   vec3 light=glow*(.3+1.1*sq(sat(.35+.65*nl)))+s*1.5*sat(.2+.8*dot(nn,q));
   vec3 c=base*(light+airs[1]*(.045+.05*nn.y));
   // Light from behind catches the outer hair.
   float rim=pow(1.-nv,2.6);
+  // On the bank they are dark shapes with a dark coat. The lanterns light only
+  // the side that is turned to them; the belly and the far side stay black.
+  if(flesh<.5&&stare<.5){
+    base=coat.rgb*(.3+1.*hair+.35*lock);
+    base/=1.+2.2*dot(base,vec3(.35,.5,.15));
+    float key=sat(dot(nn,normalize(l*vec3(1.,1.,.45)))),over=smoothstep(-.7,.6,nn.y);
+    vec3 near_=mix(glow,vec3(1.,.9,.74)*dot(glow,vec3(.4)),.5);
+    c=base*(near_*(.05+.8*key*key)*(.35+.65*over)+s*sq(sat(.1+.9*dot(nn,q)))+airs[1]*(.05+.05*nn.y));
+    c+=(base*.8+.2*vec3(.7,.85,.6))*rim*(near_*.4+s*.6)*(.25+1.3*hair)*(.3+.7*over);
+  }
   // Under the stag of light: as if by day.
   if(flesh>.5){
     c=base*(vec3(1.,.90,.72)*(.55+1.5*sat(.45+.6*nn.y+.3*nn.z))+airs[2]*.3)+coat.rgb*rim*.6;
@@ -76,9 +76,18 @@ void main(){
     gl_FragColor=vec4(c,1.);
     return;
   }
-  c+=(coat.rgb*.5+.5*vec3(.8,.9,.6))*rim*(glow*.8+s*.9)*(.6+.8*hair);
+  if(stare>.5)c+=(base*.5+.5*vec3(.7,.85,.6))*rim*(glow*.8+s*.9)*(.6+.8*hair);
   c+=airs[2]*rim*.055*sat(.3+nn.y);
   c*=.45+.55*smoothstep(0.,.3*gleam.w,loc.y+.25*float(foot<-90.));
+  // Whoever has been found keeps some of the light: it settles on the outer hair
+  // like pollen. The same on the bank and in the water, since it is there.
+  if(flesh<.5&&wet>0.){
+    float pen=wet*1.3-.15-loc.y/tall+.14*(noise(loc.xy*9.+gleam.z)-.5);
+    float dust=smoothstep(.74,.9,noise((stare>.5?vec2(loc.z-.3*loc.x,loc.y):vec2(loc.x+.5*loc.z,loc.y))*58.*k));
+    float run=.5+.5*sin(loc.x*2.6+loc.y*2.-.7*clock+tau*gleam.z);
+    vec3 ink=mix(dye[0],dye[1],.65);
+    c+=ink*(.085*pow(1.-nv,3.)*(.2+.8*hair)+(stare>.5?.15:.05)*dust*run)*smoothstep(0.,.12,pen)*(1.-.5*stir.w);
+  }
   gl_FragColor=vec4(haze(c,at),1.);
 }
 `;
@@ -106,7 +115,10 @@ void main(){
   float r=length(st)*4.2;
   float blink=step(.035,fract(clock*.21+gleam.z));
   float k=exp(-r*r*1.7)*1.9+.16*exp(-r*1.5)*smoothstep(4.2,2.5,r);
+  // The owl's are open wide: a hole with a rim of light.
+  if(stare>.5)k=1.15*bell((r-1.02)*3.2)+.05*exp(-r*r*2.)+.05*exp(-r*1.5)*smoothstep(4.2,2.5,r);
   vec3 c=mix(vec3(.75,1.25,.6),vec3(1.5,.95,.35),fract(gleam.z*7.3));
+  if(stare>.5)c=vec3(1.5,.62,.13);
   float lid=smoothstep(-.035,.035,.3*min(1.,2.*gl_eye())-abs(st.y));
   gl_FragColor=vec4(c*k*open*blink*shown*lid*gl_eye(),1.);
 }
@@ -137,6 +149,7 @@ export class Guest {
       shown: uniform(0),
       wet: uniform(0),
       eyes: uniform(0),
+      stare: uniform(+(kind === 'owl')),
       gleam: uniform(
         new T.Vector4(
           model.eye[3] * size,
@@ -186,9 +199,36 @@ export class Guest {
     });
     const seen = eyeFragment
       .replaceAll('gl_eye()', 'eyes')
-      .replace('uniform float mirror', 'uniform float eyes,mirror');
+      .replace('uniform float mirror', 'uniform float eyes,stare,mirror');
     this.eyes = noCull(eyes, shader(uniforms, eyeVertex, seen, { ...additive, side: T.DoubleSide }), 9);
-    for (const m of [this.body, this.eyes]) {
+    this.parts = [this.body, this.eyes];
+    if (kind === 'owl') {
+      const f = plumage(model);
+      const cards = billboards(f.trait.length / 4, {
+        seat: [f.seat, 3],
+        way: [f.way, 3],
+        face: [f.face, 3],
+        joint: [f.joint, 4],
+        dye_: [f.dye_, 4],
+        trait: [f.trait, 4],
+      });
+      const strip = [],
+        order = [];
+      for (let k = 0; k <= 4; k++) for (const s of [-1, 0, 1]) strip.push(s, k / 4, 0);
+      for (let k = 0; k < 4; k++)
+        for (const s of [0, 1]) {
+          const v = 3 * k + s;
+          order.push(v, v + 1, v + 3, v + 1, v + 4, v + 3);
+        }
+      cards.setAttribute('position', new T.Float32BufferAttribute(strip, 3));
+      cards.setIndex(order);
+      const cut = furFragment
+        .replace('void main(){', `${vaneGLSL}void main(){cutVane();`)
+        .replace('vec3 base=coat.rgb*(', 'vec3 base=coat.rgb*ink_*(');
+      this.coat = noCull(cards, shader(uniforms, head + vaneVertex, cut, { side: T.DoubleSide }), -8.9);
+      this.parts.push(this.coat);
+    }
+    for (const m of this.parts) {
       if (twin) m.layers.set(1);
       else m.layers.enable(1);
       m.visible = false;
@@ -204,6 +244,7 @@ export class Guest {
     this.own.wet.value = wet;
     this.own.eyes.value = eyes;
     this.body.visible = body > 0.004;
+    if (this.coat) this.coat.visible = this.body.visible;
     this.eyes.visible = body * eyes > 0.004;
   }
 }
@@ -369,34 +410,24 @@ export class Herald {
   surface(under) {
     this.twin.own.foot.value = this.own.foot.value - under;
   }
-  // gait: turns of the legs. stride: 0 stands, 1 walks, 2 gallops, 3 leaps.
-  // bow: 0..1, the mouth is at the water.
-  pose(gait, stride, bow, [x, y, z], heading, size, rear) {
+  // limbs: what its legs do (lampyris-stride.js). beat: the walk's cycles, for
+  // the nod. stride: 0 stands, 1 walks, 2 runs. bow: 0..1, the mouth is at the
+  // water.
+  pose(limbs, beat, stride, bow, [x, y, z], heading, size, rear) {
     const { own } = this;
-    const walks = [0, 0.5, 0.78, 0.28],
-      runs = [0, 0.1, 0.52, 0.6],
-      leap = [0.95, 0.7, -0.8, -0.95],
-      tuck = [1.25, 1.5, 0.25, 0.1];
+    own.gait.value.fromArray(limbs.gait);
+    own.fold.value.fromArray(limbs.fold);
     const run = clamp(stride - 1),
-      fly = clamp(stride - 2);
-    const legs = walks.map((o, i) => (gait + mix(o, runs[i], run)) * 2 * Math.PI);
-    const reach = mix(0.4, 0.75, run) * clamp(stride);
-    own.gait.value.fromArray(legs.map((a, i) => mix(reach * Math.sin(a), leap[i], fly)));
-    own.fold.value.fromArray(
-      legs.map((a, i) =>
-        mix(mix(0.85, 1.2, run) * clamp(stride) * Math.max(0, Math.cos(a)) ** 1.5, tuck[i], fly),
-      ),
-    );
-    const beat = 4 * Math.PI * gait;
+      nod = 4 * Math.PI * beat;
     own.nod.value.set(
-      mix(0.05 * Math.sin(beat), -1.3, bow) - 0.2 * run,
-      mix(0.05 * Math.sin(beat + 1), -0.72, bow),
+      mix(0.05 * Math.sin(nod) * clamp(stride), -1.3, bow) - 0.2 * run - 0.5 * limbs.pitch * (1 - bow),
+      mix(0.05 * Math.sin(nod + 1) * clamp(stride), -0.72, bow),
       mix(0.06, 0.2, bow),
       mix(0.2, 0, Math.max(bow, run)),
     );
     own.place.value.set(x, z, heading, size);
-    own.foot.value = y + 0.02 * clamp(stride) * (1 - fly) * (1 + Math.sin(beat));
-    own.rear.value = rear;
+    own.foot.value = y + limbs.rise * size;
+    own.rear.value = rear + limbs.pitch;
   }
   show(on, gone, wet) {
     this.dust.visible = this.strokes.visible = on && gone < 1;

@@ -2,12 +2,19 @@ import * as T from 'three';
 import { stageGLSL, additive } from '../stage.js';
 import { noCull, shader, uniform } from '../../world.js';
 import { CIRCLES, POINTS } from './epicycle-math.js';
+import { cartoucheGLSL } from './epicycle-words.js';
 
 // Everything on the chart is flat and lies in known layers, so nothing needs a
 // depth test: it is painted from the bottom up, and every edge is drawn by its
 // distance, which stays smooth at any size.
 export const ROW = 256;
 export const STRANDS = 7;
+export const rim = 2.02;
+// The dial is a shallow well under a crystal. The machine stands on its floor and
+// climbs to the crystal, where its pen writes; the rim, the name plate and the
+// picture lie on the crystal, above every wheel.
+export const well = 0.34;
+export const sheetHalf = [3.6, 2.025];
 
 // place = where a machine stands (x, y), its scale and the height of its foot.
 export const metalGLSL = /* glsl */ `
@@ -41,37 +48,58 @@ export const metalGLSL = /* glsl */ `
 const partVert = /* glsl */ `
   uniform highp sampler2D links;
   uniform vec4 place;
-  uniform float row,fade,sunk;
+  uniform float row,fade,hoop;
   varying vec3 at;
   varying vec2 q;
   varying vec3 local;               // radius of this place, share of the band, height
   flat varying vec4 ring;           // R, angle, half width of the band, index
-  flat varying float part,show,grow;
-  float bandOf(float R){return min(.011+.052*pow(R,.8),.36*R);}
+  flat varying float part,show,grow,spin;
+  uniform float cased;
+  float teethOf(float i){return 36.-2.*min(i,8.);}
+  float bandOf(float R){return min(.011+.052*pow(R,.8),.17*R);}
   void main(){
     int i=gl_InstanceID;
     vec4 a=texelFetch(links,ivec2(i,int(row)*2),0),b=texelFetch(links,ivec2(i,int(row)*2+1),0);
-    float R=a.z,w=b.z==400.?.03:bandOf(R);
+    float R=a.z,w=b.z==400.?.03:bandOf(R),lit=1.;
     ring=vec4(R,a.w,w,b.z);
-    part=position.z; show=b.y*fade; grow=b.w;
+    part=position.z; grow=b.w;
     vec2 p;
-    if(part<.5){
+    spin=0.;
+    bool machine=b.z<499.;
+    if(part>3.5){
+      // Three equal wheels in mesh along the arm. The first and the last turn with
+      // the next arm, the one between them the other way.
+      float next=texelFetch(links,ivec2(i+1,int(row)*2),0).w,k=part-4.;
+      spin=k==1.?2.*a.w-next+pi/teethOf(b.z):next;
+      p=(position.xy-.5)*2.*.25*R*1.34;
+      q=p;
+      p+=turn(a.w)*vec2(.5*k*R,0.);
+    }else if(part<.5&&machine){
+      // The great ring lies on the floor round the first arm. The last wheel of that
+      // arm runs in its teeth, five times as many, and drives it.
+      float next=texelFetch(links,ivec2(i+1,int(row)*2),0).w;
+      spin=a.w+(next-a.w)*.2;
+      lit=hoop;
+      p=R*mix(1.2,1.56,position.y)*vec2(cos(position.x),sin(position.x));
+    }else if(part<.5){
       float r=mix(max(0.,R-1.9*w),R+1.75*w,position.y);
       p=r*vec2(cos(position.x),sin(position.x));
     }else if(part<1.5){
       // The arm, from the middle of one circle to the rim.
       p=turn(a.w)*vec2(mix(-w,R+w,position.x),(position.y-.5)*3.2*w);
     }else p=(position.xy-.5)*2.*(part<2.5?1.9*w:R);
-    q=p;
+    show=b.y*fade*lit;
+    if(part<3.5)q=p;
     float z=b.x;
     at=vec3(place.xy+(a.xy+p)*place.z,place.w+z*place.z);
     #ifdef SHADOW
     // Lamps high on the left: the higher a wheel, the farther and softer its shadow.
+    z+=cased*${well.toFixed(2)};
     at.xy+=vec2(.62,-.78)*z*place.z;
-    at.z=place.w+.001*place.z;
+    at.z=place.w+(.001-cased*${well.toFixed(2)})*place.z;
     #endif
     local=vec3(z,0.,0.);
-    bool rod=b.z==400.&&(part<.5||part>2.5);
+    bool rod=b.z==400.&&(part<.5||part>2.5)||(machine?part==3.||part>3.5&&(R<.15||b.z>2.5)||part<.5&&(b.z>.5||R<.2):part>3.5);
     gl_Position=show>.003&&R>1e-5&&!rod?projectionMatrix*viewMatrix*vec4(at,1.):vec4(0.,0.,9.,1.);
   }
 `;
@@ -80,7 +108,43 @@ const partFrag = /* glsl */ `
   varying vec2 q;
   varying vec3 local;
   flat varying vec4 ring;
-  flat varying float part,show,grow;
+  flat varying float part,show,grow,spin;
+  uniform vec4 place,front,inked,wordsTake;
+  uniform float cased;
+  uniform sampler2D poured;
+  ${cartoucheGLSL}
+  // What lies above the machine: the rim, the name plate, and the picture as far
+  // as its glass has run.
+  float open_(){
+    if(cased<.5)return 1.;
+    vec3 ray=at-cameraPosition;
+    vec2 p=(at.xy+ray.xy*(place.w-at.z)/ray.z-place.xy)/place.z;
+    float r=length(p);
+    if(r>${rim.toFixed(2)})return 0.;
+    float free=smoothstep(${rim.toFixed(2)},${(rim - 0.02).toFixed(2)},r);
+    if(wordsTake.z>0.&&p.y>0.){
+      float out_=smoothstep(0.,.3,wordsTake.x)*(1.-smoothstep(.55,1.,wordsTake.y));
+      free*=mix(1.,smoothstep(.0,.012,plated(p,out_)),wordsTake.z);
+    }
+    if(inked.z>.002){
+      vec2 uv=p/vec2(${(2 * sheetHalf[0]).toFixed(3)},${(2 * sheetHalf[1]).toFixed(3)})+.5;
+      float glass=texture2D(poured,uv).r;
+      // An opening of the picture is black, and nothing shows through it.
+      free*=1.-mix(.93,1.,step(glass,-.5))*smoothstep(.3,.7,abs(glass))*smoothstep(.15,.5,front.z-length(p-front.xy));
+    }
+    return free;
+  }
+  float teethOf(float i){return 36.-2.*min(i,8.);}
+  // A wheel with five windows cut in it; its teeth reach .3 of a tooth past the
+  // circle on which it rolls.
+  float wheelAt(vec2 p,float r0,float n,float a0,float sharp){
+    float r=length(p),a=atan(p.y,p.x)-a0;
+    float tooth=.3*tau*r0/n*clamp(cos(a*n)*2.2,-1.,1.)*sharp;
+    float d=r-r0-tooth;
+    float k=(fract(a*5./tau)-.5)*tau/5.;
+    float window=max(max(r-.74*r0,.34*r0-r),r*(abs(k)-.5*tau/5.)+.085*r0*(1.+.5*r/r0));
+    return max(d,-window);
+  }
   float armAt(vec2 p,float R,float w){
     float x=clamp(p.x/R,0.,1.);
     float half_=w*mix(.62,.34,x);
@@ -89,19 +153,34 @@ const partFrag = /* glsl */ `
     float slot=max(abs(p.y)-half_*.42,abs(x-.5)*R-.33*R);
     return R>.09?max(d,-slot):d;
   }
+  // The great ring: teeth on the inside, twenty windows. Its pitch circle is 1.25 R.
+  const float ringIn=1.25,ringOut=1.52;
+  float ringAt(vec2 p,float R,float a0,float sharp){
+    float r=length(p),a=atan(p.y,p.x)-a0,r0=.25*R;
+    float tooth=.3*tau*r0/36.*clamp(cos(a*180.)*2.2,-1.,1.)*sharp;
+    float d=max(ringIn*R+tooth+.002-r,r-ringOut*R);
+    float k=(fract(a*20./tau)-.5)*tau/20.;
+    vec2 e=abs(vec2(k*r,r-1.395*R))-vec2(.145,.028)*R;
+    return max(d,-(length(max(e,0.))+min(max(e.x,e.y),0.)-.022*R));
+  }
   #ifdef SHADOW
   void main(){
     float R=ring.x,w=ring.z,soft=.012+.17*local.x,d;
-    if(part<.5)d=abs(length(q)-R)-w;
+    if(part<.5)d=ring.w<499.?ringAt(q,R,spin,0.):abs(length(q)-R)-w;
+    else if(part>3.5)d=wheelAt(q,.25*R,teethOf(ring.w),spin,0.);
     else if(part<1.5&&ring.w<499.)d=armAt(q*turn(ring.y),R,w);
     else discard;
-    gl_FragColor=vec4(0.,.0,.004,show*.62*smoothstep(soft,-soft,d)/(1.+7.*local.x*local.x)*sat(w/soft*1.6));
+    gl_FragColor=vec4(0.,.0,.004,show*.62*smoothstep(soft,-soft,d)/(1.+7.*local.x*local.x)*sat(w/soft*1.6)*open_());
   }
   #else
   void main(){
     float R=ring.x,w=ring.z;
     float aa=max(max(length(dFdx(q)),length(dFdy(q))),1e-6);
+    float free=open_();
+    if(free<=0.)discard;
     vec3 v=normalize(cameraPosition-at);
+    // Behind a finished picture the machine stands in the dark, but for the pen's light.
+    float rest_=mix(1.,.3+.7*exp(-5.*dot(pen.xy-at.xy,pen.xy-at.xy)/sq(place.z)),cased*inked.z);
     vec2 slide=-v.xy/max(v.z,.3);
     float r=length(q),turned=atan(q.y,q.x),a=turned-ring.y;
     vec2 er=q/max(r,1e-6);
@@ -112,6 +191,52 @@ const partFrag = /* glsl */ `
     vec3 tint=kind<.5?brass:kind<1.5?mix(brass,rose,.6):mix(brass,steel,.75);
     vec3 enamel=dye[int(mod(ring.w+1.,3.))];
     vec4 c;
+    if(part>3.5){
+      float r0=.25*R,n=teethOf(ring.w),pitch=tau*r0/n;
+      float sharp=smoothstep(1.6,4.,pitch/aa);
+      float d=wheelAt(q,r0,n,spin,sharp),e=d;
+      for(int i=1;i<3;i++)e=min(e,wheelAt(q+slide*.05*float(i)*.5,r0,n,spin,sharp));
+      float top=sat(.5-d/aa),wall=sat(.5-e/aa);
+      // The next plane up throws a soft shadow on the one below.
+      float dim=.5*smoothstep(.3*r0,-.05*r0,length(q-vec2(.05,-.06)*r0)-1.02*r0);
+      float x=r/r0;
+      float kind2=mod(ring.w+part,3.);
+      vec3 alloy=kind2<.5?brass:kind2<1.5?mix(brass,rose,.5):mix(brass,steel,.8);
+      vec4 grain=fieldAt(neuralA,field3,8,q*5.+ring.w);
+      float lines=(noise(vec2(r*420.,ring.w+part))-.5)*smoothstep(.006,.002,aa);
+      float edge=smoothstep(-.022,-.002,d);
+      vec3 n3=normalize(vec3(er*(.45*edge+.3*lines+.5*bell((x-.8)*34.)*sign(x-.8))+.06*grain.xy,1.));
+      vec3 face=metal(n3,normalize(along+vec3(.06*grain.zw,0.)),v,at,alloy,.5+.25*grain.x);
+      // Old oil and soot in the corners.
+      face*=mix(.34,.86,smoothstep(.2,.75,fbm(q*9.+ring.w*3.1)))*(1.-.5*bell((x-.8)*30.));
+      vec3 edge_=alloy*(.16*room(reflect(-v,normalize(vec3(er,.2))))+.012);
+      c=vec4(mix(edge_,face,top),max(top,wall));
+      c=vec4(c.rgb*c.a,c.a+(1.-c.a)*dim);
+      c*=show*free*smoothstep(.15,.2,R);
+      c.rgb*=rest_;
+      gl_FragColor=c;
+      return;
+    }
+    if(part<.5&&ring.w<499.){
+      float r0=.25*R,sharp=smoothstep(1.6,4.,tau*r0/36./aa);
+      float d=ringAt(q,R,spin,sharp),e=d;
+      for(int i=1;i<4;i++)e=min(e,ringAt(q+slide*.075*float(i)*.3333,R,spin,sharp));
+      float top=sat(.5-d/aa),wall=sat(.5-e/aa);
+      if(max(top,wall)<=0.)discard;
+      vec4 grain=fieldAt(neuralA,field3,8,vec2((turned-spin)*3.,r*7.));
+      float x=(r-1.395*R)/(.125*R),edge=smoothstep(-.02,-.002,d);
+      float lines=(noise(vec2(r*420.,7.))-.5)*smoothstep(.006,.002,aa);
+      vec3 n3=normalize(vec3(er*(.5*edge*sign(x)+.35*lines+.6*bell((abs(x)-.74)*26.)*sign(x))+.06*grain.xy,1.));
+      vec3 face=metal(n3,normalize(along+vec3(.06*grain.zw,0.)),v,at,brass,.5+.25*grain.x);
+      face*=mix(.42,.95,smoothstep(.2,.75,fbm(q*7.+3.)))*(1.-.5*bell((abs(x)-.7)*26.));
+      // Degrees along the outer edge.
+      float ticks=(turned-spin)*180./tau,m=abs(fract(ticks+.5)-.5)*tau*r/180.;
+      face*=1.-.8*smoothstep(.0014+aa,.0014,m)*step(.8,x)*smoothstep(3.,7.,tau*r/180./aa);
+      vec3 inner_=brass*(.2*room(reflect(-v,normalize(vec3(er*sign(x),.2))))+.014);
+      c=vec4(mix(inner_,face,top),max(top,wall)*show*free);
+      gl_FragColor=vec4(c.rgb*c.a*rest_,c.a);
+      return;
+    }
     if(part<.5){
       float teeth=floor(R*86.)+9.,pitch=tau*R/teeth;
       float tooth=.34*w*clamp(cos(a*teeth)*2.4,-1.,1.)*smoothstep(2.2,5.,pitch/aa);
@@ -136,7 +261,7 @@ const partFrag = /* glsl */ `
       float m=abs(fract(a*marks/tau+.5)-.5)*step_,five=step(abs(mod(floor(a*marks/tau+.5),5.)),.5);
       float cut=smoothstep(.0011+aa,.0011,m)*step(abs(x),mix(.24,.4,five))*smoothstep(3.,7.,step_/aa);
       float channel=sat((.40-abs(x))*w/aa+.5);
-      vec3 glass=enamel*(.05+.55*loud*loud+1.1*max(kick,0.))+.16*room(reflect(-v,vec3(0.,0.,1.)));
+      vec3 glass=enamel*(.05+.55*loud*loud+.12*max(kick,0.))+.16*room(reflect(-v,vec3(0.,0.,1.)));
       glass=mix(glass,tint*(.35+.9*loud),cut);
       face=mix(face,glass,channel*smoothstep(3.,8.,w/aa)*(kind<1.5?1.:.85));
       face*=(.72+.28*smoothstep(0.,.2,abs(abs(x)-.7)))*(1.+.5*lines);
@@ -191,10 +316,10 @@ const partFrag = /* glsl */ `
       float etched=exp(-sq((fract(r/R*5.)-.5)*R/5./(aa+.0007)))*.05*smoothstep(4.,9.,R/aa*.05);
       c=vec4(g+enamel*etched,.05);
     }
-    c.rgb+=enamel*.8*grow*step(part,2.5);
+    c.rgb+=brass*.35*grow*step(part,2.5);
     // Hair-fine wheels at the far end of the chain are only a shimmer.
-    c.a*=show*mix(1.,smoothstep(.0,2.2,R/aa),step(R,.05));
-    gl_FragColor=vec4(c.rgb*c.a,c.a);
+    c.a*=free*show*mix(1.,smoothstep(.0,2.2,R/aa),step(R,.05));
+    gl_FragColor=vec4(c.rgb*c.a*rest_,c.a);
   }
   #endif
 `;
@@ -226,6 +351,7 @@ function link(sectors) {
       [b, 0],
     ]);
   }
+  for (const k of [4, 5, 6]) quad(k, unit);
   quad(1, unit);
   quad(2, unit);
   const g = new T.InstancedBufferGeometry();
@@ -253,8 +379,9 @@ const dark = {
 };
 
 // A chain of wheels read from one row of the table.
-export function chain(w, { row, count = CIRCLES, order, place, fade }) {
-  const u = { ...w.uniforms, place, fade, row: uniform(row) };
+// Cased: it stands in the well, under the crystal.
+export function chain(w, { row, count = CIRCLES, order, place, fade, cased = 1, hoop = { value: 0 }, ...own }) {
+  const u = { ...w.uniforms, place, fade, row: uniform(row), cased: uniform(cased), hoop, ...own };
   return [true, false].map((shadow) => {
     const g = link(count > 40 ? 96 : 128);
     g.instanceCount = shadow ? Math.min(count, 48) : count;
@@ -331,7 +458,7 @@ export function ribbon(w, { order, place, fade, clip, thick = { value: 1 }, stra
         strands
           ? `
       float d=exp(-side*side*4.);
-      gl_FragColor=vec4(hue*d*fade*end*(.35+1.3*lightBand(int(lane)*2))*mix(2.2,1.,inked.w)*(1.-.6*lane/${STRANDS}.),1.);`
+      gl_FragColor=vec4(hue*d*fade*end*(.35+1.3*lightBand(int(lane)*2))*.6*mix(2.2,1.,inked.w)*(1.-.6*lane/${STRANDS}.),1.);`
           : /* glsl */ `
       float d=abs(side)*1.9;
       float px=fwidth(d);
@@ -359,7 +486,6 @@ export function ribbon(w, { order, place, fade, clip, thick = { value: 1 }, stra
 // one corner, +1 for each that turns left and -1 for each that turns right. What
 // the line goes round twice becomes a second enamel. Soft copies of it give the
 // enamel its cushion shape and let the ink light up the lacquer.
-export const sheetHalf = [3.6, 2.025];
 export function bath(w) {
   const target = (x, y) =>
     new T.WebGLRenderTarget(x, y, {
@@ -378,7 +504,6 @@ export function bath(w) {
   });
   const scene = new T.Scene(),
     camera = new T.Camera();
-  scene.background = new T.Color(0);
   const map = `
     ${stageGLSL}
     ${trailGLSL}
@@ -399,14 +524,53 @@ export function bath(w) {
   const area = shader(
     w.uniforms,
     `${map}
+    varying vec2 rest;
     void main(){
       int i=gl_VertexID/3,k=gl_VertexID%3;
+      vec4 q=texelFetch(trail,ivec2(k==0?0:i+k-1,0),0);
+      rest=q.zw-q.xy;
       gl_Position=inked.w<.02||inked.x<.999?vec4(0.,0.,9.,1.):onSheet(spot(k==0?0:i+k-1,0));
     }`,
-    'void main(){gl_FragColor=vec4(gl_FrontFacing?1.:-1.,0.,0.,0.);}',
+    // Summed with the same signs, the way back to where each place lies when the
+    // picture is at rest comes out whole, so its panes can move with it.
+    'varying vec2 rest;void main(){gl_FragColor=(gl_FrontFacing?-1.:1.)*vec4(1.,0.,rest);}',
     add,
   );
   scene.add(noCull(fan, area, 0));
+  // Where the line goes round an opening the area counts below nothing: two more
+  // turns the other way, as a fan from the first point of that stretch.
+  const pits = new T.BufferGeometry(),
+    corner = new T.BufferAttribute(new Uint16Array(3 * POINTS), 1);
+  corner.setUsage(T.DynamicDrawUsage);
+  pits.setIndex(corner);
+  pits.setDrawRange(0, 0);
+  const pit = shader(
+    w.uniforms,
+    `${map}
+    void main(){
+      gl_Position=inked.w<.02||inked.x<.999?vec4(0.,0.,9.,1.):onSheet(spot(gl_VertexID,0));
+    }`,
+    'void main(){gl_FragColor=vec4(gl_FrontFacing?-2.:2.,0.,0.,0.);}',
+    add,
+  );
+  scene.add(noCull(pits, pit, 0));
+  // The stretches are numbered along the line, the trail back from the pen.
+  w.open = (holes, pen) => {
+    let n = 0;
+    const seat = pen * POINTS;
+    for (const [a, b] of holes) {
+      const from = Math.ceil(seat - b),
+        to = Math.floor(seat - a);
+      const at = (i) => ((i % POINTS) + POINTS) % POINTS;
+      for (let i = from + 1; i < to; i++) {
+        corner.array[n++] = at(from);
+        corner.array[n++] = at(i);
+        corner.array[n++] = at(i + 1);
+      }
+    }
+    corner.needsUpdate = n > 0;
+    pits.setDrawRange(0, n);
+  };
   const strip = new T.BufferGeometry();
   strip.setDrawRange(0, 6 * POINTS);
   const light = shader(
@@ -459,10 +623,16 @@ export function bath(w) {
     ),
   );
   w.offstage = [scene, soft];
+  const ground = new T.Color();
   w.prepass = (renderer) => {
-    const saved = renderer.getRenderTarget();
+    const saved = renderer.getRenderTarget(),
+      veil = renderer.getClearAlpha();
+    renderer.getClearColor(ground);
+    renderer.setClearColor(0, 0);
     renderer.setRenderTarget(sharp);
+    renderer.clear();
     renderer.render(scene, camera);
+    renderer.setClearColor(ground, veil);
     let from = sharp;
     for (const [a, b] of [near, wide]) {
       for (const [to, x, y] of [

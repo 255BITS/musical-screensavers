@@ -1,8 +1,8 @@
 # Wing beats
 
 Birds and insects in the scenes flap by equations. This is a network fitted to
-recorded wing beats to replace them, and the reader for it. No scene uses it
-yet.
+recorded wing beats to replace them, and the reader for it. Where butterflies
+fly comes from a network of its own, described [at the end](#the-flight-of-butterflies).
 
 | model | what one run paints |
 | --- | --- |
@@ -160,7 +160,8 @@ remembered (1 deg). Trained without it and asked for a silkmoth, the network is
 - Doves are four birds with about five beats each; hummingbirds only hover and
   turn; moths flew in a wind tunnel; the flycatchers are fleeing steeply.
 - Insects and the butterfly are forewing only, rigid, with no hindwing.
-- The fly paths are flies, not butterflies or moths.
+- The fly paths are flies, not butterflies or moths. Butterflies have their own
+  (below).
 - The shader reader compiles (`glslangValidator`) but has not been drawn.
 
 `node training/wings/strip.mjs` with `training/wings/strip.py` draws the
@@ -175,3 +176,81 @@ the flocks (solstice), the gulls (comb), the glass birds (umbra), the cardinal
 and the holiday butterflies. No raven, owl, crow or gull was recorded: they use
 the dove's or the small bird's beat, slowed. Stroke sizes are scaled to each
 drawing.
+
+## The flight of butterflies
+
+`models/gait/flutter` (300 KB), read by `src/radio/flutter.js`, paints six wing
+beats of a free butterfly at a time: 96 steps, eight to a half stroke, so that a
+step is also a phase of the wings. A step holds the velocity ahead, to the left
+and up in m/s, the length of the half stroke and whether it glides. It is asked
+for a speed, a change of heading, a climb and the share of the time it glides.
+
+```js
+const air = flutter(w), book = yield* air.book(160);       // in the constructor
+const fly = air.flight({ book, landing: air.landing, seed, at, wing: 0.2, danger });
+fly.goal = [x, y, z];
+fly.sit([x, y, z], yaw);   // come down there; fly.leave(goal) takes off
+fly.advance(dt);           // p, velocity, yaw, pitch, bank, phase, gliding, open, sat
+```
+
+### Data
+
+[Zenodo 5715377](https://zenodo.org/records/5715377), CC0 1.0: Le Roy, Amadori,
+Charberet, Windt, Muijres, Llaurens and Debat, "Adaptive evolution of flight in
+Morpho butterflies". 241 free flights of 82 butterflies of eleven species in
+three dimensions at 120 or 240 frames a second, with the tops and bottoms of the
+wing beat marked and the glides told apart. `training/wings/tracks.py` reads the
+files, smooths over 7 ms and cuts 957 windows of six beats from 78 animals, each
+turned to the way it sets off. Mirrored, and for training only, with four copies
+flown a little faster or slower and turning a little more or less.
+
+What the recordings show, and the paths here now do: a butterfly is thrown up
+late in the downstroke, from hardly rising to more than 1 m/s in less than a tenth
+of a second, coasts on through the upstroke, and has spent it by the next top.
+
+### Held out
+
+54 animals to train on, 10 to choose by, 14 never seen. Energy distance over all
+channels, lower is better:
+
+| | network | conditional Gaussian | replay | equation |
+| --- | --- | --- | --- | --- |
+| split 0 (shipped) | 0.477 | 0.487 | 0.499 | 0.714 |
+| split 1 | 0.474 | 0.473 | 0.480 | 0.744 |
+| split 2 | 0.538 | 0.543 | 0.538 | 0.883 |
+
+The network is a little ahead of the Gaussian on two splits and level on the
+third, and level with or ahead of replay. It follows a wanted change of heading
+better than the Gaussian (correlation 0.95, 0.82, 0.75 against 0.81, 0.46, 0.65).
+**Its paths are smoother than recorded ones**, because 40 patterns keep 92 % of
+the variance, and the rise and fall of a beat is 1.58 m/s where these animals
+have 1.92 (split 0). Without the varied copies it lost to the Gaussian on
+validation. The held-out animals of split 0 had been read once before, for an
+earlier draft that lost there too; everything was then chosen on the ten
+validation animals.
+
+### What is not recorded
+
+- No recording of a butterfly coming down on a flower or shutting its wings was
+  found under a free licence. The last way to the seat is that of filmed
+  honeybees (`models/gait/homing`) with the painted beats fading on it. How long
+  it sits, how the wings shut and spread, the crouch before it goes and the nod of
+  the flower are ours.
+- The bank is the lean that the painted path needs to be flown, not a recording.
+- The wing beat is the mean one of *Tirumala*, the way that of *Morpho*.
+- Nothing bends a path: of 160 painted stretches, and their mirror images, a
+  flier takes the one that suits its goal best. A steady drift of at most 0.2 m/s
+  and an ease of 0.3 s from one stretch to the next are added.
+- Where each one is sent, how large it is, how many there are, who may land and on
+  which flower are ours. A term for how much of the wings the camera sees on each
+  stretch was tried in the choice and left out: it gained at most 2 %, because the
+  way a butterfly is already going decides that.
+- The scenes fly them at 0.62 of the recorded pace, or a beat could not be seen. In
+  March they are drawn large, and go 0.55 (near) or 0.4 (far) as many wing lengths
+  as a real one, or they would turn all the time to stay in the picture.
+
+```
+python -I training/wings/tracks.py DOWNLOAD DATA/flutter.npz
+PYTHONPATH=particlegan python -B training/wings/flutter.py DATA models/gait --split 0 \
+  --near 96 --critic 128 --patterns 40 --residual 0 --steps 3000
+```

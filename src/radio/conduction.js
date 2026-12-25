@@ -33,10 +33,11 @@ export class Conduction {
     const active = this.sound.step(t, music, muted);
     if (was || active) this.strip.needsUpdate = true;
   }
+  // A world that sets `stain` below 1 takes that much less color from the notes.
   bind(world, u) {
     u.voices.value = this.strip;
     u.soundboard.value = world.board;
-    u.sounding.value = this.sound.active && !(MIDWINTER_QA && window.testMute?.includes?.('pigment')) ? 1 : 0;
+    u.sounding.value = this.sound.active && !(MIDWINTER_QA && window.testMute?.includes?.('pigment')) ? (world.stain ?? 1) : 0;
   }
 }
 
@@ -85,7 +86,7 @@ vec3 conduct(vec3 c,vec3 hot) {
  }
  float brush=dot(vec3(lo.r,-mid.r,hi.r),ear.xyz*vec3(.74,1.,.62))+
              .43*(lo.g+mid.g-hi.g)+dot(vec2(path.w,ear.w)-.5,vec2(lo.b,hi.a));
- vec3 shift=spin*(.23*clamp(brush,-1.,1.)*mask);
+ vec3 shift=spin*(.23*sounding*clamp(brush,-1.,1.)*mask);
  vec3 room=mix(c,1.-c,step(vec3(0.),shift))/max(abs(shift),vec3(1e-5));
  return c+shift*clamp(min(min(room.x,room.y),room.z),0.,1.);
 }

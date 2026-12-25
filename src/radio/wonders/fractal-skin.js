@@ -283,14 +283,31 @@ export class Skins {
       skins: uniform(this.pictures.flatMap(([a, b]) => [a.texture, b.texture])),
       melt: uniform(new Float32Array(count)),
     };
+    // Both pictures of a skin, already melted into each other: the walls then need one look
+    // where they would need two, for every scale, side and skin.
+    this.mixed = this.walks.map(canvas);
+    this.uniforms.coats = uniform(this.mixed.map((m) => m.texture));
+    this.blend = shader(
+      { from_: uniform(null), to_: uniform(null), much: uniform(0) },
+      screenVertex,
+      /* glsl */ `
+      precision highp float;
+      uniform sampler2D from_,to_;
+      uniform float much;
+      void main(){
+        ivec2 p=ivec2(gl_FragCoord.xy);
+        gl_FragColor=mix(texelFetch(from_,p,0),texelFetch(to_,p,0),much);
+      }`,
+      { depthTest: false, depthWrite: false },
+    );
     this.camera = new T.Camera();
     this.quad = noCull(new T.PlaneGeometry(2, 2), this.last);
     // Every brush once, for the shaders to be ready before the first picture.
     this.stage = new T.Scene();
-    for (const m of [...this.passes.map((p) => p.material), this.last])
+    for (const m of [...this.passes.map((p) => p.material), this.last, this.blend])
       this.stage.add(noCull(this.quad.geometry, m));
     // What is being painted: how many pictures have been finished, and the next layer.
-    this.done = 0;
+    this.done = this.mixing = 0;
     this.step = 0;
     this.time = 0;
   }
@@ -362,8 +379,16 @@ export class Skins {
       uniforms.skins.value[2 * i + 1] = b.texture;
       // How long ago it was this one's turn.
       const since = (((this.time - 1 - i) % count) + count) % count;
-      uniforms.melt.value[i] = Math.min(1, (since + place - this.time) / count);
+      const much = (uniforms.melt.value[i] = Math.min(1, (since + place - this.time) / count)),
+        { from_, to_, much: share } = this.blend.uniforms;
+      // One of them in each frame: in that time they change by less than eye can see.
+      if (this.mixing >= count && this.mixing % count !== i) return;
+      from_.value = a.texture;
+      to_.value = b.texture;
+      share.value = much;
+      this.run(renderer, this.blend, this.mixed[i]);
     });
+    this.mixing++;
     renderer.setRenderTarget(saved);
   }
   dispose() {
@@ -373,7 +398,9 @@ export class Skins {
     }
     for (const set of this.pictures) for (const t of set) t.dispose();
     for (const t of this.kept) t.dispose();
+    for (const t of this.mixed) t.dispose();
     this.last.dispose();
+    this.blend.dispose();
     this.quad.geometry.dispose();
   }
 }

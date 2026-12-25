@@ -1,11 +1,11 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
 
 const { sin, cos, abs, PI, max, min } = Math;
-const hues = ['#ff3b30', '#ff9500', '#ffd60a', '#34d158', '#32ade6', '#3a5bff', '#a14bff'];
+const hues = ['#e0142c', '#d8601a', '#1f9a48', '#12a08c', '#1280c8', '#2a3cf0', '#8a22e0'];
 const every = 56;
 
 // The same evening on paper: a ray of light, a rainbow, and then the surface of
-// the sea, above which the jelly is a balloon.
+// the sea, above which the jelly is a lit vault under a spire, in a black sky.
 export function comb(s) {
   const { c, w, h, clock, t, m, a, b, punch, rect, spot, gradient, colors } = s;
   const now = clock % every;
@@ -55,6 +55,19 @@ export function comb(s) {
           c.fill();
         }
         c.globalAlpha = lit;
+        // Before the light parts there are rings round the animal.
+        for (const q of [0, 0.5]) {
+          const u = (((q - 0.12 * t) % 1) + 1) % 1;
+          for (const [k, ink] of [[0, '#b01424'], [1, '#10806a'], [2, '#2438c0']]) {
+            c.globalAlpha = lit * 0.3 * (1 - open) * smooth(1, 0.8, u) * smooth(0, 0.2, u);
+            c.beginPath();
+            c.arc(jelly.x, jelly.y, 200 + 700 * u + 9 * k, 0, TAU);
+            c.strokeStyle = ink;
+            c.lineWidth = 10;
+            c.stroke();
+          }
+        }
+        c.globalAlpha = lit;
         c.lineCap = 'butt';
         for (const [wide2, ink] of [
           [74, '#ffffff20'],
@@ -83,28 +96,46 @@ export function comb(s) {
         -y,
         2 * x,
         y + horizon,
-        gradient(0, -h, 0, horizon, '#0d1646', '#51327c', '#c0607c', '#ffa568'),
+        gradient(0, -h, 0, horizon, '#03040c', '#07061a', '#1a0d30', '#8a3018'),
       );
-      c.lineWidth = 13;
-      for (let k = 0; k < 7; k++) {
-        c.globalAlpha = 0.25 + 0.4 * m[Math.floor(k * 1.7)];
-        c.strokeStyle = hues[k];
+      for (let i = 0; i < 90; i++) {
+        c.globalAlpha = 0.2 + 0.7 * ((i * 0.755) % 1) ** 3;
+        rect((((i * 0.618) % 1) * 2 - 1) * w, -h + ((i * 0.381) % 1) * 0.9 * (horizon + h), 2, 2, '#cfdcff');
+      }
+      // The ray and its colors go on up here, faintly.
+      if (lit > 0) {
+        c.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 7; k++) {
+          const p = 0.5 + open * (0.42 - 0.13 * k);
+          c.globalAlpha = lit * (0.1 + 0.25 * m[Math.floor(k * 1.7)]);
+          c.fillStyle = hues[k];
+          c.beginPath();
+          c.moveTo(jelly.x, jelly.y);
+          c.lineTo(jelly.x + 2.6 * w * cos(p), jelly.y + 2.6 * w * sin(p));
+          c.lineTo(jelly.x + 2.6 * w * cos(p - 0.13), jelly.y + 2.6 * w * sin(p - 0.13));
+          c.fill();
+        }
+        c.globalAlpha = 0.3 * lit;
+        c.strokeStyle = '#e8ecff';
+        c.lineWidth = 22;
         c.beginPath();
-        c.arc(60, horizon + 60, 560 - 13 * k, PI, TAU);
+        c.moveTo(jelly.x - 760, jelly.y - 1060);
+        c.lineTo(jelly.x, jelly.y);
         c.stroke();
+        c.globalCompositeOperation = 'source-over';
       }
       c.globalAlpha = 1;
-      rect(-x, horizon, 2 * x, 2 * y, gradient(0, horizon, 0, h, '#b8655f', '#47286a', '#141440'));
+      rect(-x, horizon, 2 * x, 2 * y, gradient(0, horizon, 0, h, '#3a1614', '#0c0818', '#020208'));
       for (let i = 0; i < 40; i++)
         rect(
           w * a[i][0] * 1.2 + 20 * sin(t + i),
           horizon + 8 + (i / 40) ** 2 * 260,
           60 + 90 * abs(b[i][1]),
           2 + i / 14,
-          '#ffc79440',
+          '#c0502828',
         );
-      small.forEach((one, i) => balloon(s, { ...one, y: min(one.y, horizon - 90) }, m[i % 12], i));
-      balloon(s, { ...jelly, r: 165 }, m[0], 0);
+      small.forEach((one, i) => vault(s, { ...one, y: min(one.y, horizon - 90) }, m[i % 12], false));
+      vault(s, { ...jelly, r: 165 }, m[0], true);
     }, true);
     if (abs(line) < y) rect(-x, line - 3, 2 * x, 6, '#dffaff');
   }
@@ -194,53 +225,62 @@ function animal({ c, t, m, colors }, { x, y, r }, big) {
   c.restore();
 }
 
-function balloon({ c, t }, { x, y, r }, note, i) {
+function vault({ c }, { x, y, r }, note, great) {
   c.save();
   c.translate(x, y);
   c.scale(r / 100, r / 100);
-  const skin = () => {
-    c.beginPath();
-    c.moveTo(-16, 128);
-    c.bezierCurveTo(-60, 70, -104, 40, -104, -8);
-    c.bezierCurveTo(-104, -68, -56, -108, 0, -108);
-    c.bezierCurveTo(56, -108, 104, -68, 104, -8);
-    c.bezierCurveTo(104, 40, 60, 70, 16, 128);
-    c.closePath();
-  };
-  c.save();
-  skin();
-  c.clip();
-  c.fillStyle = '#f3dcb4';
-  c.fillRect(-110, -110, 220, 240);
-  for (let g = -2; g <= 2; g++)
-    for (let j = 0; j < 12; j++) {
-      const top = -108 + j * 20,
-        bulge = max(0.17, cos(clamp((top + 14) / 145, -1.35, 1.35)));
-      c.fillStyle = hues[(j + i) % 7] + 'd8';
-      const mid = 104 * bulge * sin(g * 0.62),
-        wide = 38 * bulge * cos(g * 0.62);
-      c.fillRect(mid - wide / 2, top, wide, 19);
+  // The dome with its spire, the walls, and the points under them.
+  c.beginPath();
+  c.moveTo(0, -260);
+  c.quadraticCurveTo(-6, -170, -22, -150);
+  c.bezierCurveTo(-70, -110, -90, -60, -92, -10);
+  c.lineTo(-96, 90);
+  for (let k = 0; k < 4; k++) {
+    c.lineTo(-96 + 48 * k + 6, 160);
+    c.lineTo(-96 + 48 * (k + 1), 95);
+  }
+  c.lineTo(92, -10);
+  c.bezierCurveTo(90, -60, 70, -110, 22, -150);
+  c.quadraticCurveTo(6, -170, 0, -260);
+  c.fillStyle = '#0b0a10';
+  c.fill();
+  c.strokeStyle = '#4a4654';
+  c.lineWidth = 2;
+  c.stroke();
+  const rows = [
+    [-118, 26, 3, 40],
+    [-82, 30, 5, 66],
+    [-42, 32, 6, 80],
+    [14, 68, 7, 84],
+  ];
+  c.globalAlpha = 0.45 + 0.5 * note;
+  for (const [top, high, count, half] of rows)
+    for (let i = 0; i < count; i++) {
+      const q = (i + 0.5) / count,
+        mid = half * sin((q - 0.5) * 2.7),
+        wide = (0.95 * half * cos((q - 0.5) * 2.7)) / count;
+      c.fillStyle = !great ? '#b8401c' : q < 0.45 ? '#3a48d0' : hues[clamp(Math.floor((1 - q) * 9), 0, 6)];
+      c.beginPath();
+      c.moveTo(mid - wide, top + high);
+      c.lineTo(mid - wide, top + 0.4 * high);
+      c.quadraticCurveTo(mid - wide, top + 0.15 * high, mid, top);
+      c.quadraticCurveTo(mid + wide, top + 0.15 * high, mid + wide, top + 0.4 * high);
+      c.lineTo(mid + wide, top + high);
+      c.fill();
     }
-  c.globalCompositeOperation = 'lighter';
-  const fire = c.createRadialGradient(0, 110, 4, 0, 60, 190);
-  fire.addColorStop(0, `rgba(255,190,90,${0.35 + 0.6 * note})`);
-  fire.addColorStop(1, 'rgba(255,120,40,0)');
-  c.fillStyle = fire;
-  c.fillRect(-110, -110, 220, 240);
-  c.restore();
-  c.strokeStyle = '#3a1d18';
-  c.lineWidth = 1.6;
-  for (const k of [-15, -5, 5, 15]) {
+  c.globalAlpha = 1;
+  c.fillStyle = '#17151d';
+  for (const k of [-118, -60, 60, 118]) {
     c.beginPath();
-    c.moveTo(k, 128);
-    c.lineTo(k, 164);
+    c.moveTo(k - 4, 40);
+    c.lineTo(k, -170);
+    c.lineTo(k + 4, 40);
+    c.fill();
+    c.strokeStyle = '#2c2934';
+    c.beginPath();
+    c.moveTo(k, -60);
+    c.quadraticCurveTo(k * 0.9, -150, 0, -200);
     c.stroke();
   }
-  c.fillStyle = '#8a4a20';
-  c.fillRect(-17, 162, 34, 24);
-  c.fillStyle = '#ffd27a';
-  c.beginPath();
-  c.ellipse(0, 140 - 6 * note, 4, 7 + 9 * note, 0, 0, TAU);
-  c.fill();
   c.restore();
 }

@@ -45,6 +45,8 @@ export function rings(models, seed) {
     bloom: 0.1,
     exposure: 0.94,
   });
+  // The bands have lights of their own: the notes turn their color only a little.
+  w.stain = 0.35;
   const { rng, design } = w;
   const front = w.palette(...pressings.map((p) => p[0]));
   const set = pressings.find((p) => p[0] === front);
@@ -91,7 +93,7 @@ export function rings(models, seed) {
       vec3 closest=cameraPosition+ray*near;
       float halo=length(closest)-${R.toFixed(2)};
       vec3 air=mix(side0[2],side1[2],mix(disc.x,1.-disc.x,disc.y/3.14159265));
-      if(near>0.)space+=air*exp(-max(0.,halo)*11.)*(.08+.24*sat(.4+dot(star,normalize(closest))));
+      if(near>0.)space+=air*exp(-max(0.,halo)*11.)*(.05+.18*sat(.4+dot(star,normalize(closest))));
       float glare=sat(dot(ray,star));
       space+=vec3(1.,.86,.66)*(.35*pow(glare,60.)+4.*smoothstep(.9992,.9996,glare));
       return space;
@@ -100,7 +102,7 @@ export function rings(models, seed) {
   planets(w, poses.length, code);
   moons(w, poses.length, code);
   record(w, poses.length, code);
-  const move = arms(w, poses, set[2][0]);
+  const move = arms(w, poses);
   curtains(w, code);
   const tip = w.point(0, 0, 0.1, 0, 0xffc27a, 1.6, 2.2);
   const glow = w.point(1, 0, 0.8, 0, set[2][0], 2.2, 4.5);
@@ -167,6 +169,9 @@ function print(w) {
   w.updates.push(() => {
     const { position } = w.camera;
     u.printAt.value.x = Math.atan2(position.z, position.x);
+    // It lies on the ice, and goes with it.
+    const { x: drawn, y: under } = u.cue.value;
+    u.printAt.value.y = under + (r - under) * (1 - u.grip.value * drawn);
     u.printAt.value.z = Math.min(em, (1.5 * r) / Math.max(1, words.box.x));
   });
   lettering(w, {

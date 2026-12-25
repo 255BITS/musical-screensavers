@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createCanvas } from '@napi-rs/canvas';
 import { Strokes } from '../src/radio/stroke.js';
 import { julia, lava } from '../src/radio/light-sketches.js';
-import { apply, bones, cols, compose, perch, pose, seats, shrink } from '../src/radio/seahorse.js';
+import { apply, bones, clearance, cols, compose, perch, pose, seats, shrink } from '../src/radio/seahorse.js';
 
 test('the tail of a seahorse is a spiral that shrinks by the same factor with every turn', () => {
   const out = new Float32Array(cols * 4);
@@ -20,6 +20,14 @@ test('the tail of a seahorse is a spiral that shrinks by the same factor with ev
     return Math.max(...bones.map((_, i) => out[4 * i + 1]));
   };
   assert.ok(high(0) < 0.75 * high(1), high(0) + ' ' + high(1));
+});
+
+test('only the few whose snouts would end on the giant below have to lean', () => {
+  const all = [];
+  for (let k = 1; k < 10; k++) for (let c = 0; c < 14; c++) all.push(clearance(k, c));
+  const leaning = all.filter((x) => x);
+  assert.ok(leaning.length > 0 && leaning.length < 14, leaning.join(' '));
+  assert.ok(all.every((x) => Math.abs(x) <= 0.26));
 });
 
 test('a little one sits on the outside of the coil, and places can be chained', () => {

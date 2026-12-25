@@ -349,11 +349,16 @@ def measures(make, index, x, unit, height, draws=24):
 # --- the network -------------------------------------------------------------
 
 
-def adversarial(args, x, group, speed, tr, cue, mu, sd, score_of, share=None, patterns=None):
+def adversarial(
+    args, x, group, speed, tr, cue, mu, sd, score_of, share=None, patterns=None, near=None, pool=None, motion=16
+):
     """Fit patterns on the training examples and let the critic teach the network
     to weigh them. `group` says which examples count as the same kind, `speed`
-    which of them are near each other, `score_of(make)` how good a step is
-    (smaller is better). Returns the best step's prior, network and patterns."""
+    which of them are near each other (or `near` says it outright, a row of
+    examples for each, and `pool` how many of them share a cue), `score_of(make)`
+    how good a step is (smaller is better), `motion` how many directions of change
+    the critic is shown: no more than the examples have. Returns the best step's prior,
+    network and patterns."""
     from dynamics import network
     from particlegan import (
         InputNoise,
@@ -377,18 +382,19 @@ def adversarial(args, x, group, speed, tr, cue, mu, sd, score_of, share=None, pa
     codes = torch.from_numpy(basis.project(x))
     scaled = torch.from_numpy(((cue - mu) / sd).astype(np.float32))
     c = cue.shape[1]
-    motion = torch.from_numpy(basis.motion())
+    motion = torch.from_numpy(basis.motion(motion))
     v = motion.shape[1]
 
     present = np.unique(group[tr])
     often = np.array([(share or {}).get(g, 1) for g in present], float)
     groups = {g: tr[group[tr] == g] for g in present}
     # who counts as having the same cue: the same kind at nearly the same speed
-    near = {}
-    for i in tr:
-        rows = groups[group[i]]
-        count = max(pack, min(48, len(rows) // 8))
-        near[i] = rows[np.argsort(np.abs(speed[rows] - speed[i]), kind="stable")[:count]]
+    if near is None:
+        near = {}
+        for i in tr:
+            rows = groups[group[i]]
+            count = max(pack, min(48, len(rows) // 8)) if pool is None else min(pool, len(rows))
+            near[i] = rows[np.argsort(np.abs(speed[rows] - speed[i]), kind="stable")[:count]]
 
     recipe = get_recipe(
         args.recipe, z_dim=z_dim, num_particles=particles, total_steps=args.steps, batch_size=batch, **override
@@ -459,7 +465,7 @@ def adversarial(args, x, group, speed, tr, cue, mu, sd, score_of, share=None, pa
             constraint_geometry_backward(total, gen, (score,))
             gen.step()
 
-    def maker(table):
+    def maker(table, net=net):
         def make(index, s):
             g = torch.Generator().manual_seed(7919 * s + 17)
             i, j = torch.randint(len(table), (2, len(index)), generator=g)
@@ -469,21 +475,35 @@ def adversarial(args, x, group, speed, tr, cue, mu, sd, score_of, share=None, pa
 
         return make
 
+    # Judged and kept as a running mean of the weights where one is asked for: a
+    # single step of an adversarial fit wanders round its middle.
+    keep = getattr(args, "average", 0.0)
+    live = [prior.z, *net.parameters()]
+    mean = [p.detach().clone() for p in live] if keep else None
+    middle = copy.deepcopy(net) if keep else net
     history, best, weights, selected = [], math.inf, None, 0
     every = max(100, args.steps // 40)
     for step in range(1, args.steps + 1):
         cues, y = batch_of()
         with serial_autograd():
             update(step - 1, cues, y)
+        if keep:
+            with torch.no_grad():
+                for p, q in zip(mean, live, strict=True):
+                    p.lerp_(q, 1 - min(keep, step / (step + 9)))
         if step % every and step != args.steps:
             continue
-        score = score_of(maker(prior.z.detach()), basis)
+        if keep:
+            with torch.no_grad():
+                for p, q in zip(middle.parameters(), mean[1:], strict=True):
+                    p.copy_(q)
+        score = score_of(maker(mean[0] if keep else prior.z.detach(), middle), basis)
         if not math.isfinite(score):
             raise ValueError("Non-finite validation score")
         history.append([step, round(score, 5)])
         if score < best and step >= args.steps // 5:
             best, selected = score, step
-            weights = [p.detach().clone() for p in (prior.z, *net.parameters())]
+            weights = [p.detach().clone() for p in (mean if keep else live)]
         if not step % (every * 5):
             print(step, round(score, 4), "best", round(best, 4), flush=True)
 

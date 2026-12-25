@@ -221,12 +221,6 @@ class Leap {
     out[2] = z;
     return out;
   }
-  // The greatest moment makes dragons of them while they are in the air.
-  dragon(s) {
-    if (!this.way[2]) return 0;
-    const a = this.age - 0.28 * s;
-    return this.power * smooth(0, 0.5, a) * (1 - smooth(1.6 * this.jumps, 1.6 * this.jumps + 0.9, a));
-  }
 }
 
 export class Tale {
@@ -729,7 +723,7 @@ export class Tale {
         walked = 0,
         gap = 0;
       const step_ = (long * reach) / (knots - 1);
-      const flat = 1 - 0.93 * sign;
+      const flat = 1 - sign;
       for (let n = 0; n < knots; n++) {
         const s = (reach * n) / (knots - 1);
         const goal = n * step_;
@@ -748,6 +742,8 @@ export class Tale {
           y = mix(p[1], q[1], k),
           z = mix(p[2], q[2], k);
         const g = f.grow * smooth(-0.25, 0.3, z - surface(y));
+        // Under way the whole back is under water; only the wake shows.
+        z -= 0.18 * (1 - g) * (1 - smooth(-0.4, 0.2, z - surface(y))) * (1 - ringed) * (1 - sign);
         const o = at + n * 8;
         // Swim: the wave grows on its way to the tail.
         const dx = p[0] - q[0],
@@ -765,12 +761,16 @@ export class Tale {
         let w = mix(girth(s) * Math.min(long, comma.length), coil(s), g);
         if (sign > 0) {
           const c = comma.list[n];
-          const cx = face * hand * c[0],
-            cy = face * c[1];
+          // Two bodies in one circle, and not one disc: they breathe, flex and
+          // keep a seam of black water between them.
+          const stir = 0.42 * (0.05 + 0.05 * f.beat) * (0.3 + 5 * s * s) * Math.sin(f.stroke - 4.6 * s),
+            drawn = 1 + 0.035 * Math.sin(0.9 * this.time + 0.8 * f.k - 2 * s);
+          const cx = face * hand * (c[0] * drawn - c[3] * stir),
+            cy = face * (c[1] * drawn + c[2] * stir);
           x = mix(x, cx * turn - cy * lean, sign);
           y = mix(y, cx * lean + cy * turn, sign);
-          z = mix(z, -0.12, sign);
-          w = mix(w, c[4], sign);
+          z = mix(z, -0.44, sign);
+          w = mix(w, mix(1.08 * girth(s) * comma.length, c[4], 0.26), sign);
         }
         if (ringed > 0) {
           const to = leap.place(f.k, s, Math.min(long, 5), hand);
@@ -778,12 +778,11 @@ export class Tale {
           [x, y] = round(this, f.k * knots + n, n, x, y, to, free);
           z = mix(z, to[2], free);
         } else this.swung[f.k * knots + n] = NaN;
-        const dragon = leap.dragon(s);
         now[o] = x;
         now[o + 1] = y;
         now[o + 2] = z;
-        now[o + 3] = mix(w, coil(s), dragon);
-        now[o + 7] = Math.max(g, dragon);
+        now[o + 3] = w;
+        now[o + 7] = g;
       }
       for (let n = 0; n < knots; n++) {
         const a = at + 8 * Math.max(0, n - 1),
@@ -830,7 +829,7 @@ export class Tale {
     now[o + misc.moon] = smooth(0.62, 0.93, this.hour);
     for (const f of this.fish) {
       now[o + misc.fish + f.k] = mix(f.size, comma.length, sign);
-      now[o + misc.grow + f.k] = Math.max(f.grow, leap.dragon(0.5));
+      now[o + misc.grow + f.k] = f.grow;
     }
     now[o + misc.ring] = this.ring;
     now[o + misc.glass] = smooth(0, 1, leap.coil);

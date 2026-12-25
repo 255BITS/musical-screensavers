@@ -47,8 +47,23 @@ const front = [
   [upper, 0.036],
 ];
 
+// The plates of the trunk are short. Towards the coil they grow to the length
+// that those of the tail have there, twelve to a turn.
+const plate = 0.052,
+  long = (coil * (1 - shrink ** (1 / 12)) * stretch);
+const count = (s) => {
+  let n = 0;
+  for (let i = 0; i < 64; i++) {
+    const at = ((i + 0.5) / 64) * s;
+    n += s / 64 / mix(plate, long, smooth(0.46, upper, at));
+  }
+  return n;
+};
+const plates = count(upper);
+
 // One entry per column: length of the step, how it bends in life and rolled up,
-// how thick the body is on either side, and the count of bony rings so far.
+// how thick the body is on either side, the count of bony rings so far, and the
+// length of the ring that it is in.
 export const bones = Array.from({ length: cols }, (_, i) => {
   if (i < trunk) {
     const ds = upper / trunk,
@@ -66,7 +81,8 @@ export const bones = Array.from({ length: cols }, (_, i) => {
       shut,
       back: profile(back, s),
       front: profile(front, s),
-      ring: s / 0.052,
+      ring: count(s),
+      plate: mix(plate, long, smooth(0.46, upper, s)),
       left: tail + upper - s,
     };
   }
@@ -82,7 +98,8 @@ export const bones = Array.from({ length: cols }, (_, i) => {
     shut: bend,
     back: 0.18 * r,
     front: 0.18 * r,
-    ring: upper / 0.052 + 12 * turns * k,
+    ring: plates + 12 * turns * k,
+    plate: (r / coil) * long,
     left: r * stretch,
   };
 });
@@ -93,7 +110,9 @@ export const hold = trunk + 21;
 export const seats = Array.from({ length: 34 }, (_, i) => {
   const at = trunk + 3 + (i * (cols - trunk)) / (2.75 * 13);
   const k = Math.round(at);
-  return { at: k, size: (0.84 * bones[k].back) / 0.18 };
+  // Between two turns of the coil there is less room to sway: from the second
+  // turn on they are a little shorter, and no head runs into the tail above it.
+  return { at: k, size: (mix(0.84, 0.69, smooth(8, 12, i)) * bones[k].back) / 0.18 };
 });
 
 // Points along the line for one animal. open: 0 rolled up, 1 standing. sway bends
@@ -170,4 +189,43 @@ export function perch(data, from, k) {
     ty: data[i + 1] + r * Math.cos(a),
     flip: -1,
   };
+}
+
+// How far to bend little one c of the animal on seat k, so that its snout does not
+// end on the outline of the giant that carries them all.
+const upright = new Float32Array(cols * 4),
+  bent = new Float32Array(cols * 4);
+const sways = [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2, 0.26, -0.26];
+export function clearance(k, c) {
+  pose(upright, 0, { open: 1 });
+  const place = compose(perch(upright, 0, k), perch(upright, 0, c)),
+    size = Math.hypot(place.mx, place.my);
+  let best = 0,
+    most = -1;
+  for (const sway of sways) {
+    pose(bent, 0, { open: 1, sway });
+    const a = bent[2] + Math.PI + 0.2,
+      [x, y] = apply(place, bent[0] + 0.33 * Math.cos(a), bent[1] + 0.33 * Math.sin(a));
+    let gap = 9;
+    // Between two joints as well, for a thorn is narrower than a joint is long.
+    for (let q = 60; q < cols - 60; q += 0.2) {
+      const i = Math.floor(q),
+        f = q - i,
+        between = (list, key) => mix(list[i][key], list[i + 1][key], f);
+      const ring = between(bones, 'ring'),
+        d = ring - Math.floor(ring) - 0.5,
+        thorn = (Math.floor(ring) + 1) % 3 ? 0.23 : 0.5;
+      const r = between(bones, 'back') * (1 + thorn * Math.exp(-70 * d * d)),
+        dx = x - mix(upright[4 * i], upright[4 * i + 4], f),
+        dy = y - mix(upright[4 * i + 1], upright[4 * i + 5], f);
+      gap = Math.min(gap, (Math.hypot(dx, dy) - r) / size);
+    }
+    const free = Math.min(0.3, gap > 0 ? gap : -0.9 * gap) - 0.12 * Math.abs(sway);
+    if (!sway && gap > 0.3) return 0;
+    if (free > most + 1e-4) {
+      most = free;
+      best = sway;
+    }
+  }
+  return best;
 }

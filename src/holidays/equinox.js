@@ -1,7 +1,8 @@
 import { gradual } from '../gradual.js';
 import { Parts } from '../craft.js';
 import { mix, random } from '../random.js';
-import { butterflies, mill } from './equinox-mill.js';
+import { butterflies } from './equinox-butterflies.js';
+import { mill } from './equinox-mill.js';
 import { copses, furrow, skies, tree, weather, weathered } from './equinox-land.js';
 import { year } from './equinox-year.js';
 import { lane } from './lane.js';
@@ -30,7 +31,7 @@ export const equinox = gradual(function* (models, seed, showTitle, edition) {
   w.titleHalo = 0.6;
   skies(w);
   yield;
-  const perches = yield* meadow(w, rng);
+  const field = yield* meadow(w, rng);
   copses(w, rng);
   yield;
   const b = new Parts(Object.assign(Object.create(w), { material: weathered(w) }), seed);
@@ -38,7 +39,7 @@ export const equinox = gradual(function* (models, seed, showTitle, edition) {
   yield;
   const sails = mill(w, b, rng);
   yield* b.baking();
-  butterflies(w, rng, perches);
+  yield* butterflies(w, rng, time, field, calm);
   weather(w);
   furrow(w, sails.at);
 

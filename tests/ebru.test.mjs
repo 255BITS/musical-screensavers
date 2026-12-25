@@ -80,3 +80,27 @@ test('an animal at rest is as it was printed, and every bone of its gait stays f
     }
   }
 });
+
+test('an awl goes everywhere at the speed of a hand, and every stroke begins under one', () => {
+  for (const cut of [0, 1]) {
+    const m = new Marbler({ ...plan, cut }, samples, random(709), 709);
+    let was = null,
+      strokes = 0;
+    for (let i = 0; i < 30 * 40; i++) {
+      if (m.stage === 'wait') m.land(m.set);
+      step(m, i);
+      const now = m.awls.both.map((awl) => [...awl.at]);
+      if (was)
+        now.forEach((at, k) => {
+          const speed = 30 * Math.hypot(...at.map((v, j) => v - was[k][j]));
+          assert.ok(speed < 9, `awl ${k} at ${speed.toFixed(1)} in step ${i}`);
+        });
+      was = now;
+      const { last } = m;
+      if (m.stage !== 'draw' || last.kind !== 'needle' || last.t >= 1) continue;
+      strokes++;
+      assert.ok(m.awls.both.some((awl) => awl.op === last), `nobody draws in step ${i}`);
+    }
+    assert.ok(strokes > 60);
+  }
+});

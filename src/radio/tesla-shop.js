@@ -2,8 +2,8 @@ import * as T from 'three';
 import { batch } from './stage.js';
 import { TAU } from '../random.js';
 
-// The workshop round the coils: a shelf, a bench under a line shaft, and tubes
-// of thin gas that light up by themselves. One mesh, lit by the wire alone.
+// The workshop round the coils: a shelf, a bench under a line shaft, and jars
+// of what he keeps, lit from below by the current in the air. One mesh, lit by the wire alone.
 const floor = -2.9;
 const oak = [0.34, 0.2, 0.12],
   dark = [0.2, 0.115, 0.075],
@@ -12,16 +12,16 @@ const oak = [0.34, 0.2, 0.12],
   steel = [0.62, 0.64, 0.7],
   iron = [0.2, 0.21, 0.25];
 const books = [
-  [0.42, 0.1, 0.09],
-  [0.1, 0.24, 0.3],
-  [0.38, 0.27, 0.09],
-  [0.13, 0.27, 0.15],
-  [0.3, 0.13, 0.26],
+  [0.2, 0.05, 0.045],
+  [0.07, 0.085, 0.085],
+  [0.19, 0.12, 0.055],
+  [0.075, 0.09, 0.06],
+  [0.12, 0.06, 0.075],
 ];
-// Kinds of stuff: 0 wood, 1 metal, 2 a tube of gas, 3 glass, 4 cloth and leather.
+// Kinds of stuff: 0 wood, 1 metal, 2 a lit jar, 3 glass, 4 cloth and leather.
 const wood = 0,
   metal = 1,
-  gas = 2,
+  vat = 2,
   glass = 3,
   cloth = 4;
 
@@ -55,7 +55,8 @@ class Heap {
       this.position.push(point.x, point.y, point.z);
       point.fromBufferAttribute(n, i).applyMatrix3(this.turn).normalize();
       this.normal.push(point.x, point.y, point.z);
-      this.tint.push(...tint);
+      // A jar has to know how high up in it a place is.
+      this.tint.push(...(kind === vat ? [p.getY(i), 0, 0] : tint));
       this.stuff.push(kind, extra);
       this.axle.push(...this.wheel);
     }
@@ -122,20 +123,16 @@ class Heap {
   }
 }
 
-const tube = [
+// The outline of a specimen jar, 0.86 high to the shoulder.
+const cell = [
   [0.001, 0],
-  [0.05, 0.02],
-  [0.07, 0.1],
-  [0.055, 0.2],
-  [0.055, 0.42],
-  [0.14, 0.52],
-  [0.16, 0.62],
-  [0.14, 0.72],
-  [0.055, 0.82],
-  [0.055, 1.02],
-  [0.07, 1.12],
-  [0.05, 1.2],
-  [0.001, 1.22],
+  [0.165, 0],
+  [0.18, 0.03],
+  [0.18, 0.4],
+  [0.18, 0.78],
+  [0.165, 0.83],
+  [0.13, 0.86],
+  [0.13, 0.9],
 ];
 const jar = [
   [0.001, 0],
@@ -190,7 +187,8 @@ function* furnish(rng) {
         x += 0.56;
       } else if (pick < 0.88) {
         h.rod(dark, wood, [x + 0.2, y + 0.09, back + 0.16], 0.16, 0.08);
-        h.lathe([1, 1, 1], gas, [x + 0.2, y + 0.12, back + 0.16], tube, undefined, 1 + (band++ % 12));
+        h.lathe([1, 1, 1], vat, [x + 0.2, y + 0.12, back + 0.16], cell, undefined, 1 + (band++ % 12));
+        h.rod(iron, metal, [x + 0.2, y + 1.05, back + 0.16], 0.145, 0.09);
         x += 0.5;
       } else {
         // A reel of copper wire.
@@ -212,7 +210,8 @@ function* furnish(rng) {
   for (let i = 0; i < 7; i++) {
     const x = -1.62 + 0.54 * i;
     h.rod(dark, wood, [x, -1.42, back + 0.2], 0.15, 0.1);
-    h.lathe([1, 1, 1], gas, [x, -1.38, back + 0.2], tube, undefined, 1 + ((i * 5) % 12));
+    h.lathe([1, 1, 1], vat, [x, -1.38, back + 0.2], cell, undefined, 1 + ((i * 5) % 12));
+    h.rod(iron, metal, [x, -0.45, back + 0.2], 0.145, 0.09);
   }
   yield;
   // The bench on the right, with a vise, a horn and an egg that stands on end.
@@ -357,14 +356,25 @@ export function* workshop(w, hall, lamps, rng) {
     }
     float rim=pow(1.-sat(dot(n,v)),2.);
     if(kind==2){
-      // Thin gas in glass. Each tube answers one note, and its light lies in layers.
+      // Something is kept in each jar, in cloudy spirit over a lamp. The lamp
+      // answers one note, slowly, and the thing hangs dark against it.
       int tone=int(st.y+.5)-1;
-      float k=float(tone);
-      vec3 own=mix(ember,mix(dye[1],vec3(.45,1.,.55),step(.5,fract(k*.37))),step(.5,fract(k*.618)));
-      float on=sq(beat(tone))*1.6+.12;
-      float layer=.62+.38*sin(at.y*52.-2.5*clock);
-      c=c*.25+own*on*stage_.z*(.35+1.1*(1.-rim))*layer;
-      c+=vec3(.7)*rim*lit(at,n);
+      float k=float(tone),high_=paint.x;
+      vec3 own=mix(ember*vec3(.8,.5,.3),mix(dye[0]*.7+dye[1]*.25,vec3(.24,.5,.12),step(.5,fract(k*.37))),step(.5,fract(k*.618)));
+      float on=.12+.34*beat(tone);
+      vec2 q=vec2(dot(n,normalize(cross(vec3(0.,1.,0.),v)))*.18,high_-.42-.02*sin(.5*clock+k*2.));
+      // Curled up: a heavy head, a bent back that runs out in a tail.
+      q.x*=mod(k,2.)*2.-1.;
+      vec2 e=q*vec2(1.,.72);
+      float bend=atan(e.y,e.x),curl=abs(length(e)-.082)-.034*smoothstep(-2.9,1.4,bend);
+      float thing=min(curl,length(q-vec2(.035,.125))-.072);
+      thing=min(thing,length((q-vec2(-.01,.0))*vec2(1.,3.))-.055);
+      float cloud=.7+.5*noise(vec2(q.x*14.+k*3.,high_*9.-.12*clock));
+      float fill=smoothstep(.76,.745,high_);
+      vec3 spirit=own*on*stage_.z*(.1+1.3*exp(-4.2*high_))*cloud*(1.-.55*rim);
+      spirit*=mix(.07,1.,smoothstep(-.004,.022,thing));
+      c=c*.05+spirit*fill+own*.25*on*stage_.z*bell((high_-.75)*70.);
+      c+=.55*rim*rim*lit(at,n);
     }
     if(kind==3)c+=base*lit(at,n)*rim*1.6;
     gl_FragColor=vec4(c,1.);

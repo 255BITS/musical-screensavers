@@ -1,10 +1,12 @@
 import * as T from 'three';
-import { noCull, shader, uniform } from '../world.js';
+import { color, noCull, shader, uniform } from '../world.js';
 import { TAU, clamp, mix, smooth } from '../random.js';
 import { stageGLSL } from './stage.js';
 import { pond } from './ebru.js';
-import { Skeleton, leap, rigs, skinGLSL } from './ebru-puppets.js';
+import { sets } from './ebru-inks.js';
+import { Skeleton, layeredGLSL, leap, rigs } from './ebru-puppets.js';
 import { pitch, rise, strides } from './ebru-stride.js';
+import { finger, throws, tips } from './ebru-splash.js';
 
 const { sin, cos, abs, min, max, PI } = Math;
 
@@ -35,31 +37,45 @@ vec3 hung(vec2 p,float x){
 vec3 dried(vec3 ink,vec2 p){
   return mix(ink,ink*vec3(1.,.94,.82)*1.12,.35)*(1.02+.1*p.y);
 }
-vec3 bare(vec2 p){
-  return vec3(.86,.79,.66)*(.9+.16*fbm(p*vec2(70.,60.)))*(1.02+.1*p.y);
+// Where an animal has torn itself out: old paper, singed along the edge, that has
+// kept a stain of it. deep: how far inside the outline.
+vec3 bare(vec2 p,vec3 ink,float deep){
+  float spots=fbm(p*vec2(7.,6.)+3.);
+  vec3 c=vec3(.36,.285,.19)*(.62+.34*fbm(p*vec2(70.,60.))+.45*spots);
+  c*=mix(vec3(1.),ink/(.2+dot(ink,vec3(.33))),.3);
+  return c*mix(vec3(.13,.07,.045),vec3(1.),smoothstep(.5,.96,deep+.16*(spots-.5)))*(1.02+.1*p.y);
 }
 `;
+
+// Free of the paper an animal is as thick as this, half of it to each side: it is
+// drawn in slices, each as wide as the body is that far from its middle.
+const thick = 0.085,
+  slices = 21;
 
 const vertex = (shadow) => /* glsl */ `
 ${stageGLSL}
 ${lineGLSL}
-${skinGLSL}
+${layeredGLSL}
 uniform mat4 body;
 uniform vec4 stand; // seat on the line, how free, which way it looks, wings
+${shadow ? 'const float shell=0.;' : 'attribute float shell;varying float deep,front;'}
 varying vec3 at;
 varying vec2 st;
 varying float bent;
 void main(){
   vec2 p=position.xy*half_;
   st=.5+.5*p/vec2(${f(pond.x * spare)},${f(pond.y * spare)});
-  vec2 c=skin(vec2(stand.z*p.x,p.y));
+  vec3 whole=layered(vec2(stand.z*p.x,p.y));
+  vec2 c=whole.xy;
   bent=0.;
-  float out_=0.;
+  // A near leg passes before the body, a far one behind it.
+  float out_=.022*(1.+whole.z)+${f(thick)}*shell*stand.y;
+  ${shadow ? '' : 'deep=shell;front=whole.z;'}
   if(stand.w!=0.){
     // A butterfly folds at its body.
     float x=c.x;
     c.x=x*cos(stand.w);
-    out_=abs(x)*sin(stand.w);
+    out_+=abs(x)*sin(stand.w);
     bent=sign(x)*sin(stand.w);
   }
   vec3 paper=hung(vec2(stand.z*c.x,c.y),stand.x);
@@ -85,38 +101,92 @@ class Animal {
     const u = (this.uniforms = {
       ...w.uniforms,
       print: uniform(null),
+      soft: uniform(null),
       bones: uniform(this.skeleton.rest),
       moves: uniform(this.skeleton.move),
+      layer: uniform(this.skeleton.layer),
       body: uniform(this.body),
       stand: uniform(new T.Vector4(seat(slot), 0, 1, 0)),
+      vein: uniform(new T.Vector4()),
     });
-    const plane = new T.PlaneGeometry(2, 2, 112, 64);
+    const plane = new T.PlaneGeometry(2, 2, 144, 82);
+    const body = (this.slices = new T.InstancedBufferGeometry());
+    body.index = plane.index;
+    for (const name of ['position', 'uv']) body.setAttribute(name, plane.attributes[name]);
+    // The middle one first: it is all there is of an animal on paper.
+    const at = Float32Array.from({ length: slices }, (_, i) => (((i + 1) >> 1) * (i & 1 ? 2 : -2)) / slices);
+    body.setAttribute('shell', new T.InstancedBufferAttribute(at, 1));
+    body.instanceCount = 1;
     this.mesh = noCull(
-      plane,
+      body,
       shader(
         u,
         vertex(false),
         /* glsl */ `
         ${stageGLSL}
         ${lineGLSL}
-        uniform sampler2D print;
-        uniform vec4 stand;
+        uniform sampler2D print,soft;
+        uniform vec4 stand,vein;
         varying vec3 at;
         varying vec2 st;
-        varying float bent;
+        varying float bent,deep,front;
         void main(){
           vec4 k=texture2D(print,st);
           float a=smoothstep(.3,.62,k.a);
           // Under water it is only ink.
           a*=mix(1.,smoothstep(-.01,.03,at.z),stand.y);
           if(a<.02)discard;
+          // How far this place is from the outline, from two soft pictures of it.
+          float in_=sat(1.9*texture2D(soft,st,3.6).a-.75)*mix(.55,1.,sat(2.*texture2D(soft,st,5.4).a-.5));
+          float round_=sqrt(in_*(2.-in_));
+          if(deep!=0.&&(abs(deep)>round_||k.a<.5))discard;
           vec2 p=(st*2.-1.)*${f(spare / 0.985)}*half_;
           vec3 c=dried(k.rgb*k.rgb,p);
+          // The wyvern's tail is so thin that it is all outline, mixed with the ground
+          // it lay on. Free, that turned grey: there it has the ink of its middle.
+          float tail=0.;
+          if(vein.w>0.&&stand.y>0.){
+            float x=stand.z*p.x;
+            tail=stand.y*smoothstep(-.6,-.9,x)*smoothstep(0.,.1,.5*smoothstep(-1.1,-1.3,x)-.1-p.y);
+            float own=smoothstep(.75,.98,k.a)*smoothstep(.03,.16,max(c.r,max(c.g,c.b)));
+            c=mix(c,vein.rgb,tail*(1.-own));
+          }
           c*=1.-.32*abs(bent)*(.6-.4*sign(bent));
-          // Fresh ink: the window slides over it as it bends.
-          float sheen=bell((p.y*1.6+.5*p.x+.5*sin(2.3*clock+3.*at.x)-.45)*2.6);
-          c+=vec3(1.,.93,.8)*(.07*sheen*stand.y);
-          c*=1.+.12*stand.y;
+          // Free, it is a wet hide with a round edge, and the room lights it:
+          // candles from both sides below, the moon from above.
+          vec3 px=dFdx(at),py=dFdy(at);
+          vec2 sx=dFdx(st),sy=dFdy(st);
+          float det=sx.x*sy.y-sx.y*sy.x;
+          vec3 T=(px*sy.y-py*sx.y)*sign(det),B=(py*sx.x-px*sy.x)*sign(det);
+          if(stand.y>.01&&dot(T,T)>1e-16&&dot(B,B)>1e-16){
+            T=normalize(T);B=normalize(B);
+            vec3 v=normalize(cameraPosition-at),n=cross(T,B);
+            n*=dot(n,v)<0.?-1.:1.;
+            vec2 near=vec2(.0065,.0115),wide=vec2(.015,.027);
+            vec2 slope=vec2(
+              texture2D(soft,st+vec2(near.x,0.),2.).a-texture2D(soft,st-vec2(near.x,0.),2.).a
+              +texture2D(soft,st+vec2(wide.x,0.),3.5).a-texture2D(soft,st-vec2(wide.x,0.),3.5).a,
+              texture2D(soft,st+vec2(0.,near.y),2.).a-texture2D(soft,st-vec2(0.,near.y),2.).a
+              +texture2D(soft,st+vec2(0.,wide.y),3.5).a-texture2D(soft,st-vec2(0.,wide.y),3.5).a);
+            vec2 whole=vec2(
+              texture2D(soft,st+vec2(.03,0.),5.).a-texture2D(soft,st-vec2(.03,0.),5.).a,
+              texture2D(soft,st+vec2(0.,.053),5.).a-texture2D(soft,st-vec2(0.,.053),5.).a);
+            slope=.75*slope+1.1*whole;
+            n=normalize(n-slope.x*T-slope.y*B);
+            vec3 a=vec3(-2.6,1.3,.7)-at,b=vec3(2.7,1.3,.7)-at;
+            float la=1./(1.+.16*dot(a,a)),lb=1./(1.+.16*dot(b,b));
+            a=normalize(a);b=normalize(b);
+            vec3 moon=normalize(vec3(-.35,-.45,.85));
+            vec3 light=vec3(.17,.18,.25)+vec3(.5,.62,.9)*max(0.,dot(n,moon))
+              +vec3(1.75,1.05,.62)*(la*max(0.,.15+.85*dot(n,a))+lb*max(0.,.15+.85*dot(n,b)));
+            // Its outline turns away, and what is behind the body is in its shade.
+            light*=mix(.5,1.,round_)*mix(1.,.58,sat(-front));
+            vec3 shine=vec3(.55,.7,1.)*pow(max(0.,dot(n,normalize(moon+v))),30.)*.32
+              +vec3(1.,.6,.28)*.3*(la*pow(max(0.,dot(n,normalize(a+v))),24.)+lb*pow(max(0.,dot(n,normalize(b+v))),24.));
+            // What gleams on the tail has its colour, or there is nothing else to see.
+            shine*=mix(vec3(1.),c/(.05+max(c.r,max(c.g,c.b))),tail);
+            c=mix(c,c*light+shine,stand.y);
+          }
           gl_FragColor=vec4(c,a);
         }
       `,
@@ -156,6 +226,8 @@ class Animal {
     Object.assign(this, { name, hand, set, rig: rigs[name] });
     this.skeleton.take(name);
     this.uniforms.stand.value.z = hand;
+    const { r, g, b } = color(sets[set][2]).lerp(color(sets[set][4]), 0.5);
+    this.uniforms.vein.value.set(r, g, b, name === 'swan' ? 1 : 0);
   }
   enter(state) {
     this.state = state;
@@ -184,16 +256,18 @@ export class Troupe {
     this.w = w;
     this.marbler = marbler;
     this.trots = strides(w.gaits);
+    // Before the animals: they hang from the same line as the paper.
+    this.load = w.uniforms.load = uniform(new T.Vector4());
     this.line = [0, 1, 2].map((slot) => new Animal(w, slot));
     this.line.forEach((a, i) => a.take(marbler.past[i]));
     this.great = new Animal(w, 1);
     this.great.take({ name: 'horse', hand: 1, set: 4 });
     this.great.enter('none');
     this.queue = [{ who: this.line[marbler.start], at: 0.7 }];
-    this.load = w.uniforms.load = uniform(new T.Vector4());
     this.time = 0;
     this.beat = 0;
     this.drops = [];
+    this.crown = null;
     this.wish = false;
     this.last = null;
     this.printed = 0;
@@ -314,6 +388,7 @@ export class Troupe {
     a.walks = 0;
     a.mesh.visible = a.shade.visible = a.state !== 'none' && a.state !== 'gone';
     if (!a.mesh.visible) return;
+    a.slices.instanceCount = a.state === 'hung' ? 1 : slices;
     const t = a.since,
       s = line.scale,
       foot = rig.foot * s,
@@ -507,19 +582,41 @@ export class Troupe {
     stand.value.w = rig.flap ? rig.flap(a.phase, a.much) : 0;
   }
   splash(a, [x, y]) {
-    const { rng } = this.w;
-    for (let i = 0; i < 26; i++) {
-      const q = TAU * rng(),
-        v = 0.5 + 1.1 * rng();
+    const { rng } = this.w,
+      seed = TAU * rng();
+    this.crown = { x, y, big: 1, seed, set: a.set, at: this.time };
+    for (const [q, k] of tips(seed)) {
+      const { out, up } = throws(k);
       this.drops.push({
         age: 0,
         set: a.set,
-        tint: i % 5,
-        size: 0.014 + 0.026 * rng() ** 2,
-        p: [x + 0.12 * cos(q), y + 0.12 * sin(q), 0.02],
-        v: [v * cos(q), 0.8 * v * sin(q), 1.3 + 1.5 * rng()],
+        tint: 1 + (this.drops.length % 4),
+        size: 0.006 + 0.008 * k,
+        round: true,
+        p: [x + 0.1 * cos(q), y + 0.1 * sin(q), 0.012],
+        v: [out * cos(q), out * sin(q), up],
       });
     }
-    this.drops = this.drops.slice(-60);
+    // The drops go where the fingers of the crown go, a little before them.
+    for (let i = 0, tries = 0; i < 46 && tries < 400; tries++) {
+      const q = TAU * rng(),
+        k = finger(q, seed);
+      if (k < 0.75 * rng()) continue;
+      const { out, up } = throws(k),
+        more = 1.02 + 0.32 * rng(),
+        side = 0.16 * (rng() - 0.5),
+        c = cos(q),
+        s = sin(q);
+      this.drops.push({
+        age: 0,
+        set: a.set,
+        tint: 1 + (i % 4),
+        size: 0.0035 + 0.0085 * rng() ** 3,
+        p: [x + 0.1 * c, y + 0.1 * s, 0.02],
+        v: [more * out * c - side * s, more * out * s + side * c, more * up],
+      });
+      i++;
+    }
+    this.drops = this.drops.slice(-90);
   }
 }

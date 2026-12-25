@@ -1,5 +1,5 @@
 import { clamp, mix, smooth } from '../../../random.js';
-import { COLS, ROWS, paint, titles } from '../domino-pictures.js';
+import { COLS, FINE, ROWS, paint, sealOf, titles } from '../domino-pictures.js';
 
 const { sin, cos, abs, floor, round, PI } = Math;
 // Pixels per domino on the boards, how much the table and an upright domino
@@ -18,14 +18,16 @@ const board = () =>
 function standing() {
   const canvas = board(),
     c = canvas.getContext('2d');
-  c.fillStyle = '#1c1210';
+  const seal = sealOf(0.3);
+  c.fillStyle = '#0b0708';
   c.fillRect(0, 0, canvas.width, canvas.height);
   for (let y = 0; y < ROWS; y++)
     for (let x = 0; x < COLS; x++) {
       const [px, py] = [x * fine, y * fine * deep];
-      c.fillStyle = '#7d6a5c';
+      c.fillStyle = '#1d1412';
       c.fillRect(px + 0.7, py + 3.6, fine - 1.4, 5);
-      c.fillStyle = (x * 7 + y * 3) % 5 ? '#f3e9d6' : '#e9dcc5';
+      const leaf = 0.22 + (0.7 * seal[4 * (y * COLS + x)]) / 255 + 0.04 * ((x * 7 + y * 3) % 3);
+      c.fillStyle = `rgb(${round(214 * leaf)},${round(150 * leaf)},${round(66 * leaf)})`;
       c.fillRect(px + 0.7, py, fine - 1.4, 3.8);
     }
   return canvas;
@@ -34,17 +36,18 @@ function standing() {
 function fallen(cells) {
   const canvas = board(),
     c = canvas.getContext('2d');
-  c.fillStyle = '#120c12';
-  c.fillRect(0, 0, canvas.width, canvas.height);
-  for (let y = 0; y < ROWS; y++)
-    for (let x = 0; x < COLS; x++) {
-      const k = 4 * (y * COLS + x);
-      const [px, py] = [x * fine, y * fine * deep];
-      c.fillStyle = `rgb(${cells[k]},${cells[k + 1]},${cells[k + 2]})`;
-      c.fillRect(px + 0.6, py + 0.5, fine - 1.2, fine * deep - 1);
-      c.fillStyle = '#ffffff38';
-      c.fillRect(px + 0.6, py + 0.5, fine - 1.2, 1.4);
-    }
+  const [wide, high] = [COLS * FINE, ROWS * FINE];
+  const sheet = Object.assign(document.createElement('canvas'), { width: wide, height: high }),
+    s = sheet.getContext('2d');
+  const image = s.createImageData(wide, high);
+  image.data.set(cells.art);
+  s.putImageData(image, 0, 0);
+  c.drawImage(sheet, 0, 0, canvas.width, canvas.height);
+  // The seams between the stones.
+  c.fillStyle = '#05030680';
+  for (let x = 0; x <= COLS; x++) c.fillRect(x * fine - 0.6, 0, 1.2, canvas.height);
+  c.fillStyle = '#05030690';
+  for (let y = 0; y <= ROWS; y++) c.fillRect(0, y * fine * deep - 0.6, canvas.width, 1.2);
   return canvas;
 }
 
@@ -65,17 +68,17 @@ export function domino({ c, cache, t, a, b, d, m, v, w, h, colors, rect, spot, g
   // Paint the next picture while nothing moves.
   if (at > 0.42) show(turn + 1);
 
-  rect(-w - 260, -h - 220, 2 * w + 520, 2 * h + 440, gradient(-w, -h, w, h, '#6b2c1a', '#4a1b14', '#1d0b10'));
+  rect(-w - 260, -h - 220, 2 * w + 520, 2 * h + 440, gradient(-w, -h, w, h, '#3a130d', '#260c0b', '#0d0508'));
   for (let i = 0; i < 46; i++) {
     const y = mix(-h - 190, h + 190, (i + 0.5) / 46);
-    c.strokeStyle = i % 3 ? '#2a0d0c50' : '#c0633438';
+    c.strokeStyle = i % 3 ? '#14060650' : '#8a3a1c2c';
     c.lineWidth = 3 + 5 * abs(b[i][0]);
     c.beginPath();
     for (let k = 0; k <= 24; k++)
       c.lineTo(mix(-w - 260, w + 260, k / 24), y + 15 * sin(k * 0.4 + 2.4 * a[i][1] + i * 0.31));
     c.stroke();
   }
-  spot(-0.5 * w, -0.8 * h, 1.1 * w, '#ffb86a48');
+  spot(-0.5 * w, -0.8 * h, 1.1 * w, '#ff9a4a30');
 
   const size = Math.min((1.8 * w) / COLS, (1.52 * h) / (ROWS * deep));
   const [wide, high] = [COLS * size, ROWS * deep * size];
@@ -83,7 +86,7 @@ export function domino({ c, cache, t, a, b, d, m, v, w, h, colors, rect, spot, g
   c.fillStyle = '#0a030860';
   c.fillRect(left + 10, top + 12, wide, high);
   const brass = 1.3 * size;
-  c.strokeStyle = '#dcae5c';
+  c.strokeStyle = '#9a6a2a';
   c.lineWidth = 3;
   c.strokeRect(left - brass, top - brass, wide + 2 * brass, high + 2 * brass);
 
@@ -130,9 +133,9 @@ export function domino({ c, cache, t, a, b, d, m, v, w, h, colors, rect, spot, g
         Math.min(foot, foot + tip),
         0.9 * size,
         Math.max(0.24 * size, abs(tip)),
-        tip < 0 ? '#8d7b6a' : `rgb(${part(0)},${part(1)},${part(2)})`,
+        tip < 0 ? '#2a1d18' : `rgb(${part(0)},${part(1)},${part(2)})`,
       );
-      rect(px + 0.05 * size, foot + tip - 0.16 * size, 0.9 * size, 0.3 * size, '#f3e9d6');
+      rect(px + 0.05 * size, foot + tip - 0.16 * size, 0.9 * size, 0.3 * size, '#8a6430');
     }
   }
 
@@ -152,7 +155,7 @@ export function domino({ c, cache, t, a, b, d, m, v, w, h, colors, rect, spot, g
     const [p, q] = [-sin(lean) * step * 2.3, -cos(lean) * step * 2.3];
     const thick = 0.42 * step;
     const [ex, ey] = [thick * cos(lean), -thick * sin(lean)];
-    const color = colors[floor(u * 8.99) % 3];
+    const color = i % 9 === 4 ? '#a8742e' : i % 2 ? '#b39c74' : '#2a1f22';
     c.fillStyle = '#0a030858';
     c.beginPath();
     c.ellipse(x + 0.4 * p + 6, y + 3, 0.7 * step + 0.5 * abs(p), 5, 0, 0, 2 * PI);
@@ -173,7 +176,7 @@ export function domino({ c, cache, t, a, b, d, m, v, w, h, colors, rect, spot, g
     ];
     quad('#2b1518', four[0], four[1], shift(four[1]), shift(four[0]));
     quad(color, ...four.map(shift));
-    quad('#fff2dc', four[1], four[2], shift(four[2]), shift(four[1]));
+    quad(i % 2 ? '#d8c49a' : '#5a4636', four[1], four[2], shift(four[2]), shift(four[1]));
     quad('#00000040', four[2], four[3], shift(four[3]), shift(four[2]));
   }
 }

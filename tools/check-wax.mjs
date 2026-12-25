@@ -1,6 +1,6 @@
 // Exercise the choreography of the lamp. Drive its wax with deliberately
 // sustained, loud inputs through every act, and check that none of it touches
-// the glass, jumps or loses its shape.
+// the glass unless it means to, jumps or loses its shape.
 import assert from 'node:assert/strict';
 import { models } from '../tests/load.mjs';
 import { pieces as fields } from '../src/radio/catalog.js';
@@ -38,7 +38,7 @@ export function rehearse(seed, seconds = 100) {
       for (const n of [stride * k, stride * k + 4]) {
         if (now[n + 3] < 0 || last[n + 3] < 0) continue;
         const y = Math.max(-1.7, Math.min(1.8, now[n + 1]));
-        stats.closest = Math.min(stats.closest, glassRadius(y) - now[n + 3] - Math.hypot(now[n], now[n + 2]));
+        if (!wax.pressed[k]) stats.closest = Math.min(stats.closest, glassRadius(y) - now[n + 3] - Math.hypot(now[n], now[n + 2]));
         // A drop that starts again at the bottom does so inside the pool.
         if (i > 2 && Math.abs(now[n + 1]) < 1.4 && Math.abs(last[n + 1]) < 1.4) {
           const far = Math.hypot(...[0, 1, 2].map((m) => now[n + m] - last[n + m]));
@@ -54,6 +54,6 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
     const stats = rehearse(Math.imul(i, 1413959) >>> 0);
     console.log(stats);
     assert.equal(stats.acts.size, 4);
-    assert.ok(stats.closest > 0.05 && stats.jump < 0.4);
+    assert.ok(stats.closest > 0.05 && stats.jump < 0.26);
   }
 }

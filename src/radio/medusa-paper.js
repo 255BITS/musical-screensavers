@@ -59,47 +59,57 @@ const pictures = [
       lane = (i % 5) - 2;
     const [x, y] = wyrm(0.05 + row, t),
       wide = 27 * (1 - row) ** 0.8;
-    return [x + 5 * lane, y + lane * wide, 7 + 0.6 * wide, abs(lane) > 1 ? 3 : 5];
+    return [x + 5 * lane, y + lane * wide, 7 + 0.6 * wide, abs(lane) > 1 ? 1 : 5];
   },
 ];
 // The line of the dragon, from its neck to its tail.
 const wyrm = (k, t) => [-330 + 760 * k, 95 * sin(5.2 * k - 1.6 * t) * (0.5 + 0.5 * k) - 60];
 
-function head({ c, t, oval, spot }, there) {
+// A skull of dark glass with fire in its cracks: swept spines, needles, an
+// ember in an empty socket.
+function head({ c, t, spot }, there) {
   const [x, y] = wyrm(0.03, t);
   c.save();
   c.globalAlpha = there;
   c.translate(x, y);
-  c.lineWidth = 9;
   c.lineCap = 'round';
-  c.strokeStyle = '#ffb63e';
+  c.strokeStyle = '#ff8a3cb0';
+  c.lineWidth = 3;
   c.beginPath();
-  for (const s of [0, 16]) {
-    c.moveTo(s - 4, -34);
-    c.quadraticCurveTo(26 + s, -88, 78 + s, -92);
-    c.moveTo(28 + s, -74);
-    c.lineTo(24 + s, -108);
+  for (const [a, b] of [
+    [-34, -96],
+    [-24, -62],
+    [30, 58],
+  ]) {
+    c.moveTo(0, a);
+    c.quadraticCurveTo(60, a + 0.4 * (b - a), 150, b + 6 * sin(t + a));
   }
   c.stroke();
-  c.fillStyle = '#e2331c';
+  c.fillStyle = '#2a0710f0';
+  c.strokeStyle = '#ff6a24d0';
+  c.lineWidth = 2;
   c.beginPath();
-  c.moveTo(40, -44);
-  c.quadraticCurveTo(-18, -58, -50, -22);
-  c.lineTo(-108, -14);
-  c.quadraticCurveTo(-132, -8, -122, 8);
-  c.lineTo(-52, 12);
-  c.lineTo(-110, 34);
-  c.quadraticCurveTo(-60, 50, 44, 44);
+  c.moveTo(60, -40);
+  c.quadraticCurveTo(-10, -52, -60, -22);
+  c.lineTo(-132, -8);
+  c.lineTo(-52, 8);
+  c.lineTo(-20, 14);
+  c.lineTo(-124, 34);
+  c.quadraticCurveTo(-60, 48, 60, 40);
   c.fill();
-  c.lineWidth = 4;
-  c.beginPath();
-  c.moveTo(-122, 0);
-  c.bezierCurveTo(-190, 20, -160, 80, -90 + 14 * sin(t), 92);
   c.stroke();
-  oval(-30, -20, 9, 8, '#ffd23e');
-  oval(-32, -20, 3, 7, '#200');
-  spot(-200, -20 + 10 * sin(1.3 * t), 60, '#fff2cf90');
-  oval(-200, -20 + 10 * sin(1.3 * t), 17, 17, '#fff6e2');
+  c.fillStyle = '#c4e4ffc0';
+  c.beginPath();
+  for (let i = 0; i < 5; i++) {
+    const u = -122 + 17 * i,
+      long = i % 2 ? 13 : 24;
+    c.moveTo(u, -7 + 3 * i);
+    c.lineTo(u + 3, -7 + 3 * i + long);
+    c.lineTo(u + 7, -6 + 3 * i);
+  }
+  c.fill();
+  spot(-34, -20, 26, '#ff6a2ab0');
+  spot(-200, -20 + 10 * sin(1.3 * t), 60, '#bfe6ffa0');
   c.restore();
 }
 
@@ -115,7 +125,7 @@ export function medusa(s) {
     to = act % 4;
   const k = act ? (time - marks[act - 1]) / 4 : 1;
   large(s, act ? mix(from ? 1 : 0, to ? 1 : 0, clamp(k)) : 0);
-  const tints = [colors[0], colors[1], colors[2], '#ffc66b', '#dff5ff', '#ff5a34'];
+  const tints = [colors[0], colors[1], colors[2], '#ffc66b', '#dff5ff', '#f0401c'];
   for (let i = 0; i < count; i++) {
     const e = smooth(0, 1, clamp(1.6 * k - 0.6 * ((i * 0.5698) % 1)));
     const p = pictures[from](i, s),

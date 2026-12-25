@@ -1,0 +1,673 @@
+{
+ "name": "leap",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 2,
+ "count": 512,
+ "z_dim": 8,
+ "hidden": 96,
+ "critic_hidden": 256,
+ "condition_dim": 6,
+ "out_dim": 12,
+ "pack": 4,
+ "power": 0.5,
+ "blend": 0.16,
+ "patterns_kept": 0.99591,
+ "steps": 16000,
+ "batch": 64,
+ "selected": 6800,
+ "block": [
+  32,
+  1,
+  28
+ ],
+ "torch": "2.13.0+cu126",
+ "numpy": "2.5.2",
+ "history": [
+  [
+   400,
+   0.06144
+  ],
+  [
+   800,
+   0.05799
+  ],
+  [
+   1200,
+   0.06692
+  ],
+  [
+   1600,
+   0.07262
+  ],
+  [
+   2000,
+   0.05591
+  ],
+  [
+   2400,
+   0.06681
+  ],
+  [
+   2800,
+   0.06587
+  ],
+  [
+   3200,
+   0.06911
+  ],
+  [
+   3600,
+   0.06405
+  ],
+  [
+   4000,
+   0.08516
+  ],
+  [
+   4400,
+   0.06754
+  ],
+  [
+   4800,
+   0.06741
+  ],
+  [
+   5200,
+   0.06385
+  ],
+  [
+   5600,
+   0.08286
+  ],
+  [
+   6000,
+   0.0789
+  ],
+  [
+   6400,
+   0.07067
+  ],
+  [
+   6800,
+   0.06198
+  ],
+  [
+   7200,
+   0.08302
+  ],
+  [
+   7600,
+   0.0787
+  ],
+  [
+   8000,
+   0.07439
+  ],
+  [
+   8400,
+   0.07829
+  ],
+  [
+   8800,
+   0.0697
+  ],
+  [
+   9200,
+   0.06848
+  ],
+  [
+   9600,
+   0.07019
+  ],
+  [
+   10000,
+   0.06931
+  ],
+  [
+   10400,
+   0.07535
+  ],
+  [
+   10800,
+   0.09009
+  ],
+  [
+   11200,
+   0.06875
+  ],
+  [
+   11600,
+   0.07762
+  ],
+  [
+   12000,
+   0.07726
+  ],
+  [
+   12400,
+   0.08285
+  ],
+  [
+   12800,
+   0.08288
+  ],
+  [
+   13200,
+   0.08055
+  ],
+  [
+   13600,
+   0.07968
+  ],
+  [
+   14000,
+   0.08855
+  ],
+  [
+   14400,
+   0.10542
+  ],
+  [
+   14800,
+   0.08682
+  ],
+  [
+   15200,
+   0.07324
+  ],
+  [
+   15600,
+   0.0854
+  ],
+  [
+   16000,
+   0.08645
+  ]
+ ],
+ "without": "",
+ "channels": [
+  "LH x",
+  "LH y",
+  "LH cannon",
+  "LH hoof",
+  "LF x",
+  "LF y",
+  "LF cannon",
+  "LF hoof",
+  "RH x",
+  "RH y",
+  "RH cannon",
+  "RH hoof",
+  "RF x",
+  "RF y",
+  "RF cannon",
+  "RF hoof",
+  "front rise",
+  "rear rise",
+  "front pitch",
+  "rear pitch",
+  "travel",
+  "total",
+  "head x",
+  "head y",
+  "LH down",
+  "LF down",
+  "RH down",
+  "RF down"
+ ],
+ "cues": [
+  "horse",
+  "cat",
+  "deer",
+  "dog",
+  "flight length / withers height",
+  "trunk rise / withers height"
+ ],
+ "events": {
+  "takeoff": 0.25,
+  "apex": 0.5,
+  "touchdown": 0.75
+ },
+ "animals": {
+  "horse": {
+   "recordings": [
+    {
+     "plate": "639",
+     "kind": "jump",
+     "length": 0.998,
+     "height": 0.123
+    },
+    {
+     "plate": "640",
+     "kind": "jump",
+     "length": 1.095,
+     "height": 0.092
+    },
+    {
+     "plate": "642",
+     "kind": "jump",
+     "length": 1.743,
+     "height": 0.292
+    }
+   ],
+   "length": [
+    0.998,
+    1.743
+   ],
+   "height": [
+    0.092,
+    0.292
+   ],
+   "bones": {
+    "hind": {
+     "cannon": 0.253,
+     "pastern": 0.104,
+     "flat": 0.664
+    },
+    "fore": {
+     "cannon": 0.234,
+     "pastern": 0.116,
+     "flat": 0.733
+    }
+   }
+  },
+  "cat": {
+   "recordings": [
+    {
+     "plate": "720",
+     "kind": "jump",
+     "length": 1.39,
+     "height": 0.002
+    }
+   ],
+   "length": [
+    1.39,
+    1.39
+   ],
+   "height": [
+    0.002,
+    0.002
+   ],
+   "bones": {
+    "hind": {
+     "cannon": 0.357,
+     "pastern": 0.175,
+     "flat": 1.387
+    },
+    "fore": {
+     "cannon": 0.213,
+     "pastern": 0.124,
+     "flat": 1.3
+    }
+   }
+  },
+  "deer": {
+   "recordings": [
+    {
+     "plate": "691+642",
+     "kind": "jump",
+     "length": 2.747,
+     "height": 0.658
+    }
+   ],
+   "length": [
+    2.747,
+    2.747
+   ],
+   "height": [
+    0.658,
+    0.658
+   ],
+   "bones": {
+    "hind": {
+     "cannon": 0.186,
+     "pastern": 0.145,
+     "flat": -0.121
+    },
+    "fore": {
+     "cannon": 0.161,
+     "pastern": 0.096,
+     "flat": 0.014
+    }
+   }
+  },
+  "dog": {
+   "recordings": [
+    {
+     "plate": "709",
+     "kind": "bound",
+     "length": 1.426,
+     "height": 0.038
+    }
+   ],
+   "length": [
+    1.426,
+    1.426
+   ],
+   "height": [
+    0.038,
+    0.038
+   ],
+   "bones": {
+    "hind": {
+     "cannon": 0.273,
+     "pastern": 0.099,
+     "flat": 0.814
+    },
+    "fore": {
+     "cannon": 0.283,
+     "pastern": 0.098,
+     "flat": 1.404
+    }
+   }
+  }
+ },
+ "standins": {
+  "fox": "cat",
+  "tiger": "cat",
+  "stag": "deer"
+ },
+ "sources": [
+  {
+   "name": "Eadweard Muybridge, Animal Locomotion (1887), plates 639, 640, 642 (horses over a hurdle), 691 (deer jumping) and 720 (a cat running), scans of Wellcome Collection",
+   "url": "https://wellcomecollection.org/works/z7vrdwvh",
+   "more": [
+    "https://wellcomecollection.org/works/dum2zysp",
+    "https://wellcomecollection.org/works/djrxq89p",
+    "https://wellcomecollection.org/works/s6eapwr2",
+    "https://wellcomecollection.org/works/prqxj7y6"
+   ],
+   "licence": "Public Domain Mark",
+   "changes": "Points marked by eye on each frame (training/gait/leap_marks.py), resampled over the progress of the leap; points moved a few pixels at random for copies. The fawn of 691 is given the descent of the horse of 642. Heights of withers are estimated."
+  },
+  {
+   "name": "Eadweard Muybridge, Animal Locomotion (1887), plate 709 (hound), scan of Wellcome Collection",
+   "url": "https://wellcomecollection.org/works/kskuxjd5",
+   "licence": "Public Domain Mark",
+   "changes": "The gallop stride of the stride network (animals.py), read from the hind feet down to the forefeet down."
+  }
+ ],
+ "holdout": {
+  "remembered 639": {
+   "network": {
+    "score": 0.02015385776758194,
+    "paw x cm": 0.7852374017238617,
+    "paw y cm": 0.5437715351581573,
+    "cannon deg": 0.8795603317718894,
+    "trunk rise cm": 0.421423688530922,
+    "pitch deg": 0.27298577241546973,
+    "travel %": 0.06031945813447237,
+    "contact %": 100.0
+   },
+   "gaussian": {
+    "score": 0.010272873565554619,
+    "paw x cm": 0.576433576643467,
+    "paw y cm": 0.27701403945684433,
+    "cannon deg": 0.23851479485019386,
+    "trunk rise cm": 0.4726772010326386,
+    "pitch deg": 0.20505633946851948,
+    "travel %": 0.02095649833790958,
+    "contact %": 100.0
+   },
+   "replay": {
+    "score": 0.01927182450890541,
+    "paw x cm": 0.6385865807533264,
+    "paw y cm": 0.14824952930212024,
+    "cannon deg": 0.3552847494373632,
+    "trunk rise cm": 0.30526788905262947,
+    "pitch deg": 0.15047968622510616,
+    "travel %": 9.177426818496315e-06,
+    "contact %": 100.0
+   },
+   "equation": {
+    "score": 1.0987343788146973,
+    "paw x cm": 45.36412715911865,
+    "paw y cm": 46.89988136291504,
+    "cannon deg": 35.956653206223784,
+    "trunk rise cm": 13.130474090576172,
+    "pitch deg": 9.148069360143584,
+    "travel %": 3.135114908218384,
+    "contact %": 69.53125
+   }
+  },
+  "remembered 640": {
+   "network": {
+    "score": 0.015210939571261406,
+    "paw x cm": 1.0856778174638748,
+    "paw y cm": 0.609850250184536,
+    "cannon deg": 0.9680714192047624,
+    "trunk rise cm": 0.3788841888308525,
+    "pitch deg": 0.19512153583604505,
+    "travel %": 0.21259663626551628,
+    "contact %": 100.0
+   },
+   "gaussian": {
+    "score": 0.00950961746275425,
+    "paw x cm": 0.21341012790799144,
+    "paw y cm": 0.281271617859602,
+    "cannon deg": 0.29515075012836606,
+    "trunk rise cm": 0.5168873444199562,
+    "pitch deg": 0.20437728259484536,
+    "travel %": 0.02116994874086231,
+    "contact %": 100.0
+   },
+   "replay": {
+    "score": 0.017176499590277672,
+    "paw x cm": 0.22388296201825142,
+    "paw y cm": 0.1978948712348938,
+    "cannon deg": 0.41570244172075393,
+    "trunk rise cm": 0.18573647364974025,
+    "pitch deg": 0.13642322361428602,
+    "travel %": 8.864703460176315e-06,
+    "contact %": 100.0
+   },
+   "equation": {
+    "score": 1.085343360900879,
+    "paw x cm": 46.201539039611816,
+    "paw y cm": 44.55792427062988,
+    "cannon deg": 35.0916473138821,
+    "trunk rise cm": 15.995475053787233,
+    "pitch deg": 11.05814542191599,
+    "travel %": 1.8504749983549118,
+    "contact %": 66.40625
+   }
+  },
+  "remembered 642": {
+   "network": {
+    "score": 0.031055938452482224,
+    "paw x cm": 1.7183744907379153,
+    "paw y cm": 1.2218133360147476,
+    "cannon deg": 1.2956583908559751,
+    "trunk rise cm": 0.8145165443420411,
+    "pitch deg": 0.3056944277727501,
+    "travel %": 0.2165863523259759,
+    "contact %": 100.0
+   },
+   "gaussian": {
+    "score": 0.013729007914662361,
+    "paw x cm": 0.38953792303800583,
+    "paw y cm": 0.5313530191779137,
+    "cannon deg": 0.37137326002732823,
+    "trunk rise cm": 0.9817843884229661,
+    "pitch deg": 0.16283982066274338,
+    "travel %": 0.01960953522939235,
+    "contact %": 100.0
+   },
+   "replay": {
+    "score": 0.02356528490781784,
+    "paw x cm": 0.33203955739736557,
+    "paw y cm": 0.2989046089351177,
+    "cannon deg": 0.4133439453838368,
+    "trunk rise cm": 0.5709074065089226,
+    "pitch deg": 0.29588961117791746,
+    "travel %": 8.536982676332627e-06,
+    "contact %": 100.0
+   },
+   "equation": {
+    "score": 1.0927314758300781,
+    "paw x cm": 50.32110691070557,
+    "paw y cm": 50.01443862915039,
+    "cannon deg": 30.93234556219489,
+    "trunk rise cm": 22.093977928161625,
+    "pitch deg": 10.617318182694197,
+    "travel %": 4.30450513958931,
+    "contact %": 71.09375
+   }
+  },
+  "remembered 720": {
+   "network": {
+    "score": 0.035095732659101486,
+    "paw x cm": 3.015379309654236,
+    "paw y cm": 1.0500865429639816,
+    "cannon deg": 1.6962560293098046,
+    "trunk rise cm": 0.8651842176914216,
+    "pitch deg": 0.5269179850892485,
+    "travel %": 0.17710188403725624,
+    "contact %": 100.0
+   },
+   "gaussian": {
+    "score": 0.014201892539858818,
+    "paw x cm": 0.9986887872219087,
+    "paw y cm": 0.5121679231524467,
+    "cannon deg": 0.39274417488835767,
+    "trunk rise cm": 0.8720646053552628,
+    "pitch deg": 0.12610292784031576,
+    "travel %": 0.022126927797216922,
+    "contact %": 100.0
+   },
+   "replay": {
+    "score": 0.029578592628240585,
+    "paw x cm": 1.3291355967521667,
+    "paw y cm": 0.3164268657565117,
+    "cannon deg": 0.6580953966373398,
+    "trunk rise cm": 0.3945773839950562,
+    "pitch deg": 0.14589965752042916,
+    "travel %": 6.915657735362402e-06,
+    "contact %": 100.0
+   },
+   "equation": {
+    "score": 1.3302793502807617,
+    "paw x cm": 121.17408752441408,
+    "paw y cm": 28.53164911270142,
+    "cannon deg": 42.44835186134904,
+    "trunk rise cm": 11.72829270362854,
+    "pitch deg": 8.225862341050341,
+    "travel %": 8.410418033599854,
+    "contact %": 67.96875
+   }
+  },
+  "remembered 691+642": {
+   "network": {
+    "score": 0.024213481694459915,
+    "paw x cm": 1.5026444196701052,
+    "paw y cm": 0.8832859992980958,
+    "cannon deg": 1.2231848543985566,
+    "trunk rise cm": 0.7131680846214294,
+    "pitch deg": 0.28734405735045304,
+    "travel %": 0.2812894759699702,
+    "contact %": 100.0
+   },
+   "gaussian": {
+    "score": 0.012363942340016365,
+    "paw x cm": 0.4028861969709397,
+    "paw y cm": 0.3213654085993767,
+    "cannon deg": 0.5412755229722913,
+    "trunk rise cm": 0.7367836683988571,
+    "pitch deg": 0.20186548052757317,
+    "travel %": 0.020104700524825603,
+    "contact %": 100.0
+   },
+   "replay": {
+    "score": 0.029633790254592896,
+    "paw x cm": 0.5914800986647606,
+    "paw y cm": 0.6148058176040649,
+    "cannon deg": 0.6200242423688062,
+    "trunk rise cm": 0.6771546602249147,
+    "pitch deg": 0.22387681900478384,
+    "travel %": 8.56411759286857e-06,
+    "contact %": 100.0
+   },
+   "equation": {
+    "score": 1.1559275388717651,
+    "paw x cm": 43.354177474975586,
+    "paw y cm": 62.76124477386475,
+    "cannon deg": 38.394515060635996,
+    "trunk rise cm": 29.925892353057865,
+    "pitch deg": 7.303850836122088,
+    "travel %": 2.7491869404911995,
+    "contact %": 67.96875
+   }
+  },
+  "remembered 709": {
+   "network": {
+    "score": 0.03495662286877632,
+    "paw x cm": 1.550218015909195,
+    "paw y cm": 2.327511012554169,
+    "cannon deg": 1.0108227471586357,
+    "trunk rise cm": 1.8620376288890839,
+    "pitch deg": 0.19785718668119381,
+    "travel %": 0.27092453092336655,
+    "contact %": 100.0
+   },
+   "gaussian": {
+    "score": 0.009458659216761589,
+    "paw x cm": 0.2693553641438484,
+    "paw y cm": 0.4373832419514656,
+    "cannon deg": 0.1545481977939727,
+    "trunk rise cm": 0.6035277619957924,
+    "pitch deg": 0.19049292207481103,
+    "travel %": 0.019451731350272894,
+    "contact %": 100.0
+   },
+   "replay": {
+    "score": 0.010406382381916046,
+    "paw x cm": 0.40900163352489477,
+    "paw y cm": 0.4196006804704666,
+    "cannon deg": 0.1326872035197816,
+    "trunk rise cm": 0.4059959948062897,
+    "pitch deg": 0.15202513658674055,
+    "travel %": 7.985514116626291e-06,
+    "contact %": 100.0
+   },
+   "equation": {
+    "score": 1.3361650705337524,
+    "paw x cm": 96.50691032409668,
+    "paw y cm": 37.46122598648072,
+    "cannon deg": 42.42887899202533,
+    "trunk rise cm": 8.900710344314575,
+    "pitch deg": 6.682509381099674,
+    "travel %": 9.541657567024231,
+    "contact %": 64.84375
+   }
+  }
+ },
+ "reference": {
+  "row": 3,
+  "cue": [
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.9981973171234131,
+   0.12335004657506943
+  ],
+  "codes": [
+   -0.3467511832714081,
+   1.0520777702331543,
+   0.02481415867805481,
+   0.07717916369438171,
+   0.8316397666931152,
+   0.016174517571926117,
+   0.03815183788537979,
+   0.008070357143878937,
+   -0.01889190822839737,
+   -0.012937270104885101,
+   -0.014729868620634079,
+   -0.007744543254375458
+  ]
+ },
+ "sha256": "c474f25c4b36b4e2fffd5606946067e7aa1b6a5f7323837dc3af16ef6d5d7b7a"
+}

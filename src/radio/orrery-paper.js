@@ -3,15 +3,17 @@ import { TAU, clamp, smooth } from '../random.js';
 const { sin, cos, floor } = Math;
 const scale = 8,
   size = 250;
+// The ground, what stands on it, its seas, and the light in its windows. The same six
+// worlds as orrery-lands.js.
 const lands = [
-  ['#4f9a3c', '#2f6f2c', '#2c7fb8'],
-  ['#dbe8fb', '#ffffff', '#6fa9d6'],
-  ['#dd9a4c', '#4d8a4a', '#2a9aa0'],
-  ['#1c5fae', '#f4e6bd', '#57b7a8'],
-  ['#7fae62', '#ff9dbf', '#4fa6b8'],
-  ['#23264e', '#5a4a90', '#101a3c'],
+  ['#2a2220', '#0d0b0d', '#d8470e', '255,120,30'],
+  ['#5d6d7c', '#8fb0bf', '#16384a', '120,200,230'],
+  ['#6b4329', '#d8c8a4', '#0a080a', '255,150,60'],
+  ['#0c2422', '#20261f', '#157a5c', '200,215,110'],
+  ['#2a0f18', '#0e070b', '#3a0410', '255,40,70'],
+  ['#1b181f', '#0b0a0e', '#050509', '255,150,60'],
 ];
-const colors = ['#a58a78', '#e8b768', '', '#c5502c', '#d99a62', '#e3c47f', '#8fd6d8', '#3d6fe0'];
+const colors = ['#6d5140', '#b08a50', '', '#8a3418', '#a5683c', '#a08050', '#2c6a68', '#1f3f86'];
 const orbits = [92, 128, 0, 218, 258, 312, 356, 392];
 // Where the third planet stands. It keeps its place, so that one can always
 // fall towards it.
@@ -27,45 +29,54 @@ export function orrery({ c, t, clock, m, v, design, oval, line, spot, bead, punc
     trip = floor(clock / 72) / 4 + Math.min(u, 54) / 24 - 2 * smooth(54, 72, u),
     grown = scale ** (trip - floor(trip));
   const machine = (depth) => {
-    const [ground, wood, water] = lands[(((floor(trip) + depth + first) % n) + n) % n];
+    const [ground, dark, water, glow] = lands[(((floor(trip) + depth + first) % n) + n) % n];
     const g = c.createRadialGradient(-90, 120, 20, 0, size, size * 1.05);
     g.addColorStop(0, ground);
     g.addColorStop(0.75, ground);
-    g.addColorStop(1, '#182246');
+    g.addColorStop(1, '#08080d');
     oval(0, size, size, size, g);
-    oval(80, 190, 74, 46, water);
-    oval(-110, 300, 90, 60, water);
+    // Its seas are long crooked rifts.
+    for (let i = 0; i < 5; i++) {
+      let x = -190 + 40 * (i % 3),
+        y = 130 + 62 * i;
+      for (let k = 0; k < 7; k++) {
+        const to = x + 44 + 12 * sin(3 * i + k),
+          down = y + 26 * sin(2.3 * i + 1.9 * k);
+        if (Math.hypot(to, down - size) < 0.92 * size) line(x, y, to, down, water, 9 + 7 * sin(1 + k + i));
+        [x, y] = [to, down];
+      }
+    }
     for (let i = 0; i < 26; i++) {
       const a = i * 2.4,
         r = size * 0.95 * ((i + 0.5) / 26) ** 0.5;
       const x = r * cos(a),
         y = size + r * sin(a);
-      if (i % 3) oval(x, y, 9, 13, wood);
-      else {
-        c.fillStyle = '#7a3f2a';
-        c.fillRect(x - 9, y - 7, 18, 14);
-        c.fillStyle = `rgba(255,205,110,${0.4 + 0.6 * clamp(lightBands[i % 12])})`;
-        c.fillRect(x - 5, y - 3, 10, 6);
-      }
+      // Spires, and in every third a lit window.
+      const h = 26 + 9 * (i % 4);
+      line(x, y + 8, x, y - 0.4 * h, dark, 9);
+      line(x, y - 0.4 * h, x, y - h, dark, 3);
+      if (i % 3) continue;
+      c.fillStyle = `rgba(${glow},${0.4 + 0.6 * clamp(lightBands[i % 12])})`;
+      c.fillRect(x - 2, y - 6, 4, 9);
     }
     // The foot, the wheels, the ring on its legs.
     for (const s of [-1, 1]) {
-      line(s * 150, 60, s * 330, -84, '#a8743a', 9);
-      line(s * 60, 30, s * 160, -52, '#7d5328', 7);
+      line(s * 150, 60, s * 330, -84, '#6a4822', 9);
+      line(s * 60, 30, s * 160, -52, '#4a3018', 7);
     }
-    oval(0, -128, 420, 66, '#8a5d2a', 13);
-    oval(0, -130, 420, 66, '#f0bd63', 5);
-    oval(0, 6, 128, 26, '#8a5d2a');
-    oval(0, -6, 128, 26, '#e0a64c');
+    oval(0, -128, 420, 66, '#4a3218', 13);
+    oval(0, -130, 420, 66, '#a87a3a', 5);
+    oval(0, 6, 128, 26, '#4a3218');
+    oval(0, -6, 128, 26, '#8a6230');
     for (let i = 0; i < 4; i++) {
       const a = (i % 2 ? -1 : 1) * t * (0.2 + 0.1 * i),
         r = 104 - 20 * i,
         y = -22 - 13 * i;
-      oval(0, y, r, r * 0.22, i % 2 ? '#a8602f' : '#cf9440', 8);
+      oval(0, y, r, r * 0.22, i % 2 ? '#6a3a1e' : '#8f652c', 8);
       for (let k = 0; k < 6; k++)
-        line(0, y, r * cos(a + (k * TAU) / 6), y + 0.22 * r * sin(a + (k * TAU) / 6), '#b77f38', 5);
+        line(0, y, r * cos(a + (k * TAU) / 6), y + 0.22 * r * sin(a + (k * TAU) / 6), '#7a5426', 5);
     }
-    line(0, 0, 0, -128, '#b77f38', 12);
+    line(0, 0, 0, -128, '#7a5426', 12);
     const bodies = orbits.map((r, i) => {
       const a = i === 2 ? 0 : i * 2.4 + design[3] + (t * 34) / r + 0.03 * m[i];
       return i === 2 ? [...third, -1, i] : [r * cos(a), -128 + 0.16 * r * sin(a), sin(a), i];
@@ -79,8 +90,8 @@ export function orrery({ c, t, clock, m, v, design, oval, line, spot, bead, punc
         oval(-4, y - 5, 24, 23, '#ffe6a0');
         continue;
       }
-      line(0, -70, x, y + 44, '#94642e', 5);
-      line(x, y + 44, x, y, '#d49a48', 4);
+      line(0, -70, x, y + 44, '#5c3e1e', 5);
+      line(x, y + 44, x, y, '#8a632e', 4);
       if (i !== 2) bead(x, y, [9, 14, 0, 12, 27, 21, 16, 17][i], colors[i]);
       if (i === 5) oval(x, y, 40, 9, '#e8cf9a', 4);
     }

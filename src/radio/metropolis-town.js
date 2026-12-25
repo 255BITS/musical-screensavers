@@ -8,7 +8,9 @@ import { writtenGLSL } from './metropolis-words.js';
 // side are the feathers of its wings.
 export const street = 5.2,
   avenue = 236,
-  feathers = 11;
+  feathers = 11,
+  // How long the pointed end of a tail feather is.
+  point = 2.9;
 
 const glass = 0,
   ribbon = 1,
@@ -72,7 +74,7 @@ export function layout(w, seed) {
   // What the bird leaves behind when it takes off.
   for (const s of [-1, 1])
     for (let i = 0; i < 3; i++)
-      tower(s * (street + 5 + 7.5 * i), -28 - 3 * i, 6.6, 11 + 5 * rng(), 7, { plain: true });
+      tower(s * (street + 5 + 7.5 * i), -28 - 3 * i, 6.6, 17 + 11 * rng(), 7, { plain: true });
   // The wings, folded: an ordinary row of houses on the quay.
   for (const s of [-1, 1])
     for (let i = 0; i < feathers; i++) {
@@ -116,6 +118,35 @@ export function layout(w, seed) {
       );
       z -= deep;
     }
+  // Tail feathers, folded up behind the house on arches, each with a tip of its own below.
+  for (let i = -4; i <= 4; i++) {
+    const o = { part: 1, side: i / 4, order: 1, id: ++serial, style: ribbon },
+      high = 22 - Math.abs(i),
+      z = -20.5 - 0.5 * Math.abs(i);
+    box(2.5 * i, 14, z, 2.4, point, 1.6, o);
+    box(2.5 * i, 14 + point, z, 2.4, high - point, 1.6, o);
+  }
+  // The districts beyond, which only show from above the roofs.
+  for (const [z, pace, low, extra] of [
+    [-112, 13, 17, 17],
+    [-140, 14, 16, 24],
+    [-172, 16, 18, 26],
+    [-206, 18, 18, 34],
+    [-246, 17, 24, 38],
+    [-262, 23, 34, 44],
+  ])
+    for (const s of [-1, 1])
+      for (let x = z < -240 ? 4 : 23; x < 170; x += pace * (0.85 + 0.5 * rng()))
+        tower(s * x, z + jitter(10), pace * (0.55 + 0.2 * rng()), low + extra * rng() * rng(), 9 + 3 * rng());
+  // Where the avenue ends, far off in the mist: one black tower with a spire.
+  {
+    const id = ++serial,
+      o = { id, style: pillar };
+    box(0, 0, -300, 30, 46, 14, o);
+    box(0, 46, -300, 20, 22, 12, o);
+    box(0, 68, -300, 11, 30, 9, { ...o, taper: 1 });
+    for (const s of [-1, 1]) box(12.6 * s, 46, -300, 4.4, 17, 6, { ...o, taper: 1 });
+  }
   return list;
 }
 
@@ -140,24 +171,48 @@ export const townGLSL = /* glsl */ `
     float r=reach(q)*80.;
     float off=power.x>0.?smoothstep(0.,4.,r-(84.-90.*power.x)):0.;
     if(power.y<0.)return vec2(off,0.);
-    float lit_=smoothstep(-14.-11.*inTown,1.,power.y-r)*smoothstep(0.,10.,power.y);
+    float lit_=smoothstep(-14.-11.*inTown,1.+34.*inTown,power.y-r)*smoothstep(0.,10.+34.*inTown,power.y);
     float crest=bell((r-power.y+3.)/5.)+.75*echo*bell((r-power.y+30.)/5.);
-    return vec2(off*(1.-lit_),crest*smoothstep(0.,16.,power.y)*power.z*(1.-.75*inTown));
+    // It runs away from us down the avenue. Beside the car it would only be a flash.
+    float ahead=smoothstep(30.,95.,distance(q,cameraPosition));
+    return vec2(off*(1.-lit_),crest*smoothstep(0.,16.,power.y)*power.z*(1.-.75*inTown)*ahead);
   }
   // How much of the town's glow is gone.
   float gloom(){return sat(power.x)*(power.y<0.?1.:sat(1.-power.y/90.));}
-  vec3 haze(float y){return mix(dye[1],dye[2],.24)*mix(.13,.075,sat(y*.022))*(1.-.5*gloom())+night;}
+  vec3 haze(float y){return mix(dye[1],dye[2],.24)*mix(.13,.075,sat(y*.022))*(1.-.78*gloom())+night;}
   // How far a mist of town light has swallowed something.
   float veil(vec3 p){
     float d=distance(p,cameraPosition);
     float far=mix(1.-exp(-max(0.,d-104.)*.0088),1.-exp(-max(0.,d-14.)*.0105),inTown);
     return sat(far)*(1.-.45*smoothstep(8.,60.,p.y));
   }
+  // An open feather is a blade: narrow at the root, broad, then drawn to a point.
+  // How wide it is at a part k of its box; the upper box is the one with a taper.
+  float blade(float k,float taper){
+    return mix(1.-taper*k,taper>.1?1.34*(1.-k)*(1.+.55*k)+.03:mix(.5,1.34,k),flight.x);
+  }
+  // The tail's feathers hang down: how wide one is at a height y of the folded town.
+  float quillEnd(float y,float side){
+    float k=(y-14.)/(22.-4.*abs(side)),tip=(y-14.)/${point.toFixed(1)};
+    return mix(1.,min(1.2+1.1*k,.06+1.3*tip),flight.x);
+  }
+  float drawn(float taper){return taper>.1?1.+1.9*flight.x:1.;}
   // The bird. Feathers are towers that lean outwards from an arm.
   float hover(){return flight.y+1.5*flight.x*owlWing.w;}
   vec3 perched(vec3 p,vec4 seat,vec4 role){
     if(role.x<.5||flight.x<=0.)return p;
-    if(role.x<1.5){p.y+=hover();return p;}
+    if(role.x<1.5){
+      p.y+=hover();
+      if(role.z>.5){
+        // The tail slides down out of the body and spreads.
+        float out_=smoothstep(.1,.85,flight.x),down=sat((36.-p.y+hover())/22.);
+        p.y-=out_*(20.5-5.*role.y*role.y-1.2*owlWing.z);
+        p.x+=out_*down*(role.y*5.+.75*(p.x-seat.x));
+        p.z+=out_*.3*role.y*role.y;
+        p.z+=out_*11.;
+      }
+      return p;
+    }
     float u=role.z,side=role.y;
     float open=smoothstep(.36*u,.62+.38*u,flight.x);
     // the stroke runs out along the wing, each part a little later
@@ -166,7 +221,7 @@ export const townGLSL = /* glsl */ `
     vec2 root=vec2(21.+26.*u*cos(arm),17.+hover()+25.*u*sin(arm)-5.*u*u);
     float lean=mix(-.06,1.52,pow(u,.85))-.4*owlWing.z*flight.x*(.35+.65*u)+.12;
     vec2 q=vec2((p.x-seat.x)*side,p.y);
-    q.y*=1.16+.16*sin(pi*u);
+    q.y*=1.+open*(.16+.16*sin(pi*u));
     float a=lean*open;
     vec2 v=vec2(q.x*cos(a)+q.y*sin(a),q.y*cos(a)-q.x*sin(a));
     vec2 foot=mix(vec2(seat.x*side,0.),root,open)+vec2(0.,5.*sin(pi*open));
@@ -182,6 +237,27 @@ const facade = /* glsl */ `
   varying vec3 rest,facing;
   flat varying vec4 lot,bulkOf,roleOf;
   float person(vec2 h){return hash21(h+salt);}
+  // The belly of the house on arches: girders, pipes, soot and two rows of lamps.
+  vec3 soffit(vec3 q){
+    vec2 g=vec2(q.x/2.1+.5,(q.z+15.)/1.75),wide_=fwidth(g)+.02;
+    vec2 from=abs(fract(g)-.5);
+    vec2 girder=smoothstep(.36-wide_,.36+wide_,from)*(1.-smoothstep(.3,.9,wide_));
+    float iron=max(girder.x,girder.y),soot=fbm(q.xz*vec2(.7,.9)+salt),grain=noise(q.xz*9.);
+    vec3 c=vec3(.012,.011,.015)*(.45+1.1*soot)*(.8+.4*grain);
+    // Deep between the girders it is black; their lower flanges catch the street.
+    c=mix(c*.4,vec3(.034,.028,.027)*(.55+.9*soot),iron);
+    float soft=fwidth(q.x)+.02;
+    float pipe=abs(abs(q.x)-1.05);
+    c=mix(c,vec3(.03,.024,.024)*(.4+1.4*bell(pipe*14.)),smoothstep(.17+soft,.17,pipe));
+    // Lamps in cages, most of them alive.
+    vec2 a=vec2(abs(q.x)-3.15,(fract((q.z+15.)/3.5)-.5)*3.5);
+    float alive=step(.2,hash21(vec2(floor((q.z+15.)/3.5)+3.,step(0.,q.x)+salt)));
+    float tube=smoothstep(.09+soft,.09,abs(a.x))*smoothstep(.62+soft,.62,abs(a.y));
+    vec3 sodium=vec3(1.,.5,.17)*alive*(1.-.85*sat(power.x));
+    c+=sodium*(1.5*tube+(.05+.14*iron)*exp(-1.1*dot(a,a)));
+    // Red from the lamps that queue below.
+    return c+vec3(1.,.06,.03)*.012*(.4+iron)*(1.-.6*sat(power.x));
+  }
   void house(out vec3 color){
     vec3 n=abs(facing);
     float id=bulkOf.w,style=lot.w;
@@ -193,7 +269,9 @@ const facade = /* glsl */ `
     vec3 body=stone*(.55+.7*exp(-.05*max(0.,rest.y)))+mix(dye[2],dye[1],.4)*.045*exp(-.16*max(0.,rest.y));
     body*=n.x>.5?.78:1.;
     if(n.y>.5){
-      color=mix(body*1.5+(facing.y<0.?flight.x*.5*vec3(1.,.62,.3):cool*.02),fog,mistiness);
+      vec3 plane=body*1.5+(facing.y<0.?flight.x*(roleOf.x>1.5?.02:.06)*vec3(1.,.62,.3):cool*.02);
+      if(facing.y<0.&&roleOf.x==1.&&lot.y>12.&&lot.y<13.)plane=mix(soffit(rest),plane,flight.x);
+      color=mix(plane,fog,mistiness);
       return;
     }
     float wide=n.x>.5?bulkOf.z:bulkOf.x;
@@ -214,27 +292,31 @@ const facade = /* glsl */ `
     vec2 q=vec2(s,rest.y)/pitch,cell=floor(q),uv=q-cell;
     vec2 blur=max(fwidth(q),vec2(.0001));
     vec4 frame=style==1.?vec4(.03,.97,.2,.74):style==2.?vec4(.2,.8,.06,.9):vec4(.14,.86,.17,.83);
-    vec2 pane=smoothstep(frame.xz-.6*blur,frame.xz+.6*blur,uv)*(1.-smoothstep(frame.yw-.6*blur,frame.yw+.6*blur,uv));
+    // How much of a pixel is glass: the exact share, so that a grid finer than
+    // the picture settles into its average and does not twinkle when it moves.
+    vec2 past_=q+.65*blur,first=q-.65*blur,gap=frame.yw-frame.xz;
+    vec2 pane=(floor(past_)*gap+clamp(fract(past_)-frame.xz,vec2(0.),gap)-floor(first)*gap-clamp(fract(first)-frame.xz,vec2(0.),gap))/(1.3*blur);
     float opening=pane.x*pane.y;
-    float fine=smoothstep(.55,1.5,max(blur.x,blur.y));
-    float area=(frame.y-frame.x)*(frame.w-frame.z);
-    opening=mix(opening,area,fine);
+    float fine=smoothstep(.22,.75,max(blur.x,blur.y));
     // Concrete between the floors, a pier at each corner, a ledge now and then.
     float relief=1.+.5*bell((uv.y-.04)*14.)*(1.-fine)-.35*bell((uv.y-.94)*14.)*(1.-fine);
     body*=relief*(1.+.5*smoothstep(.34,.2,edge));
     // The people at home.
     vec2 key=cell+vec2(id*17.3,id*5.1);
     float chance=person(key),mood=person(key+37.7);
-    float evening=person(key+floor(.045*swift+mood)*7.1);
+    // Now and then somebody comes home, and the room lights up slowly.
+    float clock_=.045*swift+mood,hour=floor(clock_);
+    float evening=person(key+hour*7.1),later=person(key+hour*7.1+7.1);
     int band=int(mod(cell.y+id*3.,12.));
     float busy=.27+.2*lightBand(band)+.2*sin(id*2.4);
     // Some offices light whole floors, and some houses are asleep.
     busy=mix(busy,step(.55,hash21(vec2(cell.y,id))),.55*step(.7,fract(id*.773)));
-    float home=smoothstep(1.-busy-.03,1.-busy+.03,evening);
+    float home=mix(smoothstep(1.-busy-.03,1.-busy+.03,evening),smoothstep(1.-busy-.03,1.-busy+.03,later),smoothstep(.93,1.,clock_-hour));
     vec3 lamp=mix(vec3(1.,.66,.32),vec3(.78,.9,1.),step(.72,mood));
     lamp=mix(lamp,mood>.5?dye[0]:dye[2],.42*step(.62,fract(mood*7.3)));
     float level=home*(.22+.75*chance*chance)*(.72+.6*lightBand(band));
-    vec3 light=lamp*level;
+    vec3 light=mix(lamp*level,mix(vec3(.95,.72,.45),cool,.35*step(.5,fract(id*.41)))*busy*.33*(.72+.6*lightBand(band)),fine);
+    mood=mix(mood,.5,fine);
     // The whole wall is a screen, one window to a dot.
     vec3 mid=rest+along*(cell.x+.5-q.x)*pitch.x;
     mid.y=(cell.y+.5)*pitch.y;
@@ -242,16 +324,8 @@ const facade = /* glsl */ `
     bool wall=n.x>.5&&abs(mid.x)<street+1.2&&mid.z<-12.;
     if(!wall){
       vec2 spot=(seen-stage.xy)/stage.zw;
-      if(roleOf.x>1.5&&flight.x>0.){
-        // Feathers have a pattern of their own once they are open.
-        float bars=.5+.5*sin(1.15*rest.y-1.5*flight.z-4.*roleOf.z);
-        float quill=bell((s-.5*wide)*1.6);
-        vec3 plume=mix(mix(dye[1],cool,.5+.5*roleOf.z),vec3(1.,.8,.52),bars*bars*.75);
-        plume*=.22+1.15*bars*bars+.55*quill;
-        float tip=smoothstep(.72,.98,rest.y/(lot.y+bulkOf.y));
-        plume+=mix(dye[2],vec3(1.,.8,.5),.4)*1.1*tip;
-        light=mix(light*.6,plume*(.7+.5*mood),smoothstep(.55*mood,.55*mood+.35,flight.x));
-      }else if(spot.x>0.&&spot.x<1.&&spot.y>0.&&spot.y<1.){
+      bool quill_=roleOf.x>1.5||roleOf.z>.5;
+      if(spot.x>0.&&spot.x<1.&&spot.y>0.&&spot.y<1.){
         vec4 pic=textureLod(faces,spot,0.);
         // Each household takes its own time to join in.
         float joined=smoothstep(.8*mood,.8*mood+.2,gaze.w);
@@ -260,6 +334,55 @@ const facade = /* glsl */ `
         vec3 dot_=pic.rgb*(.74+.4*mood)*(1.+.55*hit);
         float mine=roleOf.x>.5?1.:1.-flight.x;
         light=mix(light*mix(1.,.3,joined),dot_,pic.a*joined*mine);
+      }
+      if(quill_&&flight.x>0.){
+        // Feathers have a pattern of their own once they are open.
+        float vane=0.,shaft=s-.5*wide,half_=.5*wide,k=(rest.y-lot.y)/bulkOf.y;
+        if(roleOf.x>1.5){
+          k/=drawn(roleOf.w);
+          half_*=blade(k,roleOf.w);
+          if(roleOf.w>.1)shaft-=.3*roleOf.y*k*flight.x*wide;
+          shaft*=roleOf.y;
+        }else{
+          half_*=quillEnd(rest.y,roleOf.y);
+          k=(rest.y-14.)/(22.-4.*abs(roleOf.y));
+        }
+        vane=shaft/max(.05,half_);
+        // Broad dark bands that point outwards along the shaft, like barbs.
+        float bars=smoothstep(.12,.88,.5+.5*sin(1.02*(rest.y+.9*abs(shaft))-1.5*flight.z-3.*roleOf.z));
+        float quill=bell(shaft*2.6);
+        vec3 ink=mix(dye[1],dye[0],.45+.35*roleOf.z),horn=mix(dye[2],vec3(1.,.62,.3),.45);
+        vec3 plume=ink*(.05+.34*bars);
+        // One edge of each blade is keen and catches the light, the other lies in shadow.
+        plume*=.5+.75*smoothstep(-.9,.9,vane);
+        plume+=mix(dye[0],vec3(1.),.35)*.5*smoothstep(.62,.95,vane)*(.35+.65*bars);
+        plume+=horn*.22*quill;
+        if(roleOf.x>1.5){
+          // Embers run up into the points.
+          float point=roleOf.w>.1?smoothstep(.1,.95,k):0.;
+          plume=mix(plume,horn*(.2+.7*point),.85*point);
+          plume*=mix(.4,1.,smoothstep(2.,11.,rest.y));
+        }else{
+          plume=mix(plume*(.45+.55*smoothstep(.95,.5,abs(vane))),horn*.5,.7*smoothstep(.045,.01,k-.13*abs(vane)));
+          plume*=.8*smoothstep(1.,.35,k);
+        }
+        light=mix(light,plume*(.85+.2*mood),smoothstep(.55*mood,.55*mood+.35,flight.x));
+        // In the air a row of windows is one stroke of a feather, not a grille.
+        opening=mix(opening,.78,.62*flight.x);
+      }else if(roleOf.x>.5&&flight.x>0.){
+        // The breast: rows of small feathers over a round body that turns away at the flanks.
+        float round_=sat(abs(mid.x)/mix(13.,27.,smoothstep(2.,30.,mid.y)));
+        float low=smoothstep(19.,13.,mid.y+.05*mid.x*mid.x*.3);
+        vec2 g=vec2(mid.x/3.4,mid.y/2.7);
+        float row=floor(g.y),x_=fract(g.x+.5*mod(row,2.))-.5,t=g.y-row;
+        if(t<2.*x_*x_){t+=1.;x_=fract(g.x+.5*mod(row-1.,2.))-.5;}
+        t-=2.*x_*x_;
+        float lap=exp(-3.2*t),stem=bell(x_*9.)*smoothstep(1.,.2,t);
+        vec3 down_=mix(dye[1],dye[0],.35+.3*mood)*(.05+.55*lap)+mix(dye[2],vec3(1.,.6,.3),.4)*(.2*stem*smoothstep(12.,2.,abs(mid.x))+.16*lap*smoothstep(9.,1.,mid.y));
+        light=mix(light,down_,low*flight.x);
+        light*=mix(1.,.16+.84*sqrt(1.-round_*round_),flight.x);
+        body*=mix(1.,.5,flight.x*round_);
+        opening=mix(opening,.72,.3*flight.x);
       }
     }
     if(wall&&inTown>0.){
@@ -315,7 +438,9 @@ const facade = /* glsl */ `
       // Whole houses go out, one block after another, or floor by floor.
       vec2 now=current(vec3(lot.x+5.*(hash21(vec2(id,2.))-.5),floor(rest.y/3.36)*3.36,lot.z));
       dim=now.x;
-      light*=1.-(.97-.09*inTown)*dim;
+      // A few never go out: somebody with a candle, a stairwell.
+      float ember=step(.982,chance)*(1.-fine);
+      light=mix(light*(1.-(.97-.09*inTown)*dim),vec3(1.,.4,.13)*(.04+.17*mood*mood),ember*dim*(1.-inTown));
       body*=1.-.35*dim;
       // The last house fills with light from the street up.
       if(power.w<1.5&&abs(lot.x-hub.x)<5.6&&abs(lot.z-hub.y)<5.){
@@ -350,9 +475,16 @@ export function town(w, pictures, seed) {
     new T.BoxGeometry(),
     list.length,
     /* glsl */ `
-    float slim=1.-role.w*(position.y+.5);
-    p.xz*=slim;
+    bool feather=role.x>1.5;
+    float k=position.y+.5,long_=feather?drawn(role.w):1.;
+    float slim=feather?blade(k,role.w):1.-role.w*k;
+    if(role.x==1.&&role.z>.5)slim=quillEnd(seat.y+k*bulk.y,role.y);
+    p.x*=slim;p.z*=1.-role.w*k;
+    if(feather&&role.w>.1)p.x+=.3*role.y*k*flight.x;
     p=p*bulk.xyz+seat.xyz+vec3(0.,.5*bulk.y,0.);
+    p.y+=(long_-1.)*bulk.y*k;
+    // In flight the house on arches closes the body between the two legs.
+    if(idx==0&&position.y<0.)p.y-=10.6*smoothstep(0.,.8,flight.x);
     // The bird leaves its foundations behind and has a rounded body.
     if(role.x==1.&&seat.y<1.&&position.y<0.)p.y+=flight.x*.046*sq(max(0.,abs(p.x)-5.));
     rest=p;facing=normal;lot=seat;bulkOf=bulk;roleOf=role;
@@ -419,7 +551,7 @@ export function signs(w) {
       float on=.55+.6*beat(int(serial))+.4*step(.08,hash21(vec2(serial,floor(swift*5.))));
       c+=paint*(.09+tube*.8*on)+mix(paint,vec3(1.),.45)*mark*1.35*on;
     }
-    c*=1.-.85*current(at).x;
+    c*=1.-mix(.985,.92,inTown)*max(current(at).x,gloom()*(1.-inTown));
     gl_FragColor=vec4(mix(c,haze(at.y),veil(at)),1.);
   `,
     },
@@ -442,7 +574,7 @@ export function lamps(w) {
     eye.xy+=(position.xy*2.)*r*(1.+.004*d);
     p=(inverse(viewMatrix)*eye).xyz;
     paint=mix(vec3(1.,.66,.3),dye[2],.2);
-    alpha=(1.-veil(at_))*smoothstep(1.5,6.,d)*(1.-.9*current(at_).x);
+    alpha=(1.-veil(at_))*smoothstep(1.5,6.,d)*(1.-.97*max(current(at_).x,k<18.?0.:gloom()*(1.-inTown)));
   `,
     {
       code: townGLSL,

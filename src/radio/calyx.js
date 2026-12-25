@@ -9,6 +9,7 @@ import { Flight } from './calyx-flight.js';
 import { light } from './calyx-light.js';
 import { birds } from './calyx-birds.js';
 import { wingbeats } from './fliers.js';
+import { approaches } from './approach.js';
 import { nest } from './calyx-nest.js';
 import { beams, evening, pads, water } from './calyx-water.js';
 import { dew } from './calyx-drops.js';
@@ -62,7 +63,7 @@ export const garden = gradual(function* (models, seed) {
     dressA: uniform(dress(0)),
     dressB: uniform(dress(0)),
   });
-  const flight = new Flight(tale, rng, w.sample, u.moonAt.value);
+  const flight = new Flight(tale, rng, w.sample, u.moonAt.value, approaches(w));
   // Recorded knocks: how a petal gives when a bird settles or a drop leaves it.
   const touch = (w.touch = new Contact(models, seed));
   touch.calm = still;

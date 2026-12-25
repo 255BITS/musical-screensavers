@@ -122,7 +122,7 @@ export function drops(w, code, fragmentCode) {
       fragment: /* glsl */ `
       int kind=int(kin.z+.5);
       // The color of the figures on that pot: red clay, cobalt, black slip.
-      vec3 pigment=kind==0?vec3(.95,.42,.14):kind==1?vec3(.07,.2,.75):vec3(.3,.11,.035);
+      vec3 pigment=kind==0?vec3(.2,.07,.03):kind==1?vec3(.05,.03,.03):vec3(.6,.5,.35);
       if(kin.x>.5){
         // What soaks into the sand: ragged, speckled with the grain, and going.
         float r=length(paint.xy)+.45*(noise(paint.xy*3.+paint.z)-.5)+.3*(noise(at.xz*17.)-.5);

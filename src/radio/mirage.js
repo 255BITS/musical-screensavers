@@ -8,6 +8,8 @@ import { Voyage, aboard, cycle, inner, layout, outer, spot, touchdown } from './
 import { sortGLSL, sortWords } from './mirage-words.js';
 import { flag, lamp, ship, spar, stern } from './mirage-ship.js';
 import { harbor, moonWake, ringsGLSL } from './mirage-touch.js';
+import { overhead, hazeGLSL, overheadGLSL, sheetGLSL, wavesGLSL } from './mirage-overhead.js';
+import { cragsGLSL, landGLSL, moonGLSL } from './mirage-rock.js';
 
 // A picture postcard: a lake, mountains, a planet with a ring. But the ring
 // comes down into the lake, and it is water too. The tall ship sails up it,
@@ -23,6 +25,7 @@ uniform vec4 globe,moonAt;     // center, radius
 uniform vec3 axis,ringDown,ringAcross,sun;
 uniform float stand;           // where on the ring the camera is
 uniform vec4 splash;           // x, z, seconds since, strength
+${sheetGLSL}
 const float INNER=${inner.toFixed(2)},OUTER=${outer.toFixed(2)};
 // Distance to a ball, or 1e5, and how near its edge the ray goes by.
 float meet(vec3 o,vec3 d,vec4 ball,out float near){
@@ -43,34 +46,48 @@ float shadeOf(vec3 at){
   if(b>0.)return 0.;
   return smoothstep(globe.w*1.03,globe.w*.93,length(q-b*sun));
 }
-bool behind(vec3 at){
-  vec3 d=at-cameraPosition;
+bool hides(vec3 at,vec3 eye){
+  vec3 d=at-eye;
   float far=length(d),n;
-  return meet(cameraPosition,d/far,globe,n)<far;
+  return meet(eye,d/far,globe,n)<far;
 }
+// Behind the planet, or on the far side of the water overhead.
+bool behind(vec3 at){return overLid(at)||hides(at,cameraPosition);}
 `;
 
 const picture = /* glsl */ `
 ${spheres}
 ${sortGLSL}
 ${ringsGLSL}
+${wavesGLSL}
+${cragsGLSL}
+${moonGLSL}
+uniform float stillness;       // how flat the lakes lie in a silence
 float pixel;                   // the angle of one, taken before any branch
-float grit(vec2 p,float chance){
+float gone,hazy;               // how far the ray came to a mirror, and how much of the fine light is left in it
+vec3 eyeAt;                    // where it set out from there
+float spread;                  // how far apart waves throw the rays of two pixels side by side
+float grit(vec2 p,float chance,float px){
   vec2 id=floor(p),q=fract(p)-.5;
   float k=hash21(id+salt);
   q-=.6*(vec2(fract(k*71.3),fract(k*331.7))-.5);
-  float px=length(fwidth(p));
   float bright=pow(fract(k*917.),4.);
   float r=.02+.035*bright+.5*px;
   return step(1.-chance,k)*exp(-dot(q,q)/(r*r))*(.25+2.2*bright)*min(1.,.0012/(r*r)+.1);
 }
+${landGLSL}
 vec3 heaven(vec3 d){
   float level=max(1e-4,length(d.xz));
   vec2 way=d.xz/level;
   float az=atan(d.x,-d.z),x=2.62*way.x,y=2.62*max(0.,d.y)/level;
   float t=.128*swift;
   vec2 uv=vec2(az*22.,asin(clamp(d.y,-1.,1.))*22.);
-  float stars=grit(uv*1.7,.16)*1.8+1.1*grit(uv*4.3+7.,.13);
+  // Sizes on the picture come from the lens and not from fwidth, which breaks along every
+  // line where one pixel looks at the sky and the next one at water.
+  float blur=hazy<1.?3.:1.,mote=22.*pixel*blur/max(.3,level);
+  float stars=0.;
+  if(hazy>.1)stars=grit(uv*1.7,.16,1.7*mote)*1.8+1.1*grit(uv*4.3+7.,.13,4.3*mote);
+  stars*=hazy;
   vec3 c=vec3(.0015,.003,.022)+dye[1]*.05;
   // A river of stars across the dark, away from the planet.
   float lane=y*.42-.62-.24*x;
@@ -89,40 +106,27 @@ vec3 heaven(vec3 d){
   float ray=.5+.35*noise(vec2(cos(pleat),sin(pleat))*62.+t)+.3*sin(81.*pleat+2.*veil.z);
   float fall=smoothstep(-.09,.03,hem)*exp(-2.6*max(0.,hem));
   c+=mix(dye[0],dye[1],sat(1.5*hem+.2*veil.z))*fall*ray*(.16+.3*lightLevel.z+.2*sat(veil.w));
-  // Mountains, two chains of them, with the light of the planet on their snow.
-  vec2 q=way*12.;
-  float open=smoothstep(.1,1.7,abs(2.62*az-.25*sign(globe.x)));
-  float crag=noise(q+salt)*.5+noise(q*3.1+salt)*.2+noise(q*8.7)*.085+noise(q*23.)*.032;
-  float slope_=noise(q+salt+.05)*.5+noise(q*3.1+salt+.09)*.2+noise(q*8.7+.09)*.085-crag+noise(q*23.)*.032;
-  float far=.02+(.2+.95*open)*crag+.12*open;
-  float px=max(fwidth(y),.0015);
-  if(y<far+.03){
-    // Spurs run down from the summits. One side of each has the light.
-    float k=az*26.,down_=far-y;
-    float spur=noise(vec2(k+down_*7.,down_*5.+salt))*.6+noise(vec2(2.7*k-down_*17.,down_*13.))*.3+noise(vec2(7.*k+down_*31.,down_*37.))*.14;
-    float other=noise(vec2(k+.22+down_*7.,down_*5.+salt))*.6+noise(vec2(2.7*(k+.22)-down_*17.,down_*13.))*.3+noise(vec2(7.*(k+.09)+down_*31.,down_*37.))*.14;
-    float face=smoothstep(-.03,.16,(spur-other)*sign(sun.x)+.8*slope_);
-    float snow=smoothstep(.34,.12,down_+.22*spur)*smoothstep(.1,.4,far);
-    vec3 rock=dye[1]*.1+vec3(.004,.006,.02)+(dye[1]*.16+dye[2]*.1)*face;
-    rock=mix(rock,mix(dye[1]*.3+.03,dye[2]*.5+.16,face),snow*.8);
-    rock=mix(rock,dawn*.34+dye[1]*.16,.62*exp(-3.4*y)+.08);
-    c=mix(rock,c,smoothstep(far-px,far+px,y));
-  }
-  vec2 k=way*19.+3.;
-  float nearer=.008+(.05+.36*open)*(noise(k+salt)*.55+noise(k*2.7)*.22+noise(k*9.)*.05+.05*veil.w);
-  // Firs along the shore.
-  nearer+=(.008+.02*open)*abs(fract(az*61.)-.5)*(.4+noise(vec2(az*61.,3.)));
-  vec3 dark=dye[1]*.045+vec3(.002,.003,.012);
-  c=mix(dark+dawn*.13*exp(-14.*y),c,smoothstep(nearer-px,nearer+px,y));
-  return c;
+  return land(c,dawn,way,az,y,level,blur,veil.w);
 }
-vec3 planet(vec3 at){
+vec3 planet(vec3 at,float soft_){
   vec3 n=(at-globe.xyz)/globe.w;
   vec2 q=vec2(atan(dot(n,ringAcross),dot(n,ringDown)),dot(n,axis));
-  float flow=fbm(vec2(q.x*3.+.02*swift,q.y*13.)+salt);
-  float churn=fbm(vec2(q.x*7.-.03*swift+2.*flow,q.y*31.+3.*flow)+salt*2.);
+  // Round a pole the lines of longitude run together. There the cloud is read from above.
+  float cap=smoothstep(.5,.82,abs(q.y)),flow=0.,churn=0.;
+  if(cap<1.){
+    flow=fbm(vec2(q.x*3.+.02*swift,q.y*13.)+salt);
+    churn=fbm(vec2(q.x*7.-.03*swift+2.*flow,q.y*31.+3.*flow)+salt*2.);
+  }
+  if(cap>0.){
+    vec2 top=turn(.02*swift+2.2*q.y)*vec2(dot(n,ringDown),dot(n,ringAcross));
+    float over=fbm(top*4.6+salt+3.);
+    flow=mix(flow,over,cap);
+    churn=mix(churn,fbm(top*11.+2.*over+salt*2.),cap);
+  }
+  // What a wave smears together is one color.
+  churn=mix(churn,.5,.6*smoothstep(.03,.16,soft_));
   float band=.5+.5*sin(19.*q.y+4.6*flow+salt);
-  float fine=.5+.5*sin(61.*q.y+7.*churn);
+  float fine=.5+.5*sin(61.*q.y+7.*churn)*(1.-smoothstep(.015,.06,soft_));
   float light=dot(n,sun);
   vec3 c=mix(dye[2],vec3(1.,.9,.78),.08+.34*band*band)*(.32+.7*churn+.12*fine);
   c=mix(c,mix(dye[1],dye[2],.3)*(.35+.6*churn),.7*smoothstep(.45,.95,.5+.5*sin(11.*q.y+3.*flow+2.*salt)));
@@ -148,42 +152,42 @@ vec3 planet(vec3 at){
     float r=length(n+s*sun);
     c*=1.-.62*smoothstep(INNER,INNER+.06,r)*(1.-smoothstep(OUTER-.06,OUTER,r))*(.75+.25*sin(43.*r));
   }
-  float rim=1.-sat(dot(n,normalize(cameraPosition-at)));
+  float rim=1.-sat(dot(n,normalize(eyeAt-at)));
   return c+mix(dye[2],dye[0],.4)*pow(rim,3.)*(.12+1.1*day);
 }
 // The water of the ring. r counts in radii of the planet.
 float lanes(float r,float px){
   float soft=1.-smoothstep(.003,.02,px),softer=1.-smoothstep(.012,.07,px);
-  float v=.62+.2*(noise(vec2(r*47.,1.))-.5)*softer+.3*(noise(vec2(r*19.,7.))-.5);
+  float v=.62+.2*(noise(vec2(r*47.,1.))-.5)*softer+.3*(noise(vec2(r*19.,7.))-.5)*(1.-smoothstep(.08,.35,px));
   v+=.12*sin(260.*r)*soft*noise(vec2(r*9.,3.));
   v*=1.-.82*bell((r-1.79)*42.);
-  return v*smoothstep(INNER,INNER+.05,r)*(1.-smoothstep(OUTER-.03,OUTER,r));
+  return v*smoothstep(INNER,INNER+.05+min(px,.2),r)*(1.-smoothstep(OUTER-.03-min(px,.2),OUTER,r));
 }
 vec4 ring(vec3 o,vec3 d,float t){
   vec3 at=o+t*d,q=at-globe.xyz;
   vec2 p=vec2(dot(q,ringDown),dot(q,ringAcross));
   float r=length(p)/globe.w;
   if(r<INNER||r>OUTER)return vec4(0.);
-  float px=t*pixel*1.2/(globe.w*max(.06,abs(dot(d,axis))));
+  float px=((t+gone)*pixel*1.2+t*spread)/(globe.w*max(.06,abs(dot(d,axis))));
   float a=atan(p.y,p.x);
   float body=lanes(r,px);
   // Each lane sings one voice, and the light in it runs round with the beat.
   float voice=(r-INNER)/(OUTER-INNER)*12.;
   float song=lightBand(int(voice))*(1.-smoothstep(.3,.5,abs(fract(voice)-.5)));
   float run_=pow(.5+.5*sin(a*2.-1.3*clock+voice),6.);
-  vec3 lit=mix(mix(dye[0],dye[2],smoothstep(.2,.9,noise(vec2(r*13.,2.)))),vec3(1.,.95,.88),.16);
+  vec3 lit=mix(mix(dye[0],dye[2],mix(smoothstep(.2,.9,noise(vec2(r*13.,2.))),.5,smoothstep(.1,.4,px))),vec3(1.,.95,.88),.16);
   float dim=1.-.93*shadeOf(at);
   vec3 c=lit*(.05+.95*body*body)*dim*(.75+.25*abs(dot(axis,sun)))+dye[1]*.05;
   c+=mix(dye[0],dye[2],fract(voice*.5))*song*(.12+.75*run_)*(.25+.75*dim);
   float cover=min(1.,.25+1.1*body)*.95;
   // Close by it is a river: waves, sparks of ice, and the planet upside down.
-  float close=1.-smoothstep(9.,46.,t);
+  float close=(1.-smoothstep(9.,46.,t+gone))*(1.-smoothstep(.012,.03,spread));
   if(close>0.){
     float reach=r*globe.w;
     // Counted from the camera, so that the seam is on the far side.
     float flow=(mod(a-stand+pi,tau)-pi+stand)*globe.w*1.62+1.1*clock;
     vec4 wave=fieldAt(neuralB,field3,8,vec2(reach*.55,flow*.21));
-    float e=.05+.6*t*.002;
+    float e=.05+.6*(t+gone)*.002;
     float h0=noise(vec2(reach*2.1,flow*.8))+.5*noise(vec2(reach*5.3,flow*2.3)+wave.x),
       hx=noise(vec2((reach+e)*2.1,flow*.8))+.5*noise(vec2((reach+e)*5.3,flow*2.3)+wave.x),
       hy=noise(vec2(reach*2.1,(flow+e)*.8))+.5*noise(vec2(reach*5.3,(flow+e)*2.3)+wave.x);
@@ -203,15 +207,27 @@ vec4 ring(vec3 o,vec3 d,float t){
     vec2 cell=vec2(reach*9.,flow*9.);
     float k=hash21(floor(cell)+3.);
     float ice=step(.93,k)*bell(11.*length(fract(cell)-.5-.5*(vec2(fract(k*31.),fract(k*77.))-.5)))*(.3+4.*pow(.5+.5*sin(400.*k+3.*clock),8.));
-    water+=(lit+.3)*ice*(1.-smoothstep(4.,17.,t))*(.3+dim+2.*punch.z);
+    water+=(lit+.3)*ice*(1.-smoothstep(4.,17.,t+gone))*(.3+dim+2.*punch.z);
     water+=mix(dye[0],dye[2],fract(voice*.5))*song*(.1+.6*run_)*(.5+.5*body);
     c=mix(c,water,close*.85);
     cover=mix(cover,.97*smoothstep(INNER,INNER+.02,r)*(1.-smoothstep(OUTER-.01,OUTER,r)),close);
   }
-  sorted(c,cover,r,a,px,lit,body,dim);
+  vec3 bare=c;
+  float open=cover;
+  sorted(c,cover,r,a,spread>0.?min(px,.03):px,lit,body,dim);
+  // In broken water the ice that a title is made of is only a pale trace, not single grains.
+  float broken=.8*smoothstep(.03,.14,px)*step(1e-4,spread);
+  c=mix(c,bare,broken);
+  cover=mix(cover,open,broken);
   // Foam where it goes down into the lake.
-  float surf=noise(vec2(at.x*2.6,at.y*3.+1.6*clock))+.5*noise(vec2(at.x*7.,at.y*9.+2.6*clock));
-  c+=vec3(1.,.96,.9)*.75*bell(at.y*2.2)*smoothstep(.5,1.1,surf);
+  if(at.y<1.6){
+    float grain=1.-smoothstep(.04,.16,(t+gone)*pixel);
+    float heave=noise(vec2(at.x*.7+.5*clock,3.))*.45+noise(vec2(at.x*2.1-.8*clock,8.))*.33+noise(vec2(at.x*5.7+clock,1.3*clock))*.3;
+    float crown=.15+1.5*heave*heave;
+    float spray=noise(vec2(at.x*3.1+at.y*1.3,at.y*4.2-2.2*clock))*.55+mix(.5,noise(vec2(at.x*8.3-at.y*3.,at.y*10.-3.4*clock)),grain)*.45;
+    float foam=smoothstep(crown,crown*.1,at.y)*smoothstep(.28,.72,spray+.35*(1.-at.y/crown));
+    c=mix(c,mix(vec3(1.,.96,.9),lit,.3)*(.32+.4*spray)*(.35+.65*dim),.85*foam);
+  }
   return vec4(c,cover);
 }
 // Put the planet, its ring and the moon in front of c, as far as \`end\`.
@@ -220,20 +236,22 @@ vec3 things(vec3 c,vec3 o,vec3 d,float end,float moon){
   float t=meet(o,d,globe,near);
   vec3 lit=mix(dye[2],vec3(1.,.9,.8),.3);
   float out_=max(0.,near/globe.w-1.);
-  float free_=step(dot(globe.xyz-o,d),end);
+  float free_=smoothstep(.75,1.5,end/max(1.,dot(globe.xyz-o,d)));
   c+=lit*(.24*exp(-11.*out_)+.075*exp(-2.6*out_))*free_*smoothstep(-.05,.4,dot(normalize(globe.xyz-o),d));
   float a=dot(globe.xyz-o,axis)/dot(d,axis);
   float hit=min(t,end);
   if(t<end){
-    vec3 p=planet(o+t*d);
-    float px=t*pixel*1.4;
+    vec3 p=planet(o+t*d,((t+gone)*pixel+t*spread)/globe.w);
+    float px=(t+gone)*pixel*1.4+.5*t*spread;
     c=mix(p,c,smoothstep(globe.w-px,globe.w,near));
   }
   if(moon>.5){
     float m=meet(o,d,moonAt,edge);
     if(m<hit){
       vec3 n=(o+m*d-moonAt.xyz)/moonAt.w;
-      c=mix(dye[1],dye[0],.7)*(.25+1.2*sat(dot(n,sun)+.2));
+      float px=(m+gone)*pixel*1.4+.5*m*spread,low=smoothstep(2.6,1.,moonAt.w);
+      vec3 face=moonFace(n,normalize(mix(sun,sun+vec3(0.,.1,-.75),low)),.9*shadeOf(o+m*d),low);
+      c=mix(face,c,smoothstep(moonAt.w-px,moonAt.w,edge));
       hit=m;
     }
   }
@@ -243,72 +261,67 @@ vec3 things(vec3 c,vec3 o,vec3 d,float end,float moon){
   }
   return c;
 }
-// Before a great moment the sky turns out to be a lake as well. The picture is
-// folded on a line that comes down from the top, and above it everything hangs
-// upside down. Where the two worlds meet, a ring runs out.
-uniform vec4 fold;             // normal of the folding plane, how much it shows
-uniform vec4 kiss,burst;       // where they met, seconds since; strength, grand
-vec3 world(vec3 ray,bool upper){
-  vec3 o=cameraPosition;
-  if(ray.y>=-.0004)return things(heaven(ray),o,ray,1e5,0.);
+// All that a ray meets from o on. mirrored: it has already been thrown back by the water overhead.
+vec3 world(vec3 ray,vec3 o,bool mirrored){
+  float moon=mirrored?1.:0.;
+  if(ray.y>=-.0004)return things(heaven(ray),o,ray,1e5,moon);
   float t=o.y/-ray.y;
   vec2 at=o.xz+t*ray.xz;
   // The lake. The learned waves run in it, and flatten to a mirror far away.
-  float far=1./(1.+.035*t);
-  // The water overhead does without the learned waves: they cost a look-up.
+  float way=t+gone,far=1./(1.+.035*way);
+  // The one seen overhead does without the learned waves: they cost a look-up.
   vec4 wave=vec4(0.);
-  if(!upper)wave=fieldAt(neuralB,field3,8,at*vec2(.13,.21)+vec2(.02*swift,.05*swift)+salt);
-  vec2 q=at*vec2(.9,1.7)+vec2(.3,.9)*.35*clock;
-  float e=.06+.004*t;
-  float px=t*pixel/max(.02,-ray.y);
-  float fine=1.-smoothstep(.15,.9,px);
-  #define SWELL(p) (noise((p)+wave.xy)+.45*noise((p)*2.7-.4*clock+wave.zw)*fine+.16*noise((p)*7.3+.9*clock)*fine)
-  float h=SWELL(q);
-  vec2 g=vec2(SWELL(q+vec2(e,0.))-h,SWELL(q+vec2(0.,e))-h)/e;
+  if(!mirrored)wave=fieldAt(neuralB,field3,8,at*vec2(.13,.21)+vec2(.02*swift,.05*swift)+salt);
+  float foot=way*pixel/max(.004,-ray.y);
+  float fine=1.-smoothstep(.15,.9,foot);
+  vec3 swell=chop(at,foot,wave.xy);
+  float seen=smoothstep(.4,5.,-ray.y/pixel);
   // The lake holds its breath with the song.
-  g*=(.055+.02*strain().x+.02*lens.w)*mix(.25,1.,far)*(1.-.9*pause.y);
+  vec2 g=swell.xy*(.075+.03*strain().x+.02*lens.w)*mix(.2,1.,far)*(1.-.8*stillness)*seen;
   if(splash.w>0.){
     vec2 r=at-splash.xy;
     float l=length(r),ripple=(l-3.1*splash.z)*1.5;
-    g+=r/max(l,.1)*sin(4.*ripple)*exp(-ripple*ripple*.35)*splash.w*.3*exp(-.4*splash.z);
+    g+=r/max(l,.1)*sin(4.*ripple)*exp(-ripple*ripple*.35)*splash.w*.3*exp(-.4*splash.z)*fine;
   }
   vec3 n=normalize(vec3(-g.x,1.,-g.y*1.6));
   vec3 m=reflect(ray,n);
   m.y=abs(m.y)+.002;
-  vec3 mirror=things(heaven(normalize(m)),vec3(at.x,0.,at.y),normalize(m),1e5,1.);
+  m=normalize(m);
+  vec3 sent=vec3(at.x,0.,at.y);
+  float before=gone,sharp=hazy,even=spread;
+  spread+=(.06+.02*strain().x)*mix(.2,1.,far)*(1.-.8*stillness);
+  gone=way;eyeAt=sent;hazy*=.05+.3*stillness;
+  vec3 mirror=things(heaven(m),sent,m,1e5,1.);
+  gone=before;eyeAt=o;hazy=sharp;spread=even;
   float glance=.12+.88*pow(1.-sat(dot(-ray,n)),3.);
   vec3 c=(vec3(.002,.004,.02)+dye[1]*.035+dye[0]*.012)*(1.+.5*wave.y)+mirror*mix(.42,.95,glance);
   // Sparks on the crests, more of them with the treble, in the road of light
   // that leads to the ring.
   float road=bell((at.x-mix(0.,globe.x,sat(-at.y/70.)))*.13*mix(1.,.5,sat(t/60.)));
-  float glint=smoothstep(1.2,1.5,h+.16*wave.z);
-  c+=mix(dye[2],vec3(1.,.95,.85),.4)*glint*(.04+.36*road)*(.35+1.1*lightLevel.w)*fine;
+  float glint=smoothstep(.66,.84,mix(.5,swell.z,seen)+.05*wave.z);
+  c+=mix(dye[2],vec3(1.,.95,.85),.4)*glint*(.04+.3*road)*(.35+1.1*lightLevel.w)*(.35+.65*fine);
   c+=dye[0]*.06*lightLevel.y*glint*fine;
   // Mist where the far shore meets it.
   c=mix(c,mix(dye[2],dye[0],.38)*.3,.4*smoothstep(60.,500.,t));
-  if(!upper)c=rings(c,vec3(at.x,0.,at.y),mix(dye[2],vec3(1.,.95,.88),.6),fine);
-  return things(c,o,ray,t,0.);
+  // No hard edge between water and sky: the last lines of it go over into the air.
+  float brink=smoothstep(3.5,0.,-ray.y/pixel);
+  if(brink>0.)c=mix(c,heaven(normalize(vec3(ray.x,.0005,ray.z))),brink);
+  if(!mirrored)c=rings(c,sent,mix(dye[2],vec3(1.,.95,.88),.6),fine);
+  return things(c,o,ray,t,moon);
 }
+${overheadGLSL}
+${hazeGLSL}
 vec3 sky(vec3 ray,vec2 xy){
   pixel=length(fwidth(ray))*.75;
-  vec3 seen=ray;
-  float k=-1.;
-  if(fold.w>0.){
-    k=dot(ray,fold.xyz);
-    if(k>0.)ray-=2.*k*fold.xyz;
+  gone=0.;hazy=1.;spread=0.;eyeAt=cameraPosition;
+  if(lidWay.w>0.){
+    float k=dot(ray,lid.xyz),t=lid.w/max(k,1e-5);
+    // Where the lake lies nearer, the two waters have a shore between them.
+    if(k>1e-4&&(ray.y>=0.||t<cameraPosition.y/-ray.y))
+      return things(haze(overhead(ray,k,t),ray),cameraPosition,ray,t*1.012+.05,0.);
+    if(k>-.12&&ray.y>0.)return things(haze(heaven(ray),ray),cameraPosition,ray,1e5,0.);
   }
-  vec3 c=world(ray,k>0.);
-  if(fold.w>0.){
-    // The line where the two waters are one.
-    vec3 pale=mix(dye[2],vec3(1.,.95,.88),.6);
-    c+=pale*(bell(k*240.)*(.2+.4*noise(vec2(ray.x*46.+.7*clock,3.)))+bell(k*28.)*.07)*fold.w;
-    if(burst.x>0.){
-      float r=length(seen-kiss.xyz),age=kiss.w;
-      float rings=bell((r-.75*age)*38.)+.6*bell((r-.48*age)*46.)+burst.y*bell((r-1.05*age)*30.);
-      c+=pale*(rings*.32*exp(-1.3*age)*smoothstep(0.,.7,age)+.5*smoothstep(0.,.3,age)*exp(-r*r*700.-4.*age))*burst.x;
-    }
-  }
-  return c;
+  return world(ray,cameraPosition,false);
 }
 `;
 
@@ -331,19 +344,28 @@ const hull = /* glsl */ `
 ${spheres}
 varying vec3 nn;
 varying float kind;
-vec3 painted(float hue){
-  vec3 n=normalize(nn),v=normalize(cameraPosition-at);
+vec3 painted(float hue,vec3 at,vec3 eye){
+  vec3 n=normalize(nn),v=normalize(eye-at);
   if(dot(n,v)<0.)n=-n;
   float dim=1.-.9*shadeOf(at);
   vec3 key=mix(dye[2],vec3(1.,.93,.82),.55)*1.25*dim,fill=mix(dye[1],dye[0],.4)*.42+.03;
   float front=dot(n,sun),rim=pow(1.-sat(dot(n,v)),3.);
   vec3 light=fill*(.65+.35*n.y)+key*sat(front*.85+.15);
   // In the shadow of the planet the lanterns light the sails from below.
-  light+=vec3(1.,.46,.15)*(1.-dim)*.95*exp(-.75*max(0.,paint.y-.3))*(.8+.5*mass.x);
+  // Each has its own pool of it: astern, at the waist and at the bow.
+  vec2 to0=vec2(paint.z+1.2,paint.y-.95),to1=vec2(paint.z+.2,paint.y-.75),to2=vec2(paint.z-1.,paint.y-.75);
+  float lamps=.8*exp(-1.6*dot(to0,to0))+.7*exp(-2.2*dot(to1,to1))+.6*exp(-2.6*dot(to2,to2));
+  light+=vec3(1.,.57,.27)*(1.-dim)*(lamps*(kind<.5?.55:1.)+.07)*(.8+.5*mass.x);
   vec3 c;
   if(kind<.5){
     float plank=st.y*17.+.02*sin(st.x*40.),seam=abs(fract(plank)-.5);
-    vec3 oak=mix(vec3(.13,.05,.022),vec3(.3,.13,.05),noise(vec2(st.x*60.,plank*3.))*.7+.3*fract(floor(plank)*.37));
+    // Old oak: every strake its own grey or brown, salt run down from the ports, pitch below.
+    float strake=floor(plank),butt=fract(st.x*5.+.37*strake);
+    float grain=noise(vec2(st.x*60.,plank*3.)),wear=noise(vec2(st.x*7.+3.*strake,strake*1.7));
+    vec3 oak=mix(vec3(.05,.03,.02),vec3(.2,.115,.062),grain*.55+.45*wear);
+    oak=mix(oak,vec3(.13,.125,.115),.55*smoothstep(.55,.85,noise(vec2(st.x*34.,st.y*2.5)))*smoothstep(.2,.7,st.y));
+    oak*=1.-.45*smoothstep(.012,.0,min(butt,1.-butt));
+    oak=mix(oak,vec3(.018,.02,.022)+.05*grain*vec3(.5,.8,.7),smoothstep(.46,.36,st.y+.06*noise(vec2(st.x*23.,2.))));
     oak=mix(oak,mix(dye[1],dye[0],hue)*.35+.02,step(.62,st.y)*step(st.y,.79));
     c=oak*(.5+.5*smoothstep(.5,.38,seam))*light*1.1;
     // Gun ports with a lamp behind each.
@@ -368,10 +390,19 @@ vec3 painted(float hue){
       c=mix(c,mix(dye[1],dye[0],.35+.4*hue)*light*.9,max(ink*.85,band*.9));
     }
   }else if(kind<${spar + 0.5})c=vec3(.2,.1,.05)*light*1.2+rim*key*.12;
-  else if(kind<${flag + 0.5})c=mix(dye[0],dye[2],hue)*(light+.25);
-  else if(kind<${lamp + 0.5})c=vec3(1.,.55,.18)*(3.+3.*punch.x);
+  else if(kind<${flag + 0.5})c=mix(dye[0],dye[2],hue)*(light*.75+.06);
+  else if(kind<${lamp + 0.5}){
+    // A flame behind six panes, with the iron between them.
+    float bar=smoothstep(.36,.44,abs(fract(st.x*6.)-.5))+smoothstep(.4,.47,abs(st.y-.5));
+    float flame=exp(-9.*sq(st.y-.4))*(.5+.5*sat(dot(n,v)));
+    c=mix(vec3(1.,.42,.1)*(.7+2.2*flame*(.85+.4*punch.x)),vec3(.05,.025,.012),sat(bar));
+  }
   else if(kind<${stern + 0.5}){
-    c=vec3(.2,.08,.035)*light*1.4;
+    // Carved and gilded once: dark boards, pilasters between the windows, gold worn off the high places.
+    float board=noise(vec2(st.x*70.,st.y*5.)),pilaster=smoothstep(.36,.42,abs(fract(st.x*4.)-.5));
+    c=mix(vec3(.035,.02,.013),vec3(.12,.06,.03),board)*(.45+.55*smoothstep(.5,.4,abs(fract(st.y*15.)-.5)));
+    c=mix(c,vec3(.3,.19,.07)*(.35+.9*noise(st*vec2(90.,60.))),pilaster*step(.54,st.y)*.8);
+    c*=light*1.4*smoothstep(.02,.45,st.y);
     vec2 w=vec2(fract(st.x*4.)-.5,fract((st.y-.56)*5.8)-.5);
     float pane=step(abs(w.x),.34)*step(abs(w.y),.36)*step(.56,st.y)*step(st.y,.9)*step(.03,abs(w.x))*step(.04,abs(w.y));
     c=mix(c,vec3(1.,.52,.17)*(1.6+1.4*mass.x),pane);
@@ -405,9 +436,6 @@ export function mirage(models, seed) {
     sun: uniform(new T.Vector3(0.85 * plan.side, 0.36, 0.36).normalize()),
     stand: uniform(0),
     splash: uniform(new T.Vector4()),
-    fold: uniform(new T.Vector4()),
-    kiss: uniform(new T.Vector4()),
-    burst: uniform(new T.Vector4()),
     ships: uniform(matrices()),
     mirrors: uniform(matrices()),
     shipLook: uniform(Array.from({ length: fleet }, () => new T.Vector4())),
@@ -429,9 +457,8 @@ export function mirage(models, seed) {
   let away = 0;
   backdrop(w, picture);
   const shape = ship();
-  sail(w, shape);
-  water(w);
-  moon(w);
+  const images = [sail(w, shape)];
+  images.push(water(w), moon(w));
   moonWake(w, spheres);
 
   // Music fills the sails.
@@ -441,11 +468,17 @@ export function mirage(models, seed) {
     before = start;
   // What the song is about to bring: how far the second lake has come down,
   // and what is left of it after the stroke.
-  const show = { down: 0, age: 9, struck: 0, power: 0, grand: 0, times: 0, open: 0 };
+  const show = { down: 0, age: 9, struck: 0, power: 0, grand: 0, times: 0, open: 0, press: 0 };
+  let rest = 0;
+  const hang = overhead(w, plan, port, show);
   w.simulations.push((dt) => {
     before = time;
     const f = w.foresight;
     show.age += dt;
+    // It settles on the planet with the stroke, and draws off again slowly.
+    show.press = clamp(show.press + (show.power > 0 && show.age < 5 ? 1.3 : -0.35) * dt);
+    // Wind drops and comes back over a second or two, not at once.
+    rest += clamp(w.foresight.pause[1] * (f.calm ? 0.3 : 1) - rest, -0.5 * dt, 0.6 * dt);
     if (f.struck !== show.struck) {
       show.struck = f.struck;
       show.power = smooth(0.15, 0.6, show.down);
@@ -578,9 +611,11 @@ export function mirage(models, seed) {
     beam.crossVectors(tug.way, tug.up).normalize();
     look.addScaledVector(beam, -1.8 * plan.side * (1 - tug.high));
     const drop = u.moonAt.value;
+    // It swings up and over, but not through the water that hangs there.
+    const swing = 5 * (1 - smooth(0, 0.8, show.open)) * Math.sin(Math.PI * pull);
     drop.set(
       mix(home.x + 2.5 * Math.sin(0.05 * w.time), look.x, pull),
-      mix(home.y, look.y, pull ** 1.5) + 5 * Math.sin(Math.PI * pull),
+      mix(home.y, look.y, pull ** 1.5) + swing,
       mix(home.z, look.z, pull),
       mix(3.4, 0.68, pull ** 0.8),
     );
@@ -612,6 +647,8 @@ export function mirage(models, seed) {
     if (!calm) fov += 13 * smooth(0, 1, show.open);
     // And we look up, so that there is room overhead for the second one.
     const tip = calm ? 0 : smooth(0, 1, show.open);
+    // On board we look up at our own ship, upside down in it, unless the planet stands there.
+    const hail = tip * (1 - hang.blocked());
     up.set(0, 1, 0);
     if (lakeside > 0) {
       const s = lead;
@@ -621,7 +658,7 @@ export function mirage(models, seed) {
       const leg = clamp((s.t - 11) / 18),
         round = Math.PI * smooth(20.5, 27, s.t),
         swing = plan.side * (2.3 + 2.6 * Math.sin(Math.PI * leg) * Math.cos(TAU * leg)) * Math.cos(round);
-      const astern = 5.6 + 3.2 * Math.sin(round) + 1.6 * Math.sin(TAU * leg) + 0.4 * v[6],
+      const astern = 5.6 + 1.1 * hail + 3.2 * Math.sin(round) + 1.6 * Math.sin(TAU * leg) + 0.4 * v[6],
         high = 1.7 + 1.5 * Math.sin(Math.PI * leg) ** 2 + 0.25 * v[5];
       look.copy(s.at).sub(plan.center).normalize();
       chase
@@ -635,117 +672,88 @@ export function mirage(models, seed) {
         .lerp(s.at, mix(0.72, 1, smooth(20.5, 24, s.t)))
         .addScaledVector(s.up, 1.35)
         .addScaledVector(beam, -swing * 0.32);
+      // And a little away from the planet, which would stand through that water.
+      const beside = clamp(mast.copy(plan.center).sub(s.at).dot(beam) / 6, -1, 1),
+        off = hail * chase.distanceTo(look);
+      look.addScaledVector(s.up, 0.2 * off).addScaledVector(beam, -0.37 * beside * off);
       const k = lakeside;
       eye.lerp(chase, k);
       eye.y = Math.max(eye.y, 0.55);
       aim.lerp(look, k);
       up.lerp(s.up, k * 0.9).normalize();
-      fov = mix(fov, 54, k);
+      fov = mix(fov, 54 + 11 * hail, k);
     }
     aim.y += 2.1 * tip * (1 - lakeside) * eye.distanceTo(aim) * 0.1;
     w.camera.up.copy(up);
     w.view(eye.toArray(), aim.toArray(), fov, 1.2);
-    hang(calm);
+    const both = hang(calm, lakeside);
+    // Each thing under the water overhead is seen in it once.
+    for (const image of images) image(both);
+    u.stillness.value = smooth(0, 1, rest);
     // Where that is on the ring, without a jump after a full turn.
     const { center, down: low, across } = plan;
     look.copy(w.camera.position).sub(center);
     const turned = Math.atan2(look.dot(across), look.dot(low)) - u.stand.value;
     u.stand.value += turned - TAU * Math.round(turned / TAU);
-    shown = lakeside;
   });
-  let shown = 0;
-  const forward = new T.Vector3(),
-    right = new T.Vector3(),
-    above = new T.Vector3(),
-    normal = new T.Vector3(),
-    overhead = new T.Matrix4();
-  // Lay the fold into the picture as the camera now sees it.
-  const hang = (calm) => {
-    const { camera } = w;
-    u.fold.value.w = 0;
-    u.burst.value.x = 0;
-    if (show.open <= 0) return;
-    camera.updateMatrixWorld();
-    camera.getWorldDirection(forward);
-    right.setFromMatrixColumn(camera.matrixWorld, 0);
-    above.setFromMatrixColumn(camera.matrixWorld, 1);
-    // Heights on the picture, as slopes: the top edge, and the planet.
-    const top = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom + 0.02;
-    normal.copy(plan.center).sub(camera.position);
-    const deep = Math.max(20, normal.dot(forward)),
-      across = clamp(normal.dot(right) / deep, -0.5, 0.5),
-      middle = normal.dot(above) / deep,
-      size = plan.radius / deep;
-    // Coming down, the two planets close in until they all but touch. On the
-    // stroke they run into one another.
-    // Aboard we look down on the ring and the planet fills the side: there the
-    // line comes down to meet our own masts instead.
-    const board = shown,
-      deeper = 0.05 * show.grand + 0.015 * Math.min(2, show.times);
-    const meet = mix(clamp(middle + size + 0.015, 0.16, top - 0.08), 0.28 * top, board),
-      merged = mix(clamp(middle + 0.35 * size - deeper, 0.08, top - 0.1), 0.08 * top - deeper, board);
-    const snap = smooth(0, 1.1, show.age);
-    const after = show.power * (1 - smooth(1.9, 5.4, show.age));
-    const coming = mix(top, meet, show.down * (calm ? 0.6 : 1)),
-      stayed = mix(top, mix(meet, merged, calm ? 0 : snap), after * (calm ? 0.6 : 1));
-    const line = Math.min(coming, stayed),
-      lift = Math.atan(line);
-    normal.copy(above).multiplyScalar(Math.cos(lift)).addScaledVector(forward, -Math.sin(lift));
-    const there = smooth(0, 0.05, top - line);
-    u.fold.value.set(normal.x, normal.y, normal.z, there);
-    if (there <= 0) return;
-    if (!calm && show.power > 0 && show.age < 2.6) {
-      right.multiplyScalar(across * (1 - board)).add(forward).addScaledVector(above, merged).normalize();
-      u.kiss.value.set(right.x, right.y, right.z, show.age);
-      u.burst.value.set(show.power, show.grand, 0, 0);
-    }
-    // A ship that has not joined yet sails the water overhead.
-    if (u.shipLook.value[fleet - 1].x <= 0) {
-      flip(overhead, normal, normal.dot(camera.position));
-      u.ships.value[fleet - 1].multiplyMatrices(overhead, u.ships.value[0]);
-      u.mirrors.value[fleet - 1].makeScale(0, 0, 0);
-      u.shipLook.value[fleet - 1].copy(u.shipLook.value[0]).setX(there);
-      u.shipLook.value[fleet - 1].y = 0;
-    }
-  };
   pace = sortWords(w, plan, voyage, () => time);
   w.hero = () => ({ at: plan.center.toArray(), radius: plan.radius });
   return w;
 }
 
 function sail(w, shape) {
-  // The picture of each ship in the water under it, in broken strips.
-  for (const image of [true, false])
+  const hulls = (body, options) =>
     batch(
       w,
       shape,
       fleet,
       /* glsl */ `
       vec4 card=shipLook[idx];
-      mat4 m=${image ? 'mirrors' : 'ships'}[idx];
-      p=(m*vec4(rigged(position,id),1.)).xyz;
-      nn=mat3(m)*normal;
+      ${body}
       kind=stuff;
-      paint=vec3(card.z,position.y,card.x);
-      alpha=${image ? 'card.y' : '1.'};
+      paint=vec3(card.z,position.y,position.x);
       if(card.x<=.001)p=vec3(0.,0.,999.);
     `,
-      {
-        order: image ? 1 : 3,
-        code: craft,
-        fragmentCode: hull,
-        material: image ? { transparent: true, depthWrite: false } : {},
-        fragment: image
-          ? /* glsl */ `
+      { code: craft, fragmentCode: hull, ...options },
+    );
+  const placed = (which) => `mat4 m=${which}[idx];
+      p=(m*vec4(rigged(position,id),1.)).xyz;
+      nn=mat3(m)*normal;`;
+  // The picture of each ship in the water under it, in broken strips.
+  hulls(placed('mirrors') + 'alpha=card.y;', {
+    order: 1,
+    material: { transparent: true, depthWrite: false },
+    fragment: /* glsl */ `
         if(alpha<.01||paint.y<-.02||behind(at))discard;
         vec2 q=vec2(dot(at,ringAcross)*3.,paint.y*9.-2.*clock);
         float strips=smoothstep(.3,.62,noise(q)+.24*sin(paint.y*21.-3.*clock));
-        gl_FragColor=vec4(painted(paint.x)*.8,alpha*(.62-.14*paint.y)*mix(1.,strips,.35+.2*paint.y));`
-          : /* glsl */ `
+        gl_FragColor=vec4(painted(paint.x,at,cameraPosition)*.8,alpha*(.62-.14*paint.y)*mix(1.,strips,.35+.2*paint.y));`,
+  });
+  hulls(placed('ships') + 'alpha=1.;', {
+    order: 3,
+    fragment: /* glsl */ `
         if(behind(at))discard;
-        gl_FragColor=vec4(painted(paint.x),1.);`,
-      },
-    );
+        gl_FragColor=vec4(painted(paint.x,at,cameraPosition),1.);`,
+  });
+  // And whole, upside down, in the water overhead, swaying with its waves.
+  const above = hulls(
+    placed('ships') +
+      /* glsl */ `
+      vec3 real_=p;
+      p=(lidFlip*vec4(p,1.)).xyz;
+      float lies=dot(real_,ringAcross)*.4+dot(p-cameraPosition,lid.xyz)*2.6;
+      p+=lidWay.xyz*(sin(lies-1.6*clock)+.6*sin(2.3*lies+1.1*clock))*.028;
+      alpha=1.;`,
+    {
+      order: 3,
+      fragment: /* glsl */ `
+        vec3 real_=(lidFlip*vec4(at,1.)).xyz,eye=(lidFlip*vec4(cameraPosition,1.)).xyz;
+        if(!overLid(at)||overLid(real_)||hides(real_,eye))discard;
+        float k=dot(normalize(at-cameraPosition),lid.xyz);
+        gl_FragColor=vec4(painted(paint.x,real_,eye)*mix(.4,.72,pow(1.-sat(k),5.))+dye[1]*.02,1.);`,
+    },
+  );
+  return (both) => (above.visible = both);
 }
 
 // The wake, on the lake and up the ring, and all that flies off the bow.
@@ -758,14 +766,16 @@ function water(w) {
       side=mix(wakeSide[i],wakeSide[i+1],f-float(i));
       return mix(wake[i],wake[i+1],f-float(i));
     }`;
-  batch(
+  const foam = batch(
     w,
     new T.PlaneGeometry(1, 1, 10, wakes * 2),
-    1,
+    2,
     /* glsl */ `
     vec4 side,c=trailAt(1.-st.y,side);
     p=c.xyz+side.xyz*(st.x*2.-1.);
     paint=vec3(c.w,side.w,length(side.xyz));
+    alpha=float(idx);
+    if(idx>0)p=(lidFlip*vec4(p,1.)).xyz;
   `,
     {
       order: 2,
@@ -773,15 +783,19 @@ function water(w) {
       fragmentCode: spheres,
       material: { transparent: true, depthWrite: false },
       fragment: /* glsl */ `
-      if(behind(at))discard;
+      vec3 real_=at;
+      if(alpha>.5){
+        real_=(lidFlip*vec4(at,1.)).xyz;
+        if(!overLid(at)||overLid(real_)||hides(real_,(lidFlip*vec4(cameraPosition,1.)).xyz))discard;
+      }else if(behind(at))discard;
       float x=abs(st.x*2.-1.),age=paint.x;
       float foam=noise(vec2(st.x*2.,age*2.)*vec2(7.*paint.z+2.,3.)+vec2(0.,-1.2*clock))*.6
         +.4*noise(vec2(st.x*25.,age*9.-3.*clock));
       float arm=bell((x-.8)*7.),middle=bell(x*(2.4+age))*exp(-.55*age);
       float a=(arm*(.35+.8*foam)+middle*(.5+.7*foam))*exp(-.42*age)*smoothstep(7.4,5.,age)*smoothstep(1.,.92,x);
       a*=.8+.8*punch.x;
-      vec3 c=mix(vec3(1.,.97,.92),mix(dye[0],dye[2],.4),.35+.3*x)*(1.-.75*shadeOf(at));
-      gl_FragColor=vec4(c*1.1,sat(a));`,
+      vec3 c=mix(vec3(1.,.97,.92),mix(dye[0],dye[2],.4),.35+.3*x)*(1.-.75*shadeOf(real_));
+      gl_FragColor=vec4(c*1.1,sat(a)*(1.-.5*alpha));`,
     },
   );
   scatter(
@@ -813,55 +827,47 @@ function water(w) {
   `,
     { points: true, order: 4, code: trail },
   );
+  return (both) => (foam.geometry.instanceCount = both ? 2 : 1);
 }
 
 function moon(w) {
   batch(w, new T.SphereGeometry(1, 48, 32), 1, 'p=moonAt.xyz+position*moonAt.w;paint=position;', {
     order: 3,
     code: spheres,
-    fragmentCode: spheres,
+    fragmentCode: spheres + moonGLSL,
     material: { side: T.FrontSide },
     fragment: /* glsl */ `
       // What is under the water is not seen.
       if(behind(at)||(at.y<0.&&moonAt.w<1.&&moonAt.y<moonAt.w))discard;
       vec3 n=normalize(paint),v=normalize(cameraPosition-at);
-      float land=.4*fbm(n.xy*2.6+salt)+.35*fbm(n.yz*3.1+salt)+.3*fbm(n.zx*4.7-salt);
-      // Craters, each a dark bowl with a bright lip.
-      float pits=0.,lip=0.;
-      for(int i=0;i<14;i++){
-        float k=float(i),a=2.4*k+salt,y=1.-2.*(k+.5)/14.;
-        vec3 c=vec3(sqrt(1.-y*y)*vec2(cos(a),sin(a)),y).xzy;
-        float r=.09+.2*sq(fract(k*.618)),d=distance(n,c)/r;
-        pits+=smoothstep(1.,.7,d)*(.6+.4*dot(normalize(n-c+1e-4),sun));lip+=bell((d-1.)*8.)*(.5-.5*dot(normalize(n-c+1e-4),sun));
-      }
-      float day=smoothstep(-.12,.5,dot(n,sun))*(1.-.9*shadeOf(at));
-      vec3 skin=mix(mix(dye[1],dye[0],.75),vec3(1.,.88,.9),.32)*(.55+.75*land);
       // Down on the water the sun stands behind it: a dark face and a bright limb.
       float low=smoothstep(2.6,1.,moonAt.w);
-      day=mix(day,smoothstep(-.08,.35,dot(n,normalize(sun+vec3(0.,.1,-.75))))*(1.-.9*shadeOf(at)),low);
-      vec3 c=skin*(1.-(.5+.25*low)*pits+.7*lip*(1.-.6*low))*(day*(1.25-.15*low)+.1+.02*low)+dye[0]*.045*(1.-.5*low);
-      c+=dye[0]*pow(1.-sat(dot(n,v)),3.)*(.35+.4*lightLevel.y)*(1.-.55*low);
+      vec3 c=moonFace(n,normalize(mix(sun,sun+vec3(0.,.1,-.75),low)),.9*shadeOf(at),low);
       // Wet and dark where the lake laps it.
       c*=1.-.5*low*smoothstep(.3,.02,at.y);
       gl_FragColor=vec4(c,1.);`,
   });
   // The line. It hangs in a bow.
-  batch(
+  const line = batch(
     w,
     new T.CylinderGeometry(1, 1, 1, 5, 24, true),
-    1,
+    2,
     /* glsl */ `
     float k=position.y+.5;
     p=mix(line[0],line[1],k);
     p.y-=line[2].y*4.*k*(1.-k);
     p+=vec3(position.x,position.z*.7,position.z)*.012;
     if(line[2].z<k)p=line[0];
+    alpha=float(idx);
+    if(idx>0)p=(lidFlip*vec4(p,1.)).xyz;
   `,
     {
       order: 3,
       code: 'uniform vec3 line[3];' + spheres,
       fragmentCode: spheres,
-      fragment: 'if(behind(at))discard;gl_FragColor=vec4(mix(vec3(1.,.85,.6),dye[2],.4)*.9,1.);',
+      fragment:
+        'if(alpha>.5?!overLid(at)||overLid((lidFlip*vec4(at,1.)).xyz):behind(at))discard;gl_FragColor=vec4(mix(vec3(1.,.85,.6),dye[2],.4)*.9,1.);',
     },
   );
+  return (both) => (line.geometry.instanceCount = both ? 2 : 1);
 }

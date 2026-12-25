@@ -96,7 +96,7 @@ void main(){
     float ivory=step(d.y,m+1e-4),eye=step(d.z,m+1e-4),brow=step(d.w,m+1e-4);
     // Dark for the slit of the eye and for the nostril.
     vec2 g=vec2(p.x-.31,abs(p.y)-.29);
-    float dark=eye*max(smoothstep(.027,.017,abs(g.x+.25*g.y)),smoothstep(.095,.115,length(g)))+smoothstep(.05,.03,length(vec2(p.x-.99,(abs(p.y)-.1)*1.1)));
+    float dark=eye*max(smoothstep(.034,.022,abs(g.x+.25*g.y)),smoothstep(.052,.082,length(g)))+smoothstep(.05,.03,length(vec2(p.x-.99,(abs(p.y)-.1)*1.1)));
     gl_FragColor=vec4(ivory+2.*eye,sat(dark),brow,max(.05,open));
   }
 }
@@ -153,7 +153,11 @@ export function carveHead(w) {
       float g=smoothstep(.1,1.,growOf(idx))*step(.02,b.grow);
       float nod=.07*sin(1.7*clock+float(idx))+.06*punch.x;
       vec2 q=(st-.5)*vec2(${frame[0]},${frame[1]})+vec2(${middle},0.);
-      float high=textureLod(faceForm,st,1.).z;
+      // Around whatever stands up the sheet stays as high as that; the picture
+      // is cut there, so that nothing hangs down from an antler to the neck.
+      float high=-9.;
+      for(int i=0;i<9;i++)high=max(high,textureLod(faceForm,st+vec2(float(i%3-1)/110.,float(i/3-1)/84.),1.).z);
+      high_=high;
       float big=mix(.62,1.32,g);
       vec3 way=normalize(b.way+c.way),side=normalize(b.side+c.side),up=cross(way,side);
       p=b.at+way*(q.x+.02)*big+side*q.y*big+up*(high*big*mix(.6,1.,g)+.1+nod*q.x);
@@ -162,15 +166,16 @@ export function carveHead(w) {
     }
   `,
     {
-      code: 'uniform highp sampler2D faceForm;\n' + bones,
+      code: 'uniform highp sampler2D faceForm;\nvarying float high_;\n' + bones,
       order: 7.5,
-      fragmentCode: 'uniform highp sampler2D faceForm,faceStuff;\n' + bones,
+      fragmentCode: 'uniform highp sampler2D faceForm,faceStuff;\nvarying float high_;\n' + bones,
       material: { transparent: true },
       fragment: /* glsl */ `
       vec4 form=texture(faceForm,st),stuff=texture(faceStuff,st);
       vec2 q=(st-.5)*vec2(${frame[0]},${frame[1]})+vec2(${middle},0.);
       // The antlers push out from the brow.
       float cover=smoothstep(.45,.62,form.a)*smoothstep(mix(-.1,-1.5,paint.y)-.12,mix(-.1,-1.5,paint.y),q.x);
+      cover*=smoothstep(.115,.065,high_-form.z/max(.2,form.a));
       if(cover*alpha<.02)discard;
       stuff/=max(.2,form.a);
       vec3 n=vec3(form.xy/max(.2,form.a),0.);
@@ -186,24 +191,24 @@ export function carveHead(w) {
       float arc=length(vec2(.5-c.x,c.y*1.1));
       float patches=fbm(q*2.1+salt+paint.x*17.);
       float red=smoothstep(.47,.53,patches+.16*bell(3.*q.y)*step(q.x,.3));
-      vec3 base=paint.x<.5?mix(vec3(1.,.93,.82),vec3(1.,.13,.015),red):mix(vec3(.03,.03,.05),vec3(1.,.18,.02),red*.8);
-      base*=.8+.35*arc;
+      vec3 base=paint.x<.5?mix(vec3(.72,.67,.58),vec3(.62,.03,.008),red):mix(vec3(.018,.018,.03),vec3(.7,.07,.012),red*.8);
+      base*=(.7+.4*arc)*(.5+.75*fbm(q*5.3+9.));
       vec3 metal=vec3(1.,.62,.17);
       float lip=bell(8.*(arc-.62));
       base=mix(base,metal,.35*lip);
       base=mix(base,mix(vec3(1.,.4,.05),metal,.6),.85*brow);
       base=mix(base,mix(vec3(.62,.3,.1),vec3(1.,.88,.66),smoothstep(-.2,-.75,q.x)+step(0.,q.x))*(.9+.1*sin(q.x*60.+20.*abs(q.y))),ivory);
-      base=mix(base,vec3(1.6,1.05,.12),eye);
+      base=mix(base,vec3(.5,.05,.004),eye);
       base=mix(base,vec3(.006,.003,.008),sat(stuff.y));
       vec3 v=normalize(cameraPosition-at),l=normalize(above);
       vec3 sun=lamp(hour)*1.25;
       float key=sat((dot(n,l)+.25)/1.25);
       vec3 light=base*(sun*(.08+1.12*key)*mix(.35,1.,open)+airy(hour)*1.3*open);
       float shine=pow(sat(dot(n,normalize(v+l))),42.);
-      light+=sun*shine*(.35+1.2*eye+.3*brow)*open;
+      light+=sun*shine*(.35+-.1*eye+.3*brow)*open;
       light+=metal*sun*brow*sq(sat(n.x*l.x+n.y*l.y))*.4;
       light+=vec3(.45,.62,1.)*pow(1.-n.z,2.)*.22*open;
-      light+=eye*(1.-sat(stuff.y))*vec3(1.,.6,.08)*(.6+.9*lightLevel.x);
+      light+=eye*(1.-sat(stuff.y))*vec3(1.,.2,.015)*(.45+.8*lightLevel.x);
       gl_FragColor=vec4(light,cover*smoothstep(0.,.5,alpha));
     `,
     },

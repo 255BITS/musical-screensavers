@@ -18,6 +18,8 @@ uniform vec2 power;
 uniform vec3 glow[2];
 // How far to each side the pictures reach, and how far the lamps are open.
 uniform float wide,broad;
+// How much of the heap is on the move: its shadow has no sharp edge then.
+uniform float loosened;
 vec3 lampAt(int i){return i==0?vec3(0.,0.,FAR):vec3(FAR,0.,0.);}
 // A point as a lamp sees it: across, up (at the middle of the sculpture), and
 // how far along the beam.
@@ -51,6 +53,7 @@ float pool(vec2 q){
 export const lighting = /* glsl */ `
 vec3 lit(vec3 p,vec3 n,float lod){
   vec3 sum=vec3(0.);
+  lod+=2.*loosened;
   for(int i=0;i<2;i++){
     vec3 b=beamAt(i,p);
     if(b.z<.1)continue;
@@ -62,7 +65,7 @@ vec3 lit(vec3 p,vec3 n,float lod){
     vec3 shade=veil(i,b.xy,lod).rgb;
     // The lamp has a size: a narrow soft edge, and a wide faint one.
     vec3 near=vec3(0.);
-    float e=.0065;
+    float e=.0065+.011*loosened;
     near+=veil(i,b.xy+vec2(e,.4*e),lod).rgb+veil(i,b.xy+vec2(-.4*e,e),lod).rgb;
     near+=veil(i,b.xy+vec2(-e,-.4*e),lod).rgb+veil(i,b.xy+vec2(.4*e,-e),lod).rgb;
     shade=mix(.2*(shade+near),veil(i,b.xy,lod+4.2).rgb,.1);

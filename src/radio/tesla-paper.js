@@ -1,9 +1,9 @@
 import { resonators } from './encounters.js';
 import { random } from '../random.js';
-import { Cat } from './tesla-cat.js';
+import { Cat, LEGS, TAIL, HEAD, EYES, FANGS } from './tesla-cat.js';
 import { Wire, N } from './tesla-line.js';
 import { Play, LENGTH } from './tesla-play.js';
-import { giantLines } from './tesla-giant.js';
+import { arm, fingers, giantLines } from './tesla-giant.js';
 
 const unit = 128,
   high = 0.2,
@@ -59,12 +59,12 @@ export function tesla({
   // Step back for the great face.
   c.save();
   c.scale(1 - 0.26 * play.giant, 1 - 0.26 * play.giant);
-  c.translate(0, 60 * play.giant);
+  c.translate(0, 110 * play.giant);
   // Boards, a window and the bulbs.
   w = 1.6 * w;
   h = 1.6 * h;
-  rect(-w, -h, 2 * w, 2 * h, gradient(0, -h, 0, h, '#0a0710', '#1a1018', '#0d080c'));
-  for (let x = Math.ceil(-w / 74) * 74; x < w; x += 74) rect(x, -h, 2, 2 * h, '#00000080');
+  rect(-w, -1.3 * h, 2 * w, 2.3 * h, gradient(0, -h, 0, h, '#0a0710', '#1a1018', '#0d080c'));
+  for (let x = Math.ceil(-w / 74) * 74; x < w; x += 74) rect(x, -1.3 * h, 2, 2.3 * h, '#00000080');
   c.fillStyle = '#101b46';
   c.beginPath();
   c.arc(0, -190, 150, Math.PI, 0);
@@ -133,6 +133,8 @@ export function tesla({
     spot(x, y, 34, '#ffb452' + (lit > 0.5 && m[i] > 0.35 ? 'c0' : '28'));
     oval(x, y, 15, 15, '#ffdcaa70', 2);
   }
+  // The coils go out of sight behind the great head.
+  c.globalAlpha = 1 - play.giant;
   for (const side of [-1, 1]) {
     const x = X(side * span),
       copper = gradient(x - 60, 0, x + 60, 0, '#3a1310', '#d8733a', '#f7c38a', '#8a3a20', '#2c0f0e');
@@ -142,6 +144,7 @@ export function tesla({
     oval(x, Y(high - 0.33), 80, 27, gradient(x - 80, 0, x + 80, 0, '#4a4352', '#f2ecf4', '#6a6274'));
     oval(x, Y(high), 12, 12, '#f2ecf4');
   }
+  c.globalAlpha = 1;
   c.globalCompositeOperation = 'lighter';
   const trace = (points, color, width) => {
     c.beginPath();
@@ -157,11 +160,22 @@ export function tesla({
   };
   if (play.giant > 0.02) {
     const e = play.giant ** 2 * (3 - 2 * play.giant);
+    const drop = (x, y) => (y < -2 ? 1.4 * play.maw * Math.max(0, 1 - (x / 1.9) ** 2) : 0);
+    // Its head hides the room behind it.
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = e;
+    c.fillStyle = '#0b0716';
+    c.beginPath();
+    for (const n of [0, 1])
+      for (const [i, [x, y]] of (n ? cache.giant[1].toReversed() : cache.giant[0]).entries())
+        c[n || i ? 'lineTo' : 'moveTo'](X(x * (0.5 + 0.5 * e)), Y(high + (y - high) * e * 0.8 - drop(x, y)));
+    c.fill();
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'lighter';
     for (const side of [-1, 1]) {
       spot(X(side * span), Y(high), 190 * e, '#ffb437d0');
-      oval(X(side * span), Y(high), 13, 62 * e, '#0a0710');
+      oval(X(side * span), Y(high), 11, 44 * e, '#0a0710');
     }
-    const drop = (x, y) => (y < -2 ? 1.4 * play.maw * Math.max(0, 1 - (x / 1.9) ** 2) : 0);
     const fed = play.gold > 0.4;
     for (const [n, line] of cache.giant.entries()) {
       const at = line.map(([x, y]) => [
@@ -189,27 +203,27 @@ export function tesla({
     }
     const [px, py, turned, shown] = play.claw;
     if (shown) {
+      // Long bones in a dark hide, and a hook on every finger.
+      const flip = px < 0 ? -1 : 1;
       const hand = (x, y) => [
-        px + 1.25 * (Math.cos(turned) * x - Math.sin(turned) * y),
-        py + 1.25 * (Math.sin(turned) * x + Math.cos(turned) * y),
+        px + 1.25 * (Math.cos(turned) * flip * x - Math.sin(turned) * y),
+        py + 1.25 * (Math.sin(turned) * flip * x + Math.cos(turned) * y),
       ];
-      glowing(
-        [
-          [-0.6, -5],
-          [-0.58, 0],
-          [-0.95, 0.6],
-          [-0.85, 1.25],
-          [-0.45, 1.35],
-          [-0.25, 1.68],
-          [0, 1.4],
-          [0.25, 1.68],
-          [0.45, 1.35],
-          [0.85, 1.25],
-          [0.95, 0.6],
-          [0.58, 0],
-          [0.6, -5],
-        ].map((q) => hand(...q)),
-      );
+      const parts = [...arm, ...fingers].map(([ax, ay, bx, by, r0, r1]) => [[hand(ax, ay), hand(bx, by)], r0 + r1]);
+      c.lineCap = 'round';
+      c.globalCompositeOperation = 'source-over';
+      for (const [bone, r] of parts) trace(bone, '#6a3aa8', 1.25 * unit * r + 5);
+      for (const [bone, r] of parts) trace(bone, '#0b0716', 1.25 * unit * r);
+      for (const i of [1, 3, 5, 7, 8]) {
+        const [ax, ay, bx, by] = fingers[i],
+          l = Math.hypot(bx - ax, by - ay) * (i === 8 ? 1.7 : 1),
+          u = (bx - ax) / l,
+          v = (by - ay) / l;
+        const hook = [hand(bx, by), hand(bx + 0.35 * u, by + 0.35 * v), hand(bx + 0.62 * u - 0.12 * v, by + 0.62 * v + 0.12 * u)];
+        trace(hook, '#c89a5c', 11);
+      }
+      c.globalCompositeOperation = 'lighter';
+      for (const [bone] of parts) glowing(bone, 0.5);
     }
   }
   const points = [];
@@ -222,56 +236,34 @@ export function tesla({
   if (run.length) points.push(run);
   for (const line of points) glowing(line, 1 + 0.3 * mass[0]);
   c.globalCompositeOperation = 'source-over';
-  // The cat: every bone a thick stroke, first a bright one, then a dark one on it.
+  // The beast: a black hide with a torn rim of light, its bones lit from within.
   c.globalAlpha = play.seen;
-  spot(X(play.x), Y(play.y + 0.9), 300, colors[1] + '50');
-  const at = (x, y) => [X(play.x + LENGTH * x), Y(play.y + LENGTH * y)];
-  const near = cat.near > 0 ? 3 : 7,
-    away = cat.near > 0 ? 7 : 3;
-  const groups = [
-    [away, 4],
-    [away + 8, 4],
-    [19, 9],
-    [0, 3],
-    [near, 4],
-    [near + 8, 4],
-  ];
-  for (const [from, n] of groups)
+  // The great head is drawn a little lower than it is, and so is who sits on it.
+  const stands = play.y - 0.2 * play.giant * Math.max(0, play.y - high);
+  spot(X(play.x), Y(stands + 0.9), 260, colors[1] + '38');
+  const at = (x, y) => [X(play.x + LENGTH * x), Y(stands + LENGTH * y)];
+  const near = cat.near > 0 ? LEGS : LEGS + 4,
+    away = cat.near > 0 ? LEGS + 4 : LEGS;
+  const line = (i, color, width) => {
+    const [x0, y0, x1, y1] = cat.bones.subarray(4 * i, 4 * i + 4);
+    c.strokeStyle = color;
+    c.lineWidth = Math.max(1, width);
+    c.beginPath();
+    c.moveTo(...at(x0, y0));
+    c.lineTo(...at(x1, y1));
+    c.stroke();
+  };
+  const thick = (i) => (cat.girth[4 * i] + cat.girth[4 * i + 1]) * LENGTH * unit;
+  for (const group of [
+    [[away, 4], [away + 8, 4]],
+    [[0, LEGS], [near, 4], [near + 8, 4], [TAIL, EYES - TAIL]],
+  ])
     for (const [grow, color] of [
-      [5, '#dcecff'],
-      [-3, '#231d57'],
-    ]) {
-      c.strokeStyle = color;
-      for (let i = from; i < from + n; i++) {
-        const [x0, y0, x1, y1] = cat.bones.subarray(4 * i, 4 * i + 4);
-        c.lineWidth = Math.max(2, (cat.girth[4 * i] + cat.girth[4 * i + 1]) * LENGTH * unit + grow);
-        c.beginPath();
-        c.moveTo(...at(x0, y0));
-        c.lineTo(...at(x1, y1));
-        c.stroke();
-      }
-    }
-  const s = LENGTH * unit;
-  c.translate(...at(cat.head[0], cat.head[1]));
-  c.rotate(-cat.head[2]);
-  c.lineWidth = 3;
-  c.strokeStyle = '#dcecff';
-  c.fillStyle = '#231d57';
-  c.beginPath();
-  for (const k of [-1, 1]) {
-    c.moveTo(k * 0.05 * s, -0.15 * s);
-    c.lineTo(k * 0.2 * s, -0.33 * s);
-    c.lineTo(k * 0.2 * s, -0.03 * s);
-  }
-  c.fill();
-  c.stroke();
-  oval(0, 0, 0.21 * s, 0.185 * s, '#dcecff');
-  oval(0, 0, 0.21 * s - 3, 0.185 * s - 3, '#231d57');
-  for (const k of [-1, 1]) {
-    const x = (0.088 * k + 0.04 * play.gaze[0]) * s;
-    oval(x, -0.012 * s, 0.056 * s, 0.056 * s * cat.mood[1], '#ffe45a');
-    oval(x + 0.02 * s * play.gaze[0], -0.012 * s, 0.02 * s, 0.046 * s * cat.mood[1], '#07050f');
-  }
-  oval(0.05 * s * play.gaze[0], 0.065 * s, 0.018 * s, 0.013 * s, '#ff9cab');
+      [3, colors[1]],
+      [-1, '#0b0716'],
+    ])
+      for (const [from, n] of group) for (let i = from; i < from + n; i++) line(i, color, thick(i) + grow);
+  for (let i = 0; i < HEAD; i++) line(i, colors[1] + 'c0', 4), line(i, '#f2faff', 1.6);
+  for (let i = EYES; i < FANGS; i++) if (cat.girth[4 * i + 2] > 0.1) line(i, '#ffb45a', 5), line(i, '#fff0c8', 2.4);
   c.restore();
 }

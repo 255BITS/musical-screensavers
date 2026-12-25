@@ -1,4 +1,5 @@
 import { clamp, random, smooth, wrap } from '../random.js';
+import { Gaits } from '../radio/gaits.js';
 import { silk } from './glaze.js';
 import { paperSleigh } from './paper-sleigh.js';
 import { express } from './miniature.js';
@@ -287,7 +288,7 @@ function ripples(nets, seed) {
 export function valley(models, seed, name) {
   const { nets } = models;
   const train = name === 'railway' ? express(nets, seed) : null;
-  const steam = train && paperSteam(seed);
+  const steam = train && paperSteam(seed, new Gaits(models.gaits, seed));
   const sleigh = train ? null : paperSleigh();
   let start = 0,
     road = null;
@@ -312,7 +313,7 @@ export function valley(models, seed, name) {
         road = null;
       }
       train?.update(t, air);
-      steam?.step(t, air);
+      steam?.step(t, air, dt, t - start > 8 && t - start < 17);
       if (train && t - start > 12.5 && t - start < 14) steam.strike(t, 0.1, 0.05);
       if (road?.nose > 1500) steam.leave(t);
     },
@@ -328,11 +329,6 @@ export function valley(models, seed, name) {
       // Once in a visit the kitten finds the valley under his tree.
       const age = t - start;
       const up = train ? smooth(8, 10.6, age) * smooth(18, 15.6, age) : 0;
-      // Leave the middle of the sky to the greeting.
-      const run =
-        Math.min(330, width * 0.17) +
-        40 * sin(0.21 * t) +
-        Math.min(330, width * 0.13) * smooth(15, 18.5, age);
       const hit = smooth(12, 12.5, age) * smooth(13.9, 13.1, age);
       if (up > 0) giantKitten(d, t, up, road.sign, air.stroke, hit);
       village(d, dx, air);
@@ -340,10 +336,12 @@ export function valley(models, seed, name) {
         d,
         t,
         [road?.funnel, -143],
-        road && road.sign * (run - 0.62 * run * up),
+        // Clear of the middle of the sky, which is the greeting's.
+        Math.min(125, 0.065 * width),
         -238 - 40 * up,
         118,
         road?.sign,
+        0.5 * width,
       );
       if (train) train.draw(d, air, road, t);
       else {

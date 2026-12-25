@@ -7,9 +7,11 @@ const far = 18;
 // whole number of times, and then turned inside out again and again in a lattice of balls.
 // What is left are domes, with chains of smaller domes along their edges, down to the size
 // of a pixel. A way for the camera is cut through all of it. The last mirror image of a
-// point says where on the skin it lies, so the skin is bent round the domes without a seam.
+// point says where on the skin it lies, so the skin is bent round the domes without a seam
+// (`fold` in fractal.js).
 export const spaceGLSL = /* glsl */ `
 uniform vec4 shape;   // order, how tight the balls sit, scale, a turn between the mirrors
+uniform vec2 spin;    // the cosine and sine of that turn, the same for every step
 uniform vec4 shift;   // along the way, outward, sideways / how space twists
 uniform vec4 way;     // where it bends, its roll, the size of a pixel at distance 1
 uniform vec4 aisle;   // the middle of the cut, and how wide and high it is
@@ -17,28 +19,29 @@ uniform mat3 rays;    // right, up, forward
 uniform vec3 stand;   // where we are
 uniform float finest; // how small the last domes may be
 uniform float pixel;  // the finest pixel of all passes, which must agree on what is there
-vec4 trap;            // the least of |x|, |y|, |z|, r^2 over the mirror images
-vec3 skinAt;          // the place on the skin, and how finely it is folded there
-float map(vec3 p,float t){
-  p.xy-=way.xy*p.z*p.z;
-  float open=(1.-length((p.xy-aisle.xy)/aisle.zw))*min(aisle.z,aisle.w);
+// How far inside the way that is cut through everything.
+float cut(vec3 p){return (1.-length((p.xy-aisle.xy)/aisle.zw))*min(aisle.z,aisle.w);}
+// The slice of space where the lattice begins.
+vec3 slice(vec3 p){
   float a=atan(p.y,p.x)+way.z+shift.w*p.z,h=3.14159265/shape.x;
   // Half a turn to each side, mirrored in the middle: so any order closes, whole or not.
   a=abs(mod(a+3.14159265,6.2831853)-3.14159265);
   a=abs(mod(a+h,2.*h)-h);
-  vec3 q=vec3(p.z,length(p.xy)*vec2(cos(a),sin(a)))*shape.z+shift.xyz;
-  float k=shape.z,fine=finest/(pixel*max(t,.05)),c=cos(shape.w),s=sin(shape.w);
-  trap=vec4(9.);
+  return vec3(p.z,length(p.xy)*vec2(cos(a),sin(a)))*shape.z+shift.xyz;
+}
+float map(vec3 p,float t){
+  p.xy-=way.xy*p.z*p.z;
+  float open=cut(p);
+  vec3 q=slice(p);
+  float k=shape.z,fine=finest/(pixel*max(t,.05));
   for(int i=0;i<8;i++){
     q=abs(2.*fract(.5*q+.5)-1.);
     float r=dot(q,q);
-    trap=min(trap,vec4(q,r));
     r=shape.y/max(r,1e-4);
     q*=r;k*=r;
-    if(i<2)skinAt=vec3(q.xz,k);
     // What is smaller than a pixel would only glitter.
     if(i>1&&k>fine)break;
-    q.xz=vec2(c*q.x-s*q.z,s*q.x+c*q.z);
+    q.xz=vec2(spin.x*q.x-spin.y*q.z,spin.y*q.x+spin.x*q.z);
   }
   return max(.3*q.y/k,open);
 }
@@ -103,6 +106,7 @@ export class Walls {
       // The frame before this one: how space lay, and where we stood.
       wasSpace: uniform(new T.Vector4()),
       wasWay: uniform(new T.Vector4()),
+      wasShift: uniform(new T.Vector2()),
       wasStand: uniform(new T.Vector3()),
       wasRays: uniform(new T.Matrix3()),
     });
@@ -151,11 +155,11 @@ export class Walls {
           float z=texelFetch(half_,clamp(mid+ivec2(i%3-1,i/3-1),ivec2(0),top),0).x;
           t=min(t,z);back=max(back,z);
         }
-        t=reach(rd,.99*t,12,.4,h);
+        t=reach(rd,.997*t,12,.5,h);
         // Either it only skims a wall and is not there yet, or it goes past an edge, and
         // then on to what is behind: never may it stop in the air between the two.
-        if(h>.8*way.w*t)t=reach(rd,t,24,.4,h);
-        if(h>.8*way.w*t&&t<.99*back)t=reach(rd,.99*back,20,.4,h);
+        if(h>.8*way.w*t)t=reach(rd,t,20,.5,h);
+        if(h>.8*way.w*t&&t<.99*back)t=reach(rd,.99*back,16,.5,h);
         t=min(t,${far}.);
         vec3 c=paint(rd,t);
         gl_FragColor=vec4(min(max(c,vec3(0.)),vec3(24.)),t);
@@ -165,7 +169,8 @@ export class Walls {
       uniform sampler2D before;
       uniform vec2 size;
       uniform float aspect,known;
-      uniform vec4 wasSpace,wasWay;  // how far space has moved on, its scale, twist and roll then
+      uniform vec4 wasSpace,wasWay;  // how far space has moved on, its scale, twist, order and roll then
+      uniform vec2 wasShift;
       uniform vec3 wasStand;
       uniform mat3 wasRays;          // the inverse
       // Bright specks count for less, or one of them would light a whole neighborhood.
@@ -202,8 +207,13 @@ export class Walls {
         vec3 p=stand+normalize(rays*vec3(xy,1.))*t;
         p.xy-=way.xy*p.z*p.z;
         float z=(p.z*shape.z+wasSpace.x)/wasSpace.y;
-        float turn=way.z-wasWay.z+shift.w*p.z-wasSpace.z*z,c=cos(turn),s=sin(turn);
-        p=vec3(mat2(c,s,-s,c)*p.xy*shape.z/wasSpace.y,z);
+        // While space folds, every mirror image goes a way of its own: which one is it, and
+        // where in it is this place.
+        float a=mod(atan(p.y,p.x)+way.z+shift.w*p.z+3.14159265,6.2831853)-3.14159265,h=3.14159265/shape.x;
+        float image=floor(.5*abs(a)/h+.5),rest=abs(a)-2.*h*image;
+        vec2 q=(length(p.xy)*vec2(cos(rest),abs(sin(rest)))*shape.z+shift.yz-wasShift)/wasSpace.y;
+        a=(a<0.?-1.:1.)*(6.2831853/wasSpace.w*image+(rest<0.?-1.:1.)*atan(q.y,q.x))-wasWay.z-wasSpace.z*z;
+        p=vec3(length(q)*vec2(cos(a),sin(a)),z);
         p.xy+=wasWay.xy*z*z;
         p=wasRays*(p-wasStand);
         vec2 uv=p.xy/max(1e-3,p.z)/vec2(aspect,1.)*.5+.5;
@@ -214,7 +224,9 @@ export class Walls {
         o=sum+d/off;
         // Where the past is of no use, the neighbors have to smooth the edge.
         here=mix(here,soft,1.-.9*keep/off);
-        gl_FragColor=vec4(wild(join(mix(here,o,.91*keep))),1.);
+        // What rushes past gets no time to pile up, or it would smear along its way.
+        keep*=.91-.22*smoothstep(3.,14.,length((uv-gl_FragCoord.xy/size)*size));
+        gl_FragColor=vec4(wild(join(mix(here,o,keep))),1.);
       }`);
     this.camera = new T.Camera();
     this.quad = noCull(new T.PlaneGeometry(2, 2), this.first);
@@ -240,7 +252,8 @@ export class Walls {
     u.known.value = this.count ? 1 : 0;
     const { shape, shift } = this.last,
       gone = u.shift.value.x - shift.x;
-    u.wasSpace.value.set(gone - 4 * Math.round(gone / 4), shape.z, shift.w, 0);
+    u.wasSpace.value.set(gone - 4 * Math.round(gone / 4), shape.z, shift.w, shape.x);
+    u.wasShift.value.set(shift.y, shift.z);
     u.before.value = this.kept[this.count % 2].texture;
     const now = this.kept[(this.count + 1) % 2];
     const saved = renderer.getRenderTarget();

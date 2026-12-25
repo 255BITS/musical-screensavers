@@ -377,7 +377,7 @@ const models = {
   },
   // It sits upright and faces the viewer: here the front is x.
   owl: {
-    box: [-0.36, 0.3, -0.42, 0.78, 0.32],
+    box: [-0.36, 0.3, -0.42, 0.92, 0.32],
     cell: 0.0165,
     parts: [
       limb([0, 0.12, 0], [0.01, 0.34, 0], 0.17, 0.165, 0.06, 1.05),
@@ -386,7 +386,9 @@ const models = {
       limb([0.01, 0.52, 0], [0.02, 0.56, 0], 0.15, 0.145, 0.05, 1.14),
       // The two discs of the face and the brow between them.
       limb([0.115, 0.545, 0.068], [0.125, 0.54, 0.07], 0.068, 0.066, 0.018),
-      limb([0.02, 0.65, 0.075], [-0.01, 0.755, 0.125], 0.04, 0.006, 0.03),
+      // Heavy ridges over the eyes, that run out into the horns.
+      limb([0.185, 0.585, 0.022], [0.12, 0.665, 0.115], 0.02, 0.03, 0.022),
+      limb([0.09, 0.665, 0.1], [-0.02, 0.87, 0.18], 0.045, 0.004, 0.03, 0.8),
       limb([0.16, 0.525, 0], [0.19, 0.475, 0], 0.022, 0.006, 0.012),
       limb([0.08, -0.03, 0.06], [0.12, -0.06, 0.06], 0.04, 0.03, 0.02),
     ],
@@ -394,7 +396,8 @@ const models = {
     legs: [9, -9, -9, -9, -9],
     eye: [0.186, 0.55, 0.071, 0.021],
     paint(x, y, z, ny, s) {
-      const bars = 0.5 + 0.5 * Math.sin(70 * y + 9 * Math.cos(26 * z));
+      // Only what shows between the feathers.
+      const bars = 0.4 + 0.2 * Math.sin(70 * y) * Math.sin(90 * z + 20 * y);
       const front = smooth(0.02, 0.12, x) * (1 - s);
       const back = [0.3, 0.2, 0.12].map((v) => v * (0.65 + 0.6 * bars));
       const breast = [0.78, 0.62, 0.42].map((v) => v * (0.55 + 0.5 * bars));
@@ -406,8 +409,9 @@ const models = {
       const rays = 0.85 + 0.15 * Math.cos(9 * Math.atan2(y - 0.55, Math.abs(z) - 0.071));
       const disc = [0.82, 0.68, 0.48].map((v) => v * rays * smooth(0, 0.075, r));
       const rim = smooth(0.082, 0.096, r);
-      const beak = smooth(0.17, 0.18, x) * smooth(0.03, 0.015, Math.abs(z));
-      return c.map((v, i) => mix(mix(disc[i], v * 0.7, rim), [0.1, 0.075, 0.05][i], beak));
+      const beak = smooth(0.17, 0.18, x) * smooth(0.03, 0.015, Math.abs(z)) * smooth(0.575, 0.56, y);
+      const brow = smooth(0.585, 0.62, y);
+      return c.map((v, i) => mix(mix(mix(0.6 * disc[i], v * 0.6, rim), v * 0.35, brow), [0.05, 0.04, 0.03][i], beak));
     },
   },
   heron: {
@@ -574,7 +578,7 @@ export const kinds = [...Object.keys(models), 'doe'];
 export const rigGLSL = /* glsl */ `
 uniform vec3 neckA,neckB;
 uniform vec4 legsAt,nod,gait,fold,place;
-uniform float rear;
+uniform float rear,bank;
 void swing2(inout vec2 p,inout vec2 n,vec2 c,float a){
   float s=sin(a),k=cos(a);
   mat2 m=mat2(k,s,-s,k);
@@ -604,9 +608,11 @@ void pose(inout vec3 p,inout vec3 n,vec4 bone){
     p.xy=a;n.xy=b;
   }
 }
-// To its place in the valley: x, z, heading, size. rear lifts the forehand.
+// To its place in the valley: x, z, heading, size. rear lifts the forehand, bank
+// leans the whole of it over its feet.
 vec3 stand(vec3 p,float ground){
   p.xy=vec2(-.1,.95)+turn(rear)*(p.xy-vec2(-.1,.95));
+  p.yz=turn(bank)*p.yz;
   p*=place.w;
   p.xz=turn(place.z)*p.xz;
   return p+vec3(place.x,ground,place.y);

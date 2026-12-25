@@ -1,19 +1,21 @@
 // The painted octopus on paper: the same tale and the same arms, seen flat.
 import { mix, random, smooth, TAU } from '../random.js';
 import { visitors } from './encounters.js';
-import { Arms } from './octopus-arms.js';
+import { Grip } from './octopus-grip.js';
 import { knots, print, rows } from './octopus-body.js';
 import { radiusAt, tall } from './octopus-pots.js';
 import { poseArms } from './octopus.js';
 import { Tale } from './octopus-tale.js';
+import { Gaits } from './gaits.js';
+import { Walk } from './octopus-walk.js';
 
 const wares = [
-  { clay: '#d9a468', glaze: '#3a160c', mark: '#f0cf9a' },
-  { clay: '#dfe9f2', glaze: '#1e49b8', mark: '#ffffff' },
-  { clay: '#17141a', glaze: '#d8742c', mark: '#f3dcc0' },
+  { clay: '#8d7350', glaze: '#2a120a', mark: '#a88e66' },
+  { clay: '#9a5128', glaze: '#120d0d', mark: '#c2ad86' },
+  { clay: '#14131a', glaze: '#93855f', mark: '#0c0b10' },
 ];
-const coats = ['#e8562a', '#c2408c', '#2fa08f', '#d9822b'];
-const petals = ['#ff5d7e', '#ffb21e', '#f3ecff', '#b04be8'];
+const coats = ['#7a2a1a', '#5c2450', '#1f5a4c', '#7c4818'];
+const petals = ['#7a1c30', '#6b2348', '#a89a84', '#472a72'];
 const still = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 function start(s) {
@@ -22,9 +24,11 @@ function start(s) {
   const first = Math.floor(3 * rng()),
     hand = visitors(design).side > 0 ? 1 : 2;
   const cords = new Float32Array(knots * 4 * rows);
+  const tale = new Tale(rng, [first, (first + hand) % 3, (first + 2 * hand) % 3], false);
+  tale.walk = new Walk(new Gaits(s.gaits, Math.floor(100 * Math.abs(design[4]))).octopus());
   return {
-    tale: new Tale(rng, [first, (first + hand) % 3, (first + 2 * hand) % 3], false),
-    arms: new Arms(cords, a.slice(0, 8), poseArms),
+    tale,
+    arms: new Grip(cords, a.slice(0, 8), poseArms),
     cords,
     stroke,
     clock: null,
@@ -51,6 +55,7 @@ export function octopus(s) {
     {
       ...p,
       way: tale.way,
+      walk: tale.walk,
       k: Array.from({ length: 8 }, (_, i) => p['k' + i]),
       grown: Array.from({ length: 8 }, (_, i) => p['g' + i]),
       kind: here.kind,
@@ -70,7 +75,7 @@ export function octopus(s) {
     -1.4 * h,
     2.8 * w,
     2.8 * h,
-    gradient(0, -h, 0, h, '#2a93a0', '#0d5272', '#062a48', '#04142c'),
+    gradient(0, -h, 0, h, '#14545a', '#0a3440', '#041a22', '#020c12'),
   );
   for (let i = 0; i < 7; i++) {
     const x = w * (i / 3 - 1.2) + 40 * Math.sin(0.2 * t + i);
@@ -79,7 +84,7 @@ export function octopus(s) {
     c.lineTo(x + 130, -1.4 * h);
     c.lineTo(x + 520, h);
     c.lineTo(x + 250, h);
-    c.fillStyle = '#9ff3ea12';
+    c.fillStyle = '#5fd0c40e';
     c.fill();
   }
   const size = 158,
@@ -91,7 +96,7 @@ export function octopus(s) {
     floor - 50,
     2.8 * w,
     2 * h,
-    gradient(0, floor - 50, 0, h * 1.2, '#8d7446', '#caa566', '#6d5534'),
+    gradient(0, floor - 50, 0, h * 1.2, '#3a3324', '#6a5c40', '#1c1710'),
   );
   const pot = (x, y, kind, far) => {
     const { clay, glaze } = wares[kind],
@@ -132,7 +137,7 @@ export function octopus(s) {
   if (p.sharkX > -14) {
     const x = X(here.x + p.sharkX * 0.6),
       y = -300;
-    c.fillStyle = '#0a2c44d0';
+    c.fillStyle = '#1c3a42d0';
     c.beginPath();
     c.moveTo(x + 330, y + 20);
     c.quadraticCurveTo(x + 100, y - 90, x - 300, y);
@@ -145,7 +150,7 @@ export function octopus(s) {
     c.lineTo(x - 60, y - 160);
     c.lineTo(x - 70, y - 30);
     c.fill();
-    oval(x + 250, y, 7, 7, '#d8f4ff');
+    oval(x + 250, y, 5, 5, '#020608');
   }
   for (const [i, one] of tale.pots.entries()) if (one && i !== 1) pot(one.x, 0, one.kind);
   const { glaze, mark } = wares[here.kind],
@@ -172,7 +177,7 @@ export function octopus(s) {
     }
     c.beginPath();
     for (const q of [...left, ...right]) c.lineTo(...q);
-    c.fillStyle = flower > 0.4 ? '#3f8a35' : living ? skin : glaze;
+    c.fillStyle = flower > 0.4 ? '#4a3c38' : living ? skin : glaze;
     c.fill();
     c.strokeStyle = living ? '#2a0d1c88' : mark;
     c.lineWidth = 1.6;
@@ -180,7 +185,7 @@ export function octopus(s) {
     if (flower < 0.4)
       for (let k = 4; k < knots; k += 5) {
         const [x, y, r] = at(i, k);
-        oval(x, y, 0.42 * r + 1, 0.42 * r + 1, living ? '#ffd9c4' : mark, 1.8);
+        oval(x, y, 0.42 * r + 1, 0.42 * r + 1, living ? '#a8806c' : mark, 1.8);
       }
     else {
       const [x, y] = at(i, knots - 1);
@@ -189,12 +194,12 @@ export function octopus(s) {
         oval(
           x + 34 * flower * Math.cos(q),
           y + 34 * flower * Math.sin(q),
-          20 * flower,
-          20 * flower,
+          9 * flower,
+          24 * flower,
           petals[i % 4],
         );
       }
-      oval(x, y, 13, 13, '#ffcf4a');
+      oval(x, y, 9, 9, '#2a1a20');
     }
   };
   const body = () => {
@@ -224,10 +229,11 @@ export function octopus(s) {
     for (const side of [-1, 1]) {
       const ex = cx + 0.58 * side * q,
         ey = cy - 0.95 * q,
-        r = 0.3 * q;
-      oval(ex, ey, r, r * Math.max(0.1, p.lid), living ? '#ffc23c' : mark);
-      oval(ex + p.gx * r, ey, r * (living ? 0.6 : 0.4), r * (living ? 0.24 : 0.4) * p.lid, '#120612');
-      if (!living) oval(ex, ey, r * 0.72, r * 0.72 * p.lid, glaze, 3);
+        r = 0.22 * q;
+      // A narrow eye with a level slit, sunk in a dark socket.
+      if (living) oval(ex, ey, 1.35 * r, 1.1 * r, '#0c0608');
+      oval(ex, ey, r, 0.5 * r * Math.max(0.1, p.lid), living ? '#c07a1c' : mark);
+      oval(ex + p.gx * r, ey, r * 0.62, r * 0.16 * p.lid, '#060204');
     }
   };
   const dry = tale.dry;

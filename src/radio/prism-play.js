@@ -16,12 +16,16 @@ export function lane(k, x) {
   const f = clamp((x - exit[0]) / (wire - exit[0]));
   return mix(exit[1], 2.3 - 0.5 * k, f * (1.5 - 0.5 * f * f));
 }
-const { sin, cos, PI, max, min } = Math;
+const { sin, cos, PI, max, min, abs } = Math;
 const speed = 2.7;
 // How far apart the rows of the great bow are.
 export const bow = (k) => 5.5 - 0.43 * k;
 export const cast = 8;
+// When, in the wheel, the white one begins to form.
+const dawn = 7.2;
 const never = 1e6;
+// The prism is long: each sets out at its own depth in it.
+const berth = [0.05, 0.6, -0.5, 0.32, -0.65, 0.5, -0.22];
 // Who sits where. Nobody is right above a neighbor, and the first bird, whose
 // string writes the titles, sits at an end of it, leaving the rest to write on.
 const orders = [
@@ -99,6 +103,13 @@ export class Play {
   perch(k) {
     return [4.9 + 1.12 * this.order[k], lane(k, 9)];
   }
+  // Whether it is time for bird k to come down on its ray; until then it is on its way.
+  rests(k, t) {
+    return k < 7 && !this.many && t <= this.lift + 0.09 * this.order[k] && this.since(k, t) > 0.72 * this.takes(k);
+  }
+  takes(k) {
+    return 4.6 + 0.22 * this.order[k];
+  }
   // Bird k at time t: x, y, z, how white it is, how big, folded. 7 is the white one.
   at(k, t, out) {
     const { lift, merge } = this;
@@ -117,7 +128,7 @@ export class Play {
         out[0] = heart[0];
         out[1] = heart[1];
         out[2] = 0;
-        if (t > merge - 0.02) {
+        if (t > this.lift + dawn) {
           this.together(t, out);
           const go = max(0, t - merge - 2.4);
           out[0] -= 0.75 * go * go;
@@ -140,64 +151,78 @@ export class Play {
       out[2] = 0;
       return out;
     }
+    const apart = berth[k] * smooth(0, 0.3, s) * smooth(2.4, 0.8, s);
     if (this.many) {
       const d = speed * s,
         far = d - deep;
       if (far < 0) {
         out[0] = heart[0] + d;
         out[1] = mix(heart[1], exit[1], d / deep);
-        out[2] = 0;
+        out[2] = apart;
         return out;
       }
       const [x, y] = arch(k, far);
       out[0] = x;
       out[1] = y;
-      out[2] = 0.5 * smooth(0, 3, s);
+      // In front of the flock that comes after them.
+      out[2] = apart + (1.15 + 0.4 * (k % 2 ? 1 : -1)) * smooth(0.4, 3, s);
       return out;
     }
     const [px, py] = this.perch(k),
-      u = clamp(s / (4.6 + 0.22 * this.order[k])),
+      u = clamp(s / this.takes(k)),
       e = u * (1.62 - 0.62 * u * u);
     const x = mix(heart[0], px, min(1, e));
     const free = sin(PI * u) ** 1.2;
     out[0] = x;
     out[1] = lane(k, x) + free * (0.24 + 0.16 * sin(2.2 * t + k));
-    out[2] = free * (1.5 * sin(1.9 * k + 0.6));
+    out[2] = apart + free * (0.75 + 0.85 * sin(1.9 * k + 0.6));
     out[5] = smooth(0.94, 1, u);
     if (u >= 1) out[1] = py;
     // It stands on its feet, not on its belly.
-    out[1] += 0.17 * out[5];
+    out[1] += 0.245 * out[5];
     out[4] *= 1.25;
     const l = t - lift - 0.09 * this.order[k];
     if (l > 0) {
-      // Up, and round and round, faster and closer.
+      // Up, and round and round; then they fall in side by side, each at the height it
+      // had, and go the white one's way, closer and closer, until each is only its light.
       const [cx, cy] = [8.2, 0.9];
-      const a = (k / 7) * TAU + this.sense * (0.75 * (t - lift) + 0.17 * (t - lift) ** 2);
-      const r = 1.95 * smooth(8.1, 3.4, l);
-      const go = smooth(0, 1.9, l);
-      out[0] = mix(out[0], cx + 1.3 * r * cos(a), go);
-      out[1] = mix(out[1] + 0.5 * sin(PI * clamp(l / 1.9)), cy + r * sin(a), go);
-      out[2] = mix(out[2], 0.9 * sin(a + 0.8), go);
+      const a = this.wheel(k, t - lift);
+      const r = 1.95,
+        go = smooth(0, 1.9, l),
+        abreast = this.abreast(t),
+        wide = 1 - 0.97 * smooth(1, 0.15, this.grown(k, t)),
+        row = this.row(k);
+      out[0] = mix(out[0], mix(cx + 1.3 * r * cos(a), cx + wide * (0.5 * abs(row) - 0.6), abreast), go);
+      out[1] = mix(out[1] + 0.5 * sin(PI * clamp(l / 1.9)), mix(cy + r * sin(a), 0.85 + 0.12 * sin(1.4 * t) - 0.56 * row * wide, abreast), go);
+      out[2] = mix(out[2], mix(0.9 * sin(a + 0.8), 1.2 + (row % 2 ? 0.7 : -0.7) * wide, abreast), go);
       out[5] = smooth(0.25, 0, l);
-      const near = smooth(5.6, 7.6, t - lift);
-      if (near > 0) {
-        const own = [out[0], out[1], out[2]];
-        this.together(t, out);
-        const gap = 1.5 * (1 - smooth(5.6, 8.2, t - lift));
-        out[0] += (k - 3) * 0.55 * gap;
-        out[1] += (3 - k) * 0.24 * gap;
-        for (let i = 0; i < 3; i++) out[i] = mix(own[i], out[i], near);
-        out[4] = mix(1.25, 1.75, near);
-        out[3] = smooth(7.5, 8.15, t - lift);
-      }
-      if (t >= merge) {
-        out[4] = 0;
-        out[0] = heart[0];
-        out[1] = heart[1];
-        out[2] = 0;
-      }
+      if (this.grown(k, t) <= 0) out[4] = 0;
     }
     return out;
+  }
+  // Where in the wheel bird k is, l seconds after the start; it stops as they fall in.
+  wheel(k, l) {
+    const p = clamp((l - 4.7) / 2.2),
+      turned = min(l, 4.7) + 2.2 * (p - p ** 3 + p ** 4 / 2);
+    return (k / 7) * TAU + this.sense * (0.7 * turned + 0.12 * turned * turned);
+  }
+  // Which place that gives it beside the others, -3 the highest: none crosses another.
+  row(k) {
+    const high = sin(this.wheel(k, 9));
+    let above = 0;
+    for (let i = 0; i < 7; i++) above += sin(this.wheel(i, 9)) > high;
+    return above - 3;
+  }
+  // How far the seven have fallen in beside one another.
+  abreast(t) {
+    return smooth(4.7, 6.9, t - this.lift);
+  }
+  // How much of bird k has feathers; the rest of it is light. In the wheel the seven
+  // go back into the light they came from, and the white one comes out of it.
+  grown(k, t) {
+    const l = t - this.lift;
+    if (l < 0 || t < split + 1) return 1;
+    return k === 7 ? smooth(dawn, dawn + 2.2, l) : 1 - smooth(6.5 + 0.05 * k, 8 + 0.05 * k, l);
   }
   // The place where they become one.
   together(t, out) {

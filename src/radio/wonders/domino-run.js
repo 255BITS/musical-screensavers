@@ -278,6 +278,16 @@ export const props = {
   shelf,
   cup: [bridge.x + bridge.long / 2, back],
   metronome: [-8, -101],
+  // Candles: where, how thick, how high.
+  candles: [
+    [-22, -97, 1.5, 15.5],
+    [-26.4, -94.6, 1.25, 10.5],
+    [-19.2, -101.5, 1.2, 19.5],
+    [6, -98, 1.3, 18],
+    [10.4, -101, 1.5, 22.5],
+    [47, -97, 1.6, 16.5],
+    [51.4, -94, 1.2, 11],
+  ],
 };
 const stuff = {
   wood: 0,
@@ -288,6 +298,8 @@ const stuff = {
   white: 5,
   black: 6,
   brass: 7,
+  wax: 8,
+  hot: 9,
 };
 
 class Works {
@@ -538,6 +550,63 @@ export function buildProps(hand, trait) {
     if (![2, 6, 7].includes(i))
       m.box([x + piano.key / 2, shelf - 0.4, back - 3.9], [1.2, 1.1, 5], stuff.black, { bevel: 0.16 });
   }
+  // Candles burn behind it all, each on its own iron dish and with its own runs.
+  props.candles.forEach(([x, z, r, h], i) => {
+    m.lathe(
+      [x, 0, z],
+      [
+        [0, 0.5],
+        [r + 1.5, 0.5],
+        [r + 2.1, 0.9],
+        [r + 2.2, 0.7],
+        [r + 1.4, 0],
+      ],
+      stuff.black,
+      { sides: 28 },
+    );
+    m.lathe(
+      [x, 0.5, z],
+      [
+        [r + 0.7, 0],
+        [r + 0.25, 0.7],
+        [r, 2],
+        [r * 0.95, h - 1.2],
+        [r * 1.04, h - 0.35],
+        [r * 0.86, h],
+        [r * 0.5, h - 0.35],
+        [0, h - 0.45],
+      ],
+      stuff.wax,
+      { sides: 28, tint: h / 4.5, high: h },
+    );
+    for (let k = 0; k < 5; k++) {
+      const a = 2.4 * k + i,
+        down = h * (0.3 + 0.12 * ((3 * k + i) % 5));
+      const [c, s] = [cos(a), sin(a)];
+      m.lathe(
+        [x + r * c, h - down, z + r * s],
+        [
+          [0, 0],
+          [0.34, 0.25],
+          [0.3, 0.9],
+          [0.16, down * 0.7],
+          [0.1, down],
+        ],
+        stuff.wax,
+        { sides: 8, tint: h / 4.5, low: down - h, high: down },
+      );
+    }
+    m.lathe(
+      [x, h, z],
+      [
+        [0.09, 0],
+        [0.07, 0.9],
+        [0, 0.95],
+      ],
+      stuff.black,
+      { sides: 6 },
+    );
+  });
   // The metronome keeps the time of the music.
   const [mx, mz] = props.metronome;
   const tier = (r) => r * Math.SQRT2;
@@ -583,5 +652,36 @@ export function buildProps(hand, trait) {
     bevel: 0.3,
     mover: 9,
   });
+  gantry(m);
   return m.geometry();
+}
+
+// The bar that stands the field up again (domino-bar.js), over the middle row.
+function gantry(m) {
+  const iron = { mover: 14, bevel: 0.12 };
+  const wide = 62.2;
+  m.box([0, 3.05, 0], [2 * wide, 1, 1], stuff.china, iron);
+  m.box([0, 4.05, 0], [2 * wide - 3, 0.16, 0.42], stuff.brass, { mover: 14, bevel: 0.05 });
+  // Its magnets, close together, just clear of the standing tops.
+  for (let i = 0; i < 31; i++) {
+    const x = 4 * (i - 15);
+    m.box([x, 2.5, 0], [2.5, 0.56, 0.7], stuff.hot, { mover: 15, bevel: 0.06 });
+    if (i % 5 === 0) m.box([x, 3, 0], [0.7, 1.12, 1.16], stuff.brass, { mover: 14, bevel: 0.08 });
+  }
+  for (const s of [-1, 1]) {
+    m.box([s * wide, 0.12, 0], [1.5, 4, 1.1], stuff.china, iron);
+    m.box([s * wide, 0, 0], [1.9, 0.5, 1.16], stuff.brass, { mover: 14, bevel: 0.1 });
+    m.lathe(
+      [s * wide, 4.1, 0],
+      [
+        [0.62, 0],
+        [0.3, 0.14],
+        [0.42, 0.5],
+        [0.2, 0.86],
+        [0, 1.05],
+      ],
+      stuff.brass,
+      { sides: 14, mover: 14 },
+    );
+  }
 }

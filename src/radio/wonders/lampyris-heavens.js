@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { billboards, noCull, shader, uniform } from '../../world.js';
-import { additive, scatter, stageGLSL } from '../stage.js';
+import { additive, stageGLSL } from '../stage.js';
 import { valleyGLSL } from './lampyris-swarm.js';
 import { beast, joints, rigGLSL } from './lampyris-beasts.js';
 
@@ -28,7 +28,7 @@ const charts = {
     0.93,
   ],
   owl: [
-    `-.01 .755 .125 1;.02 .66 0;-.01 .755 -.125 1;.18 .55 .075 1;.18 .55 -.075 1;.19 .47 0;0 .44 .2;0 .44 -.2;-.03 .15 .23;-.03 .15 -.23;-.07 -.08 .14;-.07 -.08 -.14;-.1 -.36 0 1`,
+    `-.02 .86 .175 1;.02 .67 0;-.02 .86 -.175 1;.18 .55 .075 1;.18 .55 -.075 1;.19 .47 0;0 .44 .2;0 .44 -.2;-.03 .15 .23;-.03 .15 -.23;-.07 -.08 .14;-.07 -.08 -.14;-.1 -.36 0 1`,
     '0-1 1-2 0-3 2-4 3-5 4-5 1-3 1-4 0-6 2-7 6-8 7-9 8-10 9-11 10-12 11-12 5-10 5-11',
     1.15,
   ],
@@ -43,7 +43,7 @@ export const away = 60;
 const head = `
 ${stageGLSL}
 ${valleyGLSL}
-uniform float foot,since,shown;
+uniform float foot,since,shown,raised;
 ${rigGLSL}
 `;
 
@@ -105,7 +105,7 @@ export class Figure {
           // Engraved: fine lines that follow the round of the body.
           float h=loc.y*(70./${high.toFixed(2)})+loc.x*9.+3.*loc.z;
           float line=smoothstep(.75,.1,abs(fract(h)-.5)*2.)*smoothstep(.9,.2,fwidth(h));
-          float come=smoothstep(1.2,3.4,since)*shown;
+          float come=smoothstep(1.2,3.4,since)*shown*raised;
           vec3 ink=mix(vec3(.30,.50,1.05),dye[1],.22);
           gl_FragColor=vec4(ink*(.06+.42*edge+.07*line)*come*(.75+.45*mass.x),1.);
         }
@@ -164,7 +164,7 @@ export class Figure {
             p.xy+=vec2(-way.y,way.x)*position.y*.0030*-p.z;
             paint=mix(vec3(.50,.72,1.2),dye[1],.3)*come*(.55+.35*run+.5*punch.x);
           }
-          paint*=shown*step(0.,since);
+          paint*=shown*raised*step(0.,since);
           gl_Position=projectionMatrix*p;
         }
       `,
@@ -198,40 +198,3 @@ export class Figure {
 }
 // The sky is laid out as one sees it from here, out over the water.
 export const eyrie = [0, 10.5, -19];
-
-// Where the stag of light goes when it leaves the water: from A over C to B.
-export const flight = 4;
-export const flown = (t) => {
-  const x = Math.min(1, Math.max(0, t / flight));
-  return x * (0.35 + x * (2.15 - 1.5 * x));
-};
-export const bow = (path, q) =>
-  path[0].map((a, i) => (1 - q) ** 2 * a + 2 * q * (1 - q) * path[1][i] + q * q * path[2][i]);
-// Sparks from its hooves and its coat hang in the air and come down again.
-export function wake(w) {
-  w.uniforms.path = uniform([0, 1, 2].map(() => new T.Vector3(0, -99, 0)));
-  w.uniforms.leapt = uniform(-1);
-  return scatter(
-    w,
-    900,
-    /* glsl */ `
-    float r=hash21(vec2(id,4.4)),s=hash21(vec2(id,8.8)),q=u*(.35+u*(2.15-1.5*u));
-    float age=leapt-${flight.toFixed(1)}*u;
-    p=(1.-q)*(1.-q)*path[0]+2.*q*(1.-q)*path[1]+q*q*path[2];
-    float big=1.+4.*q;
-    vec3 loose=vec3(r-.5,s-.3,fract(r*17.)-.5);
-    p+=loose*big*(1.+.9*age)+vec3(.15*sin(2.*clock+id),1.2-.32*age*age,0.)*big*smoothstep(0.,1.5,age);
-    float life=age/(2.2+2.4*s);
-    paint=mix(mix(dye[0],dye[1],s),dye[2],exp(-2.*age));
-    size=(.05+.05*r)*big;
-    alpha=step(0.,age)*sq(max(0.,1.-life))*(.5+.5*sin(9.*clock+40.*r))*1.6;
-    if(leapt<0.||life>1.)p=vec3(0.,-99.,0.);
-  `,
-    {
-      order: 13,
-      code: 'uniform vec3 path[3];uniform float leapt;',
-      fragment:
-        'float r2=dot(st,st);gl_FragColor=vec4(paint,(1.5*exp(-r2*26.)+.12*exp(-r2*5.)*smoothstep(1.,.6,r2))*alpha);',
-    },
-  );
-}

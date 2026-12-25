@@ -1,8 +1,7 @@
 import * as T from 'three';
 import { stageGLSL } from '../stage.js';
 import { noCull, shader, uniform } from '../../world.js';
-import { metalGLSL, sheetHalf } from './epicycle-parts.js';
-import { rim } from './epicycle-chart.js';
+import { metalGLSL, rim, sheetHalf } from './epicycle-parts.js';
 import { smooth } from '../../random.js';
 import { POINTS } from './epicycle-math.js';
 
@@ -20,6 +19,7 @@ export class Necklace {
     this.seats = new T.DataTexture(this.data, most, 1, T.RGBAFormat, T.FloatType);
     this.seats.needsUpdate = true;
     this.count = 0;
+    this.large = new Float32Array(most);
   }
   thread(line) {
     const { data } = this,
@@ -27,6 +27,7 @@ export class Necklace {
     let long = 0;
     const step = (i) => Math.hypot(line[4 * i] - line[4 * i - 4], line[4 * i + 1] - line[4 * i - 3]);
     for (let i = 1; i <= POINTS; i++) long += step(i);
+    const fresh = !this.count;
     this.count ||= Math.min(most, Math.round(long / (1.07 * size)));
     const gap = long / this.count;
     let at = 0,
@@ -42,17 +43,19 @@ export class Necklace {
       at += d;
     }
     this.count = n;
-    for (let i = 0; i < n; i++) {
+    // Their sizes are settled once, or beads would swell and shrink on the way.
+    for (let i = 0; fresh && i < n; i++) {
       let near = 1;
       for (let j = 0; j < i; j++) {
-        if (!data[4 * j + 2]) continue;
+        if (!this.large[j]) continue;
         near = Math.min(
           near,
           Math.hypot(data[4 * i] - data[4 * j], data[4 * i + 1] - data[4 * j + 1]) / size,
         );
       }
-      data[4 * i + 2] = near * smooth(0.5, 0.75, near);
+      this.large[i] = near * smooth(0.5, 0.75, near);
     }
+    for (let i = 0; i < n; i++) data[4 * i + 2] = this.large[i];
     this.seats.needsUpdate = true;
   }
 }
@@ -76,6 +79,7 @@ export function swarm(w, { order, small, large, seats }) {
     small,
     large,
     seats: uniform(seats),
+    fire: (w.uniforms.fire = uniform(0)),
     ride: (w.uniforms.ride = uniform(new T.Vector4(0, 0, 1, 0))),
   };
   const paint = {
@@ -88,7 +92,7 @@ export function swarm(w, { order, small, large, seats }) {
     side: T.DoubleSide,
     forceSinglePass: true,
   };
-  const add = (geometry, count, vert, frag, at) => {
+  const add = (geometry, count, vert, frag, at, until = 2) => {
     const g = new T.InstancedBufferGeometry();
     g.index = geometry.index;
     g.setAttribute('position', geometry.attributes.position);
@@ -99,7 +103,7 @@ export function swarm(w, { order, small, large, seats }) {
       order + at,
     );
     w.scene.add(mesh);
-    w.updates.push(() => (mesh.visible = u.ride.value.w > 0));
+    w.updates.push(() => (mesh.visible = u.ride.value.w > 0 && u.ride.value.z < until));
   };
   // The case, its dial and the enamel picture on it.
   add(
@@ -118,6 +122,7 @@ export function swarm(w, { order, small, large, seats }) {
     /* glsl */ `
     uniform sampler2D poured,cushion;
     uniform vec4 front,ride;
+    uniform float fire;
     varying vec2 p;
     varying vec3 at;
     flat varying float who,gone;
@@ -130,20 +135,28 @@ export function swarm(w, { order, small, large, seats }) {
       c+=brass*.12*(sat((.006-abs(r-1.8))/aa+.5)+.5*sat((.004-abs(r-.9))/aa+.5));
       vec2 uv=p/vec2(${(2 * sheetHalf[0]).toFixed(3)},${(2 * sheetHalf[1]).toFixed(3)})+.5;
       if(r<2.){
-        float wind=abs(texture2D(poured,uv).r)*step(.01,front.z);
+        float wind=max(0.,texture2D(poured,uv).r)*step(.01,front.z);
         vec4 soft=texture2D(cushion,uv);
         float dx=texture2D(cushion,uv+vec2(.006,0.)).r-soft.r,dy=texture2D(cushion,uv+vec2(0.,.01)).r-soft.r;
         vec3 n=normalize(vec3(-dx*2.4,-dy*2.4,1.));
-        vec3 gold=vec3(1.,.66,.22)*(.7*room(reflect(-v,n))+.2),glass=tone*(.3+1.2*beat_)+.12*room(reflect(-v,n));
+        // Old gold, black in the hollows.
+        float worn=wind>.3?fbm(p*4.+who):0.;
+        vec3 gold=vec3(1.,.6,.2)*(.62*room(reflect(-v,n))+.1)*(.3+.9*worn)*(.45+.55*smoothstep(.45,.98,soft.r)),glass=tone*(.3+1.2*beat_)+.12*room(reflect(-v,n));
         c=mix(c,mix(gold,glass,smoothstep(1.3,1.7,wind)),smoothstep(.3,.7,wind));
         c+=tone*.12*soft.g;
       }
       // From far off they are lamps, and the song runs along the string.
       float place_=who/max(ride.y,1.);
-      vec3 lamp=mix(ramp(.5+.5*sin(9.*place_+.3*swift),0.),vec3(1.,.8,.45),.08);
-      lamp*=lamp*1.5;
-      c*=1.-.55*ride.z;
-      c+=ride.z*lamp*(1.1+.8*beat_+2.2*partAt(0.,place_,.5))*smoothstep(2.1,1.2,r);
+      // A few are stained, the rest burn like candles behind horn.
+      float h=fract(who*.61803);
+      vec3 ember=mix(vec3(1.,.24,.035),vec3(1.,.5,.14),fract(who*.377));
+      vec3 lamp=h<.8?ember:tone/(.2+max(tone.r,max(tone.g,tone.b)));
+      c*=1.-.75*ride.z;
+      float core=exp(-r*r*2.6)+.12*smoothstep(2.1,1.,r);
+      // The flame lights each lamp as it comes by.
+      float since=fire*1.12-.04-place_,burning=smoothstep(0.,.02,since);
+      c+=ride.z*(mix(lamp,vec3(1.,.72,.34),.6)*core*2.6*burning*exp(-max(since,0.)*13.)*step(fire,.9999));
+      c+=ride.z*mix(.4,1.,burning)*lamp*core*(.32+.5*fract(who*.7548)+.5*beat_+1.5*partAt(0.,place_,.5));
       float x=(r-${(rim + 0.1).toFixed(2)})/.1;
       vec3 n=normalize(vec3(p/r*x*1.3,1.));
       vec3 b=metal(n,vec3(-p.y,p.x,0.)/r,v,at,brass,.7);
@@ -173,7 +186,7 @@ export function swarm(w, { order, small, large, seats }) {
     most * wheels,
     /* glsl */ `
     varying vec3 at;
-    varying vec2 q;
+    varying vec2 q,dial;
     flat varying vec4 made;
     flat varying float gone;
     void main(){
@@ -190,15 +203,17 @@ export function swarm(w, { order, small, large, seats }) {
       float R=length(arm),w=.011+.052*pow(R,.8);
       vec2 p=position.z<.5?(R+(position.y*2.-1.)*1.5*w)*vec2(cos(position.x),sin(position.x))
         :arm*position.x+normalize(vec2(-arm.y,arm.x))*(position.y-.5)*2.*w;
-      q=p; made=vec4(R,w,position.z,float(n)+key); gone=ride.w;
+      q=p; dial=c+p; made=vec4(R,w,position.z,float(n)+key); gone=ride.w;
       at=vec3(s.xy+(c+p)*s.z,large.w+.1*s.z);
       gl_Position=hidden(who)?vec4(0.,0.,9.,1.):projectionMatrix*viewMatrix*vec4(at,1.);
     }`,
     /* glsl */ `
     varying vec3 at;
-    varying vec2 q;
+    varying vec2 q,dial;
     flat varying vec4 made;
     flat varying float gone;
+    uniform sampler2D poured;
+    uniform vec4 front,ride;
     void main(){
       vec3 v=normalize(cameraPosition-at);
       float r=length(q),aa=max(length(dFdx(q)),length(dFdy(q)));
@@ -206,8 +221,13 @@ export function swarm(w, { order, small, large, seats }) {
       vec2 er=q/max(r,1e-5);
       vec3 m=metal(normalize(vec3(er*x*.7,1.)),vec3(-er.y,er.x,0.),v,at,mod(made.w,3.)<1.5?brass:rose,.7);
       c*=min(1.,2.*made.y/aa)*gone;
+      // They run behind the picture.
+      vec2 uv=dial/vec2(${(2 * sheetHalf[0]).toFixed(3)},${(2 * sheetHalf[1]).toFixed(3)})+.5;
+      c*=1.-smoothstep(.3,.7,abs(texture2D(poured,uv).r))*step(.01,front.z);
+      c*=1.-smoothstep(.0,.3,ride.z);
       gl_FragColor=vec4(m*c,c);
     }`,
     1,
+    0.3,
   );
 }

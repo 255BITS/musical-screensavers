@@ -2,12 +2,13 @@ import { TAU, clamp, mix, smooth, wrap } from '../random.js';
 import { cast } from './harmonograph-figures.js';
 
 // The paper version: a pen draws a flower, pulls the line out of it again and
-// makes an animal of it, which gets its colors and runs away.
+// makes a plate of it, black flesh and bone, which gets up and runs away.
 const order = ['horse', 'whale', 'crane', 'ship'];
 const inks = [
-  ['#1b2a6b', '#c8374a', '#1f8a8c', '#f0a184', '#5a3b7c'],
-  ['#0f3f52', '#d2552f', '#7a3f98', '#86d0c8', '#23607a'],
-  ['#4a1a4e', '#1d6fa8', '#d84a6a', '#f3b9a0', '#7a3a78'],
+  // ink, second and third ink, bone, what glows
+  ['#17100f', '#7a1016', '#14463f', '#cdb88c', '#ff7a1c'],
+  ['#11131a', '#86260c', '#1d3a63', '#c9b790', '#ffa026'],
+  ['#1a0f18', '#65101c', '#7a4a0c', '#cfb588', '#ff5a22'],
 ];
 const pace = { horse: 0.62, whale: 0.32, crane: 0.36, ship: 0.27 };
 
@@ -19,10 +20,10 @@ export function harmonograph({ w, h, c, clock, a, rect, oval, gradient, design, 
     side = count % 2 ? -1 : 1;
   const wide = Math.min(w * 0.92, 860),
     high = Math.min(h * 0.86, 430);
-  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#2b1a24', '#553024'));
-  for (let i = 0; i < 40; i++) rect(-2 * w, -h + (i * h) / 20 + 12 * a[i][0], 4 * w, 2, '#1c0f1688');
+  rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#0d0809', '#24130e'));
+  for (let i = 0; i < 40; i++) rect(-2 * w, -h + (i * h) / 20 + 12 * a[i][0], 4 * w, 2, '#07040588');
   rect(-wide + 14, -high + 18, 2 * wide, 2 * high, '#0a050a88');
-  rect(-wide, -high, 2 * wide, 2 * high, gradient(-wide, -high, wide, high, '#fbf1dc', '#dccdb2'));
+  rect(-wide, -high, 2 * wide, 2 * high, gradient(-wide, -high, wide, high, '#b0935f', '#7d5f38'));
   c.strokeStyle = ink[0] + '88';
   c.lineWidth = 4;
   c.strokeRect(-wide + 24, -high + 24, 2 * wide - 48, 2 * high - 48);
@@ -72,21 +73,23 @@ export function harmonograph({ w, h, c, clock, a, rect, oval, gradient, design, 
     const lines = cast[name](
       0.125 + (go > 0 ? go * { horse: 2, whale: 0.5, crane: 1.4, ship: 0.4 }[name] : 0),
     );
-    const tints = [null, ink[3], ink[4], ink[4], ink[0], '#fff6e6', ink[1], ink[3]];
+    const tints = [null, ink[0], ink[1], '#2a201a', '#050303', ink[3], ink[4], ink[0], '#97794b', '#8f7a55'];
     const wash = smooth(6.8, 8, age);
     const place = ([x, y]) => [x0 - side * x * scale, y0 - y * scale];
-    lines.forEach(([kind, line], i) => {
-      const part = clamp(pen * lines.length - i);
+    lines.forEach(([kind, line, how = {}], i) => {
+      // What the pen does not draw comes with the tone.
+      const part = how.etch ? (wash > 0.5 ? 1 : 0) : clamp(pen * lines.length - i);
       if (part <= 0) return;
       const points = line.map(place),
         n = Math.max(2, Math.ceil(points.length * part));
-      if (part < 1) tip = points[n - 1];
+      if (part < 1 && !how.etch) tip = points[n - 1];
       c.beginPath();
       points.slice(0, n).forEach(([x, y], j) => {
         if (!j)
           return kind && part === 1
             ? c.moveTo((x + points.at(-1)[0]) / 2, (y + points.at(-1)[1]) / 2)
             : c.moveTo(x, y);
+        if (how.sharp) return c.lineTo(x, y);
         const [u, v] = points[j - 1];
         c.quadraticCurveTo(u, v, (u + x) / 2, (v + y) / 2);
       });
@@ -101,8 +104,8 @@ export function harmonograph({ w, h, c, clock, a, rect, oval, gradient, design, 
         c.fill();
         c.globalAlpha = 1;
       } else c.lineTo(...points[n - 1]);
-      c.strokeStyle = ink[0];
-      c.lineWidth = 5 + 2 * mass[1];
+      c.strokeStyle = [ink[0], ink[0], ink[3], ink[1]][how.etch ?? 0];
+      c.lineWidth = (how.w ?? 1) * (2 + mass[1]);
       c.stroke();
     });
   }
@@ -119,9 +122,9 @@ export function harmonograph({ w, h, c, clock, a, rect, oval, gradient, design, 
     c.stroke();
   };
   const elbow = [0.5 * x + 150 * side, -high - 20 + 0.25 * y];
-  arm(0, -high - 40, ...elbow, 11, '#b07a2c');
-  arm(...elbow, x + 22, y - 118, 9, '#d8a047');
-  oval(...elbow, 13, 13, '#e8bd66');
-  arm(x + 8, y - 34, x + 26, y - 130, 21, ink[pen > 0 ? 0 : 1]);
-  arm(x, y, x + 7, y - 32, 8, '#e0a94c');
+  arm(0, -high - 40, ...elbow, 11, '#6e4a1c');
+  arm(...elbow, x + 22, y - 118, 9, '#8f6528');
+  oval(...elbow, 13, 13, '#a87c36');
+  arm(x + 8, y - 34, x + 26, y - 150, 9, '#120c0a');
+  arm(x, y, x + 7, y - 32, 5, '#9aa3ad');
 }

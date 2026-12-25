@@ -3,7 +3,7 @@ const { cos, exp, sin, PI } = Math;
 // How many feathers go round, and by how much one ring is larger than the
 // ring within it. `eye` is where the next tunnel begins, and how wide it is.
 export const beasts = {
-  peacock: { kind: 0, around: 16, step: 0.36, eye: [0, 0, 0.03] },
+  peacock: { kind: 0, around: 18, step: 0.46, eye: [0, 0, 0.03] },
   lion: { kind: 1, around: 15, step: 0.46, eye: [0.1896, 0.1464, 0.0186] },
   owl: { kind: 2, around: 22, step: 0.24, eye: [1.2, 0, 0.12] },
 };

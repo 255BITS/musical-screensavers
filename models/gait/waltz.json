@@ -1,0 +1,348 @@
+{
+ "name": "waltz",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "count": 512,
+ "z_dim": 8,
+ "hidden": 64,
+ "critic_hidden": 256,
+ "condition_dim": 5,
+ "out_dim": 12,
+ "pack": 4,
+ "power": 0.5,
+ "blend": 0.16,
+ "patterns_kept": 0.89605,
+ "steps": 5000,
+ "batch": 64,
+ "selected": 1000,
+ "block": [
+  32,
+  1,
+  7
+ ],
+ "torch": "2.13.0+cu126",
+ "numpy": "2.5.2",
+ "history": [
+  [
+   125,
+   0.57879
+  ],
+  [
+   250,
+   0.61152
+  ],
+  [
+   375,
+   0.52467
+  ],
+  [
+   500,
+   0.40548
+  ],
+  [
+   625,
+   0.39796
+  ],
+  [
+   750,
+   0.39581
+  ],
+  [
+   875,
+   0.39086
+  ],
+  [
+   1000,
+   0.38944
+  ],
+  [
+   1125,
+   0.39201
+  ],
+  [
+   1250,
+   0.39347
+  ],
+  [
+   1375,
+   0.39453
+  ],
+  [
+   1500,
+   0.39609
+  ],
+  [
+   1625,
+   0.39457
+  ],
+  [
+   1750,
+   0.39708
+  ],
+  [
+   1875,
+   0.40114
+  ],
+  [
+   2000,
+   0.39627
+  ],
+  [
+   2125,
+   0.39931
+  ],
+  [
+   2250,
+   0.39663
+  ],
+  [
+   2375,
+   0.40135
+  ],
+  [
+   2500,
+   0.39603
+  ],
+  [
+   2625,
+   0.39761
+  ],
+  [
+   2750,
+   0.39683
+  ],
+  [
+   2875,
+   0.39962
+  ],
+  [
+   3000,
+   0.39704
+  ],
+  [
+   3125,
+   0.40088
+  ],
+  [
+   3250,
+   0.40063
+  ],
+  [
+   3375,
+   0.39816
+  ],
+  [
+   3500,
+   0.39971
+  ],
+  [
+   3625,
+   0.40098
+  ],
+  [
+   3750,
+   0.40506
+  ],
+  [
+   3875,
+   0.40349
+  ],
+  [
+   4000,
+   0.40604
+  ],
+  [
+   4125,
+   0.40462
+  ],
+  [
+   4250,
+   0.40321
+  ],
+  [
+   4375,
+   0.407
+  ],
+  [
+   4500,
+   0.40748
+  ],
+  [
+   4625,
+   0.4061
+  ],
+  [
+   4750,
+   0.40283
+  ],
+  [
+   4875,
+   0.40443
+  ],
+  [
+   5000,
+   0.40501
+  ]
+ ],
+ "channels": [
+  "turn",
+  "his rise",
+  "her rise",
+  "his lean on",
+  "his lean out",
+  "her lean on",
+  "her lean out"
+ ],
+ "cues": [
+  "mid",
+  "late",
+  "standard",
+  "slow",
+  "half"
+ ],
+ "styles": {
+  "mid": {
+   "bars a second": 0.883,
+   "turn": 2.61,
+   "bars": 22
+  },
+  "late": {
+   "bars a second": 0.928,
+   "turn": 2.43,
+   "bars": 31
+  },
+  "standard": {
+   "bars a second": 0.789,
+   "turn": 2.73,
+   "bars": 22
+  },
+  "slow": {
+   "bars a second": 0.74,
+   "turn": 2.77,
+   "bars": 9
+  }
+ },
+ "trunk": 0.5,
+ "posture": {
+  "he": {
+   "on": 0.0338,
+   "out": 0.005
+  },
+  "she": {
+   "on": 0.0412,
+   "out": 0.0071
+  }
+ },
+ "sources": [
+  {
+   "name": "An American Ballroom Companion: Dance Instruction Manuals, ca. 1490-1920, video clips 47, 58, 62 and 76, Library of Congress, Music Division, 1998. Danced by Cheryl Stafford and Thomas Baird, reconstructed by Elizabeth Aldrich",
+   "url": "https://www.loc.gov/collections/dance-instruction-manuals-from-1490-to-1920/",
+   "licence": "Produced by the Library of Congress; its records say: No known restrictions on use or reproduction",
+   "changes": "The joints of both dancers read off every frame by a pose network (waltz_track.py), then heading, rise and lean over each bar (waltz_bars.py). No picture is kept."
+  }
+ ],
+ "seen": {
+  "network": {
+   "score": 0.40372665276791714,
+   "rise cm": 2.860702622977861,
+   "lean cm": 0.8490020235867967,
+   "turn deg": 9.75722229063574,
+   "spread": 0.4326338787940981,
+   "swing cm": 12.202969551086426,
+   "swing recorded cm": 12.662760211185828
+  },
+  "gaussian": {
+   "score": 0.3994709472515414,
+   "rise cm": 2.7411201813521373,
+   "lean cm": 0.8476856983439662,
+   "turn deg": 9.6015301484702,
+   "spread": 0.42257293602217605,
+   "swing cm": 12.05189037322998,
+   "swing recorded cm": 12.662760211185828
+  },
+  "replay": {
+   "score": 0.3706525591434632,
+   "rise cm": 2.790993868000337,
+   "lean cm": 0.841049379899797,
+   "turn deg": 9.703218582975888,
+   "spread": 0.47769704849337746,
+   "swing cm": 12.707778241927837,
+   "swing recorded cm": 12.662760211185828
+  },
+  "equation": {
+   "score": 0.9047666185091873,
+   "rise cm": 3.7378354975592365,
+   "lean cm": 1.8208262838780984,
+   "turn deg": 10.081027576116517,
+   "spread": 1.1795021889332018e-16,
+   "swing cm": 6.312294891023602,
+   "swing recorded cm": 12.662760211185828
+  }
+ },
+ "holdout": {
+  "network": {
+   "score": 0.4577,
+   "rise cm": 3.1083,
+   "lean cm": 0.9333,
+   "turn deg": 10.4061,
+   "spread": 0.4153,
+   "swing cm": 12.1764,
+   "swing recorded cm": 12.649
+  },
+  "gaussian": {
+   "score": 0.4593,
+   "rise cm": 3.1332,
+   "lean cm": 0.9384,
+   "turn deg": 10.6537,
+   "spread": 0.4189,
+   "swing cm": 12.2164,
+   "swing recorded cm": 12.649
+  },
+  "replay": {
+   "score": 0.4567,
+   "rise cm": 3.1443,
+   "lean cm": 0.9389,
+   "turn deg": 10.5015,
+   "spread": 0.4524,
+   "swing cm": 12.7272,
+   "swing recorded cm": 12.649
+  },
+  "equation": {
+   "score": 0.9158,
+   "rise cm": 3.7755,
+   "lean cm": 1.8444,
+   "turn deg": 10.0404,
+   "spread": 0.0,
+   "swing cm": 6.3069,
+   "swing recorded cm": 12.649
+  }
+ },
+ "reference": {
+  "row": 3,
+  "cue": [
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   -1.0
+  ],
+  "codes": [
+   0.29871007800102234,
+   1.2717561721801758,
+   0.6546742916107178,
+   -1.0270075798034668,
+   -1.6665412187576294,
+   -0.22730985283851624,
+   -1.0481081008911133,
+   0.6488067507743835,
+   -0.20898881554603577,
+   0.5129428505897522,
+   -1.1612591743469238,
+   0.8266135454177856
+  ]
+ },
+ "sha256": "ba2d4cd5b6d048f21775d8d7fc6d527b9009df5b45aa1e938e29c82b61370b6b"
+}

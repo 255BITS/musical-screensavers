@@ -108,27 +108,37 @@ const worlds = [
         c.beginPath();
         c.moveTo(0.3, 0);
         c.lineTo(0.88 * len, 0);
-        c.strokeStyle = '#ffffff66';
+        c.strokeStyle = '#2a0b2a66';
         c.stroke();
         c.restore();
       }
     }
   },
-  function seeds({ oval, m, t }) {
-    oval(0, 0, 1, 1, '#2a1409');
-    for (let i = 0; i < 230; i++) {
-      const r = 0.96 * Math.sqrt((i + 0.5) / 230),
-        at = i * golden;
-      const run = 0.5 + 0.5 * cos(TAU * ((i % 21) / 21 - 0.1 * t));
-      const s = 0.05 + 0.012 * m[i % 12];
-      oval(
-        r * cos(at),
-        r * sin(at),
-        s,
-        s,
-        r > 0.72 ? '#e8a21e' : run > 0.8 ? '#ffe678' : i % 3 ? '#8aa02c' : '#c0b43a',
-      );
-      oval(r * cos(at) - 0.013, r * sin(at) - 0.016, s * 0.3, s * 0.3, '#fffbd2aa');
+  function seeds({ c, oval, m, t, k }) {
+    oval(0, 0, 1, 1, '#120506');
+    // Stiff spines on the sunflower lattice, each leaning out over the next.
+    for (let i = 229; i >= 0; i--) {
+      const r = 0.94 * Math.sqrt((i + 0.5) / 230),
+        run = 0.5 + 0.5 * cos(TAU * ((i % 21) / 21 - 0.1 * t));
+      const long = 0.03 + 0.12 * r + 0.012 * m[i % 12];
+      c.save();
+      c.rotate(i * golden);
+      c.translate(r, 0);
+      oval(0, 0, 0.05, 0.05, '#1c0a08');
+      for (const [w, color] of [
+        [0.045, r > 0.6 ? '#4a1410' : '#2c3a12'],
+        [0.022, run > 0.85 ? '#ff7a2a' : r > 0.6 ? '#a8481c' : '#7c8a26'],
+      ]) {
+        c.beginPath();
+        c.moveTo(0, -w);
+        c.lineTo(long, 0);
+        c.lineTo(0, w);
+        c.closePath();
+        c.fillStyle = color;
+        c.fill();
+      }
+      oval(long, 0, max(k, 0.006), max(k, 0.006), '#ffcf8a');
+      c.restore();
     }
   },
   function cell({ c, oval, spot, m, a, t, k, ink }) {
@@ -150,8 +160,8 @@ const worlds = [
       c.save();
       c.translate(r * cos(at + 0.1), r * sin(at + 0.1));
       c.rotate(3 * a[i][2] + 0.2 * sin(t + i));
-      oval(0, 0, 0.075, 0.032, i % 3 ? '#ff5b6e' : ink[2]);
-      oval(0, 0, 0.052, 0.014, '#ffd0c4', max(k * 0.7, 0.006));
+      oval(0, 0, 0.075, 0.032, i % 3 ? '#a02a2c' : '#6a5a24');
+      oval(0, 0, 0.052, 0.014, '#e08a78', max(k * 0.7, 0.006));
       c.restore();
       spot(0.92 * r * cos(at), 0.92 * r * sin(at), 0.02 + 0.03 * m[i % 12], '#eaffd0');
     }

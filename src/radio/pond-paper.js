@@ -60,21 +60,21 @@ export function koi({
     Y = (y) => (cy - y) * k;
   const wide = 1.2 * w,
     tall = 1.2 * h;
-  rect(-wide, -tall, 2 * wide, 2 * tall, gradient(0, -h, 0, h, '#0b6f66', '#138a78', '#0a5a5c'));
+  rect(-wide, -tall, 2 * wide, 2 * tall, gradient(0, -h, 0, h, '#04201f', '#0a3d38', '#031718'));
   c.globalAlpha = hour;
-  rect(-wide, -tall, 2 * wide, 2 * tall, gradient(0, -h, 0, h, '#0a2347', '#0d3358', '#081c3b'));
+  rect(-wide, -tall, 2 * wide, 2 * tall, gradient(0, -h, 0, h, '#040f22', '#08203c', '#030b1a'));
   if (sign > 0) {
     // Night on the side of the white fish, day on the other.
     c.save();
     c.rotate(-wheel);
     const side = tale.hand > 0 ? 0 : -2 * wide;
     c.globalAlpha = sign * 0.9;
-    rect(side, -2 * wide, 2 * wide, 4 * wide, '#0b2c52');
+    rect(side, -2 * wide, 2 * wide, 4 * wide, '#0a2546');
     c.globalAlpha = sign * 0.6 * hour + 0.2 * sign;
-    rect(-2 * wide - side, -2 * wide, 2 * wide, 4 * wide, '#23a88f');
+    rect(-2 * wide - side, -2 * wide, 2 * wide, 4 * wide, '#0b3a33');
     c.restore();
   }
-  c.globalAlpha = 0.22;
+  c.globalAlpha = 0.12;
   for (let i = 0; i < 46; i++) {
     const x = 1.3 * w * a[i][3],
       y = 1.3 * h * d[i][1];
@@ -84,7 +84,7 @@ export function koi({
   c.globalAlpha = 1;
   // The banks and the falls between two ponds.
   for (const base of [0, step]) {
-    c.fillStyle = hour > 0.6 ? '#12301a' : '#24511d';
+    c.fillStyle = hour > 0.6 ? '#0a120d' : '#10190e';
     for (const s of [-1, 1]) {
       c.beginPath();
       c.moveTo(s * wide * 1.5, Y(base - 11));
@@ -101,8 +101,8 @@ export function koi({
     for (let i = 0; i < 44; i++) {
       const x = X(-3.2 + (6.4 * i) / 43);
       const long = (0.5 + 0.35 * sin(5 * i + 6 * clock)) * k;
-      rect(x, Y(lip + 0.3), 0.11 * k, long + 0.4 * k, i % 3 ? '#d9f3f2cc' : '#8fd0d6cc');
-      oval(x, Y(lip - 0.8) + 9 * sin(i + 5 * clock), 26, 15, '#eefcfb99');
+      rect(x, Y(lip + 0.3), 0.11 * k, long + 0.4 * k, i % 3 ? '#8fa9b8cc' : '#324c60cc');
+      oval(x, Y(lip - 0.8) + 9 * sin(i + 5 * clock), 26, 15, '#8ba2b066');
     }
   }
   if (moon > 0) {
@@ -137,7 +137,7 @@ export function koi({
     c.lineTo(-0.5, bend + width);
     c.lineTo(-0.25, bend * 0.4);
     c.quadraticCurveTo(0.25, 1.6 * width, 0.5, 0);
-    c.fillStyle = sign > 0.5 || i % 3 ? '#ffc443' : '#ff7a35';
+    c.fillStyle = sign > 0.5 ? '#d07a2a' : i % 3 ? '#8e9598' : '#a8351a';
     c.fill();
     c.restore();
   }
@@ -168,9 +168,9 @@ export function koi({
   for (const f of order) {
     const grow = at(misc.grow + f),
       calm = 1 - sign;
-    const skin = f ? '#17161f' : '#f6efe2',
-      flame = f ? '#ff8a2b' : '#ff5426';
-    const fin = f ? '#d6b48acc' : '#ffe9dccc';
+    const skin = f ? '#0c0c12' : '#cfcabd',
+      flame = f ? '#c4461a' : '#a81c12';
+    const fin = f ? '#7a4a2ab0' : '#a9b0b4b0';
     const wag = 0.2 * sin(4 * clock + f) + 0.2 * touch.part(1, 0.4, f * 0.5);
     if (calm > 0.05) {
       c.globalAlpha = calm;
@@ -252,7 +252,7 @@ export function koi({
     // One spot on the crown, in the color of the other.
     const crown = beside(f, 0.179, 0),
       r = mix(0.26, half / 6.4, sign) * k * max(0, 1 - 2 * grow);
-    oval(...crown, r, r, f ? '#fbf4e6' : '#e4301a');
+    oval(...crown, r, r, f ? '#c9c4b6' : '#8f1510');
     if (!f) {
       c.globalAlpha = sign;
       oval(...crown, r, r, '#17161f');
@@ -261,8 +261,8 @@ export function koi({
     if (grow > 0.3) head(f, grow, skin, flame);
     else
       for (const s of [-1, 1]) {
-        oval(...beside(f, 0.09, s * 0.85), 0.08 * k, 0.08 * k, '#ffb93a');
-        oval(...beside(f, 0.09, s * 0.88), 0.05 * k, 0.05 * k, '#0a0a10');
+        oval(...beside(f, 0.09, s * 0.85), 0.06 * k, 0.06 * k, '#4a2a10');
+        oval(...beside(f, 0.09, s * 0.88), 0.045 * k, 0.045 * k, '#050508');
       }
   }
   function head(f, grow, skin, flame) {
@@ -311,7 +311,7 @@ export function koi({
     oval(-0.05, 0, 0.3, 0.2, flame);
     for (const s of [-1, 1]) {
       oval(0.96, s * 0.1, 0.05, 0.045, '#1a0d0d');
-      oval(0.3, s * 0.27, 0.12, 0.12, '#ffd63d');
+      oval(0.3, s * 0.27, 0.12, 0.12, '#b8330c');
       oval(0.32, s * 0.27, 0.03, 0.1, '#120b10');
       shape('#ffb53a', [0.46, s * 0.1], [0.12, s * 0.14], [-0.3, s * 0.66], [0.1, s * 0.36]);
     }
@@ -334,14 +334,14 @@ export function koi({
         c.moveTo(x, y);
         c.arc(x, y, r, i, i + 5.95);
         c.closePath();
-        c.fillStyle = hour > 0.6 ? '#1f6b45' : '#4f9f3c';
+        c.fillStyle = hour > 0.6 ? '#0f211d' : '#17271a';
         c.fill();
         if (i % 4 === 0 && i < 9)
           for (let j = 0; j < 14; j++) {
             c.save();
             c.translate(x, y);
             c.rotate(2.4 * j + 0.1 * punch[1]);
-            oval((0.34 - 0.012 * j) * k, 0, (0.3 - 0.01 * j) * k, 0.12 * k, j < 7 ? '#ff9fb4' : '#ffd9dc');
+            oval((0.34 - 0.012 * j) * k, 0, (0.3 - 0.01 * j) * k, 0.12 * k, j < 7 ? '#4d0c14' : '#7c2a2c');
             c.restore();
           }
       }

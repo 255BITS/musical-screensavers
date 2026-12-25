@@ -5,7 +5,7 @@ import { TAU, clamp } from '../random.js';
 import { yearGLSL } from './equinox-year.js';
 import { instances, particleInputs } from './atmosphere.js';
 
-const { sin, cos } = Math;
+const { sin, cos, floor } = Math;
 
 // The path ends at the mill door. Shared by plant roots, the grass mesh
 // and the terrain so no strand or flower can float above the hill.
@@ -95,7 +95,9 @@ function* terrain(w) {
   w.scene.add(new T.Mesh(g, m));
 }
 
-const plantInputs = /* glsl */ `
+// Where the top of a flower is, over its root, as it stands in the wind and
+// under what sits on it. The flowers and the butterflies on them both ask here.
+export const plantInputs = /* glsl */ `
 ${particleInputs}
 ${yearGLSL}
 uniform int meadowRow,nectarRow;
@@ -111,6 +113,13 @@ float gust(vec3 p,vec4 v) {
   // downbeat and let the light cross the tips much faster than the wind.
   float push=partAt(0.,.5+.49*sin(.26*p.z),p.x*.055);
   return .16*push+.216*gust+.13*v.y+.13*action.y+.127*windShift+.197*lift+.116*sound.x;
+}
+vec3 bloomAt(vec3 here,vec4 plant,vec4 field,vec4 b,float now,float weight){
+  return vec3(
+    gust(here,field)*.372+.119*b.y+.05*weight,
+    (.448+.123*plant.x+.057*field.x)*now*(1.-.2*weight),
+    .131*plant.x+.13*weight
+  );
 }
 `;
 
@@ -212,12 +221,16 @@ function flowerGeometry() {
 
 function flowers(w, anchors, settings) {
   const base = flowerGeometry();
-  const g = instances(base, anchors.length / 3, { here: [anchors, 3], plant: [settings, 4] });
+  const g = instances(base, anchors.length / 3, {
+    here: [anchors, 3],
+    plant: [settings, 4],
+    weight: [new Float32Array(anchors.length / 3), 1],
+  });
   const mat = shader(
     w.uniforms,
     /* glsl */ `
     ${plantInputs}
-    attribute float part;
+    attribute float part,weight;
     const float blooms[4]=float[4](0.,1.,.92,0.);
     const vec3 tulips[5]=vec3[5](vec3(1.,.045,.09),vec3(1.,.36,.02),vec3(1.,.80,.10),vec3(1.,.90,.86),vec3(.50,.10,.86));
     const vec3 poppies[5]=vec3[5](vec3(1.,.10,.02),vec3(1.,.62,.03),vec3(1.,.78,.08),vec3(.14,.17,.80),vec3(1.,.46,.04));
@@ -235,11 +248,11 @@ function flowers(w, anchors, settings) {
       float heat=crest(.5+.061*here.x+.052*here.z);
       open*=.27+.73*now;
       open=clamp(open+.157*lift+.13*sound.y,.06,1.16);
-      float h=(.448+.123*plant.x+.057*field.x)*now;
+      vec3 top=bloomAt(here,plant,field,b,now,weight);
       float size=(.436+.119*plant.y+.068*a.y)*(.2+.8*now);
       float u=(part<.5 || part>2.5)?position.y:1.;
-      vec2 offset=vec2(gust(here,field)*.372+.119*b.y,.131*plant.x)*u*u;
-      vec3 p=here+vec3(offset.x,h*u-.014,offset.y);
+      vec2 offset=top.xz*u*u;
+      vec3 p=here+vec3(offset.x,top.y*u-.014,offset.y);
       if(part<.5 || part>2.5){
         p.xz+=rot(plant.w)*position.xz;
         ink=mix(vec3(.030,.16,.026),vec3(.22,.46,.07),.281+.343*u)*(.68+.21*a.y);
@@ -258,7 +271,7 @@ function flowers(w, anchors, settings) {
           ink=mix(vec3(1.,.553,.061),vec3(.442,.122,.004),smoothstep(.041,.187,u));
         }
         bud.xz=rot(plant.w+.191*a.z)*bud.xz;
-        bud.yz=rot(.67+.213*b.x+.16*windShift)*bud.yz;
+        bud.yz=rot(.67+.213*b.x+.16*windShift+.3*weight)*bud.yz;
         p+=size*bud;
       }
       p=mix(here-vec3(0.,.025,0.),p,1.-smoothstep(6.418,10.941,here.z+.429*plant.x+.671*sin(here.x)));
@@ -275,13 +288,18 @@ function flowers(w, anchors, settings) {
     { side: T.DoubleSide },
   );
   w.scene.add(noCull(g, mat));
+  return g.attributes.weight;
 }
 
 // The meadow and, on both sides of the path, a field of flowers in broad bands
-// that run up to the mill.
+// that run up to the mill. Returns the flowers that something may sit on, what
+// weighs on each, and which kind grows on a patch of the ground, if any.
 export function* meadow(w, rng) {
   yield* terrain(w);
-  const perches = [];
+  const perches = [],
+    beds = new Map(),
+    patch = (x, z) => 1000 * floor(3 * x) + floor(3 * z);
+  let load;
   for (const bloom of [false, true]) {
     const anchors = [],
       settings = [];
@@ -310,12 +328,15 @@ export function* meadow(w, rng) {
         bloom ? (((band + shift + stray) % 5) + 5) % 5 : clamp(a[0], -1, 1),
         rng() * TAU,
       );
-      if (bloom && Math.abs(x) < 5 && z > -0.64 && z < 4.5) perches.push([x, height(x, z) + 0.426, z]);
+      if (!bloom) continue;
+      beds.set(patch(x, z), settings.at(-2));
+      if (Math.abs(x) < 6.5 && z > -2.4 && z < 5.6)
+        perches.push({ here: [x, height(x, z), z], plant: settings.slice(-4), id: anchors.length / 3 - 1 });
     }
     yield;
-    if (bloom) flowers(w, anchors, settings);
+    if (bloom) load = flowers(w, anchors, settings);
     else blades(w, anchors, settings);
     yield;
   }
-  return perches;
+  return { perches, load, kind: (x, z) => beds.get(patch(x, z)) };
 }

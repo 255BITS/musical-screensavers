@@ -9,10 +9,98 @@ import { COLS, ROWS, blob, grain, line, oval, sheet, wash, wedge } from './domin
 const { sin, cos, PI, hypot, atan2 } = Math;
 const fine = 4;
 const ink = '#1b0a12';
-// The tiger canters on a horse's recorded canter (w.gaits), this many cells to a
-// height of the withers. The grass goes by as fast as its planted paws go back.
-const tall = 16,
-  pictures = 8;
+// The tiger gallops on a recorded cat's stride and leaps on a recorded cat's
+// bound (w.gaits). The field shows it in pictures, POSES to a stride, and holds
+// each one, so that every picture is a clean pose.
+const tall = 22, // cells to a height of the withers
+  poses = 6,
+  ground = 61.5,
+  rise = 1.3 * tall, // cells the trunk goes up for a height of the withers
+  home = 50, // where it runs on the spot
+  from = -52,
+  entry = 2 * (home - from), // cells of ground it takes to get there
+  away = 80,
+  set = 25, // the picture at which it gathers to leap
+  log = 54, // how far before it the log then lies: no paw stands or swings there
+  tail = [0, 1, 2, 3, 4, 5];
+
+// The poses of the whole visit, by the cells of ground covered since it set out.
+export class Tiger {
+  constructor(gaits, seed, still) {
+    this.stride = gaits.stride('gallop', undefined, seed, 'gait', 'cat');
+    this.jump = gaits.leaper({ animal: 'tiger', withers: tall, length: 2.3, height: 0.55, seed });
+    this.long = this.stride.length * tall;
+    this.step = this.long / poses;
+    this.still = still;
+    this.leaps = still ? Infinity : set * this.step;
+    this.lands = this.leaps + this.jump.total;
+    this.goes = still ? Infinity : this.lands + 9 * this.step;
+    // Come out of the leap into the part of the stride nearest its last pose.
+    const end = this.jump.pose(1).legs;
+    let least = Infinity;
+    for (let k = 0; k < 64; k++) {
+      const d = this.stride
+        .pose(k / 64)
+        .legs.reduce((sum, l, i) => sum + (l.x - end[i].x) ** 2 + (l.y - end[i].y) ** 2, 0);
+      if (d < least) [this.after, least] = [k / 64, d];
+    }
+    this.shots = [];
+  }
+  // Its place on the board and how far the ground has gone by under it. The
+  // two always add up to the cells covered, so a planted paw goes with the grass.
+  course(D) {
+    if (this.still) return { place: 60, way: 0 };
+    let place = D < entry ? from + D - (D * D) / (2 * entry) : home;
+    const e = D - this.goes;
+    if (e > 0) place += e < away ? (e * e) / (2 * away) : e - away / 2;
+    return { place, way: D - (place - from) };
+  }
+  pose(D) {
+    const run = (cells) => this.stride.pose(cells / this.long);
+    if (D <= this.leaps) return run(D);
+    if (D >= this.lands) return run(D - this.lands + this.after * this.long);
+    const p = this.jump.progressAt(D - this.leaps);
+    return this.jump.pose(p, {
+      from: run(this.leaps),
+      to: run(D - this.lands + this.after * this.long),
+    });
+  }
+  // The pose of picture n. A paw that was down in the picture before and still
+  // is stays on the same spot of the ground, also where the stride changes into
+  // the leap and back; a lifted one eases to where its own pose has it.
+  shot(n) {
+    while (this.shots.length <= n) {
+      const k = this.shots.length,
+        pose = this.pose(k * this.step),
+        { place, way } = this.course(k * this.step),
+        before = this.shots[k - 1];
+      const legs = pose.legs.map((leg, i) => {
+        const ground = place + tall * leg.x + way;
+        let off = 0;
+        if (before) off = leg.down && before.down[i] ? before.ground[i] - ground : 0.3 * before.off[i];
+        return { off, ground: ground + off, down: leg.down };
+      });
+      this.shots.push({
+        off: legs.map((l) => l.off),
+        ground: legs.map((l) => l.ground),
+        down: legs.map((l) => l.down),
+        pose: {
+          ...pose,
+          legs: pose.legs.map((leg, i) => ({
+            ...leg,
+            x: leg.x + legs[i].off / tall,
+            knee: [leg.knee[0] + legs[i].off / tall, leg.knee[1]],
+          })),
+        },
+      });
+    }
+    return this.shots[n].pose;
+  }
+  // The log it clears, on the ground: where it is on the board.
+  log(way) {
+    return home + log + this.course(this.leaps).way - way;
+  }
+}
 
 // Two bones from a to b, bent to one side.
 function knee(a, b, l, m, side) {
@@ -24,8 +112,32 @@ function knee(a, b, l, m, side) {
   return [a[0] + l * cos(t), a[1] + l * sin(t)];
 }
 
-// pose: the stride at this moment; late: its trunk a little earlier.
-function tigerFrame(pose, late, way, place, lift, crouch) {
+// Where the parts of a pose are on the board: the two roots of the legs, and
+// for each leg the knee or elbow, the hock or wrist and the paw.
+export function limbs(pose, place) {
+  const { legs, front, rear } = pose;
+  // The back arches when the feet come together and stretches in the leap.
+  const pull = clamp((legs[1].x + legs[3].x - legs[0].x - legs[2].x) / 1.6, -1, 1);
+  const reach = 17 + 2.6 * pull;
+  const hip = [place - reach, 40.2 - rise * rear],
+    chest = [place + reach - 2, 39 - rise * front];
+  const parts = legs.map((step, i) => {
+    const back = i % 2 === 0,
+      // The far pair stands a little inward.
+      at = place + (back ? -18 : 17) + (i < 2 ? 0 : back ? 1.5 : -1.5),
+      root = back ? hip : chest;
+    // Paw and hock (or wrist) as recorded, from under the shoulder or hip.
+    const on = ([u, v]) => [at + tall * u, ground - 1.2 * tall * v];
+    const foot = on([step.x, step.y]),
+      hock = on(step.knee);
+    return { root, joint: knee(root, hock, 12, back ? 12.5 : 11.5, back ? -1 : 1), hock, foot };
+  });
+  return { pull, hip, chest, parts };
+}
+
+// pose: the stride now; trail: the same a little earlier for each part of the
+// tail; late: earlier still for the head.
+function tigerFrame(pose, late, trail, way, place, timber) {
   const c = sheet(fine);
   c.fillStyle = wash(c, ['#0a1550', '#1c2f8c', '#4a3fa0', '#a8508c'], 0, 0, 0, 56);
   c.fillRect(0, 0, COLS, ROWS);
@@ -44,48 +156,47 @@ function tigerFrame(pose, late, way, place, lift, crouch) {
     }
     blob(c, paint, [...p, [130, 90], [-10, 90]]);
   };
-  ridge('#2b2470', 50, 10, 15, 0.25);
-  ridge('#17335f', 57, 7, 9, 0.5);
+  // The hills are far off and hardly move.
+  ridge('#2b2470', 50, 10, 15, 0.05);
+  ridge('#17335f', 57, 7, 9, 0.1);
   c.fillStyle = '#0d5a58';
   c.fillRect(0, 58.5, COLS, 12);
-  for (let i = 0; i < 26; i++) {
-    const x = ((((i * 21.7 - way) % 150) + 150) % 150) - 15,
-      s = i % 3;
-    wedge(
-      c,
-      ['#2fae7c', '#7ed67a', '#1a8a72'][s],
-      [0, 1, 2, 3].map((k) => [x - 1.1 * k * k * 0.5, 69 - (2.6 + s) * k]),
-      2.4,
-    );
+  // Few things on the ground and far apart: it goes by many cells a picture.
+  for (let i = 0; i < 4; i++) {
+    const x = ((((i * 47 + 9 - way) % 188) + 188) % 188) - 34;
+    for (let n = 0; n < 5; n++)
+      wedge(
+        c,
+        ['#2fae7c', '#7ed67a', '#1a8a72'][(i + n) % 3],
+        [0, 1, 2, 3].map((k) => [x + 2.6 * n - 0.7 * k * k, 69 - (2.4 + ((n + i) % 3) * 0.8) * k]),
+        3,
+      );
+  }
+  if (timber > -16 && timber < COLS + 16) {
+    // A fallen trunk, its sawn end toward the tiger.
+    line(c, '#2a1420', 6.8, [
+      [timber - 6, ground - 2.6],
+      [timber + 8, ground - 3],
+    ]);
+    line(c, '#8a5236', 1.8, [
+      [timber - 5, ground - 4.9],
+      [timber + 8, ground - 5.3],
+    ]);
+    oval(c, '#e0b074', timber - 6, ground - 2.6, 2.6, 3.4);
+    oval(c, '#8a5236', timber - 6, ground - 2.6, 1.1, 1.6);
   }
 
-  const { legs, rise, front, rear } = pose;
-  const a = TAU * pose.phase;
-  // The back arches when the feet come together and stretches in the leap.
-  const pull = clamp((legs[1].x + legs[3].x - legs[0].x - legs[2].x) / 1.2, -1, 1);
-  const x = place,
-    y = 36 - lift + crouch - 1.6 * tall * rise;
-  const reach = 17 + 2.6 * pull;
-  const hip = [x - reach, y + 1.2 - 1.6 * tall * (rear - rise)],
-    chest = [x + reach - 2, y - 1.6 * tall * (front - rise)],
-    spine = [x - 1, y - 4.4 + 2.6 * pull];
-  const ground = 61.5 - 0.92 * lift;
-  const leg = (root, which, back, near) => {
-    // Under where the shoulder or hip is on average, so a planted paw stays.
-    const step = legs[which];
-    const foot = [
-      x + (back ? -19 : 18) + tall * step.x + (near ? 0 : back ? 1.5 : -1.5),
-      ground - 1.4 * tall * step.y - (lift > 1 ? 3 : 0),
-    ];
-    const l = back ? 11.5 : 10.5,
-      m = back ? 13 : 12.5;
-    const joint = knee(root, foot, l, m, back ? -1 : 1);
+  const { pull, hip, chest, parts } = limbs(pose, place);
+  const y = 39 - rise * pose.rise,
+    spine = [place - 1, y - 4.4 + 2.6 * pull];
+  const leg = (which, near) => {
+    const { root, joint, hock, foot } = parts[which];
     const hide = near ? '#ff8a1c' : '#a84310';
-    const thick = back ? 8.6 : 7.2;
+    const thick = which % 2 ? 7.2 : 8.6;
     line(c, hide, thick, [root, [mix(root[0], joint[0], 0.6), mix(root[1], joint[1], 0.6)]]);
-    line(c, hide, 5, [root, joint, [mix(joint[0], foot[0], 0.55), mix(joint[1], foot[1], 0.55)]]);
-    line(c, hide, 3.6, [joint, foot]);
-    line(c, near ? '#fff0d0' : '#c89a78', 3.6, [foot, [foot[0] + 2.4, foot[1] + 0.2]]);
+    line(c, hide, 5, [root, joint, [mix(joint[0], hock[0], 0.55), mix(joint[1], hock[1], 0.55)]]);
+    line(c, hide, 4, [joint, hock, foot]);
+    line(c, near ? '#fff0d0' : '#c89a78', 3.8, [foot, [foot[0] + 2.6, foot[1] + 0.2]]);
     if (near)
       for (const k of [0.25, 0.6]) {
         const p = [mix(root[0], joint[0], k + 0.2), mix(root[1], joint[1], k + 0.2)];
@@ -95,14 +206,15 @@ function tigerFrame(pose, late, way, place, lift, crouch) {
         ]);
       }
   };
-  const tail = [0, 1, 2, 3, 4, 5].map((k) => [
+  // The tail follows the haunches late.
+  const whip = tail.map((k) => [
     hip[0] - 4 - 5.2 * k,
-    hip[1] - 2 - 1.6 * k + (1 + 0.9 * k) * sin(a - 0.8 * k) - (k > 3 ? 2 : 0),
+    hip[1] - 2 - 1.6 * k - (k > 3 ? 2 : 0) + (0.4 + 0.25 * k) * rise * (pose.rear - trail[k]),
   ]);
-  line(c, '#f27a18', 3.4, tail);
-  for (let k = 2; k < 6; k++) oval(c, ink, tail[k][0], tail[k][1], k === 5 ? 2.2 : 1.1, 2);
-  leg(chest, 3, false, false);
-  leg(hip, 2, true, false);
+  line(c, '#f27a18', 3.4, whip);
+  for (let k = 2; k < 6; k++) oval(c, ink, whip[k][0], whip[k][1], k === 5 ? 2.2 : 1.1, 2);
+  leg(3, false);
+  leg(2, false);
 
   const fur = wash(c, ['#ffb02e', '#ff8a1c', '#f0640f'], 0, y - 11, 0, y + 10);
   const body = [
@@ -124,8 +236,8 @@ function tigerFrame(pose, late, way, place, lift, crouch) {
     [spine[0] + 2, spine[1] + 9.6 - pull],
     [hip[0] + 5, hip[1] + 5.4],
   ]);
-  leg(hip, 0, true, true);
-  leg(chest, 1, false, true);
+  leg(0, true);
+  leg(1, true);
   for (let i = 0; i < 8; i++) {
     const k = i / 7;
     const px = mix(hip[0] - 3, chest[0] + 3, k),
@@ -144,7 +256,11 @@ function tigerFrame(pose, late, way, place, lift, crouch) {
   }
   // The head keeps level, as the head of a hunter does.
   // It is heavy, and follows the shoulders a little late.
-  const h = [chest[0] + 13.5, mix(chest[1], 33 - lift + crouch - 1.6 * tall * late.front, 0.6) - 7.5];
+  const [ahead, above] = pose.head;
+  const h = [
+    chest[0] + 13.5 + 6 * (ahead - 0.7),
+    mix(chest[1], 36 - rise * late.front, 0.5) - 7.5 - 0.4 * tall * (above + 0.2),
+  ];
   oval(c, '#e2660f', h[0] - 4.4, h[1] - 6, 2.7);
   oval(c, ink, h[0] - 4.2, h[1] - 5.8, 1.4);
   oval(c, fur, h[0], h[1], 8, 7.2, 0.12);
@@ -177,6 +293,8 @@ export class Hunt {
     this.from = beat;
     this.age = 0;
     this.frame = -1;
+    this.shot = 0; // pictures since the tiger set out
+    this.tiger = new Tiger(game.w.gaits, game.seed, game.still);
     this.color = new Uint8Array(4 * fall.field);
     // Seconds since a domino last jumped, or below 0 while it stands.
     this.jump = new Float32Array(fall.field).fill(-1);
@@ -189,28 +307,22 @@ export class Hunt {
     return this.quiet;
   }
   picture(t, beat) {
-    // A picture every quarter beat: two beats to a stride on the spot.
-    const k = Math.floor(4 * beat);
+    // As many pictures to the beat as keeps each near a sixth of a second.
+    const each = Math.max(1, Math.round(this.game.beats.length / 0.17));
+    const k = Math.floor(each * beat);
     if (k === this.frame && this.now) return;
     this.frame = k;
-    const run = smooth(3, 5.6, t),
-      gone = smooth(11, 13, t);
-    const jump = Math.max(0, sin(PI * clamp((t - 7.4) / 1.5)));
-    const place = this.game.still ? 60 : mix(-46, 57, run) + 112 * gone ** 1.5;
-    const stride = this.game.w.gaits.stride('canter'),
-      long = stride.length * tall,
-      way = this.game.still ? 0 : (long / pictures) * (k - Math.floor(4 * this.from));
-    // The legs go by the ground covered: the grass gone by and its own way.
-    const phase = this.game.still ? k / pictures : (way + place + 46) / long;
-    // It gathers before the leap and gives at the knees on landing.
-    const sink = (at) => Math.max(0, 1 - ((t - at) / 0.3) ** 2);
+    if (t >= 3) this.shot++;
+    const { tiger } = this,
+      D = this.shot * tiger.step,
+      { place, way } = tiger.course(D);
     this.now = tigerFrame(
-      stride.pose(phase),
-      stride.trunk(phase - 0.12),
+      tiger.shot(this.shot),
+      tiger.pose(Math.max(0, D - 6)),
+      tail.map((i) => tiger.pose(Math.max(0, D - 3 * i)).rear),
       way,
       place,
-      10 * jump,
-      3 * (sink(7.25) + sink(9.15)),
+      tiger.still ? -99 : tiger.log(way),
     );
   }
   step(dt, beat, age) {
@@ -245,19 +357,21 @@ export class Hunt {
           Math.abs(now[o + 2] - color[o + 2]);
         if (far > 70) {
           color.set(now.subarray(o, o + 4), o);
-          // Not all at once, or the whole animal would show its edges.
-          jump[i] = 2 - 0.07 * ((i * 0.6180339) % 1);
-          struck[i] = 0.2;
+          // A quick nod, over well before the next picture.
+          jump[i] = 2 - 0.015 * ((i * 0.6180339) % 1);
+          struck[i] = 0.08;
         }
       }
       const k = (jump[i] += dt);
       if (k < 1.5) angle[i] = -flat * clamp(k / 0.24) ** 1.7;
       else {
-        // Up in two frames, down in four, with a small knock at the end.
+        // Up in one frame, over in the new color, down in two.
         const u = Math.max(0, k - 2);
-        const up = u < 0.07 ? smooth(0, 0.07, u) : 1 - clamp((u - 0.07) / 0.13) ** 1.6;
-        angle[i] = -flat * (1 - 0.55 * up - 0.05 * sin(PI * clamp((u - 0.2) / 0.1)));
-        if (u > 0.05) face.set(color.subarray(o, o + 4), o);
+        const up = u < 0.035 ? smooth(0, 0.035, u) : 1 - clamp((u - 0.035) / 0.06) ** 1.5;
+        angle[i] = -flat * (1 - 0.3 * up);
+        // The new color comes in over two frames, not in one.
+        const part = dt / Math.max(dt, 0.065 - u + dt);
+        for (let j = 0; j < 4; j++) face[o + j] += part * (color[o + j] - face[o + j]);
       }
     }
     game.front.needsUpdate = true;

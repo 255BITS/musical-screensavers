@@ -2,7 +2,7 @@ import { assemble, cut, egg, join, rod, sculpt } from './sculpt.js';
 
 // The head and the flippers of the green turtle, modeled as solids. They share
 // the space of turtleBody in pelagic-bodies.js: x to a side, y up, z ahead.
-const { abs, max, min, hypot } = Math;
+const { abs, max, min } = Math;
 
 export const EYE = [0.957, 0.062]; // z, y
 export const head = (x, y, z) => {
@@ -14,9 +14,7 @@ export const head = (x, y, z) => {
   d = join(d, egg(x, y, z, 0, 0.012, 1.02, 0.082, 0.078, 0.105), 0.06);
   d = join(d, rod(x, y, z, [0, 0.03, 1.08], [0, -0.05, 1.118], 0.04, 0.012), 0.05);
   d = join(d, egg(x, y, z, 0, -0.058, 0.985, 0.078, 0.036, 0.115), 0.022);
-  // The mouth is a line with a slight smile.
-  const line = -0.034 - 0.02 * max(0, 1 - ((z - 0.99) / 0.09) ** 2) + 0.03 * max(0, 0.94 - z) * 4;
-  if (z > 0.89) d = cut(d, max(abs(y - line) - 0.0035, 0.05 - hypot(x * 0.6, max(0, z - 1.0))), 0.012);
+  // The slit of the mouth is finer than the solid can hold: the hide draws it.
   // A heavy brow, and the ball of the eye under it.
   d = cut(d, egg(x, y, z, 0.14, EYE[1], EYE[0], 0.03, 0.036, 0.05), 0.03);
   d = join(d, egg(x, y, z, 0.092, EYE[1], EYE[0], 0.034, 0.038, 0.043), 0.01);
@@ -93,22 +91,25 @@ vec3 turtleBend(int n,vec3 q,vec4 how){
     float k=sat((q.z-.45)/.6);
     q.y+=.05*how.w*sin(how.z-.8)*k*k;
     q.x+=.05*how.w*sin(.31*how.z)*k*k;
+    q.y+=turtleLift(how);
     return q;
   }
   if(n<3){
     // It flies: the whole wing beats, the tip comes late and the blade twists.
     float u=max(0.,q.x-.4);
-    float a=how.w*sin(how.z-1.7*u),b=how.w*cos(how.z-1.7*u);
+    float a=how.w*turtleBeat(how.z-1.7*u),b=how.w*turtleSpeed(how.z-1.7*u);
     float lift=(a*.56+.02)*u+.3*a*u*u;
     q.y+=lift+(q.z-.42+.75*u*u)*.5*b*smoothstep(0.,.5,u);
     q.x-=.32*lift*lift/(u+.12);
     q.z-=.2*b*u;
+    q.y+=turtleLift(how);
     return q;
   }
   float u=max(0.,-.5-q.z);
   float a=sin(.5*how.z+float(n)*1.6);
   q.y+=.35*how.w*a*u;
   q.x+=.18*how.w*cos(.5*how.z+float(n))*u;
+  q.y+=turtleLift(how);
   return q;
 }
 `;

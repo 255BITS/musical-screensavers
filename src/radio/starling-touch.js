@@ -3,12 +3,13 @@ import { mix, smooth } from '../random.js';
 import { uniform } from '../world.js';
 import { Contact } from './contact.js';
 import { scatter } from './stage.js';
-import { DEEP, LENGTH } from './starling-tale.js';
+import { resting } from './starling-rest.js';
+import { DEEP, LENGTH, pats } from './starling-tale.js';
 
 // What the lake, the sun and the birds do when something touches them. The time
 // course of an answer is the recorded knock; where things meet, and the water
 // that pours off the whale, are written here.
-export const PATS = [52.5, 55.1, 57.7].map((t) => t + 0.02);
+export const PATS = pats.map((t) => t + 0.02);
 const rate = 3.55; // how fast the whale comes on, in yards a second
 const far = -35;
 
@@ -23,7 +24,6 @@ export function starlingTouch(w, models, seed) {
   u.lakeNow = uniform(0);
   u.wake_ = uniform([new T.Vector4(), new T.Vector4()]); // where the whale is through the water
   u.shed_ = uniform(new T.Vector4()); // nose, where it breaks out, where back is, how much
-  u.pawAt = uniform(new T.Vector3(0.47, 0.47, 0));
   u.squash_ = uniform(new T.Vector3(1, 0, 0));
   u.startle_ = uniform(new T.Vector4(0, 0, 0, 0));
   const swell = touch.knock('whale', { vn: 1.1, tilt: 0.2, spin: 0.4, size: 5, g: 9, slow: 1.6 });
@@ -39,7 +39,7 @@ export function starlingTouch(w, models, seed) {
     next = 0,
     last = -1;
 
-  scatter(
+  const falls = scatter(
     w,
     1400,
     /* glsl */ `
@@ -67,7 +67,7 @@ export function starlingTouch(w, models, seed) {
     shape=vec2(.42+.2*h2,1.+1.2*life);
     // Along the way it is moving just now.
     angle=atan(cove.z*(.6+1.4*j),max(.5,2.*(5.+4.*h2)*life-1.2*h2))+.3*(h3-.5);
-    paint=mix(vec3(.42,.52,.72),vec3(1.25,.9,.6),day_.x*(.55+.45*j));
+    paint=mix(vec3(.2,.27,.33),vec3(.62,.24,.12),day_.x*(.55+.45*j));
     alpha=smoothstep(0.,.1,life)*min(1.,1.5*wet_)*(.55+.45*h3);
   `,
     {
@@ -84,6 +84,7 @@ export function starlingTouch(w, models, seed) {
     `,
     },
   );
+  resting(w, falls, () => u.shed_.value.w > 0);
 
   return {
     // Once a step, after the tale.
@@ -99,44 +100,24 @@ export function starlingTouch(w, models, seed) {
           touch.mark([s.x, 0, s.z + 2], 0.6, 4, tap, 10);
         }
     },
-    // Where the sun gives way under the paw, and where the pad lands on it.
-    pat(s, sun, side, offset) {
+    // How the sun gives in the hand, and what the grip throws off.
+    grip(s, sun, x) {
       let dip = 0,
-        push = 0;
-      if (s.t !== undefined && s.cat > 0) {
-        for (let k = 0; k < PATS.length; k++) {
-          const at = PATS[k];
+        squash = 0,
+        age = 9;
+      if (s.t !== undefined && s.hand > 0)
+        PATS.forEach((at, k) => {
           const c = give(s.t - at);
           if (k < 2) dip += c;
-          push += Math.abs(c);
-        }
-      }
-      // Struck, it goes: up and away, and comes back.
-      sun.y += 2.4 * dip;
-      sun.x -= side * 1.7 * dip;
-      // In the cat's own units, its shoulder at (.13, .55).
-      const cx = (sun.x * side - (offset - 7)) / 10.4,
-        cy = sun.y / 10.4;
-      const dx = 0.13 - cx,
-        dy = 0.55 - cy,
-        d = Math.hypot(dx, dy) || 1,
-        r = (sun.w * (1 - Math.min(0.06, 0.1 * push)) + 0.2) / 10.4;
-      const x = cx + (dx / d) * r,
-        y = cy + (dy / d) * r;
-      u.pawAt.value.set(x, y, 0);
-      // The give under the pad is slight and over at once: the same recorded
-      // course, run three times as fast.
-      let squash = 0;
-      if (s.t !== undefined && s.cat > 0) for (const at of PATS) squash += Math.abs(give(3 * (s.t - at)));
-      u.squash_.value.set((side * dx) / d, dy / d, Math.min(0.08, 0.12 * squash));
-      let age = 9;
-      if (s.t !== undefined) for (const at of PATS) if (s.t >= at && s.t - at < age) age = s.t - at;
-      u.startle_.value.set(
-        side * (offset - 7 + 10.4 * x),
-        10.4 * y,
-        age < 3 && s.cat > 0 ? 2.6 * age * 2.7 * Math.exp(1 - 2.7 * age) : 0,
-        0,
-      );
+          // The give under the fingers is slight and over at once: the same
+          // recorded course, run three times as fast.
+          squash += Math.abs(give(3 * (s.t - at)));
+          if (s.t >= at && s.t - at < age) age = s.t - at;
+        });
+      sun.y += 0.9 * dip;
+      u.squash_.value.set(0.6, 0.8, Math.min(0.08, 0.12 * squash));
+      u.startle_.value.set(x, s.held, age < 3 ? 2.6 * age * 2.7 * Math.exp(1 - 2.7 * age) * Math.min(1, s.hand) : 0, 0);
+      return 0.9 * dip;
     },
     // The whale through the surface: where, how hard, and the swell from it.
     whale(s, level, goal, side) {

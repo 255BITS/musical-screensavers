@@ -4,6 +4,7 @@ import { backdrop, sheet, scatter } from './stage.js';
 import { heavens } from './sky.js';
 import { skyWords } from './polar-words.js';
 import { contactGLSL } from './contact.js';
+import { spruces } from './polar-trees.js';
 
 // A valley in the far north with nothing in the sky but stars. Whatever light
 // falls on the snow comes from what the fox has painted.
@@ -11,6 +12,7 @@ export const prints = 72;
 export const landGLSL = /* glsl */ `
 uniform vec4 sheen,brush;
 uniform vec3 foxAt;
+uniform float range;
 float swell(vec2 p){
   float far=smoothstep(.5,2.4,abs(p.y));
   float h=far*(.34*noise(p*vec2(.33,.6)+salt)-.12+.1*noise(p*vec2(1.1,1.6)));
@@ -31,7 +33,7 @@ float ridge(float x,float z){
 float skyline(float x){return .012+.082*ridge(x,2.)+.012*noise(vec2(24.9*x+salt,salt));}
 // Whether a far place is hidden behind that range.
 bool beyond(vec3 p){
-  if(p.z>-9.)return false;
+  if(p.z>-range)return false;
   vec3 r=p-cameraPosition;
   return r.y/-r.z<skyline(r.x/-r.z+.0075*cameraPosition.x);
 }
@@ -44,6 +46,8 @@ export function land(w) {
   u.sheen = uniform(new T.Vector4());
   u.brush = uniform(new T.Vector4());
   u.foxAt = uniform(new T.Vector3());
+  // From how far away on things are hidden by the mountains.
+  u.range = uniform(9);
   u.moonAt = uniform(new T.Vector4(0, -50, 0, 1));
   u.steps = uniform(Array.from({ length: prints }, () => new T.Vector4(0, -50, 0, -99)));
   u.now = uniform(0);
@@ -57,7 +61,7 @@ export function land(w) {
     uniform vec2 sunk;
     float spruce(float x){
       float id=floor(x),h=hash21(vec2(salt,id)),r=abs(fract(x)-.5);
-      return (.24+.76*h)*max(0.,1.-2.1*r+.16*noise(vec2(x*14.,id)));
+      return (.1+.9*h*h)*max(0.,1.-(1.7+1.3*fract(h*7.))*r+.3*(noise(vec2(x*14.,id))-.5));
     }
     vec3 sky(vec3 ray,vec2 xy){
       vec2 q=ray.xy/max(.3,-ray.z);
@@ -105,14 +109,14 @@ export function land(w) {
       vec3 shale=mix(vec3(.03,.05,.09),vec3(.08,.12,.2),vein)*dim*2.;
       shale+=dim*.55*smoothstep(.46,.7,vein+.25*side)*smoothstep(mid-.05,mid,y);
       c=mix(shale,c,smoothstep(mid-.001,mid+.0007,y));
-      float wood=.006+.012*noise(vec2(7.1*x,salt))+spruce(x*118.+salt)*.016;
+      float wood=.006+.012*noise(vec2(7.1*x,salt))+max(spruce(x*118.+salt),.8*spruce(x*83.+7.*salt+.5*noise(vec2(x*40.,salt))))*(.006+.017*noise(vec2(31.*x+salt,3.)));
       c=mix(vec3(.002,.004,.009)+dim*.02,c,smoothstep(wood-.001,wood+.001,y));
       vec3 deep_=c*vec3(.5,.55,.66)*(.62+.5*ripple)*exp(-1.4*d)+vec3(.002,.006,.016);
       float crest=smoothstep(.77,.98,narrow+.27*stir);
       deep_+=(crest*.35+.1*ripple)*sheen.rgb*lit_*smoothstep(.0,.07,d)*(1.+lightLevel.y);
       // The great fox in the water, broken by the ripples.
       float over=(great.x-cameraPosition.x)/max(1.,cameraPosition.z-great.z);
-      deep_+=aurora(.1)*great.w*.16*exp(-sq((q.x-over+.05*stir)*9.))*smoothstep(-.01,-.06,q.y)*(.5+ripple)*smoothstep(-22.,-4.,great.z);
+      deep_+=aurora(.1)*great.w*.07*exp(-sq((q.x-over+.05*stir)*7.))*smoothstep(0.,-.05,q.y)*(.4+1.2*ripple*ripple);
       return mix(c,deep_,sea)+sea*script*.8+.0014*(hash21(xy*659.4)-.5);
     }
   `,
@@ -187,40 +191,7 @@ export function land(w) {
     `,
     },
   );
-  // Spruces on the shore, bowed with snow.
-  sheet(
-    w,
-    26,
-    20,
-    110,
-    /* glsl */ `
-    float step_=2.1,x=step_*(floor(cameraPosition.x/step_)+id-13.);
-    float h=hash21(vec2(x*1.7,salt)),h2=hash21(vec2(salt,x*1.7+4.));
-    float ok=step(.42,noise(vec2(x*.23,salt+3.))+.22*(h-.5)),k=st.y;
-    float tall=(.7+1.7*h*h2+.5*h)*ok;
-    float a=st.x*tau,count=11.*(.8+.4*h),tier=fract(k*count),floor_=floor(k*count);
-    float r=(.31*(1.-k)*(1.15-.72*tier)+.012)*tall*(.62+.38*abs(sin(a*3.5+floor_*2.3+h*9.)))*(.9+.2*noise(vec2(floor_*3.,h*9.)));
-    r*=step(.05,k);
-    vec2 q=vec2(x+1.7*h2,-2.55-1.1*h);
-    p=vec3(q.x+r*cos(a)+.04*tall*k*k*(h2-.5)+.01*k*sin(swift+x),swell(q)-.06+tall*(k-.045*(1.-tier)*(1.-k)),q.y+r*sin(a));
-    if(ok<.5)p=vec3(0.,-60.,0.);
-    paint=vec3(k,tier,h);
-    out_=vec3(cos(a),.55+.5*tier,sin(a));
-  `,
-    {
-      code: `${landGLSL} varying vec3 out_;`,
-      fragmentCode: `${landGLSL} varying vec3 out_;`,
-      fragment: /* glsl */ `
-      vec3 n=normalize(out_+.6*(vec3(noise(at.xy*31.),noise(at.yz*29.),noise(at.zx*33.))-.5));
-      float snow=smoothstep(.1,.3,paint.y+.25*(noise(at.xy*vec2(23.,31.))-.5))*smoothstep(1.,.55,paint.y)*.85;
-      vec3 base=mix(vec3(.012,.026,.03),vec3(.6,.68,.82),snow);
-      vec3 c=base*(mix(vec3(.02,.03,.07),vec3(.07,.1,.2),.5+.5*n.y)+sheen.rgb*sheen.w*(.5*sat(n.y)+.65*sat(-n.z)));
-      vec3 l=brush.xyz-at;float d=dot(l,l);
-      c+=base*aurora(.12)*brush.w*sat(.2+dot(n,normalize(l)))/(.5+1.6*d);
-      gl_FragColor=vec4(c,1.);
-    `,
-    },
-  );
+  spruces(w);
   // Prints with a light in them, and the snow that a paw throws up.
   sheet(
     w,
@@ -312,6 +283,8 @@ export function land(w) {
     size=.006+.01*sq(fract(id*.734))+.016*smoothstep(3.,6.,p.z);
     paint=mix(vec3(.35,.45,.7),sheen.rgb*1.6,.6*sheen.w);
     alpha=falloff(age)*(.22+.3*lightBand(idx));
+    // Not on the lens.
+    alpha*=smoothstep(.7,2.4,distance(cameraPosition,p));
   `,
     { points: true, code: landGLSL },
   );

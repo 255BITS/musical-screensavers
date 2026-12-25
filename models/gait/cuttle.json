@@ -1,0 +1,358 @@
+{
+ "name": "cuttle",
+ "format": "PGN6",
+ "recipe": "unified_v20",
+ "t1c_weight": 0.0,
+ "particlegan": "da0ae7bd4eb186fb7d7a91a0857103f9884c8ae8",
+ "seed": 0,
+ "count": 256,
+ "z_dim": 16,
+ "hidden": 64,
+ "critic_hidden": 128,
+ "condition_dim": 1,
+ "out_dim": 8,
+ "pack": 4,
+ "power": 0.2,
+ "blend": 0.16,
+ "patterns_kept": 1.0,
+ "steps": 4000,
+ "batch": 64,
+ "selected": 3900,
+ "block": [
+  32,
+  1,
+  16
+ ],
+ "torch": "2.13.0+cu126",
+ "numpy": "2.5.2",
+ "history": [
+  [
+   100,
+   0.58914
+  ],
+  [
+   200,
+   0.52879
+  ],
+  [
+   300,
+   0.53576
+  ],
+  [
+   400,
+   0.52654
+  ],
+  [
+   500,
+   0.51778
+  ],
+  [
+   600,
+   0.50816
+  ],
+  [
+   700,
+   0.50868
+  ],
+  [
+   800,
+   0.50515
+  ],
+  [
+   900,
+   0.49647
+  ],
+  [
+   1000,
+   0.48355
+  ],
+  [
+   1100,
+   0.48204
+  ],
+  [
+   1200,
+   0.4844
+  ],
+  [
+   1300,
+   0.4857
+  ],
+  [
+   1400,
+   0.48824
+  ],
+  [
+   1500,
+   0.48176
+  ],
+  [
+   1600,
+   0.4905
+  ],
+  [
+   1700,
+   0.49122
+  ],
+  [
+   1800,
+   0.48405
+  ],
+  [
+   1900,
+   0.48215
+  ],
+  [
+   2000,
+   0.48448
+  ],
+  [
+   2100,
+   0.49024
+  ],
+  [
+   2200,
+   0.47982
+  ],
+  [
+   2300,
+   0.48631
+  ],
+  [
+   2400,
+   0.48194
+  ],
+  [
+   2500,
+   0.48366
+  ],
+  [
+   2600,
+   0.48299
+  ],
+  [
+   2700,
+   0.49171
+  ],
+  [
+   2800,
+   0.47812
+  ],
+  [
+   2900,
+   0.48788
+  ],
+  [
+   3000,
+   0.48895
+  ],
+  [
+   3100,
+   0.48253
+  ],
+  [
+   3200,
+   0.4874
+  ],
+  [
+   3300,
+   0.48167
+  ],
+  [
+   3400,
+   0.4842
+  ],
+  [
+   3500,
+   0.48658
+  ],
+  [
+   3600,
+   0.48526
+  ],
+  [
+   3700,
+   0.48694
+  ],
+  [
+   3800,
+   0.47917
+  ],
+  [
+   3900,
+   0.47809
+  ],
+  [
+   4000,
+   0.47877
+  ]
+ ],
+ "channels": [
+  "reach at 0.08 of the mantle",
+  "reach at 0.13 of the mantle",
+  "reach at 0.18 of the mantle",
+  "reach at 0.23 of the mantle",
+  "reach at 0.28 of the mantle",
+  "reach at 0.33 of the mantle",
+  "reach at 0.38 of the mantle",
+  "reach at 0.43 of the mantle",
+  "reach at 0.48 of the mantle",
+  "reach at 0.53 of the mantle",
+  "reach at 0.58 of the mantle",
+  "reach at 0.63 of the mantle",
+  "reach at 0.68 of the mantle",
+  "reach at 0.73 of the mantle",
+  "reach at 0.78 of the mantle",
+  "seconds"
+ ],
+ "rest": {
+  "all": [
+   0.47389,
+   0.48243,
+   0.5007,
+   0.5279,
+   0.55347,
+   0.57387,
+   0.58496,
+   0.59943,
+   0.61633,
+   0.63315,
+   0.64726,
+   0.65301,
+   0.65493,
+   0.65226,
+   0.65096
+  ]
+ },
+ "cues": [],
+ "animals": {
+  "left fin": 4,
+  "right fin": 5
+ },
+ "cue range": [
+  [
+   1.0
+  ],
+  [
+   1.0
+  ],
+  [
+   1.0
+  ]
+ ],
+ "sources": [
+  {
+   "name": "'Giant cuttlefish (Sepia apama).webm' by southoz, Wikimedia Commons",
+   "url": "https://commons.wikimedia.org/wiki/File:Giant_cuttlefish_(Sepia_apama).webm",
+   "licence": "CC BY 2.0",
+   "changes": "The reach of the fin's edge from the mantle measured in frames 301 to 551 by our own tracker (cuttlefin.py), smoothed along the fin, cut into beats, resampled to 32 steps and closed."
+  }
+ ],
+ "holdout": {
+  "each animal left out, mean": {
+   "network": {
+    "score": 0.9578,
+    "rmse in spreads": 1.2347,
+    "travel %": 23.9801,
+    "variety": 0.9272
+   },
+   "gaussian": {
+    "score": 0.9277,
+    "rmse in spreads": 1.2689,
+    "travel %": 53.9868,
+    "variety": 1.3544
+   },
+   "equation": {
+    "score": 1.2129,
+    "rmse in spreads": 1.2129,
+    "travel %": 36.036,
+    "variety": 0.0
+   },
+   "replay": {
+    "score": 0.9938,
+    "rmse in spreads": 1.2613,
+    "travel %": 35.1396,
+    "variety": 0.9931
+   }
+  },
+  "by animal": {
+   "left fin": {
+    "network": {
+     "score": 1.0787820770430716,
+     "rmse in spreads": 1.3472363688493956,
+     "travel %": 22.21522331237793,
+     "variety": 0.6375582814216614
+    },
+    "gaussian": {
+     "score": 1.0291020465182257,
+     "rmse in spreads": 1.3818956238712103,
+     "travel %": 28.99288558959961,
+     "variety": 0.9059886336326599
+    },
+    "equation": {
+     "score": 1.3481768070701907,
+     "rmse in spreads": 1.348176809017649,
+     "travel %": 38.94202423095703,
+     "variety": 5.052101315072832e-08
+    },
+    "replay": {
+     "score": 1.0810987199600801,
+     "rmse in spreads": 1.3778349718971103,
+     "travel %": 22.79769515991211,
+     "variety": 0.7255069017410278
+    },
+    "cycles": 4
+   },
+   "right fin": {
+    "network": {
+     "score": 0.8367315603306998,
+     "rmse in spreads": 1.12209079169219,
+     "travel %": 25.744962692260742,
+     "variety": 1.2168000936508179
+    },
+    "gaussian": {
+     "score": 0.8263403642855273,
+     "rmse in spreads": 1.1558317891935075,
+     "travel %": 78.98072052001953,
+     "variety": 1.8028874397277832
+    },
+    "equation": {
+     "score": 1.0776390720433442,
+     "rmse in spreads": 1.0776390954609796,
+     "travel %": 33.13006591796875,
+     "variety": 5.901887334403e-07
+    },
+    "replay": {
+     "score": 0.9065380343908627,
+     "rmse in spreads": 1.1447765621604633,
+     "travel %": 47.48152542114258,
+     "variety": 1.2607473134994507
+    },
+    "cycles": 5
+   }
+  },
+  "fit to all": {
+   "score": 0.49443883066486505,
+   "rmse in spreads": 0.7946923248928848,
+   "travel %": 28.822708129882812,
+   "variety": 0.9433227777481079
+  }
+ },
+ "reference": {
+  "row": 3,
+  "cue": [
+   1.0
+  ],
+  "codes": [
+   -1.9276682138442993,
+   -2.3990910053253174,
+   -0.3786391615867615,
+   -0.6854566335678101,
+   0.5082080364227295,
+   0.09465596824884415,
+   -0.07982277870178223,
+   -0.07068438082933426
+  ]
+ },
+ "sha256": "ddc82b00cf5a4b78648acfcf15bfbc84eab72c5fd621964ca4074dee6a7e9613"
+}

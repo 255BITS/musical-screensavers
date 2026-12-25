@@ -65,8 +65,42 @@ function silhouette(c, step, rear, rider) {
     c.beginPath();
     c.ellipse(1, -43, 7, 7, 0, 0, TAU);
     c.fill();
+    // A lance, and what is left of its pennant.
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(18, 6);
+    c.lineTo(-4, -84);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(-1.5, -74);
+    c.lineTo(-27, -66);
+    c.lineTo(-7, -65);
+    c.lineTo(-22, -56);
+    c.lineTo(1, -63);
+    c.fill();
     c.restore();
+  } else {
+    // A rolled tent and its poles.
+    c.beginPath();
+    c.ellipse(-3, -95, 19, 8, 0, 0, TAU);
+    c.fill();
+    c.lineWidth = 1.8;
+    for (const y of [-91, -97, -102]) {
+      c.beginPath();
+      c.moveTo(-44, y + 9);
+      c.lineTo(28, y - 7);
+      c.stroke();
+    }
   }
+  // Hair under the neck and the belly.
+  c.lineWidth = 1.6;
+  c.beginPath();
+  for (let x = -30; x < 48; x += 3.5) {
+    const y = -50 - 6 * sin(0.08 * (x + 30));
+    c.moveTo(x, y);
+    c.lineTo(x - 2, y + 8 + 4 * sin(5 * x));
+  }
+  c.stroke();
   c.restore();
 }
 
@@ -82,7 +116,7 @@ function above(c, coat, cloth, rider) {
   oval(43, 0, 17, 5, coat);
   oval(66, 0, 12, 5, coat);
   oval(-3, 0, 19, 15, cloth);
-  if (rider) oval(-3, 0, 8, 8, '#fff1d8');
+  if (rider) oval(-3, 0, 8, 8, '#15121a');
 }
 
 // The caravan. After a while one sees it from above, and there the shadows get
@@ -93,8 +127,8 @@ export function train(c, { w, h, t, clock, side, night, dusk, punch }) {
     over = smooth(0, 3, age) * (1 - smooth(27, 30, age));
   const sand = night ? '#6c8fc2' : dusk ? '#ee7c33' : '#f6b355',
     shade = night ? '#1d2558' : dusk ? '#5d1c4c' : '#7c3148',
-    coat = night ? '#3a2a45' : '#6d351f';
-  const cloths = ['#c32625', '#ffcf70', '#2d7480'];
+    coat = night ? '#17141f' : '#2c1712';
+  const cloths = ['#5a1a1a', '#6b4424', '#1f3a42'];
   const foot = 150 + 95 * over;
   c.fillStyle = sand;
   c.beginPath();

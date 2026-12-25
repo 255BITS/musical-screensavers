@@ -1,37 +1,10 @@
 import * as T from 'three';
 import { noCull, shader, uniform } from '../world.js';
 import { sheet, stageGLSL } from './stage.js';
+import { quills, wingGLSL } from './starling-seraph.js';
 import { DEEP, LENGTH } from './starling-tale.js';
 import { writersGLSL } from './starling-words.js';
 
-// A wing from its root: a goes over the fan of veins, r out along them. Fore
-// wings and hind wings, the hind ones with a tail.
-export const wingGLSL = /* glsl */ `
-  uniform vec4 wing_,fly_;
-  uniform vec2 stroke_; // the recorded stroke at the root and, later, at the tip
-  vec2 wingAt(bool hind,float a,float r){
-    float th,R;
-    if(hind){
-      th=mix(-1.4,.2,a);
-      R=.6+.13*sin(pi*pow(a,.8))+.26*bell((a-.2)/.055);
-      R-=.025*(1.-abs(sin(6.*pi*a)))*step(.3,a);
-      th+=.1*sin(pi*r)*(a-.6);
-    }else{
-      th=mix(.06,1.06,a)+.2*sin(pi*r)*(a-.35);
-      R=.72+.36*pow(a,1.6)-.2*pow(a,14.);
-      R-=.02*(1.-abs(sin(7.*pi*a)));
-    }
-    return r*R*vec2(cos(th),sin(th));
-  }
-  // On the tower, folded as far as the beat has it.
-  vec3 spreadOut(vec2 q,float side){
-    float beat_=mix(stroke_.x,stroke_.y,sat(q.x)),fold=.3+.5*beat_;
-    vec3 g=vec3(side*(.075+q.x)*cos(fold),q.y+.1*q.x*beat_,-q.x*sin(fold)*.8);
-    g=g*8.8+vec3(0.,.1,-.5);
-    g.xy=turn(fly_.w)*g.xy;
-    return wing_.xyz+g;
-  }
-`;
 // The way of the light between the place of the sun and the lamp.
 export const emberGLSL = /* glsl */ `
   uniform vec4 ember_,lamp_; // how far, how much and which way, where from, lamp lit
@@ -50,11 +23,10 @@ const flight = /* glsl */ `
   ${emberGLSL}
   ${writersGLSL}
   uniform vec4 cove;      // light, flock, side of the sun, height of the sun
-  uniform vec4 forms;     // whale, wings, cat, eye
+  uniform vec4 forms;     // whale, wings, hand, eye
   uniform vec4 whale_;    // nose, height, mouth, start of the dive
-  uniform vec4 cat_,eye_,sunAt;
-  uniform vec4 startle_;
-  uniform vec3 pawAt;
+  uniform vec4 hand_,eye_,sunAt; // hand: where, how far shut, how high, round what
+  uniform vec4 startle_,core_;
   uniform vec2 migration; // speed, how low they fly
   vec4 A,B,C,D,E;
   float id;
@@ -110,6 +82,10 @@ const flight = /* glsl */ `
     const float L=23.,K=${(LENGTH / 23).toFixed(4)},jaw=.27;
     float s=1.-sqrt(1.-.998*r1),phi=tau*r2,stroke=1.7*clock;
     float gone=0.;
+    // The fire in it shows its bones: the birds crowd on the ribs, and it shines
+    // through the hide between them.
+    float bone=(floor(s*24.)+.5)/24.;
+    s=mix(s,bone+.4*(s-bone),core_.w*step(kind,.78)*smoothstep(.27,.33,s)*smoothstep(.8,.7,s));
     vec3 q;// along, up, towards us, from the nose
     if(kind<.78){
       float r=3.9*pow(sat(s*6.5),.5)*mix(1.,.15,pow(smoothstep(.2,.96,s),.85));
@@ -123,11 +99,11 @@ const flight = /* glsl */ `
         // The line of the mouth.
         float line=-.9;
         side=b>line?1.:-1.;
-        if(abs(b-line)<.3)gone=1.;
+        if(abs(b-line)<.38)gone=1.;
         vec2 hinge=vec2(-jaw*L,line);
         q.xy=turn(side*whale_.z*(side>0.?.48:.74))*(q.xy-hinge)+hinge;
       }
-      if(length(vec2(s*L-(jaw+.035)*L,b-.6))<.78)gone=1.;
+      if(length(vec2(s*L-(jaw+.035)*L,b-.6))<.92)gone=1.;
     }else if(kind<.89){
       // A long flipper on the near side.
       float l=r1,w_=(r3-.5)*1.7*(1.-.75*l*l);
@@ -153,26 +129,35 @@ const flight = /* glsl */ `
     return vec4(c.x,c.y,-35.+q.z,1.-gone);
   }
 
-  // Wings for the lighthouse: the tower is the body between them. The birds sit
-  // along the edges and the veins, and the light fills what is between.
+  // Six wings for the belfry. The birds sit along the arms and the edges of the
+  // quills, and the fire fills what is between.
   vec3 wings(){
     float side=mod(id,2.)*2.-1.,r=rnd(.4431),a=rnd(.7548777),b=rnd(.5698403),c=rnd(.3819660);
-    // Two feelers over the roof.
-    if(r<.035){
-      float l=r/.035;
-      vec3 g=vec3(side*(.12+2.4*l*l+.25*sin(3.*l)*sin(wing_.w)),3.4+3.4*l-.9*l*l,-.4)+.06*(vec3(a,b,c)-.5);
-      if(l>.94)g+=.35*(vec3(a,b,c)-.5);
-      g.xy=turn(fly_.w)*g.xy;
-      return wing_.xyz+g;
+    if(r<.1){
+      // A ring of thorns behind the head.
+      float l=r/.1,round_=a*tau;
+      vec2 g=vec2(cos(round_),sin(round_))*(2.75+.12*(b-.5));
+      if(l>.5){
+        float thorn=(floor(a*24.)+.5)/24.*tau,out_=b*(mod(floor(a*24.),3.)==0.?1.5:.7);
+        thorn+=(c-.5)*.05*(1.-out_/1.6);
+        g=vec2(cos(thorn),sin(thorn))*(2.75+out_);
+      }
+      g=turn(.05*clock)*g;
+      vec3 to=vec3(g.x,2.05+g.y,-1.3);
+      to.xy=turn(fly_.w)*to.xy;
+      return wing_.xyz+to;
     }
-    bool hind=c>.56;
-    float n=hind?6.:7.;
+    int pair=c<.36?0:c<.76?1:2;
+    float n=pair==0?${quills[0]}.:pair==1?${quills[1]}.:${quills[2]}.;
     vec2 at_;
-    if(r<.5)at_=vec2(a,mix(.955,1.012,b));
-    else if(r<.62)at_=vec2(a<.5?.0:1.,b)+vec2(.012*(rnd(.17)-.5),0.);
-    else if(r<.86)at_=vec2((floor(a*(n-1.))+1.)/n+(rnd(.17)-.5)*.022/(.25+b),.06+.92*b);
-    else at_=vec2(a,.47+.05*sin(a*n*tau)+.02*(b-.5));
-    return spreadOut(wingAt(hind,sat(at_.x),at_.y),side)+vec3(0.,0.,.12)+.05*vec3(A.x,B.y,C.z);
+    if(r<.3)at_=vec2(a,.05*b*b); // the arm
+    else{
+      float quill=floor(a*n),y=pow(b,.7),s=rnd(.17)<.5?-1.:1.;
+      float end=1.-.05*fract(quill*.618+float(pair)*.37)-.2;
+      if(r<.44){s*=rnd(.29);y=(end+.2-.2*abs(s*s*s))/1.;}
+      at_=vec2((quill+.5+.5*s*(1.-.5*smoothstep(.5,1.,y)))/n,y*(r<.44?1.:end+.02));
+    }
+    return spreadOut(wingAt(pair,sat(at_.x),at_.y),side,pair)+vec3(0.,0.,.1)+.05*vec3(A.x,B.y,C.z);
   }
   // Half an eye. The sun on the horizon is the iris, and the lake has the rest.
   vec4 eye(){
@@ -211,59 +196,43 @@ const flight = /* glsl */ `
     q.y=max(q.y,.06);
     return vec4(sunAt.x+q.x,q.y,sunAt.z+1.4+.25*A.z,1.);
   }
-  // A cat that sits on the horizon with the lake for a floor. It is put together
-  // of round limbs; the unit is its height.
-  vec2 limb(vec2 a,vec2 b,float ra,float rb){
-    float t=rnd(.7548777),g=tau*rnd(.5698403),r=rnd(.611)<.3?1.:sqrt(rnd(.3819660));
-    return mix(a,b,t)+mix(ra,rb,t)*r*vec2(cos(g),sin(g));
-  }
-  vec2 about(vec2 q,vec2 o,float a){return turn(a)*(q-o)+o;}
-  vec4 cat(){
-    float kind=rnd(.2360680),k=kind;
-    float sway=sin(cat_.w);
+  // A hand that comes up out of the lake with the sun in it. The fingers lie
+  // along a ball: down its far side they would be hidden, and are left out.
+  vec4 hand(){
+    float kind=rnd(.2360680),t=rnd(.7548777),g=tau*rnd(.5698403),r=rnd(.611)<.34?1.:sqrt(rnd(.3819660));
+    float R=hand_.w,grip=hand_.y;
     vec2 q;
-    const vec2 neck=vec2(.15,.72);
-    if(k<.24)q=limb(vec2(-.12,.27),vec2(.07,.6),.205,.125); // back
-    else if(k<.38)q=limb(vec2(-.13,.2),vec2(-.09,.19),.2,.19); // haunch
-    else if(k<.42)q=limb(vec2(-.08,.045),vec2(.09,.04),.05,.038); // hind foot
-    else if(k<.5)q=limb(vec2(.06,.36),vec2(.12,.58),.12,.1); // chest
-    else if(k<.56)q=limb(vec2(.12,.45),vec2(.135,.05),.065,.04);
-    else if(k<.58)q=limb(vec2(.135,.036),vec2(.185,.034),.036,.034);
-    else if(k<.68){
-      // The arm with the paw: on the ground, up, and on the ball.
-      // It comes down on the rim of the sun, wherever that is.
-      vec2 paw=cat_.y<1.?mix(vec2(.21,.045),vec2(.35,.68),cat_.y):mix(vec2(.35,.68),pawAt.xy,cat_.y-1.);
-      vec2 top=vec2(.13,.55),elbow=mix(top,paw,.5)+vec2(.01,-.05)*min(cat_.y,1.);
-      float one=rnd(.4931);
-      q=one<.4?limb(top,elbow,.07,.05):one<.72?limb(elbow,paw,.05,.036):limb(paw,paw+vec2(.028,-.004),.044,.04);
-    }else if(k<.72)q=limb(vec2(.09,.63),vec2(.17,.76),.105,.095); // neck
-    else if(k<.9){
-      float one=rnd(.4931);
-      if(one<.62)q=limb(vec2(.175,.81),vec2(.205,.805),.134,.126);
-      else if(one<.74)q=limb(vec2(.275,.768),vec2(.315,.762),.068,.054); // snout
-      else if(one<.98){
-        // Two ears, wide at the root.
-        float t=rnd(.7548777),s=2.*rnd(.5698403)-1.,near=step(.5,rnd(.8191));
-        vec2 root=mix(vec2(.24,.9),vec2(.115,.9),near),tip=mix(vec2(.272,1.02),vec2(.078,1.03),near);
-        tip.x-=.03*near*smoothstep(.9,1.,sin(1.3*cat_.w));
-        q=mix(root,tip,t)+vec2(s*.062*(1.-t),0.);
-      }else{
-        // Whiskers.
-        float s=floor(3.*rnd(.5698403))-1.;
-        q=vec2(.33,.765)+rnd(.7548777)*vec2(.16,.035*s-.02);
-      }
-      // The sky looks through its eye.
-      if(length((q-vec2(.25,.835))*vec2(1.,1.5))<.031)return vec4(0.);
-      q=about(q,neck,cat_.z);
+    // Four fingers on the one side, the thumb on the other, all bone.
+    #define JOINT(k_) (R*(1.14+(wide_-1.)*(k_)*(k_))*vec2(sin(mix(.62,bend,k_))*sin(az),-cos(mix(.62,bend,k_))))
+    float wide_=mix(1.42,1.02,grip);
+    if(kind<.62){
+      float f=floor(kind/.62*5.);
+      bool thumb=f<.5;
+      float az=thumb?-1.32:f<1.5?-.34:f<2.5?.2:f<3.5?.74:1.38;
+      float bend=mix(1.42,2.72,grip)*(thumb?.74:f<1.5?.97:f<2.5?1.1:f<3.5?1.03:.88)+.05*sin(1.3*clock+f*1.7);
+      float joint=min(2.,floor(t*3.)),l=t*3.-joint;
+      q=mix(JOINT(joint/3.),JOINT((joint+1.)/3.),l);
+      // Knuckles, and a nail to end on.
+      float thick=mix(thumb?.3:.24,.11,t)+.12*bell((t-.02)*10.)+.12*bell((t-.34)*16.)+.09*bell((t-.67)*18.);
+      thick*=1.-.92*smoothstep(.84,1.,t);
+      q+=thick*r*vec2(cos(g),sin(g));
+    }else if(kind<.8){
+      // The palm, from the roots of the fingers to the wrist.
+      float f=floor(5.*rnd(.4931)),az=f<.5?-1.32:f<1.5?-.34:f<2.5?.2:f<3.5?.74:1.38,bend=.62;
+      q=mix(vec2(mix(-.45,.5,f/4.),-R*1.14-1.9),JOINT(0.),t);
+      q+=(.2+.1*t)*r*vec2(cos(g),sin(g));
     }else{
-      // The tail behind it, and its tip that cannot keep still.
-      float t=rnd(.7548777),g=tau*rnd(.5698403);
-      vec2 a=vec2(-.2,.05),b=vec2(-.5,.0),c=vec2(-.52-.03*sway,.34),d=vec2(-.4-.12*sway,.52);
-      vec2 e=mix(a,b,t),f=mix(b,c,t),h=mix(c,d,t);
-      q=mix(mix(e,f,t),mix(f,h,t),t)+(.042-.012*t)*sqrt(rnd(.3819660))*vec2(cos(g),sin(g));
+      // The wrist and the arm, all sinew, down to the water.
+      float l=t*max(.5,hand_.z-R*1.14-1.6);
+      float half_=.52+.1*bell((l-.1)*2.)+.3*smoothstep(.8,6.,l);
+      float x=2.*rnd(.5698403)-1.;
+      x=mix(x,floor(x*2.5+.5)/2.5,.5);
+      q=vec2(x*half_+.16*l+.02*l*l,-R*1.14-1.6-l);
     }
-    q*=10.4;
-    return vec4(cat_.x+cove.z*q.x,max(q.y,.06),-36.+.2*A.z,1.);
+    q.x*=cove.z;
+    q+=vec2(hand_.x,hand_.z);
+    // What is not up yet stays with the others.
+    return vec4(q.x,max(q.y,.06),-36.+.25*A.z,smoothstep(-.7,.1,q.y));
   }
   void main(){
     id=floor(gl_FragCoord.x)+${wide}.*floor(gl_FragCoord.y);
@@ -272,7 +241,8 @@ const flight = /* glsl */ `
     A=texelFetch(neuralA,a,0);B=texelFetch(neuralB,a,0);C=texelFetch(neuralA,b,0);D=texelFetch(neuralB,b,0);
     E=texelFetch(neuralA,c,0);
     vec3 p=wheel(),at=p;
-    float wait=.4*rnd(.7548),free_=step(.03,rnd(.4913)),in_=0.;
+    // They peel off in streams, neighbour after neighbour.
+    float wait=.4*(.68*fract(id*.618033)+.32*rnd(.7548)),free_=step(.03,rnd(.4913)),in_=0.;
     vec4 k=smoothstep(vec4(wait),vec4(wait+.6),forms)*free_;
     // They arrive in a curl, not in a straight line.
     #define JOIN(place,w_) {vec3 to=place;vec3 curl=vec3(-(to-at).y,(to-at).x,.5);at=mix(at,to,w_)+.45*cove.z*curl*w_*(1.-w_);in_=max(in_,w_);}
@@ -283,7 +253,7 @@ const flight = /* glsl */ `
       if(g.w>.5)JOIN(vec3(g.x,max(g.y,.25),g.z),k.x*dry)
     }
     if(k.y>0.)JOIN(wings(),k.y)
-    if(k.z>0.){vec4 g=cat();if(g.w>.5)JOIN(g.xyz,k.z)}
+    if(k.z>0.){vec4 g=hand();if(g.w>.5)JOIN(g.xyz,k.z)}
     if(k.w>0.){vec4 g=eye();if(g.w>.5)JOIN(g.xyz,k.w)}
     float lot=rnd(.3313);
     if(ember_.y!=0.&&lot<.42){
@@ -294,7 +264,7 @@ const flight = /* glsl */ `
       JOIN(to,smoothstep(.5*lot,.5*lot+.7,abs(ember_.y)))
     }
     // The pat throws off the loose birds that are by it. Those that make up the
-    // cat hold together, or there would be no paw to see.
+    // hand hold together.
     if(startle_.z>0.){
       vec2 from=at.xy-startle_.xy;
       float d=length(from);
@@ -312,12 +282,18 @@ const flight = /* glsl */ `
 `;
 
 export function flock(w) {
-  const target = new T.WebGLRenderTarget(wide, birds / wide, {
-    type: T.FloatType,
-    minFilter: T.NearestFilter,
-    magFilter: T.NearestFilter,
-    depthBuffer: false,
-  });
+  // Where they are, and where they were a frame ago.
+  const targets = [0, 1].map(
+    () =>
+      new T.WebGLRenderTarget(wide, birds / wide, {
+        type: T.FloatType,
+        minFilter: T.NearestFilter,
+        magFilter: T.NearestFilter,
+        depthBuffer: false,
+      }),
+  );
+  let now = 0,
+    begun = false;
   const scene = new T.Scene(),
     camera = new T.Camera();
   const material = shader(w.uniforms, 'void main(){gl_Position=vec4(position.xy,0.,1.);}', flight, {
@@ -327,10 +303,11 @@ export function flock(w) {
   });
   const plane = noCull(new T.PlaneGeometry(2, 2), material);
   scene.add(plane);
-  w.uniforms.seats = uniform(target.texture);
+  w.uniforms.seats = uniform(targets[0].texture);
+  w.uniforms.seatsThen = uniform(targets[0].texture);
   const { dispose } = w;
   w.dispose = () => {
-    target.dispose();
+    for (const target of targets) target.dispose();
     material.dispose();
     plane.geometry.dispose();
     dispose?.call(w);
@@ -341,53 +318,94 @@ export function flock(w) {
     4,
     1,
     /* glsl */ `
-    vec4 here=texelFetch(seats,ivec2(idx%${wide},idx/${wide}),0);
+    ivec2 seat_=ivec2(idx%${wide},idx/${wide});
+    vec4 here=texelFetch(seats,seat_,0);
+    vec3 went=here.xyz-texelFetch(seatsThen,seat_,0).xyz;
+    float far_=length(went);
+    went*=min(1.,.9/max(far_,1e-4))*step(far_,6.);
     float s=2.*st.x-1.,bend=abs(s);
-    float flap=sin(11.*swift+id*6.7+.42*B.w+2.*beat(idx));
+    // Before the disc of the sun they are lost in its glare until they have
+    // settled, and then they sit still.
+    vec3 look_=normalize(here.xyz-cameraPosition),to_=sunAt.xyz-cameraPosition;
+    float glare=day_.y*smoothstep(1.7,.85,length(cross(look_,to_))/sunAt.w)*step(.1,sunAt.y+sunAt.w);
+    float sat_=smoothstep(.8,1.,here.w),between=4.*here.w*(1.-here.w);
+    float flap=mix(1.,.5,here.w)*(1.-.8*glare*sat_)*(1.-.8*between)*sin(9.*swift+id*6.7+.42*B.w+2.*beat(idx));
     float tip=.7*flap*bend+.5*sin(bend*pi);
-    vec3 bird=vec3(s,tip+.26*st.y*(1.-.79*bend),st.y*.5*(1.-bend));
+    // How much of a pixel the wing covers from edge to edge. One that is thinner
+    // is drawn a pixel wide, and paler by as much.
+    float size=(.21+.1*(.5+.5*A.x))*mix(1.,.88,here.w)*(1.-.42*forms.y*here.w);
+    size*=mix(1.,.62+.3*forms.z,here.w*max(max(forms.y,forms.z),forms.w));
+    float px=2.*frame.y*length(here.xyz-cameraPosition)/projectionMatrix[1][1];
+    float chord=.5*size,least=1.5*px,fat=max(1.,least/chord);
+    alpha=1./fat;
+    float v_=(st.y-.5)*(1.+px/(chord*fat))*fat+.5;
+    vec3 bird=vec3(s,tip+.26*v_*(1.-.79*bend),v_*.5*(1.-bend));
     float way=.6*sin(id*2.39+.8*clock);
     bird.xy=turn(way+.4*B.z)*bird.xy;
     bird.xz=turn(.9*sin(id*1.7+.3*clock))*bird.xz;
-    float size=(.21+.1*(.5+.5*A.x))*mix(1.,.88,here.w)*(1.-.3*forms.y*here.w);
-    p=here.xyz+bird*size*mix(1.,.62+.3*forms.z,here.w*max(max(forms.y,forms.z),forms.w));
+    // Its flight across the open shutter: longer, and thinner by as much.
+    float gone_=.8*length(went);
+    vec3 smear=went*.8*min(1.,.8*size/max(gone_,1e-4));
+    alpha*=1./(1.+1.3*(1.-.8*here.w)*gone_/size);
+    alpha*=1.-glare*(1.-sat_)*mix(.35,.94,max(forms.w,here.w));
+    // Between one shape and the next they are a haze, not a crowd of specks.
+    alpha*=1.-.45*between*(1.-forms.y);
+    p=here.xyz+bird*size-smear*(1.-st.y);
+    st=vec2((st.y-.5)*(chord*fat+px)/px,.5*chord*fat/px);
     // A writer draws in its wings to the width of a stroke.
     float pen=writer(idx).z;
     if(pen>0.){
       // Upright enough to be seen for a bird: two wings and the sky between them.
-      vec3 small_=vec3(s,.7*flap*bend+.55*sin(bend*pi)+.46*st.y*(1.-.7*bend),0.);
+      vec3 small_=vec3(s,.7*flap*bend+.55*sin(bend*pi)+.46*uv.y*(1.-.7*bend),0.);
       small_.xy=turn(.4*sin(id*2.39+.6*clock))*small_.xy;
       p=here.xyz+mix(p-here.xyz,small_*wordsAt.w*(.084+.034*fract(id*.618)),pen);
+      alpha=mix(alpha,1.,pen);
+      st.y=mix(st.y,40.,step(.02,pen));
     }
     // They are only shapes against the sky, until a light falls on them.
-    paint=mix(vec3(.004,.003,.012),dye[0]*.05,.5);
+    paint=mix(vec3(.004,.002,.006),dye[0]*.05,.5);
     vec3 far=here.xyz-lamp_.xyz;
     vec3 beam=vec3(cos(lamp_.w),0.,sin(lamp_.w));
     float l=dot(far,beam),off=length(far-beam*l)/(.5+.07*abs(l));
     float night=1.-day_.x;
     // The moon has a little silver for each back.
-    paint+=night*vec3(.05,.075,.13)*(.35+.65*sat(.5+flap*.5+.3*s));
-    vec3 amber=vec3(1.,.58,.2);
-    paint+=night*amber*.62*exp(-off*off)*exp(-.02*abs(l));
-    // Along the wings they glow from gold to rose, away from the lamp.
+    paint+=night*vec3(.045,.06,.075)*(.35+.65*sat(.5+flap*.5+.3*s));
+    paint+=night*vec3(1.,.42,.1)*.4*exp(-off*off)*exp(-.03*abs(l));
+    // Along the wings they are embers near the fire and ash away from it.
     float d2=dot(far,far);
-    paint+=night*forms.y*mix(vec3(1.,.72,.3),vec3(1.,.3,.42),smoothstep(6.,75.,d2))*(4./(3.+.2*d2)+.34)*(.6+.7*fract(id*.37))*here.w;
+    paint+=night*forms.y*mix(vec3(1.3,.42,.08),vec3(.4,.04,.03),smoothstep(5.,60.,d2))*(1.1/(3.+.2*d2)+.035)*(.25+1.4*pow(fract(id*.37),3.))*here.w;
     vec3 toCore=here.xyz-core_.xyz;
-    paint+=vec3(1.,.42,.1)*core_.w*(exp(-.11*dot(toCore,toCore))*.9+.34*here.w*exp(-.016*dot(toCore,toCore)));
+    paint+=vec3(1.,.36,.07)*core_.w*mix(exp(-.11*dot(toCore,toCore))*.9,
+      // On the whale most stay black against the fire; a few have an edge of it.
+      (.03+.5*pow(fract(id*.37),6.))*exp(-.02*dot(toCore,toCore)),here.w*forms.x);
     // Whoever is near the sun is edged with it.
     vec3 toSun=here.xyz-sunAt.xyz;
-    paint+=vec3(1.,.45,.12)*(.35+forms.z*.4+forms.w*.15)*day_.y*exp(-.07*dot(toSun,toSun))*(.1+.3*fract(id*.77));
+    paint+=vec3(1.,.3,.06)*(.25+forms.z*.2+forms.w*.1)*day_.y*exp(-.07*dot(toSun,toSun))*.2;
     // Against the sunset they are black; at night their backs take the moon.
     paint=mix(paint,mix(vec3(.004,.002,.008),vec3(.55,.68,.95)*(.7+.6*fract(id*.37)+.3*flap),night),pen);
   `,
     {
-      code: writersGLSL + 'uniform highp sampler2D seats;uniform vec4 lamp_,day_,core_,sunAt,forms;',
-      material: { side: T.DoubleSide },
+      code:
+        writersGLSL +
+        'uniform highp sampler2D seats,seatsThen;uniform vec4 lamp_,day_,core_,sunAt,forms;uniform vec2 frame;',
+      material: { side: T.DoubleSide, transparent: true, depthWrite: false },
+      fragment: /* glsl */ `
+      float a=alpha*sat(st.y+.5-abs(st.x));
+      if(a<.004)discard;
+      gl_FragColor=vec4(paint,a);
+    `,
       order: 2,
     },
   );
   return (renderer) => {
+    const u = w.uniforms;
+    now = 1 - now;
+    const target = targets[now];
+    u.seats.value = u.seatsThen.value = null;
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
+    u.seats.value = target.texture;
+    u.seatsThen.value = targets[begun ? 1 - now : now].texture;
+    begun = true;
   };
 }

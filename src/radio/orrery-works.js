@@ -9,6 +9,8 @@ export const high = 2.1, // of the sun and all the planets
 // Mercury to Neptune, then the moon of the third. orbit, radius.
 export const orbits = [1.0, 1.42, 2.15, 2.88, 3.42, 4.42, 5.22, 5.74];
 export const sizes = [0.11, 0.17, 0.48, 0.15, 0.42, 0.3, 0.21, 0.22];
+// How far each arm stands up before a great moment, as a share of the whole way.
+export const folds = [0.95, 0.68, 0, 0.88, 0.8, 0.7, 0.42, 0.26];
 export const globe = 4.6;
 export const ratio = globe / sizes[2];
 const still = 8;
@@ -20,8 +22,10 @@ class Kit {
     this.index = [];
     this.arm = still;
     this.wheel = [0, 0, 1];
+    this.pitched = 0; // The pitch radius, while a wheel with teeth is cut
   }
-  add(geometry, material, tone = 0.5, place) {
+  // thin: half the thickness of the piece, so that it never gets thinner than a pixel.
+  add(geometry, material, tone = 0.5, place, thin = 9) {
     const { position, normal, spin, look: looks } = this.lists;
     if (place) geometry.applyMatrix4(place);
     const from = position.length / 3,
@@ -31,7 +35,9 @@ class Kit {
       position.push(p.getX(i), p.getY(i), p.getZ(i));
       normal.push(n.getX(i), n.getY(i), n.getZ(i));
       spin.push(...this.wheel, this.arm);
-      looks.push(material, tone);
+      const [cx, cz] = this.wheel,
+        out = Math.hypot(p.getX(i) - cx, p.getZ(i) - cz) - this.pitched;
+      looks.push(material, tone, thin, this.pitched && out > -0.04 ? out : 0);
     }
     if (geometry.index) for (const i of geometry.index.array) this.index.push(from + i);
     else for (let i = 0; i < p.count; i++) this.index.push(from + i);
@@ -55,7 +61,7 @@ class Kit {
       points.map((p) => new T.Vector3(...p)),
       closed,
     );
-    this.add(new T.TubeGeometry(path, steps, r, sides, closed), material, tone);
+    this.add(new T.TubeGeometry(path, steps, r, sides, closed), material, tone, undefined, r);
   }
   // A flat piece, cut from a sheet and laid level at height y.
   plate(material, shape, y, thick, bevel = 0.008, tone, place) {
@@ -68,11 +74,11 @@ class Kit {
       curveSegments: 20,
     });
     g.rotateX(-TAU / 4).translate(0, y + bevel, 0);
-    this.add(g, material, tone, place);
+    this.add(g, material, tone, place, 0.02);
   }
   build(n) {
     const g = new T.InstancedBufferGeometry();
-    const wide = { position: 3, normal: 3, spin: 4, look: 2 };
+    const wide = { position: 3, normal: 3, spin: 4, look: 4 };
     for (const [key, list] of Object.entries(this.lists))
       g.setAttribute(key, new T.Float32BufferAttribute(list, wide[key]));
     g.setIndex(this.index);
@@ -190,7 +196,9 @@ export function* works(n) {
       other = 60 - n;
     kit.arm = k;
     kit.wheel = [0, 0, 1];
+    kit.pitched = (n * pitch) / 2;
     kit.plate(k % 3 === 1 ? bronze : brass, wheelShape(n, k < 2 ? 4 : 6), y, 0.034, 0.006, 0.3 + 0.08 * k);
+    kit.pitched = (other * pitch) / 2;
     arbors.forEach((a, j) => {
       if ((k + j) % 3 === 2 && k > 1) return;
       const x = reach * Math.cos(a),
@@ -205,6 +213,7 @@ export function* works(n) {
     yield;
     // Its sleeve, one inside another, and the arm it carries.
     kit.wheel = [0, 0, 1];
+    kit.pitched = 0;
     const level = 1.62 - 0.074 * k,
       wide = 0.085 + 0.022 * k,
       far = orbits[k];
@@ -281,7 +290,7 @@ export function* works(n) {
     192,
   );
   for (const r of [rim - w, rim])
-    kit.add(new T.TorusGeometry(r, 0.022, 8, 192).rotateX(TAU / 4).translate(0, y + 0.05, 0), brass, 0.8);
+    kit.add(new T.TorusGeometry(r, 0.022, 8, 192).rotateX(TAU / 4).translate(0, y + 0.05, 0), brass, 0.8, undefined, 0.022);
   for (let i = 0; i < 12; i++) {
     const a = (TAU * (i + 0.5)) / 12;
     kit.ball(lamp, (rim - 0.15) * Math.cos(a), y + 0.075, (rim - 0.15) * Math.sin(a), 0.045, i / 12);
