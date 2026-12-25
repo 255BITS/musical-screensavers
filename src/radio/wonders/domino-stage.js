@@ -127,24 +127,27 @@ const dominoVertex = (kind) => /* glsl */ `
   flat varying vec2 optics;
   void main(){
     optics=1./vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
-    ivec2 cell=cellOf(gl_InstanceID);
+    // The nearest rows first: the stones behind them are then hidden before
+    // they cost any shading.
+    int who=gl_InstanceID<${fall.field}?${fall.field - 1}-gl_InstanceID:gl_InstanceID;
+    ivec2 cell=cellOf(who);
     vec4 seat=texelFetch(seats,cell,0),kind=texelFetch(kinds,cell,0),pose=texelFetch(poses,cell,0);
-    vec4 hand=texelFetch(neuralA,fieldCell(field1,gl_InstanceID&2047),0);
+    vec4 hand=texelFetch(neuralA,fieldCell(field1,who&2047),0);
     float struck;
     float angle=leaning(pose,seat,kind,struck);
     // Nobody can set eight thousand of them quite straight.
-    if(gl_InstanceID<${fall.field})seat.w+=.022*hand.x;
+    if(who<${fall.field})seat.w+=.022*hand.x;
     vec3 n=normal,shape=position;
     ${
       kind === 'front'
         ? `// Where the board is shading and not shapes, no light may come up from the
     // table between two stones: the seams are drawn on them instead.
-    if(gl_InstanceID<${fall.field}){
+    if(who<${fall.field}){
       vec3 e=(viewMatrix*vec4(seat.xyz+vec3(0.,1.4,0.),1.)).xyz;
       vec3 ray;mat2 pace;
       if(e.z<-1.&&afar(e.xy/-e.z,optics,ray,pace)>.999){
         shape.x*=${(1.004 / fall.wide).toFixed(4)};
-        int row=gl_InstanceID/${fall.cols};
+        int row=who/${fall.cols};
         if(abs(angle)<.1&&row>0&&row<${fall.rows - 1})shape.z*=${(1.004 / fall.deep).toFixed(4)};
       }
     }`
@@ -156,7 +159,7 @@ const dominoVertex = (kind) => /* glsl */ `
       kind === 'shadow'
         ? ''
         : `inkA=texelFetch(paintFront,cell,0); inkB=texelFetch(paintBack,cell,0);
-    trait=vec4(float(gl_InstanceID),struck,pose.w,hand.y);
+    trait=vec4(float(who),struck,pose.w,hand.y);
     lying=vec3(smoothstep(.12,.7,abs(angle)),kind.y/kind.w,angle);`
     }
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);

@@ -84,7 +84,7 @@ export const rotation = names.filter((name) => !shelved.includes(name));
 // one size, so nothing blinks. Too heavy at 3840: fractal, octopus, lava,
 // reliquary, freighter, marbles, mycelium. Not measured: cuttle, koi, manta.
 export const crisp = [
-  ...['murmuration', 'nave', 'moonbell', 'vitrail', 'solstice', 'orrery', 'ferro', 'mirage', 'iris'],
+  ...['murmuration', 'nave', 'moonbell', 'vitrail', 'solstice', 'ferro', 'mirage', 'iris'],
   ...['epicycle', 'comb', 'umbra', 'metropolis', 'medusa', 'harmonograph'],
 ];
 // How many turns a scene gets in one pass through the gallery.
