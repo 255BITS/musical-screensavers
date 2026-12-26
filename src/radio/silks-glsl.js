@@ -177,6 +177,7 @@ const paintedGLSL = /* glsl */ `
 `;
 export const ribbonFragment = /* glsl */ `
   ${stageGLSL}
+  uniform vec2 loose_;
   uniform vec4 lantern;
   uniform vec3 airs[3];
   uniform float flip;
@@ -230,6 +231,11 @@ export const ribbonFragment = /* glsl */ `
     float gold=smoothstep(.1+edge,.1,hem)*smoothstep(.035-edge,.035,hem)*sat(.12/edge);
     float note=bell(9.*(fract(st.x/260.-.5*swift)-.5))*lightBand(int(st.x/260.));
     c=mix(c,vec3(1.,.68,.3)*(.2+.7*day+shine+1.6*note),gold*mix(.8,.65,pale)*(1.-shut)*step(dyed.x,1.5));
+    // The loose ends keep their own color as the silk changes hands.
+    // Their glow follows the moving cuts, fading as the figure closes.
+    float tail=loose_.x*exp(-ends.x/15.);
+    float head=loose_.y*exp(-ends.y/15.);
+    c+=(vec3(.11,.79,1.)*tail+vec3(1.,.5,.09)*head)*(.6+.65*gold);
     // The shadow of a turn on the one below it.
     c*=1.-.35*dyed.z*(1.-shut)*smoothstep(.13,0.,st.y);
     float there=smoothstep(0.,min(1.3*edge,.09),hem);

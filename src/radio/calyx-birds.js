@@ -159,7 +159,10 @@ export function birds(w) {
       // The throat is a scale of mirrors: dark from here and a blaze from there.
       float throat=smoothstep(.555,.6,s+.02*cos(5.*v))*smoothstep(.735,.72,s)*smoothstep(.1,-.25,top);
       float blaze=smoothstep(.35,.9,turned+.12*sin(row*2.1+3.*g.y));
-      vec3 fire=guest?vec3(1.5,.42,.05):d.root*1.7+vec3(.14,.02,.05);
+      // The angle of the gorget changes its hue. The great flower still
+      // reads as one color, but individual birds catch different light.
+      float shift=.5+.5*sin(3.*more.y+1.7+2.1*turned);
+      vec3 fire=guest?vec3(1.5,.42,.05):mix(d.root,d.lip,.72*shift)*1.7+vec3(.14,.02,.05);
       bird=mix(bird,mix(fire*.16,fire,blaze)*seam,throat);
       // Pale behind the eye.
       float a_=abs(v-pi);
@@ -230,6 +233,8 @@ export function birds(w) {
       float small=smoothstep(.44,.5,h+.12*sin(r.x*6.28)*.2-.25*t+.1);
       vec3 tile=(guest?vec3(.03,.05,.3):mix(d.root,d.middle_,.8))*(.82+.26*smoothstep(1.,.55,f.y+2.*f.x*f.x));
       plume=mix(plume,tile,small*.85);
+      float gloss=.5+.5*sin(2.*more.y+4.*dot(n,eye)+.8*t);
+      plume=mix(plume,d.lip*(.76+.58*shaft),.36*gloss*smoothstep(.5,.96,h)*(1.-more.w));
       vec3 base=mix(petal,plume,open);
       vec3 lamp=within(at,who.y,who.z)+aloft(more.w);
       vec3 c=lit(base,n,at,lamp,mix(.75,.95,open)*(.8+.2*vein));

@@ -6,7 +6,10 @@ export const FLOOR = -1.45;
 export const gate = [-0.8, -0.3],
   exit = [0.78, -0.26];
 export const split = 6.6,
-  wire = 6.2;
+  wire = 4.8;
+export const highRay = 3.55, spacing = 0.75;
+// Height of the body above a ray in the resting pose, in world units.
+export const perchHeight = 0.245;
 // Deep in the glass, behind its front face: where a bird is when it is nowhere else.
 export const heart = [-0.1, -0.45];
 // How far inside the glass the seven set out, before the face they leave by.
@@ -14,7 +17,7 @@ const deep = exit[0] - heart[0];
 // Line k of the seven: they part at the glass and run side by side further on.
 export function lane(k, x) {
   const f = clamp((x - exit[0]) / (wire - exit[0]));
-  return mix(exit[1], 2.3 - 0.5 * k, f * (1.5 - 0.5 * f * f));
+  return mix(exit[1], highRay - spacing * k, f * (1.5 - 0.5 * f * f));
 }
 const { sin, cos, PI, max, min, abs } = Math;
 const speed = 2.7;
@@ -52,6 +55,10 @@ export class Play {
     this.lift = never;
     this.round = 0;
     this.quiet = new Float32Array(7);
+    // The light supports each bird independently. Load is in world
+    // units so feet and wire use exactly the same displacement.
+    this.load = new Float32Array(7);
+    this.velocity = new Float32Array(7);
     w.simulations.push((dt) => this.step(dt, w.meter));
   }
   ready() {
@@ -60,12 +67,31 @@ export class Play {
   get merge() {
     return this.lift + 8.2;
   }
+  // Frame the full wingspan of the high bird before the pan reaches
+  // the end of the wires. Ease back in once their wings have folded.
+  get spread() {
+    if (this.many) return 0;
+    return smooth(split - 0.25, split + 2.6, this.age) * (1 - smooth(split + 5.4, split + 7.6, this.age));
+  }
+  bend(k, dt, weight) {
+    const target = -0.105 * weight;
+    // Damped spring, substepped for irregular display updates.
+    for (let left = dt; left > 0; left -= 1 / 60) {
+      const step = min(left, 1 / 60);
+      this.velocity[k] += (205 * (target - this.load[k]) - 14 * this.velocity[k]) * step;
+      this.load[k] += this.velocity[k] * step;
+    }
+    return this.load[k];
+  }
   step(dt, meter) {
+    const active = meter.activity ?? 1;
+    // Let the ray reach the prism before slowing to the quieter procession.
+    dt *= mix(this.age < split ? 0.55 : 0.32, 1, active);
     const beat = this.air.beats !== this.beats;
     this.beats = this.air.beats;
     this.age += dt;
     const { age } = this;
-    if (this.omen.value.y >= 0 && age < split) this.many = true;
+    if (active > 0.55 && this.omen.value.y >= 0 && age < split) this.many = true;
     // Not while something is being read on the rays.
     if (!this.many && this.lift === never && !this.reading && age > split + 15 && (beat || age > split + 17)) this.lift = age;
     if (age > this.end) {
@@ -179,7 +205,7 @@ export class Play {
     out[5] = smooth(0.94, 1, u);
     if (u >= 1) out[1] = py;
     // It stands on its feet, not on its belly.
-    out[1] += 0.245 * out[5];
+    out[1] += perchHeight * out[5];
     out[4] *= 1.25;
     const l = t - lift - 0.09 * this.order[k];
     if (l > 0) {

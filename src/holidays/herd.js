@@ -82,6 +82,13 @@ export class Herd {
     const rng = random(w.seed ^ 0x4e2d);
     this.codes = Array.from({ length: riders }, () => w.models.nets.carousel.sample(rng, 0.17));
     this.team = troupe(w, reindeer(), riders, {
+      // Worn brass under the canopy gives way to the natural coat as
+      // the stag leaves its pole. Keep the patina fixed on the casting.
+      place: `float wear=.5+.26*sin(14.*position.x+9.*position.y)+.21*sin(21.*position.z-7.*position.x);
+      vec3 brass=mix(vec3(.31,.126,.044),vec3(.84,.49,.17),wear);
+      float metal=(1.-smoothstep(.1,.82,cue.x))*smoothstep(.015,.12,length(albedo));
+      albedo=mix(albedo,brass*(.64+.36*min(1.,length(albedo))),metal);
+      style=mix(style,vec3(1.,.69+.19*wear,0.),metal);`,
       // Moonlight in the village. In the room the fire is on their left and a
       // lamp over the table.
       finish: `outColor+=albedo*vec3(.2,.17,.15)*vCue.x*(1.-vCue.y);
@@ -115,7 +122,7 @@ export class Herd {
       [0.66, 0.5, 0.44],
     ];
     this.codes.forEach((c, i) => this.team.coat.array.set([...coats[i % 3], 1], 4 * i));
-    this.wheel = TAU * rng();
+    this.wheel = -0.84 + 0.24 * rng();
     this.gait = 0;
     this.leaps = new Float32Array(riders).fill(-1);
     this.exits = new Float32Array(riders).fill(-1);
@@ -148,8 +155,9 @@ export class Herd {
   // `call`: 1 to leap, 2 to go home by the window. `outside`: beyond the glass.
   // Returns who came home during this step.
   step(dt, air, d, call, outside) {
-    this.wheel += dt * (0.263 + 0.091 * d[8] + 0.18 * air.level + 0.205 * air.accent.body);
-    this.gait += dt * (1.964 + 0.613 * d[11] + 1.05 * air.level + 0.573 * air.pulse);
+    const turn = dt * (0.074 + 0.017 * d[8] + 0.38 * air.level + 0.17 * air.accent.body);
+    this.wheel += turn;
+    this.gait += turn * (7.5 + 0.5 * d[11]);
     this.sway.value += dt * 0.07;
     this.wait += dt;
     if (this.lead !== null) this.lead += dt * pace;
@@ -255,9 +263,10 @@ export class Herd {
       .addScaledVector(m[k + 1], h * (s3 - s2));
   }
   // `yard`: the matrices are for the world outside the window.
-  show(stroke, d, lift, distance, yard) {
+  show(stroke, d, lift, distance, yard, company) {
     const { team, matrix, turn, tilt, size } = this;
     this.far.value = distance;
+    team.count = company > 0 ? riders : 1;
     const next = new T.Vector3();
     for (let i = 0; i < riders; i++) {
       const at = this.at[i],
@@ -296,13 +305,14 @@ export class Herd {
       const climb = clamp(Math.atan2(next.y, flat), -most, most);
       tilt.set(-0.2 * u * (1 - 0.5 * room), Math.atan2(-next.z, next.x), mix(rock, climb, free));
       turn.setFromEuler(tilt);
-      matrix.compose(at, turn, size.setScalar(s));
+      const reveal = i ? smooth(0.07 * (i - 1), 0.51 + 0.07 * (i - 1), company) : 1;
+      matrix.compose(at, turn, size.setScalar(s * Math.max(0.001, reveal)));
       const abroad = leaving || settled;
       if (yard && !abroad && this.leaps[i] >= 0) matrix.premultiply(outward);
       if (!yard && abroad) matrix.premultiply(inward);
       team.setMatrixAt(i, matrix);
       const beat = 0.13 * c[3] + 0.3 * i + (this.leaps[i] > 0 ? 1.75 * this.leaps[i] : 0);
-      team.pose.array.set([beat, mix(0.72, 1, free), 0, i === 0 ? 1 : 0], 4 * i);
+      team.pose.array.set([beat, mix(0.72, 1, free), 0, 0], 4 * i);
       team.cue.array.set([u, room, 0, 0], 4 * i);
       this.places[i].set(
         (this.lead ?? 0) - i * this.apart,

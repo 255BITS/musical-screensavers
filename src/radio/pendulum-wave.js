@@ -6,6 +6,7 @@ export const count = 24,
   reach = 4.72;
 const slow = 4.4,
   fast = 6.98;
+const spacing = (fast - slow) / (count - 1);
 export const armOf = (f) => reach * (slow / mix(slow, fast, f)) ** 2;
 
 // Where neighbours are p/q of a swing apart, every q-th pendulum swings
@@ -64,7 +65,11 @@ export class Wave {
     const force = 0.6 * punch[0] + 0.4 * punch[3];
     const hit = force - this.bed > 0.2;
     this.bed = mix(this.bed, force, -Math.expm1(-dt * 3));
-    this.phase += dt * (this.still ? 0.6 : 1) * (slow + 0.35 * meter.drive);
+    // The pitch difference is set by the lengths. Slow the entire wave as
+    // the strands line up, keeping that ratio until the final beat correction.
+    const { q, weight } = strands(this.spread);
+    const pace = (this.still ? 0.8 : 1) * (1 + 0.08 * meter.drive) * mix(1.06, q === 1 ? 1 : 0.85, weight);
+    this.phase += dt * slow * pace;
     if (this.unison > 0) {
       // In step for a few swings, then the row lets go again.
       this.unison -= dt;
@@ -73,9 +78,6 @@ export class Wave {
         this.spread = 0;
       }
     } else {
-      const { q, weight } = strands(this.spread);
-      let pace = (TAU / 50) * mix(1.5, q === 1 ? 1 : 0.5, weight);
-      pace *= 0.8 + 0.5 * meter.drive;
       const left = TAU - this.spread,
         near = 1.1 / this.span;
       if (left < near) {
@@ -85,7 +87,7 @@ export class Wave {
           this.closing = true;
           this.spread += Math.max(0.35 * near, left * 6) * dt;
         } else this.spread += left * 0.25 * dt;
-      } else this.spread += pace * dt;
+      } else this.spread += spacing * pace * dt;
       if (this.spread >= TAU - 1e-4) {
         this.spread = TAU;
         this.unison = 3.1;

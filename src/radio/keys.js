@@ -1,29 +1,20 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Parts, brass, gold, iron, metal, wood } from '../craft.js';
-import { clamp, mix, random, smooth } from '../random.js';
+import { clamp, mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
 import { uniform } from '../world.js';
 import { additive, backdrop, batch, linePerch, scatter, sheet, studio } from './stage.js';
 import { omens } from './dream.js';
 import { mirror } from './mirror.js';
-import { Flock, birds, snow } from './keys-birds.js';
-import { orca } from './keys-orca.js';
 import { Cocked } from './cocked.js';
 
-// A piano that plays itself. Its black keys sit up, turn round and are
-// penguins, who dance on the white keys and play them with their feet. Then
-// the white keys are ice, the lacquer below is the sea, and the strings run on
-// into the sky as northern lights. At a peak an orca, in the colors of the
-// keyboard, leaps over it all.
+// The exposed action, brass frame and double strings of a grand piano.
+// Each sounding wire carries a wave through the pins into the northern lights.
 // What the sea and the sky fade to where they meet.
 const haze = /* glsl */ `
   vec3 haze(){return mix(vec3(.004,.004,.011)+dye[1]*.02,mix(dye[0],dye[1],.55)*.13+vec3(.004,.01,.025),frost);}
 `;
-const { sin } = Math;
-const frozen = 18.5,
-  home = 38,
-  round = 46;
 const water = -0.92;
 
 // Long studio lights reflected in a curved surface. Keep grazing
@@ -42,15 +33,6 @@ const studioLight = `
     vec3 reflection=mix(dye[0],dye[2],sat(.5+.61*r.x));
     return value+polish*(.284*fresnel*reflection+shine*mix(vec3(1.),base,.36));
   }
-  // Feathers, or black lacquer: soft in the light, glossy at the rim.
-  vec3 enamel(vec3 base,vec3 n,vec3 v,vec3 pos){
-    vec3 key=normalize(vec3(-.45,.8,.55)),r=reflect(-v,n);
-    float edge=pow(1.-sat(dot(n,v)),3.);
-    vec3 c=base*(.3+.85*sat(.12+dot(n,key))+.25*sat(n.y));
-    c+=vec3(1.,.9,.76)*(.5*pow(sat(dot(r,key)),40.)+.09*pow(sat(dot(r,key)),6.));
-    c+=mix(dye[0],dye[1],sat(.5+.5*n.x))*edge*.5;
-    return c;
-  }
 `;
 
 export const keys = gradual(function* (models, seed) {
@@ -61,20 +43,19 @@ export const keys = gradual(function* (models, seed) {
     dir: [-0.57, 0.87, 0.49],
     fog: 0x0a0c1c,
     fade: [16, 26],
-    bloom: 0.105,
+    bloom: 0.084,
   });
   w.palette(
-    [0x38f0a8, 0x5a6cff, 0xffb85e],
-    [0x4be3c0, 0xe8418c, 0xffc870],
-    [0x5af08a, 0x26b8e0, 0xff9a62],
-    [0x7a8bff, 0xe05ad0, 0xffd07a],
+    [0x3bcb9f, 0x4a68bb, 0xe8a35e],
+    [0x57caae, 0xa43a62, 0xf0bc6e],
+    [0x53c89d, 0x257ea9, 0xe09c62],
+    [0x657ec0, 0x9e5c98, 0xeab477],
   );
   const u = w.uniforms;
-  const rng = random(seed ^ 0x2be5);
   Object.assign(u, {
     frost: uniform(0),
+    sounding: uniform(0),
     sea: uniform(water),
-    pressed: uniform(new Float32Array(60)),
     // How far each hammer is cocked, and the chord they struck: seconds since,
     // how hard, and the note it spreads from.
     raised: uniform(new Float32Array(60)),
@@ -112,92 +93,27 @@ export const keys = gradual(function* (models, seed) {
   b.bake();
   yield;
   instrument(w);
-  yield* birds(w, action, studioLight);
-  const whale = orca(w, water, studioLight);
-  yield;
   aurora(w);
-  snow(w);
-  drifts(w, rng);
+  yield;
   const floor = sea(w);
   mirror(w, [floor], water);
-  let age = 0,
-    last = 0,
-    rounds = 0;
-  const omen = omens(w, {
-    rest: 32,
-    first: 15,
-    rise: 0.8,
-    hold: 5.4,
-    fall: 1.2,
-    ready: () => age > frozen + 3 && age < home - 7,
-  });
-
-  const flock = new Flock(w, rng);
-  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  // Springs that throw a bird up when its register is struck.
-  const jumps = [0, 0, 0],
-    before = [0, 0, 0],
-    speed = [0, 0, 0],
-    shown = [0, 0, 0];
-  w.simulations.push((dt, air) => {
-    last = age;
-    age += dt * (0.94 + 0.3 * w.meter.drive);
-    // From one round to the next the keyboard is only a keyboard.
-    if (age > round) {
-      age -= round;
-      last = age;
-      rounds++;
-    }
-    const { punch } = w.meter.response;
-    for (let i = 0; i < 3; i++) {
-      before[i] = jumps[i];
-      if (air.justBeat && jumps[i] < 0.03) speed[i] = 2.6 + 2.4 * punch[i];
-      speed[i] -= 13 * dt;
-      jumps[i] = Math.max(0, jumps[i] + speed[i] * dt);
-      if (!jumps[i]) speed[i] = Math.max(0, speed[i]);
-    }
-  });
+  const omen = omens(w, { rest: 32, first: 15, rise: 2.8, hold: 7, fall: 3.2 });
   const hammers = new Hammers(w, u);
-  let lag = 0,
-    then;
+  let age = 0, last = 0;
+  w.simulations.push((dt) => {
+    last = age;
+    age = w.musicActivity ? age + dt * w.musicActivity : 0;
+  });
+  const v = w.design;
+  const eye = [0.34 * v[4], 8.5 + 0.4 * v[5], 9.75 + 0.4 * v[6]];
+  const aim = [0.08 * v[7], 0.65, -0.4];
   w.updates.push((_, fraction) => {
-    const now = mix(last, age, fraction),
-      t = w.time,
-      v = w.movement.pose;
-    const frost = smooth(frozen, frozen + 4, now) * (1 - smooth(home, home + 4, now));
-    u.frost.value = frost;
-    for (let i = 0; i < 3; i++) shown[i] = mix(before[i], jumps[i], fraction) * (still ? 0.3 : 1);
-    const leap = whale(omen.value, t);
-    const poise = hammers.step(w.foresight);
-    // While they wait for the note, or for the sound to come back, nobody walks on.
-    lag += clamp(t - (then ?? t), 0, 0.1) * clamp(Math.max(poise.wait, w.foresight.pause[1] * poise.cue.calm));
-    then = t;
-    flock.place({
-      poise,
-      age: now,
-      t: t - lag,
-      frost,
-      jumps: shown,
-      orca: leap,
-      away: home,
-      parade: rounds % 2 === 1,
-      still,
-    });
-
-    // First the keyboard from above, then the dancers at their height.
-    const low = smooth(1.2, 5.4, now) * (1 - smooth(home + 1.5, home + 6, now));
-    const sway = (still ? 0.3 : 1) * 2.1 * sin(0.107 * t + 2 * v[4]);
-    const back = Math.max(0.55 * frost, leap ? leap.show : 0, 0.8 * poise.wait);
-    w.view(
-      [
-        sway + 0.9 * v[4],
-        mix(6.6 + 1.1 * v[5], 3.05 + 0.5 * v[5], low) + 0.5 * back,
-        mix(7.9 + 0.8 * v[6], 8.5 + 0.7 * v[6], low) + 1.7 * back,
-      ],
-      [0.55 * sway + 0.5 * v[7], mix(0.3, 1.35, low) + 0.55 * back, mix(0.75, 0.2, low)],
-      40,
-      1.45,
-    );
+    const now = mix(last, age, fraction) % 43;
+    const curtains = smooth(5, 14, now) * (1 - smooth(32, 43, now));
+    u.frost.value = w.musicActivity * Math.max(0.85 * curtains, omen.value.x);
+    u.sounding.value = w.musicActivity;
+    hammers.step(w.foresight);
+    w.view(eye, aim, 40, 1.45);
   });
   // The title is strung over the soundboard, just behind the hammers, on the
   // stretch of wire that the camera is looking at.
@@ -220,9 +136,8 @@ class Hammers {
     this.raised = u.raised.value;
     this.chordHit = u.chordHit.value;
     this.up = new Float32Array(60);
-    this.way = this.tall = this.wait = this.power = this.age = 0;
+    this.way = this.tall = 0;
     this.note = 29.5; // where they are cocked towards
-    this.look = 29.5; // the same, as the birds turn to it
     this.from = 29.5; // where the last chord fell
     this.both = false;
     this.w = w;
@@ -242,7 +157,7 @@ class Hammers {
     const { cue } = this;
     // The chord falls where they stood, whatever is promised next.
     if (cue.step(f)) this.from = this.note;
-    const d = cue.calm;
+    const d = cue.calm * this.w.musicActivity;
     if (cue.waits) {
       // What took both hands once takes both hands when it returns.
       if (f.epoch !== this.epoch) {
@@ -261,7 +176,6 @@ class Hammers {
     const front = 1.15 * smooth(0.04, 0.8, p);
     // A promise that changes its mind moves them over, they do not jump.
     const ease = -Math.expm1(-dt * 16);
-    this.look += (this.note - this.look) * ease;
     for (let k = 0; k < 60; k++) {
       const order = this.order(k);
       const want = amp * smooth(order, order + 0.15, front) * this.high(order) * this.tall;
@@ -271,10 +185,6 @@ class Hammers {
     }
     const power = age < 4 ? Math.min(1.3, cue.power) : 0;
     this.chordHit.set(age < 4 ? age : 0, d * power, this.from);
-    this.wait = amp;
-    this.power = d * power;
-    this.age = age;
-    return this;
   }
 }
 // Both from the middle outwards, or a run up or down; and the notes aimed at.
@@ -284,12 +194,11 @@ const ways = [0, 1, -1],
 // A spectrum is not a pitch detector. Use a chromatic layout as 12
 // frequency meters. The score and the impact field voice the octaves.
 const action = /* glsl */ `
-  uniform float pressed[60],raised[60],frost;
+  uniform float raised[60],frost,sounding;
   uniform vec3 chordHit;
   const float offset[12]=float[12](0.,.5,1.,1.5,2.,3.,3.5,4.,4.5,5.,5.5,6.);
-  float keyX,black,stroke,stringX,tension,reflection;
+  float keyX,black,stroke,stringX,tension,reflection,hammer;
   vec3 tint;
-  float swell(float x){return .085*sin(.9*x-1.7*swift)+.05*sin(1.7*x+1.1*swift);}
   void note(int k){
     decode(k);
     int band=k%12;
@@ -299,8 +208,7 @@ const action = /* glsl */ `
     stringX=(float(k)-29.5)*.179;
     float impulse=smoothstep(-.32,.54,A.x+.49*D.y+.38*F.z+.29*movement.x);
     float velocity=beat(band);
-    float idle=bell(5.1*sin(swift*1.83+float(k)*.234+E.y*2.));
-    stroke=sat(impulse*(.84*velocity+.49*pluck[band]+.265*punch[band/4])+.54*idle*(1.-tone.w));
+    stroke=sat(impulse*(.84*velocity+.49*pluck[band]+.265*punch[band/4]));
     // Play the lever, hammer, strings and felt from the same key.
     // Start each register near the attack and stagger the three
     // entrances slightly so a full chord rolls up the keyboard.
@@ -308,14 +216,16 @@ const action = /* glsl */ `
     float rank=.61*float(k%20)/19.+.106*bank;
     float touch=partAt(bank,rank,float(band)/12.);
     stroke=mix(stroke,1.,.93*touch*touch*(.39+.61*touch));
-    // And whoever stands on it.
-    stroke=max(stroke*.8,pressed[k]);
+    stroke*=.8;
     // The chord lands under the cocked hammers and runs outwards from the note.
     float late=chordHit.x-.004*abs(float(k)-chordHit.z);
     float chord=chordHit.y*smoothstep(0.,.06,late)*exp(-1.5*max(0.,late));
-    stroke=max(stroke,max(chord,raised[k]));
+    stroke=sounding*sat(max(stroke,chord));
+    // The felt travels up to the wire, never through it. A cocked hammer
+    // waits just below contact and does not excite the string.
+    hammer=max(smoothstep(.035,.32,stroke),.65*sat(raised[k]));
     reflection=stroke+.4*chord;
-    tension=stroke*(.66+.26*B.w+.17*C.z);
+    tension=stroke*smoothstep(.05,.24,stroke)*(.66+.26*B.w+.17*C.z);
     tint=ramp(sat(float(band)/11.+.2*B.z+.13*movement.z+.143*wash.x));
   }
 `;
@@ -327,23 +237,23 @@ function instrument(w) {
     60,
     `
     note(idx);
-    vec3 scale=vec3(mix(.329,.312,frost),.256,3.04);
-    grain=p*scale;
+    // Both sets turn about their back rail. The short ebony keys have
+    // enough clearance to bottom out above an unpressed neighbour.
+    vec3 scale=mix(vec3(.329,.256,3.04),vec3(.19,.19,1.87),black);
     p*=scale;
     p.z+=scale.z*.5;
-    p.yz=turn(.047+stroke*.056)*p.yz;
-    // Ice floes ride on the sea, each a little crooked.
-    p.xy=turn(frost*.05*sin(1.3*swift+keyX*3.))*p.xy;
-    // One after the other the keys go down towards the note that comes.
-    p+=vec3(keyX,.118+frost*swell(keyX)-.2*sat(raised[idx]*1.6),.391+frost*.16*(hash21(vec2(id,salt))-.3));
-    if(black>.5)p=vec3(0.,-9.,0.);
+    float tilt=.047+max(stroke,.45*sat(raised[idx]))*mix(.042,.04,black);
+    p.yz=turn(tilt)*p.yz;
+    p+=vec3(keyX,mix(.118,.441,black),.391);
     facing=normal;
+    facing.yz=turn(tilt)*facing.yz;
+    ebony=black;
     paint=tint;
     alpha=reflection;
   `,
     {
-      code: action + 'varying vec3 facing,grain;',
-      fragmentCode: studioLight + 'uniform float frost;varying vec3 facing,grain;',
+      code: action + 'varying vec3 facing;varying float ebony;',
+      fragmentCode: studioLight + 'uniform float frost;varying vec3 facing;varying float ebony;',
       fragment: `
     vec3 n=normalize(facing),v=normalize(cameraPosition-at);
     float edge=min(st.x,1.-st.x);
@@ -352,17 +262,12 @@ function instrument(w) {
     float echo=bell(1.69*(at.z-1.36-.41*wash.w-.28*reverb.z-.26*sin(.71*at.x+swift)));
     vec3 coat=mix(dye[0],dye[2],sat(.5+.46*wash.x+.36*reverb.y));
     vec3 ivory=litMetal(vec3(.73,.624,.47),n,at,.31)*(.78+.22*smoothstep(.01,.13,edge));
-    // Snow on top, blue and clear below, with cracks and light inside.
-    float crack=smoothstep(.03,.0,abs(noise(at.xz*vec2(3.1,2.2)+salt)-.5));
-    float drift=smoothstep(.35,.62,fbm(at.xz*vec2(1.6,.9)+3.));
-    vec3 deep=mix(vec3(.04,.2,.34),vec3(.2,.55,.68),smoothstep(-.13,.13,grain.y));
-    vec3 white_=vec3(.62,.74,.86)*(.3+.75*sat(dot(n,normalize(vec3(-.45,.8,.5)))));
-    vec3 ice=mix(deep*(.4+.5*sat(n.z)),mix(deep*1.15+vec3(.12,.2,.24)*crack,white_,.35+.65*drift),smoothstep(.2,.8,n.y));
-    ice+=mix(dye[0],dye[1],sat(.5+.12*at.x))*(.1+.12*lightLevel.y)*sat(n.y);
-    ice+=vec3(.6,.85,1.)*.4*pow(1.-sat(dot(n,v)),4.);
-    vec3 key=mix(ivory,ice,frost);
-    key+=paint*alpha*mix(.075,.3,frost)*mix(1.,.5+.8*smoothstep(1.4,3.2,at.z),frost);
-    gl_FragColor=vec4(key+echo*coat*(.056+.067*alpha)*(1.-.5*frost),1.);
+    vec3 black_=litMetal(vec3(.014,.012,.017),n,at,.13);
+    vec3 key=mix(ivory,black_,ebony);
+    float glint=.5+.5*cos(1.8*at.x+.76*swift+1.2*n.z);
+    key+=coat*(.04+.085*glint)*frost;
+    key+=paint*alpha*mix(.065,.18,frost)*(.42+.7*smoothstep(1.4,3.2,at.z));
+    gl_FragColor=vec4(key+echo*coat*(.026*frost+.087*alpha),1.);
   `,
     },
   );
@@ -372,12 +277,22 @@ function instrument(w) {
     60,
     `
     note(idx);
-    float up=raised[idx],held=sat(up*3.);
-    p*=vec3(.155,.39,.34)*vec3(1.+.06*held,1.-.2*held,1.+.1*held);
-    p.yz=turn(-.5*held)*p.yz;
-    p+=vec3(stringX*1.046,.47+.52*stroke*(1.-held)+1.95*up,-.71);
-    vec3 felt=mix(vec3(.95,.82,.62),tint,.45+.35*sat(1.-up));
-    paint=litMetal(mix(mix(vec3(.14,.076,.026),tint,.12+.75*reflection),felt,held),normal,p,.52)+held*tint*.16;
+    vec3 felt=mix(vec3(.18,.053,.028),vec3(.74,.55,.32),smoothstep(-.09,.02,p.y));
+    p*=vec3(.155,.20,.22);
+    p+=vec3(stringX*1.053,.27+.15*hammer,-.71);
+    paint=litMetal(mix(felt,tint,.3*sat(reflection)),normal,p,.14)+.28*tint*reflection;
+  `,
+    { code: action + studioLight },
+  );
+  batch(
+    w,
+    new T.BoxGeometry(),
+    60,
+    `
+    note(idx);
+    p*=vec3(.054,.16+.15*hammer,.06);
+    p+=vec3(stringX*1.053,.19+.075*hammer,-.71);
+    paint=litMetal(vec3(.39,.21,.06),normal,p,.42);
   `,
     { code: action + studioLight },
   );
@@ -393,11 +308,11 @@ function instrument(w) {
     float vibrate=sin(swift*27.+a*19.23+id)*.052*tension;
     // The note travels away along the strings.
     float run=chordHit.x*1.3-.3*abs(float(idx/2)-chordHit.z)/59.;
-    float wave=.8*chordHit.y*exp(-sq((a-run)*6.))*exp(-.7*chordHit.x);
+    float wave=.8*chordHit.y*exp(-sq((a-run)*6.))*exp(-.7*chordHit.x)*sin(pi*a);
     p=vec3(stringX*(1.054-.054*a)+delta*.049+vibrate*sin(pi*a)+.023*(1.+2.5*wave)*(st.x-.5),
-      .52+.61*a+.21*stroke*(1.-a)+.11*tension*sin(pi*a)+.32*wave,-.61-4.21*a);
+      .52+.61*a+.035*tension*sin(27.*swift+a*19.23+id)*sin(pi*a)+.14*wave,-.61-4.21*a);
     float sustain=bell((a-.49-.36*wash.z-.15*C.z)*4.7);
-    paint=mix(vec3(.549,.317,.107),tint*2.,sat(reflection+.093*B.x+.24*sustain));
+    paint=mix(vec3(.549,.317,.107),tint*1.7,sat(reflection+.093*B.x+.24*sustain*sounding));
     paint=mix(paint,mix(dye[0],tint,.5)*(1.+a+1.4*reflection),frost*.85);
     paint+=wave*mix(tint,vec3(1.,.9,.7),.4)*.4;
   `,
@@ -414,9 +329,9 @@ function instrument(w) {
     p=vec3(keyX+.116*(st.x-.5),.318+black*.24+.23*st.y+.56*stroke*st.y,.529);
     paint=tint;
     alpha=reflection*1.19*(1.-st.y);
-    // Or the shank of light on which a cocked hammer stands.
+    // A line of light marks the hammer that is waiting to strike.
     if(held>0.){
-      p=mix(p,vec3(stringX*1.046+.06*(st.x-.5),.4+st.y*1.95*up,-.71),held);
+      p=mix(p,vec3(stringX*1.053+.06*(st.x-.5),.52+.49*st.y,-.61-3.4*st.y),held);
       paint=mix(tint,vec3(1.,.8,.5),.4);
       alpha=mix(alpha,.16+.55*st.y*st.y,held);
     }
@@ -476,7 +391,7 @@ function aurora(w) {
       14,
       /* glsl */ `
     float x=(st.x-.5)*2.,k=st.y,layer=${layer}.;
-    float rise=frost*(5.2+1.6*layer);
+    float rise=(.62+.38*frost)*(3.45+1.05*layer);
     float fan=5.35+(3.4+3.2*layer)*k*k+2.6*k;
     float fold=.75*sin(3.1*x+.5*swift+layer*2.)+.4*sin(7.3*x-.8*swift+layer);
     p=vec3(x*fan+.35*k*fold,1.12+k*rise,-4.82-k*(1.4+2.6*layer)+k*fold*1.5);
@@ -489,62 +404,21 @@ function aurora(w) {
         order: 3,
         fragment: /* glsl */ `
     float x=paint.x,k=paint.y;
-    float seat=(x*.5+.5)*59.;
+    float seat=(x*.5+.5)*59.+.5;
     int lane=int(mod(floor(seat),12.));
     float wire=exp(-sq((fract(seat)-.5)*6.));
     float ray=.4+.6*noise(vec2(x*42.+.4*swift,paint.z*5.))*(.7+.6*noise(vec2(x*130.,k*1.5-.7*swift)));
     float wave=.25+.9*smoothstep(.25,.8,fbm(vec2(x*2.2-.13*swift+paint.z*4.,.09*swift+k*.4)));
-    float sound_=.45+1.1*beat(lane);
+    float sound_=.39+1.1*beat(lane)+.46*pluck[lane];
     // Dense at its lower edge, thin and red at the top.
     float shape=smoothstep(0.,.05,k)*exp(-2.5*k)*(1.-smoothstep(.75,1.,k))*(1.-smoothstep(.86,1.,abs(x)));
     vec3 c=mix(dye[0],dye[1],smoothstep(.08,.6,k+.2*noise(vec2(x*3.,2.))));
     c+=mix(dye[1],vec3(1.,.3,.5),.4)*.5*smoothstep(.45,1.,k);
     float light=ray*wave*(.55+.6*sound_)+1.3*wire*sound_*exp(-7.*k);
-    gl_FragColor=vec4(c,alpha*shape*light*mix(.82,.5,paint.z));
+    gl_FragColor=vec4(c,alpha*shape*light*mix(.96,.64,paint.z));
   `,
       },
     );
-}
-
-// Snow lies on the case and on the frame.
-function drifts(w, rng) {
-  const v = w.sample(1, 0.2);
-  const heaps = [];
-  for (const s of [-1, 1])
-    for (let i = 0; i < 9; i++)
-      heaps.push([6.45 * s, 0.68, 3.1 - i * 0.98, 0.3, 0.13 + 0.06 * v[i % 8], 0.66]);
-  for (let i = 0; i < 14; i++) heaps.push([-6 + i * 0.92, 0.95, -5.06, 0.62, 0.16 + 0.08 * rng(), 0.34]);
-  for (let i = 0; i < 15; i++) heaps.push([-6.1 + i * 0.87, -0.2, 3.72, 0.55, 0.07 + 0.05 * rng(), 0.13]);
-  const mesh = batch(
-    w,
-    new T.SphereGeometry(1, 16, 9),
-    heaps.length,
-    `
-    p=p*size_*vec3(1.,frost,1.);
-    p.y+=.03*sin(p.x*9.+id)*frost;
-    p+=at_-vec3(0.,.12*(1.-frost),0.);
-    facing=normalize(normal/size_);
-  `,
-    {
-      code: 'uniform float frost;attribute vec3 at_,size_;varying vec3 facing;',
-      fragmentCode: 'varying vec3 facing;',
-      fragment: `
-    vec3 n=normalize(facing);
-    vec3 c=vec3(.6,.72,.86)*(.16+.7*sat(dot(n,normalize(vec3(-.45,.8,.5)))));
-    c+=mix(dye[0],dye[1],.4)*.12*sat(.3-n.z);
-    c+=vec3(1.)*step(.985,hash21(floor(at.xz*70.)))*.25;
-    gl_FragColor=vec4(c,1.);`,
-    },
-  );
-  mesh.geometry.setAttribute(
-    'at_',
-    new T.InstancedBufferAttribute(new Float32Array(heaps.flatMap((h) => h.slice(0, 3))), 3),
-  );
-  mesh.geometry.setAttribute(
-    'size_',
-    new T.InstancedBufferAttribute(new Float32Array(heaps.flatMap((h) => h.slice(3))), 3),
-  );
-  w.updates.push(() => (mesh.visible = w.uniforms.frost.value > 0.01));
 }
 
 // A lacquered floor, black as the piano, that turns into the sea.
@@ -552,7 +426,7 @@ function sea(w) {
   const mesh = batch(w, new T.PlaneGeometry(1, 1), 1, 'p=vec3(position.x*700.,sea,-190.-position.y*400.);', {
     code: 'uniform float sea;',
     fragmentCode:
-      'uniform sampler2D mirrorImage;uniform vec2 frame;uniform float frost;uniform vec4 leap,entry;' + haze,
+      'uniform sampler2D mirrorImage;uniform vec2 frame;uniform float frost;' + haze,
     fragment: /* glsl */ `
     vec3 v=at-cameraPosition;
     float d=length(v);
@@ -560,24 +434,12 @@ function sea(w) {
     vec2 g=at.xz*vec2(.5,1.1)+.4*tide.xy;
     float a=noise(g+vec2(.25,.6)*swift)-.5,b=noise(g*2.6+vec2(-.6,1.)*swift)-.5;
     vec2 slope=vec2(.5*a+.4*b,a+b)*frost*(.7+.6*mass.x);
-    // Rings where the whale went in and came out.
-    for(int i=0;i<2;i++){
-      vec3 ring=i==0?vec3(leap.xy,leap.z):vec3(entry.xy,entry.z);
-      if(ring.z>0.){
-        vec2 way=at.xz-ring.xy;
-        float r=length(way);
-        slope+=way/max(.1,r)*sin(5.*(r-2.4*ring.z))*exp(-1.1*abs(r-2.4*ring.z))*exp(-.6*ring.z)*1.3;
-      }
-    }
     vec2 uv=gl_FragCoord.xy*frame;
     vec3 image=vec3(0.);
     for(int i=0;i<3;i++)image+=texture2D(mirrorImage,uv+slope*vec2(.022,.05)+vec2(0.,(float(i)-1.)*.01*frost*(.6+b))).rgb/3.;
     float glance=pow(1.-sat(-v.y/d),3.);
     vec3 c=vec3(.004,.006,.012)+image*mix(.22,mix(.5,.9,glance),max(frost,glance*.6));
     c+=mix(dye[0],vec3(.7,.9,1.),.4)*.16*smoothstep(.3,.62,a+b)*frost;
-    // Slush between the floes.
-    float slush=smoothstep(.62,.7,noise(at.xz*1.7+tide.zw*.3+.05*swift))*smoothstep(11.,5.,length(at.xz-vec2(0.,.5)));
-    c=mix(c,vec3(.3,.42,.52),slush*frost*.75);
     // Gone before the far plane cuts it off.
     float far=smoothstep(12.,50.,d);
     c=mix(c,haze(),far);

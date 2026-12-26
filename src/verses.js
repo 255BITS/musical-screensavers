@@ -5,38 +5,32 @@ import { verseIndex } from './score.js';
 // phrase they land on. Both renderers keep the same recent-line veto.
 const greetings = {
   wishes: [
-    ['All is', 'Bright'],
     ['Under the', 'Northern Lights'],
-    ['Make a', 'Wish'],
-    ['A little', 'Christmas Magic'],
-    ['Let it', 'Snow'],
-    ['Silent', 'Night'],
-    ['Peace on', 'Earth'],
-    ['Winter', 'Wonderland'],
+    ['Across the', 'Ice'],
+    ['Beneath the', 'Winter Moon'],
+    ['Over the', 'Lake'],
     ['A sky full of', 'Stars'],
   ],
   railway: [
-    ['Next stop', 'Christmas'],
-    ['All aboard', 'Midwinter Express'],
+    ['Northbound', 'Midwinter Express'],
+    ['Over the', 'Mountain Pass'],
     ['Northbound', 'At Midnight'],
-    ['Special delivery', 'North Pole'],
-    ['Home for', 'Christmas'],
+    ['Through the', 'Pines'],
+    ['Across the', 'Valley'],
   ],
 };
 const christmasDay = {
   wishes: [
     ['Merry', 'Christmas'],
-    ['Comfort and', 'Joy'],
-    ['Joy to', 'the World'],
-    ['A Christmas', 'Wish'],
-    ['Peace on', 'Earth'],
+    ['Christmas', 'Night'],
+    ['Under the', 'Northern Lights'],
+    ['Across the', 'Ice'],
   ],
   railway: [
     ['Home for', 'Christmas'],
-    ['Special delivery', 'Just for You'],
-    ['All aboard', 'the Christmas Star'],
-    ['Next stop', 'Christmas Morning'],
-    ['A very merry', 'Christmas'],
+    ['Northbound', 'Christmas Express'],
+    ['Over the', 'Mountain Pass'],
+    ['Christmas', 'Night'],
   ],
 };
 
@@ -51,11 +45,11 @@ export function winterVerse(scene, edition) {
       const choices = lines.filter((p) => p !== current && p !== previous);
       previous = current;
       current = choices[verseIndex(v, choices.length)];
-      span = (lake ? 17.3 : 13.64) + 2.967 * v[6];
+      span = (lake ? 9.8 : 8.7) + 1.4 * v[6];
       // Over the lake the words wait until the sleigh has climbed out of the picture.
       onset = lake
-        ? 0.354 * span + 11.6 + 0.1 * (duration - 31) + 0.6 * v[9]
-        : duration - 6.31 + 1.384 * v[9];
+        ? 0.354 * span + 14.8 + 0.1 * (duration - 31) + 0.6 * v[9]
+        : duration - 5.92 + 0.75 * v[9];
     }
     const q = (age - onset) / span + 0.412;
     return {

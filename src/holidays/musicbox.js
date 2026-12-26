@@ -12,6 +12,7 @@ import { snowfall } from '../weather.js';
 import { particleInputs } from './atmosphere.js';
 import { stage, frame, titles, travel } from './stage.js';
 import { Herd, riders } from './herd.js';
+import { company, wind } from './winding.js';
 import { glass, room, top } from './globe.js';
 import {
   Window,
@@ -28,10 +29,10 @@ import {
 import { blots, hoofprints, wake } from './tracks.js';
 
 const { sin, cos } = Math;
-const lacquer = wood(0x961c2b),
-  holly = wood(0x1c5148),
-  cream = 0xf0d8a8;
-const warm = 0xffbb52;
+const lacquer = wood(0x5d2e28),
+  holly = wood(0x234744),
+  cream = 0xbfa683;
+const warm = 0xefbd74;
 // One round of the story, in seconds. It ends where it began.
 const act = 67.5,
   leap = 6.6,
@@ -70,7 +71,7 @@ function crown(b) {
   const panel = surface(vertices, indices);
   for (let i = 0; i < count; i++)
     b.at(0, 0, 0, [0, i * step, 0], () => {
-      b.part(panel, i % 2 ? lacquer : cream, 0, 0, 0);
+      b.part(panel, i % 2 ? lacquer : holly, 0, 0, 0);
       for (let k = 1; k < profile.length; k++) {
         const edge = ([r, h]) => [r * sin(step / 2), h + 0.012, r * cos(step / 2)];
         b.rod(gold, edge(profile[k - 1]), edge(profile[k]), 0.024, 6);
@@ -80,12 +81,12 @@ function crown(b) {
       b.ball(tint, 0, 3.199, 2.799, 0.418, 0.288, 0.074, null, 18);
       b.ball(cream, 0, 3.156, 2.853, 0.272, 0.182, 0.042);
       b.ball(tint, 0, 3.157, 2.872, 0.249, 0.159, 0.036);
-      star(b, 0, 3.15, 2.912, 0.129, gold, false);
+      if (i % 2) star(b, 0, 3.15, 2.912, 0.105, brass, false);
       for (const side of [-1, 1]) {
-        b.ball(gold, 0.331 * side, 3.206, 2.86, 0.053, 0.024, 0.027, [0, 0, 0.64 * side]);
-        b.lamp(side * 0.171, 3.401, 2.857, 0.037, warm, 2.14, 5.2, i + 0.13);
+        b.ball(brass, 0.331 * side, 3.206, 2.86, 0.053, 0.024, 0.027, [0, 0, 0.64 * side]);
+        b.lamp(side * 0.171, 3.401, 2.857, 0.032, warm, 1.45, 3.8, i + 0.13);
       }
-      b.lamp(0, 2.882, 2.804, 0.046, 0xffcc68, 2.45, 5.1, i + 0.4);
+      b.lamp(0, 2.882, 2.804, 0.034, 0xffcc68, 1.95, 4.1, i + 0.4);
       b.ball(gold, 0, 2.926, 2.804, 0.067, 0.054, 0.065);
     });
   b.cyl(holly, 0, 3.249, 0, 2.793, 0.45, null, 64);
@@ -114,7 +115,7 @@ function platform(w, b) {
     ],
     72,
   );
-  b.cyl(wood(0xbc6939), 0, 0.568, 0, 2.74, 0.044, null, 70);
+  b.cyl(wood(0x89543b), 0, 0.568, 0, 2.74, 0.044, null, 70);
   for (const h of [0.13, 0.199, 0.477, 0.559])
     b.ring(gold, 0, h, 0, h < 0.177 ? 2.694 : 2.754, 0.038, [RIGHT], 80);
   b.cyl(holly, 0, 1.768, 0, 0.789, 2.389, null, 24);
@@ -125,12 +126,12 @@ function platform(w, b) {
       b.soft(metal(j % 2 ? 0x34666f : 0xb06039, 0.59), 0, 1.752, 0.806, 0.313, 1.71, 0.065);
       b.cyl(gold, 0.183, 1.736, 0.798, 0.024, 1.834);
       for (let i = 0; i < 5; i++)
-        b.lamp(0, 1.15 + i * 0.302, 0.855, 0.044, 0xffc181, 2.2, 5.65, j * 2 + i + 0.26);
+        b.lamp(0, 1.15 + i * 0.302, 0.855, 0.038, 0xffc181, 1.62, 4.25, j * 2 + i + 0.26);
     });
   for (let j = 0; j < 48; j++)
     b.at(0, 0, 0, [0, (TAU * j) / 48, 0], () => {
       b.ball(j % 2 ? holly : brass, 0, 0.337, 2.744, 0.165, 0.114, 0.036);
-      b.lamp(0, 0.338, 2.777, 0.044, warm, 2.23, 4.5, 1.7 * j + 0.43);
+      b.lamp(0, 0.338, 2.777, 0.037, warm, 1.57, 3.6, 1.7 * j + 0.43);
       b.rod(brass, [0, 0.593, 1.019], [0, 0.593, 2.665], 0.008, 5);
     });
   crown(b);
@@ -226,7 +227,7 @@ function* garden(w, b, rng) {
   lodge(w, b);
   yield* b.baking();
   contacts(w, shadows);
-  snowfall(w, { volume: [11.6, 9.4, 11.6], count: 1500, size: 0.6, follow: false, offset: [0, 4.9, 0] });
+  snowfall(w, { volume: [11.6, 9.4, 11.6], count: 1050, size: 0.5, follow: false, offset: [0, 4.9, 0] });
 }
 
 // How far along the way out at a share of the time: slow while the window is
@@ -304,23 +305,7 @@ export const musicbox = gradual(function* (models, seed, showTitle, edition) {
   w.exposure = 0.936;
   w.bloom = 0.105;
   let scene = 0;
-  const write = titles(
-    w,
-    [
-      ['A little', 'Christmas Magic'],
-      ['Joy to', 'the World'],
-      ['All is', 'Bright'],
-      ['Peace on', 'Earth'],
-      ['A merry', 'Melody'],
-      ['A song for', 'Christmas'],
-    ],
-    // Only in the village, where there is a quiet sky for the letters.
-    {
-      y: 0.7,
-      pace: 0.72,
-      ready: () => (scene > leave + journey && scene < leave + journey + 3) || scene < 0.5,
-    },
-  );
+  const write = titles(w, { y: 0.7, width: 0.35 });
   // The rounding board under the canopy carries the name, as on any fairground.
   // It always faces the camera: the board turns, the letters stay readable.
   const foot = new T.Vector3(),
@@ -348,10 +333,9 @@ export const musicbox = gradual(function* (models, seed, showTitle, edition) {
   const mark = new T.Vector3();
   const landings = new Float32Array(riders).fill(1);
   w.simulations.push((dt, air, t) => {
-    // They keep their places until the greeting has been read, and so do we.
-    const reading = w.letterBox?.z > 0 && [leap, ride].some((at) => scene > at - 0.1 && scene <= at);
-    if (!reading) scene += dt;
-    if (scene > act) scene -= act;
+    // The date clears before the first leap. In reduced motion the riders
+    // stay on their poles even while the music winds the mechanism.
+    scene = wind(scene, dt, air, leap, act, !calm && !w.letterBox.z);
     // Once round the roofs, out through the glass and over the table, and home.
     abroad = scene > through ? scene - through : 0;
     const call = scene > chase && scene < enter ? 2 : scene > leap && scene < through + 3 ? 1 : 0;
@@ -451,58 +435,40 @@ export const musicbox = gradual(function* (models, seed, showTitle, edition) {
     const d = w.movement.pose,
       gait = herd.gait;
     turntable.rotation.y = herd.wheel;
-    // At first a square in a village. Then the lens draws back through the
-    // glass, and it was a toy on a table all the time.
-    // Later it goes in at the window and through the glass to where it began.
+    // Watch from the mantel. Only the riders' excursion through the
+    // window carries the camera away from the glass.
     const inbound = scene > enter;
     const q = inbound ? 1 - clamp((scene - enter) / inwards) : clamp((scene - leave) / journey),
       u = eased(q),
       away = q > 0 && q < 1;
-    const wide =
-        q === 1 ? 0 : inbound ? 1 - smooth(enter + inwards - 0.6, act - 1, scene) : smooth(8.8, 14.6, scene),
-      near = 1 - wide;
     // Behind the letters there is only the night.
     w.shade = w.camera.aspect < 1.21 ? 0.5 : 0.12;
     const balance = write(t);
     const view = travel(w, t);
     const sway = calm ? 0.25 : 1;
-    const base = (wide, near, out, focus) => {
-      const yaw =
-        0.6 *
-          sway *
-          (d[4] * 0.2 + 0.117 * sin(t * 0.118) + 0.045 * w.take.shot[7] + 0.36 * view.side) *
-          (1 - 0.7 * wide) +
-        // So that the house with the big window stands clear of the edge.
-        0.1 * near;
+    const base = (out, focus) => {
+      const yaw = 0.18 * sway *
+        (d[4] * 0.2 + 0.117 * sin(t * 0.118) + 0.045 * w.take.shot[7] + 0.36 * view.side);
       // Never as far back as the window behind the camera.
       const tall = clamp(1.25 / w.camera.aspect, 1, 1.1);
-      const distance = mix(
-        12 + 0.8 * d[6] + 0.324 * balance - 1.5 * view.close * near * sway,
-        42.5 * tall + 0.8 * sin(0.2 * t),
-        wide,
-      );
-      const height = mix(
-        Math.max(1.6, 3 + 0.9 * d[5] + 0.297 * sin(0.3 * t) + 1.1 * view.rise * sway),
-        11 + 0.8 * d[5],
-        wide,
-      );
-      focus.set(0, mix(2.75 + 0.124 * d[7] - 0.712 * view.close * near, 1.2, wide), 0);
-      out.set(sin(yaw) * distance, height, cos(yaw) * distance);
+      const distance = 42.5 * tall + 0.8 * sin(0.2 * t);
+      focus.set(0, 1.2, 0);
+      out.set(sin(yaw) * distance, 11 + 0.8 * d[5], cos(yaw) * distance);
       return distance;
     };
-    // The places in the yard: low on one side of the square, then all the way
-    // round beside the reindeer, and at last in front of the big window.
+    // A short arc beside the riders leaves the window in sight all the
+    // way home. The carousel supplies the rotation.
     const v = clamp((scene - ride) / (enter - ride)),
       beside = smooth(0, 0.3, v) * (1 - smooth(0.76, 1, v));
     const go = smooth(0.1, 1, v),
-      way = mix(-0.78, calm ? -0.62 : TAU - 0.62, go);
+      way = mix(-0.78, -0.62, go) + 0.29 * sway * sin(PI * go);
     const seat = (out, focus) => {
       const a = way + 0.03 * sway * sin(0.21 * t + d[4]);
-      const r = mix(mix(11, 6.9, smooth(0.7, 1, v)) + 0.3 * d[6], calm ? 7.5 : 4.5, beside);
+      const r = mix(mix(11, 6.9, smooth(0.7, 1, v)) + 0.3 * d[6], calm ? 7.5 : 6.85, beside);
       const y = mix(1.35, 1.75, v) - beside * (0.75 - 1.7 * smooth(0.36, 0.62, v)) + 0.12 * sin(0.3 * t);
       out.set(r * sin(a), y, r * cos(a));
-      const ahead = a + 0.62 * beside,
-        off = 1.5 * beside;
+      const ahead = a + 0.48 * beside,
+        off = 0.9 * beside;
       focus.set(off * sin(ahead), 2.75 - 0.85 * beside, off * cos(ahead));
       focus.lerp(portal.mesh.position, smooth(0.78, 1, v));
       return out.length();
@@ -514,7 +480,7 @@ export const musicbox = gradual(function* (models, seed, showTitle, edition) {
       escort.w,
     );
     glow.copy(dim).multiplyScalar(1 + 1.5 * beside);
-    let distance = q === 1 ? seat(eye, aim) : base(wide, near, eye, aim);
+    let distance = q === 1 ? seat(eye, aim) : base(eye, aim);
     const before = yard;
     yard = false;
     let clip = 0.1;
@@ -548,14 +514,14 @@ export const musicbox = gradual(function* (models, seed, showTitle, edition) {
       w,
       eye.toArray(),
       aim.toArray(),
-      36.7 + 0.93 * d[7] + (calm ? 0 : 13 * beside),
+      36.7 + 0.93 * d[7] + (calm ? 0 : 8 * beside),
       (q === 1 ? 0.205 : 0.168) * balance,
       1.033,
     );
     afield = yard || q === 1;
     // From inside, the picture in the window has to be taken again.
     if (before && !yard && inbound) portal.size = 0;
-    herd.show(w.stroke, d, w.movement.lift, distance, afield);
+    herd.show(w.stroke, d, w.movement.lift, distance, afield, company(scene, act));
     hang(flakes.mesh, away && !yard);
     herd.trail.visible &&= !yard && q < 1;
     // In the yard nothing of the room is left, also below the picture.
@@ -570,8 +536,8 @@ export const musicbox = gradual(function* (models, seed, showTitle, edition) {
     // The works run down slowly and the key turns with them.
     home.bow.rotation.x = -0.5 * herd.wheel;
     finial.rotation.y = Math.atan2(eye.x, eye.z) + 0.166 * sin(gait * 0.458);
-    w.focus = yard || q === 1 ? eye.length() : distance - mix(1.17 + 0.897 * view.close, 8, wide);
-    w.aperture = yard ? 2.3 * smooth(0.5, 1, u) : mix(2.3, 1.5, wide) * (1 - smooth(0, 0.3, q) * (q < 1));
+    w.focus = yard || q === 1 ? eye.length() : distance - 8;
+    w.aperture = yard ? 2.3 * smooth(0.5, 1, u) : q === 1 ? 2.3 : 1.5 * (1 - smooth(0, 0.3, q));
   });
 
   // The room for the picture in the window, and everything back as it was.

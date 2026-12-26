@@ -12,6 +12,7 @@ const spots = Array.from({ length: 9 }, (_, i) => [
 // The same tale in flat color, for screens without accelerated WebGL.
 export function koi({
   stroke: touch,
+  meter,
   c,
   clock,
   w,
@@ -45,7 +46,12 @@ export function koi({
     const hit = punch[0] + punch[3];
     const justBeat = hit - cache.bed > 0.16;
     cache.bed += (hit - cache.bed) * 0.2;
-    tale.step(1 / 30, { air: { justBeat, pulse: clamp(hit), level: hit }, pose: v, rare: tale.level === 1 });
+    tale.step(1 / 30, {
+      air: { justBeat, pulse: clamp(hit), level: hit },
+      activity: meter.activity,
+      pose: v,
+      rare: tale.level === 1,
+    });
     cache.steps++;
   }
   const at = tale.read(1 - clamp(cache.steps - goal), spine, small);

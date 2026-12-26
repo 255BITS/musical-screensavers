@@ -6,6 +6,8 @@ import { additive, billboards, noCull, shader, uniform } from './world.js';
 import { omens } from './radio/dream.js';
 import { clamp, mix, random, smooth, TAU } from './random.js';
 import { greatFish, joints } from './hearth-fish.js';
+import { dreamCue } from './drowse.js';
+import { candleFlame } from './mantel.js';
 
 // What the cat dreams. The fire pulls itself together into a great fish and
 // leaves the hearth, and the room fills with water. The fish swims round it,
@@ -132,7 +134,7 @@ function voyage(rng, turn, from, wake) {
 const tideGLSL = /* glsl */ `
 uniform vec4 tide; // height of the water, how much of it is there, light in it, beat
 float drowned(vec3 p){
-  return tide.y*smoothstep(.09,-.09,p.y-tide.x-.05*sin(2.1*p.x+2.*clock)-.04*sin(3.7*p.z-1.6*clock));
+  return tide.y*(1.-smoothstep(-.09,.09,p.y-tide.x-.05*sin(2.1*p.x+2.*clock)-.04*sin(3.7*p.z-1.6*clock)));
 }
 // Under water the tree bends like weed.
 vec3 adrift(vec3 p){
@@ -175,6 +177,8 @@ function flood(w) {
   ]);
   put(material, 'fragmentShader', [
     ['void main(){', tideGLSL + lightGLSL + 'void main(){\n  float wet=drowned(pos);'],
+    ['int kind=int(style.x+.5);', `int kind=int(style.x+.5);
+  if(kind==${candleFlame} && wet>.33)discard;`],
     ['base*=.32;', 'base*=.32;\n    emissive*=1.-.72*wet;'],
     [
       'vec3 diffuse=ambient+lightFill+',
@@ -201,7 +205,11 @@ function flood(w) {
       'vec4 w=modelViewMatrix*vec4(positionWorld,1.);',
       'vec4 there=modelMatrix*vec4(positionWorld,1.);\n  float wet=drowned(there.xyz);\n  there.xyz+=adrift(there.xyz);\n  vec4 w=viewMatrix*there;',
     ],
-    ['vColor=vec4(light*', 'vColor=vec4(light*mix(vec3(1.),vec3(.34,.42,.46),wet)*'],
+    [
+      'vColor=vec4(light*',
+      `if(int(config.w+.5)==${candleFlame})light*=1.-smoothstep(.0,.36,wet);
+  vColor=vec4(light*mix(vec3(1.),vec3(.34,.42,.46),wet)*`,
+    ],
   ]);
 }
 
@@ -648,12 +656,17 @@ export const catDream = gradual(function* (w, flames) {
     asked = 0,
     party = false;
 
-  // The dream takes the time between falling asleep and waking.
+  let cue;
   state.begin = (from, wakes, over) => {
-    trip = wakes - from > 9.5 ? voyage(rng, turn++, from, wakes) : null;
-    leap = wakes + 10.6 < over ? wakes + 9.4 : 0;
+    trip = null;
+    leap = 0;
     party = false;
+    cue = dreamCue(from, wakes, (start) => {
+      trip = voyage(rng, turn++, start, wakes);
+      leap = wakes + 10.6 < over ? wakes + 9.4 : 0;
+    });
   };
+  w.simulations.push((dt, air, t) => cue?.(t, air));
 
   function swim(t, girth) {
     const s = trip.along(t);
@@ -729,9 +742,11 @@ export const catDream = gradual(function* (w, flames) {
     w.uniforms.fogRange.value.set(mix(night.range.x, 6.2, state.depth), mix(night.range.y, 11, state.depth));
     w.afloat = state.depth;
 
-    // The eyes open for the second half of the swim.
+    // A second peak can bring the reflected eyes and the shoal into the dream.
+    if (on && since > 1 && left > 6 && omen.value.z > asked) party = true;
+    if (!on) asked = omen.value.z;
     const opens = trip ? trip.from + max(5, 0.42 * (trip.wake - trip.from)) : 0;
-    const come = on ? smooth(opens, opens + 1.5, now) * (1 - smooth(2.2, 1.2, left)) : 0;
+    const come = on && party ? smooth(opens, opens + 1.5, now) * (1 - smooth(2.2, 1.2, left)) : 0;
     const wink =
       1 - smooth(0.12, 0, abs(((now - opens + 1.4) % 4.7) - 0.2) - 0.05) * (now > opens + 3 ? 1 : 0);
     const open = smooth(opens + 1.2, opens + 2.3, now) * smooth(1.8, 2.7, left) * wink;
@@ -744,8 +759,6 @@ export const catDream = gradual(function* (w, flames) {
       ? smooth(0, 0.8, since) * smooth(0, 0.2, trip.end - now) * mix(0.05, 1, smooth(1.8, 4, left))
       : 0;
     trail.visible = power.value > 0;
-    if (on && since > 1 && left > 6 && omen.value.z > asked) party = true;
-    if (!on) asked = omen.value.z;
     const joins = trip ? trip.from + 3.6 : 0;
     school.value = party && on ? smooth(joins, joins + 4.5, now) * smooth(2.4, 5, left) : 0;
     small.visible = school.value > 0;

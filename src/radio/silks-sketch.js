@@ -167,7 +167,7 @@ function backcloth({ c, w, h, shore, dyes, rect, gradient, unit, clock }, set, t
 }
 
 const gap = ({ p, q }) => p.distanceToSquared(q);
-export function silks({ c, clock, w, h, colors, design, punch, lightLevel, cache, rect, gradient, spot }) {
+export function silks({ c, musicalTime: clock, w, h, colors, design, punch, lightLevel, cache, rect, gradient, spot }) {
   const show = (cache.silks ??= { order: orders[loom(design).fold], cast: {}, dyes: colors.map(bytes) });
   const { order, cast, dyes } = show,
     turn = floor(clock / long),
@@ -189,7 +189,7 @@ export function silks({ c, clock, w, h, colors, design, punch, lightLevel, cache
     past = scenes[names[1]].view[0],
     x0 = mix(turn ? scenes[names[0]].view[0] - apart : -2, past, there),
     y0 = mix(2.4, now.high, there),
-    unit = 122 * (names[1] === 'butterfly' ? 0.92 : 1),
+    unit = min(111, w / 5.8) * (names[1] === 'butterfly' ? 0.91 : 1),
     ground = 0.12 * h + unit * y0;
   const shore = ground - 0.75 * unit;
   backcloth({ c, w, h, shore, dyes, rect, gradient, unit: 0.45 * unit, clock }, scenes[names[1]], there);
@@ -282,7 +282,7 @@ export function silks({ c, clock, w, h, colors, design, punch, lightLevel, cache
     c.stroke();
     // The hem.
     if (shut) continue;
-    c.strokeStyle = `rgba(255,214,140,${a.wound ? 0.3 : 0.75})`;
+    c.strokeStyle = `rgba(255,214,140,${a.wound ? 0.46 : 0.83})`;
     c.beginPath();
     c.moveTo(...a.s[1]);
     c.lineTo(...b.s[1]);

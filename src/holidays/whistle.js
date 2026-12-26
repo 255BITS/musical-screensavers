@@ -1,6 +1,6 @@
 // One treble stroke travels across the clearing. The beak opens
 // first. The nearer ear catches the note before the other one. The
-// hat tips over the raised ear and settles back under its own weight.
+// head tips towards the raised ear and settles back.
 export function whistle(stroke, cue = {}) {
   cue.call = 0.32 * stroke.at(2, 0) + 0.68 * stroke.part(2, 0.04, 0);
   cue.fan = stroke.part(2, 0.27, 0.17);

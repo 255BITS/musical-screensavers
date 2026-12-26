@@ -5,7 +5,7 @@ import { voyage, jet } from './encounters.js';
 import { studio, sheet } from './stage.js';
 import { water } from './ocean.js';
 import { omens } from './dream.js';
-import { Voyage, coil, middle, radiusAt, tour } from './chamber-tale.js';
+import { Voyage, ballast, coil, middle, radiusAt, tour } from './chamber-tale.js';
 import { creature, furnished } from './chamber-shell.js';
 import { rooms, last, lookout, paint } from './chamber-rooms.js';
 
@@ -27,18 +27,22 @@ function picture(canvas, premultiplyAlpha = false) {
   return map;
 }
 
-// A nautilus with somebody in every room. See chamber-tale.js for the way in.
+// A nautilus with a tide pool in every chamber. See chamber-tale.js for the way in.
 export const nautilus = gradual(function* (models, seed) {
   const w = studio(models, seed, 'nautilus', { bloom: 0.11, exposure: 0.98 });
   const u = w.uniforms;
   w.palette([0xcb4116, 0xe65199, 0x39f2ed], [0xb91c14, 0x3a91ff, 0x6afae2], [0xbc4517, 0x557edf, 0xffb26c]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const tale = new Voyage(still);
-  // Its first round is a full visit. Every third visit opens with the set piece.
-  const omen = omens(w, { rest: 80, first: seed % 3 ? 80 : -24, rise: 1, hold: 60, fall: 1 });
+  // Its first round is a full visit. The brass submarine only surfaces later, to music.
+  const omen = omens(w, {
+    rest: 80, first: 42, rise: 1, hold: 60, fall: 1,
+    ready: () => w.musicActivity > 0.5,
+  });
   const window_ = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 });
   Object.assign(u, {
     breath: { value: 0 },
+    waterline: { value: 0 },
     nod: { value: 0 },
     house: { value: new T.Vector4(-1, 0, 0, 0) },
     pivot: { value: new T.Vector4(0, 0, 1, 0) },
@@ -101,7 +105,7 @@ export const nautilus = gradual(function* (models, seed) {
     const { x, z } = omen.value;
     const now = x > 0 && z !== called.count;
     if (now) called.count = z;
-    tale.step(dt, air.justBeat, now);
+    tale.step(dt, air.justBeat, now, w.musicActivity);
   });
   const sea = { at: new T.Vector3(), turn: new T.Euler(), size: 1 };
   const here = { at: new T.Vector3(), turn: new T.Euler(), size: 1 };
@@ -119,6 +123,8 @@ export const nautilus = gradual(function* (models, seed) {
       m = w.movement.response;
     const [lit, open, near, room, out, boat] = tale.read(fraction);
     const { glide, tilt, lift, breath } = jet(path, t, m.tideIn);
+    const { waterline, heave } = ballast(t);
+    u.waterline.value = waterline;
     u.breath.value = breath + 0.84 * w.stroke.at(0, 0.04);
     u.nod.value = 0.05 * Math.sin(0.7 * t) + 0.04 * v[6];
     u.house.value.set(lit, open, near, boat);
@@ -131,7 +137,7 @@ export const nautilus = gradual(function* (models, seed) {
     );
     sea.at.set(
       facing * (-0.62 + 0.4 * Math.sin(0.26 * t) + 0.24 * v[8] + glide + lead * 0.6),
-      0.3 + 0.158 * Math.sin(0.47 * t + 0.51 * v[10]) + 0.11 * m.mass[0] + lift - 0.2 * boat,
+      0.3 + heave + 0.11 * m.mass[0] + lift - 0.2 * boat,
       0.54 * depth,
     );
     sea.turn.set(

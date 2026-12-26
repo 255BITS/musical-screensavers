@@ -42,7 +42,7 @@ const hall = /* glsl */ `
 `;
 
 export const tesla = gradual(function* (models, seed) {
-  const w = studio(models, seed, 'tesla', { bloom: 0.17, exposure: 1.0 });
+  const w = studio(models, seed, 'tesla', { bloom: 0.104, exposure: 0.98 });
   const u = w.uniforms;
   // The wire has one color and the metal it springs from another.
   const pairs = [
@@ -74,10 +74,17 @@ export const tesla = gradual(function* (models, seed) {
     t.needsUpdate = true;
     return t;
   };
-  const live = table(new Float32Array(4 * N * 2), N, 2);
+  // The first two rows hold the live wire and the last burst. The third
+  // stores the departure point and time of each falling spark.
+  const live = table(new Float32Array(4 * N * 3), N, 3);
+  const drops = live.image.data.subarray(8 * N);
+  drops.fill(-9);
+  let flung = 0, nextDrop = 0;
   yield;
   Object.assign(u, {
     wireAt: uniform(live),
+    arcTime: uniform(0),
+    excitation: uniform(0),
     lamp: uniform(Array.from({ length: lamps }, () => new T.Vector4())),
     lampColor: uniform(Array.from({ length: lamps }, () => new T.Color())),
     stage_: uniform(new T.Vector4(span, 0, 1, 0)),
@@ -214,7 +221,18 @@ export const tesla = gradual(function* (models, seed) {
   }
   w.simulations.push((dt, air) => {
     gather(dt);
-    play.step(dt, air, w.meter.response.punch);
+    play.step(dt, air, w.meter.response.punch, w.musicActivity);
+    flung += dt * w.musicActivity * 44;
+    while (flung >= 1) {
+      flung--;
+      const src = 4 * ((nextDrop * 211) % N);
+      if (wire.data[src + 3] > 0.35) {
+        const k = 4 * nextDrop;
+        for (let i = 0; i < 3; i++) drops[k + i] = wire.data[src + i];
+        drops[k + 3] = play.time;
+      }
+      nextDrop = (nextDrop + 1) % 240;
+    }
     store();
     if (play.burst.fresh) {
       play.burst.fresh = false;
@@ -243,6 +261,8 @@ export const tesla = gradual(function* (models, seed) {
     u.catEyes.value.w = is.row[at + 15];
     const [big, close, flash, gap, drawn, wound, shut] = row.subarray(at + 16, at + 23);
     const age = play.burst.age - (1 - f) / 30;
+    u.arcTime.value = play.time - (1 - f) / 30;
+    u.excitation.value = w.musicActivity;
     u.burst.value.set(age, play.burst.power, 0, 0);
     u.paws.value.forEach((p, i) => p.set(...play.paws[i], 0));
     const [maw, gold, goldAge, px, py, turned, shown, moon, lid, cheer, gx, gy, eaten] = row.subarray(
@@ -254,7 +274,7 @@ export const tesla = gradual(function* (models, seed) {
     u.claw.value.set(px, py, turned, shown);
     u.moon.value.set(smooth(0, 1, moon), row[at] / span, row[at + 1] - high, lid);
     u.cheer.value = cheer;
-    const alive = (1 - gap) * (1 - smooth(0.55, 1, eaten));
+    const alive = (1 - gap) * (1 - smooth(0.55, 1, eaten)) * (0.6 + 0.35 * w.musicActivity);
     u.stage_.value.set(span, big, alive, flash);
     const eye = wire.eye;
     u.spot.value.set(
@@ -306,16 +326,16 @@ export const tesla = gradual(function* (models, seed) {
   function look(x, y, close, big, eaten) {
     const v = w.movement.pose,
       t = w.time,
-      k = still ? 0.3 : 1;
+      k = still ? 0.12 : 0.08 + 0.34 * w.musicActivity;
     const e = smooth(0, 1, big);
     // While there is writing on the wall it neither goes close nor follows far.
     const hush = u.wordsTake.value.z;
-    close *= 1 - hush;
-    const shift = (1 - e) * (1 - 0.7 * hush) * (0.16 + 0.24 * close) * x;
+    close *= 0.52 * (1 - hush);
+    const shift = (1 - e) * (1 - 0.7 * hush) * (0.09 + 0.2 * close) * x;
     w.view(
       [
         shift + k * (layout.order * 0.55 * Math.sin(0.12 * t) + 0.2 * v[4]) * (1 - 0.8 * e) * (1 - 0.7 * hush),
-        mix(0.95 + 0.2 * v[5] + 0.16 * Math.cos(0.21 * t), 1.5, e),
+        mix(0.95 + 0.16 * v[5] + k * 0.15 * Math.cos(0.21 * t), 1.5, e),
         mix(7.9 - 1.5 * close - 0.2 * v[6], 15.9 - (still ? 0 : 0.35 * eaten), e),
       ],
       [shift * 1.05, mix(0.62 + 0.1 * close * (y - high), 1.3, e), 0],
@@ -871,11 +891,11 @@ function lightning(w) {
       }
     }
     warm_=max(warm_,smoothstep(1.5,.25,stage_.x-abs(a.x))*.9);
-    alpha=power;
+    alpha=power*(one||bolt.y>0.?1.:excitation);
     lay(a,b,wide,uv,p);
   `,
     {
-      code: stroke + 'uniform highp sampler2D wireAt;uniform vec4 spot,giant,stage_,bolt,mark,snap;' + great_,
+      code: stroke + 'uniform highp sampler2D wireAt;uniform float excitation;uniform vec4 spot,giant,stage_,bolt,mark,snap;' + great_,
       fragmentCode: glowing,
       order: 4,
       material: brightest,
@@ -964,18 +984,19 @@ function sparks(w) {
       alpha=1.2;size=.008+.009*k;
     }else{
       // Now and then a drop falls from the wire.
-      float turn_=.35*clock+g*7.;
-      float n=floor(turn_);
-      vec4 at=texelFetch(wireAt,ivec2(int(hash21(vec2(id,n))*${N - 1}.),0),0);
-      age=fract(turn_)/.35;life=1.3;
-      p=at.xyz;p.x+=.2*(h-.5)*age;p.y-=1.7*age*age;
-      float bounce=p.y-(${(floor + 0.03).toFixed(2)});
-      if(bounce<0.)p.y=${(floor + 0.03).toFixed(2)}-.35*bounce;
-      alpha=.8*at.w;size=.007+.008*k;
+      vec4 at=texelFetch(wireAt,ivec2(idx-1260,2),0);
+      age=arcTime-at.w;life=1.65;
+      p=at.xyz;p.x+=.2*(h-.5)*age;
+      float floor_=${(floor + 0.03).toFixed(2)};
+      float impact=sqrt(max(0.,at.y-floor_)/1.7);
+      float after_=age-impact;
+      if(after_<=0.)p.y-=1.7*age*age;
+      else p.y=floor_+max(0.,after_*(.35*3.4*impact-1.7*after_));
+      alpha=.66;size=.007+.008*k;
     }
     alpha*=1.7*max(0.,1.-age/life)*step(0.,age);
     if(alpha<=0.){p=vec3(0.,0.,99.);size=0.;}
   `,
-    { points: true, order: 6, code: 'uniform highp sampler2D wireAt;uniform vec4 burst,paws[6],stage_;' },
+    { points: true, order: 6, code: 'uniform highp sampler2D wireAt;uniform float arcTime;uniform vec4 burst,paws[6],stage_;' },
   );
 }

@@ -35,13 +35,13 @@ export const pictureGLSL = {
     int k=filmAt(i);
     vec3 c=filmWorld(k,q,i,clamp((at-cameraPosition).xy/(cameraPosition.z-at.z),-.8,.8),e);
     // The shadow of who runs here.
-    float x=shade.x>.5?at.x-runner.x:shade.x<-.5&&i>=shade.y&&(i<shade.y+.5||i>shade.y+2.5)?99.:q.x;
+    float x=q.x;
     c*=1.-.55*exp(-.35*x*x-90.*pow(q.y-(${(ground - 0.03).toFixed(2)}),2.));
     c=develop(c,k);
     // An old lamp, scratches, dust.
-    float scratch=smoothstep(.012,.0,abs(fract(q.x*.17+hash21(vec2(floor(clock*9.),i)))-.5)*6.)*step(.8,hash21(vec2(floor(clock*9.),i+5.)));
+    float scratch=smoothstep(.012,.0,abs(fract(q.x*.17+hash21(vec2(floor(reel.y*9.),i)))-.5)*6.)*step(.8,hash21(vec2(floor(reel.y*9.),i+5.)));
     float over=2.86/wide(i);
-    c*=max(.2,1.-.041*dot(q*vec2(over,1.),q*vec2(over,1.)))*(.93+.07*noise(vec2(clock*7.,i)));
+    c*=max(.2,1.-.041*dot(q*vec2(over,1.),q*vec2(over,1.)))*(.93+.07*noise(vec2(reel.y*7.,i)));
     c+=.1*scratch;
     c*=reel.w*lampAt(at.x)*(.9+.35*lightBand(int(mod(i,12.))));
     gl_FragColor=vec4(c,1.);`,
@@ -101,8 +101,6 @@ export const stripGLSL = (flat_) => ({
 const common = /* glsl */ `
 ${stageGLSL}
 uniform vec4 stand,state; // place and size; film, inside of it, lids, gaze
-uniform vec2 roll;    // over to the side, and around
-uniform vec4 worn;    // hat, scarf, the wind in it, what is left of the film's own color
 uniform vec3 glow;    // the light of the pictures that he runs past
 varying vec2 grain;
 varying vec3 at,vN,inner;
@@ -121,36 +119,21 @@ void hang(vec4 joint,vec3 o,vec3 n,out vec3 p,out vec3 N){
   p=(c+m*o)*stand.w;
   N=m*n;
   // It runs along x.
-  mat2 lean=turn(roll.x),yaw=turn(roll.y);
   p=vec3(p.z,p.y,-p.x);N=vec3(N.z,N.y,-N.x);
-  p.xy=lean*p.xy;N.xy=lean*N.xy;
-  p.xz=yaw*p.xz;N.xz=yaw*N.xz;
   p+=stand.xyz;
 }
 `;
 const light = /* glsl */ `
 ${worldGLSL}
 vec3 finish(vec3 base,vec3 n,vec3 v,float shine){
-  float in_=state.y;
   int k=int(state.x+.5);
   vec3 L=normalize(vec3(.35,.75,.8));
   float wrap=sat(dot(n,L)*.62+.38);
-  vec3 key=mix(vec3(1.5,1.28,1.02),mix(vec3(1.35,1.25,1.1),glow*1.4,.3),in_);
+  vec3 key=mix(vec3(1.35,1.25,1.1),glow*1.4,.3);
   vec3 c=base*(key*wrap*wrap*1.15*(.72+.28*sat(n.y+.75))+vec3(.1,.11,.17)*(.6+.4*n.y));
-  // Light from the pictures under and behind it.
-  c+=base*glow*(.75*sat(-n.y)+.75*sat(-n.z))*(1.-in_);
   float edge=pow(1.-sat(dot(n,v)),3.);
-  // Blue in front, red behind: so fast is it.
-  vec3 speed=mix(n.x>0.?vec3(.45,.75,1.7):vec3(1.7,.4,.24),glow*1.3,.4);
-  c+=edge*mix(speed*(.35+.65*abs(n.x))*1.25,vec3(.6,.55,.5),in_)*shine;
-  // He is no part of the scenery: a little of his own color stays.
-  if(in_>.5)c=mix(develop(k==0?c*1.45:c,k),c*mix(vec3(1.),glow,.5)*1.1,k==0?0.:.5)*reel.w*lampAt(stand.x);
-  else{
-    c*=smoothstep(40.,24.,abs(stand.x-anchor.x));
-    // Some keep the color of the film that they come from.
-    if(worn.w>0.)c=mix(c,develop(c,k)*(k==0?.85:1.15),worn.w);
-  }
-  return c;
+  c+=edge*vec3(.6,.55,.5)*shine;
+  return mix(develop(k==0?c*1.45:c,k),c*mix(vec3(1.),glow,.5)*1.1,k==0?0.:.5)*reel.w*lampAt(stand.x);
 }
 const vec3 russet=vec3(.4,.225,.115),cream=vec3(.93,.84,.71),soot=vec3(.035,.022,.022);
 `;
@@ -160,28 +143,8 @@ attribute vec4 joint,paint;
 void main(){
   vec3 q=position,p,n;
   q.y+=joint.z*sin(2.1*clock+joint.w*1.7);
-  vec3 out_=normal;
-  if(paint.w>8.5){
-    if(paint.x<.5)q.yz*=mix(.55,1.,worn.y);
-    else{
-      // In the wind when he runs, down his back when he sits.
-      float l=position.y*worn.y;
-      vec3 along_=normalize(mix(vec3(-1.,.42,0.),vec3(-.5,.8,0.),worn.z));
-      vec3 over_=vec3(along_.y,-along_.x,0.);
-      float w=1.3*l+2.6*clock+position.z*7.,blow=worn.z*(.12+.13*l);
-      vec3 wide_=normalize(over_*cos(.55*sin(w*.7))+vec3(0.,0.,1.)*(.75*sin(w)+.5));
-      q=vec3(0.,.95,position.z)+along_*l+wide_*position.x*.62*worn.y
-        +over_*blow*sin(9.*clock-1.9*l+position.z*5.)+vec3(0.,0.,1.)*blow*1.3*sin(6.7*clock-1.5*l+position.z*9.);
-      out_=cross(along_,wide_);
-    }
-  }else if(paint.w>7.5){
-    // Pushed back a little.
-    q-=vec3(.14,.72,0.);
-    q.xy=turn(.2)*q.xy;out_.xy=turn(.2)*out_.xy;
-    q=vec3(.1,.74,0.)+q*worn.x;
-  }
   grain=joint.x<6.5?vec2(joint.y*(joint.x<.5?6.:5.),joint.w*(joint.x<.5?6.3:3.)):vec2(-position.x,atan(position.z,position.y));
-  hang(joint,q,out_,p,n);
+  hang(joint,q,normal,p,n);
   at=p;vN=n;mirror_=joint.w;hair=0.;
   inner=paint.w>2.5&&paint.w<3.5?paint.xyz:position;
   tint=paint;
@@ -207,14 +170,6 @@ void main(){
   if(matter==1){base=mix(vec3(.75,.33,.27),vec3(.42,.16,.12),tint.z);more=vec3(.16,.03,.015)*sat(-n.z+.6);}
   else if(matter==2){base=vec3(.42,.13,.12);more=vec3(.5)*pow(sat(dot(n,normalize(v+vec3(.3,.8,.6)))),24.);}
   else if(matter==4)base=vec3(.9,.86,.8);
-  else if(matter==8){
-    base=mix(vec3(.88,.72,.47),vec3(.42,.035,.03),step(.5,tint.x));
-    base*=.88+.2*noise(at.xy*31.);
-    more=base*.2*(state.y>.5?.6:1.);
-  }else if(matter==9){
-    float knit=.5+.5*sin(tint.y*21.)*sin(tint.z*31.);
-    base=mix(vec3(.78,.035,.035),vec3(.9,.85,.76),step(.5,fract(tint.y)))*(.72+.4*knit);
-  }
   else if(matter==3){
     // The eye looks out to the side of its head.
     vec3 e=normalize(inner);
@@ -234,7 +189,7 @@ void main(){
     more*=open;
     shine=.12;
   }
-  gl_FragColor=vec4(max(finish(base,n,v,shine)+develop(more,state.y>.5?int(state.x+.5):3)*(state.y>.5?reel.w*lampAt(stand.x):1.),vec3(0.)),1.);
+  gl_FragColor=vec4(max(finish(base,n,v,shine)+develop(more,int(state.x+.5))*reel.w*lampAt(stand.x),vec3(0.)),1.);
 }
 `;
 export const coatVertex = /* glsl */ `

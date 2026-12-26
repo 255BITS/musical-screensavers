@@ -31,7 +31,7 @@ export class Troupe {
       y: 0,
       phase: this.rng(),
       angle: 0,
-      size: 100,
+      size: 88,
       leap: 0,
       act: 'home',
       age: 0,
@@ -104,7 +104,8 @@ export class Troupe {
       const speed = (52 + 46 * energy) * (o.act === 'home' ? 1 : 0.8);
       o.x += o.way * speed * dt;
       o.phase += dt * (1.15 + 0.75 * energy);
-      if (o.act === 'home' && abs(o.x - mid) > reach + 40) o.way = o.x > mid ? -1 : 1;
+      // Leave enough woven ground for the nose and the trailing hair.
+      if (o.act === 'home' && abs(o.x - mid) > reach - 120) o.way = o.x > mid ? -1 : 1;
       if (o.act !== 'home' && (o.x - mid) * o.way > reach - 105) o.way *= -1;
       const arc =
         o.act === 'leap'
@@ -112,7 +113,7 @@ export class Troupe {
           : o.act === 'down'
             ? sin(Math.PI * clamp(o.age / 1.6))
             : 0;
-      o.y = mix(home, up, high) + 24 * arc + 7 * abs(sin(TAU * o.phase));
+      o.y = mix(home - 18, up, high) + 24 * arc + 7 * abs(sin(TAU * o.phase));
       o.leap = smooth(0, 0.7, arc) * 0.9;
       const slope = o.act === 'leap' ? 0.55 * arc : o.act === 'down' ? -0.4 * arc : 0;
       o.angle = o.way * (slope + 0.05 * sin(TAU * o.phase + 0.6));
@@ -134,7 +135,7 @@ export class Troupe {
       size = 60;
     const at = (c) => {
       const a = 0.62 * c + this.design[3];
-      const x = mid + 0.74 * reach * sin(a),
+      const x = mid + 0.66 * reach * sin(a),
         y = home + 6 + 62 * sin(2 * a + 0.6) + 14 * sin(5 * a);
       return [x, mix(y, up + 34 * sin(3.1 * c), high)];
     };

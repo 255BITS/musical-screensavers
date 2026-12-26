@@ -1,8 +1,8 @@
-import { TAU, clamp, random, wrap } from '../random.js';
+import { TAU, clamp, random, smooth, wrap } from '../random.js';
 import { tabbyPerformance, visitorFields } from '../tabby.js';
 import { bauble, samples, sheet, star } from './cutouts.js';
 import { aim, kitten } from './kitten.js';
-import { longNap } from '../drowse.js';
+import { dreamCue, longNap } from '../drowse.js';
 import { paperDream } from './paper-dream.js';
 
 const { sin, cos } = Math;
@@ -254,7 +254,7 @@ function visitor(nets, seed) {
   };
 }
 
-export function fireside(models, seed, entry) {
+export function fireside(models, seed) {
   const nets = models.nets;
   const cycle = tabbyPerformance(nets, seed);
   const bulbs = [];
@@ -264,10 +264,11 @@ export function fireside(models, seed, entry) {
   const guest = visitor(nets, seed);
   const snowflakes = samples(nets.frost, 116, seed ^ 302);
   const dream = paperDream();
-  let cat, over;
+  let cat, over, cue, music = 0;
   function begin(at, length, sound) {
     cycle.begin(...longNap(at, length), sound);
-    dream.begin(at + 0.7, cycle.pose(at).start);
+    dream.begin(at, at);
+    cue = dreamCue(at, cycle.pose(at).start, dream.begin);
     over = at + length;
   }
   let alone;
@@ -282,14 +283,17 @@ export function fireside(models, seed, entry) {
     step(dt, air, t) {
       if (alone && t > over) begin(over, 40);
       cycle.step(t, air);
+      music += (smooth(0.035, 0.29, air.level) - music) * (1 - Math.exp(-0.64 * dt));
+      cue(t, air);
     },
     paint(d, air, take, { wind }, t, width) {
       cat = cycle.pose(t);
       const { c, spot, rect } = d;
       c.save();
-      const zoom = 1.034 + 0.031 * clamp(take.shot[6], -1, 1) + 0.15 * cat.focus;
+      const focus = cat.focus * (0.16 + 0.57 * music);
+      const zoom = 1.034 + 0.031 * clamp(take.shot[6], -1, 1) + 0.15 * focus;
       c.scale(zoom, zoom);
-      c.translate(51 * take.shot[4] + 19 * cat.focus, 13 * take.shot[5] - 36 * cat.focus);
+      c.translate(51 * take.shot[4] + 19 * focus, 13 * take.shot[5] - 36 * focus);
       c.drawImage(background, -1300, -565);
       stockings(d, air.stroke);
       // A brush runs along the garland. Pivot each ornament on the
@@ -320,7 +324,7 @@ export function fireside(models, seed, entry) {
       flames(d, air, wind, t, burning);
       if (burning > 0.02) spot(-194, 45, (664 + 44 * air.swell) * burning, '#fc722441');
       c.translate(width < 800 ? 42 : 0, 0);
-      kitten(d, cat, t, entry.name === 'musicbox', air.stroke);
+      kitten(d, cat, t, false, air.stroke);
       dream.paint(d, t);
       guest(d, cat, t, wind);
       c.restore();

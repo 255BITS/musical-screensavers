@@ -60,8 +60,8 @@ const contrast = fields.map(({ flowers, grass }) =>
 export function* butterflies(w, rng, time, { perches, load, kind }, calm) {
   const air = flutter(w),
     book = yield* air.book(160),
-    near = w.special ? 7 : 5,
-    count = near + (w.special ? 17 : 10);
+    near = w.special ? 4 : 3,
+    count = near + (w.special ? 8 : 6);
   const poses = new Poses(count),
     wings = Array.from({ length: 5 }, (_, i) => new Wings(w, i));
   const seat = Array.from({ length: count }, () => new T.Vector4(0, 0, 0, 0)),
@@ -138,7 +138,7 @@ export function* butterflies(w, rng, time, { perches, load, kind }, calm) {
   for (let i = 0; i < count; i++) {
     const close = i < near,
       v = w.models.nets.monarch.sample(rng, 0.173),
-      wing = close ? 0.36 + 0.06 * rng() : 0.24 + 0.08 * rng(),
+      wing = close ? 0.25 + 0.045 * rng() : 0.17 + 0.055 * rng(),
       hue = close ? [0, 2, 1][(i + (i > 2)) % 3] : v[4] < -0.271 ? 0 : v[4] > 0.42 ? 1 : 2;
     const o = {
       i,
@@ -162,7 +162,7 @@ export function* butterflies(w, rng, time, { perches, load, kind }, calm) {
       landing: air.landing,
       seed: floor(1e6 * rng()),
       wing,
-      tempo: calm ? 0.5 : 0.62,
+      tempo: calm ? 0.39 : 0.54,
       // they are large here, and a way as long as a real one would not fit in
       reach: close ? 0.55 : 0.4,
       danger: danger(o),
@@ -187,6 +187,7 @@ export function* butterflies(w, rng, time, { perches, load, kind }, calm) {
     ${bodyGLSL(count)}
     uniform vec4 seat[${count}],seatPlant[${count}],held[${count}];
     uniform vec3 dye[${count}];
+    uniform int monarchRow;
     varying vec3 st,at,tint,day,fog_;
     void main(){
       int id=gl_InstanceID;
@@ -205,7 +206,8 @@ export function* butterflies(w, rng, time, { perches, load, kind }, calm) {
       float k=clamp(s.age*3.,0.,1.);
       day=light4(s,k);
       fog_=haze4(s,k);
-      tint=dye[id]*shimmer(crest(.5+.125*p.x));
+      vec4 wing=texelFetch(neuralB,fieldCell(monarchRow,(id*149)&2047),0);
+      tint=dye[id]*(1.+.13*wing.xyz)*shimmer(crest(.5+.125*p.x));
       at=p+poised(id,1.);
       gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
     }`,
@@ -325,7 +327,7 @@ export function* butterflies(w, rng, time, { perches, load, kind }, calm) {
     const like = own.filter((q) => q.close === o.close),
       aloft = like.filter((q) => q.act === 'roam').length,
       down = like.filter((q) => q.act === 'land' || q.act === 'sit').length;
-    return o.close ? aloft > 3 && down < 2 && rng() < 0.8 : down < 3 && rng() < 0.3;
+    return o.close ? aloft > 2 && down < 2 && rng() < 0.8 : down < 3 && rng() < 0.3;
   }
 
   let last = null,

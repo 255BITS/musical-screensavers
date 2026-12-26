@@ -23,7 +23,7 @@ export const airGLSL = /* glsl */ `
   }
   // What comes from everywhere.
   vec3 fill(vec3 n){return .62*(1.-.35*dusk)*mix(mix(vec3(.50,.36,.30),airs[1],.35),mix(airs[0],airs[1],.55)+.12,.5+.5*n.y)+.16*sunHue*sat(.4-.6*n.z)*(1.-dusk);}
-  // From the sun when it burns inside the great cat.
+  // Light from the gold weight over the marble.
   vec3 lampOn(vec3 p,vec3 n){
     vec3 to=lamp.xyz-p;
     return sunHue*lamp.w*sat(.25+.75*dot(n,normalize(to)))*3.4/(1.+.16*dot(to,to));
@@ -49,6 +49,24 @@ export function terrace(w, hall, vary, twice) {
       float lit=sat(.55+2.4*(d-below));
       vec3 shade=mix(airs[1],airs[0],.45)*.82,glow=mix(airs[2],sunHue,.45)*1.05;
       c=mix(c,mix(shade,glow,lit*(.45+.55*exp(-2.6*length(ray-sun.xyz)))),thick*.86);
+      if(dusk>.001){
+        // Curtains fold across the sky. Each fold carries a band of the
+        // spectrum and has a bright hem where its rays first appear.
+        float x=atan(ray.x,-ray.z)+.075*lay.x;
+        for(int i=0;i<2;i++){
+          float j=float(i);
+          float a=5.1*x+.19*swift+2.7*j;
+          float arc=.19+.098*j+.06*sin(a)+.042*sin(2.33*a-.53*swift);
+          float h=y-arc;
+          float f=x+.05*sin(a*2.)+.035*lay.y+.012*swift+.11*h;
+          float ribbons=.56+.44*noise(vec2(f*183.,2.*h+2.1*j));
+          float shimmer=.3+.7*noise(vec2(f*44.,.25*swift+j));
+          int band=int(mod(floor((x+4.)*12.),12.));
+          float glow_=smoothstep(-.035,.014,h)*exp(-8.*max(0.,h));
+          vec3 hue=mix(vec3(.045,.86,.58),vec3(.26,.12,.8),smoothstep(.0,.2,h+.05*j));
+          c+=hue*dusk*glow_*shimmer*ribbons*(.45+lightBand(band));
+        }
+      }
       return c;
     }
     // Houses in rows up the hill, the nearer over the farther. Each has its own
@@ -107,9 +125,9 @@ export function terrace(w, hall, vary, twice) {
         float px=fwidth(far)*1.3;
         float disc=smoothstep(sun.w+px,sun.w-px,far)*step(.001,sun.w);
         vec2 at=(ray.xy-sun.xy)/max(sun.w,.01);
-        c=mix(c,mix(sunHue*1.25,vec3(1.65,1.32,.72),smoothstep(-1.,.5,at.y)),disc);
+        c=mix(c,mix(sunHue*1.25,mix(vec3(1.65,1.32,.72),vec3(.86,1.15,1.4),dusk),smoothstep(-1.,.5,at.y)),disc);
         c+=sunHue*.55*exp(-9.*max(0.,far-sun.w)/max(sun.w,.05)*.35)*(1.-disc);
-        // Stars, when the sun is caught.
+        // Stars and moonlight over the terrace.
         vec3 cube=ray*160.;vec3 spot=floor(cube);
         float star=step(.9965,hash21(spot.xy+spot.z*17.3));
         c+=vec3(.9,.93,1.)*star*exp(-9.*dot(fract(cube)-.5,fract(cube)-.5))*dusk*1.6*smoothstep(.05,.3,ray.y)*(.6+.4*sin(3.*clock+spot.x));
@@ -296,10 +314,6 @@ function floor(w, hall, vary) {
       vec2 off=d.xz-way.xz/way.y*d.y;
       dark+=.24*k.w*exp(-dot(off,off)/(.05+k.w*k.w*.4+.02*d.y));
     }
-    if(winding>.8){
-      vec2 q=p.xz-vec2(0.,-.1)-way.xz*.9;
-      dark=mix(dark,1.5*exp(-dot(q,q)*.45),smoothstep(.8,1.,winding));
-    }
     open=vec2(1.-exp(-1.5*dark),0.);
     face=way;
   `,
@@ -328,13 +342,7 @@ function floor(w, hall, vary) {
     float gone=open.x;
     vec3 c=base*(fill(vec3(0.,1.,0.))*(1.-.45*gone)+sunHue*.52*(1.-.9*gone)*(1.-.85*dusk));
     c=mix(c,c*.72,wet);
-    // The lantern throws the gaps between its laps on the floor, ring after ring.
-    if(lamp.w>0.){
-      vec2 q=at.xz-lamp.xz;
-      float reach=length(q),lap=9.*reach/(reach+2.6)+atan(q.x,q.y)/tau+.03*sin(.8*clock);
-      float slit=smoothstep(.62,.95,abs(fract(lap)-.5)*2.)*smoothstep(1.25,1.8,reach);
-      c+=base*sunHue*lamp.w*smoothstep(.8,1.,winding)*(.35+3.2*slit)*(1.+.8*punch.x)/(1.+.10*reach*reach);
-    }
+    c+=base*lampOn(at,n);
     c+=dye[0]*.10*punch.x*bell(2.2*(length(at.xz)-1.-6.*fract(.5*clock)))*exp(-.1*length(at.xz));
     vec3 far=air(r,.03+.12*(1.-wet));
     // What is drawn below shows through by as much as the marble reflects.

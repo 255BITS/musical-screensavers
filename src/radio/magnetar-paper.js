@@ -107,7 +107,7 @@ function phoenix(c, { oval, ink, t, lift, open, m }) {
 export function magnetar({
   stroke: touch,
   c,
-  t,
+  musicalTime: t,
   w,
   h,
   design,
@@ -126,7 +126,9 @@ export function magnetar({
   const system = orbit(design);
   c.save();
   c.rotate(system.angle + 0.087 * sin(0.115 * t));
-  const zoom = 1 - 0.079 * system.distance;
+  const { age, warm, flying, burn, cool } = hatching(t),
+    wide = smooth(-2, 4, age) * (1 - smooth(18, 24, age)),
+    zoom = 0.95 - 0.079 * system.distance - 0.13 * wide;
   c.scale(system.side * zoom, zoom);
   const x = -131 * system.x,
     y = -159 * system.y;
@@ -173,7 +175,6 @@ export function magnetar({
   }
   c.restore();
   oval(x, y, r, r, light, 5);
-  const { age, warm, flying, burn, cool } = hatching(t);
   const nestX = Math.min(w * 0.68, 362) + 22 * cos(0.16 * t),
     nestY = 34 * sin(t * 0.28) - h * 0.14;
   const ink = fire ? ['#eaf9ff', '#5fb4ff', '#3a2bd0'] : ['#fff0cc', '#ffb23c', '#d81f5c'];
@@ -207,7 +208,7 @@ export function magnetar({
     spot(ex, ey, size * mix(1.6, 3.4, warm), ink[1] + '70');
     c.save();
     c.translate(ex, ey);
-    c.rotate(0.3 + 0.08 * warm * sin(17 * t));
+    c.rotate(0.3 + 0.038 * warm * sin(8 * t));
     oval(0, 0, size * 0.86, size, cool < 1 ? ink[0] : '#241d33');
     c.clip();
     for (let i = 0; i < 26; i++) {

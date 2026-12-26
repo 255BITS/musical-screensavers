@@ -12,7 +12,7 @@ const looks = [
 
 // The same veins from the same network, as lines on black stone seen from above, for
 // screens without accelerated WebGL.
-export function mycelium({ c, clock, w, h, design: v, a, rect, spot, cache, lightBands, punch }) {
+export function mycelium({ c, clock, musicalTime = clock, w, h, design: v, a, rect, spot, cache, lightBands, punch }) {
   if (!cache.veins) {
     const rng = random(floor(1e6 * abs(v[4] + 3 * v[9] + 7 * v[6]))),
       net = new Veins(),
@@ -41,12 +41,13 @@ export function mycelium({ c, clock, w, h, design: v, a, rect, spot, cache, ligh
   const { veins, folds, wide, inks, turn } = cache;
   // Grow, hold, wither, and begin again.
   const age = clock % 64,
-    away = 0.045 * clock,
-    reach = mix(3.6, 7.2, smooth(0, 22, age)),
+    travel = mix(clock, musicalTime, 0.7),
+    away = 0.045 * travel,
+    reach = mix(5.36, 7.2, smooth(0, 18, age)),
     rot = mix(2.6, 7.6, smooth(46, 63, age));
   rect(-1.3 * w, -1.3 * h, 2.6 * w, 2.6 * h, '#050409');
   spot(0, 0, 0.9 * h, inks[1] + '1c');
-  c.rotate(turn + 0.05 * clock);
+  c.rotate(turn + 0.05 * travel);
   // Joints of the old floor.
   c.lineWidth = 3;
   c.strokeStyle = '#15131f';
@@ -93,9 +94,22 @@ export function mycelium({ c, clock, w, h, design: v, a, rect, spot, cache, ligh
         c.lineWidth /= 2.4;
       }
       c.globalAlpha = clamp(
-        (fat ? 0.45 : 0.3) + 0.35 * beat * (0.5 + lightBands[kin % 12]) + 0.12 * punch[0],
+        (fat ? 0.62 : 0.4) + 0.35 * beat * (0.5 + lightBands[kin % 12]) + 0.12 * punch[0],
       );
       c.stroke();
+      if (fat && points.at(-1)[2] + n * long - away > reach) {
+        const u = n * long - away;
+        const end = points.findIndex((p) => p[2] + u > reach);
+        if (end < 1) continue;
+        const [x, y, start] = points[end - 1], [x1, y1, finish] = points[end];
+        const f = clamp((reach - u - start) / (finish - start));
+        const radius = exp(mix(x, x1, f) + u);
+        c.globalAlpha = 0.88;
+        for (let j = 0; j < 2 * folds; j++) {
+          const t = 2 * wide * ((j + 1) >> 1) + (j % 2 ? -1 : 1) * mix(y, y1, f);
+          spot(radius * cos(t), radius * sin(t), 4 + c.lineWidth, '#fff4b8');
+        }
+      }
     }
   }
   c.globalAlpha = 1;

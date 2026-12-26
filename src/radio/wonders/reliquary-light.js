@@ -25,7 +25,7 @@ uniform mat4 fromAt,toAt;
 uniform vec4 fromIs,toIs; // foot and top of the figure, how much of its foot crumbles, whether it is all dust
 uniform vec4 change; // how far, which way around, the calm of the audience, the strength of the break
 uniform float clock,swift,heave;
-uniform vec4 pull; // gather, release, trembling
+uniform vec4 pull; // gather, release, trembling, music activity
 uniform float bands[12];
 layout(location=0) out vec4 place; // and how loose it is; more than one while it flies
 layout(location=1) out vec4 facing; // and how hot
@@ -91,11 +91,12 @@ void main(){
   girth=vec4(clamp(stretch*.0068,.0065,.0175)*size,0.,0.,0.);
   vec3 n=there?nb:na;
   n=normalize(mat3(there?toAt:fromAt)*n);
-  // Some are always on their way: they lift off, drift and are replaced. The foot crumbles for ever.
+  // Dust catches the silhouette. Keep the centre intact even on a swell.
   float low=there?hb:ha,crumbles=there?toIs.z:fromIs.z;
   float life=fract(.043*swift*(1.+two)+rnd*17.);
-  float shed=.965-.8*crumbles*smoothstep(.2,.0,low);
-  shed=smoothstep(shed,shed+.04,fract(rnd*91.7+two*3.));
+  float rim=1.-smoothstep(.08,.57,abs(n.z));
+  float shed=.994-(.024+.092*pull.w)*rim-.27*crumbles*(1.-smoothstep(0.,.18,low));
+  shed=smoothstep(shed,shed+.018,fract(rnd*91.7+two*3.));
   float off=shed*smoothstep(0.,.25,life)*(1.-fly);
   p+=off*(n*.3*life+vec3(.1,.34-.8*step(low,.2),0.)*life*life+.12*life*swirl(p*1.2+.25*clock));
   bool dusty=(there?toIs.w:fromIs.w)>.5;

@@ -135,8 +135,13 @@ export function layRun(hand) {
   const line = [];
   const stand = (x, y, key) => line.push({ x, z: back, y, turn: PI / 2, size: 1, key });
   for (let i = 0; i < 4; i++) stand(books.x - 3.9 + 1.02 * i, 0);
-  for (let i = 0; i < 6; i++)
-    for (let j = 0; j < 3; j++) stand(books.x + books.deep * i + 0.8 + 1.15 * j, books.rise * (i + 1));
+  for (let i = 0; i < 6; i++) {
+    // Leave room to clear the lip. Put the first domino of the next
+    // tread close enough to be hit before the falling one rests on it.
+    const edge = books.x + books.deep * i;
+    line.at(-1).lip = edge;
+    for (const offset of [0.35, 1.65, 2.95]) stand(edge + offset, books.rise * (i + 1));
+  }
   add(line.splice(0), 12, 15);
   for (let x = bridge.x + 0.4; x < bridge.x + bridge.long; x += 1.03) stand(x, deck(x));
   add(line.splice(0), 15, 17.5);
@@ -215,9 +220,27 @@ export function layRun(hand) {
     d.s = dx * sin(d.turn) + dz * cos(d.turn) + (fall.deep / 2) * (q.size * q.deep - d.size * d.deep);
     d.d = fall.deep * q.size * q.deep;
     d.e = q.y - d.y;
-    d.touch = lean(0, d.h, d.s, d.d, d.e);
+    if (d.lip !== undefined) {
+      const foot = hand * d.x + (fall.deep * d.size * d.deep) / 2;
+      d.limit = atan2(d.lip - foot, d.e);
+    }
+    if (d.column || d.e < 0) d.limit = PI / 2;
+    d.touch = contact(d, q, 0);
   });
   return run;
+}
+
+// On a step down (or at the end of the tall column), the falling tip may
+// pass above the next stone. While that stone's upper rear corner is in
+// reach, it supports the face. Once it passes the tip, the tip rests on it.
+function contact(d, q, phi) {
+  if (d.column || d.e < 0) {
+    const h = fall.tall * q.size * q.tall;
+    const x = d.s - d.d * cos(phi) + h * sin(phi);
+    const y = d.e + d.d * sin(phi) + h * cos(phi);
+    if (x * x + y * y <= d.h * d.h) return atan2(x, y);
+  }
+  return lean(phi, d.h, d.s, d.d, d.e);
 }
 
 // Where a domino comes to lie against the next one, which has fallen by phi. The
@@ -225,9 +248,9 @@ export function layRun(hand) {
 // of its foot instead of staying tilted against nothing.
 export function restOn(d, q) {
   const phi = q.column ? 0 : q.tower ? Math.max(0, q.angle) : q.angle;
-  const face = lean(phi, d.h, d.s, d.d, d.e);
+  const face = contact(d, q, phi);
   const at = q.tower ? Math.min(face, atan2(d.s - d.d * cos(phi), d.d * sin(phi))) : face;
-  return clamp(at, d.touch, 1.5);
+  return clamp(at, d.touch, d.limit ?? 1.5);
 }
 
 // The angle of every domino at a beat of the run. The front falls freely; all
@@ -242,8 +265,10 @@ export function solveRun(run, beat, bold = 1) {
     }
     const q = run[d.next];
     if (d.tower) d.angle = teeter(t / (slam - d.when), bold);
-    else if (d.column)
-      d.angle = 1.47 * (0.1 * smooth(0, 0.3, t / 2) + 0.9 * clamp(t / 2 - 0.12) ** 2.6 * 1.39);
+    else if (d.column && beat < q.when) {
+      const u = t / (q.when - d.when);
+      d.angle = d.touch * (0.1 * smooth(0, 0.3, u) + 0.9 * clamp((u - 0.12) / 0.88) ** 2.6);
+    }
     else if (t < q.when - d.when) d.angle = d.touch * tip(t / (q.when - d.when));
     else d.angle = restOn(d, q);
   }
@@ -540,9 +565,11 @@ export function buildProps(hand, trait) {
   const end = piano.x + piano.key * 8;
   m.box([(piano.x + end) / 2, 0, back - 0.5], [end - piano.x, shelf - 1.1, 13], stuff.black, { bevel: 0.2 });
   m.box([(piano.x + end) / 2, 0, back - 7.4], [end - piano.x, shelf + 2.6, 1.2], stuff.black, { bevel: 0.3 });
+  // The keys move under a fixed brass rail that carries the dominoes.
+  m.box([(piano.x + end) / 2, shelf - 0.16, back], [end - piano.x, 0.16, 1.32], stuff.brass, { bevel: 0.035 });
   for (let i = 0; i < 8; i++) {
     const x = piano.x + piano.key * (i + 0.5);
-    m.box([x, shelf - 1, back + 0.2], [piano.key - 0.09, 1, 12.4], stuff.white, {
+    m.box([x, shelf - 1, back + 0.2], [piano.key - 0.09, 0.84, 12.4], stuff.white, {
       tint: i,
       mover: i + 1,
       bevel: 0.1,

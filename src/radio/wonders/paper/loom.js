@@ -103,10 +103,10 @@ function lay({ g, ground, set, inks }, levels, beat) {
 }
 
 export function loom(pad) {
-  const { c, w, h, t, m, cache, clock, punch, lightBands } = pad;
+  const { c, w, h, musicalTime: t, m, cache, clock, punch, lightBands, meter } = pad;
   const it = (cache.loom ??= setUp(pad));
-  const dt = min(0.1, max(0, clock - (it.clock ?? clock)));
-  it.clock = clock;
+  const dt = min(0.1, max(0, t - (it.clock ?? t)));
+  it.clock = t;
   it.age += dt;
   it.since += dt;
   // The comb strikes on the beat.
@@ -121,7 +121,7 @@ export function loom(pad) {
     lay(it, m, false);
   }
   const lead = it.troupe.step(dt, it.laid, min(1, punch[0] + m[5]));
-  if (it.since > 12) {
+  if (it.since > 12 && meter.activity > 0.5) {
     it.troupe.ask();
     it.since = 0;
   }
@@ -136,7 +136,7 @@ export function loom(pad) {
     );
   }
   // Fit the width; above the fell there is room for a leap.
-  const s = min((1.9 * w) / COLS, (1.5 * h) / WOVEN),
+  const s = min((1.78 * w) / COLS, (1.38 * h) / WOVEN),
     fell = min(-0.1 * h, 190 * s - h),
     left = (-COLS / 2) * s,
     bare = ROWS - WOVEN;
@@ -156,7 +156,7 @@ export function loom(pad) {
     let swing = 5 * max(0, lightBands[band] - 0.2);
     for (const [tx, age, strength] of it.troupe.touches)
       swing += 16 * strength * Math.exp(-2.2 * age - ((i - tx) / 12) ** 2);
-    const a = swing * s * sin(31 * clock + i);
+    const a = swing * s * sin(31 * t + i);
     c.strokeStyle = i % 8 < 4 ? 'rgba(255,214,150,.55)' : 'rgba(196,134,72,.5)';
     c.beginPath();
     c.moveTo(x, fell);

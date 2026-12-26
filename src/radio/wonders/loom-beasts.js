@@ -105,7 +105,7 @@ function chain([x, y], bones) {
 }
 
 // phase counts strides, wind moves hair, leap 0..1 stretches it over a gap.
-export function unicorn(p, phase, wind, leap = 0) {
+export function horse(p, phase, wind, leap = 0) {
   const { k } = p;
   const swing = (lag) => {
     const a = TAU * (phase - lag);
@@ -308,38 +308,6 @@ export function unicorn(p, phase, wind, leap = 0) {
       ],
       k.line,
     );
-    // The beard of a true unicorn, and its horn with a turn of thread.
-    p.limb(
-      [
-        [0.24, -0.34],
-        [0.21, -0.43],
-        [0.13 + 0.03 * sin(wind * 2), -0.5],
-      ],
-      [0.03, 0.022, 0.003],
-      k.pale,
-      k.line,
-      1,
-    );
-    const tip = [0.46, 0.55],
-      root = [0.12, 0.05];
-    p.limb(
-      [root, [mix(root[0], tip[0], 0.5), mix(root[1], tip[1], 0.5)], tip],
-      [0.036, 0.021, 0.003],
-      k.gold,
-    );
-    for (let i = 1; i < 7; i++) {
-      const q = i / 7.5,
-        x = mix(root[0], tip[0], q),
-        y = mix(root[1], tip[1], q),
-        r = 0.036 * (1 - q);
-      p.thread(
-        [
-          [x - r, y + 0.2 * r],
-          [x + r, y + 0.9 * r],
-        ],
-        k.line,
-      );
-    }
   });
   for (let i = 0; i < 9; i++) {
     const q = i / 8,

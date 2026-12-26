@@ -128,17 +128,19 @@ export class Wax {
     this.lifted = 0;
   }
   // One tick. rare is the age of the set piece in seconds, or -1.
-  step(dt, { punch, bands, view, response, stroke, rare, calm, foresight }) {
+  step(dt, { punch, bands, view, response, stroke, rare, calm, foresight, activity = 1 }) {
     this.last.set(this.now);
     this.lastGowns.set(this.gowns);
     this.lastHollows.set(this.hollows);
     const still = foresight ? foresight.pause[1] : 0;
     if (foresight) this.brace(dt, foresight, rare);
-    // In a silence everything hangs where it is.
-    this.time += dt * (1 - 0.92 * still);
-    this.age += dt;
-    this.quiet += this.charge > 0 || this.burst ? -this.quiet * dt : dt;
-    this.waited += dt;
+    // The heater keeps a slow convection current without a signal.
+    // Only musical time advances the figures and their cues.
+    const flow = (0.18 + 0.82 * activity) * (1 - 0.92 * still);
+    this.time += dt * flow;
+    this.age += dt * activity;
+    this.quiet += this.charge > 0 || this.burst ? -this.quiet * dt : dt * activity;
+    this.waited += dt * activity;
     const hit = max(0, punch[0] - this.bed);
     this.bed += (punch[0] - this.bed) * -Math.expm1(-dt * 3.4);
     this.kick += (hit - this.kick) * -Math.expm1(-dt * (hit > this.kick ? 22 : 5));
@@ -149,15 +151,15 @@ export class Wax {
       this.beat++;
     }
     // The bodies lean to one side for a beat, then to the other.
-    const lean = this.beat % 2 ? 1 : -1;
+    const lean = this.beat % 2 ? activity : -activity;
     this.swing += dt * ((calm ? 6 : 16) * (lean - this.sway) - (calm ? 4 : 5.5) * this.swing);
     this.sway += dt * this.swing;
     this.lifted += (this.kick - this.lifted) * -Math.expm1(-dt * 9);
 
-    const over = this.act === 'demon' ? rare < 0 : this.age > (long[this.act] ?? 1e9);
+    const over = activity < 0.035 || (this.act === 'demon' ? rare < 0 : this.age > (long[this.act] ?? 1e9));
     if (this.act === 'lamp') {
-      if (rare >= 0) this.begin('demon');
-      else if (!busy && !(foresight?.until < 11) && (this.quiet > 5.6 || (this.quiet > 4.2 && down && hit > 0.13)))
+      if (rare >= 0 && activity > 0.5) this.begin('demon');
+      else if (activity > 0.5 && !busy && !(foresight?.until < 11) && (this.quiet > 5.6 || (this.quiet > 4.2 && down && hit > 0.13)))
         this.begin(this.order[this.shown++ % 2]);
     } else if (this.melt < 0 && (over || (rare >= 0 && this.act !== 'demon') || (busy && this.act !== 'demon')))
       // A figure gives its wax back when the lamp has something else to do.
@@ -170,7 +172,7 @@ export class Wax {
       }
     }
     this.heat +=
-      dt * (0.055 + 0.16 * this.kick + 0.02 * punch[1]) * (calm ? 0.5 : 1) * (1 - 0.92 * still) * (1 - this.charge);
+      dt * (0.055 + 0.16 * this.kick + 0.02 * punch[1]) * (calm ? 0.5 : 1) * flow * (1 - this.charge);
     this.clear += (Number(this.act !== 'lamp') - this.clear) * -Math.expm1(-dt * 0.9);
     this.now.fill(0);
     for (let i = 0; i < pieces; i++) this.now[stride * i + 3] = this.now[stride * i + 7] = -1;
@@ -462,9 +464,9 @@ export class Wax {
   // Two of them come up out of the pool, blind and horned. They rear, find each
   // other, and fight over a drop of gold until it tears.
   serpents(t) {
-    const meet = ramp(t, 8.4, 11.2) * (1 - ramp(t, 17.4, 19.6));
-    const fed = ramp(t, 11, 13.2),
-      torn = ramp(t, 15.6, 18.4);
+    const meet = ramp(t, 7.8, 10.1) * (1 - ramp(t, 10.9, 14.3));
+    const fed = ramp(t, 9.55, 10.6),
+      torn = ramp(t, 11.6, 12.75);
     const flap = this.lifted;
     const { hand } = this.plan;
     // They char as they stand, from nothing, and are raw again when they melt.
@@ -476,7 +478,7 @@ export class Wax {
       const own = first ? t : t - 4.2;
       const e = this.out(own, 3.8);
       if (e <= 0) continue;
-      const far = track(t, [0, 0.86], [8.4, 0.84], [11.2, 0.78]);
+      const far = track(t, [0, 0.86], [8.4, 0.84], [10.5, 0.74], [13.55, 1.05], [17.2, 0.86]);
       const swim = 0.9 * this.time + 2.1 * s,
         weave = 0.09 * (1 - 0.6 * meet),
         roll = 0.03 * this.sway;
@@ -551,18 +553,30 @@ export class Wax {
         put([h[0] - 0.02, h[1] + 0.12, h[2] + 0.07 * z], 0.06, [h[0] + 0.3, h[1] + 0.07 + 0.25 * gape + 0.5 * nod, h[2] + 0.06 * z], 0.035, 'wax', 0.05);
       for (const z of [-1, 1])
         put([h[0] + 0.06, h[1] + 0.09, h[2] + 0.06 * z], 0.07, [h[0] - 0.27, h[1] + 0.27, h[2] + 0.17 * z], 0.02, 'dark', 0.05);
-      jaws[s < 0 ? 0 : 1] = place([snout[0] - 0.05, mix(snout[1], chin[1], 0.4), h[2]]);
+      jaws[s < 0 ? 0 : 1] = place([snout[0] - 0.05, mix(snout[1], chin[1], 0.12), h[2]]);
     }
     if (fed > 0 && jaws.length === 2) {
-      // It starts as a bead in each mouth, runs together, sags and tears.
-      const fall = max(0, this.melt);
+      // Two short strands fuse at the centre, stretch with the jaws and
+      // pinch off. The warm drop rises on the current, cools and sinks.
+      const melt = max(0, this.melt);
       const mid = between(jaws[0], jaws[1], 0.5);
-      mid[1] += -0.1 * fed - 2.6 * torn ** 2 - 1.5 * fall ** 2;
-      const swell = 0.17 * fed * (1 + 0.14 * flap),
-        hold = 0.055 * fed * (1 - ramp(torn, 0.25, 0.7)) * (1 - fall);
-      for (const k of [0, 1]) {
-        const end = between(jaws[k], mid, ramp(torn, 0.35, 1));
-        this.lay(cast - 1 - k, end, max(0.004, hold), between(jaws[k], mid, fed), max(0.004, swell * (1 - 0.5 * torn)), 1, 0.1);
+      mid[1] -= 0.09 * fed + 0.11 * ramp(t, 10.65, 12.2);
+      const rise = ramp(t, 12.38, 17.1), sink = ramp(t, 17.1, 21.25);
+      const bead = between(mid, [0.26 * hand, 1.41, 0.24], rise);
+      bead[0] += 0.13 * hand * sin(TAU * rise) - 0.4 * hand * sink;
+      bead[1] = mix(bead[1], floor - 0.22, sink);
+      bead[1] = mix(bead[1], floor - 0.3, melt * melt);
+      const r = ramp(fed, 0.68, 1) * (0.119 + 0.033 * torn) * (1 - melt);
+      const tail = 0.04 + 0.12 * sin(PI * rise) - 0.12 * sin(PI * sink);
+      if (r > 0.004) this.lay(cast - 1, bead, r, [bead[0], bead[1] - tail, bead[2]], 0.64 * r, 1, 0.06);
+      const hold = fed * (1 - torn) * (1 - melt);
+      if (hold > 0.015) for (const k of [0, 1]) {
+        const tip = between(jaws[k], bead, fed * (1 - ramp(torn, 0.48, 1)));
+        const neck = between(jaws[k], tip, 0.53);
+        neck[1] -= 0.08 * hold;
+        const thin = (0.06 - 0.04 * ramp(t, 10.65, 12.2)) * hold;
+        this.lay(cast - 2 - 2 * k, jaws[k], 0.086 * hold, neck, thin, 1, 0.042);
+        this.lay(cast - 3 - 2 * k, neck, thin, tip, 0.058 * hold, 1, 0.042);
       }
     }
   }

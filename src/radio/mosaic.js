@@ -1,16 +1,13 @@
 import * as T from 'three';
 import { uniform, color, shader, noCull } from '../world.js';
-import { TAU, clamp, mix, smooth } from '../random.js';
+import { clamp, mix, smooth } from '../random.js';
 import { gradual } from '../gradual.js';
 import { studio, backdrop, stageGLSL } from './stage.js';
-import { omens } from './dream.js';
-import { lay, stride } from './mosaic-lay.js';
-import { beasts, stones } from './mosaic-beasts.js';
-import { bodies, carapace, front, inner, limbs, pane, shell, spots, sticks, width } from './mosaic-bug.js';
-import { Tale, legs } from './mosaic-tale.js';
+import { stones } from './mosaic-beasts.js';
+import { bodies, carapace, front, limbs, shell, spots, sticks, width } from './mosaic-bug.js';
+import { legs } from './mosaic-tale.js';
 import { bloom, flowerGLSL, flowers, heavens, nightGLSL, plant, turnedGLSL } from './mosaic-garden.js';
 import { horizon } from './foresight.js';
-import { keepsake } from './mosaic-keepsake.js';
 
 // What the coat is laid in: three stones and the hem of the spots.
 const coats = [
@@ -27,15 +24,13 @@ const leaves = [
 const nights = [0x0b1a4c, 0x10246a, 0x081238];
 const count = 104,
   cols = 26,
-  gap = 0.26,
-  cells = 64,
-  fill = 0.7;
+  gap = 0.26;
 
 const tileGLSL = /* glsl */ `
 uniform vec3 stone[19];
 uniform vec4 waves[4];
 uniform mat4 bug,part[4];
-uniform vec4 airborne[7];
+uniform vec2 inlay; // open area of the rosette and its angle
 varying vec2 st;
 varying vec3 paint,at,flatly,upward;
 varying vec4 cut;   // corners of the stone, and how large it is
@@ -80,7 +75,10 @@ void stoneAt(vec3 p,vec3 along,vec3 n,vec2 size,float key){
     // It tips over on its long edge, standing clear of the mortar on the way.
     float turn_=3.14159*back;
     p+=n*sin(turn_)*size.y*.6;
-    over=over*cos(turn_)+n*sin(turn_);
+    vec3 edge=over*cos(turn_)+n*sin(turn_);
+    at=p+along*q.x*size.x*.5+edge*q.y*size.y*.5;
+    flatly=normalize(cross(along,edge));
+    if(back>.5)flatly=-flatly;
     slate(back,key);
   }
   gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
@@ -147,62 +145,8 @@ const quad = (rows, size, names) => {
   return g;
 };
 
-// The same stones, but with sides and a back.
-const block = (rows, size, names) => {
-  const g = quad(rows, size, names),
-    box = new T.BoxGeometry(2, 2, 2);
-  g.setAttribute('position', box.attributes.position);
-  g.setAttribute('normal', box.attributes.normal);
-  g.index = box.index;
-  return g;
-};
-// How far an animal swells between its outlines: height and slope for each stone.
-function* swell(s) {
-  const n = 44,
-    solid = new Uint8Array(n * n),
-    deep = new Float32Array(n * n),
-    cell = (v) => Math.round(((v + 1.1) / 2.2) * (n - 1));
-  for (let k = 0; k < s.length; k += stride)
-    for (let j = -1; j < 2; j++)
-      for (let i = -1; i < 2; i++)
-        solid[cell(s[k + 1] + 0.4 * j * s[k + 4]) * n + cell(s[k] + 0.4 * i * s[k + 3])] = 1;
-  yield;
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      if (!solid[y * n + x]) continue;
-      let best = 6;
-      for (let j = -6; j < 7; j++)
-        for (let i = -6; i < 7; i++) {
-          const d = Math.hypot(i, j);
-          if (d < best && !solid[(y + j) * n + x + i]) best = d;
-        }
-      deep[y * n + x] = 0.32 * Math.sqrt(1 - (1 - Math.min(1, best / 6)) ** 2);
-    }
-  yield;
-  const at = (x, y) => {
-    const u = ((x + 1.1) / 2.2) * (n - 1),
-      v = ((y + 1.1) / 2.2) * (n - 1),
-      i = Math.floor(u),
-      j = Math.floor(v),
-      get = (a, b) => deep[(j + b) * n + i + a] || 0.03;
-    return mix(mix(get(0, 0), get(1, 0), u - i), mix(get(0, 1), get(1, 1), u - i), v - j);
-  };
-  const out = [];
-  for (let k = 0; k < s.length; k += stride) {
-    const x = s[k],
-      y = s[k + 1];
-    out.push([
-      at(x, y),
-      (at(x + 0.05, y) - at(x - 0.05, y)) / 0.1,
-      (at(x, y + 0.05) - at(x, y - 0.05)) / 0.1,
-    ]);
-  }
-  return out;
-}
-
-// We look at an animal laid in stone on a floor of night, and it looks back. Then we
-// step away, and the floor was a spot on a ladybird. It flies off into a night of stone,
-// and that night with the ladybird in it is a spot on a ladybird.
+// A single glazed ladybird crosses a leaf. Its seven dark spots are
+// windows onto one rosette that widens across both wing cases on a swell.
 export const mosaic = gradual(function* (models, seed) {
   const w = studio(models, seed, 'mosaic', { bloom: 0.1, exposure: 1 });
   const u = w.uniforms,
@@ -211,23 +155,15 @@ export const mosaic = gradual(function* (models, seed) {
   const wear = pick(coats, 10),
     leaf = pick(leaves, 7);
   w.palette([leaf[0], leaf[1], leaf[2]]);
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const tale = new Tale(rng, design, still);
-  const omen = omens(w, { rest: 90, first: 46, rise: 1, hold: 18, fall: 1 });
+  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   u.stone = uniform([...stones, ...wear, ...nights].map((c) => color(c)));
-  u.waves = uniform(tale.waves.map(() => new T.Vector4(0, 0, 0, 9)));
+  u.waves = uniform(Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 9)));
   u.bug = uniform(new T.Matrix4());
   u.part = uniform(Array.from({ length: 4 }, () => new T.Matrix4()));
-  u.airborne = uniform(tale.beasts.map(() => new T.Vector4()));
+  u.inlay = uniform(new T.Vector2());
   u.stroll = uniform(new T.Vector4());
   u.joints = uniform(Array.from({ length: 4 * limbs }, () => new T.Vector4()));
-  u.frames = uniform(Array.from({ length: 28 }, () => new T.Vector4()));
-  const cover = new Uint8Array(cells * cells * 7),
-    covered = new T.DataTexture(cover, cells, cells * 7, T.RedFormat, T.UnsignedByteType);
-  covered.minFilter = covered.magFilter = T.LinearFilter;
-  covered.needsUpdate = true;
-  u.covered = uniform(covered);
-  const moonAt = -0.25 * tale.hand,
+  const moonAt = design[4] > 0 ? -0.25 : 0.25,
     stars = heavens(rng, moonAt);
   u.heavens = uniform(stars.map((s) => new T.Vector4(...s, 0.5)));
   u.garden = uniform(new T.Vector4());
@@ -256,14 +192,13 @@ export const mosaic = gradual(function* (models, seed) {
     attribute vec3 place,along,face,spot;
     attribute vec4 looks;
     attribute vec4 kind;
-    uniform sampler2D covered;
     void main(){
       float key=kind.y,wide=looks.x,tall=looks.y;
       vec3 p=place;
       dyeIt(looks.z,looks.w,key);
       vec4 f=fieldAt(neuralA,field1,16,place.xy*1.9+salt);
       paint*=1.+.3*f.x;
-      // A stone jumps as the ring of a landing passes under it.
+      // Strike a spot and the ring passes into its neighbours.
       float rise=0.;
       for(int i=0;i<4;i++){
         float x=length(p-waves[i].xyz)-3.4*waves[i].w-.5;
@@ -272,17 +207,21 @@ export const mosaic = gradual(function* (models, seed) {
       gleam.y=.9*rise+.35*lightLevel.z*step(.96,chance(key+.51));
       p+=face*.09*rise;
       vec3 n=normalize(face+.35*rise*(chance(key+.9)-.5)*along);
-      // The ground makes room for an animal and closes behind it.
-      if(spot.x>-.5){
-        vec2 q=spot.yz/${(2 * inner).toFixed(3)}+.5;
-        float taken=texture2D(covered,vec2(q.x,(spot.x+q.y)/7.)).r;
-        float left=1.-smoothstep(.18,.62,taken);
-        wide*=left;tall*=left;
-        p-=face*.05*(1.-left);
+      // All seven windows sample the same design in shell coordinates.
+      // A larger aperture exposes the intervening stones on a crescendo.
+      if(kind.x>.5&&kind.x<2.5){
+        vec2 q=p.xy*vec2(.31,.28);
+        float r=length(q),theta=atan(q.y,q.x)+inlay.y;
+        float lobe=.5+.5*cos(7.*theta-3.*r+.25*f.y);
+        float band=.5+.5*cos(26.*r-5.*lobe+.45*f.z);
+        vec3 enamel=mix(vec3(.014,.018,.15),vec3(.38,.025,.51),lobe);
+        enamel=mix(enamel,vec3(.03,.69,.82),band*band);
+        enamel=mix(enamel,vec3(1.,.62,.11),smoothstep(.94,1.,band)*.7);
+        float aperture=spot.x>-.5?1.:smoothstep(.5,.97,inlay.x)*(.28+.58*lobe);
+        paint=mix(paint,enamel*(.72+.34*f.x+.26*rise),aperture);
+        gleam.y+=aperture*(.12+.27*band+.43*lightLevel.y);
       }
-      float shade=1.;
-      for(int i=0;i<7;i++)shade*=1.-.6*airborne[i].w*exp(-5.*dot(p-airborne[i].xyz,p-airborne[i].xyz));
-      paint*=shade*(.42+.58*smoothstep(-.3,1.5,place.z));
+      paint*=.42+.58*smoothstep(-.3,1.5,place.z);
       mat4 m=bug*part[int(kind.x+.5)];
       stoneAt((m*vec4(p,1.)).xyz,mat3(m)*along,mat3(m)*n,vec2(wide,tall),key);
       upward=normalize(mat3(m)*face);
@@ -391,7 +330,6 @@ export const mosaic = gradual(function* (models, seed) {
 
   // The leaf it walks on. Rows of stones follow the veins.
   const blade = 'float edgeOf(float y){return 6.7*pow(max(0.,1.-pow(abs(y)/13.3,2.4)),.62)-.35;}';
-  u.shed = uniform(new T.Matrix4());
   const floor = quad();
   floor.instanceCount = 2 * cols * count + 6 * count;
   tiles(
@@ -399,7 +337,6 @@ export const mosaic = gradual(function* (models, seed) {
     /* glsl */ `
     ${blade}
     uniform vec4 stroll; // way, drift, height of the ladybird, age of the beat
-    uniform mat4 shed; // the leaf falls away when it flies
     void main(){
       int id=gl_InstanceID,n=${2 * cols * count};
       bool rib=id>=n;
@@ -437,18 +374,15 @@ export const mosaic = gradual(function* (models, seed) {
       float l=sqrt(1.+slope*slope);
       vec2 tile=rib?vec2(${gap},.113):vec2(${gap}*l,${gap}/l);
       p.z+=.03*(chance(key+.3)-.5);
-      stoneAt((shed*vec4(p,1.)).xyz,mat3(shed)*along,mat3(shed)*up,tile*size,key);
+      stoneAt(p,along,up,tile*size,key);
     }`,
   );
   const ground = new T.PlaneGeometry(2, 26.4, 12, 60);
-  const leafy = [
-    w.scene.children.at(-1),
-    mortar(
-      ground,
-      blade +
-        'uniform mat4 shed;void main(){vec3 p=position;at=p;p.x*=max(0.,edgeOf(p.y));p.z=-.62-.02*p.x*p.x;gl_Position=projectionMatrix*viewMatrix*shed*vec4(p,1.);}',
-    ),
-  ];
+  mortar(
+    ground,
+    blade +
+      'void main(){vec3 p=position;at=p;p.x*=max(0.,edgeOf(p.y));p.z=-.62-.02*p.x*p.x;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
+  );
   yield;
 
   // Flowers of stone stand round it.
@@ -472,120 +406,19 @@ export const mosaic = gradual(function* (models, seed) {
   );
   yield;
 
-  // Hind wings of glass, folded away until it flies.
-  const glass = yield* pane(rng),
-    wings = tiles(
-      quad(Float32Array.of(...glass, ...glass), 6, [
-        ['leaf_', 3],
-        ['look', 3],
-      ]),
-      /* glsl */ `
-      attribute vec3 leaf_,look;
-      uniform vec4 stroll,omen;
-      uniform float unfold,flutter;
-      void main(){
-        float side=gl_InstanceID<${glass.length / 6}?-1.:1.,key=fract(float(gl_InstanceID)*.61803);
-        dyeIt(look.z,1.,key);
-        float r=leaf_.x/6.;
-        float beat_=sin(flutter-1.1*r)*(.16+.3*r)*unfold+.3;
-        float a=mix(-1.45,.24,unfold);
-        vec2 q=turn(a)*(leaf_.xy*vec2(1.45,mix(.5,1.45,unfold)));
-        float t=leaf_.z+a;
-        vec3 p=vec3(side*(.35+q.x*cos(beat_)),1.5+q.y,1.75+q.x*sin(beat_)*.8);
-        vec3 along=normalize(vec3(side*cos(t)*cos(beat_),sin(t),cos(t)*sin(beat_)));
-        vec3 n=normalize(vec3(-side*sin(beat_),0.,cos(beat_)));
-        n=normalize(n-along*dot(n,along));
-        gleam.y=.25+.5*lightLevel.y;
-        mat3 m=mat3(bug);
-        stoneAt((bug*vec4(p,1.)).xyz,m*along,m*n,look.xy*1.45,key);
-      }`,
-      6,
-      { transparent: true, depthWrite: false },
-      `vec3 c=stoneLight();float line_=step(.5,gleam.x);
-       gl_FragColor=vec4(c*1.25+paint*.12,mix(.5,.95,line_));`,
-    );
-  u.unfold = uniform(0);
-  u.flutter = uniform(0);
-  Object.assign(wings.material.uniforms, { unfold: u.unfold, flutter: u.flutter });
-  yield;
-
-  // The seven animals. Their stones are moved here, so that each can have its own ways.
-  const spare = Math.floor(7 * rng()),
-    cast = Object.values(beasts).filter((_, i) => i !== spare),
-    crowd = [];
-  for (const [i, one] of cast.entries()) {
-    const s = yield* lay(one.shapes(), 0.044, rng),
-      body = yield* swell(s);
-    for (let k = 0; k < s.length; k += stride)
-      crowd.push([i, ...s.subarray(k, k + stride), ...body[k / stride]]);
-    yield;
-  }
-  const many = crowd.length,
-    looks = new Float32Array(9 * many),
-    spot = new T.InstancedBufferAttribute(new Float32Array(4 * many), 4).setUsage(T.DynamicDrawUsage);
-  crowd.forEach(([i, , , , l, wide, tone, light, , , ...body], k) =>
-    looks.set([i, l * fill, wide * fill, tone, light, (k * 0.0317) % 1, ...body], 9 * k),
-  );
-  const pack = block(looks, 9, [
-    ['tag', 4],
-    ['rest', 2],
-    ['body', 3],
-  ]);
-  pack.setAttribute('now', spot);
-  tiles(
-    pack,
-    /* glsl */ `
-    attribute vec4 tag,now;
-    attribute vec2 rest;
-    attribute vec3 body;
-    uniform vec4 frames[28];
-    void main(){
-      int i=4*int(tag.x+.5);
-      vec4 a=frames[i],X=frames[i+1],Y=frames[i+2],n=frames[i+3];
-      float grown=length(X.xyz),free=1.-X.w;
-      vec3 p=a.xyz+X.xyz*now.x+Y.xyz*now.y;
-      vec3 axes=vec3(${shell.map((x) => x.toFixed(2))});
-      vec3 down=p/length(p/axes);
-      vec3 up=normalize(mix(n.xyz,normalize(down/(axes*axes)),X.w));
-      p=mix(p,down,X.w)+up*(.022+.012*now.w);
-      // Out of its spot it is a full body with a back of its own.
-      float thick=body.x*free*grown*${fill.toFixed(2)},back=sign(position.z);
-      if(free<.01&&normal.z<.5){gl_Position=vec4(2.,2.,2.,1.);return;}
-      vec3 along=cos(now.z)*X.xyz+sin(now.z)*Y.xyz;
-      along=normalize(along-up*dot(along,up));
-      vec3 over=cross(up,along);
-      vec3 round_=normalize(up*back-free*1.1*(body.y*normalize(X.xyz)+body.z*normalize(Y.xyz)));
-      if(back<0.)round_=normalize(round_);
-      dyeIt(tag.w,rest.x,rest.y);
-      paint*=1.12;
-      gleam.y=.1+.5*Y.w*bell(3.*(now.y+.8-1.6*Y.w))+.12*free;
-      mat4 m=bug*part[int(n.w+.5)];
-      vec2 wide=tag.yz*grown;
-      vec3 q=p+along*position.x*wide.x*.5+over*position.y*wide.y*.5+up*back*(thick+free*.008*now.w);
-      at=(m*vec4(q,1.)).xyz;
-      st=abs(normal.z)>.5?position.xy:abs(normal.x)>.5?position.yz:position.xz;
-      cut=vec4(chance(rest.y),chance(rest.y+.37),abs(normal.z)>.5?wide:vec2(wide.x,max(.01,2.*thick)));
-      vec3 face_=abs(normal.z)>.5?round_:normal.x*along+normal.y*over;
-      if(abs(normal.z)<.5)paint*=.55;
-      flatly=normalize(mat3(m)*(face_+.1*(chance(rest.y)-.5)*along));
-      upward=normalize(mat3(m)*face_);
-      slate(backAt(at,rest.y),rest.y);
-      gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
-    }`,
-  );
-  const picture = keepsake(w, tiles, quad);
-
   let bed = 0,
+    spot = 0,
     waited = 9,
-    called = 0,
-    last = 0,
-    flap = 0,
-    wheel = 0;
+    t = 0,
+    travel = 0,
+    reveal = 0;
+  function wave(at) {
+    const ring = u.waves.value.pop();
+    ring.set(...at, 0);
+    u.waves.value.unshift(ring);
+  }
   const opened = Array.from({ length: flowers }, () => 0.6);
-  // Stone by stone from the edge in, the picture turns to its dark backs. On the
-  // hit they come back from the middle, and the ladybird wears another coat:
-  // the same one for the same passage. A passage that returns, or a grand one,
-  // sends everybody on to the next picture.
+  // Strong passages turn the glazed stones over, exposing a new coat.
   const dressed = coats.map((c) => c.map((x) => color(x))),
     first = coats.indexOf(wear);
   let turned = 0,
@@ -595,8 +428,7 @@ export const mosaic = gradual(function* (models, seed) {
     shake = 0,
     struck = 0,
     planned = false,
-    coat = 0,
-    on = false;
+    coat = 0;
   const overturn = (dt) => {
     const f = w.foresight,
       calm = f.calm ? 0.3 : 1,
@@ -609,16 +441,14 @@ export const mosaic = gradual(function* (models, seed) {
       turned += spark;
       spark = 0;
       for (let i = 0; i < 4; i++) u.stone.value[stones.length + i].copy(dressed[coat][i]);
-      for (let i = 0; i < 4; i++) tale.wave(spots[i].at);
-      if (on && !still) tale.round();
+      for (let i = 0; i < 4; i++) wave(spots[(spot + 2 * i) % spots.length].at);
     }
     if (coming) {
       coat = (first + 1 + f.pick('mosaic', 3)) % 4;
-      on = f.times > 0 || f.grand;
     }
     planned = coming;
     // In a silence the edge turns too, and everything waits.
-    let want = 0.55 * Math.max(f.pause[0], f.pause[1]);
+    let want = 0.1 * Math.max(f.pause[0], f.pause[1]);
     if (coming) want = Math.max(want, smooth(0, 0.94, 1 - f.until / horizon) * Math.min(1, f.force));
     if (back >= 0) {
       back += dt * 3.6;
@@ -641,240 +471,60 @@ export const mosaic = gradual(function* (models, seed) {
   };
   w.simulations.push((dt) => {
     overturn(dt);
-    const { punch } = w.meter.response,
-      hit = Math.max(0, punch[0] - bed);
+    const active = w.musicActivity ?? 1,
+      { punch } = w.meter.response,
+      hit = active * Math.max(0, punch[0] - bed),
+      step = dt * (still ? 0.36 : 1) * (0.14 + 0.86 * active);
     bed += (punch[0] - bed) * -Math.expm1(-dt * 3.4);
+    t += step;
+    travel += step * (0.48 + 0.65 * w.meter.drive);
     waited += dt;
-    const beat = hit > 0.12 && waited > (still ? 1.4 : 0.34);
-    if (beat) waited = 0;
-    const { y, z } = omen.value,
-      rare = y >= 0 && z !== called;
-    if (rare) called = z;
-    tale.step(dt, { hit, beat, rare });
+    for (const ring of u.waves.value) ring.w += dt;
+    if (hit > 0.13 && waited > (still ? 1.4 : 0.46)) {
+      waited = 0;
+      wave(spots[spot].at);
+      spot = (spot + 3) % spots.length;
+    }
+    const want = active * clamp(1.27 * w.meter.drive + hit + w.foresight.signal[1]);
+    reveal += (want - reveal) * -Math.expm1(-dt * (want > reveal ? 2.2 : 0.78));
     const { spectrum } = u;
     opened.forEach((k, i) => {
       const want = 0.45 + 0.75 * spectrum.value[i % 12];
       opened[i] += (want - k) * Math.min(1, dt * (want > k ? 7 : 1.6));
     });
   });
-  const p = [0, 0, 0],
-    mood = { t: 0, hit: 0, look: 0, go: 0 },
+  const eye = new T.Vector3(),
     turn = new T.Matrix4(),
     shift = new T.Matrix4(),
-    eye = new T.Vector3(),
-    aside = new T.Vector3(),
     euler = new T.Euler();
-  const unit = (v) => eye.fromArray(v).normalize().toArray();
-  const turnTo = (v, matrix, place) => {
-    eye.fromArray(v);
-    if (place) eye.applyMatrix4(matrix);
-    else eye.transformDirection(matrix);
-    eye.toArray(v);
-  };
-  const bear = (id, side, open) => {
-    // A wing case swings out and up on its corner, clear of head and back.
-    euler.set(-0.62 * open, -0.42 * side * open, 1.2 * side * open, 'ZXY');
-    const m = u.part.value[id];
-    m.makeTranslation(side * (0.4 + 1.1 * open), 2.5 - 1.3 * open, 1.3 + 0.2 * open).multiply(
-      turn.makeRotationFromEuler(euler),
-    );
-    m.multiply(shift.makeTranslation(-side * 0.4, -2.5, -1.3));
-  };
   w.updates.push(() => {
-    const t = w.time,
-      dt = Math.max(0, Math.min(0.1, t - last)),
-      { pose } = w.movement,
-      { high, open } = tale;
-    last = t;
-    const drift = 0.35 * Math.sin(0.23 * tale.t + pose[4]) * (1 - high) + 0.5 * high * Math.sin(0.9 * tale.t);
-    // In the air it leans back, so that we see its face and its coat at once.
-    euler.set(
-      -0.42 * high + 0.03 * Math.sin(2.1 * tale.t),
-      0.03 * Math.sin(2.3 * tale.way) + 0.13 * high * Math.sin(0.8 * tale.t),
-      0.09 * Math.sin(0.31 * tale.t + pose[5]),
-      'ZXY',
-    );
-    const home = tale.act.name === 'home' ? smooth(3, 7, tale.age) : 1;
-    u.bug.value
-      .makeRotationFromEuler(euler)
-      .setPosition(
-        drift * home,
-        0,
-        0.05 + 0.04 * Math.sin(4.6 * tale.way) + 5 * high + 0.3 * high * Math.sin(1.7 * tale.t),
-      );
-    const gone = Math.max(0, tale.act.name === 'fly' ? tale.age - 2 : 0);
-    euler.set(
-      0.42 * Math.sin(1.1 * gone) * smooth(0, 1, gone),
-      0.5 * Math.sin(0.9 * gone),
-      0.3 * gone,
-      'ZXY',
-    );
-    u.shed.value.makeRotationFromEuler(euler).setPosition(0, -1.2 * gone ** 1.7, -1.1 * gone ** 2);
-    for (const one of leafy) one.visible = gone < 7;
-    u.garden.value.set(tale.flown, high, 0, tale.beat);
-    u.heavens.value.forEach((s, i) => {
-      s.w = u.spectrum.value[i % 12];
-      // The moon rises behind the wheel of animals.
-      if (!i) {
-        const k = tale.act.grand ? smooth(6, 9.5, tale.age) : 0;
-        s.set(moonAt, mix(stars[0][1], 0.06, Math.max(k, high)), mix(stars[0][2], 0.21, k), s.w);
-      }
-    });
+    const drift = 0.22 * Math.sin(0.27 * t + design[4]),
+      heave = 0.03 * Math.sin(4.6 * travel);
+    u.bug.value.makeTranslation(drift, 0, 0.05 + heave);
+    u.inlay.value.set(reveal, 0.065 * t + 0.1 * w.movement.pose[6]);
+    u.garden.value.set(travel, 0, reveal, waited);
+    u.heavens.value.forEach((s, i) => (s.w = u.spectrum.value[i % 12]));
     u.tempers.value.forEach((v, i) => {
       v.z = opened[i];
       v.w = 0.35 + 0.9 * u.spectrum.value[i % 12];
     });
-    // The head turns to look about.
-    euler.set(
-      0.05 * Math.sin(0.7 * tale.t),
-      0.1 * Math.sin(0.5 * tale.t + 1),
-      0.13 * Math.sin(0.43 * tale.t),
-      'ZXY',
-    );
+    euler.set(0.025 * Math.sin(0.7 * t), 0, 0.08 * Math.sin(0.43 * t), 'ZXY');
     u.part.value[3]
       .makeTranslation(0, 3, 0.4)
       .multiply(turn.makeRotationFromEuler(euler))
       .multiply(shift.makeTranslation(0, -3, -0.4));
-    bear(1, -1, open);
-    bear(2, 1, open);
-    // A slow, heavy beat: the bright wings pass each spot twice in one beat,
-    // and more than three passes a second would flicker.
-    flap += dt * 6.5;
-    u.flutter.value = flap;
-    u.unfold.value = smooth(0.35, 1, open);
-    wings.visible = open > 0.3;
-    legs(u.joints.value, tale.way, smooth(0, 0.5, high), tale.t);
-    u.stroll.value.set(tale.way, drift, 5 * high, tale.lit);
-    tale.waves.forEach((v, i) => u.waves.value[i].fromArray(v));
-
-    tale.close = picture.near(w.camera.aspect);
-    const { T: at, D, R, U, W } = tale.camera(),
-      m = u.bug.value;
-    const target = eye.fromArray(at).applyMatrix4(m).toArray();
-    const seen = (v) =>
-        eye
-          .fromArray(v)
-          .transformDirection(m)
-          .toArray()
-          .map((x, i) => mix(v[i], x, W)),
-      dir = seen(D),
-      above = seen(U);
-    w.camera.up.fromArray(above).normalize();
-    w.view(
-      target.map((x, i) => x + R * dir[i]),
-      target,
-      42,
-      R < 4 ? 1 : mix(1.2, 1.45, smooth(4, 9, R)),
-    );
-
-    // Feet down for whoever is looking.
-    shift.copy(m).invert();
-    const facing = eye.fromArray(dir).transformDirection(shift).toArray(),
-      upright = eye.fromArray(above).transformDirection(shift).toArray(),
-      right = eye.fromArray(upright).cross(aside.fromArray(facing)).normalize().toArray();
-    // The wheel lies down round it for a while, so that they pass before us one by one.
-    const lying = tale.act.grand ? smooth(11, 12.6, tale.age) * smooth(17.4, 15.8, tale.age) : 0;
-    wheel += dt * (0.24 + 0.5 * lying);
-    for (const b of tale.beasts) {
-      const s = tale.stand(b, upright, dt, facing),
-        f = u.frames.value;
-      let side = s.spot > 0 && s.spot < 7 ? (s.at[0] < 0 ? 1 : 2) : s.spot === 7 ? 3 : 0;
-      // The grand way: all seven come out and ride round the ladybird in a wheel.
-      const k = tale.act.grand ? smooth(6 + 0.32 * b.i, 8.6 + 0.32 * b.i, tale.age) : 0;
-      if (k) {
-        const a = wheel + (b.i / 7) * TAU,
-          x = 8.4 * Math.cos(a),
-          round = Math.sin(a),
-          y = mix(5 * round, 2.1 * round + 0.2, lying),
-          before = 2 - 6.5 * round * lying,
-          joint = u.part.value[side],
-          grow = Math.hypot(...s.X);
-        turnTo(s.at, joint, true);
-        for (const v of [s.X, s.Y]) turnTo(v, joint, false);
-        const size = mix(grow, 2.35, k),
-          [X, Y] = tale.facing(
-            unit(s.X),
-            unit(s.Y),
-            upright,
-            facing,
-            smooth(0, 0.4, k),
-            0.7 * Math.sin(1.1 * tale.t + b.i),
-          );
-        s.at = s.at.map(
-          (v, i) =>
-            mix(v, 1.4 * (i === 2) + x * right[i] + y * upright[i] + before * facing[i], k) +
-            3 * Math.sin(Math.PI * k) * facing[i],
-        );
-        s.X = X.map((v) => v * size);
-        s.Y = Y.map((v) => v * size);
-        s.n = eye.fromArray(X).cross(aside.fromArray(Y)).toArray();
-        s.flat *= 1 - smooth(0, 0.12, k);
-        s.go = Math.max(s.go, k);
-        s.spot = -1;
-        s.lift = 1;
-        side = 0;
-      }
-      f[4 * b.i].set(...s.at, s.lift);
-      // The small ladybird waits under the picture of the big one.
-      if (b.i === tale.pet && tale.act.name === 'home')
-        s.X = s.X.map((v) => v * smooth(0.5, 0, tale.stone) + 1e-5);
-      f[4 * b.i + 1].set(...s.X, s.flat);
-      f[4 * b.i + 2].set(...s.Y, b.hit);
-      f[4 * b.i + 3].set(...s.n, side);
-      u.airborne.value[b.i].set(...s.over, k ? 0 : Math.min(1, 2 * s.lift));
-      b.stand = s;
+    legs(u.joints.value, travel, 0, t);
+    // Feet land on the curved surface of the leaf as the body sways.
+    for (let i = 0; i < 6; i++) {
+      const knee = u.joints.value[4 * i + 2],
+        foot = u.joints.value[4 * i + 3];
+      knee.x -= 0.67 * drift;
+      foot.x -= drift;
+      foot.z -= 0.02 * (foot.x + drift) ** 2 + heave + 0.05;
     }
-    picture.update(tale);
-    tale.fresh = false;
-    cover.fill(0);
-    const now = spot.array;
-    for (let k = 0; k < many; k++) {
-      const [i, x, y, a, , , , , joint, up] = crowd[k],
-        b = tale.beasts[i],
-        s = b.stand;
-      p[0] = x;
-      p[1] = y;
-      p[2] = a;
-      mood.t = tale.t + b.phase;
-      mood.hit = b.hit;
-      mood.look = b.look;
-      mood.go = Math.max(s.go, b.to === 7 ? 0.75 * high : 0);
-      cast[i].pose(p, joint, mood);
-      const j = 4 * k,
-        px = p[0] * fill,
-        py = p[1] * fill;
-      now[j] = px;
-      now[j + 1] = py;
-      now[j + 2] = p[2];
-      now[j + 3] = up;
-      if (s.spot < 0 || s.spot > 6) continue;
-      // Tell the ground where this stone lies.
-      const c = Math.cos(b.spin),
-        d = Math.sin(b.spin),
-        cx = ((c * px - d * py) / (2 * inner) + 0.5) * cells - 0.5,
-        cy = ((d * px + c * py) / (2 * inner) + 0.5) * cells - 0.5,
-        x0 = Math.round(cx),
-        y0 = Math.round(cy);
-      for (let v = Math.max(0, y0 - 1); v <= Math.min(cells - 1, y0 + 1); v++)
-        for (let h = Math.max(0, x0 - 1); h <= Math.min(cells - 1, x0 + 1); h++)
-          cover[(s.spot * cells + v) * cells + h] = 255;
-    }
-    covered.needsUpdate = true;
-    spot.needsUpdate = true;
+    u.stroll.value.set(travel, drift, 0, waited);
+    w.view([2.4, 5.2, 16.6], [0, 0.62, 0.65], 40, 1.2);
   });
-  const { dispose } = w;
-  w.dispose = () => {
-    covered.dispose();
-    dispose?.call(w);
-  };
-  w.hero = () => {
-    const { R, T: at } = tale.camera(),
-      m = u.bug.value;
-    return R > 8 && R < 16
-      ? { at: eye.set(0, 0, 0.6).applyMatrix4(m).toArray(), radius: 3.6, turn: 0 }
-      : R < 3.2
-        ? { at: eye.fromArray(at).applyMatrix4(m).toArray(), radius: inner, turn: 0 }
-        : null;
-  };
+  w.hero = () => ({ at: eye.set(0, 0, 0.6).applyMatrix4(u.bug.value).toArray(), radius: 3.6, turn: 0 });
   return w;
 });

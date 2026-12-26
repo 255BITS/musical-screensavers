@@ -57,3 +57,14 @@ export function longNap(at, length) {
   const shift = Math.max(0, length - 17.93);
   return [at + shift, length - shift];
 }
+
+// Give the hearth a quiet opening and enough time for a complete swim.
+// Both renderers latch one onset so a rest never cuts the fish in half.
+export function dreamCue(from, wake, start) {
+  let waiting = true;
+  return (t, air) => {
+    if (!waiting || t < from + 4 || !air.accent.fresh) return;
+    waiting = false;
+    if (wake - t > 9.5) start(t, wake);
+  };
+}

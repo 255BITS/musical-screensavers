@@ -3,8 +3,8 @@ import { scatter } from '../radio/stage.js';
 import { uniform } from '../world.js';
 
 // Where the clock of fire hangs, over the place of the town.
-export const apex = [0, 12.25, 1];
-export const radius = 4.35;
+export const apex = [0, 16.6, 1];
+export const radius = 3.7;
 const middle = apex.map((v) => v.toFixed(3)).join(',');
 
 // The face of a clock as wide as the town, in the fire of the shells: a rim

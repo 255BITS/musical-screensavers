@@ -43,7 +43,7 @@ export class Tale {
     return (this.hero + order[n]) % each;
   }
   // there(i): it hovers before its gap and can back in.
-  step(dt, beat, rare = false, there = () => true) {
+  step(dt, beat, rare = false, there = () => true, activity = 1) {
     const { now, before, awake, t, coat, pace } = this;
     this.last = [...now];
     before.t.set(t);
@@ -51,7 +51,7 @@ export class Tale {
     this.age += dt * pace;
     this.wait += dt * pace;
     const { act, age, wait } = this;
-    const call = (beat && wait > 0.42) || wait > 0.85;
+    const call = (beat && wait > 0.42) || wait > mix(1.75, 0.85, activity);
     if (act === 'bloom') {
       if (age > 2.3 && call) {
         this.enter('first');
@@ -64,7 +64,9 @@ export class Tale {
     } else if (act === 'wake') {
       if (call) {
         this.wait = 0;
-        if (this.up < each) awake[this.seat(this.up++)] = true;
+        // The two nearest the lotus and the visitor can forage together.
+        // A phrase wakes the rest of the petals for the aerial formation.
+        if (this.up < (rare || activity > 0.5 ? each : 2)) awake[this.seat(this.up++)] = true;
         else this.enter('fly');
       }
     } else if (act === 'fly') {

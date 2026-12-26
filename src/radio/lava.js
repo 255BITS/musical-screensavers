@@ -441,6 +441,11 @@ function vessel(w) {
           // skin without any shine still has its bones.
           float key=sat(dot(m,normalize(vec3(-.62,.55,.56))));
           lit+=cold*dull*ao*(vec3(.21,.045,.022)*key*key*(.4+.9*lit.r)+dye[1]*.45*pow(1.-nv,2.6));
+          // The necks rise above the pool's light. Catch the warm reflection
+          // of the copper cap on their ridges and the undersides of the jaws.
+          float copper=knead.w*cold*smoothstep(-1.18,-.24,p.y)*dull*(.4+.6*ao);
+          float rim=pow(1.-nv,1.65)*(.75+.35*m.y);
+          lit+=copper*(vec3(.93,.46,.14)*rim+vec3(.44,.13,.042)*(.22+.78*key));
           // Black wax shows as an edge against the oil.
           lit+=ink.a*pow(1.-nv,2.2)*(dye[0]*.55+dye[1]*.5);
           lit+=dull*(1.-.55*ink.a)*vec3(1.,.86,.74)*(1.-.95*sat(cold*2.5))*(.04*bell((r.x+.55)*3.2)*smoothstep(.0,.5,r.y)*smoothstep(-.1,.4,r.z)+(.24-.12*knead.z)*pow(sat(dot(r,normalize(vec3(-.45,.62,.64)))),mix(26.,9.,cold)));
@@ -547,14 +552,9 @@ function metalwork(w) {
 // Where the camera stands for each of them: angle, height, distance, and what
 // it looks at. Nothing is ever in the same place twice.
 const seats = {
-  // Now the whole of it, now up close under the cap.
-  lamp: (t, s, n) => (n % 2 ? [0.42 * s, 1, 6.9, 0.95 * s, 0.42] : [0.24 * s, 0.1, 10.4, 2 * s, -0.36]),
-  serpents: (t, s) =>
-    t < 5
-      ? [0.34 * s, -0.75, 4.7, 0.42 * s, -0.74]
-      : t < 14.6
-        ? [-0.1 * s, -0.55, 5.1, 0, -0.62]
-        : [-0.28 * s, 0.1, 6.6, -0.5 * s, -0.2],
+  // Keep the glass in view from the pool to the top of the rising drop.
+  lamp: () => [0.035, 0.1, 10.15, 0, -0.36],
+  serpents: (t, s) => [0.07 * s, -0.2, 6.9, 0, -0.1],
   waltz: (t, s) =>
     t < 8.4
       ? [-0.3 * s, -0.7, 5.9, -0.62 * s, -0.02]
@@ -622,13 +622,14 @@ export function lava(models, seed) {
       response: w.meter.response,
       stroke: w.stroke,
       rare: omen.value.y,
+      activity: w.musicActivity,
       calm: still.matches,
       foresight: w.foresight,
     });
   tick(1 / 30);
   tick(1 / 30);
   const side = w.design[9] + w.design[3] > 0 ? 1 : -1;
-  const seat = seats.lamp(0, side, 0),
+  const seat = seats.lamp(),
     speed = seat.map(() => 0),
     before = seat.slice();
   const back = [0.1 * side, -0.25, 8.6, 0.25 * side, -0.12];
@@ -708,7 +709,7 @@ export function lava(models, seed) {
     // The mound trembles with what it holds.
     const b = wax.burst;
     const opened = b ? b.hold * Math.min(1, b.age / 0.9) * Math.max(0, Math.min(1, (spent - b.age) / 2)) : 0;
-    u.knead.value.set(0, wax.kick + wax.glow, opened, 0);
+    u.knead.value.set(0, wax.kick + wax.glow, opened, wax.act === 'serpents' ? 1 : 0);
     u.ember.value = wax.ember;
     u.crust.value = wax.crust;
     u.face.value.set(...wax.face);
@@ -739,7 +740,7 @@ export function lava(models, seed) {
     const v = w.movement.pose,
       t = w.time;
     const [turn, high, far, x, y] = seat.map((b, i) => before[i] + (b - before[i]) * fraction);
-    const angle = turn + (0.07 * Math.sin(0.11 * t) + 0.05 * v[4]) * (still.matches ? 0.4 : 1),
+    const angle = turn + (0.037 * Math.sin(0.11 * t) + 0.02 * v[4]) * (still.matches ? 0.25 : 0.14 + 0.86 * w.musicActivity),
       r = far * (1 + 0.02 * v[6]);
     // To the side of what it looks at, in the plane of the picture.
     w.view(

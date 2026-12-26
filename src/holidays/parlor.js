@@ -3,6 +3,7 @@ import { Parts, RIGHT, brass, gold, lit, velvet, wood } from '../craft.js';
 import { fir } from '../greens.js';
 import { mantel } from '../mantel.js';
 import { TAU } from '../random.js';
+import { fieldsGLSL } from '../neural.js';
 import { additive, color, noCull, shader, uniform } from '../world.js';
 import { glowFragment, glowVertex, solidFragment, solidVertex } from '../shaders.js';
 
@@ -128,7 +129,7 @@ export function* parlor(w, home) {
     b.soft(lit(0xb9d2ff, 0.5), wx + x, wy + y + 1.6, far - 10.9, 18.6, 2.6, 1.2, null, 0.4);
   for (const side of [-1, 1])
     for (let k = 0; k < 6; k++)
-      b.cyl(velvet(k % 2 ? 0x8d1426 : 0xa81a30), wx + side * (23 + 2.6 * k), wy, far - 9 + (k % 2), 1.9, 78);
+      b.cyl(velvet(k % 2 ? 0x612331 : 0x782b3e), wx + side * (23 + 2.6 * k), wy, far - 9 + (k % 2), 1.9, 78);
   b.cyl(brass, wx, wy + 38, far - 8, 0.9, 84, [0, 0, RIGHT]);
 
   yield;
@@ -170,13 +171,15 @@ void main(){
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 }`,
     /* glsl */ `
+${fieldsGLSL}
+uniform int streamerRow,veilRow;
 uniform float clock;
 varying vec3 dir;
 float hash(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*4375.85);}
 float ridge(float a,float k){
   return .5*sin(a*3.+k)+.27*sin(a*7.+2.*k)+.13*abs(sin(a*17.+3.*k))+.08*abs(sin(a*39.+k));
 }
-// The man in the moon, asleep: q goes from -1 to 1 across his face.
+// A cool lunar disc, darker at the limb.
 vec3 lunar(vec2 q){
   float r=dot(q,q);
   vec3 c=mix(vec3(1.42,1.33,1.12),vec3(.72,.68,.68),smoothstep(.25,1.1,r));
@@ -184,30 +187,25 @@ vec3 lunar(vec2 q){
   vec2 s=q*2.6;
   float sea=.5+.25*sin(s.x*1.7+1.+sin(s.y*2.1))+.25*sin(s.y*2.3-1.3+1.4*sin(s.x*1.9+.6));
   c*=1.-.2*smoothstep(.45,.85,sea);
-  float ink=0.;
-  for(int i=0;i<2;i++){
-    vec2 e=q-vec2(i==0?-.36:.36,.13);
-    float lid=abs(e.y+.13-1.9*e.x*e.x);
-    ink+=smoothstep(.06,.02,lid)*smoothstep(.26,.2,abs(e.x));
-    ink+=.55*smoothstep(.05,.015,abs(e.y-.25+1.3*e.x*e.x))*smoothstep(.24,.16,abs(e.x));
-    vec2 cheek=(q-vec2(i==0?-.5:.5,-.3))/vec2(.2,.15);
-    c=mix(c,vec3(1.5,1.02,.72),.5*exp(-dot(cheek,cheek)));
-  }
-  float smile=abs(q.y+.52-.9*q.x*q.x);
-  ink+=smoothstep(.055,.02,smile)*smoothstep(.36,.29,abs(q.x));
-  float nose=length((q-vec2(.015,-.13))/vec2(.1,.085));
-  ink+=.6*smoothstep(.35,.12,abs(nose-1.))*smoothstep(.02,-.05,q.y+.13);
-  return mix(c,vec3(.2,.17,.27),.95*min(1.,ink));
+  float crater=length(q-vec2(-.35,-.31));
+  c*=1.-.13*(1.-smoothstep(.12,.16,crater));
+  c+=.08*(1.-smoothstep(.01,.03,abs(crater-.16)));
+  return c;
 }
 void main(){
   vec3 d=normalize(dir);
   float a=atan(d.x,-d.z), up=d.y+.385; // from the ground of the village
   vec3 c=mix(vec3(.09,.25,.4),vec3(.012,.03,.12),smoothstep(0.,.75,up));
   c=mix(c,vec3(.004,.01,.05),smoothstep(.6,1.4,up));
-  // A green curtain of light, slow as breath.
-  float fold=.5+.13*sin(a*2.+.11*clock)+.05*sin(a*6.-.17*clock);
-  float veil=smoothstep(fold,fold+.05,up)*exp(-4.5*max(0.,up-fold));
-  c+=vec3(.05,.42,.3)*veil*(.5+.3*sin(a*21.+.4*clock+4.*up))*(.4+.6*smoothstep(1.9,.4,abs(a)));
+  // The same field that scatters light off the hooves also picks out
+  // individual streamers in the aurora behind the village.
+  vec4 air=fieldAt(neuralA,veilRow,8,vec2(4.*a-.07*clock,up*2.));
+  vec4 ray=fieldAt(neuralB,streamerRow,16,vec2(20.37183*a+.15*clock,up*5.));
+  float fold=.5+.13*sin(a*2.+.11*clock)+.05*sin(a*6.-.17*clock)+.07*air.x;
+  float veil=smoothstep(fold,fold+.08,up)*exp(-4.5*max(0.,up-fold));
+  vec3 aurora=mix(vec3(.04,.57,.37),vec3(.19,.36,.71),smoothstep(-.65,.75,ray.z+.3*air.y));
+  float column=.56+.21*ray.x+.22*sin(a*21.+.4*clock+4.*up+ray.y);
+  c+=aurora*veil*column*(1.-.6*smoothstep(.4,1.9,abs(a)));
   vec2 g=vec2(a*24.19155,asin(clamp(d.y,-1.,1.))*24.),cell=floor(g);
   float s=hash(cell);
   vec2 q=fract(g)-.5-.6*(vec2(hash(cell+7.),hash(cell+13.))-.5);
@@ -218,7 +216,6 @@ void main(){
   if(m>.99){
     vec3 right=normalize(cross(vec3(0.,1.,0.),-moon)),top=cross(-moon,right);
     vec2 q=vec2(dot(d,right),dot(d,top))/.093;
-    // His head leans a little.
     q=mat2(.985,-.174,.174,.985)*q;
     c=mix(c,lunar(q),smoothstep(1.,.965,length(q)));
   }

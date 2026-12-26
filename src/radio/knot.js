@@ -18,6 +18,21 @@ export class Knot {
     this.data = new Float32Array(samples * 4 * 3);
     this.line = new Float32Array(samples * 3);
     this.over = new Float32Array(samples);
+    this.speed = 0.29;
+  }
+  // The magnet in the ribbon pulls the bead along. Gravity works against
+  // the drive on a climb and adds to it on descent. Sample the tangent in
+  // world space so a turn of the knot changes which part is downhill.
+  stepWeight(phase, drive, dt) {
+    const i = Math.floor((phase % 1) * samples);
+    const a = 3 * ((i + samples - 1) % samples);
+    const b = 3 * ((i + 1) % samples);
+    const dy = this.line[b + 1] - this.line[a + 1];
+    const ds = Math.hypot(this.line[b] - this.line[a], dy, this.line[b + 2] - this.line[a + 2]);
+    if (ds < 1e-6) return 0; // No ribbon until the first frame.
+    const target = Math.max(0.08, drive - 0.24 * dy / ds);
+    this.speed += (target - this.speed) * -Math.expm1(-2.2 * dt);
+    return (dt * this.speed) / Math.max(5, ds * samples * 0.5);
   }
   // half: half turns. open: 0..1, the seam has parted this far from `from`.
   // wire: 0..1, the band has drawn in to a round wire. roll: turn about the line.

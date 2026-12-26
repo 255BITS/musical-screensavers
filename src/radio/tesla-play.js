@@ -310,29 +310,15 @@ export class Play {
     this.look = [0, -0.8];
     this.shut = 0.42;
     yield* this.wait(0.5);
-    // Then it is hungry.
-    goal.maw = 1;
-    yield* this.wait(0.45);
-    this.rate.swallow = 0.62;
-    goal.swallow = 1;
-    yield* this.wait(1.65);
-    goal.maw = 0;
+    // A wave of gold travels out from the two coil eyes. The cat's
+    // weight still holds the wire when it comes down from the crest.
     this.goldAge = 0;
     goal.gold = 1;
     this.shut = 0.42;
-    yield* this.wait(1.5);
-    // Light does not stay down.
-    yield* this.wait(0.35);
-    this.rate.swallow = 2.6;
-    this.rate.maw = 6;
-    goal.maw = 0.8;
-    goal.swallow = 0;
-    this.cheering = 1;
-    this.burst = { age: 0, power: 1, fresh: true };
-    yield* this.wait(0.45);
-    goal.maw = 0;
-    this.rate.maw = 2.2;
-    yield* this.wait(0.7);
+    yield* this.wait(2.4);
+    this.cheering = 0.38;
+    this.strike();
+    yield* this.wait(1.2);
     this.rate.gold = 0.8;
     goal.gold = 0;
     goal.giant = 0;
@@ -406,8 +392,33 @@ export class Play {
     }
     return true;
   }
-  step(dt, air, punch) {
+  // Settle only after a leap has landed. A quiet start shows the animal
+  // supported by the wire instead of playing its arrival on an empty stage.
+  settle() {
+    const { cat, wire, goal } = this;
+    this.reset();
+    this.aside.on = false;
+    for (const key of ['drawn', 'wound', 'gap', 'close', 'moon', 'giant']) goal[key] = 0;
+    this.rate.drawn = this.rate.wound = 1.1;
+    this.look = [0, 0.12];
+    cat.goal = poses.sit;
+    cat.stiff = 8;
+    cat.paw = null;
+    if (this.time === 0) {
+      cat.snap(poses.sit);
+      this.seen = 1;
+      wire.sag[1] = 1;
+    }
+    goal.seen = 1;
+    this.scene = this.acts();
+  }
+  step(dt, air, punch, music = 1) {
     const { cat, wire, goal, rate, omen } = this;
+    const quiet = music < 0.04 && !this.air && this.perch === null;
+    if (quiet && !this.quiet) this.settle();
+    this.quiet = quiet;
+    wire.rough = 0.009 + 0.075 * music;
+    wire.power = 0.54 + 0.32 * music;
     this.time += dt;
     this.dt = dt;
     this.beat = air.justBeat;
@@ -416,13 +427,13 @@ export class Play {
     this.calm += (raw - this.calm) * -Math.expm1(-1.3 * dt);
     this.eager += (air.level - this.eager) * -Math.expm1(-2 * dt);
     // The rare event may interrupt anything but a jump and the arrival.
-    if (omen.value.y >= 0 && omen.value.z > this.met && !this.air && this.seen > 0.9) {
+    if (!quiet && omen.value.y >= 0 && omen.value.z > this.met && !this.air && this.seen > 0.9) {
       this.met = omen.value.z;
       this.reset();
       this.scene = this.interrupted();
       this.aside.on = false;
     }
-    if (!this.makeWay(dt)) this.scene.next();
+    if (!quiet && !this.makeWay(dt)) this.scene.next();
     if (this.hit > 0.5) this.strike();
     this.rested += dt;
     this.rest += dt;
@@ -442,11 +453,11 @@ export class Play {
     this.burst.age += dt;
     this.shut -= dt;
     for (const p of this.paws) p[2] += dt;
-    if (!this.air) this.y = this.perch ?? this.ground(this.x);
     wire.sag[0] = this.x;
     const heavy = this.air || this.perch ? 0 : this.seen;
     wire.sag[1] += (heavy - wire.sag[1]) * -Math.expm1(-9 * dt);
     wire.step(dt, this.hit);
+    if (!this.air) this.y = this.perch ?? this.ground(this.x);
     // The eyes find what the cat is thinking about, and shut now and then.
     // While charge gathers overhead, both cats look up at it.
     for (let i = 0; i < 2; i++)

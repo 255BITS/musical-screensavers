@@ -4,19 +4,22 @@ import { birds, horse, horses, places, wing } from '../carving.js';
 const { abs, sin, cos, floor, PI } = Math;
 const tilt = 0.2;
 const unit = 178;
-const coats = ['#fff6e8', '#9aa7ba', '#a5502c', '#3a3444', '#d9a566'];
+const coats = ['#e5cead', '#808994', '#814527', '#302b3a', '#a57746'];
 const strides = Array.from({ length: places }, (_, i) => horse(i / places));
 
 // The same machine drawn with a pen: a lamp, a ring of horses, a ring of
 // birds, and their shadows on the wall. It stands, it runs up until all is a
 // blur, and then the lamp flashes once for each place and they are alive. The
 // birds settle on the horses, on the wall and on the drum, and one flies off.
-export function zoetrope({ c, t, m, design, colors, oval, rect, spot, gradient }) {
+export function zoetrope({ c, cache, clock, meter, m, design, colors, oval, rect, spot, gradient }) {
+  const dt = clamp(clock - (cache.last ?? clock), 0, 0.2);
+  cache.last = clock;
+  const t = (cache.time = (cache.time ?? 0) + dt * meter.activity);
   const hand = design[8] + 0.4 * design[6] < 0 ? -1 : 1;
   const into = t % 34;
   const power = smooth(1, 4, into) * (1 - smooth(30.5, 33.5, into));
   const flash = smooth(5, 6.6, into) * (1 - smooth(29, 30.2, into));
-  const blur = smooth(0.1, 0.7, power) * (1 - flash);
+  const blur = smooth(0.1, 0.7, power * meter.activity) * (1 - flash);
   const pulse = floor(t * 15);
   const turned = power === 1 ? pulse : 1.2 * into;
   // While they are alive a coat belongs to a place in the room.

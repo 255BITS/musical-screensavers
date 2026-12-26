@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { Color, Vector4 } from 'three';
+import { fieldsGLSL } from '../neural.js';
 import { noiseGLSL } from '../shaders.js';
 import { color, noCull, shader, uniform } from '../world.js';
 import { instances, particleInputs } from './atmosphere.js';
@@ -30,7 +31,7 @@ ${particleInputs}
 uniform vec4 shell[${shellCount}],make[${shellCount}];
 uniform vec3 inks[${2 * shellCount}];
 uniform float letGo,aspect;
-uniform int cascadeRow;
+uniform int cascadeRow, confettiRow;
 varying vec2 st;
 varying vec3 hue;
 float seedOf(float x){return fract(sin(x*12.9898)*43758.5453);}
@@ -44,6 +45,7 @@ void main(){
   if(age<0.||age>life){gl_Position=vec4(2.,2.,2.,1.);return;}
   ivec2 cell=fieldCell(cascadeRow,(i*197+j)&2047);
   vec4 v=texelFetch(neuralA,cell,0),b=texelFetch(neuralB,cell,0);
+  vec4 flake=texelFetch(neuralB,fieldCell(confettiRow,(i*31+j*7)&2047),0);
   float id=float(j),d1=seedOf(id+float(i)*7.1),d2=seedOf(id*1.7+3.3);
   // Even directions first; the net then pulls them into tufts.
   const float outer=${Math.floor(each * 0.74)}.;
@@ -62,6 +64,11 @@ void main(){
   }else{ // an hour of the great clock
     if(inner)reach*=.4;drag=3.4;g=.05;tail=.30;width*=1.25;
   }
+  // Each ember has its own drag, fall rate, trail length and radiance.
+  drag*=1.+.18*flake.x;
+  g*=1.+.29*flake.y;
+  tail*=1.+.31*flake.z;
+  width*=1.+.19*flake.w;
   // Along the stroke, 0 at the head.
   width*=mix(1.,.55,age/life);
   float s=position.y,delay=s*tail*(.75+.5*d1)*min(1.,.25+age);
@@ -104,7 +111,7 @@ void main(){
     fade=smoothstep(0.,.05,age)*mix(1.,.75+1.2*twinkle+.8*crest(.5+.05*at.x),calm);
     if(held>0.){float h=max(0.,held-.5*d2);hue=mix(hue,vec3(1.,.58,.17),smoothstep(0.,.5,h));fade*=mix(1.,.12,smoothstep(0.,.7,h))*(1.-smoothstep(1.3,2.9,h));}
   }
-  hue*=fade*kind.w*(1.-s)*(1.35+.35*b.w)*shimmer(.4*sound.z);
+  hue*=fade*kind.w*(1.-s)*(1.35+.35*b.w)*shimmer(.4*sound.z+.36*crest(.5+.4*dir.x));
 }
 `;
 const shellFragment = /* glsl */ `
@@ -135,9 +142,6 @@ export function shells(w) {
   const light = Array.from({ length: lamps }, () => new Vector4()),
     tint = Array.from({ length: lamps }, () => new Color());
   const letGo = uniform(0);
-  // Up to three burning engines are lights as well.
-  const torches = Array.from({ length: 3 }, () => new Vector4()),
-    ember = color(0xff8a34);
   w.uniforms.burstAt = uniform(light);
   w.uniforms.burstTint = uniform(tint);
   const strip = new T.BufferGeometry();
@@ -175,12 +179,6 @@ export function shells(w) {
       light[k].copy(at[i]).setW(v);
       tint[k].copy(inks[2 * i]).lerp(inks[2 * i + 1], 0.3);
     }
-    for (const at of torches) {
-      const j = light.reduce((low, l, i) => (l.w < light[low].w ? i : low), 0);
-      if (at.w <= light[j].w) continue;
-      light[j].copy(at);
-      tint[j].copy(ember);
-    }
   }
   w.updates.push((t) => glowing(t));
   return {
@@ -193,12 +191,14 @@ export function shells(w) {
       this.fire(t, place, { size: 0.72 * size, style: 1, ink: ink + 3, life: 3.1, power: 0.9, light: 0.1 });
       this.fire(t, place, { size: 0.34 * size, style: 0, ink: ink + 5, life: 2.4, power: 0.8, light: 0.1 });
     },
-    // The hours stay lit until they are told, so forget them before the next.
+    // Clear the shell trails and their light on the smoke and the quay.
     clear() {
-      for (let i = 0; i < 12; i++) at[i].w = -99;
+      for (let i = 0; i < shellCount; i++) {
+        at[i].w = -99;
+        glows[i].born = -99;
+      }
       letGo.value = 0;
     },
-    torches,
     // Slots 0 to 11 belong to the hours, the rest are used in turn.
     fire(t, place, { size = 3, style = 0, ink = 0, life = 2.6, power = 1, slot, light = 1 }) {
       const i = slot ?? (next = next >= shellCount - 1 ? 12 : next + 1);
@@ -226,7 +226,9 @@ export function night(w) {
     }`,
     /* glsl */ `
     ${noiseGLSL}
+    ${fieldsGLSL}
     ${burstsGLSL}
+    uniform int veilRow;
     uniform float clock;
     uniform vec2 drift;
     varying vec3 ray;
@@ -243,7 +245,9 @@ export function night(w) {
       c=mix(c,vec3(.0035,.006,.026),smoothstep(.12,.62,up));
       c+=vec3(.13,.052,.045)*exp(-up*17.);
       vec2 p=d.xy/(abs(d.z)+.3);
-      float smoke=fbm(p*2.6+vec2(clock*.021+.02*drift.x,-.012*clock));
+      vec2 wind=vec2(clock*.021+.02*drift.x,-.012*clock);
+      vec4 veil=fieldAt(neuralA,veilRow,8,p*9.+wind*1.5);
+      float smoke=fbm(p*2.6+wind+.24*veil.xy)+.09*veil.w;
       smoke=smoothstep(.30,.78,smoke+.13*noise(p*8.+smoke)+.06*noise(p*17.));
       c+=vec3(.75,.85,1.)*(1.5*stars(p*52.,.955)+.6*stars(p*120.,.93))*smoothstep(.05,.3,up)*(1.-.6*smoke);
       c+=vec3(.011,.011,.027)*smoke;

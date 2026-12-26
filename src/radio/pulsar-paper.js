@@ -17,7 +17,7 @@ function hunt(clock, design) {
   const k = smooth(4, 17, s),
     ring = smooth(15, 20, s);
   return {
-    left: Math.max(1 - 1.02 * k, smooth(30, 36, s)),
+    left: Math.max(1 - 0.75 * k, smooth(30, 36, s)),
     ring,
     scaled: smooth(0.8, 3, s) * smooth(17, 12, s),
     // How much of it has come out of the dark, and gone again.
@@ -203,15 +203,15 @@ function beast({ c, stroke: touch, m, spot }, { show, ring, at, fire, ink }, fro
   spot(x, y, 170 * fire, ink[1] + '55');
 }
 export function pulsar(pad) {
-  const { stroke: touch, c, t, m, v, oval, spot, strip, cache, a, b, d, colors, clock, design } = pad;
-  const act = hunt(clock, design);
+  const { stroke: touch, c, musicalTime: t, m, v, oval, spot, strip, cache, a, b, d, colors, design } = pad;
+  const act = hunt(t, design);
   // The three images of the disk carry the same three spectra. Fit
   // one to each orbit after the music has moved it. The margin beyond
   // either end keeps the round line caps clear of the repeat seam.
   const gas = (cache.gas ??= colors.map((color) => strip(960, colors[1], color, ivory, colors[2])));
   c.imageSmoothingEnabled = false;
-  c.rotate(0.38 * v[5]);
-  c.scale(act.side, 1);
+  c.rotate(0.28 * v[5]);
+  c.scale(0.92 * act.side, 0.92);
   spot(0, 0, 526, colors[0] + '42');
   const tilt = 0.193 + 0.062 * v[4] + 0.039 * sin(t * 0.19);
   // Far face, inverted underside, then the direct view of approaching
@@ -237,7 +237,7 @@ export function pulsar(pad) {
         i * 2.41 +
         d[i][1];
       const f = (0.5 + 0.5 * cos(z)) * PI * 0.76 + start;
-      const strength = (j === 1 ? 0.38 : 1) * (0.92 - 0.0058 * i);
+      const strength = (j === 1 ? 0.38 : 1) * (0.92 - 0.0058 * i) * (0.36 + 0.64 * act.left);
       const glint = gas[j === 2 ? 0 : i % 3](width);
       c.globalAlpha = strength * 0.19;
       oval(0, 0, width, h, glint, 2.1, start, start + PI);

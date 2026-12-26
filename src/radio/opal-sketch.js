@@ -6,7 +6,7 @@ const { sin, cos, floor, exp, log, PI } = Math;
 const places = [
   { at: [0.4, 2.7], heart: [0.2, 1.9], seat: [5.4, 5.1], size: 1.35 },
   { at: [0.3, 2.6], heart: [0, 2.1], seat: [4.7, 4.9], size: 1.7, from: [3.35, 2.55] },
-  { at: [0.9, 1.7], heart: [0.1, 1.1], seat: [5.1, 2.95], size: 1.9, from: [3.25, 1.45] },
+  { at: [0.9, 1.7], heart: [0.1, 1.1], seat: [5.38, 2.02], size: 1.9, from: [3.25, 1.45] },
 ];
 const reach = 6.3,
   unit = 92,
@@ -18,7 +18,7 @@ function sea({ c, t, punch, fill, line, disc, sky }) {
   sky('#0a1633', '#17435c', '#6b6a72');
   for (let i = 0; i < 40; i++)
     disc(((i * 7.31) % 22) - 11, 2 + ((i * 3.77) % 7), 0.02 + 0.02 * ((i * 0.37) % 1), '#dcecff');
-  const roll = 0.03 * sin(0.9 * t) + 0.02 * punch[0];
+  const roll = 0.023 * sin(0.9 * t) + 0.012 * punch[0];
   c.save();
   c.translate(0, 0.08 * sin(0.95 * t));
   c.rotate(roll);
@@ -229,9 +229,15 @@ function isle({ c, t, punch, cache, fill, line, disc, sky }) {
       r * (1 + 0.12 * punch[k]),
       ['#e4679b', '#ff9cc0', '#ffbfd6', '#ffdce8'][k]
     );
-  line([-2.85, 0, -2.85, 0.75, -1.95, 0.75, -1.95, 0], '#fff0dc');
-  line([-3.05, 0.7, -2.4, 1.7, -1.75, 0.7], '#d9573f');
-  line([-2.55, 0, -2.55, 0.5, -2.25, 0.5, -2.25, 0], '#3f7d8c');
+  // Timber cottage, with a projecting eave and a little sun in the glass.
+  line([-3.18, 0, -3.18, 0.7, -1.72, 0.7, -1.72, 0], '#97634a');
+  line([-3.32, 0.64, -2.96, 1.06, -1.98, 1.06, -1.56, 0.64], '#453750');
+  line([-3.32, 0.68, -2.96, 1.1, -1.98, 1.1, -1.56, 0.68], '#ffe8c6', 0.064);
+  line([-2.57, 0, -2.57, 0.49, -2.3, 0.49, -2.3, 0], '#422b33');
+  for (const x of [-2.9, -2.01]) {
+    line([x - 0.13, 0.23, x - 0.13, 0.48, x + 0.13, 0.48, x + 0.13, 0.23], '#ffdf80');
+    line([x, 0.23, x, 0.48], '#5f3c31', 0.025);
+  }
   line([2.35, 0.4, 2.35, 0.02], '#ffc9a4', 0.08);
   line([2.5, 0.4, 2.5, 0.02], '#ffc9a4', 0.08);
   line([2.1, 0.32, 2.36, 1.05, 2.48, 1.05, 2.76, 0.32], '#f2b32c');
@@ -247,10 +253,10 @@ function isle({ c, t, punch, cache, fill, line, disc, sky }) {
 }
 const worlds = [sea, village, isle];
 
-export function opal({ c, clock, t, w, h, design, punch, lightBands, cache }) {
+export function opal({ c, musicalTime: t, w, h, design, punch, lightBands, cache }) {
   const first = floor(3 * clamp(0.5 + 0.42 * design[8] + 0.3 * design[3], 0, 0.99));
-  const turn = floor(clock / long),
-    age = clock - turn * long,
+  const turn = floor(t / long),
+    age = t - turn * long,
     here = (first + turn) % 3,
     cargo = (here + 1) % 3;
   const { at, seat, size, from } = places[here];

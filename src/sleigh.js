@@ -223,17 +223,20 @@ void main(){
   vec4 slow=fieldAt(neuralA,veilRow,8,vec2(s*.6+.12*clock,4.));
   float column=clamp(.5+.36*ray.x+.3*ray.w,0.,1.);
   float reach=.5+.42*column+.16*slow.z;
-  float body=smoothstep(0.,.035,v)*exp(-v*v*3.4/(reach*reach));
-  float hem=exp(-pow((v-.05)*17.,2.));
+  // A broad, uneven lower edge keeps the moving curtain translucent.
+  float body=exp(-v*v*3.1/(reach*reach));
+  float band=(v-.105-.035*slow.x-.017*sheet.z)*10.;
+  float hem=exp(-band*band);
+  float fringe=smoothstep(0.,.12+.042*slow.y,v)*(1.-smoothstep(.55+.12*slow.w,1.,v));
   vec3 green=vec3(.05,.95,.5),teal=vec3(.03,.5,.78),violet=vec3(.42,.12,.86);
   vec3 c=mix(green,teal,smoothstep(.12,.5,v+.12*slow.x));
   c=mix(c,violet,smoothstep(.38,.85,v+.14*slow.y));
   c*=body*(.3+.9*column);
-  c+=vec3(.55,1.,.72)*hem*(.42+.6*column);
+  c+=vec3(.55,1.,.72)*hem*(.19+.46*column);
   // Gold where the runners have just been.
   c+=vec3(1.,.62,.2)*exp(-fade.y*1.7)*exp(-v*5.)*1.7;
   c*=.72+.4*crest(fract(s*.05));
-  gl_FragColor=vec4(c*fade.x*(1.-smoothstep(.86,1.,v)),1.);
+  gl_FragColor=vec4(c*fade.x*fringe,1.);
 }
 `;
 

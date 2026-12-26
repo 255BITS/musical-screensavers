@@ -1,6 +1,6 @@
 import { TAU, clamp, mix, random, smooth } from '../random.js';
 import { voyage, jet } from './encounters.js';
-import { Voyage, coil, middle, radiusAt } from './chamber-tale.js';
+import { Voyage, ballast, coil, middle, radiusAt } from './chamber-tale.js';
 import { rooms, last, lookout, paint } from './chamber-rooms.js';
 
 const { sin, cos, PI, abs, min, max } = Math;
@@ -27,6 +27,7 @@ export function nautilus({
   d,
   v,
   punch,
+  meter,
   cache,
   rect,
   oval,
@@ -45,7 +46,7 @@ export function nautilus({
   if (goal > cache.steps + 6) cache.steps = Math.floor(goal) - 6;
   while (cache.steps < goal) {
     const hit = punch[0] + punch[3];
-    tale.step(1 / 30, hit - cache.bed > 0.16, cache.steps > 0 && cache.steps % 3600 === 0);
+    tale.step(1 / 30, hit - cache.bed > 0.16, cache.steps > 0 && cache.steps % 3600 === 0, meter.activity);
     cache.bed += (hit - cache.bed) * 0.2;
     cache.steps++;
   }
@@ -58,6 +59,7 @@ export function nautilus({
   const k = h / 3.46;
   const path = voyage(design);
   const { glide, tilt, lift, breath } = jet(path, t, tideIn);
+  const { waterline, heave } = ballast(t);
   const facing = path.facing;
   const shape = (points, color) => {
     c.beginPath();
@@ -172,11 +174,11 @@ export function nautilus({
         oval(...p, r, r, '#ffb648');
         rect(p[0] - r, p[1] - 0.06 * r, 2 * r, 0.12 * r, '#5d3a14');
       }
-    for (let n = 0; n < 18; n++) if (n + 0.7 < house.open) cell(n, house, visit, size);
+    for (let n = 0; n < 18; n++) if (n + 0.7 < house.open) cell(n, house, visit, size, turn);
     c.restore();
   }
 
-  function cell(n, house, visit, size) {
+  function cell(n, house, visit, size, turn) {
     const maps_ = maps[n % 13];
     if (!maps_ || (visit === 1 && abs(n - room) > 9)) return;
     const mid = place(middle(n), 0),
@@ -192,16 +194,24 @@ export function nautilus({
     c.save();
     c.clip();
     c.translate(...mid);
+    c.save();
     c.rotate(middle(n) + coil.mouth + PI / 2);
     c.scale(R * 0.00158, -R * 0.00114);
     c.drawImage(maps_[0], -500, -500, 1000, 1000);
     const it = all[order[n % 13][1]];
     if (it === last) window_(house, size * R);
-    if (it !== last || out < 0.3) {
+    if (it !== last) {
       const [x, y, sway, hop] = it.sway;
-      c.translate(x - 500, y - 500 - hop * abs(sin(2 * t + n)));
-      c.rotate(sway * sin(1.35 * t + n));
+      c.translate(x - 500, y - 500 - hop * sin(0.87 * t + 1.5 * n));
+      c.rotate(sway * sin(0.58 * t + n));
       c.drawImage(maps_[1], -x, -y, 1000, 1000);
+    }
+    c.restore();
+    if (it !== last) {
+      // Undo the shell's roll before filling the clipped pool.
+      c.rotate(-turn * facing);
+      rect(-R, -R, 2 * R, R * (1 + waterline), '#006da23d');
+      rect(-R, R * waterline, 2 * R, 0.005 * R, '#80f7ffb4');
     }
     c.restore();
     shape(edge, '#0000');
@@ -303,7 +313,7 @@ export function nautilus({
   const afloat = {
     at: [
       facing * (-0.62 + 0.4 * sin(0.26 * t) + 0.24 * v[8] + glide),
-      0.3 + 0.16 * sin(0.47 * t) + lift - 0.5 * boat,
+      0.3 + heave + lift - 0.5 * boat,
     ],
     turn: facing * (0.05 + 0.118 * sin(0.26 * t) + 0.07 * v[9] + tilt),
     size: 1,

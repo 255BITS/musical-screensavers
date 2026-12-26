@@ -1,12 +1,10 @@
-// A strip of film in ink, every picture from another film, with a hare a little further on
-// in its bound. One of them leaves its picture, and takes the moon of the silent film along.
-import { clamp, mix, smooth, TAU, wrap } from '../random.js';
+// One continuous strip. Neighbouring frames echo the stride of the hare.
+import { mix, TAU, wrap } from '../random.js';
 import { concourse } from './encounters.js';
-import { gallop } from './redshift-hare.js';
+import { bound, gallop } from './redshift-hare.js';
 
-const { cos, floor, min, PI, sin } = Math;
-const apart = 640,
-  cycle = 26;
+const { cos, floor, sin } = Math;
+const apart = 640;
 // Sky, light and ground of the films. The first is the silent one, with the moon.
 const films = [
   ['#1c1c20', '#e8e4d8', '#77746e'],
@@ -20,43 +18,6 @@ const orders = [
   [0, 2, 4, 1, 3],
   [0, 3, 1, 4, 2],
 ];
-// It is not pleased. specs: how far down its paper glasses are.
-function moon(c, x, y, r, specs) {
-  c.save();
-  c.translate(x, y);
-  c.scale(r, r);
-  c.fillStyle = '#e8e4d8';
-  c.beginPath();
-  c.arc(0, 0, 1, 0, TAU);
-  c.fill();
-  c.strokeStyle = c.fillStyle = '#2a2826';
-  c.lineWidth = 0.07;
-  c.lineCap = 'round';
-  for (const s of [-1, 1]) {
-    c.beginPath();
-    c.arc(0.34 * s - 0.05, -0.16, 0.08, 0, TAU);
-    c.fill();
-    c.beginPath();
-    c.moveTo(0.54 * s, -0.46);
-    c.lineTo(0.16 * s, -0.34);
-    c.stroke();
-  }
-  c.beginPath();
-  c.arc(0, 0.12, 0.42, 0.18 * PI, 0.82 * PI);
-  c.stroke();
-  if (specs > 0) {
-    c.globalAlpha *= specs;
-    c.translate(0, -0.18 - 1.2 * (1 - specs));
-    c.fillStyle = '#fff8ea';
-    c.fillRect(-0.88, -0.3, 1.76, 0.6);
-    c.fillStyle = '#e8402f';
-    c.fillRect(-0.74, -0.2, 0.62, 0.4);
-    c.fillStyle = '#2f9fe8';
-    c.fillRect(0.12, -0.2, 0.62, 0.4);
-  }
-  c.restore();
-}
-
 // Limbs as strokes that get thinner. One unit is the radius of its head.
 function hare(c, phase, size, [coat, pale, dark], fast) {
   const { spine, legs, skull } = gallop(phase);
@@ -118,29 +79,23 @@ function hare(c, phase, size, [coat, pale, dark], fast) {
   ear(0);
   c.fillStyle = '#120a0a';
   c.beginPath();
-  c.arc(z + 0.5, y + 0.2, 0.26, 0, TAU);
+  c.arc(z + 0.5, y + 0.2, 0.19, 0, TAU);
   c.arc(z + 1.6, y - 0.32, 0.13, 0, TAU);
   c.fill();
   c.fillStyle = '#ffffff';
   c.beginPath();
-  c.arc(z + 0.57, y + 0.3, 0.09, 0, TAU);
+  c.arc(z + 0.57, y + 0.3, 0.063, 0, TAU);
   c.fill();
   c.restore();
 }
 
-export function redshift({ stroke: touch, c, w, h, t, m, d, rect, spot, colors, design, punch }) {
+export function redshift({ stroke: touch, c, w, musicalTime: t, m, d, rect, spot, colors, design }) {
   const { hall, side, tilt } = concourse(design),
-    s = t % cycle,
-    round = floor(t / cycle);
-  const order = orders[(hall + round) % 3],
-    filmOf = (n) => order[wrap(n, 6) % 5];
-  // The strip goes by as pictures, stands still, and the hares on it start to run.
-  const slide = (1 - smooth(0, 4, s)) * -2.4 * apart,
-    alive = smooth(3.5, 5, s) * smooth(25, 23.5, s),
-    out = smooth(7, 8.3, s) * smooth(22.5, 21, s);
-  // Six pictures further on the next one waits for him, empty too.
-  const k = clamp((s - 8) / 14),
-    move = slide - 6 * apart * k * k * (3 - 2 * k);
+    order = orders[hall],
+    filmOf = (n) => order[wrap(n, 5)],
+    move = -0.215 * apart * t,
+    strides = 0.86 * t,
+    scale = 35;
   c.save();
   c.rotate(0.05 * side + 0.06 * tilt);
   const high = 210,
@@ -159,25 +114,11 @@ export function redshift({ stroke: touch, c, w, h, t, m, d, rect, spot, colors, 
     c.roundRect(-half, -high, 2 * half, 2 * high, 26);
     c.clip();
     rect(-half, -high, 2 * half, 2 * high, sky);
-    spot(150, -70, 330, light + '66');
-    if (kind === 0) {
-      // Where it hung there is only its outline.
-      if (n < 0 || out < 0.05) moon(c, 150, -70, 92, 0);
-      else {
-        c.strokeStyle = light + '88';
-        c.lineWidth = 3;
-        c.setLineDash([12, 12]);
-        c.beginPath();
-        c.arc(150, -70, 92, 0, TAU);
-        c.stroke();
-        c.setLineDash([]);
-      }
-    } else {
-      c.fillStyle = light;
-      c.beginPath();
-      c.arc(150, -70, 88 + 14 * m[f % 12], 0, TAU);
-      c.fill();
-    }
+    spot(-158, -103, 258, light + '76');
+    c.fillStyle = light;
+    c.beginPath();
+    c.arc(-158, -103, 65 + 6 * m[f % 12], 0, TAU);
+    c.fill();
     for (let i = 0; i < 40; i++)
       rect(half * d[(i * 7 + f) & 511][0], -high * Math.abs(d[(i * 7 + f) & 511][1]), 3, 3, '#ffffffaa');
     c.fillStyle = land;
@@ -185,22 +126,15 @@ export function redshift({ stroke: touch, c, w, h, t, m, d, rect, spot, colors, 
     c.moveTo(-half, high);
     for (let i = 0; i <= 24; i++) {
       const u = i / 24,
-        far = u * 6 + n * 2.1 + 1.4 * alive * t;
-      c.lineTo(-half + 2 * half * u, 118 + 14 * sin(far) + 9 * sin(2.3 * far) + 10 * touch.part(0, u, 0.3));
+        far = (u + (strides * bound * scale) / (2 * half)) * 6 + n * 2.1;
+      c.lineTo(-half + 2 * half * u, 138 + 7 * sin(far) + 4.5 * sin(2.3 * far) + 10 * touch.part(0, u, 0.3));
     }
     c.lineTo(half, high);
     c.fill();
-    // Picture 0 is the one that he leaves.
-    if (n !== 0 && n !== 6) {
-      c.translate(-10, 158);
-      hare(
-        c,
-        wrap(0.1 + n / 12 + floor(12 * 1.5 * t * alive) / 12, 1),
-        34,
-        ['#a85a24', '#f0ddbc', '#6f3614'],
-        alive,
-      );
-    }
+    c.translate(-10, 158);
+    hare(c, wrap(n / 6 + strides, 1), scale, ['#c7763c', '#ffeac4', '#763a24'], 0.64);
+    c.globalAlpha *= 0.37 * Math.min(1, Math.abs(x / apart));
+    rect(-half + 10, -high - 158, 2 * half, 2 * high, '#070714');
     c.restore();
     for (let i = 0; i < 6; i++)
       for (const y of [-1, 1]) {
@@ -213,64 +147,4 @@ export function redshift({ stroke: touch, c, w, h, t, m, d, rect, spot, colors, 
     c.restore();
   }
   c.restore();
-  // The hare that got out: larger, and nothing in front of him.
-  const hop = Math.abs(sin(2.2 * t)) * 40 * out,
-    x = mix(slide, 40, out),
-    arc = 190 * sin(PI * clamp(min(out, 1)));
-  c.save();
-  c.translate(x, mix(158, 330, out) - hop - arc);
-  c.fillStyle = '#00000055';
-  c.beginPath();
-  c.ellipse(20, 14 + hop + arc, 200 * mix(0.7, 1, out), 16, 0, 0, TAU);
-  c.fill();
-  hare(
-    c,
-    wrap(0.1 + floor(12 * 1.5 * t * alive) / 12, 1),
-    mix(34, 60, out) * (1 + 0.02 * punch[0]),
-    ['#c8702c', '#ffeccb', '#87441a'],
-    alive,
-  );
-  c.restore();
-  // The moon, still without color, on its thread behind him.
-  const full = smooth(15, 17.5, s) * smooth(25.6, 24, s);
-  if (out >= 0.05) {
-    const mx = mix(150 + move, x - 330, out) + 14 * sin(1.7 * t),
-      my = mix(-70, -130, out) - 0.5 * hop;
-    c.strokeStyle = '#e8e4d8';
-    c.lineWidth = 3;
-    c.globalAlpha = out;
-    c.beginPath();
-    c.moveTo(mx, my + 84);
-    c.quadraticCurveTo(mix(mx, x, 0.4), 130, x + 150 * out, mix(100, 60, out) - hop - arc);
-    c.stroke();
-    c.globalAlpha = 1;
-    moon(c, mx, my, 88, full);
-  }
-  // It was a matinee: long ears in front of us, that prick up at the notes.
-  const light = films[filmOf(6)][1];
-  if (full > 0)
-    for (let i = 0; i < 9; i++) {
-      const own = Math.abs(d[(i * 5 + round) & 511][0]);
-      c.save();
-      c.translate(((i - 4) / 9) * w * 2.2 + 30 * own, h + 300 - full * (330 + 24 * m[i % 12]));
-      c.scale(1.6, 1.6);
-      c.fillStyle = ['#2a1712', '#35231c', '#241a20'][i % 3];
-      c.strokeStyle = light + 'aa';
-      c.lineWidth = 3;
-      for (const e of [-1, 1]) {
-        c.save();
-        c.rotate(e * (0.16 + 0.12 * own));
-        c.beginPath();
-        c.ellipse(0, -118, 24, 92, 0, 0, TAU);
-        c.fill();
-        c.stroke();
-        c.restore();
-      }
-      c.beginPath();
-      c.arc(0, 20, 66, PI, TAU);
-      c.fill();
-      c.stroke();
-      c.fillRect(-66, 20, 132, 200);
-      c.restore();
-    }
 }

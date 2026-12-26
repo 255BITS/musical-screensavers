@@ -1,16 +1,9 @@
 import { clamp, mix, smooth, TAU } from '../random.js';
+import { newYearShow } from './calendar.js';
 import { fade, mirror, sheet } from './paper-tools.js';
 
 const { sin, cos, floor, sqrt } = Math;
-// One round lasts as long as the greeting takes to come back.
-const cycle = 27.6,
-  zero = 9,
-  each = 0.72,
-  climb = 1.7;
-const last = zero + 9 * each + 0.9, // the clock tower leaves
-  bang = last + 2,
-  year = bang + 0.7,
-  home = bang + 4.6;
+const each = 1.35, bang = 10.6, home = bang + 7.5;
 const level = 180,
   size = 40; // of one meter of the town
 const glyphs = [
@@ -37,13 +30,12 @@ const town = [
   [10.6, 2.3, 5, 'steps', '#ff9acb'],
   [13.3, 2.3, 5.7, 'steep', '#6cadff'],
 ];
-const order = [3, 1, 4, 0, 5, 2, 6, 8, 7];
-const leaves = town.map((_, k) => zero + each * order.indexOf(k));
+const bursts = [-480, -44, -308, 123, 489, -172, 355];
 const stand = -7.95;
 const lit = (n, x, y) => x >= 0 && x < 5 && y >= 0 && y < 7 && glyphs[n][y * 5 + x] === '1';
 
-// The windows count, the houses take off and break into their windows, and
-// the windows write the year before they come home.
+// The windows count the final minute. At the turn of the year the shells
+// and the great dial light the sky and water above a stationary quay.
 export function midnight({ entry, fields, rng, stroke }) {
   const panes = [];
   const houses = town.map(([x, wide, high, roof, ink], k) => {
@@ -99,29 +91,13 @@ export function midnight({ entry, fields, rng, stroke }) {
         shape('#ffe2b0', -2.5, top - rest, 2.5, top - rest, 0, top - rest - 48);
       }
     });
-    return { x: x * size, w, h, ink, body };
+    return { x: x * size, w, ink, body };
   });
-  // Every window that the year needs, where the four numerals want it.
-  const places = [];
-  for (const [n, digit] of [...String(entry.year)].entries())
-    for (let y = 0; y < 14; y++)
-      for (let x = 0; x < 10; x++)
-        if (lit(+digit, x >> 1, y >> 1)) places.push([(n - 1.5) * 206 + (x - 4.5) * 17, 262 - y * 18]);
-  places.sort((a, b) => a[0] - b[0]);
-  const write = panes.map((p, i) => [p.x + 160 * (p.dice - 0.5), i]).sort((a, b) => a[0] - b[0]);
-  places.forEach((at, j) => (panes[write[floor(((j + 0.5) * write.length) / places.length)][1]].slot = at));
 
   // The clock tower: pale stone, narrow lights, a dial of milk glass.
-  function tower(c, x, y, tilt, turns, fire, built) {
+  function tower(c, turns) {
     c.save();
-    c.translate(x, y);
-    c.rotate(tilt);
-    flame(c, 60, fire);
-    if (built < 1) {
-      c.beginPath();
-      c.rect(-90, -520 * built, 180, 530 * built + 10);
-      c.clip();
-    }
+    c.translate(stand * size, -9);
     const block = (ink, w, from, to) => {
       c.fillStyle = ink;
       c.fillRect(-w / 2, -to, w, to - from);
@@ -183,20 +159,6 @@ export function midnight({ entry, fields, rng, stroke }) {
     }
     c.lineCap = 'butt';
   }
-  function flame(c, w, power) {
-    if (power <= 0) return;
-    const long = 170 * power;
-    const g = c.createLinearGradient(0, 0, 0, long);
-    g.addColorStop(0, '#fff3cf');
-    g.addColorStop(0.35, '#ffb03a');
-    g.addColorStop(1, '#ff4a1000');
-    c.fillStyle = g;
-    c.beginPath();
-    c.moveTo(-0.42 * w, 0);
-    c.lineTo(5 * sin(power * 90), long);
-    c.lineTo(0.42 * w, 0);
-    c.fill();
-  }
   function star(c, x, y, r, age, life, ink) {
     const q = age / life;
     if (q <= 0 || q >= 1) return;
@@ -217,57 +179,39 @@ export function midnight({ entry, fields, rng, stroke }) {
     c.globalAlpha = 1;
   }
 
-  return (c, { t, seconds, turns, width, height, dx }) => {
-    // On the day itself the greeting opens on the show, not on the count.
-    const now = t + (entry.phase === 'day' ? zero : 0),
-      q = now % cycle,
-      round = floor(now / cycle);
-    const final = seconds !== null;
-    const counting = final || q < zero;
-    const word = final ? String(seconds) : counting ? String(9 - floor(q)) : '';
-    const away = (k) => (final ? -1 : q - leaves[k]);
-    const back = final ? -1 : q - home;
-    // The whole island fits into a narrow picture as well,
-    // and stands aside for the greeting.
-    const k0 = Math.min(1, width / 1230) * (1 - 0.23 * Math.min(1, -dx / 300));
+  const celebrate = newYearShow(entry.year);
+  return (c, { t, date, seconds, turns, width, height, dx }) => {
+    const age = entry.phase === 'day' ? celebrate(date, t) : null;
+    const q = age !== null && age < home + 3.2 ? age : -1;
+    const word = seconds !== null ? String(seconds) : q >= 5.4 && q < home ? String(entry.year) : '';
+    const back = q - home;
+    const wide = smooth(0, 5.8, q) * (1 - smooth(0, 3.2, back));
+    const k0 = Math.min(1, width / 1230, height / 1000) * (1 - 0.23 * Math.min(1, -dx / 300)) * (1 - 0.24 * wide);
     c.save();
     c.translate(0.93 * dx, level);
     c.scale(k0, k0);
     c.fillStyle = '#17142c';
     c.fillRect(-640, -9, 1280, 9);
-    const reach = (k) => -330 - 40 * fields[2][k + 9 * (round % 30)][2] - (k % 2 ? 40 : 0);
-    const course = (k) => houses[k].x * (houses[k].x > 0 ? 0.8 : 0.95);
+    if (q >= 0) {
+      c.globalCompositeOperation = 'lighter';
+      for (const [k, x] of bursts.entries()) {
+        const v = fields[2][k];
+        const y = -480 - 38 * v[2] - 42 * (k % 2);
+        star(c, x + 28 * v[0], y, 130 + 27 * v[3], q - 0.25 - k * each, 2.8, houses[k].ink);
+      }
+      star(c, 0, -601, 166, q - bang, 2.6, '#ffd98a');
+      c.globalCompositeOperation = 'source-over';
+    }
     for (const [k, o] of houses.entries()) {
-      const z = away(k),
-        s = clamp((z - 0.45) / climb),
-        gone = z > 0.45 + climb;
-      const built = gone ? clamp((back - 1.5) / 1.6) : 1;
-      if (built <= 0) continue;
-      const up = gone ? 0 : s ** 2.2,
-        side = gone ? 0 : smooth(0.2, 1.1, s) / 0.95;
       c.save();
-      c.translate(mix(o.x, course(k), side), -9 + up * (reach(k) + 0.5 * o.h));
-      c.rotate((o.x - course(k)) * -0.0006 * sin(Math.PI * Math.min(1, 1.1 * side)));
-      if (!gone && z > 0) flame(c, 0.7 * o.w, clamp(2 * z) * (0.45 + 0.55 * s) * (1 + 0.08 * sin(40 * t)));
-      const tall = o.body.height * built;
-      c.drawImage(
-        o.body,
-        0,
-        o.body.height - tall,
-        o.body.width,
-        tall,
-        -o.w / 2 - 12,
-        -tall,
-        o.body.width,
-        tall,
-      );
+      c.translate(o.x, -9);
+      c.drawImage(o.body, -o.w / 2 - 12, -o.body.height);
       for (const p of panes) {
-        if (p.k !== k || p.y > built * o.h) continue;
+        if (p.k !== k) continue;
         let bright =
           p.dice < 0.5 ? 0.35 + 0.5 * p.low + 0.25 * stroke.part(p.i % 3, 0.2, p.j / p.rows) : 0.07;
-        if (!gone && z > 0) bright = mix(bright, 0.95, clamp(3 * z));
         if (word) {
-          // One numeral stands on one house, two on two.
+          // Each numeral occupies one facade.
           const n = word.length === 1 ? (k === 3 ? 0 : -1) : k - 2;
           const digit =
             n >= 0 &&
@@ -287,71 +231,14 @@ export function midnight({ entry, fields, rng, stroke }) {
       c.restore();
     }
 
-    const z = final ? -1 : q - last,
-      s = clamp(z / (bang - last));
-    const cx = 0,
-      cy = -430,
-      r = 118;
-    const built = q > home ? smooth(0.6, 3.2, back) : 1;
-    const togo = final ? 0 : Math.max(0, zero - q);
-    const face =
-      counting && !final ? [(-TAU * togo) / 720, (-TAU * togo) / 60] : !final && q < home ? [0, 0] : turns;
-    if (s < 1 || back > 0.6) {
-      const e = s < 1 ? s : 0;
-      tower(
-        c,
-        mix(stand * size, cx, smooth(0.15, 1.05, e) / 0.98),
-        -9 + e ** 2.2 * (cy + 330),
-        0.22 * sin(Math.PI * smooth(0.1, 1, e)),
-        face,
-        e > 0 ? 0.6 + 0.4 * e + 0.05 * sin(40 * t) : 0,
-        s < 1 ? 1 : built,
-      );
-    }
-
+    tower(c, turns);
     c.globalCompositeOperation = 'lighter';
-    if (!counting) {
-      for (const p of panes) {
-        const o = houses[p.k],
-          age = away(p.k) - 0.45 - climb;
-        if (age <= 0 || (back - 1.5) / 1.6 > p.y / o.h) continue;
-        const x0 = course(p.k),
-          y0 = reach(p.k);
-        // Columns become meridians and storeys the rings of a globe.
-        const v = 2 * ((p.j + 0.5) / p.rows) - 1,
-          a = ((p.i + 0.5) / p.cols - 0.5) * Math.PI;
-        const e = 1 - Math.exp(-3.4 * age),
-          far = 95 + 0.22 * o.h;
-        let x = mix(x0 + p.x - o.x, x0 + far * sqrt(1 - v * v) * sin(a) * 1.05, e),
-          y = mix(y0 + 0.5 * o.h - p.y, y0 - far * v, e);
-        const sink = smooth(0.7 + p.low, 3.6 + 1.5 * p.dice, age);
-        x =
-          mix(x, mix(x, 1300 * (p.dice - 0.5), 0.5), sink) +
-          9 * sin(1.7 * t + 9 * p.dice) * sin(Math.PI * sink);
-        y = mix(y, 4 + 3 * sin(2 * t + 30 * p.dice), sink);
-        let bright = mix(1, p.low < 0.3 ? 0.8 : 0, smooth(0.2, 0.8, sink));
-        const call = p.slot ? smooth(0, 1.5, q - year - 0.6 * p.dice) : 0;
-        if (call) {
-          x = mix(x, p.slot[0], call);
-          y = mix(y, -p.slot[1], call);
-          bright = mix(bright, 1, call);
-        }
-        const come = back > 0 ? smooth(0, 1.2, back - 0.1 - (1.6 * p.y) / o.h) : 0;
-        x = mix(x, p.x, come) + 40 * sin(Math.PI * come) * sin(20 * p.low);
-        y = mix(y, -9 - p.y, come);
-        bright = mix(bright, p.dice < 0.5 ? 0.8 : 0.3, smooth(0, 0.4, back));
-        if (bright < 0.02) continue;
-        c.globalAlpha = bright;
-        c.fillStyle = call > 0.5 || sink > 0.4 || back > 0 ? '#ffcf7e' : o.ink;
-        c.fillRect(x - 5, y - 7, 10, 14);
-      }
-      for (const [k, o] of houses.entries())
-        star(c, course(k), reach(k), 80 + 0.2 * o.h, away(k) - 0.45 - climb, 1.5, o.ink);
-      star(c, cx, cy, 250, q - bang, 2.6, '#ffd98a');
+    if (q >= 0) {
+      const cx = 0, cy = -601, r = 111;
       // Twelve strokes make a clock, and at the end it falls as gold.
       const drop = Math.max(0, back);
       for (let k = 0; k < 12; k++) {
-        const age = q - bang - 0.4 - 0.16 * k;
+        const age = q - bang - 0.33 * k;
         if (age <= 0 || drop > 2.6) continue;
         const a = ((k + 1) * TAU) / 12,
           grow = 1 - Math.exp(-6 * age);
@@ -366,8 +253,8 @@ export function midnight({ entry, fields, rng, stroke }) {
           c.fillRect(cx + r * sin(a) + m * cos(b) - 2, y - 2, 4, 4 + 12 * Math.min(1, drop));
         }
       }
-      if (q > bang + 2.4 && drop < 1) {
-        const w = 1 - smooth(bang + 2.6, bang + 3.4, q);
+      if (q > bang + 3.8 && drop < 1) {
+        const w = 1 - smooth(bang + 3.8, bang + 4.8, q);
         c.globalAlpha = 1 - drop;
         hands(c, cx, cy, r * 0.62, [-0.8 * w, 2 * w]);
       }

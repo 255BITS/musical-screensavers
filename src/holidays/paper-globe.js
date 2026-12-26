@@ -1,10 +1,11 @@
 import { mix, smooth, TAU } from '../random.js';
 import { scissors, star } from './cutouts.js';
 import { deer } from './paper-sleigh.js';
+import { company } from './winding.js';
 
 const { sin, cos, abs, max } = Math;
-const riders = 8,
-  act = 44;
+const riders = 8;
+export const round = 44;
 
 // A house of the village has a window, and in it stands this very picture.
 const pane = { x: -196, y: 57, width: 92, height: 62 },
@@ -103,16 +104,16 @@ export function paperGlobe(c) {
     c.translate(r.x, r.y);
     c.scale(r.turn * r.size, r.size);
     c.rotate(-0.12 * r.u * cos(1.3 * t + r.i));
-    deer(pad, r.beat, r.i === 0);
+    deer(pad, r.beat, false);
     c.restore();
   };
   // Presents and candles, to either side of the globe.
   const table = () => {
     for (const [x, y, w, h, ink, band] of [
-      [-420, 300, 92, 62, '#2a78ad', '#f3bf57'],
-      [-352, 318, 74, 48, '#b3172b', '#f3bf57'],
-      [352, 300, 88, 66, '#b3172b', '#f3bf57'],
-      [424, 318, 72, 46, '#126055', '#f3bf57'],
+      [-420, 300, 92, 62, '#2a78ad', '#ceaa69'],
+      [-352, 318, 74, 48, '#683333', '#ceaa69'],
+      [352, 300, 88, 66, '#683333', '#ceaa69'],
+      [424, 318, 72, 46, '#284b43', '#ceaa69'],
     ]) {
       c.fillStyle = ink;
       c.fillRect(x - w / 2, y - h, w, h);
@@ -184,26 +185,26 @@ export function paperGlobe(c) {
     const rods = (front) => {
       for (let k = 0; k < riders; k++) {
         const [x, z] = rod(k);
-        if (z > 0 === front) line(x, -62 + 8 * z, x, 120 + 24 * z, '#f3bf57', 4);
+        if (z > 0 === front) line(x, -62 + 8 * z, x, 120 + 24 * z, '#ceaa69', 4);
       }
     };
     for (const r of herd) if (r.depth <= 0 && r.u > 0.5 && r.out < 0.5) ride(r, t);
-    oval(0, 138, 186, 42, '#8d1226');
-    oval(0, 126, 186, 42, '#f3bf57');
+    oval(0, 138, 186, 42, '#693129');
+    oval(0, 126, 186, 42, '#ceaa69');
     oval(0, 122, 181, 39, '#a4552f');
     rods(false);
     for (const r of herd) if (r.depth <= 0 && r.u <= 0.5) ride(r, t);
-    path('#126055', 'M-44-64H44V124Q0 138-44 124Z');
-    for (let k = -1; k <= 1; k++) path('#f3bf57', `M${k * 27 - 8}-50H${k * 27 + 8}V112H${k * 27 - 8}Z`);
+    path('#284b43', 'M-44-64H44V124Q0 138-44 124Z');
+    for (let k = -1; k <= 1; k++) path('#ceaa69', `M${k * 27 - 8}-50H${k * 27 + 8}V112H${k * 27 - 8}Z`);
     rods(true);
     for (const r of herd) if (r.depth > 0 && r.u <= 0.5) ride(r, t);
     for (let k = 0; k < 8; k++) {
       const a = -190 + 47.5 * k;
-      path(k % 2 ? '#f6e2b8' : '#b3172b', `M0-184L${a}-76H${a + 47.5}Z`);
-      path(k % 2 ? '#126055' : '#b3172b', `M${a}-78H${a + 47.5}V-54Q${a + 23.7}-32 ${a}-54Z`);
+      path(k % 2 ? '#f6e2b8' : '#683333', `M0-184L${a}-76H${a + 47.5}Z`);
+      path(k % 2 ? '#284b43' : '#683333', `M${a}-78H${a + 47.5}V-54Q${a + 23.7}-32 ${a}-54Z`);
       oval(a + 23.7, -60, 5, 5, '#ffe29a');
     }
-    path('#f3bf57', 'M-192-78H192', 5);
+    path('#ceaa69', 'M-192-78H192', 5);
     spot(0, -200, 52, '#ffc55aa0');
     star(pad, 0, -200, 22, '#ffe7a0', 0);
     for (const r of herd) if (r.depth > 0 && r.u > 0.5 && r.out < 0.5) ride(r, t);
@@ -214,16 +215,16 @@ export function paperGlobe(c) {
     c.arc(0, -25, 300, 0, TAU);
     c.fill();
     path('#ffffff70', 'M-232-122Q-196-206-118-246', 9);
-    path('#a3142a', 'M-222 206H222L258 318H-258Z');
-    path('#7c0d20', 'M-250 296H250L258 330H-258Z');
-    path('#f3bf57', 'M-224 206H224M-256 330H256M-247 292H247', 7);
-    for (let k = -3; k <= 3; k++) star(pad, k * 64, 250, 16, '#f3bf57', 0);
+    path('#6d3830', 'M-222 206H222L258 318H-258Z');
+    path('#4c2527', 'M-250 296H250L258 330H-258Z');
+    path('#ceaa69', 'M-224 206H224M-256 330H256M-247 292H247', 7);
+    for (let k = -3; k <= 3; k++) star(pad, k * 64, 250, 16, '#ceaa69', 0);
     for (const r of herd) if (r.out >= 0.5 && r.depth > 0) ride(r, t);
     // The key turns as long as the music does.
-    const bow = max(0.2, abs(cos(0.6 * t)));
-    line(240, 262, 292, 262, '#f3bf57', 10);
-    oval(310, 262 - 19 * bow, 17, 19 * bow, '#f3bf57');
-    oval(310, 262 + 19 * bow, 17, 19 * bow, '#f3bf57');
+    const bow = max(0.2, abs(cos(0.5 * wheel)));
+    line(240, 262, 292, 262, '#ceaa69', 10);
+    oval(310, 262 - 19 * bow, 17, 19 * bow, '#ceaa69');
+    oval(310, 262 + 19 * bow, 17, 19 * bow, '#ceaa69');
   };
   const room = () => {
     c.fillStyle = '#234437';
@@ -231,11 +232,10 @@ export function paperGlobe(c) {
     c.fillStyle = '#6e3318';
     c.fillRect(-2000, 204, 4000, 2000);
   };
-  const order = (herd) => herd.filter(Boolean).sort((a, b) => a.depth - b.depth);
+  const order = (herd) => herd.filter((r) => r && r.size > 0.001).sort((a, b) => a.depth - b.depth);
 
-  return (t, stroke, lift) => {
-    const now = t % act;
-    const wheel = 0.35 * t;
+  return (t, stroke, lift, now, wheel) => {
+    const guests = company(now, round);
     const u = smooth(leave, leave + 6.5, now);
     const outside = u > 0;
     const seated = gallop(t, 0, wheel, stroke, lift);
@@ -253,6 +253,9 @@ export function paperGlobe(c) {
     }
     c.globalAlpha = 1;
     const herd = outside ? seated.map((r, i) => arrive(r, away(i), now, t)) : roaming;
+    for (let i = 1; i < herd.length; i++) {
+      if (herd[i]) herd[i].size *= smooth(0.07 * (i - 1), 0.51 + 0.07 * (i - 1), guests);
+    }
     const window = () => {
       room();
       c.globalAlpha = 1;

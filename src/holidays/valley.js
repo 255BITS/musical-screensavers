@@ -3,7 +3,7 @@ import { Gaits } from '../radio/gaits.js';
 import { silk } from './glaze.js';
 import { paperSleigh } from './paper-sleigh.js';
 import { express } from './miniature.js';
-import { giantKitten, overhead, paperSteam } from './paper-steam.js';
+import { paperSteam } from './paper-steam.js';
 import { flurries, samples, scissors, sheet, star } from './cutouts.js';
 
 const { sin, cos } = Math;
@@ -313,8 +313,8 @@ export function valley(models, seed, name) {
         road = null;
       }
       train?.update(t, air);
-      steam?.step(t, air, dt, t - start > 8 && t - start < 17);
-      if (train && t - start > 12.5 && t - start < 14) steam.strike(t, 0.1, 0.05);
+      sleigh?.step(t, air);
+      steam?.step(t, air, dt, Math.abs(road?.funnel) < 750);
       if (road?.nose > 1500) steam.leave(t);
     },
     paint(d, air, take, weather, t, width, height) {
@@ -326,11 +326,6 @@ export function valley(models, seed, name) {
       c.scale(zoom, zoom);
       c.drawImage(sky, 0, 0, 2600, 724, -1300 + dx * 0.127, -550, 2600, 724);
       veil(d, air, weather);
-      // Once in a visit the kitten finds the valley under his tree.
-      const age = t - start;
-      const up = train ? smooth(8, 10.6, age) * smooth(18, 15.6, age) : 0;
-      const hit = smooth(12, 12.5, age) * smooth(13.9, 13.1, age);
-      if (up > 0) giantKitten(d, t, up, road.sign, air.stroke, hit);
       village(d, dx, air);
       steam?.draw(
         d,
@@ -338,8 +333,8 @@ export function valley(models, seed, name) {
         [road?.funnel, -143],
         // Clear of the middle of the sky, which is the greeting's.
         Math.min(125, 0.065 * width),
-        -238 - 40 * up,
-        118,
+        -238,
+        92,
         road?.sign,
         0.5 * width,
       );
@@ -351,7 +346,6 @@ export function valley(models, seed, name) {
       c.restore();
       lake(d, air, weather, width, height, sleigh && ((pad) => sleigh.team(pad, t, air, true)));
       snow(d, air, weather.wind, road?.pan);
-      overhead(d, up, width, height);
     },
     get consist() {
       return train?.consist;

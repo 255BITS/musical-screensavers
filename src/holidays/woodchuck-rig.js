@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Parts, RIGHT, PI, gold, velvet, lit, knit, vec } from '../craft.js';
+import { Parts, PI, velvet, lit, vec } from '../craft.js';
 import { color, uniform, noCull, shader, billboards } from '../world.js';
 import { clamp, mix, smooth } from '../random.js';
 import { BeatShape, wingbeats } from '../radio/fliers.js';
@@ -7,9 +7,9 @@ import { particleInputs } from './atmosphere.js';
 
 const { sin } = Math;
 const sides = [-1, 1],
-  fur = velvet(0xb76b37),
-  chest = velvet(0xf5bc76),
-  cinnamon = velvet(0x874028),
+  fur = velvet(0x955e42),
+  chest = velvet(0xd1ac87),
+  cinnamon = velvet(0x6e402c),
   coal = 0x21121e;
 
 // Guard hairs are rooted to each ellipsoid. Pelt controls growth direction,
@@ -85,14 +85,14 @@ export function animal(w, cue, scale) {
   b.ball(chest, 0, 0.584, 0.238, 0.493, 0.701, 0.323, null, 26);
   b.ball(cinnamon, 0, 0.177, -0.641, 0.316, 0.396, 0.567, [0.547], 23);
   b.bake(body);
-  coat(w, body, [0.493, 0.701, 0.323], 0xe0a25e, 6600, [0, 0.584, 0.238]);
-  coat(w, body, [0.659, 0.857, 0.523], 0xa85429, 10368, [0, 0.551, -0.068]);
+  coat(w, body, [0.493, 0.701, 0.323], 0xb48c65, 6600, [0, 0.584, 0.238]);
+  coat(w, body, [0.659, 0.857, 0.523], 0x844e32, 10368, [0, 0.551, -0.068]);
   b.ball(fur, 0, 0, 0, 0.724, 0.596, 0.55, null, 38);
   b.ball(fur, 0, -0.174, 0.036, 0.753, 0.411, 0.532, null, 30);
-  coat(w, head, [0.724, 0.596, 0.55], 0xb16331, 15104, [0, 0, 0]);
+  coat(w, head, [0.724, 0.596, 0.55], 0x925d41, 15104, [0, 0, 0]);
   for (const s of sides) {
     b.ball(chest, 0.338 * s, -0.194, 0.318, 0.332, 0.249, 0.213, [0, s * 0.279, 0.18 * s], 22);
-    b.ball(velvet(0xf7c881), 0.151 * s, -0.139, 0.527, 0.244, 0.171, 0.143, [0, 0.18 * s, -0.19 * s], 20);
+    b.ball(velvet(0xe1bf98), 0.151 * s, -0.139, 0.527, 0.244, 0.171, 0.143, [0, 0.18 * s, -0.19 * s], 20);
     b.curve(
       0x683028,
       [
@@ -112,7 +112,7 @@ export function animal(w, cue, scale) {
       const tip = [s * (0.771 + 0.095 * sin(4 * i)), y + 0.139 - 0.128 * i, 0.627];
       b.rod(0x543a37, [s * 0.283, y, 0.639], tip, 0.007, 5, 0.15);
     }
-    b.soft(0xffedc1, s * 0.059, -0.35, 0.615, 0.109, 0.143, 0.085, [0.048, 0.159 * s, 0.052 * s], 0.23);
+
   }
   b.bake(head);
   const mug = new Parts(w);
@@ -152,44 +152,9 @@ export function animal(w, cue, scale) {
     paws.push(paw);
     paw.position.set(0.473 * s, 0.944, 0.165);
   }
-  // A winter scarf on both dates, a formal forecasting outfit on the day.
-  const yarn = knit(0x0e6883),
-    trim = knit(0xffbc36);
-  for (let j = 0; j < 3; j++)
-    b.ring(
-      j === 1 ? trim : yarn,
-      0,
-      1.03 + 0.073 * j,
-      0,
-      0.486,
-      j === 1 ? 0.081 : 0.096,
-      [RIGHT, 0, -0.141],
-      54,
-    );
-  b.soft(yarn, -0.289, 0.799, 0.507, 0.268, 0.623, 0.146, [0.128, 0.168, -0.243], 0.29);
-  for (let i = 0; i < 2; i++)
-    b.soft(trim, -0.35 + 0.018 * i, 0.562 + 0.071 * i, 0.54, 0.276, 0.042, 0.132, [0.118, 0.141, -0.217]);
-  for (let j = 0; j < 6; j++) b.cyl(yarn, -0.495 + j * 0.047, 0.432, 0.521, 0.017, 0.123, [0, 0, -0.246], 6);
-  b.bake(body);
-  // The hat does not belong to the head. Something else may take it.
-  b.at(0, 0, 0, [0.051, 0.23, -0.144], () => {
-    b.cyl(velvet(0x221a35), 0, 0.083, 0, 0.592, 0.067, null, 44);
-    b.cyl(velvet(0x22243b), 0, 0.348, 0, 0.381, 0.527, null, 44, 1.13);
-    b.cyl(velvet(0x0b6886), 0, 0.209, 0, 0.402, 0.14, null, 44, 1.04);
-    b.ring(gold, 0, 0.282, 0, 0.413, 0.015, [RIGHT], 48);
-    b.soft(gold, 0, 0.217, 0.421, 0.156, 0.116, 0.023);
-    b.box(0x165069, 0, 0.217, 0.437, 0.111, 0.069, 0.01);
-  });
-  const hat = b.bake(root);
-  const crown = new T.Matrix4(),
-    seat = new T.Matrix4().makeTranslation(0.012, 0.485, 0),
-    size = vec();
-  // p is the pose of the animal, and lost says how far its hat has gone.
   return {
     root,
-    // The tip of its nose, in the world.
-    tip: (v) => nose.localToWorld(v.set(0.01, 0.1, 0.1)),
-    pose(t, p, lost) {
+    pose(t, p) {
       body.position.y = p.up + 0.02 * sin(2.9 * t);
       body.rotation.set(0, 0.45 * p.turn + p.about, -0.5 * p.lean);
       body.scale.set(1 - 0.5 * p.stretch, 1 + p.stretch, 1 - 0.5 * p.stretch);
@@ -197,30 +162,23 @@ export function animal(w, cue, scale) {
       head.rotation.set(
         p.pitch + 0.064 * w.stroke.at(0, 0.14),
         0.85 * p.turn,
-        p.roll - 0.046 * cue.listen + 0.5 * p.lean,
+        p.roll - 0.046 * cue.listen + 0.15 * cue.tip + 0.5 * p.lean,
         'YXZ',
       );
-      nose.position.set(0, -0.038 + 0.012 * sin(t * 11.9), 0.679);
+      nose.position.set(0, -0.038 + 0.005 * sin(t * 7.6), 0.679);
       lower.position.set(0, -0.189 - p.jaw, 0.534);
       for (const [i, s] of sides.entries()) {
         const flick = i ? cue.right : cue.left;
         ears[i].position.set(0.476 * s, 0.369 + 0.045 * flick, -0.042);
         ears[i].rotation.set(0.02, s * (0.419 - 0.21 * flick), s * (-0.642 + 0.32 * flick));
         eyes[i].position.set(s * 0.287 + 0.03 * p.look, 0.082, 0.494);
-        eyes[i].scale.set(1 + 0.16 * p.wide, p.lids * (1 + 0.2 * p.wide), 1);
-        eyes[i].rotation.set(-0.3 * p.lookUp, s * (0.269 - 0.55 * p.cross) + 0.3 * p.look, 0);
+        eyes[i].scale.set(0.71, 0.68 * p.lids, 0.86);
+        eyes[i].rotation.set(-0.3 * p.lookUp, s * 0.269 + 0.24 * p.look, 0);
         brows[i].position.set(s * (0.278 - 0.02 * p.worry), 0.276 + 0.085 * p.brow, 0.446 - 0.045 * p.brow);
         brows[i].rotation.z = -s * (0.125 + 0.1 * p.brow + 0.42 * p.worry);
         const arm = i ? p.right : p.left;
         paws[i].rotation.set(-0.724 * (1 - 0.6 * smooth(0.2, 1.2, arm)), -s * 0.121, s * (0.09 + arm), 'ZXY');
       }
-      root.updateMatrixWorld(true);
-      crown.copy(root.matrixWorld).invert().multiply(head.matrixWorld).multiply(seat);
-      crown.decompose(hat.position, hat.quaternion, size);
-      hat.rotateZ(cue.tip * 0.6 + lost.spin);
-      hat.position.x += lost.x;
-      hat.position.y = Math.max(hat.position.y + lost.y, lost.floor);
-      hat.position.z += lost.z;
     },
   };
 }

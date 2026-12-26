@@ -2,8 +2,8 @@ import * as T from 'three';
 import { Parts, RIGHT, PI, lit, metal, stone } from '../craft.js';
 import { TAU } from '../random.js';
 import { uniform } from '../world.js';
-import { engine, lamps, skinOf } from './midnight-city.js';
-import { stand, tall } from './midnight-plan.js';
+import { buttresses, skinOf } from './midnight-city.js';
+import { stand } from './midnight-plan.js';
 
 const limestone = stone(0xc2b3a2),
   carved = stone(0xe0d0b8),
@@ -14,14 +14,13 @@ const limestone = stone(0xc2b3a2),
 const sides = [-1, 1];
 export const dial = { y: 7.98, radius: 0.86 };
 
-// The clock tower of the harbor, slim as a candle. It always had fins; nobody
-// asked why.
+// The clock tower of the harbor, slim as a candle.
 export function tower(w, land) {
   const own = uniform(new T.Vector4(40, 0, 0, 0));
   const skin = skinOf(w, own);
-  const rocket = new T.Group();
-  rocket.position.set(...stand);
-  land.add(rocket);
+  const group = new T.Group();
+  group.position.set(...stand);
+  land.add(group);
   const b = new Parts(skin),
     cy = dial.y,
     r = dial.radius;
@@ -116,8 +115,8 @@ export function tower(w, land) {
       for (const y of sides) b.ball(goldLeaf, 0.79 * x, cy + 0.79 * y, z - 0.02, 0.06, 0.06, 0.02);
     b.ball(goldLeaf, 0, cy, z + 0.14, 0.055);
   }
-  engine(b, 1.98, 1.8, limestone);
-  const glows = lamps(b.bake(rocket));
+  buttresses(b, 1.98, 1.8, limestone);
+  b.bake(group);
   const hands = [0.52, 0.8, 0.88, 0.52, 0.8].map((l, k) => {
     const i = k % 3;
     const m = new Parts(skin);
@@ -135,17 +134,13 @@ export function tower(w, land) {
       0.012,
       0.003,
     );
-    const hand = m.bake(rocket);
+    const hand = m.bake(group);
     const back = k > 2 ? -1 : 1;
     hand.position.set(0, cy, back * (z + 0.08 + i * 0.02));
     if (back < 0) hand.rotation.y = PI;
     return hand;
   });
   return {
-    group: rocket,
-    glows,
-    own: own.value,
-    high: tall,
     turn(turns) {
       hands.forEach((hand, k) => (hand.rotation.z = -turns[k % 3]));
     },

@@ -10,7 +10,7 @@ export const skin = /* glsl */ `
   uniform highp sampler2D away;      // who has left the ball, by tile
   uniform vec3 coat[6];              // pale, its second, dark, its second, accent, wire
   uniform vec4 airs[4];              // zenith, horizon, shallows, deep
-  uniform vec4 pairs;                // the tiles, the large animal, -, how far the wall has gone
+  uniform vec4 pairs;                // the tiles, large animal, flying animal, how far the wall has gone
   uniform vec4 click[4];             // where a tile fell home, and how long ago
   uniform vec4 craft;                // enamel, wood, woodcut
   uniform vec3 lamp;
@@ -302,6 +302,19 @@ export const wall = /* glsl */ `
         vec2 to=l-seat.xy;
         c+=mix(coat[5],airs[1].rgb,.5)*(.2+.14*sin(3.*swift))*k*exp(-1.3*length(to));
       }
+    }
+    // Leave a reveal of the patterned wall at the sides. The flying
+    // animal's own tiles span both sides of the change in scale.
+    float arch=length(at.xy/vec2(5.85,3.58));
+    if(pairs.w>.38&&arch>.81){
+      Tile rim=tileAt(at.xy*2.15,pairs.z);
+      float edge=arch-.87+.012*sin(11.*at.x+at.y);
+      vec3 glaze=paint(rim,pairs.z,perPixel*2.15,mat3(1.),at);
+      glaze*=.37+.23*smoothstep(.01,.14,edge);
+      glaze+=coat[5]*(.93*bell(138.*edge)+.29*bell(147.*(edge-.026)));
+      float lip=smoothstep(.38,.88,pairs.w);
+      c*=1.-.36*lip*bell(20.*(edge+.025));
+      c=mix(c,glaze,smoothstep(-.008,.002,edge)*lip);
     }
     if(globe.w>.02){
       vec3 o=eye-globe.xyz;

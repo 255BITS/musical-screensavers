@@ -44,44 +44,29 @@ export const equinox = gradual(function* (models, seed, showTitle, edition) {
   furrow(w, sails.at);
 
   let angle = 1.15 + 0.5 * rng(),
-    speed = 0.4;
+    speed = 0.19;
   w.simulations.push((dt, air) => {
     time.step(dt, air);
     const d = w.movement.pose;
     const push = 0.9 * air.accent.body + 0.25 * air.level + 0.1 * d[9];
-    const target = time.sweeping ? (time.wheel ? 1.02 : 0.86) + 0.4 * push : 0.24 + 0.55 * push;
+    const target = time.sweeping ? (time.wheel ? 0.97 : 0.54) + 0.54 * push : 0.13 + 0.41 * push;
     speed = mix(speed, target, 1 - Math.exp(-2.2 * dt));
     angle -= dt * speed;
   });
 
-  const write = titles(
-    w,
-    w.special
-      ? [
-          ['In full', 'Bloom'],
-          ['Here comes', 'the Sun'],
-          ['Welcome', 'Spring'],
-          ['Day equals', 'Night'],
-          ['Turn, turn', 'Turn'],
-        ]
-      : [
-          ['Soon in', 'Bloom'],
-          ['A little', 'Sunshine'],
-          ['Hello', 'Spring'],
-          ['Ready to', 'Grow'],
-          ['A change', 'in the Air'],
-        ],
-    { side: -1, y: 0.775, width: 0.352, above: true, ready: () => !time.wheel && time.season !== 2 },
-  );
+  const write = titles(w, { side: -1, y: 0.775, width: 0.32, above: true });
   w.exposure = 0.92;
   w.bloom = 0.1;
   w.perch = lane(w, { at: 0.13, tall: 0.1, side: 1 });
   w.updates.push((t) => {
     const { pose: d } = w.movement;
     const balance = write(t);
-    const sway = calm ? 0.2 : 1;
+    // Cloud cover and lettering share this frame's exposure and bounds.
+    if (w.letterBox.z > 0) w.uniforms.letters.value.copy(w.letterBox);
+    w.uniforms.wording.value = balance;
+    const sway = calm ? 0.2 : 0.38 + 0.62 * w.air.level;
     const yaw = sway * (0.055 * d[4] + 0.03 * sin(t * 0.16));
-    const dist = 13.4 + 0.35 * d[6];
+    const dist = 13.4 + sway * 0.35 * d[6];
     frame(
       w,
       [dist * sin(yaw), 2.75 + sway * 0.4 * d[5], dist * cos(yaw) - 1.24],

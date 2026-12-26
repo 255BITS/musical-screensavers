@@ -13,11 +13,36 @@ export function moonbell(s) {
   const { c, t, w, h, clock, rect, gradient, spot, colors, punch } = s;
   rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#0b4d6666', '#14194a88', '#0d0420aa'));
   spot(-0.4 * w, -h, 1.2 * h, '#0aa0b04a');
-  const time = clock % 46;
+  const { cache, meter } = s;
+  cache.ballTime = ((cache.ballTime ?? 0) + clamp(clock - (cache.lastClock ?? clock), 0, 0.2) * meter.activity) % 46;
+  cache.lastClock = clock;
+  const time = cache.ballTime;
   const near = 1 - smooth(20, 21.5, time) * (1 - smooth(44, 45.5, time)),
     above = smooth(20.5, 22, time) * (1 - smooth(32.5, 34, time)),
     out = smooth(33, 34.5, time) * (1 - smooth(43.5, 45, time));
   const swell = 1 + 0.05 * sin(1.7 * t) + 0.07 * punch[0];
+  // The bells in the distance echo the same contraction a little later.
+  // Clear the floor before the dancers enter.
+  const sea = near * (1 - smooth(4, 12, time)) + smooth(43.5, 46, time) * near;
+  if (sea > 0.01) {
+    c.save();
+    c.globalAlpha = sea;
+    spot(0, -60, 370, '#46dfff30');
+    for (let i = 0; i < 8; i++) {
+      const phase = 0.34 * t + i * 2.4;
+      const x = (i % 2 ? 1 : -1) * (0.31 + 0.19 * (i % 3)) * w + 43 * sin(phase);
+      const y = h * (0.49 * Math.floor(i / 2) - 0.82) + 18 * cos(phase);
+      const depth = 0.13 + 0.2 * (0.5 + 0.5 * cos(i * 5.62));
+      c.save();
+      c.translate(x, y);
+      c.rotate(0.21 * sin(phase));
+      c.scale(depth, depth);
+      c.globalAlpha = sea * (0.18 + depth);
+      bell(s, 210, 165 + 18 * sin(phase * 4), i % 3 ? '#80fff8' : rose);
+      c.restore();
+    }
+    c.restore();
+  }
   if (near > 0.01) {
     c.save();
     c.globalAlpha = near;
@@ -25,7 +50,7 @@ export function moonbell(s) {
       he = smooth(8, 10, time) * (1 - smooth(43, 44, time)),
       dance = smooth(12, 14, time);
     const sway = dance * sin(1.1 * t);
-    c.translate(-130 * he + 90 * dance * he + 50 * sway, 60);
+    c.translate(-130 * he + 90 * dance * he + 50 * sway, 42 + 18 * sin(0.56 * t) * (1 - gown));
     c.save();
     c.translate(mix(330, 190, dance), 0);
     if (he > 0.01) suitor(s, he, smooth(10, 10.6, time) * (1 - smooth(11.2, 12, time)), dance);

@@ -18,7 +18,10 @@ export const koi = gradual(function* (models, seed) {
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const tale = new Tale(w.rng, w.design, school(w.design), still);
   // Now and then both of them clear the falls.
-  const omen = omens(w, { rest: 75, first: 48, rise: 1, hold: 38, fall: 1 });
+  const omen = omens(w, {
+    rest: 75, first: 48, rise: 1, hold: 38, fall: 1,
+    ready: () => w.musicActivity > 0.5,
+  });
   u.mark = { value: new T.Vector4() };
   u.scene = { value: new T.Vector4() };
   u.glass = { value: 0 };
@@ -53,7 +56,7 @@ export const koi = gradual(function* (models, seed) {
   w.simulations.push((dt, air) => {
     const { x, y, z } = omen.value;
     const rare = x > 0 && y >= 0 && z !== called;
-    tale.step(dt, { air, pose: w.movement.action.pose, rare, foresight: w.foresight });
+    tale.step(dt, { air, activity: w.musicActivity, pose: w.movement.action.pose, rare, foresight: w.foresight });
     if (tale.rare) called = z;
     // The water takes a while to put the moon together out of its splinters.
     const light = Math.max(smooth(0.62, 0.93, tale.hour), tale.leap.weightNow());

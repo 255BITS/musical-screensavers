@@ -77,7 +77,7 @@ export class Tale {
     this.w = w;
     const { rng, design } = w;
     this.still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    omens(w, { rest: 40, first: 35, rise: 2, hold: 22, fall: 3 });
+    omens(w, { rest: 40, first: 35, rise: 2, hold: 22, fall: 3, ready: () => w.musicActivity > 0.5 });
     const size = 4 * cast * facts;
     this.now = new Float32Array(size + 28);
     this.last = this.now.slice();
@@ -183,8 +183,15 @@ export class Tale {
     const { still, w } = this;
     this.last.set(this.now);
     const slow = still ? 0.55 : 1;
-    this.time += dt * (0.8 + 0.5 * (air.level ?? 0)) * slow;
-    this.age += dt;
+    // In the open sea let the bells breathe indefinitely. A pause after
+    // the invitation slows the waltz, without cutting away from a turn.
+    const activity = w.musicActivity;
+    this.time += dt * (0.5 + 0.3 * activity + 0.5 * (air.level ?? 0)) * slow;
+    const least = plan[this.act][1];
+    // A pause may last all night. End the current camera move in its
+    // intended pose rather than accumulating turns to unwind on resume.
+    const pace = this.act === 0 ? activity : mix(0.23, 1, activity);
+    this.age = Math.min(least + 2.1, this.age + dt * pace);
     this.beat = air.justBeat && this.beat > 0.3 ? 0 : this.beat + dt;
     this.whirl += dt * slow;
     const since = w.uniforms.omen.value.y;
@@ -194,8 +201,7 @@ export class Tale {
     // The great jelly has become the first one, and the evening starts again.
     if (was >= 0 && since < 0) this.enter(0);
     if (since < 0) {
-      const least = plan[this.act][1];
-      if (this.age > least + 2 || (this.age > least && this.beat === 0))
+      if (activity > 0.5 && (this.age > least + 2 || (this.age > least && this.beat === 0)))
         this.enter(this.act + 1 < plan.length ? this.act + 1 : 4);
     }
     this.name = since >= 0 ? 'omen' : plan[this.act][0];
@@ -302,7 +308,7 @@ export class Tale {
       for (const one of p.two) one.tint += (tint - one.tint) * -Math.expm1(-dt * 2.4);
       // The waltz turns with the beat.
       if (beat === 0) p.spin += still ? 0.35 : 0.9;
-      p.spin += (0.95 - p.spin) * -Math.expm1(-dt * 2.2);
+      p.spin += (mix(0.16, 0.95, this.w.musicActivity) - p.spin) * -Math.expm1(-dt * 2.2);
       const way = (i % 2 ? -1 : 1) * this.turning;
       const joined = i ? 1 : ease(p.joined);
       p.angle += turned(this.w.gaits, this.pairs, p, dt * way * p.spin * (still ? 0.5 : 1.15) * joined);

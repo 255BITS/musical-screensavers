@@ -39,7 +39,7 @@ export function year(w, rng, { special, forced }) {
   const turning = (w.uniforms.turning = uniform(new T.Vector4(0, -1, winter, 0)));
   const hub = (w.uniforms.hub = uniform(new T.Vector3(0, 0, 1)));
   // Spring has the longest time; it is its day.
-  const rest = special ? [4.2, 9.5, 7, 7] : [9, 8, 6, 8];
+  const rest = special ? [7.5, 15, 11, 11] : [12, 15, 11, 11];
   let since = special ? 2.4 : 0,
     rounds = 0,
     sweeping = false,
@@ -64,14 +64,16 @@ export function year(w, rng, { special, forced }) {
     },
     step(dt, air) {
       if (sweeping) return;
-      since += dt;
+      // The mill coasts between seasons. A fresh beat can start the
+      // next sweep early. Keep the multi-sail flourish for actual music.
+      since += dt * (forced ? 1 : 0.62 + 0.38 * Math.min(1, air.level * 3));
       const long = forced && v.z === spring && rounds === 0 ? 3 : rest[v.z];
       if (since < long || (!air.accent.fresh && since < long + 1.2)) return;
       sweeping = true;
       v.y = 0;
       v.x = last ?? 0;
       // Now and then all four sails work, and the year goes round like a wheel.
-      v.w = v.z === spring && (forced ? rounds === 0 : rounds % 2 === 1) ? 7 : 0;
+      v.w = v.z === spring && (forced ? rounds === 0 : air.accent.fresh && rounds % 2 === 1) ? 7 : 0;
       if (v.z === spring) rounds++;
     },
     // The angle of the first sail as the camera sees it.

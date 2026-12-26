@@ -70,7 +70,7 @@ function rigger(c, x, y, size, turn, light, dark, way) {
 export function mirage({
   stroke: touch,
   c,
-  t,
+  musicalTime: t,
   w,
   h,
   rect,
@@ -108,16 +108,18 @@ export function mirage({
   const boat = () => {
     if (onRing) {
       const [sx, sy] = wheel(turn, 1.75);
-      rigger(c, sx, sy, 0.66 + 0.26 * sin(turn), tilt + 0.1 * sin(3 * t), warm, '#43201a', tack(sin(turn)));
+      rigger(
+        c, sx, sy, 0.66 + 0.26 * sin(turn), tilt + 0.036 * sin(1.4 * t), warm, '#43201a', tack(sin(turn)),
+      );
       return;
     }
     const q = go < 0.2 ? (go + 0.28) / 0.48 : (go - 0.72) / 0.48;
-    const near = sin(PI * q),
+    const near = Math.max(0, sin(PI * q)),
       [ax, ay] = wheel(PI * 0.6, 1.75),
       [bx, by] = wheel(PI * 0.4, 1.75);
     const sx = ax + (bx - ax) * q + 330 * sin(TAU * q),
       sy = mix(ay + (by - ay) * q, 225, near ** 0.7);
-    const size = 0.9 + 1.05 * near,
+    const size = 0.91 + 0.94 * near,
       way = tack(cos(TAU * q));
     c.globalAlpha = 0.3;
     c.save();

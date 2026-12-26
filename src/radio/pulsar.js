@@ -162,6 +162,7 @@ export const pulsar = gradual(function* (models, seed) {
   u.rest = uniform(new T.Vector4(10, ring, -0.6, 0));
   u.coil = uniform(new T.Vector4(0, 0, inner + 3 * pitch, 0));
   u.lamp = uniform(1);
+  u.afterglow = uniform(0);
   // Getting ready: how far the jets reach, how bright they are, their pattern,
   // and how far the hole has drawn its light in.
   u.beam = uniform(new T.Vector4(0, 0, 0, 0));
@@ -169,14 +170,14 @@ export const pulsar = gradual(function* (models, seed) {
   // Where the jets end below: they are not put out, they let go of the hole and leave.
   u.tail = uniform(0);
   let quiet = false;
-  const omen = omens(w, { rest: 40, first: 14, rise: 1, hold: 17, fall: 1, ready: () => quiet });
+  const omen = omens(w, { rest: 40, first: 14, rise: 1, hold: 17, fall: 1, ready: () => quiet && w.musicActivity > 0.55 });
   backdrop(
     w,
     `${heavens}
     ${poleGLSL}
     ${leftGLSL}
     ${coilGLSL}
-    uniform float lamp;
+    uniform float lamp,afterglow;
     uniform vec4 beam;
     ${starsGLSL}
     uniform float tail;
@@ -203,7 +204,8 @@ export const pulsar = gradual(function* (models, seed) {
       vec3 gas=mix(dye[0]*.58,dye[1],heat*heat);
       gas=mix(gas,dye[2],pow(Doppler,4.)*.96);
       gas=mix(gas,vec3(1.,.92,.76),.54*heat*smoothstep(.44,1.94,intensity));
-      float there=left(r);
+      // Keep a narrow luminous annulus behind the waking dragons.
+      float there=max(left(r),afterglow*(1.-smoothstep(4.1,6.8,r)));
       float glow=.09+intensity;
       if(coil.x>.003){
         vec3 scale=coils(lie,r);
@@ -404,8 +406,10 @@ export const pulsar = gradual(function* (models, seed) {
     const named = w.inscription?.live,
       wanted = w.inscription?.due && first.s - once.marks.close < 0;
     const lunge = ran < 0 ? 0 : 2.2 * smooth(0, 0.35, ran) * Math.exp(-2.5 * ran);
+    const activity = wanted || named ? 1 : w.musicActivity;
+    const tempo = 0.27 + 0.73 * activity;
     const quick =
-      (0.9 + 0.22 * drive + 0.3 * hit) *
+      tempo * (0.66 + 0.21 * drive + 0.48 * hit) *
       (still ? 0.75 : 1) *
       (1 - 0.7 * beam.w) *
       (1 - 0.9 * w.foresight.pause[1]) *
@@ -417,9 +421,9 @@ export const pulsar = gradual(function* (models, seed) {
       far = 0,
       high = 0;
     if (!first.way) {
-      asleep += dt * (0.8 + 0.4 * drive) * (beam.w < 0.1 ? 1 : 0) * (w.inscription?.due ? 4 : 1);
+      asleep += dt * tempo * (0.8 + 0.4 * drive) * (beam.w < 0.1 ? 1 : 0) * (w.inscription?.due ? 4 : 1);
       quiet = asleep < 1.5;
-      done = Math.min(1, done + dt / 3);
+      done = Math.min(1, done + dt * tempo / 3);
       high = 1;
       if (omen.value.x > 0 && omen.value.z !== guarded) {
         guarded = omen.value.z;
@@ -437,7 +441,7 @@ export const pulsar = gradual(function* (models, seed) {
         quiet = false;
       }
     } else if (two) {
-      if (!named || two < 8 || two > 12) two += dt * (0.85 + 0.3 * drive);
+      if (!named || two < 8 || two > 12) two += dt * tempo * (0.79 + 0.3 * drive);
       done = Math.max(0, (two - 12.5) / 4.5);
       far = 1;
       high = 1;
@@ -454,7 +458,7 @@ export const pulsar = gradual(function* (models, seed) {
       if (held > 0) open = 0.04 + 0.16 * smooth(0, 3, held);
       if (held > 26) high = 1;
       if (held > 31 && !named) {
-        done += dt / 7;
+        done += dt * tempo / 7;
       }
     }
     for (const one of pair) {
@@ -476,16 +480,16 @@ export const pulsar = gradual(function* (models, seed) {
   });
   w.updates.push((_, fraction) => {
     const v = w.movement.pose,
-      t = w.time,
+      t = mix(was.slid, seen.slid, fraction) / 1.5,
       now = (key) => (seen[key] < was[key] ? seen[key] : mix(was[key], seen[key], fraction));
-    const tilt = (0.5 * u.movement.value.y + 0.26 * Math.sin(t * 0.12)) * (1 - 0.4 * now('raise'));
+    const tilt = (0.28 * u.movement.value.y + 0.16 * Math.sin(t * 0.12)) * (1 - 0.4 * now('raise'));
     u.slope.value = tilt;
-    const h = mix(4.7 + 1.86 * v[5] + 1.34 * Math.cos(t * 0.226), 10 + v[5], now('raise'));
+    const h = mix(6.6 + 1.25 * v[5] + 0.96 * Math.cos(t * 0.18), 10 + v[5], now('raise'));
     const both = now('two');
     w.view(
       [-Math.sin(tilt) * h + 0.82 * v[4], Math.cos(tilt) * h, 24],
       [0.72 * v[4], 0.26 * v[7], 0],
-      mix(18.7 + 2.41 * v[6] + 1.6 * now('raise'), both ? 24.6 : 23.8, now('room')) +
+      mix(21.6 + 1.55 * v[6] + 1.6 * now('raise'), both ? 26.9 : 25.3, now('room')) +
         5 * Math.min(1, wide_),
       1.53,
     );
@@ -516,6 +520,8 @@ export const pulsar = gradual(function* (models, seed) {
         edge = Math.max(edge, Math.min(10, front));
       }
     }
+    const lettering = w.uniforms.wordsTake?.value.z ?? 0;
+    u.afterglow.value = 0.46 * (1 - lettering) * (1 - 0.75 * beam.w);
     u.rest.value.set(
       edge,
       front || (both ? wide : ring),
@@ -560,6 +566,10 @@ export const pulsar = gradual(function* (models, seed) {
           : (f, s) => Math.max(smooth(out + 0.4, out - 5.4, s), melt(f)),
         t,
       );
+    // A foreground dragon can pass directly over the shadow. The disc
+    // readback isolates the gas without changing the orbit or the camera.
+    if (typeof MIDWINTER_QA !== 'undefined' && MIDWINTER_QA && globalThis.testMute?.includes('dragons'))
+      for (const one of pair) one.group.visible = one.echo.visible = false;
     felt.step(t);
     u.lamp.value =
       Math.max(smooth(1, 9, edge), smooth(0.45, 1, over)) * (1 - 0.45 * beam.w) * (1 - 0.6 * w.foresight.pause[1]);

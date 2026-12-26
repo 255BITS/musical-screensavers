@@ -133,7 +133,7 @@ export const loom = gradual(function* (models, seed) {
     ),
     bobbin: uniform(new T.Vector3(1, 1, 1)),
   });
-  const omen = omens(w, { rest: 44, first: 12, ...away });
+  const omen = omens(w, { rest: 44, first: 18, ...away, ready: () => w.musicActivity > 0.58 });
 
   yield;
   room(w);
@@ -145,7 +145,10 @@ export const loom = gradual(function* (models, seed) {
 
   // The weaver works on the beat: comb, new shed, shuttle.
   const quick = still?.matches ? 0.6 : 1;
-  let beatAge = 9,
+  let elapsed = 0,
+    elapsedWas = 0,
+    rate = 0,
+    beatAge = 9,
     way = 1,
     fresh = false,
     bed = 0,
@@ -235,7 +238,10 @@ export const loom = gradual(function* (models, seed) {
     const hit = 0.5 * punch[0] + 0.3 * punch[3] + 0.2 * punch[1],
       peak = hit - bed;
     bed += (hit - bed) * -Math.expm1(-dt * 1.3);
-    beatAge += dt * quick;
+    elapsedWas = elapsed;
+    rate = quick * (0.13 + 0.87 * w.musicActivity);
+    elapsed += dt * rate;
+    beatAge += dt * rate;
     const flying = omen.value.y >= 0;
     if (flying && !loose) {
       // The warp lets go, and rings.
@@ -266,19 +272,19 @@ export const loom = gradual(function* (models, seed) {
     }
     head += (laid - 0.4 - head) * -Math.expm1(-dt * 5);
     const energy = clamp(w.meter.drive * 1.2);
-    since += flying ? 0 : dt;
-    sped += dt * (7.5 + 6 * energy);
+    since += flying ? 0 : dt * rate;
+    sped += dt * rate * (7.5 + 6 * energy);
     // Now and then it rolls right over and shows the wrong side of the weave.
     rolled += dt;
     const { y: age } = omen.value;
     if (age > 7 && age < 11.5 && rolled > 5 && peak > 0.12 && !still?.matches) rolled = 0;
     turned = smooth(0, 2.6, rolled) * 2 * PI;
-    if (since > 13 && (peak > 0.3 || emphasis > 0.9 || since > 19) && asked < 1 && w.foresight.until > 12) {
+    if (w.musicActivity > 0.58 && since > 13 && (peak > 0.3 || emphasis > 0.9) && asked < 1 && w.foresight.until > 12) {
       // Nobody leaves the cloth of their own accord when it is about to be unpicked.
       troupe.ask();
       asked = 1;
     }
-    lead = troupe.step(dt, head, energy, still?.matches);
+    lead = troupe.step(dt * (0.13 + 0.87 * w.musicActivity), head, energy, still?.matches);
     if (asked && lead.act === 'down') {
       asked = 0;
       since = 0;
@@ -286,40 +292,8 @@ export const loom = gradual(function* (models, seed) {
     cartoon.prepare();
   });
 
-  const shots = {
-    // Close to the comb, looking along the row that is being laid.
-    thread: (t) => {
-      const x = u.window_.value.x - 1.9 + 0.16 * t;
-      return [onLoom(x - 0.3, -0.6, 1.4 + 0.05 * t), onLoom(x + 0.5, 0.3, 0.1), 44];
-    },
-    wide: (t) => [[1.5 * sin(0.11 * t + design[5]), 1.5 + 0.35 * cos(0.13 * t), 13.4], [0, 0.15, -0.6], 41],
-    // Next to whoever is in the picture.
-    close: (t) => {
-      const [x, y, z] = place(lead);
-      return [[x * 0.75 + 0.9 * sin(0.2 * t), y + 0.55, z + 4.6], [x * 0.85, y, z], 40];
-    },
-    harp: (t) => {
-      const [x] = place(lead);
-      return [[x * 0.7 + 1.5 * cos(0.12 * t + 2 * design[6]), 3.4, 4.7], [x * 0.8, 1.8, -0.9], 42];
-    },
-    // Along the cloth, where every thread shows its back to the light.
-    along: (t) => [onLoom(-5.2 + 0.1 * t, -2.9, 1.15), onLoom(0.4, -1.9, 0), 42],
-  };
   const place = ({ x, y }) =>
     onLoom((clamp(x, 100, COLS - 100) - COLS / 2) / DENSITY, clamp((y - head) / DENSITY, -5, 2.6));
-  let shot = 'thread',
-    before = 'thread',
-    cut = -9,
-    began = 0,
-    turn = 0;
-  const go = (name, t, long = 4.2) => {
-    before = shot;
-    shot = name;
-    cut = t;
-    began = long;
-  };
-  const program = ['wide', 'close', 'along', 'wide', 'close', 'thread'];
-  let until = 5.2;
   // While the cloth hides everything the lamp is next to the eye.
   const shine = (...lamp) => {
     const near = u.trip.value.x * (1 - u.trip.value.y),
@@ -327,10 +301,11 @@ export const loom = gradual(function* (models, seed) {
     const eye = [x - 2, y + 2.4, z + 0.5];
     u.lamp.value.set(...lamp.map((c, i) => mix(c, eye[i], near)));
   };
-  w.updates.push((t, fraction) => {
-    const v = w.movement.pose;
+  w.updates.push((_, fraction) => {
+    const v = w.movement.pose,
+      t = mix(elapsedWas, elapsed, fraction);
     // Shuttle and comb between two ticks.
-    const age = beatAge + fraction / 30;
+    const age = beatAge + (fraction * rate) / 30;
     const strike = age < 0.09 ? smooth(0, 0.09, age) : 1 - smooth(0.11, 0.34, age);
     comb = mix(2.05, 0.06, strike);
     const run = clamp((age - 0.15) / 0.3);
@@ -357,8 +332,9 @@ export const loom = gradual(function* (models, seed) {
       if (from) o.set((from[0] - COLS / 2) / DENSITY, from[1], from[2], 0);
     });
 
-    // Painting takes one frame and the upload the next, so that neither is late.
-    if (painted) {
+    // A paused or repeated frame still shows the same rows. Upload the
+    // pending painting on the next advance of the loom's clock.
+    if (painted && t !== drawn) {
       painted = false;
       drawing.needsUpdate = true;
       shown = cartoon.base;
@@ -384,50 +360,32 @@ export const loom = gradual(function* (models, seed) {
     u.trip.value.set(lift, soar, t, omen.value.z % 2 ? turned : -turned);
     u.gone.value = sped;
     u.carpet.value.set(2.2 * sin(0.5 * t), 1.9 + 0.5 * sin(0.83 * t), 0);
-    if (lift > 0 && shot !== 'wide') {
-      go('wide', t, 1.8);
-      until = t + 26;
-    }
-
-    // The whole cloth has to be seen while it is unpicked and afterwards.
-    if ((held || after < 6) && !gone) {
-      if (shot !== 'wide') go('wide', t, 2.2);
-      until = Math.max(until, t + 3);
-    } else if (lead?.act === 'leap' && shot !== 'harp') go('harp', t, 1.5);
-    else if (shot === 'harp' && (lead?.act === 'home' || (lead?.act === 'down' && lead.age > 0.3))) {
-      go('close', t, 2.2);
-      until = t + 7;
-    } else if (shot !== 'harp' && t > until) {
-      go(program[turn++ % program.length], t, turn === 1 ? 5.5 : 4.4);
-      until = t + 9 + 2 * v[3];
-    }
-    const k = smooth(0, 1, clamp((t - cut) / began));
-    const a = shots[before](t),
-      b = shots[shot](t);
-    const blend = (i) => a[i].map((v, j) => mix(v, b[i][j], k));
+    // While the cloth fills the lens the room disappears. Let the
+    // camera lift into the landscape with it, and settle before the
+    // workshop returns, without switching between two viewpoints.
+    const down = mix(faced, face, fraction),
+      sway = (1 - down) * (still?.matches ? 0.28 : 1),
+      eyeX = sway * (1.3 * sin(0.1 * t + design[5]) + 0.2 * v[4]),
+      eyeY = 1.4 + 0.37 * sway * cos(0.12 * t) - 0.55 * down,
+      c = u.carpet.value,
+      q = 0.21 * t + design[8];
+    w.view(
+      [
+        mix(eyeX, c.x + 3.3 * sin(q), soar),
+        mix(eyeY, 6.4 + 1.1 * cos(0.7 * q), soar),
+        mix(14.25 + 0.55 * lift, 15.2, soar),
+      ],
+      [0.8 * c.x * soar, mix(-0.16 - 0.52 * down, 3.1, soar), mix(-0.45, -5, soar)],
+      41 + soar,
+      1.54,
+    );
     if (gone) {
-      const c = u.carpet.value,
-        q = 0.32 * t + design[8];
-      w.view([c.x + 5 * sin(q), 7 + 1.4 * cos(0.7 * q), 15.2], [c.x * 0.8, 3.1, -5], 42, 1.5);
-      w.aperture = 0;
       u.window_.value.set(-14 + 5 * design[2], 11.5, -75);
       shine(-9, 16, 9);
-      return;
+    } else {
+      u.window_.value.set(sunX, 6.3, -11);
+      shine(-4.5 + 3 * sin(0.17 * t + design[7]), 6.5 + 0.8 * v[6], 8.5);
     }
-    u.window_.value.set(sunX, 6.3, -11);
-    const eye = blend(0);
-    eye[0] += 0.12 * v[4];
-    eye[1] += 0.08 * v[5];
-    const aim = blend(1),
-      down = mix(faced, face, fraction);
-    eye[1] -= 0.5 * down;
-    aim[1] -= 1.15 * down;
-    w.view(eye, aim, mix(a[2], b[2], k), 1.45);
-    // Close to the comb the lens is wide open.
-    const near = (shot === 'thread' ? k : 0) + (before === 'thread' ? 1 - k : 0);
-    w.aperture = 3.4 * near;
-    w.focus = mix(w.focus, Math.hypot(...onLoom(eye[0], 0, 0).map((c, i) => c - eye[i])) * 1.06, near);
-    shine(-4.5 + 3 * sin(0.17 * t + design[7]), 6.5 + 0.8 * v[6], 8.5);
   });
   const { dispose } = w;
   w.dispose = () => {

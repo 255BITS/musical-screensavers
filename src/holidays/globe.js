@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { Parts, RIGHT, brass, gold, parcel, star, velvet, wood } from '../craft.js';
 import { TAU } from '../random.js';
+import { fieldsGLSL } from '../neural.js';
 import { contacts } from '../shadows.js';
 import { additive, billboards, noCull, shader, uniform } from '../world.js';
 import { indoors, parlor, winterNight } from './parlor.js';
@@ -64,6 +65,8 @@ void main(){
 }
 `;
 const fragment = /* glsl */ `
+${fieldsGLSL}
+uniform int frostRow;
 uniform vec4 rings[8]; // where a reindeer went through, and when
 uniform float clock,present,inner;
 varying vec3 pos,out3;
@@ -78,10 +81,22 @@ void main(){
   float lamp=smoothstep(.992,.999,dot(r,normalize(vec3(.62,.3,.7))));
   vec3 c=vec3(.42,.62,.95)*rim*.62+vec3(1.,.72,.42)*(pane*.08+lamp*.55)*(1.-inner);
   c+=vec3(1.,.6,.28)*rim*smoothstep(.1,-.5,out3.y)*.6;
+  // Fine frost catches the room light near the edge. The front stays
+  // transparent over the village. Facets are fixed to the curved glass.
+  if(inner<.5 && facing<.85){
+    vec2 tile=vec2(atan(out3.x,out3.z)*20.37183,out3.y*28.);
+    ivec2 id=ivec2(floor(tile)) & ivec2(127,31);
+    vec4 facet=texelFetch(neuralA,ivec2(id.x,frostRow+id.y),0);
+    vec2 grain=fract(tile)-.5-.23*facet.xy;
+    float ice=exp(-18.*dot(grain,grain))*(.5+.42*facet.z);
+    float glint=pow(max(.0,dot(r,normalize(vec3(.43,.22,.7)+.38*facet.xyw))),12.);
+    c+=vec3(.61,.83,1.)*(1.-smoothstep(.08,.85,facing))*ice*(.32+.88*glint);
+  }
   for(int i=0;i<8;i++){
     float age=clock-rings[i].w;
     float d=acos(clamp(dot(out3,rings[i].xyz),-1.,1.));
-    float ripple=exp(-pow((d-.28*age)*34.,2.))+.5*exp(-pow((d-.19*age)*40.,2.));
+    vec2 ringsAt=(d-vec2(.28,.19)*age)*vec2(34.,40.);
+    float ripple=dot(exp(-ringsAt*ringsAt),vec2(1.,.5));
     c+=vec3(1.,.82,.52)*ripple*smoothstep(0.,.08,age)*exp(-1.3*age)*.55;
   }
   gl_FragColor=vec4(c*present,1.);
@@ -249,7 +264,7 @@ export function* room(w) {
       shape,
       shader(
         {
-          clock: w.uniforms.clock,
+          ...w.uniforms,
           rings: uniform(rings),
           present: inner ? deep : present,
           inner: uniform(inner),

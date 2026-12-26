@@ -588,6 +588,9 @@ void main(){
       +thrown*pow(max(0.,dot(n,normalize(from+view))),24.)*.5+rim*haze*3.;
     // A height map has nothing to show on its steepest sides: let them be dark.
     ground*=mix(.35,1.,open)*mix(1.,.2,smoothstep(.9,3.,steep));
+    // Quiet the wet highlights around the first branches. Skull ridges
+    // remain visible when a vein travels over them.
+    ground*=mix(.69,1.,max(lifted,bone));
     // Wet living jelly with light inside.
     vec3 ink=word?textureLod(mineLight,wuv,wfoot).rgb:(before_?textureLod(light2,uv,lod).rgb:textureLod(light,uv,lod).rgb)*(1.-.8*hush);
     float level=max(ink.r,max(ink.g,ink.b));
@@ -603,6 +606,19 @@ void main(){
     // The word is a long run of one cord: broken up by its clots, and not as
     // glassy as a single short vein may be.
     if(word)jelly*=.9+.7*clots;
+    // Follow the actual growing edge, including the delay down each fork.
+    // Only the new cord carries this pearl of light. Never light a dead tip.
+    if(!word&&!before_){
+      float lag=front.x-a_;
+      float bud=bell(10.*(lag-.22))*alive*(1.-hush);
+      vec3 pearl=mix(tint,vec3(.92,1.,.83),.58);
+      jelly+=pearl*bud*(1.05+2.1*core);
+      // A softer trail picks out the shape of the fork in the overhead view.
+      // Light a thin branch all the way across, leave a dark skin on thick ones.
+      float thread=mix(1.,.35+.65*core,smoothstep(.001,.004,tall));
+      jelly+=tint*(.13+.22*lifted)*thread*alive*(1.-hush)*min(1.,5.*level);
+      ground+=pearl*.09*bud*bone*open*vein;
+    }
     jelly+=moon*(sharp*(word?.3:1.6)+rim*.2);
     vec3 husk=vec3(.03,.026,.024)*(moon*lit*2.+.02)+moon*shine*.05;
     jelly=mix(jelly,husk,l.y);

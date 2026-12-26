@@ -26,7 +26,8 @@ export function landscape(w, rng) {
   };
   const height = (a, r) => {
     const peaks = smooth(0.95, 1.4, r) * (1 - smooth(1.7, 2.75, r));
-    const meadow = smooth(1.2, 2.3, r) * (1 - smooth(3.3, 3.62, r));
+    // Leave a continuous lead-in groove clear under the cartridge.
+    const meadow = smooth(1.2, 2.3, r) * (1 - smooth(2.92, 3.2, r));
     const h = rough(a, r);
     return 0.34 * (1 - smooth(1, 1.5, r)) + peaks * (0.16 + 1.25 * h * h) + meadow * (0.09 + 0.2 * h);
   };
@@ -60,7 +61,7 @@ export function landscape(w, rng) {
   while (trees.length < 230) {
     const a = TAU * rng();
     const far = rng() < 0.72;
-    const r = far ? 1.55 + 0.95 * rng() : 3.3 + 0.16 * rng();
+    const r = far ? 1.55 + 0.95 * rng() : 2.78 + 0.17 * rng();
     if (villages.some((b) => Math.abs(((a - b + 9 * Math.PI) % TAU) - Math.PI) < 0.4 && r > 1.95 && r < 2.65))
       continue;
     // Woods, not a sprinkling.
@@ -125,7 +126,7 @@ export function landscape(w, rng) {
     vec3 n=normal;n.xz=mat2(c,-s,s,c)*n.xz;
     facing=n;side=normal;
     if(grown<.02)p=vec3(0.,-9.,0.);
-    paint=mix(dye[1],dye[2],hash21(vec2(id,3.)));
+    paint=mix(vec3(.055,.071,.12),dye[1],.24*hash21(vec2(id,3.)));
     alpha=hash21(vec2(id,salt));
   `,
       {
@@ -135,7 +136,7 @@ export function landscape(w, rng) {
         fragmentCode: discGLSL + 'varying vec3 facing,face,side;varying float kind;',
         fragment: /* glsl */ `
     vec3 n=normalize(facing),v=normalize(cameraPosition-at);
-    vec3 base=kind>.5?paint*.5:vec3(.8,.68,.52)*.5;
+    vec3 base=kind>.5?paint:vec3(.18,.16,.17);
     vec3 c=vinyl(base,n,v,at,.35);
     if(kind<.5){
       vec2 q=vec2(abs(side.x)>.5?face.z:face.x,face.y);
@@ -153,7 +154,7 @@ export function landscape(w, rng) {
     w,
     420,
     /* glsl */ `
-    // Glow worms over the meadows, and sparks from under the hooves.
+    // Glow worms over the meadows and sparks in the grooves.
     float k=fract(id*.618),a=k*tau+platter.x+.3*A.x;
     float r=1.7+1.9*fract(id*.387);
     vec2 v=r*vec2(cos(a),sin(a));

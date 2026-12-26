@@ -1,5 +1,5 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
-import { count } from './pendulum-wave.js';
+import { armOf, count, reach } from './pendulum-wave.js';
 import { Wings, leaf, lift } from './pendulum-wings.js';
 
 const { sin, cos, min, max, PI, exp } = Math;
@@ -31,7 +31,6 @@ const at = {
 // Where it sits down among the leaves.
 const seat = -2.3;
 export const nest = 5.4; // where on the bough it hangs itself up
-const low = -1.72; // the row of balls at rest
 const space = 0.55;
 
 // eye, target and lens for a moment of the story
@@ -61,6 +60,8 @@ export class Tale {
     this.still = still;
     this.time = this.last = 0;
     this.round = 0;
+    this.lastWave = 0;
+    this.playing = false;
     this.first = design[6];
     this.bed = 0;
     this.balls = Array.from({ length: count }, () => ({
@@ -78,6 +79,21 @@ export class Tale {
     const f = (0.35 * (this.first + 2) + 0.35 * this.round + 3) % 1;
     this.wings = new Wings(Math.floor(3 * f));
     this.spots = Array.from({ length: count }, (_, i) => this.wings.spot(i));
+  }
+  // Let a complete wave pass before a musical accent can release the row.
+  // Both renderers use the same timing, including a pause during the story.
+  perform(dt, wave, meter, rare = false) {
+    const music = meter.activity;
+    const { punch } = meter.response;
+    const force = 0.6 * punch[0] + 0.4 * punch[3];
+    wave.step(dt * (0.17 + 0.83 * music), meter);
+    if (!rare && wave.reunions > this.lastWave && music > 0.65 && force - this.bed > 0.13) this.playing = true;
+    const round = this.round;
+    this.step(this.playing ? dt * music : dt, force, rare || (!this.playing && this.time >= 2));
+    if (this.round !== round) {
+      this.playing = false;
+      this.lastWave = wave.reunions;
+    }
   }
   // Beats decide when the next thing happens; without one it happens anyway.
   step(dt, force, held) {
@@ -176,12 +192,11 @@ export class Tale {
         up = reel(i);
       const x = (i - 11.5) * space;
       // 1. In the row.
-      const far =
-        swing.wide * sin(swing.phase + swing.ranks[i] * swing.spread) * (0.86 + 0.3 * swing.push[i]);
-      const sway = far * (1 - up) * loose;
-      const [y] = bough(x),
-        arm = y - low;
-      const hang = [x, y - Math.sqrt(arm * arm - sway * sway), sway];
+      const [y, z] = bough(x);
+      const arm = armOf(swing.ranks[i] / (count - 1));
+      const phase = swing.phase + swing.ranks[i] * swing.spread;
+      const angle = (swing.wide / reach) * sin(phase) * (0.86 + 0.3 * swing.push[i]) * (1 - up) * loose;
+      const hang = [x, y - arm * cos(angle), z + arm * sin(angle)];
       ball.size = 0.262;
       ball.skin = ball.flat = 0;
       ball.thread = 1;

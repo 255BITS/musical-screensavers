@@ -688,7 +688,7 @@ export function* isle(rng) {
   }
   crowns.push([-0.6, 3.75, -0.3, 1.02], [-1.35, 3.6, 0.1, 0.8], [0.15, 3.4, 0.2, 0.75]);
   yield;
-  const blossoms = [0xffb3cf, 0xff8fb8, 0xffd9e6, 0xf56fa4].map(ink);
+  const blossoms = [0xeb92a5, 0xae5485, 0xffdbd1, 0x854372].map(ink);
   let work = 0;
   const petal = (p, n, r, color, glow, part = parts.leaf) => {
     // A small leaf that lies along its crown.
@@ -760,18 +760,18 @@ export function* isle(rng) {
       petal([x, y + 0.13, z], [0, 1, 0.6], 0.05, ink([0xfff6d8, 0xffd23f, 0xff7a8a, 0xb48cff][i % 4]), 0);
     if (i % 200 === 0) yield;
   }
-  // A small house with a round door.
-  c.with(-2.35, hill(-2.35, 0.55) - 0.08, 0.6, 0.5, 0.72, () => {
-    c.lathe([0, 0, 0], (v) => [0.62 - 0.05 * v, 1.05 * v], ink(0xfff0dc), 24, 3);
-    c.lathe(
-      [0, 1, 0],
-      (v) => [0.92 * (1 - v) ** 0.8 + 0.02, 1.25 * v ** 0.9 - 0.1 * (1 - v)],
-      (u, v) => blend(ink(0xd9573f), ink(0x9c3040), 0.5 + 0.5 * sin(40 * v)),
-      24,
-      14
-    );
-    pane(c, 0.32, 0.6, 0.51, 0.26, 0.3, 4, 0);
-    c.box([-0.16, 0.38, 0.57], [0.32, 0.72, 0.07], ink(0x3f7d8c));
+  // The timber and roofline echo the village across the bubble.
+  c.with(-2.18, hill(-2.18, 0.64) - 0.08, 0.64, 0.4, 0.65, () => {
+    const stucco = ink(0xd7b594);
+    c.box([0, 0.47, 0], [1.64, 0.94, 1.06], stucco);
+    for (const s of [-1, 1]) {
+      c.sheet((u, v) => [s * 0.82, 0.94 + 0.52 * v, (u - 0.5) * 1.06 * (1 - v)], 3, 3, stucco);
+      c.box([0.8 * s, 0.47, 0.53], [0.08, 0.94, 0.06], oak);
+      pane(c, 0.51 * s, 0.54, 0.55, 0.29, 0.31, 4, 0);
+    }
+    c.box([0, 0.35, 0.54], [0.35, 0.7, 0.05], ink(0x305864));
+    roof(c, -0.82, 0.82, 0.94, 0.52, 0.53, 0.12, ink(0x394168));
+    c.box([0.4, 1.33, -0.18], [0.19, 0.68, 0.2], ink(0x764534));
   });
   // The girl with her soap and her wand.
   const [wx, wy, wz] = wand;

@@ -41,6 +41,8 @@ export class Spectrum {
     this.history = new Float32Array(128 * 12);
     this.head = 127;
     this.drive = 0;
+    this.activity = 0;
+    this.hold = 0;
     this.travel = 0;
     this.centroid = 0.5;
     this.low = this.mid = this.high = 0;
@@ -48,6 +50,14 @@ export class Spectrum {
   step(dt, air) {
     const music = air.spectrum;
     this.response?.step(dt, music);
+    // A short rest between notes belongs to the same phrase. Only the sound
+    // input can start a performance. The generated motion also runs at rest.
+    if (music.level > 0.025 || (this.hold > 0 && music.level > 0.008)) this.hold = 0.6;
+    else this.hold = Math.max(0, this.hold - dt);
+    const playing = this.hold > 0;
+    this.activity = mix(this.activity, +playing, -Math.expm1(-dt * (playing ? 8 : 2)));
+    if (this.activity < 0.001) this.activity = 0;
+    if (this.activity > 0.999) this.activity = 1;
     // When changing a whole surface (glass, water, a star), light it
     // from the phrase. Keep the fast, per-note signal for deformation.
     const light = -Math.expm1(-dt * 0.93);

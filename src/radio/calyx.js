@@ -46,7 +46,9 @@ export const garden = gradual(function* (models, seed) {
     hold: 12,
     fall: 0.8,
     // Once in a round at most, and not while the eye is wanted on the writing.
-    ready: () => tale.act === 'fly' && tale.age > 2 && shown !== tale.rounds && !(u.wordsTake?.value.z > 0),
+    ready: () =>
+      w.musicActivity > 0.5 && tale.act === 'fly' && tale.age > 2 &&
+      shown !== tale.rounds && !(u.wordsTake?.value.z > 0),
   });
   const first = Math.floor(rng() * dresses.length);
   const dress = (n) => dresses[(first + n) % dresses.length];
@@ -123,7 +125,7 @@ export const garden = gradual(function* (models, seed) {
   w.simulations.push((dt, air) => {
     const rare = omen.value.x > 0;
     if (rare) shown = tale.rounds;
-    tale.step(dt, air.justBeat, rare, flight.there);
+    tale.step(dt, air.justBeat, rare, flight.there, w.musicActivity);
     if (tale.dress !== dressed) {
       dressed = tale.dress;
       u.dressA.value = dress(dressed - 1);
@@ -171,9 +173,13 @@ export const garden = gradual(function* (models, seed) {
     );
     u.look_.value.set(turn_, smooth(0, 1, now[RARE]), 0, 0);
     // Near for the first one, far for all of them.
-    const rare = smooth(0, 1, now[RARE]),
-      close = now[CLOSE];
-    const blend = (a, close_, above, omen_) => mix(mix(mix(a, above, now[ABOVE]), close_, close), omen_, rare);
+    const rare = smooth(0, 1, now[RARE]);
+    // Stay at the waterline with a handful of foragers. Only pull back to
+    // the aerial view as the flock actually spreads its wings.
+    const audience = smooth(2, each, each * mean(tale.t, each));
+    const close = now[CLOSE] * 0.56;
+    const blend = (a, close_, above, omen_) =>
+      mix(mix(mix(a, above, now[ABOVE] * audience), close_, close), omen_, rare);
     const far = blend(7.4, 5.9, 9.4, 18) + 0.18 * v[6],
       up = blend(0.24, 0.42, 0.4, 0.05) + 0.025 * v[5];
     const hero = tale.hero * step;

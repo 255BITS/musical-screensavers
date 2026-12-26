@@ -93,10 +93,10 @@ function carriage({ path, oval, line, spot }) {
 
 export function paperSleigh() {
   const ray = sheet(24, 256, ({ rect, gradient }) => {
-    rect(-12, -128, 24, 256, gradient(0, -128, 0, 128, '#7a4dff00', '#3f66e33c', '#25c9a673', '#8affc8d0'));
+    rect(-12, -128, 24, 256, gradient(0, -128, 0, 128, '#7a4dff00', '#3f66e33c', '#25c9a673', '#8affc887', '#8affc800'));
   });
   let start = 0;
-  const clock = (t) => (t - start) % lap;
+  const clock = (t) => t - start;
   // One picture for the sky and for the water.
   function team(d, t, air, below) {
     const { c } = d;
@@ -124,10 +124,14 @@ export function paperSleigh() {
     begin(at) {
       start = at;
     },
+    step(t, air) {
+      if (clock(t) > lap + 6 && air.accent.fresh) start = t;
+    },
     team,
     // The northern lights are what the runners leave behind.
     wake({ c }, t, air) {
       const now = clock(t);
+      if (now >= lap) return;
       c.save();
       c.globalCompositeOperation = 'lighter';
       const step = 0.055;

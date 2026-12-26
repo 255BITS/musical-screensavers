@@ -28,6 +28,7 @@ function cone(c, x, y, r, X, Y, R) {
 // The lamp of the 3D version, cut out of paper: the same wax and the same acts.
 export function lava(frame) {
   const { c, design, a, b, d, m, v, clock, w, h, cache, gradient, punch } = frame;
+  const activity = frame.meter?.activity ?? 0;
   const state = (cache.lava ??= {
     wax: new Wax(
       design,
@@ -42,11 +43,13 @@ export function lava(frame) {
   while (state.clock < clock) {
     state.clock += 1 / 30;
     if (state.rare >= 0) state.rare = state.rare > rare ? -1 : state.rare + 1 / 30;
-    else if (wax.act === 'lamp' && wax.shown > state.seen + 1) {
+    else if (activity > 0.5 && wax.act === 'lamp' && wax.shown > state.seen + 1) {
       state.seen = wax.shown;
       state.rare = 0;
     }
-    wax.step(1 / 30, { ...frame, bands: m, view: v, response: frame, rare: state.rare, calm: false });
+    wax.step(1 / 30, {
+      ...frame, bands: m, view: v, response: frame, rare: state.rare, calm: false, activity,
+    });
   }
   // Paper of the seventies.
   c.fillStyle = '#1a0a1c';

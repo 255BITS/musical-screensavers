@@ -58,6 +58,21 @@ export function countdown(date) {
   return 60 - date.getSeconds();
 }
 
+// A new January scene can be prepared offscreen before the year turns.
+// Admit one launch in the first few seconds of the local year, allow the
+// sequence to finish, and discard a stale rehearsal after a wake or clock jump.
+export function newYearShow(year) {
+  let start, ended = false;
+  return (date, t) => {
+    if (ended || date.getFullYear() !== year || date.getMonth() !== 0 || date.getDate() !== 1) return null;
+    const second = date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds();
+    start ??= t;
+    const age = t - start;
+    ended = age < 0 || age >= 60 || second >= 60 || second - age >= 5;
+    return ended ? null : age;
+  };
+}
+
 // Clockwise from twelve, in radians. Keep the hour hand moving as
 // minutes pass, with the same wall time in Canvas and WebGL.
 export function clockHands(date) {

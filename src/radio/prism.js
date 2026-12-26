@@ -3,11 +3,11 @@ import { uniform } from '../world.js';
 import { clamp, mix, smooth } from '../random.js';
 import { studio, backdrop, batch, sheet, additive } from './stage.js';
 import { omens } from './dream.js';
-import { edges, flight, fringe, mote, plumage, raven, whole } from './prism-bird.js';
+import { edges, flight, fringe, mote, plumage, raven, toe, whole } from './prism-bird.js';
 import { Airs, lasting } from './prism-air.js';
 import { Wings } from './prism-wings.js';
 import { wingbeats } from './fliers.js';
-import { FLOOR, Play, bow, cast, exit, gate, heart, lane, split, wire } from './prism-play.js';
+import { FLOOR, Play, bow, cast, exit, gate, heart, highRay, lane, perchHeight, spacing, split, wire } from './prism-play.js';
 import { facing, knocks } from './prism-glass.js';
 import { lift, staved, writer } from './prism-words.js';
 
@@ -22,13 +22,14 @@ const GONE = 14.3;
 const PERCHED = 0.88;
 // How far the thread gives before a stroke: light does not hang like a rope.
 const SAG = 0.14;
+const wireDepth = -0.12;
 
 export function prism(models, seed) {
   const w = studio(models, seed, 'prism', { bloom: 0.13, exposure: 1 });
   w.palette([0x2447b8, 0x6a4bd0, 0xffc890], [0x14607a, 0x3b6fd0, 0xffb0a0], [0x53308f, 0xb0487a, 0xffd0a0]);
   const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const u = w.uniforms;
-  const omen = omens(w, { rest: 40, first: 34, rise: 1, hold: 19, fall: 2, ready: () => play.ready() });
+  const omen = omens(w, { rest: 40, first: 34, rise: 1, hold: 19, fall: 2, ready: () => w.musicActivity > 0.55 && play.ready() });
   // One recorded beat for each bird, slowed to a raven's: a large bird beats slowly.
   const painted = wingbeats(w).table('dove', cast, { seed, most: 20 });
   const rates = Float32Array.from({ length: cast }, (_, k) => 0.17 * painted.data[4 * 32 * (3 * k + 2) + 2]);
@@ -48,6 +49,7 @@ export function prism(models, seed) {
     beatOf: four(cast),
     // The ray in, the seven out, how far they have come; how open they are to notes.
     light: uniform(new T.Vector4()),
+    wireLoad: uniform(Array.from({ length: 7 }, () => new T.Vector2())),
     // For each of the two flocks, the seconds since it came (less than nothing when
     // there is none), then whether it pours out of the glass at once.
     flocks: uniform(new T.Vector4(-1, 0, -1, 0)),
@@ -83,7 +85,7 @@ export function prism(models, seed) {
 
   const then = new Float32Array(6),
     wings = new Wings(cast);
-  let last = 0;
+  let last;
   const go = new T.Vector3();
   // See src/radio/foresight.js.
   let tense = 0,
@@ -281,8 +283,8 @@ export function prism(models, seed) {
       const [x, y] = play.perch(k),
         way = Math.sign(x - b.p[0]) || 1;
       goal[0] = x;
-      goal[1] = y + 0.2;
-      goal[2] = 0;
+      goal[1] = y + perchHeight;
+      goal[2] = wireDepth;
       goal[3] = 0;
       goal[4] = now[4];
       go('perch', goal, { seat: true, long: lasting(b.p, goal, 1.9, 1.5, 3), bow: [0, 0.35 + 0.2 * (place % 3), [-1.1, 0, 0.9][k % 3]], last: [0.35 * way, -0.35, 0] });
@@ -307,8 +309,10 @@ export function prism(models, seed) {
     moves = Array.from({ length: cast }, () => new T.Vector3()),
     flights = new Float32Array(cast);
   w.updates.push((clock) => {
-    const dt = clamp(clock - last, 0, 0.1),
+    const dt = clamp(clock - (last ?? 0), 0, 0.1),
       t = play.age;
+    // A redraw can change the viewport but cannot advance a landing.
+    if (last === clock) return look(t);
     last = clock;
     foresee(dt);
     if (!held) seated = false;
@@ -400,9 +404,21 @@ export function prism(models, seed) {
       // Wings in to pass the faces of the glass.
       const tuck = now[1] < 1.3 ? smooth(1.9, 0.9, now[0]) * smooth(-2.4, -1.2, now[0]) * smooth(1.7, 1.1, now[2]) : 0;
       glassware.pass(k, now, 0.98 * now[4], clock);
-      const wire_ = b.to === 'perch' ? pluck(k, clock) * sits * 0.6 : 0;
+      const size = 0.98 * now[4];
+      let wire_ = 0, depth = now[2];
+      if (k < 7) {
+        const down = b.to === 'perch' ? sits * (1 - hop) : 0,
+          bend = play.bend(k, dt, down);
+        u.wireLoad.value[k].set(play.perch(k)[0], bend);
+        // Keep the midpoint of the two shanks on the ray when the bird
+        // pitches to look around. Use the same axes and scale as pose().
+        const footY = (toe[0] * face[1] + toe[1] * back[1]) * size;
+        const footZ = (toe[0] * face[2] + toe[1] * back[2]) * size;
+        wire_ = (bend + pluck(k, clock) * u.light.value.w - footY - perchHeight) * down;
+        depth -= footZ * down;
+      }
       u.beam.value[k] = Math.max(sits, 0.6 * b.brake * b.near) * (b.to === 'thread' ? mix(0.5, 1, tense) : u.light.value.y * 0.36);
-      u.spot.value[k].set(now[0], now[1] + 0.13 * hop + wire_, now[2], 0.98 * now[4]);
+      u.spot.value[k].set(now[0], now[1] + 0.13 * hop + wire_, depth, size);
       u.ahead.value[k].set(...face, Math.max(0.25 * smooth(0.5, 0.9, hop) , b.feet) );
       // It looks about, now here, now there.
       const about = Math.sin(0.83 * clock + play.phase[k]) + Math.sin(0.47 * clock + 2.3 * play.phase[k]);
@@ -501,22 +517,24 @@ export function prism(models, seed) {
     // The last shot eases back into the first, so that the next round begins without a leap.
     const early = Math.max(1 - smooth(split - 2.6, split + 0.6, t), smooth(play.end - 2.8, play.end, t));
     const x = mix(mix(0.35, -1.35, early), 8.1, out);
-    const y = mix(mix(-0.05, 0.85, out), 1.45, wide);
+    const y = mix(mix(-0.05, 1.47, out), 1.45, wide);
     // By the visit's clock, not the round's: it must not leap when a round begins.
     const sway = k * (0.7 * Math.sin(0.13 * w.time + 1) + 0.25 * v[4]) * (1 - 0.6 * wide) * (1 - 0.85 * reading);
     // The whole fan has to be seen, from the glass to its far end.
-    const cx = mix(x, 2.9, near),
-      cy = mix(y, 1.0, near);
+    const spread = play.spread * (1 - near),
+      cx = mix(x, 2.9, near),
+      cy = mix(mix(y, 1.85, spread), 1.26, near),
+      range = mix(mix(7.6, 9.2, out), 11.6, wide) - 1.5 * close + 0.25 * v[6];
     reading += ((words.live || words.due ? 1 : 0) - reading) * -Math.expm1(-1.6 * clamp(w.time - seenAt, 0, 0.1));
     seenAt = w.time;
     w.view(
       [
         cx + sway * (1 - 0.6 * near),
         cy + 0.35 + 0.12 * k * v[5] + lift * reading,
-        mix(mix(mix(7.6, 7.3, out), 11.6, wide) - 1.5 * close + 0.25 * v[6], 10.6, near),
+        mix(mix(range, 10.4, spread), 10.6, near),
       ],
       [cx, cy + lift * reading, 0],
-      40,
+      40 + 2.4 * spread,
       1.45,
     );
   }
@@ -725,14 +743,17 @@ function rays(w) {
     }else{
       float X=mix(${gate[0].toFixed(2)},24.,s*s*.6+.4*s),k=float(n);
       float f=sat((X-${exit[0].toFixed(2)})/${(wire - exit[0]).toFixed(2)});
-      float y=mix(${exit[1].toFixed(2)},2.3-.5*k,f*(1.5-.5*f*f));
+      float line_=${highRay}-${spacing}*k;
+      float y=mix(${exit[1].toFixed(2)},line_,f*(1.5-.5*f*f));
       float in_=smoothstep(${gate[0].toFixed(2)},${exit[0].toFixed(2)},X);
       if(X<${exit[0].toFixed(2)})y=mix(${gate[1].toFixed(2)},${exit[1].toFixed(2)}-.045*(k-3.),in_);
       else y-=.045*(k-3.)*(1.-f);
       // The note that struck it still runs in it.
       float age=struck[n];
       y+=light.w*f*(.016*exp(-3.2*age)*sin(38.*age)+.004*sin(1.3*clock+k));
-      q=vec2(X,y);on=vec2(1.,f<1.?.1*(2.3-.5*k):0.);
+      vec2 load_=wireLoad[n];
+      y+=load_.y*bell((X-load_.x)*.94)*f;
+      q=vec2(X,y);on=vec2(1.,f<1.?.1*line_:0.);
       c=seventh(n)*(.6+1.5*spectrum[voice(n)]*spectrum[voice(n)])*(1.+.7*exp(-3.2*age));
       float past=max(0.,X-${exit[0].toFixed(2)}),ends=1.;
       if(surge.y>0.){
@@ -765,7 +786,7 @@ function rays(w) {
     }
     on=normalize(on);
     q+=vec2(-on.y,on.x)*x*wide;
-    p=vec3(q,-.12);
+    p=vec3(q,${wireDepth});
     p.y=floor_+down*(p.y-floor_);
     paint=c*(down<0.?.16:1.);
     gone=vec2(n==${writer}&&down>0.?1.:0.,q.x);
@@ -773,7 +794,7 @@ function rays(w) {
     {
       order: 3,
       material: additive,
-      code: light + 'uniform float struck[7];varying vec2 gone;',
+      code: light + 'uniform float struck[7];uniform vec2 wireLoad[7];varying vec2 gone;',
       fragmentCode: 'uniform vec3 stave;varying vec2 gone;',
       fragment: /* glsl */ `
       float x=st.y*2.-1.;

@@ -3,8 +3,7 @@ import { sheet } from './paper-tools.js';
 import { whistle } from './whistle.js';
 
 const { sin, PI } = Math;
-const cycle = 41,
-  level = 270,
+const level = 270,
   size = 150;
 
 function oval(c, ink, x, y, rx, ry = rx, angle = 0) {
@@ -33,20 +32,20 @@ function critter(c, p, ink) {
     for (const k of [-1, 0, 1]) {
       c.beginPath();
       c.moveTo(0, -0.62);
-      c.lineTo(0.2 * k, -0.8 - 0.28 * p.claws);
+      c.lineTo(0.2 * k, -0.82);
       c.stroke();
     }
     c.restore();
   };
-  oval(c, tone('#b56332'), 0, 0.56, 0.66, 0.85);
-  oval(c, tone('#f0b56e'), 0, 0.5, 0.46, 0.7);
+  oval(c, tone('#905c3b'), 0, 0.56, 0.66, 0.85);
+  oval(c, tone('#d1ac87'), 0, 0.5, 0.46, 0.7);
   arm(-1, p.left);
   arm(1, p.right);
   c.save();
   c.translate(0, 1.6);
   c.rotate(-p.roll);
   for (const s of [-1, 1]) oval(c, tone('#8a4527'), 0.5 * s, 0.4, 0.17);
-  oval(c, tone('#c06a36'), 0, 0, 0.75, 0.6);
+  oval(c, tone('#955e42'), 0, 0, 0.75, 0.6);
   c.strokeStyle = tone('#5b3325');
   c.lineWidth = 0.02;
   for (const s of [-1, 1])
@@ -60,43 +59,11 @@ function critter(c, p, ink) {
   if (ink) oval(c, ink, 2.6 * look, -0.14, 0.28, 0.22);
   else {
     for (const s of [-1, 1]) {
-      oval(c, '#1a1020', 0.28 * s + look, 0.1, 0.095, 0.125 * p.lids);
-      oval(c, '#fff', 0.28 * s + look - 0.03, 0.14, 0.03, 0.03 * p.lids);
-      oval(c, '#f0b56e', 0.16 * s + 1.3 * look, -0.17, 0.24, 0.16);
+      oval(c, '#1a1020', 0.28 * s + look, 0.1, 0.069, 0.085 * p.lids);
+      oval(c, '#fff', 0.28 * s + look - 0.03, 0.14, 0.02, 0.02 * p.lids);
+      oval(c, '#d1ac87', 0.16 * s + 1.3 * look, -0.17, 0.24, 0.16);
     }
-    oval(c, '#fff3d8', 1.3 * look, -0.36, 0.11, 0.12);
     oval(c, '#2a1520', 1.4 * look, -0.05, 0.16, 0.09);
-  }
-  if (p.face > 0.05) {
-    c.globalCompositeOperation = 'destination-out';
-    for (const s of [-1, 1]) {
-      c.beginPath();
-      c.moveTo(0.1 * s, 0.05);
-      c.lineTo(0.48 * s, 0.05 + 0.22 * p.face);
-      c.lineTo(0.34 * s, 0.02);
-      c.fill();
-    }
-    c.beginPath();
-    for (let i = 0; i <= 8; i++) c.lineTo(-0.5 + i / 8, -0.16 - 0.1 * (i % 2) * p.face);
-    for (let i = 8; i >= 0; i--) c.lineTo(-0.5 + i / 8, -0.18 - (0.2 - 0.1 * (i % 2)) * p.face);
-    c.fill();
-    c.globalCompositeOperation = 'source-over';
-  }
-  c.restore();
-}
-
-function topper(c, p, ink) {
-  c.save();
-  c.translate(p.hx, Math.max(2.12 + p.up + p.hy, 0.08));
-  c.rotate(p.hs - p.roll);
-  c.fillStyle = ink ?? '#1f1930';
-  c.fillRect(-0.6, 0, 1.2, 0.09);
-  c.fillRect(-0.4, 0.05, 0.8, 0.58);
-  if (!ink) {
-    c.fillStyle = '#0e7390';
-    c.fillRect(-0.4, 0.09, 0.8, 0.15);
-    c.fillStyle = '#ffc04a';
-    c.fillRect(-0.09, 0.08, 0.18, 0.17);
   }
   c.restore();
 }
@@ -149,51 +116,33 @@ export function woodchuck({ rng, stroke }) {
   const ink = dark.getContext('2d');
   const cue = {};
 
-  return (c, { t, width, dx }) => {
+  let start = -Infinity;
+  return (c, { t, air, width, dx }) => {
     whistle(stroke, cue);
-    const q = t % cycle,
-      hold = (a, b) => smooth(a, a + 0.5, q) * (1 - smooth(b - 0.5, b, q));
-    const wag = 0.3 * sin(9 * t);
-    const lift = hold(11, 15.4),
-      big = hold(16, 20.6),
-      gone = smooth(17.6, 18, q) * (1 - smooth(23.4, 24.4, q));
+    if (t > 12.8 && t > start + 38 && air.level > 0.07) start = t;
+    const age = t - start;
+    const hold = (a, b, q = age) => smooth(a, a + 0.8, q) * (1 - smooth(b - 0.8, b, q));
+    const wag = 0.21 * sin(4.1 * t);
     const me = {
-      up: -2.1 * Math.max(gone, 1 - smooth(0.3, 1.2, q)) + 0.8 * hold(21.4, 23.6),
-      left: 0.1 + 2.5 * hold(12, 15),
-      right: 0.1 + (2.3 + wag) * Math.max(hold(1.8, 5), hold(12, 15)),
-      roll: 0.05 * sin(t) + 0.05 * cue.listen,
-      turn: Math.max(hold(7.6, 10), hold(16.6, 18)),
-      lids: q % 3.1 < 0.12 ? 0.1 : 1,
-      claws: 0,
-      face: 0,
-      hx: 0.6 * lift * sin(2 * t),
-      hy: lift * (0.6 + 0.1 * sin(5 * t)),
-      hs: 0,
+      up: -2.1 * (1 - smooth(0.36, 1.6, t)),
+      left: 0.1,
+      right: 0.1 + (1.86 + wag) * hold(1.6, 5.1, t),
+      roll: 0.05 * sin(t) + 0.05 * cue.listen + 0.15 * cue.tip,
+      turn: Math.max(hold(6, 9.9, t), hold(2, 10), hold(30, 35)),
+      lids: t % 3.7 < 0.12 ? 0.1 : 1,
     };
     const it = { ...me };
-    const own = hold(4.4, 7.8);
-    it.right = mix(it.right, 2.3 + wag, own);
-    it.left = mix(it.left, 2.3 - wag, own);
-    it.roll += 0.2 * own * sin(4.5 * t);
-    if (gone > 0) {
-      it.up = me.up * (1 - smooth(17.6, 17.8, q)) - 2.6 * hold(22.2, 25);
-      it.left = it.right = 1.3 * hold(20.6, 22) + 0.1;
-    }
-    // It takes a flower out of its hat.
-    const spring = hold(26, 39),
-      grown = smooth(27, 30, q) * spring,
-      petals = smooth(30, 31, q),
-      flown = q - 32.4;
-    it.hx += 1.15 * spring;
-    it.hy -= 0.55 * spring;
-    it.hs = PI * spring;
-    it.right = mix(it.right, 1.9, spring);
-    if (flown > 0) me.left = me.right = mix(me.left, 2.5 + wag, hold(32.4, 38.5));
-    it.left = mix(it.left, 2.3 + 0.2 * sin(5 * t), big);
-    it.right = mix(it.right, 2.3 - 0.2 * sin(5 * t), big);
-    it.claws = big;
-    it.face = Math.max(big, 0.8 * lift);
-    const grow = 1.3 * (1 + 0.28 * big);
+    const own = hold(3.5, 8.1, t);
+    it.right = mix(it.right, 1.86 + wag, own);
+    it.roll += 0.13 * own * sin(2.25 * t);
+    const spring = hold(0.2, 14.7),
+      grown = smooth(1.7, 5, age) * spring,
+      petals = smooth(4.7, 6.4, age),
+      flown = age - 7.2;
+    it.right = mix(it.right, 1.95, spring);
+    const reach = hold(27, 32);
+    it.right = mix(it.right, 1.8, reach);
+    const grow = 1.3 * (1 + 0.16 * reach);
 
     const middle = Math.max(dx, -width / 2 + 420);
     c.save();
@@ -201,12 +150,11 @@ export function woodchuck({ rng, stroke }) {
     c.drawImage(land, -1300, -500);
     ink.setTransform(1, 0, 0, 1, 0, 0);
     ink.clearRect(0, 0, 1100, 760);
-    ink.setTransform(size * grow, 0, -0.1 * size * grow * big, -size * grow, 550, 740);
+    ink.setTransform(size * grow, 0, -0.1 * size * grow * reach, -size * grow, 550, 740);
     ink.save();
     ink.translate(0, it.up);
     critter(ink, it, '#4a55ae');
     ink.restore();
-    topper(ink, it, '#4a55ae');
     if (grown > 0.02) {
       const top = 1.55 + 1.25 * grown,
         tip = 1.15 - 0.6 * grown;
@@ -243,8 +191,8 @@ export function woodchuck({ rng, stroke }) {
     c.restore();
     // Its petals fly off as shadows, and as butterflies where the snow ends.
     if (flown > 0 && flown < 6.5)
-      for (let i = 0; i < 12; i++) {
-        const a = (TAU * i) / 12,
+      for (let i = 0; i < 9; i++) {
+        const a = (TAU * i) / 9,
           u = Math.max(0, flown - 0.08 * i);
         const x = 157 + 55 * Math.cos(a) + (55 + 16 * (i % 5)) * u ** 1.2,
           y = -270 + 55 * sin(a) - (15 * (i % 6) - 10) * (1 - Math.exp(-u)) - 26 * sin(2.4 * u + i);
@@ -268,7 +216,6 @@ export function woodchuck({ rng, stroke }) {
     c.translate(0, me.up);
     critter(c, me);
     c.restore();
-    topper(c, me);
     c.restore();
     c.strokeStyle = '#f3e6f0';
     c.lineWidth = 18;

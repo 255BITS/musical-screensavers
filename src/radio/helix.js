@@ -1,11 +1,9 @@
 import * as T from 'three';
 import { studio, backdrop, sheet, scatter } from './stage.js';
 import { attachHistory } from './history.js';
-import { omens } from './dream.js';
 import { winding } from './encounters.js';
 import { uniform } from '../world.js';
 import { TAU, clamp, mix, wrap } from '../random.js';
-import { kindred } from './kin.js';
 import { keyboard, behind, long, octave, table } from './keyboard.js';
 import { horizon } from './foresight.js';
 
@@ -95,6 +93,7 @@ export function helix(models, seed) {
     fork: uniform(new T.Vector4(99, 0, 0, 0)),
     twine: uniform(new T.Vector4()),
     drawn: uniform(0),
+    melody: uniform(new T.Vector2()),
     hand: uniform(form.turns > 0 ? 1 : -1),
     sun: uniform(new T.Vector3(0.3, 0.16, -1).normalize()),
   });
@@ -148,27 +147,14 @@ export function helix(models, seed) {
       order: 7,
     },
   );
-  const kin = kindred(w, airGLSL);
-
-  // On a great peak all of evolution goes by at once.
-  let conductor;
-  const omen = omens(w, {
-    rest: 60,
-    first: 26,
-    rise: 2.4,
-    hold: 22.6,
-    fall: 2.4,
-    ready: () => conductor.idle,
-  });
-  conductor = conduct(w, kin, omen.value, form.turns > 0 ? 1 : -1, still);
+  const conductor = conduct(w, still);
   const coil = coiled(w, form.knot);
   const at = [0, 0, 0],
-    eye = [0, 0, 0],
-    seat = data.subarray(middle, middle + 3);
+    eye = [0, 0, 0];
   w.updates.push((t, fraction) => {
     const k = conductor.read(fraction);
     const v = w.movement.pose;
-    const time = still ? 0.3 * w.time : w.time;
+    const time = k.time;
     lay(data, form, time, w.movement.response, coil);
     u.twine.value.set(coil.tight, coil.twist, coil.front, coil.light);
     u.drawn.value = coil.shape;
@@ -176,36 +162,19 @@ export function helix(models, seed) {
     // Whole octaves count too, for the winding takes four of them to come round.
     const rest = wrap(k.along, octave);
     u.course.value.set(rest, k.spin + (k.along - rest) * pitch, Math.floor(k.along / octave) % 997, k.along);
-    u.fork.value.set(k.fork, k.leave, k.copies, smooth(k.play));
-    const guest = kin.here * (1 - k.play) * (1 - coil.gone),
-      { play } = k;
-    // A slow arc before it. Further off while there are two, and when
-    // something swims up between us and the strand. For the recital we take a
-    // seat in the middle, and look down on the keys a little.
-    let a =
-        ((still ? 0.12 : 0.34) * Math.sin(0.11 * time + 2 * v[4]) * (1 - 0.6 * guest) + 0.06 * v[5]) *
-          (1 - 0.75 * play) +
-        0.12 * play * Math.sin(0.3 * time),
-      high = mix(0.1 * Math.sin(0.083 * time + v[6]) + 0.05 * v[6], 0.2, play);
-    let far =
-      9.6 +
-      (0.35 * v[7] + 3.9 * k.middle) * (1 - guest) * (1 - play) +
-      5.5 * guest +
-      0.2 * play -
-      0.16 * w.movement.response.punch[0];
-    // To read what the wire draws, we stand right before it.
-    const face = 1 - coil.shape;
-    a *= face;
-    high *= face;
-    if (face < 1) far = mix(9.6, far, face);
-    at[0] = 0.25 * v[8] * (1 - play) * face;
-    at[1] = (0.15 + 2.5 * guest + 1.75 * play) * face;
+    u.fork.value.set(k.fork, k.leave, k.copies, 0);
+    u.melody.value.set(5.2 * Math.sin(k.phase), k.accent);
+    // Give the two daughter strands room without changing the line of sight.
+    const face = 1 - coil.shape,
+      a = ((still ? 0.08 : 0.21) * Math.sin(0.11 * time + 2 * v[4]) + 0.055 * v[5]) * face,
+      high = (0.065 * Math.sin(0.083 * time + v[6]) + 0.04 * v[6]) * face,
+      far = 9.6 + (0.35 * v[7] + 5.15 * k.middle) * face;
+    at[0] = 0.25 * v[8] * face;
+    at[1] = 0.15 * face;
     eye[0] = at[0] + far * Math.sin(a) * Math.cos(high);
     eye[1] = at[1] + far * Math.sin(high);
     eye[2] = far * Math.cos(a) * Math.cos(high);
     w.view(eye, at, 42, 1.2);
-    // Whoever is visiting melts away and leaves the stage to it.
-    kin.place(w.camera, fraction, 0.5 * a, seat, coil.gone);
   });
   return w;
 }
@@ -253,8 +222,6 @@ const tangent = new T.Vector3(),
   toward = new T.Vector3();
 // The axis for this moment, sampled evenly along its length: the points, the
 // direction across the picture and the one towards us.
-// Where in the table the strand passes the middle of the picture.
-const middle = 4 * Math.round((behind / long) * (table - 1));
 // A point of one course, p from 0 at the near end to 1.
 function along_(line, p, j) {
   const n = line.length - 1,
@@ -432,7 +399,6 @@ function coiled(w, knot) {
       size: 1,
       squash: 0,
       front: 9,
-      gone: 0,
     },
     plan = { next: 0, figure: 0, theme: 0, grand: false, times: 0 };
   let wound = 0,
@@ -485,8 +451,6 @@ function coiled(w, knot) {
     const drawn = smooth((wound - 0.2) / 0.75);
     if (drawn > 0 && out.shape === 0) out.figure = plan.figure;
     out.shape = drawn > out.shape ? drawn : Math.max(drawn, out.shape - 6 * dt);
-    // The visitor stays away until the sign has sprung open and been seen.
-    out.gone = out.age < 2.5 && popped > 0 ? 1 : clamp(Math.max(1.1 * out.shape, out.gone - 0.7 * dt));
     // A last held breath, just before.
     breath += ((coming && !f.calm ? smooth((0.7 - f.until) / 0.65) : 0) - breath) * Math.min(1, dt * 9);
     out.size = (planned && plan.grand ? 1.06 : 1) * (1 - 0.1 * breath);
@@ -508,41 +472,38 @@ function coiled(w, knot) {
   return out;
 }
 
-function conduct(w, kin, omen, hand, still) {
-  const pace = still ? 0.45 : 1;
-  // First comes a fish, for nobody should wait for long. Then the strand is
-  // copied; then the bird is back, and stays.
-  const order = ['climb', 'recital'];
+function conduct(w, still) {
+  const pace = still ? 0.4 : 1;
   let stage = 0,
     age = 0,
-    turn = 0,
     speed = 0.6;
-  const now = { along: 40 * w.rng(), spin: 6 * w.rng(), fork: 99, leave: 0, copies: 3.6, middle: 0, play: 0 };
+  const now = {
+    along: 40 * w.rng(),
+    spin: 6 * w.rng(),
+    fork: 99, leave: 0, copies: 3.6, middle: 0,
+    time: 0, phase: 0, accent: 0,
+  };
   const last = { ...now },
     out = { ...now };
   w.simulations.push((dt) => {
-    // In a silence it stops where it is.
-    const going = 1 - 0.9 * w.foresight.pause[1];
     Object.assign(last, now);
-    const { punch } = w.meter.response;
-    const goal = 0.35 + 0.5 * w.meter.drive + 0.5 * punch[0];
+    const active = w.musicActivity ?? 1,
+      going = (0.18 + 0.82 * active) * (1 - 0.72 * w.foresight.pause[1]),
+      { punch } = w.meter.response,
+      hit = active * clamp(0.75 * punch[0] + 0.52 * punch[2]),
+      goal = 0.32 + 0.58 * w.meter.drive + 0.42 * hit,
+      step = dt * pace * going;
     speed += (goal - speed) * -Math.expm1(-dt * 3);
-    now.along += dt * speed * pace * going;
-    now.spin += dt * (0.16 * (1 - now.play) - speed * pitch * now.play) * pace * going;
-    age += dt;
-    kin.step(dt, punch, pace);
-    now.play += (Number(kin.ape > 0.4) - now.play) * -Math.expm1(-dt * 1.3);
-    // While somebody plays, the strand lies flat under the hands.
-    const off = -hand * 0.5 * Math.PI - now.along * pitch - now.spin;
-    now.spin += (off - TAU * Math.round(off / TAU)) * now.play * -Math.expm1(-dt * 2.4);
+    now.time += step;
+    now.phase += step * (0.26 + 0.25 * speed);
+    now.accent += (hit - now.accent) * -Math.expm1(-dt * (hit > now.accent ? 10 : 3));
+    now.along += step * speed;
+    now.spin += step * 0.115;
+    age += dt * (stage === 0 ? going : 0.34 + 0.66 * active);
     if (stage === 0) {
-      if (kin.busy) age = 0;
-      else if (omen.y >= 0 && omen.y < 1) kin.begin('whole');
-      else if (age > (turn === 0 ? 2.2 : turn % 2 ? 0.6 : 1.4)) {
-        // A visit, then a copy, by turns.
-        if (turn % 2) stage = 1;
-        else kin.begin(order[(turn / 2) % 2]);
-        turn++;
+      // A strong phrase can start a split. No timer starts it in silence.
+      if (age > 12 && active > 0.55 && (hit > 0.5 || w.foresight.signal[1] > 0.65)) {
+        stage = 1;
         age = 0;
       }
     } else if (stage === 1) {
@@ -564,13 +525,10 @@ function conduct(w, kin, omen, hand, still) {
         now.copies = Math.min(8, now.copies + 1);
       }
     }
-    const two = stage === 1 ? clamp((age - 1) / 3) : 0;
+    const two = stage === 1 ? clamp((age - 0.7) / 2.4) : stage === 2 ? 1 - now.leave : 0;
     now.middle += (two - now.middle) * -Math.expm1(-dt * 1.1);
   });
   return {
-    get idle() {
-      return stage === 0 && !kin.busy;
-    },
     read(f) {
       for (const key in now) out[key] = mix(last[key], now[key], f);
       return out;

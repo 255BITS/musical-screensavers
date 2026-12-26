@@ -43,6 +43,7 @@ export class Walk {
     Object.assign(this, { w, cloud, rng, calm, materials });
     this.space = names.indexOf('galaxy');
     this.time = 0;
+    this.attack = 0;
     this.luck = Array.from({ length: 4 }, () => 2 * PI * rng());
     this.deck = [];
     this.shape = this.draw(true);
@@ -159,7 +160,15 @@ export class Walk {
   step(dt, omen) {
     const { w, eye, calm } = this,
       f = w.foresight;
-    this.time += dt;
+    const active = w.musicActivity ?? clamp((w.air?.level ?? 0) / 0.3),
+      pace = 0.12 + 0.88 * active;
+    this.time += dt * pace;
+    // Follow the attack above its recent level. A sustained pad or room
+    // noise cannot start an endless series of dissolves.
+    const punch = w.meter?.response.punch,
+      level = punch ? 0.7 * punch[0] + 0.3 * punch[3] : w.air?.level ?? 0,
+      accent = punch ? level - this.attack : level;
+    this.attack += (level - this.attack) * -expm1(-dt * 1.9);
     this.uWas = this.u;
     if (this.moving) {
       const pace = 1 + 0.25 * clamp(w.air?.level ?? 0) + 0.2 * f.signal[1];
@@ -168,7 +177,7 @@ export class Walk {
     } else this.held += dt;
     // The great moment. omens() calls a little ahead of it, when the song is known.
     const age = omen.x > 0 || omen.y > 0 ? omen.y : -1;
-    if (age >= 0 && !this.bursting) {
+    if (age >= 0 && active > 0.48 && !this.bursting && !this.moving) {
       this.bursting = true;
       this.healing = false;
       this.since = 0;
@@ -185,10 +194,11 @@ export class Walk {
         this.since = 99;
       }
     } else if (!this.moving) {
-      // A smaller arrival starts the next change; without one it comes by itself.
-      const soon = !calm && f.until < 0.6 && this.held > 3.5;
-      const waits = f.until < 6 && this.held < this.stay + 5;
-      if (!this.writing && (soon || (this.held > this.stay && !waits))) this.go(this.other, calm ? 10 : 8);
+      // Let one intact relic hold the room until a phrase or accent
+      // gives the next one a reason to form.
+      const arrival = f.struck !== this.struck || (f.until < 0.45 && f.force > 0.6);
+      const ready = this.held > this.stay && (arrival || accent > 0.26);
+      if (!this.writing && active > 0.48 && ready) this.go(this.other, calm ? 10 : 7.5);
     }
     this.dyeWas = this.dye;
     this.dye = min(1, this.dye + dt / 5);
@@ -203,7 +213,7 @@ export class Walk {
     const dusty = this.to === 2,
       t = this.time * (calm ? 0.45 : 1);
     this.spinWas = this.spin;
-    this.spin += dt * (calm ? 0.1 : 0.2);
+    this.spin += dt * pace * (calm ? 0.075 : 0.17);
     // We begin to follow only when the next figure takes shape.
     if (!this.moving || this.u > 0.3 || !this.seen) this.seen = this.frame(this.shape, this.close);
     if (dusty) this.seen = this.frame(this.space);

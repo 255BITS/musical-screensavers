@@ -865,6 +865,8 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
           cat: scene.catState,
           title: scene.titleState,
           eye: scene.camera.position.toArray(),
+          fov: scene.camera.fov,
+          orientation: scene.camera.quaternion.toArray(),
           site: Array.from(scene.layout),
           shot: Array.from(scene.take.shot),
           score: Array.from(scene.take.score),

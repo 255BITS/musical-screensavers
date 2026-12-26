@@ -38,17 +38,14 @@ export function weathered(w) {
 }
 
 export function skies(w) {
-  const letters = (w.uniforms.letters = uniform(new T.Vector4(0, 0, 1, 1)));
-  const wording = (w.uniforms.wording = uniform(0));
-  w.updates.push(() => {
-    if (w.letterBox?.z > 0) letters.value.copy(w.letterBox);
-    wording.value = w.caption ?? 0;
-  });
+  w.uniforms.letters = uniform(new T.Vector4(0, 0, 1, 1));
+  w.uniforms.wording = uniform(0);
   return backdrop(
     w,
     /* glsl */ `
     uniform mat4 projectionMatrix;
     uniform vec4 letters;
+    uniform int veilRow;
     uniform float wording;
     ${yearGLSL}
     const vec3 edge_[4]=vec3[4](vec3(.36,.32,.50),vec3(.60,.84,.90),vec3(1.10,.64,.24),vec3(1.05,.32,.10));
@@ -77,7 +74,8 @@ export function skies(w) {
     vec3 sky(vec3 d,vec2 at){
       float up=max(0.,d.y),x=d.x/max(.2,-d.z);
       vec2 q=vec2(x*2.1+.012*clock+.05*sin(clock*.04),up*8.);
-      float cloud=fbm(q+vec2(4.,1.))*.75+.35*fbm(q*2.7+3.);
+      vec4 veil=fieldAt(neuralA,veilRow,8,q*vec2(3.5,1.6));
+      float cloud=fbm(q+vec2(4.,1.)+.28*veil.xy)*.75+.35*fbm(q*2.7+3.+.24*veil.zw)+.07*veil.z;
       vec3 o=normalize(vec3(-.075,.150,-1.));
       float far=acos(clamp(dot(d,o),-1.,1.));
       vec2 g=vec2(x,up)*62.,cell=floor(g);
@@ -259,12 +257,15 @@ export function weather(w) {
     float d4=hash21(vec2(id,4.));
     float drop=fract(dice.y-(.045+.03*d4)*clock);
     p=vec3((dice.x-.5)*24.,-.4+9.6*drop,-4.+11.*dice.z);
-    p.x+=.5*sin(.7*clock+tau*d4)+.6*windShift+1.2*(1.-drop);
+    // Each little gust turns the snowflakes in winter, the falling
+    // petals in spring and the last of the leaves in autumn.
+    vec4 gust=texelFetch(neuralA,fieldCell(monarchRow,(idx*19)&2047),0);
+    p.x+=(.5+.18*gust.x)*sin(.7*clock+tau*d4+.34*gust.y)+.6*windShift+1.2*(1.-drop);
     Season s=seasonOf(p);
     int k=s.now;
     float show=smoothstep(.0,.35,s.age);
-    angle=clock*(1.+d4)+id;
-    if(k==0){size=.030+.026*d4;paint=vec3(.92,.96,1.1);alpha=.9;}
+    angle=clock*(1.+d4)+id+.43*gust.z;
+    if(k==0){size=.030+.026*d4+.006*gust.w;paint=vec3(.92,.96,1.1);alpha=.9;}
     else if(k==1){size=.050+.02*d4;shape=vec2(1.,.45+.5*abs(sin(2.*clock+id)));paint=mix(vec3(1.,.30,.48),vec3(1.,.72,.80),dice.x);alpha=step(.55,d4);}
     else if(k==2){
       p.y=-.2+3.6*fract(-dice.y+.03*clock*(1.+d4))*dice.x+.3;
@@ -279,7 +280,7 @@ export function weather(w) {
     {
       glow: false,
       order: 12,
-      code: `uniform float windShift;\n${yearGLSL}`,
+      code: `uniform float windShift;\nuniform int monarchRow;\n${yearGLSL}`,
       fragment: /* glsl */ `
       float r=length(st);
       gl_FragColor=vec4(paint,alpha>1.5?(alpha-2.)*exp(-5.*r*r):alpha*smoothstep(1.,.75,r));`,

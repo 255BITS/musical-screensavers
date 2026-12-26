@@ -331,7 +331,9 @@ const facade = /* glsl */ `
         float joined=smoothstep(.8*mood,.8*mood+.2,gaze.w);
         float ring=length(seen-vec2(0.,29.))/62.;
         float hit=dot(chordAt(ring,.13*floor(seen.x*.1)),vec3(.5,.35,.3));
-        vec3 dot_=pic.rgb*(.74+.4*mood)*(1.+.55*hit);
+        // A passing wave across the windows keeps the image on the facade.
+        float streak=pow(.5+.5*cos(.115*seen.x+.045*seen.y-.41*swift),10.);
+        vec3 dot_=pic.rgb*(.74+.4*mood)*(1.+.55*hit+.24*streak*(.4+lightBand(band)));
         float mine=roleOf.x>.5?1.:1.-flight.x;
         light=mix(light*mix(1.,.3,joined),dot_,pic.a*joined*mine);
       }

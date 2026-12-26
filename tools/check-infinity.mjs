@@ -1,5 +1,5 @@
-// Hold the music, director, light and time still. The last and first
-// coordinate charts must show the same picture, yet a half turn must not.
+// The inlaid beetle and the prism now follow their own clocks. Repainting
+// at one timestamp must hold the pose, and advancing must move the subject.
 import assert from 'node:assert/strict';
 import { launch, open } from './browser.mjs';
 
@@ -17,8 +17,7 @@ for (const disable of [false, true]) {
         [872, 280, 891],
       ]) {
         process.env.SEED = String(seed);
-        // The set piece keeps its own time, so leave it asleep: this is about
-        // the pattern meeting itself.
+        // Check the regular flight before the occasional extra flock.
         const { page, errors } = await open(browser, width, height, undefined, (page) =>
           page.addInitScript(() => (window.midwinterOmen = false))
         );
@@ -29,8 +28,12 @@ for (const disable of [false, true]) {
             const gl = canvas.getContext('webgl2'),
               w = canvas.width,
               h = canvas.height;
-            function pixels(t, u) {
-              window.testPassage = u;
+            // Render the intervening wing beats. A multi-second jump makes
+            // a poor stand-in for a flight that steers on every frame.
+            let now = 0;
+            function pixels(t) {
+              while (now + 1 / 12 < t) p.draw((now += 1 / 12));
+              now = t;
               const { scene } = p.draw(t);
               if (scene !== window.testScene) throw Error('Wrong scene');
               if (!gl) return canvas.getContext('2d').getImageData(0, 0, w, h).data;
@@ -47,13 +50,12 @@ for (const disable of [false, true]) {
             };
             p.draw(0);
             return [2.8, 13.61, 34.5].map((t) => {
-              // The Canvas mosaic carries its integer scroll count into
-              // the tile identity. Compare just before and after rollover.
-              const tile = !gl && window.testScene === 'mosaic';
-              const end = pixels(t, tile ? 1 - 1e-8 : 1),
-                start = pixels(t, tile ? 1 : 0);
-              // The rose is continuous in radius, with no time rollover.
-              const next = pixels(t + (window.testScene === 'prism' ? 0.57 : 0), 0.5);
+              const start = pixels(t),
+                repeat = pixels(t),
+                next = pixels(t + 0.57);
+              // A beat moves a few feathers against a dark sky. Follow the
+              // whole flight from one pose into the next as well.
+              const later = pixels(t + 10.5);
               const edges = Array.from({ length: 4 }, (_, i) => {
                 let sum = 0,
                   count = 0;
@@ -68,8 +70,9 @@ for (const disable of [false, true]) {
               });
               return {
                 gl: !!gl,
-                seam: distance(end, start),
-                travel: distance(start, next),
+                repaint: distance(start, repeat),
+                beat: distance(start, next),
+                travel: distance(start, later),
                 edge: Math.min(...edges),
               };
             });
@@ -80,18 +83,20 @@ for (const disable of [false, true]) {
             name,
             width,
             height,
-            'join / motion / dimmest edge',
+            'repaint / beat / motion / dimmest edge',
             samples
               .map(
-                ({ seam, travel, edge }) => seam.toFixed(3) + '/' + travel.toFixed(1) + '/' + edge.toFixed(1)
+                ({ repaint, beat, travel, edge }) =>
+                  [repaint.toFixed(3), beat.toFixed(1), travel.toFixed(1), edge.toFixed(1)].join('/')
               )
               .join(' ')
           );
-          for (const { gl, seam, travel, edge } of samples) {
+          for (const { gl, repaint, beat, travel, edge } of samples) {
             assert.equal(gl, !disable);
+            assert.ok(beat > (name === 'mosaic' ? 5 : 0.5), 'no motion over a beat');
             assert.ok(travel > 5, 'frozen pattern');
             assert.ok(edge > 12, 'blank edge');
-            assert.ok(seam < 0.5 && seam < travel * 0.03, 'visible jump at the join');
+            assert.ok(repaint < 0.5 && repaint < Math.min(beat, travel) * 0.03, 'visible jump on repaint');
           }
         } finally {
           await page.close();

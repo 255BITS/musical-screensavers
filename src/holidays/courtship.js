@@ -40,7 +40,7 @@ export const courtship = gradual(function* (models, seed, showTitle, edition) {
   yield;
   reeds(w);
   yield;
-  lanterns(w, w.special ? 120 : 70);
+  lanterns(w, w.special ? 38 : 26);
   mist(w);
   // The one above the water and the one in it are two birds each: the first is
   // seen by us, the other only by the lake.
@@ -59,11 +59,11 @@ export const courtship = gradual(function* (models, seed, showTitle, edition) {
   const emerge = drip(w);
   flutter(w, 'petal', {
     kind: 'petal',
-    count: w.special ? 150 : 80,
+    count: w.special ? 42 : 26,
     extent: [15, 8, 9, 1.413],
     center: [0, 3.2, -1.4],
-    size: 0.05,
-    rate: 0.6,
+    size: 0.036,
+    rate: 0.36,
     palette: [0xb33a62, 0xff8fa8, 0xffc9bd],
   });
   lake(w, { level: 0, z: -4, depth: 34, waves: 0.62, tint: 0x120a20, gleam: 1.9 });
@@ -81,7 +81,7 @@ export const courtship = gradual(function* (models, seed, showTitle, edition) {
   };
   w.clarity.value = 0.9;
   w.mirrorScale = 0.5;
-  w.bloom = 0.16;
+  w.bloom = 0.12;
   w.exposure = 1;
 
   // The white one lives on the left, clear of the greeting.
@@ -127,8 +127,11 @@ export const courtship = gradual(function* (models, seed, showTitle, edition) {
     const next = (name) => ([act, age] = [name, 0]);
     if (act === 'alone' && over(10.6, 11.8)) next('cross');
     else if (act === 'cross' && over(6.6, 7.6)) next('meet');
-    else if (act === 'meet' && over(7.5, 9)) next('young');
-    else if (act === 'young' && over(16.8, 18)) next('rise');
+    // Leave the two reflections together in quiet water. A fresh attack
+    // brings out the brood. Once committed they always get back underwater.
+    else if (act === 'meet' && age > 7.5 && air.accent.fresh) next('young');
+    else if (act === 'meet' && age > 24) next('sink');
+    else if (act === 'young' && over(17.8, 19)) next(air.level > 0.045 ? 'rise' : 'sink');
     else if (act === 'rise' && over(10, 11.5)) next('sink');
     else if (act === 'sink' && over(6.4, 7.2)) next('alone');
     const alone = act === 'alone',
@@ -158,25 +161,7 @@ export const courtship = gradual(function* (models, seed, showTitle, edition) {
     w.uniforms.glint.value += (air.level - w.uniforms.glint.value) * -Math.expm1(-2 * dt);
   });
 
-  const write = titles(
-    w,
-    w.special
-      ? [
-          ['Yours', 'Always'],
-          ['Two of', 'a Kind'],
-          ['With', 'Love'],
-          ['Save this', 'Dance'],
-          ['My heart', 'is Yours'],
-        ]
-      : [
-          ['Be my', 'Valentine'],
-          ['Side by', 'Side'],
-          ['Better', 'Together'],
-          ['Under the', 'Same Moon'],
-          ['Just us', 'Two'],
-        ],
-    { y: 0.735, width: 0.352, ready: () => (act === 'meet' || act === 'alone') && age > 0.5 && age < 3 },
-  );
+  const write = titles(w, { y: 0.735, width: 0.329, pace: 0.71, crest: null });
   w.perch = lane(w, { at: 0.15, tall: 0.115 });
 
   const place = (bird, x, y, z, yaw, size) => {
@@ -229,6 +214,10 @@ export const courtship = gradual(function* (models, seed, showTitle, edition) {
   w.updates.push((t) => {
     const a = w.movement.pose;
     const q = write(t);
+    // Clear the lanterns on the cue's clock, independent of frame rate.
+    const clearing = w.uniforms.letters.value.copy(w.letterBox);
+    clearing.z *= q;
+    clearing.w *= q;
     const { apart, heart, bow, low, near, raise, across, up, own } = now;
     const free = 1 - Math.max(heart, 0);
     const beat = 0.5 + 0.5 * sin(2.6 * w.uniforms.clock.value);
@@ -278,8 +267,8 @@ export const courtship = gradual(function* (models, seed, showTitle, edition) {
 
     // Where the heart is. It must stand before the moon, whoever makes it.
     view.x = (0.3 - 0.75 * q) * low;
-    const range = mix(mix(9.1 + 0.35 * a[6], 8.3, low), 5.6 + 0.2 * a[6], near);
-    const sway = (calm ? 0.25 : 1) * (0.075 * a[4] + 0.05 * sin(0.17 * t)) * (1 - 0.6 * low);
+    const range = mix(mix(9.1 + 0.35 * a[6], 8.3, low), 7.7 + 0.15 * a[6], near);
+    const sway = (calm ? 0.25 : 1) * (0.042 * a[4] + 0.026 * sin(0.17 * t)) * (1 - 0.6 * low);
     eye.set(view.x + range * sin(sway), mix(mix(0.62 + 0.1 * a[5], 0.8, low), 0.62, near), range * cos(sway));
     // The heart is at another distance each time.
     const far = 1.5 * near;
@@ -288,7 +277,7 @@ export const courtship = gradual(function* (models, seed, showTitle, edition) {
     orb.y = mix((middle - eye.y) / (range - far), 0.03, low) + 0.05 * near + 0.05 * raise;
     orb.normalize();
     const look = mix(mix(0.52, 0.02, low), 0.36, near) + 0.3 * raise;
-    frame(w, eye.toArray(), [view.x, look, 0], mix(35.6, 35, low), 0.19 * q * (1 - near), 1.75);
+    frame(w, eye.toArray(), [view.x, look, 0], mix(35.6, 35, low), 0.11 * q * (1 - near), 1.75);
     w.focus = range - far;
     w.aperture = 1.1;
   });

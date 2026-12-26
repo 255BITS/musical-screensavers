@@ -414,7 +414,7 @@ vec3 painted(float hue,vec3 at,vec3 eye){
 
 export function mirage(models, seed) {
   const w = studio(models, seed, 'mirage', { bloom: 0.15, exposure: 0.9 });
-  const omen = omens(w, { rest: 30, first: 10, rise: 5.5, hold: 22, fall: 5 });
+  const omen = omens(w, { rest: 30, first: 10, rise: 5.5, hold: 22, fall: 5, ready: () => w.musicActivity > 0.55 });
   const hours = [
     [0x16c8d8, 0x3a1fa8, 0xff8a5c],
     [0xff7a5c, 0x12356e, 0xffcf7a],
@@ -492,13 +492,13 @@ export function mirage(models, seed) {
     // It stays for a while and then lifts away.
     const held = show.power * (1 - smooth(1.9, 5.4, show.age));
     show.open = Math.max(show.down, held);
-    time += dt * (0.93 + 0.2 * Math.min(1, w.meter.drive ?? 0)) * pace();
+    const underway = w.inscription?.due ? 1 : 0.2 + 0.8 * w.musicActivity;
+    time += dt * (0.89 + 0.21 * Math.min(1, w.meter.drive ?? 0)) * pace() * underway;
   });
   const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const here = spot(),
     next = spot(),
-    lead = spot(),
-    ahead = spot();
+    lead = spot();
   const pose = new T.Matrix4(),
     beam = new T.Vector3(),
     mast = new T.Vector3(),
@@ -585,7 +585,6 @@ export function mirage(models, seed) {
     away = mix(gave, give, fraction);
     for (let i = 0; i < fleet; i++) launch(i, now);
     voyage.at(now, lead);
-    voyage.at(now + 1.1, ahead);
 
     for (let i = 0; i < wakes; i++) {
       const age = 0.17 * i,
@@ -608,6 +607,9 @@ export function mirage(models, seed) {
     look.copy(tug.at).addScaledVector(tug.up, 0.55 + 3.1 * tug.high);
     beam.copy(tug.at).sub(plan.center).normalize();
     look.addScaledVector(beam, 1.7 * tug.high);
+    // The tow swings out beyond the rim on the bends. Keep the moon
+    // to the seaward side of the sails as the ship turns away from us.
+    look.x += 2.05 * beam.x * tug.high;
     beam.crossVectors(tug.way, tug.up).normalize();
     look.addScaledVector(beam, -1.8 * plan.side * (1 - tug.high));
     const drop = u.moonAt.value;
@@ -632,10 +634,11 @@ export function mirage(models, seed) {
     slack.set(0, towed > 0.02 ? 0.16 + 0.05 * Math.sin(2.3 * w.time) : 0, smooth(0.55, 0.95, towed));
 
     // On the shore, or in the crow's nest of a ship that sails behind.
-    const lakeside = quiet ? 0 : aboard(lead.t);
-    eye.set(0.16 * Math.sin(0.14 * t), 1.45 + 0.16 * v[5], 0.4 * v[6]);
-    const follow = 0.22 * smooth(0, 9, -lead.at.z - 6) + 0.05;
-    aim.set(plan.side * -0.6 + 0.4 * v[4] + 0.18 * lead.at.x, 2.05 + 0.3 * v[7], -10);
+    const active = w.musicActivity,
+      lakeside = quiet ? 0 : aboard(lead.t);
+    eye.set(0.13 * Math.sin(0.14 * now), 1.45 + 0.16 * v[5], 0.4 * v[6]);
+    const follow = 0.16 * smooth(0, 9, -lead.at.z - 6) + 0.065;
+    aim.set(plan.side * -0.6 + 0.3 * v[4] + 0.145 * lead.at.x, 2.05 + 0.3 * v[7], -10);
     aim.lerp(
       look.copy(lead.at).multiplyScalar(10 / Math.max(6, -lead.at.z)),
       quiet ? follow * lead.high * 2 : follow * (1 - lead.high),
@@ -653,35 +656,25 @@ export function mirage(models, seed) {
     if (lakeside > 0) {
       const s = lead;
       beam.crossVectors(s.way, s.up).normalize();
-      // It swings from one quarter to the other and lets the ship run ahead.
-      // On the way down it goes round to the bow and looks back at the planet.
-      const leg = clamp((s.t - 11) / 18),
-        round = Math.PI * smooth(20.5, 27, s.t),
-        swing = plan.side * (2.3 + 2.6 * Math.sin(Math.PI * leg) * Math.cos(TAU * leg)) * Math.cos(round);
-      const astern = 5.6 + 1.1 * hail + 3.2 * Math.sin(round) + 1.6 * Math.sin(TAU * leg) + 0.4 * v[6],
-        high = 1.7 + 1.5 * Math.sin(Math.PI * leg) ** 2 + 0.25 * v[5];
-      look.copy(s.at).sub(plan.center).normalize();
+      // Travel alongside the ship, keeping the same side of the sky in
+      // view for the entire orbit. On the far side a radial offset keeps
+      // the camera clear of the planet. A short lead leaves room for sails.
+      const k = lakeside,
+        radius = look.copy(s.at).sub(plan.center).normalize(),
+        leadBy = 0.46 + 0.32 * active;
       chase
-        .copy(s.at)
-        .addScaledVector(s.way, -astern * Math.cos(round))
-        .addScaledVector(look, astern * Math.sin(round))
-        .addScaledVector(s.up, high)
-        .addScaledVector(beam, swing);
-      look
-        .copy(ahead.at)
-        .lerp(s.at, mix(0.72, 1, smooth(20.5, 24, s.t)))
-        .addScaledVector(s.up, 1.35)
-        .addScaledVector(beam, -swing * 0.32);
-      // And a little away from the planet, which would stand through that water.
+        .set(0.88 * plan.side, 2.72 + 0.19 * v[5], 8.35 + 0.9 * hail + 0.22 * v[6])
+        .add(s.at)
+        .addScaledVector(radius, 1.4)
+        .addScaledVector(s.way, -0.86);
+      look.copy(s.at).addScaledVector(s.up, 1.4).addScaledVector(s.way, leadBy);
       const beside = clamp(mast.copy(plan.center).sub(s.at).dot(beam) / 6, -1, 1),
         off = hail * chase.distanceTo(look);
-      look.addScaledVector(s.up, 0.2 * off).addScaledVector(beam, -0.37 * beside * off);
-      const k = lakeside;
+      look.addScaledVector(s.up, 0.16 * off).addScaledVector(beam, -0.19 * beside * off);
       eye.lerp(chase, k);
-      eye.y = Math.max(eye.y, 0.55);
       aim.lerp(look, k);
-      up.lerp(s.up, k * 0.9).normalize();
-      fov = mix(fov, 54 + 11 * hail, k);
+      up.lerp(s.up, k * (0.09 + 0.1 * active)).normalize();
+      fov = mix(fov, 48 + 11 * hail, k);
     }
     aim.y += 2.1 * tip * (1 - lakeside) * eye.distanceTo(aim) * 0.1;
     w.camera.up.copy(up);

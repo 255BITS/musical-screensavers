@@ -4,7 +4,7 @@ import { omens } from './dream.js';
 import { onSky } from './subject.js';
 import { mirror } from './mirror.js';
 import { gradual } from '../gradual.js';
-import { clamp, mix, random, shuffled, smooth } from '../random.js';
+import { clamp, mix, random, smooth } from '../random.js';
 import { uniform, color } from '../world.js';
 import { pictures } from './metropolis-faces.js';
 import { lamps, signs, street, town, townGLSL } from './metropolis-town.js';
@@ -19,11 +19,7 @@ import { freighter, freighterGLSL } from './metropolis-freighter.js';
 // picture: a face as wide as a district wakes up, blinks and watches the cars.
 // Then we drive in between its eyes, and something runs along with us through
 // the windows. At a peak the owl spreads its wings, which are skyscrapers.
-const owl = 0,
-  cat = 1,
-  whale = 2,
-  horses = 3,
-  serpent = 4;
+const owl = 0;
 const harbor = 21.5,
   ride = 17;
 const { sin, exp, PI } = Math;
@@ -90,8 +86,8 @@ export const metropolis = gradual(function* (models, seed) {
   return w;
 });
 
-// The program of a visit. Faces over the harbor and rides through the avenue
-// take turns, and the music pushes the hands of the clock.
+// The owl keeps watch over the harbor. A long phrase takes us through
+// the avenue between its eyes, and up to the same moon over the rooftops.
 class Stage {
   constructor(w, rng, omen, sail) {
     this.w = w;
@@ -100,16 +96,13 @@ class Stage {
     // No owl was recorded: its wings go the doves' way, very slowly.
     this.owlBeat = new BeatShape(wingbeats(w), 'dove', Math.floor(1e4 * (1 + w.design[2])));
     const v = w.design;
-    const guests = shuffled(v[9] > 0 ? [cat, whale, horses] : [cat, serpent, horses], rng);
-    this.program = [owl, ...guests].flatMap((face) => [
-      { town: true, face },
-      { town: false, face },
-    ]);
+    this.program = [{ town: true }, { town: false }];
     // Who asked for less motion stays on the quay.
     this.still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     if (this.still) this.program = this.program.filter((act) => act.town);
     this.part = 0;
     this.age = 0;
+    this.quay = 0;
     this.first = true;
     this.side = v[4] > 0 ? 1 : -1;
     this.look = [0, 0, 0, 0];
@@ -171,6 +164,8 @@ class Stage {
     const { w, omen, rng } = this;
     const { punch, mass } = w.meter.response;
     const flying = omen.value.y >= 0;
+    const music = w.musicActivity;
+    this.quay += dt * (0.12 + 0.88 * music);
     this.blackout(dt);
     this.lastAge = this.age;
     this.last = this.look.slice();
@@ -185,16 +180,21 @@ class Stage {
     this.linger += clamp(+stay - this.linger, -1.5 * dt, 1.5 * dt);
     // A title that waits for the town brings the ride home sooner.
     const haste = !this.act.town && w.inscription.due ? 2.3 : 1;
-    this.age += dt * (flying ? 0.05 : (0.94 + 0.3 * w.meter.drive + 0.3 * mass[3]) * (1 - 0.92 * this.linger) * haste);
+    const settled = this.first ? 3.8 : 9;
+    // An interrupted drive coasts to a stop in the avenue. Once the
+    // camera is already in the clouds, let it settle back on the quay.
+    const pace = this.act.town ? (this.age >= settled ? 0.59 * music : 1) : (this.age < 9.2 ? music : 1);
+    const flow = (0.94 + 0.3 * w.meter.drive + 0.3 * mass[3]) * (1 - 0.92 * this.linger);
+    this.age += dt * (flying ? 0.05 : pace * flow * haste);
     // Nor does the bird have to be cut off in the air.
-    if (!flying && this.age > (this.act.town ? harbor : ride)) {
+    if (!flying && (!this.act.town || music > 0.6) && this.age > (this.act.town ? harbor : ride)) {
       this.part = (this.part + 1) % this.program.length;
       this.age = this.lastAge = 0;
       this.first = false;
       this.blink = 2.4;
     }
     // It looks at one thing for a while, then quickly at another.
-    this.blink -= dt;
+    this.blink -= dt * (0.32 + 0.52 * music);
     if (this.blink < 0) {
       this.blink = 1.5 + 2.4 * rng();
       this.wink = 1;
@@ -213,28 +213,21 @@ class Stage {
     const u = w.uniforms;
     const v = w.movement.pose;
     const age = mix(this.lastAge, this.age, fraction);
-    const t = w.time;
+    const t = this.quay;
     const [bird, since] = omen.value;
     const waking = this.first ? smooth(1.6, 2.6, age) : smooth(2.6, 3.6, age);
     const shut = Math.sin(PI * clamp(this.wink)) ** 2;
     const lid = act.town ? Math.max(1 - waking, shut) : 0;
-    let kind = act.face;
-    // For the great flight everybody makes room for the owl.
     let awake = act.town ? (this.first ? 1 : smooth(0.6, 2.4, age)) : 1 - smooth(3.4, 5.2, age);
     if (this.still) awake *= 1 - smooth(harbor - 1.6, harbor, age);
-    if (act.town && since >= 0 && kind !== owl) {
-      awake *= Math.abs(2 * clamp(since / 1.4) - 1);
-      if (since > 0.7 && since < 13) kind = owl;
-    }
-    const nod = 0.05 * sin(0.7 * t) + 0.14 * this.side * bump((age - 9.2) / 3.2) * (kind < whale);
-    u.mien.value.set(kind, lid, lid, nod * (1 - bird));
+    const nod = 0.032 * sin(0.63 * this.quay) + 0.065 * this.side * bump((age - 9.2) / 3.2);
+    u.mien.value.set(owl, lid, lid, nod * (1 - bird));
     u.gaze.value.set(
       mix(this.last[0], this.look[0], fraction),
       mix(this.last[1], this.look[1], fraction),
       this.pupil,
       awake,
     );
-    if (kind >= whale) u.gaze.value.x = clamp((age - 1.5) / (harbor - 2), 0, 0.999);
     u.speak.value = w.movement.response.punch[1];
     u.squint.value = act.town ? 0 : 3.2 * smooth(0.8, 3, age);
     u.inTown.value = act.town ? 0 : smooth(2.5, 8, age);
@@ -245,7 +238,7 @@ class Stage {
     // root, middle and tip of the wing, each a little later, then the body
     u.owlWing.value.set(owl_.stroke(beat), owl_.stroke(beat - 0.055), owl_.stroke(beat - 0.11), owl_.rise(beat));
     // Where the camera stands on the quay and looks to, also as the ride begins.
-    const wander = 6 * sin(0.13 * t + 2 * v[4]);
+    const wander = 2.2 * sin(0.13 * this.quay + 2 * v[4]);
     const eye = [wander, 9 + 0.8 * v[5], 104 + 3 * v[6]];
     let slope = [0, 5.4 / eye[2]],
       fov = 41.5,
@@ -255,11 +248,11 @@ class Stage {
       // Along the quay. Once, the camera steps aside, and the face comes apart
       // into houses that stand far behind each other.
       const aside =
-        34 *
+        14 *
         this.side *
         bump((age - 13.4) / 5.6) *
         (1 - bird) *
-        (this.still ? 0 : act.face < whale ? 1 : 0.25);
+        (this.still ? 0 : 1);
       up = this.first || this.still ? 0 : 1 - smooth(0, 3.2, age);
       eye[0] = wander * (1 - bird) + aside;
       eye[1] += 62 * up - 2.5 * bird;

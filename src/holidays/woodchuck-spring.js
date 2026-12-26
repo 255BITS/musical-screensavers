@@ -8,7 +8,7 @@ import { Poses, Wings, bodyGLSL, insect, wingGLSL } from './butterfly.js';
 
 const { sin, cos, exp, atan2, PI, hypot } = Math;
 const wrap = (a) => atan2(sin(a), cos(a));
-const count = 15;
+const count = 9;
 const dyes = [0xff7a12, 0xffc21f, 0x3f9dff, 0xff5c8f, 0xfff1d6];
 // Beds of flowers. Each melts the snow it stands in.
 export const beds = 11;
@@ -29,15 +29,13 @@ export function* butterflies(w, rng, crest) {
     (y < crest(x) + 0.5 ? Math.max(0, -2.1 - z) : 0) +
     Math.max(0, 1.5 - hypot(x + 2.32, z)) * (y < 3.7 ? 1 : 0) +
     Math.max(0, 2.6 - hypot(x - lens.x, y - lens.y, z - lens.z));
-  // The one that comes to the nose keeps before the hat and to the open side.
-  const inFront = (x, y, z) => danger(x, y, z) + 1.5 * Math.max(0, 1.7 - z) + 1.5 * Math.max(0, -1.3 - x);
   const own = Array.from({ length: count }, (_, i) => ({
     a: (TAU * i) / count,
     side: (((i * 0.618) % 1) - 0.42) * 1.5,
     late: 0.07 * i + 0.12 * rng(),
     far: 1.5 + 2.6 * ((i * 0.381) % 1),
     high: ((i * 0.727) % 1) * 2.6 - 0.9,
-    size: i ? 0.36 * (0.85 + 0.35 * rng()) : 0.25,
+    size: 0.25 * (0.85 + 0.35 * rng()),
     seed: Math.floor(1e6 * rng()),
     wings: beats[i % beats.length],
   }));
@@ -98,7 +96,7 @@ export function* butterflies(w, rng, crest) {
       wing: o.size,
       reach: 0.75,
       tempo: 0.62,
-      danger: o === own[0] ? inFront : danger,
+      danger,
     });
     // up over the edge of the snow first, each on a side of its own
     const x = x0 + 2.2 * o.side + 0.5 * cos(o.a);
@@ -113,9 +111,8 @@ export function* butterflies(w, rng, crest) {
     });
   }
   let visit = 0;
-  // age: seconds since the first petal let go of the flower at [x, y]. One of
-  // them comes down on `nose` about `rest`, and they all go from `off` on.
-  return (age, [x0, y0], eye, nose, [rest, off]) => {
+  // Time from the first petal letting go of the flower.
+  return (age, [x0, y0], eye) => {
     mesh.visible = age > 0;
     if (age <= 0) {
       before = 0;
@@ -146,19 +143,10 @@ export function* butterflies(w, rng, crest) {
             3.35 + o.high + 0.4 * (rng() - 0.5),
             0.4 + 0.62 * o.far * sin(q),
           ];
-          if (i === 0) fly.goal = [nose.x + 2 + 0.6 * cos(q), nose.y + 0.7, nose.z + 0.6];
           o.since = 0;
         }
-        if (i === 0 && o.act === 'roam' && age > rest - 2.4) {
-          // in from the open side, and nearly broadside, or the shut wings are a
-          // line. They stand between his eyes.
-          fly.sit(nose.toArray(), 2.95, 0.2);
-          fly.turnOff(rest - age);
-          o.act = 'land';
-        }
-        if (o.act === 'land') nose.toArray(fly.seat.at);
-        if (o.act !== 'go' && age > (i ? off - 2.8 + 0.11 * i : off)) {
-          fly.leave(i ? [o.side > 0 ? 9 : -7, 9, 0.5] : [-6, 7, 3.4]);
+        if (o.act !== 'go' && age > 10 + 0.15 * i) {
+          fly.leave([o.side > 0 ? 9 : -7, 9, 0.5]);
           o.act = 'go';
         }
         fly.advance(dt);

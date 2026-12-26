@@ -16,7 +16,7 @@ void reelAt(float n,out vec3 c,out float r,out float a){
   r=3.6+2.5*h.x;
   bool up=mod(n,2.)<.5;
   c=vec3(n*${every}+3.*(h.y-.5),up?4.6+1.6*h.z:-4.4-1.8*h.z,-9.-7.*h.y);
-  a=(up?1.:-1.)*(.35*swift+.25*travel)*4./r+n;
+  a=(up?1.:-1.)*anchor.x/r+n;
 }
 `;
 export function booth(w) {
@@ -93,42 +93,6 @@ export function booth(w) {
       }
       c*=(.75+.35*lightBand(int(mod(body.w*3.+24.,12.))))*level.z;
       gl_FragColor=vec4(c,1.);`,
-    },
-  );
-  // Film goes from every reel to the next.
-  sheet(
-    w,
-    many,
-    60,
-    1,
-    /* glsl */ `
-    float n=floor(anchor.x/${every}+.5)+id-3.;
-    vec3 c,d;float r,s,a,b;
-    reelAt(n,c,r,a);reelAt(n+1.,d,s,b);
-    bool up=mod(n,2.)<.5;
-    // It leaves at the outside of the one and arrives at the outside of the other.
-    vec2 way=normalize(d.xy-c.xy),out_=vec2(-way.y,way.x)*(up?-1.:1.);
-    vec3 from=c+vec3(-out_*r*.8,.6),to=d+vec3(out_*s*.8,.6);
-    float k=st.x;
-    p=mix(from,to,k);
-    p.y-=.35*sin(pi*k)+.12*sin(tau*k*2.+3.*clock)*chordAt(k,.3).x;
-    p.z+=(st.y-.5)*1.05;
-    p.xy+=out_*(st.y-.5)*.35;
-    body=vec3(k*length(to-from)/1.3+a,(st.y-.5)*2.,n);
-    alpha=smoothstep(40.,22.,abs(p.x-anchor.x));
-  `,
-    {
-      code: reelGLSL + 'varying vec3 body;',
-      fragmentCode: 'varying vec3 body;',
-      order: -19,
-      fragment: /* glsl */ `
-      float x=fract(body.x),y=abs(body.y);
-      vec2 h=vec2(fract(body.x*5.)-.5,(y-.86)*2.4);
-      if(max(abs(h.x)*.8,abs(h.y)*1.5)<.2)discard;
-      float pane=max(abs(x-.5)-.42,y-.68),e=fwidth(body.x)+.01;
-      vec3 hue=mix(vec3(1.2,.5,.2),vec3(.2,.55,1.2),hash21(vec2(floor(body.x),floor(body.z+.5))));
-      vec3 c=vec3(.02,.015,.016)+hue*(.05+.5*smoothstep(e,-e,pane)*(.5+.8*lightBand(int(mod(floor(body.x),12.)))));
-      gl_FragColor=vec4(c*alpha,1.);`,
     },
   );
   // The beam: from high behind us on the left, through the dust, to where he runs.

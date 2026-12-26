@@ -146,13 +146,13 @@ The films use a [directed running order](tools/cut.mjs). The live show chooses a
 | Collection | Pieces |
 | --- | --- |
 | Ocean | Moon jelly, comb jellies, octopus, cuttlefish, manta ray, drifting jellyfish, seahorses and a chambered nautilus |
-| Space and night skies | Solar eclipse, a ship on a planet’s ring, a spiral galaxy, a brass orrery, a planet with grooves in its rings, a black hole, a cinema full of film strips, polar lights and a magnetar |
+| Space and night skies | Solar eclipse, a ship on a planet’s ring, a spiral galaxy, a brass orrery, a planet with grooves in its rings, a black hole, a hare bounding through a strip of film, polar lights and a magnetar |
 | Living landscapes | Hummingbirds at a water lily, a flock at sunset, balloons over the dunes, koi under lily pads and a mycelium that grows over old bones |
 | Instruments and machines | Piano, turntable, swinging pendulums, a wire that throws two shadows, a city across the harbor, Tesla coils and a violin covered in sand |
-| Optical effects | Marbled ink, an eye, a jeweled floor, a glass prism, a stained-glass window, one long silk ribbon, liquid metal, a double helix and a flower that looks back |
+| Optical effects | Marbled ink, an eye, a jeweled floor, a glass prism, a stained-glass window, one long silk ribbon, liquid metal, a double helix of piano keys and a dandelion scattering its seeds at dusk |
 | Moving sculptures | A trefoil knot, a drawing machine, an unfolding dahlia, a lava lamp, a gothic nave at night and soap bubbles with a world in each |
 
-Twelve newer pieces each hide a surprise:
+Twelve newer pieces each hide a surprise.
 
 | Piece | What to watch for |
 | --- | --- |
@@ -166,10 +166,10 @@ Twelve newer pieces each hide a surprise:
 | Zoetrope | Still figures on a spinning drum. A strobe makes them gallop. |
 | Domino | Eight thousand dominoes that paint a picture as they fall. |
 | Umbra | One floating heap of cut stones that throws two different shadows. |
-| Reliquary | One storm of particles that sets into a skull, a dragon, a hand with a heart. |
-| Loom | A loom that weaves the song, until the cloth comes alive. |
+| Reliquary | A single relic holds its shape in silence. On a swell, its edges break into a cloud that reforms. |
+| Loom | A horse crosses a woven landscape while the shuttle feeds the next row. |
 
-Many of the older pieces have one too. Give these half a minute:
+Try these with music for half a minute. In quiet stretches the big reveals wait, and a few of the machines coast to a stop.
 
 | Piece | What to watch for |
 | --- | --- |
@@ -177,26 +177,26 @@ Many of the older pieces have one too. Give these half a minute:
 | Drifting jellyfish | Hundreds of them have rehearsed something. |
 | Moon jelly | Look at the bell again. It is a skirt. |
 | Koi | Two fish, one black and one white. A carp that climbs the waterfall does not stay a carp. |
-| Nautilus | Every chamber is let. |
+| Nautilus | Watch the waterlines as the shell rolls. The last chamber opens back onto the sea. |
 | Seahorses | Each spiral is a tail, and small seahorses hold on to it. |
 | Eye | See whose eye it is, and what it is watching. |
-| Turntable | The record is the floor of a carousel. |
-| Piano | The black keys would rather be penguins. |
-| City | The lit windows add up to a face. |
+| Turntable | Follow the glint on the label as the motor winds up. The moon follows the grooves. |
+| Piano | Each hammer finds a string. An aurora rises from the soundboard. |
+| City | Look for the owl hidden in the windows along the quay. |
 | Tesla coils | The spark is a cat. |
 | Soap bubbles | In the bubble is a world. Somebody in it is blowing bubbles. |
-| Galaxy | Somebody is thirsty. |
-| Black hole | It has a visitor, who is hungry. |
-| Film strip | One of the hares has noticed you. |
+| Galaxy | Watch a swell travel from the bright core to the tips of the spiral arms. |
+| Black hole | The gas disk shows through the orbit of the two dragons. |
+| Film strip | One hare keeps its stride as the film carries it from one world to the next. |
 | Orrery | Find out where it stands. |
-| Pendulums | The wave belongs to an animal. |
+| Pendulums | The pendulums drift out of phase, then find their way back into step. |
 | Marbles | One tangle of wire, two lamps, two animals. |
-| Jeweled floor | It is a spot on somebody's back. |
+| Jeweled floor | The ladybird’s spots open into a single glowing rosette. |
 | Comb jelly | Watch the waterline. |
 | Octopus | There was no octopus on that pot. |
 | Northern lights | See who paints them. |
 | Nave | The floor falls away, and there are more naves behind the glass. |
-| Trefoil | Run with the cats, all the way round. |
+| Trefoil | A gold weight slows uphill and picks up speed on the way down. Look for the aurora. |
 
 Of the 56 pieces, 41 take turns and fifteen rest (`shelved` in the [catalog](src/radio/catalog.js)). Scenes under the sea come half as often, the five newest a little more often. The [playlist](src/radio/playlist.js) alternates four groups and remembers the last six picks across rotations. It listens for a beat near each transition and keeps moving in silence. Each visit draws a new arrangement. Use **Y** to move ahead at any time.
 
@@ -270,8 +270,8 @@ Music needs to play through **Bazzite**. For Framework Home, choose **Music → 
 | Scene | What to look for |
 | --- | --- |
 | Wishing lake | Look into the water first. The sleigh is there before it is in the sky. Its wake is the aurora, and on some visits it throws a line around the moon and takes it along. |
-| [The railway](previews/low-bridge.jpg) | Follow the steam. It gathers into a horse, a whale or a dragon that runs above the train. Then look for who is watching from behind the hills, and for a [message above the village](previews/rail-lettering.jpg). |
-| [Christmas Eve](previews/tabby.jpg) | The tabby dreams. A fish of firelight leaves the hearth and swims through the room while his paw twitches after it. When he wakes he may yawn, wash, knead the cushion or bat a snowflake away. Bass feeds the fire and high notes stir the embers. |
+| [The railway](previews/low-bridge.jpg) | Follow the steam. It gathers into a horse, a whale or a dragon that runs above the train. Look for a [message above the village](previews/rail-lettering.jpg). |
+| [Christmas Eve](previews/tabby.jpg) | The tabby dreams. On a musical accent, a fish of firelight leaves the hearth and swims through the room while his paw twitches after it. When he wakes he may yawn, wash, knead the cushion or bat a snowflake away. Bass feeds the fire and high notes stir the embers. |
 | Tree of lights | The reindeer runs up a spiral and leaves 65,536 lights behind. Once the star is lit, the tree may turn out to be the antlers of something larger. The date follows the TV's local calendar, including “1 day until Christmas” and “Merry Christmas”. |
 
 The 1.2.1 preview uses the original waltz and sets the calendar to Christmas Eve. The installed saver uses the local date and live sound. Earlier Steam frames show the [snowman over the lake](previews/live-snowman.jpg) and [the observation car crossing the bridge](previews/live-smooth.jpg).
@@ -299,7 +299,7 @@ In [the full Antiphon rotation](training/antiphon.md#a-full-rotation-with-the-co
 
 ### Galaxy performance
 
-The spiral keeps its 91,840 stars. [Stardust](src/radio/space.js) draws 2,048 foreground glints at full resolution, soft star clusters at half width and height and diffuse gas at 5/32 scale. The renderer combines all three layers in linear light before the shared glow pass.
+The spiral keeps its 91,840 stars. [Stardust](src/radio/stardust.js) draws 2,048 foreground glints at full resolution, soft star clusters at half width and height and diffuse gas at 5/32 scale. The renderer combines all three layers in linear light before the shared glow pass.
 
 | Drawing buffer | 1.4.0 | 1.5.0 |
 | --- | ---: | ---: |

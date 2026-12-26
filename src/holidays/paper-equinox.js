@@ -2,8 +2,8 @@ import { clamp, mix, smooth, TAU } from '../random.js';
 import { sheet } from './paper-tools.js';
 
 const { sin, cos, PI, floor } = Math;
-const cycle = 27.6,
-  hub = [265, -95],
+const rest = [7.5, 15, 11, 11];
+const hub = [265, -95],
   quarter = TAU / 4;
 const looks = [
   { sky: ['#0b1440', '#7d86c4'], sun: ['#e6ecff', 34], hill: '#8f9cd0', wood: '#b9c4ee', ground: '#dfe6ff' },
@@ -65,7 +65,7 @@ function place(look, k, fields, rng) {
       c.fill();
     }
     // Bands of flowers that meet at the door.
-    for (let i = 0; petals[k] && i < 5200; i++) {
+    for (let i = 0; petals[k] && i < 2400; i++) {
       const v = fields[1][i % 640];
       const u = Math.sqrt(rng()),
         lane = 34 * rng() - 17;
@@ -109,9 +109,9 @@ function place(look, k, fields, rng) {
 }
 
 // The sails carry the edges of the seasons round.
-export function equinox({ fields, rng, stroke }) {
+export function equinox({ fields, rng, stroke, entry }) {
   const sheets = looks.map((look, k) => place(look, k, fields, rng));
-  const drops = fields[2].slice(0, 90).map((v) => [rng(), rng(), rng(), v]);
+  const drops = fields[2].slice(0, 45).map((v) => [rng(), rng(), rng(), v]);
 
   function wedge(c, from, to) {
     c.beginPath();
@@ -120,17 +120,37 @@ export function equinox({ fields, rng, stroke }) {
     c.closePath();
   }
 
-  return (c, { t, width }) => {
-    const q = t % cycle;
-    // From winter to spring behind one sail, then the whole year behind three.
-    const first = q < 13.4;
-    const base = first ? 0 : 1,
-      more = first ? 0 : 2;
-    const came = first ? TAU * smooth(1.6, 8, q) : (TAU + PI) * clamp((q - 14.4) / 12.6);
-    const beat = 0.05 * stroke.part(0, 0.2, 0.3);
-    // Canvas angles run clockwise. Both sweeps begin at the top.
-    const top = -quarter;
-    const sail = top + came + beat;
+  let last = 0,
+    t = 0,
+    top = -quarter,
+    angle = top,
+    base = 0,
+    more = 0,
+    turning = false,
+    since = entry.phase === 'day' ? 2.4 : -4.5;
+  return (c, { t: now, width, air }) => {
+    const dt = Math.max(0, now - last) * (0.62 + 0.38 * clamp(air.level * 3));
+    last = now;
+    t += dt;
+    since += dt;
+    // Each sweep starts at the leading sail. Only a musical accent can
+    // send three seasons round together. Otherwise the mill coasts.
+    const hit = air.accent.body > 0.1;
+    if (!turning && since > rest[base] && (hit || since > rest[base] + 1.2)) {
+      turning = true;
+      top = angle;
+      more = base === 1 && hit ? 2 : 0;
+      since = 0;
+    }
+    angle += dt * (0.19 + 0.57 * (turning ? smooth(0, 1.2, since) : 0));
+    if (turning && angle - top >= TAU + more * quarter) {
+      turning = false;
+      base = (base + 1 + more) % 4;
+      more = 0;
+      since = 0;
+    }
+    const came = turning ? angle - top : 0;
+    const sail = angle + 0.025 * stroke.part(0, 0.2, 0.3);
     for (let n = -1; n <= more; n++) {
       const near = n < more ? Math.max(0, came - (n + 1) * quarter) : 0,
         far = n < 0 ? TAU : Math.min(TAU, came - n * quarter);

@@ -1,6 +1,7 @@
 // On either side of the projected shadow center sample equal impact
 // parameters, well inside the rim. Only the near side should contain gas.
-// A circular mask over the final image would extinguish both samples.
+// A circular mask over the gas would extinguish both samples. Isolate
+// the disc while the foreground dragons cross it. Keep the moving lens.
 import { PerspectiveCamera, Vector3 } from 'three';
 import assert from 'node:assert/strict';
 import { launch, open } from './browser.mjs';
@@ -15,12 +16,15 @@ try {
     process.env.SEED = String(seed);
     const { page, errors } = await open(browser, 768, 432, process.env.FILE);
     try {
-      for (const t of [2, 9, 21]) {
-        const { eye, direction: v, scene } = await page.evaluate((t) => window.preview.draw(t), t);
+      for (const t of [1, 2, 3, 5, 7, 9, 10, 13, 16, 19, 21, 24, 30, 38, 44]) {
+        const { eye, direction: v, scene, fov, orientation } = await page.evaluate((t) => {
+          window.testMute = ['dragons'];
+          return window.preview.draw(t);
+        }, t);
         assert.equal(scene, 'pulsar');
-        const camera = new PerspectiveCamera(18.7 + 2.41 * v[6], 16 / 9, 0.1, 100);
+        const camera = new PerspectiveCamera(fov, 16 / 9, 0.1, 230);
         camera.position.fromArray(eye);
-        camera.lookAt(0.72 * v[4], 0.26 * v[7], 0);
+        camera.quaternion.fromArray(orientation);
         camera.updateMatrixWorld();
         const up = new Vector3(eye[0] - 0.82 * v[4], eye[1], 0).normalize();
         const axis = camera.position.clone().normalize();
@@ -47,6 +51,7 @@ try {
             const w = canvas.width,
               h = canvas.height;
             window.preview.draw(t);
+            if (!gl) throw Error('Pulsar needs WebGL2 for the shadow check');
             const pixels = new Uint8Array(w * h * 4);
             gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
             if (gl.isContextLost() || gl.getError()) throw Error('Unusable readback');

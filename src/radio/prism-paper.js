@@ -1,42 +1,52 @@
 import { clamp, mix, random, smooth, TAU } from '../random.js';
-import { FLOOR, Play, arch, bow, cast, exit, gate, lane, ray, split } from './prism-play.js';
+import { FLOOR, Play, arch, bow, cast, exit, gate, lane, perchHeight, ray, split } from './prism-play.js';
 
 const { sin, cos, max } = Math;
 const hues = ['#ff3a30', '#ff8a1c', '#ffd21f', '#35cc55', '#2fc3ea', '#4468ff', '#b04cff'];
 const white = '#f4f1ea';
 
-// The same play on paper: one ray, one white raven, seven black ones with a color
-// each in their wings, and white again.
-export function prism({ c, w, h, clock, m, meter, design, punch, cache, rect, spot, gradient, colors }) {
-  if (!cache.play) {
-    cache.air = { beats: 0 };
-    cache.omen = { value: { y: -1 } };
-    const stage = { rng: random(1 + Math.floor(1e4 * (1 + design[3]))), air: cache.air, simulations: [] };
-    cache.play = new Play(stage, cache.omen, false);
-    cache.low = punch[0];
-  }
-  const { play, air, omen } = cache;
-  const dt = clamp(clock - (cache.at ?? clock), 0, 0.1);
-  cache.at = clock;
-  if (punch[0] - cache.low > 0.2) air.beats++;
-  cache.low += (punch[0] - cache.low) * 4 * dt;
-  // Every other time the flock comes.
-  omen.value.y = play.round % 2 ? 1 : -1;
-  play.step(dt, meter);
+const hopHeight = (play, i) => max(0, sin(Math.PI * clamp(play.hopped[i] / 0.34)));
+
+// A late frame can span several notes. Put the weight on the string as
+// the feet settle, independent of how many pictures the browser can draw.
+prism.prepare = ({ meter, design, cache }) => {
+  const air = { beats: 0 },
+    omen = { value: { y: -1 } };
+  const stage = { rng: random(1 + Math.floor(1e4 * (1 + design[3]))), air, simulations: [] };
+  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const play = (cache.play = new Play(stage, omen, still));
+  const seat = new Float64Array(6);
+  let low = 0;
+  return (dt) => {
+    const attack = meter.response.punch[0];
+    if (attack - low > 0.2) air.beats++;
+    low += (attack - low) * -Math.expm1(-4 * dt);
+    omen.value.y = play.round % 2 ? 1 : -1;
+    play.step(dt, meter);
+    for (let i = 0; i < 7; i++) {
+      play.at(i, play.age, seat);
+      play.bend(i, dt, seat[5] * (1 - hopHeight(play, i)));
+    }
+  };
+};
+
+// One white raven, seven with a colour each in their wings, and white again.
+export function prism({ c, w, h, clock, m, cache, rect, spot, gradient, colors }) {
+  const { play } = cache;
   const t = play.age;
 
   const out = play.many
     ? 0
     : smooth(split + 0.7, split + 5.6, t) * (1 - smooth(play.merge + 2.6, play.merge + 7, t));
-  const k = play.many ? 105 : 142;
-  const eye = mix(0.2, 8.1, out),
-    high = play.many ? 1.2 : mix(0.2, 0.8, out);
+  const k = play.many ? Math.min(105, w / 6.2) : mix(142, Math.min(106 - 8 * play.spread, w / 8.1), out);
+  const eye = mix(0.2, 5.45, out),
+    high = play.many ? 1.2 : mix(mix(0.2, 1.25, out), 1.68, play.spread);
   const X = (x) => (x - eye) * k,
     Y = (y) => (high - y) * k;
   const ground = Y(FLOOR);
-  rect(-1.4 * w, -1.4 * h, 2.8 * w, 2.8 * h, '#070716');
-  spot(0, -40, 900, colors[1] + '38');
-  rect(-1.4 * w, ground, 2.8 * w, 2 * h, gradient(0, ground, 0, ground + 320, '#0b0a18', '#040409'));
+  rect(-1.4 * w, -1.4 * h, 2.8 * w, 2.8 * h, gradient(0, -h, 0, ground, '#06081a', '#101431', '#080919'));
+  spot(X(0), Y(0), 820, colors[1] + '38');
+  rect(-1.4 * w, ground, 2.8 * w, 2 * h, gradient(0, ground, 0, ground + 480, '#151831', '#0a0a22', '#080917'));
 
   const lit =
     smooth(-0.6, 1.4, t) *
@@ -44,16 +54,23 @@ export function prism({ c, w, h, clock, m, meter, design, punch, cache, rect, sp
   const far = max(0, t - split + 0.12) * 5.2;
   c.lineCap = c.lineJoin = 'round';
   const line = (points, color, wide, alpha) => {
-    c.beginPath();
-    for (const [x, y] of points) c.lineTo(X(x), Y(y));
-    c.strokeStyle = color;
-    c.globalAlpha = alpha * 0.25;
-    c.lineWidth = wide * 3.5;
-    c.stroke();
-    c.globalAlpha = alpha;
-    c.lineWidth = wide;
-    c.stroke();
-    c.globalAlpha = 1;
+    for (const mirror of [true, false]) {
+      c.save();
+      if (mirror) {
+        c.translate(0, 2 * ground);
+        c.scale(1, -1);
+      }
+      c.beginPath();
+      for (const [x, y] of points) c.lineTo(X(x), Y(y));
+      c.strokeStyle = color;
+      const intensity = alpha * (mirror ? 0.18 : 1);
+      for (const [width, strength] of [[13, 0.065], [3.5, 0.25], [1, 1]]) {
+        c.globalAlpha = intensity * strength;
+        c.lineWidth = wide * width;
+        c.stroke();
+      }
+      c.restore();
+    }
   };
   const from = eye - 1.4 * (w / k),
     reach = mix(from, gate[0], smooth(0, 1, lit));
@@ -70,10 +87,11 @@ export function prism({ c, w, h, clock, m, meter, design, punch, cache, rect, sp
   if (far > 0 && lit > 0)
     hues.forEach((hue, i) => {
       const points = [[gate[0], gate[1]]];
-      const pluck = 0.05 * Math.exp(-3.2 * play.hopped[i]) * sin(38 * play.hopped[i]);
-      for (let x = exit[0]; x < Math.min(gate[0] + far, eye + (1.4 * w) / k); x += 0.25)
-        points.push([x, lane(i, x) + pluck * smooth(2, 6, x)]);
-      line(points, hue, 3.5, lit * (0.55 + 0.45 * m[Math.floor(1.7 * i)]));
+      const bird = play.perch(i)[0],
+        pluck = play.load[i];
+      for (let x = exit[0]; x < Math.min(gate[0] + far, eye + (1.4 * w) / k); x += 0.125)
+        points.push([x, lane(i, x) + pluck * Math.exp(-(((x - bird) * 0.94) ** 2))]);
+      line(points, hue, 3.7, lit * (0.65 + 0.35 * m[Math.floor(1.7 * i)]));
     });
 
   // The glass, and its image in the table.
@@ -103,6 +121,11 @@ export function prism({ c, w, h, clock, m, meter, design, punch, cache, rect, sp
     c.strokeStyle = '#b8c4ff70';
     c.lineWidth = 2;
     c.stroke();
+    if (lit > 0) {
+      c.globalAlpha = lit * (down ? 0.14 : 0.78);
+      spot(X(gate[0]), Y(gate[1]), k * 0.41, '#edf8ffba');
+      if (far > 0) spot(X(exit[0]), Y(exit[1]), k * 0.48, '#d3f6ffad');
+    }
     c.restore();
   }
 
@@ -138,16 +161,42 @@ export function prism({ c, w, h, clock, m, meter, design, punch, cache, rect, sp
     play.at(i, t + 0.05, now);
     const sits = seat[5],
       last = i === 7 && t > split + 1;
-    const hop = i < 7 ? max(0, sin(Math.PI * clamp(play.hopped[i] / 0.34))) * sits : 0;
+    const hop = i < 7 ? hopHeight(play, i) * sits : 0;
     let dx = now[0] - seat[0],
       dy = seat[1] - now[1];
-    if (sits > 0.5) [dx, dy] = [play.look[i] ? -1 : 1, -0.4];
+    // Flare before landing, even when the final approach is vertical.
+    if (i < 7 && !play.many && t <= play.lift) {
+      const flare = smooth(0.65, 0.9, play.since(i, t) / play.takes(i));
+      dx = mix(dx, 0.05, flare);
+      dy = mix(dy, -0.0085, flare);
+    }
+    if (sits > 0.5) [dx, dy] = [play.look[i] ? -1 : 1, -0.17];
     else if (last) [dx, dy] = [-1, 0];
     const beat = 0.5 * (play.flap[i] + play.phase[i]);
     const ink = i === 7 || seat[3] > 0.6 ? white : hues[i];
     c.globalAlpha = play.grown(i, t);
-    raven(c, X(seat[0]), Y(seat[1] + 0.17 * hop), 0.95 * seat[4] * k, dy, dx, beat, sits * (1 - hop), ink);
+    const x = X(seat[0]),
+      y = Y(seat[1] + 0.17 * hop + (i < 7 ? play.load[i] * sits : 0));
+    if (i < 7 && sits > 0.1) {
+      // Two little feet stay level as the body tips forward.
+      const side = dx < 0 ? -1 : 1;
+      c.strokeStyle = ink;
+      c.lineWidth = 0.016 * k;
+      c.beginPath();
+      for (const offset of [-0.08, 0.075]) {
+        const foot = x + side * k * offset,
+          top = y + 0.07 * k;
+        const base = mix(top, y + k * perchHeight, sits);
+        c.moveTo(foot, top);
+        c.lineTo(foot - side * 0.045 * k, mix(top, base, 0.55));
+        c.lineTo(foot, base);
+        c.lineTo(foot + side * 0.063 * k, base);
+      }
+      c.stroke();
+    }
+    raven(c, x, y, 0.95 * seat[4] * k, dy, dx, beat, sits * (1 - hop), ink);
   }
+  c.globalAlpha = 1;
 }
 
 // Seen from the side, looking to the right: a heavy bill, a wedge of a tail, two

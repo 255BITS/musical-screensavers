@@ -231,7 +231,7 @@ export const bodies = [
   // Eggs of mortar under the stones: middle, half axes, part.
   { at: [0, 2.72, 0.5], axes: [2.05, 1.1, 1.3], part: parts.body },
   { at: [0, 3.75, 0.35], axes: [1.2, 0.8, 0.86], part: parts.head },
-  ...eyes.map((at) => ({ at, axes: [0.43, 0.43, 0.43], part: parts.head })),
+  ...eyes.map((at) => ({ at, axes: [0.28, 0.28, 0.28], part: parts.head })),
   { at: [0, -0.3, 0.1], axes: [3.0, 3.35, 1.75], part: parts.body },
 ];
 export function* front() {
@@ -247,12 +247,9 @@ export function* front() {
     return (x * 37 + p[1] * 91) % 1 < 0.1 ? plum : ink;
   });
   yield;
-  about(head, 0.062, (p, n) => {
+  about(head, 0.062, (p) => {
     const x = abs(p[0]);
     if (p[2] < -0.45) return;
-    // A smile and rosy cheeks, for those who meet it face to face.
-    if (abs(p[2] - (0.04 + 0.45 * x * x)) < 0.075 && x < 0.6 && n[1] > 0) return gold;
-    if (hypot(x - 0.78, p[2] - 0.32) < 0.17 && n[1] > 0) return rose;
     if (hypot(x * 1.2, p[1] - 4, p[2] - 0.95) < 0.3) return cream;
     return (x * 53 + p[2] * 77) % 1 < 0.12 ? plum : ink;
   });
@@ -262,7 +259,7 @@ export function* front() {
       const a = Math.acos(min(1, dot(n, f)));
       const g = hypot(n[0] - f[0] + 0.24, n[1] - f[1], n[2] - f[2] - 0.32);
       if (g < 0.17) return white;
-      return a < 0.62 ? ink : a < 0.86 ? gold : a < 1 ? amber : a < 2 ? white : undefined;
+      return a < 0.86 ? ink : a < 1.05 ? amber : a < 2 ? plum : undefined;
     });
   }
   yield;

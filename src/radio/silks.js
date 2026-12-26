@@ -119,7 +119,7 @@ export const silks = gradual(function* (models, seed) {
     rise: 1.2,
     hold: act.late,
     fall: 2,
-    ready: () => age > act.early - 1.5,
+    ready: () => w.musicActivity > 0.5 && age > act.early - 1.5,
   });
   const eye = new T.Vector3(-3, 2, 12),
     look = new T.Vector3(-3, 2.4, 0),
@@ -171,10 +171,12 @@ export const silks = gradual(function* (models, seed) {
     lit += (0.5 + 0.8 * punch[0] + 0.3 * punch[1] - lit) * -expm1(-dt * 9);
     was = age;
     spun = spin;
-    age += dt;
+    const rate = (still ? 0.63 : 1) * (0.25 + 0.75 * w.musicActivity),
+      step = dt * rate;
+    age += step;
     // She waits for a note, and turns once.
     if (now.name === 'dancer' && age > 7.4 && spin < 1 && (spin > 0 || peak > 0.12 || age > 8.6))
-      spin = clamp(spin + dt / 1.7);
+      spin = clamp(spin + step / 1.7);
     if (age < act.early || (age < act.late && peak < 0.2)) return;
     const rare = omen.value.y >= 0 && now.name !== 'pegasus';
     // Not two horses in a row.
@@ -235,18 +237,20 @@ export const silks = gradual(function* (models, seed) {
     const v = w.movement.pose,
       // The camera goes with the end of the ribbon, and halfway it stands back and waits: we
       // see the one figure run out as the other fills.
-      there = 0.5 * smooth(0.2, 2.1, T_) + 0.5 * smooth(4.5, 6.8, T_),
+      there = 0.5 * smooth(0, 1.95, T_) + 0.5 * smooth(5.1, 7.5, T_),
       flat = w.camera.aspect < 1,
-      both = last.name && !flat ? (still ? 0.4 : 1) * smooth(0.2, 2, T_) * smooth(6.7, 4.3, T_) : 0;
+      both = last.name ? smooth(0, 1.55, T_) * (1 - smooth(5.6, 7.9, T_)) : 0;
     stand.x = mix(last.name ? -apart : -2, heart.x, there);
     stand.y = mix(mix(left.y, heart.y, there), 2.7, both);
     stand.r = mix(left.r, figure.radius, there);
     scenes[now.name].view.forEach((x, i) => (view[i] = mix(seen[i], x, there)));
     const [past_, close, high, round] = view.map((x, i) => mix(x, i === 1 ? 1 : 0, both)),
-      near = 0.35 * smooth(6, 11, T_),
-      far = (4.7 + 1.95 * stand.r - near - 0.3 * v[6]) * (flat ? 1.1 : 1) * close + 5.4 * both,
+      near = 0.17 * smooth(7.9, 11, T_),
+      solo = (5.1 + 2.02 * stand.r - near - 0.22 * v[6]) * (flat ? 1.1 : 1) * close,
+      // Keep the entire span between stands, including both free hems.
+      far = mix(solo, max(solo, 16.8), both),
       past = stand.x + (flat ? 0 : past_),
-      sway = round + live * (0.13 * sin(0.17 * w.time + 3 * design[8]) + 0.05 * v[4]) + 0.06 * wind;
+      sway = round + (1 - both) * (live * (0.095 * sin(0.17 * w.time + 3 * design[8]) + 0.05 * v[4]) + 0.06 * wind);
     u.flown.value =
       now.name === 'pegasus' ? smooth(8, 11, T_) : last.name === 'pegasus' ? smooth(3, 0.5, T_) : 0;
     const aim = [past, stand.y - 0.15, 0],
@@ -261,7 +265,7 @@ export const silks = gradual(function* (models, seed) {
     eye.lerp(new T.Vector3(...seat), k);
     look.lerp(new T.Vector3(...aim), k);
     panned = mix(panned, there, k);
-    w.view(eye.toArray(), look.toArray(), 34, 1.2);
+    w.view(eye.toArray(), look.toArray(), 34, 1.2 + 0.48 * both);
     const middle = mix(eye.x, look.x, (eye.z + 15) / eye.z);
     scenery.set(last.name, now.name, panned, beat, middle, count);
     u.foot.value.set(mix(-apart, 0, smooth(2.5, 6, T_)), 0, stand.r, last.name || T_ > 5 ? 1 : 0);

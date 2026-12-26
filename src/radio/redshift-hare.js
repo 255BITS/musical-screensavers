@@ -2,15 +2,15 @@
 // legs and two ears; the skull hangs at the end of the first. In its own space x is to
 // the side, y is up from the ground and z runs forward.
 import * as T from 'three';
-import { clamp, mix, random, smooth, TAU } from '../random.js';
+import { clamp, mix, smooth, TAU } from '../random.js';
 import { gradual } from '../gradual.js';
 import { Coat, Room, Skin, along, bone, cross, egg, melt, reachOf, slope, stride, unit } from './hide.js';
 
 export const stations = 20;
 export const lines = 7;
-const { abs, cos, exp, floor, hypot, max, min, PI, pow, sin, sqrt } = Math;
+const { abs, cos, floor, hypot, max, min, PI, pow, sin, sqrt } = Math;
 const SKULL = 7;
-// Matter: 0 fur, 1 inside of the ear, 2 nose, 3 eye, 4 whisker, 8 hat, 9 scarf. paint.x is
+// Matter: 0 fur, 1 inside of the ear, 2 nose, 3 eye, 4 whisker. paint.x is
 // pale, paint.y dark.
 const end = (u) => sqrt(max(0, 1 - pow(max(0, (u - 0.9) / 0.1), 2)));
 const trunk = (u) =>
@@ -87,7 +87,7 @@ export const hare = gradual(function* () {
   for (const s of [1, -1]) {
     const k = s > 0 ? 5 : 6;
     skin.grid(26, 24, ear(k));
-    skin.ball([0.42, 0.18, 0.45 * s], 0.285, 20, 26, [SKULL, 0, 0, s], (n) => [n[0], n[1], n[2], 3]);
+    skin.ball([0.42, 0.18, 0.52 * s], 0.205, 20, 26, [SKULL, 0, 0, s], (n) => [n[0], n[1], n[2], 3]);
     for (let i = 0; i < 5; i++) {
       const from = [1.14 - 0.05 * (i % 3), -0.27 - 0.06 * (i % 2), 0.22 * s],
         up = mix(0.3, -0.4, i / 4);
@@ -111,8 +111,6 @@ export const hare = gradual(function* () {
       paint: [0, 0, 0, 2],
     };
   });
-  yield;
-  dress(skin);
   yield;
 
   const fur = (more) => ({ cup: 0, curl: -0.25, sharp: 0.8, gloss: 0.4, ...more });
@@ -208,147 +206,8 @@ export const hare = gradual(function* () {
   thin.index = full.index;
   for (const name in full.attributes) thin.setAttribute(name, full.attributes[name]);
   thin.instanceCount = floor(full.instanceCount * 0.42);
-  return { skin: skin.bake(), coat: full, thin, crowd: yield* listener() };
+  return { skin: skin.bake(), coat: full, thin };
 });
-
-// What he takes along: a white hat from the west, a scarf from the north.
-function dress(skin) {
-  const felt = (part) => [part, 0, 0, 8];
-  skin.grid(8, 40, (u, v) => {
-    const a = v * TAU,
-      r = mix(0.5, 1.24, u),
-      z = r * sin(a),
-      x = 1.12 * r * cos(a);
-    return {
-      p: [0.14 + x, 0.74 + 0.42 * z * z * u - 0.1 * x * x * u, 0.94 * z],
-      n: unit([0.2 * x * u, 1, -0.8 * z * u]),
-      joint: [SKULL, 0, 0, 0],
-      paint: felt(0),
-    };
-  });
-  skin.grid(16, 40, (u, v) => {
-    const a = v * TAU,
-      side = smooth(0, 0.62, u),
-      close = smooth(0.62, 1, u),
-      r = mix(0.6, 0.47, side) * (1 - close),
-      dent = 0.2 * exp(-((sin(a) * r) ** 2) / 0.03) * close;
-    return {
-      p: [0.14 + 1.12 * r * cos(a), 0.74 + 0.86 * side - dent + 0.05 * close, r * sin(a)],
-      n: unit([cos(a) * (1.1 - close), 0.15 + close, sin(a) * (1.1 - close)]),
-      joint: [SKULL, 0, 0, 0],
-      paint: felt(u > 0.06 && u < 0.26 ? 1 : 0),
-    };
-  });
-  const [neck, round] = [0.815, 1.02];
-  skin.grid(40, 12, (u, v) => {
-    const a = u * TAU,
-      b = v * TAU,
-      thick = 0.23 + 0.03 * sin(5 * a),
-      r = round + thick * cos(b);
-    return {
-      p: [0.36 * sin(b) + 0.12 * cos(a), r * cos(a), 0.86 * r * sin(a)],
-      n: unit([0.7 * sin(b), cos(b) * cos(a), cos(b) * sin(a)]),
-      joint: [0, neck, 0, 0],
-      paint: [0, u * 9, v, 9],
-    };
-  });
-  // Two ends that fly: across, along, where they start. The shader lays them in the wind.
-  for (const [from, long] of [
-    [0.3, 3.4],
-    [-0.12, 2.6],
-  ])
-    skin.grid(26, 4, (u, v) => ({
-      p: [v - 0.5, long * u, from],
-      n: [0, 1, 0],
-      joint: [0, neck, 0, 0],
-      paint: [1, long * u * 1.5, v, 9],
-    }));
-}
-
-// One of the audience: a head with ears and paper glasses, on shoulders, in a seat. Its
-// frame is that of the head. Matter as above, and 5 glasses, 6 coat, 7 seat.
-// joint: 0 head, 1 and 2 ears, 3 body; how far along an ear.
-function* listener() {
-  const s = new Skin(),
-    pale = (p) => smooth(-0.15, -0.5, p[1] + 0.12 * p[0]);
-  yield* s.turning(head, -0.902, 1.375, axis, 24, 22, [0, 0, 0, 0], (p) => [pale(p), 0, 0, 0]);
-  yield;
-  for (const side of [1, -1])
-    s.grid(14, 16, (u, v) => {
-      const { p, n, paint } = ear(1)(u, v),
-        at = 2.75 * u;
-      return {
-        p: [
-          -0.3 + 1.05 * p[1] - 0.1 * u * u,
-          0.6 + at,
-          side * (0.36 + 0.2 * at * (1 - 0.12 * at)) + 1.1 * p[2],
-        ],
-        n: [n[1], 0.05, n[2]],
-        joint: [side > 0 ? 1 : 2, u, 0, 0],
-        paint,
-      };
-    });
-  s.ball([1.3, -0.17, 0], 0.095, 8, 10, [0, 0, 0, 0], [0, 0, 0, 2]);
-  // Paper glasses, bent around the face: across, up, and the two lenses.
-  s.grid(18, 4, (u, v) => {
-    const z = (u * 2 - 1) * 1.05;
-    return {
-      p: [1.18 - 0.5 * z * z, 0.24 + (v - 0.5) * 0.84, z],
-      n: unit([1, 0.05, z]),
-      joint: [0, 0, 0, 0],
-      paint: [u * 2 - 1, v * 2 - 1, 0, 5],
-    };
-  });
-  for (const side of [1, -1])
-    s.tube(
-      [
-        [0.67, 0.4, 0.96 * side],
-        [0.2, 0.42, 0.86 * side],
-        [-0.25, 0.4, 0.74 * side],
-      ],
-      () => 0.035,
-      5,
-      5,
-      [0, 0, 0, 0],
-      [0, 1, 0, 5],
-    );
-  s.ball([-0.15, -2.25, 0], 1.45, 12, 18, [3, 0, 0, 0], [0, 0, 0, 6]);
-  s.grid(12, 6, (u, v) => {
-    const z = (u - 0.5) * 3.1,
-      top = -1.25 - 0.7 * abs(u * 2 - 1) ** 4;
-    return {
-      p: [-1.5 - 0.12 * cos(z), mix(-9, top, v), z],
-      n: unit([-1, v > 0.9 ? 1 : 0, z * 0.2]),
-      joint: [3, 0, 0, 0],
-      paint: [v, 0, 0, 7],
-    };
-  });
-  yield;
-  // Short fur, as pairs of triangles in the same mesh.
-  const rng = random(41),
-    room = new Room(0.2);
-  for (let i = 0; i < 9000; i++) {
-    if (i % 300 === 299) yield;
-    const x = mix(-0.84, 1.1, (i * 0.7548776662) % 1),
-      p = reachOf(head, x, axis(x), TAU * ((i * 0.5698402911) % 1));
-    if (!room.take(p, 0.075) || (p[0] > 0.6 && p[1] > 0.05)) continue;
-    const n = slope(head, p),
-      way = unit(along([-1, 0.35 * p[1] - 0.2, 0.3 * p[2]], n, 0.12 + 0.6 * max(0, n[0]) + 0.14 * rng())),
-      b = unit(cross(n, way)),
-      long = mix(0.2, 0.12, smooth(0, 1, p[0])) * (0.75 + 0.5 * rng());
-    s.grid(1, 1, (u, v) => ({
-      p: along(along(p, way, long * u), b, (v - 0.5) * 0.05 * (1 - 0.9 * u)),
-      n,
-      joint: [0, 0, 0, 0],
-      paint: [pale(p), 0, 0.5 + 0.5 * u, 0],
-    }));
-  }
-  // The batch that draws them has a paint of its own.
-  const g = s.bake();
-  g.setAttribute('tone_', g.attributes.paint);
-  g.deleteAttribute('paint');
-  return g;
-}
 
 const wave = (t) => sin(TAU * t);
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -362,10 +221,12 @@ function knee(a, b, one, two, bend) {
     off = bend * sqrt(max(0, one * one - k * k));
   return [mix(a[0], b[0], 0.5), a[1] + (y * k + z * off) / l, a[2] + (z * k - y * off) / l];
 }
-// A paw pushes back along the ground for a part of the cycle and swings forward for the
-// rest. The last number is how far its heel is up.
-function step(t, front, rear, lift, push) {
-  const k = t - floor(t);
+// Both pairs of paws travel at the speed of the ground while planted.
+// The longer hind feet push for a larger fraction of the same stride.
+export const bound = 12.5;
+function step(t, front, rear, lift) {
+  const k = t - floor(t),
+    push = (front - rear) / bound;
   if (k < push) {
     const q = k / push;
     return [0.12, mix(front, rear, q), -0.35 * smooth(0.2, 0, q) + smooth(0.4, 1, q)];
@@ -396,7 +257,7 @@ export function gallop(t) {
   const legs = [];
   for (const s of [1, -1]) {
     const late = s > 0 ? 0 : 0.13,
-      [y, z, heel] = step(t + 0.94 + late, 4.4, 0.4, 1.6, 0.34),
+      [y, z, heel] = step(t + 0.94 + late, 4.4, 0.4, 1.6),
       a = add(chest, [0.42 * s, -0.35, 0.1]),
       toe = [0.36 * s, y, z + 0.3],
       bend = 0.45 + 1.5 * heel,
@@ -405,7 +266,7 @@ export function gallop(t) {
   }
   for (const s of [1, -1]) {
     const late = s > 0 ? 0 : 0.09,
-      [y, z, heel] = step(t + 0.4 + late, 1.5, -3.8, 1.7, 0.42),
+      [y, z, heel] = step(t + 0.4 + late, 1.5, -3.8, 1.7),
       a = add(hip, [0.5 * s, -0.25, 0.1]),
       toe = [0.55 * s, y, z + 0.5],
       bend = 0.24 + 1.15 * heel,
@@ -414,51 +275,10 @@ export function gallop(t) {
   }
   return { spine, legs, skull, pitch: -0.14 + 0.13 * wave(t + 0.08) };
 }
-// Up on its haunches, to see who is there.
-const seated = {
-  spine: [
-    [0, 0.95, -1.9],
-    [0, 1.25, -1.2],
-    [0, 2.4, -0.95],
-    [0, 3.7, -0.45],
-    [0, 4.7, -0.2],
-    [0, 5.35, -0.15],
-  ],
-  skull: [0, 5.9, 0.1],
-  pitch: 0.02,
-  legs: [
-    ...[1, -1].map((s) => [
-      [0.45 * s, 3.6, 0],
-      [0.62 * s, 2.7, 0.3],
-      [0.42 * s, 2.65, 1.25],
-      [0.36 * s, 2.25, 1.55],
-    ]),
-    ...[1, -1].map((s) => [
-      [0.55 * s, 1.3, -1],
-      [0.9 * s, 1.75, 0.55],
-      [0.75 * s, 0.4, -1.1],
-      [0.75 * s, 0.14, 1.1],
-    ]),
-  ],
-};
-const reaching = [1, -1].map((s) => [
-  [0.45 * s, 3.8, 0],
-  [0.66 * s, 4.1, 1.35],
-  [0.42 * s, 5.5, 2],
-  [0.3 * s, 6.05, 2.15],
-]);
-// put takes for every line its points and the direction of its back. sit goes from 0 to
-// 1, grab from its breast up to what hangs there; turn is how far it looks to us, nod how
-// far up, ears how much they are laid back, flap what the wind does.
-export function rig(put, { phase, sit, grab = 0, turn, nod = 0, ears, flap }) {
-  const run = gallop(phase),
-    mixed = (a, b, k) => a.map((v, i) => (typeof v === 'number' ? mix(v, b[i], k) : mixed(v, b[i], k))),
-    blend = (a, b) => mixed(a, b, sit);
-  const spine = blend(run.spine, seated.spine),
-    legs = blend(run.legs, [...mixed(seated.legs.slice(0, 2), reaching, grab), ...seated.legs.slice(2)]),
-    skull = blend(run.skull, seated.skull),
-    pitch = mix(run.pitch, seated.pitch, sit) + nod;
-  put(0, spine, [0, 1, -1.2 * sit]);
+// Bend the seven lines of the coat to the current stride.
+export function rig(put, { phase, turn, ears, flap }) {
+  const { spine, legs, skull, pitch } = gallop(phase);
+  put(0, spine, [0, 1, 0]);
   legs.forEach((points, i) => put(i + 1, points, [0, 0.25, i < 2 ? -1 : 1]));
   const fwd = [-sin(turn) * cos(pitch), sin(pitch), cos(turn) * cos(pitch)],
     right = unit(cross(fwd, [0, 1, 0])),
@@ -472,7 +292,7 @@ export function rig(put, { phase, sit, grab = 0, turn, nod = 0, ears, flap }) {
     const lay = ears + 0.12 * flap * (s > 0 ? 1 : 0.7),
       reach = (l, more) => {
         // They follow the bound, their tips last.
-        const a = lay + more + 0.1 * l * (1 - sit) * sin(TAU * phase - 0.8 * l + 0.3 * s);
+        const a = lay + more + 0.1 * l * sin(TAU * phase - 0.8 * l + 0.3 * s);
         return place(-0.38 - l * sin(a), 0.86 + l * cos(a), s * (0.42 + 0.15 * l * (1 - 0.5 * ears)));
       };
     const face = [0, 1, 2].map((i) => 0.75 * fwd[i] + 0.6 * s * right[i] + 0.3 * up[i] * ears);
@@ -482,5 +302,5 @@ export function rig(put, { phase, sit, grab = 0, turn, nod = 0, ears, flap }) {
       face,
     );
   }
-  return { skull, fwd, up, mouth: place(1.76, -0.6, 0) };
+  return { skull, fwd, up };
 }

@@ -122,9 +122,11 @@ export const zoetrope = gradual(function* (models, seed) {
     );
 
     const p = w.movement.pose;
-    const sway = still ? 0 : 0.13 * Math.sin(0.13 * t + v[5]) + 0.04 * p[4];
-    let shot = still ? shots.wide : tour(drive.rounds, drive.clock, hand);
-    shot = { ...shot, side: shot.side + sway * shot.free, high: shot.high + 0.1 * p[5] * shot.free };
+    const attention = smooth(0, 1, drive.attention);
+    const sway = still ? 0 : (0.015 + 0.065 * attention) * Math.sin(0.13 * t + v[5]) + 0.035 * attention * p[4];
+    const wide = { ...shots.wide, side: -0.35 * aside, high: 3.65, far: 11.2, sharp: 9.6 };
+    let shot = blend(wide, tour(drive.rounds, drive.clock, hand), attention);
+    shot = { ...shot, side: shot.side + sway * shot.free, high: shot.high + 0.1 * attention * p[5] * shot.free };
     if (there > 0) {
       const q = 0.02 * Math.sin(0.4 * age);
       const cues = [
@@ -230,8 +232,7 @@ class Wheel {
 // Where the camera may stand, round the drum, and what it looks at. sharp is how
 // far away the picture is in focus.
 const shots = {
-  // Eye to eye with a horse, and with a bird.
-  mane: { far: 4.75, high: 1.13, side: 0.42, near: 2.3, look: 0.98, x: 0, free: 0.3, sharp: 2.5, blur: 1.3 },
+  // Eye to eye with the lit figures.
   ride: { far: 6.2, high: 1.3, side: -0.3, near: 1.6, look: 1.34, x: 0, free: 0.6, sharp: 4, blur: 0.9 },
   wing: { far: 5.6, high: 3.05, side: 0.5, near: 1.5, look: 2.5, x: 0, free: 0.5, sharp: 3.6, blur: 1 },
   wide: { far: 10.4, high: 3.3, side: 0, near: 0, look: 2.42, x: 0, free: 1, sharp: 8.6, blur: 0.4 },
@@ -247,22 +248,22 @@ const blend = (a, b, q) => Object.fromEntries(Object.keys(a).map((key) => [key, 
 // What is seen in one round of the drive, and from when to when it is reached.
 const tours = [
   [
-    ['mane'],
+    ['wide'],
     ['ride', 2.6, 5],
     ['wide', 7, 9.6],
     ['wall', 13.5, 16],
     ['above', 20, 23],
     ['wing', 26, 28.6],
-    ['mane', 32, 34.8],
+    ['wide', 32, 34.8],
   ],
   [
-    ['mane'],
+    ['wide'],
     ['wing', 2.6, 5],
     ['low', 7.4, 10],
     ['wide', 13, 15.4],
     ['wall', 18, 20.4],
     ['ride', 24, 26.6],
-    ['mane', 31.6, 34.8],
+    ['wide', 31.6, 34.8],
   ],
 ];
 function tour(rounds, clock, hand) {

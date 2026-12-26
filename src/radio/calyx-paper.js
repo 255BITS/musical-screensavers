@@ -1,5 +1,5 @@
 import { TAU, clamp, mix, smooth } from '../random.js';
-import { ABOVE, OPEN, SPREAD, Tale, each, rings, visitor } from './calyx-tale.js';
+import { ABOVE, OPEN, RARE, SPREAD, Tale, each, rings, visitor } from './calyx-tale.js';
 
 const { sin, cos, PI, abs } = Math;
 const dresses = [
@@ -25,7 +25,7 @@ const places = [
 
 // The lily and its birds from straight above, in flat color, for screens
 // without accelerated WebGL.
-export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect, oval, gradient, spot }) {
+export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, meter, rect, oval, gradient, spot }) {
   if (!cache.tale) {
     cache.tale = new Tale(false);
     cache.from = clock;
@@ -37,7 +37,13 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
   if (goal > cache.steps + 6) cache.steps = Math.floor(goal) - 6;
   while (cache.steps < goal) {
     const hit = punch[0] + punch[3];
-    tale.step(1 / 30, hit - cache.bed > 0.16, false);
+    const beat = hit - cache.bed > 0.16;
+    if (meter.activity > 0.5 && tale.act === 'fly' && tale.age > 2 &&
+        (beat || tale.age > 3.8) && tale.up === each && cache.shown !== tale.rounds) {
+      cache.shown = tale.rounds;
+      cache.until = cache.steps + 12 * 30;
+    }
+    tale.step(1 / 30, beat, cache.steps < (cache.until ?? 0), undefined, meter.activity);
     cache.bed += (hit - cache.bed) * 0.2;
     cache.steps++;
   }
@@ -63,7 +69,8 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
   };
 
   rect(-1.2 * w, -1.2 * h, 2.4 * w, 2.4 * h, gradient(0, -h, 0, h, '#12082c', '#0a0c26', '#04040e'));
-  const zoom = (h / 3.5) * mix(1, 0.8, above);
+  const wreath = smooth(0, 1, now[RARE]);
+  const zoom = (h / 3.5) * mix(1, 0.8, above) * (1 - 0.11 * wreath);
   c.save();
   c.scale(zoom, zoom);
   for (let i = 0; i < 9; i++) {
@@ -227,23 +234,28 @@ export function garden({ c, t, clock, w, h, design, a, b, d, punch, cache, rect,
   for (let ring = 0; ring < rings; ring++)
     for (let j = 0; j < each; j++) {
       const blue = !ring && j === tale.hero && sits > 0.65;
-      if (!ring && loose[j] > 0.35 && !blue) continue;
+      const i = ring * each + j;
+      if (loose[i] > 0.35 && !blue) continue;
       const long = mix(2.35 - 0.36 * ring, 2.2 - 0.16 * ring, out) * mix(0.72, 1, open);
       at(0, 0, place(ring, j), 1 + 0.03 * sin(0.8 * t + ring), () =>
         petal(long, 0.56 - 0.05 * ring, blue ? ['#120a2c', '#3a1a80', '#a08aff'] : dress(ring * each + j)),
       );
     }
   heart();
-  for (let j = 0; j < each; j++) {
-    if (loose[j] <= 0.35) continue;
-    const k = smooth(0, 0.62, loose[j]),
-      up = smooth(0.2, 1, loose[j]);
+  for (let i = 0; i < rings * each; i++) {
+    if (loose[i] <= 0.35) continue;
+    const ring = Math.floor(i / each), j = i % each;
+    const k = smooth(0, 0.62, loose[i]),
+      up = smooth(0.2, 1, loose[i]);
     const [out_, round, size] = places[j];
-    const angle = place(0, j) + up * (round + 0.12 * sin(0.4 * clock + 2 * j));
-    const r = up * (out_ * mix(0.78, 1, above) + 0.2 * sin(0.8 * clock + j));
-    const [root, mid, lip] = dress(j);
-    at(r * cos(angle), r * sin(angle), angle + up * 0.6 * sin(j * 2.3), mix(1.15, size, up), () =>
-      bird([mid, root, root, mid, lip], smooth(0.3, 1, k), 13 * clock + 2 * j),
+    const form = ring ? 1 : wreath;
+    const angle = place(ring, j) + up * mix(round + 0.12 * sin(0.4 * clock + 2 * j), 0.05 * sin(t + ring), form);
+    const hover = out_ * mix(0.78, 1, above) + 0.2 * sin(0.8 * clock + j);
+    const r = mix(ring ? 1.9 - ring * 0.31 : 0, mix(hover, 3.8 - 0.65 * ring, form), up);
+    const [root, mid, lip] = dress(i);
+    const yaw = angle + up * mix(0.6 * sin(j * 2.3), 0.35, form);
+    at(r * cos(angle), r * sin(angle), yaw, mix(1.15, mix(size, 0.68 - 0.06 * ring, form), up), () =>
+      bird([mid, root, root, mid, lip], smooth(0.3, 1, k), (13 + 0.32 * sin(i)) * clock + 2 * i),
     );
   }
   // The one that is always up.

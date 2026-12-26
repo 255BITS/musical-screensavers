@@ -144,21 +144,21 @@ test('no leg of a steam animal is drawn much longer than it stands', () => {
     }
 });
 
-// The whole scene, with the cat, who comes by himself.
+// In silence one animal rises with the steam and crosses under its own power.
 test('no steam animal over the railway is moved against the way it runs', () => {
   const right = new T.Vector3(),
     at = new T.Vector3();
-  let visits = 0,
-    crossed = 0;
+  let crossed = 0;
   for (let seed = 700; seed < 724; seed++) {
     const w = railway(models, seed, false);
     w.begin(0, 30);
+    assert.equal(w.uniforms.omen, undefined);
     const animals = [];
     w.scene.traverse((o) => o.name === 'Steam animal' && animals.push({ mesh: o, last: null, back: 0 }));
     assert.equal(animals.length, 2);
     for (let i = 0; i < 30 * 21; i++) {
       w.animate(i / 30, 16 / 9);
-      visits += w.uniforms.omen.value.y === 0;
+      assert.ok(w.camera.position.z < 24, 'the camera stays at the bridge');
       w.camera.updateMatrixWorld();
       right.setFromMatrixColumn(w.camera.matrixWorld, 0);
       for (const one of animals) {
@@ -179,7 +179,6 @@ test('no steam animal over the railway is moved against the way it runs', () => 
       }
     }
   }
-  assert.equal(visits, 24);
   assert.ok(crossed > 24 * 8, 'they do get on');
 });
 

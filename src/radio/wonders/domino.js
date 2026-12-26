@@ -97,15 +97,17 @@ export const domino = gradual(function* (models, seed) {
     kinds.image.data.set([d.size, d.tall, d.deep, d.tower ? 1.8 : d.wide], k);
     poses.image.data[k + 3] = 1;
     // Ebony and old bone by turns, a brass one now and then, and in long
-    // passages a stain in the darkest color of the visit. The giants are ebony.
+    // passages a stain in the darkest color of the visit. Pale inlaid stones
+    // mark the two large transfers in the line.
     const stain = smooth(0.35, 0.75, Math.sin(9 * d.u + 2 * brush[3]));
     const c = new T.Color(i % 9 === 4 ? 0xa8742e : i % 2 ? 0xb39c74 : 0x1c1418).lerp(
       new T.Color(0x5c0f16),
       i % 9 === 4 ? 0 : (i % 2 ? 0.62 : 0.25) * stain,
     );
-    if (d.tower || d.column) c.set(0x1a1218);
+    const inlay = d.tower || d.column;
+    if (inlay) c.set(d.tower ? 0xead0a1 : 0xcbab78);
     const bytes = c.getRGB({ r: 0, g: 0, b: 0 }, T.SRGBColorSpace);
-    for (const t of [front, rear]) t.image.data.set([255 * bytes.r, 255 * bytes.g, 255 * bytes.b, 128], k);
+    for (const t of [front, rear]) t.image.data.set([255 * bytes.r, 255 * bytes.g, 255 * bytes.b, inlay ? 255 : 128], k);
   });
   // The lamp stands far to the left and a little behind: long shadows.
   const keyTo = new T.Vector3(-0.72 * hand, 0.6 + 0.05 * v[5], -0.3).normalize();
@@ -252,7 +254,7 @@ export const domino = gradual(function* (models, seed) {
   w.updates.push((t, fraction) => {
     u.between.value = fraction;
     const beat = mix(game.beats.last, game.beats.now, fraction);
-    u.swing.value = 0.36 * Math.sin(Math.PI * beat);
+    u.swing.value = 0.36 * Math.sin(Math.PI * beat) * w.musicActivity;
     const { eye, at, fov, focus, aperture, half, center } = cam.read(fraction);
     w.view(eye, at, fov, 1.5);
     // Once to a picture, and only while they come in time: the beast can wait.
@@ -283,6 +285,8 @@ class Game {
     Object.assign(this, options);
     this.beats = new Beats();
     this.index = -1;
+    this.parked = false;
+    this.quiet = false;
     this.next = 0.6;
     this.from = 0;
     this.shown = 0;
@@ -327,7 +331,23 @@ class Game {
   }
   step(dt, air) {
     const { beats, omen } = this;
-    beats.step(dt, air);
+    this.quiet = this.w.musicActivity < 0.08 && air.level < 0.045 && !air.justBeat;
+    // Start in silence with the first picture already down. A wave that
+    // was moving at the end of a song can finish before the bar parks.
+    const opening = this.index < 0 && this.quiet;
+    if (opening) {
+      this.next = 0;
+      this.advance();
+      this.advance();
+      this.from = 0;
+    }
+    if (this.quiet && this.now?.act === 'hold' && !this.hunt) this.parked = true;
+    if (this.parked && (air.justBeat || this.wait || omen.value.x > 0)) {
+      this.parked = false;
+      this.next = beats.now;
+    }
+    if (this.parked) beats.last = beats.now;
+    else beats.step(dt, air);
     // A step at every frame, and a few more where frames are slow, to be ready in time.
     this.strokes = (this.strokes ?? 0) + Math.min(3, Math.max(1, 38 * dt));
     for (; this.strokes >= 1; this.strokes--) this.painted = this.paint(this.shown + 1).next().done;
@@ -351,7 +371,7 @@ class Game {
         this.next = Math.max(this.next, Math.ceil(b + 1));
       // Nothing falls before the bar has been over all that lies.
       if (this.now?.act === 'rise' && !this.stood && b >= this.next) this.next++;
-      if (b >= this.next && !this.wait) this.advance(b);
+      if (b >= this.next && !this.wait && !this.parked) this.advance(b);
       this.wave(b);
       const { wait } = this;
       if (!this.stood && (wait || this.now.act === 'rise'))
@@ -362,7 +382,7 @@ class Game {
     this.pulse(dt, air);
     this.rest(dt, b);
     this.strike.shake(this.hit, this.w.uniforms.jolt.value);
-    this.write();
+    this.write(opening);
   }
   advance() {
     const before = script[this.index];
@@ -517,7 +537,7 @@ class Game {
     const running = !this.fallen && (this.now?.act === 'run' || wait);
     for (const d of run) {
       const t = this.runBeat - d.when;
-      // The giants are too heavy to ring: they stay black.
+      // The giants are too heavy to ring.
       d.struck = t > 0 && running && d.size < 5 ? (smooth(0, 0.3, t) * Math.exp(-1.7 * t)) / (d.size * d.tall) : 0;
       if (d.key && t > 0) keys[d.key - 1] = Math.max(keys[d.key - 1], Math.exp(-0.55 * t));
     }
@@ -537,10 +557,10 @@ class Game {
     this.knock(7.5 * this.hand, -ROWS / 2, 2.4);
     solveRun(this.run, slam, this.bold);
   }
-  write() {
+  write(opening) {
     const { data } = this.poses.image;
     for (let i = 0, k = 0; i < fall.field; i++, k += 4) {
-      data[k] = data[k + 1];
+      data[k] = opening ? this.angle[i] : data[k + 1];
       data[k + 1] = this.angle[i];
       data[k + 2] = this.struck[i];
     }
@@ -551,19 +571,6 @@ class Game {
       data[k + 2] = d.struck;
     });
     this.poses.needsUpdate = true;
-  }
-  // Where the action is, for the camera.
-  where() {
-    const { run } = this;
-    let from = run[0];
-    for (const d of run) if (d.when <= this.runBeat && d.when >= from.when) from = d;
-    const to = run[from.next] ?? from;
-    const u = clamp((this.runBeat - from.when) / Math.max(0.01, to.when - from.when));
-    return {
-      x: mix(from.x, to.x, u),
-      y: mix(from.y, to.y, u),
-      z: mix(from.z, to.z, u),
-    };
   }
 }
 

@@ -6,6 +6,7 @@ import { places } from './carving.js';
 // fakes it: the drum has an angle, the strobe has a phase, and a picture is
 // taken of the drum at the very moment the phase passes a whole number.
 const kept = 32;
+const settle = 2.2;
 
 // One round, in seconds: the figures stand; the drum runs up, and the flashes
 // begin before the eye loses them; they are alive; and it runs down again.
@@ -33,7 +34,8 @@ export class Drive {
     this.rate = this.motor = 24;
     this.flow = 0;
     this.kick = 0;
-    this.hush = 0;
+    this.hush = settle;
+    this.attention = 0;
     this.loose = 1;
     // A finger on the drum, 0 to 1, and how hard it was let go.
     this.held = this.burst = 0;
@@ -63,10 +65,16 @@ export class Drive {
     }
     this.follow(dt, air);
     this.hush = air.level < 0.045 ? this.hush + dt : 0;
-    const quiet = this.hush > 1.3;
+    // Return to the wide shot before skipping to the wind-down. The camera
+    // must never cut between two unrelated positions on the tour.
+    const quiet = this.hush >= settle;
+    this.attention = quiet ? 0 : clamp(this.attention + (this.hush ? -dt : dt) / settle);
     // Without music it runs down, and stands until there is some.
-    if (quiet && this.clock > round.alive && this.clock < round.open) this.clock = round.open;
-    if (!(quiet && this.clock < 0.5) && !busy) this.clock += dt;
+    if (!busy) {
+      if (quiet && this.clock > round.alive && this.clock < round.open) this.clock = round.open;
+      if (quiet && this.clock < round.up) this.clock = 0;
+      else this.clock += dt;
+    }
     if (this.clock > whole) {
       this.clock -= whole;
       this.rounds++;

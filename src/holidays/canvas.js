@@ -104,19 +104,24 @@ function canvasScene(canvas, models, seed, entry, mode, stroke) {
   seal.width = seal.height = 766;
   const ink = seal.getContext('2d');
   let words = greetingFor(entry);
-  const titles = greeting(() => words, emblem);
+  const titles = greeting(() => words, entry.name === 'courtship' ? null : emblem);
   const trails = new Float32Array(512 * 3);
   const pen = holidayInk(entry.name, seed);
   const day = entry.phase === 'day';
   const advance = paperClock((dt, music) => {
     air.advance(dt, music);
     movement.step(dt, air);
+    paint.step(dt, air);
   });
-  let captionArea;
+  let captionArea, lastDay, onset;
   function draw(t, music, date, event, ending = false, now = t) {
     advance(t, music, now);
     const left = entry.name === 'equinox';
     const seconds = entry.name === 'midnight' ? countdown(date) : null;
+    if (lastDay !== event.days) {
+      lastDay = event.days;
+      onset = t;
+    }
     words = greetingFor(event, seconds);
     const s = movement.pose;
     const aspect = canvas.width / canvas.height;
@@ -125,7 +130,7 @@ function canvasScene(canvas, models, seed, entry, mode, stroke) {
       h = canvas.height / scale;
     const shot = framing(aspect, left ? -1 : 1, playerInset(mode));
     captionArea = words ? shot : null;
-    const q = seconds !== null ? 0.43 : ((t + 2.85) % 27.6) / 17.181;
+    const q = seconds !== null ? 0.43 : 0.13 + (t - onset) / 10;
     const { balance, reveal, fade } = cue(q);
     const dx = words ? -shot.shiftX * width * balance : 0;
     const dy = words ? shot.shiftY * h * balance : 0;
@@ -134,7 +139,7 @@ function canvasScene(canvas, models, seed, entry, mode, stroke) {
     ctx.globalCompositeOperation = 'source-over';
     ctx.drawImage(sky, -1200 + 38 * sin(0.108 * t), -500);
     if (feast)
-      feast(ctx, { t, seconds, turns: clockHands(date), width, height: h, movement, air, dx, dy });
+      feast(ctx, { t, date, seconds, turns: clockHands(date), width, height: h, movement, air, dx, dy });
     else {
       const size = Math.min(width / 908, h / 1000) * (day ? 1.04 : 0.918) * (0.928 + 0.079 * s[6]);
       const x = dx + 43 * s[4],

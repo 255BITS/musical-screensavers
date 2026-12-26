@@ -180,9 +180,9 @@ vec3 dawnSky(vec3 ro,vec3 d,bool calm){
   float y=max(d.y,0.);
   vec3 sun=normalize(vec3(-.62,.13,-.75));
   float m=max(0.,dot(d,sun));
-  vec3 c=mix(vec3(.98,.5,.24),vec3(.32,.36,.55),smoothstep(0.,.2,y));
+  vec3 c=mix(vec3(.68,.36,.23),vec3(.25,.29,.48),smoothstep(0.,.2,y));
   c=mix(c,vec3(.03,.13,.42),smoothstep(.06,.48,y));
-  c+=vec3(1.,.5,.2)*(.5*pow(m,30.)+.17*pow(m,5.));
+  c+=vec3(1.,.5,.2)*(.32*pow(m,30.)+.12*pow(m,5.));
   if(calm)return mix(c,vec3(.3,.22,.45),smoothstep(0.,-.3,d.y));
   float a=atan(d.x,-d.z);
   // Wisps, towers on the horizon, and a floor of cloud far below.
@@ -194,15 +194,15 @@ vec3 dawnSky(vec3 ro,vec3 d,bool calm){
     float puff=heaps(q),side=heaps(q+vec2(-.09,.13));
     float top=(.25-.13*k)*noise(vec2(3.4*s,1.))+.1*puff-.075+.02*k;
     vec3 tower=mix(mix(vec3(.2,.17,.4),vec3(.34,.22,.44),k),vec3(1.05,.62,.4),sat(.3+2.4*(puff-side)+3.*(d.y-top)+1.2*(top-.02)));
-    tower=mix(tower,vec3(.86,.45,.34),.95*exp(-20.*y));
+    tower=mix(tower,vec3(.59,.33,.3),.95*exp(-20.*y));
     c=mix(c,tower,.94*smoothstep(.007,-.007,d.y-top));
   }
   if(d.y<.0){
     float t=(ro.y+7.)/max(.02,-d.y);
     vec2 p=(ro+d*t).xz*vec2(.11,.15)+vec2(.035*swift,0.);
     float f=heaps(p),g=heaps(p+vec2(.1,.13));
-    vec3 floor_=mix(vec3(.1,.11,.34),vec3(.98,.54,.4),sat(.25+2.1*(f-g)+1.1*(f-.62)));
-    floor_=mix(vec3(.86,.45,.34),floor_,1.-exp(d.y*13.));
+    vec3 floor_=mix(vec3(.1,.11,.34),vec3(.68,.42,.39),sat(.25+2.1*(f-g)+1.1*(f-.62)));
+    floor_=mix(vec3(.59,.33,.3),floor_,1.-exp(d.y*13.));
     c=mix(c,floor_,smoothstep(.0,-.004,d.y));
   }
   return c;

@@ -6,7 +6,7 @@ import { color, noCull, shader, uniform } from '../../world.js';
 import { bake } from './tessera-bake.js';
 import { high } from './tessera-tiles.js';
 import { body, skin, wall } from './tessera-skin.js';
-import { dive, freedAt, landed, nest, round, seatOf, swap, wallAt, whole } from './tessera-story.js';
+import { dive, freedAt, landed, nest, nextPhase, round, seatOf, swap, wallAt, whole } from './tessera-story.js';
 import { gradual } from '../../gradual.js';
 
 // Pale, its second, dark, its second, accent, wire / zenith, horizon, shallows, deep.
@@ -99,7 +99,7 @@ export const tessera = gradual(function* (models, seed) {
     rise: 1.6,
     hold: 14.2,
     fall: 1.2,
-    ready: () => level !== shown && phase > 3.4 && phase < 11,
+    ready: () => w.musicActivity > 0.5 && level !== shown && phase > 3.4 && phase < 11,
   });
 
   backdrop(w, skin + wall);
@@ -184,7 +184,7 @@ export const tessera = gradual(function* (models, seed) {
     }
     hatched = null;
     // Turns of the story wait a little for the beat.
-    let next = phase + dt * pace * (1 + 0.2 * Math.max(0, peak));
+    let next = nextPhase(phase, dt * pace * (1 + 0.2 * Math.max(0, peak)), w.musicActivity);
     for (const mark of [landed, round])
       if (phase < mark && next >= mark && !air.justBeat && waited < 0.5) {
         waited += dt;
@@ -234,7 +234,7 @@ export const tessera = gradual(function* (models, seed) {
       { size, middle, open, seen } = wallAt(phase);
     grid.value.set(seat.at[0] * middle, seat.at[1] * middle, size, seen);
     u.slip.value.set(...(early ? own : seat).slip, ...own.slip);
-    u.pairs.value.set(early ? before : now, early ? now : next, 1, rare > 0 ? Math.max(open, rare) : open);
+    u.pairs.value.set(early ? before : now, early ? now : next, now, rare > 0 ? Math.max(open, rare) : open);
     u.hollow.value = +early;
     const golden = early ? 9 : Math.max(0, phase - landed) * 1.3;
     u.seat.value.set(...(early ? own : seat).home, golden, early || phase >= landed ? 1 : 0);

@@ -37,10 +37,10 @@ vec3 flown(vec3 p){
 export const pendulum = gradual(function* (models, seed) {
   const w = studio(models, seed, 'pendulum', { bloom: 0.1, exposure: 1 });
   w.palette(
-    [0xff3d5a, 0xffb41f, 0x14b8c4],
-    [0x7a3cf0, 0xff4f86, 0xffb52e],
-    [0x1767ff, 0x16c9a4, 0xe9d62a],
-    [0xff6a1f, 0xe8308a, 0x3f6bff],
+    [0x85364b, 0xd19841, 0x22808e],
+    [0x363c8b, 0xa9546c, 0xd2a54f],
+    [0x254e95, 0x289184, 0xd5b765],
+    [0xca7642, 0x903855, 0x2d528c],
   );
   const u = w.uniforms;
   const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -59,12 +59,11 @@ export const pendulum = gradual(function* (models, seed) {
     leafy: uniform(0),
   });
   // Every ball opens, and is a butterfly.
-  const omen = omens(w, { rest: 40, first: 34, rise: 1, hold: 17, fall: 1, ready: () => tale.resting });
-  w.simulations.push((dt) => {
-    swing.step(dt, w.meter);
-    const { punch } = w.meter.response;
-    tale.step(dt, 0.6 * punch[0] + 0.4 * punch[3], omen.value.x > 0);
+  const omen = omens(w, {
+    rest: 40, first: 34, rise: 1, hold: 17, fall: 1,
+    ready: () => swing.reunions > 0 && tale.resting && !tale.playing,
   });
+  w.simulations.push((dt) => tale.perform(dt, swing, w.meter, omen.value.x > 0));
   garden(w);
   yield;
   balls(w);
@@ -80,7 +79,7 @@ export const pendulum = gradual(function* (models, seed) {
   const show = (_, k) => {
     const v = w.movement.pose;
     swing.read(k, now);
-    now.wide = 1.36 + 0.08 * v[9] + 0.12 * w.meter.drive;
+    now.wide = (0.36 + w.musicActivity) * (1 + 0.06 * v[9] + 0.095 * w.meter.drive);
     const t = tale.read(k, now);
     const { x: rare, y: age } = omen.value;
     tale.balls.forEach((b, i) => {
@@ -109,7 +108,7 @@ export const pendulum = gradual(function* (models, seed) {
     tale.camera(t, view);
     // Never quite still, and further out for the swarm.
     const back = smooth(0, 4, age) * smooth(19, 15, age),
-      drift = quiet ? 0.3 : 1;
+      drift = quiet ? 0.1 : 0.16 + 0.48 * w.musicActivity;
     const eye = [
       view[0] + drift * (0.7 * Math.sin(0.19 * w.time) + 0.5 * v[4]),
       mix(view[1], 2.2, back) + drift * 0.3 * Math.sin(0.23 * w.time + 1) + 0.25 * v[5],
@@ -147,7 +146,7 @@ function balls(w) {
     vec3 q=position+f*dot(position,f)*(-.72*s.x-.12*skin);
     nn=normalize(position+f*dot(position,f)*1.5*s.x);
     // Segments are drawn up into a soft ridge.
-    p=b.xyz+q*b.w*(1.+.1*s.z*(1.-s.x));
+    p=b.xyz+q*b.w*(1.+.025*sat(s.z)*(1.-s.x));
     paint=hueOf(id/23.);
     alpha=id;
     how=vec3(d.w,s.x,s.z);
@@ -166,7 +165,7 @@ function balls(w) {
     float behind=pow(sat(.5-.5*dot(refract(-v,n,.7),-normalize(SUN))),3.)+.6*pow(sat(dot(refract(-v,n,.72),normalize(SUN))),5.);
     vec3 glass=deep*(.24+.42*sat(dot(n,key)))+paint*(.5*gather+.35*note)+paint*paint*hour[3]*.95*behind;
     glass*=.62+.38*smoothstep(-1.,.5,n.y)+.3*behind;
-    glass+=mirrored(r)*(.07+.75*pow(1.-nv,4.));
+    glass+=mirrored(r)*(.044+.54*pow(1.-nv,4.));
     // Velvet, with a pale belly, a line along the side and dots.
     vec3 o=normalize(own);
     vec3 fur=mix(paint*.85,vec3(1.,.93,.66),smoothstep(-.15,-.75,o.y));
@@ -332,9 +331,11 @@ function threads(w) {
     /* glsl */ `
     int i=int(floor(id/2.));
     float side=mod(id,2.)*2.-1.,x=(float(i)-11.5)*.55,there=state[i].y;
-    vec3 a=ball[i].xyz+vec3(0.,ball[i].w*.9,0.),b=bough(x)+vec3(0.,-.05,side*girth(x)*.93);
+    // The two anchors straddle the pivot along its axis. Both threads
+    // keep the same length as the bob follows its circle in the yz plane.
+    vec3 a=ball[i].xyz,b=bough(x)+vec3(side*.135,0.,0.);
     p=mix(b,a,st.y*there);
-    vec3 way2=normalize(cross(b-a,cameraPosition-p));
+    vec3 way2=normalize(cross(b-a,cameraPosition-p)+vec3(1e-6));
     // Never thinner than a pixel can show.
     p+=way2*position.x*2.*max(.009,.0007*distance(cameraPosition,p))*step(.01,there);
     paint=mix(vec3(.9,.88,.8),hueOf(float(i)/23.),.4)*(.75+.8*state[i].z);

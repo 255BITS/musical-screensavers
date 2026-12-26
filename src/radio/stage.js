@@ -25,6 +25,7 @@ export function studio(models, seed, name, options = {}) {
   });
   const rng = (w.rng = random(seed ^ 0x6b1c21));
   const meter = (w.meter = new Spectrum(models.nets, seed));
+  w.musicActivity = 0;
   const action = new Movement(models.nets[name], seed, models.arrival);
   const motion = (w.movement = new Motion(name, action, meter));
   const u = w.uniforms;
@@ -75,6 +76,7 @@ export function studio(models, seed, name, options = {}) {
   w.simulations.push((dt, air) => {
     motion.capture();
     meter.step(dt, air);
+    w.musicActivity = meter.activity;
     action.step(dt, air);
     // Held breath: the whole set slows down, and catches up on the stroke.
     // A silence slows it to a quarter, and never further.

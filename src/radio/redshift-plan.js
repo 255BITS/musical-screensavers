@@ -6,9 +6,7 @@ export const road = -3.35;
 export const inside = -0.72;
 export const lane = 4;
 export const rows = 5;
-// 0 silent, 1 west, 2 deep, 3 north, 4 storm, 5 town. He starts in the first, dives back
-// into the second, and the last is the one they show in the house. On his way there he
-// has to pass the hat of the west and the scarf of the north.
+// The six stocks repeat as the film advances. 0 silent, 1 west, 2 deep, 3 north, 4 storm, 5 town.
 export const orders = [
   [0, 5, 1, 4, 3, 2],
   [0, 4, 1, 2, 5, 3],

@@ -25,7 +25,7 @@ const paint = /* glsl */ `
 // Ivory, dapple, chestnut, ebony and palomino, each with its own mane (and how
 // much of that is gilt), and saddle cloths in four colors.
 const coats = /* glsl */ `
-  const vec3 hides[5]=vec3[5](vec3(.34,.3,.3),vec3(.05,.055,.11),vec3(.26,.014,.02),vec3(.018,.016,.03),vec3(.11,.03,.17));
+  const vec3 hides[5]=vec3[5](vec3(.29,.245,.19),vec3(.05,.055,.085),vec3(.16,.047,.024),vec3(.018,.016,.03),vec3(.15,.083,.035));
   const vec4 manes[5]=vec4[5](vec4(1.,.64,.24,1.),vec4(.86,.84,.8,0.),vec4(.9,.62,.28,.25),vec4(1.,.64,.24,1.),vec4(.9,.86,.76,0.));
   const int order[${places}]=int[${places}](0,2,1,4,3,0,2,4,1,0,3,2,4);
   flat varying vec3 hide,cloth_;
@@ -37,7 +37,7 @@ const dress = /* glsl */ `
     int j=int(mod(floor(seat+.5)+${places * 4}.,${places}.)),k=order[j%${places}];
     hide=hides[k];mane=manes[k];breed=float(k);
     int q=j%4;
-    cloth_=q==0?dye[2]*.72:q==1?vec3(.42,.012,.03):q==2?vec3(.02,.06,.32):vec3(.012,.2,.11);
+    cloth_=q==0?dye[2]*.5:q==1?vec3(.21,.017,.03):q==2?vec3(.026,.05,.135):vec3(.016,.1,.075);
     if(k==2&&q==1)cloth_=dye[2]*.72;
   }
 `;
@@ -168,10 +168,10 @@ const carved_ = /* glsl */ `
     }
     // Thin porcelain lets the lamp through.
     vec3 c=base*light+lamp*lamp*(leaf?.42:.2*(1.-satin))*sat(.35-warm)/(.4+.35*away)*(.4+edge);
-    c+=around(back)*mix(vec3(.06+.6*edge)*(1.-.4*satin),gold*1.5,gilt)*open;
-    c+=mix(vec3(1.,.98,.94)*.55,gold*1.2,gilt)*pow(sat(dot(back,key)),mix(80.-46.*satin,22.,gilt))*open*(leaf?.3:1.-.5*satin);
+    c+=around(back)*mix(vec3(.06+.6*edge)*(1.-.68*satin),gold*1.5,gilt)*open;
+    c+=mix(vec3(1.,.98,.94)*.55,gold*1.2,gilt)*pow(sat(dot(back,key)),mix(80.-60.*satin,22.,gilt))*open*(leaf?.3:1.-.79*satin);
     // The lamp mirrored in the glaze.
-    c+=lamp*lamp*1.1*pow(sat(dot(back,to)),40.-20.*satin)*open*(leaf?.2:1.-.55*satin);
+    c+=lamp*lamp*1.1*pow(sat(dot(back,to)),40.-25.*satin)*open*(leaf?.2:1.-.8*satin);
     if(lit>0.){
       // The flame is inside: it glows through where the body is thin, and
       // keeps its modelling where it is not.

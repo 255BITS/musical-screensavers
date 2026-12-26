@@ -17,16 +17,21 @@ const weights = release.match(/weights-[0-9a-f]{16}\.json/)[0];
 const tables = await readFile('dist/midwinter-express/' + weights);
 assert.equal(weights, 'weights-' + createHash('sha256').update(tables).digest('hex').slice(0, 16) + '.json');
 assert.ok(tables.length <= 32 * 1024 * 1024);
+const embedded = tables.toString('utf8');
 let viewer;
 for (const html of [release, standalone]) {
   assert.ok(html.slice(0, 1024).includes('<meta name="framework-music" content="visuals-v1">'));
   const code = html.match(/<script>([\s\S]+)<\/script>/)[1];
   assert.ok(html.includes("'sha256-" + createHash('sha256').update(code).digest('base64') + "'"));
   assert.ok(html.includes("connect-src 'self'"));
-  // Inspect the exact second script a browser will execute, too.
-  const literals = code.match(/"[^"\\]{100000,}"/g);
+  // Standalone also embeds the artwork as large string literals. Verify the
+  // whole table, then isolate the packed script outside that exact payload.
+  assert.equal(code.includes(embedded), html === standalone);
+  const literals = code.replace(embedded, 'null').match(/"[^"\\]{100000,}"/g);
   assert.equal(literals?.length, 1);
-  viewer = inflateRawSync(decodePairs(JSON.parse(literals[0]))).toString();
+  const unpacked = inflateRawSync(decodePairs(JSON.parse(literals[0]))).toString();
+  if (viewer !== undefined) assert.ok(unpacked === viewer, 'Both editions must run the same viewer');
+  viewer = unpacked;
   assert.ok(html.includes("'sha256-" + createHash('sha256').update(viewer).digest('base64') + "'"));
   assert.ok(viewer.includes('bands.json'));
 }

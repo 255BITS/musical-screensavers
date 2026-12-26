@@ -317,7 +317,7 @@ export class Tale {
     this.age = 0;
     this.long = long;
   }
-  step(dt, { air, pose, rare, foresight }) {
+  step(dt, { air, pose, rare, foresight, activity = 0 }) {
     const { leap } = this;
     if (this.still) dt *= 0.7;
     this.last.set(this.now);
@@ -327,7 +327,7 @@ export class Tale {
     const beat = air.justBeat ? 0.6 + 0.6 * air.pulse : 0;
     this.kick = Math.max(this.kick * Math.exp(-3.2 * dt), 1.1 * beat);
     const peak = air.level > 0.3 && beat > 0;
-    if (rare) this.rare = true;
+    if (rare && activity > 0.5) this.rare = true;
     switch (this.act) {
       case 'meet':
         this.hour += (0.14 - this.hour) * -Math.expm1(-dt * 0.5);
@@ -340,6 +340,13 @@ export class Tale {
         this.hour += (0.3 - this.hour) * dt * 0.4;
         if (age > long && leap.weightNow() < 0.05) {
           this.sign = 0;
+          // Finish unwinding either way. Quiet fish circle the pond again.
+          // Once they actually head upstream, let them clear the falls and land.
+          if (activity < 0.5) {
+            this.rare = false;
+            this.enter('meet', 7.5);
+            break;
+          }
           const up = (f) => Math.sin(f.h);
           this.hero = up(this.fish[0]) > up(this.fish[1]) ? 0 : 1;
           for (const f of this.fish) f.mode = 'swim';
@@ -361,7 +368,7 @@ export class Tale {
         if (this.fish.every((f) => f.mode === 'orbit' && f.grow === 0 && f.size < 5) || age > 14)
           this.climb();
     }
-    this.wheel += this.hand * dt * (0.44 + 0.75 * this.kick * (0.35 + 0.65 * this.sign));
+    this.wheel += this.hand * dt * (mix(0.27, 0.44, activity) + 0.75 * this.kick * (0.35 + 0.65 * this.sign));
     this.ring -= this.hand * dt * (0.07 + 0.2 * this.kick);
     if (foresight) {
       // A ring of rings where they sat, and two columns of water.

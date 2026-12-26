@@ -1,9 +1,9 @@
 import * as T from 'three';
 import { gradual } from '../gradual.js';
 import { world, uniform } from '../world.js';
-import { playerInset, portraitCard } from '../greetings.js';
+import { cue, playerInset, portraitCard } from '../greetings.js';
 import { inscription } from '../inscription.js';
-import { listen, verseIndex } from '../score.js';
+import { listen } from '../score.js';
 import { random, smooth, clamp } from '../random.js';
 import { catalog } from './catalog.js';
 import { Movement } from './direction.js';
@@ -51,54 +51,33 @@ export const stage = gradual(function* (models, seed, edition, options) {
   return w;
 });
 
-// A title occupies a reserved side of the composition. Start with the
-// date, then alternate with brief lines chosen from the verse generator.
-// A set with a story of its own says when it is `ready` for the next line, and
-// may take them at a quicker `pace`.
-// On a tall screen the title stands on the ground, or `above` in the sky where
-// the ground is too pale for it. On a wide one a set may `place` it elsewhere.
+// Write the date once, leaving the rest of the visit to the scene. The
+// midnight countdown still uses the wall clock and can start at any time.
 export function titles(
   w,
-  lines,
-  { side = 1, y = 0.55, width = 0.441, ready = () => true, above = false, pace = 1, place } = {}
+  { side = 1, y = 0.55, width = 0.441, above = false, pace = 0.62, place, crest = w.emblem } = {},
 ) {
   const rng = random(w.seed ^ 0x81d363);
+  w.letterBox = new T.Vector4();
   if (w.holiday.days === null) return () => 0;
-  const recent = [];
-  let words,
-    last,
-    next = 0,
-    onset,
-    span,
-    index = 0;
-  const write = inscription(w, () => words);
-  w.letterBox = new T.Vector4(0, 0, 0, 0);
+  let words, onset, span, days;
+  const write = inscription(w, () => words, false, crest);
   return (t) => {
     const active = w.holiday.name === 'midnight' ? countdown(w.date) : null;
     w.countdown = active;
-    if (t >= next && (index === 0 || ready())) {
+    if (days !== w.holiday.days) {
+      days = w.holiday.days;
       const v = (w.take.verse = listen(w.models.nets.verse, rng, w.air.phrase.sound));
-      if (index % 2 === 0) last = null;
-      else {
-        const choices = lines.filter((pair) => !recent.includes(pair));
-        last = choices[verseIndex(v, choices.length)];
-        recent.unshift(last);
-        recent.length = Math.min(2, Math.max(0, lines.length - 2), recent.length);
-      }
       span = pace * (15.96 + 2.27 * v[6]);
-      onset = index === 0 ? t - (w.special ? 0.139 : 0.089) * span : t;
-      next = t + 25.1 + 4.6 * v[11] + 4.9 * w.movement.pose[7];
-      index++;
+      onset = t - (w.special ? 0.139 : 0.089) * span;
     }
     const q = active !== null ? 0.435 : (t - onset) / span;
-    // Finish the camera move before the next line starts. Ease out of
-    // the wide shot only after the last strokes have cleared.
-    w.roam = smooth(0.578, 0.942, q) * (1 - smooth(next - 4.86, next, t));
+    w.roam = smooth(0.578, 0.942, q);
     if (w.holiday.name === 'midnight' && w.date.getDate() === 31 && w.date.getHours() === 23) {
       const seconds = w.date.getMinutes() * 60 + w.date.getSeconds() + w.date.getMilliseconds() * 0.001;
       w.roam *= 1 - smooth(3534, 3540, seconds);
     }
-    words = last && active === null ? { heading: last[0], script: last[1] } : greetingFor(w.holiday, active);
+    words = greetingFor(w.holiday, active);
     const aspect = w.camera.aspect;
     const portrait = aspect < 1.21;
     const inset = playerInset(w.viewer);
@@ -116,7 +95,7 @@ export function titles(
       side,
       portrait
         ? card
-        : place?.() ?? {
+        : place?.(t, cue(q).balance) ?? {
             x: 0.5 + side * Math.min(0.247, 0.475 / aspect),
             // Keep the top lane clear even when the animal stands up.
             y: inset && w.holiday.name === 'woodchuck' ? 0.485 : y,
@@ -156,7 +135,7 @@ export function frame(w, eye, focus, fov, offset = 0, portraitWidth = 1.19) {
     a = c.aspect;
   const fw = 1000 * a;
   const narrow = a < 1.21;
-  // The hat and burrow share very little sky on a square phone. Pull
+  // The animal and burrow share very little sky on a square phone. Pull
   // back with the original camera move while the greeting is in view.
   const room =
     narrow && w.holiday.name === 'woodchuck'

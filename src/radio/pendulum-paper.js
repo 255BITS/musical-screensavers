@@ -1,5 +1,5 @@
 import { TAU, clamp, mix } from '../random.js';
-import { count } from './pendulum-wave.js';
+import { Wave, count } from './pendulum-wave.js';
 import { Tale, bough, nest } from './pendulum-tale.js';
 
 const { sin, cos, tan, PI, hypot } = Math;
@@ -9,20 +9,21 @@ const blend = (a, b, f) => {
 };
 
 // The same story, told by the same tale, in flat color.
-export function pendulum({ c, w, clock, m, design, punch, colors, cache, rect, line, oval, gradient }) {
+export function pendulum({ c, w, clock, meter, design, colors, cache, rect, line, oval, gradient }) {
   if (!cache.tale) {
     cache.tale = new Tale(design, false);
     cache.from = clock;
-    cache.swing = { ranks: Float32Array.from({ length: count }, (_, i) => i), push: new Float32Array(count) };
+    cache.wave = new Wave(design, false);
+    cache.swing = { ranks: cache.wave.ranks, push: new Float32Array(count) };
   }
   const { tale, swing } = cache;
-  const dt = clamp(clock - cache.from, 0, 0.1);
+  const dt = clamp(clock - cache.from, 0, 0.2);
   cache.from = clock;
-  tale.step(dt, 0.6 * punch[0] + 0.4 * punch[3], false);
-  swing.phase = (4.4 * clock) % TAU;
-  swing.spread = 0.07 + (((TAU / 50) * clock) % TAU);
-  swing.wide = 1.2;
-  swing.push.forEach((_, i) => (swing.push[i] = 0.6 * clamp(m[i % 12])));
+  // Keep the same swing period at low display rates.
+  const steps = Math.ceil(dt * 30);
+  for (let i = 0; i < steps; i++) tale.perform(dt / steps, cache.wave, meter);
+  cache.wave.read(1, swing);
+  swing.wide = 0.36 + 0.9 * meter.activity;
   const now = tale.read(1, swing);
   const [ex, ey, ez, ax, ay, az, fov] = tale.camera(now, []);
   const far = hypot(ax - ex, ay - ey, az - ez),
@@ -39,10 +40,10 @@ export function pendulum({ c, w, clock, m, design, punch, colors, cache, rect, l
 
   const wide = Math.max(w, 900) / 2 + 700;
   const horizon = -zoom * tan(Math.atan2(-fy, flat));
-  rect(-wide, -3000, 2 * wide, 6000, gradient(0, horizon - 300, 0, horizon, '#7fc0f0', '#ffe3b4'));
+  rect(-wide, -3000, 2 * wide, 6000, gradient(0, horizon - 860, 0, horizon, '#304260', '#a8c8d0', '#f5d399'));
   for (let i = 0; i < 40; i++)
-    oval((i - 20) * 76 - 9 * ex, horizon, 62, 50 + 34 * sin(i * 2.3) ** 2, '#4f9a58');
-  rect(-wide, horizon, 2 * wide, 3000, gradient(0, horizon, 0, horizon + 700, '#8cc35a', '#2f7a2c'));
+    oval((i - 20) * 76 - 9 * ex, horizon, 62, 50 + 34 * sin(i * 2.3) ** 2, '#436653');
+  rect(-wide, horizon, 2 * wide, 3000, gradient(0, horizon, 0, horizon + 700, '#77915d', '#244535'));
   for (let i = 0; i < 90; i++) {
     const [x, y, k] = see([((i * 7.31) % 44) - 22, -6.6, 4 - ((i * 5.17) % 40)]);
     if (k > 0) oval(x, y, 0.14 * k, 0.1 * k, i % 4 ? colors[i % 3] : '#fff3e4');
@@ -55,7 +56,7 @@ export function pendulum({ c, w, clock, m, design, punch, colors, cache, rect, l
   });
   for (const [color, up, size] of [
     ['#5a3824', 0, 1],
-    ['#7da531', -0.55, 0.42],
+    ['#758645', -0.55, 0.42],
   ]) {
     c.strokeStyle = color;
     c.lineCap = 'round';
@@ -73,7 +74,7 @@ export function pendulum({ c, w, clock, m, design, punch, colors, cache, rect, l
       [y, z, r] = bough(x),
       [px, py, k] = see([x, y + r + 0.35, z - 0.5]);
     for (const s of [-1, 1]) {
-      c.fillStyle = i % 2 ? '#8fc23a' : '#6ba52c';
+      c.fillStyle = i % 2 ? '#8b994a' : '#597638';
       c.beginPath();
       c.ellipse(px + s * 0.2 * k, py, 0.34 * k, 0.14 * k, s * (-0.7 + 0.1 * sin(clock + i)), 0, TAU);
       c.fill();
@@ -91,9 +92,12 @@ export function pendulum({ c, w, clock, m, design, punch, colors, cache, rect, l
   tale.balls.forEach((b, i) => {
     if (b.thread < 0.05) return;
     const x = (i - 11.5) * 0.55,
-      top = see([x, bough(x)[0], bough(x)[1]]),
+      [y, z] = bough(x),
       end = see(b.at);
-    line(top[0], top[1], mix(top[0], end[0], b.thread), mix(top[1], end[1], b.thread), '#f4efdc', 2);
+    for (const side of [-1, 1]) {
+      const top = see([x + side * 0.135, y, z]);
+      line(top[0], top[1], mix(top[0], end[0], b.thread), mix(top[1], end[1], b.thread), '#e7d6b6', 1.6);
+    }
   });
   // The wings, from the back forward.
   const { fly, wings } = tale;
@@ -133,7 +137,9 @@ export function pendulum({ c, w, clock, m, design, punch, colors, cache, rect, l
       r = b.size * k;
     if (b.skin > 0.5 && i < 23 && i > 3 && i % 2)
       line(x, y + 0.7 * r, x + b.way[1] * 9 * r * 0.1, y + 1.25 * r, '#3b2230', 0.3 * r);
-    oval(x, y, r, r, hue(i / 23));
+    const tint = hue(i / 23);
+    const glass = gradient(x - r, y - r, x + r, y + r, '#fff2c7', tint, '#32283d', tint);
+    oval(x, y, r, r, b.skin > 0.5 || b.flat > 0.5 ? tint : glass);
     if (b.flat > 0.5) oval(x, y, 0.5 * r, 0.5 * r, '#fff3df');
     else if (b.skin < 0.5) oval(x - 0.3 * r, y - 0.35 * r, 0.28 * r, 0.22 * r, '#ffffffc0');
     else if (i < 23) oval(x, y - 0.1 * r, 0.24 * r, 0.24 * r, '#fff3df');

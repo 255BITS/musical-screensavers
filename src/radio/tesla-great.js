@@ -112,7 +112,7 @@ export function* great(w, span, rng, table) {
   yield;
   parts.push(fur(w, 0, HAIRS, 2));
   yield;
-  parts.push(strokes(w, count), maw(w));
+  parts.push(strokes(w, count));
   yield;
   parts.push(hand(w), fur(w, HAIRS, PAW, 6));
   // While it is away its thousands of hairs cost nothing. The first pictures
@@ -326,58 +326,6 @@ function strokes(w, count) {
       order: 3,
       material: brightest,
       fragment: glow,
-    },
-  );
-}
-
-function maw(w) {
-  return sheet(
-    w,
-    1,
-    1,
-    1,
-    /* glsl */ `
-    st=vec2(position.x*.9,-.36-.62*(1.-uv.y));
-    p=room(st-turning(st)+turning(vec2(0.,-.5)),1.);
-    p.z=-.95;
-    if(giant.x<.5)p=vec3(0.,0.,99.);
-  `,
-    {
-      code: faceGLSL,
-      fragmentCode: faceGLSL + 'uniform vec3 ember;',
-      order: -2,
-      material: { transparent: true, depthWrite: false, depthTest: false },
-      fragment: /* glsl */ `
-    vec2 q=st;
-    float x=abs(q.x);
-    // The upper lip as it is drawn. It never closes over the teeth.
-    float lip=-.47+.045*smoothstep(.05,0.,x)+.02*bell((x-.14)*14.)-.17*sq(max(0.,(x-.13)/.23));
-    float gape=(.15+.17*jaw.x)*pow(max(0.,1.-sq(x/.36)),.5);
-    float low=lip-gape;
-    float in_=smoothstep(0.,.008,lip-q.y)*smoothstep(0.,.008,q.y-low);
-    if(in_<=0.)discard;
-    float deep=-.5-.12*jaw.x;
-    vec2 t=(q-vec2(0.,deep))*vec2(.8,1.25);
-    float r=length(t),a=atan(t.y,t.x);
-    float swirl=noise(vec2(a*2.5+9.*r-5.*clock,r*22.+3.*clock));
-    vec3 c=vec3(.012,.003,.006);
-    c+=ember*vec3(1.,.45,.25)*(.1+.8*jaw.x+.3*jaw.z)*(.8*bell(10.*r)+.35*swirl*swirl*bell(6.*r));
-    c+=dye[2]*1.2*jaw.x*bell(19.*r);
-    // Fangs, and rows of lesser teeth between them. Dark at the gum.
-    float up=9.,down=9.;
-    for(int i=0;i<6;i++){
-      float f=float(i),place=.022+.052*f;
-      float tall=i==2?.15:i==0?.035:.05+.02*hash21(vec2(f,3.)),wide=i==2?.026:.018;
-      float y=lip-q.y,s=x-place-(i==2?.05*y:0.);
-      up=min(up,max(abs(s)-wide*(1.-y/tall),y-tall));
-      y=q.y-low;tall=i==1?.1:.03+.02*hash21(vec2(f,8.));wide=i==1?.02:.016;
-      down=min(down,max(abs(x-place-.02)-wide*(1.-y/tall),y-tall));
-    }
-    vec3 bone_=mix(vec3(.75,.66,.5),dye[2],.25)*(.25+.75*smoothstep(0.,.09,min(lip-q.y,.06+q.y-low)));
-    c=mix(c,bone_*(.45+.4*jaw.x)+ember*.12*bell(5.*r),smoothstep(.003,-.004,min(up,down)));
-    c+=ember*.14*(smoothstep(.012,0.,lip-q.y)+smoothstep(.012,0.,q.y-low));
-    gl_FragColor=vec4(c,in_*smoothstep(.6,1.,giant.x));
-  `,
     },
   );
 }

@@ -406,8 +406,10 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
     const going = !procession.awake && settle < 0 && age > duration + 1;
     drift[2] += ((going ? (still ? 0.01 : 0.05) * path : 0) - drift[2]) * (1 - Math.exp(-dt));
     drift = [drift[1], drift[1] + dt * drift[2], drift[2]];
-    if (procession.sprung === Infinity && age > 0.27 * duration && (air.accent.fresh || age > 0.3 * duration))
-      procession.sprout(t);
+    // The stag finishes lighting the tree in all weather. Let it stand
+    // in silence. The first accent calls the calves and another wakes it.
+    const cue = air.accent.fresh && air.level > 0.035;
+    if (procession.sprung === Infinity && age > 0.27 * duration && cue) procession.sprout(t);
     if (procession.awake) pause = 0;
     else if (winding.resting) {
       pause += dt;
@@ -415,7 +417,7 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
       if (top && !tired) {
         if (settle < 0) settle = 0;
         const due = age > 0.385 * duration && settle > 3 && !procession.dancing;
-        if (due && (air.accent.fresh || age > 0.42 * duration)) {
+        if (due && cue && t > procession.sprung + 3) {
           procession.wake(t, clamp(duration / 37, 0.86, 1.1));
           spin = was.spin = turned[0] = turned[1] = rate = 0;
           tired = 1;
@@ -436,12 +438,12 @@ export const illumination = gradual(function* (models, seed, showTitle = true, e
       const p = models.nets.draft.sample(rng, 0.34);
       waves[cursor].set(
         t,
-        0.747 + 0.273 * air.pulse,
+        0.22 + 0.52 * smooth(0.03, 0.22, air.level) + 0.273 * air.pulse,
         air.accent.fresh ? 0.5 + air.accent.code[9] * 0.477 : clamp(0.5 + p[3] * 0.56),
         0.437 + 0.226 * p[1] + 0.217 * air.level,
       );
       cursor = (cursor + 1) % waves.length;
-      wait = 1.096 + 2.56 * rng();
+      wait = 1.096 + 2.56 * rng() + 3 * (1 - smooth(0.03, 0.22, air.level));
     }
     offset += dt * (0.198 + 0.058 * air.rotation + 0.127 * air.level);
     rate += (0.2 + 0.4 * air.level + 0.1 * air.rotation - rate) * (1 - Math.exp(-dt));

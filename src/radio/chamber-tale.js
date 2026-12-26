@@ -14,9 +14,15 @@ export const tour = 12;
 export const middle = (n) => -(coil.porch + (n + 0.5) * coil.step);
 export const radiusAt = (a) => coil.radius * Math.exp(coil.growth * a);
 
-// Lamps are lit in the shell, its side opens, and we go in: twelve rooms down
-// the coil, each on its feet as we pass, and out of the window of the last.
-// What we see there is where it began.
+// The animal settles a little after the water rises. Jet propulsion adds
+// a separate, faster glide to this slow change of buoyancy.
+export function ballast(t) {
+  const phase = 0.47 * t;
+  return { waterline: 0.03 + 0.18 * Math.sin(phase), heave: -0.16 * Math.sin(phase - 0.45) };
+}
+
+// The side opens. A musical phrase carries us down the coil through twelve
+// pools. The last window looks back at the open sea.
 export class Voyage {
   constructor(still) {
     this.still = still;
@@ -42,13 +48,14 @@ export class Voyage {
     this.age = 0;
   }
   // Once in a while it is a submarine. While it is one nobody visits.
-  step(dt, beat, called) {
+  step(dt, beat, called, activity = 1) {
     this.last = [...this.now];
     this.age += dt;
-    this.wait += dt;
+    this.wait = Math.min(4, this.wait + dt);
+    const playing = activity > 0.5;
     const { act, age } = this;
-    if (called) this.due = true;
-    if (this.due && (act === 'open' || (act === 'sea' && age > 2.5))) {
+    if (called && playing) this.due = true;
+    if (playing && this.due && (act === 'open' || (act === 'sea' && age > 2.5))) {
       this.due = false;
       this.sailing = 17;
     }
@@ -66,7 +73,7 @@ export class Voyage {
       this.lit = Math.min(40, this.lit + 5 * dt);
       this.open = 40 * smooth(0, 4.2, age) ** 1.4;
       if (boat || (this.still && age > 24)) this.enter('shut');
-      else if (!this.still && age > 7) this.enter('dive');
+      else if (playing && !this.still && age > 7) this.enter('dive');
     } else if (act === 'shut') {
       this.open = Math.max(0, this.open - 22 * dt);
       if (this.open === 0) this.enter('sea');
@@ -74,7 +81,7 @@ export class Voyage {
       this.open = 40;
       this.near = smooth(0, 3.4, age);
       // On a beat to the next room.
-      if (age > 4 && this.wait > 1.25 && (beat || this.wait > 1.7) && this.goal < tour) {
+      if (playing && age > 4 && this.wait > 1.9 && (beat || this.wait > 2.35) && this.goal < tour) {
         this.goal++;
         this.wait = 0;
       }

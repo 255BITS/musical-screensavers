@@ -7,8 +7,6 @@ import { noCull, shader, uniform } from '../world.js';
 import { beds } from './woodchuck-spring.js';
 
 const { sin, cos, exp, abs } = Math;
-// How many dance in the line.
-export const dancers = 6;
 // The low sun, as near as a lamp, so that a small animal throws a big shadow.
 export const lamp = [-4.05, 0.95, 2.9];
 // Where the greeting falls on the snow: its middle, its width and its height.
@@ -18,7 +16,7 @@ export const sign = [3.75, 2.75, 5.6, 3.5];
 // looks back to the sun through the plane of the animal. What it meets there
 // is this puppet, which has the measures of the animal and a mind of its own.
 const puppet = /* glsl */ `
-uniform vec4 shape,limbs,hat,mood,plant,line[${dancers}];
+uniform vec4 shape,limbs,plant;
 mat2 rot2(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
 float oval(vec2 p,vec2 r){float k=length(p/r),m=length(p/(r*r));return k*(k-1.)/max(m,.0001);}
 float stick(vec2 p,vec2 a,vec2 b,float r){
@@ -29,32 +27,24 @@ float melt(float a,float b,float k){
   float h=max(k-abs(a-b),0.)/k;
   return min(a,b)-h*h*k*.25;
 }
-float arm(vec2 q,float s,float a,float claws){
+float arm(vec2 q,float s,float a){
   vec2 root=vec2(s*.46,.98);
   float b=a*.94+.12;
   vec2 elbow=root+.36*vec2(s*sin(a),-cos(a)),hand=elbow+.36*vec2(s*sin(b),-cos(b));
   float d=min(stick(q,root,elbow,.15),stick(q,elbow,hand,.12));
   for(int i=-1;i<=1;i++){
-    float f=b+float(i)*(.42+.12*claws);
+    float f=b+float(i)*.42;
     vec2 v=vec2(s*sin(f),-cos(f));
-    d=melt(d,stick(q,hand+.05*v,hand+(.15+.34*claws)*v,.055-.03*claws),.05);
+    d=melt(d,stick(q,hand+.05*v,hand+.15*v,.055),.05);
   }
   return d;
 }
 // body: lean, rise, roll of the head, turn of the head
-float figure(vec2 q,vec4 body,vec2 arms,vec4 topper,vec3 face,float legs,float kick){
+float figure(vec2 q,vec4 body,vec2 arms){
   q.y-=body.y;
   q.x-=body.x*.34*q.y*q.y*.5;
   float d=oval(q-vec2(0.,.56),vec2(.66,.85));
-  if(legs>.01){
-    float a=max(0.,kick)*1.5,b=max(0.,-kick)*1.5;
-    vec2 u=vec2(.26,-.02),v=vec2(-.26,-.02);
-    d=min(d,stick(q,u,u+legs*.85*vec2(sin(a),-cos(a)),.12));
-    d=min(d,stick(q,v,v+legs*.85*vec2(-sin(b),-cos(b)),.12));
-    d=min(d,stick(q,u+legs*.85*vec2(sin(a),-cos(a)),u+legs*.85*vec2(sin(a),-cos(a))+vec2(.16,.03),.09));
-    d=min(d,stick(q,v+legs*.85*vec2(-sin(b),-cos(b)),v+legs*.85*vec2(-sin(b),-cos(b))+vec2(-.16,.03),.09));
-  }
-  d=melt(d,min(arm(q,1.,arms.y,face.y),arm(q,-1.,arms.x,face.y)),.06);
+  d=melt(d,min(arm(q,1.,arms.y),arm(q,-1.,arms.x)),.06);
   vec2 h=rot2(-body.z)*(q-vec2(0.,1.608));
   float head=oval(h,vec2(.75,.60));
   head=melt(head,oval(h-vec2(body.w*.60,-.15),vec2(.28,.22)),.12);
@@ -63,25 +53,11 @@ float figure(vec2 q,vec4 body,vec2 arms,vec4 topper,vec3 face,float legs,float k
     float k=float(i)-1.;
     head=min(head,stick(vec2(abs(h.x),h.y),vec2(.6,-.12-.05*k),vec2(1.02,-.07-.13*k),.010));
   }
-  // It only has a face when it is up to something.
-  if(face.x>.1){
-    vec2 e=vec2(abs(h.x)-.27,h.y-.10);
-    e=rot2(-.42)*e;
-    float hole=oval(e,vec2(.15,.10*face.x));
-    hole=max(hole,e.y-.045);
-    float grin=max(abs(h.x)-.46,abs(h.y+.24-.42*h.x*h.x+.03*abs(fract(h.x*7.)-.5)*4.)-.10*face.x);
-    head=max(head,-min(hole,grin));
-  }
-  d=melt(d,head,.05);
-  vec2 c=rot2(-topper.z)*(h-vec2(.012,.485)-topper.xy);
-  float brim=max(abs(c.x)-.59,abs(c.y-.083)-.04);
-  float crown=max(abs(c.x)-.385-.09*(c.y-.09),abs(c.y-.35)-.27);
-  return min(d,min(brim,crown));
+  return melt(d,head,.05);
 }
-// A daisy that comes out of the hat: how high, how open, how it sways, how many
-// petals have gone.
+// A daisy growing in the shadow's raised paw.
 float daisy(vec2 q){
-  vec2 root=vec2(1.42,1.46);
+  vec2 root=vec2(1.19,1.30);
   float up=plant.x,tall=1.36*up;
   float s=clamp((q.y-root.y)/max(tall,.01),0.,1.);
   float bend=.16*sin(2.6*s)*up+plant.z*s*s;
@@ -120,26 +96,8 @@ float shadowAt(vec2 q){
 float puppetAt(vec2 q){
   // Fur, and nothing else, softens the edge.
   q+=.004*(vec2(noise(q*31.),noise(q*31.+7.))-.5);
-  float many=mood.w;
-  if(many<.01){
-    vec2 p=(q-vec2(shape.x,0.))/(1.+shape.y);
-    return figure(p,vec4(shape.z,shape.w,mood.xy),limbs.xy,hat,vec3(limbs.zw,0.),0.,0.)*(1.+shape.y);
-  }
-  // Every dancer has a place of its own, so only the nearest ones count.
-  float d=9.,scale=mix(1.,.57,min(1.,many*.7)),pitch=.91,start=shape.x-.34*min(1.,many);
-  float home=floor((q.x-start)/pitch+.5);
-  for(int i=-1;i<=1;i++){
-    int j=int(home)+i;
-    if(j<0||j>=${dancers}||float(j)>many+1.)continue;
-    vec4 own=line[j];
-    float here=clamp(many+1.-float(j),0.,1.);
-    vec2 p=(q-vec2(start+float(j)*pitch,.9*min(1.,many)+.08*abs(own.x)))/scale;
-    float way=(j&1)==0?1.:-1.;
-    float f=figure(p,vec4(.35*own.x,(1.-here)*-2.6,.22*own.x,.5*way*own.x),vec2(1.55+own.w),
-      vec4(hat.xy+vec2(0.,own.y),hat.z+own.z,0.),vec3(0.),1.,own.x*1.1);
-    d=min(d,f*scale);
-  }
-  return d;
+  vec2 p=q/(1.+shape.x);
+  return figure(p,vec4(shape.yzw,limbs.z),limbs.xy)*(1.+shape.x);
 }
 `;
 
@@ -204,10 +162,7 @@ export function* drift(w, foot, size) {
   const pose = {
     shape: uniform(new T.Vector4()),
     limbs: uniform(new T.Vector4()),
-    hat: uniform(new T.Vector4()),
-    mood: uniform(new T.Vector4()),
     plant: uniform(new T.Vector4()),
-    line: uniform(Array.from({ length: dancers }, () => new T.Vector4())),
     beds: uniform(Array.from({ length: beds }, () => new T.Vector4(0, 0, 1, 0))),
     guest: uniform(new T.Vector3(0, 0, -9)),
     // Until the first words are printed there is a clear sheet.
@@ -225,7 +180,7 @@ export function* drift(w, foot, size) {
     /* glsl */ `
     ${noiseGLSL}
     ${fieldsGLSL}
-    uniform int burrowRow;
+    uniform int burrowRow,catkinRow,laceRow;
     uniform vec3 foot,fogColor,guest;
     uniform vec4 strike,beds[${beds}],sign;
     uniform vec2 word;
@@ -238,13 +193,21 @@ export function* drift(w, foot, size) {
     float wave(vec2 s){return .11*noise(vec2(s.x*.55,s.y*1.5))+.032*noise(vec2(s.x*1.3-s.y,s.y*3.6+.4*s.x));}
     // Bare trees behind us lay their shadows over the snow.
     float twigs(vec2 p){
-      p.x+=.02*sin(clock*.7+p.y);
+      // The ends of the twigs, and the reflected catkins hanging
+      // from them, move further than the trunks in a light wind.
+      vec4 twig=fieldAt(neuralA,catkinRow,16,p*vec2(1.5,.85));
+      p.x+=smoothstep(.15,3.,p.y)*(.02*sin(clock*.7+p.y)+.083*twig.x);
+      p.y+=.042*twig.y;
       float d=stick(p,vec2(-4.95,-1.),vec2(-4.55,6.),.13);
       d=min(d,stick(p,vec2(-6.2,-1.),vec2(-6.5,6.),.12));
       d=min(d,stick(p,vec2(-4.8,1.7),vec2(-3.75,2.9),.04));
       d=min(d,stick(p,vec2(-4.15,2.45),vec2(-3.95,3.2),.022));
       d=min(d,stick(p,vec2(-4.75,2.6),vec2(-5.8,3.7),.04));
-      return min(d,stick(p,vec2(-4.65,3.2),vec2(-3.4,4.3),.035));
+      d=min(d,stick(p,vec2(-4.65,3.2),vec2(-3.4,4.3),.035));
+      vec2 end=vec2(-3.42,4.27);
+      vec2 bud=vec2(-3.75,2.9);
+      d=min(d,stick(p,end,end+vec2(.025*twig.z,-.24-.06*twig.w),.06));
+      return min(d,stick(p,bud,bud+vec2(.035*twig.w,-.2+.05*twig.z),.058));
     }
     // The greeting is a shadow too. It comes into focus from left to right, as
     // if the letters were carried up to the snow, and is carried off again.
@@ -252,10 +215,13 @@ export function* drift(w, foot, size) {
       p=(p-sign.xy)/sign.zw+.5;
       if(word.y<=0.||min(p.x,p.y)<=0.||max(p.x,p.y)>=1.)return 0.;
       float due=p.y>.687?.04+.29*abs(p.x-.5):p.y>.479?.14+.38*p.x:p.y>.163?.26+.57*p.x:.49+.45*p.x;
-      float near=smoothstep(-.06,.2,word.x-due)*word.y;
+      // Uneven snow softens the penumbra as each stroke comes into focus.
+      vec4 lace=fieldAt(neuralA,laceRow,16,p*vec2(47.,16.));
+      float near=smoothstep(-.06,.2,word.x-due+.045*lace.x)*word.y;
       if(near<=0.)return 0.;
       float a=texture2D(ink,vec2(p.x,1.-p.y),5.*(1.-near)).a;
-      return smoothstep(.04,.04+.5*mix(1.6,1.,near),a)*smoothstep(0.,.5,near);
+      float shade=smoothstep(.04,.04+(.5+.12*lace.y)*mix(1.6,1.,near),a);
+      return shade*smoothstep(0.,.5,near)*(.95+.05*lace.z);
     }
     // Ice crystals: one in a few cells turns a facet to the sun.
     float glitter(vec2 s){
@@ -316,9 +282,12 @@ export function* drift(w, foot, size) {
         vec2 v=(pos.xz-b.xy)*vec2(.72,1.);
         float r=length(v)/b.z;
         if(b.w<.02||r>1.6)continue;
-        float edge=r+.34*(noise(pos.xz*3.1+7.*float(i))-.5)+.12*(noise(pos.xz*11.)-.5);
+        // The thaw follows tufts of ground cover around each crocus.
+        vec4 roots=fieldAt(neuralB,catkinRow,16,7.*v+float(i)*3.);
+        float edge=r+.34*(noise(pos.xz*3.1+7.*float(i))-.5)+.12*(noise(pos.xz*11.)-.5)+.17*roots.x;
         float open=smoothstep(b.w+.04,b.w-.10,edge);
         vec3 moss=mix(vec3(.055,.10,.05),vec3(.20,.27,.07),noise(pos.xz*vec2(19.,9.)))*(.55+1.1*direct);
+        moss*=1.+.28*roots.y;
         c=mix(c*mix(vec3(1.),vec3(.80,.86,1.),smoothstep(b.w+.22,b.w,edge)),moss,open);
       }
       float hole=length((pos.xz-foot.xy*vec2(1.,0.))*vec2(1.,1.18))/foot.z+.05*a.x;

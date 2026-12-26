@@ -5,9 +5,31 @@ import { clamp, mix, smooth } from './random.js';
 import { shimmer } from './lighting.js';
 import { Parts, velvet, knit, gold, PI, lit, vec } from './craft.js';
 
-const tabby = velvet(0xf19843),
-  stripe = velvet(0xa94c20),
-  cream = velvet(0xffe2b2);
+// Tag the coat, shoulder and brow separately from the cushion's velvet.
+// Local coordinates keep the hair and stripes attached while he rolls over.
+const coat = (color, amount = 2) => ({ ...velvet(color), amount });
+const tabby = coat(0xcf925f),
+  stripe = coat(0x895438),
+  cream = coat(0xf4dfbd);
+const pelt = /* glsl */ `
+    if(style.y>1.5) {
+      float ridge=noise(loc.xy*19.+loc.z*5.);
+      float hair=noise(loc.xy*vec2(85.,212.)+loc.z*29.+ridge*3.);
+      float wave=loc.x+.033*sin(loc.y*12.+loc.z*7.)+.024*(ridge-.5)+.012*(hair-.5);
+      float marks=0.;
+      if(style.y>3.5){
+        // Taper the brow markings towards the eyes.
+        float brow=abs(loc.x)+.16*(.23-loc.y)+.015*(hair-.5);
+        float head=smoothstep(.043,.24,loc.y)*smoothstep(.015,.20,loc.z);
+        marks=head*(1.-smoothstep(.012,.038,abs(mod(brow+.044,.088)-.044)));
+        marks=max(marks,smoothstep(.20,.36,abs(loc.x))*smoothstep(.01,.10,loc.y)*.75);
+      }else if(style.y>2.5){
+        float back=smoothstep(-.12,.26,loc.y+.08*(ridge-.5)+.08*wave);
+        marks=back*smoothstep(.28,.9,cos(30.*wave+3.*loc.z));
+      }
+      base*=mix(vec3(1.),vec3(.40,.33,.34),marks);
+      base*=.68+.43*edge+.38*hair+.10*ridge;
+    }else base*=.78+.48*edge+.14*noise(loc.xy*160.);`;
 const { sin, cos } = Math;
 const sides = [-1, 1];
 function ear(w, parent, s) {
@@ -40,33 +62,26 @@ function ear(w, parent, s) {
   return pinna;
 }
 export const dozing = gradual(function* (w, x, z, yaw = 0.37) {
+  w.material.fragmentShader = w.material.fragmentShader.replace(
+    'base*=.78+.48*edge+.14*noise(loc.xy*160.);',
+    pelt,
+  );
   const pillow = new Parts(w);
   pillow.at(x, 0, z, [0, yaw, 0], () => {
-    pillow.ball(velvet(0x5c1020), 0, 0.132, 0, 1.178, 0.167, 0.738, null, 32);
-    pillow.ball(knit(0xa41a2b), 0, 0.188, 0, 1.15, 0.168, 0.696, null, 32);
+    pillow.ball(velvet(0x3b2024), 0, 0.132, 0, 1.178, 0.167, 0.738, null, 32);
+    pillow.ball(knit(0x77403b), 0, 0.188, 0, 1.15, 0.168, 0.696, null, 32);
     for (let i = 0; i < 55; i++) {
       const a = (i * 2 * PI) / 55,
         b = ((i + 1) * 2 * PI) / 55;
       pillow.rod(gold, [cos(a) * 1.161, 0.18, sin(a) * 0.716], [cos(b) * 1.161, 0.18, sin(b) * 0.716], 0.015);
     }
-    pillow.ball(velvet(0x790f1a), 0, 0.303, 0, 0.989, 0.061, 0.561, null, 24);
+    pillow.ball(velvet(0x59262a), 0, 0.303, 0, 0.989, 0.061, 0.561, null, 24);
   });
   pillow.bake();
   const body = new Parts(w);
-  body.ball(tabby, 0.182, 0.317, -0.082, 0.727, 0.411, 0.499, [0.093, -0.143, 0], 32);
+  body.ball(coat(tabby.color, 3), 0.182, 0.317, -0.082, 0.727, 0.411, 0.499, [0.093, -0.143, 0], 32);
   body.ball(tabby, 0.506, 0.242, 0.096, 0.381, 0.273, 0.373, null, 24);
   body.ball(cream, 0.109, 0.194, 0.121, 0.512, 0.168, 0.301, null, 24);
-  for (let i = 0; i < 4; i++) {
-    const x = -0.16 + i * 0.219;
-    const radius = Math.sqrt(1 - ((x - 0.182) / 0.727) ** 2);
-    const path = [];
-    for (let j = -3; j < 7; j++) {
-      const a = j * 0.216,
-        dx = x + 0.027 * sin(a * 3);
-      path.push([dx, 0.317 + (0.41 + 0.021) * cos(a) * radius, -0.079 + sin(a) * radius * 0.49]);
-    }
-    body.curve(stripe, path, 0.026 + i * 0.002, false, 12, 6);
-  }
   const torso = body.bake();
   torso.position.set(x, 0.313, z);
   torso.rotation.y = yaw;
@@ -93,7 +108,7 @@ export const dozing = gradual(function* (w, x, z, yaw = 0.37) {
   bib.ball(cream, 0, -0.043, 0.128, 0.256, 0.281, 0.152, null, 24);
   const neck = bib.bake(torso);
   const head = new Parts(w);
-  head.ball(tabby, 0, 0, 0, 0.392, 0.342, 0.321, null, 32);
+  head.ball(coat(tabby.color, 4), 0, 0, 0, 0.392, 0.342, 0.321, null, 32);
   head.ball(cream, 0, -0.134, 0.157, 0.34, 0.18, 0.177, null, 24);
   const lids = [],
     fans = [];
@@ -115,13 +130,6 @@ export const dozing = gradual(function* (w, x, z, yaw = 0.37) {
       6
     );
     lids.push(lid);
-    for (let j = 0; j < 2; j++) {
-      head.ball(stripe, 0.309 * s, 0.029 + j * 0.072, 0.169 - 0.024 * j, 0.073, 0.018, 0.023, [
-        0,
-        -s * 0.813,
-        0.221 * s,
-      ]);
-    }
     const fan = new Parts(w);
     fans.push(fan);
     for (let j = 0; j < 3; j++) {
@@ -141,18 +149,6 @@ export const dozing = gradual(function* (w, x, z, yaw = 0.37) {
     0.01
   );
   head.ball(0x54221c, 0, -0.157, 0.341, 0.009, 0.027, 0.011);
-  for (const s of [-1, 0, 1])
-    head.ball(
-      stripe,
-      s * 0.082,
-      0.201 + 0.029 * Math.abs(s),
-      0.242 - 0.031 * Math.abs(s),
-      0.021,
-      0.112,
-      0.021,
-      [-0.68, 0.1 * s, -s * 0.233]
-    );
-  head.ball(stripe, 0, 0.276, 0.176, 0.023, 0.093, 0.015, [-0.899, 0, 0]);
   const face = head.bake(torso);
   face.name = 'Tabby';
   face.position.set(-0.476, 0.37, 0.143);

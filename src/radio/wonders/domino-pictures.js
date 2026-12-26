@@ -1128,8 +1128,9 @@ function* umbra(c, rng, brush) {
 }
 
 // The great window at night, with something burning behind it.
-function* rosace(c, rng, brush) {
-  const image = c.getImageData(0, 0, COLS * FINE, ROWS * FINE),
+const rosace = (c, rng, brush) => roseWindow(c, brush, FINE);
+export function* roseWindow(c, brush, scale) {
+  const image = c.getImageData(0, 0, COLS * scale, ROWS * scale),
     { data, width, height } = image;
   const n = 16,
     step = TAU / n,
@@ -1217,7 +1218,7 @@ function* rosace(c, rng, brush) {
     // The wall between: coursed stone and a moulding around each opening.
     return [d, pane, heart];
   };
-  const e = 1 / FINE;
+  const e = 1 / scale;
   for (let j = 0; j < height; j++) {
     if (j % 8 === 0) yield;
     for (let i = 0; i < width; i++) {

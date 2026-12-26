@@ -21,7 +21,9 @@ import { fire } from './fire.js';
 import { TAU } from './random.js';
 
 const { cos, sin } = Math;
-const stockings = [0xa30e22, 0x0b523b, 0xbd0e19];
+const stockings = [0x7d2730, 0x285344];
+// Distinct from the electric lights, which can still shine in the dream.
+export const candleFlame = 10;
 const limestone = [0x9e7562, 0x764a41, 0x815952, 0x92685a, 0x795c58, 0xa07757, 0x866051].map(stone);
 const beam = wood(0x6b3221);
 const charcoal = stone(0x281620);
@@ -31,9 +33,9 @@ export function candle(b, x, y, z, r = 0.1, h = 0.326, tint = 0xffddad) {
   b.cyl(tint, x, y + h * 0.5, z, r, h, null, 20);
   b.cyl(lit(tint, 0.683, -2), x, y + h - 0.034, z, r * 1.017, 0.057);
   b.cyl(charcoal, x, y + h + 0.021, z, 0.007, 0.066);
-  b.ball(lit(0xff9318, 4.171, -1), x, y + h + 0.087, z, 0.039, 0.091, 0.04, [0, 0, 0.076]);
-  b.ball(lit(0xffeb68, 6.321, -1), x, y + h + 0.065, z + 0.017, 0.024, 0.049, 0.024);
-  b.glow(x, y + h + 0.092, z + 0.054, 0.778, CANDLE, 1.674, -21 * b.random(), 0.156);
+  b.ball(lit(0xff9318, 4.171, -1, candleFlame), x, y + h + 0.087, z, 0.039, 0.091, 0.04, [0, 0, 0.076]);
+  b.ball(lit(0xffeb68, 6.321, -1, candleFlame), x, y + h + 0.065, z + 0.017, 0.024, 0.049, 0.024);
+  b.glow(x, y + h + 0.092, z + 0.054, 0.65, lit(CANDLE, 1, -21 * b.random(), candleFlame), 1.32, 0, 0.156);
 }
 function stocking(w, x, y, z, tint, side, index) {
   const b = new Parts(w, 146 + index);
@@ -68,7 +70,7 @@ function stocking(w, x, y, z, tint, side, index) {
       side * (0.16 + 0.137 * swing) + 0.023 * sin(t * 1.1 + 1.67 * index) + w.air.wind * 0.039;
     // In the cat's dream the room is full of water and they float.
     const afloat = w.afloat || 0;
-    sock.rotation.z += side * afloat * (1.95 + 0.17 * sin(t * 0.8 + 2.1 * index));
+    sock.rotation.z += side * afloat * (0.62 + 0.14 * sin(t * 0.8 + 2.1 * index));
     sock.rotation.y = 0.16 * side + 0.042 * sin(t * 1.94 + index);
   });
 }
@@ -246,10 +248,11 @@ export const mantel = gradual(function* (w, b, x) {
       b.cyl(j % 2 ? pine : gold, sx, 2.986, -0.036, 0.126, 0.256 + 0.199 * b.random(), null, 7, 0.011);
       b.cyl(timberColor, sx, 2.861, -0.036, 0.041, 0.13);
     }
-    for (let k = 0; k < 3; k++) {
-      const dx = (k - 1) * 1.348;
+    for (const [k, tint] of stockings.entries()) {
+      const side = k ? 1 : -1;
+      const dx = side * 1.348;
       b.ball(brass, dx, 2.608, 0.768, 0.067);
-      stocking(w, x + dx, 2.575, 0.767, stockings[k], k === 2 ? 1 : -1, k);
+      stocking(w, x + dx, 2.575, 0.767, tint, side, k);
     }
   });
   return flames;

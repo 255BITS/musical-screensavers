@@ -1,6 +1,6 @@
 import { DataUtils } from 'three';
 import { smooth } from '../../../random.js';
-import { freedAt, landed, nest, round, seatOf, swap, wallAt } from '../tessera-story.js';
+import { freedAt, landed, nest, nextPhase, round, seatOf, swap, wallAt } from '../tessera-story.js';
 import { even, outlines, tiles } from '../tessera-tiles.js';
 import { inkwork, tall, wide } from '../tessera-ink.js';
 import { across, formTall, formWide, formwork, upwards } from '../tessera-forms.js';
@@ -141,12 +141,15 @@ const lay = (c, image) => c.drawImage(image, -across / 2, -upwards / 2, across, 
 
 // The one we follow leaves the wall. Its wall is, from further off, a larger animal; it
 // flies home into the eye of it, and then the large one leaves the wall.
-export function tessera({ c, w, h, t, m, design, cache, punch }) {
+export function tessera({ c, w, h, t, m, design, cache, punch, meter }) {
   const coat = (cache.coat ??= inks[floor(abs(17 * design[2])) % inks.length]);
   const plates = (cache.plates ??= {});
-  const time = t + 8.8,
-    level = floor(time / round),
-    phase = time - level * round,
+  const last = cache.time ?? 8.8;
+  const from = last % round;
+  const time = (cache.time = last - from + nextPhase(from, Math.max(0, t - (cache.t ?? t)), meter.activity));
+  cache.t = t;
+  const level = floor(time / round),
+    phase = time % round,
     early = phase < swap;
   const get = (i) => {
     const name = names[Math.max(0, i) % names.length];
@@ -229,6 +232,19 @@ export function tessera({ c, w, h, t, m, design, cache, punch }) {
       c.globalAlpha = smooth(landed, landed + 2, phase);
       if (c.globalAlpha) lay(c, big.in(small, 1));
     }
+    c.restore();
+  }
+  if (open > 0.38 && now.pattern) {
+    c.save();
+    c.globalAlpha = smooth(0.38, 0.88, open);
+    c.beginPath();
+    c.rect(-reach * 3, -4, 6 * reach, 8);
+    c.ellipse(0, 0, 5.1, 3.12, 0, 0, 2 * Math.PI);
+    c.clip('evenodd');
+    cloth(now, 0.46);
+    c.lineWidth = 0.07;
+    c.strokeStyle = coat[5];
+    c.stroke();
     c.restore();
   }
   if (phase < landed) {

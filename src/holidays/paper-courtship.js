@@ -41,7 +41,7 @@ export function courtship({ entry, fields, rng, stroke }) {
     }
   });
   const sky = document.createElement('canvas').getContext('2d', { alpha: false });
-  const lights = fields[2].slice(0, entry.phase === 'day' ? 70 : 42).map((v) => [rng(), rng(), rng(), v]);
+  const lights = fields[2].slice(0, entry.phase === 'day' ? 24 : 15).map((v) => [rng(), rng(), rng(), v]);
 
   function swan(c, x, side, heart, bow, wing, young = 0, black = false, up = 1) {
     const [light, shade, dark, bill] = young
@@ -138,6 +138,7 @@ export function courtship({ entry, fields, rng, stroke }) {
     c.restore();
   }
 
+  let family = -1;
   return (c, { t, width, height, dx, air }) => {
     const q = t % cycle;
     // Alone, a bow, then the black one swims across and comes up.
@@ -149,7 +150,9 @@ export function courtship({ entry, fields, rng, stroke }) {
     const show = smooth(1, 1.8, q) * (1 - smooth(2.8, 3.6, q));
     const middle = Math.max(dx, -width / 2 + 2.75 * size);
     const beat = (side) => 0.15 * stroke.part(1, 0.3, side * 0.25);
-    const young = [-1, 1].map((side, i) => {
+    const round = Math.floor(t / cycle);
+    if (q > 16 && q < 22 && air.level > 0.045) family = round;
+    const young = (family === round ? [-1, 1] : []).map((side, i) => {
       const lag = 0.7 * i;
       return {
         side,

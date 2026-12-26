@@ -11,8 +11,7 @@ import { burstsGLSL } from './midnight-shells.js';
 
 const sides = [-1, 1];
 const goldLeaf = metal(0xffbe61, 0.82),
-  dark = metal(0x1b2036, 0.35),
-  copper = metal(0xd9844b, 0.72);
+  dark = metal(0x1b2036, 0.35);
 // Wall, trim and roof, then the windows: the frame beside and above the glass,
 // how far the piers stand out, and how much light comes through.
 const masonry = [
@@ -168,16 +167,8 @@ export function skinOf(w, own) {
   });
 }
 
-// Halos have no walls to hide behind; they go out by themselves.
-export const lamps = (root) => root.children.filter((part) => !part.isInstancedMesh);
-
-// Bells under the floor and fins at the corners. Nobody asks what they are for
-// until the house leaves.
-export function engine(b, wide, deep, paint) {
-  for (const x of [-0.29, 0, 0.29]) {
-    b.cyl(copper, x * wide, -0.22, 0, 0.17 * wide, 0.5, null, 20, 0.5);
-    b.ring(gold, x * wide, -0.46, 0, 0.165 * wide, 0.02, [RIGHT], 24);
-  }
+// Tapered masonry at the base of the facades.
+export function buttresses(b, wide, deep, paint) {
   for (const s of sides) {
     b.polygon(
       paint,
@@ -429,8 +420,6 @@ export function* city(w, blocks) {
   const page = display();
   const town = uniform(new T.Vector4(0, 0, 9, 0));
   const box = new T.BoxGeometry().translate(0, 0.5, 0);
-  const panes = []; // home, key and place on the globe of every window
-  const towers = [];
   for (const [k, o] of blocks.entries()) {
     const own = uniform(new T.Vector4(40, 0, 0, 0));
     const group = new T.Group();
@@ -455,29 +444,11 @@ export function* city(w, blocks) {
       grid.push(cols, flank, rows, salt);
       more.push(deep, from > 0 ? 1 : 0.12, from > 0 ? 1 : 0);
       b.soft(stone(trim), x0, y0 + high, 0, wide + 0.1, 0.09, deep + 0.1, null, 0.03);
-      const pitch = (high - 0.16) / rows;
-      // Front and back become the outer globe, the flanks its heart.
-      for (let j = 0; j < rows; j++) {
-        const y = y0 + (j + 0.5) * pitch,
-          v = y / o.high;
-        for (let i = 0; i < cols; i++) {
-          const u = (i + 0.5) / cols,
-            x = x0 + (u - 0.5) * wide;
-          panes.push([k, x, y, deep / 2, i + salt, j, 0.5 * u, v, 1]);
-          panes.push([k, x, y, -deep / 2, i + salt + 23, j, 1 - 0.5 * u, v, 0]);
-        }
-        for (let i = 0; i < flank; i++) {
-          const u = (i + 0.5) / flank,
-            z = (u - 0.5) * deep;
-          panes.push([k, x0 + wide / 2, y, z, i + salt, j + 57, 0.5 * u, v, -1]);
-          panes.push([k, x0 - wide / 2, y, z, i + salt, j + 57, 0.5 + 0.5 * u, v, -1]);
-        }
-      }
       salt += 41;
     }
     b.soft(stone(trim), 0, 0.1, 0, o.wide + 0.16, 0.2, o.deep + 0.16, null, 0.03);
-    engine(b, o.wide, o.deep, stone(trim));
-    const glows = lamps(b.bake(group));
+    buttresses(b, o.wide, o.deep, stone(trim));
+    b.bake(group);
     group.add(
       noCull(
         instances(box, slab.length / 4, { slab: [slab, 4], grid: [grid, 4], more: [more, 3] }),
@@ -497,7 +468,6 @@ export function* city(w, blocks) {
         ),
       ),
     );
-    towers.push({ group, glows, own: own.value, high: o.high });
     yield;
   }
   island(w, land, blocks);
@@ -512,8 +482,6 @@ export function* city(w, blocks) {
   let turned = -9;
   return {
     land,
-    towers,
-    panes,
     // spell and dance are eased here, so callers may just say them.
     set(t, dt, { words = null, spell = 0, dance = 0 }) {
       if (words !== null && page.show(words)) turned = t;
@@ -524,7 +492,7 @@ export function* city(w, blocks) {
   };
 }
 
-// The quay, its lamps and garlands, the launching places, and the people.
+// The quay, its lamps, garlands and people.
 function island(w, land, blocks) {
   const skin = skinOf(w, uniform(new T.Vector4(40, 0, 0, 0)));
   const b = new Parts(skin, w.seed ^ 77);

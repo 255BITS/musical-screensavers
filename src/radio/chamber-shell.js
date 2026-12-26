@@ -519,8 +519,9 @@ function boat(w, skin) {
 const roomGLSL = /* glsl */ `
 ${spiral}
 uniform highp sampler2D scenery,lodger;
+uniform float waterline;
 uniform sampler2D outside;
-uniform vec4 lampA,lampB,lampC,sway,pane,pivot;
+uniform vec4 sway,pane,pivot;
 uniform vec2 frame;
 `;
 // One room, and the same again a dozen doors further in.
@@ -530,12 +531,8 @@ export function furnished(w, parent, maps, room, place, window_) {
     scenery: { value: maps[0] },
     lodger: { value: maps[1] },
     sway: { value: new T.Vector4(...room.sway) },
-    lampA: { value: new T.Vector4() },
-    lampB: { value: new T.Vector4() },
-    lampC: { value: new T.Vector4() },
     pane: { value: new T.Vector4(...(window_ ?? [0, 0, 0, 0])) },
   };
-  room.lamps.forEach(([x, y, r], i) => own['lamp' + 'ABC'[i]].value.set(x / 1000, 1 - y / 1000, r, 1));
   const mesh = batch(
     w,
     new T.PlaneGeometry(1, 1, 48, 20),
@@ -546,7 +543,11 @@ export function furnished(w, parent, maps, room, place, window_) {
     float a=-(PORCH+(n+1.-st.x-.2*r*r+.1)*STEP);
     float R=coilAt(a);
     p=vec3(turn(a+${f(coil.mouth)})*vec2(R*(1.+r*${f(coil.wide)}),0.),-.0012*a);
-    // The floor is outside, so the picture stands on its head there.
+    // Height above the centre in world space, in radii. The meniscus
+    // stays level as each chamber rolls under the camera.
+    float mid=-(PORCH+(n+.6)*STEP);
+    vec2 centre=turn(mid+${f(coil.mouth)})*vec2(coilAt(mid),0.);
+    elevation=(mat3(modelMatrix)*vec3(p.xy-centre,0.)).y/max(1e-5,length(modelMatrix[0].xyz)*coilAt(mid));
     paint=vec3(st.x,1.-st.y,n);
     vec3 back=normalize((modelMatrix*vec4(0.,0.,1.,0.)).xyz);
     vec3 eye_=normalize(cameraPosition-(modelMatrix*vec4(p,1.)).xyz);
@@ -557,8 +558,8 @@ export function furnished(w, parent, maps, room, place, window_) {
     {
       ...parent,
       order: 0.5,
-      code: 'uniform float place;varying vec2 slant;' + spiral,
-      fragmentCode: 'varying vec2 slant;' + roomGLSL,
+      code: 'uniform float place;varying vec2 slant; varying float elevation;' + spiral,
+      fragmentCode: 'varying vec2 slant; varying float elevation;' + roomGLSL,
       fragment: /* glsl */ `
       vec2 q=paint.xy;
       float n=paint.z;
@@ -575,9 +576,9 @@ export function furnished(w, parent, maps, room, place, window_) {
       float on=smoothstep(n-.1,n+.4,house.x),note=beat(int(n)+48);
       vec2 u=s-vec2(sway.x*.001,1.-sway.y*.001);
       u-=slant*.03;
-      float time=1.35*swift+n;
+      float time=.58*swift+n;
       u=turn(sway.z*sin(time)*(1.+1.2*note))*u;
-      u.y-=.001*sway.w*(abs(sin(time*1.5))+1.6*note);
+      u.y-=.001*sway.w*(sin(time*1.5)+.82*note);
       u.y/=1.+.05*note;
       u+=vec2(sway.x*.001,1.-sway.y*.001);
       vec4 who=texture(lodger,clamp(u,.002,.998))*(pane.w>0.?1.-pivot.w:1.);
@@ -585,20 +586,16 @@ export function furnished(w, parent, maps, room, place, window_) {
       float shadow=textureLod(lodger,clamp(u+vec2(.02,.018),.002,.998),4.).a;
       c*=1.-.42*shadow*on;
       c=mix(c,who.rgb/max(who.a,.02),who.a);
-      vec3 light=vec3(.035,.055,.11);
-      vec4 lamps[3];
-      lamps[0]=lampA;lamps[1]=lampB;lamps[2]=lampC;
-      float core=0.;
-      for(int i=0;i<3;i++){
-        if(lamps[i].w<.5)continue;
-        vec2 e=(deep-lamps[i].xy)/lamps[i].z;
-        float k=1./(1.+3.2*dot(e,e));
-        light+=vec3(1.3,.93,.56)*k*k*1.5*on*(.86+.1*sin(6.3*clock+n+float(i)*2.)+.5*note);
-        core+=bell(length(deep-lamps[i].xy)*15.)*on;
+      float tide=waterline+.014*sin(.51*swift+n*pi)+.02*note;
+      float wet=elevation-tide,aa=max(.001,fwidth(elevation));
+      float ripple=sin(17.*deep.x+swift+cos(23.*deep.y-.65*swift));
+      float line=bell(wet/(.004+aa));
+      c*=.38+(.82+.34*note)*on;
+      if(pane.w==0.){
+        vec3 below=c*vec3(.58,.95,1.17)+vec3(.011,.033,.05)*(.55+.45*ripple);
+        c=mix(below,c,smoothstep(-aa,aa,wet));
+        c+=vec3(.36,.88,1.)*on*line*(.67-.49*who.a)*min(1.,.024/aa);
       }
-      light+=vec3(.2,.15,.11)*on;
-      c*=light;
-      c+=vec3(1.,.72,.36)*core*(.4+.5*note);
       if(pane.w>0.){
         // A window on the open sea.
         vec2 g=(deep-pane.xy)/pane.z;

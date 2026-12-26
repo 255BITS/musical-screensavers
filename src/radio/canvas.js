@@ -1,5 +1,5 @@
 import { paperClock } from '../clock.js';
-import { random, clamp } from '../random.js';
+import { random, clamp, mix } from '../random.js';
 import { Currents } from '../weather-code.js';
 import { Movement } from '../holidays/direction.js';
 import { Playlist } from './playlist.js';
@@ -49,16 +49,26 @@ function sheet(models, row, stroke) {
     lightBands: meter.lightBands,
     v: motion.pose,
   };
+  // Advance time-sensitive sketches on the same 30 Hz clock as the sound.
+  const simulate = sketches[name].prepare?.(data);
+  // Some sketches stage a continuous action. Integrate their tempo here
+  // so a pause in the music can never jump them to a different pose.
+  let musicalTime = 0,
+    previousTime = 0;
   const advance = paperClock((dt, music) => {
     motion.capture();
     air.advance(dt, music);
     meter.step(dt, air);
+    simulate?.(dt);
+    previousTime = musicalTime;
+    musicalTime += dt * (0.16 + 0.84 * meter.activity);
     driver.step(dt, air);
   });
   return (pad, music, now) => {
     const { c, rect, gradient } = pad;
     data.historyBlend = advance(row.elapsed, music, now);
     motion.read(data.historyBlend);
+    data.musicalTime = mix(previousTime, musicalTime, data.historyBlend);
     const { width, height } = c.canvas;
     const s = Math.min(height / 900, width / 1090);
     c.save();

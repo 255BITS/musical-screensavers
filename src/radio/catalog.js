@@ -68,7 +68,6 @@ export const names = Object.keys(pieces);
 // its scene back.
 export const shelved = [
   ...['redshift', 'silks', 'keys', 'mosaic', 'trefoil', 'nautilus', 'vault', 'helix', 'loom', 'opal', 'pendulum'],
-  // The most childish of the old ones: a cat with a bowl, two carousels and a cartoon cat.
   ...['stardust', 'zoetrope', 'tessera', 'turntable'],
 ];
 // Under the sea: well liked, but there are many of them. They come half as

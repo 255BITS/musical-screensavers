@@ -12,7 +12,7 @@ import { additive, noCull, shader, uniform } from '../world.js';
 // everything: the yard, where the carousel stands, and the room, a good deal
 // smaller, behind the pane. `inward` and `outward` take one to the other.
 const { sin, cos, max } = Math;
-export const pane = { x: -5.45, y: 1.3, z: -3.55, yaw: 0.27, width: 1.86, height: 1.36 };
+export const pane = { x: -5.45, y: 1.3, z: -3.55, yaw: 0, width: 1.86, height: 1.36 };
 export const inside = { x: 0, y: 11.5, z: 50, width: 54 };
 export const shrink = pane.width / inside.width;
 

@@ -266,6 +266,7 @@ function flowers(w, anchors, settings) {
           vec3 from=s.was==2?poppies[i]:tulips[i],to=s.now==2?poppies[i]:tulips[i];
           ink=mix(s.was==1||s.was==2?from:to,s.now==1||s.now==2?to:from,hue)*(.671+u*1.327+.169*b.z);
           ink=mix(ink,vec3(.893,.287,.077),.32*(1.-smoothstep(.013,.161,u)));
+          ink=mix(ink,vec3(dot(ink,vec3(.21,.72,.07))),.17);
           ink*=shimmer((.49*heat+.064*strike.y)*smoothstep(.035,.182,u));
         }else{
           ink=mix(vec3(1.,.553,.061),vec3(.442,.122,.004),smoothstep(.041,.187,u));
@@ -304,7 +305,7 @@ export function* meadow(w, rng) {
     const anchors = [],
       settings = [];
     const net = w.models.nets[bloom ? 'nectar' : 'meadow'];
-    const count = bloom ? 4300 : 34000;
+    const count = bloom ? 2200 : 34000;
     const shift = Math.floor(5 * rng());
     for (let i = 0; i < count; i++) {
       if (i % 512 === 511) yield;
@@ -315,13 +316,14 @@ export function* meadow(w, rng) {
       // Bands converge on the door.
       const lane = (x - pathX(z)) / (0.55 + 0.075 * (z + 3.2));
       const band = Math.floor(lane);
-      if (bloom) x += 0.05 * a[2];
+      if (bloom) x += 0.18 * a[2];
       const road = 0.7 + rng() * 0.11;
       if (z > -2.84 && Math.abs(x - pathX(z)) < road) continue;
       if ((x - 2.72) ** 2 + (z + 3.17) ** 2 < 2.4) continue;
       if (bloom && lane - band > 0.93) continue;
       anchors.push(x, height(x, z), z);
-      const stray = rng() < 0.04 ? 2 : 0;
+      // Break up the stripes at their edges and leave some grass exposed.
+      const stray = rng() < 0.22 ? (rng() < 0.5 ? 1 : -1) : 0;
       settings.push(
         a[4],
         a[1],

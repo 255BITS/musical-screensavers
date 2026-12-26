@@ -13,6 +13,7 @@ const unit = 128,
 export function tesla({
   c,
   clock,
+  meter,
   w,
   h,
   m,
@@ -39,19 +40,20 @@ export function tesla({
       rng: random(1 + Math.floor(1e4 * (1 + design[3]))),
       crown: high - 0.33,
     });
-    Object.assign(cache, { span, omen, wire, cat, giant: giantLines(span), at: clock, low: 0 });
+    Object.assign(cache, { span, omen, wire, cat, giant: giantLines(span), at: clock - 1 / 30, low: 0 });
   }
   const { play, wire, cat, omen, span } = cache;
-  let ticks = Math.min(4, Math.floor((clock - cache.at) * 30));
+  let ticks = Math.min(6, Math.floor((clock - cache.at) * 30));
   if (clock - cache.at > 0.3) cache.at = clock - ticks / 30;
   while (ticks-- > 0) {
     cache.at += 1 / 30;
-    const age = (cache.at % 64) - 24;
+    cache.music = (cache.music ?? 0) + meter.activity / 30;
+    const age = (cache.music % 64) - 24;
     omen.value.y = age >= 0 && age < 14.6 ? age : -1;
-    omen.value.z = Math.floor((cache.at + 40) / 64);
+    omen.value.z = Math.floor((cache.music + 40) / 64);
     const justBeat = punch[0] - cache.low > 0.2;
     cache.low += (punch[0] - cache.low) * 0.12;
-    play.step(1 / 30, { justBeat, level: m[2] }, punch);
+    play.step(1 / 30, { justBeat, level: m[2] }, punch, meter.activity);
   }
   const X = (x) => x * unit,
     Y = (y) => (0.75 - y) * unit;
@@ -234,7 +236,7 @@ export function tesla({
     else if (run.length) (points.push(run), (run = []));
   }
   if (run.length) points.push(run);
-  for (const line of points) glowing(line, 1 + 0.3 * mass[0]);
+  for (const line of points) glowing(line, wire.power + 0.22 * mass[0]);
   c.globalCompositeOperation = 'source-over';
   // The beast: a black hide with a torn rim of light, its bones lit from within.
   c.globalAlpha = play.seen;

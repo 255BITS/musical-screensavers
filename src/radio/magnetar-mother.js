@@ -122,7 +122,7 @@ export function worlds(w, star) {
   uniform vec4 burst,torch;
   vec4 worldAt(int i){
     float s=stellar.x;
-    return i==0?vec4(s*7.4,-3.5,-7.5,1.65):i==1?vec4(-s*9.6,4.3,-11.,1.15):vec4(s*8.8,5.6,-14.,.8);
+    return i==0?vec4(s*9.5,-4.5,-8.3,1.44):i==1?vec4(-s*11.3,5.45,-11.,1.02):vec4(s*11.7,6.3,-14.,.72);
   }
   vec3 dayOn(vec3 p){
     vec3 l=mix(mix(dye[1],dye[2],.4),vec3(1.),.6)*.8;

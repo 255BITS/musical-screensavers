@@ -14,6 +14,9 @@ float pane(vec2 q,vec2 size,float soft){
   vec2 e=smoothstep(size+soft,size-soft,abs(q));
   return e.x*e.y;
 }
+vec4 windowLight(vec2 direction){
+  return fieldAt(neuralB,field2,8,direction*vec2(3.,7.)+salt);
+}
 // The room as the lacquer sees it: tall windows at dusk, a lamp with a silk
 // shade over the table and a fire somewhere behind.
 vec3 room(vec3 d,float soft){
@@ -22,8 +25,13 @@ vec3 room(vec3 d,float soft){
   c+=vec3(.34,.12,.04)*bell(2.4*(up-.03))*(.3+.7*sat(.5+.6*d.z));
   if(d.z<0.){
     vec2 q=vec2(d.x/(.25-d.z),up);
+    // Looking down on the table, the windows are behind the frame.
+    // Sample their dusk light along the ray reflected by the lacquer.
+    vec4 wall=windowLight(vec2(atan(d.x,-d.z),up));
+    vec3 dusk=mix(vec3(.72,.24,.1),vec3(.13,.1,.22),smoothstep(.05,.42,up+.12*wall.y));
+    dusk*=.6+.28*wall.x;
     for(int i=-1;i<2;i++)
-      c+=mix(vec3(.72,.24,.1),vec3(.13,.1,.22),smoothstep(.05,.42,up))*.6*pane(q-vec2(.62*float(i),.3),vec2(.2,.27),.03+soft);
+      c+=dusk*pane(q-vec2(.62*float(i),.3),vec2(.2,.27),.03+soft);
   }
   float lampAt=dot(d,keyTo);
   c+=lampColor*3.1*smoothstep(.93-.3*soft,.985,lampAt)*(1.-.6*soft);
@@ -83,11 +91,10 @@ float leaning(vec4 pose,vec4 seat,vec4 kind,out float struck){
     nod+=ripples[i].w*smoothstep(0.,.2,ripples[i].z)*bell(front*.2)*exp(-.012*r-1.1*ripples[i].z);
   }
   float fallen=min(1.,abs(a));
-  // A knock moves the giants, but does not make them glow.
+  // The precise line has its own contact solver and knock response.
+  // Keep the light ripple without tipping it off the books.
   struck+=kind.x>1.5?0.:nod;
-  // The ripple of the great blow must not heave the giants off the wood again:
-  // they have their own answer (domino-contact.js).
-  if(kind.x>1.5)nod*=.2*(1.-smoothstep(1.2,1.5,fallen));
+  if(pose.w>.5)return a;
   return a-sign(a+.0001)*nod*mix(.09,.3,fallen)/max(1.,.6*kind.x);
 }
 `;
@@ -299,11 +306,11 @@ const dominoFragment = (kind) => /* glsl */ `
   // near: whether shapes are large enough to be drawn as they are.
   vec3 onPlane(vec3 ray,float high){return cameraPosition+ray*(high-cameraPosition.y)/ray.y;}
   // The spots of a domino, 0 to 9, in a square from -1 to 1.
-  float pips(vec2 q,float n,float r,float w){
+  float pips(vec2 q,float n,float r,float w,float aspect){
     vec2 g=clamp(floor(q*1.62+.5),-1.,1.);
     float edge=abs(g.x)+abs(g.y);
     float on=edge<.5?mod(n,2.):edge>1.5?step(g.x*g.y>0.?2.:4.,n):step(abs(g.x)>.5?6.:8.,n);
-    return on*smoothstep(r+w,r-w,length(q-g*.617));
+    return on*smoothstep(r+w,r-w,length((q-g*.617)*vec2(aspect,1.)));
   }
   ${kind === 'front' ? rowsGLSL : ''}
   void main(){
@@ -371,8 +378,14 @@ const dominoFragment = (kind) => /* glsl */ `
           h.y=2.*(y-tile)-1.;
         }
         float count=mod(floor(trait.x*(top?.618:.37)*7.)+tile*3.,7.);
-        float spot=pips(h,count,.2,w)*sharp;
-        vec3 metal=vec3(.8,.48,.18)*(room(reflect(-v,n),.2)*1.2+.12);
+        float spot=pips(h,count,.2,w,lying.y<1.?.92/lying.y:1.)*sharp;
+        vec3 metal=vec3(.8,.48,.18)*(room(reflect(-v,n),.2)*1.2+.32);
+        if(ink.a>.9){
+          // A fine brass rule around the inlaid half and dark, round pips.
+          float edge=abs(max(abs(h.x),abs(h.y))-.857);
+          c=mix(c*(.95+.1*grain),metal,(1.-smoothstep(.008,.019+w,edge))*broad);
+          metal=vec3(.042,.018,.022);
+        }
         c=mix(c,metal,max(spot,smoothstep(.05+w,.03,abs(q.y+1.))*step(abs(q.x),.8)*sharp)*broad);
       }else if(top){
         vec3 lacquer=tint;
@@ -386,7 +399,7 @@ const dominoFragment = (kind) => /* glsl */ `
           lacquer=enamel(face.z>0.?textureGrad(artFront,st,gx,gy).rgb:textureGrad(artBack,st,gx,gy).rgb);
         }else{
           float count=floor(ink.a*9.6);
-          spot=pips(h,count,.19,w);
+          spot=pips(h,count,.19,w,1.);
           lacquer=night(tint,vec2(mod(trait.x,${fall.cols}.),floor(trait.x/${fall.cols}.+.0005)));
           lacquer*=1.-.2*mix(count/9.*.38,spot,sharp);
         }
@@ -397,7 +410,7 @@ const dominoFragment = (kind) => /* glsl */ `
         coat=mix(.8,.3,inset*lying.x);
       }else{
         float count=mod(floor(trait.x*.754877*7.),7.);
-        float spot=pips(h,count,.2,w)*sharp;
+        float spot=pips(h,count,.2,w,1.)*sharp;
         vec3 dark=vec3(.62,.37,.13);
         c=mix(c,dark,max(spot,smoothstep(.06+w,.03,abs(q.y+1.))*sharp)*broad);
       }
@@ -406,7 +419,8 @@ const dominoFragment = (kind) => /* glsl */ `
     float low=letter?1.:trait.x<${fall.field}.?sat(.16+.62*at.y):sat(.45+.4*at.y);
     float open=low*low*(3.-2.*low);
     float lamp=lampAt(at,n,${kind === 'mirror' ? '1.' : '4.'});
-    c=lit(c,at,n,v,gloss,coat,mix(.2,1.,open),lamp);
+    vec3 fill=trait.z>.5?c*vec3(.26,.22,.19)*(.55+.45*open):vec3(0.);
+    c=lit(c,at,n,v,gloss,coat,mix(.2,1.,open),lamp)+fill;
     // A struck domino rings with light for a moment.
     c+=mix(tint,ivory,.25)*trait.y*(.1+.9*trait.z)*(letter?1.:.5);
     if(trait.x<${fall.field - 1}.5)c+=vec3(1.,.2,.03)*trait.y*raising*(1.6-.5*loc.y);
@@ -598,7 +612,7 @@ const wallFragment = /* glsl */ `
   void main(){
     vec3 d=normalize(direction);
     vec2 q=vec2(atan(d.x,-d.z),d.y);
-    vec4 wall=fieldAt(neuralB,field2,8,q*vec2(3.,7.)+salt);
+    vec4 wall=windowLight(q);
     vec3 c=mix(vec3(.034,.016,.014),vec3(.012,.008,.014),smoothstep(-.05,.4,q.y));
     c+=vec3(.1,.032,.01)*(.6+.4*wall.x)*bell(6.*(q.y-.02));
     // Three tall windows and the city going to bed behind them.

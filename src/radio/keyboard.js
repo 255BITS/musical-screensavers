@@ -18,6 +18,7 @@ export const strandGLSL = /* glsl */ `
   // fork: from where it is open, how far the second has gone, how many there
   // are, and how far the middle is laid out flat for somebody to play on.
   uniform vec4 course,fork;
+  uniform vec2 melody; // leading note position along the axis and its accent
   // How tightly it is wound, the extra turn for each unit of length, and the
   // age and strength of the light that runs out when it springs open.
   uniform vec4 twine;
@@ -104,7 +105,8 @@ export function keyboard(w, airGLSL) {
     if(dark&&position.x<0.)q.x+=.09*abs(position.y)*step(0.,abs(normal.y)+.5)*step(.5,abs(position.y));
     float far=mid+q.x*(1.-.5*(1.-grown));
     // Pressed, it turns about its hinge.
-    float dip=-(.34*sq(level)+.06*pluck[note])*(RAIL-far)/RAIL;
+    float touch=bell((s-melody.x)*5.);
+    float dip=-(.3*sq(level)+.06*pluck[note]+.11*touch*melody.y)*(RAIL-far)/RAIL;
     float loose=1.-grown,when=s+q.z*(1.-.6*loose);
     float away=loose*loose*(2.2+2.*fract((i+12.*course.z)*.37));
     p=onRibbon(when,k,far,q.y+dip);
@@ -146,6 +148,10 @@ export function keyboard(w, airGLSL) {
     c=mix(c,c*.5+glow*(.55+.35*nv),loud*(1.-.65*dark));
     c+=glow*(loud*1.1+.6*paint.y)*mix(exp(-3.*abs(lie.x-.95)),1.,.25)*mix(1.,.5,dark);
     c+=glow*.12*exp(-14.*abs(lie.x-1.));
+    // The note washes over a few adjacent keys, with one bright centre.
+    float head=lie.z-melody.x;
+    vec3 rose=mix(vec3(1.,.055,.4),vec3(1.,.66,.9),bell(head*6.));
+    c+=rose*(.38*bell(head*1.8)+1.65*bell(head*4.))*(.74+.6*melody.y)*(1.-drawn);
     c+=mix(glow,vec3(1.),.3)*alpha*.4;
     gl_FragColor=vec4(fogged(c,at),1.);
   `,

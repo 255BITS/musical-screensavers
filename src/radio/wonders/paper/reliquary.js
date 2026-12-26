@@ -49,11 +49,27 @@ function think({ net, deck, made, seat }, now) {
 }
 
 // The same dust, drawn with a few thousand grains.
-export function reliquary({ c, t, clock, w, h, m, nets, design, punch, cache, rect, gradient, spot }) {
+export function reliquary({ c, musicalTime: t, clock, w, h, m, meter, nets, design, punch, cache, rect, gradient, spot }) {
   const play = (cache.reliquary ??= hangUp({ design, nets }));
   const { paint, tones, made, order } = play;
-  const now = floor(clock / (stay + long)),
-    u = (clock - now * (stay + long) - stay) / long;
+  // Wait for a phrase and a completed second carving before the dust
+  // leaves its seat. Once it does, finish settling even if the music ends.
+  const dt = clamp(clock - (play.at ?? clock), 0, 0.15);
+  play.at = clock;
+  play.age ??= 0;
+  play.index ??= 0;
+  play.floor ??= 0;
+  const attack = punch[0] - play.floor;
+  play.floor += attack * -Math.expm1(-3 * dt);
+  const struck = meter.activity > 0.48 && (attack > 0.16 || meter.drive > 0.52);
+  if (play.age < stay) play.age = min(stay, play.age + dt);
+  else if (play.age > stay || (struck && made.get(play.index + 1)?.done === count)) play.age += dt;
+  if (play.age >= stay + long) {
+    play.age = 0;
+    play.index++;
+  }
+  const now = play.index,
+    u = (play.age - stay) / long;
   think(play, now);
   rect(-1.4 * w, -1.4 * h, 2.8 * w, 2.8 * h, gradient(0, -h, 0, h, '#0b0a12', '#060409', '#020103'));
   // Lamplight through a high window.

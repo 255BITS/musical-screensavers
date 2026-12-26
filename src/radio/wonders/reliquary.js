@@ -71,7 +71,7 @@ export const reliquary = gradual(function* (models, seed) {
   yield;
   const order = Math.floor(4 * ((0.35 * w.design[3] + rng() + 4) % 1));
   const walk = new Walk(w, cloud, { rng, calm, order, materials: materials.length });
-  const omen = omens(w, { rest: 30, first: 12, rise: 1.6, hold: 9, fall: 1, ready: () => walk.free && !walk.writing });
+  const omen = omens(w, { rest: 30, first: 12, rise: 1.6, hold: 9, fall: 1, ready: () => walk.free && !walk.writing && w.musicActivity > 0.55 });
   const hall = yield* Hall.build(w, models.nets['nave-glass'], rng, order);
   yield;
   const tints = Object.fromEntries(
@@ -111,7 +111,7 @@ export const reliquary = gradual(function* (models, seed) {
     hall.step(
       dt,
       walk.now.is,
-      (calm ? 0.2 : 0.42) + 0.25 * hall.swell,
+      (calm ? 0.2 : 0.42) * (0.15 + 0.85 * w.musicActivity) + 0.25 * hall.swell,
       clamp(0.55 * mass[0] + 0.6 * punch[0]),
     );
   });
@@ -133,7 +133,7 @@ export const reliquary = gradual(function* (models, seed) {
     u.stuff.value.copy(a.stuff).lerp(scratch.copy(b.stuff), s.dye);
     u.film.value = mix(a.film, b.film, s.dye);
     u.space.value = s.space;
-    u.pull.value.set(min(1.2, signal[0]), signal[1], calm ? 0.2 : 1, 0);
+    u.pull.value.set(min(1.2, signal[0]), signal[1], calm ? 0.2 : 1, w.musicActivity);
     u.heave.value =
       (calm ? 0.4 : 1) *
       (0.03 * s.swell - 0.035 * min(1, signal[0]) + 0.015 * clamp(w.uniforms.mass.value[0]));

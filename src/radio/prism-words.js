@@ -9,12 +9,12 @@ import { clamp } from '../random.js';
 import { additive, batch } from './stage.js';
 import { size, tighten } from './pen-fit.js';
 import { inscribe, readable } from './words.js';
-import { lane, split } from './prism-play.js';
+import { exit, lane, split, wire } from './prism-play.js';
 
 // The string which writes: the top one, which has only the dark above it.
 export const writer = 0;
 // Where the ray shader draws this string (a little over lane() near the glass).
-const course = (x) => lane(writer, x) + 0.135 * (1 - clamp((x - 0.78) / 5.42));
+const course = (x) => lane(writer, x) + 0.135 * (1 - clamp((x - exit[0]) / (wire - exit[0])));
 // Segments there is room for, and how long one may be.
 const room = 6000,
   fine = 0.035;

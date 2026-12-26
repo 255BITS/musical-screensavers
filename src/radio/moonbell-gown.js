@@ -211,6 +211,13 @@ vec3 robe(float a,float u){
 void arm(float side,float k,out vec3 p,out vec3 along){
   vec3 from=bent(kind>.5?vec3(side*.155,1.46-.3*leftHand.w,0.):vec3(side*.14,1.4-.36*leftHand.w,0.));
   vec3 to=side<0.?rightHand.xyz:leftHand.xyz,d=to-from;
+  // The shoulder follows the raised wrist up and forward before the
+  // elbow straightens. The wrist stays on its partner's hand.
+  if(kind>.5){
+    float lift=smoothstep(-.25,.34,d.y);
+    from+=vec3(side*.008,.025,.043)*lift*smoothstep(.18,.51,length(d));
+    d=to-from;
+  }
   float far=length(d),longest=kind>.5?.66:.6;
   to=from+d*min(1.,longest/max(far,.01));
   d=to-from;

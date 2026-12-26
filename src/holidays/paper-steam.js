@@ -24,14 +24,10 @@ export function paperSteam(seed, gaits) {
   return {
     begin,
     leave: animal.leave,
-    strike: animal.strike,
-    // still: somebody is looking at it. One that has set off runs on; the next
-    // one stays.
-    step(t, air, dt, still) {
-      animal.hold(still && along < -0.7);
+    step(t, air, dt, inView) {
       speed = animal.step(t, air.accent.fresh && air.accent.strength > 0.55, dt, along);
       if (along > 1.25) animal.leave(t, false);
-      if (animal.over(t)) begin(t);
+      if (inView && air.accent.fresh && animal.over(t)) begin(t);
     },
     // `from` is the chimney. It sets out `x` from the middle, for the edge.
     draw(d, t, from, x, y, size, way, edge) {

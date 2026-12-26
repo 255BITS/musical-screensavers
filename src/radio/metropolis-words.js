@@ -64,7 +64,7 @@ export function writing(w, program) {
       // Only from the quay, with the face at rest and the lights on.
       if (!stage.act.town || u.flight.value.x > 0.02 || u.murk.value > 0.1) return 0;
       // A title that is just arriving needs the lights on. The town then stays until it has been read.
-      if (!state.live && (u.power.value.x > 0.25 || (stage.first && stage.age < 3.5) || stage.age > 20)) return 0;
+      if (!state.live && (u.power.value.x > 0.25 || (stage.first && stage.age < 3.5) || (stage.age > 20 && w.musicActivity > 0.1))) return 0;
       const { x, y, z } = u.writeAt.value;
       from.set(x, y, depth);
       to.set(x + state.box.x * z, y, depth);

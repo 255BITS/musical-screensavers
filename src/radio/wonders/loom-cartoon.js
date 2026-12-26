@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { TAU, clamp, mix, random } from '../../random.js';
-import { needle, unicorn, dragon, phoenix } from './loom-beasts.js';
+import { needle, horse, dragon, phoenix } from './loom-beasts.js';
 import { drawSilhouette } from './silhouette.js';
 
 // The cartoon is what the weaver follows: one pixel is one crossing of a warp
@@ -296,7 +296,7 @@ function surf(p, base, t, tall) {
   c.restore();
 }
 
-function orb(p, x, y, r, t, face) {
+function orb(p, x, y, r, t) {
   const { k } = p;
   for (let j = 0; j < 16; j++) {
     const a = (TAU * j) / 16 + 0.12 * t,
@@ -315,38 +315,12 @@ function orb(p, x, y, r, t, face) {
   }
   p.dot(x, y, r, k.gold);
   p.dot(x, y, r * 0.82, k.pale, k.a, 0.8);
-  if (!face) return;
-  for (const s of [1, -1]) {
-    p.limb(
-      [
-        [x + s * 0.16 * r, y + 0.2 * r],
-        [x + s * 0.34 * r, y + 0.28 * r],
-        [x + s * 0.52 * r, y + 0.16 * r],
-      ],
-      [0.4, r * 0.07, 0.4],
-      k.line,
-      null,
-    );
-    p.dot(x + s * 0.44 * r, y - 0.16 * r, r * 0.13, k.a, null);
+  p.dot(x, y, r * 0.57, k.deep, k.gold, 1.2);
+  for (let i = 0; i < 12; i++) {
+    const a = (TAU * i) / 12;
+    p.dot(x + 0.68 * r * cos(a), y + 0.68 * r * sin(a), r * 0.047, k.a);
   }
-  p.thread(
-    [
-      [x, y + 0.12 * r],
-      [x + 0.09 * r, y - 0.16 * r],
-      [x - 0.02 * r, y - 0.18 * r],
-    ],
-    k.line,
-    1.3,
-  );
-  p.thread(
-    [
-      [x - 0.22 * r, y - 0.36 * r],
-      [x, y - 0.47 * r],
-      [x + 0.22 * r, y - 0.36 * r],
-    ],
-    k.line,
-    1.6,
-  );
+  star(p, x, y, r * 0.44, t);
 }
 
 function star(p, x, y, r, t) {
@@ -459,7 +433,7 @@ export class Cartoon {
   // Pictures that stand still.
   *meadow(p, rng, trait) {
     const { k } = p;
-    orb(p, 480, 268, 25, 0, true);
+    orb(p, 480, 268, 25, 0);
     cloud(p, 200, 268, 26, trait);
     yield;
     hill(p, [EDGE - 60, 330], 74, 44, [k.deep, k.leaf, k.b], trait);
@@ -626,7 +600,7 @@ export class Cartoon {
     c.fillRect(0, base, 6, ROWS);
     c.fillRect(COLS - 6, base, 6, ROWS);
   }
-  // One creature so large that only its face fits on the cloth.
+  // A complete heraldic figure, framed with its sun and stars.
   portrait(p, { kind, grand, more, bottom, cut }, t, wind) {
     const { c, k } = p;
     const x = COLS / 2,
@@ -647,21 +621,21 @@ export class Cartoon {
         c.fillStyle = i % 4 ? k.a : k.gold;
         c.fill();
       }
-    orb(p, x, y, grand ? 108 : 86, t, false);
+    orb(p, x, y, grand ? 108 : 86, t);
     // A returning passage is strewn with more stars.
     for (let i = 0; i < 10 + 8 * more; i++) {
       const sx = i % 2 ? EDGE + 14 + ((i * 47) % 110) : COLS - EDGE - 14 - ((i * 47) % 110);
       star(p, sx, bottom + 30 + ((i * 89) % 250), 7 + (i % 3) * 4, i);
     }
-    if (kind === 'meadow') p.at(x - 165, y - 228, 0, 235, () => unicorn(p, 0.1, wind));
-    else if (kind === 'night') p.at(x - 120, y - 80, 0, 235, () => phoenix(p, 0.3, wind));
+    if (kind === 'meadow') p.at(x, y - 18, 0, 108, () => horse(p, 0.1, wind));
+    else if (kind === 'night') p.at(x, y - 12, 0, 107, () => phoenix(p, 0.3, wind));
     else {
       const spine = [];
       for (let i = 0; i < 44; i++) {
         const q = i / 43;
         spine.push([0.15 - 1.9 * q + 0.1 * sin(9 * q), 0.55 * sin(5.5 * q)]);
       }
-      p.at(x + 20, y, 0, 215, () => dragon(p, spine, wind, 1.5));
+      p.at(x + 86, y, 0, 124, () => dragon(p, spine, wind, 1.1));
     }
     c.fillStyle = k.gold;
     for (const h of [bottom + 4, bottom + 14, cut - 6]) c.fillRect(EDGE, h, wide, 4);
@@ -675,7 +649,7 @@ export class Cartoon {
     if (o.kind === 'meadow')
       p.at(o.x, o.y, o.angle, o.size, () => {
         p.c.scale(o.way, 1);
-        unicorn(p, o.phase, wind, o.leap);
+        horse(p, o.phase, wind, o.leap);
       });
     else if (o.kind === 'night')
       p.at(o.x, o.y, o.angle, o.size, () => {

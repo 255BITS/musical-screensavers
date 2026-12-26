@@ -1,5 +1,6 @@
 import { clamp, mix, smooth } from '../../../random.js';
-import { COLS, FINE, ROWS, paint, sealOf, titles } from '../domino-pictures.js';
+import { finish, spend } from '../../../gradual.js';
+import { COLS, FINE, ROWS, frame, grain, painting, roseWindow, sealOf, sheet, titles } from '../domino-pictures.js';
 
 const { sin, cos, abs, floor, round, PI } = Math;
 // Pixels per domino on the boards, how much the table and an upright domino
@@ -33,15 +34,9 @@ function standing() {
   return canvas;
 }
 
-function fallen(cells) {
+function fallen(sheet) {
   const canvas = board(),
     c = canvas.getContext('2d');
-  const [wide, high] = [COLS * FINE, ROWS * FINE];
-  const sheet = Object.assign(document.createElement('canvas'), { width: wide, height: high }),
-    s = sheet.getContext('2d');
-  const image = s.createImageData(wide, high);
-  image.data.set(cells.art);
-  s.putImageData(image, 0, 0);
   c.drawImage(sheet, 0, 0, canvas.width, canvas.height);
   // The seams between the stones.
   c.fillStyle = '#05030680';
@@ -51,22 +46,53 @@ function fallen(cells) {
   return canvas;
 }
 
-export function domino({ c, cache, t, a, b, d, m, v, w, h, colors, rect, spot, gradient }) {
-  cache.up ??= standing();
-  cache.album ??= new Map();
-  const show = (n) => {
-    const i = (((n + floor(3 + 3 * a[0][0])) % titles.length) + titles.length) % titles.length;
-    if (!cache.album.has(i)) {
-      const cells = paint(titles[i], 1 + i, b[0], colors.map(rgb));
-      cache.album.set(i, { cells, flat: fallen(cells) });
-    }
-    return cache.album.get(i);
-  };
-  const turn = floor(t / cycle),
-    at = t / cycle - turn;
-  const { cells, flat } = show(turn);
-  // Paint the next picture while nothing moves.
-  if (at > 0.42) show(turn + 1);
+// The opening window fits on two samples per stone. Painting the full
+// engravings synchronously here would block the first frame of the crossing.
+function opening(brush) {
+  const scale = 2;
+  const c = sheet(scale);
+  finish(roseWindow(c, brush, scale));
+  frame(c);
+  return { cells: grain(c, scale), flat: fallen(c.canvas) };
+}
+
+// Work on the next plate while we show the finished one. Cache the flat
+// image and face colors only, so the full engraving can be collected.
+function* prepare(album, name, brush, colors) {
+  const cells = yield* painting(name, 1 + titles.indexOf(name), brush, colors.map(rgb));
+  const c = sheet(FINE);
+  const image = c.createImageData(COLS * FINE, ROWS * FINE);
+  image.data.set(cells.art);
+  c.putImageData(image, 0, 0);
+  album.set(name, { cells: cells.slice(), flat: fallen(c.canvas) });
+}
+
+export function domino({ c, cache, clock, meter, a, b, d, m, v, w, h, colors, rect, spot, gradient }) {
+  const dt = clamp(clock - (cache.last ?? clock), 0, 0.2);
+  cache.last = clock;
+  if (!cache.album) {
+    cache.up = standing();
+    cache.album = new Map([['rosace', opening(b[0])]]);
+    const rest = titles.filter((name) => name !== 'rosace');
+    const pivot = floor(abs(a[0][0]) * 7) % rest.length;
+    cache.order = ['rosace', ...rest.slice(pivot), ...rest.slice(0, pivot)];
+    cache.time = 0.47 * cycle;
+  }
+  const turn = floor(cache.time / cycle);
+  const next = cache.order[(turn + 1) % cache.order.length];
+  const phase = cache.time / cycle - turn;
+  // A wave already under way should land before it comes to rest.
+  const parked = phase >= 0.32 && phase <= 0.53;
+  const pace = parked ? meter.activity : mix(0.65, 1, meter.activity);
+  if (!cache.album.has(next) && pace > 0) {
+    cache.work ??= prepare(cache.album, next, b[0], colors);
+    if (spend(cache.work, 5)) cache.work = null;
+  }
+  const limit = cache.album.has(next) ? Infinity : (turn + 1) * cycle - 1e-6;
+  const t = (cache.time = Math.min(limit, cache.time + dt * pace));
+  const index = floor(t / cycle);
+  const at = t / cycle - index;
+  const { cells, flat } = cache.album.get(cache.order[index % cache.order.length]);
 
   rect(-w - 260, -h - 220, 2 * w + 520, 2 * h + 440, gradient(-w, -h, w, h, '#3a130d', '#260c0b', '#0d0508'));
   for (let i = 0; i < 46; i++) {

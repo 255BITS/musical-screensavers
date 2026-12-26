@@ -117,7 +117,9 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
   yield;
   // Now and then he throws a line around the moon and takes it along.
   const punch = [0, 0, 0, 0];
-  w.simulations.push((dt, air) => {
+  let lastAccent = -Infinity;
+  w.simulations.push((dt, air, t) => {
+    if (air.accent.fresh) lastAccent = t;
     punch[0] = air.accent.body;
     punch[1] = air.accent.glint;
     punch[3] = air.pulse;
@@ -140,6 +142,7 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
     start = at;
     duration = length;
     lap = null;
+    lastAccent = -Infinity;
     const shot = w.take.shot;
     moon.set((shot[4] > 0 ? -1 : 1) * (0.297 + 0.081 * shot[10]), 0.256 + 0.079 * shot[5], -1).normalize();
     curtain.uniforms.moonRadius.value = 0.037 + 0.006 * shot[6];
@@ -163,8 +166,8 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
     };
     const title = (w.titleState = pen ? pen(t, time, duration, sign) : null);
     const cover = title?.cover || 0;
-    // One flight to a visit. If nobody leaves, he comes round again.
-    if (!lap || t - begun > lap) {
+    // After one pass leave a still lake until the music calls him back.
+    if (!lap || (lastAccent - begun > lap + 6 && t - lastAccent < 0.25)) {
       const first = !lap;
       // He is already in the water when the scene opens, and gallops in on later laps.
       begun = first ? start : t + 5;
@@ -183,7 +186,7 @@ export const wishes = gradual(function* (models, seed = 732, showTitle = true, e
     }
     // Raise both eye and aim. Lifting the eye alone tips the lens down
     // and brings even more lake into frame during the writing.
-    const sweep = Math.sin(t * 0.156 + phase);
+    const sweep = Math.sin(t * 0.083 + phase);
     const horizon = smooth(-0.79, 0.86, shot[5] - 0.43 * shot[6]);
     // Look into the water first. It lies still until the hoofs come through,
     // and again when he has gone home.

@@ -22,6 +22,13 @@ export const swap = 5.2,
   round = 22.4;
 const large = 2.6; // the size of the large animal when we see it whole
 
+// Let the smaller animal settle in its socket and the gold reach the far
+// edge. The next trip into the sky can wait for a new phrase.
+export function nextPhase(phase, step, activity) {
+  const next = phase + step * mix(0.62, 1, activity);
+  return activity < 0.5 ? Math.min(next, Math.max(phase, round - 0.4)) : next;
+}
+
 // size: of the large animal. middle: 1 while the empty seat is in the middle of the picture.
 // open: how far the wall has gone. seen: how far from the seat the large animal has come out.
 export function wallAt(phase) {

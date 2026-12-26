@@ -234,7 +234,10 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
     // Climbing takes him against the winding of the garland. At the sides he turns.
     const way = sin((1 - clamp(run.h)) * TAU * 5.6 + rotation) * run.way > 0 ? 1 : -1;
     facing += (way - facing) * (1 - Math.exp(-dt * 9));
-    pause = run.resting ? pause + dt : 0;
+    // Once lit, hold on the tree. A musical accent opens the antlers.
+    if (!run.resting) pause = 0;
+    else if (run.way < 0 || pause > 4 || air.accent.fresh) pause += dt;
+    else pause = Math.min(4, pause + dt);
     const e = run.resting && run.way > 0 ? pause - 4 : 0;
     stands = smooth(0, 3.4, e) * (1 - smooth(13, 16, e));
     open = smooth(1.4, 4.6, e) * (1 - smooth(11.6, 14.6, e));
@@ -243,7 +246,7 @@ export function everlight(canvas, models, seed = 175, mode, stroke) {
       if (run.way > 0) run.descend(mood);
       else run.ascend(mood);
     }
-    if (!stands) rotation += dt * (0.235 + 0.196 * air.level + 0.142 * air.rotation);
+    if (!stands) rotation += dt * ((pause >= 4 ? 0.021 : 0.18) + 0.196 * air.level + 0.142 * air.rotation);
   });
   const ring = (h) => (11 + h * 280) * 1.014;
   const slant = () => 0.137 + 0.117 * cos((wrap(clockwork, period) / period) * TAU + heading[0]);

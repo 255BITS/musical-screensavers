@@ -10,8 +10,6 @@ import { train } from './engine.js';
 import { trainMotion } from './track.js';
 import { chalet, clockTower, hamlet } from './village.js';
 import { steamAnimals } from './steam.js';
-import { bolts, caught, giantCat, visit as stay } from './giant-cat.js';
-import { omens } from './radio/dream.js';
 import { gradual } from './gradual.js';
 const { cos, sin } = Math;
 const track = 3.3,
@@ -98,7 +96,6 @@ function* viaduct(b) {
   }
 }
 function* hills(w, b) {
-  const chimneys = [];
   forest(b, -49, 49, -23, 3.5, 122, 2.69, 8.55, 5);
   b.ball(snow, 0, 0.31, -20, 61, 4.63, 8.44, null, 48);
   yield;
@@ -116,13 +113,6 @@ function* hills(w, b) {
     const y = 2.869 - 0.13 * (x / 12) ** 2;
     const yaw = lot[5] * 0.345;
     chalet(b, x, y, z, s, yaw, { fancy: true, smoke: false });
-    chimneys.push(
-      new T.Vector3(
-        x + s * (0.984 * cos(yaw) - 0.533 * sin(yaw)),
-        y + 4.3 * s,
-        z - s * (0.984 * sin(yaw) + 0.533 * cos(yaw)),
-      ),
-    );
     fir(b, x + 1.877, y, z + 1.32, 2.623 + b.random() * 1.93, { detail: 1, broad: 0.213 });
   }
   for (let j = -21; j <= 21; j++) {
@@ -179,7 +169,7 @@ function* hills(w, b) {
     [towerX, 2.91 + 10.1 * towerScale, -9.101],
     [firX, 2.87 + 1.1 * firHeight, -7.216],
   ].map((p) => new T.Vector3(...p));
-  return { stars, chimneys };
+  return stars;
 }
 
 export const railway = gradual(function* (models, seed, showTitle = true, edition) {
@@ -209,7 +199,7 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
   // Keep the clock hands, smoke and local lights anchored to their lots.
   // Only the hill moves when the valley is resampled. Rails stay fixed.
   const first = w.scene.children.length;
-  const { stars, chimneys } = yield* hills(w, b);
+  const stars = yield* hills(w, b);
   const props = w.scene.children.slice(first);
   yield;
   const hill = yield* b.baking();
@@ -236,22 +226,6 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
   // The animals are the smoke of the engine now.
   engine.root.getObjectByName('Smoke').visible = false;
   yield;
-  const kitten = yield* giantCat(w);
-  // Rare: the cat looks in. He waits for a peak while a train is well under way.
-  const punch = [0, 0, 0, 0];
-  w.simulations.push((dt, air) => {
-    punch[0] = air.accent.body;
-    punch[1] = air.accent.glint;
-    punch[3] = air.pulse;
-    // If no peak comes in time he comes without one.
-    if (last) punch[0] = 2;
-  });
-  let early = false,
-    last = false;
-  const visit = omens(
-    { uniforms: w.uniforms, simulations: w.simulations, meter: { response: { punch } } },
-    { rest: 58, first: 5.5, ...stay, ready: () => early },
-  );
   let time = 0,
     duration = 30,
     motion,
@@ -260,7 +234,7 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
     style = 0,
     alone = false,
     abeam = 0, // where on the screen the engine is
-    shy = null, // how far aside the cat sits, for the animal he has come for
+    tracking = 0,
     opens = Infinity, // when the greeting begins
     passes = 0,
     seam = -100;
@@ -294,11 +268,11 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
     w.uniforms.keyLight.value.copy(sunlight).multiplyScalar(1 + 0.19 * site[2]);
     opened = start;
     abeam = 0;
-    shy = null;
+    tracking = 0;
     opens = Infinity;
     board(start, length);
     steam.empty();
-    steam.begin(start - 1.2, sign, null, null, -Infinity);
+    steam.begin(start + 0.35, sign, null, null, -Infinity);
   };
   // One train. It opens a visit on the bridge; later ones have to arrive.
   function board(start, length, arriving = false) {
@@ -316,64 +290,20 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
     cabin.w = 1 / (5.176 + 0.513 * profile[6]) ** 2;
     engine.root.rotation.y = sign > 0 ? 0 : PI;
   }
-  // The chimney the next animal comes from, near `spot` in the picture: the
-  // engine's, or a house clear of the tower, now this one and now that one, if the
-  // engine is so far ahead that there is no room to run. (null is the engine.)
-  function hearth(way, spot = -0.4 * way) {
-    if (way * abeam > -0.9 && way * (abeam - spot) < 0.45) return null;
-    const seen = chimneys
-      .map((place) => {
-        const p = away.copy(place).multiply(hill.scale).add(hill.position).project(w.camera);
-        const { x } = p;
-        const tower = p.copy(stars[0]).multiply(hill.scale).add(hill.position).project(w.camera).x;
-        return [
-          Math.abs(x - spot) + smooth(0.5, 0.1, Math.abs(x + 0.2 * way - tower)),
-          place,
-        ];
-      })
-      .sort((a, b) => a[0] - b[0]);
-    return seen[0][1] === steam.front.house ? seen[1][1] : seen[0][1];
-  }
-  // The place of a chimney now.
-  const chimney = (house) =>
-    house
-      ? stack.copy(house).multiply(hill.scale).add(hill.position)
-      : stack.copy(engine.root.position).add(away.set(sign * 1.307, 2.42, 0));
-  const smoke = (house) =>
-    0.95 *
-    (house
-      ? smooth(1.15, 0.9, Math.abs(away.copy(chimney(house)).project(w.camera).x))
-      : smooth(1.3, 1.05, Math.abs(abeam)));
-  const mouth = (house) => (house ? 0.2 : 0.17);
+  // The animals are made from this engine's exhaust. Once its stack
+  // leaves the frame, the steam thins away with it.
+  const chimney = () => stack.copy(engine.root.position).add(away.set(sign * 1.307, 2.42, 0));
+  const smoke = () => 0.95 * smooth(1.3, 1.05, Math.abs(abeam));
+  const mouth = () => 0.17;
   let written = 0;
   w.begin();
   alone = true;
   w.simulations.push((dt, air, t) => {
     motion.update(t, air);
-    // He must be gone again before the greeting is written.
-    const left = (passes ? 1.45 : 1) * duration - 20.5 - (t - time);
-    early = t - time > 5 && left > 0;
-    last = left < 0.5 && left > 0;
-    const age = visit.value.y,
-      { front } = steam;
-    if (age < 0) shy = null;
-    else if (shy === null) {
-      // He sits down where the animal can come to a stand before him. One that is
-      // past that runs on, and the next one gathers there.
-      const wish = 4.4 * front.way * Math.min(1, w.camera.aspect / 1.6),
-        place = front.meet(t, wish, caught - age - 0.5, 13);
-      shy = place === null ? 0 : place - wish;
-      if (place === null) {
-        steam.begin(t, front.way, hearth(front.way, 0.05 * front.way), wish - 2.6 * front.way);
-        steam.front.meet(t, wish, caught - age - 0.5, 13);
-      }
-    }
-    if (age > caught) front.animal.strike(t, 0.1, 0.05);
-    if (age > bolts) front.release();
-    // The greeting has the sky to itself, and nobody sets out just before it.
-    if (age < 0 && written > 0) steam.clear(t);
-    if (age < 0 && written <= 0 && !(opens > t && opens < t + 8) && steam.ready(t, sign))
-      steam.begin(t, sign, hearth(sign));
+    tracking += (smooth(0.04, 0.34, air.level) - tracking) * (1 - Math.exp(-0.36 * dt));
+    if (written > 0) steam.clear(t);
+    else if (air.accent.fresh && Math.abs(abeam) < 0.84 && !(opens > t && opens < t + 8) && steam.ready(t, sign))
+      steam.begin(t, sign, null);
     // When the last lantern has left the picture the next train comes back the other way.
     if (!alone || origin + motion.at(t) < 32.6) return;
     lastEye.copy(shot.eye);
@@ -404,9 +334,14 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
           height: 0.625 * width * w.camera.aspect,
         })
       : null);
-    const present = (written = title?.cover || 0);
+    written = title?.cover || 0;
     opens = title ? time + title.opensAt : Infinity;
-    const follow = style === 3 && !passes ? 1 - smooth(0.23, 0.65, u) : 0;
+    // Settle the camera before the pen appears. Give the return pan
+    // several seconds as well instead of chasing the lettering's fade.
+    const present = title
+      ? smooth(opens - 3.2, opens + 0.3, t) * (1 - smooth(-0.5, 2.8, t - time - title.endsAt))
+      : 0;
+    const follow = style === 3 && !passes ? tracking * (1 - smooth(0.23, 0.65, u)) : 0;
     const water = style === 4 ? 1 - 0.79 * present : 0;
     w.clarity.value = 0.21 + water * 0.24;
     const glide = smooth(0, 1, u),
@@ -423,7 +358,7 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
     const focusY = mix(3.94 + 0.409 * glide + 0.32 * profile[3] + 0.673 * view[8], 4.62, follow);
     const high = mix(Math.max(1.153, y + 0.881 * profile[5] + 1.548 * view[5]), 5.42, follow);
     // Leave the animals the upper half of the picture.
-    const sky = 2 * smooth(1.4, 5, t - opened) * (1 - 0.35 * follow) * (1 - 0.7 * water) * (1 - present);
+    const sky = (1.34 + 0.66 * tracking) * smooth(1.4, 5, t - opened) * (1 - 0.35 * follow) * (1 - 0.7 * water) * (1 - present);
     eye.set(
       mix(eyeX + profile[1] * 1.187 + 2.19 * view[4], x + sign * (8.16 - 3.1 * angle), follow),
       mix(high, 2.52 + 0.49 * view[5], water),
@@ -431,14 +366,16 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
     );
     aim.set(focusX, mix(focusY, 2.65 + 0.34 * view[8], water) + present * 2.24 + sky, 0);
     let lens = (style === 1 ? 37.746 : 39.921) + 4.93 * water;
-    // Draw back far enough and the valley turns out to lie under somebody's tree.
-    const peek = visit.value.x;
-    if (peek > 0) {
-      const back = smooth(0, 0.85, peek);
-      eye.lerp(away.set(0.12 * eye.x, 9.6, 32.5), back);
-      aim.lerp(away.set(0.1 * aim.x, 8.7, 0), back);
-      lens = mix(lens, 39, back);
-    }
+    // In a quiet room stay on the bank. The train and its reflection
+    // should pass through the shot without towing the camera with them.
+    const ride = smooth(0.04, 0.78, tracking);
+    const low = style === 4;
+    eye.x = mix(1.26 + 0.76 * site[2] + 0.36 * view[4], eye.x, ride);
+    eye.y = mix((low ? 2.53 : 3.9) + 0.26 * view[5], eye.y, ride);
+    eye.z = mix(17.28 + 0.56 * view[6], eye.z, ride);
+    aim.x = mix(0.32 * view[7] + 0.48 * sin(0.12 * t), aim.x, ride);
+    aim.y = mix((low ? 2.92 : 5.13) + 0.18 * view[8] + 0.58 * present, aim.y, ride);
+    lens = mix(low ? 44.8 : 40.8, lens, ride);
     // The next train finds the camera where the last one left it.
     const carried = 1 - smooth(0, 7, t - seam);
     if (carried > 0) {
@@ -464,35 +401,28 @@ export const railway = gradual(function* (models, seed, showTitle = true, editio
       shot.aim.y += present * over * 2 * eye.distanceTo(aim) * Math.tan((lens * PI) / 360);
       w.look([eye.x, eye.y, eye.z], [aim.x, shot.aim.y, aim.z], lens);
     }
-    // The animals run in the open sky behind the hills, within reach of the cat, and
-    // count as before the town and the train, so that their legs are seen to go,
-    // until he comes.
     w.camera.updateMatrixWorld();
-    abeam = chimney(null).project(w.camera).x;
-    const { front } = steam,
-      tall = (w.camera.position.z + 19) * Math.tan((lens * PI) / 360),
-      broad = tall * w.camera.aspect,
-      free = Math.min(1, w.camera.aspect / 1.55),
-      wide = Math.min(1, w.camera.aspect / 1.6);
-    const cat = kitten(t, visit.value.y, front.way, 0.12 * eye.x + (shy || 0), front.course, wide);
+    abeam = chimney().project(w.camera).x;
+    // Let the train lead. Scale the plume to the sky above the bridge.
+    const tall = (w.camera.position.z + 19) * Math.tan((lens * PI) / 360);
+    const free = Math.min(1, w.camera.aspect / 1.55);
     steam.pose(
       t,
       {
-        size: 0.32 * tall * free * (1 - 0.54 * peek),
-        high: mix(0.57, 0.36, peek) + 0.015 * sin(0.5 * t),
-        fore: w.camera.position.z + mix(-1.5, 19, peek),
-        broad,
+        size: 0.235 * tall * free,
+        high: 0.56 + 0.015 * sin(0.5 * t),
+        fore: w.camera.position.z - 1.5,
+        broad: tall * w.camera.aspect,
         chimney,
         smoke,
         mouth,
       },
-      cat ? 4.2 * cat.duck : 0,
+      0,
     );
-    w.focus = Math.hypot(depth, w.camera.position.x - focusX);
-    w.focus = mix(w.focus, 31, peek);
-    w.aperture = 0.82 + 1.5 * peek;
+    w.focus = eye.distanceTo(shot.aim);
+    w.aperture = 0.82;
     heavens.uniforms.aurora.value =
-      0.6 * (1 - 0.7 * peek) * (0.295 + 0.135 * w.layout[6] + 0.145 * site[6]) + 0.106 * w.air.phrase.energy;
+      0.6 * (0.295 + 0.135 * w.layout[6] + 0.145 * site[6]) + 0.106 * w.air.phrase.energy;
   });
   return w;
 });

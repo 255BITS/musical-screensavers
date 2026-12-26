@@ -244,7 +244,7 @@ export const mycelium = gradual(function* (models, seed) {
     rise: 4.5,
     hold: 7,
     fall: 5,
-    ready: () => act === 'reign' && age > 3,
+    ready: () => w.musicActivity > 0.55 && act === 'reign' && age > 3,
   });
 
   // The first shot glides up to the largest skull.
@@ -271,6 +271,7 @@ export const mycelium = gradual(function* (models, seed) {
     calm = 0,
     struck = w.foresight.struck,
     flow = 0,
+    driftTime = 0,
     coming = null,
     next = null,
     old = null; // The network before this one
@@ -283,12 +284,15 @@ export const mycelium = gradual(function* (models, seed) {
     age += dt;
     const slow = still ? 0.4 : 1;
     // Soft attack, long tail.
-    const hit = clamp(0.8 * low + 0.5 * drive, 0, 1.6);
+    const hit = clamp(0.8 * low + 0.5 * drive, 0, 1.6) * w.musicActivity;
     beat += (hit - beat) * -Math.expm1(-dt * (hit > beat ? 7 : 1.3));
-    flow += dt * slow * (0.55 + 0.9 * beat);
+    flow += dt * slow * (mix(0.2, 0.55, w.musicActivity) + 0.9 * beat);
+    // Leave the growing edge alive in silence, but slow the drift across
+    // the floor. Integrate the phase so a change of input cannot jump it.
+    driftTime += dt * slow * mix(0.14, 1, w.musicActivity);
     // The pull and the turn all but rest while the title is there, or it would
     // shrink and slide out of reading.
-    const moving = slow * (1 - 0.88 * u.wordsTake.value.z);
+    const moving = slow * mix(0.12, 1, w.musicActivity) * (1 - 0.88 * u.wordsTake.value.z);
     away += dt * moving * mix(0.022, 0.05, lift) * (1 + 0.6 * beat);
     turn += dt * moving * hand * (act === 'creep' ? 0.022 : 0.035);
     bed += (hit - bed) * -Math.expm1(-dt * 0.9);
@@ -320,7 +324,7 @@ export const mycelium = gradual(function* (models, seed) {
       reach += dt * (0.06 + 0.05 * beat);
       const call = foresight.until < 5 && age > 9;
       // We stay low while the title grows.
-      if (!writing() && (age > 19 || call)) [act, age] = ['rise', 0];
+      if (!writing() && (age > 11 || call)) [act, age] = ['rise', 0];
     } else if (act === 'rise') {
       reach += dt * (0.12 + 0.3 * smooth(1, 6, age) + 0.2 * beat);
       if (age > 11) [act, age] = ['reign', 0];
@@ -406,15 +410,15 @@ export const mycelium = gradual(function* (models, seed) {
     // over a pit that has no bottom, and once in a while the pit turns inside out.
     const k = lift,
       inside = omen.value.x,
-      drift = sway * sin(0.13 * t),
-      high = exp(mix(log(0.31 + 0.04 * drift), log(2.1), k)),
-      out = mix(1, 0.42, k) * (1 + 0.04 * sway * pose[5]),
+      drift = sway * sin(0.13 * driftTime),
+      high = exp(mix(log(0.39 + 0.04 * drift), log(2.1), k)),
+      out = mix(1, 0.42, k) * (1 + 0.04 * sway * pose[5] * mix(0.12, 1, w.musicActivity)),
       b = turn + hand * mix(0.26 + 0.05 * drift, PI, k),
       far = mix(0.56, 0.12, k);
     const slope = k * mix(0.72, -0.7, inside);
     own.tile.value.w = u.ground_.value = slope;
     own.bend.value.set(
-      hand * k * (0.22 + 0.14 * sin(0.21 * t) + 0.08 * inside),
+      hand * k * (0.22 + 0.14 * sin(0.21 * driftTime) + 0.08 * inside),
       k * mix(0.36, -0.26, inside),
     );
     own.fog.value = mix(1.1, 0.022, k);

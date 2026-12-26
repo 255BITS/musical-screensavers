@@ -1,5 +1,4 @@
 import { ferro } from './ferro-paper.js';
-import { guest } from './kin-paper.js';
 import { garden } from './calyx-paper.js';
 import { murmuration } from './starling-paper.js';
 import * as wonders from './wonders/paper/index.js';
@@ -193,13 +192,14 @@ function dunes({
   }
 }
 
-// The black keys stand up and are penguins, who dance on the white ones. Later
-// the white ones are ice, and the strings run on as northern lights.
-function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, oval, bead, spot, colors, wash, reverb }) {
-  c.rotate(-0.08 + 0.043 * sin(t * 0.22));
-  const hour = t % 40;
-  const dance = smooth(2, 4.5, hour) * (1 - smooth(36, 38.5, hour));
-  const frost = smooth(16, 20, hour) * (1 - smooth(33, 36, hour));
+// The strings run on as northern lights, colouring the ivory underneath.
+function keys({ stroke: touch, musicalTime: t, clock, cache, meter, w, c, m, a, b, rect, gradient, line, spot, colors, wash, reverb }) {
+  const dt = clamp(clock - (cache.last ?? clock), 0, 0.2);
+  cache.last = clock;
+  const fit = Math.min(1, w / 775);
+  c.scale(fit, fit);
+  cache.age = meter.activity ? ((cache.age ?? 0) + dt * meter.activity) % 43 : 0;
+  const frost = meter.activity * smooth(5, 14, cache.age) * (1 - smooth(32, 43, cache.age));
   if (frost > 0.01)
     for (let i = 0; i < 48; i++) {
       const x = (i - 23.5) * 29,
@@ -224,18 +224,17 @@ function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, oval, bea
         k = offsets[j];
       if (Boolean(k % 1) !== black) continue;
       const x = 50 * (((i / 12) | 0) * 7 + k - 13.5);
-      const y = m[j] * (0.63 + 0.39 * a[i][0]) + 0.12 * sin(3 * t + d[i][0] + i);
+      const y = meter.activity * m[j] * (0.63 + 0.39 * a[i][0]);
       const lane = Math.floor(i / 16);
-      const voice = touch.part(lane, (i % 16) / 19, j / 12);
+      const voice = meter.activity * touch.part(lane, (i % 16) / 19, j / 12);
       const press = voice * voice;
-      const col = colors[i % 3];
+      const col = y > 0.11 || voice > 0.1 ? colors[i % 3] : '#b68451';
       const top = (i - 23.5) * 29;
       const bend = voice * 17 * sin(j + 4.7 * t);
       line(x, -35, 0.5 * (x + top) + bend, -174, col, 1 + 3 * y);
       line(0.5 * (x + top) + bend, -174, top, -313, col, 1 + 3 * y);
       rect(x - 9, -86 - y * 68 - 39 * press, 18, 55 + y * 65, col);
       spot(x, -37, 42 + 14 * b[i][0], col + '7b');
-      if (black && dance > 0.01) continue;
       if (black)
         rect(
           x - 13,
@@ -269,116 +268,90 @@ function keys({ stroke: touch, t, c, m, a, b, d, rect, gradient, line, oval, bea
       if (y > 0.34) rect(x - 11, (black ? 134 : 273) + y * 19 - 23 * press, 22, 5, col);
     }
   rect(-718, -38, 1436, 13, gold);
-  if (dance < 0.01) return;
-  for (let i = 0; i < 20; i++) {
-    const row = i % 2,
-      way = row ? -1 : 1;
-    const note = 12 * Math.floor(i / 5) + [1, 3, 6, 8, 10][i % 5];
-    const x = 50 * (Math.floor(note / 12) * 7 + offsets[note % 12] - 13.5);
-    const step = sin(6 * t + 2 * i);
-    c.save();
-    c.translate(
-      x + dance * way * 60 * sin(0.7 * t),
-      mix(158, 178 + 76 * row, dance) - dance * (26 * m[note % 12] + 5 * Math.abs(step))
-    );
-    c.rotate(0.11 * step * dance);
-    if (dance < 0.5) rect(-13 - 20 * dance, -181 + 60 * dance, 26 + 40 * dance, 181 - 60 * dance, '#0b0714');
-    else {
-      const flap = 12 + 46 * m[note % 12];
-      for (const s of [-1, 1]) {
-        oval(13 * s, 0, 13, 6, '#f08a2c');
-        line(24 * s, -84, (30 + 0.6 * flap) * s, -46 - 0.6 * flap, '#11131c', 11);
-      }
-      oval(0, -56, 33, 55, '#11131c');
-      oval(0, -48, 23, 43, ivory);
-      oval(0, -112, 21, 23, '#11131c');
-      for (const s of [-1, 1]) {
-        oval(16 * s, -103, 5, 10, '#ffbe3c');
-        bead(8 * s, -118, 5, '#ffffff');
-        oval(8 * s, -118, 2.4, 2.8, '#050508');
-      }
-      line(0, -111, 5 * way, -101, '#f08a2c', 8);
-      if (i % 3 === 0) {
-        line(-9, -88, 9, -80, colors[1], 6);
-        line(-9, -80, 9, -88, colors[1], 6);
-      }
-    }
-    c.restore();
-  }
 }
 
-// The label of a record climbs its spindle and opens as the roof of a
-// merry-go-round, with horses that rise from the grooves. The tonearm is a swan.
-function turntable({ stroke: touch, c, t, m, b, rect, gradient, bead, line, oval, colors, punch }) {
-  const up = smooth(1.5, 5, t) * (1 - smooth(0.94, 1, sin(t * 0.26 - 2.6)));
-  const flat = 0.95 - 0.5 * up;
-  rect(-700, -384 + 250 * up, 1400, 768 - 250 * up, '#874220');
-  rect(-676, -363 + 250 * up, 1352, 726 - 262 * up, '#272138');
+// A spectral reflection in the grooves. The printed sunset rises from
+// the spindle and becomes the moon over a ridge of lights.
+function turntable({ stroke: touch, c, cache, clock, meter, w, m, b, rect, gradient, bead, line, oval, spot, colors }) {
+  const dt = clamp(clock - (cache.last ?? clock), 0, 0.2);
+  cache.last = clock;
+  const power = meter.activity;
+  const reveal = (cache.reveal = clamp((cache.reveal ?? 0) + (power > 0.35 ? dt : -dt) / 2.7));
+  const t = (cache.age = reveal ? (cache.age ?? 0) + dt * power * (0.9 + 0.35 * meter.drive) : 0);
+  const age = t % 48;
+  const up = smooth(0, 1, reveal) * smooth(17, 23, age) * (1 - smooth(42, 48, age));
+  const hills = smooth(0, 1, reveal) * smooth(20.5, 27, age) * (1 - smooth(36, 42, age));
+  const speed = cache.speed ?? 0;
+  cache.speed = speed + clamp((3.49 - 3.08 * up) * power - speed, -2.25 * dt, 4 * dt);
+  const spin = (cache.spin = (cache.spin ?? 0) + dt * cache.speed);
+  const flat = 0.92 - 0.24 * up;
+  const fit = Math.min(1, w / 755);
+  c.scale(fit, fit);
+  rect(-700, -384 + 151 * up, 1400, 768 - 151 * up, '#764129');
+  rect(-676, -363 + 151 * up, 1352, 726 - 151 * up, gradient(-510, -340, 690, 353, '#1d2032', '#292a3f', '#111522'));
   c.save();
-  c.translate(-150, 120 * up);
+  c.translate(-150, 73 * up);
   oval(0, 9, 366, 366 * flat, '#9ca4c6');
   oval(0, 0, 354, 354 * flat, gradient(-197, -219, 221, 239, '#020414', '#4e536f', '#070b16', '#343c52', '#040413'));
   for (let i = 0; i < 62; i++) {
     const r = 121 + i * 3.6 + 5 * touch.part(0, i / 62, i / 32);
     oval(0, 0, r, r * flat, '#04061690', 2);
-    const a = t * 0.43 + i * 0.052 + 0.42 * touch.part(1, i / 62, i / 41);
-    oval(0, 0, r, r * flat, colors[0] + '4d', 1.9, a, a + 0.5);
+    const a = 0.42 * t - i * 0.15 + 0.42 * touch.part(1, i / 62, i / 41);
+    c.globalAlpha = 0.15 + 0.37 * power + 0.35 * m[i % 12];
+    for (const side of [0, PI]) oval(0, 0, r, r * flat, colors[Math.floor(i / 8) % 3], 2, a + side, a + side + 0.53);
   }
-  const top = -372 * up;
-  if (up > 0.01) rect(-24 * up, top, 48 * up, -top, gold);
-  // Those behind first, then the ones in front of the pole.
-  const riders = Array.from({ length: 8 }, (_, i) => TAU * (i / 8) + 0.55 * t).sort((p, q) => sin(p) - sin(q));
-  for (const a of up > 0.01 ? riders : []) {
-    const i = Math.round(((((a - 0.55 * t) / TAU) * 8 + 8) % 8) + 8) % 8;
-    const x = 262 * cos(a),
-      y = 262 * flat * sin(a),
-      far = 0.8 + 0.2 * sin(a),
-      way = sin(a) > 0 ? -1 : 1;
-    const rise = up * (76 + 16 * sin(2.2 * t + 2 * i) + 10 * punch[i % 3]);
-    line(x, y, x, y + (top + 22) * up, gold, 5 * far);
-    c.save();
-    c.translate(x, y - rise);
-    c.scale(way * far * up, far * up);
-    const coat = i % 2 ? colors[i % 3] : '#5d6480';
-    oval(0, 0, 46, 21, coat);
-    line(34, -8, 58, -45, coat, 19);
-    line(56, -47, 82, -33, coat, 14);
-    line(30, -24, 48, -56, gold, 7);
-    line(-42, -6, -76, 8, gold, 9);
-    for (const [u, k] of [
-      [-32, -24],
-      [-24, 12],
-      [26, -6],
-      [34, 30],
-    ]) {
-      line(u, 8, u + k * 0.6, 32, coat, 9);
-      line(u + k * 0.6, 32, u + k * 0.6 - 10, 54, coat, 7);
-    }
-    rect(-15, -23, 28, 19, i % 2 ? ivory : colors[1]);
-    c.restore();
+  c.globalAlpha = 1;
+  const top = -281 * up;
+  if (up > 0.01) {
+    c.globalAlpha = up;
+    spot(0, top, 248, '#fec18b84');
+    c.globalAlpha = 1;
   }
-  // The label, or the striped roof.
-  const wide = 122 + 236 * smooth(0.4, 1, up),
-    high = wide * flat * (1 - 0.55 * up);
-  const spin = t * (3.49 - 2.9 * up);
   c.save();
   c.translate(0, top);
-  for (let i = 0; i < 16; i++) {
-    const a = spin + (TAU * i) / 16,
-      e = a + TAU / 16;
-    c.fillStyle = i % 2 ? colors[1] : up > 0.4 ? ivory : colors[2];
-    c.beginPath();
-    c.moveTo(0, -116 * up);
-    for (let k = 0; k <= 6; k++) c.lineTo(wide * cos(mix(a, e, k / 6)), high * sin(mix(a, e, k / 6)));
-    c.fill();
-    if (up > 0.6) {
-      const u = wide * cos(a),
-        v = high * sin(a);
-      if (sin(a) > -0.2) bead(u, v + 4, 6 + 5 * m[i % 12], '#ffd48a');
+  c.scale(1, mix(flat, 1, up));
+  c.rotate(spin);
+  oval(0, 0, 119, 119, gradient(0, -117, 0, 119, '#7d243c', '#4c2648', '#18224b'));
+  oval(0, 0, 108, 108, gold, 1.8);
+  oval(24, -26, 49, 49, gold);
+  oval(100, 0, 5, 5, ivory);
+  if (up > 0.01) {
+    c.globalAlpha = up;
+    oval(0, 0, 119, 119, gradient(-78, -94, 72, 112, '#fde2be', '#ffdc9f', '#c37352'));
+    for (let i = 0; i < 34; i++) {
+      const r = 96 * Math.sqrt(i / 34), a = 2.4 * i;
+      oval(r * cos(a), r * sin(a), 10 + 9 * b[i][0], 12 + 7 * b[i][1], '#88507621');
     }
+    c.globalAlpha = 1;
   }
-  bead(0, -116 * up, 11, ivory);
   c.restore();
+  if (hills > 0.01) {
+    c.save();
+    c.beginPath();
+    c.ellipse(0, 0, 326, 326 * flat, 0, 0, TAU);
+    c.clip();
+    c.globalAlpha = hills;
+    for (let j = 0; j < 4; j++) {
+      const ridge = (x) => -118 + j * 47 + 36 * sin(x * 0.014 + spin + j) + 14 * sin(x * 0.039 - spin * 2);
+      c.beginPath();
+      c.moveTo(-330, 139);
+      for (let x = -330; x <= 330; x += 6) c.lineTo(x, ridge(x));
+      c.lineTo(330, 139);
+      c.fillStyle = ['#483867', '#313059', '#14223e', '#0e192e'][j];
+      c.fill();
+      for (let i = -24; i <= 24; i++) {
+        const x = 12 * i, y = ridge(x) + 5 + 6 * b[24 + i][0];
+        const h = 2 + 3 * m[(i + 24) % 12];
+        if (sin(0.23 * i + j) > 0) rect(x, y, h, h, ivory);
+      }
+    }
+    for (let i = 0; i < 12; i++) {
+      const r = 207 + 9 * i;
+      oval(0, 0, r, flat * r, '#ffb7727a', 2, 1.3 + 0.08 * sin(i + t), 1.79 + 0.15 * b[i][0]);
+    }
+    c.restore();
+  }
+  bead(0, 0, 8, '#a0a7bc');
   c.restore();
   // Continuous meter tips. A rising level travels across a cell
   // before taking the next one, even on a very short attack.
@@ -393,10 +366,10 @@ function turntable({ stroke: touch, c, t, m, b, rect, gradient, bead, line, oval
     }
   }
   // Now and then the arm lifts its head and looks about.
-  const awake = smooth(0.5, 0.8, sin(0.23 * t - 0.9));
+  const awake = reveal * smooth(13, 15.5, age) * (1 - smooth(19, 22, age));
   bead(520, -40, 62, '#aba89b');
-  const x = mix(222, 420 + 24 * sin(t), awake),
-    y = mix(150, -258, awake);
+  const x = mix(176, 420 + 24 * sin(t), awake),
+    y = mix(114 + 42 * up, -185, awake);
   c.strokeStyle = ivory;
   c.lineWidth = 15 + 12 * awake;
   c.lineCap = 'round';
@@ -404,25 +377,28 @@ function turntable({ stroke: touch, c, t, m, b, rect, gradient, bead, line, oval
   c.moveTo(520, -40);
   c.bezierCurveTo(mix(400, 640, awake), mix(20, -100, awake), mix(330, 500, awake), mix(120, -290, awake), x, y);
   c.stroke();
-  line(x + 4, y, x - 46, y + 10, awake > 0.3 ? '#f0702a' : '#101324', 24);
-  if (awake > 0.3) {
+  line(x + 4, y, x - 46, y + 10, '#101324', 24);
+  if (awake > 0.01) {
+    c.globalAlpha = smooth(0.15, 0.75, awake);
+    line(x + 4, y, x - 46, y + 10, '#bb4933', 18);
     bead(x - 2, y - 14, 15, '#ffffff');
     oval(x - 7, y - 14, 6, 7, '#090a10');
     for (let i = -3; i < 4; i++) line(560, -40, 660, -92 + 24 * i, ivory, 13);
+    c.globalAlpha = 1;
   }
 }
 
 // The windows of a town across the water are the dots of an owl's face. It
 // blinks, looks about and, now and then, lifts its wings of tall houses.
-function metropolis({ stroke: touch, t, w, h, m, lightBands, rect, gradient, a, line, oval, colors, punch }) {
+function metropolis({ stroke: touch, musicalTime: t, meter, w, h, m, lightBands, rect, gradient, a, line, oval, colors, punch }) {
   rect(-2 * w, -2 * h, 4 * w, 4 * h, gradient(0, -h, 0, h, '#070423', '#38206b', '#120d29'));
   oval(520, -250, 62, 62, ivory);
   const quay = 190,
     dx = 15,
     dy = 14;
-  const lift = smooth(0.55, 0.9, sin(t * 0.21)) * (0.8 + 0.2 * sin(2.6 * t));
-  const shut = smooth(0.965, 1, sin(t * 1.3)) + 1 - smooth(1, 2, t);
-  const look = 16 * Math.round(1.4 * sin(t * 0.7));
+  const lift = meter.activity * smooth(0.55, 0.9, sin(t * 0.21)) * (0.8 + 0.2 * sin(2.6 * t));
+  const shut = smooth(0.984, 1, sin(t * 0.74)) + 1 - smooth(1, 2, t);
+  const look = 15 * sin(t * 0.45);
   // The houses on both sides are feathers.
   for (const s of [-1, 1])
     for (let i = 0; i < 9; i++) {
@@ -454,7 +430,7 @@ function metropolis({ stroke: touch, t, w, h, m, lightBands, rect, gradient, a, 
       const beak = ey > 6 && ey < 104 && abs(x) < 36 - 0.32 * ey;
       if (abs(x) < 30 && j < 6) continue;
       let hue = colors[1];
-      let on = 0.35 + 0.3 * frac(0.618 * i + 0.37 * j * j);
+      let on = 0.35 + 0.3 * frac(0.618 * i + 0.37 * j * j) + 0.15 * (0.5 + 0.5 * cos(0.4 * i + 0.1 * j - 0.51 * t)) ** 10;
       if (r < 78) {
         const lid = ey < -76 + 130 * shut;
         const pupil = Math.hypot(ex * Math.sign(x) - look, ey) < 24 + 14 * punch[0];
@@ -509,7 +485,7 @@ export function coilEcho(meter, seat, blend) {
 function helix({
   stroke: touch,
   historyBlend,
-  t,
+  musicalTime: t,
   c,
   meter,
   a,
@@ -526,7 +502,9 @@ function helix({
   tideIn,
   punch,
 }) {
-  const plan = winding(design);
+  const plan = winding(design),
+    lead = 0.5 + 0.46 * sin(t * 0.58 + design[3]),
+    key = (u) => Math.exp(-(((u - lead) * 44) ** 2)) * (0.38 + 0.62 * meter.activity);
   if (plan.knot) {
     c.rotate(plan.tilt + 0.061 * sin(0.19 * t) + 0.112 * reverb[0]);
     const ring = plan.knot === 1,
@@ -587,7 +565,9 @@ function helix({
           [u, v] = strand[(i + 1) % count];
         line(x, y, u, v, color, 3.3);
         spot(x, y, 3.6 * r, color + '6b');
-        if (i % 2 === 0) bead(x, y, r, color);
+        const note = key(i / count);
+        if (note > 0.05) spot(x, y, 46 * note, '#ffe6bfb8');
+        if (i % 2 === 0) bead(x, y, r + 2 * note, note > 0.48 ? '#fff4c8' : color);
       }
     }
     return;
@@ -601,14 +581,16 @@ function helix({
     const q = 0.32 * touch.part(1, arc, arc) + x * 0.013 + t * 0.84 + 0.061 * d[i][2];
     const h = coilEcho(meter, arc, historyBlend);
     const amplitude = 143 + 34 * touch.part(0, arc, arc) + 22 * a[i][3] + 43 * h;
-    const dy = cos(q) * amplitude;
+    const note = key(arc),
+      dy = cos(q) * (amplitude - 9 * note);
     const pick = 27 * (high - 0.73 * touch.part(2, 0.46 + 0.54 * arc, arc));
     line(x, center + dy, x + pick, center + dy * (1 - h - 0.1), colors[0], 4);
     line(x, center - dy, x + pick, center - dy * (1 - h - 0.1), colors[2], 4);
     for (const s of [-1, 1]) {
       const r = colors[s + 1];
       spot(x, center + s * dy, 36, r + '7b');
-      bead(x, center + s * dy, 9 + s * sin(q) * 4, r);
+      if (note > 0.05) spot(x, center + s * dy, 54 * note, '#ffe6bfd2');
+      bead(x, center + s * dy, 9 + s * sin(q) * 4, note > 0.48 ? '#fff4c8' : r);
     }
   }
 }
@@ -641,11 +623,6 @@ export const sketches = {
   silks,
   prism,
   ferro,
-  helix(frame) {
-    frame.c.save();
-    helix(frame);
-    frame.c.restore();
-    guest(frame);
-  },
+  helix,
   nave,
 };

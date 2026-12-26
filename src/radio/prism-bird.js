@@ -12,6 +12,9 @@ import { WINGBEAT_GLSL } from './wingbeat.js';
 // root: where a feather grows from the bone, and how late it grows (0..1).
 // vane: from the shaft of a feather to its edge; nothing for what is not one.
 const { sin, cos, PI, sqrt, max, min, hypot } = Math;
+// Midpoint between the feet in the folded pose. The perch uses the same
+// point after rotating the bird into its current orientation.
+export const toe = [0.03, -0.212];
 
 // Points of the arm: shoulder, elbow, wrist, the end of the hand. x, z.
 const arm = [
@@ -257,14 +260,15 @@ export function raven() {
       m.strip(2, round + 1);
     };
     limb([0.0, -0.085, 0.042], [0.02, -0.16, 0.042], 0.028, 0.009);
-    limb([0.02, -0.15, 0.042], [0.03, -0.212, 0.042], 0.0085, 0.0075);
+    const ankle = [...toe, 0.042];
+    limb([0.02, -0.15, 0.042], ankle, 0.0085, 0.0075);
     for (const [x, z] of [
       [0.1, 0.018],
       [0.108, 0.042],
       [0.096, 0.066],
       [-0.035, 0.042],
     ])
-      limb([0.03, -0.212, 0.042], [x, -0.214, z], 0.0075, 0.003, 4);
+      limb(ankle, [x, -0.214, z], 0.0075, 0.003, 4);
   }
   // A wedge of a tail, longest in the middle.
   for (let i = 0; i < 12; i++) {
@@ -594,10 +598,16 @@ vec3 bird(vec3 seen,float loud,float there,vec3 beam){
   vec3 dark=vec3(0.),pale=vec3(0.);
   if(white<.999){
     float gloss=pow(sat(dot(n,normalize(key+v))),16.),rim=pow(1.-ndv,3.6),throat=piece>3.5?1.:piece<.5?smoothstep(.12,.3,t)*.6:0.;
+    // Soft reflected color remains on the belly and the undersides
+    // of the wings even when the specular lobe turns away.
     dark=vec3(.0062,.0064,.0085)*(.3+lam)*shade
+      +hue*(.032+.072*lam)*shade*vane
       +hue*shade*shade*vane*(.0025+(.2+.25*throat)*gloss+(.15+.35*(1.-wing_))*rim+.02*throat*lam)*glow
+      // A cool light high behind the bird separates the folded
+      // primaries from the night and from the next ray above.
+      +mix(hue,vec3(.56,.78,1.),.41)*rim*(.27+.63*sat(.54*n.y-.73*n.z))*shade
       +other*shade*(.05+.1*throat)*gloss
-      +hue*pane*(.003+.012*lam)*glow
+      +hue*pane*(.024+.071*lam)*glow
       +hue*wing_*(.3*edge*(.12+.88*burn)+.13*burn*burn*burn*shade)*(.25+.75*lam)*glow;
   }
   if(white>.001){

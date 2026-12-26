@@ -20,7 +20,7 @@ const SEA = 0,
 const places = [
   { eye: [-1.6, 2.5, 13.8], at: [1.9, 2.85, 0], heart: [0.2, 1.9, 0], seat: [9.6, 7.6, -13], size: 3.1 },
   { eye: [0.4, 3.9, 14.6], at: [0.7, 3, 0], heart: [0, 2.3, 0], seat: [5.1, 5.35, 0.6], size: 1.95 },
-  { eye: [0.7, 2.1, 14.4], at: [1.35, 1.75, 0], heart: [0.1, 1.2, 0], seat: [5.35, 2.95, 0.5], size: 2.15 },
+  { eye: [0.7, 1.95, 14.7], at: [1.25, 1.04, 0], heart: [0.1, 1.2, 0], seat: [5.56, 1.02, 0.5], size: 2.15 },
 ];
 const reach = 6.3; // how much of a world its bubble cuts out
 const lights = [
@@ -44,10 +44,10 @@ const lights = [
   },
   {
     to: [-0.55, 0.6, 0.5],
-    key: [1.35, 0.88, 0.58],
-    sky: [0.28, 0.38, 0.66],
-    ground: [0.24, 0.14, 0.26],
-    haze: [0.9, 0.56, 0.5],
+    key: [0.88, 0.72, 0.62],
+    sky: [0.16, 0.28, 0.45],
+    ground: [0.13, 0.09, 0.19],
+    haze: [0.61, 0.42, 0.54],
     far: 0.004,
     lamp: [1.6, 0.9, 0.4],
   },
@@ -92,7 +92,7 @@ export const opal = gradual(function* (models, seed) {
     [0x9ad0ff, 0xffb0e6, 0xb8ffc9],
     [0xffc2a0, 0x9fb8ff, 0x9ff5ee]
   );
-  const omen = omens(w, rare);
+  const omen = omens(w, { ...rare, ready: () => w.musicActivity > 0.58 });
   const seats = places.map(({ seat, size }) => new T.Vector4(...seat, size));
   Object.assign(u, {
     seats: uniform(seats),
@@ -150,6 +150,7 @@ export const opal = gradual(function* (models, seed) {
   let here = Math.floor(3 * clamp(0.5 + 0.42 * design[8] + 0.3 * design[3], 0, 0.99)),
     cargo = (here + 1) % 3,
     stage = 'rest',
+    rate = 1,
     age = 0, // of this stage
     since = 3, // since we came to this world
     born = 3, // since its bubble began to grow
@@ -188,9 +189,12 @@ export const opal = gradual(function* (models, seed) {
       hit = 0.5 * punch[0] + 0.3 * punch[3] + 0.2 * punch[1],
       peak = hit - bed;
     bed += (hit - bed) * -Math.expm1(-dt * 1.3);
-    age += dt;
-    since += dt;
-    born += dt;
+    // Finish a crossing if the music stops. At rest each miniature
+    // remains in view long enough to read the next horizon in the film.
+    rate = mix(stage === 'rest' ? 0.24 : 0.53, 1, w.musicActivity);
+    age += dt * rate;
+    since += dt * rate;
+    born += dt * rate;
     beatAge += dt;
     leapAge += dt;
     if (air.justBeat && beatAge > 0.3) {
@@ -251,14 +255,14 @@ export const opal = gradual(function* (models, seed) {
     const { eye, at } = places[k],
       v = w.movement.pose;
     const loose = smooth(0, 5, t) * (still?.matches ? 0.35 : 1);
-    const a = loose * (0.13 * sin(0.21 * t) + 0.03 * v[4]),
+    const a = loose * (0.079 * sin(0.19 * t) + 0.022 * v[4]),
       x = eye[0] - at[0],
       z = eye[2] - at[2],
       r = 1 - loose * 0.045 * (1 - cos(0.17 * t));
     return {
       eye: [
         at[0] + r * (x * cos(a) + z * sin(a)),
-        eye[1] + loose * (0.32 * sin(0.27 * t) + 0.12 * v[5]),
+        eye[1] + loose * (0.19 * sin(0.24 * t) + 0.09 * v[5]),
         at[2] + r * (z * cos(a) - x * sin(a)),
       ],
       at: [at[0] + 0.12 * loose * v[6], at[1] + 0.08 * loose * v[7], at[2]],
@@ -313,7 +317,7 @@ export const opal = gradual(function* (models, seed) {
   let shown = { middle: [0, 0, 0], radius: 1 };
 
   w.updates.push((t, fraction) => {
-    const more = fraction / 30,
+    const more = (fraction * rate) / 30,
       s = w.time;
     const later = age + more,
       stay = since + more;
@@ -368,7 +372,8 @@ export const opal = gradual(function* (models, seed) {
       const turnTo = smooth(0.8, 3.4, later);
       const ahead = way.getTangent(min(1, run + 0.05));
       let yaw = atan2(-heading.z, heading.x);
-      const bank = clamp(3 * (atan2(-ahead.z, ahead.x) - yaw), -0.4, 0.4);
+      const delta = atan2(-ahead.z, ahead.x) - yaw,
+        bank = clamp(2.2 * atan2(sin(delta), cos(delta)), -0.32, 0.32);
       // She turns the short way, by the stern.
       if (yaw > 0) yaw -= 2 * Math.PI;
       euler.set(

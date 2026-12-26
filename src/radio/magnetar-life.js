@@ -71,7 +71,7 @@ export function* life(w, system) {
     hold: 18,
     fall: 2.5,
     // Or when the young bird has just burnt before her.
-    ready: () => !naming() && ((age < 0 && warm < 0.8) || age > broken + flown + 0.8),
+    ready: () => w.musicActivity > 0.55 && !naming() && ((age < 0 && warm < 0.8) || age > broken + flown + 0.8),
   });
   const parts = yield* hatchery();
   yield;
@@ -113,30 +113,30 @@ export function* life(w, system) {
       const far = [
         sx + (0.9 + slow) * side,
         sy - 1.2 - 0.6 * up,
-        11 + 3.7 * up,
+        12.8 + 4.55 * up,
         sx + 0.25 * side,
         sy + 0.2 - 0.3 * up,
         0,
       ];
-      const beside = [sx + 2.3 * side, sy - 0.6, 13.6, sx + 0.8 * side, sy + 0.05, 0];
+      const beside = [sx + 2.3 * side, sy - 0.6, 15.8, sx + 0.8 * side, sy + 0.05, 0];
       return far.map((q, i) => mix(q, beside[i], near));
     }
     const wide = [
       0.44 * Math.sin(0.071 * t) + 0.19 * v[6],
       0.36 * v[5],
-      8.1 + 0.32 * v[7] + system.distance,
+      9.55 + 0.32 * v[7] + system.distance,
       0.31 * v[4],
       0.27 + 0.17 * v[5],
       0,
     ];
-    const close = [x - 0.2 * side, y + 0.3, z + 3.5, x - 0.85 * side, y - 0.04, z];
+    const close = [x - 0.2 * side, y + 0.3, z + 5.0, x - 0.72 * side, y + 0.08, z];
     if (naming() && (age < broken + 1.6 || age > broken + flown + 1)) return wide;
     if (age < 0) {
       // Near the egg while the first light comes; then all that feeds it.
       const k = smooth(0.4, 0.62, warm) * smooth(0.97, 0.86, warm);
       return close.map((q, i) => mix(q, wide[i], k));
     }
-    if (age < broken + 1.6) return close.map((q, i) => mix(q, wide[i], 0.42));
+    if (age < broken + 1.6) return close.map((q, i) => mix(q, wide[i], 0.54 + 0.38 * smooth(0, broken, age)));
     if (age > broken + flown + 1) return close;
     const s = 0.05 * Math.sin(0.2 * t);
     // Low and close while it goes by, with all of it in sight.
@@ -145,7 +145,7 @@ export function* life(w, system) {
     return [
       sx + (0.5 + s + mix(2.2, -1.6, gone) * near) * side,
       sy + 0.9 - 1.1 * near,
-      12.9 + 1.5 * near,
+      14.2 + 1.95 * near,
       sx + (0.12 + mix(2.6, -1.5, gone) * near) * side,
       sy + 0.62 + 0.65 * near,
       0,
@@ -162,6 +162,7 @@ export function* life(w, system) {
       hit = 0.65 * response.punch[0] + 0.35 * response.punch[3],
       struck = hit - bed > 0.2;
     bed += (hit - bed) * -Math.expm1(-3 * dt);
+    const pace = 0.34 + 0.66 * w.musicActivity;
     ageWas = age;
     strokeWas = stroke;
     grandWas = grand;
@@ -170,10 +171,10 @@ export function* life(w, system) {
     if (age < 0) {
       // What she breathes on wakes up sooner.
       if (omen.value.x) warm = Math.min(0.9, warm + 0.13 * dt * u.burst.value.z);
-      else warm += dt * (0.03 + 0.024 * drive + 0.03 * response.punch[0]);
+      else warm += dt * pace * (0.03 + 0.024 * drive + 0.03 * response.punch[0]);
       if (warm > 0.93 && (struck || warm > 1.03)) age = ageWas = 0;
     } else {
-      age += dt * (0.9 + 0.2 * drive) * (still ? 0.8 : 1);
+      age += dt * pace * (0.9 + 0.2 * drive) * (still ? 0.8 : 1);
       warm =
         age < broken + flown
           ? mix(warm, 1, -Math.expm1(-1.4 * dt))
@@ -183,7 +184,7 @@ export function* life(w, system) {
         warm = 0.05;
       }
     }
-    stroke += dt * (still ? 2 : 2.9) * (1 + 0.35 * drive + 0.5 * response.mass[0]);
+    stroke += dt * (omen.value.x ? 1 : pace) * (still ? 2 : 2.9) * (1 + 0.35 * drive + 0.5 * response.mass[0]);
     // The camera is on two soft springs, one behind the other.
     const goal = wanted();
     ready(goal);

@@ -27,7 +27,6 @@ import { mantel, candle } from './mantel.js';
 import { dozing } from './cat.js';
 import { longNap } from './drowse.js';
 import { catDream } from './hearth-dream.js';
-import { nightcap } from './holidays/nightcap.js';
 import { plume } from './plume.js';
 import { linePerch } from './radio/stage.js';
 
@@ -212,7 +211,7 @@ function cocoa(w, b) {
         );
     }
   });
-  plume(w, w.scene, x + 0.268, 1.177, z - 0.131, {
+  const steam = plume(w, w.scene, x + 0.268, 1.177, z - 0.131, {
     size: 0.467,
     wind: 0.342,
     count: 49,
@@ -221,6 +220,7 @@ function cocoa(w, b) {
     tint: 0xdabad5,
   });
   w.point(9, x - 0.328, 1.291, z - 0.36, CANDLE, 1.437, 2.389);
+  return steam;
 }
 
 // A song title stands on the front edge of the mantelpiece. When the camera
@@ -260,7 +260,7 @@ function shelf(w, mark) {
   };
 }
 
-export const hearth = gradual(function* (models, seed, _showTitle, edition) {
+export const hearth = gradual(function* (models, seed) {
   const w = yield* world.steps(models, {
     seed,
     fields: { village: 2, frost: 48, veil: 8, flame: 16, kindle: 4, draft: 4 },
@@ -308,13 +308,12 @@ export const hearth = gradual(function* (models, seed, _showTitle, edition) {
   yield;
   presents(w, b);
   yield;
-  cocoa(w, b);
+  const steam = cocoa(w, b);
   yield;
   const dream = yield* catDream.steps(w, flames);
   yield;
-  const face = yield* dozing.steps(w, 0.081, 1.916, 0.137);
+  yield* dozing.steps(w, 0.081, 1.916, 0.137);
   yield;
-  if (edition?.name === 'musicbox') nightcap(w, face);
   yield* b.baking();
   contacts(w, [
     [0.086, 0.054, 2.025, 1.66, 1.051, 0.89, 0.148],
@@ -335,30 +334,32 @@ export const hearth = gradual(function* (models, seed, _showTitle, edition) {
   w.aperture = 1.861;
   w.perch = shelf(w, mark);
   const rouse = w.begin;
-  let over, alone;
+  let over, alone, music = 0;
   w.begin = (at = 0, length = 40) => {
     const wakes = rouse(...longNap(at, length));
     over = at + length;
     alone = false;
-    dream.begin(at + 0.7, wakes, over);
+    dream.begin(at, wakes, over);
   };
   w.begin();
   alone = true;
   const phase = Math.PI * w.director[0] + w.director[1];
   w.simulations.push((dt, air, t) => {
+    music += (smooth(0.035, 0.29, air.level) - music) * (1 - Math.exp(-0.64 * dt));
     if (!alone || t < over) return;
     w.begin(over);
     alone = true;
   });
   w.updates.push((t) => {
     const view = w.take.shot;
-    const p = phase + t * 0.122,
+    const p = phase + t * 0.081,
       z = 8.97 + 0.546 * cos(p * 0.91);
     const cat = w.catState;
-    const f = cat.focus;
+    const f = cat.focus * (0.16 + 0.57 * music);
     const close = 5.234 + 0.465 * view[6] + 0.156 * cos(p);
     // Follow the fish a little, but stand back for the eyes in both windows.
     const { lead, out, eyes, depth } = dream;
+    steam.visible = w.uniforms.tide.value.x < steam.position.y;
     const chase = out * (1 - 0.8 * eyes) * (1 - f);
     const wide = eyes * (1 - f),
       bob = depth * (1 - f);

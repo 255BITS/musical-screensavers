@@ -11,12 +11,13 @@ export function dusk(w) {
     /* glsl */ `
     uniform vec3 orb;
     uniform float glint;
+    uniform int veilRow;
     float wall(float x,float s){return noise(vec2(x*s,3.1*s));}
     vec3 sky(vec3 d,vec2 at){
       float up=abs(d.y);
       vec3 o=normalize(orb);
       float x=d.x/max(.2,-d.z);
-      vec3 c=mix(vec3(.34,.075,.115),vec3(.070,.030,.125),smoothstep(0.,.22,up));
+      vec3 c=mix(vec3(.19,.095,.105),vec3(.042,.044,.105),smoothstep(0.,.22,up));
       c=mix(c,vec3(.0085,.009,.046),smoothstep(.12,.48,up));
       float far=acos(clamp(dot(vec3(d.x,up,d.z),o),-1.,1.));
       const float R=.215;
@@ -43,9 +44,11 @@ export function dusk(w) {
         c=mix(c,face,smoothstep(1.006,.994,r));
       }
       // Thin bars of cloud, some of them over the moon.
-      float bar=fbm(vec2(x*1.5+clock*.006,up*17.+.4*sin(x*2.)))*.8+.25*fbm(vec2(x*4.,up*40.));
+      vec2 breeze=vec2(x*1.5+clock*.006,up*17.+.4*sin(x*2.));
+      vec4 veil=fieldAt(neuralA,veilRow,8,breeze*vec2(4.,1.1));
+      float bar=fbm(breeze+.22*veil.xy)*.8+.25*fbm(vec2(x*4.,up*40.))+.07*veil.z;
       bar=smoothstep(.50,.80,bar)*smoothstep(.02,.10,up)*smoothstep(.50,.16,up);
-      c=mix(c,vec3(.17,.06,.13)+vec3(.55,.20,.11)*exp(-far*4.),.6*bar);
+      c=mix(c,vec3(.10,.072,.13)+vec3(.55,.20,.11)*exp(-far*4.),.6*bar);
       // Three shores, each nearer, darker and sharper.
       float hills=.046+.050*wall(x+4.,1.9)+.012*wall(x,9.);
       float wood=.026+.024*wall(x+9.,3.1);
@@ -55,8 +58,8 @@ export function dusk(w) {
         float h_=hash21(vec2(n_,4.+k_)),e_=abs(fract(q_)-.5+.24*(h_-.5));
         firs=max(firs,wood+(.008+.030*h_*h_)*(1.-2.6*e_)-.0016*step(.5,fract(e_*13.)));
       }
-      float mist=.5+.5*fbm(vec2(x*2.2-clock*.012,up*9.));
-      vec3 haze=vec3(.25,.075,.125)+vec3(.62,.24,.12)*exp(-far*3.);
+      float mist=.5+.5*fbm(vec2(x*2.2-clock*.012,up*9.)+.23*veil.zw);
+      vec3 haze=vec3(.14,.085,.13)+vec3(.56,.25,.14)*exp(-far*3.);
       c=mix(c,mix(vec3(.075,.030,.095),haze,.42),smoothstep(.0015,-.0015,up-hills));
       c=mix(c,mix(vec3(.022,.011,.045),haze,.06+.5*smoothstep(.04,.0,up)*mist),smoothstep(.0012,-.0012,up-firs));
       c=mix(c,haze*.92,.62*exp(-up*42.)*mist);
@@ -76,8 +79,7 @@ float clearOf(vec4 seen){
 
 // Paper lanterns: some float, the others go up when the music lifts them.
 export function lanterns(w, count) {
-  const letters = (w.uniforms.letters = uniform(new T.Vector4()));
-  w.updates.push(() => letters.value.lerp(w.letterBox, w.caption > 0.02 ? 0.05 : 0.02));
+  w.uniforms.letters = uniform(new T.Vector4());
   const rng = random(w.seed ^ 0x1a47);
   const place = [];
   for (let i = 0; i < count; i++) {

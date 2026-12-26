@@ -306,14 +306,21 @@ export class Flight {
       return { at, yaw: atan2(to[1], to[0]) - 0.35 * side, pitch: 0.55, nod: 0.25, stiff: 2.3 };
     }
     const s = stations[b.spot];
+    // Hold stations at different heights. A single hovering bird samples
+    // one recorded wingbeat, with a slower drift between feeding passes.
+    const hover = sin(time * (1.17 + 0.08 * sin(i)) + 2.4 * i + v[2]);
     const at = this.station(
       camera,
-      [s[0] + 0.05 * sin(t + v[1]), s[1] + 0.045 * sin(1.3 * t + v[2]), s[2] * (1 + 0.05 * v[3])],
+      [
+        s[0] + 0.05 * sin(t + v[1]),
+        s[1] + 0.055 * hover + 0.075 * sin(b.seat * 3 + 0.4),
+        s[2] * (1 + 0.05 * v[3]),
+      ],
       reach,
     );
     const inward = atan2(-at[2], -at[0]);
     const across = abs(s[0]) < 0.5 ? 0.95 * -Math.sign(s[0]) : 0.3 * b.side;
-    return { at, yaw: inward + across + 0.25 * sin(0.7 * t), pitch: 0.62 + 0.12 * v[4], stiff: 1.9 };
+    return { at, yaw: inward + across + 0.25 * sin(0.7 * t), pitch: 0.62 + 0.12 * v[4] - 0.13 * hover, stiff: 1.9 };
   }
   // The one that is always up. It drinks and backs off to see what goes on.
   guest(b, now, camera, side, reach) {
