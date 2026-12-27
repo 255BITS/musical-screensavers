@@ -36,7 +36,7 @@ async function verify(browser, canvas) {
     }, canvas);
     for (const kind of instruments) {
       const data = await page.evaluate(
-        ({ kind, dense }) => {
+        ({ kind, dense, canvas }) => {
           const p = window.preview;
           const start = window.position;
           const before = p.draw(start);
@@ -44,7 +44,7 @@ async function verify(browser, canvas) {
           window.testTransition = kind;
           p.music();
           const opening = p.draw(start);
-          const entrance = window.diff(old, window.snap());
+          const first = window.snap();
           if (before.scene === opening.scene || opening.transition !== kind)
             throw Error('Lost cue for ' + kind);
           const span = opening.duration;
@@ -70,6 +70,7 @@ async function verify(browser, canvas) {
             previous = bytes;
           }
           if (dense) {
+            observe(first);
             observe(window.snap());
             for (let i = 2; i < 0.51 * span * 30; i++) {
               p.draw(start + i / 30);
@@ -110,13 +111,22 @@ async function verify(browser, canvas) {
             if (y < delta * 0.21) incoming++;
           }
           const residual = Math.sqrt(Math.max(0, (total - (cov * cov) / variance) / variance));
-          const repeat = p.draw(half);
-          if (String(center.route) !== String(repeat.route)) throw Error('Moved on a repeated timestamp');
+          // Several WebGL scenes accumulate detail on each draw. Check the
+          // compositor against the exact images it used, including the
+          // opening route (normally skipped while the next scene uploads).
+          let entrance;
+          if (canvas) entrance = window.diff(old, first);
+          else {
+            p.recompose(opening.route);
+            entrance = window.diff(a, window.snap());
+          }
+          const repeat = () => (canvas ? p.draw(half).route : p.recompose());
+          if (String(center.route) !== String(repeat())) throw Error('Moved on a repeated timestamp');
           const frozen = window.snap();
           const stable = window.diff(result, frozen);
           // Isolate the relay on this exact shot, timestamp and music.
           window.testNoRelay = true;
-          p.draw(half);
+          repeat();
           const unlit = window.snap();
           delete window.testNoRelay;
           let relayed = 0;
@@ -135,9 +145,12 @@ async function verify(browser, canvas) {
           } else p.draw(start + span * 0.86);
           const last = p.draw(start + span - 1e-6);
           const almost = window.snap();
+          const finalPlate = canvas ? null : p.plates()[1];
           const end = p.draw(start + span + 1e-6);
           observe(almost);
-          const exit = window.diff(almost, window.snap());
+          const settled = window.snap();
+          observe(settled);
+          const exit = window.diff(almost, finalPlate ?? settled);
           window.position = start + 4.5;
           return {
             kind,
@@ -158,7 +171,7 @@ async function verify(browser, canvas) {
             finished: !end.transition && end.layers === 1,
           };
         },
-        { kind, dense: process.env.DENSE === '1' }
+        { kind, dense: process.env.DENSE === '1', canvas }
       );
       console.log(
         canvas ? 'Canvas' : 'WebGL',
