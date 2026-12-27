@@ -23,10 +23,15 @@ for (const html of [release, standalone]) {
   const code = html.match(/<script>([\s\S]+)<\/script>/)[1];
   assert.ok(html.includes("'sha256-" + createHash('sha256').update(code).digest('base64') + "'"));
   assert.ok(html.includes("connect-src 'self'"));
-  // Inspect the exact second script a browser will execute, too.
-  const literals = code.match(/"[^"\\]{100000,}"/g);
+  // Only the standalone bootstrap embeds the complete weights JSON. Check
+  // those bytes separately before looking for the single packed viewer.
+  const bootstrap = html === standalone ? code.replace(tables.toString(), '') : code;
+  if (html === standalone) assert.ok(bootstrap !== code, 'Missing or stale embedded weights');
+  const literals = bootstrap.match(/"[^"\\]{100000,}"/g);
   assert.equal(literals?.length, 1);
-  viewer = inflateRawSync(decodePairs(JSON.parse(literals[0]))).toString();
+  const unpacked = inflateRawSync(decodePairs(JSON.parse(literals[0]))).toString();
+  if (viewer) assert.ok(viewer === unpacked, 'Installed and standalone viewers differ');
+  viewer = unpacked;
   assert.ok(html.includes("'sha256-" + createHash('sha256').update(viewer).digest('base64') + "'"));
   assert.ok(viewer.includes('bands.json'));
 }

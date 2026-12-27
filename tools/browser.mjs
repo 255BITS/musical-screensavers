@@ -27,11 +27,11 @@ export async function launch({ disable = false } = {}) {
     (cache ? join(root, cache, 'chrome-headless-shell-linux64/chrome-headless-shell') : undefined);
   const args = disable
     ? ['--disable-webgl']
-    : process.env.ANGLE_BACKEND === 'gl'
+    : ['gl', 'metal'].includes(process.env.ANGLE_BACKEND)
       ? [
           '--enable-gpu',
           '--ignore-gpu-blocklist',
-          '--use-angle=gl',
+          '--use-angle=' + process.env.ANGLE_BACKEND,
           '--use-gl=angle',
           '--ozone-platform=headless',
         ]
