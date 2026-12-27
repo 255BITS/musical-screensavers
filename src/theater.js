@@ -590,6 +590,15 @@ export function theater(canvas, gl, models, seed, mode = {}, hooks = {}) {
               return bytes;
             });
           },
+          // Repaint just the crossing over the current pair of images.
+          // A repeated world draw can advance a temporal filter even at dt=0.
+          recompose(controls) {
+            const pass = crossings.sample();
+            if (!pass || pass.trick) throw Error('Expected a live spatial crossing');
+            const { crossing, camera, last, front } = pipeline;
+            crossing.paint(renderer, camera, last, front, controls ? { ...pass, controls } : pass, null, conductor.strip);
+            return Array.from(pass.controls);
+          },
           compare(names) {
             const atlas = new NeuralAtlas(
               models.nets,
