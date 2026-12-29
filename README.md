@@ -1,10 +1,18 @@
 # Musical Screensavers
 
+[![Watch Follow the beat. Light climbs a city skyline, jellyfish drift in blue water, and a tunnel of mirrors opens.](previews/follow-the-beat.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/follow-the-beat.mp4)
+
+**[Follow the beat · 31-second narrated preview](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/follow-the-beat.mp4)** · [Update and transcript](previews/follow-the-beat.md) · [Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/now-playing.html) · [Steam installer · 1.14.0](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/midwinter-express-1.14.0.zip)
+
+Turn on the sound and watch the windows. A drumbeat sends light up the towers. As the music quiets down, the glow softens and the jellyfish drift on. When it builds again, you pick up speed through the mirrors.
+
+## Antiphon · 1.14.0
+
 Watch a bass note pull the bell of a jellyfish in. The long ribbons catch up, then a cymbal combs through the fine threads. When the octopus takes over, the music passes from arm to arm.
 
 [![Eight scenes in Antiphon, from the jellyfish to the moonlit koi pond](previews/antiphon.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/antiphon.mp4)
 
-**[Watch Antiphon · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/antiphon.mp4)** · **[Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/now-playing.html)** · [Download the Steam installer](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/midwinter-express-1.14.0.zip) · [Explore transitions](#crossings)
+**[Watch Antiphon · 61 seconds](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/antiphon.mp4)** · [Explore transitions](#crossings)
 
 Open the downloaded player and press **Space** to hear *Overtones*, the recording in this film. The same [networks that move the picture](training/overtones.md) played the stereo harmony on this track. Drop in a song of your own and listen for a fast run, a pause, then the first note after the break. [Antiphon](training/antiphon.md) learns how far to move on each one. Your audio plays unchanged.
 
