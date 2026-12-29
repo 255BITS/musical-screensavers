@@ -1,10 +1,12 @@
 # Musical Screensavers
 
-[![Watch Follow the beat. Light climbs a city skyline, jellyfish drift in blue water, and a tunnel of mirrors opens.](previews/follow-the-beat.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/follow-the-beat.mp4)
+**Follow the beat** · 31-second preview · Press **Play** and unmute for the music and narration.
 
-**[Follow the beat · 31-second narrated preview](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/follow-the-beat.mp4)** · [Update and transcript](previews/follow-the-beat.md) · [Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/now-playing.html) · [Steam installer · 1.14.0](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/midwinter-express-1.14.0.zip)
+https://github.com/user-attachments/assets/b0f26afb-30ab-411d-a9bd-3d001ff6a2c6
 
-Turn on the sound and watch the windows. A drumbeat sends light up the towers. As the music quiets down, the glow softens and the jellyfish drift on. When it builds again, you pick up speed through the mirrors.
+[Download the 1080p MP4](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/follow-the-beat.mp4) · [Update and transcript](previews/follow-the-beat.md) · [Try the offline player](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/now-playing.html) · [Steam installer · 1.14.0](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/midwinter-express-1.14.0.zip)
+
+Watch the windows. A drumbeat sends light up the towers. As the music quiets down, the glow softens and the jellyfish drift on. When it builds again, you pick up speed through the mirrors.
 
 ## Antiphon · 1.14.0
 

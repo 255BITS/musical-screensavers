@@ -1,8 +1,10 @@
 # Follow the beat
 
-**29 December 2026** · [Watch the narrated preview · 31 seconds, 1080p MP4](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/follow-the-beat.mp4)
+**29 December 2026** · 31 seconds · Press **Play** and unmute for the music and narration.
 
-[![The skyline in Midnight, a drifting jellyfish in Medusa and the mirrored passage in Fractal](follow-the-beat.jpg)](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/follow-the-beat.mp4)
+https://github.com/user-attachments/assets/b0f26afb-30ab-411d-a9bd-3d001ff6a2c6
+
+[Download the 1080p MP4](https://github.com/255BITS/musical-screensavers/releases/download/v1.14.0/follow-the-beat.mp4)
 
 All 65 scenes in the preview build follow the rise and fall of your music. A drumbeat can light a column of windows. Even a single sustained note can brighten the scene as it grows louder. Let the track fade and the extra light recedes while the scene keeps moving.
 
